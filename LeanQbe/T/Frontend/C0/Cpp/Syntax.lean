@@ -53,6 +53,7 @@ inductive OverloadOp : Type
   | index
   | call
   | unaryNeg | unaryBitnot | unaryLognot | unaryDeref
+  | arrow
   | convBool
   deriving BEq, Inhabited, Repr
 
@@ -137,6 +138,7 @@ mutual
     bitWidth : Option Nat := none
     bitWidthExpr : Option CppExpr := none
     access : Access := .public_
+    isMutable : Bool := false
     deriving BEq, Inhabited
 
   /-- Pre-Pass-0.6 template argument (`T`, `N + 1`, `Ts...`, or `Ns...`). -/
@@ -499,6 +501,7 @@ structure CppConstTableDecl : Type where
   lenExpr : Option CppExpr := none
   init : List CppExpr := []
   strInit : Option String := none
+  isStatic : Bool := false
   deriving BEq, Inhabited
 
 mutual

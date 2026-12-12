@@ -162,7 +162,7 @@ private theorem bv64_umulw_hi_toNat (a b : BitVec 64) :
   have hdiv : a.toNat * b.toNat / 2 ^ 64 < 2 ^ 64 := Nat.div_lt_of_lt_mul hprod
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdiv]
 
-private theorem clz64_lt_of_ne_zero {x : BitVec 64} (hne : x ≠ 0#64) : x.clz.toNat < 64 := by
+public theorem clz64_lt_of_ne_zero {x : BitVec 64} (hne : x ≠ 0#64) : x.clz.toNat < 64 := by
   rw [BitVec.toNat_clz]
   have hne' : x ≠ 0 := hne
   simp only [hne', ↓reduceIte]

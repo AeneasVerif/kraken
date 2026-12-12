@@ -106,6 +106,7 @@ def mangleOpName : OverloadOp → String
   | .unaryBitnot => "op_bitnot"
   | .unaryLognot => "op_lognot"
   | .unaryDeref => "op_deref"
+  | .arrow => "op_arrow"
   | .convBool => "op_bool"
 
 /-- Compute final emitted C0 function name (`extern "C"` stays unmangled; non-overloaded
@@ -131,6 +132,7 @@ structure FieldInfo : Type where
   ty : QualType
   bitWidth : Option Nat := none
   access : Access := .public_
+  isMutable : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- Resolved member function metadata (populated by PR-CPP-2 `ClassRaii` & Tier-2 `Obj`). -/
@@ -241,6 +243,7 @@ structure FnInfo : Type where
 structure ScopeUsings : Type where
   usingNamespaces : List (List String) := []
   symbolImports : Std.HashMap String (List String) := {}
+  localSymbolImports : Std.HashMap String (List String) := {}
   typeAliases : Std.HashMap String QualType := {}
   deriving Inhabited
 
@@ -618,10 +621,16 @@ def ScopeUsings.merge (outer inner : ScopeUsings) : ScopeUsings := Id.run do
   let mut syms := outer.symbolImports
   for (k, v) in inner.symbolImports.toList do
     syms := syms.insert k v
+  let mut locSyms := outer.localSymbolImports
+  for (k, v) in inner.localSymbolImports.toList do
+    locSyms := locSyms.insert k v
   let mut aliases := outer.typeAliases
   for (k, v) in inner.typeAliases.toList do
     aliases := aliases.insert k v
-  return { usingNamespaces := nsList, symbolImports := syms, typeAliases := aliases }
+  return {
+    usingNamespaces := nsList, symbolImports := syms
+    localSymbolImports := locSyms, typeAliases := aliases
+  }
 
 /-- Collect active `ScopeUsings` visible from namespace `curNs` (merging outer to inner). -/
 def SymbolTable.activeUsings (sym : SymbolTable) (curNs : List String) : ScopeUsings :=
@@ -669,7 +678,46 @@ private def lookupDirectType (sym : SymbolTable) (ns : List String) (nm : String
   else
     (sym.nsTypes.get? key).bind (·.get? nm)
 
+/-- Resolve a `using ns::sym;` import path across enclosing namespaces before falling back to
+`curNs ++ path`. -/
+def resolveSymbolImportPath (sym : SymbolTable) (curNs path : List String)
+    (isG : Bool) : List String :=
+  if isG then path
+  else
+    let shortNm := path.getLastD ""
+    let cand? := (enclosingNsPrefixes curNs).findSome? fun pfx =>
+      let nsP := pfx ++ path.dropLast
+      let k := manglePath nsP
+      if ((sym.nsFns.get? k).bind (·.get? shortNm)).isSome ||
+         ((sym.nsClasses.get? k).bind (·.get? shortNm)).isSome ||
+         ((sym.nsEnums.get? k).bind (·.get? shortNm)).isSome ||
+         ((sym.nsTypes.get? k).bind (·.get? shortNm)).isSome ||
+         ((sym.nsConsts.get? k).bind (·.get? shortNm)).isSome then
+        some (pfx ++ path)
+      else none
+    cand?.getD (curNs ++ path)
+
 /-- Resolve a type name (qualified or unqualified) in scope `(curNs, usings)`. -/
+private def lookupUnqualWithPerScopeImports {α : Type} (sym : SymbolTable)
+    (curNs : List String) (usings : ScopeUsings) (nm : String)
+    (lookup : List String → String → Option α) : Option α := Id.run do
+  if let some targetPath := usings.localSymbolImports.get? nm then
+    if let some v := resolveQualifiedTarget [] true targetPath lookup then
+      return some v
+  let nsActive := sym.activeUsings curNs
+  if let some targetPath := usings.symbolImports.get? nm then
+    if nsActive.symbolImports.get? nm != some targetPath then
+      if let some v := resolveQualifiedTarget [] true targetPath lookup then
+        return some v
+  for pfx in enclosingNsPrefixes curNs do
+    if let some v := lookup pfx nm then
+      return some v
+    if let some scopeU := sym.nsUsings.get? (manglePath pfx) then
+      if let some targetPath := scopeU.symbolImports.get? nm then
+        if let some v := resolveQualifiedTarget [] true targetPath lookup then
+          return some v
+  return none
+
 def resolveNamedTypeInScope (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
     (path : List String) (isGlobal : Bool) : Except String (Option QualType) := do
   if isGlobal || path.length > 1 then
@@ -678,12 +726,8 @@ def resolveNamedTypeInScope (sym : SymbolTable) (curNs : List String) (usings : 
     let some nm := path.head? | return none
     if let some t := usings.typeAliases.get? nm then
       return some t
-    if let some targetPath := usings.symbolImports.get? nm then
-      if let some t := resolveQualifiedTarget [] true targetPath (lookupDirectType sym) then
-        return some t
-    for pfx in enclosingNsPrefixes curNs do
-      if let some t := lookupDirectType sym pfx nm then
-        return some t
+    if let some t := lookupUnqualWithPerScopeImports sym curNs usings nm (lookupDirectType sym) then
+      return some t
     lookupUniqueInUsingNs "type" nm usings.usingNamespaces fun ns =>
       lookupDirectType sym ns nm
 
@@ -790,12 +834,8 @@ def resolveClassInScope (sym : SymbolTable) (curNs : List String) (usings : Scop
     pure (resolveQualifiedTarget curNs isGlobal path lookup)
   else
     let some nm := path.head? | return none
-    if let some targetPath := usings.symbolImports.get? nm then
-      if let some c := resolveQualifiedTarget [] true targetPath lookup then
-        return some c
-    for pfx in enclosingNsPrefixes curNs do
-      if let some c := lookup pfx nm then
-        return some c
+    if let some c := lookupUnqualWithPerScopeImports sym curNs usings nm lookup then
+      return some c
     lookupUniqueInUsingNs "class" nm usings.usingNamespaces fun ns => lookup ns nm
 
 /-- Resolve an enum canonical name in scope. -/
@@ -807,12 +847,8 @@ def resolveEnumInScope (sym : SymbolTable) (curNs : List String) (usings : Scope
     pure (resolveQualifiedTarget curNs isGlobal path lookup)
   else
     let some nm := path.head? | return none
-    if let some targetPath := usings.symbolImports.get? nm then
-      if let some e := resolveQualifiedTarget [] true targetPath lookup then
-        return some e
-    for pfx in enclosingNsPrefixes curNs do
-      if let some e := lookup pfx nm then
-        return some e
+    if let some e := lookupUnqualWithPerScopeImports sym curNs usings nm lookup then
+      return some e
     lookupUniqueInUsingNs "enum" nm usings.usingNamespaces fun ns => lookup ns nm
 
 /-- Resolve a compile-time constant (`EnumClass::Item`, `Cls::CONST`, `ns::CONST`, or
@@ -843,12 +879,8 @@ def resolveConstInScope (sym : SymbolTable) (curNs : List String) (usings : Scop
     let some nm := path.head? | return none
     if isGlobal then
       return lookupNsConst [] nm
-    if let some targetPath := usings.symbolImports.get? nm then
-      if let some cv := resolveQualifiedTarget [] true targetPath lookupNsConst then
-        return some cv
-    for pfx in enclosingNsPrefixes curNs do
-      if let some cv := lookupNsConst pfx nm then
-        return some cv
+    if let some cv := lookupUnqualWithPerScopeImports sym curNs usings nm lookupNsConst then
+      return some cv
     lookupUniqueInUsingNs "constant" nm usings.usingNamespaces fun ns => lookupNsConst ns nm
 
 /-- Resolve a free function stem (or unmangled `extern "C"` name) in scope. -/
@@ -860,12 +892,8 @@ def resolveFnStemInScope (sym : SymbolTable) (curNs : List String) (usings : Sco
     pure (resolveQualifiedTarget curNs isGlobal path lookup)
   else
     let some nm := path.head? | return none
-    if let some targetPath := usings.symbolImports.get? nm then
-      if let some f := resolveQualifiedTarget [] true targetPath lookup then
-        return some f
-    for pfx in enclosingNsPrefixes curNs do
-      if let some f := lookup pfx nm then
-        return some f
+    if let some f := lookupUnqualWithPerScopeImports sym curNs usings nm lookup then
+      return some f
     lookupUniqueInUsingNs "function" nm usings.usingNamespaces fun ns => lookup ns nm
 
 /-! ## Preliminary C0 Layout Environment & Compile-Time Constant Evaluation -/
@@ -1051,7 +1079,9 @@ private def isSimpleSroaScalar (sym : SymbolTable) (qt : QualType) : Bool :=
 
 private def classifyClassKind (sym : SymbolTable) (isUnion : Bool) (sizeBytes : Nat)
     (fields : List FieldInfo) : ClassKind :=
-  if !isUnion && (sizeBytes == 1 || sizeBytes == 2 || sizeBytes == 4 || sizeBytes == 8) then
+  if fields.any (·.isMutable) then
+    .memOnly
+  else if !isUnion && (sizeBytes == 1 || sizeBytes == 2 || sizeBytes == 4 || sizeBytes == 8) then
     .regHandle sizeBytes
   else if !isUnion && !fields.isEmpty && fields.length ≤ 7 &&
       fields.all (fun f => f.bitWidth.isNone && isSimpleSroaScalar sym f.ty) then
@@ -1213,21 +1243,7 @@ where
           { st with sym := { st.sym with nsUsings := st.sym.nsUsings.insert nsKey curU' } }
       | .symbolImport path isG =>
         let some shortNm := path.getLast? | throw "empty 'using' symbol import"
-        let fullPath := resolveNamespacePath (if isG then [] else curNs) path isG
-        let resolvedPath :=
-          if isG then path
-          else
-            let cand? := (enclosingNsPrefixes curNs).findSome? fun pfx =>
-              let nsP := pfx ++ path.dropLast
-              let k := manglePath nsP
-              if ((st.sym.nsFns.get? k).bind (·.get? shortNm)).isSome ||
-                 ((st.sym.nsClasses.get? k).bind (·.get? shortNm)).isSome ||
-                 ((st.sym.nsEnums.get? k).bind (·.get? shortNm)).isSome ||
-                 ((st.sym.nsTypes.get? k).bind (·.get? shortNm)).isSome ||
-                 ((st.sym.nsConsts.get? k).bind (·.get? shortNm)).isSome then
-                some (pfx ++ path)
-              else none
-            cand?.getD fullPath
+        let resolvedPath := resolveSymbolImportPath st.sym curNs path isG
         let curU' := { curU with symbolImports := curU.symbolImports.insert shortNm resolvedPath }
         modify fun st =>
           { st with sym := { st.sym with nsUsings := st.sym.nsUsings.insert nsKey curU' } }
@@ -1379,6 +1395,7 @@ where
         if let some fnm := f.name then
           fieldInfos := fieldInfos ++ [{
             name := fnm, ty := rty, bitWidth := f.bitWidth, access := f.access
+            isMutable := f.isMutable
           }]
         let c0ty ← MonadExcept.ofExcept (qualTypeToLayoutC0Type st.sym rty)
         c0FieldDecls := c0FieldDecls ++ [{ name := f.name, ty := c0ty, bitWidth := f.bitWidth }]

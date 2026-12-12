@@ -704,12 +704,15 @@ mutual
       let mut cur := env
       for (a, cFlag) in args.zip flags do
         cur ← checkMoveExpr ctx cur cFlag a
-      if let some (skipFirst, params) :=
-          lookupCallTargetParams ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
-            fn args then
+      match lookupCallTargetParams ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
+          fn args with
+      | some (skipFirst, params) =>
         let checkArgs := if skipFirst then args.drop 1 else args
         checkCallByValMoveOnly ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
           params checkArgs
+      | none =>
+        if fn.startsWith fnCallSentinelPfx then
+          throw "cannot resolve function-pointer call signature for move/copy safety check"
       pure cur
     | .stdCall fn ts args =>
       if fn == "__cpp_placement_move" then
@@ -718,6 +721,22 @@ mutual
             [(false, dstE), (true, srcE)] ctx.aliasMap
           let env1 ← checkMoveExpr ctx env false dstE
           return ← checkMoveExpr ctx env1 true srcE
+      if fn == "__cpp_exp_take" || fn == "__cpp_exp_take_chk" ||
+         fn == "__cpp_opt_take" || fn == "__cpp_opt_take_chk" then
+        if let [recvE] := args then
+          match recvE with
+          | .var nm =>
+            requireVarLive env nm
+            return env.insert nm .moved
+          | _ =>
+            return ← checkMoveExpr ctx env true recvE
+      if fn == "__cpp_opt_valor" || fn == "__cpp_exp_valor" then
+        if let [recvE, defE] := args then
+          let recvCons := recvE matches .stdMove _
+          checkMoveSeqConflict ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
+            [(recvCons, recvE), (true, defE)] ctx.aliasMap
+          let env1 ← checkMoveExpr ctx env recvCons recvE
+          return ← checkMoveExpr ctx env1 true defE
       if fn == "__cpp_min" || fn == "__cpp_max" || fn == "__cpp_clamp" then
         if let some valTy := ts.head? then
           if let some cls := classNameOfQualType? ctx.sym valTy then
@@ -1009,12 +1028,15 @@ mutual
       let mut cur := env
       for (a, cFlag) in args.zip flags do
         cur ← checkMoveExpr ctx cur cFlag a
-      if let some (skipFirst, params) :=
-          lookupCallTargetParams ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
-            fn args then
+      match lookupCallTargetParams ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
+          fn args with
+      | some (skipFirst, params) =>
         let checkArgs := if skipFirst then args.drop 1 else args
         checkCallByValMoveOnly ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
           params checkArgs
+      | none =>
+        if fn.startsWith fnCallSentinelPfx then
+          throw "cannot resolve function-pointer call signature for move/copy safety check"
       let mut ctx' := ctx
       for t in tgts do
         match t with
