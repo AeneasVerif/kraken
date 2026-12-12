@@ -2271,4 +2271,5 @@ public import LeanQbe.T.FastInterp.BenchMain
 
 set_option autoImplicit false
 
-/-! Subsystem hub re-exporting non-Kissat, non-XED example, LRAT, and benchmark program modules. -/
+/-! Subsystem hub re-exporting non-Kissat, non-Flint, non-XED example and
+benchmark program modules. -/

@@ -89,8 +89,12 @@ HUB_DOCSTRINGS: dict[str, str] = {
         "verified execution modules (`LeanQbe.T.FastInterp.*`).\n-/"
     ),
     "LeanQbe.T.Examples.Hub": (
-        "/-! Subsystem hub re-exporting non-Kissat, non-XED example, LRAT, and "
+        "/-! Subsystem hub re-exporting non-Kissat, non-Flint, non-XED example and\n"
         "benchmark program modules. -/"
+    ),
+    "LeanQbe.T.Examples.Flint.Hub": (
+        "/-! Subsystem hub re-exporting verified FLINT/Calcium CAS modules "
+        "(`LeanQbe.T.Examples.Flint.*`). -/"
     ),
     "LeanQbe.T.Examples.Kissat.BaseHub": (
         "/-!\nSubsystem hub re-exporting Kissat Src, Proof, Ref, Build, "
@@ -498,6 +502,8 @@ def classify_module(mod: str) -> str | None:
         return "LeanQbe.T.FastInterp.Hub"
     if mod.startswith("LeanQbe.T.Examples.Kissat."):
         return "LeanQbe.T.Examples.Kissat.BaseHub"
+    if mod.startswith("LeanQbe.T.Examples.Flint."):
+        return "LeanQbe.T.Examples.Flint.Hub"
     if mod.startswith("LeanQbe.T.Examples."):
         return "LeanQbe.T.Examples.Hub"
     if mod.startswith("LeanQbe.T.Bootstrap0."):
