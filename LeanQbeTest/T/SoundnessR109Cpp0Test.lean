@@ -219,6 +219,59 @@ u32 test_r109_heap_parity(void * h) {
   return test_r109_p03_pos(h) + test_r109_p21_pos(h);
 }
 
+struct FnRefHolder113 {
+  cpp0::function_ref<u32(void)> fr;
+};
+
+struct FnRefCtorHolder113 {
+  cpp0::function_ref<u32(void)> fr;
+  inline FnRefCtorHolder113(cpp0::function_ref<u32(void)> x) { fr = x; }
+};
+
+// [R113-P1-1] Positive struct-field function_ref & nested closure tests
+u32 test_r113_p11_ctor_pos(void) {
+  MovBox109 a(10u), u(5u);
+  auto fa = [&a]() -> u32 { return a.v + 1u; };
+  FnRefCtorHolder113 hc(fa);
+  MovBox109 su = std::move(u);
+  return hc.fr() + su.v;
+}
+
+u32 test_r113_p11_arr_pos(u64 i) {
+  MovBox109 c(30u), u(5u);
+  auto fc = [&c]() -> u32 { return c.v + 3u; };
+  FnRefHolder113 arr[2];
+  arr[i % 2ULL].fr = fc;
+  arr[0].fr = fc;
+  FnRefHolder113 h4 = arr[0];
+  MovBox109 su = std::move(u);
+  return h4.fr() + su.v;
+}
+
+u32 test_r113_p11_pos(u64 i) {
+  MovBox109 a(10u), b(20u), c(30u);
+  auto fa = [&a]() -> u32 { return a.v + 1u; };
+  auto fb = [&b]() -> u32 { return b.v + 2u; };
+  FnRefHolder113 h;
+  h.fr = fa;
+  h.fr = fb;
+  MovBox109 sa = std::move(a);
+  u32 r1 = h.fr();
+  auto fc = [&c]() -> u32 { return c.v + 3u; };
+  cpp0::function_ref<u32(void)> fr1(fc);
+  FnRefHolder113 h2;
+  h2.fr = fr1;
+  fr1 = fb;
+  MovBox109 sb = std::move(b);
+  u32 r2 = h2.fr();
+  FnRefHolder113 h3 = h2;
+  cpp0::function_ref<u32(void)> fr2 = h3.fr;
+  auto fc_nest = [fc]() -> u32 { return fc() + 1u; };
+  auto g = std::move(fc_nest);
+  return sa.v + sb.v + r1 + r2 + fr2() + g() + test_r113_p11_ctor_pos() +
+    test_r113_p11_arr_pos(i);
+}
+
 u32 test_r109_stack_parity(u64 i) {
   return test_r109_p01_pos(i != 0ULL) + test_r109_p02_pos(i) + test_r109_p04_pos();
 }
@@ -284,7 +337,10 @@ private def r109FullMod : LeanQbe.T.Module :=
   let ((rStack, ()), m2) ← runFlatOn r109FullMod "test_r109_stack_parity" [i64] [i32] (1#64, ()) m1
   assertEqIO rStack 172#32 "FlatInterp R109 stack parity"
 
-  let ((rFast, ()), _) ← runFlatOn r109FullMod "test_r109_fast_parity" [i64] [i32] (sc, ()) m2
+  let ((r113Pos, ()), m3) ← runFlatOn r109FullMod "test_r113_p11_pos" [i64] [i32] (1#64, ()) m2
+  assertEqIO r113Pos 206#32 "FlatInterp R113 P1-1 parity"
+
+  let ((rFast, ()), _) ← runFlatOn r109FullMod "test_r109_fast_parity" [i64] [i32] (sc, ()) m3
   assertEqIO rFast 101#32 "FlatInterp R109 fast parity"
 
 -- 2.2 Unfused & Fused `FastInterp.RB64` parity
@@ -350,6 +406,7 @@ private def r109AsanDriver : String :=
   "  for (unsigned it = 0u; it < 50u; it++) {\n" ++
   "    ASSERT(test_r109_heap_parity(h) == 125u);\n" ++
   "    ASSERT(test_r109_stack_parity(1ULL) == 172u);\n" ++
+  "    ASSERT(test_r113_p11_pos(1ULL) == 206u);\n" ++
   "    ASSERT(test_r109_fast_parity(sc) == 101u);\n" ++
   "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 56ULL) == 0ULL);\n" ++
   "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 64ULL) == 0ULL);\n" ++
@@ -852,6 +909,330 @@ void bad(void) {
   s.iv.data()[0] = 2u;
 }
 ") "const"
+
+-- =========================================================================
+-- [R113-P1-1 neg] Struct-field `cpp0::function_ref` & closure `capAliases`
+-- =========================================================================
+
+-- [R113-P1-1 (a)] `Holder h; h.fr = f;` -> `h.fr()` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { cpp0::function_ref<u32(void)> fr; };
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Holder h;
+  h.fr = f;
+  Box s = std::move(a);
+  return h.fr() + s.v;
+}
+") "moved-from"
+
+-- [R113-P1-1 (b)] `Holder h; h.fr = fr1;` -> `h.fr()` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { cpp0::function_ref<u32(void)> fr; };
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  cpp0::function_ref<u32(void)> fr1(f);
+  Holder h;
+  h.fr = fr1;
+  Box s = std::move(a);
+  return h.fr() + s.v;
+}
+") "moved-from"
+
+-- [R113-P1-1 (c)] `Holder h(f);` -> `h.fr()` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder {
+  cpp0::function_ref<u32(void)> fr;
+  inline Holder(cpp0::function_ref<u32(void)> x) { fr = x; }
+};
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Holder h(f);
+  Box s = std::move(a);
+  return h.fr() + s.v;
+}
+") "moved-from"
+
+-- [R113-P1-1 (d)] `Holder h2 = h1;` -> `h2.fr()` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { cpp0::function_ref<u32(void)> fr; };
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Holder h1;
+  h1.fr = f;
+  Holder h2 = h1;
+  Box s = std::move(a);
+  return h2.fr() + s.v;
+}
+") "moved-from"
+
+-- [R113-P1-1 (e)] `auto fr2 = h.fr;` -> `fr2()` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { cpp0::function_ref<u32(void)> fr; };
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Holder h;
+  h.fr = f;
+  cpp0::function_ref<u32(void)> fr2 = h.fr;
+  Box s = std::move(a);
+  return fr2() + s.v;
+}
+") "moved-from"
+
+-- [R113-P1-1 (f)] `Holder h(f); auto fr2 = h.fr;` -> `fr2()` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder {
+  cpp0::function_ref<u32(void)> fr;
+  inline Holder(cpp0::function_ref<u32(void)> x) { fr = x; }
+};
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Holder h(f);
+  cpp0::function_ref<u32(void)> fr2 = h.fr;
+  Box s = std::move(a);
+  return fr2() + s.v;
+}
+") "moved-from"
+
+-- [R113-P1-1 (g)] `Holder & r = h;` -> `r.fr()` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { cpp0::function_ref<u32(void)> fr; };
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Holder h;
+  h.fr = f;
+  Holder & r = h;
+  Box s = std::move(a);
+  return r.fr() + s.v;
+}
+") "moved-from"
+
+-- [R113-P1-1 (h)] `hp->fr = f;` & `(*hp).fr = f;` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { cpp0::function_ref<u32(void)> fr; };
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Holder h;
+  Holder * hp = &h;
+  hp->fr = f;
+  Box s = std::move(a);
+  return hp->fr() + s.v;
+}
+") "moved-from"
+
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { cpp0::function_ref<u32(void)> fr; };
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Holder h;
+  Holder * hp = &h;
+  (*hp).fr = f;
+  Box s = std::move(a);
+  return (*hp).fr() + s.v;
+}
+") "moved-from"
+
+-- [R113-P1-1 (i)] Wildcard `arr[i].fr = f; Holder h2 = arr[0];` -> `h2.fr()` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { cpp0::function_ref<u32(void)> fr; };
+u32 bad(u64 i) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Holder arr[2];
+  arr[i].fr = f;
+  Holder h2 = arr[0];
+  Box s = std::move(a);
+  return h2.fr() + s.v;
+}
+") "moved-from"
+
+-- [R113-P1-1 (j)] `cpp0::function_ref & rr = h.fr;` -> `rr()` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { cpp0::function_ref<u32(void)> fr; };
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Holder h;
+  h.fr = f;
+  cpp0::function_ref<u32(void)> & rr = h.fr;
+  Box s = std::move(a);
+  return rr() + s.v;
+}
+") "moved-from"
+
+-- [R113-P1-1 (k)] Nested closure in `Holder` (`g = [f](){...}; h.fr = g;`) REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { cpp0::function_ref<u32(void)> fr; };
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  auto g = [f]() -> u32 { return f(); };
+  Holder h;
+  h.fr = g;
+  Box s = std::move(a);
+  return h.fr() + s.v;
+}
+") "moved-from"
+
+-- [R113-P1-1 (l)] Sequence conflict: `pair_use(h.fr(), std::move(a))` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { cpp0::function_ref<u32(void)> fr; };
+u32 pair_use(u32 x, Box b) { return x + b.v; }
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Holder h;
+  h.fr = f;
+  return pair_use(h.fr(), std::move(a));
+}
+") "cannot read and std::move"
+
+-- [R113-P1-1 (m)] `Holder h(f);` with `std::move(arr[0])` via span capture REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box() : v(0u) {}
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder {
+  cpp0::function_ref<u32(void)> fr;
+  inline Holder(cpp0::function_ref<u32(void)> x) { fr = x; }
+};
+u32 bad(void) {
+  Box arr[2] = {0};
+  arr[0].v = 11u;
+  arr[1].v = 22u;
+  std::span<Box> sp = MakeSpan(arr, 2ULL);
+  auto f = [sp]() -> u32 { return sp[0].v; };
+  Holder h(f);
+  Box s = std::move(arr[0]);
+  return h.fr() + s.v;
+}
+") "moved-from"
+
+-- [R113-P1-1 (n)] Closure capturing `Holder` (`[h]() { return h.fr(); }`) REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { cpp0::function_ref<u32(void)> fr; };
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Holder h;
+  h.fr = f;
+  auto g = [h]() -> u32 { return h.fr(); };
+  Box s = std::move(a);
+  return g() + s.v;
+}
+") "moved-from"
 
 end NegativeGuards
 

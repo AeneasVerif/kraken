@@ -175,8 +175,10 @@ private def syntheticFieldKeysOf (am : MoveAliasMap) (root : String) : List Stri
   let pfx := s!"{root}."
   let fromPtr := am.ptrAliases.toList.filterMap fun (k, _) =>
     if k.startsWith pfx then some k else none
+  let fromCap := am.capAliases.toList.filterMap fun (k, _) =>
+    if k.startsWith pfx then some k else none
   let fromUnk := am.mayAliasUnknown.toList.filter fun k => k.startsWith pfx
-  dedupStrings (fromPtr ++ fromUnk)
+  dedupStrings (fromPtr ++ fromCap ++ fromUnk)
 
 def MoveAliasMap.eraseVar (am : MoveAliasMap) (nm : String) : MoveAliasMap := {
   refAliases := eraseKeyAndSynthFields am.refAliases nm
@@ -345,15 +347,31 @@ private def wildBracketVariant? (fk : String) : Option String :=
   let w := String.intercalate "." mapped
   if w == fk then none else some w
 
-private def ptrAliasesLookup (am : MoveAliasMap) (fk : String) : List MoveConflictKey :=
-  let exact := am.ptrAliases.getD fk []
+private def wildMapLookup (m : Std.HashMap String (List MoveConflictKey)) (fk : String) :
+    List MoveConflictKey :=
+  let exact := m.getD fk []
   let wExact := match wildBracketVariant? fk with
-    | some w => mergeKeyLists exact (am.ptrAliases.getD w [])
+    | some w => mergeKeyLists exact (m.getD w [])
     | none => exact
   if (fk.splitOn "[*]").length > 1 then
-    am.ptrAliases.toList.foldl (fun acc (k, ks) =>
+    m.toList.foldl (fun acc (k, ks) =>
       if wildBracketVariant? k == some fk then mergeKeyLists acc ks else acc) wExact
   else wExact
+
+private def ptrAliasesLookup (am : MoveAliasMap) (fk : String) : List MoveConflictKey :=
+  wildMapLookup am.ptrAliases fk
+
+def capAliasesLookup (am : MoveAliasMap) (fk : String) : List MoveConflictKey :=
+  let base := wildMapLookup am.capAliases fk
+  let parts := fk.splitOn "."
+  let rec goPrefix (acc : List String) (ks : List MoveConflictKey) :
+      List String → List MoveConflictKey
+    | [] | [_] => ks
+    | p :: rest =>
+      let cur := acc ++ [p]
+      let wk := s!"{String.intercalate "." cur}.*"
+      goPrefix cur (mergeKeyLists ks (wildMapLookup am.capAliases wk)) rest
+  goPrefix [] base parts
 
 private def hasTrackedPtrAlias (am : MoveAliasMap) (fk : String) : Bool :=
   am.ptrAliases.contains fk ||
@@ -463,18 +481,20 @@ private def toDotRootKey : MoveConflictKey → MoveConflictKey
 /-- Expand a `MoveConflictKey` transitively through `refAliases`, `ptrAliases`, and `capAliases`
 using visited-set BFS that widens revisited `.derefElem` offsets to `none` (preventing exponential
 blowup on alias cycles or pointer-arithmetic self-cycles like `p = p + 1`). -/
-def expandConflictKey (am : MoveAliasMap) (k : MoveConflictKey) (fuel : Nat := 8) :
-    List MoveConflictKey := Id.run do
+def expandConflictKey (am : MoveAliasMap) (k : MoveConflictKey) (fuel : Nat := 8)
+    (includeCap : Bool := true) : List MoveConflictKey := Id.run do
   let step (cur : MoveConflictKey) : List MoveConflictKey :=
     match cur with
     | .wholeVar nm =>
-      am.refAliases.getD nm [] ++ am.ptrAliases.getD nm [] ++ am.capAliases.getD nm []
+      am.refAliases.getD nm [] ++ am.ptrAliases.getD nm [] ++
+        (if includeCap then am.capAliases.getD nm [] else [])
     | .dotRoot nm =>
       let base := synthFieldRoot nm
       let baseDot := if base != nm then [.dotRoot base] else []
       baseDot ++ (am.refAliases.getD base []).map toDotRootKey
     | .fieldPath r fs =>
-      (am.refAliases.getD r []).map fun ak => appendFieldPath ak fs
+      let refKs := (am.refAliases.getD r []).map fun ak => appendFieldPath ak fs
+      if includeCap then refKs ++ capAliasesLookup am (synthFieldKey r fs) else refKs
     | .derefElem r off? fs =>
       let refKs := (am.refAliases.getD r []).filterMap fun
         | .wholeVar r2 => some (.derefElem r2 off? fs)
@@ -505,7 +525,12 @@ def expandConflictKey (am : MoveAliasMap) (k : MoveConflictKey) (fuel : Nat := 8
         | _ =>
           if off? == some 0 || off?.isNone then some (appendFieldPath ak fs)
           else none
-      refKs ++ fieldRefKs ++ ptrKs
+      let capKs :=
+        if includeCap then
+          let seg := match off? with | some i => s!"[{i}]" | none => "[*]"
+          capAliasesLookup am (synthFieldKey r (seg :: fs))
+        else []
+      refKs ++ fieldRefKs ++ ptrKs ++ capKs
   let mut seenSet : Std.HashSet MoveConflictKey := ({} : Std.HashSet _).insert k
   let mut seenList : Array MoveConflictKey := #[k]
   let mut seenDeref : Std.HashMap (String × List String) (Option Int) :=
@@ -545,7 +570,7 @@ def expandConflictKey (am : MoveAliasMap) (k : MoveConflictKey) (fuel : Nat := 8
 
 def expandDerefBaseChains (am : MoveAliasMap) (root : String) (off? : Option Int)
     (localTys : Std.HashMap String QualType := {}) : List (String × List String) :=
-  (expandConflictKey am (.derefElem root off? [])).filterMap fun
+  (expandConflictKey am (.derefElem root off? []) (includeCap := false)).filterMap fun
     | .wholeVar b => some (b, [])
     | .fieldPath b fs => some (b, fs)
     | .derefElem r idx? fs =>
@@ -560,7 +585,8 @@ def expandArrowFieldDerefKeys (localTys : Std.HashMap String QualType) (am : Mov
   (unwrapArrowFieldChain? localTys ptr).map fun (baseR, baseOff?, midFlds) =>
     let bases := expandDerefBaseChains am baseR baseOff? localTys
     dedupConflictKeys (bases.flatMap fun (b, bfs) =>
-      expandConflictKey am (.derefElem (synthFieldKey b (bfs ++ midFlds)) (some 0) tailFlds))
+      expandConflictKey am (.derefElem (synthFieldKey b (bfs ++ midFlds)) (some 0) tailFlds)
+        (includeCap := false))
 
 /-- True iff `root` (a pointer variable or synthetic `pb.p` / `r.p` field key) was explicitly
 marked unknown in `am.mayAliasUnknown` (or its owning struct was mutated via `"base.*"`). -/
@@ -573,6 +599,7 @@ partial def derefRootExplicitlyUnknown (am : MoveAliasMap) (root : String)
   else if am.refAliases.contains root then
     (am.refAliases.getD root []).any fun
       | .wholeVar r2 => derefRootExplicitlyUnknown am r2 (fuel - 1)
+      | .fieldPath r2 fs2 => derefRootExplicitlyUnknown am (synthFieldKey r2 fs2) (fuel - 1)
       | _ => false
   else match root.splitOn "." with
     | base :: fld1 :: rest =>
@@ -769,7 +796,7 @@ index subexpressions (e.g. `__k` in `other.m_data[__k]`) as consumed. -/
 private partial def collectConsumedTargetKeys (localTys : Std.HashMap String QualType)
     (am : MoveAliasMap) (e : CppExpr) : List MoveConflictKey :=
   match exprAccessKey? localTys e (some am) with
-  | some k => expandConflictKey am k
+  | some k => expandConflictKey am k (includeCap := false)
   | none =>
     match e with
     | .index arr _ => collectConsumedTargetKeys localTys am arr
@@ -987,11 +1014,11 @@ private def expandAliasWholeVarsBfs (am : MoveAliasMap) (initRef : Option String
       let mut stepKeys : List (MoveConflictKey × Bool) :=
         (am.refAliases.getD nm []).map (·, inCap)
       if includeCap then
-        stepKeys := stepKeys ++ (am.capAliases.getD nm []).map (·, true)
+        stepKeys := stepKeys ++ (capAliasesLookup am nm).map (·, true)
       if inCap then
-        stepKeys := stepKeys ++ (am.ptrAliases.getD nm []).map (·, true)
+        stepKeys := stepKeys ++ (ptrAliasesLookup am nm).map (·, true)
         for fk in syntheticFieldKeysOf am nm do
-          stepKeys := stepKeys ++ (am.ptrAliases.getD fk []).map (·, true)
+          stepKeys := stepKeys ++ (ptrAliasesLookup am fk ++ capAliasesLookup am fk).map (·, true)
       for (k, nextCap) in stepKeys do
         match k with
         | .wholeVar r2 | .fieldPath r2 _ =>
@@ -1002,6 +1029,14 @@ private def expandAliasWholeVarsBfs (am : MoveAliasMap) (initRef : Option String
           if !visRef.contains r2 || (nextCap && !prevCap) then
             visRef := visRef.insert r2 (prevCap || nextCap)
             refQ := (r2, nextCap) :: refQ
+          if includeCap then
+            if let .fieldPath r2 fs2 := k then
+              if !fs2.isEmpty then
+                let fk := synthFieldKey r2 fs2
+                let prevFkCap := visRef.getD fk false
+                if !visRef.contains fk || (nextCap && !prevFkCap) then
+                  visRef := visRef.insert fk (prevFkCap || nextCap)
+                  refQ := (fk, nextCap) :: refQ
         | .dotRoot r2 =>
           if nextCap then
             if !resSet.contains r2 then
@@ -1011,15 +1046,31 @@ private def expandAliasWholeVarsBfs (am : MoveAliasMap) (initRef : Option String
             if !visRef.contains r2 || !prevCap then
               visRef := visRef.insert r2 true
               refQ := (r2, true) :: refQ
-        | .derefElem base off? _ =>
-          match visDeref.get? base with
-          | none =>
-            visDeref := visDeref.insert base off?
-            derefQ := (base, off?) :: derefQ
-          | some prev? =>
-            if prev? != off? && prev?.isSome then
-              visDeref := visDeref.insert base none
-              derefQ := (base, none) :: derefQ
+        | .derefElem base off? fs2 =>
+          if am.ptrAliases.contains base || am.refAliases.contains base then
+            match visDeref.get? base with
+            | none =>
+              visDeref := visDeref.insert base off?
+              derefQ := (base, off?) :: derefQ
+            | some prev? =>
+              if prev? != off? && prev?.isSome then
+                visDeref := visDeref.insert base none
+                derefQ := (base, none) :: derefQ
+          else if includeCap || off? == some 0 || off?.isNone then
+            if !resSet.contains base then
+              resSet := resSet.insert base
+              resArr := resArr.push base
+            if !visRef.contains base then
+              visRef := visRef.insert base inCap
+              refQ := (base, inCap) :: refQ
+          if includeCap && (!fs2.isEmpty || off?.isSome) then
+            let seg := match off? with | some i => s!"[{i}]" | none => "[*]"
+            let fk := synthFieldKey base (seg :: fs2)
+            if !(capAliasesLookup am fk).isEmpty then
+              let prevFkCap := visRef.getD fk false
+              if !visRef.contains fk || !prevFkCap then
+                visRef := visRef.insert fk true
+                refQ := (fk, true) :: refQ
     | [] =>
       match derefQ with
       | (root, off?) :: rest =>
@@ -1136,7 +1187,7 @@ private def conflictKeyToStructChains (localTys : Std.HashMap String QualType)
     else none
   | _ => none
 
-private def isClosureOrFnRefType (sym : SymbolTable) (qt : QualType) : Bool :=
+def isClosureOrFnRefType (sym : SymbolTable) (qt : QualType) : Bool :=
   if isFnRefStructQual qt then true
   else match classNameOfQualType? sym qt.stripRef with
     | some cls => (sym.classes.get? cls).any (·.isLambdaClosure)
@@ -1147,7 +1198,7 @@ mutual
       (am : MoveAliasMap) (e0 : CppExpr) : List MoveConflictKey × Bool :=
     let e := peelCastsForAlias (peelStdMove e0)
     match exprAccessKey? localTys e (some am) with
-    | some k => (expandConflictKey am k, accessKeyMayBeUnknown am k)
+    | some k => (expandConflictKey am k (includeCap := false), accessKeyMayBeUnknown am k)
     | none =>
       let argRefTargets (a : CppExpr) : List MoveConflictKey :=
         let a' := peelCastsForAlias a
@@ -1155,7 +1206,7 @@ mutual
         else match a' with
           | .unary .addrOf sub => (refTargetsOfExpr localTys am sub).1
           | _ => match exprAccessKey? localTys a' (some am) with
-            | some k => expandConflictKey am k
+            | some k => expandConflictKey am k (includeCap := false)
             | none => []
       match e with
       | .ternary _ t f =>
@@ -1169,7 +1220,7 @@ mutual
           true)
       | _ => ([], true)
 
-  private partial def structExprTargetChains (sym? : Option SymbolTable) (encl? : Option String)
+  partial def structExprTargetChains (sym? : Option SymbolTable) (encl? : Option String)
       (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (am : MoveAliasMap)
       (e0 : CppExpr) : List (String × List String) × Bool :=
     let e := peelCastsForAlias (peelStdMove e0)
@@ -1177,7 +1228,8 @@ mutual
     | some (s, segs, hasWild) =>
       if (localTys.get? s).any (·.isAnyRef) || am.refAliases.contains s then
         let initK := if segs.isEmpty then .wholeVar s else .fieldPath s segs
-        let chains := (expandConflictKey am initK).filterMap (conflictKeyToStructChains localTys)
+        let chains := (expandConflictKey am initK (includeCap := false)).filterMap
+          (conflictKeyToStructChains localTys)
         let unk := hasWild || chains.isEmpty || am.mayAliasUnknown.contains s
         (chains, unk)
       else
@@ -1231,13 +1283,14 @@ mutual
       (am : MoveAliasMap) (k : MoveConflictKey) : List MoveConflictKey × Bool :=
     match k with
     | .wholeVar v =>
-      let ks := expandConflictKey am (.derefElem v (some 0) [])
+      let ks := expandConflictKey am (.derefElem v (some 0) []) (includeCap := false)
       (ks, am.mayAliasUnknown.contains v ||
         (!am.ptrAliases.contains v && !am.refAliases.contains v))
     | .fieldPath r fs =>
       let initK := if fs.isEmpty then .wholeVar r else .fieldPath r fs
-      let fks := dedupStrings ((expandConflictKey am initK).filterMap fun ck =>
-        (conflictKeyToStructChains localTys ck).map fun (r2, fs2) => synthFieldKey r2 fs2)
+      let fks := dedupStrings ((expandConflictKey am initK (includeCap := false)).filterMap
+        fun ck => (conflictKeyToStructChains localTys ck).map fun (r2, fs2) =>
+          synthFieldKey r2 fs2)
       let ks := dedupConflictKeys (fks.flatMap (ptrAliasesLookup am))
       let unk := fks.isEmpty || fks.any fun fk =>
         derefRootExplicitlyUnknown am fk || !hasTrackedPtrAlias am fk
@@ -1259,10 +1312,10 @@ mutual
       match directElemChainExpr? sym? encl? thisIsConst localTys (some am) sub with
       | some (r, segs, w) =>
         let k := if segs.isEmpty then .wholeVar r else .fieldPath r segs
-        (expandConflictKey am k, w || accessKeyMayBeUnknown am k)
+        (expandConflictKey am k (includeCap := false), w || accessKeyMayBeUnknown am k)
       | none =>
         match exprAccessKey? localTys sub (some am) with
-        | some k => (expandConflictKey am k, accessKeyMayBeUnknown am k)
+        | some k => (expandConflictKey am k (includeCap := false), accessKeyMayBeUnknown am k)
         | none => (collectReadKeysInExpr localTys am sub, true)
     | .ternary _ t f =>
       let (kt, ut) := ptrTargetsOfExpr localTys am t sym? encl? thisIsConst
@@ -1307,7 +1360,7 @@ mutual
       else
         match unwrapPtrArithRoot? localTys e with
         | some (srcPtr, off?) =>
-          let rawKs := expandConflictKey am (.derefElem srcPtr off? [])
+          let rawKs := expandConflictKey am (.derefElem srcPtr off? []) (includeCap := false)
           let hasUnk := am.mayAliasUnknown.contains srcPtr ||
             (!am.ptrAliases.contains srcPtr && !am.refAliases.contains srcPtr)
           (rawKs, hasUnk)
@@ -1317,7 +1370,7 @@ mutual
     | _ =>
       match unwrapPtrArithRoot? localTys e with
       | some (srcPtr, off?) =>
-        let rawKs := expandConflictKey am (.derefElem srcPtr off? [])
+        let rawKs := expandConflictKey am (.derefElem srcPtr off? []) (includeCap := false)
         let ks := dedupConflictKeys (rawKs.map fun
           | .derefElem baseR (some 0) [] =>
             if !isPtrLikeVar localTys baseR && !am.ptrAliases.contains baseR &&
@@ -1471,7 +1524,8 @@ private partial def ptrDerefIsExplicitUnknown (sym? : Option SymbolTable) (encl?
     | some (s, segs, hasWild) =>
       if (localTys.get? s).any (·.isAnyRef) || am.refAliases.contains s then
         let initK := .fieldPath s segs
-        let chains := (expandConflictKey am initK).filterMap (conflictKeyToStructChains localTys)
+        let chains := (expandConflictKey am initK (includeCap := false)).filterMap
+          (conflictKeyToStructChains localTys)
         am.mayAliasUnknown.contains s ||
           (hasWild && unknownWildPrefixMatch am (synthFieldKey s segs)) ||
           chains.any fun (r, fs) => derefRootExplicitlyUnknown am (synthFieldKey r fs)
@@ -1479,8 +1533,9 @@ private partial def ptrDerefIsExplicitUnknown (sym? : Option SymbolTable) (encl?
         derefRootExplicitlyUnknown am (synthFieldKey s segs) ||
           (hasWild && unknownWildPrefixMatch am (synthFieldKey s segs))
     | none =>
-      let (bs, _) := structExprTargetChains sym? encl? thisIsConst localTys am b
-      bs.any fun (r, fs) => derefRootExplicitlyUnknown am (synthFieldKey r (fs ++ [fld]))
+      let (bs, bUnk) := structExprTargetChains sym? encl? thisIsConst localTys am b
+      bUnk || bs.isEmpty ||
+        bs.any fun (r, fs) => derefRootExplicitlyUnknown am (synthFieldKey r (fs ++ [fld]))
   | .arrow p fld =>
     if ptrDerefIsExplicitUnknown sym? encl? thisIsConst localTys am p then true
     else
@@ -1511,7 +1566,7 @@ def resolvePtrDerefTargets (sym : SymbolTable) (encl? : Option String) (thisIsCo
       | .derefElem r off? fs => .derefElem r off? (fs ++ tailFlds)
       | .dotRoot r => .dotRoot r
   let expanded := dedupConflictKeys (baseKs.flatMap fun k =>
-    expandConflictKey am (appendTail k))
+    expandConflictKey am (appendTail k) (includeCap := false))
   (expanded, isUnk)
 
 private def isPureAliasLiteral : CppExpr → Bool
@@ -1529,15 +1584,19 @@ private def copyStructAliasMap (am0 am : MoveAliasMap) (dstRoot : String) (dstSe
     let dstPfx := synthFieldKey dstRoot dstSegs
     let dstDot := s!"{dstPfx}."
     let mut ptrA := am.ptrAliases
+    let mut capA := am.capAliases
     let mut unkA := am.mayAliasUnknown
     if eraseDst then
       if dstSegs.isEmpty then
         let am' := am.eraseVar dstRoot
         ptrA := am'.ptrAliases
+        capA := am'.capAliases
         unkA := am'.mayAliasUnknown
       else
         for (k, _) in ptrA.toList do
           if k == dstPfx || k.startsWith dstDot then ptrA := ptrA.erase k
+        for (k, _) in capA.toList do
+          if k == dstPfx || k.startsWith dstDot then capA := capA.erase k
         for k in unkA.toList do
           if k == dstPfx || k.startsWith dstDot then unkA := unkA.erase k
     let multi := srcs.length > 1
@@ -1559,6 +1618,11 @@ private def copyStructAliasMap (am0 am : MoveAliasMap) (dstRoot : String) (dstSe
               copiedAny := true
               ptrA := if eraseDst && !multi && !viaWild then ptrA.insert dstFk dstKs
                 else ptrA.insert dstFk (mergeKeyLists (ptrA.getD dstFk []) dstKs)
+            let dstCapKs := stripSelfAliasKeys dstFk (am0.capAliases.getD fk [])
+            if !dstCapKs.isEmpty then
+              copiedAny := true
+              capA := if eraseDst && !multi && !viaWild then capA.insert dstFk dstCapKs
+                else capA.insert dstFk (mergeKeyLists (capA.getD dstFk []) dstCapKs)
             if viaWild || am0.mayAliasUnknown.contains fk || multi then
               copiedAny := true
               unkA := unkA.insert dstFk
@@ -1575,23 +1639,7 @@ private def copyStructAliasMap (am0 am : MoveAliasMap) (dstRoot : String) (dstSe
             unkA := unkA.insert s!"{dstPfx}.{rel}"
     if srcUnk || (multi && !copiedAny) then
       unkA := unkA.insert s!"{dstPfx}.*"
-    return { am with ptrAliases := ptrA, mayAliasUnknown := unkA }
-
-private def assignStructChainAlias (sym : SymbolTable) (encl? : Option String)
-    (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (am0 am : MoveAliasMap)
-    (dstRoot : String) (dstSegs : List String) (rhs? : Option CppExpr) (eraseDst : Bool) :
-    MoveAliasMap :=
-  match rhs? with
-  | some rhs =>
-    let rhs1 := peelStdMove (peelCastsForAlias rhs)
-    if isPureAliasLiteral rhs1 then
-      copyStructAliasMap am0 am dstRoot dstSegs [] false eraseDst
-    else
-      let (srcs, srcUnk) := structExprTargetChains (some sym) encl? thisIsConst localTys am0 rhs1
-      let markUnk := srcUnk || srcs.isEmpty
-      copyStructAliasMap am0 am dstRoot dstSegs srcs markUnk eraseDst
-  | none =>
-    copyStructAliasMap am0 am dstRoot dstSegs [] true eraseDst
+    return { am with ptrAliases := ptrA, capAliases := capA, mayAliasUnknown := unkA }
 
 private def closureClassOfQual? (sym : SymbolTable) (qt : QualType) : Option ClassInfo :=
   match classNameOfQualType? sym qt.stripRef with
@@ -1602,7 +1650,54 @@ private def closureClassOfQual? (sym : SymbolTable) (qt : QualType) : Option Cla
   | none => none
 
 private def capAliasesOfAccessedVar (am : MoveAliasMap) (nm : String) : List MoveConflictKey :=
-  (nm :: expandRefAliasWholeVars am nm).flatMap fun r => am.capAliases.getD r []
+  let direct := am.capAliases.getD nm []
+  let viaRefs := (am.refAliases.getD nm []).flatMap fun
+    | .wholeVar r => am.capAliases.getD r []
+    | .fieldPath r fs => capAliasesLookup am (synthFieldKey r fs)
+    | _ => []
+  let viaBfs := (expandRefAliasWholeVars am nm).flatMap fun r => am.capAliases.getD r []
+  dedupConflictKeys (direct ++ viaRefs ++ viaBfs)
+
+private def resolveCapLeafKeys (localTys : Std.HashMap String QualType) (am : MoveAliasMap)
+    (k : MoveConflictKey) : List String × List String × Bool :=
+  let arrElemKey (r : String) (off? : Option Int) (fs : List String) : Option String :=
+    if (localTys.get? r).any (fun qt => qt.stripRef.ty matches .array _ _) then
+      let seg := match off? with | some i => s!"[{i}]" | none => "[*]"
+      some (synthFieldKey r (seg :: fs))
+    else none
+  let fieldChains (r : String) (fs : List String) :=
+    if (localTys.get? r).any (·.isAnyRef) || am.refAliases.contains r then
+      (expandConflictKey am (.fieldPath r fs) (includeCap := false)).filterMap
+        (conflictKeyToStructChains localTys)
+    else [(r, fs)]
+  match k with
+  | .wholeVar r => ([r], [], derefRootExplicitlyUnknown am r)
+  | .fieldPath r fs =>
+    let chains := fieldChains r fs
+    let fks := chains.map fun (r2, fs2) => synthFieldKey r2 fs2
+    let unk := am.mayAliasUnknown.contains r || chains.isEmpty ||
+      fks.any (derefRootExplicitlyUnknown am)
+    ([], fks, unk)
+  | .derefElem r off? fs =>
+    match arrElemKey r off? fs with
+    | some fk => ([], [fk], derefRootExplicitlyUnknown am fk)
+    | none =>
+      let expanded := expandConflictKey am (.derefElem r off? fs) (includeCap := false)
+      let vars := expanded.filterMap fun | .wholeVar r2 => some r2 | _ => none
+      let fks := expanded.filterMap fun
+        | .fieldPath r2 fs2 => some (synthFieldKey r2 fs2)
+        | .derefElem r2 o2? fs2 => arrElemKey r2 o2? fs2
+        | _ => none
+      let unk := derefRootExplicitlyUnknown am r || vars.any (derefRootExplicitlyUnknown am) ||
+        fks.any (derefRootExplicitlyUnknown am)
+      (dedupStrings vars, dedupStrings fks, unk)
+  | _ => ([], [], false)
+
+private def capAliasesAndUnkForAccessKey (localTys : Std.HashMap String QualType)
+    (am0 : MoveAliasMap) (k : MoveConflictKey) : List MoveConflictKey × Bool :=
+  let (vars, fks, unk) := resolveCapLeafKeys localTys am0 k
+  let ks := vars.flatMap (capAliasesOfAccessedVar am0) ++ fks.flatMap (capAliasesLookup am0)
+  (dedupConflictKeys ks, unk)
 
 private def callArgsCapAliasKeys (sym : SymbolTable) (encl? : Option String)
     (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (am0 : MoveAliasMap)
@@ -1645,7 +1740,7 @@ mutual
               let pfx := synthFieldKey r fs
               let fks := pfx :: (syntheticFieldKeysOf am0 r).filter fun k =>
                 k == pfx || k.startsWith s!"{pfx}."
-              fks.flatMap fun fk => am0.ptrAliases.getD fk [] ++ am0.capAliases.getD fk []
+              fks.flatMap fun fk => ptrAliasesLookup am0 fk ++ capAliasesLookup am0 fk
           else match arg1 with
             | .call _ _ cArgs | .stdCall _ _ cArgs | .ctorCall _ cArgs =>
               callArgsCapAliasKeys sym encl? thisIsConst localTys am0 cArgs
@@ -1656,72 +1751,140 @@ mutual
             | _ => []
         else []
 
-  private partial def closureCapAliasesForExpr (sym : SymbolTable) (encl? : Option String)
+  private partial def closureCapAliasesWithUnk (sym : SymbolTable) (encl? : Option String)
       (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (am0 : MoveAliasMap)
-      (ty : QualType) (e : CppExpr) : List MoveConflictKey :=
+      (ty : QualType) (e : CppExpr) : List MoveConflictKey × Bool :=
+    let go (x : CppExpr) := (closureCapAliasesWithUnk sym encl? thisIsConst localTys am0 ty x).1
     let e1 := peelCastsForAlias (peelStdMove e)
+    let fallbackAccess (expr : CppExpr) : List MoveConflictKey × Bool :=
+      match exprAccessKey? localTys expr (some am0) with
+      | some (.wholeVar r) =>
+        if (localTys.get? r).any (isClosureOrFnRefType sym) then
+          (dedupConflictKeys (capAliasesOfAccessedVar am0 r), derefRootExplicitlyUnknown am0 r)
+        else
+          (dedupConflictKeys (collectReadKeysInExpr localTys am0 expr),
+            derefRootExplicitlyUnknown am0 r)
+      | some k => capAliasesAndUnkForAccessKey localTys am0 k
+      | none =>
+        match expr with
+        | .field b fld =>
+          let (bs, bUnk) := structExprTargetChains (some sym) encl? thisIsConst localTys am0 b
+          let res := bs.map fun (r, fs) =>
+            capAliasesAndUnkForAccessKey localTys am0 (.fieldPath r (fs ++ [fld]))
+          (dedupConflictKeys (res.flatMap (·.1)), bUnk || bs.isEmpty || res.any (·.2))
+        | .arrow p fld =>
+          let (ks, pUnk) := resolvePtrDerefTargets sym encl? thisIsConst localTys am0 p [fld]
+          let res := ks.map (capAliasesAndUnkForAccessKey localTys am0)
+          (dedupConflictKeys (res.flatMap (·.1)), pUnk || res.any (·.2))
+        | _ =>
+          (dedupConflictKeys (collectReadKeysInExpr localTys am0 expr),
+            ptrDerefIsExplicitUnknown (some sym) encl? thisIsConst localTys am0 expr)
     if isFnRefStructQual ty then
       match e1 with
       | .call [fn] _ args =>
         if fn.startsWith fnRefBindNullPfx || fn.startsWith fnRefBindStaticPfx then
-          []
+          ([], false)
         else if fn.startsWith fnRefBindTempPfx then
-          dedupConflictKeys <| args.flatMap fun a =>
+          let ks := dedupConflictKeys <| args.flatMap fun a =>
             match peelCastsForAlias (peelStdMove a) with
             | .ctorCall cTy cArgs =>
               match closureClassOfQual? sym cTy with
               | some ci => capKeysForClosureCtor sym encl? thisIsConst localTys am0 ci cArgs
               | none => collectReadKeysInExpr localTys am0 a
             | _ => collectReadKeysInExpr localTys am0 a
+          (ks, false)
+        else if fn.startsWith fnRefBindObjPfx then
+          let ks := dedupConflictKeys (args.flatMap (collectReadKeysInExpr localTys am0))
+          let unk := args.any fun a => (fallbackAccess (peelCastsForAlias (peelStdMove a))).2
+          (ks, unk)
         else
-          dedupConflictKeys (args.flatMap (collectReadKeysInExpr localTys am0))
+          (callArgsCapAliasKeys sym encl? thisIsConst localTys am0 args
+            (fun t x => (closureCapAliasesWithUnk sym encl? thisIsConst localTys am0 t x).1),
+           true)
       | .ternary _ t f =>
-        dedupConflictKeys (closureCapAliasesForExpr sym encl? thisIsConst localTys am0 ty t ++
-          closureCapAliasesForExpr sym encl? thisIsConst localTys am0 ty f)
-      | .var nm =>
-        if (localTys.get? nm).any isFnRefStructQual then
-          dedupConflictKeys (capAliasesOfAccessedVar am0 nm)
-        else
-          dedupConflictKeys (collectReadKeysInExpr localTys am0 e1)
-      | _ =>
-        dedupConflictKeys (collectReadKeysInExpr localTys am0 e1)
+        let (kt, ut) := closureCapAliasesWithUnk sym encl? thisIsConst localTys am0 ty t
+        let (kf, uf) := closureCapAliasesWithUnk sym encl? thisIsConst localTys am0 ty f
+        (dedupConflictKeys (kt ++ kf), ut || uf)
+      | .unary .deref p =>
+        let (ks, pUnk) := resolvePtrDerefTargets sym encl? thisIsConst localTys am0 p []
+        let res := ks.map (capAliasesAndUnkForAccessKey localTys am0)
+        (dedupConflictKeys (res.flatMap (·.1)), pUnk || res.any (·.2))
+      | _ => fallbackAccess e1
     else
       match closureClassOfQual? sym ty with
-      | none => dedupConflictKeys (collectReadKeysInExpr localTys am0 e)
+      | none => (dedupConflictKeys (collectReadKeysInExpr localTys am0 e), false)
       | some ci =>
         match e1 with
         | .ctorCall _ capArgs =>
-          capKeysForClosureCtor sym encl? thisIsConst localTys am0 ci capArgs
+          (capKeysForClosureCtor sym encl? thisIsConst localTys am0 ci capArgs, false)
         | .ternary _ t f =>
-          dedupConflictKeys (closureCapAliasesForExpr sym encl? thisIsConst localTys am0 ty t ++
-            closureCapAliasesForExpr sym encl? thisIsConst localTys am0 ty f)
-        | .var nm =>
-          dedupConflictKeys (capAliasesOfAccessedVar am0 nm)
+          let (kt, ut) := closureCapAliasesWithUnk sym encl? thisIsConst localTys am0 ty t
+          let (kf, uf) := closureCapAliasesWithUnk sym encl? thisIsConst localTys am0 ty f
+          (dedupConflictKeys (kt ++ kf), ut || uf)
         | .unary .deref p =>
-          let (ks, _) := resolvePtrDerefTargets sym encl? thisIsConst localTys am0 p []
-          dedupConflictKeys <| ks.flatMap fun
-            | .wholeVar r => am0.capAliases.getD r []
-            | .fieldPath r fs => am0.capAliases.getD (synthFieldKey r fs) []
-            | _ => []
+          let (ks, pUnk) := resolvePtrDerefTargets sym encl? thisIsConst localTys am0 p []
+          let res := ks.map (capAliasesAndUnkForAccessKey localTys am0)
+          (dedupConflictKeys (res.flatMap (·.1)), pUnk || res.any (·.2))
         | .call _ _ args | .stdCall _ _ args =>
-          callArgsCapAliasKeys sym encl? thisIsConst localTys am0 args
-            (closureCapAliasesForExpr sym encl? thisIsConst localTys am0)
+          (callArgsCapAliasKeys sym encl? thisIsConst localTys am0 args
+            (fun t x => (closureCapAliasesWithUnk sym encl? thisIsConst localTys am0 t x).1),
+           true)
         | .methodCall recv _ args | .arrowMethodCall recv _ args =>
-          callArgsCapAliasKeys sym encl? thisIsConst localTys am0 (recv :: args)
-            (closureCapAliasesForExpr sym encl? thisIsConst localTys am0)
-        | _ =>
-          match exprAccessKey? localTys e1 (some am0) with
-          | some (.wholeVar r) => dedupConflictKeys (capAliasesOfAccessedVar am0 r)
-          | some (.fieldPath r fs) =>
-            let initK := MoveConflictKey.fieldPath r fs
-            let chains :=
-              if (localTys.get? r).any (·.isAnyRef) || am0.refAliases.contains r then
-                (expandConflictKey am0 initK).filterMap (conflictKeyToStructChains localTys)
-              else [(r, fs)]
-            dedupConflictKeys (chains.flatMap fun (r2, fs2) =>
-              am0.capAliases.getD (synthFieldKey r2 fs2) [])
-          | _ => []
+          let _ := go
+          (callArgsCapAliasKeys sym encl? thisIsConst localTys am0 (recv :: args)
+            (fun t x => (closureCapAliasesWithUnk sym encl? thisIsConst localTys am0 t x).1),
+           true)
+        | _ => fallbackAccess e1
+
+  private partial def closureCapAliasesForExpr (sym : SymbolTable) (encl? : Option String)
+      (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (am0 : MoveAliasMap)
+      (ty : QualType) (e : CppExpr) : List MoveConflictKey :=
+    (closureCapAliasesWithUnk sym encl? thisIsConst localTys am0 ty e).1
 end
+
+private def assignStructChainAlias (sym : SymbolTable) (encl? : Option String)
+    (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (am0 am : MoveAliasMap)
+    (dstRoot : String) (dstSegs : List String) (rhs? : Option CppExpr) (eraseDst : Bool) :
+    MoveAliasMap :=
+  match rhs? with
+  | some rhs =>
+    let rhs1 := peelStdMove (peelCastsForAlias rhs)
+    if isPureAliasLiteral rhs1 then
+      copyStructAliasMap am0 am dstRoot dstSegs [] false eraseDst
+    else
+      let (srcs, srcUnk) := structExprTargetChains (some sym) encl? thisIsConst localTys am0 rhs1
+      let markUnk := srcUnk || srcs.isEmpty
+      let am1 := copyStructAliasMap am0 am dstRoot dstSegs srcs markUnk eraseDst
+      if srcs.isEmpty then
+        let callArgs? := match rhs1 with
+          | .call _ _ as | .stdCall _ _ as | .ctorCall _ as => some as
+          | .methodCall r _ as | .arrowMethodCall r _ as => some (r :: as)
+          | _ => none
+        match callArgs? with
+        | some cArgs =>
+          let capKs := stripSelfAliasKeys dstRoot (callArgsCapAliasKeys sym encl? thisIsConst
+            localTys am0 cArgs (closureCapAliasesForExpr sym encl? thisIsConst localTys am0))
+          if capKs.isEmpty then am1
+          else
+            let wk := s!"{synthFieldKey dstRoot dstSegs}.*"
+            let merged := mergeKeyLists (am1.capAliases.getD wk []) capKs
+            { am1 with capAliases := am1.capAliases.insert wk merged }
+        | none => am1
+      else am1
+  | none =>
+    copyStructAliasMap am0 am dstRoot dstSegs [] true eraseDst
+
+def capTargetsAndUnkForAccessKey (sym : SymbolTable) (encl? : Option String)
+    (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (am : MoveAliasMap)
+    (k : MoveConflictKey) : List String × Bool :=
+  let (vars, fks, unk) := resolveCapLeafKeys localTys am k
+  let directTgts := (vars ++ fks).flatMap (expandCapAliasWholeVars am)
+  let (ks, _) := capAliasesAndUnkForAccessKey localTys am k
+  let extraTgts := ks.flatMap fun
+    | .wholeVar r | .dotRoot r | .fieldPath r _ | .derefElem r _ _ =>
+      r :: expandCapAliasWholeVars am r
+  let _ := (sym, encl?, thisIsConst)
+  (dedupStrings (directTgts ++ extraTgts), unk)
 
 def updateAliasMapForExprInit (sym : SymbolTable) (localTys : Std.HashMap String QualType)
     (am0 : MoveAliasMap) (ty : QualType) (nm : String) (e : CppExpr)
@@ -1746,9 +1909,11 @@ def updateAliasMapForExprInit (sym : SymbolTable) (localTys : Std.HashMap String
     if unk || ks.isEmpty then { am1 with mayAliasUnknown := am1.mayAliasUnknown.insert nm }
     else am1
   else if isClosureOrFnRefType sym ty then
-    let ks := stripSelfAliasKeys nm
-      (closureCapAliasesForExpr sym enclosingClass? thisIsConst localTys am0 ty e)
-    if ks.isEmpty then am else { am with capAliases := am.capAliases.insert nm ks }
+    let (ks0, unk) :=
+      closureCapAliasesWithUnk sym enclosingClass? thisIsConst localTys am0 ty e
+    let ks := stripSelfAliasKeys nm ks0
+    let am1 := if ks.isEmpty then am else { am with capAliases := am.capAliases.insert nm ks }
+    if unk then { am1 with mayAliasUnknown := am1.mayAliasUnknown.insert nm } else am1
   else if qualTyHasPtrOrSpanField sym ty then
     assignStructChainAlias sym enclosingClass? thisIsConst localTys am0 am nm [] (some e) true
   else am
@@ -1766,12 +1931,12 @@ def updateAliasMapForArgsInit (sym : SymbolTable) (localTys : Std.HashMap String
       else am1
     | none => { am with mayAliasUnknown := am.mayAliasUnknown.insert nm }
   else if isClosureOrFnRefType sym ty then
-    let ks := stripSelfAliasKeys nm <|
+    let (ks0, unk) :=
       if isFnRefStructQual ty then
         match args with
         | [singleArg] =>
-          closureCapAliasesForExpr sym enclosingClass? thisIsConst localTys am0 ty singleArg
-        | _ => dedupConflictKeys (args.flatMap (collectReadKeysInExpr localTys am0))
+          closureCapAliasesWithUnk sym enclosingClass? thisIsConst localTys am0 ty singleArg
+        | _ => (dedupConflictKeys (args.flatMap (collectReadKeysInExpr localTys am0)), true)
       else
         let ctorArgs := match args with
           | [.call _ _ innerArgs] => innerArgs
@@ -1784,27 +1949,36 @@ def updateAliasMapForArgsInit (sym : SymbolTable) (localTys : Std.HashMap String
           | _ => none
         match copyArg? with
         | some singleArg =>
-          closureCapAliasesForExpr sym enclosingClass? thisIsConst localTys am0 ty singleArg
+          closureCapAliasesWithUnk sym enclosingClass? thisIsConst localTys am0 ty singleArg
         | none =>
           match closureClassOfQual? sym ty with
           | some ci =>
-            capKeysForClosureCtor sym enclosingClass? thisIsConst localTys am0 ci ctorArgs
-          | none => dedupConflictKeys (ctorArgs.flatMap (collectReadKeysInExpr localTys am0))
-    if ks.isEmpty then am else { am with capAliases := am.capAliases.insert nm ks }
+            (capKeysForClosureCtor sym enclosingClass? thisIsConst localTys am0 ci ctorArgs, false)
+          | none =>
+            (dedupConflictKeys (ctorArgs.flatMap (collectReadKeysInExpr localTys am0)), true)
+    let ks := stripSelfAliasKeys nm ks0
+    let am1 := if ks.isEmpty then am else { am with capAliases := am.capAliases.insert nm ks }
+    if unk then { am1 with mayAliasUnknown := am1.mayAliasUnknown.insert nm } else am1
   else if qualTyHasPtrOrSpanField sym ty then
     let ctorArgs := match args with
       | [.call _ _ innerArgs] => innerArgs
       | _ => args
     if ctorArgs.all isPureAliasLiteral then am
-    else match ctorArgs with
-      | [singleArg] =>
-        let isCopyArg := (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys
-          singleArg).any fun aqt => canonTypeEq sym aqt.stripRef.ty ty.stripRef.ty
-        if isCopyArg then
-          assignStructChainAlias sym enclosingClass? thisIsConst localTys am0 am nm []
-            (some singleArg) true
-        else { am with mayAliasUnknown := am.mayAliasUnknown.insert s!"{nm}.*" }
-      | _ => { am with mayAliasUnknown := am.mayAliasUnknown.insert s!"{nm}.*" }
+    else
+      let isCopyArg : Bool := match ctorArgs with
+        | [singleArg] =>
+          (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys singleArg).any fun aqt =>
+            canonTypeEq sym aqt.stripRef.ty ty.stripRef.ty
+        | _ => false
+      if isCopyArg then
+        assignStructChainAlias sym enclosingClass? thisIsConst localTys am0 am nm []
+          ctorArgs.head? true
+      else
+        let capKs := stripSelfAliasKeys nm (callArgsCapAliasKeys sym enclosingClass? thisIsConst
+          localTys am0 ctorArgs
+          (closureCapAliasesForExpr sym enclosingClass? thisIsConst localTys am0))
+        let capA := if capKs.isEmpty then am.capAliases else am.capAliases.insert s!"{nm}.*" capKs
+        { am with capAliases := capA, mayAliasUnknown := am.mayAliasUnknown.insert s!"{nm}.*" }
   else am
 
 def updateRefPointeeAliasMap (localTys : Std.HashMap String QualType)
@@ -1898,6 +2072,52 @@ mutual
       | _ => none
 end
 
+private def updateDirectFieldAliasMap (am : MoveAliasMap)
+    (localTys : Std.HashMap String QualType) (addrTakenLocals : Std.HashSet String)
+    (s : String) (flds : List String) (isRefBase hasWild isCap : Bool)
+    (newKs : List MoveConflictKey) (newUnk : Bool) : MoveAliasMap := Id.run do
+  let mut fieldMap := if isCap then am.capAliases else am.ptrAliases
+  let mut unkA := am.mayAliasUnknown
+  if isRefBase || hasWild then
+    let initK := if flds.isEmpty then .wholeVar s else .fieldPath s flds
+    let chains := if isRefBase then
+        (expandConflictKey am initK (includeCap := false)).filterMap
+          (conflictKeyToStructChains localTys)
+      else [(s, flds)]
+    let directFks := chains.map fun (r2, fs2) => synthFieldKey r2 fs2
+    let extraFks :=
+      if isRefBase && (directFks.isEmpty || am.mayAliasUnknown.contains s) then
+        addrTakenLocals.toList.map fun root => synthFieldKey root flds
+      else []
+    let refUnk := isRefBase && (directFks.isEmpty || am.mayAliasUnknown.contains s)
+    for fk in dedupStrings (directFks ++ extraFks) do
+      let ks := stripSelfAliasKeys fk newKs
+      if !ks.isEmpty then fieldMap := fieldMap.insert fk (mergeKeyLists (fieldMap.getD fk []) ks)
+      if newUnk || hasWild || (if isCap then refUnk else (isRefBase || ks.isEmpty)) then
+        unkA := unkA.insert fk
+    if hasWild then
+      for (r2, fs2) in chains do
+        for (seg, idx) in fs2.zipIdx do
+          if seg == "[*]" then
+            unkA := unkA.insert (synthFieldKey r2 (fs2.take idx ++ ["*"]))
+            unkA := unkA.insert (synthFieldKey r2 (fs2.take (idx + 1)))
+            unkA := unkA.insert (synthFieldKey r2 (fs2.take (idx + 1) ++ ["*"]))
+      for (ek, _) in fieldMap.toList do
+        let fkW := synthFieldKey s flds
+        if wildBracketVariant? ek == some fkW then
+          let ks := stripSelfAliasKeys ek newKs
+          if !ks.isEmpty then
+            fieldMap := fieldMap.insert ek (mergeKeyLists (fieldMap.getD ek []) ks)
+          unkA := unkA.insert ek
+  else
+    let fk := synthFieldKey s flds
+    let ks := stripSelfAliasKeys fk newKs
+    fieldMap := if ks.isEmpty then fieldMap.erase fk else fieldMap.insert fk ks
+    let markUnk := newUnk || (!isCap && ks.isEmpty)
+    unkA := if markUnk then unkA.insert fk else unkA.erase fk
+  if isCap then return { am with capAliases := fieldMap, mayAliasUnknown := unkA }
+  else return { am with ptrAliases := fieldMap, mayAliasUnknown := unkA }
+
 def updateIndirectAliasMapForAssign (sym : SymbolTable) (enclosingClass? : Option String)
     (thisIsConst : Bool) (localTys : Std.HashMap String QualType)
     (addrTakenLocals : Std.HashSet String) (am : MoveAliasMap) (lv : CppLVal)
@@ -1917,49 +2137,21 @@ def updateIndirectAliasMapForAssign (sym : SymbolTable) (enclosingClass? : Optio
                 ptrTargetsOfExpr localTys am rhs (some sym) enclosingClass? thisIsConst
               else spanTargetsOfExpr localTys am rhs (some sym) enclosingClass? thisIsConst
             | none => ([], true)
-          if isRefBase || hasWild then
-            let initK := if flds.isEmpty then .wholeVar s else .fieldPath s flds
-            let chains := if isRefBase then
-                (expandConflictKey am initK).filterMap (conflictKeyToStructChains localTys)
-              else [(s, flds)]
-            let directFks := chains.map fun (r2, fs2) => synthFieldKey r2 fs2
-            let extraFks :=
-              if isRefBase && (directFks.isEmpty || am.mayAliasUnknown.contains s) then
-                addrTakenLocals.toList.map fun root => synthFieldKey root flds
-              else []
-            let mut ptrA := am.ptrAliases
-            let mut unkA := am.mayAliasUnknown
-            for fk in dedupStrings (directFks ++ extraFks) do
-              let ks := stripSelfAliasKeys fk newKs
-              if !ks.isEmpty then ptrA := ptrA.insert fk (mergeKeyLists (ptrA.getD fk []) ks)
-              if isRefBase || hasWild || newUnk || ks.isEmpty then unkA := unkA.insert fk
-            if hasWild then
-              for (r2, fs2) in chains do
-                for (seg, idx) in fs2.zipIdx do
-                  if seg == "[*]" then
-                    unkA := unkA.insert (synthFieldKey r2 (fs2.take idx ++ ["*"]))
-                    unkA := unkA.insert (synthFieldKey r2 (fs2.take (idx + 1)))
-                    unkA := unkA.insert (synthFieldKey r2 (fs2.take (idx + 1) ++ ["*"]))
-              for (ek, _) in ptrA.toList do
-                let fkW := synthFieldKey s flds
-                if wildBracketVariant? ek == some fkW then
-                  let ks := stripSelfAliasKeys ek newKs
-                  if !ks.isEmpty then ptrA := ptrA.insert ek (mergeKeyLists (ptrA.getD ek []) ks)
-                  unkA := unkA.insert ek
-            return { am with ptrAliases := ptrA, mayAliasUnknown := unkA }
-          else
-            let fk := synthFieldKey s flds
-            let ks := stripSelfAliasKeys fk newKs
-            let ptrA := if ks.isEmpty then am.ptrAliases.erase fk else am.ptrAliases.insert fk ks
-            let unkA :=
-              if newUnk || ks.isEmpty then am.mayAliasUnknown.insert fk
-              else am.mayAliasUnknown.erase fk
-            return { am with ptrAliases := ptrA, mayAliasUnknown := unkA }
+          return updateDirectFieldAliasMap am localTys addrTakenLocals s flds isRefBase hasWild
+            false newKs newUnk
+        else if isClosureOrFnRefType sym lty then
+          let (newKs, newUnk) := match rhs? with
+            | some rhs =>
+              closureCapAliasesWithUnk sym enclosingClass? thisIsConst localTys am lty rhs
+            | none => ([], true)
+          return updateDirectFieldAliasMap am localTys addrTakenLocals s flds isRefBase hasWild
+            true newKs newUnk
         else if qualTyHasPtrOrSpanField sym lty then
           if isRefBase || hasWild then
             let initK := .fieldPath s flds
             let chains := if isRefBase then
-                (expandConflictKey am initK).filterMap (conflictKeyToStructChains localTys)
+                (expandConflictKey am initK (includeCap := false)).filterMap
+                  (conflictKeyToStructChains localTys)
               else [(s, flds)]
             let mut cur := am
             for (r2, fs2) in chains do
@@ -1979,10 +2171,10 @@ def updateIndirectAliasMapForAssign (sym : SymbolTable) (enclosingClass? : Optio
   if let some lty := inferMoveLValTyIn sym enclosingClass? thisIsConst localTys lv then
     if !qualTyCanStorePtrOrSpan lty && !qualTyHasPtrOrSpanField sym lty then
       return am
-  -- Handle chains ending in `.arrow p fld` (including `pbp->p = &a`, `pbp->sub->box = out1`,
-  -- `(c ? &pb1 : &pb2)->p = &a`, `pbp->sub.p = &a`)
+  -- Handle chains ending in `.arrow p fld` or `(*p).fld`
   let rec extractExprArrowTail? : CppExpr → List String → Option (CppExpr × List String)
     | .arrow p fld, suf => some (p, fld :: suf)
+    | .field (.unary .deref p) fld, suf => some (p, fld :: suf)
     | .field b fld, suf => extractExprArrowTail? b (fld :: suf)
     | .index a idxE, suf =>
       if isInlineArrayBaseExpr (some sym) enclosingClass? thisIsConst localTys (some am) a then
@@ -1992,6 +2184,7 @@ def updateIndirectAliasMapForAssign (sym : SymbolTable) (enclosingClass? : Optio
     | _, _ => none
   let rec extractArrowTail? : CppLVal → List String → Option (CppExpr × List String)
     | .arrow p fld, suf => some (p, fld :: suf)
+    | .dot (.deref p) fld, suf => some (p, fld :: suf)
     | .dot b fld, suf => extractArrowTail? b (fld :: suf)
     | .index a idxE, suf =>
       if isInlineArrayBaseExpr (some sym) enclosingClass? thisIsConst localTys (some am) a then
@@ -2004,39 +2197,47 @@ def updateIndirectAliasMapForAssign (sym : SymbolTable) (enclosingClass? : Optio
     let isExpUnk := ptrDerefIsExplicitUnknown (some sym) enclosingClass? thisIsConst localTys
       am basePtr
     let chains := pKs.filterMap (conflictKeyToStructChains localTys)
-    let fallbackKs : List MoveConflictKey := match rhs? with
+    let lvTy? := inferMoveLValTyIn sym enclosingClass? thisIsConst localTys lv
+    let lvIsCap := lvTy?.any (isClosureOrFnRefType sym)
+    let (fallbackKs, rhsCapUnk) : List MoveConflictKey × Bool := match rhs? with
       | some rhs =>
-        let (rk, _) := ptrTargetsOfExpr localTys am rhs (some sym) enclosingClass? thisIsConst
-        if rk.isEmpty then collectReadKeysInExpr localTys am rhs else rk
-      | none => []
+        if lvIsCap then
+          closureCapAliasesWithUnk sym enclosingClass? thisIsConst localTys am
+            (lvTy?.getD (QualType.plain .void)) rhs
+        else
+          let (rk, _) := ptrTargetsOfExpr localTys am rhs (some sym) enclosingClass? thisIsConst
+          (if rk.isEmpty then collectReadKeysInExpr localTys am rhs else rk, false)
+      | none => ([], true)
     let hasWildTail := tailSegs.any (· == "[*]")
     let isMustOne := !pUnk && !isExpUnk && !hasWildTail && chains.length == 1
-    let mut ptrA := am.ptrAliases
+    let mut fieldA := if lvIsCap then am.capAliases else am.ptrAliases
     let mut unkA := am.mayAliasUnknown
     for (tR, tFs) in chains do
       let fullSegs := tFs ++ tailSegs
       let fk := synthFieldKey tR fullSegs
       let fks := stripSelfAliasKeys fk fallbackKs
       if isMustOne then
-        if fks.isEmpty then ptrA := ptrA.erase fk else ptrA := ptrA.insert fk fks
+        if fks.isEmpty then fieldA := fieldA.erase fk else fieldA := fieldA.insert fk fks
       else if !fks.isEmpty then
-        ptrA := ptrA.insert fk (mergeKeyLists (ptrA.getD fk []) fks)
-      if !isMustOne || fks.isEmpty then unkA := unkA.insert fk
+        fieldA := fieldA.insert fk (mergeKeyLists (fieldA.getD fk []) fks)
+      if !isMustOne || rhsCapUnk || (!lvIsCap && fks.isEmpty) then unkA := unkA.insert fk
       if hasWildTail || !isMustOne || rhs?.isNone then
         unkA := unkA.insert s!"{synthFieldKey tR tFs}.*"
       for exFk in syntheticFieldKeysOf am tR do
         if exFk == fk || exFk.startsWith s!"{fk}." then
-          if !fks.isEmpty then ptrA := ptrA.insert exFk (mergeKeyLists (ptrA.getD exFk []) fks)
+          if !fks.isEmpty then
+            fieldA := fieldA.insert exFk (mergeKeyLists (fieldA.getD exFk []) fks)
           unkA := unkA.insert exFk
     if pUnk || isExpUnk || chains.isEmpty || chains.length != pKs.length then
       for tR in addrTakenLocals.toList do
         if !isPtrOrSpanLocal localTys tR then
           let fk := synthFieldKey tR tailSegs
           let fks := stripSelfAliasKeys fk fallbackKs
-          if !fks.isEmpty then ptrA := ptrA.insert fk (mergeKeyLists (ptrA.getD fk []) fks)
+          if !fks.isEmpty then fieldA := fieldA.insert fk (mergeKeyLists (fieldA.getD fk []) fks)
           unkA := unkA.insert fk
           unkA := unkA.insert s!"{tR}.*"
-    return { am with ptrAliases := ptrA, mayAliasUnknown := unkA }
+    if lvIsCap then return { am with capAliases := fieldA, mayAliasUnknown := unkA }
+    else return { am with ptrAliases := fieldA, mayAliasUnknown := unkA }
   let rec unwrapDotRoot : CppLVal → CppLVal
     | .dot b _ => unwrapDotRoot b
     | other => other
@@ -2113,7 +2314,21 @@ def updateIndirectAliasMapForAssign (sym : SymbolTable) (enclosingClass? : Optio
           if newUnk || newKs.isEmpty then am.mayAliasUnknown.insert tgt
           else am.mayAliasUnknown.erase tgt
         return { am with ptrAliases := ptrA, mayAliasUnknown := unkA }
+      else if (localTys.get? tgt).any (isClosureOrFnRefType sym) then
+        let (newKs0, newUnk) := match rhs?, localTys.get? tgt with
+          | some rhs, some tty =>
+            closureCapAliasesWithUnk sym enclosingClass? thisIsConst localTys am tty rhs
+          | _, _ => ([], true)
+        let newKs := stripSelfAliasKeys tgt newKs0
+        let capA :=
+          if newKs.isEmpty then am.capAliases.erase tgt else am.capAliases.insert tgt newKs
+        let unkA := if newUnk then am.mayAliasUnknown.insert tgt else am.mayAliasUnknown.erase tgt
+        return { am with capAliases := capA, mayAliasUnknown := unkA }
+      else if (localTys.get? tgt).any (qualTyHasPtrOrSpanField sym) then
+        return assignStructChainAlias sym enclosingClass? thisIsConst localTys am am tgt []
+          rhs? true
   let mut ptrA := am.ptrAliases
+  let mut capA := am.capAliases
   let mut unkA := am.mayAliasUnknown
   let allRoots :=
     if isUnkIndirect then dedupStrings (tgts ++ addrTakenLocals.toList)
@@ -2131,14 +2346,25 @@ def updateIndirectAliasMapForAssign (sym : SymbolTable) (enclosingClass? : Optio
       if !newKs.isEmpty then
         ptrA := ptrA.insert tgt (mergeKeyLists (ptrA.getD tgt []) newKs)
       unkA := unkA.insert tgt
+    else if (localTys.get? tgt).any (isClosureOrFnRefType sym) then
+      let newKs0 := match rhs?, localTys.get? tgt with
+        | some rhs, some tty =>
+          closureCapAliasesForExpr sym enclosingClass? thisIsConst localTys am tty rhs
+        | _, _ => []
+      let newKs := stripSelfAliasKeys tgt newKs0
+      if !newKs.isEmpty then
+        capA := capA.insert tgt (mergeKeyLists (capA.getD tgt []) newKs)
+      unkA := unkA.insert tgt
     for fk in syntheticFieldKeysOf am tgt do
       let fks := stripSelfAliasKeys fk rhsFallbackKs
       if !fks.isEmpty then
         ptrA := ptrA.insert fk (mergeKeyLists (ptrA.getD fk []) fks)
       unkA := unkA.insert fk
-    if !isPtrOrSpanLocal localTys tgt && !isRawPtrArr tgt && isUnkIndirect then
+    if !isPtrOrSpanLocal localTys tgt && !isRawPtrArr tgt &&
+        !(localTys.get? tgt).any (isClosureOrFnRefType sym) &&
+        (isUnkIndirect || mustTgt?.isNone) then
       unkA := unkA.insert s!"{tgt}.*"
-  return { am with ptrAliases := ptrA, mayAliasUnknown := unkA }
+  return { am with ptrAliases := ptrA, capAliases := capA, mayAliasUnknown := unkA }
 
 private def isLocalRawPtrArray (localTys : Std.HashMap String QualType) (nm : String) : Bool :=
   (localTys.get? nm).any fun qt =>
