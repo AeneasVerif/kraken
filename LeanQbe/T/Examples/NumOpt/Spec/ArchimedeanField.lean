@@ -1,0 +1,971 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.NumOpt.Spec.Wire
+import Init.Grind
+meta import LeanQbe.T.Native.Std3Guard
+
+/-!
+# `NumOpt.Spec.ArchimedeanField`: `Init`-Only Ordered Field & Archimedean Rational Density
+
+Pure Tier-0 (`Init`-only, `0` Mathlib, `<= std3`) algebraic and density foundation for lifting
+verified rational optimization theorems (`ℚ^p`) to **any** Archimedean ordered field `R`
+(e.g. Mathlib `ℝ`, constructive Cauchy reals `CReal`, or `Rat` itself):
+
+1. **`class ArchimedeanField (R : Type u)`** & non-vacuity `instance : ArchimedeanField Rat`.
+2. **Ordered-Field Toolkit**: `sqR`, `absR`, `posPartR`, `negPartR`, `minR`, `maxR`, `finSumR`,
+   `normSqR`, `dotR`, `rangeSumR`, `cauchy_schwarz_sqR`, `rangeSumR_cauchy_schwarz`,
+   `finSumR_rangeSumR_partition`, `sqR_convex_comb`, and `asym_l1_decomp`.
+3. **Archimedean Rational Density**:
+   - `exists_nat_inv_lt`: `∀ ε > 0, ∃ n > 0, ofRat (1 / n) < ε`
+   - `exists_rat_between`: `∀ a < b, ∃ q : Rat, a < ofRat q ∧ ofRat q < b`
+   - `exists_rat_approx_in_box` & `exists_rat_approx_in_box_opt` (finite and extended `Option Rat`)
+   - `exists_rat_approx_in_box_min_effect` (simultaneously preserves box bounds `[lo, hi]`,
+     exact support `q = 0 ↔ x = 0`, AND `MinEffectFeas` `q = 0 ∨ δ ≤ q.abs`).
+
+Optimization objective lifts (`BwenProblem`, `UnifiedProb`, `L0BwenProb`, cardinality,
+`MinEffectFeas`, Top-`M` Rashomon) and sharp strong-convexity primal-distance theorems live in
+`LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts`.
+-/
+
+set_option autoImplicit false
+
+universe u
+
+namespace LeanQbe.T.Examples.NumOpt.Spec
+
+/-! ## 1. `ArchimedeanField` Typeclass, `Rat` Instance, & Ordered-Field Definitions -/
+
+/-- Minimal ordered field with an order-preserving rational embedding `ofRat : Rat → R` and the
+Archimedean property (`∀ x, ∃ n : Nat, x < ofRat n`). Instantiated in ~20 lines by `Rat`,
+Mathlib `ℝ`, or constructive Cauchy reals `CReal`. -/
+public class ArchimedeanField (R : Type u) extends
+    Add R, Sub R, Neg R, Mul R, Div R, LE R, LT R, OfNat R 0 where
+  ofRat : Rat → R
+  add_assoc : ∀ a b c : R, (a + b) + c = a + (b + c)
+  add_comm : ∀ a b : R, a + b = b + a
+  zero_add : ∀ a : R, 0 + a = a
+  add_neg_cancel : ∀ a : R, a + (-a) = 0
+  sub_eq_add_neg : ∀ a b : R, a - b = a + (-b)
+  mul_assoc : ∀ a b c : R, (a * b) * c = a * (b * c)
+  mul_comm : ∀ a b : R, a * b = b * a
+  one_mul : ∀ a : R, ofRat 1 * a = a
+  left_distrib : ∀ a b c : R, a * (b + c) = a * b + a * c
+  mul_div_cancel : ∀ a b : R, b ≠ 0 → (a / b) * b = a
+  le_refl : ∀ a : R, a ≤ a
+  le_trans : ∀ {a b c : R}, a ≤ b → b ≤ c → a ≤ c
+  le_antisymm : ∀ {a b : R}, a ≤ b → b ≤ a → a = b
+  le_total : ∀ a b : R, a ≤ b ∨ b ≤ a
+  lt_iff_le_not_le : ∀ {a b : R}, a < b ↔ a ≤ b ∧ ¬(b ≤ a)
+  add_le_add_left : ∀ {a b : R}, a ≤ b → ∀ c : R, c + a ≤ c + b
+  mul_nonneg : ∀ {a b : R}, 0 ≤ a → 0 ≤ b → 0 ≤ a * b
+  ofRat_zero : ofRat 0 = 0
+  ofRat_add : ∀ p q : Rat, ofRat (p + q) = ofRat p + ofRat q
+  ofRat_mul : ∀ p q : Rat, ofRat (p * q) = ofRat p * ofRat q
+  ofRat_le : ∀ {p q : Rat}, p ≤ q → ofRat p ≤ ofRat q
+  zero_lt_one : (0 : R) < ofRat 1
+  archimedean : ∀ x : R, ∃ n : Nat, x < ofRat (n : Rat)
+
+export ArchimedeanField (ofRat)
+
+/-- Non-vacuity witness: `Rat` itself is an `ArchimedeanField`. -/
+public instance : ArchimedeanField Rat where
+  ofRat := id
+  add_assoc a b c := by grind
+  add_comm a b := by grind
+  zero_add a := by grind
+  add_neg_cancel a := by grind
+  sub_eq_add_neg a b := by grind
+  mul_assoc a b c := by grind
+  mul_comm a b := by grind
+  one_mul a := by grind
+  left_distrib a b c := by grind
+  mul_div_cancel a b hb := by grind
+  le_refl _ := Rat.le_refl
+  le_trans h1 h2 := Rat.le_trans h1 h2
+  le_antisymm h1 h2 := by grind
+  le_total _ _ := Rat.le_total
+  lt_iff_le_not_le := by intro a b; grind
+  add_le_add_left h c := by grind
+  mul_nonneg h1 h2 := Rat.mul_nonneg h1 h2
+  ofRat_zero := rfl
+  ofRat_add _ _ := rfl
+  ofRat_mul _ _ := rfl
+  ofRat_le h := h
+  zero_lt_one := by decide
+  archimedean x := by
+    refine ⟨x.num.natAbs + 1, ?_⟩
+    show x < ((x.num.natAbs + 1 : Nat) : Rat)
+    have hle : x ≤ (x.num.natAbs : Rat) := by
+      rw [Rat.le_iff]; simp only [Rat.num_natCast, Rat.den_natCast]
+      have hd : (1 : Int) ≤ x.den := by have := x.den_pos; omega
+      have h1 := Int.mul_le_mul_of_nonneg_left hd (show (0 : Int) ≤ x.num.natAbs by omega)
+      omega
+    have hsucc : ((x.num.natAbs + 1 : Nat) : Rat) = (x.num.natAbs : Rat) + 1 := by
+      rw [Rat.natCast_add]; rfl
+    rw [hsucc]; grind
+
+@[expose] public def sqR {R : Type u} [ArchimedeanField R] (x : R) : R := x * x
+
+@[expose] public noncomputable def absR {R : Type u} [ArchimedeanField R] (x : R) : R :=
+  open Classical in if 0 ≤ x then x else -x
+
+@[expose] public noncomputable def posPartR {R : Type u} [ArchimedeanField R] (x : R) : R :=
+  open Classical in if 0 ≤ x then x else 0
+
+@[expose] public noncomputable def negPartR {R : Type u} [ArchimedeanField R] (x : R) : R :=
+  open Classical in if x ≤ 0 then -x else 0
+
+@[expose] public noncomputable def minR {R : Type u} [ArchimedeanField R] (a b : R) : R :=
+  open Classical in if a ≤ b then a else b
+
+@[expose] public noncomputable def maxR {R : Type u} [ArchimedeanField R] (a b : R) : R :=
+  open Classical in if a ≤ b then b else a
+
+@[expose] public def finSumR {R : Type u} [ArchimedeanField R] {n : Nat} (f : Fin n → R) : R :=
+  (List.finRange n).foldl (fun acc i => acc + f i) 0
+
+@[expose] public def normSqR {R : Type u} [ArchimedeanField R] {n : Nat} (u : Fin n → R) : R :=
+  finSumR (fun i => sqR (u i))
+
+@[expose] public def dotR {R : Type u} [ArchimedeanField R] {n : Nat} (u v : Fin n → R) : R :=
+  finSumR (fun i => u i * v i)
+
+@[expose] public def rangeSumR {R : Type u} [ArchimedeanField R] {p : Nat} (g0 g1 : Nat)
+    (f : Fin p → R) : R :=
+  finSumR fun j : Fin p => if g0 ≤ j.val ∧ j.val < g1 then f j else 0
+
+@[expose] public def loSatR {R : Type u} [ArchimedeanField R] (lo : Option Rat) (x : R) : Prop :=
+  match lo with | none => True | some l => ofRat (R := R) l ≤ x
+
+@[expose] public def hiSatR {R : Type u} [ArchimedeanField R] (hi : Option Rat) (x : R) : Prop :=
+  match hi with | none => True | some h => x ≤ ofRat (R := R) h
+
+/-! ## 2. Ordered-Field Algebra, `finSumR`/`rangeSumR`, & Cauchy–Schwarz -/
+
+namespace ArchimedeanField
+
+section CoreAlgebra
+
+variable {R : Type u} [ArchimedeanField R]
+
+public theorem add_zero (a : R) : a + 0 = a := by rw [add_comm, zero_add]
+public theorem neg_add_cancel (a : R) : (-a) + a = 0 := by rw [add_comm, add_neg_cancel]
+public theorem add_left_cancel {a b c : R} (h : c + a = c + b) : a = b := by
+  have h1 := congrArg ((-c) + ·) h
+  rwa [← add_assoc, ← add_assoc, neg_add_cancel, zero_add, zero_add] at h1
+public theorem mul_one (a : R) : a * ofRat 1 = a := by rw [mul_comm, one_mul]
+public theorem right_distrib (a b c : R) : (a + b) * c = a * c + b * c := by
+  rw [mul_comm, left_distrib, mul_comm c a, mul_comm c b]
+public theorem mul_zero (a : R) : a * 0 = 0 :=
+  add_left_cancel (c := a * 0) (by rw [← left_distrib, zero_add, add_zero])
+public theorem zero_mul (a : R) : 0 * a = 0 := by rw [mul_comm, mul_zero]
+public theorem mul_neg (a b : R) : a * (-b) = -(a * b) :=
+  add_left_cancel (c := a * b) (by rw [← left_distrib, add_neg_cancel, mul_zero, add_neg_cancel])
+public theorem neg_mul (a b : R) : (-a) * b = -(a * b) := by rw [mul_comm, mul_neg, mul_comm]
+public theorem mul_right_cancel {a b c : R} (hc : c ≠ 0) (h : a * c = b * c) : a = b := by
+  have h1 := congrArg (· * (ofRat 1 / c)) h
+  rwa [mul_assoc, mul_assoc, mul_comm c (ofRat 1 / c), mul_div_cancel _ c hc,
+    mul_one, mul_one] at h1
+public theorem mul_eq_zero_iff {a b : R} : a * b = 0 ↔ a = 0 ∨ b = 0 := by
+  constructor
+  · intro h; by_cases hb : b = 0
+    · exact Or.inr hb
+    · exact Or.inl (mul_right_cancel hb (by rw [h, zero_mul]))
+  · rintro (rfl | rfl)
+    · exact zero_mul b
+    · exact mul_zero a
+public theorem ofRat_neg (q : Rat) : ofRat (R := R) (-q) = -ofRat q :=
+  add_left_cancel (c := ofRat q) (by
+    rw [← ofRat_add, show q + -q = 0 by grind, ofRat_zero, add_neg_cancel])
+public theorem ofRat_sub (p q : Rat) : ofRat (R := R) (p - q) = ofRat p - ofRat q := by
+  rw [show p - q = p + -q by grind, ofRat_add, ofRat_neg, ← sub_eq_add_neg]
+public theorem add_le_add_right {a b : R} (h : a ≤ b) (c : R) : a + c ≤ b + c := by
+  rw [add_comm a c, add_comm b c]; exact add_le_add_left h c
+public theorem le_of_add_le_add_right {a b c : R} (h : a + c ≤ b + c) : a ≤ b := by
+  have h1 := add_le_add_right h (-c)
+  rwa [add_assoc, add_assoc, add_neg_cancel, add_zero, add_zero] at h1
+public theorem mul_le_mul_of_nonneg_left {a b c : R} (hab : a ≤ b) (hc : 0 ≤ c) :
+    c * a ≤ c * b := by
+  have hba : 0 ≤ b - a := by
+    have h1 := add_le_add_right hab (-a); rwa [add_neg_cancel, ← sub_eq_add_neg] at h1
+  have hm := mul_nonneg hc hba
+  rw [sub_eq_add_neg, left_distrib, mul_neg] at hm
+  have h2 := add_le_add_right hm (c * a)
+  rwa [zero_add, add_assoc, neg_add_cancel, add_zero] at h2
+public theorem mul_le_mul_of_nonneg_right {a b c : R} (hab : a ≤ b) (hc : 0 ≤ c) :
+    a * c ≤ b * c := by rw [mul_comm a c, mul_comm b c]; exact mul_le_mul_of_nonneg_left hab hc
+public theorem mul_lt_mul_of_pos_left {a b c : R} (hab : a < b) (hc : 0 < c) : c * a < c * b := by
+  rw [lt_iff_le_not_le] at hab hc ⊢
+  refine ⟨mul_le_mul_of_nonneg_left hab.1 hc.1, fun hle => hab.2 ?_⟩
+  have heq : c * a = c * b := le_antisymm (mul_le_mul_of_nonneg_left hab.1 hc.1) hle
+  have hcne : c ≠ 0 := fun h0 => hc.2 (h0 ▸ le_refl (0 : R))
+  have hab_eq : a = b := mul_right_cancel hcne (by rw [mul_comm a c, mul_comm b c]; exact heq)
+  rw [hab_eq]; exact le_refl b
+public theorem mul_lt_mul_of_pos_right {a b c : R} (hab : a < b) (hc : 0 < c) :
+    a * c < b * c := by rw [mul_comm a c, mul_comm b c]; exact mul_lt_mul_of_pos_left hab hc
+
+end CoreAlgebra
+
+/-! ### Private `Lean.Grind` Ordered-Ring Instances -/
+
+private def powR {R : Type u} [ArchimedeanField R] (a : R) : Nat → R
+  | 0 => ofRat 1
+  | n + 1 => powR a n * a
+
+private theorem archOfNat_eq {R : Type u} [ArchimedeanField R] (n : Nat) :
+    @OfNat.ofNat R n (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩) =
+      ofRat (n : Rat) := by
+  cases n with
+  | zero => exact ofRat_zero.symm
+  | succ _ => rfl
+
+private instance (priority := low) instGrindCommRing {R : Type u} [ArchimedeanField R] :
+    Lean.Grind.CommRing R where
+  ofNat := fun | 0 => inferInstance | n + 1 => ⟨ofRat ((n + 1 : Nat) : Rat)⟩
+  natCast := ⟨fun n => ofRat (n : Rat)⟩
+  intCast := ⟨fun z => ofRat (z : Rat)⟩
+  npow := ⟨powR⟩
+  nsmul := ⟨fun n a => ofRat (n : Rat) * a⟩
+  zsmul := ⟨fun z a => ofRat (z : Rat) * a⟩
+  add_assoc := add_assoc; add_comm := add_comm; add_zero := add_zero
+  neg_add_cancel := neg_add_cancel; sub_eq_add_neg := sub_eq_add_neg
+  mul_assoc := mul_assoc; mul_comm := mul_comm; mul_one := mul_one; one_mul := one_mul
+  left_distrib := left_distrib; right_distrib := right_distrib
+  zero_mul := zero_mul; mul_zero := mul_zero; pow_zero _ := rfl; pow_succ _ _ := rfl
+  ofNat_succ n := by
+    change ofRat ((n + 1 : Nat) : Rat) =
+      @OfNat.ofNat R n (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩)
+        + ofRat ((1 : Nat) : Rat)
+    rw [archOfNat_eq n, Rat.natCast_add, ofRat_add]
+  ofNat_eq_natCast n := archOfNat_eq n
+  intCast_neg i := by
+    change ofRat ((-i : Int) : Rat) = -ofRat (i : Rat); rw [Rat.intCast_neg, ofRat_neg]
+  neg_zsmul i a := by
+    change ofRat ((-i : Int) : Rat) * a = -(ofRat (i : Rat) * a)
+    rw [Rat.intCast_neg, ofRat_neg, neg_mul]
+  intCast_ofNat n := by
+    rw [archOfNat_eq n]; change ofRat ((n : Int) : Rat) = ofRat (n : Rat); rw [Rat.intCast_natCast]
+
+private instance (priority := low) instStdLinearOrder {R : Type u} [ArchimedeanField R] :
+    Std.IsLinearOrder R where
+  le_refl := le_refl; le_trans _ _ _ := le_trans; le_antisymm _ _ := le_antisymm
+  le_total := le_total
+
+private instance (priority := low) instStdLawfulLT {R : Type u} [ArchimedeanField R] :
+    Std.LawfulOrderLT R where
+  lt_iff _ _ := lt_iff_le_not_le
+
+private instance (priority := low) instGrindOrderedAdd {R : Type u} [ArchimedeanField R] :
+    Lean.Grind.OrderedAdd R where
+  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
+
+private instance (priority := low) instGrindOrderedRing {R : Type u} [ArchimedeanField R] :
+    Lean.Grind.OrderedRing R where
+  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
+  zero_lt_one := zero_lt_one
+  mul_lt_mul_of_pos_left h hc := mul_lt_mul_of_pos_left h hc
+  mul_lt_mul_of_pos_right h hc := mul_lt_mul_of_pos_right h hc
+
+end ArchimedeanField
+
+open ArchimedeanField
+
+@[local grind =] private theorem ofRat_zero_gr {R : Type u} [ArchimedeanField R] :
+    ofRat (R := R) 0 = (0 : R) := ofRat_zero
+@[local grind =] private theorem ofRat_one_mul_gr {R : Type u} [ArchimedeanField R] (x : R) :
+    ofRat (R := R) 1 * x = x := one_mul x
+@[local grind =] private theorem mul_ofRat_one_gr {R : Type u} [ArchimedeanField R] (x : R) :
+    x * ofRat (R := R) 1 = x := mul_one x
+@[local grind =] private theorem ofRat_two_mul_gr {R : Type u} [ArchimedeanField R] (x : R) :
+    ofRat (R := R) 2 * x = x + x := by
+  have h2 : ofRat (R := R) 2 = ofRat 1 + ofRat 1 := by
+    rw [← ofRat_add]; exact congrArg ofRat (by grind)
+  rw [h2, right_distrib, one_mul]
+@[local grind =] private theorem mul_ofRat_two_gr {R : Type u} [ArchimedeanField R] (x : R) :
+    x * ofRat (R := R) 2 = x + x := by rw [mul_comm, ofRat_two_mul_gr]
+
+namespace ArchimedeanField
+
+public section
+
+variable {R : Type u} [ArchimedeanField R]
+
+public theorem div_mul_cancel {a b : R} (hb : b ≠ 0) : (a / b) * b = a := mul_div_cancel a b hb
+
+public theorem div_le_iff {a b c : R} (hb : 0 < b) : a / b ≤ c ↔ a ≤ c * b := by
+  constructor
+  · intro h; have hm := mul_le_mul_of_nonneg_right h (by grind : (0 : R) ≤ b)
+    rwa [div_mul_cancel (by grind)] at hm
+  · intro h; by_cases hle : a / b ≤ c
+    · exact hle
+    · exfalso; have hm := mul_lt_mul_of_pos_right (by grind : c < a / b) hb
+      rw [div_mul_cancel (by grind)] at hm; grind
+
+public theorem le_div_iff {a b c : R} (hb : 0 < b) : c ≤ a / b ↔ c * b ≤ a := by
+  constructor
+  · intro h; have hm := mul_le_mul_of_nonneg_right h (by grind : (0 : R) ≤ b)
+    rwa [div_mul_cancel (by grind)] at hm
+  · intro h; by_cases hle : c ≤ a / b
+    · exact hle
+    · exfalso; have hm := mul_lt_mul_of_pos_right (by grind : a / b < c) hb
+      rw [div_mul_cancel (by grind)] at hm; grind
+
+public theorem div_lt_iff {a b c : R} (hb : 0 < b) : a / b < c ↔ a < c * b := by
+  rw [lt_iff_le_not_le, lt_iff_le_not_le, div_le_iff hb, le_div_iff hb]
+
+public theorem lt_div_iff {a b c : R} (hb : 0 < b) : c < a / b ↔ c * b < a := by
+  rw [lt_iff_le_not_le, lt_iff_le_not_le, le_div_iff hb, div_le_iff hb]
+
+public theorem div_pos {a b : R} (ha : 0 < a) (hb : 0 < b) : 0 < a / b :=
+  (lt_div_iff hb).mpr (by grind)
+
+public theorem div_nonneg {a b : R} (ha : 0 ≤ a) (hb : 0 < b) : 0 ≤ a / b :=
+  (le_div_iff hb).mpr (by grind)
+
+public theorem mul_pos {a b : R} (ha : 0 < a) (hb : 0 < b) : 0 < a * b := by
+  have := mul_lt_mul_of_pos_right ha hb; grind
+
+public theorem le_of_lt {a b : R} (h : a < b) : a ≤ b := (lt_iff_le_not_le.mp h).1
+
+public theorem ofRat_lt {p q : Rat} (h : p < q) : ofRat (R := R) p < ofRat q := by
+  have hle : ofRat (R := R) p ≤ ofRat q := ofRat_le (Rat.le_of_lt h)
+  have hne : ofRat (R := R) p ≠ ofRat q := fun heq => by
+    have h2 := congrArg (ofRat (R := R)) (by grind : (q - p) * (1 / (q - p)) = 1)
+    rw [ofRat_mul, ofRat_sub, heq] at h2; have := zero_lt_one (R := R); grind
+  grind
+
+public theorem ofRat_le_iff {p q : Rat} : ofRat (R := R) p ≤ ofRat q ↔ p ≤ q := by
+  constructor
+  · intro h; by_cases hpq : p ≤ q
+    · exact hpq
+    · exfalso; have := ofRat_lt (R := R) (by grind : q < p); grind
+  · exact ofRat_le
+
+public theorem ofRat_lt_iff {p q : Rat} : ofRat (R := R) p < ofRat q ↔ p < q := by
+  rw [lt_iff_le_not_le, ofRat_le_iff, ofRat_le_iff]; grind
+
+public theorem ofRat_inj {p q : Rat} (h : ofRat (R := R) p = ofRat q) : p = q := by
+  have h1 : p ≤ q := (ofRat_le_iff (R := R)).mp (by rw [h]; exact le_refl _)
+  have h2 : q ≤ p := (ofRat_le_iff (R := R)).mp (by rw [h]; exact le_refl _)
+  grind
+
+public theorem ofRat_eq_zero_iff {q : Rat} : ofRat (R := R) q = 0 ↔ q = 0 := by
+  rw [← ofRat_zero (R := R)]; exact ⟨ofRat_inj, fun h => h ▸ rfl⟩
+
+public theorem ofRat_nonneg {q : Rat} (hq : 0 ≤ q) : (0 : R) ≤ ofRat q := by
+  rw [← ofRat_zero (R := R)]; exact ofRat_le hq
+
+public theorem ofRat_pos {q : Rat} (hq : 0 < q) : (0 : R) < ofRat q := by
+  rw [← ofRat_zero (R := R)]; exact ofRat_lt hq
+
+public theorem ofRat_div (p q : Rat) (hq : q ≠ 0) :
+    ofRat (R := R) (p / q) = ofRat p / ofRat q := by
+  have hqR : ofRat (R := R) q ≠ 0 := fun h => hq (ofRat_eq_zero_iff.mp h)
+  apply mul_right_cancel hqR
+  rw [div_mul_cancel hqR, ← ofRat_mul, show p / q * q = p by grind]
+
+public theorem ofRat_two_pos : (0 : R) < ofRat 2 := ofRat_pos (by grind)
+public theorem ofRat_half_pos : (0 : R) < ofRat (1 / 2) := ofRat_pos (by grind)
+
+public theorem sq_nonneg (x : R) : 0 ≤ sqR x := by
+  unfold sqR; rcases le_total (0 : R) x with hx | hx
+  · exact mul_nonneg hx hx
+  · have := mul_nonneg (by grind : (0 : R) ≤ -x) (by grind : (0 : R) ≤ -x); grind
+
+public theorem sqR_nonneg (x : R) : 0 ≤ sqR x := sq_nonneg x
+
+public theorem sqR_eq_zero_iff {x : R} : sqR x = 0 ↔ x = 0 := by
+  unfold sqR; rw [mul_eq_zero_iff]; exact ⟨fun h => h.elim id id, Or.inl⟩
+
+public theorem absR_of_nonneg {x : R} (hx : 0 ≤ x) : absR x = x := by unfold absR; simp [hx]
+public theorem absR_of_nonpos {x : R} (hx : x ≤ 0) : absR x = -x := by
+  unfold absR; by_cases h0 : 0 ≤ x
+  · have : x = 0 := by grind
+    subst this; simp; grind
+  · simp [h0]
+public theorem absR_zero : absR (0 : R) = 0 := absR_of_nonneg (le_refl 0)
+public theorem absR_nonneg (x : R) : 0 ≤ absR x := by
+  rcases le_total (0 : R) x with hx | hx
+  · rw [absR_of_nonneg hx]; exact hx
+  · rw [absR_of_nonpos hx]; grind
+public theorem le_absR (x : R) : x ≤ absR x := by
+  rcases le_total (0 : R) x with hx | hx
+  · rw [absR_of_nonneg hx]; exact le_refl x
+  · rw [absR_of_nonpos hx]; grind
+public theorem neg_le_absR (x : R) : -x ≤ absR x := by
+  rcases le_total (0 : R) x with hx | hx
+  · rw [absR_of_nonneg hx]; grind
+  · rw [absR_of_nonpos hx]; exact le_refl (-x)
+public theorem absR_neg (x : R) : absR (-x) = absR x := by
+  rcases le_total (0 : R) x with hx | hx
+  · rw [absR_of_nonneg hx, absR_of_nonpos (by grind)]; grind
+  · rw [absR_of_nonpos hx, absR_of_nonneg (by grind)]
+public theorem absR_sub (x y : R) : absR (x - y) = absR (y - x) := by
+  rw [show y - x = -(x - y) by grind, absR_neg]
+public theorem absR_le_iff {x b : R} : absR x ≤ b ↔ -b ≤ x ∧ x ≤ b := by
+  rcases le_total (0 : R) x with hx | hx
+  · rw [absR_of_nonneg hx]; grind
+  · rw [absR_of_nonpos hx]; grind
+public theorem absR_lt_iff {x b : R} : absR x < b ↔ -b < x ∧ x < b := by
+  rcases le_total (0 : R) x with hx | hx
+  · rw [absR_of_nonneg hx]; grind
+  · rw [absR_of_nonpos hx]; grind
+public theorem absR_triangle (x y : R) : absR (x + y) ≤ absR x + absR y := by
+  rw [absR_le_iff]
+  have := le_absR x; have := neg_le_absR x; have := le_absR y; have := neg_le_absR y; grind
+public theorem absR_add_sub_le (a1 a2 b1 b2 : R) :
+    absR ((a1 + a2) - (b1 + b2)) ≤ absR (a1 - b1) + absR (a2 - b2) := by
+  rw [show (a1 + a2) - (b1 + b2) = (a1 - b1) + (a2 - b2) by grind]
+  exact absR_triangle (a1 - b1) (a2 - b2)
+public theorem absR_sub_absR_le (x y : R) : absR (absR x - absR y) ≤ absR (x - y) := by
+  rw [absR_le_iff]
+  have h1 := absR_triangle (x - y) y; rw [show x - y + y = x by grind] at h1
+  have h2 := absR_triangle (y - x) x; rw [show y - x + x = y by grind, absR_sub y x] at h2; grind
+public theorem absR_mul (x y : R) : absR (x * y) = absR x * absR y := by
+  rcases le_total (0 : R) x with hx | hx <;> rcases le_total (0 : R) y with hy | hy
+  · rw [absR_of_nonneg hx, absR_of_nonneg hy, absR_of_nonneg (mul_nonneg hx hy)]
+  · have hxy : x * y ≤ 0 := by have := mul_nonneg hx (by grind : (0 : R) ≤ -y); grind
+    rw [absR_of_nonneg hx, absR_of_nonpos hy, absR_of_nonpos hxy]; grind
+  · have hxy : x * y ≤ 0 := by have := mul_nonneg (by grind : (0 : R) ≤ -x) hy; grind
+    rw [absR_of_nonpos hx, absR_of_nonneg hy, absR_of_nonpos hxy]; grind
+  · have hxy : 0 ≤ x * y := by
+      have := mul_nonneg (by grind : (0 : R) ≤ -x) (by grind : (0 : R) ≤ -y); grind
+    rw [absR_of_nonpos hx, absR_of_nonpos hy, absR_of_nonneg hxy]; grind
+public theorem absR_sq (x : R) : sqR (absR x) = sqR x := by
+  unfold sqR; rw [← absR_mul]; exact absR_of_nonneg (sq_nonneg x)
+public theorem sqR_le_sqR_of_absR_le {a b : R} (h : absR a ≤ absR b) : sqR a ≤ sqR b := by
+  rw [← absR_sq a, ← absR_sq b]; unfold sqR
+  exact le_trans (mul_le_mul_of_nonneg_left h (absR_nonneg a))
+    (mul_le_mul_of_nonneg_right h (absR_nonneg b))
+public theorem le_of_sqR_le {a b : R} (hb : 0 ≤ b) (hsq : sqR a ≤ sqR b) : a ≤ b := by
+  by_cases hle : a ≤ b
+  · exact hle
+  · exfalso; have := mul_pos (by grind : (0 : R) < a - b) (by grind : (0 : R) < a + b)
+    unfold sqR at hsq; grind
+public theorem sqR_sub_absR_le (x y : R) :
+    absR (sqR y - sqR x) ≤ (ofRat 2 * absR x + absR (y - x)) * absR (y - x) := by
+  rw [show sqR y - sqR x = (y - x) * (y + x) by unfold sqR; grind, absR_mul]
+  have hyx : absR (y + x) ≤ ofRat 2 * absR x + absR (y - x) := by
+    rw [show y + x = ofRat 2 * x + (y - x) by grind]
+    have ht := absR_triangle (ofRat 2 * x) (y - x)
+    rwa [absR_mul, absR_of_nonneg (le_of_lt ofRat_two_pos)] at ht
+  have := mul_le_mul_of_nonneg_left hyx (absR_nonneg (y - x)); grind
+
+public theorem ofRat_abs (q : Rat) : ofRat (R := R) q.abs = absR (ofRat q) := by
+  rw [rat_abs_eq]; by_cases h : (0 : Rat) ≤ q
+  · simp only [h, ↓reduceIte]; rw [absR_of_nonneg (ofRat_nonneg h)]
+  · simp only [h, ↓reduceIte]
+    rw [absR_of_nonpos (by rw [← ofRat_zero (R := R)]; exact ofRat_le (by grind)), ofRat_neg]
+public theorem ofRat_sq (q : Rat) : ofRat (R := R) (ratSq q) = sqR (ofRat q) := ofRat_mul q q
+public theorem ofRat_posPart (q : Rat) : ofRat (R := R) (ratPosPart q) = posPartR (ofRat q) := by
+  unfold ratPosPart posPartR; by_cases h : (0 : Rat) ≤ q
+  · simp [h, ofRat_nonneg (R := R) h]
+  · have hR : ¬((0 : R) ≤ ofRat q) := fun hr =>
+      h ((ofRat_le_iff (R := R)).mp (by rwa [ofRat_zero]))
+    simp [h, hR, ofRat_zero]
+public theorem ofRat_negPart (q : Rat) : ofRat (R := R) (ratNegPart q) = negPartR (ofRat q) := by
+  unfold ratNegPart negPartR; by_cases h : q ≤ 0
+  · have hR : ofRat (R := R) q ≤ 0 := by rw [← ofRat_zero (R := R)]; exact ofRat_le h
+    simp [h, hR, ofRat_neg]
+  · have hR : ¬(ofRat (R := R) q ≤ 0) := fun hr =>
+      h ((ofRat_le_iff (R := R)).mp (by rwa [ofRat_zero]))
+    simp [h, hR, ofRat_zero]
+public theorem posPartR_sub_negPartR (x : R) : posPartR x - negPartR x = x := by
+  unfold posPartR negPartR
+  by_cases h1 : (0 : R) ≤ x <;> by_cases h2 : x ≤ 0 <;> simp [h1, h2] <;> grind
+public theorem posPartR_add_negPartR (x : R) : posPartR x + negPartR x = absR x := by
+  unfold posPartR negPartR absR
+  by_cases h1 : (0 : R) ≤ x <;> by_cases h2 : x ≤ 0 <;> simp [h1, h2] <;> grind
+public theorem posPartR_sub_absR_le (x y : R) : absR (posPartR y - posPartR x) ≤ absR (y - x) := by
+  unfold posPartR; rw [absR_le_iff]
+  have := le_absR (y - x); have := neg_le_absR (y - x)
+  by_cases hy : (0 : R) ≤ y <;> by_cases hx : (0 : R) ≤ x <;> simp only [hy, hx, ↓reduceIte] <;>
+    grind
+public theorem negPartR_sub_absR_le (x y : R) : absR (negPartR y - negPartR x) ≤ absR (y - x) := by
+  unfold negPartR; rw [absR_le_iff]
+  have := le_absR (y - x); have := neg_le_absR (y - x)
+  by_cases hy : y ≤ 0 <;> by_cases hx : x ≤ 0 <;> simp only [hy, hx, ↓reduceIte] <;> grind
+public theorem asym_l1_decomp (lp ln z : R) :
+    lp * posPartR z + ln * negPartR z =
+      ((lp + ln) / ofRat 2) * absR z + ((lp - ln) / ofRat 2) * z := by
+  have h2ne : ofRat (R := R) 2 ≠ 0 := by have := ofRat_two_pos (R := R); grind
+  apply mul_right_cancel h2ne
+  have hA : ((lp + ln) / ofRat 2) * absR z * ofRat 2 = (lp + ln) * absR z := by
+    rw [show ((lp + ln) / ofRat 2) * absR z * ofRat 2 =
+      (((lp + ln) / ofRat 2) * ofRat 2) * absR z by grind, div_mul_cancel h2ne]
+  have hB : ((lp - ln) / ofRat 2) * z * ofRat 2 = (lp - ln) * z := by
+    rw [show ((lp - ln) / ofRat 2) * z * ofRat 2 =
+      (((lp - ln) / ofRat 2) * ofRat 2) * z by grind, div_mul_cancel h2ne]
+  have h1 := posPartR_add_negPartR z
+  have h2 := posPartR_sub_negPartR z
+  rw [right_distrib, right_distrib, hA, hB]; grind
+
+public theorem minR_le_left (a b : R) : minR a b ≤ a := by unfold minR; split <;> grind
+public theorem minR_le_right (a b : R) : minR a b ≤ b := by unfold minR; split <;> grind
+public theorem lt_minR {a b c : R} (ha : c < a) (hb : c < b) : c < minR a b := by
+  unfold minR; split <;> assumption
+public theorem le_maxR_left (a b : R) : a ≤ maxR a b := by unfold maxR; split <;> grind
+public theorem le_maxR_right (a b : R) : b ≤ maxR a b := by unfold maxR; split <;> grind
+public theorem maxR_lt {a b c : R} (ha : a < c) (hb : b < c) : maxR a b < c := by
+  unfold maxR; split <;> assumption
+public theorem le_of_forall_pos_lt {a b : R} (h : ∀ ε : R, 0 < ε → a < b + ε) : a ≤ b := by
+  by_cases hle : a ≤ b
+  · exact hle
+  · exfalso; have := h (a - b) (by grind); grind
+public theorem sqR_convex_comb (t a b : R) :
+    sqR ((ofRat 1 - t) * a + t * b) =
+      (ofRat 1 - t) * sqR a + t * sqR b - t * (ofRat 1 - t) * sqR (b - a) := by
+  unfold sqR; grind
+
+/-! ### `finSumR`, `rangeSumR`, Partition, & Cauchy–Schwarz in `R` -/
+
+private theorem foldlR_add_shift {α : Type} (l : List α) (f : α → R) (init : R) :
+    l.foldl (fun acc x => acc + f x) init = init + l.foldl (fun acc x => acc + f x) 0 := by
+  induction l generalizing init with
+  | nil => simp [add_zero]
+  | cons a t ih => simp only [List.foldl_cons]; rw [ih (init + f a), ih (0 + f a)]; grind
+
+private theorem foldlR_add_congr {α : Type} (l : List α) (f g : α → R) (h : ∀ x ∈ l, f x = g x) :
+    l.foldl (fun acc x => acc + f x) 0 = l.foldl (fun acc x => acc + g x) 0 := by
+  induction l with
+  | nil => rfl
+  | cons a t ih =>
+    simp only [List.foldl_cons]
+    rw [foldlR_add_shift t f, foldlR_add_shift t g, h a List.mem_cons_self,
+      ih (fun x hx => h x (List.mem_cons_of_mem a hx))]
+
+private theorem foldlR_add_le {α : Type} (l : List α) (f g : α → R) (h : ∀ x ∈ l, f x ≤ g x) :
+    l.foldl (fun acc x => acc + f x) 0 ≤ l.foldl (fun acc x => acc + g x) 0 := by
+  induction l with
+  | nil => exact le_refl 0
+  | cons a t ih =>
+    simp only [List.foldl_cons]; rw [foldlR_add_shift t f, foldlR_add_shift t g]
+    have := h a List.mem_cons_self; have := ih (fun x hx => h x (List.mem_cons_of_mem a hx)); grind
+
+private theorem foldlR_add_add {α : Type} (l : List α) (f g : α → R) :
+    l.foldl (fun acc x => acc + (f x + g x)) 0 =
+      l.foldl (fun acc x => acc + f x) 0 + l.foldl (fun acc x => acc + g x) 0 := by
+  induction l with
+  | nil => simp; grind
+  | cons a t ih =>
+    simp only [List.foldl_cons]
+    rw [foldlR_add_shift t (fun x => f x + g x), foldlR_add_shift t f, foldlR_add_shift t g, ih]
+    grind
+
+private theorem foldlR_add_mul_left {α : Type} (l : List α) (c : R) (f : α → R) :
+    l.foldl (fun acc x => acc + c * f x) 0 = c * l.foldl (fun acc x => acc + f x) 0 := by
+  induction l with
+  | nil => simp; grind
+  | cons a t ih =>
+    simp only [List.foldl_cons]
+    rw [foldlR_add_shift t (fun x => c * f x), foldlR_add_shift t f, ih]; grind
+
+private theorem foldlR_add_const {α : Type} (l : List α) (c : R) :
+    l.foldl (fun acc (_ : α) => acc + c) 0 = ofRat (l.length : Rat) * c := by
+  induction l with
+  | nil =>
+    simp only [List.foldl_nil, List.length_nil]
+    rw [show ((0 : Nat) : Rat) = 0 from rfl]; grind
+  | cons _ t ih =>
+    simp only [List.foldl_cons, List.length_cons]
+    rw [foldlR_add_shift, ih, Rat.natCast_add, ofRat_add]; grind
+
+private theorem foldlR_add_ite_eq {α : Type} [DecidableEq α] (l : List α) (j : α)
+    (hnodup : l.Nodup) (v : R) :
+    l.foldl (fun acc x => acc + if x = j then v else 0) 0 = if j ∈ l then v else 0 := by
+  induction l with
+  | nil => simp
+  | cons a t ih =>
+    simp only [List.foldl_cons, List.mem_cons]; rw [foldlR_add_shift]
+    have hcons := List.nodup_cons.mp hnodup; rw [ih hcons.2]
+    by_cases haj : a = j
+    · subst haj; simp only [↓reduceIte, hcons.1, or_false]; grind
+    · have hne : j ≠ a := fun h => haj h.symm
+      simp only [haj, hne, ↓reduceIte, false_or]; grind
+
+private theorem foldlR_ofRat {α : Type} (l : List α) (f : α → Rat) :
+    l.foldl (fun acc x => acc + ofRat (R := R) (f x)) 0 =
+      ofRat (R := R) (l.foldl (fun acc x => acc + f x) 0) := by
+  induction l with
+  | nil => simp [ofRat_zero]
+  | cons a t ih =>
+    simp only [List.foldl_cons]; rw [foldlR_add_shift t (fun x => ofRat (f x)), ih]
+    have hRat : ∀ (l' : List α) (init : Rat),
+        l'.foldl (fun acc x => acc + f x) init = init + l'.foldl (fun acc x => acc + f x) 0 := by
+      intro l'; induction l' with
+      | nil => intro init; grind
+      | cons b ts iht =>
+        intro init; simp only [List.foldl_cons]; rw [iht (init + f b), iht (0 + f b)]; grind
+    rw [hRat t (0 + f a), ofRat_add, ofRat_add]; grind
+
+public theorem finSumR_congr {n : Nat} {f g : Fin n → R} (h : ∀ i, f i = g i) :
+    finSumR f = finSumR g := foldlR_add_congr (List.finRange n) f g (fun x _ => h x)
+public theorem finSumR_le {n : Nat} {f g : Fin n → R} (h : ∀ i, f i ≤ g i) :
+    finSumR f ≤ finSumR g := foldlR_add_le (List.finRange n) f g (fun x _ => h x)
+public theorem finSumR_add {n : Nat} (f g : Fin n → R) :
+    finSumR (fun i => f i + g i) = finSumR f + finSumR g := foldlR_add_add (List.finRange n) f g
+public theorem finSumR_mul_left {n : Nat} (c : R) (f : Fin n → R) :
+    finSumR (fun i => c * f i) = c * finSumR f := foldlR_add_mul_left (List.finRange n) c f
+public theorem finSumR_const {n : Nat} (c : R) :
+    finSumR (fun (_ : Fin n) => c) = ofRat (n : Rat) * c := by
+  unfold finSumR; rw [foldlR_add_const, List.length_finRange]
+public theorem finSumR_zero {n : Nat} : finSumR (fun (_ : Fin n) => (0 : R)) = 0 := by
+  rw [finSumR_const]; grind
+public theorem finSumR_nonneg {n : Nat} {f : Fin n → R} (h : ∀ i, 0 ≤ f i) : 0 ≤ finSumR f := by
+  rw [← finSumR_zero (R := R) (n := n)]; exact finSumR_le h
+public theorem finSumR_sub {n : Nat} (f g : Fin n → R) :
+    finSumR (fun i => f i - g i) = finSumR f - finSumR g := by
+  rw [finSumR_congr (g := fun i => f i + (-1 : R) * g i) (fun i => by grind),
+    finSumR_add, finSumR_mul_left]; grind
+public theorem finSumR_ite_eq {n : Nat} (j : Fin n) (v : R) :
+    finSumR (fun i => if i = j then v else 0) = v := by
+  unfold finSumR; rw [foldlR_add_ite_eq (List.finRange n) j (List.nodup_finRange n) v]
+  simp [List.mem_finRange]
+public theorem finSumR_swap {m n : Nat} (f : Fin m → Fin n → R) :
+    finSumR (fun i => finSumR (fun j => f i j)) = finSumR (fun j => finSumR (fun i => f i j)) := by
+  have aux : ∀ (l : List (Fin m)),
+      l.foldl (fun acc i => acc + finSumR (fun j => f i j)) 0 =
+        finSumR (fun j => l.foldl (fun acc i => acc + f i j) 0) := by
+    intro l; induction l with
+    | nil => simp only [List.foldl_nil]; exact finSumR_zero.symm
+    | cons a t ih =>
+      simp only [List.foldl_cons]; rw [foldlR_add_shift, ih]
+      have h2 : finSumR (fun j => t.foldl (fun acc i => acc + f i j) (0 + f a j)) =
+          finSumR (fun j => f a j + t.foldl (fun acc i => acc + f i j) 0) :=
+        finSumR_congr fun j => by rw [foldlR_add_shift]; grind
+      rw [h2, finSumR_add]; grind
+  exact aux (List.finRange m)
+public theorem finSumR_le_of_nonneg_single {n : Nat} {f : Fin n → R} (h : ∀ i, 0 ≤ f i)
+    (j : Fin n) : f j ≤ finSumR f := by
+  rw [← finSumR_ite_eq j (f j)]
+  refine finSumR_le fun i => ?_
+  by_cases hij : i = j
+  · subst hij; simp
+  · simp [hij, h i]
+public theorem finSumR_absR_le {n : Nat} (f : Fin n → R) :
+    absR (finSumR f) ≤ finSumR (fun i => absR (f i)) := by
+  rw [absR_le_iff]; refine ⟨?_, finSumR_le fun i => le_absR (f i)⟩
+  have hneg : -finSumR (fun i => absR (f i)) = finSumR (fun i => -absR (f i)) := by
+    have h1 := finSumR_mul_left (-1 : R) (fun i => absR (f i))
+    rw [show (-1 : R) * finSumR (fun i => absR (f i)) = -finSumR (fun i => absR (f i)) by grind]
+      at h1
+    rw [← h1]; exact finSumR_congr fun i => by grind
+  rw [hneg]; exact finSumR_le fun i => by have := neg_le_absR (f i); grind
+public theorem ofRat_finSum {n : Nat} (f : Fin n → Rat) :
+    ofRat (R := R) (finSum f) = finSumR (fun i => ofRat (f i)) :=
+  (foldlR_ofRat (List.finRange n) f).symm
+public theorem ofRat_normSq {n : Nat} (u : RVec n) :
+    ofRat (R := R) (normSq u) = normSqR (fun i => ofRat (u i)) := by
+  unfold normSq normSqR; rw [ofRat_finSum]; exact finSumR_congr fun i => ofRat_sq (u i)
+public theorem ofRat_rangeSum {p : Nat} (g0 g1 : Nat) (f : Fin p → Rat) :
+    ofRat (R := R) (rangeSum g0 g1 f) = rangeSumR g0 g1 (fun i => ofRat (f i)) := by
+  unfold rangeSum rangeSumR; rw [ofRat_finSum]
+  refine finSumR_congr fun j => ?_; split <;> simp [ofRat_zero]
+public theorem rangeSumR_congr {p g0 g1 : Nat} {f h : Fin p → R}
+    (heq : ∀ j : Fin p, g0 ≤ j.val → j.val < g1 → f j = h j) :
+    rangeSumR g0 g1 f = rangeSumR g0 g1 h :=
+  finSumR_congr fun j => by by_cases hr : g0 ≤ j.val ∧ j.val < g1 <;> simp [hr, heq]
+public theorem rangeSumR_le {p g0 g1 : Nat} {f h : Fin p → R}
+    (hle : ∀ j : Fin p, g0 ≤ j.val → j.val < g1 → f j ≤ h j) :
+    rangeSumR g0 g1 f ≤ rangeSumR g0 g1 h :=
+  finSumR_le fun j => by
+    by_cases hr : g0 ≤ j.val ∧ j.val < g1
+    · simp only [hr]; exact hle j hr.1 hr.2
+    · simp [hr]
+public theorem rangeSumR_nonneg {p g0 g1 : Nat} {f : Fin p → R}
+    (hnn : ∀ j : Fin p, g0 ≤ j.val → j.val < g1 → 0 ≤ f j) : 0 ≤ rangeSumR g0 g1 f :=
+  finSumR_nonneg fun j => by
+    by_cases hr : g0 ≤ j.val ∧ j.val < g1
+    · simp only [hr]; exact hnn j hr.1 hr.2
+    · simp [hr]
+public theorem rangeSumR_add {p g0 g1 : Nat} (f h : Fin p → R) :
+    rangeSumR g0 g1 (fun j => f j + h j) = rangeSumR g0 g1 f + rangeSumR g0 g1 h := by
+  unfold rangeSumR; rw [← finSumR_add]; exact finSumR_congr fun j => by split <;> grind
+public theorem rangeSumR_sub {p g0 g1 : Nat} (f h : Fin p → R) :
+    rangeSumR g0 g1 (fun j => f j - h j) = rangeSumR g0 g1 f - rangeSumR g0 g1 h := by
+  unfold rangeSumR; rw [← finSumR_sub]; exact finSumR_congr fun j => by split <;> grind
+public theorem rangeSumR_mul_left {p g0 g1 : Nat} (c : R) (f : Fin p → R) :
+    rangeSumR g0 g1 (fun j => c * f j) = c * rangeSumR g0 g1 f := by
+  unfold rangeSumR; rw [← finSumR_mul_left]; exact finSumR_congr fun j => by split <;> grind
+public theorem rangeSumR_le_of_nonneg_single {p g0 g1 : Nat} {f : Fin p → R}
+    (hnn : ∀ j : Fin p, g0 ≤ j.val → j.val < g1 → 0 ≤ f j)
+    {j : Fin p} (hj1 : g0 ≤ j.val) (hj2 : j.val < g1) : f j ≤ rangeSumR g0 g1 f := by
+  unfold rangeSumR
+  have h1 := finSumR_le_of_nonneg_single
+    (f := fun k : Fin p => if g0 ≤ k.val ∧ k.val < g1 then f k else 0)
+    (fun k => by
+      by_cases hr : g0 ≤ k.val ∧ k.val < g1
+      · simp only [hr]; exact hnn k hr.1 hr.2
+      · simp [hr]) j
+  simpa [hj1, hj2] using h1
+public theorem normSqR_nonneg {n : Nat} (u : Fin n → R) : 0 ≤ normSqR u :=
+  finSumR_nonneg fun i => sq_nonneg (u i)
+
+public theorem partition_unique_blockR :
+    ∀ (m : Nat) (ptr : Fin (m + 1) → Nat),
+      (∀ g : Fin m, ptr g.castSucc < ptr g.succ) →
+      ∀ x : Nat, ptr ⟨0, Nat.zero_lt_succ m⟩ ≤ x → x < ptr ⟨m, Nat.lt_succ_self m⟩ →
+        ∃ g : Fin m, ptr g.castSucc ≤ x ∧ x < ptr g.succ ∧
+          ∀ g' : Fin m, (ptr g'.castSucc ≤ x ∧ x < ptr g'.succ) → g' = g
+  | 0, _, _, _, h0, h1 => by omega
+  | m + 1, ptr, hmono, x, h0, h1 => by
+    have hle_chain : ∀ a b : Fin (m + 2), a.val ≤ b.val → ptr a ≤ ptr b :=
+      fun _ _ hab => fin_mono_of_adj ptr (fun g => Nat.le_of_lt (hmono g)) hab
+    by_cases hlast : ptr ⟨m, by omega⟩ ≤ x
+    · refine ⟨⟨m, Nat.lt_succ_self m⟩, hlast, h1, fun g' hg' => Fin.ext ?_⟩
+      dsimp only; by_cases heq : g'.val = m
+      · exact heq
+      · exfalso; have := g'.isLt
+        have := hle_chain g'.succ ⟨m, by omega⟩ (by simp only [Fin.val_succ]; omega); omega
+    · rcases partition_unique_blockR m (fun i => ptr i.castSucc) (fun g => hmono g.castSucc) x h0
+        (by change x < ptr ⟨m, by omega⟩; omega) with ⟨g, hg1, hg2, huniq⟩
+      refine ⟨g.castSucc, hg1, hg2, fun g' hg' => ?_⟩
+      by_cases hgm : g'.val < m
+      · exact Fin.ext (by simpa using congrArg Fin.val (huniq ⟨g'.val, hgm⟩ hg'))
+      · have := g'.isLt
+        have heq : g' = ⟨m, Nat.lt_succ_self m⟩ := Fin.ext (by dsimp only; omega)
+        subst heq; exact False.elim (hlast hg'.1)
+
+public theorem finSumR_rangeSumR_partition {p m : Nat} (ptr : Fin (m + 1) → Nat)
+    (h0 : ptr ⟨0, Nat.zero_lt_succ m⟩ = 0) (hp : ptr ⟨m, Nat.lt_succ_self m⟩ = p)
+    (hmono : ∀ g : Fin m, ptr g.castSucc < ptr g.succ) (f : Fin p → R) :
+    finSumR (fun g : Fin m => rangeSumR (ptr g.castSucc) (ptr g.succ) f) = finSumR f := by
+  unfold rangeSumR; rw [finSumR_swap]; refine finSumR_congr fun j => ?_
+  have ⟨g0, hg1, hg2, huniq⟩ := partition_unique_blockR m ptr hmono j.val
+    (by rw [h0]; exact Nat.zero_le _) (by rw [hp]; exact j.isLt)
+  refine (finSumR_congr fun g => ?_).trans (finSumR_ite_eq g0 (f j))
+  by_cases hg : g = g0
+  · rw [hg, ite_eq_left ⟨hg1, hg2⟩, ite_eq_left rfl]
+  · rw [ite_eq_right (fun h => hg (huniq g h)), ite_eq_right hg]
+
+/-- Cauchy–Schwarz inequality in any `ArchimedeanField R`: `(⟨u, v⟩)² ≤ ‖u‖₂² · ‖v‖₂²`. -/
+public theorem cauchy_schwarz_sqR {n : Nat} (u v : Fin n → R) :
+    sqR (dotR u v) ≤ normSqR u * normSqR v := by
+  by_cases hu : normSqR u = 0
+  · have hzero : ∀ i : Fin n, u i = 0 := fun i => sqR_eq_zero_iff.mp (by
+      unfold normSqR at hu
+      have := finSumR_le_of_nonneg_single (fun k => sq_nonneg (u k)) i
+      have := sq_nonneg (u i); grind)
+    have hdot : dotR u v = 0 := by
+      unfold dotR
+      rw [finSumR_congr (g := fun _ => (0 : R)) (fun i => by rw [hzero i]; grind), finSumR_zero]
+    rw [hdot, hu]; unfold sqR; grind
+  · have hupos : 0 < normSqR u := by have := normSqR_nonneg u; grind
+    let t : R := dotR u v / normSqR u
+    have hnn : 0 ≤ normSqR (fun i => v i - t * u i) := normSqR_nonneg _
+    have hexp : normSqR (fun i => v i - t * u i) =
+        normSqR v - ofRat 2 * t * dotR u v + sqR t * normSqR u := by
+      unfold normSqR dotR sqR
+      rw [finSumR_congr (g := fun i => v i * v i + ((-(ofRat 2 * t)) * (u i * v i) +
+        (t * t) * (u i * u i))) (fun i => by grind),
+        finSumR_add, finSumR_add, finSumR_mul_left, finSumR_mul_left]; grind
+    rw [hexp] at hnn
+    have hmul := mul_le_mul_of_nonneg_right hnn (by grind : (0 : R) ≤ normSqR u)
+    have ht : t * normSqR u = dotR u v := div_mul_cancel hu
+    unfold sqR at hmul ⊢
+    have hsq : t * t * normSqR u * normSqR u = dotR u v * dotR u v := by
+      rw [show t * t * normSqR u * normSqR u = (t * normSqR u) * (t * normSqR u) by grind, ht]
+    have hlin : ofRat 2 * t * dotR u v * normSqR u = ofRat 2 * (dotR u v * dotR u v) := by
+      rw [show ofRat 2 * t * dotR u v * normSqR u = ofRat 2 * (t * normSqR u) * dotR u v by grind,
+        ht]; grind
+    rw [show (normSqR v - ofRat 2 * t * dotR u v + t * t * normSqR u) * normSqR u =
+      normSqR v * normSqR u - ofRat 2 * t * dotR u v * normSqR u + t * t * normSqR u * normSqR u
+      by grind, hlin, hsq] at hmul
+    grind
+
+public theorem rangeSumR_cauchy_schwarz {p : Nat} (g0 g1 : Nat) (u v : Fin p → R) :
+    sqR (rangeSumR g0 g1 (fun j => u j * v j)) ≤
+      rangeSumR g0 g1 (fun j => sqR (u j)) * rangeSumR g0 g1 (fun j => sqR (v j)) := by
+  let u' : Fin p → R := fun j => if g0 ≤ j.val ∧ j.val < g1 then u j else 0
+  let v' : Fin p → R := fun j => if g0 ≤ j.val ∧ j.val < g1 then v j else 0
+  have hcs := cauchy_schwarz_sqR u' v'
+  have hd : dotR u' v' = rangeSumR g0 g1 (fun j => u j * v j) :=
+    finSumR_congr fun j => by dsimp only [u', v']; split <;> simp [mul_zero]
+  have hu : normSqR u' = rangeSumR g0 g1 (fun j => sqR (u j)) :=
+    finSumR_congr fun j => by dsimp only [u']; unfold sqR; split <;> simp [mul_zero]
+  have hv : normSqR v' = rangeSumR g0 g1 (fun j => sqR (v j)) :=
+    finSumR_congr fun j => by dsimp only [v']; unfold sqR; split <;> simp [mul_zero]
+  rwa [hd, hu, hv] at hcs
+
+/-! ## 3. Archimedean Rational Density (`exists_rat_between`, Box & `MinEffectFeas`) -/
+
+/-- For any `ε > 0` in `R`, there exists `n > 0` with `ofRat (1 / n) < ε`. -/
+public theorem exists_nat_inv_lt {ε : R} (hε : 0 < ε) :
+    ∃ n : Nat, 0 < n ∧ ofRat (R := R) (1 / (n : Rat)) < ε := by
+  rcases archimedean (ofRat (R := R) 1 / ε) with ⟨N, hN⟩
+  have hinv_pos : (0 : R) < ofRat 1 / ε := div_pos zero_lt_one hε
+  have hN_posR : (0 : R) < ofRat (N : Rat) := by grind
+  have hN_pos : 0 < N := by
+    by_cases h0 : N = 0
+    · subst h0; rw [show ((0 : Nat) : Rat) = 0 from rfl] at hN_posR; grind
+    · omega
+  refine ⟨N, hN_pos, ?_⟩
+  have hNq : (N : Rat) ≠ 0 := by have := Rat.natCast_pos.mpr hN_pos; grind
+  rw [ofRat_div 1 (N : Rat) hNq, div_lt_iff hN_posR]
+  have h1 := (div_lt_iff hε).mp hN; grind
+
+private theorem exists_int_bracket (x : R) :
+    ∃ k : Int, ofRat (R := R) ((k - 1 : Int) : Rat) ≤ x ∧ x < ofRat (R := R) (k : Rat) := by
+  rcases archimedean x with ⟨M1, hM1⟩
+  rcases archimedean (-x) with ⟨M2, hM2⟩
+  let M := M1 + M2
+  have hlo : ofRat (R := R) ((-(M : Int) : Int) : Rat) < x := by
+    rw [Rat.intCast_neg, Rat.intCast_natCast, ofRat_neg]
+    have := ofRat_le (R := R) (Rat.natCast_le_natCast.mpr (show M2 ≤ M by omega)); grind
+  have hhi : x < ofRat (R := R) ((M : Int) : Rat) := by
+    rw [Rat.intCast_natCast]
+    have := ofRat_le (R := R) (Rat.natCast_le_natCast.mpr (show M1 ≤ M by omega)); grind
+  have step_aux : ∀ (d : Nat) (a : Int),
+      ofRat (R := R) (a : Rat) ≤ x → x < ofRat (R := R) ((a + (d : Int) : Int) : Rat) →
+      ∃ k : Int, ofRat (R := R) ((k - 1 : Int) : Rat) ≤ x ∧ x < ofRat (R := R) (k : Rat) := by
+    intro d; induction d with
+    | zero =>
+      intro a ha hb; rw [show a + ((0 : Nat) : Int) = a by omega] at hb; grind
+    | succ d ih =>
+      intro a ha hb
+      by_cases hmid : x < ofRat (R := R) ((a + 1 : Int) : Rat)
+      · exact ⟨a + 1, by rwa [show a + 1 - 1 = a by omega], hmid⟩
+      · exact ih (a + 1) (by grind)
+          (by rwa [show (a + 1) + (d : Int) = a + ((d + 1 : Nat) : Int) by omega])
+  exact step_aux (2 * M) (-(M : Int)) (by grind)
+    (by rwa [show (-(M : Int)) + ((2 * M : Nat) : Int) = (M : Int) by omega])
+
+/-- **Archimedean Rational Density (`ℚ` dense in `R`):** -/
+public theorem exists_rat_between {a b : R} (h : a < b) :
+    ∃ q : Rat, a < ofRat (R := R) q ∧ ofRat (R := R) q < b := by
+  rcases exists_nat_inv_lt (R := R) (by grind : (0 : R) < b - a) with ⟨N, hNpos, hNlt⟩
+  have hNq_pos : (0 : Rat) < (N : Rat) := Rat.natCast_pos.mpr hNpos
+  have hNq_ne : (N : Rat) ≠ 0 := by grind
+  have hNR_pos : (0 : R) < ofRat (N : Rat) := ofRat_pos hNq_pos
+  rcases exists_int_bracket (ofRat (R := R) (N : Rat) * a) with ⟨k, hklo, hkhi⟩
+  refine ⟨(k : Rat) / (N : Rat), ?_, ?_⟩
+  · rw [ofRat_div (k : Rat) (N : Rat) hNq_ne, lt_div_iff hNR_pos]; grind
+  · rw [ofRat_div (k : Rat) (N : Rat) hNq_ne, div_lt_iff hNR_pos]
+    have hk_eq : ofRat (R := R) (k : Rat) = ofRat ((k - 1 : Int) : Rat) + ofRat 1 := by
+      rw [← ofRat_add, Rat.intCast_sub]; grind
+    have hinv_eq : ofRat (R := R) (1 / (N : Rat)) * ofRat (N : Rat) = ofRat 1 := by
+      rw [← ofRat_mul, show 1 / (N : Rat) * (N : Rat) = 1 by grind]
+    have hmul := mul_lt_mul_of_pos_right hNlt hNR_pos; rw [hinv_eq] at hmul; grind
+
+/-- **Box-Preserving Rational Approximation (`lo ≤ q ≤ hi`, `|ofRat q - x| < ε`):** -/
+public theorem exists_rat_approx_in_box (lo hi : Rat) (x : R)
+    (hlo : ofRat (R := R) lo ≤ x) (hhi : x ≤ ofRat (R := R) hi) {ε : R} (hε : 0 < ε) :
+    ∃ q : Rat, lo ≤ q ∧ q ≤ hi ∧ absR (ofRat (R := R) q - x) < ε := by
+  by_cases h1 : x = ofRat lo
+  · refine ⟨lo, Rat.le_refl, (ofRat_le_iff (R := R)).mp (h1 ▸ hhi), ?_⟩
+    rw [h1, show ofRat (R := R) lo - ofRat lo = 0 by grind, absR_zero]; exact hε
+  · by_cases h2 : x = ofRat hi
+    · refine ⟨hi, (ofRat_le_iff (R := R)).mp (h2 ▸ hlo), Rat.le_refl, ?_⟩
+      rw [h2, show ofRat (R := R) hi - ofRat hi = 0 by grind, absR_zero]; exact hε
+    · let a := maxR (ofRat (R := R) lo) (x - ε)
+      let b := minR (ofRat (R := R) hi) (x + ε)
+      have ha : a < x := maxR_lt (by grind) (by grind)
+      have hb : x < b := lt_minR (by grind) (by grind)
+      rcases exists_rat_between (R := R) (by grind : a < b) with ⟨q, hqa, hqb⟩
+      have := le_maxR_left (ofRat (R := R) lo) (x - ε)
+      have := minR_le_left (ofRat (R := R) hi) (x + ε)
+      have := le_maxR_right (ofRat (R := R) lo) (x - ε)
+      have := minR_le_right (ofRat (R := R) hi) (x + ε)
+      refine ⟨q, Rat.le_of_lt ((ofRat_lt_iff (R := R)).mp (by grind)),
+        Rat.le_of_lt ((ofRat_lt_iff (R := R)).mp (by grind)), ?_⟩
+      rw [absR_lt_iff]; grind
+
+/-- Extended-box (`Option Rat`) rational approximation for `UnifiedProb`. -/
+public theorem exists_rat_approx_in_box_opt (lo hi : Option Rat) (x : R)
+    (hlo : loSatR lo x) (hhi : hiSatR hi x) {ε : R} (hε : 0 < ε) :
+    ∃ q : Rat, loSat lo q ∧ hiSat hi q ∧ absR (ofRat (R := R) q - x) < ε := by
+  rcases archimedean x with ⟨M1, hM1⟩
+  rcases archimedean (-x) with ⟨M2, hM2⟩
+  let lo' : Rat := match lo with | some l => l | none => -((M2 : Rat) + 1)
+  let hi' : Rat := match hi with | some h => h | none => (M1 : Rat) + 1
+  have hlo' : ofRat (R := R) lo' ≤ x := by
+    cases lo with
+    | some l => exact hlo
+    | none => dsimp only [lo']; rw [ofRat_neg, ofRat_add]; have := zero_lt_one (R := R); grind
+  have hhi' : x ≤ ofRat (R := R) hi' := by
+    cases hi with
+    | some h => exact hhi
+    | none => dsimp only [hi']; rw [ofRat_add]; have := zero_lt_one (R := R); grind
+  rcases exists_rat_approx_in_box lo' hi' x hlo' hhi' hε with ⟨q, hql, hqh, hdist⟩
+  refine ⟨q, ?_, ?_, hdist⟩
+  · cases lo with
+    | none => trivial
+    | some _ => exact hql
+  · cases hi with
+    | none => trivial
+    | some _ => exact hqh
+
+private theorem exists_rat_approx_in_box_pos_min_effect (lo hi δ : Rat) (x : R)
+    (hlo : ofRat (R := R) lo ≤ x) (hhi : x ≤ ofRat (R := R) hi)
+    (hxpos : 0 < x) (hge : ofRat (R := R) δ ≤ x) {ε : R} (hε : 0 < ε) :
+    ∃ q : Rat, lo ≤ q ∧ q ≤ hi ∧ 0 < q ∧ δ ≤ q ∧ absR (ofRat (R := R) q - x) < ε := by
+  by_cases htop : x = ofRat hi
+  · have hhi_pos : (0 : Rat) < hi :=
+      (ofRat_lt_iff (R := R)).mp (by rw [ofRat_zero, ← htop]; exact hxpos)
+    refine ⟨hi, (ofRat_le_iff (R := R)).mp (by grind), Rat.le_refl, hhi_pos,
+      (ofRat_le_iff (R := R)).mp (htop ▸ hge), ?_⟩
+    rw [htop, show ofRat (R := R) hi - ofRat hi = 0 by grind, absR_zero]; exact hε
+  · let b := minR (ofRat (R := R) hi) (x + ε)
+    rcases exists_rat_between (R := R) (lt_minR (by grind : x < ofRat hi) (by grind) : x < b) with
+      ⟨q, hxq, hqb⟩
+    have := minR_le_left (ofRat (R := R) hi) (x + ε)
+    have := minR_le_right (ofRat (R := R) hi) (x + ε)
+    refine ⟨q, (ofRat_le_iff (R := R)).mp (by grind),
+      Rat.le_of_lt ((ofRat_lt_iff (R := R)).mp (by grind)),
+      (ofRat_lt_iff (R := R)).mp (by rw [ofRat_zero]; grind),
+      (ofRat_le_iff (R := R)).mp (by grind), ?_⟩
+    rw [absR_lt_iff]; grind
+
+/-- **Support- & `MinEffectFeas`-Preserving Box Rational Approximation:**
+Simultaneously preserves box bounds `[lo, hi]`, exact support (`q = 0 ↔ x = 0`), and minimum
+effect size (`q = 0 ∨ δ ≤ q.abs`), while approximating `x` within `ε`. -/
+public theorem exists_rat_approx_in_box_min_effect (lo hi δ : Rat) (_hδ : 0 ≤ δ) (x : R)
+    (hlo : ofRat (R := R) lo ≤ x) (hhi : x ≤ ofRat (R := R) hi)
+    (hme : x = 0 ∨ ofRat (R := R) δ ≤ absR x) {ε : R} (hε : 0 < ε) :
+    ∃ q : Rat, lo ≤ q ∧ q ≤ hi ∧ (q = 0 ↔ x = 0) ∧ (q = 0 ∨ δ ≤ q.abs) ∧
+      absR (ofRat (R := R) q - x) < ε := by
+  by_cases hx0 : x = 0
+  · subst hx0
+    refine ⟨0, (ofRat_le_iff (R := R)).mp (by rw [ofRat_zero]; exact hlo),
+      (ofRat_le_iff (R := R)).mp (by rw [ofRat_zero]; exact hhi),
+      ⟨fun _ => rfl, fun _ => rfl⟩, Or.inl rfl, ?_⟩
+    rw [ofRat_zero, show (0 : R) - 0 = 0 by grind, absR_zero]; exact hε
+  · have hge : ofRat (R := R) δ ≤ absR x := hme.elim (fun h => absurd h hx0) id
+    rcases le_total (0 : R) x with hxpos | hxneg
+    · rw [absR_of_nonneg hxpos] at hge
+      rcases exists_rat_approx_in_box_pos_min_effect lo hi δ x hlo hhi (by grind) hge hε with
+        ⟨q, h1, h2, hpos, h3, h4⟩
+      have habs : q.abs = q := by rw [rat_abs_eq]; simp [Rat.le_of_lt hpos]
+      exact ⟨q, h1, h2, ⟨fun h => absurd h (by grind), fun h => absurd h hx0⟩,
+        Or.inr (by rw [habs]; exact h3), h4⟩
+    · rw [absR_of_nonpos hxneg] at hge
+      have hlo' : ofRat (R := R) (-hi) ≤ -x := by rw [ofRat_neg]; grind
+      have hhi' : -x ≤ ofRat (R := R) (-lo) := by rw [ofRat_neg]; grind
+      rcases exists_rat_approx_in_box_pos_min_effect (-hi) (-lo) δ (-x) hlo' hhi' (by grind) hge hε
+        with ⟨q, h1, h2, hpos, h3, h4⟩
+      have habs : (-q).abs = q := by rw [rat_abs_neg, rat_abs_eq]; simp [Rat.le_of_lt hpos]
+      refine ⟨-q, by grind, by grind, ⟨fun h => absurd h (by grind), fun h => absurd h hx0⟩,
+        Or.inr (by rw [habs]; exact h3), ?_⟩
+      rw [ofRat_neg, show -ofRat (R := R) q - x = -(ofRat q - -x) by grind, absR_neg]; exact h4
+
+end
+end ArchimedeanField
+
+/-! ## 4. `<= std3` Compile-Time Axiom Guards -/
+
+#assert_std3 ArchimedeanField.asym_l1_decomp
+#assert_std3 ArchimedeanField.sqR_convex_comb
+#assert_std3 ArchimedeanField.cauchy_schwarz_sqR
+#assert_std3 ArchimedeanField.rangeSumR_cauchy_schwarz
+#assert_std3 ArchimedeanField.finSumR_rangeSumR_partition
+#assert_std3 ArchimedeanField.exists_nat_inv_lt
+#assert_std3 ArchimedeanField.exists_rat_between
+#assert_std3 ArchimedeanField.exists_rat_approx_in_box
+#assert_std3 ArchimedeanField.exists_rat_approx_in_box_opt
+#assert_std3 ArchimedeanField.exists_rat_approx_in_box_min_effect
+
+end LeanQbe.T.Examples.NumOpt.Spec
