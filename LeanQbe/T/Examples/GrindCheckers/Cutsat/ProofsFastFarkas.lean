@@ -17,6 +17,7 @@ Proves (`set_option framecalc.check true`, `<= std3`) `lia_farkas_fast_wp` and s
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
@@ -25,6 +26,53 @@ open Int.Internal.Linear (Context)
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
+
+private theorem fk_sep_far_fr {A B R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ R) m) :
+    (A ⋆ (B ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_fr_far {A B R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (B ⋆ R)) m) :
+    (A ⋆ B ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_far_af {A B R : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ R) m) :
+    (B ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_af_far {A B R : Mem 64 → Prop} {m : Mem 64} (h : (B ⋆ (A ⋆ R)) m) :
+    (A ⋆ B ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_ma_split {S T D F R : Mem 64 → Prop} {m : Mem 64}
+    (h : ((S ⋆ (T ⋆ D)) ⋆ (F ⋆ R)) m) : (S ⋆ (T ⋆ D ⋆ F ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_ma_join {S T D F R : Mem 64 → Prop} {m : Mem 64}
+    (h : (S ⋆ (T ⋆ D ⋆ F ⋆ R)) m) : ((S ⋆ (T ⋆ D)) ⋆ (F ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_fin_split {Asl At Ad Ccell Ft Fd R : Mem 64 → Prop} {m : Mem 64}
+    (h : (((Ccell ⋆ (Ft ⋆ Fd)) ⋆ (Asl ⋆ (At ⋆ Ad))) ⋆ R) m) :
+    (Asl ⋆ Ccell ⋆ (At ⋆ Ad ⋆ Ft ⋆ Fd ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_fin_join {Asl At Ad Ccell Ft Fd R : Mem 64 → Prop} {m : Mem 64}
+    (h : (Asl ⋆ Ccell ⋆ (At ⋆ Ad ⋆ Ft ⋆ Fd ⋆ R)) m) :
+    ((Ccell ⋆ (Ft ⋆ Fd)) ⋆ ((Asl ⋆ (At ⋆ Ad)) ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_cmfa_f {C M F A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (F ⋆ (C ⋆ M ⋆ A ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_f_cmfa {C M F A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ (C ⋆ M ⋆ A ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_r5_mfmc {C M F A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (M ⋆ (F ⋆ (A ⋆ R)))) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_cmfa_fa_cm {C M F A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_facm_cmfa {C M F A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_cmfa_a {C M F A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (A ⋆ (C ⋆ M ⋆ F ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fk_sep_a_cmfa {C M F A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (C ⋆ M ⋆ F ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
 
 /-! ## 1. `acc128` Array Evaluation & Slice Lemmas -/
 
@@ -46,7 +94,7 @@ public theorem acc128Eval_zero (ctx : Context) (as : List (BitVec 64)) (nVars : 
     acc128Val_of_zero_slice as s (hz (4 * s) (by omega)) (hz (4 * s + 1) (by omega))
       (hz (4 * s + 2) (by omega)) (hz (4 * s + 3) (by omega))
 
-public theorem acc128Val_slice_take (as : List (BitVec 64)) (s : Nat)
+private theorem acc128Val_slice_take (as : List (BitVec 64)) (s : Nat)
     (hbnd : 4 * s + 4 ≤ as.length) :
     acc128Val ((as.drop (4 * s)).take 4) 0 = acc128Val as s := by
   unfold acc128Val acc128Pos acc128Neg
@@ -107,7 +155,7 @@ private theorem acc128Val_replace_other (as slot : List (BitVec 64)) (s s' : Nat
   have h0 := hget 0 (by omega); simp only [Nat.add_zero] at h0
   simp only [h0, hget 1 (by omega), hget 2 (by omega), hget 3 (by omega)]
 
-public theorem acc128Eval_add_mul (ctx : Context) (as as' : List (BitVec 64))
+private theorem acc128Eval_add_mul (ctx : Context) (as as' : List (BitVec 64))
     (f : Fact) (w : Int) (nVars : Nat) (hfLen : f.coeffs.length = nVars)
     (h0 : acc128Val as' 0 = acc128Val as 0 + w * f.const)
     (hv : ∀ v, v < nVars → acc128Val as' (v + 1) = acc128Val as (v + 1) + w * f.coeffs.getD v 0) :
@@ -116,7 +164,7 @@ public theorem acc128Eval_add_mul (ctx : Context) (as as' : List (BitVec 64))
 
 /-! ## 2. Shared Accumulator Loop Helper Lemmas -/
 
-public theorem acc128_zero_step {Γ : Env} {Q : Post [i64]} {X : XPost}
+private theorem acc128_zero_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     {acc : BitVec 64} {asZ : List (BitVec 64)} {R : Mem 64 → Prop} {mZ : Mem 64}
     {z : BitVec 64} {Jz : Cont [i64]}
     (hzLt : z.toNat < asZ.length)
@@ -140,7 +188,7 @@ public theorem acc128_zero_step {Γ : Env} {Q : Post [i64]} {X : XPost}
         rw [pkZEq, h8] at hmZ1
         exact hmZ1
 
-public theorem acc128_mul_add_slot_step {Γ : Env} {Q : Post [i64]} {X : XPost}
+private theorem acc128_mul_add_slot_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hMulAdd : Γ.Has "lia_acc128_mul_add" liaAcc128MulAddSpec)
     {facts acc : BitVec 64} {fs asS : List (BitVec 64)} {R : Mem 64 → Prop} {mS : Mem 64}
     {nVars stride id : Nat} {fbase w s : BitVec 64} {Js : Cont [i64]}
@@ -181,8 +229,7 @@ public theorem acc128_mul_add_slot_step {Γ : Env} {Q : Post [i64]} {X : XPost}
       (Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
         (Arg.var s, Arg.imm 1, ()) } fun p11 =>
       Expr.jump Js (Arg.var p11.fst, ()))) mS := by
-  have hfsMax : fs.length ≤ 2 ^ 61 :=
-    array64_length_le_pow61 (by framecalc : (array64 facts fs ⋆ (array64 acc asS ⋆ R)) mS)
+  have hfsMax : fs.length ≤ 2 ^ 61 := array64_length_le_pow61 (fk_sep_far_fr hmS)
   have hpos8 : ((fbase + 2#64 + s) * 8#64).toNat / 8 = id * stride + 2 + s.toNat := by bv_omega
   have h4s8 : ((4 : BitVec 64) * s) * (8 : BitVec 64) = BitVec.ofNat 64 (8 * (4 * s.toNat)) := by
     apply BitVec.eq_of_toNat_eq; bv_omega
@@ -199,10 +246,14 @@ public theorem acc128_mul_add_slot_step {Γ : Env} {Q : Post [i64]} {X : XPost}
               array64 (acc + BitVec.ofNat 64 (8 * (4 * s.toNat + 4))) (asS.drop (4 * s.toNat + 4)) ⋆
               array64 facts fs ⋆ R)) mS := by
           rw [h4s8]
-          have hm1 : (array64 acc asS ⋆ (array64 facts fs ⋆ R)) mS := by framecalc
-          rw [hslice] at hm1
+          have hm1 : ((array64 (acc + BitVec.ofNat 64 (8 * (4 * s.toNat)))
+            ((asS.drop (4 * s.toNat)).take 4) ⋆
+            (array64 acc (asS.take (4 * s.toNat)) ⋆
+              array64 (acc + BitVec.ofNat 64 (8 * (4 * s.toNat + 4)))
+                (asS.drop (4 * s.toNat + 4)))) ⋆ (array64 facts fs ⋆ R)) mS := by
+            have h0 := fk_sep_far_af hmS; rw [hslice] at h0; exact h0
           clear hmS
-          framecalc
+          exact fk_sep_ma_split hm1
         refine ⟨(asS.drop (4 * s.toNat)).take 4, _, by simp; omega, hmSplit, ?_⟩
         intro ret slot' m' hret hslotLen hm' hok
         let as' := asS.take (4 * s.toNat) ++ slot' ++ asS.drop (4 * s.toNat + 4)
@@ -211,14 +262,10 @@ public theorem acc128_mul_add_slot_step {Γ : Env} {Q : Post [i64]} {X : XPost}
             omega), hslotLen]; omega
         have hmRe : (array64 facts fs ⋆ array64 acc as' ⋆ R) m' := by
           rw [h4s8] at hm'
-          have h1 : ((array64 (acc + BitVec.ofNat 64 (8 * (4 * s.toNat))) slot' ⋆
-              (array64 acc (asS.take (4 * s.toNat)) ⋆
-                array64 (acc + BitVec.ofNat 64 (8 * (4 * s.toNat + 4))) (asS.drop (4 * s.toNat +
-                  4)))) ⋆
-              (array64 facts fs ⋆ R)) m' := by framecalc
+          have h1 := fk_sep_ma_join hm'
           rw [array64_slice_in acc asS slot' (4 * s.toNat) 4 (by omega) hslotLen] at h1
           clear hm'
-          framecalc
+          exact fk_sep_af_far h1
         change (liftCmp (fun {n} => CmpOp.eq.evalBits) CmpOp.eq.evalBool i64 ret 0#64 = true → _) ∧
                (liftCmp (fun {n} => CmpOp.eq.evalBits) CmpOp.eq.evalBool i64 ret 0#64 = false → _)
         constructor
@@ -417,8 +464,7 @@ public theorem acc128_finish_slot_jump {Γ : Env} {Q : Post [i64]} {X : XPost}
         Expr.call (as := [i64, i64]) (bs := [i64]) "lia_acc128_finish"
           (Arg.var aPtr, Arg.var fPtr, ()) fun p9 =>
         Expr.jump J (Arg.var p9.fst, ())) mS := by
-  have hfsMax : fsS.length ≤ 2 ^ 61 :=
-    array64_length_le_pow61 (by framecalc : (array64 facts fsS ⋆ (array64 acc as ⋆ R)) mS)
+  have hfsMax : fsS.length ≤ 2 ^ 61 := array64_length_le_pow61 (fk_sep_far_fr hmS)
   have h4s8 : ((4 : BitVec 64) * s) * (8 : BitVec 64) = BitVec.ofNat 64 (8 * (4 * s.toNat)) := by
     apply BitVec.eq_of_toNat_eq; bv_omega
   have hdstAddr : facts + dst * (8 : BitVec 64) + (2 : BitVec 64) * (8 : BitVec 64) + s *
@@ -445,24 +491,17 @@ public theorem acc128_finish_slot_jump {Γ : Env} {Q : Post [i64]} {X : XPost}
               array64 facts (fsS.take (nFacts * stride + 2 + s.toNat)) ⋆
               array64 (facts + BitVec.ofNat 64 (8 * (nFacts * stride + 2 + s.toNat + 1)))
                 (fsS.drop (nFacts * stride + 2 + s.toNat + 1)) ⋆ R)) mS := by
-          rw [h4s8, hdstAddr]; have hm1 := hmS; rw [hcell, hslice] at hm1; clear hmS; framecalc
+          rw [h4s8, hdstAddr]; have hm1 := hmS; rw [hcell, hslice] at hm1; clear hmS
+          exact fk_sep_fin_split hm1
         refine ⟨(as.drop (4 * s.toNat)).take 4, fsS[nFacts * stride + 2 + s.toNat]'hidxLt, _,
           by simp; omega, hmSplit, fun ret v' m' hret hm' hok => ?_⟩
         have hmRe : (array64 facts (fsS.set (nFacts * stride + 2 + s.toNat) v') ⋆
             array64 acc as ⋆ R) m' := by
           rw [h4s8, hdstAddr] at hm'
-          have h1 : ((cell64 (facts + BitVec.ofNat 64 (8 * (nFacts * stride + 2 + s.toNat))) v' ⋆
-              (array64 facts (fsS.take (nFacts * stride + 2 + s.toNat)) ⋆
-                array64 (facts + BitVec.ofNat 64 (8 * (nFacts * stride + 2 + s.toNat + 1)))
-                  (fsS.drop (nFacts * stride + 2 + s.toNat + 1)))) ⋆
-              ((array64 (acc + BitVec.ofNat 64 (8 * (4 * s.toNat))) ((as.drop (4 *
-                s.toNat)).take 4) ⋆
-                (array64 acc (as.take (4 * s.toNat)) ⋆
-                  array64 (acc + BitVec.ofNat 64 (8 * (4 * s.toNat + 4))) (as.drop (4 * s.toNat +
-                    4)))) ⋆ R)) m' := by framecalc
+          have h1 := fk_sep_fin_join hm'
           rw [array64_cell_in facts fsS (nFacts * stride + 2 + s.toNat) v' hidxLt,
             ← hslice] at h1
-          clear hm'; framecalc
+          clear hm'; exact fk_sep_fr_far h1
         change J (ret, ()) m'
         exact hNext ret v' m' hret hmRe fun h1 => by
           have hv := hok h1; rwa [acc128Val_slice_take as s.toNat (by omega)] at hv
@@ -537,8 +576,7 @@ public theorem acc128_finish_mod_slot_step {Γ : Env} {Q : Post [i64]} {X : XPos
         Expr.call (as := [i64, i64, i64]) (bs := [i64]) "lia_acc128_finish_mod"
           (Arg.var aPtr, Arg.var dNew, Arg.var fPtr, ()) fun p9 =>
         Expr.jump J (Arg.var p9.fst, ())) mS := by
-  have hfsMax : fsS.length ≤ 2 ^ 61 :=
-    array64_length_le_pow61 (by framecalc : (array64 facts fsS ⋆ (array64 acc as ⋆ R)) mS)
+  have hfsMax : fsS.length ≤ 2 ^ 61 := array64_length_le_pow61 (fk_sep_far_fr hmS)
   have h4s8 : ((4 : BitVec 64) * s) * (8 : BitVec 64) = BitVec.ofNat 64 (8 * (4 * s.toNat)) := by
     apply BitVec.eq_of_toNat_eq; bv_omega
   have hdstAddr : facts + dst * (8 : BitVec 64) + (2 : BitVec 64) * (8 : BitVec 64) + s *
@@ -571,27 +609,18 @@ public theorem acc128_finish_mod_slot_step {Γ : Env} {Q : Post [i64]} {X : XPos
           have hm1 := hmS
           rw [hcell, hslice] at hm1
           clear hmS
-          framecalc
+          exact fk_sep_fin_split hm1
         refine ⟨(as.drop (4 * s.toNat)).take 4, fsS[nFacts * stride + 2 + s.toNat]'hidxLt, _,
           by simp; omega, hmSplit, ?_⟩
         intro ret v' m' hret hm' hok
         have hmRe : (array64 facts (fsS.set (nFacts * stride + 2 + s.toNat) v') ⋆
             array64 acc as ⋆ R) m' := by
           rw [h4s8, hdstAddr] at hm'
-          have h1 : ((cell64 (facts + BitVec.ofNat 64 (8 * (nFacts * stride + 2 + s.toNat))) v' ⋆
-              (array64 facts (fsS.take (nFacts * stride + 2 + s.toNat)) ⋆
-                array64 (facts + BitVec.ofNat 64 (8 * (nFacts * stride + 2 + s.toNat + 1)))
-                  (fsS.drop (nFacts * stride + 2 + s.toNat + 1)))) ⋆
-              ((array64 (acc + BitVec.ofNat 64 (8 * (4 * s.toNat))) ((as.drop (4 *
-                s.toNat)).take 4) ⋆
-                (array64 acc (as.take (4 * s.toNat)) ⋆
-                  array64 (acc + BitVec.ofNat 64 (8 * (4 * s.toNat + 4))) (as.drop (4 * s.toNat +
-                    4)))) ⋆
-                R)) m' := by framecalc
+          have h1 := fk_sep_fin_join hm'
           rw [array64_cell_in facts fsS (nFacts * stride + 2 + s.toNat) v' hidxLt,
             ← hslice] at h1
           clear hm'
-          framecalc
+          exact fk_sep_fr_far h1
         change J (ret, ()) m'
         exact hNext ret v' m' hret hmRe (fun h1 => by
           have ⟨hdp, hdl, hv, _⟩ := hok h1
@@ -703,7 +732,7 @@ public theorem fast_acc_finish_skeleton {Γ : Env} {Q : Post [i64]} {X : XPost}
     maxFacts stride fs.length hnvLe hmfLe hstrEq hnfLt hfsLen hnfVal hstBv
   refine wp_store_arg_array64 (p := facts) (idxBv := nfBv * stBv) (xs := fs)
     (R := array64 cert cs ⋆ array64 mPtr ms ⋆ array64 acc asJ ⋆ R)
-    hkindArg hdst0 (by omega) (by framecalc) fun m1 hm1 => ?_
+    hkindArg hdst0 (by omega) (fk_sep_cmfa_f hmJ) fun m1 hm1 => ?_
   refine wp_store_arg_array64 (p := facts) (idxBv := nfBv * stBv + 1#64)
     (xs := fs.set (nFacts * stride) kindVal)
     (R := array64 cert cs ⋆ array64 mPtr ms ⋆ array64 acc asJ ⋆ R)
@@ -730,7 +759,7 @@ public theorem fast_acc_finish_skeleton {Γ : Env} {Q : Post [i64]} {X : XPost}
       fsF.getD (nFacts * stride + 1) 0#64 = divVal ∧
       ∀ u, u < s.toNat → slotPred u (fsF.getD (nFacts * stride + 2 + u) 0#64)
   have hm2' : (array64 cert cs ⋆ array64 mPtr ms ⋆ array64 facts pk2 ⋆
-      array64 acc asJ ⋆ R) m2 := by dsimp only [pk2]; framecalc
+      array64 acc asJ ⋆ R) m2 := by dsimp only [pk2]; exact fk_sep_f_cmfa hm2
   clear hmJ hm1 hm2 hdst0 hdst1 hkindArg hdivArg
   refine wp_while_record_mem id (fun p => (nVars + 1) - p.1.toNat) I_fin
     (fun Jf hJf => hJf (0#64, ()) m2
@@ -763,8 +792,8 @@ public theorem fast_acc_finish_skeleton {Γ : Env} {Q : Post [i64]} {X : XPost}
           rename_i mm1 pkm1 pkm1Eq hpkm1 hmm1 mm2 pkm2 pkm2Eq hpkm2 hmm2
           have hm2Eq : pkm2 = (ms.set 1 (ms.getD 1 0#64 + 1#64)).set 6 offJ := by
             rw [pkm2Eq, pkm1Eq, hnfBv]
-          exact hOk pkm2 fsF mm2 (hpkm2.trans (hpkm1.trans hmsLen)) hfsFLen (by framecalc)
-            hm2Eq hFPres hFk hFd (hsEq ▸ hFvals)
+          exact hOk pkm2 fsF mm2 (hpkm2.trans (hpkm1.trans hmsLen)) hfsFLen
+            (fk_sep_r5_mfmc hmm2) hm2Eq hFPres hFk hFd (hsEq ▸ hFvals)
 
 private theorem lia_farkas_fast_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hFin : Γ.Has "lia_acc128_finish" liaAcc128FinishSpec)
@@ -838,9 +867,9 @@ private theorem lia_farkas_fast_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPo
       hfsFLen ▸ hfsLen ▸ mul_step_le (k := stride) hnfLt
     refine acc128_finish_slot_step hFin (fsS := fsF)
       (R := array64 cert cs ⋆ array64 mPtr ms ⋆ R)
-      hnvLe hstrEq hasJLen hdstEq hdstBnd hsLt (by framecalc)
-      (fun fs' m' hfl hm' => hFail fs' m' (hfl.trans hfsFLen) (by framecalc))
-      (fun v' m' hm' hv' => hStep v' m' (by framecalc) hv')
+      hnvLe hstrEq hasJLen hdstEq hdstBnd hsLt (fk_sep_cmfa_fa_cm hmF)
+      (fun fs' m' hfl hm' => hFail fs' m' (hfl.trans hfsFLen) (fk_sep_facm_cmfa hm'))
+      (fun v' m' hm' hv' => hStep v' m' (fk_sep_facm_cmfa hm') hv')
   · intro ms' fsF m' hms'Len hfsFLen hm' hm2Eq hFPres hFk _ hFvals
     refine hOk ms' fsF m' hms'Len hfsFLen hm' hm2Eq hFPres fun ctx hAll =>
       (GrindScalarCoeff.i64 nVars maxFacts 0 stride).farkas_rule_holds ctx asJ fsF nFacts
@@ -979,11 +1008,11 @@ private theorem lia_farkas_fast_j_step {Γ : Env} {Q : Post [i64]} {X : XPost}
                 rcases hmChk with rfl
                 refine acc128_mul_add_loop hMulAdd (fbaseBv := fbaseBv) (nslotsBv := nslotsBv)
                   (w := w) (R := array64 cert cs ⋆ array64 mPtr ms ⋆ R)
-                  hnvLe hstrEq hasJLen hfbaseEq hfbaseBnd hnslots (by framecalc)
-                  (fun as' m' hal hm' => hFail as' m' hal (by framecalc)) ?_
+                  hnvLe hstrEq hasJLen hfbaseEq hfbaseBnd hnslots (fk_sep_cmfa_fa_cm hmJ)
+                  (fun as' m' hal hm' => hFail as' m' hal (fk_sep_facm_cmfa hm')) ?_
                 intro asS mS hasSLen hmS hSdone
                 change Jj (offJ + 2#64, j + 1#64, ()) mS
-                exact hNext fid w asS mS hasSLen (by framecalc) hidLt hWOk hSdone
+                exact hNext fid w asS mS hasSLen (fk_sep_facm_cmfa hmS) hidLt hWOk hSdone
               · intro Jc hJc
                 sym =>
                   fsteps
@@ -1110,10 +1139,10 @@ public theorem lia_farkas_fast_wp (Γ : Env)
           (bv64_add1_toNat (ms[0]'(by omega)) (by rw [hms0]; omega)).trans (by rw [hms0])
         refine acc128_zero_loop (acc := acc) (m := m) (nslotsBv := nslotsBv)
           (R := array64 cert cs ⋆ array64 mPtr ms ⋆ array64 facts fs ⋆ R)
-          hnvLe hasLen hnslots (by framecalc) ?_
+          hnvLe hasLen hnslots (fk_sep_cmfa_a hm) ?_
         intro asZ mZ hasZLen hmZ0 hz0
         have hmZ : (array64 cert cs ⋆ array64 mPtr ms ⋆ array64 facts fs ⋆
-            array64 acc asZ ⋆ R) mZ := by framecalc
+            array64 acc asZ ⋆ R) mZ := fk_sep_a_cmfa hmZ0
         have hEval0 : ∀ ctx, acc128Eval ctx asZ nVars = 0 :=
           fun ctx => acc128Eval_zero ctx asZ nVars hz0
         let I_j : BitVec 64 × BitVec 64 × PUnit → Mem 64 → Prop := fun ⟨offJ, j, ()⟩ mJ =>

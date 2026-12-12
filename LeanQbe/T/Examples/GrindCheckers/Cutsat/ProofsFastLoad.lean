@@ -32,6 +32,15 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
+private theorem fl_sep_pmf_pfm {A B C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ R))) m) : (A ⋆ C ⋆ (B ⋆ R)) m := by
+  rwa [← sep_assoc B C R, sep_comm B C, sep_assoc C B R, ← sep_assoc A C (B ⋆ R)] at h
+
+private theorem fl_sep_pfm_pmf {A B C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ C ⋆ (B ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ R) m := by
+  rwa [sep_assoc A C (B ⋆ R), ← sep_assoc C B R, sep_comm C B, sep_assoc B C R,
+    ← sep_assoc A B (C ⋆ R), ← sep_assoc (A ⋆ B) C R] at h
+
 /-! ## 1. `decodeFastFact` Coefficient Update Helper -/
 
 private theorem decodeFastFact_coeffs_set_coeff (fs : List (BitVec 64))
@@ -92,8 +101,7 @@ public theorem fast_zero_and_accum_terms_wp {Γ : Env} {Q : Post [i64]} {X : XPo
       wp Γ Q X (exitExpr (offEnd, tEnd, ())) mT) :
     wp Γ Q X (fastZeroAccumSlice bufPtr facts nvBv nTerms offInit baseBv exitExpr) m3 := by
   have hfsMax : fs0.length ≤ 2 ^ 61 :=
-    hfs3Len ▸ array64_length_le_pow61
-      (by framecalc using hm3 : (array64 facts fs3 ⋆ (array64 bufPtr bufWs ⋆ R)) m3)
+    hfs3Len ▸ array64_length_le_pow61 (sep_assoc_r3 (sep_rot2 hm3))
   delta fastZeroAccumSlice
   let I_zero : BitVec 64 × PUnit → Mem 64 → Prop := fun ⟨v, ()⟩ mZ =>
     ∃ fsZ : List (BitVec 64),
@@ -122,7 +130,7 @@ public theorem fast_zero_and_accum_terms_wp {Γ : Env} {Q : Post [i64]} {X : XPo
       · tactic =>
           rename_i mZ1 fsZ1 fsZ1Eq hfsZ1 hmZ1
           have hEq : fsZ1 = fsZ.set (idx * stride + 3 + v.toNat) 0#64 := by rw [fsZ1Eq, hpos]
-          refine ⟨fsZ1, hfsZ1.trans hfsZLen, by framecalc, hv1 ▸ hvLt, ?_, ?_, ?_, ?_, ?_⟩
+          refine ⟨fsZ1, hfsZ1.trans hfsZLen, sep_assoc_l3 hmZ1, hv1 ▸ hvLt, ?_, ?_, ?_, ?_, ?_⟩
           · intro j hj
             rw [hEq, decodeFastFact_set_ge _ _ _ idx _ _ hstrEq (by wnf_omega) j hj]
             exact hZPres j hj
@@ -201,7 +209,7 @@ public theorem fast_zero_and_accum_terms_wp {Γ : Env} {Q : Post [i64]} {X : XPo
               dsimp only [cur]; rwa [hget] at hne
             have hEq : fsT1 = fsT.set (idx * stride + 3 + vr.toNat) (cur + cf) := by
               rw [fsT1Eq, hget, hdv]
-            refine ⟨fsT1, hfsT1.trans hfsTLen, by framecalc, ht1 ▸ htLt,
+            refine ⟨fsT1, hfsT1.trans hfsTLen, sep_assoc_l3 hmT1, ht1 ▸ htLt,
               by rw [ho2, ht1, hoffT]; wnf_omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
             · intro j hj
               rw [hEq, decodeFastFact_set_ge _ _ _ idx _ _ hstrEq (by wnf_omega) j hj]
@@ -361,8 +369,9 @@ public theorem lia_load_prob_fast_wp (Γ : Env) :
                         (by rw [hms0]) hnvLe hstrEq hpsLt
                         (bv64_add_k_toNat off 3 (by omega))
                         hntBnd hbaseEq hbaseBnd (hfs3.trans (hfs2.trans hfs1)) hfs3Pres
-                        (by framecalc)
-                        (fun fsT mT hfl hmT => hFail fsT mT (hfl.trans hfsCurLen) (by framecalc))
+                        (fl_sep_pmf_pfm hm3)
+                        (fun fsT mT hfl hmT =>
+                          hFail fsT mT (hfl.trans hfsCurLen) (fl_sep_pfm_pmf hmT))
                         ?_
                       intro offT _tEnd fsT mT hlenT hmT hoffT hTPres hTk hTd hTc _hTNe hTall hTdot
                       let hNew : LiaHyp :=
@@ -379,7 +388,7 @@ public theorem lia_load_prob_fast_wp (Γ : Env) :
                         simpa [hNew, hoffT, hntEq] using h
                       have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
                       refine hRec (offT, i + 1#64, ()) mT (by dsimp only; rw [hi1]; omega)
-                        ⟨fsT, hypsCur ++ [hNew], hlenT.trans hfsCurLen, by framecalc,
+                        ⟨fsT, hypsCur ++ [hNew], hlenT.trans hfsCurLen, fl_sep_pfm_pmf hmT,
                           hi1 ▸ hiLt, hoffT ▸ hntBnd,
                           hi1 ▸ parseHypsW_append ps nVars i.toNat 1 2 off.toNat offT.toNat
                             hypsCur [hNew] hparse h1parse,
