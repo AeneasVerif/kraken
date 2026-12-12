@@ -26,6 +26,7 @@ for Mode 1 (`LcnfC0BigNum`) branch-and-bound split and refutation/pop rules:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
@@ -183,6 +184,304 @@ private theorem bn_tmp_rejoin6_sep {tmp : BitVec 64} {t0 t1 t2 t3 t4 t5 : List (
       array64 (tmp + BitVec.ofNat 64 (8 * (5 * tstr))) t5 ⋆ R) m) :
     (array64 tmp (t0 ++ t1 ++ t2 ++ t3 ++ t4 ++ t5) ⋆ R) m := by
   rw [← bn_tmp_join6 tmp t0 t1 t2 t3 t4 t5 tstr h0 h1 h2 h3 h4 h5]; exact sep_cast_ac hm (by ac_rfl)
+
+private theorem br_sep_2to1 {A1 A2 B1 B2 R : Mem 64 → Prop} {m : Mem 64}
+    (h : ((A1 ⋆ A2) ⋆ (B1 ⋆ B2) ⋆ R) m) : (A2 ⋆ B2 ⋆ (A1 ⋆ B1 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_2to1_sw {S1 S2 D1 D2 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (S1 ⋆ S2 ⋆ (D1 ⋆ D2 ⋆ R)) m) : (D2 ⋆ S2 ⋆ (D1 ⋆ S1 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_2from1 {S1 S2 D1 D2 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (D2 ⋆ S2 ⋆ (D1 ⋆ S1 ⋆ R)) m) : (((S1 ⋆ S2) ⋆ (D1 ⋆ D2)) ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_term_fail {C M F T0 T1 T3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (M ⋆ (F ⋆ (T0 ⋆ (T1 ⋆ (T3 ⋆ R)))))) m) :
+    (C ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_term_read {C M F T0 T1 T3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (M ⋆ (F ⋆ (T0 ⋆ (T1 ⋆ (T3 ⋆ R)))))) m) :
+    (C ⋆ M ⋆ T1 ⋆ (F ⋆ T0 ⋆ T3 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_term_fail2 {C M F T0 T1 T3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ T1 ⋆ (F ⋆ T0 ⋆ T3 ⋆ R)) m) :
+    (C ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_term_out_prep {C M F T0 T1 T3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ T1 ⋆ (F ⋆ T0 ⋆ T3 ⋆ R)) m) :
+    (F ⋆ (C ⋆ M ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_term_out {V S C M T0 T1 T3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (V ⋆ (S ⋆ (C ⋆ M ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R))) m) :
+    (V ⋆ T1 ⋆ T3 ⋆ T0 ⋆ (S ⋆ C ⋆ M ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_term_add_fail {V T1 T3 T0 S C M R : Mem 64 → Prop} {m : Mem 64}
+    (h : (V ⋆ T1 ⋆ T3 ⋆ T0 ⋆ (S ⋆ C ⋆ M ⋆ R)) m) :
+    (V ⋆ (S ⋆ (C ⋆ M ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R))) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_term_fail_fin {F C M T0 T1 T3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ (C ⋆ M ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R)) m) :
+    (C ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_term_hdr {V T1 T3 T0 S C M R : Mem 64 → Prop} {m : Mem 64}
+    (h : (V ⋆ T1 ⋆ T3 ⋆ T0 ⋆ (S ⋆ C ⋆ M ⋆ R)) m) :
+    (V ⋆ T3 ⋆ (S ⋆ C ⋆ M ⋆ T0 ⋆ T1 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_term_copy_re {V2 T32 V1 T31 FR : Mem 64 → Prop} {m : Mem 64}
+    (h : (V2 ⋆ T32 ⋆ (V1 ⋆ T31 ⋆ FR)) m) :
+    ((V1 ⋆ V2) ⋆ (T31 ⋆ T32) ⋆ FR) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_term_back {V T3 S C M T0 T1 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (V ⋆ T3 ⋆ (S ⋆ C ⋆ M ⋆ T0 ⋆ T1 ⋆ R)) m) :
+    (V ⋆ (S ⋆ (C ⋆ M ⋆ T0 ⋆ T1 ⋆ T3 ⋆ R))) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_push_c_prep {B F T0 T1 T2 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ (B ⋆ (T0 ⋆ (T1 ⋆ (T2 ⋆ R))))) m) :
+    (F ⋆ (B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_push_c_out {C S B T0 T1 T2 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (S ⋆ (B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R))) m) :
+    (C ⋆ T1 ⋆ (T2 ⋆ T0 ⋆ B ⋆ S ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_push_c_back {C T1 T2 T0 B S R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ T1 ⋆ (T2 ⋆ T0 ⋆ B ⋆ S ⋆ R)) m) :
+    (C ⋆ (S ⋆ (T1 ⋆ T2 ⋆ T0 ⋆ B ⋆ R))) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_push_rc_prep {T2 F T1 T0 B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ (T1 ⋆ (T2 ⋆ (T0 ⋆ (B ⋆ R))))) m) :
+    (B ⋆ (T1 ⋆ T2 ⋆ T0 ⋆ F ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_push_rc_out {RC S T1 T2 T0 F R : Mem 64 → Prop} {m : Mem 64}
+    (h : (RC ⋆ (S ⋆ (T1 ⋆ T2 ⋆ T0 ⋆ F ⋆ R))) m) :
+    (T1 ⋆ T2 ⋆ RC ⋆ T0 ⋆ (S ⋆ F ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_push_rc_in {T1 T2 RC T0 S F R : Mem 64 → Prop} {m : Mem 64}
+    (h : (T1 ⋆ T2 ⋆ RC ⋆ T0 ⋆ (S ⋆ F ⋆ R)) m) :
+    (RC ⋆ (S ⋆ (F ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R))) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_push_done {B F T0 T1 T2 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (F ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R)) m) :
+    (F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_neg_prep {L SF B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (L ⋆ (SF ⋆ (B ⋆ R))) m) : (B ⋆ (L ⋆ SF ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_neg_sl {RV SB L SF R : Mem 64 → Prop} {m : Mem 64}
+    (h : (RV ⋆ (SB ⋆ (L ⋆ SF ⋆ R))) m) : (L ⋆ RV ⋆ (SF ⋆ SB ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_neg_back1 {L RV SF SB R : Mem 64 → Prop} {m : Mem 64}
+    (h : (L ⋆ RV ⋆ (SF ⋆ SB ⋆ R)) m) : (L ⋆ (SF ⋆ (RV ⋆ SB ⋆ R))) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_neg_back2 {F RV SB R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ (RV ⋆ SB ⋆ R)) m) : (RV ⋆ (SB ⋆ (F ⋆ R))) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_neg_done {B F R : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (F ⋆ R)) m) : (F ⋆ B ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_after_in {C M F B T0 T1 T2 T3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ R) m) :
+    (F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ (C ⋆ M ⋆ T3 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_tmp_split {T0 T1 T2 T3 T4 T5 C M F B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T4 ⋆ T5 ⋆ (C ⋆ M ⋆ F ⋆ B ⋆ R)) m) :
+    (C ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ (T2 ⋆ (T4 ⋆ T5) ⋆ B ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_tmp_re {T0 T1 T2 T3 T4 T5 C M F B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ (T4 ⋆ T5) ⋆ R) m) :
+    (T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T4 ⋆ T5 ⋆ (C ⋆ M ⋆ F ⋆ B ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_done_fin {T C M F B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (T ⋆ (C ⋆ M ⋆ F ⋆ B ⋆ R)) m) :
+    (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_done_re {T0 T1 T2 T3 T4 T5 C M F B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ (T4 ⋆ T5 ⋆ R)) m) :
+    (T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T4 ⋆ T5 ⋆ (C ⋆ M ⋆ F ⋆ B ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_after_fail {F B T0 T1 T2 C M T3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ (C ⋆ M ⋆ T3 ⋆ R)) m) :
+    (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_after_neg {F B T0 T1 T2 C M T3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ (C ⋆ M ⋆ T3 ⋆ R)) m) :
+    (F ⋆ B ⋆ (C ⋆ M ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_after_done {M F B C T0 T1 T2 T3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ (B ⋆ (C ⋆ (M ⋆ (T0 ⋆ (T1 ⋆ (T2 ⋆ (T3 ⋆ R)))))))) m) :
+    (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_c_prep {F C M B T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (T ⋆ R))))) m) :
+    (F ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_c_out {CS SF C M B T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (CS ⋆ (SF ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R))) m) :
+    (C ⋆ M ⋆ CS ⋆ (SF ⋆ B ⋆ T ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_c_in {C M CS SF B T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ CS ⋆ (SF ⋆ B ⋆ T ⋆ R)) m) :
+    (CS ⋆ (SF ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R))) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_c_done {F C M B T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R)) m) :
+    (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_m_fail {C M F B T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (T ⋆ R))))) m) :
+    (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_zloop {M C F B T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (T ⋆ R))))) m) :
+    (F ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_tmp_in {F C M B T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R)) m) :
+    (T ⋆ (C ⋆ M ⋆ F ⋆ B ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_tloop_fail {C M F T0 T1 T3 T2 T45 B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ (T2 ⋆ T45 ⋆ B ⋆ R)) m) :
+    (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T45 ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_push_in {C M F T0 T1 T3 T2 T45 B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T3 ⋆ (T2 ⋆ T45 ⋆ B ⋆ R)) m) :
+    (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ (T45 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_wp_push_fail {C M F T0 T1 T3 T2 T45 B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ (T45 ⋆ R)) m) :
+    (C ⋆ M ⋆ F ⋆ B ⋆ T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T45 ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_dc_split {D C FSf T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (D ⋆ C ⋆ FSf ⋆ T ⋆ R) m) : (D ⋆ C ⋆ (FSf ⋆ T ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_dc_back {D C FSf T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (D ⋆ C ⋆ (FSf ⋆ T ⋆ R)) m) : ((D ⋆ C ⋆ FSf) ⋆ (T ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_dc_tmp_in {D C FSf T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (D ⋆ C ⋆ (FSf ⋆ T ⋆ R)) m) : (T ⋆ (D ⋆ C ⋆ FSf ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_dc_div {T0 T1 T2 T3 T4 T5 D1 D2 C1 C2 FSf R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T4 ⋆ T5 ⋆ ((D1 ⋆ D2) ⋆ (C1 ⋆ C2) ⋆ FSf ⋆ R)) m) :
+    (C2 ⋆ D2 ⋆ T0 ⋆ T1 ⋆ (C1 ⋆ D1 ⋆ (T2 ⋆ T3 ⋆ T4 ⋆ T5) ⋆ FSf ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_dc_trim {D1 T1 C2 D2 T0 T25 C1 FSf R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C2 ⋆ D2 ⋆ T0 ⋆ T1 ⋆ (C1 ⋆ D1 ⋆ T25 ⋆ FSf ⋆ R)) m) :
+    (T1 ⋆ (D1 ⋆ C2 ⋆ D2 ⋆ T0 ⋆ C1 ⋆ T25 ⋆ FSf ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_dc_rejoin_in {C2 D2 T0 T1 C1 D1 T2 T3 T4 T5 FSf R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (C2 ⋆ D2 ⋆ T0 ⋆ T1 ⋆ (C1 ⋆ D1 ⋆ (T2 ⋆ T3 ⋆ T4 ⋆ T5) ⋆ FSf ⋆ R)) m) :
+    (T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T4 ⋆ T5 ⋆ ((D1 ⋆ D2) ⋆ (C1 ⋆ C2) ⋆ FSf ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_dc_rejoin_out {D C FSf T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (T ⋆ (D ⋆ C ⋆ FSf ⋆ R)) m) : ((D ⋆ C ⋆ FSf) ⋆ (T ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_pop_in1 {M F B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (M ⋆ F ⋆ B ⋆ R) m) : (F ⋆ (M ⋆ B ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_pop_in2 {D SF M B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (D ⋆ (SF ⋆ (M ⋆ B ⋆ R))) m) : (B ⋆ (D ⋆ SF ⋆ M ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_pop_out {S SB D SF M R : Mem 64 → Prop} {m : Mem 64}
+    (h : (S ⋆ (SB ⋆ (D ⋆ SF ⋆ M ⋆ R))) m) : (D ⋆ S ⋆ (SF ⋆ SB ⋆ M ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_pop_re1 {D S SF SB M R : Mem 64 → Prop} {m : Mem 64}
+    (h : (D ⋆ S ⋆ (SF ⋆ SB ⋆ M ⋆ R)) m) : (D ⋆ (SF ⋆ (S ⋆ SB ⋆ M ⋆ R))) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_pop_re2 {F S SB M R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ (S ⋆ SB ⋆ M ⋆ R)) m) : (S ⋆ (SB ⋆ (M ⋆ F ⋆ R))) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_pop_back {B M F R : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (M ⋆ F ⋆ R)) m) : (M ⋆ F ⋆ B ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_pop_done {M F B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (M ⋆ (F ⋆ (B ⋆ R))) m) : (M ⋆ F ⋆ B ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_unsat_fail1 {C M F B T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (T ⋆ R))))) m) :
+    (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_unsat_zloop {M C F B T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (T ⋆ R))))) m) :
+    (F ⋆ (C ⋆ M ⋆ B ⋆ T ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_unsat_contra {C M F B T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (T ⋆ R))))) m) :
+    (F ⋆ T ⋆ (C ⋆ M ⋆ B ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_unsat_done {F T C M B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (F ⋆ T ⋆ (C ⋆ M ⋆ B ⋆ R)) m) :
+    (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_unsat_pop_in {C M F B T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m) :
+    (M ⋆ F ⋆ B ⋆ (C ⋆ T ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem br_sep_unsat_pop_done {M F B C T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (M ⋆ F ⋆ B ⋆ (C ⋆ T ⋆ R)) m) :
+    (C ⋆ M ⋆ F ⋆ B ⋆ T ⋆ R) m :=
+  sep_cast h (by ac_rfl)
 
 private theorem sbnSlotWf_hdr_copy (h0 : BitVec 64) (src dst : List (BitVec 64)) (maxLimbs : Nat)
     (hwf : sbnSlotWf src 0 maxLimbs) (hdst : 2 + maxLimbs ≤ dst.length)
@@ -509,10 +808,10 @@ private theorem sbn_neg_copy_group_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hm2Sp : (array64 (dstPtr + (2 : BitVec 64) * (8 : BitVec 64)) (dstXs.drop 2) ⋆
               array64 (srcPtr + (2 : BitVec 64) * (8 : BitVec 64)) (srcXs.drop 2) ⋆
               (array64 dstPtr [ng, srcXs.getD 1 0#64] ⋆ array64 srcPtr (srcXs.take 2) ⋆ R)) m2 := by
-            have h1 : (array64 dstPtr (ng :: srcXs.getD 1 0#64 :: dstXs.drop 2) ⋆
-                array64 srcPtr srcXs ⋆ R) m2 := by rw [← hd2Eq]; framecalc
+            rw [hd2Eq] at hm2
+            have h1 := hm2
             rw [← sbnSlot_join2 dstPtr _ _ (dstXs.drop 2), sbnSlot_split2 srcPtr srcXs (by omega)]
-              at h1; rw [h16]; clear hm2; framecalc
+              at h1; rw [h16]; exact br_sep_2to1_sw h1
           clear hm2 hm1 hm; apply wp_call_of_spec; apply hCopy
           dsimp only [bnCopySpec, vals, Tup.map]; simp only [arg_val_var]
           refine ⟨dstXs.drop 2, srcXs.drop 2, array64 dstPtr [ng, srcXs.getD 1 0#64] ⋆
@@ -527,16 +826,14 @@ private theorem sbn_neg_copy_group_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             simp [dstNew, hng]
           have hm3Re : (array64 srcPtr srcXs ⋆ array64 dstPtr dstNew ⋆ R) m3 := by
             rw [h16, hs1] at hm3
-            have h1 : ((array64 srcPtr (srcXs.take 2) ⋆ array64 (srcPtr + 16#64) (srcXs.drop 2)) ⋆
-                (array64 dstPtr [ng, srcXs.getD 1 0#64] ⋆ array64 (dstPtr + 16#64) body') ⋆
-                R) m3 := by framecalc
+            have h1 := br_sep_2from1 hm3
             rw [← sbnSlot_split2 srcPtr srcXs (by omega), sbnSlot_join2 dstPtr _ _ body'] at h1
-            clear hm3; framecalc
+            exact h1
           exact hCont dstNew m3 (by rw [hEq]; exact hLen) hm3Re (by rw [hEq]; exact hWf)
             (by rw [hEq]; exact hDec)
   · intro Jt hJt
     sym =>
-      fsteps_nogrp
+      fsteps
       · tactic =>
           have hz : srcXs.getD 1 0#64 = 0#64 := by rw [← hs1 (by omega)]; assumption
           exact hJt (0#64, ()) m ⟨rfl, by simp only [hz, ↓reduceIte]⟩
@@ -579,14 +876,14 @@ private theorem lia_branch_bn_copy_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
   have ht31 : t3'[8 / 8]'(by omega) = t3'.getD 1 0#64 := by
     simp [List.getD_eq_getElem?_getD, show 1 < t3'.length by omega]
   sym =>
-    fsteps_nogrp
+    fsteps
     · tactic =>
         rename_i m4 vs1 vs1Eq hvs1 hm4 m5 vs2 vs2Eq hvs2 hm5
         simp only [show (0 : Nat) / 8 = 0 from rfl, show (8 : Nat) / 8 = 1 from rfl,
           ht31] at vs1Eq vs2Eq ⊢
         have hvs2Eq : vs2 = t3'.getD 0 0#64 :: t3'.getD 1 0#64 :: vsSl.drop 2 := by
           rw [vs2Eq, vs1Eq]; exact list_set01_eq vsSl _ _ hvs
-        rw [hvs2Eq] at hm5; exact hK m5 (by framecalc)
+        rw [hvs2Eq] at hm5; exact hK m5 (sep_assoc_l3 hm5)
 
 /-! ## 2. `lia_branch_bn` Loop & Push Helpers + WP Proof -/
 
@@ -658,7 +955,7 @@ private theorem lia_branch_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hfs'Len : fs'.length = fs0.length := by
             rw [list_splice_length fsV sl2 slotOff ss hslotBnd hsl2]; exact hfsVLen
           have hm2Re : (array64 facts fs' ⋆ R) m2 := by
-            rw [hvsAddr] at hm2; exact sep_slice_in hslotBnd hsl2 (by framecalc)
+            rw [hvsAddr] at hm2; exact sep_slice_in hslotBnd hsl2 hm2
           have hwfSl2 : sbnSlotWf sl2 0 maxLimbs := (sbnSlotWf_zero_write sl maxLimbs (by omega)).1
           have h2ssV : 2 * ss ≤ (2 + v.toNat) * ss := Nat.mul_le_mul_right ss (by omega)
           have hKeep := bnFact_splice_keep fs0 fsV sl2 nVars maxLimbs ss fstr nFacts slotOff ss
@@ -786,7 +1083,7 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
       · tactic =>
           rename_i m1 ms1 ms1Eq hms1 hm1
           exact hFail ms1 fsJ t0J t1J t3J m1 (by omega) hfsJLen ht0JLen ht1JLen ht3JLen
-            (by framecalc)
+            (br_sep_term_fail hm1)
       · tactic =>
           rename_i hcOff m1 ms1 ms1Eq hms1 hm1
           have hoffLt : (msJ.getD 10 0#64).toNat < cs.length := by rw [hmsJ10, hcw] at hcOff; omega
@@ -810,13 +1107,13 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
           dsimp only [sbnReadSpec, vals, Tup.map]; simp only [arg_val_var]
           refine ⟨cs, ms1, t1J, array64 facts fsJ ⋆ array64 tmp0Ptr t0J ⋆ array64 tmp3Ptr t3J ⋆ R,
             hcw, hcsLt, by omega, by omega, by rw [hmlBv]; exact hml1, by rw [hmlBv]; exact hml64,
-            by rw [hmlBv, ht1JLen]; omega, by omega, by framecalc, ?_⟩
+            by rw [hmlBv, ht1JLen]; omega, by omega, br_sep_term_read hm1, ?_⟩
           intro r1 ms2' t1' m2 hr1 hms2'Len ht1'Len hm2 hok1
           sym =>
             fsteps_nogrp
             · tactic =>
                 exact hFail ms2' fsJ t0J t1' t3J m2 hms2'Len hfsJLen ht0JLen
-                  (by omega) ht3JLen (by framecalc)
+                  (by omega) ht3JLen (br_sep_term_fail2 hm2)
             · tactic =>
                 have ⟨hms2'Same, hms2'OffGt, hms2'OffLe, ht1'Wf⟩ :=
                   hok1 (hr1.resolve_left (by assumption))
@@ -839,8 +1136,8 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                     array64 mPtr ms2' ⋆ R)) m2 := by
                   have h1 := sep_slice_out_at (m := m2) (sl := vsSl) hslotBnd hvsAddr
                     (R := array64 cert cs ⋆ array64 mPtr ms2' ⋆ array64 tmp0Ptr t0J ⋆
-                      array64 tmp1Ptr t1' ⋆ array64 tmp3Ptr t3J ⋆ R) (hm := by framecalc using hm2)
-                  framecalc using h1
+                      array64 tmp1Ptr t1' ⋆ array64 tmp3Ptr t3J ⋆ R) (br_sep_term_out_prep hm2)
+                  exact br_sep_term_out h1
                 clear hm2; apply wp_call_of_spec; apply hAddS
                 dsimp only [sbnAddSignedSpec, vals, Tup.map]; simp only [arg_val_var]
                 refine ⟨vsSl, t1', t3J, t0J, sliceRest facts fsJ slotOff ss ⋆ array64 cert cs ⋆
@@ -854,9 +1151,9 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                   · tactic =>
                       have h1 := sep_slice_back_at (m := m3) (sl := vsSl) (R := array64 cert cs ⋆
                         array64 mPtr ms2' ⋆ array64 tmp0Ptr t0' ⋆ array64 tmp1Ptr t1' ⋆
-                        array64 tmp3Ptr t3' ⋆ R) hslotBnd hvsAddr (hm := by framecalc using hm3)
+                        array64 tmp3Ptr t3' ⋆ R) hslotBnd hvsAddr (br_sep_term_add_fail hm3)
                       clear hm3; exact hFail ms2' fsJ t0' t1' t3' m3 hms2'Len hfsJLen
-                        (by omega) (by omega) (by omega) (by framecalc using h1)
+                        (by omega) (by omega) (by omega) (br_sep_term_fail_fin h1)
                   · tactic =>
                       have hr2Ne : r2 ≠ 0#64 := by assumption
                       have ⟨ht3'Wf, _⟩ := hok2 (hr2.resolve_left hr2Ne); rw [hmlBv] at ht3'Wf
@@ -865,7 +1162,7 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                       refine lia_branch_bn_copy_hdr (vsP := vsPtr) (tmp3Ptr := tmp3Ptr)
                         (vsSl := vsSl) (t3' := t3') (m3 := m3) (R := FR) (by omega) (by omega)
                         (by simp [List.getD_eq_getElem?_getD, show 0 < t3'.length by omega])
-                        (by dsimp only [FR]; framecalc) fun m5 hm5 => ?_
+                        (by dsimp only [FR]; exact br_sep_term_hdr hm3) fun m5 hm5 => ?_
                       have hm5Sp : (array64 (vsPtr + (2 : BitVec 64) * (8 : BitVec 64))
                           (vsSl.drop 2) ⋆ array64 (tmp3Ptr + (2 : BitVec 64) * (8 : BitVec 64))
                           (t3'.drop 2) ⋆ (array64 vsPtr [t3'.getD 0 0#64, t3'.getD 1 0#64] ⋆
@@ -874,7 +1171,7 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                         rw [← sbnSlot_join2 vsPtr _ _ (vsSl.drop 2),
                           sbnSlot_split2 tmp3Ptr t3' (by omega)] at h1
                         rw [show (2 : BitVec 64) * 8 = 16#64 from rfl]
-                        clear hm5; framecalc using h1
+                        exact br_sep_2to1 h1
                       clear hm5 hm3; have ht3'LenLe := ht3'Wf.2.2.1
                       simp only [Nat.zero_add] at ht3'LenLe
                       apply wp_call_of_spec; apply hCopy
@@ -896,18 +1193,15 @@ private theorem lia_branch_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                           array64 tmp0Ptr t0' ⋆ array64 tmp1Ptr t1' ⋆ array64 tmp3Ptr t3' ⋆ R)
                           m6 := by
                         rw [show (2 : BitVec 64) * 8 = 16#64 from rfl] at hm6
-                        have h1 : ((array64 vsPtr [t3'.getD 0 0#64, t3'.getD 1 0#64] ⋆
-                            array64 (vsPtr + 16#64) body') ⋆ (array64 tmp3Ptr (t3'.take 2) ⋆
-                            array64 (tmp3Ptr + 16#64) (t3'.drop 2)) ⋆ FR) m6 := by
-                          framecalc using hm6
+                        have h1 := br_sep_term_copy_re hm6
                         rw [sbnSlot_join2 vsPtr _ _ body',
                           ← sbnSlot_split2 tmp3Ptr t3' (by omega)] at h1
                         dsimp only [FR] at h1
                         have h2 := sep_slice_in_at (m := m6) hslotBnd hvsNewLen hvsAddr
                           (R := array64 cert cs ⋆ array64 mPtr ms2' ⋆ array64 tmp0Ptr t0' ⋆
                             array64 tmp1Ptr t1' ⋆ array64 tmp3Ptr t3' ⋆ R)
-                          (by framecalc using h1)
-                        framecalc using h2
+                          (br_sep_term_back h1)
+                        exact br_sep_term_fail_fin h2
                       have hj1 : (j + 1#64).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
                       clear hm6
                       sym =>
@@ -1047,14 +1341,14 @@ private theorem lia_branch_bn_push_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
             array64 tmp0Ptr t0 ⋆ array64 bstack bs4 ⋆ sliceRest facts fsJ cOff ss ⋆ R)) mb4 := by
           have h1 := sep_slice_out_at (m := mb4) (sl := cSl) hcBnd hcSlotEq
             (R := array64 bstack bs4 ⋆ array64 tmp0Ptr t0 ⋆ array64 tmp1Ptr t1 ⋆
-              array64 oneSlotPtr t2 ⋆ R) (hm := by framecalc using hmb4)
-          framecalc using h1
+              array64 oneSlotPtr t2 ⋆ R) (br_sep_push_c_prep hmb4)
+          exact br_sep_push_c_out h1
         clear hmb4 hmb3 hmb2 hmb1 hmJ
         refine sbn_neg_copy_group_wp hCopy hcSlWf (by omega) hmb4Sl ?_
         intro t1New m7 ht1NewLen hm7 ht1NewWf ht1NewDec
         have hm7Re := sep_slice_back_at (m := m7) (sl := cSl) (R := array64 tmp1Ptr t1New ⋆
           array64 oneSlotPtr t2 ⋆ array64 tmp0Ptr t0 ⋆ array64 bstack bs4 ⋆ R) hcBnd hcSlotEq
-          (hm := by framecalc using hm7)
+          (br_sep_push_c_back hm7)
         clear hm7
         sym =>
           fsteps
@@ -1076,8 +1370,8 @@ private theorem lia_branch_bn_push_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
                   mo3 := by
                 have h1 := sep_slice_out_at (m := mo3) (sl := rcSl) hrcBnd hrcAddr
                   (R := array64 tmp1Ptr t1New ⋆ array64 oneSlotPtr o3 ⋆ array64 tmp0Ptr t0 ⋆
-                    array64 facts fsJ ⋆ R) (hm := by framecalc using hmo3)
-                framecalc using h1
+                    array64 facts fsJ ⋆ R) (br_sep_push_rc_prep hmo3)
+                exact br_sep_push_rc_out h1
               clear hmo3 hmo2 hmo1 hm7Re; apply wp_call_of_spec; apply hAddS
               dsimp only [sbnAddSignedSpec, vals, Tup.map]; simp only [arg_val_var]
               refine ⟨t1New, o3, rcSl, t0,
@@ -1094,11 +1388,11 @@ private theorem lia_branch_bn_push_hdr {Γ : Env} {Q : Post [i64]} {X : XPost}
                   array64 tmp1Ptr t1New ⋆ array64 oneSlotPtr o3 ⋆ R) m8 := by
                 have h1 := sep_slice_in_at (m := m8) (ys := rc') hrcBnd (by omega) hrcAddr
                   (R := array64 facts fsJ ⋆ array64 tmp0Ptr t0' ⋆ array64 tmp1Ptr t1New ⋆
-                    array64 oneSlotPtr o3 ⋆ R) (by framecalc using hm8)
-                framecalc using h1
+                    array64 oneSlotPtr o3 ⋆ R) (br_sep_push_rc_in hm8)
+                exact br_sep_push_done h1
               clear hm8
               sym =>
-                fsteps_nogrp
+                fsteps
                 · tactic =>
                     exact hFail bs5 t0' t1New o3 m8 hbs5Len (by omega) (by omega) (by omega) hm8Re
                 · tactic =>
@@ -1207,10 +1501,10 @@ private theorem lia_branch_bn_neg_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hm2Sl : (array64 lvPtr lvSl ⋆ array64 rvPtr rvSl ⋆
         (sliceRest facts fsJ lOff ss ⋆ sliceRest bstack bs2 rOff ss ⋆ R)) m2 := by
       have h1 := sep_slice_out_at (m := m2) (sl := lvSl) hlBnd hlvAddr
-        (R := array64 bstack bs2 ⋆ R) (hm := by framecalc using hm2)
+        (R := array64 bstack bs2 ⋆ R) (sep_assoc_r3 hm2)
       have h2 := sep_slice_out_at (m := m2) (sl := rvSl) hrBnd hrvAddr
-        (R := array64 lvPtr lvSl ⋆ sliceRest facts fsJ lOff ss ⋆ R) (hm := by framecalc using h1)
-      framecalc using h2
+        (R := array64 lvPtr lvSl ⋆ sliceRest facts fsJ lOff ss ⋆ R) (br_sep_neg_prep h1)
+      exact br_sep_neg_sl h2
     clear hm2
     sym =>
       fsteps_nogrp
@@ -1220,10 +1514,10 @@ private theorem lia_branch_bn_neg_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
           let bs' := bs2.take rOff ++ rvNew ++ bs2.drop (rOff + ss)
           have hm6Re : (array64 facts fsJ ⋆ array64 bstack bs' ⋆ R) m6 := by
             have h1 := sep_slice_back_at (m := m6) (sl := lvSl) (R := array64 rvPtr rvNew ⋆
-              sliceRest bstack bs2 rOff ss ⋆ R) hlBnd hlvAddr (hm := by framecalc using hm6)
+              sliceRest bstack bs2 rOff ss ⋆ R) hlBnd hlvAddr (br_sep_neg_back1 hm6)
             have h2 := sep_slice_in_at (m := m6) (ys := rvNew) hrBnd (by omega) hrvAddr
-              (R := array64 facts fsJ ⋆ R) (by framecalc using h1)
-            framecalc using h2
+              (R := array64 facts fsJ ⋆ R) (br_sep_neg_back2 h1)
+            exact br_sep_neg_done h2
           clear hm6
           have hv21 : (v2 + 1#64).toNat = v2.toNat + 1 := bv64_add1_toNat v2 (by omega)
           sym =>
@@ -1337,8 +1631,8 @@ private theorem lia_branch_bn_push_and_finish {Γ : Env} {Q : Post [i64]} {X : X
     (spBv := spBv) (maxLimbsBv := maxLimbsBv) (ssBv := ssBv) (fstrBv := fstrBv)
     (cSlotPtr := cSlotPtr) hnvLe hml1 hml64 hmlBv hssEq hssBv hfstrEq hfstrBv hnfLt hmfLe hspLt
     hmdLe hspBv hcSlotEq (by rw [hfsJLen, hfsLen]) hbsLen htstrLo htstrHi ht0JL ht1JL ht2L hJNewWf
-    hBsWf (by framecalc) (fun bs' t0' t1' t2' m' hbl h0 h1 h2 hm' =>
-      hFail bs' t0' t1' t2' m' hbl h0 h1 h2 (by framecalc)) ?_
+    hBsWf (br_sep_after_in hmJ) (fun bs' t0' t1' t2' m' hbl h0 h1 h2 hm' =>
+      hFail bs' t0' t1' t2' m' hbl h0 h1 h2 (br_sep_after_fail hm')) ?_
   intro bbaseBv bs5 t0' t1' t2' m8 hbbaseEq hbs5Len ht0'L ht1'L ht2'L hm8
     hbs5PreWf hbs5PreDec hbs5N hbs5K hbs5DivWf hbs5CWf hbs5CDec
   refine lia_branch_bn_neg_loop hCopy (R := array64 cert cs ⋆ array64 mPtr msJ ⋆
@@ -1346,7 +1640,7 @@ private theorem lia_branch_bn_push_and_finish {Γ : Env} {Q : Post [i64]} {X : X
     (bs0 := bs) (bs5 := bs5) (nVarsBv := nVarsBv) (nfBv := nfBv) (dstBv := dstBv) (ssBv := ssBv)
     (bbaseBv := bbaseBv) hnvEq hnvLe hml1 hml64 hssEq hssBv hfstrEq hnfLt hmfLe hspLt hmdLe hdstEq
     hbbaseEq (by rw [hfsJLen, hfsLen]) hbsLen hbs5Len hJNewWf hbs5PreWf hbs5PreDec hbs5N hbs5K
-    hbs5DivWf hbs5CWf hbs5CDec (by framecalc) ?_
+    hbs5DivWf hbs5CWf hbs5CDec (br_sep_after_neg hm8) ?_
   intro bsF mF hbsFLen hmF hBFPreWf hBFPreDec hBFN hBFK hBFSpWf hBFCDec hBFNeg
   sym =>
     fsteps
@@ -1356,7 +1650,7 @@ private theorem lia_branch_bn_push_and_finish {Γ : Env} {Q : Post [i64]} {X : X
           show (24 : Nat) / 8 = 3 from rfl] at mp1Eq mp2Eq
         have hmp2Eq : mp2 = (msJ.set 1 (nfBv + 1#64)).set 3 (spBv + 1#64) := by rw [mp2Eq, mp1Eq]
         exact hDone mp2 bsF t0' t1' t2' mm2 (by omega) hbsFLen ht0'L ht1'L ht2'L
-          (by clear hmm1 hmF; framecalc) hmp2Eq hBFPreWf hBFPreDec
+          (br_sep_after_done hmm2) hmp2Eq hBFPreWf hBFPreDec
           (by rw [hBFN]; exact hnfBv) hBFK hBFSpWf (by omega) hBFNeg
 
 /-- WP soundness of `lia_branch_bn`. -/
@@ -1390,7 +1684,7 @@ public theorem lia_branch_bn_wp (Γ : Env)
     hQ 0#64 ms' fs' bs' ts' m' (Or.inl rfl) hml hfl hbl htl hm' (fun h => absurd h (by decide))
   unfold Func.wp lia_branch_bn_body
   sym =>
-    fsteps_nogrp
+    fsteps
     · tactic => exact hFail0 ms fs bs ts m hmsLen rfl rfl rfl hm
     · tactic => exact hFail0 ms fs bs ts m hmsLen rfl rfl rfl hm
     · tactic =>
@@ -1457,8 +1751,8 @@ public theorem lia_branch_bn_wp (Γ : Env)
                   (sliceRest facts fs3 cOff ss ⋆ array64 bstack bs ⋆ array64 tmp ts ⋆ R)) m3 := by
                 have h1 := sep_slice_out_at (m := m3) (sl := cSl) hcBnd hcSlotEq
                   (R := array64 cert cs ⋆ array64 mPtr ms ⋆ array64 bstack bs ⋆ array64 tmp ts ⋆ R)
-                  (hm := by framecalc using hm3)
-                framecalc using h1
+                  (br_sep_wp_c_prep hm3)
+                exact br_sep_wp_c_out h1
               clear hm3 hm2 hm1 hm; apply wp_call_of_spec; apply hRead
               dsimp only [vals, Tup.map]
               rw [arg_val_var, arg_val_var, arg_val_var, arg_val_var, arg_val_var]
@@ -1474,8 +1768,8 @@ public theorem lia_branch_bn_wp (Γ : Env)
                   array64 bstack bs ⋆ array64 tmp ts ⋆ R) m4 := by
                 have h1 := sep_slice_in_at (m := m4) (ys := cSl') hcBnd (by omega) hcSlotEq
                   (R := array64 cert cs ⋆ array64 mPtr ms1 ⋆ array64 bstack bs ⋆ array64 tmp ts ⋆
-                    R) (by framecalc using hm4)
-                framecalc using h1
+                    R) (br_sep_wp_c_in hm4)
+                exact br_sep_wp_c_done h1
               clear hm4; have hms1_10 : ms1[80 / 8]'(by omega) = ms1.getD 10 0#64 := by
                 simp [List.getD_eq_getElem?_getD, hms1Len]
               sym =>
@@ -1484,7 +1778,8 @@ public theorem lia_branch_bn_wp (Γ : Env)
                 · tactic => exact hFail0 ms1 fs4 bs ts m4 hms1Len hfs4Len rfl rfl hm4Re
                 · tactic =>
                     rename_i m5 ms2 ms2Eq hms2Len hm5
-                    exact hFail0 ms2 fs4 bs ts m5 (by omega) hfs4Len rfl rfl (by framecalc)
+                    exact hFail0 ms2 fs4 bs ts m5 (by omega) hfs4Len rfl rfl
+                      (br_sep_wp_m_fail hm5)
                 · tactic =>
                     rename_i hr1Ne hcOff m5 ms2 ms2Eq hms2Len hm5
                     have ⟨hms1Same, hms1OffGt, hms1OffLe, hcSl'Wf⟩ := hok1 (hr1.resolve_left hr1Ne)
@@ -1510,7 +1805,7 @@ public theorem lia_branch_bn_wp (Γ : Env)
                         (by omega)]; exact hfs3K) (sbnSlotWf_splice_disjoint fs3 cSl' cOff ss
                         (nFacts * fstr + 1) maxLimbs hcBnd (by omega) (Or.inl (by omega)) hfs3DivWf)
                       (sbnSlotWf_splice_self fs3 cSl' cOff maxLimbs ss hssEq hcBnd (by omega)
-                        hcSl'Wf) (by framecalc) ?_
+                        hcSl'Wf) (br_sep_wp_zloop hm5) ?_
                     intro fsV mV hfsVLen hmV hVPreWf hVPreDec hVk hVNewWf
                     let tsBv := ms.getD 8 0#64 + (2 : BitVec 64)
                     have htsBv : tsBv.toNat = tstr := bv64_add_k_toNat _ 2 (by omega)
@@ -1531,14 +1826,14 @@ public theorem lia_branch_bn_wp (Γ : Env)
                       (hkts 3 (by omega)) (by omega)
                     obtain ⟨t0, t1, t2, t3, t4, t5, ht0L, ht1L, ht2L, ht3L, ht4L, ht5L, hmV6⟩ :=
                       bn_tmp_split6_sep (m := mV) htsLen (R := array64 cert cs ⋆ array64 mPtr ms2 ⋆
-                        array64 facts fsV ⋆ array64 bstack bs ⋆ R) (by framecalc)
+                        array64 facts fsV ⋆ array64 bstack bs ⋆ R) (br_sep_wp_tmp_in hmV)
                     clear hmV; let T45 := array64 (tmp + BitVec.ofNat 64 (8 * (4 * tstr))) t4 ⋆
                       array64 (tmp + BitVec.ofNat 64 (8 * (5 * tstr))) t5
                     have hmVSp : (array64 cert cs ⋆ array64 mPtr ms2 ⋆ array64 facts fsV ⋆
                         array64 tmp t0 ⋆ array64 tmp1Ptr t1 ⋆ array64 tmp3Ptr t3 ⋆
                         (array64 oneSlotPtr t2 ⋆ T45 ⋆ array64 bstack bs ⋆ R)) mV := by
                       dsimp only [tmp1Ptr, oneSlotPtr, tmp3Ptr, T45]
-                      rw [htmp1Eq, honeEq, htmp3Eq]; framecalc
+                      rw [htmp1Eq, honeEq, htmp3Eq]; exact br_sep_wp_tmp_split hmV6
                     clear hmV6; have hJoinFail : ∀ ms' fs' bs' t0' t1' t2' t3' m',
                         ms'.length = 16 → fs'.length = fs.length → bs'.length = bs.length →
                         t0'.length = tstr → t1'.length = tstr → t2'.length = tstr → t3'.length =
@@ -1551,10 +1846,10 @@ public theorem lia_branch_bn_wp (Γ : Env)
                       rw [htmp1Eq, honeEq, htmp3Eq] at hm'
                       have hsub := bn_tmp_rejoin6_sep (tmp := tmp) (m := m') h0 h1 h2 h3 ht4L ht5L
                         (R := array64 cert cs ⋆ array64 mPtr ms' ⋆ array64 facts fs' ⋆
-                          array64 bstack bs' ⋆ R) (by framecalc)
+                          array64 bstack bs' ⋆ R) (br_sep_wp_tmp_re hm')
                       exact hFail0 ms' fs' bs' (t0' ++ t1' ++ t2' ++ t3' ++ t4 ++ t5) m' hml hfl hbl
                         (by simp only [List.length_append, h0, h1, h2, h3, ht4L, ht5L, htsLen]
-                            omega) (by clear hm'; framecalc)
+                            omega) (br_sep_wp_done_fin hsub)
                     refine lia_branch_bn_term_loop hCopy hRead hAddS (ms0 := ms) (ms2 := ms2)
                       (fs0 := fs) (fsV := fsV) (t0 := t0) (t1 := t1) (t3 := t3) (mV := mV)
                       (nVarsBv := ms.getD 0 0#64) (maxLimbsBv := ms.getD 5 0#64) (dstBv := dstBv)
@@ -1563,7 +1858,7 @@ public theorem lia_branch_bn_wp (Γ : Env)
                       hfsLen hfsVLen (by omega) (by omega) ht0L ht1L ht3L hVPreWf hVPreDec hVk
                       hVNewWf hmVSp (fun ms' fs' t0' t1' t3' m' hml hfl h0 h1 h3 hm' =>
                         hJoinFail ms' fs' bs t0' t1' t2 t3' m' hml hfl rfl h0 h1 ht2L h3
-                          (by framecalc)) ?_
+                          (br_sep_wp_tloop_fail hm')) ?_
                     intro msJ fsJ t0J t1J t3J mJ hmsJLen hfsJLen ht0JL ht1JL ht3JL hmJ
                       hmsJSame hoff0J hoffJLe hJPreWf hJPreDec hJk hJNewWf
                     clear hmVSp hm4Re hm3Sl; refine lia_branch_bn_push_and_finish hCopy hAddS
@@ -1575,20 +1870,21 @@ public theorem lia_branch_bn_wp (Γ : Env)
                       (ssBv := ms.getD 6 0#64) (fstrBv := ms.getD 7 0#64) (dstBv := dstBv) hmsJLen
                       rfl hnvLe hml1 hml64 rfl hssEq rfl hfstrEq rfl hnfLt hmfLe hspLt hmdLe rfl rfl
                       hdstEq hcSlotEq hfsLen hfsJLen hbsLen (by omega) htstrLe ht0JL ht1JL ht2L
-                      hJNewWf hBsWf (by framecalc) (fun bs' t0' t1' t2' m' hbl h0 h1 h2 hm' =>
+                      hJNewWf hBsWf (br_sep_wp_push_in hmJ)
+                      (fun bs' t0' t1' t2' m' hbl h0 h1 h2 hm' =>
                         hJoinFail msJ fsJ bs' t0' t1' t2' t3J m' hmsJLen hfsJLen hbl h0 h1 h2 ht3JL
-                          (by framecalc)) ?_
+                          (br_sep_wp_push_fail hm')) ?_
                     intro mp2 bsF t0' t1' t2' mm2 hmp2Len hbsFLen ht0'L ht1'L ht2'L hmm2 hmp2Eq
                       hBFPreWf hBFPreDec hBFN hBFK hBFSpWf hBFCDec hBFNeg
                     dsimp only [tmp1Ptr, oneSlotPtr, tmp3Ptr, T45] at hmm2
                     rw [htmp1Eq, honeEq, htmp3Eq] at hmm2
                     have hmm2Re := bn_tmp_rejoin6_sep (tmp := tmp) (m := mm2) ht0'L ht1'L ht2'L
                       ht3JL ht4L ht5L (R := array64 cert cs ⋆ array64 mPtr mp2 ⋆ array64 facts fsJ ⋆
-                      array64 bstack bsF ⋆ R) (by framecalc)
+                      array64 bstack bsF ⋆ R) (br_sep_wp_done_re hmm2)
                     refine hQ 1#64 mp2 fsJ bsF (t0' ++ t1' ++ t2' ++ t3J ++ t4 ++ t5) mm2
                       (Or.inr rfl) hmp2Len hfsJLen hbsFLen (by simp only [List.length_append, ht0'L,
                         ht1'L, ht2'L, ht3JL, ht4L, ht5L, htsLen]; omega)
-                      (by clear hmm2; framecalc) (fun _ => ?_)
+                      (br_sep_wp_done_fin hmm2Re) (fun _ => ?_)
                     have ⟨_, hCfg, hmp1, hmp3, hmp10⟩ := bn_meta_branch_set13 ms msJ hmsLen hmsJLen
                       (by omega) (by omega) hmsJSame
                     rw [← hmp2Eq] at hCfg hmp1 hmp3 hmp10
@@ -1671,7 +1967,7 @@ private theorem lia_unsat_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
         ((2 : BitVec 64) + v) * ssBv * (8 : BitVec 64)) sl ⋆ sliceRest facts fs slotOff ss ⋆ R)
         mV := by
       have h1 := sep_slice_out_at (m := mV) (sl := sl) hslotBnd hvsAddr hm1
-      framecalc using h1
+      exact sep_assoc_l3 h1
     clear hm1
     have hv1 : (v + 1#64).toNat = v.toNat + 1 := bv64_add1_toNat v (by omega)
     have hStepSlot : ∀ (vsP : BitVec 64), (array64 vsP sl ⋆ sliceRest facts fs slotOff ss ⋆ R) mV →
@@ -1769,7 +2065,7 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hReM1 : ∀ (hC : ∀ ctx, ¬ (decodeBnFact fs nVars ss fstr idN).holds ctx), Jend () m1 :=
     fun hC => hJend ts m1 rfl hm1 hC
   have hmDC : (array64 dPtr dSl ⋆ array64 cPtr cSl ⋆ (FSf ⋆ array64 tmp ts ⋆ R)) m1 := by
-    have h1 := hm1; rw [hdcSplit] at h1; clear hm1; framecalc
+    have h1 := hm1; rw [hdcSplit] at h1; clear hm1; exact br_sep_dc_split h1
   have hdG (k n : Nat) (heq : n = k) (hk : n < ss) (h : k < dSl.length := by omega) :
       dSl[k]'h = fs.getD (dOff + n) 0#64 := by
     subst heq; simp [hdSlEq, List.getD_eq_getElem?_getD, show dOff + n < fs.length by omega]
@@ -1812,8 +2108,8 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
               have hc1ne : fs.getD (cOff + 1) 0#64 ≠ 0#64 := by rw [← hc1]; assumption
               have hm1Back : (array64 facts fs ⋆ array64 tmp ts ⋆ R) m1 := by
                 have h1 : ((array64 dPtr dSl ⋆ array64 cPtr cSl ⋆ FSf) ⋆ (array64 tmp ts ⋆ R))
-                    m1 := by framecalc
-                rw [← hdcSplit] at h1; clear hmDC; framecalc
+                    m1 := br_sep_dc_back hmDC
+                rw [← hdcSplit] at h1; clear hmDC; exact sep_assoc_l3 h1
               exact hJend1 () m1 ⟨ts, rfl, hm1Back, C.unsat_fact_contra fs idN hZeroD
                 (Or.inr (Or.inl ⟨by dsimp only [C, GrindScalarCoeff.bigNum]; rw [hFactKind, hk1]
                                     rfl,
@@ -1833,7 +2129,7 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
               have hd1Pos := bv64_toNat_pos_of_ne hd1ne; have hc1Pos := bv64_toNat_pos_of_ne hc1ne
               obtain ⟨t0, t1, t2, t3, t4, t5, ht0L, ht1L, ht2L, ht3L, ht4L, ht5L, hm6⟩ :=
                 bn_tmp_split6_sep (m := m1) htsLen (R := array64 dPtr dSl ⋆ array64 cPtr cSl ⋆
-                  FSf ⋆ R) (by framecalc)
+                  FSf ⋆ R) (br_sep_dc_tmp_in hmDC)
               clear hmDC; let T25 := array64 (tmp + BitVec.ofNat 64 (8 * (2 * tstr))) t2 ⋆
                 array64 (tmp + BitVec.ofNat 64 (8 * (3 * tstr))) t3 ⋆ array64 (tmp + BitVec.ofNat 64
                 (8 * (4 * tstr))) t4 ⋆ array64 (tmp + BitVec.ofNat 64 (8 * (5 * tstr))) t5
@@ -1843,7 +2139,8 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
                   array64 tmp1Ptr t1 ⋆ (array64 cPtr (cSl.take 2) ⋆ array64 dPtr (dSl.take 2) ⋆
                   T25 ⋆ FSf ⋆ R)) m1 := by
                 rw [htmp1Eq, h16]; have h1 := hm6; rw [sbnSlot_split2 dPtr dSl (by omega),
-                  sbnSlot_split2 cPtr cSl (by omega)] at h1; clear hm6; dsimp only [T25]; framecalc
+                  sbnSlot_split2 cPtr cSl (by omega)] at h1
+                clear hm6; dsimp only [T25]; exact br_sep_dc_div h1
               clear hm6; have hdMsb : (dSl.drop 2)[(fs.getD (dOff + 1) 0#64).toNat - 1]! ≠
                   0#64 := by
                 have h1 : dSl.getD 1 0#64 = fs.getD (dOff + 1) 0#64 := by
@@ -1868,7 +2165,8 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
                 · tactic =>
                     apply wp_call_of_spec; apply hTrim
                     dsimp only [bnTrimSpec, vals, Tup.map]; simp only [arg_val_var]
-                    refine ⟨t1', _, by rw [hd1t, ht1'L, ht1L]; omega, by framecalc, ?_⟩
+                    refine ⟨t1', _, by rw [hd1t, ht1'L, ht1L]; omega,
+                      br_sep_dc_trim hm2, ?_⟩
                     let ts' := t0' ++ t1' ++ t2 ++ t3 ++ t4 ++ t5
                     have hts'Len : ts'.length = ts.length := by
                       simp [ts', ht0'L, ht1'L, ht0L, ht1L, ht2L, ht3L, ht4L, ht5L, htsLen]; omega
@@ -1878,12 +2176,13 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
                         (t2 := t2) (t3 := t3) (t4 := t4) (t5 := t5) (m := m2) (by omega)
                         (by omega) ht2L ht3L ht4L ht5L (R := (array64 dPtr (dSl.take 2) ⋆
                           array64 (dPtr + 16#64) (dSl.drop 2)) ⋆ (array64 cPtr (cSl.take 2) ⋆
-                          array64 (cPtr + 16#64) (cSl.drop 2)) ⋆ FSf ⋆ R) (by framecalc)
+                          array64 (cPtr + 16#64) (cSl.drop 2)) ⋆ FSf ⋆ R)
+                        (br_sep_dc_rejoin_in hm2)
                       rw [← sbnSlot_split2 dPtr dSl (by omega),
                         ← sbnSlot_split2 cPtr cSl (by omega)] at h1
                       have h2 : ((array64 dPtr dSl ⋆ array64 cPtr cSl ⋆ FSf) ⋆
-                          (array64 tmp ts' ⋆ R)) m2 := by framecalc using h1
-                      rw [← hdcSplit] at h2; framecalc using h2
+                          (array64 tmp ts' ⋆ R)) m2 := br_sep_dc_rejoin_out h1
+                      rw [← hdcSplit] at h2; exact sep_assoc_l3 h2
                     clear hm2
                     sym =>
                       fsteps_nogrp
@@ -1953,7 +2252,7 @@ private theorem lia_unsat_bn_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hbb0 : (((spBv - 1#64) * (fstrBv + 1#64)) * 8#64).toNat / 8 = (sp - 1) * (fstr + 1) :=
     (bv64_mul8_div8 _ (by omega)).trans hbbEq
   sym =>
-    fsteps_nogrp
+    fsteps
     · tactic =>
         let savedNBv := bs[(sp - 1) * (fstr + 1)]'(by omega)
         have hsnLt : savedNBv.toNat < nFacts := by
@@ -1979,11 +2278,12 @@ private theorem lia_unsat_bn_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
               (1 : BitVec 64) * (8 : BitVec 64)) srcSl ⋆ (sliceRest facts fs dstOff fstr ⋆
               sliceRest bstack bs srcOff fstr ⋆ array64 mPtr ms1 ⋆ R)) mJ := by
           have h1 := sep_slice_out_at (m := mJ) (sl := dstSl) hdstBnd hdstAddr
-            (R := array64 mPtr ms1 ⋆ array64 bstack bs ⋆ R) (hm := by framecalc using hmJ)
+            (R := array64 mPtr ms1 ⋆ array64 bstack bs ⋆ R) (hm := br_sep_pop_in1 hmJ)
+          rw [hdstAddr] at h1
           have h2 := sep_slice_out_at (m := mJ) (sl := srcSl) hsrcBnd hsrcAddr (R := array64
             (facts + BitVec.ofNat 64 (8 * dstOff)) dstSl ⋆ sliceRest facts fs dstOff fstr ⋆
-            array64 mPtr ms1 ⋆ R) (hm := by framecalc using h1)
-          rw [← hdstAddr] at h2; framecalc using h2
+            array64 mPtr ms1 ⋆ R) (hm := br_sep_pop_in2 h1)
+          rw [← hdstAddr] at h2; exact br_sep_pop_out h2
         clear hmJ; apply wp_call_of_spec; apply hCopy
         dsimp only [bnCopySpec, vals, Tup.map]; simp only [arg_val_var]
         refine ⟨dstSl, srcSl, sliceRest facts fs dstOff fstr ⋆ sliceRest bstack bs srcOff fstr ⋆
@@ -2000,11 +2300,11 @@ private theorem lia_unsat_bn_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
           have h1 := sep_slice_in_at (m := m2) (ys := srcSl) hdstBnd hsrcSlLen hdstAddr
             (R := array64 (bstack + ((spBv - 1#64) * (fstrBv + 1#64)) * (8 : BitVec 64) +
               (1 : BitVec 64) * (8 : BitVec 64)) srcSl ⋆ sliceRest bstack bs srcOff fstr ⋆
-              array64 mPtr ms1 ⋆ R) (by framecalc using hm2)
+              array64 mPtr ms1 ⋆ R) (br_sep_pop_re1 hm2)
           have h2 := sep_slice_back_at (m := m2) (sl := srcSl)
             (R := array64 mPtr ms1 ⋆ array64 facts fs' ⋆ R) hsrcBnd hsrcAddr
-            (hm := by framecalc using h1)
-          framecalc using h2
+            (hm := br_sep_pop_re2 h1)
+          exact br_sep_pop_back h2
         clear hm2
         sym =>
           fsteps
@@ -2025,7 +2325,7 @@ private theorem lia_unsat_bn_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (fun i hi => hFsWf i (by omega)) (fun _ _ => rfl)
               refine hDone savedNBv mp3 fs' mm3 (by simp only [savedNBv, List.getD_eq_getElem?_getD,
                   List.getElem?_eq_getElem (show (sp - 1) * (fstr + 1) < bs.length by omega),
-                  Option.getD_some]) hsnLt (by omega) hfs'Len (by framecalc)
+                  Option.getD_some]) hsnLt (by omega) hfs'Len (br_sep_pop_done (by assumption))
                 (by rw [mp3Eq, mp2Eq]) (fun i hi => if hlt : i < savedNBv.toNat then hKeep.1 i hlt
                   else by rw [show i = savedNBv.toNat by omega]; exact hNewWf) fun ctx ⟨hwf0,
                     hinv0⟩ => by
@@ -2069,11 +2369,11 @@ public theorem lia_unsat_bn_wp (Γ : Env)
       (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
   unfold Func.wp lia_unsat_bn_body
   sym =>
-    fsteps_nogrp
+    fsteps
     · tactic => exact hFail0 ms fs ts m hmsLen rfl rfl hm
     · tactic =>
         rename_i m1 ms1 ms1Eq hms1Len hm1
-        exact hFail0 ms1 fs ts m1 (by omega) rfl rfl (by framecalc)
+        exact hFail0 ms1 fs ts m1 (by omega) rfl rfl (br_sep_unsat_fail1 hm1)
     · tactic =>
         rename_i hcOff m1 ms1 ms1Eq hms1Len hm1
         have hoffLt : (ms.getD 10 0#64).toNat < cs.length := by rw [hms10, hcwords] at hcOff; omega
@@ -2110,8 +2410,8 @@ public theorem lia_unsat_bn_wp (Γ : Env)
               refine lia_unsat_bn_zero_loop (R := array64 cert cs ⋆ array64 mPtr ms1 ⋆
                   array64 bstack bs ⋆ array64 tmp ts ⋆ R) (nVarsBv := ms.getD 0 0#64)
                 (baseBv := baseBv) (ssBv := ms.getD 6 0#64) rfl hnvLe hml1 hml64 hssEq rfl
-                hfstrEq (by omega) hmfLe hbaseEq hfsLen (by framecalc)
-                (hFail0 ms1 fs ts m1 (by omega) rfl rfl (by framecalc)) ?_
+                hfstrEq (by omega) hmfLe hbaseEq hfsLen (br_sep_unsat_zloop hm1)
+                (hFail0 ms1 fs ts m1 (by omega) rfl rfl (br_sep_unsat_fail1 hm1)) ?_
               intro hVZero
               have hCoeffsZero : ∀ u (hu : u < (decodeBnFact fs nVars ss fstr
                     idBv.toNat).coeffs.length),
@@ -2151,13 +2451,15 @@ public theorem lia_unsat_bn_wp (Γ : Env)
                                 R) (ms := ms) (ms1 := ms1) (mJ := mJ) (spBv := ms.getD 3 0#64)
                               (fstrBv := ms.getD 7 0#64) (by omega) hnvLe hml1 hml64 hssEq hfstrEq
                               hspPos hspLe hmdLe hidLt hnfLe hmfLe rfl rfl rfl hfsLen hbsLen hFsWf
-                              hBsWf hBsBnd.1 hContra (by framecalc) fun savedNBv mp3 fs' m3 hsnEq
-                              hsnLt hmp3Len hfs'Len hm3 hmp3Eq hFsWf' hPopSem => ?_
+                              hBsWf hBsBnd.1 hContra (br_sep_unsat_pop_in hmJ)
+                              fun savedNBv mp3 fs' m3 hsnEq hsnLt hmp3Len hfs'Len hm3 hmp3Eq hFsWf'
+                              hPopSem => ?_
                             have hmp3Eq' : mp3 = ((ms.set 10 (ms.getD 10 0#64 + 1#64)).set 1
                                 (savedNBv + 1#64)).set 3 (ms.getD 3 0#64 - 1#64) := by
                               rw [hmp3Eq, hms1Eq]
                             refine hQ 1#64 mp3 fs' ts' m3 (Or.inr (Or.inl rfl)) hmp3Len hfs'Len
-                              hts'Len (by framecalc) (fun _ => ?_) (fun h => absurd h (by decide))
+                              hts'Len (br_sep_unsat_pop_done hm3) (fun _ => ?_)
+                              (fun h => absurd h (by decide))
                             have ⟨_, hCfg, hmp1, hmp3s', hmp10'⟩ := bn_meta_pop_set13 ms ms1
                               savedNBv hmsLen (by omega) (by omega) hspPos
                               (fun k _ h10 => by rw [hms1Eq, getD0_set_ne _ _ _ _ h10])
@@ -2184,8 +2486,11 @@ public theorem lia_unsat_bn_wp (Γ : Env)
                           (1 : BitVec 64) (idBv.toNat * fstr) 1 hbaseEq rfl (by omega))
                         (ptr_off_add3 facts baseBv (1 : BitVec 64) (ms.getD 6 0#64)
                           (idBv.toNat * fstr) 1 ss hbaseEq rfl rfl (by omega)) (ptr_off_add1 tmp
-                          tsBv tstr htsBv (by omega)) hDWf hCWf hFactKind hCoeffsZero (by framecalc)
-                        (fun ts' m' hl hm' => hFail0 ms1 fs ts' m' (by omega) rfl hl (by framecalc))
-                        (fun ts' mJ hl hmJ hC => hJend () mJ ⟨ts', hl, by framecalc, hC⟩)
+                          tsBv tstr htsBv (by omega)) hDWf hCWf hFactKind hCoeffsZero
+                          (br_sep_unsat_contra hm1)
+                        (fun ts' m' hl hm' => hFail0 ms1 fs ts' m' (by omega) rfl hl
+                          (br_sep_unsat_done hm'))
+                        (fun ts' mJ hl hmJ hC => hJend () mJ ⟨ts', hl,
+                          br_sep_unsat_done hmJ, hC⟩)
 
 end LeanQbe.T.Examples.GrindCheckers.Cutsat
