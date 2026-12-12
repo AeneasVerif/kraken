@@ -41,8 +41,16 @@ _QUOTED_CHUNK_RE = re.compile(
 _STR_PFX_RE = re.compile(rb"^(?:[bBrRuUfFlLcC]|[bBfF][rR]|[rR][bBfF]|u8)(?=[\"'`])")
 _STR_WRAP_L = b" \t\r([{+<>.|,"
 _STR_WRAP_R = b" \t\r)]}+<>.|,;\\"
-_STR_JOIN_DQ_RE = re.compile(rb'"[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bBrRuUfFlLcC]|u8)?"')
-_STR_JOIN_SQ_RE = re.compile(rb"'[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bBrRuUfFlLcC]|u8)?'")
+_CALL_STMT_PFX_RE = re.compile(
+    rb'^(?:[A-Za-z_][A-Za-z0-9_.:>-]{0,48}(?:[ \t]*\((?:[^"\'`\n]{0,32},)?[ \t]*|[ \t]+)){1,4}'
+)
+_STR_JOIN_DQ_RE = re.compile(rb'(?<!\\)"[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bBfF][rR]|[rR][bBfF]|[bBrRuUfFlLcC]|u8)?"')
+_STR_JOIN_SQ_RE = re.compile(rb"(?<!\\)'[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bBfF][rR]|[rR][bBfF]|[bBrRuUfFlLcC]|u8)?'")
+_STR_JOIN_BT_RE = re.compile(rb"`[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*`")
+_STR_JOIN_TDQ_RE = re.compile(rb'"""[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bBfF][rR]|[rR][bBfF]|[bBrRuUfFlLcC]|u8)?"""')
+_STR_JOIN_TSQ_RE = re.compile(rb"'''[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bBfF][rR]|[rR][bBfF]|[bBrRuUfFlLcC]|u8)?'''")
+_STR_JOIN_RUST1_RE = re.compile(rb'"#[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bcBC])?[rR]#"')
+_STR_JOIN_RUST2_RE = re.compile(rb'"##[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bcBC])?[rR]##"')
 _RUST_RAW_PFX_RE = re.compile(rb'^(?:[bcBC])?[rR](#+)"')
 _CPP_RAW_PFX_RE = re.compile(rb'^(?:u8|[LuU])?R"([^\s()\\]{0,16})\(')
 _QGAP_CMT_RE = re.compile(rb"(?:#|//|--|;|%)[^\n]*")
@@ -405,37 +413,69 @@ def _strip_comment_prefix(ln: bytes) -> bytes:
 
 def _strip_str_lit_wrap(s: bytes, strip_bs: bool = False) -> bytes:
     """Unwrap matched quoted/raw string literals (`"..."`, `'...'`, `` `...` ``, `b"..."`,
-    Rust `r#"..."#`, C++ `R"(...)"`, triple-quotes) plus expression wrappers `()`, `+`, `<>`, `.` (`R108 P1`)."""
+    Rust `r#"..."#`, C++ `R"(...)"`, triple-quotes), same-line concats, and call/statement wrappers (`R108`/`R109`)."""
     t = s.rstrip(b"\\") if strip_bs else s
     if not t:
         return t
     w = t.lstrip(_STR_WRAP_L).rstrip(_STR_WRAP_R)
-    if not w:
+    if not w or w[-1:] not in (b'"', b"'", b"`", b"#"):
         return t.rstrip(b",")
+    if w[:1] not in (b'"', b"'", b"`"):
+        mc_p = _CALL_STMT_PFX_RE.match(w)
+        if mc_p:
+            w2 = w[mc_p.end() :].lstrip(_STR_WRAP_L)
+            if w2:
+                w = w2
     if b"#" in w and b'"' in w:
         mr = _RUST_RAW_PFX_RE.match(w)
         if mr:
-            end_tok = b'"' + mr.group(1)
+            hashes = mr.group(1)
+            end_tok = b'"' + hashes
             if len(w) >= mr.end() + len(end_tok) and w.endswith(end_tok):
-                return w[mr.end() : -len(end_tok)]
+                inner = w[mr.end() : -len(end_tok)]
+                if end_tok in inner:
+                    if hashes == b"#":
+                        inner = _STR_JOIN_RUST1_RE.sub(b"", inner)
+                    elif hashes == b"##":
+                        inner = _STR_JOIN_RUST2_RE.sub(b"", inner)
+                    else:
+                        inner = re.sub(
+                            re.escape(end_tok) + rb'[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bcBC])?[rR]' + re.escape(hashes) + rb'"',
+                            b"",
+                            inner,
+                        )
+                return inner
     if b'R"' in w and w.endswith(b'"'):
         mc = _CPP_RAW_PFX_RE.match(w)
         if mc:
             end_tok = b")" + mc.group(1) + b'"'
             if len(w) >= mc.end() + len(end_tok) and w.endswith(end_tok):
-                return w[mc.end() : -len(end_tok)]
+                inner = w[mc.end() : -len(end_tok)]
+                if end_tok in inner:
+                    inner = re.sub(
+                        re.escape(end_tok) + rb'[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:u8|[LuU])?R"' + re.escape(mc.group(1)) + rb'\(',
+                        b"",
+                        inner,
+                    )
+                return inner
     m = _STR_PFX_RE.match(w)
     u = w[m.end() :] if m else w
     if len(u) >= 6 and ((u.startswith(b'"""') and u.endswith(b'"""')) or (u.startswith(b"'''") and u.endswith(b"'''"))):
-        return u[3:-3]
+        q3 = u[:3]
+        inner = u[3:-3]
+        if q3 in inner:
+            inner = (_STR_JOIN_TDQ_RE if q3 == b'"""' else _STR_JOIN_TSQ_RE).sub(b"", inner)
+        return inner
     if len(u) >= 2 and u[:1] in (b'"', b"'", b"`") and u.endswith(u[:1]):
         q = u[:1]
         inner = u[1:-1]
-        if b" " in inner or b"\t" in inner:
-            if q == b'"' and b'"' in inner:
+        if q in inner:
+            if q == b'"':
                 inner = _STR_JOIN_DQ_RE.sub(b"", inner)
-            elif q == b"'" and b"'" in inner:
+            elif q == b"'":
                 inner = _STR_JOIN_SQ_RE.sub(b"", inner)
+            else:
+                inner = _STR_JOIN_BT_RE.sub(b"", inner)
         return inner
     return t.rstrip(b",")
 

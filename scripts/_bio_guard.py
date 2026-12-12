@@ -716,7 +716,7 @@ def _load_clean_blob_cache(script_key: str) -> tuple[Path | None, set[str]]:
         return None, set()
     cache_home = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
     cache_dir = cache_home / "lean-qbe"
-    cache_path = cache_dir / "bio_guard_scan_v8.json"
+    cache_path = cache_dir / "bio_guard_scan_v9.json"
     if cache_home.is_symlink() or cache_dir.is_symlink() or (cache_dir.exists() and not _dir_is_safe_owned(cache_dir)):
         return None, set()
     if not cache_path.exists() and not cache_path.is_symlink():
