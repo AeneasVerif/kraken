@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCrossbarNoEco13
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaDecerrWitness
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCoupledDischarge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaMappedFilterWitness
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet
 
@@ -20,6 +22,15 @@ Baochip-1x BIO (`bio_bdma`) subsystem:
   out-of-window `DECERR`, silicon `sfr_config[6]`/`[7]` wiring bug (`bio_bdma.sv:1478`),
   unmatchable top page `0xFFFFF`, single-owner DMA mutual exclusion, and 1:1 request-response
   credit conservation across `qCrossbar` + `qAxilCdc` ×2.
+- `BdmaCoupledDischarge`: end-to-end discharge of `noEco13Crossbar`, `rdNoEco13Backpressure`,
+  R95 `P0-10`/`P0-11` single-outstanding immunity, unmapped read/write `DECERR`, and 1:1
+  `AR/R`/`AW/B`/`W` conservation directly on `stepBdmaSys` from `DmaArbGlue` + S6a's
+  `AdapterCrossbarBridge` under the explicit host/core contract (including
+  `a_restart[dma_owner] = 0` while `dma_active = 1`).
+- `BdmaMappedFilterWitness`: 9-cycle end-to-end `stepBdmaSys` mapped-read-through-CDC-to-filter
+  witness (`DmaArbGlue → PicoAxilAdapter → Crossbar m1 → 2-stage async mem_cdc → mem_filter`)
+  exhibiting both allowed pass-through (`0x6000_0004`) and disallowed gutter redirect (`0x6001_0004`
+  → `0x7FFF_FFFC`).
 - `ImemSecurity`: host `sfr_ctrl` → `ctl_action_cdc` → `en_sync` synchronization, multi-cycle
   enabled-core IMEM non-interference against arbitrary host APB activity, disabled-core halted
   & cycle-counter reset invariant, and verified host APB program loading & readback through
