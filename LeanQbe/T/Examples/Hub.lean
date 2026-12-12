@@ -1700,6 +1700,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.State
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Step
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.System
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCrossbarNoEco13
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaDecerrWitness
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.DatasheetSummary
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity
