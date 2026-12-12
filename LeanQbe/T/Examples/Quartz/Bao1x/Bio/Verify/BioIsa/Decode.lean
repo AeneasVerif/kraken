@@ -299,13 +299,15 @@ canonical `FENCE`, and `rd = x0`). -/
   (match s2 with | some r => isVolatileOrSideEffectReg r | none => false) ||
   isLoadOp op
 
-/-- Whether the read/memory phase of `d` mutates shared state (genuine or phantom FIFO pop)
-or observes a volatile architectural source (`x21`, `x30`, `x31`, or memory load).
-Gated by `opSrcRegs` on non-FIFO volatile registers so hazard-free `LUI`/`AUIPC` with
-phantom `x21`/`x31` do not spuriously latch `PendingWb`. -/
+/-- Whether the read/memory phase of `d` mutates shared state (genuine or phantom FIFO pop),
+performs a genuine or phantom `x30` event wait (`bioEventRd`), or observes a volatile
+architectural source (`x21`, `x30`, `x31`, or memory load).
+Gated by `opSrcRegs` on non-FIFO/non-event volatile registers (`x21`, `x31`) so hazard-free
+`LUI`/`AUIPC` with phantom `x21`/`x31` do not spuriously latch `PendingWb`. -/
 @[expose] def hasSideEffectOrVolatileRead (d : DecodedBioInstr) : Bool :=
   let (s1, s2) := opSrcRegs d.instr.op
   bioFifoRdMask d != 0#4 ||
+  bioEventRd d ||
   (match s1 with | some r => isVolatileOrSideEffectReg r | none => false) ||
   (match s2 with | some r => isVolatileOrSideEffectReg r | none => false) ||
   isLoadOp d.instr.op

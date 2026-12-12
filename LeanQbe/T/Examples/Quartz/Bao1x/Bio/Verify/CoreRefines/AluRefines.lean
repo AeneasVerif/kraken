@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesExec
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesStream
 
 /-!
 # M3 Shard 1: ALU, Shift, `LUI`, `AUIPC`, and `FENCE` Refinement (`AluRefines`)
@@ -283,7 +283,8 @@ theorem ldRs1_step_to_exec_prefetch (cid : CoreId) (q : PicoRv32State) (core : B
       DecAllAgrees q1.core.dec w ∧
       q1.core.dec.decoder_trigger = 0#1 ∧
       FetchNoQuantaRd q1.core.dec ∧
-      PrefetchActive cid sh1 nextPc q1.core.mem := by
+      PrefetchActive cid sh1 nextPc q1.core.mem ∧
+      (nextPc.getLsbD 1 = true → q1.core.mem.mem_valid = 0#1) := by
   let pc32 := core.pc &&& ~~~1#32
   let w := picoLatchedWord cid shared pc32
   let nextPc := pc32 + BitVec.ofNat 32 d.size
@@ -318,7 +319,7 @@ theorem ldRs1_step_to_exec_prefetch (cid : CoreId) (q : PicoRv32State) (core : B
     q.core.exec.reg_op2 (mkPicoCoreIn cid q shared env true).mem_rdata q.core.mem.mem_wordsize
     1#1 hevenNext hmst hmval hpr1 hri hmrd hmwr hsec hlmv (phwInv_of_phwInvNext hphw hdec)
   dsimp only at hlaunch
-  rcases hlaunch with ⟨hmcDone, _, hpa1, _, _⟩
+  rcases hlaunch with ⟨hmcDone, _, hpa1, hlaunchPhw, _⟩
   have hmcDone' : (memCombEval
       { resetn := 1#1, mem := q.core.mem
       , next_pc_hi :=
@@ -343,7 +344,7 @@ theorem ldRs1_step_to_exec_prefetch (cid : CoreId) (q : PicoRv32State) (core : B
       by rw [hregs']; exact hrm.2.2.1, hpm', htr', ?_, htc', hto'⟩,
     ?_, hlb'.trans hbr, hlsa', hpc'.trans hpc, hnpc1'.trans hnpc',
     hrd'.trans (hrd.trans hd_rd), ?_, ?_, hdecAll, ?_,
-    fetchNoQuantaRd_of_stage2 hdecAll.toStage2 hdec href, ?_⟩
+    fetchNoQuantaRd_of_stage2 hdecAll.toStage2 hdec href, ?_, ?_⟩
   · rw [hpv']; dsimp only [fsmLdRs1Eval]; rw [htrap0]; exact hrm.2.2.2.2.2.1
   · rw [hcs']; dsimp only [fsmLdRs1Eval]; rw [htrap0, hld0, hst0]
     cases (q.core.dec.cls.is_lui_auipc_jal != 0#1) <;>
@@ -366,11 +367,18 @@ theorem ldRs1_step_to_exec_prefetch (cid : CoreId) (q : PicoRv32State) (core : B
       instrMemEqAt_of_all cid (fun a => bioReadWord32_popMaskedFifos cid shared (bioFifoRdMask d) a)
         nextPc
     exact prefetchActive_of_mem hmeq (hpa1 rfl)
+  · intro h1
+    have hphw1 := (phw_live_of_phwInvNext hphw hdec h1).1
+    dsimp only [q1]; rw [hmem', hmcDone']
+    rw [hl1_doRinst _ htrap0 hld0 hst0 hpr1, hwb_np, hbr, hrm.2.2.2.2.1, bv1_ofBool_t]
+    simp only [hpr1, hmrd, hmwr, QuartzSimp.bv1_zero_ne_zero, Bool.false_eq_true, ↓reduceIte]
+    exact (hlaunchPhw ⟨h1, hphw1⟩).2.1
 
 /-! ## 2. Unified 2-Cycle ALU Refinement Core (`alu_class_refines`) -/
 
 private theorem alu_class_refines (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
-    (shared : BioSharedState) (env : BioCoreEnv) {d : DecodedBioInstr}
+    (shared : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
+    {d : DecodedBioInstr}
     {rd : Reg} {wdata : BitVec 32}
     (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
     (hrm : RegsAndMulInv q core)
@@ -395,7 +403,7 @@ private theorem alu_class_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
       (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) = some d)
     (href : bioRefinableInstr d = true)
     (hnqrNext : NoQuantaRdAt cid shared ((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size))
-    (hcrb : checkReadBlock core shared env d = none)
+    (hcrb : checkReadBlock core shared (envs t0) d = none)
     (hnotTrap : instrTrapEval (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32)))
       = 0#1)
     (hnotJalr : (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).flow.instr_jalr
@@ -414,7 +422,7 @@ private theorem alu_class_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
     (haluEq :
       let pc32 := core.pc &&& ~~~1#32
       let w := picoLatchedWord cid shared pc32
-      let evalRegs := buildKrakenEvalRegs cid core shared env d
+      let evalRegs := buildKrakenEvalRegs cid core shared (envs t0) d
       let decAll := picoDecodeAll w
       let bLui := decAll.cls.is_lui_auipc_jal != 0#1
       let bImm := !bLui && ((decAll.cls.is_jalr_addi_slti_sltiu_xori_ori_andi != 0#1) ||
@@ -428,7 +436,7 @@ private theorem alu_class_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
         else decAll.decoded_imm
       (picoAluEval decAll op1Exp op2Exp).alu_out = wdata)
     (hdpNow : execBioDatapath cid (popMaskedFifos shared (bioFifoRdMask d))
-      (buildKrakenEvalRegs cid core shared env d) (core.pc &&& ~~~1#32) d =
+      (buildKrakenEvalRegs cid core shared (envs t0) d) (core.pc &&& ~~~1#32) d =
       some ((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size, d.rd.map (fun _ => wdata),
         popMaskedFifos shared (bioFifoRdMask d)))
     (hpureDp : d.rd = some rd → hasSideEffectOrVolatileRead d = false →
@@ -436,8 +444,12 @@ private theorem alu_class_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
         execBioDatapath cid sh' (buildKrakenEvalRegs cid core sh' env' d)
           (core.pc &&& ~~~1#32) d =
           some ((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size, some wdata, sh')) :
-    let (core', shared', _) := stepCore cid core shared env
-    ∃ k ≥ 1, ∃ q', runPicoCore cid q shared env k = (q', shared') ∧
+    ∃ (k tRd tWb : Nat) (q' : PicoRv32State),
+      k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
+      let stepEnv : BioCoreEnv :=
+        { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (core', shared', _) := stepCore cid core shared stepEnv
+      runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
   let pc32 := core.pc &&& ~~~1#32
   let w := picoLatchedWord cid shared pc32
@@ -446,10 +458,13 @@ private theorem alu_class_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
   have hbd : bioDecode (w.extractLsb' 0 16) w = some d := by
     rw [bioDecode_picoLatchedWord]; exact hdec
   have hevenNext : nextPc.getLsbD 0 = false := bv32_add_sz_even (bv32_mask_even_lsb0 core.pc) hbd
-  have ⟨q1, hstep1, hrm1, hcs1, hbr1, _, _, hnpc1, hrd1, hop1, hop2, hall1, hdt1, hnqr1, hpa1⟩ :=
-    ldRs1_step_to_exec_prefetch cid q core shared env hrm hcs hst hbr hpc hnpc hrd hnoj hs2
+  have ⟨q1, hstep1, hrm1, hcs1, hbr1, _, _, hnpc1, hrd1, hop1, hop2, hall1, hdt1, hnqr1,
+      hpa1, _⟩ :=
+    ldRs1_step_to_exec_prefetch cid q core shared (envs t0) hrm hcs hst hbr hpc hnpc hrd hnoj hs2
       hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hcrb
       hnotTrap hnotJalr hnotLd hnotSt
+  have hstep1S : stepPicoCore cid q shared (envs t0) (readys t0) = (q1, sh1) := by
+    rw [stepPicoCore_memReady_irrel cid q shared (envs t0) (readys t0) hmval]; exact hstep1
   have hnqrNextSh1 : NoQuantaRdAt cid sh1 nextPc := by
     have hmeq : InstrMemEqAt cid shared sh1 nextPc :=
       instrMemEqAt_of_all cid (fun a => bioReadWord32_popMaskedFifos cid shared (bioFifoRdMask d) a)
@@ -461,15 +476,16 @@ private theorem alu_class_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
   have hnotJalr1 : q1.core.dec.flow.instr_jalr = 0#1 := by
     rw [hall1.2.2.2.2.2.2.1]; exact hnotJalr
   have ⟨q2, hstep2, hrm2, hcs2, _, hnqr2, hwb2⟩ :=
-    exec_alu_step_to_fetchWb cid q1 core sh1 env nextPc rd hevenNext hrm1 hcs1 hbr1 hnpc1
-      (hrd1.trans hrdDec) hnotBr1 hnotJalr1 hdt1 hnqr1 hpa1 hnqrNextSh1
+    exec_alu_step_to_fetchWb_any_mr cid q1 core sh1 (envs (t0 + 1)) (readys (t0 + 1)) nextPc rd
+      hevenNext hrm1 hcs1 hbr1 hnpc1 (hrd1.trans hrdDec) hnotBr1 hnotJalr1 hdt1 hnqr1 hpa1
+      hnqrNextSh1
   have halu2 : (picoAluEval q1.core.dec q1.core.exec.reg_op1 q1.core.exec.reg_op2).alu_out =
       wdata := by
     rw [picoAluEval_of_decAll hall1, hop1, hop2]; exact haluEq
   rw [halu2] at hwb2
-  have hrun2 : runPicoCore cid q shared env 2 = (q2, sh1) := by
-    change runPicoCore cid q shared env (1 + 1) = (q2, sh1)
-    rw [runPicoCore_add, runPicoCore_one, hstep1]; exact hstep2
+  have hrun2 : runPicoCoreStream cid q shared envs readys t0 2 = (q2, sh1) := by
+    change runPicoCoreStream cid q shared envs readys t0 (1 + 1) = (q2, sh1)
+    rw [runPicoCoreStream_add, runPicoCoreStream_one, hstep1S]; exact hstep2
   have hrdEq := alu_rd_match hbd hrdDec hnotBr hnotSt
   have hrdMatch : (d.rd = none ∧ rd = .x0) ∨
     (d.rd = some rd ∧ d.rd.map (fun _ => wdata) = some wdata) := by
@@ -478,14 +494,18 @@ private theorem alu_class_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
     | _ =>
       have hne : d.rd = some _ := hrdEq
       exact Or.inr ⟨hne, by rw [hne]; rfl⟩
-  exact writeback_dispatch cid q q2 core shared sh1 env (by decide) htrap hpwb hdec href hcrb rfl
-    hrun2 hrm2 hcs2 hnqr2 hwb2 hdpNow hrdMatch (fun _ => rfl) hnqrNext hpureDp
+  obtain ⟨k, q', hk, hlo, hmid, hhi, hrun, hrel⟩ :=
+    writeback_dispatch_stream cid q q2 core shared sh1 envs readys t0 t0 (by decide)
+      (Nat.le_refl _) (by omega) htrap hpwb hdec href hcrb rfl hrun2 hrm2 hcs2 hnqr2 hwb2 hdpNow
+      hrdMatch (fun _ => rfl) hnqrNext hpureDp
+  exact ⟨k, t0, t0 + 2, q', hk, hlo, hmid, hhi, hrun, hrel⟩
 
 /-! ## 3. Per-Class ALU Refinement Theorems (`lui`, `auipc`, `aluImm`, `shiftImm`, `aluReg`,
 `fence`) -/
 
 private theorem alu_lui_refines (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
-    (shared : BioSharedState) (env : BioCoreEnv) {d : DecodedBioInstr}
+    (shared : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
+    {d : DecodedBioInstr}
     {rd : Reg} {imm64 : Int64}
     (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
     (hrm : RegsAndMulInv q core)
@@ -509,7 +529,7 @@ private theorem alu_lui_refines (cid : CoreId) (q : PicoRv32State) (core : BioCo
       (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) = some d)
     (href : bioRefinableInstr d = true)
     (hnqrNext : NoQuantaRdAt cid shared ((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size))
-    (hcrb : checkReadBlock core shared env d = none)
+    (hcrb : checkReadBlock core shared (envs t0) d = none)
     (hop : d.instr.op = .LUI rd (.int64 imm64))
     (hrdDec : (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).decoded_rd
       = rd.toBitVec5)
@@ -529,8 +549,12 @@ private theorem alu_lui_refines (cid : CoreId) (q : PicoRv32State) (core : BioCo
         1#1)
     (hsub : (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).aluReg.instr_sub =
       0#1) :
-    let (core', shared', _) := stepCore cid core shared env
-    ∃ k ≥ 1, ∃ q', runPicoCore cid q shared env k = (q', shared') ∧
+    ∃ (k tRd tWb : Nat) (q' : PicoRv32State),
+      k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
+      let stepEnv : BioCoreEnv :=
+        { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (core', shared', _) := stepCore cid core shared stepEnv
+      runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
   let pc32 := core.pc &&& ~~~1#32
   let w := picoLatchedWord cid shared pc32
@@ -540,7 +564,7 @@ private theorem alu_lui_refines (cid : CoreId) (q : PicoRv32State) (core : BioCo
   have hnpcMask := bv32_even_mask_eq (bv32_add_sz_even (bv32_mask_even_lsb0 core.pc) hbd)
   have hrdEq := alu_rd_match hbd hrdDec hbr0 hst0
   let wdata := (picoAluEval (picoDecodeAll w) 0#32 (picoDecodeAll w).decoded_imm).alu_out
-  refine alu_class_refines cid q core shared env (rd := rd) (wdata := wdata)
+  refine alu_class_refines cid q core shared envs readys t0 (rd := rd) (wdata := wdata)
     htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv
     hdt hphw hdec href hnqrNext hcrb htrap0 hjalr0 hld0 hst0 hbr0 hrdDec ?_ ?_ ?_
   · dsimp only [wdata]; rw [hcls1, hlui]; rfl
@@ -552,7 +576,8 @@ private theorem alu_lui_refines (cid : CoreId) (q : PicoRv32State) (core : BioCo
     rfl
 
 private theorem alu_auipc_refines (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
-    (shared : BioSharedState) (env : BioCoreEnv) {d : DecodedBioInstr}
+    (shared : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
+    {d : DecodedBioInstr}
     {rd : Reg} {imm64 : Int64}
     (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
     (hrm : RegsAndMulInv q core)
@@ -576,7 +601,7 @@ private theorem alu_auipc_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
       (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) = some d)
     (href : bioRefinableInstr d = true)
     (hnqrNext : NoQuantaRdAt cid shared ((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size))
-    (hcrb : checkReadBlock core shared env d = none)
+    (hcrb : checkReadBlock core shared (envs t0) d = none)
     (hop : d.instr.op = .AUIPC rd (.int64 imm64))
     (hrdDec : (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).decoded_rd
       = rd.toBitVec5)
@@ -597,8 +622,12 @@ private theorem alu_auipc_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
         1#1)
     (hsub : (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).aluReg.instr_sub =
       0#1) :
-    let (core', shared', _) := stepCore cid core shared env
-    ∃ k ≥ 1, ∃ q', runPicoCore cid q shared env k = (q', shared') ∧
+    ∃ (k tRd tWb : Nat) (q' : PicoRv32State),
+      k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
+      let stepEnv : BioCoreEnv :=
+        { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (core', shared', _) := stepCore cid core shared stepEnv
+      runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
   let pc32 := core.pc &&& ~~~1#32
   let w := picoLatchedWord cid shared pc32
@@ -608,7 +637,7 @@ private theorem alu_auipc_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
   have hnpcMask := bv32_even_mask_eq (bv32_add_sz_even (bv32_mask_even_lsb0 core.pc) hbd)
   have hrdEq := alu_rd_match hbd hrdDec hbr0 hst0
   let wdata := (picoAluEval (picoDecodeAll w) pc32 (picoDecodeAll w).decoded_imm).alu_out
-  refine alu_class_refines cid q core shared env (rd := rd) (wdata := wdata)
+  refine alu_class_refines cid q core shared envs readys t0 (rd := rd) (wdata := wdata)
     htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv
     hdt hphw hdec href hnqrNext hcrb htrap0 hjalr0 hld0 hst0 hbr0 hrdDec ?_ ?_ ?_
   · dsimp only [wdata]; rw [hcls1, hlui0]; rfl
@@ -620,7 +649,8 @@ private theorem alu_auipc_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
     rfl
 
 private theorem alu_imm_refines (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
-    (shared : BioSharedState) (env : BioCoreEnv) {d : DecodedBioInstr}
+    (shared : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
+    {d : DecodedBioInstr}
     {k : PicoAluImmKind} {rd rs1 : Reg} {imm64 : Int64}
     (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
     (hrm : RegsAndMulInv q core)
@@ -644,7 +674,7 @@ private theorem alu_imm_refines (cid : CoreId) (q : PicoRv32State) (core : BioCo
       (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) = some d)
     (href : bioRefinableInstr d = true)
     (hnqrNext : NoQuantaRdAt cid shared ((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size))
-    (hcrb : checkReadBlock core shared env d = none)
+    (hcrb : checkReadBlock core shared (envs t0) d = none)
     (hop : d.instr.op = k.toOp rd rs1 imm64)
     (hrdDec : (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).decoded_rd
       = rd.toBitVec5)
@@ -668,8 +698,12 @@ private theorem alu_imm_refines (cid : CoreId) (q : PicoRv32State) (core : BioCo
     (hbr0 : (picoDecodeAll
       (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).cls.is_beq_bne_blt_bge_bltu_bgeu = 0#1)
     (hfl : PicoAluImmFlags (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))) k) :
-    let (core', shared', _) := stepCore cid core shared env
-    ∃ k ≥ 1, ∃ q', runPicoCore cid q shared env k = (q', shared') ∧
+    ∃ (k tRd tWb : Nat) (q' : PicoRv32State),
+      k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
+      let stepEnv : BioCoreEnv :=
+        { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (core', shared', _) := stepCore cid core shared stepEnv
+      runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
   let pc32 := core.pc &&& ~~~1#32
   let w := picoLatchedWord cid shared pc32
@@ -682,8 +716,9 @@ private theorem alu_imm_refines (cid : CoreId) (q : PicoRv32State) (core : BioCo
     have hp := picoDecode_ports_eq w hbd
     rw [← hp.2.2.1, hrs1, reg_ofBitVec5_toBitVec5]
   let wdata := (picoAluEval (picoDecodeAll w)
-    ((buildKrakenEvalRegs cid core shared env d).get rs1) (picoDecodeAll w).decoded_imm).alu_out
-  refine alu_class_refines cid q core shared env (rd := rd) (wdata := wdata)
+    ((buildKrakenEvalRegs cid core shared (envs t0) d).get rs1)
+      (picoDecodeAll w).decoded_imm).alu_out
+  refine alu_class_refines cid q core shared envs readys t0 (rd := rd) (wdata := wdata)
     htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv
     hdt hphw hdec href hnqrNext hcrb htrap0 hjalr0 hld0 hst0 hbr0 hrdDec ?_ ?_ ?_
   · dsimp only [wdata]; rw [hlui0, himmC, hsh0, hr1Eq]; rfl
@@ -693,14 +728,15 @@ private theorem alu_imm_refines (cid : CoreId) (q : PicoRv32State) (core : BioCo
     have hsrc1 : (opSrcRegs d.instr.op).1 = some rs1 := by rw [hop]; cases k <;> rfl
     have hnv : isVolatileOrSideEffectReg d.raddr1 = false := by
       rw [hr1Eq]; exact (src_nonVolatile_of_pure hpure).1 rs1 hsrc1
-    have hget := evalRegs_get_eq_of_nonVolatile_r1 cid core sh' shared env' env hnv
+    have hget := evalRegs_get_eq_of_nonVolatile_r1 cid core sh' shared env' (envs t0) hnv
     rw [hr1Eq] at hget
     dsimp only [execBioDatapath]
     rw [hrdEq, datapath_aluImm cid _ _ pc32 d.size hop himm hfl, hnpcMask, hget, ← hrdEq, hrdS]
     rfl
 
 private theorem alu_shiftImm_refines (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
-    (shared : BioSharedState) (env : BioCoreEnv) {d : DecodedBioInstr}
+    (shared : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
+    {d : DecodedBioInstr}
     {k : PicoShiftImmKind} {rd rs1 : Reg} {sh : BitVec 5}
     (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
     (hrm : RegsAndMulInv q core)
@@ -724,7 +760,7 @@ private theorem alu_shiftImm_refines (cid : CoreId) (q : PicoRv32State) (core : 
       (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) = some d)
     (href : bioRefinableInstr d = true)
     (hnqrNext : NoQuantaRdAt cid shared ((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size))
-    (hcrb : checkReadBlock core shared env d = none)
+    (hcrb : checkReadBlock core shared (envs t0) d = none)
     (hop : d.instr.op = k.toOp rd rs1 sh.toNat)
     (hrdDec : (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).decoded_rd
       = rd.toBitVec5)
@@ -747,8 +783,12 @@ private theorem alu_shiftImm_refines (cid : CoreId) (q : PicoRv32State) (core : 
     (hbr0 : (picoDecodeAll
       (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).cls.is_beq_bne_blt_bge_bltu_bgeu = 0#1)
     (hfl : PicoShiftImmFlags (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))) k) :
-    let (core', shared', _) := stepCore cid core shared env
-    ∃ k ≥ 1, ∃ q', runPicoCore cid q shared env k = (q', shared') ∧
+    ∃ (k tRd tWb : Nat) (q' : PicoRv32State),
+      k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
+      let stepEnv : BioCoreEnv :=
+        { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (core', shared', _) := stepCore cid core shared stepEnv
+      runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
   let pc32 := core.pc &&& ~~~1#32
   let w := picoLatchedWord cid shared pc32
@@ -761,9 +801,9 @@ private theorem alu_shiftImm_refines (cid : CoreId) (q : PicoRv32State) (core : 
     have hp := picoDecode_ports_eq w hbd
     rw [← hp.2.2.1, hrs1, reg_ofBitVec5_toBitVec5]
   let wdata := (picoAluEval (picoDecodeAll w)
-    ((buildKrakenEvalRegs cid core shared env d).get rs1)
+    ((buildKrakenEvalRegs cid core shared (envs t0) d).get rs1)
     ((picoDecodeAll w).decoded_rs2.setWidth 32)).alu_out
-  refine alu_class_refines cid q core shared env (rd := rd) (wdata := wdata)
+  refine alu_class_refines cid q core shared envs readys t0 (rd := rd) (wdata := wdata)
     htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv
     hdt hphw hdec href hnqrNext hcrb htrap0 hjalr0 hld0 hst0 hbr0 hrdDec ?_ ?_ ?_
   · dsimp only [wdata]; rw [hlui0, himm0, hshC, hr1Eq]; rfl
@@ -773,14 +813,15 @@ private theorem alu_shiftImm_refines (cid : CoreId) (q : PicoRv32State) (core : 
     have hsrc1 : (opSrcRegs d.instr.op).1 = some rs1 := by rw [hop]; cases k <;> rfl
     have hnv : isVolatileOrSideEffectReg d.raddr1 = false := by
       rw [hr1Eq]; exact (src_nonVolatile_of_pure hpure).1 rs1 hsrc1
-    have hget := evalRegs_get_eq_of_nonVolatile_r1 cid core sh' shared env' env hnv
+    have hget := evalRegs_get_eq_of_nonVolatile_r1 cid core sh' shared env' (envs t0) hnv
     rw [hr1Eq] at hget
     dsimp only [execBioDatapath]
     rw [hrdEq, datapath_shiftImm cid _ _ pc32 d.size hop hsh hfl, hnpcMask, hget, ← hrdEq, hrdS]
     rfl
 
 private theorem alu_reg_refines (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
-    (shared : BioSharedState) (env : BioCoreEnv) {d : DecodedBioInstr}
+    (shared : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
+    {d : DecodedBioInstr}
     {k : PicoAluRegKind} {rd rs1 rs2 : Reg}
     (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
     (hrm : RegsAndMulInv q core)
@@ -804,7 +845,7 @@ private theorem alu_reg_refines (cid : CoreId) (q : PicoRv32State) (core : BioCo
       (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) = some d)
     (href : bioRefinableInstr d = true)
     (hnqrNext : NoQuantaRdAt cid shared ((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size))
-    (hcrb : checkReadBlock core shared env d = none)
+    (hcrb : checkReadBlock core shared (envs t0) d = none)
     (hop : d.instr.op = k.toOp rd rs1 rs2)
     (hrdDec : (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).decoded_rd
       = rd.toBitVec5)
@@ -830,8 +871,12 @@ private theorem alu_reg_refines (cid : CoreId) (q : PicoRv32State) (core : BioCo
     (hbr0 : (picoDecodeAll
       (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).cls.is_beq_bne_blt_bge_bltu_bgeu = 0#1)
     (hfl : PicoAluRegFlags (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))) k) :
-    let (core', shared', _) := stepCore cid core shared env
-    ∃ k ≥ 1, ∃ q', runPicoCore cid q shared env k = (q', shared') ∧
+    ∃ (k tRd tWb : Nat) (q' : PicoRv32State),
+      k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
+      let stepEnv : BioCoreEnv :=
+        { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (core', shared', _) := stepCore cid core shared stepEnv
+      runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
   let pc32 := core.pc &&& ~~~1#32
   let w := picoLatchedWord cid shared pc32
@@ -846,9 +891,9 @@ private theorem alu_reg_refines (cid : CoreId) (q : PicoRv32State) (core : BioCo
     have hp := picoDecode_ports_eq w hbd
     rw [← hp.2.2.2.1, hrs2, reg_ofBitVec5_toBitVec5]
   let wdata := (picoAluEval (picoDecodeAll w)
-    ((buildKrakenEvalRegs cid core shared env d).get rs1)
-    ((buildKrakenEvalRegs cid core shared env d).get rs2)).alu_out
-  refine alu_class_refines cid q core shared env (rd := rd) (wdata := wdata)
+    ((buildKrakenEvalRegs cid core shared (envs t0) d).get rs1)
+    ((buildKrakenEvalRegs cid core shared (envs t0) d).get rs2)).alu_out
+  refine alu_class_refines cid q core shared envs readys t0 (rd := rd) (wdata := wdata)
     htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv
     hdt hphw hdec href hnqrNext hcrb htrap0 hjalr0 hld0 hst0 hbr0 hrdDec ?_ ?_ ?_
   · dsimp only [wdata]; rw [hlui0, himm0, hsh0, hr1Eq, hr2Eq]; rfl
@@ -861,15 +906,16 @@ private theorem alu_reg_refines (cid : CoreId) (q : PicoRv32State) (core : BioCo
       rw [hr1Eq]; exact (src_nonVolatile_of_pure hpure).1 rs1 hsrc1
     have hnv2 : isVolatileOrSideEffectReg d.raddr2 = false := by
       rw [hr2Eq]; exact (src_nonVolatile_of_pure hpure).2 rs2 hsrc2
-    have hget1 := evalRegs_get_eq_of_nonVolatile_r1 cid core sh' shared env' env hnv1
-    have hget2 := evalRegs_get_eq_of_nonVolatile_r2 cid core sh' shared env' env hnv2
+    have hget1 := evalRegs_get_eq_of_nonVolatile_r1 cid core sh' shared env' (envs t0) hnv1
+    have hget2 := evalRegs_get_eq_of_nonVolatile_r2 cid core sh' shared env' (envs t0) hnv2
     rw [hr1Eq] at hget1; rw [hr2Eq] at hget2
     dsimp only [execBioDatapath]
     rw [hrdEq, datapath_aluReg cid _ _ pc32 d.size hop hfl, hnpcMask, hget1, hget2, ← hrdEq, hrdS]
     rfl
 
 private theorem alu_fence_refines (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
-    (shared : BioSharedState) (env : BioCoreEnv) {d : DecodedBioInstr}
+    (shared : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
+    {d : DecodedBioInstr}
     {pred succ : BitVec 4}
     (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
     (hrm : RegsAndMulInv q core)
@@ -893,7 +939,7 @@ private theorem alu_fence_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
       (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) = some d)
     (href : bioRefinableInstr d = true)
     (hnqrNext : NoQuantaRdAt cid shared ((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size))
-    (hcrb : checkReadBlock core shared env d = none)
+    (hcrb : checkReadBlock core shared (envs t0) d = none)
     (hop : d.instr.op = .FENCE pred succ)
     (htrap0 : instrTrapEval (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))) =
       0#1)
@@ -912,8 +958,12 @@ private theorem alu_fence_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
       0#1)
     (hbr0 : (picoDecodeAll
       (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).cls.is_beq_bne_blt_bge_bltu_bgeu = 0#1) :
-    let (core', shared', _) := stepCore cid core shared env
-    ∃ k ≥ 1, ∃ q', runPicoCore cid q shared env k = (q', shared') ∧
+    ∃ (k tRd tWb : Nat) (q' : PicoRv32State),
+      k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
+      let stepEnv : BioCoreEnv :=
+        { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (core', shared', _) := stepCore cid core shared stepEnv
+      runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
   let pc32 := core.pc &&& ~~~1#32
   let w := picoLatchedWord cid shared pc32
@@ -937,9 +987,9 @@ private theorem alu_fence_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
     · rw [h0] at heff; simp at heff
     · exact of_decide_eq_true h0
   let wdata := (picoAluEval (picoDecodeAll w)
-    ((buildKrakenEvalRegs cid core shared env d).get d.raddr1)
-    ((buildKrakenEvalRegs cid core shared env d).get d.raddr2)).alu_out
-  refine alu_class_refines cid q core shared env (rd := .x0) (wdata := wdata)
+    ((buildKrakenEvalRegs cid core shared (envs t0) d).get d.raddr1)
+    ((buildKrakenEvalRegs cid core shared (envs t0) d).get d.raddr2)).alu_out
+  refine alu_class_refines cid q core shared envs readys t0 (rd := .x0) (wdata := wdata)
     htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv
     hdt hphw hdec href hnqrNext hcrb htrap0 hjalr0 hld0 hst0 hbr0 hrdDec ?_ ?_ ?_
   · dsimp only [wdata]; rw [hlui0, himm0, hsh0]; rfl
@@ -948,9 +998,95 @@ private theorem alu_fence_refines (cid : CoreId) (q : PicoRv32State) (core : Bio
     rfl
   · intro hrdS; rw [hrdNone] at hrdS; cases hrdS
 
-/-- **Master ALU-Class Refinement (`alu_spec_refines`):** dispatches all 6 ALU-class
+/-- **Master ALU-Class Refinement (`alu_spec_refines_stream`):** dispatches all 6 ALU-class
 `PicoOpSpec` cases (`lui`, `auipc`, `aluImm`, `shiftImm`, `aluReg`, `fence`) from
 `CleanBoundary.readyLdRs1` (unblocked read phase). -/
+theorem alu_spec_refines_stream (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
+    (shared : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
+    {d : DecodedBioInstr}
+    (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
+    (hrm : RegsAndMulInv q core)
+    (hcs : q.core.exec.cpu_state = cpuStateLdRs1)
+    (hst : q.core.exec.latched_store = 0#1) (hbr : q.core.exec.latched_branch = 0#1)
+    (hpc : q.core.exec.reg_pc_hi = (core.pc &&& ~~~1#32).extractLsb' 1 31)
+    (hnpc : q.core.exec.reg_next_pc_hi =
+      ((core.pc &&& ~~~1#32) +
+        (if q.core.dec.compressed_instr != 0#1 then 2#32 else 4#32)).extractLsb' 1 31)
+    (hrd : q.core.exec.latched_rd = q.core.dec.decoded_rd)
+    (hnoj : q.core.dec.flow.instr_jal = 0#1)
+    (hs2 : DecStage2Agrees q.core.dec (picoLatchedWord cid shared (core.pc &&& ~~~1#32)))
+    (hmst : q.core.mem.mem_state = 0#2) (hmval : q.core.mem.mem_valid = 0#1)
+    (hpr : q.core.mem.mem_do_prefetch = BitVec.ofBool (!(q.core.dec.flow.instr_jalr != 0#1)))
+    (hri : q.core.mem.mem_do_rinst = 0#1)
+    (hmrd : q.core.mem.mem_do_rdata = 0#1) (hmwr : q.core.mem.mem_do_wdata = 0#1)
+    (hsec : q.core.mem.mem_la_secondword = 0#1) (hlmv : q.core.mem.last_mem_valid = 0#1)
+    (hdt : q.core.dec.decoder_trigger = 0#1)
+    (hphw : PhwInvNext cid shared (core.pc &&& ~~~1#32) q.core.mem)
+    (hdec : bioDecode (bioFetchHalf cid shared (core.pc &&& ~~~1#32))
+      (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) = some d)
+    (href : bioRefinableInstr d = true)
+    (hnqrNext : NoQuantaRdAt cid shared ((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size))
+    (hcrb : checkReadBlock core shared (envs t0) d = none)
+    (hspec : PicoOpSpec (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32)))
+      (picoExpandRvc (picoLatchedWord cid shared (core.pc &&& ~~~1#32))) d.instr.op)
+    (hnotOther :
+      (∀ rd imm64, d.instr.op ≠ .JAL rd (.int64 imm64)) ∧
+      (∀ rd rs1 imm64, d.instr.op ≠ .JALR rd rs1 (.int64 imm64)) ∧
+      (∀ k rs1 rs2 imm64, d.instr.op ≠ PicoBranchKind.toOp k rs1 rs2 imm64) ∧
+      (∀ k rd rs1 imm64, d.instr.op ≠ PicoLoadKind.toOp k rd rs1 imm64) ∧
+      (∀ k rs1 rs2 imm64, d.instr.op ≠ PicoStoreKind.toOp k rs1 rs2 imm64) ∧
+      (∀ k rd rs1 rs2, d.instr.op ≠ mulKindToOp k rd rs1 rs2)) :
+    ∃ (k tRd tWb : Nat) (q' : PicoRv32State),
+      k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
+      let stepEnv : BioCoreEnv :=
+        { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (core', shared', _) := stepCore cid core shared stepEnv
+      runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
+      CoreBoundaryRel cid q' core' shared' := by
+  cases hspec with
+  | lui rd imm64 hop hrdDec himm htrap0 hlui _ hjalr0 hcls1 hbr0 hadd hsub =>
+    exact alu_lui_refines cid q core shared envs readys t0 htrap hpwb hrm hcs hst hbr hpc hnpc
+      hrd hnoj hs2
+      hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext hcrb
+      hop hrdDec himm htrap0 hlui hjalr0 hcls1 hbr0 hadd hsub
+  | auipc rd imm64 hop hrdDec himm htrap0 hlui0 _ _ hjalr0 hcls1 hbr0 hadd hsub =>
+    exact alu_auipc_refines cid q core shared envs readys t0 htrap hpwb hrm hcs hst hbr hpc hnpc
+      hrd hnoj hs2
+      hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext hcrb
+      hop hrdDec himm htrap0 hlui0 hjalr0 hcls1 hbr0 hadd hsub
+  | aluImm k rd rs1 imm64 hop hrdDec hrs1 himm htrap0 _ hjalr0 hlui0 hld0 himmC hsh0 hbr0 hfl =>
+    exact alu_imm_refines cid q core shared envs readys t0 htrap hpwb hrm hcs hst hbr hpc hnpc
+      hrd hnoj hs2
+      hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext hcrb
+      hop hrdDec hrs1 himm htrap0 hjalr0 hlui0 hld0 himmC hsh0 hbr0 hfl
+  | shiftImm k rd rs1 sh hop hrdDec hrs1 hsh htrap0 _ hjalr0 hlui0 hld0 himm0 hshC hbr0 hfl =>
+    exact alu_shiftImm_refines cid q core shared envs readys t0 htrap hpwb hrm hcs hst hbr hpc
+      hnpc hrd hnoj
+      hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext hcrb
+      hop hrdDec hrs1 hsh htrap0 hjalr0 hlui0 hld0 himm0 hshC hbr0 hfl
+  | aluReg k rd rs1 rs2 hop hrdDec hrs1 hrs2 htrap0 _ hjalr0 hlui0 hld0 himm0 hsh0 hst0 hbr0 hfl =>
+    exact alu_reg_refines cid q core shared envs readys t0 htrap hpwb hrm hcs hst hbr hpc hnpc
+      hrd hnoj hs2
+      hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext hcrb
+      hop hrdDec hrs1 hrs2 htrap0 hjalr0 hlui0 hld0 himm0 hsh0 hst0 hbr0 hfl
+  | fence pred succ hop htrap0 _ _ hjalr0 hlui0 hld0 himm0 hsh0 hst0 hbr0 =>
+    exact alu_fence_refines cid q core shared envs readys t0 htrap hpwb hrm hcs hst hbr hpc hnpc
+      hrd hnoj hs2
+      hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext hcrb
+      hop htrap0 hjalr0 hlui0 hld0 himm0 hsh0 hst0 hbr0
+  | jal rd imm64 hop _ _ _ => exact absurd hop (hnotOther.1 rd imm64)
+  | jalr rd rs1 imm64 hop _ _ _ _ _ _ _ _ _ _ _ _ _ => exact absurd hop (hnotOther.2.1 rd rs1 imm64)
+  | branch k rs1 rs2 imm64 hop _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+    exact absurd hop (hnotOther.2.2.1 k rs1 rs2 imm64)
+  | load k rd rs1 imm64 hop _ _ _ _ _ _ _ _ _ =>
+    exact absurd hop (hnotOther.2.2.2.1 k rd rs1 imm64)
+  | store k rs1 rs2 imm64 hop _ _ _ _ _ _ _ _ _ _ _ _ =>
+    exact absurd hop (hnotOther.2.2.2.2.1 k rs1 rs2 imm64)
+  | mul k rd rs1 rs2 hop _ _ _ _ _ _ _ _ =>
+    exact absurd hop (hnotOther.2.2.2.2.2 k rd rs1 rs2)
+
+/-- **Master ALU-Class Refinement (`alu_spec_refines`):** constant-environment, zero-wait-state
+specialization of `alu_spec_refines_stream`. -/
 theorem alu_spec_refines (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
     (shared : BioSharedState) (env : BioCoreEnv) {d : DecodedBioInstr}
     (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
@@ -988,41 +1124,12 @@ theorem alu_spec_refines (cid : CoreId) (q : PicoRv32State) (core : BioCoreState
     let (core', shared', _) := stepCore cid core shared env
     ∃ k ≥ 1, ∃ q', runPicoCore cid q shared env k = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
-  cases hspec with
-  | lui rd imm64 hop hrdDec himm htrap0 hlui _ hjalr0 hcls1 hbr0 hadd hsub =>
-    exact alu_lui_refines cid q core shared env htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj hs2
-      hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext hcrb
-      hop hrdDec himm htrap0 hlui hjalr0 hcls1 hbr0 hadd hsub
-  | auipc rd imm64 hop hrdDec himm htrap0 hlui0 _ _ hjalr0 hcls1 hbr0 hadd hsub =>
-    exact alu_auipc_refines cid q core shared env htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj hs2
-      hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext hcrb
-      hop hrdDec himm htrap0 hlui0 hjalr0 hcls1 hbr0 hadd hsub
-  | aluImm k rd rs1 imm64 hop hrdDec hrs1 himm htrap0 _ hjalr0 hlui0 hld0 himmC hsh0 hbr0 hfl =>
-    exact alu_imm_refines cid q core shared env htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj hs2
-      hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext hcrb
-      hop hrdDec hrs1 himm htrap0 hjalr0 hlui0 hld0 himmC hsh0 hbr0 hfl
-  | shiftImm k rd rs1 sh hop hrdDec hrs1 hsh htrap0 _ hjalr0 hlui0 hld0 himm0 hshC hbr0 hfl =>
-    exact alu_shiftImm_refines cid q core shared env htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj
-      hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext hcrb
-      hop hrdDec hrs1 hsh htrap0 hjalr0 hlui0 hld0 himm0 hshC hbr0 hfl
-  | aluReg k rd rs1 rs2 hop hrdDec hrs1 hrs2 htrap0 _ hjalr0 hlui0 hld0 himm0 hsh0 hst0 hbr0 hfl =>
-    exact alu_reg_refines cid q core shared env htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj hs2
-      hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext hcrb
-      hop hrdDec hrs1 hrs2 htrap0 hjalr0 hlui0 hld0 himm0 hsh0 hst0 hbr0 hfl
-  | fence pred succ hop htrap0 _ _ hjalr0 hlui0 hld0 himm0 hsh0 hst0 hbr0 =>
-    exact alu_fence_refines cid q core shared env htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj hs2
-      hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext hcrb
-      hop htrap0 hjalr0 hlui0 hld0 himm0 hsh0 hst0 hbr0
-  | jal rd imm64 hop _ _ _ => exact absurd hop (hnotOther.1 rd imm64)
-  | jalr rd rs1 imm64 hop _ _ _ _ _ _ _ _ _ _ _ _ _ => exact absurd hop (hnotOther.2.1 rd rs1 imm64)
-  | branch k rs1 rs2 imm64 hop _ _ _ _ _ _ _ _ _ _ _ _ _ =>
-    exact absurd hop (hnotOther.2.2.1 k rs1 rs2 imm64)
-  | load k rd rs1 imm64 hop _ _ _ _ _ _ _ _ _ =>
-    exact absurd hop (hnotOther.2.2.2.1 k rd rs1 imm64)
-  | store k rs1 rs2 imm64 hop _ _ _ _ _ _ _ _ _ _ _ _ =>
-    exact absurd hop (hnotOther.2.2.2.2.1 k rs1 rs2 imm64)
-  | mul k rd rs1 rs2 hop _ _ _ _ _ _ _ _ =>
-    exact absurd hop (hnotOther.2.2.2.2.2 k rd rs1 rs2)
+  obtain ⟨k, _, _, q', hk, _, _, _, hrun, hrel⟩ :=
+    alu_spec_refines_stream cid q core shared (fun _ => env) (fun _ => true) 0
+      htrap hpwb hrm hcs hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv
+      hdt hphw hdec href hnqrNext hcrb hspec hnotOther
+  rw [runPicoCoreStream_const_true] at hrun
+  exact ⟨k, hk, q', hrun, hrel⟩
 
 end
 

@@ -1714,12 +1714,15 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.System
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.AluRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.BranchJumpRefines
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.BranchStreamRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesExec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesFetchWb
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesRel
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesStream
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.DeviceTrapRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.MemRefines
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.MemWaitHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.MulRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge
