@@ -408,6 +408,7 @@ meta def parseCpp0OptsCfg (opts? : Option Syntax) : CommandElabM Cpp0DeclOptsCfg
     | `balancedSwitch => pure { cfg with balancedSwitch := b }
     | `cyclic => pure { cfg with cyclic := b }
     | `compact => pure { cfg with forceCompact := b }
+    | `real_fnptr => pure { cfg with realFnPtr := b }
     | _ => throwErrorAt k s!"unknown cpp0 option '{k.getId}'"
 
 meta def parseCpp0DeclOpts (opts? : Option (TSyntax ``cpp0CoreOpts)) :

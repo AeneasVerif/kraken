@@ -406,6 +406,184 @@ def ppAssignCallTableWith {m : Type → Type} [Monad m]
       if isCpp then "  do {\n    " ++ String.intercalate "\n    " lines ++ "\n  } while (0);\n"
       else wrapDo (String.intercalate " " lines)
 
+/-- Render an indirect 64-bit function-pointer `callInd` dispatch with explicit null guard
+and strict-aliasing-safe `memcpy` pointer reconstitution. -/
+def ppAssignCallIndWith {m : Type → Type} [Monad m]
+    (isCpp : Bool) (noteTyFn : Ty → m Unit) (noteRetFn : List Ty → m Unit)
+    (scratch : String → m String) (ppTyFn : Ty → String) (ppRetTyFn : List Ty → String)
+    (as bs : List Ty) (outs : Tup SV bs) (fnExpr : String) (args : List String) : m String := do
+  for t in as do noteTyFn t
+  for t in bs do noteTyFn t
+  if bs.length >= 2 then noteRetFn bs
+  let ubMacro := if isCpp then "TQBE_UB" else "TQBE_C_UB"
+  let fnTy ← if isCpp then pure "_ci_fn" else scratch "_cif"
+  let ptrVar ← if isCpp then pure "_cip" else scratch "_cip"
+  let fnVar ← if isCpp then pure "_ci" else scratch "_ci"
+  let paramTys :=
+    if isCpp then String.intercalate ", " ("::tqbe::Mem&" :: as.map ppTyFn)
+    else if as.isEmpty then "void"
+    else String.intercalate ", " (as.map ppTyFn)
+  let retTy := ppRetTyFn bs
+  let effArgs := if isCpp then "mem" :: args else args
+  let callStmt ← ppCallBindWith isCpp scratch ppRetTyFn bs outs
+    s!"{fnVar}({String.intercalate ", " effArgs})"
+  let tyAlias := if isCpp then s!"using {fnTy} = {retTy}(*)({paramTys});"
+    else s!"typedef {retTy} (*{fnTy})({paramTys});"
+  let ptrInit := if isCpp then s!"({fnExpr}).word(0)"
+    else s!"(uint64_t)({fnExpr})"
+  let nullInit := if isCpp then "nullptr" else "0"
+  let memcpyFn := if isCpp then "::std::memcpy" else "memcpy"
+  let lines :=
+    [ tyAlias
+    , s!"uint64_t {ptrVar} = {ptrInit};"
+    , s!"if ({ptrVar} == 0ULL) \{ {ubMacro}(\"null callInd\"); }"
+    , s!"{fnTy} {fnVar} = {nullInit};"
+    , s!"{memcpyFn}(&{fnVar}, &{ptrVar}, sizeof({fnVar}));"
+    , callStmt ]
+  pure <|
+    if isCpp then "  do {\n    " ++ String.intercalate "\n    " lines ++ "\n  } while (0);\n"
+    else wrapDo (String.intercalate " " lines)
+
+/-- Format a single byte as a C99/C++20 unsigned hex literal (`0x00U`). -/
+def ppHexByte (b : UInt8) : String :=
+  let digits := "0123456789ABCDEF".toList
+  let hi := digits.getD (b.toNat / 16) '0'
+  let lo := digits.getD (b.toNat % 16) '0'
+  s!"0x{hi}{lo}U"
+
+/-- Chunk a byte list into rows of at most 16 bytes for clean C99/C++20 array emission. -/
+def chunkBytes16 : List UInt8 → List (List UInt8)
+  | [] => []
+  | x :: tl =>
+    let xs := x :: tl
+    let row := xs.take 16
+    let rest := xs.drop 16
+    row :: chunkBytes16 rest
+termination_by xs => xs.length
+decreasing_by
+  simp [List.length_drop]
+  omega
+
+/-- Coalesced item list for emitting a relocatable `.data.rel.ro` struct definition. -/
+inductive CoalescedRoItem where
+  | bytes (bs : List UInt8)
+  | fnPtr (sym : Sym)
+  | roPtr (sym : Sym) (addend : Int64)
+
+def coalesceRodataItemsAux (pending : List UInt8) :
+    List RodataItem → List CoalescedRoItem
+  | [] => if pending.isEmpty then [] else [.bytes pending]
+  | .bytes d :: rest => coalesceRodataItemsAux (pending ++ d.data.toList) rest
+  | .zero n :: rest => coalesceRodataItemsAux (pending ++ List.replicate n 0) rest
+  | .fnPtr sym :: rest =>
+    let pfx := if pending.isEmpty then [] else [.bytes pending]
+    pfx ++ [.fnPtr sym] ++ coalesceRodataItemsAux [] rest
+  | .roPtr sym add :: rest =>
+    let pfx := if pending.isEmpty then [] else [.bytes pending]
+    pfx ++ [.roPtr sym add] ++ coalesceRodataItemsAux [] rest
+
+/-- Collect all `.roPtr` target symbols referenced by `d`. -/
+def roPtrDeps (d : RodataDef) : List Sym :=
+  d.items.filterMap fun
+    | .roPtr sym _ => some sym
+    | _ => none
+
+/-- Iteratively order relocatable `RodataDef`s so `.roPtr` targets precede referrers. -/
+def topoOrderRelocRodata : Nat → List Sym → List RodataDef → List RodataDef
+  | 0, _, rem => rem
+  | _ + 1, _, [] => []
+  | fuel + 1, emitted, rem =>
+    let remNames := rem.map (·.name)
+    let ready := rem.filter fun d =>
+      (roPtrDeps d).all fun dep => emitted.contains dep || !remNames.contains dep
+    if ready.isEmpty then rem
+    else
+      let readyNames := ready.map (·.name)
+      let nextRem := rem.filter fun d => !readyNames.contains d.name
+      ready ++ topoOrderRelocRodata fuel (emitted ++ readyNames) nextRem
+
+/-- Partition `ds` so relocation-free `.rodata` definitions precede relocatable `.data.rel.ro`
+definitions (ensuring `.roPtr` initializers see their targets in scope). -/
+def orderRodataForEmit (ds : List RodataDef) : List RodataDef :=
+  let pureRo := ds.filter (!·.hasRelocs)
+  let relRo := ds.filter (·.hasRelocs)
+  pureRo ++ topoOrderRelocRodata relRo.length (pureRo.map (·.name)) relRo
+
+/-- Render a `RodataDef` as a C99 (`isCpp = false`) or C++20 (`isCpp = true`) constant object.
+Relocation-free objects emit `const uint8_t sym[N]`; objects containing `.fnPtr`/`.roPtr` emit a
+layout-exact `const struct { ... } sym` initialized with function/rodata pointers. -/
+def ppRodataDefWith (isCpp : Bool) (symMap : SymMap) (d : RodataDef) : String :=
+  if !d.hasRelocs then
+    let bs := d.evalBytes
+    let bytesToEmit := if bs.isEmpty then [0] else bs
+    let n := bytesToEmit.length
+    let prefixDecl :=
+      if isCpp then
+        let unusedAttr := if d.isGlobal then "" else "[[maybe_unused]] "
+        let alignAttr := if d.align > 1 then s!"alignas({d.align}) " else ""
+        let storage := if d.isGlobal then "" else "static "
+        s!"{unusedAttr}{alignAttr}{storage}"
+      else
+        let linkage := if d.isGlobal then "" else "static TQBE_C_UNUSED "
+        let alignAttr := if d.align > 1 then s!"TQBE_C_ALIGNAS({d.align}) " else ""
+        s!"{linkage}{alignAttr}"
+    let rows := chunkBytes16 bytesToEmit
+    let body := String.intercalate ",\n  "
+      (rows.map fun row => String.intercalate ", " (row.map ppHexByte))
+    s!"{prefixDecl}const uint8_t {symMap d.name}[{n}] = " ++ "{\n  " ++ body ++ "\n};\n"
+  else
+    let items := coalesceRodataItemsAux [] d.items
+    let (needsPacked, _) := items.foldl (fun (pk, off) it =>
+      match it with
+      | .bytes bs => (pk, off + bs.length)
+      | .fnPtr _ | .roPtr _ _ => (pk || (off % 8 != 0), off + 8)) (false, 0)
+    let effAlign := if needsPacked then max 1 d.align else max 8 d.align
+    let prefixDecl :=
+      if isCpp then
+        let unusedAttr := if d.isGlobal then "" else "[[maybe_unused]] "
+        let alignAttr := if effAlign > 1 then s!"alignas({effAlign}) " else ""
+        let storage := if d.isGlobal then "" else "static "
+        s!"{unusedAttr}{alignAttr}{storage}"
+      else
+        let linkage := if d.isGlobal then "" else "static TQBE_C_UNUSED "
+        let alignAttr := if effAlign > 1 then s!"TQBE_C_ALIGNAS({effAlign}) " else ""
+        s!"{linkage}{alignAttr}"
+    let packAttr :=
+      if needsPacked then
+        if isCpp then "TQBE_CPP_PACKED " else "TQBE_C_PACKED "
+      else ""
+    let fldsAndInits := items.zipIdx.map fun (it, idx) =>
+      match it with
+      | .bytes bs =>
+        let fld := s!"  uint8_t _b{idx}[{bs.length}];"
+        let vals := String.intercalate ", " (bs.map ppHexByte)
+        let ini := "  { " ++ vals ++ " }"
+        (fld, ini)
+      | .fnPtr sym =>
+        let fld := s!"  void (*_p{idx})(void);"
+        let ini :=
+          if isCpp then s!"  reinterpret_cast<void (*)(void)>(&{symMap sym})"
+          else s!"  (void (*)(void))(&{symMap sym})"
+        (fld, ini)
+      | .roPtr sym add =>
+        let fld := s!"  const uint8_t *_r{idx};"
+        let basePtr :=
+          if isCpp then s!"reinterpret_cast<const uint8_t *>(&{symMap sym})"
+          else s!"(const uint8_t *)(&{symMap sym})"
+        let ini :=
+          if add.toInt == 0 then s!"  {basePtr}"
+          else if isCpp then s!"  {basePtr} + static_cast<ptrdiff_t>({add.toInt}LL)"
+          else s!"  {basePtr} + ((ptrdiff_t)({add.toInt}LL))"
+        (fld, ini)
+    let fldsStr := String.intercalate "\n" (fldsAndInits.map (·.1))
+    let initsStr := String.intercalate ",\n" (fldsAndInits.map (·.2))
+    let diagPush := if isCpp then "TQBE_CPP_DIAG_PUSH\nTQBE_CPP_IGNORE_FNCAST\n"
+      else "TQBE_C_DIAG_PUSH\nTQBE_C_IGNORE_FNCAST\n"
+    let diagPop := if isCpp then "TQBE_CPP_DIAG_POP\n" else "TQBE_C_DIAG_POP\n"
+    diagPush ++
+      s!"{prefixDecl}const struct {packAttr}\{\n{fldsStr}\n} {symMap d.name} = \{\n" ++
+      s!"{initsStr}\n};\n" ++ diagPop
+
 /-- Render a return statement from a tuple of result arguments. -/
 def ppRetStmtWith {m : Type → Type} [Monad m]
     (isCpp : Bool) (noteTyFn : Ty → m Unit) (noteRetFn : List Ty → m Unit)
@@ -745,11 +923,13 @@ structure EmitCfg where
   declVar : Ty → String → String
   ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg SV) sig → EmitM String
   roAddrExpr? : Option (SymMap → Sym → String)
+  emitFnAddr : SymMap → String → Sym → EmitM String
   emitLoad : Ty → String → String → EmitM String
   emitStore : Ty → String → String → EmitM String
   ppAssignCall : (bs : List Ty) → Tup SV bs → String → List String → EmitM String
   ppAssignCallTable : CallTable → (as bs : List Ty) → Tup SV bs → String → List String →
     SymMap → EmitM String
+  ppAssignCallInd : (as bs : List Ty) → Tup SV bs → String → List String → EmitM String
   stackallocUb : String
   stackallocHeader : Nat → Nat → String → String → String
   ppJumpArgs : {ts : List Ty} → Tup SV ts → Tup (Arg SV) ts → EmitM String
@@ -773,7 +953,11 @@ mutual
         let rest ← ppE cfg symMap (k out)
         pure (s ++ rest)
       | none => pure cfg.hltStmt
-    | .fnAddr _ _ | .callInd _ _ _ => pure cfg.hltStmt
+    | .fnAddr sym k => do
+      let out ← freshVarWith cfg.noteUsed cfg.declVar i64
+      let s ← cfg.emitFnAddr symMap out sym
+      let rest ← ppE cfg symMap (k out)
+      pure (s ++ rest)
     | .load t a k => do
       let out ← freshVarWith cfg.noteUsed cfg.declVar t
       let s ← cfg.emitLoad t out (ppArgWith cfg.ppVal a)
@@ -792,6 +976,12 @@ mutual
       let outs ← freshTupWith (freshVarWith cfg.noteUsed cfg.declVar) bs
       let s ← cfg.ppAssignCallTable tbl as bs outs
         (ppArgWith cfg.ppVal idx) (ppArgsListWith cfg.ppVal args) symMap
+      let rest ← ppE cfg symMap (k outs)
+      pure (s ++ rest)
+    | .callInd fn (as := as) (bs := bs) args k => do
+      let outs ← freshTupWith (freshVarWith cfg.noteUsed cfg.declVar) bs
+      let s ← cfg.ppAssignCallInd as bs outs
+        (ppArgWith cfg.ppVal fn) (ppArgsListWith cfg.ppVal args)
       let rest ← ppE cfg symMap (k outs)
       pure (s ++ rest)
     | .stackalloc size align (ts := ts) body k => do
@@ -880,11 +1070,14 @@ def ppFnWithCfg (cfg : EmitCfg) (ppRetTyFn : List Ty → String)
     ++ preStr ++ declBlock ++ entryBody ++ blocksStr ++ s!"  {ubMacro}(\"fallthrough\");\n}\n"
   (defStr, st.usedTys.toList, st.usedRets.toList)
 
-/-- Assemble a C99 or C++20 translation unit from rendered function definitions and decls. -/
+/-- Assemble a C99 or C++20 translation unit from rendered function definitions and decls.
+Emits `extDecls ++ fnDecls` BEFORE `roDecls` so `.data.rel.ro` structs referencing `&fn_sym`
+always have forward prototypes in scope. -/
 def assembleTU (hdr tyDecls roDecls extDecls fnDecls : String) (defs : List String) : String :=
   let decls := extDecls ++ fnDecls
-  let sep := if decls.isEmpty || defs.isEmpty then "" else "\n"
-  hdr ++ tyDecls ++ roDecls ++ decls ++ sep ++ String.intercalate "\n" defs
+  let sep1 := if decls.isEmpty || (roDecls.isEmpty && defs.isEmpty) then "" else "\n"
+  let sep2 := if roDecls.isEmpty || defs.isEmpty then "" else "\n"
+  hdr ++ tyDecls ++ decls ++ sep1 ++ roDecls ++ sep2 ++ String.intercalate "\n" defs
 
 end LeanQbe.T.PrintCKit
 

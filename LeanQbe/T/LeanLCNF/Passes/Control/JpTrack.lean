@@ -32,11 +32,10 @@ mutual
 /-- Every `LVar` binder ID and `.group` block label ID inside `e` is `≥ q`. -/
 @[expose] def lExprBindersGe (q : Nat) : LExpr → Bool
   | .let_ _ bs k => bs.all (fun v => decide (q ≤ v.id)) && lExprBindersGe q k
-  | .roAddr _ b k => decide (q ≤ b.id) && lExprBindersGe q k
-  | .load _ _ b k => decide (q ≤ b.id) && lExprBindersGe q k
+  | .roAddr _ b k | .fnAddr _ b k | .load _ _ b k => decide (q ≤ b.id) && lExprBindersGe q k
   | .store _ _ _ k => lExprBindersGe q k
-  | .call _ _ _ _ bs k => bs.all (fun v => decide (q ≤ v.id)) && lExprBindersGe q k
-  | .callTable _ _ _ _ _ bs k => bs.all (fun v => decide (q ≤ v.id)) && lExprBindersGe q k
+  | .call _ _ _ _ bs k | .callTable _ _ _ _ _ bs k | .callInd _ _ _ _ bs k =>
+    bs.all (fun v => decide (q ≤ v.id)) && lExprBindersGe q k
   | .stackalloc _ _ ptr doneLbl outs body k =>
     decide (q ≤ ptr.id) && decide (q ≤ doneLbl) &&
       outs.all (fun v => decide (q ≤ v.id)) &&
@@ -58,17 +57,11 @@ theorem lExprBindersGe_mono {q₁ q₂ : Nat} (hle : q₁ ≤ q₂) :
   | .let_ _ bs k, h => by
     simp only [lExprBindersGe, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h ⊢
     exact ⟨fun v hv => Nat.le_trans hle (h.1 v hv), lExprBindersGe_mono hle k h.2⟩
-  | .roAddr _ b k, h => by
-    simp only [lExprBindersGe, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
-    exact ⟨Nat.le_trans hle h.1, lExprBindersGe_mono hle k h.2⟩
-  | .load _ _ b k, h => by
+  | .roAddr _ b k, h | .fnAddr _ b k, h | .load _ _ b k, h => by
     simp only [lExprBindersGe, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
     exact ⟨Nat.le_trans hle h.1, lExprBindersGe_mono hle k h.2⟩
   | .store _ _ _ k, h => lExprBindersGe_mono hle k h
-  | .call _ _ _ _ bs k, h => by
-    simp only [lExprBindersGe, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h ⊢
-    exact ⟨fun v hv => Nat.le_trans hle (h.1 v hv), lExprBindersGe_mono hle k h.2⟩
-  | .callTable _ _ _ _ _ bs k, h => by
+  | .call _ _ _ _ bs k, h | .callTable _ _ _ _ _ bs k, h | .callInd _ _ _ _ bs k, h => by
     simp only [lExprBindersGe, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h ⊢
     exact ⟨fun v hv => Nat.le_trans hle (h.1 v hv), lExprBindersGe_mono hle k h.2⟩
   | .stackalloc _ _ _ _ _ body k, h => by
@@ -108,11 +101,14 @@ mutual
 @[expose] def inlineGroupLExpr (target : Nat) (pvs : List LVar) (eb : LExpr) : LExpr → LExpr
   | .let_ op bs k => .let_ op bs (inlineGroupLExpr target pvs eb k)
   | .roAddr sym b k => .roAddr sym b (inlineGroupLExpr target pvs eb k)
+  | .fnAddr sym b k => .fnAddr sym b (inlineGroupLExpr target pvs eb k)
   | .load t a b k => .load t a b (inlineGroupLExpr target pvs eb k)
   | .store t v a k => .store t v a (inlineGroupLExpr target pvs eb k)
   | .call f as bs args vs k => .call f as bs args vs (inlineGroupLExpr target pvs eb k)
   | .callTable tbl as bs idx args vs k =>
     .callTable tbl as bs idx args vs (inlineGroupLExpr target pvs eb k)
+  | .callInd as bs fp args vs k =>
+    .callInd as bs fp args vs (inlineGroupLExpr target pvs eb k)
   | .stackalloc sz al ptr doneLbl outs body k =>
     .stackalloc sz al ptr doneLbl outs body (inlineGroupLExpr target pvs eb k)
   | .jnz c t e => .jnz c (inlineGroupLExpr target pvs eb t) (inlineGroupLExpr target pvs eb e)
@@ -226,7 +222,9 @@ private theorem inlineGroupLExpr_walk {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     exact inlineGroupLExpr_walk htlt hpvs hK₁ k (ρ.bind bs op.rs r) J₁ J₂ m hge.2
       (fun i hi => (venv_bind_below bs op.rs r ρ hge.1 i (Nat.lt_trans hi htlt)).trans (hρ i hi))
       hJ hJeq hJt hr
-  | .roAddr _ _ _, _, _, _, _, _, _, _, _, _, h => False.elim h
+  | .roAddr _ _ _, _, _, _, _, _, _, _, _, _, h
+  | .fnAddr _ _ _, _, _, _, _, _, _, _, _, _, h
+  | .callInd _ _ _ _ _ _, _, _, _, _, _, _, _, _, _, h => False.elim h
   | .load t a b k, ρ, J₁, J₂, m, hge, hρ, hJ, hJeq, hJt, ⟨hb, ptr, hev, val, hld, hwk⟩ => by
     simp only [lExprBindersGe, Bool.and_eq_true, decide_eq_true_eq] at hge
     refine ⟨hb, ptr, hev, val, hld,

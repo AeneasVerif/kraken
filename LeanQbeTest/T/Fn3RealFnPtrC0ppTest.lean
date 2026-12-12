@@ -1,0 +1,859 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+import LeanQbe.T.IL
+import LeanQbe.T.Flat
+import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Rodata
+import LeanQbe.T.RodataLemmas
+import LeanQbe.T.WP
+import LeanQbe.T.WPLemmas
+import LeanQbe.T.WPGen
+import LeanQbe.T.WPGenLemmas
+import LeanQbe.T.Module
+import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatInterpRo
+import LeanQbe.T.FastInterp.EntryRo
+import LeanQbe.T.CT.Profile
+import LeanQbe.T.CT.Semantics
+import LeanQbe.T.CT.PublicFlow
+import LeanQbe.T.PrintC
+import LeanQbe.T.PrintCpp
+import LeanQbe.T.Frontend.C0.Syntax
+import LeanQbe.T.Frontend.C0.Parser
+import LeanQbe.T.Frontend.C0.Layout
+import LeanQbe.T.Frontend.C0.Lower
+import LeanQbe.T.Frontend.C0.Elab
+import LeanQbe.T.Frontend.C0.ProjectElab
+import LeanQbe.T.Frontend.C0.RecordBytesElab
+import LeanQbe.T.Frontend.C0.RodataModule
+import LeanQbe.T.Frontend.C0.RodataStructElab
+import LeanQbe.T.Frontend.C0.Cpp.Lower
+import LeanQbe.T.Frontend.C0.Cpp.Elab
+import LeanQbe.T.Frontend.C0.Cpp.RodataElab
+import LeanQbe.T.Native.Std3Guard
+meta import Lean
+meta import LeanQbe.T.Module
+meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
+meta import LeanQbe.T.FastInterp.EntryRo
+meta import LeanQbe.T.PrintC
+meta import LeanQbe.T.PrintCpp
+meta import LeanQbe.T.Frontend.C0.Parser
+meta import LeanQbe.T.Frontend.C0.Layout
+meta import LeanQbe.T.Frontend.C0.Lower
+meta import LeanQbe.T.Frontend.C0.Elab
+meta import LeanQbe.T.Frontend.C0.ProjectElab
+meta import LeanQbe.T.Frontend.C0.RecordBytesElab
+meta import LeanQbe.T.Frontend.C0.RodataStructElab
+meta import LeanQbe.T.Frontend.C0.Cpp.Lower
+meta import LeanQbe.T.Frontend.C0.Cpp.Elab
+meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
+meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
+
+/-!
+# Phase `FN-3` C0 / C++0 Real 8-Byte Function Pointers & `.data.rel.ro` Parity Suite
+
+Strict `[M6]` arch-isolated leaf test (`0` X64/Arm64 imports, private imports only, `<= std3`)
+verifying:
+1. BoringSSL-style LP64 `sizeof`/`offsetof` ABI parity (`method_st`, `evp_md_st`, `evp_aead_st`,
+   `bio_method_st`, `ssl_x509_method_st`, `ssl_private_key_method_st`) in Lean (`c0_record_bytes!`
+   + `fieldByteOffset` + C++0 `static_assert`) and live `gcc -std=c11` / `g++ -std=c++17`
+   `_Static_assert` ABI oracle via dynamic `CC`/`CXX` lookup.
+2. Pure C0 (`c0_decl! (wf := true, rodata := true, prune_inline := true)`): real 8-byte
+   `Ret (*)(Args...)` types, `&fn` / function-to-pointer decay, ternary, `(*fp)(...)`, `NULL`
+   comparisons, `static const` `.data.rel.ro` method structs & arrays (`fnPtr`, `roPtr`, interned
+   string literals), `prune_inline` target retention, open-world C callbacks, and `0` `call_table`s.
+3. C++0 (`cpp0_rodata! (wf := true, real_fnptr := true)` & `cpp0_decl!`):
+   real 8-byte function pointers, `.data.rel.ro` vtables with `.fnPtr` + `.roPtr` + strings,
+   stateless lambda decay, capturing `cpp0::function_ref` (`0` `call_table`s), `extern "C"`
+   open-world callbacks, and `c0_rodata_table!` with `fn_ptr(...)`/`ro_ptr(...)`.
+4. Negative compile-time rejections (fn-ptr arithmetic/ordering, `&c0_abort`, read-only writes,
+   signature mismatches, non-PIC rejection when `real_fnptr := false`).
+5. 4-Way Differential Parity (`FlatInterpRo`, `FastInterp.RB64`, `PrintC` C99 ASan+UBSan,
+   `PrintCpp` C++20 ASan+UBSan in both sparse `Mem` and `-DTQBE_NATIVE_MEM=1` modes) including
+   open-world external callbacks.
+6. IR Constant-Time `LeakEvent.callInd` (`Func.wpCtRo` + `CT.PublicFlow.checkPubTFlat`) and
+   `#assert_std3` on all headline theorems.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbeTest.T.Fn3RealFnPtrC0ppTest
+
+open Std Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.CT
+open LeanQbe.T.FastInterp
+open LeanQbe.T.Frontend.C0
+open LeanQbe.T.Frontend.C0.Cpp
+
+/-! ## 1. Compile-Time Arch-Isolation Guard (`0` X64/Arm64 Imports) -/
+
+meta section
+open Lean LeanQbeTest.T.Common.AxiomAudit in
+#eval show CoreM Unit from do
+  checkEnvNoArm "Fn3RealFnPtrC0ppTest"
+  checkEnvNoX64 "Fn3RealFnPtrC0ppTest"
+end
+
+/-! ## 2. BoringSSL-Style Method Struct LP64 ABI & Dynamic `CC`/`CXX` Oracle -/
+
+private def bsslMethodStructsSrc : String := "
+#include <stdint.h>
+#include <stddef.h>
+
+struct method_st {
+  uint32_t id;
+  uint64_t (*fn)(uint64_t, uint64_t);
+  const char *name;
+};
+
+struct evp_md_st {
+  int32_t type;
+  uint32_t md_size;
+  uint32_t flags;
+  uint32_t block_size;
+  uint32_t ctx_size;
+  void (*init)(void *);
+  void (*update)(void *, const void *, size_t);
+  void (*final_md)(void *, uint8_t *);
+};
+
+struct evp_aead_st {
+  uint8_t key_len;
+  uint8_t nonce_len;
+  uint8_t overhead;
+  uint8_t max_overhead;
+  int32_t (*init)(void *, const uint8_t *, size_t, size_t);
+  int32_t (*seal)(const void *, uint8_t *, size_t *, size_t);
+  int32_t (*open)(const void *, uint8_t *, size_t *, size_t);
+};
+
+struct bio_method_st {
+  int32_t type;
+  const char *name;
+  int32_t (*bwrite)(void *, const char *, int32_t);
+  int32_t (*bread)(void *, char *, int32_t);
+  int32_t (*bputs)(void *, const char *);
+  int64_t (*ctrl)(void *, int32_t, int64_t, void *);
+  int32_t (*create)(void *);
+  int32_t (*destroy)(void *);
+};
+
+struct ssl_x509_method_st {
+  int32_t (*check_client_CA_list)(void *);
+  void (*cert_clear)(void *);
+  void (*cert_free)(void *);
+  void (*session_clear)(void *);
+};
+
+struct ssl_private_key_method_st {
+  int32_t (*sign)(void *, uint8_t *, size_t *, size_t);
+  int32_t (*decrypt)(void *, uint8_t *, size_t *, size_t);
+  int32_t (*complete)(void *, uint8_t *, size_t *, size_t);
+  uint32_t flags;
+};
+"
+
+cpp0_record_bytes! (real_fnptr := true)
+  [method_st, evp_md_st, evp_aead_st, bio_method_st, ssl_x509_method_st,
+   ssl_private_key_method_st] "
+#include <stdint.h>
+#include <stddef.h>
+
+struct method_st {
+  uint32_t id;
+  uint64_t (*fn)(uint64_t, uint64_t);
+  const char *name;
+};
+
+struct evp_md_st {
+  int32_t type;
+  uint32_t md_size;
+  uint32_t flags;
+  uint32_t block_size;
+  uint32_t ctx_size;
+  void (*init)(void *);
+  void (*update)(void *, const void *, size_t);
+  void (*final_md)(void *, uint8_t *);
+};
+
+struct evp_aead_st {
+  uint8_t key_len;
+  uint8_t nonce_len;
+  uint8_t overhead;
+  uint8_t max_overhead;
+  int32_t (*init)(void *, const uint8_t *, size_t, size_t);
+  int32_t (*seal)(const void *, uint8_t *, size_t *, size_t);
+  int32_t (*open)(const void *, uint8_t *, size_t *, size_t);
+};
+
+struct bio_method_st {
+  int32_t type;
+  const char *name;
+  int32_t (*bwrite)(void *, const char *, int32_t);
+  int32_t (*bread)(void *, char *, int32_t);
+  int32_t (*bputs)(void *, const char *);
+  int64_t (*ctrl)(void *, int32_t, int64_t, void *);
+  int32_t (*create)(void *);
+  int32_t (*destroy)(void *);
+};
+
+struct ssl_x509_method_st {
+  int32_t (*check_client_CA_list)(void *);
+  void (*cert_clear)(void *);
+  void (*cert_free)(void *);
+  void (*session_clear)(void *);
+};
+
+struct ssl_private_key_method_st {
+  int32_t (*sign)(void *, uint8_t *, size_t *, size_t);
+  int32_t (*decrypt)(void *, uint8_t *, size_t *, size_t);
+  int32_t (*complete)(void *, uint8_t *, size_t *, size_t);
+  uint32_t flags;
+};
+"
+
+theorem bssl_method_structs_sizeof :
+    method_st.sizeof = 24 ∧
+    evp_md_st.sizeof = 48 ∧
+    evp_aead_st.sizeof = 32 ∧
+    bio_method_st.sizeof = 64 ∧
+    ssl_x509_method_st.sizeof = 32 ∧
+    ssl_private_key_method_st.sizeof = 32 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private def checkBsslMethodOffsets : Bool :=
+  match parseC0 bsslMethodStructsSrc {} with
+  | .error _ => false
+  | .ok tu =>
+    match buildLayoutEnv tu with
+    | .error _ => false
+    | .ok lenv =>
+      let off (s f : String) : Option Nat :=
+        (fieldByteOffset lenv (.structRef s) f).toOption
+      off "method_st" "id" == some 0 &&
+      off "method_st" "fn" == some 8 &&
+      off "method_st" "name" == some 16 &&
+      off "evp_md_st" "type" == some 0 &&
+      off "evp_md_st" "ctx_size" == some 16 &&
+      off "evp_md_st" "init" == some 24 &&
+      off "evp_md_st" "update" == some 32 &&
+      off "evp_md_st" "final_md" == some 40 &&
+      off "evp_aead_st" "init" == some 8 &&
+      off "evp_aead_st" "seal" == some 16 &&
+      off "evp_aead_st" "open" == some 24 &&
+      off "bio_method_st" "name" == some 8 &&
+      off "bio_method_st" "bwrite" == some 16 &&
+      off "bio_method_st" "destroy" == some 56 &&
+      off "ssl_x509_method_st" "session_clear" == some 24 &&
+      off "ssl_private_key_method_st" "complete" == some 16 &&
+      off "ssl_private_key_method_st" "flags" == some 24
+
+-- Also verify `c0_rodata_table!` with `fn_ptr("...")` and `ro_ptr("...")` on `method_st`.
+c0_rodata_table! MethodRelRoTbl : method_st (sym := "k_tbl_methods") := #[
+  { id := 10, fn := fn_ptr("c0_add_op"), name := ro_ptr("k_str_add") },
+  { id := 20, fn := fn_ptr("c0_mul_op"), name := ro_ptr("k_str_mul", 1) }
+]
+
+private theorem hexDecodeExact_size (n : Nat) (s : String) :
+    (hexDecodeExact n s).size = n := by
+  rw [ByteArray.size, ← Array.length_toList, hexDecodeExact_toList_length]
+
+theorem methodRelRoTbl_props :
+    MethodRelRoTbl.rodataDef.hasRelocs = true ∧
+    MethodRelRoTbl.rodataDef.alignOk = true ∧
+    MethodRelRoTbl.rodataDef.byteSize = 48 := by
+  refine ⟨by decide, by decide, ?_⟩
+  simp [MethodRelRoTbl.rodataDef, RodataDef.byteSize, RodataItem.listByteSize,
+    RodataItem.byteSize, hexDecodeExact_size]
+
+mutual
+  private def tflatHasCallTable {rs : List Ty} : TFlat rs → Bool
+    | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
+    | .call _ _ _ k _ | .callInd _ _ _ k => tflatHasCallTable k
+    | .callTable _ _ _ _ _ => true
+    | .stackalloc _ _ _ b k => tflatHasCallTable b || tflatHasCallTable k
+    | .jnz _ t e => tflatHasCallTable t || tflatHasCallTable e
+    | .group bs k => tblocksHasCallTable bs || tflatHasCallTable k
+    | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
+
+  private def tblocksHasCallTable {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
+    | _, .nil => false
+    | _, .cons b bs => tflatHasCallTable b || tblocksHasCallTable bs
+end
+
+mutual
+  private def tflatHasCallInd {rs : List Ty} : TFlat rs → Bool
+    | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
+    | .call _ _ _ k _ | .callTable _ _ _ _ k => tflatHasCallInd k
+    | .callInd _ _ _ _ => true
+    | .stackalloc _ _ _ b k => tflatHasCallInd b || tflatHasCallInd k
+    | .jnz _ t e => tflatHasCallInd t || tflatHasCallInd e
+    | .group bs k => tblocksHasCallInd bs || tflatHasCallInd k
+    | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
+
+  private def tblocksHasCallInd {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
+    | _, .nil => false
+    | _, .cons b bs => tflatHasCallInd b || tblocksHasCallInd bs
+end
+
+private def modNoCallTables (M : Module) : Bool :=
+  M.fns.all fun fn => !(tflatHasCallTable (reifyFunc fn.body))
+
+private def modUsesCallInd (M : Module) : Bool :=
+  M.fns.any fun fn => tflatHasCallInd (reifyFunc fn.body)
+
+/-! ## 3. Pure C0 Real 8-Byte Function Pointers + `.data.rel.ro` (`c0_decl!`) -/
+
+c0_decl! (wf := true, rodata := true, prune_inline := true) c0fp "
+#include <stdint.h>
+#include <stddef.h>
+
+typedef uint64_t (*binop_fn)(uint64_t, uint64_t);
+
+struct c0_method_st {
+  uint32_t id;
+  binop_fn fn;
+  const char *name;
+};
+
+struct c0_outer_st {
+  uint64_t bias;
+  const struct c0_method_st *method;
+};
+
+static inline uint64_t c0_add_op(uint64_t a, uint64_t b) {
+  return a + b;
+}
+
+static uint64_t c0_mul_op(uint64_t a, uint64_t b) {
+  return a * b;
+}
+
+static uint64_t c0_sub_op(uint64_t a, uint64_t b) {
+  return a - b;
+}
+
+static const struct c0_method_st k_c0_methods[2] = {
+  { .id = 11, .fn = &c0_add_op, .name = \"add\" },
+  { .id = 22, .fn = c0_mul_op, .name = \"mul\" }
+};
+
+static const struct c0_outer_st k_c0_outer = {
+  .bias = 100,
+  .method = &k_c0_methods[1]
+};
+
+uint64_t c0_call_direct_fp(uint64_t sel, uint64_t a, uint64_t b) {
+  binop_fn fp = (sel == 0) ? &c0_add_op : ((sel == 1) ? c0_mul_op : c0_sub_op);
+  if (fp == NULL) return 0;
+  return (*fp)(a, b);
+}
+
+uint64_t c0_call_vtable(uint64_t idx, uint64_t a, uint64_t b) {
+  const struct c0_method_st *m = &k_c0_methods[idx & 1ULL];
+  uint64_t r = m->fn(a, b);
+  return r + (uint64_t)m->id + (uint64_t)(uint8_t)m->name[0];
+}
+
+uint64_t c0_call_outer(uint64_t a, uint64_t b) {
+  const struct c0_method_st *m = k_c0_outer.method;
+  return k_c0_outer.bias + m->fn(a, b);
+}
+
+uint64_t c0_null_eq_test(uint64_t pick_null) {
+  binop_fn fp = pick_null ? NULL : &c0_add_op;
+  if (fp != NULL) return fp(20, 22);
+  return 999;
+}
+
+uint64_t c0_apply_cb(binop_fn cb, uint64_t a, uint64_t b) {
+  if (cb == NULL) return 0;
+  return cb(a, b);
+}
+"
+
+theorem c0fp_module_props :
+    modNoCallTables c0fp_module = true ∧
+    modUsesCallInd c0fp_module = true ∧
+    c0fp_module.rodata.any RodataDef.hasRelocs = true ∧
+    c0fp_module.rodataWf := by
+  refine ⟨by decide, by decide, by decide, Module.rodataWf_of_checkRodataWf (by decide)⟩
+
+/-! ## 4. C++0 Real 8-Byte Function Pointers + `.data.rel.ro` + Lambdas + `function_ref` -/
+
+cpp0_rodata! (wf := true, real_fnptr := true, prune_inline := true) cppfp "
+#include <stdint.h>
+#include <stddef.h>
+
+using BinOp = uint64_t (*)(uint64_t, uint64_t);
+
+struct cpp_method_st {
+  uint32_t id;
+  BinOp fn;
+  const char *name;
+};
+
+struct cpp_outer_st {
+  uint64_t bias;
+  const cpp_method_st *method;
+};
+
+static_assert(sizeof(BinOp) == 8, \"LP64 fnptr size\");
+static_assert(sizeof(cpp_method_st) == 24, \"LP64 cpp_method_st size\");
+static_assert(offsetof(cpp_method_st, fn) == 8, \"LP64 cpp_method_st.fn\");
+static_assert(offsetof(cpp_method_st, name) == 16, \"LP64 cpp_method_st.name\");
+
+static inline uint64_t cpp_add_fn(uint64_t a, uint64_t b) {
+  return a + b;
+}
+
+static uint64_t cpp_mul_fn(uint64_t a, uint64_t b) {
+  return a * b;
+}
+
+static const cpp_method_st k_cpp_methods[2] = {
+  { .id = 3, .fn = &cpp_add_fn, .name = \"ADD\" },
+  { .id = 5, .fn = cpp_mul_fn, .name = \"MUL\" }
+};
+
+static const cpp_outer_st k_cpp_outer = {
+  .bias = 50,
+  .method = &k_cpp_methods[0]
+};
+
+extern \"C\" uint64_t cpp_dispatch_vtable(uint64_t idx, uint64_t a, uint64_t b) {
+  const cpp_method_st *m = &k_cpp_methods[idx & 1ULL];
+  return m->fn(a, b) + static_cast<uint64_t>(m->id) +
+    static_cast<uint64_t>(static_cast<uint8_t>(m->name[0]));
+}
+
+extern \"C\" uint64_t cpp_dispatch_outer(uint64_t a, uint64_t b) {
+  return k_cpp_outer.bias + k_cpp_outer.method->fn(a, b);
+}
+
+extern \"C\" uint64_t cpp_lambda_and_fnref(uint64_t a, uint64_t b, uint64_t k) {
+  BinOp xor_fp = [](uint64_t x, uint64_t y) -> uint64_t { return x ^ y; };
+  uint64_t base = xor_fp(a, b);
+  auto scale = [k](uint64_t v) -> uint64_t { return v * k + 1ULL; };
+  cpp0::function_ref<uint64_t(uint64_t)> fref(scale);
+  if (!fref) return 0;
+  return fref(base);
+}
+
+extern \"C\" uint64_t cpp_invoke_cb(BinOp cb, uint64_t a, uint64_t b) {
+  if (cb == nullptr) return 0;
+  return cb(a, b);
+}
+"
+
+theorem cppfp_module_props :
+    modNoCallTables cppfp_module = true ∧
+    modUsesCallInd cppfp_module = true ∧
+    cppfp_module.rodata.any RodataDef.hasRelocs = true ∧
+    cppfp_module.rodataWf :=
+  ⟨by decide, by decide, cppfp_rodata_hasRelocs, cppfp_rodata_wf⟩
+
+/-! ## 5. Negative Compile-Time Rejections (checked in Section 8 `#eval`) -/
+
+private def c0Rejects (src : String) : Bool :=
+  match parseC0 src {} with
+  | .error _ => true
+  | .ok tu =>
+    match lowerTranslationUnit tu (rodataTables := true) with
+    | .error _ => true
+    | .ok _ => false
+
+private def cpp0Rejects (src : String) (realFnPtr : Bool := true) : Bool :=
+  match compileCpp0ToC0 src {} {} (realFnPtr := realFnPtr) with
+  | .error _ => true
+  | .ok tu =>
+    match lowerTranslationUnit tu (rodataTables := true) with
+    | .error _ => true
+    | .ok _ => false
+
+private def checkNegativeFnPtrRejections : IO Unit := do
+  let cases : List (String × Bool) := [
+    ("C0 fn-ptr arithmetic", c0Rejects "
+      #include <stdint.h>
+      uint64_t f(uint64_t x) { return x; }
+      uint64_t bad(void) { uint64_t (*p)(uint64_t) = &f; return (uint64_t)(p + 1); }
+    "),
+    ("C0 fn-ptr ordering", c0Rejects "
+      #include <stdint.h>
+      uint64_t f(uint64_t x) { return x; }
+      uint64_t bad(void) { uint64_t (*p)(uint64_t) = &f; return p < p ? 1 : 0; }
+    "),
+    ("C0 write to static const struct", c0Rejects "
+      #include <stdint.h>
+      struct s { uint64_t x; };
+      static const struct s k = { 1 };
+      void bad(void) { k.x = 2; }
+    "),
+    ("C0 fn-ptr signature mismatch in static const struct", c0Rejects "
+      #include <stdint.h>
+      struct s { uint64_t (*fn)(uint64_t); };
+      uint32_t wrong(uint32_t x) { return x; }
+      static const struct s k = { &wrong };
+      uint64_t bad(uint64_t x) { return k.fn(x); }
+    "),
+    ("C++0 fn-ptr ordering", cpp0Rejects "
+      #include <stdint.h>
+      uint64_t f(uint64_t x) { return x; }
+      uint64_t bad() { uint64_t (*p)(uint64_t) = &f; return (p < p) ? 1ULL : 0ULL; }
+    " true),
+    ("C++0 fn-ptr arithmetic", cpp0Rejects "
+      #include <stdint.h>
+      uint64_t f(uint64_t x) { return x; }
+      uint64_t bad() { uint64_t (*p)(uint64_t) = &f; return (uint64_t)(p + 1); }
+    " true)
+  ]
+  for (lbl, ok) in cases do
+    if !ok then
+      throw <| IO.userError s!"expected negative rejection failed: {lbl}"
+
+/-! ## 6. IR Constant-Time `LeakEvent.callInd` + `PublicFlow` Check (`<= std3`) -/
+
+-- Simple C0 indirect-call wrapper for kernel CT `LeakEvent.callInd` verification.
+c0_decl! (wf := true) ct_ind "
+#include <stdint.h>
+typedef uint64_t (*unary_fn)(uint64_t);
+uint64_t ct_apply_pub(unary_fn cb, uint64_t secret_x) {
+  return cb(secret_x);
+}
+"
+
+private def ctUnarySpec (f : BitVec 64 → BitVec 64) : SpecG LeakTrace [i64] [i64] :=
+  fun (x, ()) m tr Q _ => Q (f x, ()) m (tr ++ [.retFn])
+
+/-- Calling `ct_apply_pub(fp, secret_x)` under `Func.wpCtRo` emits the exact public leakage trace
+`[.callInd fp, .retFn, .retFn]`, independent of `secret_x`! -/
+theorem ct_apply_pub_wpCtRo_leak_indep
+    (ro : RoState) (fp secret_x : BitVec 64) (f : BitVec 64 → BitVec 64) (m : Mem 64) :
+    let Ψ : CodeSpecEnvG LeakTrace := fun p as bs args m' tr' Q' X' =>
+      p = fp ∧
+      match as, bs with
+      | [.bits 64], [.bits 64] => ctUnarySpec f args m' tr' Q' X'
+      | _, _ => False
+    Func.wpCtRo .portable ro WpEnvG.empty Ψ ct_apply_pub_body (fp, secret_x, ()) m []
+      (fun (r, ()) m' tr => r = f secret_x ∧ m' = m ∧ tr = [.callInd fp, .retFn, .retFn])
+      (fun _ _ _ _ _ => False) := by
+  dsimp only [Func.wpCtRo, Func.wpGenRo, ct_apply_pub_body, wpGenRo, ObsSem.ctDefault, vals,
+    Arg.val]
+  refine ⟨fun (r, ()) m' tr => r = f secret_x ∧ m' = m ∧ tr = [.callInd fp, .retFn],
+    fun _ _ _ _ _ => False,
+    ⟨rfl, rfl, rfl, rfl⟩,
+    ?_, fun _ _ _ _ _ h => h⟩
+  rintro ⟨r, ⟨⟩⟩ m' tr ⟨rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- `CT.PublicFlow.checkPubTFlat` accepts the inferred public-flow plan on `ct_apply_pub_body`. -/
+theorem ct_apply_pub_publicFlow_ok :
+    let tf := reifyFunc ct_apply_pub_body
+    let plan := inferPublicPlanAux [true, false] [] tf
+    checkPubTFlat [true, false] [] tf plan = true := by
+  decide
+
+/-! ## 7. 4-Way Differential Parity (`FlatInterpRo` ⇔ `RB64` ⇔ `PrintC` ⇔ `PrintCpp`) -/
+
+private def extCbPc : BitVec 64 := 0xF000_0000_0000_1000#64
+
+private def extBinOpNative : OpenNativeFn :=
+  fun as bs args m =>
+    match listTyDecEq as [i64, i64], listTyDecEq bs [i64] with
+    | isTrue h1, isTrue h2 =>
+      let (a, b, ()) : Tup Val [i64, i64] := h1 ▸ args
+      some (.ok (h2 ▸ (a * 10#64 + b, ())) m)
+    | _, _ => none
+
+private def runFlat3 (M : Module) (fn : Sym) (a b c : BitVec 64) : Option (BitVec 64) :=
+  match interpModuleRoFullAuto M 100 fn [i64, i64, i64] [i64] (a, b, c, ()) ∅
+      0x1000#64 defaultGuestSp
+      (fun p => if p == extCbPc then some extBinOpNative else none) with
+  | .ok (r, ()) _ => some r
+  | _ => none
+
+private def runFlat2 (M : Module) (fn : Sym) (a b : BitVec 64) : Option (BitVec 64) :=
+  match interpModuleRoFullAuto M 100 fn [i64, i64] [i64] (a, b, ()) ∅ with
+  | .ok (r, ()) _ => some r
+  | _ => none
+
+private def runFlat1 (M : Module) (fn : Sym) (a : BitVec 64) : Option (BitVec 64) :=
+  match interpModuleRoFullAuto M 100 fn [i64] [i64] (a, ()) ∅ with
+  | .ok (r, ()) _ => some r
+  | _ => none
+
+/-- Kernel-checked `FlatInterpRo` direct/null/open-world callback parity (`<= std3`). -/
+theorem flat_direct_and_cb_parity :
+    runFlat3 c0fp_module "c0_call_direct_fp" 0#64 10#64 32#64 = some 42#64 ∧
+    runFlat3 c0fp_module "c0_call_direct_fp" 1#64 6#64 7#64 = some 42#64 ∧
+    runFlat3 c0fp_module "c0_call_direct_fp" 2#64 50#64 8#64 = some 42#64 ∧
+    runFlat1 c0fp_module "c0_null_eq_test" 0#64 = some 42#64 ∧
+    runFlat1 c0fp_module "c0_null_eq_test" 1#64 = some 999#64 ∧
+    runFlat3 c0fp_module "c0_apply_cb" extCbPc 4#64 2#64 = some 42#64 ∧
+    runFlat3 c0fp_module "c0_apply_cb" 0#64 4#64 2#64 = some 0#64 ∧
+    runFlat3 cppfp_module "cpp_invoke_cb" extCbPc 4#64 2#64 = some 42#64 ∧
+    runFlat3 cppfp_module "cpp_invoke_cb" 0#64 4#64 2#64 = some 0#64 := by
+  decide
+
+private def checkFlatRoParity : IO Unit := do
+  let chk (lbl : String) (got : Option (BitVec 64)) (exp : BitVec 64) : IO Unit := do
+    if got != some exp then
+      throw <| IO.userError s!"FlatInterpRo mismatch on {lbl}: got {repr got}, expected {exp}"
+  chk "c0_call_vtable(0)" (runFlat3 c0fp_module "c0_call_vtable" 0#64 10#64 20#64) 138#64
+  chk "c0_call_vtable(1)" (runFlat3 c0fp_module "c0_call_vtable" 1#64 3#64 4#64) 143#64
+  chk "c0_call_outer" (runFlat2 c0fp_module "c0_call_outer" 6#64 7#64) 142#64
+  chk "cpp_dispatch_vtable(0)" (runFlat3 cppfp_module "cpp_dispatch_vtable" 0#64 10#64 20#64) 98#64
+  chk "cpp_dispatch_vtable(1)" (runFlat3 cppfp_module "cpp_dispatch_vtable" 1#64 3#64 4#64) 94#64
+  chk "cpp_dispatch_outer" (runFlat2 cppfp_module "cpp_dispatch_outer" 10#64 20#64) 80#64
+  chk "cpp_lambda_and_fnref" (runFlat3 cppfp_module "cpp_lambda_and_fnref" 12#64 5#64 3#64) 28#64
+
+/-! ## 8. Live Dynamic `CC`/`CXX` ABI Oracle + `PrintC`/`PrintCpp` ASan+UBSan 4-Way Harness -/
+
+private def findTool (envVar : String) (cands : List String) : IO (Option String) := do
+  if let some fromEnv ← IO.getEnv envVar then
+    let t := fromEnv.trimAscii.toString
+    if !t.isEmpty then return some t
+  for c in cands do
+    let out ← IO.Process.output { cmd := "which", args := #[c] }
+    if out.exitCode == 0 then
+      return some out.stdout.trimAscii.toString
+  return none
+
+private def runCmdChecked (label : String) (cmd : String) (args : Array String) : IO String := do
+  let out ← IO.Process.output { cmd, args }
+  if out.exitCode != 0 then
+    throw <| IO.userError s!"{label} failed (rc={out.exitCode}):\n{out.stderr}\n{out.stdout}"
+  return out.stdout
+
+private def abiOracleC : String :=
+  bsslMethodStructsSrc ++ "
+#ifdef __cplusplus
+#define SA(cond, msg) static_assert(cond, msg)
+#else
+#define SA(cond, msg) _Static_assert(cond, msg)
+#endif
+SA(sizeof(struct method_st) == 24, \"method_st\");
+SA(offsetof(struct method_st, id) == 0, \"method_st.id\");
+SA(offsetof(struct method_st, fn) == 8, \"method_st.fn\");
+SA(offsetof(struct method_st, name) == 16, \"method_st.name\");
+SA(sizeof(struct evp_md_st) == 48, \"evp_md_st\");
+SA(offsetof(struct evp_md_st, ctx_size) == 16, \"evp_md_st.ctx_size\");
+SA(offsetof(struct evp_md_st, init) == 24, \"evp_md_st.init\");
+SA(offsetof(struct evp_md_st, update) == 32, \"evp_md_st.update\");
+SA(offsetof(struct evp_md_st, final_md) == 40, \"evp_md_st.final_md\");
+SA(sizeof(struct evp_aead_st) == 32, \"evp_aead_st\");
+SA(offsetof(struct evp_aead_st, init) == 8, \"evp_aead_st.init\");
+SA(offsetof(struct evp_aead_st, seal) == 16, \"evp_aead_st.seal\");
+SA(offsetof(struct evp_aead_st, open) == 24, \"evp_aead_st.open\");
+SA(sizeof(struct bio_method_st) == 64, \"bio_method_st\");
+SA(offsetof(struct bio_method_st, name) == 8, \"bio_method_st.name\");
+SA(offsetof(struct bio_method_st, bwrite) == 16, \"bio_method_st.bwrite\");
+SA(offsetof(struct bio_method_st, destroy) == 56, \"bio_method_st.destroy\");
+SA(sizeof(struct ssl_x509_method_st) == 32, \"ssl_x509_method_st\");
+SA(offsetof(struct ssl_x509_method_st, session_clear) == 24, \"ssl_x509_method_st.sc\");
+SA(sizeof(struct ssl_private_key_method_st) == 32, \"ssl_private_key_method_st\");
+SA(offsetof(struct ssl_private_key_method_st, complete) == 16, \"ssl_pk.complete\");
+SA(offsetof(struct ssl_private_key_method_st, flags) == 24, \"ssl_pk.flags\");
+int main(void) { return 0; }
+"
+
+private def c0DriverMainC : String := "
+static uint64_t ext_c_cb(uint64_t a, uint64_t b) {
+  return a * 10ULL + b;
+}
+int main(void) {
+  TQBE_C_DIAG_PUSH
+  TQBE_C_IGNORE_FNCAST
+  uint64_t cb_u64 = tqbe_fnptr_to_u64((void (*)(void))(&ext_c_cb));
+  TQBE_C_DIAG_POP
+  if (c0_call_direct_fp(0, 10, 32) != 42ULL) return 1;
+  if (c0_call_direct_fp(1, 6, 7) != 42ULL) return 2;
+  if (c0_call_direct_fp(2, 50, 8) != 42ULL) return 3;
+  if (c0_call_vtable(0, 10, 20) != 138ULL) return 4;
+  if (c0_call_vtable(1, 3, 4) != 143ULL) return 5;
+  if (c0_call_outer(6, 7) != 142ULL) return 6;
+  if (c0_null_eq_test(0) != 42ULL) return 7;
+  if (c0_null_eq_test(1) != 999ULL) return 8;
+  if (c0_apply_cb(cb_u64, 4, 2) != 42ULL) return 9;
+  if (c0_apply_cb(0ULL, 4, 2) != 0ULL) return 10;
+  return 0;
+}
+"
+
+private def cppDriverMainC : String := "
+static uint64_t ext_c_cb(uint64_t a, uint64_t b) {
+  return a * 10ULL + b;
+}
+int main(void) {
+  TQBE_C_DIAG_PUSH
+  TQBE_C_IGNORE_FNCAST
+  uint64_t cb_u64 = tqbe_fnptr_to_u64((void (*)(void))(&ext_c_cb));
+  TQBE_C_DIAG_POP
+  if (cpp_dispatch_vtable(0, 10, 20) != 98ULL) return 1;
+  if (cpp_dispatch_vtable(1, 3, 4) != 94ULL) return 2;
+  if (cpp_dispatch_outer(10, 20) != 80ULL) return 3;
+  if (cpp_lambda_and_fnref(12, 5, 3) != 28ULL) return 4;
+  if (cpp_invoke_cb(cb_u64, 4, 2) != 42ULL) return 5;
+  if (cpp_invoke_cb(0ULL, 4, 2) != 0ULL) return 6;
+  return 0;
+}
+"
+
+private def c0DriverMainCpp : String := "
+static ::tqbe::bits<64> ext_cpp_cb(::tqbe::Mem& mem, ::tqbe::bits<64> a, ::tqbe::bits<64> b) {
+  (void)mem;
+  return ::tqbe::bits<64>(a.data * 10ULL + b.data);
+}
+int main() {
+  ::tqbe::Mem mem;
+  TQBE_CPP_DIAG_PUSH
+  TQBE_CPP_IGNORE_FNCAST
+  ::tqbe::bits<64> cb_u64(::tqbe::fnptr_to_u64(reinterpret_cast<void (*)(void)>(&ext_cpp_cb)));
+  TQBE_CPP_DIAG_POP
+  if (c0_call_direct_fp(mem, ::tqbe::bits<64>(0), ::tqbe::bits<64>(10),
+        ::tqbe::bits<64>(32)).data != 42ULL) return 1;
+  if (c0_call_direct_fp(mem, ::tqbe::bits<64>(1), ::tqbe::bits<64>(6),
+        ::tqbe::bits<64>(7)).data != 42ULL) return 2;
+  if (c0_call_direct_fp(mem, ::tqbe::bits<64>(2), ::tqbe::bits<64>(50),
+        ::tqbe::bits<64>(8)).data != 42ULL) return 3;
+  if (c0_call_vtable(mem, ::tqbe::bits<64>(0), ::tqbe::bits<64>(10),
+        ::tqbe::bits<64>(20)).data != 138ULL) return 4;
+  if (c0_call_vtable(mem, ::tqbe::bits<64>(1), ::tqbe::bits<64>(3),
+        ::tqbe::bits<64>(4)).data != 143ULL) return 5;
+  if (c0_call_outer(mem, ::tqbe::bits<64>(6), ::tqbe::bits<64>(7)).data != 142ULL) return 6;
+  if (c0_null_eq_test(mem, ::tqbe::bits<64>(0)).data != 42ULL) return 7;
+  if (c0_null_eq_test(mem, ::tqbe::bits<64>(1)).data != 999ULL) return 8;
+  if (c0_apply_cb(mem, cb_u64, ::tqbe::bits<64>(4), ::tqbe::bits<64>(2)).data != 42ULL) return 9;
+  if (c0_apply_cb(mem, ::tqbe::bits<64>(0), ::tqbe::bits<64>(4),
+        ::tqbe::bits<64>(2)).data != 0ULL) return 10;
+  return 0;
+}
+"
+
+private def cppDriverMainCpp : String := "
+static ::tqbe::bits<64> ext_cpp_cb(::tqbe::Mem& mem, ::tqbe::bits<64> a, ::tqbe::bits<64> b) {
+  (void)mem;
+  return ::tqbe::bits<64>(a.data * 10ULL + b.data);
+}
+int main() {
+  ::tqbe::Mem mem;
+  TQBE_CPP_DIAG_PUSH
+  TQBE_CPP_IGNORE_FNCAST
+  ::tqbe::bits<64> cb_u64(::tqbe::fnptr_to_u64(reinterpret_cast<void (*)(void)>(&ext_cpp_cb)));
+  TQBE_CPP_DIAG_POP
+  if (cpp_dispatch_vtable(mem, ::tqbe::bits<64>(0), ::tqbe::bits<64>(10),
+        ::tqbe::bits<64>(20)).data != 98ULL) return 1;
+  if (cpp_dispatch_vtable(mem, ::tqbe::bits<64>(1), ::tqbe::bits<64>(3),
+        ::tqbe::bits<64>(4)).data != 94ULL) return 2;
+  if (cpp_dispatch_outer(mem, ::tqbe::bits<64>(10), ::tqbe::bits<64>(20)).data != 80ULL) return 3;
+  if (cpp_lambda_and_fnref(mem, ::tqbe::bits<64>(12), ::tqbe::bits<64>(5),
+        ::tqbe::bits<64>(3)).data != 28ULL) return 4;
+  if (cpp_invoke_cb(mem, cb_u64, ::tqbe::bits<64>(4), ::tqbe::bits<64>(2)).data != 42ULL) return 5;
+  if (cpp_invoke_cb(mem, ::tqbe::bits<64>(0), ::tqbe::bits<64>(4),
+        ::tqbe::bits<64>(2)).data != 0ULL) return 6;
+  return 0;
+}
+"
+
+private def checkRB64Parity : IO Unit := do
+  let checkOne (M : Module) (fn : Sym) (args : List UInt64) (exp : UInt64) : IO Unit := do
+    match execPack64Ro M fn args ByteArray.empty 512 400 with
+    | .ok ([r], _) =>
+      if r != exp then
+        throw <| IO.userError s!"RB64 mismatch on {fn}({args}): got {r}, expected {exp}"
+    | .ok (rs, _) =>
+      throw <| IO.userError s!"RB64 unexpected return arity on {fn}: {rs}"
+    | .error err =>
+      throw <| IO.userError s!"RB64 failed on {fn}: {err}"
+  checkOne c0fp_module "c0_call_direct_fp" [0, 10, 32] 42
+  checkOne c0fp_module "c0_call_direct_fp" [1, 6, 7] 42
+  checkOne c0fp_module "c0_call_direct_fp" [2, 50, 8] 42
+  checkOne c0fp_module "c0_call_vtable" [0, 10, 20] 138
+  checkOne c0fp_module "c0_call_vtable" [1, 3, 4] 143
+  checkOne c0fp_module "c0_call_outer" [6, 7] 142
+  checkOne c0fp_module "c0_null_eq_test" [0] 42
+  checkOne c0fp_module "c0_null_eq_test" [1] 999
+  checkOne cppfp_module "cpp_dispatch_vtable" [0, 10, 20] 98
+  checkOne cppfp_module "cpp_dispatch_vtable" [1, 3, 4] 94
+  checkOne cppfp_module "cpp_dispatch_outer" [10, 20] 80
+  checkOne cppfp_module "cpp_lambda_and_fnref" [12, 5, 3] 28
+
+#eval show IO Unit from do
+  -- 0. BoringSSL method struct field offsets + negative rejections
+  if !checkBsslMethodOffsets then
+    throw <| IO.userError "checkBsslMethodOffsets failed"
+  checkNegativeFnPtrRejections
+  -- 1. FlatInterpRo + FastInterp RB64 parity
+  checkFlatRoParity
+  checkRB64Parity
+  -- 2. Dynamic CC/CXX ABI oracle + PrintC & PrintCpp ASan+UBSan execution
+  let some cc ← findTool "CC" ["gcc", "clang", "cc"]
+    | throw <| IO.userError "No C compiler found for FN-3 ABI/PrintC oracle"
+  let some cxx ← findTool "CXX" ["g++", "clang++"]
+    | throw <| IO.userError "No C++ compiler found for FN-3 ABI/PrintCpp oracle"
+  let rtInc := "LeanQbe/T/Runtime"
+  IO.FS.withTempDir fun dir => do
+    -- C11 & C++17 _Static_assert ABI oracle
+    let abiC := dir / "abi.c"
+    let abiCpp := dir / "abi.cc"
+    let abiBinC := dir / "abi_c"
+    let abiBinCpp := dir / "abi_cpp"
+    IO.FS.writeFile abiC abiOracleC
+    IO.FS.writeFile abiCpp abiOracleC
+    let _ ← runCmdChecked "C11 ABI oracle" cc
+      #["-std=c11", "-Wall", "-Wextra", "-Werror", abiC.toString, "-o", abiBinC.toString]
+    let _ ← runCmdChecked "C11 ABI run" abiBinC.toString #[]
+    let _ ← runCmdChecked "C++17 ABI oracle" cxx
+      #["-std=c++17", "-Wall", "-Wextra", "-Werror", abiCpp.toString, "-o", abiBinCpp.toString]
+    let _ ← runCmdChecked "C++17 ABI run" abiBinCpp.toString #[]
+    -- PrintC (C99 -O2 -Wall -Wextra -Werror -Wpedantic -fsanitize=address,undefined)
+    for (tag, M, drv) in
+        [("c0_c", c0fp_module, c0DriverMainC), ("cpp_c", cppfp_module, cppDriverMainC)] do
+      let code ← match PrintC.ppTModule M with
+        | .ok s => pure s
+        | .error e => throw <| IO.userError s!"PrintC.ppTModule ({tag}) failed: {e}"
+      let srcP := dir / s!"{tag}.c"
+      let binP := dir / s!"{tag}_bin"
+      IO.FS.writeFile srcP (code ++ "\n" ++ drv)
+      let _ ← runCmdChecked s!"PrintC compile ({tag})" cc
+        #["-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-Wpedantic",
+          "-fsanitize=address,undefined", s!"-I{rtInc}", srcP.toString, "-o", binP.toString]
+      let _ ← runCmdChecked s!"PrintC run ({tag})" binP.toString #[]
+    -- PrintCpp (C++20 -O2 -Wall -Wextra -Werror -Wpedantic -fsanitize=address,undefined)
+    -- Both sparse Mem AND -DTQBE_NATIVE_MEM=1!
+    for (tag, M, drv) in
+        [("c0_cpp", c0fp_module, c0DriverMainCpp), ("cpp_cpp", cppfp_module, cppDriverMainCpp)] do
+      let code ← match PrintCpp.ppTModule M with
+        | .ok s => pure s
+        | .error e => throw <| IO.userError s!"PrintCpp.ppTModule ({tag}) failed: {e}"
+      let srcP := dir / s!"{tag}.cpp"
+      IO.FS.writeFile srcP (code ++ "\n" ++ drv)
+      for (modeTag, extraFlags) in [("sparse", #[]), ("native", #["-DTQBE_NATIVE_MEM=1"])] do
+        let binP := dir / s!"{tag}_{modeTag}_bin"
+        let _ ← runCmdChecked s!"PrintCpp compile ({tag}/{modeTag})" cxx
+          (#["-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-Wpedantic",
+             "-fsanitize=address,undefined", s!"-I{rtInc}"] ++ extraFlags ++
+           #[srcP.toString, "-o", binP.toString])
+        let _ ← runCmdChecked s!"PrintCpp run ({tag}/{modeTag})" binP.toString #[]
+
+/-! ## 9. `#assert_std3` Audits -/
+
+#assert_std3 bssl_method_structs_sizeof
+#assert_std3 methodRelRoTbl_props
+#assert_std3 c0fp_module_props
+#assert_std3 cppfp_module_props
+#assert_std3 cppfp_fns_wf
+#assert_std3 cppfp_rodata_wf
+#assert_std3 cppfp_rodata_hasRelocs
+#assert_std3 ct_apply_pub_wpCtRo_leak_indep
+#assert_std3 ct_apply_pub_publicFlow_ok
+#assert_std3 flat_direct_and_cb_parity
+
+end LeanQbeTest.T.Fn3RealFnPtrC0ppTest

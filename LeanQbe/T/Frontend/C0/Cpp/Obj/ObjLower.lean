@@ -372,6 +372,7 @@ mutual
   private partial def collectCalleesExpr (vtMap : Std.HashMap String (List String))
       (acc : List String) (e : CppExpr) : List String :=
     match e with
+    | .unary .addrOf (.var nm) => acc ++ [nm]
     | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .sizeofExpr s
     | .unary _ s | .field s _ | .arrow s _ => collectCalleesExpr vtMap acc s
     | .binary _ l r | .index l r =>
@@ -498,9 +499,40 @@ private def topoSortFnDefs (vtables : List PendingVTable) (decls : List CppDecl)
 `C0.CallTableDecl`s onto `sym.callTables`, and topologically sort defined `FnDecl`s. -/
 def finalizeCallTablesAndTopoSort (vtables : List PendingVTable) (sym0 : SymbolTable)
     (unit : CppUnit) : Except String (CppUnit × SymbolTable) := do
-  if vtables.isEmpty then
-    return (unit, sym0)
   let mut sym := sym0
+  if sym.realFnPtr then
+    let mut byM := sym.fnByMangled
+    for (calleeNm, fi) in sym.fnByMangled.toList do
+      if (parseIndCallCallee? calleeNm).isSome then
+        match fi.params with
+        | fpParam :: restPs =>
+          let mut flatPs : List ParamDecl := []
+          for p in restPs do
+            if isStdSroaQualTy p.ty then
+              let comps ← sroaComponents sym p.ty
+              flatPs := flatPs ++ comps.map fun ct => { ty := ct, name := p.name }
+            else if let some (_, sFlat) := sroaFieldsOfValueQual? sym p.ty then
+              flatPs := flatPs ++ sFlat.map fun (sf, ct) =>
+                { ty := ct, name := p.name.map fun nm => s!"{nm}__f_{sf}" }
+            else
+              flatPs := flatPs ++ [p]
+          let flatRet : QualType ←
+            if isStdSroaQualTy fi.retTy then
+              let comps ← sroaComponents sym fi.retTy
+              match comps with
+              | [c0] => pure c0
+              | _ => pure (QualType.plain (.tuple comps))
+            else if let some (_, sFlat) := sroaFieldsOfValueQual? sym fi.retTy then
+              match sFlat with
+              | [(_, c0)] => pure c0
+              | _ => pure (QualType.plain (.tuple (sFlat.map (·.2))))
+            else
+              pure fi.retTy
+          byM := byM.insert calleeNm { fi with retTy := flatRet, params := fpParam :: flatPs }
+        | [] => pure ()
+    sym := { sym with fnByMangled := byM }
+  if vtables.isEmpty then
+    return (unit, sym)
   let mut c0Tables : List CallTableDecl := []
   let idxParam : ParamDecl := { ty := QualType.plain CppType.u32, name := some "__vidx" }
   for vt in vtables do

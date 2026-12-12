@@ -8,6 +8,7 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 public import LeanQbe.T.Asm.Elf64
+public import LeanQbe.T.Asm.EmitElf
 public import LeanQbe.T.PrintC
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
@@ -329,6 +330,25 @@ public def RoDataImage.serializeElf64 (img : RoDataImage) (mach : Asm.ElfMach) (
     (mapSyms : List Asm.ElfMapSym := []) (textAlign : Nat := 16) : Except String ByteArray := do
   let _ ← img.validate
   Asm.serializeElf64 (img.toElf64Input mach text syms relocs mapSyms textAlign)
+
+/-- Partition a list of `RodataDef`s into relocation-free `.rodata` and relocatable
+`.data.rel.ro` + `.rela.data.rel.ro` (`R_X86_64_64` / `R_AARCH64_ABS64`) and build an
+`Asm.Elf64Input` via `Asm.mkElf64InputPartitionedRodata`. -/
+public def rodataDefsToElf64Input (ds : List RodataDef) (mach : Asm.ElfMach) (text : ByteArray)
+    (labels : List Asm.ElfLabel) (textRelocs : List Asm.ElfReloc := [])
+    (mapSyms : List Asm.ElfMapSym := []) (textAlign : Nat := 16)
+    (exportSyms? : Option (List String) := none) : Except String Asm.Elf64Input :=
+  Asm.mkElf64InputPartitionedRodata mach text textAlign text.size labels textRelocs ds
+    mapSyms exportSyms?
+
+/-- Partition `ds` into `.rodata` / `.data.rel.ro` and serialize directly into an ELF64 `ET_REL`
+object byte array. -/
+public def serializeRodataDefsElf64 (ds : List RodataDef) (mach : Asm.ElfMach) (text : ByteArray)
+    (labels : List Asm.ElfLabel) (textRelocs : List Asm.ElfReloc := [])
+    (mapSyms : List Asm.ElfMapSym := []) (textAlign : Nat := 16)
+    (exportSyms? : Option (List String) := none) : Except String ByteArray := do
+  let inp ← rodataDefsToElf64Input ds mach text labels textRelocs mapSyms textAlign exportSyms?
+  Asm.serializeElf64 inp
 
 /-! ## 4. `WordLoop`-Aligned PHOAS `letconst` Language & `LeanQbe.T` Lowering -/
 

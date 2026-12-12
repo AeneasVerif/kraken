@@ -13,6 +13,7 @@ public import LeanQbe.T.Frontend.C0.RecordBytesElab
 public import LeanQbe.T.Frontend.C0.ConstTableElab
 public import LeanQbe.T.Frontend.C0.BlobElab
 public import LeanQbe.T.Frontend.C0.RodataModule
+public import LeanQbe.T.Frontend.C0.ConstStructLower
 public import LeanQbe.T.Frontend.C0.RodataStructElab
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Lexer
@@ -33,6 +34,7 @@ public meta import LeanQbe.T.Frontend.C0.RecordBytesElab
 public meta import LeanQbe.T.Frontend.C0.ConstTableElab
 public meta import LeanQbe.T.Frontend.C0.BlobElab
 public meta import LeanQbe.T.Frontend.C0.RodataModule
+public meta import LeanQbe.T.Frontend.C0.ConstStructLower
 public meta import LeanQbe.T.Frontend.C0.RodataStructElab
 public meta import LeanQbe.T.Frontend.C0.Cpp.EmitC0
 public meta import LeanQbe.T.Frontend.C0.Cpp.ElabCore
@@ -80,6 +82,9 @@ structure RodataPreprocessResult where
   src : String
   internedStrings : List (String × List UInt8) := []
   alignOverrides : Std.HashMap String Nat := {}
+  relocOverrides : Std.HashMap String (List RodataItem) := {}
+  extraStrRodata : List (String × List UInt8) := []
+  addrTakenFns : Std.HashSet String := {}
   deriving Inhabited
 
 private def isIdentStartChar (c : Char) : Bool :=
@@ -1236,9 +1241,114 @@ private structure ConstEvalCtx where
   typedefs : Std.HashSet String
   structs : Std.HashSet String
   unions : Std.HashSet String
+  fns : Std.HashMap String (C0Type × List C0Type) := {}
+  roSyms : Std.HashMap String (String × Nat) := {}
+  realFnPtr : Bool := false
+  strSymPrefix : String := "__cpp0_ro"
+
+private structure PackRelocState where
+  relocs : Array RoRelocEntry := #[]
+  extraStrs : Array (String × List UInt8) := #[]
+  strMap : Std.HashMap (List UInt8) String := {}
+  nextStrIdx : Nat := 0
+  addrTakenFns : Std.HashSet String := {}
+
+private abbrev PackM := StateT PackRelocState (Except String)
+
+private def stripOuterParensStr (s : String) : String := Id.run do
+  let mut cur := s.trimAscii.toString
+  while cur.startsWith "(" && cur.endsWith ")" do
+    let cs := cur.toList.toArray
+    let mut depth : Nat := 0
+    let mut wrapsAll := true
+    for i in [:cs.size] do
+      let c := cs[i]!
+      if c == '(' then depth := depth + 1
+      else if c == ')' then
+        depth := depth - 1
+        if depth == 0 && i + 1 < cs.size then
+          wrapsAll := false
+          break
+    if !wrapsAll then break
+    cur := ((cur.drop 1).dropEnd 1).toString.trimAscii.toString
+  return cur
+
+private def stripLeadingSimpleCast (s : String) : String :=
+  let t := s.trimAscii.toString
+  if !t.startsWith "(" then t
+  else Id.run do
+    let cs := t.toList.toArray
+    let mut depth : Nat := 0
+    let mut closeIdx : Option Nat := none
+    for i in [:cs.size] do
+      if cs[i]! == '(' then depth := depth + 1
+      else if cs[i]! == ')' then
+        depth := depth - 1
+        if depth == 0 then closeIdx := some i; break
+    match closeIdx with
+    | some ci =>
+      let rest := (sliceChars cs (ci + 1) cs.size).trimAscii.toString
+      if rest.isEmpty then t else rest
+    | none => t
 
 private def replaceScopeOp (s : String) : String :=
   String.intercalate "__" (s.splitOn "::")
+
+private def resolveFnPtrTargetStr (ctx : ConstEvalCtx) (retTy : C0Type) (paramTys : List C0Type)
+    (valStr : String) : Except String (Option String) := do
+  let t0 := stripOuterParensStr (stripLeadingSimpleCast valStr)
+  if t0 == "0" || t0 == "nullptr" || t0 == "NULL" || t0 == "0U" || t0 == "0u" ||
+      t0 == "0ULL" || t0 == "0ull" then
+    return none
+  let t1 :=
+    if t0.startsWith "&" then stripOuterParensStr (t0.drop 1).toString
+    else t0
+  let sym := replaceScopeOp t1
+  let some (fnRet, fnParams) := ctx.fns.get? sym
+    | throw s!"unknown function '{sym}' in static const struct function-pointer initializer"
+  let expRet ← resolveType ctx.layout retTy
+  let gotRet ← resolveType ctx.layout fnRet
+  let expPs ← paramTys.mapM (resolveType ctx.layout)
+  let gotPs ← fnParams.mapM (resolveType ctx.layout)
+  if gotRet != expRet || gotPs != expPs then
+    throw s!"function '{sym}' signature mismatch in static const struct initializer"
+  return some sym
+
+private def splitSymAddendStr (s : String) : String × Option (Int × String) := Id.run do
+  let cs := s.toList.toArray
+  let mut depth : Nat := 0
+  for i in [:cs.size] do
+    let c := cs[i]!
+    if c == '(' || c == '[' then depth := depth + 1
+    else if c == ')' || c == ']' then if depth > 0 then depth := depth - 1
+    else if depth == 0 && (c == '+' || c == '-') && i > 0 then
+      let lhs := (sliceChars cs 0 i).trimAscii.toString
+      let rhs := (sliceChars cs (i + 1) cs.size).trimAscii.toString
+      if !lhs.isEmpty && !rhs.isEmpty then
+        return (lhs, some (if c == '+' then 1 else -1, rhs))
+  return (s, none)
+
+private def splitSymIndexStr (s : String) : String × Option String := Id.run do
+  let cs := s.toList.toArray
+  if cs.isEmpty || cs[cs.size - 1]! != ']' then
+    return (s, none)
+  let mut depth : Nat := 0
+  let mut openIdx : Option Nat := none
+  for i in [:cs.size] do
+    let idx := cs.size - 1 - i
+    let c := cs[idx]!
+    if c == ']' then depth := depth + 1
+    else if c == '[' then
+      depth := depth - 1
+      if depth == 0 then
+        openIdx := some idx
+        break
+  match openIdx with
+  | some oi =>
+    let lhs := (sliceChars cs 0 oi).trimAscii.toString
+    let inner := (sliceChars cs (oi + 1) (cs.size - 1)).trimAscii.toString
+    if !lhs.isEmpty && !inner.isEmpty then (lhs, some inner) else (s, none)
+  | none => (s, none)
 
 private def evalCppConstExprStr (ctx : ConstEvalCtx) (exprStr : String) : Except String Int := do
   let trimmed := exprStr.trimAscii.toString
@@ -1279,33 +1389,98 @@ private def writeBitfieldLE (buf : Array UInt8) (unitOff unitBytes localBit widt
 
 mutual
   private partial def packFieldValue (ctx : ConstEvalCtx) (buf : Array UInt8) (baseOff : Nat)
-      (loc : FieldLoc) (valStr : String) : Except String (Array UInt8) := do
+      (loc : FieldLoc) (valStr : String) : PackM (Array UInt8) := do
     match loc with
     | .regular fOff fty _ =>
       packTypeValue ctx buf (baseOff + fOff) fty valStr
     | .bitfield unitOff unitBytes localBit width declTy =>
-      let v ← evalCppConstExprStr ctx valStr
-      let rDeclTy ← resolveType ctx.layout declTy
+      let v ← MonadExcept.ofExcept (evalCppConstExprStr ctx valStr)
+      let rDeclTy ← MonadExcept.ofExcept (resolveType ctx.layout declTy)
       let normV := if rDeclTy == .bool then (if v == 0 then 0 else 1) else v
       pure (writeBitfieldLE buf (baseOff + unitOff) unitBytes localBit width normV)
 
   private partial def packTypeValue (ctx : ConstEvalCtx) (buf : Array UInt8) (off : Nat)
-      (ty : C0Type) (valStr : String) : Except String (Array UInt8) := do
-    let rty ← resolveType ctx.layout ty
+      (ty : C0Type) (valStr : String) : PackM (Array UInt8) := do
+    let rty ← MonadExcept.ofExcept (resolveType ctx.layout ty)
     let trimmed := valStr.trimAscii.toString
     match rty with
     | .bool =>
-      let v ← evalCppConstExprStr ctx trimmed
-      writeBytesLE buf off 8 (if v == 0 then 0 else 1)
+      let v ← MonadExcept.ofExcept (evalCppConstExprStr ctx trimmed)
+      MonadExcept.ofExcept (writeBytesLE buf off 8 (if v == 0 then 0 else 1))
     | .int _ bits =>
-      let v ← evalCppConstExprStr ctx trimmed
-      writeBytesLE buf off bits v
+      let v ← MonadExcept.ofExcept (evalCppConstExprStr ctx trimmed)
+      MonadExcept.ofExcept (writeBytesLE buf off bits v)
+    | .fnPtr retTy paramTys =>
+      if !ctx.realFnPtr then
+        throw "function-pointer field in static const struct requires real_fnptr := true"
+      match ← MonadExcept.ofExcept (resolveFnPtrTargetStr ctx retTy paramTys trimmed) with
+      | none => pure buf
+      | some fnSym =>
+        modify fun st => {
+          st with
+          relocs := st.relocs.push { off, sym := fnSym, isCode := true, addend := 0 }
+          addrTakenFns := st.addrTakenFns.insert fnSym
+        }
+        pure buf
+    | .ptr elemTy =>
+      if !ctx.realFnPtr then
+        throw "pointer field in static const struct requires real_fnptr := true"
+      let t0 := stripOuterParensStr (stripLeadingSimpleCast trimmed)
+      if t0 == "0" || t0 == "nullptr" || t0 == "NULL" || t0 == "0U" || t0 == "0u" ||
+          t0 == "0ULL" || t0 == "0ull" then
+        return buf
+      if t0.startsWith "\"" then
+        let bytes ← MonadExcept.ofExcept (parseAdjStringBytes t0)
+        let st ← get
+        let strSym ← match st.strMap.get? bytes with
+          | some s => pure s
+          | none =>
+            let s := s!"{ctx.strSymPrefix}_fstr_{st.nextStrIdx}"
+            set {
+              st with
+              extraStrs := st.extraStrs.push (s, bytes)
+              strMap := st.strMap.insert bytes s
+              nextStrIdx := st.nextStrIdx + 1
+            }
+            pure s
+        modify fun s =>
+          { s with relocs := s.relocs.push { off, sym := strSym, isCode := false } }
+        return buf
+      let (basePart, addPart?) := splitSymAddendStr t0
+      let base1 :=
+        if basePart.startsWith "&" then stripOuterParensStr (basePart.drop 1).toString
+        else stripOuterParensStr basePart
+      let (baseRaw, idxPart?) := splitSymIndexStr base1
+      let baseSym := replaceScopeOp (stripOuterParensStr baseRaw)
+      let some (roSym, elemStep) := ctx.roSyms.get? baseSym
+        | throw s!"unsupported pointer initializer '{trimmed}' in static const struct"
+      let idxBytes : Int ← match idxPart? with
+        | none => pure 0
+        | some idxExpr =>
+          let n ← MonadExcept.ofExcept (evalCppConstExprStr ctx idxExpr)
+          pure (n * Int.ofNat elemStep)
+      let addBytes : Int ← match addPart? with
+        | none => pure idxBytes
+        | some (sgn, rhs) =>
+          let n ← MonadExcept.ofExcept (evalCppConstExprStr ctx rhs)
+          let step ← match resolveType ctx.layout elemTy with
+            | .ok .void => pure 1
+            | .ok rt =>
+              match typeSizeAlign ctx.layout rt with
+              | .ok (sz, _) => pure (max 1 sz)
+              | .error _ => pure elemStep
+            | .error _ => pure elemStep
+          pure (idxBytes + sgn * n * Int.ofNat step)
+      let rel : RoRelocEntry :=
+        { off, sym := roSym, isCode := false, addend := Int64.ofInt addBytes }
+      modify fun s => { s with relocs := s.relocs.push rel }
+      pure buf
     | .array elem (some len) =>
-      let relem ← resolveType ctx.layout elem
+      let relem ← MonadExcept.ofExcept (resolveType ctx.layout elem)
       if trimmed.startsWith "\"" then
         match relem with
         | .int _ 8 =>
-          let bytes ← parseAdjStringBytes trimmed
+          let bytes ← MonadExcept.ofExcept (parseAdjStringBytes trimmed)
           if bytes.length + 1 > len then
             throw (s!"string literal ({bytes.length + 1} bytes incl. NUL) " ++
               s!"exceeds fixed array length {len}")
@@ -1315,11 +1490,11 @@ mutual
           pure out
         | _ => throw "string literal initializer requires 8-bit char/u8/i8 array"
       else
-        let inner ← stripOuterBraces trimmed
+        let inner ← MonadExcept.ofExcept (stripOuterBraces trimmed)
         let items := splitTopLevelCsv inner
         if items.length > len then
           throw s!"excess elements ({items.length} > {len}) in array initializer"
-        let (elemSz, _) ← typeSizeAlign ctx.layout relem
+        let (elemSz, _) ← MonadExcept.ofExcept (typeSizeAlign ctx.layout relem)
         let mut out := buf
         for idx in [:items.length] do
           out ← packTypeValue ctx out (off + idx * elemSz) relem items[idx]!
@@ -1330,9 +1505,9 @@ mutual
       throw s!"unsupported field type {repr other} in static const struct initializer"
 
   private partial def packAggregateValue (ctx : ConstEvalCtx) (buf : Array UInt8) (off : Nat)
-      (aggTy : C0Type) (initStr : String) : Except String (Array UInt8) := do
-    let lay ← getAggregateLayout ctx.layout aggTy
-    let inner ← stripOuterBraces initStr
+      (aggTy : C0Type) (initStr : String) : PackM (Array UInt8) := do
+    let lay ← MonadExcept.ofExcept (getAggregateLayout ctx.layout aggTy)
+    let inner ← MonadExcept.ofExcept (stripOuterBraces initStr)
     let items := splitTopLevelCsv inner
     if items.isEmpty then
       return buf
@@ -1344,7 +1519,7 @@ mutual
       for it in items do
         let some (fld, rhs) := splitDesignatedField? it
           | throw s!"cannot mix positional and designated initializers in '{initStr}'"
-        let loc ← lookupField ctx.layout aggTy fld
+        let loc ← MonadExcept.ofExcept (lookupField ctx.layout aggTy fld)
         out ← packFieldValue ctx out off loc rhs
     else
       if items.length > lay.fields.length then
@@ -1377,12 +1552,15 @@ private def resolveStructCandType (layout : LayoutEnv) (cand : StructConstCand) 
   | .error _ => throw s!"unknown struct type '{nm}' in static const declaration"
 
 private def collectC0ConstsAndNames (tu : TranslationUnit) :
-    Std.HashMap String Int × Std.HashSet String × Std.HashSet String × Std.HashSet String :=
+    Std.HashMap String Int × Std.HashSet String × Std.HashSet String × Std.HashSet String ×
+      Std.HashMap String (C0Type × List C0Type) × Std.HashMap String (String × Nat) :=
   Id.run do
     let mut consts : Std.HashMap String Int := {}
     let mut typedefs : Std.HashSet String := {}
     let mut structs : Std.HashSet String := {}
     let mut unions : Std.HashSet String := {}
+    let mut fns : Std.HashMap String (C0Type × List C0Type) := {}
+    let mut roSyms : Std.HashMap String (String × Nat) := {}
     for d in tu.decls do
       match d with
       | .enumConsts items =>
@@ -1391,17 +1569,32 @@ private def collectC0ConstsAndNames (tu : TranslationUnit) :
       | .structDef sd =>
         if sd.isUnion then unions := unions.insert sd.name
         else structs := structs.insert sd.name
+      | .fnDef fd =>
+        fns := fns.insert fd.name (fd.retTy, fd.params.map (·.1))
+      | .fnDecl sig =>
+        if !fns.contains sig.name then
+          fns := fns.insert sig.name (sig.retTy, sig.params.map (·.1))
+      | .constTable td =>
+        roSyms := roSyms.insert td.name (td.name, 1)
       | _ => pure ()
-    return (consts, typedefs, structs, unions)
+    return (consts, typedefs, structs, unions, fns, roSyms)
+
+private structure StructPreprocessOut where
+  src : String
+  alignOverrides : Std.HashMap String Nat := {}
+  relocOverrides : Std.HashMap String (List RodataItem) := {}
+  extraStrRodata : List (String × List UInt8) := []
+  addrTakenFns : Std.HashSet String := {}
 
 private def preprocessStructConsts (src : String) (hdrMap : Std.HashMap String String)
-    (stripStrings : String → Except String String) :
-    Except String (String × Std.HashMap String Nat) := do
+    (stripStrings : String → Except String String)
+    (realFnPtr : Bool := false) (strSymPrefix : String := "__cpp0_ro") :
+    Except String StructPreprocessOut := do
   let cs := src.toList.toArray
   let toks := scanRawToks cs
   let cands := findStructConstDecls cs toks
   if cands.isEmpty then
-    return (src, {})
+    return { src }
   let mut probeDeclEdits : Array TextEdit := #[]
   let mut candRefMap : Std.HashMap String (StructConstCand × String × String) := {}
   for c in cands do
@@ -1419,24 +1612,36 @@ private def preprocessStructConsts (src : String) (hdrMap : Std.HashMap String S
   let probeRefEdits := collectCandRefEdits toks candRefMap true
   let probeSrcRaw := applyTextEdits src (probeDeclEdits ++ probeRefEdits)
   let probeSrc ← stripStrings probeSrcRaw
-  let probeTu ← compileCpp0ToC0 probeSrc hdrMap
+  let probeTu ← compileCpp0ToC0 probeSrc hdrMap (realFnPtr := realFnPtr)
   let probeLayout ← C0.buildLayoutEnv probeTu (allowRodata := true)
   let encProbe ← encodeScopeOp probeSrc
   let lexOut ← C0.tokenizeWithMacros encProbe hdrMap
-  let (consts, typedefs, structs, unions) := collectC0ConstsAndNames probeTu
+  let (consts, typedefs, structs, unions, fns, roSyms0) := collectC0ConstsAndNames probeTu
+  let mut roSyms := roSyms0
+  for c in cands do
+    let sym := c.varName ++ "__ro_bytes"
+    if let .ok (some aggTy) := resolveStructCandType probeLayout c then
+      let sz := match getAggregateLayout probeLayout aggTy with
+        | .ok lay => max 1 lay.size
+        | .error _ => 1
+      roSyms := roSyms.insert c.varName (sym, sz)
   let ctx : ConstEvalCtx := {
     layout := probeLayout, consts, macros := lexOut.macros,
-    funcMacros := lexOut.funcMacros, typedefs, structs, unions
+    funcMacros := lexOut.funcMacros, typedefs, structs, unions,
+    fns, roSyms, realFnPtr, strSymPrefix
   }
   let mut finalDeclEdits : Array TextEdit := #[]
   let mut finalRefMap : Std.HashMap String (StructConstCand × String × String) := {}
   let mut alignOverrides : Std.HashMap String Nat := {}
+  let mut relocOverrides : Std.HashMap String (List RodataItem) := {}
+  let mut packSt : PackRelocState := {}
   for c in cands do
     let some aggTy ← resolveStructCandType probeLayout c | continue
     let lay ← getAggregateLayout probeLayout aggTy
     if lay.size == 0 then
       throw s!"zero-sized struct in static const '{c.varName}'"
-    let totalBa ←
+    packSt := { packSt with relocs := #[] }
+    let (totalBa, stAfter) ←
       if c.isArray then
         let inner ← stripOuterBraces c.initText
         let rows := splitTopLevelCsv inner
@@ -1450,13 +1655,18 @@ private def preprocessStructConsts (src : String) (hdrMap : Std.HashMap String S
           | none =>
             if rows.isEmpty then throw s!"static const '{c.varName}[]' cannot be empty"
             pure rows.length
-        let mut buf := Array.replicate (count * lay.size) (0 : UInt8)
-        for idx in [:rows.length] do
-          buf ← packAggregateValue ctx buf (idx * lay.size) aggTy rows[idx]!
-        pure (ByteArray.mk buf)
+        let runArr : PackM ByteArray := do
+          let mut buf := Array.replicate (count * lay.size) (0 : UInt8)
+          for idx in [:rows.length] do
+            buf ← packAggregateValue ctx buf (idx * lay.size) aggTy rows[idx]!
+          pure (ByteArray.mk buf)
+        runArr.run packSt
       else
-        let buf ← packAggregateValue ctx (Array.replicate lay.size (0 : UInt8)) 0 aggTy c.initText
-        pure (ByteArray.mk buf)
+        let runOne : PackM ByteArray := do
+          let buf ← packAggregateValue ctx (Array.replicate lay.size (0 : UInt8)) 0 aggTy c.initText
+          pure (ByteArray.mk buf)
+        runOne.run packSt
+    packSt := stAfter
     let sym := c.varName ++ "__ro_bytes"
     let cty := c.cTypeStr
     let declRepl := s!"static const u8 {sym}[{totalBa.size}] = {formatByteArrayInit totalBa};"
@@ -1468,11 +1678,20 @@ private def preprocessStructConsts (src : String) (hdrMap : Std.HashMap String S
     }
     finalRefMap := finalRefMap.insert c.varName (c, s!"({totalBa.size}ULL)", refRepl)
     alignOverrides := alignOverrides.insert sym (max 1 lay.align)
+    if !packSt.relocs.isEmpty then
+      let items ← bytesAndRelocsToItems totalBa packSt.relocs.toList
+      relocOverrides := relocOverrides.insert sym items
   if finalDeclEdits.isEmpty then
-    return (src, {})
+    return { src }
   let finalRefEdits := collectCandRefEdits toks finalRefMap false
   let finalSrc := applyTextEdits src (finalDeclEdits ++ finalRefEdits)
-  return (finalSrc, alignOverrides)
+  return {
+    src := finalSrc
+    alignOverrides
+    relocOverrides
+    extraStrRodata := packSt.extraStrs.toList
+    addrTakenFns := packSt.addrTakenFns
+  }
 
 /-! ## 3. Pass A: Expression-Position String Literal Interning -/
 
@@ -1636,13 +1855,22 @@ private def preprocessStringLiterals (src : String) (startIdx : Nat := 0)
 /-- Preprocess C++0 source for first-class `.rodata`: lowers top-level `static const <StructTy>`
 singletons/tables (Pass B) and interns expression-position string literals (Pass A). -/
 def preprocessCpp0Rodata (src : String) (hdrMap : Std.HashMap String String := {})
-    (startStrIdx : Nat := 0) (strSymPrefix : String := "__cpp0_ro") :
+    (startStrIdx : Nat := 0) (strSymPrefix : String := "__cpp0_ro")
+    (realFnPtr : Bool := false) :
     Except String RodataPreprocessResult := do
-  let (afterStructs, alignOverrides) ← preprocessStructConsts src hdrMap
+  let stOut ← preprocessStructConsts src hdrMap
     (fun s => do let (s', _) ← preprocessStringLiterals s 0 strSymPrefix; pure s')
+    realFnPtr strSymPrefix
   let (afterStrings, internedStrings) ←
-    preprocessStringLiterals afterStructs startStrIdx strSymPrefix
-  pure { src := afterStrings, internedStrings, alignOverrides }
+    preprocessStringLiterals stOut.src startStrIdx strSymPrefix
+  pure {
+    src := afterStrings
+    internedStrings
+    alignOverrides := stOut.alignOverrides
+    relocOverrides := stOut.relocOverrides
+    extraStrRodata := stOut.extraStrRodata
+    addrTakenFns := stOut.addrTakenFns
+  }
 
 end LeanQbe.T.Frontend.C0.Cpp
 
@@ -1676,7 +1904,8 @@ private meta def elabRodataCppCmd (src : String) : CommandElabM Unit := do
     throwError "cpp0_rodata!: generated code failed to parse: {err}\n{src}"
 
 private meta def elabAlignedConstTableDecl (ns : Name) (tbl : ResolvedConstTable)
-    (align : Nat) (forceExpose : Bool) : CommandElabM Unit := do
+    (align : Nat) (forceExpose : Bool)
+    (itemsOverride? : Option (List RodataItem) := none) : CommandElabM Unit := do
   let tblName := tbl.name
   let valsName := ns ++ Name.mkSimple (tblName ++ "_vals")
   let len := tbl.vals.length
@@ -1701,15 +1930,29 @@ private meta def elabAlignedConstTableDecl (ns : Name) (tbl : ResolvedConstTable
   let bs := tbl.vals.foldl (fun acc v =>
     (List.range eb).foldl (fun bAcc k =>
       bAcc.push (UInt8.ofNat ((v >>> (8 * k)) &&& 0xFF))) acc) ByteArray.empty
-  let rd : RodataDef := RodataDef.ofBytes tblName bs (max 1 align) false
+  let rd : RodataDef := match itemsOverride? with
+    | some items => { name := tblName, align := max 1 align, items, isGlobal := false }
+    | none => RodataDef.ofBytes tblName bs (max 1 align) false
   let rdName := ns ++ Name.mkSimple (tblName ++ "_rodata")
   liftCoreM <| addExposedDecl rdName (Lean.mkConst ``LeanQbe.T.RodataDef)
     (rodataDefToExpr rd) forceExpose
 
-private meta def elabCpp0RodataLModPrelude (tu : TranslationUnit)
-    (alignOverrides : Std.HashMap String Nat) (exits : List Sym := [])
-    (forceExpose pruneInline flattenElseIf balancedSwitch cyclic : Bool := false) :
+private meta def elabCpp0RodataLModPrelude (tu0 : TranslationUnit)
+    (preRes : RodataPreprocessResult) (exits : List Sym := [])
+    (forceExpose pruneInline flattenElseIf balancedSwitch cyclic : Bool := false)
+    (realFnPtr : Bool := false) :
     CommandElabM LModule := do
+  let tu : TranslationUnit :=
+    if preRes.addrTakenFns.isEmpty then tu0
+    else
+      {
+        tu0 with
+        decls := tu0.decls.map fun
+          | .fnDef fd =>
+            if preRes.addrTakenFns.contains fd.name then .fnDef { fd with isInline := false }
+            else .fnDef fd
+          | d => d
+      }
   let layout ← match buildLayoutEnv tu (allowRodata := true) with
     | .ok e => pure e
     | .error err => throwError err
@@ -1723,14 +1966,20 @@ private meta def elabCpp0RodataLModPrelude (tu : TranslationUnit)
     | .error err => throwError err
   let lmod1 : LModule := if exits.isEmpty then lmod0 else
     { lmod0 with fns := lmod0.fns.map fun f => { f with body := promoteExitCalls exits f.body } }
-  let rodata' := lmod1.rodata.map fun rd =>
-    match alignOverrides.get? rd.name with
-    | some al => { rd with align := al }
-    | none => rd
+  let extraRds : List RodataDef := preRes.extraStrRodata.map fun (sym, raw) =>
+    RodataDef.ofBytes sym (ByteArray.mk (raw ++ [0]).toArray) 1 false
+  let rodataBase := lmod1.rodata.map fun rd =>
+    let rd1 := match preRes.alignOverrides.get? rd.name with
+      | some al => { rd with align := al }
+      | none => rd
+    match preRes.relocOverrides.get? rd.name with
+    | some items => { rd1 with items }
+    | none => rd1
+  let rodata' := extraRds ++ rodataBase
   for rd in rodata' do
     if !rd.alignOk then
       throwError "cpp0_rodata!: invalid alignment {rd.align} for '.rodata' symbol '{rd.name}'"
-    if !rd.isPic then
+    if !rd.isPic && !realFnPtr then
       throwError "cpp0_rodata!: non-PIC '.rodata' symbol '{rd.name}'"
   let lmod : LModule := { lmod1 with rodata := rodata' }
   if cyclic then
@@ -1740,10 +1989,18 @@ private meta def elabCpp0RodataLModPrelude (tu : TranslationUnit)
   let env ← getEnv
   let ns ← getCurrNamespace
   let hasWp := env.contains `LeanQbe.T.wp_join_group
+  for rd in extraRds do
+    let rdName := ns ++ Name.mkSimple (rd.name ++ "_rodata")
+    liftCoreM <| addExposedDecl rdName (Lean.mkConst ``LeanQbe.T.RodataDef)
+      (rodataDefToExpr rd) forceExpose
   for tbl in tblList do
-    match alignOverrides.get? tbl.name with
-    | some al => elabAlignedConstTableDecl ns tbl al forceExpose
-    | none => elabConstTableDecls ns tbl forceExpose hasWp (asRodata := true)
+    let itemsOv? := preRes.relocOverrides.get? tbl.name
+    match preRes.alignOverrides.get? tbl.name with
+    | some al => elabAlignedConstTableDecl ns tbl al forceExpose itemsOv?
+    | none =>
+      match itemsOv? with
+      | some _ => elabAlignedConstTableDecl ns tbl 8 forceExpose itemsOv?
+      | none => elabConstTableDecls ns tbl forceExpose hasWp (asRodata := true)
   for ct in lmod.callTables do
     let ctName := ns ++ Name.mkSimple ct.name
     let ctVal := mkApp2 (Lean.mkConst ``LeanQbe.T.CallTable.mk)
@@ -1760,8 +2017,13 @@ private meta def elabRodataModuleExtras (pfx : Name) (lmod : LModule)
   elabRodataCppCmd <|
     s!"theorem {pfxStr}_rodata_wf : {pfxStr}_module.rodataWf :=\n" ++
     "  LeanQbe.T.Module.rodataWf_of_checkRodataWf (by decide)"
-  elabRodataCppCmd <|
-    s!"theorem {pfxStr}_rodata_pic : {pfxStr}_module.rodataIsPic = true := by decide"
+  if lmod.rodata.all (·.isPic) then
+    elabRodataCppCmd <|
+      s!"theorem {pfxStr}_rodata_pic : {pfxStr}_module.rodataIsPic = true := by decide"
+  else
+    elabRodataCppCmd <|
+      s!"theorem {pfxStr}_rodata_hasRelocs :\n" ++
+      s!"    {pfxStr}_module.rodata.any LeanQbe.T.RodataDef.hasRelocs = true := by decide"
   for rd in lmod.rodata do
     elabRodataCppCmd <|
       s!"theorem {rd.name}_rodata_alignOk : {rd.name}_rodata.alignOk = true := by decide"
@@ -1802,9 +2064,9 @@ meta def elabCpp0RodataTU (modPrefix? : Option Name) (tu : TranslationUnit)
     (forceExpose : Bool := false) (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) : CommandElabM Unit := do
-  let lmod ← elabCpp0RodataLModPrelude tu preRes.alignOverrides exits forceExpose
-    pruneInline flattenElseIf balancedSwitch cyclic
+    (cyclic : Bool := false) (realFnPtr : Bool := false) : CommandElabM Unit := do
+  let lmod ← elabCpp0RodataLModPrelude tu preRes exits forceExpose
+    pruneInline flattenElseIf balancedSwitch cyclic realFnPtr
   let env ← getEnv
   let ns ← getCurrNamespace
   if emitWf && !env.contains ``C0.c0_wf_of_denote then
@@ -1876,7 +2138,8 @@ private meta def hex8OfUInt64 (h : UInt64) : String :=
     if d < 10 then Char.ofNat ('0'.toNat + d) else Char.ofNat ('a'.toNat + d - 10)
   String.ofList digits
 
-private meta def compilePreprocessedCpp0 (src : String) (modPrefix? : Option Name := none) :
+private meta def compilePreprocessedCpp0 (src : String) (modPrefix? : Option Name := none)
+    (realFnPtr : Bool := false) :
     CommandElabM (RodataPreprocessResult × TranslationUnit) := do
   let env ← getEnv
   let ns ← getCurrNamespace
@@ -1886,10 +2149,11 @@ private meta def compilePreprocessedCpp0 (src : String) (modPrefix? : Option Nam
     | some pfx => if ns.isAnonymous then pfx.toString else s!"{ns}_{pfx}"
     | none => if ns.isAnonymous then "anon" else ns.toString
   let strSymPrefix := s!"__cpp0_ro_{sanitizeSymTag scopeStr}_{hex8OfUInt64 (hash src)}"
-  let preRes ← match preprocessCpp0Rodata src hdrMap startIdx strSymPrefix with
+  let preRes ← match preprocessCpp0Rodata src hdrMap startIdx strSymPrefix
+      (realFnPtr := realFnPtr) with
     | .ok r => pure r
     | .error err => throwError "cpp0_rodata!: {err}"
-  let tu ← match compileCpp0ToC0 preRes.src hdrMap with
+  let tu ← match compileCpp0ToC0 preRes.src hdrMap (realFnPtr := realFnPtr) with
     | .ok tu => pure tu
     | .error err => throwError err
   modifyEnv fun e => cpp0RodataStrIdxExt.modifyState e fun m =>
@@ -1903,10 +2167,10 @@ meta def elabCpp0RodataModule (modPrefix? : Option Name) (src : String)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) : CommandElabM Unit := do
-  let (preRes, tu) ← compilePreprocessedCpp0 src modPrefix?
+    (cyclic : Bool := false) (realFnPtr : Bool := false) : CommandElabM Unit := do
+  let (preRes, tu) ← compilePreprocessedCpp0 src modPrefix? (realFnPtr := realFnPtr)
   elabCpp0RodataTU modPrefix? tu preRes exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic
+    emitWf pruneInline flattenElseIf balancedSwitch cyclic (realFnPtr := realFnPtr)
 
 /-- Preprocess C++0 source, generate `c0_record_bytes!` views for structs, and elaborate
 `.rodata`-backed functions/module definitions in one shot. -/
@@ -1916,13 +2180,13 @@ meta def elabCpp0RodataAndRecordBytes (modPrefix? : Option Name)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) : CommandElabM Unit := do
-  let (preRes, tu) ← compilePreprocessedCpp0 src modPrefix?
+    (cyclic : Bool := false) (realFnPtr : Bool := false) : CommandElabM Unit := do
+  let (preRes, tu) ← compilePreprocessedCpp0 src modPrefix? (realFnPtr := realFnPtr)
   let structsSrc := emitC0StructsOnly tu
   elabC0RecordBytes filter? structsSrc
   emitCpp0RecordF64Markers tu filter?
   elabCpp0RodataTU modPrefix? tu preRes exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic
+    emitWf pruneInline flattenElseIf balancedSwitch cyclic (realFnPtr := realFnPtr)
 
 private meta def elabCpp0RodataCStr (cstrId : Syntax) (symOpt? : Option (TSyntax `str))
     (litStr : String) : CommandElabM Unit := do
@@ -1994,13 +2258,13 @@ elab_rules : command
     elabCpp0RodataModule (pfx.map (·.getId)) src.getString
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
-      (cyclic := cfg.cyclic)
+      (cyclic := cfg.cyclic) (realFnPtr := cfg.realFnPtr)
   | `(cpp0_rodata_decl! $[$opts:cpp0DeclOpts]? $[$pfx:ident]? $src:str) => do
     let cfg ← parseFullCpp0DeclOpts opts
     elabCpp0RodataModule (pfx.map (·.getId)) src.getString
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
-      (cyclic := cfg.cyclic)
+      (cyclic := cfg.cyclic) (realFnPtr := cfg.realFnPtr)
   | `(cpp0_rodata_and_record_bytes! $[$opts:cpp0DeclOpts]? $[$pfx:ident]?
         $[ [ $ss:ident,* ] ]? $src:str) => do
     let cfg ← parseFullCpp0DeclOpts opts
@@ -2008,7 +2272,7 @@ elab_rules : command
       (ss.map fun xs => xs.getElems.toList.map (·.getId.toString)) src.getString
       (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
       (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
-      (cyclic := cfg.cyclic)
+      (cyclic := cfg.cyclic) (realFnPtr := cfg.realFnPtr)
   | `(cpp0_rodata_cstr! $id:ident $[(sym := $sym?:str)]? $s:str) =>
     elabCpp0RodataCStr id sym? s.getString
   | `(cpp0_rodata_table! $tblId:ident : $sId:ident $[(sym := $sym?:str)]?

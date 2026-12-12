@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.Frontend.C0.BlobElab
 public import LeanQbe.T.Frontend.C0.CompileSound
+public import LeanQbe.T.Frontend.C0.ConstStructLower
 public import LeanQbe.T.Frontend.C0.ConstTableElab
 public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
 public import LeanQbe.T.Frontend.C0.Cpp.AstMap

@@ -563,6 +563,9 @@ inductive FlatStep : Type
   | store (t : Ty) (v : Arg K t) (a : Arg K i64)
   | call (f : Sym) (as bs : List Ty) (args : Tup (Arg K) as)
   | callTable (tbl : CallTable) (as bs : List Ty) (idx : Arg K i32) (args : Tup (Arg K) as)
+  | roAddr (sym : Sym)
+  | fnAddr (sym : Sym)
+  | callInd (fn : Arg K i64) (as bs : List Ty) (args : Tup (Arg K) as)
 
 def FlatStep.apply {rs : List Ty} (k : TFlat rs) : FlatStep → TFlat rs
   | .let_ op => .let_ op k
@@ -570,6 +573,9 @@ def FlatStep.apply {rs : List Ty} (k : TFlat rs) : FlatStep → TFlat rs
   | .store _ v a => .store v a k
   | .call f _ bs args => .call f bs args k
   | .callTable tbl _ bs idx args => .callTable tbl bs idx args k
+  | .roAddr sym => .roAddr sym k
+  | .fnAddr sym => .fnAddr sym k
+  | .callInd fn _ bs args => .callInd fn bs args k
 
 def decodeStep (cs : List Char) : FlatStep × List Char :=
   let (tag, cs1) := readNat cs
@@ -592,7 +598,7 @@ def decodeStep (cs : List Char) : FlatStep × List Char :=
     let (bs, cs4) := readTyList cs3
     let (args, cs5) := readArgs as cs4
     (.call f as bs args, cs5)
-  | _ =>
+  | 4 =>
     let (nm, cs2) := readSym cs1
     let (tgts, cs3) := readSymList cs2
     let (as, cs4) := readTyList cs3
@@ -600,6 +606,18 @@ def decodeStep (cs : List Char) : FlatStep × List Char :=
     let (idx, cs6) := readArg i32 cs5
     let (args, cs7) := readArgs as cs6
     (.callTable ⟨nm, tgts⟩ as bs idx args, cs7)
+  | 5 =>
+    let (sym, cs2) := readSym cs1
+    (.roAddr sym, cs2)
+  | 6 =>
+    let (sym, cs2) := readSym cs1
+    (.fnAddr sym, cs2)
+  | _ =>
+    let (as, cs2) := readTyList cs1
+    let (bs, cs3) := readTyList cs2
+    let (fn, cs4) := readArg i64 cs3
+    let (args, cs5) := readArgs as cs4
+    (.callInd fn as bs args, cs5)
 
 def decodeSteps : Nat → List FlatStep → List Char → List FlatStep × List Char
   | 0, acc, cs => (acc, cs)
@@ -777,6 +795,18 @@ private partial def lExprToTFlatExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Le
     if binder.ty != i64 then throw s!"lFnToTFlatExpr: roAddr binder {binder.id} must have type i64"
     let kE ← lExprToTFlatExpr (c.pushVar binder) rs rsE k
     pure <| mkApp3 (Lean.mkConst ``LeanQbe.T.TFlat.roAddr) rsE (mkStrLit sym) kE
+  | .fnAddr sym binder k => do
+    if binder.ty != i64 then throw s!"lFnToTFlatExpr: fnAddr binder {binder.id} must have type i64"
+    let kE ← lExprToTFlatExpr (c.pushVar binder) rs rsE k
+    pure <| mkApp3 (Lean.mkConst ``LeanQbe.T.TFlat.fnAddr) rsE (mkStrLit sym) kE
+  | .callInd as bs fp args binders k => do
+    let fpE ← flatArgToExpr c i64 fp
+    let asE := listLit tyConst (as.map tyToExpr)
+    let bsE := listLit tyConst (bs.map tyToExpr)
+    let argsE ← flatArgsToTupExpr c as args
+    let kE ← lExprToTFlatExpr (c.pushVars binders) rs rsE k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.callInd)
+      #[rsE, fpE, asE, bsE, argsE, kE]
   | .load t addr binder k => do
     let tE := tyToExpr t
     let addrE ← flatArgToExpr c i64 addr
@@ -985,7 +1015,7 @@ private def pushOpCode {sig rs : List Ty} (buf : String) : OpCode sig rs → Exc
 
 private partial def countLinearSteps (acc : Nat) : LExpr → Nat
   | .let_ _ _ k | .load _ _ _ k | .store _ _ _ k | .call _ _ _ _ _ k
-  | .callTable _ _ _ _ _ _ k =>
+  | .callTable _ _ _ _ _ _ k | .roAddr _ _ k | .fnAddr _ _ k | .callInd _ _ _ _ _ k =>
     countLinearSteps (acc + 1) k
   | _ => acc
 
@@ -1010,6 +1040,17 @@ private partial def encodeLinearSteps (c : FastTFlatCtx) (buf : String) :
     let b0 := pushSymList (pushSym (pushNat buf 4) tbl.name) tbl.targets
     let b1 := pushTyList (pushTyList b0 as) bs
     let b2 ← pushArg c b1 i32 idx
+    let b3 ← pushArgs c b2 as args
+    encodeLinearSteps (c.pushVars binders) b3 k
+  | .roAddr sym binder k => do
+    if binder.ty != i64 then throw s!"encodeLFnTFlat: roAddr binder {binder.id} must have type i64"
+    encodeLinearSteps (c.pushVar binder) (pushSym (pushNat buf 5) sym) k
+  | .fnAddr sym binder k => do
+    if binder.ty != i64 then throw s!"encodeLFnTFlat: fnAddr binder {binder.id} must have type i64"
+    encodeLinearSteps (c.pushVar binder) (pushSym (pushNat buf 6) sym) k
+  | .callInd as bs fp args binders k => do
+    let b1 := pushTyList (pushTyList (pushNat buf 7) as) bs
+    let b2 ← pushArg c b1 i64 fp
     let b3 ← pushArgs c b2 as args
     encodeLinearSteps (c.pushVars binders) b3 k
   | term => pure (c, buf, term)

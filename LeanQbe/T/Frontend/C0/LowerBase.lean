@@ -59,6 +59,8 @@ inductive LExpr : Type
   | callTable (tbl : CallTable) (as bs : List Ty) (idx : LArg) (args : List LArg)
       (binders : List LVar) (k : LExpr)
   | roAddr (sym : Sym) (binder : LVar) (k : LExpr)
+  | fnAddr (sym : Sym) (binder : LVar) (k : LExpr)
+  | callInd (as bs : List Ty) (fp : LArg) (args : List LArg) (binders : List LVar) (k : LExpr)
   | stackalloc (size align : Nat) (ptr : LVar) (doneLbl : Nat) (outs : List LVar)
       (body : LExpr) (k : LExpr)
 
@@ -113,6 +115,14 @@ def ResolvedConstTable.toRodataDef (tbl : ResolvedConstTable) (isGlobal : Bool :
       bAcc.push (UInt8.ofNat ((v >>> (8 * k)) &&& 0xFF))) acc) ByteArray.empty
   RodataDef.ofBytes tbl.name bs (max 1 eb) isGlobal
 
+/-- Resolved top-level `static const` struct / fn-ptr / relocatable array object lowered into
+`LModule.rodata` (`.rodata` or `.data.rel.ro`). -/
+structure ResolvedConstStruct : Type where
+  name : String
+  ty : C0Type
+  rodata : RodataDef
+  deriving Inhabited
+
 /-- Resolved top-level `call_table` signature and target list for C0 lowering. -/
 structure ResolvedCallTable : Type where
   tbl : CallTable
@@ -150,8 +160,10 @@ structure LowerCtx : Type where
   externs : Std.HashMap String FnSig
   enums : Std.HashMap String Int := {}
   constTables : Std.HashMap String ResolvedConstTable := {}
+  constStructs : Std.HashMap String ResolvedConstStruct := {}
   rodataTables : Bool := false
   callTables : Std.HashMap String ResolvedCallTable := {}
+  exits : List Sym := []
   inlineStack : List String := []
   assertAsCheck : Bool := false
   flattenElseIf : Bool := false
@@ -275,7 +287,7 @@ def lowerScalarTy (env : LayoutEnv) (ty : C0Type) : Except String Ty := do
   | .f64 => pure f64
   | .v4f64 => pure (Ty.vec 2 f64)
   | .v8f64 => pure (Ty.vec 3 f64)
-  | .ptr _ => pure i64
+  | .ptr _ | .fnPtr _ _ => pure i64
   | .structRef _ | .unionRef _ | .anonAggregate _ _ =>
     let lay ← getAggregateLayout env ty
     if lay.size == 1 || lay.size == 2 || lay.size == 4 || lay.size == 8 then
@@ -291,7 +303,7 @@ private partial def checkIntOnlyFields16B (env : LayoutEnv)
     | .regular _ fty _ =>
       let rf ← resolveType env fty
       match rf with
-      | .bool | .int _ _ | .ptr _ => pure ()
+      | .bool | .int _ _ | .ptr _ | .fnPtr _ _ => pure ()
       | .structRef _ | .anonAggregate false _ =>
         let subLay ← getAggregateLayout env rf
         if !(← checkIntOnlyFields16B env subLay.fields (fuel - 1)) then
@@ -384,6 +396,11 @@ def emitRoAddr (sym : Sym) (nm : String := "ro") (k : LArg → LowerM LExpr) : L
   let b ← freshLVar nm i64
   let rest ← k (.var b.id i64)
   pure (.roAddr sym b rest)
+
+def emitFnAddr (sym : Sym) (nm : String := "fp") (k : LArg → LowerM LExpr) : LowerM LExpr := do
+  let b ← freshLVar nm i64
+  let rest ← k (.var b.id i64)
+  pure (.fnAddr sym b rest)
 
 def emitLoad (t : Ty) (addr : LArg) (nm : String := "ld")
     (k : LArg → LowerM LExpr) : LowerM LExpr := do
@@ -496,15 +513,18 @@ def convertVal (env : LayoutEnv) (srcTy dstTy : C0Type) (a : LArg)
   let dst ← MonadExcept.ofExcept (resolveType env dstTy)
   if src == dst then return ← k a
   match src, dst with
-  | .ptr _, .ptr _ | .ptr _, .int _ 64 | .int _ 64, .ptr _ => k a
-  | .ptr _, .bool => emitOp1 .bool [i64, i64] (.cmp .ne i64) [a, .imm i64 0#64] "ptr_b" k
-  | .ptr _, .int _ n =>
+  | .ptr _, .ptr _ | .ptr _, .fnPtr _ _ | .fnPtr _ _, .ptr _ | .fnPtr _ _, .fnPtr _ _
+  | .ptr _, .int _ 64 | .int _ 64, .ptr _
+  | .fnPtr _ _, .int _ 64 | .int _ 64, .fnPtr _ _ => k a
+  | .ptr _, .bool | .fnPtr _ _, .bool =>
+    emitOp1 .bool [i64, i64] (.cmp .ne i64) [a, .imm i64 0#64] "ptr_b" k
+  | .ptr _, .int _ n | .fnPtr _ _, .int _ n =>
     if n < 64 then emitOp1 (.bits n) [i64] (.trunc 64 n) [a] "ptr_tr" k else k a
-  | .int s m, .ptr _ =>
+  | .int s m, .ptr _ | .int s m, .fnPtr _ _ =>
     if m == 64 then k a
     else if s then emitOp1 i64 [.bits m] (.sext m 64) [a] "sx_p" k
     else emitOp1 i64 [.bits m] (.zext m 64) [a] "zx_p" k
-  | .bool, .ptr _ => emitOp1 i64 [.bool] (.ofBool 64) [a] "b_p" k
+  | .bool, .ptr _ | .bool, .fnPtr _ _ => emitOp1 i64 [.bool] (.ofBool 64) [a] "b_p" k
   | .bool, .int _ n => emitOp1 (.bits n) [.bool] (.ofBool n) [a] "b_i" k
   | .int _ m, .bool =>
     emitOp1 .bool [.bits m, .bits m] (.cmp .ne (.bits m)) [a, .imm (.bits m) (0#m)] "i_b" k
@@ -594,6 +614,10 @@ def extractBitsFromWord (env : LayoutEnv) (wordVal : LArg) (wordBits bitOff widt
 
 def inferTy (ctx : LowerCtx) (env : LocalEnv) (e : Expr)
     (decayArray : Bool := true) (forSizeof : Bool := false) : Except String C0Type :=
+  let isFnSym (nm : String) : Bool :=
+    (lookupEnv? env nm).isNone && !ctx.callTables.contains nm &&
+      !ctx.constTables.contains nm && !ctx.constStructs.contains nm &&
+      !ctx.enums.contains nm && (ctx.fns.contains nm || ctx.externs.contains nm)
   let lookupVar (nm : String) : Except String C0Type :=
     match lookupEnv? env nm with
     | some { val := .scalar t _, .. } | some { val := .mem t _, .. }
@@ -602,21 +626,36 @@ def inferTy (ctx : LowerCtx) (env : LocalEnv) (e : Expr)
     | none =>
       if ctx.callTables.contains nm then
         throw s!"call_table '{nm}' cannot be used as a scalar value"
-      else
-        match ctx.constTables.get? nm with
-        | some tbl => pure (.array tbl.elemTy (some tbl.vals.length))
-        | none =>
-          match ctx.enums.get? nm with
-          | some v => pure (intLitType v .none true)
-          | none => throw s!"unbound local '{nm}'"
-  let lookupFnRet (fn : String) : Except String C0Type :=
+      else if let some tbl := ctx.constTables.get? nm then
+        pure (.array tbl.elemTy (some tbl.vals.length))
+      else if let some cs := ctx.constStructs.get? nm then
+        pure cs.ty
+      else if let some v := ctx.enums.get? nm then
+        pure (intLitType v .none true)
+      else if let some fd := ctx.fns.get? nm then
+        pure (.fnPtr fd.retTy (fd.params.map (·.1)))
+      else if let some sg := ctx.externs.get? nm then
+        pure (.fnPtr sg.retTy (sg.params.map (·.1)))
+      else throw s!"unbound local '{nm}'"
+  let lookupFnRet (fn : String) : Except String C0Type := do
     if let some tblNm := parseCallTableCallee? fn then
       if let some ct := ctx.callTables.get? tblNm then pure ct.retTy
       else throw s!"unknown call_table '{tblNm}'"
+    else if let some ent := lookupEnv? env fn then
+      let vty ← match ent.val with
+        | .scalar t _ | .mem t _ | .pair16 t _ _ => pure t
+        | .tup _ => throw s!"tuple variable '{fn}' cannot be called"
+      match ← resolveType ctx.layout vty with
+      | .fnPtr ret _ => pure ret
+      | t => throw s!"cannot call local '{fn}' of non-function-pointer type {repr t}"
+    else if let some cs := ctx.constStructs.get? fn then
+      match ← resolveType ctx.layout cs.ty with
+      | .fnPtr ret _ => pure ret
+      | t => throw s!"cannot call constant '{fn}' of non-function-pointer type {repr t}"
     else if let some fd := ctx.fns.get? fn then pure fd.retTy
     else if let some sg := ctx.externs.get? fn then pure sg.retTy
     else throw s!"unknown function '{fn}'"
-  inferExprType ctx.layout lookupVar lookupFnRet e decayArray forSizeof
+  inferExprType ctx.layout lookupVar lookupFnRet e decayArray forSizeof isFnSym
 
 def loadFieldFromAddr (env : LayoutEnv) (baseAddr : LArg) (byteOff : Nat)
     (loc : FieldLoc) (k : C0Type → LArg → LowerM LExpr) : LowerM LExpr := do
@@ -748,6 +787,9 @@ mutual
 @[expose] def promoteExitCalls (exits : List Sym) : LExpr → LExpr
   | .let_ op bs k => .let_ op bs (promoteExitCalls exits k)
   | .roAddr sym b k => .roAddr sym b (promoteExitCalls exits k)
+  | .fnAddr sym b k => .fnAddr sym b (promoteExitCalls exits k)
+  | .callInd as bs fp args binders k =>
+    .callInd as bs fp args binders (promoteExitCalls exits k)
   | .load t a b k => .load t a b (promoteExitCalls exits k)
   | .store t v a k => .store t v a (promoteExitCalls exits k)
   | .call f as bs args binders k =>

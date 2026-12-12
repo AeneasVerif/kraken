@@ -5,11 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.C0.RodataModule
+public import LeanQbe.T.Frontend.C0.ConstStructLower
 public import LeanQbe.T.Frontend.C0.BlobElab
 public import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Frontend.C0.Elab
 public meta import Lean.Elab.Command
 public meta import LeanQbe.T.Frontend.C0.RodataModule
+public meta import LeanQbe.T.Frontend.C0.ConstStructLower
 public meta import LeanQbe.T.Frontend.C0.BlobElab
 public meta import LeanQbe.T.Frontend.C0.RecordBytesElab
 meta import LeanQbe.T.Frontend.C0.Elab
@@ -174,6 +176,10 @@ syntax num : ro_init_val
 syntax "-" num : ro_init_val
 syntax str : ro_init_val
 syntax "[" num,* "]" : ro_init_val
+syntax "fn_ptr" "(" str ")" : ro_init_val
+syntax "ro_ptr" "(" str ")" : ro_init_val
+syntax "ro_ptr" "(" str "," num ")" : ro_init_val
+syntax "ro_ptr" "(" str "," "-" num ")" : ro_init_val
 
 /-- Single field or `(offset, len)` pool-slice assignment inside a struct table row. -/
 syntax roFieldAssign := ident ("(" ident "," ident ")")? " := " ro_init_val
@@ -197,6 +203,8 @@ private meta inductive ParsedVal where
   | intVal (v : Int)
   | strVal (s : String)
   | numList (ns : List Nat)
+  | fnPtrVal (sym : String)
+  | roPtrVal (sym : String) (addend : Int)
 
 private meta def parseRoInitVal (stx : TSyntax `ro_init_val) : CommandElabM ParsedVal := do
   match stx with
@@ -204,6 +212,12 @@ private meta def parseRoInitVal (stx : TSyntax `ro_init_val) : CommandElabM Pars
   | `(ro_init_val| -$n:num) => return .intVal (-Int.ofNat n.getNat)
   | `(ro_init_val| $s:str) => return .strVal s.getString
   | `(ro_init_val| [ $ns:num,* ]) => return .numList (ns.getElems.toList.map (·.getNat))
+  | `(ro_init_val| fn_ptr ( $s:str )) => return .fnPtrVal s.getString
+  | `(ro_init_val| ro_ptr ( $s:str )) => return .roPtrVal s.getString 0
+  | `(ro_init_val| ro_ptr ( $s:str , $n:num )) =>
+    return .roPtrVal s.getString (Int.ofNat n.getNat)
+  | `(ro_init_val| ro_ptr ( $s:str , -$n:num )) =>
+    return .roPtrVal s.getString (-Int.ofNat n.getNat)
   | _ => throwErrorAt stx "c0_rodata_struct_table!: invalid field initializer value"
 
 private meta def writeScalarLE (buf : Array UInt8) (off bits : Nat) (v : Int) :
@@ -279,6 +293,7 @@ private meta structure RoRowAssignState where
   assigned : Std.HashSet String := {}
   scalarVals : Std.HashMap String Int := {}
   arrVals : Std.HashMap String (List Nat) := {}
+  relocVals : Std.HashMap String (Bool × String × Int) := {}
 
 private meta def applyRoSliceAssign (desc : RoStructDesc)
     (slotMap : Std.HashMap String RoSlotDesc) (aStx : Syntax)
@@ -325,7 +340,7 @@ private meta def applyRoSliceAssign (desc : RoStructDesc)
       let (pair, st') := internPoolBytes poolSt bs
       nextPool := st'
       pure pair
-    | .intVal _ =>
+    | .intVal _ | .fnPtrVal _ | .roPtrVal _ _ =>
       throwErrorAt vStx
         "c0_rodata_struct_table!: `slice(...)` expects a string literal or `[b0, ...]`"
   let rowSt' : RoRowAssignState := {
@@ -333,6 +348,7 @@ private meta def applyRoSliceAssign (desc : RoStructDesc)
     scalarVals := rowSt.scalarVals.insert offName (Int.ofNat offVal)
       |>.insert lenName (Int.ofNat lenVal)
     arrVals := rowSt.arrVals
+    relocVals := rowSt.relocVals
   }
   let slicePairs' :=
     if slicePairs.contains (offName, lenName) then slicePairs
@@ -351,13 +367,29 @@ private meta def applyRoFieldAssign (desc : RoStructDesc)
   let pv ← parseRoInitVal vStx
   match sl.kind with
   | .pad _ => unreachable!
-  | .scalar _ =>
+  | .scalar bits =>
     match pv with
     | .intVal v =>
       return { rowSt with assigned := assigned', scalarVals := rowSt.scalarVals.insert fName v }
+    | .fnPtrVal sym =>
+      if bits != 64 then
+        throwErrorAt vStx
+          "c0_rodata_struct_table!: `fn_ptr(...)` requires a 64-bit pointer field '{fName}'"
+      return {
+        rowSt with
+        assigned := assigned', relocVals := rowSt.relocVals.insert fName (true, sym, 0)
+      }
+    | .roPtrVal sym addend =>
+      if bits != 64 then
+        throwErrorAt vStx
+          "c0_rodata_struct_table!: `ro_ptr(...)` requires a 64-bit pointer field '{fName}'"
+      return {
+        rowSt with
+        assigned := assigned', relocVals := rowSt.relocVals.insert fName (false, sym, addend)
+      }
     | _ =>
       throwErrorAt vStx
-        "c0_rodata_struct_table!: scalar field '{fName}' expects an integer literal"
+        "c0_rodata_struct_table!: scalar field '{fName}' expects an integer or pointer literal"
   | .fixedArr elemBits len =>
     match pv with
     | .numList ns =>
@@ -378,25 +410,34 @@ private meta def applyRoFieldAssign (desc : RoStructDesc)
             s!"'{fName}[{len}]'")
       let padded := raw ++ List.replicate (len - raw.length) 0
       return { rowSt with assigned := assigned', arrVals := rowSt.arrVals.insert fName padded }
-    | .intVal _ =>
+    | .intVal _ | .fnPtrVal _ | .roPtrVal _ _ =>
       throwErrorAt vStx
         "c0_rodata_struct_table!: array field '{fName}' expects `[...]` or string literal"
 
 private meta def encodeRoRow (desc : RoStructDesc) (rowStx : Syntax)
-    (rowSt : RoRowAssignState) : CommandElabM (Array UInt8 × String) := do
+    (rowSt : RoRowAssignState) : CommandElabM (Array UInt8 × String × List RoRelocEntry) := do
   let mut rowBuf : Array UInt8 := Array.replicate desc.elemSize 0
   let mut rowCFields : List String := []
+  let mut rowRelocs : List RoRelocEntry := []
   for sl in desc.slots do
     match sl.kind with
     | .pad _ => pure ()
     | .scalar bits =>
-      let v := rowSt.scalarVals.getD sl.name 0
-      match writeScalarLE rowBuf sl.off bits v with
-      | .ok (rowBuf', word) =>
-        rowBuf := rowBuf'
-        rowCFields := rowCFields ++ [s!".{sl.name} = {ppC99ScalarLit bits word}"]
-      | .error err =>
-        throwErrorAt rowStx "c0_rodata_struct_table!: field '{sl.name}': {err}"
+      if let some (isCode, sym, addend) := rowSt.relocVals.get? sl.name then
+        rowRelocs := rowRelocs ++ [{ off := sl.off, sym, isCode, addend := Int64.ofInt addend }]
+        let cExpr :=
+          if isCode then s!"(uint64_t)(uintptr_t)&{sym}"
+          else if addend == 0 then s!"(uint64_t)(uintptr_t)&{sym}"
+          else s!"(uint64_t)((uintptr_t)&{sym} + ({addend}LL))"
+        rowCFields := rowCFields ++ [s!".{sl.name} = {cExpr}"]
+      else
+        let v := rowSt.scalarVals.getD sl.name 0
+        match writeScalarLE rowBuf sl.off bits v with
+        | .ok (rowBuf', word) =>
+          rowBuf := rowBuf'
+          rowCFields := rowCFields ++ [s!".{sl.name} = {ppC99ScalarLit bits word}"]
+        | .error err =>
+          throwErrorAt rowStx "c0_rodata_struct_table!: field '{sl.name}': {err}"
     | .fixedArr elemBits len =>
       let vals := rowSt.arrVals.getD sl.name (List.replicate len 0)
       let elemB := elemBits / 8
@@ -411,11 +452,12 @@ private meta def encodeRoRow (desc : RoStructDesc) (rowStx : Syntax)
           throwErrorAt rowStx "c0_rodata_struct_table!: field '{sl.name}[{idx}]': {err}"
       rowCFields :=
         rowCFields ++ [s!".{sl.name} = " ++ "{ " ++ String.intercalate ", " cElems ++ " }"]
-  return (rowBuf, "{ " ++ String.intercalate ", " rowCFields ++ " }")
+  return (rowBuf, "{ " ++ String.intercalate ", " rowCFields ++ " }", rowRelocs)
 
 private meta def packRoTableRows (desc : RoStructDesc)
     (rowStxs : Array (TSyntax ``roStructRow)) :
-    CommandElabM (ByteArray × ByteArray × List String × Array (String × String)) := do
+    CommandElabM
+      (ByteArray × ByteArray × List String × Array (String × String) × List RoRelocEntry) := do
   let mut slotMap : Std.HashMap String RoSlotDesc := {}
   for sl in desc.slots do
     if !(sl.kind matches .pad _) then
@@ -424,6 +466,8 @@ private meta def packRoTableRows (desc : RoStructDesc)
   let mut poolSt : PoolState := {}
   let mut cInits : List String := []
   let mut slicePairs : Array (String × String) := #[]
+  let mut allRelocs : List RoRelocEntry := []
+  let mut rowIdx : Nat := 0
   for rowStx in rowStxs do
     let `(roStructRow| { $assigns:roFieldAssign,* }) := rowStx
       | throwErrorAt rowStx "c0_rodata_struct_table!: malformed row syntax"
@@ -439,10 +483,13 @@ private meta def packRoTableRows (desc : RoStructDesc)
       | `(roFieldAssign| $fId:ident := $vStx:ro_init_val) =>
         rowSt ← applyRoFieldAssign desc slotMap fId vStx rowSt
       | _ => throwErrorAt aStx "c0_rodata_struct_table!: malformed field assignment"
-    let (rowBuf, cInit) ← encodeRoRow desc rowStx rowSt
+    let (rowBuf, cInit, rowRelocs) ← encodeRoRow desc rowStx rowSt
+    let rowBase := rowIdx * desc.elemSize
+    allRelocs := allRelocs ++ rowRelocs.map fun r => { r with off := rowBase + r.off }
     tableArr := tableArr ++ rowBuf
     cInits := cInits ++ [cInit]
-  return (ByteArray.mk tableArr, poolSt.bytes, cInits, slicePairs)
+    rowIdx := rowIdx + 1
+  return (ByteArray.mk tableArr, poolSt.bytes, cInits, slicePairs, allRelocs)
 
 private meta def mkRoFocusThm (nm sRef suffix idxBinder addrExpr getIdx idxArg helper : String)
     (elemSize count : Nat) : String :=
@@ -661,8 +708,17 @@ private meta def emitRoFieldAndSliceDecls (nm sRef exp : String) (desc : RoStruc
       s!"  {nm}.slice ({nm}.field_{offFld} i).toNat ({nm}.field_{lenFld} i).toNat"
   return firstScalar?
 
+private meta def formatRodataItemSrc : RodataItem → String
+  | .bytes bs =>
+    let hex := encodeHexLower bs
+    s!"LeanQbe.T.RodataItem.bytes (LeanQbe.T.Frontend.C0.hexDecodeExact {bs.size} {reprStr hex})"
+  | .zero n => s!"LeanQbe.T.RodataItem.zero {n}"
+  | .fnPtr sym => s!"LeanQbe.T.RodataItem.fnPtr {reprStr sym}"
+  | .roPtr sym add => s!"LeanQbe.T.RodataItem.roPtr {reprStr sym} (Int64.ofInt ({add.toInt}))"
+
 private meta def emitRoLookupAndC99Decls (nm cSym exp : String) (desc : RoStructDesc)
-    (count poolByteLen : Nat) (cInits : List String) (firstScalar? : Option (String × Nat)) :
+    (count poolByteLen : Nat) (tableBa : ByteArray) (cInits : List String)
+    (firstScalar? : Option (String × Nat)) (relocs : List RoRelocEntry) :
     CommandElabM Unit := do
   if let some (keyFld, keyBits) := firstScalar? then
     let findFn := s!"{nm}.findBy_{keyFld}"
@@ -719,9 +775,18 @@ private meta def emitRoLookupAndC99Decls (nm cSym exp : String) (desc : RoStruct
   elabRoCmd <|
     s!"{exp}def {nm}.ppC99 : String :=\n" ++
     s!"  {nm}.roImage.ppC99Consts"
-  elabRoCmd <|
-    s!"{exp}def {nm}.rodataDef : LeanQbe.T.RodataDef :=\n" ++
-    s!"  LeanQbe.T.RodataDef.ofBytes {nm}.cSym {nm}.ba {desc.elemAlign} false"
+  if relocs.isEmpty then
+    elabRoCmd <|
+      s!"{exp}def {nm}.rodataDef : LeanQbe.T.RodataDef :=\n" ++
+      s!"  LeanQbe.T.RodataDef.ofBytes {nm}.cSym {nm}.ba {desc.elemAlign} false"
+  else
+    let items ← match bytesAndRelocsToItems tableBa relocs with
+      | .ok is => pure is
+      | .error err => throwError "c0_rodata_struct_table!: {err}"
+    let itemsSrc := "[" ++ String.intercalate ", " (items.map formatRodataItemSrc) ++ "]"
+    elabRoCmd <|
+      s!"{exp}def {nm}.rodataDef : LeanQbe.T.RodataDef :=\n" ++
+      s!"  LeanQbe.T.RodataDef.mk {nm}.cSym {desc.elemAlign} {itemsSrc} false"
   if poolByteLen > 0 then
     elabRoCmd <|
       s!"{exp}def {nm}.poolRodataDef : LeanQbe.T.RodataDef :=\n" ++
@@ -733,14 +798,24 @@ private meta def emitRoLookupAndC99Decls (nm cSym exp : String) (desc : RoStruct
     elabRoCmd <|
       s!"{exp}def {nm}.rodataDefs : List LeanQbe.T.RodataDef :=\n" ++
       s!"  [{nm}.rodataDef]"
-  elabRoCmd <|
-    s!"theorem {nm}.rodataDef_evalBytes : {nm}.rodataDef.evalBytes = {nm}.bytes := by\n" ++
-    s!"  simp [{nm}.rodataDef, LeanQbe.T.RodataDef.ofBytes, LeanQbe.T.RodataDef.evalBytes,\n" ++
-    s!"    LeanQbe.T.RodataItem.listEvalBytes, LeanQbe.T.RodataItem.evalBytes, {nm}.bytes]"
-  elabRoCmd <|
-    s!"theorem {nm}.rodataDef_alignOk : {nm}.rodataDef.alignOk = true := by\n" ++
-    s!"  dsimp only [{nm}.rodataDef, LeanQbe.T.RodataDef.ofBytes]\n" ++
-    "  decide"
+  if relocs.isEmpty then
+    elabRoCmd <|
+      s!"theorem {nm}.rodataDef_evalBytes : {nm}.rodataDef.evalBytes = {nm}.bytes := by\n" ++
+      s!"  simp [{nm}.rodataDef, LeanQbe.T.RodataDef.ofBytes, LeanQbe.T.RodataDef.evalBytes,\n" ++
+      s!"    LeanQbe.T.RodataItem.listEvalBytes, LeanQbe.T.RodataItem.evalBytes, {nm}.bytes]"
+    elabRoCmd <|
+      s!"theorem {nm}.rodataDef_alignOk : {nm}.rodataDef.alignOk = true := by\n" ++
+      s!"  dsimp only [{nm}.rodataDef, LeanQbe.T.RodataDef.ofBytes]\n" ++
+      "  decide"
+  else
+    elabRoCmd <|
+      s!"theorem {nm}.rodataDef_alignOk : {nm}.rodataDef.alignOk = true := by\n" ++
+      s!"  dsimp only [{nm}.rodataDef]\n" ++
+      "  decide"
+    elabRoCmd <|
+      s!"theorem {nm}.rodataDef_hasRelocs : {nm}.rodataDef.hasRelocs = true := by\n" ++
+      s!"  dsimp only [{nm}.rodataDef]\n" ++
+      "  decide"
 
 public meta def elabRodataStructTableCore (tblId sId : Syntax)
     (symOpt? : Option (TSyntax `str))
@@ -752,11 +827,12 @@ public meta def elabRodataStructTableCore (tblId sId : Syntax)
   if rowStxs.isEmpty then
     throwErrorAt tblId "c0_rodata_struct_table!: table '{nm}' must contain at least 1 row"
   let desc ← inspectRecordStruct sId
-  let (tableBa, poolBa, cInits, slicePairs) ← packRoTableRows desc rowStxs
+  let (tableBa, poolBa, cInits, slicePairs, relocs) ← packRoTableRows desc rowStxs
   let sRef := sId.getId.toString
   let exp ← emitRoTableCore nm sRef desc rowStxs.size tableBa poolBa
   let firstScalar? ← emitRoFieldAndSliceDecls nm sRef exp desc rowStxs.size slicePairs
-  emitRoLookupAndC99Decls nm cSym exp desc rowStxs.size poolBa.size cInits firstScalar?
+  emitRoLookupAndC99Decls nm cSym exp desc rowStxs.size poolBa.size tableBa cInits
+    firstScalar? relocs
 
 @[command_elab c0RodataStructTableCmd]
 public meta def elabC0RodataStructTable : CommandElab := fun stx => do

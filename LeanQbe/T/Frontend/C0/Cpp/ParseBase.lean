@@ -42,6 +42,7 @@ structure ParseState : Type where
   pendingPragmas : List C0Pragma := []
   earlyConsts : Std.HashMap String Int := {}
   earlyConstexprFns : Std.HashMap String ConstEvalFn := {}
+  realFnPtr : Bool := false
 
 abbrev ParserM := StateT ParseState (Except String)
 
@@ -450,7 +451,7 @@ def parseCompoundAssignOp? : ParserM (Option (Option BinOp)) := do
 /-! ## Early Compile-Time Evaluation (Delegating to `ConstEval`) -/
 
 def earlyEvalEnv (st : ParseState) : ConstEvalEnv :=
-  { consts := st.earlyConsts, fns := st.earlyConstexprFns }
+  { consts := st.earlyConsts, fns := st.earlyConstexprFns, realFnPtr := st.realFnPtr }
 
 /-- Try to evaluate `e` as a non-negative `Nat` at parse time; returns `none` if `e` depends on
 template parameters, `sizeof`/`alignof`, or not-yet-resolved symbols (deferring to Pass 0.6), and

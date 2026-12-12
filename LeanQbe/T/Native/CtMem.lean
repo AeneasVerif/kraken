@@ -1350,6 +1350,23 @@ public theorem ctCheckWalk_sound_ind_gen
                   cfg.checkCall fn calSpec spOff envBefore &&
                   checkWalkGen cfg (scrBufs.map (fun b => b.2.length)) fns fn code (k + 1)
                     (cfg.postCallEnv envBefore calSpec.postEnv)
+              | some (.callInd spOff envBefore) =>
+                match fn.indTargets with
+                | [] => false
+                | t0 :: ts =>
+                  match (t0 :: ts).mapM (fun nm => fns.find? (fun f => f.name == nm)) with
+                  | none => false
+                  | some [] => false
+                  | some (c0 :: cs) =>
+                    let postAfter := cs.foldl
+                      (fun acc c => cfg.join acc (cfg.postCallEnv envBefore c.postEnv))
+                      (cfg.postCallEnv envBefore c0.postEnv)
+                    (c0 :: cs).all (fun calSpec =>
+                      cfg.checkCall fn calSpec spOff envBefore &&
+                      cfg.le (cfg.postCallEnv envBefore calSpec.postEnv) postAfter) &&
+                    (cfg.slots postAfter).all (fun p => cfg.slotInFrame fn.frameBound p.1) &&
+                    checkWalkGen cfg (scrBufs.map (fun b => b.2.length)) fns fn code (k + 1)
+                      postAfter
               | some (.ret envAtRet) => cfg.leRegsOnly envAtRet fn.postEnv
           else false := by
         delta checkWalkGen checkWalkGen._unary; exact WellFounded.Nat.fix_eq _ _ _

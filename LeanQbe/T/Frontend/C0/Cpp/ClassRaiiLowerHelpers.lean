@@ -81,7 +81,7 @@ partial def zeroExprForQualType (sym : SymbolTable) (qt : QualType) : CppExpr :=
   match qt.ty with
   | .bool => .boolLit false
   | .ptr _ => .nullptr
-  | .fnPtr _ _ => .intLit 0 .u true
+  | .fnPtr _ _ => if sym.realFnPtr then .nullptr else .intLit 0 .u true
   | .f64 => .floatLit 0
   | .int false 64 => .intLit 0 .ull true
   | .int true 64 => .intLit 0 .ll true

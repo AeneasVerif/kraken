@@ -76,6 +76,14 @@ def lExprToTFlat (c : LFlatCtx) (rs : List Ty) : LExpr → Except String (TFlat 
     if binder.ty == i64 then
       pure (.roAddr sym (← lExprToTFlat (c.pushVar binder) rs k))
     else throw s!"lExprToTFlat: roAddr binder {binder.id} must have type i64"
+  | .fnAddr sym binder k => do
+    if binder.ty == i64 then
+      pure (.fnAddr sym (← lExprToTFlat (c.pushVar binder) rs k))
+    else throw s!"lExprToTFlat: fnAddr binder {binder.id} must have type i64"
+  | .callInd as bs fp args binders k => do
+    let ffp ← toFlatArg c i64 fp
+    let fargs ← toFlatArgs c as args
+    pure (.callInd ffp bs fargs (← lExprToTFlat (c.pushVars binders) rs k))
   | .load t addr binder k => do
     pure (.load t (← toFlatArg c i64 addr) (← lExprToTFlat (c.pushVar binder) rs k))
   | .store t val addr k => do

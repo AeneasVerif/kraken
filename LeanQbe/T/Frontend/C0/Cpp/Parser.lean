@@ -1141,10 +1141,10 @@ mutual
 end
 
 /-- Parse a C++0 source string (with optional header map) into a `CppUnit`. -/
-def parseCpp0 (src : String) (headers : Std.HashMap String String := {}) :
-    Except String CppUnit := do
+def parseCpp0 (src : String) (headers : Std.HashMap String String := {})
+    (realFnPtr : Bool := false) : Except String CppUnit := do
   let toks ← lexCpp0 src headers
-  let initSt : ParseState := { toks, knownTypes := defaultKnownTypes }
+  let initSt : ParseState := { toks, knownTypes := defaultKnownTypes, realFnPtr }
   let runAll : ParserM CppUnit := do
     let mut acc : List CppDecl := []
     while (← peekTok).kind != .eof do

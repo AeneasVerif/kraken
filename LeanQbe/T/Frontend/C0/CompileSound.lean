@@ -673,6 +673,9 @@ theorem promoteExitCalls_wp (exits : List Sym) (Γ : Env) (hex : ExitEnvSound ex
     ⟨hbs, iv, xs, hidx, hev, f, hf, P, E, hΓ,
       fun r m' hr => promoteExitCalls_wp exits Γ hex k Q X (ρ.bind binders bs r) J m' (hP r m' hr),
       hE⟩
+  | .roAddr _ _ _, _, _, _, _, _, _, h => False.elim h
+  | .fnAddr _ _ _, _, _, _, _, _, _, h => False.elim h
+  | .callInd _ _ _ _ _ _, _, _, _, _, _, _, h => False.elim h
   | .stackalloc sz al ptr doneLbl outs body k, _, Q, X, ρ, J, m, ⟨hptr, hok, hbody⟩ => by
     dsimp only [promoteExitCalls, LExpr.wp]
     refine ⟨hptr, hok, fun p bs hal hlen m_all hm_all done hdone => ?_⟩

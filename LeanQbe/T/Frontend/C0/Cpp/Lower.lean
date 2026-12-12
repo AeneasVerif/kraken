@@ -639,16 +639,16 @@ private def checkStackEscapesInUnit (sym : SymbolTable) (unit : CppUnit) : Excep
   checkNoStackPointerEscapeUnit sym unit
 
 private def parseAndPreprocessCpp0 (tuIdx : Nat) (src : String)
-    (headers : Std.HashMap String String := {}) :
+    (headers : Std.HashMap String String := {}) (realFnPtr : Bool := false) :
     Except String (CppUnit × ConstexprFnTable) := do
   -- Pass 0: Lex + Parse
-  let unit0 ← parseCpp0 src headers
+  let unit0 ← parseCpp0 src headers (realFnPtr := realFnPtr)
   -- Pass 0.5a: Anonymous namespaces -> per-TU internal static symbols
   let unit0a := desugarAnonNamespaces (mkAnonNsName src tuIdx) unit0
   -- Pass 0.6: User-defined template monomorphization & deferred dimension resolution
-  let unit0m ← monomorphizeTemplates unit0a
+  let unit0m ← monomorphizeTemplates unit0a (realFnPtr := realFnPtr)
   -- Pass 0.5b: Nested `C::Sub` flattening, single inheritance & early constexpr folding
-  preprocessCxx17PostMono unit0m
+  preprocessCxx17PostMono unit0m (realFnPtr := realFnPtr)
 
 private structure PreFnTableTu : Type where
   tuIdx : Nat
@@ -667,9 +667,11 @@ private def compilePreprocessedCpp0StageA (tuIdx : Nat) (unit0b : CppUnit)
     (ceFns : ConstexprFnTable)
     (extraHooks : ResolveHooks := {})
     (forcedOverloadedStems : Std.HashSet String := {})
-    (isMultiTu : Bool := false) : Except String PreFnTableTu := do
+    (isMultiTu : Bool := false)
+    (realFnPtr : Bool := false) : Except String PreFnTableTu := do
   -- Pass 1a: Preliminary namespaces, aliases, constexprs & struct layouts
-  let (unit1a, sym1a) ← resolveNamespacesAndCollect unit0b forcedOverloadedStems
+  let (unit1a, sym1a) ←
+    resolveNamespacesAndCollect unit0b forcedOverloadedStems (realFnPtr := realFnPtr)
   -- Pass 1b: Prune `if constexpr` dead branches & check `static_assert`s before lambda lowering
   let unit1b0 ← pruneConstexprAndAsserts sym1a ceFns unit1a
   -- Pass 1b.5: Desugar stateless, capturing, `[&local]`, & generic lambdas + `auto` fn return
@@ -860,17 +862,20 @@ private def computePreMultiTuPrivStatics (stageAs : Array PreFnTableTu) :
 
 private def compileCpp0ToC0WithAttrsAtIdx (tuIdx : Nat) (src : String)
     (headers : Std.HashMap String String := {})
-    (extraHooks : ResolveHooks := {}) : Except String (TranslationUnit × FnInlineAttrs) := do
-  let (unit0b, ceFns) ← parseAndPreprocessCpp0 tuIdx src headers
+    (extraHooks : ResolveHooks := {})
+    (realFnPtr : Bool := false) : Except String (TranslationUnit × FnInlineAttrs) := do
+  let (unit0b, ceFns) ← parseAndPreprocessCpp0 tuIdx src headers (realFnPtr := realFnPtr)
   let stA ← compilePreprocessedCpp0StageA tuIdx unit0b ceFns extraHooks
+    (realFnPtr := realFnPtr)
   let info ← compilePreprocessedCpp0StageB stA
   pure (info.tu, info.attrs)
 
 /-- Compile C++0 source with the full pipeline, returning both the lowered `C0.TranslationUnit`
 and its `FnInlineAttrs` extracted from C++0 surface attributes. -/
 def compileCpp0ToC0WithAttrs (src : String) (headers : Std.HashMap String String := {})
-    (extraHooks : ResolveHooks := {}) : Except String (TranslationUnit × FnInlineAttrs) :=
-  compileCpp0ToC0WithAttrsAtIdx 0 src headers extraHooks
+    (extraHooks : ResolveHooks := {})
+    (realFnPtr : Bool := false) : Except String (TranslationUnit × FnInlineAttrs) :=
+  compileCpp0ToC0WithAttrsAtIdx 0 src headers extraHooks (realFnPtr := realFnPtr)
 
 /-- Run the complete 7-pass C++0 → `C0.TranslationUnit` compiler pipeline, uniting:
 * Pass 0: `Lexer` + `Parser` + `Cxx17Sugar` (`namespace { }`, `constexpr` fns, `if constexpr`,
@@ -884,17 +889,19 @@ def compileCpp0ToC0WithAttrs (src : String) (headers : Std.HashMap String String
 * Pass 5: `ClassRaiiLower.lowerClassesAndSroaWithSym` + `StdTypes.lowerStdTypesWithSym`
 * Pass 6: `ConstRef.lowerRefsAndEmitC0` (two-tier `T&` / `const T&` ABI) -/
 def compileCpp0ToC0 (src : String) (headers : Std.HashMap String String := {})
-    (extraHooks : ResolveHooks := {}) : Except String TranslationUnit := do
-  pure (← compileCpp0ToC0WithAttrsAtIdx 0 src headers extraHooks).1
+    (extraHooks : ResolveHooks := {})
+    (realFnPtr : Bool := false) : Except String TranslationUnit := do
+  pure (← compileCpp0ToC0WithAttrsAtIdx 0 src headers extraHooks (realFnPtr := realFnPtr)).1
 
 /-- Separately compile multiple C++0 translation units `(source, headers)` and merge both their
 `C0.TranslationUnit`s and their `FnInlineAttrs`. -/
 def compileCpp0MultiToC0WithAttrs (units : List (String × Std.HashMap String String))
-    (extraHooks : ResolveHooks := {}) : Except String (TranslationUnit × FnInlineAttrs) := do
+    (extraHooks : ResolveHooks := {})
+    (realFnPtr : Bool := false) : Except String (TranslationUnit × FnInlineAttrs) := do
   if units.isEmpty then
     throw "compileCpp0MultiToC0: expected at least one C++0 translation unit"
   let prepped ← units.zipIdx.mapM fun ((src, hdrs), idx) => do
-    let (u0b, ce) ← parseAndPreprocessCpp0 idx src hdrs
+    let (u0b, ce) ← parseAndPreprocessCpp0 idx src hdrs (realFnPtr := realFnPtr)
     pure (idx, u0b, ce)
   let isMulti := units.length > 1
   let forcedOv ←
@@ -903,7 +910,7 @@ def compileCpp0MultiToC0WithAttrs (units : List (String × Std.HashMap String St
       pure (collectMultiTuOverloadedStems ovMaps)
     else pure {}
   let stageAList ← prepped.mapM fun (idx, u0b, ce) =>
-    compilePreprocessedCpp0StageA idx u0b ce extraHooks forcedOv isMulti
+    compilePreprocessedCpp0StageA idx u0b ce extraHooks forcedOv isMulti (realFnPtr := realFnPtr)
   if !isMulti then
     let [st0] := stageAList
       | throw "compileCpp0MultiToC0: internal error: expected single TU"
@@ -914,10 +921,12 @@ def compileCpp0MultiToC0WithAttrs (units : List (String × Std.HashMap String St
   let stageAs := stageAList.toArray
   let (tuPrivStatics, preConflictStaticInlines) := computePreMultiTuPrivStatics stageAs
   let tuSymUnits := stageAs.map fun s => (s.sym3b0, s.unit3c0)
-  let fnPtrPlan := buildGlobalFnPtrPlan tuSymUnits tuPrivStatics
-  let fnRefPlan := buildGlobalFnRefPlan tuSymUnits tuPrivStatics
+  let fnPtrPlan? :=
+    if realFnPtr then none else some (buildGlobalFnPtrPlan tuSymUnits tuPrivStatics)
+  let fnRefPlan? :=
+    if realFnPtr then none else some (buildGlobalFnRefPlan tuSymUnits tuPrivStatics)
   let compiled ← stageAList.mapM fun stA =>
-    compilePreprocessedCpp0StageB stA (some fnPtrPlan) (some fnRefPlan)
+    compilePreprocessedCpp0StageB stA fnPtrPlan? fnRefPlan?
   let origInlineSets := compiled.map (·.addrTakenInlineFns)
   let isolated := isolateMultiTuStatics
     (compiled.map fun c => (c.tu, c.attrs))
@@ -931,26 +940,28 @@ def compileCpp0MultiToC0WithAttrs (units : List (String × Std.HashMap String St
 /-- Separately compile multiple C++0 translation units `(source, headers)` through the full 7-pass
 pipeline and link them into a single `C0.TranslationUnit`. -/
 def compileCpp0MultiToC0 (units : List (String × Std.HashMap String String))
-    (extraHooks : ResolveHooks := {}) : Except String TranslationUnit := do
-  pure (← compileCpp0MultiToC0WithAttrs units extraHooks).1
+    (extraHooks : ResolveHooks := {})
+    (realFnPtr : Bool := false) : Except String TranslationUnit := do
+  pure (← compileCpp0MultiToC0WithAttrs units extraHooks (realFnPtr := realFnPtr)).1
 
 /-- Compile C++0 source with the full 7-pass pipeline and pretty-print desugared C0 source. -/
 def compileCpp0ToC0Str (src : String) (headers : Std.HashMap String String := {})
-    (extraHooks : ResolveHooks := {}) : Except String String :=
-  desugarCpp0With (fun s h => compileCpp0ToC0 s h extraHooks) src headers
+    (extraHooks : ResolveHooks := {}) (realFnPtr : Bool := false) : Except String String :=
+  desugarCpp0With (fun s h => compileCpp0ToC0 s h extraHooks (realFnPtr := realFnPtr)) src headers
 
 /-- Compile C++0 source with the full 7-pass pipeline and emit C0 structs/enums only
 (matching `C0.RecordBytesElab.elabC0RecordBytes`). -/
 def compileCpp0StructsOnly (src : String) (headers : Std.HashMap String String := {})
-    (extraHooks : ResolveHooks := {}) : Except String String := do
-  let tu ← compileCpp0ToC0 src headers extraHooks
+    (extraHooks : ResolveHooks := {}) (realFnPtr : Bool := false) : Except String String := do
+  let tu ← compileCpp0ToC0 src headers extraHooks (realFnPtr := realFnPtr)
   pure (emitC0StructsOnly tu)
 
 /-- Compile C++0 source with the full 7-pass pipeline and lower directly to `C0.LModule`. -/
 def lowerCpp0ToLModule (src : String) (headers : Std.HashMap String String := {})
     (pruneInline : Bool := false) (flattenElseIf : Bool := false)
-    (balancedSwitch : Bool := true) (extraHooks : ResolveHooks := {}) : Except String LModule := do
-  let tu ← compileCpp0ToC0 src headers extraHooks
+    (balancedSwitch : Bool := true) (extraHooks : ResolveHooks := {})
+    (realFnPtr : Bool := false) : Except String LModule := do
+  let tu ← compileCpp0ToC0 src headers extraHooks (realFnPtr := realFnPtr)
   lowerTranslationUnit tu (pruneInline := pruneInline)
     (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch)
 
@@ -958,9 +969,10 @@ def lowerCpp0ToLModule (src : String) (headers : Std.HashMap String String := {}
 `InlineHint`s applied on every fn). -/
 def compileCpp0ToTFlatFns (src : String) (headers : Std.HashMap String String := {})
     (exits : List Sym := []) (pruneInline : Bool := false)
-    (flattenElseIf : Bool := false) (balancedSwitch : Bool := true) :
+    (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
+    (realFnPtr : Bool := false) :
     Except String (List C0.TFlatFn) := do
-  let (tu, fnAttrs) ← compileCpp0ToC0WithAttrs src headers
+  let (tu, fnAttrs) ← compileCpp0ToC0WithAttrs src headers (realFnPtr := realFnPtr)
   let lmod ← lowerTranslationUnit tu (pruneInline := pruneInline)
     (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch)
   let tfs ← lmod.fns.mapM (C0.lFnToTFlatFn exits)
@@ -969,19 +981,22 @@ def compileCpp0ToTFlatFns (src : String) (headers : Std.HashMap String String :=
 /-- Compile C++0 source straight to well-formed `LeanQbe.T.Fn`s (`C0.tflatFnsToFns_wf`). -/
 def compileCpp0ToFns (src : String) (headers : Std.HashMap String String := {})
     (exits : List Sym := []) (pruneInline : Bool := false)
-    (flattenElseIf : Bool := false) (balancedSwitch : Bool := true) :
+    (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
+    (realFnPtr : Bool := false) :
     Except String (List Fn) :=
   match compileCpp0ToTFlatFns src headers exits (pruneInline := pruneInline)
-      (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch) with
+      (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch)
+      (realFnPtr := realFnPtr) with
   | .ok tfs => .ok (C0.tflatFnsToFns tfs)
   | .error e => .error e
 
 /-- Compile multiple C++0 translation units straight to `C0.TFlatFn`s. -/
 def compileCpp0MultiToTFlatFns (units : List (String × Std.HashMap String String))
     (exits : List Sym := []) (pruneInline : Bool := false)
-    (flattenElseIf : Bool := false) (balancedSwitch : Bool := true) :
+    (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
+    (realFnPtr : Bool := false) :
     Except String (List C0.TFlatFn) := do
-  let (tu, fnAttrs) ← compileCpp0MultiToC0WithAttrs units
+  let (tu, fnAttrs) ← compileCpp0MultiToC0WithAttrs units (realFnPtr := realFnPtr)
   let lmod ← lowerTranslationUnit tu (pruneInline := pruneInline)
     (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch)
   let tfs ← lmod.fns.mapM (C0.lFnToTFlatFn exits)

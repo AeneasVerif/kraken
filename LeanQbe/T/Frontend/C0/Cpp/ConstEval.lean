@@ -50,6 +50,7 @@ structure ConstEvalEnv : Type where
   typeAliases : Std.HashMap String QualType := {}
   enumBases : Std.HashMap String QualType := {}
   scopedEnums : Std.HashSet String := {}
+  realFnPtr : Bool := false
   deriving Inhabited
 
 /-- Scope-aware hooks backing unified compile-time constant expression evaluation across
@@ -79,6 +80,7 @@ structure ConstEvalScope : Type where
   refAsPtr : Bool := false
   allowFnCalls : Bool := true
   checkQualLocals : Bool := false
+  realFnPtr : Bool := false
 
 def ConstEvalScope.resolveAliasAt (sc : ConstEvalScope) (fnNs? : Option (List String))
     (qt : QualType) : QualType :=
@@ -151,7 +153,8 @@ def lookupConstEnumBase? (env : ConstEvalEnv) (path : List String) : Option Qual
 hooks. -/
 partial def normalizeConstForTyCore (resolveAlias : QualType → QualType)
     (lookupEnumBase : List String → Option QualType) (qt : QualType) (v : Int)
-    (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none) : Int :=
+    (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none)
+    (realFnPtr : Bool := false) : Int :=
   let rqt := resolveAlias qt
   let getEB (p : List String) (g : Bool) : Option QualType :=
     match lookupEnumBaseG? with
@@ -174,12 +177,13 @@ partial def normalizeConstForTyCore (resolveAlias : QualType → QualType)
     let r := v % m
     if r < 0 then r + m else r
   | .fnPtr _ _ =>
-    let m : Int := Int.ofNat (2 ^ 32)
+    let m : Int := Int.ofNat (2 ^ (if realFnPtr then 64 else 32))
     let r := v % m
     if r < 0 then r + m else r
   | .enumTag path isG | .named path isG =>
     match getEB path isG with
     | some bty => normalizeConstForTyCore resolveAlias lookupEnumBase bty v lookupEnumBaseG?
+        realFnPtr
     | none => v
   | _ => v
 
@@ -257,7 +261,7 @@ def checkNttpEnumCompat (paramEnum? argEnum? : Option (String × Bool)) : Except
 
 /-- Normalize integer constant `v` to the width and signedness of `qt` under `env`. -/
 def normalizeConstForTy (env : ConstEvalEnv) (qt : QualType) (v : Int) : Int :=
-  normalizeConstForTyCore (resolveConstAlias env) (lookupConstEnumBase? env) qt v
+  normalizeConstForTyCore (resolveConstAlias env) (lookupConstEnumBase? env) qt v none env.realFnPtr
 
 /-- Construct a typed literal/cast expression for constant `v` given alias & enum hooks. -/
 partial def mkTypedConstExprCore (resolveAlias : QualType → QualType)
@@ -303,7 +307,8 @@ def mkTypedConstExpr (env : ConstEvalEnv) (qt : QualType) (v : Int) : CppExpr :=
 /-- Convert `(qt, v)` to `ConstInt` given alias & enum hooks. -/
 partial def constIntOfQualTypeCore (resolveAlias : QualType → QualType)
     (lookupEnumBase : List String → Option QualType) (qt : QualType) (v : Int)
-    (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none) : ConstInt :=
+    (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none)
+    (realFnPtr : Bool := false) : ConstInt :=
   let rqt := resolveAlias qt
   let getEB (p : List String) (g : Bool) : Option QualType :=
     match lookupEnumBaseG? with
@@ -315,10 +320,11 @@ partial def constIntOfQualTypeCore (resolveAlias : QualType → QualType)
     if w == 8 || w == 16 || w == 32 || w == 64 then constIntOfSignedBits s w v
     else constIntOfLit v .none true
   | .ptr _ | .nullptrTy => constIntOfSignedBits false 64 v
-  | .fnPtr _ _ => constIntOfSignedBits false 32 v
+  | .fnPtr _ _ => constIntOfSignedBits false (if realFnPtr then 64 else 32) v
   | .enumTag path isG | .named path isG =>
     match getEB path isG with
     | some bty => constIntOfQualTypeCore resolveAlias lookupEnumBase bty v lookupEnumBaseG?
+        realFnPtr
     | none => constIntOfLit v .none true
   | _ => constIntOfLit v .none true
 
@@ -329,7 +335,8 @@ partial def constQualTypeToC0TypeCore (layoutEnv : LayoutEnv)
     (resolveAggRef? : List String → Option C0Type := fun _ => none)
     (refAsPtr : Bool := false)
     (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none)
-    (resolveAggRefG? : Option (List String → Bool → Option C0Type) := none) :
+    (resolveAggRefG? : Option (List String → Bool → Option C0Type) := none)
+    (realFnPtr : Bool := false) :
     Except String C0Type := do
   let getEB (p : List String) (g : Bool) : Option QualType :=
     match lookupEnumBaseG? with
@@ -417,13 +424,15 @@ partial def constQualTypeToC0TypeCore (layoutEnv : LayoutEnv)
       let n := if cap == 0 then 1 else cap
       pure (.anonAggregate false [{ name := some "m_data", ty := .array et (some n) },
         { name := some "m_size", ty := .u64 }])
-    | .fnPtr _ _ => pure .u32
+    | .fnPtr ret ps =>
+      if realFnPtr then pure (.fnPtr (← go ret) (← ps.mapM go)) else pure .u32
     | other => throw s!"cannot compute layout for unresolved type {repr other}"
   go qt
 
 /-- Convert a resolved `QualType` to `C0Type` for SysV LP64 layout queries under `env`. -/
 def constQualTypeToC0Type (env : ConstEvalEnv) (qt : QualType) : Except String C0Type :=
   constQualTypeToC0TypeCore env.layoutEnv (resolveConstAlias env) (lookupConstEnumBase? env) qt
+    (realFnPtr := env.realFnPtr)
 
 /-- Compute SysV LP64 `(size, align)` of `qt` under `scope`. -/
 def evalTypeSizeAlignCore (scope : ConstEvalScope) (qt : QualType)
@@ -431,7 +440,7 @@ def evalTypeSizeAlignCore (scope : ConstEvalScope) (qt : QualType)
   let c0ty ← constQualTypeToC0TypeCore scope.layoutEnv (scope.resolveAliasAt fnNs?)
     (fun p => scope.lookupEnumBaseAt fnNs? p false) qt
     (fun p => scope.resolveAggRefAt fnNs? p false) scope.refAsPtr
-    (some (scope.lookupEnumBaseAt fnNs?)) (some (scope.resolveAggRefAt fnNs?))
+    (some (scope.lookupEnumBaseAt fnNs?)) (some (scope.resolveAggRefAt fnNs?)) scope.realFnPtr
   typeSizeAlign scope.layoutEnv c0ty
 
 /-- Compute byte offset of field `fld` inside aggregate type `qt` under `scope`,
@@ -441,7 +450,7 @@ def evalFieldOffsetCore (scope : ConstEvalScope) (qt : QualType) (fld : String)
   let c0ty ← constQualTypeToC0TypeCore scope.layoutEnv (scope.resolveAliasAt fnNs?)
     (fun p => scope.lookupEnumBaseAt fnNs? p false) qt
     (fun p => scope.resolveAggRefAt fnNs? p false) scope.refAsPtr
-    (some (scope.lookupEnumBaseAt fnNs?)) (some (scope.resolveAggRefAt fnNs?))
+    (some (scope.lookupEnumBaseAt fnNs?)) (some (scope.resolveAggRefAt fnNs?)) scope.realFnPtr
   if let .ok off := fieldByteOffset scope.layoutEnv c0ty fld then
     return off
   let mut pfx := "__base"
@@ -461,7 +470,8 @@ def evalFieldOffset (env : ConstEvalEnv) (qt : QualType) (fld : String) : Except
   evalFieldOffsetCore
     { layoutEnv := env.layoutEnv
       resolveAlias := resolveConstAlias env
-      lookupEnumBase := lookupConstEnumBase? env } qt fld
+      lookupEnumBase := lookupConstEnumBase? env
+      realFnPtr := env.realFnPtr } qt fld
 
 /-- Compute and register SysV LP64 layout for concrete aggregate `canonName` with explicit
 header fields (`__base` / `__vtag`) and scope-aware type/enum/aggregate resolution. -/
@@ -476,7 +486,7 @@ def ConstEvalEnv.registerClassLayoutWith (env : ConstEvalEnv) (canonName : Strin
   let mut c0Fields : List FieldDecl := hdrFields
   for f in cppFields do
     match constQualTypeToC0TypeCore env.layoutEnv resolveAlias lookupEnumBase f.ty
-        resolveAggRef? (refAsPtr := true) lookupEnumBaseG? resolveAggRefG? with
+        resolveAggRef? (refAsPtr := true) lookupEnumBaseG? resolveAggRefG? env.realFnPtr with
     | .ok cty => c0Fields := c0Fields ++ [{ name := f.name, ty := cty, bitWidth := f.bitWidth }]
     | .error _ => return env
   let lay : AggregateLayout ←
@@ -507,7 +517,7 @@ def ConstEvalEnv.registerClassLayout (env : ConstEvalEnv) (canonName : String)
       (resolveConstAlias env) (lookupConstEnumBase? env) (fun _ => none)
 
 private def constIntOfEnvQualType (env : ConstEvalEnv) (qt : QualType) (v : Int) : ConstInt :=
-  constIntOfQualTypeCore (resolveConstAlias env) (lookupConstEnumBase? env) qt v
+  constIntOfQualTypeCore (resolveConstAlias env) (lookupConstEnumBase? env) qt v none env.realFnPtr
 
 private def topDeclNamesOfStmts (ss : List CppStmt) : List String :=
   ss.filterMap fun
@@ -606,6 +616,7 @@ private def resolveConstAliasInNs (env : ConstEvalEnv) (fnNs? : Option (List Str
 def ConstEvalEnv.toScope (env : ConstEvalEnv) : ConstEvalScope :=
   {
     layoutEnv := env.layoutEnv
+    realFnPtr := env.realFnPtr
     resolveAlias := resolveConstAlias env
     lookupEnumBase := lookupConstEnumBase? env
     resolveType := fun fnNs? qt => pure (resolveConstAliasInNs env fnNs? qt)
@@ -693,7 +704,7 @@ private partial def inferSizeofQualOrC0 (scope : ConstEvalScope)
     constQualTypeToC0TypeCore scope.layoutEnv (scope.resolveAliasAt fnNs?)
       (fun p => scope.lookupEnumBaseAt fnNs? p false) rqt
       (fun p => scope.resolveAggRefAt fnNs? p false) scope.refAsPtr
-      (some (scope.lookupEnumBaseAt fnNs?)) (some (scope.resolveAggRefAt fnNs?))
+      (some (scope.lookupEnumBaseAt fnNs?)) (some (scope.resolveAggRefAt fnNs?)) scope.realFnPtr
   let resolveQt (qt : QualType) : QualType :=
     scope.resolveAliasAt fnNs? ((scope.resolveType fnNs? qt).toOption.getD qt)
   match e with
@@ -795,6 +806,9 @@ private partial def constIntCastQual (scope : ConstEvalScope) (fnNs? : Option (L
   | .ptr _ =>
     if v == 0 then pure (constIntOfSignedBits false 64 0)
     else throw "cannot cast non-zero integer to pointer in constant expression"
+  | .fnPtr _ _ =>
+    if v == 0 then pure (constIntOfSignedBits false (if scope.realFnPtr then 64 else 32) 0)
+    else throw "cannot cast non-zero integer to function pointer in constant expression"
   | .enumTag path isG | .named path isG =>
     match scope.lookupEnumBaseAt fnNs? path isG with
     | some bty => constIntCastQual scope fnNs? bty v (fuel - 1)
@@ -962,7 +976,7 @@ mutual
     let toCiAt (ns? : Option (List String)) (qt : QualType) (v : Int) : ConstInt :=
       constIntOfQualTypeCore (scope.resolveAliasAt ns?)
         (fun p => scope.lookupEnumBaseAt ns? p false) qt v
-        (some (scope.lookupEnumBaseAt ns?))
+        (some (scope.lookupEnumBaseAt ns?)) scope.realFnPtr
     let toCi := toCiAt fnNs?
     match e with
     | .intLit v suf isDec => pure (constIntOfLit v suf isDec)
@@ -1098,7 +1112,7 @@ mutual
     let toCi (qt : QualType) (v : Int) : ConstInt :=
       constIntOfQualTypeCore (scope.resolveAliasAt fnNs?)
         (fun p => scope.lookupEnumBaseAt fnNs? p false) qt v
-        (some (scope.lookupEnumBaseAt fnNs?))
+        (some (scope.lookupEnumBaseAt fnNs?)) scope.realFnPtr
     let recastLocal (nm : String) (v : Int) : ConstInt :=
       match locals.get? nm with
       | some old =>
@@ -1265,7 +1279,7 @@ def evalConstTypedWithScopeTypedLocals (scope : ConstEvalScope) (initNs : List S
     (fuel : Nat := 2048) (e : CppExpr) : Except String ConstInt := do
   let locs := typedLocals.toList.foldl (fun m (k, (qt, v)) =>
     m.insert k (constIntOfQualTypeCore scope.resolveAlias scope.lookupEnumBase qt v
-      (some (scope.lookupEnumBaseAt none))))
+      (some (scope.lookupEnumBaseAt none)) scope.realFnPtr))
     ({} : Std.HashMap String ConstInt)
   evalConstTypedWithScope scope initNs none locs fuel e
 
