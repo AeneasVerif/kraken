@@ -1192,7 +1192,8 @@ private def elabC0SubexprCore (id : Ident) (fnTerm : Term)
     let isFn := (← whnf (← inferType e0)).isConstOf ``LeanQbe.T.Fn
     let mut eCur := if isFn then mkApp (mkConst ``LeanQbe.T.Fn.body) e0 else e0
     let eCurTy ← whnf (← inferType eCur)
-    let cond := isFn || eCurTy.isAppOf ``LeanQbe.T.Func || eCurTy.bindingName! == `V
+    let cond := isFn || eCurTy.isAppOf ``LeanQbe.T.Func ||
+      (eCurTy.isForall && eCurTy.bindingName! == `V)
     if eCurTy.isForall && cond then
       eCur := mkApp2 eCur (mkConst ``LeanQbe.T.Val) (mkConst ``LeanQbe.T.Cont)
     openLeadingParams eCur #[] fun initLhs b0 initRawBs => do
@@ -1348,7 +1349,12 @@ private def tryApplyWithSubexprEqCore (mvarId : MVarId) (hTerm : Lean.Expr) :
     let some congrFn := mkWpCongrExpr goalTy (← instantiateMVars e1) (← instantiateMVars e2) eqProof
       | return none
     let gs ← mvarId.apply congrFn
-    return some (← gs.filterM fun m => return !(← m.isAssigned))
+    let mut out ← gs.filterM fun m => return !(← m.isAssigned)
+    for mv in hMvars do
+      let m := mv.mvarId!
+      if !(← m.isAssigned) && !out.contains m then
+        out := out ++ [m]
+    return some out
   let some (hIsRo, _, hExpr) := wpExprView? concl | return none
   unless hIsRo == goalIsRo do return none
   let some headC := hExpr.getAppFn.consumeMData.constName? | return none
@@ -1356,7 +1362,8 @@ private def tryApplyWithSubexprEqCore (mvarId : MVarId) (hTerm : Lean.Expr) :
   let some eqNm ← findSubexprEqThm? headC | return none
   let eqInfo ← getConstInfo eqNm
   let eqConst ← mkConstWithFreshMVarLevels eqNm
-  let (eqMvars, _, eqConcl) ← forallMetaTelescopeReducing eqInfo.type
+  let eqTy := eqInfo.instantiateTypeLevelParams eqConst.constLevels!
+  let (eqMvars, _, eqConcl) ← forallMetaTelescopeReducing eqTy
   unless eqConcl.isAppOfArity ``Eq 3 do return none
   let lhs := eqConcl.getArg! 1
   let rhs := eqConcl.getArg! 2
@@ -1368,10 +1375,17 @@ private def tryApplyWithSubexprEqCore (mvarId : MVarId) (hTerm : Lean.Expr) :
     | return none
   let gs1 ← mvarId.apply congrFn
   let gs1 ← gs1.filterM fun m => return !(← m.isAssigned)
-  match gs1 with
+  let eqMvarIds := eqMvars.toList.map (·.mvarId!)
+  match gs1.filter fun m => !eqMvarIds.contains m with
   | [gWp] =>
     let gs2 ← gWp.apply hTerm
-    return some (← gs2.filterM fun m => return !(← m.isAssigned))
+    let mut out ← gs2.filterM fun m => return !(← m.isAssigned)
+    for m in eqMvarIds do
+      if !(← m.isAssigned) then
+        unless ← isProp (← m.getType) do return none
+        if !out.contains m then
+          out := out ++ [m]
+    return some out
   | _ => return none
 
 private def tryApplyWithSubexprEq (mvarId : MVarId) (hTerm : Lean.Expr) :
