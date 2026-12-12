@@ -17,9 +17,9 @@ meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 (`LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop`)
 
 Composes the `11,849`-FF `qBioBdmaOf` architectural model closed-loop with the four behavioral
-`1024 × 32` single-port synchronous instruction-memory macros `bioram1kx32` (`ImemRam.bioram1kx32Step`),
-while keeping the redacted third-party AXI→AHB bridge (`peri_axi2ahb`) explicit
-as a cut in the top-level I/O signature (`bridge_cut : BridgeCutIn` / `BridgeCutOut`).
+`1024 × 32` single-port synchronous instruction-memory macros `bioram1kx32`
+(`ImemRam.bioram1kx32Step`), while keeping the redacted third-party AXI→AHB bridge (`peri_axi2ahb`)
+explicit as a cut in the top-level I/O signature (`bridge_cut : BridgeCutIn` / `BridgeCutOut`).
 
 Shared canonical top-level step function for downstream L2 (silicon equivalence), L4 (datasheet /
 security), L5 (end-to-end BIO programs), and L6 (live ground theorem) workstreams:
@@ -130,7 +130,8 @@ and `BioBdmaOut`. -/
     (crossbarMod : QSeqModule CrossbarIn.qtype CrossbarState.qtype CrossbarOut.qtype)
     (st : BioBdmaFullState) (inp : BioBdmaClosedLoopIn) :
     BioBdmaFullState × BioBdmaOut.qtype.interp :=
-  let (chipNext, out) := (qBioBdmaOf adapterMod crossbarMod).stepFn st.chip (feedBioRams4 st.rams inp)
+  let (chipNext, out) :=
+    (qBioBdmaOf adapterMod crossbarMod).stepFn st.chip (feedBioRams4 st.rams inp)
   let ramsNext := stepBioRams4 qget(inp.ticks.tick_aclk) st.rams qget(out.imem_cmd)
   ({ chip := chipNext, rams := ramsNext }, out)
 
@@ -227,7 +228,8 @@ theorem stepBioBdmaClosedLoopOf_host_imem_write
     (hEn :
       pcEnSync (qget(st.chip.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val) = 0#1)
     (hPsel :
-      pcPselSync1 (qget(st.chip.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val) = 1#1)
+      pcPselSync1
+        (qget(st.chip.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val) = 1#1)
     (hWrStb :
       pcWrStb (qget(st.chip.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val) = 1#1) :
     let pcJ := qget(st.chip.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val
@@ -264,10 +266,10 @@ model with all four `bioram1kx32` instruction-memory macros (`BioRams4`), keepin
     (s0 : BioBdmaFullState) (inputs : Nat → BioBdmaClosedLoopIn) : Nat → BioBdmaFullState :=
   runBioBdmaClosedLoopOf Axil.Adapter.qPicoAxilAdapter Axil.Crossbar.qCrossbar s0 inputs
 
-/-- **Concrete Closed-Loop Idle-Frame Preservation (`stepBioBdmaClosedLoop_idle_frame`, `<= std3`):**
-When all four clock ticks are `0`, `reset_n = 1#1`, and `a_restart = 0#4`, BOTH all `11,849`
-flip-flops of `qBioBdma` AND all four `bioram1kx32` instruction memories are preserved identically.
--/
+/-- **Concrete Closed-Loop Idle-Frame Preservation (`stepBioBdmaClosedLoop_idle_frame`,
+`<= std3`):** When all four clock ticks are `0`, `reset_n = 1#1`, and `a_restart = 0#4`, BOTH all
+`11,849` flip-flops of `qBioBdma` AND all four `bioram1kx32` instruction memories are preserved
+identically. -/
 theorem stepBioBdmaClosedLoop_idle_frame
     (st : BioBdmaFullState)
     (inp : BioBdmaClosedLoopIn)
@@ -302,7 +304,8 @@ theorem stepBioBdmaClosedLoop_host_imem_write
     (hEn :
       pcEnSync (qget(st.chip.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val) = 0#1)
     (hPsel :
-      pcPselSync1 (qget(st.chip.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val) = 1#1)
+      pcPselSync1
+        (qget(st.chip.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val) = 1#1)
     (hWrStb :
       pcWrStb (qget(st.chip.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val) = 1#1) :
     let pcJ := qget(st.chip.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val

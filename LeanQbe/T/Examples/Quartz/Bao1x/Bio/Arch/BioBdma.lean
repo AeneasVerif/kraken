@@ -723,10 +723,14 @@ theorem qCrossbar_out_eq_moore
   generalize CrossbarState.ofQ st = s
   generalize CrossbarIn.ofQ inp = i
   have hDec := (qCrossbar_step_decomposes s i).2
-  have hWr : CrossbarWrOut.ofQ (Axil.CrossbarWr.qCrossbarWr.stepFn s.wr.toQ (crossbarInToWr i).toQ).2 =
+  have hWr :
+      CrossbarWrOut.ofQ
+        (Axil.CrossbarWr.qCrossbarWr.stepFn s.wr.toQ (crossbarInToWr i).toQ).2 =
       (Axil.CrossbarWr.crossbarWrStepSpec s.wr (crossbarInToWr i)).2 :=
     congrArg Prod.snd (Axil.CrossbarWr.qCrossbarWr_step_eq s.wr (crossbarInToWr i))
-  have hRd : CrossbarRdOut.ofQ (Axil.CrossbarRd.qCrossbarRd.stepFn s.rd.toQ (crossbarInToRd i).toQ).2 =
+  have hRd :
+      CrossbarRdOut.ofQ
+        (Axil.CrossbarRd.qCrossbarRd.stepFn s.rd.toQ (crossbarInToRd i).toQ).2 =
       (Axil.CrossbarRd.crossbarRdStepSpec s.rd (crossbarInToRd i)).2 :=
     congrArg Prod.snd (Axil.CrossbarRd.qCrossbarRd_step_eq s.rd (crossbarInToRd i))
   rw [hWr, hRd] at hDec
@@ -760,7 +764,8 @@ theorem qCrossbar_out_eq_moore
 `Axil.Crossbar.crossbarAsyncRst`. -/
 theorem crossbarAsyncRstFn_eq_crossbarAsyncRst (st : CrossbarState.qtype.interp) :
     evalQFns crossbarAsyncRstFn st =
-      (Axil.Crossbar.crossbarAsyncRst (var := QType.interp) (fn := QType.interpFn) (.var st)).interp := by
+      (Axil.Crossbar.crossbarAsyncRst
+        (var := QType.interp) (fn := QType.interpFn) (.var st)).interp := by
   rcases st with ⟨⟨_, _, _, _, ⟨_, _, arbW0, _, ⟨⟩⟩, ⟨_, _, arbW1, _, ⟨⟩⟩, ⟨⟩⟩,
     ⟨_, _, _, ⟨_, arbR0, _, ⟨⟩⟩, ⟨_, arbR1, _, ⟨⟩⟩, ⟨⟩⟩, ⟨⟩⟩
   rfl

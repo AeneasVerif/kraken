@@ -122,7 +122,8 @@ private theorem stepApbSfr2Word_out (dw iv rmask srmask : Nat)
   rcases inp with ⟨rstn, ⟨psel, paddr, pen, pwr, pwdata, ⟨⟩⟩, lk, pA, sr, fr, ⟨⟩⟩
   refine ⟨rfl, ?_⟩
   intro hNe
-  change (if ((psel &&& (pen &&& BitVec.ofBool (pwr == 0#1))) &&& BitVec.ofBool (paddr == pA)) != 0#1
+  change (if ((psel &&& (pen &&& BitVec.ofBool (pwr == 0#1))) &&&
+      BitVec.ofBool (paddr == pA)) != 0#1
     then ((cur &&& ~~~BitVec.ofNat dw srmask) ||| (sr &&& BitVec.ofNat dw srmask)) &&&
       BitVec.ofNat dw rmask
     else 0#dw) = 0#dw
@@ -286,12 +287,15 @@ private theorem stepApbAsr_out (p : ApbSfr2Params)
 private theorem stepApbAc2r_out (addr iv rmask : Nat)
     (stE : QExpr QType.interp QType.interpFn ApbAc2rState.qtype)
     (inp : ApbAc2rIn.qtype.interp) :
-    (stepApbAc2r (var := QType.interp) (fn := QType.interpFn) addr iv rmask stE (.var inp)).interp.2.2.1 =
+    (stepApbAc2r (var := QType.interp) (fn := QType.interpFn)
+      addr iv rmask stE (.var inp)).interp.2.2.1 =
       stE.interp.2.1 ++ stE.interp.1.extractLsb' 0 4 ∧
-    (stepApbAc2r (var := QType.interp) (fn := QType.interpFn) addr iv rmask stE (.var inp)).interp.2.2.2.1 =
+    (stepApbAc2r (var := QType.interp) (fn := QType.interpFn)
+      addr iv rmask stE (.var inp)).interp.2.2.2.1 =
       stE.interp.2.2.1 ∧
     (inp.2.1.2.1 ≠ BitVec.ofNat 12 addr →
-      (stepApbAc2r (var := QType.interp) (fn := QType.interpFn) addr iv rmask stE (.var inp)).interp.2.1 =
+      (stepApbAc2r (var := QType.interp) (fn := QType.interpFn)
+        addr iv rmask stE (.var inp)).interp.2.1 =
         0#32) := by
   dsimp only [stepApbAc2r, qZext32]
   apply qPeel (fun res : (QType.pair ApbAc2rState.qtype ApbAc2rOut.qtype).interp =>
@@ -325,13 +329,15 @@ private theorem stepApbAc2r_out (addr iv rmask : Nat)
 
 private theorem stepApbSfr2Multi_prdata_ne_004 (dw iv rmask srmask sfrcnt : Nat)
     (baseAddr : Nat)
-    (hBase : ∀ k < sfrcnt, (0x004#12 : BitVec 12) ≠ BitVec.ofNat 12 baseAddr + BitVec.ofNat 12 (4 * k))
+    (hBase : ∀ k < sfrcnt,
+      (0x004#12 : BitVec 12) ≠ BitVec.ofNat 12 baseAddr + BitVec.ofNat 12 (4 * k))
     (st : (ApbSfr2MultiState.qtype dw sfrcnt).interp)
     (rstn : BitVec 1) (pwdata : BitVec 32) (lk : BitVec 1)
     (sr fr : (QType.array (.bits dw) sfrcnt).interp) :
     (stepApbSfr2Multi (var := QType.interp) (fn := QType.interpFn) dw iv rmask srmask sfrcnt
       (.var st)
-      (.var (rstn, (1#1, 0x004#12, 1#1, 0#1, pwdata, ()), lk, BitVec.ofNat 12 baseAddr, sr, fr, ()))).interp.2.1 =
+      (.var (rstn, (1#1, 0x004#12, 1#1, 0#1, pwdata, ()),
+        lk, BitVec.ofNat 12 baseAddr, sr, fr, ()))).interp.2.1 =
       0#dw := by
   have hGo : ∀ (rstnE : QExpr QType.interp QType.interpFn .bool)
       (apbsE : QExpr QType.interp QType.interpFn ApbSlaveIn.qtype)
@@ -353,7 +359,9 @@ private theorem stepApbSfr2Multi_prdata_ne_004 (dw iv rmask srmask sfrcnt : Nat)
       dsimp only [stepApbSfr2MultiGo]
       have hNe : (0x004#12 : BitVec 12) ≠ BitVec.ofNat 12 baseAddr + BitVec.ofNat 12 (4 * k) :=
         hBase k (by omega)
-      have hEqF : ((0x004#12 : BitVec 12) == BitVec.ofNat 12 baseAddr + BitVec.ofNat 12 (4 * k)) = false :=
+      have hEqF :
+          ((0x004#12 : BitVec 12) ==
+            BitVec.ofNat 12 baseAddr + BitVec.ofNat 12 (4 * k)) = false :=
         beq_false_of_ne hNe
       apply qPeel (fun res : (QType.pair (.array (.bits dw) sfrcnt) (.bits dw)).interp =>
         res.2 = prE.interp)
@@ -363,7 +371,9 @@ private theorem stepApbSfr2Multi_prdata_ne_004 (dw iv rmask srmask sfrcnt : Nat)
         qLet fun prAcc' hAcc' => ?_
       apply hQ
       have hSel0 : sel = 0#1 := by
-        have hS : sel = BitVec.ofBool (apbsE.interp.2.1 == baseE.interp + BitVec.ofNat 12 (4 * k)) := hSel
+        have hS :
+            sel = BitVec.ofBool (apbsE.interp.2.1 == baseE.interp + BitVec.ofNat 12 (4 * k)) :=
+          hSel
         rw [hS, hApbs, hBaseE, hEqF]; rfl
       have hPrk0 : prk = 0#dw := by
         rw [hPrk]
@@ -440,46 +450,71 @@ private theorem mainGrpCoreFifoFn_cfginfo (st : MainCoreFifoState.qtype.interp)
   have hR3Paddr : r3In.2.1.2.1 = 0x004#12 := by rw [hR3In, hInp]; rfl
   have hEvsPaddr : evsIn.2.1.2.1 = 0x004#12 := by rw [hEvsIn, hInp]; rfl
   have h1 : ctrlOut.1 = 0#32 := by
-    rw [hCtrlO, hCtrl]; exact (stepApbAc2r_out addrCtrl 0 0xfff _ ctrlIn).2.2 (by rw [hCtrlPaddr]; decide)
+    rw [hCtrlO, hCtrl]
+    exact (stepApbAc2r_out addrCtrl 0 0xfff _ ctrlIn).2.2 (by rw [hCtrlPaddr]; decide)
   have h2 : prCfg = 0x10000408#32 := by
     rw [hPrCfg, hCfg]
-    have hInEq : cfginfoIn = (rstn, (1#1, 0x004#12, 1#1, 0#1, pwdata, ()), 0#1, 0x10000408#32, ()) := by
+    have hInEq :
+        cfginfoIn = (rstn, (1#1, 0x004#12, 1#1, 0#1, pwdata, ()), 0#1, 0x10000408#32, ()) := by
       rw [hCfgIn, hInp]; rfl
     rw [hInEq]; exact stepApbSr_cfginfo_eq cfginfoSt rstn pwdata
   have h3 : confOut.1 = 0#32 := by
-    rw [hConfO, hConf]; exact (stepApbCr_out { addr := addrConfig, dw := 10 } rfl _ crIn).2 (by rw [hCrPaddr]; decide)
+    rw [hConfO, hConf]
+    exact (stepApbCr_out { addr := addrConfig, dw := 10 } rfl _ crIn).2 (by rw [hCrPaddr]; decide)
   have h4 : prFl = 0#32 := by
-    rw [hPrFl, hFl]; exact stepApbSr_prdata_ne { addr := addrFlevel, dw := 16, srmask := 0xffffffff } _ flIn (by rw [hFlPaddr]; decide)
+    rw [hPrFl, hFl]
+    exact stepApbSr_prdata_ne { addr := addrFlevel, dw := 16, srmask := 0xffffffff } _ flIn
+      (by rw [hFlPaddr]; decide)
   have h5 : t0O.1 = 0#32 := by
-    rw [hT0O, hT0]; exact (stepApbAcr_out { addr := addrTxf0, dw := 32 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
+    rw [hT0O, hT0]
+    exact (stepApbAcr_out { addr := addrTxf0, dw := 32 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
   have h6 : t1O.1 = 0#32 := by
-    rw [hT1O, hT1]; exact (stepApbAcr_out { addr := addrTxf1, dw := 32 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
+    rw [hT1O, hT1]
+    exact (stepApbAcr_out { addr := addrTxf1, dw := 32 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
   have h7 : t2O.1 = 0#32 := by
-    rw [hT2O, hT2]; exact (stepApbAcr_out { addr := addrTxf2, dw := 32 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
+    rw [hT2O, hT2]
+    exact (stepApbAcr_out { addr := addrTxf2, dw := 32 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
   have h8 : t3O.1 = 0#32 := by
-    rw [hT3O, hT3]; exact (stepApbAcr_out { addr := addrTxf3, dw := 32 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
+    rw [hT3O, hT3]
+    exact (stepApbAcr_out { addr := addrTxf3, dw := 32 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
   have h9 : r0O.1 = 0#32 := by
-    rw [hR0O, hR0]; exact (stepApbAsr_out { addr := addrRxf0, dw := 32, srmask := 0xffffffff } _ r0In).2 (by rw [hR0Paddr]; decide)
+    rw [hR0O, hR0]
+    exact (stepApbAsr_out { addr := addrRxf0, dw := 32, srmask := 0xffffffff } _ r0In).2
+      (by rw [hR0Paddr]; decide)
   have h10 : r1O.1 = 0#32 := by
-    rw [hR1O, hR1]; exact (stepApbAsr_out { addr := addrRxf1, dw := 32, srmask := 0xffffffff } _ r1In).2 (by rw [hR1Paddr]; decide)
+    rw [hR1O, hR1]
+    exact (stepApbAsr_out { addr := addrRxf1, dw := 32, srmask := 0xffffffff } _ r1In).2
+      (by rw [hR1Paddr]; decide)
   have h11 : r2O.1 = 0#32 := by
-    rw [hR2O, hR2]; exact (stepApbAsr_out { addr := addrRxf2, dw := 32, srmask := 0xffffffff } _ r2In).2 (by rw [hR2Paddr]; decide)
+    rw [hR2O, hR2]
+    exact (stepApbAsr_out { addr := addrRxf2, dw := 32, srmask := 0xffffffff } _ r2In).2
+      (by rw [hR2Paddr]; decide)
   have h12 : r3O.1 = 0#32 := by
-    rw [hR3O, hR3]; exact (stepApbAsr_out { addr := addrRxf3, dw := 32, srmask := 0xffffffff } _ r3In).2 (by rw [hR3Paddr]; decide)
+    rw [hR3O, hR3]
+    exact (stepApbAsr_out { addr := addrRxf3, dw := 32, srmask := 0xffffffff } _ r3In).2
+      (by rw [hR3Paddr]; decide)
   have h13 : elO.1 = 0#32 := by
-    rw [hElO, hEl]; exact (stepApbCr_out { addr := addrElevel, dw := 32 } rfl _ crIn).2 (by rw [hCrPaddr]; decide)
+    rw [hElO, hEl]
+    exact (stepApbCr_out { addr := addrElevel, dw := 32 } rfl _ crIn).2 (by rw [hCrPaddr]; decide)
   have h14 : etO.1 = 0#32 := by
-    rw [hEtO, hEt]; exact (stepApbCr_out { addr := addrEtype, dw := 24 } rfl _ crIn).2 (by rw [hCrPaddr]; decide)
+    rw [hEtO, hEt]
+    exact (stepApbCr_out { addr := addrEtype, dw := 24 } rfl _ crIn).2 (by rw [hCrPaddr]; decide)
   have h15 : esO.1 = 0#32 := by
-    rw [hEsO, hEs]; exact (stepApbAcr_out { addr := addrEventSet, dw := 24 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
+    rw [hEsO, hEs]
+    exact (stepApbAcr_out { addr := addrEventSet, dw := 24 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
   have h16 : ecO.1 = 0#32 := by
-    rw [hEcO, hEc]; exact (stepApbAcr_out { addr := addrEventClr, dw := 24 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
+    rw [hEcO, hEc]
+    exact (stepApbAcr_out { addr := addrEventClr, dw := 24 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
   have h17 : prEvs = 0#32 := by
-    rw [hPrEvs, hEvs]; exact stepApbSr_prdata_ne { addr := addrEventStatus, dw := 32, srmask := 0xffffffff } _ evsIn (by rw [hEvsPaddr]; decide)
+    rw [hPrEvs, hEvs]
+    exact stepApbSr_prdata_ne { addr := addrEventStatus, dw := 32, srmask := 0xffffffff } _ evsIn
+      (by rw [hEvsPaddr]; decide)
   have h18 : excO.1 = 0#32 := by
-    rw [hExcO, hExc]; exact (stepApbCr_out { addr := addrExtclock, dw := 24 } rfl _ crIn).2 (by rw [hCrPaddr]; decide)
+    rw [hExcO, hExc]
+    exact (stepApbCr_out { addr := addrExtclock, dw := 24 } rfl _ crIn).2 (by rw [hCrPaddr]; decide)
   have h19 : fcO.1 = 0#32 := by
-    rw [hFcO, hFc]; exact (stepApbAcr_out { addr := addrFifoClr, dw := 4 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
+    rw [hFcO, hFc]
+    exact (stepApbAcr_out { addr := addrFifoClr, dw := 4 } _ crIn).2.2 (by rw [hCrPaddr]; decide)
   dsimp only [QEExpr.interp, QExpr.interp]
   rw [hOut]
   change prGrp = 0x10000408#32
@@ -534,23 +569,61 @@ private theorem mainGrpQdivIoIrqFn_cfginfo (st : MainQdivIoIrqState.qtype.interp
   have hD1P : d1In.2.1.2.1 = 0x004#12 := by rw [hD1In, hInp]; rfl
   have hD2P : d2In.2.1.2.1 = 0x004#12 := by rw [hD2In, hInp]; rfl
   have hD3P : d3In.2.1.2.1 = 0x004#12 := by rw [hD3In, hInp]; rfl
-  have z0 : o0.1 = 0#32 := by rw [hO0, h0]; exact (stepApbCr_out { addr := addrQdiv0, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have z1 : o1.1 = 0#32 := by rw [hO1, h1]; exact (stepApbCr_out { addr := addrQdiv1, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have z2 : o2.1 = 0#32 := by rw [hO2, h2]; exact (stepApbCr_out { addr := addrQdiv2, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have z3 : o3.1 = 0#32 := by rw [hO3, h3]; exact (stepApbCr_out { addr := addrQdiv3, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have z4 : o4.1 = 0#32 := by rw [hO4, h4]; exact (stepApbCr_out { addr := addrSyncBypass, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have z5 : o5.1 = 0#32 := by rw [hO5, h5]; exact (stepApbCr_out { addr := addrIoOeInv, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have z6 : o6.1 = 0#32 := by rw [hO6, h6]; exact (stepApbCr_out { addr := addrIoOInv, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have z7 : o7.1 = 0#32 := by rw [hO7, h7]; exact (stepApbCr_out { addr := addrIoIInv, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have z8 : o8.1 = 0#32 := by rw [hO8, h8]; exact (stepApbCr_out { addr := addrIrqmask0, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have z9 : o9.1 = 0#32 := by rw [hO9, h9]; exact (stepApbCr_out { addr := addrIrqmask1, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have z10 : o10.1 = 0#32 := by rw [hO10, h10]; exact (stepApbCr_out { addr := addrIrqmask2, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have z11 : o11.1 = 0#32 := by rw [hO11, h11]; exact (stepApbCr_out { addr := addrIrqmask3, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have z12 : o12.1 = 0#32 := by rw [hO12, h12]; exact (stepApbCr_out { addr := addrIrqEdge, dw := 4 } rfl _ crIn).2 (by rw [hCrP]; decide)
-  have zd0 : prD0 = 0#32 := by rw [hPrD0, hD0]; exact stepApbSr_prdata_ne { addr := addrDbg0, dw := 13, srmask := 0xffffffff } _ d0In (by rw [hD0P]; decide)
-  have zd1 : prD1 = 0#32 := by rw [hPrD1, hD1]; exact stepApbSr_prdata_ne { addr := addrDbg1, dw := 13, srmask := 0xffffffff } _ d1In (by rw [hD1P]; decide)
-  have zd2 : prD2 = 0#32 := by rw [hPrD2, hD2]; exact stepApbSr_prdata_ne { addr := addrDbg2, dw := 13, srmask := 0xffffffff } _ d2In (by rw [hD2P]; decide)
-  have zd3 : prD3 = 0#32 := by rw [hPrD3, hD3]; exact stepApbSr_prdata_ne { addr := addrDbg3, dw := 13, srmask := 0xffffffff } _ d3In (by rw [hD3P]; decide)
+  have z0 : o0.1 = 0#32 := by
+    rw [hO0, h0]
+    exact (stepApbCr_out { addr := addrQdiv0, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have z1 : o1.1 = 0#32 := by
+    rw [hO1, h1]
+    exact (stepApbCr_out { addr := addrQdiv1, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have z2 : o2.1 = 0#32 := by
+    rw [hO2, h2]
+    exact (stepApbCr_out { addr := addrQdiv2, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have z3 : o3.1 = 0#32 := by
+    rw [hO3, h3]
+    exact (stepApbCr_out { addr := addrQdiv3, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have z4 : o4.1 = 0#32 := by
+    rw [hO4, h4]
+    exact (stepApbCr_out { addr := addrSyncBypass, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have z5 : o5.1 = 0#32 := by
+    rw [hO5, h5]
+    exact (stepApbCr_out { addr := addrIoOeInv, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have z6 : o6.1 = 0#32 := by
+    rw [hO6, h6]
+    exact (stepApbCr_out { addr := addrIoOInv, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have z7 : o7.1 = 0#32 := by
+    rw [hO7, h7]
+    exact (stepApbCr_out { addr := addrIoIInv, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have z8 : o8.1 = 0#32 := by
+    rw [hO8, h8]
+    exact (stepApbCr_out { addr := addrIrqmask0, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have z9 : o9.1 = 0#32 := by
+    rw [hO9, h9]
+    exact (stepApbCr_out { addr := addrIrqmask1, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have z10 : o10.1 = 0#32 := by
+    rw [hO10, h10]
+    exact (stepApbCr_out { addr := addrIrqmask2, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have z11 : o11.1 = 0#32 := by
+    rw [hO11, h11]
+    exact (stepApbCr_out { addr := addrIrqmask3, dw := 32 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have z12 : o12.1 = 0#32 := by
+    rw [hO12, h12]
+    exact (stepApbCr_out { addr := addrIrqEdge, dw := 4 } rfl _ crIn).2 (by rw [hCrP]; decide)
+  have zd0 : prD0 = 0#32 := by
+    rw [hPrD0, hD0]
+    exact stepApbSr_prdata_ne { addr := addrDbg0, dw := 13, srmask := 0xffffffff } _ d0In
+      (by rw [hD0P]; decide)
+  have zd1 : prD1 = 0#32 := by
+    rw [hPrD1, hD1]
+    exact stepApbSr_prdata_ne { addr := addrDbg1, dw := 13, srmask := 0xffffffff } _ d1In
+      (by rw [hD1P]; decide)
+  have zd2 : prD2 = 0#32 := by
+    rw [hPrD2, hD2]
+    exact stepApbSr_prdata_ne { addr := addrDbg2, dw := 13, srmask := 0xffffffff } _ d2In
+      (by rw [hD2P]; decide)
+  have zd3 : prD3 = 0#32 := by
+    rw [hPrD3, hD3]
+    exact stepApbSr_prdata_ne { addr := addrDbg3, dw := 13, srmask := 0xffffffff } _ d3In
+      (by rw [hD3P]; decide)
   dsimp only [QEExpr.interp, QExpr.interp]
   rw [hOut]
   change prGrp = 0#32
@@ -590,7 +663,8 @@ private theorem mainGrpDmaFilterFn_cfginfo (st : MainDmaFilterState.qtype.interp
   have hMap0 : mapO.1 = 0#32 := by
     rw [hMapO, hMap]
     dsimp only [stepApbCrMulti, qZext32]
-    apply qPeel (fun res : (QType.pair (ApbSfr2MultiState.qtype 32 6) (ApbCrMultiOut.qtype 32 6)).interp =>
+    apply qPeel
+      (fun res : (QType.pair (ApbSfr2MultiState.qtype 32 6) (ApbCrMultiOut.qtype 32 6)).interp =>
       res.2.1 = 0#32)
     intro Q' hQ'
     refine qVar fun st_ _ => qVar fun cr_ hCr =>
@@ -629,7 +703,8 @@ private theorem mainGrpDmaFilterFn_cfginfo (st : MainDmaFilterState.qtype.interp
     have hSfrInEq : sfrIn = (dmStatIn.1, (1#1, 0x004#12, 1#1, 0#1, pwdata, ()),
         dmStatIn.2.2.1, BitVec.ofNat 12 addrDmareqStat,
         sr0, QType.default (.array (.bits 32) 6), ()) := by
-      have hApbs : dmStatIn.2.1 = (1#1, 0x004#12, 1#1, 0#1, pwdata, ()) := by rw [hStatIn, hInp]; rfl
+      have hApbs : dmStatIn.2.1 = (1#1, 0x004#12, 1#1, 0#1, pwdata, ()) := by
+        rw [hStatIn, hInp]; rfl
       rw [hSfrIn, hSi]
       change (dmStatIn.1, dmStatIn.2.1, dmStatIn.2.2.1, BitVec.ofNat 12 addrDmareqStat,
         sr0, QType.default (.array (.bits 32) 6), ()) = _
@@ -712,7 +787,8 @@ theorem bioSfrBank_cfginfo_readback (st : BioSfrBankState.qtype.interp)
       change (mainIn.1, mainIn.2.1, mainIn.2.2.1, mainIn.2.2.2.1,
         mainIn.2.2.2.2.1, mainIn.2.2.2.2.2.1, ()) = _
       rw [hMainApbs]; rfl
-    dsimp only [QExpr.interp, QBinop.interp]; rw [hEq]; exact mainGrpCoreFifoFn_cfginfo _ _ _ _ _ _ _
+    dsimp only [QExpr.interp, QBinop.interp]
+    rw [hEq]; exact mainGrpCoreFifoFn_cfginfo _ _ _ _ _ _ _
   have h2 : g2O.1 = 0#32 := by
     rw [hG2O, hT2]
     have hEq : g2In = (mainIn.1, (1#1, 0x004#12, 1#1, 0#1, inp.2.1.2.2.2.2.1, ()),
@@ -722,7 +798,8 @@ theorem bioSfrBank_cfginfo_readback (st : BioSfrBankState.qtype.interp)
       change (mainIn.1, mainIn.2.1, mainIn.2.2.2.2.2.2.1, mainIn.2.2.2.2.2.2.2.1,
         mainIn.2.2.2.2.2.2.2.2.1, mainIn.2.2.2.2.2.2.2.2.2.1, ()) = _
       rw [hMainApbs]; rfl
-    dsimp only [QExpr.interp, QBinop.interp]; rw [hEq]; exact mainGrpQdivIoIrqFn_cfginfo _ _ _ _ _ _ _
+    dsimp only [QExpr.interp, QBinop.interp]
+    rw [hEq]; exact mainGrpQdivIoIrqFn_cfginfo _ _ _ _ _ _ _
   have h3 : g3O.1 = 0#32 := by
     rw [hG3O, hT3]
     have hEq : g3In = (mainIn.1, (1#1, 0x004#12, 1#1, 0#1, inp.2.1.2.2.2.2.1, ()),
@@ -866,7 +943,8 @@ private theorem mainGrpCoreFifoFn_ignore_bit6 (st : MainCoreFifoState.qtype.inte
     qBind fun tT12 hT12 => qSL fun _ => qSnd fun t1O2 hT1O2 =>
     qBind fun tT22 hT22 => qSL fun _ => qSnd fun t2O2 hT2O2 =>
     qBind fun tT32 hT32 => qSL fun _ => qSnd fun t3O2 hT3O2 =>
-    qBind fun r0In2 hR0In2 => qBind fun r1In2 hR1In2 => qBind fun r2In2 hR2In2 => qBind fun r3In2 hR3In2 =>
+    qBind fun r0In2 hR0In2 => qBind fun r1In2 hR1In2 =>
+    qBind fun r2In2 hR2In2 => qBind fun r3In2 hR3In2 =>
     qBind fun tR02 hR02 => qSL fun _ => qSnd fun r0O2 hR0O2 =>
     qBind fun tR12 hR12 => qSL fun _ => qSnd fun r1O2 hR1O2 =>
     qBind fun tR22 hR22 => qSL fun _ => qSnd fun r2O2 hR2O2 =>
@@ -899,7 +977,8 @@ private theorem mainGrpCoreFifoFn_ignore_bit6 (st : MainCoreFifoState.qtype.inte
     qBind fun tT11 hT11 => qSL fun _ => qSnd fun t1O1 hT1O1 =>
     qBind fun tT21 hT21 => qSL fun _ => qSnd fun t2O1 hT2O1 =>
     qBind fun tT31 hT31 => qSL fun _ => qSnd fun t3O1 hT3O1 =>
-    qBind fun r0In1 hR0In1 => qBind fun r1In1 hR1In1 => qBind fun r2In1 hR2In1 => qBind fun r3In1 hR3In1 =>
+    qBind fun r0In1 hR0In1 => qBind fun r1In1 hR1In1 =>
+    qBind fun r2In1 hR2In1 => qBind fun r3In1 hR3In1 =>
     qBind fun tR01 hR01 => qSL fun _ => qSnd fun r0O1 hR0O1 =>
     qBind fun tR11 hR11 => qSL fun _ => qSnd fun r1O1 hR1O1 =>
     qBind fun tR21 hR21 => qSL fun _ => qSnd fun r2O1 hR2O1 =>
@@ -1037,7 +1116,8 @@ theorem bioSfrBank_ignore_bit6 (st : BioSfrBankState.qtype.interp)
     refine qFst fun st_ hSt => qSnd fun inp_ hInp =>
       qBind fun mainIn hMainIn => qLet fun mTup hMTup =>
       qSL fun _ => qSnd fun mainOut hMainOut =>
-      qBind fun p0In hP0In => qBind fun p1In hP1In => qBind fun p2In hP2In => qBind fun p3In hP3In =>
+      qBind fun p0In hP0In => qBind fun p1In hP1In =>
+      qBind fun p2In hP2In => qBind fun p3In hP3In =>
       qLet fun t0 hT0 => qSL fun _ => qSnd fun p0O hP0O =>
       qLet fun t1 hT1 => qSL fun _ => qSnd fun p1O hP1O =>
       qLet fun t2 hT2 => qSL fun _ => qSnd fun p2O hP2O =>
@@ -1136,7 +1216,8 @@ theorem bioSfrBank_ignore_bit6 (st : BioSfrBankState.qtype.interp)
       exact mainGrpCoreFifoFn_ignore_bit6 cf g1In1
     dsimp only [QEExpr.interp, QExpr.interp]
     rw [hOut2, hOut1, eG2O, eG3O, eG1O]
-    rcases g1O1 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+    rcases g1O1 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, ⟨⟩⟩
     rfl
   have hMSt : st'.1 =
       let m := st.1

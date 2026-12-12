@@ -48,7 +48,7 @@ Baochip-1x BIO subsystem `bio_bdma` (`github.com/baochip/baochip-1x` @ `86d5293`
 | `sharedAclkGlue` | `SharedAclkGlueState` | 981 | 1 | 981 | `aclk↑` |
 | `pclkGlue` | `PclkGlueState` | 181 | 1 | 181 | `pclk↑` |
 | `cdcL2pBank` | `CdcL2pBankState` | 112 | 1 | 112 | `84 aclk↑ + 28 pclk↑` |
-| **Total** | **`BioBdmaState`** | | | **11,849** | `8,900 aclk↑ + 128 aclk↓ + 2,491 pclk↑ + 330 hclk↑` |
+| **Total** | **`BioBdmaState`** | | | **11,849** | `8900 aclk↑+128 aclk↓+2491 pclk↑+330 hclk↑` |
 
 ## Reset Partition (`11,849` FF)
 - **Async-clear (`3,713` FF):** `128` (`4 × cpuregs.event_mask`, on `!core_resetn[j]`) +

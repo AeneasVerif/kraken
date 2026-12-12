@@ -87,12 +87,18 @@ private theorem cdcL2pBank_idle (st : CdcL2pBankState.qtype.interp)
   rcases cEvS with ⟨⟨_, ⟨⟩⟩, ⟨_, ⟨⟩⟩, ⟨⟩⟩
   rcases cEvC with ⟨⟨_, ⟨⟩⟩, ⟨_, ⟨⟩⟩, ⟨⟩⟩
   rcases cFcl with ⟨⟨_, ⟨⟩⟩, ⟨_, ⟨⟩⟩, ⟨⟩⟩
-  cases cPsh with | cons p0 pt1 => cases pt1 with | cons p1 pt2 => cases pt2 with | cons p2 pt3 => cases pt3 with | cons p3 pt4 => cases pt4 with | nil =>
-  cases cPul with | cons u0 ut1 => cases ut1 with | cons u1 ut2 => cases ut2 with | cons u2 ut3 => cases ut3 with | cons u3 ut4 => cases ut4 with | nil =>
-  cases cESA with | cons a0 at1 => cases at1 with | cons a1 at2 => cases at2 with | cons a2 at3 => cases at3 with | cons a3 at4 => cases at4 with | nil =>
-  cases cECA with | cons b0 bt1 => cases bt1 with | cons b1 bt2 => cases bt2 with | cons b2 bt3 => cases bt3 with | cons b3 bt4 => cases bt4 with | nil =>
-  cases cPsA with | cons c0 ct1 => cases ct1 with | cons c1 ct2 => cases ct2 with | cons c2 ct3 => cases ct3 with | cons c3 ct4 => cases ct4 with | nil =>
-  cases cPlA with | cons d0 dt1 => cases dt1 with | cons d1 dt2 => cases dt2 with | cons d2 dt3 => cases dt3 with | cons d3 dt4 => cases dt4 with | nil =>
+  cases cPsh with | cons p0 pt1 => cases pt1 with | cons p1 pt2 =>
+  cases pt2 with | cons p2 pt3 => cases pt3 with | cons p3 pt4 => cases pt4 with | nil =>
+  cases cPul with | cons u0 ut1 => cases ut1 with | cons u1 ut2 =>
+  cases ut2 with | cons u2 ut3 => cases ut3 with | cons u3 ut4 => cases ut4 with | nil =>
+  cases cESA with | cons a0 at1 => cases at1 with | cons a1 at2 =>
+  cases at2 with | cons a2 at3 => cases at3 with | cons a3 at4 => cases at4 with | nil =>
+  cases cECA with | cons b0 bt1 => cases bt1 with | cons b1 bt2 =>
+  cases bt2 with | cons b2 bt3 => cases bt3 with | cons b3 bt4 => cases bt4 with | nil =>
+  cases cPsA with | cons c0 ct1 => cases ct1 with | cons c1 ct2 =>
+  cases ct2 with | cons c2 ct3 => cases ct3 with | cons c3 ct4 => cases ct4 with | nil =>
+  cases cPlA with | cons d0 dt1 => cases dt1 with | cons d1 dt2 =>
+  cases dt2 with | cons d2 dt3 => cases dt3 with | cons d3 dt4 => cases dt4 with | nil =>
   rcases p0 with ⟨⟨_, ⟨⟩⟩, ⟨_, ⟨⟩⟩, ⟨⟩⟩; rcases p1 with ⟨⟨_, ⟨⟩⟩, ⟨_, ⟨⟩⟩, ⟨⟩⟩
   rcases p2 with ⟨⟨_, ⟨⟩⟩, ⟨_, ⟨⟩⟩, ⟨⟩⟩; rcases p3 with ⟨⟨_, ⟨⟩⟩, ⟨_, ⟨⟩⟩, ⟨⟩⟩
   rcases u0 with ⟨⟨_, ⟨⟩⟩, ⟨_, ⟨⟩⟩, ⟨⟩⟩; rcases u1 with ⟨⟨_, ⟨⟩⟩, ⟨_, ⟨⟩⟩, ⟨⟩⟩
@@ -151,8 +157,11 @@ private theorem axilCdc_idle (st : AxilCdcState.qtype.interp)
     qSB fun _ => qBind fun stN hStN => ?_
   apply hQ
   rcases st with ⟨wr, rd, ⟨⟩⟩
-  have hWrInEq : wrIn = ((0#1, 0#1, ()), clkmode, (0#1, (qget(sReq.aw), qget(sReq.w), qget(sReq.bready), ()), ()),
-      (0#1, (qget(mRsp.awready), qget(mRsp.wready), qget(mRsp.b), ()), ()), ()) := by rw [hWrIn, hInp]; rfl
+  have hWrInEq :
+      wrIn = ((0#1, 0#1, ()), clkmode,
+        (0#1, (qget(sReq.aw), qget(sReq.w), qget(sReq.bready), ()), ()),
+        (0#1, (qget(mRsp.awready), qget(mRsp.wready), qget(mRsp.b), ()), ()), ()) := by
+    rw [hWrIn, hInp]; rfl
   have hRdInEq : rdIn = ((0#1, 0#1, ()), clkmode, (0#1, (qget(sReq.ar), qget(sReq.rready), ()), ()),
       (0#1, (qget(mRsp.arready), qget(mRsp.r), ()), ()), ()) := by rw [hRdIn, hInp]; rfl
   have hWrSt : wrN = wr := by
@@ -256,7 +265,8 @@ private theorem mkCoreSliceIn_eq (j : Nat) (inp : CoresAndGlue4In.qtype.interp) 
        qget(inp.dma_ready), qget(inp.dma_owner), qget(inp.dma_rdata),
        qget(inp.cores).getD (QType.default PicoRv32State.qtype) (BitVec.ofNat 2 j).toNat,
        qget(inp.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) (BitVec.ofNat 2 j).toNat,
-       qget(inp.imemWrappers).getD (QType.default ImemRamState.qtype) (BitVec.ofNat 2 j).toNat, ()) := by
+       qget(inp.imemWrappers).getD (QType.default ImemRamState.qtype)
+         (BitVec.ofNat 2 j).toNat, ()) := by
   dsimp only [mkCoreSliceIn]
   generalize CoreSliceIn.qtype.default = d
   rcases d with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
@@ -288,12 +298,15 @@ private theorem stepCoreSliceFn_idle (inp : CoreSliceIn.qtype.interp)
     qFst fun imemNext hImNext => qSL fun _ => qSB fun _ => qBind fun out hOut => ?_
   apply hQ
   have hZ : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
-  have hO : ∀ x : BitVec 1, (1#1 &&& (BitVec.ofBool ((0#1 : BitVec 1) == 0#1) ||| x)) = 1#1 := by decide
+  have hO : ∀ x : BitVec 1,
+      (1#1 &&& (BitVec.ofBool ((0#1 : BitVec 1) == 0#1) ||| x)) = 1#1 := by decide
   have hCTk0 : coreTick = 0#1 := by
     have h : coreTick = (qget(inp.tick_aclk) &&& qget(pcOut.core_clk_en)) := hCTk
     rw [h, hTkA]; exact hZ _
   have hCRstn1 : coreRstn = 1#1 := by
-    have h : coreRstn = (qget(inp.reset_n) &&& (BitVec.ofBool (qget(inp.a_restart) == 0#1) ||| qget(inp.cmatpg))) := hCRstn
+    have h : coreRstn =
+        (qget(inp.reset_n) &&& (BitVec.ofBool (qget(inp.a_restart) == 0#1) ||| qget(inp.cmatpg))) :=
+      hCRstn
     rw [h, hRstN, hARst]; exact hO _
   clear hCTk; subst hCTk0
   clear hCRstn; subst hCRstn1
@@ -332,9 +345,13 @@ private theorem stepCoresAndGlue4Fn_idle (inp : CoresAndGlue4In.qtype.interp)
   have mkIdle : ∀ (j : Nat) (s : CoreSliceOut.qtype.interp)
       (hS : s = (QEExpr.bind "anf_arg" (mkCoreSliceIn j (.var inp)) fun a =>
         .ret (.call (stepCoreSliceFn QType.interp QType.interpFn).interp (.var a))).interp),
-      qget(s.coreSt) = qget(inp.cores).getD (QType.default PicoRv32State.qtype) (BitVec.ofNat 2 j).toNat ∧
-      qget(s.pcGlueSt) = qget(inp.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) (BitVec.ofNat 2 j).toNat ∧
-      qget(s.imemSt) = qget(inp.imemWrappers).getD (QType.default ImemRamState.qtype) (BitVec.ofNat 2 j).toNat := by
+      qget(s.coreSt) =
+        qget(inp.cores).getD (QType.default PicoRv32State.qtype) (BitVec.ofNat 2 j).toNat ∧
+      qget(s.pcGlueSt) =
+        qget(inp.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) (BitVec.ofNat 2 j).toNat ∧
+      qget(s.imemSt) =
+        qget(inp.imemWrappers).getD
+          (QType.default ImemRamState.qtype) (BitVec.ofNat 2 j).toNat := by
     intro j s hS
     rw [hS]
     dsimp only [QEExpr.interp, QExpr.interp]
@@ -373,10 +390,12 @@ private theorem stepCoresAndGlue4Fn_idle (inp : CoresAndGlue4In.qtype.interp)
     rw [h0.1, h1.1, h2.1, h3.1]; exact qvec4_eta (QType.default PicoRv32State.qtype) qget(inp.cores)
   · change QVec.cons qget(s0.pcGlueSt) (QVec.cons qget(s1.pcGlueSt)
       (QVec.cons qget(s2.pcGlueSt) (QVec.cons qget(s3.pcGlueSt) .nil))) = qget(inp.perCoreGlue)
-    rw [h0.2.1, h1.2.1, h2.2.1, h3.2.1]; exact qvec4_eta (QType.default PerCoreGlueState.qtype) qget(inp.perCoreGlue)
+    rw [h0.2.1, h1.2.1, h2.2.1, h3.2.1]
+    exact qvec4_eta (QType.default PerCoreGlueState.qtype) qget(inp.perCoreGlue)
   · change QVec.cons qget(s0.imemSt) (QVec.cons qget(s1.imemSt)
       (QVec.cons qget(s2.imemSt) (QVec.cons qget(s3.imemSt) .nil))) = qget(inp.imemWrappers)
-    rw [h0.2.2, h1.2.2, h2.2.2, h3.2.2]; exact qvec4_eta (QType.default ImemRamState.qtype) qget(inp.imemWrappers)
+    rw [h0.2.2, h1.2.2, h2.2.2, h3.2.2]
+    exact qvec4_eta (QType.default ImemRamState.qtype) qget(inp.imemWrappers)
 
 private theorem stepHostAxilTailFn_idle (inp : HostAxilTailIn.qtype.interp)
     (hTkA : qget(inp.tick_aclk) = 0#1)
@@ -407,12 +426,14 @@ private theorem stepHostAxilTailFn_idle (inp : HostAxilTailIn.qtype.interp)
     rw [hTkA, hTkH]
   have hM : mNext = qget(inp.memCdcSt) := by
     rw [hMNext, hMTup, hMemIn]
-    change (qAxilCdc.stepFn qget(inp.memCdcSt) (cdcTks, qget(inp.clocking_mode), (rst, _, ()), (rst, _, ()), ())).1 = _
+    change (qAxilCdc.stepFn qget(inp.memCdcSt)
+      (cdcTks, qget(inp.clocking_mode), (rst, _, ()), (rst, _, ()), ())).1 = _
     rw [hTks0, hRst0]
     exact axilCdc_idle qget(inp.memCdcSt) _ _ _
   have hP : pNext = qget(inp.periCdcSt) := by
     rw [hPNext, hPTup, hPeriIn]
-    change (qAxilCdc.stepFn qget(inp.periCdcSt) (cdcTks, qget(inp.clocking_mode), (rst, _, ()), (rst, _, ()), ())).1 = _
+    change (qAxilCdc.stepFn qget(inp.periCdcSt)
+      (cdcTks, qget(inp.clocking_mode), (rst, _, ()), (rst, _, ()), ())).1 = _
     rw [hTks0, hRst0]
     exact axilCdc_idle qget(inp.periCdcSt) _ _ _
   dsimp only [QEExpr.interp, QExpr.interp]
@@ -423,7 +444,8 @@ private abbrev picoOutMemValid (o : PicoRv32Out.qtype.interp) : BitVec 1 := qget
 private abbrev pcOutRamAddr (o : PerCoreGlueOut.qtype.interp) : BitVec 10 := qget(o.ram_addr)
 private abbrev pcOutRamWrData (o : PerCoreGlueOut.qtype.interp) : BitVec 32 := qget(o.ram_wr_data)
 private abbrev pcOutImemWrN (o : PerCoreGlueOut.qtype.interp) : BitVec 1 := qget(o.imem_wr_n)
-private abbrev pcOutImemWrMaskN (o : PerCoreGlueOut.qtype.interp) : BitVec 4 := qget(o.imem_wr_mask_n)
+private abbrev pcOutImemWrMaskN (o : PerCoreGlueOut.qtype.interp) : BitVec 4 :=
+  qget(o.imem_wr_mask_n)
 private abbrev pcOutImemCeN (o : PerCoreGlueOut.qtype.interp) : BitVec 1 := qget(o.imem_ce_n)
 private abbrev pcOutCoreClkEn (o : PerCoreGlueOut.qtype.interp) : BitVec 1 := qget(o.core_clk_en)
 
@@ -482,9 +504,11 @@ private theorem perCoreGlue_disabled_imem (st : PerCoreGlueState.qtype.interp)
     have h : imMode = qget(st_.en_sync) := hImMode
     rw [h, hSt]; exact hEn
   have hStall1 : stall = 1#1 := by
-    have h : stall = (_ ||| (_ ||| (_ ||| (_ ||| BitVec.ofBool (qget(st_.en_sync) == 0#1))))) := hStall
+    have h :
+        stall = (_ ||| (_ ||| (_ ||| (_ ||| BitVec.ofBool (qget(st_.en_sync) == 0#1))))) := hStall
     rw [h, hSt, hEn]
-    have hOr1 : ∀ a b c d : BitVec 1, (a ||| (b ||| (c ||| (d ||| BitVec.ofBool ((0#1 : BitVec 1) == 0#1))))) = 1#1 := by decide
+    have hOr1 : ∀ a b c d : BitVec 1,
+        (a ||| (b ||| (c ||| (d ||| BitVec.ofBool ((0#1 : BitVec 1) == 0#1))))) = 1#1 := by decide
     exact hOr1 _ _ _ _
   have hClk : clkEn = qget(inp.cmatpg) := by
     have h : clkEn = (BitVec.ofBool (stall == 0#1) ||| qget(inp_.cmatpg)) := hClkEn
@@ -505,17 +529,27 @@ private theorem perCoreGlue_disabled_imem (st : PerCoreGlueState.qtype.interp)
     have hH : hmAddr = qget(st_.host_mem_addr_sync1) := hHmAddr
     rw [h, hIm0, hH, hSt]; rfl
   have hIWrN' : imWrN = ~~~qget(st.host_mem_wr_stb) := by
-    have h : imWrN = BitVec.ofBool ((ramWrEn &&& (BitVec.ofBool (qget(st_.ext_addr) == 0#1) ||| BitVec.ofBool (imMode == 0#1))) == 0#1) := hIWrN
+    have h : imWrN =
+        BitVec.ofBool ((ramWrEn &&&
+          (BitVec.ofBool (qget(st_.ext_addr) == 0#1) ||| BitVec.ofBool (imMode == 0#1))) == 0#1) :=
+      hIWrN
     rw [h, hRWe', hIm0]
-    have h1 : ∀ a b : BitVec 1, BitVec.ofBool ((a &&& (BitVec.ofBool (b == 0#1) ||| BitVec.ofBool ((0#1 : BitVec 1) == 0#1))) == 0#1) = ~~~a := by decide
+    have h1 : ∀ a b : BitVec 1,
+        BitVec.ofBool ((a &&&
+          (BitVec.ofBool (b == 0#1) ||| BitVec.ofBool ((0#1 : BitVec 1) == 0#1))) == 0#1) = ~~~a :=
+      by decide
     exact h1 _ _
   have hIWmN' : imWmN = 0x0#4 := by
     have h : imWmN = ~~~ramWrMask := hIWmN
     rw [h, hRWm']; rfl
   have hICeN' : imCeN = ~~~(qget(inp.mem_valid) ||| qget(st.psel_sync1)) := by
-    have h : imCeN = BitVec.ofBool ((qget(inp_.mem_valid) ||| (qget(st_.psel_sync1) &&& BitVec.ofBool (imMode == 0#1))) == 0#1) := hICeN
+    have h : imCeN =
+        BitVec.ofBool ((qget(inp_.mem_valid) |||
+          (qget(st_.psel_sync1) &&& BitVec.ofBool (imMode == 0#1))) == 0#1) := hICeN
     rw [h, hIm0, hSt, hInp]
-    have h2 : ∀ a b : BitVec 1, BitVec.ofBool ((a ||| (b &&& BitVec.ofBool ((0#1 : BitVec 1) == 0#1))) == 0#1) = ~~~(a ||| b) := by decide
+    have h2 : ∀ a b : BitVec 1,
+        BitVec.ofBool ((a ||| (b &&& BitVec.ofBool ((0#1 : BitVec 1) == 0#1))) == 0#1) =
+          ~~~(a ||| b) := by decide
     exact h2 _ _
   dsimp only [QEExpr.interp, QExpr.interp]
   rw [hOut]
@@ -563,7 +597,8 @@ private theorem stepCoreSliceFn_host_imem_access (inp : CoreSliceIn.qtype.interp
     cmdD (csImemCmd res) = qget(inp.pcGlueSt.host_mem_wdata) ∧
     cmdGwen (csImemCmd res) = ~~~qget(inp.pcGlueSt.host_mem_wr_stb) ∧
     cmdWen (csImemCmd res) = 0x00000000#32 ∧
-    cmdCen (csImemCmd res) = ~~~(qget(inp.coreSt.core.mem.mem_valid) ||| qget(inp.pcGlueSt.psel_sync1)) ∧
+    cmdCen (csImemCmd res) =
+      ~~~(qget(inp.coreSt.core.mem.mem_valid) ||| qget(inp.pcGlueSt.psel_sync1)) ∧
     (qget(inp.cmatpg) = 0#1 → qget(inp.reset_n) = 1#1 → qget(inp.a_restart) = 0#1 →
       csCoreSt res = qget(inp.coreSt)))
   intro Q hQ
@@ -586,7 +621,8 @@ private theorem stepCoreSliceFn_host_imem_access (inp : CoreSliceIn.qtype.interp
   have hPcInAtpg : qget(pcIn.cmatpg) = qget(inp.cmatpg) := by rw [hPcIn]; rfl
   have hImCmd : imemOut.2.1 =
       (qget(imemIn.ce_n), qget(imemIn.wr_n),
-       (qByteExpand4 (var := QType.interp) (fn := QType.interpFn) (.var qget(imemIn.wr_mask_n))).interp,
+       (qByteExpand4 (var := QType.interp) (fn := QType.interpFn)
+         (.var qget(imemIn.wr_mask_n))).interp,
        qget(imemIn.addr), qget(imemIn.d), ()) := by
     rw [hImOut, hImTup]; rfl
   have hImInFields :
@@ -610,9 +646,11 @@ private theorem stepCoreSliceFn_host_imem_access (inp : CoreSliceIn.qtype.interp
     rw [hImInFields.2.2.1, hPcDis.2.2.1, hPcSt]; rfl
   · change imemOut.2.1.2.2.1 = 0x00000000#32
     rw [hImCmd]
-    change (qByteExpand4 (var := QType.interp) (fn := QType.interpFn) (.var qget(imemIn.wr_mask_n))).interp = 0x00000000#32
+    change (qByteExpand4 (var := QType.interp) (fn := QType.interpFn)
+      (.var qget(imemIn.wr_mask_n))).interp = 0x00000000#32
     rw [hImInFields.2.2.2.2, hPcDis.2.2.2.1]; rfl
-  · change imemOut.2.1.1 = ~~~(qget(inp.coreSt.core.mem.mem_valid) ||| qget(inp.pcGlueSt.psel_sync1))
+  · change imemOut.2.1.1 =
+      ~~~(qget(inp.coreSt.core.mem.mem_valid) ||| qget(inp.pcGlueSt.psel_sync1))
     rw [hImCmd]; change qget(imemIn.ce_n) = _
     rw [hImInFields.2.2.2.1, hPcDis.2.2.2.2.1, hPcInMv, hPcSt]; rfl
   · intro hAtpg hRstN hARst
@@ -621,7 +659,9 @@ private theorem stepCoreSliceFn_host_imem_access (inp : CoreSliceIn.qtype.interp
       have h : coreTick = (qget(inp.tick_aclk) &&& pcOutCoreClkEn pcOut) := hCTk
       rw [h, hPcDis.2.2.2.2.2, hPcInAtpg, hAtpg, BitVec.and_zero]
     have hR1 : coreRstn = 1#1 := by
-      have h : coreRstn = (qget(inp.reset_n) &&& (BitVec.ofBool (qget(inp.a_restart) == 0#1) ||| qget(inp.cmatpg))) := hCRstn
+      have h : coreRstn =
+          (qget(inp.reset_n) &&&
+            (BitVec.ofBool (qget(inp.a_restart) == 0#1) ||| qget(inp.cmatpg))) := hCRstn
       rw [h, hRstN, hARst, hAtpg]; rfl
     clear hCTk; subst hTk0
     clear hCRstn; subst hR1
@@ -629,7 +669,8 @@ private theorem stepCoreSliceFn_host_imem_access (inp : CoreSliceIn.qtype.interp
 
 private theorem stepCoresAndGlue4Fn_host_imem_access (inp : CoresAndGlue4In.qtype.interp)
     (j : Fin 4)
-    (hEn : pcEnSync (qget(inp.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val) = 0#1) :
+    (hEn :
+      pcEnSync (qget(inp.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val) = 0#1) :
     let pcJ := qget(inp.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) j.val
     let cJ  := qget(inp.cores).getD (QType.default PicoRv32State.qtype) j.val
     let cmd := (cagImemCmd (evalQFns stepCoresAndGlue4Fn inp)).getD
@@ -666,7 +707,8 @@ private theorem stepCoresAndGlue4Fn_host_imem_access (inp : CoresAndGlue4In.qtyp
   have hMk : ∀ (k : Nat) (s : CoreSliceOut.qtype.interp)
       (hS : s = (QEExpr.bind "anf_arg" (mkCoreSliceIn k (.var inp)) fun a =>
         .ret (.call (stepCoreSliceFn QType.interp QType.interpFn).interp (.var a))).interp),
-      let pcK := qget(inp.perCoreGlue).getD (QType.default PerCoreGlueState.qtype) (BitVec.ofNat 2 k).toNat
+      let pcK := qget(inp.perCoreGlue).getD (QType.default PerCoreGlueState.qtype)
+        (BitVec.ofNat 2 k).toNat
       pcEnSync pcK = 0#1 →
       let cK  := qget(inp.cores).getD (QType.default PicoRv32State.qtype) (BitVec.ofNat 2 k).toNat
       let cmd := csImemCmd s
@@ -778,10 +820,13 @@ private theorem hclkGlue_aw_bodge_0xf (aw : BitVec 32) (hr : BitVec 1) :
 private theorem stepHostAxilTailFn_bypass (inp : HostAxilTailIn.qtype.interp)
     (hDis : qget(inp.disable_filter_mem) = 1#1) :
     (evalQFns stepHostAxilTailFn inp).2.2.1.1.1.1 = qget(inp.memCdcSt.wr.mDom.m_axil_awaddr_reg) ∧
-    (evalQFns stepHostAxilTailFn inp).2.2.1.1.2.2.2.1.1 = qget(inp.memCdcSt.rd.mDom.m_axil_araddr_reg) ∧
-    (evalQFns stepHostAxilTailFn inp).2.2.2.2.1.2.2.2.2.2.2.2.2.1 = qget(inp.periCdcSt.rd.mDom.m_axil_araddr_reg) ∧
+    (evalQFns stepHostAxilTailFn inp).2.2.1.1.2.2.2.1.1 =
+      qget(inp.memCdcSt.rd.mDom.m_axil_araddr_reg) ∧
+    (evalQFns stepHostAxilTailFn inp).2.2.2.2.1.2.2.2.2.2.2.2.2.1 =
+      qget(inp.periCdcSt.rd.mDom.m_axil_araddr_reg) ∧
     (qget(inp.periCdcSt.wr.mDom.m_axil_wstrb_reg) = 0xf#4 →
-      (evalQFns stepHostAxilTailFn inp).2.2.2.2.1.2.1 = qget(inp.periCdcSt.wr.mDom.m_axil_awaddr_reg)) := by
+      (evalQFns stepHostAxilTailFn inp).2.2.2.2.1.2.1 =
+        qget(inp.periCdcSt.wr.mDom.m_axil_awaddr_reg)) := by
   dsimp only [evalQFns, stepHostAxilTailFn]
   rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp]
   dsimp only [QFns.interp]
@@ -805,13 +850,15 @@ private theorem stepHostAxilTailFn_bypass (inp : HostAxilTailIn.qtype.interp)
   have hMF : qget(memFilt.m.aw.addr) = qget(memCdcM.m.aw.addr) ∧
       qget(memFilt.m.ar.addr) = qget(memCdcM.m.ar.addr) := by
     rw [hMFilt]; dsimp only [QEExpr.interp, QExpr.interp]
-    have h := axilFilter_bypass_when_disabled (qget(memCdcM.m), qget(inp.axim_rsp), memCfg, ()) hMDis
+    have h :=
+      axilFilter_bypass_when_disabled (qget(memCdcM.m), qget(inp.axim_rsp), memCfg, ()) hMDis
     exact ⟨h.1, h.2.1⟩
   have hPF : qget(periFilt.m.aw.addr) = qget(periCdcM.m.aw.addr) ∧
       qget(periFilt.m.ar.addr) = qget(periCdcM.m.ar.addr) ∧
       qget(periFilt.m.w.strb) = qget(periCdcM.m.w.strb) := by
     rw [hPFilt]; dsimp only [QEExpr.interp, QExpr.interp]
-    exact axilFilter_bypass_when_disabled (qget(periCdcM.m), qget(inp.bridge_cut_in.axiRsp), periCfg, ()) hPDis
+    exact axilFilter_bypass_when_disabled
+      (qget(periCdcM.m), qget(inp.bridge_cut_in.axiRsp), periCfg, ()) hPDis
   have hMCFields : qget(memCdcM.m.aw.addr) = qget(inp.memCdcSt.wr.mDom.m_axil_awaddr_reg) ∧
       qget(memCdcM.m.ar.addr) = qget(inp.memCdcSt.rd.mDom.m_axil_araddr_reg) := by
     rw [hMC]; exact ⟨rfl, rfl⟩
@@ -908,7 +955,8 @@ theorem stepBioBdmaOf_idle_frame
     exact cdcL2pBank_idle qget(st.cdcL2pBank) cdcL2pIn (by rw [hL2pIn]; rfl) (by rw [hL2pIn]; rfl)
   have hBld : cdcBldNext = qget(st.ctlActionAckCdc) := by
     rw [hBldNext, hBldTup]
-    exact cdcBlinded_idle qget(st.ctlActionAckCdc) cdcBldIn (by rw [hBldIn]; rfl) (by rw [hBldIn]; rfl)
+    exact cdcBlinded_idle qget(st.ctlActionAckCdc) cdcBldIn
+      (by rw [hBldIn]; rfl) (by rw [hBldIn]; rfl)
   have hDivs : qget(divsOut.states) = qget(st.dividers) := by
     rw [hDivsOut]
     apply qPeel (fun r : Dividers4Out.qtype.interp => qget(r.states) = qget(st.dividers))
@@ -945,9 +993,11 @@ theorem stepBioBdmaOf_idle_frame
       generalize CoresAndGlue4In.qtype.default = d
       rcases d with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
         _, _, _, _, _, _, ⟨⟩⟩
-      exact ⟨rfl, rfl, rfl, by change qget(hsSt.a_restart) = 0#4; rw [hHsSt']; exact hARst, rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl,
+        by change qget(hsSt.a_restart) = 0#4; rw [hHsSt']; exact hARst, rfl, rfl, rfl⟩
     have hR := stepCoresAndGlue4Fn_idle cIn hCInF.1 hCInF.2.1 hCInF.2.2.1 hCInF.2.2.2.1
-    exact ⟨hR.1.trans hCInF.2.2.2.2.1, hR.2.1.trans hCInF.2.2.2.2.2.1, hR.2.2.trans hCInF.2.2.2.2.2.2⟩
+    exact ⟨hR.1.trans hCInF.2.2.2.2.1, hR.2.1.trans hCInF.2.2.2.2.2.1,
+      hR.2.2.trans hCInF.2.2.2.2.2.2⟩
   have hTail : qget(tailOut.memCdcSt) = qget(st.memCdc) ∧
       qget(tailOut.periCdcSt) = qget(st.periCdc) := by
     rw [hTailOut]
@@ -1000,7 +1050,8 @@ theorem stepBioBdmaOf_sfr_cfginfo_readback
     (hPaddr : qget(inp.func.apbs.paddr) = 0x004#12)
     (hPenable : qget(inp.func.apbs.penable) = 1#1)
     (hPwrite : qget(inp.func.apbs.pwrite) = 0#1) :
-    ((qBioBdmaOf adapterMod crossbarMod).stepFn st inp).2.2.2.2.1 = (0x10000408#32, 1#1, 0#1, ()) := by
+    ((qBioBdmaOf adapterMod crossbarMod).stepFn st inp).2.2.2.2.1 =
+      (0x10000408#32, 1#1, 0#1, ()) := by
   dsimp only [QSeqModule.stepFn, qBioBdmaOf, mkSeq, bioBdmaStepFnOf]
   repeat rw [FastWf.bindQFns_interp]
   dsimp only [QFns.interp]

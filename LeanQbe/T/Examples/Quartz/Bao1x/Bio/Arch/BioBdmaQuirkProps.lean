@@ -285,9 +285,11 @@ theorem stepBioBdmaOf_disable_filter_peri_ignored
   have hSp2' : sp2 = sfrOut2.2.1 := hSp2
   have hSm1' : sm1 = sfrOut1.1 := hSm1
   have hSm2' : sm2 = sfrOut2.1 := hSm2
-  rw [← hSfrTup1', ← hSfrTup2', ← hSfrOut1, ← hSfrOut2, ← hSp1', ← hSp2', ← hSm1', ← hSm2'] at hSfrIg
+  rw [← hSfrTup1', ← hSfrTup2', ← hSfrOut1, ← hSfrOut2,
+    ← hSp1', ← hSp2', ← hSm1', ← hSm2'] at hSfrIg
   rcases hSfrIg with ⟨hSpEq, hSmUpd⟩
-  clear hSfrTup1 hSfrTup2 hSfrTup1' hSfrTup2' hSfrOut1 hSfrOut2 hSp1 hSp2 hSp1' hSp2' hSm1 hSm2 hSm1' hSm2' hGetSfr1 hGetSfr2
+  clear hSfrTup1 hSfrTup2 hSfrTup1' hSfrTup2' hSfrOut1 hSfrOut2
+  clear hSp1 hSp2 hSp1' hSp2' hSm1 hSm2 hSm1' hSm2' hGetSfr1 hGetSfr2
   subst sp2
   generalize hSm2A : sm2.1 = a2
   generalize hSm2D : sm2.2.2.2.2.2.2.2.2.2.1 = d2
@@ -381,9 +383,10 @@ theorem stepBioBdmaOf_disable_filter_peri_ignored
   rcases d with ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **Concrete Disconnected `sfr_config[6]` (`disable_filter_peri`, `bio_bdma.sv:1478`, `<= std3`):**
-Flipping `sfr_config[6]` has zero effect on `bridge_cut`, `axim`, `ahbm`, `bio_gpio_po`,
-`bio_gpio_oe`, `irq`, or `imem_cmd` in the concrete `11,849`-FF `qBioBdma` top-level module. -/
+/-- **Concrete Disconnected `sfr_config[6]` (`disable_filter_peri`, `bio_bdma.sv:1478`,
+`<= std3`):** Flipping `sfr_config[6]` has zero effect on `bridge_cut`, `axim`, `ahbm`,
+`bio_gpio_po`, `bio_gpio_oe`, `irq`, or `imem_cmd` in the concrete `11,849`-FF `qBioBdma`
+top-level module. -/
 theorem stepBioBdma_disable_filter_peri_ignored
     (st : BioBdmaState.qtype.interp)
     (inp : BioBdmaIn.qtype.interp) :
