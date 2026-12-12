@@ -2972,6 +2972,9 @@ BWEN_FN bool bwen_active_face_polish_res(const BwenProb *prob, BwenSolveState *s
 }
 
 static inline f64 bwen_pzc_safe_ratio(f64 v_bd, f64 lam, f64 cur) {
+  if (!iv_is_finite(v_bd) || !iv_is_finite(lam) || !iv_is_finite(cur)) {
+    return 0.0;
+  }
   if (!(f64_sub_hi(v_bd, lam) > 0.0)) {
     return cur;
   }
@@ -2982,6 +2985,26 @@ static inline f64 bwen_pzc_safe_ratio(f64 v_bd, f64 lam, f64 cur) {
     return 0.0;
   }
   return (rj < cur) ? ((rj > 0.0) ? rj : 0.0) : cur;
+}
+
+static inline f64 bwen_pzc_safe_alpha_bound(f64 dot_hi, f64 lam, f64 a_cur) {
+  if (!iv_is_finite(dot_hi) || !iv_is_finite(lam) || !iv_is_finite(a_cur) || !(a_cur > 0.0)) {
+    return 0.0;
+  }
+  f64 prod_hi = f64_mul_hi(a_cur, dot_hi);
+  if (!iv_is_finite(prod_hi)) {
+    return 0.0;
+  }
+  if (!(f64_sub_hi(prod_hi, lam) > 0.0)) {
+    return a_cur;
+  }
+  f64 aj = (lam > 0.0 && dot_hi > 0.0)
+               ? f64_next_dn(f64_next_dn(f64_div_lo(lam, dot_hi)))
+               : 0.0;
+  if (!iv_is_finite(aj)) {
+    return 0.0;
+  }
+  return (aj < a_cur) ? ((aj > 0.0) ? aj : 0.0) : a_cur;
 }
 
 static inline f64 bwen_pzc_cons_aj(f64 denom, f64 eta_f, f64 lam, f64 cur) {
@@ -3031,11 +3054,13 @@ static inline f64 bwen_safe_pzc_alpha_th(const BwenProb *prob, BwenSolveState *s
                 return 0.0;
               }
               if (trig_p) {
-                a_safe = bwen_pzc_safe_ratio(a_safe * st->cert.tmp_hi, prob->lam_pos[j], a_safe);
+                a_safe = bwen_pzc_safe_alpha_bound(st->cert.tmp_hi, prob->lam_pos[j], a_safe);
               }
               if (trig_n) {
-                a_safe = bwen_pzc_safe_ratio(a_safe * (-st->cert.tmp_lo), prob->lam_neg[j],
-                                             a_safe);
+                a_safe = bwen_pzc_safe_alpha_bound(-st->cert.tmp_lo, prob->lam_neg[j], a_safe);
+              }
+              if (!(a_safe > 0.0)) {
+                return 0.0;
               }
             } else {
               if (trig_p) {
