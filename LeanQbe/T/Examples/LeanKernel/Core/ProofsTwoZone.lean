@@ -178,9 +178,9 @@ theorem lkNatTwoZone_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P
     {p : BitVec 64} {n1 n2 : Nat}
     (h1 : LkNatTwoZone H P p n1) (h2 : LkNatTwoZone H P p n2) : n1 = n2 := by
   rcases h1 with (⟨hl1, hp1⟩ | ⟨_, e1, _, _, _, l1, _, he1, _, hpay1, _, _, _, _, hv1⟩) |
-      ⟨_, _, hns1, po1, hpo1, _, ma1, ms1, l1, pad1, _, hlt1, hms1, _, hv1, hpb1⟩ <;>
+      ⟨_, _, hns1, po1, hpo1, _, _, _, _, l1, _, _, _, _, _, _, hv1, hml1, _⟩ <;>
   rcases h2 with (⟨hl2, hp2⟩ | ⟨_, e2, _, _, _, l2, _, he2, _, hpay2, _, _, _, _, hv2⟩) |
-      ⟨_, _, hns2, po2, hpo2, _, ma2, ms2, l2, pad2, _, hlt2, hms2, _, hv2, hpb2⟩
+      ⟨_, _, hns2, po2, hpo2, _, _, _, _, l2, _, _, _, _, _, _, hv2, hml2, _⟩
   · have h := congrArg (fun x => (lkUnbox x).toNat) (hp1.symm.trans hp2)
     rwa [lkUnbox_lkBox_small hl1, lkUnbox_lkBox_small hl2] at h
   · have hns := (hwf.2.1 p e2 he2).2; rw [hp1, isTaggedScalar_lkBox] at hns; cases hns
@@ -191,18 +191,121 @@ theorem lkNatTwoZone_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P
   · rw [hp2, isTaggedScalar_lkBox] at hns1; cases hns1
   · rcases hwf.1 p with hn | hn <;> simp_all
   · rw [hpo1] at hpo2; cases hpo2
+    have hl : l1 = l2 := by
+      have h := hml1.symm.trans hml2
+      injection h with hp; exact congrArg Prod.snd hp
+    rw [← hv1, hl, hv2]
+
+private theorem bv32_ofInt_toInt_exact {z : Int} (hlo : lkMinSmallInt ≤ z)
+    (hhi : z ≤ lkMaxSmallInt) : (BitVec.ofInt 32 z).toInt = z := by
+  unfold lkMinSmallInt at hlo; unfold lkMaxSmallInt at hhi
+  rw [BitVec.toInt_ofInt]
+  change z.bmod (2 ^ 32) = z
+  have h1 : -(2 ^ 32 / 2 : Int) ≤ z := by omega
+  have h2 : z < (2 ^ 32 + 1) / 2 := by omega
+  exact Int.bmod_eq_of_le h1 h2
+
+private theorem lkBox_ofInt32_inj {z1 z2 : Int}
+    (h1lo : lkMinSmallInt ≤ z1) (h1hi : z1 ≤ lkMaxSmallInt)
+    (h2lo : lkMinSmallInt ≤ z2) (h2hi : z2 ≤ lkMaxSmallInt)
+    (heq : lkBox ((BitVec.ofInt 32 z1).setWidth 64) =
+           lkBox ((BitVec.ofInt 32 z2).setWidth 64)) : z1 = z2 := by
+  have hlt1 : ((BitVec.ofInt 32 z1).setWidth 64).toNat ≤ lkMaxSmallNat := by
+    rw [BitVec.toNat_setWidth]; unfold lkMaxSmallNat; have := (BitVec.ofInt 32 z1).isLt; omega
+  have hlt2 : ((BitVec.ofInt 32 z2).setWidth 64).toNat ≤ lkMaxSmallNat := by
+    rw [BitVec.toNat_setWidth]; unfold lkMaxSmallNat; have := (BitVec.ofInt 32 z2).isLt; omega
+  have h1 : (BitVec.ofInt 32 z1).setWidth 64 =
+      BitVec.ofNat 64 ((BitVec.ofInt 32 z1).setWidth 64).toNat :=
+    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _)])
+  have h2 : (BitVec.ofInt 32 z2).setWidth 64 =
+      BitVec.ofNat 64 ((BitVec.ofInt 32 z2).setWidth 64).toNat :=
+    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _)])
+  have hunbox := congrArg (fun x => (lkUnbox x).toNat) heq
+  rw [h1, h2, lkUnbox_lkBox_small hlt1, lkUnbox_lkBox_small hlt2] at hunbox
+  rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth,
+    Nat.mod_eq_of_lt (by have := (BitVec.ofInt 32 z1).isLt; omega),
+    Nat.mod_eq_of_lt (by have := (BitVec.ofInt 32 z2).isLt; omega)] at hunbox
+  have hbv : BitVec.ofInt 32 z1 = BitVec.ofInt 32 z2 := BitVec.eq_of_toNat_eq hunbox
+  have hti := congrArg BitVec.toInt hbv
+  rwa [bv32_ofInt_toInt_exact h1lo h1hi, bv32_ofInt_toInt_exact h2lo h2hi] at hti
+
+private theorem lkMpzIntSize_toInt (z : Int) {len : Nat} (hpos : 0 < len) (hlt : len < 2 ^ 31) :
+    (lkMpzIntSize z len).toInt = if z < 0 then -(len : Int) else (len : Int) := by
+  unfold lkMpzIntSize
+  by_cases hneg : z < 0
+  · simp only [hneg, ↓reduceIte]
+    exact bv32_ofInt_toInt_exact (by unfold lkMinSmallInt; omega) (by unfold lkMaxSmallInt; omega)
+  · simp only [hneg, ↓reduceIte]
+    have hof : BitVec.ofNat 32 len = BitVec.ofInt 32 (len : Int) := by
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_ofNat, BitVec.toNat_ofInt, Int.toNat_emod (by omega) (by decide)]
+      simp
+    rw [hof]
+    exact bv32_ofInt_toInt_exact (by unfold lkMinSmallInt; omega) (by unfold lkMaxSmallInt; omega)
+
+private theorem int_eq_of_natAbs_and_mpzSize {z1 z2 : Int} {len : Nat}
+    (hpos : 0 < len) (hlt : len < 2 ^ 31)
+    (habs : z1.natAbs = z2.natAbs) (hsz : lkMpzIntSize z1 len = lkMpzIntSize z2 len) :
+    z1 = z2 := by
+  have hti := congrArg BitVec.toInt hsz
+  rw [lkMpzIntSize_toInt z1 hpos hlt, lkMpzIntSize_toInt z2 hpos hlt] at hti
+  by_cases h1 : z1 < 0 <;> by_cases h2 : z2 < 0 <;> simp [h1, h2] at hti <;> omega
+
+theorem lkIntTwoZone_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P)
+    {p : BitVec 64} {z1 z2 : Int}
+    (h1 : LkIntTwoZone H P p z1) (h2 : LkIntTwoZone H P p z2) : z1 = z2 := by
+  rcases h1 with ⟨h1lo, h1hi, hp1⟩ |
+      ⟨_, _, hns1,
+       ⟨e1, ma1, ms1, md1, l1, lc1, he1, _, hpay1, _, hpos1, hlt1, hms1, _, hv1⟩ |
+       ⟨po1, ma1, ms1, md1, l1, pad1, hpo1, _, _, hpos1, hlt1, hms1, _, hv1, hml1, hpb1⟩⟩ <;>
+  rcases h2 with ⟨h2lo, h2hi, hp2⟩ |
+      ⟨_, _, hns2,
+       ⟨e2, ma2, ms2, md2, l2, lc2, he2, _, hpay2, _, hpos2, hlt2, hms2, _, hv2⟩ |
+       ⟨po2, ma2, ms2, md2, l2, pad2, hpo2, _, _, hpos2, hlt2, hms2, _, hv2, hml2, hpb2⟩⟩
+  · exact lkBox_ofInt32_inj h1lo h1hi h2lo h2hi (hp1.symm.trans hp2)
+  · rw [hp1, isTaggedScalar_lkBox] at hns2; cases hns2
+  · rw [hp1, isTaggedScalar_lkBox] at hns2; cases hns2
+  · rw [hp2, isTaggedScalar_lkBox] at hns1; cases hns1
+  · rw [he1] at he2; cases he2; rw [hpay1] at hpay2; cases hpay2
+    exact int_eq_of_natAbs_and_mpzSize hpos1 hlt1 (hv1.symm.trans hv2) (hms1.symm.trans hms2)
+  · rcases hwf.1 p with hn | hn <;> simp_all
+  · rw [hp2, isTaggedScalar_lkBox] at hns1; cases hns1
+  · rcases hwf.1 p with hn | hn <;> simp_all
+  · rw [hpo1] at hpo2; cases hpo2
+    have hl : l1 = l2 := by
+      have h := hml1.symm.trans hml2
+      injection h with hp; exact congrArg Prod.snd hp
+    subst hl
     have heq : scalarToBytes i32 ma1 ++ (scalarToBytes i32 ms1 ++
-        (l1.flatMap (scalarToBytes i64) ++ pad1)) =
+        (scalarToBytes i64 md1 ++ pad1)) =
         scalarToBytes i32 ma2 ++ (scalarToBytes i32 ms2 ++
-        (l2.flatMap (scalarToBytes i64) ++ pad2)) := by
+        (scalarToBytes i64 md2 ++ pad2)) := by
       simpa [List.append_assoc] using hpb1.symm.trans hpb2
     have hs1 := List.append_inj heq (by simp [scalarToBytes_length])
     have hs2 := List.append_inj hs1.2 (by simp [scalarToBytes_length])
-    have hms := congrArg BitVec.toNat (scalarToBytes_i32_inj hs2.1)
-    rw [hms1, hms2, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2] at hms
-    have hl := (flatMap_scalarToBytes_i64_inj hms hs2.2).1
-    rw [← hv1, hl, hv2]
+    have hmsEq : ms1 = ms2 := scalarToBytes_i32_inj hs2.1
+    exact int_eq_of_natAbs_and_mpzSize hpos1 hlt1 (hv1.symm.trans hv2)
+      (hms1.symm.trans (hmsEq.trans hms2))
+
+theorem lkArrayPtrs_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P)
+    {p : BitVec 64} {e1 e2 : List (BitVec 64)}
+    (h1 : LkArrayPtrs H P e1 p) (h2 : LkArrayPtrs H P e2 p) : e1 = e2 := by
+  rcases h1 with ⟨_, _, ⟨o1, c1, ho1, _, hp1⟩ | ⟨po1, c1, pad1, hpo1, _, hl1, hpb1⟩⟩ <;>
+  rcases h2 with ⟨_, _, ⟨o2, c2, ho2, _, hp2⟩ | ⟨po2, c2, pad2, hpo2, _, hl2, hpb2⟩⟩
+  · rw [ho1] at ho2; cases ho2; rw [hp1] at hp2; cases hp2; rfl
+  · rcases hwf.1 p with hn | hn <;> simp_all
+  · rcases hwf.1 p with hn | hn <;> simp_all
+  · rw [hpo1] at hpo2; cases hpo2
+    have heq : scalarToBytes i64 (BitVec.ofNat 64 e1.length) ++
+        (scalarToBytes i64 (BitVec.ofNat 64 c1) ++ (e1.flatMap (scalarToBytes i64) ++ pad1)) =
+        scalarToBytes i64 (BitVec.ofNat 64 e2.length) ++
+        (scalarToBytes i64 (BitVec.ofNat 64 c2) ++ (e2.flatMap (scalarToBytes i64) ++ pad2)) := by
+      simpa [List.append_assoc] using hpb1.symm.trans hpb2
+    have hs1 := List.append_inj heq (by simp [scalarToBytes_length])
+    have hlen := congrArg BitVec.toNat (scalarToBytes_i64_inj hs1.1)
+    rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hl1, Nat.mod_eq_of_lt hl2] at hlen
+    have hs2 := List.append_inj hs1.2 (by simp [scalarToBytes_length])
+    exact (flatMap_scalarToBytes_i64_inj hlen hs2.2).1
 
 theorem lkName_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P)
     {p : BitVec 64} {a b : LkName}
@@ -365,13 +468,154 @@ private theorem lkDataValue_realizes_tag {H : LkHeapMap} {P : LkPersistMap} {p :
     {v : LkDataValue} (h : v.Realizes H P p) :
     ∃ objs sc, LkTwoZoneCtor H P p (lkDataValueTag v) objs sc := by
   cases v with
-  | ofString _ | ofName _ | ofNat _ => rcases h with ⟨_, hc, _⟩; exact ⟨_, _, hc⟩
-  | ofBool _ | ofSyntax _ => exact ⟨_, _, h⟩
-  | ofInt _ => rcases h with ⟨_, hc⟩; exact ⟨_, _, hc⟩
+  | ofString _ | ofName _ | ofNat _ | ofInt _ | ofSyntax _ =>
+    rcases h with ⟨_, hc, _⟩; exact ⟨_, _, hc⟩
+  | ofBool _ => exact ⟨_, _, h⟩
 
-private theorem lkDataValue_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P)
+theorem lkSubstringRaw_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P)
+    {p : BitVec 64} {a b : LkSubstringRaw}
+    (ha : a.Realizes H P p) (hb : b.Realizes H P p) : a = b := by
+  rcases a with ⟨s1, b1, e1⟩; rcases b with ⟨s2, b2, e2⟩
+  rcases ha with ⟨sp1, bp1, ep1, hc1, hs1, hb1, he1⟩
+  rcases hb with ⟨sp2, bp2, ep2, hc2, hs2, hb2, he2⟩
+  obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
+  simp only [List.cons.injEq, and_true] at ho
+  rw [lkStringRealizes_det hwf hs1 (ho.1 ▸ hs2),
+    lkNatTwoZone_det hwf hb1 (ho.2.1 ▸ hb2),
+    lkNatTwoZone_det hwf he1 (ho.2.2 ▸ he2)]
+
+theorem lkSourceInfo_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P)
+    {p : BitVec 64} {a b : LkSourceInfo}
+    (ha : a.Realizes H P p) (hb : b.Realizes H P p) : a = b := by
+  cases a with
+  | original l1 p1 t1 e1 =>
+    cases b with
+    | original l2 p2 t2 e2 =>
+      rcases ha with ⟨lp1, pp1, tp1, ep1, hc1, hl1, hp1, ht1, he1⟩
+      rcases hb with ⟨lp2, pp2, tp2, ep2, hc2, hl2, hp2, ht2, he2⟩
+      obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
+      simp only [List.cons.injEq, and_true] at ho
+      rw [lkSubstringRaw_realizes_det hwf hl1 (ho.1 ▸ hl2),
+        lkNatTwoZone_det hwf hp1 (ho.2.1 ▸ hp2),
+        lkSubstringRaw_realizes_det hwf ht1 (ho.2.2.1 ▸ ht2),
+        lkNatTwoZone_det hwf he1 (ho.2.2.2 ▸ he2)]
+    | synthetic _ _ _ =>
+      rcases ha with ⟨_, _, _, _, hc1, _, _, _, _⟩; rcases hb with ⟨_, _, hc2, _, _⟩
+      have := (lkTwoZoneCtor_det hwf.1 hc1 hc2).1; omega
+    | none => rcases ha with ⟨_, _, _, _, ⟨_, hns, _⟩, _, _, _, _⟩; rw [hb] at hns; cases hns
+  | synthetic p1 e1 c1 =>
+    cases b with
+    | original _ _ _ _ =>
+      rcases ha with ⟨_, _, hc1, _, _⟩; rcases hb with ⟨_, _, _, _, hc2, _, _, _, _⟩
+      have := (lkTwoZoneCtor_det hwf.1 hc1 hc2).1; omega
+    | synthetic p2 e2 c2 =>
+      rcases ha with ⟨pp1, ep1, hc1, hp1, he1⟩; rcases hb with ⟨pp2, ep2, hc2, hp2, he2⟩
+      obtain ⟨_, ho, hs⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
+      simp only [List.cons.injEq, and_true] at ho
+      have hsc := hs rfl
+      have hcEq : c1 = c2 := by cases c1 <;> cases c2 <;> simp_all
+      rw [lkNatTwoZone_det hwf hp1 (ho.1 ▸ hp2), lkNatTwoZone_det hwf he1 (ho.2 ▸ he2), hcEq]
+    | none => rcases ha with ⟨_, _, ⟨_, hns, _⟩, _, _⟩; rw [hb] at hns; cases hns
+  | none =>
+    cases b with
+    | none => rfl
+    | original _ _ _ _ =>
+      rcases hb with ⟨_, _, _, _, ⟨_, hns, _⟩, _, _, _, _⟩; rw [ha] at hns; cases hns
+    | synthetic _ _ _ => rcases hb with ⟨_, _, ⟨_, hns, _⟩, _, _⟩; rw [ha] at hns; cases hns
+
+theorem lkSyntaxPreresolved_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P)
+    {p : BitVec 64} {a b : LkSyntaxPreresolved}
+    (ha : a.Realizes H P p) (hb : b.Realizes H P p) : a = b := by
+  cases a <;> cases b
+  · rcases ha with ⟨p1, hc1, h1⟩; rcases hb with ⟨p2, hc2, h2⟩
+    obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
+    simp only [List.cons.injEq, and_true] at ho
+    rw [lkName_realizes_det hwf h1 (ho ▸ h2)]
+  · rcases ha with ⟨_, hc1, _⟩; rcases hb with ⟨_, _, hc2, _, _⟩
+    have := (lkTwoZoneCtor_det hwf.1 hc1 hc2).1; omega
+  · rcases ha with ⟨_, _, hc1, _, _⟩; rcases hb with ⟨_, hc2, _⟩
+    have := (lkTwoZoneCtor_det hwf.1 hc1 hc2).1; omega
+  · rcases ha with ⟨np1, fp1, hc1, hn1, hf1⟩; rcases hb with ⟨np2, fp2, hc2, hn2, hf2⟩
+    obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
+    simp only [List.cons.injEq, and_true] at ho
+    have hfEq := lkListRealizes_det (R := fun bs q => LkStringRealizes H P q bs) hwf
+      (fun _ _ _ h1 h2 => lkStringRealizes_det hwf h1 h2) hf1 (ho.2 ▸ hf2)
+    rw [lkName_realizes_det hwf hn1 (ho.1 ▸ hn2), hfEq]
+
+mutual
+theorem lkSyntax_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P)
+    {p : BitVec 64} : ∀ {a b : LkSyntax}, a.Realizes H P p → b.Realizes H P p → a = b
+  | .missing, .missing, _, _ => rfl
+  | .missing, .node _ _ _, ha, hb => by
+    rcases hb with ⟨_, _, _, _, ⟨_, hns, _⟩, _, _, _, _⟩; rw [ha] at hns; cases hns
+  | .missing, .atom _ _, ha, hb => by
+    rcases hb with ⟨_, _, ⟨_, hns, _⟩, _, _⟩; rw [ha] at hns; cases hns
+  | .missing, .ident _ _ _ _, ha, hb => by
+    rcases hb with ⟨_, _, _, _, ⟨_, hns, _⟩, _, _, _, _⟩; rw [ha] at hns; cases hns
+  | .node _ _ _, .missing, ha, hb => by
+    rcases ha with ⟨_, _, _, _, ⟨_, hns, _⟩, _, _, _, _⟩; rw [hb] at hns; cases hns
+  | .atom _ _, .missing, ha, hb => by
+    rcases ha with ⟨_, _, ⟨_, hns, _⟩, _, _⟩; rw [hb] at hns; cases hns
+  | .ident _ _ _ _, .missing, ha, hb => by
+    rcases ha with ⟨_, _, _, _, ⟨_, hns, _⟩, _, _, _, _⟩; rw [hb] at hns; cases hns
+  | .node i1 k1 as1, .node i2 k2 as2, ha, hb => by
+    rcases ha with ⟨ip1, kp1, ap1, es1, hc1, hi1, hk1, ha1, hl1⟩
+    rcases hb with ⟨ip2, kp2, ap2, es2, hc2, hi2, hk2, ha2, hl2⟩
+    obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
+    simp only [List.cons.injEq, and_true] at ho
+    have hes : es1 = es2 := lkArrayPtrs_det hwf ha1 (ho.2.2 ▸ ha2)
+    rw [lkSourceInfo_realizes_det hwf hi1 (ho.1 ▸ hi2),
+      lkName_realizes_det hwf hk1 (ho.2.1 ▸ hk2),
+      lkSyntax_realizesList_det hwf hl1 (hes ▸ hl2)]
+  | .node _ _ _, .atom _ _, ha, hb => by
+    rcases ha with ⟨_, _, _, _, hc1, _, _, _, _⟩; rcases hb with ⟨_, _, hc2, _, _⟩
+    have := (lkTwoZoneCtor_det hwf.1 hc1 hc2).1; omega
+  | .node _ _ _, .ident _ _ _ _, ha, hb => by
+    rcases ha with ⟨_, _, _, _, hc1, _, _, _, _⟩; rcases hb with ⟨_, _, _, _, hc2, _, _, _, _⟩
+    have := (lkTwoZoneCtor_det hwf.1 hc1 hc2).1; omega
+  | .atom _ _, .node _ _ _, ha, hb => by
+    rcases ha with ⟨_, _, hc1, _, _⟩; rcases hb with ⟨_, _, _, _, hc2, _, _, _, _⟩
+    have := (lkTwoZoneCtor_det hwf.1 hc1 hc2).1; omega
+  | .atom i1 v1, .atom i2 v2, ha, hb => by
+    rcases ha with ⟨ip1, vp1, hc1, hi1, hv1⟩; rcases hb with ⟨ip2, vp2, hc2, hi2, hv2⟩
+    obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
+    simp only [List.cons.injEq, and_true] at ho
+    rw [lkSourceInfo_realizes_det hwf hi1 (ho.1 ▸ hi2),
+      lkStringRealizes_det hwf hv1 (ho.2 ▸ hv2)]
+  | .atom _ _, .ident _ _ _ _, ha, hb => by
+    rcases ha with ⟨_, _, hc1, _, _⟩; rcases hb with ⟨_, _, _, _, hc2, _, _, _, _⟩
+    have := (lkTwoZoneCtor_det hwf.1 hc1 hc2).1; omega
+  | .ident _ _ _ _, .node _ _ _, ha, hb => by
+    rcases ha with ⟨_, _, _, _, hc1, _, _, _, _⟩; rcases hb with ⟨_, _, _, _, hc2, _, _, _, _⟩
+    have := (lkTwoZoneCtor_det hwf.1 hc1 hc2).1; omega
+  | .ident _ _ _ _, .atom _ _, ha, hb => by
+    rcases ha with ⟨_, _, _, _, hc1, _, _, _, _⟩; rcases hb with ⟨_, _, hc2, _, _⟩
+    have := (lkTwoZoneCtor_det hwf.1 hc1 hc2).1; omega
+  | .ident i1 r1 v1 p1, .ident i2 r2 v2 p2, ha, hb => by
+    rcases ha with ⟨ip1, rp1, vp1, pp1, hc1, hi1, hr1, hv1, hp1⟩
+    rcases hb with ⟨ip2, rp2, vp2, pp2, hc2, hi2, hr2, hv2, hp2⟩
+    obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
+    simp only [List.cons.injEq, and_true] at ho
+    have hpEq := lkListRealizes_det (R := LkSyntaxPreresolved.Realizes H P) hwf
+      (fun _ _ _ h1 h2 => lkSyntaxPreresolved_realizes_det hwf h1 h2) hp1 (ho.2.2.2 ▸ hp2)
+    rw [lkSourceInfo_realizes_det hwf hi1 (ho.1 ▸ hi2),
+      lkSubstringRaw_realizes_det hwf hr1 (ho.2.1 ▸ hr2),
+      lkName_realizes_det hwf hv1 (ho.2.2.1 ▸ hv2), hpEq]
+
+theorem lkSyntax_realizesList_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P) :
+    ∀ {xs ys : List LkSyntax} {ps : List (BitVec 64)},
+      LkSyntax.RealizesList H P xs ps → LkSyntax.RealizesList H P ys ps → xs = ys
+  | [], [], [], _, _ => rfl
+  | _ :: _, _, [], ha, _ => by cases ha
+  | _, _ :: _, [], _, hb => by cases hb
+  | [], _, _ :: _, ha, _ => by cases ha
+  | _, [], _ :: _, _, hb => by cases hb
+  | x :: xs, y :: ys, p :: ps, ⟨hx, hxs⟩, ⟨hy, hys⟩ => by
+    rw [lkSyntax_realizes_det hwf hx hy, lkSyntax_realizesList_det hwf hxs hys]
+end
+
+theorem lkDataValue_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P)
     {p : BitVec 64} {a b : LkDataValue}
-    (hnoInt : ∀ x, a ≠ .ofInt x)
     (ha : a.Realizes H P p) (hb : b.Realizes H P p) : a = b := by
   have htag : lkDataValueTag a = lkDataValueTag b := by
     obtain ⟨_, _, ca⟩ := lkDataValue_realizes_tag ha
@@ -401,22 +645,18 @@ private theorem lkDataValue_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf
     obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
     simp only [List.cons.injEq, and_true] at ho
     rw [lkNatTwoZone_det hwf h1 (ho ▸ h2)]
-  | ofInt x => exact absurd rfl (hnoInt x)
-  | ofSyntax r1 =>
+  | ofInt z1 =>
     cases b <;> try (simp [lkDataValueTag] at htag)
-    obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 ha hb
-    simp only [List.cons.injEq, and_true] at ho; rw [ho]
-
-/-- Predicate ruling out opaque `ofInt` metadata payloads when proving exact `LkExpr`
-realization determinism. -/
-@[expose] def lkExprNoIntMData : LkExpr → Prop
-  | .mdata md e => (∀ kv ∈ md, ∀ x, kv.2 ≠ .ofInt x) ∧ lkExprNoIntMData e
-  | .app f a => lkExprNoIntMData f ∧ lkExprNoIntMData a
-  | .lam _ t b _ => lkExprNoIntMData t ∧ lkExprNoIntMData b
-  | .forallE _ t b _ => lkExprNoIntMData t ∧ lkExprNoIntMData b
-  | .letE _ t v b _ => lkExprNoIntMData t ∧ lkExprNoIntMData v ∧ lkExprNoIntMData b
-  | .proj _ _ e => lkExprNoIntMData e
-  | _ => True
+    rcases ha with ⟨p1, hc1, h1⟩; rcases hb with ⟨p2, hc2, h2⟩
+    obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
+    simp only [List.cons.injEq, and_true] at ho
+    rw [lkIntTwoZone_det hwf h1 (ho ▸ h2)]
+  | ofSyntax s1 =>
+    cases b <;> try (simp [lkDataValueTag] at htag)
+    rcases ha with ⟨p1, hc1, h1⟩; rcases hb with ⟨p2, hc2, h2⟩
+    obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
+    simp only [List.cons.injEq, and_true] at ho
+    rw [lkSyntax_realizes_det hwf h1 (ho ▸ h2)]
 
 private def lkExprTag : LkExpr → Nat
   | .bvar _ => 0 | .fvar _ => 1 | .mvar _ => 2 | .sort _ => 3 | .const _ _ => 4
@@ -443,12 +683,13 @@ private theorem lkExpr_realizes_tag_eq {H : LkHeapMap} {P : LkPersistMap} (hwf :
   obtain ⟨_, _, cb⟩ := lkExpr_realizes_tag hb
   exact (lkTwoZoneCtor_det hwf.1 ca cb).1
 
-/-- **Two-Zone `LkExpr` Determinism Theorem (`<= std3`):**
+/-- **Two-Zone `LkExpr` Determinism Theorem (`<= std3`, unconditional across all 12 ctors and all
+6 `DataValue` kinds including `ofInt` and `ofSyntax`):**
 Under disjoint two-zone `H_heap ∪ H_persist` (`TwoZoneWf H P`), any heap/persistent address `p`
 realizes at most ONE pure `LkExpr` (the foundation for `replace_cache` and `expr_eq_fn`
 pointer-equality & DAG memoization soundness!). -/
 theorem lkExpr_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P)
-    {p : BitVec 64} {a b : LkExpr} (hni : lkExprNoIntMData a)
+    {p : BitVec 64} {a b : LkExpr}
     (ha : a.Realizes H P p) (hb : b.Realizes H P p) : a = b := by
   induction a generalizing b p with
   | bvar i1 =>
@@ -496,7 +737,7 @@ theorem lkExpr_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf 
     rcases ha with ⟨fp1, ap1, hc1, hf1, ha1⟩; rcases hb with ⟨fp2, ap2, hc2, hf2, ha2⟩
     obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
     simp only [List.cons.injEq, and_true] at ho
-    rw [ihf hni.1 hf1 (ho.1 ▸ hf2), iha hni.2 ha1 (ho.2 ▸ ha2)]
+    rw [ihf hf1 (ho.1 ▸ hf2), iha ha1 (ho.2 ▸ ha2)]
   | lam n1 t1 b1 bi1 iht ihb =>
     have htag := lkExpr_realizes_tag_eq hwf ha hb
     cases b <;> try (simp [lkExprTag] at htag)
@@ -508,8 +749,8 @@ theorem lkExpr_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf 
     have hbi := lkBinderInfo_toU8_inj (by
       have htail := (List.append_inj hsc (by simp [scalarToBytes_length])).2
       simpa using htail)
-    rw [lkName_realizes_det hwf hn1 (ho.1 ▸ hn2), iht hni.1 ht1 (ho.2.1 ▸ ht2),
-      ihb hni.2 hb1 (ho.2.2 ▸ hb2), hbi]
+    rw [lkName_realizes_det hwf hn1 (ho.1 ▸ hn2), iht ht1 (ho.2.1 ▸ ht2),
+      ihb hb1 (ho.2.2 ▸ hb2), hbi]
   | forallE n1 t1 b1 bi1 iht ihb =>
     have htag := lkExpr_realizes_tag_eq hwf ha hb
     cases b <;> try (simp [lkExprTag] at htag)
@@ -521,8 +762,8 @@ theorem lkExpr_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf 
     have hbi := lkBinderInfo_toU8_inj (by
       have htail := (List.append_inj hsc (by simp [scalarToBytes_length])).2
       simpa using htail)
-    rw [lkName_realizes_det hwf hn1 (ho.1 ▸ hn2), iht hni.1 ht1 (ho.2.1 ▸ ht2),
-      ihb hni.2 hb1 (ho.2.2 ▸ hb2), hbi]
+    rw [lkName_realizes_det hwf hn1 (ho.1 ▸ hn2), iht ht1 (ho.2.1 ▸ ht2),
+      ihb hb1 (ho.2.2 ▸ hb2), hbi]
   | letE n1 t1 v1 b1 nd1 iht ihv ihb =>
     have htag := lkExpr_realizes_tag_eq hwf ha hb
     cases b <;> try (simp [lkExprTag] at htag)
@@ -535,8 +776,8 @@ theorem lkExpr_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf 
     have hnd : nd1 = nd2 := by
       have htail := (List.append_inj hsc (by simp [scalarToBytes_length])).2
       cases nd1 <;> cases nd2 <;> simp_all
-    rw [lkName_realizes_det hwf hn1 (ho.1 ▸ hn2), iht hni.1 ht1 (ho.2.1 ▸ ht2),
-      ihv hni.2.1 hv1 (ho.2.2.1 ▸ hv2), ihb hni.2.2 hb1 (ho.2.2.2 ▸ hb2), hnd]
+    rw [lkName_realizes_det hwf hn1 (ho.1 ▸ hn2), iht ht1 (ho.2.1 ▸ ht2),
+      ihv hv1 (ho.2.2.1 ▸ hv2), ihb hb1 (ho.2.2.2 ▸ hb2), hnd]
   | lit l1 =>
     have htag := lkExpr_realizes_tag_eq hwf ha hb
     cases b <;> try (simp [lkExprTag] at htag)
@@ -551,38 +792,17 @@ theorem lkExpr_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf 
     rcases ha with ⟨mp1, ep1, hc1, hm1, he1⟩; rcases hb with ⟨mp2, ep2, hc2, hm2, he2⟩
     obtain ⟨_, ho, _⟩ := lkTwoZoneCtor_det hwf.1 hc1 hc2
     simp only [List.cons.injEq, and_true] at ho
-    have hmEq : m1 = m2 := by
-      have hmem : ∀ xs ys : LkMData, (∀ kv ∈ xs, ∀ x, kv.2 ≠ .ofInt x) →
-          ∀ q, LkListRealizes H P (LkMDataEntryRealizes H P) xs q →
-               LkListRealizes H P (LkMDataEntryRealizes H P) ys q → xs = ys := by
-        intro xs
-        induction xs with
-        | nil =>
-          intro ys _ q hx hy
-          cases ys with
-          | nil => rfl
-          | cons _ _ => rcases hy with ⟨_, _, ⟨_, hns, _⟩, _, _⟩; rw [hx] at hns; cases hns
-        | cons kv xs ihx =>
-          intro ys hno q hx hy
-          cases ys with
-          | nil => rcases hx with ⟨_, _, ⟨_, hns, _⟩, _, _⟩; rw [hy] at hns; cases hns
-          | cons kv2 ys =>
-            rcases hx with ⟨hp1, tp1, hlc1, hkv1, hxs⟩
-            rcases hy with ⟨hp2, tp2, hlc2, hkv2, hys⟩
-            obtain ⟨_, hlo, _⟩ := lkTwoZoneCtor_det hwf.1 hlc1 hlc2
-            simp only [List.cons.injEq, and_true] at hlo
-            rcases kv with ⟨k1, v1⟩; rcases kv2 with ⟨k2, v2⟩
-            rcases hkv1 with ⟨kp1, vp1, hpc1, hk1, hv1⟩
-            rcases hkv2 with ⟨kp2, vp2, hpc2, hk2, hv2⟩
-            obtain ⟨_, hpo, _⟩ := lkTwoZoneCtor_det hwf.1 hpc1 (hlo.1 ▸ hpc2)
-            simp only [List.cons.injEq, and_true] at hpo
-            have hkEq : k1 = k2 := lkName_realizes_det hwf hk1 (hpo.1 ▸ hk2)
-            have hvEq : v1 = v2 :=
-              lkDataValue_realizes_det hwf (hno (k1, v1) List.mem_cons_self) hv1 (hpo.2 ▸ hv2)
-            rw [hkEq, hvEq,
-              ihx ys (fun z hz => hno z (List.mem_cons_of_mem _ hz)) tp1 hxs (hlo.2 ▸ hys)]
-      exact hmem m1 m2 hni.1 mp1 hm1 (ho.1 ▸ hm2)
-    rw [hmEq, ih hni.2 he1 (ho.2 ▸ he2)]
+    have hmEq : m1 = m2 := lkListRealizes_det (R := LkMDataEntryRealizes H P) hwf
+      (fun q kv1 kv2 h1 h2 => by
+        rcases kv1 with ⟨k1, v1⟩; rcases kv2 with ⟨k2, v2⟩
+        rcases h1 with ⟨kp1, vp1, hpc1, hk1, hv1⟩
+        rcases h2 with ⟨kp2, vp2, hpc2, hk2, hv2⟩
+        obtain ⟨_, hpo, _⟩ := lkTwoZoneCtor_det hwf.1 hpc1 hpc2
+        simp only [List.cons.injEq, and_true] at hpo
+        rw [lkName_realizes_det hwf hk1 (hpo.1 ▸ hk2),
+          lkDataValue_realizes_det hwf hv1 (hpo.2 ▸ hv2)])
+      hm1 (ho.1 ▸ hm2)
+    rw [hmEq, ih he1 (ho.2 ▸ he2)]
   | proj s1 i1 e1 ih =>
     have htag := lkExpr_realizes_tag_eq hwf ha hb
     cases b <;> try (simp [lkExprTag] at htag)
@@ -592,7 +812,7 @@ theorem lkExpr_realizes_det {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf 
     simp only [List.cons.injEq, and_true] at ho
     rw [lkName_realizes_det hwf hs1 (ho.1 ▸ hs2),
       lkNatTwoZone_det hwf hi1 (ho.2.1 ▸ hi2),
-      ih hni he1 (ho.2.2 ▸ he2)]
+      ih he1 (ho.2.2 ▸ he2)]
 
 /-- Monotonicity of `LkTwoZoneCtor` under refcount updates and disjoint heap extensions! -/
 theorem lkTwoZoneCtor_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
@@ -620,6 +840,45 @@ theorem lkNatTwoZone_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono
     exact Or.inl (Or.inr ⟨hgt, e', ma, ms, md, ls, lc, he', by rw [ht']; exact ht, hp'.trans hp,
       h1, h2, h3, h4, h5⟩)
   · exact Or.inr hpers
+
+theorem lkIntTwoZone_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {p : BitVec 64} {z : Int}
+    (h : LkIntTwoZone H P p z) : LkIntTwoZone H' P p z := by
+  rcases h with hs | ⟨hbig, hne, hns,
+      ⟨e, ma, ms, md, ls, lc, he, ht, hp, h1, h2, h3, h4, h5, h6⟩ | hpers⟩
+  · exact Or.inl hs
+  · obtain ⟨e', he', ht', _, hp'⟩ := hm p e he
+    exact Or.inr ⟨hbig, hne, hns,
+      Or.inl ⟨e', ma, ms, md, ls, lc, he', by rw [ht']; exact ht, hp'.trans hp,
+        h1, h2, h3, h4, h5, h6⟩⟩
+  · exact Or.inr ⟨hbig, hne, hns, Or.inr hpers⟩
+
+theorem lkArrayPtrs_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {p : BitVec 64} {elems : List (BitVec 64)}
+    (h : LkArrayPtrs H P elems p) : LkArrayPtrs H' P elems p := by
+  rcases h with ⟨h1, h2, ⟨e, c, he, ht, hp⟩ | hpers⟩
+  · obtain ⟨e', he', ht', _, hp'⟩ := hm p e he
+    exact ⟨h1, h2, Or.inl ⟨e', c, he', by rw [ht']; exact ht, hp'.trans hp⟩⟩
+  · exact ⟨h1, h2, Or.inr hpers⟩
+
+theorem lkSubstringRaw_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {s : LkSubstringRaw} {p : BitVec 64} (h : s.Realizes H P p) : s.Realizes H' P p := by
+  rcases s with ⟨str, b, e⟩
+  rcases h with ⟨sp, bp, ep, hc, hs, hb, he⟩
+  exact ⟨sp, bp, ep, lkTwoZoneCtor_mono hm hc, lkStringRealizes_mono hm hs,
+    lkNatTwoZone_mono hm hb, lkNatTwoZone_mono hm he⟩
+
+theorem lkSourceInfo_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
+    {si : LkSourceInfo} {p : BitVec 64} (h : si.Realizes H P p) : si.Realizes H' P p := by
+  cases si with
+  | original lead pos trail endPos =>
+    rcases h with ⟨lp, pp, tp, ep, hc, hl, hp, ht, he⟩
+    exact ⟨lp, pp, tp, ep, lkTwoZoneCtor_mono hm hc, lkSubstringRaw_realizes_mono hm hl,
+      lkNatTwoZone_mono hm hp, lkSubstringRaw_realizes_mono hm ht, lkNatTwoZone_mono hm he⟩
+  | synthetic pos endPos canonical =>
+    rcases h with ⟨pp, ep, hc, hp, he⟩
+    exact ⟨pp, ep, lkTwoZoneCtor_mono hm hc, lkNatTwoZone_mono hm hp, lkNatTwoZone_mono hm he⟩
+  | none => exact h
 
 theorem lkName_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
     {n : LkName} {p : BitVec 64} (h : n.Realizes H P p) : n.Realizes H' P p := by
@@ -657,6 +916,42 @@ theorem lkListRealizes_mono {α : Type} {H H' : LkHeapMap} {P : LkPersistMap} (h
   | cons a xs ih =>
     rcases h with ⟨hp, tp, hc, ha, hxs⟩
     exact ⟨hp, tp, lkTwoZoneCtor_mono hm hc, hR a hp ha, ih hxs⟩
+
+theorem lkSyntaxPreresolved_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap}
+    (hm : LkHeapMono H H') {pr : LkSyntaxPreresolved} {p : BitVec 64}
+    (h : pr.Realizes H P p) : pr.Realizes H' P p := by
+  cases pr with
+  | «namespace» ns =>
+    rcases h with ⟨np, hc, hn⟩; exact ⟨np, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hn⟩
+  | decl nm flds =>
+    rcases h with ⟨np, fp, hc, hn, hf⟩
+    exact ⟨np, fp, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hn,
+      lkListRealizes_mono hm (fun _ _ => lkStringRealizes_mono hm) hf⟩
+
+mutual
+theorem lkSyntax_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H') :
+    ∀ {s : LkSyntax} {p : BitVec 64}, s.Realizes H P p → s.Realizes H' P p
+  | .missing, _, h => h
+  | .node _ _ _, _, ⟨ip, kp, ap, es, hc, hi, hk, ha, hl⟩ =>
+    ⟨ip, kp, ap, es, lkTwoZoneCtor_mono hm hc, lkSourceInfo_realizes_mono hm hi,
+      lkName_realizes_mono hm hk, lkArrayPtrs_mono hm ha, lkSyntax_realizesList_mono hm hl⟩
+  | .atom _ _, _, ⟨ip, vp, hc, hi, hv⟩ =>
+    ⟨ip, vp, lkTwoZoneCtor_mono hm hc, lkSourceInfo_realizes_mono hm hi,
+      lkStringRealizes_mono hm hv⟩
+  | .ident _ _ _ _, _, ⟨ip, rp, vp, pp, hc, hi, hr, hv, hp⟩ =>
+    ⟨ip, rp, vp, pp, lkTwoZoneCtor_mono hm hc, lkSourceInfo_realizes_mono hm hi,
+      lkSubstringRaw_realizes_mono hm hr, lkName_realizes_mono hm hv,
+      lkListRealizes_mono hm (fun _ _ => lkSyntaxPreresolved_realizes_mono hm) hp⟩
+
+theorem lkSyntax_realizesList_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H') :
+    ∀ {xs : List LkSyntax} {ps : List (BitVec 64)},
+      LkSyntax.RealizesList H P xs ps → LkSyntax.RealizesList H' P xs ps
+  | [], [], h => h
+  | _ :: _, [], h => h
+  | [], _ :: _, h => h
+  | _ :: _, _ :: _, ⟨hx, hxs⟩ =>
+    ⟨lkSyntax_realizes_mono hm hx, lkSyntax_realizesList_mono hm hxs⟩
+end
 
 theorem lkExpr_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapMono H H')
     {e : LkExpr} {p : BitVec 64} (h : e.Realizes H P p) : e.Realizes H' P p := by
@@ -714,8 +1009,11 @@ theorem lkExpr_realizes_mono {H H' : LkHeapMap} {P : LkPersistMap} (hm : LkHeapM
       exact ⟨np, lkTwoZoneCtor_mono hm hc', lkName_realizes_mono hm hn'⟩
     | ofNat _ =>
       rcases hv with ⟨np, hc', hn'⟩; exact ⟨np, lkTwoZoneCtor_mono hm hc', lkNatTwoZone_mono hm hn'⟩
-    | ofInt _ => rcases hv with ⟨ip, hc'⟩; exact ⟨ip, lkTwoZoneCtor_mono hm hc'⟩
-    | ofSyntax _ => exact lkTwoZoneCtor_mono hm hv
+    | ofInt _ =>
+      rcases hv with ⟨ip, hc', hi'⟩; exact ⟨ip, lkTwoZoneCtor_mono hm hc', lkIntTwoZone_mono hm hi'⟩
+    | ofSyntax _ =>
+      rcases hv with ⟨sp, hc', hs'⟩
+      exact ⟨sp, lkTwoZoneCtor_mono hm hc', lkSyntax_realizes_mono hm hs'⟩
   | proj s i e ih =>
     rcases h with ⟨sp, ip, ep, hc, hs, hi, he⟩
     exact ⟨sp, ip, ep, lkTwoZoneCtor_mono hm hc, lkName_realizes_mono hm hs,
@@ -732,7 +1030,7 @@ theorem lkRepProbeLookup_sound {f : Nat → LkExpr → LkExpr}
     (hwf : TwoZoneWf H_in P)
     (hinv : ReplaceCacheInv f H_in H_out P slots)
     {key : BitVec 64} {off : BitVec 32} {e : LkExpr}
-    (hni : lkExprNoIntMData e) (hreal : e.Realizes H_in P key)
+    (hreal : e.Realizes H_in P key)
     (mask idx fuel : Nat)
     (hne : lkRepProbeLookup slots mask key off idx fuel ≠ 0#64) :
     (f off.toNat e).Realizes H_out P (lkRepProbeLookup slots mask key off idx fuel) := by
@@ -751,7 +1049,7 @@ theorem lkRepProbeLookup_sound {f : Nat → LkExpr → LkExpr}
         · rw [ite_eq_left hmatch]
           have hmem : ent ∈ slots := List.mem_of_getElem? hget
           obtain ⟨e', he', hval⟩ := hinv ent hmem hk0
-          have heq : e = e' := lkExpr_realizes_det hwf hni hreal (hmatch.1 ▸ he')
+          have heq : e = e' := lkExpr_realizes_det hwf hreal (hmatch.1 ▸ he')
           rw [heq, ← hmatch.2]
           exact hval
         · rw [ite_eq_right hmatch] at hne ⊢
@@ -807,6 +1105,33 @@ theorem replaceCacheInv_mono {f : Nat → LkExpr → LkExpr}
 
 /-! ## 3. `expr_eq_fn` DAG Memoization & Hash-Consistency Soundness (`<= std3`) -/
 
+theorem lkSubstringRaw_beq_refl (s : LkSubstringRaw) : s.beq s = true := by
+  simp [LkSubstringRaw.beq]
+
+mutual
+theorem lkSyntax_beq_refl : ∀ (s : LkSyntax), s.beq s = true
+  | .missing => rfl
+  | .node _ _ args => by simp [LkSyntax.beq, lkSyntax_beqList_refl args]
+  | .atom _ _ => by simp [LkSyntax.beq]
+  | .ident _ r _ _ => by simp [LkSyntax.beq, lkSubstringRaw_beq_refl r]
+
+theorem lkSyntax_beqList_refl : ∀ (xs : List LkSyntax), LkSyntax.beqList xs xs = true
+  | [] => rfl
+  | x :: xs => by simp [LkSyntax.beqList, lkSyntax_beq_refl x, lkSyntax_beqList_refl xs]
+end
+
+theorem lkDataValue_beq_refl (v : LkDataValue) : v.beq v = true := by
+  cases v with
+  | ofSyntax s => exact lkSyntax_beq_refl s
+  | _ => simp [LkDataValue.beq]
+
+theorem lkMDataBeq_refl (md : LkMData) : lkMDataBeq md md = true := by
+  induction md with
+  | nil => rfl
+  | cons kv rest ih =>
+    rcases kv with ⟨k, v⟩
+    simp [lkMDataBeq, lkDataValue_beq_refl v, ih]
+
 theorem lkExpr_eqWith_refl (compareBI : Bool) (e : LkExpr) :
     e.eqWith compareBI e = true := by
   induction e with
@@ -818,8 +1143,19 @@ theorem lkExpr_eqWith_refl (compareBI : Bool) (e : LkExpr) :
     simp [LkExpr.eqWith, iht, ihb]
   | letE _ t v b _ iht ihv ihb =>
     simp [LkExpr.eqWith, iht, ihv, ihb]
-  | mdata _ e ih | proj _ _ e ih =>
+  | mdata md e ih =>
+    simp [LkExpr.eqWith, lkMDataBeq_refl md, ih]
+  | proj _ _ e ih =>
     simp [LkExpr.eqWith, ih]
+
+/-- Structural `DataValue.ofSyntax` equality ignores `SourceInfo` (matching upstream
+`Lean.Syntax.structEq` and `lk_syntax_eq`), so two `Expr.mdata` nodes carrying separately
+constructed `Syntax.atom` values with identical text and differing `SourceInfo` are equal! -/
+theorem lkExpr_eqWith_syntax_mdata_diff_sourceInfo (compareBI : Bool)
+    (k : LkName) (i1 i2 : LkSourceInfo) (val : List UInt8) (e : LkExpr) :
+    (LkExpr.mdata [(k, .ofSyntax (.atom i1 val))] e).eqWith compareBI
+      (LkExpr.mdata [(k, .ofSyntax (.atom i2 val))] e) = true := by
+  simp [LkExpr.eqWith, lkMDataBeq, LkDataValue.beq, LkSyntax.beq, lkExpr_eqWith_refl]
 
 theorem lkExpr_equal_imp_eqv (a b : LkExpr) (h : a.equal b = true) : a.eqv b = true := by
   unfold LkExpr.equal at h; unfold LkExpr.eqv
@@ -927,13 +1263,17 @@ theorem lkExpr_eqWith_hash (compareBI : Bool) (a b : LkExpr)
       rw [he']
     | _ => simp [LkExpr.eqWith] at h
 
-/-- **Pointer-Equality Fast-Path Soundness (`expr_eq_fn`):** -/
+/-- **Pointer-Equality Fast-Path Soundness (`expr_eq_fn`, unconditional on all `DataValue`s):** -/
 theorem lkExpr_eqWith_ptrEq {H : LkHeapMap} {P : LkPersistMap} (hwf : TwoZoneWf H P)
     (compareBI : Bool) {p : BitVec 64} {ea eb : LkExpr}
-    (hni : lkExprNoIntMData ea) (ha : ea.Realizes H P p) (hb : eb.Realizes H P p) :
+    (ha : ea.Realizes H P p) (hb : eb.Realizes H P p) :
     ea.eqWith compareBI eb = true := by
-  rw [lkExpr_realizes_det hwf hni ha hb]
+  rw [lkExpr_realizes_det hwf ha hb]
   exact lkExpr_eqWith_refl compareBI eb
+
+theorem ptrPairSetEqInv_empty (compareBI : Bool) (H : LkHeapMap) (P : LkPersistMap) :
+    PtrPairSetEqInv compareBI H P [] := by
+  intro _ hmem; cases hmem
 
 /-- **`LkPtrPairSet` DAG Memoization Soundness (`expr_eq_fn`):**
 A hit `(pa, pb)` in a pair set satisfying `PtrPairSetEqInv compareBI H P pairs` guarantees

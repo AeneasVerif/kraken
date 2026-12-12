@@ -1375,7 +1375,10 @@ public import LeanQbe.T.Examples.LeanKernel.Core.Level
 public import LeanQbe.T.Examples.LeanKernel.Core.Name
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsData
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsExpr
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsExprCtors
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevel
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevelCtors
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsReplaceUpdaters
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 public import LeanQbe.T.Examples.LeanKernel.Core.Replace
 public import LeanQbe.T.Examples.LeanKernel.Core.Spec

@@ -145,12 +145,24 @@ private def runCmdChecked (exe : String) (args : Array String) : IO String := do
 
 /-! ## 2. Live `gcc`/`g++` `_Static_assert` ABI Oracle & Live `libleanshared.so` Oracle -/
 
-private def leanToolchainDir : String :=
-  "/usr/local/google/home/andreser/.elan/toolchains/" ++
-  "leanprover--lean4-nightly---nightly-2026-11-08"
+private def resolveLeanSysroot : IO System.FilePath := do
+  if let some p ← IO.getEnv "LEAN_SYSROOT" then
+    if !p.isEmpty then return ⟨p⟩
+  try
+    return ← Lean.findSysroot
+  catch _ =>
+    let out ← runCmdChecked "lean" #["--print-prefix"]
+    return ⟨out.trimAscii.toString⟩
 
-private def leanIncDir : String := leanToolchainDir ++ "/include"
-private def leanLibDir : String := leanToolchainDir ++ "/lib/lean"
+private def resolveCc : IO String := do
+  match ← IO.getEnv "CC" with
+  | some s => if !s.isEmpty then pure s else pure "gcc"
+  | none => pure "gcc"
+
+private def resolveCxx : IO String := do
+  match ← IO.getEnv "CXX" with
+  | some s => if !s.isEmpty then pure s else pure "g++"
+  | none => pure "g++"
 
 private def abiOracleSrc : String :=
   "#include <stddef.h>\n" ++
@@ -184,15 +196,19 @@ private def abiOracleSrc : String :=
   "LK_SA(LEAN_MAX_SMALL_NAT == 0x7FFFFFFFFFFFFFFFULL, \"LEAN_MAX_SMALL_NAT\");\n"
 
 #eval show IO Unit from do
+  let sysroot ← resolveLeanSysroot
+  let leanIncDir := (sysroot / "include").toString
+  let cc ← resolveCc
+  let cxx ← resolveCxx
   let stamp ← IO.monoNanosNow
   let cPath : System.FilePath := s!"/tmp/lk2b_abi_oracle_{stamp}.c"
   let cppPath : System.FilePath := s!"/tmp/lk2b_abi_oracle_{stamp}.cpp"
   try
     IO.FS.writeFile cPath abiOracleSrc
     IO.FS.writeFile cppPath abiOracleSrc
-    let _ ← runCmdChecked "/usr/bin/gcc"
+    let _ ← runCmdChecked cc
       #["-std=c11", "-I", leanIncDir, "-fsyntax-only", cPath.toString]
-    let _ ← runCmdChecked "/usr/bin/g++"
+    let _ ← runCmdChecked cxx
       #["-std=c++17", "-I", leanIncDir, "-fsyntax-only", cppPath.toString]
   finally
     try IO.FS.removeFile cPath catch _ => pure ()
@@ -283,6 +299,39 @@ private def abiOracleSrc : String :=
     assertEqIO (lkDataHasExprMVar lke.data) e.data.hasExprMVar s!"Expr.{lbl}.hasExprMVar"
     assertEqIO (lkDataHasLevelMVar lke.data) e.data.hasLevelMVar s!"Expr.{lbl}.hasLevelMVar"
     assertEqIO (lkDataHasLevelParam lke.data) e.data.hasLevelParam s!"Expr.{lbl}.hasLevelParam"
+
+  -- P1-1 clamping oracle: depth clamped at 2^24-1, looseBVarRange clamped at 2^20-1
+  assertEqIO (lkLvlDataDepth (lkLevelMkData 0#64 (0x1000000 + 5) false false)) 0xFFFFFF
+    "Spec Level depth clamp"
+  assertEqIO (lkDataLooseBVarRange (lkExprMkDataFlags 0#32 (0x100000 + 7) 0 0#32)) 0xFFFFF
+    "Spec Expr bvr clamp"
+
+  -- P0-3 DataValue.ofSyntax structural equality (modulo SourceInfo) vs Lean.Expr.eqv/equal
+  let synA1 : Lean.Syntax := .atom .none "foo"
+  let synA2 : Lean.Syntax := .atom (.synthetic ⟨0⟩ ⟨3⟩ false) "foo"
+  let synBar : Lean.Syntax := .atom .none "bar"
+  let mdA1 := Lean.Expr.mdata (Lean.KVMap.empty.insert n1 (.ofSyntax synA1)) eb
+  let mdA2 := Lean.Expr.mdata (Lean.KVMap.empty.insert n1 (.ofSyntax synA2)) eb
+  let mdBar := Lean.Expr.mdata (Lean.KVMap.empty.insert n1 (.ofSyntax synBar)) eb
+  let lkSynA1 : LkSyntax := .atom .none "foo".toUTF8.toList
+  let lkSynA2 : LkSyntax := .atom (.synthetic 0 3 false) "foo".toUTF8.toList
+  let lkSynBar : LkSyntax := .atom .none "bar".toUTF8.toList
+  let lkMdA1 := LkExpr.mdata [(lkN1, .ofSyntax lkSynA1)] lkEb
+  let lkMdA2 := LkExpr.mdata [(lkN1, .ofSyntax lkSynA2)] lkEb
+  let lkMdBar := LkExpr.mdata [(lkN1, .ofSyntax lkSynBar)] lkEb
+  assertEqIO (lkMdA1.eqWith false lkMdA2) (Lean.Expr.eqv mdA1 mdA2) "Spec Syntax eqv diff Info"
+  assertEqIO (lkMdA1.eqWith true lkMdA2) (Lean.Expr.equal mdA1 mdA2) "Spec Syntax equal diff Info"
+  assertEqIO (lkMdA1.eqWith false lkMdBar) (Lean.Expr.eqv mdA1 mdBar) "Spec Syntax eqv diff atom"
+  assertEqIO (lkMdA1.eqWith true lkMdBar) (Lean.Expr.equal mdA1 mdBar) "Spec Syntax equal diff atom"
+
+  -- P1-4 succ (imax u (succ v)) normalization in upstream Lean 4.37.0
+  let lu := Lean.Level.param (.str .anonymous "u")
+  let lv := Lean.Level.param (.str .anonymous "v")
+  let lSuccIMax := Lean.Level.succ (Lean.Level.imax lu (Lean.Level.succ lv))
+  let lSuccMax := Lean.Level.succ (Lean.Level.max lu (Lean.Level.succ lv))
+  let lPushed := Lean.Level.max (Lean.Level.succ lu) (Lean.Level.succ (Lean.Level.succ lv))
+  assertEqIO lSuccIMax.normalize lSuccMax "Lean 4.37.0 normalize(succ(imax u (succ v)))"
+  assertEqIO (Lean.Level.isEquiv lSuccIMax lPushed) false "Lean 4.37.0 isEquiv(succ imax, pushed)"
 
 /-! ## 4. Closed Stackalloc-Free C0 Test Suite (`lk2bTestMod`, 5 Drivers, `0` Leaks) -/
 
@@ -523,6 +572,7 @@ extern void lk_ctor_set(u64 o, u32 i, u64 v);
 extern void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
 extern u64 lk_expr_data(u64 o);
 extern u64 lk_mk_string_from_bytes(LkRuntime *rt, u8 *src, u64 byte_len);
+extern u64 lk_alloc_mpz_u64(LkRuntime *rt, u64 val);
 extern u64 lk_nat_from_u64(LkRuntime *rt, u64 n);
 extern u64 lk_nat_shl(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
 extern u64 lk_name_anon(void);
@@ -877,8 +927,420 @@ u64 lk2b_test_replace_inst_abs(u64 arena, u64 arena_len) {
 }
 "
 
+c0_decl! (wf := true) lk2bDrvR100 "
+#include \"c0_growable_alloc.h\"
+#include \"c0_std_bignum.h\"
+#include \"lk_lean_obj.h\"
+#include \"lk_name.h\"
+#include \"lk_level.h\"
+#include \"lk_expr.h\"
+#include \"lk_expr_eq.h\"
+#include \"lk_replace.h\"
+
+extern u64 bi_pool_init(BiPool *pool, u64 *buf, u64 total_words, u64 scratch_words);
+extern void lk_rt_init(LkRuntime *rt);
+extern u64 lk_rt_add_region(LkRuntime *rt, u64 base, u64 len);
+extern void lk_rt_destroy(LkRuntime *rt);
+extern u64 lk_box(u64 n);
+extern void lk_set_non_heap_header(u64 o, u32 sz, u32 tag, u32 other);
+extern void lk_inc(u64 o);
+extern u32 lk_dec(LkRuntime *rt, u64 o);
+extern u64 lk_alloc_ctor(LkRuntime *rt, u32 tag, u32 num_objs, u32 scalar_sz);
+extern void lk_ctor_set(u64 o, u32 i, u64 v);
+extern void lk_ctor_set_uint8(u64 o, u32 off, u32 v);
+extern void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
+extern u64 lk_alloc_array(LkRuntime *rt, u64 sz, u64 cap);
+extern void lk_array_set(u64 o, u64 i, u64 v);
+extern u64 lk_expr_data(u64 o);
+extern u64 lk_mk_string_from_bytes(LkRuntime *rt, u8 *src, u64 byte_len);
+extern u64 lk_alloc_mpz_u64(LkRuntime *rt, u64 val);
+extern u64 lk_name_anon(void);
+extern u64 lk_name_mk_str(LkRuntime *rt, u64 pre, u64 s);
+extern u64 lk_name_mk_num(LkRuntime *rt, u64 pre, u64 num);
+extern u32 lk_name_cmp(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
+extern u64 lk_list_nil(void);
+extern u64 lk_list_cons(LkRuntime *rt, u64 hd, u64 tl);
+extern u64 lk_level_mk_data(u64 h, u64 depth, u32 has_mvar, u32 has_param);
+extern u64 lk_level_zero(void);
+extern u64 lk_level_mk_succ(LkRuntime *rt, u64 u);
+extern u64 lk_level_mk_max_raw(LkRuntime *rt, u64 u, u64 v);
+extern u64 lk_level_mk_imax_raw(LkRuntime *rt, u64 u, u64 v);
+extern u64 lk_level_mk_param(LkRuntime *rt, u64 name);
+extern u32 lk_level_is_never_zero(LkRuntime *rt, u64 u);
+extern u32 lk_level_is_always_zero(LkRuntime *rt, u64 u);
+extern u32 lk_level_eq(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
+extern u64 lk_level_normalize(LkRuntime *rt, BiPool *pool, u64 u);
+extern u32 lk_level_is_equivalent(LkRuntime *rt, BiPool *pool, u64 u, u64 v);
+extern u64 lk_level_instantiate(LkRuntime *rt, BiPool *pool, u64 u, u64 ps, u64 vs);
+extern u64 lk_expr_mk_data(u32 h, u64 bvr, u32 approx_depth, u32 flags);
+extern u64 lk_expr_mk_bvar(LkRuntime *rt, u64 idx);
+extern u64 lk_expr_mk_fvar(LkRuntime *rt, u64 id);
+extern u64 lk_expr_mk_sort(LkRuntime *rt, u64 u);
+extern u64 lk_expr_mk_app(LkRuntime *rt, u64 fn, u64 arg);
+extern u64 lk_expr_mk_lam(LkRuntime *rt, u64 name, u64 ty, u64 body, u32 bi);
+extern u64 lk_expr_mk_mdata(LkRuntime *rt, u64 md, u64 e);
+extern u32 lk_int_eq(u64 a, u64 b);
+extern u32 lk_syntax_eq(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
+extern u32 lk_expr_eqv(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
+extern u32 lk_expr_equal(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
+extern u32 lk_is_likely_unshared(u64 e);
+extern u64 lk_expr_lift_loose_bvars(LkRuntime *rt, u64 e, u64 s, u64 d);
+extern u64 lk_expr_instantiate(LkRuntime *rt, u64 e, u64 n, u64 *subst);
+extern u64 lk_expr_abstract1(LkRuntime *rt, BiPool *pool, u64 e, u64 fv);
+
+u64 lk2b_mk_kv_mdata_syn(LkRuntime *rt, u64 key, u64 syn, u64 body) {
+  u64 dv = lk_alloc_ctor(rt, LK_DV_SYNTAX, 1u, 0u);
+  lk_ctor_set(dv, 0u, syn);
+  u64 pr = lk_alloc_ctor(rt, 0u, 2u, 0u);
+  lk_inc(key);
+  lk_ctor_set(pr, 0u, key);
+  lk_ctor_set(pr, 1u, dv);
+  u64 md = lk_list_cons(rt, pr, lk_list_nil());
+  lk_inc(body);
+  return lk_expr_mk_mdata(rt, md, body);
+}
+
+u64 lk2b_test_r100_syntax_oom(u64 arena, u64 arena_len) {
+  LkRuntime *rt = (LkRuntime *)arena;
+  u8 *sbuf = (u8 *)(arena + 1632ULL);
+  BiPool *pool = (BiPool *)(arena + 1664ULL);
+  u64 *pbuf = (u64 *)(arena + 1728ULL);
+  LkRuntime *rt_oom = (LkRuntime *)(arena + 4800ULL);
+  lk_rt_init(rt);
+  lk_rt_init(rt_oom);
+  if (bi_pool_init(pool, pbuf, 384ULL, 128ULL) != 1ULL) {
+    return 601ULL;
+  }
+  if (lk_rt_add_region(rt, arena + 8192ULL, arena_len - 8192ULL) == 0ULL) {
+    return 602ULL;
+  }
+  sbuf[0ULL] = (u8)102u;
+  sbuf[1ULL] = (u8)111u;
+  sbuf[2ULL] = (u8)111u;
+  u64 sFoo1 = lk_mk_string_from_bytes(rt, sbuf, 3ULL);
+  u64 sFoo2 = lk_mk_string_from_bytes(rt, sbuf, 3ULL);
+  u64 sFoo3 = lk_mk_string_from_bytes(rt, sbuf, 3ULL);
+  sbuf[0ULL] = (u8)98u;
+  sbuf[1ULL] = (u8)97u;
+  sbuf[2ULL] = (u8)114u;
+  u64 sBar = lk_mk_string_from_bytes(rt, sbuf, 3ULL);
+  sbuf[0ULL] = (u8)120u;
+  sbuf[1ULL] = (u8)120u;
+  sbuf[2ULL] = (u8)102u;
+  sbuf[3ULL] = (u8)111u;
+  sbuf[4ULL] = (u8)111u;
+  sbuf[5ULL] = (u8)121u;
+  sbuf[6ULL] = (u8)121u;
+  u64 sWrap = lk_mk_string_from_bytes(rt, sbuf, 7ULL);
+
+  u64 nK = lk_name_mk_num(rt, lk_name_anon(), lk_box(9ULL));
+  u64 b0 = lk_expr_mk_bvar(rt, lk_box(0ULL));
+  u64 b5 = lk_expr_mk_bvar(rt, lk_box(5ULL));
+  u64 infoNone = lk_box(2ULL);
+  u64 infoSyn = lk_alloc_ctor(rt, 1u, 2u, 1u);
+  lk_ctor_set(infoSyn, 0u, lk_box(0ULL));
+  lk_ctor_set(infoSyn, 1u, lk_box(3ULL));
+  lk_ctor_set_uint8(infoSyn, 16u, 0u);
+
+  u64 at1 = lk_alloc_ctor(rt, LK_SYNTAX_ATOM, 2u, 0u);
+  lk_ctor_set(at1, 0u, infoNone);
+  lk_ctor_set(at1, 1u, sFoo1);
+  u64 at2 = lk_alloc_ctor(rt, LK_SYNTAX_ATOM, 2u, 0u);
+  lk_ctor_set(at2, 0u, infoNone);
+  lk_ctor_set(at2, 1u, sFoo2);
+  u64 at3 = lk_alloc_ctor(rt, LK_SYNTAX_ATOM, 2u, 0u);
+  lk_inc(infoSyn);
+  lk_ctor_set(at3, 0u, infoSyn);
+  lk_ctor_set(at3, 1u, sFoo3);
+  u64 atBar = lk_alloc_ctor(rt, LK_SYNTAX_ATOM, 2u, 0u);
+  lk_ctor_set(atBar, 0u, infoNone);
+  lk_ctor_set(atBar, 1u, sBar);
+
+  lk_inc(at1);
+  lk_inc(at2);
+  lk_inc(at3);
+  lk_inc(atBar);
+  u64 md1 = lk2b_mk_kv_mdata_syn(rt, nK, at1, b0);
+  u64 md2 = lk2b_mk_kv_mdata_syn(rt, nK, at2, b0);
+  u64 md3 = lk2b_mk_kv_mdata_syn(rt, nK, at3, b0);
+  u64 mdBar = lk2b_mk_kv_mdata_syn(rt, nK, atBar, b0);
+  if (lk_expr_eqv(rt, pool, md1, md2) != 1u || lk_expr_equal(rt, pool, md1, md2) != 1u ||
+      lk_expr_eqv(rt, pool, md1, md3) != 1u || lk_expr_equal(rt, pool, md1, md3) != 1u ||
+      lk_expr_eqv(rt, pool, md1, mdBar) != 0u || lk_expr_equal(rt, pool, md1, mdBar) != 0u) {
+    return 603ULL;
+  }
+
+  u64 ss1 = lk_alloc_ctor(rt, 0u, 3u, 0u);
+  lk_ctor_set(ss1, 0u, sWrap);
+  lk_ctor_set(ss1, 1u, lk_box(2ULL));
+  lk_ctor_set(ss1, 2u, lk_box(5ULL));
+  u64 ss2 = lk_alloc_ctor(rt, 0u, 3u, 0u);
+  lk_inc(sFoo1);
+  lk_ctor_set(ss2, 0u, sFoo1);
+  lk_ctor_set(ss2, 1u, lk_box(0ULL));
+  lk_ctor_set(ss2, 2u, lk_box(3ULL));
+  u64 id1 = lk_alloc_ctor(rt, LK_SYNTAX_IDENT, 4u, 0u);
+  lk_ctor_set(id1, 0u, infoNone);
+  lk_ctor_set(id1, 1u, ss1);
+  lk_inc(nK);
+  lk_ctor_set(id1, 2u, nK);
+  lk_ctor_set(id1, 3u, lk_list_nil());
+  u64 id2 = lk_alloc_ctor(rt, LK_SYNTAX_IDENT, 4u, 0u);
+  lk_inc(infoSyn);
+  lk_ctor_set(id2, 0u, infoSyn);
+  lk_ctor_set(id2, 1u, ss2);
+  lk_inc(nK);
+  lk_ctor_set(id2, 2u, nK);
+  lk_ctor_set(id2, 3u, lk_list_nil());
+  u64 arr1 = lk_alloc_array(rt, 2ULL, 2ULL);
+  lk_inc(at1);
+  lk_array_set(arr1, 0ULL, at1);
+  lk_array_set(arr1, 1ULL, id1);
+  u64 arr2 = lk_alloc_array(rt, 2ULL, 2ULL);
+  lk_inc(at2);
+  lk_array_set(arr2, 0ULL, at2);
+  lk_array_set(arr2, 1ULL, id2);
+  u64 nd1 = lk_alloc_ctor(rt, LK_SYNTAX_NODE, 3u, 0u);
+  lk_ctor_set(nd1, 0u, infoNone);
+  lk_inc(nK);
+  lk_ctor_set(nd1, 1u, nK);
+  lk_ctor_set(nd1, 2u, arr1);
+  u64 nd2 = lk_alloc_ctor(rt, LK_SYNTAX_NODE, 3u, 0u);
+  lk_ctor_set(nd2, 0u, infoSyn);
+  lk_inc(nK);
+  lk_ctor_set(nd2, 1u, nK);
+  lk_ctor_set(nd2, 2u, arr2);
+  if (lk_syntax_eq(rt, pool, nd1, nd2) != 1u ||
+      lk_syntax_eq(rt, pool, lk_box(0ULL), lk_box(0ULL)) != 1u ||
+      lk_syntax_eq(rt, pool, nd1, atBar) != 0u) {
+    return 604ULL;
+  }
+
+  u64 iNeg1 = lk_alloc_mpz_u64(rt, 0x9000000000000000ULL);
+  ((LkMpz *)iNeg1)->mp_size = -1;
+  u64 iNeg2 = lk_alloc_mpz_u64(rt, 0x9000000000000000ULL);
+  ((LkMpz *)iNeg2)->mp_size = -1;
+  u64 iPos = lk_alloc_mpz_u64(rt, 0x9000000000000000ULL);
+  if (lk_int_eq(iNeg1, iNeg2) != 1u || lk_int_eq(iNeg1, iPos) != 0u ||
+      lk_int_eq(lk_box(4ULL), lk_box(4ULL)) != 1u ||
+      lk_int_eq(lk_box(4ULL), lk_box(5ULL)) != 0u) {
+    return 605ULL;
+  }
+
+  lk_inc(nK);
+  u64 nDeep1 = lk_name_mk_num(rt, nK, lk_box(1ULL));
+  lk_inc(nK);
+  u64 nDeep2 = lk_name_mk_num(rt, nK, lk_box(2ULL));
+  u64 l0 = lk_level_zero();
+  u64 l1 = lk_level_mk_succ(rt, l0);
+  lk_inc(nK);
+  u64 lp = lk_level_mk_param(rt, nK);
+  lk_inc(l1);
+  lk_inc(lp);
+  u64 lmx1 = lk_level_mk_max_raw(rt, l1, lp);
+  lk_inc(l1);
+  lk_inc(lp);
+  u64 lmx2 = lk_level_mk_max_raw(rt, l1, lp);
+  lk_inc(b0);
+  lk_inc(b5);
+  u64 app1 = lk_expr_mk_app(rt, b0, b5);
+  lk_inc(b0);
+  lk_inc(b5);
+  u64 app2 = lk_expr_mk_app(rt, b0, b5);
+
+  if (lk_name_cmp(rt_oom, pool, lk_name_anon(), nK) != 0u ||
+      lk_name_cmp(rt_oom, pool, nK, nK) != 1u ||
+      lk_level_is_never_zero(rt_oom, l1) != 1u ||
+      lk_level_is_always_zero(rt_oom, l0) != 1u ||
+      lk_level_eq(rt_oom, pool, l1, l1) != 1u ||
+      lk_expr_eqv(rt_oom, pool, b0, b0) != 1u ||
+      lk_expr_eqv(rt_oom, pool, b0, b5) != 0u) {
+    return 606ULL;
+  }
+  if (lk_name_cmp(rt_oom, pool, nDeep1, nDeep2) != LK_ORD_OOM ||
+      lk_level_is_never_zero(rt_oom, lmx1) != LK_RES_OOM ||
+      lk_level_eq(rt_oom, pool, lmx1, lmx2) != LK_RES_OOM ||
+      lk_expr_eqv(rt_oom, pool, app1, app2) != LK_RES_OOM ||
+      lk_level_normalize(rt_oom, pool, lmx1) != 0ULL) {
+    return 607ULL;
+  }
+
+  (void)lk_dec(rt, app2);
+  (void)lk_dec(rt, app1);
+  (void)lk_dec(rt, lmx2);
+  (void)lk_dec(rt, lmx1);
+  (void)lk_dec(rt, lp);
+  (void)lk_dec(rt, l1);
+  (void)lk_dec(rt, nDeep2);
+  (void)lk_dec(rt, nDeep1);
+  (void)lk_dec(rt, iPos);
+  (void)lk_dec(rt, iNeg2);
+  (void)lk_dec(rt, iNeg1);
+  (void)lk_dec(rt, nd2);
+  (void)lk_dec(rt, nd1);
+  (void)lk_dec(rt, mdBar);
+  (void)lk_dec(rt, md3);
+  (void)lk_dec(rt, md2);
+  (void)lk_dec(rt, md1);
+  (void)lk_dec(rt, atBar);
+  (void)lk_dec(rt, at3);
+  (void)lk_dec(rt, at2);
+  (void)lk_dec(rt, at1);
+  (void)lk_dec(rt, b5);
+  (void)lk_dec(rt, b0);
+  (void)lk_dec(rt, nK);
+  if (rt->live_objs != 0ULL) {
+    return 608ULL;
+  }
+  lk_rt_destroy(rt_oom);
+  lk_rt_destroy(rt);
+  return 0ULL;
+}
+
+u64 lk2b_test_r100_bvar_level_cache(u64 arena, u64 arena_len) {
+  LkRuntime *rt = (LkRuntime *)arena;
+  u8 *sbuf = (u8 *)(arena + 1632ULL);
+  BiPool *pool = (BiPool *)(arena + 1664ULL);
+  u64 *pbuf = (u64 *)(arena + 1728ULL);
+  u64 *sarr = (u64 *)(arena + 6432ULL);
+  lk_rt_init(rt);
+  if (bi_pool_init(pool, pbuf, 384ULL, 128ULL) != 1ULL) {
+    return 611ULL;
+  }
+  if (lk_rt_add_region(rt, arena + 8192ULL, arena_len - 8192ULL) == 0ULL) {
+    return 612ULL;
+  }
+  u64 ldClamp = lk_level_mk_data(0x1234ULL, 0x1000005ULL, 0u, 0u);
+  u64 edClamp = lk_expr_mk_data(0x1234u, 0x100007ULL, 0u, 0u);
+  if ((ldClamp >> 40ULL) != 0xFFFFFFULL || ((edClamp >> 44ULL) & 0xFFFFFULL) != 0xFFFFFULL) {
+    return 613ULL;
+  }
+
+  u64 b0 = lk_expr_mk_bvar(rt, lk_box(0ULL));
+  u64 b1 = lk_expr_mk_bvar(rt, lk_box(1ULL));
+  u64 b5 = lk_expr_mk_bvar(rt, lk_box(5ULL));
+  u64 bMax = lk_expr_mk_bvar(rt, lk_box(0xFFFFEULL));
+  if (bMax == 0ULL || lk_expr_mk_bvar(rt, lk_box(0xFFFFFULL)) != 0ULL ||
+      lk_expr_lift_loose_bvars(rt, b0, 0ULL, 0x8000000000000000ULL) != 0ULL ||
+      lk_expr_lift_loose_bvars(rt, b5, 0ULL, 0xFFFFFFFFFFFFFFFCULL) != 0ULL ||
+      lk_expr_lift_loose_bvars(rt, b0, 0ULL, 0xFFFFFULL) != 0ULL) {
+    return 614ULL;
+  }
+  u64 s0 = lk_expr_mk_sort(rt, lk_level_zero());
+  lk_inc(s0);
+  lk_inc(b1);
+  u64 lamB1 = lk_expr_mk_lam(rt, lk_name_anon(), s0, b1, LK_BI_DEFAULT);
+  sarr[0ULL] = bMax;
+  if (lk_expr_instantiate(rt, lamB1, 1ULL, sarr) != 0ULL) {
+    return 615ULL;
+  }
+
+  sbuf[0ULL] = (u8)117u;
+  u64 nU = lk_name_mk_str(rt, lk_name_anon(), lk_mk_string_from_bytes(rt, sbuf, 1ULL));
+  sbuf[0ULL] = (u8)118u;
+  u64 nV = lk_name_mk_str(rt, lk_name_anon(), lk_mk_string_from_bytes(rt, sbuf, 1ULL));
+  sbuf[0ULL] = (u8)119u;
+  u64 nW = lk_name_mk_str(rt, lk_name_anon(), lk_mk_string_from_bytes(rt, sbuf, 1ULL));
+  lk_inc(nU);
+  u64 lu = lk_level_mk_param(rt, nU);
+  lk_inc(nV);
+  u64 lv = lk_level_mk_param(rt, nV);
+  lk_inc(lv);
+  u64 lsv = lk_level_mk_succ(rt, lv);
+  lk_inc(lu);
+  lk_inc(lsv);
+  u64 imUV = lk_level_mk_imax_raw(rt, lu, lsv);
+  u64 siUV = lk_level_mk_succ(rt, imUV);
+  lk_inc(lu);
+  lk_inc(lsv);
+  u64 mxUV = lk_level_mk_max_raw(rt, lu, lsv);
+  u64 smUV = lk_level_mk_succ(rt, mxUV);
+  lk_inc(lu);
+  u64 lsu = lk_level_mk_succ(rt, lu);
+  lk_inc(lsv);
+  u64 lssv = lk_level_mk_succ(rt, lsv);
+  u64 pushed = lk_level_mk_max_raw(rt, lsu, lssv);
+  u64 normSi = lk_level_normalize(rt, pool, siUV);
+  if (normSi == 0ULL || lk_level_eq(rt, pool, normSi, smUV) != 1u ||
+      lk_level_is_equivalent(rt, pool, siUV, pushed) != 0u) {
+    return 616ULL;
+  }
+  lk_inc(nW);
+  u64 psW = lk_list_cons(rt, nW, lk_list_nil());
+  u64 vsW = lk_list_cons(rt, lk_level_zero(), lk_list_nil());
+  u64 instUnch = lk_level_instantiate(rt, pool, mxUV, psW, vsW);
+  if (instUnch != mxUV) {
+    return 617ULL;
+  }
+
+  lk_inc(nU);
+  u64 fvU = lk_expr_mk_fvar(rt, nU);
+  lk_inc(nV);
+  u64 fvV = lk_expr_mk_fvar(rt, nV);
+  lk_inc(nW);
+  u64 fvW = lk_expr_mk_fvar(rt, nW);
+  lk_inc(fvU);
+  lk_inc(fvV);
+  u64 exclApp = lk_expr_mk_app(rt, fvU, fvV);
+  if (lk_is_likely_unshared(exclApp) != 1u) {
+    return 618ULL;
+  }
+  u64 absUnch = lk_expr_abstract1(rt, pool, exclApp, fvW);
+  if (absUnch != exclApp || ((*(u64 *)exclApp) & 0xFFFFFFFFULL) != 2ULL) {
+    return 619ULL;
+  }
+
+  u64 pApp = arena + 6528ULL;
+  lk_set_non_heap_header(pApp, 32u, LK_EXPR_APP, 2u);
+  lk_ctor_set(pApp, 0u, fvU);
+  lk_ctor_set(pApp, 1u, fvV);
+  lk_ctor_set_uint64(pApp, 16u, lk_expr_data(exclApp));
+  u64 pAbs = lk_expr_abstract1(rt, pool, pApp, fvU);
+  lk_inc(b0);
+  lk_inc(fvV);
+  u64 expPAbs = lk_expr_mk_app(rt, b0, fvV);
+  if (lk_expr_eqv(rt, pool, pApp, exclApp) != 1u ||
+      lk_expr_equal(rt, pool, pAbs, expPAbs) != 1u ||
+      lk_dec(rt, pApp) != 0u) {
+    return 620ULL;
+  }
+
+  (void)lk_dec(rt, expPAbs);
+  (void)lk_dec(rt, pAbs);
+  (void)lk_dec(rt, absUnch);
+  (void)lk_dec(rt, exclApp);
+  (void)lk_dec(rt, fvW);
+  (void)lk_dec(rt, fvV);
+  (void)lk_dec(rt, fvU);
+  (void)lk_dec(rt, instUnch);
+  (void)lk_dec(rt, vsW);
+  (void)lk_dec(rt, psW);
+  (void)lk_dec(rt, normSi);
+  (void)lk_dec(rt, pushed);
+  (void)lk_dec(rt, smUV);
+  (void)lk_dec(rt, siUV);
+  (void)lk_dec(rt, lsv);
+  (void)lk_dec(rt, lv);
+  (void)lk_dec(rt, lu);
+  (void)lk_dec(rt, nW);
+  (void)lk_dec(rt, nV);
+  (void)lk_dec(rt, nU);
+  (void)lk_dec(rt, lamB1);
+  (void)lk_dec(rt, s0);
+  (void)lk_dec(rt, bMax);
+  (void)lk_dec(rt, b5);
+  (void)lk_dec(rt, b1);
+  (void)lk_dec(rt, b0);
+  if (rt->live_objs != 0ULL) {
+    return 621ULL;
+  }
+  lk_rt_destroy(rt);
+  return 0ULL;
+}
+"
+
 private def lk2bTestMod : LeanQbe.T.Module :=
-  { fns := lkCoreFullMod.fns ++ lk2bDrvNameLevel_fns ++ lk2bDrvExpr_fns
+  { fns := lkCoreFullMod.fns ++ lk2bDrvNameLevel_fns ++ lk2bDrvExpr_fns ++ lk2bDrvR100_fns
     externs := []
     exits := [] }
 
@@ -888,6 +1350,27 @@ private def lk2bTestMod : LeanQbe.T.Module :=
 #guard (PrintC.ppTHeader lk2bTestMod).isOk
 #guard (PrintCpp.ppTModule lk2bTestMod).isOk
 
+-- P1-5 structural guard: in all 4 traversals, `lk_is_likely_unshared` is NEVER called between
+-- `lk_expr_update_*` and `lk_rep_cache_insert` (snapshotted BEFORE `lk_inc` in `update_*`).
+#eval show IO Unit from do
+  for fn in [lk_expr_shift_loose_bvars_core, lk_expr_instantiate_core,
+             lk_expr_instantiate_lparams, lk_expr_abstract] do
+    let cSrc ← match PrintC.ppTModule { fns := [fn], externs := [], exits := [] } with
+      | .ok s => pure s | .error e => throw (IO.userError e)
+    let mut afterUpdate : Bool := false
+    let mut updCount : Nat := 0
+    let hasSub (s p : String) : Bool := (s.splitOn p).length > 1
+    for line in cSrc.splitOn "\n" do
+      if hasSub line "lk_expr_update_" then
+        afterUpdate := true
+        updCount := updCount + 1
+      else if hasSub line "lk_rep_cache_insert(" then
+        afterUpdate := false
+      else if hasSub line "lk_is_likely_unshared(" && afterUpdate then
+        throw (IO.userError s!"P1-5 regression: {fn.name} calls unshared check after update")
+    if updCount == 0 then
+      throw (IO.userError s!"P1-5 guard found 0 lk_expr_update_* calls in {fn.name}")
+
 /-! ## 5. 4-Way Differential Parity on `lk2bTestMod` + Live `libleanshared.so` Oracle -/
 
 private def lk2bTestEntryNames : List Sym :=
@@ -895,7 +1378,9 @@ private def lk2bTestEntryNames : List Sym :=
   , "lk2b_test_level"
   , "lk2b_test_expr_all12"
   , "lk2b_test_expr_eq_dag"
-  , "lk2b_test_replace_inst_abs" ]
+  , "lk2b_test_replace_inst_abs"
+  , "lk2b_test_r100_syntax_oom"
+  , "lk2b_test_r100_bvar_level_cache" ]
 
 -- 5.1 `FlatInterp` parity
 #eval show IO Unit from do
@@ -924,6 +1409,7 @@ private def runLk2bFastSuite (fused : Bool) : IO Unit := do
 private def lk2bC0AsanDriver : String :=
   "#include <stdio.h>\n" ++
   "#include <stdint.h>\n" ++
+  "#include <stdlib.h>\n" ++
   "#include <string.h>\n" ++
   "#include \"lk2b_test.h\"\n\n" ++
   "#define CHECK(call) do { \\\n" ++
@@ -933,6 +1419,30 @@ private def lk2bC0AsanDriver : String :=
   "  } \\\n" ++
   "} while (0)\n\n" ++
   "static uint64_t arena_words[32768];\n\n" ++
+  "static uint64_t check_abstract_bvar_overflow(uint64_t base, uint64_t len) {\n" ++
+  "  uint64_t rt = base;\n" ++
+  "  uint64_t pool = base + 1664ULL;\n" ++
+  "  uint64_t pbuf = base + 1728ULL;\n" ++
+  "  lk_rt_init(rt);\n" ++
+  "  if (bi_pool_init(pool, pbuf, 384ULL, 128ULL) != 1ULL) return 701ULL;\n" ++
+  "  if (lk_rt_add_region(rt, base + 8192ULL, len - 8192ULL) == 0ULL) return 702ULL;\n" ++
+  "  uint64_t nX = lk_name_mk_num(rt, lk_name_anon(), lk_box(1ULL));\n" ++
+  "  uint64_t nY = lk_name_mk_num(rt, lk_name_anon(), lk_box(2ULL));\n" ++
+  "  uint64_t fvX = lk_expr_mk_fvar(rt, nX);\n" ++
+  "  uint64_t fvY = lk_expr_mk_fvar(rt, nY);\n" ++
+  "  size_t big_n = (size_t)0x100001ULL;\n" ++
+  "  uint64_t *subst = (uint64_t *)malloc(big_n * sizeof(uint64_t));\n" ++
+  "  if (!subst) return 703ULL;\n" ++
+  "  subst[0] = fvX;\n" ++
+  "  for (size_t i = 1; i < big_n; i++) subst[i] = fvY;\n" ++
+  "  uint64_t res = lk_expr_abstract(rt, pool, fvX, (uint64_t)big_n,\n" ++
+  "                                  (uint64_t)(uintptr_t)subst);\n" ++
+  "  free(subst);\n" ++
+  "  (void)lk_dec(rt, fvY);\n" ++
+  "  (void)lk_dec(rt, fvX);\n" ++
+  "  lk_rt_destroy(rt);\n" ++
+  "  return (res == 0ULL) ? 0ULL : 704ULL;\n" ++
+  "}\n\n" ++
   "int main(void) {\n" ++
   "  uint64_t base = (uint64_t)(uintptr_t)arena_words;\n" ++
   "  uint64_t len = (uint64_t)sizeof(arena_words);\n" ++
@@ -946,6 +1456,12 @@ private def lk2bC0AsanDriver : String :=
   "  CHECK(lk2b_test_expr_eq_dag(base, len));\n" ++
   "  memset(arena_words, 0, sizeof(arena_words));\n" ++
   "  CHECK(lk2b_test_replace_inst_abs(base, len));\n" ++
+  "  memset(arena_words, 0, sizeof(arena_words));\n" ++
+  "  CHECK(lk2b_test_r100_syntax_oom(base, len));\n" ++
+  "  memset(arena_words, 0, sizeof(arena_words));\n" ++
+  "  CHECK(lk2b_test_r100_bvar_level_cache(base, len));\n" ++
+  "  memset(arena_words, 0, sizeof(arena_words));\n" ++
+  "  CHECK(check_abstract_bvar_overflow(base, len));\n" ++
   "  printf(\"LK2B_C0_ASAN_UBSAN_OK\\n\");\n" ++
   "  return 0;\n" ++
   "}\n"
@@ -954,15 +1470,50 @@ private def lk2bC0AsanDriver : String :=
 private def lk2bLiveLeanOracleDriver : String :=
   "#include <stdio.h>\n" ++
   "#include <stdint.h>\n" ++
+  "#include <string.h>\n" ++
   "#include <lean/lean.h>\n" ++
   "#include \"lk2b_test.h\"\n\n" ++
-  "extern void lean_initialize_runtime_module(void);\n" ++
+  "extern void lean_initialize(void);\n" ++
   "extern uint64_t lean_level_mk_data(uint64_t h, lean_object *depth, uint8_t hm, uint8_t hp);\n" ++
   "extern uint64_t lean_expr_mk_data(uint32_t h, lean_object *bvr, uint32_t ad,\n" ++
   "                                  uint8_t fv, uint8_t em, uint8_t lm, uint8_t lp);\n" ++
-  "extern uint64_t lean_expr_mk_app_data(uint64_t f_data, uint64_t a_data);\n\n" ++
+  "extern uint64_t lean_expr_mk_app_data(uint64_t f_data, uint64_t a_data);\n" ++
+  "extern lean_object *lean_name_mk_string(lean_object *pre, lean_object *s);\n" ++
+  "extern lean_object *lean_level_mk_succ(lean_object *u);\n" ++
+  "extern lean_object *lean_level_mk_max(lean_object *u, lean_object *v);\n" ++
+  "extern lean_object *lean_level_mk_imax(lean_object *u, lean_object *v);\n" ++
+  "extern lean_object *lean_level_mk_param(lean_object *n);\n" ++
+  "extern lean_object *l_Lean_Level_normalize(lean_object *u);\n" ++
+  "extern uint8_t l_Lean_Level_isEquiv(lean_object *u, lean_object *v);\n" ++
+  "extern lean_object *lean_expr_mk_bvar(lean_object *idx);\n" ++
+  "extern lean_object *lean_expr_mk_mdata(lean_object *md, lean_object *e);\n" ++
+  "extern uint8_t lean_data_value_beq(lean_object *a, lean_object *b);\n" ++
+  "extern uint8_t lean_expr_eqv(b_lean_obj_arg a, b_lean_obj_arg b);\n" ++
+  "extern uint8_t lean_expr_equal(b_lean_obj_arg a, b_lean_obj_arg b);\n\n" ++
+  "static uint64_t live_arena[32768];\n\n" ++
+  "static lean_object *mk_lean_syn_atom(lean_object *info, const char *s) {\n" ++
+  "  lean_object *a = lean_alloc_ctor(2, 2, 0);\n" ++
+  "  lean_ctor_set(a, 0, info);\n" ++
+  "  lean_ctor_set(a, 1, lean_mk_string(s));\n" ++
+  "  return a;\n" ++
+  "}\n\n" ++
+  "static lean_object *mk_lean_dv_syn(lean_object *syn) {\n" ++
+  "  lean_object *dv = lean_alloc_ctor(5, 1, 0);\n" ++
+  "  lean_ctor_set(dv, 0, syn);\n" ++
+  "  return dv;\n" ++
+  "}\n\n" ++
+  "static lean_object *mk_lean_mdata1(lean_object *key, lean_object *dv, lean_object *body) {\n" ++
+  "  lean_object *pr = lean_alloc_ctor(0, 2, 0);\n" ++
+  "  lean_ctor_set(pr, 0, key);\n" ++
+  "  lean_ctor_set(pr, 1, dv);\n" ++
+  "  lean_object *ls = lean_alloc_ctor(1, 2, 0);\n" ++
+  "  lean_ctor_set(ls, 0, pr);\n" ++
+  "  lean_ctor_set(ls, 1, lean_box(0));\n" ++
+  "  return lean_expr_mk_mdata(ls, body);\n" ++
+  "}\n\n" ++
   "int main(void) {\n" ++
-  "  lean_initialize_runtime_module();\n" ++
+  "  lean_initialize();\n" ++
+  "  lean_io_mark_end_initialization();\n" ++
   "  uint64_t l_exp = lean_level_mk_data(0x123456789ABCDEF0ULL, lean_box(42), 1, 1);\n" ++
   "  uint64_t l_got = lk_level_mk_data(0x123456789ABCDEF0ULL, 42ULL, 1u, 1u);\n" ++
   "  if (l_exp != l_got) { fprintf(stderr, \"DIFF level_mk_data\\n\"); return 1; }\n" ++
@@ -975,11 +1526,83 @@ private def lk2bLiveLeanOracleDriver : String :=
   "  uint64_t da_exp = lean_expr_mk_app_data(d1_exp, d2_exp);\n" ++
   "  uint64_t da_got = lk_expr_mk_app_data(d1_got, d2_got);\n" ++
   "  if (da_exp != da_got) { fprintf(stderr, \"DIFF expr_mk_app_data\\n\"); return 4; }\n" ++
+  "  memset(live_arena, 0, sizeof(live_arena));\n" ++
+  "  uint64_t base = (uint64_t)(uintptr_t)live_arena;\n" ++
+  "  uint64_t rt = base;\n" ++
+  "  uint64_t pool = base + 1664ULL;\n" ++
+  "  uint64_t pbuf = base + 1728ULL;\n" ++
+  "  lk_rt_init(rt);\n" ++
+  "  if (bi_pool_init(pool, pbuf, 384ULL, 128ULL) != 1ULL) return 5;\n" ++
+  "  if (lk_rt_add_region(rt, base + 8192ULL, sizeof(live_arena) - 8192ULL) == 0ULL) return 6;\n" ++
+  "  lean_object *info_syn = lean_alloc_ctor(1, 2, 1);\n" ++
+  "  lean_ctor_set(info_syn, 0, lean_box(0));\n" ++
+  "  lean_ctor_set(info_syn, 1, lean_box(3));\n" ++
+  "  lean_ctor_set_uint8(info_syn, 16, 0);\n" ++
+  "  lean_object *dv1 = mk_lean_dv_syn(mk_lean_syn_atom(lean_box(2), \"foo\"));\n" ++
+  "  lean_object *dv2 = mk_lean_dv_syn(mk_lean_syn_atom(lean_box(2), \"foo\"));\n" ++
+  "  lean_object *dv3 = mk_lean_dv_syn(mk_lean_syn_atom(info_syn, \"foo\"));\n" ++
+  "  lean_object *dv4 = mk_lean_dv_syn(mk_lean_syn_atom(lean_box(2), \"bar\"));\n" ++
+  "  lean_mark_persistent(dv1); lean_mark_persistent(dv2);\n" ++
+  "  lean_mark_persistent(dv3); lean_mark_persistent(dv4);\n" ++
+  "  uint64_t udv1 = (uint64_t)(uintptr_t)dv1, udv2 = (uint64_t)(uintptr_t)dv2;\n" ++
+  "  uint64_t udv3 = (uint64_t)(uintptr_t)dv3, udv4 = (uint64_t)(uintptr_t)dv4;\n" ++
+  "  if (lean_data_value_beq(dv1, dv2) != 1 ||\n" ++
+  "      lk_data_value_eq(rt, pool, udv1, udv2) != 1u ||\n" ++
+  "      lean_data_value_beq(dv1, dv3) != 1 ||\n" ++
+  "      lk_data_value_eq(rt, pool, udv1, udv3) != 1u ||\n" ++
+  "      lean_data_value_beq(dv1, dv4) != 0 ||\n" ++
+  "      lk_data_value_eq(rt, pool, udv1, udv4) != 0u) {\n" ++
+  "    fprintf(stderr, \"DIFF DataValue.ofSyntax\\n\"); return 7;\n" ++
+  "  }\n" ++
+  "  lean_object *k = lean_name_mk_string(lean_box(0), lean_mk_string(\"k\"));\n" ++
+  "  lean_object *b0 = lean_expr_mk_bvar(lean_box(0));\n" ++
+  "  lean_mark_persistent(k); lean_mark_persistent(b0);\n" ++
+  "  lean_object *e1 = mk_lean_mdata1(k, dv1, b0);\n" ++
+  "  lean_object *e2 = mk_lean_mdata1(k, dv2, b0);\n" ++
+  "  lean_object *e3 = mk_lean_mdata1(k, dv3, b0);\n" ++
+  "  lean_object *e4 = mk_lean_mdata1(k, dv4, b0);\n" ++
+  "  lean_mark_persistent(e1); lean_mark_persistent(e2);\n" ++
+  "  lean_mark_persistent(e3); lean_mark_persistent(e4);\n" ++
+  "  if (lean_expr_eqv(e1, e2) != 1 || lean_expr_equal(e1, e2) != 1 ||\n" ++
+  "      lk_expr_eqv(rt, pool, (uint64_t)(uintptr_t)e1, (uint64_t)(uintptr_t)e2) != 1u ||\n" ++
+  "      lk_expr_equal(rt, pool, (uint64_t)(uintptr_t)e1, (uint64_t)(uintptr_t)e2) != 1u ||\n" ++
+  "      lean_expr_eqv(e1, e3) != 1 ||\n" ++
+  "      lk_expr_eqv(rt, pool, (uint64_t)(uintptr_t)e1, (uint64_t)(uintptr_t)e3) != 1u ||\n" ++
+  "      lean_expr_eqv(e1, e4) != 0 ||\n" ++
+  "      lk_expr_eqv(rt, pool, (uint64_t)(uintptr_t)e1, (uint64_t)(uintptr_t)e4) != 0u) {\n" ++
+  "    fprintf(stderr, \"DIFF Expr.mdata ofSyntax\\n\"); return 8;\n" ++
+  "  }\n" ++
+  "  lean_object *nu = lean_name_mk_string(lean_box(0), lean_mk_string(\"u\"));\n" ++
+  "  lean_object *nv = lean_name_mk_string(lean_box(0), lean_mk_string(\"v\"));\n" ++
+  "  lean_object *lu = lean_level_mk_param(nu);\n" ++
+  "  lean_object *lv = lean_level_mk_param(nv);\n" ++
+  "  lean_mark_persistent(lu); lean_mark_persistent(lv);\n" ++
+  "  lean_object *lsv = lean_level_mk_succ(lv);\n" ++
+  "  lean_mark_persistent(lsv);\n" ++
+  "  lean_object *si = lean_level_mk_succ(lean_level_mk_imax(lu, lsv));\n" ++
+  "  lean_object *pushed = lean_level_mk_max(lean_level_mk_succ(lu), lean_level_mk_succ(lsv));\n" ++
+  "  lean_mark_persistent(si); lean_mark_persistent(pushed);\n" ++
+  "  lean_object *lean_norm = l_Lean_Level_normalize(si);\n" ++
+  "  lean_mark_persistent(lean_norm);\n" ++
+  "  uint64_t lk_norm = lk_level_normalize(rt, pool, (uint64_t)(uintptr_t)si);\n" ++
+  "  if (lk_norm == 0ULL ||\n" ++
+  "      lk_level_eq(rt, pool, lk_norm, (uint64_t)(uintptr_t)lean_norm) != 1u ||\n" ++
+  "      l_Lean_Level_isEquiv(si, pushed) != 0 ||\n" ++
+  "      lk_level_is_equivalent(rt, pool, (uint64_t)(uintptr_t)si,\n" ++
+  "                             (uint64_t)(uintptr_t)pushed) != 0u) {\n" ++
+  "    fprintf(stderr, \"DIFF Level.normalize succ(imax)\\n\"); return 9;\n" ++
+  "  }\n" ++
+  "  (void)lk_dec(rt, lk_norm);\n" ++
+  "  lk_rt_destroy(rt);\n" ++
   "  printf(\"LK2B_LIVE_LIBLEANSHARED_OK\\n\");\n" ++
   "  return 0;\n" ++
   "}\n"
 
 #eval show IO Unit from do
+  let sysroot ← resolveLeanSysroot
+  let leanIncDir := (sysroot / "include").toString
+  let leanLibDir := (sysroot / "lib" / "lean").toString
+  let cc ← resolveCc
   let cSrc ← match PrintC.ppTModule lk2bTestMod with
     | .ok s => pure s | .error e => throw (IO.userError e)
   let hSrc ← match PrintC.ppTHeader lk2bTestMod with
@@ -993,7 +1616,7 @@ private def lk2bLiveLeanOracleDriver : String :=
     IO.FS.writeFile (dir / "driver.c") lk2bC0AsanDriver
     IO.FS.writeFile (dir / "live_oracle.c") lk2bLiveLeanOracleDriver
     let bin := dir / "lk2b_c0_asan"
-    let _ ← runCmdChecked "/usr/bin/gcc"
+    let _ ← runCmdChecked cc
       #[ "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror"
        , "-fsanitize=address,undefined", "-fno-sanitize-recover=all"
        , "-I", dir.toString, "-I", "LeanQbe/T/Runtime"
@@ -1003,7 +1626,7 @@ private def lk2bLiveLeanOracleDriver : String :=
     if !out.trimAscii.toString.endsWith "LK2B_C0_ASAN_UBSAN_OK" then
       throw (IO.userError s!"unexpected C0 ASan/UBSan output: {out}")
     let liveBin := dir / "lk2b_live_oracle"
-    let _ ← runCmdChecked "/usr/bin/gcc"
+    let _ ← runCmdChecked cc
       #[ "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror"
        , "-I", dir.toString, "-I", "LeanQbe/T/Runtime", "-I", leanIncDir
        , (dir / "lk2b_test.c").toString, (dir / "live_oracle.c").toString
@@ -1087,6 +1710,13 @@ private def lk2bCppMod : LeanQbe.T.Module :=
 #assert_std3 lkInstantiateMod_checkAcyclic
 #assert_std3 lkCoreFullMod_checkAcyclic
 #assert_std3 lkCoreCertMod_moduleOk
+#assert_std3 lk_name_mk_str_sound
+#assert_std3 lk_int_eq_sound
+#assert_std3 lk_substring_raw_eq_sound
+#assert_std3 lk_expr_mk_let_sound
+#assert_std3 lk_expr_mk_lit_sound
+#assert_std3 lk_expr_update_app_sound
+#assert_std3 lk_expr_update_let_sound
 #assert_std3 lk_rep_cache_lookup_twoZone_cert
 #assert_std3 nv_lk_expr_and_level_data
 #assert_std3 nv_lk_expr_accessors_and_rep_cache

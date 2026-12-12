@@ -206,7 +206,7 @@ inductive LkObjPayload where
   | .mpz mpAlloc mpSize mpD limbs limbCap =>
     hdr.tag.toNat = lkTagMpz ∧ 24 ≤ cap ∧ cap ≤ 2 ^ 64 ∧
       (mpD = 0#64 → limbs = [] ∧ limbCap = 0) ∧
-      (mpD ≠ 0#64 → mpSize.toNat = limbs.length ∧ limbs.length ≤ mpAlloc.toNat ∧
+      (mpD ≠ 0#64 → mpSize.toInt.natAbs = limbs.length ∧ limbs.length ≤ mpAlloc.toNat ∧
         limbs.length * 8 ≤ limbCap ∧ limbCap ≤ 2 ^ 64)
   | .thunk _ _ => hdr.tag.toNat = lkTagThunk ∧ 24 ≤ cap ∧ cap ≤ 2 ^ 64
   | .task _ _ => hdr.tag.toNat = lkTagTask ∧ 24 ≤ cap ∧ cap ≤ 2 ^ 64
@@ -226,10 +226,14 @@ structure LkHeapObj where
 structure LkPersistObj where
   hdr      : LeanObjHdr
   payBytes : List UInt8
+  mpzLimbs : Option (BitVec 64 × List (BitVec 64)) := none
   deriving DecidableEq, Repr
 
 @[expose] def LkPersistObj.atPtr (p : BitVec 64) (o : LkPersistObj) : Mem 64 → Prop :=
-  LeanObjHdr.bytesRep.atPtr p o.hdr ⋆ bytes (p + 8#64) o.payBytes
+  LeanObjHdr.bytesRep.atPtr p o.hdr ⋆ bytes (p + 8#64) o.payBytes ⋆
+    match o.mpzLimbs with
+    | none => emp
+    | some (mpD, limbs) => array64 mpD limbs
 
 abbrev LkHeapMap : Type := BitVec 64 → Option LkHeapObj
 abbrev LkPersistMap : Type := BitVec 64 → Option LkPersistObj
@@ -396,6 +400,45 @@ abbrev LkPersistMap : Type := BitVec 64 → Option LkPersistObj
       (cell64 (o + 8#64 + off.setWidth 64) old ⋆ R) m ∧
       ∀ m', (cell64 (o + 8#64 + off.setWidth 64) v ⋆ R) m' → Q () m'
 
+@[expose] def lkDecNonFreeSpec : Spec [i64, i64] [i32] :=
+  fun (_rt, o, ()) m Q _ =>
+    if o = 0#64 ∨ isTaggedScalar o = true then Q (0#32, ()) m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        hdr.rc ≠ 1#32 ∧
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        ∀ m', (LeanObjHdr.bytesRep.atPtr o (lkDecRc1 hdr) ⋆ R) m' → Q (0#32, ()) m'
+
+@[expose] def lkStringSizeSpec : Spec [i64] [i64] :=
+  fun (o, ()) m Q _ =>
+    ∃ (sz : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 (o + 8#64) sz ⋆ R) m ∧ Q (sz, ()) m
+
+@[expose] def lkStringByteAtSpec : Spec [i64, i64] [i32] :=
+  fun (o, i, ()) m Q _ =>
+    ∃ (b : BitVec 8) (R : Mem 64 → Prop),
+      (cell (t := i8) (o + 32#64 + i) b ⋆ R) m ∧ Q (b.setWidth 32, ()) m
+
+/-- Read-only view of an `Expr`/`Level` heap or persistent node's header and cached 64-bit `Data`
+word inside memory `m` without separating it from the rest of the heap (allowing shared
+subexpressions such as `App(x, x)` or `Lam(_, x, x)`). -/
+@[expose] def lkExprObjDataAt (p : BitVec 64) (hdr : LeanObjHdr) (d : BitVec 64)
+    (m : Mem 64) : Prop :=
+  ∃ F : Mem 64 → Prop,
+    (LeanObjHdr.bytesRep.atPtr p hdr ⋆
+     cell64 (p + 8#64 + (hdr.other.setWidth 64 <<< 3)) d ⋆ F) m
+
+/-- Read-only view of a `Name`'s cached 64-bit hash inside memory `m` (without separating it). -/
+@[expose] def lkNameHashAt (n : BitVec 64) (h : BitVec 64) (m : Mem 64) : Prop :=
+  if isTaggedScalar n = true then h = 1723#64
+  else ∃ F : Mem 64 → Prop, (cell64 (n + 24#64) h ⋆ F) m
+
+/-- Read-only view of a `Level`'s 64-bit `Level.Data` word inside memory `m` (without separating
+it). -/
+@[expose] def lkLevelDataAt (u : BitVec 64) (d : BitVec 64) (m : Mem 64) : Prop :=
+  if isTaggedScalar u = true then d = 2221#64
+  else ∃ hdr : LeanObjHdr, lkExprObjDataAt u hdr d m
+
 /-! ## 1. Exact Upstream Lean `4.37.0` Hashing & Bit-Packing -/
 
 @[expose] def lkMixHash (h k : BitVec 64) : BitVec 64 :=
@@ -460,7 +503,8 @@ abbrev LkPersistMap : Type := BitVec 64 → Option LkPersistObj
   let h32 : BitVec 64 := h &&& 0xFFFFFFFF#64
   let hm : BitVec 64 := if hasMVar then (1#64 <<< 32) else 0#64
   let hp : BitVec 64 := if hasParam then (1#64 <<< 33) else 0#64
-  let dp : BitVec 64 := (BitVec.ofNat 64 depth &&& 0xFFFFFF#64) <<< 40
+  let d : Nat := if depth > lkLevelMaxDepth then lkLevelMaxDepth else depth
+  let dp : BitVec 64 := BitVec.ofNat 64 d <<< 40
   h32 ||| hm ||| hp ||| dp
 
 @[expose] def lkExprFlagsWord (hasFVar hasExprMVar hasLevelMVar hasLevelParam : Bool) : BitVec 32 :=
@@ -472,10 +516,11 @@ abbrev LkPersistMap : Type := BitVec 64 → Option LkPersistObj
 @[expose] def lkExprMkDataFlags (h : BitVec 32) (bvr : Nat) (approxDepth : Nat)
     (flags : BitVec 32) : BitVec 64 :=
   let d : Nat := if approxDepth > lkExprMaxDepth then lkExprMaxDepth else approxDepth
+  let b : Nat := if bvr > lkExprMaxBvr then lkExprMaxBvr else bvr
   let w0 : BitVec 64 := h.setWidth 64
   let w1 : BitVec 64 := (BitVec.ofNat 64 d) <<< 32
   let w2 : BitVec 64 := ((flags &&& 15#32).setWidth 64) <<< 40
-  let w3 : BitVec 64 := (BitVec.ofNat 64 bvr &&& 0xFFFFF#64) <<< 44
+  let w3 : BitVec 64 := (BitVec.ofNat 64 b) <<< 44
   w0 ||| w1 ||| w2 ||| w3
 
 @[expose] def lkExprMkData (h : BitVec 32) (bvr : Nat) (approxDepth : Nat)
@@ -750,16 +795,124 @@ inductive LkBinderInfo where
   | .strictImplicit => 2#8
   | .instImplicit => 3#8
 
+structure LkSubstringRaw where
+  str      : List UInt8
+  startPos : Nat
+  stopPos  : Nat
+  deriving DecidableEq, Repr
+
+@[expose] def lkSubstringRepairPos (bs : List UInt8) (pos : Nat) : Nat :=
+  if pos < bs.length then
+    if ((bs.getD pos 0) &&& 0xC0) != 0x80 then pos else bs.length
+  else bs.length
+
+@[expose] def LkSubstringRaw.slice (ss : LkSubstringRaw) : List UInt8 :=
+  let b := lkSubstringRepairPos ss.str ss.startPos
+  let e := lkSubstringRepairPos ss.str ss.stopPos
+  (ss.str.drop b).take (e - b)
+
+@[expose] def LkSubstringRaw.beq (a b : LkSubstringRaw) : Bool :=
+  a.slice == b.slice
+
+inductive LkSourceInfo where
+  | original (leading : LkSubstringRaw) (pos : Nat) (trailing : LkSubstringRaw) (endPos : Nat)
+  | synthetic (pos endPos : Nat) (canonical : Bool)
+  | none
+  deriving DecidableEq, Repr
+
+inductive LkSyntaxPreresolved where
+  | namespace (ns : LkName)
+  | decl (name : LkName) (fields : List (List UInt8))
+  deriving DecidableEq, Repr
+
+inductive LkSyntax where
+  | missing
+  | node (info : LkSourceInfo) (kind : LkName) (args : List LkSyntax)
+  | atom (info : LkSourceInfo) (val : List UInt8)
+  | ident (info : LkSourceInfo) (rawVal : LkSubstringRaw) (val : LkName)
+      (preresolved : List LkSyntaxPreresolved)
+  deriving Repr
+
+mutual
+@[expose] def LkSyntax.decEq : (a b : LkSyntax) → Decidable (a = b)
+  | .missing, .missing => isTrue rfl
+  | .node i1 k1 a1, .node i2 k2 a2 =>
+    match _root_.decEq i1 i2, _root_.decEq k1 k2, LkSyntax.decEqList a1 a2 with
+    | isTrue hi, isTrue hk, isTrue ha => isTrue (by subst hi; subst hk; subst ha; rfl)
+    | isFalse h, _, _ => isFalse (fun he => h (by injection he))
+    | _, isFalse h, _ => isFalse (fun he => h (by injection he))
+    | _, _, isFalse h => isFalse (fun he => h (by injection he))
+  | .atom i1 v1, .atom i2 v2 =>
+    match _root_.decEq i1 i2, _root_.decEq v1 v2 with
+    | isTrue hi, isTrue hv => isTrue (by subst hi; subst hv; rfl)
+    | isFalse h, _ => isFalse (fun he => h (by injection he))
+    | _, isFalse h => isFalse (fun he => h (by injection he))
+  | .ident i1 r1 v1 p1, .ident i2 r2 v2 p2 =>
+    match _root_.decEq i1 i2, _root_.decEq r1 r2, _root_.decEq v1 v2, _root_.decEq p1 p2 with
+    | isTrue hi, isTrue hr, isTrue hv, isTrue hp =>
+      isTrue (by subst hi; subst hr; subst hv; subst hp; rfl)
+    | isFalse h, _, _, _ => isFalse (fun he => h (by injection he))
+    | _, isFalse h, _, _ => isFalse (fun he => h (by injection he))
+    | _, _, isFalse h, _ => isFalse (fun he => h (by injection he))
+    | _, _, _, isFalse h => isFalse (fun he => h (by injection he))
+  | .missing, .node _ _ _ | .missing, .atom _ _ | .missing, .ident _ _ _ _
+  | .node _ _ _, .missing | .node _ _ _, .atom _ _ | .node _ _ _, .ident _ _ _ _
+  | .atom _ _, .missing | .atom _ _, .node _ _ _ | .atom _ _, .ident _ _ _ _
+  | .ident _ _ _ _, .missing | .ident _ _ _ _, .node _ _ _ | .ident _ _ _ _, .atom _ _ =>
+    isFalse (fun h => by cases h)
+
+@[expose] def LkSyntax.decEqList : (a b : List LkSyntax) → Decidable (a = b)
+  | [], [] => isTrue rfl
+  | x :: xs, y :: ys =>
+    match LkSyntax.decEq x y, LkSyntax.decEqList xs ys with
+    | isTrue h1, isTrue h2 => isTrue (by subst h1; subst h2; rfl)
+    | isFalse h, _ => isFalse (fun he => h (by injection he))
+    | _, isFalse h => isFalse (fun he => h (by injection he))
+  | [], _ :: _ | _ :: _, [] => isFalse (fun h => by cases h)
+end
+
+instance : DecidableEq LkSyntax := LkSyntax.decEq
+
+mutual
+/-- Upstream-faithful structural `Syntax.structEq` (compares modulo `SourceInfo` and compares
+`Substring.Raw` by repaired byte slice, matching `Init/Meta/Defs.lean:520` and `lk_syntax_eq`). -/
+@[expose] def LkSyntax.beq : LkSyntax → LkSyntax → Bool
+  | .missing, .missing => true
+  | .node _ k1 as1, .node _ k2 as2 => k1 == k2 && LkSyntax.beqList as1 as2
+  | .atom _ v1, .atom _ v2 => v1 == v2
+  | .ident _ r1 v1 p1, .ident _ r2 v2 p2 => r1.beq r2 && v1 == v2 && p1 == p2
+  | _, _ => false
+
+@[expose] def LkSyntax.beqList : List LkSyntax → List LkSyntax → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => x.beq y && LkSyntax.beqList xs ys
+  | _, _ => false
+end
+
 inductive LkDataValue where
   | ofString (s : List UInt8)
   | ofBool (b : Bool)
   | ofName (n : LkName)
   | ofNat (n : Nat)
   | ofInt (i : Int)
-  | ofSyntax (raw : BitVec 64)
+  | ofSyntax (s : LkSyntax)
   deriving DecidableEq, Repr
 
+@[expose] def LkDataValue.beq : LkDataValue → LkDataValue → Bool
+  | .ofString s1, .ofString s2 => s1 == s2
+  | .ofBool b1, .ofBool b2 => b1 == b2
+  | .ofName n1, .ofName n2 => n1 == n2
+  | .ofNat n1, .ofNat n2 => n1 == n2
+  | .ofInt i1, .ofInt i2 => i1 == i2
+  | .ofSyntax s1, .ofSyntax s2 => s1.beq s2
+  | _, _ => false
+
 abbrev LkMData : Type := List (LkName × LkDataValue)
+
+@[expose] def lkMDataBeq : LkMData → LkMData → Bool
+  | [], [] => true
+  | (k1, v1) :: xs, (k2, v2) :: ys => k1 == k2 && v1.beq v2 && lkMDataBeq xs ys
+  | _, _ => false
 
 /-- Pure inductive model of all **12** upstream Lean `4.37.0` `Expr` constructors. -/
 inductive LkExpr where
@@ -964,7 +1117,7 @@ and `lk_level_mk_*` (matching live Lean `4.37.0` `lean_expr_mk_data` / `lean_lev
     nd1 == nd2 && (!compareBI || n1 == n2) &&
       t1.eqWith compareBI t2 && v1.eqWith compareBI v2 && b1.eqWith compareBI b2
   | .lit l1, .lit l2 => l1 == l2
-  | .mdata m1 e1, .mdata m2 e2 => m1 == m2 && e1.eqWith compareBI e2
+  | .mdata m1 e1, .mdata m2 e2 => lkMDataBeq m1 m2 && e1.eqWith compareBI e2
   | .proj s1 i1 e1, .proj s2 i2 e2 => s1 == s2 && i1 == i2 && e1.eqWith compareBI e2
   | _, _ => false
 
@@ -1120,19 +1273,63 @@ persistent `.olean` `H_persist` (`LkTwoZoneInv = H_heap ∪ H_persist`). -/
         bs ++ [0] ++ pad))
 
 /-- Uniform two-zone realization of a `Nat` (`≤ 2^63 - 1` scalar or `LkMpz` in `H_heap` or
-`H_persist`). -/
+`H_persist`, matching the exact `mp_alloc ++ mp_size ++ mp_d` pointer layout of `LkMpz`). -/
 @[expose] def LkNatTwoZone (H : LkHeapMap) (P : LkPersistMap) (p : BitVec 64) (n : Nat) : Prop :=
   LkNatDenotes H p n ∨
   (lkMaxSmallNat < n ∧ p ≠ 0#64 ∧ isTaggedScalar p = false ∧
     ∃ po : LkPersistObj, P p = some po ∧ po.hdr.tag.toNat = lkTagMpz ∧
-    ∃ (mpAlloc mpSize : BitVec 32) (limbs : List (BitVec 64)) (pad : List UInt8),
-      0 < limbs.length ∧ limbs.length < 2 ^ 32 ∧
+    ∃ (mpAlloc mpSize : BitVec 32) (mpD : BitVec 64)
+      (limbs : List (BitVec 64)) (pad : List UInt8),
+      mpD ≠ 0#64 ∧ 0 < limbs.length ∧ limbs.length < 2 ^ 31 ∧
       mpSize = BitVec.ofNat 32 limbs.length ∧
       limbs[limbs.length - 1]! ≠ 0#64 ∧
       limbsVal limbs = n ∧
+      po.mpzLimbs = some (mpD, limbs) ∧
       po.payBytes =
         scalarToBytes i32 mpAlloc ++ scalarToBytes i32 mpSize ++
-        limbs.flatMap (scalarToBytes i64) ++ pad)
+        scalarToBytes i64 mpD ++ pad)
+
+@[expose] def lkMinSmallInt : Int := -(2 ^ 31 : Int)
+@[expose] def lkMaxSmallInt : Int := (2 ^ 31 : Int) - 1
+
+@[expose] def lkMpzIntSize (z : Int) (len : Nat) : BitVec 32 :=
+  if z < 0 then BitVec.ofInt 32 (-(len : Int)) else BitVec.ofNat 32 len
+
+/-- Uniform two-zone realization of a Lean `Int` (`[-2^31, 2^31-1]` tagged scalar or signed
+`LkMpz` in `H_heap` or `H_persist`, matching upstream `lean.h` LP64 `Int` ABI). -/
+@[expose] def LkIntTwoZone (H : LkHeapMap) (P : LkPersistMap) (p : BitVec 64) (z : Int) : Prop :=
+  (lkMinSmallInt ≤ z ∧ z ≤ lkMaxSmallInt ∧ p = lkBox ((BitVec.ofInt 32 z).setWidth 64)) ∨
+  ((z < lkMinSmallInt ∨ lkMaxSmallInt < z) ∧ p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+    ((∃ (e : LkHeapObj) (mpAlloc mpSize : BitVec 32) (mpD : BitVec 64)
+        (limbs : List (BitVec 64)) (limbCap : Nat),
+        H p = some e ∧ e.hdr.tag.toNat = lkTagMpz ∧
+        e.pay = .mpz mpAlloc mpSize mpD limbs limbCap ∧ mpD ≠ 0#64 ∧
+        0 < limbs.length ∧ limbs.length < 2 ^ 31 ∧
+        mpSize = lkMpzIntSize z limbs.length ∧
+        limbs[limbs.length - 1]! ≠ 0#64 ∧ limbsVal limbs = z.natAbs) ∨
+     (∃ (po : LkPersistObj) (mpAlloc mpSize : BitVec 32) (mpD : BitVec 64)
+        (limbs : List (BitVec 64)) (pad : List UInt8),
+        P p = some po ∧ po.hdr.tag.toNat = lkTagMpz ∧ mpD ≠ 0#64 ∧
+        0 < limbs.length ∧ limbs.length < 2 ^ 31 ∧
+        mpSize = lkMpzIntSize z limbs.length ∧
+        limbs[limbs.length - 1]! ≠ 0#64 ∧ limbsVal limbs = z.natAbs ∧
+        po.mpzLimbs = some (mpD, limbs) ∧
+        po.payBytes =
+          scalarToBytes i32 mpAlloc ++ scalarToBytes i32 mpSize ++
+          scalarToBytes i64 mpD ++ pad)))
+
+/-- Uniform two-zone realization of an `LkArray` header + pointer slice (`m_tag = 246`). -/
+@[expose] def LkArrayPtrs (H : LkHeapMap) (P : LkPersistMap)
+    (elems : List (BitVec 64)) (p : BitVec 64) : Prop :=
+  p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+  ((∃ e arrCap, H p = some e ∧ e.hdr.tag.toNat = lkTagArray ∧
+      e.pay = .array arrCap elems) ∨
+   (∃ po arrCap pad, P p = some po ∧ po.hdr.tag.toNat = lkTagArray ∧
+      elems.length < 2 ^ 64 ∧
+      po.payBytes =
+        scalarToBytes i64 (BitVec.ofNat 64 elems.length) ++
+        scalarToBytes i64 (BitVec.ofNat 64 arrCap) ++
+        elems.flatMap (scalarToBytes i64) ++ pad))
 
 /-- Two-zone realization of `LkName` (`box(0)` anon, `ctor(1, 2, 8)` str, `ctor(2, 2, 8)` num). -/
 @[expose] def LkName.Realizes (H : LkHeapMap) (P : LkPersistMap) : LkName → BitVec 64 → Prop
@@ -1181,15 +1378,76 @@ persistent `.olean` `H_persist` (`LkTwoZoneInv = H_heap ∪ H_persist`). -/
   | .natVal n, p => ∃ np : BitVec 64, LkTwoZoneCtor H P p 0 [np] [] ∧ LkNatTwoZone H P np n
   | .strVal s, p => ∃ sp : BitVec 64, LkTwoZoneCtor H P p 1 [sp] [] ∧ LkStringRealizes H P sp s
 
-/-- Two-zone realization of `LkDataValue` (`KVMap` entries). -/
+/-- Two-zone realization of `LkSubstringRaw` (`ctor(0, 3, 0)`). -/
+@[expose] def LkSubstringRaw.Realizes (H : LkHeapMap) (P : LkPersistMap) :
+    LkSubstringRaw → BitVec 64 → Prop
+  | ⟨s, b, e⟩, p =>
+    ∃ sp bp ep : BitVec 64,
+      LkTwoZoneCtor H P p 0 [sp, bp, ep] [] ∧
+      LkStringRealizes H P sp s ∧ LkNatTwoZone H P bp b ∧ LkNatTwoZone H P ep e
+
+/-- Two-zone realization of `LkSourceInfo` (`original = ctor(0,4,0)`, `synthetic = ctor(1,2,1)`,
+`none = box(2) = 5#64`). -/
+@[expose] def LkSourceInfo.Realizes (H : LkHeapMap) (P : LkPersistMap) :
+    LkSourceInfo → BitVec 64 → Prop
+  | .original lead pos trail endPos, p =>
+    ∃ lp pp tp ep : BitVec 64,
+      LkTwoZoneCtor H P p 0 [lp, pp, tp, ep] [] ∧
+      lead.Realizes H P lp ∧ LkNatTwoZone H P pp pos ∧
+      trail.Realizes H P tp ∧ LkNatTwoZone H P ep endPos
+  | .synthetic pos endPos canonical, p =>
+    ∃ pp ep : BitVec 64,
+      LkTwoZoneCtor H P p 1 [pp, ep] [if canonical then 1 else 0] ∧
+      LkNatTwoZone H P pp pos ∧ LkNatTwoZone H P ep endPos
+  | .none, p => p = 5#64
+
+/-- Two-zone realization of `LkSyntaxPreresolved`. -/
+@[expose] def LkSyntaxPreresolved.Realizes (H : LkHeapMap) (P : LkPersistMap) :
+    LkSyntaxPreresolved → BitVec 64 → Prop
+  | .namespace ns, p =>
+    ∃ np : BitVec 64, LkTwoZoneCtor H P p 0 [np] [] ∧ ns.Realizes H P np
+  | .decl nm flds, p =>
+    ∃ np fp : BitVec 64,
+      LkTwoZoneCtor H P p 1 [np, fp] [] ∧ nm.Realizes H P np ∧
+      LkListRealizes H P (fun bs q => LkStringRealizes H P q bs) flds fp
+
+mutual
+/-- Two-zone realization of `LkSyntax` (`missing = box(0)`, `node = ctor(1,3,0)`,
+`atom = ctor(2,2,0)`, `ident = ctor(3,4,0)`). -/
+@[expose] def LkSyntax.Realizes (H : LkHeapMap) (P : LkPersistMap) :
+    LkSyntax → BitVec 64 → Prop
+  | .missing, p => p = 1#64
+  | .node info kind args, p =>
+    ∃ ip kp ap elems,
+      LkTwoZoneCtor H P p 1 [ip, kp, ap] [] ∧
+      info.Realizes H P ip ∧ kind.Realizes H P kp ∧
+      LkArrayPtrs H P elems ap ∧ LkSyntax.RealizesList H P args elems
+  | .atom info val, p =>
+    ∃ ip vp,
+      LkTwoZoneCtor H P p 2 [ip, vp] [] ∧
+      info.Realizes H P ip ∧ LkStringRealizes H P vp val
+  | .ident info rawVal val preres, p =>
+    ∃ ip rp vp pp,
+      LkTwoZoneCtor H P p 3 [ip, rp, vp, pp] [] ∧
+      info.Realizes H P ip ∧ rawVal.Realizes H P rp ∧ val.Realizes H P vp ∧
+      LkListRealizes H P (LkSyntaxPreresolved.Realizes H P) preres pp
+
+@[expose] def LkSyntax.RealizesList (H : LkHeapMap) (P : LkPersistMap) :
+    List LkSyntax → List (BitVec 64) → Prop
+  | [], [] => True
+  | s :: ss, p :: ps => s.Realizes H P p ∧ LkSyntax.RealizesList H P ss ps
+  | _, _ => False
+end
+
+/-- Two-zone realization of `LkDataValue` (`KVMap` entries, covering full `Int` and `Syntax`). -/
 @[expose] def LkDataValue.Realizes (H : LkHeapMap) (P : LkPersistMap) :
     LkDataValue → BitVec 64 → Prop
   | .ofString s, p => ∃ sp, LkTwoZoneCtor H P p 0 [sp] [] ∧ LkStringRealizes H P sp s
   | .ofBool b, p => LkTwoZoneCtor H P p 1 [] [if b then 1 else 0]
   | .ofName n, p => ∃ np, LkTwoZoneCtor H P p 2 [np] [] ∧ n.Realizes H P np
   | .ofNat n, p => ∃ np, LkTwoZoneCtor H P p 3 [np] [] ∧ LkNatTwoZone H P np n
-  | .ofInt _, p => ∃ ip, LkTwoZoneCtor H P p 4 [ip] []
-  | .ofSyntax raw, p => LkTwoZoneCtor H P p 5 [raw] []
+  | .ofInt z, p => ∃ ip, LkTwoZoneCtor H P p 4 [ip] [] ∧ LkIntTwoZone H P ip z
+  | .ofSyntax s, p => ∃ sp, LkTwoZoneCtor H P p 5 [sp] [] ∧ s.Realizes H P sp
 
 @[expose] def LkMDataEntryRealizes (H : LkHeapMap) (P : LkPersistMap) :
     (LkName × LkDataValue) → BitVec 64 → Prop
@@ -1518,46 +1776,56 @@ pointer pair `(a, b)` denotes structurally equal expressions under `(H, P)`! -/
         Q (lkRepProbeLookup slots mask.toNat key off
             ((lkRepHash key off &&& mask).toNat) slots.length, ()) m
 
-/-- `lk_expr_mk_bvar(rt, idx)` WP contract (rejects non-scalar or `idx ≥ 0xFFFFF`, constructs exact
-`LkCtor(0, 1, 8)` with cached `Expr.Data`). -/
+/-- `lk_expr_mk_bvar(rt, idx)` WP contract (handles non-scalar `idx` via `lk_dec`, rejects
+`idx ≥ 0xFFFFF`, handles OOM, and constructs exact `LkCtor(0, 1, 8)` with cached `Expr.Data`). -/
 @[expose] def lkExprMkBVarSpec : Spec [i64, i64] [i64] :=
   fun (rt, idx, ()) m Q _ =>
-    isTaggedScalar idx = true ∧
-    let iv := (lkUnbox idx).toNat
-    if lkExprMaxBvr ≤ iv then
-      Q (0#64, ()) m
+    if isTaggedScalar idx = false then
+      lkDecNonFreeSpec (rt, idx, ()) m
+        (fun _ m1 => Q (0#64, ()) m1)
+        (fun _ _ _ _ => False)
     else
-      ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (R : Mem 64 → Prop),
-        (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
-        ∀ p m',
-          ((p = 0#64 ∧
-            MultiMayOom regs 24 ∧
-            (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m') ∨
-           (∃ (regs' : List RegionEntry) (cap : Nat),
-              SameRegionsGeom regs regs' ∧
-              p ≠ 0#64 ∧ p.toNat % 16 = 0 ∧ isTaggedScalar p = false ∧
-              24 ≤ cap ∧ cap = allocCap 24 ∧ live p = none ∧
-              (MultiHeapInv rt regs' (live.insert p cap) ⋆
-               lkRtMetaMem rt { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat } ⋆
-               LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 1 8) ⋆
-               cell64 (p + 8#64) idx ⋆
-               cell64 (p + 16#64) (LkExpr.bvar iv).data ⋆
-               region (p + 24#64) (cap - 24) ⋆ R) m')) →
-          Q (p, ()) m'
+      let iv := (lkUnbox idx).toNat
+      if lkExprMaxBvr ≤ iv then
+        Q (0#64, ()) m
+      else
+        ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (R : Mem 64 → Prop),
+          (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
+          ∀ p m',
+            ((p = 0#64 ∧
+              MultiMayOom regs 24 ∧
+              (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m') ∨
+             (∃ (regs' : List RegionEntry) (cap : Nat),
+                SameRegionsGeom regs regs' ∧
+                p ≠ 0#64 ∧ p.toNat % 16 = 0 ∧ isTaggedScalar p = false ∧
+                24 ≤ cap ∧ cap = allocCap 24 ∧ live p = none ∧
+                (MultiHeapInv rt regs' (live.insert p cap) ⋆
+                 lkRtMetaMem rt { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat } ⋆
+                 LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 0 1 8) ⋆
+                 cell64 (p + 8#64) idx ⋆
+                 cell64 (p + 16#64) (LkExpr.bvar iv).data ⋆
+                 region (p + 24#64) (cap - 24) ⋆ R) m')) →
+            Q (p, ()) m'
 
-/-- `lk_expr_mk_app(rt, fn, arg)` WP contract (exact `LkCtor(5, 2, 8)` with `lkExprMkAppData`
-cached at `+24`, matching `(LkExpr.app f a).data`!). -/
+/-- `lk_expr_mk_app(rt, fn, arg)` WP contract allowing shared `fn = arg` (`App(x, x)`) AND
+covering BOTH OOM (`lk_dec(rt, fn); lk_dec(rt, arg); return 0`) AND success (`LkCtor(5, 2, 8)`
+with `lkExprMkAppData` cached at `+24`, matching `(LkExpr.app f a).data`). -/
 @[expose] def lkExprMkAppSpec : Spec [i64, i64, i64] [i64] :=
   fun (rt, fn, arg, ()) m Q _ =>
     ∃ (fHdr aHdr : LeanObjHdr) (fData aData : BitVec 64)
       (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (R : Mem 64 → Prop),
-      ¬ MultiMayOom regs 32 ∧
-      (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆
-       LeanObjHdr.bytesRep.atPtr fn fHdr ⋆
-       cell64 (fn + 8#64 + (fHdr.other.setWidth 64 <<< 3)) fData ⋆
-       LeanObjHdr.bytesRep.atPtr arg aHdr ⋆
-       cell64 (arg + 8#64 + (aHdr.other.setWidth 64 <<< 3)) aData ⋆ R) m ∧
-      ∀ p m',
+      lkExprObjDataAt fn fHdr fData m ∧
+      lkExprObjDataAt arg aHdr aData m ∧
+      (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
+      (∀ m1, MultiMayOom regs 32 →
+        (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m1 →
+        lkDecNonFreeSpec (rt, fn, ()) m1
+          (fun _ m2 =>
+            lkDecNonFreeSpec (rt, arg, ()) m2
+              (fun _ m3 => Q (0#64, ()) m3)
+              (fun _ _ _ _ => False))
+          (fun _ _ _ _ => False)) ∧
+      (∀ p m',
         (∃ (regs' : List RegionEntry) (cap : Nat),
           SameRegionsGeom regs regs' ∧
           p ≠ 0#64 ∧ p.toNat % 16 = 0 ∧ isTaggedScalar p = false ∧
@@ -1568,12 +1836,8 @@ cached at `+24`, matching `(LkExpr.app f a).data`!). -/
            cell64 (p + 8#64) fn ⋆
            cell64 (p + 16#64) arg ⋆
            cell64 (p + 24#64) (lkExprMkAppData fData aData) ⋆
-           region (p + 32#64) (cap - 32) ⋆
-           LeanObjHdr.bytesRep.atPtr fn fHdr ⋆
-           cell64 (fn + 8#64 + (fHdr.other.setWidth 64 <<< 3)) fData ⋆
-           LeanObjHdr.bytesRep.atPtr arg aHdr ⋆
-           cell64 (arg + 8#64 + (aHdr.other.setWidth 64 <<< 3)) aData ⋆ R) m') →
-        Q (p, ()) m'
+           region (p + 32#64) (cap - 32) ⋆ R) m') →
+        Q (p, ()) m')
 
 end
 

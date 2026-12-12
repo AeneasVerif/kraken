@@ -143,10 +143,11 @@ extern u32 lk_level_has_param(u64 u);
 
 u64 lk_expr_mk_data(u32 h, u64 bvr, u32 approx_depth, u32 flags) {
   u32 d = (approx_depth > LK_EXPR_MAX_DEPTH) ? LK_EXPR_MAX_DEPTH : approx_depth;
+  u64 b = (bvr > LK_EXPR_MAX_BVR) ? LK_EXPR_MAX_BVR : bvr;
   u64 w = (u64)h;
   w = w | (((u64)d) << 32ULL);
   w = w | (((u64)(flags & 15u)) << 40ULL);
-  w = w | ((bvr & LK_EXPR_MAX_BVR) << 44ULL);
+  w = w | (b << 44ULL);
   return w;
 }
 

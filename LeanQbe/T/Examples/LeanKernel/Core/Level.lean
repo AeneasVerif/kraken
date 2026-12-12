@@ -137,7 +137,8 @@ u64 lk_level_mk_data(u64 h, u64 depth, u32 has_mvar, u32 has_param) {
   u64 h32 = h & 0xFFFFFFFFULL;
   u64 hm = ((u64)(has_mvar & 1u)) << 32ULL;
   u64 hp = ((u64)(has_param & 1u)) << 33ULL;
-  u64 dp = (depth & LK_LEVEL_MAX_DEPTH) << 40ULL;
+  u64 d = (depth > LK_LEVEL_MAX_DEPTH) ? LK_LEVEL_MAX_DEPTH : depth;
+  u64 dp = d << 40ULL;
   return h32 | hm | hp | dp;
 }
 
@@ -378,14 +379,27 @@ extern u32 lk_level_is_already_norm_cheap(u64 u);
 extern u32 lk_level_ctor_rank(u64 u);
 
 u32 lk_level_is_never_zero(LkRuntime *rt, u64 u) {
+  u64 cur = u;
+  while ((cur & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(cur) == LK_LEVEL_TAG_IMAX) {
+    cur = lk_ctor_get(cur, 1u);
+  }
+  if ((cur & LK_SCALAR_MASK) != 0ULL) {
+    return 0u;
+  }
+  u32 t0 = lk_obj_tag(cur);
+  if (t0 == LK_LEVEL_TAG_SUCC) {
+    return 1u;
+  }
+  if (t0 != LK_LEVEL_TAG_MAX) {
+    return 0u;
+  }
   u64 cap = 16ULL;
   u64 raw = c0_mheap_malloc(&rt->mh, cap << 3ULL);
   if (raw == 0ULL) {
-    return 0u;
+    return LK_RES_OOM;
   }
   u64 *stk = (u64 *)raw;
   u64 top = 0ULL;
-  u64 cur = u;
   while (1) {
     if ((cur & LK_SCALAR_MASK) == 0ULL) {
       u32 t = lk_obj_tag(cur);
@@ -400,10 +414,14 @@ u32 lk_level_is_never_zero(LkRuntime *rt, u64 u) {
       if (t == LK_LEVEL_TAG_MAX) {
         if (top == cap) {
           u64 ncap = cap << 1ULL;
+          if (ncap <= cap || ncap > 0x01000000ULL) {
+            c0_mheap_free(&rt->mh, (u64)stk);
+            return LK_RES_OOM;
+          }
           u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap << 3ULL);
           if (np == 0ULL) {
             c0_mheap_free(&rt->mh, (u64)stk);
-            return 0u;
+            return LK_RES_OOM;
           }
           stk = (u64 *)np;
           cap = ncap;
@@ -425,14 +443,23 @@ u32 lk_level_is_never_zero(LkRuntime *rt, u64 u) {
 }
 
 u32 lk_level_is_always_zero(LkRuntime *rt, u64 u) {
+  u64 cur = u;
+  while ((cur & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(cur) == LK_LEVEL_TAG_IMAX) {
+    cur = lk_ctor_get(cur, 1u);
+  }
+  if ((cur & LK_SCALAR_MASK) != 0ULL) {
+    return 1u;
+  }
+  if (lk_obj_tag(cur) != LK_LEVEL_TAG_MAX) {
+    return 0u;
+  }
   u64 cap = 16ULL;
   u64 raw = c0_mheap_malloc(&rt->mh, cap << 3ULL);
   if (raw == 0ULL) {
-    return 0u;
+    return LK_RES_OOM;
   }
   u64 *stk = (u64 *)raw;
   u64 top = 0ULL;
-  u64 cur = u;
   while (1) {
     if ((cur & LK_SCALAR_MASK) == 0ULL) {
       u32 t = lk_obj_tag(cur);
@@ -443,10 +470,14 @@ u32 lk_level_is_always_zero(LkRuntime *rt, u64 u) {
       if (t == LK_LEVEL_TAG_MAX) {
         if (top == cap) {
           u64 ncap = cap << 1ULL;
+          if (ncap <= cap || ncap > 0x01000000ULL) {
+            c0_mheap_free(&rt->mh, (u64)stk);
+            return LK_RES_OOM;
+          }
           u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap << 3ULL);
           if (np == 0ULL) {
             c0_mheap_free(&rt->mh, (u64)stk);
-            return 0u;
+            return LK_RES_OOM;
           }
           stk = (u64 *)np;
           cap = ncap;
@@ -470,21 +501,39 @@ u32 lk_level_is_always_zero(LkRuntime *rt, u64 u) {
 }
 
 u32 lk_level_eq(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
-  if (a == b) {
-    return 1u;
-  }
-  if (lk_level_data(a) != lk_level_data(b)) {
-    return 0u;
+  u64 ca = a;
+  u64 cb = b;
+  while (1) {
+    if (ca == cb) {
+      return 1u;
+    }
+    if (lk_level_data(ca) != lk_level_data(cb)) {
+      return 0u;
+    }
+    u32 ta = lk_obj_tag(ca);
+    if (ta != lk_obj_tag(cb)) {
+      return 0u;
+    }
+    if (ta == LK_LEVEL_TAG_SUCC) {
+      ca = lk_ctor_get(ca, 0u);
+      cb = lk_ctor_get(cb, 0u);
+      continue;
+    }
+    if (ta == LK_LEVEL_TAG_PARAM || ta == LK_LEVEL_TAG_MVAR) {
+      return lk_name_eq(pool, lk_ctor_get(ca, 0u), lk_ctor_get(cb, 0u));
+    }
+    if (ta == 0u) {
+      return 1u;
+    }
+    break;
   }
   u64 cap = 16ULL;
   u64 raw = c0_mheap_malloc(&rt->mh, cap * 16ULL);
   if (raw == 0ULL) {
-    return 0u;
+    return LK_RES_OOM;
   }
   u64 *stk = (u64 *)raw;
   u64 top = 0ULL;
-  u64 ca = a;
-  u64 cb = b;
   while (1) {
     if (ca != cb) {
       if (lk_level_data(ca) != lk_level_data(cb)) {
@@ -510,10 +559,14 @@ u32 lk_level_eq(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
       } else if (ta == LK_LEVEL_TAG_MAX || ta == LK_LEVEL_TAG_IMAX) {
         if (top == cap) {
           u64 ncap = cap << 1ULL;
+          if (ncap <= cap || ncap > 0x01000000ULL) {
+            c0_mheap_free(&rt->mh, (u64)stk);
+            return LK_RES_OOM;
+          }
           u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap * 16ULL);
           if (np == 0ULL) {
             c0_mheap_free(&rt->mh, (u64)stk);
-            return 0u;
+            return LK_RES_OOM;
           }
           stk = (u64 *)np;
           cap = ncap;
@@ -543,16 +596,21 @@ u32 lk_level_subsumes(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
     return 1u;
   }
   if ((u & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(u) == LK_LEVEL_TAG_MAX) {
-    if (lk_level_eq(rt, pool, v, lk_ctor_get(u, 0u)) != 0u ||
-        lk_level_eq(rt, pool, v, lk_ctor_get(u, 1u)) != 0u) {
-      return 1u;
+    u32 e0 = lk_level_eq(rt, pool, v, lk_ctor_get(u, 0u));
+    if (e0 != 0u) {
+      return e0;
     }
+    return lk_level_eq(rt, pool, v, lk_ctor_get(u, 1u));
   }
   return 0u;
 }
 
 u64 lk_level_mk_max(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
-  if (lk_level_eq(rt, pool, u, v) != 0u) {
+  u32 eq = lk_level_eq(rt, pool, u, v);
+  if (eq == LK_RES_OOM) {
+    return 0ULL;
+  }
+  if (eq != 0u) {
     lk_inc(u);
     return u;
   }
@@ -564,17 +622,29 @@ u64 lk_level_mk_max(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
     lk_inc(u);
     return u;
   }
-  if (lk_level_subsumes(rt, pool, u, v) != 0u) {
+  u32 s1 = lk_level_subsumes(rt, pool, u, v);
+  if (s1 == LK_RES_OOM) {
+    return 0ULL;
+  }
+  if (s1 != 0u) {
     lk_inc(u);
     return u;
   }
-  if (lk_level_subsumes(rt, pool, v, u) != 0u) {
+  u32 s2 = lk_level_subsumes(rt, pool, v, u);
+  if (s2 == LK_RES_OOM) {
+    return 0ULL;
+  }
+  if (s2 != 0u) {
     lk_inc(v);
     return v;
   }
   u64 bu = lk_level_get_level_offset(u);
   u64 bv = lk_level_get_level_offset(v);
-  if (lk_level_eq(rt, pool, bu, bv) != 0u) {
+  u32 beq = lk_level_eq(rt, pool, bu, bv);
+  if (beq == LK_RES_OOM) {
+    return 0ULL;
+  }
+  if (beq != 0u) {
     if (lk_level_get_offset(u) >= lk_level_get_offset(v)) {
       lk_inc(u);
       return u;
@@ -588,7 +658,11 @@ u64 lk_level_mk_max(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
 }
 
 u64 lk_level_mk_imax(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
-  if (lk_level_is_never_zero(rt, v) != 0u) {
+  u32 nz = lk_level_is_never_zero(rt, v);
+  if (nz == LK_RES_OOM) {
+    return 0ULL;
+  }
+  if (nz != 0u) {
     return lk_level_mk_max(rt, pool, u, v);
   }
   if (v == LK_LEVEL_ZERO) {
@@ -598,7 +672,11 @@ u64 lk_level_mk_imax(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
     lk_inc(v);
     return v;
   }
-  if (lk_level_eq(rt, pool, u, v) != 0u) {
+  u32 eq = lk_level_eq(rt, pool, u, v);
+  if (eq == LK_RES_OOM) {
+    return 0ULL;
+  }
+  if (eq != 0u) {
     lk_inc(u);
     return u;
   }
@@ -619,7 +697,11 @@ u32 lk_level_norm_lt(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
       b = lk_ctor_get(b, 0u);
       kb = kb + 1ULL;
     }
-    if (lk_level_eq(rt, pool, a, b) != 0u) {
+    u32 eq = lk_level_eq(rt, pool, a, b);
+    if (eq == LK_RES_OOM) {
+      return LK_RES_OOM;
+    }
+    if (eq != 0u) {
       return (ka < kb) ? 1u : 0u;
     }
     u32 ra = lk_level_ctor_rank(a);
@@ -633,7 +715,11 @@ u32 lk_level_norm_lt(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
     if (ra == 4u || ra == 5u) {
       u64 a0 = lk_ctor_get(a, 0u);
       u64 b0 = lk_ctor_get(b, 0u);
-      if (lk_level_eq(rt, pool, a0, b0) == 0u) {
+      u32 eq0 = lk_level_eq(rt, pool, a0, b0);
+      if (eq0 == LK_RES_OOM) {
+        return LK_RES_OOM;
+      }
+      if (eq0 == 0u) {
         a = a0;
         b = b0;
         ka = 0ULL;
@@ -664,7 +750,11 @@ u64 lk_level_mk_imax_aux(LkRuntime *rt, BiPool *pool, u64 u1, u64 u2) {
     lk_inc(u2);
     return u2;
   }
-  if (lk_level_eq(rt, pool, u1, u2) != 0u) {
+  u32 eq = lk_level_eq(rt, pool, u1, u2);
+  if (eq == LK_RES_OOM) {
+    return 0ULL;
+  }
+  if (eq != 0u) {
     lk_inc(u1);
     return u1;
   }
@@ -678,7 +768,15 @@ u64 lk_level_finish_max(LkRuntime *rt, BiPool *pool, u64 *lvls, u64 n, u64 extra
   while (i < n) {
     u64 key = lvls[i];
     u64 j = i;
-    while (j > 0ULL && lk_level_norm_lt(rt, pool, key, lvls[j - 1ULL]) != 0u) {
+    while (j > 0ULL) {
+      u32 lt = lk_level_norm_lt(rt, pool, key, lvls[j - 1ULL]);
+      if (lt == LK_RES_OOM) {
+        lvls[j] = key;
+        return 0ULL;
+      }
+      if (lt == 0u) {
+        break;
+      }
       lvls[j] = lvls[j - 1ULL];
       j = j - 1ULL;
     }
@@ -713,7 +811,12 @@ u64 lk_level_finish_max(LkRuntime *rt, BiPool *pool, u64 *lvls, u64 n, u64 extra
     u64 cur_lvl = lvls[idx];
     u64 curr = lk_level_get_level_offset(cur_lvl);
     u64 curr_k = lk_level_get_offset(cur_lvl);
-    if (lk_level_eq(rt, pool, curr, prev) != 0u) {
+    u32 eq = lk_level_eq(rt, pool, curr, prev);
+    if (eq == LK_RES_OOM) {
+      (void)lk_dec(rt, res);
+      return 0ULL;
+    }
+    if (eq != 0u) {
       prev = curr;
       prev_k = curr_k;
     } else {
@@ -823,11 +926,22 @@ u64 lk_level_normalize(LkRuntime *rt, BiPool *pool, u64 u) {
         u64 k = lk_level_get_offset(cur);
         u64 base = lk_level_get_level_offset(cur);
         u32 bt = lk_obj_tag(base);
-        if (bt == LK_LEVEL_TAG_MAX ||
-            (bt == LK_LEVEL_TAG_IMAX &&
-             lk_level_is_never_zero(rt, lk_ctor_get(base, 1u)) != 0u)) {
-          if (ftop == fcap) {
-            u64 nfcap = fcap << 1ULL;
+        u32 is_imax_nz = 0u;
+        if (bt == LK_LEVEL_TAG_IMAX) {
+          u32 nz = lk_level_is_never_zero(rt, lk_ctor_get(base, 1u));
+          if (nz == LK_RES_OOM) {
+            oom = 1u;
+            continue;
+          }
+          is_imax_nz = nz;
+        }
+        if (bt == LK_LEVEL_TAG_MAX || is_imax_nz != 0u) {
+          if (ftop + 2ULL > fcap) {
+            u64 nfcap = (fcap << 1ULL) + 2ULL;
+            if (nfcap <= fcap || nfcap > 0x01000000ULL) {
+              oom = 1u;
+              continue;
+            }
             u64 np = c0_mheap_realloc(&rt->mh, (u64)frames, nfcap * 32ULL);
             if (np == 0ULL) {
               oom = 1u;
@@ -842,6 +956,10 @@ u64 lk_level_normalize(LkRuntime *rt, BiPool *pool, u64 u) {
           u64 s1 = lk_ctor_get(base, 1u);
           if (ptop + 2ULL > pcap) {
             u64 npcap = (pcap << 1ULL) + 2ULL;
+            if (npcap <= pcap || npcap > 0x01000000ULL) {
+              oom = 1u;
+              continue;
+            }
             u64 np = c0_mheap_realloc(&rt->mh, (u64)pend, npcap << 3ULL);
             if (np == 0ULL) {
               oom = 1u;
@@ -854,9 +972,21 @@ u64 lk_level_normalize(LkRuntime *rt, BiPool *pool, u64 u) {
           ptop = ptop + 1ULL;
           pend[ptop] = s0;
           ptop = ptop + 1ULL;
+          u64 max_k = k;
+          if (is_imax_nz != 0u) {
+            if (k > 0ULL) {
+              u64 fi_out = ftop << 2ULL;
+              frames[fi_out] = 3ULL;
+              frames[fi_out + 1ULL] = k;
+              frames[fi_out + 2ULL] = 0ULL;
+              frames[fi_out + 3ULL] = 0ULL;
+              ftop = ftop + 1ULL;
+            }
+            max_k = 0ULL;
+          }
           u64 fi = ftop << 2ULL;
           frames[fi] = 0ULL;
-          frames[fi + 1ULL] = k;
+          frames[fi + 1ULL] = max_k;
           frames[fi + 2ULL] = abase;
           frames[fi + 3ULL] = pbase;
           ftop = ftop + 1ULL;
@@ -867,6 +997,10 @@ u64 lk_level_normalize(LkRuntime *rt, BiPool *pool, u64 u) {
                 lk_obj_tag(item) == LK_LEVEL_TAG_MAX) {
               if (ptop + 2ULL > pcap) {
                 u64 npcap = (pcap << 1ULL) + 2ULL;
+                if (npcap <= pcap || npcap > 0x01000000ULL) {
+                  oom = 1u;
+                  break;
+                }
                 u64 np = c0_mheap_realloc(&rt->mh, (u64)pend, npcap << 3ULL);
                 if (np == 0ULL) {
                   oom = 1u;
@@ -887,6 +1021,10 @@ u64 lk_level_normalize(LkRuntime *rt, BiPool *pool, u64 u) {
         } else {
           if (ftop == fcap) {
             u64 nfcap = fcap << 1ULL;
+            if (nfcap <= fcap || nfcap > 0x01000000ULL) {
+              oom = 1u;
+              continue;
+            }
             u64 np = c0_mheap_realloc(&rt->mh, (u64)frames, nfcap * 32ULL);
             if (np == 0ULL) {
               oom = 1u;
@@ -935,6 +1073,16 @@ u64 lk_level_normalize(LkRuntime *rt, BiPool *pool, u64 u) {
           continue;
         }
         res = out;
+      } else if (kind == 3ULL) {
+        u64 k = frames[fi + 1ULL];
+        ftop = ftop - 1ULL;
+        u64 out = lk_level_add_offset(rt, res, k);
+        (void)lk_dec(rt, res);
+        if (out == 0ULL) {
+          oom = 1u;
+          continue;
+        }
+        res = out;
       } else {
         u64 k = frames[fi + 1ULL];
         u64 abase = frames[fi + 2ULL];
@@ -961,6 +1109,12 @@ u64 lk_level_normalize(LkRuntime *rt, BiPool *pool, u64 u) {
             (void)lk_dec(rt, it);
             if (fslen + 2ULL > fcap_flat) {
               u64 nfc = (fcap_flat << 1ULL) + 2ULL;
+              if (nfc <= fcap_flat || nfc > 0x01000000ULL) {
+                (void)lk_dec(rt, c0);
+                (void)lk_dec(rt, c1);
+                oom = 1u;
+                break;
+              }
               u64 np = c0_mheap_realloc(&rt->mh, (u64)fstk, nfc << 3ULL);
               if (np == 0ULL) {
                 (void)lk_dec(rt, c0);
@@ -978,6 +1132,11 @@ u64 lk_level_normalize(LkRuntime *rt, BiPool *pool, u64 u) {
           } else {
             if (atop == acap) {
               u64 nac = acap << 1ULL;
+              if (nac <= acap || nac > 0x01000000ULL) {
+                (void)lk_dec(rt, it);
+                oom = 1u;
+                break;
+              }
               u64 np = c0_mheap_realloc(&rt->mh, (u64)args, nac << 3ULL);
               if (np == 0ULL) {
                 (void)lk_dec(rt, it);
@@ -1007,6 +1166,10 @@ u64 lk_level_normalize(LkRuntime *rt, BiPool *pool, u64 u) {
               lk_obj_tag(item) == LK_LEVEL_TAG_MAX) {
             if (ptop + 2ULL > pcap) {
               u64 npcap = (pcap << 1ULL) + 2ULL;
+              if (npcap <= pcap || npcap > 0x01000000ULL) {
+                oom = 1u;
+                break;
+              }
               u64 np = c0_mheap_realloc(&rt->mh, (u64)pend, npcap << 3ULL);
               if (np == 0ULL) {
                 oom = 1u;
@@ -1065,10 +1228,13 @@ u64 lk_level_normalize(LkRuntime *rt, BiPool *pool, u64 u) {
 }
 
 u32 lk_level_is_geq_core(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
+  if (u == v || v == LK_LEVEL_ZERO) {
+    return 1u;
+  }
   u64 cap = 16ULL;
   u64 raw = c0_mheap_malloc(&rt->mh, cap * 24ULL);
   if (raw == 0ULL) {
-    return 0u;
+    return LK_RES_OOM;
   }
   u64 *stk = (u64 *)raw;
   u64 top = 0ULL;
@@ -1079,17 +1245,31 @@ u32 lk_level_is_geq_core(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
 
   while (1) {
     if (mode == 0u) {
-      if (lk_level_eq(rt, pool, cu, cv) != 0u || cv == LK_LEVEL_ZERO) {
+      if (cv == LK_LEVEL_ZERO) {
+        val = 1u;
+        mode = 2u;
+        continue;
+      }
+      u32 eq = lk_level_eq(rt, pool, cu, cv);
+      if (eq == LK_RES_OOM) {
+        c0_mheap_free(&rt->mh, (u64)stk);
+        return LK_RES_OOM;
+      }
+      if (eq != 0u) {
         val = 1u;
         mode = 2u;
       } else if ((cv & LK_SCALAR_MASK) == 0ULL &&
                  lk_obj_tag(cv) == LK_LEVEL_TAG_MAX) {
         if (top == cap) {
           u64 ncap = cap << 1ULL;
+          if (ncap <= cap || ncap > 0x01000000ULL) {
+            c0_mheap_free(&rt->mh, (u64)stk);
+            return LK_RES_OOM;
+          }
           u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap * 24ULL);
           if (np == 0ULL) {
             c0_mheap_free(&rt->mh, (u64)stk);
-            return 0u;
+            return LK_RES_OOM;
           }
           stk = (u64 *)np;
           cap = ncap;
@@ -1104,10 +1284,14 @@ u32 lk_level_is_geq_core(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
                  lk_obj_tag(cu) == LK_LEVEL_TAG_MAX) {
         if (top + 2ULL > cap) {
           u64 ncap = (cap << 1ULL) + 2ULL;
+          if (ncap <= cap || ncap > 0x01000000ULL) {
+            c0_mheap_free(&rt->mh, (u64)stk);
+            return LK_RES_OOM;
+          }
           u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap * 24ULL);
           if (np == 0ULL) {
             c0_mheap_free(&rt->mh, (u64)stk);
-            return 0u;
+            return LK_RES_OOM;
           }
           stk = (u64 *)np;
           cap = ncap;
@@ -1139,10 +1323,14 @@ u32 lk_level_is_geq_core(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
       if ((cv & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(cv) == LK_LEVEL_TAG_IMAX) {
         if (top == cap) {
           u64 ncap = cap << 1ULL;
+          if (ncap <= cap || ncap > 0x01000000ULL) {
+            c0_mheap_free(&rt->mh, (u64)stk);
+            return LK_RES_OOM;
+          }
           u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap * 24ULL);
           if (np == 0ULL) {
             c0_mheap_free(&rt->mh, (u64)stk);
-            return 0u;
+            return LK_RES_OOM;
           }
           stk = (u64 *)np;
           cap = ncap;
@@ -1157,7 +1345,17 @@ u32 lk_level_is_geq_core(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
       } else {
         u64 bu = lk_level_get_level_offset(cu);
         u64 bv = lk_level_get_level_offset(cv);
-        u32 base_ok = (bv == LK_LEVEL_ZERO || lk_level_eq(rt, pool, bu, bv) != 0u) ? 1u : 0u;
+        u32 base_ok = 0u;
+        if (bv == LK_LEVEL_ZERO) {
+          base_ok = 1u;
+        } else {
+          u32 beq = lk_level_eq(rt, pool, bu, bv);
+          if (beq == LK_RES_OOM) {
+            c0_mheap_free(&rt->mh, (u64)stk);
+            return LK_RES_OOM;
+          }
+          base_ok = beq;
+        }
         val = (base_ok != 0u && lk_level_get_offset(cu) >= lk_level_get_offset(cv)) ? 1u : 0u;
         mode = 2u;
       }
@@ -1196,12 +1394,12 @@ u32 lk_level_is_geq_core(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
 u32 lk_level_is_geq(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
   u64 nu = lk_level_normalize(rt, pool, u);
   if (nu == 0ULL) {
-    return 0u;
+    return LK_RES_OOM;
   }
   u64 nv = lk_level_normalize(rt, pool, v);
   if (nv == 0ULL) {
     (void)lk_dec(rt, nu);
-    return 0u;
+    return LK_RES_OOM;
   }
   u32 r = lk_level_is_geq_core(rt, pool, nu, nv);
   (void)lk_dec(rt, nu);
@@ -1210,17 +1408,18 @@ u32 lk_level_is_geq(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
 }
 
 u32 lk_level_is_equivalent(LkRuntime *rt, BiPool *pool, u64 u, u64 v) {
-  if (lk_level_eq(rt, pool, u, v) != 0u) {
-    return 1u;
+  u32 eq0 = lk_level_eq(rt, pool, u, v);
+  if (eq0 != 0u) {
+    return eq0;
   }
   u64 nu = lk_level_normalize(rt, pool, u);
   if (nu == 0ULL) {
-    return 0u;
+    return LK_RES_OOM;
   }
   u64 nv = lk_level_normalize(rt, pool, v);
   if (nv == 0ULL) {
     (void)lk_dec(rt, nu);
-    return 0u;
+    return LK_RES_OOM;
   }
   u32 r = lk_level_eq(rt, pool, nu, nv);
   (void)lk_dec(rt, nu);
@@ -1278,6 +1477,10 @@ u64 lk_level_instantiate(LkRuntime *rt, BiPool *pool, u64 u, u64 ps, u64 vs) {
         } else {
           if (top == cap) {
             u64 ncap = cap << 1ULL;
+            if (ncap <= cap || ncap > 0x01000000ULL) {
+              oom = 1u;
+              continue;
+            }
             u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap * 24ULL);
             if (np == 0ULL) {
               oom = 1u;
@@ -1323,16 +1526,23 @@ u64 lk_level_instantiate(LkRuntime *rt, BiPool *pool, u64 u, u64 ps, u64 vs) {
         u64 lhs = stk[b + 2ULL];
         u64 rhs = res;
         top = top - 1ULL;
-        u32 t = lk_obj_tag(orig);
-        u64 out = (t == LK_LEVEL_TAG_MAX)
-          ? lk_level_mk_max(rt, pool, lhs, rhs)
-          : lk_level_mk_imax(rt, pool, lhs, rhs);
-        (void)lk_dec(rt, lhs);
-        (void)lk_dec(rt, rhs);
-        if (out == 0ULL) {
-          oom = 1u;
+        if (lhs == lk_ctor_get(orig, 0u) && rhs == lk_ctor_get(orig, 1u)) {
+          (void)lk_dec(rt, lhs);
+          (void)lk_dec(rt, rhs);
+          lk_inc(orig);
+          res = orig;
         } else {
-          res = out;
+          u32 t = lk_obj_tag(orig);
+          u64 out = (t == LK_LEVEL_TAG_MAX)
+            ? lk_level_mk_max(rt, pool, lhs, rhs)
+            : lk_level_mk_imax(rt, pool, lhs, rhs);
+          (void)lk_dec(rt, lhs);
+          (void)lk_dec(rt, rhs);
+          if (out == 0ULL) {
+            oom = 1u;
+          } else {
+            res = out;
+          }
         }
       }
     }
@@ -1364,8 +1574,9 @@ u32 lk_level_list_eq(LkRuntime *rt, BiPool *pool, u64 us, u64 vs) {
     if (su != sv) {
       return 0u;
     }
-    if (lk_level_eq(rt, pool, lk_ctor_get(us, 0u), lk_ctor_get(vs, 0u)) == 0u) {
-      return 0u;
+    u32 eq = lk_level_eq(rt, pool, lk_ctor_get(us, 0u), lk_ctor_get(vs, 0u));
+    if (eq != 1u) {
+      return eq;
     }
     us = lk_ctor_get(us, 1u);
     vs = lk_ctor_get(vs, 1u);
@@ -1382,6 +1593,9 @@ u64 lk_level_list_instantiate(LkRuntime *rt, BiPool *pool, u64 us, u64 ps, u64 v
   u64 len = 0ULL;
   u64 cur = us;
   while ((cur & LK_SCALAR_MASK) == 0ULL) {
+    if (len >= 0x0FFFFFFFULL) {
+      return 0ULL;
+    }
     len = len + 1ULL;
     cur = lk_ctor_get(cur, 1u);
   }

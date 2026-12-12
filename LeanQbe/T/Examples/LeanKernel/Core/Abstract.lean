@@ -155,7 +155,12 @@ u64 lk_expr_abstract(LkRuntime *rt, BiPool *pool, u64 e, u64 n, u64 *subst) {
               u64 s = subst[j];
               if (lk_obj_tag(s) == tag &&
                   lk_name_eq(pool, lk_ctor_get(s, 0u), cur_nm) != 0u) {
-                res = lk_expr_mk_bvar(rt, lk_box(off + n - j - 1ULL));
+                u64 delta = n - j - 1ULL;
+                if (off >= LK_EXPR_MAX_BVR || delta >= LK_EXPR_MAX_BVR - off) {
+                  res = 0ULL;
+                } else {
+                  res = lk_expr_mk_bvar(rt, lk_box(off + delta));
+                }
                 found = 1u;
               }
             }
@@ -171,6 +176,10 @@ u64 lk_expr_abstract(LkRuntime *rt, BiPool *pool, u64 e, u64 n, u64 *subst) {
           } else {
             if (top == cap) {
               u64 ncap = cap << 1ULL;
+              if (ncap <= cap || ncap > 0x01000000ULL) {
+                oom = 1u;
+                continue;
+              }
               u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap * 40ULL);
               if (np == 0ULL) {
                 oom = 1u;
@@ -218,11 +227,12 @@ u64 lk_expr_abstract(LkRuntime *rt, BiPool *pool, u64 e, u64 n, u64 *subst) {
         } else {
           u64 nfn = stk[f + 3ULL];
           top = top - 1ULL;
+          u32 was_shared = (lk_is_likely_unshared(orig) == 0u) ? 1u : 0u;
           u64 out = lk_expr_update_app(rt, orig, nfn, res);
           if (out == 0ULL) {
             oom = 1u;
           } else {
-            if (lk_is_likely_unshared(orig) == 0u) {
+            if (was_shared != 0u) {
               (void)lk_rep_cache_insert(rt, cache, orig, (u32)foff, out);
             }
             res = out;
@@ -239,13 +249,14 @@ u64 lk_expr_abstract(LkRuntime *rt, BiPool *pool, u64 e, u64 n, u64 *subst) {
         } else {
           u64 nty = stk[f + 3ULL];
           top = top - 1ULL;
+          u32 was_shared = (lk_is_likely_unshared(orig) == 0u) ? 1u : 0u;
           u64 out = (tag == LK_EXPR_LAM)
             ? lk_expr_update_lam(rt, orig, nty, res)
             : lk_expr_update_forall(rt, orig, nty, res);
           if (out == 0ULL) {
             oom = 1u;
           } else {
-            if (lk_is_likely_unshared(orig) == 0u) {
+            if (was_shared != 0u) {
               (void)lk_rep_cache_insert(rt, cache, orig, (u32)foff, out);
             }
             res = out;
@@ -270,11 +281,12 @@ u64 lk_expr_abstract(LkRuntime *rt, BiPool *pool, u64 e, u64 n, u64 *subst) {
           u64 nty = stk[f + 3ULL];
           u64 nval = stk[f + 4ULL];
           top = top - 1ULL;
+          u32 was_shared = (lk_is_likely_unshared(orig) == 0u) ? 1u : 0u;
           u64 out = lk_expr_update_let(rt, orig, nty, nval, res);
           if (out == 0ULL) {
             oom = 1u;
           } else {
-            if (lk_is_likely_unshared(orig) == 0u) {
+            if (was_shared != 0u) {
               (void)lk_rep_cache_insert(rt, cache, orig, (u32)foff, out);
             }
             res = out;
@@ -282,13 +294,14 @@ u64 lk_expr_abstract(LkRuntime *rt, BiPool *pool, u64 e, u64 n, u64 *subst) {
         }
       } else {
         top = top - 1ULL;
+        u32 was_shared = (lk_is_likely_unshared(orig) == 0u) ? 1u : 0u;
         u64 out = (tag == LK_EXPR_MDATA)
           ? lk_expr_update_mdata(rt, orig, res)
           : lk_expr_update_proj(rt, orig, res);
         if (out == 0ULL) {
           oom = 1u;
         } else {
-          if (lk_is_likely_unshared(orig) == 0u) {
+          if (was_shared != 0u) {
             (void)lk_rep_cache_insert(rt, cache, orig, (u32)foff, out);
           }
           res = out;
