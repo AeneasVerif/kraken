@@ -30,24 +30,66 @@ open LeanQbe.T
 
 private def crossColLimit : Nat := 99
 private def crossChunkSize : Nat := 128
+private def crossStrChunkWidth : Nat := 92
 private def crossMaxInnerLines : Nat := 1083
 
-private def fmtCrossNatList (defName : String) (nums : List Nat) : List String :=
+private def crossC64Char (v : Nat) : Char :=
+  let d := v % 64
+  if d < 10 then Char.ofNat (48 + d)
+  else if d < 36 then Char.ofNat (55 + d)
+  else if d < 62 then Char.ofNat (61 + d)
+  else if d == 62 then '+'
+  else '/'
+
+private def encCrossNatAux : Nat → List Char → List Char
+  | n, acc =>
+    let lo := n % 32
+    let ch := crossC64Char (if acc.isEmpty then lo else lo + 32)
+    if n < 32 then ch :: acc
+    else encCrossNatAux (n / 32) (ch :: acc)
+termination_by n => n
+
+private def encCrossNatList (nums : List Nat) : String := Id.run do
+  let mut out : Array Char := #[]
+  for ch in encCrossNatAux nums.length [] do
+    out := out.push ch
+  for x in nums do
+    for ch in encCrossNatAux x [] do
+      out := out.push ch
+  return String.ofList out.toList
+
+private def chunkCrossString (width : Nat) (s : String) : List String :=
+  if s.isEmpty then [""]
+  else
+    let rec go (pos : Nat) (cs : List Char) (cur : List Char) (out : List String) : List String :=
+      match cs with
+      | [] =>
+        let last := String.ofList cur.reverse
+        (if last.isEmpty && !out.isEmpty then out else last :: out).reverse
+      | c :: rest =>
+        if pos + 1 >= width then
+          go 0 rest [] (String.ofList (c :: cur).reverse :: out)
+        else
+          go (pos + 1) rest (c :: cur) out
+    go 0 s.toList [] []
+
+private def estCrossNatListLines (defName : String) (nums : List Nat) : Nat :=
   let hdr := s!"@[expose] def {defName} : List Nat :="
   match nums with
-  | [] => [hdr ++ " []"]
+  | [] => 1
   | first :: rest => Id.run do
-    let mut out : Array String := #[hdr]
-    let mut cur := s!"  [{first}"
+    let mut lines : Nat := 1
+    let mut curLen := s!"  [{first}".length
     for x in rest do
-      let cand := s!"{cur}, {x}"
-      if cand.length + 1 ≤ crossColLimit then
-        cur := cand
+      let xStr := toString x
+      let candLen := curLen + 2 + xStr.length
+      if candLen + 1 ≤ crossColLimit then
+        curLen := candLen
       else
-        out := out.push (cur ++ ",")
-        cur := s!"   {x}"
-    out := out.push (cur ++ "]")
-    return out.toList
+        lines := lines + 1
+        curLen := 3 + xStr.length
+    let _ := hdr
+    return lines + 1
 
 private def splitNatChunks (sz : Nat) (xs : List Nat) : List (List Nat) :=
   let rec go (fuel : Nat) (rem : List Nat) (acc : List (List Nat)) : List (List Nat) :=
@@ -56,37 +98,80 @@ private def splitNatChunks (sz : Nat) (xs : List Nat) : List (List Nat) :=
     | f + 1, _ => go f (rem.drop sz) (rem.take sz :: acc)
   go (xs.length + 1) xs []
 
-/-- Format one `cd_<x64|arm>_<fn>` block (`<= 128`-element `_c0.._ck` chunks when `> 128`). -/
-def fmtCrossEntryBlock (defName : String) (nums : List Nat) : List String :=
+/-- Estimated legacy line weight of `(defName, nums)` so shard boundaries remain deterministic. -/
+private def estCrossEntryLines (defName : String) (nums : List Nat) : Nat :=
   if nums.length ≤ crossChunkSize then
-    fmtCrossNatList defName nums
+    estCrossNatListLines defName nums
   else Id.run do
     let chunks := splitNatChunks crossChunkSize nums
-    let mut out : Array String := #[]
+    let mut total : Nat := 0
     let mut cnames : Array String := #[]
     for (ch, idx) in chunks.zipIdx do
       let cn := s!"{defName}_c{idx}"
       cnames := cnames.push cn
-      for ln in fmtCrossNatList cn ch do
-        out := out.push ln
-    out := out.push s!"@[expose] def {defName} : List Nat :="
-    let cs := cnames.toList
-    match cs with
-    | [] => out := out.push "  []"
+      total := total + estCrossNatListLines cn ch
+    total := total + 1
+    match cnames.toList with
+    | [] => return total + 1
     | first :: rest =>
-      let mut cur := s!"  {first}"
+      let mut curLen := 2 + first.length
       for cn in rest do
-        let cand := s!"{cur} ++ {cn}"
-        if cand.length ≤ 100 then
-          cur := cand
+        let candLen := curLen + 4 + cn.length
+        if candLen ≤ 100 then
+          curLen := candLen
         else
-          out := out.push cur
-          cur := s!"  ++ {cn}"
-      out := out.push cur
+          total := total + 1
+          curLen := 5 + cn.length
+      return total + 1
+
+/-- Format one `cd_<x64|arm>_<fn>` block using a single multi-line base-32 varint `_decCross`
+string literal (zero `List.cons` / `Array.mk` constructor allocations in `.olean*`). -/
+def fmtCrossEntryBlock (defName : String) (nums : List Nat) : List String :=
+  let chunks := chunkCrossString crossStrChunkWidth (encCrossNatList nums)
+  match chunks with
+  | [single] =>
+    let one := s!"@[expose] def {defName} : List Nat := _decCross \"{single}\""
+    if one.length ≤ crossColLimit then [one]
+    else [s!"@[expose] def {defName} : List Nat := _decCross", s!"  \"{single}\""]
+  | _ => Id.run do
+    let mut out : Array String := #[s!"@[expose] def {defName} : List Nat := _decCross"]
+    let arr := chunks.toArray
+    for i in [0:arr.size] do
+      let pfx := if i == 0 then "  \"" else "  "
+      let sfx := if i + 1 == arr.size then "\"" else ""
+      out := out.push s!"{pfx}{arr[i]!}{sfx}"
     return out.toList
 
+private def crossDecoderPreamble : List String := [
+  "@[expose] def _d64 (c : Char) : Nat :=",
+  "  let n := c.toNat",
+  "  if n >= 97 then n - 61",
+  "  else if n >= 65 then n - 55",
+  "  else if n >= 48 then n - 48",
+  "  else if n == 43 then 62 else 63",
+  "",
+  "@[expose] def _rNat (acc : Nat) : List Char → Nat × List Char",
+  "  | [] => (acc, [])",
+  "  | c :: cs =>",
+  "    if c.toNat <= 32 then _rNat acc cs",
+  "    else",
+  "      let v := _d64 c; let acc' := acc * 32 + v % 32",
+  "      if v >= 32 then _rNat acc' cs else (acc', cs)",
+  "",
+  "@[expose] def _rNats : Nat → List Char → List Nat → List Nat",
+  "  | 0, _, acc => acc.reverse",
+  "  | n + 1, cs, acc =>",
+  "    let (x, cs1) := _rNat 0 cs",
+  "    _rNats n cs1 (x :: acc)",
+  "",
+  "@[expose] def _decCross (s : String) : List Nat :=",
+  "  let (n, cs1) := _rNat 0 s.toList",
+  "  _rNats n cs1 []"
+]
+
 private def renderCrossShardFile (shardMod : String) (blocks : List (List String)) : String :=
-  let inner := String.intercalate "\n\n" (blocks.map (String.intercalate "\n"))
+  let allBlocks := crossDecoderPreamble :: blocks
+  let inner := String.intercalate "\n\n" (allBlocks.map (String.intercalate "\n"))
   String.intercalate "\n" [
     "/-",
     "Copyright (c) 2026 LeanQbe Contributors. All rights reserved.",
@@ -123,7 +208,7 @@ def packCrossOracleShards (entries : List (String × Sym × List Nat)) :
   for (archShort, fnNm, nums) in entries do
     let defNm := s!"cd_{archShort}_{fnNm}"
     let blk := fmtCrossEntryBlock defNm nums
-    let blkLen := blk.length
+    let blkLen := estCrossEntryLines defNm nums
     let addLen := if curLines == 0 then blkLen else 1 + blkLen
     if curLines > 0 && curLines + addLen > crossMaxInnerLines then
       shards := shards.push curBlocks.toList

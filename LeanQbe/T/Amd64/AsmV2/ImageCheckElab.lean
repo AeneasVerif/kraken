@@ -82,6 +82,25 @@ private def sketchProgram (rcE progE : Lean.Expr) (pc0 : Nat := 0) (br0 : Nat :=
     throwError "x64_native_image: program does not reduce to a list literal:{indentExpr cur}"
   return (items, pc, br)
 
+/-- Pack a `List Nat` of 32-bit indices into chained 256-entry `unpackNat32Onto` `Nat` chunks. -/
+private def mkPackedNat32List (ns : List Nat) : Lean.Expr :=
+  if ns.isEmpty then mkListNil (mkConst ``Nat)
+  else if ns.any (· ≥ (1 <<< 32)) then mkNatList ns
+  else Id.run do
+    let arr := ns.toArray
+    let nChunks := (arr.size + 255) / 256
+    let mut acc := mkListNil (mkConst ``Nat)
+    for revIdx in [0:nChunks] do
+      let ci := nChunks - 1 - revIdx
+      let lo := ci * 256
+      let hi := min (lo + 256) arr.size
+      let cnt := hi - lo
+      let mut packed : Nat := 0
+      for k in [0:cnt] do
+        packed := packed ||| (arr[lo + k]! <<< (32 * k))
+      acc := mkApp3 (mkConst ``unpackNat32Onto) (lit cnt) (lit packed) acc
+    return acc
+
 /-- Path-indexed `LabelTree` literal over 16-label `LabelBlock`s `bs` (`k` at index `k + 1`). -/
 private partial def mkTree (bs : Array Lean.Expr) (d b : Nat) : Lean.Expr :=
   let idx := b + (1 <<< d)
@@ -182,7 +201,8 @@ def emitX64NativeImage (declNm : Name) (rcE progE exportsE : Lean.Expr) : MetaM 
   let pairTy := mkPairTy (mkConst ``String) (mkConst ``Nat)
   let entriesTy := mkListTy pairTy
   let witnessE := mkApp5 (mkConst ``ImageWitness.mk) treeE (lit labels.size)
-    (mkNatList hints.toList) entryHintsE (mkNatList (syms ++ entryHints.toList))
+    (mkPackedNat32List hints.toList) entryHintsE
+    (mkPackedNat32List (syms ++ entryHints.toList))
   let textNm := declNm ++ `textNat
   let lenNm := declNm ++ `len
   let entriesNm := declNm ++ `entries
@@ -364,8 +384,8 @@ def emitX64ImgMeta (metaNm : Name) (sksE exportsE : Lean.Expr) (sortSlices : Nat
     (metaNm ++ `labels, metaNm ++ `nLabels, metaNm ++ `entryHints)
   let (entriesNm, startsNm) := (metaNm ++ `entries, metaNm ++ `starts)
   addDef labelsNm (mkConst ``LabelTree) treeE false
-  addDef nLabelsNm natTy (lit labels.size) true
-  addDef (metaNm ++ `len) natTy (lit pc) true
+  addDef nLabelsNm natTy (lit labels.size) false
+  addDef (metaNm ++ `len) natTy (lit pc) false
   addDef entriesNm (mkListTy pairTy) entriesE true
   addDef entryHintsNm (mkListTy natTy) entryHintsE false (expose := false)
   addDef startsNm (mkListTy startsElemTy) startsE false (expose := false)
@@ -463,8 +483,8 @@ def emitX64EncodeShard (encNm : Name) (rcE progE : Lean.Expr) (metaNm : Name) (i
     throwError "x64_encode_shard: chunk {idx} label count mismatch {liEnd} != {li1}"
   let natTy := mkConst ``Nat
   addDef (encNm ++ `rawNat) natTy (lit (littleEndianByteArray text)) true
-  addDef (encNm ++ `hints) (mkListTy natTy) (mkNatList hints.toList) false
-  addDef (encNm ++ `syms) (mkListTy natTy) (mkNatList syms) false
+  addDef (encNm ++ `hints) (mkListTy natTy) (mkPackedNat32List hints.toList) false
+  addDef (encNm ++ `syms) (mkListTy natTy) (mkPackedNat32List syms) false
 
 /-- Emit `imgNm.{textNat, len, entries, valid, shift_ok, len_lt}` and `imgNm : CodeImage`. -/
 def emitX64ImgLit (imgNm metaNm : Name) (encsE exportsE : Lean.Expr) : MetaM Unit := do
