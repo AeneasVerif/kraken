@@ -1,0 +1,41 @@
+# One per line: <module to import> <fully qualified constant>.
+# Verified FLINT 3 / Arb / Acb / Poly / Mat / Mpoly / QQbar / QqbarRoots / Calcium CAS Stack:
+# unconditional real transcendental specs, closed whole-module FrameCalc ModuleOk & QbeUnit
+# certificates, and closed dual-arch Amd64 + Arm64 byteSem native realizations (all <= std3).
+
+# Real transcendental foundation & lower FLINT/Arb/Acb/Poly/Mat/Mpoly whole-module ModuleOk
+LeanQbe.T.Examples.Flint.Proofs.RealTrans LeanQbe.T.Examples.Flint.Proofs.realRefSpec
+LeanQbe.T.Examples.Flint.Proofs.Module LeanQbe.T.Examples.Flint.Proofs.flintNmodUnit
+LeanQbe.T.Examples.Flint.Proofs.Module LeanQbe.T.Examples.Flint.Proofs.flintNmod_callSpec
+LeanQbe.T.Examples.Flint.Proofs.CaCertModule LeanQbe.T.Examples.Flint.Proofs.flintCaCertUnit
+LeanQbe.T.Examples.Flint.Proofs.CaCertModule LeanQbe.T.Examples.Flint.Proofs.flintCaCert_callSpec
+LeanQbe.T.Examples.Flint.Proofs.Mag LeanQbe.T.Examples.Flint.Proofs.flintMagMod_ok
+LeanQbe.T.Examples.Flint.Proofs.ArfUnit LeanQbe.T.Examples.Flint.Proofs.flintArfUnit
+LeanQbe.T.Examples.Flint.Proofs.ArbModule LeanQbe.T.Examples.Flint.Proofs.flintArbMod_ok
+LeanQbe.T.Examples.Flint.Proofs.AcbModule LeanQbe.T.Examples.Flint.Proofs.flintAcbMod_ok
+LeanQbe.T.Examples.Flint.Proofs.FmpzPolyModule LeanQbe.T.Examples.Flint.Proofs.flintFmpzPolyMod_ok
+LeanQbe.T.Examples.Flint.Proofs.FmpqPolyModule LeanQbe.T.Examples.Flint.Proofs.flintFmpqPolyMod_ok
+LeanQbe.T.Examples.Flint.Proofs.FmpqMatModule LeanQbe.T.Examples.Flint.Proofs.flintFmpqMatMod_ok
+LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyModule LeanQbe.T.Examples.Flint.Proofs.flintFmpzMpolyMod_ok
+
+# QQbar (289 fns), QqbarRoots (326 fns), and Calcium (488 fns) certificates
+LeanQbe.T.Examples.Flint.Proofs.QqbarModule LeanQbe.T.Examples.Flint.Proofs.flintQqbarMod_ok
+LeanQbe.T.Examples.Flint.Proofs.QqbarUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarUnit
+LeanQbe.T.Examples.Flint.Proofs.QqbarRootsUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarRootsMod_ok
+LeanQbe.T.Examples.Flint.Proofs.QqbarRootsUnit LeanQbe.T.Examples.Flint.Proofs.flintQqbarRootsUnit
+LeanQbe.T.Examples.Flint.Proofs.CaModule LeanQbe.T.Examples.Flint.Proofs.flintCalciumModule_checkAcyclicTrie
+LeanQbe.T.Examples.Flint.Proofs.CaModule LeanQbe.T.Examples.Flint.Proofs.flintCaSegCert_closed
+
+# Closed dual-arch Amd64 + Arm64 byteSem native realizations (NativeFlint{Nmod,CaCert,Arf,Qqbar})
+LeanQbe.T.Amd64.Examples.NativeFlintNmod LeanQbe.T.Amd64.Examples.NativeFlintNmod.flintNmod_x64_spec
+LeanQbe.T.Arm64.Examples.NativeFlintNmod LeanQbe.T.Arm64.Examples.NativeFlintNmod.flintNmod_arm64_spec
+LeanQbe.T.Amd64.Examples.NativeFlintCaCert LeanQbe.T.Amd64.Examples.NativeFlintCaCert.flintCaCert_x64_spec
+LeanQbe.T.Arm64.Examples.NativeFlintCaCert LeanQbe.T.Arm64.Examples.NativeFlintCaCert.flintCaCert_arm64_spec
+LeanQbe.T.Amd64.Examples.NativeFlintArf LeanQbe.T.Amd64.Examples.NativeFlintArf.arfIsZero_x64_spec
+LeanQbe.T.Arm64.Examples.NativeFlintArf LeanQbe.T.Arm64.Examples.NativeFlintArf.arfIsZero_arm64_spec
+LeanQbe.T.Amd64.Examples.NativeFlintQqbar LeanQbe.T.Amd64.Examples.NativeFlintQqbar.qqbarClampPrec_x64_spec
+LeanQbe.T.Amd64.Examples.NativeFlintQqbar LeanQbe.T.Amd64.Examples.NativeFlintQqbar.qqbarDegree_x64_spec
+LeanQbe.T.Amd64.Examples.NativeFlintQqbar LeanQbe.T.Amd64.Examples.NativeFlintQqbar.acbIsReal_x64_spec
+LeanQbe.T.Arm64.Examples.NativeFlintQqbar LeanQbe.T.Arm64.Examples.NativeFlintQqbar.qqbarClampPrec_arm64_spec
+LeanQbe.T.Arm64.Examples.NativeFlintQqbar LeanQbe.T.Arm64.Examples.NativeFlintQqbar.qqbarDegree_arm64_spec
+LeanQbe.T.Arm64.Examples.NativeFlintQqbar LeanQbe.T.Arm64.Examples.NativeFlintQqbar.acbIsReal_arm64_spec

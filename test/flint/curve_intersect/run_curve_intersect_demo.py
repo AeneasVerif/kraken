@@ -277,6 +277,8 @@ def main() -> int:
     ap.add_argument("--leanqbe", action="store_true", help="Benchmark GCC -O3 vs LeanQbe native x86-64")
     ap.add_argument("--runs", type=int, default=3, help="Runs for median timing in --leanqbe mode")
     ap.add_argument("--inline", action="store_true", help="Enable InlinePolicy.generic in LeanQbe mode")
+    ap.add_argument("--self-test", action="store_true",
+                    help="Run Audit R106 regression self-tests under UBSan+ASan+LSan")
     ap.add_argument("--cci", nargs=2, metavar=("F", "G"),
                     help="Intersect two bivariate curves f(x,y)=0, g(x,y)=0")
     ap.add_argument("--cgs1", nargs=2, metavar=("F", "G"),
@@ -285,6 +287,11 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="flint_cci_demo_") as tmp:
         td = Path(tmp)
+        if args.self_test:
+            exe, _ = build_demo(td, sanitize=True)
+            res = subprocess.run([str(exe), "--self-test"])
+            return res.returncode
+
         if args.cci or args.cgs1:
             exe, _ = build_demo(td, sanitize=True)
             cmd = [str(exe)]
@@ -299,6 +306,10 @@ def main() -> int:
 
         if not args.leanqbe:
             san_exe, _ = build_demo(td, sanitize=True)
+            st_res = subprocess.run([str(san_exe), "--self-test"], capture_output=True, text=True)
+            if st_res.returncode != 0 or "ALL 5 CURVE-INTERSECT R106 SELF-TESTS PASSED!" not in st_res.stdout:
+                sys.stderr.write(st_res.stdout + st_res.stderr)
+                raise RuntimeError(f"self-test failed with rc={st_res.returncode}")
             extra: list[str] = []
             if args.verbose:
                 extra.append("--verbose")

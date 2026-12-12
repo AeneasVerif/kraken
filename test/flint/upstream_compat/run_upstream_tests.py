@@ -28,7 +28,7 @@ FLINT_SRC = ROOT / "LeanQbe" / "T" / "Examples" / "Flint" / "Src"
 BIGNUM_SRC = ROOT / "LeanQbe" / "T" / "Std" / "BigNum" / "Src"
 LCNF_BN = ROOT / "LeanQbe" / "T" / "LeanLCNF" / "LcnfC0BigNum.lean"
 C0_H = ROOT / "LeanQbe" / "T" / "Frontend" / "C0"
-UPSTREAM_DEFAULT = Path("/tmp/flint_upstream")
+UPSTREAM_DEFAULT = Path(os.environ.get("FLINT_UPSTREAM_DIR", "")) if os.environ.get("FLINT_UPSTREAM_DIR") else None
 
 # Curated upstream t-*.c test suites per subsystem (unmodified upstream files).
 UPSTREAM_TESTS: dict[str, list[str]] = {
@@ -421,8 +421,11 @@ def main() -> int:
                     help="Emit LeanQbe native x86-64 qqbar object and run upstream qqbar tests")
     args = ap.parse_args()
 
-    if not args.upstream.exists():
-        print(f"ERROR: upstream FLINT 3 repo not found at {args.upstream}", file=sys.stderr)
+    if args.upstream is None or not args.upstream.exists():
+        print(
+            f"ERROR: upstream FLINT 3 repo not found (pass --upstream <dir> or set FLINT_UPSTREAM_DIR): {args.upstream}",
+            file=sys.stderr,
+        )
         return 2
 
     with tempfile.TemporaryDirectory(prefix="flint_upstream_run_") as td_s:
@@ -451,16 +454,18 @@ def main() -> int:
             if not mods:
                 mods = list(UPSTREAM_TESTS.keys())
 
-        totals = {"PASS": 0, "FAIL": 0, "TIMEOUT": 0, "COMPILE_ERR": 0}
+        totals = {"PASS": 0, "FAIL": 0, "TIMEOUT": 0, "COMPILE_ERR": 0, "SKIP": 0}
         per_mod: dict[str, dict[str, int]] = {}
         for mod in mods:
             tests = UPSTREAM_TESTS.get(mod, [])
-            mstats = {"PASS": 0, "FAIL": 0, "TIMEOUT": 0, "COMPILE_ERR": 0}
+            mstats = {"PASS": 0, "FAIL": 0, "TIMEOUT": 0, "COMPILE_ERR": 0, "SKIP": 0}
             print(f"\n=== {mod} ({len(tests)} upstream tests) ===")
             for tname in tests:
                 tpath = args.upstream / "src" / mod / "test" / tname
                 if not tpath.exists():
                     print(f"  [SKIP] {mod}/{tname} (not found)")
+                    mstats["SKIP"] += 1
+                    totals["SKIP"] += 1
                     continue
                 status, dt, msg = run_one_test(
                     tpath, td, lib_or_obj, compat_objs, sanitize, no_pie, args.multiplier, args.timeout
@@ -475,13 +480,26 @@ def main() -> int:
             per_mod[mod] = mstats
 
         print("\n=== SUMMARY ===")
-        print(f"  {'Module':12s} | {'PASS':>5s} | {'FAIL':>5s} | {'TMO':>4s} | {'CERR':>4s}")
-        print(f"  {'-'*12}-+-{'-'*5}-+-{'-'*5}-+-{'-'*4}-+-{'-'*4}")
+        print(f"  {'Module':12s} | {'PASS':>5s} | {'FAIL':>5s} | {'TMO':>4s} | {'CERR':>4s} | {'SKIP':>4s}")
+        print(f"  {'-'*12}-+-{'-'*5}-+-{'-'*5}-+-{'-'*4}-+-{'-'*4}-+-{'-'*4}")
         for mod, st in per_mod.items():
-            print(f"  {mod:12s} | {st['PASS']:5d} | {st['FAIL']:5d} | {st['TIMEOUT']:4d} | {st['COMPILE_ERR']:4d}")
-        print(f"  {'-'*12}-+-{'-'*5}-+-{'-'*5}-+-{'-'*4}-+-{'-'*4}")
-        print(f"  {'TOTAL':12s} | {totals['PASS']:5d} | {totals['FAIL']:5d} | {totals['TIMEOUT']:4d} | {totals['COMPILE_ERR']:4d}")
-        return 0 if (totals["FAIL"] == 0 and totals["TIMEOUT"] == 0) else 1
+            print(
+                f"  {mod:12s} | {st['PASS']:5d} | {st['FAIL']:5d} | {st['TIMEOUT']:4d} | "
+                f"{st['COMPILE_ERR']:4d} | {st['SKIP']:4d}"
+            )
+        print(f"  {'-'*12}-+-{'-'*5}-+-{'-'*5}-+-{'-'*4}-+-{'-'*4}-+-{'-'*4}")
+        print(
+            f"  {'TOTAL':12s} | {totals['PASS']:5d} | {totals['FAIL']:5d} | {totals['TIMEOUT']:4d} | "
+            f"{totals['COMPILE_ERR']:4d} | {totals['SKIP']:4d}"
+        )
+        ok = (
+            totals["PASS"] > 0
+            and totals["FAIL"] == 0
+            and totals["TIMEOUT"] == 0
+            and totals["COMPILE_ERR"] == 0
+            and totals["SKIP"] == 0
+        )
+        return 0 if ok else 1
 
 
 if __name__ == "__main__":

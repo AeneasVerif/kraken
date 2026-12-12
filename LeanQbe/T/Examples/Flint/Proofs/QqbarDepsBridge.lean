@@ -647,6 +647,9 @@ private theorem wp_dom_eq_wf {Γ1 Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   | roAddr _ _ =>
     intro _ _ h
     exact False.elim h
+  | fnAddr _ _ =>
+    intro _ _ h
+    exact False.elim h
   | load t ha hk =>
     intro m hdom ⟨v, hv, h⟩
     rw [argRel_eq hG ha] at hv
@@ -677,6 +680,9 @@ private theorem wp_dom_eq_wf {Γ1 Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
         rcases List.mem_append.mp hmem with hl | hr'
         · exact mem_zip_eq hl
         · exact hG hr') hD m' (fun k => (hd' k).trans (hdom k)) (hP r m' hr), hE⟩
+  | callInd _ _ _ =>
+    intro _ _ h
+    exact False.elim h
   | stackalloc size align hbody hk =>
     intro m hdom ⟨hsok, h⟩
     refine ⟨hsok, fun p bs halign hlen m_all hm_all done hdone => ?_⟩

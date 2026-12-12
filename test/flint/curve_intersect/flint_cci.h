@@ -174,14 +174,13 @@ void cci_zpoly_init(fmpz_poly_t *p);
 u64  cci_zpoly_from_i64(FlintPolyCtx *ctx, fmpz_poly_t *p, const i64 *c, u64 len);
 u64  cci_zpoly_sqfree(FlintPolyCtx *ctx, fmpz_poly_t *out, const fmpz_poly_t *p);
 u64  cci_zpoly_pow_u64(FlintPolyCtx *ctx, fmpz_poly_t *out, const fmpz_poly_t *base, u64 e);
-u64  cci_zpoly_root_mult(FlintPolyCtx *ctx, const fmpz_poly_t *p, const fmpz_poly_t *minpoly);
 u64  cci_zpoly_is_zero_at_qqbar(QqbarCtx *ctx, const fmpz_poly_t *h, const qqbar_t *alpha);
 u64  cci_zpoly_root_mult_exact(QqbarCtx *ctx, const fmpz_poly_t *p, const qqbar_t *alpha);
 u64  cci_zpoly_eval_qqbar(QqbarCtx *ctx, qqbar_t *out, const fmpz_poly_t *p, const qqbar_t *alpha);
 u64  cci_zpoly_real_roots(QqbarCtx *ctx, qqbar_t *roots, QqbarIsoInterval *ivs,
-                          const fmpz_poly_t *p);
+                          u64 max_roots, const fmpz_poly_t *p);
 u64  cci_zpoly_real_roots_sqfree(QqbarCtx *ctx, qqbar_t *roots, QqbarIsoInterval *ivs,
-                                 u64 *mults_out, const fmpz_poly_t *p);
+                                 u64 *mults_out, u64 max_roots, const fmpz_poly_t *p);
 double cci_bi_to_double(BiPool *pool, u64 h);
 double cci_br_to_double(BiPool *pool, const BigRat *q);
 double cci_qqbar_re_to_double(QqbarCtx *ctx, const qqbar_t *x);
