@@ -29,7 +29,7 @@ Exercises:
    `kissat_congruence_forward_subsume`, `kissat_congruence`, `kissat_sweep_substitute_literal`).
 3. Symbol-keyed `renderDetShardLean` / `renderKissatDetAllLean` hygiene (`<= 100` cols, `0` raw
    `fns[i]` array lookups, `M4`-clean `public section`).
-4. `packCrossOracleShards` chunking (`<= 128` elements), sharding, and `<= 100`-col formatting.
+4. `packCrossOracleShards` `_decCross` varint encoding, sharding, and `<= 100`-col formatting.
 -/
 
 set_option autoImplicit false
@@ -158,7 +158,7 @@ private def checkRealKissatFn (fns : List Fn) (nm : Sym) : IO Unit := do
   assertTrue "All.lean find_getD_mem" (allSrc.contains "find_getD_mem (by decide)")
   assertTrue "All.lean 0 raw fns[i]" (!allSrc.contains ".fns[")
 
-  -- 4. CrossOracle chunking (`<= 128` elements) & shard packing (`<= 100` cols)
+  -- 4. CrossOracle `_decCross` varint encoding & shard packing (`<= 100` cols)
   let bigNums := (List.range 300).map fun i => i * 1000000007 + 6
   let (files, resolved) := packCrossOracleShards [
     ("x64", "toy_fn_a", bigNums),
@@ -167,8 +167,14 @@ private def checkRealKissatFn (fns : List Fn) (nm : Sym) : IO Unit := do
   assertTrue "CrossOracle 1 shard" (files.length == 1 && resolved.length == 2)
   for (_, src) in files do
     assertTrue "CrossOracle <= 100 cols" ((src.splitOn "\n").all (·.length ≤ 100))
-    assertTrue "CrossOracle chunked > 128" (src.contains "cd_x64_toy_fn_a_c2")
-    assertTrue "CrossOracle unchunked <= 128" (!src.contains "cd_arm_toy_fn_a_c0")
+    assertTrue "CrossOracle _decCross helper"
+      (src.contains "def _decCross (s : String) : List Nat :=")
+    assertTrue "CrossOracle x64 _decCross"
+      (src.contains "def cd_x64_toy_fn_a : List Nat := _decCross")
+    assertTrue "CrossOracle arm _decCross"
+      (src.contains "def cd_arm_toy_fn_a : List Nat := _decCross")
+    assertTrue "CrossOracle no legacy chunks"
+      (!src.contains "cd_x64_toy_fn_a_c2" && !src.contains "cd_arm_toy_fn_a_c0")
 
 end
 
