@@ -9,7 +9,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -53,7 +52,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -280,12 +278,16 @@ public theorem limbsVal_msb_nz {xs : List (BitVec 64)} {n : Nat}
 public theorem bv64_ult_ofNat_false {a b : Nat}
     (_ha : a < 2 ^ 64) (_hb : b < 2 ^ 64) (h : b ≤ a) :
     BitVec.ult (BitVec.ofNat 64 a) (BitVec.ofNat 64 b) = false := by
-  rw [BitVec.ult]; simp [h]
+  rw [BitVec.ult, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt _ha, Nat.mod_eq_of_lt _hb]
+  simp [h]
 
 public theorem bv64_ult_ofNat_true {a b : Nat}
     (_ha : a < 2 ^ 64) (_hb : b < 2 ^ 64) (h : a < b) :
     BitVec.ult (BitVec.ofNat 64 a) (BitVec.ofNat 64 b) = true := by
-  rw [BitVec.ult]; simp [h]
+  rw [BitVec.ult, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt _ha, Nat.mod_eq_of_lt _hb]
+  simp [h]
 
 public theorem bv64_beq0_ofNat_false {a : Nat} (ha : a < 2 ^ 64) (hpos : 0 < a) :
     (BitVec.ofNat 64 a == 0#64) = false := by

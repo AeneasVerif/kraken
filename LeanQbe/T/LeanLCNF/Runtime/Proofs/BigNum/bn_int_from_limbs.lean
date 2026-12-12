@@ -13,7 +13,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # WP Soundness Proof for `bn_int_from_limbs` (`Runtime.Proofs.BigNum.bn_int_from_limbs`)
@@ -27,7 +26,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
-open LeanQbe.T.ProofKit
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
@@ -415,8 +413,7 @@ public theorem bn_int_from_limbs_wp (Γ : Env)
               have htn1 : tn = 1 := by
                 have := congrArg BitVec.toNat htn1Bit
                 rwa [htnMod] at this
-              have hpow62 : (1#64).toNat * 2 ^ (62 : Nat) % 2 ^ 64 = 2 ^ 62 := by decide
-              have hnlt62 : ¬ bufXs[0 / 8].toNat < 2 ^ 62 := fun h => hc (hpow62.symm ▸ h)
+              have hnlt62 : ¬ bufXs[0 / 8].toNat < 2 ^ 62 := by bv_omega
               have h1LeBuf : 1 ≤ bufXs.length := htn1 ▸ Nat.le_trans htnLeN hnLen
               have hValEq : limbsVal (List.take n.toNat bufXs) = bufXs[0 / 8].toNat := by
                 rw [← limbsVal_trimLenLoop bufXs n.toNat hnLen,
@@ -440,8 +437,7 @@ public theorem bn_int_from_limbs_wp (Γ : Env)
               have htn1 : tn = 1 := by
                 have := congrArg BitVec.toNat htn1Bit
                 rwa [htnMod] at this
-              have hpow62 : (1#64).toNat * 2 ^ (62 : Nat) % 2 ^ 64 = 2 ^ 62 := by decide
-              have hle62 : bufXs[0 / 8].toNat ≤ 2 ^ 62 := hpow62 ▸ hc
+              have hle62 : bufXs[0 / 8].toNat ≤ 2 ^ 62 := by bv_omega
               have h1LeBuf : 1 ≤ bufXs.length := htn1 ▸ Nat.le_trans htnLeN hnLen
               have hGet : ∃ x0 xs, bufXs = x0 :: xs := match hxs : bufXs with
                 | [] => absurd h1LeBuf (by simp [hxs])
@@ -480,8 +476,7 @@ public theorem bn_int_from_limbs_wp (Γ : Env)
               have htn1 : tn = 1 := by
                 have := congrArg BitVec.toNat htn1Bit
                 rwa [htnMod] at this
-              have hpow62 : (1#64).toNat * 2 ^ (62 : Nat) % 2 ^ 64 = 2 ^ 62 := by decide
-              have hnle62 : ¬ bufXs[0 / 8].toNat ≤ 2 ^ 62 := fun h => hc (hpow62.symm ▸ h)
+              have hnle62 : ¬ bufXs[0 / 8].toNat ≤ 2 ^ 62 := by bv_omega
               have h1LeBuf : 1 ≤ bufXs.length := htn1 ▸ Nat.le_trans htnLeN hnLen
               have hValEq : limbsVal (List.take n.toNat bufXs) = bufXs[0 / 8].toNat := by
                 rw [← limbsVal_trimLenLoop bufXs n.toNat hnLen,

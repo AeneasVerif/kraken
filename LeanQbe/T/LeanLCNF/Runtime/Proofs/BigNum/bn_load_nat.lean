@@ -13,7 +13,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # WP Soundness Proof for `bn_load_nat` (`Runtime.Proofs.BigNum.bn_load_nat`)
@@ -27,7 +26,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
-open LeanQbe.T.ProofKit
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
@@ -90,7 +88,7 @@ public theorem bn_load_nat_wp (Γ : Env)
         have hlen' : dstXs'.length = dstXs.length := by simp [dstXs']; omega
         have htake' : limbsVal (List.take (limbLenNat val) dstXs') = val := by
           rw [hll1]
-          simp [dstXs', limbsVal, BitVec.toNat_ofNat]
+          simp [dstXs', limbsVal, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : val < 2 ^ 64)]
         have hdrop' : List.drop (limbLenNat val) dstXs' = List.drop (limbLenNat val) dstXs := by
           rw [hll1]; simp [dstXs']
         rw [show (1 : BitVec 64) = BitVec.ofNat 64 (limbLenNat val) from by simp [hll1]]

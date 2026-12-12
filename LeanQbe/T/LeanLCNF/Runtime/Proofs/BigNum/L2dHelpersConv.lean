@@ -12,7 +12,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
+meta import LeanQbe.T.Logic.BvBitsTactics
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -30,7 +31,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
-open LeanQbe.T.ProofKit
+open LeanQbe.T.BvBits
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -70,7 +71,7 @@ public theorem bv64_toInt_ofInt {z : Int} (hlo : -2 ^ 63 ≤ z) (hhi : z < 2 ^ 6
 
 private theorem bv64_shl1_toNat (z : BitVec 64) :
     (z <<< (1 : BitVec 64)).toNat = (z.toNat * 2) % 2 ^ 64 := by
-  c0_bv_omega
+  c0_bv_bits
 
 public theorem bv64_ofInt_small_enc (x : BitVec 64)
     (hx : -2 ^ 62 ≤ x.toInt ∧ x.toInt < 2 ^ 62) :
@@ -330,7 +331,7 @@ public theorem lcnfIntConv_op1_helper (Γ : Env)
       · ftactic =>
           have ha62 : aVal < 2 ^ 62 := by
             have hlt : a >>> (1 : BitVec 64) < (1 : BitVec 64) <<< (62 : BitVec 64) := by
-              c0_bv_omega
+              c0_bv_bits
             rw [ha1] at hlt
             have h1 := BitVec.lt_def.mp hlt
             have hpow : ((1 : BitVec 64) <<< (62 : BitVec 64)).toNat = 2 ^ 62 := by decide
@@ -354,7 +355,7 @@ public theorem lcnfIntConv_op1_helper (Γ : Env)
       · ftactic =>
           have haGe : 2 ^ 62 ≤ aVal := by
             have hnlt : ¬ a >>> (1 : BitVec 64) < (1 : BitVec 64) <<< (62 : BitVec 64) := by
-              c0_bv_omega
+              c0_bv_bits
             rw [ha1] at hnlt
             exact Nat.le_of_not_lt fun hlt => hnlt (BitVec.lt_def.mpr (by
               have hpow : ((1 : BitVec 64) <<< (62 : BitVec 64)).toNat = 2 ^ 62 := by decide

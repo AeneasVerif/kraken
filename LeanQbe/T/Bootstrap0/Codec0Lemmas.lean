@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Bootstrap0.Codec0
 public import LeanQbe.T.Bootstrap0.Codec0Lemmas1
 import LeanQbe.T.Bootstrap0.Codec0Kit
+meta import LeanQbe.T.Logic.BvBitsTactics
 
 /-!
 # Verified Round-Trip, Determinism, and Injectivity Proofs for `Codec0`
@@ -21,6 +22,8 @@ form an exact canonical bijection on `Mod0Bounded` `TFlatModule0`s:
 set_option autoImplicit false
 
 namespace LeanQbe.T.Bootstrap0
+
+open LeanQbe.T.BvBits
 
 open Codec0Spec
 
@@ -618,7 +621,7 @@ private theorem decodeNodeStep0_ok_bytes (ba : ByteArray) (pos : Nat) (step : Co
   by_cases hle3 : tag ≤ 3
   · rw [ite_true_eq hle3] at h; dsimp only [Codec0.decodeLinLowStep0] at h
     decode_ite_chain h with skip else
-      (have ht3 : tag = 3 := by c0_bv32_omega
+      (have ht3 : tag = 3 := by c0_bv_bits
        subst ht3; dsimp only [Codec0.decodeStoreStep0, Codec0.finishStoreStep0] at h
        codec_step ty, p2, ht ← Codec0.decodeTy0 ba (pos + 1) at h
        codec_step val, p3, hv ← Codec0.decodeArg0 ba p2 at h

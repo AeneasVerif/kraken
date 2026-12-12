@@ -1,7 +1,9 @@
 module
 
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
+import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Wasm.Decode
+meta import LeanQbe.T.Logic.BvBitsTactics
 import LeanQbe.T.Wasm.Normalize
 import LeanQbe.T.Wasm.Pipeline
 import LeanQbe.T.Wasm.Safety
@@ -206,7 +208,7 @@ theorem m1_memFill_oof_atomic (Γ : Env) (vmCtx memBase memLen memCap : BitVec 6
     (sep_cast hm (by ac_rfl)), ?_⟩
   wasm_wp_lets; rw [wp_jnz_]
   have hBnd : ((0#32 : BitVec 32).setWidth 64 + (16#32 : BitVec 32).setWidth 64).ule memLen =
-      true := by c0_bv_omega
+      true := by c0_bv_bits
   refine ⟨fun _ => ?_, fun hnot => by exfalso; rw [arg_var_val, hBnd] at hnot; cases hnot⟩
   simp only [emitBulkFuelCheck]; wasm_wp_lets; rw [wp_jnz_]
   refine ⟨fun hok => by exfalso; revert hok; decide, fun _ => ?_⟩
@@ -251,9 +253,9 @@ theorem m1_memCopy_oof_atomic (Γ : Env) (vmCtx memBase memLen memCap : BitVec 6
     (sep_cast hm (by ac_rfl)), ?_⟩
   wasm_wp_lets; rw [wp_jnz_]
   have hBnd1 : ((32#32 : BitVec 32).setWidth 64 + (16#32 : BitVec 32).setWidth 64).ule memLen =
-      true := by c0_bv_omega
+      true := by c0_bv_bits
   have hBnd2 : ((0#32 : BitVec 32).setWidth 64 + (16#32 : BitVec 32).setWidth 64).ule memLen =
-      true := by c0_bv_omega
+      true := by c0_bv_bits
   refine ⟨fun _ => ?_, fun hnot => by
     exfalso; rw [arg_var_val, hBnd1, hBnd2] at hnot; cases hnot⟩
   simp only [emitBulkFuelCheck]; wasm_wp_lets; rw [wp_jnz_]

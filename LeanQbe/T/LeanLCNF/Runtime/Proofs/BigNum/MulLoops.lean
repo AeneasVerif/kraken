@@ -10,7 +10,8 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.MulMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -35,7 +36,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
+open LeanQbe.T.BvBits
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref
@@ -209,7 +210,7 @@ private theorem mul_inner_1x_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mI
   have hinbOut : iNat + nb.toNat < outXs.length :=
     Nat.lt_of_lt_of_le (Nat.add_lt_add_right hltI _) hnout
   have hjToNatIn : (BitVec.ofNat 64 j).toNat = j :=
-    ArrayCursorInv.toNat_ofNat_lt (Nat.lt_of_le_of_lt hjLeIn nb.isLt)
+    bv_toNat_ofNat_lt (Nat.lt_of_le_of_lt hjLeIn nb.isLt)
   unfold mulInnerBodyExpr
   step_addr
   by_cases hltJ : j < nb.toNat
@@ -236,7 +237,7 @@ private theorem mul_inner_1x_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mI
     refine hRecIn (BitVec.ofNat 64 (j + 1), c2, ()) m1 ?_
       ⟨j + 1, outXs''.set (iNat + j) o0, hltJ, rfl, by simp [hlen''], ?_, hm1⟩
     · dsimp only
-      rw [ArrayCursorInv.toNat_ofNat_lt (Nat.lt_of_le_of_lt hltJ nb.isLt)]; omega
+      rw [bv_toNat_ofNat_lt (Nat.lt_of_le_of_lt hltJ nb.isLt)]; omega
     · rw [limbsVal_take_succ hjB]
       exact addmul1_inv_step1
         (limbsVal_take_set_of_lt outXs'' o0 (p := iNat + j) (M := iNat + nb.toNat)
@@ -354,7 +355,7 @@ public theorem mulSmall_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
       rintro Jj ⟨jBv, carry, ⟨⟩⟩ mIn ⟨j, outXs'', hjLeIn, hjEqIn, hlen'', hMacInv, hmIn⟩ hRecIn
       dsimp only at hjEqIn; subst hjEqIn
       have hjToNatIn : (BitVec.ofNat 64 j).toNat = j :=
-        ArrayCursorInv.toNat_ofNat_lt (Nat.lt_of_le_of_lt hjLeIn nb.isLt)
+        bv_toNat_ofNat_lt (Nat.lt_of_le_of_lt hjLeIn nb.isLt)
       dsimp only [Blocks.get_here]
       exact mul_inner_1x_body_wp hltI hjLeIn hna hnb hnout hlen'' hMacInv hmIn
         (fun ys m' hltμ hInv => hRecIn ys m' (by dsimp only; rwa [hjToNatIn]) hInv) hRecI
@@ -412,7 +413,7 @@ private theorem mulFast_row0_u4_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
   have hj4Le : jNat + 4 ≤ nb4 := by omega
   have hj4Lt64 : jNat + 4 < 2 ^ 64 := Nat.lt_of_le_of_lt hj4Le nb4Bv.isLt
   have hjToNat : (BitVec.ofNat 64 jNat).toNat = jNat :=
-    ArrayCursorInv.toNat_ofNat_lt (Nat.lt_trans hjLt nb4Bv.isLt)
+    bv_toNat_ofNat_lt (Nat.lt_trans hjLt nb4Bv.isLt)
   have hb3 : jNat + 3 < bXs.length :=
     Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_trans hj4Le hnb4B)
   have ho3 : jNat + 3 < outXs0.length :=
@@ -453,7 +454,7 @@ private theorem mulFast_row0_u4_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
   step_addr
   by_cases hDone : jNat + 4 = nb4Bv.toNat
   · have hgeBool : nb4Bv.ule (BitVec.ofNat 64 (jNat + 4)) = true := by
-      rw [BitVec.ule, decide_eq_true_eq, ArrayCursorInv.toNat_ofNat_lt hj4Lt64, hDone]
+      rw [BitVec.ule, decide_eq_true_eq, bv_toNat_ofNat_lt hj4Lt64, hDone]
       exact Nat.le_refl _
     refine wp_jnz_true hgeBool ?_
     rw [wp_jump]
@@ -461,14 +462,14 @@ private theorem mulFast_row0_u4_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
       ⟨_, by rw [hDone], by simp [hlen0], by rw [← hDone]; exact hInvNext, hm4⟩
   · have hltNext : jNat + 4 < nb4 := Nat.lt_of_le_of_ne hj4Le hDone
     have hgeBool : nb4Bv.ule (BitVec.ofNat 64 (jNat + 4)) = false := by
-      rw [BitVec.ule, decide_eq_false_iff_not, ArrayCursorInv.toNat_ofNat_lt hj4Lt64]
+      rw [BitVec.ule, decide_eq_false_iff_not, bv_toNat_ofNat_lt hj4Lt64]
       exact Nat.not_le_of_gt hltNext
     refine wp_jnz_false hgeBool ?_
     rw [wp_jump]
     refine hRec4 (cy, BitVec.ofNat 64 (jNat + 4), ()) m4 ?_
       ⟨jNat + 4, _, hltNext, by omega, rfl, by simp [hlen0], hInvNext, hm4⟩
     show nb4 - (BitVec.ofNat 64 (jNat + 4)).toNat < nb4 - (BitVec.ofNat 64 jNat).toNat
-    rw [hjToNat, ArrayCursorInv.toNat_ofNat_lt hj4Lt64]; omega
+    rw [hjToNat, bv_toNat_ofNat_lt hj4Lt64]; omega
 
 private theorem mulFast_inner_u4_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mL : Mem 64}
     {out a b nb4Bv ai : BitVec 64} {aXs bXs outXs outXs' : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -512,7 +513,7 @@ private theorem mulFast_inner_u4_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mL 
   have hj4Le : jNat + 4 ≤ nb4 := by omega
   have hj4Lt64 : jNat + 4 < 2 ^ 64 := Nat.lt_of_le_of_lt hj4Le nb4Bv.isLt
   have hjToNat : (BitVec.ofNat 64 jNat).toNat = jNat :=
-    ArrayCursorInv.toNat_ofNat_lt (Nat.lt_trans hjLt nb4Bv.isLt)
+    bv_toNat_ofNat_lt (Nat.lt_trans hjLt nb4Bv.isLt)
   have hb3 : jNat + 3 < bXs.length :=
     Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_trans hj4Le (Nat.le_trans hnb4Le hnbB))
   have hij4Le : iNat + jNat + 4 ≤ iNat + nbNat := by
@@ -584,7 +585,7 @@ private theorem mulFast_inner_u4_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mL 
   step_addr
   by_cases hDone : jNat + 4 = nb4Bv.toNat
   · have hgeBool : nb4Bv.ule (BitVec.ofNat 64 (jNat + 4)) = true := by
-      rw [BitVec.ule, decide_eq_true_eq, ArrayCursorInv.toNat_ofNat_lt hj4Lt64, hDone]
+      rw [BitVec.ule, decide_eq_true_eq, bv_toNat_ofNat_lt hj4Lt64, hDone]
       exact Nat.le_refl _
     refine wp_jnz_true hgeBool ?_
     rw [wp_jump]
@@ -592,14 +593,14 @@ private theorem mulFast_inner_u4_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mL 
       ⟨_, by rw [hDone], by simp [hlen''], by rw [← hDone]; exact hMacNext, hm4⟩
   · have hltNext : jNat + 4 < nb4 := Nat.lt_of_le_of_ne hj4Le hDone
     have hgeBool : nb4Bv.ule (BitVec.ofNat 64 (jNat + 4)) = false := by
-      rw [BitVec.ule, decide_eq_false_iff_not, ArrayCursorInv.toNat_ofNat_lt hj4Lt64]
+      rw [BitVec.ule, decide_eq_false_iff_not, bv_toNat_ofNat_lt hj4Lt64]
       exact Nat.not_le_of_gt hltNext
     refine wp_jnz_false hgeBool ?_
     rw [wp_jump]
     refine hRec4 (BitVec.ofNat 64 (jNat + 4), c2, ()) m4 ?_
       ⟨jNat + 4, _, hltNext, by omega, rfl, by simp [hlen''], hMacNext, hm4⟩
     show nb4 - (BitVec.ofNat 64 (jNat + 4)).toNat < nb4 - (BitVec.ofNat 64 jNat).toNat
-    rw [hjToNat, ArrayCursorInv.toNat_ofNat_lt hj4Lt64]; omega
+    rw [hjToNat, bv_toNat_ofNat_lt hj4Lt64]; omega
 
 /-- WP proof for `mulFastExpr` (`1 ≤ na ≤ nb`, `4 ≤ nb`): 4× `mul_1_u4` + 4× dual-carry
 `addmul_1_u4`. -/
@@ -715,7 +716,7 @@ public theorem mulFast_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
           rintro Jj ⟨jBv, carry, ⟨⟩⟩ mIn ⟨j, outXs'', hjLeIn, hjEqIn, hlen'', hMacInv, hmIn⟩ hRecIn
           dsimp only at hjEqIn; subst hjEqIn
           have hjToNatIn : (BitVec.ofNat 64 j).toNat = j :=
-            ArrayCursorInv.toNat_ofNat_lt (Nat.lt_of_le_of_lt hjLeIn nb.isLt)
+            bv_toNat_ofNat_lt (Nat.lt_of_le_of_lt hjLeIn nb.isLt)
           dsimp only [Blocks.get_here]
           exact mul_inner_1x_body_wp hltI hjLeIn hna hnb hnout hlen'' hMacInv hmIn
             (fun ys m' hltμ hInv => hRecIn ys m' (by dsimp only; rwa [hjToNatIn]) hInv) hRecI

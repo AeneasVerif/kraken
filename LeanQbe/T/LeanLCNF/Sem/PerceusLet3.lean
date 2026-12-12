@@ -67,7 +67,7 @@ theorem bv_setWidth_ofNat_2n1_ushift1 {w n : Nat} (_hw : w ≤ 64) (hn : n < 2 ^
   rw [hval]
   ext i hi
   simp [BitVec.getElem_eq_testBit_toNat, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-    Nat.testBit_mod_two_pow, hi]
+    Nat.testBit_mod_two_pow, hi, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
 
 theorem ty_width_of_not_scalar {ty : LcTy} (h : ty.isScalar = false) :
     ty.width = 64 := by

@@ -3,7 +3,6 @@ public import LeanQbe.T.LeanLCNF.Sem.ValRep
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 import LeanQbe.T.LeanLCNF.Sem.PLemmas
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-public import LeanQbe.T.Logic.ProofKit
 set_option autoImplicit false
 namespace LeanQbe.T.LeanLCNF.Sem
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Runtime.Ref

@@ -2,10 +2,12 @@ module
 
 public import LeanQbe.T.Xcap.Bridge
 public import LeanQbe.T.MainCertProof
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.AbiLemmas
 import LeanQbe.T.FlatLemmas
 meta import Lean
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Generic Tests & Shared Dual-Arch Fixtures for `Xcap.Bridge` (`XcapBridgeTest`)
@@ -21,7 +23,7 @@ isolated closures):
    concrete `TargetInit` runner (`run_i64_of_cptr`) executing any `Xcap.cptr`.
 3. Generic round-trip checks (`fnSpec_to_cptr` ↔ `cptr_to_Γ`, including non-trivial abnormal
    exits `XPost` and `Target.Restored` callee-saved preservation).
-4. `check_std_axioms!` audit and MetaM import-closure isolation check confirming
+4. `checkAllowedAxioms` audit and MetaM import-closure isolation check confirming
    `LeanQbe.T.Xcap.Bridge` has `0` `Kraken.X64`, `Kraken.AArch64`, `Amd64`, or `Arm64` imports.
 -/
 
@@ -32,7 +34,7 @@ public section
 namespace LeanQbeTest.T.XcapBridgeTest
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Xcap LeanQbe.T.ProofKit
+open LeanQbe.T LeanQbe.T.Xcap
 
 /-! ## 1. Shared IR Modules, `SpecEntry` Tables, and `TableImpl` Proofs -/
 
@@ -343,50 +345,51 @@ theorem roundtrip_targetClosed_cptr {T : Target} (C : AddrCodec T) {host : T.mac
 
 /-! ## 4. `std3` Axiom Audit & Arch-Isolation Check on `LeanQbe.T.Xcap.Bridge` -/
 
-check_std_axioms!
-  LeanQbe.T.Xcap.AddrCodec.toBits_inj
-  LeanQbe.T.Xcap.AddrCodec.mkState_ofBits_toBits
-  LeanQbe.T.Xcap.TargetSafe.done
-  LeanQbe.T.Xcap.TargetSafe.done_toBits
-  LeanQbe.T.Xcap.TargetSafe.weaken
-  LeanQbe.T.Xcap.TargetSafe.bind
-  LeanQbe.T.Xcap.TargetSafe.closed
-  LeanQbe.T.Xcap.TargetClosed.of_eventually
-  LeanQbe.T.Xcap.TargetClosed.of_H
-  LeanQbe.T.Xcap.TargetClosed.weaken_H
-  LeanQbe.T.Xcap.targetSafe_iff_forall_closed
-  LeanQbe.T.Xcap.cptr_weaken
-  LeanQbe.T.Xcap.targetCallPre_mono_Ψ
-  LeanQbe.T.Xcap.targetCallPre_mono_spec
-  LeanQbe.T.Xcap.targetCallPre_of_noExit
-  LeanQbe.T.Xcap.fnSpec_to_cptr
-  LeanQbe.T.Xcap.fnSpec_to_targetSafe_cptr
-  LeanQbe.T.Xcap.cptr_to_Γ
-  LeanQbe.T.Xcap.cptr_of_targetClosed_to_Γ
-  LeanQbe.T.Xcap.fnSpec_iff_forall_targetSafe_cptr
-  LeanQbe.T.Xcap.fnSpec_iff_forall_targetClosed_cptr
-  LeanQbe.T.Xcap.fnSpec_to_legalEnv
-  LeanQbe.T.Xcap.fnSpec_to_legalEnv_noExit
-  LeanQbe.T.Xcap.cptr_to_legalEnv_fnSpec
-  LeanQbe.T.Xcap.cptr_to_legalEnv_fnSpec_noExit
-  LeanQbe.T.Xcap.env_ofTable_to_eff
-  LeanQbe.T.Xcap.cptr_table_to_extCallees
-  LeanQbe.T.Xcap.cptr_specTable_to_extCallees
-  LeanQbe.T.Xcap.extCalleesOfTable_uniq
-  LeanQbe.T.Xcap.moduleOk_wf_hwp
-  LeanQbe.T.Xcap.compiled_fnSpec_of_cptr_ext
-  LeanQbe.T.Xcap.compiled_to_cptr
-  LeanQbe.T.Xcap.compiled_ofTable_fnSpec_src
-  LeanQbe.T.Xcap.compiled_ofTable_cptr_src
-  LeanQbe.T.Xcap.linkedCert_fnSpec_of_cptr_ext
-  LeanQbe.T.Xcap.linkedCert_to_cptr
-  LeanQbe.T.Xcap.linkedCert_host_to_cptr_src
-  LeanQbe.T.Xcap.linkedCert_ofTable_fnSpec_src
-  LeanQbe.T.Xcap.linkedCert_ofTable_cptr_src
-  LeanQbeTest.T.XcapBridgeTest.opaqueInc_xcap_cptr
-  LeanQbeTest.T.XcapBridgeTest.run_i64_of_cptr
-  LeanQbeTest.T.XcapBridgeTest.roundtrip_fnSpec_preserves_exits
-  LeanQbeTest.T.XcapBridgeTest.roundtrip_targetClosed_cptr
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.Xcap.AddrCodec.toBits_inj,
+  ``LeanQbe.T.Xcap.AddrCodec.mkState_ofBits_toBits,
+  ``LeanQbe.T.Xcap.TargetSafe.done,
+  ``LeanQbe.T.Xcap.TargetSafe.done_toBits,
+  ``LeanQbe.T.Xcap.TargetSafe.weaken,
+  ``LeanQbe.T.Xcap.TargetSafe.bind,
+  ``LeanQbe.T.Xcap.TargetSafe.closed,
+  ``LeanQbe.T.Xcap.TargetClosed.of_eventually,
+  ``LeanQbe.T.Xcap.TargetClosed.of_H,
+  ``LeanQbe.T.Xcap.TargetClosed.weaken_H,
+  ``LeanQbe.T.Xcap.targetSafe_iff_forall_closed,
+  ``LeanQbe.T.Xcap.cptr_weaken,
+  ``LeanQbe.T.Xcap.targetCallPre_mono_Ψ,
+  ``LeanQbe.T.Xcap.targetCallPre_mono_spec,
+  ``LeanQbe.T.Xcap.targetCallPre_of_noExit,
+  ``LeanQbe.T.Xcap.fnSpec_to_cptr,
+  ``LeanQbe.T.Xcap.fnSpec_to_targetSafe_cptr,
+  ``LeanQbe.T.Xcap.cptr_to_Γ,
+  ``LeanQbe.T.Xcap.cptr_of_targetClosed_to_Γ,
+  ``LeanQbe.T.Xcap.fnSpec_iff_forall_targetSafe_cptr,
+  ``LeanQbe.T.Xcap.fnSpec_iff_forall_targetClosed_cptr,
+  ``LeanQbe.T.Xcap.fnSpec_to_legalEnv,
+  ``LeanQbe.T.Xcap.fnSpec_to_legalEnv_noExit,
+  ``LeanQbe.T.Xcap.cptr_to_legalEnv_fnSpec,
+  ``LeanQbe.T.Xcap.cptr_to_legalEnv_fnSpec_noExit,
+  ``LeanQbe.T.Xcap.env_ofTable_to_eff,
+  ``LeanQbe.T.Xcap.cptr_table_to_extCallees,
+  ``LeanQbe.T.Xcap.cptr_specTable_to_extCallees,
+  ``LeanQbe.T.Xcap.extCalleesOfTable_uniq,
+  ``LeanQbe.T.Xcap.moduleOk_wf_hwp,
+  ``LeanQbe.T.Xcap.compiled_fnSpec_of_cptr_ext,
+  ``LeanQbe.T.Xcap.compiled_to_cptr,
+  ``LeanQbe.T.Xcap.compiled_ofTable_fnSpec_src,
+  ``LeanQbe.T.Xcap.compiled_ofTable_cptr_src,
+  ``LeanQbe.T.Xcap.linkedCert_fnSpec_of_cptr_ext,
+  ``LeanQbe.T.Xcap.linkedCert_to_cptr,
+  ``LeanQbe.T.Xcap.linkedCert_host_to_cptr_src,
+  ``LeanQbe.T.Xcap.linkedCert_ofTable_fnSpec_src,
+  ``LeanQbe.T.Xcap.linkedCert_ofTable_cptr_src,
+  ``LeanQbeTest.T.XcapBridgeTest.opaqueInc_xcap_cptr,
+  ``LeanQbeTest.T.XcapBridgeTest.run_i64_of_cptr,
+  ``LeanQbeTest.T.XcapBridgeTest.roundtrip_fnSpec_preserves_exits,
+  ``LeanQbeTest.T.XcapBridgeTest.roundtrip_targetClosed_cptr
+]
 
 meta section
 

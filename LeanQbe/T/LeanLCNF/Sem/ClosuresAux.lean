@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.LeanLCNF.Sem.PerceusLet
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # Higher-Order Closure Un-erasure Helpers (`ClosuresAux`)

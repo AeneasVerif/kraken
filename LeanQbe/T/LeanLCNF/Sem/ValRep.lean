@@ -4,7 +4,6 @@ public import LeanQbe.T.LeanLCNF.Sem.P
 public import LeanQbe.T.LeanLCNF.Sem.RcCheck
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-public import LeanQbe.T.Logic.ProofKit
 set_option autoImplicit false
 namespace LeanQbe.T.LeanLCNF.Sem
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Runtime.Ref

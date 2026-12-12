@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.LeanLCNF.Sem.Perceus4
 public import LeanQbe.T.LeanLCNF.Sem.RcHeapStep
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # LCNF Perceus-Sound Simulation: `del` Step

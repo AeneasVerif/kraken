@@ -303,7 +303,6 @@ M4_PROOF_EXACT_MODS: frozenset[str] = frozenset(
 )
 M4_PROOF_PREFIXES: tuple[str, ...] = (
     "LeanQbe.T.Logic.C0Step",
-    "LeanQbe.T.Logic.ProofKit",
 )
 # Read-only external `import all Kraken.*` exceptions that still fail compilation
 # without `all`; every `(file, target)` pair is strictly scoped and non-public/non-meta.

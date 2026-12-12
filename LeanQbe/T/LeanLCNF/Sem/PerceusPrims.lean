@@ -197,7 +197,7 @@ private theorem getObjTagNat_step {σ : HState} {v : PVal} {w : Word} {tyv retTy
       refine ⟨o, ho, hoa, howf, ?_⟩
       have htag_eq : BitVec.ofNat 64 o.tag <<< 1 ||| 1#64 = BitVec.ofNat 64 (2 * c + 1) := by
         rw [hotag, bv64_tagged_ofNat64]
-        simp [BitVec.toNat_ofNat]
+        simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : c < 2 ^ 64)]
       rw [htag_eq]
       have hrv := retValRep_small_nat hrt hsafe (objs := σ.objs)
       exact hk hrv.1 hrv.2
@@ -324,7 +324,8 @@ private theorem taggedNat_hk_plain {σ : HState} {name : String}
       (¬retTy.isScalar → ∃ bv, rw = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64) → K rw σ) :
     K (Word.i64 ((BitVec.ofNat 64 len <<< 1) ||| 1#64)) σ := by
   have htag : BitVec.ofNat 64 len <<< 1 ||| 1#64 = BitVec.ofNat 64 (2 * n + 1) := by
-    rw [bv64_tagged_ofNat64, hlen]; simp [BitVec.toNat_ofNat]
+    rw [bv64_tagged_ofNat64, hlen]
+    simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
   rw [htag]; subst hres
   have hrv := retValRep_small_nat hret hlt (objs := σ.objs)
   exact hk_plain hsp hnp hnpm hrv.1 hrv.2

@@ -1,7 +1,7 @@
 module
 
 import LeanQbe.T.Arm64.IselShiftLemmas
-meta import LeanQbe.T.Logic.ProofKit
+meta import LeanQbeTest.T.Common.AxiomAudit
 import Kraken.AArch64.Parser
 
 /-!
@@ -131,14 +131,14 @@ theorem witness_xor_w64_asr (h : Host) (s : MachineData)
   refine hspec hinfix (fun s' ⟨hhold, hmem⟩ hfr => hcont s' ⟨?_, hmem⟩ hfr)
   simpa [ArmShiftAluOp.eval, ArmShiftOp.eval] using hhold.holds
 
-open LeanQbe.T.ProofKit in
-check_std_axioms!
-  LeanQbe.T.Arm64.armShiftedAluDir_wp
-  LeanQbe.T.Arm64.armShiftedAlu_wp
-  LeanQbe.T.Arm64.armShiftedAlu_spec
-  LeanQbe.T.Arm64.armShiftedAlu_zero32
-  LeanQbe.T.Arm64.armShiftedAlu_fallsTo_eval
-  LeanQbeTest.T.Arm64ShiftIselTest.witness_add_w32_zero_upper
-  LeanQbeTest.T.Arm64ShiftIselTest.witness_xor_w64_asr
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.Arm64.armShiftedAluDir_wp,
+  ``LeanQbe.T.Arm64.armShiftedAlu_wp,
+  ``LeanQbe.T.Arm64.armShiftedAlu_spec,
+  ``LeanQbe.T.Arm64.armShiftedAlu_zero32,
+  ``LeanQbe.T.Arm64.armShiftedAlu_fallsTo_eval,
+  ``LeanQbeTest.T.Arm64ShiftIselTest.witness_add_w32_zero_upper,
+  ``LeanQbeTest.T.Arm64ShiftIselTest.witness_xor_w64_asr
+]
 
 end LeanQbeTest.T.Arm64ShiftIselTest
