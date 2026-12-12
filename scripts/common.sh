@@ -420,7 +420,7 @@ leanqbe_maybe_singleflight() {
 }
 
 leanqbe_cleanup() {
-  [ -n "${_LEANQBE_SCOPE_UNIT:-}" ] && { systemctl --user stop "$_LEANQBE_SCOPE_UNIT" >/dev/null 2>&1 || true; _LEANQBE_SCOPE_UNIT=""; }
+  [ -n "${_LEANQBE_SCOPE_UNIT:-}" ] && { systemctl --user stop "${_LEANQBE_SCOPE_UNIT%.scope}.scope" >/dev/null 2>&1 || true; _LEANQBE_SCOPE_UNIT=""; }
   [ -n "${_LEANQBE_BUILD_PID:-}" ] && { kill "$_LEANQBE_BUILD_PID" 2>/dev/null || true; _LEANQBE_BUILD_PID=""; }
   [ "${_LEANQBE_LOCK_FD:-}" = "9" ] && { exec 9>&- 2>/dev/null || true; _LEANQBE_LOCK_FD=""; }
   if [ "${#_LEANQBE_CLEANUP_PATHS[@]}" -gt 0 ]; then
@@ -437,7 +437,22 @@ leanqbe_register_traps() {
 }
 
 leanqbe_scope_available() {
-  [ "${CHECK_NO_SCOPE:-0}" != "1" ] && command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope true >/dev/null 2>&1
+  [ "${CHECK_NO_SCOPE:-0}" != "1" ] || return 1
+  [ -d /run/systemd/system ] || return 1
+  command -v systemd-run >/dev/null 2>&1 || return 1
+  local _uid="${EUID:-$(id -u)}"
+  if [ -S "/run/user/${_uid}/bus" ]; then
+    return 0
+  fi
+  if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/bus" ]; then
+    return 0
+  fi
+  if [[ "${DBUS_SESSION_BUS_ADDRESS:-}" == unix:path=* ]]; then
+    local _dbus_sock="${DBUS_SESSION_BUS_ADDRESS#unix:path=}"
+    _dbus_sock="${_dbus_sock%%,*}"
+    [ -S "$_dbus_sock" ] && return 0
+  fi
+  return 1
 }
 
 build_cgroup_cmd() {
@@ -510,7 +525,7 @@ run_cgroup() {
   wait "$_LEANQBE_BUILD_PID" || rc=$?
   _LEANQBE_BUILD_PID=""
   [ "$use_lock" -eq 1 ] && [ "${_LEANQBE_LOCK_FD:-}" = "9" ] && { exec 9>&- 2>/dev/null || true; _LEANQBE_LOCK_FD=""; }
-  [ -n "${_LEANQBE_SCOPE_UNIT:-}" ] && { systemctl --user stop "$_LEANQBE_SCOPE_UNIT" >/dev/null 2>&1 || true; _LEANQBE_SCOPE_UNIT=""; }
+  [ -n "${_LEANQBE_SCOPE_UNIT:-}" ] && { systemctl --user stop "${_LEANQBE_SCOPE_UNIT%.scope}.scope" >/dev/null 2>&1 || true; _LEANQBE_SCOPE_UNIT=""; }
   return "$rc"
 }
 

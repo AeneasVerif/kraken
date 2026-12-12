@@ -26,8 +26,14 @@ class TestGenNativeSharded(unittest.TestCase):
         by_id = {t.id: t for t in targets}
         self.assertEqual(
             list(by_id.keys()),
-            ["FlintArf", "FlintQqbar", "FlintQqbarRoots", "FlintCalcium"],
+            ["FlintCaCert", "FlintArf", "FlintQqbar", "FlintQqbarRoots", "FlintCalcium"],
         )
+
+        cacert = by_id["FlintCaCert"]
+        self.assertTrue(cacert.enabled)
+        self.assertEqual(cacert.fn_count, 45)
+        self.assertTrue(cacert.multi_file_image)
+        self.assertEqual(len(cacert.lifted_specs), 1)
 
         arf = by_id["FlintArf"]
         self.assertTrue(arf.enabled)
@@ -67,17 +73,25 @@ class TestGenNativeSharded(unittest.TestCase):
             arches=("amd64", "arm64"),
             include_disabled=True,
         )
-        self.assertEqual(len(selected), 4)
+        self.assertEqual(len(selected), 5)
         paths = {rel for rel, _ in files}
 
-        # FlintArf uses single-file Flat.lean; larger targets use batched FlatB* + Flat.lean.
+        # FlintCaCert & FlintArf use single-file Flat.lean; larger targets use batched FlatB* + Flat.lean.
+        self.assertIn("LeanQbe/T/Examples/Flint/Build/CaCert/Flat.lean", paths)
+        self.assertNotIn("LeanQbe/T/Examples/Flint/Build/CaCert/FlatB0.lean", paths)
         self.assertIn("LeanQbe/T/Examples/Flint/Build/Arf/Flat.lean", paths)
         self.assertNotIn("LeanQbe/T/Examples/Flint/Build/Arf/FlatB0.lean", paths)
         for sub in ("Qqbar", "QqbarRoots", "Calcium"):
             self.assertIn(f"LeanQbe/T/Examples/Flint/Build/{sub}/FlatB0.lean", paths)
             self.assertIn(f"LeanQbe/T/Examples/Flint/Build/{sub}/Flat.lean", paths)
 
-        for name in ("NativeFlintArf", "NativeFlintQqbar", "NativeFlintQqbarRoots", "NativeFlintCalcium"):
+        for name in (
+            "NativeFlintCaCert",
+            "NativeFlintArf",
+            "NativeFlintQqbar",
+            "NativeFlintQqbarRoots",
+            "NativeFlintCalcium",
+        ):
             self.assertIn(f"LeanQbe/T/Amd64/Examples/{name}.lean", paths)
             self.assertIn(f"LeanQbe/T/Arm64/Examples/{name}.lean", paths)
             self.assertIn(f"LeanQbe/T/Amd64/Examples/{name}/Bounds.lean", paths)
@@ -201,6 +215,7 @@ class TestGenNativeSharded(unittest.TestCase):
         by_id = {t.id: t for t in targets}
 
         expected_sharding = {
+            "FlintCaCert": (6, 2, 2, 4, 2),
             "FlintArf": (7, 2, 2, 4, 2),
             "FlintQqbar": (16, 8, 8, 16, 8),
             "FlintQqbarRoots": (16, 8, 8, 16, 8),

@@ -4,6 +4,54 @@
   "default_shard_dir_threshold": 6000,
   "targets": [
     {
+      "id": "FlintCaCert",
+      "enabled": true,
+      "stem": "flintCaCert",
+      "build_ns": "LeanQbe.T.Examples.Flint.Build.CaCert",
+      "native_name": "NativeFlintCaCert",
+      "src_mod": "LeanQbe.T.Examples.Flint.Src.CaCert",
+      "src_mod_sym": "flintCaCertModule",
+      "unit_mod": "LeanQbe.T.Examples.Flint.Proofs.CaCertModule",
+      "unit_sym": "flintCaCertUnit",
+      "unit_open_ns": [
+        "LeanQbe.T.Examples.Flint.Proofs"
+      ],
+      "fn_count": 45,
+      "est_dirs_x64": 5704,
+      "est_dirs_arm64": 5200,
+      "max_bound": 2048,
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "seg_size": 12,
+      "flat_batch_size": 160,
+      "auto_slice": true,
+      "max_seg_dirs": 550,
+      "heavy_fn_dirs": 200,
+      "staged_fn_dirs": 165,
+      "image_shards": 6,
+      "multi_file_image": true,
+      "sk_files": 2,
+      "enc_files": 2,
+      "chk_files": 4,
+      "x64_sort_shards": 2,
+      "exports": [
+        "flint_ca_cert_exec"
+      ],
+      "lifted_specs": [
+        {
+          "name": "flintCaCert",
+          "fn": "flint_ca_cert_exec",
+          "abi": "(flintCaCertAbi scrLen)",
+          "dom": "(flintCaCertDom scrLen)",
+          "post": "flintCaCertPost",
+          "call_spec": "(flintCaCert_callSpec scrLen)",
+          "params": [
+            "(scrLen : Nat := 131072)"
+          ]
+        }
+      ]
+    },
+    {
       "id": "FlintArf",
       "enabled": true,
       "stem": "flintArf",
