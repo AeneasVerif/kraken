@@ -38,7 +38,8 @@ Audit R86 & R92 hardened:
   backing for ALL M0 read/write widths (8/16/32-bit) with lane-aligned `ValidRiscvWriteLane`;
 - `Boot0QuartzTraceCoupled` requires `SiliconFunctionalPins`, `QuartzBoot0ClosedRun`, monotone
   per-cycle `Boot0ChipKrakenRel` (`relAt t` for all `t ≤ k`), and commits bound to `tickToCycle`,
-  `extMipFn` (`extIrqPending`), and live `qCsrSubsys` M1 readback (`readRsp` + `csrSubsysDatR`);
+  `extMipFn` (`extIrqPending`), and in-window (`stepOfCycle c = i`, `c ≤ t`) address-matched M1
+  `qCsrSubsys` / `adapter1` readback (`readRsp`, `arSel`, `mRready`, `mAr.addr`, `csrSubsysDatR`);
 - Headlines 1, 2, AND 3 ALL derive **`regsMatch`** from `QuartzBoot0ClosedRun` + empty initial
   `m0Log` + lane-aligned `ValidRiscvM0Writes` / `ValidRiscvM0WritesSilicon` (NEVER assumed in
   `Boot0EarlyInitPinWitness`!);
@@ -220,8 +221,8 @@ structure Boot0EarlyInitPinWitness
 (with `SiliconFunctionalPins`) and a concrete `n`-step `Boot0Steps` ISA execution on the
 hardware-backed `extSocPeriphsMmioEnv`. Requires monotone `stepOfCycle`, full `Boot0ChipKrakenRel`
 at EVERY cycle `t ≤ k`, and on every committing cycle `t < k` binds `tickToCycle` to `t`,
-`extMipFn` to live `extIrqPending`, and every M1 read to a live `qCsrSubsys` `readRsp`
-(`csrSubsysDatR`) cycle `c ≤ t`! -/
+`extMipFn` to live `extIrqPending`, and every M1 read to an in-window (`stepOfCycle c = i`,
+`c ≤ t`), address-matched (`adapter1.rd.mAr.addr`) live `qCsrSubsys` `readRsp` handshake! -/
 structure Boot0QuartzTraceCoupled
     (q0 : Baochip1xState.interp)
     (inputs : Nat → Baochip1xSiliconWrapIn.interp)
@@ -247,9 +248,12 @@ structure Boot0QuartzTraceCoupled
                            qget((qAt t) .vexCore.cpuAclk.csrTrap.file.irqCsrs.extIrqPending) ∧
                          (∀ a v bits, isM1CsrAddr a = true →
                            (stTrace (i + 1)).mmioLog = .read a v bits :: (stTrace i).mmioLog →
-                           ∃ c ≤ t,
+                           ∃ c ≤ t, stepOfCycle c = i ∧
                              qget((qAt c) .soc.csrSubsys.bridge.axiliteState) =
                                CsrBridgeFsm.readRsp.toQ ∧
+                             qget((qAt c) .soc.csrSubsys.bridge.arSel) = 1#1 ∧
+                             qget((qAt c) .soc.adapter1.rd.mRready) = 1#1 ∧
+                             wordAlign32 qget((qAt c) .soc.adapter1.rd.mAr.addr) = wordAlign32 a ∧
                              m1Read (stTrace i).tick a bits =
                                extractLaneBits (csrSubsysDatR (qAt c)) a bits))
   pcEntry0         : (stTrace 0).mach.pc = Boot0.pc64 Boot0.PC_ENTRY_TRAMP0
