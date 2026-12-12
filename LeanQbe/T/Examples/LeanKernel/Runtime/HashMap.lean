@@ -26,7 +26,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 Open-addressed hash/cache containers over `C0MultiHeap` / `LkRuntime` (`0` externs, `0` exits,
 `0` stackalloc, acyclic, `<= 4` args, UBSan-clean C99):
 - `LkHashMap` (`u64 -> u64`) with linear probing, tombstones, load-factor rehashing, and RC-aware
-  `lk_obj_hmap_insert` / `lk_obj_hmap_destroy` value helpers.
+  `lk_obj_hmap_insert` / `lk_obj_hmap_erase` / `lk_obj_hmap_destroy` value helpers.
 - `LkPtrPairSet` (`(u64, u64)` set) for `expr_eq_fn` and `type_checker` with capacity-preserving
   `lk_pset_clear`.
 - `LkReplaceCache16` (`256` B, 16-slot direct-mapped RC-aware cache) matching Lean 4
@@ -210,7 +210,9 @@ u32 lk_hmap_find(LkHashMap *m, u64 key, u64 *out_val) {
       return 0u;
     }
     if (st == LK_SLOT_USED && es[idx].key == key) {
-      *out_val = es[idx].val;
+      if ((u64)out_val != 0ULL) {
+        *out_val = es[idx].val;
+      }
       return 1u;
     }
     idx = (idx + 1ULL) & mask;
@@ -244,6 +246,24 @@ u64 lk_hmap_get_or(LkHashMap *m, u64 key, u64 dflt) {
 
 u64 lk_hmap_insert(C0MultiHeap *mh, LkHashMap *m, u64 key, u64 val) {
   u64 cap = m->cap;
+  if (cap != 0ULL && (u64)m->entries != 0ULL) {
+    u64 mask0 = cap - 1ULL;
+    LkHashEntry *es0 = m->entries;
+    u64 idx0 = lk_hash_u64(key) & mask0;
+    u64 step0 = 0ULL;
+    while (step0 < cap) {
+      u64 st0 = es0[idx0].state;
+      if (st0 == LK_SLOT_EMPTY) {
+        break;
+      }
+      if (st0 == LK_SLOT_USED && es0[idx0].key == key) {
+        es0[idx0].val = val;
+        return 1ULL;
+      }
+      idx0 = (idx0 + 1ULL) & mask0;
+      step0 = step0 + 1ULL;
+    }
+  }
   if (cap == 0ULL) {
     if (lk_hmap_rehash(mh, m, 16ULL) == 0ULL) {
       return 0ULL;
@@ -326,6 +346,26 @@ u32 lk_hmap_erase(LkHashMap *m, u64 key) {
 u64 lk_obj_hmap_insert(LkRuntime *rt, LkHashMap *m, u64 key, u64 val) {
   lk_inc(val);
   u64 cap = m->cap;
+  if (cap != 0ULL && (u64)m->entries != 0ULL) {
+    u64 mask0 = cap - 1ULL;
+    LkHashEntry *es0 = m->entries;
+    u64 idx0 = lk_hash_u64(key) & mask0;
+    u64 step0 = 0ULL;
+    while (step0 < cap) {
+      u64 st0 = es0[idx0].state;
+      if (st0 == LK_SLOT_EMPTY) {
+        break;
+      }
+      if (st0 == LK_SLOT_USED && es0[idx0].key == key) {
+        u64 old_val = es0[idx0].val;
+        es0[idx0].val = val;
+        (void)lk_dec(rt, old_val);
+        return 1ULL;
+      }
+      idx0 = (idx0 + 1ULL) & mask0;
+      step0 = step0 + 1ULL;
+    }
+  }
   if (cap == 0ULL) {
     if (lk_hmap_rehash(&rt->mh, m, 16ULL) == 0ULL) {
       (void)lk_dec(rt, val);
@@ -380,6 +420,36 @@ u64 lk_obj_hmap_insert(LkRuntime *rt, LkHashMap *m, u64 key, u64 val) {
   }
   (void)lk_dec(rt, val);
   return 0ULL;
+}
+
+u32 lk_obj_hmap_erase(LkRuntime *rt, LkHashMap *m, u64 key) {
+  u64 cap = m->cap;
+  LkHashEntry *es = m->entries;
+  if (cap == 0ULL || (u64)es == 0ULL) {
+    return 0u;
+  }
+  u64 mask = cap - 1ULL;
+  u64 idx = lk_hash_u64(key) & mask;
+  u64 step = 0ULL;
+  while (step < cap) {
+    u64 st = es[idx].state;
+    if (st == LK_SLOT_EMPTY) {
+      return 0u;
+    }
+    if (st == LK_SLOT_USED && es[idx].key == key) {
+      u64 old_val = es[idx].val;
+      es[idx].key = 0ULL;
+      es[idx].val = 0ULL;
+      es[idx].state = LK_SLOT_TOMB;
+      m->len = m->len - 1ULL;
+      m->tombstones = m->tombstones + 1ULL;
+      (void)lk_dec(rt, old_val);
+      return 1u;
+    }
+    idx = (idx + 1ULL) & mask;
+    step = step + 1ULL;
+  }
+  return 0u;
 }
 
 void lk_obj_hmap_destroy(LkRuntime *rt, LkHashMap *m) {
@@ -595,21 +665,22 @@ void lk_rcache16_clear(LkRuntime *rt, LkReplaceCache16 *c) {
 }
 "
 
-/-- All hash map, pointer-pair set, and replace-cache functions (`11 + 11 = 22` functions). -/
+/-- All hash map, pointer-pair set, and replace-cache functions (`12 + 11 = 23` functions). -/
 @[expose] def lkHashMap_fns : List Fn :=
   lkHashMapCore_fns ++ lkPairCacheCore_fns
 
-/-- Closed acyclic `LeanQbe.T.Module` combining `lkLeanObjMod` (`99` fns) + `HashMap` (`22` fns). -/
+/-- Closed acyclic `LeanQbe.T.Module` combining `lkLeanObjMod` (`101` fns) + `HashMap` (`23` fns).
+-/
 @[expose] def lkHashMapMod : LeanQbe.T.Module :=
   { fns := lkLeanObjMod.fns ++ lkHashMap_fns, externs := [], exits := [] }
 
 end
 
-#guard lkHashMapCore_fns.length == 11
+#guard lkHashMapCore_fns.length == 12
 #guard lkPairCacheCore_fns.length == 11
-#guard lkHashMap_fns.length == 22
-#guard lkHashMapMod.fns.length == 122
-#guard (lkHashMapMod.fns.map Fn.name).eraseDups.length == 122
+#guard lkHashMap_fns.length == 23
+#guard lkHashMapMod.fns.length == 124
+#guard (lkHashMapMod.fns.map Fn.name).eraseDups.length == 124
 #guard lkHashMapMod.checkAcyclic == true
 #guard lkHashMapMod.fns.all (fun f => f.as.length <= 4)
 
@@ -620,7 +691,7 @@ theorem lkHashMapMod_checkAcyclic : lkHashMapMod.checkAcyclic = true := by t_ker
 theorem lkHashMapCore_fns_wf : ∀ f ∈ lkHashMapCore_fns, f.Wf := by
   intro f hf
   simp only [lkHashMapCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_hash_u64_wf
   · exact lk_hash_pair_wf
   · exact lk_hmap_init_wf
@@ -631,6 +702,7 @@ theorem lkHashMapCore_fns_wf : ∀ f ∈ lkHashMapCore_fns, f.Wf := by
   · exact lk_hmap_insert_wf
   · exact lk_hmap_erase_wf
   · exact lk_obj_hmap_insert_wf
+  · exact lk_obj_hmap_erase_wf
   · exact lk_obj_hmap_destroy_wf
 
 theorem lkPairCacheCore_fns_wf : ∀ f ∈ lkPairCacheCore_fns, f.Wf := by

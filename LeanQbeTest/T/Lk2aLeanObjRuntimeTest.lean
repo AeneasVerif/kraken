@@ -27,6 +27,7 @@ import LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
 import LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
+meta import Lean
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Elab
@@ -55,18 +56,24 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 
 Comprehensive arch-isolated verification for `Examples/LeanKernel/Runtime/`:
 1. **Architecture-isolation guard** (`0` X64 / Arm64 imports).
-2. **Live `gcc -std=c11` & `g++ -std=c++17` `_Static_assert` ABI Oracle** against upstream
-   `lean.h` (`v4.37.0-nightly-2026-11-08`): constants, `sizeof`, `alignof`, and `offsetof`
-   for every `Lk*` layout (`LkObj`..`LkPromise`).
-3. **Closed stackalloc-free C0 test driver (`lk2aTestMod`)**: objects/RC/sticky-overflow/
-   iterative `del_stack`, `LkMpz` <-> `LeanNat` (`BiPool`) bridge across the `2^63 - 1`
-   threshold and 192-bit multi-limb ops, persistent `rb_map` snapshots & sharing, and
-   `LkHashMap` / `LkPtrPairSet` / `LkReplaceCache16`.
+2. **Live `gcc -std=c11` & `g++ -std=c++17` ABI & Runtime Oracle** directly `#include`-ing live
+   `c0_growable_alloc.h` + `lk_lean_obj.h` from `getC0Headers` against dynamically resolved
+   `<lean/lean.h>` + `libleanshared` (`LEAN_INCLUDE_DIR`/`LEAN_LIB_DIR` or `Lean.findSysroot`,
+   `0` hardcoded corp paths): static-asserts every `LK_*` constant and `LkObj`..`LkPromise` layout,
+   and executes live `memcmp`, 5-band RC transitions (incl. active MT `-1 <-> -2`), and `LkMpz`
+   `lean_uint64_to_nat` / `lean_cstr_to_nat` (`2^128 + 1` 3-limb) parity checks.
+3. **Closed stackalloc-free C0 test driver (`lk2aTestMod`)**: all 5 RC bands incl. active MT
+   `[0xA0000001, 0xFFFFFFFF]` & active MT free, `LK_TAG_TASK` child drop, `m_cs_sz == 0` on big
+   types, `del_stack` growth + `lk_rt_reserve_del_stack` + fail-closed OOM `2u` & recovery, all
+   object accessors, allocation-free aliasing-safe `lk_nat_beq`/`lk_nat_ble` (even at 0 free
+   `BiPool` words), `lk_alloc_mpz_limbs` trimming/demotion, `2^64-1`/`2^64`/div-by-0/sat,
+   persistent `rb_map` snapshots & sharing, `LkHashMap` (`NULL` `out_val`, `get_or`, in-place
+   update, `lk_obj_hmap_erase`), `LkPtrPairSet`, and `LkReplaceCache16`.
 4. **4-way differential parity** on `lk2aTestMod`: `FlatInterp`, unfused & fused
    `FastInterp.RB64`, `PrintC` C99 (`gcc -std=c99 -O2 -Wall -Wextra -Werror
    -fsanitize=address,undefined`), plus `PrintCpp` emission check.
-5. **C++0 `ObjectRef` & `Buffer` execution suite (`lk2aCppMod`)** under `FlatInterp` and
-   `PrintC` ASan/UBSan.
+5. **C++0 `ObjectRef` (incl. `lk_scoped_objref_outlive`) & `Buffer` (`lk_buf8_*` + templates)
+   execution suite (`lk2aCppMod`)** under `FlatInterp` and `PrintC` ASan/UBSan.
 6. **`#assert_std3` axiom audit** on runtime acyclicity and well-formedness theorems.
 -/
 
@@ -119,78 +126,62 @@ private def runCmdChecked (exe : String) (args : Array String) : IO String := do
     throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
   pure out.stdout
 
-/-! ## 2. Live `gcc -std=c11` & `g++ -std=c++17` `_Static_assert` ABI Oracle vs `lean.h` -/
-
-private def leanIncDir : String :=
-  "/usr/local/google/home/andreser/.elan/toolchains/" ++
-  "leanprover--lean4-nightly---nightly-2026-11-08/include"
+/-! ## 2. Live `gcc -std=c11` & `g++ -std=c++17` ABI + `libleanshared` Oracle (`P0-1`, `P1-6`) -/
 
 private def abiOracleSrc : String :=
   "#include <stddef.h>\n" ++
   "#include <stdint.h>\n" ++
+  "#include <stdio.h>\n" ++
+  "#include <string.h>\n" ++
   "#include <lean/lean.h>\n\n" ++
+  "typedef uint8_t u8;\n" ++
+  "typedef uint16_t u16;\n" ++
+  "typedef uint32_t u32;\n" ++
+  "typedef uint64_t u64;\n" ++
+  "typedef int32_t i32;\n" ++
   "#ifdef __cplusplus\n" ++
+  "#define _Static_assert static_assert\n" ++
   "#define LK_SA(c, m) static_assert((c), m)\n" ++
   "#define LK_AO(t) alignof(t)\n" ++
+  "extern \"C\" void lean_initialize_runtime_module(void);\n" ++
   "#else\n" ++
   "#define LK_SA(c, m) _Static_assert((c), m)\n" ++
   "#define LK_AO(t) _Alignof(t)\n" ++
+  "extern void lean_initialize_runtime_module(void);\n" ++
   "#endif\n\n" ++
-  "typedef struct { int32_t m_rc; uint16_t m_cs_sz; uint8_t m_other; uint8_t m_tag; } LkObj;\n" ++
-  "typedef struct { LkObj m_header; uint64_t m_objs[]; } LkCtor;\n" ++
-  "typedef struct {\n" ++
-  "  LkObj m_header; uint64_t m_fun; uint16_t m_arity; uint16_t m_num_fixed;\n" ++
-  "  uint32_t _pad; uint64_t m_objs[];\n" ++
-  "} LkClosure;\n" ++
-  "typedef struct {\n" ++
-  "  LkObj m_header; uint64_t m_size; uint64_t m_capacity; uint64_t m_data[];\n" ++
-  "} LkArray;\n" ++
-  "typedef struct {\n" ++
-  "  LkObj m_header; uint64_t m_size; uint64_t m_capacity; uint8_t m_data[];\n" ++
-  "} LkSArray;\n" ++
-  "typedef struct {\n" ++
-  "  LkObj m_header; uint64_t m_size; uint64_t m_capacity;\n" ++
-  "  uint64_t m_length; uint8_t m_data[];\n" ++
-  "} LkString;\n" ++
-  "typedef struct {\n" ++
-  "  LkObj m_header; int32_t mp_alloc; int32_t mp_size; uint64_t *mp_d;\n" ++
-  "} LkMpz;\n" ++
-  "typedef struct { LkObj m_header; uint64_t m_value; uint64_t m_closure; } LkThunk;\n" ++
-  "typedef struct { LkObj m_header; uint64_t m_value; uint64_t m_imp; } LkTask;\n" ++
-  "typedef struct { LkObj m_header; uint64_t m_value; } LkRef;\n" ++
-  "typedef struct { LkObj m_header; uint64_t m_class; uint64_t m_data; } LkExternal;\n" ++
-  "typedef struct { LkObj m_header; uint64_t m_result; } LkPromise;\n\n" ++
-  "LK_SA(LeanMaxCtorTag == 243, \"LeanMaxCtorTag\");\n" ++
-  "LK_SA(LeanPromise == 244, \"LeanPromise\");\n" ++
-  "LK_SA(LeanClosure == 245, \"LeanClosure\");\n" ++
-  "LK_SA(LeanArray == 246, \"LeanArray\");\n" ++
-  "LK_SA(LeanStructArray == 247, \"LeanStructArray\");\n" ++
-  "LK_SA(LeanScalarArray == 248, \"LeanScalarArray\");\n" ++
-  "LK_SA(LeanString == 249, \"LeanString\");\n" ++
-  "LK_SA(LeanMPZ == 250, \"LeanMPZ\");\n" ++
-  "LK_SA(LeanThunk == 251, \"LeanThunk\");\n" ++
-  "LK_SA(LeanTask == 252, \"LeanTask\");\n" ++
-  "LK_SA(LeanRef == 253, \"LeanRef\");\n" ++
-  "LK_SA(LeanExternal == 254, \"LeanExternal\");\n" ++
-  "LK_SA(LeanReserved == 255, \"LeanReserved\");\n" ++
-  "LK_SA(LEAN_OBJECT_SIZE_DELTA == 8, \"LEAN_OBJECT_SIZE_DELTA\");\n" ++
-  "LK_SA(LEAN_MAX_SMALL_OBJECT_SIZE == 4096, \"LEAN_MAX_SMALL_OBJECT_SIZE\");\n" ++
-  "LK_SA(LEAN_MAX_CTOR_NUM_OBJS == 255, \"LEAN_MAX_CTOR_NUM_OBJS\");\n" ++
-  "LK_SA(LEAN_MAX_CTOR_SCALARS_SIZE == 1023, \"LEAN_MAX_CTOR_SCALARS_SIZE\");\n" ++
-  "LK_SA(LEAN_LINEAR_MARK_MASK == 0x80u, \"LEAN_LINEAR_MARK_MASK\");\n" ++
-  "LK_SA(LEAN_MAX_SMALL_NAT == 0x7FFFFFFFFFFFFFFFULL, \"LEAN_MAX_SMALL_NAT\");\n" ++
-  "LK_SA(LEAN_RC_INC_MAX == 0x10000ULL, \"LEAN_RC_INC_MAX\");\n" ++
-  "LK_SA((uint32_t)LEAN_RC_STUCK_ST == 0x80010000u, \"LEAN_RC_STUCK_ST\");\n" ++
-  "LK_SA((uint32_t)LEAN_RC_STICKY == 0x90000000u, \"LEAN_RC_STICKY\");\n" ++
-  "LK_SA((uint32_t)LEAN_RC_STICKY_DROP == 0xA0000000u, \"LEAN_RC_STICKY_DROP\");\n\n" ++
+  "#include \"c0_growable_alloc.h\"\n" ++
+  "#include \"lk_lean_obj.h\"\n\n" ++
+  "LK_SA(LK_MAX_CTOR_TAG == LeanMaxCtorTag, \"LK_MAX_CTOR_TAG\");\n" ++
+  "LK_SA(LK_TAG_PROMISE == LeanPromise, \"LK_TAG_PROMISE\");\n" ++
+  "LK_SA(LK_TAG_CLOSURE == LeanClosure, \"LK_TAG_CLOSURE\");\n" ++
+  "LK_SA(LK_TAG_ARRAY == LeanArray, \"LK_TAG_ARRAY\");\n" ++
+  "LK_SA(LK_TAG_STRUCT_ARRAY == LeanStructArray, \"LK_TAG_STRUCT_ARRAY\");\n" ++
+  "LK_SA(LK_TAG_SCALAR_ARRAY == LeanScalarArray, \"LK_TAG_SCALAR_ARRAY\");\n" ++
+  "LK_SA(LK_TAG_STRING == LeanString, \"LK_TAG_STRING\");\n" ++
+  "LK_SA(LK_TAG_MPZ == LeanMPZ, \"LK_TAG_MPZ\");\n" ++
+  "LK_SA(LK_TAG_THUNK == LeanThunk, \"LK_TAG_THUNK\");\n" ++
+  "LK_SA(LK_TAG_TASK == LeanTask, \"LK_TAG_TASK\");\n" ++
+  "LK_SA(LK_TAG_REF == LeanRef, \"LK_TAG_REF\");\n" ++
+  "LK_SA(LK_TAG_EXTERNAL == LeanExternal, \"LK_TAG_EXTERNAL\");\n" ++
+  "LK_SA(LK_TAG_RESERVED == LeanReserved, \"LK_TAG_RESERVED\");\n" ++
+  "LK_SA(LK_OBJECT_SIZE_DELTA == LEAN_OBJECT_SIZE_DELTA, \"LK_OBJECT_SIZE_DELTA\");\n" ++
+  "LK_SA(LK_MAX_SMALL_OBJECT_SIZE == LEAN_MAX_SMALL_OBJECT_SIZE, \"MAX_SMALL_OBJ\");\n" ++
+  "LK_SA(LK_MAX_CTOR_NUM_OBJS == LEAN_MAX_CTOR_NUM_OBJS, \"LK_MAX_CTOR_NUM_OBJS\");\n" ++
+  "LK_SA(LK_MAX_CTOR_SCALARS_SIZE == LEAN_MAX_CTOR_SCALARS_SIZE, \"MAX_CTOR_SCALARS\");\n" ++
+  "LK_SA(LK_LINEAR_MARK_MASK == LEAN_LINEAR_MARK_MASK, \"LK_LINEAR_MARK_MASK\");\n" ++
+  "LK_SA(LK_MAX_SMALL_NAT == LEAN_MAX_SMALL_NAT, \"LK_MAX_SMALL_NAT\");\n" ++
+  "LK_SA(LK_RC_INC_MAX == LEAN_RC_INC_MAX, \"LK_RC_INC_MAX\");\n" ++
+  "LK_SA(LK_RC_STUCK_ST == (uint32_t)LEAN_RC_STUCK_ST, \"LK_RC_STUCK_ST\");\n" ++
+  "LK_SA(LK_RC_STICKY == (uint32_t)LEAN_RC_STICKY, \"LK_RC_STICKY\");\n" ++
+  "LK_SA(LK_RC_STICKY_DROP == (uint32_t)LEAN_RC_STICKY_DROP, \"LK_RC_STICKY_DROP\");\n\n" ++
   "LK_SA(sizeof(LkObj) == sizeof(lean_object) && sizeof(LkObj) == 8, \"LkObj sz\");\n" ++
   "LK_SA(LK_AO(LkObj) == LK_AO(lean_object), \"LkObj align\");\n" ++
   "LK_SA(offsetof(LkObj, m_rc) == offsetof(lean_object, m_rc), \"LkObj.m_rc\");\n" ++
   "LK_SA(offsetof(LkObj, m_cs_sz) == 4 && offsetof(LkObj, m_other) == 6 && " ++
-  "offsetof(LkObj, m_tag) == 7, \"LkObj fields\");\n\n" ++
+  "offsetof(LkObj, m_tag) == 7, \"LkObj fields\");\n" ++
   "LK_SA(sizeof(LkCtor) == sizeof(lean_ctor_object) && sizeof(LkCtor) == 8, \"LkCtor sz\");\n" ++
   "LK_SA(LK_AO(LkCtor) == LK_AO(lean_ctor_object), \"LkCtor align\");\n" ++
-  "LK_SA(offsetof(LkCtor, m_objs) == offsetof(lean_ctor_object, m_objs), \"LkCtor.m_objs\");\n\n" ++
+  "LK_SA(offsetof(LkCtor, m_objs) == offsetof(lean_ctor_object, m_objs), \"LkCtor.m_objs\");\n" ++
   "LK_SA(sizeof(LkClosure) == sizeof(lean_closure_object) && sizeof(LkClosure) == 24, " ++
   "\"LkCls\");\n" ++
   "LK_SA(LK_AO(LkClosure) == LK_AO(lean_closure_object), \"LkClosure align\");\n" ++
@@ -200,66 +191,126 @@ private def abiOracleSrc : String :=
   "\"nf\");\n" ++
   "LK_SA(offsetof(LkClosure, _pad) == 20, \"LkClosure._pad\");\n" ++
   "LK_SA(offsetof(LkClosure, m_objs) == offsetof(lean_closure_object, m_objs), " ++
-  "\"Cls.objs\");\n\n" ++
+  "\"Cls.objs\");\n" ++
   "LK_SA(sizeof(LkArray) == sizeof(lean_array_object) && sizeof(LkArray) == 24, \"LkArr sz\");\n" ++
   "LK_SA(LK_AO(LkArray) == LK_AO(lean_array_object), \"LkArray align\");\n" ++
   "LK_SA(offsetof(LkArray, m_size) == offsetof(lean_array_object, m_size), \"Arr.sz\");\n" ++
-  "LK_SA(offsetof(LkArray, m_capacity) == offsetof(lean_array_object, m_capacity), " ++
-  "\"Arr.cap\");\n" ++
-  "LK_SA(offsetof(LkArray, m_data) == offsetof(lean_array_object, m_data), \"Arr.data\");\n\n" ++
+  "LK_SA(offsetof(LkArray, m_capacity) == offsetof(lean_array_object, m_capacity), \"Arr.c\");\n" ++
+  "LK_SA(offsetof(LkArray, m_data) == offsetof(lean_array_object, m_data), \"Arr.data\");\n" ++
   "LK_SA(sizeof(LkSArray) == sizeof(lean_sarray_object) && sizeof(LkSArray) == 24, " ++
   "\"LkSA sz\");\n" ++
   "LK_SA(LK_AO(LkSArray) == LK_AO(lean_sarray_object), \"LkSArray align\");\n" ++
   "LK_SA(offsetof(LkSArray, m_size) == offsetof(lean_sarray_object, m_size), \"SA.sz\");\n" ++
   "LK_SA(offsetof(LkSArray, m_capacity) == offsetof(lean_sarray_object, m_capacity), " ++
   "\"SA.cap\");\n" ++
-  "LK_SA(offsetof(LkSArray, m_data) == offsetof(lean_sarray_object, m_data), \"SA.data\");\n\n" ++
+  "LK_SA(offsetof(LkSArray, m_data) == offsetof(lean_sarray_object, m_data), \"SA.data\");\n" ++
   "LK_SA(sizeof(LkString) == sizeof(lean_string_object) && sizeof(LkString) == 32, \"LkStr\");\n" ++
   "LK_SA(LK_AO(LkString) == LK_AO(lean_string_object), \"LkString align\");\n" ++
   "LK_SA(offsetof(LkString, m_size) == offsetof(lean_string_object, m_size), \"Str.sz\");\n" ++
   "LK_SA(offsetof(LkString, m_capacity) == offsetof(lean_string_object, m_capacity), " ++
   "\"Str.c\");\n" ++
   "LK_SA(offsetof(LkString, m_length) == offsetof(lean_string_object, m_length), \"Str.len\");\n" ++
-  "LK_SA(offsetof(LkString, m_data) == offsetof(lean_string_object, m_data), \"Str.data\");\n\n" ++
+  "LK_SA(offsetof(LkString, m_data) == offsetof(lean_string_object, m_data), \"Str.data\");\n" ++
   "LK_SA(sizeof(LkMpz) == 24 && LK_AO(LkMpz) == LK_AO(void *), \"LkMpz sz/align\");\n" ++
   "LK_SA(offsetof(LkMpz, m_header) == 0 && offsetof(LkMpz, mp_alloc) == 8 && " ++
-  "offsetof(LkMpz, mp_size) == 12 && offsetof(LkMpz, mp_d) == 16, \"LkMpz fields\");\n\n" ++
+  "offsetof(LkMpz, mp_size) == 12 && offsetof(LkMpz, mp_d) == 16, \"LkMpz fields\");\n" ++
   "LK_SA(sizeof(LkThunk) == sizeof(lean_thunk_object) && sizeof(LkThunk) == 24, \"LkThunk\");\n" ++
   "LK_SA(LK_AO(LkThunk) == LK_AO(lean_thunk_object), \"LkThunk align\");\n" ++
   "LK_SA(offsetof(LkThunk, m_value) == offsetof(lean_thunk_object, m_value), \"Thk.val\");\n" ++
-  "LK_SA(offsetof(LkThunk, m_closure) == offsetof(lean_thunk_object, m_closure), " ++
-  "\"Thk.cls\");\n\n" ++
+  "LK_SA(offsetof(LkThunk, m_closure) == offsetof(lean_thunk_object, m_closure), \"Thk.cls\");\n" ++
   "LK_SA(sizeof(LkTask) == sizeof(lean_task_object) && sizeof(LkTask) == 24, \"LkTask\");\n" ++
   "LK_SA(LK_AO(LkTask) == LK_AO(lean_task_object), \"LkTask align\");\n" ++
   "LK_SA(offsetof(LkTask, m_value) == offsetof(lean_task_object, m_value), \"Tsk.val\");\n" ++
-  "LK_SA(offsetof(LkTask, m_imp) == offsetof(lean_task_object, m_imp), \"Tsk.imp\");\n\n" ++
+  "LK_SA(offsetof(LkTask, m_imp) == offsetof(lean_task_object, m_imp), \"Tsk.imp\");\n" ++
   "LK_SA(sizeof(LkRef) == sizeof(lean_ref_object) && sizeof(LkRef) == 16, \"LkRef\");\n" ++
   "LK_SA(LK_AO(LkRef) == LK_AO(lean_ref_object), \"LkRef align\");\n" ++
-  "LK_SA(offsetof(LkRef, m_value) == offsetof(lean_ref_object, m_value), \"Ref.val\");\n\n" ++
+  "LK_SA(offsetof(LkRef, m_value) == offsetof(lean_ref_object, m_value), \"Ref.val\");\n" ++
   "LK_SA(sizeof(LkExternal) == sizeof(lean_external_object) && sizeof(LkExternal) == 24, " ++
   "\"Ext\");\n" ++
   "LK_SA(LK_AO(LkExternal) == LK_AO(lean_external_object), \"LkExternal align\");\n" ++
   "LK_SA(offsetof(LkExternal, m_class) == offsetof(lean_external_object, m_class), \"Ext.c\");\n" ++
-  "LK_SA(offsetof(LkExternal, m_data) == offsetof(lean_external_object, m_data), \"Ext.d\");\n\n" ++
+  "LK_SA(offsetof(LkExternal, m_data) == offsetof(lean_external_object, m_data), \"Ext.d\");\n" ++
   "LK_SA(sizeof(LkPromise) == sizeof(lean_promise_object) && sizeof(LkPromise) == 16, " ++
   "\"Prom\");\n" ++
   "LK_SA(LK_AO(LkPromise) == LK_AO(lean_promise_object), \"LkPromise align\");\n" ++
-  "LK_SA(offsetof(LkPromise, m_result) == offsetof(lean_promise_object, m_result), \"Prom.r\");\n"
+  "LK_SA(offsetof(LkPromise, m_result) == offsetof(lean_promise_object, m_result), " ++
+  "\"Prom.r\");\n\n" ++
+  "int main(void) {\n" ++
+  "  lean_initialize_runtime_module();\n" ++
+  "  lean_object lo; memset(&lo, 0, sizeof(lo));\n" ++
+  "  lean_set_st_header(&lo, 5u, 2u);\n" ++
+  "  LkObj lk = { 1, 0u, 2u, 5u };\n" ++
+  "  if (memcmp(&lo, &lk, 8) != 0) return 1;\n" ++
+  "  lean_object lp; memset(&lp, 0xFF, sizeof(lp));\n" ++
+  "  lean_set_non_heap_header(&lp, 24u, 7u, 3u);\n" ++
+  "  LkObj lkp = { 0, 24u, 3u, 7u };\n" ++
+  "  if (memcmp(&lp, &lkp, 8) != 0) return 2;\n" ++
+  "  if (!lean_is_persistent(&lp) || lean_is_st(&lp) || lean_is_mt(&lp)) return 3;\n" ++
+  "  if (!lean_is_st(&lo) || !lean_is_exclusive(&lo) || lean_is_shared(&lo)) return 4;\n" ++
+  "  lo.m_rc = 2;\n" ++
+  "  if (!lean_is_st(&lo) || lean_is_exclusive(&lo) || !lean_is_shared(&lo)) return 5;\n" ++
+  "  lo.m_rc = (int32_t)LK_RC_STUCK_ST;\n" ++
+  "  if (!lean_is_mt(&lo) || lean_is_persistent(&lo) || lean_is_exclusive(&lo)) return 6;\n" ++
+  "  lo.m_rc = -1;\n" ++
+  "  if (!lean_is_mt(&lo) || lean_is_persistent(&lo) || lean_is_exclusive(&lo)) return 7;\n" ++
+  "  lean_inc_ref_n(&lo, 1);\n" ++
+  "  if ((uint32_t)lo.m_rc != 0xFFFFFFFEu) return 8;\n" ++
+  "  lean_dec_ref(&lo);\n" ++
+  "  if ((uint32_t)lo.m_rc != 0xFFFFFFFFu) return 9;\n" ++
+  "  lean_object *nmax = lean_uint64_to_nat(LK_MAX_SMALL_NAT);\n" ++
+  "  if (!lean_is_scalar(nmax) || lean_unbox(nmax) != LK_MAX_SMALL_NAT) return 10;\n" ++
+  "  lean_object *n63 = lean_uint64_to_nat(0x8000000000000000ULL);\n" ++
+  "  if (lean_is_scalar(n63) || lean_obj_tag(n63) != LK_TAG_MPZ) return 11;\n" ++
+  "  LkMpz *m63 = (LkMpz *)n63;\n" ++
+  "  if (m63->mp_size != 1 || m63->mp_d[0] != 0x8000000000000000ULL) return 12;\n" ++
+  "  lean_dec(n63);\n" ++
+  "  lean_object *n128 = lean_cstr_to_nat(\"340282366920938463463374607431768211457\");\n" ++
+  "  if (lean_is_scalar(n128) || lean_obj_tag(n128) != LK_TAG_MPZ) return 13;\n" ++
+  "  LkMpz *m128 = (LkMpz *)n128;\n" ++
+  "  if (m128->mp_size != 3 || m128->mp_d[0] != 1ULL || m128->mp_d[1] != 0ULL ||\n" ++
+  "      m128->mp_d[2] != 1ULL) return 14;\n" ++
+  "  lean_dec(n128);\n" ++
+  "  printf(\"LK2A_ABI_ORACLE_OK\\n\");\n" ++
+  "  return 0;\n" ++
+  "}\n"
 
-#eval show IO Unit from do
+#eval show Lean.CoreM Unit from do
+  let sysroot ← Lean.findSysroot
+  let incDir := (← IO.getEnv "LEAN_INCLUDE_DIR").getD (sysroot / "include").toString
+  let libDir := (← IO.getEnv "LEAN_LIB_DIR").getD (sysroot / "lib" / "lean").toString
+  let hdrs := getC0Headers (← Lean.getEnv)
+  let some hGrow := hdrs.get? "c0_growable_alloc.h"
+    | throwError "missing live c0_growable_alloc.h header"
+  let some hObj := hdrs.get? "lk_lean_obj.h"
+    | throwError "missing live lk_lean_obj.h header"
   let stamp ← IO.monoNanosNow
-  let cPath : System.FilePath := s!"/tmp/lk2a_abi_oracle_{stamp}.c"
-  let cppPath : System.FilePath := s!"/tmp/lk2a_abi_oracle_{stamp}.cpp"
+  let dir : System.FilePath := s!"/tmp/lk2a_abi_oracle_{stamp}"
+  IO.FS.createDirAll dir
   try
+    IO.FS.writeFile (dir / "c0_growable_alloc.h") hGrow
+    IO.FS.writeFile (dir / "lk_lean_obj.h") hObj
+    let cPath := dir / "oracle.c"
+    let cppPath := dir / "oracle.cpp"
+    let cBin := dir / "oracle_c11"
+    let cppBin := dir / "oracle_cpp17"
     IO.FS.writeFile cPath abiOracleSrc
     IO.FS.writeFile cppPath abiOracleSrc
     let _ ← runCmdChecked "/usr/bin/gcc"
-      #["-std=c11", "-I", leanIncDir, "-fsyntax-only", cPath.toString]
+      #[ "-std=c11", "-O2", "-I", dir.toString, "-I", incDir
+       , cPath.toString, "-L", libDir, s!"-Wl,-rpath,{libDir}", "-lleanshared"
+       , "-o", cBin.toString ]
+    let outC ← runCmdChecked cBin.toString #[]
+    if !outC.trimAscii.toString.endsWith "LK2A_ABI_ORACLE_OK" then
+      throwError "unexpected C11 ABI oracle output: {outC}"
     let _ ← runCmdChecked "/usr/bin/g++"
-      #["-std=c++17", "-I", leanIncDir, "-fsyntax-only", cppPath.toString]
+      #[ "-std=c++17", "-O2", "-I", dir.toString, "-I", incDir
+       , cppPath.toString, "-L", libDir, s!"-Wl,-rpath,{libDir}", "-lleanshared"
+       , "-o", cppBin.toString ]
+    let outCpp ← runCmdChecked cppBin.toString #[]
+    if !outCpp.trimAscii.toString.endsWith "LK2A_ABI_ORACLE_OK" then
+      throwError "unexpected C++17 ABI oracle output: {outCpp}"
   finally
-    try IO.FS.removeFile cPath catch _ => pure ()
-    try IO.FS.removeFile cppPath catch _ => pure ()
+    try IO.FS.removeDirAll dir catch _ => pure ()
 
 /-! ## 3. Closed Stackalloc-Free C0 Test Driver Module (`lk2aTestMod`) -/
 
@@ -270,6 +321,7 @@ c0_decl! (wf := true) lk2aDrvObjMpz "
 
 extern void lk_rt_init(LkRuntime *rt);
 extern u64 lk_rt_add_region(LkRuntime *rt, u64 base, u64 len);
+extern u64 lk_rt_reserve_del_stack(LkRuntime *rt, u64 min_cap);
 extern void lk_rt_destroy(LkRuntime *rt);
 extern u64 lk_box(u64 n);
 extern u64 lk_unbox(u64 o);
@@ -278,12 +330,14 @@ extern u32 lk_obj_tag(u64 o);
 extern u32 lk_is_persistent(u64 o);
 extern u32 lk_is_exclusive(u64 o);
 extern u32 lk_is_exclusive_obj(u64 o);
+extern u32 lk_is_shared(u64 o);
 extern u32 lk_is_mt_or_sticky(u64 o);
 extern void lk_set_non_heap_header(u64 o, u32 sz, u32 tag, u32 other);
 extern void lk_inc_n(u64 o, u64 n);
 extern void lk_inc(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u64 lk_alloc_ctor(LkRuntime *rt, u32 tag, u32 num_objs, u32 scalar_sz);
+extern void lk_ctor_set_tag(u64 o, u32 new_tag);
 extern u64 lk_ctor_get(u64 o, u32 i);
 extern void lk_ctor_set(u64 o, u32 i, u64 v);
 extern void lk_ctor_release(LkRuntime *rt, u64 o, u32 i);
@@ -297,17 +351,24 @@ extern u64 lk_ctor_get_uint64(u64 o, u32 off);
 extern void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
 extern u64 lk_expr_data(u64 o);
 extern u64 lk_alloc_closure(LkRuntime *rt, u64 fun, u32 arity, u32 num_fixed);
+extern u64 lk_closure_get(u64 o, u32 i);
 extern void lk_closure_set(u64 o, u32 i, u64 v);
 extern u64 lk_alloc_array(LkRuntime *rt, u64 sz, u64 cap);
+extern u64 lk_array_size(u64 o);
+extern u64 lk_array_capacity(u64 o);
+extern u64 lk_array_get(u64 o, u64 i);
 extern void lk_array_set(u64 o, u64 i, u64 v);
 extern void lk_array_mark_linear(u64 o);
 extern u32 lk_array_is_marked_linear(u64 o);
 extern u64 lk_alloc_sarray(LkRuntime *rt, u32 elem_sz, u64 sz, u64 cap);
 extern u32 lk_sarray_elem_size(u64 o);
+extern u64 lk_sarray_size(u64 o);
+extern u64 lk_sarray_capacity(u64 o);
 extern void lk_sarray_mark_linear(u64 o);
 extern u32 lk_sarray_is_marked_linear(u64 o);
 extern u64 lk_mk_string_from_bytes(LkRuntime *rt, u8 *src, u64 byte_len);
 extern u64 lk_string_size(u64 o);
+extern u64 lk_string_capacity(u64 o);
 extern u64 lk_string_len(u64 o);
 extern u32 lk_string_byte_at(u64 o, u64 i);
 extern u64 lk_alloc_thunk(LkRuntime *rt, u64 val, u64 cls);
@@ -316,6 +377,7 @@ extern u64 lk_alloc_ref(LkRuntime *rt, u64 val);
 extern u64 lk_alloc_external(LkRuntime *rt, u64 cls, u64 data);
 extern u64 lk_alloc_promise(LkRuntime *rt, u64 res);
 extern u64 lk_alloc_mpz_u64(LkRuntime *rt, u64 val);
+extern u64 lk_alloc_mpz_limbs(LkRuntime *rt, u64 *src, u64 nlimbs);
 extern u64 lk_nat_from_u64(LkRuntime *rt, u64 n);
 extern u64 lk_nat_to_u64_sat(u64 o);
 extern u64 lk_nat_beq(BiPool *pool, u64 a, u64 b);
@@ -338,7 +400,8 @@ extern u64 bi_pool_init(BiPool *pool, u64 *buf, u64 total_words, u64 scratch_wor
 u64 lk2a_test_objects_and_rc(u64 arena, u64 arena_len) {
   LkRuntime *rt = (LkRuntime *)arena;
   lk_rt_init(rt);
-  if (lk_rt_add_region(rt, arena + 2048ULL, arena_len - 2048ULL) == 0ULL) {
+  u64 rt_len = (arena_len > 49152ULL) ? (49152ULL - 2048ULL) : (arena_len - 2048ULL);
+  if (lk_rt_add_region(rt, arena + 2048ULL, rt_len) == 0ULL) {
     return 1ULL;
   }
   u64 sc = lk_box(42ULL);
@@ -389,7 +452,8 @@ u64 lk2a_test_objects_and_rc(u64 arena, u64 arena_len) {
     return 10ULL;
   }
   lk_ctor_set(c2, 0u, ch);
-  if (lk_ctor_get(c2, 0u) != ch) {
+  lk_ctor_set_tag(c2, 13u);
+  if (lk_ctor_get(c2, 0u) != ch || lk_obj_tag(c2) != 13u) {
     return 11ULL;
   }
   lk_ctor_set_uint64(c2, 8u, 0x1122334455667788ULL);
@@ -410,14 +474,19 @@ u64 lk2a_test_objects_and_rc(u64 arena, u64 arena_len) {
   (void)lk_dec(rt, c2);
   u64 cls = lk_alloc_closure(rt, 0x1234ULL, 3u, 1u);
   u64 cch = lk_alloc_ctor(rt, 3u, 0u, 0u);
-  if (cls == 0ULL || cch == 0ULL || ((LkClosure *)cls)->_pad != 0u) {
+  if (cls == 0ULL || cch == 0ULL || ((LkClosure *)cls)->_pad != 0u ||
+      ((LkObj *)cls)->m_cs_sz != 0u) {
     return 14ULL;
   }
   lk_closure_set(cls, 0u, cch);
+  if (lk_closure_get(cls, 0u) != cch) {
+    return 140ULL;
+  }
   (void)lk_dec(rt, cls);
   u64 arr = lk_alloc_array(rt, 2ULL, 4ULL);
   u64 ach = lk_alloc_ctor(rt, 4u, 0u, 0u);
-  if (arr == 0ULL || ach == 0ULL) {
+  if (arr == 0ULL || ach == 0ULL || ((LkObj *)arr)->m_cs_sz != 0u ||
+      lk_array_size(arr) != 2ULL || lk_array_capacity(arr) != 4ULL) {
     return 15ULL;
   }
   lk_array_mark_linear(arr);
@@ -425,9 +494,13 @@ u64 lk2a_test_objects_and_rc(u64 arena, u64 arena_len) {
     return 16ULL;
   }
   lk_array_set(arr, 0ULL, ach);
+  if (lk_array_get(arr, 0ULL) != ach) {
+    return 160ULL;
+  }
   (void)lk_dec(rt, arr);
   u64 sa = lk_alloc_sarray(rt, 4u, 3ULL, 4ULL);
-  if (sa == 0ULL) {
+  if (sa == 0ULL || ((LkObj *)sa)->m_cs_sz != 0u ||
+      lk_sarray_size(sa) != 3ULL || lk_sarray_capacity(sa) != 4ULL) {
     return 17ULL;
   }
   lk_sarray_mark_linear(sa);
@@ -444,7 +517,8 @@ u64 lk2a_test_objects_and_rc(u64 arena, u64 arena_len) {
   ubuf[5] = (u8)0x82u;
   ubuf[6] = (u8)0xACu;
   u64 str = lk_mk_string_from_bytes(rt, ubuf, 7ULL);
-  if (str == 0ULL || lk_string_size(str) != 8ULL || lk_string_len(str) != 4ULL ||
+  if (str == 0ULL || ((LkObj *)str)->m_cs_sz != 0u || lk_string_size(str) != 8ULL ||
+      lk_string_capacity(str) != 8ULL || lk_string_len(str) != 4ULL ||
       lk_string_byte_at(str, 7ULL) != 0u || lk_string_byte_at(str, 0ULL) != 104u) {
     return 19ULL;
   }
@@ -453,8 +527,9 @@ u64 lk2a_test_objects_and_rc(u64 arena, u64 arena_len) {
   u64 rf = lk_alloc_ref(rt, lk_alloc_ctor(rt, 1u, 0u, 0u));
   u64 pr = lk_alloc_promise(rt, lk_alloc_ctor(rt, 1u, 0u, 0u));
   u64 ex = lk_alloc_external(rt, 0x100ULL, 0x200ULL);
-  u64 tk = lk_alloc_task(rt, lk_box(1ULL), 0ULL);
-  if (thk == 0ULL || rf == 0ULL || pr == 0ULL || ex == 0ULL || tk == 0ULL ||
+  u64 tk_val = lk_alloc_ctor(rt, 1u, 0u, 0u);
+  u64 tk = lk_alloc_task(rt, tk_val, 0ULL);
+  if (thk == 0ULL || rf == 0ULL || pr == 0ULL || ex == 0ULL || tk == 0ULL || tk_val == 0ULL ||
       lk_obj_tag(thk) != LK_TAG_THUNK || lk_obj_tag(rf) != LK_TAG_REF ||
       lk_obj_tag(pr) != LK_TAG_PROMISE || lk_obj_tag(ex) != LK_TAG_EXTERNAL ||
       lk_obj_tag(tk) != LK_TAG_TASK) {
@@ -464,7 +539,9 @@ u64 lk2a_test_objects_and_rc(u64 arena, u64 arena_len) {
   (void)lk_dec(rt, rf);
   (void)lk_dec(rt, pr);
   (void)lk_dec(rt, ex);
-  (void)lk_dec(rt, tk);
+  if (lk_dec(rt, tk) != 1u || rt->live_objs != 0ULL) {
+    return 200ULL;
+  }
   u64 leaf = lk_alloc_ctor(rt, 0u, 0u, 0u);
   u64 diam = lk_alloc_ctor(rt, 2u, 2u, 0u);
   u64 mp = lk_alloc_mpz_u64(rt, 0x9000000000000001ULL);
@@ -511,6 +588,105 @@ u64 lk2a_test_objects_and_rc(u64 arena, u64 arena_len) {
   if (lk_dec(rt, st) != 0u || ((*(u64 *)st) & 0xFFFFFFFFULL) != (u64)LK_RC_STUCK_ST) {
     return 27ULL;
   }
+  /* P0-2: Active MT RC band [0xA0000001, 0xFFFFFFFF] + sticky-drop 0xA0000000 */
+  u64 mt = lk_alloc_ctor(rt, 1u, 0u, 0u);
+  if (mt == 0ULL) {
+    return 28ULL;
+  }
+  ((LkObj *)mt)->m_rc = -1;
+  if (lk_is_mt_or_sticky(mt) != 1u || lk_is_persistent(mt) != 0u ||
+      lk_is_exclusive(mt) != 0u || lk_is_shared(mt) != 0u) {
+    return 29ULL;
+  }
+  lk_inc(mt);
+  if (((*(u64 *)mt) & 0xFFFFFFFFULL) != 0xFFFFFFFEULL) {
+    return 30ULL;
+  }
+  lk_inc_n(mt, 4ULL);
+  if (((*(u64 *)mt) & 0xFFFFFFFFULL) != 0xFFFFFFFAULL) {
+    return 31ULL;
+  }
+  if (lk_dec(rt, mt) != 0u || ((*(u64 *)mt) & 0xFFFFFFFFULL) != 0xFFFFFFFBULL) {
+    return 32ULL;
+  }
+  lk_inc_n(mt, 0x70000000ULL);
+  if (((*(u64 *)mt) & 0xFFFFFFFFULL) != (u64)LK_RC_STICKY) {
+    return 33ULL;
+  }
+  lk_inc(mt);
+  if (lk_dec(rt, mt) != 0u || ((*(u64 *)mt) & 0xFFFFFFFFULL) != (u64)LK_RC_STICKY) {
+    return 34ULL;
+  }
+  u64 mt_drop = lk_alloc_ctor(rt, 1u, 0u, 0u);
+  if (mt_drop == 0ULL) {
+    return 35ULL;
+  }
+  ((LkObj *)mt_drop)->m_rc = (i32)LK_RC_STICKY_DROP;
+  if (lk_dec(rt, mt_drop) != 0u ||
+      ((*(u64 *)mt_drop) & 0xFFFFFFFFULL) != (u64)LK_RC_STICKY_DROP) {
+    return 36ULL;
+  }
+  lk_inc(mt_drop);
+  if (((*(u64 *)mt_drop) & 0xFFFFFFFFULL) != 0x9FFFFFFFULL) {
+    return 37ULL;
+  }
+  u64 mt_free = lk_alloc_ctor(rt, 1u, 1u, 0u);
+  u64 mt_ch = lk_alloc_ctor(rt, 2u, 0u, 0u);
+  if (mt_free == 0ULL || mt_ch == 0ULL) {
+    return 38ULL;
+  }
+  lk_ctor_set(mt_free, 0u, mt_ch);
+  u64 live_before_mt = rt->live_objs;
+  ((LkObj *)mt_free)->m_rc = -1;
+  if (lk_dec(rt, mt_free) != 1u || rt->live_objs + 2ULL != live_before_mt) {
+    return 39ULL;
+  }
+  /* P1-1: Wide fanout forcing del_stack growth (del_cap >= 32) + reserve */
+  u64 fan = lk_alloc_ctor(rt, 2u, 24u, 0u);
+  if (fan == 0ULL) {
+    return 40ULL;
+  }
+  u32 fi = 0u;
+  while (fi < 24u) {
+    u64 fch = lk_alloc_ctor(rt, 0u, 0u, 0u);
+    if (fch == 0ULL) {
+      return 41ULL;
+    }
+    lk_ctor_set(fan, fi, fch);
+    fi = fi + 1u;
+  }
+  if (lk_dec(rt, fan) != 1u || rt->del_cap < 32ULL) {
+    return 42ULL;
+  }
+  if (lk_rt_reserve_del_stack(rt, 48ULL) != 1u || rt->del_cap < 48ULL) {
+    return 43ULL;
+  }
+  /* P1-1: Fail-closed del_stack OOM (returns 2u, oom_drops == 1, header intact) + recovery */
+  LkRuntime *rt2 = (LkRuntime *)(arena + 49152ULL);
+  lk_rt_init(rt2);
+  u64 fpar = arena + 51200ULL;
+  u64 fleaf = arena + 51232ULL;
+  *(u64 *)fpar = 1ULL | (16ULL << 32ULL) | (1ULL << 48ULL) | (1ULL << 56ULL);
+  *(u64 *)(fpar + 8ULL) = fleaf;
+  *(u64 *)fleaf = 1ULL | (8ULL << 32ULL);
+  if (lk_dec(rt2, fpar) != 2u || rt2->oom_drops != 1ULL ||
+      ((*(u64 *)fpar) & 0xFFFFFFFFULL) != 1ULL) {
+    return 44ULL;
+  }
+  if (lk_rt_add_region(rt2, arena + 53248ULL, 12288ULL) == 0ULL ||
+      lk_rt_reserve_del_stack(rt2, 16ULL) != 1u || rt2->del_cap < 16ULL) {
+    return 45ULL;
+  }
+  u64 rp = lk_alloc_ctor(rt2, 1u, 1u, 0u);
+  u64 rc = lk_alloc_ctor(rt2, 0u, 0u, 0u);
+  if (rp == 0ULL || rc == 0ULL) {
+    return 46ULL;
+  }
+  lk_ctor_set(rp, 0u, rc);
+  if (lk_dec(rt2, rp) != 1u || rt2->live_objs != 0ULL) {
+    return 47ULL;
+  }
+  lk_rt_destroy(rt2);
   lk_rt_destroy(rt);
   return 0ULL;
 }
@@ -579,9 +755,51 @@ u64 lk2a_test_mpz_bridge(u64 arena, u64 arena_len) {
       lk_nat_beq(pool, pow100, shl100) != 1ULL ||
       lk_nat_beq(pool, shr63, n63) != 1ULL ||
       lk_nat_beq(pool, ba, a) != 1ULL || lk_nat_beq(pool, bo, b) != 1ULL ||
-      bx != lk_box(12ULL) || lk_nat_to_u64_sat(nmax) != LK_MAX_SMALL_NAT) {
+      bx != lk_box(12ULL) || lk_nat_to_u64_sat(nmax) != LK_MAX_SMALL_NAT ||
+      lk_nat_to_u64_sat(pow100) != 0xFFFFFFFFFFFFFFFFULL) {
     return 108ULL;
   }
+  /* P1-3 & P1-4: Aliased a == a, a <= a, a + a + 0-free-word BiPool beq/ble */
+  BiPool *epool = (BiPool *)(arena + 1664ULL);
+  if (bi_pool_init(epool, (u64 *)(arena + 1728ULL), 4ULL, 4ULL) == 0ULL) {
+    return 110ULL;
+  }
+  if (lk_nat_beq(epool, p3, p3) != 1ULL || lk_nat_ble(epool, p3, p3) != 1ULL ||
+      lk_nat_beq(epool, p3, p) != 0ULL || lk_nat_ble(epool, p, p3) != 1ULL ||
+      lk_nat_ble(epool, p3, p) != 0ULL) {
+    return 111ULL;
+  }
+  u64 aa = lk_nat_add(rt, pool, a, a);
+  u64 a2 = lk_nat_mul(rt, pool, a, lk_box(2ULL));
+  u64 m64 = lk_nat_from_u64(rt, 0xFFFFFFFFFFFFFFFFULL);
+  u64 carry64 = lk_nat_succ(rt, pool, m64);
+  u64 dz = lk_nat_div(rt, pool, a, lk_box(0ULL));
+  u64 mz = lk_nat_mod(rt, pool, a, lk_box(0ULL));
+  if (aa == 0ULL || a2 == 0ULL || m64 == 0ULL || carry64 == 0ULL ||
+      lk_nat_beq(epool, aa, a2) != 1ULL || ((LkMpz *)carry64)->mp_size != 2 ||
+      ((LkMpz *)carry64)->mp_d[0] != 0ULL || ((LkMpz *)carry64)->mp_d[1] != 1ULL ||
+      dz != lk_box(0ULL) || lk_nat_beq(epool, mz, a) != 1ULL) {
+    return 112ULL;
+  }
+  /* P2-1: lk_alloc_mpz_limbs canonical trimming & scalar demotion */
+  u64 *raw_limbs = (u64 *)(arena + 1800ULL);
+  raw_limbs[0] = 77ULL;
+  raw_limbs[1] = 0ULL;
+  raw_limbs[2] = 0ULL;
+  u64 dem = lk_alloc_mpz_limbs(rt, raw_limbs, 3ULL);
+  raw_limbs[0] = 0x8000000000000005ULL;
+  raw_limbs[1] = 0ULL;
+  u64 trim1 = lk_alloc_mpz_limbs(rt, raw_limbs, 2ULL);
+  if (dem != lk_box(77ULL) || trim1 == 0ULL || lk_is_scalar(trim1) != 0u ||
+      ((LkMpz *)trim1)->mp_size != 1 || ((LkMpz *)trim1)->mp_d[0] != 0x8000000000000005ULL) {
+    return 113ULL;
+  }
+  (void)lk_dec(rt, aa);
+  (void)lk_dec(rt, a2);
+  (void)lk_dec(rt, m64);
+  (void)lk_dec(rt, carry64);
+  (void)lk_dec(rt, mz);
+  (void)lk_dec(rt, trim1);
   (void)lk_dec(rt, n63);
   (void)lk_dec(rt, p1);
   (void)lk_dec(rt, s1);
@@ -628,9 +846,11 @@ extern u32 lk_rb_check_inv(LkRuntime *rt, u64 root);
 extern void lk_hmap_init(LkHashMap *m);
 extern void lk_hmap_destroy(C0MultiHeap *mh, LkHashMap *m);
 extern u32 lk_hmap_find(LkHashMap *m, u64 key, u64 *out_val);
+extern u64 lk_hmap_get_or(LkHashMap *m, u64 key, u64 dflt);
 extern u64 lk_hmap_insert(C0MultiHeap *mh, LkHashMap *m, u64 key, u64 val);
 extern u32 lk_hmap_erase(LkHashMap *m, u64 key);
 extern u64 lk_obj_hmap_insert(LkRuntime *rt, LkHashMap *m, u64 key, u64 val);
+extern u32 lk_obj_hmap_erase(LkRuntime *rt, LkHashMap *m, u64 key);
 extern void lk_obj_hmap_destroy(LkRuntime *rt, LkHashMap *m);
 extern void lk_pset_init(LkPtrPairSet *s);
 extern void lk_pset_destroy(C0MultiHeap *mh, LkPtrPairSet *s);
@@ -769,8 +989,18 @@ u64 lk2a_test_hash_containers(u64 arena, u64 arena_len) {
     }
     i = i + 1ULL;
   }
-  if (lk_hmap_find(hm, 1ULL, out_v) != 1u || *out_v != 900ULL) {
+  if (lk_hmap_find(hm, 1ULL, out_v) != 1u || *out_v != 900ULL ||
+      lk_hmap_find(hm, 1ULL, (u64 *)0) != 1u ||
+      lk_hmap_find(hm, 9999ULL, (u64 *)0) != 0u ||
+      lk_hmap_get_or(hm, 1ULL, 55ULL) != 900ULL ||
+      lk_hmap_get_or(hm, 9999ULL, 55ULL) != 55ULL) {
     return 308ULL;
+  }
+  /* P2-6: Update-in-place on existing key without spurious rehash */
+  u64 cap_before = hm->cap;
+  if (lk_hmap_insert(&rt->mh, hm, 1ULL, 901ULL) == 0ULL ||
+      hm->cap != cap_before || lk_hmap_get_or(hm, 1ULL, 0ULL) != 901ULL) {
+    return 3081ULL;
   }
   lk_hmap_destroy(&rt->mh, hm);
   lk_hmap_init(hm);
@@ -792,6 +1022,11 @@ u64 lk2a_test_hash_containers(u64 arena, u64 arena_len) {
     return 311ULL;
   }
   (void)lk_dec(rt, ov);
+  /* P2-6: lk_obj_hmap_erase drops owned value (live_objs decrements by 1) */
+  if (lk_obj_hmap_erase(rt, hm, 3ULL) != 1u || rt->live_objs != 11ULL ||
+      lk_obj_hmap_erase(rt, hm, 3ULL) != 0u) {
+    return 3111ULL;
+  }
   lk_obj_hmap_destroy(rt, hm);
   if (rt->live_objs != 0ULL) {
     return 312ULL;
@@ -951,8 +1186,14 @@ extern u64 lk_alloc_ctor(LkRuntime *rt, u32 tag, u32 num_objs, u32 scalar_sz);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u64 lk_objref_copy_roundtrip(u64 o);
 extern u64 lk_objref_nrvo_make(u64 o);
+extern u64 lk_scoped_objref_outlive(LkRuntime *rt, u64 o);
 extern u64 lk_objref_exit_paths(LkRuntime *rt, u64 o, u32 mode);
 extern u64 lk_objref_full_lifecycle(LkRuntime *rt, u64 persist_obj);
+extern void lk_buf8_init(u64 b);
+extern u64 lk_buf8_push(C0MultiHeap *mh, u64 b, u64 val);
+extern u64 lk_buf8_get(u64 b, u64 idx);
+extern u64 lk_buf8_pop(u64 b);
+extern void lk_buf8_destroy(C0MultiHeap *mh, u64 b);
 extern u64 lk_cpp_buffer_u64_test(C0MultiHeap *mh, u64 count);
 extern u64 lk_cpp_buffer_u32_test(C0MultiHeap *mh, u64 count);
 extern u64 lk_cpp_obj_buffer_raii_test(LkRuntime *rt, u64 count);
@@ -1000,6 +1241,26 @@ u64 lk2a_test_cpp_runtime(u64 arena, u64 arena_len) {
   if (lk_objref_exit_paths(rt, e3, 3u) != e3 || rt->live_objs != 0ULL) {
     return 410ULL;
   }
+  /* P1-7: scoped_obj_ref rc=1 outlives inner owner and frees on outer exit */
+  u64 eo = lk_alloc_ctor(rt, 1u, 0u, 0u);
+  if (eo == 0ULL || lk_scoped_objref_outlive(rt, eo) != eo || rt->live_objs != 0ULL) {
+    return 4101ULL;
+  }
+  /* P1-10: flat LkU64Buf inline + heap spill/grow + pop + destroy */
+  u64 b8 = arena + 1728ULL;
+  lk_buf8_init(b8);
+  u64 bi = 0ULL;
+  while (bi < 20ULL) {
+    if (lk_buf8_push(&rt->mh, b8, bi * 3ULL + 1ULL) != 1ULL) {
+      return 4102ULL;
+    }
+    bi = bi + 1ULL;
+  }
+  if (lk_buf8_get(b8, 0ULL) != 1ULL || lk_buf8_get(b8, 19ULL) != 58ULL ||
+      lk_buf8_pop(b8) != 58ULL || lk_buf8_pop(b8) != 55ULL) {
+    return 4103ULL;
+  }
+  lk_buf8_destroy(&rt->mh, b8);
   if (lk_cpp_buffer_u64_test(&rt->mh, 3ULL) != 30ULL ||
       lk_cpp_buffer_u64_test(&rt->mh, 12ULL) != 282ULL) {
     return 411ULL;

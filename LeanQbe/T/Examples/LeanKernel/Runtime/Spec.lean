@@ -23,18 +23,23 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 /-!
 # Formal Specifications & Two-Zone `H_heap ∪ H_persist` Model (`Examples/LeanKernel/Runtime/Spec`)
 
-Exact Lean 4.37.0 (`lean.h`) separation-logic specification layer for `LK-2a`:
-1. **Upstream RC Bands & Algebraic Laws**:
+Exact Lean 4.37.0 (`lean.h`) separation-logic specification layer for `LK-2a` (sequential,
+single-threaded, non-atomic realization):
+1. **Upstream 5-Band RC State Machine & Algebraic Laws**:
    - Exact `LK_MAX_CTOR_TAG = 243`, `LK_MAX_SMALL_NAT = 2^63 - 1`, `LK_RC_STUCK_ST = 0x80010000u`,
-     `LK_RC_STICKY = 0x90000000u`, `LK_RC_STICKY_DROP = 0xA0000000u`.
-   - `lkIncRcN`, `lkDecRc1`, `lkMkCtorHdr` (`align8(m_cs_sz)`), and pure proofs that ST overflow
-     freezes at `0x80010000u` (NEVER wrapping to `0`!), sticky/MT and persistent (`0`) are fixed
-     points, and `inc`/`dec` cancel below `2^31`.
+     `LK_RC_STICKY = 0x90000000u`, `LK_RC_STICKY_DROP = 0xA0000000u`, `lkRcLastMt = 0xFFFFFFFFu`.
+   - `lkIncRcN` and `lkDecRc1` match all 5 upstream `lean.h` v4.37.0 bands: persistent (`0`),
+     ST `[1, 0x7FFFFFFF]` (overflow freezes at `0x80010000u`, never wrapping to `0`),
+     sticky-frozen `[0x80000000, 0x90000000]` (fixed point of both `inc`/`dec`),
+     sticky-drop `(0x90000000, 0xA0000000]` (`inc` clamps to `0x90000000u`, `dec` no-op),
+     and active MT `(0xA0000000, 0xFFFFFFFF]` (`inc` decrements toward `0x90000000u`, `dec`
+     increments toward `0` and frees at `0xFFFFFFFF = -1`).
 2. **Two-Zone Separation-Logic Object Graph (`LkTwoZoneInv rt H_heap H_persist`)**:
    - Disjoint mutable heap zone `H_heap` (`m_rc ≠ 0`, backed by `MultiHeapInv rt regs live`,
      including `del_stack` and `LkMpz::mp_d` buffers) + disjoint read-only persistent zone
      `H_persist` (`m_rc = 0`, `.olean` / compact regions outside `C0MultiHeap`).
-   - Exact relational worklist semantics `LkWorklistDrop` for iterative `del_stack` child drop
+   - Pre-reservable `LkHasDelCap` / `lkRtReserveDelStackSpec` and exact relational worklist
+     semantics `LkWorklistDrop` for iterative `del_stack` child drop (including `LkTask::m_value`)
      preserving `LkTwoZoneInv` and leaving `H_persist` untouched.
 3. **Exit-Insensitive (`Spec.XFree`) Contracts** for `LeanObj`, `LkMpz` <-> `LeanNat` bridge
    (`LkNatDenotes` with exact `2^63 - 1` inline scalar boundary), `ObjectRef`, `Buffer`,
@@ -87,27 +92,48 @@ public section
 @[expose] def lkRcStuckSt : BitVec 32 := 0x80010000#32
 @[expose] def lkRcSticky : BitVec 32 := 0x90000000#32
 @[expose] def lkRcStickyDrop : BitVec 32 := 0xA0000000#32
+@[expose] def lkRcLastMt : BitVec 32 := 0xFFFFFFFF#32
 
 @[expose] def lkBox (n : BitVec 64) : BitVec 64 := (n <<< 1) ||| 1#64
 @[expose] def lkUnbox (o : BitVec 64) : BitVec 64 := o >>> 1
 
 @[expose] def lkRcIsPersistent (rc : BitVec 32) : Bool := rc == 0#32
 @[expose] def lkRcIsExcl (rc : BitVec 32) : Bool := rc == 1#32
+@[expose] def lkRcIsLastRef (rc : BitVec 32) : Bool := rc == 1#32 || rc == lkRcLastMt
 @[expose] def lkRcIsShared (rc : BitVec 32) : Bool := 1 < rc.toNat && rc.toNat < 2 ^ 31
 @[expose] def lkRcIsMtOrSticky (rc : BitVec 32) : Bool := decide (2 ^ 31 ≤ rc.toNat)
+@[expose] def lkRcIsStickyFrozen (rc : BitVec 32) : Bool :=
+  decide (2 ^ 31 ≤ rc.toNat ∧ rc.toNat ≤ lkRcSticky.toNat)
+@[expose] def lkRcIsStickyDrop (rc : BitVec 32) : Bool :=
+  decide (2 ^ 31 ≤ rc.toNat ∧ rc.toNat ≤ lkRcStickyDrop.toNat)
+@[expose] def lkRcIsUnstuckMt (rc : BitVec 32) : Bool :=
+  decide (lkRcSticky.toNat < rc.toNat)
+@[expose] def lkRcIsActiveMt (rc : BitVec 32) : Bool :=
+  decide (lkRcStickyDrop.toNat < rc.toNat)
 
-/-- Upstream Lean 4.37.0 single-threaded `lk_inc_n` header transition:
-no-op on `n = 0`, persistent (`0`), or sticky/MT (`≥ 2^31`); freezes ST overflow at
-`LK_RC_STUCK_ST = 0x80010000u` (`lean.h:708`), never wrapping to `0`. -/
+/-- Upstream Lean 4.37.0 5-band `lk_inc_n` header transition (sequential):
+no-op on `n = 0`, persistent (`0`), or sticky-frozen `[2^31, LK_RC_STICKY]`;
+ST `[1, 2^31)` freezes overflow at `LK_RC_STUCK_ST = 0x80010000u` (`lean.h:708`), never wrapping
+to `0`; unstuck MT `(LK_RC_STICKY, 0xFFFFFFFF]` decrements by `n` or clamps at `LK_RC_STICKY`. -/
 @[expose] def lkIncRcN (h : LeanObjHdr) (n : Nat) : LeanObjHdr :=
-  if n = 0 ∨ h.rc = 0#32 ∨ 2 ^ 31 ≤ h.rc.toNat then h
-  else if h.rc.toNat + n < 2 ^ 31 then { h with rc := BitVec.ofNat 32 (h.rc.toNat + n) }
-  else { h with rc := lkRcStuckSt }
+  if n = 0 ∨ h.rc = 0#32 then h
+  else if h.rc.toNat < 2 ^ 31 then
+    if h.rc.toNat + n < 2 ^ 31 then { h with rc := BitVec.ofNat 32 (h.rc.toNat + n) }
+    else { h with rc := lkRcStuckSt }
+  else if h.rc.toNat ≤ lkRcSticky.toNat then h
+  else if n < h.rc.toNat - lkRcSticky.toNat then
+    { h with rc := BitVec.ofNat 32 (h.rc.toNat - n) }
+  else { h with rc := lkRcSticky }
 
-/-- Upstream Lean 4.37.0 non-freeing `lk_dec` header transition (decrements shared ST
-`1 < rc < 2^31` by `1`; no-op on persistent, exclusive, or sticky/MT). -/
+/-- Upstream Lean 4.37.0 non-freeing `lk_dec` header transition:
+decrements shared ST `1 < rc < 2^31` by `1`, increments shared active MT
+`LK_RC_STICKY_DROP < rc < 0xFFFFFFFF` by `1`, and is a no-op on persistent (`0`),
+sticky-drop `[2^31, LK_RC_STICKY_DROP]`, or last-ref (`1`, `0xFFFFFFFF`). -/
 @[expose] def lkDecRc1 (h : LeanObjHdr) : LeanObjHdr :=
-  if 1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31 then { h with rc := h.rc - 1#32 } else h
+  if 1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31 then { h with rc := h.rc - 1#32 }
+  else if lkRcStickyDrop.toNat < h.rc.toNat ∧ h.rc.toNat < 0xFFFFFFFF then
+    { h with rc := h.rc + 1#32 }
+  else h
 
 @[expose] def lkAlign8 (n : Nat) : Nat := ((n + 7) / 8) * 8
 
@@ -142,25 +168,42 @@ end
 
 public section
 
-/-- ST overflow NEVER wraps to persistent `0#32`! -/
+/-- ST or MT `lk_inc_n` NEVER wraps a non-zero count to persistent `0#32`! -/
 theorem lkIncRcN_never_zero (h : LeanObjHdr) (n : Nat) (hne : h.rc ≠ 0#32) :
     (lkIncRcN h n).rc ≠ 0#32 := by
   unfold lkIncRcN
-  by_cases h1 : n = 0 ∨ h.rc = 0#32 ∨ 2 ^ 31 ≤ h.rc.toNat
+  by_cases h1 : n = 0 ∨ h.rc = 0#32
   · simp only [h1, ↓reduceIte]; exact hne
-  · by_cases h2 : h.rc.toNat + n < 2 ^ 31
-    · simp only [h1, h2, ↓reduceIte]
-      intro hz
-      have htn := congrArg BitVec.toNat hz
-      rw [BitVec.toNat_ofNat] at htn
-      change (h.rc.toNat + n) % 2 ^ 32 = 0 at htn
-      have hpos : 0 < h.rc.toNat := by
-        have : h.rc.toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq h0)
+  · simp only [h1, ↓reduceIte]
+    by_cases hst : h.rc.toNat < 2 ^ 31
+    · simp only [hst, ↓reduceIte]
+      by_cases h2 : h.rc.toNat + n < 2 ^ 31
+      · simp only [h2, ↓reduceIte]
+        intro hz
+        have htn := congrArg BitVec.toNat hz
+        rw [BitVec.toNat_ofNat] at htn
+        change (h.rc.toNat + n) % 2 ^ 32 = 0 at htn
+        have hpos : 0 < h.rc.toNat := by
+          have : h.rc.toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq h0)
+          omega
+        rw [Nat.mod_eq_of_lt (by omega)] at htn
         omega
-      rw [Nat.mod_eq_of_lt (by omega)] at htn
-      omega
-    · simp only [h1, h2, ↓reduceIte]
-      decide
+      · simp only [h2, ↓reduceIte]; decide
+    · simp only [hst, ↓reduceIte]
+      by_cases hsf : h.rc.toNat ≤ lkRcSticky.toNat
+      · simp only [hsf, ↓reduceIte]; exact hne
+      · simp only [hsf, ↓reduceIte]
+        by_cases hmt : n < h.rc.toNat - lkRcSticky.toNat
+        · simp only [hmt, ↓reduceIte]
+          intro hz
+          have htn := congrArg BitVec.toNat hz
+          rw [BitVec.toNat_ofNat] at htn
+          have hlt := h.rc.isLt
+          have hsk : lkRcSticky.toNat = 0x90000000 := rfl
+          change (h.rc.toNat - n) % 2 ^ 32 = 0 at htn
+          rw [Nat.mod_eq_of_lt (by omega)] at htn
+          omega
+        · simp only [hmt, ↓reduceIte]; decide
 
 /-- Any ST `lk_inc_n` that overflows `INT_MAX` (`2^31 - 1`) freezes at `LK_RC_STUCK_ST`. -/
 theorem lkIncRcN_overflow_stuck (h : LeanObjHdr) (n : Nat)
@@ -169,27 +212,46 @@ theorem lkIncRcN_overflow_stuck (h : LeanObjHdr) (n : Nat)
     (lkIncRcN h n).rc = lkRcStuckSt := by
   have hn : n ≠ 0 := by omega
   have hne0 : h.rc ≠ 0#32 := fun hz => by rw [hz] at hpos; simp at hpos
-  have hnot1 : ¬ (n = 0 ∨ h.rc = 0#32 ∨ 2 ^ 31 ≤ h.rc.toNat) := by
-    intro hc; rcases hc with h0 | hz | hge
+  have hnot1 : ¬ (n = 0 ∨ h.rc = 0#32) := by
+    intro hc; rcases hc with h0 | hz
     · exact hn h0
     · exact hne0 hz
-    · omega
   have hnot2 : ¬ (h.rc.toNat + n < 2 ^ 31) := by omega
   unfold lkIncRcN
-  simp [hnot1, hnot2]
+  simp [hnot1, hst, hnot2]
 
-/-- Sticky / MT counts (`≥ 2^31`, including `LK_RC_STUCK_ST = 0x80010000u`) are frozen under inc. -/
-theorem lkIncRcN_stuck_frozen (h : LeanObjHdr) (n : Nat) (hge : 2 ^ 31 ≤ h.rc.toNat) :
+/-- Any unstuck MT `lk_inc_n` that underflows past `LK_RC_STICKY` clamps to `LK_RC_STICKY`. -/
+theorem lkIncRcN_mt_overflow_sticky (h : LeanObjHdr) (n : Nat)
+    (hmt : lkRcSticky.toNat < h.rc.toNat) (hov : h.rc.toNat - lkRcSticky.toNat ≤ n) :
+    (lkIncRcN h n).rc = lkRcSticky := by
+  have hsk : lkRcSticky.toNat = 0x90000000 := rfl
+  have hn : n ≠ 0 := by omega
+  have hne0 : h.rc ≠ 0#32 := fun hz => by rw [hz] at hmt; simp [hsk] at hmt
+  have hnot1 : ¬ (n = 0 ∨ h.rc = 0#32) := fun hc => hc.elim hn hne0
+  have hnotst : ¬ (h.rc.toNat < 2 ^ 31) := by omega
+  have hnotle : ¬ (h.rc.toNat ≤ lkRcSticky.toNat) := by omega
+  have hnotlt : ¬ (n < h.rc.toNat - lkRcSticky.toNat) := by omega
+  unfold lkIncRcN
+  simp [hnot1, hnotst, hnotle, hnotlt]
+
+/-- Sticky-frozen counts `[2^31, LK_RC_STICKY]` (incl. `LK_RC_STUCK_ST`) are frozen under inc. -/
+theorem lkIncRcN_sticky_frozen (h : LeanObjHdr) (n : Nat)
+    (hge : 2 ^ 31 ≤ h.rc.toNat) (hle : h.rc.toNat ≤ lkRcSticky.toNat) :
     lkIncRcN h n = h := by
   unfold lkIncRcN
-  simp [hge]
+  by_cases h1 : n = 0 ∨ h.rc = 0#32
+  · simp [h1]
+  · have hnotst : ¬ (h.rc.toNat < 2 ^ 31) := by omega
+    simp [h1, hnotst, hle]
 
-/-- Sticky / MT counts (`≥ 2^31`) are frozen under dec. -/
-theorem lkDecRc1_stuck_frozen (h : LeanObjHdr) (hge : 2 ^ 31 ≤ h.rc.toNat) :
+/-- Sticky-drop counts `[2^31, LK_RC_STICKY_DROP]` (`lean_is_never_freed`) are frozen under dec. -/
+theorem lkDecRc1_stickyDrop_frozen (h : LeanObjHdr)
+    (hge : 2 ^ 31 ≤ h.rc.toNat) (hle : h.rc.toNat ≤ lkRcStickyDrop.toNat) :
     lkDecRc1 h = h := by
   unfold lkDecRc1
-  have : ¬ (1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31) := by omega
-  simp [this]
+  have h1 : ¬ (1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31) := by omega
+  have h2 : ¬ (lkRcStickyDrop.toNat < h.rc.toNat ∧ h.rc.toNat < 0xFFFFFFFF) := by omega
+  simp [h1, h2]
 
 /-- Persistent objects (`m_rc = 0`) are exact fixed points of `lkIncRcN`. -/
 theorem lkIncRcN_persistent_noop (h : LeanObjHdr) (n : Nat) (hp : h.rc = 0#32) :
@@ -201,10 +263,33 @@ theorem lkIncRcN_persistent_noop (h : LeanObjHdr) (n : Nat) (hp : h.rc = 0#32) :
 theorem lkDecRc1_persistent_noop (h : LeanObjHdr) (hp : h.rc = 0#32) :
     lkDecRc1 h = h := by
   unfold lkDecRc1
-  have hnot : ¬ (1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31) := by rw [hp]; decide
-  simp [hnot]
+  have h1 : ¬ (1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31) := by rw [hp]; decide
+  have h2 : ¬ (lkRcStickyDrop.toNat < h.rc.toNat ∧ h.rc.toNat < 0xFFFFFFFF) := by
+    rw [hp]; decide
+  simp [h1, h2]
 
-/-- Single-step RC conservation below `2^31`: `inc 1` followed by `dec 1` restores exact header. -/
+/-- Non-freeing `lkDecRc1` never turns a non-zero count into persistent `0#32`. -/
+theorem lkDecRc1_never_zero (h : LeanObjHdr) (hne : h.rc ≠ 0#32) :
+    (lkDecRc1 h).rc ≠ 0#32 := by
+  unfold lkDecRc1
+  by_cases h1 : 1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31
+  · rw [ite_eq_left h1]
+    intro hz
+    have htn := congrArg BitVec.toNat hz
+    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 1 ≤ _; omega)] at htn
+    change h.rc.toNat - 1 = 0 at htn; omega
+  · rw [ite_eq_right h1]
+    by_cases h2 : lkRcStickyDrop.toNat < h.rc.toNat ∧ h.rc.toNat < 0xFFFFFFFF
+    · rw [ite_eq_left h2]
+      intro hz
+      have htn := congrArg BitVec.toNat hz
+      have hsd : lkRcStickyDrop.toNat = 0xA0000000 := rfl
+      rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+        Nat.mod_eq_of_lt (by omega : h.rc.toNat + 1 < 2 ^ 32)] at htn
+      change h.rc.toNat + 1 = 0 at htn; omega
+    · rw [ite_eq_right h2]; exact hne
+
+/-- Single-step ST RC conservation below `2^31`: `inc 1` then `dec 1` restores exact header. -/
 theorem lkDecRc1_incRc1_cancel (h : LeanObjHdr) (hno : h.rc.toNat + 1 < 2 ^ 31) :
     lkDecRc1 (lkIncRcN h 1) = h := by
   by_cases h0 : h.rc = 0#32
@@ -212,17 +297,14 @@ theorem lkDecRc1_incRc1_cancel (h : LeanObjHdr) (hno : h.rc.toNat + 1 < 2 ^ 31) 
   · have hpos : 0 < h.rc.toNat := by
       have : h.rc.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq hz)
       omega
-    have hnot1 : ¬ (1 = 0 ∨ h.rc = 0#32 ∨ 2 ^ 31 ≤ h.rc.toNat) := by
-      intro hc; rcases hc with h1 | hz | hge
-      · omega
-      · exact h0 hz
-      · omega
+    have hnot1 : ¬ (1 = 0 ∨ h.rc = 0#32) := fun hc => hc.elim (by decide) h0
+    have hst : h.rc.toNat < 2 ^ 31 := by omega
     have htn : (BitVec.ofNat 32 (h.rc.toNat + 1)).toNat = h.rc.toNat + 1 := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hcond : 1 < (BitVec.ofNat 32 (h.rc.toNat + 1)).toNat ∧
         (BitVec.ofNat 32 (h.rc.toNat + 1)).toNat < 2 ^ 31 := by omega
     unfold lkIncRcN lkDecRc1
-    simp only [hnot1, hno, ↓reduceIte]
+    simp only [hnot1, hst, hno, ↓reduceIte]
     rw [ite_eq_left hcond]
     cases h with
     | mk rc csSz other tag =>
@@ -232,6 +314,37 @@ theorem lkDecRc1_incRc1_cancel (h : LeanObjHdr) (hno : h.rc.toNat + 1 < 2 ^ 31) 
       rw [BitVec.toNat_sub_of_le]
       · rw [htn]; change rc.toNat + 1 - 1 = rc.toNat; omega
       · rw [BitVec.le_def, htn]; change 1 ≤ rc.toNat + 1; omega
+
+/-- Single-step active MT RC conservation (`LK_RC_STICKY_DROP + 1 < rc`): `inc 1` (subtracts `1`)
+followed by `dec 1` (adds `1`) restores exact header. -/
+theorem lkDecRc1_incRc1_cancel_mt (h : LeanObjHdr)
+    (hmt : lkRcStickyDrop.toNat + 1 < h.rc.toNat) :
+    lkDecRc1 (lkIncRcN h 1) = h := by
+  have hsd : lkRcStickyDrop.toNat = 0xA0000000 := rfl
+  have hsk : lkRcSticky.toNat = 0x90000000 := rfl
+  have hlt32 := h.rc.isLt
+  have hne0 : h.rc ≠ 0#32 := fun hz => by rw [hz] at hmt; simp [hsd] at hmt
+  have hnot1 : ¬ (1 = 0 ∨ h.rc = 0#32) := fun hc => hc.elim (by decide) hne0
+  have hnotst : ¬ (h.rc.toNat < 2 ^ 31) := by omega
+  have hnotle : ¬ (h.rc.toNat ≤ lkRcSticky.toNat) := by omega
+  have hlt_mt : 1 < h.rc.toNat - lkRcSticky.toNat := by omega
+  have htn : (BitVec.ofNat 32 (h.rc.toNat - 1)).toNat = h.rc.toNat - 1 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hc1 : ¬ (1 < (BitVec.ofNat 32 (h.rc.toNat - 1)).toNat ∧
+      (BitVec.ofNat 32 (h.rc.toNat - 1)).toNat < 2 ^ 31) := by omega
+  have hc2 : lkRcStickyDrop.toNat < (BitVec.ofNat 32 (h.rc.toNat - 1)).toNat ∧
+      (BitVec.ofNat 32 (h.rc.toNat - 1)).toNat < 0xFFFFFFFF := by omega
+  unfold lkIncRcN lkDecRc1
+  simp only [hnot1, hnotst, hnotle, hlt_mt, ↓reduceIte]
+  rw [ite_eq_right hc1, ite_eq_left hc2]
+  cases h with
+  | mk rc csSz other tag =>
+    congr 1
+    apply BitVec.eq_of_toNat_eq
+    dsimp only at htn hlt32 hmt
+    rw [BitVec.toNat_add, htn, show (1#32 : BitVec 32).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+    omega
 
 end
 
@@ -286,12 +399,14 @@ inductive LkObjPayload where
   | promise (res : BitVec 64)
   deriving DecidableEq, Repr
 
-/-- Exact child object pointers traversed by `lk_drop_children` (`lean.h` object graph edges). -/
+/-- Exact child object pointers traversed by `lk_drop_children` (`lean.h` object graph edges,
+including `LkTask::m_value`). -/
 @[expose] def LkObjPayload.children : LkObjPayload → List (BitVec 64)
   | .ctor objs _ => objs
   | .closure _ _ _ _ objs => objs
   | .array _ elems => elems
   | .thunk val cls => [val, cls]
+  | .task val _ => [val]
   | .ref val => [val]
   | .promise res => [res]
   | _ => []
@@ -374,8 +489,11 @@ allocated `cap`, and for `LkMpz` the separately allocated `mp_d` limb buffer!). 
       elems.length ≤ arrCap ∧
       24 + arrCap * 8 ≤ cap ∧ cap ≤ 2 ^ 64
   | .sarray sz arrCap data =>
+      let elemSz := (hdr.other &&& 0x7F#8).toNat
       hdr.tag.toNat = lkTagSArray ∧
       sz ≤ arrCap ∧
+      sz * elemSz ≤ data.length ∧
+      24 + arrCap * elemSz ≤ cap ∧
       24 + data.length ≤ cap ∧ cap ≤ 2 ^ 64
   | .string sz arrCap _ data =>
       hdr.tag.toNat = lkTagString ∧
@@ -589,6 +707,25 @@ inductive RbTree where
 @[expose] def lkRtAddRegionSpec : Spec [i64, i64, i64] [i64] :=
   c0MheapAddRegionSpec
 
+/-- Runtime `rt` has `rt->del_cap ≥ minCap` in memory `m`. Holds automatically at `minCap = 0`
+for any `LkTwoZoneInv rt H_heap H_persist`, and established for arbitrary `minCap ≤ 0x10000000`
+by `lk_rt_reserve_del_stack`. -/
+@[expose] def LkHasDelCap (rt : BitVec 64) (minCap : Nat) (m : Mem 64) : Prop :=
+  ∃ cap : BitVec 64, loadVal m i64 (rt + 1568#64) = some cap ∧ minCap ≤ cap.toNat
+
+/-- `lk_rt_reserve_del_stack(rt, min_cap)`: pre-reserves `rt->del_stack` capacity `≥ min_cap`
+directly under `LkTwoZoneInv rt H_heap H_persist`, establishing `LkHasDelCap rt min_cap` on
+return `1#64` (and leaving `LkTwoZoneInv` untouched on OOM return `0#64`). -/
+@[expose] def lkRtReserveDelStackSpec : Spec [i64, i64] [i64] :=
+  fun (rt, minCap, ()) m Q _ =>
+    ∃ (H_heap : LkHeapMap) (H_persist : LkPersistMap) (F : Mem 64 → Prop),
+      (LkTwoZoneInv rt H_heap H_persist ⋆ F) m ∧
+      ∀ ok m',
+        ((ok = 0#64 ∧ (LkTwoZoneInv rt H_heap H_persist ⋆ F) m') ∨
+         (ok = 1#64 ∧ LkHasDelCap rt minCap.toNat m' ∧
+          (LkTwoZoneInv rt H_heap H_persist ⋆ F) m')) →
+        Q (ok, ()) m'
+
 /-- `lk_rt_destroy(rt)`: frees `del_stack` if allocated and resets `del_*` to `0`. -/
 @[expose] def lkRtDestroySpec : Spec [i64] [] :=
   fun (rt, ()) m Q _ =>
@@ -699,14 +836,31 @@ exact no-op on null, scalar, persistent `m_rc = 0`, sticky/MT `≥ 2^31`, or `n 
         (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
         ∀ m', (LeanObjHdr.bytesRep.atPtr o (lkIncRcN hdr 1) ⋆ R) m' → Q () m'
 
+/-- `lk_dec_ref_inline(o)`: non-freeing inline decrement for shared/persistent/sticky handles.
+Forbids dropping the final reference (`lkRcIsLastRef hdr.rc = false`, i.e. `m_rc ∉ {1, -1}`),
+preventing silent leaks when an outer owner is missing. -/
 @[expose] def lkDecRefInlineSpec : Spec [i64] [] :=
   fun (o, ()) m Q _ =>
     if o = 0#64 ∨ isTaggedScalar o = true then
       Q () m
     else
       ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        lkRcIsLastRef hdr.rc = false ∧
         (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
         ∀ m', (LeanObjHdr.bytesRep.atPtr o (lkDecRc1 hdr) ⋆ R) m' → Q () m'
+
+/-- Trailing scalar-area footprint produced by `lk_alloc_ctor`: preserves exact tail-word zeroing
+`cell64 (p + aligned - 8) 0#64` whenever `aligned > raw` (`lean.h:554-566`). -/
+@[expose] def lkCtorTailMem (p : BitVec 64) (numObjs scalarSz cap : Nat) : Mem 64 → Prop :=
+  let raw := lkCtorRawSize numObjs scalarSz
+  let aligned := lkCtorAlignedSize numObjs scalarSz
+  let objsEnd := 8 + numObjs * 8
+  if raw < aligned then
+    region (p + BitVec.ofNat 64 objsEnd) (aligned - 8 - objsEnd) ⋆
+    cell64 (p + BitVec.ofNat 64 (aligned - 8)) 0#64 ⋆
+    region (p + BitVec.ofNat 64 aligned) (cap - aligned)
+  else
+    region (p + BitVec.ofNat 64 objsEnd) (cap - objsEnd)
 
 /-- `lk_alloc_ctor(rt, tag, num_objs, scalar_sz)`: validates `tag ≤ 243`, `num_objs ≤ 255`,
 `scalar_sz ≤ 1023`, aligns `m_cs_sz`, zeroes trailing padding word when `aligned > raw`,
@@ -733,9 +887,19 @@ initializes `m_objs[0..num_objs-1] = 1ULL` (`lk_box(0)`), and increments `rt->li
                lkRtMetaMem rt { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat } ⋆
                LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr tag.toNat numObjs.toNat scalarSz.toNat) ⋆
                array64 (p + 8#64) (List.replicate numObjs.toNat 1#64) ⋆
-               region (p + BitVec.ofNat 64 (8 + numObjs.toNat * 8))
-                 (cap - (8 + numObjs.toNat * 8)) ⋆ R) m')) →
+               lkCtorTailMem p numObjs.toNat scalarSz.toNat cap ⋆ R) m')) →
           Q (p, ()) m'
+
+@[expose] def lkCtorSetTagSpec : Spec [i64, i32] [] :=
+  fun (o, newTag, ()) m Q _ =>
+    if lkMaxCtorTag < newTag.toNat then
+      Q () m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        ∀ m',
+          (LeanObjHdr.bytesRep.atPtr o { hdr with tag := BitVec.ofNat 8 newTag.toNat } ⋆ R) m' →
+          Q () m'
 
 @[expose] def lkCtorGetSpec : Spec [i64, i32] [i64] :=
   fun (o, i, ()) m Q _ =>
@@ -891,6 +1055,7 @@ public section
 
 theorem lkRtInitSpec_xfree : lkRtInitSpec.XFree := by xfree
 theorem lkRtAddRegionSpec_xfree : lkRtAddRegionSpec.XFree := c0MheapAddRegionSpec_xfree
+theorem lkRtReserveDelStackSpec_xfree : lkRtReserveDelStackSpec.XFree := by xfree
 theorem lkRtDestroySpec_xfree : lkRtDestroySpec.XFree := by xfree
 theorem lkBoxSpec_xfree : lkBoxSpec.XFree := by xfree
 theorem lkUnboxSpec_xfree : lkUnboxSpec.XFree := by xfree
@@ -906,6 +1071,7 @@ theorem lkIncNSpec_xfree : lkIncNSpec.XFree := by xfree
 theorem lkIncSpec_xfree : lkIncSpec.XFree := by xfree
 theorem lkDecRefInlineSpec_xfree : lkDecRefInlineSpec.XFree := by xfree
 theorem lkAllocCtorSpec_xfree : lkAllocCtorSpec.XFree := by xfree
+theorem lkCtorSetTagSpec_xfree : lkCtorSetTagSpec.XFree := by xfree
 theorem lkCtorGetSpec_xfree : lkCtorGetSpec.XFree := by xfree
 theorem lkCtorSetSpec_xfree : lkCtorSetSpec.XFree := by xfree
 theorem lkCtorGetU64Spec_xfree : lkCtorGetU64Spec.XFree := by xfree

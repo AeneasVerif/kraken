@@ -65,8 +65,17 @@ extern u64 ln_from_le_limbs(BiPool *pool, u64 *src, u64 nlimbs);
 extern u64 ln_to_le_limbs(BiPool *pool, u64 a, u64 *dst, u64 dst_cap);
 
 u64 lk_alloc_mpz_limbs(LkRuntime *rt, u64 *src, u64 nlimbs) {
-  if (nlimbs == 0ULL || nlimbs > 0x0FFFFFFFULL) {
+  if (nlimbs > 0x0FFFFFFFULL) {
     return 0ULL;
+  }
+  while (nlimbs > 0ULL && src[nlimbs - 1ULL] == 0ULL) {
+    nlimbs = nlimbs - 1ULL;
+  }
+  if (nlimbs == 0ULL) {
+    return 1ULL;
+  }
+  if (nlimbs == 1ULL && src[0] <= LK_MAX_SMALL_NAT) {
+    return (src[0] << 1ULL) | 1ULL;
   }
   u64 lp = c0_mheap_malloc(&rt->mh, nlimbs << 3ULL);
   if (lp == 0ULL) {
@@ -193,8 +202,6 @@ lk_c0! lkMpzArith "
 extern u64 lk_alloc_mpz_u64(LkRuntime *rt, u64 val);
 extern u64 lk_nat_to_ln(BiPool *pool, u64 o);
 extern u64 lk_ln_to_nat(LkRuntime *rt, BiPool *pool, u64 h);
-extern u64 ln_beq(BiPool *pool, u64 a, u64 b);
-extern u64 ln_ble(BiPool *pool, u64 a, u64 b);
 extern u64 ln_add(BiPool *pool, u64 a, u64 b);
 extern u64 ln_sub(BiPool *pool, u64 a, u64 b);
 extern u64 ln_mul(BiPool *pool, u64 a, u64 b);
@@ -209,23 +216,37 @@ extern u64 ln_shift_left(BiPool *pool, u64 a, u64 s);
 extern u64 ln_shift_right(BiPool *pool, u64 a, u64 s);
 
 u64 lk_nat_beq(BiPool *pool, u64 a, u64 b) {
+  if (a == b) {
+    return 1ULL;
+  }
   u64 sa = a & LK_SCALAR_MASK;
   u64 sb = b & LK_SCALAR_MASK;
-  if (sa != 0ULL && sb != 0ULL) {
-    return (a == b) ? 1ULL : 0ULL;
-  }
-  if (sa != sb) {
+  if (sa != 0ULL || sb != 0ULL) {
     return 0ULL;
   }
-  u64 ha = lk_nat_to_ln(pool, a);
-  u64 hb = lk_nat_to_ln(pool, b);
-  if (ha == 0ULL || hb == 0ULL) {
+  LkMpz *za = (LkMpz *)a;
+  LkMpz *zb = (LkMpz *)b;
+  u64 na = (u64)(u32)za->mp_size;
+  u64 nb = (u64)(u32)zb->mp_size;
+  if (na != nb) {
     return 0ULL;
   }
-  return ln_beq(pool, ha, hb);
+  u64 *da = za->mp_d;
+  u64 *db = zb->mp_d;
+  u64 i = 0ULL;
+  while (i < na) {
+    if (da[i] != db[i]) {
+      return 0ULL;
+    }
+    i = i + 1ULL;
+  }
+  return 1ULL;
 }
 
 u64 lk_nat_ble(BiPool *pool, u64 a, u64 b) {
+  if (a == b) {
+    return 1ULL;
+  }
   u64 sa = a & LK_SCALAR_MASK;
   u64 sb = b & LK_SCALAR_MASK;
   if (sa != 0ULL && sb != 0ULL) {
@@ -237,12 +258,25 @@ u64 lk_nat_ble(BiPool *pool, u64 a, u64 b) {
   if (sb != 0ULL) {
     return 0ULL;
   }
-  u64 ha = lk_nat_to_ln(pool, a);
-  u64 hb = lk_nat_to_ln(pool, b);
-  if (ha == 0ULL || hb == 0ULL) {
-    return 0ULL;
+  LkMpz *za = (LkMpz *)a;
+  LkMpz *zb = (LkMpz *)b;
+  u64 na = (u64)(u32)za->mp_size;
+  u64 nb = (u64)(u32)zb->mp_size;
+  if (na != nb) {
+    return (na < nb) ? 1ULL : 0ULL;
   }
-  return ln_ble(pool, ha, hb);
+  u64 *da = za->mp_d;
+  u64 *db = zb->mp_d;
+  u64 i = na;
+  while (i > 0ULL) {
+    i = i - 1ULL;
+    u64 la = da[i];
+    u64 lb = db[i];
+    if (la != lb) {
+      return (la < lb) ? 1ULL : 0ULL;
+    }
+  }
+  return 1ULL;
 }
 
 u64 lk_nat_succ(LkRuntime *rt, BiPool *pool, u64 a) {
@@ -433,7 +467,7 @@ u64 lk_nat_shr(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
   lkMpzCore_fns ++ lkMpzArith_fns
 
 /-- Closed acyclic `LeanQbe.T.Module` combining `C0MultiHeap` (`35`) + `LeanNat` (`52`)
-+ `LeanObj` (`65`) + `MpzBridge` (`21`) = `173` functions (`0` externs, `0` exits). -/
++ `LeanObj` (`66`) + `MpzBridge` (`21`) = `174` functions (`0` externs, `0` exits). -/
 @[expose] def lkMpzBridgeMod : LeanQbe.T.Module :=
   { fns := c0MultiHeapMod.fns ++ leanNatMod.fns ++ lkObj_fns ++ lkMpz_fns
     externs := []
@@ -444,8 +478,8 @@ end
 #guard lkMpzCore_fns.length == 6
 #guard lkMpzArith_fns.length == 15
 #guard lkMpz_fns.length == 21
-#guard lkMpzBridgeMod.fns.length == 173
-#guard (lkMpzBridgeMod.fns.map Fn.name).eraseDups.length == 173
+#guard lkMpzBridgeMod.fns.length == 174
+#guard (lkMpzBridgeMod.fns.map Fn.name).eraseDups.length == 174
 #guard lkMpzBridgeMod.checkAcyclic == true
 #guard lkMpz_fns.all (fun f => f.as.length <= 4)
 
