@@ -221,8 +221,8 @@ structure Boot0EarlyInitPinWitness
 (with `SiliconFunctionalPins`) and a concrete `n`-step `Boot0Steps` ISA execution on the
 hardware-backed `extSocPeriphsMmioEnv`. Requires monotone `stepOfCycle`, full `Boot0ChipKrakenRel`
 at EVERY cycle `t ≤ k`, and on every committing cycle `t < k` binds `tickToCycle` to `t`,
-`extMipFn` to live `extIrqPending`, and every M1 read to an in-window (`stepOfCycle c = i`,
-`c ≤ t`), address-matched (`adapter1.rd.mAr.addr`) live `qCsrSubsys` `readRsp` handshake! -/
+`extMipFn` to live `extIrqPending`, and every M1 read to an active non-reset (`aclkPos = 1`,
+`rst = 0`) in-window (`stepOfCycle c = i`, `c ≤ t`), address-matched `qCsrSubsys` `readRsp`! -/
 structure Boot0QuartzTraceCoupled
     (q0 : Baochip1xState.interp)
     (inputs : Nat → Baochip1xSiliconWrapIn.interp)
@@ -249,6 +249,8 @@ structure Boot0QuartzTraceCoupled
                          (∀ a v bits, isM1CsrAddr a = true →
                            (stTrace (i + 1)).mmioLog = .read a v bits :: (stTrace i).mmioLog →
                            ∃ c ≤ t, stepOfCycle c = i ∧
+                             qget((inputs c) .ticks.aclkPos) = 1#1 ∧
+                             qget((inputs c) .func.rst) = 0#1 ∧
                              qget((qAt c) .soc.csrSubsys.bridge.axiliteState) =
                                CsrBridgeFsm.readRsp.toQ ∧
                              qget((qAt c) .soc.csrSubsys.bridge.arSel) = 1#1 ∧
