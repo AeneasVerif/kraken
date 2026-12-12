@@ -25,9 +25,15 @@ Box-Constrained Per-Index-Weighted Elastic Net (`‖β‖₀ ≤ K` and exact `�
    `l0_card_screen_fix0_sound` (works even at pure BSS `lam0 = 0` when `μ > 0`),
    `l0_card_screen_fix1_sound`, `l0_card_screen_simultaneous_sound`, and `l0_card_gap_safe_zero`.
 4. **Cardinality-Capped Open-Stack Invariant & Binomial Tree Node Bound**:
-   `L0CardOpenStackInv` with all stack transitions and `l0_card_tree_node_bound` proving
+   `L0CardOpenStackInv` with all stack transitions, `DfsStackInv` (`l0_card_dfs_stack_len_le`
+   preserved across init/pop/replace/binary-branching), and `l0_card_tree_node_bound` proving
    `nodeCount ≤ cardTreeBound p K = 2 * binomSum p K - 1`, `depth ≤ p + 1`, and at most `K`
    `fixed1` steps on any root-to-leaf path.
+5. **Compound-Group `max` `μ`-Shifted Dual Tightening (`CompDisjointFeas`)**:
+   At-most-1 active replicate per compound cluster (`ECOSTRESS`/`OpenSpecy`), proving
+   `cardClusterDualObj` tightens `cardNodeDualObj`, satisfies weak duality with `1`-strong
+   concavity (`l0_card_cluster_mu_weak_duality`), and justifies immediate `fixed0` replicate
+   pruning on the `fixed1` branch (`l0_card_cluster_branch_sound`).
 -/
 
 set_option autoImplicit false
@@ -750,15 +756,17 @@ public theorem l0_card_topsum_upper_bound (ν : Fin p → NodeState) (r : Nat) (
   grind
 
 /-- **Tightness & Global Optimality of Separating Threshold `μ = g_{(r+1)}` (`<= std3`):**
-When `T ⊆ S_•` has exact size `r = K - |S₁|` and `μ ≥ 0` separates `T` from `S_• \ T`
-(`∀ j ∈ T, μ ≤ g_j` and `∀ j ∈ S_• \ T, g_j ≤ μ`):
+When `T ⊆ S_•` has size `≤ r = K - |S₁|` with complementary slackness
+(`finCount T < r → μ = 0`, handling both `|S_•| ≥ r` and `|S_•| < r` with `T = S_•, μ = 0`) and
+`μ ≥ 0` separates `T` from `S_• \ T` (`∀ j ∈ T, μ ≤ g_j` and `∀ j ∈ S_• \ T, g_j ≤ μ`):
 1. `r · μ + ∑_{j ∈ S_•} max(0, h_j*(v_j) - λ_{0,j} - μ) = ∑_{j ∈ T} g_j` (exact `TopSum_r`),
 2. `T` achieves the maximum sum over ALL subsets `T' ⊆ S_•` of size `≤ r`, and
 3. `μ` globally maximizes `D_card(ν, K, θ, ·)` over ALL `μ' ≥ 0`! -/
 public theorem l0_card_mu_tight (ν : Fin p → NodeState) (K : Nat) (θ : RVec m)
     {μ : Rat} (hμ : 0 ≤ μ) (T : Fin p → Bool)
     (hsub : ∀ j, T j = true → ν j = .undec)
-    (hsize : finCount T = K - nodeFixed1Count ν)
+    (hsize : finCount T ≤ K - nodeFixed1Count ν)
+    (hcompl : finCount T < K - nodeFixed1Count ν → μ = 0)
     (hge : ∀ j, T j = true → μ ≤ P.undecGain j (P.xtVec θ j))
     (hle : ∀ j, ν j = .undec → T j = false → P.undecGain j (P.xtVec θ j) ≤ μ) :
     (((K - nodeFixed1Count ν : Nat) : Rat) * μ +
@@ -795,7 +803,11 @@ public theorem l0_card_mu_tight (ν : Fin p → NodeState) (K : Nat) (θ : RVec 
           P.undecGain j (P.xtVec θ j) - μ else 0) = 0 - 0
         split <;> grind
       · simp [hu]; grind
-  rw [finSum_ite_bool_const, hsize] at heq_sum
+  have hrmu : ((K - nodeFixed1Count ν : Nat) : Rat) * μ = (finCount T : Rat) * μ := by
+    by_cases heq : finCount T = K - nodeFixed1Count ν
+    · rw [heq]
+    · rw [hcompl (by omega)]; grind
+  rw [finSum_ite_bool_const, ← hrmu] at heq_sum
   have h1 : ((K - nodeFixed1Count ν : Nat) : Rat) * μ +
       finSum (fun j => if ν j = .undec then
         max 0 (P.conjCoord j (P.xtVec θ j) - P.lam0 j - μ) else 0) =
@@ -806,8 +818,7 @@ public theorem l0_card_mu_tight (ν : Fin p → NodeState) (K : Nat) (θ : RVec 
     have hub := P.l0_card_topsum_upper_bound ν (K - nodeFixed1Count ν) θ hμ T' hsub' hcard'
     grind
   · intro μ' hμ'
-    have hub := P.l0_card_topsum_upper_bound ν (K - nodeFixed1Count ν) θ hμ' T hsub
-      (Nat.le_of_eq hsize)
+    have hub := P.l0_card_topsum_upper_bound ν (K - nodeFixed1Count ν) θ hμ' T hsub hsize
     unfold cardNodeDualObj
     have hsplit : ∀ c : Rat,
         finSum (fun j => P.cardNodeConjCoord j (ν j) (P.xtVec θ j) c) =
@@ -1575,29 +1586,462 @@ public theorem l0_card_tree_root_bound {p K : Nat} {t : L0CardTree p}
   rw [nodeUndecCount_all_undec, nodeFixed1Count_all_undec, Nat.sub_zero] at hb
   exact hb
 
-/-- Any stack with strictly increasing `nodeUndecCount` bounded by `p` has length `≤ p + 1`
-(each open level consumes at least one undecided variable). -/
+/-- Real iterative-DFS stack depth invariant: the active top node `ν` has `nodeUndecCount`
+at most every deferred sibling on `rest`, while `rest` has strictly increasing `nodeUndecCount`s
+all strictly below `p`. Preserved across init, pop, top replacement (collapse/screen), AND
+binary branching `(fixed0 :: fixed1 :: rest)`! -/
+@[expose] public def DfsStackInv {p : Nat} : List (Fin p → NodeState) → Prop
+  | [] => True
+  | ν :: rest =>
+    (∀ x ∈ rest, nodeUndecCount ν ≤ nodeUndecCount x) ∧
+    rest.Pairwise (fun a b => nodeUndecCount a < nodeUndecCount b) ∧
+    (∀ x ∈ rest, nodeUndecCount x < p)
+
+/-- Root DFS stack `[fun _ => .undec]` satisfies `DfsStackInv`. -/
+public theorem dfsStackInv_init {p : Nat} :
+    DfsStackInv ([fun (_ : Fin p) => NodeState.undec]) := by
+  simp [DfsStackInv]
+
+/-- Popping the top node (`prune` / `infeasible` / `close_leaf`) preserves `DfsStackInv`. -/
+public theorem dfsStackInv_pop {p : Nat} {ν : Fin p → NodeState}
+    {rest : List (Fin p → NodeState)} (hinv : DfsStackInv (ν :: rest)) :
+    DfsStackInv rest := by
+  cases rest with
+  | nil => trivial
+  | cons ν' rest' =>
+    have hc := List.pairwise_cons.mp hinv.2.1
+    refine ⟨fun x hx => Nat.le_of_lt (hc.1 x hx), hc.2, fun x hx =>
+      hinv.2.2 x (List.mem_cons_of_mem ν' hx)⟩
+
+/-- Replacing the top node with `ν'` satisfying `nodeUndecCount ν' ≤ nodeUndecCount ν`
+(`collapse` / `exact_collapse_to1` / `screen`) preserves `DfsStackInv`. -/
+public theorem dfsStackInv_replace_top {p : Nat} {ν ν' : Fin p → NodeState}
+    {rest : List (Fin p → NodeState)} (hinv : DfsStackInv (ν :: rest))
+    (hle : nodeUndecCount ν' ≤ nodeUndecCount ν) :
+    DfsStackInv (ν' :: rest) :=
+  ⟨fun x hx => Nat.le_trans hle (hinv.1 x hx), hinv.2.1, hinv.2.2⟩
+
+/-- Binary branching on any undecided coordinate `j` (`fixed0 :: fixed1 :: rest`) preserves
+`DfsStackInv`! -/
+public theorem dfsStackInv_branch {p : Nat} {ν : Fin p → NodeState}
+    {rest : List (Fin p → NodeState)} (hinv : DfsStackInv (ν :: rest))
+    (j : Fin p) (hu : ν j = .undec) :
+    DfsStackInv (setAssign ν j .fixed0 :: setAssign ν j .fixed1 :: rest) := by
+  have hu0 := nodeUndecCount_setAssign_fixed0 ν j hu
+  have hu1 := nodeUndecCount_setAssign_fixed1 ν j hu
+  have hle_p : nodeUndecCount ν ≤ p := finCount_le_card _
+  refine ⟨fun x hx => ?_, ?_, fun x hx => ?_⟩
+  · simp only [List.mem_cons] at hx
+    rcases hx with rfl | hrest
+    · omega
+    · have := hinv.1 x hrest; omega
+  · rw [List.pairwise_cons]
+    refine ⟨fun x hx => ?_, hinv.2.1⟩
+    have := hinv.1 x hx; omega
+  · simp only [List.mem_cons] at hx
+    rcases hx with rfl | hrest
+    · omega
+    · exact hinv.2.2 x hrest
+
+/-- Every iterative-DFS stack satisfying `DfsStackInv` has length `≤ p + 1`! -/
 public theorem l0_card_dfs_stack_len_le {p : Nat} (stack : List (Fin p → NodeState))
-    (hstrict : stack.Pairwise (fun a b => nodeUndecCount a < nodeUndecCount b)) :
+    (hinv : DfsStackInv stack) :
     stack.length ≤ p + 1 := by
-  have aux_lb : ∀ (s : List (Fin p → NodeState)) (lo hi : Nat),
-      lo ≤ hi + 1 →
+  have aux_lt : ∀ (s : List (Fin p → NodeState)) (lo : Nat),
+      lo ≤ p →
       s.Pairwise (fun x y => nodeUndecCount x < nodeUndecCount y) →
-      (∀ x ∈ s, lo ≤ nodeUndecCount x ∧ nodeUndecCount x ≤ hi) →
-      s.length + lo ≤ hi + 1 := by
+      (∀ x ∈ s, lo ≤ nodeUndecCount x ∧ nodeUndecCount x < p) →
+      s.length + lo ≤ p := by
     intro s
     induction s with
-    | nil => intro lo hi hle _ _; simp; omega
+    | nil => intro lo hle _ _; simp; exact hle
     | cons u vs ihs =>
-      intro lo hi _ hps hbds
+      intro lo _ hps hbds
       have hpu := List.pairwise_cons.mp hps
       have hu := hbds u List.mem_cons_self
-      have hvs := ihs (nodeUndecCount u + 1) hi (by omega) hpu.2 fun x hx =>
+      have hvs := ihs (nodeUndecCount u + 1) (by omega) hpu.2 fun x hx =>
         ⟨Nat.succ_le_of_lt (hpu.1 x hx), (hbds x (List.mem_cons_of_mem u hx)).2⟩
       simp only [List.length_cons]; omega
-  have hall := aux_lb stack 0 p (Nat.zero_le _) hstrict
-    (fun x _ => ⟨Nat.zero_le _, finCount_le_card _⟩)
-  omega
+  cases stack with
+  | nil => simp
+  | cons ν rest =>
+    have hrest := aux_lt rest 0 (Nat.zero_le p) hinv.2.1
+      (fun x hx => ⟨Nat.zero_le _, hinv.2.2 x hx⟩)
+    simp only [List.length_cons]; omega
+
+end
+
+/-! ## 6. Compound-Group `max` `μ`-Shifted Dual Tightening (`CompDisjointFeas`) -/
+
+/-- Compound-group mutual exclusion: at most ONE nonzero coordinate per compound cluster `c`
+(`∀ j₁ ≠ j₂, compId j₁ = compId j₂ → β j₁ = 0 ∨ β j₂ = 0`). -/
+@[expose] public def CompDisjointFeas {p nComp : Nat} (compId : Fin p → Fin nComp)
+    (β : RVec p) : Prop :=
+  ∀ j₁ j₂ : Fin p, j₁ ≠ j₂ → compId j₁ = compId j₂ → β j₁ = 0 ∨ β j₂ = 0
+
+/-- Whether compound cluster `c` already contains a coordinate fixed to `fixed1` in `ν`. -/
+@[expose] public def clusterHasFixed1 {p nComp : Nat} (compId : Fin p → Fin nComp)
+    (ν : Fin p → NodeState) (c : Fin nComp) : Bool :=
+  (List.finRange p).any (fun j => (compId j == c) && (ν j == .fixed1))
+
+/-- Compound-cluster undecided gain: `0` if cluster `c` already has a `fixed1` member, otherwise
+`max(0, max_{j ∈ cluster(c) ∩ S_•} g j)`. -/
+@[expose] public def clusterGain {p nComp : Nat} (compId : Fin p → Fin nComp)
+    (ν : Fin p → NodeState) (g : Fin p → Rat) (c : Fin nComp) : Rat :=
+  if clusterHasFixed1 compId ν c then 0
+  else
+    (List.finRange p).foldl
+      (fun acc j => if compId j == c && ν j == .undec then max acc (g j) else acc) 0
+
+/-- Compound-group `fixed1` child assignment when branching on `j`: forces `j → fixed1` and all
+other replicates `j' ≠ j` in the same compound cluster (`compId j' = compId j`) to `fixed0`. -/
+@[expose] public def branchClusterFix1 {p nComp : Nat} (compId : Fin p → Fin nComp)
+    (ν : Fin p → NodeState) (j : Fin p) : Fin p → NodeState :=
+  fun i => if i = j then .fixed1 else if compId i = compId j then .fixed0 else ν i
+
+private theorem foldl_max_ge_init {α : Type} (l : List α) (pred : α → Bool) (g : α → Rat)
+    (init : Rat) :
+    init ≤ l.foldl (fun acc x => if pred x then max acc (g x) else acc) init := by
+  induction l generalizing init with
+  | nil => exact Rat.le_refl
+  | cons a t ih =>
+    simp only [List.foldl_cons]
+    split
+    · have h1 : init ≤ max init (g a) := L0BwenProb.rat_max_ge_left _ _
+      exact Rat.le_trans h1 (ih (max init (g a)))
+    · exact ih init
+
+private theorem foldl_max_ge_mem {α : Type} (l : List α) (pred : α → Bool) (g : α → Rat)
+    (init : Rat) {x : α} (hx : x ∈ l) (hp : pred x = true) :
+    g x ≤ l.foldl (fun acc y => if pred y then max acc (g y) else acc) init := by
+  induction l generalizing init with
+  | nil => cases hx
+  | cons a t ih =>
+    simp only [List.foldl_cons, List.mem_cons] at hx ⊢
+    rcases hx with rfl | ht
+    · simp only [hp, ↓reduceIte]
+      have h1 : g x ≤ max init (g x) := L0BwenProb.rat_max_ge_right _ _
+      exact Rat.le_trans h1 (foldl_max_ge_init t pred g _)
+    · split
+      · exact ih (max init (g a)) ht
+      · exact ih init ht
+
+private theorem clusterGain_nonneg {p nComp : Nat} (compId : Fin p → Fin nComp)
+    (ν : Fin p → NodeState) (g : Fin p → Rat) (c : Fin nComp) :
+    0 ≤ clusterGain compId ν g c := by
+  unfold clusterGain
+  split
+  · exact Rat.le_refl
+  · exact foldl_max_ge_init (List.finRange p) _ g 0
+
+private theorem clusterGain_ge_mem {p nComp : Nat} (compId : Fin p → Fin nComp)
+    (ν : Fin p → NodeState) (g : Fin p → Rat) {c : Fin nComp} {j : Fin p}
+    (hnf1 : clusterHasFixed1 compId ν c = false) (hc : compId j = c) (hu : ν j = .undec) :
+    g j ≤ clusterGain compId ν g c := by
+  unfold clusterGain
+  simp only [hnf1, Bool.false_eq_true, ↓reduceIte]
+  refine foldl_max_ge_mem (List.finRange p) _ g 0 (List.mem_finRange j) ?_
+  simp [hc, hu]
+
+private theorem foldl_max_eq_init_or_mem {α : Type} (l : List α) (pred : α → Bool)
+    (g : α → Rat) (init : Rat) :
+    l.foldl (fun acc x => if pred x then max acc (g x) else acc) init = init ∨
+      ∃ x ∈ l, pred x = true ∧
+        l.foldl (fun acc y => if pred y then max acc (g y) else acc) init = g x := by
+  induction l generalizing init with
+  | nil => exact Or.inl rfl
+  | cons a t ih =>
+    simp only [List.foldl_cons]
+    by_cases hp : pred a = true
+    · simp only [hp, ↓reduceIte]
+      rcases ih (max init (g a)) with heq | ⟨x, hx, hpx, heqx⟩
+      · by_cases hle : init ≤ g a
+        · have hm : max init (g a) = g a := by
+            change (if init ≤ g a then g a else init) = g a; simp [hle]
+          rw [hm] at heq
+          exact Or.inr ⟨a, List.mem_cons_self, hp, by rw [hm]; exact heq⟩
+        · have hm : max init (g a) = init := by
+            change (if init ≤ g a then g a else init) = init; simp [hle]
+          rw [hm] at heq
+          exact Or.inl (by rw [hm]; exact heq)
+      · exact Or.inr ⟨x, List.mem_cons_of_mem a hx, hpx, heqx⟩
+    · simp only [hp, Bool.false_eq_true, ↓reduceIte]
+      rcases ih init with heq | ⟨x, hx, hpx, heqx⟩
+      · exact Or.inl heq
+      · exact Or.inr ⟨x, List.mem_cons_of_mem a hx, hpx, heqx⟩
+
+private theorem clusterGain_eq_zero_or_mem {p nComp : Nat} (compId : Fin p → Fin nComp)
+    (ν : Fin p → NodeState) (g : Fin p → Rat) (c : Fin nComp) :
+    clusterGain compId ν g c = 0 ∨
+      (clusterHasFixed1 compId ν c = false ∧
+        ∃ j : Fin p, compId j = c ∧ ν j = .undec ∧ clusterGain compId ν g c = g j) := by
+  unfold clusterGain
+  by_cases hnf1 : clusterHasFixed1 compId ν c = true
+  · simp [hnf1]
+  · have hnf1_f : clusterHasFixed1 compId ν c = false := by
+      cases h : clusterHasFixed1 compId ν c <;> simp_all
+    simp only [hnf1_f, Bool.false_eq_true, ↓reduceIte]
+    rcases foldl_max_eq_init_or_mem (List.finRange p)
+        (fun j => compId j == c && ν j == .undec) g 0 with h0 | ⟨j, _, hp, heq⟩
+    · exact Or.inl h0
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hp
+      exact Or.inr ⟨trivial, j, hp.1, hp.2, heq⟩
+
+namespace L0BwenProb
+
+variable {m p : Nat} (P : L0BwenProb m p)
+
+/-- Compound-group `max` `μ`-shifted node dual objective: replaces `∑_{j ∈ S_•} max(0, g_j - μ)`
+with `∑_{c : Fin nComp} max(0, clusterGain c - μ)`. -/
+@[expose] public def cardClusterDualObj {nComp : Nat} (compId : Fin p → Fin nComp)
+    (ν : Fin p → NodeState) (K : Nat) (θ : RVec m) (μ : Rat) : Rat :=
+  dot P.y θ - (1 / 2) * normSq θ - ((K - nodeFixed1Count ν : Nat) : Rat) * μ -
+    finSum (fun j => if ν j = .fixed1 then P.conjCoord j (P.xtVec θ j) - P.lam0 j else 0) -
+    finSum (fun c : Fin nComp =>
+      max 0 (clusterGain compId ν (fun j => P.conjCoord j (P.xtVec θ j) - P.lam0 j) c - μ))
+
+public section
+
+/-- **Compound-Group Dual Tightening (`<= std3`):**
+For `0 ≤ μ`, `cardClusterDualObj` is ALWAYS at least as tight as `cardNodeDualObj`! -/
+public theorem l0_card_node_dual_le_cluster_dual {nComp : Nat} (compId : Fin p → Fin nComp)
+    (ν : Fin p → NodeState) (K : Nat) (θ : RVec m) {μ : Rat} (hμ : 0 ≤ μ) :
+    P.cardNodeDualObj ν K θ μ ≤ P.cardClusterDualObj compId ν K θ μ := by
+  let g : Fin p → Rat := fun j => P.conjCoord j (P.xtVec θ j) - P.lam0 j
+  have hpart :
+      finSum (fun j : Fin p => if ν j = .undec then max 0 (g j - μ) else 0) =
+      finSum (fun c : Fin nComp => finSum (fun j : Fin p =>
+        if compId j = c then (if ν j = .undec then max 0 (g j - μ) else 0) else 0)) := by
+    rw [finSum_swap]
+    refine finSum_congr fun j => ?_
+    have hc : finSum (fun c : Fin nComp =>
+        if compId j = c then (if ν j = .undec then max 0 (g j - μ) else 0) else 0) =
+        finSum (fun c : Fin nComp =>
+          if c = compId j then (if ν j = .undec then max 0 (g j - μ) else 0) else 0) :=
+      finSum_congr fun c => by by_cases h : c = compId j <;> simp [h, eq_comm]
+    rw [hc, finSum_ite_eq]
+  have hcl_le : ∀ c : Fin nComp,
+      max 0 (clusterGain compId ν g c - μ) ≤
+        finSum (fun j : Fin p =>
+          if compId j = c then (if ν j = .undec then max 0 (g j - μ) else 0) else 0) := by
+    intro c
+    have hnn_fn : ∀ j : Fin p, 0 ≤
+        if compId j = c then (if ν j = .undec then max 0 (g j - μ) else 0) else 0 := by
+      intro j
+      by_cases hc : compId j = c <;> by_cases hu : ν j = .undec <;>
+        simp [hc, hu, rat_max_ge_left]
+    rcases clusterGain_eq_zero_or_mem compId ν g c with h0 | ⟨_, j, hc, hu, hj⟩
+    · rw [h0]
+      have hm0 : max (0 : Rat) (0 - μ) = 0 := by
+        change (if (0 : Rat) ≤ 0 - μ then 0 - μ else 0) = 0; split <;> grind
+      rw [hm0]
+      exact finSum_nonneg hnn_fn
+    · rw [hj]
+      have hterm := finSum_le_of_nonneg_single hnn_fn j
+      simp only [hc, hu, ↓reduceIte] at hterm
+      exact hterm
+  have hsum_le :
+      finSum (fun c : Fin nComp => max 0 (clusterGain compId ν g c - μ)) ≤
+      finSum (fun j : Fin p => if ν j = .undec then max 0 (g j - μ) else 0) := by
+    rw [hpart]
+    exact finSum_le hcl_le
+  unfold cardNodeDualObj cardClusterDualObj
+  have hsplit : finSum (fun j => P.cardNodeConjCoord j (ν j) (P.xtVec θ j) μ) =
+      finSum (fun j => if ν j = .fixed1 then P.conjCoord j (P.xtVec θ j) - P.lam0 j else 0) +
+      finSum (fun j => if ν j = .undec then max 0 (g j - μ) else 0) := by
+    rw [← finSum_add]
+    refine finSum_congr fun j => ?_
+    unfold cardNodeConjCoord
+    cases ν j <;> simp [g] <;> grind
+  rw [hsplit]
+  grind
+
+/-- **Compound-Group `max` `μ`-Shifted Weak Duality (`<= std3`):**
+For ANY `μ ≥ 0`, ANY `θ : RVec m`, and ANY box-feasible `β` consistent with `ν` satisfying
+`CompDisjointFeas compId β` and `supportCount β ≤ K`:
+`cardClusterDualObj compId ν K θ μ ≤ P(β) - ½ ‖res(β) - θ‖₂² ≤ P(β)`! -/
+public theorem l0_card_cluster_mu_weak_duality {nComp : Nat} (compId : Fin p → Fin nComp)
+    {ν : Fin p → NodeState} {K : Nat} {β : RVec p}
+    (hβ : P.BoxFeas β) (hcons : Consistent ν β) (hcomp : CompDisjointFeas compId β)
+    (hcard : supportCount β ≤ K) (θ : RVec m) {μ : Rat} (hμ : 0 ≤ μ) :
+    P.cardClusterDualObj compId ν K θ μ ≤
+        P.primalL0Obj β - (1 / 2) * normSq (vecSub (P.res β) θ) ∧
+      P.primalL0Obj β - (1 / 2) * normSq (vecSub (P.res β) θ) ≤ P.primalL0Obj β := by
+  let g : Fin p → Rat := fun j => P.conjCoord j (P.xtVec θ j) - P.lam0 j
+  let f : Fin p → Rat := fun j =>
+    if ν j = .undec then
+      β j * P.xtVec θ j - P.primalL0Coord j (β j) - (if β j ≠ 0 then μ else 0)
+    else 0
+  have hf_zero : ∀ j : Fin p, β j = 0 → f j = 0 := by
+    intro j hz
+    dsimp only [f]
+    rw [hz]
+    unfold primalL0Coord
+    rw [P.penCoord_zero j]
+    split <;> simp <;> grind
+  have hf_le_g : ∀ j : Fin p, ν j = .undec → β j ≠ 0 → f j ≤ g j - μ := by
+    intro j hu hnz
+    dsimp only [f, g]
+    simp only [hu, ↓reduceIte]
+    unfold primalL0Coord
+    have hf := P.toBwenProblem.penCoord_fenchel_ineq j (P.xtVec θ j) (hβ j)
+    grind
+  have hcl_le : ∀ c : Fin nComp,
+      finSum (fun j : Fin p => if compId j = c then f j else 0) ≤
+        max 0 (clusterGain compId ν g c - μ) := by
+    intro c
+    by_cases hex : ∃ j₀ : Fin p, compId j₀ = c ∧ ν j₀ = .undec ∧ β j₀ ≠ 0
+    · rcases hex with ⟨j₀, hc0, hu0, hnz0⟩
+      have hnf1 : clusterHasFixed1 compId ν c = false := by
+        cases h : clusterHasFixed1 compId ν c with
+        | false => rfl
+        | true =>
+          exfalso
+          unfold clusterHasFixed1 at h
+          rw [List.any_eq_true] at h
+          rcases h with ⟨j₁, _, hj1⟩
+          simp only [Bool.and_eq_true, beq_iff_eq] at hj1
+          have hnz1 : β j₁ ≠ 0 := (hcons j₁).2 hj1.2
+          have hne : j₁ ≠ j₀ := fun h => by rw [h, hu0] at hj1; cases hj1.2
+          rcases hcomp j₁ j₀ hne (hj1.1.trans hc0.symm) with hz1 | hz0
+          · exact hnz1 hz1
+          · exact hnz0 hz0
+      have hsingle : finSum (fun j : Fin p => if compId j = c then f j else 0) = f j₀ := by
+        have hcongr : finSum (fun j : Fin p => if compId j = c then f j else 0) =
+            finSum (fun j : Fin p => if j = j₀ then f j₀ else 0) := by
+          refine finSum_congr fun j => ?_
+          by_cases hj : j = j₀
+          · subst hj; simp [hc0]
+          · simp only [hj, ↓reduceIte]
+            by_cases hcj : compId j = c
+            · simp only [hcj, ↓reduceIte]
+              rcases hcomp j j₀ hj (hcj.trans hc0.symm) with hzj | hz0
+              · exact hf_zero j hzj
+              · exact absurd hz0 hnz0
+            · simp [hcj]
+        rw [hcongr, finSum_ite_eq]
+      rw [hsingle]
+      have hfg := hf_le_g j₀ hu0 hnz0
+      have hcg := clusterGain_ge_mem compId ν g hnf1 hc0 hu0
+      have hmax := rat_max_ge_right (0 : Rat) (clusterGain compId ν g c - μ)
+      grind
+    · have hzero : finSum (fun j : Fin p => if compId j = c then f j else 0) = 0 := by
+        have hc : finSum (fun j : Fin p => if compId j = c then f j else 0) =
+            finSum (fun (_ : Fin p) => (0 : Rat)) := by
+          refine finSum_congr fun j => ?_
+          by_cases hcj : compId j = c
+          · simp only [hcj, ↓reduceIte]
+            by_cases hu : ν j = .undec
+            · by_cases hnz : β j = 0
+              · exact hf_zero j hnz
+              · exact False.elim (hex ⟨j, hcj, hu, hnz⟩)
+            · dsimp only [f]; simp [hu]
+          · simp [hcj]
+        rw [hc, finSum_zero]
+      rw [hzero]
+      exact rat_max_ge_left 0 _
+  have hsum_f_le : finSum f ≤
+      finSum (fun c : Fin nComp => max 0 (clusterGain compId ν g c - μ)) := by
+    have hpart : finSum f =
+        finSum (fun c : Fin nComp =>
+          finSum (fun j : Fin p => if compId j = c then f j else 0)) := by
+      rw [finSum_swap]
+      refine finSum_congr fun j => ?_
+      have hc : finSum (fun c : Fin nComp => if compId j = c then f j else 0) =
+          finSum (fun c : Fin nComp => if c = compId j then f j else 0) :=
+        finSum_congr fun c => by by_cases h : c = compId j <;> simp [h, eq_comm]
+      rw [hc, finSum_ite_eq]
+    rw [hpart]
+    exact finSum_le hcl_le
+  -- Now compare `P(β) - cardClusterDualObj` via the exact square identity!
+  have hsq : (1 / 2) * normSq (P.res β) - (dot P.y θ - (1 / 2) * normSq θ) =
+      (1 / 2) * normSq (vecSub (P.res β) θ) - dot (P.matVec β) θ := by
+    have hdot : dot (P.res β) θ = dot P.y θ - dot (P.matVec β) θ := by
+      unfold dot BwenProblem.res vecSub
+      rw [← finSum_sub]
+      exact finSum_congr fun i => by grind
+    have hns : normSq (vecSub (P.res β) θ) =
+        normSq (P.res β) - 2 * dot (P.res β) θ + normSq θ := by
+      unfold normSq dot vecSub ratSq
+      have h1 : finSum (fun i => (P.res β i - θ i) * (P.res β i - θ i)) =
+          finSum (fun i => P.res β i * P.res β i + ((-2) * (P.res β i * θ i) + θ i * θ i)) :=
+        finSum_congr fun i => by grind
+      rw [h1, finSum_add, finSum_add, finSum_mul_left]; grind
+    rw [hns, hdot]; grind
+  rw [P.toBwenProblem.dot_matVec β θ] at hsq
+  have hmu_sum : finSum (fun j => if ν j = .undec ∧ β j ≠ 0 then μ else 0) =
+      (undecActiveCount ν β : Rat) * μ := by
+    unfold undecActiveCount
+    rw [← finSum_ite_bool_const _ μ]
+    refine finSum_congr fun j => ?_
+    cases ν j <;> by_cases h0 : β j = 0 <;> simp [h0]
+  have hfix1_nn : 0 ≤ finSum (fun j =>
+      if ν j = .fixed1 then P.primalL0Coord j (β j) + g j - β j * P.xtVec θ j else 0) := by
+    refine finSum_nonneg fun j => ?_
+    by_cases hf1 : ν j = .fixed1
+    · simp only [hf1, ↓reduceIte]
+      have hnz : β j ≠ 0 := (hcons j).2 hf1
+      unfold primalL0Coord
+      have hf := P.toBwenProblem.penCoord_fenchel_ineq j (P.xtVec θ j) (hβ j)
+      dsimp only [g]; simp only [hnz, ↓reduceIte]; grind
+    · simp [hf1]
+  have hsplit_main :
+      finSum (fun j => P.primalL0Coord j (β j)) +
+        finSum (fun j => if ν j = .fixed1 then g j else 0) +
+        (undecActiveCount ν β : Rat) * μ - finSum (fun j => β j * P.xtVec θ j) =
+      finSum (fun j =>
+        if ν j = .fixed1 then P.primalL0Coord j (β j) + g j - β j * P.xtVec θ j else 0) -
+        finSum f := by
+    rw [← hmu_sum, ← finSum_add, ← finSum_add, ← finSum_sub, ← finSum_sub]
+    refine finSum_congr fun j => ?_
+    dsimp only [f]
+    cases hs : ν j with
+    | fixed0 =>
+      have hz := (hcons j).1 hs
+      rw [hz]; unfold primalL0Coord; rw [P.penCoord_zero j]; simp; grind
+    | fixed1 => simp; grind
+    | undec => by_cases h0 : β j = 0 <;> simp [h0] <;> grind
+  have hcnt := consistent_supportCount_decomp hcons
+  have hle_rat : (undecActiveCount ν β : Rat) ≤ ((K - nodeFixed1Count ν : Nat) : Rat) :=
+    Rat.natCast_le_natCast.mpr (by omega)
+  have hmu_nn : 0 ≤ (((K - nodeFixed1Count ν : Nat) : Rat) - (undecActiveCount ν β : Rat)) * μ :=
+    Rat.mul_nonneg (by grind) hμ
+  have hfit_nn : 0 ≤ (1 / 2) * normSq (vecSub (P.res β) θ) :=
+    Rat.mul_nonneg (rat_div_nonneg (by decide) (by decide)) (normSq_nonneg _)
+  unfold cardClusterDualObj primalL0Obj
+  exact ⟨by grind, by grind⟩
+
+end
+
+end L0BwenProb
+
+public section
+
+/-- **Compound-Group Branch Soundness (`<= std3`):**
+When branching on `j`, the `fixed1` child `branchClusterFix1 compId ν j` immediately forces ALL
+replicates `j' ≠ j` in the same compound cluster (`compId j' = compId j`) to `fixed0` without
+losing ANY `CompDisjointFeas compId β`! -/
+public theorem l0_card_cluster_branch_sound {p nComp : Nat} (compId : Fin p → Fin nComp)
+    {ν : Fin p → NodeState} {β : RVec p}
+    (hcons : Consistent ν β) (hcomp : CompDisjointFeas compId β) (j : Fin p) :
+    Consistent (setAssign ν j .fixed0) β ∨
+      Consistent (branchClusterFix1 compId ν j) β := by
+  by_cases h0 : β j = 0
+  · exact Or.inl (consistent_setAssign_fixed0 hcons h0)
+  · refine Or.inr fun i => ?_
+    unfold branchClusterFix1
+    by_cases hij : i = j
+    · subst hij; simp only [↓reduceIte]; exact ⟨fun h => (by cases h), fun _ => h0⟩
+    · simp only [hij, ↓reduceIte]
+      by_cases hcid : compId i = compId j
+      · simp only [hcid, ↓reduceIte]
+        have hzi : β i = 0 := by
+          rcases hcomp i j hij hcid with hz | hz0
+          · exact hz
+          · exact absurd hz0 h0
+        exact ⟨fun _ => hzi, fun h => (by cases h)⟩
+      · simp only [hcid, ↓reduceIte]
+        exact hcons i
 
 end
 
@@ -1635,6 +2079,13 @@ end
 #assert_std3 cardTreeBound_eq_two_mul_binomSum_sub_one
 #assert_std3 l0_card_tree_node_bound
 #assert_std3 l0_card_tree_root_bound
+#assert_std3 dfsStackInv_init
+#assert_std3 dfsStackInv_pop
+#assert_std3 dfsStackInv_replace_top
+#assert_std3 dfsStackInv_branch
 #assert_std3 l0_card_dfs_stack_len_le
+#assert_std3 L0BwenProb.l0_card_node_dual_le_cluster_dual
+#assert_std3 L0BwenProb.l0_card_cluster_mu_weak_duality
+#assert_std3 l0_card_cluster_branch_sound
 
 end LeanQbe.T.Examples.NumOpt.Spec
