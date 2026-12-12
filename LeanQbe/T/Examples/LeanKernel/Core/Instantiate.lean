@@ -330,6 +330,91 @@ u64 lk_expr_lift_loose_bvars(LkRuntime *rt, u64 e, u64 s, u64 d) {
 u64 lk_expr_lower_loose_bvars(LkRuntime *rt, u64 e, u64 s, u64 d) {
   return lk_expr_shift_loose_bvars_core(rt, e, s, d, 1u);
 }
+
+/* Upstream `Expr.hasLooseBVar`: returns `1` if `bvar idx` occurs loose in `e`, `0` if not,
+   `LK_RES_OOM (2)` on worklist allocation failure. */
+u32 lk_expr_has_loose_bvar(LkRuntime *rt, u64 e, u64 idx) {
+  if (lk_expr_loose_bvar_range(e) <= idx) {
+    return 0u;
+  }
+  u64 cap = 32ULL;
+  u64 raw = c0_mheap_malloc(&rt->mh, cap << 4ULL);
+  if (raw == 0ULL) {
+    return 2u;
+  }
+  u64 *stk = (u64 *)raw;
+  stk[0ULL] = e;
+  stk[1ULL] = idx;
+  u64 top = 1ULL;
+  u32 found = 0u;
+  u32 oom = 0u;
+  while (top > 0ULL) {
+    top = top - 1ULL;
+    u64 cur = stk[top << 1ULL];
+    u64 want = stk[(top << 1ULL) + 1ULL];
+    if (lk_expr_loose_bvar_range(cur) <= want) {
+      continue;
+    }
+    u32 tag = lk_obj_tag(cur);
+    if (tag == LK_EXPR_BVAR) {
+      u64 bi = lk_ctor_get(cur, 0u);
+      if ((bi & LK_SCALAR_MASK) != 0ULL && (bi >> 1ULL) == want) {
+        found = 1u;
+        break;
+      }
+      continue;
+    }
+    if (top + 3ULL > cap) {
+      u64 ncap = (cap << 1ULL) + 3ULL;
+      if (ncap <= cap || ncap > 0x01000000ULL) {
+        oom = 1u;
+        break;
+      }
+      u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap << 4ULL);
+      if (np == 0ULL) {
+        oom = 1u;
+        break;
+      }
+      stk = (u64 *)np;
+      cap = ncap;
+    }
+    if (tag == LK_EXPR_APP) {
+      stk[top << 1ULL] = lk_ctor_get(cur, 1u);
+      stk[(top << 1ULL) + 1ULL] = want;
+      top = top + 1ULL;
+      stk[top << 1ULL] = lk_ctor_get(cur, 0u);
+      stk[(top << 1ULL) + 1ULL] = want;
+      top = top + 1ULL;
+    } else if (tag == LK_EXPR_LAM || tag == LK_EXPR_FORALLE) {
+      stk[top << 1ULL] = lk_ctor_get(cur, 2u);
+      stk[(top << 1ULL) + 1ULL] = want + 1ULL;
+      top = top + 1ULL;
+      stk[top << 1ULL] = lk_ctor_get(cur, 1u);
+      stk[(top << 1ULL) + 1ULL] = want;
+      top = top + 1ULL;
+    } else if (tag == LK_EXPR_LETE) {
+      stk[top << 1ULL] = lk_ctor_get(cur, 3u);
+      stk[(top << 1ULL) + 1ULL] = want + 1ULL;
+      top = top + 1ULL;
+      stk[top << 1ULL] = lk_ctor_get(cur, 2u);
+      stk[(top << 1ULL) + 1ULL] = want;
+      top = top + 1ULL;
+      stk[top << 1ULL] = lk_ctor_get(cur, 1u);
+      stk[(top << 1ULL) + 1ULL] = want;
+      top = top + 1ULL;
+    } else if (tag == LK_EXPR_MDATA) {
+      stk[top << 1ULL] = lk_ctor_get(cur, 1u);
+      stk[(top << 1ULL) + 1ULL] = want;
+      top = top + 1ULL;
+    } else if (tag == LK_EXPR_PROJ) {
+      stk[top << 1ULL] = lk_ctor_get(cur, 2u);
+      stk[(top << 1ULL) + 1ULL] = want;
+      top = top + 1ULL;
+    }
+  }
+  c0_mheap_free(&rt->mh, (u64)stk);
+  return (oom != 0u) ? 2u : found;
+}
 "
 
 lk_c0! lkInstantiateCore "
@@ -858,7 +943,7 @@ u64 lk_expr_instantiate_lparams(LkRuntime *rt, BiPool *pool, u64 e, u64 ps, u64 
 }
 "
 
-/-- All `Instantiate` C0 functions (`3 + 5 = 8` functions). -/
+/-- All `Instantiate` C0 functions (`4 + 5 = 9` functions). -/
 @[expose] def lkInstantiate_fns : List Fn :=
   lkLiftLowerCore_fns ++ lkInstantiateCore_fns
 
@@ -868,9 +953,9 @@ u64 lk_expr_instantiate_lparams(LkRuntime *rt, BiPool *pool, u64 e, u64 ps, u64 
 
 end
 
-#guard lkLiftLowerCore_fns.length == 3
+#guard lkLiftLowerCore_fns.length == 4
 #guard lkInstantiateCore_fns.length == 5
-#guard lkInstantiate_fns.length == 8
+#guard lkInstantiate_fns.length == 9
 #guard (lkInstantiateMod.fns.map Fn.name).eraseDups.length == lkInstantiateMod.fns.length
 #guard lkInstantiateMod.checkAcyclic == true
 #guard lkInstantiate_fns.all (fun f => f.as.length <= 5)
@@ -882,10 +967,11 @@ theorem lkInstantiateMod_checkAcyclic : lkInstantiateMod.checkAcyclic = true := 
 theorem lkLiftLowerCore_fns_wf : ∀ f ∈ lkLiftLowerCore_fns, f.Wf := by
   intro f hf
   simp only [lkLiftLowerCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl
   · exact lk_expr_shift_loose_bvars_core_wf
   · exact lk_expr_lift_loose_bvars_wf
   · exact lk_expr_lower_loose_bvars_wf
+  · exact lk_expr_has_loose_bvar_wf
 
 theorem lkInstantiateCore_fns_wf : ∀ f ∈ lkInstantiateCore_fns, f.Wf := by
   intro f hf

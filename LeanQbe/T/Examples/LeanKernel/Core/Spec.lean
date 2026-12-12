@@ -746,6 +746,120 @@ inductive LkLevel where
   else if u == v then u
   else .imax u v
 
+/-- Add `k` nested `.succ` constructors onto `u`. -/
+@[expose] def LkLevel.addOffset : LkLevel → Nat → LkLevel
+  | u, 0 => u
+  | u, k + 1 => (LkLevel.addOffset u k).succ
+
+/-- Structural total order on `LkName` for canonical `LkLevel.normalize` sorting. -/
+@[expose] def lkNameLexLt : LkName → LkName → Bool
+  | .anonymous, .anonymous => false
+  | .anonymous, _ => true
+  | _, .anonymous => false
+  | .str p1 s1, .str p2 s2 =>
+    if p1 == p2 then s1 < s2 else lkNameLexLt p1 p2
+  | .str _ _, .num _ _ => true
+  | .num _ _, .str _ _ => false
+  | .num p1 n1, .num p2 n2 =>
+    if p1 == p2 then n1 < n2 else lkNameLexLt p1 p2
+
+/-- Order-comparison on normalized level bases matching upstream `Lean.Level.normLtAux`. -/
+@[expose] def lkLevelNormLtCore : LkLevel → LkLevel → Bool
+  | .zero, .zero => false
+  | .zero, _ => true
+  | _, .zero => false
+  | .param a, .param b => a.hash.toNat < b.hash.toNat || (a.hash == b.hash && lkNameLexLt a b)
+  | .param _, _ => true
+  | _, .param _ => false
+  | .mvar a, .mvar b => a.hash.toNat < b.hash.toNat || (a.hash == b.hash && lkNameLexLt a b)
+  | .mvar _, _ => true
+  | _, .mvar _ => false
+  | .imax a1 a2, .imax b1 b2 =>
+    if a1 == b1 then lkLevelNormLtCore a2 b2 else lkLevelNormLtCore a1 b1
+  | .imax _ _, _ => true
+  | _, .imax _ _ => false
+  | .max a1 a2, .max b1 b2 =>
+    if a1 == b1 then lkLevelNormLtCore a2 b2 else lkLevelNormLtCore a1 b1
+  | .max _ _, _ => true
+  | _, .max _ _ => false
+  | .succ a, .succ b => lkLevelNormLtCore a b
+
+@[expose] def lkLevelNormLt (u v : LkLevel) : Bool :=
+  let bu := u.getLevelOffset
+  let bv := v.getLevelOffset
+  if bu == bv then u.getOffset < v.getOffset else lkLevelNormLtCore bu bv
+
+@[expose] def lkInsertSorted (x : LkLevel) : List LkLevel → List LkLevel
+  | [] => [x]
+  | y :: ys => if lkLevelNormLt x y then x :: y :: ys else y :: lkInsertSorted x ys
+
+@[expose] def lkSortLevels : List LkLevel → List LkLevel
+  | [] => []
+  | x :: xs => lkInsertSorted x (lkSortLevels xs)
+
+@[expose] def lkDedupMaxArgs : List LkLevel → List LkLevel
+  | [] => []
+  | [x] => [x]
+  | x :: y :: rest =>
+    if x.getLevelOffset == y.getLevelOffset then
+      lkDedupMaxArgs (y :: rest)
+    else
+      x :: lkDedupMaxArgs (y :: rest)
+
+@[expose] def lkDropSubsumedExplicit (xs : List LkLevel) : List LkLevel :=
+  match xs with
+  | x :: rest =>
+    if x.getLevelOffset == .zero && rest.any (fun y => y.getOffset ≥ x.getOffset) then rest
+    else x :: rest
+  | [] => []
+
+@[expose] def lkMkNaryMax : List LkLevel → LkLevel
+  | [] => .zero
+  | [x] => x
+  | x :: rest => .max x (lkMkNaryMax rest)
+
+@[expose] def lkMkIMaxAux (u v : LkLevel) : LkLevel :=
+  if v == .zero then .zero
+  else if u == .zero || u == .succ .zero then v
+  else if u == v then u
+  else .imax u v
+
+@[expose] def lkFlattenMax : LkLevel → List LkLevel
+  | .max a b => lkFlattenMax a ++ lkFlattenMax b
+  | y => [y]
+
+@[expose] def lkFinishMax (args : List LkLevel) (k : Nat) : LkLevel :=
+  let dedup := lkDropSubsumedExplicit (lkDedupMaxArgs (lkSortLevels args))
+  lkMkNaryMax (dedup.map (fun x => x.addOffset k))
+
+private theorem lkLevel_getLevelOffset_sizeOf_le (t : LkLevel) :
+    sizeOf t.getLevelOffset ≤ sizeOf t := by
+  induction t with
+  | succ x ih => simp [LkLevel.getLevelOffset]; omega
+  | _ => simp [LkLevel.getLevelOffset]
+
+/-- Pure universe-level normalizer matching upstream `Lean.Level.normalize` (`Lean/Level.lean:381`)
+and `Core/Level.lean:lk_level_normalize` (distributes `.succ` over `.max`, rewrites `isNeverZero`
+`.imax` to `.max`, flattens/sorts/deduplicates `.max` arguments, and drops subsumed constants). -/
+@[expose] def LkLevel.normalize (u : LkLevel) : LkLevel :=
+  let k := u.getOffset
+  match _h : u.getLevelOffset with
+  | .max l1 l2 =>
+    lkFinishMax (lkFlattenMax l1.normalize ++ lkFlattenMax l2.normalize) k
+  | .imax l1 l2 =>
+    if l2.isNeverZero then
+      lkFinishMax (lkFlattenMax l1.normalize ++ lkFlattenMax l2.normalize) k
+    else
+      (lkMkIMaxAux l1.normalize l2.normalize).addOffset k
+  | _ => u
+termination_by sizeOf u
+decreasing_by
+  all_goals
+    have hle := lkLevel_getLevelOffset_sizeOf_le u
+    rw [_h] at hle
+    simp only [LkLevel.max.sizeOf_spec, LkLevel.imax.sizeOf_spec] at hle
+    omega
+
 @[expose] def LkLevel.geqCore (u v : LkLevel) : Bool :=
   if u == v then true
   else
@@ -1153,6 +1267,17 @@ and `lk_level_mk_*` (matching live Lean `4.37.0` `lean_expr_mk_data` / `lean_lev
   | .lit l => .lit l
   | .mdata md e' => .mdata md (e'.liftLooseBVarsPure s d)
   | .proj sn idx e' => .proj sn idx (e'.liftLooseBVarsPure s d)
+
+@[expose] def LkExpr.hasLooseBVar (e : LkExpr) (idx : Nat) : Bool :=
+  match e with
+  | .bvar n => n == idx
+  | .app f a => f.hasLooseBVar idx || a.hasLooseBVar idx
+  | .lam _ t b _ => t.hasLooseBVar idx || b.hasLooseBVar (idx + 1)
+  | .forallE _ t b _ => t.hasLooseBVar idx || b.hasLooseBVar (idx + 1)
+  | .letE _ t v b _ => t.hasLooseBVar idx || v.hasLooseBVar idx || b.hasLooseBVar (idx + 1)
+  | .mdata _ e' => e'.hasLooseBVar idx
+  | .proj _ _ e' => e'.hasLooseBVar idx
+  | _ => false
 
 @[expose] def LkExpr.lowerLooseBVarsPure (e : LkExpr) (s d : Nat) : LkExpr :=
   if d = 0 ∨ s < d then e

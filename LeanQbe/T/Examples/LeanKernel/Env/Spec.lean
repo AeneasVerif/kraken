@@ -450,13 +450,15 @@ termination_by xs => xs.length
       else if nm == lkStrName2 "Nat" "div" then some (.lit (.natVal (na / nb)))
       else if nm == lkStrName2 "Nat" "mod" then some (.lit (.natVal (na % nb)))
       else if nm == lkStrName2 "Nat" "gcd" then some (.lit (.natVal (Nat.gcd na nb)))
-      else if nm == lkStrName2 "Nat" "pow" then some (.lit (.natVal (na ^ nb)))
+      else if nm == lkStrName2 "Nat" "pow" then
+        if nb ≤ 16777216 then some (.lit (.natVal (na ^ nb))) else none
       else if nm == lkStrName2 "Nat" "beq" then some (lkBoolConst (na == nb))
       else if nm == lkStrName2 "Nat" "ble" then some (lkBoolConst (na ≤ nb))
       else if nm == lkStrName2 "Nat" "land" then some (.lit (.natVal (na &&& nb)))
       else if nm == lkStrName2 "Nat" "lor" then some (.lit (.natVal (na ||| nb)))
       else if nm == lkStrName2 "Nat" "xor" then some (.lit (.natVal (na ^^^ nb)))
-      else if nm == lkStrName2 "Nat" "shiftLeft" then some (.lit (.natVal (na <<< nb)))
+      else if nm == lkStrName2 "Nat" "shiftLeft" then
+        if nb ≤ 16777216 then some (.lit (.natVal (na <<< nb))) else none
       else if nm == lkStrName2 "Nat" "shiftRight" then some (.lit (.natVal (na >>> nb)))
       else none
     | _, _ => none
@@ -490,9 +492,10 @@ inductive LkWhnfStep (env : LkEnv) : LkExpr → LkExpr → Prop where
   | delta (e e' : LkExpr) :
       lkUnfoldDefnPure env e = some e' →
       LkWhnfStep env e e'
-  | proj (sn : LkName) (idx : Nat) (s ctorNm : LkName) (us : List LkLevel)
+  | proj (sn : LkName) (idx : Nat) (ctorNm : LkName) (us : List LkLevel)
       (args : List LkExpr) (cv : LkConstructorVal) (fld : LkExpr) :
-      s = ctorNm → env.findCtor? ctorNm = some cv →
+      env.findCtor? ctorNm = some cv →
+      cv.induct = sn → idx < cv.numFields → args.length = cv.numParams + cv.numFields →
       args[cv.numParams + idx]? = some fld →
       LkWhnfStep env (.proj sn idx (lkMkAppSpine (.const ctorNm us) args)) fld
   | projStr (sn : LkName) (idx : Nat) (bs : List UInt8) :
@@ -539,9 +542,12 @@ inductive LkWhnfRel (env : LkEnv) : LkExpr → LkExpr → Prop where
         | (.const cnm _, args) =>
           match env.findCtor? cnm with
           | some cv =>
-            match args[cv.numParams + idx]? with
-            | some fld => lkWhnfPure env fuel fld
-            | none => .proj sn idx se'
+            if cv.induct == sn && idx < cv.numFields &&
+                args.length == cv.numParams + cv.numFields then
+              match args[cv.numParams + idx]? with
+              | some fld => lkWhnfPure env fuel fld
+              | none => .proj sn idx se'
+            else .proj sn idx se'
           | none => .proj sn idx se'
         | _ => .proj sn idx se'
     | .app _ _ =>
@@ -597,9 +603,9 @@ inductive LkWhnfRel (env : LkEnv) : LkExpr → LkExpr → Prop where
       | _ => lkMkAppSpine hd' args
     | _ => e
 
-/-- Level equivalence matching `lk_level_is_equivalent` (mutual `geqCore`). -/
+/-- Level equivalence matching upstream `Lean.Level.isEquiv` and `lk_level_is_equivalent`. -/
 @[expose] def lkLevelEquiv (u v : LkLevel) : Bool :=
-  u.geqCore v && v.geqCore u
+  u == v || u.normalize == v.normalize
 
 @[expose] def lkLevelListEquiv : List LkLevel → List LkLevel → Bool
   | [], [] => true
@@ -646,10 +652,11 @@ inductive LkDefEqRel (env : LkEnv) : LkExpr → LkExpr → Prop where
       LkDefEqRel env (.forallE n1 t1 b1 bi1) (.forallE n2 t2 b2 bi2)
   | natLit (n : Nat) : LkDefEqRel env (.lit (.natVal n)) (lkNatLitToCtorPure n)
   | strLit (bs : List UInt8) : LkDefEqRel env (.lit (.strVal bs)) (lkStrLitToCtorPure bs)
-  | proj {s1 s2 : LkName} {idx : Nat} {e1 e2 : LkExpr} :
-      LkDefEqRel env e1 e2 → LkDefEqRel env (.proj s1 idx e1) (.proj s2 idx e2)
+  | proj {s : LkName} {idx : Nat} {e1 e2 : LkExpr} :
+      LkDefEqRel env e1 e2 → LkDefEqRel env (.proj s idx e1) (.proj s idx e2)
   | eta {n : LkName} {ty f : LkExpr} {bi : LkBinderInfo} :
-      f.structLooseBVarRange = 0 → LkDefEqRel env (.lam n ty (.app f (.bvar 0)) bi) f
+      f.hasLooseBVar 0 = false →
+      LkDefEqRel env (.lam n ty (.app f (.bvar 0)) bi) (f.lowerLooseBVarsPure 1 1)
   | proofIrrel {n1 n2 : LkName} {us1 us2 : List LkLevel} {tv1 tv2 : LkTheoremVal} :
       env.findThm? n1 = some tv1 → env.findThm? n2 = some tv2 →
       tv1.toConstantVal.levelParams.length = us1.length →
@@ -849,9 +856,10 @@ structure LkWhnfEntryVal where
 @[expose] def lkPtrPairSetMem (p : BitVec 64) (entries cap len : BitVec 64) : Mem 64 → Prop :=
   cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len
 
-/-- Spatial layout of `LkWhnfCtx` (`80` B). -/
+/-- Spatial layout of `LkWhnfCtx` (`96` B). -/
 @[expose] def lkWhnfCtxMem (p envPtr wcEnt wcCap wcLen dcEnt dcCap dcLen fuel : BitVec 64)
-    (lastErr useCache proofIrrel stamp : BitVec 32) : Mem 64 → Prop :=
+    (lastErr useCache proofIrrel cachedPi : BitVec 32)
+    (cachedEnv cachedVer : BitVec 64) : Mem 64 → Prop :=
   cell64 p envPtr ⋆
   lkWhnfCacheMem (p + 8#64) wcEnt wcCap wcLen ⋆
   lkPtrPairSetMem (p + 32#64) dcEnt dcCap dcLen ⋆
@@ -859,7 +867,9 @@ structure LkWhnfEntryVal where
   cell (t := i32) (p + 64#64) lastErr ⋆
   cell (t := i32) (p + 68#64) useCache ⋆
   cell (t := i32) (p + 72#64) proofIrrel ⋆
-  cell (t := i32) (p + 76#64) stamp
+  cell (t := i32) (p + 76#64) cachedPi ⋆
+  cell64 (p + 80#64) cachedEnv ⋆
+  cell64 (p + 88#64) cachedVer
 
 /-- Pure linear-probe lookup matching `lk_whnf_cache_lookup` on a table of size `cap`. -/
 @[expose] def lkWhnfProbeLookup (slots : List LkWhnfEntryVal) (mask : Nat)
@@ -1069,10 +1079,12 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
 
 @[expose] def lkEnvInitSpec : Spec [i64, i32] [] :=
   fun (env, trust, ()) m Q _ =>
-    ∃ (v0 : BitVec 64) (R : Mem 64 → Prop),
-      (region env 40 ⋆ cell64 (env + 40#64) v0 ⋆ R) m ∧
+    ∃ (v0 u0 g0 : BitVec 64) (R : Mem 64 → Prop),
+      (region env 40 ⋆ cell64 (env + 40#64) v0 ⋆ cell64 (env + 48#64) u0 ⋆
+        cell64 (env + 56#64) g0 ⋆ R) m ∧
       ∀ m', (lkEnvStructMem env 0#64 0#64 0#64 0#64 0#32 trust ⋆
-        cell64 (env + 40#64) 0#64 ⋆ R) m' → Q () m'
+        cell64 (env + 40#64) 0#64 ⋆ cell64 (env + 48#64) 0#64 ⋆
+        cell64 (env + 56#64) 0#64 ⋆ R) m' → Q () m'
 
 @[expose] def lkEnvLenSpec : Spec [i64] [i64] :=
   fun (env, ()) m Q _ =>
@@ -1080,9 +1092,10 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
 
 @[expose] def lkEnvMarkQuotInitSpec : Spec [i64] [] :=
   fun (env, ()) m Q _ =>
-    ∃ (old : BitVec 32) (R : Mem 64 → Prop),
-      (cell (t := i32) (env + 32#64) old ⋆ R) m ∧
-      ∀ m', (cell (t := i32) (env + 32#64) 1#32 ⋆ R) m' → Q () m'
+    ∃ (old : BitVec 32) (ver : BitVec 64) (R : Mem 64 → Prop),
+      (cell (t := i32) (env + 32#64) old ⋆ cell64 (env + 40#64) ver ⋆ R) m ∧
+      ∀ m', (cell (t := i32) (env + 32#64) 1#32 ⋆ cell64 (env + 40#64) (ver + 1#64) ⋆ R) m' →
+        Q () m'
 
 @[expose] def lkEnvIsQuotInitSpec : Spec [i64] [i32] :=
   fun (env, ()) m Q _ =>
@@ -1111,14 +1124,15 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
 
 @[expose] def lkIsPropSortSpec : Spec [i64] [i32] :=
   fun (e, ()) m Q _ =>
-    isTaggedScalar e = false ∧
-    ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
-      (LeanObjHdr.bytesRep.atPtr e hdr ⋆ R) m ∧
-      if hdr.tag = 3#8 then
-        ∃ (u : BitVec 64) (Ru : Mem 64 → Prop),
-          (cell64 (e + 8#64) u ⋆ Ru) m ∧ Q (if isTaggedScalar u then 1#32 else 0#32, ()) m
-      else
-        Q (0#32, ()) m
+    if e = 0#64 ∨ isTaggedScalar e = true then Q (0#32, ()) m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr e hdr ⋆ R) m ∧
+        if hdr.tag = 3#8 then
+          ∃ (u : BitVec 64) (Ru : Mem 64 → Prop),
+            (cell64 (e + 8#64) u ⋆ Ru) m ∧ Q (if isTaggedScalar u then 1#32 else 0#32, ()) m
+        else
+          Q (0#32, ()) m
 
 @[expose] def lkCinfoCanUnfoldSpec : Spec [i64, i64] [i32] :=
   fun (ci, us, ()) m Q _ =>
@@ -1165,9 +1179,10 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
 @[expose] def lkWhnfCtxInitSpec : Spec [i64, i64, i64] [] :=
   fun (ctx, env, fuel, ()) m Q _ =>
     ∃ (R : Mem 64 → Prop),
-      (region ctx 80 ⋆ R) m ∧
+      (region ctx 96 ⋆ R) m ∧
       ∀ m',
-        (lkWhnfCtxMem ctx env 0#64 0#64 0#64 0#64 0#64 0#64 fuel 0#32 1#32 1#32 0#32 ⋆ R) m' →
+        (lkWhnfCtxMem ctx env 0#64 0#64 0#64 0#64 0#64 0#64 fuel 0#32 1#32 1#32
+          0xFFFFFFFF#32 0#64 0#64 ⋆ R) m' →
         Q () m'
 
 @[expose] def lkWhnfCtxSetFuelSpec : Spec [i64, i64] [] :=

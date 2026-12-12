@@ -259,13 +259,18 @@ theorem lkWhnfPure_sound (env : LkEnv) (fuel : Nat) (e : LkExpr) :
           | none => dsimp only; exact hse
           | some cv =>
             dsimp only
-            cases hfld : sargs[cv.numParams + idx]? with
-            | none => dsimp only; exact hse
-            | some fld =>
-              dsimp only at hrecon ⊢
-              rw [← hrecon] at hse
-              exact lkWhnfRel_trans hse
-                (.step (.proj sn idx cnm cnm us sargs cv fld rfl hfc hfld) (ih fld))
+            by_cases hpc : (cv.induct == sn && idx < cv.numFields &&
+                sargs.length == cv.numParams + cv.numFields) = true
+            · simp only [hpc, ↓reduceIte]
+              simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hpc
+              cases hfld : sargs[cv.numParams + idx]? with
+              | none => dsimp only; exact hse
+              | some fld =>
+                dsimp only at hrecon ⊢
+                rw [← hrecon] at hse
+                exact lkWhnfRel_trans hse
+                  (.step (.proj sn idx cnm us sargs cv fld hfc hpc.1.1 hpc.1.2 hpc.2 hfld) (ih fld))
+            · simp only [hpc, Bool.false_eq_true, ↓reduceIte]; exact hse
         | _ => dsimp only; exact hse
     | app f a =>
       unfold lkWhnfPure
@@ -502,31 +507,44 @@ theorem lk_is_prop_sort_wp (Γ : Env)
     (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec) :
     ∀ xs m Q X, lkIsPropSortSpec xs m Q X → Func.wp Γ lk_is_prop_sort.body xs m Q X := by
-  dsimp [lk_is_prop_sort]; rintro ⟨e, ⟨⟩⟩ m Q X ⟨hns, hdr, R, hm, hbr⟩
-  unfold Func.wp lk_is_prop_sort_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkObjTagSpec]
-      rw [ite_eq_right (by rw [hns]; decide)]
-      refine ⟨hdr, R, hm, ?_⟩
-      by_cases h3 : hdr.tag = 3#8
-      · rw [ite_eq_left h3] at hbr; rcases hbr with ⟨u, Ru, hcu, hQ⟩
-        have ht3 : hdr.tag.setWidth 32 = 3#32 := by rw [h3]; rfl
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
-            have ha0 : e + 8#64 + (0 : BitVec 32).setWidth 64 <<< 3 = e + 8#64 := by simp
-            refine ⟨u, Ru, by rw [ha0]; exact hcu, ?_⟩
-            by_cases hsc : isTaggedScalar u = true
-            · have hand := (isTaggedScalar_iff_and1_ne' u).mp hsc
-              rw [ite_eq_left hsc] at hQ; sym => fsteps
-            · have huf : isTaggedScalar u = false := Bool.eq_false_iff.mpr hsc
-              have hand0 := (isTaggedScalar_false_iff_and1_eq' u).mp huf
-              rw [ite_eq_right hsc] at hQ; sym => fsteps
-      · have htne3 : hdr.tag.setWidth 32 ≠ 3#32 := fun he => h3 ((bv8_sw32_eq_iff _ _).mp he)
-        rw [ite_eq_right h3] at hbr; sym => fsteps
+  dsimp [lk_is_prop_sort]; rintro ⟨e, ⟨⟩⟩ m Q X hspec
+  unfold Func.wp lk_is_prop_sort_body; dsimp only [lkIsPropSortSpec] at hspec
+  by_cases hbad : e = 0#64 ∨ isTaggedScalar e = true
+  · rw [ite_eq_left hbad] at hspec
+    rcases hbad with rfl | hsc
+    · sym => fsteps
+    · have hand := (isTaggedScalar_iff_and1_ne' e).mp hsc
+      by_cases h0 : e = 0#64
+      · subst h0; exact absurd rfl hand
+      · sym => fsteps
+  · rw [ite_eq_right hbad] at hspec
+    have ⟨he0, hsc_ne⟩ := not_or.mp hbad
+    have hns : isTaggedScalar e = false := Bool.eq_false_iff.mpr hsc_ne
+    have hand0 := (isTaggedScalar_false_iff_and1_eq' e).mp hns
+    rcases hspec with ⟨hdr, R, hm, hbr⟩
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkObjTagSpec]
+        rw [ite_eq_right hsc_ne]
+        refine ⟨hdr, R, hm, ?_⟩
+        by_cases h3 : hdr.tag = 3#8
+        · rw [ite_eq_left h3] at hbr; rcases hbr with ⟨u, Ru, hcu, hQ⟩
+          have ht3 : hdr.tag.setWidth 32 = 3#32 := by rw [h3]; rfl
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkCtorGetSpec]
+              have ha0 : e + 8#64 + (0 : BitVec 32).setWidth 64 <<< 3 = e + 8#64 := by simp
+              refine ⟨u, Ru, by rw [ha0]; exact hcu, ?_⟩
+              by_cases hsc : isTaggedScalar u = true
+              · have hand := (isTaggedScalar_iff_and1_ne' u).mp hsc
+                rw [ite_eq_left hsc] at hQ; sym => fsteps
+              · have huf : isTaggedScalar u = false := Bool.eq_false_iff.mpr hsc
+                have hand0 := (isTaggedScalar_false_iff_and1_eq' u).mp huf
+                rw [ite_eq_right hsc] at hQ; sym => fsteps
+        · have htne3 : hdr.tag.setWidth 32 ≠ 3#32 := fun he => h3 ((bv8_sw32_eq_iff _ _).mp he)
+          rw [ite_eq_right h3] at hbr; sym => fsteps
 
 theorem lk_cinfo_can_unfold_wp (Γ : Env)
     (hKind : Γ.Has "lk_cinfo_kind" lkCinfoKindSpec)
@@ -761,69 +779,93 @@ theorem lk_whnf_cache_lookup_wp (Γ : Env)
                       rw [← hprobe_eq] at hQ
                       sym => fsteps
 
-private theorem region80_to_ctx_parts {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region p 80 ⋆ R) m) :
-    ∃ (e0 f0 : BitVec 64) (u0 u1 u2 u3 : BitVec 32),
+private theorem region96_to_ctx_parts {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (region p 96 ⋆ R) m) :
+    ∃ (e0 f0 c0 v0 : BitVec 64) (u0 u1 u2 u3 : BitVec 32),
       (cell64 p e0 ⋆ region (p + 8#64) 24 ⋆ region (p + 32#64) 24 ⋆
        cell64 (p + 56#64) f0 ⋆ cell (t := i32) (p + 64#64) u0 ⋆
        cell (t := i32) (p + 68#64) u1 ⋆ cell (t := i32) (p + 72#64) u2 ⋆
-       cell (t := i32) (p + 76#64) u3 ⋆ R) m := by
-  have hsp : region p 80 = (region p 8 ⋆ region (p + 8#64) 24 ⋆ region (p + 32#64) 24 ⋆
+       cell (t := i32) (p + 76#64) u3 ⋆ cell64 (p + 80#64) c0 ⋆
+       cell64 (p + 88#64) v0 ⋆ R) m := by
+  have hsp : region p 96 = (region p 8 ⋆ region (p + 8#64) 24 ⋆ region (p + 32#64) 24 ⋆
       region (p + 56#64) 8 ⋆ region (p + 64#64) 4 ⋆ region (p + 68#64) 4 ⋆
-      region (p + 72#64) 4 ⋆ region (p + 76#64) 4) := by
-    rw [← region_merge_eq (a := p) (n1 := 8) (n2 := 72) (n := 80) (by decide) (by decide),
-      ← region_merge_eq (a := p + 8#64) (n1 := 24) (n2 := 48) (n := 72) (by decide) (by decide),
+      region (p + 72#64) 4 ⋆ region (p + 76#64) 4 ⋆ region (p + 80#64) 8 ⋆
+      region (p + 88#64) 8) := by
+    rw [← region_merge_eq (a := p) (n1 := 8) (n2 := 88) (n := 96) (by decide) (by decide),
+      ← region_merge_eq (a := p + 8#64) (n1 := 24) (n2 := 64) (n := 88) (by decide) (by decide),
       show p + 8#64 + 24#64 = p + 32#64 by rw [BitVec.add_assoc]; rfl,
-      ← region_merge_eq (a := p + 32#64) (n1 := 24) (n2 := 24) (n := 48) (by decide) (by decide),
+      ← region_merge_eq (a := p + 32#64) (n1 := 24) (n2 := 40) (n := 64) (by decide) (by decide),
       show p + 32#64 + 24#64 = p + 56#64 by rw [BitVec.add_assoc]; rfl,
-      ← region_merge_eq (a := p + 56#64) (n1 := 8) (n2 := 16) (n := 24) (by decide) (by decide),
+      ← region_merge_eq (a := p + 56#64) (n1 := 8) (n2 := 32) (n := 40) (by decide) (by decide),
       show p + 56#64 + 8#64 = p + 64#64 by rw [BitVec.add_assoc]; rfl,
-      ← region_merge_eq (a := p + 64#64) (n1 := 4) (n2 := 12) (n := 16) (by decide) (by decide),
+      ← region_merge_eq (a := p + 64#64) (n1 := 4) (n2 := 28) (n := 32) (by decide) (by decide),
       show p + 64#64 + 4#64 = p + 68#64 by rw [BitVec.add_assoc]; rfl,
-      ← region_merge_eq (a := p + 68#64) (n1 := 4) (n2 := 8) (n := 12) (by decide) (by decide),
+      ← region_merge_eq (a := p + 68#64) (n1 := 4) (n2 := 24) (n := 28) (by decide) (by decide),
       show p + 68#64 + 4#64 = p + 72#64 by rw [BitVec.add_assoc]; rfl,
-      ← region_merge_eq (a := p + 72#64) (n1 := 4) (n2 := 4) (n := 8) (by decide) (by decide),
-      show p + 72#64 + 4#64 = p + 76#64 by rw [BitVec.add_assoc]; rfl]
+      ← region_merge_eq (a := p + 72#64) (n1 := 4) (n2 := 20) (n := 24) (by decide) (by decide),
+      show p + 72#64 + 4#64 = p + 76#64 by rw [BitVec.add_assoc]; rfl,
+      ← region_merge_eq (a := p + 76#64) (n1 := 4) (n2 := 16) (n := 20) (by decide) (by decide),
+      show p + 76#64 + 4#64 = p + 80#64 by rw [BitVec.add_assoc]; rfl,
+      ← region_merge_eq (a := p + 80#64) (n1 := 8) (n2 := 8) (n := 16) (by decide) (by decide),
+      show p + 80#64 + 8#64 = p + 88#64 by rw [BitVec.add_assoc]; rfl]
     ac_rfl
   rw [hsp] at hm
   obtain ⟨e0, h1⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx)
     (sep_cast hm (by ac_rfl) : (region p 8 ⋆ (region (p + 8#64) 24 ⋆ region (p + 32#64) 24 ⋆
       region (p + 56#64) 8 ⋆ region (p + 64#64) 4 ⋆ region (p + 68#64) 4 ⋆
-      region (p + 72#64) 4 ⋆ region (p + 76#64) 4 ⋆ R)) m))
+      region (p + 72#64) 4 ⋆ region (p + 76#64) 4 ⋆ region (p + 80#64) 8 ⋆
+      region (p + 88#64) 8 ⋆ R)) m))
   change (cell64 p e0 ⋆ _) m at h1
   obtain ⟨f0, h2⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx)
     (sep_cast h1 (by ac_rfl) : (region (p + 56#64) 8 ⋆ (cell64 p e0 ⋆ region (p + 8#64) 24 ⋆
       region (p + 32#64) 24 ⋆ region (p + 64#64) 4 ⋆ region (p + 68#64) 4 ⋆
-      region (p + 72#64) 4 ⋆ region (p + 76#64) 4 ⋆ R)) m))
+      region (p + 72#64) 4 ⋆ region (p + 76#64) 4 ⋆ region (p + 80#64) 8 ⋆
+      region (p + 88#64) 8 ⋆ R)) m))
   change (cell64 (p + 56#64) f0 ⋆ _) m at h2
   obtain ⟨u0, h3⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 4) hx)
     (sep_cast h2 (by ac_rfl) : (region (p + 64#64) 4 ⋆ (cell64 p e0 ⋆ region (p + 8#64) 24 ⋆
       region (p + 32#64) 24 ⋆ cell64 (p + 56#64) f0 ⋆ region (p + 68#64) 4 ⋆
-      region (p + 72#64) 4 ⋆ region (p + 76#64) 4 ⋆ R)) m))
+      region (p + 72#64) 4 ⋆ region (p + 76#64) 4 ⋆ region (p + 80#64) 8 ⋆
+      region (p + 88#64) 8 ⋆ R)) m))
   change (cell (t := i32) (p + 64#64) u0 ⋆ _) m at h3
   obtain ⟨u1, h4⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 4) hx)
     (sep_cast h3 (by ac_rfl) : (region (p + 68#64) 4 ⋆ (cell64 p e0 ⋆ region (p + 8#64) 24 ⋆
       region (p + 32#64) 24 ⋆ cell64 (p + 56#64) f0 ⋆ cell (t := i32) (p + 64#64) u0 ⋆
-      region (p + 72#64) 4 ⋆ region (p + 76#64) 4 ⋆ R)) m))
+      region (p + 72#64) 4 ⋆ region (p + 76#64) 4 ⋆ region (p + 80#64) 8 ⋆
+      region (p + 88#64) 8 ⋆ R)) m))
   change (cell (t := i32) (p + 68#64) u1 ⋆ _) m at h4
   obtain ⟨u2, h5⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 4) hx)
     (sep_cast h4 (by ac_rfl) : (region (p + 72#64) 4 ⋆ (cell64 p e0 ⋆ region (p + 8#64) 24 ⋆
       region (p + 32#64) 24 ⋆ cell64 (p + 56#64) f0 ⋆ cell (t := i32) (p + 64#64) u0 ⋆
-      cell (t := i32) (p + 68#64) u1 ⋆ region (p + 76#64) 4 ⋆ R)) m))
+      cell (t := i32) (p + 68#64) u1 ⋆ region (p + 76#64) 4 ⋆ region (p + 80#64) 8 ⋆
+      region (p + 88#64) 8 ⋆ R)) m))
   change (cell (t := i32) (p + 72#64) u2 ⋆ _) m at h5
   obtain ⟨u3, h6⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 4) hx)
     (sep_cast h5 (by ac_rfl) : (region (p + 76#64) 4 ⋆ (cell64 p e0 ⋆ region (p + 8#64) 24 ⋆
       region (p + 32#64) 24 ⋆ cell64 (p + 56#64) f0 ⋆ cell (t := i32) (p + 64#64) u0 ⋆
-      cell (t := i32) (p + 68#64) u1 ⋆ cell (t := i32) (p + 72#64) u2 ⋆ R)) m))
+      cell (t := i32) (p + 68#64) u1 ⋆ cell (t := i32) (p + 72#64) u2 ⋆
+      region (p + 80#64) 8 ⋆ region (p + 88#64) 8 ⋆ R)) m))
   change (cell (t := i32) (p + 76#64) u3 ⋆ _) m at h6
-  exact ⟨e0, f0, u0, u1, u2, u3, sep_cast h6 (by ac_rfl)⟩
+  obtain ⟨c0, h7⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx)
+    (sep_cast h6 (by ac_rfl) : (region (p + 80#64) 8 ⋆ (cell64 p e0 ⋆ region (p + 8#64) 24 ⋆
+      region (p + 32#64) 24 ⋆ cell64 (p + 56#64) f0 ⋆ cell (t := i32) (p + 64#64) u0 ⋆
+      cell (t := i32) (p + 68#64) u1 ⋆ cell (t := i32) (p + 72#64) u2 ⋆
+      cell (t := i32) (p + 76#64) u3 ⋆ region (p + 88#64) 8 ⋆ R)) m))
+  change (cell64 (p + 80#64) c0 ⋆ _) m at h7
+  obtain ⟨v0, h8⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx)
+    (sep_cast h7 (by ac_rfl) : (region (p + 88#64) 8 ⋆ (cell64 p e0 ⋆ region (p + 8#64) 24 ⋆
+      region (p + 32#64) 24 ⋆ cell64 (p + 56#64) f0 ⋆ cell (t := i32) (p + 64#64) u0 ⋆
+      cell (t := i32) (p + 68#64) u1 ⋆ cell (t := i32) (p + 72#64) u2 ⋆
+      cell (t := i32) (p + 76#64) u3 ⋆ cell64 (p + 80#64) c0 ⋆ R)) m))
+  change (cell64 (p + 88#64) v0 ⋆ _) m at h8
+  exact ⟨e0, f0, c0, v0, u0, u1, u2, u3, sep_cast h8 (by ac_rfl)⟩
 
 theorem lk_whnf_ctx_init_wp (Γ : Env)
     (hWc : Γ.Has "lk_whnf_cache_init" lkWhnfCacheInitSpec)
     (hPs : Γ.Has "lk_pset_init" lkPsetInitSpec) :
     ∀ xs m Q X, lkWhnfCtxInitSpec xs m Q X → Func.wp Γ lk_whnf_ctx_init.body xs m Q X := by
   dsimp [lk_whnf_ctx_init]; rintro ⟨ctx, env, fuel, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
-  obtain ⟨e0, f0, u0, u1, u2, u3, hmc⟩ := region80_to_ctx_parts hm
+  obtain ⟨e0, f0, c0, v0, u0, u1, u2, u3, hmc⟩ := region96_to_ctx_parts hm
   unfold Func.wp lk_whnf_ctx_init_body
   sym =>
     fsteps_nogrp
@@ -832,7 +874,8 @@ theorem lk_whnf_ctx_init_wp (Γ : Env)
       apply wp_call_of_spec; apply hWc; dsimp only [vals, Arg.val, lkWhnfCacheInitSpec]
       refine ⟨cell64 ctx env ⋆ region (ctx + 32#64) 24 ⋆ cell64 (ctx + 56#64) f0 ⋆
         cell (t := i32) (ctx + 64#64) u0 ⋆ cell (t := i32) (ctx + 68#64) u1 ⋆
-        cell (t := i32) (ctx + 72#64) u2 ⋆ cell (t := i32) (ctx + 76#64) u3 ⋆ R,
+        cell (t := i32) (ctx + 72#64) u2 ⋆ cell (t := i32) (ctx + 76#64) u3 ⋆
+        cell64 (ctx + 80#64) c0 ⋆ cell64 (ctx + 88#64) v0 ⋆ R,
         by framecalc using hm1, fun m2 hm2 => ?_⟩
       sym =>
         fsteps_nogrp
@@ -841,7 +884,8 @@ theorem lk_whnf_ctx_init_wp (Γ : Env)
           refine ⟨cell64 ctx env ⋆ lkWhnfCacheMem (ctx + 8#64) 0#64 0#64 0#64 ⋆
             cell64 (ctx + 56#64) f0 ⋆ cell (t := i32) (ctx + 64#64) u0 ⋆
             cell (t := i32) (ctx + 68#64) u1 ⋆ cell (t := i32) (ctx + 72#64) u2 ⋆
-            cell (t := i32) (ctx + 76#64) u3 ⋆ R,
+            cell (t := i32) (ctx + 76#64) u3 ⋆ cell64 (ctx + 80#64) c0 ⋆
+            cell64 (ctx + 88#64) v0 ⋆ R,
             sep_cast hm2 (by ac_rfl), fun m3 hm3 => ?_⟩
           sym => fsteps; tactic => rename_i hm4; unfold lkWhnfCtxMem; framecalc using hm4
 

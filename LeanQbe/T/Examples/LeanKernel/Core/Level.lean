@@ -1526,23 +1526,23 @@ u64 lk_level_instantiate(LkRuntime *rt, BiPool *pool, u64 u, u64 ps, u64 vs) {
         u64 lhs = stk[b + 2ULL];
         u64 rhs = res;
         top = top - 1ULL;
-        if (lhs == lk_ctor_get(orig, 0u) && rhs == lk_ctor_get(orig, 1u)) {
-          (void)lk_dec(rt, lhs);
-          (void)lk_dec(rt, rhs);
+        u32 t = lk_obj_tag(orig);
+        u64 out = (t == LK_LEVEL_TAG_MAX)
+          ? lk_level_mk_max(rt, pool, lhs, rhs)
+          : lk_level_mk_imax(rt, pool, lhs, rhs);
+        if (out != 0ULL && lhs == lk_ctor_get(orig, 0u) && rhs == lk_ctor_get(orig, 1u) &&
+            (out & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(out) == t &&
+            lk_ctor_get(out, 0u) == lhs && lk_ctor_get(out, 1u) == rhs) {
+          (void)lk_dec(rt, out);
           lk_inc(orig);
-          res = orig;
+          out = orig;
+        }
+        (void)lk_dec(rt, lhs);
+        (void)lk_dec(rt, rhs);
+        if (out == 0ULL) {
+          oom = 1u;
         } else {
-          u32 t = lk_obj_tag(orig);
-          u64 out = (t == LK_LEVEL_TAG_MAX)
-            ? lk_level_mk_max(rt, pool, lhs, rhs)
-            : lk_level_mk_imax(rt, pool, lhs, rhs);
-          (void)lk_dec(rt, lhs);
-          (void)lk_dec(rt, rhs);
-          if (out == 0ULL) {
-            oom = 1u;
-          } else {
-            res = out;
-          }
+          res = out;
         }
       }
     }

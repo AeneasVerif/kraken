@@ -627,6 +627,44 @@ static_assert(sizeof(level) == 8ULL, \"level must be 8-byte regHandle\");
 static_assert(sizeof(expr) == 8ULL, \"expr must be 8-byte regHandle\");
 static_assert(sizeof(list_ref<level>) == 8ULL, \"list_ref must be 8-byte regHandle\");
 
+/* 16-byte copyable + movable owning RAII handles (safe for `m_rc == 1` in `expected`/`TRY`). */
+class rt_name : public rt_ref {
+public:
+  using rt_ref::rt_ref;
+  inline bool is_anonymous(void) const { return is_scalar(); }
+  inline u64 hash(void) const { return lk_name_hash(raw()); }
+};
+
+class rt_level : public rt_ref {
+public:
+  using rt_ref::rt_ref;
+  inline bool is_zero(void) const { return is_scalar(); }
+  inline u64 data(void) const { return lk_level_data(raw()); }
+  inline u64 hash(void) const { return lk_level_hash(raw()); }
+  inline bool has_mvar(void) const { return lk_level_has_mvar(raw()) != 0u; }
+  inline bool has_param(void) const { return lk_level_has_param(raw()) != 0u; }
+};
+
+class rt_expr : public rt_ref {
+public:
+  using rt_ref::rt_ref;
+  inline u64 data(void) const { return lk_expr_data(raw()); }
+  inline u32 hash(void) const { return lk_expr_hash(raw()); }
+  inline u32 approx_depth(void) const { return lk_expr_approx_depth(raw()); }
+  inline bool has_fvar(void) const { return lk_expr_has_fvar(raw()) != 0u; }
+  inline bool has_expr_mvar(void) const { return lk_expr_has_expr_mvar(raw()) != 0u; }
+  inline bool has_level_mvar(void) const { return lk_expr_has_level_mvar(raw()) != 0u; }
+  inline bool has_level_param(void) const { return lk_expr_has_level_param(raw()) != 0u; }
+  inline u64 loose_bvar_range(void) const { return lk_expr_loose_bvar_range(raw()); }
+  inline bool has_loose_bvars(void) const { return loose_bvar_range() > 0ULL; }
+  inline u32 binder_info(void) const { return lk_expr_binder_info(raw()); }
+  inline bool let_nondep(void) const { return lk_expr_let_nondep(raw()) != 0u; }
+};
+
+static_assert(sizeof(rt_name) == 16ULL, \"rt_name must be 16B\");
+static_assert(sizeof(rt_level) == 16ULL, \"rt_level must be 16B\");
+static_assert(sizeof(rt_expr) == 16ULL, \"rt_expr must be 16B\");
+
 inline bool is_eqp(const object_ref & a, const object_ref & b) {
   return a.raw() == b.raw();
 }

@@ -174,6 +174,71 @@ public:
 
 static_assert(sizeof(scoped_obj_ref) == 16ULL, \"scoped_obj_ref is 16 bytes\");
 
+/* 16-byte move-only owning RC handle (.sroa) safe for `m_rc == 1` across `expected`/`TRY`.
+   Use `rt_ref` (and typed subclasses `rt_name`/`rt_level`/`rt_expr`/`rt_cinfo`/`rt_decl`) for
+   all owning locals and return values in `LK-3a..3c`; use `.clone()` for explicit RC bumps. */
+class rt_ref {
+protected:
+  LkRuntime * m_rt;
+  u64 m_obj;
+public:
+  inline rt_ref() : m_rt(nullptr), m_obj(1ULL) {}
+  inline rt_ref(LkRuntime * rt, u64 o) : m_rt(rt), m_obj(o) {}
+  inline rt_ref(LkRuntime * rt, u64 o, bool inc_flag) : m_rt(rt), m_obj(o) {
+    if (inc_flag) {
+      lk_inc(m_obj);
+    }
+  }
+  rt_ref(const rt_ref &) = delete;
+  rt_ref & operator=(const rt_ref &) = delete;
+  inline rt_ref(rt_ref && o) : m_rt(o.m_rt), m_obj(o.m_obj) {
+    o.m_obj = 1ULL;
+  }
+  inline rt_ref & operator=(rt_ref && o) {
+    if (this != &o) {
+      if (m_rt != nullptr) {
+        lk_dec(m_rt, m_obj);
+      }
+      m_rt = o.m_rt;
+      m_obj = o.m_obj;
+      o.m_obj = 1ULL;
+    }
+    return *this;
+  }
+  inline ~rt_ref() {
+    if (m_rt != nullptr) {
+      lk_dec(m_rt, m_obj);
+    }
+  }
+  inline rt_ref clone(void) const {
+    lk_inc(m_obj);
+    rt_ref r(m_rt, m_obj);
+    return r;
+  }
+  inline LkRuntime * rt(void) const { return m_rt; }
+  inline u64 raw(void) const { return m_obj; }
+  inline u64 steal(void) {
+    u64 r = m_obj;
+    m_obj = 1ULL;
+    return r;
+  }
+  inline void reset(u64 o) {
+    if (m_rt != nullptr) {
+      lk_dec(m_rt, m_obj);
+    }
+    m_obj = o;
+  }
+  inline bool is_scalar(void) const { return lk_is_scalar(m_obj) != 0u; }
+  inline bool is_exclusive(void) const { return lk_is_exclusive(m_obj) != 0u; }
+  inline bool is_shared(void) const { return lk_is_shared(m_obj) != 0u; }
+  inline bool is_persistent(void) const { return lk_is_persistent(m_obj) != 0u; }
+  inline u32 tag(void) const { return lk_obj_tag(m_obj); }
+  inline bool operator==(const rt_ref & o) const { return m_obj == o.m_obj; }
+  inline bool operator!=(const rt_ref & o) const { return m_obj != o.m_obj; }
+};
+
+static_assert(sizeof(rt_ref) == 16ULL, \"rt_ref is 16 bytes\");
+
 } // namespace lean
 
 #endif

@@ -152,8 +152,8 @@ u64 lk2c_decl_hints_native(u64 arena) {
 u64 lk2c_env_whnf_native(u64 arena) {
   u64 pS = arena + 16ULL + (arena & 1ULL);
   LkEnv *env = (LkEnv *)(arena + 48ULL);
-  LkWhnfCtx *ctx = (LkWhnfCtx *)(arena + 96ULL);
-  LkWhnfCacheEntry *ents = (LkWhnfCacheEntry *)(arena + 192ULL);
+  LkWhnfCtx *ctx = (LkWhnfCtx *)(arena + 112ULL);
+  LkWhnfCacheEntry *ents = (LkWhnfCacheEntry *)(arena + 208ULL);
   *(u64 *)pS = 1ULL | (24ULL << 32ULL) | (1ULL << 48ULL) | (3ULL << 56ULL);
   *(u64 *)(pS + 8ULL) = 1ULL;
   *(u64 *)(pS + 16ULL) = 0x12345678ULL;
@@ -678,30 +678,33 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
   rintro ⟨arena, ⟨⟩⟩ m Q X ⟨R, hfit, hm, hQ⟩
   let pS : BitVec 64 := arena + 16#64 + (arena &&& 1#64)
   let pEnv : BitVec 64 := arena + 48#64
-  let pCtx : BitVec 64 := arena + 96#64
-  let pEnts : BitVec 64 := arena + 192#64
+  let pCtx : BitVec 64 := arena + 112#64
+  let pEnts : BitVec 64 := arena + 208#64
   have ⟨hS_ne0, hS_ns⟩ := aligned_nskip arena 16#64 (by decide) (by decide)
     (by show arena.toNat + 16 + 1 < 2 ^ 64; omega)
-  have hEnts_ne0 : pEnts ≠ 0#64 := add_ne_zero_of_fit arena 192#64 (by decide)
-    (by show arena.toNat + 192 < 2 ^ 64; omega)
+  have hEnts_ne0 : pEnts ≠ 0#64 := add_ne_zero_of_fit arena 208#64 (by decide)
+    (by show arena.toNat + 208 < 2 ^ 64; omega)
   have hm0 : (region arena 256 ⋆ R) m := hm
-  rw [show (256 : Nat) = 16 + (25 + (7 + (40 + (8 + (80 + (16 + (24 + 40))))))) from rfl] at hm0
+  rw [show (256 : Nat) = 16 + (25 + (7 + (40 + (8 + (8 + (8 + (96 + (24 + 24))))))))
+      from rfl] at hm0
   rw [region_split_at' (by decide), region_split_at' (by decide), region_split_at' (by decide),
       region_split_at' (by decide), region_split_at' (by decide), region_split_at' (by decide),
-      region_split_at' (by decide), region_split_at' (by decide)] at hm0
+      region_split_at' (by decide), region_split_at' (by decide),
+      region_split_at' (by decide)] at hm0
   rw [show arena + 16#64 + 25#64 = arena + 41#64 by rw [BitVec.add_assoc]; rfl,
       show arena + 41#64 + 7#64 = pEnv by rw [BitVec.add_assoc]; rfl,
-      show pEnv + 40#64 + 8#64 = pCtx by
-        rw [BitVec.add_assoc]; show arena + 48#64 + 48#64 = arena + 96#64
+      show pEnv + 40#64 + 8#64 = pEnv + 48#64 by rw [BitVec.add_assoc]; rfl,
+      show pEnv + 48#64 + 8#64 = pEnv + 56#64 by rw [BitVec.add_assoc]; rfl,
+      show pEnv + 56#64 + 8#64 = pCtx by
+        rw [BitVec.add_assoc]; show arena + 48#64 + 64#64 = arena + 112#64
         rw [BitVec.add_assoc]; rfl,
-      show pCtx + 80#64 = arena + 176#64 by rw [BitVec.add_assoc]; rfl,
-      show arena + 176#64 + 16#64 = pEnts by rw [BitVec.add_assoc]; rfl,
-      show pEnts + 24#64 = arena + 216#64 by rw [BitVec.add_assoc]; rfl] at hm0
-  let FBg := region arena 16 ⋆ region (arena + 41#64) 7 ⋆
-    region (arena + 176#64) 16 ⋆ region (arena + 216#64) 40 ⋆ R
+      show pCtx + 96#64 = pEnts by rw [BitVec.add_assoc]; rfl,
+      show pEnts + 24#64 = arena + 232#64 by rw [BitVec.add_assoc]; rfl] at hm0
+  let FBg := region arena 16 ⋆ region (arena + 41#64) 7 ⋆ region (arena + 232#64) 24 ⋆ R
   obtain ⟨P1, hm1⟩ := sep_ex_l.mp (sep_mono (fun _ hx => region_to_aligned (n := 24) (by decide) hx)
     (by dsimp only [FBg]; framecalc using hm0 :
-      (region (arena + 16#64) 25 ⋆ (region pEnv 40 ⋆ region (pEnv + 40#64) 8 ⋆ region pCtx 80 ⋆
+      (region (arena + 16#64) 25 ⋆ (region pEnv 40 ⋆ region (pEnv + 40#64) 8 ⋆
+        region (pEnv + 48#64) 8 ⋆ region (pEnv + 56#64) 8 ⋆ region pCtx 96 ⋆
         region pEnts 24 ⋆ FBg)) m))
   change ((region pS 24 ⋆ P1) ⋆ _) m at hm1
   have hcS : region pS 24 = (region pS 8 ⋆ region (pS + 8#64) 8 ⋆ region (pS + 16#64) 8) := by
@@ -717,7 +720,8 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
   let FOuter := P1 ⋆ FBg
   have hm1' : (region pS 8 ⋆ (region (pS + 8#64) 8 ⋆ (region (pS + 16#64) 8 ⋆
       (region pEnts 8 ⋆ (region (pEnts + 8#64) 8 ⋆ (region (pEnts + 16#64) 8 ⋆
-      (region pEnv 40 ⋆ region (pEnv + 40#64) 8 ⋆ region pCtx 80 ⋆ FOuter))))))) m := by
+      (region pEnv 40 ⋆ region (pEnv + 40#64) 8 ⋆ region (pEnv + 48#64) 8 ⋆
+        region (pEnv + 56#64) 8 ⋆ region pCtx 96 ⋆ FOuter))))))) m := by
     dsimp only [FOuter]; framecalc using hm1
   obtain ⟨s0, ha1⟩ := peel_cell64 hm1'
   obtain ⟨s1, ha2⟩ := peel_cell64_r ha1
@@ -736,17 +740,18 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
     ftactic =>
       rename_i mS hmS
       let FEnts := cell64 pEnts e0 ⋆ cell64 (pEnts + 8#64) e1 ⋆ cell64 (pEnts + 16#64) e2 ⋆ FOuter
+      let FEnvTail := region (pEnv + 48#64) 8 ⋆ region (pEnv + 56#64) 8
       have hmS' : (LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ cell64 (pS + 8#64) 1#64 ⋆
-          cell64 (pS + 16#64) edS ⋆ region pEnv 40 ⋆ region (pEnv + 40#64) 8 ⋆ region pCtx 80 ⋆
-            FEnts) mS := by
+          cell64 (pS + 16#64) edS ⋆ region pEnv 40 ⋆ region (pEnv + 40#64) 8 ⋆ FEnvTail ⋆
+            region pCtx 96 ⋆ FEnts) mS := by
         change (cell64 pS (lkMkCtorHdr 3 1 8).toWord ⋆ cell64 (pS + 8#64) 1#64 ⋆
           cell64 (pS + 16#64) 0x12345678#64 ⋆ region pEnv 40 ⋆ region (pEnv + 40#64) 8 ⋆
-            region pCtx 80 ⋆ FEnts) mS
-        rw [← hHdrS]; dsimp only [FEnts]; framecalc using hmS
+            FEnvTail ⋆ region pCtx 96 ⋆ FEnts) mS
+        rw [← hHdrS]; dsimp only [FEnts, FEnvTail]; framecalc using hmS
       apply wp_call_of_spec; apply hGr
       dsimp only [vals, Arg.val, lkExprIsGroundSpec, lkExprDataSpec]
       refine ⟨hdrS, edS, cell64 (pS + 8#64) 1#64 ⋆ region pEnv 40 ⋆ region (pEnv + 40#64) 8 ⋆
-        region pCtx 80 ⋆ FEnts,
+        FEnvTail ⋆ region pCtx 96 ⋆ FEnts,
         ?_, ?_⟩
       · change (LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ cell64 (pS + 8#64 + 8#64) edS ⋆ _) mS
         rw [show pS + 8#64 + 8#64 = pS + 16#64 by rw [BitVec.add_assoc]; rfl]; sep_ac hmS'
@@ -756,12 +761,13 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
           ftactic =>
             apply wp_call_of_spec; apply hPr
             dsimp only [vals, Arg.val, lkIsPropSortSpec]
-            refine ⟨hS_ns, hdrS, cell64 (pS + 8#64) 1#64 ⋆ cell64 (pS + 16#64) edS ⋆
-              region pEnv 40 ⋆ region (pEnv + 40#64) 8 ⋆ region pCtx 80 ⋆ FEnts,
+            rw [ite_eq_right (by simp [hS_ne0, hS_ns])]
+            refine ⟨hdrS, cell64 (pS + 8#64) 1#64 ⋆ cell64 (pS + 16#64) edS ⋆
+              region pEnv 40 ⋆ region (pEnv + 40#64) 8 ⋆ FEnvTail ⋆ region pCtx 96 ⋆ FEnts,
               by change (LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ _) mS; sep_ac hmS', ?_⟩
             rw [ite_eq_left (by decide : hdrS.tag = 3#8)]
             refine ⟨1#64, LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ cell64 (pS + 16#64) edS ⋆
-              region pEnv 40 ⋆ region (pEnv + 40#64) 8 ⋆ region pCtx 80 ⋆ FEnts,
+              region pEnv 40 ⋆ region (pEnv + 40#64) 8 ⋆ FEnvTail ⋆ region pCtx 96 ⋆ FEnts,
               by change (cell64 (pS + 8#64) 1#64 ⋆ _) mS; sep_ac hmS', ?_⟩
             rw [ite_eq_left (by decide : isTaggedScalar 1#64 = true)]
             let FSort := LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ cell64 (pS + 8#64) 1#64 ⋆
@@ -772,51 +778,62 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                 apply wp_call_of_spec; apply hEnvInit
                 dsimp only [vals, Arg.val, lkEnvInitSpec]
                 have hmV0 : (region (pEnv + 40#64) 8 ⋆
-                    (region pEnv 40 ⋆ (FSort ⋆ region pCtx 80 ⋆ FEnts))) mS := by
-                  dsimp only [FSort]; sep_ac hmS'
-                obtain ⟨v8, hmV⟩ := peel_cell64 hmV0
-                refine ⟨v8, FSort ⋆ region pCtx 80 ⋆ FEnts,
+                    (region (pEnv + 48#64) 8 ⋆ (region (pEnv + 56#64) 8 ⋆
+                    (region pEnv 40 ⋆ (FSort ⋆ region pCtx 96 ⋆ FEnts))))) mS := by
+                  dsimp only [FSort, FEnvTail] at hmS' ⊢; sep_ac hmS'
+                obtain ⟨v8, hmV1⟩ := peel_cell64 hmV0
+                obtain ⟨u8, hmV2⟩ := peel_cell64_r hmV1
+                obtain ⟨g8, hmV⟩ := peel_cell64_r hmV2
+                refine ⟨v8, u8, g8, FSort ⋆ region pCtx 96 ⋆ FEnts,
                   by change (region pEnv 40 ⋆ cell64 (pEnv + 40#64) v8 ⋆
-                       (FSort ⋆ region pCtx 80 ⋆ FEnts)) mS
+                       cell64 (pEnv + 48#64) u8 ⋆ cell64 (pEnv + 56#64) g8 ⋆
+                       (FSort ⋆ region pCtx 96 ⋆ FEnts)) mS
                      sep_ac hmV,
                   fun m3 hm3 => ?_⟩
                 unfold lkEnvStructMem at hm3
                 change (cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
                   cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
                   cell (t := i32) (pEnv + 32#64) 0#32 ⋆ cell (t := i32) (pEnv + 36#64) 2#32 ⋆
-                  cell64 (pEnv + 40#64) 0#64 ⋆ (FSort ⋆ region pCtx 80 ⋆ FEnts)) m3 at hm3
+                  cell64 (pEnv + 40#64) 0#64 ⋆ cell64 (pEnv + 48#64) 0#64 ⋆
+                  cell64 (pEnv + 56#64) 0#64 ⋆ (FSort ⋆ region pCtx 96 ⋆ FEnts)) m3 at hm3
+                let FEnvExt := cell64 (pEnv + 48#64) 0#64 ⋆ cell64 (pEnv + 56#64) 0#64
                 have hm3 : (cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
                     cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
                     cell (t := i32) (pEnv + 32#64) 0#32 ⋆ cell (t := i32) (pEnv + 36#64) 2#32 ⋆
-                    ((cell64 (pEnv + 40#64) 0#64 ⋆ FSort) ⋆ region pCtx 80 ⋆ FEnts)) m3 := by
-                  sep_ac hm3
+                    cell64 (pEnv + 40#64) 0#64 ⋆
+                    ((FEnvExt ⋆ FSort) ⋆ region pCtx 96 ⋆ FEnts)) m3 := by
+                  dsimp only [FEnvExt]; sep_ac hm3
                 let FEnvRest := cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
                   cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
                   cell (t := i32) (pEnv + 36#64) 2#32 ⋆
-                  (cell64 (pEnv + 40#64) 0#64 ⋆ FSort) ⋆ region pCtx 80 ⋆ FEnts
+                  (FEnvExt ⋆ FSort) ⋆ region pCtx 96 ⋆ FEnts
                 sym =>
                   fsteps_nogrp
                   ftactic =>
                     apply wp_call_of_spec; apply hMarkQ
                     dsimp only [vals, Arg.val, lkEnvMarkQuotInitSpec]
-                    refine ⟨0#32, FEnvRest,
-                      by change (cell (t := i32) (pEnv + 32#64) 0#32 ⋆ FEnvRest) m3
+                    refine ⟨0#32, 0#64, FEnvRest,
+                      by change (cell (t := i32) (pEnv + 32#64) 0#32 ⋆
+                           cell64 (pEnv + 40#64) 0#64 ⋆ FEnvRest) m3
                          dsimp only [FEnvRest]; sep_ac hm3,
                       fun m4 hm4 => ?_⟩
-                    change (cell (t := i32) (pEnv + 32#64) 1#32 ⋆ FEnvRest) m4 at hm4
+                    change (cell (t := i32) (pEnv + 32#64) 1#32 ⋆
+                      cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FEnvRest) m4 at hm4
                     sym =>
                       fsteps_nogrp
                       ftactic =>
                         apply wp_call_of_spec; apply hIsQ
                         dsimp only [vals, Arg.val, lkEnvIsQuotInitSpec]
-                        refine ⟨1#32, FEnvRest,
-                          by change (cell (t := i32) (pEnv + 32#64) 1#32 ⋆ FEnvRest) m4
-                             exact hm4, ?_⟩
+                        refine ⟨1#32, cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FEnvRest,
+                          by change (cell (t := i32) (pEnv + 32#64) 1#32 ⋆
+                               (cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FEnvRest)) m4
+                             sep_ac hm4, ?_⟩
                         rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)]
                         let FEnvNoTL := cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
                           cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
                           cell (t := i32) (pEnv + 32#64) 1#32 ⋆
-                          (cell64 (pEnv + 40#64) 0#64 ⋆ FSort) ⋆ region pCtx 80 ⋆ FEnts
+                          cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆
+                          (FEnvExt ⋆ FSort) ⋆ region pCtx 96 ⋆ FEnts
                         sym =>
                           fsteps_nogrp
                           ftactic =>
@@ -830,14 +847,15 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                               cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
                               cell (t := i32) (pEnv + 32#64) 1#32 ⋆
                               cell (t := i32) (pEnv + 36#64) 2#32 ⋆
-                              (cell64 (pEnv + 40#64) 0#64 ⋆ FSort) ⋆ FEnts
+                              cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆
+                              (FEnvExt ⋆ FSort) ⋆ FEnts
                             sym =>
                               fsteps_nogrp
                               ftactic =>
                                 apply wp_call_of_spec; apply hCtxInit
                                 dsimp only [vals, Arg.val, lkWhnfCtxInitSpec]
                                 refine ⟨FEnvAll,
-                                  by change (region pCtx 80 ⋆ FEnvAll) m4
+                                  by change (region pCtx 96 ⋆ FEnvAll) m4
                                      dsimp only [FEnvAll, FEnvRest] at hm4 ⊢; sep_ac hm4,
                                   fun m7 hm7 => ?_⟩
                                 unfold lkWhnfCtxMem at hm7
@@ -848,14 +866,18 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                                   cell (t := i32) (pCtx + 64#64) 0#32 ⋆
                                   cell (t := i32) (pCtx + 68#64) 1#32 ⋆
                                   cell (t := i32) (pCtx + 72#64) 1#32 ⋆
-                                  cell (t := i32) (pCtx + 76#64) 0#32 ⋆ FEnvAll) m7 at hm7
+                                  cell (t := i32) (pCtx + 76#64) 0xFFFFFFFF#32 ⋆
+                                  cell64 (pCtx + 80#64) 0#64 ⋆
+                                  cell64 (pCtx + 88#64) 0#64 ⋆ FEnvAll) m7 at hm7
                                 let FCtxRest := cell64 pCtx pEnv ⋆
                                   lkPtrPairSetMem (pCtx + 32#64) 0#64 0#64 0#64 ⋆
                                   cell64 (pCtx + 56#64) 1000#64 ⋆
                                   cell (t := i32) (pCtx + 64#64) 0#32 ⋆
                                   cell (t := i32) (pCtx + 68#64) 1#32 ⋆
                                   cell (t := i32) (pCtx + 72#64) 1#32 ⋆
-                                  cell (t := i32) (pCtx + 76#64) 0#32
+                                  cell (t := i32) (pCtx + 76#64) 0xFFFFFFFF#32 ⋆
+                                  cell64 (pCtx + 80#64) 0#64 ⋆
+                                  cell64 (pCtx + 88#64) 0#64
                                 sym =>
                                   fsteps_nogrp
                                   ftactic =>
@@ -867,7 +889,7 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                                       cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
                                       cell (t := i32) (pEnv + 32#64) 1#32 ⋆
                                       cell (t := i32) (pEnv + 36#64) 2#32 ⋆
-                                        cell64 (pEnv + 40#64) 0#64 ⋆ FEnts ⋆
+                                      cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FEnvExt ⋆ FEnts ⋆
                                       lkWhnfCacheMem (pCtx + 8#64) 0#64 0#64 0#64 ⋆ FCtxRest, ?_⟩,
                                       ?_⟩
                                     · change (LeanObjHdr.bytesRep.atPtr pS hdrS ⋆
@@ -899,7 +921,8 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                                               cell64 (pEnv + 24#64) 0#64 ⋆
                                               cell (t := i32) (pEnv + 32#64) 1#32 ⋆
                                               cell (t := i32) (pEnv + 36#64) 2#32 ⋆
-                                              (cell64 (pEnv + 40#64) 0#64 ⋆ FSort) ⋆ FOuter
+                                              cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆
+                                              (FEnvExt ⋆ FSort) ⋆ FOuter
                                             apply wp_call_of_spec; apply hLookup
                                             dsimp only [vals, Arg.val, lkWhnfCacheLookupSpec]
                                             rw [ite_eq_right (by simp [hS_ne0, hS_ns])]
@@ -909,8 +932,8 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                                               cell64 (pEnv + 24#64) 0#64 ⋆
                                               cell (t := i32) (pEnv + 32#64) 1#32 ⋆
                                               cell (t := i32) (pEnv + 36#64) 2#32 ⋆
-                                                cell64 (pEnv + 40#64) 0#64 ⋆
-                                               FOuter ⋆
+                                              cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FEnvExt ⋆
+                                              FOuter ⋆
                                               cell64 pEnts pS ⋆ cell64 (pEnts + 8#64) 0x2000#64 ⋆
                                               cell64 (pEnts + 16#64) 1#64 ⋆
                                               cell64 (pCtx + 8#64) pEnts ⋆
