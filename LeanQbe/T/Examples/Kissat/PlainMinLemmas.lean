@@ -1,6 +1,10 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.PlainMinLemmas4
+import LeanQbe.T.Examples.Kissat.PlainStepTactics
+meta import Lean.Elab.Tactic
+meta import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
+meta import LeanQbe.T.Examples.Kissat.PlainMinLemmas1
 
 /-!
 # Soundness Proofs for Kissat `D-Plain` Main Minimization (Part 5)
@@ -11,7 +15,6 @@ Proves parametric `(Γ : Env)` `Func.wp` contract for `plain_min_shrink`
 
 set_option autoImplicit false
 
-public section
 
 namespace LeanQbe.T.Examples.Kissat.Plain
 
@@ -25,6 +28,16 @@ open Kraken.Bedrock2.Test
 
 open scoped PlainMinTactics
 
+local syntax (name := tacOm) "om" : tactic
+@[local tactic tacOm]
+private meta def elabOm : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunOmega
+@[local tactic LeanQbe.T.C0Step.tacticC0_bound]
+private meta def elabBound : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunBound
+@[local tactic PlainMinTactics.tacMlLets]
+private meta def elabMlLets : Lean.Elab.Tactic.Tactic := fun _ => PlainMinTactics.mlRunLets
+@[local tactic PlainMinTactics.tacMlJnz]
+private meta def elabMlJnz : Lean.Elab.Tactic.Tactic := fun _ => PlainMinTactics.mlRunJnz
+
 /-! ## 1. Pure list, invariant, and sub-expression helpers -/
 
 private theorem list_take_succ_set {α : Type _} {xs : List α} {i : Nat} (v : α)
@@ -32,13 +45,13 @@ private theorem list_take_succ_set {α : Type _} {xs : List α} {i : Nat} (v : �
     (xs.set i v).take (i + 1) = xs.take i ++ [v] := by
   apply List.ext_getElem
   · rw [List.length_take, List.length_set, List.length_append, List.length_take]
-    simp only [List.length_singleton]; omega
+    simp only [List.length_singleton]; om
   · intro j hj1 hj2
     rw [List.getElem_take]
     by_cases hjl : j < min i xs.length
     · rw [List.getElem_append_left (by rw [List.length_take]; exact hjl),
-        List.getElem_take, List.getElem_set_ne (by omega)]
-    · have hje : j = i := by rw [List.length_take, List.length_set] at hj1; omega
+        List.getElem_take, List.getElem_set_ne (by om)]
+    · have hje : j = i := by rw [List.length_take, List.length_set] at hj1; om
       subst hje
       have hi_j : j < (xs.set j v).length := by rw [List.length_set]; exact hi
       have htake_len : (xs.take j).length = j := List.length_take_of_le (Nat.le_of_lt hi)
@@ -53,14 +66,14 @@ private theorem list_filter_ne_eq_self {xs : List (BitVec 32)} {k : Nat}
   rw [List.mem_iff_getElem] at hx
   obtain ⟨j, hj, rfl⟩ := hx
   rw [List.length_take] at hj
-  have hlt := h j (by omega)
+  have hlt := h j (by om)
   rw [List.getElem_take]
-  rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hlt
+  rw [List.getElem?_eq_getElem (by om), Option.getD_some] at hlt
   rw [decide_eq_true_eq]
   intro heq
   have hto := congrArg BitVec.toNat heq
   have hff : (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 := rfl
-  omega
+  om
 
 private theorem min_shrink_heur_ok {c : PlainCfg} {s : PlainState} (hok : s.heur.LengthsOk c)
     {cf ll mr : BitVec 64} :
@@ -98,12 +111,12 @@ private theorem min_shrink_post_sort {c : PlainCfg} {F0 : CNF Nat} {s : PlainSta
     cases k with
     | zero => rw [ht1_0 htl1]; exact htmp_vals 0 hk
     | succ k' =>
-      obtain ⟨i, _, hi2, heq⟩ := ht1_r (k' + 1) (by omega) hk
+      obtain ⟨i, _, hi2, heq⟩ := ht1_r (k' + 1) (by om) hk
       rw [heq]; exact htmp_vals i hi2
   have hkeep_eq : ((tmp1.take s.tmp_len).filter (· ≠ 0xFFFFFFFF#32)).map BitVec.toNat =
       (tmp1.take s.tmp_len).map BitVec.toNat := by
-    rw [list_filter_ne_eq_self (by omega) fun j hj => by
-      have := (hlt1 j hj).1; omega]
+    rw [list_filter_ne_eq_self (by om) fun j hj => by
+      have := (hlt1 j hj).1; om]
   refine ⟨hkeep_eq, ?_, ?_, ?_⟩
   · rw [hkeep_eq]
     rw [CNF.entails_clause_def] at hEnt0 ⊢
@@ -115,35 +128,35 @@ private theorem min_shrink_post_sort {c : PlainCfg} {F0 : CNF Nat} {s : PlainSta
     rw [List.mem_iff_getElem] at hb
     obtain ⟨i, hi, rfl⟩ := hb
     rw [List.length_take] at hi
-    have hi_tl : i < s.tmp_len := by omega
+    have hi_tl : i < s.tmp_len := by om
     rw [List.getElem_take]
     cases i with
     | zero =>
       have h0 : tmp1[0]? = s.tmp[0]? := ht1_0 htl1
-      rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at h0
-      refine ⟨tmp1[0]'(by omega), List.mem_iff_getElem.mpr ⟨0, by rw [List.length_take]; omega,
+      rw [List.getElem?_eq_getElem (by om), List.getElem?_eq_getElem (by om)] at h0
+      refine ⟨tmp1[0]'(by om), List.mem_iff_getElem.mpr ⟨0, by rw [List.length_take]; om,
         by rw [List.getElem_take]⟩, by rw [Option.some.inj h0]⟩
     | succ i' =>
-      obtain ⟨j, _, hj2, heq⟩ := ht1_l (i' + 1) (by omega) hi_tl
-      rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at heq
-      refine ⟨tmp1[j]'(by omega), List.mem_iff_getElem.mpr ⟨j, by rw [List.length_take]; omega,
+      obtain ⟨j, _, hj2, heq⟩ := ht1_l (i' + 1) (by om) hi_tl
+      rw [List.getElem?_eq_getElem (by om), List.getElem?_eq_getElem (by om)] at heq
+      refine ⟨tmp1[j]'(by om), List.mem_iff_getElem.mpr ⟨j, by rw [List.length_take]; om,
         by rw [List.getElem_take]⟩, by rw [Option.some.inj heq]⟩
   · intro k hk
     have hkv := hlt1 k hk
     have hk_ne : tmp1[k]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
-      rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+      rw [List.getElem?_eq_getElem (by om), Option.getD_some]
       intro heq
       have hto := congrArg BitVec.toNat heq
       have h1' := hkv.1
-      rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at h1'
+      rw [List.getElem?_eq_getElem (by om), Option.getD_some] at h1'
       have hff : (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 := rfl
-      omega
+      om
     have hk_mem : (tmp1[k]?.getD 0#32).toNat ∈
         ((tmp1.take s.tmp_len).filter (· ≠ 0xFFFFFFFF#32)).map BitVec.toNat := by
       rw [hkeep_eq, List.mem_map]
-      refine ⟨tmp1[k]'(by omega), List.mem_iff_getElem.mpr ⟨k, by rw [List.length_take]; omega,
+      refine ⟨tmp1[k]'(by om), List.mem_iff_getElem.mpr ⟨k, by rw [List.length_take]; om,
         by rw [List.getElem_take]⟩, ?_⟩
-      rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+      rw [List.getElem?_eq_getElem (by om), Option.getD_some]
     exact ⟨hk_ne, hkv.1, hkv.2, hk_mem⟩
   · intro k hk1 hk2
     obtain ⟨i, hi1, hi2, heq⟩ := ht1_r k hk1 hk2
@@ -151,7 +164,7 @@ private theorem min_shrink_post_sort {c : PlainCfg} {F0 : CNF Nat} {s : PlainSta
 
 /-! ## 2. Cleanup and compaction sub-expressions (`minShrinkCleanExpr`, `minShrinkCompactExpr`) -/
 
-private def minShrinkCleanExpr (p ld ld_1 ld_6 keep : Val i64) : Expr Val Cont [] :=
+private noncomputable def minShrinkCleanExpr (p ld ld_1 ld_6 keep : Val i64) : Expr Val Cont [] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64) : Op Val [i64] :=
     Op.mk c (a, b, ())
   .group (sig := [[]]) (fun _ => .cons (fun _ =>
@@ -229,8 +242,8 @@ private theorem min_shrink_clean_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
   have h0v : (0#64 : BitVec 64).toNat = 0 := rfl
   have hmcl_le := hlen.min_clr_len_le
   have hmcl_arr := hlen.min_clr_len_arr
-  have hmcl_lt : s.min_clr_len < 2 ^ 64 := by omega
-  have hmv_lt : c.mv < 2 ^ 64 := by omega
+  have hmcl_lt : s.min_clr_len < 2 ^ 64 := by om
+  have hmv_lt : c.mv < 2 ^ 64 := by om
   dsimp only [minShrinkCleanExpr]
   refine wp_join_group (ts := []) (fun () mc => ∃ mrk',
       mrk'.length = c.mv ∧ (∀ v < c.mv, mrk'[v]?.getD 0#8 = 0#8) ∧
@@ -270,31 +283,31 @@ private theorem min_shrink_clean_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
       · rintro J1 n ⟨z, ⟨⟩⟩ mz hJ1 ⟨rfl, hzle, mrk_z, hml_z, hz0, hm_z⟩
         rw [Blocks.get_here]; ml_lets; ml_jnz; refine ⟨fun hlt => ?_, fun hge => ?_⟩
         · c0_cond hlt
-          have hzx : z.toNat < c.mv := by bv_omega
+          have hzx : z.toNat < c.mv := by om
           have hzm : z.toNat < ({ s with mrk := mrk_z } : PlainState).mrk.length := by
             dsimp only; rw [hml_z]; exact hzx
           ml_lets
           ml_st m_z', hm_z' := c0_store_arena_mrk (s := { s with mrk := mrk_z })
             (i := z) ((0 : BitVec 32).setWidth 8) hzm hm_z
-          have hz1 : (z + 1).toNat = z.toNat + 1 := by bv_omega
+          have hz1 : (z + 1).toNat = z.toNat + 1 := by om
           have hz0' : ∀ w < (z + 1).toNat, (mrk_z.set z.toNat 0#8)[w]?.getD 0#8 = 0#8 := by
             intro w hw
             by_cases hwe : w = z.toNat
-            · subst w; rw [List.getElem?_set_self (by omega)]; rfl
-            · rw [List.getElem?_set_ne (Ne.symm hwe)]; exact hz0 w (by omega)
+            · subst w; rw [List.getElem?_set_self (by om)]; rfl
+            · rw [List.getElem?_set_ne (Ne.symm hwe)]; exact hz0 w (by om)
           have hz8 : (0 : BitVec 32).setWidth 8 = 0#8 := rfl
           rw [hz8] at hm_z'
           ml_lets
-          exact hJ1 (c.mv - (z + 1).toNat) (z + 1, ()) m_z' (by omega)
-            ⟨rfl, by omega, mrk_z.set z.toNat 0#8, by rw [List.length_set, hml_z], hz0', hm_z'⟩
+          exact hJ1 (c.mv - (z + 1).toNat) (z + 1, ()) m_z' (by om)
+            ⟨rfl, by om, mrk_z.set z.toNat 0#8, by rw [List.length_set, hml_z], hz0', hm_z'⟩
         · c0_cond hge
-          have hze : z.toNat = c.mv := by bv_omega
+          have hze : z.toNat = c.mv := by om
           ml_lets
           exact hJs () mz ⟨mrk_z, hml_z, fun w hw => hz0 w (hze ▸ hw), hm_z⟩
       · rintro J1 hJ1; ml_lets
         exact hJ1 (c.mv - 0) (0#64, ()) m
           ⟨by rw [h0v], by rw [h0v]; exact Nat.zero_le _, s.mrk, hlen.mrk_len,
-           fun _ h => by rw [h0v] at h; omega, hm_in⟩
+           fun _ h => by rw [h0v] at h; om, hm_in⟩
     · c0_cond hnf
       have hnf' : s.min_clr_full = 0#64 := hnf
       ml_ld load_arena_min_clr_ptr hm_in
@@ -316,7 +329,7 @@ private theorem min_shrink_clean_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
             dsimp only; rw [hmcl_arr]; exact lt_of_lt_of_le hzm hmcl_le
           ml_ld c0_load_arena_min_clr (s := { s with mrk := mrk_z }) (i := z) hzl hm_z
           let v32 := s.min_clr[z.toNat]'hzl
-          have hz1 : (z + 1).toNat = z.toNat + 1 := by bv_omega
+          have hz1 : (z + 1).toNat = z.toNat + 1 := by om
           refine wp_join_group (ts := []) (fun () mn => ∃ mrk_n,
               mrk_n.length = c.mv ∧
               (∀ w < c.mv, mrk_n[w]?.getD 0#8 ≠ 0#8 →
@@ -325,8 +338,8 @@ private theorem min_shrink_clean_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
               (PlainMem c { s with mrk := mrk_n } ⋆ R) mn) ?_ ?_
           · rintro J2 ⟨⟩ mn ⟨mrk_n, hml_n, hcov_n, hm_n⟩
             rw [Blocks.get_here]; ml_lets
-            exact hJ1 (s.min_clr_len - (z + 1).toNat) (z + 1, ()) mn (by omega)
-              ⟨rfl, by omega, mrk_n, hml_n, fun w hw hnz => by rw [hz1]; exact hcov_n w hw hnz,
+            exact hJ1 (s.min_clr_len - (z + 1).toNat) (z + 1, ()) mn (by om)
+              ⟨rfl, by om, mrk_n, hml_n, fun w hw hnz => by rw [hz1]; exact hcov_n w hw hnz,
                hm_n⟩
           · rintro J2 hJ2
             ml_lets; ml_jnz; refine ⟨fun hvlt => ?_, fun hvge => ?_⟩
@@ -356,7 +369,7 @@ private theorem min_shrink_clean_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
                 rintro rfl
                 rw [List.getElem?_eq_getElem hzl, Option.getD_some] at hke
                 exact hwne hke.symm
-              exact ⟨k, by omega, hk2, hke⟩
+              exact ⟨k, by om, hk2, hke⟩
             · have hvx : c.mv ≤ v32.toNat := by
                 rw [BitVec.ult, decide_eq_false_iff_not, not_lt, bv_c0_zext32_64,
                   BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmv_lt] at hvge
@@ -370,17 +383,17 @@ private theorem min_shrink_clean_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
                 have hzl0 : z.toNat < s.min_clr.length := by
                   rw [hmcl_arr]; exact lt_of_lt_of_le hzm hmcl_le
                 rw [List.getElem?_eq_getElem hzl0, Option.getD_some] at hke
-                omega
-              exact ⟨k, by omega, hk2, hke⟩
+                om
+              exact ⟨k, by om, hk2, hke⟩
         · have hze : z.toNat = s.min_clr_len := by
             rw [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat,
               Nat.mod_eq_of_lt hmcl_lt] at hge
-            omega
+            om
           ml_lets
           refine hJs () mz ⟨mrk_z, hml_z, fun w hw => ?_, hm_z⟩
           by_cases hz : mrk_z[w]?.getD 0#8 = 0#8
           · exact hz
-          · exfalso; obtain ⟨k, hk1, hk2, _⟩ := hcov_z w hw hz; omega
+          · exfalso; obtain ⟨k, hk1, hk2, _⟩ := hcov_z w hw hz; om
       · rintro J1 hJ1; ml_lets
         refine hJ1 (s.min_clr_len - 0) (0#64, ()) m
           ⟨by rw [h0v], by rw [h0v]; exact Nat.zero_le _, s.mrk, hlen.mrk_len,
@@ -390,7 +403,7 @@ private theorem min_shrink_clean_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
         obtain ⟨k, hk, hke⟩ := hmin.clr_cov hnf' w hw h6
         exact ⟨k, by rw [h0v]; exact Nat.zero_le _, hk, hke⟩
 
-private def minShrinkCompactExpr (p ld ld_1 ld_3 : Val i64) : Expr Val Cont [] :=
+private noncomputable def minShrinkCompactExpr (p ld ld_1 ld_3 : Val i64) : Expr Val Cont [] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64) : Op Val [i64] :=
     Op.mk c (a, b, ())
   .group (sig := [[i64, i64]]) (fun Js => .cons (fun p_17 =>
@@ -455,7 +468,7 @@ private theorem min_shrink_compact_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {
       (BitVec.ofNat 64 s.tmp_len) c.pTmp) m := by
   have hmv := c.hmv; unfold dimacsBound at hmv
   have hlen := hcore.lengths
-  have htl_lt : s.tmp_len < 2 ^ 64 := by omega
+  have htl_lt : s.tmp_len < 2 ^ 64 := by om
   have h1v : (1#64 : BitVec 64).toNat = 1 := rfl
   dsimp only [minShrinkCompactExpr]
   refine wp_loop_group (ts := [i64, i64]) (fun n (kp, k, ()) mk =>
@@ -482,14 +495,14 @@ private theorem min_shrink_compact_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {
         rw [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt htl_lt] at hlt
         exact hlt
       have hk_tl : k.toNat < ({ s with tmp := tmp_k } : PlainState).tmp.length := by
-        dsimp only; rw [htkl]; omega
+        dsimp only; rw [htkl]; om
       have hkp_tl : kp.toNat < ({ s with tmp := tmp_k } : PlainState).tmp.length := by
-        dsimp only; rw [htkl]; omega
+        dsimp only; rw [htkl]; om
       have hk_eq : tmp_k[k.toNat]? = s.tmp[k.toNat]? := htk_r k.toNat (le_refl _) hkx
-      have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+      have hk1 : (k + 1).toNat = k.toNat + 1 := by om
       have htake_k : s.tmp.take (k.toNat + 1) = s.tmp.take k.toNat ++ [s.tmp[k.toNat]'
-          (by rw [hlen.tmp_len_arr]; omega)] :=
-        List.take_succ_eq_append_getElem (by rw [hlen.tmp_len_arr]; omega)
+          (by rw [hlen.tmp_len_arr]; om)] :=
+        List.take_succ_eq_append_getElem (by rw [hlen.tmp_len_arr]; om)
       refine wp_join_group (ts := [i64]) (fun (kp', ()) mk' =>
           1 ≤ kp'.toNat ∧ kp'.toNat ≤ k.toNat + 1 ∧ ∃ tmp_n, tmp_n.length = c.mv ∧
           tmp_n[0]? = s.tmp[0]? ∧
@@ -510,10 +523,10 @@ private theorem min_shrink_compact_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {
       · rintro J1 ⟨kp', ⟨⟩⟩ mk' ⟨hkp'1, hkp'k, tmp_n, htnl, htn0, htn_f, htn_r, htn_l, htn_s,
             htn_c, hm_n⟩
         rw [Blocks.get_here]; ml_lets
-        exact hJs (s.tmp_len - (k + 1).toNat) (kp', k + 1, ()) mk' (by omega)
-          ⟨rfl, hkp'1, by omega, by omega, tmp_n, htnl, htn0, by rw [hk1]; exact htn_f,
-           fun j hj => htn_r j (by omega), htn_l, htn_s,
-           fun a ha1 ha2 j hj => htn_c a ha1 ha2 j (by omega), hm_n⟩
+        exact hJs (s.tmp_len - (k + 1).toNat) (kp', k + 1, ()) mk' (by om)
+          ⟨rfl, hkp'1, by om, by om, tmp_n, htnl, htn0, by rw [hk1]; exact htn_f,
+           fun j hj => htn_r j (by om), htn_l, htn_s,
+           fun a ha1 ha2 j hj => htn_c a ha1 ha2 j (by om), hm_n⟩
       · rintro J1 hJ1
         ml_ld c0_load_arena_tmp (s := { s with tmp := tmp_k }) (i := k) hk_tl hm_k
         ml_lets; ml_jnz; refine ⟨fun hne => ?_, fun heq => ?_⟩
@@ -523,20 +536,20 @@ private theorem min_shrink_compact_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {
           ml_lets
           ml_st m_n, hm_n := c0_store_arena_tmp (s := { s with tmp := tmp_k }) (i := kp)
             (tmp_k[k.toNat]'hk_tl) hkp_tl hm_k
-          have hkp1' : (kp + 1).toNat = kp.toNat + 1 := by bv_omega
+          have hkp1' : (kp + 1).toNat = kp.toNat + 1 := by om
           have hkne : s.tmp[k.toNat]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
             rw [← hk_eq, List.getElem?_eq_getElem hk_tl, Option.getD_some]; exact hne'
-          have hktl : k.toNat < s.tmp.length := by rw [hlen.tmp_len_arr]; omega
+          have hktl : k.toNat < s.tmp.length := by rw [hlen.tmp_len_arr]; om
           have hk_get : s.tmp[k.toNat]?.getD 0#32 = s.tmp[k.toNat]'hktl := by
             rw [List.getElem?_eq_getElem hktl, Option.getD_some]
-          have hval_k := hns_ok k.toNat (by omega) hkx hkne
+          have hval_k := hns_ok k.toNat (by om) hkx hkne
           have hkv_eq : tmp_k[k.toNat]'hk_tl = s.tmp[k.toNat]'hktl := by
             rw [List.getElem?_eq_getElem hk_tl, List.getElem?_eq_getElem hktl] at hk_eq
             exact Option.some.inj hk_eq
           let tmp_n := tmp_k.set kp.toNat (tmp_k[k.toNat]'hk_tl)
           have hset_k : tmp_n[kp.toNat]?.getD 0#32 = s.tmp[k.toNat]?.getD 0#32 := by
             dsimp only [tmp_n]
-            rw [List.getElem?_set_self (by rw [htkl]; omega), Option.getD_some, hkv_eq, hk_get]
+            rw [List.getElem?_set_self (by rw [htkl]; om), Option.getD_some, hkv_eq, hk_get]
           have htn_l : ∀ j, 1 ≤ j → j < (kp + 1).toNat →
               let l := (tmp_n[j]?.getD 0#32).toNat
               let lv := (s.lvl[l / 2]?.getD 0#32).toNat
@@ -546,7 +559,7 @@ private theorem min_shrink_compact_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {
             by_cases hje : j = kp.toNat
             · subst j; simpa [tmp_n, hset_k] using hval_k
             · rw [List.getElem?_set_ne (Ne.symm hje)]
-              exact htk_l j hj1 (by omega)
+              exact htk_l j hj1 (by om)
           have htn_s : ∀ a b, 1 ≤ a → a ≤ b → b < (kp + 1).toNat →
               (s.lvl[(tmp_n[a]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
               (s.lvl[(tmp_n[b]?.getD 0#32).toNat / 2]?.getD 0#32).toNat := by
@@ -556,11 +569,11 @@ private theorem min_shrink_compact_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {
             · subst b
               by_cases hae : a = kp.toNat
               · subst a; exact le_refl _
-              · have h1 := htk_c a ha1 (by omega) k.toNat (le_refl _) hkx hkne
+              · have h1 := htk_c a ha1 (by om) k.toNat (le_refl _) hkx hkne
                 rw [List.getElem?_set_ne (Ne.symm hae)]
                 simpa [tmp_n, hset_k] using h1
-            · rw [List.getElem?_set_ne (Ne.symm hbe), List.getElem?_set_ne (by omega)]
-              exact htk_s a b ha1 hab (by omega)
+            · rw [List.getElem?_set_ne (Ne.symm hbe), List.getElem?_set_ne (by om)]
+              exact htk_s a b ha1 hab (by om)
           have htn_c : ∀ a, 1 ≤ a → a < (kp + 1).toNat → ∀ j, k.toNat + 1 ≤ j → j < s.tmp_len →
               s.tmp[j]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 →
               (s.lvl[(tmp_n[a]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
@@ -569,34 +582,34 @@ private theorem min_shrink_compact_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {
             rw [hkp1'] at ha2
             by_cases hae : a = kp.toNat
             · subst a
-              have h1 := hns_sort k.toNat j (by omega) (by omega) hj2 hkne hjne
+              have h1 := hns_sort k.toNat j (by om) (by om) hj2 hkne hjne
               simpa [tmp_n, hset_k] using h1
             · rw [List.getElem?_set_ne (Ne.symm hae)]
-              exact htk_c a ha1 (by omega) j (by omega) hj2 hjne
+              exact htk_c a ha1 (by om) j (by om) hj2 hjne
           ml_lets
           have hne_s : s.tmp[k.toNat]'hktl ≠ 0xFFFFFFFF#32 := hkv_eq ▸ hne'
-          refine hJ1 (kp + 1, ()) m_n ⟨by omega, by omega, tmp_n, by rw [List.length_set, htkl],
-            by rw [List.getElem?_set_ne (by omega)]; exact htk0, ?_, ?_, htn_l, htn_s, htn_c, hm_n⟩
-          · rw [hkp1', htake_k, List.filter_append, list_take_succ_set _ (by omega), htk_f, hkv_eq]
+          refine hJ1 (kp + 1, ()) m_n ⟨by om, by om, tmp_n, by rw [List.length_set, htkl],
+            by rw [List.getElem?_set_ne (by om)]; exact htk0, ?_, ?_, htn_l, htn_s, htn_c, hm_n⟩
+          · rw [hkp1', htake_k, List.filter_append, list_take_succ_set _ (by om), htk_f, hkv_eq]
             simp [hne_s]
           · intro j hj1 hj2; dsimp only [tmp_n]
-            rw [List.getElem?_set_ne (by omega)]; exact htk_r j (by omega) hj2
+            rw [List.getElem?_set_ne (by om)]; exact htk_r j (by om) hj2
         · ml_lets
           have heq' : tmp_k[k.toNat]'hk_tl = 0xFFFFFFFF#32 := by
             simp only [bne_eq_false_iff_eq] at heq; exact heq
-          have hkeq : s.tmp[k.toNat]'(by rw [hlen.tmp_len_arr]; omega) = 0xFFFFFFFF#32 := by
+          have hkeq : s.tmp[k.toNat]'(by rw [hlen.tmp_len_arr]; om) = 0xFFFFFFFF#32 := by
             rw [List.getElem?_eq_getElem hk_tl,
-              List.getElem?_eq_getElem (by rw [hlen.tmp_len_arr]; omega)] at hk_eq
+              List.getElem?_eq_getElem (by rw [hlen.tmp_len_arr]; om)] at hk_eq
             exact (Option.some.inj hk_eq) ▸ heq'
-          refine hJ1 (kp, ()) mk ⟨hkp1, by omega, tmp_k, htkl, htk0, ?_, ?_, htk_l, htk_s, ?_, hm_k⟩
+          refine hJ1 (kp, ()) mk ⟨hkp1, by om, tmp_k, htkl, htk0, ?_, ?_, htk_l, htk_s, ?_, hm_k⟩
           · rw [htake_k, List.filter_append, htk_f]
             simp [hkeq]
-          · intro j hj1 hj2; exact htk_r j (by omega) hj2
-          · intro a ha1 ha2 j hj1 hj2 hjne; exact htk_c a ha1 ha2 j (by omega) hj2 hjne
+          · intro j hj1 hj2; exact htk_r j (by om) hj2
+          · intro a ha1 ha2 j hj1 hj2 hjne; exact htk_c a ha1 ha2 j (by om) hj2 hjne
     · have hke : k.toNat = s.tmp_len := by
         rw [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat, Nat.mod_eq_of_lt htl_lt]
           at hge
-        omega
+        om
       rw [hke] at htk_f hkpk
       ml_ld load_arena_mark (s := { s with tmp := tmp_k }) hm_k
       have hmin_k : PlainMinMarkInv c F0 { s with tmp := tmp_k }
@@ -615,10 +628,10 @@ private theorem min_shrink_compact_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {
       · intro j hj1 hj2
         have hjv := htk_l j hj1 hj2
         exact ⟨hjv.1, hjv.2.1, hjv.2.2.1, hjv.2.2.2,
-          htk_s j (kp.toNat - 1) hj1 (by omega) (by omega)⟩
+          htk_s j (kp.toNat - 1) hj1 (by om) (by om)⟩
       · simpa [bv_ofNat_toNat_eq kp] using hm'
   · rintro Js hJs; ml_lets
-    have h0lt : 0 < s.tmp.length := by rw [hlen.tmp_len_arr]; omega
+    have h0lt : 0 < s.tmp.length := by rw [hlen.tmp_len_arr]; om
     have htake1 : s.tmp.take 1 = [s.tmp[0]'h0lt] := by
       simpa using List.take_succ_eq_append_getElem (i := 0) h0lt
     have h0ne : (s.tmp[0]'h0lt) ≠ 0xFFFFFFFF#32 := by
@@ -627,13 +640,14 @@ private theorem min_shrink_compact_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {
       ⟨by rw [h1v], by rw [h1v]; exact le_refl _, by rw [h1v]; exact le_refl _,
        htl1, s.tmp, hlen.tmp_len_arr, rfl,
        by rw [h1v, htake1]; simp [h0ne], fun _ _ _ => rfl,
-       fun _ h1 h2 => by rw [h1v] at h2; omega,
-       fun _ _ _ _ h => by rw [h1v] at h; omega,
-       fun _ _ h => by rw [h1v] at h; omega, hm_in⟩
+       fun _ h1 h2 => by rw [h1v] at h2; om,
+       fun _ _ _ _ h => by rw [h1v] at h; om,
+       fun _ _ h => by rw [h1v] at h; om, hm_in⟩
 
 /-! ## 3. Outer block loop sub-expression (`minShrinkOuterExpr`) -/
 
-private def minShrinkOuterExpr (p ld ld_1 ld_3 ld_4 ld_5 : Val i64) : Expr Val Cont [] :=
+private noncomputable def minShrinkOuterExpr (p ld ld_1 ld_3 ld_4 ld_5 : Val i64) :
+    Expr Val Cont [] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64) : Op Val [i64] :=
     Op.mk c (a, b, ())
   .group (sig := [[i64]]) (fun Js0 => .cons (fun p_15 =>
@@ -787,10 +801,10 @@ private theorem min_shrink_lit_step {c : PlainCfg} {F0 : CNF Nat} {s cur : Plain
       by simpa [ho.tl_eq] using hmin', ho.entails,
       fun v hv => by rw [hbit8 v hv]; exact ho.no8 v hv,
       ho.tl_eq, ho.rel_eq, ho.lvl_eq, ho.vals_eq, ho.clvl_eq, ho.tpos_eq,
-      fun k hk => ho.prefix_eq k (by omega),
+      fun k hk => ho.prefix_eq k (by om),
       fun k hk hne => by
         have hrk := ho.rem_mrk k hk hne
-        have hrl : (cur.tmp[k]?.getD 0#32).toNat / 2 < c.mv := by have := hrk.1; omega
+        have hrl : (cur.tmp[k]?.getD 0#32).toNat / 2 < c.mv := by have := hrk.1; om
         exact ⟨hrk.1, hrk.2.1, hmono2 _ hrl hrk.2.2⟩,
       ho.post_lvls⟩
   | true =>
@@ -839,29 +853,29 @@ private theorem min_shrink_lit_step {c : PlainCfg} {F0 : CNF Nat} {s cur : Plain
       refine ⟨hrk.1, by rw [ho.vals_eq]; exact hrk.2.1, ?_⟩
       rcases hsub b.toNat (mem_filter_map_toNat_take.mpr ⟨k, hk, b, hkb, hne, rfl⟩) with
         heqb | hin
-      · right; rw [heqb, ← hr_nat]; exact hmono2 _ (by rw [hr_nat]; omega) hrb.2.2
+      · right; rw [heqb, ← hr_nat]; exact hmono2 _ (by rw [hr_nat]; om) hrb.2.2
       · exact Or.inl hin
     refine ⟨hcore_n, hmin_n, hent_n,
       fun v hv => by rw [hbit8 v hv]; exact ho.no8 v hv,
       ho.tl_eq, ho.rel_eq, ho.lvl_eq, ho.vals_eq, ho.clvl_eq, ho.tpos_eq,
       fun k hk => by
         simp only [↓reduceIte]
-        rw [List.getElem?_set_ne (by omega)]; exact ho.prefix_eq k (by omega),
+        rw [List.getElem?_set_ne (by om)]; exact ho.prefix_eq k (by om),
       fun k hk hne => ?_, fun k hk1 hk2 hne => ?_⟩
     · simp only [↓reduceIte] at hne ⊢
       by_cases hke : k = beg
       · subst k
         exfalso; apply hne
-        rw [List.getElem?_set_self (by rw [ho.core.lengths.tmp_len_arr]; omega)]; rfl
+        rw [List.getElem?_set_self (by rw [ho.core.lengths.tmp_len_arr]; om)]; rfl
       · rw [List.getElem?_set_ne (Ne.symm hke)] at hne ⊢
         have hrk := ho.rem_mrk k hk hne
-        have hrl : (cur.tmp[k]?.getD 0#32).toNat / 2 < c.mv := by have := hrk.1; omega
+        have hrl : (cur.tmp[k]?.getD 0#32).toNat / 2 < c.mv := by have := hrk.1; om
         exact ⟨hrk.1, hrk.2.1, hmono2 _ hrl hrk.2.2⟩
     · simp only [↓reduceIte] at hne ⊢
       by_cases hke : k = beg
       · subst k
         exfalso; apply hne
-        rw [List.getElem?_set_self (by rw [ho.core.lengths.tmp_len_arr]; omega)]; rfl
+        rw [List.getElem?_set_self (by rw [ho.core.lengths.tmp_len_arr]; om)]; rfl
       · rw [List.getElem?_set_ne (Ne.symm hke)] at hne ⊢
         exact ho.post_lvls k hk1 hk2 hne
 
@@ -917,21 +931,21 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
       min_clr_len := mcl_e, min_clr_full := mcf_e, heur := heur_e }
     rw [Blocks.get_here]; ml_lets; ml_jnz; refine ⟨fun hgt => ?_, fun hle => ?_⟩
     · c0_cond hgt
-      have h1lt : 1 < end_b.toNat := by bv_omega
-      have he1_nat : (end_b - 1).toNat = end_b.toNat - 1 := by bv_omega
+      have h1lt : 1 < end_b.toNat := by om
+      have he1_nat : (end_b - 1).toNat = end_b.toNat - 1 := by om
       have he1_tl : (end_b - 1).toNat < cur.tmp.length := by
-        dsimp only [cur]; rw [ho.core.lengths.tmp_len_arr]; omega
+        dsimp only [cur]; rw [ho.core.lengths.tmp_len_arr]; om
       ml_ld c0_load_arena_tmp (s := cur) (i := end_b - 1) he1_tl hm_e
       let lit_e1 := cur.tmp[(end_b - 1).toNat]'he1_tl
       have he1_t1 : cur.tmp[(end_b - 1).toNat]? = tmp1[(end_b - 1).toNat]? :=
-        ho.prefix_eq _ (by omega)
+        ho.prefix_eq _ (by om)
       have hne_e1 : cur.tmp[(end_b - 1).toNat]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
-        rw [he1_t1]; exact htmp1_ne (end_b - 1).toNat (by omega)
+        rw [he1_t1]; exact htmp1_ne (end_b - 1).toNat (by om)
       have hl_e1 : lit_e1.toNat < 2 * c.mv := by
-        have hrm := ho.rem_mrk (end_b - 1).toNat (by omega) hne_e1
+        have hrm := ho.rem_mrk (end_b - 1).toNat (by om) hne_e1
         rw [List.getElem?_eq_getElem he1_tl, Option.getD_some] at hrm
         exact hrm.1
-      have he1_var_lt : (lit_e1 >>> 1).toNat < c.mv := by rw [bv32_lshr_1]; omega
+      have he1_var_lt : (lit_e1 >>> 1).toNat < c.mv := by rw [bv32_lshr_1]; om
       have he1_lvl_l : ((lit_e1 >>> 1).setWidth 64).toNat < cur.lvl.length := by
         rw [ho.core.lengths.lvl_len, bv_c0_zext32_64]; exact he1_var_lt
       ml_ld c0_load_arena_lvl (s := cur) (i := (lit_e1 >>> 1).setWidth 64) he1_lvl_l hm_e
@@ -949,7 +963,7 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
           List.getElem?_eq_getElem he1_lvl_l, Option.getD_some]
       have hblvl_bounds : 0 < blvl.toNat ∧ blvl.toNat < s.cur_level := by
         rw [hblvl_eq, ← hlit_e1_t1]
-        exact htmp1_lvls (end_b - 1).toNat (by omega) (by omega)
+        exact htmp1_lvls (end_b - 1).toNat (by om) (by om)
       have hm_e' : (PlainMem c cur ⋆ R) me := hm_e
       ml_lets
       refine wp_loop_group (ts := [i64, i64]) (fun n1 (beg', max_tr', ()) m_s =>
@@ -972,12 +986,12 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
               OuterInv c F0 s tmp1 beg'.toNat cf ∧ (PlainMem c cf ⋆ R) mf) ?_ ?_
           · rintro Js ⟨⟩ mf ⟨mrk_f, tmp_f, mstk_f, mclr_f, mcl_f, mcf_f, heur_f, hof, hmf⟩
             rw [Blocks.get_here]; ml_lets
-            exact hJs0 (beg'.toNat - 1) (beg', ()) mf (by omega)
-              ⟨rfl, hbg1, by omega, mrk_f, tmp_f, mstk_f, mclr_f, mcl_f, mcf_f, heur_f, hof, hmf⟩
+            exact hJs0 (beg'.toNat - 1) (beg', ()) mf (by om)
+              ⟨rfl, hbg1, by om, mrk_f, tmp_f, mstk_f, mclr_f, mcl_f, mcf_f, heur_f, hof, hmf⟩
           · rintro Js hJs
             ml_lets; ml_jnz; refine ⟨fun hdiff1 => ?_, fun hdiff_ne => ?_⟩
             · c0_cond hdiff1
-              have hend_eq : end_b.toNat = beg'.toNat + 1 := by bv_omega
+              have hend_eq : end_b.toNat = beg'.toNat + 1 := by om
               refine wp_join_group (ts := []) (fun () mf =>
                   ∃ (mrk_f : List (BitVec 8)) (tmp_f mstk_f mclr_f : List (BitVec 32))
                     (mcl_f : Nat) (mcf_f : BitVec 64) (heur_f : PlainHeur),
@@ -989,16 +1003,16 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
                 rw [Blocks.get_here]; ml_lets; exact hJs () mf hmf
               · rintro Js_3 hJs_3
                 have hbg_tl : beg'.toNat < cur.tmp.length := by
-                  dsimp only [cur]; rw [ho.core.lengths.tmp_len_arr]; omega
+                  dsimp only [cur]; rw [ho.core.lengths.tmp_len_arr]; om
                 ml_ld c0_load_arena_tmp (s := cur) (i := beg') hbg_tl hm_e'
                 let rlit := cur.tmp[beg'.toNat]'hbg_tl
                 have hr_t1 : cur.tmp[beg'.toNat]? = tmp1[beg'.toNat]? :=
                   ho.prefix_eq _ hbg_end
                 have hr_ne : rlit ≠ 0xFFFFFFFF#32 := by
-                  have := htmp1_ne beg'.toNat (by omega)
+                  have := htmp1_ne beg'.toNat (by om)
                   rw [← hr_t1, List.getElem?_eq_getElem hbg_tl, Option.getD_some] at this
                   exact this
-                have hrm_b := ho.rem_mrk beg'.toNat (by omega) (by
+                have hrm_b := ho.rem_mrk beg'.toNat (by om) (by
                   rw [List.getElem?_eq_getElem hbg_tl, Option.getD_some]; exact hr_ne)
                 rw [List.getElem?_eq_getElem hbg_tl, Option.getD_some] at hrm_b
                 have hr_lt : rlit.toNat < 2 * c.mv := hrm_b.1
@@ -1010,14 +1024,14 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
                   rfl, ho.core, ho.min_inv, hr_lt, hr_vals, fun _ hv _ => ho.no8 _ hv, hm_e',
                   fun ok mrk' mstk' mclr' mcl' mcf' m' hlen' hmono2' hbit8' hmin' hokt hm' => ?_⟩
                 have hstep := min_shrink_lit_step (beg := beg'.toNat)
-                  (by rw [← hend_eq]; exact ho) hbg1 (by omega) htl_mv
+                  (by rw [← hend_eq]; exact ho) hbg1 (by om) htl_mv
                   (List.getElem?_eq_getElem hbg_tl) hr_ne hlen' hmono2' hbit8' hmin' hokt
                 dsimp only; ml_lets; ml_jnz; refine ⟨fun htrue => ?_, fun hfalse => ?_⟩
                 · ml_st mf, hmf := c0_store_arena_tmp (s := { cur with
                       mrk := mrk', min_stk := mstk', min_clr := mclr',
                       min_clr_len := mcl', min_clr_full := mcf' })
                     (i := beg') 0xFFFFFFFF#32 (by
-                      dsimp only; rw [hlen'.tmp_len_arr]; omega) hm'
+                      dsimp only; rw [hlen'.tmp_len_arr]; om) hm'
                   rw [htrue] at hstep
                   ml_lets
                   exact hJs_3 () mf ⟨mrk', cur.tmp.set beg'.toNat 0xFFFFFFFF#32, mstk', mclr',
@@ -1049,8 +1063,8 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
                 change k < end_b.toNat at hk2
                 have hpk : cur.tmp[k]? = tmp1[k]? := ho.prefix_eq k hk2
                 have hkne : cur.tmp[k]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
-                  rw [hpk]; exact htmp1_ne k (by omega)
-                have hrk := ho.rem_mrk k (by omega) hkne
+                  rw [hpk]; exact htmp1_ne k (by om)
+                have hrk := ho.rem_mrk k (by om) hkne
                 have hsc := hscan k hk1 hk2
                 rw [hpk] at hrk ⊢
                 have hlb_c : (cur.lvl[(tmp1[k]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
@@ -1073,9 +1087,9 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
                    by dsimp only [cf]; rw [hrel_f, ho.rel_eq],
                    ho.lvl_eq, ho.vals_eq, ho.clvl_eq, ho.tpos_eq,
                    fun k hk => by
-                     rw [hother_f k (by omega)
+                     rw [hother_f k (by om)
                        (by change k < beg'.toNat ∨ end_b.toNat ≤ k; exact Or.inl hk)]
-                     exact ho.prefix_eq k (by omega),
+                     exact ho.prefix_eq k (by om),
                    fun k hk hne => by
                      have hrk := hrem_f k hk hne
                      exact ⟨hrk.1, by dsimp only at hrk; rw [← ho.vals_eq]; exact hrk.2.1, hrk.2.2⟩,
@@ -1089,7 +1103,7 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
                        exact ⟨hlv_s ▸ hblvl_bounds.1, hlv_s ▸ hblvl_bounds.2,
                          hlv_s.trans hsc.1.symm⟩
                      · have hoth := hother_f k hk2
-                         (by change k < beg'.toNat ∨ end_b.toNat ≤ k; omega)
+                         (by change k < beg'.toNat ∨ end_b.toNat ≤ k; om)
                        have hne' : cur.tmp[k]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
                          rwa [← hoth]
                        dsimp only [cf]; rw [hoth]; exact ho.post_lvls k hk1 hk2 hne'⟩
@@ -1098,20 +1112,20 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
         · rintro Js_2 hJs_2
           ml_lets; ml_jnz; refine ⟨fun hbg1' => ?_, fun hbg_le1 => ?_⟩
           · c0_cond hbg1'
-            have h1_bg : 1 < beg'.toNat := by bv_omega
-            have hbm1 : (beg' - 1).toNat = beg'.toNat - 1 := by bv_omega
+            have h1_bg : 1 < beg'.toNat := by om
+            have hbm1 : (beg' - 1).toNat = beg'.toNat - 1 := by om
             have hbm_tl : (beg' - 1).toNat < cur.tmp.length := by
-              dsimp only [cur]; rw [ho.core.lengths.tmp_len_arr]; omega
+              dsimp only [cur]; rw [ho.core.lengths.tmp_len_arr]; om
             ml_ld c0_load_arena_tmp (s := cur) (i := beg' - 1) hbm_tl hm_e'
             let lit_b := cur.tmp[(beg' - 1).toNat]'hbm_tl
             have hb_t1 : cur.tmp[(beg' - 1).toNat]? = tmp1[(beg' - 1).toNat]? :=
-              ho.prefix_eq _ (by omega)
+              ho.prefix_eq _ (by om)
             have hne_b : cur.tmp[(beg' - 1).toNat]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
-              rw [hb_t1]; exact htmp1_ne (beg' - 1).toNat (by omega)
+              rw [hb_t1]; exact htmp1_ne (beg' - 1).toNat (by om)
             have hl_b : lit_b.toNat < 2 * c.mv := by
-              have hrm := ho.rem_mrk (beg' - 1).toNat (by omega) hne_b
+              have hrm := ho.rem_mrk (beg' - 1).toNat (by om) hne_b
               rw [List.getElem?_eq_getElem hbm_tl, Option.getD_some] at hrm; exact hrm.1
-            have hb_var_lt : (lit_b >>> 1).toNat < c.mv := by rw [bv32_lshr_1]; omega
+            have hb_var_lt : (lit_b >>> 1).toNat < c.mv := by rw [bv32_lshr_1]; om
             have hb_lvl_l : ((lit_b >>> 1).setWidth 64).toNat < cur.lvl.length := by
               rw [ho.core.lengths.lvl_len, bv_c0_zext32_64]; exact hb_var_lt
             ml_ld c0_load_arena_lvl (s := cur) (i := (lit_b >>> 1).setWidth 64) hb_lvl_l hm_e'
@@ -1141,11 +1155,11 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
                   mn = m_s ∧ max_tr'.toNat ≤ mx.toNat ∧ tp_b.toNat ≤ mx.toNat) ?_ ?_
               · rintro Js ⟨mx, ⟨⟩⟩ mn ⟨rfl, hmx1, hmx2⟩
                 rw [Blocks.get_here]; ml_lets
-                refine hJs_1 ((beg' - 1).toNat - 1) (beg' - 1, mx, ()) mn (by omega)
-                  ⟨rfl, rfl, by omega, by omega, fun k hk1 hk2 => ?_⟩
+                refine hJs_1 ((beg' - 1).toNat - 1) (beg' - 1, mx, ()) mn (by om)
+                  ⟨rfl, rfl, by om, by om, fun k hk1 hk2 => ?_⟩
                 by_cases hke : k = (beg' - 1).toNat
                 · subst k; exact ⟨hlb_eq, by rw [htp_b_eq]; exact hmx2⟩
-                · have hsc := hscan k (by omega) hk2
+                · have hsc := hscan k (by om) hk2
                   exact ⟨hsc.1, le_trans hsc.2 hmx1⟩
               · rintro Js hJs
                 ml_lets; ml_jnz; refine ⟨fun hmgt => ?_, fun hmle => ?_⟩
@@ -1162,16 +1176,16 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
           rw [hlit_e1_t1, ← ho.tpos_eq, bv_c0_zext32_64, ← bv32_lshr_1 lit_e1,
             ← bv_c0_zext32_64 (lit_e1 >>> 1), List.getElem?_eq_getElem he1_tp_l, Option.getD_some]
         refine hJs_1 ((end_b - 1).toNat - 1) (end_b - 1, mtr0.setWidth 64, ()) me
-          ⟨rfl, rfl, by omega, by omega, fun k hk1 hk2 => ?_⟩
-        have hke : k = (end_b - 1).toNat := by omega
+          ⟨rfl, rfl, by om, by om, fun k hk1 hk2 => ?_⟩
+        have hke : k = (end_b - 1).toNat := by om
         subst k; rw [hlit_e1_t1]
         exact ⟨hblvl_eq.symm, by rw [← hlit_e1_t1, hm0_eq]; exact le_refl _⟩
     · c0_cond hle
-      have hend_eq : end_b.toNat = 1 := by bv_omega
+      have hend_eq : end_b.toNat = 1 := by om
       rw [hend_eq] at ho
       have hmin_c := ho.min_inv; rw [← ho.tl_eq] at hmin_c
       have h0_c : cur.tmp[0]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
-        rw [ho.prefix_eq 0 (by omega)]; exact htmp1_ne 0 (by omega)
+        rw [ho.prefix_eq 0 (by om)]; exact htmp1_ne 0 (by om)
       have hcomp : wp Γ Q X (minShrinkCompactExpr c.hdr (BitVec.ofNat 64 c.mv)
           (BitVec.ofNat 64 cur.tmp_len) c.pTmp) me := by
         refine min_shrink_compact_wp ho.core (by rw [ho.tl_eq]; exact htl1)
@@ -1184,10 +1198,10 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
           exact ⟨hrk.1, hrk.2.1, hpk.1, hpk.2.1⟩
         · intro i j hi1 hij hj hne_i hne_j
           rw [ho.tl_eq] at hj
-          have hpi := ho.post_lvls i hi1 (by omega) hne_i
-          have hpj := ho.post_lvls j (by omega) hj hne_j
+          have hpi := ho.post_lvls i hi1 (by om) hne_i
+          have hpj := ho.post_lvls j (by om) hj hne_j
           rw [ho.lvl_eq, hpi.2.2, hpj.2.2]
-          exact htmp1_sort i j hi1 (by omega) hj
+          exact htmp1_sort i j hi1 (by om) hj
         · intro tmp' tl' mrk' m' heur_c s_c htl_f hml_f hmc_f h1_f htl_le h0_f hns_f
             htake_f hm_f
           have hent_f : F0.EntailsClause (cnfClause ((tmp'.take tl').map BitVec.toNat)) := by
@@ -1195,7 +1209,7 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
             change F0.EntailsClause (cnfClause
               (((cur.tmp.take cur.tmp_len).filter (· ≠ 0xFFFFFFFF#32)).map BitVec.toNat))
             rw [ho.tl_eq]; exact ho.entails
-          have h0_fin : tmp'[0]? = tmp1[0]? := h0_f.trans (ho.prefix_eq 0 (by omega))
+          have h0_fin : tmp'[0]? = tmp1[0]? := h0_f.trans (ho.prefix_eq 0 (by om))
           have hns_fin : ∀ j, 1 ≤ j → j < tl' →
               let l := (tmp'[j]?.getD 0#32).toNat
               let lv := (s.lvl[l / 2]?.getD 0#32).toNat
@@ -1213,7 +1227,7 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
             (min_shrink_heur_ok hlen_e.heur_ok) ho.rel_eq hns_fin hent_f hm_f
       rwa [ho.tl_eq] at hcomp
   · rintro Js0 hJs0; ml_lets
-    have htl_lt : s.tmp_len < 2 ^ 64 := by omega
+    have htl_lt : s.tmp_len < 2 ^ 64 := by om
     have htl_bv : (BitVec.ofNat 64 s.tmp_len).toNat = s.tmp_len := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htl_lt]
     exact hJs0 (s.tmp_len - 1) (BitVec.ofNat 64 s.tmp_len, ()) m
@@ -1223,7 +1237,7 @@ private theorem min_shrink_outer_wp {Γ : Env} {c : PlainCfg} {F0 : CNF Nat} {s 
 
 /-! ## 4. Main `plain_min_shrink_wp` contract theorem -/
 
-theorem plain_min_shrink_wp (Γ : Env)
+public theorem plain_min_shrink_wp (Γ : Env)
     (hSt : ∀ args m Q X, plainSortTmpSpec args m Q X →
       Γ "plain_sort_tmp" [i64] [] args m Q X)
     (hMm : ∀ args m Q X, plainMinMarkSpec args m Q X →
@@ -1284,19 +1298,19 @@ theorem plain_min_shrink_wp (Γ : Env)
   · rintro Js hJs
     ml_lets; ml_jnz; refine ⟨fun hle1 => ?_, fun hgt1 => ?_⟩
     · c0_cond hle1
-      have htl_eq1 : s.tmp_len = 1 := by bv_omega
+      have htl_eq1 : s.tmp_len = 1 := by om
       ml_lets
       exact hJs () m0 ⟨s.tmp, s.tmp_len, s.mrk, s.min_stk, s.min_clr, s.min_clr_len,
         s.min_clr_full, s0.heur, hs0_inv, htl1, le_refl _, rfl, rfl,
-        fun _ h1 h2 => by omega, hEnt0, hm0⟩
+        fun _ h1 h2 => by om, hEnt0, hm0⟩
     · c0_cond hgt1
-      have h2lt : 2 ≤ s.tmp_len := by bv_omega
+      have h2lt : 2 ≤ s.tmp_len := by om
       ml_lets; ml_jnz; refine ⟨fun hoob => ?_, fun hinb => ?_⟩
-      · exfalso; c0_cond hoob; bv_omega
+      · exfalso; c0_cond hoob; om
       · clear hinb
         ml_lets; apply wp_call_of_spec; apply hSt
         refine ⟨c, s0, R, rfl, hs0_inv.core.lengths, htl_mv,
-          fun k hk1 hk2 => (htmp_vals k (by omega)).1, hm0,
+          fun k hk1 hk2 => (htmp_vals k (by om)).1, hm0,
           fun tmp1 m1 ht1_len ht1_0 ht1_r ht1_l ht1_sort hm1 => ?_⟩
         obtain ⟨hkeep_eq, hEnt1, htmp1_vals, htmp1_lvls⟩ := min_shrink_post_sort
           htl1 htl_mv hlen0.tmp_len_arr hEnt0 htmp_vals htmp_lvls
@@ -1308,7 +1322,7 @@ theorem plain_min_shrink_wp (Γ : Env)
         ml_st m2, hm2 := store_arena_min_clr_len (s := s1) 0 (Nat.zero_lt_succ _) hm1
         ml_st m3, hm3 := store_arena_min_clr_full (s := { s1 with min_clr_len := 0 }) 0#64 hm2
         let s2 : PlainState := { s1 with min_clr_len := 0, min_clr_full := 0#64 }
-        have hmcl_le0 : s2.min_clr_len ≤ c.mv := by dsimp only [s2]; omega
+        have hmcl_le0 : s2.min_clr_len ≤ c.mv := by dsimp only [s2]; om
         have hs2_len : s2.LengthsOk c :=
           { hs0_inv.core.lengths with tmp_len_arr := ht1_len, min_clr_len_le := hmcl_le0 }
         have hs2_core : PlainCoreInv c F0 s2 :=
@@ -1339,16 +1353,16 @@ theorem plain_min_shrink_wp (Γ : Env)
             mrk := mrk_i, min_clr := mclr_i, min_clr_len := mcl_i, min_clr_full := mcf_i }
           rw [Blocks.get_here]; ml_lets; ml_jnz; refine ⟨fun hlt => ?_, fun hge => ?_⟩
           · c0_cond hlt
-            have hix : i_bv.toNat < s.tmp_len := by bv_omega
+            have hix : i_bv.toNat < s.tmp_len := by om
             have hi_tl : i_bv.toNat < cur.tmp.length := by
-              dsimp only [cur, s2]; rw [ht1_len]; omega
+              dsimp only [cur, s2]; rw [ht1_len]; om
             ml_ld c0_load_arena_tmp (s := cur) (i := i_bv) hi_tl hm_i
-            let lit_i := tmp1[i_bv.toNat]'(by rw [ht1_len]; omega)
+            let lit_i := tmp1[i_bv.toNat]'(by rw [ht1_len]; om)
             have hl_i := htmp1_vals i_bv.toNat hix
-            rw [List.getElem?_eq_getElem (by rw [ht1_len]; omega), Option.getD_some] at hl_i
+            rw [List.getElem?_eq_getElem (by rw [ht1_len]; om), Option.getD_some] at hl_i
             have hlit_lt : lit_i.toNat < 2 * c.mv := hl_i.2.1
-            have hv_i : (lit_i >>> 1).toNat < c.mv := by rw [bv32_lshr_1]; omega
-            have hv_i' : lit_i.toNat / 2 < c.mv := by omega
+            have hv_i : (lit_i >>> 1).toNat < c.mv := by rw [bv32_lshr_1]; om
+            have hv_i' : lit_i.toNat / 2 < c.mv := by om
             have hcore_i : PlainCoreInv c F0 cur :=
               coreInv_with_min hs2_core hmrkl hs2_core.lengths.min_stk_len hmclrl hmcll
             ml_lets; apply wp_call_of_spec; apply hMm
@@ -1367,10 +1381,10 @@ theorem plain_min_shrink_wp (Γ : Env)
               hl_i.2.2.1 (hno8_i _ hv_i')
             obtain ⟨hbit8_n, hmono2_n⟩ := plainMinMarkStepState_bit8_mono2 hcore_i.lengths
               hv_i' (Or.inl rfl) (hno8_i _ hv_i')
-            have hi1 : (i_bv + 1).toNat = i_bv.toNat + 1 := by bv_omega
+            have hi1 : (i_bv + 1).toNat = i_bv.toNat + 1 := by om
             ml_lets
-            refine hJm (s.tmp_len - (i_bv + 1).toNat) (i_bv + 1, ()) m_n (by omega)
-              ⟨rfl, by omega, nxt.mrk, nxt.min_clr, nxt.min_clr_len, nxt.min_clr_full,
+            refine hJm (s.tmp_len - (i_bv + 1).toNat) (i_bv + 1, ()) m_n (by om)
+              ⟨rfl, by om, nxt.mrk, nxt.min_clr, nxt.min_clr_len, nxt.min_clr_full,
                hlen_n.mrk_len, hlen_n.min_clr_len_arr, hlen_n.min_clr_len_le,
                by rw [hnxt_eq]; exact hmin_n,
                fun v hv => by rw [hbit8_n v hv]; exact hno8_i v hv, fun j hj => ?_,
@@ -1378,7 +1392,7 @@ theorem plain_min_shrink_wp (Γ : Env)
             rw [hi1] at hj
             by_cases hje : j = i_bv.toNat
             · subst j
-              have hi_len1 : i_bv.toNat < tmp1.length := by rw [ht1_len]; omega
+              have hi_len1 : i_bv.toNat < tmp1.length := by rw [ht1_len]; om
               rw [List.getElem?_eq_getElem hi_len1, Option.getD_some]
               change (nxt.mrk[lit_i.toNat / 2]?.getD 0#8 &&& 2#8) ≠ 0#8
               dsimp only [nxt, plainMinMarkStepState]
@@ -1387,12 +1401,12 @@ theorem plain_min_shrink_wp (Γ : Env)
               · dsimp only [plainMinMarkState]
                 rw [List.getElem?_set_self (by rw [hmrkl]; exact hv_i'), Option.getD_some]
                 exact bv8_and2_of_or2 _
-            · have hjm := hmark_i j (by omega)
+            · have hjm := hmark_i j (by om)
               have hjlt : (tmp1[j]?.getD 0#32).toNat / 2 < c.mv := by
-                have := (htmp1_vals j (by omega)).2.1; omega
+                have := (htmp1_vals j (by om)).2.1; om
               exact hmono2_n _ hjlt hjm
           · c0_cond hge
-            have hie : i_bv.toNat = s.tmp_len := by bv_omega
+            have hie : i_bv.toNat = s.tmp_len := by om
             have hcore_i : PlainCoreInv c F0 cur :=
               coreInv_with_min hs2_core hmrkl hs2_core.lengths.min_stk_len hmclrl hmcll
             have ho_i : OuterInv c F0 s tmp1 s.tmp_len cur :=
@@ -1417,7 +1431,7 @@ theorem plain_min_shrink_wp (Γ : Env)
                 min_clr_len := mcl', min_clr_full := mcf', heur := heur' } :=
               { hcore_i with
                 lengths := { hcore_i.lengths with
-                  tmp_len_arr := htl_f, tmp_len_le := by dsimp only; omega, mrk_len := hml_f,
+                  tmp_len_arr := htl_f, tmp_len_le := by dsimp only; om, mrk_len := hml_f,
                   min_stk_len := hmstk_f, min_clr_len_arr := hmclr_f, min_clr_len_le := hmcl_f,
                   heur_ok := hok_f }
                 arena := { hcore_i.arena with len_ok := hcore_i.arena.len_ok }
@@ -1436,7 +1450,7 @@ theorem plain_min_shrink_wp (Γ : Env)
              s2.min_clr_full, hs2_core.lengths.mrk_len, hs2_core.lengths.min_clr_len_arr,
              hs2_core.lengths.min_clr_len_le, hmin2_init, fun v hv => by
                dsimp only [s2, s1, s0]; rw [hs2_mc v hv]; decide,
-             fun _ h => by rw [h0v] at h; omega, hm3⟩
+             fun _ h => by rw [h0v] at h; om, hm3⟩
 
 end LeanQbe.T.Examples.Kissat.Plain
 

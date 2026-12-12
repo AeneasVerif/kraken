@@ -1,6 +1,9 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.PlainReduceLemmas3
+import LeanQbe.T.Examples.Kissat.PlainStepTactics
+meta import Lean.Elab.Tactic
+meta import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
 
 /-!
 # Kissat `D-Plain` Compaction GC (`plain_sweep`)
@@ -10,8 +13,6 @@ Provides verified parametric `(Γ : Env)` `Func.wp` contract for:
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LeanQbe.T.Examples.Kissat.Plain
 
@@ -27,10 +28,31 @@ open Kraken.Bedrock2.Test
 section
 open scoped PlainReduceTactics
 
+local syntax (name := tacOm) "om" : tactic
+@[local tactic tacOm]
+private meta def elabOm : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunOmega
+
+@[local tactic PlainReduceTactics.tacC0Unmdata]
+private meta def elabUnm : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phNormAll
+
+@[local tactic PlainReduceTactics.tacPrStepsBang]
+private meta def elabPrSB : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunStepsStrict
+
+@[local tactic PlainReduceTactics.tacPrLet]
+private meta def elabPrLet : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunPureLets
+
+@[local tactic PlainReduceTactics.tacPrJnz]
+private meta def elabPrJnz : Lean.Elab.Tactic.Tactic := fun _ => do
+  PlainHeurTactics.phRunSplit
+  Lean.Elab.Tactic.evalTactic (← `(tactic| all_goals pr_let))
+
+@[local tactic LeanQbe.T.C0Step.tacticC0_bound]
+private meta def elabBound : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunBound
+
 namespace PlainReduceHelpers
 
 
-@[expose] def sweepP1Expr {Val : Ty → Type} {Cont : List Ty → Type}
+@[expose] public noncomputable def sweepP1Expr {Val : Ty → Type} {Cont : List Ty → Type}
     (cHdr mv2 pVals pLvl pWvec pWstk : Val i64)
     (rest : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   .group (sig := [[i64]]) (fun Js => .cons (fun p11 =>
@@ -214,7 +236,7 @@ namespace PlainReduceHelpers
       rest) .nil)
     (fun Js => .jump Js.fst (.imm 0, ()))
 
-@[expose] def sweepP3Expr {Val : Ty → Type} {Cont : List Ty → Type}
+@[expose] public noncomputable def sweepP3Expr {Val : Ty → Type} {Cont : List Ty → Type}
     (cHdr pVals pLvl pArena : Val i64) (b0 : Val .bool)
     (p15 : Tup Val [i64, i64, i64, i64, i64, .bool, .bool]) : Expr Val Cont [i64] :=
   .let_ (Op.mk (.add i64) (.var cHdr, .imm 48, ())) fun _h122 =>
@@ -407,7 +429,7 @@ namespace PlainReduceHelpers
 
 
 
-theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
+public theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
     {c : PlainCfg} {F0 : CNF Nat} {s0 : PlainState} {R : Mem 64 → Prop}
     {mv2 : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hinv0 : PlainCoreInv c F0 s0)
@@ -439,23 +461,23 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
     pr_jnz
     · change l.toNat < (BitVec.ofNat 64 c.mv <<< (1 : Nat)).toNat at hc
       rw [PlainReduceTactics.bv_c0_shl1n_64, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega)] at hc
-      have hl_lt : l.toNat < 2 * c.mv := by omega
-      have hl1_eq : (l + 1).toNat = l.toNat + 1 := by bv_omega
+        Nat.mod_eq_of_lt (by om)] at hc
+      have hl_lt : l.toNat < 2 * c.mv := by om
+      have hl1_eq : (l + 1).toNat = l.toNat + 1 := by om
       have h2l : (l <<< (1 : Nat)).toNat = 2 * l.toNat := by
-        rw [PlainReduceTactics.bv_c0_shl1n_64]; omega
+        rw [PlainReduceTactics.bv_c0_shl1n_64]; om
       have h2l1 : ((l <<< (1 : Nat)) + 1#64).toNat = 2 * l.toNat + 1 := by
-        rw [bv64_add_toNat (by omega), h2l]
+        rw [bv64_add_toNat (by om), h2l]
       have h2l_m : (2 * l.toNat) % 2 ^ 64 = (l <<< (1 : Nat)).toNat := by
-        rw [h2l, Nat.mod_eq_of_lt (by omega)]
+        rw [h2l, Nat.mod_eq_of_lt (by om)]
       have h2l1_m : (2 * l.toNat + 1) % 2 ^ 64 = ((l <<< (1 : Nat)) + 1#64).toNat := by
-        rw [h2l1, Nat.mod_eq_of_lt (by omega)]
-      have hw0_len : (l <<< (1 : Nat)).toNat < s1.wvec.length := by rw [hlen1.wvec_len]; omega
+        rw [h2l1, Nat.mod_eq_of_lt (by om)]
+      have hw0_len : (l <<< (1 : Nat)).toNat < s1.wvec.length := by rw [hlen1.wvec_len]; om
       have hw1_len : ((l <<< (1 : Nat)) + 1#64).toNat < s1.wvec.length := by
-        rw [hlen1.wvec_len]; omega
+        rw [hlen1.wvec_len]; om
       have hl_div2 : (l >>> (1 : Nat)).toNat < s1.lvl.length := by
-        rw [PlainReduceTactics.bv_c0_shr1n_64, hlen1.lvl_len]; omega
-      have hl_vals : l.toNat < s1.vals.length := by rw [hlen1.vals_len]; omega
+        rw [PlainReduceTactics.bv_c0_shr1n_64, hlen1.lvl_len]; om
+      have hl_vals : l.toNat < s1.vals.length := by rw [hlen1.vals_len]; om
       have hoff64 : (s1.wvec[(l <<< (1 : Nat)).toNat].setWidth 64).toNat = watchOff s1 l.toNat := by
         rw [bv_c0_zext32_64]; unfold watchOff
         rw [← h2l, List.getElem?_eq_getElem hw0_len, Option.getD_some]
@@ -465,7 +487,7 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
         rw [← h2l1, List.getElem?_eq_getElem hw1_len, Option.getD_some]
       have hlay := hb1.1.layout; have hbdd := hlay.bounds l.toNat hl_lt
       have hend_le : watchOff s1 l.toNat + watchSize s1 l.toNat ≤ c.wcap := by
-        have := hlen1.wlen_le; omega
+        have := hlen1.wlen_le; om
       have hws_len : s1.wstk.length = c.wcap := hlen1.wstk_len_arr
       c0_unmdata; pr_let
       refine wp_load_of (c0_load_arena_wvec (i := l <<< (1 : Nat)) hw0_len hm1) ?_; pr_let
@@ -477,16 +499,16 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
           hend_le hws_len lfix ml hml hJ0]
         pr_jnz
         · simp only [h2l1_m] at hc
-          have hsz0 : watchSize s1 l.toNat = 0 := by rw [← hsz64]; bv_omega
+          have hsz0 : watchSize s1 l.toNat = 0 := by rw [← hsz64]; om
           c0_unmdata; pr_steps!
-          exact hJ0 (l + 1, ()) ml (by dsimp only; omega)
+          exact hJ0 (l + 1, ()) ml (by dsimp only; om)
             ⟨s1, sw1_skip_zero hs1 hl_lt hl1_eq hsz0, hag1, hml⟩
         · refine wp_join_group (ts := [])
             (fun _ m_end => ∃ s2 : PlainState, SwP1Inv c F0 s0 (l.toNat + 1) s2 ∧
               s2.arena_garbage = s0.arena_garbage ∧ (PlainMem c s2 ⋆ R) m_end) ?_ ?_
           · rintro _ ⟨⟩ m_end ⟨s2, hs2, hag2, hm_end⟩
             c0_unmdata; pr_steps!
-            exact hJ0 (l + 1, ()) m_end (by dsimp only; omega)
+            exact hJ0 (l + 1, ()) m_end (by dsimp only; om)
               ⟨s2, by simpa only [hl1_eq] using hs2, hag2, hm_end⟩
           · intro J_s hJs; pr_jnz
             · refine wp_loop_inv (ts := [i64])
@@ -499,22 +521,22 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
                 (fun v _ => watchOff s1 l.toNat + watchSize s1 l.toNat - v.1.toNat) ?_ ?_
               · intro Jp hJp; c0_unmdata; pr_steps!
                 have hsub : watchOff s1 l.toNat + watchSize s1 l.toNat - watchOff s1 l.toNat =
-                    watchSize s1 l.toNat := by omega
+                    watchSize s1 l.toNat := by om
                 exact hJp (_, ()) ml ⟨s1.num_binary,
                   by dsimp only; rw [hoff64]; exact Nat.le_refl _,
-                  by dsimp only; rw [hoff64]; omega,
+                  by dsimp only; rw [hoff64]; om,
                   by simpa only [hoff64, hsub] using hb1.1.slices l.toNat hl_lt, hml⟩
               · rintro Jp ⟨p, ⟨⟩⟩ mp ⟨nb', hp_lo, hp_hi, hws_p, hmp⟩ hJp
                 dsimp only at *
                 have hsum_eq : (s1.wvec[(l <<< (1 : Nat)).toNat].setWidth 64 +
                     s1.wvec[((l <<< (1 : Nat)) + 1#64).toNat].setWidth 64).toNat =
-                    watchOff s1 l.toNat + watchSize s1 l.toNat := by bv_omega
+                    watchOff s1 l.toNat + watchSize s1 l.toNat := by om
                 pr_jnz
                 · simp only [h2l_m, h2l1_m] at hc
-                  have hp_lt : p.toNat < watchOff s1 l.toNat + watchSize s1 l.toNat := by bv_omega
+                  have hp_lt : p.toNat < watchOff s1 l.toNat + watchSize s1 l.toNat := by om
                   have hp_ws : p.toNat < ({ s1 with num_binary := nb' } : PlainState).wstk.length :=
-                    by change p.toNat < s1.wstk.length; omega
-                  have hstep := watchSliceOk_step hws_p hp_lt (List.getElem?_eq_getElem (by omega))
+                    by change p.toNat < s1.wstk.length; om
+                  have hstep := watchSliceOk_step hws_p hp_lt (List.getElem?_eq_getElem (by om))
                   c0_unmdata; pr_let
                   refine wp_load_of (c0_load_arena_wstk (i := p) hp_ws hmp) ?_; pr_let
                   refine wp_join_group (ts := [i64])
@@ -527,18 +549,18 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
                       (PlainMem c { s1 with num_binary := nb'' } ⋆ R) mp') ?_ ?_
                   · rintro _ ⟨p', ⟨⟩⟩ mp' ⟨nb'', hlo', hhi', hinc', hws', hmp'⟩
                     c0_unmdata; pr_steps!
-                    exact hJp (p', ()) mp' (by dsimp only at *; omega)
+                    exact hJp (p', ()) mp' (by dsimp only at *; om)
                       ⟨nb'', hlo', hhi', hws', hmp'⟩
                   · intro Jstep hJstep; pr_jnz
                     · have hbin := hstep.1 (by assumption)
-                      have hp1 : (p + 1).toNat = p.toNat + 1 := by bv_omega
+                      have hp1 : (p + 1).toNat = p.toNat + 1 := by om
                       refine wp_join_group (ts := [])
                         (fun _ mb => ∃ nb'' : BitVec 64,
                           (PlainMem c { s1 with num_binary := nb'' } ⋆ R) mb) ?_ ?_
                       · rintro _ ⟨⟩ mb ⟨nb'', hmb⟩
                         c0_unmdata; pr_steps!
-                        exact hJstep (p + 1, ()) mb ⟨nb'', by dsimp only; omega,
-                          by dsimp only; omega, by dsimp only; omega,
+                        exact hJstep (p + 1, ()) mb ⟨nb'', by dsimp only; om,
+                          by dsimp only; om, by dsimp only; om,
                           by simpa only [hp1] using hbin.2.2, hmb⟩
                       · intro Jnb hJnb; pr_jnz
                         · c0_unmdata; pr_let
@@ -553,10 +575,10 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
                           · pr_steps!; exact hJnb () mp ⟨nb', hmp⟩
                         · pr_steps!; exact hJnb () mp ⟨nb', hmp⟩
                     · have hlg := hstep.2 (by assumption)
-                      have hp2 : (p + 2).toNat = p.toNat + 2 := by bv_omega
+                      have hp2 : (p + 2).toNat = p.toNat + 2 := by om
                       c0_unmdata; pr_steps!
-                      exact hJstep (p + 2, ()) mp ⟨nb', by dsimp only; omega,
-                        by dsimp only; omega, by dsimp only; omega,
+                      exact hJstep (p + 2, ()) mp ⟨nb', by dsimp only; om,
+                        by dsimp only; om, by dsimp only; om,
                         by simpa only [hp2] using hlg.2, hmp⟩
                 · refine wp_loop_inv (ts := [i64])
                     (fun v mk => ∃ wstk' : List (BitVec 32),
@@ -569,24 +591,24 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
                     (fun v _ => watchOff s1 l.toNat + watchSize s1 l.toNat - v.1.toNat) ?_ ?_
                   · intro Jk hJk; c0_unmdata; pr_steps!
                     exact hJk (_, ()) mp ⟨s1.wstk, by dsimp only; rw [hoff64]; exact Nat.le_refl _,
-                      by dsimp only; rw [hoff64]; omega, hws_len, fun _ _ => rfl, hmp⟩
+                      by dsimp only; rw [hoff64]; om, hws_len, fun _ _ => rfl, hmp⟩
                   · rintro Jk ⟨k, ⟨⟩⟩ mk ⟨wstk', hk_lo, hk_hi, hlen_w, hout, hmk⟩ hJk
                     dsimp only at *
                     pr_jnz
                     · simp only [h2l_m, h2l1_m] at hc
                       have hk_lt : k.toNat < watchOff s1 l.toNat + watchSize s1 l.toNat := by
-                        bv_omega
-                      have hk_w : k.toNat < wstk'.length := by omega
-                      have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+                        om
+                      have hk_w : k.toNat < wstk'.length := by om
+                      have hk1 : (k + 1).toNat = k.toNat + 1 := by om
                       have hfill := sweep_fill_sentinels (ws0 := s1.wstk) (ws1 := s1.wstk)
                         (off := watchOff s1 l.toNat)
                         (end_ := watchOff s1 l.toNat + watchSize s1 l.toNat)
                         (q := watchOff s1 l.toNat) hk_lo hk_lo hk_lt (hlen_w.trans hws_len.symm)
-                        hout (fun _ h1 h2 => by omega)
+                        hout (fun _ h1 h2 => by om)
                       c0_unmdata; pr_steps!
-                      exact hJk (k + 1, ()) _ (by dsimp only; omega)
-                        ⟨wstk'.set k.toNat 0xFFFFFFFF#32, by dsimp only; omega,
-                          by dsimp only; omega, hfill.1.trans hws_len, hfill.2.1, by assumption⟩
+                      exact hJk (k + 1, ()) _ (by dsimp only; om)
+                        ⟨wstk'.set k.toNat 0xFFFFFFFF#32, by dsimp only; om,
+                          by dsimp only; om, hfill.1.trans hws_len, hfill.2.1, by assumption⟩
                     · c0_unmdata; pr_let
                       refine wp_store_sep (sw_store_wvec (i := (l <<< (1 : Nat)) + 1#64) 0#32
                         hmk hw1_len) fun mw hms1 => ?_
@@ -614,24 +636,24 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
                 (fun v _ => watchOff s1 l.toNat + watchSize s1 l.toNat - v.1.toNat) ?_ ?_
               · intro Jpq hJpq; c0_unmdata; pr_steps!
                 have hsub : watchOff s1 l.toNat + watchSize s1 l.toNat - watchOff s1 l.toNat =
-                    watchSize s1 l.toNat := by omega
-                exact hJpq (_, _, ()) ml ⟨s1.wstk, s1.num_binary, by dsimp only; rw [hoff64]; omega,
-                  by dsimp only; rw [hoff64]; omega, by dsimp only; rw [hoff64]; omega, hws_len,
+                    watchSize s1 l.toNat := by om
+                exact hJpq (_, _, ()) ml ⟨s1.wstk, s1.num_binary, by dsimp only; rw [hoff64]; om,
+                  by dsimp only; rw [hoff64]; om, by dsimp only; rw [hoff64]; om, hws_len,
                   fun _ _ => rfl, fun _ _ _ => rfl,
                   (by simpa only [hoff64, hsub] using hb1.1.slices l.toNat hl_lt),
-                  fun _ h => by dsimp only at h; rw [hoff64] at h; omega, hml⟩
+                  fun _ h => by dsimp only at h; rw [hoff64] at h; om, hml⟩
               · rintro Jpq ⟨p, q, ⟨⟩⟩ mp ⟨wstk', nb', hq_lo, hqp, hp_hi, hlen_w, hout, hsuf,
                   hws_p, hbin_q, hmp⟩ hJpq
                 dsimp only at *
                 have hsum_eq : (s1.wvec[(l <<< (1 : Nat)).toNat].setWidth 64 +
                     s1.wvec[((l <<< (1 : Nat)) + 1#64).toNat].setWidth 64).toNat =
-                    watchOff s1 l.toNat + watchSize s1 l.toNat := by bv_omega
+                    watchOff s1 l.toNat + watchSize s1 l.toNat := by om
                 pr_jnz
                 · simp only [h2l_m, h2l1_m] at hc
-                  have hp_lt : p.toNat < watchOff s1 l.toNat + watchSize s1 l.toNat := by bv_omega
-                  have hp_w : p.toNat < wstk'.length := by omega
+                  have hp_lt : p.toNat < watchOff s1 l.toNat + watchSize s1 l.toNat := by om
+                  have hp_w : p.toNat < wstk'.length := by om
                   have hw0_eq : wstk'[p.toNat]? = s1.wstk[p.toNat]? :=
-                    hsuf p.toNat (by omega) hp_lt
+                    hsuf p.toNat (by om) hp_lt
                   have hstep := watchSliceOk_step hws_p hp_lt
                     (hw0_eq.symm.trans (List.getElem?_eq_getElem hp_w))
                   c0_unmdata; pr_let
@@ -655,19 +677,19 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
                   · rintro _ ⟨p', q', ⟨⟩⟩ mp'
                       ⟨wstk'', nb'', hq', hqp', hp', hinc', hlw', hout', hsuf', hws', hbin', hmp'⟩
                     c0_unmdata; pr_steps!
-                    exact hJpq (p', q', ()) mp' (by dsimp only at *; omega)
+                    exact hJpq (p', q', ()) mp' (by dsimp only at *; om)
                       ⟨wstk'', nb'', hq', hqp', hp', hlw', hout', hsuf', hws', hbin', hmp'⟩
                   · intro Jstep hJstep; pr_jnz
                     · have hbin := hstep.1 (by assumption)
-                      have hp1 : (p + 1).toNat = p.toNat + 1 := by bv_omega
-                      have hq1 : (q + 1).toNat = q.toNat + 1 := by bv_omega
-                      have hq_w : q.toNat < wstk'.length := by omega
+                      have hp1 : (p + 1).toNat = p.toNat + 1 := by om
+                      have hq1 : (q + 1).toNat = q.toNat + 1 := by om
+                      have hq_w : q.toNat < wstk'.length := by om
                       let ot := wstk'[p.toNat] &&& 0x7FFFFFFF#32
                       let s1w : PlainState := { s1 with wstk := wstk', num_binary := nb' }
                       have hot_lt : ot.toNat < 2 * c.mv := hbin.1.2.1
                       have hot_lvl : ((ot >>> (1 : Nat)).setWidth 64).toNat < s1w.lvl.length := by
                         dsimp only [s1w]; rw [bv_c0_zext32_64,
-                          PlainReduceTactics.bv_c0_shr1n_32, hlen1.lvl_len]; omega
+                          PlainReduceTactics.bv_c0_shr1n_32, hlen1.lvl_len]; om
                       have hot_vals : (ot.setWidth 64).toNat < s1w.vals.length := by
                         dsimp only [s1w]; rw [bv_c0_zext32_64, hlen1.vals_len]; exact hot_lt
                       refine wp_join_group (ts := [.bool]) (fun _ mo =>
@@ -692,9 +714,9 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
                             hsuf'', hbin'', hmb⟩
                           c0_unmdata; pr_steps!
                           exact hJstep (p + 1, q', ()) mb ⟨wstk'', nb'', hq',
-                            by dsimp only at *; omega, by dsimp only at *; omega,
-                            by dsimp only; omega, hlen'', hout'',
-                            fun m hm1 hm2 => hsuf'' m (by dsimp only at hm1; omega) hm2,
+                            by dsimp only at *; om, by dsimp only at *; om,
+                            by dsimp only; om, hlen'', hout'',
+                            fun m hm1 hm2 => hsuf'' m (by dsimp only at hm1; om) hm2,
                             by simpa only [hp1] using hbin.2.2, hbin'', hmb⟩
                         · intro Jq' hJq'; pr_jnz
                           · refine wp_join_group (ts := [])
@@ -703,8 +725,8 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
                                   mb) ?_ ?_
                             · rintro _ ⟨⟩ mb ⟨nb'', hmb⟩
                               c0_unmdata; pr_steps!
-                              exact hJq' (q, ()) mb ⟨wstk', nb'', hq_lo, by dsimp only; omega,
-                                by omega, hlen_w, hout, fun m hm1 hm2 => hsuf m (by omega) hm2,
+                              exact hJq' (q, ()) mb ⟨wstk', nb'', hq_lo, by dsimp only; om,
+                                by om, hlen_w, hout, fun m hm1 hm2 => hsuf m (by om) hm2,
                                 hbin_q, hmb⟩
                             · intro Jnb hJnb; pr_jnz
                               · c0_unmdata; pr_let
@@ -724,9 +746,9 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
                               fun mb hmb => ?_; pr_steps!
                             obtain ⟨wstk'', nb'', hq', hqp', hp1_hi, _, hlen'', hout'', hsuf'', _,
                                 hbin'', hmb'⟩ := sw1_bin_step hq_lo hqp hp_lt hws_len hlen_w hout
-                              hsuf hbin_q hp1 hq1 hp_w hq_w ⟨hbin.1, by omega, hbin.2.2⟩ hmb
-                            exact hJq' (q + 1, ()) mb ⟨wstk'', nb'', hq', by dsimp only; omega,
-                              by omega, hlen'', hout'', by simpa only [hp1] using hsuf'', hbin'',
+                              hsuf hbin_q hp1 hq1 hp_w hq_w ⟨hbin.1, by om, hbin.2.2⟩ hmb
+                            exact hJq' (q + 1, ()) mb ⟨wstk'', nb'', hq', by dsimp only; om,
+                              by om, hlen'', hout'', by simpa only [hp1] using hsuf'', hbin'',
                               hmb'⟩
                       · intro Jofix hJofix; pr_jnz
                         · c0_unmdata; pr_let
@@ -734,29 +756,29 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
                           · dsimp only [ot, s1w] at hot_lt ⊢
                             rw [hlen1.lvl_len, bv_c0_zext32_64]
                             simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                            rw [show (BitVec.toNat (1 : BitVec 32) % 32) = 1 from rfl, Nat.pow_one]
-                            omega
+                            rw [Nat.pow_one]
+                            om
                           · pr_let; pr_jnz
                             · c0_unmdata; pr_let
                               refine wp_load_of (c0_load_arena_vals (s := s1w) ?_ hmp) ?_
                               · dsimp only [ot, s1w] at hot_lt ⊢
-                                simp only [LeanQbe.T.Arg.val_var, hlen1.vals_len, bv_c0_zext32_64]
+                                simp only [hlen1.vals_len, bv_c0_zext32_64]
                                 exact hot_lt
                               · pr_let; pr_jnz <;> (c0_unmdata; pr_steps!; first
                                   | exact hJofix (true, ()) mp hmp
                                   | exact hJofix (false, ()) mp hmp)
                             · c0_unmdata; pr_steps!; exact hJofix (false, ()) mp hmp
                         · exfalso; refine hc ?_
-                          rw [Nat.mod_eq_of_lt (show c.mv < 2 ^ 64 by omega),
-                            Nat.mod_eq_of_lt (show 2 * c.mv < 2 ^ 64 by omega),
+                          rw [Nat.mod_eq_of_lt (show c.mv < 2 ^ 64 by om),
+                            Nat.mod_eq_of_lt (show 2 * c.mv < 2 ^ 64 by om),
                             Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt _) (by decide))]
                           exact hot_lt
                     · have hlg := hstep.2 (by assumption)
-                      have hp2 : (p + 2).toNat = p.toNat + 2 := by bv_omega
+                      have hp2 : (p + 2).toNat = p.toNat + 2 := by om
                       c0_unmdata; pr_steps!
-                      exact hJstep (p + 2, q, ()) mp ⟨wstk', nb', hq_lo, by dsimp only; omega,
-                        by dsimp only; omega, by dsimp only; omega, hlen_w, hout,
-                        fun m hm1 hm2 => hsuf m (by dsimp only at hm1; omega) hm2,
+                      exact hJstep (p + 2, q, ()) mp ⟨wstk', nb', hq_lo, by dsimp only; om,
+                        by dsimp only; om, by dsimp only; om, hlen_w, hout,
+                        fun m hm1 hm2 => hsuf m (by dsimp only at hm1; om) hm2,
                         by simpa only [hp2] using hlg.2, hbin_q, hmp⟩
                 · refine wp_loop_inv (ts := [i64])
                     (fun v mk => ∃ wstk'' : List (BitVec 32),
@@ -777,24 +799,24 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
                     pr_jnz
                     · simp only [h2l_m, h2l1_m] at hc
                       have hk_lt : k.toNat < watchOff s1 l.toNat + watchSize s1 l.toNat := by
-                        bv_omega
-                      have hk_w : k.toNat < wstk''.length := by omega
-                      have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+                        om
+                      have hk_w : k.toNat < wstk''.length := by om
+                      have hk1 : (k + 1).toNat = k.toNat + 1 := by om
                       have hfill := sweep_fill_sentinels (ws0 := s1.wstk) (ws1 := wstk')
                         (off := watchOff s1 l.toNat)
                         (end_ := watchOff s1 l.toNat + watchSize s1 l.toNat)
-                        (q := q.toNat) (by omega) hk_lo hk_lt (hlen''.trans hws_len.symm)
+                        (q := q.toNat) (by om) hk_lo hk_lt (hlen''.trans hws_len.symm)
                         hout'' hpre''
                       c0_unmdata; pr_steps!
-                      exact hJk (k + 1, ()) _ (by dsimp only; omega)
-                        ⟨wstk''.set k.toNat 0xFFFFFFFF#32, by dsimp only; omega,
-                          by dsimp only; omega, hfill.1.trans hws_len, hfill.2.1, hfill.2.2,
+                      exact hJk (k + 1, ()) _ (by dsimp only; om)
+                        ⟨wstk''.set k.toNat 0xFFFFFFFF#32, by dsimp only; om,
+                          by dsimp only; om, hfill.1.trans hws_len, hfill.2.1, hfill.2.2,
                           by assumption⟩
                     · have hbin_ex : ∀ k < q.toNat - watchOff s1 l.toNat,
                           ∃ w, wstk''[watchOff s1 l.toNat + k]? = some w ∧
                             BinWatchOk c F0 l.toNat w := fun k hk => by
                         obtain ⟨w, hw, hok⟩ := hbin_q k hk
-                        exact ⟨w, (hpre'' (watchOff s1 l.toNat + k) (by omega) (by omega)).trans hw,
+                        exact ⟨w, (hpre'' (watchOff s1 l.toNat + k) (by om) (by om)).trans hw,
                           hok⟩
                       c0_unmdata; pr_let
                       refine wp_store_sep (sw_store_wvec (i := (l <<< (1 : Nat)) + 1#64)
@@ -814,12 +836,12 @@ theorem plain_sweep_p1_wp (Γ : Env) (rest : Expr Val Cont [i64])
           | exact hJl (true, ()) m1 hm1 | exact hJl (false, ()) m1 hm1
     · change ¬ l.toNat < (BitVec.ofNat 64 c.mv <<< (1 : Nat)).toNat at hc
       rw [PlainReduceTactics.bv_c0_shl1n_64] at hc
-      have hl_eq : l.toNat = 2 * c.mv := by bv_omega
+      have hl_eq : l.toNat = 2 * c.mv := by om
       have hb1_all : BinWatchesOnly c F0 s1 (2 * c.mv) := by simpa only [hl_eq] using hb1
       have hs1_all : SwP1Inv c F0 s0 (2 * c.mv) s1 := by simpa only [hl_eq] using hs1
       exact hrest s1 m1 hs1_all hag1 hb1_all hm1
 
-theorem plain_sweep_p3_wp (Γ : Env)
+public theorem plain_sweep_p3_wp (Γ : Env)
     (hWP : ∀ args m Q X, plainWatchPushSpec args m Q X →
       Γ "plain_watch_push" [i64, i32, i32, i32, i32] [.bool] args m Q X)
     (hLR : ∀ args m Q X, plainLitRankSpec args m Q X →
@@ -885,7 +907,7 @@ theorem plain_sweep_p3_wp (Γ : Env)
       exact sweep_ret hQ hsame_f rfl hlen_f (Or.inr (Or.inr (Or.inr rfl))) hrt_e htrl_e
         (fun h => by rcases h with h | h <;> cases h) (fun _ h => by cases h)
         (fun h => by cases h) (fun h => by cases h) hms5'
-    · have hoom0 : s_fin.oom = 0#64 := by bv_omega
+    · have hoom0 : s_fin.oom = 0#64 := by om
       have hp3_0 := hok_f huf hoom0
       refine wp_loop_inv (ts := [i64])
         (fun v m4 => ∃ s_p : PlainState,
@@ -901,13 +923,13 @@ theorem plain_sweep_p3_wp (Γ : Env)
         dsimp only at hp_le hp_ref hJp3
         have hlen_p := hsw_p.1.lengths
         pr_jnz
-        · have hp_lt : p.toNat < dst.toNat := by bv_omega
-          have href_p : p.toNat ∈ arenaClauseRefs s_p := hp_ref.resolve_left (by omega)
+        · have hp_lt : p.toNat < dst.toNat := by om
+          have href_p : p.toNat ∈ arenaClauseRefs s_p := hp_ref.resolve_left (by om)
           have hwf_p := hsw_p.1.arena.refs_wf p.toNat href_p
           have hng_pr := hsw_p.2.2.2.2.2.2.2.2 p.toNat href_p
           have har_p_len := hlen_p.arena_len_arr; have har_p_le := hlen_p.arena_len_le
-          have hp2_eq : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-          have hp2_lt : (p + 2#64).toNat < s_p.arena.length := by omega
+          have hp2_eq : (p + 2#64).toNat = p.toNat + 2 := by om
+          have hp2_lt : (p + 2#64).toNat < s_p.arena.length := by om
           c0_unmdata; pr_let
           refine wp_load_of (c0_load_arena_arena (s := s_p) (i := p + 2#64) hp2_lt hm4) ?_
           pr_let
@@ -921,9 +943,9 @@ theorem plain_sweep_p3_wp (Γ : Env)
             have hwf_r := hsw_r.1.arena.refs_wf p.toNat href_r
             have hng_rr := hsw_r.2.2.2.2.2.2.2.2 p.toNat href_r
             have har_r_len := hlen_r.arena_len_arr; have har_r_le := hlen_r.arena_len_le
-            have h1_eq : (p + 1#64).toNat = p.toNat + 1 := bv64_add_toNat (by omega)
+            have h1_eq : (p + 1#64).toNat = p.toNat + 1 := bv64_add_toNat (by om)
             have h1_lt : (p + 1#64).toNat < s_r.arena.length := by
-              rw [h1_eq, har_r_len]; omega
+              rw [h1_eq, har_r_len]; om
             have ⟨hcore_s2, hrefs_s2, hng_s2⟩ := setSrch2_core hsw_r.1 href_r
             let s_r2 : PlainState := { s_r with arena := s_r.arena.set (p.toNat + 1) 2#32 }
             have href_r2 : p.toNat ∈ arenaClauseRefs s_r2 := hrefs_s2.symm ▸ href_r
@@ -932,14 +954,14 @@ theorem plain_sweep_p3_wp (Γ : Env)
             have hpp := phase3_push_prep hcore_s2 href_r2 hng_r2
             have hwf_r2 := hcore_s2.arena.refs_wf p.toNat href_r2
             have hp3_eq : (p + 3#64).toNat = p.toNat + 3 :=
-              bv64_add_toNat (by have := hwf_r2.2.1; have := hwf_r2.2.2.1; omega)
+              bv64_add_toNat (by have := hwf_r2.2.1; have := hwf_r2.2.2.1; om)
             have hp4_eq : (p + 4#64).toNat = p.toNat + 4 :=
-              bv64_add_toNat (by have := hwf_r2.2.1; have := hwf_r2.2.2.1; omega)
+              bv64_add_toNat (by have := hwf_r2.2.1; have := hwf_r2.2.2.1; om)
             have hp3_lt : (p + 3#64).toNat < s_r2.arena.length := by
-              rw [hp3_eq]; dsimp [s_r2]; rw [List.length_set, har_r_len]; omega
+              rw [hp3_eq]; dsimp [s_r2]; rw [List.length_set, har_r_len]; om
             have hp4_lt : (p + 4#64).toNat < s_r2.arena.length := by
               rw [hp4_eq]; dsimp [s_r2]; rw [List.length_set, har_r_len]
-              have := hwf_r2.2.1; have := hwf_r2.2.2.1; omega
+              have := hwf_r2.2.1; have := hwf_r2.2.2.1; om
             c0_unmdata
             refine wp_store_sep (c0_store_arena_arena (s := s_r) (i := p + 1#64) 2#32
               h1_lt hmr) fun m_s2 hms2 => ?_
@@ -963,20 +985,19 @@ theorem plain_sweep_p3_wp (Γ : Env)
               c0_unmdata; pr_let
               have hpp' := hpp; simp only [hp3_eq, hp4_eq] at hpp' ⊢
               have hpt_eq : p.truncate 32 = BitVec.ofNat 32 p.toNat :=
-                bv64_truncate32 (by omega)
+                bv64_truncate32 (by om)
               have hl1_m : s_r2.arena[p.toNat + 4] &&& 2147483647 =
                   s_r2.arena[p.toNat + 4] := hpp'.2.2.1
               have hl0_m : s_r2.arena[p.toNat + 3] &&& 2147483647 =
                   s_r2.arena[p.toNat + 3] := hpp'.2.2.2.1
               have hp_32 : BitVec.ofNat 32 p.toNat ≠ 0xFFFFFFFF#32 :=
                 PlainReduceTactics.bv32_ne_allOnes_of_ult (by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by om)]
                   exact hpp'.2.2.2.2.2.2.2.2)
               refine wp_call_of_spec _ _ (hWP (c.hdr, _, _, _, 2#32, ()) m_s2 _ X
                 ⟨c, s_r2, R, rfl, hcore_s2.lengths, hcore_s2.watches.layout,
                   fun h => absurd h (by decide), fun _ => by
-                    simp only [LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm,
-                      LeanQbe.T.lift2, hl1_m]
+                    simp only [LeanQbe.T.Arg.val_var, hl1_m]
                     rw [show (BitVec.setWidth 32 p : BitVec 32) = p.truncate 32 from rfl,
                       hpt_eq]
                     exact ⟨hpp'.2.2.2.2.1, hp_32⟩,
@@ -985,22 +1006,20 @@ theorem plain_sweep_p3_wp (Γ : Env)
               · pr_jnz
                 · obtain ⟨hl0_v, _, hsz1, hpre1, hw1a, hw1b⟩ := hok1 (by assumption)
                   simp only [LeanQbe.T.Arg.val_var] at hl0_v hoth1 hsz1 hpre1 hw1b
-                  simp only [LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm,
-                    LeanQbe.T.lift2, hl1_m] at hw1a
+                  simp only [LeanQbe.T.Arg.val_var, hl1_m] at hw1a
                   let s_w1 := pushWatchState s_r2 wv1 ws1 wso1 wl1 wu1
                   have hcw1 := pushClWatches_step_core hcore_s2 hlay_w1 hlen_w1
                     (cref := p.truncate 32) hpp'.2.2.2.2.2.2.1
-                    (by rw [hpt_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                    (by rw [hpt_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by om)]
                         exact hpp'.2.2.2.2.2.2.2.2)
-                    (by rw [hpt_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                    (by rw [hpt_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by om)]
                         exact href_r2)
                     hoth1 hl0_v hsz1 hpre1 hw1a (hw1b rfl)
                   c0_unmdata; pr_let
                   refine wp_call_of_spec _ _ (hWP (c.hdr, _, _, _, 2#32, ()) m_w1 _ X
                     ⟨c, s_w1, R, rfl, hcw1.lengths, hcw1.watches.layout,
                       fun h => absurd h (by decide), fun _ => by
-                        simp only [LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm,
-                          LeanQbe.T.lift2, hl0_m]
+                        simp only [LeanQbe.T.Arg.val_var, hl0_m]
                         rw [show (BitVec.setWidth 32 p : BitVec 32) = p.truncate 32 from rfl,
                           hpt_eq]
                         exact ⟨hpp'.2.2.2.2.2.1, hp_32⟩,
@@ -1010,10 +1029,9 @@ theorem plain_sweep_p3_wp (Γ : Env)
                   · pr_jnz
                     · obtain ⟨_, _, hsz2, hpre2, hw2a, hw2b⟩ := hok2 (by assumption)
                       simp only [LeanQbe.T.Arg.val_var] at hoth2 hsz2 hpre2 hw2b
-                      simp only [LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm,
-                        LeanQbe.T.lift2, hl0_m] at hw2a
+                      simp only [LeanQbe.T.Arg.val_var, hl0_m] at hw2a
                       have hp2_lt_r : (p + 2#64).toNat < s_r.arena.length := by
-                        rw [hp2_eq, har_r_len]; rw [hsw_r.2.2.2.2.1] at hwf_r; omega
+                        rw [hp2_eq, har_r_len]; rw [hsw_r.2.2.2.2.1] at hwf_r; om
                       obtain ⟨s_w2, hgt_n, hle_n, href_n, hsw2, hm_w2'⟩ := sw3_push_done hsw_r
                         href_r hp3_eq hp4_eq hp2_eq hpt_eq hm_w2
                         (List.getElem?_eq_getElem (by rw [← hp3_eq]; exact hp3_lt))
@@ -1030,7 +1048,7 @@ theorem plain_sweep_p3_wp (Γ : Env)
                       rw [har2_eq] at hgt_n hle_n href_n
                       rw [show (3#64 : BitVec 64) = 3 from rfl] at hgt_n
                       c0_unmdata; pr_steps!
-                      exact hJp3 _ m_w2 (by dsimp only; omega)
+                      exact hJp3 _ m_w2 (by dsimp only; om)
                         ⟨s_w2, by dsimp only; exact hle_n, by dsimp only; exact href_n,
                           hsw2, hm_w2'⟩
                     · exact hJ_oom () m_w2 ⟨pushWatchState s_w1 wv2 ws2 wso2 wl2 wu2,
@@ -1045,13 +1063,13 @@ theorem plain_sweep_p3_wp (Γ : Env)
               · have hsz3 : 3 ≤ arenaClauseSize s_p p.toNat := hwf_p.2.1
                 have hbd_p : p.toNat + 3 + arenaClauseSize s_p p.toNat ≤
                     s_p.arena.length := by
-                  have := hwf_p.2.2.1; have := hwf_p.2.2.2.1; omega
-                have hp3_eq : (p + 3#64).toNat = p.toNat + 3 := by bv_omega
-                have hp3_len : (p + 3#64).toNat < s_p.arena.length := by omega
+                  have := hwf_p.2.2.1; have := hwf_p.2.2.2.1; om
+                have hp3_eq : (p + 3#64).toNat = p.toNat + 3 := by om
+                have hp3_len : (p + 3#64).toNat < s_p.arena.length := by om
                 have hl0_lt : s_p.arena[(p + 3#64).toNat].toNat < 2 * c.mv := by
                   refine hsw_p.1.arena.lits_lt p.toNat href_p hng_pr _ ?_
                   rw [mem_arenaClauseLits_iff hbd_p]
-                  refine ⟨0, by omega, ?_⟩
+                  refine ⟨0, by om, ?_⟩
                   simp only [hp3_eq, Nat.add_zero]
                 c0_unmdata; pr_steps!
                 refine sweep_call_lr hLR hlen_p hl0_lt hm4 fun r0 => ?_; pr_let
@@ -1061,28 +1079,28 @@ theorem plain_sweep_p3_wp (Γ : Env)
                     (PlainMem c s_p ⋆ R) m_a)
                   (fun v _ => arenaClauseSize s_p p.toNat - v.2.2.1.toNat) ?_ ?_
                 · intro J_a hJ_a; c0_unmdata; pr_steps!
-                  exact hJ_a (0#32, r0, 1#32, ()) m4 ⟨by dsimp only; bv_omega,
-                    by dsimp only; decide, by dsimp only; bv_omega, hm4⟩
+                  exact hJ_a (0#32, r0, 1#32, ()) m4 ⟨by dsimp only; om,
+                    by dsimp only; decide, by dsimp only; om, hm4⟩
                 · rintro J_a ⟨i0, r0_cur, i, ⟨⟩⟩ m_a ⟨hi0_lt, hi_lo, hi_hi, hma⟩ hJ_a
                   dsimp only at hi0_lt hi_lo hi_hi hJ_a
                   have hsz_e : s_p.arena[p.toNat + 2]?.getD 0#32 =
                       BitVec.ofNat 32 (arenaClauseSize s_p p.toNat) := by
                     apply BitVec.eq_of_toNat_eq; unfold arenaClauseSize
                     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt
-                      (by have := (s_p.arena[p.toNat + 2]?.getD 0#32).isLt; omega)]
+                      (by have := (s_p.arena[p.toNat + 2]?.getD 0#32).isLt; om)]
                   pr_jnz
                   · have hi_lt : i.toNat < arenaClauseSize s_p p.toNat := by
                       have hc' : i.toNat < (s_p.arena[p.toNat + 2]?.getD 0#32).toNat := by
-                        rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                        rw [List.getElem?_eq_getElem (by om), Option.getD_some]
                         simpa only [Nat.mod_eq_of_lt
-                          (show p.toNat + 2 < 2 ^ 64 by omega)] using hc
-                      rw [hsz_e, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hc'
+                          (show p.toNat + 2 < 2 ^ 64 by om)] using hc
+                      rw [hsz_e, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by om)] at hc'
                       exact hc'
-                    have hi1_eq : (i + 1#32).toNat = i.toNat + 1 := by bv_omega
+                    have hi1_eq : (i + 1#32).toNat = i.toNat + 1 := by om
                     have hk_eq : (p + 3#64 + i.setWidth 64).toNat =
-                        p.toNat + 3 + i.toNat := by bv_omega
+                        p.toNat + 3 + i.toNat := by om
                     have hk_len : (p + 3#64 + i.setWidth 64).toNat < s_p.arena.length := by
-                      rw [hk_eq]; omega
+                      rw [hk_eq]; om
                     have hlk_lt : s_p.arena[(p + 3#64 + i.setWidth 64).toNat].toNat <
                         2 * c.mv := by
                       refine hsw_p.1.arena.lits_lt p.toNat href_p hng_pr _ ?_
@@ -1095,8 +1113,8 @@ theorem plain_sweep_p3_wp (Γ : Env)
                         (PlainMem c s_p ⋆ R) ma') ?_ ?_
                     · rintro _ ⟨i0', r0', ⟨⟩⟩ m_a' ⟨hi0', hma'⟩
                       c0_unmdata; pr_steps!
-                      exact hJ_a (i0', r0', i + 1#32, ()) m_a' (by dsimp only; omega)
-                        ⟨hi0', by dsimp only; omega, by dsimp only; omega, hma'⟩
+                      exact hJ_a (i0', r0', i + 1#32, ()) m_a' (by dsimp only; om)
+                        ⟨hi0', by dsimp only; om, by dsimp only; om, hma'⟩
                     · intro J_ia hJ_ia; pr_jnz <;> (c0_unmdata; pr_steps!)
                       · exact hJ_ia (i, rk, ()) m_a ⟨hi_lt, hma⟩
                       · exact hJ_ia (i0, r0_cur, ()) m_a ⟨hi0_lt, hma⟩
@@ -1113,14 +1131,14 @@ theorem plain_sweep_p3_wp (Γ : Env)
                       have har_a_le := hlen_a.arena_len_le
                       have hbd_a : p.toNat + 3 + arenaClauseSize s_a p.toNat ≤
                           s_a.arena.length := by
-                        have := hwf_a.2.2.1; have := hwf_a.2.2.2.1; omega
-                      have hp4_eq : (p + 4#64).toNat = p.toNat + 4 := by bv_omega
+                        have := hwf_a.2.2.1; have := hwf_a.2.2.2.1; om
+                      have hp4_eq : (p + 4#64).toNat = p.toNat + 4 := by om
                       have hp4_a : (p + 4#64).toNat < s_a.arena.length := by
-                        rw [hp4_eq]; rw [hsz_a] at hbd_a; omega
+                        rw [hp4_eq]; rw [hsz_a] at hbd_a; om
                       have hl1_a : s_a.arena[(p + 4#64).toNat].toNat < 2 * c.mv := by
                         refine hsw_a.1.arena.lits_lt p.toNat href_a hng_ar _ ?_
                         rw [mem_arenaClauseLits_iff hbd_a]
-                        exact ⟨1, by rw [hsz_a]; omega, by simp only [hp4_eq]⟩
+                        exact ⟨1, by rw [hsz_a]; om, by simp only [hp4_eq]⟩
                       c0_unmdata; pr_steps!
                       refine sweep_call_lr hLR hlen_a hl1_a hma_s fun r1 => ?_; pr_let
                       refine wp_loop_inv (ts := [i32, i32, i64])
@@ -1131,31 +1149,31 @@ theorem plain_sweep_p3_wp (Γ : Env)
                         (fun v _ => arenaClauseSize s_a p.toNat - v.1.toNat) ?_ ?_
                       · intro J_b hJ_b; c0_unmdata; pr_steps!
                         exact hJ_b (2#32, 1#32, r1, ()) m_sa ⟨by dsimp only; decide,
-                          by dsimp only; bv_omega, by dsimp only; bv_omega, hma_s⟩
+                          by dsimp only; om, by dsimp only; om, hma_s⟩
                       · rintro J_b ⟨ib, i1, r1_cur, ⟨⟩⟩ m_b ⟨hib_lo, hib_hi, hi1_lt, hmb⟩ hJ_b
                         dsimp only at hib_lo hib_hi hi1_lt hJ_b
-                        have hp2_a : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
+                        have hp2_a : (p + 2#64).toNat = p.toNat + 2 := by om
                         have hp2_a_lt : (p + 2#64).toNat < s_a.arena.length := by
-                          rw [hp2_a]; omega
+                          rw [hp2_a]; om
                         have hsz_b : s_a.arena[p.toNat + 2]?.getD 0#32 =
                             BitVec.ofNat 32 (arenaClauseSize s_a p.toNat) := by
                           apply BitVec.eq_of_toNat_eq; unfold arenaClauseSize
                           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt
-                            (by have := (s_a.arena[p.toNat + 2]?.getD 0#32).isLt; omega)]
+                            (by have := (s_a.arena[p.toNat + 2]?.getD 0#32).isLt; om)]
                         pr_jnz
                         · have hib_lt : ib.toNat < arenaClauseSize s_a p.toNat := by
                             have hc' :
                                 ib.toNat < (s_p.arena[p.toNat + 2]?.getD 0#32).toNat := by
-                              rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                              rw [List.getElem?_eq_getElem (by om), Option.getD_some]
                               simpa only [Nat.mod_eq_of_lt
-                                (show p.toNat + 2 < 2 ^ 64 by omega)] using hc
-                            rw [hsz_e, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hc'
+                                (show p.toNat + 2 < 2 ^ 64 by om)] using hc
+                            rw [hsz_e, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by om)] at hc'
                             rw [hsz_a]; exact hc'
-                          have hib1 : (ib + 1#32).toNat = ib.toNat + 1 := by bv_omega
+                          have hib1 : (ib + 1#32).toNat = ib.toNat + 1 := by om
                           have hkb_eq : (p + 3#64 + ib.setWidth 64).toNat =
-                              p.toNat + 3 + ib.toNat := by bv_omega
+                              p.toNat + 3 + ib.toNat := by om
                           have hkb_len : (p + 3#64 + ib.setWidth 64).toNat <
-                              s_a.arena.length := by rw [hkb_eq]; omega
+                              s_a.arena.length := by rw [hkb_eq]; om
                           have hlb_lt : s_a.arena[(p + 3#64 + ib.setWidth 64).toNat].toNat <
                               2 * c.mv := by
                             refine hsw_a.1.arena.lits_lt p.toNat href_a hng_ar _ ?_
@@ -1168,8 +1186,8 @@ theorem plain_sweep_p3_wp (Γ : Env)
                               (PlainMem c s_a ⋆ R) mb') ?_ ?_
                           · rintro _ ⟨i1', r1', ⟨⟩⟩ m_b' ⟨hi1', hmb'⟩
                             c0_unmdata; pr_steps!
-                            exact hJ_b (ib + 1#32, i1', r1', ()) m_b' (by dsimp only; omega)
-                              ⟨by dsimp only; omega, by dsimp only; omega, hi1', hmb'⟩
+                            exact hJ_b (ib + 1#32, i1', r1', ()) m_b' (by dsimp only; om)
+                              ⟨by dsimp only; om, by dsimp only; om, hi1', hmb'⟩
                           · intro J_ib hJ_ib; pr_jnz <;> (c0_unmdata; pr_steps!)
                             · exact hJ_ib (ib, rk, ()) m_b ⟨hib_lt, hmb⟩
                             · exact hJ_ib (i1, r1_cur, ()) m_b ⟨hi1_lt, hmb⟩
@@ -1183,12 +1201,12 @@ theorem plain_sweep_p3_wp (Γ : Env)
                             exact hJ_rk () m_sb
                               ⟨s_b, href_b, hsw_b, hsz_ba.trans hsz_a, hmb_s⟩
                           · intro J_sb hJ_sb; pr_jnz
-                            · have hpeq4 : (p + 4#64).toNat = p.toNat + 3 + 1 := by bv_omega
+                            · have hpeq4 : (p + 4#64).toNat = p.toNat + 3 + 1 := by om
                               have hpeqi1 : (p + 3#64 + i1.setWidth 64).toNat =
-                                  p.toNat + 3 + i1.toNat := by bv_omega
-                              have h4a_lt : (p + 4#64).toNat < s_a.arena.length := by omega
+                                  p.toNat + 3 + i1.toNat := by om
+                              have h4a_lt : (p + 4#64).toNat < s_a.arena.length := by om
                               have hkb_lt : (p + 3#64 + i1.setWidth 64).toNat <
-                                  s_a.arena.length := by rw [hpeqi1]; omega
+                                  s_a.arena.length := by rw [hpeqi1]; om
                               c0_unmdata; pr_let
                               refine wp_load_of (c0_load_arena_arena (s := s_a)
                                 (i := p + 4#64) h4a_lt hmb) ?_; pr_let
@@ -1203,18 +1221,18 @@ theorem plain_sweep_p3_wp (Γ : Env)
                                 (by dsimp only; rw [List.length_set]; exact hkb_lt) hm_sb1)
                                 fun _ hm_sb2 => ?_; pr_let
                               obtain ⟨s_b, href_b, hsw_b, hsz_b, hmb_s⟩ := sw3_swap_step hsw_a
-                                href_a (k1 := 1) (k2 := i1) (by rw [hsz_a]; omega) hi1_lt
+                                href_a (k1 := 1) (k2 := i1) (by rw [hsz_a]; om) hi1_lt
                                 h4a_lt hkb_lt hpeq4 hpeqi1 hm_sb2
                               exact hJ_sb () _ ⟨s_b, href_b, hsw_b, hsz_b, hmb_s⟩
                             · c0_unmdata; pr_steps!
                               exact hJ_sb () m_b ⟨s_a, href_a, hsw_a, rfl, hmb⟩
                     · intro J_sa hJ_sa; pr_jnz
-                      · have hpeq3 : (p + 3#64).toNat = p.toNat + 3 + 0 := by bv_omega
+                      · have hpeq3 : (p + 3#64).toNat = p.toNat + 3 + 0 := by om
                         have hpeqi0 : (p + 3#64 + i0.setWidth 64).toNat =
-                            p.toNat + 3 + i0.toNat := by bv_omega
-                        have h3p_lt : (p + 3#64).toNat < s_p.arena.length := by omega
+                            p.toNat + 3 + i0.toNat := by om
+                        have h3p_lt : (p + 3#64).toNat < s_p.arena.length := by om
                         have hka_lt : (p + 3#64 + i0.setWidth 64).toNat < s_p.arena.length :=
-                          by rw [hpeqi0]; omega
+                          by rw [hpeqi0]; om
                         c0_unmdata; pr_let
                         refine wp_load_of (c0_load_arena_arena (s := s_p)
                           (i := p + 3#64) h3p_lt hma) ?_; pr_let
@@ -1229,7 +1247,7 @@ theorem plain_sweep_p3_wp (Γ : Env)
                           (by dsimp only; rw [List.length_set]; exact hka_lt) hm_sw1)
                           fun _ hm_sw2 => ?_; pr_steps!
                         exact hJ_sa () _ (sw3_swap_step hsw_p href_p (k1 := 0) (k2 := i0)
-                          (by omega) hi0_lt h3p_lt hka_lt hpeq3 hpeqi0 hm_sw2)
+                          (by om) hi0_lt h3p_lt hka_lt hpeq3 hpeqi0 hm_sw2)
                       · c0_unmdata; pr_steps!
                         exact hJ_sa () m_a ⟨s_p, href_p, hsw_p, rfl, hma⟩
               · c0_unmdata; pr_steps!; exact hJ_rk () m4 ⟨s_p, href_p, hsw_p, rfl, hm4⟩

@@ -1,6 +1,10 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.PlainMinLemmas1
+import LeanQbe.T.Examples.Kissat.PlainStepTactics
+meta import Lean.Elab.Tactic
+meta import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
+meta import LeanQbe.T.Examples.Kissat.PlainMinLemmas1
 
 /-!
 # Soundness Proofs for Kissat `D-Plain` Minimization (Part 2)
@@ -11,7 +15,6 @@ Proves parametric `(Γ : Env)` `Func.wp` contract for `plain_min_lit` matching `
 
 set_option autoImplicit false
 
-public section
 
 namespace LeanQbe.T.Examples.Kissat.Plain
 
@@ -25,9 +28,19 @@ open Kraken.Bedrock2.Test
 
 open scoped PlainMinTactics
 
+local syntax (name := tacOm) "om" : tactic
+@[local tactic tacOm]
+private meta def elabOm : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunOmega
+@[local tactic LeanQbe.T.C0Step.tacticC0_bound]
+private meta def elabBound : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunBound
+@[local tactic PlainMinTactics.tacMlLets]
+private meta def elabMlLets : Lean.Elab.Tactic.Tactic := fun _ => PlainMinTactics.mlRunLets
+@[local tactic PlainMinTactics.tacMlJnz]
+private meta def elabMlJnz : Lean.Elab.Tactic.Tactic := fun _ => PlainMinTactics.mlRunJnz
+
 /-! ## 1. Iterative `plain_min_lit` stack & DFS invariants -/
 
-private def minLitRsnLit (s : PlainState) (rsn : BitVec 32) (pos : Nat) : Nat :=
+private noncomputable def minLitRsnLit (s : PlainState) (rsn : BitVec 32) (pos : Nat) : Nat :=
   if (rsn &&& 0x80000000#32) ≠ 0#32 then (rsn &&& 0x7FFFFFFF#32).toNat
   else (s.arena[rsn.toNat + 3 + pos]?.getD 0#32).toNat
 
@@ -64,11 +77,11 @@ private theorem frameCov_zero {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
   have hrs := hcore.reason_inv idx hi hne
   refine ⟨hne, ?_⟩
   split at hrs <;> split
-  · exact ⟨hrs.1, fun h => by omega⟩
+  · exact ⟨hrs.1, fun h => by om⟩
   · rename_i h1 h2; exact absurd h1 h2
   · rename_i h1 h2; exact absurd h2 h1
   · have hwf := hcore.arena.refs_wf _ hrs.1
-    exact ⟨hrs.1, hrs.2.1, hwf.2.1, fun _ h => by omega⟩
+    exact ⟨hrs.1, hrs.2.1, hwf.2.1, fun _ h => by om⟩
 
 private theorem frameCov_arena_lits_mem {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
     (hcore : PlainCoreInv c F0 s) {cref pos : Nat} (href : cref ∈ arenaClauseRefs s)
@@ -77,17 +90,17 @@ private theorem frameCov_arena_lits_mem {c : PlainCfg} {F0 : CNF Nat} {s : Plain
   have hwf := hcore.arena.refs_wf cref href
   have hbd : cref + 3 + arenaClauseSize s cref ≤ s.arena.length := by
     have := hwf.2.2.1; have := hwf.2.2.2.1
-    have := hcore.lengths.arena_len_le; have := hcore.lengths.arena_len_arr; omega
+    have := hcore.lengths.arena_len_le; have := hcore.lengths.arena_len_arr; om
   rw [mem_arenaClauseLits_iff hbd]
   refine ⟨pos, hp, ?_⟩
-  rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+  rw [List.getElem?_eq_getElem (by om), Option.getD_some]
 
 private theorem frameCov_arena_lits_bd {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
     (hcore : PlainCoreInv c F0 s) {cref : Nat} (href : cref ∈ arenaClauseRefs s) :
     cref + 3 + arenaClauseSize s cref ≤ s.arena.length := by
   have hwf := hcore.arena.refs_wf cref href
   have := hwf.2.2.1; have := hwf.2.2.2.1
-  have := hcore.lengths.arena_len_le; have := hcore.lengths.arena_len_arr; omega
+  have := hcore.lengths.arena_len_le; have := hcore.lengths.arena_len_arr; om
 
 private theorem frameCov_mono {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
     (hcore : PlainCoreInv c F0 s) {mrk1 mrk2 : List (BitVec 8)}
@@ -99,14 +112,14 @@ private theorem frameCov_mono {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
   split at hif <;> split
   · refine ⟨hif.1, fun hl => ?_⟩
     obtain ⟨k, hk, hkeq, hdep⟩ := hif.2 hl
-    exact ⟨k, hk, hkeq, hdep.elim Or.inl fun h2 => Or.inr (hmono _ (by omega) h2)⟩
+    exact ⟨k, hk, hkeq, hdep.elim Or.inl fun h2 => Or.inr (hmono _ (by om) h2)⟩
   · rename_i h1 h2; exact absurd h1 h2
   · rename_i h1 h2; exact absurd h2 h1
   · refine ⟨hif.1, hif.2.1, hif.2.2.1, fun pos hp1 hp2 => ?_⟩
     rcases hif.2.2.2 pos hp1 hp2 with heq | ⟨k, hk, hkeq, hdep⟩
     · exact Or.inl heq
     · have hqlt := hcore.arena.lits_lt _ hif.1 hif.2.1 _ (frameCov_arena_lits_mem hcore hif.1 hp2)
-      exact Or.inr ⟨k, hk, hkeq, hdep.elim Or.inl fun h2 => Or.inr (hmono _ (by omega) h2)⟩
+      exact Or.inr ⟨k, hk, hkeq, hdep.elim Or.inl fun h2 => Or.inr (hmono _ (by om) h2)⟩
 
 private theorem frameCov_step {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
     (hcore : PlainCoreInv c F0 s) {mrk1 : List (BitVec 8)} {idx pos : Nat}
@@ -137,15 +150,15 @@ private theorem frameCov_step {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
       have hln := litVar_litNeg
         (s.rsns[(s.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat
       unfold litVar litNeg at hln
-      have hkp : k = idx := hcore.trail_vars_nodup k idx (by omega) hi (by
+      have hkp : k = idx := hcore.trail_vars_nodup k idx (by om) hi (by
         rw [hkeq, hln]; exact hvar)
-      omega
+      om
     · exact ⟨k, hk, hkeq, hdep⟩
   · simp only [eq_false hbin, ↓reduceIte] at hif hrs hlt hstep ⊢
     refine ⟨hif.1, hif.2.1, hif.2.2.1, fun j hj1 hj2 => ?_⟩
     by_cases hjp : j < pos
     · exact hif.2.2.2 j hjp hj2
-    · have hjeq : j = pos := by omega
+    · have hjeq : j = pos := by om
       subst hjeq
       rcases hstep with hvar | hok
       · have hmem := frameCov_arena_lits_mem hcore hif.1 hj2
@@ -154,9 +167,9 @@ private theorem frameCov_step {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
         · have hln := litVar_litNeg (s.arena[(s.rsns[(s.trl[idx]?.getD 0#32).toNat / 2]?.getD
             0xFFFFFFFF#32).toNat + 3 + j]?.getD 0#32).toNat
           unfold litVar litNeg at hln
-          have hkp : k = idx := hcore.trail_vars_nodup k idx (by omega) hi (by
+          have hkp : k = idx := hcore.trail_vars_nodup k idx (by om) hi (by
             rw [hkeq, hln]; exact hvar)
-          omega
+          om
       · exact Or.inr hok
 
 private theorem frameCov_to_hrsn {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
@@ -186,25 +199,25 @@ private theorem frameCov_to_hrsn {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
   by_cases hbin : (s.rsns[(s.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&&
       0x80000000#32) ≠ 0#32
   · simp only [eq_true hbin, ↓reduceIte] at hif hrs hlim ⊢
-    exact ⟨hif.1, hrs.2.1, hif.2 (by omega)⟩
+    exact ⟨hif.1, hrs.2.1, hif.2 (by om)⟩
   · simp only [eq_false hbin, ↓reduceIte] at hif hrs hlim ⊢
     refine ⟨hif.1, hif.2.1, fun q hq => ?_⟩
     have hbd := frameCov_arena_lits_bd hcore hif.1
     obtain ⟨j, hj, hjeq⟩ := (mem_arenaClauseLits_iff hbd).mp hq
-    have hq' := hif.2.2.2 j (by omega) hj
-    rwa [List.getElem?_eq_getElem (by omega), Option.getD_some, hjeq] at hq'
+    have hq' := hif.2.2.2 j (by om) hj
+    rwa [List.getElem?_eq_getElem (by om), Option.getD_some, hjeq] at hq'
 
 private theorem dec_chain_lt : ∀ {idxs : List Nat} {i j : Nat},
     (∀ k (hk : k + 1 < idxs.length), idxs[k + 1] < idxs[k]) →
     i < j → (hi : i < idxs.length) → (hj : j < idxs.length) → idxs[j] < idxs[i] := by
   intro idxs i j hdec hij hi hj
   induction j with
-  | zero => omega
+  | zero => om
   | succ j ih =>
     have hj_lt := hdec j hj
     by_cases heq : i = j
     · subst heq; exact hj_lt
-    · exact Nat.lt_trans hj_lt (ih (by omega) (by omega))
+    · exact Nat.lt_trans hj_lt (ih (by om) (by om))
 
 private theorem dec_chain_le {idxs : List Nat} {i j : Nat}
     (hdec : ∀ k (hk : k + 1 < idxs.length), idxs[k + 1] < idxs[k])
@@ -246,8 +259,8 @@ private theorem minLitStkInv_var_ne {c : PlainCfg} {F0 : CNF Nat} {s : PlainStat
   intro heq
   have hij := hcore.trail_vars_nodup idxs[i] idxs[j] (h.bd i hi) (h.bd j hj) heq
   rcases Nat.lt_or_gt_of_ne hne with h1 | h2
-  · have := dec_chain_lt h.dec h1 hi hj; omega
-  · have := dec_chain_lt h.dec h2 hj hi; omega
+  · have := dec_chain_lt h.dec h1 hi hj; om
+  · have := dec_chain_lt h.dec h2 hj hi; om
 
 private theorem minLitStkInv_poison_other {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
     (hcore : PlainCoreInv c F0 s) {mstk1 mclr1 : List (BitVec 32)}
@@ -268,13 +281,13 @@ private theorem minLitStkInv_poison_other {c : PlainCfg} {F0 : CNF Nat} {s : Pla
   refine ⟨h.len, h.idx0_eq, h.bd, h.dec, fun k hk => ?_, fun hc => by cases hc⟩
   refine ⟨(h.slot k hk).1, fun hk1 => ?_⟩
   have hvk : (s.trl[idxs[k]]?.getD 0#32).toNat / 2 < c.mv := by
-    have := hcore.trail_lits_lt idxs[k] (h.bd k hk); omega
+    have := hcore.trail_lits_lt idxs[k] (h.bd k hk); om
   have hne : (s.trl[idxs[k]]?.getD 0#32).toNat / 2 ≠
       (s.trl[u_idx]?.getD 0#32).toNat / 2 := fun heq => by
     have hlt := hu_idx k hk
     have hu_te : u_idx < s.trail_end := Nat.lt_trans hlt (h.bd k hk)
     have := hcore.trail_vars_nodup idxs[k] u_idx (h.bd k hk) hu_te heq
-    omega
+    om
   rw [← hmrk_eq _ hvk hne]
   exact (h.slot k hk).2 hk1
 
@@ -287,20 +300,20 @@ private theorem minLitStkInv_step_top {c : PlainCfg} {s : PlainState}
     (hnp : newPos.toNat = (mstk1[2 * sp + 1]?.getD 0#32).toNat + 1)
     (hcov_top : ∀ hk : sp < idxs.length, FrameCov c s mrk1 idxs[sp] newPos.toNat) :
     MinLitStkInv c s (mstk1.set (2 * sp + 1) newPos) mrk1 sp idx0 idxs true := by
-  have hlt_stk : 2 * sp + 1 < mstk1.length := by omega
+  have hlt_stk : 2 * sp + 1 < mstk1.length := by om
   refine ⟨h.len, h.idx0_eq, h.bd, h.dec, fun k hk => ?_, fun _ k hk => ?_⟩
-  · rw [List.getElem?_set_ne (by omega)]
+  · rw [List.getElem?_set_ne (by om)]
     exact h.slot k hk
   · have hlen := h.len
     by_cases htop : k = sp
     · subst htop
       rw [List.getElem?_set_self hlt_stk, Option.getD_some]
-      refine ⟨fun hk1 => by omega, ?_⟩
-      simp only [show k + 1 = idxs.length by omega, ↓reduceIte]
+      refine ⟨fun hk1 => by om, ?_⟩
+      simp only [show k + 1 = idxs.length by om, ↓reduceIte]
       exact hcov_top hk
-    · have hklt : k + 1 < idxs.length := by omega
-      have hne_len : ¬ (k + 1 = idxs.length) := by omega
-      rw [List.getElem?_set_ne (by omega)]
+    · have hklt : k + 1 < idxs.length := by om
+      have hne_len : ¬ (k + 1 = idxs.length) := by om
+      rw [List.getElem?_set_ne (by om)]
       simpa only [hne_len, ↓reduceIte] using h.cov rfl k hk
 
 private theorem minLitStkInv_push {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
@@ -310,103 +323,103 @@ private theorem minLitStkInv_push {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
     (hmstk_len : mstk1.length = 2 * c.minDepth) (hsp1 : sp + 1 < c.minDepth)
     {u_bv pos_bv : BitVec 32}
     (hpos_eq : pos_bv.toNat = (mstk1[2 * sp + 1]?.getD 0#32).toNat + 1)
-    (hu_bd : u_idx < idxs[sp]'(by have := h.len; omega))
+    (hu_bd : u_idx < idxs[sp]'(by have := h.len; om))
     (hu_eq : u_bv.toNat = (s.trl[u_idx]?.getD 0#32).toNat / 2)
     (hpos_lt : (mstk1[2 * sp + 1]?.getD 0#32).toNat <
-      (if (s.rsns[(s.trl[idxs[sp]'(by have := h.len; omega)]?.getD 0#32).toNat / 2]?.getD
+      (if (s.rsns[(s.trl[idxs[sp]'(by have := h.len; om)]?.getD 0#32).toNat / 2]?.getD
           0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32 then 1
-        else arenaClauseSize s (s.rsns[(s.trl[idxs[sp]'(by have := h.len; omega)]?.getD
+        else arenaClauseSize s (s.rsns[(s.trl[idxs[sp]'(by have := h.len; om)]?.getD
           0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat))
     (hmrk_u : mrk1[u_bv.toNat]?.getD 0#8 = 0#8)
     (hrsn_u : s.rsns[u_bv.toNat]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32)
-    (hedge : EdgeChild s (idxs[sp]'(by have := h.len; omega))
+    (hedge : EdgeChild s (idxs[sp]'(by have := h.len; om))
       (mstk1[2 * sp + 1]?.getD 0#32).toNat u_idx) :
     let mstk2 := ((mstk1.set (2 * sp + 1) pos_bv).set (2 * (sp + 1)) u_bv).set
       (2 * (sp + 1) + 1) 0#32
     MinLitStkInv c s mstk2 mrk1 (sp + 1) idx0 (idxs ++ [u_idx]) true := by
   intro mstk2
   have hlen := h.len
-  have hb1 : 2 * sp + 1 < mstk1.length := by omega
-  have hb2 : 2 * (sp + 1) < (mstk1.set (2 * sp + 1) pos_bv).length := by simp [hmstk_len]; omega
+  have hb1 : 2 * sp + 1 < mstk1.length := by om
+  have hb2 : 2 * (sp + 1) < (mstk1.set (2 * sp + 1) pos_bv).length := by simp [hmstk_len]; om
   have hb3 : 2 * (sp + 1) + 1 <
       ((mstk1.set (2 * sp + 1) pos_bv).set (2 * (sp + 1)) u_bv).length := by
-    simp [hmstk_len]; omega
+    simp [hmstk_len]; om
   have idx_append_lt : ∀ k (hk : k < idxs.length),
-      (idxs ++ [u_idx])[k]'(by simp; omega) = idxs[k] := fun k hk =>
+      (idxs ++ [u_idx])[k]'(by simp; om) = idxs[k] := fun k hk =>
     List.getElem_append_left hk
   have idx_append_last : (idxs ++ [u_idx])[idxs.length]'(by simp) = u_idx := by simp
   refine ⟨by simp [hlen], ?_, ?_, ?_, fun k hk => ?_, fun _ k hk => ?_⟩
-  · rw [List.getElem?_append_left (by omega)]; exact h.idx0_eq
+  · rw [List.getElem?_append_left (by om)]; exact h.idx0_eq
   · intro k hk
     by_cases hkl : k < idxs.length
     · rw [idx_append_lt k hkl]; exact h.bd k hkl
-    · have hkeq : k = idxs.length := by simp at hk; omega
+    · have hkeq : k = idxs.length := by simp at hk; om
       subst k; rw [idx_append_last]
-      exact Nat.lt_trans hu_bd (h.bd sp (by omega))
+      exact Nat.lt_trans hu_bd (h.bd sp (by om))
   · intro k hk
     simp only [List.length_append, List.length_singleton] at hk
     by_cases hkl : k + 1 < idxs.length
-    · rw [idx_append_lt k (by omega), idx_append_lt (k + 1) hkl]; exact h.dec k hkl
-    · have hkeq : k = sp := by omega
+    · rw [idx_append_lt k (by om), idx_append_lt (k + 1) hkl]; exact h.dec k hkl
+    · have hkeq : k = sp := by om
       subst k
-      rw [idx_append_lt sp (by omega),
-        List.getElem_append_right (by omega : idxs.length ≤ sp + 1)]
+      rw [idx_append_lt sp (by om),
+        List.getElem_append_right (by om : idxs.length ≤ sp + 1)]
       simp only [hlen, Nat.sub_self, List.getElem_cons_zero]
       exact hu_bd
   · by_cases hkl : k < idxs.length
     · rw [idx_append_lt k hkl]
-      have hne1 : 2 * (sp + 1) + 1 ≠ 2 * k := by omega
-      have hne2 : 2 * (sp + 1) ≠ 2 * k := by omega
-      have hne3 : 2 * sp + 1 ≠ 2 * k := by omega
+      have hne1 : 2 * (sp + 1) + 1 ≠ 2 * k := by om
+      have hne2 : 2 * (sp + 1) ≠ 2 * k := by om
+      have hne3 : 2 * sp + 1 ≠ 2 * k := by om
       dsimp only [mstk2]
       rw [List.getElem?_set_ne hne1, List.getElem?_set_ne hne2, List.getElem?_set_ne hne3]
       exact h.slot k hkl
-    · have hkeq : k = idxs.length := by simp at hk; omega
+    · have hkeq : k = idxs.length := by simp at hk; om
       subst k; rw [idx_append_last]
       dsimp only [mstk2]
-      rw [List.getElem?_set_ne (by omega), show 2 * idxs.length = 2 * (sp + 1) by omega,
+      rw [List.getElem?_set_ne (by om), show 2 * idxs.length = 2 * (sp + 1) by om,
         List.getElem?_set_self hb2, Option.getD_some]
       exact ⟨hu_eq, fun _ => by rwa [← hu_eq]⟩
   · by_cases hkl : k < idxs.length
-    · have hklt : k + 1 < (idxs ++ [u_idx]).length := by simp; omega
+    · have hklt : k + 1 < (idxs ++ [u_idx]).length := by simp; om
       rw [idx_append_lt k hkl]
       by_cases htop : k = sp
       · subst k
         dsimp only [mstk2]
-        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        rw [List.getElem?_set_ne (by om), List.getElem?_set_ne (by om),
           List.getElem?_set_self hb1, Option.getD_some]
         refine ⟨fun _ => ?_, ?_⟩
-        · rw [hpos_eq]; refine ⟨by omega, by omega, ?_⟩
-          rw [List.getElem_append_right (by omega : idxs.length ≤ sp + 1)]
+        · rw [hpos_eq]; refine ⟨by om, by om, ?_⟩
+          rw [List.getElem_append_right (by om : idxs.length ≤ sp + 1)]
           simp only [hlen, Nat.sub_self, List.getElem_cons_zero]
           exact hedge
         · have hne : sp + 1 ≠ (idxs ++ [u_idx]).length := by
-            rw [List.length_append, List.length_singleton, hlen]; omega
+            rw [List.length_append, List.length_singleton, hlen]; om
           simp only [hne, ↓reduceIte, hpos_eq, Nat.add_sub_cancel]
           have hcov_sp := (h.cov rfl sp hkl).2
-          have heq_sp : sp + 1 = idxs.length := by omega
+          have heq_sp : sp + 1 = idxs.length := by om
           simpa only [heq_sp, ↓reduceIte] using hcov_sp
-      · have hk1 : k + 1 < idxs.length := by omega
+      · have hk1 : k + 1 < idxs.length := by om
         dsimp only [mstk2]
-        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-          List.getElem?_set_ne (by omega)]
+        rw [List.getElem?_set_ne (by om), List.getElem?_set_ne (by om),
+          List.getElem?_set_ne (by om)]
         have hprev := h.cov rfl k hkl
         have hne1 : k + 1 ≠ (idxs ++ [u_idx]).length := by
-          rw [List.length_append, List.length_singleton, hlen]; omega
-        have hne2 : k + 1 ≠ idxs.length := by omega
+          rw [List.length_append, List.length_singleton, hlen]; om
+        have hne2 : k + 1 ≠ idxs.length := by om
         simp only [hne1, hne2, ↓reduceIte] at hprev ⊢
         refine ⟨fun _ => ?_, hprev.2⟩
         rw [idx_append_lt (k + 1) hk1]
         exact hprev.1 hk1
-    · have hkeq : k = idxs.length := by simp at hk; omega
+    · have hkeq : k = idxs.length := by simp at hk; om
       subst k; rw [idx_append_last]
       dsimp only [mstk2]
-      rw [show 2 * idxs.length + 1 = 2 * (sp + 1) + 1 by omega, List.getElem?_set_self hb3,
+      rw [show 2 * idxs.length + 1 = 2 * (sp + 1) + 1 by om, List.getElem?_set_self hb3,
         Option.getD_some]
-      refine ⟨fun hk1 => by simp only [List.length_append, List.length_singleton] at hk1; omega,
+      refine ⟨fun hk1 => by simp only [List.length_append, List.length_singleton] at hk1; om,
         ?_⟩
       simp only [List.length_append, List.length_singleton, ↓reduceIte, BitVec.toNat_ofNat]
-      have hu_te : u_idx < s.trail_end := Nat.lt_trans hu_bd (h.bd sp (by omega))
+      have hu_te : u_idx < s.trail_end := Nat.lt_trans hu_bd (h.bd sp (by om))
       exact frameCov_zero hcore mrk1 hu_te (by rw [← hu_eq]; exact hrsn_u)
 
 private theorem minLitStkInv_pop {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
@@ -415,51 +428,51 @@ private theorem minLitStkInv_pop {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
     (h : MinLitStkInv c s mstk1 mrk1 sp idx0 idxs true) (hsp : 0 < sp)
     (hmono : ∀ w < c.mv,
       (mrk1[w]?.getD 0#8 &&& 2#8) ≠ 0#8 → (mrk2[w]?.getD 0#8 &&& 2#8) ≠ 0#8)
-    (hmrk_top : (mrk2[(s.trl[idxs[sp]'(by have := h.len; omega)]?.getD 0#32).toNat / 2]?.getD
+    (hmrk_top : (mrk2[(s.trl[idxs[sp]'(by have := h.len; om)]?.getD 0#32).toNat / 2]?.getD
       0#8 &&& 2#8) ≠ 0#8)
     (hmrk_keep : ∀ k (hk : k < sp),
-      mrk2[(s.trl[idxs[k]'(by have := h.len; omega)]?.getD 0#32).toNat / 2]?.getD 0#8 =
-        mrk1[(s.trl[idxs[k]'(by have := h.len; omega)]?.getD 0#32).toNat / 2]?.getD 0#8) :
+      mrk2[(s.trl[idxs[k]'(by have := h.len; om)]?.getD 0#32).toNat / 2]?.getD 0#8 =
+        mrk1[(s.trl[idxs[k]'(by have := h.len; om)]?.getD 0#32).toNat / 2]?.getD 0#8) :
     MinLitStkInv c s mstk1 mrk2 (sp - 1) idx0 (idxs.take sp) true := by
   have hlen := h.len
-  have htake_len : (idxs.take sp).length = sp := by rw [List.length_take, hlen]; omega
-  refine ⟨by omega, ?_, ?_, ?_, fun k hk => ?_, fun _ k hk => ?_⟩
+  have htake_len : (idxs.take sp).length = sp := by rw [List.length_take, hlen]; om
+  refine ⟨by om, ?_, ?_, ?_, fun k hk => ?_, fun _ k hk => ?_⟩
   · rw [← h.idx0_eq]; exact List.getElem?_take_of_lt hsp
   · intro k hk
-    rw [List.getElem_take]; exact h.bd k (by omega)
+    rw [List.getElem_take]; exact h.bd k (by om)
   · intro k hk
-    rw [List.getElem_take, List.getElem_take]; exact h.dec k (by omega)
+    rw [List.getElem_take, List.getElem_take]; exact h.dec k (by om)
   · rw [List.getElem_take]
-    have hlt_sp : k < sp := by omega
-    refine ⟨(h.slot k (by omega)).1, fun hk1 => ?_⟩
+    have hlt_sp : k < sp := by om
+    refine ⟨(h.slot k (by om)).1, fun hk1 => ?_⟩
     rw [hmrk_keep k hlt_sp]
-    exact (h.slot k (by omega)).2 hk1
+    exact (h.slot k (by om)).2 hk1
   · rw [List.getElem_take]
-    have hlt_sp : k < sp := by omega
-    have hprev := h.cov rfl k (by omega)
-    have hne : k + 1 ≠ idxs.length := by omega
+    have hlt_sp : k < sp := by om
+    have hprev := h.cov rfl k (by om)
+    have hne : k + 1 ≠ idxs.length := by om
     simp only [hne, ↓reduceIte] at hprev
     by_cases hntop : k = sp - 1
     · subst k
-      refine ⟨fun hk1 => by omega, ?_⟩
-      simp only [htake_len, show sp - 1 + 1 = sp by omega, ↓reduceIte]
-      have hpos1 : 1 ≤ (mstk1[2 * (sp - 1) + 1]?.getD 0#32).toNat := (hprev.1 (by omega)).1
-      have hpos_le := (hprev.1 (by omega)).2.1
-      have hedge := (hprev.1 (by omega)).2.2
-      simp only [show sp - 1 + 1 = sp by omega] at hedge
+      refine ⟨fun hk1 => by om, ?_⟩
+      simp only [htake_len, show sp - 1 + 1 = sp by om, ↓reduceIte]
+      have hpos1 : 1 ≤ (mstk1[2 * (sp - 1) + 1]?.getD 0#32).toNat := (hprev.1 (by om)).1
+      have hpos_le := (hprev.1 (by om)).2.1
+      have hedge := (hprev.1 (by om)).2.2
+      simp only [show sp - 1 + 1 = sp by om] at hedge
       have hcov_m := frameCov_mono hcore hmono hprev.2
       dsimp only [EdgeChild] at hedge
       have hsz_lt : (mstk1[2 * (sp - 1) + 1]?.getD 0#32).toNat - 1 <
           if (s.rsns[(s.trl[idxs[sp - 1]]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&&
               0x80000000#32) ≠ 0#32 then 1 else arenaClauseSize s
             (s.rsns[(s.trl[idxs[sp - 1]]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat := by
-        omega
-      have hstep := frameCov_step hcore (h.bd (sp - 1) (by omega)) hcov_m hsz_lt ?_
+        om
+      have hstep := frameCov_step hcore (h.bd (sp - 1) (by om)) hcov_m hsz_lt ?_
       · simpa only [show (mstk1[2 * (sp - 1) + 1]?.getD 0#32).toNat - 1 + 1 =
-          (mstk1[2 * (sp - 1) + 1]?.getD 0#32).toNat by omega] using hstep
-      · have hdec_sp : idxs[sp]'(by omega) < idxs[sp - 1]'(by omega) := by
-          simpa [show sp - 1 + 1 = sp by omega] using h.dec (sp - 1) (by omega)
-        refine Or.inr ⟨idxs[sp]'(by omega), hdec_sp, hedge.2, Or.inr ?_⟩
+          (mstk1[2 * (sp - 1) + 1]?.getD 0#32).toNat by om] using hstep
+      · have hdec_sp : idxs[sp]'(by om) < idxs[sp - 1]'(by om) := by
+          simpa [show sp - 1 + 1 = sp by om] using h.dec (sp - 1) (by om)
+        refine Or.inr ⟨idxs[sp]'(by om), hdec_sp, hedge.2, Or.inr ?_⟩
         have hvar : (minLitRsnLit s
             (s.rsns[(s.trl[idxs[sp - 1]]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32)
             ((mstk1[2 * (sp - 1) + 1]?.getD 0#32).toNat - 1)) / 2 =
@@ -470,12 +483,12 @@ private theorem minLitStkInv_pop {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
           unfold litVar litNeg at hl
           rw [← hl, ← hedge.2]
         rwa [hvar]
-    · have hk1 : k + 1 < sp := by omega
-      have hne2 : k + 1 ≠ (idxs.take sp).length := by omega
+    · have hk1 : k + 1 < sp := by om
+      have hne2 : k + 1 ≠ (idxs.take sp).length := by om
       simp only [hne2, ↓reduceIte]
       refine ⟨fun _ => ?_, frameCov_mono hcore hmono hprev.2⟩
       rw [List.getElem_take]
-      exact hprev.1 (by omega)
+      exact hprev.1 (by om)
 
 private theorem frameCov_edge_exists {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
     (hcore : PlainCoreInv c F0 s) {mrk1 : List (BitVec 8)} {idx pos : Nat}
@@ -570,7 +583,7 @@ private theorem minLitStInv_mark {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
     dsimp only [st', st_p, plainMinMarkState]; split <;> simp [hsi.mclr_len]
   have hmcl' : st'.min_clr_len ≤ c.mv := by
     have hmcl_le := hsi.mcl_le
-    dsimp only [st', plainMinMarkState]; split <;> omega
+    dsimp only [st', plainMinMarkState]; split <;> om
   have hmrk' : st'.mrk.length = c.mv := by
     dsimp only [st', st_p, plainMinMarkState]; rw [List.length_set]; exact hsi.mrk_len
   refine ⟨⟨hmrk', hsi.mstk_len, hmclr', hmcl', hmin',
@@ -583,14 +596,14 @@ private theorem bv64_rsn_add3_pos {rsn pos : BitVec 32} :
   have hr : rsn.toNat < 2 ^ 32 := rsn.isLt
   have hp : pos.toNat < 2 ^ 32 := pos.isLt
   simp only [BitVec.toNat_add, BitVec.toNat_setWidth, h3]
-  omega
+  om
 
 private theorem bv64_rsn_add2 {rsn : BitVec 32} :
     (rsn.setWidth 64 + BitVec.signExtend 64 (2 : BitVec 32)).toNat = rsn.toNat + 2 := by
   have h2 : (BitVec.signExtend 64 (2 : BitVec 32) : BitVec 64).toNat = 2 := by decide
   have hr : rsn.toNat < 2 ^ 32 := rsn.isLt
   simp only [BitVec.toNat_add, BitVec.toNat_setWidth, h2]
-  omega
+  om
 
 private theorem plainMinMarkSpec_zero_inv {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
     {R : Mem 64 → Prop} {mrk1 : List (BitVec 8)} {mstk1 mclr1 : List (BitVec 32)}
@@ -614,7 +627,7 @@ private theorem plainMinMarkSpec_zero_inv {c : PlainCfg} {F0 : CNF Nat} {s : Pla
   dsimp only
   have hc1 : ¬ (c.mv ≤ v.toNat ∨ (st1.mrk[v.toNat]?.getD 0#8 &&& tag) ≠ 0#8) := fun h => by
     rcases h with h | h
-    · exact (by omega : ¬ c.mv ≤ v.toNat) h
+    · exact (by om : ¬ c.mv ≤ v.toNat) h
     · change (mrk1[v.toNat]?.getD 0#8 &&& tag) ≠ 0#8 at h
       rw [hz] at h; simp at h
   have hc2 : ¬ (st1.mrk[v.toNat]?.getD 0#8 ≠ 0#8) := fun h => h hz
@@ -646,26 +659,26 @@ private theorem plainMinMarkSpec_zero_inv {c : PlainCfg} {F0 : CNF Nat} {s : Pla
 
 private theorem minLit_u32_add1_toNat {a b : BitVec 32} (h : a.toNat < b.toNat) :
     (a + 1#32).toNat = a.toNat + 1 := by
-  have hb := b.isLt; bv_omega
+  have hb := b.isLt; om
 
 private theorem minLit_maxSteps_toNat {c : PlainCfg} {s : PlainState}
     (hle : s.arena_len ≤ c.arena_cap) :
     ((BitVec.ofNat 64 s.arena_len + BitVec.ofNat 64 c.mv) * 4 + 64).toNat =
       (s.arena_len + c.mv) * 4 + 64 := by
   have hmv := c.hmv; have har := c.harena; unfold dimacsBound at hmv har
-  have hbd : (s.arena_len + c.mv) * 4 + 64 < 2 ^ 64 := by omega
+  have hbd : (s.arena_len + c.mv) * 4 + 64 < 2 ^ 64 := by om
   have h4 : (4 : BitVec 64).toNat = 4 := rfl
   have h64 : (64 : BitVec 64).toNat = 64 := rfl
   simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, h4, h64]
-  rw [Nat.mod_eq_of_lt (by omega : s.arena_len < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : c.mv < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : s.arena_len + c.mv < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : (s.arena_len + c.mv) * 4 < 2 ^ 64),
+  rw [Nat.mod_eq_of_lt (by om : s.arena_len < 2 ^ 64),
+    Nat.mod_eq_of_lt (by om : c.mv < 2 ^ 64),
+    Nat.mod_eq_of_lt (by om : s.arena_len + c.mv < 2 ^ 64),
+    Nat.mod_eq_of_lt (by om : (s.arena_len + c.mv) * 4 < 2 ^ 64),
     Nat.mod_eq_of_lt hbd]
 
 /-! ## 2. `plain_min_lit_wp` -/
 
-theorem plain_min_lit_wp (Γ : Env)
+public theorem plain_min_lit_wp (Γ : Env)
     (hMm : ∀ args m Q X, plainMinMarkSpec args m Q X →
       Γ "plain_min_mark" [i64, i32, i8] [] args m Q X) :
     ∀ args m Q X, plainMinLitSpec args m Q X →
@@ -675,15 +688,15 @@ theorem plain_min_lit_wp (Γ : Env)
   dsimp only [plain_min_lit_body]
   rw [wp]; refine ⟨_, load_arena_mv hm, ?_⟩; ml_lets
   ml_jnz; refine ⟨fun hge => ?_, fun hlt => ?_⟩
-  · exfalso; c0_cond hge; have hmv := c.hmv; unfold dimacsBound at hmv; bv_omega
+  · exfalso; c0_cond hge; have hmv := c.hmv; unfold dimacsBound at hmv; om
   · ml_lets; rw [wp]; refine ⟨_, load_arena_min_depth hm, ?_⟩; ml_lets
     ml_jnz; refine ⟨fun hz => ?_, fun hnz => ?_⟩
     · exfalso; c0_cond hz; have := plainMinDepthOf_pos c.mv
-      have := plainMinDepthOf_le c.mv; unfold PlainCfg.minDepth at *; bv_omega
+      have := plainMinDepthOf_le c.mv; unfold PlainCfg.minDepth at *; om
     · ml_lets; rw [wp]; refine ⟨_, load_arena_reason hm, ?_⟩; ml_lets
       rw [wp]; refine ⟨_, c0_load_arena_rsns (i := (root_lit >>> 1).setWidth 64) ?_ hm, ?_⟩
       · have hrsns := hcore.lengths.rsns_len; have hmv := c.hmv; unfold dimacsBound at hmv
-        bv_omega
+        om
       · ml_lets; ml_jnz; refine ⟨fun hrsn_none => ?_, fun hrsn_some => ?_⟩
         · ml_lets; rw [wp]
           exact hQ false s.mrk s.min_stk s.min_clr s.min_clr_len s.min_clr_full m
@@ -696,11 +709,11 @@ theorem plain_min_lit_wp (Γ : Env)
           have hmd_pos := plainMinDepthOf_pos c.mv
           have hmstkl := hcore.lengths.min_stk_len
           obtain ⟨hok0, hm0⟩ := store_arena_min_stk (i := 0) (root_lit >>> 1)
-            (by unfold PlainCfg.minDepth at *; omega) hm
+            (by unfold PlainCfg.minDepth at *; om) hm
           refine ⟨by simpa using hok0, ?_⟩
           ml_lets; rw [wp]
           obtain ⟨hok1, hm1⟩ := store_arena_min_stk (i := 1) 0#32
-            (by simp [hmstkl]; unfold PlainCfg.minDepth at *; omega) hm0
+            (by simp [hmstkl]; unfold PlainCfg.minDepth at *; om) hm0
           refine ⟨by simpa using hok1, ?_⟩
           ml_lets; rw [wp]; refine ⟨_, load_arena_len hm1, ?_⟩
           ml_lets
@@ -711,11 +724,11 @@ theorem plain_min_lit_wp (Γ : Env)
           have hrsn_ne0 : s.rsns[(s.trl[idx0]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 ≠
               0xFFFFFFFF#32 := by
             have hrl_lt : (root_lit >>> 1).toNat < s.rsns.length := by
-              rw [hcore.lengths.rsns_len]; bv_omega
+              rw [hcore.lengths.rsns_len]; om
             rw [hrv_root, ← bv32_lshr_1, List.getElem?_eq_getElem hrl_lt, Option.getD_some]
             intro heq
             c0_cond hrsn_some
-            simp only [Nat.mod_eq_of_lt (by bv_omega : root_lit.toNat / 2 < 2 ^ 64)] at hrsn_some
+            simp only [Nat.mod_eq_of_lt (by om : root_lit.toNat / 2 < 2 ^ 64)] at hrsn_some
             apply hrsn_some
             simp only [← bv32_lshr_1]
             exact heq.trans rfl
@@ -767,8 +780,8 @@ theorem plain_min_lit_wp (Γ : Env)
                 simp only [hroot_w] at hh; exact hh
               · have hno8_w :
                     (mrk1[(s.trl[idx0_w]?.getD 0#32).toNat / 2]?.getD 0#8 &&& 8#8) = 0#8 := by
-                  rw [hrv_w, hsi.bit8 _ (by omega)]
-                  exact hno8 _ (by omega) (le_refl _)
+                  rw [hrv_w, hsi.bit8 _ (by om)]
+                  exact hno8 _ (by om) (le_refl _)
                 have hmrk := plainMinMarkInv_mark_rem hcore1 hsi.min_inv hi0_w hno8_w hh
                 simpa only [hrv_w] using hmrk
             · rw [hnok] at hrest; simp only [Bool.false_eq_true, ↓reduceIte] at hrest
@@ -788,13 +801,13 @@ theorem plain_min_lit_wp (Γ : Env)
                   mrk2, mclr2, mcl2, mcf2, hsi2, hm2, hzero2⟩
                 rw [Blocks.get_here]; ml_lets
                 ml_jnz; refine ⟨fun hj_ule => ?_, fun hj_gt => ?_⟩
-                · have hj_le_sp : j.toNat ≤ sp.toNat := by c0_cond hj_ule; bv_omega
-                  have hj_idxs : j.toNat < idxs.length := by rw [hstk.len]; omega
+                · have hj_le_sp : j.toNat ≤ sp.toNat := by c0_cond hj_ule; om
+                  have hj_idxs : j.toNat < idxs.length := by rw [hstk.len]; om
                   have hmd_le : c.minDepth ≤ 1000 := plainMinDepthOf_le c.mv
                   have hj_stk :
                       (j <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64)).toNat <
                         mstk1.length := by
-                    rw [bv64_shl1_toNat (by omega), hsi2.mstk_len]; omega
+                    rw [bv64_shl1_toNat (by om), hsi2.mstk_len]; om
                   ml_lets; rw [wp]
                   refine ⟨_, c0_load_arena_min_stk
                     (s := minLitState s mrk2 mstk1 mclr2 mcl2 mcf2)
@@ -808,13 +821,13 @@ theorem plain_min_lit_wp (Γ : Env)
                     have hsh :
                         (j <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64)).toNat =
                           2 * j.toNat :=
-                      bv64_shl1_toNat (by omega)
+                      bv64_shl1_toNat (by om)
                     have hslot := (hstk.slot j.toNat hj_idxs).1
-                    rw [List.getElem?_eq_getElem (by rw [hsi2.mstk_len]; omega),
+                    rw [List.getElem?_eq_getElem (by rw [hsi2.mstk_len]; om),
                       Option.getD_some] at hslot
                     dsimp only [v_bv]; simp only [hsh]; exact hslot
                   have hv_lt : v_bv.toNat < c.mv := by
-                    rw [hv_nat]; have := hcore.trail_lits_lt _ (hstk.bd j.toNat hj_idxs); omega
+                    rw [hv_nat]; have := hcore.trail_lits_lt _ (hstk.bd j.toNat hj_idxs); om
                   have hz_bv : mrk2[v_bv.toNat]?.getD 0#8 = 0#8 := by
                     rw [hv_nat]; exact hzero2 j.toNat hj_idxs (le_refl _)
                   apply wp_call_of_spec; apply hMm
@@ -833,25 +846,25 @@ theorem plain_min_lit_wp (Γ : Env)
                   obtain ⟨hsi3, _⟩ := minLitStInv_mark hsi2 hv_lt hz_bv 4#8 (Or.inr rfl) hmin3
                   have hj1_nat : (j + 1).toNat = j.toNat + 1 := by
                     have h1 : (1 : BitVec 64).toNat = 1 := rfl
-                    rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
+                    rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by om)]
                   refine hJ (sp.toNat + 1 - (j + 1).toNat) (j + 1, ()) m3
-                    (by rw [hj1_nat]; omega)
-                    ⟨by omega, by omega, rfl,
+                    (by rw [hj1_nat]; om)
+                    ⟨by om, by om, rfl,
                       st3.mrk, st3.min_clr, st3.min_clr_len, st3.min_clr_full,
                       hsi3, hm3, fun k hk hjk => ?_⟩
                   have hne_k : (s.trl[idxs[k]]?.getD 0#32).toNat / 2 ≠ v_bv.toNat := by
                     rw [hv_nat]
-                    exact minLitStkInv_var_ne hcore hstk hk hj_idxs (by omega)
+                    exact minLitStkInv_var_ne hcore hstk hk hj_idxs (by om)
                   dsimp only [st3, plainMinMarkState]
                   rw [List.getElem?_set_ne (Ne.symm hne_k)]
-                  exact hzero2 k hk (by omega)
+                  exact hzero2 k hk (by om)
                 · ml_lets; rw [wp]
                   have hcore2 := hsi2.core hcore
                   exact hQ false mrk2 mstk1 mclr2 mcl2 mcf2 m2 hcore2.lengths hsi2.mono2
                     hsi2.bit8 hsi2.min_inv (fun h => by cases h) hm2
               · intro J hJ
                 wp_unfold
-                exact hJ sp.toNat (1#64, ()) m' ⟨le_refl _, Nat.succ_le_of_lt (by omega), rfl,
+                exact hJ sp.toNat (1#64, ()) m' ⟨le_refl _, Nat.succ_le_of_lt (by om), rfl,
                   mrk1, mclr1, mcl1, mcf1, hsi, hm',
                   fun k hk hk1 => (hstk.slot k hk).2 hk1⟩
           · rintro B L n ⟨sp, steps, ⟨⟩⟩ m' hB hL
@@ -867,18 +880,18 @@ theorem plain_min_lit_wp (Γ : Env)
               have hsteps1 : (steps + 1).toNat = steps.toNat + 1 := by
                 have hmv := c.hmv; have har := c.harena; unfold dimacsBound at hmv har
                 have h1 : (1 : BitVec 64).toNat = 1 := rfl
-                rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
-              have hdec_n : maxSteps - (steps + 1).toNat < maxSteps - steps.toNat := by omega
+                rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by om)]
+              have hdec_n : maxSteps - (steps + 1).toNat < maxSteps - steps.toNat := by om
               have hmd_le : c.minDepth ≤ 1000 := plainMinDepthOf_le c.mv
               have hstk_ev :
                   (sp <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64)).toNat <
                     mstk1.length := by
-                rw [bv64_shl1_toNat (by omega), hsi.mstk_len]; omega
+                rw [bv64_shl1_toNat (by om), hsi.mstk_len]; om
               have hstk_od :
                   (sp <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64) + 1).toNat <
                     mstk1.length := by
-                rw [bv64_shl1_add1_toNat (by omega), hsi.mstk_len]; omega
-              have hsp_idxs : sp.toNat < idxs.length := by rw [hstk.len]; omega
+                rw [bv64_shl1_add1_toNat (by om), hsi.mstk_len]; om
+              have hsp_idxs : sp.toNat < idxs.length := by rw [hstk.len]; om
               ml_lets; rw [wp]
               refine ⟨_, c0_load_arena_min_stk (s := minLitState s mrk1 mstk1 mclr1 mcl1 mcf1)
                 (i := sp <<< ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64)) hstk_ev hm', ?_⟩
@@ -893,29 +906,29 @@ theorem plain_min_lit_wp (Γ : Env)
               have hv_nat : v.toNat =
                   (s.trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2 := by
                 have hslot := (hstk.slot sp.toNat hsp_idxs).1
-                rw [List.getElem?_eq_getElem (by rw [hsi.mstk_len]; omega), Option.getD_some]
+                rw [List.getElem?_eq_getElem (by rw [hsi.mstk_len]; om), Option.getD_some]
                   at hslot
-                dsimp only [v]; simp only [bv64_shl1_toNat (x := sp) (by omega)]; exact hslot
+                dsimp only [v]; simp only [bv64_shl1_toNat (x := sp) (by om)]; exact hslot
               have hv_lt : v.toNat < c.mv := by
-                rw [hv_nat]; have := hcore.trail_lits_lt _ (hstk.bd sp.toNat hsp_idxs); omega
+                rw [hv_nat]; have := hcore.trail_lits_lt _ (hstk.bd sp.toNat hsp_idxs); om
               have hpos_nat : pos.toNat = (mstk1[2 * sp.toNat + 1]?.getD 0#32).toNat := by
                 dsimp only [pos]
-                simp only [bv64_shl1_add1_toNat (x := sp) (by omega)]
-                rw [List.getElem?_eq_getElem (by rw [hsi.mstk_len]; omega), Option.getD_some]
+                simp only [bv64_shl1_add1_toNat (x := sp) (by om)]
+                rw [List.getElem?_eq_getElem (by rw [hsi.mstk_len]; om), Option.getD_some]
               ml_lets; ml_jnz; refine ⟨fun hv_ge => ?_, fun _ => ?_⟩
               · exfalso
                 change (BitVec.ofNat 64 c.mv).ule (v.setWidth 64) = true at hv_ge
-                c0_cond hv_ge; bv_omega
+                c0_cond hv_ge; om
               · have hv_rsns : (v.setWidth 64).toNat <
                     (minLitState s mrk1 mstk1 mclr1 mcl1 mcf1).rsns.length := by
-                  dsimp only [minLitState]; rw [hcore.lengths.rsns_len]; bv_omega
+                  dsimp only [minLitState]; rw [hcore.lengths.rsns_len]; om
                 ml_lets; rw [wp]
                 refine ⟨_, c0_load_arena_rsns (s := minLitState s mrk1 mstk1 mclr1 mcl1 mcf1)
                   (i := v.setWidth 64) hv_rsns hm', ?_⟩
                 let rsn := s.rsns[(v.setWidth 64).toNat]'hv_rsns
                 have hrsn_eq : rsn = s.rsns[(s.trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat /
                     2]?.getD 0xFFFFFFFF#32 := by
-                  have hvl : v.toNat < s.rsns.length := by rw [hcore.lengths.rsns_len]; omega
+                  have hvl : v.toNat < s.rsns.length := by rw [hcore.lengths.rsns_len]; om
                   have hvw : (v.setWidth 64).toNat = v.toNat := bv_c0_zext32_64 v
                   dsimp only [rsn]
                   rw [List.getElem?_eq_getElem (by rw [← hv_nat]; exact hvl), Option.getD_some]
@@ -956,7 +969,7 @@ theorem plain_min_lit_wp (Γ : Env)
                           (4 : BitVec 64)) (pos + 1)
                       have hm_p' :
                           (PlainMem c (minLitState s mrk1 mstk2 mclr1 mcl1 mcf1) ⋆ R) m_p := by
-                        rw [bv64_shl1_add1_toNat (x := sp) (by omega)] at hm_p
+                        rw [bv64_shl1_add1_toNat (x := sp) (by om)] at hm_p
                         exact hm_p
                       have hmstk2_len : mstk2.length = 2 * c.minDepth := by
                         simp [mstk2, hsi.mstk_len]
@@ -965,7 +978,7 @@ theorem plain_min_lit_wp (Γ : Env)
                         refine ⟨hstk.len, hstk.idx0_eq, hstk.bd, hstk.dec, fun k hk => ?_,
                           fun hc => by cases hc⟩
                         dsimp only [mstk2]
-                        rw [List.getElem?_set_ne (by omega)]
+                        rw [List.getElem?_set_ne (by om)]
                         exact hstk.slot k hk
                       ml_lets
                       let LitPost : Tup Val [i32] → Mem 64 → Prop := fun (lit, ()) m3 =>
@@ -985,19 +998,19 @@ theorem plain_min_lit_wp (Γ : Env)
                           rw [bv32_lshr_1, hlit_eq]
                           dsimp only [minLitRsnLit]
                           by_cases hbin : (rsn &&& 0x80000000#32) ≠ 0#32
-                          · simp only [← hrsn_eq, eq_true hbin, ↓reduceIte] at hif ⊢; omega
+                          · simp only [← hrsn_eq, eq_true hbin, ↓reduceIte] at hif ⊢; om
                           · simp only [← hrsn_eq, eq_false hbin, ↓reduceIte] at hif hsz_eq ⊢
-                            have hpos_ac : pos.toNat < arenaClauseSize s rsn.toNat := by omega
+                            have hpos_ac : pos.toNat < arenaClauseSize s rsn.toNat := by om
                             have hmem := frameCov_arena_lits_mem hcore hif.1 hpos_ac
                             have hllt := hcore.arena.lits_lt _ hif.1 hif.2.1 _ hmem
-                            omega
+                            om
                         ml_jnz; refine ⟨fun hu_ge => ?_, fun _ => ?_⟩
-                        · exfalso; c0_cond hu_ge; bv_omega
+                        · exfalso; c0_cond hu_ge; om
                         · ml_lets; ml_jnz; refine ⟨fun huv => ?_, fun huv_ne => ?_⟩
                           · c0_cond huv
                             refine hL (maxSteps - (steps + 1).toNat)
                               (sp, steps + 1, ()) _ hdec_n
-                              ⟨hsp_lt, by omega, rfl, mrk1, mstk2, mclr1, mcl1, mcf1, idxs,
+                              ⟨hsp_lt, by om, rfl, mrk1, mstk2, mclr1, mcl1, mcf1, idxs,
                                 hsi_p, hm_p', ?_⟩
                             refine minLitStkInv_step_top hstk hsi.mstk_len hsp_lt (pos + 1)
                               (by rw [hpos_add1, hpos_nat]) fun _ => ?_
@@ -1016,7 +1029,7 @@ theorem plain_min_lit_wp (Γ : Env)
                               hcore (hstk.bd sp.toNat hsp_idxs) hcov_sp hcov_sz hu_ne_v
                             have hu_lvl_len : ((lit >>> 1).setWidth 64).toNat <
                                 (minLitState s mrk1 mstk2 mclr1 mcl1 mcf1).lvl.length := by
-                              dsimp only [minLitState]; rw [hcore.lengths.lvl_len]; bv_omega
+                              dsimp only [minLitState]; rw [hcore.lengths.lvl_len]; om
                             ml_lets; rw [wp]
                             refine ⟨_, c0_load_arena_lvl
                               (s := minLitState s mrk1 mstk2 mclr1 mcl1 mcf1)
@@ -1025,7 +1038,7 @@ theorem plain_min_lit_wp (Γ : Env)
                             · c0_cond hlvl0
                               refine hL (maxSteps - (steps + 1).toNat)
                                 (sp, steps + 1, ()) _ hdec_n
-                                ⟨hsp_lt, by omega, rfl, mrk1, mstk2, mclr1, mcl1, mcf1, idxs,
+                                ⟨hsp_lt, by om, rfl, mrk1, mstk2, mclr1, mcl1, mcf1, idxs,
                                   hsi_p, hm_p', ?_⟩
                               refine minLitStkInv_step_top hstk hsi.mstk_len hsp_lt (pos + 1)
                                 (by rw [hpos_add1, hpos_nat]) fun _ => ?_
@@ -1038,7 +1051,7 @@ theorem plain_min_lit_wp (Γ : Env)
                                 have hlw : (lit >>> 1).toNat < s.lvl.length := by
                                   rw [hcore.lengths.lvl_len]; exact hu_bd_lt
                                 have hidx : lit.toNat / 2 % 2 ^ 64 = (lit >>> 1).toNat := by
-                                  rw [Nat.mod_eq_of_lt (by bv_omega : lit.toNat / 2 < 2 ^ 64),
+                                  rw [Nat.mod_eq_of_lt (by om : lit.toNat / 2 < 2 ^ 64),
                                     bv32_lshr_1]
                                 have hget : s.lvl[(lit >>> 1).toNat]? = some 0#32 := by
                                   have hget0 : s.lvl[lit.toNat / 2 % 2 ^ 64]? = some 0#32 := by
@@ -1048,7 +1061,7 @@ theorem plain_min_lit_wp (Γ : Env)
                                 rw [hget]; rfl
                             · have hu_mrk_len : ((lit >>> 1).setWidth 64).toNat <
                                   (minLitState s mrk1 mstk2 mclr1 mcl1 mcf1).mrk.length := by
-                                dsimp only [minLitState]; rw [hsi.mrk_len]; bv_omega
+                                dsimp only [minLitState]; rw [hsi.mrk_len]; om
                               ml_lets; rw [wp]
                               refine ⟨_, c0_load_arena_mrk
                                 (s := minLitState s mrk1 mstk2 mclr1 mcl1 mcf1)
@@ -1056,7 +1069,7 @@ theorem plain_min_lit_wp (Γ : Env)
                               let mu := mrk1[((lit >>> 1).setWidth 64).toNat]'hu_mrk_len
                               have hmu_eq : mu = mrk1[(lit >>> 1).toNat]?.getD 0#8 := by
                                 have hvw : ((lit >>> 1).setWidth 64).toNat = (lit >>> 1).toNat := by
-                                  bv_omega
+                                  om
                                 dsimp only [mu]
                                 rw [List.getElem?_eq_getElem (by rw [hsi.mrk_len]; exact hu_bd_lt),
                                   Option.getD_some]
@@ -1068,7 +1081,7 @@ theorem plain_min_lit_wp (Γ : Env)
                                   c0_cond hmu2; exact hmu2
                                 refine hL (maxSteps - (steps + 1).toNat)
                                   (sp, steps + 1, ()) _ hdec_n
-                                  ⟨hsp_lt, by omega, rfl, mrk1, mstk2, mclr1, mcl1, mcf1, idxs,
+                                  ⟨hsp_lt, by om, rfl, mrk1, mstk2, mclr1, mcl1, mcf1, idxs,
                                     hsi_p, hm_p', ?_⟩
                                 refine minLitStkInv_step_top hstk hsi.mstk_len hsp_lt
                                   (pos + 1) (by rw [hpos_add1, hpos_nat]) fun _ => ?_
@@ -1094,12 +1107,12 @@ theorem plain_min_lit_wp (Γ : Env)
                                     rw [bv32_lshr_1, hlit_eq, ← hl, ← hu_idx_eq']
                                   have hu_lt_idx0 : u_idx < idx0 := by
                                     have hle0 := dec_chain_le hstk.dec (Nat.zero_le sp.toNat)
-                                      (by rw [hstk.len]; omega) hsp_idxs
-                                    have hi0w : idxs[0]'(by rw [hstk.len]; omega) = idx0 := by
+                                      (by rw [hstk.len]; om) hsp_idxs
+                                    have hi0w : idxs[0]'(by rw [hstk.len]; om) = idx0 := by
                                       have he := hstk.idx0_eq
-                                      rw [List.getElem?_eq_getElem (by rw [hstk.len]; omega)] at he
+                                      rw [List.getElem?_eq_getElem (by rw [hstk.len]; om)] at he
                                       exact Option.some.inj he
-                                    omega
+                                    om
                                   have hno8_u : (mrk1[(lit >>> 1).toNat]?.getD 0#8 &&& 8#8) =
                                       0#8 := by
                                     have hml := hcore.trail_mono u_idx idx0
@@ -1118,7 +1131,7 @@ theorem plain_min_lit_wp (Γ : Env)
                                     exact bv8_zero_of_masks24 mu hdom hno8_u hmu_n2 hmu_n4
                                   have hu_rsns_len : ((lit >>> 1).setWidth 64).toNat <
                                       (minLitState s mrk1 mstk2 mclr1 mcl1 mcf1).rsns.length := by
-                                    dsimp only [minLitState]; rw [hcore.lengths.rsns_len]; bv_omega
+                                    dsimp only [minLitState]; rw [hcore.lengths.rsns_len]; om
                                   ml_lets; rw [wp]
                                   refine ⟨_, c0_load_arena_rsns
                                     (s := minLitState s mrk1 mstk2 mclr1 mcl1 mcf1)
@@ -1150,7 +1163,7 @@ theorem plain_min_lit_wp (Γ : Env)
                                         by_cases hksp : k = sp.toNat
                                         · subst hksp; exact hu_idx_lt
                                         · exact Nat.lt_trans hu_idx_lt
-                                            (dec_chain_lt hstk.dec (by omega) hk hsp_idxs))
+                                            (dec_chain_lt hstk.dec (by om) hk hsp_idxs))
                                       (fun w hw hne => by
                                         dsimp only [plainMinMarkState]
                                         rw [List.getElem?_set_ne (Ne.symm hne)])
@@ -1166,22 +1179,22 @@ theorem plain_min_lit_wp (Γ : Env)
                                       exact ⟨mrk1, mstk2, mclr1, mcl1, mcf1,
                                         hsi_p, hm_p', ⟨hsp_lt, idxs, hstk2_drop⟩⟩
                                     · c0_cond hdepth_ok
-                                      have hsp1_lt : sp.toNat + 1 < c.minDepth := by bv_omega
+                                      have hsp1_lt : sp.toNat + 1 < c.minDepth := by om
                                       have h1 : (1 : BitVec 64).toNat = 1 := rfl
                                       have hsp1_nat : (sp + 1).toNat = sp.toNat + 1 := by
-                                        rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
+                                        rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by om)]
                                       have hstk_ev1 :
                                           ((sp + 1) <<<
                                             ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64)
                                             ).toNat < mstk2.length := by
-                                        rw [bv64_shl1_toNat (x := sp + 1) (by omega), hmstk2_len]
-                                        omega
+                                        rw [bv64_shl1_toNat (x := sp + 1) (by om), hmstk2_len]
+                                        om
                                       have hstk_od1 : ((sp + 1) <<<
                                           ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64) +
                                           1).toNat < mstk2.length := by
-                                        rw [bv64_shl1_add1_toNat (x := sp + 1) (by omega),
+                                        rw [bv64_shl1_add1_toNat (x := sp + 1) (by om),
                                           hmstk2_len]
-                                        omega
+                                        om
                                       ml_lets; rw [wp]
                                       obtain ⟨hok_u, hm_u⟩ := c0_store_arena_min_stk
                                         (s := minLitState s mrk1 mstk2 mclr1 mcl1 mcf1)
@@ -1192,7 +1205,7 @@ theorem plain_min_lit_wp (Γ : Env)
                                       ml_lets; rw [wp]
                                       let mstk_mid := mstk2.set (2 * (sp.toNat + 1)) (lit >>> 1)
                                       have hm_u' := hm_u
-                                      rw [bv64_shl1_toNat (x := sp + 1) (by omega), hsp1_nat]
+                                      rw [bv64_shl1_toNat (x := sp + 1) (by om), hsp1_nat]
                                         at hm_u'
                                       have hmstk_mid_len : mstk_mid.length = 2 * c.minDepth := by
                                         simp [mstk_mid, hmstk2_len]
@@ -1212,12 +1225,12 @@ theorem plain_min_lit_wp (Γ : Env)
                                       have hmstk3_len : mstk3.length = 2 * c.minDepth := by
                                         simp [mstk3, hsi.mstk_len]
                                       have hm_z' := hm_z
-                                      rw [bv64_shl1_add1_toNat (x := sp + 1) (by omega),
+                                      rw [bv64_shl1_add1_toNat (x := sp + 1) (by om),
                                         hsp1_nat] at hm_z'
                                       have hrsn_u_ne : s.rsns[(lit >>> 1).toNat]?.getD
                                           0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
                                         have hvw : ((lit >>> 1).setWidth 64).toNat =
-                                            (lit >>> 1).toNat := by bv_omega
+                                            (lit >>> 1).toNat := by om
                                         have hrlu : ((lit >>> 1).setWidth 64).toNat <
                                             s.rsns.length := by
                                           rw [hcore.lengths.rsns_len, hvw]; exact hu_bd_lt
@@ -1236,7 +1249,7 @@ theorem plain_min_lit_wp (Γ : Env)
                                         ⟨hu_idx_lt, by rw [← hpos_nat]; exact hu_idx_eq⟩
                                       exact hL (maxSteps - (steps + 1).toNat)
                                         (sp + 1, steps + 1, ()) _ hdec_n
-                                        ⟨by bv_omega, by omega, rfl, mrk1, mstk3, mclr1,
+                                        ⟨by om, by om, rfl, mrk1, mstk3, mclr1,
                                           mcl1, mcf1, idxs ++ [u_idx],
                                           minLitStInv_with_mstk hsi hmstk3_len, hm_z',
                                           by rwa [hsp1_nat]⟩
@@ -1261,7 +1274,7 @@ theorem plain_min_lit_wp (Γ : Env)
                             have hwf := hcore.arena.refs_wf _ hif.1
                             rw [bv64_rsn_add3_pos]
                             have := hwf.2.2.1; have := hcore.lengths.arena_len_le
-                            dsimp only [minLitState]; have := hcore.lengths.arena_len_arr; omega
+                            dsimp only [minLitState]; have := hcore.lengths.arena_len_arr; om
                           ml_lets; rw [wp]
                           refine ⟨_, c0_load_arena_arena
                             (s := minLitState s mrk1 mstk2 mclr1 mcl1 mcf1)
@@ -1281,19 +1294,19 @@ theorem plain_min_lit_wp (Γ : Env)
                       · ml_lets; apply hB
                         c0_cond hsp0
                         have hsp0' : sp.toNat = 0 := congrArg BitVec.toNat hsp0
-                        have hi0_eq_w : idxs[0]'(by rw [hstk.len]; omega) = idx0 := by
+                        have hi0_eq_w : idxs[0]'(by rw [hstk.len]; om) = idx0 := by
                           have he := hstk.idx0_eq
-                          rw [List.getElem?_eq_getElem (by rw [hstk.len]; omega)] at he
+                          rw [List.getElem?_eq_getElem (by rw [hstk.len]; om)] at he
                           exact Option.some.inj he
                         simp only [hsp0', hi0_eq_w] at hcov_sp hrsn_eq
                         exact ⟨mrk1, mstk1, mclr1, mcl1, mcf1, hsi, hm',
                           ⟨idx0, hi0, hi0_eq, pos.toNat,
                             by rw [← hrsn_eq, ← hsz_eq]; exact hpos_ge', hcov_sp⟩⟩
                       · c0_cond hsp_pos
-                        have hsp_gt0 : 0 < sp.toNat := by bv_omega
+                        have hsp_gt0 : 0 < sp.toNat := by om
                         ml_lets; apply wp_call_of_spec; apply hMm
                         have hz_v : mrk1[v.toNat]?.getD 0#8 = 0#8 := by
-                          rw [hv_nat]; exact (hstk.slot sp.toNat hsp_idxs).2 (by omega)
+                          rw [hv_nat]; exact (hstk.slot sp.toNat hsp_idxs).2 (by om)
                         refine plainMinMarkSpec_zero_inv hcore hsi.mrk_len hsi.mstk_len hsi.mclr_len
                           hsi.mcl_le hm' hv_lt hz_v ((2 : BitVec 32).setWidth 8) fun m4 hm4 => ?_
                         ml_lets
@@ -1323,15 +1336,15 @@ theorem plain_min_lit_wp (Γ : Env)
                           (fun k hk => by
                             have hne : (s.trl[idxs[k]]?.getD 0#32).toNat / 2 ≠ v.toNat := by
                               rw [hv_nat]
-                              exact minLitStkInv_var_ne hcore hstk (by rw [hstk.len]; omega)
-                                hsp_idxs (by omega)
+                              exact minLitStkInv_var_ne hcore hstk (by rw [hstk.len]; om)
+                                hsp_idxs (by om)
                             dsimp only [st4, plainMinMarkState]
                             rw [List.getElem?_set_ne (Ne.symm hne)])
                         have hsp_m1 : (sp - 1).toNat = sp.toNat - 1 := by
                           have h1 : (1 : BitVec 64).toNat = 1 := rfl
-                          rw [BitVec.toNat_sub]; bv_omega
+                          rw [BitVec.toNat_sub]; om
                         exact hL (maxSteps - (steps + 1).toNat) (sp - 1, steps + 1, ()) m4 hdec_n
-                          ⟨by bv_omega, by omega, rfl, st4.mrk, mstk1, st4.min_clr,
+                          ⟨by om, by om, rfl, st4.mrk, mstk1, st4.min_clr,
                             st4.min_clr_len, st4.min_clr_full, idxs.take sp.toNat,
                             hsi4, hm4, by rwa [hsp_m1]⟩
                   · rintro Jsz hJsz; ml_lets
@@ -1359,12 +1372,12 @@ theorem plain_min_lit_wp (Γ : Env)
                         rw [h3] at har1
                         have := hwf.2.2.1; have := hwf.2.2.2.1; have := hwf.2.1
                         have := hcore.lengths.arena_len_le; have := c.harena
-                        unfold dimacsBound at *; have := rsn.isLt; bv_omega
+                        unfold dimacsBound at *; have := rsn.isLt; om
                       · have har2 : (rsn.setWidth 64 + BitVec.signExtend 64 (2 : BitVec 32)).toNat <
                             (minLitState s mrk1 mstk1 mclr1 mcl1 mcf1).arena.length := by
                           rw [bv64_rsn_add2]
                           have := hwf.2.2.1; have := hcore.lengths.arena_len_le
-                          dsimp only [minLitState]; have := hcore.lengths.arena_len_arr; omega
+                          dsimp only [minLitState]; have := hcore.lengths.arena_len_arr; om
                         ml_lets; rw [wp]
                         refine ⟨_, c0_load_arena_arena
                           (s := minLitState s mrk1 mstk1 mclr1 mcl1 mcf1)
@@ -1385,7 +1398,7 @@ theorem plain_min_lit_wp (Γ : Env)
                           rw [BitVec.ult, decide_eq_true_eq] at hsz3
                           have h3 : (3 : BitVec 32).toNat = 3 := rfl
                           rw [h3, hsz_e] at hsz3
-                          have := hwf.2.1; omega
+                          have := hwf.2.1; om
                         · ml_lets; rw [wp]; refine ⟨_, load_arena_len hm', ?_⟩
                           ml_lets; ml_jnz; refine ⟨fun har_oob => ?_, fun _ => ?_⟩
                           · exfalso
@@ -1394,7 +1407,7 @@ theorem plain_min_lit_wp (Γ : Env)
                             have := hwf.2.2.1; have := hwf.2.2.2.1
                             have := hcore.lengths.arena_len_le; have := c.harena
                             unfold dimacsBound at *; have := rsn.isLt; have := sz.isLt
-                            c0_cond har_oob; rw [hsz_e] at har_oob; bv_omega
+                            c0_cond har_oob; rw [hsz_e] at har_oob; om
                           · ml_lets; apply hJsz
                             have har2' : rsn.toNat + 2 < s.arena.length := by
                               rw [← bv64_rsn_add2]; exact har2
@@ -1402,7 +1415,7 @@ theorem plain_min_lit_wp (Γ : Env)
                             · simp only [eq_false hbin_f, ↓reduceIte, Arg.val_var]
                               exact hsz_e
                             · simp only [Arg.val_var]
-                              rw [hsz_e]; have := hwf.2.1; omega
+                              rw [hsz_e]; have := hwf.2.1; om
             · ml_lets; apply hB
               exact ⟨mrk1, mstk1, mclr1, mcl1, mcf1, hsi, hm',
                 ⟨hsp_lt, idxs, minLitStkInv_drop_cov hstk⟩⟩
@@ -1415,19 +1428,19 @@ theorem plain_min_lit_wp (Γ : Env)
             have hstk0 : MinLitStkInv c s mstk0 s.mrk 0 idx0 [idx0] true := by
               refine ⟨rfl, rfl, fun k hk => ?_, fun k hk => by simp at hk, fun k hk => ?_,
                 fun _ k hk => ?_⟩
-              · have hk0 : k = 0 := by simp at hk; omega
+              · have hk0 : k = 0 := by simp at hk; om
                 subst k; exact hi0
-              · have hk0 : k = 0 := by simp at hk; omega
+              · have hk0 : k = 0 := by simp at hk; om
                 subst k
                 rw [List.getElem?_set_ne (by decide), List.getElem?_set_self (by
-                  unfold PlainCfg.minDepth at *; omega), Option.getD_some]
-                refine ⟨?_, fun h1 => by omega⟩
+                  unfold PlainCfg.minDepth at *; om), Option.getD_some]
+                refine ⟨?_, fun h1 => by om⟩
                 have hl := litVar_litNeg root_lit.toNat; unfold litVar litNeg at hl
                 simp only [List.getElem_cons_zero]
                 rw [hi0_eq, hl, bv32_lshr_1]
-              · have hk0 : k = 0 := by simp at hk; omega
+              · have hk0 : k = 0 := by simp at hk; om
                 subst k
-                rw [List.getElem?_set_self (by simp; unfold PlainCfg.minDepth at *; omega),
+                rw [List.getElem?_set_self (by simp; unfold PlainCfg.minDepth at *; om),
                   Option.getD_some]
                 refine ⟨fun hk1 => by simp at hk1, ?_⟩
                 simp only [List.length_singleton, ↓reduceIte, BitVec.toNat_ofNat]

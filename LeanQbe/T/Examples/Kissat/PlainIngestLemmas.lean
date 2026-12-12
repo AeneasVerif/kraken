@@ -4,6 +4,7 @@ public import LeanQbe.T.Examples.Kissat.PlainIngestLemmas2
 import LeanQbe.T.Examples.Kissat.PlainStepTactics
 meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Examples.Kissat.PlainStepTactics
+meta import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
 
 /-!
 # Soundness Proofs for Kissat `D-Plain` Assign, Backtrack & Parse (`Stage 3`, Part 3)
@@ -16,8 +17,6 @@ Proves parametric `Func.wp` specifications for:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Plain
 
 open Std Std.Sat Std.ExtHashMap LeanQbe.T.C0Step
@@ -26,144 +25,68 @@ open Kraken.Bedrock2.Test
 
 open scoped PlainIngestTactics open PlainIngestTactics
 
-local elab "pi_unmdata" : tactic => Lean.Elab.Tactic.liftMetaTactic1 fun g => do
-  let ty ← Lean.instantiateMVars (← g.getType)
-  if ty.isMData then return some (← g.replaceTargetDefEq ty.consumeMData) else return some g
+local syntax (name := tacOm) "om" : tactic
+@[local tactic tacOm]
+private meta def elabOm : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunOmega
 
-local elab "pi_head_steps" : tactic => do
-  let isBranchHead (ty : Lean.Expr) : Bool :=
-    let ty := ty.consumeMData.headBeta
-    if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-      let e := (ty.getArg! 4).consumeMData.headBeta
-      e.isAppOf ``LeanQbe.T.Expr.jnz || e.isAppOf ``LeanQbe.T.Expr.group
-    else false
-  let unwrapMData (g : Lean.MVarId) : Lean.MetaM Lean.MVarId := do
-    let ty0 ← Lean.instantiateMVars (← g.getType)
-    let g ← if ty0.isMData then g.replaceTargetDefEq ty0.consumeMData else pure g
-    let ty := (← Lean.instantiateMVars (← g.getType)).headBeta
-    if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-      let e := ty.getArg! 4
-      if e.isMData then
-        return ← g.replaceTargetDefEq
-          (Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 e.consumeMData))
-    return g
-  for _ in [:450] do
-    let gs ← Lean.Elab.Tactic.getUnsolvedGoals
-    let some g := gs.head? | break
-    let g ← unwrapMData g
-    if isBranchHead (← Lean.instantiateMVars (← g.getType)) then
-      Lean.Elab.Tactic.setGoals (g :: gs.tail!); break
-    Lean.Elab.Tactic.setGoals [g]
-    let s ← Lean.Elab.Tactic.saveState
-    let ok ← try stepOnce catch _ => s.restore; pure false
-    Lean.Elab.Tactic.setGoals ((← Lean.Elab.Tactic.getUnsolvedGoals) ++ gs.tail!)
-    if !ok then break
+local syntax (name := tacPLets) "p_lets" : tactic
+@[local tactic tacPLets]
+private meta def elabPLets : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunPureLets
 
-local macro "pi_steps" : tactic => `(tactic| (
-  all_goals try pi_unmdata; c0_steps
-  repeat (any_goals pi_clean; all_goals try pi_unmdata; c0_steps)))
+local syntax (name := tacPiShallowLets) "pi_shallow_lets" : tactic
+@[local tactic tacPiShallowLets]
+private meta def elabPiSL : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunPureLets
 
-private meta def piShallowRun (stopOnMem : Bool) : Lean.Elab.Tactic.TacticM Unit := do
-  let isStopHead (ty : Lean.Expr) : Bool :=
-    let ty := ty.consumeMData.headBeta
-    if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-      let e := (ty.getArg! 4).consumeMData.headBeta
-      e.isAppOf ``LeanQbe.T.Expr.jnz || e.isAppOf ``LeanQbe.T.Expr.group ||
-        (stopOnMem && (e.isAppOf ``LeanQbe.T.Expr.store || e.isAppOf ``LeanQbe.T.Expr.load))
-    else false
-  let unwrapMData (g : Lean.MVarId) : Lean.MetaM Lean.MVarId := do
-    let ty0 ← Lean.instantiateMVars (← g.getType)
-    let g ← if ty0.isMData then g.replaceTargetDefEq ty0.consumeMData else pure g
-    let ty := (← Lean.instantiateMVars (← g.getType)).headBeta
-    if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-      let e := (ty.getArg! 4).consumeMData.headBeta
-      return ← g.replaceTargetDefEq (Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 e))
-    return g
-  for _ in [:450] do
-    let gs ← Lean.Elab.Tactic.getUnsolvedGoals
-    let some g := gs.head? | break
-    let (nextGs, cont) ← g.withContext do
-      let g ← unwrapMData g
-      let ty ← Lean.instantiateMVars (← g.getType)
-      if isStopHead ty then
-        return (g :: gs.tail!, false)
-      if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-        let e := ty.getArg! 4
-        if e.isAppOf ``LeanQbe.T.Blocks.get then
-          let e' ← Lean.Meta.whnf e
-          if e' != e then
-            let g' ← g.replaceTargetDefEq
-              (Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 e'))
-            return (g' :: gs.tail!, true)
-        let kOpt? : Option (Lean.Expr × (Lean.Expr → Lean.Expr)) :=
-          if e.isAppOf ``LeanQbe.T.Expr.let_ && e.getAppNumArgs == 6 then
-            some (e.getArg! 5, fun k' => Lean.mkAppN e.getAppFn (e.getAppArgs.set! 5 k'))
-          else if !stopOnMem && e.isAppOf ``LeanQbe.T.Expr.load && e.getAppNumArgs == 6 then
-            some (e.getArg! 5, fun k' => Lean.mkAppN e.getAppFn (e.getAppArgs.set! 5 k'))
-          else if !stopOnMem && e.isAppOf ``LeanQbe.T.Expr.store && e.getAppNumArgs == 7 then
-            some (e.getArg! 6, fun k' => Lean.mkAppN e.getAppFn (e.getAppArgs.set! 6 k'))
-          else none
-        if let some (k, mkE) := kOpt? then
-          let s ← Lean.Elab.Tactic.saveState
-          let kTy ← Lean.Meta.inferType k
-          let mTy ← Lean.Meta.withLocalDeclD `kTmp kTy fun kVar => do
-            let eqTy ← Lean.Meta.mkEq kVar k
-            Lean.Meta.withLocalDeclD `hkTmp eqTy fun hkVar => do
-              let body := Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 (mkE kVar))
-              Lean.Meta.mkForallFVars #[kVar, hkVar] body
-          let gMasked ← Lean.Meta.mkFreshExprMVar mTy
-          g.assign (Lean.mkApp2 gMasked k (← Lean.Meta.mkEqRefl k))
-          let (kFvar, g1) ← gMasked.mvarId!.intro1P
-          let (hkFvar, g2) ← g1.intro1P
-          Lean.Elab.Tactic.setGoals [g2]
-          let ok ← try stepOnce catch _ => s.restore; pure false
-          if !ok then
-            s.restore
-            return (g :: gs.tail!, false)
-          let mut restGoals : List Lean.MVarId := []
-          for rg in (← Lean.Elab.Tactic.getUnsolvedGoals) do
-            let rg' ← rg.withContext do
-              let rg' ← try
-                let res ← rg.rewrite (← Lean.instantiateMVars (← rg.getType))
-                  (Lean.mkFVar hkFvar)
-                rg.replaceTargetEq res.eNew res.eqProof
-              catch _ => pure rg
-              let rg' ← rg'.tryClear hkFvar
-              let rg' ← rg'.tryClear kFvar
-              unwrapMData rg'
-            restGoals := restGoals ++ [rg']
-          return (restGoals ++ gs.tail!, true)
-      let s ← Lean.Elab.Tactic.saveState
-      Lean.Elab.Tactic.setGoals [g]
-      let ok ← try stepOnce catch _ => s.restore; pure false
-      if !ok then return (g :: gs.tail!, false)
-      return ((← Lean.Elab.Tactic.getUnsolvedGoals) ++ gs.tail!, true)
-    Lean.Elab.Tactic.setGoals nextGs
-    if !cont then break
+local syntax (name := tacPiShallowSteps) "pi_shallow_steps" : tactic
+@[local tactic tacPiShallowSteps]
+private meta def elabPiSS : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunShallowSteps
 
-local elab "pi_shallow_steps" : tactic => piShallowRun false
-local elab "pi_shallow_lets" : tactic => piShallowRun true
+local syntax (name := tacPiHeadSteps) "pi_head_steps" : tactic
+@[local tactic tacPiHeadSteps]
+private meta def elabPiHS : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunShallowSteps
+
+local syntax (name := tacPiUnmdata) "pi_unmdata" : tactic
+@[local tactic tacPiUnmdata]
+private meta def elabPiUnm : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phNormAll
+
+local syntax (name := tacPiSteps) "pi_steps" : tactic
+@[local tactic tacPiSteps]
+private meta def elabPiSteps : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunStepsSoft
+
+@[local tactic LeanQbe.T.C0Step.tacticC0_bound]
+private meta def elabBound : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunBound
+
+@[local tactic LeanQbe.T.C0Step.tacticC0_steps]
+private meta def elabSteps : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunSteps
+
+local syntax (name := tacC0Call) (priority := high) "c0_call" term : tactic
+@[local tactic tacC0Call]
+private meta def elabCall : Lean.Elab.Tactic.Tactic
+  | `(tactic| c0_call $h:term) => PlainHeurTactics.phRunCall h
+  | _ => Lean.Elab.throwUnsupportedSyntax
 
 private theorem bv64_sub1_toNat {x : BitVec 64} (hx : x ≠ 0#64) :
-    (x - 1#64).toNat = x.toNat - 1 := by bv_omega
+    (x - 1#64).toNat = x.toNat - 1 := by om
 
 /-! ## 1. `plain_assign` -/
 
-private def asgSt0 (s : PlainState) (lit : BitVec 32) : PlainState :=
+private noncomputable def asgSt0 (s : PlainState) (lit : BitVec 32) : PlainState :=
   { s with vals := (s.vals.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8 }
 
-private def asgSt1 (s : PlainState) (lit : BitVec 32) (ph' : List (BitVec 8)) : PlainState :=
+private noncomputable def asgSt1 (s : PlainState) (lit : BitVec 32) (ph' : List (BitVec 8)) :
+    PlainState :=
   { s with
     vals := (s.vals.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8,
     heur := { s.heur with phases := ph' } }
 
-private def asgSt2 (s : PlainState) (lit : BitVec 32) (ph' : List (BitVec 8)) : PlainState :=
+private noncomputable def asgSt2 (s : PlainState) (lit : BitVec 32) (ph' : List (BitVec 8)) :
+    PlainState :=
   { s with
     vals := (s.vals.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8,
     lvl := s.lvl.set (lit.toNat / 2) (BitVec.ofNat 32 s.cur_level),
     heur := { s.heur with phases := ph' } }
 
-private def asgSt3 (s : PlainState) (lit rsn' : BitVec 32) (unfl' : BitVec 64)
+private noncomputable def asgSt3 (s : PlainState) (lit rsn' : BitVec 32) (unfl' : BitVec 64)
     (ph' : List (BitVec 8)) : PlainState :=
   { s with
     vals := (s.vals.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8,
@@ -171,7 +94,7 @@ private def asgSt3 (s : PlainState) (lit rsn' : BitVec 32) (unfl' : BitVec 64)
     rsns := s.rsns.set (lit.toNat / 2) rsn', unflushed := unfl',
     heur := { s.heur with phases := ph' } }
 
-private def asgFin (s : PlainState) (lit rsn' : BitVec 32) (unfl' : BitVec 64)
+private noncomputable def asgFin (s : PlainState) (lit rsn' : BitVec 32) (unfl' : BitVec 64)
     (ph' : List (BitVec 8)) : PlainState :=
   { s with
     vals := (s.vals.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8,
@@ -225,32 +148,32 @@ private theorem assign_tail_wp {Γ : Env} {c : PlainCfg} {s : PlainState} {lit r
   have hmFin : (PlainMem c (asgFin s lit rsn' unfl' ph') ⋆ R) _ := hm
   exact hFin _ hmFin
 
-theorem plain_assign_wp (Γ : Env) :
+public theorem plain_assign_wp (Γ : Env) :
     ∀ a m Q X, plainAssignSpec a m Q X → Func.wp Γ plain_assign_body a m Q X := by
   rintro ⟨h, lit, rsn, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hcl32, hm, hQ⟩
   have hmv := c.hmv; unfold dimacsBound at hmv
   have ⟨hvl, _, hll, hrsl, htrl, htpl, _, _, _, _, _, _, _, _, htel, _, _, _, hh⟩ := hlen
   have hphl := hh.phases_len
-  have hte64 : s.trail_end < 2 ^ 64 := by omega
-  have hte1_64 : s.trail_end + 1 < 2 ^ 64 := by omega
+  have hte64 : s.trail_end < 2 ^ 64 := by om
+  have hte1_64 : s.trail_end + 1 < 2 ^ 64 := by om
   unfold Func.wp plain_assign_body; pi_head_steps
   refine wp_jnz_of (fun hge => ?_) (fun hlt => ?_)
   · pi_head_steps
     have h1 : c.mv ≤ lit.toNat / 2 := by
-      clear hm hQ; simp only [Arg.val_var, bv_c0] at hge; omega
+      clear hm hQ; simp only [Arg.val_var, bv_c0] at hge; om
     simp only [show c.mv ≤ lit.toNat / 2 ∨ c.mv ≤ s.trail_end from Or.inl h1, ite_true] at hQ
     exact hQ
   · have hvar : lit.toNat / 2 < c.mv := by
-      clear hm hQ; simp only [Arg.val_var, bv_c0] at hlt; omega
+      clear hm hQ; simp only [Arg.val_var, bv_c0] at hlt; om
     pi_head_steps; refine wp_jnz_of (fun hte_ge => ?_) (fun hte_lt => ?_)
     · pi_head_steps
       have h2 : c.mv ≤ s.trail_end := by
-        clear hm hQ; simp only [Arg.val_var, bv_c0, Nat.reducePow] at hte_ge; omega
+        clear hm hQ; simp only [Arg.val_var, bv_c0, Nat.reducePow] at hte_ge; om
       simp only [show c.mv ≤ lit.toNat / 2 ∨ c.mv ≤ s.trail_end from Or.inr h2, ite_true] at hQ
       exact hQ
     · have hte : s.trail_end < c.mv := by
-        clear hm hQ; simp only [Arg.val_var, bv_c0, Nat.reducePow] at hte_lt; omega
-      simp only [show ¬ (c.mv ≤ lit.toNat / 2 ∨ c.mv ≤ s.trail_end) by omega, ite_false] at hQ
+        clear hm hQ; simp only [Arg.val_var, bv_c0, Nat.reducePow] at hte_lt; om
+      simp only [show ¬ (c.mv ≤ lit.toNat / 2 ∨ c.mv ≤ s.trail_end) by om, ite_false] at hQ
       have hFin : ∀ ph' rsn' unfl' m', ph'.length = c.mv →
           (s.cur_level = 0 → rsn' = 0xFFFFFFFF#32 ∧ unfl' = s.unflushed + 1#64) →
           (s.cur_level ≠ 0 → rsn' = rsn ∧ unfl' = s.unflushed) →
@@ -260,8 +183,8 @@ theorem plain_assign_wp (Γ : Env) :
           { hlen with
             vals_len := by simp [asgFin, hvl], lvl_len := by simp [asgFin, hll],
             rsns_len := by simp [asgFin, hrsl], trl_len := by simp [asgFin, htrl],
-            trail_pos_len := by simp [asgFin, htpl], trail_end_le := by simp [asgFin]; omega,
-            propagated_le := by simp [asgFin]; have := hlen.propagated_le; omega,
+            trail_pos_len := by simp [asgFin, htpl], trail_end_le := by simp [asgFin]; om,
+            propagated_le := by simp [asgFin]; have := hlen.propagated_le; om,
             heur_ok := { hh with phases_len := hph' } }
         by_cases hc0 : s.cur_level = 0
         · obtain ⟨rfl, rfl⟩ := hcl0 hc0
@@ -297,7 +220,7 @@ theorem plain_assign_wp (Γ : Env) :
           pi_head_steps; refine wp_jnz_of (fun hc0 => ?_) (fun hcn => ?_)
           · rw [hcl_2] at hc0; dsimp only [Arg.val_var] at hc0; rw [beq_iff_eq] at hc0
             pi_head_steps
-            have hs0 : s.cur_level = 0 := (bv_eq_zero_iff (by omega)).mp hc0
+            have hs0 : s.cur_level = 0 := (bv_eq_zero_iff (by om)).mp hc0
             simp only [bv_c0_zext32_64, bv32_lshr1] at hm
             have hm3 : (PlainMem c (asgSt3 s lit 0xFFFFFFFF#32 (s.unflushed + 1#64) ph') ⋆ R) _ :=
               hm
@@ -355,16 +278,16 @@ private theorem btPrefixInv_step {c : PlainCfg} {F0 : CNF Nat} {s st : PlainStat
         lvl := st.lvl.set (lit.toNat / 2) 0#32,
         rsns := st.rsns.set (lit.toNat / 2) 0xFFFFFFFF#32, heur := heur' } := by
   intro lit; have hte_le := hbt.te_le; have hlen := hbt.len_ok
-  have hlt1 : lit.toNat < 2 * c.mv := hcore.trail_lits_lt (te - 1) (by omega)
+  have hlt1 : lit.toNat < 2 * c.mv := hcore.trail_lits_lt (te - 1) (by om)
   have hlt2 : lit.toNat ^^^ 1 < 2 * c.mv := litNeg_lt_two_mul hlt1
   have hnovar : ∀ i < te - 1, (s.trl[i]?.getD 0#32).toNat / 2 ≠ lit.toNat / 2 := fun i hi hv =>
-    by have := hcore.trail_vars_nodup i (te - 1) (by omega) (by omega) hv; omega
+    by have := hcore.trail_vars_nodup i (te - 1) (by om) (by om) hv; om
   have hvals_ne : ∀ i < te - 1, (s.trl[i]?.getD 0#32).toNat ≠ lit.toNat ∧
       (s.trl[i]?.getD 0#32).toNat ≠ lit.toNat ^^^ 1 ∧
       ((s.trl[i]?.getD 0#32).toNat ^^^ 1) ≠ lit.toNat ∧
       ((s.trl[i]?.getD 0#32).toNat ^^^ 1) ≠ lit.toNat ^^^ 1 := fun i hi => by
     have hnv := hnovar i hi; have hx := litVar_litNeg (s.trl[i]?.getD 0#32).toNat
-    have hy := litVar_litNeg lit.toNat; unfold litVar litNeg at hx hy; omega
+    have hy := litVar_litNeg lit.toNat; unfold litVar litNeg at hx hy; om
   let st' : PlainState := { st with
     vals := (st.vals.set lit.toNat 0#8).set (lit.toNat ^^^ 1) 0#8,
     lvl := st.lvl.set (lit.toNat / 2) 0#32, rsns := st.rsns.set (lit.toNat / 2) 0xFFFFFFFF#32,
@@ -378,7 +301,7 @@ private theorem btPrefixInv_step {c : PlainCfg} {F0 : CNF Nat} {s st : PlainStat
       · subst h1; simp [st', h2, List.getElem?_set_ne (Ne.symm h2),
           List.getElem?_set_self (by rw [hlen.vals_len]; exact hlt1)]
       · simp [st', h1, h2, List.getElem?_set_ne (Ne.symm h2), List.getElem?_set_ne (Ne.symm h1)]
-  refine ⟨by omega, congrArg (fun x : PlainState =>
+  refine ⟨by om, congrArg (fun x : PlainState =>
       { x with vals := st'.vals, lvl := st'.lvl, rsns := st'.rsns, heur := heur' }) hbt.agree,
     { hlen with
       vals_len := by simp [hlen.vals_len], lvl_len := by simp [hlen.lvl_len],
@@ -392,8 +315,8 @@ private theorem btPrefixInv_step {c : PlainCfg} {F0 : CNF Nat} {s st : PlainStat
           first | exact (hvals_ne i hi).1 hie | exact (hvals_ne i hi).2.1 hie⟩
     · next hne =>
       rw [hbt.vals_true l hl]; refine ⟨fun ⟨i, hi, hie⟩ =>
-        ⟨i, Nat.lt_of_not_ge fun h => hne (Or.inl ?_), hie⟩, fun ⟨i, hi, hie⟩ => ⟨i, by omega, hie⟩⟩
-      rw [show i = te - 1 from by omega] at hie; exact hie.symm
+        ⟨i, Nat.lt_of_not_ge fun h => hne (Or.inl ?_), hie⟩, fun ⟨i, hi, hie⟩ => ⟨i, by om, hie⟩⟩
+      rw [show i = te - 1 from by om] at hie; exact hie.symm
   · intro l hl; rw [hget_vals l hl]; split
     · next heq => refine ⟨fun h => by simp at h, fun ⟨i, hi, hie⟩ => False.elim <| by
         have hx : ((s.trl[i]?.getD 0#32).toNat ^^^ 1) = l := by rw [hie]; exact litNeg_litNeg l
@@ -401,16 +324,16 @@ private theorem btPrefixInv_step {c : PlainCfg} {F0 : CNF Nat} {s st : PlainStat
           first | exact (hvals_ne i hi).2.2.1 hx | exact (hvals_ne i hi).2.2.2 hx⟩
     · next hne =>
       rw [hbt.vals_false l hl]; refine ⟨fun ⟨i, hi, hie⟩ =>
-        ⟨i, Nat.lt_of_not_ge fun h => hne (Or.inr ?_), hie⟩, fun ⟨i, hi, hie⟩ => ⟨i, by omega, hie⟩⟩
-      rw [show i = te - 1 from by omega] at hie
+        ⟨i, Nat.lt_of_not_ge fun h => hne (Or.inr ?_), hie⟩, fun ⟨i, hi, hie⟩ => ⟨i, by om, hie⟩⟩
+      rw [show i = te - 1 from by om] at hie
       exact (litNeg_litNeg l).symm.trans (congrArg (· ^^^ 1) hie.symm)
   · intro i hi; dsimp [st']; rw [List.getElem?_set_ne (hnovar i hi).symm]
-    exact hbt.lvl_eq i (by omega)
+    exact hbt.lvl_eq i (by om)
   · intro i hi; dsimp [st']; rw [List.getElem?_set_ne (hnovar i hi).symm]
-    exact hbt.rsns_eq i (by omega)
+    exact hbt.rsns_eq i (by om)
   · intro i hi1 hi2; by_cases hie : i = te - 1
-    · subst hie; have heq := hbt.lvl_eq (te - 1) (by omega); rwa [← congrArg (·.getD 0#32) heq]
-    · exact hbt.popped_gt i (by omega) hi2
+    · subst hie; have heq := hbt.lvl_eq (te - 1) (by om); rwa [← congrArg (·.getD 0#32) heq]
+    · exact hbt.popped_gt i (by om) hi2
 
 private theorem bt_cur_level_le {c : PlainCfg} {F0 : CNF Nat} {s s' : PlainState}
     {target_lvl te : Nat} (hcore : PlainCoreInv c F0 s) (hte_le : te ≤ s.trail_end)
@@ -425,17 +348,17 @@ private theorem bt_cur_level_le {c : PlainCfg} {F0 : CNF Nat} {s s' : PlainState
         ∃ i < te, (s'.lvl[(s'.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = L ∧
           L - 1 ≤ i := by
       intro L h1 h2; induction L with
-      | zero => omega
+      | zero => om
       | succ k ih =>
-        obtain ⟨i, hi, hie⟩ := hinhab (k + 1) (by omega) h2
+        obtain ⟨i, hi, hie⟩ := hinhab (k + 1) (by om) h2
         rcases Nat.eq_zero_or_pos k with rfl | hk
         · exact ⟨i, hi, hie, Nat.zero_le _⟩
-        · obtain ⟨j, hj, hje, hjk⟩ := ih hk (by omega)
+        · obtain ⟨j, hj, hje, hjk⟩ := ih hk (by om)
           have hij : j < i := Nat.lt_of_not_ge fun hle => by
             have hm := hcore.trail_mono i j hle (Nat.lt_of_lt_of_le hj hte_le)
-            rw [hlvl_s' i hi] at hie; rw [hlvl_s' j hj] at hje; omega
-          exact ⟨i, hi, hie, by omega⟩
-    obtain ⟨i, hi, _, hle⟩ := hchain target_lvl hpos (Nat.le_refl _); omega
+            rw [hlvl_s' i hi] at hie; rw [hlvl_s' j hj] at hje; om
+          exact ⟨i, hi, hie, by om⟩
+    obtain ⟨i, hi, _, hle⟩ := hchain target_lvl hpos (Nat.le_refl _); om
 
 private abbrev BtPost (c : PlainCfg) (s : PlainState) (target_lvl : BitVec 64)
     (R : Mem 64 → Prop) (Q : Post []) : Prop :=
@@ -497,7 +420,7 @@ private theorem backtrack_exit {c : PlainCfg} {s st : PlainState} {target_lvl : 
   obtain ⟨hbt, hex⟩ := hexit F0 hcore htl_cur
   have hkeep : ∀ i < s.trail_end,
       (s.lvl[(s.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ target_lvl.toNat → i < te :=
-    fun i hi _ => Nat.lt_of_not_ge fun hge => by have := hbt.popped_gt i hge hi; omega
+    fun i hi _ => Nat.lt_of_not_ge fun hge => by have := hbt.popped_gt i hge hi; om
   have hlvl_s' : ∀ i < te, s'.lvl[(s'.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32 =
       s.lvl[(s.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32 :=
     fun i hi => congrArg (·.getD 0#32) (hbt.lvl_eq i hi)
@@ -507,16 +430,16 @@ private theorem backtrack_exit {c : PlainCfg} {s st : PlainState} {target_lvl : 
   have hinhab : ∀ L, 1 ≤ L → L ≤ target_lvl.toNat →
       ∃ i < te, (s'.lvl[(s'.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = L := fun L h1 h2 =>
     let ⟨i, hi, hie⟩ := hcore.levels_inhabited L h1 (Nat.le_trans h2 htl_cur)
-    have hi' := hkeep i hi (by omega); ⟨i, hi', by rw [hlvl_s' i hi']; exact hie⟩
+    have hi' := hkeep i hi (by om); ⟨i, hi', by rw [hlvl_s' i hi']; exact hie⟩
   have hiff : ∀ i < s.trail_end,
       ((s.lvl[(s.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ target_lvl.toNat ↔
         i < te) := fun i hi =>
     ⟨hkeep i hi, fun hlt => by
       rcases hex with rfl | hex_le
       · cases hlt
-      · have hm := hcore.trail_mono i (te - 1) (Nat.le_sub_one_of_lt hlt) (by omega)
-        have heq := congrArg (·.getD 0#32) (hbt.lvl_eq (te - 1) (by omega))
-        rw [heq] at hex_le; exact by omega⟩
+      · have hm := hcore.trail_mono i (te - 1) (Nat.le_sub_one_of_lt hlt) (by om)
+        have heq := congrArg (·.getD 0#32) (hbt.lvl_eq (te - 1) (by om))
+        rw [heq] at hex_le; exact by om⟩
   have har_s' : ArenaClausesInv c F0 s' :=
     ⟨hcore.arena.len_ok, hcore.arena.refs_wf, hcore.arena.no_shrk, hcore.arena.lits_lt,
       hcore.arena.entails⟩
@@ -553,7 +476,7 @@ private theorem bt_lvl_at {c : PlainCfg} {s st : PlainState} (hlvl_len : st.lvl.
         (st.lvl[(st.trl[i]'hlt_s).toNat / 2]'hlt_v).toNat := by
   have hg : s.trl[i]?.getD 0#32 = st.trl[i]'hlt_s := by
     rw [List.getElem?_eq_getElem (by rwa [← htrl_s]), Option.getD_some]; simp only [htrl_s]
-  have hv : (st.trl[i]'hlt_s).toNat / 2 < st.lvl.length := by rw [hlvl_len, ← hg]; omega
+  have hv : (st.trl[i]'hlt_s).toNat / 2 < st.lvl.length := by rw [hlvl_len, ← hg]; om
   exact ⟨hv, by rw [hg, List.getElem?_eq_getElem hv, Option.getD_some]⟩
 
 private theorem backtrack_pop_step_wp {Γ : Env} {Q : Post []} {X : XPost} {c : PlainCfg}
@@ -694,7 +617,7 @@ private theorem backtrack_pop_step_wp {Γ : Env} {Q : Post []} {X : XPost} {c : 
         · pi_shallow_steps
           exact hJn2 () _ (hstep_b st1.heur _ hst1_len.heur_ok hrel hm1)
 
-theorem plain_backtrack_wp (Γ : Env)
+public theorem plain_backtrack_wp (Γ : Env)
     (hHeapPush : ∀ a m Q X, plainHeapPushSpec a m Q X →
       Γ "plain_heap_push" [i64, i32] [] a m Q X) :
     ∀ a m Q X, plainBacktrackSpec a m Q X → Func.wp Γ plain_backtrack_body a m Q X := by
@@ -717,8 +640,8 @@ theorem plain_backtrack_wp (Γ : Env)
     · rintro _ ⟨te_v, ⟨⟩⟩ ml ⟨st, hte_le, hst_len, hag, hrt, hexit, hml⟩
       have hs_pr : st.propagated = s.propagated := by rw [hag]
       have hpr64 : st.propagated < 2 ^ 64 := by
-        have := hst_len.propagated_le; have := hst_len.trail_end_le; omega
-      have hte64 : te_v.toNat < 2 ^ 64 := by omega
+        have := hst_len.propagated_le; have := hst_len.trail_end_le; om
+      have hte64 : te_v.toNat < 2 ^ 64 := by om
       pi_shallow_steps
       refine wp_join_group (ts := []) (fun () m' => ∃ prop',
           prop' = min s.propagated te_v.toNat ∧
@@ -726,15 +649,15 @@ theorem plain_backtrack_wp (Γ : Env)
       · rintro _ ⟨⟩ m' ⟨prop', rfl, hm'⟩
         pi_shallow_steps
         exact backtrack_exit (te := te_v.toNat) hs_tel hst_len hte_le hag rfl hrt
-          (fun i hi => htrl_lt i (by omega)) hexit hm hQ
+          (fun i hi => htrl_lt i (by om)) hexit hm hQ
       · intro Jp hJp; pi_shallow_steps
         refine wp_jnz_of (fun hgt => ?_) (fun hle => ?_)
         · have hte_lt_pr : te_v.toNat ≤ s.propagated := by
-            clear hm hQ; rw [← hs_pr]; simp only [Arg.val_var, bv_c0] at hgt; omega
+            clear hm hQ; rw [← hs_pr]; simp only [Arg.val_var, bv_c0] at hgt; om
           pi_shallow_steps
           exact hJp () _ ⟨te_v.toNat, (Nat.min_eq_right hte_lt_pr).symm, hm⟩
         · have hpr_le : s.propagated ≤ te_v.toNat := by
-            clear hm hQ; rw [← hs_pr]; simp only [Arg.val_var, bv_c0] at hle; omega
+            clear hm hQ; rw [← hs_pr]; simp only [Arg.val_var, bv_c0] at hle; om
           pi_shallow_steps
           exact hJp () _ ⟨s.propagated, (Nat.min_eq_left hpr_le).symm, by simpa [hs_pr] using hm⟩
     · intro B hB; pi_head_steps
@@ -748,33 +671,33 @@ theorem plain_backtrack_wp (Γ : Env)
       · intro L hL; pi_shallow_steps
         refine hL (BitVec.ofNat 64 s.trail_end, ()) m0 ⟨{ s with heur := heur0 }, ?_, ?_, rfl,
           hrt0, fun F0 hcore _ => ?_, hm0⟩
-        · dsimp only; rw [bv64_ofNat_toNat (by omega)]; exact Nat.le_refl _
+        · dsimp only; rw [bv64_ofNat_toNat (by om)]; exact Nat.le_refl _
         · exact { hlen with heur_ok := hhok0 }
-        · dsimp only; rw [bv64_ofNat_toNat (by omega)]
+        · dsimp only; rw [bv64_ofNat_toNat (by om)]
           exact ⟨Nat.le_refl _, rfl, { hlen with heur_ok := hhok0 }, hcore.vals_domain,
             hcore.vals_true_iff, hcore.vals_false_iff, fun _ _ => rfl, fun _ _ => rfl,
-            fun _ h1 h2 => by omega⟩
+            fun _ h1 h2 => by om⟩
       · intro L ⟨te_v, ⟨⟩⟩ ml ⟨st, hte_le, hst_len, hag, hrt, hbt_fn, hml⟩ hL
         dsimp only at hte_le hbt_fn hL
         have hte_mv : te_v.toNat ≤ c.mv := Nat.le_trans hte_le hs_tel
         have htrl_s : st.trl = s.trl := by rw [hag]
-        have hte64 : te_v.toNat < 2 ^ 64 := by omega
+        have hte64 : te_v.toNat < 2 ^ 64 := by om
         pi_shallow_steps
         refine wp_jnz_of (fun hc => ?_) (fun hnz => ?_)
         · have hp : 0 < te_v.toNat := by
-            clear hml hQ; simp only [Arg.val_var, bv_c0] at hc; omega
+            clear hml hQ; simp only [Arg.val_var, bv_c0] at hc; om
           have hsub : (te_v - 1#64).toNat = te_v.toNat - 1 :=
-            bv64_sub1_toNat fun h0 => by have := congrArg BitVec.toNat h0; simp at this; omega
+            bv64_sub1_toNat fun h0 => by have := congrArg BitVec.toNat h0; simp at this; om
           have ht_lt : (te_v - 1#64).toNat < st.trl.length := by
-            rw [htrl_s, hlen.trl_len, hsub]; omega
+            rw [htrl_s, hlen.trl_len, hsub]; om
           have hlit_get : st.trl[(te_v - 1#64).toNat]'ht_lt =
               s.trl[te_v.toNat - 1]?.getD 0#32 := by
-            rw [List.getElem?_eq_getElem (by rw [hlen.trl_len]; omega), Option.getD_some]
+            rw [List.getElem?_eq_getElem (by rw [hlen.trl_len]; om), Option.getD_some]
             simp only [htrl_s, hsub]
           have hlit_lt_nat : (st.trl[(te_v - 1#64).toNat]'ht_lt).toNat < 2 * c.mv := by
-            rw [hlit_get]; exact htrl_lt (te_v.toNat - 1) (by omega)
+            rw [hlit_get]; exact htrl_lt (te_v.toNat - 1) (by om)
           have ⟨hv_lt, hlvl_eq⟩ := bt_lvl_at hst_len.lvl_len htrl_s
-            (htrl_lt (te_v.toNat - 1) (by omega)) (hsub ▸ ht_lt)
+            (htrl_lt (te_v.toNat - 1) (by om)) (hsub ▸ ht_lt)
           have h1 : (BitVec.setWidth 64 (st.trl[(te_v - 1#64).toNat]'ht_lt)).toNat <
               st.vals.length := by rw [hst_len.vals_len, bv_c0_zext32_64]; exact hlit_lt_nat
           have h2 : (BitVec.setWidth 64 (st.trl[(te_v - 1#64).toNat]'ht_lt ^^^ 1#32)).toNat <
@@ -782,7 +705,7 @@ theorem plain_backtrack_wp (Γ : Env)
             rw [hst_len.vals_len, bv_c0_zext32_64, BitVec.toNat_xor,
               show (1#32 : BitVec 32).toNat = 1 from rfl]; exact litNeg_lt_two_mul hlit_lt_nat
           have h3 : (BitVec.setWidth 64 (st.trl[(te_v - 1#64).toNat]'ht_lt >>> 1)).toNat <
-              st.lvl.length := by rw [hst_len.lvl_len, bv_c0_zext32_64, bv32_lshr_1]; omega
+              st.lvl.length := by rw [hst_len.lvl_len, bv_c0_zext32_64, bv32_lshr_1]; om
           have h4 : (BitVec.setWidth 64 (st.trl[(te_v - 1#64).toNat]'ht_lt >>> 1)).toNat <
               st.rsns.length := by rw [hst_len.rsns_len, ← hst_len.lvl_len]; exact h3
           pi_shallow_steps
@@ -792,7 +715,7 @@ theorem plain_backtrack_wp (Γ : Env)
               rw [hlvl_eq]; clear hml hQ
               simp only [Arg.val_var, bv_c0, Nat.reducePow] at hle
               simp only [show (18446744073709551616 - 1 + te_v.toNat) % 18446744073709551616 =
-                te_v.toNat - 1 by omega] at hle
+                te_v.toNat - 1 by om] at hle
               exact hle
             pi_shallow_steps
             exact hB (te_v, ()) ml ⟨st, hte_le, hst_len, hag, hrt,
@@ -802,7 +725,7 @@ theorem plain_backtrack_wp (Γ : Env)
               rw [hlvl_eq]; clear hml hQ
               simp only [Arg.val_var, bv_c0, Nat.reducePow] at hgt
               simp only [show (18446744073709551616 - 1 + te_v.toNat) % 18446744073709551616 =
-                te_v.toNat - 1 by omega] at hgt
+                te_v.toNat - 1 by om] at hgt
               exact Nat.lt_of_not_le hgt
             let lit := s.trl[te_v.toNat - 1]?.getD 0#32
             let st1 : PlainState := { st with
@@ -819,8 +742,8 @@ theorem plain_backtrack_wp (Γ : Env)
                 hr'.rel_trigger = st.heur.rel_trigger →
                 (PlainMem c { st1 with heur := hr' } ⋆ R) m' → L (te_v - 1#64, ()) m' :=
               fun hr' m' hhok' hrt' hm' =>
-              hL (te_v - 1#64, ()) m' (by dsimp only; rw [hsub]; omega)
-                ⟨{ st1 with heur := hr' }, by dsimp only; rw [hsub]; omega,
+              hL (te_v - 1#64, ()) m' (by dsimp only; rw [hsub]; om)
+                ⟨{ st1 with heur := hr' }, by dsimp only; rw [hsub]; om,
                   { hst1_len with heur_ok := hhok' },
                   (by dsimp only [st1]; exact congrArg (fun x => { x with
                     vals := st1.vals, lvl := st1.lvl, rsns := st1.rsns, heur := hr' }) hag),
@@ -842,7 +765,7 @@ theorem plain_backtrack_wp (Γ : Env)
         · pi_shallow_steps
           exact hB (te_v, ()) ml ⟨st, hte_le, hst_len, hag, hrt,
             fun F0 hcore htl => ⟨hbt_fn F0 hcore htl, Or.inl (by
-              clear hml hQ; simp only [Arg.val_var, bv_c0] at hnz; omega)⟩, hml⟩
+              clear hml hQ; simp only [Arg.val_var, bv_c0] at hnz; om)⟩, hml⟩
   · intro J0 hJ0; pi_head_steps
     refine wp_jnz_of (fun _ => ?_) (fun _ => ?_)
     · pi_head_steps; refine wp_jnz_of (fun _ => ?_) (fun _ => ?_)
@@ -868,20 +791,20 @@ theorem plain_backtrack_wp (Γ : Env)
                 dsimp only at hkle; p_lets
                 refine wp_head_jnz_iff (b := decide (kv.toNat < c.mv)) (by
                   simp only [Arg.val_var]; rw [← bv_ofNat_toNat_eq kv,
-                    bv_ult_eq kv.isLt (by omega), bv64_ofNat_toNat kv.isLt]) ?_
+                    bv_ult_eq kv.isLt (by om), bv64_ofNat_toNat kv.isLt]) ?_
                 rw [decide_eq_true_eq, decide_eq_false_iff_not]
                 refine ⟨fun hklt => ?_, fun hkge => ?_⟩
                 · pi_shallow_lets
                   refine wp_load_of (c0_load_arena_vals
-                    (by rw [hlen.vals_len]; clear hml hQ; bv_omega) hml) ?_
+                    (by rw [hlen.vals_len]; clear hml hQ; om) hml) ?_
                   pi_shallow_lets
                   apply wp_store_sep
                   · refine c0_store_arena_phases_best _ (by simp [hpbl]; exact hklt) hml
                   intro m' hm'; pi_shallow_steps
                   have hk1 : (kv + 1#64).toNat = kv.toNat + 1 := by
-                    clear hml hm' hQ; simp only [bv_c0]; omega
-                  exact hLk (kv + 1#64, ()) m' (by dsimp only; rw [hk1]; omega)
-                    ⟨pb'.set kv.toNat _, by dsimp only; rw [hk1]; omega, by simp [hpbl], hm'⟩
+                    clear hml hm' hQ; simp only [bv_c0]; om
+                  exact hLk (kv + 1#64, ()) m' (by dsimp only; rw [hk1]; om)
+                    ⟨pb'.set kv.toNat _, by dsimp only; rw [hk1]; om, by simp [hpbl], hm'⟩
                 · pi_shallow_steps
                   let hr' : PlainHeur := { heur1 with
                     best_assigned := BitVec.ofNat 64 s.trail_end, phases_best := pb' }
@@ -902,20 +825,20 @@ theorem plain_backtrack_wp (Γ : Env)
               dsimp only at hkle; p_lets
               refine wp_head_jnz_iff (b := decide (kv.toNat < c.mv)) (by
                 simp only [Arg.val_var]; rw [← bv_ofNat_toNat_eq kv,
-                  bv_ult_eq kv.isLt (by omega), bv64_ofNat_toNat kv.isLt]) ?_
+                  bv_ult_eq kv.isLt (by om), bv64_ofNat_toNat kv.isLt]) ?_
               rw [decide_eq_true_eq, decide_eq_false_iff_not]
               refine ⟨fun hklt => ?_, fun hkge => ?_⟩
               · pi_shallow_lets
                 refine wp_load_of (c0_load_arena_vals
-                  (by rw [hlen.vals_len]; clear hml hQ; bv_omega) hml) ?_
+                  (by rw [hlen.vals_len]; clear hml hQ; om) hml) ?_
                 pi_shallow_lets
                 apply wp_store_sep
                 · refine c0_store_arena_phases_target _ (by simp [hptl]; exact hklt) hml
                 intro m' hm'; pi_shallow_steps
                 have hk1 : (kv + 1#64).toNat = kv.toNat + 1 := by
-                  clear hml hm' hQ; simp only [bv_c0]; omega
-                exact hLk (kv + 1#64, ()) m' (by dsimp only; rw [hk1]; omega)
-                  ⟨pt'.set kv.toNat _, by dsimp only; rw [hk1]; omega, by simp [hptl], hm'⟩
+                  clear hml hm' hQ; simp only [bv_c0]; om
+                exact hLk (kv + 1#64, ()) m' (by dsimp only; rw [hk1]; om)
+                  ⟨pt'.set kv.toNat _, by dsimp only; rw [hk1]; om, by simp [hptl], hm'⟩
               · pi_shallow_steps
                 let hr' : PlainHeur := { s.heur with
                   target_assigned := BitVec.ofNat 64 s.trail_end, phases_target := pt' }
@@ -974,8 +897,8 @@ private theorem parse_body_skip_step {c : PlainCfg} {s st st' : PlainState}
     (hdrop : cnfBytes.drop j = rest)
     (hst' : st' = { st with d_cur := cnf_ptr + BitVec.ofNat 64 j, d_val := 0#64 }) :
     ParseBodyInv c s cnf_ptr cnfBytes i0 (i + 1) j (accCnf.add cl) true oom st' := by
-  have hsub : c.nc - i = (c.nc - (i + 1)) + 1 := by omega
-  refine ⟨by omega, hj, by rw [hst'],
+  have hsub : c.nc - i = (c.nc - (i + 1)) + 1 := by om
+  refine ⟨by om, hj, by rw [hst'],
     by rw [hst']; exact { hp.len_ok with vals_len := hp.len_ok.vals_len },
     by rw [hst']; exact hp.cl0, by rw [hst']; exact hp.fuel_eq, by rw [hst']; exact hp.oom_eq,
     by rw [hst']; exact hp.prb_eq, by rw [hst']; exact hp.rt_eq,
@@ -1017,14 +940,14 @@ private theorem parse_body_ingest_step {c : PlainCfg} {s st st' : PlainState}
       st.vals[l]?.getD 0#8 = 0xFF#8 → r_in = 2#64) :
     ParseBodyInv c s cnf_ptr cnfBytes i0 (i + 1) j (accCnf.add cl)
       (decide (r_in = 2#64)) (decide (r_in = 3#64)) st' := by
-  have hsub : c.nc - i = (c.nc - (i + 1)) + 1 := by omega
+  have hsub : c.nc - i = (c.nc - (i + 1)) + 1 := by om
   have hpc_next : parseClauses c.mv (c.nc - (i + 1)) (accCnf.add cl) (cnfBytes.drop j) =
       parseDimacs cnfBytes := by
     rw [← hp.pc_eq, hsub]; dsimp only [parseClauses]
     rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = parseClause from rfl, hpc1, ← hdrop]
     rfl
   rcases hr_dom with rfl | rfl | rfl <;>
-    refine ⟨by omega, hj, hd', hlen', hcl', hfu'.trans hp.fuel_eq, hoom'.trans hp.oom_eq,
+    refine ⟨by om, hj, hd', hlen', hcl', hfu'.trans hp.fuel_eq, hoom'.trans hp.oom_eq,
       hprb'.trans hp.prb_eq, hrt'.trans hp.rt_eq,
       cnfVarsPos_add hp.vars_pos hcl_pos, hpc_next, ?_, ?_, ?_, ?_⟩
   · exact fun hc => by cases hc
@@ -1115,8 +1038,8 @@ private theorem parse_body_eof_ne {c : PlainCfg} {s st : PlainState}
       ⋆ R) m') (hQ : ParseBodyPost c s cnf_ptr cnfBytes i0 R Q) : Q (0#64, ()) m' := by
   have hj_lt : j < cnfBytes.length := by
     have hj_ne : j ≠ cnfBytes.length := fun heq =>
-      hne ((cursor_eq_iff (base := cnf_ptr) (by omega) (by omega)).mpr heq)
-    omega
+      hne ((cursor_eq_iff (base := cnf_ptr) (by om) (by om)).mpr heq)
+    om
   have hne_emp : (skipWsComments (cnfBytes.drop idx)).isEmpty = false := by
     rw [← hsw, List.drop_eq_getElem_cons hj_lt]; rfl
   exact hQ 0#64 { st with d_cur := cnf_ptr + BitVec.ofNat 64 j } m'
@@ -1145,7 +1068,7 @@ private theorem parse_body_eof_done {c : PlainCfg} {s st : PlainState}
       ⋆ R) m') (hQ : ParseBodyPost c s cnf_ptr cnfBytes i0 R Q)
     (hret : (unsat_v = true ∧ cnf_ptr = cnf_ptr) ∨ (unsat_v = false ∧ oom_v = false)) :
     Q (if unsat_v then 20#64 else 1#64, ()) m' := by
-  have hj_len : j = cnfBytes.length := (cursor_eq_iff (by omega) (by omega)).mp heq
+  have hj_len : j = cnfBytes.length := (cursor_eq_iff (by om) (by om)).mp heq
   have hemp : (skipWsComments (cnfBytes.drop idx)).isEmpty = true := by
     rw [← hsw, hj_len, List.drop_length]; rfl
   have hpc_eq := hp.pc_eq
@@ -1172,7 +1095,7 @@ private theorem parse_body_eof_done {c : PlainCfg} {s st : PlainState}
                      · rw [Nat.sub_self] at htr; cases htr
                      · cases ht) hm
 
-theorem plain_parse_body_wp (Γ : Env)
+public theorem plain_parse_body_wp (Γ : Env)
     (hSkip : ∀ a m Q X, plainSkipClSpec a m Q X → Γ "plain_skip_cl" [i64, i64] [.bool] a m Q X)
     (hIngest : ∀ a m Q X, plainIngestClSpec a m Q X →
       Γ "plain_ingest_cl" [i64, i64] [i64] a m Q X)
@@ -1196,59 +1119,56 @@ theorem plain_parse_body_wp (Γ : Env)
     pi_steps
     · have hilt : i < c.nc := by clear hm hml hQ; c0_bound
       have hunt : unsat_v = true := by assumption
-      subst hunt; have hsub_eq : c.nc - i = (c.nc - (i + 1)) + 1 := by omega
+      subst hunt; have hsub_eq : c.nc - i = (c.nc - (i + 1)) + 1 := by om
       have hinc : BitVec.ofNat 64 i + 1 = BitVec.ofNat 64 (i + 1) := by
-        apply BitVec.eq_of_toNat_eq; change (i % 2 ^ 64 + 1) % 2 ^ 64 = (i + 1) % 2 ^ 64; omega
+        apply BitVec.eq_of_toNat_eq; change (i % 2 ^ 64 + 1) % 2 ^ 64 = (i + 1) % 2 ^ 64; om
       c0_call hSkip
       refine ⟨cnf_ptr, BitVec.ofNat 64 c.nc, st.d_val, c.mv, cnfBytes, idx,
-        PlainRest c st ⋆ R, rfl, hfit, by omega, hidx,
+        PlainRest c st ⋆ R, rfl, hfit, by om, hidx,
         by rw [← hdcur_st]; exact plain_mem_to_dimacs hml, ?_⟩
       cases hpc1 : parseClause c.mv (cnfBytes.drop idx) with
       | none =>
         intro cur' val' m' hm'; pi_steps
-        · exact False.elim (Bool.false_ne_true (by assumption))
-        · exact hQ 0#64 { st with d_cur := cur', d_val := val' } m'
-            { hlen_st with vals_len := hlen_st.vals_len } (Or.inl rfl) hfu_st hoom_st hprb_st
-            hrt_st (fun h => by cases h) (fun h => by cases h)
-            (fun vals' te' hst => by cases (hp.sat_tr vals' te' hst).1)
-            (fun hut => by rcases (hp.uns_tr hut).2 with ⟨hf, _⟩ | ⟨_, _, hr⟩
-                           · cases hf
-                           · rw [hsub_eq] at hr; dsimp only [parseClauses] at hr
-                             rw [Dimacs.parseClauses.eq_2,
-                               show Dimacs.parseClause = parseClause from rfl, hpc1] at hr
-                             cases hr)
-            (plain_dimacs_to_mem hm')
+        exact hQ 0#64 { st with d_cur := cur', d_val := val' } m'
+          { hlen_st with vals_len := hlen_st.vals_len } (Or.inl rfl) hfu_st hoom_st hprb_st
+          hrt_st (fun h => by cases h) (fun h => by cases h)
+          (fun vals' te' hst => by cases (hp.sat_tr vals' te' hst).1)
+          (fun hut => by rcases (hp.uns_tr hut).2 with ⟨hf, _⟩ | ⟨_, _, hr⟩
+                         · cases hf
+                         · rw [hsub_eq] at hr; dsimp only [parseClauses] at hr
+                           rw [Dimacs.parseClauses.eq_2,
+                             show Dimacs.parseClause = parseClause from rfl, hpc1] at hr
+                           cases hr)
+          (plain_dimacs_to_mem hm')
       | some p =>
         rcases p with ⟨cl, rest⟩; intro j m' hcl_pos _ hj hdrop hm'; pi_steps
-        · exact ih (c.nc - (i + 1)) _ _ (by omega)
-            ⟨i + 1, j, accCnf.add cl, _, rfl, hinc,
-              parse_body_skip_step hp hilt hpc1 hcl_pos hj hdrop rfl, plain_dimacs_to_mem hm'⟩
-        · cases (by assumption : true = false)
+        exact ih (c.nc - (i + 1)) _ _ (by om)
+          ⟨i + 1, j, accCnf.add cl, _, rfl, hinc,
+            parse_body_skip_step hp hilt hpc1 hcl_pos hj hdrop rfl, plain_dimacs_to_mem hm'⟩
     · have hoo : oom_v = true := by assumption
       subst hoo; exact parse_body_oom_exit hp hml hQ
     · have hilt : i < c.nc := by clear hm hml hQ; c0_bound
       have huf : unsat_v = false := by assumption
       have hnf : oom_v = false := by assumption
-      subst huf hnf; have hsub_eq : c.nc - i = (c.nc - (i + 1)) + 1 := by omega
+      subst huf hnf; have hsub_eq : c.nc - i = (c.nc - (i + 1)) + 1 := by om
       have hinc : BitVec.ofNat 64 i + 1 = BitVec.ofNat 64 (i + 1) := by
-        apply BitVec.eq_of_toNat_eq; change (i % 2 ^ 64 + 1) % 2 ^ 64 = (i + 1) % 2 ^ 64; omega
+        apply BitVec.eq_of_toNat_eq; change (i % 2 ^ 64 + 1) % 2 ^ 64 = (i + 1) % 2 ^ 64; om
       c0_call hIngest
       refine ⟨c, accCnf, st, cnf_ptr, cnfBytes, idx, R, rfl, rfl, hfit, hidx, hdcur_st,
         hcl_st, hp.ok_inv rfl rfl, hml, ?_⟩
       cases hpc1 : parseClause c.mv (cnfBytes.drop idx) with
       | none =>
         intro st' m' hlen' hfu' hoom' hprb' hrt' hm'; pi_steps
-        · exact hQ 0#64 st' m' hlen' (Or.inl rfl) (hfu'.trans hfu_st) (hoom'.trans hoom_st)
-            (hprb'.trans hprb_st) (hrt'.trans hrt_st) (fun h => by cases h) (fun h => by cases h)
-            (fun vals' te' hst => by
-              have htr := (hp.sat_tr vals' te' hst).2.2.2.2.2; rw [hsub_eq] at htr
-              cases htr with | step _ hpc_s _ _ => rw [hpc1] at hpc_s; cases hpc_s)
-            (fun hut => by rcases (hp.uns_tr hut).2 with ⟨_, htr⟩ | ⟨ht, _⟩
-                           · rw [hsub_eq] at htr; cases htr with
-                             | conflict _ hpc_s _ _ => rw [hpc1] at hpc_s; cases hpc_s
-                             | step _ hpc_s _ _ => rw [hpc1] at hpc_s; cases hpc_s
-                           · cases ht) hm'
-        · exact absurd rfl (by assumption : ¬(0#64 : BitVec 64) = 0)
+        exact hQ 0#64 st' m' hlen' (Or.inl rfl) (hfu'.trans hfu_st) (hoom'.trans hoom_st)
+          (hprb'.trans hprb_st) (hrt'.trans hrt_st) (fun h => by cases h) (fun h => by cases h)
+          (fun vals' te' hst => by
+            have htr := (hp.sat_tr vals' te' hst).2.2.2.2.2; rw [hsub_eq] at htr
+            cases htr with | step _ hpc_s _ _ => rw [hpc1] at hpc_s; cases hpc_s)
+          (fun hut => by rcases (hp.uns_tr hut).2 with ⟨_, htr⟩ | ⟨ht, _⟩
+                         · rw [hsub_eq] at htr; cases htr with
+                           | conflict _ hpc_s _ _ => rw [hpc1] at hpc_s; cases hpc_s
+                           | step _ hpc_s _ _ => rw [hpc1] at hpc_s; cases hpc_s
+                         · cases ht) hm'
       | some p =>
         rcases p with ⟨cl, rest⟩
         intro r_in st' j m' hcl_pos _ hj hdrop hlen' hd' hcl' hfu' hoom' hprb' hrt' hr_dom
@@ -1257,7 +1177,7 @@ theorem plain_parse_body_wp (Γ : Env)
           first
           | (exact absurd rfl (by assumption : ¬(2#64 : BitVec 64) = 2))
           | (exact absurd rfl (by assumption : ¬(3#64 : BitVec 64) = 3))
-          | exact ih (c.nc - (i + 1)) _ _ (by omega)
+          | exact ih (c.nc - (i + 1)) _ _ (by om)
               ⟨i + 1, j, accCnf.add cl, st', rfl, hinc, by
                 simpa using parse_body_ingest_step hp hilt hpc1 hcl_pos hj hdrop hlen'
                   hd' hcl' hfu' hoom' hprb' hrt' (by simp) hok_in huns_in hunit_ok hunit_fl, hm'⟩

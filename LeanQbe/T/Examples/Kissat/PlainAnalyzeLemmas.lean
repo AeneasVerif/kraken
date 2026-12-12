@@ -1,6 +1,9 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.PlainAnalyzeLemmas1
+import LeanQbe.T.Examples.Kissat.PlainStepTactics
+meta import Lean.Elab.Tactic
+meta import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
 
 /-!
 # Kissat `D-Plain` Conflict-Analysis `Func.wp` Proof (Part 2: `plain_analyze`)
@@ -11,7 +14,6 @@ all 14 `Γ` callees.
 -/
 
 set_option autoImplicit false
-public section
 namespace LeanQbe.T.Examples.Kissat.Plain
 open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat LeanQbe.T.C0Step Kraken.Bedrock2.Test PlainAnalyzeTactics
@@ -36,317 +38,111 @@ private theorem u8_zext32_eq0 (v : BitVec 8) : (v.setWidth 32 = 0#32) ↔ v = 0#
     (v.setWidth 32 = 0#32) = (v = 0#8) := propext (u8_zext32_eq0 v)
 @[local c0_store] private theorem c0_store_ptmp_0 {c : PlainCfg} {s : PlainState}
     {R : Mem 64 → Prop} {m : Mem 64} (v : BitVec 32) (hi : 0 < s.tmp.length)
-    (hm : (PlainMem c s ⋆ R) m) : storeOk m i32 (c.pTmp + 0#64) ∧
-      (PlainMem c { s with tmp := s.tmp.set 0 v } ⋆ R) (storeMem m i32 (c.pTmp + 0#64) v) :=
+    (hm : (PlainMem c s ⋆ R) m) : storeOk m i32 (c.pTmp + 0#64 * 4) ∧
+      (PlainMem c { s with tmp := s.tmp.set 0 v } ⋆ R) (storeMem m i32 (c.pTmp + 0#64 * 4) v) :=
   store_arena_tmp (i := 0) v hi hm
 @[local c0_load] private theorem c0_load_ptmp_1 {c : PlainCfg} {s : PlainState}
     {R : Mem 64 → Prop} {m : Mem 64} (hi : 1 < s.tmp.length) (hm : (PlainMem c s ⋆ R) m) :
-    loadVal m i32 (c.pTmp + 4#64) = some (s.tmp[1]'hi) := load_arena_tmp (i := 1) hi hm
+    loadVal m i32 (c.pTmp + 1#64 * 4) = some (s.tmp[1]'hi) := load_arena_tmp (i := 1) hi hm
 @[local c0_store] private theorem c0_store_ptmp_1 {c : PlainCfg} {s : PlainState}
     {R : Mem 64 → Prop} {m : Mem 64} (v : BitVec 32) (hi : 1 < s.tmp.length)
-    (hm : (PlainMem c s ⋆ R) m) : storeOk m i32 (c.pTmp + 4#64) ∧
-      (PlainMem c { s with tmp := s.tmp.set 1 v } ⋆ R) (storeMem m i32 (c.pTmp + 4#64) v) :=
+    (hm : (PlainMem c s ⋆ R) m) : storeOk m i32 (c.pTmp + 1#64 * 4) ∧
+      (PlainMem c { s with tmp := s.tmp.set 1 v } ⋆ R) (storeMem m i32 (c.pTmp + 1#64 * 4) v) :=
   store_arena_tmp (i := 1) v hi hm
 private theorem getElem_eq_of_idx {α : Type} {xs : List α} {i j : Nat}
     {hi : i < xs.length} {hj : j < xs.length} (h : i = j) : xs[i]'hi = xs[j]'hj := by subst h; rfl
-section PaWp
-variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-local notation "K " t => Tup Val [t] → Expr Val Cont rs
-private theorem pa_wp_copy {t} {a : Arg Val t} {k : K t} (h : wp Γ Q X (k (a.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.copy t) (a, ())) k) m := by simpa only [wp_let_copy_eq] using h
-private theorem pa_wp_add {n} {a b : Arg Val (.bits n)} {k : K (.bits n)}
-    (h : wp Γ Q X (k (a.val + b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.add _) (a, b, ())) k) m := by
-  simpa only [wp_let_add_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] using h
-private theorem pa_wp_sub {n} {a b : Arg Val (.bits n)} {k : K (.bits n)}
-    (h : wp Γ Q X (k (a.val - b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.sub _) (a, b, ())) k) m := by
-  simpa only [wp_let_sub_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] using h
-private theorem pa_wp_mul {n} {a b : Arg Val (.bits n)} {k : K (.bits n)}
-    (h : wp Γ Q X (k (a.val * b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.mul _) (a, b, ())) k) m := by
-  simpa only [wp_let_mul_eq, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] using h
-private theorem pa_wp_and {n} {a b : Arg Val (.bits n)} {k : K (.bits n)}
-    (h : wp Γ Q X (k (a.val &&& b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.and _) (a, b, ())) k) m := by simpa only [wp_let_and_eq, lift2] using h
-private theorem pa_wp_or {n} {a b : Arg Val (.bits n)} {k : K (.bits n)}
-    (h : wp Γ Q X (k (a.val ||| b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.or _) (a, b, ())) k) m := by simpa only [wp_let_or_eq, lift2] using h
-private theorem pa_wp_xor {n} {a b : Arg Val (.bits n)} {k : K (.bits n)}
-    (h : wp Γ Q X (k (a.val ^^^ b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.xor _) (a, b, ())) k) m := by simpa only [wp_let_xor_eq, lift2] using h
-private theorem pa_wp_lshr1_32 {a : Arg Val (.bits 32)} {k : K (.bits 32)}
-    (h : wp Γ Q X (k (a.val >>> 1, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.lshr _) (a, Arg.imm 1#32, ())) k) m := by
-  simpa only [wp_let_lshr_eq, lift2, Arg.val_imm, BitVec.reduceToNat, Nat.reduceMod] using h
-private theorem pa_wp_zext32_64 {a : Arg Val (.bits 32)} {k : K (.bits 64)}
-    (h : wp Γ Q X (k (a.val.setWidth 64, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (a, ())) k) m := by
-  rw [wp_let_zext_eq]; exact h
-private theorem pa_wp_zext8_32 {a : Arg Val (.bits 8)} {k : K (.bits 32)}
-    (h : wp Γ Q X (k (a.val.setWidth 32, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.zext 8 32) (a, ())) k) m := by
-  rw [wp_let_zext_eq]; exact h
-private theorem pa_wp_sext32_64_0 {k : K (.bits 64)} (h : wp Γ Q X (k (0#64, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.sext 32 64) (Arg.imm 0#32, ())) k) m := by
-  rw [wp_let_sext_eq]; exact h
-private theorem pa_wp_sext32_64_1 {k : K (.bits 64)} (h : wp Γ Q X (k (1#64, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.sext 32 64) (Arg.imm 1#32, ())) k) m := by
-  rw [wp_let_sext_eq]; exact h
-private theorem pa_wp_mul_0_4 {k : K (.bits 64)} (h : wp Γ Q X (k (0#64, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.mul _) (Arg.imm 0#64, Arg.imm 4#64, ())) k) m := by
-  simpa only [wp_let_mul_eq, lift2, Arg.val_imm, BitVec.reduceMul] using h
-private theorem pa_wp_mul_1_4 {k : K (.bits 64)} (h : wp Γ Q X (k (4#64, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.mul _) (Arg.imm 1#64, Arg.imm 4#64, ())) k) m := by
-  simpa only [wp_let_mul_eq, lift2, Arg.val_imm, BitVec.reduceMul] using h
-private theorem pa_wp_sext8_32 {a : Arg Val (.bits 8)} {k : K (.bits 32)}
-    (h : wp Γ Q X (k (a.val.signExtend 32, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.sext 8 32) (a, ())) k) m := by
-  simpa only [wp_let_sext_eq] using h
-private theorem pa_wp_trunc64_32 {a : Arg Val (.bits 64)} {k : K (.bits 32)}
-    (h : wp Γ Q X (k (a.val.setWidth 32, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.trunc 64 32) (a, ())) k) m := by
-  simpa only [wp_let_trunc_eq] using h
-private theorem pa_wp_cmp {o n} {a b : Arg Val (.bits n)} {k : K .bool}
-    (h : wp Γ Q X (k (o.evalBits a.val b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp o (.bits n) .bool rfl) (a, b, ())) k) m := by
-  simpa only [wp_let_cmp_eq, cast_eq, liftCmp] using h
-private theorem pa_wp_cmp_eq {n} {a b : Arg Val (.bits n)} {k : K .bool}
-    (h : wp Γ Q X (k ((a.val == b.val), ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .eq (.bits n) .bool rfl) (a, b, ())) k) m :=
-  pa_wp_cmp (evalBits_eq_beq a.val b.val ▸ h)
-private theorem pa_wp_cmp_ne {n} {a b : Arg Val (.bits n)} {k : K .bool}
-    (h : wp Γ Q X (k ((a.val != b.val), ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ne (.bits n) .bool rfl) (a, b, ())) k) m :=
-  pa_wp_cmp (evalBits_ne_bne a.val b.val ▸ h)
-private theorem pa_wp_cmp_ult {n} {a b : Arg Val (.bits n)} {k : K .bool}
-    (h : wp Γ Q X (k (a.val.ult b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ult (.bits n) .bool rfl) (a, b, ())) k) m :=
-  pa_wp_cmp (evalBits_ult_eq a.val b.val ▸ h)
-private theorem pa_wp_cmp_ule {n} {a b : Arg Val (.bits n)} {k : K .bool}
-    (h : wp Γ Q X (k (a.val.ule b.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ule (.bits n) .bool rfl) (a, b, ())) k) m :=
-  pa_wp_cmp (evalBits_ule_eq a.val b.val ▸ h)
-private theorem pa_wp_cmp_ugt {n} {a b : Arg Val (.bits n)} {k : K .bool}
-    (h : wp Γ Q X (k (b.val.ult a.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ugt (.bits n) .bool rfl) (a, b, ())) k) m :=
-  pa_wp_cmp (evalBits_ugt_eq a.val b.val ▸ h)
-private theorem pa_wp_cmp_uge {n} {a b : Arg Val (.bits n)} {k : K .bool}
-    (h : wp Γ Q X (k (b.val.ule a.val, ())) m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .uge (.bits n) .bool rfl) (a, b, ())) k) m :=
-  pa_wp_cmp (evalBits_uge_eq a.val b.val ▸ h)
-private theorem pa_wp_jump0 {L : Cont []} (h : L () m) : wp (rs := rs) Γ Q X (.jump L ()) m := h
-private theorem pa_wp_jump1 {t} {L : Cont [t]} {a : Arg Val t} (h : L (a.val, ()) m) :
-    wp (rs := rs) Γ Q X (.jump L (a, ())) m := h
-private theorem pa_wp_jump2 {t1 t2} {L : Cont [t1, t2]} {a : Arg Val t1} {b : Arg Val t2}
-    (h : L (a.val, b.val, ()) m) : wp (rs := rs) Γ Q X (.jump L (a, b, ())) m := h
-end PaWp
-private theorem pa_wp_ret1 {Γ X m t} {Q : Post [t]} {a : Arg Val t} (h : Q (a.val, ()) m) :
-    wp Γ Q X (.ret (a, ())) m := h
+private meta def paIsHeavyHyp (t : Lean.Expr) : Bool :=
+  let t := t.consumeMData
+  let fn := t.getAppFn.consumeMData
+  fn.isConstOf ``Std.ExtHashMap.sep || fn.isConstOf ``PlainInv || fn.isConstOf ``PlainCoreInv ||
+    fn.isConstOf ``PlainState.LengthsOk || fn.isConstOf ``PlainHeur.LengthsOk ||
+    fn.isConstOf ``LowerInv || fn.isConstOf ``MarksCov || fn.isConstOf ``MarksClear ||
+    fn.isConstOf ``CNF.EntailsClause ||
+      (t.isForall && !(t.bindingBody!.consumeMData.isConstOf ``False))
 
-private meta def paReduceProjOnce (e : Lean.Expr) : Lean.Expr :=
-  e.replace fun sub =>
-    match sub with
-    | .proj ``Prod 0 arg => if arg.isAppOfArity ``Prod.mk 4 then some (arg.getArg! 2) else none
-    | .proj ``Prod 1 arg => if arg.isAppOfArity ``Prod.mk 4 then some (arg.getArg! 3) else none
-    | _ =>
-      if sub.isAppOfArity ``Prod.fst 3 && sub.appArg!.isAppOfArity ``Prod.mk 4 then
-        some (sub.appArg!.getArg! 2)
-      else if sub.isAppOfArity ``Prod.snd 3 && sub.appArg!.isAppOfArity ``Prod.mk 4 then
-        some (sub.appArg!.getArg! 3)
-      else if sub.isAppOf ``Arg.val && sub.getAppNumArgs ≥ 1 then
-        let arg := sub.appArg!
-        if (arg.isAppOf ``Arg.var || arg.isAppOf ``Arg.imm) && arg.getAppNumArgs ≥ 1 then
-          some arg.appArg!
-        else none
-      else none
-
-private meta def paReduceHeadE (e : Lean.Expr) : Lean.Expr :=
-  paReduceProjOnce (paReduceProjOnce (paReduceProjOnce e.headBeta))
-private meta def paNormWpGoal (g : Lean.MVarId) : Lean.Elab.Tactic.TacticM Lean.MVarId := do
-  let ty := (← Lean.instantiateMVars (← g.getType)).headBeta
-  if ty.isAppOf ``wp && ty.getAppNumArgs == 6 then
-    let e := ty.getArg! 4; let e' := paReduceHeadE e
-    if e' != e then return ← g.change (Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 e'))
-  return g
-private meta def paBvLit (w v : Nat) : Lean.Expr :=
-  Lean.mkApp2 (Lean.mkConst ``BitVec.ofNat) (Lean.mkNatLit w) (Lean.mkNatLit v)
-private meta def paFastLetLemma? (op : Lean.Expr) : Option Lean.Name :=
-  if op.isAppOf ``Op.mk && op.getAppNumArgs == 5 then
-    let code := op.getArg! 3; let args := op.getArg! 4
-    let hasImm1 := args.isAppOfArity ``Prod.mk 4 && (args.getArg! 2).isAppOf ``Arg.imm
-    let hasImm2 := hasImm1 && (args.getArg! 3).isAppOfArity ``Prod.mk 4 &&
-      ((args.getArg! 3).getArg! 2).isAppOf ``Arg.imm
-    match code.getAppFn.constName? with
-    | some ``OpCode.copy => some ``pa_wp_copy
-    | some ``OpCode.add => if hasImm2 then none else some ``pa_wp_add
-    | some ``OpCode.sub => if hasImm2 then none else some ``pa_wp_sub
-    | some ``OpCode.mul =>
-      if hasImm2 then
-        let a := (args.getArg! 2).appArg!
-        if a == paBvLit 64 0 then some ``pa_wp_mul_0_4
-        else if a == paBvLit 64 1 then some ``pa_wp_mul_1_4 else none
-      else some ``pa_wp_mul
-    | some ``OpCode.and => some ``pa_wp_and
-    | some ``OpCode.or => some ``pa_wp_or
-    | some ``OpCode.xor => some ``pa_wp_xor
-    | some ``OpCode.lshr => some ``pa_wp_lshr1_32
-    | some ``OpCode.zext =>
-      if hasImm1 || code.getAppNumArgs != 2 then none
-      else if (code.getArg! 0).nat? == some 32 && (code.getArg! 1).nat? == some 64 then
-        some ``pa_wp_zext32_64
-      else if (code.getArg! 0).nat? == some 8 && (code.getArg! 1).nat? == some 32 then
-        some ``pa_wp_zext8_32
-      else none
-    | some ``OpCode.sext =>
-      if code.getAppNumArgs != 2 then none
-      else if (code.getArg! 0).nat? == some 32 && (code.getArg! 1).nat? == some 64 && hasImm1 then
-        let a := (args.getArg! 2).appArg!
-        if a == paBvLit 32 0 then some ``pa_wp_sext32_64_0
-        else if a == paBvLit 32 1 then some ``pa_wp_sext32_64_1 else none
-      else if !hasImm1 && (code.getArg! 0).nat? == some 8 && (code.getArg! 1).nat? == some 32 then
-        some ``pa_wp_sext8_32
-      else none
-    | some ``OpCode.trunc =>
-      if !hasImm1 && code.getAppNumArgs == 2 && (code.getArg! 0).nat? == some 64 &&
-          (code.getArg! 1).nat? == some 32 then some ``pa_wp_trunc64_32 else none
-    | some ``OpCode.cmp =>
-      if code.getAppNumArgs == 4 then
-        match (code.getArg! 0).getAppFn.constName? with
-        | some ``CmpOp.eq => some ``pa_wp_cmp_eq | some ``CmpOp.ne => some ``pa_wp_cmp_ne
-        | some ``CmpOp.ult => some ``pa_wp_cmp_ult | some ``CmpOp.ule => some ``pa_wp_cmp_ule
-        | some ``CmpOp.ugt => some ``pa_wp_cmp_ugt | some ``CmpOp.uge => some ``pa_wp_cmp_uge
-        | _ => none
-      else none
-    | _ => none
-  else none
-
-private meta def paClearStale (m0 : Lean.Expr) : Lean.Elab.Tactic.TacticM Unit :=
-  Lean.Elab.Tactic.withMainContext do
-    let .fvar mId := m0 | return
-    for d in (← Lean.getLCtx).decls.toArray.reverse do
-      let some d := d | continue
-      let t ← Lean.instantiateMVars d.type
-      if t.isAppOf ``Std.ExtHashMap.sep && t.appArg! == m0 then
-        try Lean.Elab.Tactic.liftMetaTactic1 fun g => some <$> g.clear d.fvarId catch _ => pure ()
-    try Lean.Elab.Tactic.liftMetaTactic1 fun g => some <$> g.clear mId catch _ => pure ()
-private meta def paFindJoinHyp (J : Lean.FVarId) :
-    Lean.Elab.Tactic.TacticM (Option Lean.Expr) :=
-  Lean.Elab.Tactic.withMainContext do
-    for d in (← Lean.getLCtx).decls.toArray.reverse do
-      let some d := d | continue
-      let ok ← Lean.Meta.forallTelescopeReducing d.type fun xs concl => do
-        if xs.size < 1 then return false
-        return concl.getAppFn.isFVarOf J && (← Lean.Meta.inferType xs[xs.size - 1]!).isAppOf ``wp
-      if ok then return some d.toExpr
-    return none
-private meta def paStepOnce (unrollGroup : Bool := true) : Lean.Elab.Tactic.TacticM Bool :=
-  Lean.Elab.Tactic.withMainContext do
-    let g ← Lean.Elab.Tactic.getMainGoal
-    let ty := (← Lean.instantiateMVars (← g.getType)).consumeMData.headBeta
-    if ty.isAppOf ``And then
-      let s ← Lean.Elab.Tactic.saveState
-      try Lean.Elab.Tactic.evalTactic (← `(tactic| refine strip_le_wp (by decide) ?_)); return true
-      catch _ => s.restore; return false
-    if ty.isAppOf ``wp && ty.getAppNumArgs == 6 then
-      let e := (ty.getArg! 4).consumeMData.headBeta
-      match e.getAppFn.constName? with
-      | some ``Expr.let_ =>
-        if e.getAppNumArgs != 6 then return false
-        if let some lem := paFastLetLemma? (e.getArg! 4).headBeta then
-          let s ← Lean.Elab.Tactic.saveState
-          try
-            let [hk] ← g.apply (← Lean.Meta.mkConstWithFreshMVarLevels lem)
-              | s.restore; return false
-            Lean.Elab.Tactic.setGoals [← paNormWpGoal hk]; return true
-          catch _ => s.restore
-        let s ← Lean.Elab.Tactic.saveState
-        try Lean.Elab.Tactic.evalTactic (← `(tactic| c0_let_simp)); return true
-        catch _ => s.restore; return false
-      | some ``Expr.load =>
-        let s ← Lean.Elab.Tactic.saveState
-        try
-          let [hl, hk] := (← g.apply (← Lean.Meta.mkConstWithFreshMVarLevels ``wp_load_of)).take 2
-            | s.restore; return false
-          LeanQbe.T.C0Step.memSolve true hl
-          Lean.Elab.Tactic.setGoals [← paNormWpGoal hk]; return true
-        catch _ => s.restore; return false
-      | some ``Expr.store =>
-        let s ← Lean.Elab.Tactic.saveState
-        try
-          let m0 := ty.getArg! 5
-          let [hs, hk] := (← g.apply (← Lean.Meta.mkConstWithFreshMVarLevels ``wp_store_sep)).take 2
-            | s.restore; return false
-          LeanQbe.T.C0Step.memSolve false hs; Lean.Elab.Tactic.setGoals [hk]
-          let mId := Lean.mkIdent `m; let hmId := Lean.mkIdent `hm
-          Lean.Elab.Tactic.evalTactic (← `(tactic| intro $mId:ident $hmId:ident;
-            try simp only [Arg.val_var, Arg.val_imm, Std.ExtHashMap.sep_emp] at $hmId:ident))
-          paClearStale m0; return true
-        catch _ => s.restore; return false
-      | some ``Expr.jnz =>
-        let hc := Lean.mkIdent `hc
-        Lean.Elab.Tactic.evalTactic (← `(tactic|
-          (refine wp_jnz_of (fun $hc:ident => ?_) (fun $hc:ident => ?_)) <;> (
-            try simp only [Arg.val_var, Arg.val_imm] at $hc:ident; c0_cond $hc
-            try (first | exact ($hc).elim | exact absurd rfl $hc | exact $hc rfl
-                       | exact absurd trivial $hc))))
-        return true
-      | some ``Expr.jump | some ``Expr.ret =>
-        let lems := if e.isAppOf ``Expr.ret then #[``pa_wp_ret1]
-          else #[``pa_wp_jump0, ``pa_wp_jump1, ``pa_wp_jump2]
-        for lem in lems do
-          let s2 ← Lean.Elab.Tactic.saveState
-          try
-            let [hk] ← g.apply (← Lean.Meta.mkConstWithFreshMVarLevels lem) | s2.restore; continue
-            let hkTy ← Lean.instantiateMVars (← hk.getType)
-            let hkTy' := paReduceProjOnce (paReduceProjOnce hkTy)
-            Lean.Elab.Tactic.setGoals [← if hkTy' != hkTy then hk.change hkTy' else pure hk]
-            return true
-          catch _ => s2.restore
-        return false
-      | some ``Expr.group =>
-        if unrollGroup && e.getAppNumArgs == 6 then
-          if let .lam _ _ b _ := e.getArg! 4 then
-            if !b.hasLooseBVars then
-              let J := Lean.mkIdent `J; let hJ := Lean.mkIdent `hJ
-              Lean.Elab.Tactic.evalTactic (← `(tactic|
-                refine wp_unroll_group fun $J:ident $hJ:ident => ?_))
-              return true
-        return false
-      | some ``Blocks.get =>
-        if e.getAppNumArgs == 8 then
-          let bs := (e.getArg! 5).headBeta
-          if bs.isAppOf ``Blocks.cons && bs.getAppNumArgs == 7 &&
-              (e.getArg! 6).isAppOf ``Member.here then
-            let newE := paReduceHeadE (Lean.mkApp (bs.getArg! 5) (e.getArg! 7))
-            let newTy := Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 newE)
-            Lean.Elab.Tactic.setGoals [← g.change newTy]; return true
-        return false
-      | _ => return false
-    if let .fvar J := ty.getAppFn then
-      if let some h ← paFindJoinHyp J then
-        Lean.Elab.Tactic.setGoals (← (← g.apply h).mapM paNormWpGoal); return true
-    return false
-
-private meta partial def paStepsLoop (unrollGroup : Bool) (fuel : Nat) :
-    Lean.Elab.Tactic.TacticM Unit := do
-  if fuel = 0 then return
-  let mut out : Array Lean.MVarId := #[]
-  for g in (← Lean.Elab.Tactic.getUnsolvedGoals) do
-    if ← g.isAssigned then continue
+local syntax (name := tacOm) "om" : tactic
+@[local tactic tacOm]
+private meta def elabOm : Lean.Elab.Tactic.Tactic := fun _ => do
+  let g0 ← Lean.Elab.Tactic.getMainGoal
+  let s ← Lean.Elab.Tactic.saveState
+  let ok ← try
+    let toClear ← g0.withContext do
+      let mut arr : Array Lean.FVarId := #[]
+      for d in (← Lean.getLCtx) do
+        if !d.isImplementationDetail && !d.isLet && paIsHeavyHyp d.type then
+          arr := arr.push d.fvarId
+      pure arr
+    let g ← g0.tryClearMany toClear
     Lean.Elab.Tactic.setGoals [g]
-    if ← paStepOnce unrollGroup then paStepsLoop unrollGroup (fuel - 1)
-    out := out ++ (← Lean.Elab.Tactic.getUnsolvedGoals)
-  Lean.Elab.Tactic.setGoals out.toList
+    Lean.Elab.Tactic.withoutRecover <| Lean.Elab.Tactic.evalTactic (← `(tactic| omega))
+    pure (← Lean.Elab.Tactic.getUnsolvedGoals).isEmpty
+  catch _ => pure false
+  if ok then return
+  s.restore
+  PlainHeurTactics.phRunOmega
 
-/-- O(1)-per-step symbolic executor avoiding `simp` over `Expr.let_` continuations. -/
-local elab "pa_steps" : tactic => do
-  Lean.Elab.Tactic.evalTactic (← `(tactic| try (first | refine strip_fwp ?_ | refine strip_wp ?_)))
-  paStepsLoop true 2000
+private meta def paTryCloseTriv (g : Lean.MVarId) : Lean.Meta.MetaM Bool := g.withContext do
+  let some d := (← Lean.getLCtx).findFromUserName? `hc | return false
+  let h := Lean.mkFVar d.fvarId
+  let t := (← Lean.instantiateMVars d.type).consumeMData
+  let closeFalse (pf : Lean.Expr) : Lean.Meta.MetaM Bool := do
+    g.assign (← Lean.Meta.mkAppOptM ``False.elim #[some (← g.getType), some pf]); return true
+  if t.isConstOf ``False then return ← closeFalse h
+  let body? : Option Lean.Expr :=
+    if t.isAppOfArity ``Not 1 then some t.appArg!.consumeMData
+    else if t.isForall && t.bindingBody!.consumeMData.isConstOf ``False then
+      some t.bindingDomain!.consumeMData
+    else none
+  if let some b := body? then
+    if b.isConstOf ``True then return ← closeFalse (Lean.mkApp h (Lean.mkConst ``True.intro))
+    if b.isAppOfArity ``Eq 3 then
+      let x := (b.getArg! 1).consumeMData; let y := (b.getArg! 2).consumeMData
+      if x == y || (!x.hasFVar && !y.hasFVar && (← Lean.Meta.isDefEq x y)) then
+        return ← closeFalse (Lean.mkApp h (← Lean.Meta.mkEqRefl x))
+  if t.isAppOfArity ``Ne 3 then
+    let x := (t.getArg! 1).consumeMData; let y := (t.getArg! 2).consumeMData
+    if x == y || (!x.hasFVar && !y.hasFVar && (← Lean.Meta.isDefEq x y)) then
+      return ← closeFalse (Lean.mkApp h (← Lean.Meta.mkEqRefl x))
+  return false
 
-local elab "pa_steps_nogrp" : tactic => do
-  Lean.Elab.Tactic.evalTactic (← `(tactic| try (first | refine strip_fwp ?_ | refine strip_wp ?_)))
-  paStepsLoop false 2000
+private meta def paPruneTriv : Lean.Elab.Tactic.TacticM Unit := do
+  let mut kept : Array Lean.MVarId := #[]
+  for g in (← Lean.Elab.Tactic.getUnsolvedGoals) do
+    if !(← paTryCloseTriv g) then kept := kept.push g
+  Lean.Elab.Tactic.setGoals kept.toList
+
+private meta partial def paLoop (unroll : Bool) : Nat → Lean.Elab.Tactic.TacticM Unit
+  | 0 => pure ()
+  | fuel + 1 => do
+    let mut out : Array Lean.MVarId := #[]
+    for g in (← Lean.Elab.Tactic.getUnsolvedGoals) do
+      if ← g.isAssigned then continue
+      Lean.Elab.Tactic.setGoals [g]
+      let wasJnz ← g.withContext do
+        let ty := (← Lean.instantiateMVars (← g.getType)).consumeMData.headBeta.consumeMData
+        return ty.isAppOfArity ``LeanQbe.T.wp 6 &&
+          (← FC.Head.whnfHeadExpr (ty.getArg! 4)).isAppOf ``LeanQbe.T.Expr.jnz
+      match ← FC.HeadCore.headStepOnceRes
+          { unrollGroup := unroll, splitJnz := true, pruneJnz := false } with
+      | .progressed =>
+        if wasJnz then paPruneTriv
+        paLoop unroll fuel
+      | _ => pure ()
+      out := out ++ (← Lean.Elab.Tactic.getUnsolvedGoals)
+    Lean.Elab.Tactic.setGoals out.toList
+
+local syntax (name := tacPaSteps) "pa_steps" : tactic
+@[local tactic tacPaSteps]
+private meta def elabPaSteps : Lean.Elab.Tactic.Tactic := fun _ =>
+  PlainHeurTactics.phFinish (paLoop true 2000)
+
+local syntax (name := tacPaStepsNogrp) "pa_steps_nogrp" : tactic
+@[local tactic tacPaStepsNogrp]
+private meta def elabPaNogrp : Lean.Elab.Tactic.Tactic := fun _ =>
+  PlainHeurTactics.phFinish (paLoop false 2000)
+
+@[local tactic LeanQbe.T.C0Step.tacticC0_bound]
+private meta def elabBound : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunBound
 
 /-! ## 2. Factored exit and semantic helpers for `plain_analyze` -/
 
@@ -444,9 +240,9 @@ private theorem analyze_bin_seed_sem {c : PlainCfg} {F0 : CNF Nat} {s : PlainSta
     F0.EntailsClause (cnfClause (activeResolvent s tmp_b mrk_b tl_b s.trail_end)) := by
   have hcore := hinv.core; have hmv := c.hmv; unfold dimacsBound at hmv
   have hl0_tr : (s.confl_lit0.setWidth 32).toNat = s.confl_lit0.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by om)]
   have hl1_tr : (s.confl_lit1.setWidth 32).toNat = s.confl_lit1.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by om)]
   have hct0 := curTrailIdxs_of_marksClear hinv
   have hcnt_a := filter_step_of_lit (fun _ _ _ => rfl) hmp_a
     (fun w hw h0 hnz => (hnm_a w hw h0 hnz).1) (Nat.le_refl _)
@@ -454,16 +250,16 @@ private theorem analyze_bin_seed_sem {c : PlainCfg} {F0 : CNF Nat} {s : PlainSta
   obtain ⟨htca_eq', hlow_a, hcov_a, _, _, hq_a⟩ :=
     analyzeStep_preserves hcore (· = s.confl_lit0.toNat) (Nat.le_refl _) (Nat.le_refl _)
       htla_ge htla_mv hcore.lengths.tmp_len_arr hta_l hct0.symm (Nat.zero_le _)
-      (fun _ h1 h2 => by omega) (fun v hv hnz => absurd (hinv.marks v hv) hnz)
+      (fun _ h1 h2 => by om) (fun v hv hnz => absurd (hinv.marks v hv) hnz)
       (fun _ e => e ▸ hl0_lt) (fun _ e => Or.inr (e ▸ (hcore.vals_false_iff _ hl0_lt).mp hf0))
       hmp_a htp_a (fun v h h0 z => let ⟨e, r⟩ := hnm_a v h h0 z; ⟨_, rfl, by rwa [← hl0_tr], r⟩)
       (fun j h1 h2 => let ⟨e, a, b, _, p, cl, hmk⟩ := hnt_a j h1 h2
-        ⟨by rw [e, hl0_tr], by omega, by rwa [e], by rwa [e], by rwa [e], by rwa [e]⟩)
+        ⟨by rw [e, hl0_tr], by om, by rwa [e], by rwa [e], by rwa [e], by rwa [e]⟩)
       hcnt_a (fun l hl => by
         subst l; rw [← hl0_tr]; refine ⟨hok_a.1, fun hne' => ⟨(hok_a.2 hne').1, fun h0 => ?_⟩⟩
         obtain ⟨hle, _, hlow⟩ := (hok_a.2 hne').2 h0
         exact ⟨hle, fun hp hlt =>
-          let ⟨_, ht⟩ := hlow hp hlt; ⟨1, Nat.le_refl _, by omega, by rw [ht]; rfl⟩⟩)
+          let ⟨_, ht⟩ := hlow hp hlt; ⟨1, Nat.le_refl _, by om, by rw [ht]; rfl⟩⟩)
   have hcnt_b := filter_step_of_lit (fun _ _ _ => rfl) hmp_b
     (fun w hw h0 hnz => (hnm_b w hw h0 hnz).1) (Nat.le_refl _)
     (by rw [Nat.sub_self, List.filter_eq_nil_iff.mpr (fun _ _ => by simp)]; rfl) htcb_eq
@@ -473,22 +269,22 @@ private theorem analyze_bin_seed_sem {c : PlainCfg} {F0 : CNF Nat} {s : PlainSta
       (fun _ heq => Or.inr (heq ▸ (hcore.vals_false_iff _ hl1_lt).mp hf1)) hmp_b htp_b
       (fun v hv h0 hz => let ⟨e, hr⟩ := hnm_b v hv h0 hz; ⟨_, rfl, by rwa [← hl1_tr], hr⟩)
       (fun j h1 h2 => let ⟨e, a, b, _, p, cl, hmk⟩ := hnt_b j h1 h2
-        ⟨by rw [e, hl1_tr], by omega, by rwa [e], by rwa [e], by rwa [e], by rwa [e]⟩)
+        ⟨by rw [e, hl1_tr], by om, by rwa [e], by rwa [e], by rwa [e], by rwa [e]⟩)
       hcnt_b (fun l hl => by
         subst l; rw [← hl1_tr]; refine ⟨hok_b.1, fun hne' => ⟨(hok_b.2 hne').1, fun h0 => ?_⟩⟩
         obtain ⟨hle, _, hlow⟩ := (hok_b.2 hne').2 h0
         exact ⟨hle, fun hp hlt =>
-          let ⟨_, ht⟩ := hlow hp hlt; ⟨tl_a, Nat.le_refl _, by omega, by rw [ht]; rfl⟩⟩)
+          let ⟨_, ht⟩ := hlow hp hlt; ⟨tl_a, Nat.le_refl _, by om, by rw [ht]; rfl⟩⟩)
   refine ⟨htcb_eq', hlow_b, hcov_b, entails_of_mem_or_false hent_bin fun q hq => ?_⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
   rcases hq with rfl | rfl
   · rcases hq_a s.confl_lit0.toNat rfl with _ | hmem | hf
-    · have : (0xFFFFFFFF#32).toNat = 2 ^ 32 - 1 := rfl; omega
+    · have : (0xFFFFFFFF#32).toNat = 2 ^ 32 - 1 := rfl; om
     · exact Or.inl ((List.mem_append.mp hmem).elim (fun h => List.mem_append_left _ (hlow_sub _ h))
         (fun h => List.mem_append_right _ (hcur_sub _ h)))
     · exact Or.inr hf
   · rcases hq_b s.confl_lit1.toNat rfl with _ | hmem | hf
-    · have : (0xFFFFFFFF#32).toNat = 2 ^ 32 - 1 := rfl; omega
+    · have : (0xFFFFFFFF#32).toNat = 2 ^ 32 - 1 := rfl; om
     · exact Or.inl hmem
     · exact Or.inr hf
 
@@ -497,26 +293,26 @@ private theorem analyze_bin_seed_sem {c : PlainCfg} {F0 : CNF Nat} {s : PlainSta
 private theorem bv64_sub1_toNat {n : Nat} (h1 : 0 < n) (h2 : n < 2 ^ 64) :
     (BitVec.ofNat 64 n - 1).toNat = n - 1 := by
   rw [show (1 : BitVec 64) = 1#64 from rfl]
-  simp only [bv_c0, show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
+  simp only [bv_c0, show (1#64 : BitVec 64).toNat = 1 from rfl]; om
 private theorem bv64_add1_ofNat (n : Nat) :
     BitVec.ofNat 64 n + (1 : BitVec 64) = BitVec.ofNat 64 (n + 1) := by
   apply BitVec.eq_of_toNat_eq; simp only [bv_c0, show (1 : BitVec 64).toNat = 1 from rfl]
 private theorem bv64_sub1_raw {n : Nat} (h1 : 0 < n) (h2 : n < 2 ^ 64) :
     (2 ^ 64 - BitVec.toNat (1 : BitVec 64) + n) % 2 ^ 64 = n - 1 := by
-  have : BitVec.toNat (1 : BitVec 64) = 1 := rfl; omega
+  have : BitVec.toNat (1 : BitVec 64) = 1 := rfl; om
 private theorem bv64_ne_sentinel {n : Nat} (hn : n < 2 ^ 31 - 1) :
     BitVec.ofNat 64 n ≠ 0xFFFFFFFF#64 ∧ BitVec.ofNat 64 n ≠ 0xFFFFFFFE#64 :=
-  ⟨fun h => by have := congrArg BitVec.toNat h; rw [bv64_ofNat_toNat (by omega)] at this
-               have : (0xFFFFFFFF#64).toNat = 2 ^ 32 - 1 := rfl; omega,
-   fun h => by have := congrArg BitVec.toNat h; rw [bv64_ofNat_toNat (by omega)] at this
-               have : (0xFFFFFFFE#64).toNat = 2 ^ 32 - 2 := rfl; omega⟩
+  ⟨fun h => by have := congrArg BitVec.toNat h; rw [bv64_ofNat_toNat (by om)] at this
+               have : (0xFFFFFFFF#64).toNat = 2 ^ 32 - 1 := rfl; om,
+   fun h => by have := congrArg BitVec.toNat h; rw [bv64_ofNat_toNat (by om)] at this
+               have : (0xFFFFFFFE#64).toNat = 2 ^ 32 - 2 := rfl; om⟩
 private theorem vals_getD_eq0 {vals : List (BitVec 8)} {u : BitVec 32} (hu : u.toNat < vals.length)
     (hz : vals[u.toNat % 2 ^ 64]'(by
-      have := u.isLt; rw [Nat.mod_eq_of_lt (by omega)]; exact hu) = 0#8) :
+      have := u.isLt; rw [Nat.mod_eq_of_lt (by om)]; exact hu) = 0#8) :
     vals[u.toNat]?.getD 0#8 = 0#8 := by
   rw [List.getElem?_eq_getElem hu, Option.getD_some]
-  have := u.isLt; simpa only [Nat.mod_eq_of_lt (by omega : u.toNat < 2 ^ 64)] using hz
-private abbrev gcState (sbt : PlainState) (rsns_g : List (BitVec 32)) (prop_g : Nat)
+  have := u.isLt; simpa only [Nat.mod_eq_of_lt (by om : u.toNat < 2 ^ 64)] using hz
+private noncomputable abbrev gcState (sbt : PlainState) (rsns_g : List (BitVec 32)) (prop_g : Nat)
     (wvec_g arena_g : List (BitVec 32)) (alen_g : Nat) (wstk_g : List (BitVec 32)) (wlen_g : Nat)
     (wu_g ag_g fred_g ni_g nr_g nb_g unfl_g fuel_g ctype_g cref_g c0_g c1_g oom_g : BitVec 64)
     (heur_g : PlainHeur) : PlainState :=
@@ -527,7 +323,59 @@ private abbrev gcState (sbt : PlainState) (rsns_g : List (BitVec 32)) (prop_g : 
              confl_type := ctype_g, confl_ref := cref_g, confl_lit0 := c0_g, confl_lit1 := c1_g,
              oom := oom_g, heur := heur_g }
 
-theorem plain_analyze_wp (Γ : Env)
+private theorem analyze_post_assign_ret {c : PlainCfg} {F0 : CNF Nat} {s sac : PlainState}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {uip rsn : BitVec 32} {phases' : List (BitVec 8)}
+    {m_f : Mem 64}
+    (hret1 : ∀ (st : PlainState) (m' : Mem 64), st.LengthsOk c → st.fuel.toNat ≤ s.fuel.toNat →
+      (∀ i < st.trail_end, (st.trl[i]?.getD 0#32).toNat < 2 * c.mv) →
+      PlainInv c F0 st → st.cur_level < s.cur_level →
+      st.d_cur = s.d_cur → st.d_val = s.d_val → st.probing = s.probing →
+      (PlainMem c st ⋆ R) m' → Q (1#64, ()) m')
+    (hac_core : PlainCoreInv c F0 sac) (hmarks : MarksClear c sac)
+    (hfu : sac.fuel.toNat ≤ s.fuel.toNat) (hcl_lt : sac.cur_level < s.cur_level)
+    (hd1 : sac.d_cur = s.d_cur) (hd2 : sac.d_val = s.d_val) (hpr : sac.probing = s.probing)
+    (huip_lt : uip.toNat < 2 * c.mv) (hph : phases'.length = c.mv)
+    (huip_z : sac.vals[uip.toNat]?.getD 0#8 = 0#8)
+    (hl0 : sac.cur_level = 0 → F0.EntailsClause (cnfClause [uip.toNat]))
+    (hrsn : sac.cur_level ≠ 0 → rsn ≠ 0xFFFFFFFF#32 →
+      if (rsn &&& 0x80000000#32) ≠ 0#32 then
+        let ot := (rsn &&& 0x7FFFFFFF#32).toNat
+        ot < 2 * c.mv ∧ F0.EntailsClause (cnfClause [uip.toNat, ot]) ∧
+        ∃ k < sac.trail_end, (sac.trl[k]?.getD 0#32).toNat = ot ^^^ 1
+      else
+        rsn.toNat ∈ arenaClauseRefs sac ∧ arenaClauseGarb sac rsn.toNat = false ∧
+        ∀ q ∈ arenaClauseLits sac rsn.toNat,
+          q = uip.toNat ∨ ∃ k < sac.trail_end, (sac.trl[k]?.getD 0#32).toNat = q ^^^ 1)
+    (hrsn_mem : sac.cur_level ≠ 0 → rsn ≠ 0xFFFFFFFF#32 → (rsn &&& 0x80000000#32) = 0#32 →
+      uip.toNat ∈ arenaClauseLits sac rsn.toNat)
+    (hflen : (let v := uip.toNat / 2
+      { sac with
+        vals := (sac.vals.set uip.toNat 1#8).set (uip.toNat ^^^ 1) 0xFF#8
+        lvl := sac.lvl.set v (BitVec.ofNat 32 sac.cur_level)
+        rsns := sac.rsns.set v (if sac.cur_level = 0 then 0xFFFFFFFF#32 else rsn)
+        trl := sac.trl.set sac.trail_end uip
+        trail_pos := sac.trail_pos.set v (BitVec.ofNat 32 sac.trail_end)
+        trail_end := sac.trail_end + 1
+        unflushed := if sac.cur_level = 0 then sac.unflushed + 1#64 else sac.unflushed
+        heur := { sac.heur with phases := phases' } }).LengthsOk c)
+    (hm_f : (PlainMem c (let v := uip.toNat / 2
+      { sac with
+        vals := (sac.vals.set uip.toNat 1#8).set (uip.toNat ^^^ 1) 0xFF#8
+        lvl := sac.lvl.set v (BitVec.ofNat 32 sac.cur_level)
+        rsns := sac.rsns.set v (if sac.cur_level = 0 then 0xFFFFFFFF#32 else rsn)
+        trl := sac.trl.set sac.trail_end uip
+        trail_pos := sac.trail_pos.set v (BitVec.ofNat 32 sac.trail_end)
+        trail_end := sac.trail_end + 1
+        unflushed := if sac.cur_level = 0 then sac.unflushed + 1#64 else sac.unflushed
+        heur := { sac.heur with phases := phases' } }) ⋆ R) m_f) :
+    Q (1#64, ()) m_f := by
+  have hfin_core := assign_preserves_core hac_core (lit := uip) (rsn := rsn)
+    (unflushed' := if sac.cur_level = 0 then sac.unflushed + 1#64 else sac.unflushed)
+    huip_lt hph huip_z (by have := hac_core.cur_level_le; om)
+    (fun L h1 h2 => Or.inr (hac_core.levels_inhabited L h1 h2)) hl0 hrsn hrsn_mem
+  exact hret1 _ m_f hflen hfu hfin_core.trail_lits_lt ⟨hfin_core, hmarks⟩ hcl_lt hd1 hd2 hpr hm_f
+
+public theorem plain_analyze_wp (Γ : Env)
     (hAlit : ∀ a m Q X, plainAnalyzeLitSpec a m Q X →
       Γ "plain_analyze_lit" [i64, i32, i32] [.bool] a m Q X)
     (hArsn : ∀ a m Q X, plainAnalyzeRsnSpec a m Q X →
@@ -547,83 +395,73 @@ theorem plain_analyze_wp (Γ : Env)
       Γ "plain_add_clause" [i64, i32, i32, .bool] [i64] a m Q X) :
     ∀ args m Q X, plainAnalyzeSpec args m Q X → Func.wp Γ plain_analyze_body args m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, s, R, rfl, hinv, hconfl, hm, hQ⟩
-  have hmv : c.mv < 2 ^ 28 := c.hmv
-  have har_cap : c.arena_cap < 2 * 2 ^ 28 := c.harena
+  have hmv : c.mv < 2 ^ 28 := c.hmv; have har_cap : c.arena_cap < 2 * 2 ^ 28 := c.harena
   have hcore := hinv.core; have hlen := hcore.lengths
   have hcur_le := hcore.cur_level_le; have hte_le := hlen.trail_end_le
-  have hcur32 : s.cur_level < 2 ^ 32 := by omega
-  have hret0 : ∀ (st : PlainState) (m' : Mem 64),
-      st.LengthsOk c → st.fuel.toNat ≤ s.fuel.toNat →
-      (∀ i < st.trail_end, (st.trl[i]?.getD 0#32).toNat < 2 * c.mv) →
-      st.d_cur = s.d_cur → st.d_val = s.d_val → st.probing = s.probing →
-      (PlainMem c st ⋆ R) m' → Q (0#64, ()) m' :=
+  have hcur32 : s.cur_level < 2 ^ 32 := by om
+  have hret0 : ∀ (st : PlainState) (m' : Mem 64), st.LengthsOk c → st.fuel.toNat ≤ s.fuel.toNat →
+      (∀ i < st.trail_end, (st.trl[i]?.getD 0#32).toNat < 2 * c.mv) → st.d_cur = s.d_cur →
+      st.d_val = s.d_val → st.probing = s.probing → (PlainMem c st ⋆ R) m' → Q (0#64, ()) m' :=
     fun st m' hl hfu htrl hd1 hd2 hpr hm' =>
       analyze_ret_ok hQ 0#64 hl (Or.inl rfl) hfu htrl (fun hc => by cases hc)
         (fun hc => by cases hc) hm' hd1 hd2 hpr
-  -- Step 1: `if (h->cur_level == 0ULL) { return 20ULL; }`
-  unfold Func.wp plain_analyze_body
-  pa_steps_nogrp
-  · have hcl0 : s.cur_level = 0 := ofNat64_eq_zero (by omega) (by assumption)
+  have hret1 : ∀ (st : PlainState) (m' : Mem 64), st.LengthsOk c → st.fuel.toNat ≤ s.fuel.toNat →
+      (∀ i < st.trail_end, (st.trl[i]?.getD 0#32).toNat < 2 * c.mv) →
+      PlainInv c F0 st → st.cur_level < s.cur_level →
+      st.d_cur = s.d_cur → st.d_val = s.d_val → st.probing = s.probing →
+      (PlainMem c st ⋆ R) m' → Q (1#64, ()) m' :=
+    fun st m' hl hfu htrl hpi hcl hd1 hd2 hpr hm' =>
+      analyze_ret_ok hQ 1#64 hl (Or.inr (Or.inl rfl)) hfu htrl (fun hc => by cases hc)
+        (fun _ => ⟨hpi, hcl⟩) hm' hd1 hd2 hpr
+  unfold Func.wp plain_analyze_body; pa_steps_nogrp
+  · have hcl0 : s.cur_level = 0 := ofNat64_eq_zero (by om) (by assumption)
     refine analyze_ret_ok hQ 20#64 hlen (Or.inr (Or.inr rfl)) (Nat.le_refl _)
       hcore.trail_lits_lt (fun _ => ?_) (fun hc => by cases hc) hm rfl rfl rfl
     rcases hconfl with ⟨_, h0, h1, hent, hf0, hf1⟩ | ⟨_, href, hng, hfals⟩
     · exact hcore.level0_unsat_of_bin_conflict hcl0 h0 h1 hent hf0 hf1
     · exact hcore.level0_unsat_of_conflict hcl0 href hng hfals
-  have hcur_pos : 0 < s.cur_level := ofNat64_pos (by assumption)
-  have hmv_pos : 1 ≤ c.mv := by omega
-  -- Step 2: `h->tmp_cnt = 0ULL; h->tmp_len = 1ULL; seed_ok = ...`
+  have hcur_pos : 0 < s.cur_level := ofNat64_pos (by assumption); have hmv_pos : 1 ≤ c.mv := by om
   refine wp_join_group (ts := [.bool])
     (fun (seed_ok, ()) m_sd => ∃ mrk1 tmp1 tc1 tl1 arena1 heur1,
-      let s1 : PlainState :=
-        { s with mrk := mrk1, tmp := tmp1, tmp_cnt := tc1, tmp_len := tl1,
-                 arena := arena1, heur := heur1 }
+      let s1 : PlainState := { s with mrk := mrk1, tmp := tmp1, tmp_cnt := tc1, tmp_len := tl1,
+                                      arena := arena1, heur := heur1 }
       PlainCoreInv c F0 s1 ∧ 1 ≤ tl1 ∧ tl1 ≤ c.mv ∧
-      (seed_ok = true →
-        tc1 = (curTrailIdxs s mrk1 s.trail_end).length ∧
+      (seed_ok = true → tc1 = (curTrailIdxs s mrk1 s.trail_end).length ∧
         LowerInv c s tmp1 mrk1 tl1 ∧ MarksCov c s tmp1 mrk1 tl1 ∧
         F0.EntailsClause (cnfClause (activeResolvent s tmp1 mrk1 tl1 s.trail_end))) ∧
       (PlainMem c s1 ⋆ R) m_sd) ?_ ?_
-  · -- Post-seed continuation
-    rintro _ ⟨seed_ok, ⟨⟩⟩ m_sd ⟨mrk1, tmp1, tc1, tl1, arena1, heur1,
+  · rintro _ ⟨seed_ok, ⟨⟩⟩ m_sd ⟨mrk1, tmp1, tc1, tl1, arena1, heur1,
       hcore1, htl1_ge1, htl1_mv, hsd_ok, hm_sd⟩
-    have hfail_cm : ∀ (st : PlainState) (mf : Mem 64),
-        st.LengthsOk c → st.tmp_len ≤ c.mv → st.fuel.toNat ≤ s.fuel.toNat →
-        (∀ i < st.trail_end, (st.trl[i]?.getD 0#32).toNat < 2 * c.mv) →
-        st.d_cur = s.d_cur → st.d_val = s.d_val → st.probing = s.probing →
-        (PlainMem c st ⋆ R) mf →
-        wp Γ Q X
-          (Expr.call (rs := [i64]) (as := [i64, i64]) (bs := []) "plain_clear_marks"
-            (Arg.var c.hdr, Arg.imm 0#64, ())
-            fun _ => Expr.ret (rs := [i64]) (Arg.imm 0#64, ())) mf := by
+    have hfail_cm : ∀ (st : PlainState) (mf : Mem 64), st.LengthsOk c → st.tmp_len ≤ c.mv →
+        st.fuel.toNat ≤ s.fuel.toNat →
+        (∀ i < st.trail_end, (st.trl[i]?.getD 0#32).toNat < 2 * c.mv) → st.d_cur = s.d_cur →
+        st.d_val = s.d_val → st.probing = s.probing → (PlainMem c st ⋆ R) mf →
+        wp Γ Q X (Expr.call (rs := [i64]) (as := [i64, i64]) (bs := []) "plain_clear_marks"
+          (Arg.var c.hdr, Arg.imm 0#64, ()) fun _ => Expr.ret (rs := [i64]) (Arg.imm 0#64, ()))
+          mf := by
       intro st mf hsfl htlf hfu htrl hd1 hd2 hpr hmf
       refine wp_call_of_spec _ _ (hCm _ _ _ _ ⟨c, st, R, rfl, hsfl, htlf, hmf,
         fun mrk_c m_c hmc_l _ _ _ hm_c => ?_⟩)
-      wp_unfold
-      exact hret0 { st with mrk := mrk_c } m_c { hsfl with mrk_len := hmc_l } hfu htrl
+      wp_unfold; exact hret0 { st with mrk := mrk_c } m_c { hsfl with mrk_len := hmc_l } hfu htrl
         hd1 hd2 hpr hm_c
     cases seed_ok with
     | false =>
-      pa_steps
-      exact hfail_cm _ m_sd hcore1.lengths htl1_mv (Nat.le_refl _) hcore.trail_lits_lt
+      pa_steps; exact hfail_cm _ m_sd hcore1.lengths htl1_mv (Nat.le_refl _) hcore.trail_lits_lt
         rfl rfl rfl hm_sd
     | true =>
       obtain ⟨htc1_eq, hlow1, hcov1, hent1⟩ := hsd_ok rfl
       have htc1_le_mv : tc1 ≤ c.mv := by
-        rw [htc1_eq]; exact Nat.le_trans (List.length_filter_le _ _) (by simp; omega)
+        rw [htc1_eq]; exact Nat.le_trans (List.length_filter_le _ _) (by simp; om)
       pa_steps
-      · -- `h->tmp_cnt == 0ULL`
-        have htc1_0 : tc1 = 0 := ofNat64_eq_zero (by omega) (by assumption)
+      · have htc1_0 : tc1 = 0 := ofNat64_eq_zero (by om) (by assumption)
         refine wp_call_of_spec _ _ (hCm _ _ _ _ ⟨c, _, R, rfl, hcore1.lengths, htl1_mv, hm_sd,
           fun mrk_z m_z hmlz _ _ _ hm_z => ?_⟩)
-        let sz : PlainState :=
-          { s with mrk := mrk_z, tmp := tmp1, tmp_cnt := tc1, tmp_len := tl1,
-                   arena := arena1, heur := heur1 }
-        have hlen_z : sz.LengthsOk c := { hcore1.lengths with mrk_len := hmlz }
-        pa_steps
-        · have htl_is1 : tl1 = 1 := ofNat64_eq_one (by omega) (by assumption)
-          refine analyze_ret_ok hQ 20#64 hlen_z
-            (Or.inr (Or.inr rfl)) (Nat.le_refl _) hcore.trail_lits_lt (fun _ => ?_)
-            (fun hc => by cases hc) hm_z rfl rfl rfl
+        let sz : PlainState := { s with mrk := mrk_z, tmp := tmp1, tmp_cnt := tc1, tmp_len := tl1,
+                                        arena := arena1, heur := heur1 }
+        have hlen_z : sz.LengthsOk c := { hcore1.lengths with mrk_len := hmlz }; pa_steps
+        · have htl_is1 : tl1 = 1 := ofNat64_eq_one (by om) (by assumption)
+          refine analyze_ret_ok hQ 20#64 hlen_z (Or.inr (Or.inr rfl)) (Nat.le_refl _)
+            hcore.trail_lits_lt (fun _ => ?_) (fun hc => by cases hc) hm_z rfl rfl rfl
           have hres_nil : activeResolvent s tmp1 mrk1 tl1 s.trail_end = [] := by
             unfold activeResolvent lowerLits curLits
             have hct_nil : curTrailIdxs s mrk1 s.trail_end = [] :=
@@ -657,9 +495,9 @@ theorem plain_analyze_wp (Γ : Env)
           have huip_lt : uip.toNat < 2 * c.mv := huip_nat ▸ litNeg_lt_two_mul hp_lt
           have huip_ne : uip ≠ 0xFFFFFFFF#32 := fun heq => by
             have := congrArg BitVec.toNat heq
-            have : (0xFFFFFFFF#32).toNat = 2 ^ 32 - 1 := rfl; omega
+            have : (0xFFFFFFFF#32).toNat = 2 ^ 32 - 1 := rfl; om
           have htb_len : tmp_b.length = c.mv := hcore_b.lengths.tmp_len_arr
-          have h0_tmpb : 0 < tmp_b.length := by omega
+          have h0_tmpb : 0 < tmp_b.length := by om
           pa_steps
           · exact absurd hc huip_ne
           · let tmp0 := tmp_b.set 0 uip
@@ -669,7 +507,7 @@ theorem plain_analyze_wp (Γ : Env)
             have hst0_len : st0.LengthsOk c :=
               { hcore_b.lengths with tmp_len_arr := by dsimp [st0, tmp0]; simp [htb_len] }
             have htmp0_gt0 : ∀ j, 1 ≤ j → tmp0[j]? = tmp_b[j]? := fun _ _ =>
-              List.getElem?_set_ne (by omega)
+              List.getElem?_set_ne (by om)
             have hlow0 : LowerInv c s tmp0 mrk_b tl_b := fun j h1 h2 =>
               htmp0_gt0 j h1 ▸ hlow_b j h1 h2
             have hcov0 : MarksCov c s tmp0 mrk_b tl_b := fun v hv hnz =>
@@ -678,7 +516,7 @@ theorem plain_analyze_wp (Γ : Env)
             have hlowLits0 : lowerLits tmp0 tl_b = lowerLits tmp_b tl_b := by
               change lowerLits (tmp_b.set 0 uip) tl_b = lowerLits tmp_b tl_b
               unfold lowerLits; cases tmp_b <;> rfl
-            have htmp0_0 : tmp0[0]? = some uip := List.getElem?_set_self (by omega)
+            have htmp0_0 : tmp0[0]? = some uip := List.getElem?_set_self (by om)
             refine wp_call_of_spec _ _ (hCm _ _ _ _ ⟨c, st0, R, rfl, hst0_len, htlb_mv, hm,
               fun mrk_c m_c hmcl hmc_pres hmc_clrt hmc_clrr hm_c => ?_⟩)
             let sc : PlainState := { s with
@@ -687,7 +525,7 @@ theorem plain_analyze_wp (Γ : Env)
             have hsc_core : PlainCoreInv c F0 sc :=
               same_core_plainCoreInv hcore_b hmcl (by simp [tmp0, htb_len]) htlb_mv
             have hsc_inv : PlainInv c F0 sc := ⟨hsc_core, clear_marks_restores_marksClear hcov0
-              hct_b0 hmc_pres hmc_clrt ((bv64_ofNat_toNat (by omega : idx < 2 ^ 64)) ▸ hmc_clrr)⟩
+              hct_b0 hmc_pres hmc_clrt ((bv64_ofNat_toNat (by om : idx < 2 ^ 64)) ▸ hmc_clrr)⟩
             pa_steps
             -- Bump loop: `bi = 1 ..< tl_b`
             refine wp_loop_group (fun r (bi_v, ()) m_bi => ∃ bi heur_bi,
@@ -697,9 +535,9 @@ theorem plain_analyze_wp (Γ : Env)
               pa_steps
               · have hbilt : bi < tl_b := by
                   have hlt : bi % 2 ^ 64 < tl_b % 2 ^ 64 := by assumption
-                  rwa [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hlt
+                  rwa [Nat.mod_eq_of_lt (by om), Nat.mod_eq_of_lt (by om)] at hlt
                 have hbi_t : (BitVec.ofNat 64 bi).toNat < tmp0.length := by
-                  rw [bv64_ofNat_toNat (by omega)]; simp [tmp0, htb_len]; omega
+                  rw [bv64_ofNat_toNat (by om)]; simp [tmp0, htb_len]; om
                 pa_steps
                 refine wp_call_of_spec _ _ (hBv _ _ _ _ ⟨c, { sc with heur := heur_bi }, R, rfl,
                   hsc_core.lengths.with_heur hh_bi, hm_bi, fun heur_bv m_bv hh_bv hm_bv => ?_⟩)
@@ -707,8 +545,8 @@ theorem plain_analyze_wp (Γ : Env)
                 refine wp_call_of_spec _ _ (hQmtf _ _ _ _ ⟨c, { sc with heur := heur_bv }, R, rfl,
                   hsc_core.lengths.with_heur hh_bv, hm_bv, fun heur_qm m_qm hh_qm hm_qm => ?_⟩)
                 pa_steps; rw [bv64_add1_ofNat]
-                exact ih_bi (tl_b - (bi + 1)) _ _ (by omega)
-                  ⟨bi + 1, heur_qm, by omega, by omega, rfl, rfl, hh_qm, hm_qm⟩
+                exact ih_bi (tl_b - (bi + 1)) _ _ (by om)
+                  ⟨bi + 1, heur_qm, by om, by om, rfl, rfl, hh_qm, hm_qm⟩
               · -- Post-bump loop: `plain_bump_decay`, `plain_min_shrink`, `plain_tick_rel`, glue
                 refine wp_call_of_spec _ _ (hBd _ _ _ _ ⟨c, { sc with heur := heur_bi }, R, rfl,
                   hsc_core.lengths.with_heur hh_bi, hm_bi, fun heur_bd m_bd hh_bd hm_bd => ?_⟩)
@@ -723,7 +561,7 @@ theorem plain_analyze_wp (Γ : Env)
                     l < 2 * c.mv ∧ s.vals[l]?.getD 0#8 = 0xFF#8 := fun k hk => by
                   cases k with
                   | zero => rw [htmp0_0, Option.getD_some]; exact ⟨huip_lt, huip_fals⟩
-                  | succ k' => let hlk := hlow0 (k' + 1) (by omega) hk; exact ⟨hlk.1, hlk.2.1⟩
+                  | succ k' => let hlk := hlow0 (k' + 1) (by om) hk; exact ⟨hlk.1, hlk.2.1⟩
                 have hms_low : ∀ k, 1 ≤ k → k < tl_b → let l := (tmp0[k]?.getD 0#32).toNat
                     0 < (s.lvl[l / 2]?.getD 0#32).toNat ∧
                     (s.lvl[l / 2]?.getD 0#32).toNat < s.cur_level := fun k hk1 hk2 =>
@@ -738,7 +576,7 @@ theorem plain_analyze_wp (Γ : Env)
                             min_clr := mclr_ms, min_clr_len := mcl_ms, min_clr_full := mcf_ms,
                             heur := heur_ms }
                 dsimp only [sc] at hms_inv htlms_le htmpms_0 hms_post hm_ms
-                have htlms_mv : tl_ms ≤ c.mv := by omega
+                have htlms_mv : tl_ms ≤ c.mv := by om
                 have htmpms_0' : tmp_ms[0]? = some uip := htmpms_0.trans htmp0_0
                 pa_steps
                 refine wp_call_of_spec _ _ (hTr _ _ _ _ ⟨c, sms, R, rfl, hms_inv.core.lengths,
@@ -757,22 +595,22 @@ theorem plain_analyze_wp (Γ : Env)
                   pa_steps
                   · have hgilt : gi < tl_ms := by
                       have hlt : gi % 2 ^ 64 < tl_ms % 2 ^ 64 := by assumption
-                      rwa [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hlt
-                    have hgi_nat := bv64_ofNat_toNat (by omega : gi < 2 ^ 64)
+                      rwa [Nat.mod_eq_of_lt (by om), Nat.mod_eq_of_lt (by om)] at hlt
+                    have hgi_nat := bv64_ofNat_toNat (by om : gi < 2 ^ 64)
                     have hgi_t : (BitVec.ofNat 64 gi).toNat < tmp_ms.length :=
-                      hgi_nat.symm ▸ by omega
+                      hgi_nat.symm ▸ by om
                     have hgi_v :
                         ((tmp_ms[(BitVec.ofNat 64 gi).toNat]'hgi_t >>> 1).setWidth 64).toNat <
                           s.lvl.length := by
                       rw [bv_c0_zext32_64, bv32_lshr_1, hlen.lvl_len,
-                        getElem_eq_of_idx hgi_nat (hj := (by omega : gi < tmp_ms.length))]
+                        getElem_eq_of_idx hgi_nat (hj := (by om : gi < tmp_ms.length))]
                       have h1 := (hms_post gi hgi1 hgilt).1
-                      rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at h1; omega
+                      rw [List.getElem?_eq_getElem (by om), Option.getD_some] at h1; om
                     pa_steps
                     all_goals
                       rw [bv64_add1_ofNat]
-                      exact ih_gi (tl_ms - (gi + 1)) _ _ (by omega)
-                        ⟨gi + 1, by omega, by omega, rfl, rfl, hm_gi⟩
+                      exact ih_gi (tl_ms - (gi + 1)) _ _ (by om)
+                        ⟨gi + 1, by om, by om, rfl, rfl, hm_gi⟩
                   · -- Post-glue loop: `plain_ema_update` then unit vs non-unit branch
                     refine wp_call_of_spec _ _ (hEma _ _ _ _ ⟨c, str, R, rfl, hstr_len, hm_gi,
                       fun heur_em m_em hh_em _ hm_em => ?_⟩)
@@ -781,7 +619,7 @@ theorem plain_analyze_wp (Γ : Env)
                     have hsem_len : sem.LengthsOk c := hsem_inv.core.lengths
                     pa_steps
                     · -- Unit learned clause (`tl_ms == 1`, lines 903-908)
-                      have htl_is1 : tl_ms = 1 := ofNat64_eq_one (by omega) (by assumption)
+                      have htl_is1 : tl_ms = 1 := ofNat64_eq_one (by om) (by assumption)
                       have hent_unit : F0.EntailsClause (cnfClause [uip.toNat]) := by
                         rw [tmp_take_eq_cons_lowerLits htlms1 htmpms_0'] at hent_ms
                         have hnil : lowerLits tmp_ms tl_ms = [] := by
@@ -789,58 +627,50 @@ theorem plain_analyze_wp (Γ : Env)
                         rwa [hnil] at hent_ms
                       refine wp_call_of_spec _ _ (hBt (c.hdr, 0#64, ()) _ _ _
                         ⟨c, sem, R, rfl, hsem_len, hsem_inv.core.trail_lits_lt, hm_em, ?_⟩)
-                      intro vals_bt lvl_bt rsns_bt te_bt prop_bt heur_bt m_bt _
+                      intro vals_bt lvl_bt rsns_bt te_bt prop_bt heur_bt m_bt s_bt0
                         hbt_len hbt_te_le hbt_prop_le _ _ hbt_cond hm_bt
                       obtain ⟨hbt_core, _⟩ := hbt_cond F0 hsem_inv.core (Nat.zero_le _)
                       let sbt : PlainState :=
                         { sem with vals := vals_bt, lvl := lvl_bt, rsns := rsns_bt,
                                    trail_end := te_bt, propagated := prop_bt,
                                    cur_level := 0, heur := heur_bt }
-                      have huip_vlen : uip.toNat < vals_bt.length := by
-                        rw [hbt_len.vals_len]; exact huip_lt
-                      pa_steps
+                      have huip_vlen : (p_bv ^^^ 1#32).toNat < s_bt0.vals.length :=
+                        hbt_len.vals_len.symm ▸ huip_lt; pa_steps
                       · exact hret0 sbt m_bt hbt_len (Nat.le_refl _) hbt_core.trail_lits_lt
                           rfl rfl rfl hm_bt
                       · have huip_z : vals_bt[uip.toNat]?.getD 0#8 = 0#8 :=
                           vals_getD_eq0 huip_vlen (by assumption)
                         have hbt_te_lt : te_bt < c.mv :=
                           hbt_core.trail_end_lt_of_unassigned huip_lt huip_z
-                        have hnot_oob : ¬ (c.mv ≤ uip.toNat / 2 ∨ c.mv ≤ te_bt) := by omega
+                        have hnot_oob : ¬ (c.mv ≤ uip.toNat / 2 ∨ c.mv ≤ sbt.trail_end) :=
+                          by dsimp [sbt]; om
                         refine wp_call_of_spec _ _ (hAsgn (c.hdr, uip, 0xFFFFFFFF#32, ()) _ _ _
                           ⟨c, sbt, R, rfl, hbt_len, by dsimp [sbt]; decide, hm_bt, ?_⟩)
-                        dsimp only [sbt]; simp only [hnot_oob, ↓reduceIte]
-                        intro phases' m_f hph hflen hm_f
-                        pa_steps
-                        have hfin_core := assign_preserves_core hbt_core (lit := uip)
-                          (rsn := 0xFFFFFFFF#32) (unflushed' := s.unflushed + 1#64)
-                          huip_lt hph huip_z (by change 0 ≤ te_bt + 1; omega)
-                          (fun L h1 h2 => by change L ≤ 0 at h2; omega)
-                          (fun _ => hent_unit) (fun _ hne => absurd rfl hne)
-                          (fun _ hne _ => absurd rfl hne)
-                        exact analyze_ret_ok hQ 1#64 hflen (Or.inr (Or.inl rfl)) (Nat.le_refl _)
-                          hfin_core.trail_lits_lt (fun hc => by cases hc)
-                          (fun _ => ⟨⟨hfin_core, hsem_inv.marks⟩, hcur_pos⟩) hm_f rfl rfl rfl
+                        simp only [hnot_oob, ↓reduceIte]; intro phases' m_f hph hflen hm_f; pa_steps
+                        exact analyze_post_assign_ret hret1 hbt_core hsem_inv.marks (Nat.le_refl _)
+                          hcur_pos rfl rfl rfl huip_lt hph huip_z (fun _ => hent_unit)
+                          (fun _ hne => absurd rfl hne) (fun _ hne _ => absurd rfl hne) hflen hm_f
                     · -- Non-unit learned clause (`tl_ms ≥ 2`, lines 909-931)
                       clear hCm hBv hQmtf hBd hMs hTr hEma hlow0 hcov0 hlow_b hcov_b hent_b
                         hlowLits0 hsc_core hsc_inv hms_lits hms_low hbd_inv hent0
                         hstr_inv hstr_len hm_c hm_bi hm_bd hm_ms hm_tr
                       have htl_ge2 : 2 ≤ tl_ms := by
                         have hne : ¬ BitVec.ofNat 64 tl_ms = 1#64 := by assumption
-                        have : tl_ms ≠ 1 := fun h1 => hne (by rw [h1]); omega
-                      have h1_tms : 1 < tmp_ms.length := by omega
-                      have hmi_lt : tl_ms - 1 < tmp_ms.length := by omega
-                      have hmi_post := hms_post (tl_ms - 1) (by omega) (by omega)
+                        have : tl_ms ≠ 1 := fun h1 => hne (by rw [h1]); om
+                      have h1_tms : 1 < tmp_ms.length := by om
+                      have hmi_lt : tl_ms - 1 < tmp_ms.length := by om
+                      have hmi_post := hms_post (tl_ms - 1) (by om) (by om)
                       let max_lvl : Nat :=
                         (s.lvl[(tmp_ms[tl_ms - 1]?.getD 0#32).toNat / 2]?.getD 0#32).toNat
                       have hml_pos : 0 < max_lvl := hmi_post.2.2.1
                       have hml_lt : max_lvl < s.cur_level := hmi_post.2.2.2.1
                       have hmi_eq : (BitVec.ofNat 64 tl_ms - 1).toNat = tl_ms - 1 :=
-                        bv64_sub1_toNat (by omega) (by omega)
+                        bv64_sub1_toNat (by om) (by om)
                       have hmi_t : (BitVec.ofNat 64 tl_ms - 1).toNat < tmp_ms.length := by
                         rw [hmi_eq]; exact hmi_lt
                       have hmi_v : (tmp_ms[tl_ms - 1]'hmi_lt).toNat / 2 < s.lvl.length := by
                         rw [hlen.lvl_len]; have h1 := hmi_post.1
-                        rw [List.getElem?_eq_getElem hmi_lt, Option.getD_some] at h1; omega
+                        rw [List.getElem?_eq_getElem hmi_lt, Option.getD_some] at h1; om
                       have hmi_v' : ((tmp_ms[(BitVec.ofNat 64 tl_ms - 1).toNat]'hmi_t >>>
                           1).setWidth 64).toNat < s.lvl.length := by
                         rw [bv_c0_zext32_64, bv32_lshr_1]
@@ -854,17 +684,17 @@ theorem plain_analyze_wp (Γ : Env)
                         by simp only [List.length_set]; exact hmi_t
                       pa_steps
                       · exfalso
-                        have h1 := bv64_sub1_raw (by omega : 0 < tl_ms) (by omega)
+                        have h1 := bv64_sub1_raw (by om : 0 < tl_ms) (by om)
                         have hmod : (tmp_ms[tl_ms - 1]'hmi_lt).toNat / 2 % 2 ^ 64 =
-                            (tmp_ms[tl_ms - 1]'hmi_lt).toNat / 2 := Nat.mod_eq_of_lt (by omega)
+                            (tmp_ms[tl_ms - 1]'hmi_lt).toNat / 2 := Nat.mod_eq_of_lt (by om)
                         change s.cur_level % 2 ^ 64 % 2 ^ 32 % 2 ^ 64 ≤
                           (s.lvl[(tmp_ms[(2 ^ 64 - BitVec.toNat (1 : BitVec 64) + tl_ms) %
                             2 ^ 64]'(by rw [h1]; exact hmi_lt)).toNat / 2 % 2 ^ 64]'(by
                               simp only [h1, hmod]; exact hmi_v)).toNat % 2 ^ 64 at hc
                         simp only [h1, hmod, hml_get,
-                          Nat.mod_eq_of_lt (by omega : max_lvl < 2 ^ 64),
-                          Nat.mod_eq_of_lt (by omega : s.cur_level < 2 ^ 64),
-                          Nat.mod_eq_of_lt hcur32] at hc; omega
+                          Nat.mod_eq_of_lt (by om : max_lvl < 2 ^ 64),
+                          Nat.mod_eq_of_lt (by om : s.cur_level < 2 ^ 64),
+                          Nat.mod_eq_of_lt hcur32] at hc; om
                       · let w1 := tmp_ms[1]'h1_tms
                         let wm := tmp_ms[tl_ms - 1]'hmi_lt
                         let tmp_sw := (tmp_ms.set 1 wm).set (tl_ms - 1) w1
@@ -873,13 +703,13 @@ theorem plain_analyze_wp (Γ : Env)
                         have hsw_core : PlainCoreInv c F0 s_sw :=
                           same_core_plainCoreInv hsem_inv.core hsem_len.mrk_len hsw_len
                             hsem_len.tmp_len_le
-                        obtain ⟨hsw_iff, hsw_mem, _, _⟩ := swap_tmp_props htl_ge2 (by omega)
-                          (by omega : 1 ≤ tl_ms - 1) (by omega : tl_ms - 1 < tl_ms) htmpms_0'
+                        obtain ⟨hsw_iff, hsw_mem, _, _⟩ := swap_tmp_props htl_ge2 (by om)
+                          (by om : 1 ≤ tl_ms - 1) (by om : tl_ms - 1 < tl_ms) htmpms_0'
                         have hsw_get1 : tmp_sw[1]? = some wm :=
-                          swap_tmp_get_1 htl_ge2 (by omega) (by omega) (by omega)
+                          swap_tmp_get_1 htl_ge2 (by om) (by om) (by om)
                         have hsw_get0 : tmp_sw[0]? = some uip := by
                           dsimp only [tmp_sw]
-                          rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+                          rw [List.getElem?_set_ne (by om), List.getElem?_set_ne (by om)]
                           exact htmpms_0'
                         have hent_sw :
                             F0.EntailsClause (cnfClause ((tmp_sw.take tl_ms).map BitVec.toNat)) :=
@@ -899,7 +729,7 @@ theorem plain_analyze_wp (Γ : Env)
                               BitVec.ofNat 64 max_lvl := by
                           apply BitVec.eq_of_toNat_eq
                           simp only [bv_c0, bv_c0_zext32_64, bv32_lshr_1, hmi_eq, hml_get,
-                            Nat.mod_eq_of_lt (by omega : max_lvl < 2 ^ 64)]
+                            Nat.mod_eq_of_lt (by om : max_lvl < 2 ^ 64)]
                         rw [hml_bv]
                         refine wp_call_of_spec _ _
                           (hBt (c.hdr, BitVec.ofNat 64 max_lvl, ()) _ _ _
@@ -907,9 +737,9 @@ theorem plain_analyze_wp (Γ : Env)
                         intro vals_bt lvl_bt rsns_bt te_bt prop_bt heur_bt m_bt s_bt
                           hbt_len hbt_te_le hbt_prop_le _ _ hbt_cond hm_bt
                         have hml_nat : (BitVec.ofNat 64 max_lvl).toNat = max_lvl :=
-                          bv64_ofNat_toNat (by omega)
+                          bv64_ofNat_toNat (by om)
                         obtain ⟨hbt_core, hbt_keep⟩ := hbt_cond F0 hsw_core
-                          (by dsimp [s_sw, sem, str, sms, sc]; rw [hml_nat]; omega)
+                          (by dsimp [s_sw, sem, str, sms, sc]; rw [hml_nat]; om)
                         dsimp only [s_bt] at hbt_core hbt_keep hm_bt
                         rw [hml_nat] at hbt_core hbt_keep hm_bt
                         let sbt : PlainState :=
@@ -946,146 +776,163 @@ theorem plain_analyze_wp (Γ : Env)
                               fred_g, ni_g, nr_g, nb_g, unfl_g, fuel_g, ctype_g, cref_g, c0_g, c1_g,
                               oom_g, heur_g, hgc_inv, hgc_fuel, hm_gc⟩
                           clear hDefrag hRed hbt_inv hbt_core hbt_len hm_bt hm_sw
-                          let s_gc := gcState sbt rsns_g prop_g wvec_g arena_g alen_g wstk_g
-                            wlen_g wu_g ag_g fred_g ni_g nr_g nb_g unfl_g fuel_g ctype_g cref_g
-                            c0_g c1_g oom_g heur_g
+                          obtain ⟨s_gc, hs_gc⟩ : ∃ s_gc, s_gc = gcState sbt rsns_g prop_g wvec_g
+                            arena_g alen_g wstk_g wlen_g wu_g ag_g fred_g ni_g nr_g nb_g unfl_g
+                            fuel_g ctype_g cref_g c0_g c1_g oom_g heur_g := ⟨_, rfl⟩
+                          rw [← hs_gc] at hgc_inv hm_gc
+                          obtain ⟨hgc_tl, hgc_tmp, hgc_vals, hgc_te, hgc_cl, hgc_trl, hgc_fu,
+                            hgc_al, hgc_dc, hgc_dv, hgc_pr⟩ :
+                            s_gc.tmp_len = tl_ms ∧ s_gc.tmp = tmp_sw ∧ s_gc.vals = vals_bt ∧
+                            s_gc.trail_end = te_bt ∧ s_gc.cur_level = max_lvl ∧ s_gc.trl = s.trl ∧
+                            s_gc.fuel = fuel_g ∧ s_gc.arena_len = alen_g ∧ s_gc.d_cur = s.d_cur ∧
+                            s_gc.d_val = s.d_val ∧ s_gc.probing = s.probing := by
+                            subst hs_gc
+                            exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+                          clear hs_gc
                           have hgc_len : s_gc.LengthsOk c := hgc_inv.core.lengths
-                          pa_steps
+                          pa_steps; rw [hgc_tl]
                           have htl_tr32 : ((BitVec.ofNat 64 tl_ms).setWidth 32).toNat = tl_ms := by
-                            rw [bv64_trunc32_ofNat (by omega), bv32_ofNat_toNat (by omega)]
+                            rw [bv64_trunc32_ofNat (by om), bv32_ofNat_toNat (by om)]
                           refine wp_call_of_spec _ _
                             (hAddCl (c.hdr, (BitVec.ofNat 64 tl_ms).setWidth 32,
                               glue_v.setWidth 32, true, ()) _ _ _
-                              ⟨c, F0, s_gc, R, rfl, hgc_inv.core, by rw [htl_tr32]; omega,
+                              ⟨c, F0, s_gc, R, rfl, hgc_inv.core, by rw [htl_tr32]; om,
                                 fun _ =>
-                                  ⟨by dsimp [s_gc, sbt, s_sw]; rw [htl_tr32]; exact hsw_lits_lt,
-                                   by dsimp [s_gc, sbt, s_sw]; rw [htl_tr32]; exact hent_sw⟩,
+                                  ⟨by rw [hgc_tmp, htl_tr32]; exact hsw_lits_lt,
+                                   by rw [hgc_tmp, htl_tr32]; exact hent_sw⟩,
                                 hm_gc, ?_⟩)
                           rw [htl_tr32]
-                          simp only [show ¬ tl_ms < 2 by omega, ↓reduceIte]
+                          simp only [show ¬ tl_ms < 2 by om, ↓reduceIte]
                           by_cases htl2 : tl_ms = 2
                           · simp only [htl2, ↓reduceIte]
                             intro r_ac wvec_a wstk_a wlen_a wu_a nb_a wsort_a m_ac hr_ac hac_core
                               hm_ac
-                            let sac : PlainState :=
+                            obtain ⟨sac, hsac⟩ : ∃ sac : PlainState, sac =
                               { s_gc with wvec := wvec_a, wstk := wstk_a, wlen := wlen_a,
                                           wusable := wu_a, num_binary := nb_a,
-                                          heur := { heur_g with wsort := wsort_a } }
+                                          heur := { s_gc.heur with wsort := wsort_a } } := ⟨_, rfl⟩
+                            rw [← hsac] at hac_core hm_ac
                             have hac_len : sac.LengthsOk c := hac_core.lengths
-                            have huip_vlen : uip.toNat < vals_bt.length := by
-                              have := hac_len.vals_len; dsimp [sac, s_gc, sbt] at this; omega
-                            have h1_sw : 1 < tmp_sw.length := by omega
+                            have huip_vlen : (p_bv ^^^ 1#32).toNat < sac.vals.length :=
+                              hac_len.vals_len.symm ▸ huip_lt
+                            have h1_sw : 1 < tmp_sw.length := by om
+                            have h1_sac : 1 < sac.tmp.length := by rw [hac_len.tmp_len_arr]; om
+                            have hfu_sac : sac.fuel.toNat ≤ s.fuel.toNat := by
+                              rw [hsac]; exact hgc_fu.symm ▸ hgc_fuel
+                            have hdc_sac : sac.d_cur = s.d_cur := by rw [hsac]; exact hgc_dc
+                            have hdv_sac : sac.d_val = s.d_val := by rw [hsac]; exact hgc_dv
+                            have hpr_sac : sac.probing = s.probing := by rw [hsac]; exact hgc_pr
+                            have hcl_sac : sac.cur_level = max_lvl := by rw [hsac]; exact hgc_cl
+                            have hte_sac : sac.trail_end = te_bt := by rw [hsac]; exact hgc_te
+                            have htrl_sac : sac.trl = s.trl := by rw [hsac]; exact hgc_trl
+                            have hmrk_sac : MarksClear c sac := fun v hv => by
+                              rw [hsac]; exact hgc_inv.marks v hv
                             pa_steps
-                            · exact hret0 sac m_ac hac_len hgc_fuel hac_core.trail_lits_lt
-                                rfl rfl rfl hm_ac
-                            · exact hret0 sac m_ac hac_len hgc_fuel hac_core.trail_lits_lt
-                                rfl rfl rfl hm_ac
-                            · have huip_z : vals_bt[uip.toNat]?.getD 0#8 = 0#8 :=
+                            · exact hret0 sac m_ac hac_len hfu_sac hac_core.trail_lits_lt
+                                hdc_sac hdv_sac hpr_sac hm_ac
+                            · exact hret0 sac m_ac hac_len hfu_sac hac_core.trail_lits_lt
+                                hdc_sac hdv_sac hpr_sac hm_ac
+                            · have huip_z : sac.vals[uip.toNat]?.getD 0#8 = 0#8 :=
                                 vals_getD_eq0 huip_vlen (by assumption)
-                              have hac_te_lt : te_bt < c.mv :=
-                                hac_core.trail_end_lt_of_unassigned huip_lt huip_z
-                              have hnot_oob : ¬ (c.mv ≤ uip.toNat / 2 ∨ c.mv ≤ te_bt) := by omega
-                              have hwm_eq : tmp_sw[1]'h1_sw = wm := by
-                                have h1 := List.getElem?_eq_getElem h1_sw
-                                rw [hsw_get1] at h1; exact (Option.some.inj h1).symm
+                              have hac_te_lt := hac_core.trail_end_lt_of_unassigned huip_lt huip_z
+                              have hnot_oob : ¬ (c.mv ≤ uip.toNat / 2 ∨ c.mv ≤ sac.trail_end) :=
+                                fun h => h.elim (by om) (Nat.not_le.mpr hac_te_lt)
+                              have hwm_eq : sac.tmp[1]'h1_sac = wm := by
+                                simp only [hsac, hgc_tmp]; exact Option.some.inj
+                                  ((List.getElem?_eq_getElem h1_sw).symm.trans hsw_get1)
+                              clear hsac
                               have hwm_lt : wm.toNat < 2 * c.mv := by
-                                have h1 := (hms_post (tl_ms - 1) (by omega) (by omega)).1
-                                rwa [List.getElem?_eq_getElem hmi_lt, Option.getD_some] at h1
-                              have hbin_props := bin_rsn_mask_props (l := wm) (by omega)
+                                simpa [List.getElem?_eq_getElem hmi_lt] using
+                                  (hms_post (tl_ms - 1) (by om) (by om)).1
+                              have hbin_props := bin_rsn_mask_props (l := wm) (by om)
                               refine wp_call_of_spec _ _
                                 (hAsgn (c.hdr, uip,
-                                  (tmp_sw[1]'h1_sw &&& 0x7FFFFFFF#32) ||| 0x80000000#32, ()) _ _ _
-                                  ⟨c, sac, R, rfl, hac_len, by dsimp [sac, s_gc, sbt]; omega,
-                                    hm_ac, ?_⟩)
-                              dsimp only [sac, s_gc, sbt]; simp only [hnot_oob, ↓reduceIte]
-                              intro phases' m_f hph hflen hm_f
-                              pa_steps
-                              have hfin_core := assign_preserves_core hac_core (lit := uip)
-                                (rsn := (tmp_sw[1]'h1_sw &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
-                                (unflushed' := if max_lvl = 0 then unfl_g + 1#64 else unfl_g)
-                                huip_lt hph huip_z
-                                (by have := hac_core.cur_level_le
-                                    dsimp [sac, s_gc, sbt] at this ⊢; omega)
-                                (fun L h1 h2 => Or.inr (hac_core.levels_inhabited L h1 h2))
-                                (fun h0 => by dsimp [sac, s_gc, sbt] at h0; omega)
+                                  (sac.tmp[1]'h1_sac &&& 0x7FFFFFFF#32) ||| 0x80000000#32, ()) _ _ _
+                                  ⟨c, sac, R, rfl, hac_len, by rw [hcl_sac]; om, hm_ac, ?_⟩)
+                              simp only [hnot_oob, ↓reduceIte]
+                              intro phases' m_f hph hflen hm_f; pa_steps
+                              exact analyze_post_assign_ret hret1 hac_core hmrk_sac hfu_sac
+                                (hcl_sac.symm ▸ hml_lt) hdc_sac hdv_sac hpr_sac huip_lt hph huip_z
+                                (fun h0 => by rw [hcl_sac] at h0; om)
                                 (fun _ _ => by
                                   rw [hwm_eq]; split
-                                  · simp only [hbin_props.2.2]
-                                    refine ⟨hwm_lt, ?_, ?_⟩
+                                  · simp only [hbin_props.2.2]; refine ⟨hwm_lt, ?_, ?_⟩
                                     · rw [htl2] at hent_sw
                                       rwa [tmp_take2_eq hsw_get0 hsw_get1] at hent_sw
-                                    · obtain ⟨k, hk, hkeq⟩ :=
-                                        hlow_on_bt (tl_ms - 1) (by omega) (by omega)
+                                    · obtain ⟨k, hk, hkeq⟩ := hlow_on_bt (tl_ms - 1) (by om) (by om)
                                       rw [List.getElem?_eq_getElem hmi_lt, Option.getD_some] at hkeq
-                                      exact ⟨k, hk, hkeq⟩
+                                      exact ⟨k, hte_sac.symm ▸ hk, htrl_sac.symm ▸ hkeq⟩
                                   · rename_i h; exact absurd hbin_props.2.1 h)
-                                (fun _ _ h => absurd (hwm_eq ▸ h) hbin_props.2.1)
-                              exact analyze_ret_ok hQ 1#64 hflen (Or.inr (Or.inl rfl)) hgc_fuel
-                                hfin_core.trail_lits_lt (fun hc => by cases hc)
-                                (fun _ => ⟨⟨hfin_core, hgc_inv.marks⟩, hml_lt⟩) hm_f rfl rfl rfl
+                                (fun _ _ h => absurd (hwm_eq ▸ h) hbin_props.2.1) hflen hm_f
                             · exfalso; rcases hr_ac with h | h <;> exact absurd h (by assumption)
                           · simp only [htl2, ↓reduceIte]
                             intro r_ac arena_a alen_a wvec_a wstk_a wlen_a wu_a fred_a ni_a nr_a
                               wsort_a m_ac hr_ac hfail_ac hok_ac
-                            rcases hr_ac with rfl | rfl
-                            · obtain ⟨hac_core, hm_ac⟩ := hfail_ac rfl
-                              pa_steps
-                              exact hret0 _ m_ac hac_core.lengths hgc_fuel hac_core.trail_lits_lt
-                                rfl rfl rfl hm_ac
+                            rw [hgc_al] at hr_ac hok_ac; rcases hr_ac with rfl | rfl
+                            · obtain ⟨hac_core, hm_ac⟩ := hfail_ac rfl; pa_steps
+                              exact hret0 _ m_ac hac_core.lengths (hgc_fu.symm ▸ hgc_fuel)
+                                hac_core.trail_lits_lt hgc_dc hgc_dv hgc_pr hm_ac
                             · obtain ⟨ha_a, hac_core, href_a, hng_a, hlits_a, hm_ac⟩ := hok_ac rfl
-                              let sac := addClauseState s_gc tl_ms arena_a wvec_a wstk_a wlen_a
-                                wu_a fred_a ni_a nr_a wsort_a
+                              obtain ⟨sac, hsac⟩ : ∃ sac, sac = addClauseState s_gc tl_ms arena_a
+                                wvec_a wstk_a wlen_a wu_a fred_a ni_a nr_a wsort_a := ⟨_, rfl⟩
+                              rw [← hsac] at hac_core href_a hng_a hlits_a hm_ac
+                              have hfu_sac : sac.fuel.toNat ≤ s.fuel.toNat := by
+                                rw [hsac]; dsimp [addClauseState]; exact hgc_fu.symm ▸ hgc_fuel
+                              have hdc_sac : sac.d_cur = s.d_cur := by rw [hsac]; exact hgc_dc
+                              have hdv_sac : sac.d_val = s.d_val := by rw [hsac]; exact hgc_dv
+                              have hpr_sac : sac.probing = s.probing := by rw [hsac]; exact hgc_pr
+                              have hcl_sac : sac.cur_level = max_lvl := by
+                                rw [hsac]; dsimp [addClauseState]; exact hgc_cl
+                              have hte_sac : sac.trail_end = te_bt := by
+                                rw [hsac]; dsimp [addClauseState]; exact hgc_te
+                              have htrl_sac : sac.trl = s.trl := by
+                                rw [hsac]; dsimp [addClauseState]; exact hgc_trl
+                              have hmrk_sac : MarksClear c sac := fun v hv => by
+                                rw [hsac]; exact hgc_inv.marks v hv
+                              clear hsac
                               have hac_len : sac.LengthsOk c := hac_core.lengths
-                              have halen_lt : alen_g < 2 ^ 31 - 1 := by
-                                have := hgc_len.arena_len_le; dsimp [s_gc] at this; omega
-                              have huip_vlen : uip.toNat < vals_bt.length := by
-                                have := hac_len.vals_len
-                                dsimp [sac, addClauseState, s_gc, sbt] at this; omega
-                              obtain ⟨href_ne_ff, href_ne_fe⟩ := bv64_ne_sentinel halen_lt
-                              pa_steps
+                              have halen_lt : alen_g < 2 ^ 31 - 1 := Nat.lt_of_le_of_lt
+                                (hgc_al ▸ hgc_len.arena_len_le) (Nat.lt_trans har_cap (by decide))
+                              have huip_vlen : (p_bv ^^^ 1#32).toNat < sac.vals.length :=
+                                hac_len.vals_len.symm ▸ huip_lt
+                              have h1_sac : 1 < sac.tmp.length := by rw [hac_len.tmp_len_arr]; om
+                              obtain ⟨href_ne_ff, href_ne_fe⟩ := bv64_ne_sentinel halen_lt; pa_steps
                               · exact absurd (by assumption) href_ne_ff
-                              · exact hret0 sac m_ac hac_len hgc_fuel hac_core.trail_lits_lt
-                                  rfl rfl rfl hm_ac
+                              · exact hret0 sac m_ac hac_len hfu_sac hac_core.trail_lits_lt
+                                  hdc_sac hdv_sac hpr_sac hm_ac
                               · exact absurd (by assumption) href_ne_fe
-                              · have huip_z : vals_bt[uip.toNat]?.getD 0#8 = 0#8 :=
+                              · have huip_z : sac.vals[uip.toNat]?.getD 0#8 = 0#8 :=
                                   vals_getD_eq0 huip_vlen (by assumption)
-                                have hac_te_lt : te_bt < c.mv :=
+                                have hac_te_lt :=
                                   hac_core.trail_end_lt_of_unassigned huip_lt huip_z
-                                have hnot_oob : ¬ (c.mv ≤ uip.toNat / 2 ∨ c.mv ≤ te_bt) := by omega
+                                have hnot_oob : ¬ (c.mv ≤ uip.toNat / 2 ∨ c.mv ≤ sac.trail_end) :=
+                                  fun h => h.elim (by om) (Nat.not_le.mpr hac_te_lt)
                                 obtain ⟨hr_toNat, hr_ne, hr_lo⟩ := bv64_confl_ref_u32
                                   (r := BitVec.ofNat 64 alen_g)
-                                  (by rw [bv64_ofNat_toNat (by omega)]; exact halen_lt)
-                                rw [bv64_ofNat_toNat (by omega)] at hr_toNat
+                                  (by rw [bv64_ofNat_toNat (by om)]; exact halen_lt)
+                                rw [bv64_ofNat_toNat (by om)] at hr_toNat
                                 refine wp_call_of_spec _ _
                                   (hAsgn (c.hdr, uip, (BitVec.ofNat 64 alen_g).setWidth 32, ())
-                                    _ _ _ ⟨c, sac, R, rfl, hac_len,
-                                      by dsimp [sac, addClauseState, s_gc, sbt]; omega, hm_ac, ?_⟩)
-                                dsimp only [sac, addClauseState, s_gc, sbt]
+                                    _ _ _ ⟨c, sac, R, rfl, hac_len, by rw [hcl_sac]; om, hm_ac, ?_⟩)
                                 simp only [hnot_oob, ↓reduceIte]
                                 intro phases' m_f hph hflen hm_f; pa_steps
-                                have hfin_core := assign_preserves_core hac_core (lit := uip)
-                                  (rsn := (BitVec.ofNat 64 alen_g).setWidth 32)
-                                  (unflushed' := if max_lvl = 0 then unfl_g + 1#64 else unfl_g)
-                                  huip_lt hph huip_z
-                                  (by have := hac_core.cur_level_le
-                                      dsimp [sac, addClauseState, s_gc, sbt] at this ⊢; omega)
-                                  (fun L h1 h2 => Or.inr (hac_core.levels_inhabited L h1 h2))
-                                  (fun h0 => by dsimp [sac, addClauseState, s_gc, sbt] at h0; omega)
+                                exact analyze_post_assign_ret hret1 hac_core hmrk_sac hfu_sac
+                                  (hcl_sac.symm ▸ hml_lt) hdc_sac hdv_sac hpr_sac huip_lt hph huip_z
+                                  (fun h0 => by rw [hcl_sac] at h0; om)
                                   (fun _ _ => by
                                     split
                                     · rename_i h; exact absurd hr_lo h
                                     · rw [hr_toNat]; refine ⟨href_a, hng_a, fun q hq => ?_⟩
-                                      rw [hlits_a] at hq
+                                      rw [hlits_a, hgc_tmp] at hq
                                       rcases hsw_mem q hq with rfl | ⟨j, hj1, hj2, hjeq⟩
                                       · exact Or.inl rfl
-                                      · rw [← hjeq]; exact Or.inr (hlow_on_bt j hj1 hj2))
+                                      · obtain ⟨k, hk, hkeq⟩ := hlow_on_bt j hj1 hj2
+                                        exact Or.inr ⟨k, hte_sac.symm ▸ hk,
+                                          htrl_sac.symm ▸ (hjeq ▸ hkeq)⟩)
                                   (fun _ _ _ => by
-                                    rw [hr_toNat, hlits_a]
+                                    rw [hr_toNat, hlits_a, hgc_tmp]
                                     rw [tmp_take_eq_cons_lowerLits htlms1 hsw_get0]
-                                    exact List.mem_cons_self)
-                                exact analyze_ret_ok hQ 1#64 hflen (Or.inr (Or.inl rfl)) hgc_fuel
-                                  hfin_core.trail_lits_lt (fun hc => by cases hc)
-                                  (fun _ => ⟨⟨hfin_core, hgc_inv.marks⟩, hml_lt⟩) hm_f rfl rfl rfl
+                                    exact List.mem_cons_self) hflen hm_f
                         · -- Body of GC `if` block (`L917-926`)
                           clear hAddCl hAsgn hent_sw hsw_lits_lt hsw_mem hsw_get1 hsw_get0
                             hlow_on_bt hms_post hent_ms
@@ -1110,14 +957,15 @@ theorem plain_analyze_wp (Γ : Env)
                                   unfl_r wvec_r wstk_r arena_r alen_r wlen_r wu_r ag_r fred_r ni_r
                                   nr_r nb_r ctype_r cref_r c0_r c1_r oom_r heur_r m_r s_r hr_len
                                   hr_val hr_fuel hr_trl hr_20 hr_1 hr_pos hm_r
-                                have huip_rv : uip.toNat < vals_r.length := by
-                                  have := hr_len.vals_len; dsimp [s_r] at this; omega
+                                have huip_rv :
+                                    ((p_bv ^^^ 1#32).setWidth 64).toNat < s_r.vals.length := by
+                                  rw [bv_c0_zext32_64]; exact hr_len.vals_len.symm ▸ huip_lt
                                 have hret_r1 : rr = 1#64 → Q (1#64, ()) m_r := fun hrr => by
                                   obtain ⟨hr_core, hr_cl_le, _⟩ := hr_1 hrr
                                   exact analyze_ret_ok hQ 1#64 hr_len (Or.inr (Or.inl rfl))
                                     hr_fuel hr_trl (fun hc => by cases hc)
                                     (fun _ => ⟨⟨hr_core, hd_inv.marks⟩,
-                                      by dsimp only [s_r, s_d, sbt] at hr_cl_le ⊢; omega⟩)
+                                      by dsimp only [s_r, s_d, sbt] at hr_cl_le ⊢; om⟩)
                                     hm_r rfl rfl rfl
                                 pa_steps
                                 · exact analyze_ret_ok hQ 20#64 hr_len (Or.inr (Or.inr rfl))
@@ -1133,10 +981,10 @@ theorem plain_analyze_wp (Γ : Env)
                                     have hbv : BitVec.ofNat 64 cl_r = BitVec.ofNat 64 max_lvl := by
                                       assumption
                                     have hnat := congrArg BitVec.toNat hbv
-                                    rw [bv64_ofNat_toNat (by omega),
-                                      bv64_ofNat_toNat (by omega)] at hnat; exact hnat
+                                    rw [bv64_ofNat_toNat (by om),
+                                      bv64_ofNat_toNat (by om)] at hnat; exact hnat
                                   obtain ⟨_, hve, hle, hte, htpe, htee⟩ :=
-                                    hr_pos hrr1 (by omega : 0 < cl_r)
+                                    hr_pos hrr1 (by om : 0 < cl_r)
                                   dsimp only [s_r, s_d] at hve hle hte htpe htee hr_core hm_r
                                   have hcl_sbt : cl_r = sbt.cur_level := hcl_eq
                                   rw [hcl_sbt, hve, hle, hte, htpe, htee] at hr_core hm_r
@@ -1200,20 +1048,20 @@ theorem plain_analyze_wp (Γ : Env)
           clear hAlit hBd hMs hTr hEma hBt hAsgn hDefrag hRed hAddCl hlow1 hcov1 hent1 htc1_eq
             htc1_pos htc1_le_mv htl1_ge1 htl1_mv hsd_ok hm_sd hcore1 hconfl hm
           have htc_le_mv : tc_l ≤ c.mv := by
-            rw [htc_eq]; exact Nat.le_trans (List.length_filter_le _ _) (by simp; omega)
+            rw [htc_eq]; exact Nat.le_trans (List.length_filter_le _ _) (by simp; om)
           have hlen_l := hcore_l.lengths
           pa_steps
           · exact hfail_cm _ ml hlen_l htl_mv (Nat.le_refl _) hcore.trail_lits_lt rfl rfl rfl hml
           · have hidx_pos : 0 < idx := ofNat64_pos hc
-            have hsub_idx := bv64_sub1_toNat hidx_pos (by omega : idx < 2 ^ 64)
-            have hi_trl : idx - 1 < s.trl.length := by rw [hlen.trl_len]; omega
+            have hsub_idx := bv64_sub1_toNat hidx_pos (by om : idx < 2 ^ 64)
+            have hi_trl : idx - 1 < s.trl.length := by rw [hlen.trl_len]; om
             have hsub_trl : (BitVec.ofNat 64 idx - 1).toNat < s.trl.length := hsub_idx.symm ▸ hi_trl
             let p_bv := s.trl[idx - 1]'hi_trl
             have hp_get : (s.trl[idx - 1]?.getD 0#32).toNat = p_bv.toNat := by
               rw [List.getElem?_eq_getElem hi_trl, Option.getD_some]
-            have hp_lt : p_bv.toNat < 2 * c.mv := hp_get ▸ hcore.trail_lits_lt (idx - 1) (by omega)
+            have hp_lt : p_bv.toNat < 2 * c.mv := hp_get ▸ hcore.trail_lits_lt (idx - 1) (by om)
             let pv := p_bv.toNat / 2
-            have hpv_lt : pv < c.mv := by omega
+            have hpv_lt : pv < c.mv := by om
             have hsub_pv_lt : ((s.trl[(BitVec.ofNat 64 idx - 1).toNat]'hsub_trl >>>
                 1).setWidth 64).toNat < c.mv := by
               rw [bv_c0_zext32_64, bv32_lshr_1, getElem_eq_of_idx hsub_idx (hj := hi_trl)]
@@ -1235,9 +1083,9 @@ theorem plain_analyze_wp (Γ : Env)
                 (PlainMem c s2 ⋆ R) m2 → L (BitVec.ofNat 64 idx - 1, ()) m2 := by
               intro mrk2 tmp2 tc2 tl2 arena2 heur2 m2 _ hc2 h12 hmv2 hpos2 heq2 hl2 hcv2 hen2 hm2
               have hsub_bv : BitVec.ofNat 64 idx - 1 = BitVec.ofNat 64 (idx - 1) :=
-                BitVec.eq_of_toNat_eq (hsub_idx.trans (bv64_ofNat_toNat (by omega)).symm)
-              rw [hsub_bv]; exact ih (idx - 1) _ _ (by omega)
-                ⟨idx - 1, mrk2, tmp2, tc2, tl2, arena2, heur2, by omega, rfl, rfl, hc2, h12, hmv2,
+                BitVec.eq_of_toNat_eq (hsub_idx.trans (bv64_ofNat_toNat (by om)).symm)
+              rw [hsub_bv]; exact ih (idx - 1) _ _ (by om)
+                ⟨idx - 1, mrk2, tmp2, tc2, tl2, arena2, heur2, by om, rfl, rfl, hc2, h12, hmv2,
                   hpos2, heq2, hl2, hcv2, hen2, hm2⟩
             have hskip : ¬ (mrk_l[pv]?.getD 0#8 ≠ 0#8 ∧
                 (s.lvl[pv]?.getD 0#32).toNat = s.cur_level) →
@@ -1245,7 +1093,7 @@ theorem plain_analyze_wp (Γ : Env)
               have hnot' : ¬ (mrk_l[(s.trl[idx - 1]?.getD 0#32).toNat / 2]?.getD 0#8 ≠ 0#8 ∧
                   (s.lvl[(s.trl[idx - 1]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
                     s.cur_level) := by simpa only [hp_get] using hnot
-              have hidx_eq : idx - 1 + 1 = idx := by omega
+              have hidx_eq : idx - 1 + 1 = idx := by om
               have hct_same : curTrailIdxs s mrk_l idx = curTrailIdxs s mrk_l (idx - 1) :=
                 hidx_eq ▸ curTrailIdxs_succ_false hnot'
               have hcl_same : curLits s mrk_l idx = curLits s mrk_l (idx - 1) :=
@@ -1253,10 +1101,10 @@ theorem plain_analyze_wp (Γ : Env)
               refine hiter mrk_l tmp_l tc_l tl_l arena_l heur_l ml hcore_l htl1 htl_mv htc_pos
                 (hct_same ▸ htc_eq) hlow_l hcov_l ?_ hml
               unfold activeResolvent at hent_l ⊢; rwa [hcl_same] at hent_l
-            have hsub_raw := bv64_sub1_raw hidx_pos (by omega : idx < 2 ^ 64)
+            have hsub_raw := bv64_sub1_raw hidx_pos (by om : idx < 2 ^ 64)
             have hpv_mod : (s.trl[(2 ^ 64 - BitVec.toNat (1 : BitVec 64) + idx) % 2 ^ 64]'(by
                 rw [hsub_raw]; exact hi_trl)).toNat / 2 % 2 ^ 64 = pv := by
-              simp only [hsub_raw]; exact Nat.mod_eq_of_lt (by omega : p_bv.toNat / 2 < 2 ^ 64)
+              simp only [hsub_raw]; exact Nat.mod_eq_of_lt (by om : p_bv.toNat / 2 < 2 ^ 64)
             pa_steps
             · exact hfail_cm _ ml hlen_l htl_mv (Nat.le_refl _) hcore.trail_lits_lt rfl rfl rfl hml
             · clear hskip
@@ -1277,7 +1125,7 @@ theorem plain_analyze_wp (Γ : Env)
                     (BitVec.ofNat 64 s.cur_level).setWidth 32 :=
                   (getElem_eq_of_idx hpv_mod).symm.trans heq0
                 rw [heq, bv64_trunc32_ofNat hcur32, bv32_ofNat_toNat hcur32]
-              have hidx_eq : idx - 1 + 1 = idx := by omega
+              have hidx_eq : idx - 1 + 1 = idx := by om
               have hmnz' : mrk_l[(s.trl[idx - 1]?.getD 0#32).toNat / 2]?.getD 0#8 ≠ 0#8 := by
                 simpa only [hp_get] using hmnz
               have hpl_cl' : (s.lvl[(s.trl[idx - 1]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
@@ -1289,7 +1137,7 @@ theorem plain_analyze_wp (Γ : Env)
                   curLits s mrk_l (idx - 1) ++ [p_bv.toNat ^^^ 1] := by
                 rw [← hidx_eq, ← hp_get]; exact curLits_succ_true hmnz' hpl_cl'
               have htc_sub : tc_l - 1 = (curTrailIdxs s mrk_l (idx - 1)).length := by
-                rw [htc_eq, hct_succ, List.length_append, List.length_singleton]; omega
+                rw [htc_eq, hct_succ, List.length_append, List.length_singleton]; om
               let sl : PlainState :=
                 { s with mrk := mrk_l, tmp := tmp_l, tmp_cnt := tc_l, tmp_len := tl_l,
                          arena := arena_l, heur := heur_l }
@@ -1302,18 +1150,18 @@ theorem plain_analyze_wp (Γ : Env)
               have hcore_qm : PlainCoreInv c F0 { sl with heur := heur_qm } :=
                 hcore_l.with_heur hh_qm
               have htc_sub_bv : (BitVec.ofNat 64 tc_l - 1).toNat = tc_l - 1 :=
-                bv64_sub1_toNat htc_pos (by omega)
+                bv64_sub1_toNat htc_pos (by om)
               have htc_raw : (2 ^ 64 - BitVec.toNat (1 : BitVec 64) + tc_l) % 2 ^ 64 = tc_l - 1 :=
-                bv64_sub1_raw htc_pos (by omega)
+                bv64_sub1_raw htc_pos (by om)
               pa_steps
               · clear hArsn hCm hiter hJ hfail_cm
                 have htc_is0 : tc_l - 1 = 0 := by
                   have h0 : BitVec.ofNat 64 (tc_l - 1) = 0#64 := by
                     simpa only [sl, htc_raw, show (0 : BitVec 64) = 0#64 from rfl] using hc
-                  exact ofNat64_eq_zero (by omega) h0
+                  exact ofNat64_eq_zero (by om) h0
                 have hsub_bv : BitVec.ofNat 64 idx - 1 = BitVec.ofNat 64 (idx - 1) := by
                   apply BitVec.eq_of_toNat_eq
-                  exact hsub_idx.trans (bv64_ofNat_toNat (by omega)).symm
+                  exact hsub_idx.trans (bv64_ofNat_toNat (by om)).symm
                 have hp_some : s.trl[idx - 1]? = some p_bv := List.getElem?_eq_getElem hi_trl
                 have hm_b : (PlainMem c { s with
                     mrk := mrk_l, tmp := tmp_l, tmp_cnt := 0, tmp_len := tl_l,
@@ -1323,9 +1171,9 @@ theorem plain_analyze_wp (Γ : Env)
                     mrk := mrk_l, tmp := tmp_l, tmp_cnt := 0, tmp_len := tl_l,
                     arena := arena_l, heur := heur_qm } :=
                   same_core_plainCoreInv hcore_qm hlen_l.mrk_len hlen_l.tmp_len_arr htl_mv
-                have hjp := hJ_post (idx - 1) mrk_l tmp_l tl_l arena_l heur_qm p_bv m (by omega)
-                  hp_some hpl_cl hcore_b0 htl1 htl_mv (by omega) hlow_l hcov_l
-                  (analyze_uip_entails hcl_succ (by omega) hent_l) hm_b
+                have hjp := hJ_post (idx - 1) mrk_l tmp_l tl_l arena_l heur_qm p_bv m (by om)
+                  hp_some hpl_cl hcore_b0 htl1 htl_mv (by om) hlow_l hcov_l
+                  (analyze_uip_entails hcl_succ (by om) hent_l) hm_b
                 have hp_eq : s.trl[(BitVec.ofNat 64 idx - 1).toNat]'hsub_trl = p_bv :=
                   getElem_eq_of_idx hsub_idx
                 have hpair : (BitVec.ofNat 64 idx - 1,
@@ -1353,7 +1201,7 @@ theorem plain_analyze_wp (Γ : Env)
                 have hrsn_ref : rsn_bv ≠ 0xFFFFFFFF#32 → (rsn_bv &&& 0x80000000#32) = 0#32 →
                     rsn_bv.toNat ∈ arenaClauseRefs sl1 := by
                   intro hne hlo
-                  have hr := hcore_l1.reason_inv (idx - 1) (by dsimp [sl1]; omega)
+                  have hr := hcore_l1.reason_inv (idx - 1) (by dsimp [sl1]; om)
                     (by dsimp [sl1]; rwa [hrsn_get])
                   dsimp only [sl1] at hr; rw [hrsn_get] at hr
                   split at hr
@@ -1368,7 +1216,7 @@ theorem plain_analyze_wp (Γ : Env)
                     s.rsns[((s.trl[(BitVec.ofNat 64 idx - 1).toNat]'hsub_trl >>> 1).setWidth
                       64).toNat]'hsub_rsn_lt,
                     s.trl[(BitVec.ofNat 64 idx - 1).toNat]'hsub_trl >>> 1, ()) _ _ _
-                    ⟨c, F0, sl1, R, rfl, hcore_l1, htl_mv, by dsimp [sl1]; omega,
+                    ⟨c, F0, sl1, R, rfl, hcore_l1, htl_mv, by dsimp [sl1]; om,
                       by rw [harg_rsn]; exact hrsn_ref, hm_l1, ?_⟩)
                 intro ok2 mrk2 tmp2 tc2 tl2 arena2 heur2 m2 _ hcore2 htl2_ge htl2_le htc2_ge
                   hrefs2 hcl2 hmp2 htp2 hnm2 hnt2 hcnt2 hall2 hm2
@@ -1391,8 +1239,8 @@ theorem plain_analyze_wp (Γ : Env)
                     analyze_resolve_sem hcore hidx_pos hidx_le hp_get hrsn_get hrsn_ne hcore_l1
                       hcore2 htl1 htl2_ge htl2_le htc_sub htc2_ge hcl_succ hlow_l hcov_l hent_l
                       hmp2 htp2 hnm2 hnt2 hcnt2 hall2'
-                  exact hiter mrk2 tmp2 tc2 tl2 arena2 heur2 m2 hcore2 (by omega) htl2_le
-                    (by omega) htc2_eq hlow2 hcov2 hent2 hm2
+                  exact hiter mrk2 tmp2 tc2 tl2 arena2 heur2 m2 hcore2 (by om) htl2_le
+                    (by om) htc2_eq hlow2 hcov2 hent2 hm2
             · apply hskip; intro ⟨_, hcl⟩
               have hne0 : s.lvl[(s.trl[(2 ^ 64 - BitVec.toNat (1 : BitVec 64) + idx) % 2 ^ 64]'(by
                   rw [hsub_raw]; exact hi_trl)).toNat / 2 % 2 ^ 64]'(by
@@ -1410,8 +1258,8 @@ theorem plain_analyze_wp (Γ : Env)
               exact (getElem_eq_of_idx hpv_mod).symm.trans hz0
           · exfalso
             have h0 : ¬ (0#64).toNat < tc_l % 2 ^ 64 := by assumption
-            have : tc_l % 2 ^ 64 = tc_l := Nat.mod_eq_of_lt (by omega)
-            change ¬ 0 < tc_l % 2 ^ 64 at h0; omega
+            have : tc_l % 2 ^ 64 = tc_l := Nat.mod_eq_of_lt (by om)
+            change ¬ 0 < tc_l % 2 ^ 64 at h0; om
         · intro L hL; pa_steps
           exact hL s.trail_end _ m_sd ⟨s.trail_end, mrk1, tmp1, tc1, tl1, arena1, heur1,
             Nat.le_refl _, rfl, rfl, hcore1, htl1_ge1, htl1_mv, htc1_pos, htc1_eq, hlow1, hcov1,
@@ -1442,12 +1290,12 @@ theorem plain_analyze_wp (Γ : Env)
             htla_ge, htla_mv, (fun hc => by cases hc), hm_a⟩
         | true =>
           pa_steps
-          have htca_le_1 : tc_a ≤ 1 := by split at htca_eq <;> omega
+          have htca_le_1 : tc_a ≤ 1 := by split at htca_eq <;> om
           let sa : PlainState :=
             { s with mrk := mrk_a, tmp := tmp_a, tmp_cnt := tc_a, tmp_len := tl_a }
           refine wp_call_of_spec _ _
             (hAlit (c.hdr, s.confl_lit1.setWidth 32, 0xFFFFFFFF#32, ()) _ _ _
-              ⟨c, sa, R, rfl, hlen_a, hcur32, htla_mv, by dsimp [sa]; omega, hm_a, ?_⟩)
+              ⟨c, sa, R, rfl, hlen_a, hcur32, htla_mv, by dsimp [sa]; om, hm_a, ?_⟩)
           intro ok_b mrk_b tmp_b tc_b tl_b m_b _ hlen_b htlb_ge htlb_inc htlb_mv htcb_ge htcb_eq
             hmp_b htp_b hnm_b hnt_b hok_b hm_b
           dsimp only [sa] at hlen_b htlb_ge htlb_inc htlb_mv htcb_ge htcb_eq hmp_b htp_b hnm_b hnt_b
@@ -1458,10 +1306,10 @@ theorem plain_analyze_wp (Γ : Env)
           cases ok_b with
           | false =>
             pa_steps; exact hJsd (false, ()) m_b ⟨mrk_b, tmp_b, tc_b, tl_b, s.arena, s.heur,
-              hcore_b, by omega, htlb_mv, (fun hc => by cases hc), hm_b⟩
+              hcore_b, by om, htlb_mv, (fun hc => by cases hc), hm_b⟩
           | true =>
             pa_steps; exact hJsd (true, ()) m_b ⟨mrk_b, tmp_b, tc_b, tl_b, s.arena, s.heur, hcore_b,
-              by omega, htlb_mv,
+              by om, htlb_mv,
               fun _ => analyze_bin_seed_sem hinv hl0_lt hl1_lt hent_bin hf0 hf1 htla_ge htla_mv
                 htlb_ge htlb_mv htcb_ge hlen_a.tmp_len_arr hlen_b.tmp_len_arr htca_eq hmp_a htp_a
                 hnm_a hnt_a (hok_a rfl) htcb_eq hmp_b htp_b hnm_b hnt_b (hok_b rfl), hm_b⟩
@@ -1472,10 +1320,10 @@ theorem plain_analyze_wp (Γ : Env)
       · exact absurd h1 hct_ne
       · have href_lt : s.confl_ref.toNat < 2 ^ 31 - 1 := by
           have := (hcore.arena.refs_wf s.confl_ref.toNat href).1
-          have := hlen.arena_len_le; omega
+          have := hlen.arena_len_le; om
         obtain ⟨hcr_nat, hcr_ne, hcr_lo⟩ := bv64_confl_ref_u32 href_lt
         refine wp_call_of_spec _ _ (hArsn (c.hdr, s.confl_ref.setWidth 32, 0xFFFFFFFF#32, ()) _ _ _
-          ⟨c, F0, s0, R, rfl, hs0_core, hmv_pos, by dsimp [s0]; omega,
+          ⟨c, F0, s0, R, rfl, hs0_core, hmv_pos, by dsimp [s0]; om,
             fun _ _ => by dsimp [s0]; rwa [hcr_nat], hm, ?_⟩)
         intro ok1 mrk1 tmp1 tc1 tl1 arena1 heur1 m1 _ hcore1 htl1_ge htl1_mv htc1_ge hrefs1 hcl1
           hmp1 htp1 hnm1 hnt1 hcnt1 hall1 hm1

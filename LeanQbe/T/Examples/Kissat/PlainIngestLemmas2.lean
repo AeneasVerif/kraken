@@ -9,6 +9,7 @@ meta import Lean.Elab.Tactic
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.FrameCalc.Std.Join
+meta import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
 
 /-!
 # Soundness Proofs for Kissat `D-Plain` Tables & Initialization (`Stage 3`, Part 2)
@@ -109,7 +110,7 @@ private theorem bytes_flatMap_array64_ne :
       show a + BitVec.ofNat 64 8 = a + 8 from rfl,
       bytes_flatMap_array64_ne w2 ws _ (by simp at h; omega)]
 
-private def plainHdrTailWords (h : PlainHdr) : List (BitVec 64) :=
+private noncomputable def plainHdrTailWords (h : PlainHdr) : List (BitVec 64) :=
   [ h.arena_cap, h.wcap, h.arena_len, h.wlen, h.values, h.mark, h.level, h.reason, h.trail,
     h.watch_vec, h.arena, h.watch_stk, h.delayed, h.tmp_lits, h.trail_end, h.propagated,
     h.cur_level, h.fuel, h.confl_ref, h.tmp_cnt, h.tmp_len, h.heap, h.pos, h.score, h.phases,
@@ -151,10 +152,6 @@ open scoped LeanQbe.T.FC
 
 namespace PlainIngestTactics
 
-private theorem pi_ptr_add_ofNat (p : BitVec 64) (a b : Nat) :
-    p + BitVec.ofNat 64 a + BitVec.ofNat 64 b = p + BitVec.ofNat 64 (a + b) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-
 @[scoped bv_c0] theorem cfg_minDepth_mod (c : PlainCfg) : c.minDepth % 2 ^ 64 = c.minDepth := by
   have := plainMinDepthOf_le c.mv; unfold PlainCfg.minDepth; exact Nat.mod_eq_of_lt (by omega)
 
@@ -174,109 +171,56 @@ private theorem pi_ptr_add_ofNat (p : BitVec 64) (a b : Nat) :
     {F : Mem 64 → Prop} {m : Mem 64} (hm : (dimacsState d mv nc cur val ⋆ F) m) :
     loadVal m i64 (d + 8) = some nc := Kissat.load_dimacs_nc hm
 
-private meta def piShallowRun (stopOnMem : Bool) : Lean.Elab.Tactic.TacticM Unit := do
-  let isStop (ty : Lean.Expr) : Bool :=
-    let ty := ty.consumeMData.headBeta
-    if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-      let e := FC.Head.peelBlocksGet (ty.getArg! 4).consumeMData.headBeta
-      e.isAppOf ``LeanQbe.T.Expr.jnz || e.isAppOf ``LeanQbe.T.Expr.group ||
-        (stopOnMem && (e.isAppOf ``LeanQbe.T.Expr.store || e.isAppOf ``LeanQbe.T.Expr.load))
-    else false
-  let unwrap (g : Lean.MVarId) : Lean.MetaM Lean.MVarId := do
-    let ty0 ← Lean.instantiateMVars (← g.getType)
-    let g ← if ty0.isMData then g.replaceTargetDefEq ty0.consumeMData else pure g
-    let ty := (← Lean.instantiateMVars (← g.getType)).headBeta
-    if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-      let e := (ty.getArg! 4).consumeMData.headBeta
-      return ← g.replaceTargetDefEq (Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 e))
-    return g
-  for _ in [:450] do
-    let gs ← Lean.Elab.Tactic.getUnsolvedGoals
-    let some g := gs.head? | break
-    if stopOnMem then
-      if ← g.withContext (do pure (isStop (← Lean.instantiateMVars (← g.getType)))) then break
-      let s ← Lean.Elab.Tactic.saveState; Lean.Elab.Tactic.setGoals [g]
-      let ok ← try
-        FC.HeadCore.headStepOnce { unrollGroup := false, splitJnz := false }
-      catch _ => s.restore; pure false
-      Lean.Elab.Tactic.setGoals ((← Lean.Elab.Tactic.getUnsolvedGoals) ++ gs.tail!)
-      if !ok then break
-    else
-      let (nextGs, cont) ← g.withContext do
-        let g ← unwrap g; let ty ← Lean.instantiateMVars (← g.getType)
-        if isStop ty then return (g :: gs.tail!, false)
-        if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-          let e := ty.getArg! 4
-          if e.isAppOf ``LeanQbe.T.Blocks.get then
-            let e' ← Lean.Meta.whnf e
-            if e' != e then
-              let g' ← g.replaceTargetDefEq (Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 e'))
-              return (g' :: gs.tail!, true)
-          let kOpt? :=
-            if e.isAppOf ``LeanQbe.T.Expr.let_ && e.getAppNumArgs == 6 then
-              some (e.getArg! 5, fun k' => Lean.mkAppN e.getAppFn (e.getAppArgs.set! 5 k'))
-            else if e.isAppOf ``LeanQbe.T.Expr.load && e.getAppNumArgs == 6 then
-              some (e.getArg! 5, fun k' => Lean.mkAppN e.getAppFn (e.getAppArgs.set! 5 k'))
-            else if e.isAppOf ``LeanQbe.T.Expr.store && e.getAppNumArgs == 7 then
-              some (e.getArg! 6, fun k' => Lean.mkAppN e.getAppFn (e.getAppArgs.set! 6 k'))
-            else none
-          if let some (k, mkE) := kOpt? then
-            let s ← Lean.Elab.Tactic.saveState
-            let mTy ← Lean.Meta.withLocalDeclD `kTmp (← Lean.Meta.inferType k) fun kv => do
-              Lean.Meta.withLocalDeclD `hkTmp (← Lean.Meta.mkEq kv k) fun hv =>
-                let body := Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 (mkE kv))
-                Lean.Meta.mkForallFVars #[kv, hv] body
-            let gm ← Lean.Meta.mkFreshExprMVar mTy
-            g.assign (Lean.mkApp2 gm k (← Lean.Meta.mkEqRefl k))
-            let (kf, g1) ← gm.mvarId!.intro1P; let (hf, g2) ← g1.intro1P
-            Lean.Elab.Tactic.setGoals [g2]
-            unless ← try stepOnce catch _ => s.restore; pure false do
-              s.restore; return (g :: gs.tail!, false)
-            let rgs ← (← Lean.Elab.Tactic.getUnsolvedGoals).mapM fun rg => rg.withContext do
-              let rg' ← try
-                let res ← rg.rewrite (← Lean.instantiateMVars (← rg.getType)) (Lean.mkFVar hf)
-                rg.replaceTargetEq res.eNew res.eqProof
-              catch _ => pure rg
-              let rg1 ← rg'.tryClear hf; let rg2 ← rg1.tryClear kf
-              unwrap rg2
-            return (rgs ++ gs.tail!, true)
-        let s ← Lean.Elab.Tactic.saveState; Lean.Elab.Tactic.setGoals [g]
-        let ok ← try stepOnce catch _ => s.restore; pure false
-        if !ok then return (g :: gs.tail!, false)
-        return ((← Lean.Elab.Tactic.getUnsolvedGoals) ++ gs.tail!, true)
-      Lean.Elab.Tactic.setGoals nextGs
-      if !cont then break
-
 end PlainIngestTactics
 
+end
+
+open Std Std.Sat Std.ExtHashMap LeanQbe.T.C0Step
+open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Kissat
+open Kraken.Bedrock2.Test
+open scoped LeanQbe.T.FC
 open scoped PlainIngestTactics open PlainIngestTactics
 
-local syntax (name := tacPiShallowSteps) "pi_shallow_steps" : tactic
-@[local tactic tacPiShallowSteps]
-private meta def elabPiShallowSteps : Lean.Elab.Tactic.Tactic := fun _ => piShallowRun false
+local syntax (name := tacOm) "om" : tactic
+@[local tactic tacOm]
+private meta def elabOm : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunOmega
+
+local syntax (name := tacPLets) "p_lets" : tactic
+@[local tactic tacPLets]
+private meta def elabPLets : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunPureLets
 
 local syntax (name := tacPiShallowLets) "pi_shallow_lets" : tactic
 @[local tactic tacPiShallowLets]
-private meta def elabPiShallowLets : Lean.Elab.Tactic.Tactic := fun _ => piShallowRun true
+private meta def elabPiSL : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunPureLets
+
+local syntax (name := tacPiShallowSteps) "pi_shallow_steps" : tactic
+@[local tactic tacPiShallowSteps]
+private meta def elabPiSS : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunShallowSteps
+
+@[local tactic LeanQbe.T.C0Step.tacticC0_bound]
+private meta def elabBound : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunBound
+
+@[local tactic LeanQbe.T.C0Step.tacticC0_steps]
+private meta def elabSteps : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunSteps
 
 private theorem bv64_align8 {n : Nat} (hn : n + 7 < 2 ^ 64) :
     (BitVec.ofNat 64 n + (7 : BitVec 64)) &&& (~~~(7 : BitVec 64)) =
       BitVec.ofNat 64 (((n + 7) / 8) * 8) := by
   apply BitVec.eq_of_toNat_eq; rw [show (7 : BitVec 64) = BitVec.ofNat 64 7 from rfl, bv_add_ofNat]
   simp only [BitVec.toNat_and, BitVec.toNat_not, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn,
-    Nat.mod_eq_of_lt (show ((n + 7) / 8) * 8 < 2 ^ 64 by omega),
+    Nat.mod_eq_of_lt (show ((n + 7) / 8) * 8 < 2 ^ 64 by om),
     show (2 ^ 64 - 1 - 7 % 2 ^ 64) = 2 ^ 64 - 8 from by decide]
   have hd := Nat.and_div_two_pow (a := n + 7) (b := 2 ^ 64 - 8) (n := 3)
   have hr := Nat.and_mod_two_pow (a := n + 7) (b := 2 ^ 64 - 8) (n := 3)
   rw [show (2 ^ 64 - 8) / 2 ^ 3 = 2 ^ 61 - 1 from by decide] at hd
   rw [show (2 ^ 64 - 8) % 2 ^ 3 = 0 from by decide, Nat.and_zero] at hr
-  have hq := Nat.and_two_pow_sub_one_eq_mod ((n + 7) / 8) 61; rw [Nat.mod_eq_of_lt (by omega)] at hq
-  rw [show (2 ^ 3 : Nat) = 8 from by decide] at hd hr; rw [hq] at hd; omega
+  have hq := Nat.and_two_pow_sub_one_eq_mod ((n + 7) / 8) 61; rw [Nat.mod_eq_of_lt (by om)] at hq
+  rw [show (2 ^ 3 : Nat) = 8 from by decide] at hd hr; rw [hq] at hd; om
 
 private theorem bv64_shl2_nat {n : Nat} :
-    BitVec.ofNat 64 n <<< (2 : Nat) = BitVec.ofNat 64 (4 * n) := by bv_omega
+    BitVec.ofNat 64 n <<< (2 : Nat) = BitVec.ofNat 64 (4 * n) := by om
 private theorem bv64_shl3_nat {n : Nat} :
-    BitVec.ofNat 64 n <<< (3 : Nat) = BitVec.ofNat 64 (8 * n) := by bv_omega
+    BitVec.ofNat 64 n <<< (3 : Nat) = BitVec.ofNat 64 (8 * n) := by om
 private theorem bv64_shr3_nat {n : Nat} (hn : n < 2 ^ 64) :
     BitVec.ofNat 64 n >>> (3 : Nat) = BitVec.ofNat 64 (n / 8) := by
   simpa [Nat.shiftRight_eq_div_pow] using bv_shr_ofNat hn (k := 3) (by decide)
@@ -294,45 +238,51 @@ private theorem bv64_mul3 (n : Nat) :
     BitVec.ofNat 64 n * (3 : BitVec 64) = BitVec.ofNat 64 (3 * n) := by
   apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_mul, Nat.mul_comm, Nat.mul_mod]
 private theorem bv64_add1_nat {n : Nat} : BitVec.ofNat 64 n + 1 = BitVec.ofNat 64 (n + 1) := by
-  bv_omega
+  om
 
 /-- Pure `del_cap`, `total_pairs`, `arena_pairs`, `red_pairs`, and `w_pairs` computed by init. -/
-def plainInitDelCap (rem : Nat) : Nat := if 524288 ≤ rem then 4096 else 8
-def plainInitTotalPairs (rem : Nat) : Nat := (rem - plainInitDelCap rem * 12) / 8
-def plainInitArenaPairs (rem : Nat) : Nat := min ((plainInitTotalPairs rem * 3) / 5) 134217727
-def plainInitRedPairs (rem : Nat) : Nat := (plainInitArenaPairs rem + 5) / 6
-def plainInitWPairs (rem : Nat) : Nat :=
+private noncomputable def plainInitDelCap (rem : Nat) : Nat := if 524288 ≤ rem then 4096 else 8
+private noncomputable def plainInitTotalPairs (rem : Nat) : Nat :=
+  (rem - plainInitDelCap rem * 12) / 8
+private noncomputable def plainInitArenaPairs (rem : Nat) : Nat :=
+  min ((plainInitTotalPairs rem * 3) / 5) 134217727
+private noncomputable def plainInitRedPairs (rem : Nat) : Nat := (plainInitArenaPairs rem + 5) / 6
+private noncomputable def plainInitWPairs (rem : Nat) : Nat :=
   min (plainInitTotalPairs rem - plainInitArenaPairs rem - plainInitRedPairs rem) 134217727
 
-theorem plainInitDelCap_lt (rem : Nat) : plainInitDelCap rem < dimacsBound := by
-  unfold plainInitDelCap dimacsBound; split <;> omega
-theorem plainInitArenaCap_lt (rem : Nat) : 2 * plainInitArenaPairs rem < 2 * dimacsBound := by
-  unfold plainInitArenaPairs dimacsBound; omega
-theorem plainInitRedCap_lt (rem : Nat) : 2 * plainInitRedPairs rem < dimacsBound := by
-  unfold plainInitRedPairs plainInitArenaPairs dimacsBound; omega
-theorem plainInitWCap_lt (rem : Nat) : 2 * plainInitWPairs rem < 2 * dimacsBound := by
-  unfold plainInitWPairs dimacsBound; omega
+private theorem plainInitDelCap_lt (rem : Nat) : plainInitDelCap rem < dimacsBound := by
+  unfold plainInitDelCap dimacsBound; split <;> om
+private theorem plainInitArenaCap_lt (rem : Nat) :
+    2 * plainInitArenaPairs rem < 2 * dimacsBound := by
+  unfold plainInitArenaPairs dimacsBound; om
+private theorem plainInitRedCap_lt (rem : Nat) : 2 * plainInitRedPairs rem < dimacsBound := by
+  unfold plainInitRedPairs plainInitArenaPairs dimacsBound; om
+private theorem plainInitWCap_lt (rem : Nat) : 2 * plainInitWPairs rem < 2 * dimacsBound := by
+  unfold plainInitWPairs dimacsBound; om
 
-theorem plainInit_total_ge5 {nc rem : Nat} (h : nc * 40 + 136 ≤ rem) :
+private theorem plainInit_total_ge5 {nc rem : Nat} (h : nc * 40 + 136 ≤ rem) :
     plainInitDelCap rem * 12 ≤ rem ∧ 5 ≤ plainInitTotalPairs rem ∧
     plainInitArenaPairs rem + plainInitRedPairs rem ≤ plainInitTotalPairs rem := by
   by_cases hbig : 524288 ≤ rem <;>
     simp only [plainInitRedPairs, plainInitArenaPairs, plainInitTotalPairs, plainInitDelCap,
-      hbig, ↓reduceIte] <;> omega
+      hbig, ↓reduceIte] <;> om
 
-theorem plain_init_arena_fits {mv nc avail : Nat}
+private theorem plain_init_arena_fits {mv nc avail : Nat}
     (h : plainFixedBytes mv + nc * 40 + 136 ≤ avail) :
     let rem := avail - plainFixedBytes mv
     plainFixedBytes mv + 4 * (2 * plainInitArenaPairs rem) +
       4 * (2 * plainInitWPairs rem) + 12 * plainInitDelCap rem +
       4 * (2 * plainInitRedPairs rem) ≤ avail := by
-  intro rem; have ⟨h1, _, h3⟩ := plainInit_total_ge5 (nc := nc) (rem := rem) (by omega)
+  intro rem; have ⟨h1, _, h3⟩ := plainInit_total_ge5 (nc := nc) (rem := rem) (by om)
   have h4 : plainInitWPairs rem ≤
       plainInitTotalPairs rem - plainInitArenaPairs rem - plainInitRedPairs rem := by
-    unfold plainInitWPairs; omega
+    unfold plainInitWPairs; om
   have h5 : 8 * plainInitTotalPairs rem ≤ rem - plainInitDelCap rem * 12 := by
-    unfold plainInitTotalPairs; omega
-  omega
+    unfold plainInitTotalPairs; om
+  generalize plainInitArenaPairs rem = ap, plainInitWPairs rem = wp,
+    plainInitDelCap rem = dc, plainInitRedPairs rem = rp,
+    plainInitTotalPairs rem = tp at h1 h3 h4 h5 ⊢
+  om
 
 private def reg8 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
   ∃ xs : List (BitVec 8), xs.length = n ∧ array (t := i8) a xs m
@@ -391,7 +341,7 @@ private theorem region_to_regionSeq (a : BitVec 64) (rs : List (BitVec 64 × Nat
     rw [← region_merge_eq rfl (by simpa using hfit)] at hm'
     exact sep_mono2 (fun _ h => h)
       (fun m2 h2 => region_to_regionSeq (b + BitVec.ofNat 64 n) (r :: rs') hcon'
-        (by simp only [List.map_cons, List.sum_cons] at hfit ⊢; omega) m2 h2) m hm'
+        (by simp only [List.map_cons, List.sum_cons] at hfit ⊢; om) m2 h2) m hm'
 
 private theorem bv_add_sub {p : BitVec 64} {k n : Nat} (hk : k ≤ n) :
     p + BitVec.ofNat 64 k + BitVec.ofNat 64 (n - k) = p + BitVec.ofNat 64 n := by
@@ -403,8 +353,8 @@ private theorem split_marks_regs (c : PlainCfg) {m : Mem 64}
      reg8 c.pPhasesTarget c.mv ⋆ reg8 c.pPhasesBest c.mv ⋆ c.padMarks) m := by
   have hmv := c.hmv; unfold dimacsBound at hmv
   have hv := valsBytes_ge c.mv; have hmk := markBytes_ge c.mv
-  have hvlt : valsBytes c.mv ≤ 2 * c.mv + 7 := by unfold valsBytes; omega
-  have hmlt : markBytes c.mv ≤ c.mv + 7 := by unfold markBytes; omega
+  have hvlt : valsBytes c.mv ≤ 2 * c.mv + 7 := by unfold valsBytes; om
+  have hmlt : markBytes c.mv ≤ c.mv + 7 := by unfold markBytes; om
   let rs : List (BitVec 64 × Nat) :=
     [ (c.pVals, 2 * c.mv), (c.pVals + BitVec.ofNat 64 (2 * c.mv), valsBytes c.mv - 2 * c.mv),
       (c.pMark, c.mv), (c.pMark + BitVec.ofNat 64 c.mv, markBytes c.mv - c.mv),
@@ -412,14 +362,14 @@ private theorem split_marks_regs (c : PlainCfg) {m : Mem 64}
       (c.pPhasesTarget, c.mv), (c.pPhasesTarget + BitVec.ofNat 64 c.mv, markBytes c.mv - c.mv),
       (c.pPhasesBest, c.mv), (c.pPhasesBest + BitVec.ofNat 64 c.mv, markBytes c.mv - c.mv) ]
   have hsum : (rs.map Prod.snd).sum = valsBytes c.mv + 4 * markBytes c.mv := by
-    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
+    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; om
   have hcon : Contig c.pVals rs := by
     dsimp only [rs, Contig]
     exact ⟨rfl, rfl, by unfold PlainCfg.pMark; exact (bv_add_sub hv).symm, rfl,
       by unfold PlainCfg.pPhases; exact (bv_add_sub hmk).symm, rfl,
       by unfold PlainCfg.pPhasesTarget; exact (bv_add_sub hmk).symm, rfl,
       by unfold PlainCfg.pPhasesBest; exact (bv_add_sub hmk).symm, rfl, trivial⟩
-  have hrs := region_to_regionSeq c.pVals rs hcon (by omega) m (hsum ▸ hm)
+  have hrs := region_to_regionSeq c.pVals rs hcon (by om) m (hsum ▸ hm)
   dsimp only [rs, regionSeq] at hrs; unfold PlainCfg.padMarks; framecalc using hrs
 
 private theorem split_u32_six {a1 a2 a3 a4 a5 a6 : BitVec 64} {mv : Nat} (hmv : mv < dimacsBound)
@@ -437,7 +387,7 @@ private theorem split_u32_six {a1 a2 a3 a4 a5 a6 : BitVec 64} {mv : Nat} (hmv : 
       region (a5 + BitVec.ofNat 64 (4 * mv)) (u32VarBytes mv - 4 * mv) ⋆
       region (a6 + BitVec.ofNat 64 (4 * mv)) (u32VarBytes mv - 4 * mv))) m := by
   unfold dimacsBound at hmv; have hu := u32VarBytes_ge mv
-  have hult : u32VarBytes mv ≤ 4 * mv + 7 := by unfold u32VarBytes; omega
+  have hult : u32VarBytes mv ≤ 4 * mv + 7 := by unfold u32VarBytes; om
   let rs : List (BitVec 64 × Nat) :=
     [ (a1, 4 * mv), (a1 + BitVec.ofNat 64 (4 * mv), u32VarBytes mv - 4 * mv),
       (a2, 4 * mv), (a2 + BitVec.ofNat 64 (4 * mv), u32VarBytes mv - 4 * mv),
@@ -446,13 +396,13 @@ private theorem split_u32_six {a1 a2 a3 a4 a5 a6 : BitVec 64} {mv : Nat} (hmv : 
       (a5, 4 * mv), (a5 + BitVec.ofNat 64 (4 * mv), u32VarBytes mv - 4 * mv),
       (a6, 4 * mv), (a6 + BitVec.ofNat 64 (4 * mv), u32VarBytes mv - 4 * mv) ]
   have hsum : (rs.map Prod.snd).sum = 6 * u32VarBytes mv := by
-    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
+    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; om
   have hcon : Contig a1 rs := by
     dsimp only [rs, Contig]
     exact ⟨rfl, rfl, h12.trans (bv_add_sub hu).symm, rfl, h23.trans (bv_add_sub hu).symm, rfl,
       h34.trans (bv_add_sub hu).symm, rfl, h45.trans (bv_add_sub hu).symm, rfl,
       h56.trans (bv_add_sub hu).symm, rfl, trivial⟩
-  have hrs := region_to_regionSeq a1 rs hcon (by omega) m (hsum ▸ hm)
+  have hrs := region_to_regionSeq a1 rs hcon (by om) m (hsum ▸ hm)
   dsimp only [rs, regionSeq] at hrs; framecalc using hrs
 
 private theorem split_tail_regs (c : PlainCfg) {m : Mem 64}
@@ -478,14 +428,14 @@ private theorem split_tail_regs (c : PlainCfg) {m : Mem 64}
         12 * c.delayed_cap + 4 * c.red_cap)) ]
   have hsum : (rs.map Prod.snd).sum =
       c.avail - (768 + valsBytes c.mv + 4 * markBytes c.mv + 12 * u32VarBytes c.mv) := by
-    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
+    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; om
   have hcon : Contig c.pWvec rs := by
     dsimp only [rs, Contig]; refine ⟨rfl, ?_, ?_, rfl, ?_, rfl, rfl, rfl, ?_, rfl, trivial⟩
-    · unfold PlainCfg.pWsort; rw [show 4 * (4 * c.mv) = 16 * c.mv by omega]
-    · unfold PlainCfg.pScore; rw [show 4 * (2 * c.mv) = 8 * c.mv by omega]
-    · unfold PlainCfg.pGlueUsed; rw [show 4 * (2 * c.minDepth) = 8 * c.minDepth by omega]
-    · unfold PlainCfg.pRedRefs; rw [show 4 * (3 * c.delayed_cap) = 12 * c.delayed_cap by omega]
-  have hrs := region_to_regionSeq c.pWvec rs hcon (by omega) m (hsum ▸ hm)
+    · unfold PlainCfg.pWsort; rw [show 4 * (4 * c.mv) = 16 * c.mv by om]
+    · unfold PlainCfg.pScore; rw [show 4 * (2 * c.mv) = 8 * c.mv by om]
+    · unfold PlainCfg.pGlueUsed; rw [show 4 * (2 * c.minDepth) = 8 * c.minDepth by om]
+    · unfold PlainCfg.pRedRefs; rw [show 4 * (3 * c.delayed_cap) = 12 * c.delayed_cap by om]
+  have hrs := region_to_regionSeq c.pWvec rs hcon (by om) m (hsum ▸ hm)
   dsimp only [rs, regionSeq] at hrs; framecalc using hrs
 
 private structure InitArrs (c : PlainCfg) where
@@ -501,8 +451,8 @@ private structure InitArrs (c : PlainCfg) where
     arena.length = c.arena_cap ∧ wstk.length = c.wcap ∧ del.length = 3 * c.delayed_cap ∧
     rr.length = c.red_cap
 
-private def initPreState (c : PlainCfg) (d_cur d_val fuel : BitVec 64) (a : InitArrs c) :
-    PlainState :=
+private noncomputable def initPreState (c : PlainCfg) (d_cur d_val fuel : BitVec 64)
+    (a : InitArrs c) : PlainState :=
   let qF : BitVec 64 := if c.mv = 0 then 0xFFFFFFFF#64 else 0#64
   let qL : BitVec 64 := if c.mv = 0 then 0xFFFFFFFF#64 else BitVec.ofNat 64 (c.mv - 1)
   { d_cur := d_cur, d_val := d_val, arena_len := 0, wlen := 1, wusable := 0#64,
@@ -544,19 +494,19 @@ private theorem avail_to_initArrs (c : PlainCfg) {m : Mem 64}
     [ (c.pVals, valsBytes c.mv + 4 * markBytes c.mv), (c.pLevel, 6 * u32VarBytes c.mv),
       (c.pPos, 6 * u32VarBytes c.mv), (c.pWvec, n_tail) ]
   have hsum : (rs.map Prod.snd).sum = c.avail - 768 := by
-    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
+    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; om
   have hcon : Contig (c.hdr + BitVec.ofNat 64 768) rs := by
     dsimp only [rs, Contig]; refine ⟨rfl, ?_, ?_, ?_, trivial⟩
     · unfold PlainCfg.pLevel PlainCfg.pPhasesBest PlainCfg.pPhasesTarget PlainCfg.pPhases
         PlainCfg.pMark
-      simp only [ptr_add_ofNat]; exact congrArg (fun n => c.pVals + BitVec.ofNat 64 n) (by omega)
+      simp only [ptr_add_ofNat]; exact congrArg (fun n => c.pVals + BitVec.ofNat 64 n) (by om)
     · unfold PlainCfg.pPos PlainCfg.pHeap PlainCfg.pTmp PlainCfg.pTrailPos PlainCfg.pTrail
         PlainCfg.pReason
-      simp only [ptr_add_ofNat]; exact congrArg (fun n => c.pLevel + BitVec.ofNat 64 n) (by omega)
+      simp only [ptr_add_ofNat]; exact congrArg (fun n => c.pLevel + BitVec.ofNat 64 n) (by om)
     · unfold PlainCfg.pWvec PlainCfg.pQStamp PlainCfg.pQNext PlainCfg.pQPrev
         PlainCfg.pShrinkStk PlainCfg.pMinClr
-      simp only [ptr_add_ofNat]; exact congrArg (fun n => c.pPos + BitVec.ofNat 64 n) (by omega)
-  have h4 := region_to_regionSeq (c.hdr + BitVec.ofNat 64 768) rs hcon (by omega) m (hsum ▸ hm)
+      simp only [ptr_add_ofNat]; exact congrArg (fun n => c.pPos + BitVec.ofNat 64 n) (by om)
+  have h4 := region_to_regionSeq (c.hdr + BitVec.ofNat 64 768) rs hcon (by om) m (hsum ▸ hm)
   dsimp only [rs, regionSeq, n_tail] at h4; rw [← sep_assoc, ← sep_assoc] at h4
   have hsplit : (((((reg8 c.pVals (2 * c.mv) ⋆ reg8 c.pMark c.mv ⋆ reg8 c.pPhases c.mv ⋆
       reg8 c.pPhasesTarget c.mv ⋆ reg8 c.pPhasesBest c.mv ⋆ c.padMarks) ⋆
@@ -616,14 +566,14 @@ private theorem forall_lt_set {α : Type _} {xs : List α} {i : Nat} {v : α}
     ∀ k < i + 1, (xs.set i v)[k]? = some v := fun k hk => by
   by_cases hki : k = i
   · subst hki; exact List.getElem?_set_self hi
-  · rw [List.getElem?_set_ne (Ne.symm hki)]; exact hall k (by omega)
+  · rw [List.getElem?_set_ne (Ne.symm hki)]; exact hall k (by om)
 
 private theorem forall_lt_set2 {α : Type _} {xs : List α} {i : Nat} {v : α}
     (hi : 2 * i + 1 < xs.length) (hall : ∀ k < 2 * i, xs[k]? = some v) :
     ∀ k < 2 * (i + 1), ((xs.set (2 * i) v).set (2 * i + 1) v)[k]? = some v := fun k hk => by
   by_cases hk1 : k = 2 * i + 1
   · subst hk1; exact List.getElem?_set_self (by simp; exact hi)
-  · rw [List.getElem?_set_ne (Ne.symm hk1)]; exact forall_lt_set (by omega) hall k (by omega)
+  · rw [List.getElem?_set_ne (Ne.symm hk1)]; exact forall_lt_set (by om) hall k (by om)
 
 private theorem zero_tables_loop2_step {c : PlainCfg} {s1 st : PlainState} {v : Nat}
     (v32 qv nv qs32 : BitVec 32) (hv : v < c.mv) (hlok : st.LengthsOk c)
@@ -664,7 +614,7 @@ private theorem zero_tables_loop2_step {c : PlainCfg} {s1 st : PlainState} {v : 
       q_prev_len := by simp [hr', h0, hh.q_prev_len],
       q_next_len := by simp [hr', h0, hh.q_next_len],
       q_stamp_len := by simp [hr', h0, hh.q_stamp_len] }
-  refine ⟨by omega, congrArg (fun x => { x with
+  refine ⟨by om, congrArg (fun x => { x with
       mrk := st'.mrk, lvl := st'.lvl, rsns := st'.rsns, trail_pos := st'.trail_pos,
       tmp := st'.tmp, min_clr := st'.min_clr, heur := hr' }) hag,
     { hlok with
@@ -682,11 +632,11 @@ private theorem zero_tables_loop2_step {c : PlainCfg} {s1 st : PlainState} {v : 
       List.getElem?_set_self (by rw [hlok.trail_pos_len]; exact hv),
       List.getElem?_set_self (by rw [hlok.tmp_len_arr]; exact hv),
       List.getElem?_set_self (by rw [hlok.min_clr_len_arr]; exact hv)⟩
-  · obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hall k (by omega)
+  · obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hall k (by om)
     simp only [st', List.getElem?_set_ne (Ne.symm hke)]; exact ⟨h1, h2, h3, h4, h5, h6⟩
 
-private abbrev zSt (st : PlainState) (v32 : BitVec 32) (v : Nat) (qv? nv? : Option (BitVec 32)) :
-    PlainState :=
+private noncomputable abbrev zSt (st : PlainState) (v32 : BitVec 32) (v : Nat)
+    (qv? nv? : Option (BitVec 32)) : PlainState :=
   let h0 := st.heur
   let h1 := { h0 with
     phases := h0.phases.set v 1#8, phases_target := h0.phases_target.set v 0#8,
@@ -728,7 +678,7 @@ local macro "pi_zstore" lem:ident hf:Lean.Parser.Tactic.rwRule : tactic => do
       assumption
     intro _ $hmId:ident))
 
-theorem plain_zero_tables_wp (Γ : Env) :
+public theorem plain_zero_tables_wp (Γ : Env) :
     ∀ a m Q X, plainZeroTablesSpec a m Q X → Func.wp Γ plain_zero_tables_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen0, hm0, hQ⟩
   have hPost : ZeroTablesPost c s R Q := hQ
@@ -750,26 +700,26 @@ theorem plain_zero_tables_wp (Γ : Env) :
     dsimp only at hi hvk hwk
     p_lets; refine wp_head_jnz_iff (b := decide (iv.toNat < 2 * c.mv)) (by
       simp only [Arg.val_var]; rw [bv64_shl1_nat_eq, ← bv_ofNat_toNat_eq iv,
-        bv_ult_eq (by omega) (by omega), bv64_ofNat_toNat iv.isLt]) ?_
+        bv_ult_eq (by om) (by om), bv64_ofNat_toNat iv.isLt]) ?_
     rw [decide_eq_true_eq, decide_eq_false_iff_not]; refine ⟨fun hilt => ?_, fun hige => ?_⟩
     · pi_shallow_steps
-      have hi1 : (iv + 1#64).toNat = iv.toNat + 1 := by clear hm hPost; simp only [bv_c0]; omega
-      rw [show (iv <<< 1).toNat = 2 * iv.toNat by clear hm hPost; bv_omega,
+      have hi1 : (iv + 1#64).toNat = iv.toNat + 1 := by clear hm hPost; simp only [bv_c0]; om
+      rw [show (iv <<< 1).toNat = 2 * iv.toNat by clear hm hPost; om,
         show (iv <<< (1 : Nat) + 1).toNat = 2 * iv.toNat + 1 by
-          clear hm hPost; bv_omega] at hm
-      exact hL1 (iv + 1#64, ()) _ (by dsimp only; rw [hi1]; omega)
-        ⟨_, by dsimp only; rw [hi1]; omega, congrArg (fun x => { x with
+          clear hm hPost; om] at hm
+      exact hL1 (iv + 1#64, ()) _ (by dsimp only; rw [hi1]; om)
+        ⟨_, by dsimp only; rw [hi1]; om, congrArg (fun x => { x with
             vals := st1.vals.set iv.toNat 0#8,
             wvec := (st1.wvec.set (2 * iv.toNat) 0#32).set (2 * iv.toNat + 1) 0#32 }) hag1,
           by simp [hvl], by simp [hwl],
           (by dsimp only; rw [hi1]; exact forall_lt_set (by rw [hvl]; exact hilt) hvk),
-          (by dsimp only; rw [hi1]; exact forall_lt_set2 (by rw [hwl]; omega) hwk), hm⟩
-    · have hieq : iv.toNat = 2 * c.mv := by omega
+          (by dsimp only; rw [hi1]; exact forall_lt_set2 (by rw [hwl]; om) hwk), hm⟩
+    · have hieq : iv.toNat = 2 * c.mv := by om
       rw [hieq] at hvk hwk
       let s2 : PlainState := { s with
         vals := List.replicate (2 * c.mv) 0#8, wvec := List.replicate (4 * c.mv) 0#32 }
       have hs2_eq : st1 = s2 := by rw [hag1, replicate_of_getElem? hvl hvk,
-        replicate_of_getElem? hwl fun k hk => hwk k (by omega)]
+        replicate_of_getElem? hwl fun k hk => hwk k (by om)]
       rw [hs2_eq] at hm1
       have hwlen0 : s2.wstk.length = c.wcap := hlen0.wstk_len_arr
       p_lets; refine wp_load_of (load_arena_watch_stk hm1) ?_; p_lets
@@ -804,11 +754,11 @@ theorem plain_zero_tables_wp (Γ : Env) :
           dsimp only at hvle hall2
           have hhk : st2.heur.LengthsOk c := hln.heur_ok
           p_lets; refine wp_head_jnz_iff (b := decide (vv.toNat < c.mv))
-            (by simp only [Arg.val_var]; rw [← bv_ofNat_toNat_eq vv, bv_ult_eq (by omega)
-              (by omega), bv64_ofNat_toNat vv.isLt]) ?_
+            (by simp only [Arg.val_var]; rw [← bv_ofNat_toNat_eq vv, bv_ult_eq (by om)
+              (by om), bv64_ofNat_toNat vv.isLt]) ?_
           rw [decide_eq_true_eq, decide_eq_false_iff_not]; refine ⟨fun hvlt => ?_, fun hvge => ?_⟩
           · have hv1 : (vv + 1#64).toNat = vv.toNat + 1 := by
-              clear hml hPost; simp only [bv_c0]; omega
+              clear hml hPost; simp only [bv_c0]; om
             pi_zstore c0_store_arena_mrk hln.mrk_len; pi_zstore c0_store_arena_phases hhk.phases_len
             pi_zstore c0_store_arena_phases_target hhk.phases_target_len
             pi_zstore c0_store_arena_phases_best hhk.phases_best_len
@@ -842,7 +792,7 @@ theorem plain_zero_tables_wp (Γ : Env) :
             · intro Jq hJq; pi_shallow_steps
               refine wp_jnz_of (fun _ => ?_) (fun _ => ?_) <;>
                 (pi_shallow_steps; exact hJq _ _ hm)
-          · have hveq : vv.toNat = c.mv := by omega
+          · have hveq : vv.toNat = c.mv := by om
             rw [hveq] at hall2
             let hr2 := st2.heur
             let s_z2 : PlainState := { s with
@@ -874,14 +824,14 @@ theorem plain_zero_tables_wp (Γ : Env) :
                   BitVec.ofNat 64 (2 * c.minDepth) := bv64_shl1_nat_eq
               refine wp_head_jnz_iff (b := decide (kv.toNat < 2 * c.minDepth)) (by
                 simp only [Arg.val_var]; rw [hmcnt_eq, ← bv_ofNat_toNat_eq kv,
-                  bv_ult_eq (by omega) (by omega), bv64_ofNat_toNat kv.isLt]) ?_
+                  bv_ult_eq (by om) (by om), bv64_ofNat_toNat kv.isLt]) ?_
               rw [decide_eq_true_eq, decide_eq_false_iff_not]
               refine ⟨fun hklt => ?_, fun hkge => ?_⟩
               · pi_shallow_steps
                 have hk1 : (kv + 1#64).toNat = kv.toNat + 1 := by
-                  clear hPost; simp only [bv_c0]; omega
-                exact hL3 (kv + 1#64, ()) _ (by dsimp only; rw [hk1]; omega)
-                  ⟨mstk3.set kv.toNat 0#32, by dsimp only; rw [hk1]; omega, by simp [hmsl3], hm⟩
+                  clear hPost; simp only [bv_c0]; om
+                exact hL3 (kv + 1#64, ()) _ (by dsimp only; rw [hk1]; om)
+                  ⟨mstk3.set kv.toNat 0#32, by dsimp only; rw [hk1]; om, by simp [hmsl3], hm⟩
               · pi_shallow_steps
                 refine wp_loop_inv (fun (kv4 : Tup Val [i64]) m4 => ∃ gu4, kv4.1.toNat ≤ 64 ∧
                       gu4.length = 64 ∧ (PlainMem c { s_z2 with
@@ -893,15 +843,15 @@ theorem plain_zero_tables_wp (Γ : Env) :
                   dsimp only at hk4; p_lets
                   refine wp_head_jnz_iff (b := decide (kv4.toNat < 64)) (by
                     simp only [Arg.val_var, show (64 : BitVec 64) = BitVec.ofNat 64 64 from rfl]
-                    rw [← bv_ofNat_toNat_eq kv4, bv_ult_eq (by omega) (by decide),
+                    rw [← bv_ofNat_toNat_eq kv4, bv_ult_eq (by om) (by decide),
                       bv64_ofNat_toNat kv4.isLt]) ?_
                   rw [decide_eq_true_eq, decide_eq_false_iff_not]
                   refine ⟨fun hk4lt => ?_, fun hk4ge => ?_⟩
                   · pi_shallow_steps
                     have hk41 : (kv4 + 1#64).toNat = kv4.toNat + 1 := by
-                      clear hPost; simp only [bv_c0]; omega
-                    exact hL4 (kv4 + 1#64, ()) _ (by dsimp only; rw [hk41]; omega)
-                      ⟨gu4.set kv4.toNat 0#32, by dsimp only; rw [hk41]; omega,
+                      clear hPost; simp only [bv_c0]; om
+                    exact hL4 (kv4 + 1#64, ()) _ (by dsimp only; rw [hk41]; om)
+                      ⟨gu4.set kv4.toNat 0#32, by dsimp only; rw [hk41]; om,
                         by simp [hgul4], hm⟩
                   · pi_shallow_steps
                     exact hPost wstk2 mstk3 { st2.heur with glue_used := gu4 } m4 hwk2 hmsl3
@@ -909,13 +859,13 @@ theorem plain_zero_tables_wp (Γ : Env) :
       · intro Jw hJw; pi_shallow_steps
         refine wp_jnz_of (fun hgt => ?_) (fun _ => ?_)
         · have hwpos : 0 < c.wcap := by
-            clear hm1 hPost; simp only [Arg.val_var, bv_c0] at hgt; omega
+            clear hm1 hPost; simp only [Arg.val_var, bv_c0] at hgt; om
           pi_shallow_steps; exact hJw () _ ⟨s2.wstk.set 0 0#32, by simp [hwlen0], hm⟩
         · pi_shallow_steps; exact hJw () _ ⟨s2.wstk, hwlen0, hm1⟩
 
 /-! ## 3. `plain_init_state` -/
 
-private def plainHdrOf (c : PlainCfg) (s : PlainState) : PlainHdr :=
+private noncomputable def plainHdrOf (c : PlainCfg) (s : PlainState) : PlainHdr :=
   let qF := if c.mv = 0 then 0xFFFFFFFF#64 else 0#64
   let qL := if c.mv = 0 then 0xFFFFFFFF#64 else BitVec.ofNat 64 (c.mv - 1)
   { d := ⟨BitVec.ofNat 64 c.mv, BitVec.ofNat 64 c.nc, s.d_cur, s.d_val⟩,
@@ -1019,12 +969,12 @@ private theorem init_hdr_norm (c : PlainCfg) (d_cur d_val fuel : BitVec 64) (a :
   have hmv := c.hmv; unfold dimacsBound at hmv; have hmd := plainMinDepthOf_le c.mv; dsimp only
   have hvb : (BitVec.ofNat 64 c.mv <<< (1 : Nat) + 7) &&& ~~~7 =
       BitVec.ofNat 64 (valsBytes c.mv) := by
-    rw [bv64_shl1_nat_eq, bv64_align8 (n := 2 * c.mv) (by omega)]; rfl
+    rw [bv64_shl1_nat_eq, bv64_align8 (n := 2 * c.mv) (by om)]; rfl
   have hmb : (BitVec.ofNat 64 c.mv + 7) &&& ~~~7 = BitVec.ofNat 64 (markBytes c.mv) := by
-    simpa [markBytes] using bv64_align8 (n := c.mv) (by omega)
+    simpa [markBytes] using bv64_align8 (n := c.mv) (by om)
   have hub : (BitVec.ofNat 64 c.mv <<< (2 : Nat) + 7) &&& ~~~7 =
       BitVec.ofNat 64 (u32VarBytes c.mv) := by
-    rw [bv64_shl2_nat, bv64_align8 (n := 4 * c.mv) (by omega)]; rfl
+    rw [bv64_shl2_nat, bv64_align8 (n := 4 * c.mv) (by om)]; rfl
   rw [hvb, hmb, hub, hdel, show BitVec.ofNat 64 (plainInitArenaPairs rem) <<< (1 : Nat) =
       BitVec.ofNat 64 c.arena_cap from by rw [bv64_shl1_nat_eq, hap],
     show BitVec.ofNat 64 (plainInitWPairs rem) <<< (1 : Nat) = BitVec.ofNat 64 c.wcap from by
@@ -1051,7 +1001,7 @@ private theorem init_hdr_norm (c : PlainCfg) (d_cur d_val fuel : BitVec 64) (a :
     show c.pQNext + BitVec.ofNat 64 (u32VarBytes c.mv) = c.pQStamp from rfl,
     show c.pQStamp + BitVec.ofNat 64 (u32VarBytes c.mv) = c.pWvec from rfl,
     show c.pWvec + BitVec.ofNat 64 (8 * (2 * c.mv)) = c.pWsort from by
-      rw [show 8 * (2 * c.mv) = 16 * c.mv by omega]; rfl,
+      rw [show 8 * (2 * c.mv) = 16 * c.mv by om]; rfl,
     show c.pWsort + BitVec.ofNat 64 (8 * c.mv) = c.pScore from rfl,
     show c.pScore + BitVec.ofNat 64 (8 * c.mv) = c.pMinStk from rfl,
     show c.pMinStk + BitVec.ofNat 64 (8 * plainMinDepthOf c.mv) = c.pGlueUsed from rfl,
@@ -1117,29 +1067,30 @@ local macro "pi_jnz_f" h:ident : tactic => `(tactic|
    pi_shallow_steps))
 
 private theorem plain_fixed_bv_eq {mv : Nat} (hmv : mv < dimacsBound) :
-    1024#64 + ((BitVec.ofNat 64 mv <<< (1 : Nat) + 7) &&& ~~~7) +
+    (768 : BitVec 64) + 256 + ((BitVec.ofNat 64 mv <<< (1 : Nat) + 7) &&& ~~~7) +
       (((BitVec.ofNat 64 mv + 7) &&& ~~~7) <<< (2 : Nat)) +
       (((BitVec.ofNat 64 mv <<< (2 : Nat) + 7) &&& ~~~7) * (12 : BitVec 64)) +
-      BitVec.ofNat 64 (8 * (BitVec.ofNat 64 mv <<< (1 : Nat)).toNat) +
-      BitVec.ofNat 64 (8 * (BitVec.ofNat 64 mv).toNat) +
-      BitVec.ofNat 64 (8 * (BitVec.ofNat 64 mv).toNat) +
-      BitVec.ofNat 64 (8 * (BitVec.ofNat 64 (plainMinDepthOf mv)).toNat) =
+      ((BitVec.ofNat 64 mv <<< (1 : Nat)) <<< (3 : Nat)) +
+      (BitVec.ofNat 64 mv <<< (3 : Nat)) +
+      (BitVec.ofNat 64 mv <<< (3 : Nat)) +
+      (BitVec.ofNat 64 (plainMinDepthOf mv) <<< (3 : Nat)) =
       BitVec.ofNat 64 (plainFixedBytes mv) := by
+  rw [shl_three, shl_three, shl_three]
   have hmv' := hmv; unfold dimacsBound at hmv'; have hmd := plainMinDepthOf_le mv
   have hvb : (BitVec.ofNat 64 mv <<< (1 : Nat) + 7) &&& ~~~7 = BitVec.ofNat 64 (valsBytes mv) := by
-    rw [bv64_shl1_nat_eq, bv64_align8 (n := 2 * mv) (by omega)]; rfl
+    rw [bv64_shl1_nat_eq, bv64_align8 (n := 2 * mv) (by om)]; rfl
   have hmb : (BitVec.ofNat 64 mv + 7) &&& ~~~7 = BitVec.ofNat 64 (markBytes mv) := by
-    simpa [markBytes] using bv64_align8 (n := mv) (by omega)
+    simpa [markBytes] using bv64_align8 (n := mv) (by om)
   have hub : (BitVec.ofNat 64 mv <<< (2 : Nat) + 7) &&& ~~~7 =
       BitVec.ofNat 64 (u32VarBytes mv) := by
-    rw [bv64_shl2_nat, bv64_align8 (n := 4 * mv) (by omega)]; rfl
-  rw [hvb, hmb, hub, show (1024#64 : BitVec 64) = BitVec.ofNat 64 1024 from rfl]
+    rw [bv64_shl2_nat, bv64_align8 (n := 4 * mv) (by om)]; rfl
+  rw [hvb, hmb, hub, show ((768 : BitVec 64) + 256 : BitVec 64) = BitVec.ofNat 64 1024 from rfl]
   simp only [bv64_shl1_nat_eq, bv64_shl2_nat, bv64_mul12, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (show 2 * mv < 2 ^ 64 by omega),
-    Nat.mod_eq_of_lt (show mv < 2 ^ 64 by omega),
-    Nat.mod_eq_of_lt (show plainMinDepthOf mv < 2 ^ 64 by omega)]
+    Nat.mod_eq_of_lt (show 2 * mv < 2 ^ 64 by om),
+    Nat.mod_eq_of_lt (show mv < 2 ^ 64 by om),
+    Nat.mod_eq_of_lt (show plainMinDepthOf mv < 2 ^ 64 by om)]
   repeat rw [bv_add_ofNat]
-  unfold plainFixedBytes; congr 1; omega
+  unfold plainFixedBytes; congr 1; om
 
 private theorem init_qidx_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {e1 e2 : Expr Val Cont rs} {mv : Nat} (hmv : mv < 2 ^ 64)
@@ -1156,7 +1107,7 @@ private theorem init_qidx_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
   · dsimp only [Arg.val_var] at ht; rw [hbv, decide_eq_true_eq] at ht; exact h1 ht
   · dsimp only [Arg.val_var] at hf; rw [hbv, decide_eq_false_iff_not] at hf
     exact h2 hf (by rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl]
-                    exact bv_sub_ofNat (by omega) hmv)
+                    exact bv_sub_ofNat (by om) hmv)
 
 private def InitFalsePost (cnf_ptr hdr_addr avail : BitVec 64) (cnfBytes : List UInt8)
     (R : Mem 64 → Prop) (Q : Post [.bool]) : Prop :=
@@ -1209,19 +1160,27 @@ private meta def piHdrStoreStep : Lean.Elab.Tactic.TacticM Unit := do
     guard (0 < idx && idx < info.fieldNames.size)
     let f := info.fieldNames[idx]!.toString
     let mClean := a[5]!.consumeMData
-    let mut found? : Option (Lean.FVarId × Lean.Expr × Lean.Expr × Lean.Expr) := none
-    for d in (← Lean.getLCtx).decls.toArray.reverse do
-      let some d := d | continue
-      if d.isImplementationDetail then continue
-      let dTy := (← Lean.instantiateMVars d.type).consumeMData.headBeta
-      if dTy.isAppOf ``Std.ExtHashMap.sep && dTy.getAppNumArgs ≥ 3 &&
-          dTy.appArg!.consumeMData == mClean then
-        let pE := dTy.appFn!.appFn!.appArg!.consumeMData.headBeta
-        if pE.isAppOfArity ``LeanQbe.T.bytes 2 then
-          let bsE := pE.appArg!.consumeMData.headBeta
-          if bsE.isAppOfArity ``PlainHdr.toBytes 1 then
-            found? := some (d.fvarId, pE.appFn!.appArg!, bsE.appArg!, dTy.appFn!.appArg!)
-            break
+    let decls := (← Lean.getLCtx).decls.toArray
+    let rec findHdr : Nat → Lean.MetaM (Option (Lean.FVarId × Lean.Expr × Lean.Expr × Lean.Expr))
+      | 0 => return none
+      | idx + 1 => do
+        match decls[idx]! with
+        | none => findHdr idx
+        | some d =>
+          if d.isImplementationDetail then findHdr idx
+          else
+            let dTy := (← Lean.instantiateMVars d.type).consumeMData.headBeta
+            if dTy.isAppOf ``Std.ExtHashMap.sep && dTy.getAppNumArgs ≥ 3 &&
+                dTy.appArg!.consumeMData == mClean then
+              let pE := dTy.appFn!.appFn!.appArg!.consumeMData.headBeta
+              if pE.isAppOfArity ``LeanQbe.T.bytes 2 then
+                let bsE := pE.appArg!.consumeMData.headBeta
+                if bsE.isAppOfArity ``PlainHdr.toBytes 1 then
+                  return some (d.fvarId, pE.appFn!.appArg!, bsE.appArg!, dTy.appFn!.appArg!)
+                else findHdr idx
+              else findHdr idx
+            else findHdr idx
+    let found? ← findHdr decls.size
     let some (hmFv, hdrAddr, s, R) := found? | throwError "pi_hdr_store: no PlainHdr bytes"
     let h' := Lean.mkApp2 (Lean.mkConst (``PlainHdr ++ .mkSimple ("set_" ++ f))) s valE
     let v0 := Lean.mkApp (Lean.mkConst (``PlainHdr ++ .mkSimple f)) s
@@ -1259,7 +1218,7 @@ local macro "pi_qidx_jnz" hmv_lt:ident val:ident : tactic => `(tactic|
    · intro hne hs; pi_shallow_steps; try rw [hs]
      exact hJ _ _ ⟨by simp only [$val:ident, hne, ite_false]; try rfl, rfl⟩))
 
-theorem plain_init_state_wp (Γ : Env)
+public theorem plain_init_state_wp (Γ : Env)
     (hHdr : ∀ a m Q X, kissatParseHeaderSpec a m Q X →
       Γ "kissat_parse_header" [i64, i64, i64] [.bool] a m Q X)
     (hZero : ∀ a m Q X, plainZeroTablesSpec a m Q X → Γ "plain_zero_tables" [i64] [] a m Q X) :
@@ -1276,8 +1235,8 @@ theorem plain_init_state_wp (Γ : Env)
       dimacsState hdr_addr hdr0.d.mv hdr0.d.nc hdr0.d.cur hdr0.d.val ⋆
       (bytes (hdr_addr + 32#64) ((PlainHdr.toBytes hdr0).drop 32) ⋆
         region (hdr_addr + 768#64) (avail.toNat - 768) ⋆ R)) m := by
-    have _ := PlainHdr.toBytes_length hdr0
-    have hpre := FC.bytes_prefix hdr_addr (PlainHdr.toBytes hdr0) 32 (by omega) (by omega)
+    have hpre := FC.bytes_prefix hdr_addr (PlainHdr.toBytes hdr0) 32
+      (by rw [PlainHdr.toBytes_length]; decide) (by rw [PlainHdr.toBytes_length]; decide)
     rw [PlainHdr.slice_d, kissatDimacs_toBytes_eq] at hpre
     rw [hpre] at hm2; exact sep_cast hm2 (by ac_rfl)
   unfold Func.wp plain_init_state_body; apply wp_call_of_spec; apply hHdr
@@ -1314,40 +1273,40 @@ theorem plain_init_state_wp (Γ : Env)
       have hfx_eq := plain_fixed_bv_eq hmv_bd; have hfx_lt := plainFixedBytes_lt hmv_bd
       have hult_fx : avail.ult (BitVec.ofNat 64 (plainFixedBytes mv)) =
           decide (avail.toNat < plainFixedBytes mv) := by
-        simpa [bv_ofNat_toNat_eq avail] using bv_ult_eq avail.isLt (by omega)
+        simpa [bv_ofNat_toNat_eq avail] using bv_ult_eq avail.isLt (by om)
       refine wp_jnz_of (fun hlt => ?_) (fun hge => ?_)
       · rw [hfx_eq, hult_fx] at hlt; pi_jnz_t hlt
         exact hFt m0 (by have _ := PlainHdr.toBytes_length { hdr0 with d := d1 }
                          have _ := avail.isLt; framecalc using hm_hdr0) fun _ _ _ h => by
-          rw [hhdr] at h; rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩; omega
+          rw [hhdr] at h; rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩; om
       · rw [hfx_eq, hult_fx] at hge; pi_jnz_f hge
         have hrem_eq : avail - BitVec.ofNat 64 (plainFixedBytes mv) =
             BitVec.ofNat 64 (avail.toNat - plainFixedBytes mv) := by
-          simpa [bv_ofNat_toNat_eq avail] using bv_sub_ofNat (by omega) avail.isLt
-        let rem := avail.toNat - plainFixedBytes mv; have hrem64 : rem < 2 ^ 64 := by omega
+          simpa [bv_ofNat_toNat_eq avail] using bv_sub_ofNat (by om) avail.isLt
+        let rem := avail.toNat - plainFixedBytes mv; have hrem64 : rem < 2 ^ 64 := by om
         rw [hfx_eq, hrem_eq, bv64_mul40, show (136 : BitVec 64) = BitVec.ofNat 64 136 from rfl,
-          bv_add_ofNat, bv_ult_eq hrem64 (by omega)]
+          bv_add_ofNat, bv_ult_eq hrem64 (by om)]
         refine wp_jnz_of (fun hlt2 => ?_) (fun hge2 => ?_)
         · pi_jnz_t hlt2
           exact hFt m0 (by have _ := PlainHdr.toBytes_length { hdr0 with d := d1 }
                            have _ := avail.isLt; framecalc using hm_hdr0) fun _ _ _ h => by
-            rw [hhdr] at h; rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩; omega
+            rw [hhdr] at h; rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩; om
         · pi_jnz_f hge2
           refine wp_join_group
             (fun (dc_v, ()) m2 => dc_v = BitVec.ofNat 64 (plainInitDelCap rem) ∧ m2 = m0) ?_ ?_
           · rintro _ ⟨dc_v, ⟨⟩⟩ m2 ⟨rfl, hm2⟩; subst m2; pi_shallow_steps
             have ⟨hdel_le, ht_ge5, har_sum⟩ :=
-              plainInit_total_ge5 (nc := nc) (rem := rem) (by omega)
-            have ht_lt : plainInitTotalPairs rem < 2 ^ 63 := by unfold plainInitTotalPairs; omega
+              plainInit_total_ge5 (nc := nc) (rem := rem) (by om)
+            have ht_lt : plainInitTotalPairs rem < 2 ^ 63 := by unfold plainInitTotalPairs; om
             have htot_eq : (rem - 12 * plainInitDelCap rem) / 8 = plainInitTotalPairs rem := by
               unfold plainInitTotalPairs; rw [Nat.mul_comm]
             have hap_raw_eq : ((BitVec.ofNat 64 (avail.toNat - plainFixedBytes mv) -
                 BitVec.ofNat 64 (plainInitDelCap rem) * 12) >>> 3 * 3) / 5 =
                 BitVec.ofNat 64 ((plainInitTotalPairs rem * 3) / 5) := by
-              rw [bv64_mul12, bv_sub_ofNat (by omega) hrem64, bv64_shr3_nat (by omega),
+              rw [bv64_mul12, bv_sub_ofNat (by om) hrem64, bv64_shr3_nat (by om),
                 htot_eq, bv64_mul3, Nat.mul_comm 3 _, show (5 : BitVec 64) = BitVec.ofNat 64 5
                   from rfl]
-              exact bv_udiv_ofNat (by omega) (by decide) (by decide)
+              exact bv_udiv_ofNat (by om) (by decide) (by decide)
             refine wp_join_group (fun (ap_v, ()) m3 =>
                 ap_v = BitVec.ofNat 64 (plainInitArenaPairs rem) ∧ m3 = m0) ?_ ?_
             · rintro _ ⟨ap_v, ⟨⟩⟩ m3 ⟨rfl, hm3⟩; subst m3; pi_shallow_steps
@@ -1356,7 +1315,7 @@ theorem plain_init_state_wp (Γ : Env)
                   BitVec.ofNat 64 (plainInitRedPairs rem) := by
                 rw [show (5 : BitVec 64) = BitVec.ofNat 64 5 from rfl, bv_add_ofNat,
                   show (6 : BitVec 64) = BitVec.ofNat 64 6 from rfl]; unfold plainInitRedPairs
-                exact bv_udiv_ofNat (by omega) (by decide) (by decide)
+                exact bv_udiv_ofNat (by om) (by decide) (by decide)
               refine wp_join_group (fun (wp_v, ()) m4 =>
                   wp_v = BitVec.ofNat 64 (plainInitWPairs rem) ∧ m4 = m0) ?_ ?_
               · rintro _ ⟨wp_v, ⟨⟩⟩ m4 ⟨rfl, hm4⟩; subst m4
@@ -1366,12 +1325,12 @@ theorem plain_init_state_wp (Γ : Env)
                   ⟨hdr_addr, avail.toNat, mv, nc, 2 * ap, 2 * wpr, plainInitDelCap rem, 2 * rp,
                     hmv_bd, hnc_bd, plainInitArenaCap_lt rem, plainInitWCap_lt rem,
                     plainInitDelCap_lt rem,
-                    (by have hrc := plainInitRedCap_lt rem; unfold dimacsBound at hrc ⊢; omega),
-                    havel_fit, plain_init_arena_fits (nc := nc) (by omega)⟩
+                    (by have hrc := plainInitRedCap_lt rem; unfold dimacsBound at hrc ⊢; om),
+                    havel_fit, plain_init_arena_fits (nc := nc) (by om)⟩
                 have hwpr_ge1 : 1 ≤ wpr := by
-                  dsimp [wpr]; unfold plainInitWPairs plainInitRedPairs plainInitArenaPairs; omega
-                have hwc1 : 1 ≤ c.wcap := by dsimp [c]; omega
-                have hmv_lt : mv < 2 ^ 64 := by unfold dimacsBound at hmv_bd; omega
+                  dsimp [wpr]; unfold plainInitWPairs plainInitRedPairs plainInitArenaPairs; om
+                have hwc1 : 1 ≤ c.wcap := by dsimp [c]; om
+                have hmv_lt : mv < 2 ^ 64 := by unfold dimacsBound at hmv_bd; om
                 have ⟨hdr1, hd1, hm_hdr1⟩ : ∃ hdr1 : PlainHdr, hdr1.d = d1 ∧
                     (bytes hdr_addr hdr1.toBytes ⋆
                       (region (hdr_addr + 768#64) (avail.toNat - 768) ⋆
@@ -1392,7 +1351,8 @@ theorem plain_init_state_wp (Γ : Env)
                     refine wp_join_group (fun (qs_v, ()) mg3 => qs_v = qL ∧ mg3 = m) ?_ ?_
                     · rintro _ ⟨qs_v, ⟨⟩⟩ mg3 ⟨rfl, rfl⟩; repeat pi_hdr_store
                       pi_shallow_lets; rw [hrp_eq] at hm; dsimp only [qF, qL] at hm
-                      simp only [show (1 : BitVec 64) <<< (28 : Nat) = 268435456#64 from by decide,
+                      simp only [shl_three,
+                        show (1 : BitVec 64) <<< (28 : Nat) = 268435456#64 from by decide,
                         show (1 : BitVec 64) <<< (24 : Nat) = 16777216#64 from by decide] at hm
                       have hnorm := init_hdr_norm c (cnf_ptr + BitVec.ofNat 64 j)
                         (BitVec.ofNat 64 c.nc) fuel arrs hdr1 hd1 rem rfl rfl rfl rfl
@@ -1406,29 +1366,29 @@ theorem plain_init_state_wp (Γ : Env)
                 · pi_qidx_jnz hmv_lt qF
               · intro Jwp hJwp; pi_shallow_steps
                 have hwp_rem : plainInitTotalPairs rem - plainInitArenaPairs rem -
-                    plainInitRedPairs rem < 2 ^ 64 := by unfold plainInitTotalPairs; omega
-                rw [bv64_mul12, bv_sub_ofNat (by omega) hrem64, bv64_shr3_nat (by omega),
+                    plainInitRedPairs rem < 2 ^ 64 := by unfold plainInitTotalPairs; om
+                rw [bv64_mul12, bv_sub_ofNat (by om) hrem64, bv64_shr3_nat (by om),
                   htot_eq, hrp_eq,
                   show (134217727 : BitVec 64) = BitVec.ofNat 64 134217727 from rfl,
-                  bv_sub_ofNat (by omega) (by omega), bv_sub_ofNat (by omega) (by omega),
+                  bv_sub_ofNat (by om) (by om), bv_sub_ofNat (by om) (by om),
                   bv_ult_eq (by decide) hwp_rem]
                 refine wp_jnz_of (fun hgt => by
                     pi_jnz_t hgt; exact hJwp _ _ ⟨congrArg (BitVec.ofNat 64)
-                      (by unfold plainInitWPairs; omega), rfl⟩)
+                      (by unfold plainInitWPairs; om), rfl⟩)
                   (fun hle => by
                     pi_jnz_f hle; exact hJwp _ _ ⟨congrArg (BitVec.ofNat 64)
-                      (by unfold plainInitWPairs; omega), rfl⟩)
+                      (by unfold plainInitWPairs; om), rfl⟩)
             · intro Jap hJap; pi_shallow_steps
               have hap_raw : (plainInitTotalPairs rem * 3) / 5 < 2 ^ 64 := by
-                unfold plainInitTotalPairs; omega
+                unfold plainInitTotalPairs; om
               rw [hap_raw_eq, show (134217727 : BitVec 64) = BitVec.ofNat 64 134217727 from rfl,
                 bv_ult_eq (by decide) hap_raw]
               refine wp_jnz_of (fun hgt => by
                   pi_jnz_t hgt; exact hJap _ _ ⟨congrArg (BitVec.ofNat 64)
-                    (by unfold plainInitArenaPairs; omega), rfl⟩)
+                    (by unfold plainInitArenaPairs; om), rfl⟩)
                 (fun hle => by
                   pi_jnz_f hle; exact hJap _ _ ⟨congrArg (BitVec.ofNat 64)
-                    (by unfold plainInitArenaPairs; omega), rfl⟩)
+                    (by unfold plainInitArenaPairs; om), rfl⟩)
           · intro Jdc hJdc; pi_shallow_steps
             rw [show (524288 : BitVec 64) = BitVec.ofNat 64 524288 from rfl,
               bv_ule_eq (by decide) hrem64]
@@ -1438,11 +1398,9 @@ theorem plain_init_state_wp (Γ : Env)
     · intro J hJ; pi_shallow_steps
       have hadd1 : BitVec.ofNat 64 mv + (1 : BitVec 64) = BitVec.ofNat 64 (mv + 1) := bv64_add1_nat
       rw [hadd1, show (1000 : BitVec 64) = BitVec.ofNat 64 1000 from rfl,
-        bv_ult_eq (by omega) (by decide)]
+        bv_ult_eq (by om) (by decide)]
       refine wp_jnz_of
         (fun hlt => by pi_jnz_t hlt; exact hJ _ _ ⟨by rw [hadd1]; simp [plainMinDepthOf, hlt], rfl⟩)
         (fun hge => by pi_jnz_f hge; exact hJ _ _ ⟨by simp [plainMinDepthOf, hge], rfl⟩)
-
-end
 
 end LeanQbe.T.Examples.Kissat.Plain
