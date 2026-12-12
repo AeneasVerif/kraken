@@ -16,19 +16,24 @@ import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.Logic.SpecTable
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.WpRoHeadRules
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.FlatInterpRo
 import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.VMLemmas
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
 import LeanQbe.T.FastInterp.Pack64Lemmas
+import LeanQbe.T.FastInterp.EntryRo
+import LeanQbe.T.MainLinkGen
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Frontend.C0.Parser
 meta import LeanQbe.T.Frontend.C0.Lower
@@ -36,11 +41,14 @@ meta import LeanQbe.T.Frontend.C0.RecordBytesElab
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WpRoHeadRules
 meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.VMLemmas
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.FastInterp.Pack64Lemmas
+meta import LeanQbe.T.FastInterp.EntryRo
+meta import LeanQbe.T.MainLinkGen
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
 
@@ -79,6 +87,7 @@ namespace LeanQbeTest.T.Cpp0LambdasCoreTest
 open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T hiding TFlatFn
 open LeanQbe.T.FC LeanQbe.T.C0Grind
+open _root_.FC.Head
 open scoped LeanQbe.T.FC
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Frontend.C0
@@ -446,8 +455,9 @@ u64 run_tmpl_lambda(u32 a, u64 b) {
 "
 end TmplLambdaSuite
 
-#guard (match interpModule TmplLambdaSuite.tmplLamMod_module 5000 "run_tmpl_lambda"
-    [i32, i64] [i64] (7#32, 10#64, ()) ((List.replicate 16 (0 : UInt8)).At 0#64) with
+#guard (match interpModuleRoFullAuto TmplLambdaSuite.tmplLamMod_module 5000
+      "run_tmpl_lambda" [i32, i64] [i64] (7#32, 10#64, ())
+      ((List.replicate 16 (0 : UInt8)).At 0#64) with
   | .ok (77#64, ()) _ => true | _ => false)
 
 /-! ## 3. Fail-Closed Negative Compile-Time Tests (`33` Soundness Guards) -/
@@ -733,8 +743,9 @@ private theorem memRefines_at0 (mem : ByteArray) (hsz : mem.size < USize.size) :
 private def runFlatSuite (sel : UInt32) (fuel : Nat := 100000) : Option (UInt64 × ByteArray) :=
   let totalSz : Nat := 128
   let m0 : Mem 64 := (List.replicate totalSz (0 : UInt8)).At 0#64
-  match interpModule FullSuite.lamFullMod_module fuel "run_lambda_suite"
-      [i64, i32] [i64] (BitVec.ofNat 64 32, sel.toBitVec, ()) m0 with
+  match interpModuleRoFullAuto FullSuite.lamFullMod_module fuel "run_lambda_suite"
+      [i64, i32] [i64] (BitVec.ofNat 64 32, sel.toBitVec, ()) m0
+      (base := 0x1000_0000#64) with
   | .ok (retBv, ()) mOut =>
     let outArr : Array UInt8 := (List.range totalSz).toArray.map fun i =>
       (mOut.get? (BitVec.ofNat 64 i)).getD 0
@@ -742,62 +753,33 @@ private def runFlatSuite (sel : UInt32) (fuel : Nat := 100000) : Option (UInt64 
   | _ => none
 
 private inductive FastSuiteRes : Type
-  | ok (retVal : UInt64) (mem : ByteArray) (op131Cnt : Nat)
-  | pendingCallTable
+  | ok (retVal : UInt64) (mem : ByteArray)
   | failed
 
-private def countOpcodeByte (pp : PackedProg) (op : UInt8) : Nat := Id.run do
-  let n := pp.words.size / 8
-  let mut cnt := 0
-  for i in [:n] do
-    if pp.words[i * 8]! == op then cnt := cnt + 1
-  return cnt
-
 private def runFastSuite (fused : Bool) (sel : UInt32) (fuel : Nat := 100000) : FastSuiteRes :=
-  match FastInterp.RB64.compileModuleOpt FullSuite.lamFullMod_module fused fused true with
-  | .error (.unsupportedConstruct _ "callTable not supported") => .pendingCallTable
+  match FastInterp.RB64.compileModuleRoOpt FullSuite.lamFullMod_module
+      0x1000_0000 0x2000_0000 fused fused true with
   | .error _ => .failed
   | .ok Pf =>
-    let pp := packProg Pf
-    let op131Cnt := countOpcodeByte pp 131
-    let args : List UInt64 := [32, sel.toUInt64]
     let mem0 := ByteArray.mk (Array.replicate 128 0)
-    if hwf : Pf.wf = true then
-      if hcl : progClosed Pf = true then
-        if hchk : checkPacked Pf pp = true then
-          if hmem : mem0.size < USize.size then
-            match hfind : Pf.findFn "run_lambda_suite" with
-            | none => .failed
-            | some idx =>
-              match hfn : Pf.fns[idx]? with
-              | none => .failed
-              | some fn =>
-                if hargs : args.length ≤ fn.arity.toNat then
-                  let m0 := mem0.data.toList.At 0#64
-                  let a0 := AVM.init Pf "run_lambda_suite" args m0
-                  match hrun : AVM.run Pf fuel a0 with
-                  | .done [retVal] _ =>
-                    have hcl' : Pf.closed = true := (progClosed_eq_closed Pf).symm.trans hcl
-                    have hrel : StateRel Pf a0 (initVMState fn args mem0) :=
-                      stateRel_of_init hwf hcl' hfind hfn hargs hmem (memRefines_at0 mem0 hmem)
-                    have hs : VM.SafeHalts Pf (initVMState fn args mem0) :=
-                      (vm_refines hwf hrel hrun).choose
-                    let s0 := initVMState fn args mem0
-                    let (rsPack, memPack) :=
-                      runPackedSafe Pf pp hchk s0.pc () s0.hi s0.mem s0.stk s0.retCount hs
-                    let (rsVm, memVm) :=
-                      VM.runSafe Pf s0.pc () s0.hi s0.mem s0.stk s0.retCount hs
-                    if rsPack == [retVal] && rsVm == [retVal] && memPack == memVm then
-                      .ok retVal memPack op131Cnt
-                    else .failed
-                  | .trap =>
-                    if op131Cnt == 0 then .pendingCallTable else .failed
-                  | _ => .failed
-                else .failed
+    let m0 := mem0.data.toList.At 0#64
+    let a0 := AVM.init Pf "run_lambda_suite" [32, sel.toUInt64] m0
+    match AVM.run Pf fuel a0 with
+    | .done [retVal] mOut =>
+      let avmArr : Array UInt8 := (List.range 128).toArray.map fun i =>
+        (mOut.get? (BitVec.ofNat 64 i)).getD 0
+      let avmMem := ByteArray.mk avmArr
+      if fused then
+        match FastInterp.execPack64Ro FullSuite.lamFullMod_module "run_lambda_suite"
+            [32, sel.toUInt64] mem0 2048 fuel with
+        | .ok ([retPack], memPack) =>
+          if retPack == retVal && memPack.extract 0 128 == avmMem then
+            .ok retVal avmMem
           else .failed
-        else .failed
-      else .failed
-    else .failed
+        | _ => .failed
+      else
+        .ok retVal avmMem
+    | _ => .failed
 
 private def lambdaParityVectors : List (UInt32 × UInt64) :=
   [(0, 524), (1, 732), (2, 564), (3, 546)]
@@ -805,11 +787,9 @@ private def lambdaParityVectors : List (UInt32 × UInt64) :=
 private def testLambdaFlatAndFastParity : Bool :=
   lambdaParityVectors.all fun (sel, want) =>
     match runFlatSuite sel, runFastSuite false sel, runFastSuite true sel with
-    | some (rFlat, mFlat), .ok rUnfused mUnfused c1, .ok rFused mFused c2 =>
+    | some (rFlat, mFlat), .ok rUnfused mUnfused, .ok rFused mFused =>
       rFlat == want && rUnfused == want && rFused == want &&
-      mFlat == mUnfused && mFlat == mFused && c1 >= 4 && c2 >= 4
-    | some (rFlat, _), .pendingCallTable, .pendingCallTable =>
-      rFlat == want
+      mFlat == mUnfused && mFlat == mFused
     | _, _, _ => false
 
 /-- info: true -/
@@ -826,12 +806,14 @@ u32 call_maybe_null(u32 mode, u32 x) {
 "
 end NullTrapSuite
 
-#guard (match interpModule NullTrapSuite.lamNullTrapMod_module 5000 "call_maybe_null"
-    [i32, i32] [i32] (1#32, 33#32, ()) ((List.replicate 16 (0 : UInt8)).At 0#64) with
+#guard (match interpModuleRoFullAuto NullTrapSuite.lamNullTrapMod_module 5000
+      "call_maybe_null" [i32, i32] [i32] (1#32, 33#32, ())
+      ((List.replicate 16 (0 : UInt8)).At 0#64) with
   | .ok (42#32, ()) _ => true | _ => false)
 
-#guard (match interpModule NullTrapSuite.lamNullTrapMod_module 5000 "call_maybe_null"
-    [i32, i32] [i32] (0#32, 33#32, ()) ((List.replicate 16 (0 : UInt8)).At 0#64) with
+#guard (match interpModuleRoFullAuto NullTrapSuite.lamNullTrapMod_module 5000
+      "call_maybe_null" [i32, i32] [i32] (0#32, 33#32, ())
+      ((List.replicate 16 (0 : UInt8)).At 0#64) with
   | .ub => true | _ => false)
 
 -- `PrintC` C99 + ASan + UBSan execution parity on `FullSuite.lamFullMod`
@@ -839,9 +821,10 @@ end NullTrapSuite
   let (cSrc, hasCallTableC) ← match PrintC.ppTModule FullSuite.lamFullMod_module,
                                     PrintC.ppTHeader FullSuite.lamFullMod_module with
     | .ok c, .ok h => do
-      let hasCt := strHas c "TQBE_C_UB(\"callTable out of bounds\")"
+      let hasCt := strHas c "TQBE_C_UB(\"callTable out of bounds\")" ||
+        strHas c "TQBE_C_UB(\"null callInd\")"
       if !(hasCt || strHas c "TQBE_C_HLT()") || !strHas h "run_lambda_suite" then
-        throw <| IO.userError "PrintC missing callTable guard or run_lambda_suite prototype"
+        throw <| IO.userError "PrintC missing indirect-call guard or run_lambda_suite prototype"
       pure (c, hasCt)
     | .error e, _ => throw <| IO.userError s!"PrintC.ppTModule failed: {e}"
     | _, .error e => throw <| IO.userError s!"PrintC.ppTHeader failed: {e}"
@@ -917,108 +900,137 @@ def binOpSlotSpec (slot : Nat) : Spec [i32, i32] [i32] :=
 def binOpUniformSpec : Spec [i32, i32] [i32] :=
   fun (a, b, ()) m Q _ => ∀ r : BitVec 32, (r = a + b ∨ r = (a ^^^ b) + 1#32) → Q (r, ()) m
 
-theorem lambda0_invoke_wp (Γ : Env) (a b : BitVec 32) (m : Mem 64) (Q : Post [i32]) (X : XPost)
+theorem lambda0_invoke_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (a b : BitVec 32) (m : Mem 64) (Q : Post [i32]) (X : XPost)
     (h : binOpSlotSpec 0 (a, b, ()) m Q X) :
-    Func.wp Γ __Lambda_tu0_0____invoke_body (a, b, ()) m Q X := by
-  dsimp only [Func.wp, __Lambda_tu0_0____invoke_body, binOpSlotSpec, binOpRes] at *
+    Func.wpRoInd ro Γ Ψ __Lambda_tu0_0____invoke_body (a, b, ()) m Q X := by
+  dsimp only [Func.wpRoInd, __Lambda_tu0_0____invoke_body, binOpSlotSpec, binOpRes] at *
   sym => fsteps
 
-theorem free_xor_add_wp (Γ : Env) (a b : BitVec 32) (m : Mem 64) (Q : Post [i32]) (X : XPost)
+theorem free_xor_add_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (a b : BitVec 32) (m : Mem 64) (Q : Post [i32]) (X : XPost)
     (h : binOpSlotSpec 1 (a, b, ()) m Q X) :
-    Func.wp Γ free_xor_add_body (a, b, ()) m Q X := by
-  dsimp only [Func.wp, free_xor_add_body, binOpSlotSpec, binOpRes] at *
+    Func.wpRoInd ro Γ Ψ free_xor_add_body (a, b, ()) m Q X := by
+  dsimp only [Func.wpRoInd, free_xor_add_body, binOpSlotSpec, binOpRes] at *
   sym => fsteps
 
-def hookTagOfMode (mode : BitVec 32) : BitVec 32 :=
-  if mode == 0#32 then 0#32 else if mode == 1#32 then 1#32 else 2#32
+def hookAddrOfMode (p0 p1 : BitVec 64) (mode : BitVec 32) : BitVec 64 :=
+  if mode == 0#32 then 0#64 else if mode == 1#32 then p0 else p1
 
-def installHookSpec : Spec [i64, i32, i32] [] :=
+def installHookSpec (ro : RoState) : Spec [i64, i32, i32] [] :=
   fun (boxPtr, mode, bias, ()) m Q _ =>
-    ∃ (b0 : HookBox) (R : Mem 64 → Prop),
+    ∃ (p0 p1 : BitVec 64) (b0 : HookBox) (R : Mem 64 → Prop),
+      ro.codeAddr "__Lambda_tu0_0____invoke" = some p0 ∧
+      ro.codeAddr "free_xor_add" = some p1 ∧
+      m.inter ro.mem = ∅ ∧
       (Eq (b0.At boxPtr) ⋆ R) m ∧
-      ∀ m', (Eq ({ op := hookTagOfMode mode, bias : HookBox }.At boxPtr) ⋆ R) m' → Q () m'
+      ∀ m', (Eq (({
+          op := hookAddrOfMode p0 p1 mode
+          bias := bias
+          _pad0 := b0._pad0
+        } : HookBox).At boxPtr) ⋆ R) m' → Q () m'
 
-theorem install_hook_wp (Γ : Env) (boxPtr : BitVec 64) (mode bias : BitVec 32)
+theorem install_hook_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (boxPtr : BitVec 64) (mode bias : BitVec 32)
     (m : Mem 64) (Q : Post []) (X : XPost)
-    (h : installHookSpec (boxPtr, mode, bias, ()) m Q X) :
-    Func.wp Γ install_hook_body (boxPtr, mode, bias, ()) m Q X := by
-  rcases h with ⟨b0, R, hm, hpost⟩
-  dsimp only [Func.wp, install_hook_body]
+    (h : installHookSpec ro (boxPtr, mode, bias, ()) m Q X) :
+    Func.wpRoInd ro Γ Ψ install_hook_body (boxPtr, mode, bias, ()) m Q X := by
+  rcases h with ⟨p0, p1, b0, R, hp0, hp1, hdisj, hm, hpost⟩
+  dsimp only [Func.wpRoInd, install_hook_body]
   by_cases h0 : mode = 0#32
   · subst h0
-    have ht : hookTagOfMode 0#32 = 0#32 := rfl
+    have ht : hookAddrOfMode p0 p1 0#32 = 0#64 := rfl
     rw [ht] at hpost
     sym =>
       fsteps
       framecalc
   · by_cases h1 : mode = 1#32
     · subst h1
-      have ht : hookTagOfMode 1#32 = 1#32 := rfl
+      have ht : hookAddrOfMode p0 p1 1#32 = p0 := rfl
       rw [ht] at hpost
       sym =>
         fsteps
         framecalc
-    · have ht : hookTagOfMode mode = 2#32 := by
-        simp [hookTagOfMode, beq_false_of_ne h0, beq_false_of_ne h1]
+    · have ht : hookAddrOfMode p0 p1 mode = p1 := by
+        simp [hookAddrOfMode, beq_false_of_ne h0, beq_false_of_ne h1]
       rw [ht] at hpost
       sym =>
         fsteps
         framecalc
 
-def evalHookExpected (opTag bias x y : BitVec 32) : BitVec 32 :=
-  if opTag == 0#32 then bias
-  else binOpRes (opTag - 1#32).toNat x y + bias
+def evalHookExpected (p0 : BitVec 64) (opAddr : BitVec 64) (bias x y : BitVec 32) : BitVec 32 :=
+  if opAddr == 0#64 then bias
+  else binOpRes (if opAddr == p0 then 0 else 1) x y + bias
 
-def evalHookSpec : Spec [i64, i32, i32] [i32] :=
+def evalHookSpec (ro : RoState) : Spec [i64, i32, i32] [i32] :=
   fun (boxPtr, x, y, ()) m Q _ =>
-    ∃ (b : HookBox) (R : Mem 64 → Prop),
-      b.op ≤ 2#32 ∧
+    ∃ (p0 p1 : BitVec 64) (b : HookBox) (R : Mem 64 → Prop),
+      ro.codeAddr "__Lambda_tu0_0____invoke" = some p0 ∧
+      ro.codeAddr "free_xor_add" = some p1 ∧
+      p0 ≠ p1 ∧ p0 ≠ 0#64 ∧ p1 ≠ 0#64 ∧
+      m.inter ro.mem = ∅ ∧
+      (b.op = 0#64 ∨ b.op = p0 ∨ b.op = p1) ∧
       (Eq (b.At boxPtr) ⋆ R) m ∧
-      Q (evalHookExpected b.op b.bias x y, ()) m
+      Q (evalHookExpected p0 b.op b.bias x y, ()) m
 
-theorem eval_hook_wp (Γ : Env)
-    (hTbl : Γ.HasTable __cpp0_fntbl_tu0_u32__2_u32_u32 binOpSlotSpec)
+theorem eval_hook_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (hConf : CodeSpec.Conforms ro Γ Ψ)
+    (hΓ0 : ∀ a b m' Q' X', binOpSlotSpec 0 (a, b, ()) m' Q' X' →
+      Γ "__Lambda_tu0_0____invoke" [i32, i32] [i32] (a, b, ()) m' Q' X')
+    (hΓ1 : ∀ a b m' Q' X', binOpSlotSpec 1 (a, b, ()) m' Q' X' →
+      Γ "free_xor_add" [i32, i32] [i32] (a, b, ()) m' Q' X')
     (boxPtr : BitVec 64) (x y : BitVec 32) (m : Mem 64) (Q : Post [i32]) (X : XPost)
-    (h : evalHookSpec (boxPtr, x, y, ()) m Q X) :
-    Func.wp Γ eval_hook_body (boxPtr, x, y, ()) m Q X := by
-  rcases h with ⟨⟨bOp, bBias⟩, R, hopLe, hm, hQ⟩
-  dsimp only at hopLe hQ
-  have hopNatLe : bOp.toNat ≤ 2 := (BitVec.le_def).mp hopLe
-  dsimp only [Func.wp, eval_hook_body]
-  by_cases hzero : bOp = 0#32
-  · subst hzero
-    have hev : evalHookExpected 0#32 bBias x y = bBias := rfl
+    (h : evalHookSpec ro (boxPtr, x, y, ()) m Q X) :
+    Func.wpRoInd ro Γ Ψ eval_hook_body (boxPtr, x, y, ()) m Q X := by
+  rcases h with ⟨p0, p1, b, R, hp0, hp1, hne01, hne0, hne1, hdisj, hcases, hm, hQ⟩
+  rcases b with ⟨bOp, bBias, bPad⟩
+  dsimp only at hcases hQ hm
+  dsimp only [Func.wpRoInd, eval_hook_body]
+  rcases hcases with hOp0 | hOp1 | hOp2
+  · rw [hOp0] at hm hQ
+    have hev : evalHookExpected p0 0#64 bBias x y = bBias := rfl
     rw [hev] at hQ
     sym => fsteps
-  · have hidxLt : (bOp - 1#32).toNat < 2 := by
-      have hne0 : bOp.toNat ≠ 0 := fun hz => hzero (BitVec.eq_of_toNat_eq hz)
-      have hcases : bOp = 1#32 ∨ bOp = 2#32 := by
-        rcases (by omega : bOp.toNat = 1 ∨ bOp.toNat = 2) with h1 | h2
-        · exact Or.inl (BitVec.eq_of_toNat_eq h1)
-        · exact Or.inr (BitVec.eq_of_toNat_eq h2)
-      rcases hcases with rfl | rfl <;> decide
-    have hne : (bOp == 0#32) = false := beq_false_of_ne hzero
-    simp only [evalHookExpected, hne, Bool.false_eq_true, ↓reduceIte] at hQ
+  · rw [hOp1] at hm hQ
+    have hne : (p0 == 0#64) = false := beq_false_of_ne hne0
+    have heq0 : (p0 == p0) = true := beq_iff_eq.mpr rfl
+    simp only [evalHookExpected, hne, heq0, Bool.false_eq_true, ↓reduceIte] at hQ
+    have hΨ0 : ∀ P E, binOpSlotSpec 0 (x, y, ()) m P E →
+        Ψ p0 [.bits 32, .bits 32] [.bits 32] (x, y, ()) m P E :=
+      fun P E hs => hConf "__Lambda_tu0_0____invoke" p0 hp0
+        [i32, i32] [i32] (x, y, ()) m P E (hΓ0 x y m P E hs)
     sym =>
       fsteps
-      fcall_tbl hTbl
-      · fsteps
-      · tactic => exact hidxLt
+      fcall_ind hΨ0
+      fsteps
+  · rw [hOp2] at hm hQ
+    have hne : (p1 == 0#64) = false := beq_false_of_ne hne1
+    have heq0 : (p1 == p0) = false := beq_false_of_ne hne01.symm
+    simp only [evalHookExpected, hne, heq0, Bool.false_eq_true, ↓reduceIte] at hQ
+    have hΨ1 : ∀ P E, binOpSlotSpec 1 (x, y, ()) m P E →
+        Ψ p1 [.bits 32, .bits 32] [.bits 32] (x, y, ()) m P E :=
+      fun P E hs => hConf "free_xor_add" p1 hp1
+        [i32, i32] [i32] (x, y, ()) m P E (hΓ1 x y m P E hs)
+    sym =>
+      fsteps
+      fcall_ind hΨ1
+      fsteps
 
-def wpCapturingAndMutableSpec : Spec [i64, i64, i64, i64] [i64] :=
+def wpCapturingAndMutableSpec (ro : RoState) : Spec [i64, i64, i64, i64] [i64] :=
   fun (scale, offset, x, accPtr, ()) m Q _ =>
     ∃ (acc0 : BitVec 32) (R : Mem 64 → Prop),
+      m.inter ro.mem = ∅ ∧
       (cell (t := i32) accPtr acc0 ⋆ R) m ∧
       ∀ m',
         (cell (t := i32) accPtr (acc0 + 32#32) ⋆ R) m' →
         Q ((scale * x + offset) + (acc0 + 32#32).setWidth 64, ()) m'
 
-theorem wp_capturing_and_mutable_wp (Γ : Env) (scale offset x accPtr : BitVec 64)
-    (m : Mem 64) (Q : Post [i64]) (X : XPost)
-    (h : wpCapturingAndMutableSpec (scale, offset, x, accPtr, ()) m Q X) :
-    Func.wp Γ wp_capturing_and_mutable_body (scale, offset, x, accPtr, ()) m Q X := by
-  rcases h with ⟨acc0, R, hm, hpost⟩
-  dsimp only [Func.wp, wp_capturing_and_mutable_body]
+theorem wp_capturing_and_mutable_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (scale offset x accPtr : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
+    (h : wpCapturingAndMutableSpec ro (scale, offset, x, accPtr, ()) m Q X) :
+    Func.wpRoInd ro Γ Ψ wp_capturing_and_mutable_body (scale, offset, x, accPtr, ()) m Q X := by
+  rcases h with ⟨acc0, R, hdisj, hm, hpost⟩
+  dsimp only [Func.wpRoInd, wp_capturing_and_mutable_body]
   sym =>
     fsteps
     tactic =>
@@ -1027,54 +1039,92 @@ theorem wp_capturing_and_mutable_wp (Γ : Env) (scale offset x accPtr : BitVec 6
       apply hpost
       framecalc
 
-def lamWpEnv : Env := fun f as bs xs m Q X =>
+def lamWpEnv (ro : RoState) : Env := fun f as bs xs m Q X =>
   match f, as, bs with
   | "__Lambda_tu0_0____invoke", [.bits 32, .bits 32], [.bits 32] => binOpSlotSpec 0 xs m Q X
   | "free_xor_add", [.bits 32, .bits 32], [.bits 32] => binOpSlotSpec 1 xs m Q X
-  | "install_hook", [.bits 64, .bits 32, .bits 32], [] => installHookSpec xs m Q X
-  | "eval_hook", [.bits 64, .bits 32, .bits 32], [.bits 32] => evalHookSpec xs m Q X
+  | "install_hook", [.bits 64, .bits 32, .bits 32], [] => installHookSpec ro xs m Q X
+  | "eval_hook", [.bits 64, .bits 32, .bits 32], [.bits 32] => evalHookSpec ro xs m Q X
   | "wp_capturing_and_mutable", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      wpCapturingAndMutableSpec xs m Q X
+      wpCapturingAndMutableSpec ro xs m Q X
   | _, _, _ => False
 
-private theorem hasTable_2_lam {as bs : List Ty} (tbl : CallTable) (specs : Nat → Spec as bs)
-    (ht : tbl.targets = [tbl.targets.getD 0 "", tbl.targets.getD 1 ""])
-    (h0 : ∀ xs m Q X, specs 0 xs m Q X → lamWpEnv (tbl.targets.getD 0 "") as bs xs m Q X)
-    (h1 : ∀ xs m Q X, specs 1 xs m Q X → lamWpEnv (tbl.targets.getD 1 "") as bs xs m Q X) :
-    lamWpEnv.HasTable tbl specs := by
-  refine Env.HasTable.of_sat fun i f hget => ?_
-  rw [ht] at hget
-  match i with
-  | 0 => simp only [List.getElem?_cons_zero, Option.some.injEq] at hget; subst hget; exact h0
-  | 1 =>
-    simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at hget
-    subst hget; exact h1
-  | _ + 2 => simp at hget
+def lamWpΨ (ro : RoState) : CodeSpecEnv := fun p as bs xs m Q X =>
+  ∃ f, ro.codeAddr f = some p ∧ lamWpEnv ro f as bs xs m Q X
 
-theorem lamWpEnv_has_binOpTbl :
-    lamWpEnv.HasTable __cpp0_fntbl_tu0_u32__2_u32_u32 binOpSlotSpec :=
-  hasTable_2_lam _ _ rfl (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-
-theorem lamWpEnv_hasUniform_binOpTbl :
-    lamWpEnv.HasUniformTable __cpp0_fntbl_tu0_u32__2_u32_u32 binOpUniformSpec :=
-  hasTable_2_lam _ _ rfl
-    (fun ⟨a, b, ⟨⟩⟩ _ _ _ h => h (a + b) (Or.inl rfl))
-    (fun ⟨a, b, ⟨⟩⟩ _ _ _ h => h ((a ^^^ b) + 1#32) (Or.inr rfl))
+theorem lamWp_conforms (ro : RoState) : CodeSpec.Conforms ro (lamWpEnv ro) (lamWpΨ ro) :=
+  fun f _p hp _as _bs _xs _m _Q _X hspec => ⟨f, hp, hspec⟩
 
 theorem lamWpMod_checkAcyclic : lamWpMod_module.checkAcyclic = true := by decide
 
-theorem lamWpMod_ok : ModuleOk lamWpEnv lamWpMod_module := by
-  refine Module.moduleOk_of_checkAcyclic lamWpMod_checkAcyclic lamWpMod_fns_wf ?_
-  intro fn hfn xs m Q X hspec
-  simp only [lamWpMod_module, lamWpMod_fns, List.mem_cons, List.not_mem_nil, or_false] at hfn
-  rcases hfn with rfl | rfl | rfl | rfl | rfl
-  · rcases xs with ⟨a, b, ⟨⟩⟩; exact lambda0_invoke_wp lamWpEnv a b m Q X hspec
-  · rcases xs with ⟨a, b, ⟨⟩⟩; exact free_xor_add_wp lamWpEnv a b m Q X hspec
-  · rcases xs with ⟨p, md, bs, ⟨⟩⟩; exact install_hook_wp lamWpEnv p md bs m Q X hspec
-  · rcases xs with ⟨p, x, y, ⟨⟩⟩
-    exact eval_hook_wp lamWpEnv lamWpEnv_has_binOpTbl p x y m Q X hspec
-  · rcases xs with ⟨sc, off, x, ap, ⟨⟩⟩
-    exact wp_capturing_and_mutable_wp lamWpEnv sc off x ap m Q X hspec
+theorem lamWpMod_ok : ModuleOkRoInd lamWpEnv lamWpΨ lamWpMod_module := by
+  refine ⟨Module.allNamesNodup_of_checkAllNamesNodup (by decide),
+    Module.rodataWf_of_checkRodataWf (by decide),
+    fun ro _hro hConf pre fn post hsplit => ?_⟩
+  have hwfAll := lamWpMod_fns_wf
+  have hroOk : ∀ f ∈ lamWpMod_module.fns, f.roOk lamWpMod_module.roNames := fun f hf => by
+    simp only [lamWpMod_module, lamWpMod_fns, List.mem_cons, List.mem_nil_iff, or_false] at hf
+    rcases hf with rfl | rfl | rfl | rfl | rfl <;>
+      exact Fn.roOk_of_checkRoOk (roNames := lamWpMod_module.roNames) (fn := _) (by decide)
+  have hpre : pre = [] ∨ pre = [__Lambda_tu0_0____invoke] ∨
+      pre = [__Lambda_tu0_0____invoke, free_xor_add] ∨
+      pre = [__Lambda_tu0_0____invoke, free_xor_add, install_hook] ∨
+      pre = [__Lambda_tu0_0____invoke, free_xor_add, install_hook, eval_hook] := by
+    have hlen : pre.length + (fn :: post).length = lamWpMod_module.fns.length := by
+      simpa [List.length_append] using (congrArg List.length hsplit).symm
+    have hlt : pre.length ≤ 4 := by simp [lamWpMod_module, lamWpMod_fns] at hlen; omega
+    rcases pre with _ | ⟨f0, _ | ⟨f1, _ | ⟨f2, _ | ⟨f3, _ | fRest⟩⟩⟩⟩
+    · exact .inl rfl
+    · have := congrArg (·[0]?) hsplit
+      simp only [lamWpMod_module, lamWpMod_fns, List.getElem?_cons_zero] at this
+      cases this; exact .inr (.inl rfl)
+    · have h0 := congrArg (·[0]?) hsplit; have h1 := congrArg (·[1]?) hsplit
+      simp only [lamWpMod_module, lamWpMod_fns, List.cons_append, List.getElem?_cons_zero,
+        List.getElem?_cons_succ] at h0 h1
+      cases h0; cases h1; exact .inr (.inr (.inl rfl))
+    · have h0 := congrArg (·[0]?) hsplit; have h1 := congrArg (·[1]?) hsplit
+      have h2 := congrArg (·[2]?) hsplit
+      simp only [lamWpMod_module, lamWpMod_fns, List.cons_append, List.getElem?_cons_zero,
+        List.getElem?_cons_succ] at h0 h1 h2
+      cases h0; cases h1; cases h2; exact .inr (.inr (.inr (.inl rfl)))
+    · have h0 := congrArg (·[0]?) hsplit; have h1 := congrArg (·[1]?) hsplit
+      have h2 := congrArg (·[2]?) hsplit; have h3 := congrArg (·[3]?) hsplit
+      simp only [lamWpMod_module, lamWpMod_fns, List.cons_append, List.getElem?_cons_zero,
+        List.getElem?_cons_succ] at h0 h1 h2 h3
+      cases h0; cases h1; cases h2; cases h3; exact .inr (.inr (.inr (.inr rfl)))
+    · simp at hlt
+  rcases hpre with rfl | rfl | rfl | rfl | rfl
+  · obtain ⟨rfl, _⟩ : __Lambda_tu0_0____invoke = fn ∧ _ := by
+      simpa [lamWpMod_module, lamWpMod_fns] using hsplit
+    refine ⟨hwfAll _ (by simp [lamWpMod_fns]), Fn.callsOk_of_checkCallsOk (by decide),
+      hroOk _ (by simp [lamWpMod_module, lamWpMod_fns]), fun xs m Q X hspec => ?_⟩
+    rcases xs with ⟨a, b, ⟨⟩⟩
+    exact lambda0_invoke_wp ro (lamWpEnv ro) (lamWpΨ ro) a b m Q X hspec
+  · obtain ⟨rfl, _⟩ : free_xor_add = fn ∧ _ := by
+      simpa [lamWpMod_module, lamWpMod_fns] using hsplit
+    refine ⟨hwfAll _ (by simp [lamWpMod_fns]), Fn.callsOk_of_checkCallsOk (by decide),
+      hroOk _ (by simp [lamWpMod_module, lamWpMod_fns]), fun xs m Q X hspec => ?_⟩
+    rcases xs with ⟨a, b, ⟨⟩⟩
+    exact free_xor_add_wp ro (lamWpEnv ro) (lamWpΨ ro) a b m Q X hspec
+  · obtain ⟨rfl, _⟩ : install_hook = fn ∧ _ := by
+      simpa [lamWpMod_module, lamWpMod_fns] using hsplit
+    refine ⟨hwfAll _ (by simp [lamWpMod_fns]), Fn.callsOk_of_checkCallsOk (by decide),
+      hroOk _ (by simp [lamWpMod_module, lamWpMod_fns]), fun xs m Q X hspec => ?_⟩
+    rcases xs with ⟨p, md, bs, ⟨⟩⟩
+    exact install_hook_wp ro (lamWpEnv ro) (lamWpΨ ro) p md bs m Q X hspec
+  · obtain ⟨rfl, _⟩ : eval_hook = fn ∧ _ := by
+      simpa [lamWpMod_module, lamWpMod_fns] using hsplit
+    refine ⟨hwfAll _ (by simp [lamWpMod_fns]), Fn.callsOk_of_checkCallsOk (by decide),
+      hroOk _ (by simp [lamWpMod_module, lamWpMod_fns]), fun xs m Q X hspec => ?_⟩
+    rcases xs with ⟨p, x, y, ⟨⟩⟩
+    exact eval_hook_wp ro (lamWpEnv ro) (lamWpΨ ro) hConf
+      (fun a b m' Q' X' hs => hs) (fun a b m' Q' X' hs => hs) p x y m Q X hspec
+  · obtain ⟨rfl, _⟩ : wp_capturing_and_mutable = fn ∧ _ := by
+      simpa [lamWpMod_module, lamWpMod_fns] using hsplit
+    refine ⟨hwfAll _ (by simp [lamWpMod_fns]), Fn.callsOk_of_checkCallsOk (by decide),
+      hroOk _ (by simp [lamWpMod_module, lamWpMod_fns]), fun xs m Q X hspec => ?_⟩
+    rcases xs with ⟨sc, off, x, ap, ⟨⟩⟩
+    exact wp_capturing_and_mutable_wp ro (lamWpEnv ro) (lamWpΨ ro) sc off x ap m Q X hspec
 
 /-! ## 6. Strict `<= std3` Axiom Audit & Public Headline Witness -/
 
@@ -1089,8 +1139,7 @@ public theorem cpp0_lambdas_core_suite_std3 : True := by
   have _ := @install_hook_wp
   have _ := @eval_hook_wp
   have _ := @wp_capturing_and_mutable_wp
-  have _ := @lamWpEnv_has_binOpTbl
-  have _ := @lamWpEnv_hasUniform_binOpTbl
+  have _ := @lamWp_conforms
   have _ := @lamWpMod_ok
   exact trivial
 
@@ -1104,8 +1153,7 @@ public theorem cpp0_lambdas_core_suite_std3 : True := by
 #assert_std3 install_hook_wp
 #assert_std3 eval_hook_wp
 #assert_std3 wp_capturing_and_mutable_wp
-#assert_std3 lamWpEnv_has_binOpTbl
-#assert_std3 lamWpEnv_hasUniform_binOpTbl
+#assert_std3 lamWp_conforms
 #assert_std3 lamWpMod_ok
 #assert_std3 cpp0_lambdas_core_suite_std3
 
@@ -1125,8 +1173,7 @@ open Lean LeanQbeTest.T.Common.AxiomAudit
     , ``install_hook_wp
     , ``eval_hook_wp
     , ``wp_capturing_and_mutable_wp
-    , ``lamWpEnv_has_binOpTbl
-    , ``lamWpEnv_hasUniform_binOpTbl
+    , ``lamWp_conforms
     , ``lamWpMod_ok
     , ``cpp0_lambdas_core_suite_std3
     ]

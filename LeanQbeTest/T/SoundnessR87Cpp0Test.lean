@@ -17,7 +17,9 @@ import LeanQbe.T.Std.Alloc.Src.PageBuddy
 import LeanQbe.T.Std.Alloc.Src.Slab
 import LeanQbe.T.PrintC
 import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatInterpRo
 import LeanQbe.T.FastInterp.RB64
+import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
@@ -33,7 +35,9 @@ meta import LeanQbe.T.Std.Alloc.Src.PageBuddy
 meta import LeanQbe.T.Std.Alloc.Src.Slab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
 meta import LeanQbe.T.FastInterp.RB64
+meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 
@@ -396,11 +400,12 @@ private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : Stri
 private def runFlatOn (M : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
     (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 1200000) :
     IO (Tup Val retTys × Mem 64) :=
-  match interpModuleStack M fuel fn argTys retTys args m0 with
+  match LeanQbe.T.interpModuleRoFullAuto M fuel fn argTys retTys args m0
+      (base := 0x1000_0000#64) with
   | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterp {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterp {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterp {fn}: exit {f}")
+  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
+  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
+  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
 
 -- 1.1 FlatInterp verification of `r87FastFullMod` + C0Heap 0-leak check
 #eval show IO Unit from do
@@ -449,9 +454,13 @@ private def runFlatOn (M : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty
 
 -- 1.2 Unfused & Fused FastInterp.RB64 runtime parity on `r87FastFullMod`
 private def runFastR87 (fused : Bool) : IO Unit := do
-  let prog ← match FastInterp.RB64.compileModuleOpt r87FastFullMod fused fused true with
+  let prog ← match FastInterp.RB64.compileModuleRoOpt r87FastFullMod
+      0x1000_0000 0x2000_0000 fused fused true with
     | .ok p => pure p
     | .error _ => throw (IO.userError s!"FastInterp.RB64 compile failed (fused={fused})")
+  let (roBA, _, _) ← match FastInterp.materializeRodataBytes r87FastFullMod 0x1000_0000 with
+    | .ok r => pure r
+    | .error e => throw (IO.userError s!"materializeRodataBytes: {e}")
   let run1 (fn : Sym) (args : List UInt64) (m : Mem 64) : IO (UInt64 × Mem 64) :=
     match FastInterp.AVM.run prog 1200000 (FastInterp.AVM.init prog fn args m) with
     | .done [r] m' => pure (r, m')
@@ -461,7 +470,7 @@ private def runFastR87 (fused : Bool) : IO Unit := do
   let poolCap : Nat := 65536
   let pool2 : UInt64 := poolCap.toUInt64
   let sc : UInt64 := (poolCap * 2).toUInt64
-  let m0 := zeroMemRegion 0#64 (poolCap * 2 + 512)
+  let m0 := (roBA.data.toList.At 0x1000_0000#64).union (zeroMemRegion 0#64 (poolCap * 2 + 512))
   let (h1, m1) ← run1 "c0_heap_init" [0, poolCap.toUInt64] m0
   let (h2, m2) ← run1 "c0_heap_init" [pool2, poolCap.toUInt64] m1
   let (r13, m3) ← run1 "test_r85_p0_13_virt_and_makeunique" [h1, sc] m2

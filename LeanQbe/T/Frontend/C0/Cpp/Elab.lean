@@ -146,7 +146,7 @@ meta def elabCpp0Module (modPrefix? : Option Name) (src : String)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) (forceCompact : Bool := false)
-    (realFnPtr : Bool := false) : CommandElabM Unit := do
+    (realFnPtr : Bool := true) : CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
   let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrMap (realFnPtr := realFnPtr) with
     | .ok r => pure r
@@ -163,7 +163,7 @@ meta def elabCpp0File (modPrefix? : Option Name) (pathStr : String)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) (forceCompact : Bool := false)
-    (realFnPtr : Bool := false) : CommandElabM Unit := do
+    (realFnPtr : Bool := true) : CommandElabM Unit := do
   let baseHdrs := getC0Headers (← getEnv)
   let (src, hdrs) ← loadCpp0FileUnit baseHdrs pathStr
   let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrs (realFnPtr := realFnPtr) with
@@ -181,7 +181,7 @@ meta def elabCpp0Files (modPrefix? : Option Name) (paths : List String)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) (forceCompact : Bool := false)
-    (realFnPtr : Bool := false) : CommandElabM Unit := do
+    (realFnPtr : Bool := true) : CommandElabM Unit := do
   let baseHdrs := getC0Headers (← getEnv)
   let units ← paths.mapM fun p => liftIO (loadCpp0FileUnit baseHdrs p)
   let (tu, fnAttrs) ← match compileCpp0MultiToC0WithAttrs units (realFnPtr := realFnPtr) with
@@ -193,7 +193,7 @@ meta def elabCpp0Files (modPrefix? : Option Name) (paths : List String)
 
 /-- Generate `c0_record_bytes!` views & `@[fc_bytes]` lemmas from C++0 source. -/
 meta def elabCpp0RecordBytes (filter? : Option (List String)) (src : String)
-    (realFnPtr : Bool := false) :
+    (realFnPtr : Bool := true) :
     CommandElabM Unit :=
   elabCpp0RecordBytesWith (fun s h => compileCpp0ToC0 s h (realFnPtr := realFnPtr)) filter? src
 
@@ -205,7 +205,7 @@ meta def elabCpp0DeclAndRecordBytes (modPrefix? : Option Name)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) (forceCompact : Bool := false)
-    (realFnPtr : Bool := false) : CommandElabM Unit := do
+    (realFnPtr : Bool := true) : CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
   let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrMap (realFnPtr := realFnPtr) with
     | .ok r => pure r
@@ -225,7 +225,7 @@ meta def elabCpp0FileAndRecordBytes (modPrefix? : Option Name)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (cyclic : Bool := false) (forceCompact : Bool := false)
-    (realFnPtr : Bool := false) : CommandElabM Unit := do
+    (realFnPtr : Bool := true) : CommandElabM Unit := do
   let baseHdrs := getC0Headers (← getEnv)
   let (src, hdrs) ← loadCpp0FileUnit baseHdrs pathStr
   let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrs (realFnPtr := realFnPtr) with
@@ -245,7 +245,7 @@ meta def elabProjectCpp0 (pfx : Name) (src : String) (postlude : Bool := false)
     (tag : String := "cpp0_src_postlude!")
     (pruneInline : Bool := false) (flattenElseIf : Bool := false)
     (balancedSwitch : Bool := true) (cyclic : Bool := false)
-    (realFnPtr : Bool := false) : CommandElabM Unit := do
+    (realFnPtr : Bool := true) : CommandElabM Unit := do
   elabCpp0Module (some pfx) src (forceExpose := true) (emitModule := false)
     (pruneInline := pruneInline) (flattenElseIf := flattenElseIf)
     (balancedSwitch := balancedSwitch) (cyclic := cyclic) (realFnPtr := realFnPtr)
@@ -258,7 +258,7 @@ meta def elabProjectCpp0Files (pfx : Name) (paths : List String) (postlude : Boo
     (tag : String := "cpp0_src_postlude!")
     (pruneInline : Bool := false) (flattenElseIf : Bool := false)
     (balancedSwitch : Bool := true) (cyclic : Bool := false)
-    (realFnPtr : Bool := false) : CommandElabM Unit := do
+    (realFnPtr : Bool := true) : CommandElabM Unit := do
   elabCpp0Files (some pfx) paths (forceExpose := true) (emitModule := false)
     (pruneInline := pruneInline) (flattenElseIf := flattenElseIf)
     (balancedSwitch := balancedSwitch) (cyclic := cyclic) (realFnPtr := realFnPtr)

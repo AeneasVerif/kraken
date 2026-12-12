@@ -242,7 +242,9 @@ private partial def renameCallsExpr (renMap : Std.HashMap String String)
   | .floatLit bits => .floatLit bits
   | .boolLit b => .boolLit b
   | .null => .null
-  | .var nm => .var nm
+  | .var nm =>
+    if shadowed.contains nm then .var nm
+    else .var (renMap.getD nm nm)
   | .cast ty e => .cast ty (renameCallsExpr renMap shadowed e)
   | .sizeofTy ty => .sizeofTy ty
   | .sizeofExpr e => .sizeofExpr (renameCallsExpr renMap shadowed e)
@@ -266,7 +268,9 @@ private partial def renameCallsExpr (renMap : Std.HashMap String String)
 
 private partial def renameCallsLVal (renMap : Std.HashMap String String)
     (shadowed : Std.HashSet String) : LVal → LVal
-  | .var nm => .var nm
+  | .var nm =>
+    if shadowed.contains nm then .var nm
+    else .var (renMap.getD nm nm)
   | .deref ptr => .deref (renameCallsExpr renMap shadowed ptr)
   | .arrow ptr fld => .arrow (renameCallsExpr renMap shadowed ptr) fld
   | .index arr idx =>
@@ -374,10 +378,7 @@ end
 
 private partial def renameCallsConstInitVal (renMap : Std.HashMap String String) :
     ConstInitVal → ConstInitVal
-  | .expr e =>
-    match e with
-    | .var nm => .expr (.var (renMap.getD nm nm))
-    | _ => .expr (renameCallsExpr renMap {} e)
+  | .expr e => .expr (renameCallsExpr renMap {} e)
   | .strLit s => .strLit s
   | .brace items =>
     .brace (items.map fun (f?, v) => (f?, renameCallsConstInitVal renMap v))
@@ -413,12 +414,16 @@ def isolateTuPrivateStatics (tuIdx : Nat) (tu : TranslationUnit) (attrs : FnInli
         .fnDecl { sig with name := nm' }
       else
         .fnDecl sig
+    | .constTable td =>
+      let init' := match td.init with
+        | .exprs es => .exprs (es.map (renameCallsExpr renMap {}))
+        | .strLit s => .strLit s
+      .constTable { td with lenExpr := td.lenExpr.map (renameCallsExpr renMap {}), init := init' }
     | .constStruct cs =>
       .constStruct { cs with init := renameCallsConstInitVal renMap cs.init }
     | other => other
   let isGlobalDispatchTbl (nm : String) : Bool :=
-    (nm.startsWith "__cpp0_fntbl_" && !nm.startsWith s!"__cpp0_fntbl_tu{tuIdx}_") ||
-    (nm.startsWith "__cpp0_fnreftbl_" && !nm.startsWith s!"__cpp0_fnreftbl_tu{tuIdx}_")
+    nm.startsWith "__cpp0_fnreftbl_" && !nm.startsWith s!"__cpp0_fnreftbl_tu{tuIdx}_"
   let callTables' := tu.callTables.map fun ct =>
     if isGlobalDispatchTbl ct.name then ct
     else { ct with targets := ct.targets.map fun t => renMap.getD t t }
@@ -566,6 +571,13 @@ mutual
       (out.toList, sh)
 end
 
+private partial def renameVarsConstInitVal (renMap : Std.HashMap String String) :
+    ConstInitVal → ConstInitVal
+  | .expr e => .expr (renameVarsExpr renMap {} e)
+  | .strLit s => .strLit s
+  | .brace items =>
+    .brace (items.map fun (f?, v) => (f?, renameVarsConstInitVal renMap v))
+
 private def renameConstTableVarsInTu (renMap : Std.HashMap String String)
     (tu : TranslationUnit) : TranslationUnit :=
   if renMap.isEmpty then tu
@@ -582,6 +594,12 @@ private def renameConstTableVarsInTu (renMap : Std.HashMap String String)
           lenExpr := td.lenExpr.map (renameVarsExpr renMap {})
           init := init'
         }
+      | .constStruct cs =>
+        .constStruct {
+          cs with
+          name := renMap.getD cs.name cs.name
+          init := renameVarsConstInitVal renMap cs.init
+        }
       | .fnDef fd =>
         let sh0 := fd.params.foldl (fun acc (_, nm) => acc.insert nm) ({} : Std.HashSet String)
         let (body', _) := renameVarsStmts renMap sh0 fd.body
@@ -591,23 +609,30 @@ private def renameConstTableVarsInTu (renMap : Std.HashMap String String)
       | other => other
     { tu with decls := decls' }
 
-/-- Transitively isolate conflicting TU-private `static const` tables (`isStatic == true` whose
-definition differs in another TU, including tables referencing already-isolated tables) to
-`__tu{i}__{name}`, rewriting `.var` references across `FnDef`, `constTable`, and `staticAssert`
-while preserving lexical shadowing and byte-identical shared header deduplication. -/
-def isolateConflictingStaticConstTables (tus : List TranslationUnit)
-    (staticConstSets : List (Std.HashSet String)) : List TranslationUnit := Id.run do
+/-- Transitively isolate conflicting TU-private `static const` tables and `static const` structs
+(`isStatic == true` / `!isGlobal` whose definition differs in another TU, including objects
+referencing already-isolated objects) to `__tu{i}__{name}`, rewriting `.var` references across
+`FnDef`, `constTable`, `constStruct`, and `staticAssert` while preserving lexical shadowing and
+byte-identical shared header deduplication. -/
+private def isolateConflictingStaticConstTablesStep (tus : List TranslationUnit)
+    (staticConstSets : List (Std.HashSet String)) : List TranslationUnit × Bool := Id.run do
   let nTus := tus.length
   let mut curTus : Array TranslationUnit := tus.toArray
   let mut isolatedTables : Array (Std.HashSet String) := Array.replicate nTus {}
+  let mut anyRenamed := false
   let mut changed := true
   while changed do
     changed := false
     let mut byName : Std.HashMap String (List (Nat × ConstTableDecl)) := {}
+    let mut structsByName : Std.HashMap String (List (Nat × ConstStructDecl)) := {}
     for i in [:nTus] do
       for d in curTus[i]!.decls do
-        if let .constTable td := d then
+        match d with
+        | .constTable td =>
           byName := byName.insert td.name ((i, td) :: byName.getD td.name [])
+        | .constStruct cs =>
+          structsByName := structsByName.insert cs.name ((i, cs) :: structsByName.getD cs.name [])
+        | _ => pure ()
     for i in [:nTus] do
       let tu := curTus[i]!
       let statSet := staticConstSets[i]?.getD {}
@@ -615,7 +640,8 @@ def isolateConflictingStaticConstTables (tus : List TranslationUnit)
       let mut renMap : Std.HashMap String String := {}
       let mut newIso := already
       for d in tu.decls do
-        if let .constTable td := d then
+        match d with
+        | .constTable td =>
           if statSet.contains td.name && !already.contains td.name then
             let conflicts := (byName.getD td.name []).any fun (j, otherTd) =>
               j != i && otherTd != td
@@ -623,11 +649,25 @@ def isolateConflictingStaticConstTables (tus : List TranslationUnit)
               let renamed := s!"__tu{i}__{td.name}"
               renMap := renMap.insert td.name renamed
               newIso := newIso.insert renamed
+        | .constStruct cs =>
+          if (!cs.isGlobal || statSet.contains cs.name) && !already.contains cs.name then
+            let conflicts := (structsByName.getD cs.name []).any fun (j, otherCs) =>
+              j != i && otherCs != cs
+            if conflicts then
+              let renamed := s!"__tu{i}__{cs.name}"
+              renMap := renMap.insert cs.name renamed
+              newIso := newIso.insert renamed
+        | _ => pure ()
       if !renMap.isEmpty then
         curTus := curTus.set! i (renameConstTableVarsInTu renMap tu)
         isolatedTables := isolatedTables.set! i newIso
+        anyRenamed := true
         changed := true
-  curTus.toList
+  (curTus.toList, anyRenamed)
+
+def isolateConflictingStaticConstTables (tus : List TranslationUnit)
+    (staticConstSets : List (Std.HashSet String)) : List TranslationUnit :=
+  (isolateConflictingStaticConstTablesStep tus staticConstSets).1
 
 /-- Cross-TU transitive isolation of (1) conflicting TU-private `static const` tables and (2)
 TU-private non-inline `static` functions plus conflicting `static inline` functions and inline
@@ -698,6 +738,11 @@ def isolateMultiTuStatics (compiled : List (TranslationUnit × FnInlineAttrs))
         curAttrs := curAttrs.set! i attrs'
         isolatedNames := isolatedNames.set! i newIso
         changed := true
+    let (tusPostTbl, tblRenamed) :=
+      isolateConflictingStaticConstTablesStep curTus.toList staticConstSets
+    if tblRenamed then
+      curTus := tusPostTbl.toArray
+      changed := true
   (List.range nTus).map fun i => (curTus[i]!, curAttrs[i]!)
 
 /-! ## Pre-Pass-3.5 Multi-TU Private/Conflicting Static & Class-Method Analysis -/
@@ -855,8 +900,7 @@ private def findCtorMangledPre? (sym : SymbolTable) (clsNm : String) (c : CtorDe
 
 /-- Augment `basePriv` with transitive TU-private/conflicting `static inline` functions and
 inline `.classDecl` methods, constructors, destructors, and `function_ref` callable bindings so
-Pass 3.5 `buildGlobalFnPtrPlan` and `buildGlobalFnRefPlan` agree 100% with Pass 6
-`isolateMultiTuStatics`. -/
+Pass 3.5 `buildGlobalFnRefPlan` agrees 100% with Pass 6 `isolateMultiTuStatics`. -/
 def augmentPreMultiTuPrivStatics (tus : Array (SymbolTable × CppUnit))
     (basePriv : Array (Std.HashSet String)) : Array (Std.HashSet String) := Id.run do
   let mut constByName : Std.HashMap String (List (Nat × CppConstTableDecl)) := {}

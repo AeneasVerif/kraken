@@ -785,11 +785,203 @@ private def checkRB64Parity : IO Unit := do
   checkOne cppfp_module "cpp_dispatch_outer" [10, 20] 80
   checkOne cppfp_module "cpp_lambda_and_fnref" [12, 5, 3] 28
 
+private def runCpp0Flat1 (src fn : String) (x : BitVec 64) : Except String (BitVec 64) := do
+  let tu ← Cpp.compileCpp0ToC0 src
+  let lmod ← lowerTranslationUnit tu (rodataTables := true)
+  let tfs ← lmod.fns.mapM (lFnToTFlatFn ["c0_abort"])
+  let m : LeanQbe.T.Module :=
+    { fns := tflatFnsToFns tfs, externs := lmod.externs, exits := ["c0_abort"],
+      rodata := lmod.rodata }
+  match interpModuleRoFullAuto m 200 fn [i64] [i64] (x, ()) ∅ with
+  | .ok (r, ()) _ => pure r
+  | .ub => throw s!"FlatInterpRo {fn}: ub"
+  | .outOfFuel => throw s!"FlatInterpRo {fn}: outOfFuel"
+  | .exit f _ _ => throw s!"FlatInterpRo {fn}: exit {f}"
+
+cpp0_rodata! (wf := true) r108P15Mod "
+#include <stdint.h>
+struct Bytes8 {
+  uint32_t a;
+  uint32_t b;
+};
+struct PtrBox {
+  const uint64_t * p64;
+  const uint32_t * phi;
+};
+static const uint64_t k_u64_tbl[2] = { 11ULL, 29ULL };
+static const Bytes8 k_s = { 0x11223344u, 0x55667788u };
+static const PtrBox k_box = {
+  &k_u64_tbl[1],
+  reinterpret_cast<const uint32_t *>(reinterpret_cast<const uint8_t *>(&k_s) + 4)
+};
+extern \"C\" uint64_t test_p15(uint64_t x) {
+  return *(k_box.p64) + static_cast<uint64_t>(*(k_box.phi)) + x;
+}
+"
+
+private def checkR108P1ClosureChecks : IO Unit := do
+  let negCases : List (String × Bool) := [
+    ("R108 P1-1 C++0 reinterpret_cast<FnPtr2>", cpp0Rejects "
+      #include <stdint.h>
+      uint32_t callee(uint64_t a, uint64_t b, uint64_t c) { return (uint32_t)(a + b + c); }
+      uint32_t bad(void) {
+        uint32_t (*fp)(uint64_t) = reinterpret_cast<uint32_t (*)(uint64_t)>(callee);
+        return fp(1ULL);
+      }"),
+    ("R108 P1-2 C0 convertVal mismatched fn-ptr arity", c0Rejects "
+      #include <stdint.h>
+      uint64_t wrong(uint64_t a, uint64_t b) { return a + b; }
+      uint64_t bad(void) {
+        uint64_t (*fp)(uint64_t) = wrong;
+        return fp(1ULL);
+      }"),
+    ("R108 P1-2 C0 convertVal int-to-fnptr", c0Rejects "
+      #include <stdint.h>
+      uint64_t bad(void) {
+        uint64_t (*fp)(uint64_t) = (uint64_t)42ULL;
+        return fp(1ULL);
+      }"),
+    ("R108 P1-3 C0 write through &constStruct alias", c0Rejects "
+      #include <stdint.h>
+      struct S { uint32_t x; };
+      static const struct S kRo = { .x = 1u };
+      void bad(void) {
+        struct S * p = &kRo;
+        p->x = 2u;
+      }"),
+    ("R108 P1-3 C0 write through constTable array decay", c0Rejects "
+      #include <stdint.h>
+      static const uint32_t kArr[2] = { 1u, 2u };
+      void bad(void) {
+        uint32_t * p = kArr;
+        p[0] = 9u;
+      }"),
+    ("FN-4 realFnPtr := false rejected", cpp0Rejects "
+      #include <stdint.h>
+      uint64_t f(uint64_t x) { return x; }" false),
+    ("R108 P1-6 function_ref id helper return escape", cpp0Rejects "
+      #include <stdint.h>
+      #include \"cpp0.h\"
+      static cpp0::function_ref<uint64_t(uint64_t)> id_ref(
+          cpp0::function_ref<uint64_t(uint64_t)> r) {
+        return r;
+      }
+      uint64_t bad(uint64_t k) {
+        cpp0::function_ref<uint64_t(uint64_t)> out = id_ref([k](uint64_t x) { return x; });
+        {
+          uint64_t local_bias = k + 1ULL;
+          auto lam = [local_bias](uint64_t x) { return x + local_bias; };
+          out = id_ref(lam);
+        }
+        return out(5ULL);
+      }"),
+    ("R108 P1-6 function_ref out-param helper escape", cpp0Rejects "
+      #include <stdint.h>
+      #include \"cpp0.h\"
+      struct RefBox { cpp0::function_ref<uint64_t(uint64_t)> cb; };
+      static void set_ref(RefBox * out, cpp0::function_ref<uint64_t(uint64_t)> r) {
+        out->cb = r;
+      }
+      uint64_t bad(uint64_t k) {
+        RefBox bx = { [](uint64_t x) { return x; } };
+        {
+          uint64_t local_bias = k + 1ULL;
+          auto lam = [local_bias](uint64_t x) { return x + local_bias; };
+          set_ref(&bx, lam);
+        }
+        return bx.cb(5ULL);
+      }")
+  ]
+  for (lbl, ok) in negCases do
+    if !ok then
+      throw <| IO.userError s!"Expected compile rejection failed: {lbl}"
+
+  -- R108 P1-4: Multi-TU `inline` + `function_ref` + colliding `static const` tables & structs
+  let hdr := "
+    #include <stdint.h>
+    #include \"cpp0.h\"
+    using UFn = uint64_t (*)(uint64_t);
+    struct Pair { uint64_t a; UFn fn; };
+    inline uint64_t apply_ref(cpp0::function_ref<uint64_t(uint64_t)> f, uint64_t x) {
+      return f(x);
+    }"
+  let tu0 := "
+    #include \"h.hpp\"
+    static uint64_t priv_fn(uint64_t x) { return x + 10ULL; }
+    static const UFn k_ops[2] = { priv_fn, priv_fn };
+    static const uint64_t k_vals[2] = { 3ULL, 11ULL };
+    extern \"C\" uint64_t run_tu0(uint64_t x) {
+      auto lam = [x](uint64_t y) { return y + k_vals[0] + k_ops[1](x); };
+      return apply_ref(lam, 4ULL);
+    }"
+  let tu1 := "
+    #include \"h.hpp\"
+    static uint64_t priv_fn(uint64_t x) { return x * 2ULL; }
+    static const UFn k_ops[2] = { priv_fn, priv_fn };
+    static const uint64_t k_vals[2] = { 5ULL, 13ULL };
+    extern \"C\" uint64_t run_tu1(uint64_t x) {
+      auto lam = [x](uint64_t y) { return y + k_vals[0] + k_ops[0](x); };
+      return apply_ref(lam, 4ULL);
+    }"
+  let hdrMap : Std.HashMap String String := ({} : Std.HashMap String String).insert "h.hpp" hdr
+  let tuMerged ← match Cpp.compileCpp0MultiToC0 [(tu0, hdrMap), (tu1, hdrMap)] with
+    | .ok t => pure t
+    | .error e => throw <| IO.userError s!"R108 P1-4 multi-TU compile failed: {e}"
+  let lMulti ← match lowerTranslationUnit tuMerged (rodataTables := true) with
+    | .ok m => pure m
+    | .error e => throw <| IO.userError s!"R108 P1-4 multi-TU C0 lower failed: {e}"
+  let tfsMulti ← match lMulti.fns.mapM (lFnToTFlatFn ["c0_abort"]) with
+    | .ok tfs => pure tfs
+    | .error e => throw <| IO.userError s!"R108 P1-4 multi-TU flat lower failed: {e}"
+  let mMulti : LeanQbe.T.Module :=
+    { fns := tflatFnsToFns tfsMulti, externs := lMulti.externs, exits := ["c0_abort"],
+      rodata := lMulti.rodata }
+  match interpModuleRoFullAuto mMulti 200 "run_tu0" [i64] [i64] (7#64, ()) ∅,
+        interpModuleRoFullAuto mMulti 200 "run_tu1" [i64] [i64] (7#64, ()) ∅ with
+  | .ok (r0, ()) _, .ok (r1, ()) _ =>
+    if r0 != 24#64 || r1 != 23#64 then
+      throw <| IO.userError s!"R108 P1-4 multi-TU mismatch: got ({r0}, {r1}), expected (24, 23)"
+  | _, _ => throw <| IO.userError "R108 P1-4 multi-TU FlatInterpRo failed"
+
+  -- R108 P1-5: C++0 `.constTable` stride & cast pointer arithmetic scaling in `RodataElab`
+  match interpModuleRoFullAuto r108P15Mod_module 200 "test_p15" [i64] [i64] (1#64, ()) ∅ with
+  | .ok (r, ()) _ =>
+    if r != (29#64 + 0x55667788#64 + 1#64) then
+      throw <| IO.userError s!"R108 P1-5 stride mismatch: got {r}"
+  | _ => throw <| IO.userError "R108 P1-5 FlatInterpRo failed"
+
+  -- R108 P1-7: `flattenFnPtrQualToC0` vs `sroaComponents` on `std::optional<Outer8>`
+  let p17Src := "
+    #include <stdint.h>
+    #include \"cpp0.h\"
+    struct Inner4 { uint32_t v; };
+    struct Outer8 { Inner4 a; uint16_t b; };
+    static uint64_t take_opt(std::optional<Outer8> opt) {
+      if (!opt.has_value()) return 100ULL;
+      Outer8 val = *opt;
+      Outer8 *vp = &val;
+      return static_cast<uint64_t>(vp->a.v) + static_cast<uint64_t>(vp->b);
+    }
+    extern \"C\" uint64_t test_p17(uint64_t x) {
+      uint64_t (*fp)(std::optional<Outer8>) = &take_opt;
+      Outer8 o = { 0 };
+      Outer8 *op = &o;
+      op->a.v = static_cast<uint32_t>(x);
+      op->b = 12u;
+      return fp(std::optional<Outer8>(*op));
+    }"
+  match runCpp0Flat1 p17Src "test_p17" 30#64 with
+  | .ok r =>
+    if r != 42#64 then
+      throw <| IO.userError s!"R108 P1-7 optional<Outer8> mismatch: got {r}, expected 42"
+  | .error e => throw <| IO.userError s!"R108 P1-7 failed: {e}"
+
 #eval show IO Unit from do
   -- 0. BoringSSL method struct field offsets + negative rejections
   if !checkBsslMethodOffsets then
     throw <| IO.userError "checkBsslMethodOffsets failed"
   checkNegativeFnPtrRejections
+  checkR108P1ClosureChecks
   -- 1. FlatInterpRo + FastInterp RB64 parity
   checkFlatRoParity
   checkRB64Parity

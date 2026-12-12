@@ -2050,14 +2050,14 @@ private theorem packRodataImage_names_nodup {ds : List LeanQbe.T.RodataDef}
           rw [h0.1] at hc; cases hc
       exact rec_nodup _ htrue
 
-/-- End-to-end soundness of `assembleArm64Ro`: every code instruction in `dirs` decodes under
+/-- End-to-end soundness of `assembleArm64RoCore`: every code instruction in `dirs` decodes under
 official Arm `ISA_A64_xml` (`ArmXmlSpec`) and satisfies `ArmMatchesKrakenPage` against
 `blob.allLabels` (covering both `.text` labels and `.rodata` symbols for 4 KiB page-aligned
 `ADRP + ADD :lo12:`), every pool entry is preserved verbatim, and
 `blob.bytes.extract blob.roStart blob.bytes.size = blob.roBytes`. -/
-public theorem assembleArm64Ro_sound (dirs : List Directive) (rodata : List LeanQbe.T.RodataDef)
-    (choices : RelaxChoices) (blob : Arm64RoBlob)
-    (h : assembleArm64Ro dirs rodata choices = .ok blob) :
+public theorem assembleArm64RoCore_sound (allowRelocs : Bool) (dirs : List Directive)
+    (rodata : List LeanQbe.T.RodataDef) (choices : RelaxChoices) (blob : Arm64RoBlob)
+    (h : assembleArm64RoCore allowRelocs dirs rodata choices = .ok blob) :
     blob.codeEnd ≤ blob.poolStart ∧
     blob.poolStart + 8 * blob.poolEntries.length ≤ blob.roStart ∧
     blob.bytes.size = blob.roStart + blob.roBytes.size ∧
@@ -2068,9 +2068,70 @@ public theorem assembleArm64Ro_sound (dirs : List Directive) (rodata : List Lean
       dirs 0 ∧
     (∀ (s : Nat) (hs : s < blob.poolEntries.length),
       readU64LE blob.bytes (blob.poolStart + 8 * s) = blob.poolEntries[s]) := by
-  change Except.bind (LeanQbe.T.packRodataImageNoRelocs rodata) _ = .ok blob at h
-  unfold LeanQbe.T.packRodataImageNoRelocs at h
-  split at h; · cases h
+  have hpackedBind :
+      Except.bind (LeanQbe.T.packRodataImage rodata) (fun packed => do
+        let st ← pass1Aux choices dirs {}
+        let codeEnd := st.pc
+        let hasPool := !st.poolVals.isEmpty
+        let needPadWord := hasPool && (codeEnd % 8 != 0)
+        let poolStart := if needPadWord then codeEnd + 4 else codeEnd
+        let poolEnd := poolStart + 8 * st.poolVals.size
+        let roAlign := max 8 packed.maxAlign
+        let roStart := LeanQbe.T.alignUp poolEnd roAlign
+        let roEntries := packed.entries.map fun e => (e.name, roStart + e.offset, e.size, e.align)
+        let roLabels := packed.entries.map fun e => (e.name, roStart + e.offset)
+        if roLabels.any (fun p => st.labelsMap.contains p.1) then
+          throw "assembleArm64Ro: .rodata label collides with .text label"
+        let allLabelsMap := roLabels.foldl (fun m p => m.insert p.1 p.2) st.labelsMap
+        let allLabels := st.labelsRev.reverse ++ roLabels
+        let resolveLabelAt : Nat → String → Except String Int := fun insPc sym =>
+          match allLabelsMap.get? sym with
+          | some tgtPc => .ok ((tgtPc : Int) - (insPc : Int))
+          | none => .error s!"assembleArm64Ro: undefined branch target '{sym}'"
+        let resolvePoolAt : Nat → ConstExpr → Except String Int := fun insPc expr => do
+          let v ← evalConstInt expr
+          let u := UInt64.ofBitVec (BitVec.ofInt 64 v)
+          match st.poolMap.get? u with
+          | none => throw "assembleArm64Ro: internal missing literal pool entry"
+          | some slot =>
+            if hslot : slot < st.poolVals.size then
+              if st.poolVals[slot] == u then
+                .ok ((Int.ofNat (poolStart + slot * 8)) - (Int.ofNat insPc))
+              else throw "assembleArm64Ro: internal literal pool value mismatch"
+            else throw "assembleArm64Ro: internal literal pool slot out of bounds"
+        let resolvePageAt : Nat → String → Except String (Int × Nat) := fun insPc sym =>
+          match allLabelsMap.get? sym with
+          | some tgtPc => .ok (Int.ofNat (tgtPc / 4096) - Int.ofNat (insPc / 4096), tgtPc % 4096)
+          | none => .error s!"assembleArm64Ro: undefined page target '{sym}'"
+        let (endPc, codeBuf) ← pass2Aux choices resolveLabelAt resolvePoolAt dirs 0 ByteArray.empty
+          (some resolvePageAt)
+        if endPc != codeEnd || codeBuf.size != codeEnd then
+          throw "assembleArm64Ro: internal Pass 1 / Pass 2 size mismatch"
+        let padBuf := if needPadWord then pushU32LE codeBuf 0#32 else codeBuf
+        let poolBuf := emitPool st.poolVals.toList padBuf
+        let roPad := roStart - poolEnd
+        let bytes := LeanQbe.T.appendZeroBytes poolBuf roPad ++ packed.bytes
+        .ok {
+          core := LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 bytes
+          codeEnd
+          poolStart
+          needPadWord
+          poolEntries := st.poolVals.toList
+          roStart
+          roBytes := packed.bytes
+          codeLabels := st.labelsRev.reverse
+          roEntries
+          allLabels
+        }) = .ok blob := by
+    cases allowRelocs
+    · change Except.bind (LeanQbe.T.packRodataImageNoRelocs rodata) _ = .ok blob at h
+      unfold LeanQbe.T.packRodataImageNoRelocs at h
+      split at h; · cases h
+      exact h
+    · exact h
+  clear h
+  have h := hpackedBind
+  clear hpackedBind
   cases hpk : LeanQbe.T.packRodataImage rodata with
   | error _ => rw [hpk] at h; cases h
   | ok packed =>
@@ -2271,5 +2332,37 @@ public theorem assembleArm64Ro_sound (dirs : List Directive) (rodata : List Lean
             have hslot := readU64LE_emitPool_slot st.poolVals.toList
               (if needPad = true then pushU32LE codeBuf 0#32 else codeBuf) s hs
             rwa [hpadSz] at hslot
+
+/-- End-to-end soundness of `assembleArm64Ro` (`allowRelocs = false`). -/
+public theorem assembleArm64Ro_sound (dirs : List Directive) (rodata : List LeanQbe.T.RodataDef)
+    (choices : RelaxChoices) (blob : Arm64RoBlob)
+    (h : assembleArm64Ro dirs rodata choices = .ok blob) :
+    blob.codeEnd ≤ blob.poolStart ∧
+    blob.poolStart + 8 * blob.poolEntries.length ≤ blob.roStart ∧
+    blob.bytes.size = blob.roStart + blob.roBytes.size ∧
+    blob.bytes.extract blob.roStart blob.bytes.size = blob.roBytes ∧
+    blob.codeEnd % 4 = 0 ∧
+    (blob.allLabels.map Prod.fst).Nodup ∧
+    DirsBytesSoundPage choices blob.bytes (lookupLabel blob.allLabels) (lookupPoolAddrRo blob)
+      dirs 0 ∧
+    (∀ (s : Nat) (hs : s < blob.poolEntries.length),
+      readU64LE blob.bytes (blob.poolStart + 8 * s) = blob.poolEntries[s]) :=
+  assembleArm64RoCore_sound false dirs rodata choices blob h
+
+/-- End-to-end soundness of `assembleArm64RoReloc` (`allowRelocs = true`). -/
+public theorem assembleArm64RoReloc_sound (dirs : List Directive)
+    (rodata : List LeanQbe.T.RodataDef) (choices : RelaxChoices) (blob : Arm64RoBlob)
+    (h : assembleArm64RoReloc dirs rodata choices = .ok blob) :
+    blob.codeEnd ≤ blob.poolStart ∧
+    blob.poolStart + 8 * blob.poolEntries.length ≤ blob.roStart ∧
+    blob.bytes.size = blob.roStart + blob.roBytes.size ∧
+    blob.bytes.extract blob.roStart blob.bytes.size = blob.roBytes ∧
+    blob.codeEnd % 4 = 0 ∧
+    (blob.allLabels.map Prod.fst).Nodup ∧
+    DirsBytesSoundPage choices blob.bytes (lookupLabel blob.allLabels) (lookupPoolAddrRo blob)
+      dirs 0 ∧
+    (∀ (s : Nat) (hs : s < blob.poolEntries.length),
+      readU64LE blob.bytes (blob.poolStart + 8 * s) = blob.poolEntries[s]) :=
+  assembleArm64RoCore_sound true dirs rodata choices blob h
 
 end LeanQbe.T.Arm64.AsmV2

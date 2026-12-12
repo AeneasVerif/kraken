@@ -986,14 +986,15 @@ class Mem {
     it->second.bytes[off] = v;
   }
 
-  bool is_mapped(uint64_t addr) const {
+  bool is_writable(uint64_t addr) const {
     auto it = pages_.find(addr >> PAGE_SHIFT);
-    if (it != pages_.end()) {
-      uint64_t off = addr & PAGE_MASK;
-      if (((it->second.valid[off >> 6] >> (off & 63ULL)) & 1ULL) != 0ULL) {
-        return true;
-      }
-    }
+    if (it == pages_.end()) return false;
+    uint64_t off = addr & PAGE_MASK;
+    return ((it->second.valid[off >> 6] >> (off & 63ULL)) & 1ULL) != 0ULL;
+  }
+
+  bool is_mapped(uint64_t addr) const {
+    if (is_writable(addr)) return true;
     for (const auto& r : ro_ranges_) {
       if (addr >= r.base && (addr - r.base) < r.len) {
         return true;
@@ -1061,7 +1062,7 @@ inline void store(Mem& mem, bits<64> addr, const T& val) {
   } else {
     bits<N> pk = pack_bits(val);
     for (size_t i = 0; i < B; ++i) {
-      if (!mem.is_mapped(a + i)) TQBE_UB("store to unmapped byte");
+      if (!mem.is_writable(a + i)) TQBE_UB("store to unmapped or read-only byte");
     }
     for (size_t i = 0; i < B; ++i) {
       uint8_t byte_v =

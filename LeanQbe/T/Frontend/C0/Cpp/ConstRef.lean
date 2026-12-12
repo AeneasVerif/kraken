@@ -1388,10 +1388,19 @@ def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit
 /-! ## Pass 6: Two-Tier Reference Lowering & Pure `C0.TranslationUnit` Emission -/
 
 mutual
+  private partial def flattenStdLeafOrNested (sym : SymbolTable) (qt : QualType) :
+      Except String (List C0Type) := do
+    if qt.ty matches .optional _ | .expected _ _ | .span _ then
+      flattenFnPtrQualToC0 sym false qt
+    else
+      pure [← lowerQualTypeToC0 sym false qt]
+
   /-- Flatten a single C++0 parameter/return `QualType` inside a real 8-byte function pointer
   signature into its lowered C0 scalar/16B-struct components (matching Passes 5a/5b). -/
   private partial def flattenFnPtrQualToC0 (sym : SymbolTable) (isReturn : Bool) (qt : QualType) :
       Except String (List C0Type) := do
+    if let .rvalRef inner := qt.ty then
+      return ← flattenFnPtrQualToC0 sym isReturn inner
     if let .ref inner := qt.ty then
       if inner.isConst &&
           (inner.ty matches .optional _ | .expected _ _ | .span _) then
@@ -1400,10 +1409,10 @@ mutual
     | .span elem =>
       pure [.ptr (← lowerQualTypeToC0 sym false elem), .u64]
     | .optional elem =>
-      pure (.bool :: (← flattenFnPtrQualToC0 sym false elem))
+      pure (.bool :: (← flattenStdLeafOrNested sym elem))
     | .expected ok err =>
-      let okCs ← if ok.ty == .void then pure [] else flattenFnPtrQualToC0 sym false ok
-      let errCs ← flattenFnPtrQualToC0 sym false err
+      let okCs ← if ok.ty == .void then pure [] else flattenStdLeafOrNested sym ok
+      let errCs ← flattenStdLeafOrNested sym err
       pure (.bool :: okCs ++ errCs)
     | .tuple ts =>
       let mut out : List C0Type := []
@@ -1454,19 +1463,17 @@ mutual
       pure (.anonAggregate isU c0Flds)
     | .tuple ts => pure (.tuple (← ts.mapM (lowerQualTypeToC0 sym false)))
     | .fnPtr ret ps =>
-      if !sym.realFnPtr then pure .u32
-      else
-        let c0Ret ←
-          if ret.ty == .void then pure C0Type.void
-          else
-            match ← flattenFnPtrQualToC0 sym true ret with
-            | [] => pure C0Type.void
-            | [r0] => pure r0
-            | many => pure (.tuple many)
-        let mut c0Ps : List C0Type := []
-        for p in ps do
-          c0Ps := c0Ps ++ (← flattenFnPtrQualToC0 sym false p)
-        pure (.fnPtr c0Ret c0Ps)
+      let c0Ret ←
+        if ret.ty == .void then pure C0Type.void
+        else
+          match ← flattenFnPtrQualToC0 sym true ret with
+          | [] => pure C0Type.void
+          | [r0] => pure r0
+          | many => pure (.tuple many)
+      let mut c0Ps : List C0Type := []
+      for p in ps do
+        c0Ps := c0Ps ++ (← flattenFnPtrQualToC0 sym false p)
+      pure (.fnPtr c0Ret c0Ps)
     | other => throw s!"cannot lower unlowered C++0 type to C0: {repr other}"
 end
 

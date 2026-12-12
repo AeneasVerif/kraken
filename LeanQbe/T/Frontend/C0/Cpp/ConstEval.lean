@@ -50,7 +50,7 @@ structure ConstEvalEnv : Type where
   typeAliases : Std.HashMap String QualType := {}
   enumBases : Std.HashMap String QualType := {}
   scopedEnums : Std.HashSet String := {}
-  realFnPtr : Bool := false
+  realFnPtr : Bool := true
   deriving Inhabited
 
 /-- Scope-aware hooks backing unified compile-time constant expression evaluation across
@@ -80,7 +80,7 @@ structure ConstEvalScope : Type where
   refAsPtr : Bool := false
   allowFnCalls : Bool := true
   checkQualLocals : Bool := false
-  realFnPtr : Bool := false
+  realFnPtr : Bool := true
 
 def ConstEvalScope.resolveAliasAt (sc : ConstEvalScope) (fnNs? : Option (List String))
     (qt : QualType) : QualType :=
@@ -154,7 +154,7 @@ hooks. -/
 partial def normalizeConstForTyCore (resolveAlias : QualType → QualType)
     (lookupEnumBase : List String → Option QualType) (qt : QualType) (v : Int)
     (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none)
-    (realFnPtr : Bool := false) : Int :=
+    (realFnPtr : Bool := true) : Int :=
   let rqt := resolveAlias qt
   let getEB (p : List String) (g : Bool) : Option QualType :=
     match lookupEnumBaseG? with
@@ -308,7 +308,7 @@ def mkTypedConstExpr (env : ConstEvalEnv) (qt : QualType) (v : Int) : CppExpr :=
 partial def constIntOfQualTypeCore (resolveAlias : QualType → QualType)
     (lookupEnumBase : List String → Option QualType) (qt : QualType) (v : Int)
     (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none)
-    (realFnPtr : Bool := false) : ConstInt :=
+    (realFnPtr : Bool := true) : ConstInt :=
   let rqt := resolveAlias qt
   let getEB (p : List String) (g : Bool) : Option QualType :=
     match lookupEnumBaseG? with
@@ -336,7 +336,7 @@ partial def constQualTypeToC0TypeCore (layoutEnv : LayoutEnv)
     (refAsPtr : Bool := false)
     (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none)
     (resolveAggRefG? : Option (List String → Bool → Option C0Type) := none)
-    (realFnPtr : Bool := false) :
+    (realFnPtr : Bool := true) :
     Except String C0Type := do
   let getEB (p : List String) (g : Bool) : Option QualType :=
     match lookupEnumBaseG? with

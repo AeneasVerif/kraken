@@ -1142,7 +1142,7 @@ end
 
 /-- Parse a C++0 source string (with optional header map) into a `CppUnit`. -/
 def parseCpp0 (src : String) (headers : Std.HashMap String String := {})
-    (realFnPtr : Bool := false) : Except String CppUnit := do
+    (realFnPtr : Bool := true) : Except String CppUnit := do
   let toks ← lexCpp0 src headers
   let initSt : ParseState := { toks, knownTypes := defaultKnownTypes, realFnPtr }
   let runAll : ParserM CppUnit := do

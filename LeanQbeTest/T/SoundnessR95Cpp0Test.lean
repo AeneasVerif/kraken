@@ -13,7 +13,9 @@ import LeanQbe.T.Std.Alloc.Src.Slab
 import LeanQbe.T.PrintC
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatInterpRo
 import LeanQbe.T.FastInterp.RB64
+import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
@@ -28,7 +30,9 @@ meta import LeanQbe.T.Std.Alloc.Src.Slab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
 meta import LeanQbe.T.FastInterp.RB64
+meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 
@@ -86,11 +90,11 @@ private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
 private def runFlatOn (m : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
     (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 1200000) :
     IO (Tup Val retTys × Mem 64) :=
-  match interpModuleStack m fuel fn argTys retTys args m0 with
+  match interpModuleRoFullAuto m fuel fn argTys retTys args m0 (base := 0x1000_0000#64) with
   | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterp {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterp {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterp {fn}: exit {f}")
+  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
+  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
+  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
 
 private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
   if got != exp then
@@ -389,18 +393,14 @@ private def r95AliasMod : LeanQbe.T.Module :=
     [i64] [i32] (80#64, ()) m4
   assertEqIO r24 813#32 "FlatInterp P2-4 ptr_wraps"
 
--- 1.2 Unfused & Fused `FastInterp.RB64` runtime parity on `r95AliasMod`
+-- 1.2 `FastInterp.EntryRo` runtime parity on `r95AliasMod`
 private def runFastR95 (fused : Bool) : IO Unit := do
-  let prog ← match FastInterp.RB64.compileModuleOpt r95AliasMod fused fused true with
-    | .ok p => pure p
-    | .error e => throw (IO.userError s!"FastInterp.RB64 failed (fused={fused}): {repr e}")
-  let run1 (fn : Sym) (args : List UInt64) (m : Mem 64) : IO (UInt64 × Mem 64) :=
-    match FastInterp.AVM.run prog 1200000 (FastInterp.AVM.init prog fn args m) with
-    | .done [r] m' => pure (r, m')
-    | .done _ _ => throw (IO.userError s!"FastInterp {fn}: bad arity")
-    | .outOfFuel => throw (IO.userError s!"FastInterp {fn}: outOfFuel")
-    | .trap => throw (IO.userError s!"FastInterp {fn}: trap")
-  let m0 := zeroMemRegion 0#64 256
+  let run1 (fn : Sym) (args : List UInt64) (m : ByteArray) : IO (UInt64 × ByteArray) :=
+    match FastInterp.execPack64Ro r95AliasMod fn args m 2048 1200000 with
+    | .ok ([r], m') => pure (r, m'.extract 0 m.size)
+    | .ok (rs, _) => throw (IO.userError s!"EntryRo {fn}: bad arity {rs}")
+    | .error e => throw (IO.userError s!"EntryRo {fn} failed: {e}")
+  let m0 := ByteArray.mk (Array.replicate 256 0)
   let (r4, m1) ← run1 "test_r95_p0_4_subobj_and_base" [16] m0
   assertEqIO r4.toUInt32 1598 s!"RB64(fused={fused}) P0-4 subobj_and_base"
   let (r5, m2) ← run1 "test_r95_p0_5_defaults" [32] m1

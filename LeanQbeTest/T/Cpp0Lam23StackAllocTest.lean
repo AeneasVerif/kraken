@@ -9,6 +9,7 @@ import LeanQbe.T.Module
 import LeanQbe.T.Flat
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatInterpRo
 import LeanQbe.T.InlineSitePlan
 import LeanQbe.T.PrintC
 import LeanQbe.T.Frontend.C0.CompileSound
@@ -21,23 +22,28 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.SpecTable
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.HeadRules
+import LeanQbe.T.Logic.FrameCalc.WpRoHeadRules
 import LeanQbe.T.Logic.FrameCalc.Std.Cell
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.MainLinkGen
 import LeanQbeTest.T.Common.StrUtil
 meta import Lean
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.Flat
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
 meta import LeanQbe.T.InlineSitePlan
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Frontend.C0.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WpRoHeadRules
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.MainLinkGen
 meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbeTest.T.Common.StrUtil
 
@@ -84,7 +90,7 @@ namespace LeanQbeTest.T.Cpp0Lam23StackAllocTest
 open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T hiding TFlatFn
 open LeanQbe.T.FC
-open FC.Head
+open _root_.FC.Head
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Frontend.C0.Cpp
@@ -247,14 +253,14 @@ u32 r84_p11_fnptr_driver(u64 raw, const u32 & probe) {
 }
 "
 
-#guard r84_p11_fnptr_mut.as == [i32, i64, i64]
+#guard r84_p11_fnptr_mut.as == [i64, i64, i64]
 #guard r84_p11_fnptr_driver.as == [i64, i64]
 
 private def runR84FnPtr : Option (BitVec 32) :=
   let cellAddr : BitVec 64 := 0x3000_0000#64
   let m0 : Mem 64 := (Int.toBytes 4 7).At cellAddr
-  match interpFnStack r84FnPtrMod_module 400 r84_p11_fnptr_driver
-      (cellAddr, cellAddr, ()) m0 with
+  match interpModuleRoFullAuto r84FnPtrMod_module 400 "r84_p11_fnptr_driver"
+      [i64, i64] [i32] (cellAddr, cellAddr, ()) m0 with
   | .ok (r, ()) _ => some r
   | _ => none
 
@@ -990,13 +996,13 @@ def zeroizeExpected (seed early : BitVec 64) : BitVec 64 :=
 -- Theorem 5.1: Proves `ScopedZeroize` computes `zeroizeExpected` AND writes exact
 -- `List.replicate 32 0` across all 32 stack bytes before `Expr.stackalloc` reclamation on
 -- BOTH the early-return branch AND the normal-return branch!
-theorem wp_scoped_zeroize_spec (Γ : Env) (seed early : BitVec 64) (m : Mem 64)
-    (Q : Post [i64]) (X : XPost)
+theorem wp_scoped_zeroize_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (seed early : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (hQ : Q (zeroizeExpected seed early, ()) m) :
-    Func.wp Γ wp_scoped_zeroize_body (seed, early, ()) m Q X := by
-  dsimp only [Func.wp, wp_scoped_zeroize_body]
-  refine head_wp_stackalloc (H := Eq m) rfl (checkStackAllocOk_iff.mp rfl) ?_
-  intro p bs _ hlen m1 hm1 done hdone
+    Func.wpRoInd ro Γ Ψ wp_scoped_zeroize_body (seed, early, ()) m Q X := by
+  dsimp only [Func.wpRoInd, wp_scoped_zeroize_body]
+  refine head_wpRoInd_stackalloc (H := Eq m) rfl (checkStackAllocOk_iff.mp rfl) ?_
+  intro p bs _ hlen _hdisjRo m1 hm1 done hdone
   obtain ⟨⟨k0, k1, k2, k3, ⟨⟩⟩, hmCells⟩ := bytes_to_cells64 4 (by decide) hlen hm1
   clear hm1
   dsimp only [Cells64] at hmCells
@@ -1010,7 +1016,7 @@ theorem wp_scoped_zeroize_spec (Γ : Env) (seed early : BitVec 64) (m : Mem 64)
         refine reclaim_memOnly_frame hzero (by decide) ?_
         intro m' hm'
         subst hm'
-        dsimp only [wp, vals, Arg.val]
+        dsimp only [wpRoInd, vals, Arg.val]
         have hne : early ≠ 0#64 := hc
         have hev : zeroizeExpected seed early = seed + 10#64 := by
           unfold zeroizeExpected
@@ -1026,8 +1032,8 @@ theorem wp_scoped_zeroize_spec (Γ : Env) (seed early : BitVec 64) (m : Mem 64)
         refine reclaim_memOnly_frame hzero (by decide) ?_
         intro m' hm'
         subst hm'
-        dsimp only [wp, vals, Arg.val]
-        have heq0 : early = 0#64 := by assumption
+        dsimp only [wpRoInd, vals, Arg.val]
+        have heq0 : early = 0#64 := Classical.not_not.mp hc
         have hsum : seed + (seed + 1#64) + (seed + 2#64) + (seed + 3#64) =
             zeroizeExpected seed early := by
           simp only [zeroizeExpected, heq0, ne_eq, not_true_eq_false, ↓reduceIte]
@@ -1037,13 +1043,13 @@ theorem wp_scoped_zeroize_spec (Γ : Env) (seed early : BitVec 64) (m : Mem 64)
 
 -- Theorem 5.2: Proves `[&acc]` capturing lambda on `Expr.stackalloc` computes `init + x + 5`
 -- and cleanly reclaims its 8-byte stack slot (`m' = m`)!
-theorem wp_ref_capture_lambda_spec (Γ : Env) (init x : BitVec 64) (m : Mem 64)
-    (Q : Post [i64]) (X : XPost)
+theorem wp_ref_capture_lambda_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (init x : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (hQ : Q (init + x + 5#64, ()) m) :
-    Func.wp Γ wp_ref_capture_lambda_body (init, x, ()) m Q X := by
-  dsimp only [Func.wp, wp_ref_capture_lambda_body]
-  refine head_wp_stackalloc (H := Eq m) rfl (checkStackAllocOk_iff.mp rfl) ?_
-  intro p bs _ hlen m1 hm1 done hdone
+    Func.wpRoInd ro Γ Ψ wp_ref_capture_lambda_body (init, x, ()) m Q X := by
+  dsimp only [Func.wpRoInd, wp_ref_capture_lambda_body]
+  refine head_wpRoInd_stackalloc (H := Eq m) rfl (checkStackAllocOk_iff.mp rfl) ?_
+  intro p bs _ hlen _hdisjRo m1 hm1 done hdone
   obtain ⟨⟨a0, ⟨⟩⟩, hmCell⟩ := bytes_to_cells64 1 (by decide) hlen hm1
   clear hm1
   dsimp only [Cells64] at hmCell
@@ -1054,10 +1060,10 @@ theorem wp_ref_capture_lambda_spec (Γ : Env) (init x : BitVec 64) (m : Mem 64)
       · dsimp only [Cells64]; exact sep_cast (by assumption) (by ac_rfl)
       · intro m' hm'
         subst hm'
-        dsimp only [wp, vals, Arg.val]
+        dsimp only [wpRoInd, vals, Arg.val]
         exact hQ
 
--- Theorem 5.3: Proves `cpp0::function_ref<u64(u64)>` (`Expr.callTable` + `Expr.stackalloc`
+-- Theorem 5.3: Proves `cpp0::function_ref<u64(u64)>` (`Expr.callInd` + `Expr.stackalloc`
 -- capturing lambda) dispatches through the erased `void *` thunk and reclaims the closure slot!
 def fnRefSlotSpec : Nat → Spec [i64, i64] [i64]
   | 0 => fun (envPtr, v, ()) m Q _ =>
@@ -1066,29 +1072,31 @@ def fnRefSlotSpec : Nat → Spec [i64, i64] [i64]
         Q (v + bias, ()) m
   | _ => fun _ _ _ _ => False
 
-theorem fnref_thunk0_wp (Γ : Env) (envPtr v : BitVec 64) (m : Mem 64)
-    (Q : Post [i64]) (X : XPost)
+theorem fnref_thunk0_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (envPtr v : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (h : fnRefSlotSpec 0 (envPtr, v, ()) m Q X) :
-    Func.wp Γ __cpp0_fnref_th_tu0_u64__1_u64_0_body (envPtr, v, ()) m Q X := by
+    Func.wpRoInd ro Γ Ψ __cpp0_fnref_th_tu0_u64__1_u64_0_body (envPtr, v, ()) m Q X := by
   rcases h with ⟨bias, R, hm, hQ⟩
-  dsimp only [Func.wp, __cpp0_fnref_th_tu0_u64__1_u64_0_body]
+  dsimp only [Func.wpRoInd, __cpp0_fnref_th_tu0_u64__1_u64_0_body]
   sym =>
     fsteps
 
-theorem wp_fnref_stack_dispatch_spec (Γ : Env)
-    (hTbl : Γ.HasTable __cpp0_fnreftbl_tu0_u64__1_u64 fnRefSlotSpec)
+theorem wp_fnref_stack_dispatch_spec (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (hTh : ∃ thPc, ro.codeAddr "__cpp0_fnref_th_tu0_u64__1_u64_0" = some thPc ∧
+      ∀ xs m' Q' X', fnRefSlotSpec 0 xs m' Q' X' → Ψ thPc [i64, i64] [i64] xs m' Q' X')
     (bias x : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (hQ : Q (x + bias, ()) m) :
-    Func.wp Γ wp_fnref_stack_dispatch_body (bias, x, ()) m Q X := by
-  dsimp only [Func.wp, wp_fnref_stack_dispatch_body]
-  refine head_wp_stackalloc (H := Eq m) rfl (checkStackAllocOk_iff.mp rfl) ?_
-  intro p bs _ hlen m1 hm1 done hdone
+    Func.wpRoInd ro Γ Ψ wp_fnref_stack_dispatch_body (bias, x, ()) m Q X := by
+  rcases hTh with ⟨thPc, hThAddr, hΨ⟩
+  dsimp only [Func.wpRoInd, wp_fnref_stack_dispatch_body]
+  refine head_wpRoInd_stackalloc (H := Eq m) rfl (checkStackAllocOk_iff.mp rfl) ?_
+  intro p bs _ hlen _hdisjRo m1 hm1 done hdone
   obtain ⟨⟨c0, ⟨⟩⟩, hmCell⟩ := bytes_to_cells64 1 (by decide) hlen hm1
   clear hm1
   dsimp only [Cells64] at hmCell
   sym =>
     fsteps
-    fcall_tbl hTbl
+    fcall_ind hΨ
     · tactic =>
         refine ⟨bias, Eq m, sep_cast (by assumption) (by ac_rfl), ?_⟩
         sym =>
@@ -1098,11 +1106,10 @@ theorem wp_fnref_stack_dispatch_spec (Γ : Env)
             · dsimp only [Cells64]; exact sep_cast (by assumption) (by ac_rfl)
             · intro m' hm'
               subst hm'
-              dsimp only [wp, vals, Arg.val]
+              dsimp only [wpRoInd, vals, Arg.val]
               exact hQ
-    · tactic => decide
 
-def wpSuiteEnv : Env := fun f as bs xs m Q X =>
+def wpSuiteEnv (ro : RoState) : Env := fun f as bs xs m Q X =>
   match f, as, bs with
   | "__cpp0_fnref_th_tu0_u64__1_u64_0", [.bits 64, .bits 64], [.bits 64] =>
       fnRefSlotSpec 0 xs m Q X
@@ -1111,36 +1118,77 @@ def wpSuiteEnv : Env := fun f as bs xs m Q X =>
   | "wp_ref_capture_lambda", [.bits 64, .bits 64], [.bits 64] =>
       Q (xs.1 + xs.2.1 + 5#64, ()) m
   | "wp_fnref_stack_dispatch", [.bits 64, .bits 64], [.bits 64] =>
+      (∃ thPc, ro.codeAddr "__cpp0_fnref_th_tu0_u64__1_u64_0" = some thPc) ∧
       Q (xs.2.1 + xs.1, ()) m
   | _, _, _ => False
 
-theorem wpSuiteEnv_has_tbl :
-    wpSuiteEnv.HasTable __cpp0_fnreftbl_tu0_u64__1_u64 fnRefSlotSpec := by
-  refine Env.HasTable.of_sat fun i f hget => ?_
-  match i with
-  | 0 =>
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at hget
-    subst hget
-    intro xs m Q X h
-    exact h
-  | _ + 1 =>
-    simp at hget
+def wpSuiteΨ (ro : RoState) : CodeSpecEnv := fun p as bs xs m Q X =>
+  ∃ f, ro.codeAddr f = some p ∧ wpSuiteEnv ro f as bs xs m Q X
+
+theorem wpSuite_conforms (ro : RoState) : CodeSpec.Conforms ro (wpSuiteEnv ro) (wpSuiteΨ ro) :=
+  fun f _p hp _as _bs _xs _m _Q _X hspec => ⟨f, hp, hspec⟩
 
 theorem wpMod_acyclic : wpMod_module.checkAcyclic = true := by decide
 
-theorem wpMod_ok : ModuleOk wpSuiteEnv wpMod_module := by
-  refine Module.moduleOk_of_checkAcyclic wpMod_acyclic wpMod_fns_wf ?_
-  intro fn hfn xs m Q X hspec
-  simp only [wpMod_module, wpMod_fns, List.mem_cons, List.not_mem_nil, or_false] at hfn
-  rcases hfn with rfl | rfl | rfl | rfl
-  · rcases xs with ⟨s, er, ⟨⟩⟩
-    exact wp_scoped_zeroize_spec wpSuiteEnv s er m Q X hspec
-  · rcases xs with ⟨i, x, ⟨⟩⟩
-    exact wp_ref_capture_lambda_spec wpSuiteEnv i x m Q X hspec
-  · rcases xs with ⟨e, v, ⟨⟩⟩
-    exact fnref_thunk0_wp wpSuiteEnv e v m Q X hspec
-  · rcases xs with ⟨b, x, ⟨⟩⟩
-    exact wp_fnref_stack_dispatch_spec wpSuiteEnv wpSuiteEnv_has_tbl b x m Q X hspec
+theorem wpMod_ok : ModuleOkRoInd wpSuiteEnv wpSuiteΨ wpMod_module := by
+  refine ⟨Module.allNamesNodup_of_checkAllNamesNodup (by decide),
+    Module.rodataWf_of_checkRodataWf (by decide),
+    fun ro _hro hConf pre fn post hsplit => ?_⟩
+  have hwfAll := wpMod_fns_wf
+  have hroOk : ∀ f ∈ wpMod_module.fns, f.roOk wpMod_module.roNames := fun f hf => by
+    simp only [wpMod_module, wpMod_fns, List.mem_cons, List.mem_nil_iff, or_false] at hf
+    rcases hf with rfl | rfl | rfl | rfl <;>
+      exact Fn.roOk_of_checkRoOk (roNames := wpMod_module.roNames) (fn := _) (by decide)
+  have hpre : pre = [] ∨ pre = [wp_scoped_zeroize] ∨
+      pre = [wp_scoped_zeroize, wp_ref_capture_lambda] ∨
+      pre = [wp_scoped_zeroize, wp_ref_capture_lambda, wp_fnref_stack_dispatch] := by
+    have hlen : pre.length + (fn :: post).length = wpMod_module.fns.length := by
+      simpa [List.length_append] using (congrArg List.length hsplit).symm
+    have hlt : pre.length ≤ 3 := by simp [wpMod_module, wpMod_fns] at hlen; omega
+    rcases pre with _ | ⟨f0, _ | ⟨f1, _ | ⟨f2, _ | fRest⟩⟩⟩
+    · exact .inl rfl
+    · have := congrArg (·[0]?) hsplit
+      simp only [wpMod_module, wpMod_fns, List.getElem?_cons_zero] at this
+      cases this; exact .inr (.inl rfl)
+    · have h0 := congrArg (·[0]?) hsplit; have h1 := congrArg (·[1]?) hsplit
+      simp only [wpMod_module, wpMod_fns, List.cons_append, List.getElem?_cons_zero,
+        List.getElem?_cons_succ] at h0 h1
+      cases h0; cases h1; exact .inr (.inr (.inl rfl))
+    · have h0 := congrArg (·[0]?) hsplit; have h1 := congrArg (·[1]?) hsplit
+      have h2 := congrArg (·[2]?) hsplit
+      simp only [wpMod_module, wpMod_fns, List.cons_append, List.getElem?_cons_zero,
+        List.getElem?_cons_succ] at h0 h1 h2
+      cases h0; cases h1; cases h2; exact .inr (.inr (.inr rfl))
+    · simp at hlt
+  rcases hpre with rfl | rfl | rfl | rfl
+  · obtain ⟨rfl, _⟩ : wp_scoped_zeroize = fn ∧ _ := by
+      simpa [wpMod_module, wpMod_fns] using hsplit
+    refine ⟨hwfAll _ (by simp [wpMod_fns]), Fn.callsOk_of_checkCallsOk (by decide),
+      hroOk _ (by simp [wpMod_module, wpMod_fns]), fun xs m Q X hspec => ?_⟩
+    rcases xs with ⟨s, er, ⟨⟩⟩
+    exact wp_scoped_zeroize_spec ro (wpSuiteEnv ro) (wpSuiteΨ ro) s er m Q X hspec
+  · obtain ⟨rfl, _⟩ : wp_ref_capture_lambda = fn ∧ _ := by
+      simpa [wpMod_module, wpMod_fns] using hsplit
+    refine ⟨hwfAll _ (by simp [wpMod_fns]), Fn.callsOk_of_checkCallsOk (by decide),
+      hroOk _ (by simp [wpMod_module, wpMod_fns]), fun xs m Q X hspec => ?_⟩
+    rcases xs with ⟨i, x, ⟨⟩⟩
+    exact wp_ref_capture_lambda_spec ro (wpSuiteEnv ro) (wpSuiteΨ ro) i x m Q X hspec
+  · obtain ⟨rfl, _⟩ : wp_fnref_stack_dispatch = fn ∧ _ := by
+      simpa [wpMod_module, wpMod_fns] using hsplit
+    refine ⟨hwfAll _ (by simp [wpMod_fns]), Fn.callsOk_of_checkCallsOk (by decide),
+      hroOk _ (by simp [wpMod_module, wpMod_fns]), fun xs m Q X hspec => ?_⟩
+    rcases xs with ⟨b, x, ⟨⟩⟩
+    rcases hspec with ⟨⟨thPc, hThAddr⟩, hQ⟩
+    exact wp_fnref_stack_dispatch_spec ro (wpSuiteEnv ro) (wpSuiteΨ ro)
+      ⟨thPc, hThAddr, fun xs' m' Q' X' hs =>
+        hConf "__cpp0_fnref_th_tu0_u64__1_u64_0" thPc hThAddr [i64, i64] [i64] xs' m' Q' X' hs⟩
+      b x m Q X hQ
+  · obtain ⟨rfl, _⟩ : __cpp0_fnref_th_tu0_u64__1_u64_0 = fn ∧ _ := by
+      simpa [wpMod_module, wpMod_fns] using hsplit
+    refine ⟨hwfAll _ (by simp [wpMod_fns]), Fn.callsOk_of_checkCallsOk (by decide),
+      hroOk _ (by simp [wpMod_module, wpMod_fns]), fun xs m Q X hspec => ?_⟩
+    rcases xs with ⟨e, v, ⟨⟩⟩
+    exact fnref_thunk0_wp ro (wpSuiteEnv ro) (wpSuiteΨ ro) e v m Q X hspec
 
 end WpSuite
 
@@ -1149,38 +1197,38 @@ end WpSuite
 section ParityEval
 
 private def runParGen (a : BitVec 32) (b : BitVec 64) : Option (BitVec 64) :=
-  match interpFnStack ParitySuite.parMod_module 20000 ParitySuite.test_generic_lambdas
-      (a, b, ()) ∅ with
+  match interpModuleRoFullAuto ParitySuite.parMod_module 20000
+      ParitySuite.test_generic_lambdas.name [i32, i64] [i64] (a, b, ()) ∅ with
   | .ok (r, ()) _ => some r
   | _ => none
 
 private def runParNested (s salt d : BitVec 64) : Option (BitVec 64) :=
-  match interpFnStack ParitySuite.parMod_module 20000 ParitySuite.test_nested_lambdas
-      (s, salt, d, ()) ∅ with
+  match interpModuleRoFullAuto ParitySuite.parMod_module 20000
+      ParitySuite.test_nested_lambdas.name [i64, i64, i64] [i64] (s, salt, d, ()) ∅ with
   | .ok (r, ()) _ => some r
   | _ => none
 
 private def runParMutMem (seed : BitVec 64) : Option (BitVec 64) :=
-  match interpFnStack ParitySuite.parMod_module 20000 ParitySuite.test_mutable_memonly_lambda
-      (seed, ()) ∅ with
+  match interpModuleRoFullAuto ParitySuite.parMod_module 20000
+      ParitySuite.test_mutable_memonly_lambda.name [i64] [i64] (seed, ()) ∅ with
   | .ok (r, ()) _ => some r
   | _ => none
 
 private def runParByRef (v : BitVec 64) : Option (BitVec 64) :=
-  match interpFnStack ParitySuite.parMod_module 20000 ParitySuite.test_byref_local_captures
-      (v, ()) ∅ with
+  match interpModuleRoFullAuto ParitySuite.parMod_module 20000
+      ParitySuite.test_byref_local_captures.name [i64] [i64] (v, ()) ∅ with
   | .ok (r, ()) _ => some r
   | _ => none
 
 private def runParFnRef (base : BitVec 64) : Option (BitVec 64) :=
-  match interpFnStack ParitySuite.parMod_module 20000 ParitySuite.test_function_ref_visitor
-      (base, ()) ∅ with
+  match interpModuleRoFullAuto ParitySuite.parMod_module 20000
+      ParitySuite.test_function_ref_visitor.name [i64] [i64] (base, ()) ∅ with
   | .ok (r, ()) _ => some r
   | _ => none
 
 private def runParSa4 (mode x : BitVec 64) : Option (BitVec 64) :=
-  match interpFnStack ParitySuite.parMod_module 20000 ParitySuite.test_sa4_raii_all_exits
-      (mode, x, ()) ∅ with
+  match interpModuleRoFullAuto ParitySuite.parMod_module 20000
+      ParitySuite.test_sa4_raii_all_exits.name [i64, i64] [i64] (mode, x, ()) ∅ with
   | .ok (r, ()) _ => some r
   | _ => none
 
@@ -1293,7 +1341,7 @@ end ParityEval
 #assert_std3 WpSuite.wp_ref_capture_lambda_spec
 #assert_std3 WpSuite.fnref_thunk0_wp
 #assert_std3 WpSuite.wp_fnref_stack_dispatch_spec
-#assert_std3 WpSuite.wpSuiteEnv_has_tbl
+#assert_std3 WpSuite.wpSuite_conforms
 #assert_std3 WpSuite.wpMod_acyclic
 #assert_std3 WpSuite.wpMod_ok
 #assert_std3 LeanQbe.T.Frontend.C0.Cpp.wfCheck_applyInlineHintsTFlat
@@ -1315,7 +1363,7 @@ open Lean LeanQbeTest.T.Common.AxiomAudit
     , ``WpSuite.wp_ref_capture_lambda_spec
     , ``WpSuite.fnref_thunk0_wp
     , ``WpSuite.wp_fnref_stack_dispatch_spec
-    , ``WpSuite.wpSuiteEnv_has_tbl
+    , ``WpSuite.wpSuite_conforms
     , ``WpSuite.wpMod_acyclic
     , ``WpSuite.wpMod_ok
     , ``LeanQbe.T.Frontend.C0.Cpp.wfCheck_applyInlineHintsTFlat

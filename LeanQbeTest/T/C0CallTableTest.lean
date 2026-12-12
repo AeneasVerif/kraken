@@ -655,8 +655,8 @@ def forwardTableSrc : String := "
   u64 bad_idx(u64 wide_idx, u64 x) { return g_vtbl[wide_idx](x); }
 ").isOk == false
 
--- 6g. Arbitrary non-table indirect call `(*fp)(x)` is rejected
-#guard (parseC0 "
+-- 6g. Calling non-function-pointer `(*fp)(x)` on `u64 *fp` is rejected
+#guard (compileC0Source ["c0_abort"] "
   u64 bad_fp(u64 *fp, u64 x) { return (*fp)(x); }
 ").isOk == false
 

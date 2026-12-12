@@ -152,6 +152,24 @@ private def expandRetC0Tys (env : LayoutEnv) (rRet : C0Type) : Except String (Li
   | t =>
     if ← isTwoRegStruct16B env t then pure [t, t] else pure [t]
 
+private def extractRegularSubfield (env : LayoutEnv) (wordVal : LArg)
+    (wordBits bitOff fsz : Nat) (rf : C0Type) (k : C0Type → LArg → LowerM LExpr) :
+    LowerM LExpr := do
+  if rf == .bool || (rf matches .int _ _) then
+    return ← extractBitsFromWord env wordVal wordBits bitOff (fsz * 8) rf k
+  let lt ← MonadExcept.ofExcept (lowerScalarTy env rf)
+  if lt == .bits wordBits && bitOff == 0 then
+    return ← k rf wordVal
+  let extractW := fsz * 8
+  let afterShift (shifted : LArg) : LowerM LExpr :=
+    convertVal env (.int false wordBits) (.int false extractW) shifted fun tr =>
+      if tr.ty == lt then k rf tr
+      else convertVal env (.int false extractW) rf tr (k rf)
+  if bitOff == 0 then
+    return ← afterShift wordVal
+  emitOp1 (.bits wordBits) [.bits wordBits, .bits wordBits] (.lshr (.bits wordBits))
+    [wordVal, .imm (.bits wordBits) (BitVec.ofNat wordBits bitOff)] "flds" afterShift
+
 mutual
   private partial def lowerIndexAddr (ctx : LowerCtx) (env : LocalEnv) (arrE idxE : Expr)
       (k : C0Type → LArg → LowerM LExpr) : LowerM LExpr := do
@@ -162,11 +180,16 @@ mutual
       let (elemSz, _) ← MonadExcept.ofExcept (typeSizeAlign ctx.layout elemTy)
       lowerExpr ctx env idxE fun ity ia =>
         convertVal ctx.layout ity .i64 ia fun idx64 =>
-          if elemSz == 1 then emitOp1 i64 [i64, i64] (.add i64) [pa, idx64] "elt" (k elemTy)
+          if elemSz == 1 then
+            emitOp1 i64 [i64, i64] (.add i64) [pa, idx64] "elt" fun res => do
+              propagateRo pa res
+              k elemTy res
           else
             emitOp1 i64 [i64, i64] (.mul i64) [idx64, .imm i64 (BitVec.ofNat 64 elemSz)]
               "mul" fun off =>
-              emitOp1 i64 [i64, i64] (.add i64) [pa, off] "elt" (k elemTy)
+              emitOp1 i64 [i64, i64] (.add i64) [pa, off] "elt" fun res => do
+                propagateRo pa res
+                k elemTy res
 
   private partial def lowerMemRoot (ctx : LowerCtx) (env : LocalEnv) (root : Expr)
       (chain : List String) (k : C0Type → LArg → Nat → FieldLoc → LowerM LExpr) : LowerM LExpr := do
@@ -272,7 +295,9 @@ mutual
     | .null => k (.ptr .void) (.imm i64 0#64)
     | .var nm =>
       match lookupEnv? env nm with
-      | some { val := .scalar ty a, .. } => k ty a
+      | some { declId := did, val := .scalar ty a, .. } => do
+        if (← get).roDeclIds.contains did then markLArgRo a
+        k ty a
       | some { val := .mem ty ptr, .. } => loadMemScalar ctx.layout ty ptr k
       | some { val := .pair16 _ _ _, .. } =>
         throw s!"16-byte struct variable '{nm}' cannot be used as a scalar"
@@ -305,7 +330,8 @@ mutual
         else throw s!"unbound local variable '{nm}'"
     | .cast dstTy sub =>
       lowerExpr ctx env sub fun srcTy a =>
-        convertVal ctx.layout srcTy dstTy a fun ca => do
+        convertVal ctx.layout srcTy dstTy a (isNullConst := isNullPtrConst sub) fun ca => do
+          propagateRo a ca
           k (← MonadExcept.ofExcept (resolveType ctx.layout dstTy)) ca
     | .sizeofTy ty =>
       let (sz, _) ← MonadExcept.ofExcept (typeSizeAlign ctx.layout ty)
@@ -365,8 +391,8 @@ mutual
             if bitOff == 0 && fsz == aggSz then
               let lt ← MonadExcept.ofExcept (lowerScalarTy ctx.layout rf)
               if lt == regVal.ty then k rf regVal
-              else extractBitsFromWord ctx.layout regVal (aggSz * 8) 0 (fsz * 8) rf k
-            else extractBitsFromWord ctx.layout regVal (aggSz * 8) bitOff (fsz * 8) rf k
+              else extractRegularSubfield ctx.layout regVal (aggSz * 8) 0 fsz rf k
+            else extractRegularSubfield ctx.layout regVal (aggSz * 8) bitOff fsz rf k
           | .bitfield uOff _ lBit w dty =>
             extractBitsFromWord ctx.layout regVal (aggSz * 8) ((byteOff + uOff) * 8 + lBit) w dty k
         | some { val := .pair16 aggTy lo hi, .. } =>
@@ -382,8 +408,8 @@ mutual
             if bitOff == 0 && fsz == 8 then
               let lt ← MonadExcept.ofExcept (lowerScalarTy ctx.layout rf)
               if lt == i64 then k rf word
-              else extractBitsFromWord ctx.layout word 64 0 64 rf k
-            else extractBitsFromWord ctx.layout word 64 bitOff (fsz * 8) rf k
+              else extractRegularSubfield ctx.layout word 64 0 8 rf k
+            else extractRegularSubfield ctx.layout word 64 bitOff fsz rf k
           | .bitfield uOff _ lBit w dty =>
             let uByte := byteOff + uOff
             let word := if uByte < 8 then lo else hi
@@ -443,11 +469,15 @@ mutual
       let jLbl ← freshLblId
       let jVar ← freshLVar "tern" lt
       recordGroup "ternary_join" s!"tern_{jLbl}" [jVar]
-      let joinBody ← k resTy (.var jVar.id lt)
       let thnCode ← lowerExpr ctx env thn fun t1 a1 =>
-        convertVal ctx.layout t1 resTy a1 fun ca => pure (.jump jLbl [lt] [ca])
+        convertVal ctx.layout t1 resTy a1 (isNullConst := isNullPtrConst thn) fun ca => do
+          propagateRo ca (.var jVar.id lt)
+          pure (.jump jLbl [lt] [ca])
       let elsCode ← lowerExpr ctx env els fun t2 a2 =>
-        convertVal ctx.layout t2 resTy a2 fun ca => pure (.jump jLbl [lt] [ca])
+        convertVal ctx.layout t2 resTy a2 (isNullConst := isNullPtrConst els) fun ca => do
+          propagateRo ca (.var jVar.id lt)
+          pure (.jump jLbl [lt] [ca])
+      let joinBody ← k resTy (.var jVar.id lt)
       let entry ← lowerCond ctx env cond (pure thnCode) (pure elsCode)
       pure (.group [(jLbl, [jVar], joinBody)] entry)
     | .call fn args =>
@@ -472,21 +502,27 @@ mutual
           convertVal ctx.layout idxTy .i64 idxVal fun idx64 =>
             let go := fun off =>
               let code := if isAdd then OpCode.add i64 else OpCode.sub i64
-              emitOp1 i64 [i64, i64] code [ptrVal, off] "pstep" (k outTy)
+              emitOp1 i64 [i64, i64] code [ptrVal, off] "pstep" fun res => do
+                propagateRo ptrVal res
+                k outTy res
             if sz == 1 then go idx64
             else emitOp1 i64 [i64, i64] (.mul i64) [idx64, .imm i64 (BitVec.ofNat 64 sz)] "pmul" go
         match op, rt1, rt2 with
-        | .eq, .fnPtr _ _, .fnPtr _ _ | .ne, .fnPtr _ _, .fnPtr _ _ =>
+        | .eq, .fnPtr r1 ps1, .fnPtr r2 ps2 | .ne, .fnPtr r1 ps1, .fnPtr r2 ps2 =>
+          if r1 != r2 || ps1 != ps2 then
+            throw s!"cannot compare incompatible function-pointer types {repr rt1} and {repr rt2}"
           let cmpOp ← MonadExcept.ofExcept (cmpOpOf op false)
           emitOp1 .bool [i64, i64] (.cmp cmpOp i64) [a1, a2] "fpcmp" (k .bool)
         | .eq, .fnPtr _ _, _ | .ne, .fnPtr _ _, _ =>
-          convertVal ctx.layout rt2 (.ptr .void) a2 fun a2p => do
-            let cmpOp ← MonadExcept.ofExcept (cmpOpOf op false)
-            emitOp1 .bool [i64, i64] (.cmp cmpOp i64) [a1, a2p] "fpcmp" (k .bool)
+          if !isNullPtrConst rhs then
+            throw s!"cannot compare function pointer with non-null {repr rt2}"
+          let cmpOp ← MonadExcept.ofExcept (cmpOpOf op false)
+          emitOp1 .bool [i64, i64] (.cmp cmpOp i64) [a1, .imm i64 0#64] "fpcmp" (k .bool)
         | .eq, _, .fnPtr _ _ | .ne, _, .fnPtr _ _ =>
-          convertVal ctx.layout rt1 (.ptr .void) a1 fun a1p => do
-            let cmpOp ← MonadExcept.ofExcept (cmpOpOf op false)
-            emitOp1 .bool [i64, i64] (.cmp cmpOp i64) [a1p, a2] "fpcmp" (k .bool)
+          if !isNullPtrConst lhs then
+            throw s!"cannot compare non-null {repr rt1} with function pointer"
+          let cmpOp ← MonadExcept.ofExcept (cmpOpOf op false)
+          emitOp1 .bool [i64, i64] (.cmp cmpOp i64) [.imm i64 0#64, a2] "fpcmp" (k .bool)
         | _, .fnPtr _ _, _ | _, _, .fnPtr _ _ =>
           throw s!"operator {repr op} is not supported on function pointers (only '==' and '!=')"
         | .add, .ptr elem, _ => ptrArith elem a1 rt2 a2 true rt1
@@ -657,10 +693,11 @@ mutual
 
   private partial def lowerCallArgs (ctx : LowerCtx) (env : LocalEnv)
       (paramTys : List C0Type) (args : List Expr)
-      (k : List (C0Type × LArg) → LowerM LExpr) : LowerM LExpr := do
+      (k : List (C0Type × LArg) → LowerM LExpr)
+      (mutFlags? : Option (List Bool) := none) : LowerM LExpr := do
     unless paramTys.length == args.length do
       throw s!"call argument count mismatch: expected {paramTys.length}, got {args.length}"
-    let rec go (pts : List C0Type) (es : List Expr) (acc : List (C0Type × LArg)) :
+    let rec go (idx : Nat) (pts : List C0Type) (es : List Expr) (acc : List (C0Type × LArg)) :
         LowerM LExpr := do
       match pts, es with
       | [], [] => k acc
@@ -668,13 +705,21 @@ mutual
         let rpt ← MonadExcept.ofExcept (resolveType ctx.layout pt)
         if ← MonadExcept.ofExcept (isTwoRegStruct16B ctx.layout rpt) then
           lowerPair16Expr ctx env e fun _ lo hi =>
-            go pts' es' (acc ++ [(rpt, lo), (rpt, hi)])
+            go (idx + 1) pts' es' (acc ++ [(rpt, lo), (rpt, hi)])
         else
           lowerExpr ctx env e fun et a =>
-            convertVal ctx.layout et rpt a fun ca =>
-              go pts' es' (acc ++ [(rpt, ca)])
+            convertVal ctx.layout et rpt a (isNullConst := isNullPtrConst e) fun ca => do
+              propagateRo a ca
+              if (mutFlags?.bind (·[idx]?)).getD false then
+                let st ← get
+                if isRoLArg st ca then
+                  throw "cannot pass read-only '.rodata' pointer to mutating parameter"
+                if let .var id _ := ca then
+                  if let some pIdx := st.paramLVarToIdx.get? id then
+                    modify fun s => { s with mutatedParamIdxs := s.mutatedParamIdxs.insert pIdx }
+              go (idx + 1) pts' es' (acc ++ [(rpt, ca)])
       | _, _ => throw "arity mismatch"
-    go paramTys args []
+    go 0 paramTys args []
 
   private partial def lowerCallExpr (ctx : LowerCtx) (env : LocalEnv)
       (fn : String) (args : List Expr)
@@ -978,13 +1023,16 @@ mutual
   private partial def emitExternalOrDirectCall (ctx : LowerCtx) (env : LocalEnv)
       (fn : Sym) (paramTys : List C0Type) (retTy : C0Type) (args : List Expr)
       (k : List (C0Type × LArg) → LowerM LExpr) : LowerM LExpr := do
-    lowerCallArgs ctx env paramTys args fun argVals => do
+    lowerCallArgs ctx env paramTys args (mutFlags? := ctx.fnMutatedParams.get? fn) fun argVals => do
       let asTys := argVals.map fun (_, a) => a.ty
       let callArgs := argVals.map (·.2)
       let rRet ← MonadExcept.ofExcept (resolveType ctx.layout retTy)
       let retC0Tys ← MonadExcept.ofExcept (expandRetC0Tys ctx.layout rRet)
       let bsTys ← MonadExcept.ofExcept (lowerRetTys ctx.layout retTy)
       let binders ← bsTys.mapM (freshLVar "call")
+      if ctx.roRetFns.contains fn then
+        for b in binders do
+          markLArgRo (.var b.id b.ty)
       let outs := (retC0Tys.zip binders).map fun (ct, lv) => (ct, LArg.var lv.id lv.ty)
       pure (.call fn asTys bsTys callArgs binders (← k outs))
 
@@ -1013,6 +1061,8 @@ mutual
         else
           match vals with
           | (ct, a) :: vals' =>
+            if isRoLArg (← get) a then
+              modify fun s => { s with roDeclIds := s.roDeclIds.insert did }
             bindParams ps' vals'
               (envAcc ++ [{ declId := did, name := bindNm, val := .scalar ct a }])
               spills'
@@ -1079,7 +1129,9 @@ mutual
             go cs' xs' (acc ++ [(rct, lo), (rct, hi)])
         else
           lowerExpr ctx env e fun et ea =>
-            convertVal ctx.layout et rct ea fun ca => go cs' xs' (acc ++ [(rct, ca)])
+            convertVal ctx.layout et rct ea (isNullConst := isNullPtrConst e) fun ca => do
+              propagateRo ea ca
+              go cs' xs' (acc ++ [(rct, ca)])
       | _, _ => throw "return arity mismatch"
     go cts es []
 
@@ -1120,7 +1172,15 @@ mutual
       let dummyEnv : LocalEnv :=
         env ++ [{ declId := tid, name := "__lval_tmp", val := .scalar curTy curA }]
       lowerBinOp ctx dummyEnv bop (.var "__lval_tmp") rhsExpr kw
+    let checkWritablePtr (pa : LArg) : LowerM Unit := do
+      let st ← get
+      if isRoLArg st pa then
+        throw "cannot modify read-only '.rodata' / 'const' target"
+      if let .var id _ := pa then
+        if let some pIdx := st.paramLVarToIdx.get? id then
+          modify fun s => { s with mutatedParamIdxs := s.mutatedParamIdxs.insert pIdx }
     let writeAtPtr (elemTy : C0Type) (pa : LArg) : LowerM LExpr := do
+      checkWritablePtr pa
       let re ← MonadExcept.ofExcept (resolveType ctx.layout elemTy)
       if ← MonadExcept.ofExcept (isTwoRegStruct16B ctx.layout re) then
         if op?.isSome then
@@ -1131,10 +1191,12 @@ mutual
         | none =>
           evalSimpleRhs fun rty ra =>
             storeMemScalar ctx.layout re rty pa ra (k env)
+              (isNullConst := rhsExpr?.any isNullPtrConst)
         | some bop =>
           loadMemScalar ctx.layout re pa fun curTy curA =>
             evalCompOp bop curTy curA fun rty ra =>
               storeMemScalar ctx.layout re rty pa ra (k env)
+                (isNullConst := rhsExpr?.any isNullPtrConst)
     match lv with
     | .var nm =>
       match lookupEnv? env nm with
@@ -1148,7 +1210,7 @@ mutual
           throw s!"compound assignment on 16-byte struct '{nm}' is not supported"
         evalPair16Rhs fun _ lo hi =>
           k (updateEnv env nm (.pair16 c0ty lo hi))
-      | some { val := .scalar c0ty _, .. } =>
+      | some { declId := did, val := .scalar c0ty _, .. } =>
         let evalRhs := fun kVal =>
           match op? with
           | none => evalSimpleRhs kVal
@@ -1157,8 +1219,12 @@ mutual
             | some rhsExpr => lowerBinOp ctx env bop (.var nm) rhsExpr kVal
             | none => throw "internal error: compound assignment requires expression rhs"
         evalRhs fun rhsTy rhsArg =>
-          convertVal ctx.layout rhsTy c0ty rhsArg fun cv =>
-            k (updateEnv env nm (.scalar c0ty cv))
+          convertVal ctx.layout rhsTy c0ty rhsArg (isNullConst := rhsExpr?.any isNullPtrConst)
+            fun cv => do
+              propagateRo rhsArg cv
+              if isRoLArg (← get) cv then
+                modify fun s => { s with roDeclIds := s.roDeclIds.insert did }
+              k (updateEnv env nm (.scalar c0ty cv))
       | some _ => throw s!"unbound local variable '{nm}' in assignment"
       | none =>
         if ctx.constStructs.contains nm then
@@ -1171,11 +1237,13 @@ mutual
         | t => throw s!"cannot store through non-pointer {repr t}"
     | .arrow ptrE fld =>
       lowerExpr ctx env ptrE fun pty pa => do
+        checkWritablePtr pa
         match ← MonadExcept.ofExcept (resolveType ctx.layout pty) with
         | .ptr aggTy =>
           let loc ← MonadExcept.ofExcept (lookupField ctx.layout aggTy fld)
           let writeMemLoc := fun () =>
             let writeF := fun rty ra => storeFieldToAddr ctx.layout pa 0 loc rty ra (k env)
+              (isNullConst := rhsExpr?.any isNullPtrConst)
             match op? with
             | none => evalSimpleRhs writeF
             | some bop =>
@@ -1208,10 +1276,12 @@ mutual
         | root, acc => (root, acc)
       let (rootLv, chain) := splitDot baseLv [fld]
       let doMemField (aggTy : C0Type) (baseAddr : LArg) (baseOff : Nat) : LowerM LExpr := do
+        checkWritablePtr baseAddr
         let (off', loc) ← MonadExcept.ofExcept (resolveFieldChain ctx.layout aggTy chain)
         let writeMemLoc := fun () =>
           let writeF := fun rty ra =>
             storeFieldToAddr ctx.layout baseAddr (baseOff + off') loc rty ra (k env)
+              (isNullConst := rhsExpr?.any isNullPtrConst)
           match op? with
           | none => evalSimpleRhs writeF
           | some bop =>
@@ -1275,8 +1345,9 @@ mutual
               else k (updateEnv env nm (.pair16 aggTy lo newWord))
             evalSimpleRhs fun rty ra => do
               let rd ← MonadExcept.ofExcept (resolveType ctx.layout dty)
-              convertVal ctx.layout rty rd ra fun cv =>
-                convertVal ctx.layout rd (.int false 64) cv fun uval => do
+              convertVal ctx.layout rty rd ra
+                  (isNullConst := rhsExpr?.any isNullPtrConst) fun cv =>
+                scalarValToBits ctx.layout rd 64 cv fun uval => do
                   if width == 64 && bitOff == 0 then
                     finishWord uval
                   else
@@ -1310,8 +1381,9 @@ mutual
               s!"'{nm}.{fldPath}' is not supported")
           evalSimpleRhs fun rty ra => do
             let rd ← MonadExcept.ofExcept (resolveType ctx.layout dty)
-            convertVal ctx.layout rty rd ra fun cv =>
-              convertVal ctx.layout rd (.int false regBits) cv fun uval => do
+            convertVal ctx.layout rty rd ra
+                (isNullConst := rhsExpr?.any isNullPtrConst) fun cv =>
+              scalarValToBits ctx.layout rd regBits cv fun uval => do
                 let valMask : BitVec regBits := BitVec.ofNat regBits ((1 <<< width) - 1)
                 let maskStep := fun mv => do
                   let shiftStep := fun sv => do
@@ -1655,6 +1727,7 @@ mutual
         lowerExpr ctx env initE fun ety initArg =>
           runWithInit fun ptrArg _ kNext =>
             storeMemScalar ctx.layout rty ety ptrArg initArg kNext
+              (isNullConst := isNullPtrConst initE)
       else
         throw s!"stack-allocated aggregate/array '{nm}' requires '= \{0}' initializer in C0"
 
@@ -1790,7 +1863,10 @@ mutual
           k (env ++ [{ declId := did, name := nm, val := .scalar rty imm0 }])
         | .expr e =>
           lowerExpr ctx env e fun ety a =>
-            convertVal ctx.layout ety rty a fun ca =>
+            convertVal ctx.layout ety rty a (isNullConst := isNullPtrConst e) fun ca => do
+              propagateRo a ca
+              if isRoLArg (← get) ca then
+                modify fun s => { s with roDeclIds := s.roDeclIds.insert did }
               k (env ++ [{ declId := did, name := nm, val := .scalar rty ca }])
     | .assign lv op? rhs => lowerLValWrite ctx env lv op? rhs k
     | .incDec lv isInc =>
@@ -1829,6 +1905,9 @@ mutual
       let retC0Tys : List C0Type := match ctx.retTy with
         | .void => [] | .tuple ts => ts | t => [t]
       evalAndPassRets ctx env retC0Tys es fun acc => do
+        let st ← get
+        if acc.any (fun (_, a) => isRoLArg st a) then
+          modify fun s => { s with returnsRo := true }
         match ctx.retCont with
         | some rk => MonadExcept.ofExcept (rk acc)
         | none =>
@@ -1906,7 +1985,10 @@ mutual
             else
               let _ ← MonadExcept.ofExcept (lowerScalarTy ctx.layout c0ty)
               let did ← freshDeclId
-              convertVal ctx.layout rty c0ty ra fun ca =>
+              convertVal ctx.layout rty c0ty ra fun ca => do
+                propagateRo ra ca
+                if isRoLArg (← get) ca then
+                  modify fun s => { s with roDeclIds := s.roDeclIds.insert did }
                 bindAll moreTgts restOuts
                   (eCur ++ [{ declId := did, name := nm, val := .scalar c0ty ca }])
           | .lval lv =>
@@ -1927,13 +2009,14 @@ end
 
 /-! ## Function & Translation-Unit Lowering -/
 
-private def lowerFnDef (ctx : LowerCtx) (fd : FnDef) : Except String LFn := do
+private def lowerFnDef (ctx : LowerCtx) (fd : FnDef) :
+    Except String (LFn × List Bool × Bool) := do
   checkMultiRetAbi ctx.layout fd.name (fd.params.map (·.1)) fd.retTy
   let mut env : LocalEnv := []
   let mut paramLVs : List LVar := []
   let mut st : LowerState := {}
   let mut spillDecls : List Stmt := []
-  for (pt, nm) in fd.params do
+  for ((pt, nm), pIdx) in fd.params.zipIdx do
     let rpt ← resolveType ctx.layout pt
     let isAddrTaken := stmtsTakeAddrForType rpt nm fd.body
     let bindNm := if isAddrTaken then s!"{nm}__pin" else nm
@@ -1949,7 +2032,11 @@ private def lowerFnDef (ctx : LowerCtx) (fd : FnDef) : Except String LFn := do
       let lt ← lowerScalarTy ctx.layout rpt
       let lv : LVar := { id := st.nextVar, name := nm, ty := lt }
       let did := st.nextDecl
-      st := { st with nextVar := st.nextVar + 1, nextDecl := did + 1 }
+      st := {
+        st with
+        nextVar := st.nextVar + 1, nextDecl := did + 1
+        paramLVarToIdx := st.paramLVarToIdx.insert lv.id pIdx
+      }
       paramLVs := paramLVs ++ [lv]
       env := env ++ [{ declId := did, name := bindNm, val := .scalar rpt (.var lv.id lt) }]
     if isAddrTaken then
@@ -1965,7 +2052,8 @@ private def lowerFnDef (ctx : LowerCtx) (fd : FnDef) : Except String LFn := do
     name := fd.name, params := paramLVs.map fun v => (v.name, v.ty), rets := rs
     groups := st'.groups
   }
-  pure { name := fd.name, params := paramLVs, rs, body, shape }
+  let mutFlags := (List.range fd.params.length).map (st'.mutatedParamIdxs.contains ·)
+  pure ({ name := fd.name, params := paramLVs, rs, body, shape }, mutFlags, st'.returnsRo)
 
 private def resolveCallTables (layout : LayoutEnv) (tu : TranslationUnit)
     (fnDefs : Std.HashMap String FnDef) (externMap : Std.HashMap String FnSig)
@@ -2078,13 +2166,22 @@ def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
       let as ← sg.params.flatMapM fun (t, _) => lowerParamTys layout t
       let rs ← lowerRetTys layout sg.retTy
       externList := externList ++ [{ name := sg.name, as, rs }]
-  let ctx : LowerCtx := {
+  let mut ctx : LowerCtx := {
     layout, fns := fnDefs, externs := externMap, enums := enumMap
     constTables := constTableMap, constStructs := constStructMap, rodataTables
     callTables := callTableMap, exits
     assertAsCheck, flattenElseIf, balancedSwitch
   }
-  let lfns ← fnOrder.mapM (lowerFnDef ctx)
+  let mut lfnsRev : List LFn := []
+  for fd in fnOrder do
+    let (lfn, mutFlags, retRo) ← lowerFnDef ctx fd
+    lfnsRev := lfn :: lfnsRev
+    ctx := {
+      ctx with
+      fnMutatedParams := ctx.fnMutatedParams.insert fd.name mutFlags
+      roRetFns := if retRo then ctx.roRetFns.insert fd.name else ctx.roRetFns
+    }
+  let lfns := lfnsRev.reverse
   let rodataList : List RodataDef :=
     (if rodataTables then tblList.map (·.toRodataDef) else []) ++
     extraStrRodata ++ constStructList.map (·.rodata)

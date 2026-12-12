@@ -46,7 +46,7 @@ structure Cpp0DeclOptsCfg : Type where
   balancedSwitch : Bool := true
   cyclic : Bool := false
   forceCompact : Bool := false
-  realFnPtr : Bool := false
+  realFnPtr : Bool := true
   deriving Repr, BEq, Inhabited
 
 /-- Compile C++0 source with `compile` and pretty-print the desugared `C0.TranslationUnit`. -/

@@ -495,6 +495,36 @@ private def topoSortFnDefs (vtables : List PendingVTable) (decls : List CppDecl)
         out := out ++ [other]
     return out
 
+private partial def flattenAbiParamQuals (sym : SymbolTable) (p : ParamDecl) :
+    Except String (List ParamDecl) := do
+  if isStdSroaQualTy p.ty then
+    let comps ← sroaComponents sym p.ty
+    pure (comps.map fun ct => { ty := ct, name := p.name })
+  else if let .tuple ts := p.ty.ty then
+    let mut out : List ParamDecl := []
+    for t in ts do
+      out := out ++ (← flattenAbiParamQuals sym { ty := t, name := p.name })
+    pure out
+  else if let some (_, sFlat) := sroaFieldsOfValueQual? sym p.ty then
+    pure (sFlat.map fun (sf, ct) => { ty := ct, name := p.name.map fun nm => s!"{nm}__f_{sf}" })
+  else
+    pure [p]
+
+private partial def flattenAbiRetQualList (sym : SymbolTable) (retTy : QualType) :
+    Except String (List QualType) := do
+  if retTy.ty == .void then pure []
+  else if isStdSroaQualTy retTy then sroaComponents sym retTy
+  else if let .tuple ts := retTy.ty then ts.flatMapM (flattenAbiRetQualList sym)
+  else if let some (_, sFlat) := sroaFieldsOfValueQual? sym retTy then pure (sFlat.map (·.2))
+  else pure [retTy]
+
+private def flattenAbiRetQual (sym : SymbolTable) (retTy : QualType) :
+    Except String QualType := do
+  match ← flattenAbiRetQualList sym retTy with
+  | [] => pure (QualType.plain .void)
+  | [r0] => pure r0
+  | rs => pure (QualType.plain (.tuple rs))
+
 /-- Flatten `PendingVTable` signatures after `StdTypes.lowerStdTypesWithSym`, emit
 `C0.CallTableDecl`s onto `sym.callTables`, and topologically sort defined `FnDecl`s. -/
 def finalizeCallTablesAndTopoSort (vtables : List PendingVTable) (sym0 : SymbolTable)
@@ -506,28 +536,8 @@ def finalizeCallTablesAndTopoSort (vtables : List PendingVTable) (sym0 : SymbolT
       if (parseIndCallCallee? calleeNm).isSome then
         match fi.params with
         | fpParam :: restPs =>
-          let mut flatPs : List ParamDecl := []
-          for p in restPs do
-            if isStdSroaQualTy p.ty then
-              let comps ← sroaComponents sym p.ty
-              flatPs := flatPs ++ comps.map fun ct => { ty := ct, name := p.name }
-            else if let some (_, sFlat) := sroaFieldsOfValueQual? sym p.ty then
-              flatPs := flatPs ++ sFlat.map fun (sf, ct) =>
-                { ty := ct, name := p.name.map fun nm => s!"{nm}__f_{sf}" }
-            else
-              flatPs := flatPs ++ [p]
-          let flatRet : QualType ←
-            if isStdSroaQualTy fi.retTy then
-              let comps ← sroaComponents sym fi.retTy
-              match comps with
-              | [c0] => pure c0
-              | _ => pure (QualType.plain (.tuple comps))
-            else if let some (_, sFlat) := sroaFieldsOfValueQual? sym fi.retTy then
-              match sFlat with
-              | [(_, c0)] => pure c0
-              | _ => pure (QualType.plain (.tuple (sFlat.map (·.2))))
-            else
-              pure fi.retTy
+          let flatPs ← restPs.flatMapM (flattenAbiParamQuals sym)
+          let flatRet ← flattenAbiRetQual sym fi.retTy
           byM := byM.insert calleeNm { fi with retTy := flatRet, params := fpParam :: flatPs }
         | [] => pure ()
     sym := { sym with fnByMangled := byM }
@@ -536,28 +546,8 @@ def finalizeCallTablesAndTopoSort (vtables : List PendingVTable) (sym0 : SymbolT
   let mut c0Tables : List CallTableDecl := []
   let idxParam : ParamDecl := { ty := QualType.plain CppType.u32, name := some "__vidx" }
   for vt in vtables do
-    let mut flatPs : List ParamDecl := []
-    for p in vt.params do
-      if isStdSroaQualTy p.ty then
-        let comps ← sroaComponents sym p.ty
-        flatPs := flatPs ++ comps.map fun ct => { ty := ct, name := p.name }
-      else if let some (_, sFlat) := sroaFieldsOfValueQual? sym p.ty then
-        flatPs := flatPs ++ sFlat.map fun (sf, ct) =>
-          { ty := ct, name := p.name.map fun nm => s!"{nm}__f_{sf}" }
-      else
-        flatPs := flatPs ++ [p]
-    let flatRet : QualType ←
-      if isStdSroaQualTy vt.retTy then
-        let comps ← sroaComponents sym vt.retTy
-        match comps with
-        | [c0] => pure c0
-        | _ => pure (QualType.plain (.tuple comps))
-      else if let some (_, sFlat) := sroaFieldsOfValueQual? sym vt.retTy then
-        match sFlat with
-        | [(_, c0)] => pure c0
-        | _ => pure (QualType.plain (.tuple (sFlat.map (·.2))))
-      else
-        pure vt.retTy
+    let flatPs ← vt.params.flatMapM (flattenAbiParamQuals sym)
+    let flatRet ← flattenAbiRetQual sym vt.retTy
     let allCallParams := match vt.thisParam? with
       | some tp => tp :: flatPs
       | none => flatPs

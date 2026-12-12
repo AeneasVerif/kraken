@@ -1857,7 +1857,9 @@ def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
     if scan.calledCls.contains clsNm then
       let thParams := envParam :: namedArgs
       if sym0.realFnPtr then
-        let calleeNm := mkIndCallCallee s!"fnref_tu{tuIdx}_{sigKey}"
+        let calleeNm := match globalPlan? with
+          | some _ => mkIndCallCallee s!"fnref_{sigKey}"
+          | none => mkIndCallCallee s!"fnref_tu{tuIdx}_{sigKey}"
         rc := { rc with indCalleeByCls := rc.indCalleeByCls.insert clsNm calleeNm }
         let fpParam : ParamDecl :=
           { ty := QualType.plain (.fnPtr retTy (voidPtrQualTy :: paramTys)), name := some "__fp" }

@@ -65,6 +65,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Asm LeanQbe.T.AsmV2.Elf64Sound
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.Native LeanQbe.T.Arm64.AsmV2
+open LeanQbe.T.Arm64.AsmV2.NativeBridge
 
 /-! ## 1. Compile-Time Arch-Isolation Guard (`0` X64 Imports) -/
 
@@ -809,11 +810,33 @@ theorem arm64_fn3_ct_blr_accepted : armFn3CtCheckRes = true := by
 theorem arm64_fn3_ct_sec_blr_rejected : armFn3CtSecRejectRes = false := by
   unfold armFn3CtSecRejectRes; t_kernel_rfl
 
+theorem arm64_fn3_ct_caller_byteSem_ct
+    {img : CodeImage} {baseAddr ra : Int64} {h : _root_.Host}
+    {sp₀ : BitVec 64} {off : Nat}
+    (hpref : armCtCode <+: h.prog)
+    (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
+    (hsz : img.text.size < 2 ^ 63)
+    (hno : noLitAddrProg h.prog = true)
+    (hraOut : RaOutsideImage baseAddr img.text.size ra)
+    (hInd : IndTargetsValid arm64CtCheckCfg arm64CtCheckOps img baseAddr h armCtCode []
+      [ctCalleeSpecArm64, ctCallerSpecArm64])
+    (hent : img.entry? "ct_caller" = some off)
+    {s₁ s₂ : MachineData} {tr₁ tr₂ : LeakTrace} {st₁' st₂' : MachineState}
+    (hlow : CtLowEq sp₀ [] ra ctCallerSpecArm64.entryEnv s₁ s₂)
+    (hsteps₁ : ByteStepsCT img baseAddr ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
+    (hsteps₂ : ByteStepsCT img baseAddr ra ⟨s₂, baseAddr + Int64.ofNat off⟩ tr₂ st₂') :
+    tr₁ = tr₂ :=
+  arm64_byteSem_constantTime_of_ctCheckInd_prefix (scrBufs := [])
+    hpref hload hsz hno hraOut (fun _ hi => nomatch hi)
+    arm64_fn3_ct_blr_accepted hInd
+    (List.mem_cons_of_mem _ List.mem_cons_self) hent hlow hsteps₁ hsteps₂
+
 #assert_std3 arm64_fn3_cpp0_byteSemRoRel_spec
 #assert_std3 arm64_fn3_cpp0_returns_03
 #assert_std3 arm64_fn3_cpp0_returns_0a
 #assert_std3 arm64_fn3_elf64_dataRelRo_props
 #assert_std3 arm64_fn3_ct_blr_accepted
 #assert_std3 arm64_fn3_ct_sec_blr_rejected
+#assert_std3 arm64_fn3_ct_caller_byteSem_ct
 
 end LeanQbeTest.T.Fn3RealFnPtrArm64Test
