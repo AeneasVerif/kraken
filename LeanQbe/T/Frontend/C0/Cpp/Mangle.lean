@@ -270,6 +270,7 @@ structure SymbolTable : Type where
   deferredStaticAsserts : List (List String × ScopeUsings × CppExpr × String) := []
   outOfLineCtors : Std.HashSet String := {}
   outOfLineDtors : Std.HashSet String := {}
+  realFnPtr : Bool := false
   deriving Inhabited
 
 /-! ## Inheritance, Member Access & Shared Type Compatibility Helpers -/
@@ -544,6 +545,16 @@ def c0BuiltinRetTy? : String → Option QualType
 def fnNullSentinelName : String := "__cpp0_fnnull__"
 def fnRefSentinelPfx : String := "__cpp0_fnref__:"
 def fnCallSentinelPfx : String := "__cpp0_fncall__:"
+def indCallCalleePrefix : String := "__c0_ind_call__"
+
+def mkIndCallCallee (sigTag : String) : String :=
+  indCallCalleePrefix ++ sigTag
+
+def parseIndCallCallee? (fn : String) : Option String :=
+  if fn.startsWith indCallCalleePrefix then
+    some (String.ofList (fn.toList.drop indCallCalleePrefix.length))
+  else none
+
 def fnOvSetTag : String := "__cpp0_ov_fnset"
 def methodOvSetTag : String := "__cpp0_ov_methset"
 
@@ -967,16 +978,17 @@ def SymbolTable.toConstEvalScope (sym : SymbolTable) (curNs : List String) (usin
     refAsPtr
     allowFnCalls
     checkQualLocals
+    realFnPtr := sym.realFnPtr
   }
 
 /-- Convert a resolved `QualType` to raw `C0Type` for layout computation (`sizeof`/`offsetof`). -/
 def qualTypeToLayoutC0Type (sym : SymbolTable) (qt : QualType) : Except String C0Type :=
   constQualTypeToC0TypeCore {} id (symEnumBase? sym) qt (resolveAggRef? := symAggRef? sym)
-    (refAsPtr := true)
+    (refAsPtr := true) (realFnPtr := sym.realFnPtr)
 
 /-- Normalize integer constant `v` to match the width and signedness of C++ type `qt`. -/
 def normalizeIntConstForTy (sym : SymbolTable) (qt : QualType) (v : Int) : Int :=
-  normalizeConstForTyCore id (symEnumBase? sym) qt v
+  normalizeConstForTyCore id (symEnumBase? sym) qt v none sym.realFnPtr
 
 /-- Construct the C0-typed literal/cast expression for compile-time constant `val`. -/
 def mkConstLiteralExpr (sym : SymbolTable) (cty : QualType) (val : Int) : CppExpr :=
@@ -984,7 +996,7 @@ def mkConstLiteralExpr (sym : SymbolTable) (cty : QualType) (val : Int) : CppExp
 
 /-- Convert `(qt, v)` into a typed C99/C++ `ConstInt` using `sym` enum underlying types. -/
 def constIntOfQualType (sym : SymbolTable) (qt : QualType) (v : Int) : ConstInt :=
-  constIntOfQualTypeCore id (symEnumBase? sym) qt v
+  constIntOfQualTypeCore id (symEnumBase? sym) qt v none sym.realFnPtr
 
 /-- Check whether `s` contains a `continue` belonging to an enclosing loop (not nested loops). -/
 partial def stmtHasUnnestedContinue : CppStmt → Bool
@@ -1731,9 +1743,11 @@ def evalDeferredStaticAsserts (sym : SymbolTable) : Except String SymbolTable :=
 /-- Pass 1 entry point: flatten namespaces, resolve `using`/aliases/`enum class`/`constexpr`,
 validate `extern "C"`, compute SysV LP64 struct layouts, and build the shared `SymbolTable`. -/
 def resolveNamespacesAndCollect (unit : CppUnit)
-    (forcedOverloadedStems : Std.HashSet String := {}) : Except String (CppUnit × SymbolTable) := do
+    (forcedOverloadedStems : Std.HashSet String := {})
+    (realFnPtr : Bool := false) : Except String (CppUnit × SymbolTable) := do
   let hasObj := declsHaveObjFeatures unit.decls
-  let (_, st) ← (collectDecls [] false unit.decls).run { deferAsserts := hasObj }
+  let (_, st) ← (collectDecls [] false unit.decls).run
+    { deferAsserts := hasObj, sym := { realFnPtr } }
   let st' ← finalizeFunctionMangling st forcedOverloadedStems
   pure ({ decls := st'.flatDecls }, st'.sym)
 

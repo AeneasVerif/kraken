@@ -1386,41 +1386,88 @@ def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit
 
 /-! ## Pass 6: Two-Tier Reference Lowering & Pure `C0.TranslationUnit` Emission -/
 
-/-- Lower a resolved `QualType` to its C0 representation (`T&` → `T*`, `const T&` → `T` or `T*`). -/
-partial def lowerQualTypeToC0 (sym : SymbolTable) (isReturn : Bool) (qt : QualType) :
-    Except String C0Type := do
-  match qt.ty with
-  | .void => pure .void
-  | .bool => pure .bool
-  | .int s w => pure (.int s w)
-  | .f64 => pure .f64
-  | .ptr e => pure (.ptr (← lowerQualTypeToC0 sym false e))
-  | .ref inner =>
-    let base ← lowerQualTypeToC0 sym false inner
-    match refAbiOf sym inner.isConst isReturn inner.ty with
-    | .valueReg => pure base
-    | .memPtr => pure (.ptr base)
-  | .rvalRef _ =>
-    throw "rvalue reference 'T &&' requires MoveSem lowering"
-  | .array e len? => pure (.array (← lowerQualTypeToC0 sym false e) len?)
-  | .structTag [nm] _ | .named [nm] _ =>
-    if let some ci := sym.classes.get? nm then
-      pure (if ci.isUnion then .unionRef nm else .structRef nm)
-    else if let some ei := sym.enums.get? nm then
-      lowerQualTypeToC0 sym false ei.baseTy
-    else pure (.structRef nm)
-  | .unionTag [nm] _ => pure (.unionRef nm)
-  | .enumTag [nm] _ =>
-    match sym.enums.get? nm with
-    | some ei => lowerQualTypeToC0 sym false ei.baseTy
-    | none => pure .i32
-  | .anonAggregate isU flds =>
-    let c0Flds ← flds.mapM fun f => do
-      pure { name := f.name, ty := ← lowerQualTypeToC0 sym false f.ty, bitWidth := f.bitWidth }
-    pure (.anonAggregate isU c0Flds)
-  | .tuple ts => pure (.tuple (← ts.mapM (lowerQualTypeToC0 sym false)))
-  | .fnPtr _ _ => pure .u32
-  | other => throw s!"cannot lower unlowered C++0 type to C0: {repr other}"
+mutual
+  /-- Flatten a single C++0 parameter/return `QualType` inside a real 8-byte function pointer
+  signature into its lowered C0 scalar/16B-struct components (matching Passes 5a/5b). -/
+  private partial def flattenFnPtrQualToC0 (sym : SymbolTable) (isReturn : Bool) (qt : QualType) :
+      Except String (List C0Type) := do
+    if let .ref inner := qt.ty then
+      if inner.isConst &&
+          (inner.ty matches .optional _ | .expected _ _ | .span _) then
+        return ← flattenFnPtrQualToC0 sym isReturn inner
+    match qt.ty with
+    | .span elem =>
+      pure [.ptr (← lowerQualTypeToC0 sym false elem), .u64]
+    | .optional elem =>
+      pure (.bool :: (← flattenFnPtrQualToC0 sym false elem))
+    | .expected ok err =>
+      let okCs ← if ok.ty == .void then pure [] else flattenFnPtrQualToC0 sym false ok
+      let errCs ← flattenFnPtrQualToC0 sym false err
+      pure (.bool :: okCs ++ errCs)
+    | .tuple ts =>
+      let mut out : List C0Type := []
+      for t in ts do
+        out := out ++ (← flattenFnPtrQualToC0 sym false t)
+      pure out
+    | _ =>
+      if let some (_, sFlat) := sroaFieldsOfValueQual? sym qt then
+        let mut out : List C0Type := []
+        for (_, ft) in sFlat do
+          out := out ++ [← lowerQualTypeToC0 sym false ft]
+        pure out
+      else
+        pure [← lowerQualTypeToC0 sym isReturn qt]
+
+  /-- Lower a resolved `QualType` to its C0 representation (`T&` → `T*`, `const T&` → `T` or `T*`).
+  When `sym.realFnPtr = true`, `.fnPtr` lowers to a real 8-byte `C0Type.fnPtr`. -/
+  partial def lowerQualTypeToC0 (sym : SymbolTable) (isReturn : Bool) (qt : QualType) :
+      Except String C0Type := do
+    match qt.ty with
+    | .void => pure .void
+    | .bool => pure .bool
+    | .int s w => pure (.int s w)
+    | .f64 => pure .f64
+    | .ptr e => pure (.ptr (← lowerQualTypeToC0 sym false e))
+    | .ref inner =>
+      let base ← lowerQualTypeToC0 sym false inner
+      match refAbiOf sym inner.isConst isReturn inner.ty with
+      | .valueReg => pure base
+      | .memPtr => pure (.ptr base)
+    | .rvalRef _ =>
+      throw "rvalue reference 'T &&' requires MoveSem lowering"
+    | .array e len? => pure (.array (← lowerQualTypeToC0 sym false e) len?)
+    | .structTag [nm] _ | .named [nm] _ =>
+      if let some ci := sym.classes.get? nm then
+        pure (if ci.isUnion then .unionRef nm else .structRef nm)
+      else if let some ei := sym.enums.get? nm then
+        lowerQualTypeToC0 sym false ei.baseTy
+      else pure (.structRef nm)
+    | .unionTag [nm] _ => pure (.unionRef nm)
+    | .enumTag [nm] _ =>
+      match sym.enums.get? nm with
+      | some ei => lowerQualTypeToC0 sym false ei.baseTy
+      | none => pure .i32
+    | .anonAggregate isU flds =>
+      let c0Flds ← flds.mapM fun f => do
+        pure { name := f.name, ty := ← lowerQualTypeToC0 sym false f.ty, bitWidth := f.bitWidth }
+      pure (.anonAggregate isU c0Flds)
+    | .tuple ts => pure (.tuple (← ts.mapM (lowerQualTypeToC0 sym false)))
+    | .fnPtr ret ps =>
+      if !sym.realFnPtr then pure .u32
+      else
+        let c0Ret ←
+          if ret.ty == .void then pure C0Type.void
+          else
+            match ← flattenFnPtrQualToC0 sym true ret with
+            | [] => pure C0Type.void
+            | [r0] => pure r0
+            | many => pure (.tuple many)
+        let mut c0Ps : List C0Type := []
+        for p in ps do
+          c0Ps := c0Ps ++ (← flattenFnPtrQualToC0 sym false p)
+        pure (.fnPtr c0Ret c0Ps)
+    | other => throw s!"cannot lower unlowered C++0 type to C0: {repr other}"
+end
 
 private structure LowerRefCtx where
   sym : SymbolTable
@@ -1492,7 +1539,12 @@ mutual
         | some .memPtr => lowerRefArg ctx a
         | _ => lowerExprToC0 ctx a
       c0Args := c0Args ++ [ca]
-    pure (.call fnName c0Args)
+    if (parseIndCallCallee? fnName).isSome then
+      match c0Args with
+      | fpArg :: restArgs => pure (.callInd fpArg restArgs)
+      | [] => throw "internal error: malformed indirect function-pointer call"
+    else
+      pure (.call fnName c0Args)
 
   private partial def lowerRefArg (ctx : LowerRefCtx) (e : CppExpr) : Except String Expr := do
     match e with
@@ -1695,6 +1747,7 @@ mutual
     | .exprStmt (.call [fn] _ args) =>
       match ← lowerCallRaw ctx fn args with
       | .call f c0Args => pure (.callStmt [] f c0Args, ctx)
+      | .callInd fp c0Args => pure (.callIndStmt [] fp c0Args, ctx)
       | _ => throw "internal error lowering call expression statement"
     | .callStmt tgts [fn] _ args =>
       let mut c0Tgts : List CallTarget := []
@@ -1709,6 +1762,7 @@ mutual
         | .lval lv => c0Tgts := c0Tgts ++ [.lval (← lowerLValToC0 ctx lv)]
       match ← lowerCallRaw ctx fn args with
       | .call f c0Args => pure (.callStmt c0Tgts f c0Args, next)
+      | .callInd fp c0Args => pure (.callIndStmt c0Tgts fp c0Args, next)
       | _ => throw "internal error lowering call statement"
     | .ifStmt c t e? =>
       let cc ← lowerExprToC0 ctx c

@@ -53,6 +53,8 @@ where
       | some t' => go fuel t'
       | none => throw s!"unknown typedef '{nm}'"
     | fuel + 1, .ptr elem => do pure (.ptr (← go fuel elem))
+    | fuel + 1, .fnPtr ret ps => do
+      pure (.fnPtr (← go fuel ret) (← ps.mapM (go fuel)))
     | fuel + 1, .array elem len => do pure (.array (← go fuel elem) len)
     | fuel + 1, .tuple elems => do pure (.tuple (← elems.mapM (go fuel)))
     | _, t => pure t
@@ -70,7 +72,7 @@ mutual
     | .f64 => pure (8, 8)
     | .v4f64 => pure (32, 32)
     | .v8f64 => pure (64, 64)
-    | .ptr _ => pure (8, 8)
+    | .ptr _ | .fnPtr _ _ => pure (8, 8)
     | .array elem (some len) =>
       let (sz, al) ← typeSizeAlign env elem
       pure (sz * len, al)
@@ -274,6 +276,7 @@ def bitfieldValueType (env : LayoutEnv) (declTy : C0Type) (width : Nat) : Except
 
 private def isNullPtrConst : Expr → Bool
   | .null | .intLit 0 _ _ => true
+  | .cast (.ptr .void) e => isNullPtrConst e
   | _ => false
 
 private def isArithType : C0Type → Bool
@@ -288,17 +291,27 @@ def condResultType (env : LayoutEnv) (t1 t2 : C0Type) (e1 e2 : Expr) : Except St
   else
     match r1, r2 with
     | .ptr p1, .ptr p2 => pure (if p1 == .void then .ptr p2 else .ptr p1)
-    | .ptr _, _ =>
+    | .fnPtr ret1 ps1, .fnPtr ret2 ps2 =>
+      if ret1 == ret2 && ps1 == ps2 then pure (.fnPtr ret1 ps1)
+      else throw s!"incompatible '?:' function-pointer types {repr r1}, {repr r2}"
+    | .ptr .void, .fnPtr ret ps =>
+      if isNullPtrConst e1 then pure (.fnPtr ret ps)
+      else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
+    | .fnPtr ret ps, .ptr .void =>
+      if isNullPtrConst e2 then pure (.fnPtr ret ps)
+      else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
+    | .ptr _, _ | .fnPtr _ _, _ =>
       if isNullPtrConst e2 then pure r1
       else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
-    | _, .ptr _ =>
+    | _, .ptr _ | _, .fnPtr _ _ =>
       if isNullPtrConst e1 then pure r2
       else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
     | _, _ => if r1 == r2 then pure r1 else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
 
 partial def inferExprType (env : LayoutEnv) (lookupVar : String → Except String C0Type)
     (lookupFnRet : String → Except String C0Type) (e : Expr)
-    (decayArray : Bool := true) (forSizeof : Bool := false) : Except String C0Type := do
+    (decayArray : Bool := true) (forSizeof : Bool := false)
+    (isFnSym : String → Bool := fun _ => false) : Except String C0Type := do
   let maybeDecay (t : C0Type) : C0Type :=
     if decayArray then match t with | .array elem _ => .ptr elem | _ => t else t
   let fieldRes (agg : C0Type) (fld : String) : Except String C0Type := do
@@ -314,49 +327,58 @@ partial def inferExprType (env : LayoutEnv) (lookupVar : String → Except Strin
   | .cast ty _ => resolveType env ty
   | .sizeofTy _ | .sizeofExpr _ | .offsetof _ _ => pure .u64
   | .unary .pos sub | .unary .neg sub | .unary .bitnot sub =>
-    let t ← inferExprType env lookupVar lookupFnRet sub true forSizeof
+    let t ← inferExprType env lookupVar lookupFnRet sub true forSizeof isFnSym
     pure (if t == .f64 then .f64 else intPromote t)
   | .unary .lognot _ => pure (if forSizeof then .i32 else .bool)
   | .unary .deref p =>
-    match ← resolveType env (← inferExprType env lookupVar lookupFnRet p true forSizeof) with
+    let pt ← resolveType env (← inferExprType env lookupVar lookupFnRet p true forSizeof isFnSym)
+    match pt with
     | .ptr elem => pure (maybeDecay (← resolveType env elem))
+    | .fnPtr ret ps => pure (.fnPtr ret ps)
     | t => throw s!"cannot dereference {repr t}"
   | .unary .addrOf sub =>
-    pure (.ptr (← inferExprType env lookupVar lookupFnRet sub false forSizeof))
+    match sub with
+    | .var nm =>
+      if isFnSym nm then resolveType env (← lookupVar nm)
+      else pure (.ptr (← inferExprType env lookupVar lookupFnRet sub false forSizeof isFnSym))
+    | _ => pure (.ptr (← inferExprType env lookupVar lookupFnRet sub false forSizeof isFnSym))
   | .binary op a b =>
     match op with
     | .eq | .ne | .lt | .le | .gt | .ge | .logand | .logor =>
       pure (if forSizeof then .i32 else .bool)
-    | .shl | .shr => pure (intPromote (← inferExprType env lookupVar lookupFnRet a true forSizeof))
+    | .shl | .shr =>
+      pure (intPromote (← inferExprType env lookupVar lookupFnRet a true forSizeof isFnSym))
     | .add =>
-      let ta ← resolveType env (← inferExprType env lookupVar lookupFnRet a true forSizeof)
-      let tb ← resolveType env (← inferExprType env lookupVar lookupFnRet b true forSizeof)
+      let ta ← resolveType env (← inferExprType env lookupVar lookupFnRet a true forSizeof isFnSym)
+      let tb ← resolveType env (← inferExprType env lookupVar lookupFnRet b true forSizeof isFnSym)
       match ta, tb with
       | .ptr _, _ => pure ta | _, .ptr _ => pure tb
       | _, _ => usualArithType ta tb
     | .sub =>
-      let ta ← resolveType env (← inferExprType env lookupVar lookupFnRet a true forSizeof)
-      let tb ← resolveType env (← inferExprType env lookupVar lookupFnRet b true forSizeof)
+      let ta ← resolveType env (← inferExprType env lookupVar lookupFnRet a true forSizeof isFnSym)
+      let tb ← resolveType env (← inferExprType env lookupVar lookupFnRet b true forSizeof isFnSym)
       match ta, tb with
       | .ptr _, .ptr _ => pure .i64 | .ptr _, _ => pure ta
       | _, _ => usualArithType ta tb
     | _ =>
-      let ta ← resolveType env (← inferExprType env lookupVar lookupFnRet a true forSizeof)
-      let tb ← resolveType env (← inferExprType env lookupVar lookupFnRet b true forSizeof)
+      let ta ← resolveType env (← inferExprType env lookupVar lookupFnRet a true forSizeof isFnSym)
+      let tb ← resolveType env (← inferExprType env lookupVar lookupFnRet b true forSizeof isFnSym)
       usualArithType ta tb
   | .ternary _ t f =>
-    let tt ← inferExprType env lookupVar lookupFnRet t true forSizeof
-    let ft ← inferExprType env lookupVar lookupFnRet f true forSizeof
+    let tt ← inferExprType env lookupVar lookupFnRet t true forSizeof isFnSym
+    let ft ← inferExprType env lookupVar lookupFnRet f true forSizeof isFnSym
     condResultType env tt ft t f
   | .field b fld =>
-    let tb ← inferExprType env lookupVar lookupFnRet b false forSizeof
+    let tb ← inferExprType env lookupVar lookupFnRet b false forSizeof isFnSym
     fieldRes tb fld
   | .arrow p fld =>
-    match ← resolveType env (← inferExprType env lookupVar lookupFnRet p true forSizeof) with
+    let pt ← resolveType env (← inferExprType env lookupVar lookupFnRet p true forSizeof isFnSym)
+    match pt with
     | .ptr agg => fieldRes agg fld
     | t => throw s!"'->' on non-pointer {repr t}"
   | .index a _ =>
-    match ← resolveType env (← inferExprType env lookupVar lookupFnRet a true forSizeof) with
+    let aty ← resolveType env (← inferExprType env lookupVar lookupFnRet a true forSizeof isFnSym)
+    match aty with
     | .ptr elem | .array elem _ => pure (maybeDecay (← resolveType env elem))
     | t => throw s!"index on non-pointer {repr t}"
   | .call fn _ =>
@@ -375,6 +397,11 @@ partial def inferExprType (env : LayoutEnv) (lookupVar : String → Except Strin
     | "c0_v4f64_storeu" | "c0_v8f64_storeu" => pure .void
     | "c0_prefetch0" | "c0_prefetch1" => pure .void
     | _ => resolveType env (← lookupFnRet fn)
+  | .callInd callee _ =>
+    let ct ← inferExprType env lookupVar lookupFnRet callee true forSizeof isFnSym
+    match ← resolveType env ct with
+    | .fnPtr ret _ => resolveType env ret
+    | t => throw s!"cannot call non-function-pointer value of type {repr t}"
 
 /-- Resolved inline `static const` lookup table metadata and canonical entry values. -/
 structure ResolvedConstTable : Type where
@@ -468,6 +495,41 @@ def resolveConstTable (env : LayoutEnv) (consts : Std.HashMap String Int)
       ""}exceeds limit (total_bits ≤ 64 or len ≤ 16); use c0_rodata_blob!"
   pure { name := td.name, elemTy, elemBits, signed, isBool, vals }
 
+/-- True when a `ConstTableDecl` element type is handled by `ConstStructLower`
+(struct, union, pointer, or function pointer) rather than scalar `resolveConstTable`. -/
+def isConstStructElemTy (env : LayoutEnv) (ty : C0Type) : Except String Bool := do
+  match ← resolveType env ty with
+  | .fnPtr _ _ | .ptr _ | .structRef _ | .unionRef _ | .anonAggregate _ _ => pure true
+  | _ => pure false
+
+/-- Resolve the concrete type of a `ConstStructDecl` (filling in unsized array lengths). -/
+def resolveConstStructTy (env : LayoutEnv) (consts : Std.HashMap String Int)
+    (sd : ConstStructDecl) : Except String C0Type := do
+  let rty ← resolveType env sd.ty
+  match rty with
+  | .array elem none =>
+    let len ← match sd.lenExpr with
+      | some le =>
+        let n ← evalConstIntExpr env consts le
+        if n ≤ 0 then
+          throw s!"constant object '{sd.name}' array length must be positive, got {n}"
+        pure n.toNat
+      | none =>
+        match sd.init with
+        | .brace items =>
+          if items.isEmpty then
+            throw s!"unsized constant array '{sd.name}' cannot have an empty initializer"
+          pure items.length
+        | .strLit s => pure (s.toUTF8.size + 1)
+        | .expr _ =>
+          throw s!"unsized constant array '{sd.name}' requires brace or string initializer"
+    pure (.array elem (some len))
+  | .array elem (some n) =>
+    if n == 0 then
+      throw s!"constant array '{sd.name}' length must be positive"
+    pure (.array elem (some n))
+  | other => pure other
+
 /-- Build a `LayoutEnv` from all `typedef`, `struct`/`union`, and `enum` declarations
 in a `TranslationUnit`, checking top-level `static const` tables and `_Static_assert`s. -/
 def buildLayoutEnv (tu : TranslationUnit) (allowRodata : Bool := false) :
@@ -475,6 +537,7 @@ def buildLayoutEnv (tu : TranslationUnit) (allowRodata : Bool := false) :
   let mut env : LayoutEnv := {}
   let mut constMap : Std.HashMap String Int := {}
   let mut tblMap : Std.HashMap String ResolvedConstTable := {}
+  let mut csTyMap : Std.HashMap String C0Type := {}
   for d in tu.decls do
     match d with
     | .typedef nm ty =>
@@ -489,13 +552,33 @@ def buildLayoutEnv (tu : TranslationUnit) (allowRodata : Bool := false) :
       for (nm, v) in items do
         constMap := constMap.insert nm v
     | .constTable td =>
-      if constMap.contains td.name || tblMap.contains td.name then
+      if constMap.contains td.name || tblMap.contains td.name || csTyMap.contains td.name then
         throw s!"duplicate top-level constant '{td.name}'"
-      let r ← resolveConstTable env constMap td allowRodata
-      tblMap := tblMap.insert td.name r
+      if ← isConstStructElemTy env td.elemTy then
+        let init : ConstInitVal := match td.init with
+          | .exprs es => .brace (es.map fun e => (none, .expr e))
+          | .strLit s => .strLit s
+        let sd : ConstStructDecl := {
+          ty := .array td.elemTy none
+          name := td.name
+          init
+          lenExpr := td.lenExpr
+        }
+        let cty ← resolveConstStructTy env constMap sd
+        csTyMap := csTyMap.insert td.name cty
+      else
+        let r ← resolveConstTable env constMap td allowRodata
+        tblMap := tblMap.insert td.name r
+    | .constStruct sd =>
+      if constMap.contains sd.name || tblMap.contains sd.name || csTyMap.contains sd.name then
+        throw s!"duplicate top-level constant '{sd.name}'"
+      let cty ← resolveConstStructTy env constMap sd
+      csTyMap := csTyMap.insert sd.name cty
     | .staticAssert cond msg =>
       let tblTy? := fun nm =>
-        tblMap.get? nm |>.map fun t => C0Type.array t.elemTy (some t.vals.length)
+        match tblMap.get? nm with
+        | some t => some (C0Type.array t.elemTy (some t.vals.length))
+        | none => csTyMap.get? nm
       let res ← evalConstIntExprWithVars env constMap tblTy? cond
       if res == 0 then
         throw s!"static assertion failed: \"{msg}\""
@@ -516,9 +599,16 @@ def buildConstTables (env : LayoutEnv) (tu : TranslationUnit) (allowRodata : Boo
     | .constTable td =>
       if constMap.contains td.name || seen.contains td.name then
         throw s!"duplicate top-level constant '{td.name}'"
-      let r ← resolveConstTable env constMap td allowRodata
-      seen := seen.insert td.name
-      out := out ++ [r]
+      if ← isConstStructElemTy env td.elemTy then
+        seen := seen.insert td.name
+      else
+        let r ← resolveConstTable env constMap td allowRodata
+        seen := seen.insert td.name
+        out := out ++ [r]
+    | .constStruct sd =>
+      if constMap.contains sd.name || seen.contains sd.name then
+        throw s!"duplicate top-level constant '{sd.name}'"
+      seen := seen.insert sd.name
     | _ => pure ()
   pure out
 
@@ -612,7 +702,7 @@ partial def stmtMutatedLocals (onlyBackEdge inNestedBreakScope : Bool) (s : Stmt
   | .staticAssertStmt _ _ => {}
   | .assign lv _ _ | .incDec lv _ =>
     match lvalMutatedLocal lv with | some x => ({} : Std.HashSet String).insert x | none => {}
-  | .callStmt lhs _ _ =>
+  | .callStmt lhs _ _ | .callIndStmt lhs _ _ =>
     lhs.foldl (fun acc tgt =>
       match tgt with
       | .lval lv => match lvalMutatedLocal lv with | some x => acc.insert x | none => acc
@@ -705,6 +795,7 @@ partial def exprTakesAddrOfLocal (nm : String) : Expr → Bool
   | .ternary c t f =>
     exprTakesAddrOfLocal nm c || exprTakesAddrOfLocal nm t || exprTakesAddrOfLocal nm f
   | .call _ args => args.any (exprTakesAddrOfLocal nm)
+  | .callInd callee args => exprTakesAddrOfLocal nm callee || args.any (exprTakesAddrOfLocal nm)
   | _ => false
 
 private partial def lvalTakesAddrOfLocal (nm : String) : LVal → Bool
@@ -734,6 +825,17 @@ mutual
           | _ => false
         if shadows then inArgs || inLhs
         else inArgs || inLhs || stmtsTakeAddrOfLocal nm rest
+      | .callIndStmt lhs callee args =>
+        let inCallee := exprTakesAddrOfLocal nm callee
+        let inArgs := args.any (exprTakesAddrOfLocal nm)
+        let inLhs := lhs.any fun
+          | .lval lv => lvalTakesAddrOfLocal nm lv
+          | _ => false
+        let shadows := lhs.any fun
+          | .decl _ dnm => dnm == nm
+          | _ => false
+        if shadows then inCallee || inArgs || inLhs
+        else inCallee || inArgs || inLhs || stmtsTakeAddrOfLocal nm rest
       | _ => stmtTakesAddrOfLocal nm s || stmtsTakeAddrOfLocal nm rest
 
   /-- True if single statement `s` takes the address of `nm` (respecting inner shadowing). -/
@@ -746,6 +848,10 @@ mutual
     | .incDec lv _ => lvalTakesAddrOfLocal nm lv
     | .callStmt lhs _ args =>
       args.any (exprTakesAddrOfLocal nm) || lhs.any fun
+        | .lval lv => lvalTakesAddrOfLocal nm lv
+        | _ => false
+    | .callIndStmt lhs callee args =>
+      exprTakesAddrOfLocal nm callee || args.any (exprTakesAddrOfLocal nm) || lhs.any fun
         | .lval lv => lvalTakesAddrOfLocal nm lv
         | _ => false
     | .ifStmt c t e? =>

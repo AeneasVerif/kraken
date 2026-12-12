@@ -79,6 +79,7 @@ private partial def canonExpr (varMap : Std.HashMap String String) : Expr → Ex
   | .arrow e fld => .arrow (canonExpr varMap e) fld
   | .index arr idx => .index (canonExpr varMap arr) (canonExpr varMap idx)
   | .call fn args => .call (canonCallee fn) (args.map (canonExpr varMap))
+  | .callInd fn args => .callInd (canonExpr varMap fn) (args.map (canonExpr varMap))
 
 private partial def canonLVal (varMap : Std.HashMap String String) : LVal → LVal
   | .var nm => .var (varMap.getD nm nm)
@@ -129,6 +130,11 @@ mutual
       let args' := args.map (canonExpr varMap)
       let (lhs', st', vm') := canonCallTargets st varMap lhs
       (.callStmt lhs' (canonCallee fn) args', st', vm')
+    | .callIndStmt lhs fn args =>
+      let fn' := canonExpr varMap fn
+      let args' := args.map (canonExpr varMap)
+      let (lhs', st', vm') := canonCallTargets st varMap lhs
+      (.callIndStmt lhs' fn' args', st', vm')
     | .ifStmt cond thn els =>
       let cond' := canonExpr varMap cond
       let (thn', st1, _) := canonStmt st varMap thn
@@ -230,73 +236,151 @@ def fnDefAlphaEq (a b : FnDef) : Bool :=
 
 /-! ## TU-Private `static` Function Isolation (`isolateTuPrivateStatics`) -/
 
-private partial def renameCallsExpr (renMap : Std.HashMap String String) : Expr → Expr
+private partial def renameCallsExpr (renMap : Std.HashMap String String)
+    (shadowed : Std.HashSet String) : Expr → Expr
   | .intLit v suf isDec => .intLit v suf isDec
   | .floatLit bits => .floatLit bits
   | .boolLit b => .boolLit b
   | .null => .null
   | .var nm => .var nm
-  | .cast ty e => .cast ty (renameCallsExpr renMap e)
+  | .cast ty e => .cast ty (renameCallsExpr renMap shadowed e)
   | .sizeofTy ty => .sizeofTy ty
-  | .sizeofExpr e => .sizeofExpr (renameCallsExpr renMap e)
+  | .sizeofExpr e => .sizeofExpr (renameCallsExpr renMap shadowed e)
   | .offsetof ty fld => .offsetof ty fld
-  | .unary op e => .unary op (renameCallsExpr renMap e)
-  | .binary op lhs rhs => .binary op (renameCallsExpr renMap lhs) (renameCallsExpr renMap rhs)
+  | .unary .addrOf (.var nm) =>
+    if shadowed.contains nm then .unary .addrOf (.var nm)
+    else .unary .addrOf (.var (renMap.getD nm nm))
+  | .unary op e => .unary op (renameCallsExpr renMap shadowed e)
+  | .binary op lhs rhs =>
+    .binary op (renameCallsExpr renMap shadowed lhs) (renameCallsExpr renMap shadowed rhs)
   | .ternary c t e =>
-    .ternary (renameCallsExpr renMap c) (renameCallsExpr renMap t) (renameCallsExpr renMap e)
-  | .field e fld => .field (renameCallsExpr renMap e) fld
-  | .arrow e fld => .arrow (renameCallsExpr renMap e) fld
-  | .index arr idx => .index (renameCallsExpr renMap arr) (renameCallsExpr renMap idx)
-  | .call fn args => .call (renMap.getD fn fn) (args.map (renameCallsExpr renMap))
+    .ternary (renameCallsExpr renMap shadowed c) (renameCallsExpr renMap shadowed t)
+      (renameCallsExpr renMap shadowed e)
+  | .field e fld => .field (renameCallsExpr renMap shadowed e) fld
+  | .arrow e fld => .arrow (renameCallsExpr renMap shadowed e) fld
+  | .index arr idx =>
+    .index (renameCallsExpr renMap shadowed arr) (renameCallsExpr renMap shadowed idx)
+  | .call fn args => .call (renMap.getD fn fn) (args.map (renameCallsExpr renMap shadowed))
+  | .callInd fn args =>
+    .callInd (renameCallsExpr renMap shadowed fn) (args.map (renameCallsExpr renMap shadowed))
 
-private partial def renameCallsLVal (renMap : Std.HashMap String String) : LVal → LVal
+private partial def renameCallsLVal (renMap : Std.HashMap String String)
+    (shadowed : Std.HashSet String) : LVal → LVal
   | .var nm => .var nm
-  | .deref ptr => .deref (renameCallsExpr renMap ptr)
-  | .arrow ptr fld => .arrow (renameCallsExpr renMap ptr) fld
-  | .index arr idx => .index (renameCallsExpr renMap arr) (renameCallsExpr renMap idx)
-  | .dot base fld => .dot (renameCallsLVal renMap base) fld
+  | .deref ptr => .deref (renameCallsExpr renMap shadowed ptr)
+  | .arrow ptr fld => .arrow (renameCallsExpr renMap shadowed ptr) fld
+  | .index arr idx =>
+    .index (renameCallsExpr renMap shadowed arr) (renameCallsExpr renMap shadowed idx)
+  | .dot base fld => .dot (renameCallsLVal renMap shadowed base) fld
 
-private def renameCallsInitVal (renMap : Std.HashMap String String) : InitVal → InitVal
-  | .expr e => .expr (renameCallsExpr renMap e)
+private def renameCallsInitVal (renMap : Std.HashMap String String)
+    (shadowed : Std.HashSet String) : InitVal → InitVal
+  | .expr e => .expr (renameCallsExpr renMap shadowed e)
   | .zeroInit => .zeroInit
 
-private def renameCallsTarget (renMap : Std.HashMap String String) : CallTarget → CallTarget
-  | .decl ty nm => .decl ty nm
-  | .lval lv => .lval (renameCallsLVal renMap lv)
-  | .discard => .discard
+private def renameCallsTargets (renMap : Std.HashMap String String)
+    (shadowed : Std.HashSet String) (lhs : List CallTarget) :
+    List CallTarget × Std.HashSet String := Id.run do
+  let mut sh := shadowed
+  let mut out : Array CallTarget := #[]
+  for t in lhs do
+    match t with
+    | .decl ty nm =>
+      sh := sh.insert nm
+      out := out.push (.decl ty nm)
+    | .lval lv => out := out.push (.lval (renameCallsLVal renMap sh lv))
+    | .discard => out := out.push .discard
+  (out.toList, sh)
 
-private partial def renameCallsStmt (renMap : Std.HashMap String String) : Stmt → Stmt
-  | .empty => .empty
-  | .block stmts => .block (stmts.map (renameCallsStmt renMap))
-  | .decl ty nm init => .decl ty nm (renameCallsInitVal renMap init)
-  | .assign lhs op rhs =>
-    .assign (renameCallsLVal renMap lhs) op (renameCallsExpr renMap rhs)
-  | .incDec lhs isInc => .incDec (renameCallsLVal renMap lhs) isInc
-  | .callStmt lhs fn args =>
-    .callStmt (lhs.map (renameCallsTarget renMap)) (renMap.getD fn fn)
-      (args.map (renameCallsExpr renMap))
-  | .ifStmt cond thn els =>
-    .ifStmt (renameCallsExpr renMap cond) (renameCallsStmt renMap thn)
-      (els.map (renameCallsStmt renMap))
-  | .whileStmt cond body =>
-    .whileStmt (renameCallsExpr renMap cond) (renameCallsStmt renMap body)
-  | .doWhileStmt body cond =>
-    .doWhileStmt (renameCallsStmt renMap body) (renameCallsExpr renMap cond)
-  | .forStmt init cond step body =>
-    .forStmt (init.map (renameCallsStmt renMap)) (cond.map (renameCallsExpr renMap))
-      (step.map (renameCallsStmt renMap)) (renameCallsStmt renMap body)
-  | .switchStmt scrut arms =>
-    .switchStmt (renameCallsExpr renMap scrut)
-      (arms.map fun arm => { arm with body := arm.body.map (renameCallsStmt renMap) })
-  | .breakStmt => .breakStmt
-  | .continueStmt => .continueStmt
-  | .retStmt vals => .retStmt (vals.map (renameCallsExpr renMap))
-  | .gotoStmt lbl => .gotoStmt lbl
-  | .labelStmt lbl inner => .labelStmt lbl (renameCallsStmt renMap inner)
-  | .assumeStmt cond => .assumeStmt (renameCallsExpr renMap cond)
-  | .checkStmt cond line => .checkStmt (renameCallsExpr renMap cond) line
-  | .assertStmt cond line => .assertStmt (renameCallsExpr renMap cond) line
-  | .staticAssertStmt cond msg => .staticAssertStmt (renameCallsExpr renMap cond) msg
+mutual
+  private partial def renameCallsStmt (renMap : Std.HashMap String String)
+      (shadowed : Std.HashSet String) : Stmt → Stmt × Std.HashSet String
+    | .empty => (.empty, shadowed)
+    | .block stmts =>
+      let (stmts', _) := renameCallsStmts renMap shadowed stmts
+      (.block stmts', shadowed)
+    | .decl ty nm init =>
+      (.decl ty nm (renameCallsInitVal renMap shadowed init), shadowed.insert nm)
+    | .assign lhs op rhs =>
+      (.assign (renameCallsLVal renMap shadowed lhs) op (renameCallsExpr renMap shadowed rhs),
+        shadowed)
+    | .incDec lhs isInc => (.incDec (renameCallsLVal renMap shadowed lhs) isInc, shadowed)
+    | .callStmt lhs fn args =>
+      let args' := args.map (renameCallsExpr renMap shadowed)
+      let (lhs', sh') := renameCallsTargets renMap shadowed lhs
+      (.callStmt lhs' (renMap.getD fn fn) args', sh')
+    | .callIndStmt lhs fn args =>
+      let fn' := renameCallsExpr renMap shadowed fn
+      let args' := args.map (renameCallsExpr renMap shadowed)
+      let (lhs', sh') := renameCallsTargets renMap shadowed lhs
+      (.callIndStmt lhs' fn' args', sh')
+    | .ifStmt cond thn els =>
+      let cond' := renameCallsExpr renMap shadowed cond
+      let (thn', _) := renameCallsStmt renMap shadowed thn
+      let els' := els.map fun e => (renameCallsStmt renMap shadowed e).1
+      (.ifStmt cond' thn' els', shadowed)
+    | .whileStmt cond body =>
+      (.whileStmt (renameCallsExpr renMap shadowed cond)
+        (renameCallsStmt renMap shadowed body).1, shadowed)
+    | .doWhileStmt body cond =>
+      (.doWhileStmt (renameCallsStmt renMap shadowed body).1
+        (renameCallsExpr renMap shadowed cond), shadowed)
+    | .forStmt init cond step body =>
+      let (init', sh1) := match init with
+        | some (.block ss) =>
+          let (ss', sh1) := renameCallsStmts renMap shadowed ss
+          (some (Stmt.block ss'), sh1)
+        | some i =>
+          let (i', sh1) := renameCallsStmt renMap shadowed i
+          (some i', sh1)
+        | none => (none, shadowed)
+      let cond' := cond.map (renameCallsExpr renMap sh1)
+      let (step', sh2) := match step with
+        | some sp =>
+          let (sp', sh2) := renameCallsStmt renMap sh1 sp
+          (some sp', sh2)
+        | none => (none, sh1)
+      let (body', _) := renameCallsStmt renMap sh2 body
+      (.forStmt init' cond' step' body', shadowed)
+    | .switchStmt scrut arms =>
+      let scrut' := renameCallsExpr renMap shadowed scrut
+      let arms' := arms.map fun arm =>
+        { arm with body := (renameCallsStmts renMap shadowed arm.body).1 }
+      (.switchStmt scrut' arms', shadowed)
+    | .breakStmt => (.breakStmt, shadowed)
+    | .continueStmt => (.continueStmt, shadowed)
+    | .retStmt vals => (.retStmt (vals.map (renameCallsExpr renMap shadowed)), shadowed)
+    | .gotoStmt lbl => (.gotoStmt lbl, shadowed)
+    | .labelStmt lbl inner =>
+      let (inner', sh') := renameCallsStmt renMap shadowed inner
+      (.labelStmt lbl inner', sh')
+    | .assumeStmt cond => (.assumeStmt (renameCallsExpr renMap shadowed cond), shadowed)
+    | .checkStmt cond line => (.checkStmt (renameCallsExpr renMap shadowed cond) line, shadowed)
+    | .assertStmt cond line => (.assertStmt (renameCallsExpr renMap shadowed cond) line, shadowed)
+    | .staticAssertStmt cond msg =>
+      (.staticAssertStmt (renameCallsExpr renMap shadowed cond) msg, shadowed)
+
+  private partial def renameCallsStmts (renMap : Std.HashMap String String)
+      (shadowed : Std.HashSet String) (stmts : List Stmt) : List Stmt × Std.HashSet String :=
+    Id.run do
+      let mut sh := shadowed
+      let mut out : Array Stmt := #[]
+      for s in stmts do
+        let (s', sh') := renameCallsStmt renMap sh s
+        sh := sh'
+        out := out.push s'
+      (out.toList, sh)
+end
+
+private partial def renameCallsConstInitVal (renMap : Std.HashMap String String) :
+    ConstInitVal → ConstInitVal
+  | .expr e =>
+    match e with
+    | .var nm => .expr (.var (renMap.getD nm nm))
+    | _ => .expr (renameCallsExpr renMap {} e)
+  | .strLit s => .strLit s
+  | .brace items =>
+    .brace (items.map fun (f?, v) => (f?, renameCallsConstInitVal renMap v))
 
 /-- Prefix every TU-private `static` function in `tu` with `__tu{tuIdx}__`, rewriting its
 definitions, forward prototypes, call sites, `call_table` targets, and `FnInlineAttrs` keys so
@@ -321,13 +405,16 @@ def isolateTuPrivateStatics (tuIdx : Nat) (tu : TranslationUnit) (attrs : FnInli
     match d with
     | .fnDef fd =>
       let name' := renMap.getD fd.name fd.name
-      let body' := fd.body.map (renameCallsStmt renMap)
+      let sh0 := fd.params.foldl (fun acc (_, nm) => acc.insert nm) ({} : Std.HashSet String)
+      let (body', _) := renameCallsStmts renMap sh0 fd.body
       .fnDef { fd with name := name', body := body' }
     | .fnDecl sig =>
       if let some nm' := renMap.get? sig.name then
         .fnDecl { sig with name := nm' }
       else
         .fnDecl sig
+    | .constStruct cs =>
+      .constStruct { cs with init := renameCallsConstInitVal renMap cs.init }
     | other => other
   let isGlobalDispatchTbl (nm : String) : Bool :=
     (nm.startsWith "__cpp0_fntbl_" && !nm.startsWith s!"__cpp0_fntbl_tu{tuIdx}_") ||
@@ -362,6 +449,8 @@ private partial def renameVarsExpr (renMap : Std.HashMap String String)
   | .index arr idx =>
     .index (renameVarsExpr renMap shadowed arr) (renameVarsExpr renMap shadowed idx)
   | .call fn args => .call fn (args.map (renameVarsExpr renMap shadowed))
+  | .callInd fn args =>
+    .callInd (renameVarsExpr renMap shadowed fn) (args.map (renameVarsExpr renMap shadowed))
 
 private partial def renameVarsLVal (renMap : Std.HashMap String String)
     (shadowed : Std.HashSet String) : LVal → LVal
@@ -404,6 +493,21 @@ mutual
           | .discard => out := out.push .discard
         (out.toList, sh)
       (.callStmt lhs' fn args', sh')
+    | .callIndStmt lhs fn args =>
+      let fn' := renameVarsExpr renMap shadowed fn
+      let args' := args.map (renameVarsExpr renMap shadowed)
+      let (lhs', sh') := Id.run do
+        let mut sh := shadowed
+        let mut out : Array CallTarget := #[]
+        for t in lhs do
+          match t with
+          | .decl ty nm =>
+            sh := sh.insert nm
+            out := out.push (.decl ty nm)
+          | .lval lv => out := out.push (.lval (renameVarsLVal renMap sh lv))
+          | .discard => out := out.push .discard
+        (out.toList, sh)
+      (.callIndStmt lhs' fn' args', sh')
     | .ifStmt cond thn els =>
       let cond' := renameVarsExpr renMap shadowed cond
       let (thn', _) := renameVarsStmt renMap shadowed thn
@@ -980,6 +1084,8 @@ private def fnSigCompat (a b : FnSig) : Bool :=
 
 private partial def collectCallsExpr (acc : Array String) : Expr → Array String
   | .call fn args => args.foldl collectCallsExpr (acc.push fn)
+  | .callInd fn args => args.foldl collectCallsExpr (collectCallsExpr acc fn)
+  | .unary .addrOf (.var nm) => acc.push nm
   | .cast _ e | .sizeofExpr e | .unary _ e | .field e _ | .arrow e _ => collectCallsExpr acc e
   | .binary _ l r | .index l r => collectCallsExpr (collectCallsExpr acc l) r
   | .ternary c t e => collectCallsExpr (collectCallsExpr (collectCallsExpr acc c) t) e
@@ -999,6 +1105,9 @@ private partial def collectCallsStmt (acc : Array String) : Stmt → Array Strin
   | .callStmt lhs fn args =>
     let a1 := lhs.foldl (fun a t => match t with | .lval lv => collectCallsLVal a lv | _ => a) acc
     args.foldl collectCallsExpr (a1.push fn)
+  | .callIndStmt lhs fn args =>
+    let a1 := lhs.foldl (fun a t => match t with | .lval lv => collectCallsLVal a lv | _ => a) acc
+    args.foldl collectCallsExpr (collectCallsExpr a1 fn)
   | .ifStmt c t e? =>
     let a1 := collectCallsStmt (collectCallsExpr acc c) t
     match e? with | some e => collectCallsStmt a1 e | none => a1
@@ -1101,6 +1210,7 @@ def mergeC0TranslationUnits (tus : List TranslationUnit)
   let mut seenTypedefs : Std.HashMap String C0Type := {}
   let mut seenEnums : Std.HashMap String Int := {}
   let mut seenTables : Std.HashMap String ConstTableDecl := {}
+  let mut seenConstStructs : Std.HashMap String ConstStructDecl := {}
   let mut seenExterns : Std.HashMap String FnSig := {}
   let mut seenDefs : Std.HashSet String := {}
   let mut seenAsserts : List (Expr × String) := []
@@ -1142,6 +1252,13 @@ def mergeC0TranslationUnits (tus : List TranslationUnit)
         else
           seenTables := seenTables.insert td.name td
           typeDecls := typeDecls.push (.constTable td)
+      | .constStruct cs =>
+        if let some prev := seenConstStructs.get? cs.name then
+          if prev != cs then
+            throw s!"conflicting const struct '{cs.name}' across translation units"
+        else
+          seenConstStructs := seenConstStructs.insert cs.name cs
+          typeDecls := typeDecls.push (.constStruct cs)
       | .fnDecl sig =>
         if let some (fd, _) := definedFns.get? sig.name then
           if !fnSigMatchesDef sig fd then

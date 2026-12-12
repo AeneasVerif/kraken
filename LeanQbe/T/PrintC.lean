@@ -727,6 +727,12 @@ def ppAssignCallTable (tbl : CallTable) (as bs : List Ty) (outs : Tup SV bs)
   PrintCKit.ppAssignCallTableWith false noteTy noteRet (fun p => freshScratch p) ppTy ppRetTy
     tbl as bs outs idxExpr args symMap
 
+/-- Render a native-ABI C99 `callInd` indirect dispatch over a 64-bit function pointer. -/
+def ppAssignCallInd (as bs : List Ty) (outs : Tup SV bs) (fnExpr : String)
+    (args : List String) : EmitM String :=
+  PrintCKit.ppAssignCallIndWith false noteTy noteRet (fun p => freshScratch p) ppTy ppRetTy
+    as bs outs fnExpr args
+
 /-- Render a C99 return statement from a tuple of result arguments. -/
 def ppRetStmt (rs : List Ty) (vs : Tup (Arg SV) rs) : EmitM String :=
   PrintCKit.ppRetStmtWith false noteTy noteRet (fun p => freshScratch p) ppVal ppRetTy
@@ -824,11 +830,15 @@ def cEmitCfg : PrintCKit.EmitCfg where
   noteUsed := true
   declVar := declCVar
   ppOpCode := fun code outs args => ppOpCode code outs args
-  roAddrExpr? := some fun symMap sym => s!"(uint64_t)(uintptr_t)({symMap sym})"
+  roAddrExpr? := some fun symMap sym => s!"(uint64_t)(uintptr_t)(&({symMap sym}))"
+  emitFnAddr := fun symMap out sym =>
+    pure ("  TQBE_C_DIAG_PUSH\n  TQBE_C_IGNORE_FNCAST\n" ++
+      s!"  {out} = tqbe_fnptr_to_u64((void (*)(void))(&{symMap sym}));\n  TQBE_C_DIAG_POP\n")
   emitLoad := emitLoad
   emitStore := emitStore
   ppAssignCall := ppAssignCall
   ppAssignCallTable := ppAssignCallTable
+  ppAssignCallInd := ppAssignCallInd
   stackallocUb := "  TQBE_C_UB(\"invalid stackalloc\");\n"
   stackallocHeader := fun size align buf pVar =>
     let sz := max 1 size
@@ -912,37 +922,15 @@ def ppTHeader (M : Module) : Except String String :=
   ppTHeaderPrefixed "" "" M
 
 /-- Format a single byte as a C99 unsigned hex literal (`0x00U`). -/
-def ppHexByte (b : UInt8) : String :=
-  let digits := "0123456789ABCDEF".toList
-  let hi := digits.getD (b.toNat / 16) '0'
-  let lo := digits.getD (b.toNat % 16) '0'
-  s!"0x{hi}{lo}U"
+def ppHexByte (b : UInt8) : String := PrintCKit.ppHexByte b
 
 /-- Chunk a byte list into rows of at most 16 bytes for clean C99 array emission. -/
-def chunkBytes16 : List UInt8 → List (List UInt8)
-  | [] => []
-  | x :: tl =>
-    let xs := x :: tl
-    let row := xs.take 16
-    let rest := xs.drop 16
-    row :: chunkBytes16 rest
-termination_by xs => xs.length
-decreasing_by
-  simp [List.length_drop]
-  omega
+def chunkBytes16 : List UInt8 → List (List UInt8) := PrintCKit.chunkBytes16
 
-/-- Render a `RodataDef` as a C99 `const uint8_t` array (using `TQBE_C_ALIGNAS` when `align > 1`
-and `max 1 N` length to avoid C99 `-Wpedantic` zero-length array warnings). -/
+/-- Render a `RodataDef` as a C99 `const uint8_t` array (when `!d.hasRelocs`) or a layout-exact
+relocatable `const struct` (when `d.hasRelocs`, `.data.rel.ro` vtables). -/
 def ppRodataDef (symMap : SymMap) (d : RodataDef) : String :=
-  let bs := d.evalBytes
-  let bytesToEmit := if bs.isEmpty then [0] else bs
-  let n := bytesToEmit.length
-  let linkage := if d.isGlobal then "" else "static TQBE_C_UNUSED "
-  let alignAttr := if d.align > 1 then s!"TQBE_C_ALIGNAS({d.align}) " else ""
-  let rows := chunkBytes16 bytesToEmit
-  let body := String.intercalate ",\n  "
-    (rows.map fun row => String.intercalate ", " (row.map ppHexByte))
-  s!"{linkage}{alignAttr}const uint8_t {symMap d.name}[{n}] = " ++ "{\n  " ++ body ++ "\n};\n"
+  PrintCKit.ppRodataDefWith false symMap d
 
 /-- Render a `LeanQbe.T.Module` wrapping-safe C99 TU with optional `fnPfx` / `extPfx`. -/
 def ppTModulePrefixed (fnPfx : String) (extPfx : String := "") (M : Module) :
@@ -958,8 +946,9 @@ def ppTModulePrefixed (fnPfx : String) (extPfx : String := "") (M : Module) :
   let allTys := rendered.foldl (fun acc (_, ts, _) => acc ++ ts) exTys
   let allRets := rendered.foldl (fun acc (_, _, rs) => acc ++ rs) exRets
   let tyDecls := emitTypeDecls false allTys allRets
-  let roDecls := if M.rodata.isEmpty then ""
-    else String.intercalate "\n" (M.rodata.map (ppRodataDef symMap)) ++ "\n"
+  let orderedRo := PrintCKit.orderRodataForEmit M.rodata
+  let roDecls := if orderedRo.isEmpty then ""
+    else String.intercalate "\n" (orderedRo.map (ppRodataDef symMap)) ++ "\n"
   let extDecls := String.join (M.externs.map (ppExternDecl symMap))
   let fnDecls := String.join (M.fns.map (ppFnDecl symMap))
   pure (PrintCKit.assembleTU "#include \"tqbe_rt.h\"\n\n" tyDecls roDecls extDecls fnDecls defs)

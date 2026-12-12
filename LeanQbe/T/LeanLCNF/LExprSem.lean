@@ -145,7 +145,7 @@ and memory `m` (same contract shape as `T.wp`). -/
         ∃ (P : Post bs) (E : XPost), Γ f as bs xs m P E ∧
           (∀ r m', P r m' → LExpr.wp Γ Q X k (ρ.bind binders bs r) J m') ∧
           (∀ g cs ys m', E g cs ys m' → X g cs ys m')
-  | .roAddr _ _ _, _, _, _ => False
+  | .roAddr _ _ _, _, _, _ | .fnAddr _ _ _, _, _, _ | .callInd _ _ _ _ _ _, _, _, _ => False
   | .stackalloc size align ptr doneLbl outs body k, ρ, J, m =>
     ptr.ty = i64 ∧
     StackAllocOk size align ∧
@@ -495,7 +495,9 @@ private theorem lExprToTFlat_sound_gen (Γ : Env) {rs : List Ty} :
         exact lExprToTFlat_sound_gen Γ k Q X (c.pushVars bs) tk hk
           (ρ.bind bs op.rs r) J (pushTup r vs) ls
           (VOk.pushVars bs op.rs r c ρ vs hbs hv) (hj.pushVars bs) m hr
-  | .roAddr _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hsrc => False.elim hsrc
+  | .roAddr _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hsrc
+  | .fnAddr _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hsrc
+  | .callInd _ _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hsrc => False.elim hsrc
   | .load t a b k, Q, X, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
     dsimp only [lExprToTFlat] at hflat
     cases ha : toFlatArg c i64 a with
@@ -825,6 +827,7 @@ environment `ρ`, label environment `J`, and mutable memory `m` (matching `T.wpR
   | .roAddr sym b k, ρ, J, m =>
     b.ty = i64 ∧ ∃ p, ro.addr sym = some p ∧
       LExpr.wpRo ro Γ Q X k (ρ.set b.id i64 p) J m
+  | .fnAddr _ _ _, _, _, _ | .callInd _ _ _ _ _ _, _, _, _ => False
   | .load t a b k, ρ, J, m =>
     b.ty = t ∧ ∃ p, LArg.eval ρ i64 a = some p ∧
       ∃ v, loadVal (roLoadMem ro.mem m) t p = some v ∧
@@ -927,6 +930,8 @@ private theorem lExprToTFlat_soundRo_gen (ro : RoState) (Γ : Env) {rs : List Ty
       refine ⟨p, haddr, ?_⟩
       exact lExprToTFlat_soundRo_gen ro Γ k Q X (c.pushVar b) tk hk
         (ρ.set b.id i64 p) J (⟨i64, p⟩ :: vs) ls (hv.pushVar b hbt p) (hj.pushVar b) m hwp
+  | .fnAddr _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hsrc
+  | .callInd _ _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hsrc => False.elim hsrc
   | .load t a b k, Q, X, c, tf, hflat, ρ, J, vs, ls, hv, hj, m, hsrc => by
     dsimp only [lExprToTFlat] at hflat
     cases ha : toFlatArg c i64 a with

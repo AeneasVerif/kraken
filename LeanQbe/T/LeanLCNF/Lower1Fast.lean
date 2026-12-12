@@ -246,6 +246,14 @@ def lExprToTFlatFast (c : LFlatCtxFast) (rs : List Ty) : LExpr → Except String
     if binder.ty == i64 then
       pure (.roAddr sym (← lExprToTFlatFast (c.pushVar binder) rs k))
     else throw s!"lExprToTFlat: roAddr binder {binder.id} must have type i64"
+  | .fnAddr sym binder k => do
+    if binder.ty == i64 then
+      pure (.fnAddr sym (← lExprToTFlatFast (c.pushVar binder) rs k))
+    else throw s!"lExprToTFlat: fnAddr binder {binder.id} must have type i64"
+  | .callInd as bs fp args binders k => do
+    let ffp ← toFlatArgFast c i64 fp
+    let fargs ← toFlatArgsFast c as args
+    pure (.callInd ffp bs fargs (← lExprToTFlatFast (c.pushVars binders) rs k))
   | .load t addr binder k => do
     pure (.load t (← toFlatArgFast c i64 addr) (← lExprToTFlatFast (c.pushVar binder) rs k))
   | .store t val addr k => do
@@ -1053,6 +1061,11 @@ theorem lExprToTFlatFast_eq :
     rw [toFlatArgsFast_eq h, lExprToTFlatFast_eq (h.pushVars binders) rs k]
   | fc, c, h, rs, .roAddr sym binder k => by
     dsimp only [lExprToTFlatFast, lExprToTFlat]; rw [lExprToTFlatFast_eq (h.pushVar binder) rs k]
+  | fc, c, h, rs, .fnAddr sym binder k => by
+    dsimp only [lExprToTFlatFast, lExprToTFlat]; rw [lExprToTFlatFast_eq (h.pushVar binder) rs k]
+  | fc, c, h, rs, .callInd as bs fp args binders k => by
+    dsimp only [lExprToTFlatFast, lExprToTFlat]
+    rw [toFlatArgFast_eq h, toFlatArgsFast_eq h, lExprToTFlatFast_eq (h.pushVars binders) rs k]
   | fc, c, h, rs, .load t addr binder k => by
     dsimp only [lExprToTFlatFast, lExprToTFlat]
     rw [toFlatArgFast_eq h, lExprToTFlatFast_eq (h.pushVar binder) rs k]

@@ -828,6 +828,7 @@ def MonoState.toConstEvalScope (st : MonoState) (curNs : List String)
       |>.orElse fun () => if !g && p.length == 1 then tryCanonAgg p.head! else none
   {
     layoutEnv := st.constEnv.layoutEnv
+    realFnPtr := st.constEnv.realFnPtr
     resolveAlias := fun qt => resolveTypeInMono st curNs usings qt
     lookupEnumBase := fun p => lookupEnumBaseScoped? st curNs usings p false
     resolveAggRef? := fun p => resolveAggAt none p false

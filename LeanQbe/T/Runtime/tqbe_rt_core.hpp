@@ -16,7 +16,35 @@
 #include <utility>
 #include <vector>
 
+#if defined(__GNUC__) || defined(__clang__)
+#define TQBE_CPP_PACKED __attribute__((packed))
+#define TQBE_CPP_DIAG_PUSH _Pragma("GCC diagnostic push")
+#define TQBE_CPP_DIAG_POP _Pragma("GCC diagnostic pop")
+#if defined(__clang__)
+#if __has_warning("-Wcast-function-type")
+#define TQBE_CPP_IGNORE_FNCAST _Pragma("clang diagnostic ignored \"-Wcast-function-type\"")
+#else
+#define TQBE_CPP_IGNORE_FNCAST
+#endif
+#elif defined(__GNUC__) && (__GNUC__ >= 8)
+#define TQBE_CPP_IGNORE_FNCAST _Pragma("GCC diagnostic ignored \"-Wcast-function-type\"")
+#else
+#define TQBE_CPP_IGNORE_FNCAST
+#endif
+#else
+#define TQBE_CPP_PACKED
+#define TQBE_CPP_DIAG_PUSH
+#define TQBE_CPP_DIAG_POP
+#define TQBE_CPP_IGNORE_FNCAST
+#endif
+
 namespace tqbe {
+
+inline uint64_t fnptr_to_u64(void (*fn)(void)) {
+  uint64_t u = 0ULL;
+  std::memcpy(&u, &fn, sizeof(u) < sizeof(fn) ? sizeof(u) : sizeof(fn));
+  return u;
+}
 
 static_assert(std::endian::native == std::endian::little,
               "tqbe_rt.hpp assumes little-endian host");
@@ -819,6 +847,8 @@ class Mem {
     }
   }
 
+  void map_rodata(uint64_t, const void*, size_t) {}
+
   void map_byte(uint64_t addr, uint8_t v = 0) {
     *reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(addr)) = v;
   }
@@ -915,6 +945,14 @@ class Mem {
     }
   }
 
+  void map_rodata(uint64_t base, const void* src, size_t len) {
+    if (len == 0) return;
+    for (const auto& r : ro_ranges_) {
+      if (r.base == base) return;
+    }
+    ro_ranges_.push_back({base, static_cast<const uint8_t*>(src), len});
+  }
+
   void map_byte(uint64_t addr, uint8_t v = 0) {
     Page& p = pages_[addr >> PAGE_SHIFT];
     uint64_t off = addr & PAGE_MASK;
@@ -924,12 +962,18 @@ class Mem {
 
   uint8_t read_byte(uint64_t addr) const {
     auto it = pages_.find(addr >> PAGE_SHIFT);
-    if (it == pages_.end()) TQBE_UB("load from unmapped page");
-    uint64_t off = addr & PAGE_MASK;
-    if (((it->second.valid[off >> 6] >> (off & 63ULL)) & 1ULL) == 0ULL) {
-      TQBE_UB("load from unmapped byte");
+    if (it != pages_.end()) {
+      uint64_t off = addr & PAGE_MASK;
+      if (((it->second.valid[off >> 6] >> (off & 63ULL)) & 1ULL) != 0ULL) {
+        return it->second.bytes[off];
+      }
     }
-    return it->second.bytes[off];
+    for (const auto& r : ro_ranges_) {
+      if (addr >= r.base && (addr - r.base) < r.len) {
+        return r.ptr[addr - r.base];
+      }
+    }
+    TQBE_UB("load from unmapped byte");
   }
 
   void write_byte(uint64_t addr, uint8_t v) {
@@ -944,9 +988,18 @@ class Mem {
 
   bool is_mapped(uint64_t addr) const {
     auto it = pages_.find(addr >> PAGE_SHIFT);
-    if (it == pages_.end()) return false;
-    uint64_t off = addr & PAGE_MASK;
-    return ((it->second.valid[off >> 6] >> (off & 63ULL)) & 1ULL) != 0ULL;
+    if (it != pages_.end()) {
+      uint64_t off = addr & PAGE_MASK;
+      if (((it->second.valid[off >> 6] >> (off & 63ULL)) & 1ULL) != 0ULL) {
+        return true;
+      }
+    }
+    for (const auto& r : ro_ranges_) {
+      if (addr >= r.base && (addr - r.base) < r.len) {
+        return true;
+      }
+    }
+    return false;
   }
 
   template <typename T>
@@ -960,7 +1013,13 @@ class Mem {
   }
 
  private:
+  struct RoRange {
+    uint64_t base;
+    const uint8_t* ptr;
+    size_t len;
+  };
   std::unordered_map<uint64_t, Page> pages_;
+  std::vector<RoRange> ro_ranges_;
 };
 
 template <typename T>

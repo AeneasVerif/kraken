@@ -555,21 +555,22 @@ def evalConstexprFull (sym : SymbolTable) (ceFns : ConstexprFnTable)
 /-- Pre-Mangle constant folding for top-level/class `constexpr` initializers, `enum` items, and
 top-level `static_assert`s that invoke `constexpr` helper functions. -/
 private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List String)
-    (knownConsts : Std.HashMap String ConstInt) (decls : List CppDecl) :
+    (knownConsts : Std.HashMap String ConstInt) (decls : List CppDecl)
+    (realFnPtr : Bool := false) :
     List CppDecl × Std.HashMap String ConstInt := Id.run do
-  let dummySym : SymbolTable := {}
+  let dummySym : SymbolTable := { realFnPtr }
   let mut consts := knownConsts
   let mut out : List CppDecl := []
   for d in decls do
     match d with
     | .namespaceDecl p inner =>
-      let (inner', c') := foldPreMangleDecls ceFns (curNs ++ p) consts inner
+      let (inner', c') := foldPreMangleDecls ceFns (curNs ++ p) consts inner realFnPtr
       -- Keep qualified symbols from `inner` without leaking inner unqualified names outward
       consts := c'.toList.foldl (fun m (k, v) =>
         if k.contains ':' then m.insert k v else m) consts
       out := out ++ [.namespaceDecl p inner']
     | .externCDecl inner =>
-      let (inner', c') := foldPreMangleDecls ceFns curNs consts inner
+      let (inner', c') := foldPreMangleDecls ceFns curNs consts inner realFnPtr
       consts := c'
       out := out ++ [.externCDecl inner']
     | .constexprDecl cd =>
@@ -650,12 +651,12 @@ private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List 
 1. Nested class/enum/alias flattening (`C::Sub`),
 2. Single public inheritance & inheriting constructors (`using Base::Base;`),
 3. Early `constexpr` function folding in constant declarations & enumerators. -/
-def preprocessCxx17PostMono (unit1 : CppUnit) :
+def preprocessCxx17PostMono (unit1 : CppUnit) (realFnPtr : Bool := false) :
     Except String (CppUnit × ConstexprFnTable) := do
   let u2 := flattenNestedClassTypes unit1
   let u3 ← expandSingleInheritance u2
   let ceFns := collectConstexprFns u3
-  let (decls4, _) := foldPreMangleDecls ceFns [] {} u3.decls
+  let (decls4, _) := foldPreMangleDecls ceFns [] {} u3.decls realFnPtr
   pure ({ decls := decls4 }, ceFns)
 
 /-- Pre-Mangle C++17 desugaring pipeline:
@@ -663,11 +664,12 @@ def preprocessCxx17PostMono (unit1 : CppUnit) :
 2. Nested class/enum/alias flattening (`C::Sub`),
 3. Single public inheritance & inheriting constructors (`using Base::Base;`),
 4. Early `constexpr` function folding in constant declarations & enumerators. -/
-def preprocessCxx17 (src : String) (tuIdx : Nat := 0) (unit0 : CppUnit) :
+def preprocessCxx17 (src : String) (tuIdx : Nat := 0) (unit0 : CppUnit)
+    (realFnPtr : Bool := false) :
     Except String (CppUnit × ConstexprFnTable) := do
   let anonName := mkAnonNsName src tuIdx
   let u1 := desugarAnonNamespaces anonName unit0
-  preprocessCxx17PostMono u1
+  preprocessCxx17PostMono u1 realFnPtr
 
 /-! ## 5. Post-Mangle `if constexpr` Dead-Branch Pruning & `static_assert` Checking -/
 

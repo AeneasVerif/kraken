@@ -515,6 +515,23 @@ def lookupSummaryForCall? (sym : SymbolTable) (effs : FnEscapeEffects) (fn : Lis
           | some s => some (mergeSummary acc s)
           | none => none) {}).map fun s => shiftSummaryParams s 1
     else none
+  else if let some indTag := parseIndCallCallee? stem then
+    let tuPfx := "fnref_tu"
+    if indTag.startsWith tuPfx then
+      let rest := (indTag.drop tuPfx.length).toString
+      let thPfx := s!"__cpp0_fnref_th_tu{rest}_"
+      let thNames := dedupStr (sym.fnByMangled.toList.filterMap fun (nm, _) =>
+        if nm.startsWith thPfx then
+          let suf := (nm.drop thPfx.length).toString
+          if !suf.isEmpty && suf.all Char.isDigit then some nm else none
+        else none)
+      if thNames.isEmpty then none
+      else
+        (thNames.foldlM (fun acc th =>
+          match effs.byFn.get? th with
+          | some s => some (mergeSummary acc s)
+          | none => none) {}).map fun s => shiftSummaryParams s 1
+    else none
   else
     effs.byFn.get? stem <|> effs.byMethod.get? stem <|>
       (fn.getLast?.bind fun raw => effs.byFn.get? raw <|> effs.byMethod.get? raw)
