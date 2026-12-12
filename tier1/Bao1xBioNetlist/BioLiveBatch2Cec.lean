@@ -726,19 +726,20 @@ gold[{gIdx}] `{stLabels.getD gIdx "?"}` (inv={inv}): goldNext={gv} vs implNext={
   return "No random-simulation mismatch in 2,048 vectors (deeper SAT witness)"
 
 structure Batch2Report where
-  moduleName    : String
-  quartzName    : String
-  flopCount     : Nat
-  invFlopCount  : Nat
-  mappedPoCount : Nat
-  piConstCount  : Nat
-  domains       : Array (String × String)
-  goldAigNodes  : Nat
-  implAigNodes  : Nat
-  miterGates    : Nat
-  miterOuts     : Nat
-  cecRc         : UInt64
-  elapsedMs     : Nat
+  moduleName     : String
+  quartzName     : String
+  flopCount      : Nat
+  invFlopCount   : Nat
+  mappedPoCount  : Nat
+  ignoredPoCount : Nat
+  piConstCount   : Nat
+  domains        : Array (String × String)
+  goldAigNodes   : Nat
+  implAigNodes   : Nat
+  miterGates     : Nat
+  miterOuts      : Nat
+  cecRc          : UInt64
+  elapsedMs      : Nat
   deriving Repr, Inhabited
 
 /-- Build a `BlackboxCellSpec` directly from a parsed `NetlistModule`'s port declarations. -/
@@ -830,10 +831,12 @@ private partial def evalConstExprMsb? : Expr → Option (List Bool)
     some parts.flatten
   | _ => none
 
-/-- Find the unique parent instantiation of `modName` in `rawDesign` and extract its constant
-`.sfrpaddr` value (`12`-bit `Nat`) and whether `.sfrsr` is tied to constant all-zero. -/
+/-- Scan all parent instantiations of `modName` in `rawDesign`, extract each constant `.sfrpaddr`
+(`12`-bit `Nat`) and constant-zero `.sfrsr` status, and fail closed if no instantiation exists or
+if multiple instantiations disagree. -/
 private def findApbSfr2ParentInfo (rawDesign : VerilogDesign) (modName : String) :
     Except String (Nat × Bool) := do
+  let mut found? : Option (Nat × Bool × String) := none
   for pm in rawDesign.modules do
     for inst in pm.insts do
       if inst.cellType == modName then
@@ -847,8 +850,15 @@ private def findApbSfr2ParentInfo (rawDesign : VerilogDesign) (modName : String)
             | some bits => bits.all (· == false)
             | none => false
           | none => false
-        return (paVal, srZero)
-  .error s!"findApbSfr2ParentInfo: no parent instantiation found for `{modName}`"
+        match found? with
+        | none => found? := some (paVal, srZero, pm.name)
+        | some (prevPa, prevSr, prevPm) =>
+          if prevPa != paVal || prevSr != srZero then
+            .error s!"findApbSfr2ParentInfo: `{modName}` disagrees between `{prevPm}` \
+({prevPa}, {prevSr}) and `{pm.name}` ({paVal}, {srZero})"
+  match found? with
+  | some (paVal, srZero, _) => .ok (paVal, srZero)
+  | none => .error s!"findApbSfr2ParentInfo: no parent instantiation found for `{modName}`"
 
 private partial def collectExprBitsB2 (dt : NetDeclTable) (e : Expr)
     (acc : Std.HashSet (String × Nat)) : Std.HashSet (String × Nat) :=
@@ -976,6 +986,7 @@ def checkBatch2Module {In State Out : QType}
     , flopCount := low.flopCount
     , invFlopCount := invCnt
     , mappedPoCount := al.keepPoIdxs.size
+    , ignoredPoCount := gGoldRaw.O - al.keepPoIdxs.size
     , piConstCount := al.goldPiConsts.length
     , domains := domDesc
     , goldAigNodes := gGold.A
@@ -990,7 +1001,7 @@ private def printRep (tag : String) (r : Batch2Report) : IO Unit := do
     else if r.cecRc == 10 then "PASS (MUTANT SAT rc=10)"
     else s!"RC={r.cecRc}"
   IO.println (s!"  [{tag}] {r.moduleName} vs {r.quartzName}: {verdict} | " ++
-    s!"FF={r.flopCount} (inv={r.invFlopCount}), PO={r.mappedPoCount}, " ++
+    s!"FF={r.flopCount} (inv={r.invFlopCount}), PO={r.mappedPoCount} (ign={r.ignoredPoCount}), " ++
     s!"piConst={r.piConstCount}, doms={r.domains}, " ++
     s!"AIG(g={r.goldAigNodes},i={r.implAigNodes}), " ++
     s!"miter(G={r.miterGates},O={r.miterOuts}), {r.elapsedMs} ms")
@@ -1006,6 +1017,32 @@ private def parseOnlyArg : List String → Option String
 def main (args : List String) : IO UInt32 := do
   let skipSha := args.contains "--no-sha"
   let only? := parseOnlyArg args
+  -- CI-safe synthetic fail-closed alignment negative controls (zero external netlist required)
+  if only? == some "neg_test" then
+    let elab0 : ElabNetlist :=
+      { numNets := 4, piIds := #[1, 2], poSigs := #[.net 3], flops := #[], drivers := [] }
+    let piOk : Array (String × Nat) := #[("clk", 0), ("reset_n", 0)]
+    let poOk : Array (String × Nat) := #[("q", 0)]
+    let spec0 : Batch2AlignSpec :=
+      { label := "neg_test", clockPorts := ["clk"]
+      , flopMap := fun rk => .error s!"unexpected flop {rk}" }
+    let tyIn : QType := .struct "NegIn" [("reset_n", .bool)]
+    let tySt : QType := .bits 0
+    let tyOut : QType := .struct "NegOut" [("q", .bool)]
+    let _ ← IO.ofExcept <| alignBatch2Module tyIn tySt tyOut spec0 elab0 #[] false piOk poOk #[]
+    match alignBatch2Module tyIn tySt tyOut spec0 elab0 #[] false piOk (poOk.push ("q", 0)) #[] with
+    | .error _ => pure ()
+    | .ok _ => throw <| IO.userError "neg_test: expected duplicate Impl PO error"
+    match alignBatch2Module tyIn tySt tyOut spec0 elab0 #[] false piOk
+        (poOk.push ("rogue_out", 0)) #[] with
+    | .error _ => pure ()
+    | .ok _ => throw <| IO.userError "neg_test: expected unmapped Impl PO error"
+    match alignBatch2Module tyIn tySt tyOut spec0 elab0 #[] false
+        (piOk.push ("rogue_in", 0)) poOk #[] with
+    | .error _ => pure ()
+    | .ok _ => throw <| IO.userError "neg_test: expected unmapped non-clock Impl PI error"
+    IO.println "[neg_test] PASS: alignBatch2Module rejects duplicate PO, unmapped PO, unmapped PI."
+    return 0
   let tStart ← IO.monoNanosNow
   let sess ← Batch2CecSession.load
   let tJit ← IO.monoNanosNow
@@ -1043,7 +1080,8 @@ in {(tParse - tJit) / 1000000} ms"
       passed := passed + 1; totalFfs := totalFfs + r.flopCount
     IO.println s!"  [OK] cdc_level_to_pulse0..27: ALL 28/28 PASS (UNSAT rc=20, 112 FF, {cdcMs} ms)"
   -- Priority 2: S6b AXI-Lite Host Side (2 filters 0 FF + 2x330 FF CDC)
-  if wantGroup only? "s6b" || wantGroup only? "s6b_filter" || wantGroup only? "s6b_cdc" then
+  if wantGroup only? "s6b" || wantGroup only? "s6b_filter" || wantGroup only? "s6b_cdc" ||
+     only? == some "r102_smoke" then
     IO.println "\n[S6b AXI-Lite Host] axil_filter x2 (0 FF) + axil_cdc_{wr,rd,top} x2 (660 FF):"
     if wantGroup only? "s6b" || wantGroup only? "s6b_filter" then
       let qFiltSeq := combToSeqMod qAxilFilter
@@ -1061,7 +1099,7 @@ in {(tParse - tJit) / 1000000} ms"
         qFiltSeq (axilFilterAlignSpec "axil_filter_RANGES40" true)
         (workCap := 0x400000) (poShardGroup? := some filtGroup) (useFraigHints := true)
       printRep "OK" rPeriF; passed := passed + 1
-    if wantGroup only? "s6b" || wantGroup only? "s6b_cdc" then
+    if wantGroup only? "s6b" || wantGroup only? "s6b_cdc" || only? == some "r102_smoke" then
       let rdAliases0 :=
         [ ("clock_opt_cts_func1_ZCTSNET_0", "m_clk")
         , ("clock_opt_cts_func1_ZCTSNET_1", "m_clk")
@@ -1105,27 +1143,35 @@ in {(tParse - tJit) / 1000000} ms"
         , ("clock_opt_cts_func1_ZCTSNET_6", "s_clk")
         , ("clock_opt_cts_func1_ctosc_gls_14", "m_clk")
         , ("clock_opt_cts_func1_ctosc_gls_61", "s_clk") ]
-      for (idx, al) in [(0, rdAliases0), (1, rdAliases1)] do
-        let nm := s!"axil_cdc_rd_DATA_WIDTH32_ADDR_WIDTH32_STRB_WIDTH4{idx}"
-        let r ← checkBatch2Module sess rawDesign classified nm
-          { tieDftZero := true, dropScanOuts := true, portAliases := al
+      if only? == some "r102_smoke" then
+        let rCdc0 ← checkBatch2Module sess rawDesign classified
+          "axil_cdc_DATA_WIDTH32_ADDR_WIDTH320"
+          { tieDftZero := true, dropScanOuts := true, portAliases := cdcAliases0
           , multiClock := true, rebuildIcg := false }
-          qAxilCdcRd (axilCdcRdAlignSpec idx)
-        printRep "OK" r; passed := passed + 1; totalFfs := totalFfs + r.flopCount
-      for (idx, al) in [(0, wrAliases0), (1, wrAliases1)] do
-        let nm := s!"axil_cdc_wr_DATA_WIDTH32_ADDR_WIDTH32_STRB_WIDTH4{idx}"
-        let r ← checkBatch2Module sess rawDesign classified nm
-          { tieDftZero := true, dropScanOuts := true, portAliases := al
-          , multiClock := true, rebuildIcg := false }
-          qAxilCdcWr (axilCdcWrAlignSpec idx)
-        printRep "OK" r; passed := passed + 1; totalFfs := totalFfs + r.flopCount
-      for (idx, al) in [(0, cdcAliases0), (1, cdcAliases1)] do
-        let nm := s!"axil_cdc_DATA_WIDTH32_ADDR_WIDTH32{idx}"
-        let r ← checkBatch2Module sess rawDesign classified nm
-          { tieDftZero := true, dropScanOuts := true, portAliases := al
-          , multiClock := true, rebuildIcg := false }
-          qAxilCdc (axilCdcAlignSpec idx)
-        printRep "OK" r; passed := passed + 1
+          qAxilCdc (axilCdcAlignSpec 0)
+        printRep "OK" rCdc0; passed := passed + 1; totalFfs := totalFfs + rCdc0.flopCount
+      else
+        for (idx, al) in [(0, rdAliases0), (1, rdAliases1)] do
+          let nm := s!"axil_cdc_rd_DATA_WIDTH32_ADDR_WIDTH32_STRB_WIDTH4{idx}"
+          let r ← checkBatch2Module sess rawDesign classified nm
+            { tieDftZero := true, dropScanOuts := true, portAliases := al
+            , multiClock := true, rebuildIcg := false }
+            qAxilCdcRd (axilCdcRdAlignSpec idx)
+          printRep "OK" r; passed := passed + 1; totalFfs := totalFfs + r.flopCount
+        for (idx, al) in [(0, wrAliases0), (1, wrAliases1)] do
+          let nm := s!"axil_cdc_wr_DATA_WIDTH32_ADDR_WIDTH32_STRB_WIDTH4{idx}"
+          let r ← checkBatch2Module sess rawDesign classified nm
+            { tieDftZero := true, dropScanOuts := true, portAliases := al
+            , multiClock := true, rebuildIcg := false }
+            qAxilCdcWr (axilCdcWrAlignSpec idx)
+          printRep "OK" r; passed := passed + 1; totalFfs := totalFfs + r.flopCount
+        for (idx, al) in [(0, cdcAliases0), (1, cdcAliases1)] do
+          let nm := s!"axil_cdc_DATA_WIDTH32_ADDR_WIDTH32{idx}"
+          let r ← checkBatch2Module sess rawDesign classified nm
+            { tieDftZero := true, dropScanOuts := true, portAliases := al
+            , multiClock := true, rebuildIcg := false }
+            qAxilCdc (axilCdcAlignSpec idx)
+          printRep "OK" r; passed := passed + 1
   -- Priority 3: S6a AXI-Lite Core Side (624 FF: prv_axil + axil_demux + leaves)
   if wantGroup only? "s6a" then
     IO.println "\n[S6a AXI-Lite Core] prv_axil (5 FF) + axil_demux leaves & full crossbar (619 FF):"
@@ -1260,6 +1306,106 @@ in {(tParse - tJit) / 1000000} ms"
         (workCap := 0x400000) (shardSize := 4) (maxJobs := 12)
         (useFraigHints := true) (cutModNames := [regsCut, mulCut])
       printRep "OK" r; passed := passed + 1; totalFfs := totalFfs + r.flopCount
+  -- Fast alignment-only audit across all 133 Batch-2 modules (validating fail-closed P1-3)
+  if only? == some "align_audit" then
+    let checkAl {In State Out : QType} (nm : String) (cfg : SubmoduleHarnessCfg)
+        (_qMod : QSeqModule In State Out) (spec : Batch2AlignSpec)
+        (cuts : List String := []) : IO Unit := do
+      let low ← IO.ofExcept <| lowerBioSubmoduleWithCuts rawDesign classified nm cfg cuts
+      let regKeys := disambiguateReportRegKeysWithTriple low.report
+      let _ ← IO.ofExcept <| alignBatch2Module In State Out spec low.elabBase low.domains
+        low.multiClock low.piBitKeysMsb low.poBitKeysMsb regKeys
+    let mut audited := 0
+    checkAl "scc_ff_RESET0_WIDTH24"
+      { tieDftZero := true, dropScanOuts := true, autoAliasCtsTo? := some "clk"
+      , multiClock := false, rebuildIcg := false }
+      qSccFf24 (sccFfAlignSpec "scc_ff_RESET0_WIDTH24" 24)
+    audited := audited + 1
+    for nm in ["scc_ff_RESET0_WIDTH320", "scc_ff_RESET0_WIDTH321"] do
+      checkAl nm { tieDftZero := true, dropScanOuts := true, autoAliasCtsTo? := some "clk"
+                 , multiClock := false, rebuildIcg := false } qSccFf32 (sccFfAlignSpec nm 32)
+      audited := audited + 1
+    for idx in [0:28] do
+      checkAl s!"cdc_level_to_pulse{idx}"
+        { tieDftZero := true, dropScanOuts := true, autoAliasCtsTo? := some "clk_faster"
+        , multiClock := true, rebuildIcg := false } qCdcLevelToPulse (cdcL2pAlignSpec idx)
+      audited := audited + 1
+    let qFiltSeq := combToSeqMod qAxilFilter
+    for (nm, tp) in [("axil_filter_RANGES41", false), ("axil_filter_RANGES40", true)] do
+      checkAl nm { tieDftZero := true, dropScanOuts := true, multiClock := false
+                 , rebuildIcg := false } qFiltSeq (axilFilterAlignSpec nm tp)
+      audited := audited + 1
+    checkAl "picorv32_axi_adapter_PIPELINE_AXI_MEM_READY1"
+      { tieDftZero := true, dropScanOuts := true, multiClock := false, rebuildIcg := false }
+      qPicoAxilAdapter picoAxilAdapterAlignSpec
+    audited := audited + 1
+    for idx in [0:4] do
+      let nm := "arbiter_PORTS1_ARB_TYPE_ROUND_ROBIN1_ARB_BLOCK1_" ++
+        s!"ARB_BLOCK_ACK1_ARB_LSB_HIGH_PRIORITY1{idx}"
+      checkAl nm { tieDftZero := true, dropScanOuts := true, multiClock := false
+                 , rebuildIcg := false } qArbiter1 (arbiter1AlignSpec idx)
+      audited := audited + 1
+    checkAl "axil_crossbar_addr_0_1_2_32_1_6000000040000000_0000001d0000001d_3_0_0"
+      { tieDftZero := true, dropScanOuts := true, multiClock := false, rebuildIcg := false }
+      qCrossbarAddrRd (crossbarAddrAlignSpec 0)
+    checkAl "axil_crossbar_addr_0_1_2_32_1_6000000040000000_0000001d0000001d_3_0_1"
+      { tieDftZero := true, dropScanOuts := true, multiClock := false, rebuildIcg := false }
+      qCrossbarAddrWr (crossbarAddrAlignSpec 1)
+    audited := audited + 2
+    checkAl "axil_register_rd_32_32_4_0_2"
+      { tieDftZero := true, dropScanOuts := true, autoAliasCtsTo? := some "clk"
+      , multiClock := false, rebuildIcg := false }
+      qAxilRegRdS (axilRegRdAlignSpec "axil_register_rd_32_32_4_0_2" true)
+    for nm in ["axil_register_rd_32_32_4_1_00", "axil_register_rd_32_32_4_1_01"] do
+      checkAl nm { tieDftZero := true, dropScanOuts := true, autoAliasCtsTo? := some "clk"
+                 , multiClock := false, rebuildIcg := false }
+        qAxilRegRdM (axilRegRdAlignSpec nm false)
+    checkAl "axil_register_wr_32_32_4_0_0_1"
+      { tieDftZero := true, dropScanOuts := true, autoAliasCtsTo? := some "clk"
+      , multiClock := false, rebuildIcg := false }
+      qAxilRegWrS (axilRegWrAlignSpec "axil_register_wr_32_32_4_0_0_1" false)
+    for nm in ["axil_register_wr_32_32_4_1_2_00", "axil_register_wr_32_32_4_1_2_01"] do
+      checkAl nm { tieDftZero := true, dropScanOuts := true, autoAliasCtsTo? := some "clk"
+                 , multiClock := false, rebuildIcg := false }
+        qAxilRegWrM (axilRegWrAlignSpec nm true)
+    audited := audited + 6
+    checkAl ("axil_crossbar_rd_1_2_32_32_4_00000010_1_6000000040000000_" ++
+             "0000001d0000001d_3_0000001000000010_0_0_2")
+      { tieDftZero := true, dropScanOuts := true, autoAliasCtsTo? := some "clk"
+      , multiClock := false, rebuildIcg := false } qCrossbarRd crossbarRdAlignSpec
+    checkAl ("axil_crossbar_wr_1_2_32_32_4_00000010_1_6000000040000000_" ++
+             "0000001d0000001d_3_0000001000000010_0_0_0_1")
+      { tieDftZero := true, dropScanOuts := true, autoAliasCtsTo? := some "clk"
+      , multiClock := false, rebuildIcg := false } qCrossbarWr crossbarWrAlignSpec
+    checkAl "axil_crossbar_1_2_6000000040000000_0000001d0000001d"
+      { tieDftZero := true, dropScanOuts := true, autoAliasCtsTo? := some "clk"
+      , multiClock := false, rebuildIcg := false } qCrossbar crossbarFullAlignSpec
+    audited := audited + 3
+    let sfrMods := (rawDesign.modules.filter fun m => m.name.startsWith "apb_sfr2_").toArray.qsort
+      (fun a b => a.name < b.name)
+    for rawMod in sfrMods do
+      let some params := parseApbSfr2ModName? rawMod.name
+        | throw <| IO.userError s!"[align_audit] bad apb_sfr2 `{rawMod.name}`"
+      let (pa, srZ) ← IO.ofExcept <| findApbSfr2ParentInfo rawDesign rawMod.name
+      let driven := drivenOutBitsOfRawMod rawDesign rawMod
+      let spec := apbSfr2AlignSpec rawMod.name params.dw params.sfrcnt pa srZ
+        (fun p b => driven.contains (p, b))
+      let cfg : SubmoduleHarnessCfg :=
+        { tieDftZero := true, dropScanOuts := true, multiClock := false, rebuildIcg := false }
+      if params.sfrcnt == 1 then
+        checkAl rawMod.name cfg (qApbSfr2Word params.dw params.iv params.rmask params.srmask) spec
+      else
+        checkAl rawMod.name cfg
+          (qApbSfr2Multi params.dw params.iv params.rmask params.srmask params.sfrcnt) spec
+      audited := audited + 1
+    for idx in [3, 2, 1, 0] do
+      checkAl (picoRv32ModName idx)
+        { tieDftZero := true, dropScanOuts := true, multiClock := false, rebuildIcg := false }
+        qPicoRv32Shell (picoRv32ShellAlignSpec idx)
+        [s!"picorv32_regs_bio{idx}", s!"picorv32_pcpi_fast_mul{idx}"]
+      audited := audited + 1
+    IO.println s!"[align_audit] ALL {audited} Batch-2 modules PASSED fail-closed P1-3 alignment!"
+    return 0
   let tEnd ← IO.monoNanosNow
   let rss ← readPeakRssKb
   let rssStr := match rss with | some kb => s!"{kb / 1024} MiB" | none => "n/a"
