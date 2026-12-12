@@ -153,17 +153,6 @@ private theorem alloc_chain {w p tp : BitVec 64} {prevTop : Nat} {nbytes : BitVe
   refine ⟨h1, h2, ?_⟩
   rw [h2, align8_add_of_mod hmod, hal]
 
-local elab "fast_ptr_omega" : tactic => open Lean Meta Elab Tactic in withMainContext do
-  let g ← getMainGoal
-  let ty ← instantiateMVars (← g.getType)
-  let mut g1 := g
-  for d in (← getLCtx) do
-    if !d.isImplementationDetail && !ty.containsFVar d.fvarId then
-      if let some g2 ← observing? (g1.clear d.fvarId) then
-        g1 := g2
-  Lean.Elab.Tactic.replaceMainGoal [g1]
-  evalTactic (← `(tactic| ((try dsimp only); try omega)))
-
 private theorem ptr_norm {w p : BitVec 64} {a b : Nat} (h : p = w + BitVec.ofNat 64 a)
     (heq : a = b := by fast_ptr_omega) :
     p = w + BitVec.ofNat 64 b :=

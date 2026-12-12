@@ -65,7 +65,7 @@ private theorem miter_add_B {w j : Nat} {g : Aig} {ρ : Nat → Bool} {prev next
   | _ + 1, .jnz _ eTrue _ => eTrue
   | n + 1, e => sp0FindTrue n (sp0StepStraight e)
 
-c0_subexpr! sp0MiterBExpr from ar_build_sp0_body at
+private c0_subexpr! sp0MiterBExpr from ar_build_sp0_body at
   [letSkip, storeSkip, letSkip, storeSkip, letSkip, storeSkip,
    letSkip, loadSkip, letSkip, jnzT,
    letSkip, loadSkip, letSkip, body 0,
