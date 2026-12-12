@@ -32,8 +32,9 @@ zero-`bv_decide` end-to-end machine-code closure directly over official `v0.10.0
 4. **`bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump`:**
    Instantiates `SigCheckRunContract env rfc8032Ed25519phOracle hRun` with **ZERO cryptographic
    assumptions**, given ONLY external `CombohashDoneLiveness env`, caller SRAM frame
-   `InSramSpan spVal 1352`, strict-arm `hMsgNoWrap`, and the 3 multi-call-safe `mmioLog`/`sp`-scoped
-   `FirstReturnSteps` return-uniqueness premises.
+   `InSramSpan spVal 1352`, strict-arm `hMsgNoWrap`, and the 3 multi-call-safe event-count/`sp`-
+   scoped `FirstReturnSteps` premises (`hRun.disc ≠ 0#32`, `(countOpt2Ifstart, countDigestReads)`
+   = `(1, 32)` / `(1, 16)` or `pfx = []`).
 5. **`bao1xBoot0_rustEntry_rfc8032_endToEnd`:**
    Composes `Boot0RustEntryPolicyProof.bao1xBoot0_rustEntry_boot_policy` with
    `bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump`, establishing genuine RFC 8032 Ed25519ph /
@@ -562,7 +563,7 @@ theorem sha512CompressBlocksContract_concrete (env : MmioEnv 32) :
       ra nBlocks stackW srcBytes hLay hLive hPc hSp hA0 hA1 hA2 hRa hRaAl hNPos hSpAl hSpSr
       hSrcAl hSrcNW hSrcLen hMem
     simpa only [CombohashDriver.combohashPrefixWrites, vrCombohashPrefixWrites,
-      vrCombohashPrefixWritesAux_eq,
+      vrCombohashPrefixWritesAux_eq, CombohashDriver.COMBOHASH_SFR_OPT2,
       show CombohashDriver.COMBOHASH_SFR_FR = 0x4002_b00c#32 by decide] using hRes⟩
 
 end
@@ -724,6 +725,7 @@ private theorem vr_seg_a_readonly_msg (env : MmioEnv 32)
       pfxRd = ((List.range 16).map fun j =>
         MmioEvent.read (0x4002_0600#32 + BitVec.ofNat 32 (4 * j)) (hW j) 32).reverse ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfxWr → a = 0x4002_b00c#32) ∧
+      countOpt2Ifstart pfxWr = 1 ∧
       HasOrderedMmio (pfxRd ++ pfxWr)
         (vrSha512StreamWrites prehashed ((List.range 32).map sigB) ((List.range 32).map pkB) msg ++
          (List.range 16).map fun j =>
@@ -928,8 +930,8 @@ private theorem vr_seg_a_readonly_msg (env : MmioEnv 32)
     (CryptoRegionV2.word (spF + 4040#32) 24 (fun i => stkW (1010 + i))).asSep ⋆
     (CryptoRegionV2.word (spF + 4136#32) 1 (fun i => stkW (1034 + i))).asSep ⋆
     (CryptoRegionV2.word (spF + 4140#32) 13 svW).asSep ⋆ Eq mRestMsg
-  obtain ⟨k2, s2, cal16_2, bufF, pfxU, hB2, hL2, hOrdU, hRdsU, hP2, hSp2, hS2_2, hS3_2, hS7_2,
-    hLy2, hBufF, hM2⟩ :=
+  obtain ⟨k2, s2, cal16_2, bufF, pfxU, hB2, hL2, hOrdU, hRdsU, hNoOU, hP2, hSp2, hS2_2, hS3_2,
+    hS7_2, hLy2, hBufF, hM2⟩ :=
     vr_seg_a2_update env cc (frame := frA2) (R := RL) (pk := pkL) (msg := msg)
       hLy1 hLive (by simp [RL]) (by simp [pkL]) hMsgLt hMsgNW hRemAl hP1 hSp1 hS2_1 hS3_1 hS4_1
       hS6_1 hS7_1 hSpFAl hSpFSr hCal16Al hCal16Sr
@@ -985,8 +987,8 @@ private theorem vr_seg_a_readonly_msg (env : MmioEnv 32)
     (CryptoRegionV2.word (spF + 4040#32) 24 (fun i => stkW (1010 + i))).asSep ⋆
     (CryptoRegionV2.word (spF + 4136#32) 1 (fun i => stkW (1034 + i))).asSep ⋆
     (CryptoRegionV2.word (spF + 4140#32) 13 svW).asSep ⋆ Eq mOutRest
-  obtain ⟨k3, s3, cal16_3, buf1, s1136', pfxF, hB3, hL3, hOrdF, hRdsF, hP3, hSp3, hS2_3, hS7_3,
-    hLy3, hM3⟩ :=
+  obtain ⟨k3, s3, cal16_3, buf1, s1136', pfxF, hB3, hL3, hOrdF, hRdsF, hNoOF, hP3, hSp3, hS2_3,
+    hS7_3, hLy3, hM3⟩ :=
     vr_seg_a3_finalize env cc (frame := frA3) (R := RL) (pk := pkL) (msg := msg)
       hLy2 hLive (by simp [RL]) (by simp [pkL]) hMsgLt hP2 hSp2 hS2_2 hS3_2 hS7_2 hSpFAl hSpFSr
       hCal16Al hCal16Sr hBufF
@@ -1034,6 +1036,11 @@ private theorem vr_seg_a_readonly_msg (env : MmioEnv 32)
     rcases List.mem_append.mp hm with hFU | hW0
     · exact (List.mem_append.mp hFU).elim (hRdsF a v w) (hRdsU a v w)
     · simp only [List.mem_singleton] at hW0; cases hW0
+  have hOpt2Wr : countOpt2Ifstart pfxWr = 1 := by
+    dsimp only [pfxWr]
+    rw [countOpt2Ifstart_append, countOpt2Ifstart_append,
+        countOpt2Ifstart_eq_zero_of_not_mem hNoOF, countOpt2Ifstart_eq_zero_of_not_mem hNoOU]
+    unfold countOpt2Ifstart; simp [CombohashDriver.COMBOHASH_SFR_OPT2]
   have hOrdAll : HasOrderedMmio (pfxR ++ pfxWr)
       (vrSha512StreamWrites prehashed RL pkL msg ++
        (List.range 16).map fun j =>
@@ -1076,7 +1083,7 @@ private theorem vr_seg_a_readonly_msg (env : MmioEnv 32)
     rw [hGCal, hGLo44, hGLo0, hG624, hG880, hG1136, hG2416] at h1
     exact h1
   exact ⟨_, s4, calWA, lo0W, s1136G, s2416G, hW, aNaf0, bNaf0, pfxR, pfxWr,
-    ((hB1.trans hB2).trans hB3).trans hB4, hLogAll, hPfxREq, hRdsWr, hOrdAll,
+    ((hB1.trans hB2).trans hB3).trans hB4, hLogAll, hPfxREq, hRdsWr, hOpt2Wr, hOrdAll,
     hP4, hSp4, hS1_4, hS2_4, hS7_4, hLy4, sep_carve_rest hM4Out hOutRestDef⟩
 
 private theorem vr_seg_bc_straus_rodata (env : MmioEnv 32)
@@ -1335,6 +1342,7 @@ theorem bao1xBoot0_verify_raw_correct (env : MmioEnv 32)
         MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j))
           (rWords j) 32).reverse ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfxWr → a = CombohashDriver.COMBOHASH_SFR_FR) ∧
+      countOpt2Ifstart pfxWr = 1 ∧
       HasOrderedMmio (pfxRd ++ pfxWr)
         (vrSha512StreamWrites prehashed rL pkL msg ++
          (List.range 16).map fun j =>
@@ -1380,7 +1388,7 @@ theorem bao1xBoot0_verify_raw_correct (env : MmioEnv 32)
     rw [hSp] at hMemRest; exact hMemRest
   -- Phases 1–3: Segment A (`0x6001_2cfe..0x6001_311a`)
   obtain ⟨kA, sA, calWA, lo0W, s1136G, s2416G, hW, aNaf0, bNaf0, pfxRd, pfxWr,
-    hBA, hLA, hRdEq, hWrRds, hOrdA, hPA, hSpA, hS1A, hS2A, hS7A, hLayA, hMA⟩ :=
+    hBA, hLA, hRdEq, hWrRds, hWrOpt2, hOrdA, hPA, hSpA, hS1A, hS2A, hS7A, hLayA, hMA⟩ :=
     vr_seg_a_readonly_msg env st mRest spBase pOut vkPtr sigPtr msgPtr ra prehashed
       stackW (fun i => stackW (808 + i)) outInit axW ayW azW atW pkB sigB msg frame
       hLay hMsgMem hLive hPc hSp hA0 hA1 hA2 hA3 hA4 hA5 hRa hSpAl hSpSr hOutSr hVkNW hVkDom
@@ -1448,8 +1456,8 @@ theorem bao1xBoot0_verify_raw_correct (env : MmioEnv 32)
       (W := (CryptoRegionV2.word spBase 1856 stackW').asSep ⋆
         (CryptoRegionV2.byte pOut 32 rCalcB).asSep) hMFRest hRest)
   refine ⟨kA + kBCSt, stF, pfxRd, pfxWr, hW, stackW', rCalcB, hBA.trans hBBCSt,
-    hLBCSt.trans hLA, hRdEq, hWrRds, hOrdA, hPcF, hSpF, cal12_to_rvCalleeSaved hCalF, hLayF,
-    hMFFinal, fun hMatch => ?_⟩
+    hLBCSt.trans hLA, hRdEq, hWrRds, hWrOpt2, hOrdA, hPcF, hSpF, cal12_to_rvCalleeSaved hCalF,
+    hLayF, hMFFinal, fun hMatch => ?_⟩
   have hHwRead : ∀ j < 16, ∀ val : BitVec 32,
       HasMmioEvent (pfxRd ++ pfxWr) (.read (0x4002_0600#32 + BitVec.ofNat 32 (4 * j)) val 32) →
       val = vrBytesU32LEAt (sha512 (vrSha512Challenge prehashed rL pkL msg)) (4 * j) := by
@@ -1470,28 +1478,41 @@ noncomputable def verifyRawContract_concrete (env : MmioEnv 32)
       axW ayW azW atW pkB sigB msg A hLay hMsg hPc hSp hA0 hA1 hA2 hA3 hA4 hA5 hRa hRaAl
       hSpAl hSpSr hOutAl hOutSr _ hVkNW hVkDom _ hSigSr hMsgLt hMsgNW hMsgDisjSt hRemAl
       hBAX hBAY hBAZ hBAT hAX hAY hAZ hAT hSLt hMem => by
-    obtain ⟨k, st', pfxRd, pfxWr, rWords, stackW', rCalcB, hB, hL, hRd, hWr, _, hPc', hSp',
+    obtain ⟨k, st', pfxRd, pfxWr, rWords, stackW', rCalcB, hB, hL, hRd, hWr, hOpt2, _, hPc', hSp',
       hCal, hLay', hMem', hSpec⟩ :=
       bao1xBoot0_verify_raw_correct env hLive st frame spBase pOut vkPtr sigPtr msgPtr ra
         prehashed stackW outInit axW ayW azW atW pkB sigB msg A hLay hMsg hPc hSp hA0 hA1 hA2 hA3
         hA4 hA5 hRa hRaAl hSpAl hSpSr hOutAl hOutSr hVkNW hVkDom hSigSr hMsgLt hMsgNW hMsgDisjSt
         hRemAl hBAX hBAY hBAZ hBAT hAX hAY hAZ hAT hSLt hMem
-    exact ⟨k, st', pfxRd, pfxWr, rWords, stackW', rCalcB, hB, hL, hRd, hWr, hPc', hSp', hCal,
-      hLay', hMem', hSpec⟩
+    exact ⟨k, st', pfxRd, pfxWr, rWords, stackW', rCalcB, hB, hL, hRd, hWr, hOpt2, hPc', hSp',
+      hCal, hLay', hMem', hSpec⟩
 
 theorem verifyRawContract_concrete_stackWords (env : MmioEnv 32)
     (hLive : CombohashDriver.CombohashDoneLiveness env) :
     (verifyRawContract_concrete env hLive).stackWords = 1856 := by rfl
 
-/-- **Zero-Hypothesis Concrete Non-Vacuity of FULL `OuterWrapperContracts env` (Closing Audit R94
-`P2-1`, `<= std3`):**
+/-- **Zero-Hypothesis Concrete Non-Vacuity of FULL `OuterWrapperContracts env` & Multi-Call
+Event-Count Separation (Closing Audit R94 `P2-1` & R96 `P0-1`/`P2-2`, `<= std3`):**
 Exhibits a concrete `env : MmioEnv 32` inhabiting `CombohashDoneLiveness env`,
-`Nonempty (VerifyRawContract env)`, and `Nonempty (OuterWrapperContracts env)`! -/
+`Nonempty (VerifyRawContract env)`, and `Nonempty (OuterWrapperContracts env)`, together with
+universal `multiCall_countOpt2_separation` proving that appending `validate_image`'s mandatory
+`OPT2 := 4` reset (`0x6000_af70` / `0x6000_b1d4`) strictly excludes Visit #2 from the single-call
+`(1, 32)` / `(1, 16)` count predicates across all 4 multi-call scenarios! -/
 theorem outerWrapperContracts_concrete_nonvacuous :
     ∃ env : MmioEnv 32,
       CombohashDriver.CombohashDoneLiveness env ∧
       Nonempty (VerifyRawContract env) ∧
-      Nonempty (OuterWrapperContracts env) := by
+      Nonempty (OuterWrapperContracts env) ∧
+      (∀ pfxAfter pfx1 : List (MmioEvent 32),
+        let pfx2 := pfxAfter ++ [MmioEvent.write CombohashDriver.COMBOHASH_SFR_OPT2 4#32 32] ++ pfx1
+        ((1 ≤ countOpt2Ifstart pfx1 ∨ 1 ≤ countOpt2Ifstart pfxAfter) →
+          2 ≤ countOpt2Ifstart pfx2 ∧
+          ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 32)) ∧
+          ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 16))) ∧
+        ((countDigestReads pfx1 = 0 ∧
+          (countDigestReads pfxAfter = 0 ∨ countDigestReads pfxAfter = 8)) →
+          ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 32)) ∧
+          ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 16)))) := by
   let env : MmioEnv 32 :=
     { mmioRead := fun _ addr w =>
         if addr == CombohashDriver.COMBOHASH_SFR_FR then BitVec.ofNat w 1 else BitVec.ofNat w 0
@@ -1499,7 +1520,10 @@ theorem outerWrapperContracts_concrete_nonvacuous :
   have hLive : CombohashDriver.CombohashDoneLiveness env := fun _ =>
     ⟨0, by simp [env, CombohashDriver.COMBOHASH_SFR_FR]⟩
   exact ⟨env, hLive, ⟨verifyRawContract_concrete env hLive⟩,
-    ⟨{ hLive := hLive, verifyRaw := verifyRawContract_concrete env hLive }⟩⟩
+    ⟨{ hLive := hLive, verifyRaw := verifyRawContract_concrete env hLive }⟩,
+    fun pfxAfter pfx1 =>
+      let h := multiCall_countOpt2_separation pfxAfter pfx1
+      ⟨h.2.2.2.1, h.2.2.2.2⟩⟩
 
 /-- **HEADLINE 3 — Zero-Cryptographic-Assumption `SigCheckRunContract` for Official `v0.10.0`
 `bao1x-boot0.img` (`bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump`, `<= std3`):**
@@ -1508,8 +1532,12 @@ assumptions** and **ZERO unproved callees**, given ONLY:
 - `hLive : CombohashDriver.CombohashDoneLiveness env` (external M0 hardware poll readiness),
 - `hCallerFrame : InSramSpan spVal 1352` (`validate_image`'s SRAM frame above `spVal`),
 - `hMsgNoWrap` (`aadLen ≠ 0 → a1 + a2 < 2^32`), and
-- `hFromFirstRet`, `hPhFirstRet`, `hStFirstRet` (multi-call-safe `mmioLog`/`sp`-scoped
-  `FirstReturnSteps` premises, valid across `self_check 1/2` + `boot1` + `paranoid_recheck`). -/
+- `hFromFirstRet` (`hRun.disc ≠ 0#32 → ...`), `hPhFirstRet` (`pfx = [] ∨ (1, 32)`), and
+  `hStFirstRet` (`pfx = [] ∨ (1, 16)`) — event-count/`sp`-scoped `FirstReturnSteps` premises
+  that strictly separate Visit #1 from Visit #2 across paranoid recheck, `self_check 1 → 2`,
+  `boot_order` fallback, and the intra-`validate_image` 4-key loop
+  (`multiCall_countOpt2_separation`; a future Stage-2 `Boot0StepsInCrypto` upgrade can eliminate
+  these 3 premises altogether). -/
 theorem bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump {env : MmioEnv 32}
     (hLive : CombohashDriver.CombohashDoneLiveness env)
     {cfg : Boot0SecConfig} {hdr : SigBlockHeader} {spVal sretPtr retPc : BitVec 32}
@@ -1519,7 +1547,7 @@ theorem bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump {env : MmioEnv 32}
     (hMsgNoWrap : hdr.aadLen ≠ 0#32 →
       (hRun.stSigCall.mach.data.regs.get .a1).toNat +
       (hRun.stSigCall.mach.data.regs.get .a2).toNat < 2 ^ 32)
-    (hFromFirstRet : ∀ n st',
+    (hFromFirstRet : hRun.disc ≠ 0#32 → ∀ n st',
       Boot0Steps env n hRun.stFromCall st' →
       st'.mach.pc = pc64 0x6000_ad70#32 →
       st'.mmioLog = hRun.stFromCall.mmioLog →
@@ -1529,13 +1557,15 @@ theorem bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump {env : MmioEnv 32}
       Boot0Steps env k hRun.stSigCall st' →
       st'.mach.pc = pc64 0x6000_b66a#32 →
       st'.mach.data.regs.get .sp = spVal →
-      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 32))) →
       FirstReturnSteps env k 0x6000_b66a#32 hRun.stSigCall st')
     (hStFirstRet : hdr.aadLen ≠ 0#32 → ∀ k st',
       Boot0Steps env k hRun.stSigCall st' →
       st'.mach.pc = pc64 0x6000_b5c4#32 →
       st'.mach.data.regs.get .sp = spVal →
-      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) →
       FirstReturnSteps env k 0x6000_b5c4#32 hRun.stSigCall st') :
     SigCheckRunContract env rfc8032Ed25519phOracle hRun :=
   bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw
@@ -1549,7 +1579,7 @@ Ed25519ph / Strict Ed25519 Boot Security Theorem (`bao1xBoot0_rustEntry_rfc8032_
 Directly over official `v0.10.0` `bao1x-boot0.img` under unified M-mode `Boot0Steps` with **ZERO
 cryptographic oracle assumptions**: for ANY `RustEntryBootRun env cfg hdr spMain spVal dmem0 st0
 stEnd` (given ONLY external `CombohashDoneLiveness env`, caller SRAM frame `InSramSpan spVal 1352`,
-strict-arm `hMsgNoWrap`, and the 3 multi-call-safe `mmioLog`/`sp`-scoped `FirstReturnSteps`
+strict-arm `hMsgNoWrap`, and the 3 multi-call-safe event-count/`sp`-scoped `FirstReturnSteps`
 premises), proves:
 1. A single continuous `Boot0Steps` trace from `st0` to `stEnd`,
 2. `JumpedToBoot1 stEnd cfg.imgBase` (`pc32 = cfg.imgBase`, `a0 = KERNEL_START`, `a1 = 0`),
@@ -1566,7 +1596,7 @@ theorem bao1xBoot0_rustEntry_rfc8032_endToEnd {env : MmioEnv 32}
     (hMsgNoWrap : hdr.aadLen ≠ 0#32 →
       (hRun.valRun.stSigCall.mach.data.regs.get .a1).toNat +
       (hRun.valRun.stSigCall.mach.data.regs.get .a2).toNat < 2 ^ 32)
-    (hFromFirstRet : ∀ n st',
+    (hFromFirstRet : hRun.valRun.disc ≠ 0#32 → ∀ n st',
       Boot0Steps env n hRun.valRun.stFromCall st' →
       st'.mach.pc = pc64 0x6000_ad70#32 →
       st'.mmioLog = hRun.valRun.stFromCall.mmioLog →
@@ -1576,13 +1606,15 @@ theorem bao1xBoot0_rustEntry_rfc8032_endToEnd {env : MmioEnv 32}
       Boot0Steps env k hRun.valRun.stSigCall st' →
       st'.mach.pc = pc64 0x6000_b66a#32 →
       st'.mach.data.regs.get .sp = spVal →
-      (∃ pfx, st'.mmioLog = pfx ++ hRun.valRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.valRun.stSigCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 32))) →
       FirstReturnSteps env k 0x6000_b66a#32 hRun.valRun.stSigCall st')
     (hStFirstRet : hdr.aadLen ≠ 0#32 → ∀ k st',
       Boot0Steps env k hRun.valRun.stSigCall st' →
       st'.mach.pc = pc64 0x6000_b5c4#32 →
       st'.mach.data.regs.get .sp = spVal →
-      (∃ pfx, st'.mmioLog = pfx ++ hRun.valRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.valRun.stSigCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) →
       FirstReturnSteps env k 0x6000_b5c4#32 hRun.valRun.stSigCall st') :
     (∃ N : Nat, Boot0Steps env N st0 stEnd) ∧
     JumpedToBoot1 stEnd cfg.imgBase ∧

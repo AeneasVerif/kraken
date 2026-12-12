@@ -57,6 +57,7 @@ structure Sha512CompressBlocksContract (env : MmioEnv 32) where
       Boot0Steps env k st st' ∧ st'.mmioLog = pfx ++ st.mmioLog ∧
       HasOrderedMmio pfx (vrCombohashPrefixWrites srcBytes) ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfx → a = 0x4002_b00c#32) ∧
+      MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ∉ pfx ∧
       st'.mach.pc = pc64 ra ∧ st'.mach.data.regs.get .sp = spBase + 64#32 ∧
       (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
       Bao1xMmioMemLayout st'.mach.data.dmem ∧

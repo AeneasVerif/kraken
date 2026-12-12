@@ -602,9 +602,10 @@ private theorem boot0Step_blt (env : MmioEnv 32) {st : MmioState 32} {pc : BitVe
   apply boot0Step_of_eval hPc hDec; intro uCause
   unfold execDecoded Instr.interp Operation.interp ConstExpr.evalBranchTarget
   dsimp only [evalEffectsMmio, Config.bits, Config.ialign, bao1xCfg]
-  split
-  · rw [pc64_add_int64]; simp only [hAl, ↓reduceIte, evalEffectsMmio, pc64]
-  · simp only [evalEffectsMmio, pc64_add_nat]
+  by_cases hCmp : (st.mach.data.regs.get rs1).slt (st.mach.data.regs.get rs2) = true
+  · simp only [hCmp, ↓reduceIte]; rw [pc64_add_int64]
+    simp only [hAl, ↓reduceIte, evalEffectsMmio, pc64]
+  · simp only [hCmp, Bool.false_eq_true, ↓reduceIte, evalEffectsMmio, pc64_add_nat]
 
 private theorem regsV2_get_set_same_naf (cr : CryptoRegsV2) (r : Reg) (v : RVal) (hx : r ≠ .x0) :
     (cr.set r v).get r = v := by

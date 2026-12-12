@@ -777,8 +777,9 @@ run's external peripheral trace `extTrace` across all conjuncts:
   3. **Aperture Routing, `Kraken ↔ VexRiscv` Decoder Agreement, & `AuditCaveats` Discharge**,
   4. **Full Non-Cryptographic Boot Security** (`Boot0PolicyExecution`, `RustEntryBootRun` under
      `SigCheckRunContract`, `RustEntryRejectRun`, and whole-binary non-escape on `env`),
-  5. **Cryptographic KAT, 13 `COMBOHASH` Tables (`428` words), `bao1x-boot1.img` ABI, & Burned-In
-     Root Keys**, and
+  5. **Cryptographic KAT, 13 `COMBOHASH` Tables (`428` words), `bao1x-boot1.img` ABI, Burned-In
+     Root Keys, & Zero-Oracle RFC 8032 Finale (`Phase2BEd25519FinaleVerified` incl.
+     `bao1xBoot0_rustEntry_rfc8032_endToEnd` directly on hardware-backed `env`)**, and
   6. **Official `v0.10.0` (`5397e1b48`) `baobit` Kernel-Proved SHA-512 Identity** (128 KiB
      partition digest `a0680a73...` and `92,528`-byte code-only digest `563802e7...`). -/
 theorem baochip1xSilicon_boot0_security_and_crypto_of_cert
@@ -878,7 +879,7 @@ theorem baochip1xSilicon_boot0_security_and_crypto_of_cert
      (∀ (spMain : BitVec 32) (st0 stTrap : MmioState 32),
         Boot0.RustEntryRejectRun env spMain st0 stTrap →
         (∃ N, Boot0.Boot0Steps env N st0 stTrap) ∧ Boot0.TrappedInBoot0 env stTrap)) ∧
-    -- 5. Crypto KAT, 13 `COMBOHASH` tables, `bao1x-boot1.img` ABI, & burned-in root keys
+    -- 5. Crypto KAT, 13 `COMBOHASH` tables, `bao1x-boot1.img` ABI, root keys, & RFC 8032 Finale
     ((Boot0.boot0ReadU32s 0x145c4 8 = LeanQbe.T.Examples.Crypto.HmacHkdf.H0.toWords ∧
       LeanQbe.T.Examples.Crypto.Sha512.Spec.sha512 Boot0.boot0Sha512KatInput =
         Boot0.boot0Sha512KatExpected ∧
@@ -889,7 +890,8 @@ theorem baochip1xSilicon_boot0_security_and_crypto_of_cert
       Boot0.UNSIGNED_LEN + Boot0.bao1xBoot1Header.signedLen.toNat = Boot0.bao1xBoot1Size) ∧
      (∀ k : Fin 4,
        Boot0.rfc8032Ed25519phStrictOracle.validPubkey (Boot0.bao1xBoot0Pubkeys k).pk ∧
-       Boot0.rfc8032Ed25519phOracle.validPubkey (Boot0.bao1xBoot0Pubkeys k).pk)) ∧
+       Boot0.rfc8032Ed25519phOracle.validPubkey (Boot0.bao1xBoot0Pubkeys k).pk) ∧
+     Boot0.Phase2BEd25519FinaleVerified env) ∧
     -- 6. Official `v0.10.0` (`5397e1b48`) `baobit` kernel-proved SHA-512 digests
     (Boot0.bao1xBoot0Bytes.size = 93296 ∧
      LeanQbe.T.Examples.Crypto.Sha512.Spec.sha512 Boot0.bao1xBoot0PartitionBytes =
@@ -909,7 +911,7 @@ theorem baochip1xSilicon_boot0_security_and_crypto_of_cert
       hCry.1.combohashTables.1, hCry.1.combohashTables.2.2.2.1⟩,
      ⟨hCry.2.1.handoffAbi.1.2.2.2.1, hCry.2.1.handoffAbi.1.2.2.2.2.1,
       hCry.2.1.handoffAbi.1.2.2.2.2.2.1⟩,
-     hCry.2.2.1⟩, hV01⟩
+     hCry.2.2.1, hCry.2.2.2.2.2.finale⟩, hV01⟩
   intro a0 inputs ramTrace envTrace k n stTrace hPins hSiRun hEmpty0 hValidWr hCW
   have hInit := baochip1xSilicon_boot0_earlyInit_of_cert hCert a0 inputs ramTrace envTrace extTrace
     k (stTrace n) hPins hSiRun hEmpty0 hValidWr (fun hQ => (hCW hQ).2)
