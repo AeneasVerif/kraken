@@ -46,6 +46,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.Name
 open LeanQbe.T.Examples.LeanKernel.Core.Expr
 open LeanQbe.T.Examples.LeanKernel.Core.Replace
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevel
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevelCtors
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsExprCtors
 
@@ -466,9 +467,9 @@ theorem lk_string_hash_wp (Γ : Env)
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
       (∀ m1, MultiMayOom regs 32 →
         (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m1 →
-        lkDecNonFreeSpec (rt, pre, ()) m1
+        lkDecCoreSpec (rt, pre, ()) m1
           (fun _ m2 =>
-            lkDecNonFreeSpec (rt, s, ()) m2
+            lkDecCoreSpec (rt, s, ()) m2
               (fun _ m3 => Q (0#64, ()) m3) (fun _ _ _ _ => False))
           (fun _ _ _ _ => False)) ∧
       (∀ p m',
@@ -485,8 +486,8 @@ theorem lk_string_hash_wp (Γ : Env)
         Q (p, ()) m')
 
 theorem lk_name_mk_str_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
@@ -501,7 +502,7 @@ theorem lk_name_mk_str_wp (Γ : Env)
   apply wp_call_of_spec; apply hSH; dsimp only [vals, Arg.val, lkStringHashSpec]
   refine ⟨bs, hSAt, ?_⟩
   apply wp_call_of_spec; apply hMix; dsimp only [vals, Arg.val, lkMixHashSpec]
-  apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+  apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
   rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
   refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
   rcases hres with ⟨rfl, hoom, hm1⟩ |
@@ -511,9 +512,9 @@ theorem lk_name_mk_str_wp (Γ : Env)
       fsteps_nogrp
       ftactic =>
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1) (fun _ m2 hdec2 => ?_)
+        refine lkDecCoreSpec_mono (hOom m1 hoom hm1) (fun _ m2 hdec2 => ?_)
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono hdec2 (fun _ m3 hQ3 => ?_)
+        refine lkDecCoreSpec_mono hdec2 (fun _ m3 hQ3 => ?_)
         clear hQ; sym => fsteps
   · have hcap_ge : 32 ≤ cap := hal_le
     let rm' : LkRtMeta := { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }
@@ -616,7 +617,7 @@ theorem lk_lit_hash_wp (Γ : Env)
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
       (∀ m1, MultiMayOom regs 24 →
         (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m1 →
-        lkDecNonFreeSpec (rt, lit, ()) m1
+        lkDecCoreSpec (rt, lit, ()) m1
           (fun _ m2 => Q (0#64, ()) m2) (fun _ _ _ _ => False)) ∧
       (∀ p m',
         (∃ (regs' : List RegionEntry) (cap : Nat),
@@ -631,8 +632,8 @@ theorem lk_lit_hash_wp (Γ : Env)
         Q (p, ()) m')
 
 theorem lk_expr_mk_lit_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
@@ -648,7 +649,7 @@ theorem lk_expr_mk_lit_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec; apply hMkData; dsimp only [vals, Arg.val, lkExprMkDataSpec]
-      apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+      apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
       rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
       refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
       rcases hres with ⟨rfl, hoom, hm1⟩ |
@@ -658,7 +659,7 @@ theorem lk_expr_mk_lit_wp (Γ : Env)
           fsteps_nogrp
           ftactic =>
             apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-            refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1) (fun _ m2 hQ2 => ?_)
+            refine lkDecCoreSpec_mono (hOom m1 hoom hm1) (fun _ m2 hQ2 => ?_)
             clear hQ; sym => fsteps
       · have hcap_ge : 24 ≤ cap := hal_le
         let rm' : LkRtMeta := { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }
@@ -698,9 +699,9 @@ theorem lk_expr_mk_lit_wp (Γ : Env)
     ∃ (ofn oarg : BitVec 64) (F : Mem 64 → Prop),
       (cell64 (orig + 8#64) ofn ⋆ cell64 (orig + 16#64) oarg ⋆ F) m ∧
       if nfn = ofn ∧ narg = oarg then
-        lkDecNonFreeSpec (rt, nfn, ()) m
+        lkDecCoreSpec (rt, nfn, ()) m
           (fun _ m1 =>
-            lkDecNonFreeSpec (rt, narg, ()) m1
+            lkDecCoreSpec (rt, narg, ()) m1
               (fun _ m2 =>
                 lkIncSpec (orig, ()) m2 (fun _ m3 => Q (orig, ()) m3) (fun _ _ _ _ => False))
               (fun _ _ _ _ => False))
@@ -710,7 +711,7 @@ theorem lk_expr_mk_lit_wp (Γ : Env)
 
 theorem lk_expr_update_app_wp (Γ : Env)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
     (hMkApp : Γ.Has "lk_expr_mk_app" lkExprMkAppSpec) :
     ∀ xs m Q X, lkExprUpdateAppSpec xs m Q X → Func.wp Γ lk_expr_update_app.body xs m Q X := by
@@ -740,9 +741,9 @@ theorem lk_expr_update_app_wp (Γ : Env)
         refine ⟨fun _ => ?_, fun haf => absurd (hat.symm.trans haf) (by decide)⟩
         rw [ite_eq_left ⟨hf, ha⟩] at hbr
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono hbr (fun _ m1 h1 => ?_)
+        refine lkDecCoreSpec_mono hbr (fun _ m1 h1 => ?_)
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono h1 (fun _ m2 h2 => ?_)
+        refine lkDecCoreSpec_mono h1 (fun _ m2 h2 => ?_)
         apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
         refine lkIncSpec_mono h2 (fun _ m3 h3 => ?_)
         exact h3
@@ -759,9 +760,9 @@ theorem lk_expr_update_app_wp (Γ : Env)
     ∃ (nm oty obody : BitVec 64) (F : Mem 64 → Prop),
       (cell64 (orig + 8#64) nm ⋆ cell64 (orig + 16#64) oty ⋆ cell64 (orig + 24#64) obody ⋆ F) m ∧
       if nty = oty ∧ nbody = obody then
-        lkDecNonFreeSpec (rt, nty, ()) m
+        lkDecCoreSpec (rt, nty, ()) m
           (fun _ m1 =>
-            lkDecNonFreeSpec (rt, nbody, ()) m1
+            lkDecCoreSpec (rt, nbody, ()) m1
               (fun _ m2 =>
                 lkIncSpec (orig, ()) m2 (fun _ m3 => Q (orig, ()) m3) (fun _ _ _ _ => False))
               (fun _ _ _ _ => False))
@@ -777,7 +778,7 @@ theorem lk_expr_update_app_wp (Γ : Env)
 
 theorem lk_expr_update_lam_wp (Γ : Env)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
     (hBI : Γ.Has "lk_expr_binder_info" lkExprBinderInfoSpec)
     (hMkLam : Γ.Has "lk_expr_mk_lam" (lkExprMkBinderSpec 6 29#32)) :
@@ -821,9 +822,9 @@ theorem lk_expr_update_lam_wp (Γ : Env)
         refine ⟨fun _ => ?_, fun hbf => absurd (hbt.symm.trans hbf) (by decide)⟩
         rw [ite_eq_left ⟨ht, hb⟩] at hbr
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono hbr (fun _ m1 h1 => ?_)
+        refine lkDecCoreSpec_mono hbr (fun _ m1 h1 => ?_)
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono h1 (fun _ m2 h2 => ?_)
+        refine lkDecCoreSpec_mono h1 (fun _ m2 h2 => ?_)
         apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
         refine lkIncSpec_mono h2 (fun _ m3 h3 => ?_)
         exact h3
@@ -846,7 +847,7 @@ where
 
 theorem lk_expr_update_forall_wp (Γ : Env)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
     (hBI : Γ.Has "lk_expr_binder_info" lkExprBinderInfoSpec)
     (hMkForall : Γ.Has "lk_expr_mk_forall" (lkExprMkBinderSpec 7 31#32)) :
@@ -890,9 +891,9 @@ theorem lk_expr_update_forall_wp (Γ : Env)
         refine ⟨fun _ => ?_, fun hbf => absurd (hbt.symm.trans hbf) (by decide)⟩
         rw [ite_eq_left ⟨ht, hb⟩] at hbr
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono hbr (fun _ m1 h1 => ?_)
+        refine lkDecCoreSpec_mono hbr (fun _ m1 h1 => ?_)
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono h1 (fun _ m2 h2 => ?_)
+        refine lkDecCoreSpec_mono h1 (fun _ m2 h2 => ?_)
         apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
         refine lkIncSpec_mono h2 (fun _ m3 h3 => ?_)
         exact h3
@@ -909,11 +910,11 @@ theorem lk_expr_update_forall_wp (Γ : Env)
       (cell64 (orig + 8#64) nm ⋆ cell64 (orig + 16#64) oty ⋆
        cell64 (orig + 24#64) oval ⋆ cell64 (orig + 32#64) obody ⋆ F) m ∧
       if nty = oty ∧ nval = oval ∧ nbody = obody then
-        lkDecNonFreeSpec (rt, nty, ()) m
+        lkDecCoreSpec (rt, nty, ()) m
           (fun _ m1 =>
-            lkDecNonFreeSpec (rt, nval, ()) m1
+            lkDecCoreSpec (rt, nval, ()) m1
               (fun _ m2 =>
-                lkDecNonFreeSpec (rt, nbody, ()) m2
+                lkDecCoreSpec (rt, nbody, ()) m2
                   (fun _ m3 =>
                     lkIncSpec (orig, ()) m3 (fun _ m4 => Q (orig, ()) m4) (fun _ _ _ _ => False))
                   (fun _ _ _ _ => False))
@@ -930,7 +931,7 @@ theorem lk_expr_update_forall_wp (Γ : Env)
 
 theorem lk_expr_update_let_wp (Γ : Env)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
     (hND : Γ.Has "lk_expr_let_nondep" lkExprLetNondepSpec)
     (hMkLet : Γ.Has "lk_expr_mk_let" lkExprMkLetSpec) :
@@ -983,11 +984,11 @@ theorem lk_expr_update_let_wp (Γ : Env)
           refine ⟨fun _ => ?_, fun hbf => absurd (hbt.symm.trans hbf) (by decide)⟩
           rw [ite_eq_left ⟨ht, hv, hb⟩] at hbr
           apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-          refine lkDecNonFreeSpec_mono hbr (fun _ m1 h1 => ?_)
+          refine lkDecCoreSpec_mono hbr (fun _ m1 h1 => ?_)
           apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-          refine lkDecNonFreeSpec_mono h1 (fun _ m2 h2 => ?_)
+          refine lkDecCoreSpec_mono h1 (fun _ m2 h2 => ?_)
           apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-          refine lkDecNonFreeSpec_mono h2 (fun _ m3 h3 => ?_)
+          refine lkDecCoreSpec_mono h2 (fun _ m3 h3 => ?_)
           apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
           refine lkIncSpec_mono h3 (fun _ m4 h4 => ?_)
           exact h4
@@ -1016,7 +1017,7 @@ where
     ∃ (md oe : BitVec 64) (F : Mem 64 → Prop),
       (cell64 (orig + 8#64) md ⋆ cell64 (orig + 16#64) oe ⋆ F) m ∧
       if ne = oe then
-        lkDecNonFreeSpec (rt, ne, ()) m
+        lkDecCoreSpec (rt, ne, ()) m
           (fun _ m1 =>
             lkIncSpec (orig, ()) m1 (fun _ m2 => Q (orig, ()) m2) (fun _ _ _ _ => False))
           (fun _ _ _ _ => False)
@@ -1027,7 +1028,7 @@ where
 
 theorem lk_expr_update_mdata_wp (Γ : Env)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
     (hMkMData : Γ.Has "lk_expr_mk_mdata" lkExprMkMDataSpec) :
     ∀ xs m Q X, lkExprUpdateMDataSpec xs m Q X →
@@ -1046,7 +1047,7 @@ theorem lk_expr_update_mdata_wp (Γ : Env)
       fsteps_nogrp
       ftactic =>
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono hbr (fun _ m1 h1 => ?_)
+        refine lkDecCoreSpec_mono hbr (fun _ m1 h1 => ?_)
         apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
         refine lkIncSpec_mono h1 (fun _ m2 h2 => ?_)
         sym => fsteps
@@ -1065,7 +1066,7 @@ theorem lk_expr_update_mdata_wp (Γ : Env)
     ∃ (sn ix oe : BitVec 64) (F : Mem 64 → Prop),
       (cell64 (orig + 8#64) sn ⋆ cell64 (orig + 16#64) ix ⋆ cell64 (orig + 24#64) oe ⋆ F) m ∧
       if ne = oe then
-        lkDecNonFreeSpec (rt, ne, ()) m
+        lkDecCoreSpec (rt, ne, ()) m
           (fun _ m1 =>
             lkIncSpec (orig, ()) m1 (fun _ m2 => Q (orig, ()) m2) (fun _ _ _ _ => False))
           (fun _ _ _ _ => False)
@@ -1079,7 +1080,7 @@ theorem lk_expr_update_mdata_wp (Γ : Env)
 
 theorem lk_expr_update_proj_wp (Γ : Env)
     (hInc : Γ.Has "lk_inc" lkIncSpec)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
     (hMkProj : Γ.Has "lk_expr_mk_proj" lkExprMkProjSpec) :
     ∀ xs m Q X, lkExprUpdateProjSpec xs m Q X →
@@ -1101,7 +1102,7 @@ theorem lk_expr_update_proj_wp (Γ : Env)
       fsteps_nogrp
       ftactic =>
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono hbr (fun _ m1 h1 => ?_)
+        refine lkDecCoreSpec_mono hbr (fun _ m1 h1 => ?_)
         apply wp_call_of_spec; apply hInc; dsimp only [vals, Arg.val]
         refine lkIncSpec_mono h1 (fun _ m2 h2 => ?_)
         sym => fsteps

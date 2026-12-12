@@ -1440,6 +1440,7 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsContainers
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDecOom
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge
 public import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 public import LeanQbe.T.Examples.LeanKernel.Runtime.RuntimeElab

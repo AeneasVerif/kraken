@@ -62,7 +62,8 @@ Comprehensive arch-isolated verification for `Examples/LeanKernel/Runtime/`:
    `lean_uint64_to_nat` / `lean_cstr_to_nat` (`2^128 + 1` 3-limb) parity checks.
 3. **Closed stackalloc-free C0 test driver (`lk2aTestMod`)**: all 5 RC bands incl. active MT
    `[0xA0000001, 0xFFFFFFFF]` & active MT free, `LK_TAG_TASK` child drop, `m_cs_sz == 0` on big
-   types, `del_stack` growth + `lk_rt_reserve_del_stack` + fail-closed OOM `2u` & recovery, all
+   types, `del_stack` growth + `lk_rt_reserve_del_stack` + unconditional OOM sticky-freeze
+   (`LK_RC_STUCK_ST`) & recovery, all
    object accessors, allocation-free aliasing-safe `lk_nat_beq`/`lk_nat_ble` (even at 0 free
    `BiPool` words), `lk_alloc_mpz_limbs` trimming/demotion, `2^64-1`/`2^64`/div-by-0/sat,
    persistent `rb_map` snapshots & sharing, `LkHashMap` (`NULL` `out_val`, `get_or`, in-place
@@ -656,21 +657,53 @@ u64 lk2a_test_objects_and_rc(u64 arena, u64 arena_len) {
   if (lk_rt_reserve_del_stack(rt, 48ULL) != 1u || rt->del_cap < 48ULL) {
     return 43ULL;
   }
-  /* P1-1: Fail-closed del_stack OOM (returns 2u, oom_drops == 1, header intact) + recovery */
+  /* P1-1 / W2-P1-4: Unconditional del_stack OOM sticky-freeze (returns 1u, del_len == 0,
+     child frozen to LK_RC_STUCK_ST, oom_drops == 1) + recovery */
   LkRuntime *rt2 = (LkRuntime *)(arena + 49152ULL);
   lk_rt_init(rt2);
-  u64 fpar = arena + 51200ULL;
-  u64 fleaf = arena + 51232ULL;
-  *(u64 *)fpar = 1ULL | (16ULL << 32ULL) | (1ULL << 48ULL) | (1ULL << 56ULL);
-  *(u64 *)(fpar + 8ULL) = fleaf;
-  *(u64 *)fleaf = 1ULL | (8ULL << 32ULL);
-  if (lk_dec(rt2, fpar) != 2u || rt2->oom_drops != 1ULL ||
-      ((*(u64 *)fpar) & 0xFFFFFFFFULL) != 1ULL) {
+  if (lk_rt_add_region(rt2, arena + 53248ULL, 12288ULL) == 0ULL) {
     return 44ULL;
   }
-  if (lk_rt_add_region(rt2, arena + 53248ULL, 12288ULL) == 0ULL ||
-      lk_rt_reserve_del_stack(rt2, 16ULL) != 1u || rt2->del_cap < 16ULL) {
+  u64 fpar = lk_alloc_ctor(rt2, 1u, 1u, 0u);
+  u64 fleaf = lk_alloc_ctor(rt2, 0u, 0u, 0u);
+  if (fpar == 0ULL || fleaf == 0ULL) {
+    return 44ULL;
+  }
+  lk_ctor_set(fpar, 0u, fleaf);
+  /* Exhaust remaining pages with 128B ctors so del_stack realloc(128B) hits OOM */
+  u64 fill128 = 1ULL;
+  while (1) {
+    u64 blk = lk_alloc_ctor(rt2, 1u, 1u, 112u);
+    if (blk == 0ULL) {
+      break;
+    }
+    lk_ctor_set(blk, 0u, fill128);
+    fill128 = blk;
+  }
+  u64 live_pre_oom = rt2->live_objs;
+  if (lk_dec(rt2, fpar) != 1u || rt2->oom_drops != 1ULL || rt2->del_len != 0ULL ||
+      rt2->live_objs + 1ULL != live_pre_oom ||
+      ((*(u64 *)fleaf) & 0xFFFFFFFFULL) != (u64)LK_RC_STUCK_ST) {
+    return 44ULL;
+  }
+  lk_inc(fleaf);
+  if (lk_dec(rt2, fleaf) != 0u ||
+      ((*(u64 *)fleaf) & 0xFFFFFFFFULL) != (u64)LK_RC_STUCK_ST ||
+      rt2->live_objs + 1ULL != live_pre_oom) {
     return 45ULL;
+  }
+  /* Free one 128B filler slot to reclaim space for del_stack, then verify normal drop recovery */
+  if (fill128 == 1ULL) {
+    return 45ULL;
+  }
+  u64 fill_next = lk_ctor_get(fill128, 0u);
+  lk_ctor_set(fill128, 0u, 1ULL);
+  if (lk_dec(rt2, fill128) != 1u || lk_rt_reserve_del_stack(rt2, 16ULL) != 1u ||
+      rt2->del_cap < 16ULL) {
+    return 45ULL;
+  }
+  if (lk_dec(rt2, fill_next) != 1u || rt2->live_objs != 1ULL) {
+    return 46ULL;
   }
   u64 rp = lk_alloc_ctor(rt2, 1u, 1u, 0u);
   u64 rc = lk_alloc_ctor(rt2, 0u, 0u, 0u);
@@ -678,7 +711,7 @@ u64 lk2a_test_objects_and_rc(u64 arena, u64 arena_len) {
     return 46ULL;
   }
   lk_ctor_set(rp, 0u, rc);
-  if (lk_dec(rt2, rp) != 1u || rt2->live_objs != 0ULL) {
+  if (lk_dec(rt2, rp) != 1u || rt2->live_objs != 1ULL || rt2->del_len != 0ULL) {
     return 47ULL;
   }
   lk_rt_destroy(rt2);

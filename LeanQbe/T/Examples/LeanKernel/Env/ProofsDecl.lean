@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 public import LeanQbe.T.Examples.LeanKernel.Core.Spec
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
@@ -664,189 +665,8 @@ theorem env_lk_obj_tag_wp (Γ : Env) :
     sym => fsteps; tactic => exact htag ▸ hQ
 
 theorem env_lk_alloc_ctor_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec) :
-    ∀ xs m Q X, lkAllocCtorSpec xs m Q X → Func.wp Γ lk_alloc_ctor.body xs m Q X := by
-  dsimp [lk_alloc_ctor]; rintro ⟨rt, tag, numObjs, scalarSz, ⟨⟩⟩ m Q X hspec
-  unfold Func.wp lk_alloc_ctor_body; dsimp only [lkAllocCtorSpec] at hspec
-  by_cases hbad : lkMaxCtorTag < tag.toNat ∨ lkMaxCtorNumObjs < numObjs.toNat ∨
-      lkMaxCtorScalarsSize < scalarSz.toNat
-  · rw [ite_eq_left hbad] at hspec
-    unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize at hbad
-    by_cases ht : 243 < tag.toNat; · sym => fsteps
-    · by_cases hno : 255 < numObjs.toNat; · sym => fsteps
-      · have hsc : 1023 < scalarSz.toNat := by omega
-        sym => fsteps
-  · rw [ite_eq_right hbad] at hspec; rcases hspec with ⟨regs, live, rm, R, hm, hQ⟩
-    unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize at hbad
-    have htag_le : tag.toNat ≤ 243 := by omega
-    have hno_le : numObjs.toNat ≤ 255 := by omega
-    have hsc_le : scalarSz.toNat ≤ 1023 := by omega
-    let rawNat := lkCtorRawSize numObjs.toNat scalarSz.toNat
-    let alNat := lkCtorAlignedSize numObjs.toNat scalarSz.toNat
-    let rawBv : BitVec 64 :=
-      (8 : BitVec 64) + (numObjs.setWidth 64 <<< (3 : BitVec 64)) + scalarSz.setWidth 64
-    let alBv : BitVec 64 := (rawBv + (7 : BitVec 64)) &&& ~~~(7 : BitVec 64)
-    have hraw_eq : rawBv = BitVec.ofNat 64 rawNat := by
-      apply BitVec.eq_of_toNat_eq
-      have h1 := bv32_sw64_toNat numObjs; have h2 := bv32_sw64_toNat scalarSz
-      have hsh : (numObjs.setWidth 64 <<< (3 : BitVec 64)).toNat = numObjs.toNat * 8 := by
-        change (numObjs.setWidth 64 <<< (3 : Nat)).toNat = _
-        rw [BitVec.toNat_shiftLeft, h1, Nat.shiftLeft_eq,
-          Nat.mod_eq_of_lt (by omega : numObjs.toNat * 2 ^ 3 < 2 ^ 64)]
-      dsimp only [rawBv, rawNat, lkCtorRawSize]
-      rw [BitVec.toNat_add, BitVec.toNat_add, show ((8 : BitVec 64) : BitVec 64).toNat = 8 from rfl,
-        hsh, h2, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega : 8 + numObjs.toNat * 8 < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : 8 + numObjs.toNat * 8 + scalarSz.toNat < 2 ^ 64)]
-    have hraw_tn : (BitVec.ofNat 64 rawNat).toNat = rawNat := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp only [rawNat, lkCtorRawSize]; omega)]
-    have hal_eq : alBv = BitVec.ofNat 64 alNat := by
-      dsimp only [alBv]
-      rw [hraw_eq, show ~~~(7 : BitVec 64) = 0xFFFFFFFFFFFFFFF8#64 from BitVec.eq_of_toNat_eq rfl]
-      simpa [hraw_tn, alNat, lkCtorAlignedSize] using bv64_align8_eq' (BitVec.ofNat 64 rawNat)
-        (by rw [hraw_tn]; dsimp only [rawNat, lkCtorRawSize]; omega)
-    have hal_lt : alNat < 65536 := by
-      dsimp only [alNat, lkCtorAlignedSize, lkCtorRawSize, lkAlign8]; omega
-    have hal_tn : (BitVec.ofNat 64 alNat).toNat = alNat := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hraw_toNat : rawBv.toNat = rawNat := by rw [hraw_eq, hraw_tn]
-    have hal_toNat : alBv.toNat = alNat := by rw [hal_eq, hal_tn]
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        apply wp_call_of_spec; apply hMalloc; dsimp only [vals, Arg.val]
-        refine ⟨regs, live, lkRtMetaMem rt rm ⋆ R, sep_cast hm (by ac_rfl), fun p m1 hres => ?_⟩
-        rcases hres with ⟨rfl, hoom, hm1⟩ |
-            ⟨regs', cap, hgeom, hp_ne, hp_al, hal_le, hcap_ac, hcap16, hcap_al, hp_fit, hnone, hm1⟩
-        · sym => fsteps; tactic =>
-            left; exact ⟨rfl, (congrArg (MultiMayOom regs) hal_toNat).mp hoom,
-            sep_cast hm1 (by ac_rfl)⟩
-        · have hal_le' : alNat ≤ cap := (congrArg (· ≤ cap) hal_toNat).mp hal_le
-          have hcap_ac' : cap = allocCap alNat :=
-            (congrArg (fun k => cap = allocCap k) hal_toNat).mp hcap_ac
-          have hal_ge8 : 8 ≤ alNat := by
-            dsimp only [alNat, lkCtorAlignedSize, lkCtorRawSize, lkAlign8]; omega
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine wp_join_group (fun _ m2 =>
-                (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆
-                region p cap ⋆ lkRtMetaMem rt rm ⋆ R) m2) ?_ ?_
-              · intro _J _ m2 hm2
-                refine wp_join_state1 (α := BitVec 64) (t := i64) (fun v => v)
-                  (fun v m3 => v = BitVec.ofNat 64 alNat ∧ m3 = m2) ?_ ?_
-                · intro _J2 v m3 ⟨hv, rfl⟩; subst hv; dsimp only [Blocks.get]
-                  have hcap_ge : 8 + numObjs.toNat * 8 ≤ cap := by
-                    dsimp only [alNat, lkCtorAlignedSize, lkCtorRawSize, lkAlign8] at hal_le'; omega
-                  obtain ⟨w0, xs0, hxs0_len, hm2_arr⟩ := region_to_hdr_arr64 hcap_ge (by omega)
-                    (sep_cast hm2 (by ac_rfl) : (region p cap ⋆
-                      (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆
-                        lkRtMetaMem rt rm ⋆ R)) m3)
-                  clear hm2
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      rename_i m4 hm4
-                      have hhdr_eq :=
-                        lkMkCtorHdr_toWord_eq' tag numObjs scalarSz htag_le hno_le hsc_le
-                      dsimp only at hhdr_eq
-                      have hm4_hdr : (array64 (p + 8#64) xs0 ⋆
-                          (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆
-                           LeanObjHdr.bytesRep.atPtr p
-                             (lkMkCtorHdr tag.toNat numObjs.toNat scalarSz.toNat) ⋆
-                           region (p + BitVec.ofNat 64 (8 + numObjs.toNat * 8))
-                             (cap - (8 + numObjs.toNat * 8)) ⋆ lkRtMetaMem rt rm ⋆ R)) m4 := by
-                        change (array64 (p + 8#64) xs0 ⋆ (MultiHeapInv rt regs' _ ⋆
-                          cell64 p (lkMkCtorHdr tag.toNat numObjs.toNat scalarSz.toNat).toWord ⋆
-                          region _ _ ⋆ lkRtMetaMem rt rm ⋆ R)) m4
-                        rw [← hhdr_eq]; framecalc using hm4
-                      generalize hF_eq : (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆
-                          LeanObjHdr.bytesRep.atPtr p
-                            (lkMkCtorHdr tag.toNat numObjs.toNat scalarSz.toNat) ⋆
-                          region (p + BitVec.ofNat 64 (8 + numObjs.toNat * 8))
-                            (cap - (8 + numObjs.toNat * 8)) ⋆ lkRtMetaMem rt rm ⋆ R) = F at hm4_hdr
-                      have hno_tn := bv32_sw64_toNat numObjs
-                      refine wp_while_record (ts := [i64]) (α := BitVec 64 × List (BitVec 64))
-                        (fun s => (s.1, ())) (fun s => numObjs.toNat - s.1.toNat)
-                        (fun s => s.1.toNat ≤ numObjs.toNat ∧ s.2.length = numObjs.toNat ∧
-                          s.2.take s.1.toNat = List.replicate s.1.toNat 1#64)
-                        (fun s => array64 (p + 8#64) s.2) F
-                        (fun _L hL => hL (0#64, xs0) m4 ⟨Nat.zero_le _, hxs0_len, rfl⟩ hm4_hdr)
-                        fun _L ⟨i, xs⟩ m5 ⟨hi_le, hxl, htk⟩ hm5 ih => ?_
-                      dsimp only [Blocks.get] at hi_le hxl htk hm5 ⊢
-                      by_cases hilt : i.toNat < numObjs.toNat
-                      · have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
-                          rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                            Nat.mod_eq_of_lt (by omega)]
-                        sym =>
-                          fsteps_nogrp
-                          tactic =>
-                            rename_i hm6
-                            exact ih (i + 1#64, xs.set i.toNat 1#64) _
-                              (by dsimp only; rw [hi1]; omega)
-                              ⟨by dsimp only; rw [hi1]; omega, by simp [hxl],
-                               by dsimp only; rw [hi1]; exact list_take_set_rep hxl hilt htk⟩
-                              (by framecalc using hm6)
-                      · have hxs_rep : xs = List.replicate numObjs.toNat 1#64 := by
-                          rw [← List.take_length (l := xs), hxl,
-                            ← (by omega : i.toNat = numObjs.toNat)]
-                          exact htk
-                        rw [hxs_rep, ← hF_eq] at hm5; unfold lkRtMetaMem at hm5
-                        sym =>
-                          fsteps
-                          tactic =>
-                            rename_i hm6; right
-                            refine ⟨regs', cap, hgeom, hp_ne, hp_al,
-                              isTaggedScalar_of_aligned8 (by unfold aligned; omega), hal_le',
-                              hcap_ac', hcap16, hcap_al, hp_fit, hnone, ?_⟩
-                            unfold lkRtMetaMem; dsimp only; rw [BitVec.ofNat_toNat]; sep_ac hm6
-                · intro J2 hJ2
-                  have hult_cs : alBv.ult 65536#64 = true := by
-                    unfold BitVec.ult; rw [hal_toNat]; simp [hal_lt]
-                  exact FC.Head.head_wp_cmp_ult rfl rfl ⟨fun _ => hJ2 _ m2 ⟨hal_eq, rfl⟩,
-                    fun hf => absurd (hult_cs.symm.trans hf) (by decide)⟩
-              · intro J hJ
-                by_cases hgt : rawNat < alNat
-                · have hugt : rawBv.ult alBv = true := by
-                    unfold BitVec.ult; rw [hraw_toNat, hal_toNat]; simp [hgt]
-                  have hsplit3 : region p cap = (region p (alNat - 8) ⋆
-                      region (p + BitVec.ofNat 64 (alNat - 8)) 8 ⋆
-                      region (p + BitVec.ofNat 64 alNat) (cap - alNat)) := by
-                    rw [region_split_at' (a := alNat) hal_le' (by omega),
-                      region_split_at' (p := p) (a := alNat - 8) (by omega) (by omega),
-                      show alNat - (alNat - 8) = 8 by omega]
-                  have htail_addr : p + BitVec.ofNat 64 alNat - 8#64 =
-                      p + BitVec.ofNat 64 (alNat - 8) := by
-                    rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, ← BitVec.sub_eq_add_neg]; congr 1
-                    apply BitVec.eq_of_toNat_eq
-                    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hal_tn]; change 8 ≤ _; omega),
-                      hal_tn, show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt (by omega)]
-                  have hm1_sp := hm1; rw [hsplit3, ← htail_addr] at hm1_sp
-                  obtain ⟨wt, hm1_cell⟩ := sep_ex_l.mp (sep_mono
-                    (fun _ hx => region_to_cell_bits (b := 8) hx)
-                    (sep_cast hm1_sp (by ac_rfl) : (region (p + BitVec.ofNat 64 alNat - 8#64) 8 ⋆
-                      (region p (alNat - 8) ⋆ region (p + BitVec.ofNat 64 alNat) (cap - alNat) ⋆
-                       MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆
-                       lkRtMetaMem rt rm ⋆ R)) m1))
-                  refine FC.Head.head_wp_cmp_ugt rfl rfl
-                    ⟨fun _ => FC.Head.head_wp_add rfl rfl (FC.Head.head_wp_sub rfl rfl ?_),
-                     fun hf => absurd (hugt.symm.trans hf) (by decide)⟩
-                  have hst := store_cell64 (v0 := wt) 0#64 hm1_cell
-                  refine ⟨(congrArg (fun a => storeOk m1 i64 (p + a - 8#64))
-                    hal_eq.symm).mp hst.1, ?_⟩
-                  have hm2 : (cell64 (p + BitVec.ofNat 64 alNat - 8#64) 0#64 ⋆
-                      (region p (alNat - 8) ⋆ region (p + BitVec.ofNat 64 alNat) (cap - alNat) ⋆
-                       MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆
-                       lkRtMetaMem rt rm ⋆ R)) (storeMem m1 i64 (p + alBv - 8#64) 0#64) := by
-                    rw [hal_eq]; exact hst.2
-                  have hm2_r8 := sep_mono (P' := region (p + BitVec.ofNat 64 alNat - 8#64) 8)
-                    (fun _ => cell64_to_region8') hm2
-                  rw [htail_addr] at hm2_r8; apply hJ () _; rw [hsplit3]; sep_ac hm2_r8
-                · have hugt : rawBv.ult alBv = false := by
-                    unfold BitVec.ult; rw [hraw_toNat, hal_toNat]; simp [hgt]
-                  exact FC.Head.head_wp_cmp_ugt rfl rfl
-                    ⟨fun ht => absurd (ht.symm.trans hugt) (by decide),
-                     fun _ => hJ () m1 (sep_cast hm1 (by ac_rfl))⟩
+    ∀ xs m Q X, lkAllocCtorRegionSpec xs m Q X → Func.wp Γ lk_alloc_ctor.body xs m Q X :=
+  LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj.lk_alloc_ctor_region_wp Γ hMalloc
 
 theorem env_lk_ctor_get_wp (Γ : Env) :
     ∀ xs m Q X, lkCtorGetSpec xs m Q X → Func.wp Γ lk_ctor_get.body xs m Q X := by
@@ -915,7 +735,7 @@ theorem lk_rh_abbrev_wp (Γ : Env) :
   unfold Func.wp lk_rh_abbrev_body; sym => fsteps
 
 theorem lk_rh_mk_regular_wp (Γ : Env)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSetU32 : Γ.Has "lk_ctor_set_uint32" lkCtorSetU32Spec) :
     ∀ xs m Q X, lkRhMkRegularSpec xs m Q X → Func.wp Γ lk_rh_mk_regular.body xs m Q X := by
   dsimp [lk_rh_mk_regular]; rintro ⟨rt, ht, ⟨⟩⟩ m Q X ⟨regs, live, rm, R, hm, hQ⟩
@@ -923,7 +743,7 @@ theorem lk_rh_mk_regular_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+      apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
       rw [ite_eq_right (by decide)]
       refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
       rcases hres with ⟨rfl, hoom, hm1⟩ |

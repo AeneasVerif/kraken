@@ -654,7 +654,8 @@ private theorem lk2b_replace_cache_native_wp (Γ : Env)
       rw [ite_eq_right (by simp [hobj_ne0, hobj_ns])]
       refine ⟨hObj, LeanObjHdr.bytesRep.atPtr sh hSh ⋆ region c 408 ⋆ FOuter,
         by change (LeanObjHdr.bytesRep.atPtr obj hObj ⋆ _) m1; sep_ac hmS', ?_⟩
-      rw [ite_eq_left (by decide : (hObj.rc == 1#32) = true)]
+      rw [ite_eq_left (by decide :
+        LeanQbe.T.Examples.LeanKernel.Runtime.Spec.lkRcIsExcl hObj.rc = true)]
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -663,7 +664,8 @@ private theorem lk2b_replace_cache_native_wp (Γ : Env)
           rw [ite_eq_right (by simp [hsh_ne0, hsh_ns])]
           refine ⟨hSh, LeanObjHdr.bytesRep.atPtr obj hObj ⋆ region c 408 ⋆ FOuter,
             by change (LeanObjHdr.bytesRep.atPtr sh hSh ⋆ _) m1; sep_ac hmS', ?_⟩
-          rw [ite_eq_right (by decide : (hSh.rc == 1#32) ≠ true)]
+          rw [ite_eq_right (by decide :
+            LeanQbe.T.Examples.LeanKernel.Runtime.Spec.lkRcIsExcl hSh.rc ≠ true)]
           sym =>
             fsteps_nogrp
             ftactic =>

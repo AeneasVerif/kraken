@@ -450,7 +450,10 @@ u64 lk_dec_child(LkRuntime *rt, u64 c) {
     return 1ULL;
   }
   if (rc == 1ULL || rc == 0xFFFFFFFFULL) {
-    return lk_del_push(rt, c);
+    if (lk_del_push(rt, c) == 0ULL) {
+      *(u64 *)c = (hdr & 0xFFFFFFFF00000000ULL) | (u64)LK_RC_STUCK_ST;
+    }
+    return 1ULL;
   }
   if (rc <= (u64)LK_RC_ST_MAX) {
     *(u64 *)c = (hdr & 0xFFFFFFFF00000000ULL) | (rc - 1ULL);

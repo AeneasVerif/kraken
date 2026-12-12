@@ -67,6 +67,7 @@ open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.Name
 open LeanQbe.T.Examples.LeanKernel.Core.Level
 open LeanQbe.T.Examples.LeanKernel.Core.Expr
@@ -132,11 +133,11 @@ public section
   , ⟨"lk_is_exclusive", [i64], [i32], lkIsExclusiveSpec, false⟩
   , ⟨"lk_inc_n", [i64, i64], [], lkIncNSpec, false⟩
   , ⟨"lk_inc", [i64], [], lkIncSpec, false⟩
-  , ⟨"lk_del_push", [i64, i64], [i64], lkDelPushFastSpec, false⟩
-  , ⟨"lk_dec_child", [i64, i64], [i64], lkDecChildNonFreeSpec, false⟩
-  , ⟨"lk_drop_children", [i64, i64], [i64], lkDropChildrenEmptySpec, false⟩
-  , ⟨"lk_dec", [i64, i64], [i32], lkDecNonFreeSpec, false⟩
-  , ⟨"lk_alloc_ctor", [i64, i32, i32, i32], [i64], lkAllocCtorSpec, false⟩
+  , ⟨"lk_del_push", [i64, i64], [i64], lkDelPushSpec, false⟩
+  , ⟨"lk_dec_child", [i64, i64], [i64], lkDecChildFullSpec, false⟩
+  , ⟨"lk_drop_children", [i64, i64], [i64], lkDropChildrenFullSpec, false⟩
+  , ⟨"lk_dec", [i64, i64], [i32], lkDecCoreSpec, false⟩
+  , ⟨"lk_alloc_ctor", [i64, i32, i32, i32], [i64], lkAllocCtorRegionSpec, false⟩
   , ⟨"lk_ctor_get", [i64, i32], [i64], lkCtorGetSpec, false⟩
   , ⟨"lk_ctor_set", [i64, i32, i64], [], lkCtorSetSpec, false⟩
   , ⟨"lk_ctor_get_uint8", [i64, i32], [i32], lkCtorGetU8Spec, false⟩
@@ -291,7 +292,21 @@ theorem lkCoreLeanObjSegCert :
   intro Γ hMh hOwn
   have hInit := has_c0_mheap_init hMh.right
   have hMalloc := has_c0_mheap_malloc hMh.right
+  have hFree := has_c0_mheap_free hMh.right
+  have hRealloc := has_c0_mheap_realloc hMh.right
   have hIncN : Γ.Has "lk_inc_n" lkIncNSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hDelPush : Γ.Has "lk_del_push" lkDelPushSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hDecChild : Γ.Has "lk_dec_child" lkDecChildFullSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hDropChildren : Γ.Has "lk_drop_children" lkDropChildrenFullSpec :=
     has_of_sat_mem hOwn (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
@@ -304,11 +319,11 @@ theorem lkCoreLeanObjSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_is_exclusive_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_inc_n_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_inc_wp Γ hIncN⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_del_push_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_dec_child_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_drop_children_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_dec_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_alloc_ctor_wp Γ hMalloc⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_del_push_wp Γ hRealloc⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_dec_child_full_wp Γ hDelPush⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_drop_children_full_wp Γ hDecChild hFree⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_dec_core_wp Γ hDropChildren hFree⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_alloc_ctor_region_wp Γ hMalloc⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_get_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_get_uint8_wp Γ⟩,
@@ -327,11 +342,11 @@ theorem lkCoreNameLevelSegCert :
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-  have hDec : Γ.Has "lk_dec" lkDecNonFreeSpec :=
+  have hDec : Γ.Has "lk_dec" lkDecCoreSpec :=
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-  have hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec :=
+  have hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec :=
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
@@ -431,11 +446,11 @@ theorem lkCoreExprReplaceSegCert :
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-  have hDec : Γ.Has "lk_dec" lkDecNonFreeSpec :=
+  have hDec : Γ.Has "lk_dec" lkDecCoreSpec :=
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-  have hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec :=
+  have hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec :=
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
@@ -561,11 +576,11 @@ theorem lkCoreStrUpdatersSegCert :
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-  have hDec : Γ.Has "lk_dec" lkDecNonFreeSpec :=
+  have hDec : Γ.Has "lk_dec" lkDecCoreSpec :=
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-  have hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec :=
+  have hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec :=
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
@@ -1306,6 +1321,73 @@ theorem nv_lk_expr_accessors_and_rep_cache :
       have hm4' := sep_iff.mpr ⟨mA, mB, hu, hd, hA, hB⟩
       sep_ac hm4'
 
+/-- Closed `ModuleOk`-certified `m_rc = 1` owned-child OOM rollback theorem (`W2-P0-1`):
+passing an exclusive (`m_rc = 1`, leaf) owned object `hd` and scalar `1#64` (`List.nil`) to
+`lk_list_cons` under `LkTwoZoneInv rt H_heap H_persist` either succeeds with a fresh `LkCtor(1,2,0)`
+node OR on OOM calls `lk_dec(rt, hd)` to genuinely free `hd` and restore
+`LkTwoZoneInv rt (H_heap.erase hd) H_persist` with ZERO `LkHasDelCap` precondition and 0 leaks. -/
+theorem lk_list_cons_oom_owned_child_sound
+    {rt hd : BitVec 64} {eo : LkHeapObj} {H_heap : LkHeapMap} {H_persist : LkPersistMap}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hHd : H_heap hd = some eo) (hRc1 : eo.hdr.rc = 1#32) (hLeaf : eo.pay.children = [])
+    (hm : (LkTwoZoneInv rt H_heap H_persist ⋆ F) m) :
+    Func.wp lkCoreCertEnv lk_list_cons.body (rt, hd, 1#64, ()) m
+      (fun (r, ()) m' =>
+        (r = 0#64 ∧ (LkTwoZoneInv rt (H_heap.erase hd) H_persist ⋆ F) m') ∨
+        (r ≠ 0#64 ∧ isTaggedScalar r = false ∧
+         ∃ (R : Mem 64 → Prop),
+           (LeanObjHdr.bytesRep.atPtr r (lkMkCtorHdr 1 2 0) ⋆
+            cell64 (r + 8#64) hd ⋆ cell64 (r + 16#64) 1#64 ⋆ R) m'))
+      (fun _ _ _ _ => False) := by
+  have hm0 := hm
+  rcases sep_pure_l.mp hm with ⟨hdisjHP, hm1⟩
+  obtain ⟨m1, m2, hu, hd_m, ⟨regs, live, rm, addrs, dsRest, dsCapBytes, hnd, hqnd, hdisjHQ,
+    hdomH, hdomQ, hdelLen, hdelLe, hliveObjs, hcap0, hcapPos, hobjWf, hliveDom, hmH⟩, hPF⟩ :=
+    sep_iff.mp (sep_cast hm1 (by ac_rfl) :
+      (LkHeapZoneInv rt H_heap [] LkHeapMap.empty ⋆ (LkPersistMem H_persist ⋆ F)) m)
+  let Rrest : Mem 64 → Prop :=
+    (if rm.delCap = 0 then emp
+     else array64 rm.delStack ([] ++ dsRest) ⋆
+          region (rm.delStack + BitVec.ofNat 64 (rm.delCap * 8)) (dsCapBytes - rm.delCap * 8)) ⋆
+    lkHeapObjsMem H_heap addrs ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆ LkPersistMem H_persist ⋆ F
+  have hm_unp : (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ Rrest) m := by
+    have h1 := sep_iff.mpr ⟨m1, m2, hu, hd_m, hmH, hPF⟩
+    dsimp only [Rrest]; sep_ac h1
+  apply lk_list_cons_wp lkCoreCertEnv
+    (has_obj (by dsimp only [lkCoreLeanObjSpecs]
+                 repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by dsimp only [lkCoreLeanObjSpecs]
+                 repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by dsimp only [lkCoreLeanObjSpecs]
+                 repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+  dsimp only [lkListConsSpec]
+  refine ⟨regs, live, rm, Rrest, hm_unp, fun m_oom _ hm_oom => ?_, fun p m' hp => ?_⟩
+  · have htz_oom : (LkTwoZoneInv rt H_heap H_persist ⋆ F) m_oom := by
+      have hm_z : ((MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆
+          (if rm.delCap = 0 then emp
+           else array64 rm.delStack ([] ++ dsRest) ⋆
+                region (rm.delStack + BitVec.ofNat 64 (rm.delCap * 8))
+                  (dsCapBytes - rm.delCap * 8)) ⋆
+          lkHeapObjsMem H_heap addrs ⋆ lkHeapObjsMem LkHeapMap.empty []) ⋆
+          (LkPersistMem H_persist ⋆ F)) m_oom := by dsimp only [Rrest] at hm_oom; sep_ac hm_oom
+      obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp hm_z
+      have hHza : LkHeapZoneInv rt H_heap [] LkHeapMap.empty ma :=
+        ⟨regs, live, rm, addrs, dsRest, dsCapBytes, hnd, hqnd, hdisjHQ, hdomH, hdomQ, hdelLen,
+         hdelLe, hliveObjs, hcap0, hcapPos, hobjWf, hliveDom, hma⟩
+      exact sep_pure_l.mpr ⟨hdisjHP,
+        sep_cast (sep_iff.mpr ⟨ma, mb, hua, hda, hHza, hmb⟩) (by ac_rfl)⟩
+    left; right
+    refine ⟨H_heap, H_persist, F, htz_oom, Or.inr (Or.inr ⟨eo, 0, fun H' => H' = H_heap.erase hd,
+      hHd, by simp [lkRcIsLastRef, hRc1], ?_, fun H' m2 hHeq hm2 => ?_⟩)⟩
+    · unfold LkWorklistDropOomSafe; rw [hLeaf]; exact ⟨rfl, rfl, rfl⟩
+    · subst hHeq; right; dsimp only [lkDecNonFreeSpec]
+      rw [ite_eq_left (Or.inr (by decide : isTaggedScalar 1#64 = true))]
+      exact Or.inl ⟨rfl, hm2⟩
+  · rcases hp with ⟨regs', cap, _, hp_ne, _, hp_ns, _, _, _, hm'⟩
+    exact Or.inr ⟨hp_ne, hp_ns, MultiHeapInv rt regs' (live.insert p cap) ⋆
+      lkRtMetaMem rt { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat } ⋆
+      region (p + 24#64) (cap - 24) ⋆ Rrest, sep_cast hm' (by ac_rfl)⟩
+
 end
 
 /-! ## 4. `<= std3` Axiom Hygiene Guards -/
@@ -1368,5 +1450,6 @@ end
 #assert_std3 lk_rep_cache_lookup_twoZone_cert
 #assert_std3 nv_lk_expr_and_level_data
 #assert_std3 nv_lk_expr_accessors_and_rep_cache
+#assert_std3 lk_list_cons_oom_owned_child_sound
 
 end LeanQbe.T.Examples.LeanKernel.Core.Cert

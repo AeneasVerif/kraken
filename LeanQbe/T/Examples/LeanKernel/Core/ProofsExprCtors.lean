@@ -190,7 +190,7 @@ public section
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
       (∀ m1, MultiMayOom regs 16 →
         (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m1 →
-        lkDecNonFreeSpec (rt, v, ()) m1
+        lkDecCoreSpec (rt, v, ()) m1
           (fun _ m2 => Q (0#64, ()) m2) (fun _ _ _ _ => False)) ∧
       (∀ p m',
         (∃ (regs' : List RegionEntry) (cap : Nat),
@@ -205,13 +205,13 @@ public section
         Q (p, ()) m')
 
 theorem lk_lit_mk_nat_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec) :
     ∀ xs m Q X, lkLitMkSpec 0 xs m Q X → Func.wp Γ lk_lit_mk_nat.body xs m Q X := by
   dsimp [lk_lit_mk_nat]; rintro ⟨rt, n, ⟨⟩⟩ m Q X ⟨regs, live, rm, R, hm, hOom, hQ⟩
   unfold Func.wp lk_lit_mk_nat_body
-  apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+  apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
   rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
   refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
   rcases hres with ⟨rfl, hoom, hm1⟩ |
@@ -221,7 +221,7 @@ theorem lk_lit_mk_nat_wp (Γ : Env)
       fsteps_nogrp
       ftactic =>
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1) (fun _ m2 hQ2 => ?_)
+        refine lkDecCoreSpec_mono (hOom m1 hoom hm1) (fun _ m2 hQ2 => ?_)
         clear hQ; sym => fsteps
   · let rm' : LkRtMeta := { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }
     change (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
@@ -244,13 +244,13 @@ theorem lk_lit_mk_nat_wp (Γ : Env)
             dsimp only [FKeep] at hm2; framecalc using hm2
 
 theorem lk_lit_mk_str_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec) :
     ∀ xs m Q X, lkLitMkSpec 1 xs m Q X → Func.wp Γ lk_lit_mk_str.body xs m Q X := by
   dsimp [lk_lit_mk_str]; rintro ⟨rt, s, ⟨⟩⟩ m Q X ⟨regs, live, rm, R, hm, hOom, hQ⟩
   unfold Func.wp lk_lit_mk_str_body
-  apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+  apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
   rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
   refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
   rcases hres with ⟨rfl, hoom, hm1⟩ |
@@ -260,7 +260,7 @@ theorem lk_lit_mk_str_wp (Γ : Env)
       fsteps_nogrp
       ftactic =>
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1) (fun _ m2 hQ2 => ?_)
+        refine lkDecCoreSpec_mono (hOom m1 hoom hm1) (fun _ m2 hQ2 => ?_)
         clear hQ; sym => fsteps
   · let rm' : LkRtMeta := { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }
     change (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
@@ -413,7 +413,7 @@ theorem lk_list_level_flags_wp (Γ : Env)
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
       (∀ m1, MultiMayOom regs 24 →
         (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m1 →
-        lkDecNonFreeSpec (rt, id, ()) m1
+        lkDecCoreSpec (rt, id, ()) m1
           (fun _ m2 => Q (0#64, ()) m2) (fun _ _ _ _ => False)) ∧
       (∀ p m',
         (∃ (regs' : List RegionEntry) (cap : Nat),
@@ -428,8 +428,8 @@ theorem lk_list_level_flags_wp (Γ : Env)
         Q (p, ()) m')
 
 theorem lk_expr_mk_fvar_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
@@ -446,7 +446,7 @@ theorem lk_expr_mk_fvar_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec; apply hMkData; dsimp only [vals, Arg.val, lkExprMkDataSpec]
-      apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+      apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
       rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
       refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
       rcases hres with ⟨rfl, hoom, hm1⟩ |
@@ -456,7 +456,7 @@ theorem lk_expr_mk_fvar_wp (Γ : Env)
           fsteps_nogrp
           ftactic =>
             apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-            refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1) (fun _ m2 hQ2 => ?_)
+            refine lkDecCoreSpec_mono (hOom m1 hoom hm1) (fun _ m2 hQ2 => ?_)
             clear hQ; sym => fsteps
       · have hcap_ge : 24 ≤ cap := hal_le
         let rm' : LkRtMeta := { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }
@@ -497,7 +497,7 @@ theorem lk_expr_mk_fvar_wp (Γ : Env)
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
       (∀ m1, MultiMayOom regs 24 →
         (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m1 →
-        lkDecNonFreeSpec (rt, id, ()) m1
+        lkDecCoreSpec (rt, id, ()) m1
           (fun _ m2 => Q (0#64, ()) m2) (fun _ _ _ _ => False)) ∧
       (∀ p m',
         (∃ (regs' : List RegionEntry) (cap : Nat),
@@ -512,8 +512,8 @@ theorem lk_expr_mk_fvar_wp (Γ : Env)
         Q (p, ()) m')
 
 theorem lk_expr_mk_mvar_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
@@ -530,7 +530,7 @@ theorem lk_expr_mk_mvar_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec; apply hMkData; dsimp only [vals, Arg.val, lkExprMkDataSpec]
-      apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+      apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
       rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
       refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
       rcases hres with ⟨rfl, hoom, hm1⟩ |
@@ -540,7 +540,7 @@ theorem lk_expr_mk_mvar_wp (Γ : Env)
           fsteps_nogrp
           ftactic =>
             apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-            refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1) (fun _ m2 hQ2 => ?_)
+            refine lkDecCoreSpec_mono (hOom m1 hoom hm1) (fun _ m2 hQ2 => ?_)
             clear hQ; sym => fsteps
       · have hcap_ge : 24 ≤ cap := hal_le
         let rm' : LkRtMeta := { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }
@@ -581,7 +581,7 @@ theorem lk_expr_mk_mvar_wp (Γ : Env)
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
       (∀ m1, MultiMayOom regs 24 →
         (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m1 →
-        lkDecNonFreeSpec (rt, u, ()) m1
+        lkDecCoreSpec (rt, u, ()) m1
           (fun _ m2 => Q (0#64, ()) m2) (fun _ _ _ _ => False)) ∧
       (∀ p m',
         (∃ (regs' : List RegionEntry) (cap : Nat),
@@ -596,8 +596,8 @@ theorem lk_expr_mk_mvar_wp (Γ : Env)
         Q (p, ()) m')
 
 theorem lk_expr_mk_sort_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
@@ -625,7 +625,7 @@ theorem lk_expr_mk_sort_wp (Γ : Env)
           (fun v m2 => v = fl2 ∧ m = m2) ?_ ?_
         · rintro _J2 v2 _ ⟨hv2, rfl⟩
           apply wp_call_of_spec; apply hMkData; dsimp only [vals, Arg.val, lkExprMkDataSpec]
-          apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+          apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
           rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
           refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
           rcases hres with ⟨rfl, hoom, hm1⟩ |
@@ -635,7 +635,7 @@ theorem lk_expr_mk_sort_wp (Γ : Env)
               fsteps_nogrp
               ftactic =>
                 apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1) (fun _ m2 hQ2 => ?_)
+                refine lkDecCoreSpec_mono (hOom m1 hoom hm1) (fun _ m2 hQ2 => ?_)
                 clear hQ; sym => fsteps
           · have hcap_ge : 24 ≤ cap := hal_le
             let rm' : LkRtMeta :=
@@ -701,9 +701,9 @@ theorem lk_expr_mk_sort_wp (Γ : Env)
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
       (∀ m1, MultiMayOom regs 32 →
         (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m1 →
-        lkDecNonFreeSpec (rt, nm, ()) m1
+        lkDecCoreSpec (rt, nm, ()) m1
           (fun _ m2 =>
-            lkDecNonFreeSpec (rt, us, ()) m2
+            lkDecCoreSpec (rt, us, ()) m2
               (fun _ m3 => Q (0#64, ()) m3) (fun _ _ _ _ => False))
           (fun _ _ _ _ => False)) ∧
       (∀ p m',
@@ -720,8 +720,8 @@ theorem lk_expr_mk_sort_wp (Γ : Env)
         Q (p, ()) m')
 
 theorem lk_expr_mk_const_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
@@ -745,7 +745,7 @@ theorem lk_expr_mk_const_wp (Γ : Env)
       apply wp_call_of_spec; apply hLLF; dsimp only [vals, Arg.val, lkListLevelFlagsSpec]
       refine ⟨ds, hUAt, ?_⟩
       apply wp_call_of_spec; apply hMkData; dsimp only [vals, Arg.val, lkExprMkDataSpec]
-      apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+      apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
       rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
       refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
       rcases hres with ⟨rfl, hoom, hm1⟩ |
@@ -755,9 +755,9 @@ theorem lk_expr_mk_const_wp (Γ : Env)
           fsteps_nogrp
           ftactic =>
             apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-            refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1) (fun _ m2 hdec2 => ?_)
+            refine lkDecCoreSpec_mono (hOom m1 hoom hm1) (fun _ m2 hdec2 => ?_)
             apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-            refine lkDecNonFreeSpec_mono hdec2 (fun _ m3 hQ3 => ?_)
+            refine lkDecCoreSpec_mono hdec2 (fun _ m3 hQ3 => ?_)
             clear hQ; sym => fsteps
       · have hcap_ge : 32 ≤ cap := hal_le
         let rm' : LkRtMeta := { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }
@@ -805,9 +805,9 @@ theorem lk_expr_mk_const_wp (Γ : Env)
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
       (∀ m1, MultiMayOom regs 32 →
         (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m1 →
-        lkDecNonFreeSpec (rt, md, ()) m1
+        lkDecCoreSpec (rt, md, ()) m1
           (fun _ m2 =>
-            lkDecNonFreeSpec (rt, e, ()) m2
+            lkDecCoreSpec (rt, e, ()) m2
               (fun _ m3 => Q (0#64, ()) m3) (fun _ _ _ _ => False))
           (fun _ _ _ _ => False)) ∧
       (∀ p m',
@@ -824,8 +824,8 @@ theorem lk_expr_mk_const_wp (Γ : Env)
         Q (p, ()) m')
 
 theorem lk_expr_mk_mdata_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
     (hED : Γ.Has "lk_expr_data" lkExprDataSpec)
@@ -858,7 +858,7 @@ theorem lk_expr_mk_mdata_wp (Γ : Env)
               rw [BitVec.toNat_add, bv64_depth_sw32_toNat ed,
                 show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
             rw [hdp]; rfl
-          apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+          apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
           rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
           refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
           rcases hres with ⟨rfl, hoom, hm1⟩ |
@@ -868,9 +868,9 @@ theorem lk_expr_mk_mdata_wp (Γ : Env)
               fsteps_nogrp
               ftactic =>
                 apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1) (fun _ m2 hdec2 => ?_)
+                refine lkDecCoreSpec_mono (hOom m1 hoom hm1) (fun _ m2 hdec2 => ?_)
                 apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                refine lkDecNonFreeSpec_mono hdec2 (fun _ m3 hQ3 => ?_)
+                refine lkDecCoreSpec_mono hdec2 (fun _ m3 hQ3 => ?_)
                 clear hQ; sym => fsteps
           · have hcap_ge : 32 ≤ cap := hal_le
             let rm' : LkRtMeta :=
@@ -921,11 +921,11 @@ theorem lk_expr_mk_mdata_wp (Γ : Env)
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
       (∀ m1, MultiMayOom regs 40 →
         (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m1 →
-        lkDecNonFreeSpec (rt, sname, ()) m1
+        lkDecCoreSpec (rt, sname, ()) m1
           (fun _ m2 =>
-            lkDecNonFreeSpec (rt, idx, ()) m2
+            lkDecCoreSpec (rt, idx, ()) m2
               (fun _ m3 =>
-                lkDecNonFreeSpec (rt, e, ()) m3
+                lkDecCoreSpec (rt, e, ()) m3
                   (fun _ m4 => Q (0#64, ()) m4) (fun _ _ _ _ => False))
               (fun _ _ _ _ => False))
           (fun _ _ _ _ => False)) ∧
@@ -943,8 +943,8 @@ theorem lk_expr_mk_mdata_wp (Γ : Env)
         Q (p, ()) m')
 
 theorem lk_expr_mk_proj_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
     (hED : Γ.Has "lk_expr_data" lkExprDataSpec)
@@ -988,7 +988,7 @@ theorem lk_expr_mk_proj_wp (Γ : Env)
               rw [BitVec.toNat_add, bv64_depth_sw32_toNat ed,
                 show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
             rw [hdp]; rfl
-          apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+          apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
           rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
           refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
           rcases hres with ⟨rfl, hoom, hm1⟩ |
@@ -998,11 +998,11 @@ theorem lk_expr_mk_proj_wp (Γ : Env)
               fsteps_nogrp
               ftactic =>
                 apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1) (fun _ m2 hdec2 => ?_)
+                refine lkDecCoreSpec_mono (hOom m1 hoom hm1) (fun _ m2 hdec2 => ?_)
                 apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                refine lkDecNonFreeSpec_mono hdec2 (fun _ m3 hdec3 => ?_)
+                refine lkDecCoreSpec_mono hdec2 (fun _ m3 hdec3 => ?_)
                 apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                refine lkDecNonFreeSpec_mono hdec3 (fun _ m4 hQ4 => ?_)
+                refine lkDecCoreSpec_mono hdec3 (fun _ m4 hQ4 => ?_)
                 clear hQ; sym => fsteps
           · have hcap_ge : 40 ≤ cap := hal_le
             let rm' : LkRtMeta :=
@@ -1065,11 +1065,11 @@ theorem lk_expr_mk_proj_wp (Γ : Env)
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
       (∀ m1, MultiMayOom regs 48 →
         (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m1 →
-        lkDecNonFreeSpec (rt, nm, ()) m1
+        lkDecCoreSpec (rt, nm, ()) m1
           (fun _ m2 =>
-            lkDecNonFreeSpec (rt, ty, ()) m2
+            lkDecCoreSpec (rt, ty, ()) m2
               (fun _ m3 =>
-                lkDecNonFreeSpec (rt, body, ()) m3
+                lkDecCoreSpec (rt, body, ()) m3
                   (fun _ m4 => Q (0#64, ()) m4) (fun _ _ _ _ => False))
               (fun _ _ _ _ => False))
           (fun _ _ _ _ => False)) ∧
@@ -1109,8 +1109,8 @@ private theorem bv32_max_toNat (x y : BitVec 32) :
   · rw [ite_eq_right h]; split <;> omega
 
 theorem lk_expr_mk_lam_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU8 : Γ.Has "lk_ctor_set_uint8" lkCtorSetU8Spec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
@@ -1171,7 +1171,7 @@ theorem lk_expr_mk_lam_wp (Γ : Env)
                             apply wp_call_of_spec; apply hMkData
                             dsimp only [vals, Arg.val, lkExprMkDataSpec]
                             apply wp_call_of_spec; apply hAlloc
-                            dsimp only [vals, Arg.val, lkAllocCtorSpec]
+                            dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
                             rw [ite_eq_right (by
                               unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
                             refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
@@ -1182,12 +1182,12 @@ theorem lk_expr_mk_lam_wp (Γ : Env)
                                 fsteps_nogrp
                                 ftactic =>
                                   apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                                  refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1)
+                                  refine lkDecCoreSpec_mono (hOom m1 hoom hm1)
                                     (fun _ m2 hdec2 => ?_)
                                   apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                                  refine lkDecNonFreeSpec_mono hdec2 (fun _ m3 hdec3 => ?_)
+                                  refine lkDecCoreSpec_mono hdec2 (fun _ m3 hdec3 => ?_)
                                   apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                                  refine lkDecNonFreeSpec_mono hdec3 (fun _ m4 hQ4 => ?_)
+                                  refine lkDecCoreSpec_mono hdec3 (fun _ m4 hQ4 => ?_)
                                   clear hQ; sym => fsteps
                             · have hcap_ge : 48 ≤ cap := hal_le
                               let rm' : LkRtMeta :=
@@ -1321,8 +1321,8 @@ theorem lk_expr_mk_lam_wp (Γ : Env)
                      fun _ => hJ1 _ m ⟨hbv, rfl⟩⟩
 
 theorem lk_expr_mk_forall_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU8 : Γ.Has "lk_ctor_set_uint8" lkCtorSetU8Spec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
@@ -1384,7 +1384,7 @@ theorem lk_expr_mk_forall_wp (Γ : Env)
                             apply wp_call_of_spec; apply hMkData
                             dsimp only [vals, Arg.val, lkExprMkDataSpec]
                             apply wp_call_of_spec; apply hAlloc
-                            dsimp only [vals, Arg.val, lkAllocCtorSpec]
+                            dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
                             rw [ite_eq_right (by
                               unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
                             refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
@@ -1395,12 +1395,12 @@ theorem lk_expr_mk_forall_wp (Γ : Env)
                                 fsteps_nogrp
                                 ftactic =>
                                   apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                                  refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1)
+                                  refine lkDecCoreSpec_mono (hOom m1 hoom hm1)
                                     (fun _ m2 hdec2 => ?_)
                                   apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                                  refine lkDecNonFreeSpec_mono hdec2 (fun _ m3 hdec3 => ?_)
+                                  refine lkDecCoreSpec_mono hdec2 (fun _ m3 hdec3 => ?_)
                                   apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                                  refine lkDecNonFreeSpec_mono hdec3 (fun _ m4 hQ4 => ?_)
+                                  refine lkDecCoreSpec_mono hdec3 (fun _ m4 hQ4 => ?_)
                                   clear hQ; sym => fsteps
                             · have hcap_ge : 48 ≤ cap := hal_le
                               let rm' : LkRtMeta :=
@@ -1543,13 +1543,13 @@ theorem lk_expr_mk_forall_wp (Γ : Env)
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
       (∀ m1, MultiMayOom regs 56 →
         (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m1 →
-        lkDecNonFreeSpec (rt, nm, ()) m1
+        lkDecCoreSpec (rt, nm, ()) m1
           (fun _ m2 =>
-            lkDecNonFreeSpec (rt, ty, ()) m2
+            lkDecCoreSpec (rt, ty, ()) m2
               (fun _ m3 =>
-                lkDecNonFreeSpec (rt, val, ()) m3
+                lkDecCoreSpec (rt, val, ()) m3
                   (fun _ m4 =>
-                    lkDecNonFreeSpec (rt, body, ()) m4
+                    lkDecCoreSpec (rt, body, ()) m4
                       (fun _ m5 => Q (0#64, ()) m5) (fun _ _ _ _ => False))
                   (fun _ _ _ _ => False))
               (fun _ _ _ _ => False))
@@ -1570,8 +1570,8 @@ theorem lk_expr_mk_forall_wp (Γ : Env)
         Q (p, ()) m')
 
 theorem lk_expr_mk_let_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU8 : Γ.Has "lk_ctor_set_uint8" lkCtorSetU8Spec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
@@ -1666,7 +1666,7 @@ theorem lk_expr_mk_let_wp (Γ : Env)
                                         apply wp_call_of_spec; apply hMkData
                                         dsimp only [vals, Arg.val, lkExprMkDataSpec]
                                         apply wp_call_of_spec; apply hAlloc
-                                        dsimp only [vals, Arg.val, lkAllocCtorSpec]
+                                        dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
                                         rw [ite_eq_right (by
                                           unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize
                                           decide)]
@@ -1679,19 +1679,19 @@ theorem lk_expr_mk_let_wp (Γ : Env)
                                             ftactic =>
                                               apply wp_call_of_spec; apply hDec
                                               dsimp only [vals, Arg.val]
-                                              refine lkDecNonFreeSpec_mono (hOom m1 hoom hm1)
+                                              refine lkDecCoreSpec_mono (hOom m1 hoom hm1)
                                                 (fun _ m2 hdec2 => ?_)
                                               apply wp_call_of_spec; apply hDec
                                               dsimp only [vals, Arg.val]
-                                              refine lkDecNonFreeSpec_mono hdec2
+                                              refine lkDecCoreSpec_mono hdec2
                                                 (fun _ m3 hdec3 => ?_)
                                               apply wp_call_of_spec; apply hDec
                                               dsimp only [vals, Arg.val]
-                                              refine lkDecNonFreeSpec_mono hdec3
+                                              refine lkDecCoreSpec_mono hdec3
                                                 (fun _ m4 hdec4 => ?_)
                                               apply wp_call_of_spec; apply hDec
                                               dsimp only [vals, Arg.val]
-                                              refine lkDecNonFreeSpec_mono hdec4
+                                              refine lkDecCoreSpec_mono hdec4
                                                 (fun _ m5 hQ5 => ?_)
                                               clear hQ; sym => fsteps
                                         · have hcap_ge : 56 ≤ cap := hal_le
