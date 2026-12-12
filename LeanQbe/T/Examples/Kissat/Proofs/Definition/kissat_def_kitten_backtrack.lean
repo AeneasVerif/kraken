@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -24,7 +25,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Definition
@@ -331,323 +332,404 @@ private theorem bt_stop_of_le_lvl {scr scrl : List (BitVec 32)} {mv target_lvl t
       Nat.mod_eq_of_lt (by omega), hlv_eq, List.getElem?_eq_getElem (by omega), Option.getD_some]
   rw [hget_lv] at hle_raw; exact hle_raw⟩
 
-/-- FrameCalc WP soundness proof of `kissat_def_kitten_backtrack` against
-`defKittenBacktrackSpec`. -/
-public theorem kissat_def_kitten_backtrack_wp (Γ : Env) :
-    ∀ a m Q X, defKittenBacktrackSpec a m Q X →
-      Func.wp Γ kissat_def_kitten_backtrack_body a m Q X := by
-  rintro ⟨hp, target_lvl, ⟨⟩⟩ m Q X ⟨h, scr, R, hok, hm, hQ⟩
+private def BtJoinInv (h : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop)
+    (scr : List (BitVec 32)) (mv target_lvl : BitVec 32) (te_n : Nat) : Mem 64 → Prop :=
+  fun m' =>
+    ∃ scr' : List (BitVec 32), BtKeep scr mv.toNat scr' ∧
+      BtSem scr mv target_lvl te_n scr' ∧
+      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m'
+
+private c0_subexpr_slice! btPrologueSub from kissat_def_kitten_backtrack_body at []
+  cut [cont at [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group]]
+
+private c0_subexpr! btLoopStepSub from kissat_def_kitten_backtrack_body
+  at [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_group, entry, body 0]
+
+private theorem bt_prologue_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {hp : BitVec 64} {target_lvl : BitVec 32} {h : FullHdr}
+    {scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    {cont : Val i64 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 →
+      Val i32 → Expr Val Cont []}
+    (hok : FidK6BufOk scr)
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m)
+    (hQ : ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
+      scr'.length = scr.length →
+      (∀ idx < scr.length,
+        (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4202) ∨ (4203 ≤ idx ∧ idx < 4224) ∨
+          (4224 + 2 * (scr[fkhMaxV]?.getD 0#32).toNat ≤ idx ∧
+            idx < 4224 + 9 * (scr[fkhMaxV]?.getD 0#32).toNat) ∨
+          4224 + 11 * (scr[fkhMaxV]?.getD 0#32).toNat ≤ idx) →
+        scr'[idx]? = scr[idx]?) →
+      DefK6BtPost scr target_lvl scr' →
+      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → Q () m')
+    (hCont : ∀ (mv nv te_init : BitVec 32),
+      scr[fkhMaxV]?.getD 0#32 = mv →
+      scr[fkhNv]?.getD 0#32 = nv →
+      scr[fkhTrlEnd]?.getD 0#32 = te_init →
+      256 ≤ mv.toNat → mv.toNat ≤ 8192 → nv.toNat ≤ mv.toNat →
+      4224 + 47 * mv.toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤ scr.length →
+      wp Γ Q X (cont h.scratch_buf mv nv (4224#32 + mv) (4224#32 + 4#32 * mv)
+        (4224#32 + 5#32 * mv) (4224#32 + 9#32 * mv) te_init) m) :
+    wp Γ Q X (btPrologueSub hp cont) m := by
   have hmv_lo : 256 ≤ (scr[fkhMaxV]?.getD 0#32).toNat := fidK6BufOk_mv_lo hok
   have hmv_hi : (scr[fkhMaxV]?.getD 0#32).toNat ≤ 8192 := fidK6BufOk_mv_hi hok
   have hfit : 4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤
       scr.length := fidK6BufOk_fit hok
   have h4214 : 4214 < scr.length := by unfold fkhMaxV at *; omega
   have h4192 : 4192 < scr.length := by omega
-  let mv := scr[4214]'h4214
-  let nv := scr[4192]'h4192
-  have hmv_eq : (scr[fkhMaxV]?.getD 0#32) = mv := by
-    unfold fkhMaxV; rw [List.getElem?_eq_getElem h4214, Option.getD_some]
-  have hnv_eq : (scr[fkhNv]?.getD 0#32) = nv := by
-    unfold fkhNv; rw [List.getElem?_eq_getElem h4192, Option.getD_some]
+  have h4197 : 4197 < scr.length := by omega
+  generalize hmv_def : scr[4214]'h4214 = mv
+  generalize hnv_def : scr[4192]'h4192 = nv
+  generalize hte_def : scr[4197]'h4197 = te_init
+  have hmv_eq : scr[fkhMaxV]?.getD 0#32 = mv := by
+    unfold fkhMaxV; rw [List.getElem?_eq_getElem h4214, Option.getD_some, hmv_def]
+  have hnv_eq : scr[fkhNv]?.getD 0#32 = nv := by
+    unfold fkhNv; rw [List.getElem?_eq_getElem h4192, Option.getD_some, hnv_def]
+  have hte_eq : scr[fkhTrlEnd]?.getD 0#32 = te_init := by
+    unfold fkhTrlEnd; rw [List.getElem?_eq_getElem h4197, Option.getD_some, hte_def]
   rw [hmv_eq] at hmv_lo hmv_hi hfit
-  unfold Func.wp kissat_def_kitten_backtrack_body
+  unfold btPrologueSub
   sym =>
     fsteps_nogrp
     · ftactic =>
         have hgt : mv.toNat < nv.toNat := by
           have h1 : scr[16856 / 4].toNat < scr[16768 / 4].toNat := by assumption
-          exact h1
+          change (scr[4214]'h4214).toNat < (scr[4192]'h4192).toNat at h1
+          rwa [hmv_def, hnv_def] at h1
         exact hQ scr m rfl (fun _ _ _ => rfl)
           (fun hcl _ _ => by have := hcl.1; rw [hmv_eq, hnv_eq] at this; omega) hm
     · ftactic =>
         have hnv_le : nv.toNat ≤ mv.toNat := by
           have hnot : ¬ scr[16856 / 4].toNat < scr[16768 / 4].toNat := by assumption
-          change ¬ mv.toNat < nv.toNat at hnot; omega
-        refine wp_join_state_pure (ts := [i32]) (α := BitVec 32)
-          (fun te => (te, ()))
-          (fun te => te.toNat ≤ mv.toNat ∧ BtSem scr mv target_lvl te.toNat scr)
-          (fun _ te0 ⟨hte0, hsem0⟩ => by
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                refine wp_loop_break_group (brkTs := [i32]) (lpTs := [i32])
-                  (fun (te, ()) me => ∃ scre : List (BitVec 32), BtKeep scr mv.toNat scre ∧
-                    BtSem scr mv target_lvl te.toNat scre ∧ BtStop scr mv target_lvl te.toNat ∧
-                    (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scre ⋆ R) me)
-                  (fun rem (te, ()) ml => ∃ scrl : List (BitVec 32), te.toNat ≤ mv.toNat ∧
-                    rem = te.toNat ∧ BtKeep scr mv.toNat scrl ∧
-                    BtSem scr mv target_lvl te.toNat scrl ∧
-                    (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrl ⋆ R) ml)
-                  (fun _ ⟨te, ⟨⟩⟩ me ⟨scre, hke, hse, hstop, hme⟩ => by
-                    have hle : scre.length = scr.length := hke.1
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        refine wp_join0
-                          (fun mf => ∃ scrf : List (BitVec 32), BtKeep scr mv.toNat scrf ∧
-                            DefK6BtPost scr target_lvl scrf ∧
-                            (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrf ⋆ R) mf)
-                          (fun _ mf ⟨scrf, hbf, hbtp, hmf⟩ => by
-                            sym =>
-                              fsteps
-                              ftactic =>
-                                refine hQ scrf mf hbf.1 (fun idx hi hor => ?_) hbtp hmf
-                                rw [hmv_eq] at hor; exact hbf.2 idx hi hor)
-                          (fun J0 hJ0 => by
-                            sym =>
-                              fsteps
-                              · ftactic =>
-                                  rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _
-                                  have hbf := btKeep_eq_hdr hpk3
-                                    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
-                                    (btKeep_eq_hdr hpk2 (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
-                                      (btKeep_eq_hdr hpk1 (Or.inr (Or.inr (Or.inl rfl))) hke))
-                                  have hsf := btSem_set_hdr hpk3 (by decide)
-                                    (btSem_set_hdr hpk2 (by decide)
-                                      (btSem_set_hdr hpk1 (by decide) hse))
-                                  refine ⟨pk3, hbf,
-                                    bt_mk_post hmv_eq hok hbf hsf hstop ?_ ?_, by framecalc⟩
-                                  · unfold fkhLvl
-                                    rw [hpk3, List.getElem?_set_ne (by decide), hpk2,
-                                      List.getElem?_set_self
-                                        (by rw [hpk1, List.length_set, hle]; omega),
-                                      Option.getD_some]
-                                  · unfold fkhTrlEnd
-                                    rw [hpk3, List.getElem?_set_ne (by decide), hpk2,
-                                      List.getElem?_set_ne (by decide), hpk1,
-                                      List.getElem?_set_self (by rw [hle]; omega), Option.getD_some]
-                              · ftactic =>
-                                  rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _
-                                  have hbf := btKeep_eq_hdr hpk2
-                                    (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
-                                    (btKeep_eq_hdr hpk1 (Or.inr (Or.inr (Or.inl rfl))) hke)
-                                  have hsf := btSem_set_hdr hpk2 (by decide)
-                                    (btSem_set_hdr hpk1 (by decide) hse)
-                                  refine ⟨pk2, hbf,
-                                    bt_mk_post hmv_eq hok hbf hsf hstop ?_ ?_, by framecalc⟩
-                                  · unfold fkhLvl
-                                    rw [hpk2,
-                                      List.getElem?_set_self
-                                        (by rw [hpk1, List.length_set, hle]; omega),
-                                      Option.getD_some]
-                                  · unfold fkhTrlEnd
-                                    rw [hpk2, List.getElem?_set_ne (by decide), hpk1,
-                                      List.getElem?_set_self (by rw [hle]; omega),
-                                      Option.getD_some]))
-                  (fun Je Lt rem ⟨te, ⟨⟩⟩ ml hJe hLt ⟨scrl, hte_le, hrem, hkl, hsl, hml⟩ => by
-                    subst hrem
-                    have hll : scrl.length = scr.length := hkl.1
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          exact ⟨scrl, hkl, hsl,
-                            bt_stop_of_ge_nv hmv_eq hnv_eq hmv_hi (by omega) hte_le hkl hsl
-                              (fun _ => by assumption), hml⟩
-                      · ftactic =>
-                          exact ⟨scrl, hkl, hsl,
-                            bt_stop_of_le_lvl hmv_eq hmv_hi (by omega) hte_le hkl hsl
-                              (fun _ _ => by assumption), hml⟩
-                      · ftactic =>
-                          have hte_pos : 0 < te.toNat := by assumption
-                          have hte1 : (te - 1#32).toNat = te.toNat - 1 := fa1_bv32_sub1 hte_pos
-                          have htr0 : (4224#32 + 5#32 * mv + te).toNat =
-                              4224 + 5 * mv.toNat + te.toNat :=
-                            fa1_k6_off_add mv te (k := 5) hmv_hi (by decide) (by omega)
-                          have htr_n : (4224#32 + 5#32 * mv + te - 1#32).toNat =
-                              4224 + 5 * mv.toNat + te.toNat - 1 := by
-                            rw [fa1_bv32_sub1 (by omega), htr0]
-                          have htr_lt : (4224#32 + 5#32 * mv + te - 1#32).toNat < scrl.length := by
-                            rw [hll, htr_n]; omega
-                          let lit := scrl[(4224#32 + 5#32 * mv + te - 1#32).toNat]'htr_lt
-                          let v := lit >>> 1#32
-                          have hv_n : v.toNat = lit.toNat / 2 := fa1_bv32_lshr1 lit
-                          have hidx_tr : (2 ^ 32 - 1 % 2 ^ 32 +
-                                (4224 + 5 % 2 ^ 32 * mv.toNat + te.toNat)) % 2 ^ 32 =
-                              (4224#32 + 5#32 * mv + te - 1#32).toNat := by
-                            rw [htr_n]; omega
-                          have hget_lit : scrl[(2 ^ 32 - 1 % 2 ^ 32 +
-                                (4224 + 5 % 2 ^ 32 * mv.toNat + te.toNat)) % 2 ^ 32]'(by
-                                  rw [hidx_tr]; exact htr_lt) = lit := by
-                            rw [← Option.some_inj,
-                              ← List.getElem?_eq_getElem (by rw [hidx_tr]; exact htr_lt),
-                              hidx_tr, List.getElem?_eq_getElem htr_lt]
-                          have hv_lt : v.toNat < nv.toNat := by
-                            have hnot : ¬ scr[16768 / 4].toNat ≤
-                                (scrl[(2 ^ 32 - 1 % 2 ^ 32 +
-                                  (4224 + 5 % 2 ^ 32 * mv.toNat + te.toNat)) % 2 ^ 32] >>>
-                                  1#32).toNat := by assumption
-                            rw [hget_lit] at hnot
-                            change ¬ nv.toNat ≤ v.toNat at hnot; omega
-                          have hlit_lt : lit.toNat < 2 * mv.toNat := by omega
-                          have hln_lt : (lit ^^^ 1#32).toNat < 2 * mv.toNat :=
-                            fa1_bv32_xor1_lt lit hlit_lt
-                          have hlv_n : (4224#32 + v).toNat = 4224 + v.toNat := by
-                            have := fa1_k6_off_add mv v (k := 0) hmv_hi (by decide) (by omega)
-                            simpa using this
-                          have hrs_n : (4224#32 + mv + v).toNat =
-                              4224 + mv.toNat + v.toNat := by
-                            have := fa1_k6_off_add mv v (k := 1) hmv_hi (by decide) (by omega)
-                            simpa using this
-                          have hv0_n : (4224#32 + 9#32 * mv + lit).toNat =
-                              4224 + 9 * mv.toNat + lit.toNat :=
-                            fa1_k6_off_add mv lit (k := 9) hmv_hi (by decide) (by omega)
-                          have hv1_n : (4224#32 + 9#32 * mv + (lit ^^^ 1#32)).toNat =
-                              4224 + 9 * mv.toNat + (lit ^^^ 1#32).toNat :=
-                            fa1_k6_off_add mv (lit ^^^ 1#32) (k := 9)
-                              hmv_hi (by decide) (by omega)
-                          have hlv_lt : (4224#32 + v).toNat < scrl.length := by
-                            rw [hll, hlv_n]; omega
-                          have hrs_lt : (4224#32 + mv + v).toNat < scrl.length := by
-                            rw [hll, hrs_n]; omega
-                          have hv0_lt : (4224#32 + 9#32 * mv + lit).toNat < scrl.length := by
-                            rw [hll, hv0_n]; omega
-                          have hv1_lt : (4224#32 + 9#32 * mv + (lit ^^^ 1#32)).toNat <
-                              scrl.length := by rw [hll, hv1_n]; omega
-                          have h4202_lt : 16808 / 4 < scrl.length := by rw [hll]; omega
-                          have hqsv_n : (4224#32 + 4#32 * mv + v).toNat =
-                              4224 + 4 * mv.toNat + v.toNat :=
-                            fa1_k6_off_add mv v (k := 4) hmv_hi (by decide) (by omega)
-                          have hqsv_lt : (4224#32 + 4#32 * mv + v).toNat < scrl.length := by
-                            rw [hll, hqsv_n]; omega
-                          have hqs_ok : ∀ qs : BitVec 32, qs.toNat < nv.toNat →
-                              (4224#32 + 4#32 * mv + qs).toNat < scrl.length := fun qs hqs => by
-                            rw [hll, fa1_k6_off_add mv qs (k := 4) hmv_hi (by decide) (by omega)]
-                            omega
-                          have hgt_lv :
-                              target_lvl.toNat < (scrl[4224 + v.toNat]?.getD 0#32).toNat := by
-                            have hidx_v : (4224 + (scrl[(2 ^ 32 - 1 % 2 ^ 32 +
-                                (4224 + 5 % 2 ^ 32 * mv.toNat + te.toNat)) % 2 ^ 32]'(by
-                                  rw [hidx_tr]; exact htr_lt) >>> 1#32).toNat) % 2 ^ 32 =
-                                4224 + v.toNat := by
-                              rw [hget_lit]
-                              exact Nat.mod_eq_of_lt (by change 4224 + v.toNat < 2 ^ 32; omega)
-                            have hnot_le : ¬ (scrl[(4224 + (scrl[(2 ^ 32 - 1 % 2 ^ 32 +
-                                (4224 + 5 % 2 ^ 32 * mv.toNat + te.toNat)) % 2 ^ 32]'(by
-                                  rw [hidx_tr]; exact htr_lt) >>> 1#32).toNat) % 2 ^ 32]'(by
-                                  rw [hidx_v, hll]; omega)).toNat ≤ target_lvl.toNat := by
-                              assumption
-                            have hget_v : scrl[(4224 + (scrl[(2 ^ 32 - 1 % 2 ^ 32 +
-                                (4224 + 5 % 2 ^ 32 * mv.toNat + te.toNat)) % 2 ^ 32]'(by
-                                  rw [hidx_tr]; exact htr_lt) >>> 1#32).toNat) % 2 ^ 32]'(by
-                                  rw [hidx_v, hll]; omega) = scrl[4224 + v.toNat]?.getD 0#32 := by
-                              rw [List.getElem?_eq_getElem (by rw [hll]; omega), Option.getD_some]
-                              congr 1
-                            rw [hget_v] at hnot_le; omega
-                          let invBt : Mem 64 → Prop := fun m' =>
-                            ∃ scr' : List (BitVec 32), BtKeep scr mv.toNat scr' ∧
-                              BtSem scr mv target_lvl (te.toNat - 1) scr' ∧
-                              (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m'
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ pk4 hpk4 _ _ _
-                                pk5 hpk5 _ _
-                              have hk5 : BtKeep scr mv.toNat pk5 :=
-                                btKeep_eq_hdr hpk5
-                                  (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))
-                                  (btKeep_eq_rsn hpk4 hmv_hi
-                                    (Nat.lt_of_lt_of_le hv_lt hnv_le)
-                                    (btKeep_eq_v hpk3 hmv_hi
-                                      (Nat.lt_of_lt_of_le hv_lt hnv_le)
-                                      (btKeep_eq_arr (k := 9) hpk2 hmv_hi
-                                        (Or.inr (Or.inr rfl)) (fun _ => hln_lt)
-                                        (fun h => absurd rfl h)
-                                        (btKeep_eq_arr (k := 9) hpk1 hmv_hi
-                                          (Or.inr (Or.inr rfl)) (fun _ => hlit_lt)
-                                          (fun h => absurd rfl h) hkl))))
-                              have hpk5_eq : pk5 =
-                                  ((((scrl.set (4224 + 9 * mv.toNat + lit.toNat) 0#32).set
-                                    (4224 + 9 * mv.toNat + (lit ^^^ 1#32).toNat) 0#32).set
-                                    (4224 + (lit >>> 1#32).toNat) 0#32).set
-                                    (4224 + mv.toNat + (lit >>> 1#32).toNat) 0xFFFFFFFF#32).set
-                                    fkhUnass (scrl[fkhUnass]?.getD 0#32 + 1#32) := by
-                                change pk1 = scrl.set (4224#32 + 9#32 * mv + lit).toNat 0#32 at hpk1
-                                change pk2 =
-                                  pk1.set (4224#32 + 9#32 * mv + (lit ^^^ 1#32)).toNat 0#32 at hpk2
-                                change pk3 = pk2.set (4224#32 + v).toNat 0#32 at hpk3
-                                change pk4 = pk3.set (4224#32 + mv + v).toNat 0xFFFFFFFF#32 at hpk4
-                                change pk5 = pk4.set (16792 / 4) (pk4[16792 / 4] + 1#32) at hpk5
-                                rw [hpk5]
-                                have h4198_eq : pk4[16792 / 4]'(by
-                                    rw [hpk4, hpk3, hpk2, hpk1, List.length_set, List.length_set,
-                                      List.length_set, List.length_set, hll]; omega) =
-                                    scrl[fkhUnass]?.getD 0#32 := by
-                                  have h1 : pk4[4198]? = scrl[4198]? := by
-                                    rw [hpk4, hpk3, hpk2, hpk1, hrs_n, hlv_n, hv1_n, hv0_n,
-                                      List.getElem?_set_ne (by omega),
-                                      List.getElem?_set_ne (by omega),
-                                      List.getElem?_set_ne (by omega),
-                                      List.getElem?_set_ne (by omega)]
-                                  unfold fkhUnass
-                                  rw [← Option.some_inj, ← List.getElem?_eq_getElem, h1,
-                                    List.getElem?_eq_getElem (by rw [hll]; omega), Option.getD_some]
-                                rw [h4198_eq, hpk4, hpk3, hpk2, hpk1, hrs_n, hlv_n, hv1_n, hv0_n]
-                                rfl
-                              have hs5 : BtSem scr mv target_lvl (te.toNat - 1) pk5 :=
-                                btSem_pop hmv_eq hmv_lo hmv_hi (by omega) hkl hsl hte_pos
-                                  (by
-                                    rw [List.getElem?_eq_getElem (by rw [hll]; omega),
-                                      Option.getD_some]
-                                    dsimp only [lit]; congr 1; omega)
-                                  hgt_lv hpk5_eq
-                              refine wp_join0 invBt
-                                (fun _ m' ⟨scr', hk', hs', hm'⟩ => by
-                                  sym =>
-                                    fsteps
-                                    ftactic =>
-                                      exact hLt (te - 1#32).toNat (te - 1#32, ()) m' (by omega)
-                                        ⟨scr', by omega, rfl, hk', by rwa [hte1], hm'⟩)
-                                (fun _ _ => by
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic =>
-                                      refine wp_join0 invBt
-                                        (fun _ m' ⟨scr', hk', hs', hm'⟩ => by
-                                          have h4202' : 4202 < scr'.length := by rw [hk'.1]; omega
-                                          sym =>
-                                            fsteps
-                                            ftactic =>
-                                              rename_i pk_q hpk_q _ _
-                                              exact ⟨pk_q,
-                                                btKeep_eq_hdr hpk_q (Or.inr (Or.inl rfl)) hk',
-                                                btSem_set_hdr hpk_q (by decide) hs', by framecalc⟩)
-                                        (fun _ _ => by
-                                          sym =>
-                                            fsteps_nogrp
-                                            · ftactic => exact ⟨pk5, hk5, hs5, by framecalc⟩
-                                            · ftactic => exact ⟨pk5, hk5, hs5, by framecalc⟩
-                                            · ftactic => exact ⟨pk5, hk5, hs5, by framecalc⟩))
-                      · ftactic =>
-                          have hte0' : te.toNat = 0 := by
-                            have hnot : ¬ (0 < te.toNat) := by assumption
-                            omega
-                          exact ⟨scrl, hkl, hsl, ⟨fun _ _ hpos => by omega⟩, hml⟩)
-                  (fun _ Lt _ hLt => by
-                    sym =>
-                      fsteps
-                      ftactic =>
-                        exact hLt te0.toNat (te0, ()) m
-                          ⟨scr, hte0, rfl, ⟨rfl, fun _ _ _ => rfl⟩, hsem0, hm⟩))
-          (fun Jt hJt => by
-            sym =>
-              fsteps
-              · ftactic =>
-                  have hgt : mv.toNat < scr[16788 / 4].toNat := by assumption
-                  refine ⟨Nat.le_refl _, ⟨fun hcl htr => ?_⟩⟩
-                  have hte_nv := htr.1; have hnv_mv := hcl.1
-                  rw [hmv_eq] at hnv_mv
-                  have h4197 : 4197 < scr.length := by omega
-                  have hget : scr[fkhTrlEnd]?.getD 0#32 = scr[16788 / 4]'h4197 := by
-                    unfold fkhTrlEnd; rw [List.getElem?_eq_getElem h4197, Option.getD_some]
-                  rw [hget] at hte_nv; omega
-              · ftactic =>
-                  have hnot : ¬ mv.toNat < scr[16788 / 4].toNat := by assumption
-                  have h4197 : 4197 < scr.length := by omega
-                  have hget : scr[fkhTrlEnd]?.getD 0#32 = scr[16788 / 4]'h4197 := by
-                    unfold fkhTrlEnd; rw [List.getElem?_eq_getElem h4197, Option.getD_some]
-                  refine ⟨Nat.le_of_not_lt hnot, ⟨fun _ _ => ?_⟩⟩
-                  rw [hget]
-                  exact ⟨Nat.le_refl _, fun _ h1 h2 => by omega, fun _ h1 h2 => by omega,
-                    fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩)
+          change ¬ (scr[4214]'h4214).toNat < (scr[4192]'h4192).toNat at hnot
+          rw [hmv_def, hnv_def] at hnot; omega
+        dsimp only
+        have hc := hCont mv nv te_init hmv_eq hnv_eq hte_eq hmv_lo hmv_hi hnv_le hfit
+        rw [← hmv_def, ← hnv_def, ← hte_def] at hc
+        exact hc
+
+private theorem bt_loop_step_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {hp : BitVec 64} {h : FullHdr} {R : Mem 64 → Prop}
+    {scr scrl : List (BitVec 32)} {mv nv target_lvl te : BitVec 32}
+    {Je Lt : Cont [i32]} {ml : Mem 64}
+    (hmv_eq : scr[fkhMaxV]?.getD 0#32 = mv)
+    (hnv_eq : scr[fkhNv]?.getD 0#32 = nv)
+    (hmv_lo : 256 ≤ mv.toNat) (hmv_hi : mv.toNat ≤ 8192) (hnv_le : nv.toNat ≤ mv.toNat)
+    (hfit : 4224 + 47 * mv.toNat ≤ scr.length)
+    (hte_le : te.toNat ≤ mv.toNat)
+    (hkl : BtKeep scr mv.toNat scrl)
+    (hsl : BtSem scr mv target_lvl te.toNat scrl)
+    (hml : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrl ⋆ R) ml)
+    (hJe : ∀ x me, (∃ scre : List (BitVec 32), BtKeep scr mv.toNat scre ∧
+      BtSem scr mv target_lvl x.1.toNat scre ∧ BtStop scr mv target_lvl x.1.toNat ∧
+      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scre ⋆ R) me) → Je x me)
+    (hLt : ∀ r' (x : Tup Val [i32]) ml, r' < te.toNat →
+      (∃ scrl : List (BitVec 32), x.1.toNat ≤ mv.toNat ∧
+        r' = x.1.toNat ∧ BtKeep scr mv.toNat scrl ∧
+        BtSem scr mv target_lvl x.1.toNat scrl ∧
+        (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrl ⋆ R) ml) → Lt x ml) :
+    wp Γ Q X (btLoopStepSub target_lvl h.scratch_buf nv (4224#32 + mv) (4224#32 + 4#32 * mv)
+      (4224#32 + 5#32 * mv) (4224#32 + 9#32 * mv) (Je, ()) (Lt, ()) te) ml := by
+  have hll : scrl.length = scr.length := hkl.1
+  unfold btLoopStepSub
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        exact ⟨scrl, hkl, hsl,
+          bt_stop_of_ge_nv hmv_eq hnv_eq hmv_hi hfit hte_le hkl hsl
+            (fun _ => by assumption), hml⟩
+    · ftactic =>
+        exact ⟨scrl, hkl, hsl,
+          bt_stop_of_le_lvl hmv_eq hmv_hi hfit hte_le hkl hsl
+            (fun _ _ => by assumption), hml⟩
+    · ftactic =>
+        have hte_pos : 0 < te.toNat := by assumption
+        have hte1 : (te - 1#32).toNat = te.toNat - 1 := fa1_bv32_sub1 hte_pos
+        have htr0 : (4224#32 + 5#32 * mv + te).toNat =
+            4224 + 5 * mv.toNat + te.toNat :=
+          fa1_k6_off_add mv te (k := 5) hmv_hi (by decide) (by omega)
+        have htr_n : (4224#32 + 5#32 * mv + te - 1#32).toNat =
+            4224 + 5 * mv.toNat + te.toNat - 1 := by
+          rw [fa1_bv32_sub1 (by omega), htr0]
+        have htr_lt : (4224#32 + 5#32 * mv + te - 1#32).toNat < scrl.length := by
+          rw [hll, htr_n]; omega
+        generalize hlit_def : scrl[(4224#32 + 5#32 * mv + te - 1#32).toNat]'htr_lt = lit
+        have htr_gd : scrl[4224 + 5 * mv.toNat + (te.toNat - 1)]?.getD 0#32 = lit := by
+          rw [List.getElem?_eq_getElem (by rw [hll]; omega), Option.getD_some, ← hlit_def]
+          congr 1; omega
+        generalize hv_def : (lit >>> (1 : Nat)) = v
+        have hv_def32 : lit >>> 1#32 = v := hv_def
+        have hv_n : v.toNat = lit.toNat / 2 := by rw [← hv_def32]; exact fa1_bv32_lshr1 lit
+        have hidx_tr : (2 ^ 32 - 1 % 2 ^ 32 +
+              (4224 + 5 % 2 ^ 32 * mv.toNat + te.toNat)) % 2 ^ 32 =
+            (4224#32 + 5#32 * mv + te - 1#32).toNat := by
+          rw [htr_n]; omega
+        have hget_lit : scrl[(2 ^ 32 - 1 % 2 ^ 32 +
+              (4224 + 5 % 2 ^ 32 * mv.toNat + te.toNat)) % 2 ^ 32]'(by
+                rw [hidx_tr]; exact htr_lt) = lit := by
+          rw [← Option.some_inj,
+            ← List.getElem?_eq_getElem (by rw [hidx_tr]; exact htr_lt),
+            hidx_tr, List.getElem?_eq_getElem htr_lt, hlit_def]
+        have hv_lt : v.toNat < nv.toNat := by
+          have hnot : ¬ nv.toNat ≤
+              (scrl[(2 ^ 32 - 1 % 2 ^ 32 +
+                (4224 + 5 % 2 ^ 32 * mv.toNat + te.toNat)) % 2 ^ 32]'(by
+                  rw [hidx_tr]; exact htr_lt) >>>
+                1#32).toNat := by assumption
+          rw [hget_lit, hv_def32] at hnot; omega
+        have hlit_lt : lit.toNat < 2 * mv.toNat := by omega
+        have hln_lt : (lit ^^^ 1#32).toNat < 2 * mv.toNat :=
+          fa1_bv32_xor1_lt lit hlit_lt
+        have hlv_n : (4224#32 + v).toNat = 4224 + v.toNat := by
+          have := fa1_k6_off_add mv v (k := 0) hmv_hi (by decide) (by omega)
+          simpa using this
+        have hrs_n : (4224#32 + mv + v).toNat =
+            4224 + mv.toNat + v.toNat := by
+          have := fa1_k6_off_add mv v (k := 1) hmv_hi (by decide) (by omega)
+          simpa using this
+        have hv0_n : (4224#32 + 9#32 * mv + lit).toNat =
+            4224 + 9 * mv.toNat + lit.toNat :=
+          fa1_k6_off_add mv lit (k := 9) hmv_hi (by decide) (by omega)
+        have hv1_n : (4224#32 + 9#32 * mv + (lit ^^^ 1#32)).toNat =
+            4224 + 9 * mv.toNat + (lit ^^^ 1#32).toNat :=
+          fa1_k6_off_add mv (lit ^^^ 1#32) (k := 9)
+            hmv_hi (by decide) (by omega)
+        have hlv_lt : (4224#32 + (scrl[(4224#32 + 5#32 * mv + te - 1#32).toNat]'htr_lt >>>
+            1#32)).toNat < scrl.length := by
+          rw [hlit_def, hv_def32, hll, hlv_n]; omega
+        have hrs_lt : (4224#32 + mv + (scrl[(4224#32 + 5#32 * mv + te - 1#32).toNat]'htr_lt >>>
+            1#32)).toNat < scrl.length := by
+          rw [hlit_def, hv_def32, hll, hrs_n]; omega
+        have hv0_lt : (4224#32 + 9#32 * mv +
+            scrl[(4224#32 + 5#32 * mv + te - 1#32).toNat]'htr_lt).toNat < scrl.length := by
+          rw [hlit_def, hll, hv0_n]; omega
+        have hv1_lt : (4224#32 + 9#32 * mv +
+            (scrl[(4224#32 + 5#32 * mv + te - 1#32).toNat]'htr_lt ^^^ 1#32)).toNat <
+            scrl.length := by
+          rw [hlit_def, hll, hv1_n]; omega
+        have h4202_lt : 16808 / 4 < scrl.length := by rw [hll]; omega
+        have hqsv_n : (4224#32 + 4#32 * mv + v).toNat =
+            4224 + 4 * mv.toNat + v.toNat :=
+          fa1_k6_off_add mv v (k := 4) hmv_hi (by decide) (by omega)
+        have hqsv_lt : (4224#32 + 4#32 * mv +
+            (scrl[(4224#32 + 5#32 * mv + te - 1#32).toNat]'htr_lt >>> 1#32)).toNat <
+            scrl.length := by
+          rw [hlit_def, hv_def32, hll, hqsv_n]; omega
+        have hqs_ok : ∀ qs : BitVec 32, qs.toNat < nv.toNat →
+            (4224#32 + 4#32 * mv + qs).toNat < scrl.length := fun qs hqs => by
+          rw [hll, fa1_k6_off_add mv qs (k := 4) hmv_hi (by decide) (by omega)]
+          omega
+        have hgt_lv :
+            target_lvl.toNat < (scrl[4224 + v.toNat]?.getD 0#32).toNat := by
+          have hidx_v : (4224 + (scrl[(2 ^ 32 - 1 % 2 ^ 32 +
+              (4224 + 5 % 2 ^ 32 * mv.toNat + te.toNat)) % 2 ^ 32]'(by
+                rw [hidx_tr]; exact htr_lt) >>> 1#32).toNat) % 2 ^ 32 =
+              4224 + v.toNat := by
+            rw [hget_lit, hv_def32]
+            exact Nat.mod_eq_of_lt (by change 4224 + v.toNat < 2 ^ 32; omega)
+          have hnot_le : ¬ (scrl[(4224 + (scrl[(2 ^ 32 - 1 % 2 ^ 32 +
+              (4224 + 5 % 2 ^ 32 * mv.toNat + te.toNat)) % 2 ^ 32]'(by
+                rw [hidx_tr]; exact htr_lt) >>> 1#32).toNat) % 2 ^ 32]'(by
+                rw [hidx_v, hll]; omega)).toNat ≤ target_lvl.toNat := by
+            assumption
+          have hget_v : scrl[(4224 + (scrl[(2 ^ 32 - 1 % 2 ^ 32 +
+              (4224 + 5 % 2 ^ 32 * mv.toNat + te.toNat)) % 2 ^ 32]'(by
+                rw [hidx_tr]; exact htr_lt) >>> 1#32).toNat) % 2 ^ 32]'(by
+                rw [hidx_v, hll]; omega) = scrl[4224 + v.toNat]?.getD 0#32 := by
+            rw [List.getElem?_eq_getElem (by rw [hll]; omega), Option.getD_some]
+            congr 1
+          rw [hget_v] at hnot_le; omega
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ pk4 hpk4 _ _ _
+              pk5 hpk5 _ _
+            have hpk1' : pk1 = scrl.set (4224#32 + 9#32 * mv + lit).toNat 0#32 := by
+              simpa only [hlit_def] using hpk1
+            have hpk2' : pk2 = pk1.set (4224#32 + 9#32 * mv + (lit ^^^ 1#32)).toNat 0#32 := by
+              simpa only [hlit_def] using hpk2
+            have hpk3' : pk3 = pk2.set (4224#32 + v).toNat 0#32 := by
+              simpa only [hlit_def, hv_def, hv_def32] using hpk3
+            have hpk4' : pk4 = pk3.set (4224#32 + mv + v).toNat 0xFFFFFFFF#32 := by
+              simpa only [hlit_def, hv_def, hv_def32] using hpk4
+            have hk5 : BtKeep scr mv.toNat pk5 :=
+              btKeep_eq_hdr hpk5
+                (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))
+                (btKeep_eq_rsn hpk4' hmv_hi
+                  (Nat.lt_of_lt_of_le hv_lt hnv_le)
+                  (btKeep_eq_v hpk3' hmv_hi
+                    (Nat.lt_of_lt_of_le hv_lt hnv_le)
+                    (btKeep_eq_arr (k := 9) hpk2' hmv_hi
+                      (Or.inr (Or.inr rfl)) (fun _ => hln_lt)
+                      (fun h => absurd rfl h)
+                      (btKeep_eq_arr (k := 9) hpk1' hmv_hi
+                        (Or.inr (Or.inr rfl)) (fun _ => hlit_lt)
+                        (fun h => absurd rfl h) hkl))))
+            have hpk5_eq : pk5 =
+                ((((scrl.set (4224 + 9 * mv.toNat + lit.toNat) 0#32).set
+                  (4224 + 9 * mv.toNat + (lit ^^^ 1#32).toNat) 0#32).set
+                  (4224 + (lit >>> 1#32).toNat) 0#32).set
+                  (4224 + mv.toNat + (lit >>> 1#32).toNat) 0xFFFFFFFF#32).set
+                  fkhUnass (scrl[fkhUnass]?.getD 0#32 + 1#32) := by
+              change pk5 = pk4.set (16792 / 4) (pk4[16792 / 4] + 1#32) at hpk5
+              rw [hpk5]
+              have h4198_eq : pk4[16792 / 4]'(by
+                  rw [hpk4', hpk3', hpk2', hpk1', List.length_set, List.length_set,
+                    List.length_set, List.length_set, hll]; omega) =
+                  scrl[fkhUnass]?.getD 0#32 := by
+                have h1 : pk4[4198]? = scrl[4198]? := by
+                  rw [hpk4', hpk3', hpk2', hpk1', hrs_n, hlv_n, hv1_n, hv0_n,
+                    List.getElem?_set_ne (by omega),
+                    List.getElem?_set_ne (by omega),
+                    List.getElem?_set_ne (by omega),
+                    List.getElem?_set_ne (by omega)]
+                unfold fkhUnass
+                rw [← Option.some_inj, ← List.getElem?_eq_getElem, h1,
+                  List.getElem?_eq_getElem (by rw [hll]; omega), Option.getD_some]
+              rw [h4198_eq, hpk4', hpk3', hpk2', hpk1', hrs_n, hlv_n, hv1_n, hv0_n, ← hv_def32]
+              rfl
+            have hs5 : BtSem scr mv target_lvl (te.toNat - 1) pk5 :=
+              btSem_pop hmv_eq hmv_lo hmv_hi hfit hkl hsl hte_pos htr_gd.symm
+                (by rwa [hv_def32]) hpk5_eq
+            refine wp_join0 (BtJoinInv h hp R scr mv target_lvl (te.toNat - 1))
+              (fun _ m' ⟨scr', hk', hs', hm'⟩ => by
+                sym =>
+                  fsteps
+                  ftactic =>
+                    exact hLt (te - 1#32).toNat (te - 1#32, ()) m' (by rw [hte1]; omega)
+                      ⟨scr', by rw [hte1]; omega, rfl, hk', by rwa [hte1], hm'⟩)
+              (fun Jb1 hJb1 => by
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    refine wp_join0 (BtJoinInv h hp R scr mv target_lvl (te.toNat - 1))
+                      (fun _ m' ⟨scr', hk', hs', hm'⟩ => by
+                        have h4202' : 4202 < scr'.length := by rw [hk'.1]; omega
+                        sym =>
+                          fsteps
+                          ftactic =>
+                            rename_i pk_q hpk_q _ _
+                            exact ⟨pk_q,
+                              btKeep_eq_hdr hpk_q (Or.inr (Or.inl rfl)) hk',
+                              btSem_set_hdr hpk_q (by decide) hs', by framecalc⟩)
+                      (fun Jb2 hJb2 => by
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic => exact ⟨pk5, hk5, hs5, by framecalc⟩
+                          · ftactic => exact ⟨pk5, hk5, hs5, by framecalc⟩
+                          · ftactic => exact ⟨pk5, hk5, hs5, by framecalc⟩))
+    · ftactic =>
+        have hte0' : te.toNat = 0 := by
+          have hnot : ¬ (0 < te.toNat) := by assumption
+          omega
+        exact ⟨scrl, hkl, hsl, ⟨fun _ _ hpos => by omega⟩, hml⟩
+
+/-- FrameCalc WP soundness proof of `kissat_def_kitten_backtrack` against
+`defKittenBacktrackSpec`. -/
+public theorem kissat_def_kitten_backtrack_wp (Γ : Env) :
+    ∀ a m Q X, defKittenBacktrackSpec a m Q X →
+      Func.wp Γ kissat_def_kitten_backtrack_body a m Q X := by
+  rintro ⟨hp, target_lvl, ⟨⟩⟩ m Q X ⟨h, scr, R, hok, hm, hQ⟩
+  unfold Func.wp
+  rw [btPrologueSub_eq]
+  refine bt_prologue_wp hok hm hQ ?_
+  intro mv nv te_init hmv_eq hnv_eq hte_eq hmv_lo hmv_hi hnv_le hfit
+  have hfit0 : 4224 + 47 * mv.toNat ≤ scr.length := by omega
+  refine wp_join_state_pure (ts := [i32]) (α := BitVec 32)
+    (fun te => (te, ()))
+    (fun te => te.toNat ≤ mv.toNat ∧ BtSem scr mv target_lvl te.toNat scr)
+    (fun _ te0 ⟨hte0, hsem0⟩ => by
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          refine wp_loop_break_group (brkTs := [i32]) (lpTs := [i32])
+            (fun (te, ()) me => ∃ scre : List (BitVec 32), BtKeep scr mv.toNat scre ∧
+              BtSem scr mv target_lvl te.toNat scre ∧ BtStop scr mv target_lvl te.toNat ∧
+              (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scre ⋆ R) me)
+            (fun rem (te, ()) ml => ∃ scrl : List (BitVec 32), te.toNat ≤ mv.toNat ∧
+              rem = te.toNat ∧ BtKeep scr mv.toNat scrl ∧
+              BtSem scr mv target_lvl te.toNat scrl ∧
+              (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrl ⋆ R) ml)
+            (fun _ ⟨te, ⟨⟩⟩ me ⟨scre, hke, hse, hstop, hme⟩ => by
+              have hle : scre.length = scr.length := hke.1
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_join0
+                    (fun mf => ∃ scrf : List (BitVec 32), BtKeep scr mv.toNat scrf ∧
+                      DefK6BtPost scr target_lvl scrf ∧
+                      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrf ⋆ R) mf)
+                    (fun _ mf ⟨scrf, hbf, hbtp, hmf⟩ => by
+                      sym =>
+                        fsteps
+                        ftactic =>
+                          refine hQ scrf mf hbf.1 (fun idx hi hor => ?_) hbtp hmf
+                          rw [hmv_eq] at hor; exact hbf.2 idx hi hor)
+                    (fun J0 hJ0 => by
+                      sym =>
+                        fsteps
+                        · ftactic =>
+                            rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _
+                            have hbf := btKeep_eq_hdr hpk3
+                              (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
+                              (btKeep_eq_hdr hpk2 (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+                                (btKeep_eq_hdr hpk1 (Or.inr (Or.inr (Or.inl rfl))) hke))
+                            have hsf := btSem_set_hdr hpk3 (by decide)
+                              (btSem_set_hdr hpk2 (by decide)
+                                (btSem_set_hdr hpk1 (by decide) hse))
+                            refine ⟨pk3, hbf,
+                              bt_mk_post hmv_eq hok hbf hsf hstop ?_ ?_, by framecalc⟩
+                            · unfold fkhLvl
+                              rw [hpk3, List.getElem?_set_ne (by decide), hpk2,
+                                List.getElem?_set_self
+                                  (by rw [hpk1, List.length_set, hle]; omega),
+                                Option.getD_some]
+                            · unfold fkhTrlEnd
+                              rw [hpk3, List.getElem?_set_ne (by decide), hpk2,
+                                List.getElem?_set_ne (by decide), hpk1,
+                                List.getElem?_set_self (by rw [hle]; omega), Option.getD_some]
+                        · ftactic =>
+                            rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _
+                            have hbf := btKeep_eq_hdr hpk2
+                              (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+                              (btKeep_eq_hdr hpk1 (Or.inr (Or.inr (Or.inl rfl))) hke)
+                            have hsf := btSem_set_hdr hpk2 (by decide)
+                              (btSem_set_hdr hpk1 (by decide) hse)
+                            refine ⟨pk2, hbf,
+                              bt_mk_post hmv_eq hok hbf hsf hstop ?_ ?_, by framecalc⟩
+                            · unfold fkhLvl
+                              rw [hpk2,
+                                List.getElem?_set_self
+                                  (by rw [hpk1, List.length_set, hle]; omega),
+                                Option.getD_some]
+                            · unfold fkhTrlEnd
+                              rw [hpk2, List.getElem?_set_ne (by decide), hpk1,
+                                List.getElem?_set_self (by rw [hle]; omega),
+                                Option.getD_some]))
+            (fun Je Lt rem ⟨te, ⟨⟩⟩ ml hJe hLt ⟨scrl, hte_le, hrem, hkl, hsl, hml⟩ => by
+              subst hrem
+              exact bt_loop_step_wp hmv_eq hnv_eq hmv_lo hmv_hi hnv_le hfit0 hte_le hkl hsl hml
+                (fun ⟨t, ⟨⟩⟩ me hex => hJe (t, ()) me hex)
+                (fun r' ⟨t, ⟨⟩⟩ ml' hr' hex => hLt r' (t, ()) ml' hr' hex))
+            (fun _ Lt _ hLt => by
+              sym =>
+                fsteps
+                ftactic =>
+                  exact hLt te0.toNat (te0, ()) m
+                    ⟨scr, hte0, rfl, ⟨rfl, fun _ _ _ => rfl⟩, hsem0, hm⟩))
+    (fun _ _ => by
+      sym =>
+        fsteps
+        · ftactic =>
+            have hgt : mv.toNat < te_init.toNat := by assumption
+            refine ⟨Nat.le_refl _, ⟨fun hcl htr => ?_⟩⟩
+            have hte_nv := htr.1; have hnv_mv := hcl.1
+            rw [hmv_eq] at hnv_mv; rw [hte_eq] at hte_nv; omega
+        · ftactic =>
+            have hnot : ¬ mv.toNat < te_init.toNat := by assumption
+            refine ⟨Nat.le_of_not_lt hnot, ⟨fun _ _ => ?_⟩⟩
+            rw [hte_eq]
+            exact ⟨Nat.le_refl _, fun _ h1 h2 => by omega, fun _ h1 h2 => by omega,
+              fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

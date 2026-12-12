@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1PropLoop
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -34,7 +35,7 @@ set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Definition
@@ -102,9 +103,55 @@ private theorem dk6_inv_of_set_prop {scr : List (BitVec 32)} {qp' : BitVec 32}
         hsz_eq cid hcid_nc, fun k hk => ⟨k, by rw [hsz_eq cid hcid_nc]; exact hk,
           hlit_eq cid hcid_nc k⟩⟩⟩⟩
 
+private def PropJoinInv (h : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop)
+    (scr0 : List (BitVec 32)) (mv : BitVec 32) : Mem 64 → Prop :=
+  fun m1 => ∃ scrb : List (BitVec 32),
+    FidPropKeep scr0 mv.toNat scrb ∧
+    (DefK6Inv scr0 → DefK6Inv scrb ∧ DefK6OrigPres scr0 scrb) ∧
+    (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrb ⋆ R) m1
+
+private c0_subexpr_slice! propPrologueSub from kissat_def_kitten_propagate_body at []
+  cut [cont at [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group]]
+
+private theorem prop_prologue_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {hp : BitVec 64} {h : FullHdr} {scr0 : List (BitVec 32)} {R : Mem 64 → Prop} {m0 : Mem 64}
+    {cont : Val i64 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 →
+      Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 →
+      Val i32 → Expr Val Cont [i32]}
+    (hok : FidK6BufOk scr0)
+    (h4214 : 4214 < scr0.length) (h4192 : 4192 < scr0.length)
+    (h4193 : 4193 < scr0.length) (h4207 : 4207 < scr0.length)
+    (hm0 : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr0 ⋆ R) m0)
+    (hret_noop : Q (4294967295#32, ()) m0)
+    (hCont : (scr0[4192]'h4192).toNat ≤ (scr0[4214]'h4214).toNat →
+      wp Γ Q X (cont h.scratch_buf (scr0[4214]'h4214) (scr0[4192]'h4192)
+        (scr0[4193]'h4193) (scr0[4207]'h4207) ((scr0[4214]'h4214) <<< 2)
+        (4224 + 5 * (scr0[4214]'h4214)) (4224 + 9 * (scr0[4214]'h4214))
+        (4224 + 11 * (scr0[4214]'h4214)) (4224 + 13 * (scr0[4214]'h4214))
+        (4224 + 21 * (scr0[4214]'h4214)) (4224 + 29 * (scr0[4214]'h4214))
+        (4224 + 33 * (scr0[4214]'h4214)) (4224 + 45 * (scr0[4214]'h4214))
+        (4224 + 47 * (scr0[4214]'h4214))) m0) :
+    wp Γ Q X (propPrologueSub hp cont) m0 := by
+  have hmv_lo : 256 ≤ (scr0[fkhMaxV]?.getD 0#32).toNat := fidK6BufOk_mv_lo hok
+  have hmv_hi : (scr0[fkhMaxV]?.getD 0#32).toNat ≤ 8192 := fidK6BufOk_mv_hi hok
+  have hnc_le := fidK6BufOk_nc_le hok
+  have hmv_eq : scr0[fkhMaxV]?.getD 0#32 = scr0[4214]'h4214 := by
+    unfold fkhMaxV; rw [List.getElem?_eq_getElem h4214, Option.getD_some]
+  have hnc_eq : scr0[fkhNc]?.getD 0#32 = scr0[4193]'h4193 := by
+    unfold fkhNc; rw [List.getElem?_eq_getElem h4193, Option.getD_some]
+  rw [hmv_eq] at hmv_lo hmv_hi hnc_le
+  rw [hnc_eq] at hnc_le
+  unfold propPrologueSub
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      have hnot : ¬ (scr0[16856 / 4]).toNat < (scr0[16768 / 4]).toNat := by assumption
+      change ¬ (scr0[4214]'h4214).toNat < (scr0[4192]'h4192).toNat at hnot
+      exact hCont (by omega)
+
 /-- Framed FrameCalc WP soundness proof of `kissat_def_kitten_propagate` parameterized by
 `Fr : Fa1Frame`. -/
-public theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
+private theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
     (hTicks : Γ.Has "kissat_def_kitten_add_ticks" (defKittenAddTicksSpecWith Fr))
     (hAssign : Γ.Has "kissat_def_kitten_assign" (fa1KittenAssignSpecWith Fr)) :
     ∀ a m Q X, fa1KittenPropagateSpecWith Fr a m Q X →
@@ -113,12 +160,10 @@ public theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
   have hmin : fidK6MinLen ≤ scr0.length := fidK6BufOk_min_len hok
   have hmv_lo : 256 ≤ (scr0[fkhMaxV]?.getD 0#32).toNat := fidK6BufOk_mv_lo hok
   have hmv_hi : (scr0[fkhMaxV]?.getD 0#32).toNat ≤ 8192 := fidK6BufOk_mv_hi hok
-  have hfit : 4224 + 47 * (scr0[fkhMaxV]?.getD 0#32).toNat + (scr0[fkhAcap]?.getD 0#32).toNat ≤
-      scr0.length := fidK6BufOk_fit hok
+  have hfit := fidK6BufOk_fit hok
   have hcap_lt : scr0.length < 2 ^ 30 := fidK6BufOk_len_lt hok
-  have hnc_le : (scr0[fkhNc]?.getD 0#32).toNat ≤ 4 * (scr0[fkhMaxV]?.getD 0#32).toNat :=
-    fidK6BufOk_nc_le hok
-  have h4214 : 4214 < scr0.length := by unfold fkhMaxV at *; omega
+  have hnc_le := fidK6BufOk_nc_le hok
+  have h4214 : 4214 < scr0.length := by unfold fidK6MinLen at hmin; omega
   have h4192 : 4192 < scr0.length := by omega
   have h4193 : 4193 < scr0.length := by omega
   have h4207 : 4207 < scr0.length := by omega
@@ -143,6 +188,11 @@ public theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
     hQ 4294967295#32 scr0 m0 hok rfl (fun _ _ => rfl) rfl rfl (fun _ _ _ => rfl) rfl rfl
       (fun _ _ _ => rfl) (fun _ _ _ => rfl) (Nat.le_refl _) (fun _ _ => rfl)
       (fun hinv => ⟨hinv, dk6_origPres_refl scr0, fun hne => absurd rfl hne⟩) hm0
+  unfold Func.wp
+  rw [propPrologueSub_eq]
+  refine prop_prologue_wp hok h4214 h4192 h4193 h4207 hm0 hret_noop ?_
+  intro hnv_le
+  change nv.toNat ≤ mv.toNat at hnv_le
   have hq_ret : ∀ r (scrb : List (BitVec 32)) mb, FidPropKeep scr0 mv.toNat scrb →
       DefK6PropPost scr0 r scrb →
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrb ⋆ R) mb → Q (r, ()) mb := by
@@ -150,49 +200,37 @@ public theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
     refine hQ r scrb mb hkb.buf hkb.len hkb.lo hkb.origNc hkb.lvl hkb.mid1 hkb.tlim hkb.acap
       hkb.mid2 hkb.hi hkb.nc_le (fun cid hcid => ?_) hsem hmb
     rw [hmv_eq]; exact (hkb.cl_old cid hcid).2.2
-  clear hQ
-  unfold Func.wp kissat_def_kitten_propagate_body
-  sym =>
-    fsteps_nogrp
-    · ftactic => exact hret_noop
-    · ftactic => exact hret_noop
-    · ftactic =>
-        have hnv_le : nv.toNat ≤ mv.toNat := by
-          have hnot : ¬ scr0[16856 / 4].toNat < scr0[16768 / 4].toNat := by assumption
-          change ¬ mv.toNat < nv.toNat at hnot; omega
-        refine wp_loop_group (ts := [i64])
-          (fun rem (ticks, ()) m => ∃ scrl : List (BitVec 32), ∃ qp : BitVec 32,
-            scrl[4196]? = some qp ∧ FidPropKeep scr0 mv.toNat scrl ∧
-            (DefK6Inv scr0 → DefK6Inv scrl ∧ DefK6OrigPres scr0 scrl) ∧
-            rem = mv.toNat - qp.toNat ∧
-            (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrl ⋆ R) m)
-          ?_ (fun L1 hL1 => by
-            sym =>
-              fsteps
-              ftactic =>
-                exact hL1 (mv.toNat - (scr0[4196]'h4196).toNat) (0#64, ()) m0
-                  ⟨scr0, scr0[4196]'h4196, List.getElem?_eq_getElem h4196,
-                    fidPropKeep_refl hok, fun hinv => ⟨hinv, dk6_origPres_refl scr0⟩, rfl, hm0⟩)
-        rintro L1 rem ⟨ticks, ⟨⟩⟩ m hL1 ⟨scrl, qp, h4196_eq, hkl, hseml, hrem, hml⟩
-        subst hrem
-        have hll : scrl.length = scr0.length := hkl.len
-        have h4196_l : 4196 < scrl.length := by omega
-        have h4197_l : 4197 < scrl.length := by omega
-        have hqp_eq : scrl[4196]'h4196_l = qp := by
-          rw [← Option.some_inj, ← List.getElem?_eq_getElem]; exact h4196_eq
-        let invOut : Mem 64 → Prop := fun m1 => ∃ scrb : List (BitVec 32),
-          FidPropKeep scr0 mv.toNat scrb ∧
-          (DefK6Inv scr0 → DefK6Inv scrb ∧ DefK6OrigPres scr0 scrb) ∧
-          (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrb ⋆ R) m1
+  clear hQ hret_noop
+  refine wp_loop_group (ts := [i64])
+    (fun rem (ticks, ()) m => ∃ scrl : List (BitVec 32), ∃ qp : BitVec 32,
+      scrl[4196]? = some qp ∧ FidPropKeep scr0 mv.toNat scrl ∧
+      (DefK6Inv scr0 → DefK6Inv scrl ∧ DefK6OrigPres scr0 scrl) ∧
+      rem = mv.toNat - qp.toNat ∧
+      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrl ⋆ R) m)
+    ?_ (fun L1 hL1 => by
+      sym =>
+        fsteps
+        ftactic =>
+          exact hL1 (mv.toNat - (scr0[4196]'h4196).toNat) (0#64, ()) m0
+            ⟨scr0, scr0[4196]'h4196, List.getElem?_eq_getElem h4196,
+              fidPropKeep_refl hok, fun hinv => ⟨hinv, dk6_origPres_refl scr0⟩, rfl, hm0⟩)
+  rintro L1 rem ⟨ticks, ⟨⟩⟩ m hL1 ⟨scrl, qp, h4196_eq, hkl, hseml, hrem, hml⟩
+  subst hrem
+  have hll : scrl.length = scr0.length := hkl.len
+  have h4196_l : 4196 < scrl.length := by omega
+  have h4197_l : 4197 < scrl.length := by omega
+  have hqp_eq : scrl[4196]'h4196_l = qp := by
+    rw [← Option.some_inj, ← List.getElem?_eq_getElem]; exact h4196_eq
+  exact (by
         sym =>
           fsteps_nogrp
           ftactic =>
-            refine wp_join0 invOut
+            refine wp_join0 (PropJoinInv h hp R scr0 mv)
               (fun _ mb ⟨scrb, hkb, hsemb, hmb⟩ => by
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    exact fidProp_call_add_ticks hTicks hmv_eq hFr hmin (by framecalc) hkb
+                    exact fidProp_call_add_ticks hTicks hmv_eq hFr hmin hmb hkb
                       (fun tk' mc hkc _ hmc =>
                         hq_ret 4294967295#32 _ mc hkc (fun hinv0 => by
                           have ⟨hinvb, horigb⟩ := hsemb hinv0
@@ -335,7 +373,7 @@ public theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
                         exact hfin _ hset_p _
                       · framecalc
               · ftactic => exact ⟨scrl, hkl, hseml, hml⟩
-              · ftactic => exact ⟨scrl, hkl, hseml, hml⟩
+              · ftactic => exact ⟨scrl, hkl, hseml, hml⟩)
 
 /-- FrameCalc WP soundness proof of `kissat_def_kitten_propagate` against
 `defKittenPropagateSpec`. -/

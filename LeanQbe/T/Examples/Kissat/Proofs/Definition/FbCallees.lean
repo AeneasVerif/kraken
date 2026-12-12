@@ -33,6 +33,7 @@ Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public secti
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
@@ -191,18 +192,6 @@ and all non-Kitten arrays in `defUnitArrs`. -/
 public abbrev kittenInitUnitSpec := kittenInitUnitSpecWith defUnitEmpFrame
 public abbrev kittenAddClauseUnitSpec := kittenAddClauseUnitSpecWith defUnitEmpFrame
 public abbrev kittenSolveUnitSpec := kittenSolveUnitSpecWith defUnitEmpFrame
-
-public theorem kittenInitUnitSpecWith_xfree (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
-    Spec.XFree (kittenInitUnitSpecWith F) := by xfree
-
-public theorem kittenAddClauseUnitSpecWith_xfree (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
-    Spec.XFree (kittenAddClauseUnitSpecWith F) := by xfree
-
-public theorem kittenSolveUnitSpecWith_xfree (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
-    Spec.XFree (kittenSolveUnitSpecWith F) := by xfree
-
-public theorem fbAssignUnitSpecWith_xfree (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
-    Spec.XFree (fbAssignUnitSpecWith F) := by xfree
 
 public theorem adapt_assignAtLevel0_emp {Γ : Env}
     (hAssign : Γ.Has "kissat_assign_at_level" assignAtLevel0Spec) :

@@ -22,6 +22,7 @@ across the DFa1 FrameCalc proofs (`0` `Proof.*` imports, `0` `Src.*` imports, `0
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
@@ -79,40 +80,9 @@ public theorem fa1_bv32_sub1 {x : BitVec 32} (hx : 0 < x.toNat) :
     (x - 1#32).toNat = x.toNat - 1 := by
   grind
 
-public theorem fa1_bv32_and_ffff (x : BitVec 32) :
-    (x &&& 0xFFFF#32).toNat = x.toNat % 65536 := by
-  grind
-
-public theorem fa1_bv32_and_ffff_le (x : BitVec 32) :
-    (x &&& 0xFFFF#32).toNat ≤ 65535 := by
-  grind
-
-public theorem fa1_bv32_and_litMask (x : BitVec 32) :
-    (x &&& 0x7FFFFFFF#32).toNat = x.toNat % 2 ^ 31 := by
-  grind
-
-public theorem fa1_slot_xor1_lt (w : BitVec 32) :
-    ((w &&& 1#32) ^^^ 1#32).toNat < 2 := by
-  grind [fa1_bv32_xor1_toNat]
-
-public theorem fa1_arr32_mul4_div4 (idx : BitVec 32) :
-    (idx.setWidth 64 * 4#64).toNat / 4 = idx.toNat := by
-  grind
-
-public theorem fa1_k6_off_k (mv : BitVec 32) {k : Nat}
-    (hmv : mv.toNat ≤ 8192) (hk : k ≤ 47) :
-    (4224#32 + BitVec.ofNat 32 k * mv).toNat = 4224 + k * mv.toNat := by
-  have := Nat.mul_le_mul hk hmv; grind
-
 public theorem fa1_k6_off_add (mv : BitVec 32) {k : Nat} (x : BitVec 32)
     (hmv : mv.toNat ≤ 8192) (hk : k ≤ 47) (hx : x.toNat < 2 ^ 30) :
     (4224#32 + BitVec.ofNat 32 k * mv + x).toNat = 4224 + k * mv.toNat + x.toNat := by
-  have := Nat.mul_le_mul hk hmv; grind
-
-public theorem fa1_k6_off_add2 (mv x y : BitVec 32) {k : Nat}
-    (hmv : mv.toNat ≤ 8192) (hk : k ≤ 47) (hxy : x.toNat + y.toNat < 2 ^ 30) :
-    (4224#32 + BitVec.ofNat 32 k * mv + x + y).toNat =
-      4224 + k * mv.toNat + x.toNat + y.toNat := by
   have := Nat.mul_le_mul hk hmv; grind
 
 /-! ## 3. Pure `DefK6Inv` Congruence, Pigeonhole, Watch, Assign, & Backtrack Lemmas -/
@@ -129,7 +99,7 @@ public theorem fa1_nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 := by
 public theorem fa1_nat_xor1_lt {l n : Nat} (h : l < 2 * n) : l ^^^ 1 < 2 * n := by
   have h1 := fa1_nat_xor1_eq l; omega
 
-public theorem fa1_evalLitVal_xor1 (β : Nat → Bool) (l : Nat) :
+private theorem fa1_evalLitVal_xor1 (β : Nat → Bool) (l : Nat) :
     Ref.evalLitVal β (l ^^^ 1) = !Ref.evalLitVal β l := by
   have h1 := fa1_nat_xor1_eq l
   have hdiv : (l ^^^ 1) / 2 = l / 2 := by omega
@@ -212,9 +182,6 @@ public theorem dk6_te_lt_nv_of_unass {scr : List (BitVec 32)} {k : Nat} {lit : N
   have hle := fa1_nodup_lt_length_le hnd hlt
   simp only [List.length_cons, List.length_map, List.length_range, vs] at hle
   omega
-
-public theorem dk6_getElem_eq_of_eq {scr scr' : List (BitVec 32)} {i : Nat}
-    (h : scr'[i]? = scr[i]?) : scr'[i]?.getD 0#32 = scr[i]?.getD 0#32 := by rw [h]
 
 public theorem dk6_clauses_congr {scr scr' : List (BitVec 32)}
     (hmv : scr'[fkhMaxV]? = scr[fkhMaxV]?)
@@ -542,100 +509,6 @@ public theorem dk6_inv_of_set_ticks {scr : List (BitVec 32)} {tk : BitVec 32}
       refine ⟨by dsimp only [dk6Aux]; rw [hne fkhMaxV (by decide), (hcl_eq cid hcid_nc).2.2],
         hsz_eq cid hcid_nc, fun k hk => ⟨k, by rw [hsz_eq cid hcid_nc]; exact hk,
           hlit_eq cid hcid_nc k⟩⟩⟩⟩
-
-public theorem dk6_inv_of_mtf {scr scr' : List (BitVec 32)}
-    (hinv : DefK6Inv scr) (hlen : scr'.length = scr.length)
-    (hpres : ∀ idx < scr.length,
-      (idx < 4200 ∨ idx = 4202 ∨ (4204 ≤ idx ∧ idx < 4224 + 2 * (scr[fkhMaxV]?.getD 0#32).toNat) ∨
-        4224 + 5 * (scr[fkhMaxV]?.getD 0#32).toNat ≤ idx) →
-      scr'[idx]? = scr[idx]?) :
-    DefK6Inv scr' ∧ DefK6OrigPres scr scr' := by
-  have hok := hinv.1
-  have hmv_lo := fidK6BufOk_mv_lo hok
-  have hfit := fidK6BufOk_fit hok
-  have hlo : ∀ idx < 4200, scr'[idx]? = scr[idx]? :=
-    fun idx h => hpres idx (by omega) (Or.inl h)
-  have hmid : ∀ idx, 4204 ≤ idx → idx < 4224 + 2 * (scr[fkhMaxV]?.getD 0#32).toNat →
-      scr'[idx]? = scr[idx]? :=
-    fun idx h1 h2 => hpres idx (by omega) (Or.inr (Or.inr (Or.inl ⟨h1, h2⟩)))
-  have hhi : ∀ idx, 4224 + 5 * (scr[fkhMaxV]?.getD 0#32).toNat ≤ idx → idx < scr.length →
-      scr'[idx]? = scr[idx]? :=
-    fun idx h1 h2 => hpres idx h2 (Or.inr (Or.inr (Or.inr h1)))
-  have hcl_eq : ∀ cid < (scr[fkhNc]?.getD 0#32).toNat,
-      scr'[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? =
-        scr[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? ∧
-      scr'[4224 + 33 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? =
-        scr[4224 + 33 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? ∧
-      scr'[4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? =
-        scr[4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? := fun cid h => by
-    have hnc_le := hok.2.2.2.2.1
-    exact ⟨hhi _ (by omega) (by omega), hhi _ (by omega) (by omega), hhi _ (by omega) (by omega)⟩
-  have har_eq : ∀ k < (scr[fkhAlen]?.getD 0#32).toNat,
-      scr'[4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat + k]? =
-        scr[4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat + k]? := fun k hk => by
-    have hal := hok.2.2.2.2.2.1
-    exact hhi _ (by omega) (by omega)
-  have hsz_eq : ∀ cid < (scr[fkhNc]?.getD 0#32).toNat, dk6Sz scr' cid = dk6Sz scr cid :=
-    fun cid h => by
-      dsimp only [dk6Sz, dk6Meta]
-      rw [hmid fkhMaxV (by decide) (by unfold fkhMaxV; omega), (hcl_eq cid h).2.1]
-  have hlit_eq : ∀ cid < (scr[fkhNc]?.getD 0#32).toNat, ∀ k < dk6Sz scr cid,
-      dk6Lit scr' cid k = dk6Lit scr cid k := fun cid h k hk => by
-    have hlt := (hinv.2.1.2.2.1 cid h).1
-    have hka : dk6Off scr cid + k < (scr[fkhAlen]?.getD 0#32).toNat := by
-      unfold dk6End at hlt; split at hlt <;> omega
-    dsimp only [dk6Lit, dk6Off]
-    rw [hmid fkhMaxV (by decide) (by unfold fkhMaxV; omega), (hcl_eq cid h).1]
-    have heq : 4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat +
-        (scr[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]?.getD 0#32).toNat + k =
-        4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat + (dk6Off scr cid + k) := by
-      dsimp only [dk6Off]; omega
-    rw [heq, har_eq _ hka]
-  have hbuf' : FidK6BufOk scr' :=
-    fidK6BufOk_of_pres hok hlen (hmid fkhMaxV (by decide) (by unfold fkhMaxV; omega))
-      (hlo fkhNc (by decide)) (hmid fkhAlen (by decide) (by unfold fkhAlen; omega))
-      (hmid fkhAcap (by decide) (by unfold fkhAcap; omega))
-      (fun cid h => ⟨(hcl_eq cid h).1, by rw [(hcl_eq cid h).2.1], by rw [(hcl_eq cid h).2.1],
-        (hcl_eq cid h).2.2⟩)
-  have hnv_le := hinv.2.1.1
-  have hnc_le := hok.2.2.2.2.1
-  have hte_le := hinv.2.2.2.2.1.1
-  refine ⟨⟨hbuf',
-    dk6_clauses_congr (hmid fkhMaxV (by decide) (by unfold fkhMaxV; omega)) (hlo fkhNv (by decide))
-      (hlo fkhNc (by decide)) (hlo fkhOrigNc (by decide))
-      (hmid fkhAlen (by decide) (by unfold fkhAlen; omega)) hcl_eq har_eq hinv.2.1,
-    dk6_units_congr (hmid fkhMaxV (by decide) (by unfold fkhMaxV; omega))
-      (by rw [hlo fkhNc (by decide)]; exact Nat.le_refl _)
-      (hmid fkhNunits (by decide) (by unfold fkhNunits; omega))
-      (fun ui hui => by have := hinv.2.2.1.1; exact hhi _ (by omega) (by omega))
-      (fun cid h => by rw [(hcl_eq cid h).2.1]) hinv.2.2.1,
-    let ⟨chs, hch⟩ := hinv.2.2.2.1
-    ⟨chs, dk6_watches_congr (hmid fkhMaxV (by decide) (by unfold fkhMaxV; omega))
-      (hlo fkhNv (by decide)) (by rw [hlo fkhNc (by decide)]; exact Nat.le_refl _)
-      (fun l hl => ⟨hhi _ (by omega) (by omega), hhi _ (by omega) (by omega)⟩)
-      (fun w hw => ⟨hhi _ (by omega) (by omega), hhi _ (by omega) (by omega)⟩)
-      (fun cid h => ⟨hsz_eq cid h, fun h2 =>
-        ⟨hlit_eq cid h 0 (by omega), hlit_eq cid h 1 (by omega)⟩⟩) hch⟩,
-    dk6_trail_congr (hmid fkhMaxV (by decide) (by unfold fkhMaxV; omega)) (hlo fkhNv (by decide))
-      (by rw [hlo fkhNc (by decide)]; exact Nat.le_refl _) (hlo fkhLvl (by decide))
-      (hlo fkhTrlEnd (by decide))
-      (hlo fkhIncons (by decide))
-      (fun v hv => ⟨hmid _ (by omega) (by omega), hmid _ (by omega) (by omega)⟩)
-      (fun i hi => hhi _ (by omega) (by omega))
-      (fun l hl => hhi _ (by omega) (by omega))
-      (fun cid h => ⟨hsz_eq cid h, fun j hj => ⟨j, hj, hlit_eq cid h j hj⟩, fun l ⟨m, hm, hlm⟩ =>
-        ⟨m, by rw [hsz_eq cid h]; exact hm, by rw [hlit_eq cid h m hm]; exact hlm⟩⟩)
-      hinv.2.2.2.2.1,
-    dk6_flagsClean_congr (hmid fkhMaxV (by decide) (by unfold fkhMaxV; omega))
-      (hlo fkhNv (by decide)) (fun v hv => by rw [hhi _ (by omega) (by omega)])
-      hinv.2.2.2.2.2⟩,
-    ⟨hlo fkhOrigNc (by decide), hmid fkhMaxV (by decide) (by unfold fkhMaxV; omega),
-      fun cid hcid => by
-        have hcid_nc : cid < (scr[fkhNc]?.getD 0#32).toNat := Nat.lt_of_lt_of_le hcid hinv.2.1.2.1
-        refine ⟨by dsimp only [dk6Aux]; rw [hmid fkhMaxV (by decide) (by unfold fkhMaxV; omega),
-            (hcl_eq cid hcid_nc).2.2],
-          hsz_eq cid hcid_nc, fun k hk => ⟨k, by rw [hsz_eq cid hcid_nc]; exact hk,
-            hlit_eq cid hcid_nc k hk⟩⟩⟩⟩
 
 public theorem dk6_wchain_append {scr scr' : List (BitVec 32)} {mv : Nat}
     {head : BitVec 32} {ws : List Nat} {w : Nat}

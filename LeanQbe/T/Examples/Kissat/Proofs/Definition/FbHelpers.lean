@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
 
 /-!
 # Pure, Semantic, & Framing Helpers for Definition DFb (`Proofs.Definition.FbHelpers`)
@@ -26,6 +27,7 @@ carving helpers for `kissat_def_certify_unit` (`0` `Src.*` imports, `0` `Proof.*
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
@@ -39,6 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 open LeanQbe.T.Examples.Kissat.Proofs.Kitten
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 /-! ## 1. Pure `BitVec`, Sign, Mask, & Capacity Helpers -/
 
@@ -122,11 +125,6 @@ public theorem fb_tmkReg_step {nv cur_vars v : Nat} {exp tmk : List (BitVec 32)}
     · obtain ⟨i, hi, _, _⟩ := hb x hx (by grind)
       exact ⟨i, by omega, by grind⟩
 
-public theorem fb_tmkReg_congr {nv1 nv2 cv : Nat} {e1 e2 t1 t2 : List (BitVec 32)}
-    (h : FbTmkReg nv1 cv e1 t1) (hn : nv1 = nv2) (he : e1 = e2) (ht : t1 = t2) :
-    FbTmkReg nv2 cv e2 t2 := by
-  subst hn he ht; exact h
-
 /-- Partial-clearing invariant for `for (ci = k; ci < nv; ci++) tmk[exp[ci]] = 0;`. -/
 @[expose] public def FbTmkClearInv (k nv cur_vars : Nat) (exp tmk : List (BitVec 32)) : Prop :=
   k ≤ nv ∧
@@ -180,16 +178,31 @@ induced by some model `α` of `F` that falsifies `unit`. -/
 public theorem fb_litMap_build {nv cur_vars : Nat} {wsort tmk : List (BitVec 32)}
     (hreg : FbTmkReg nv cur_vars wsort tmk) (hnv : nv ≤ cur_vars)
     (hcv : 2 * cur_vars < 2 ^ 30) {l : BitVec 32} (hl : l.toNat < 2 * cur_vars)
-    {tv : BitVec 32} (hnz : tv ≠ 0#32) (hle : tv.toNat ≤ nv)
+    {tv : BitVec 32} (hnz : tv ≠ 0#32) (_hle : tv.toNat ≤ nv)
     (htv : tmk[l.toNat / 2]?.getD 0#32 = tv) :
     let idx := tv - 1#32
     let kl := (idx <<< 1#32) ||| (l &&& 1#32)
     kl.toNat < 2 * nv ∧ FbLitMap nv wsort kl.toNat l.toNat := by
+  intro idx kl
   rcases hreg with ⟨_, _, hb⟩
   obtain ⟨i, hi, hws, hti⟩ := hb (l.toNat / 2) (by omega) (by rw [htv]; exact hnz)
-  have : (2 * i) ||| (l.toNat % 2) = 2 * i + l.toNat % 2 :=
+  rw [htv] at hti
+  have htv_pos : 1 ≤ tv.toNat := by omega
+  have hidx : idx.toNat = i := by
+    dsimp only [idx]
+    rw [BitVec.toNat_sub_of_le (by simpa only [BitVec.le_def, BitVec.toNat_ofNat] using htv_pos),
+      show (1#32 : BitVec 32).toNat = 1 from rfl]; omega
+  have hshl : (idx <<< 1#32).toNat = 2 * i := by
+    change (idx <<< (1 : Nat)).toNat = 2 * i
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hidx, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+  have hand : (l &&& 1#32).toNat = l.toNat % 2 := by
+    rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 2 ^ 1 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+  have hor : (2 * i) ||| (l.toNat % 2) = 2 * i + l.toNat % 2 :=
     (Nat.two_pow_add_eq_or_of_lt (i := 1) (by omega) i).symm
-  grind [FbLitMap]
+  have hkl : kl.toNat = 2 * i + l.toNat % 2 := by
+    dsimp only [kl]; rw [BitVec.toNat_or, hshl, hand, hor]
+  exact ⟨by omega, by omega, by rwa [show kl.toNat / 2 = i by omega], by omega⟩
 
 public theorem fb_entails_resolve_bin {F : CNF Nat} {u ot : Nat}
     (h1 : F.EntailsClause (cnfClause [u, ot]))
@@ -204,7 +217,7 @@ public theorem fb_entails_resolve_bin {F : CNF Nat} {u ot : Nat}
   · exact (sat_cnfClause_singleton α x).mpr hxs
   · exact absurd ((sat_cnfClause_singleton α x).mpr hxs) hneg
 
-public theorem fb_mem_defArenaClauseLits_iff {ar : List (BitVec 32)} {cr : Nat}
+private theorem fb_mem_defArenaClauseLits_iff {ar : List (BitVec 32)} {cr : Nat}
     (hfit : cr + 3 + (ar[cr + 2]?.getD 0#32).toNat ≤ ar.length) {ol : Nat} :
     ol ∈ defArenaClauseLits ar cr ↔
       ∃ q < (ar[cr + 2]?.getD 0#32).toNat,
@@ -350,8 +363,8 @@ public abbrev fbUnitNonWorkArrs : List ArrayFieldTag :=
 public abbrev fbUnitNonAssignArrs : List ArrayFieldTag :=
   defUnitArrs.filter (· ∉ defAssignArrs)
 
-public theorem fbWorkArrs_nodup : fbWorkArrs.Nodup := by decide
-public theorem fbWorkArrs_sub_unit : fbWorkArrs ⊆ defUnitArrs := by decide
+private theorem fbWorkArrs_nodup : fbWorkArrs.Nodup := by decide
+private theorem fbWorkArrs_sub_unit : fbWorkArrs ⊆ defUnitArrs := by decide
 
 public theorem arrSet_fbWork_unfold (h : FullHdr) (vs : ArrVals) :
     ArrSet h fbWorkArrs vs =
@@ -379,8 +392,8 @@ public theorem arrSet_unitNonWork_congr_work (h : FullHdr) (vs : ArrVals)
     ArrSet h fbUnitNonWorkArrs
       { vs with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk',
                 glue_used := gu', scratch_buf := scr' } =
-      ArrSet h fbUnitNonWorkArrs vs :=
-  ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+      ArrSet h fbUnitNonWorkArrs vs := by
+  arr_congr
 
 public theorem arrSet_unitNonAssign_congr_assign (h : FullHdr) (vs : ArrVals)
     (vals' phases' : List (BitVec 8))
@@ -389,8 +402,8 @@ public theorem arrSet_unitNonAssign_congr_assign (h : FullHdr) (vs : ArrVals)
       { vs with values := vals', flags := flags', level := lvl', reason := rsns',
                 trail := trl', trail_pos := tpos', phases := phases',
                 q_prev := qp', q_next := qn', heap := hp', pos := ps' } =
-      ArrSet h fbUnitNonAssignArrs vs :=
-  ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+      ArrSet h fbUnitNonAssignArrs vs := by
+  arr_congr
 
 public theorem fb_defHdrBounds_set_fuel {h : FullHdr} (hb : DefHdrBounds h) (fuel' : BitVec 64) :
     DefHdrBounds (h.set_fuel fuel') :=
