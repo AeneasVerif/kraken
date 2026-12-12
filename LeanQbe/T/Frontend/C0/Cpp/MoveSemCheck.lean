@@ -325,7 +325,7 @@ private def requireAccessKeyLive (ctx : MoveCheckCtx) (env : MoveEnv)
     (checkSubobjs : Bool := true) : Except String Unit := do
   let localTys := ctx.localTys
   let am := ctx.aliasMap
-  for ek in expandConflictKey am k do
+  for ek in expandConflictKey am k (includeCap := false) do
     match ek with
     | .wholeVar r =>
       if checkSubobjs then requireVarAndSubobjsLive env r else requireVarLive env r
@@ -386,7 +386,7 @@ private def markTargetsConsumed (env : MoveEnv) (tgts : List String) : MoveEnv :
 
 private def markAccessKeyConsumed (localTys : Std.HashMap String QualType) (env : MoveEnv)
     (am : MoveAliasMap) (k : MoveConflictKey) : MoveEnv := Id.run do
-  let expanded := expandConflictKey am k
+  let expanded := expandConflictKey am k (includeCap := false)
   let mut exactRoots : List String := []
   let mut wildRoots : List String := []
   for ek in expanded do
@@ -543,20 +543,33 @@ private def lvalBaseFieldChain : CppLVal → CppLVal × List String
     (base, flds ++ [fld])
   | other => (other, [])
 
+private def isFnRefBindSentinel (fn : String) : Bool :=
+  fn.startsWith fnRefBindNullPfx || fn.startsWith fnRefBindStaticPfx ||
+  fn.startsWith fnRefBindObjPfx || fn.startsWith fnRefBindTempPfx ||
+  fn.startsWith fnRefCtorSentinelPfx
+
 private partial def checkCallCapExprAliases (ctx : MoveCheckCtx) (env : MoveEnv) (e : CppExpr) :
     Except String Unit := do
+  let isCapTy : Bool := (inferMoveExprTyIn ctx.sym ctx.enclosingClass? ctx.thisIsConst
+    ctx.localTys e).any (isClosureOrFnRefType ctx.sym ·)
+  let checkKey (k : MoveConflictKey) : Except String Unit := do
+    let (tgts, isUnk) := capTargetsAndUnkForAccessKey ctx.sym ctx.enclosingClass?
+      ctx.thisIsConst ctx.localTys ctx.aliasMap k
+    requireTargetsLive env tgts
+    if isCapTy && isUnk then
+      requireUnknownAliasTargetLive ctx env
   match e with
   | .var nm =>
     requireTargetsLive env (expandCapAliasWholeVars ctx.aliasMap nm)
+    if isCapTy && derefRootExplicitlyUnknown ctx.aliasMap nm then
+      requireUnknownAliasTargetLive ctx env
   | .unary .deref p =>
-    let (ks, _) := resolvePtrDerefTargets ctx.sym ctx.enclosingClass? ctx.thisIsConst
+    let (ks, isExpUnk) := resolvePtrDerefTargets ctx.sym ctx.enclosingClass? ctx.thisIsConst
       ctx.localTys ctx.aliasMap p []
     for k in ks do
-      match k with
-      | .wholeVar r => requireTargetsLive env (expandCapAliasWholeVars ctx.aliasMap r)
-      | .fieldPath r fs =>
-        requireTargetsLive env (expandCapAliasWholeVars ctx.aliasMap (synthFieldKey r fs))
-      | _ => pure ()
+      checkKey k
+    if isCapTy && isExpUnk then
+      requireUnknownAliasTargetLive ctx env
   | .ternary _ t f =>
     checkCallCapExprAliases ctx env t
     checkCallCapExprAliases ctx env f
@@ -564,10 +577,29 @@ private partial def checkCallCapExprAliases (ctx : MoveCheckCtx) (env : MoveEnv)
     checkCallCapExprAliases ctx env s
   | _ =>
     if let some k := exprAccessKey? ctx.localTys e (some ctx.aliasMap) then
-      match k with
-      | .wholeVar r => requireTargetsLive env (expandCapAliasWholeVars ctx.aliasMap r)
-      | .fieldPath r fs =>
-        requireTargetsLive env (expandCapAliasWholeVars ctx.aliasMap (synthFieldKey r fs))
+      checkKey k
+    else if isCapTy then
+      match e with
+      | .field b fld =>
+        let (bs, bUnk) := structExprTargetChains (some ctx.sym) ctx.enclosingClass?
+          ctx.thisIsConst ctx.localTys ctx.aliasMap b
+        for (r, fs) in bs do
+          checkKey (.fieldPath r (fs ++ [fld]))
+        if bUnk || bs.isEmpty then
+          requireUnknownAliasTargetLive ctx env
+      | .arrow p fld =>
+        let (ks, isExpUnk) := resolvePtrDerefTargets ctx.sym ctx.enclosingClass?
+          ctx.thisIsConst ctx.localTys ctx.aliasMap p [fld]
+        for k in ks do
+          checkKey k
+        if isExpUnk then
+          requireUnknownAliasTargetLive ctx env
+      | .call [fn] _ _ =>
+        if !fn.startsWith fnRefBindNullPfx && !fn.startsWith fnRefBindStaticPfx &&
+            !fn.startsWith fnRefBindObjPfx && !fn.startsWith fnRefBindTempPfx then
+          requireUnknownAliasTargetLive ctx env
+      | .call _ _ _ | .stdCall _ _ _ | .methodCall _ _ _ | .arrowMethodCall _ _ _ =>
+        requireUnknownAliasTargetLive ctx env
       | _ => pure ()
 
 private partial def requireLValEnclosingLive (ctx : MoveCheckCtx) (env : MoveEnv) :
@@ -798,7 +830,9 @@ mutual
           throw "cannot resolve function-pointer call signature for move/copy safety check"
       let effParams? := targetParams?.map fun (skipFirst, ps) =>
         if skipFirst then { ty := QualType.plain .void } :: ps else ps
-      let outAm := updateAliasMapForCallArgs ctx.localTys ctx.addrTakenLocals curAm effParams? args
+      let outAm :=
+        if isFnRefBindSentinel fn then curAm
+        else updateAliasMapForCallArgs ctx.localTys ctx.addrTakenLocals curAm effParams? args
       pure (cur, outAm)
     | .stdCall fn ts args =>
       if fn == "__cpp_placement_move" then
@@ -1188,7 +1222,8 @@ mutual
             let (e', am') ← checkMoveExpr { ctx with aliasMap := curAm } cur cFlag e
             cur := e'; curAm := am'
           let postCallAm :=
-            updateAliasMapForCallArgs ctx.localTys ctx.addrTakenLocals curAm none es
+            if es matches [.call _ _ _] then curAm
+            else updateAliasMapForCallArgs ctx.localTys ctx.addrTakenLocals curAm none es
           pure (cur, postCallAm)
       let am' := match init with
         | .zeroInit => am1.eraseVar nm
@@ -1349,11 +1384,10 @@ mutual
       let effParams? := targetParams?.map fun (skipFirst, ps) =>
         if skipFirst then { ty := QualType.plain .void } :: ps else ps
       let callExprRep := CppExpr.call [fn] false args
-      let mut ctx' := {
-        ctx with
-        aliasMap :=
-          updateAliasMapForCallArgs ctx.localTys ctx.addrTakenLocals curAm effParams? args
-      }
+      let outAm :=
+        if isFnRefBindSentinel fn then curAm
+        else updateAliasMapForCallArgs ctx.localTys ctx.addrTakenLocals curAm effParams? args
+      let mut ctx' := { ctx with aliasMap := outAm }
       for t in tgts do
         match t with
         | .discard => pure ()
