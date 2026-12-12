@@ -617,67 +617,70 @@ private theorem cmpScr_flagsExtract {o : CmpOp} {n : Nat} (hn : n ∈ [8, 16, 32
         else lf = false
       | .gpr (.reg _), .gpr (.reg _) => lf = true
       | _, _ => False) := by
-  dsimp only [armCmpFlagsOut] at hfl
-  split at hfl; · cases hfl
-  split at hfl; · cases hfl
-  rename_i _ hnotbad
-  have hsgnOk : (n = 32 ∨ n = 64) ∨ armIsSignedCmp o = true := by
-    rcases mem_armWidths hn with rfl | rfl | rfl | rfl
-    · simp at hnotbad; exact Or.inr hnotbad
-    · simp at hnotbad; exact Or.inr hnotbad
-    · exact Or.inl (Or.inl rfl)
-    · exact Or.inl (Or.inr rfl)
-  refine ⟨hsgnOk, ?_⟩
-  simp only [Option.bind_eq_some_iff] at hfl
-  rcases hfl with ⟨lf', hlf', hfin⟩
-  have hlfEq : lf' = lf := by
-    cases dst with
-    | gpr r => cases r <;> simp at hfin; exact hfin
-    | flag cf =>
-      dsimp only at hfin
-      by_cases hcf : (cf == armCmpCond (if lf' then o else o.swap)) = true
-      · simp only [hcf, ↓reduceIte, Option.some.injEq] at hfin; exact hfin
-      · simp only [hcf, ↓reduceIte, reduceCtorEq] at hfin
-    | vec v => exact v.elim
-  subst hlfEq
-  cases pa with
-  | vec v => exact v.elim
-  | imm ca => cases pb with
-    | vec v => exact v.elim
-    | imm _ => simp at hlf'
-    | gpr r2 => cases r2 with
-      | SP => simp at hlf'
-      | reg rb =>
-        dsimp only at hlf'
-        cases hca0 : ca == 0#n <;>
-          simp only [hca0, Bool.false_eq_true, ↓reduceIte] at hlf' ⊢
-        · cases hn3264 : n == 32 || n == 64 <;>
-            simp only [hn3264, Bool.false_eq_true, ↓reduceIte] at hlf' ⊢ <;>
-            cases hlf' <;> rfl
-        · cases hn3264 : n == 32 || n == 64
-          · simp [hn3264] at hlf'
-          · cases hzc : armZeroCmpIns? o.swap n rb dst
-            · simp only [hn3264, Bool.not_true, Bool.false_or, hzc, Option.isSome_none,
-                Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hlf'
-              exact ⟨rfl, rfl, hlf'.symm⟩
-            · simp only [hn3264, Bool.not_true, Bool.false_or, hzc, Option.isSome_some,
-                ↓reduceIte] at hlf'
-              cases hlf'
-  | gpr r1 => cases r1 with
-    | SP => simp at hlf'
-    | reg ra => cases pb with
+  delta armCmpFlagsOut at hfl
+  by_cases h1 : (![8, 16, 32, 64].contains n) = true
+  · rw [ite_eq_left h1] at hfl; cases hfl
+  · rw [ite_eq_right h1] at hfl
+    by_cases hnotbad : ((n == 8 || n == 16) && !armIsSignedCmp o) = true
+    · rw [ite_eq_left hnotbad] at hfl; cases hfl
+    · rw [ite_eq_right hnotbad] at hfl
+      have hsgnOk : (n = 32 ∨ n = 64) ∨ armIsSignedCmp o = true := by
+        rcases mem_armWidths hn with rfl | rfl | rfl | rfl
+        · simp at hnotbad; exact Or.inr hnotbad
+        · simp at hnotbad; exact Or.inr hnotbad
+        · exact Or.inl (Or.inl rfl)
+        · exact Or.inl (Or.inr rfl)
+      refine ⟨hsgnOk, ?_⟩
+      simp only [Option.bind_eq_some_iff] at hfl
+      rcases hfl with ⟨lf', hlf', hfin⟩
+      have hlfEq : lf' = lf := by
+        cases dst with
+        | gpr r => cases r <;> simp at hfin; exact hfin
+        | flag cf =>
+          dsimp only at hfin
+          by_cases hcf : (cf == armCmpCond (if lf' then o else o.swap)) = true
+          · simp only [hcf, ↓reduceIte, Option.some.injEq] at hfin; exact hfin
+          · simp only [hcf, ↓reduceIte, reduceCtorEq] at hfin
+        | vec v => exact v.elim
+      subst hlfEq
+      cases pa with
       | vec v => exact v.elim
-      | imm cb =>
-        dsimp only at hlf'
-        cases hcond : (cb == 0#n && (!(n == 32 || n == 64) ||
-            (armZeroCmpIns? o n ra dst).isSome)) <;>
-          simp only [hcond, Bool.false_eq_true, ↓reduceIte] at hlf'
-        · cases hsp : (cb != 0#n && armCmpPow2Special o n cb dst) <;>
-            simp only [hsp, Bool.false_eq_true, ↓reduceIte] at hlf'
-          · cases hlf'; exact ⟨by rw [hcond]; rfl, by rw [hsp]; rfl, rfl⟩
-          · cases hlf'
-        · cases hlf'
-      | gpr r2 => cases r2 with | SP => simp at hlf' | reg rb => cases hlf'; rfl
+      | imm ca => cases pb with
+        | vec v => exact v.elim
+        | imm _ => simp at hlf'
+        | gpr r2 => cases r2 with
+          | SP => simp at hlf'
+          | reg rb =>
+            dsimp only at hlf'
+            cases hca0 : ca == 0#n <;>
+              simp only [hca0, Bool.false_eq_true, ↓reduceIte] at hlf' ⊢
+            · cases hn3264 : n == 32 || n == 64 <;>
+                simp only [hn3264, Bool.false_eq_true, ↓reduceIte] at hlf' ⊢ <;>
+                cases hlf' <;> rfl
+            · cases hn3264 : n == 32 || n == 64
+              · simp [hn3264] at hlf'
+              · cases hzc : armZeroCmpIns? o.swap n rb dst
+                · simp only [hn3264, Bool.not_true, Bool.false_or, hzc, Option.isSome_none,
+                    Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hlf'
+                  exact ⟨rfl, rfl, hlf'.symm⟩
+                · simp only [hn3264, Bool.not_true, Bool.false_or, hzc, Option.isSome_some,
+                    ↓reduceIte] at hlf'
+                  cases hlf'
+      | gpr r1 => cases r1 with
+        | SP => simp at hlf'
+        | reg ra => cases pb with
+          | vec v => exact v.elim
+          | imm cb =>
+            dsimp only at hlf'
+            cases hcond : (cb == 0#n && (!(n == 32 || n == 64) ||
+                (armZeroCmpIns? o n ra dst).isSome)) <;>
+              simp only [hcond, Bool.false_eq_true, ↓reduceIte] at hlf'
+            · cases hsp : (cb != 0#n && armCmpPow2Special o n cb dst) <;>
+                simp only [hsp, Bool.false_eq_true, ↓reduceIte] at hlf'
+              · cases hlf'; exact ⟨by rw [hcond]; rfl, by rw [hsp]; rfl, rfl⟩
+              · cases hlf'
+            · cases hlf'
+          | gpr r2 => cases r2 with | SP => simp at hlf' | reg rb => cases hlf'; rfl
 
 private theorem cmpScr_sgn816 {o : CmpOp} {n : Nat} (hn : n ∈ [8, 16, 32, 64])
     {pa pb : PArg Reg Empty ArmCond (.bits n)} {dst : PDst Reg Empty ArmCond .bool} {lf : Bool}
@@ -1486,10 +1489,13 @@ theorem armCmpOpScr_wp [Host] {scr : List (Reg × BitVec 64)} (o : CmpOp) {n : N
       (armCmpKeepSa o n pa pb dst = true → (n = 32 ∨ n = 64) ∧ (∃ rx, pa = .gpr (.reg rx))) →
       P sy ∧ (armCmpKeepSa o n pa pb dst = true → sy.regs.getXReg .X16 = s.regs.getXReg .X16) :=
     fun ⟨hp, hx⟩ hk => ⟨hp, fun h => hx (hk h)⟩
-  dsimp only [armCmpOpScrIns] at hc; split at hc
-  · simp at hc
-  · rename_i hn; replace hn := not_not_eq_true hn
-    simp only [List.contains_eq_mem, decide_eq_true_eq] at hn
+  delta armCmpOpScrIns at hc
+  by_cases hbadw : (![8, 16, 32, 64].contains n) = true
+  · rw [ite_eq_left hbadw] at hc; cases hc
+  · rw [ite_eq_right hbadw] at hc
+    have hn : n ∈ [8, 16, 32, 64] := by
+      have h := not_not_eq_true hbadw
+      simpa only [List.contains_eq_mem, decide_eq_true_eq] using h
     cases pa with
     | vec vr => exact vr.elim
     | gpr r => cases r with
@@ -1507,7 +1513,8 @@ theorem armCmpOpScr_wp [Host] {scr : List (Reg × BitVec 64)} (o : CmpOp) {n : N
               (fun hfl => (cmpScr_flagsExtract hn hfl).2) hfin) ?_
             rintro sy ⟨h1, h2, h3, h4, h5, h6, hx⟩
             exact ⟨h1, h2, h3, h4, h5, h6, fun hk => hx (by
-              simp only [armCmpKeepSa, Bool.or_eq_true, beq_iff_eq] at hk
+              delta armCmpKeepSa at hk; dsimp only at hk
+              simp only [Bool.or_eq_true, beq_iff_eq] at hk
               exact ⟨hk, ra, rfl⟩)⟩
         | imm cb =>
           dsimp only at hc
@@ -1587,7 +1594,8 @@ theorem armCmpOpScr_wp [Host] {scr : List (Reg × BitVec 64)} (o : CmpOp) {n : N
                       (fun hfl => ⟨fun _ => hlfT hfl, fun h => (by cases h)⟩)) ?_
                     rintro sy ⟨h1, h2, h3, h4, h5, h6, _⟩
                     exact ⟨h1, h2, h3, h4, h5, h6, fun hk => by
-                      simp [armCmpKeepSa, hn3264, hzc] at hk⟩
+                      delta armCmpKeepSa at hk; dsimp only at hk
+                      simp [hn3264, hzc] at hk⟩
           · simp only [hcb0, Bool.false_eq_true, ↓reduceIte] at hc; split at hc
             · rename_i hn3264
               have hn' : n = 32 ∨ n = 64 := by
@@ -1708,7 +1716,8 @@ theorem armCmpOpScr_wp [Host] {scr : List (Reg × BitVec 64)} (o : CmpOp) {n : N
                       | reg d => simpa [hcb, hci', cmpScrFinish, List.append_assoc] using hc)
                 (fun hfl => ⟨fun _ => hlfT hfl, fun h => (by cases h)⟩)) ?_
               rintro sy ⟨h1, h2, h3, h4, h5, h6, _⟩
-              exact ⟨h1, h2, h3, h4, h5, h6, fun hk => by simp [armCmpKeepSa, hn816, hcb0] at hk⟩
+              exact ⟨h1, h2, h3, h4, h5, h6, fun hk => by
+                delta armCmpKeepSa at hk; dsimp only at hk; simp [hn816, hcb0] at hk⟩
     | imm ca => cases pb with
       | vec vr => exact vr.elim
       | imm _ =>
@@ -1717,7 +1726,7 @@ theorem armCmpOpScr_wp [Host] {scr : List (Reg × BitVec 64)} (o : CmpOp) {n : N
         refine armWp_mono (cmpScr_fallback o hn ha hb hga hgb hd hscr hpa hpb
           (fun hfl => False.elim (cmpScr_flagsExtract hn hfl).2) hfin) ?_
         rintro sy ⟨h1, h2, h3, h4, h5, h6, _⟩
-        exact ⟨h1, h2, h3, h4, h5, h6, fun hk => by simp [armCmpKeepSa] at hk⟩
+        exact ⟨h1, h2, h3, h4, h5, h6, fun hk => by delta armCmpKeepSa at hk; cases hk⟩
       | gpr r => cases r with
         | SP => dsimp only at hc; simp [armArgInScr] at hc
         | reg rb =>
@@ -1802,7 +1811,8 @@ theorem armCmpOpScr_wp [Host] {scr : List (Reg × BitVec 64)} (o : CmpOp) {n : N
                       (fun hfl => ⟨fun h => (by cases h), fun _ => hlfF hfl⟩)) ?_
                     rintro sy ⟨h1, h2, h3, h4, h5, h6, _⟩
                     exact ⟨h1, h2, h3, h4, h5, h6, fun hk => by
-                      simp [armCmpKeepSa, hca0, hn3264, hzc] at hk⟩
+                      delta armCmpKeepSa at hk; dsimp only at hk
+                      simp [hca0, hn3264, hzc] at hk⟩
           · simp only [hca0, Bool.false_eq_true, ↓reduceIte] at hc; split at hc
             · rename_i hn3264
               have hn' : n = 32 ∨ n = 64 := by
@@ -1827,7 +1837,8 @@ theorem armCmpOpScr_wp [Host] {scr : List (Reg × BitVec 64)} (o : CmpOp) {n : N
                 refine armWp_mono hfb' ?_
                 · rintro sy ⟨h1, h2, h3, h4, h5, h6, _⟩
                   exact ⟨h1, h2, h3, h4, h5, h6, fun hk => by
-                    simp [armCmpKeepSa, hca0, hnone] at hk⟩
+                    delta armCmpKeepSa at hk; dsimp only at hk
+                    simp [hca0, hnone] at hk⟩
               · simp only [hcmp] at hc
                 have hw : (armWidthOf n).bits = n := by rcases hn' with rfl | rfl <;> rfl
                 have hlfF : ∀ {lf}, armCmpFlagsOut o n (.imm ca) (.gpr (.reg rb)) dst = some lf →
@@ -1860,7 +1871,8 @@ theorem armCmpOpScr_wp [Host] {scr : List (Reg × BitVec 64)} (o : CmpOp) {n : N
                       | reg d => simpa [hca, hci', cmpScrFinish, List.append_assoc] using hc)
                 (fun hfl => ⟨fun h => (by cases h), fun _ => hlfF hfl⟩)) ?_
               rintro sy ⟨h1, h2, h3, h4, h5, h6, _⟩
-              exact ⟨h1, h2, h3, h4, h5, h6, fun hk => by simp [armCmpKeepSa, hca0, hn816] at hk⟩
+              exact ⟨h1, h2, h3, h4, h5, h6, fun hk => by
+                delta armCmpKeepSa at hk; dsimp only at hk; simp [hca0, hn816] at hk⟩
 
 
 theorem armCmpOpScrIns_nil_fst (o : CmpOp) (n : Nat)
@@ -1894,11 +1906,14 @@ theorem armCmpOp_wp [Host] (o : CmpOp) {n : Nat}
 
 theorem armDivRemOpIns_pure {k n pa pb d ci cl}
     (h : armDivRemOpIns k n pa pb d = some (ci, cl)) : PureIns 12 ci := by
-  dsimp only [armDivRemOpIns] at h; split at h; · cases h
-  cases k <;> dsimp only at h <;>
-    simp only [ite_true, ite_false, Bool.false_eq_true] at h <;> split at h
-  all_goals cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
-  all_goals pure_ins h
+  delta armDivRemOpIns at h
+  by_cases hw : (![8, 16, 32, 64].contains n) = true
+  · rw [ite_eq_left hw] at h; cases h
+  · rw [ite_eq_right hw] at h
+    cases k <;> dsimp only at h <;>
+      simp only [ite_true, ite_false, Bool.false_eq_true] at h <;> split at h
+    all_goals cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
+    all_goals pure_ins h
 
 private theorem armCmpDstScr_pure {m : Nat} {cmpCode : List Instr} {cond : ArmCond}
     {dst : PDst Reg Empty ArmCond Ty.bool} {scrOut : List (Reg × BitVec 64)}
@@ -1919,11 +1934,14 @@ macro_rules
 
 theorem armCmpOpScrIns_pure {scr o n pa pb dst ci cl scr'}
     (h : armCmpOpScrIns scr o n pa pb dst = some (ci, cl, scr')) : PureIns 12 ci := by
-  dsimp only [armCmpOpScrIns] at h; split at h; · cases h
-  cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
-  all_goals try cases ‹Reg›
-  all_goals try cases ‹Reg›
-  all_goals pure_ins h
+  delta armCmpOpScrIns at h
+  by_cases hw : (![8, 16, 32, 64].contains n) = true
+  · rw [ite_eq_left hw] at h; cases h
+  · rw [ite_eq_right hw] at h
+    cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
+    all_goals try cases ‹Reg›
+    all_goals try cases ‹Reg›
+    all_goals pure_ins h
 
 theorem armCmpOpIns_pure {o n pa pb dst ci cl}
     (h : armCmpOpIns o n pa pb dst = some (ci, cl)) : PureIns 12 ci := by

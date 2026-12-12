@@ -8,6 +8,7 @@ public import Kraken.X64.Sep
 public import LeanQbe.T.Amd64.Regs
 public import LeanQbe.T.Target
 public import LeanQbe.T.StepSimp
+meta import Lean.Elab.Command
 
 /-!
 # Shared Kraken x64 Target Base
@@ -19,9 +20,9 @@ Shared directive/register/memory abbreviations, flag clobber masks, condition-co
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Amd64
+
+@[expose] public section
 
 /-! ## 1. Directive, register, and addressing abbreviations -/
 
@@ -61,6 +62,10 @@ abbrev LayoutSpec := Kraken.LayoutSpec Instr ConstExpr
 abbrev _root_.Program.wp [Host] (p : _root_.Program) (Q : MachineData → Prop)
     (E : Int64 → MachineData → Prop) (s : MachineData) : Prop :=
   LeanQbe.T.CodeWp x64CodeSem p Q E s
+
+end
+
+public section
 
 theorem _root_.Program.wp_mono [Host] {p : _root_.Program} {Q₁ Q₂ : MachineData → Prop}
     {E₁ E₂ : Int64 → MachineData → Prop} (hQ : ∀ s, Q₁ s → Q₂ s) (hE : ∀ a s, E₁ a s → E₂ a s)
@@ -134,6 +139,10 @@ theorem _root_.Host.eventually_label [Host] {i : Nat} {l : Label}
     (h : Eventually (step1 Host.exe) post ⟨s, Host.addrOf (i + 1)⟩) :
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf i⟩ :=
   LeanQbe.T.CodeHost.eventually_label (sem := x64CodeSem) hi h
+
+end
+
+@[expose] public section
 
 /-- 64-bit x64 directive wrapper. -/
 abbrev ins (op : Operation .W64) : Directive := .instr (.regular .W64 .W64 op)
@@ -218,6 +227,10 @@ def x64NegCond : CondCode → CondCode
   | .l => .ge | .ge => .l
   | .le => .g | .g => .le
 
+end
+
+public section
+
 @[grind =] theorem x64NegCond_interp (cc : CondCode) (st : StatusFlags) :
     (x64NegCond cc).interp st = !cc.interp st := by
   rcases st with ⟨cf, pf, af, zf, sf, of⟩
@@ -227,15 +240,27 @@ theorem x64NegCond_reads (cc : CondCode) :
     x64CondReads (x64NegCond cc) = x64CondReads cc := by
   cases cc <;> rfl
 
+end
+
+@[expose] public section
+
 /-! ## 3. Scratch registers, `x64Mach`, and flag framing -/
 
 /-- Caller-saved scratch GPRs reserved for lowering (`%r10`, `%r11`). -/
 @[reducible] def x64Scratch : List Reg64 := [.r10, .r11]
 
+end
+
+public section
+
 theorem ne_of_not_mem_x64Scratch {r : Reg64} (hr : r ∉ x64Scratch) :
     r ≠ .r10 ∧ r ≠ .r11 := by
   simp only [x64Scratch, List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
   exact hr
+
+end
+
+@[expose] public section
 
 /-- Single-step relation of a laid-out Kraken x64 host program. -/
 def hostStep (h : Host) : MachineState → (MachineState → Prop) → Prop :=
@@ -270,6 +295,8 @@ def hostLabel (h : Host) (l : Label) : Int64 :=
   ofBits_addrBits _ := Int64.ofBitVec_toBitVec _
   step := hostStep
 
+end
+
 private theorem flag_bit_clear {m clob : FlagMask} {b : Nat}
     (hm : m.getLsbD b = true) (hdisj : FlagMask.disjoint m clob = true) :
     clob.getLsbD b = false := by
@@ -277,6 +304,8 @@ private theorem flag_bit_clear {m clob : FlagMask} {b : Nat}
     simp only [FlagMask.disjoint, beq_iff_eq] at hdisj
     rw [hdisj]; simp
   simpa [BitVec.getLsbD_and, hm] using h0
+
+public section
 
 /-- Bit-level sufficient condition for `x64Mach.UpdFlags x64CondReads`. -/
 theorem keepsFlags_of_bits {s s' : MachineData} {clob : FlagMask}
@@ -294,6 +323,10 @@ theorem keepsFlags_of_bits {s s' : MachineData} {clob : FlagMask}
     (try rw [hsf (flag_bit_clear (b := 4) (by decide) hdisj)]) <;>
     (try rw [hof (flag_bit_clear (b := 5) (by decide) hdisj)])
 
+end
+
+@[expose] public section
+
 /-! ## 4. Self-contained `Directive.FallsTo` and `Program.wp` helpers -/
 
 /-- Directive `d`, run from `s`, falls through into a state satisfying `Q`. -/
@@ -301,6 +334,10 @@ def Directive.FallsTo (d : Directive) (s : MachineData) (Q : MachineData → Pro
   ∀ [Kraken.Labels] (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (P : MachineState → Prop),
     (∀ s', Q s' → (next s').All P) → (d.interp s p next jmp).All P
+
+end
+
+public section
 
 theorem Directive.FallsTo.wp [Host] {d : Directive} {s : MachineData} {Q : MachineData → Prop}
     {E : Int64 → MachineData → Prop} (h : Directive.FallsTo d s Q) :
@@ -339,10 +376,16 @@ end Program
 
 /-! ## 5. `[t_step_simp]` and `grind` rules -/
 
-attribute [t_step_simp] Directive.interp Instr.interp Operation.interp Operand.interp
-  RegOrMem.interp RelRegOrMem.interp ConstExpr.interp! ShiftCountExpr.interp
-  ShiftCountExpr.interpMasked Kraken.Effects.All MachineData.set MachineData.setReg
-  Reg64s.get_low32 Reg64s.set_low32
+run_cmd Lean.Elab.Command.liftCoreM do
+  let some ext ← Lean.Meta.getSimpExtension? `t_step_simp
+    | Lean.throwError "missing simp extension t_step_simp"
+  for nm in [``Directive.interp, ``Instr.interp, ``Operation.interp, ``Operand.interp,
+      ``RegOrMem.interp, ``RelRegOrMem.interp, ``ConstExpr.interp!, ``ShiftCountExpr.interp,
+      ``ShiftCountExpr.interpMasked, ``Kraken.Effects.All, ``MachineData.set,
+      ``MachineData.setReg] do
+    ext.add (.toUnfold nm) .global
+
+attribute [t_step_simp] Reg64s.get_low32 Reg64s.set_low32
 
 attribute [grind =] Reg64s.get64_set64 Reg64s.get64_set64_same Reg64s.get64_set64_of_ne
   Reg64s.get_low64 Reg64s.set_low64 Reg64s.get_low32 Reg64s.set_low32
@@ -441,7 +484,7 @@ theorem atSIB_interp [Kraken.Labels] (regs : Reg64s) (rb ri : Reg64) (sc : AddrS
     BitVec.signed, BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_eq, Width.bits,
     BitVec.ofInt_add, BitVec.ofInt_mul, BitVec.ofInt_toInt, BitVec.ofInt_natCast,
     ← Int64.toInt_toBitVec]
-  cases sc <;> simp [scaleWidth, AddrScale.shift, Width.bytes] <;> bv_omega
+  cases sc <;> (delta scaleWidth AddrScale.shift Width.bytes; dsimp only; bv_omega)
 
 section
 open Std.ExtHashMap
@@ -463,6 +506,8 @@ theorem load_All_of_sep (s : MachineData) (addr : BitVec 64) (w : Width)
     (MachineData.load s addr w ret).All post ↔
       (ret (.ofInt w.bits (Int.ofBytes bs)) s).All post := by
   rw [load_sep s addr w ret bs R h_mem h_len, Kraken.Effects.All_require_read_access]
+
+end
 
 end
 
