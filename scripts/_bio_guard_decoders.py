@@ -59,6 +59,7 @@ _JS_TMPL_STR_RE = re.compile(rb'\$\{[ \t]*([\"\'`])([^\"\'`\n]*)\1[ \t]*\}')
 _JS_TMPL_EMPTY_RE = re.compile(rb"\$\{[ \t]*\}")
 _UNESC_DQ_RE = re.compile(rb'\\(["\\])')
 _UNESC_SQ_RE = re.compile(rb"\\(['\\])")
+_UNESC_BT_RE = re.compile(rb"\\([`$\\])")
 _GAP_WS_CMT_RE = re.compile(rb"[ \t]+(?:#|//|--|;|%)")
 _GAP_PRE_SLASH_RE = re.compile(rb"(?:(?<![0-9A-Za-z_)])//|//(?![0-9A-Za-z_(]))")
 _GAP_POST_CMT_RE = re.compile(rb"(?:#|%|--+|//+)")
@@ -426,9 +427,10 @@ def _clean_js_template(body: bytes) -> bytes:
     return _JS_TMPL_EMPTY_RE.sub(b"", _JS_TMPL_STR_RE.sub(rb"\2", body))
 
 
-def _extract_multiline_str_bodies(buf: bytes) -> list[bytes]:
+def _extract_multiline_str_bodies(buf: bytes, depth: int = 0) -> list[bytes]:
     """Extract inner bodies of multi-line string literals (`\"\"\"`, `'''`, `` ` ``, `r#*\"`, `R\"(`, `@\"`,
-    and C/Python `\\`-continued `\"...\"`/`'...'`) in O(N), descending through Markdown fences (`R111`/`R112`)."""
+    and C/Python `\\`-continued `\"...\"`/`'...'`) in O(N), descending through Markdown fences and
+    1 level of enclosing decoy delimiters (`R111`/`R112`/`R113-P1-2`)."""
     out_bodies: list[bytes] = []
     pos = 0
     n = len(buf)
@@ -483,14 +485,44 @@ def _extract_multiline_str_bodies(buf: bytes) -> list[bytes]:
             body = buf[me:j]
             pos = j + 3
         else:
-            j = buf.find(b"`", me)
+            # Single backtick JS/Go template literal: respect `\` escape parity and never close on a
+            # Markdown closing fence (` ``` `) so unpaired inline backticks cannot swallow payloads (`R113-P1-2`).
+            cur = me
+            j = -1
+            while cur < n:
+                k = buf.find(b"`", cur)
+                if k < 0:
+                    break
+                if buf[k : k + 3] == b"```" or (k >= 2 and buf[k - 2 : k + 1] == b"```"):
+                    cur = k + 1
+                    while cur < n and buf[cur] == 96:
+                        cur += 1
+                    continue
+                bs = 0
+                bi = k - 1
+                while bi >= me and buf[bi] == 92:
+                    bs += 1
+                    bi -= 1
+                if bs & 1:
+                    cur = k + 1
+                    continue
+                j = k
+                break
             if j < 0:
                 pos = me
                 continue
-            body = _clean_js_template(buf[me:j])
+            raw_bt = buf[me:j]
+            if b"\\" in raw_bt:
+                raw_bt = _UNESC_BT_RE.sub(rb"\1", raw_bt)
+            body = _clean_js_template(raw_bt)
             pos = j + 1
         if b"\n" in body and len(body.strip()) >= 16:
             out_bodies.append(body)
+            if depth == 0 and (
+                b'"""' in body or b"'''" in body or b'@"' in body or b'r"' in body
+                or b'r#' in body or b'R"' in body or b'R#' in body or b"`" in body
+            ):
+                out_bodies.extend(_extract_multiline_str_bodies(body, depth=1))
     if b"\\\n" in buf or b"\\\r\n" in buf:
         for rx, q, unesc_re in ((_ML_BS_DQ_RE, b'"', _UNESC_DQ_RE), (_ML_BS_SQ_RE, b"'", _UNESC_SQ_RE)):
             pos = 0
@@ -629,15 +661,14 @@ def _scan_line_literals(t: bytes) -> tuple[list[tuple[int, int, bytes]], int]:
                     k = t.find(q, cur)
                     if k < 0:
                         break
-                    if q != b"`":
-                        bs = 0
-                        bi = k - 1
-                        while bi >= me and t[bi] == 92:
-                            bs += 1
-                            bi -= 1
-                        if bs & 1:
-                            cur = k + 1
-                            continue
+                    bs = 0
+                    bi = k - 1
+                    while bi >= me and t[bi] == 92:
+                        bs += 1
+                        bi -= 1
+                    if bs & 1:
+                        cur = k + 1
+                        continue
                     j = k
                     break
                 if j < 0:
@@ -648,6 +679,8 @@ def _scan_line_literals(t: bytes) -> tuple[list[tuple[int, int, bytes]], int]:
                     continue
                 raw_b = t[me:j]
                 if q == b"`":
+                    if not used_raw and b"\\" in raw_b:
+                        raw_b = _UNESC_BT_RE.sub(rb"\1", raw_b)
                     body = _clean_js_template(raw_b)
                 elif not used_raw and b"\\" in raw_b and len(tok) <= 2 and tok[:1] not in (b"r", b"R"):
                     body = (_UNESC_DQ_RE if q == b'"' else _UNESC_SQ_RE).sub(rb"\1", raw_b)
@@ -976,30 +1009,25 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
         cur_shex: list[bytes] = []
         blank_hex_gap = 0
         eol_cmt_lines: list[bytes] = []
-        # Per-column multi-literal streams: slots 0..7 = column indices 0..7, slot 8 = last column,
-        # slot 9 = trailing bare token after quotes (`# "note" <b64>`). Deduped at flush (`R112 P1-2`).
-        col_cur: list[list[bytes]] = [[] for _ in range(10)]
-        col_active = False
+        # Dynamic per-column multi-literal streams: keys 0..63 = column idx, -1 = last column,
+        # -2 = trailing bare token after quotes (`# "note" <b64>`). Deduped at flush (`R112`/`R113-P2-1`).
+        col_cur: dict[int, list[bytes]] = {}
         col_blocks: list[bytes] = []
         seen_col_blks: set[bytes] = set()
 
         def _flush_col(idx: int) -> None:
-            blk = col_cur[idx]
+            blk = col_cur.pop(idx, None)
             if blk:
                 if (len(blk) >= 2 and sum(len(x) for x in blk) >= 16) or (len(blk) == 1 and len(blk[0]) >= 36):
                     joined_blk = b"\n".join(blk)
                     if joined_blk not in seen_col_blks:
                         seen_col_blks.add(joined_blk)
                         col_blocks.append(joined_blk)
-                blk.clear()
 
         def _flush_all_cols() -> None:
-            nonlocal col_active
-            if col_active:
-                for ci in range(10):
-                    if col_cur[ci]:
-                        _flush_col(ci)
-                col_active = False
+            if col_cur:
+                for ci in list(col_cur):
+                    _flush_col(ci)
 
         def _flush_b85_buf(b_buf: list[bytes], dst: list[list[bytes]], is_a85: bool) -> None:
             if not b_buf:
@@ -1160,18 +1188,16 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                     if collect_eol:
                         nk = len(q_kept)
                         if nk >= 2:
-                            lim_k = min(nk, 8)
+                            lim_k = min(nk, 64)
                             for ci in range(lim_k):
-                                col_cur[ci].append(q_kept[ci][2])
-                            for ci in range(lim_k, 8):
-                                if col_cur[ci]:
+                                col_cur.setdefault(ci, []).append(q_kept[ci][2])
+                            if len(col_cur) > lim_k:
+                                for ci in [k for k in col_cur if k >= lim_k]:
                                     _flush_col(ci)
-                            col_cur[8].append(q_kept[-1][2])
-                            col_active = True
-                        elif col_active:
-                            for ci in range(9):
-                                if col_cur[ci]:
-                                    _flush_col(ci)
+                            col_cur.setdefault(-1, []).append(q_kept[-1][2])
+                        elif col_cur:
+                            for ci in [k for k in col_cur if k != -2]:
+                                _flush_col(ci)
                         q_end_lim = q_cmt_pos if q_cmt_pos >= 0 else len(q_src)
                         after_raw = q_src[q_lits[-1][1] : q_end_lim].strip()
                         if (
@@ -1182,10 +1208,9 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                             and b"'" not in after_raw
                             and b"`" not in after_raw
                         ):
-                            col_cur[9].append(after_raw)
-                            col_active = True
-                        elif col_cur[9]:
-                            _flush_col(9)
+                            col_cur.setdefault(-2, []).append(after_raw)
+                        elif -2 in col_cur:
+                            _flush_col(-2)
                 elif collect_eol:
                     _flush_all_cols()
             else:
