@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Arm64.Native.Realize
+import LeanQbe.T.Arm64.Native.CtCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 import LeanQbe.T.Arm64.Targ
@@ -143,7 +144,8 @@ arm64_meta_shard shaSk2 := shaDs2
 arm64_meta_shard shaSk3 := shaDs3
 
 arm64_img_meta sha384Arm64Meta := [shaSk0, shaSk1, shaSk2, shaSk3]
-  exports ["sha384_hash", "hmac_sha384", "hkdf_extract_sha384", "hkdf_expand_sha384"]
+  exports ["sha384_hash", "hmac_sha384", "hmac_sha384_verify",
+    "hkdf_extract_sha384", "hkdf_expand_sha384"]
   allowDup
 
 arm64_encode_shard shaEnc0 := shaDs0 from sha384Arm64Meta at 0
@@ -153,7 +155,8 @@ arm64_encode_shard shaEnc3 := shaDs3 from sha384Arm64Meta at 3
 
 arm64_img_lit sha384Arm64Img := sha384Arm64Meta
   with [shaEnc0, shaEnc1, shaEnc2, shaEnc3]
-  exports ["sha384_hash", "hmac_sha384", "hkdf_extract_sha384", "hkdf_expand_sha384"]
+  exports ["sha384_hash", "hmac_sha384", "hmac_sha384_verify",
+    "hkdf_extract_sha384", "hkdf_expand_sha384"]
 
 arm64_walk_shard shaWk0 := shaDs0 on sha384Arm64Img using sha384Arm64Meta at 0
 arm64_walk_shard shaWk1 := shaDs1 on sha384Arm64Img using sha384Arm64Meta at 1
@@ -166,8 +169,26 @@ arm64_chain_image sha384Arm64Img := sha384Arm64Cert.code
   unique sha384Arm64Code_unique
   proof sha384Arm64Code_eq_flatten
 
-theorem sha384Arm64_abiClean : abiClean sha384Arm64Cert.code = true := by
-  t_kernel_rfl
+private theorem ctOpCleanProg_append (a b : _root_.Program)
+    (ha : ctOpCleanProg a = true) (hb : ctOpCleanProg b = true) :
+    ctOpCleanProg (a ++ b) = true := by
+  unfold ctOpCleanProg at ha hb ⊢
+  rw [List.all_append, ha, hb]
+  rfl
+
+private theorem shaDs0_ct : ctOpCleanProg shaDs0 = true := by t_kernel_rfl
+private theorem shaDs1_ct : ctOpCleanProg shaDs1 = true := by t_kernel_rfl
+private theorem shaDs2_ct : ctOpCleanProg shaDs2 = true := by t_kernel_rfl
+private theorem shaDs3_ct : ctOpCleanProg shaDs3 = true := by t_kernel_rfl
+
+theorem sha384Arm64_ctOpClean : ctOpCleanProg sha384Arm64Cert.code = true := by
+  rw [sha384Arm64Code_eq_flatten]
+  simp only [List.flatten_cons, List.flatten_nil, List.append_nil]
+  exact ctOpCleanProg_append _ _ shaDs0_ct
+    (ctOpCleanProg_append _ _ shaDs1_ct (ctOpCleanProg_append _ _ shaDs2_ct shaDs3_ct))
+
+theorem sha384Arm64_abiClean : abiClean sha384Arm64Cert.code = true :=
+  ctOpCleanProg_implies_abiClean _ sha384Arm64_ctOpClean
 
 private theorem sha384Arm64_noLitAddr :
     ∀ base : Int64, base.toUInt64.toNat + sha384Arm64Img.image.text.size < 2 ^ 64 →
@@ -202,6 +223,21 @@ theorem hmacSha384_arm64_sound {ins : NativeInputs}
     (hrun : sha384Arm64Real.image.Returns byteSem "hmac_sha384" hmacSha384Abi ins obs) :
     hmacSha384Post ins obs :=
   hmacSha384_realized_sound sha384Arm64Real (by decide) hdom hrun
+
+theorem hmacSha384Verify_arm64_sound {ins : NativeInputs}
+    (hdom : hmacSha384VerifyDom ins = true) {obs : NativeObs}
+    (hrun : sha384Arm64Real.image.Returns byteSem "hmac_sha384_verify" hmacSha384VerifyAbi
+      ins obs) :
+    hmacSha384VerifyPost ins obs :=
+  hmacSha384Verify_realized_sound sha384Arm64Real (by decide) hdom hrun
+
+theorem hmacSha384Verify_arm64_tamper_reject {badTag key msg : List UInt8} {obs : NativeObs}
+    (hne : badTag ≠ hmacSha384 key msg)
+    (hdom : hmacSha384VerifyDom #[badTag, key, msg] = true)
+    (hrun : sha384Arm64Real.image.Returns byteSem "hmac_sha384_verify" hmacSha384VerifyAbi
+      #[badTag, key, msg] obs) :
+    obs.rc = 0#64 :=
+  realization_hmac384_verify_tamper_reject sha384Arm64Real (by decide) hne hdom hrun
 
 theorem hkdfExtractSha384_arm64_sound {ins : NativeInputs}
     (hdom : hmacSha384Dom ins = true) {obs : NativeObs}
@@ -238,13 +274,13 @@ theorem hkdf384_arm64_extract_expand {salt ikm info : List UInt8} {okmLen : Nat}
 
 /-! ## 2. `#assert_std3` Kernel Environment Guards (`<= std3`) -/
 
-#assert_std3 sha384Arm64_abiClean
-#assert_std3 sha384Arm64Real
-#assert_std3 sha384Hash_arm64_sound
-#assert_std3 hmacSha384_arm64_sound
-#assert_std3 hkdfExtractSha384_arm64_sound
-#assert_std3 hkdfExpandSha384_arm64_sound
-#assert_std3 sha384Hash_arm64_exists_returns
-#assert_std3 hkdf384_arm64_extract_expand
+private noncomputable def sha384Arm64_std3_bundle :=
+  PProd.mk sha384Arm64_abiClean <| PProd.mk sha384Arm64_ctOpClean <| PProd.mk sha384Arm64Real <|
+  PProd.mk (@sha384Hash_arm64_sound) <| PProd.mk (@hmacSha384_arm64_sound) <|
+  PProd.mk (@hmacSha384Verify_arm64_sound) <| PProd.mk (@hmacSha384Verify_arm64_tamper_reject) <|
+  PProd.mk (@hkdfExtractSha384_arm64_sound) <| PProd.mk (@hkdfExpandSha384_arm64_sound) <|
+  PProd.mk (@sha384Hash_arm64_exists_returns) (@hkdf384_arm64_extract_expand)
+
+#assert_std3 sha384Arm64_std3_bundle
 
 end LeanQbeTest.T.BoringSslTls13Sha384Arm64Test

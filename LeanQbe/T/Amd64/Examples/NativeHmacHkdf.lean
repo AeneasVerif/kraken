@@ -5,14 +5,17 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Amd64.Native.Realize
+public import LeanQbe.T.Amd64.Native.CtCheck
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 public import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.Amd64.Native.RealizeElab
+import LeanQbe.T.FlatLemmas
 meta import Lean
 meta import LeanQbe.T.Amd64.Native.RealizeElab
 meta import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Closed x86-64 Realization of SHA-256 / HMAC-SHA256 / HKDF-SHA256
@@ -81,5 +84,13 @@ public theorem sha256Hash_x64_exists_returns {ins : NativeInputs}
     ∃ obs, hmacHkdfImg.Returns byteSem "sha256_hash" sha256HashAbi ins obs ∧
       sha256HashProc.Returns ins obs ∧ sha256HashPost ins obs :=
   hmacHkdfReal.exists_returns (P := sha256HashProc) (by decide) hdom
+
+/-- Whole-program x86-64 constant-time opcode cleanliness (`ctOpCleanProg`) for all `20` compiled
+functions of `hmacHkdfCert.code`: zero variable-latency `div`/`idiv`, zero indirect jumps/calls,
+and zero FP/AVX operations. -/
+public theorem hmacHkdf_x64_ctOpClean : ctOpCleanProg hmacHkdfCert.code = true := by
+  t_kernel_rfl
+
+#assert_std3 hmacHkdf_x64_ctOpClean
 
 end LeanQbe.T.Amd64.Examples.NativeHmacHkdf

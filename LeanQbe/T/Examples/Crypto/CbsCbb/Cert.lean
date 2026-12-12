@@ -16,7 +16,7 @@ meta import LeanQbe.T.Native.Std3Guard
 # Arch-Free `QbeUnit`, `NativeProc`, & Parametric `Realization` Certificates (`CbsCbb.Cert`)
 
 Zero ISA imports (`0` `Amd64` / `Arm64` imports, `<= std3` verified via `#assert_std3`):
-1. `cbsCbbUnit : QbeUnit`: verified 22-function BoringSSL `CBS` / `CBB` compilation unit.
+1. `cbsCbbUnit : QbeUnit`: verified 39-function BoringSSL `CBS` / `CBB` compilation unit.
 2. `cbsCbbRoundtripProc : NativeProc`: arch-free verified C ABI procedure
    `cbs_cbb_roundtrip_entry(scr, label, label_len, ctx, ctx_len) -> u64` (`688` B scratch,
    `520` B wire output slice) certifying exact RFC 8446 §7.1 `HkdfLabel` + `u24` + `u8`
@@ -36,7 +36,7 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.ProofUtil
 
 /-! ## 1. Verified `QbeUnit` & Exported Symbols -/
 
-/-- Verified 22-function BoringSSL `CBS` / `CBB` (`bytestring.h`) `QbeUnit`. -/
+/-- Verified 39-function BoringSSL `CBS` / `CBB` (`bytestring.h`) `QbeUnit`. -/
 @[expose] public def cbsCbbUnit : QbeUnit :=
   ⟨cbsCbb_module, cbsCbbEnv, cbsCbbMod_ok⟩
 
@@ -93,7 +93,7 @@ public theorem cbsCbbRoundtrip_callSpec :
     by simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed,
       cbsCbbRoundtripAbi, NativeAbi.ofArgs],
     fun _ h => h, ?_⟩
-  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
+  intro ins hdom inBufs scrBufs hin hscr _ hscrNW m hm
   have hmaxLt := maxArena_lt_pow64
   have hdom' : cbsCbbRoundtripAbi.guardDom (fun ins =>
       decide ((ins.toList.map List.length).sum +
@@ -120,6 +120,8 @@ public theorem cbsCbbRoundtrip_callSpec :
       have hi1 : ins[1]! = b1 := by rw [hb1, getElem!_pos ins 1 (by omega)]
       have hws0 : ws0 = List.replicate 688 0 := hscrEq 0 (by decide)
       have hws0Len : ws0.length = 688 := by rw [hws0, List.length_replicate]
+      have hscrNoWrap : ps.toNat + 688 < 2 ^ 64 := by
+        simpa [hws0Len] using hscrNW (ps, ws0) (by simp)
       have htl : 2 ≤ ins.toList.length := by simpa using hins2
       have hpair := list_sum2_le (xs := ins.toList) htl
       have hlen0 : b0.length = (BitVec.ofNat 64 b0.length).toNat := by
@@ -135,7 +137,7 @@ public theorem cbsCbbRoundtrip_callSpec :
       simp only [cbsCbbUnit, nativeArgs, evalNativeArg, cbsCbbRoundtripAbi, NativeAbi.ofArgs,
         List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
       refine cbs_cbb_roundtrip_entry_wp cbsCbbEnv cbsCbbEnv_sat _ m _ _
-        ⟨ws0, b0, b1, arenaMem inRest, hws0Len, hlen0, hlen1, hm', ?_⟩
+        ⟨ws0, b0, b1, arenaMem inRest, hws0Len, hscrNoWrap, hlen0, hlen1, hm', ?_⟩
       by_cases hbounds : b0.length ≤ 249 ∧ b1.length ≤ 255
       · rw [ite_eq_left hbounds]
         dsimp only

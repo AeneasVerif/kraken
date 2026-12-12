@@ -259,6 +259,7 @@ def sha384CtxFinalFn : Fn :=
       store %lobe, %p120
       call $sha512_compress_w(%ctx, %buf, %kptr, %wptr)
       call $sha384_store_be(%out, %ctx)
+      call $sha384_memzero(%ctx, (320:l))
       ret
     }, {
       %zlen2:l = sub 127, %blen
@@ -269,6 +270,7 @@ def sha384CtxFinalFn : Fn :=
       store %lobe, %p120
       call $sha512_compress_w(%ctx, %buf, %kptr, %wptr)
       call $sha384_store_be(%out, %ctx)
+      call $sha384_memzero(%ctx, (320:l))
       ret
     }
   }
@@ -404,54 +406,51 @@ def hkdfExpandSha384Fn : Fn :=
   tqbe $hkdf_expand_sha384(%out_ws:l, %okm_len:l, %prk:l, %prk_len:l, %info:l, %info_len:l) -> l {
     %bad_okm:b = cugtl %okm_len, 12240
     jnz %bad_okm, { ret 0 }, {
-      %short_prk:b = cultl %prk_len, 48
-      jnz %short_prk, { ret 0 }, {
-        %big_prk:b = cugel %prk_len, imm ⟨BitVec.ofNat 64 Sha512.maxMsgBytes⟩
-        jnz %big_prk, { ret 0 }, {
-          %big_info:b = cugel %info_len, imm ⟨BitVec.ofNat 64 Sha512.maxMsgBytes⟩
-          jnz %big_info, { ret 0 }, {
-            %ws:l = add %out_ws, %okm_len
-            %zero_okm:b = ceql %okm_len, 0
-            jnz %zero_okm, {
-              call $sha384_memzero(%ws, (1360:l))
-              ret 1
-            }, {
-              %ctx:l = add %ws, 640
-              %kblk:l = add %ws, 960
-              %pad:l = add %ws, 1088
-              %tbuf:l = add %ws, 1216
-              %idig:l = add %ws, 1264
-              %cbuf:l = add %ws, 1312
-              %ipad_w:l = copy imm ⟨Sha512.ipadWord64⟩
-              %opad_w:l = copy imm ⟨Sha512.opadWord64⟩
-              call $sha512_init_k(%ws)
-              call $hmac_norm_key384(%kblk, %prk, %prk_len, %ws, %ctx)
-              loop @elp(%idx:l = 0, %written:l = 0, %plen:l = 0) -> @edone() {
-                %ctr:l = add %idx, 1
-                %ctr8:i8 = trunc %ctr
-                store %ctr8, %cbuf
-                call $sha384_xor_pad128(%pad, %kblk, %ipad_w)
-                call $sha384_init_iv(%ctx)
-                %t1:l = call $sha384_ctx_update(%ctx, (0:l), %pad, (128:l), %ws)
-                %t2:l = call $sha384_ctx_update(%ctx, %t1, %tbuf, %plen, %ws)
-                %t3:l = call $sha384_ctx_update(%ctx, %t2, %info, %info_len, %ws)
-                %t4:l = call $sha384_ctx_update(%ctx, %t3, %cbuf, (1:l), %ws)
-                call $sha384_ctx_final(%idig, %ctx, %t4, %ws)
-                call $sha384_xor_pad128(%pad, %kblk, %opad_w)
-                call $hmac_outer_hash384(%tbuf, %pad, %idig, %ws, %ctx)
-                %rem_out:l = sub %okm_len, %written
-                %is_part:b = cultl %rem_out, 48
-                %take_l:l = select %is_part, %rem_out, 48
-                %odst:l = add %out_ws, %written
-                call $sha384_copy_bytes(%odst, %tbuf, %take_l)
-                %nidx:l = add %idx, 1
-                %nwritten:l = add %written, %take_l
-                %more:b = cultl %nwritten, %okm_len
-                jnz %more, continue @elp(%nidx, %nwritten, (48:l)), break @edone()
-              }
-              call $sha384_memzero(%ws, (1360:l))
-              ret 1
+      %big_prk:b = cugel %prk_len, imm ⟨BitVec.ofNat 64 Sha512.maxMsgBytes⟩
+      jnz %big_prk, { ret 0 }, {
+        %big_info:b = cugel %info_len, imm ⟨BitVec.ofNat 64 Sha512.maxMsgBytes⟩
+        jnz %big_info, { ret 0 }, {
+          %ws:l = add %out_ws, %okm_len
+          %zero_okm:b = ceql %okm_len, 0
+          jnz %zero_okm, {
+            call $sha384_memzero(%ws, (1360:l))
+            ret 1
+          }, {
+            %ctx:l = add %ws, 640
+            %kblk:l = add %ws, 960
+            %pad:l = add %ws, 1088
+            %tbuf:l = add %ws, 1216
+            %idig:l = add %ws, 1264
+            %cbuf:l = add %ws, 1312
+            %ipad_w:l = copy imm ⟨Sha512.ipadWord64⟩
+            %opad_w:l = copy imm ⟨Sha512.opadWord64⟩
+            call $sha512_init_k(%ws)
+            call $hmac_norm_key384(%kblk, %prk, %prk_len, %ws, %ctx)
+            loop @elp(%idx:l = 0, %written:l = 0, %plen:l = 0) -> @edone() {
+              %ctr:l = add %idx, 1
+              %ctr8:i8 = trunc %ctr
+              store %ctr8, %cbuf
+              call $sha384_xor_pad128(%pad, %kblk, %ipad_w)
+              call $sha384_init_iv(%ctx)
+              %t1:l = call $sha384_ctx_update(%ctx, (0:l), %pad, (128:l), %ws)
+              %t2:l = call $sha384_ctx_update(%ctx, %t1, %tbuf, %plen, %ws)
+              %t3:l = call $sha384_ctx_update(%ctx, %t2, %info, %info_len, %ws)
+              %t4:l = call $sha384_ctx_update(%ctx, %t3, %cbuf, (1:l), %ws)
+              call $sha384_ctx_final(%idig, %ctx, %t4, %ws)
+              call $sha384_xor_pad128(%pad, %kblk, %opad_w)
+              call $hmac_outer_hash384(%tbuf, %pad, %idig, %ws, %ctx)
+              %rem_out:l = sub %okm_len, %written
+              %is_part:b = cultl %rem_out, 48
+              %take_l:l = select %is_part, %rem_out, 48
+              %odst:l = add %out_ws, %written
+              call $sha384_copy_bytes(%odst, %tbuf, %take_l)
+              %nidx:l = add %idx, 1
+              %nwritten:l = add %written, %take_l
+              %more:b = cultl %nwritten, %okm_len
+              jnz %more, continue @elp(%nidx, %nwritten, (48:l)), break @edone()
             }
+            call $sha384_memzero(%ws, (1360:l))
+            ret 1
           }
         }
       }

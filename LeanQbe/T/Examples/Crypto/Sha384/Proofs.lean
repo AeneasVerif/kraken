@@ -275,14 +275,16 @@ private theorem wpGen_ct_round1K {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : Pos
     [.branch true, .call "sha384_memzero"] ++ sha384MemzeroLeak zp (111#64 - blen) ++
     [.store i64 (buf + 112), .store i64 (buf + 120), .call "sha512_compress_w"] ++
       sha512CompressWLeak ctx buf kptr wptr ++
-    [.call "sha384_store_be"] ++ sha384StoreBeLeak out ctx
+    [.call "sha384_store_be"] ++ sha384StoreBeLeak out ctx ++
+    [.call "sha384_memzero"] ++ sha384MemzeroLeak ctx 320#64
   else
     [.branch false, .call "sha384_memzero"] ++ sha384MemzeroLeak zp (127#64 - blen) ++
     [.call "sha512_compress_w"] ++ sha512CompressWLeak ctx buf kptr wptr ++
     [.call "sha384_memzero"] ++ sha384MemzeroLeak buf 112#64 ++
     [.store i64 (buf + 112), .store i64 (buf + 120), .call "sha512_compress_w"] ++
       sha512CompressWLeak ctx buf kptr wptr ++
-    [.call "sha384_store_be"] ++ sha384StoreBeLeak out ctx)
+    [.call "sha384_store_be"] ++ sha384StoreBeLeak out ctx ++
+    [.call "sha384_memzero"] ++ sha384MemzeroLeak ctx 320#64)
 
 @[expose] public def sha384HashKLeak (out msg mlen kptr work : BitVec 64) : LeakTrace :=
   if mlen.toNat < maxMsgBytes then
@@ -373,16 +375,14 @@ private theorem wpGen_ct_round1K {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : Pos
 @[expose] public def hkdfExpandSha384Leak
     (outWs okmLen prk prkLen info infoLen : BitVec 64) : LeakTrace :=
   if 12240 < okmLen.toNat then [.branch true]
-  else if prkLen.toNat < 48 then [.branch false, .branch true]
-  else if ¬ prkLen.toNat < maxMsgBytes then [.branch false, .branch false, .branch true]
-  else if ¬ infoLen.toNat < maxMsgBytes then
-    [.branch false, .branch false, .branch false, .branch true]
+  else if ¬ prkLen.toNat < maxMsgBytes then [.branch false, .branch true]
+  else if ¬ infoLen.toNat < maxMsgBytes then [.branch false, .branch false, .branch true]
   else if okmLen = 0#64 then
-    [.branch false, .branch false, .branch false, .branch false, .branch true,
+    [.branch false, .branch false, .branch false, .branch true,
       .call "sha384_memzero"] ++ sha384MemzeroLeak (outWs + okmLen) 1360#64
   else
     let ws := outWs + okmLen
-    [.branch false, .branch false, .branch false, .branch false, .branch false,
+    [.branch false, .branch false, .branch false, .branch false,
       .call "sha512_init_k"] ++ sha512InitKLeak ws ++
     [.call "hmac_norm_key384"] ++ hmacNormKey384Leak (ws + 960) prk prkLen ws (ws + 640) ++
     doWhileLeak 0 ((okmLen.toNat + 47) / 48) (hkdfExpandStepLeak outWs okmLen info infoLen) ++
@@ -1214,7 +1214,6 @@ public theorem sha384CtxFinal_ct : ∀ xs m tr Q X, sha384CtxFinalCtSpec xs m tr
     refine ⟨h112.1, h120.1, ctCompressW_call ctx (ctx + 64) kptr (ctx + 192) (region out 48 ⋆ R)
       (sep_ac h120.2) fun m2 hm2 => ctStoreBe384_call out ctx (region (ctx + 64) 128 ⋆
       region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R) (sep_ac hm2) fun m3 hm3 => by
-        t_ct_unfold_raw
         have hm3_c := sep_region_merge (a := ctx + 64) (n1 := 128) (n2 := 128)
           (R := region out 48 ⋆ region ctx 64 ⋆ region kptr 640 ⋆ R) (by decide)
           (by rw [show ctx + 64 + BitVec.ofNat 64 128 = ctx + 192 from by
@@ -1224,10 +1223,12 @@ public theorem sha384CtxFinal_ct : ∀ xs m tr Q X, sha384CtxFinalCtSpec xs m tr
           (by rw [show ctx + BitVec.ofNat 64 64 = ctx + 64 from rfl]
               rw [show (128 + 128 : Nat) = 256 from rfl] at hm3_c; exact sep_ac hm3_c)
         rw [show (64 + 256 : Nat) = 320 from rfl] at hm3_c2
-        dsimp only [sha384CtxFinalLeak] at hQ; rw [ite_eq_left hlt112] at hQ
-        rw [hlt, show (127 : BitVec 64) = 127#64 from rfl]
-        simpa only [blen, List.cons_append, List.nil_append, List.append_assoc] using
-          hQ m3 (sep_ac hm3_c2)⟩
+        exact ctMemzero384_call ctx 320#64 (n := 320) (by decide)
+          (region out 48 ⋆ region kptr 640 ⋆ R) (sep_ac hm3_c2) fun m4 hm4 => by
+          t_ct_unfold_raw; dsimp only [sha384CtxFinalLeak] at hQ; rw [ite_eq_left hlt112] at hQ
+          rw [hlt, show (127 : BitVec 64) = 127#64 from rfl]
+          simpa only [blen, List.cons_append, List.nil_append, List.append_assoc] using
+            hQ m4 (sep_ac hm4)⟩
   · have hge112 : ¬ blen.toNat < 112 := by have := hult.2 hge; omega
     have hspZ := region_split (a := ctx + 64) (n1 := blen.toNat + 1) (n2 := 127 - blen.toNat)
       (by omega)
@@ -1272,7 +1273,6 @@ public theorem sha384CtxFinal_ct : ∀ xs m tr Q X, sha384CtxFinalCtSpec xs m tr
     refine ⟨h112.1, h120.1, ctCompressW_call ctx (ctx + 64) kptr (ctx + 192) (region out 48 ⋆ R)
       (sep_ac h120.2) fun m4 hm4 => ctStoreBe384_call out ctx (region (ctx + 64) 128 ⋆
       region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R) (sep_ac hm4) fun m5 hm5 => by
-        t_ct_unfold_raw
         have hm5_c := sep_region_merge (a := ctx + 64) (n1 := 128) (n2 := 128)
           (R := region out 48 ⋆ region ctx 64 ⋆ region kptr 640 ⋆ R) (by decide)
           (by rw [show ctx + 64 + BitVec.ofNat 64 128 = ctx + 192 from by
@@ -1282,10 +1282,12 @@ public theorem sha384CtxFinal_ct : ∀ xs m tr Q X, sha384CtxFinalCtSpec xs m tr
           (by rw [show ctx + BitVec.ofNat 64 64 = ctx + 64 from rfl]
               rw [show (128 + 128 : Nat) = 256 from rfl] at hm5_c; exact sep_ac hm5_c)
         rw [show (64 + 256 : Nat) = 320 from rfl] at hm5_c2
-        dsimp only [sha384CtxFinalLeak] at hQ; rw [ite_eq_right hge112] at hQ
-        rw [hge, show (127 : BitVec 64) = 127#64 from rfl]
-        simpa only [blen, List.cons_append, List.nil_append, List.append_assoc] using
-          hQ m5 (sep_ac hm5_c2)⟩
+        exact ctMemzero384_call ctx 320#64 (n := 320) (by decide)
+          (region out 48 ⋆ region kptr 640 ⋆ R) (sep_ac hm5_c2) fun m6 hm6 => by
+          t_ct_unfold_raw; dsimp only [sha384CtxFinalLeak] at hQ; rw [ite_eq_right hge112] at hQ
+          rw [hge, show (127 : BitVec 64) = 127#64 from rfl]
+          simpa only [blen, List.cons_append, List.nil_append, List.append_assoc] using
+            hQ m6 (sep_ac hm6)⟩
 
 private theorem wpGen_ct_stream384_tail {st wk256 out msg mlen kptr : BitVec 64}
     (add128 : Bool) {R : Mem 64 → Prop} {k : Expr Val (ContG LeakTrace) [i64]} {m : Mem 64}
@@ -1794,42 +1796,33 @@ public theorem hkdfExpandSha384_ct : ∀ xs m tr Q X, hkdfExpandSha384CtSpec xs 
   dsimp only [Func.wpGen, hkdfExpandSha384Fn]; dsimp only [hkdfExpandSha384CtSpec] at hpre
   t_ct_unfold_raw; dsimp only [CmpOp.evalBits]
   rw [show (12240 : BitVec 64).ult okmLen = decide (12240 < okmLen.toNat) by
-    simp [BitVec.ult, BitVec.toNat_ofNat],
-    show prkLen.ult 48 = decide (prkLen.toNat < 48) by simp [BitVec.ult, BitVec.toNat_ofNat]]
+    simp [BitVec.ult, BitVec.toNat_ofNat]]
   have hpu := bv64_ct_ule_maxMsg prkLen; have hiu := bv64_ct_ule_maxMsg infoLen
   dsimp only [CmpOp.evalBits] at hpu hiu
-  refine ⟨fun hbad => ?_, fun hokm => ⟨fun hsh => ?_, fun hprk => ⟨fun hpb => ?_, fun hpl =>
-      ⟨fun hib => ?_, fun hil => ?_⟩⟩⟩⟩
+  refine ⟨fun hbad => ?_, fun hokm => ⟨fun hpb => ?_, fun hpl =>
+      ⟨fun hib => ?_, fun hil => ?_⟩⟩⟩
   · have hok12 : 12240 < okmLen.toNat := of_decide_eq_true hbad
     have hno : ¬ hkdfExpandValid384 okmLen prkLen infoLen :=
       fun h => absurd h.1 (by dsimp [hkdfMaxOkmBytes384]; omega)
     simpa [ctSpecCond, hno, hkdfExpandSha384Leak, hok12] using hpre
-  · have hno : ¬ hkdfExpandValid384 okmLen prkLen infoLen :=
-      fun h => absurd h.2.1 (by have := of_decide_eq_true hsh; omega)
-    have hn12 : ¬ 12240 < okmLen.toNat := by have := of_decide_eq_false hokm; omega
-    simpa [ctSpecCond, hno, hkdfExpandSha384Leak, hn12, of_decide_eq_true hsh] using hpre
   · have hno : ¬ hkdfExpandValid384 okmLen prkLen infoLen := fun h => hpu.1.mp hpb h.2.2.1
     have hn12 : ¬ 12240 < okmLen.toNat := by have := of_decide_eq_false hokm; omega
-    have hn48 : ¬ prkLen.toNat < 48 := by have := of_decide_eq_false hprk; omega
-    simpa [ctSpecCond, hno, hkdfExpandSha384Leak, hn12, hn48, hpu.1.mp hpb, hpb] using hpre
+    simpa [ctSpecCond, hno, hkdfExpandSha384Leak, hn12, hpu.1.mp hpb, hpb] using hpre
   · have hno : ¬ hkdfExpandValid384 okmLen prkLen infoLen := fun h => hiu.1.mp hib h.2.2.2
     have hn12 : ¬ 12240 < okmLen.toNat := by have := of_decide_eq_false hokm; omega
-    have hn48 : ¬ prkLen.toNat < 48 := by have := of_decide_eq_false hprk; omega
-    simpa [ctSpecCond, hno, hkdfExpandSha384Leak, hn12, hn48, hpu.2.mp hpl, hpl, hiu.1.mp hib, hib]
+    simpa [ctSpecCond, hno, hkdfExpandSha384Leak, hn12, hpu.2.mp hpl, hpl, hiu.1.mp hib, hib]
       using hpre
   · have hLle : okmLen.toNat ≤ hkdfMaxOkmBytes384 := by
       have := of_decide_eq_false hokm; dsimp [hkdfMaxOkmBytes384]; omega
     have hn12 : ¬ 12240 < okmLen.toNat := by dsimp [hkdfMaxOkmBytes384] at hLle; omega
-    have hn48 : ¬ prkLen.toNat < 48 := by have := of_decide_eq_false hprk; omega
-    have h48 : 48 ≤ prkLen.toNat := by omega
     have hvalid : hkdfExpandValid384 okmLen prkLen infoLen :=
-      ⟨hLle, h48, hpu.2.mp hpl, hiu.2.mp hil⟩
+      ⟨hLle, Nat.zero_le _, hpu.2.mp hpl, hiu.2.mp hil⟩
     simp only [ctSpecCond, hvalid, ite_true] at hpre; rcases hpre with ⟨R, hm, hQ⟩
     let ws := outWs + okmLen
     by_cases hL0 : okmLen = 0#64
     · subst hL0
       simp only [BitVec.toNat_ofNat, Nat.zero_mod, Nat.zero_add] at hm hQ
-      rw [hokm, hprk, hpl, hil, show decide ((0#64 : BitVec 64) = 0) = true from rfl]
+      rw [hokm, hpl, hil, show decide ((0#64 : BitVec 64) = 0) = true from rfl]
       refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
       rw [BitVec.add_zero]
       refine ctMemzero384_arg_call outWs 1360#64 (n := hkdfExpandWorkBytes384) (by decide)
@@ -1837,14 +1830,14 @@ public theorem hkdfExpandSha384_ct : ∀ xs m tr Q X, hkdfExpandSha384CtSpec xs 
         fun m1 hm1 => ?_
       · rfl
       · t_ct_unfold_raw; dsimp only [hkdfExpandSha384Leak] at hQ
-        rw [ite_eq_right hn12, ite_eq_right hn48, ite_eq_right (fun hn => hn (hpu.2.mp hpl)),
+        rw [ite_eq_right hn12, ite_eq_right (fun hn => hn (hpu.2.mp hpl)),
           ite_eq_right (fun hn => hn (hiu.2.mp hil)), ite_eq_left rfl, BitVec.add_zero] at hQ
         rw [show (1 : BitVec 64) = 1#64 from rfl]
         simpa only [List.cons_append, List.nil_append, List.append_assoc] using hQ m1 (sep_ac hm1)
     · have hbL0 : decide (okmLen = (0 : BitVec 64)) = false := decide_eq_false hL0
       have hLpos : 0 < okmLen.toNat := by
         have : okmLen.toNat ≠ 0 := fun hz => hL0 (BitVec.eq_of_toNat_eq (by simpa using hz)); omega
-      rw [hokm, hprk, hpl, hil, hbL0]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
+      rw [hokm, hpl, hil, hbL0]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
       let L := okmLen.toNat; let nBlocks := (L + 47) / 48
       have hnPos : 0 < nBlocks := by dsimp [nBlocks]; omega
       have hsp := region_split (a := outWs) (n1 := L) (n2 := hkdfExpandWorkBytes384)
@@ -1852,7 +1845,7 @@ public theorem hkdfExpandSha384_ct : ∀ xs m tr Q X, hkdfExpandSha384CtSpec xs 
       rw [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hsp
       have hm_sp := hm; rw [hsp, Detail.split_work1360 ws] at hm_sp
       let trBase :=
-        tr ++ [.branch false, .branch false, .branch false, .branch false, .branch false]
+        tr ++ [.branch false, .branch false, .branch false, .branch false]
       refine ctInitK_call ws (region outWs L ⋆ region (ws + 640) 320 ⋆ region (ws + 960) 128 ⋆
           region (ws + 1088) 128 ⋆ region (ws + 1216) 48 ⋆ region (ws + 1264) 48 ⋆
           region (ws + 1312) 1 ⋆ region (ws + 1313) 47 ⋆ region prk prkLen.toNat ⋆
@@ -1907,7 +1900,7 @@ public theorem hkdfExpandSha384_ct : ∀ xs m tr Q X, hkdfExpandSha384CtSpec xs 
           · rfl
           · t_ct_unfold_raw; rw [htrE]
             dsimp only [hkdfExpandSha384Leak] at hQ
-            rw [ite_eq_right hn12, ite_eq_right hn48, ite_eq_right (fun hn => hn (hpu.2.mp hpl)),
+            rw [ite_eq_right hn12, ite_eq_right (fun hn => hn (hpu.2.mp hpl)),
               ite_eq_right (fun hn => hn (hiu.2.mp hil)), ite_eq_right hL0] at hQ
             rw [show (1 : BitVec 64) = 1#64 from rfl]; dsimp only [ws] at hQ ⊢
             simpa only [trL0, trBase, bodyFn, nBlocks, L, ws, List.cons_append, List.nil_append,
