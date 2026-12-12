@@ -51,18 +51,19 @@ private theorem remapArg2_wf {GExtra GLoc GOuter : List Ty} {i0 i1 : Nat} {t : T
         by_cases ht : (t == i64) = true
         · rw [ite_eq_left ht] at hr
           have htEq : t = i64 := beq_iff_eq.mp ht; subst htEq
-          split at hr
-          · cases hr
+          by_cases he0 : (idx - GExtra.length == i0) = true
+          · rw [ite_eq_left he0] at hr; cases hr
             dsimp only [checkArg]
             rw [listGet?_append_drop GExtra _ (GExtra.length + 1) (by omega),
               show GExtra.length + 1 - GExtra.length = 1 by omega,
               listGet?_cons_succ_eq, listGet?_cons_zero_eq]; rfl
-          · split at hr
-            · cases hr
+          · rw [ite_eq_right he0] at hr
+            by_cases he1 : (idx - GExtra.length == i1) = true
+            · rw [ite_eq_left he1] at hr; cases hr
               dsimp only [checkArg]
               rw [listGet?_append_drop GExtra _ GExtra.length (Nat.le_refl _),
                 Nat.sub_self, listGet?_cons_zero_eq]; rfl
-            · cases hr
+            · rw [ite_eq_right he1] at hr; cases hr
         · rw [ite_eq_right ht] at hr; cases hr
       · rw [ite_eq_right hrel] at hr; cases hr
         dsimp only [checkArg] at ha ⊢
@@ -89,43 +90,33 @@ mutual
 private theorem remapTFlat2_eq_with (span i0 i1 : Nat) {rs : List Ty} :
     ∀ (extra : Nat) (tf : TFlat rs),
       remapTFlat2 span i0 i1 extra tf = remapTFlatWith (remapArg2 span i0 i1) extra tf
-  | extra, .let_ (ts := ts) op k => by
-    unfold remapTFlat2 remapTFlatWith
+  | extra, .let_ (ts := ts) _ k => by
+    dsimp only [remapTFlat2, remapTFlatWith]
     rw [remapTup2_eq_with, remapTFlat2_eq_with span i0 i1 (extra + ts.length) k]; rfl
-  | extra, .roAddr _ k => by
-    unfold remapTFlat2 remapTFlatWith
-    rw [remapTFlat2_eq_with span i0 i1 (extra + 1) k]
-  | extra, .fnAddr _ k => by
-    unfold remapTFlat2 remapTFlatWith
+  | extra, .roAddr _ k | extra, .fnAddr _ k => by
+    dsimp only [remapTFlat2, remapTFlatWith]
     rw [remapTFlat2_eq_with span i0 i1 (extra + 1) k]
   | extra, .load _ _ k => by
-    unfold remapTFlat2 remapTFlatWith
+    dsimp only [remapTFlat2, remapTFlatWith]
     rw [remapTFlat2_eq_with span i0 i1 (extra + 1) k]; rfl
   | extra, .store _ _ k => by
-    unfold remapTFlat2 remapTFlatWith
+    dsimp only [remapTFlat2, remapTFlatWith]
     rw [remapTFlat2_eq_with span i0 i1 extra k]; rfl
-  | extra, .call _ bs _ k _ => by
-    unfold remapTFlat2 remapTFlatWith
-    rw [remapTup2_eq_with, remapTFlat2_eq_with span i0 i1 (extra + bs.length) k]; rfl
-  | extra, .callTable _ bs _ _ k => by
-    unfold remapTFlat2 remapTFlatWith
-    rw [remapTup2_eq_with, remapTFlat2_eq_with span i0 i1 (extra + bs.length) k]; rfl
-  | extra, .callInd _ bs _ k => by
-    unfold remapTFlat2 remapTFlatWith
+  | extra, .call _ bs _ k _ | extra, .callTable _ bs _ _ k | extra, .callInd _ bs _ k => by
+    dsimp only [remapTFlat2, remapTFlatWith]
     rw [remapTup2_eq_with, remapTFlat2_eq_with span i0 i1 (extra + bs.length) k]; rfl
   | extra, .stackalloc _ _ ts b k => by
-    unfold remapTFlat2 remapTFlatWith
+    dsimp only [remapTFlat2, remapTFlatWith]
     rw [remapTFlat2_eq_with span i0 i1 (extra + 1) b,
       remapTFlat2_eq_with span i0 i1 (extra + ts.length) k]; rfl
   | extra, .jnz _ t e => by
-    unfold remapTFlat2 remapTFlatWith
+    dsimp only [remapTFlat2, remapTFlatWith]
     rw [remapTFlat2_eq_with span i0 i1 extra t, remapTFlat2_eq_with span i0 i1 extra e]; rfl
-  | extra, .jump _ _ => by unfold remapTFlat2 remapTFlatWith; rw [remapTup2_eq_with]
-  | extra, .ret _ => by unfold remapTFlat2 remapTFlatWith; rw [remapTup2_eq_with]
-  | extra, .exit _ _ => by unfold remapTFlat2 remapTFlatWith; rw [remapTup2_eq_with]
+  | extra, .jump _ _ | extra, .ret _ | extra, .exit _ _ => by
+    dsimp only [remapTFlat2, remapTFlatWith]; rw [remapTup2_eq_with]
   | _, .hlt => rfl
   | extra, .group bs k => by
-    unfold remapTFlat2 remapTFlatWith
+    dsimp only [remapTFlat2, remapTFlatWith]
     rw [remapTBlocks2_eq_with span i0 i1 extra bs, remapTFlat2_eq_with span i0 i1 extra k]; rfl
 
 private theorem remapTBlocks2_eq_with (span i0 i1 : Nat) {rs : List Ty} :
@@ -133,7 +124,7 @@ private theorem remapTBlocks2_eq_with (span i0 i1 : Nat) {rs : List Ty} :
       remapTBlocks2 span i0 i1 extra bs = remapTBlocksWith (remapArg2 span i0 i1) extra bs
   | _, _, .nil => rfl
   | _, extra, .cons (ts := ts) b bs => by
-    unfold remapTBlocks2 remapTBlocksWith
+    dsimp only [remapTBlocks2, remapTBlocksWith]
     rw [remapTFlat2_eq_with span i0 i1 (extra + ts.length) b,
       remapTBlocks2_eq_with span i0 i1 extra bs]; rfl
 end
@@ -157,6 +148,68 @@ private theorem zpJumps_remapTFlat2 {rs : List Ty} {span i0 i1 : Nat} :
   intro tf extra l tf' hr
   rw [remapTFlat2_eq_with] at hr
   exact zpJumps_remapTFlatWith (remapArg2 span i0 i1) tf extra l hr
+private theorem outlineSpine_jnz_cases {rs : List Ty} {localTys : List Ty} {c : Arg K .bool}
+    {t e doneBlk skel : TFlat rs}
+    (ho : outlineSpine localTys (.jnz c t e) = some (doneBlk, skel)) :
+    (∃ i0 i1, zpJumps 0 e = 0 ∧
+      checkArg localTys i64 (.var i0) = true ∧ checkArg localTys i64 (.var i1) = true ∧
+      remapTFlat2 localTys.length i0 i1 0 e = some doneBlk ∧
+      skel = .jnz c (shiftLabelsTFlat 1 1 t)
+        (.jump (ts := [i64, i64]) 1 (.var i0, .var i1, ()))) ∨
+    (∃ t', outlineSpine localTys t = some (doneBlk, t') ∧
+      skel = .jnz c t' (shiftLabelsTFlat 1 1 e)) ∨
+    (∃ i0 i1, zpJumps 0 t = 0 ∧
+      checkArg localTys i64 (.var i0) = true ∧ checkArg localTys i64 (.var i1) = true ∧
+      remapTFlat2 localTys.length i0 i1 0 t = some doneBlk ∧
+      skel = .jnz c (.jump (ts := [i64, i64]) 1 (.var i0, .var i1, ()))
+        (shiftLabelsTFlat 1 1 e)) ∨
+    (∃ e', outlineSpine localTys e = some (doneBlk, e') ∧
+      skel = .jnz c (shiftLabelsTFlat 1 1 t) e') := by
+  dsimp only [outlineSpine] at ho
+  by_cases hc1 : (zpJumps 0 t == 1 && zpJumps 0 e == 0) = true
+  · rw [ite_eq_left hc1] at ho
+    rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at hc1
+    by_cases hsz : zpSize e > 2
+    · rw [ite_eq_left hsz] at ho
+      cases hp : pickTwoI64Locals localTys e with
+      | none => rw [hp] at ho; cases ho
+      | some p =>
+        rcases p with ⟨i0, i1⟩; rw [hp] at ho; dsimp only at ho
+        by_cases hChk : (checkArg localTys i64 (.var i0) && checkArg localTys i64 (.var i1)) = true
+        · rw [ite_eq_left hChk] at ho; rw [Bool.and_eq_true] at hChk
+          cases hr : remapTFlat2 localTys.length i0 i1 0 e with
+          | none => rw [hr] at ho; cases ho
+          | some d' =>
+            rw [hr] at ho; cases ho
+            exact Or.inl ⟨i0, i1, hc1.2, hChk.1, hChk.2, hr, rfl⟩
+        · rw [ite_eq_right hChk] at ho; cases ho
+    · rw [ite_eq_right hsz] at ho
+      rcases Option.map_eq_some_iff.mp ho with ⟨⟨d', t'⟩, hRec, hPair⟩; cases hPair
+      exact Or.inr (Or.inl ⟨t', hRec, rfl⟩)
+  · rw [ite_eq_right hc1] at ho
+    by_cases hc2 : (zpJumps 0 e == 1 && zpJumps 0 t == 0) = true
+    · rw [ite_eq_left hc2] at ho
+      rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at hc2
+      by_cases hsz : zpSize t > 2
+      · rw [ite_eq_left hsz] at ho
+        cases hp : pickTwoI64Locals localTys t with
+        | none => rw [hp] at ho; cases ho
+        | some p =>
+          rcases p with ⟨i0, i1⟩; rw [hp] at ho; dsimp only at ho
+          by_cases hChk :
+              (checkArg localTys i64 (.var i0) && checkArg localTys i64 (.var i1)) = true
+          · rw [ite_eq_left hChk] at ho; rw [Bool.and_eq_true] at hChk
+            cases hr : remapTFlat2 localTys.length i0 i1 0 t with
+            | none => rw [hr] at ho; cases ho
+            | some d' =>
+              rw [hr] at ho; cases ho
+              exact Or.inr (Or.inr (Or.inl ⟨i0, i1, hc2.2, hChk.1, hChk.2, hr, rfl⟩))
+          · rw [ite_eq_right hChk] at ho; cases ho
+      · rw [ite_eq_right hsz] at ho
+        rcases Option.map_eq_some_iff.mp ho with ⟨⟨d', e'⟩, hRec, hPair⟩; cases hPair
+        exact Or.inr (Or.inr (Or.inr ⟨e', hRec, rfl⟩))
+    · rw [ite_eq_right hc2] at ho; cases ho
+
 private theorem wfCheck_outlineSpine {rs : List Ty} {ts0 : List Ty} {GOuter : List Ty}
     {DOuter : List (List Ty)} :
     (tf : TFlat rs) → (localTys : List Ty) → {doneBlk skel : TFlat rs} →
@@ -207,54 +260,29 @@ private theorem wfCheck_outlineSpine {rs : List Ty} {ts0 : List Ty} {GOuter : Li
         | isTrue _ => rfl | isFalse h => exact absurd rfl h, ?_⟩
       rw [checkArgs_pair_eq, Bool.and_eq_true]
       exact ⟨checkArg_append_left h0, checkArg_append_left h1⟩
-    dsimp only [outlineSpine] at ho
-    split at ho
-    · rename_i hc1; rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at hc1
-      split at ho
-      · split at ho
-        · rename_i i0 i1 _
-          split at ho
-          · rename_i hChk; rw [Bool.and_eq_true] at hChk
-            split at ho
-            · rename_i d' hr; cases ho
-              refine ⟨hDoneSwitch e i0 i1 hc1.2 hwf.2 hr, ?_⟩
-              rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-              have ht := wfCheck_shiftLabelsTFlat (localTys ++ GOuter) [ts0] [[i64, i64]] DOuter t
-              dsimp only [List.length, List.singleton_append] at ht
-              exact ⟨⟨hwf.1.1, ht.trans hwf.1.2⟩, hJmp1 i0 i1 hChk.1 hChk.2⟩
-            · cases ho
-          · cases ho
-        · cases ho
-      · rcases Option.map_eq_some_iff.mp ho with ⟨⟨d', t'⟩, hRec, hPair⟩; cases hPair
-        obtain ⟨hd, ht'⟩ := wfCheck_outlineSpine t localTys hRec hwf.1.2
-        have he := wfCheck_shiftLabelsTFlat (localTys ++ GOuter) [ts0] [[i64, i64]] DOuter e
-        dsimp only [List.length, List.singleton_append] at he
-        rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-        exact ⟨hd, ⟨hwf.1.1, ht'⟩, he.trans hwf.2⟩
-    · split at ho
-      · rename_i hc2; rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at hc2
-        split at ho
-        · split at ho
-          · rename_i i0 i1 _
-            split at ho
-            · rename_i hChk; rw [Bool.and_eq_true] at hChk
-              split at ho
-              · rename_i d' hr; cases ho
-                refine ⟨hDoneSwitch t i0 i1 hc2.2 hwf.1.2 hr, ?_⟩
-                rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-                have he := wfCheck_shiftLabelsTFlat (localTys ++ GOuter) [ts0] [[i64, i64]] DOuter e
-                dsimp only [List.length, List.singleton_append] at he
-                exact ⟨⟨hwf.1.1, hJmp1 i0 i1 hChk.1 hChk.2⟩, he.trans hwf.2⟩
-              · cases ho
-            · cases ho
-          · cases ho
-        · rcases Option.map_eq_some_iff.mp ho with ⟨⟨d', e'⟩, hRec, hPair⟩; cases hPair
-          obtain ⟨hd, he'⟩ := wfCheck_outlineSpine e localTys hRec hwf.2
-          have ht := wfCheck_shiftLabelsTFlat (localTys ++ GOuter) [ts0] [[i64, i64]] DOuter t
-          dsimp only [List.length, List.singleton_append] at ht
-          rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-          exact ⟨hd, ⟨hwf.1.1, ht.trans hwf.1.2⟩, he'⟩
-      · cases ho
+    rcases outlineSpine_jnz_cases ho with
+      ⟨i0, i1, hz, h0, h1, hr, rfl⟩ | ⟨t', hRec, rfl⟩ |
+      ⟨i0, i1, hz, h0, h1, hr, rfl⟩ | ⟨e', hRec, rfl⟩
+    · refine ⟨hDoneSwitch e i0 i1 hz hwf.2 hr, ?_⟩
+      rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+      have ht := wfCheck_shiftLabelsTFlat (localTys ++ GOuter) [ts0] [[i64, i64]] DOuter t
+      dsimp only [List.length, List.singleton_append] at ht
+      exact ⟨⟨hwf.1.1, ht.trans hwf.1.2⟩, hJmp1 i0 i1 h0 h1⟩
+    · obtain ⟨hd, ht'⟩ := wfCheck_outlineSpine t localTys hRec hwf.1.2
+      have he := wfCheck_shiftLabelsTFlat (localTys ++ GOuter) [ts0] [[i64, i64]] DOuter e
+      dsimp only [List.length, List.singleton_append] at he
+      rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+      exact ⟨hd, ⟨hwf.1.1, ht'⟩, he.trans hwf.2⟩
+    · refine ⟨hDoneSwitch t i0 i1 hz hwf.1.2 hr, ?_⟩
+      rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+      have he := wfCheck_shiftLabelsTFlat (localTys ++ GOuter) [ts0] [[i64, i64]] DOuter e
+      dsimp only [List.length, List.singleton_append] at he
+      exact ⟨⟨hwf.1.1, hJmp1 i0 i1 h0 h1⟩, he.trans hwf.2⟩
+    · obtain ⟨hd, he'⟩ := wfCheck_outlineSpine e localTys hRec hwf.2
+      have ht := wfCheck_shiftLabelsTFlat (localTys ++ GOuter) [ts0] [[i64, i64]] DOuter t
+      dsimp only [List.length, List.singleton_append] at ht
+      rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+      exact ⟨hd, ⟨hwf.1.1, ht.trans hwf.1.2⟩, he'⟩
   | .roAddr _ _, _, _, _, ho, _ | .fnAddr _ _, _, _, _, ho, _
   | .call _ _ _ _ _, _, _, _, ho, _ | .callTable _ _ _ _ _, _, _, _, ho, _
   | .callInd _ _ _ _, _, _, _, ho, _
@@ -278,8 +306,7 @@ private theorem hasGroup_shiftTFlat {rs : List Ty} (cut k : Nat) :
   | .jnz _ t e => by
     unfold shiftTFlat; dsimp only [hasGroup]
     rw [hasGroup_shiftTFlat cut k t, hasGroup_shiftTFlat cut k e]
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt | .group _ _ => by
-    unfold shiftTFlat; rfl
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt | .group _ _ => by unfold shiftTFlat; rfl
 
 private theorem hasGroup_inlineJump0 {rs : List Ty} {body : TFlat rs} {ts0 : List Ty}
     (hb : hasGroup body = false) :
@@ -298,12 +325,15 @@ private theorem hasGroup_inlineJump0 {rs : List Ty} {body : TFlat rs} {ts0 : Lis
     dsimp only [hasGroup] at hk; rw [Bool.or_eq_false_iff] at hk
     dsimp only [inlineJump0, hasGroup]
     rw [hasGroup_inlineJump0 hb d t hk.1, hasGroup_inlineJump0 hb d e hk.2]; rfl
-  | d, .jump _ _, _ => by
-    dsimp only [inlineJump0]; split
-    · split
-      · exact hasGroup_letBindTup (by rw [hasGroup_shiftTFlat]; exact hb) _ 0
-      · rfl
-    · rfl
+  | d, .jump (ts := ts) j args, _ => by
+    dsimp only [inlineJump0]
+    by_cases hj : (j == 0) = true
+    · rw [ite_eq_left hj]
+      by_cases hts : ts = ts0
+      · rw [dite_eq_left hts]
+        exact hasGroup_letBindTup (by rw [hasGroup_shiftTFlat]; exact hb) _ 0
+      · rw [dite_eq_right hts]; rfl
+    · rw [ite_eq_right hj]; rfl
   | _, .ret _, _ | _, .exit _ _, _ | _, .hlt, _ => rfl
   | _, .group _ _, hk => by cases hk
 
@@ -317,6 +347,33 @@ private theorem wfCheck_inlineJump0N {rs : List Ty} {ts0 : List Ty} {G : List Ty
     wfCheck_inlineJump0N hbody hbGrp n (inlineJump0 body ts0 0 k)
       (hasGroup_inlineJump0 hbGrp 0 k hkGrp)
       (wfCheck_inlineJump0 hbody k (GLocal := []) hkGrp hk)
+
+private theorem jump0_elim {α : Type} {rs : List Ty} {k : TFlat rs} {res : α}
+    {f : (tsK : List Ty) → Tup (Arg K) tsK → Option α}
+    (h : (match k with | .jump (ts := tsK) 0 initArgs => f tsK initArgs | _ => none) = some res) :
+    ∃ (tsK : List Ty) (initArgs : Tup (Arg K) tsK),
+      k = .jump (ts := tsK) 0 initArgs ∧ f tsK initArgs = some res := by
+  cases k with
+  | @jump tsK j initArgs =>
+    cases j with
+    | succ _ => cases h
+    | zero => exact ⟨tsK, initArgs, rfl, h⟩
+  | _ => cases h
+
+private theorem someBits64_elim {α : Type} {o : Option ((t : Ty) × Arg K t)} {res : α}
+    {f : Arg K i64 → Option α}
+    (h : (match o with | some ⟨.bits 64, initA⟩ => f initA | _ => none) = some res) :
+    ∃ initA : Arg K i64, o = some ⟨i64, initA⟩ ∧ f initA = some res := by
+  rcases o with _ | ⟨t, initA⟩
+  · cases h
+  · cases t with
+    | bool | float _ | pair _ _ => cases h
+    | bits w =>
+      rcases w with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+        _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+        _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+        _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try cases h
+      exact ⟨initA, rfl, h⟩
 
 private theorem unrollBoundedStep_eq_some {cfg : ZeroPeelConfig} {constEnv : ConstEnv}
     {rs ts0 : List Ty} {body k res : TFlat rs}
@@ -333,46 +390,54 @@ private theorem unrollBoundedStep_eq_some {cfg : ZeroPeelConfig} {constEnv : Con
         res = .group (sig := [ts0]) (.cons body .nil)
           (inlineJump0N body ts0 trip (.jump (ts := ts0) 0 initArgs)))) := by
   dsimp only [unrollBoundedStep] at hu
-  split at hu; · cases hu
-  cases k with
-  | jump j args =>
-    by_cases hj0 : j = 0
-    · subst hj0
-      split at hu
-      · rename_i hJumpEq; cases hJumpEq
-        split at hu
-        · rename_i hTs; subst hTs
-          split at hu
-          · split at hu
-            · split at hu
-              · split at hu
-                · rename_i trip _
-                  split at hu
-                  · split at hu
-                    · rename_i doneBlk bodySkel ho
-                      split at hu
-                      · rename_i hc; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
-                        cases hu
-                        exact ⟨args, trip, rfl, Or.inl ⟨doneBlk, bodySkel, ho, hc.1.1, rfl⟩⟩
-                      · cases hu
-                    · split at hu
-                      · rename_i hc; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
-                        cases hu
-                        exact ⟨args, trip, rfl, Or.inr ⟨hc.1.1, rfl⟩⟩
-                      · cases hu
-                  · cases hu
-                · cases hu
-              · cases hu
-            · cases hu
-          · cases hu
-        · cases hu
-      · cases hu
-    · cases j
-      · exact absurd rfl hj0
-      · cases hu
-  | let_ _ _ | roAddr _ _ | fnAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _
-  | callTable _ _ _ _ _ | callInd _ _ _ _ | stackalloc _ _ _ _ _
-  | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ => cases hu
+  by_cases hg : (cfg.peelBudget == 0 || cfg.boundedStepMax < 2 || zpJumps 0 body != 1 ||
+      countJump0 k != 1 || hasGroup k) = true
+  · rw [ite_eq_left hg] at hu; cases hu
+  · rw [ite_eq_right hg] at hu
+    have hu0 := jump0_elim hu; clear hu
+    obtain ⟨tsK, args, rfl, hu⟩ := hu0
+    by_cases hTs : tsK = ts0
+    · subst hTs; rw [dite_eq_left rfl] at hu
+      cases hf : findBoundedStep tsK.length tsK.length #[] body with
+      | none => rw [hf] at hu; cases hu
+      | some bs =>
+        rcases bs with ⟨pIdx, stepC, bndM, isLe⟩; rw [hf] at hu; dsimp only at hu
+        have hu1 := someBits64_elim hu; clear hu
+        obtain ⟨initA, _, hu⟩ := hu1
+        cases hrc : resolveConstVal constEnv initA with
+        | none => rw [hrc] at hu; cases hu
+        | some initV =>
+          rw [hrc] at hu; dsimp only at hu
+          cases htr : (if isLe then
+              if initV.toNat ≤ bndM then some ((bndM - initV.toNat) / stepC + 1) else none
+            else
+              if initV.toNat < bndM then
+                some ((bndM - initV.toNat + stepC - 1) / stepC)
+              else none) with
+          | none => rw [htr] at hu; cases hu
+          | some trip =>
+            rw [htr] at hu; dsimp only at hu
+            by_cases htb : (2 ≤ trip && trip ≤ cfg.boundedStepMax) = true
+            · rw [ite_eq_left htb] at hu
+              cases ho : outlineSpine (pushTypes tsK []) body with
+              | some pair =>
+                rcases pair with ⟨doneBlk, bodySkel⟩; rw [ho] at hu; dsimp only at hu
+                by_cases hok : (!hasGroup bodySkel && zpLoops bodySkel == 0 &&
+                    zpSize bodySkel ≤ max cfg.peelBudget 36) = true
+                · rw [ite_eq_left hok] at hu; cases hu
+                  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
+                  exact ⟨args, trip, rfl, Or.inl ⟨doneBlk, bodySkel, rfl, hok.1.1, rfl⟩⟩
+                · rw [ite_eq_right hok] at hu; cases hu
+              | none =>
+                rw [ho] at hu; dsimp only at hu
+                by_cases hok : (!hasGroup body && zpLoops body == 0 &&
+                    zpSize body ≤ max cfg.peelBudget 36) = true
+                · rw [ite_eq_left hok] at hu; cases hu
+                  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
+                  exact ⟨args, trip, rfl, Or.inr ⟨hok.1.1, rfl⟩⟩
+                · rw [ite_eq_right hok] at hu; cases hu
+            · rw [ite_eq_right htb] at hu; cases hu
+    · rw [dite_eq_right hTs] at hu; cases hu
 
 public theorem unrollBoundedStep_wf {cfg : ZeroPeelConfig} {constEnv : ConstEnv}
     {rs ts0 : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)} {body k res : TFlat rs}
@@ -581,63 +646,25 @@ private theorem outlineSpine_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X :
         denote Val Cont u (vsLoc ++ vsOuter) (⟨ts0, JSkel⟩ :: lsOuter) := fun u => by
       have hS := denote_shiftLabelsTFlat Val Cont u (vsLoc ++ vsOuter)
         [⟨ts0, JSkel⟩] [⟨[i64, i64], JDone⟩] lsOuter
-      simpa using hS
-    dsimp only [outlineSpine] at ho
-    split at ho
-    · rename_i hc1; rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at hc1
-      split at ho
-      · split at ho
-        · rename_i i0 i1 _
-          split at ho
-          · rename_i hChk; rw [Bool.and_eq_true] at hChk
-            split at ho
-            · rename_i d' hr; cases ho
-              rw [denote_jnz_eq] at hwp ⊢
-              cases hdc : denoteArg (vsLoc ++ vsOuter) c with
-              | none => rw [hdc] at hwp; exact False.elim (wp_hlt_false hwp)
-              | some _ =>
-                rw [hdc] at hwp; dsimp only at hwp ⊢; rw [wp_jnz] at hwp ⊢
-                exact ⟨fun ht => by rw [hShArm]; exact hwp.1 ht,
-                  fun hf => hJumpArm e i0 i1 hc1.2 hChk.1 hChk.2 hr (hwp.2 hf)⟩
-            · cases ho
-          · cases ho
-        · cases ho
-      · rcases Option.map_eq_some_iff.mp ho with ⟨⟨d', t'⟩, hRec, hPair⟩; cases hPair
-        rw [denote_jnz_eq] at hwp ⊢
-        cases hdc : denoteArg (vsLoc ++ vsOuter) c with
-        | none => rw [hdc] at hwp; exact False.elim (wp_hlt_false hwp)
-        | some _ =>
-          rw [hdc] at hwp; dsimp only at hwp ⊢; rw [wp_jnz] at hwp ⊢
-          exact ⟨fun ht => outlineSpine_wp hDoneClosed t localTys vsLoc hCtx hRec (hwp.1 ht),
-            fun hf => by rw [hShArm]; exact hwp.2 hf⟩
-    · split at ho
-      · rename_i hc2; rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at hc2
-        split at ho
-        · split at ho
-          · rename_i i0 i1 _
-            split at ho
-            · rename_i hChk; rw [Bool.and_eq_true] at hChk
-              split at ho
-              · rename_i d' hr; cases ho
-                rw [denote_jnz_eq] at hwp ⊢
-                cases hdc : denoteArg (vsLoc ++ vsOuter) c with
-                | none => rw [hdc] at hwp; exact False.elim (wp_hlt_false hwp)
-                | some _ =>
-                  rw [hdc] at hwp; dsimp only at hwp ⊢; rw [wp_jnz] at hwp ⊢
-                  exact ⟨fun ht => hJumpArm t i0 i1 hc2.2 hChk.1 hChk.2 hr (hwp.1 ht),
-                    fun hf => by rw [hShArm]; exact hwp.2 hf⟩
-              · cases ho
-            · cases ho
-          · cases ho
-        · rcases Option.map_eq_some_iff.mp ho with ⟨⟨d', e'⟩, hRec, hPair⟩; cases hPair
-          rw [denote_jnz_eq] at hwp ⊢
-          cases hdc : denoteArg (vsLoc ++ vsOuter) c with
-          | none => rw [hdc] at hwp; exact False.elim (wp_hlt_false hwp)
-          | some _ =>
-            rw [hdc] at hwp; dsimp only at hwp ⊢; rw [wp_jnz] at hwp ⊢
-            exact ⟨fun ht => by rw [hShArm]; exact hwp.1 ht,
-              fun hf => outlineSpine_wp hDoneClosed e localTys vsLoc hCtx hRec (hwp.2 hf)⟩
-      · cases ho
+      dsimp only [List.length_cons, List.length_nil, List.cons_append, List.nil_append] at hS
+      exact hS
+    rw [denote_jnz_eq] at hwp
+    cases hdc : denoteArg (vsLoc ++ vsOuter) c with
+    | none => rw [hdc] at hwp; exact False.elim (wp_hlt_false hwp)
+    | some _ =>
+      rw [hdc] at hwp; dsimp only at hwp; rw [wp_jnz] at hwp
+      rcases outlineSpine_jnz_cases ho with
+        ⟨i0, i1, hz, h0, h1, hr, rfl⟩ | ⟨t', hRec, rfl⟩ |
+        ⟨i0, i1, hz, h0, h1, hr, rfl⟩ | ⟨e', hRec, rfl⟩ <;>
+        (rw [denote_jnz_eq, hdc]; dsimp only; rw [wp_jnz])
+      · exact ⟨fun ht => by rw [hShArm]; exact hwp.1 ht,
+          fun hf => hJumpArm e i0 i1 hz h0 h1 hr (hwp.2 hf)⟩
+      · exact ⟨fun ht => outlineSpine_wp hDoneClosed t localTys vsLoc hCtx hRec (hwp.1 ht),
+          fun hf => by rw [hShArm]; exact hwp.2 hf⟩
+      · exact ⟨fun ht => hJumpArm t i0 i1 hz h0 h1 hr (hwp.1 ht),
+          fun hf => by rw [hShArm]; exact hwp.2 hf⟩
+      · exact ⟨fun ht => by rw [hShArm]; exact hwp.1 ht,
+          fun hf => outlineSpine_wp hDoneClosed e localTys vsLoc hCtx hRec (hwp.2 hf)⟩
   | .roAddr _ _, _, _, _, _, _, ho, _ | .fnAddr _ _, _, _, _, _, _, ho, _
   | .call _ _ _ _ _, _, _, _, _, _, ho, _ | .callTable _ _ _ _ _, _, _, _, _, _, ho, _
   | .callInd _ _ _ _, _, _, _, _, _, ho, _
@@ -809,37 +836,15 @@ private theorem outlineSpine_callsOk {allowed : List SigEntry} {exits : List Sym
     simp only [PassFlatKit.callsOkTF_store] at h ⊢
     exact outlineSpine_callsOk k localTys hRec h
   | .jnz _ t e, localTys, _, _, ho, h => by
-    simp only [PassFlatKit.callsOkTF_jnz] at h
-    dsimp only [outlineSpine] at ho
-    split at ho
-    · split at ho
-      · split at ho
-        · split at ho
-          · split at ho
-            · rename_i hr; cases ho
-              exact ⟨remapTFlat2_callsOk e 0 hr h.2,
-                by simp [callsOk_shiftLabelsTFlat 1 1 t h.1]⟩
-            · cases ho
-          · cases ho
-        · cases ho
-      · rcases Option.map_eq_some_iff.mp ho with ⟨⟨_, _⟩, hRec, hPair⟩; cases hPair
-        obtain ⟨hd, ht'⟩ := outlineSpine_callsOk t localTys hRec h.1
-        exact ⟨hd, by simp [ht', callsOk_shiftLabelsTFlat 1 1 e h.2]⟩
-    · split at ho
-      · split at ho
-        · split at ho
-          · split at ho
-            · split at ho
-              · rename_i hr; cases ho
-                exact ⟨remapTFlat2_callsOk t 0 hr h.1,
-                  by simp [callsOk_shiftLabelsTFlat 1 1 e h.2]⟩
-              · cases ho
-            · cases ho
-          · cases ho
-        · rcases Option.map_eq_some_iff.mp ho with ⟨⟨_, _⟩, hRec, hPair⟩; cases hPair
-          obtain ⟨hd, he'⟩ := outlineSpine_callsOk e localTys hRec h.2
-          exact ⟨hd, by simp [he', callsOk_shiftLabelsTFlat 1 1 t h.1]⟩
-      · cases ho
+    rcases outlineSpine_jnz_cases ho with
+      ⟨_, _, _, _, _, hr, rfl⟩ | ⟨t', hRec, rfl⟩ |
+      ⟨_, _, _, _, _, hr, rfl⟩ | ⟨e', hRec, rfl⟩
+    · exact ⟨remapTFlat2_callsOk e 0 hr h.2, callsOk_shiftLabelsTFlat 1 1 t h.1, trivial⟩
+    · obtain ⟨hd, ht'⟩ := outlineSpine_callsOk t localTys hRec h.1
+      exact ⟨hd, ht', callsOk_shiftLabelsTFlat 1 1 e h.2⟩
+    · exact ⟨remapTFlat2_callsOk t 0 hr h.1, trivial, callsOk_shiftLabelsTFlat 1 1 e h.2⟩
+    · obtain ⟨hd, he'⟩ := outlineSpine_callsOk e localTys hRec h.2
+      exact ⟨hd, callsOk_shiftLabelsTFlat 1 1 t h.1, he'⟩
   | .roAddr _ _, _, _, _, ho, _ | .fnAddr _ _, _, _, _, ho, _
   | .call _ _ _ _ _, _, _, _, ho, _ | .callTable _ _ _ _ _, _, _, _, ho, _
   | .callInd _ _ _ _, _, _, _, ho, _
@@ -863,12 +868,10 @@ public theorem unrollBoundedStep_callsOk {allowed : List SigEntry} {exits : List
   obtain ⟨initArgs, trip, rfl, hCase⟩ := unrollBoundedStep_eq_some hu
   rcases hCase with ⟨doneBlk, bodySkel, ho, _, rfl⟩ | ⟨_, rfl⟩
   · obtain ⟨hd, hs⟩ := outlineSpine_callsOk body (pushTypes ts0 []) ho hb
-    simp only [PassFlatKit.callsOkTF_group, PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil,
-      hd, hs, inlineJump0N_callsOk bodySkel ts0 hs trip (.jump (ts := ts0) 0 initArgs)
-        (by simp [PassFlatKit.callsOkTF_jump]), and_self]
-  · simp only [PassFlatKit.callsOkTF_group, PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil,
-      hb, inlineJump0N_callsOk body ts0 hb trip (.jump (ts := ts0) 0 initArgs)
-        (by simp [PassFlatKit.callsOkTF_jump]), and_self]
+    exact ⟨⟨hd, trivial⟩, ⟨hs, trivial⟩,
+      inlineJump0N_callsOk bodySkel ts0 hs trip (.jump (ts := ts0) 0 initArgs) trivial⟩
+  · exact ⟨⟨hb, trivial⟩,
+      inlineJump0N_callsOk body ts0 hb trip (.jump (ts := ts0) 0 initArgs) trivial⟩
 
 
 end ZeroPeel

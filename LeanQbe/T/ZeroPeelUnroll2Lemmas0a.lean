@@ -58,7 +58,7 @@ public theorem checkArgs_shiftTupAbove_pre (GPre GOuter : List Ty) {ts : List Ty
     (args : Tup (Arg K) ts) (ha : checkArgs GOuter args = true) :
     checkArgs (GPre ++ GOuter) (shiftTupAbove 0 GPre.length args) = true := by
   simpa using (checkArgs_shiftTupAbove [] GPre GOuter args).trans ha
-public theorem pushTypes_pairSig (w : Nat) (tAcc : Ty) (ivIsSecond : Bool) (G : List Ty) :
+private theorem pushTypes_pairSig (w : Nat) (tAcc : Ty) (ivIsSecond : Bool) (G : List Ty) :
     pushTypes (pairSig w tAcc ivIsSecond) G =
       if ivIsSecond then .bits w :: tAcc :: G else tAcc :: .bits w :: G := by
   cases ivIsSecond <;> rfl
@@ -72,7 +72,7 @@ public theorem checkArg_getPairIv {G : List Ty} (w : Nat) (tAcc : Ty) (ivIsSecon
   cases ivIsSecond <;> (rcases args with ⟨_, _, ⟨⟩⟩; rw [checkArgs_pair_eq, Bool.and_eq_true] at h)
   · exact h.1
   · exact h.2
-public theorem checkArg_getPairAcc {G : List Ty} (w : Nat) (tAcc : Ty) (ivIsSecond : Bool)
+private theorem checkArg_getPairAcc {G : List Ty} (w : Nat) (tAcc : Ty) (ivIsSecond : Bool)
     {args : Tup (Arg K) (pairSig w tAcc ivIsSecond)} (h : checkArgs G args = true) :
     checkArg G tAcc (getPairAcc w tAcc ivIsSecond args) = true := by
   cases ivIsSecond <;> (rcases args with ⟨_, _, ⟨⟩⟩; rw [checkArgs_pair_eq, Bool.and_eq_true] at h)
@@ -238,7 +238,7 @@ public theorem mkUnrollChain2_succ {rs : List Ty} (stepBody : TFlat rs) (t0 t1 :
       inlineJumpTarget2 (mkUnrollChain2 stepBody t0 t1 u) t0 t1 0 0 stepBody := rfl
 
 mutual
-public theorem wfCheck_inlineJumpTarget2 {rs : List Ty} (nb : TFlat rs) (t0 t1 : Ty)
+private theorem wfCheck_inlineJumpTarget2 {rs : List Ty} (nb : TFlat rs) (t0 t1 : Ty)
     (GOuter : List Ty) (DOuter : List (List Ty))
     (hNext : nb.wfCheck (t1 :: t0 :: GOuter) ([t0, t1] :: DOuter) = true) :
     ∀ (tf : TFlat rs) (GLocal : List Ty) (DLocal : List (List Ty)),
@@ -341,7 +341,7 @@ public theorem wfCheck_inlineJumpTarget2 {rs : List Ty} (nb : TFlat rs) (t0 t1 :
     exact ⟨wfCheck_inlineJumpTarget2B nb t0 t1 GOuter DOuter hNext bs GLocal _ h.1,
       wfCheck_inlineJumpTarget2 nb t0 t1 GOuter DOuter hNext k GLocal _ h.2⟩
 
-public theorem wfCheck_inlineJumpTarget2B {rs : List Ty} (nb : TFlat rs) (t0 t1 : Ty)
+private theorem wfCheck_inlineJumpTarget2B {rs : List Ty} (nb : TFlat rs) (t0 t1 : Ty)
     (GOuter : List Ty) (DOuter : List (List Ty))
     (hNext : nb.wfCheck (t1 :: t0 :: GOuter) ([t0, t1] :: DOuter) = true) :
     ∀ {sig : List (List Ty)} (bs : TBlocks rs sig) (GLocal : List Ty) (DLocal : List (List Ty)),
@@ -373,7 +373,7 @@ public theorem wfCheck_mkUnrollChain2 {rs : List Ty} (stepBody : TFlat rs) (t0 t
     exact wfCheck_inlineJumpTarget2 _ t0 t1 GOuter DOuter
       (wfCheck_mkUnrollChain2 stepBody t0 t1 GOuter DOuter hStep u) stepBody [] [] hStep
 
-public theorem wfCheck_mkDoWhileBody2 {rs : List Ty} {GOuter : List Ty}
+private theorem wfCheck_mkDoWhileBody2 {rs : List Ty} {GOuter : List Ty}
     {DOuter : List (List Ty)} {w : Nat} {tAcc : Ty} {ivIsSecond isLt : Bool}
     {bound : Arg K (.bits w)} {body : TFlat rs}
     (hBody : body.wfCheck (pushTypes (pairSig w tAcc ivIsSecond) GOuter)
@@ -442,7 +442,7 @@ public def Sym2EnvWf (GOuter GLocal : List Ty) (env : Array Sym2) : Prop :=
 
 public theorem sym2EnvWf_empty (GOuter : List Ty) : Sym2EnvWf GOuter [] #[] :=
   ⟨rfl, fun _ hk => by simp at hk⟩
-public theorem sym2EnvWf_push {GOuter GLocal : List Ty} {env : Array Sym2} {t : Ty} {s : Sym2}
+private theorem sym2EnvWf_push {GOuter GLocal : List Ty} {env : Array Sym2} {t : Ty} {s : Sym2}
     (h : Sym2EnvWf GOuter GLocal env) (hs : Sym2OuterOk GOuter s) :
     Sym2EnvWf GOuter (t :: GLocal) (env.push s) := by
   refine ⟨by simp [h.1], fun k hk => ?_⟩
@@ -451,7 +451,7 @@ public theorem sym2EnvWf_push {GOuter GLocal : List Ty} {env : Array Sym2} {t : 
   else have heq : k = env.size := by omega
        subst heq; rw [Array.getElem_push_eq]; exact hs
 
-public theorem sym2EnvWf_append_other {GOuter : List Ty} :
+private theorem sym2EnvWf_append_other {GOuter : List Ty} :
     ∀ {ts GLocal : List Ty} {env : Array Sym2},
       Sym2EnvWf GOuter GLocal env →
       Sym2EnvWf GOuter (pushTypes ts GLocal) (env ++ (ts.map fun _ => Sym2.other).toArray)
@@ -653,17 +653,17 @@ public theorem matchInc1Sym2_elim {is32 : Bool} {s : Sym2}
     | _ => cases hm
   | _ => cases hm
 
-public theorem sym2ToOuter64_wf {GOuter : List Ty} {s : Sym2} {a : Arg K i64}
+private theorem sym2ToOuter64_wf {GOuter : List Ty} {s : Sym2} {a : Arg K i64}
     (hs : Sym2OuterOk GOuter s) (hm : sym2ToOuter64 s = some a) :
     checkArg GOuter i64 a = true := by
   rcases sym2ToOuter64_elim hm with ⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩; · exact hs
   · rfl
-public theorem sym2ToOuter32_wf {GOuter : List Ty} {s : Sym2} {a : Arg K i32}
+private theorem sym2ToOuter32_wf {GOuter : List Ty} {s : Sym2} {a : Arg K i32}
     (hs : Sym2OuterOk GOuter s) (hm : sym2ToOuter32 s = some a) :
     checkArg GOuter i32 a = true := by
   rcases sym2ToOuter32_elim hm with ⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩; · exact hs
   · rfl
-public theorem sym2ToBaseDisp_wf {GOuter : List Ty} {s : Sym2} {b : Arg K i64} {disp : BitVec 64}
+private theorem sym2ToBaseDisp_wf {GOuter : List Ty} {s : Sym2} {b : Arg K i64} {disp : BitVec 64}
     (hs : Sym2OuterOk GOuter s) (hm : sym2ToBaseDisp s = some (b, disp)) :
     checkArg GOuter i64 b = true := by
   rcases sym2ToBaseDisp_elim hm with
@@ -673,7 +673,7 @@ public theorem sym2ToBaseDisp_wf {GOuter : List Ty} {s : Sym2} {b : Arg K i64} {
   · exact hs.1
   · exact hs.2
 
-public theorem matchIdxOff_wf {GOuter : List Ty} {is32 : Bool} {s : Sym2}
+private theorem matchIdxOff_wf {GOuter : List Ty} {is32 : Bool} {s : Sym2}
     {o? : Option (Arg K i64)} (hs : Sym2OuterOk GOuter s) (hm : matchIdxOff is32 s = some o?) :
     ∀ o, o? = some o → checkArg GOuter i64 o = true := by
   intro o ho; subst ho
@@ -724,7 +724,7 @@ public theorem argToSym2_imm_bits_ne (is32 ivIsSecond : Bool) (tAcc : Ty) (env :
   delta argToSym2 ZeroPeelAffine.argToSymAff.match_1 ZeroPeelAffine.argToSymAff._sparseCasesOn_1
   dsimp only; rw [dite_eq_right h64, dite_eq_right h32]
 
-public theorem argToSym2_wf {GOuter GLocal : List Ty} {is32 ivIsSecond : Bool} {tAcc : Ty}
+private theorem argToSym2_wf {GOuter GLocal : List Ty} {is32 ivIsSecond : Bool} {tAcc : Ty}
     {env : Array Sym2} (hEnv : Sym2EnvWf GOuter GLocal env) {t : Ty} {a : Arg K t}
     (ha : checkArg (GLocal ++ pushTypes (pairSig (if is32 then 32 else 64) tAcc ivIsSecond) GOuter)
       t a = true) :
@@ -807,6 +807,120 @@ public theorem evalSym2Op1_add32_noLoaded (is32 ivIsSecond : Bool) (tAcc : Ty)
     | _ => rfl
   | loadedU32 bd dp of? => exact absurd ha (hA bd dp of?)
   | _ => rfl
+
+private theorem evalSym2Cmp64_elim {Q : Sym2 → Prop} (hO : Q .other) (o : CmpOp) (sa sb : Sym2)
+    (hC : ∀ (isLt : Bool) (bnd : Arg K i64),
+      ((((o = .ult ∧ isLt = true) ∨ (o = .ule ∧ isLt = false)) ∧
+          sa = .iv ∧ sym2ToOuter64 sb = some bnd) ∨
+        (((o = .ugt ∧ isLt = true) ∨ (o = .uge ∧ isLt = false)) ∧
+          sb = .iv ∧ sym2ToOuter64 sa = some bnd)) →
+      Q (.cmpU64 isLt bnd)) :
+    Q ((match o, sa, sb with
+      | .ult, .iv, _ => (sym2ToOuter64 sb).map (Sym2.cmpU64 true)
+      | .ule, .iv, _ => (sym2ToOuter64 sb).map (Sym2.cmpU64 false)
+      | .ugt, _, .iv => (sym2ToOuter64 sa).map (Sym2.cmpU64 true)
+      | .uge, _, .iv => (sym2ToOuter64 sa).map (Sym2.cmpU64 false)
+      | _, _, _ => none).getD .other) := by
+  cases o with
+  | ult =>
+    cases sa with
+    | iv =>
+      cases hOut : sym2ToOuter64 sb
+      · exact hO
+      · exact hC true _ (Or.inl ⟨Or.inl ⟨rfl, rfl⟩, rfl, hOut⟩)
+    | _ => exact hO
+  | ule =>
+    cases sa with
+    | iv =>
+      cases hOut : sym2ToOuter64 sb
+      · exact hO
+      · exact hC false _ (Or.inl ⟨Or.inr ⟨rfl, rfl⟩, rfl, hOut⟩)
+    | _ => exact hO
+  | ugt =>
+    cases sb with
+    | iv =>
+      cases hOut : sym2ToOuter64 sa
+      · exact hO
+      · exact hC true _ (Or.inr ⟨Or.inl ⟨rfl, rfl⟩, rfl, hOut⟩)
+    | _ => exact hO
+  | uge =>
+    cases sb with
+    | iv =>
+      cases hOut : sym2ToOuter64 sa
+      · exact hO
+      · exact hC false _ (Or.inr ⟨Or.inr ⟨rfl, rfl⟩, rfl, hOut⟩)
+    | _ => exact hO
+  | _ => exact hO
+
+private theorem evalSym2Cmp32_elim {Q : Sym2 → Prop} (hO : Q .other)
+    (is32 : Bool) (o : CmpOp) (sa sb : Sym2)
+    (hC : is32 = true → ∀ (isLt : Bool) (bnd : Arg K i32),
+      ((((o = .ult ∧ isLt = true) ∨ (o = .ule ∧ isLt = false)) ∧
+          sa = .iv ∧ sym2ToOuter32 sb = some bnd) ∨
+        (((o = .ugt ∧ isLt = true) ∨ (o = .uge ∧ isLt = false)) ∧
+          sb = .iv ∧ sym2ToOuter32 sa = some bnd)) →
+      Q (.cmpU32 isLt bnd))
+    (hE : o = .eq → ∀ bd dp of? tgt,
+      ((sa = .loadedU32 bd dp of? ∧ sym2ToOuter32 sb = some tgt) ∨
+        (sb = .loadedU32 bd dp of? ∧ sym2ToOuter32 sa = some tgt)) →
+      Q (.eqLoadedU32 bd dp of? tgt)) :
+    Q ((match o, sa, sb with
+      | .ult, .iv, _ => if is32 then (sym2ToOuter32 sb).map (Sym2.cmpU32 true) else none
+      | .ule, .iv, _ => if is32 then (sym2ToOuter32 sb).map (Sym2.cmpU32 false) else none
+      | .ugt, _, .iv => if is32 then (sym2ToOuter32 sa).map (Sym2.cmpU32 true) else none
+      | .uge, _, .iv => if is32 then (sym2ToOuter32 sa).map (Sym2.cmpU32 false) else none
+      | .eq, .loadedU32 b d o, _ => (sym2ToOuter32 sb).map (Sym2.eqLoadedU32 b d o)
+      | .eq, _, .loadedU32 b d o => (sym2ToOuter32 sa).map (Sym2.eqLoadedU32 b d o)
+      | _, _, _ => none).getD .other) := by
+  cases o with
+  | ult =>
+    cases sa with
+    | iv =>
+      cases is32; · exact hO
+      · cases hOut : sym2ToOuter32 sb
+        · exact hO
+        · exact hC rfl true _ (Or.inl ⟨Or.inl ⟨rfl, rfl⟩, rfl, hOut⟩)
+    | _ => exact hO
+  | ule =>
+    cases sa with
+    | iv =>
+      cases is32; · exact hO
+      · cases hOut : sym2ToOuter32 sb
+        · exact hO
+        · exact hC rfl false _ (Or.inl ⟨Or.inr ⟨rfl, rfl⟩, rfl, hOut⟩)
+    | _ => exact hO
+  | ugt =>
+    cases sb with
+    | iv =>
+      cases is32; · exact hO
+      · cases hOut : sym2ToOuter32 sa
+        · exact hO
+        · exact hC rfl true _ (Or.inr ⟨Or.inl ⟨rfl, rfl⟩, rfl, hOut⟩)
+    | _ => exact hO
+  | uge =>
+    cases sb with
+    | iv =>
+      cases is32; · exact hO
+      · cases hOut : sym2ToOuter32 sa
+        · exact hO
+        · exact hC rfl false _ (Or.inr ⟨Or.inr ⟨rfl, rfl⟩, rfl, hOut⟩)
+    | _ => exact hO
+  | eq =>
+    cases sa with
+    | loadedU32 bd dp of? =>
+      cases hOut : sym2ToOuter32 sb
+      · exact hO
+      · exact hE rfl bd dp of? _ (Or.inl ⟨rfl, hOut⟩)
+    | outer32 idx0 =>
+      cases sb with
+      | loadedU32 bd dp of? => exact hE rfl bd dp of? (.var idx0) (Or.inr ⟨rfl, rfl⟩)
+      | _ => exact hO
+    | const32 c =>
+      cases sb with
+      | loadedU32 bd dp of? => exact hE rfl bd dp of? (.imm c) (Or.inr ⟨rfl, rfl⟩)
+      | _ => exact hO
+    | _ => cases sb <;> exact hO
+  | _ => exact hO
 
 public theorem evalSym2Op1_elim {is32 ivIsSecond : Bool} {tAcc : Ty} {env : Array Sym2}
     {P : ∀ {ts : List Ty}, Op K ts → Sym2 → Prop}
@@ -958,103 +1072,27 @@ public theorem evalSym2Op1_elim {is32 ivIsSecond : Bool} {tAcc : Ty} {env : Arra
     rcases args with ⟨a, b, ⟨⟩⟩
     if h64 : t = i64 then
       subst h64; subst hM
-      cases is32; · (
-        delta evalSym2Op1 at he; dsimp only at he
+      cases is32
+      · delta evalSym2Op1 at he; dsimp only at he
         rw [dite_eq_left rfl, ite_eq_right Bool.false_ne_true] at he
-        generalize hsa : argToSym2 false ivIsSecond tAcc env a = sa at he
-        generalize hsb : argToSym2 false ivIsSecond tAcc env b = sb at he
-        cases o with
-        | ult =>
-          cases sa with
-          | iv =>
-            cases hOut : sym2ToOuter64 sb <;> rw [hOut] at he; · exact inj_some he (hOther _)
-            · exact inj_some he
-                (hCmp64 .ult rfl a b true _ rfl (Or.inl ⟨Or.inl ⟨rfl, rfl⟩, hsa, hsb ▸ hOut⟩))
-          | _ => exact inj_some he (hOther _)
-        | ule =>
-          cases sa with
-          | iv =>
-            cases hOut : sym2ToOuter64 sb <;> rw [hOut] at he; · exact inj_some he (hOther _)
-            · exact inj_some he
-                (hCmp64 .ule rfl a b false _ rfl (Or.inl ⟨Or.inr ⟨rfl, rfl⟩, hsa, hsb ▸ hOut⟩))
-          | _ => exact inj_some he (hOther _)
-        | ugt =>
-          cases sb with
-          | iv =>
-            cases hOut : sym2ToOuter64 sa <;> rw [hOut] at he; · exact inj_some he (hOther _)
-            · exact inj_some he
-                (hCmp64 .ugt rfl a b true _ rfl (Or.inr ⟨Or.inl ⟨rfl, rfl⟩, hsb, hsa ▸ hOut⟩))
-          | _ => exact inj_some he (hOther _)
-        | uge =>
-          cases sb with
-          | iv =>
-            cases hOut : sym2ToOuter64 sa <;> rw [hOut] at he; · exact inj_some he (hOther _)
-            · exact inj_some he
-                (hCmp64 .uge rfl a b false _ rfl (Or.inr ⟨Or.inr ⟨rfl, rfl⟩, hsb, hsa ▸ hOut⟩))
-          | _ => exact inj_some he (hOther _)
-        | _ => exact inj_some he (hOther _))
+        injection he with he; subst he
+        exact evalSym2Cmp64_elim (hOther _) o _ _ fun isLt bnd h =>
+          hCmp64 o rfl a b isLt bnd rfl h
       · exact no_some he
     else if h32 : t = i32 then
       subst h32; subst hM; delta evalSym2Op1 at he; dsimp only at he
       rw [dite_eq_right h64, dite_eq_left rfl] at he
-      generalize hsa : argToSym2 is32 ivIsSecond tAcc env a = sa at he
-      generalize hsb : argToSym2 is32 ivIsSecond tAcc env b = sb at he
-      cases o with
-      | ult =>
-        cases sa with
-        | iv =>
-          cases is32; · exact inj_some he (hOther _)
-          · cases hOut : sym2ToOuter32 sb <;> rw [hOut] at he; · exact inj_some he (hOther _)
-            · exact inj_some he
-                (hCmp32 .ult rfl a b true _ rfl (Or.inl ⟨Or.inl ⟨rfl, rfl⟩, hsa, hsb ▸ hOut⟩))
-        | _ => exact inj_some he (hOther _)
-      | ule =>
-        cases sa with
-        | iv =>
-          cases is32; · exact inj_some he (hOther _)
-          · cases hOut : sym2ToOuter32 sb <;> rw [hOut] at he; · exact inj_some he (hOther _)
-            · exact inj_some he
-                (hCmp32 .ule rfl a b false _ rfl (Or.inl ⟨Or.inr ⟨rfl, rfl⟩, hsa, hsb ▸ hOut⟩))
-        | _ => exact inj_some he (hOther _)
-      | ugt =>
-        cases sb with
-        | iv =>
-          cases is32; · exact inj_some he (hOther _)
-          · cases hOut : sym2ToOuter32 sa <;> rw [hOut] at he; · exact inj_some he (hOther _)
-            · exact inj_some he
-                (hCmp32 .ugt rfl a b true _ rfl (Or.inr ⟨Or.inl ⟨rfl, rfl⟩, hsb, hsa ▸ hOut⟩))
-        | _ => exact inj_some he (hOther _)
-      | uge =>
-        cases sb with
-        | iv =>
-          cases is32; · exact inj_some he (hOther _)
-          · cases hOut : sym2ToOuter32 sa <;> rw [hOut] at he; · exact inj_some he (hOther _)
-            · exact inj_some he
-                (hCmp32 .uge rfl a b false _ rfl (Or.inr ⟨Or.inr ⟨rfl, rfl⟩, hsb, hsa ▸ hOut⟩))
-        | _ => exact inj_some he (hOther _)
-      | eq =>
-        cases sa with
-        | loadedU32 bd dp of? =>
-          cases hOut : sym2ToOuter32 sb <;> rw [hOut] at he; · exact inj_some he (hOther _)
-          · exact inj_some he (hCmp32Eq rfl a b bd dp of? _ (Or.inl ⟨hsa, hsb ▸ hOut⟩))
-        | outer32 idx0 =>
-          cases sb with
-          | loadedU32 bd dp of? =>
-            exact inj_some he (hCmp32Eq rfl a b bd dp of? (.var idx0) (Or.inr ⟨hsb, hsa ▸ rfl⟩))
-          | _ => exact inj_some he (hOther _)
-        | const32 c =>
-          cases sb with
-          | loadedU32 bd dp of? =>
-            exact inj_some he (hCmp32Eq rfl a b bd dp of? (.imm c) (Or.inr ⟨hsb, hsa ▸ rfl⟩))
-          | _ => exact inj_some he (hOther _)
-        | _ => cases sb <;> exact inj_some he (hOther _)
-      | _ => exact inj_some he (hOther _)
+      injection he with he; subst he
+      refine evalSym2Cmp32_elim (hOther _) is32 o _ _
+        (fun h32T isLt bnd h => ?_) (fun hEq bd dp of? tgt h => ?_)
+      · subst h32T; exact hCmp32 o rfl a b isLt bnd rfl h
+      · subst hEq; exact hCmp32Eq rfl a b bd dp of? tgt h
     else
       exfalso; delta evalSym2Op1 at he; dsimp only at he
       rw [dite_eq_right h64, dite_eq_right h32] at he; exact no_some he
   | _ => exact no_some he
 
-public theorem evalSym2Op1_wf {GOuter GLocal : List Ty} {is32 ivIsSecond : Bool} {tAcc : Ty}
+private theorem evalSym2Op1_wf {GOuter GLocal : List Ty} {is32 ivIsSecond : Bool} {tAcc : Ty}
     {env : Array Sym2} (hEnv : Sym2EnvWf GOuter GLocal env) {ts : List Ty} (op : Op K ts)
     (hOp : checkArgs (GLocal ++
       pushTypes (pairSig (if is32 then 32 else 64) tAcc ivIsSecond) GOuter) op.args = true)
@@ -1118,7 +1156,7 @@ public theorem evalSym2Op_singleton (is32 ivIsSecond : Bool) (tAcc : Ty) (env : 
       [(evalSym2Op1 is32 ivIsSecond tAcc env op).getD .other] := by
   delta evalSym2Op; cases evalSym2Op1 is32 ivIsSecond tAcc env op <;> rfl
 
-public theorem evalSym2Op_wf {GOuter GLocal : List Ty} {is32 ivIsSecond : Bool} {tAcc : Ty}
+private theorem evalSym2Op_wf {GOuter GLocal : List Ty} {is32 ivIsSecond : Bool} {tAcc : Ty}
     {env : Array Sym2} (hEnv : Sym2EnvWf GOuter GLocal env) {ts : List Ty} (op : Op K ts)
     (hOp : checkArgs (GLocal ++
       pushTypes (pairSig (if is32 then 32 else 64) tAcc ivIsSecond) GOuter)
@@ -1407,7 +1445,7 @@ public theorem matchCountedBody2_jnz_elim {is32 ivIsSecond : Bool} {tAcc : Ty} {
       cases hsc : argToSym2 false ivIsSecond tAcc env c <;> rw [hsc] at hm <;> cases hm
       exact Or.inr ⟨_, _, rfl, rfl, rfl⟩
 
-public theorem matchScan4Tail_wf {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
+private theorem matchScan4Tail_wf {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     {ivIsSecond isLt : Bool} {bnd : Arg K i32} {sp : Scan4Spec}
     (hBnd : checkArg GOuter i32 bnd = true) :
     (tf : TFlat rs) → {GLocal : List Ty} → {env : Array Sym2} → {hasLoad : Bool} →
@@ -1467,7 +1505,7 @@ public theorem matchScan4Body_wf {rs : List Ty} {GOuter : List Ty} {D : List (Li
     exact matchScan4Tail_wf hc t hEnv htf.1.2 hm'
   | _ => cases hm
 
-public theorem matchPrefixSum4Tail_wf {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
+private theorem matchPrefixSum4Tail_wf {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
     {ivIsSecond isLt : Bool} {bnd : Arg K i64} {sp : PrefixSum4Spec}
     (hBnd : checkArg GOuter i64 bnd = true) :
     (tf : TFlat rs) → {GLocal : List Ty} → {env : Array Sym2} →

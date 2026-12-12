@@ -17,8 +17,6 @@ Proves `callsOkTF` preservation (`rewriteRotWithFlat_callsOk_top`, `loopRotateFl
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 namespace RotImpl
 
@@ -55,9 +53,10 @@ private theorem rotLblCalls_insert {a : List SigEntry} {x : List Sym} {rs : List
     | some p'' =>
       rw [hcast] at hres
       have hteq : ts = ts' := by
-        unfold castListTy at hcast; split at hcast
-        · assumption
-        · cases hcast
+        dsimp only [castListTy] at hcast
+        cases hdec : listTyDecEq ts ts' with
+        | isTrue h => exact h
+        | isFalse _ => rw [hdec] at hcast; cases hcast
       subst hteq; rw [PassFlatKit.castListTy_self] at hcast
       injection hcast with h1; subst h1; injection hres with h2; subst h2; exact hp
   | succ j' =>
@@ -75,7 +74,7 @@ private theorem rotLblCalls_push_keep {a : List SigEntry} {x : List Sym} {rs : L
   | ts :: sig', (j, ls), hL => by
     dsimp only [wrapKeepLabelsFlat, insertTupEnv, List.length_cons]
     have hL1 := rotLblCalls_insert hL (ts := ts) (.keep j) trivial
-    simpa [Nat.add_assoc, Nat.add_comm 1 sig'.length] using rotLblCalls_push_keep ls hL1
+    simpa only [Nat.add_assoc, Nat.add_comm 1 sig'.length] using rotLblCalls_push_keep ls hL1
 
 mutual
 private theorem flatExprFlat_callsOk {a : List SigEntry} {x : List Sym} {rs : List Ty} :
@@ -264,6 +263,80 @@ private theorem hdrEmitFlat_callsOk {a : List SigEntry} {x : List Sym} {rs tailC
           flatExprFlat_callsOk e _ _ _ _ _ _ hΔ hwf.2 hL hc.2⟩
     | _ => trivial
 
+private theorem emitRotLoop_callsOk {a : List SigEntry} {x : List Sym} {rs ts : List Ty}
+    (allowHdr dir : Bool) (hdr : HdrPlan) (contMasks : List (List Bool))
+    (contP entryP : RotPlan) (b k : TFlat rs)
+    (inVD outVD inLD outLD_l nLD_arm : Nat)
+    (inVE : Trie ((t : Ty) × OptArg K t)) (inLE : Trie ((ts : List Ty) × RotLFlat rs ts))
+    (mkArmLE : RotLFlat rs ts → Trie ((ts : List Ty) × RotLFlat rs ts))
+    (mkHdrCont : Nat → Nat → Nat → Tup (Arg K) ts → TFlat rs)
+    {Γ_b Γ_k : List Ty} {Δ Δ_arm : List (List Ty)}
+    (hΔ1 : (pushTypes [ts] Δ).length = inLD + 1) (hΔ_arm : Δ_arm.length = nLD_arm)
+    (hb : b.wfCheck Γ_b Δ_arm = true) (hk : k.wfCheck Γ_k (pushTypes [ts] Δ) = true)
+    (hL : RotLblCalls a x inLD inLE)
+    (hcb : PassFlatKit.callsOkTF a x b) (hck : PassFlatKit.callsOkTF a x k)
+    (hmk : ∀ J_rot ovd old args, PassFlatKit.callsOkTF a x (mkHdrCont J_rot ovd old args))
+    (hArmL : ∀ p, RotLblCalls a x (inLD + 1) (inLE.insert inLD ⟨ts, p⟩) →
+      RotLblCalls a x nLD_arm (mkArmLE p))
+    (ih_cont : ∀ allow' arm iv' ie' outLD' p {Γ_out},
+      arm.wfCheck Γ_out Δ_arm = true → RotLblCalls a x nLD_arm (mkArmLE p) →
+      PassFlatKit.callsOkTF a x arm →
+      PassFlatKit.callsOkTF a x (rewriteRotWithFlat allow' contP arm iv' ie' nLD_arm (mkArmLE p)
+        (outVD + (rotSig hdr contMasks ts).length) outLD'))
+    (ih_entry : ∀ outLD' p, RotLblCalls a x (inLD + 1) (inLE.insert inLD ⟨ts, p⟩) →
+      PassFlatKit.callsOkTF a x (rewriteRotWithFlat allowHdr entryP k inVD inVE
+        (inLD + 1) (inLE.insert inLD ⟨ts, p⟩) outVD outLD')) :
+    PassFlatKit.callsOkTF a x
+      (if isPartialMasks hdr contMasks then
+        let J_rot := outLD_l; let J_hdr := outLD_l + 1; let outLD' := outLD_l + 2
+        let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
+        let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
+        let xs := splitTail hdr contMasks rotParams
+        let b0 := match hdrPeelFlat dir true hdr contMasks rotParams b
+            (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
+          | some (arm, iv', ie') =>
+            rewriteRotWithFlat true contP arm iv' ie' nLD_arm
+              (mkArmLE (.expandOrKeep (mkHdrCont J_rot) J_hdr)) outVD_b0 outLD'
+          | none => .hlt
+        let b1 := mkHdrCont J_rot (outVD + ts.length) outLD' (toArgTup (Tup.levels ts outVD))
+        .group (sig := [rotSig hdr contMasks ts, ts]) (.cons b0 (.cons b1 .nil))
+          (rewriteRotWithFlat allowHdr entryP k inVD inVE
+            (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩) outVD outLD')
+      else
+        let J_rot := outLD_l; let outLD' := outLD_l + 1
+        let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
+        let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
+        let xs := splitTail hdr contMasks rotParams
+        let b0 := match hdrPeelFlat dir true hdr contMasks rotParams b
+            (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
+          | some (arm, iv', ie') =>
+            rewriteRotWithFlat allowHdr contP arm iv' ie' nLD_arm
+              (mkArmLE (.expand (mkHdrCont J_rot))) outVD_b0 outLD'
+          | none => .hlt
+        .group (sig := [rotSig hdr contMasks ts]) (.cons b0 .nil)
+          (rewriteRotWithFlat allowHdr entryP k inVD inVE
+            (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩) outVD outLD')) := by
+  have _ := hΔ1; have _ := hΔ_arm; have _ := hk; have _ := hck
+  cases isPartialMasks hdr contMasks
+  · rw [ite_eq_right Bool.false_ne_true]
+    refine ⟨⟨?_, trivial⟩, ih_entry _ _ (rotLblCalls_insert hL _ (hmk outLD_l))⟩
+    cases hp : hdrPeelFlat dir true hdr contMasks _ b _ _ with
+    | none => trivial
+    | some res =>
+      rcases res with ⟨arm, iv', ie'⟩
+      obtain ⟨_, harmwf, harmc⟩ := hdrPeelFlat_callsOk dir true hdr contMasks _ hp hb hcb
+      exact ih_cont allowHdr arm iv' ie' _ _ harmwf
+        (hArmL _ (rotLblCalls_insert hL _ (hmk outLD_l))) harmc
+  · rw [ite_eq_left rfl]
+    refine ⟨⟨?_, hmk _ _ _ _, trivial⟩, ih_entry _ _ (rotLblCalls_insert hL _ (hmk outLD_l))⟩
+    cases hp : hdrPeelFlat dir true hdr contMasks _ b _ _ with
+    | none => trivial
+    | some res =>
+      rcases res with ⟨arm, iv', ie'⟩
+      obtain ⟨_, harmwf, harmc⟩ := hdrPeelFlat_callsOk dir true hdr contMasks _ hp hb hcb
+      exact ih_cont true arm iv' ie' _ _ harmwf
+        (hArmL _ (rotLblCalls_insert hL _ (hmk outLD_l))) harmc
+
 private theorem rewriteRotWithFlat_callsOk {a : List SigEntry} {x : List Sym} {rs : List Ty} :
     (allowHdr : Bool) → (plan : RotPlan) → (tf : TFlat rs) →
     (inVD outVD inLD outLD : Nat) →
@@ -367,70 +440,10 @@ private theorem rewriteRotWithFlat_callsOk {a : List SigEntry} {x : List Sym} {r
           obtain ⟨hb, _⟩ := wf_cons hwf.1
           have hΔ1 : (pushTypes [ts] Δ).length = inLD + 1 := by rw [length_pushTypes, hΔ]; rfl
           have hLdead := rotLblCalls_insert hL (ts := ts) .dead trivial
-          have emitOk (outLD_l : Nat)
-              (mkHdrCont : Nat → Nat → Nat → Tup (Arg K) ts → TFlat rs)
-              (hmk : ∀ J_rot ovd old args,
-                PassFlatKit.callsOkTF a x (mkHdrCont J_rot ovd old args)) :
-              PassFlatKit.callsOkTF a x
-                (if isPartialMasks hdr contMasks then
-                  let J_rot := outLD_l; let J_hdr := outLD_l + 1; let outLD' := outLD_l + 2
-                  let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
-                  let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
-                  let xs := splitTail hdr contMasks rotParams
-                  let b0 := match hdrPeelFlat dir true hdr contMasks rotParams b
-                      (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
-                    | some (arm, iv', ie') =>
-                      rewriteRotWithFlat true contP arm iv' ie'
-                        (inLD + 1) (inLE.insert inLD ⟨ts, .expandOrKeep (mkHdrCont J_rot) J_hdr⟩)
-                        outVD_b0 outLD'
-                    | none => .hlt
-                  let b1 := mkHdrCont J_rot (outVD + ts.length) outLD'
-                    (toArgTup (Tup.levels ts outVD))
-                  .group (sig := [rotSig hdr contMasks ts, ts]) (.cons b0 (.cons b1 .nil))
-                    (rewriteRotWithFlat allowHdr entryP k inVD inVE
-                      (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩) outVD outLD')
-                else
-                  let J_rot := outLD_l; let outLD' := outLD_l + 1
-                  let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
-                  let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
-                  let xs := splitTail hdr contMasks rotParams
-                  let b0 := match hdrPeelFlat dir true hdr contMasks rotParams b
-                      (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
-                    | some (arm, iv', ie') =>
-                      rewriteRotWithFlat allowHdr contP arm iv' ie'
-                        (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩)
-                        outVD_b0 outLD'
-                    | none => .hlt
-                  .group (sig := [rotSig hdr contMasks ts]) (.cons b0 .nil)
-                    (rewriteRotWithFlat allowHdr entryP k inVD inVE
-                      (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩)
-                      outVD outLD')) := by
-            split
-            · refine ⟨⟨?_, hmk _ _ _ _, trivial⟩,
-                rewriteRotWithFlat_callsOk allowHdr entryP k _ _ _ _ _ _ hΔ1 hwf.2
-                  (rotLblCalls_insert hL (.expand (mkHdrCont outLD_l)) (hmk outLD_l)) hc.2⟩
-              cases hp : hdrPeelFlat dir true hdr contMasks _ b _ _ with
-              | none => trivial
-              | some res =>
-                rcases res with ⟨arm, iv', ie'⟩
-                obtain ⟨_, harmwf, harmc⟩ :=
-                  hdrPeelFlat_callsOk dir true hdr contMasks _ hp hb hc.1.1
-                exact rewriteRotWithFlat_callsOk true contP arm _ _ _ _ _ _ hΔ1 harmwf
-                  (rotLblCalls_insert hL (.expandOrKeep (mkHdrCont outLD_l) _) (hmk outLD_l)) harmc
-            · refine ⟨⟨?_, trivial⟩,
-                rewriteRotWithFlat_callsOk allowHdr entryP k _ _ _ _ _ _ hΔ1 hwf.2
-                  (rotLblCalls_insert hL (.expand (mkHdrCont outLD_l)) (hmk outLD_l)) hc.2⟩
-              cases hp : hdrPeelFlat dir true hdr contMasks _ b _ _ with
-              | none => trivial
-              | some res =>
-                rcases res with ⟨arm, iv', ie'⟩
-                obtain ⟨_, harmwf, harmc⟩ :=
-                  hdrPeelFlat_callsOk dir true hdr contMasks _ hp hb hc.1.1
-                exact rewriteRotWithFlat_callsOk allowHdr contP arm _ _ _ _ _ _ hΔ1 harmwf
-                  (rotLblCalls_insert hL (.expand (mkHdrCont outLD_l)) (hmk outLD_l)) harmc
           cases exitMode with
           | inline =>
-            refine emitOk outLD
+            refine emitRotLoop_callsOk allowHdr dir hdr contMasks contP entryP b k
+              inVD outVD inLD outLD (inLD + 1) inVE inLE (fun p => inLE.insert inLD ⟨ts, p⟩)
               (fun J_rot curVD curLD args =>
                 hdrEmitFlat (tailC := ts) (tailX := ts) dir args args hdr contMasks [] b
                   (inVD + ts.length) (insertTupEnv inVD inVE (someArgsToOpt args))
@@ -439,12 +452,19 @@ private theorem rewriteRotWithFlat_callsOk {a : List SigEntry} {x : List Sym} {r
                   (fun ex iv ie od _ =>
                     rewriteRotWithFlat allowHdr exitP ex iv ie
                       (inLD + 1) (inLE.insert inLD ⟨ts, .dead⟩) od curLD))
-              fun _ _ _ _ =>
+              hΔ1 hΔ1 hb hwf.2 hL hc.1.1 hc.2
+              (fun _ _ _ _ =>
                 hdrEmitFlat_callsOk dir _ _ hdr contMasks [] b _ _ _ _ _ _ hΔ1 hb hLdead hc.1.1
                   _ _ (fun _ _ => trivial) (fun ex _ _ _ _ _ hwfex hcex =>
-                    rewriteRotWithFlat_callsOk allowHdr exitP ex _ _ _ _ _ _ hΔ1 hwfex hLdead hcex)
+                    rewriteRotWithFlat_callsOk allowHdr exitP ex _ _ _ _ _ _ hΔ1 hwfex hLdead hcex))
+              (fun _ h => h)
+              (fun allow' arm _ _ _ _ _ h1 h2 h3 =>
+                rewriteRotWithFlat_callsOk allow' contP arm _ _ _ _ _ _ hΔ1 h1 h2 h3)
+              (fun _ _ h1 =>
+                rewriteRotWithFlat_callsOk allowHdr entryP k _ _ _ _ _ _ hΔ1 hwf.2 h1 hc.2)
           | wrap xsMask hMasks =>
-            refine ⟨⟨?_, trivial⟩, emitOk (outLD + 1)
+            refine ⟨⟨?_, trivial⟩, emitRotLoop_callsOk allowHdr dir hdr contMasks contP entryP b k
+              inVD outVD inLD (outLD + 1) (inLD + 1) inVE inLE (fun p => inLE.insert inLD ⟨ts, p⟩)
               (fun J_rot curVD curLD args =>
                 hdrEmitFlat (tailC := ts) (tailX := filterTys ts xsMask)
                   dir args (tupSelectArgs ts xsMask args) hdr contMasks hMasks b
@@ -452,9 +472,15 @@ private theorem rewriteRotWithFlat_callsOk {a : List SigEntry} {x : List Sym} {r
                   (inLD + 1) (inLE.insert inLD ⟨ts, .dead⟩) curVD curLD
                   (fun od rotArgs => .jump (idxLabel curLD J_rot) (idxArgs od rotArgs))
                   (fun _ _ _ od exArgs => .jump (idxLabel curLD outLD) (idxArgs od exArgs)))
-              fun _ _ _ _ =>
+              hΔ1 hΔ1 hb hwf.2 hL hc.1.1 hc.2
+              (fun _ _ _ _ =>
                 hdrEmitFlat_callsOk dir _ _ hdr contMasks hMasks b _ _ _ _ _ _ hΔ1 hb hLdead hc.1.1
-                  _ _ (fun _ _ => trivial) (fun _ _ _ _ _ _ _ _ => trivial)⟩
+                  _ _ (fun _ _ => trivial) (fun _ _ _ _ _ _ _ _ => trivial))
+              (fun _ h => h)
+              (fun allow' arm _ _ _ _ _ h1 h2 h3 =>
+                rewriteRotWithFlat_callsOk allow' contP arm _ _ _ _ _ _ hΔ1 h1 h2 h3)
+              (fun _ _ h1 =>
+                rewriteRotWithFlat_callsOk allowHdr entryP k _ _ _ _ _ _ hΔ1 hwf.2 h1 hc.2)⟩
             cases hp : hdrPeelFlat dir false hdr hMasks _ b _ _ with
             | none => trivial
             | some res =>
@@ -476,7 +502,7 @@ private theorem rewriteRotWithFlat_callsOk {a : List SigEntry} {x : List Sym} {r
         | cons _ _ => trivial
         | nil =>
           cases hasg : asSingleJoinGroup b with
-          | none => simp only [hasg]; trivial
+          | none => dsimp only; rw [hasg]; trivial
           | some jg =>
             rcases jg with ⟨tsJoin, joinBody, hdrBody⟩
             have hbeq := asSingleJoinGroup_some hasg
@@ -514,84 +540,18 @@ private theorem rewriteRotWithFlat_callsOk {a : List SigEntry} {x : List Sym} {r
                       (Tup.levels (filterTys ts joinMask ++ tsJoin) outVD)).2))
                 ((inLE.insert inLD ⟨ts, .dead⟩).insert (inLD + 1) ⟨tsJoin, .dead⟩)
                 hΔ2 hjb hLjDead hc.1.1.1.1
-            have emitOk (outLD_l : Nat)
-                (mkHdrCont : Nat → Nat → Nat → Tup (Arg K) ts → TFlat rs)
-                (hmk : ∀ J_rot ovd old args,
-                  PassFlatKit.callsOkTF a x (mkHdrCont J_rot ovd old args)) :
-                PassFlatKit.callsOkTF a x
-                  (if isPartialMasks hdr contMasks then
-                    let J_rot := outLD_l; let J_hdr := outLD_l + 1; let outLD' := outLD_l + 2
-                    let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
-                    let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
-                    let xs := splitTail hdr contMasks rotParams
-                    let xsArgs := toArgTup xs
-                    let b0 := match hdrPeelFlat dir true hdr contMasks rotParams hdrBody
-                        (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
-                      | some (arm, iv', ie') =>
-                        rewriteRotWithFlat true contP arm iv' ie' (inLD + 2)
-                          ((inLE.insert inLD ⟨ts, .expandOrKeep (mkHdrCont J_rot) J_hdr⟩).insert
-                            (inLD + 1) ⟨tsJoin, .expand fun od ld ja =>
-                              .jump (idxLabel ld outLD)
-                                (idxArgs od
-                                  (LoopRotate.tupAppend (tupSelectArgs ts joinMask xsArgs) ja))⟩)
-                          outVD_b0 outLD'
-                      | none => .hlt
-                    let b1 := mkHdrCont J_rot (outVD + ts.length) outLD'
-                      (toArgTup (Tup.levels ts outVD))
-                    .group (sig := [rotSig hdr contMasks ts, ts]) (.cons b0 (.cons b1 .nil))
-                      (rewriteRotWithFlat allowHdr entryP k inVD inVE
-                        (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩) outVD outLD')
-                  else
-                    let J_rot := outLD_l; let outLD' := outLD_l + 1
-                    let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
-                    let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
-                    let xs := splitTail hdr contMasks rotParams
-                    let xsArgs := toArgTup xs
-                    let b0 := match hdrPeelFlat dir true hdr contMasks rotParams hdrBody
-                        (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
-                      | some (arm, iv', ie') =>
-                        rewriteRotWithFlat allowHdr contP arm iv' ie' (inLD + 2)
-                          ((inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩).insert
-                            (inLD + 1) ⟨tsJoin, .expand fun od ld ja =>
-                              .jump (idxLabel ld outLD)
-                                (idxArgs od
-                                  (LoopRotate.tupAppend (tupSelectArgs ts joinMask xsArgs) ja))⟩)
-                          outVD_b0 outLD'
-                      | none => .hlt
-                    .group (sig := [rotSig hdr contMasks ts]) (.cons b0 .nil)
-                      (rewriteRotWithFlat allowHdr entryP k inVD inVE
-                        (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩)
-                        outVD outLD')) := by
-              split
-              · refine ⟨⟨?_, hmk _ _ _ _, trivial⟩,
-                  rewriteRotWithFlat_callsOk allowHdr entryP k _ _ _ _ _ _ hΔ1 hwf.2
-                    (rotLblCalls_insert hL (.expand (mkHdrCont outLD_l)) (hmk outLD_l)) hc.2⟩
-                cases hp : hdrPeelFlat dir true hdr contMasks _ hdrBody _ _ with
-                | none => trivial
-                | some res =>
-                  rcases res with ⟨arm, iv', ie'⟩
-                  obtain ⟨_, harmwf, harmc⟩ :=
-                    hdrPeelFlat_callsOk dir true hdr contMasks _ hp hb.2 hc.1.1.2
-                  exact rewriteRotWithFlat_callsOk true contP arm _ _ _ _ _ _ hΔ2 harmwf
-                    (hLjJoin _ (rotLblCalls_insert hL (.expandOrKeep (mkHdrCont outLD_l) _)
-                      (hmk outLD_l))) harmc
-              · refine ⟨⟨?_, trivial⟩,
-                  rewriteRotWithFlat_callsOk allowHdr entryP k _ _ _ _ _ _ hΔ1 hwf.2
-                    (rotLblCalls_insert hL (.expand (mkHdrCont outLD_l)) (hmk outLD_l)) hc.2⟩
-                cases hp : hdrPeelFlat dir true hdr contMasks _ hdrBody _ _ with
-                | none => trivial
-                | some res =>
-                  rcases res with ⟨arm, iv', ie'⟩
-                  obtain ⟨_, harmwf, harmc⟩ :=
-                    hdrPeelFlat_callsOk dir true hdr contMasks _ hp hb.2 hc.1.1.2
-                  exact rewriteRotWithFlat_callsOk allowHdr contP arm _ _ _ _ _ _ hΔ2 harmwf
-                    (hLjJoin _ (rotLblCalls_insert hL (.expand (mkHdrCont outLD_l)) (hmk outLD_l)))
-                    harmc
+            let xsArgs := toArgTup
+              (splitTail hdr contMasks (Tup.levels (rotSig hdr contMasks ts) outVD))
+            let mkArmLE (p : RotLFlat rs ts) :=
+              (inLE.insert inLD ⟨ts, p⟩).insert (inLD + 1) ⟨tsJoin, .expand fun od ld ja =>
+                .jump (idxLabel ld outLD)
+                  (idxArgs od (LoopRotate.tupAppend (tupSelectArgs ts joinMask xsArgs) ja))⟩
             dsimp only [asSingleJoinGroup]
             refine ⟨⟨hjoinOk, trivial⟩, ?_⟩
             cases exitMode with
             | inline =>
-              refine emitOk (outLD + 1)
+              refine emitRotLoop_callsOk allowHdr dir hdr contMasks contP entryP hdrBody k
+                inVD outVD inLD (outLD + 1) (inLD + 2) inVE inLE mkArmLE
                 (fun J_rot curVD curLD args =>
                   let inLE_h := (inLE.insert inLD ⟨ts, .dead⟩).insert (inLD + 1)
                     ⟨tsJoin, .expand fun od ld ja =>
@@ -603,14 +563,21 @@ private theorem rewriteRotWithFlat_callsOk {a : List SigEntry} {x : List Sym} {r
                     (fun od rotArgs => .jump (idxLabel curLD J_rot) (idxArgs od rotArgs))
                     (fun ex iv ie od _ =>
                       rewriteRotWithFlat allowHdr exitP ex iv ie (inLD + 2) inLE_h od curLD))
-                fun _ _ _ args =>
+                hΔ1 hΔ2 hb.2 hwf.2 hL hc.1.1.2 hc.2
+                (fun _ _ _ args =>
                   hdrEmitFlat_callsOk dir _ _ hdr contMasks [] hdrBody _ _ _ _ _ _ hΔ2 hb.2
                     (hLjJoin args hLdead) hc.1.1.2 _ _ (fun _ _ => trivial)
                     (fun ex _ _ _ _ _ hwfex hcex =>
                       rewriteRotWithFlat_callsOk allowHdr exitP ex _ _ _ _ _ _ hΔ2 hwfex
-                        (hLjJoin args hLdead) hcex)
+                        (hLjJoin args hLdead) hcex))
+                (fun _ h => hLjJoin xsArgs h)
+                (fun allow' arm _ _ _ _ _ h1 h2 h3 =>
+                  rewriteRotWithFlat_callsOk allow' contP arm _ _ _ _ _ _ hΔ2 h1 h2 h3)
+                (fun _ _ h1 =>
+                  rewriteRotWithFlat_callsOk allowHdr entryP k _ _ _ _ _ _ hΔ1 hwf.2 h1 hc.2)
             | wrap xsMask hMasks =>
-              refine ⟨⟨?_, trivial⟩, emitOk (outLD + 1 + 1)
+              refine ⟨⟨?_, trivial⟩, emitRotLoop_callsOk allowHdr dir hdr contMasks contP entryP
+                hdrBody k inVD outVD inLD (outLD + 1 + 1) (inLD + 2) inVE inLE mkArmLE
                 (fun J_rot curVD curLD args =>
                   let inLE_h := (inLE.insert inLD ⟨ts, .dead⟩).insert (inLD + 1)
                     ⟨tsJoin, .expand fun od ld ja =>
@@ -623,10 +590,16 @@ private theorem rewriteRotWithFlat_callsOk {a : List SigEntry} {x : List Sym} {r
                     (fun od rotArgs => .jump (idxLabel curLD J_rot) (idxArgs od rotArgs))
                     (fun _ _ _ od exArgs =>
                       .jump (idxLabel curLD (outLD + 1)) (idxArgs od exArgs)))
-                fun _ _ _ args =>
+                hΔ1 hΔ2 hb.2 hwf.2 hL hc.1.1.2 hc.2
+                (fun _ _ _ args =>
                   hdrEmitFlat_callsOk dir _ _ hdr contMasks hMasks hdrBody _ _ _ _ _ _ hΔ2 hb.2
                     (hLjJoin args hLdead) hc.1.1.2 _ _ (fun _ _ => trivial)
-                    (fun _ _ _ _ _ _ _ _ => trivial)⟩
+                    (fun _ _ _ _ _ _ _ _ => trivial))
+                (fun _ h => hLjJoin xsArgs h)
+                (fun allow' arm _ _ _ _ _ h1 h2 h3 =>
+                  rewriteRotWithFlat_callsOk allow' contP arm _ _ _ _ _ _ hΔ2 h1 h2 h3)
+                (fun _ _ h1 =>
+                  rewriteRotWithFlat_callsOk allowHdr entryP k _ _ _ _ _ _ hΔ1 hwf.2 h1 hc.2)⟩
               cases hp : hdrPeelFlat dir false hdr hMasks _ hdrBody _ _ with
               | none => trivial
               | some res =>
@@ -654,8 +627,9 @@ where
         rewriteKeepBFlat_callsOk allowHdr ps bs _ _ _ _ _ _ hΔ hbs hL hc.2⟩
 
 
-theorem rewriteRotWithFlat_callsOk_top {a : List SigEntry} {x : List Sym} {as rs : List Ty}
-    (plan : RotPlan) (tf : TFlat rs) (hwf : tf.wfCheck (pushTypes as []) [] = true)
+public theorem rewriteRotWithFlat_callsOk_top {a : List SigEntry} {x : List Sym}
+    {as rs : List Ty} (plan : RotPlan) (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true)
     (hc : PassFlatKit.callsOkTF a x tf) :
     PassFlatKit.callsOkTF a x
       (rewriteRotWithFlat false plan tf as.length
@@ -663,17 +637,20 @@ theorem rewriteRotWithFlat_callsOk_top {a : List SigEntry} {x : List Sym} {as rs
   rewriteRotWithFlat_callsOk false plan tf _ _ _ _ _ _ rfl hwf
     (fun _ h => absurd h (Nat.not_lt_zero _)) hc
 
-theorem loopRotateFlat_callsOk {a : List SigEntry} {x : List Sym} {as rs : List Ty}
+public theorem loopRotateFlat_callsOk {a : List SigEntry} {x : List Sym} {as rs : List Ty}
     (tf : TFlat rs) (cfg : RotConfig := defaultRotConfig)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) (hc : PassFlatKit.callsOkTF a x tf) :
     PassFlatKit.callsOkTF a x (loopRotateFlat as tf cfg) := by
   dsimp only [loopRotateFlat]
-  split
-  · split
-    · exact rewriteRotWithFlat_callsOk false _ tf _ _ 0 0 _ .empty rfl hwf
+  cases (buildRotPlan (as := as) cfg tf).hasRot with
+  | false => exact hc
+  | true =>
+    rw [ite_eq_left rfl]
+    cases validateRotPlanFlat (buildRotPlan (as := as) cfg tf) tf as.length with
+    | none => exact hc
+    | some _ =>
+      exact rewriteRotWithFlat_callsOk false _ tf _ _ 0 0 _ .empty rfl hwf
         (fun _ h0 => absurd h0 (Nat.not_lt_zero _)) hc
-    · exact hc
-  · exact hc
 
 /-! ## 4. `wfCheck` Preservation (`rewriteRotWithFlat_wfCheck`, `loopRotateFlat_wfCheck`) -/
 
@@ -753,7 +730,7 @@ private theorem LEnvWf.push_Vout {rs : List Ty} {Γ' : List Ty} {Δ Δ' : List (
     (hL : LEnvWf Γ' Δ Δ' inLD outLD inLE) (ts : List Ty) :
     LEnvWf (pushTypes ts Γ') Δ Δ' inLD outLD inLE := by
   have hL0 : LEnvWf Γ' Δ Δ' inLD Δ'.length inLE := hL.2.1 ▸ hL
-  simpa [hL.2.1] using hL0.ext (PassFlatKit.LvlExtends.pushTypes_right ts Γ')
+  simpa only [hL.2.1] using hL0.ext (PassFlatKit.LvlExtends.pushTypes_right ts Γ')
     (PassFlatKit.LvlExtends.refl Δ')
 
 private theorem LEnvWf.push_keep {rs : List Ty} {Γ' : List Ty} {Δ Δ' : List (List Ty)}
@@ -766,12 +743,13 @@ private theorem LEnvWf.push_keep {rs : List Ty} {Γ' : List Ty} {Δ Δ' : List (
     dsimp only [Tup.levels, wrapKeepLabelsFlat, pushTypes, insertTupEnv]
     have hL0 : LEnvWf Γ' Δ Δ' inLD Δ'.length inLE := hL.2.1 ▸ hL
     have hL1 : LEnvWf Γ' Δ (ts :: Δ') inLD (outLD + 1) inLE := by
-      simpa [hL.2.1, Nat.add_comm 1 outLD] using
-        hL0.ext (PassFlatKit.LvlExtends.refl Γ') (PassFlatKit.LvlExtends.cons_right ts Δ')
+      have h0 := hL0.ext (PassFlatKit.LvlExtends.refl Γ') (PassFlatKit.LvlExtends.cons_right ts Δ')
+      dsimp only [List.length_cons] at h0; simpa only [hL.2.1] using h0
     have hL2 := hL1.cons (.keep outLD) ⟨Nat.lt_succ_self _, by
       rw [Nat.add_sub_cancel, Nat.sub_self]; rfl⟩
-    simpa [List.length_cons, Nat.add_assoc, Nat.add_comm 1 sig'.length] using
-      LEnvWf.push_keep sig' hL2
+    have hrec := LEnvWf.push_keep sig' hL2
+    dsimp only [List.length_cons]
+    simpa only [Nat.add_assoc, Nat.add_comm 1 sig'.length] using hrec
 
 mutual
 private theorem flatExprFlat_wfCheck {rs : List Ty} :
@@ -787,16 +765,12 @@ private theorem flatExprFlat_wfCheck {rs : List Ty} :
       flatExprFlat_wfCheck k (hV.push_fresh ts) (hL.push_Vout ts) hwf.2⟩
   | .roAddr _ k, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf
   | .fnAddr _ k, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf =>
-    flatExprFlat_wfCheck k
-      (by simpa [Tup.levels, someVarsToOpt, pushTypes, insertTupEnv] using hV.push_fresh [i64])
-      (by simpa [pushTypes] using hL.push_Vout [i64]) hwf
+    flatExprFlat_wfCheck k (hV.push_fresh [i64]) (hL.push_Vout [i64]) hwf
   | .load t _ k, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [flatExprFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
     exact ⟨checkArg_flatOpt_resolve hV hwf.1,
-      flatExprFlat_wfCheck k
-        (by simpa [Tup.levels, someVarsToOpt, pushTypes, insertTupEnv] using hV.push_fresh [t])
-        (by simpa [pushTypes] using hL.push_Vout [t]) hwf.2⟩
+      flatExprFlat_wfCheck k (hV.push_fresh [t]) (hL.push_Vout [t]) hwf.2⟩
   | .store _ _ k, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [flatExprFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
@@ -817,8 +791,7 @@ private theorem flatExprFlat_wfCheck {rs : List Ty} :
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [flatExprFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
     have hVb : VEnvWf (i64 :: Γ) (i64 :: Γ') (inVD + 1) (outVD + 1)
-        (inVE.insert inVD ⟨i64, some (.var outVD)⟩) := by
-      simpa [Tup.levels, someVarsToOpt, pushTypes, insertTupEnv] using hV.push_fresh [i64]
+        (inVE.insert inVD ⟨i64, some (.var outVD)⟩) := hV.push_fresh [i64]
     have hL0 : LEnvWf (rs := rs) (i64 :: Γ') [] [ts] 0 1 .empty :=
       ⟨rfl, rfl, fun _ _ h0 _ => absurd h0 (Nat.not_lt_zero _)⟩
     have hLb := hL0.cons (.keep 0) ⟨Nat.zero_lt_one, rfl⟩
@@ -833,7 +806,7 @@ private theorem flatExprFlat_wfCheck {rs : List Ty} :
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     have hargs := checkArgs_flatOpt_resolve hV hwf.2
     cases hget : listGet? Δ j with
-    | none => simp [hget] at hwf
+    | none => rw [hget] at hwf; cases hwf.1
     | some ts' =>
       have hjlt : j < Δ.length := PassFlatKit.listGet?_lt_length hget
       rw [hget] at hwf
@@ -925,9 +898,8 @@ private theorem hdrPeelFlat_wfCheck {rs tail : List Ty} (dir wantCont : Bool) :
         have hV' : VEnvWf (t :: Γ) Γ' (inVD + 1) outVD
             (inVE.insert inVD ⟨t,
               (tupWiden [t] (ms.headD [])
-                (LoopRotate.tupSplit (filterTys [t] (ms.headD [])) params).1).1⟩) := by
-          simpa [pushTypes, insertTupEnv, List.length_singleton] using
-            hV.push_widen [t] (ms.headD []) _ hl
+                (LoopRotate.tupSplit (filterTys [t] (ms.headD [])) params).1).1⟩) :=
+          hV.push_widen [t] (ms.headD []) _ hl
         exact hdrPeelFlat_wfCheck dir wantCont ss ms.tail _ hpeel hwf.2 hV' hr
     | _ => cases hpeel
   | .test tdir :: ss, ms, params, tf, _, _, _, _, _, _, _, _, _, hpeel, hwf, hV, hpar => by
@@ -963,11 +935,13 @@ private theorem hdrEmitFlat_wfCheck {rs tailC tailX : List Ty} (dir : Bool)
       dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
       have hVeq := hV.2.1; rw [← hVeq] at htc htx ⊢
       cases dir <;> dsimp only [hdrEmitFlat]
-      · simp only [Bool.false_eq_true, ↓reduceIte, TFlat.wfCheck, Bool.and_eq_true]
+      · rw [ite_eq_right Bool.false_ne_true]; dsimp only [TFlat.wfCheck]
+        simp only [Bool.and_eq_true]
         exact ⟨⟨checkArg_flatOpt_resolve (hVeq ▸ hV) hwf.1.1,
           hkX t _ Γ' _ _ _ (PassFlatKit.LvlExtends.refl Γ') (hVeq ▸ hV) hwf.1.2 htx⟩,
           hkC Γ' _ (PassFlatKit.LvlExtends.refl Γ') htc⟩
-      · simp only [↓reduceIte, TFlat.wfCheck, Bool.and_eq_true]
+      · rw [ite_eq_left rfl]; dsimp only [TFlat.wfCheck]
+        simp only [Bool.and_eq_true]
         exact ⟨⟨checkArg_flatOpt_resolve (hVeq ▸ hV) hwf.1.1,
           hkC Γ' _ (PassFlatKit.LvlExtends.refl Γ') htc⟩,
           hkX e _ Γ' _ _ _ (PassFlatKit.LvlExtends.refl Γ') (hVeq ▸ hV) hwf.2 htx⟩
@@ -1017,10 +991,8 @@ private theorem hdrEmitFlat_wfCheck {rs tailC tailX : List Ty} (dir : Bool)
         subst heq; dsimp only [TFlat.wfCheck]; simp only [Bool.and_eq_true]
         refine ⟨checkArg_flatOpt_resolve hV hwf.1, ?_⟩
         have hV' : VEnvWf (t :: Γ) (t :: Γ') (inVD + 1) (outVD + 1)
-            (inVE.insert inVD ⟨t, some (.var outVD)⟩) := by
-          simpa [Tup.levels, someVarsToOpt, pushTypes, insertTupEnv] using hV.push_fresh [t]
-        have hL' : LEnvWf (t :: Γ') Δ Δ' inLD outLD inLE := by
-          simpa [pushTypes] using hL.push_Vout [t]
+            (inVE.insert inVD ⟨t, some (.var outVD)⟩) := hV.push_fresh [t]
+        have hL' : LEnvWf (t :: Γ') Δ Δ' inLD outLD inLE := hL.push_Vout [t]
         have hExt1 : VExtends Γ' (t :: Γ') := PassFlatKit.LvlExtends.cons_right t Γ'
         have hlen1 : (t :: Γ').length = outVD + 1 := by rw [List.length_cons, hV.2.1]
         have htc' : checkArgs (t :: Γ') (idxArgs (outVD + 1) tc) = true := by
@@ -1028,9 +1000,8 @@ private theorem hdrEmitFlat_wfCheck {rs tailC tailX : List Ty} (dir : Bool)
         have htx' : checkArgs (t :: Γ') (idxArgs (outVD + 1) tx) = true := by
           rw [← hlen1]; exact checkArgs_idxArgs_ext hExt1 (hV.2.1 ▸ htx)
         have hys1 : checkArgs (t :: Γ')
-            (idxArgs (ts := [t]) (t :: Γ').length ((.var outVD : Arg K t), ())) = true := by
-          simpa [Tup.levels, toArgTup, pushTypes] using
-            (hV.2.1 ▸ LevelsWf.of_pushTypes [t] Γ').toArgTup_checkArgs
+            (idxArgs (ts := [t]) (t :: Γ').length ((.var outVD : Arg K t), ())) = true :=
+          (hV.2.1 ▸ LevelsWf.of_pushTypes [t] Γ').toArgTup_checkArgs
         refine hdrEmitFlat_wfCheck dir tc tx ss cMs.tail xMs.tail k hV' hL' hwf.2 htc' htx' _ _
           (fun Γc rest hExt2 hrest => ?_) (fun ex Γx Γc iv ie rest hExt2 hVx hex hrest => ?_)
         · refine hkC Γc _ (hExt1.trans hExt2) ?_
@@ -1046,14 +1017,147 @@ private theorem hdrEmitFlat_wfCheck {rs tailC tailX : List Ty} (dir : Bool)
     | jnz _ t e =>
       dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
       cases tdir <;> dsimp only [hdrEmitFlat]
-      · simp only [Bool.false_eq_true, ↓reduceIte, TFlat.wfCheck, Bool.and_eq_true]
+      · rw [ite_eq_right Bool.false_ne_true]; dsimp only [TFlat.wfCheck]
+        simp only [Bool.and_eq_true]
         exact ⟨⟨checkArg_flatOpt_resolve hV hwf.1.1, flatExprFlat_wfCheck t hV hL hwf.1.2⟩,
           hdrEmitFlat_wfCheck dir tc tx ss cMs.tail xMs.tail e hV hL hwf.2 htc htx _ _ hkC hkX⟩
-      · simp only [↓reduceIte, TFlat.wfCheck, Bool.and_eq_true]
+      · rw [ite_eq_left rfl]; dsimp only [TFlat.wfCheck]
+        simp only [Bool.and_eq_true]
         exact ⟨⟨checkArg_flatOpt_resolve hV hwf.1.1,
           hdrEmitFlat_wfCheck dir tc tx ss cMs.tail xMs.tail t hV hL hwf.1.2 htc htx _ _ hkC hkX⟩,
           flatExprFlat_wfCheck e hV hL hwf.2⟩
     | _ => rfl
+
+private theorem emitRotLoop_wfCheck {rs ts : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
+    (contMasks : List (List Bool)) (contP entryP : RotPlan) (b k : TFlat rs)
+    {Γ Γ' : List Ty} {Δ Δ_arm Δ_l : List (List Ty)} {inVD outVD inLD nLD_arm : Nat}
+    {inVE : Trie ((t : Ty) × OptArg K t)} {inLE : Trie ((ts : List Ty) × RotLFlat rs ts)}
+    (mkArmLE : RotLFlat rs ts → Trie ((ts : List Ty) × RotLFlat rs ts))
+    (mkHdrCont : Nat → Nat → Nat → Tup (Arg K) ts → TFlat rs)
+    (hV : VEnvWf Γ Γ' inVD outVD inVE)
+    (hL_l : LEnvWf Γ' Δ Δ_l inLD Δ_l.length inLE)
+    (hb : b.wfCheck (pushTypes ts Γ) Δ_arm = true)
+    (hk : k.wfCheck Γ (ts :: Δ) = true)
+    (hmk : ∀ (Δ_loop : List (List Ty)) (J_rot : Nat),
+      LExtends Δ_l Δ_loop → J_rot < Δ_loop.length →
+      listGet? Δ_loop (Δ_loop.length - 1 - J_rot) = some (rotSig hdr contMasks ts) →
+      ∀ Γc Δc args, VExtends Γ' Γc → LExtends Δ_loop Δc →
+        checkArgs Γc (idxArgs Γc.length args) = true →
+        (mkHdrCont J_rot Γc.length Δc.length args).wfCheck Γc Δc = true)
+    (hArmL : ∀ {Δ_loop : List (List Ty)} {outLD' : Nat},
+      LExtends Δ_l Δ_loop →
+      ∀ p, LEnvWf Γ' (ts :: Δ) Δ_loop (inLD + 1) outLD' (inLE.insert inLD ⟨ts, p⟩) →
+        LEnvWf (pushTypes (rotSig hdr contMasks ts) Γ') Δ_arm Δ_loop nLD_arm outLD' (mkArmLE p))
+    (ih_cont : ∀ (allow' : Bool) (tf : TFlat rs) {Γ₀ Γ₁ : List Ty} {Δ₀ Δ₁ : List (List Ty)}
+      {iv ov il ol : Nat} {ive : Trie ((t : Ty) × OptArg K t)}
+      {ile : Trie ((ts : List Ty) × RotLFlat rs ts)},
+      VEnvWf Γ₀ Γ₁ iv ov ive → LEnvWf Γ₁ Δ₀ Δ₁ il ol ile → tf.wfCheck Γ₀ Δ₀ = true →
+      (rewriteRotWithFlat allow' contP tf iv ive il ile ov ol).wfCheck Γ₁ Δ₁ = true)
+    (ih_entry : ∀ (tf : TFlat rs) {Γ₀ Γ₁ : List Ty} {Δ₀ Δ₁ : List (List Ty)}
+      {iv ov il ol : Nat} {ive : Trie ((t : Ty) × OptArg K t)}
+      {ile : Trie ((ts : List Ty) × RotLFlat rs ts)},
+      VEnvWf Γ₀ Γ₁ iv ov ive → LEnvWf Γ₁ Δ₀ Δ₁ il ol ile → tf.wfCheck Γ₀ Δ₀ = true →
+      (rewriteRotWithFlat allowHdr entryP tf iv ive il ile ov ol).wfCheck Γ₁ Δ₁ = true) :
+    (if isPartialMasks hdr contMasks then
+      let J_rot := Δ_l.length; let J_hdr := Δ_l.length + 1; let outLD' := Δ_l.length + 2
+      let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
+      let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
+      let xs := splitTail hdr contMasks rotParams
+      let b0 := match hdrPeelFlat dir true hdr contMasks rotParams b
+          (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
+        | some (arm, iv', ie') =>
+          rewriteRotWithFlat true contP arm iv' ie' nLD_arm
+            (mkArmLE (.expandOrKeep (mkHdrCont J_rot) J_hdr)) outVD_b0 outLD'
+        | none => .hlt
+      let b1 := mkHdrCont J_rot (outVD + ts.length) outLD' (toArgTup (Tup.levels ts outVD))
+      TFlat.group (sig := [rotSig hdr contMasks ts, ts]) (.cons b0 (.cons b1 .nil))
+        (rewriteRotWithFlat allowHdr entryP k inVD inVE
+          (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩) outVD outLD')
+    else
+      let J_rot := Δ_l.length; let outLD' := Δ_l.length + 1
+      let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
+      let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
+      let xs := splitTail hdr contMasks rotParams
+      let b0 := match hdrPeelFlat dir true hdr contMasks rotParams b
+          (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
+        | some (arm, iv', ie') =>
+          rewriteRotWithFlat allowHdr contP arm iv' ie' nLD_arm
+            (mkArmLE (.expand (mkHdrCont J_rot))) outVD_b0 outLD'
+        | none => .hlt
+      TFlat.group (sig := [rotSig hdr contMasks ts]) (.cons b0 .nil)
+        (rewriteRotWithFlat allowHdr entryP k inVD inVE
+          (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩) outVD outLD')).wfCheck
+      Γ' Δ_l = true := by
+  let Γ_b0 := pushTypes (rotSig hdr contMasks ts) Γ'
+  have hpar := hV.2.1 ▸ LevelsWf.of_pushTypes (rotSig hdr contMasks ts) Γ'
+  have hxs := LevelsWf.splitTail hdr contMasks hpar
+  have hVb0 : VEnvWf (pushTypes ts Γ) Γ_b0 (inVD + ts.length)
+      (outVD + (rotSig hdr contMasks ts).length)
+      (insertTupEnv inVD inVE (someVarsToOpt
+        (splitTail hdr contMasks (Tup.levels (rotSig hdr contMasks ts) outVD)))) := by
+    have hVext : VEnvWf Γ Γ_b0 inVD (outVD + (rotSig hdr contMasks ts).length) inVE := by
+      have hlen : Γ_b0.length = outVD + (rotSig hdr contMasks ts).length := by
+        rw [length_pushTypes, hV.2.1]
+      rw [← hlen]
+      exact (hV.2.1 ▸ hV).extend_out
+        (PassFlatKit.LvlExtends.pushTypes_right (rotSig hdr contMasks ts) Γ')
+    exact hVext.push_someVars _ hxs
+  cases isPartialMasks hdr contMasks
+  · rw [ite_eq_right Bool.false_ne_true]
+    let Δ_loop := rotSig hdr contMasks ts :: Δ_l
+    have hLext1 : LExtends Δ_l Δ_loop := PassFlatKit.LvlExtends.cons_right _ Δ_l
+    have hlen1 : Δ_loop.length = Δ_l.length + 1 := rfl
+    have hJr_lt : Δ_l.length < Δ_loop.length := Nat.lt_succ_self _
+    have hJr_get : listGet? Δ_loop (Δ_loop.length - 1 - Δ_l.length) =
+        some (rotSig hdr contMasks ts) := by
+      rw [hlen1, Nat.add_sub_cancel, Nat.sub_self]; rfl
+    have hL_loop : LEnvWf Γ' Δ Δ_loop inLD (Δ_l.length + 1) inLE :=
+      hL_l.ext (PassFlatKit.LvlExtends.refl Γ') hLext1
+    have hL_ex := hL_loop.cons (.expand (mkHdrCont Δ_l.length))
+      (hmk Δ_loop Δ_l.length hLext1 hJr_lt hJr_get)
+    dsimp only [TFlat.wfCheck, TBlocks.wfCheck, pushTypes]
+    simp only [Bool.and_eq_true, Bool.and_true]
+    refine ⟨?_, ih_entry k hV hL_ex hk⟩
+    cases hp : hdrPeelFlat dir true hdr contMasks _ b _ _ with
+    | none => rfl
+    | some res =>
+      rcases res with ⟨arm, iv', ie'⟩
+      obtain ⟨_, harmwf, hVarm⟩ := hdrPeelFlat_wfCheck dir true hdr contMasks _ hp hb hVb0 hpar
+      exact ih_cont allowHdr arm hVarm (hArmL hLext1 _ hL_ex) harmwf
+  · rw [ite_eq_left rfl]
+    let Δ_loop := ts :: rotSig hdr contMasks ts :: Δ_l
+    have hLext2 : LExtends Δ_l Δ_loop :=
+      (PassFlatKit.LvlExtends.cons_right _ Δ_l).trans (PassFlatKit.LvlExtends.cons_right _ _)
+    have hlen2 : Δ_loop.length = Δ_l.length + 2 := rfl
+    have hJr_lt : Δ_l.length < Δ_loop.length := by rw [hlen2]; omega
+    have hJr_get : listGet? Δ_loop (Δ_loop.length - 1 - Δ_l.length) =
+        some (rotSig hdr contMasks ts) := by
+      rw [hlen2, show Δ_l.length + 2 - 1 - Δ_l.length = 1 by omega]; rfl
+    have hJh_lt : Δ_l.length + 1 < Δ_loop.length := by rw [hlen2]; omega
+    have hJh_get : listGet? Δ_loop (Δ_loop.length - 1 - (Δ_l.length + 1)) = some ts := by
+      rw [hlen2, show Δ_l.length + 2 - 1 - (Δ_l.length + 1) = 0 by omega]; rfl
+    have hL_loop : LEnvWf Γ' Δ Δ_loop inLD (Δ_l.length + 2) inLE :=
+      hL_l.ext (PassFlatKit.LvlExtends.refl Γ') hLext2
+    have hL_ek := hL_loop.cons (.expandOrKeep (mkHdrCont Δ_l.length) (Δ_l.length + 1))
+      ⟨⟨hJh_lt, hJh_get⟩, hmk Δ_loop Δ_l.length hLext2 hJr_lt hJr_get⟩
+    have hL_ex := hL_loop.cons (.expand (mkHdrCont Δ_l.length))
+      (hmk Δ_loop Δ_l.length hLext2 hJr_lt hJr_get)
+    dsimp only [TFlat.wfCheck, TBlocks.wfCheck, pushTypes]
+    simp only [Bool.and_eq_true, Bool.and_true]
+    refine ⟨⟨?_, ?_⟩, ih_entry k hV hL_ex hk⟩
+    · cases hp : hdrPeelFlat dir true hdr contMasks _ b _ _ with
+      | none => rfl
+      | some res =>
+        rcases res with ⟨arm, iv', ie'⟩
+        obtain ⟨_, harmwf, hVarm⟩ := hdrPeelFlat_wfCheck dir true hdr contMasks _ hp hb hVb0 hpar
+        exact ih_cont true arm hVarm (hArmL hLext2 _ hL_ek) harmwf
+    · have hlen1 : (pushTypes ts Γ').length = outVD + ts.length := by
+        rw [length_pushTypes, hV.2.1]
+      have hargs1 := (hV.2.1 ▸ LevelsWf.of_pushTypes ts Γ').toArgTup_checkArgs
+      simpa only [hlen1, hlen2] using
+        hmk Δ_loop Δ_l.length hLext2 hJr_lt hJr_get (pushTypes ts Γ') Δ_loop
+          (toArgTup (Tup.levels ts outVD)) (PassFlatKit.LvlExtends.pushTypes_right ts Γ')
+          (PassFlatKit.LvlExtends.refl Δ_loop) hargs1
 
 private theorem groupRotJoin_wfCheck {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
     (contMasks : List (List Bool)) (exitMode : ExitMode) (joinMask : List Bool)
@@ -1158,156 +1262,14 @@ private theorem groupRotJoin_wfCheck {rs : List Ty} (allowHdr dir : Bool) (hdr :
             have hL2 := ((hLj_len ▸ hLj.cons (ts := ts) .dead trivial).cons
               (ts := tsJoin) .dead trivial).push_Vout jSig
             exact ih_join joinBody hV2 hL2 hjb
-          have emitWf {Δ_l : List (List Ty)} (hLextJ : LExtends Δ_j Δ_l)
-              (hL_l : LEnvWf Γ' Δ Δ_l inLD Δ_l.length inLE)
-              (mkHdrCont : Nat → Nat → Nat → Tup (Arg K) ts → TFlat rs)
-              (hmk : ∀ (Δ_loop : List (List Ty)) (J_rot : Nat),
-                LExtends Δ_l Δ_loop → J_rot < Δ_loop.length →
-                listGet? Δ_loop (Δ_loop.length - 1 - J_rot) = some (rotSig hdr contMasks ts) →
-                ∀ Γc Δc args, VExtends Γ' Γc → LExtends Δ_loop Δc →
-                  checkArgs Γc (idxArgs Γc.length args) = true →
-                  (mkHdrCont J_rot Γc.length Δc.length args).wfCheck Γc Δc = true) :
-              (if isPartialMasks hdr contMasks then
-                let J_rot := Δ_l.length; let J_hdr := Δ_l.length + 1; let outLD' := Δ_l.length + 2
-                let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
-                let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
-                let xs := splitTail hdr contMasks rotParams
-                let xsArgs := toArgTup xs
-                let b0 := match hdrPeelFlat dir true hdr contMasks rotParams hdrBody
-                    (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
-                  | some (arm, iv', ie') =>
-                    rewriteRotWithFlat true contP arm iv' ie' (inLD + 2)
-                      ((inLE.insert inLD ⟨ts, .expandOrKeep (mkHdrCont J_rot) J_hdr⟩).insert
-                        (inLD + 1) ⟨tsJoin, .expand fun od ld ja =>
-                          .jump (idxLabel ld outLD)
-                            (idxArgs od
-                              (LoopRotate.tupAppend (tupSelectArgs ts joinMask xsArgs) ja))⟩)
-                      outVD_b0 outLD'
-                  | none => .hlt
-                let b1 := mkHdrCont J_rot (outVD + ts.length) outLD'
-                  (toArgTup (Tup.levels ts outVD))
-                TFlat.group (sig := [rotSig hdr contMasks ts, ts]) (.cons b0 (.cons b1 .nil))
-                  (rewriteRotWithFlat allowHdr entryP k inVD inVE
-                    (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩) outVD outLD')
-              else
-                let J_rot := Δ_l.length; let outLD' := Δ_l.length + 1
-                let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
-                let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
-                let xs := splitTail hdr contMasks rotParams
-                let xsArgs := toArgTup xs
-                let b0 := match hdrPeelFlat dir true hdr contMasks rotParams hdrBody
-                    (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
-                  | some (arm, iv', ie') =>
-                    rewriteRotWithFlat allowHdr contP arm iv' ie' (inLD + 2)
-                      ((inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩).insert
-                        (inLD + 1) ⟨tsJoin, .expand fun od ld ja =>
-                          .jump (idxLabel ld outLD)
-                            (idxArgs od
-                              (LoopRotate.tupAppend (tupSelectArgs ts joinMask xsArgs) ja))⟩)
-                      outVD_b0 outLD'
-                  | none => .hlt
-                TFlat.group (sig := [rotSig hdr contMasks ts]) (.cons b0 .nil)
-                  (rewriteRotWithFlat allowHdr entryP k inVD inVE
-                    (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩)
-                    outVD outLD')).wfCheck
-                Γ' Δ_l = true := by
-            split
-            · let Δ_loop := ts :: rotSig hdr contMasks ts :: Δ_l
-              have hLext2 : LExtends Δ_l Δ_loop :=
-                (PassFlatKit.LvlExtends.cons_right _ Δ_l).trans
-                  (PassFlatKit.LvlExtends.cons_right _ _)
-              have hlen2 : Δ_loop.length = Δ_l.length + 2 := by simp [Δ_loop]
-              have hJr_lt : Δ_l.length < Δ_loop.length := by rw [hlen2]; omega
-              have hJr_get : listGet? Δ_loop (Δ_loop.length - 1 - Δ_l.length) =
-                  some (rotSig hdr contMasks ts) := by
-                rw [hlen2, show Δ_l.length + 2 - 1 - Δ_l.length = 1 by omega]; rfl
-              have hJh_lt : Δ_l.length + 1 < Δ_loop.length := by rw [hlen2]; omega
-              have hJh_get : listGet? Δ_loop (Δ_loop.length - 1 - (Δ_l.length + 1)) = some ts := by
-                rw [hlen2, show Δ_l.length + 2 - 1 - (Δ_l.length + 1) = 0 by omega]; rfl
-              have hL_loop : LEnvWf Γ' Δ Δ_loop inLD (Δ_l.length + 2) inLE := by
-                simpa [hlen2] using hL_l.ext (PassFlatKit.LvlExtends.refl Γ') hLext2
-              have hL_ek := hL_loop.cons (.expandOrKeep (mkHdrCont Δ_l.length) (Δ_l.length + 1))
-                ⟨⟨hlen2 ▸ hJh_lt, hlen2 ▸ hJh_get⟩, hmk Δ_loop Δ_l.length hLext2 hJr_lt hJr_get⟩
-              have hL_ex := hL_loop.cons (.expand (mkHdrCont Δ_l.length))
-                (hmk Δ_loop Δ_l.length hLext2 hJr_lt hJr_get)
-              dsimp only [TFlat.wfCheck, TBlocks.wfCheck, pushTypes]
-              simp only [Bool.and_eq_true, Bool.and_true]
-              refine ⟨⟨?_, ?_⟩, ih_entry k hV hL_ex hwf.2⟩
-              · cases hp : hdrPeelFlat dir true hdr contMasks _ hdrBody _ _ with
-                | none => rfl
-                | some res =>
-                  rcases res with ⟨arm, iv', ie'⟩
-                  let Γ_b0 := pushTypes (rotSig hdr contMasks ts) Γ'
-                  have hpar := hV.2.1 ▸ LevelsWf.of_pushTypes (rotSig hdr contMasks ts) Γ'
-                  have hxs := LevelsWf.splitTail hdr contMasks hpar
-                  have hVext : VEnvWf Γ Γ_b0 inVD
-                      (outVD + (rotSig hdr contMasks ts).length) inVE := by
-                    have hlen : Γ_b0.length = outVD + (rotSig hdr contMasks ts).length := by
-                      rw [length_pushTypes, hV.2.1]
-                    rw [← hlen]
-                    exact (hV.2.1 ▸ hV).extend_out
-                      (PassFlatKit.LvlExtends.pushTypes_right (rotSig hdr contMasks ts) Γ')
-                  have hVb0 := hVext.push_someVars _ hxs
-                  obtain ⟨Γ_out, harmwf, hVarm⟩ :=
-                    hdrPeelFlat_wfCheck dir true hdr contMasks _ hp hb.2 hVb0 hpar
-                  have hLb0 := (hL_ek.push_Vout (rotSig hdr contMasks ts)).cons
-                    (ts := tsJoin)
-                    (.expand fun od ld ja =>
-                      .jump (idxLabel ld outLD)
-                        (idxArgs od (LoopRotate.tupAppend
-                          (tupSelectArgs ts joinMask (toArgTup
-                            (splitTail hdr contMasks (Tup.levels (rotSig hdr contMasks ts) outVD))))
-                          ja)))
-                    (mkJoinWf (hLextJ.trans hLext2) hxs.toArgTup_checkArgs)
-                  exact ih_cont true arm hVarm hLb0 harmwf
-              · have hlen1 : (pushTypes ts Γ').length = outVD + ts.length := by
-                  rw [length_pushTypes, hV.2.1]
-                have hargs1 := (hV.2.1 ▸ LevelsWf.of_pushTypes ts Γ').toArgTup_checkArgs
-                simpa [hlen1, hlen2] using
-                  hmk Δ_loop Δ_l.length hLext2 hJr_lt hJr_get (pushTypes ts Γ') Δ_loop
-                    (toArgTup (Tup.levels ts outVD)) (PassFlatKit.LvlExtends.pushTypes_right ts Γ')
-                    (PassFlatKit.LvlExtends.refl Δ_loop) hargs1
-            · let Δ_loop := rotSig hdr contMasks ts :: Δ_l
-              have hLext1 : LExtends Δ_l Δ_loop := PassFlatKit.LvlExtends.cons_right _ Δ_l
-              have hlen1 : Δ_loop.length = Δ_l.length + 1 := by simp [Δ_loop]
-              have hJr_lt : Δ_l.length < Δ_loop.length := by rw [hlen1]; omega
-              have hJr_get : listGet? Δ_loop (Δ_loop.length - 1 - Δ_l.length) =
-                  some (rotSig hdr contMasks ts) := by
-                rw [hlen1, show Δ_l.length + 1 - 1 - Δ_l.length = 0 by omega]; rfl
-              have hL_loop : LEnvWf Γ' Δ Δ_loop inLD (Δ_l.length + 1) inLE := by
-                simpa [hlen1] using hL_l.ext (PassFlatKit.LvlExtends.refl Γ') hLext1
-              have hL_ex := hL_loop.cons (.expand (mkHdrCont Δ_l.length))
-                (hmk Δ_loop Δ_l.length hLext1 hJr_lt hJr_get)
-              dsimp only [TFlat.wfCheck, TBlocks.wfCheck, pushTypes]
-              simp only [Bool.and_eq_true, Bool.and_true]
-              refine ⟨?_, ih_entry k hV hL_ex hwf.2⟩
-              cases hp : hdrPeelFlat dir true hdr contMasks _ hdrBody _ _ with
-              | none => rfl
-              | some res =>
-                rcases res with ⟨arm, iv', ie'⟩
-                let Γ_b0 := pushTypes (rotSig hdr contMasks ts) Γ'
-                have hpar := hV.2.1 ▸ LevelsWf.of_pushTypes (rotSig hdr contMasks ts) Γ'
-                have hxs := LevelsWf.splitTail hdr contMasks hpar
-                have hVext : VEnvWf Γ Γ_b0 inVD
-                    (outVD + (rotSig hdr contMasks ts).length) inVE := by
-                  have hlen : Γ_b0.length = outVD + (rotSig hdr contMasks ts).length := by
-                    rw [length_pushTypes, hV.2.1]
-                  rw [← hlen]
-                  exact (hV.2.1 ▸ hV).extend_out
-                    (PassFlatKit.LvlExtends.pushTypes_right (rotSig hdr contMasks ts) Γ')
-                have hVb0 := hVext.push_someVars _ hxs
-                obtain ⟨Γ_out, harmwf, hVarm⟩ :=
-                  hdrPeelFlat_wfCheck dir true hdr contMasks _ hp hb.2 hVb0 hpar
-                have hLb0 := (hL_ex.push_Vout (rotSig hdr contMasks ts)).cons
-                  (ts := tsJoin)
-                  (.expand fun od ld ja =>
-                    .jump (idxLabel ld outLD)
-                      (idxArgs od (LoopRotate.tupAppend
-                        (tupSelectArgs ts joinMask (toArgTup
-                          (splitTail hdr contMasks (Tup.levels (rotSig hdr contMasks ts) outVD))))
-                        ja)))
-                  (mkJoinWf (hLextJ.trans hLext1) hxs.toArgTup_checkArgs)
-                exact ih_cont allowHdr arm hVarm hLb0 harmwf
+          let xsArgs := toArgTup
+            (splitTail hdr contMasks (Tup.levels (rotSig hdr contMasks ts) outVD))
+          let mkArmLE (p : RotLFlat rs ts) :=
+            (inLE.insert inLD ⟨ts, p⟩).insert (inLD + 1) ⟨tsJoin, .expand fun od ld ja =>
+              .jump (idxLabel ld outLD)
+                (idxArgs od (LoopRotate.tupAppend (tupSelectArgs ts joinMask xsArgs) ja))⟩
+          have hxs_chk := (LevelsWf.splitTail hdr contMasks
+            (hV.2.1 ▸ LevelsWf.of_pushTypes (rotSig hdr contMasks ts) Γ')).toArgTup_checkArgs
           dsimp only [rewriteRotWithFlat]; rw [hasg]
           dsimp only [TFlat.wfCheck, TBlocks.wfCheck, pushTypes]
           simp only [Bool.and_eq_true, Bool.and_true]
@@ -1315,7 +1277,8 @@ private theorem groupRotJoin_wfCheck {rs : List Ty} (allowHdr dir : Bool) (hdr :
           cases exitMode with
           | inline =>
             rw [← hLj_len]
-            refine emitWf (PassFlatKit.LvlExtends.refl Δ_j) hLj
+            refine emitRotLoop_wfCheck allowHdr dir hdr contMasks contP entryP hdrBody k
+              mkArmLE
               (fun J_rot curVD curLD args =>
                 let inLE_h := (inLE.insert inLD ⟨ts, .dead⟩).insert (inLD + 1)
                   ⟨tsJoin, .expand fun od ld ja =>
@@ -1327,7 +1290,10 @@ private theorem groupRotJoin_wfCheck {rs : List Ty} (allowHdr dir : Bool) (hdr :
                   (fun od rotArgs => .jump (idxLabel curLD J_rot) (idxArgs od rotArgs))
                   (fun ex iv ie od _ =>
                     rewriteRotWithFlat allowHdr exitP ex iv ie (inLD + 2) inLE_h od curLD))
-              fun Δ_loop J_rot hLextL hJr_lt hJr_get Γc Δc args hVext hLext hargs => ?_
+              hV hLj hb.2 hwf.2
+              (fun Δ_loop J_rot hLextL hJr_lt hJr_get Γc Δc args hVext hLext hargs => ?_)
+              (fun hLext _ hL1 => (hL1.push_Vout _).cons _ (mkJoinWf hLext hxs_chk))
+              ih_cont ih_entry
             have hVc := ((hV.2.1 ▸ hV).extend_out hVext).push_someArgs args hargs
             have hLc := ((hLj.ext hVext (hLextL.trans hLext)).cons (ts := ts) .dead trivial).cons
               (ts := tsJoin)
@@ -1346,7 +1312,8 @@ private theorem groupRotJoin_wfCheck {rs : List Ty} (allowHdr dir : Bool) (hdr :
             · exact ih_exit ex hVx (hLc.ext hV2 (PassFlatKit.LvlExtends.refl Δc)) hex
           | wrap xsMask hMasks =>
             let Δ_w := exitSig hdr hMasks xsMask ts :: Δ_j
-            have hLw_len : Δ_w.length = outLD + 1 + 1 := by simp [Δ_w, hLj_len]
+            have hLw_len : Δ_w.length = outLD + 1 + 1 := by
+              simp only [Δ_w, List.length_cons, hLj_len]
             have hLextJw : LExtends Δ_j Δ_w := PassFlatKit.LvlExtends.cons_right _ Δ_j
             have hLw : LEnvWf Γ' Δ Δ_w inLD Δ_w.length inLE :=
               hLj.ext (PassFlatKit.LvlExtends.refl Γ') hLextJw
@@ -1385,7 +1352,8 @@ private theorem groupRotJoin_wfCheck {rs : List Ty} (allowHdr dir : Bool) (hdr :
                   (mkJoinWf hLextJw (checkArgs_optVarsToArgs_tupWiden ts xsMask _ hxt))
                 exact ih_exit arm hVarm hLex harmwf
             · rw [← hLw_len]
-              refine emitWf hLextJw hLw
+              refine emitRotLoop_wfCheck allowHdr dir hdr contMasks contP entryP hdrBody k
+                mkArmLE
                 (fun J_rot curVD curLD args =>
                   let inLE_h := (inLE.insert inLD ⟨ts, .dead⟩).insert (inLD + 1)
                     ⟨tsJoin, .expand fun od ld ja =>
@@ -1398,7 +1366,11 @@ private theorem groupRotJoin_wfCheck {rs : List Ty} (allowHdr dir : Bool) (hdr :
                     (fun od rotArgs => .jump (idxLabel curLD J_rot) (idxArgs od rotArgs))
                     (fun _ _ _ od exArgs =>
                       .jump (idxLabel curLD (outLD + 1)) (idxArgs od exArgs)))
-                fun Δ_loop J_rot hLextL hJr_lt hJr_get Γc Δc args hVext hLext hargs => ?_
+                hV hLw hb.2 hwf.2
+                (fun Δ_loop J_rot hLextL hJr_lt hJr_get Γc Δc args hVext hLext hargs => ?_)
+                (fun hLext _ hL1 =>
+                  (hL1.push_Vout _).cons _ (mkJoinWf (hLextJw.trans hLext) hxs_chk))
+                ih_cont ih_entry
               have hVc := ((hV.2.1 ▸ hV).extend_out hVext).push_someArgs args hargs
               have hLc := ((hLw.ext hVext (hLextL.trans hLext)).cons (ts := ts) .dead trivial).cons
                 (ts := tsJoin)
@@ -1445,16 +1417,12 @@ private theorem rewriteRotWithFlat_wfCheck {rs : List Ty} :
   | allowHdr, .loadP p, tf, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
     cases tf with
     | roAddr _ k | fnAddr _ k =>
-      exact rewriteRotWithFlat_wfCheck allowHdr p k
-        (by simpa [Tup.levels, someVarsToOpt, pushTypes, insertTupEnv] using hV.push_fresh [i64])
-        (by simpa [pushTypes] using hL.push_Vout [i64]) hwf
+      exact rewriteRotWithFlat_wfCheck allowHdr p k (hV.push_fresh [i64]) (hL.push_Vout [i64]) hwf
     | load t _ k =>
       dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
       dsimp only [rewriteRotWithFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
       exact ⟨checkArg_flatOpt_resolve hV hwf.1,
-        rewriteRotWithFlat_wfCheck allowHdr p k
-          (by simpa [Tup.levels, someVarsToOpt, pushTypes, insertTupEnv] using hV.push_fresh [t])
-          (by simpa [pushTypes] using hL.push_Vout [t]) hwf.2⟩
+        rewriteRotWithFlat_wfCheck allowHdr p k (hV.push_fresh [t]) (hL.push_Vout [t]) hwf.2⟩
     | _ => rfl
   | allowHdr, .storeP p, tf, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
     cases tf with
@@ -1489,8 +1457,7 @@ private theorem rewriteRotWithFlat_wfCheck {rs : List Ty} :
       dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
       dsimp only [rewriteRotWithFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
       have hVb : VEnvWf (i64 :: Γ) (i64 :: Γ') (inVD + 1) (outVD + 1)
-          (inVE.insert inVD ⟨i64, some (.var outVD)⟩) := by
-        simpa [Tup.levels, someVarsToOpt, pushTypes, insertTupEnv] using hV.push_fresh [i64]
+          (inVE.insert inVD ⟨i64, some (.var outVD)⟩) := hV.push_fresh [i64]
       have hL0 : LEnvWf (rs := rs) (i64 :: Γ') [] [ts] 0 1 .empty :=
         ⟨rfl, rfl, fun _ _ h0 _ => absurd h0 (Nat.not_lt_zero _)⟩
       have hLb := hL0.cons (.keep 0) ⟨Nat.zero_lt_one, rfl⟩
@@ -1508,7 +1475,7 @@ private theorem rewriteRotWithFlat_wfCheck {rs : List Ty} :
           · dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
             have hargs := checkArgs_flatOpt_resolve hV hwf.2
             cases hget : listGet? Δ j with
-            | none => simp [hget] at hwf
+            | none => rw [hget] at hwf; cases hwf.1
             | some ts' =>
               have hjlt : j < Δ.length := PassFlatKit.listGet?_lt_length hget
               rw [hget] at hwf
@@ -1562,130 +1529,12 @@ private theorem rewriteRotWithFlat_wfCheck {rs : List Ty} :
         | nil =>
           dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
           obtain ⟨hb, _⟩ := wf_cons hwf.1
-          have emitWf {Δ_l : List (List Ty)} (hL_l : LEnvWf Γ' Δ Δ_l inLD Δ_l.length inLE)
-              (mkHdrCont : Nat → Nat → Nat → Tup (Arg K) ts → TFlat rs)
-              (hmk : ∀ (Δ_loop : List (List Ty)) (J_rot : Nat),
-                LExtends Δ_l Δ_loop → J_rot < Δ_loop.length →
-                listGet? Δ_loop (Δ_loop.length - 1 - J_rot) = some (rotSig hdr contMasks ts) →
-                ∀ Γc Δc args, VExtends Γ' Γc → LExtends Δ_loop Δc →
-                  checkArgs Γc (idxArgs Γc.length args) = true →
-                  (mkHdrCont J_rot Γc.length Δc.length args).wfCheck Γc Δc = true) :
-              (if isPartialMasks hdr contMasks then
-                let J_rot := Δ_l.length; let J_hdr := Δ_l.length + 1; let outLD' := Δ_l.length + 2
-                let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
-                let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
-                let xs := splitTail hdr contMasks rotParams
-                let b0 := match hdrPeelFlat dir true hdr contMasks rotParams b
-                    (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
-                  | some (arm, iv', ie') =>
-                    rewriteRotWithFlat true contP arm iv' ie'
-                      (inLD + 1) (inLE.insert inLD ⟨ts, .expandOrKeep (mkHdrCont J_rot) J_hdr⟩)
-                      outVD_b0 outLD'
-                  | none => .hlt
-                let b1 := mkHdrCont J_rot (outVD + ts.length) outLD'
-                  (toArgTup (Tup.levels ts outVD))
-                TFlat.group (sig := [rotSig hdr contMasks ts, ts]) (.cons b0 (.cons b1 .nil))
-                  (rewriteRotWithFlat allowHdr entryP k inVD inVE
-                    (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩) outVD outLD')
-              else
-                let J_rot := Δ_l.length; let outLD' := Δ_l.length + 1
-                let rotParams := Tup.levels (rotSig hdr contMasks ts) outVD
-                let outVD_b0 := outVD + (rotSig hdr contMasks ts).length
-                let xs := splitTail hdr contMasks rotParams
-                let b0 := match hdrPeelFlat dir true hdr contMasks rotParams b
-                    (inVD + ts.length) (insertTupEnv inVD inVE (someVarsToOpt xs)) with
-                  | some (arm, iv', ie') =>
-                    rewriteRotWithFlat allowHdr contP arm iv' ie'
-                      (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩)
-                      outVD_b0 outLD'
-                  | none => .hlt
-                TFlat.group (sig := [rotSig hdr contMasks ts]) (.cons b0 .nil)
-                  (rewriteRotWithFlat allowHdr entryP k inVD inVE
-                    (inLD + 1) (inLE.insert inLD ⟨ts, .expand (mkHdrCont J_rot)⟩)
-                    outVD outLD')).wfCheck
-                Γ' Δ_l = true := by
-            split
-            · let Δ_loop := ts :: rotSig hdr contMasks ts :: Δ_l
-              have hLext2 : LExtends Δ_l Δ_loop :=
-                (PassFlatKit.LvlExtends.cons_right _ Δ_l).trans
-                  (PassFlatKit.LvlExtends.cons_right _ _)
-              have hlen2 : Δ_loop.length = Δ_l.length + 2 := by simp [Δ_loop]
-              have hJr_lt : Δ_l.length < Δ_loop.length := by rw [hlen2]; omega
-              have hJr_get : listGet? Δ_loop (Δ_loop.length - 1 - Δ_l.length) =
-                  some (rotSig hdr contMasks ts) := by
-                rw [hlen2, show Δ_l.length + 2 - 1 - Δ_l.length = 1 by omega]; rfl
-              have hJh_lt : Δ_l.length + 1 < Δ_loop.length := by rw [hlen2]; omega
-              have hJh_get : listGet? Δ_loop (Δ_loop.length - 1 - (Δ_l.length + 1)) = some ts := by
-                rw [hlen2, show Δ_l.length + 2 - 1 - (Δ_l.length + 1) = 0 by omega]; rfl
-              have hL_loop : LEnvWf Γ' Δ Δ_loop inLD (Δ_l.length + 2) inLE := by
-                simpa [hlen2] using hL_l.ext (PassFlatKit.LvlExtends.refl Γ') hLext2
-              have hL_ek := hL_loop.cons (.expandOrKeep (mkHdrCont Δ_l.length) (Δ_l.length + 1))
-                ⟨⟨hlen2 ▸ hJh_lt, hlen2 ▸ hJh_get⟩, hmk Δ_loop Δ_l.length hLext2 hJr_lt hJr_get⟩
-              have hL_ex := hL_loop.cons (.expand (mkHdrCont Δ_l.length))
-                (hmk Δ_loop Δ_l.length hLext2 hJr_lt hJr_get)
-              dsimp only [TFlat.wfCheck, TBlocks.wfCheck, pushTypes]
-              simp only [Bool.and_eq_true, Bool.and_true]
-              refine ⟨⟨?_, ?_⟩, rewriteRotWithFlat_wfCheck allowHdr entryP k hV hL_ex hwf.2⟩
-              · cases hp : hdrPeelFlat dir true hdr contMasks _ b _ _ with
-                | none => rfl
-                | some res =>
-                  rcases res with ⟨arm, iv', ie'⟩
-                  let Γ_b0 := pushTypes (rotSig hdr contMasks ts) Γ'
-                  have hpar := hV.2.1 ▸ LevelsWf.of_pushTypes (rotSig hdr contMasks ts) Γ'
-                  have hVext : VEnvWf Γ Γ_b0 inVD
-                      (outVD + (rotSig hdr contMasks ts).length) inVE := by
-                    have hlen : Γ_b0.length = outVD + (rotSig hdr contMasks ts).length := by
-                      rw [length_pushTypes, hV.2.1]
-                    rw [← hlen]
-                    exact (hV.2.1 ▸ hV).extend_out
-                      (PassFlatKit.LvlExtends.pushTypes_right (rotSig hdr contMasks ts) Γ')
-                  have hVb0 := hVext.push_someVars _ (LevelsWf.splitTail hdr contMasks hpar)
-                  obtain ⟨Γ_out, harmwf, hVarm⟩ :=
-                    hdrPeelFlat_wfCheck dir true hdr contMasks _ hp hb hVb0 hpar
-                  exact rewriteRotWithFlat_wfCheck true contP arm hVarm (hL_ek.push_Vout _) harmwf
-              · have hlen1 : (pushTypes ts Γ').length = outVD + ts.length := by
-                  rw [length_pushTypes, hV.2.1]
-                have hargs1 := (hV.2.1 ▸ LevelsWf.of_pushTypes ts Γ').toArgTup_checkArgs
-                simpa [hlen1, hlen2] using
-                  hmk Δ_loop Δ_l.length hLext2 hJr_lt hJr_get (pushTypes ts Γ') Δ_loop
-                    (toArgTup (Tup.levels ts outVD)) (PassFlatKit.LvlExtends.pushTypes_right ts Γ')
-                    (PassFlatKit.LvlExtends.refl Δ_loop) hargs1
-            · let Δ_loop := rotSig hdr contMasks ts :: Δ_l
-              have hLext1 : LExtends Δ_l Δ_loop := PassFlatKit.LvlExtends.cons_right _ Δ_l
-              have hlen1 : Δ_loop.length = Δ_l.length + 1 := by simp [Δ_loop]
-              have hJr_lt : Δ_l.length < Δ_loop.length := by rw [hlen1]; omega
-              have hJr_get : listGet? Δ_loop (Δ_loop.length - 1 - Δ_l.length) =
-                  some (rotSig hdr contMasks ts) := by
-                rw [hlen1, show Δ_l.length + 1 - 1 - Δ_l.length = 0 by omega]; rfl
-              have hL_loop : LEnvWf Γ' Δ Δ_loop inLD (Δ_l.length + 1) inLE := by
-                simpa [hlen1] using hL_l.ext (PassFlatKit.LvlExtends.refl Γ') hLext1
-              have hL_ex := hL_loop.cons (.expand (mkHdrCont Δ_l.length))
-                (hmk Δ_loop Δ_l.length hLext1 hJr_lt hJr_get)
-              dsimp only [TFlat.wfCheck, TBlocks.wfCheck, pushTypes]
-              simp only [Bool.and_eq_true, Bool.and_true]
-              refine ⟨?_, rewriteRotWithFlat_wfCheck allowHdr entryP k hV hL_ex hwf.2⟩
-              cases hp : hdrPeelFlat dir true hdr contMasks _ b _ _ with
-              | none => rfl
-              | some res =>
-                rcases res with ⟨arm, iv', ie'⟩
-                let Γ_b0 := pushTypes (rotSig hdr contMasks ts) Γ'
-                have hpar := hV.2.1 ▸ LevelsWf.of_pushTypes (rotSig hdr contMasks ts) Γ'
-                have hVext : VEnvWf Γ Γ_b0 inVD
-                    (outVD + (rotSig hdr contMasks ts).length) inVE := by
-                  have hlen : Γ_b0.length = outVD + (rotSig hdr contMasks ts).length := by
-                    rw [length_pushTypes, hV.2.1]
-                  rw [← hlen]
-                  exact (hV.2.1 ▸ hV).extend_out
-                    (PassFlatKit.LvlExtends.pushTypes_right (rotSig hdr contMasks ts) Γ')
-                have hVb0 := hVext.push_someVars _ (LevelsWf.splitTail hdr contMasks hpar)
-                obtain ⟨Γ_out, harmwf, hVarm⟩ :=
-                  hdrPeelFlat_wfCheck dir true hdr contMasks _ hp hb hVb0 hpar
-                exact rewriteRotWithFlat_wfCheck allowHdr contP arm hVarm (hL_ex.push_Vout _) harmwf
           cases exitMode with
           | inline =>
             have hL0 : LEnvWf Γ' Δ Δ' inLD Δ'.length inLE := hL.2.1 ▸ hL
             rw [← hL.2.1]
-            refine emitWf hL0
+            refine emitRotLoop_wfCheck allowHdr dir hdr contMasks contP entryP b k
+              (fun p => inLE.insert inLD ⟨ts, p⟩)
               (fun J_rot curVD curLD args =>
                 hdrEmitFlat (tailC := ts) (tailX := ts) dir args args hdr contMasks [] b
                   (inVD + ts.length) (insertTupEnv inVD inVE (someArgsToOpt args))
@@ -1694,7 +1543,11 @@ private theorem rewriteRotWithFlat_wfCheck {rs : List Ty} :
                   (fun ex iv ie od _ =>
                     rewriteRotWithFlat allowHdr exitP ex iv ie
                       (inLD + 1) (inLE.insert inLD ⟨ts, .dead⟩) od curLD))
-              fun Δ_loop J_rot hLextL hJr_lt hJr_get Γc Δc args hVext hLext hargs => ?_
+              hV hL0 hb hwf.2
+              (fun Δ_loop J_rot hLextL hJr_lt hJr_get Γc Δc args hVext hLext hargs => ?_)
+              (fun _ _ hL1 => hL1.push_Vout _)
+              (fun a => rewriteRotWithFlat_wfCheck a contP)
+              (rewriteRotWithFlat_wfCheck allowHdr entryP)
             have hVc := ((hV.2.1 ▸ hV).extend_out hVext).push_someArgs args hargs
             have hLc := (hL0.ext hVext (hLextL.trans hLext)).cons (ts := ts) .dead trivial
             refine hdrEmitFlat_wfCheck dir args args hdr contMasks [] b hVc hLc hb hargs hargs _ _
@@ -1708,7 +1561,7 @@ private theorem rewriteRotWithFlat_wfCheck {rs : List Ty} :
                 (hLc.ext hV2 (PassFlatKit.LvlExtends.refl Δc)) hex
           | wrap xsMask hMasks =>
             let Δ_w := exitSig hdr hMasks xsMask ts :: Δ'
-            have hLw_len : Δ_w.length = outLD + 1 := by simp [Δ_w, hL.2.1]
+            have hLw_len : Δ_w.length = outLD + 1 := by simp only [Δ_w, List.length_cons, hL.2.1]
             have hL0 : LEnvWf Γ' Δ Δ' inLD Δ'.length inLE := hL.2.1 ▸ hL
             have hLw : LEnvWf Γ' Δ Δ_w inLD Δ_w.length inLE :=
               hL0.ext (PassFlatKit.LvlExtends.refl Γ') (PassFlatKit.LvlExtends.cons_right _ Δ')
@@ -1738,7 +1591,8 @@ private theorem rewriteRotWithFlat_wfCheck {rs : List Ty} :
                 exact rewriteRotWithFlat_wfCheck allowHdr exitP arm hVarm
                   ((hLw_len ▸ hLw.cons (ts := ts) .dead trivial).push_Vout _) harmwf
             · rw [← hLw_len]
-              refine emitWf hLw
+              refine emitRotLoop_wfCheck allowHdr dir hdr contMasks contP entryP b k
+                (fun p => inLE.insert inLD ⟨ts, p⟩)
                 (fun J_rot curVD curLD args =>
                   hdrEmitFlat (tailC := ts) (tailX := filterTys ts xsMask)
                     dir args (tupSelectArgs ts xsMask args) hdr contMasks hMasks b
@@ -1746,7 +1600,11 @@ private theorem rewriteRotWithFlat_wfCheck {rs : List Ty} :
                     (inLD + 1) (inLE.insert inLD ⟨ts, .dead⟩) curVD curLD
                     (fun od rotArgs => .jump (idxLabel curLD J_rot) (idxArgs od rotArgs))
                     (fun _ _ _ od exArgs => .jump (idxLabel curLD outLD) (idxArgs od exArgs)))
-                fun Δ_loop J_rot hLextL hJr_lt hJr_get Γc Δc args hVext hLext hargs => ?_
+                hV hLw hb hwf.2
+                (fun Δ_loop J_rot hLextL hJr_lt hJr_get Γc Δc args hVext hLext hargs => ?_)
+                (fun _ _ hL1 => hL1.push_Vout _)
+                (fun a => rewriteRotWithFlat_wfCheck a contP)
+                (rewriteRotWithFlat_wfCheck allowHdr entryP)
               have hVc := ((hV.2.1 ▸ hV).extend_out hVext).push_someArgs args hargs
               have hLc := (hLw.ext hVext (hLextL.trans hLext)).cons (ts := ts) .dead trivial
               refine hdrEmitFlat_wfCheck dir args (tupSelectArgs ts xsMask args)
@@ -1792,7 +1650,7 @@ where
         rewriteKeepBFlat_wfCheck allowHdr ps bs hV hL hbs⟩
 
 
-theorem rewriteRotWithFlat_wfCheck_top {as rs : List Ty} (plan : RotPlan) (tf : TFlat rs)
+public theorem rewriteRotWithFlat_wfCheck_top {as rs : List Ty} (plan : RotPlan) (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     (rewriteRotWithFlat false plan tf as.length
       (insertTupEnv 0 .empty (someVarsToOpt (Tup.levels as 0))) 0 .empty as.length 0).wfCheck
@@ -1800,16 +1658,19 @@ theorem rewriteRotWithFlat_wfCheck_top {as rs : List Ty} (plan : RotPlan) (tf : 
   rewriteRotWithFlat_wfCheck false plan tf (VEnvWf.init as)
     ⟨rfl, rfl, fun _ _ h0 _ => absurd h0 (Nat.not_lt_zero _)⟩ hwf
 
-theorem loopRotateFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
+public theorem loopRotateFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
     (cfg : RotConfig := defaultRotConfig) (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     (loopRotateFlat as tf cfg).wfCheck (pushTypes as []) [] = true := by
   dsimp only [loopRotateFlat]
-  split
-  · split
-    · exact rewriteRotWithFlat_wfCheck false _ tf (VEnvWf.init as)
+  cases (buildRotPlan (as := as) cfg tf).hasRot with
+  | false => exact hwf
+  | true =>
+    rw [ite_eq_left rfl]
+    cases validateRotPlanFlat (buildRotPlan (as := as) cfg tf) tf as.length with
+    | none => exact hwf
+    | some _ =>
+      exact rewriteRotWithFlat_wfCheck false _ tf (VEnvWf.init as)
         ⟨rfl, rfl, fun _ _ h0 _ => absurd h0 (Nat.not_lt_zero _)⟩ hwf
-    · exact hwf
-  · exact hwf
 
 end RotImpl
 end LeanQbe.T

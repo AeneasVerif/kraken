@@ -855,20 +855,6 @@ private def SeenOk (vsLocal vsOuter : List ((t : Ty) × Val t))
         (sb + ((ivTupVal64 w isTwo ivs addr.ivIdx + so) <<< sh))
         (remVal * 2 ^ sh)
 
-private theorem lookupGuardInterval_mem {addr : AddrSpec} {sh : Nat} :
-    ∀ {seen : List ((AddrSpec × Nat) × (Nat × Nat))} {lo hi : Nat},
-      lookupGuardInterval addr sh seen = some (lo, hi) →
-      ((addr, sh), (lo, hi)) ∈ seen
-  | [], _, _, h => by cases h
-  | (k, v) :: rest, lo, hi, h => by
-    dsimp only [lookupGuardInterval] at h
-    split at h
-    · next hEq =>
-      cases h
-      have hk : k = (addr, sh) := beq_iff_eq.mp hEq
-      subst hk; exact List.mem_cons_self ..
-    · exact List.mem_cons_of_mem _ (lookupGuardInterval_mem h)
-
 private theorem emitGuardIntervalCached_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsLocal vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
     {w : Nat} {isTwo : Bool} {JLoop : Cont (ivSig w isTwo)}
@@ -923,19 +909,6 @@ private theorem emitGuardIntervalCached_wp {Γ : Env} {rs : List Ty} {Q : Post r
     · cases hEq; exact ⟨sb, so, hEv, hlo, hhi, hnw⟩
     · obtain ⟨sb', so', hEv', hR⟩ := hSeen a s lo' hi' hOld
       exact ⟨sb', so', hEv', hext _ _ hR.1, hext _ _ hR.2.1, hR.2.2⟩
-
-private theorem mem_dedupIntervalPairs_subset {xs : List ((Nat × Nat) × (Nat × Nat))}
-    {p : (Nat × Nat) × (Nat × Nat)} (h : p ∈ dedupIntervalPairs xs) : p ∈ xs := by
-  induction xs with
-  | nil => cases h
-  | cons x rest ih =>
-    dsimp only [dedupIntervalPairs] at h
-    split at h
-    · exact List.mem_cons_of_mem _ (ih h)
-    · rw [List.mem_cons] at h ⊢
-      rcases h with rfl | h'
-      · exact Or.inl rfl
-      · exact Or.inr (ih h')
 
 private theorem mkCopyBoundsMulti_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
@@ -1008,7 +981,7 @@ private theorem mkCopyBoundsMulti_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
         ∃ loA hiA loB hiB : BitVec 64,
           vsLocal.reverse[p.1.1]? = some ⟨i64, loA⟩ ∧ vsLocal.reverse[p.1.2]? = some ⟨i64, hiA⟩ ∧
           vsLocal.reverse[p.2.1]? = some ⟨i64, loB⟩ ∧ vsLocal.reverse[p.2.2]? = some ⟨i64, hiB⟩ :=
-      fun p hp => hExAll p (mem_dedupIntervalPairs_subset hp)
+      fun p hp => hExAll p (dedupIntervalPairs_mem hp)
     refine mkPairChecksTup_wp hInit hFall _ vsLocal d hd hEx fun vsEnd dEnd hdEnd hDedup =>
       hPass vsEnd dEnd hdEnd ?_
     have hAll : ∀ p ∈ allPairs, ∀ loA hiA loB hiB : BitVec 64,
@@ -1714,9 +1687,10 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
             hD₁ hD₂ hLe (hP xs m' hx), hE⟩
   | _, _, .callInd fn _ args _, _, _, _, _, _, _, vs, _, _, _, _, _, _, _, _, _, hwp => by
     dsimp only [denote] at hwp
-    cases hfn : denoteArg vs fn <;> simp only [hfn] at hwp
-    · exact False.elim hwp
-    · cases hd : denoteArgs vs args <;> simp only [hd] at hwp <;> exact False.elim hwp
+    cases hfn : denoteArg vs fn
+    · rw [hfn] at hwp; exact False.elim hwp
+    · rw [hfn] at hwp
+      cases hd : denoteArgs vs args <;> rw [hd] at hwp <;> exact False.elim hwp
   | cenv, benv, .stackalloc size align ts body k, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at hwf
@@ -1897,14 +1871,15 @@ public theorem Func.copyWidenWith_spec (cfg : CopyWidenConfig := {}) {as rs : Li
     {Q : Post rs} {X : XPost} (h : Func.spec Γ f xs m Q X) :
     Func.spec Γ (f.copyWidenWith cfg) xs m Q X := by
   dsimp only [Func.copyWidenWith]
-  split
-  · rename_i hcond
+  by_cases hcond : ((reifyFunc f).wfCheck (pushTypes as []) [] &&
+      ZeroPeel.zpSize (reifyFunc f) < cfg.maxFnSize) = true
+  · rw [ite_eq_left hcond]
     rw [Bool.and_eq_true] at hcond
     have hRen := Func.renorm_spec hf h
     exact CopyWiden.copyWidenTF_wp cfg (reifyFunc f) (pushTypes as []) [] hcond.1
       (pushTup xs []) [] [] (CopyWiden.CtxTypes_pushTup xs .nil) .nil .nil
       (PassFlatKit.ContEnvLe.refl []) hRen
-  · exact h
+  · rw [ite_eq_right hcond]; exact h
 
 /-- Closed-function relational well-formedness preservation for `Func.copyWiden`. -/
 public theorem Func.copyWiden_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf)

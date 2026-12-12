@@ -26,6 +26,13 @@ open Std Std.ExtHashMap
 namespace ZeroPeelAffine
 open PassFlatKit (pushTup_singleton)
 
+local macro "peel_w64" w:ident : tactic =>
+  `(tactic|
+    rcases ($w) with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _)
+
 /-! ## Section 1: Syntactic Well-Scopedness (`widenAffine_wf`) & `CallsOk` -/
 
 @[expose] public def SymAffOuterOk (GOuter : List Ty) : SymAff → Prop
@@ -58,8 +65,11 @@ public theorem asAff32_wf {GOuter : List Ty} {is32 : Bool} {s : SymAff}
   cases s with
   | loopI =>
     dsimp only [asAff32] at hm
-    cases is32 <;> simp at hm
-    rcases hm with ⟨_, rfl, _⟩; rfl
+    cases is32
+    · cases hm
+    · injection hm with hm
+      rcases Prod.mk.inj hm with ⟨_, h2⟩
+      rcases Prod.mk.inj h2 with ⟨rfl, _⟩; rfl
   | aff32 _ _ _ =>
     dsimp only [asAff32] at hm; cases hm; exact hs
   | outer32 idx0 =>
@@ -75,16 +85,20 @@ public theorem matchOffLoop_wf {GOuter : List Ty} {is32 : Bool} {s : SymAff}
   cases s with
   | add64 a b =>
     dsimp only [SymAffOuterOk] at hs; dsimp only [matchOffLoop] at hm
-    split at hm
-    · rcases Option.map_eq_some_iff.mp hm with ⟨arg, harg, rfl⟩
+    by_cases ha : isLoopIdx64 is32 a = true
+    · rw [ite_eq_left ha] at hm
+      rcases Option.map_eq_some_iff.mp hm with ⟨arg, harg, rfl⟩
       rw [Option.all_some]; exact symToOuterArg64_wf hs.2 harg
-    · split at hm
-      · rcases Option.map_eq_some_iff.mp hm with ⟨arg, harg, rfl⟩
+    · rw [ite_eq_right ha] at hm
+      by_cases hb : isLoopIdx64 is32 b = true
+      · rw [ite_eq_left hb] at hm
+        rcases Option.map_eq_some_iff.mp hm with ⟨arg, harg, rfl⟩
         rw [Option.all_some]; exact symToOuterArg64_wf hs.1 harg
-      · cases hm
-  | _ =>
+      · rw [ite_eq_right hb] at hm; cases hm
+  | loopI | loopZext64 =>
     dsimp only [matchOffLoop] at hm
-    split at hm <;> cases hm; rfl
+    cases is32 <;> dsimp only [isLoopIdx64] at hm <;> cases hm; rfl
+  | _ => cases hm
 
 public theorem matchAddrU32_wf {GOuter : List Ty} {is32 : Bool} {s : SymAff}
     {res : Arg K i64 × Option (Arg K i64)} (hs : SymAffOuterOk GOuter s)
@@ -120,9 +134,9 @@ public theorem matchAddrU32_wf {GOuter : List Ty} {is32 : Bool} {s : SymAff}
               | succ _ => cases hc
         | _ => cases hc
     change (match chk x y with | some r => some r | none => chk y x) = some res at hm
-    split at hm
-    · cases hm; exact check_wf x y hs.1 hs.2 ‹_›
-    · exact check_wf y x hs.2 hs.1 hm
+    cases hxy : chk x y with
+    | some r => rw [hxy] at hm; cases hm; exact check_wf x y hs.1 hs.2 hxy
+    | none => rw [hxy] at hm; exact check_wf y x hs.2 hs.1 hm
   | _ => dsimp only [matchAddrU32] at hm; cases hm
 
 public theorem argToSymAff_var (is32 : Bool) (env : Array SymAff) {t : Ty} (idx : K t) :
@@ -133,41 +147,47 @@ public theorem argToSymAff_var (is32 : Bool) (env : Array SymAff) {t : Ty} (idx 
       else if t == i64 then .outer64 (idx - (env.size + 1))
       else if t == i32 then .outer32 (idx - (env.size + 1))
       else .other := by
-  dsimp only [argToSymAff]; split <;> try (next h => cases h)
-  next h => cases h; rfl
+  cases t with
+  | bool | float _ | pair _ _ => rfl
+  | bits w => peel_w64 w <;> rfl
 
 public theorem argToSymAff_wf {GOuter GLocal : List Ty} {is32 : Bool} {env : Array SymAff}
     (hwf : SymAffEnvWf GOuter GLocal env) {t : Ty} {a : Arg K t}
     (ha : checkArg (GLocal ++ affIvTy is32 :: GOuter) t a = true) :
     SymAffOuterOk GOuter (argToSymAff is32 env a) := by
   cases a with
-  | imm _ => dsimp only [argToSymAff]; split <;> trivial
+  | imm _ =>
+    cases t with
+    | bool | float _ | pair _ _ => trivial
+    | bits w => peel_w64 w <;> trivial
   | var idx =>
-    rw [argToSymAff_var]; split
-    · next hlt =>
-      dsimp only [K] at hlt idx
+    rw [argToSymAff_var]; dsimp only [K] at idx ha
+    by_cases hlt : idx < env.size
+    · rw [ite_eq_left hlt]
       have hidx : env.size - 1 - idx < env.size := by omega
       rw [getElem!_pos env (env.size - 1 - idx) hidx]
       exact hwf.2 _ (Array.getElem_mem_toList hidx)
-    · next hge =>
-      dsimp only [K] at hge idx; split
-      · split <;> exact trivial
-      · next hne =>
-        have hlen := hwf.1; dsimp only [K] at *; simp only [beq_iff_eq] at hne
+    · rw [ite_eq_right hlt]
+      by_cases heq : (idx == env.size) = true
+      · rw [ite_eq_left heq]
+        cases (is32 && t == i32) || (!is32 && t == i64) <;> exact trivial
+      · rw [ite_eq_right heq]
+        have hlen := hwf.1; simp only [beq_iff_eq] at heq
         have hge' : GLocal.length ≤ idx := by omega
         have hDrop := ZeroPeel.listGet?_append_drop GLocal (affIvTy is32 :: GOuter) idx hge'
         rw [show idx - GLocal.length = (idx - (GLocal.length + 1)) + 1 by omega] at hDrop
-        split
-        · next ht =>
-          rw [beq_iff_eq] at ht; subst ht
-          simp only [checkArg, hDrop, ZeroPeel.listGet?_cons_succ_eq] at ha
+        by_cases ht64 : (t == i64) = true
+        · rw [ite_eq_left ht64]; rw [beq_iff_eq] at ht64; subst ht64
+          dsimp only [checkArg] at ha; rw [hDrop, ZeroPeel.listGet?_cons_succ_eq] at ha
+          dsimp only [SymAffOuterOk, checkArg]
           rw [show idx - (env.size + 1) = idx - (GLocal.length + 1) by omega]; exact ha
-        · split
-          · next ht =>
-            rw [beq_iff_eq] at ht; subst ht
-            simp only [checkArg, hDrop, ZeroPeel.listGet?_cons_succ_eq] at ha
+        · rw [ite_eq_right ht64]
+          by_cases ht32 : (t == i32) = true
+          · rw [ite_eq_left ht32]; rw [beq_iff_eq] at ht32; subst ht32
+            dsimp only [checkArg] at ha; rw [hDrop, ZeroPeel.listGet?_cons_succ_eq] at ha
+            dsimp only [SymAffOuterOk, checkArg]
             rw [show idx - (env.size + 1) = idx - (GLocal.length + 1) by omega]; exact ha
-          · exact trivial
+          · rw [ite_eq_right ht32]; exact trivial
 
 private theorem symAffEnvWf_push {GOuter GLocal : List Ty} {env : Array SymAff}
     (hwf : SymAffEnvWf GOuter GLocal env) (ts : List Ty) (sy : List SymAff)
@@ -209,37 +229,54 @@ private theorem evalSymAff1_wf {GOuter GLocal : List Ty} {is32 : Bool} {env : Ar
   cases code with
   | copy t =>
     dsimp only [evalSymAff1] at h1
-    split at h1
-    · next h =>
-      subst h; dsimp only [checkArgs] at hargs; rw [Bool.and_true] at hargs
+    by_cases ht64 : t = i64
+    · subst ht64; rw [dite_eq_left rfl] at h1
+      dsimp only [checkArgs] at hargs; rw [Bool.and_true] at hargs
       cases h1; exact argToSymAff_wf hwf hargs
-    · split at h1
-      · next h =>
-        subst h; dsimp only [checkArgs] at hargs; rw [Bool.and_true] at hargs
+    · rw [dite_eq_right ht64] at h1
+      by_cases ht32 : t = i32
+      · subst ht32; rw [dite_eq_left rfl] at h1
+        dsimp only [checkArgs] at hargs; rw [Bool.and_true] at hargs
         cases h1; exact argToSymAff_wf hwf hargs
-      · cases h1
+      · rw [dite_eq_right ht32] at h1; cases h1
   | zext m n =>
     dsimp only [evalSymAff1] at h1
-    split at h1 <;> try cases h1
-    split at h1 <;> try cases h1
-    split at h1 <;> try cases h1
-    split at h1 <;> cases h1; exact trivial
+    by_cases hm32 : m = 32
+    · subst hm32; rw [dite_eq_left rfl] at h1
+      by_cases hn64 : (n == 64) = true
+      · rw [ite_eq_left hn64] at h1
+        cases hsa : argToSymAff is32 env args.1 with
+        | loopI => cases is32 <;> rw [hsa] at h1 <;> cases h1; exact trivial
+        | _ => rw [hsa] at h1; cases h1
+      · rw [ite_eq_right hn64] at h1; cases h1
+    · rw [dite_eq_right hm32] at h1; cases h1
   | trunc m n =>
     dsimp only [evalSymAff1] at h1
-    split at h1 <;> try cases h1
-    split at h1 <;> try cases h1
-    split at h1 <;> try cases h1
-    split at h1 <;> cases h1 <;> first | exact trivial | rfl
+    by_cases hm64 : m = 64
+    · subst hm64; rw [dite_eq_left rfl] at h1
+      by_cases hn32 : (n == 32) = true
+      · rw [ite_eq_left hn32] at h1
+        cases is32
+        · have hNot : (!false) = true := rfl
+          rw [ite_eq_left hNot] at h1
+          cases hsa : argToSymAff false env args.1 with
+          | loopI | const64 _ => rw [hsa] at h1; cases h1; first | exact trivial | rfl
+          | add64 sa sb =>
+            rw [hsa] at h1
+            cases sa <;> cases sb <;> cases h1 <;> rfl
+          | _ => rw [hsa] at h1; cases h1
+        · cases h1
+      · rw [ite_eq_right hn32] at h1; cases h1
+    · rw [dite_eq_right hm64] at h1; cases h1
   | add t =>
     dsimp only [evalSymAff1] at h1
-    split at h1
-    · next h =>
-      subst h; dsimp only at h1; rcases args with ⟨a, b, ⟨⟩⟩
+    by_cases ht64 : t = i64
+    · subst ht64; rw [dite_eq_left rfl] at h1; rcases args with ⟨a, b, ⟨⟩⟩
       rw [ZeroPeel.checkArgs_pair_eq, Bool.and_eq_true] at hargs
       cases h1; exact ⟨argToSymAff_wf hwf hargs.1, argToSymAff_wf hwf hargs.2⟩
-    · split at h1
-      · next h =>
-        subst h; dsimp only at h1; rcases args with ⟨a, b, ⟨⟩⟩
+    · rw [dite_eq_right ht64] at h1
+      by_cases ht32 : t = i32
+      · subst ht32; rw [dite_eq_left rfl] at h1; rcases args with ⟨a, b, ⟨⟩⟩
         rw [ZeroPeel.checkArgs_pair_eq, Bool.and_eq_true] at hargs
         have hsa := argToSymAff_wf hwf hargs.1
         have hsb := argToSymAff_wf hwf hargs.2
@@ -257,50 +294,66 @@ private theorem evalSymAff1_wf {GOuter GLocal : List Ty} {is32 : Bool} {env : Ar
               cases v2? with
               | none => cases h1; exact asAff32_wf hsa h2a
               | some _ => cases h1
-      · cases h1
+      · rw [dite_eq_right ht32] at h1; cases h1
   | sub t =>
     dsimp only [evalSymAff1] at h1
-    split at h1 <;> try cases h1
-    next h =>
-    subst h; dsimp only at h1; rcases args with ⟨a, b, ⟨⟩⟩
-    rw [ZeroPeel.checkArgs_pair_eq, Bool.and_eq_true] at hargs
-    have hsa := argToSymAff_wf hwf hargs.1
-    cases h2a : asAff32 is32 (argToSymAff is32 env a) with
-    | none => rw [h2a] at h1; cases h1
-    | some p1 =>
-      rcases p1 with ⟨k1, v1?, c1⟩
-      cases h2b : asAff32 is32 (argToSymAff is32 env b) with
-      | none => rw [h2a, h2b] at h1; cases h1
-      | some p2 =>
-        rcases p2 with ⟨k2, v2?, c2⟩; rw [h2a, h2b] at h1
-        cases v2? with
-        | none => cases h1; exact asAff32_wf hsa h2a
-        | some _ => cases h1
+    by_cases ht32 : t = i32
+    · subst ht32; rw [dite_eq_left rfl] at h1; rcases args with ⟨a, b, ⟨⟩⟩
+      rw [ZeroPeel.checkArgs_pair_eq, Bool.and_eq_true] at hargs
+      have hsa := argToSymAff_wf hwf hargs.1
+      cases h2a : asAff32 is32 (argToSymAff is32 env a) with
+      | none => rw [h2a] at h1; cases h1
+      | some p1 =>
+        rcases p1 with ⟨k1, v1?, c1⟩
+        cases h2b : asAff32 is32 (argToSymAff is32 env b) with
+        | none => rw [h2a, h2b] at h1; cases h1
+        | some p2 =>
+          rcases p2 with ⟨k2, v2?, c2⟩; rw [h2a, h2b] at h1
+          cases v2? with
+          | none => cases h1; exact asAff32_wf hsa h2a
+          | some _ => cases h1
+    · rw [dite_eq_right ht32] at h1; cases h1
   | mul t =>
     dsimp only [evalSymAff1] at h1
-    split at h1
-    · next h =>
-      subst h; dsimp only at h1
-      (split at h1 <;> cases h1) <;> rfl
-    · cases h1
+    by_cases ht32 : t = i32
+    · subst ht32; rw [dite_eq_left rfl] at h1; rcases args with ⟨a, b, ⟨⟩⟩
+      cases h2a : asAff32 is32 (argToSymAff is32 env a) with
+      | none => rw [h2a] at h1; cases h1
+      | some p1 =>
+        rcases p1 with ⟨k1, v1?, c1⟩; rw [h2a] at h1
+        cases v1? with
+        | some _ => cases h1
+        | none =>
+          cases h2b : asAff32 is32 (argToSymAff is32 env b) with
+          | none => rw [h2b] at h1; rcases k1 with ⟨⟨_ | _, _⟩⟩ <;> cases h1
+          | some p2 =>
+            rcases p2 with ⟨k2, v2?, c2⟩; rw [h2b] at h1
+            rcases k1 with ⟨⟨_ | _, _⟩⟩ <;> rcases k2 with ⟨⟨_ | _, _⟩⟩ <;>
+              cases v2? <;> cases h1 <;> rfl
+    · rw [dite_eq_right ht32] at h1; cases h1
   | shl t =>
     dsimp only [evalSymAff1] at h1
-    split at h1
-    · next h =>
-      subst h; dsimp only at h1; rcases args with ⟨a, b, ⟨⟩⟩
+    by_cases ht64 : t = i64
+    · subst ht64; rw [dite_eq_left rfl] at h1; rcases args with ⟨a, b, ⟨⟩⟩
       rw [ZeroPeel.checkArgs_pair_eq, Bool.and_eq_true] at hargs
       cases hsb : argToSymAff is32 env b <;> rw [hsb] at h1 <;> dsimp only at h1 <;> cases h1 <;>
         first | exact trivial | exact argToSymAff_wf hwf hargs.1
-    · split at h1
-      · next h =>
-        subst h; dsimp only at h1
-        split at h1 <;> cases h1; rfl
-      · cases h1
+    · rw [dite_eq_right ht64] at h1
+      by_cases ht32 : t = i32
+      · subst ht32; rw [dite_eq_left rfl] at h1; rcases args with ⟨a, b, ⟨⟩⟩
+        cases h2a : asAff32 is32 (argToSymAff is32 env a) with
+        | none => rw [h2a] at h1; cases h1
+        | some p1 =>
+          rcases p1 with ⟨k1, v1?, c1⟩; rw [h2a] at h1
+          cases v1? with
+          | some _ => cases h1
+          | none =>
+            cases hsb : argToSymAff is32 env b <;> rw [hsb] at h1 <;> cases h1; rfl
+      · rw [dite_eq_right ht32] at h1; cases h1
   | cmp o t _ _ =>
     dsimp only [evalSymAff1] at h1
-    split at h1
-    · next h =>
-      subst h; rcases args with ⟨a, b, ⟨⟩⟩
+    by_cases ht64 : t = i64
+    · subst ht64; rw [dite_eq_left rfl] at h1; rcases args with ⟨a, b, ⟨⟩⟩
       rw [ZeroPeel.checkArgs_pair_eq, Bool.and_eq_true] at hargs
       have hsa := argToSymAff_wf hwf hargs.1; have hsb := argToSymAff_wf hwf hargs.2
       cases is32
@@ -313,21 +366,22 @@ private theorem evalSymAff1_wf {GOuter GLocal : List Ty} {is32 : Bool} {env : Ar
           | (cases argToSymAff false env b <;>
               first | exact trivial | exact symAffOuterOk_cmpU64 _ hsa)
       · cases h1
-    · split at h1 <;> try cases h1
-      next h =>
-      subst h; rcases args with ⟨a, b, ⟨⟩⟩
-      rw [ZeroPeel.checkArgs_pair_eq, Bool.and_eq_true] at hargs
-      have hsa := argToSymAff_wf hwf hargs.1; have hsb := argToSymAff_wf hwf hargs.2
-      cases is32
-      · cases h1
-      · dsimp only at h1; cases h1
-        cases o <;>
-          first
-          | exact trivial
-          | (cases argToSymAff true env a <;>
-              first | exact trivial | exact symAffOuterOk_cmpU32 _ hsb)
-          | (cases argToSymAff true env b <;>
-              first | exact trivial | exact symAffOuterOk_cmpU32 _ hsa)
+    · rw [dite_eq_right ht64] at h1
+      by_cases ht32 : t = i32
+      · subst ht32; rw [dite_eq_left rfl] at h1; rcases args with ⟨a, b, ⟨⟩⟩
+        rw [ZeroPeel.checkArgs_pair_eq, Bool.and_eq_true] at hargs
+        have hsa := argToSymAff_wf hwf hargs.1; have hsb := argToSymAff_wf hwf hargs.2
+        cases is32
+        · cases h1
+        · dsimp only at h1; cases h1
+          cases o <;>
+            first
+            | exact trivial
+            | (cases argToSymAff true env a <;>
+                first | exact trivial | exact symAffOuterOk_cmpU32 _ hsb)
+            | (cases argToSymAff true env b <;>
+                first | exact trivial | exact symAffOuterOk_cmpU32 _ hsa)
+      · rw [dite_eq_right ht32] at h1; cases h1
   | _ => cases h1
 
 public theorem evalSymAff_wf {GOuter GLocal : List Ty} {is32 : Bool} {env : Array SymAff}
@@ -407,9 +461,11 @@ private theorem matchAffineBodyTail_wf {rs : List Ty} {GOuter : List Ty} {D : Li
               intro s hs; cases hs with
               | head => exact ⟨haWf.1, haWf.2, hvWf⟩
               | tail _ h => exact hacc s h
-            split at hm
-            · cases hm; intro s hs; rw [List.mem_reverse] at hs; exact hAll s hs
-            · exact matchAffineBodyTail_wf cont hAll hwf htf.2 hm
+            by_cases hchk : checkJump0Inc1Aff is32 env cont = true
+            · rw [ite_eq_left hchk] at hm; cases hm
+              intro s hs; rw [List.mem_reverse] at hs; exact hAll s hs
+            · rw [ite_eq_right hchk] at hm
+              exact matchAffineBodyTail_wf cont hAll hwf htf.2 hm
       · rw [dite_eq_right ht] at hm; cases hm
   | .roAddr _ _, _, _, _, _, _, _, hm | .fnAddr _ _, _, _, _, _, _, _, hm
   | .load _ _ _, _, _, _, _, _, _, hm | .call _ _ _ _ _, _, _, _, _, _, _, hm
@@ -1413,26 +1469,34 @@ public theorem widenAffine_eq_some {unrollN : Nat} {rs : List Ty} {ts0 : List Ty
   · rw [ite_eq_right hu] at hw
     have huB : 1 ≤ unrollN ∧ unrollN ≤ 64 := by simp at hu; omega
     refine ⟨huB.1, huB.2, ?_⟩
-    split at hw
-    · next initArg =>
-      split at hw
-      · next isLt bnd stores hm =>
-        by_cases hlen : (1 ≤ stores.length && stores.length ≤ 8) = true
-        · rw [ite_eq_left hlen] at hw; cases hw
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hlen
-          exact ⟨true, isLt, initArg, bnd, stores, rfl, rfl, hm, hlen.1, hlen.2, rfl⟩
-        · rw [ite_eq_right hlen] at hw; cases hw
-      · cases hw
-    · next initArg =>
-      split at hw
-      · next isLt bnd stores hm =>
-        by_cases hlen : (1 ≤ stores.length && stores.length ≤ 8) = true
-        · rw [ite_eq_left hlen] at hw; cases hw
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hlen
-          exact ⟨false, isLt, initArg, bnd, stores, rfl, rfl, hm, hlen.1, hlen.2, rfl⟩
-        · rw [ite_eq_right hlen] at hw; cases hw
-      · cases hw
-    · cases hw
+    have hw0 := ZeroPeel.singleJump0_elim hw; clear hw
+    rcases hw0 with ⟨initArg, rfl, rfl, hw⟩ | ⟨initArg, rfl, rfl, hw⟩
+    · cases hm : matchAffineBody true #[] body with
+      | none => rw [hm] at hw; cases hw
+      | some p =>
+        rcases p with ⟨fb, stores⟩; rw [hm] at hw
+        cases fb with
+        | b64 _ _ => cases hw
+        | b32 isLt bnd =>
+          dsimp only at hw
+          by_cases hlen : (1 ≤ stores.length && stores.length ≤ 8) = true
+          · rw [ite_eq_left hlen] at hw; cases hw
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hlen
+            exact ⟨true, isLt, initArg, bnd, stores, rfl, rfl, hm, hlen.1, hlen.2, rfl⟩
+          · rw [ite_eq_right hlen] at hw; cases hw
+    · cases hm : matchAffineBody false #[] body with
+      | none => rw [hm] at hw; cases hw
+      | some p =>
+        rcases p with ⟨fb, stores⟩; rw [hm] at hw
+        cases fb with
+        | b32 _ _ => cases hw
+        | b64 isLt bnd =>
+          dsimp only at hw
+          by_cases hlen : (1 ≤ stores.length && stores.length ≤ 8) = true
+          · rw [ite_eq_left hlen] at hw; cases hw
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hlen
+            exact ⟨false, isLt, initArg, bnd, stores, rfl, rfl, hm, hlen.1, hlen.2, rfl⟩
+          · rw [ite_eq_right hlen] at hw; cases hw
 
 public theorem widenAffine_wf_core {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
     {unrollN : Nat} {ts0 : List Ty} {body k res : TFlat rs}
@@ -1484,8 +1548,7 @@ private theorem callsOk_of_noCallExit {allowed : List SigEntry} {exits : List Sy
   | .ret _, _ => by rw [PassFlatKit.callsOkTF_ret]; trivial
   | .hlt, _ => by rw [PassFlatKit.callsOkTF_hlt]; trivial
   | .call _ _ _ _ _, h | .callTable _ _ _ _ _, h | .callInd _ _ _ _, h | .stackalloc _ _ _ _ _, h
-  | .exit _ _, h | .group _ _, h =>
-    by simp [noCallExit] at h
+  | .exit _ _, h | .group _ _, h => by cases h
 
 private theorem noCallExit_mkAffStoreChain {rs : List Ty} (k : BitVec 32) (ptrLvl : Nat)
     (cont : Nat → Nat → TFlat rs) (hCont : ∀ d c, noCallExit (cont d c) = true) :
@@ -1493,7 +1556,10 @@ private theorem noCallExit_mkAffStoreChain {rs : List Ty} (k : BitVec 32) (ptrLv
   | _, 0, _, _ => hCont _ _
   | r, n + 1, _, _ => by
     dsimp only [mkAffStoreChain]
-    split <;> exact noCallExit_mkAffStoreChain k ptrLvl cont hCont _ n _ _
+    by_cases hr0 : (r == 0) = true
+    · rw [ite_eq_left hr0]; exact noCallExit_mkAffStoreChain k ptrLvl cont hCont _ n _ _
+    · rw [ite_eq_right hr0]; dsimp only [noCallExit]
+      exact noCallExit_mkAffStoreChain k ptrLvl cont hCont _ n _ _
 
 private theorem noCallExit_emitAffineStreams {rs : List Ty} (is32 : Bool) (u stepK i64Lvl : Nat) :
     ∀ rem curIdx d (cont : (dEnd : Nat) → Tup (Arg K) (rem.map fun _ => i64) → TFlat rs),
@@ -1619,9 +1685,12 @@ public theorem widenAffine_callsOk_core {allowed : List SigEntry} {exits : List 
         else mkAffStreamBounds (rs := rs) is32 initArg a b stores d [] fun dJump =>
           mkAffInitAndChecks (rs := rs) is32 initArg a c stores dJump fun dEnd curs =>
             .jump (ts := affWideSig is32 stores) 0 (tArgShift dEnd initArg, curs)) = true := by
-      intro d a b c; split
-      · exact noCallExit_mkAffInitAndChecks _ _ a c _ d _ fun _ _ => rfl
-      · exact noCallExit_mkAffStreamBounds _ _ a b _ d [] _ fun _ =>
+      intro d a b c
+      by_cases hsl : stores.length ≤ 1
+      · rw [ite_eq_left hsl]
+        exact noCallExit_mkAffInitAndChecks _ _ a c _ d _ fun _ _ => rfl
+      · rw [ite_eq_right hsl]
+        exact noCallExit_mkAffStreamBounds _ _ a b _ d [] _ fun _ =>
           noCallExit_mkAffInitAndChecks _ _ a c _ _ _ fun _ _ => rfl
     cases is32 <;> (dsimp only [noCallExit]; simp only [Bool.and_true]; exact hAP _ _ _ _)
 

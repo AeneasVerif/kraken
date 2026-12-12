@@ -619,11 +619,12 @@ private theorem evalAddrSpec_isSome_of_wf {GOuter : List Ty} {vsOuter : List ((t
     ∃ sb so, evalAddrSpec vsOuter a = some (sb, so) := by
   obtain ⟨baseA, hb⟩ := Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtx hwf.1)
   cases hoff : a.off? with
-  | none => exact ⟨baseA.val, 0#64, by simp [evalAddrSpec, hb, hoff]⟩
+  | none =>
+    exact ⟨baseA.val, 0#64, by dsimp only [evalAddrSpec]; rw [hb, hoff]; rfl⟩
   | some o =>
     have hoWf : checkArg GOuter i64 o = true := by have h := hwf.2.1; rw [hoff] at h; exact h
     obtain ⟨oA, ho⟩ := Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtx hoWf)
-    exact ⟨baseA.val, oA.val, by simp [evalAddrSpec, hb, hoff, ho]⟩
+    exact ⟨baseA.val, oA.val, by dsimp only [evalAddrSpec]; rw [hb, hoff]; dsimp only; rw [ho]; rfl⟩
 
 public theorem evalCopyStreams_isSome_of_wf {GOuter : List Ty} {vsOuter : List ((t : Ty) × Val t)}
     {nIV : Nat} (hCtx : CtxTypes GOuter vsOuter) :
@@ -638,7 +639,9 @@ public theorem evalCopyStreams_isSome_of_wf {GOuter : List Ty} {vsOuter : List (
       (fun x hx => hwf x (List.mem_cons_of_mem _ hx))
     exact ⟨{ is64 := s.is64, srcBase := sb, srcOff := so, srcIvIdx := s.src.ivIdx,
              dstBase := db, dstOff := doff, dstIvIdx := s.dst.ivIdx } :: cr,
-      by simp [evalCopyStreams, evalCopyStream, hsrc, hdst, hcr]⟩
+      by
+        dsimp only [evalCopyStreams, evalCopyStream]; rw [hsrc, hdst]
+        dsimp only [Bind.bind, Option.bind]; rw [hcr]⟩
 
 /-- Memory `m1` agrees with `m0` outside all byte ranges `(d, n) ∈ dsts`. -/
 @[expose] public def MemAgreesOutside (dsts : List (BitVec 64 × Nat)) (m0 m1 : Mem 64) : Prop :=
@@ -1153,10 +1156,12 @@ private theorem matchAddr_correct {vsOuter : List ((t : Ty) × Val t)} {is32 isT
               obtain ⟨so, hso, hvin⟩ := matchOffLoop_correct hin hmo
               refine ⟨bA.val, so, ?_, by rw [hvb, hvin]⟩
               cases off? with
-              | none => simp_all [evalAddrSpec]
+              | none =>
+                dsimp only at hso; injection hso with hso; subst hso
+                dsimp only [evalAddrSpec]; rw [hdb]; rfl
               | some o =>
-                dsimp only at hso
-                simp only [evalAddrSpec, hdb, Option.bind_eq_bind, Option.bind_some, hso]
+                dsimp only [evalAddrSpec] at hso ⊢; rw [hdb]
+                dsimp only [Bind.bind, Option.bind]; rw [hso]
             · rw [ite_eq_right hsc] at hc; cases hc
           | _ => cases hc
       change (match check x y with | some r => some r | none => check y x) = some addr at hm
@@ -1265,33 +1270,38 @@ private theorem evalCopyStreams_append_inv {vsOuter : List ((t : Ty) × Val t)}
   | cons s xs ih =>
     rw [List.cons_append] at h; dsimp only [evalCopyStreams] at h
     cases hc : evalCopyStream vsOuter s with
-    | none => simp [hc] at h
+    | none => rw [hc] at h; cases h
     | some cs =>
-      rw [hc] at h; simp only [Option.bind_eq_bind, Option.bind_some] at h
+      rw [hc] at h; dsimp only [Option.bind_eq_bind, Option.bind] at h
       cases hr : evalCopyStreams vsOuter (xs ++ ys) with
-      | none => simp [hr] at h
+      | none => rw [hr] at h; cases h
       | some cr =>
-        rw [hr] at h; simp only [Option.bind_some, Option.some.injEq] at h
+        rw [hr] at h; injection h with h
         obtain ⟨cA, cR, hA, hR, hEq⟩ := ih hr
-        exact ⟨cs :: cA, cR, by simp [evalCopyStreams, hc, hA], hR, by rw [← h, hEq]; rfl⟩
+        exact ⟨cs :: cA, cR,
+          by dsimp only [evalCopyStreams]; rw [hc]; dsimp only [Bind.bind, Option.bind]; rw [hA],
+          hR, by rw [← h, hEq]; rfl⟩
 
 private theorem evalCopyStreams_append_singleton {vsOuter : List ((t : Ty) × Val t)}
     {xs : List CopyStream} {cxs : List ConcCopyStream} {st : CopyStream} {cst : ConcCopyStream}
     (hxs : evalCopyStreams vsOuter xs = some cxs) (hst : evalCopyStream vsOuter st = some cst) :
     evalCopyStreams vsOuter (xs ++ [st]) = some (cxs ++ [cst]) := by
   induction xs generalizing cxs with
-  | nil => cases hxs; simp [evalCopyStreams, hst]
+  | nil =>
+    cases hxs; dsimp only [List.nil_append, evalCopyStreams]; rw [hst]; rfl
   | cons x xs' ih =>
     dsimp only [evalCopyStreams] at hxs
     cases hx : evalCopyStream vsOuter x with
-    | none => simp [hx] at hxs
+    | none => rw [hx] at hxs; cases hxs
     | some cx =>
-      rw [hx] at hxs; simp only [Option.bind_eq_bind, Option.bind_some] at hxs
+      rw [hx] at hxs; dsimp only [Option.bind_eq_bind, Option.bind] at hxs
       cases hr : evalCopyStreams vsOuter xs' with
-      | none => simp [hr] at hxs
+      | none => rw [hr] at hxs; cases hxs
       | some cr =>
-        rw [hr] at hxs; simp only [Option.bind_some, Option.some.injEq] at hxs
-        subst hxs; simp [List.cons_append, evalCopyStreams, hx, ih hr]
+        rw [hr] at hxs; injection hxs with hxs
+        subst hxs
+        dsimp only [List.cons_append, evalCopyStreams]; rw [hx]
+        dsimp only [Bind.bind, Option.bind]; rw [ih hr]
 
 private theorem elemIs64?_eq_some {t : Ty} {is64 : Bool} (h : elemIs64? t = some is64) :
     t = if is64 then i64 else i32 := by
@@ -1520,7 +1530,7 @@ private theorem matchCopyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                     { is64, srcBase := sb, srcOff := so, srcIvIdx := srcAddr.ivIdx,
                       dstBase := db, dstOff := doff, dstIvIdx := dstAddr.ivIdx }
                   have hcstEv : evalCopyStream vsOuter st = some cst := by
-                    simp [evalCopyStream, st, cst, hsrcEv, hdstEv]
+                    dsimp only [evalCopyStream, st, cst]; rw [hsrcEv, hdstEv]; rfl
                   have hcAcc' : evalCopyStreams vsOuter (st :: acc).reverse =
                       some (cAcc ++ [cst]) := by
                     rw [List.reverse_cons]; exact evalCopyStreams_append_singleton hcAcc hcstEv
@@ -1602,20 +1612,19 @@ private theorem matchCopyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                           have hvOk := argToSym_correct henv v hdv; rw [hv] at hvOk
                           obtain ⟨pb, po, hpEv, hpPtr⟩ :=
                             matchAddr_correct (argToSym_correct henv a hda) hma
-                          simp only [List.reverse_singleton, evalCopyStreams,
-                            Option.bind_eq_bind] at hcAcc
+                          rw [List.reverse_singleton] at hcAcc
+                          dsimp only [evalCopyStreams] at hcAcc
                           cases hcs : evalCopyStream vsOuter st with
-                          | none => simp [hcs] at hcAcc
+                          | none => rw [hcs] at hcAcc; cases hcAcc
                           | some cst =>
-                            rw [hcs] at hcAcc
-                            simp only [Option.bind_some, Option.some.injEq] at hcAcc; subst hcAcc
+                            rw [hcs] at hcAcc; injection hcAcc with hcAcc; subst hcAcc
+                            have hcs0 := hcs
                             dsimp only [evalCopyStream] at hcs; rw [hpEv] at hcs
-                            simp only [Option.bind_eq_bind, Option.bind_some] at hcs
+                            dsimp only [Bind.bind, Option.bind] at hcs
                             cases hds : evalAddrSpec vsOuter st.dst with
-                            | none => simp [hds] at hcs
+                            | none => rw [hds] at hcs; cases hcs
                             | some dpair =>
-                              rw [hds] at hcs
-                              simp only [Option.bind_some, Option.some.injEq] at hcs
+                              rw [hds] at hcs; injection hcs with hcs
                               have hCstSrc : cst.srcPtr (ivW is32) isTwo ivs = va.val := by
                                 subst hcs; dsimp only [ConcCopyStream.srcPtr, ConcCopyStream.shift]
                                 rw [hisF]; exact hpPtr.symm
@@ -1632,7 +1641,8 @@ private theorem matchCopyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                                   applyCopyPoisonBytes (ivW is32) isTwo ivs m0 [cst] (some c) m0 :=
                                 by dsimp only [applyCopyPoisonBytes]; rw [hStoreEq, ← hmEq0]
                               exact matchCopyTail_spec hAllDisj henv hcAll
-                                (by simp [evalCopyStreams, evalCopyStream, hpEv, hds, ← hcs])
+                                (by rw [List.reverse_singleton]; dsimp only [evalCopyStreams]
+                                    rw [hcs0]; rfl)
                                 hpre hmEq' (fun h => by cases h) hdom' hokAcc hm hk
                     · simp only [hp, Bool.false_eq_true, ↓reduceIte] at hm; cases hm
                 · simp only [his, Bool.false_eq_true, ↓reduceIte] at hm; cases hm

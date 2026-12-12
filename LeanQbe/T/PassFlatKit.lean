@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.GroupLfpLemmas
 public import LeanQbe.T.Module
+public import LeanQbe.T.OptFlatPlanKit
 public import LeanQbe.T.OptUtilLemmas
 public import LeanQbe.T.PassEnvKit
 public import LeanQbe.T.StepSimp
@@ -83,98 +84,6 @@ theorem opRel_eq {V : Ty → Type} {G : Ctx V V} (hG : DiagCtx G)
 
 end DiagCtx
 
-/-- Pointwise relational lift of a variable predicate `P` to operands `Arg`. -/
-@[expose] def ArgPred {V₁ V₂ : Ty → Type} (P : (t : Ty) → V₁ t → V₂ t → Prop)
-    {t : Ty} : Arg V₁ t → Arg V₂ t → Prop
-  | .var v₁, .var v₂ => P t v₁ v₂
-  | .imm c₁, .imm c₂ => c₁ = c₂
-  | _, _ => False
-
-/-- Tuple-level lift of `ArgPred P`. -/
-@[expose] def ArgsPred {V₁ V₂ : Ty → Type} (P : (t : Ty) → V₁ t → V₂ t → Prop) :
-    {ts : List Ty} → Tup (Arg V₁) ts → Tup (Arg V₂) ts → Prop
-  | [], (), () => True
-  | _ :: _, (a₁, as₁), (a₂, as₂) => ArgPred P a₁ a₂ ∧ ArgsPred P as₁ as₂
-
-theorem ctxPred_argRel_pred {V₁ V₂ : Ty → Type} {P : (t : Ty) → V₁ t → V₂ t → Prop}
-    {G : Ctx V₁ V₂} (hG : CtxPred P G) {t : Ty} {a₁ : Arg V₁ t} {a₂ : Arg V₂ t} :
-    ArgRel G t a₁ a₂ → ArgPred P a₁ a₂
-  | .var hm => CtxPred.mem hG hm
-  | .imm _ => rfl
-
-theorem ctxPred_trel_pred {V₁ V₂ : Ty → Type} {P : (t : Ty) → V₁ t → V₂ t → Prop}
-    {G : Ctx V₁ V₂} (hG : CtxPred P G) :
-    {ts : List Ty} → {as₁ : Tup (Arg V₁) ts} → {as₂ : Tup (Arg V₂) ts} →
-    TRel (ArgRel G) as₁ as₂ → ArgsPred P as₁ as₂
-  | [], (), (), _ => trivial
-  | _ :: _, (_, _), (_, _), .cons ha has => ⟨ctxPred_argRel_pred hG ha, ctxPred_trel_pred hG has⟩
-
-/-- Context invariant ensuring `none`-bound binders never satisfy liveness predicate `D`. -/
-@[expose] def OptDeadCtx (D : {t : Ty} → K t → Prop) {F : Ty → Type}
-    (Gk : Ctx K (fun t => Option (F t))) : Prop :=
-  CtxPred (fun _ k o => o = none → ¬ D k) Gk
-
-namespace OptDeadCtx
-
-theorem nil {D : {t : Ty} → K t → Prop} {F : Ty → Type} :
-    OptDeadCtx D (F := F) [] :=
-  CtxPred.nil _
-
-theorem cons_some {D : {t : Ty} → K t → Prop} {F : Ty → Type}
-    {Gk : Ctx K (fun t => Option (F t))} {t : Ty} {k : K t} {a : F t}
-    (hG : OptDeadCtx D Gk) : OptDeadCtx D (⟨t, (k, some a)⟩ :: Gk) :=
-  CtxPred.cons (fun h => by cases h) hG
-
-theorem cons_none {D : {t : Ty} → K t → Prop} {F : Ty → Type}
-    {Gk : Ctx K (fun t => Option (F t))} {t : Ty} {k : K t}
-    (hk : ¬ D k) (hG : OptDeadCtx D Gk) : OptDeadCtx D (⟨t, (k, none)⟩ :: Gk) :=
-  CtxPred.cons (fun _ => hk) hG
-
-theorem mono {D₁ D₂ : {t : Ty} → K t → Prop} {F : Ty → Type}
-    {Gk : Ctx K (fun t => Option (F t))}
-    (himp : ∀ {t} {k : K t}, D₁ k → D₂ k) (hG : OptDeadCtx D₂ Gk) :
-    OptDeadCtx D₁ Gk :=
-  CtxPred.mono (fun h heq hd => h heq (himp hd)) hG
-
-theorem of_in {D : {t : Ty} → K t → Prop} {F : Ty → Type}
-    {Gk : Ctx K (fun t => Option (F t))} (hG : OptDeadCtx D Gk)
-    {t : Ty} {k : K t} {o : Option (F t)}
-    (hm : ⟨t, (k, o)⟩ ∈ Gk) (hd : D k) : ∃ a, o = some a := by
-  cases o with
-  | none => exact False.elim (CtxPred.mem hG hm rfl hd)
-  | some a => exact ⟨a, rfl⟩
-
-end OptDeadCtx
-
-/-- Context invariant relating `some a` binders to target values `v` via `R`. -/
-@[expose] def SomeValCtx {F V : Ty → Type} (R : (t : Ty) → F t → V t → Prop)
-    (G : Ctx (fun t => Option (F t)) V) : Prop :=
-  CtxPred (fun t o v => ∀ a, o = some a → R t a v) G
-
-namespace SomeValCtx
-
-theorem nil {F V : Ty → Type} {R : (t : Ty) → F t → V t → Prop} :
-    SomeValCtx R ([] : Ctx (fun t => Option (F t)) V) :=
-  CtxPred.nil _
-
-theorem cons_some {F V : Ty → Type} {R : (t : Ty) → F t → V t → Prop}
-    {G : Ctx (fun t => Option (F t)) V} {t : Ty} {a : F t} {v : V t}
-    (hr : R t a v) (hG : SomeValCtx R G) :
-    SomeValCtx R (⟨t, (some a, v)⟩ :: G) :=
-  CtxPred.cons (fun _ h => by cases h; exact hr) hG
-
-theorem cons_none {F V : Ty → Type} {R : (t : Ty) → F t → V t → Prop}
-    {G : Ctx (fun t => Option (F t)) V} {t : Ty} {v : V t}
-    (hG : SomeValCtx R G) : SomeValCtx R (⟨t, (none, v)⟩ :: G) :=
-  CtxPred.cons (fun _ h => by cases h) hG
-
-theorem append {F V : Ty → Type} {R : (t : Ty) → F t → V t → Prop}
-    {G₁ G₂ : Ctx (fun t => Option (F t)) V}
-    (h₁ : SomeValCtx R G₁) (h₂ : SomeValCtx R G₂) : SomeValCtx R (G₁ ++ G₂) :=
-  CtxPred.append h₁ h₂
-
-end SomeValCtx
-
 /-! ## 2. `TFlatSimpKit`: casts, `pushTup`, `RelCtxMatch`, and `wp` equality -/
 
 theorem castTy_self {f : Ty → Type} : (t : Ty) → (v : f t) → castTy t t v = some v
@@ -195,34 +104,34 @@ theorem castTy_some_eq {f : Ty → Type} {t₁ t₂ : Ty} {v₁ : f t₁} {v₂ 
   cases t₁ with
   | bool => cases t₂ with
     | bool => cases h; exact ⟨rfl, rfl⟩
-    | bits _ | float _ | pair _ _ => simp [castTy] at h
+    | bits _ | float _ | pair _ _ => nomatch h
   | bits m => cases t₂ with
     | bits n =>
       dsimp only [castTy] at h
-      split at h
-      · next eq => cases eq; exact ⟨rfl, Option.some.inj h⟩
-      · cases h
-    | bool | float _ | pair _ _ => simp [castTy] at h
+      by_cases heq : m = n
+      · subst heq; rw [dite_eq_left rfl] at h; exact ⟨rfl, Option.some.inj h⟩
+      · rw [dite_eq_right heq] at h; nomatch h
+    | bool | float _ | pair _ _ => nomatch h
   | float f₁ => cases t₂ with
     | float f₂ =>
       dsimp only [castTy] at h
-      split at h
-      · next eq => cases eq; exact ⟨rfl, Option.some.inj h⟩
-      · cases h
-    | bool | bits _ | pair _ _ => simp [castTy] at h
+      by_cases heq : f₁ = f₂
+      · subst heq; rw [dite_eq_left rfl] at h; exact ⟨rfl, Option.some.inj h⟩
+      · rw [dite_eq_right heq] at h; nomatch h
+    | bool | bits _ | pair _ _ => nomatch h
   | pair a₁ b₁ => cases t₂ with
     | pair a₂ b₂ =>
       dsimp only [castTy] at h
       cases h1 : tyDecEq a₁ a₂ with
-      | isFalse _ => simp [h1] at h
+      | isFalse _ => rw [h1] at h; nomatch h
       | isTrue eq1 =>
         cases h2 : tyDecEq b₁ b₂ with
-        | isFalse _ => simp [h1, h2] at h
+        | isFalse _ => rw [h1, h2] at h; nomatch h
         | isTrue eq2 =>
           cases eq1; cases eq2
-          simp [h1, h2] at h
-          exact ⟨rfl, h⟩
-    | bool | bits _ | float _ => simp [castTy] at h
+          rw [h1, h2] at h
+          exact ⟨rfl, Option.some.inj h⟩
+    | bool | bits _ | float _ => nomatch h
 
 theorem castListTy_self {f : List Ty → Type} (ts : List Ty) (v : f ts) :
     castListTy ts ts v = some v := by
@@ -239,7 +148,7 @@ theorem listGet?_append_left {α : Type} :
 
 theorem listGet?_append_right {α : Type} :
     ∀ (xs : List α) {ys : List α} (j : Nat), listGet? (xs ++ ys) (xs.length + j) = listGet? ys j
-  | [], _, _ => by simp
+  | [], _, j => by dsimp only [List.nil_append, List.length_nil]; rw [Nat.zero_add]
   | _ :: xs, _, j => by
     dsimp only [List.cons_append, List.length_cons]
     rw [Nat.succ_add]
@@ -306,7 +215,7 @@ theorem listGet?_pushTypes_right {α : Type} :
       listGet? (pushTypes ts Γ) (idx + ts.length) = listGet? Γ idx
   | [], _, _ => rfl
   | t :: ts, Γ, idx => by
-    simp only [pushTypes, List.length_cons]
+    dsimp only [pushTypes]; simp only [List.length_cons]
     rw [show idx + (ts.length + 1) = (idx + 1) + ts.length by omega]
     exact listGet?_pushTypes_right ts (t :: Γ) (idx + 1)
 
@@ -360,11 +269,13 @@ theorem checkArg_var_iff {Γ : List Ty} {t : Ty} {idx : Nat} :
     checkArg Γ t (.var idx) = true ↔ listGet? Γ idx = some t := by
   dsimp only [checkArg]
   cases h : listGet? Γ idx with
-  | none => simp
+  | none => dsimp only; exact ⟨fun hc => (nomatch hc), fun hg => (nomatch hg)⟩
   | some t' =>
+    dsimp only
     cases hdec : tyDecEq t' t with
-    | isFalse hne => simp [hdec]; exact hne
-    | isTrue heq => subst heq; simp [hdec]
+    | isFalse hne =>
+      exact ⟨fun hc => (nomatch hc), fun hg => absurd (Option.some.inj hg) hne⟩
+    | isTrue heq => subst heq; exact ⟨fun _ => rfl, fun _ => rfl⟩
 
 theorem checkArg_var_of_listGet? {Γ : List Ty} {t : Ty} {idx : Nat}
     (h : listGet? Γ idx = some t) : checkArg Γ t (.var idx) = true :=
@@ -375,11 +286,13 @@ theorem checkJump_eq_true_iff {Δ : List (List Ty)} {ts : List Ty} {j : Nat} :
      | some ts' => match listTyDecEq ts' ts with | isTrue _ => true | isFalse _ => false
      | none => false) = true ↔ listGet? Δ j = some ts := by
   cases h : listGet? Δ j with
-  | none => simp
+  | none => dsimp only; exact ⟨fun hc => (nomatch hc), fun hg => (nomatch hg)⟩
   | some ts' =>
+    dsimp only
     cases hdec : listTyDecEq ts' ts with
-    | isFalse hne => simp [hdec]; exact hne
-    | isTrue heq => subst heq; simp [hdec]
+    | isFalse hne =>
+      exact ⟨fun hc => (nomatch hc), fun hg => absurd (Option.some.inj hg) hne⟩
+    | isTrue heq => subst heq; exact ⟨fun _ => rfl, fun _ => rfl⟩
 
 theorem lookupV_lt {V : Ty → Type} {vs : List ((t : Ty) × V t)} {t : Ty} {idx : Nat}
     {v : V t} (h : lookupV vs t idx = some v) : idx < vs.length := by
@@ -756,7 +669,7 @@ theorem pushTup_eq_append {α : Type} {f : α → Type} :
       pushTup xs acc = pushTup xs [] ++ acc
   | [], (), _ => rfl
   | a :: as, (x, xs), acc => by
-    rw [pushTup, pushTup]
+    dsimp only [pushTup]
     rw [pushTup_eq_append (as := as) xs (⟨a, x⟩ :: acc)]
     rw [pushTup_eq_append (as := as) xs [⟨a, x⟩], List.append_assoc]
     rfl
@@ -770,22 +683,77 @@ theorem pushTup_singleton {α : Type} {f : α → Type} {t : α}
     (x : f t) (acc : List ((u : α) × f u)) :
     pushTup (as := [t]) (x, ()) acc = ⟨t, x⟩ :: acc := rfl
 
+@[scoped grind =]
+theorem pushTup_len_eq {α : Type} {f : α → Type} :
+    {as : List α} → (xs : Tup f as) → (acc : List ((a : α) × f a)) →
+      (pushTup xs acc).length = as.length + acc.length
+  | [], (), acc => (Nat.zero_add acc.length).symm
+  | a :: as, (x, xs), acc => by
+    dsimp only [pushTup]
+    rw [pushTup_len_eq xs (⟨a, x⟩ :: acc), List.length_cons, List.length_cons]
+    omega
+
+theorem pushTup_length {α : Type} {f : α → Type} {as : List α}
+    (xs : Tup f as) (acc : List ((a : α) × f a)) :
+    (pushTup xs acc).length = acc.length + as.length := by
+  rw [pushTup_len_eq, Nat.add_comm]
+
+@[scoped grind =]
+theorem listGet?_cons_zero {α : Type} (x : α) (xs : List α) :
+    listGet? (x :: xs) 0 = some x := rfl
+
+@[scoped grind =]
+theorem listGet?_cons_succ {α : Type} (x : α) (xs : List α) (i : Nat) :
+    listGet? (x :: xs) (i + 1) = listGet? xs i := rfl
+
+attribute [scoped grind =] lookupV_cons_zero
+
+@[scoped grind =]
+theorem lookupV_cons_succ {V : Ty → Type} {u t : Ty} (v : V u) (vs : List ((w : Ty) × V w))
+    (i : Nat) : lookupV (⟨u, v⟩ :: vs) t (i + 1) = lookupV vs t i := rfl
+
+@[scoped grind =]
+theorem lookupL_cons_zero {L : List Ty → Type} {ts : List Ty} (l : L ts)
+    (ls : List ((us : List Ty) × L us)) : lookupL (⟨ts, l⟩ :: ls) ts 0 = some l :=
+  lookupL_of_listGet? rfl
+
+@[scoped grind =]
+theorem lookupL_cons_succ {L : List Ty → Type} {us ts : List Ty} (l : L us)
+    (ls : List ((ws : List Ty) × L ws)) (j : Nat) :
+    lookupL (⟨us, l⟩ :: ls) ts (j + 1) = lookupL ls ts j := rfl
+
+@[scoped grind =]
+theorem denoteArg_imm_eq {V : Ty → Type} (vs : List ((t : Ty) × V t)) {t : Ty} (c : Val t) :
+    denoteArg vs (.imm c) = some (.imm c) := rfl
+
+@[scoped grind =]
+theorem denoteArg_var_zero {V : Ty → Type} {t : Ty} (v : V t) (vs : List ((u : Ty) × V u)) :
+    denoteArg (⟨t, v⟩ :: vs) (.var 0) = some (.var v) :=
+  denoteArg_var_of_listGet? rfl
+
+@[scoped grind =]
+theorem denoteArg_var_succ {V : Ty → Type} {u t : Ty} (v : V u) (vs : List ((w : Ty) × V w))
+    (i : Nat) : denoteArg (⟨u, v⟩ :: vs) (t := t) (.var (i + 1)) = denoteArg vs (.var i) := rfl
+
 theorem pushTypes_eq_append {α : Type} :
     ∀ (as acc : List α), pushTypes as acc = pushTypes as [] ++ acc
   | [], _ => rfl
   | a :: as, acc => by
-    rw [pushTypes, pushTypes, pushTypes_eq_append as (a :: acc), pushTypes_eq_append as [a]]
-    simp
+    dsimp only [pushTypes]
+    rw [pushTypes_eq_append as (a :: acc), pushTypes_eq_append as [a], List.append_assoc]
+    rfl
 
 theorem pushTypes_append {α : Type} (as acc₁ acc₂ : List α) :
     pushTypes as (acc₁ ++ acc₂) = pushTypes as acc₁ ++ acc₂ := by
   rw [pushTypes_eq_append as (acc₁ ++ acc₂), pushTypes_eq_append as acc₁, List.append_assoc]
 
+@[scoped grind =]
 theorem pushTypes_length {α : Type} :
     ∀ (as acc : List α), (pushTypes as acc).length = as.length + acc.length
-  | [], _ => by simp [pushTypes]
-  | _ :: as, acc => by
-    rw [pushTypes, pushTypes_length as (_ :: acc), List.length_cons, List.length_cons]
+  | [], acc => (Nat.zero_add acc.length).symm
+  | a :: as, acc => by
+    dsimp only [pushTypes]
+    rw [pushTypes_length as (a :: acc), List.length_cons, List.length_cons]
     omega
 
 /-- Positional lookup of block `i` in `TBlocks rs sig`. -/
@@ -869,7 +837,7 @@ theorem pushTup {α : Type} {V₁ V₂ : α → Type} :
 
 end RelCtxMatch
 
-theorem denoteArg_idxArg_rel {V₁ V₂ : Ty → Type} {nv : Nat}
+private theorem denoteArg_idxArg_rel {V₁ V₂ : Ty → Type} {nv : Nat}
     {G₁₂ : Ctx V₁ K} {G₁₃ : Ctx V₁ V₂} {vs : List ((t : Ty) × V₂ t)}
     (hG : RelCtxMatch nv G₁₂ G₁₃ vs) {t : Ty} {a₁ : Arg V₁ t} {a₂ : Arg K t}
     (ha : ArgRel G₁₂ t a₁ a₂) :
@@ -879,9 +847,10 @@ theorem denoteArg_idxArg_rel {V₁ V₂ : Ty → Type} {nv : Nat}
   | @var v₁ k hm =>
     obtain ⟨hlt, v₂, hget, h13m⟩ := hG hm
     refine ⟨.var v₂, ?_, .var h13m⟩
-    simp [idxArg, hlt, denoteArg, lookupV, hget, castTy_self]
+    dsimp only [idxArg]; rw [ite_eq_left hlt]
+    exact denoteArg_var_of_listGet? hget
 
-theorem denoteArgs_idxArgs_rel {V₁ V₂ : Ty → Type} {nv : Nat}
+private theorem denoteArgs_idxArgs_rel {V₁ V₂ : Ty → Type} {nv : Nat}
     {G₁₂ : Ctx V₁ K} {G₁₃ : Ctx V₁ V₂} {vs : List ((t : Ty) × V₂ t)}
     (hG : RelCtxMatch nv G₁₂ G₁₃ vs) :
     {ts : List Ty} → {as₁ : Tup (Arg V₁) ts} → {as₂ : Tup (Arg K) ts} →
@@ -891,7 +860,7 @@ theorem denoteArgs_idxArgs_rel {V₁ V₂ : Ty → Type} {nv : Nat}
   | _ :: _, (a₁, as₁), (a₂, as₂), .cons ha has => by
     obtain ⟨a₂', ha', hrel⟩ := denoteArg_idxArg_rel hG ha
     obtain ⟨as₂', has', hrels⟩ := denoteArgs_idxArgs_rel hG has
-    exact ⟨(a₂', as₂'), by simp [idxArgs, denoteArgs, ha', has'], .cons hrel hrels⟩
+    exact ⟨(a₂', as₂'), by dsimp only [idxArgs, denoteArgs]; rw [ha', has'], .cons hrel hrels⟩
 
 theorem denote_wf_src {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
     {G₁₂ : Ctx V₁ K} → {D₁₂ : Ctx L₁ KL} →
@@ -980,8 +949,10 @@ theorem denote_wf_src {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
     intro nv nl G₁₃ D₁₃ vs ls hG hD
     obtain ⟨hlt, l₂, hget, h13m⟩ := hD hj
     obtain ⟨args', hda, hrels⟩ := denoteArgs_idxArgs_rel hG hargs
-    dsimp only [toTFlat, denote, lookupL]
-    simp [hlt, hget, castListTy_self, hda]
+    dsimp only [toTFlat]
+    rw [ite_eq_left hlt]
+    dsimp only [denote]
+    rw [lookupL_of_listGet? hget, hda]
     exact .jump h13m hrels
   | @ret G D vs₁ vs₂ hvs =>
     intro nv nl G₁₃ D₁₃ vs ls hG _
@@ -1073,17 +1044,18 @@ theorem lookupL :
     ∀ {ls₁ ls₂ : List ((ts : List Ty) × Cont ts)} {ts idx} {l₁ : Cont ts},
       ContEnvLe ls₁ ls₂ → LeanQbe.T.lookupL ls₁ ts idx = some l₁ →
       ∃ l₂ : Cont ts, LeanQbe.T.lookupL ls₂ ts idx = some l₂ ∧ ∀ args m, l₁ args m → l₂ args m
-  | [], _, _, _, _, _, hLk => by simp [LeanQbe.T.lookupL, listGet?] at hLk
+  | [], _, _, _, _, _, hLk => nomatch hLk
   | _ :: _, [], _, _, _, hLe, _ => False.elim hLe
   | ⟨ts₁, l₁⟩ :: _, ⟨ts₂, l₂⟩ :: _, ts, 0, l, hLe, hLk => by
     obtain ⟨hEq, hImp, _⟩ := hLe
     subst hEq
     dsimp only [LeanQbe.T.lookupL, listGet?, castListTy] at hLk ⊢
     cases hDec : listTyDecEq ts₁ ts with
-    | isFalse _ => simp [hDec] at hLk
+    | isFalse _ => rw [hDec] at hLk; nomatch hLk
     | isTrue heq =>
       subst heq
-      simp only [hDec, Option.some.injEq] at hLk
+      rw [hDec] at hLk
+      injection hLk with hLk
       subst hLk
       exact ⟨l₂, rfl, hImp⟩
   | ⟨_, _⟩ :: xs₁, ⟨_, _⟩ :: xs₂, _, _ + 1, _, ⟨_, _, hTail⟩, hLk =>
@@ -1229,7 +1201,7 @@ private theorem tup_units_eq {α : Type} :
   | _ :: _, ((), xs) => congrArg ((), ·) (tup_units_eq xs)
 
 mutual
-theorem callsOkTF_denote {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
+private theorem callsOkTF_denote_aux {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
     (tf : TFlat rs) → callsOkTF allowed exits tf →
     ∀ (vs : List ((t : Ty) × (fun _ => Unit) t))
       (ls : List ((ts : List Ty) × (fun _ => Unit) ts)),
@@ -1240,31 +1212,31 @@ theorem callsOkTF_denote {allowed : List SigEntry} {exits : List Sym} {rs : List
     | none => trivial
     | some _ =>
       change (denote (fun _ => Unit) (fun _ => Unit) k (pushTup (Tup.units _) vs) ls).callsOk _ _
-      exact callsOkTF_denote k h _ ls
+      exact callsOkTF_denote_aux k h _ ls
   | .roAddr _ k, h, vs, ls => by
     dsimp only [denote, Expr.callsOk]
-    exact callsOkTF_denote k h (⟨i64, ()⟩ :: vs) ls
+    exact callsOkTF_denote_aux k h (⟨i64, ()⟩ :: vs) ls
   | .fnAddr _ k, h, vs, ls => by
     dsimp only [denote, Expr.callsOk]
-    exact callsOkTF_denote k h (⟨i64, ()⟩ :: vs) ls
-  | .load t a k, h, vs, ls => by
+    exact callsOkTF_denote_aux k h (⟨i64, ()⟩ :: vs) ls
+  | .load _ a k, h, vs, ls => by
     dsimp only [denote]
     cases denoteArg vs a with
     | none => trivial
-    | some _ => exact callsOkTF_denote k h _ ls
+    | some _ => exact callsOkTF_denote_aux k h _ ls
   | .store v a k, h, vs, ls => by
     dsimp only [denote]
     cases denoteArg vs v <;> cases denoteArg vs a <;>
-      first | trivial | exact callsOkTF_denote k h vs ls
-  | .call f bs args k _, h, vs, ls => by
+      first | trivial | exact callsOkTF_denote_aux k h vs ls
+  | .call _ bs args k _, h, vs, ls => by
     dsimp only [denote]
     cases denoteArgs vs args with
     | none => trivial
     | some _ =>
       refine ⟨h.1, ?_⟩
       change (denote (fun _ => Unit) (fun _ => Unit) k (pushTup (Tup.units bs) vs) ls).callsOk _ _
-      exact callsOkTF_denote k h.2 _ ls
-  | .callTable tbl bs idx args k, h, vs, ls => by
+      exact callsOkTF_denote_aux k h.2 _ ls
+  | .callTable _ bs idx args k, h, vs, ls => by
     dsimp only [denote]
     cases denoteArg vs idx <;> cases denoteArgs vs args
     · trivial
@@ -1272,7 +1244,7 @@ theorem callsOkTF_denote {allowed : List SigEntry} {exits : List Sym} {rs : List
     · trivial
     · refine ⟨h.1, ?_⟩
       change (denote (fun _ => Unit) (fun _ => Unit) k (pushTup (Tup.units bs) vs) ls).callsOk _ _
-      exact callsOkTF_denote k h.2 _ ls
+      exact callsOkTF_denote_aux k h.2 _ ls
   | .callInd fn bs args k, h, vs, ls => by
     dsimp only [denote]
     cases denoteArg vs fn <;> cases denoteArgs vs args
@@ -1280,23 +1252,23 @@ theorem callsOkTF_denote {allowed : List SigEntry} {exits : List Sym} {rs : List
     · trivial
     · trivial
     · change (denote (fun _ => Unit) (fun _ => Unit) k (pushTup (Tup.units bs) vs) ls).callsOk _ _
-      exact callsOkTF_denote k h _ ls
+      exact callsOkTF_denote_aux k h _ ls
   | .stackalloc _ _ ts body k, h, vs, ls => by
     dsimp only [denote, Expr.callsOk]
-    exact ⟨callsOkTF_denote body h.1 (⟨i64, ()⟩ :: vs) [⟨ts, ()⟩],
-           callsOkTF_denote k h.2 (pushTup (Tup.units ts) vs) ls⟩
+    exact ⟨callsOkTF_denote_aux body h.1 (⟨i64, ()⟩ :: vs) [⟨ts, ()⟩],
+           callsOkTF_denote_aux k h.2 (pushTup (Tup.units ts) vs) ls⟩
   | .jnz c t e, h, vs, ls => by
     dsimp only [denote]
     cases denoteArg vs c with
     | none => trivial
-    | some _ => exact ⟨callsOkTF_denote t h.1 vs ls, callsOkTF_denote e h.2 vs ls⟩
+    | some _ => exact ⟨callsOkTF_denote_aux t h.1 vs ls, callsOkTF_denote_aux e h.2 vs ls⟩
   | .jump j args, _, vs, ls => by
     dsimp only [denote]
     cases lookupL ls _ j <;> cases denoteArgs vs args <;> trivial
   | .ret xs, _, vs, _ => by
     dsimp only [denote]
     cases denoteArgs vs xs <;> trivial
-  | .exit f args, h, vs, _ => by
+  | .exit _ args, h, vs, _ => by
     dsimp only [denote]
     cases denoteArgs vs args with
     | none => trivial
@@ -1304,10 +1276,10 @@ theorem callsOkTF_denote {allowed : List SigEntry} {exits : List Sym} {rs : List
   | .hlt, _, _, _ => trivial
   | .group (sig := sig) bs k, h, vs, ls => by
     dsimp only [denote, Expr.callsOk]
-    exact ⟨callsOkBs_denote bs h.1 vs (pushTup (Tup.units sig) ls),
-           callsOkTF_denote k h.2 vs (pushTup (Tup.units sig) ls)⟩
+    exact ⟨callsOkBs_denote_aux bs h.1 vs (pushTup (Tup.units sig) ls),
+           callsOkTF_denote_aux k h.2 vs (pushTup (Tup.units sig) ls)⟩
 
-theorem callsOkBs_denote {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
+private theorem callsOkBs_denote_aux {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) → callsOkBs allowed exits bs →
     ∀ (vs : List ((t : Ty) × (fun _ => Unit) t))
       (ls : List ((ts : List Ty) × (fun _ => Unit) ts)),
@@ -1315,70 +1287,78 @@ theorem callsOkBs_denote {allowed : List SigEntry} {exits : List Sym} {rs : List
   | _, .nil, _, _, _ => trivial
   | _, .cons (ts := ts) b bs, h, vs, ls => by
     dsimp only [denoteB, Blocks.callsOk]
-    exact ⟨callsOkTF_denote b h.1 (pushTup (Tup.units ts) vs) ls, callsOkBs_denote bs h.2 vs ls⟩
+    exact ⟨callsOkTF_denote_aux b h.1 (pushTup (Tup.units ts) vs) ls,
+           callsOkBs_denote_aux bs h.2 vs ls⟩
 end
 
+theorem callsOkTF_denote {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+    (tf : TFlat rs) (h : callsOkTF allowed exits tf)
+    (vs : List ((t : Ty) × (fun _ => Unit) t))
+    (ls : List ((ts : List Ty) × (fun _ => Unit) ts)) :
+    (denote (fun _ => Unit) (fun _ => Unit) tf vs ls).callsOk allowed exits :=
+  callsOkTF_denote_aux tf h vs ls
+
 mutual
-theorem callsOkTF_of_denote {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
+private theorem callsOkTF_of_denote {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
     (tf : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
     {vs : List ((t : Ty) × (fun _ => Unit) t)} →
     {ls : List ((ts : List Ty) × (fun _ => Unit) ts)} →
     CtxTypes Γ vs → CtxTypes Δ ls → tf.wfCheck Γ Δ = true →
     (denote (fun _ => Unit) (fun _ => Unit) tf vs ls).callsOk allowed exits →
     callsOkTF allowed exits tf
-  | .let_ op k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+  | .let_ op k, _, _, _, _, hΓ, hΔ, hwf, hc => by
     obtain ⟨_, _, _, hk, hden⟩ := FlatWf.denote_let hΓ hwf
     rw [hden] at hc
     exact callsOkTF_of_denote k (CtxTypes.push (Tup.units _) hΓ) hΔ hk hc
-  | .roAddr _ k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+  | .roAddr _ k, _, _, _, _, hΓ, hΔ, hwf, hc => by
     dsimp only [TFlat.wfCheck] at hwf
     dsimp only [denote, Expr.callsOk] at hc
     exact callsOkTF_of_denote k (CtxTypes.cons hΓ) hΔ hwf hc
-  | .fnAddr _ k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+  | .fnAddr _ k, _, _, _, _, hΓ, hΔ, hwf, hc => by
     dsimp only [TFlat.wfCheck] at hwf
     dsimp only [denote, Expr.callsOk] at hc
     exact callsOkTF_of_denote k (CtxTypes.cons hΓ) hΔ hwf hc
-  | .load t a k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+  | .load _ _ k, _, _, _, _, hΓ, hΔ, hwf, hc => by
     obtain ⟨_, _, _, hk, hden⟩ := FlatWf.denote_load hΓ hwf
     rw [hden] at hc
     exact callsOkTF_of_denote k (CtxTypes.cons hΓ) hΔ hk hc
-  | .store v a k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+  | .store _ _ k, _, _, _, _, hΓ, hΔ, hwf, hc => by
     obtain ⟨_, _, _, _, _, _, hk, hden⟩ := FlatWf.denote_store hΓ hwf
     rw [hden] at hc
     exact callsOkTF_of_denote k hΓ hΔ hk hc
-  | .call f bs args k _, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+  | .call _ bs _ k _, _, _, _, _, hΓ, hΔ, hwf, hc => by
     obtain ⟨_, _, _, hk, hden⟩ := FlatWf.denote_call hΓ hwf
     rw [hden] at hc
     exact ⟨hc.1, callsOkTF_of_denote k (CtxTypes.push (Tup.units bs) hΓ) hΔ hk hc.2⟩
-  | .callTable tbl bs idx args k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+  | .callTable _ bs _ _ k, _, _, _, _, hΓ, hΔ, hwf, hc => by
     obtain ⟨_, _, _, _, _, _, hk, hden⟩ := FlatWf.denote_callTable hΓ hwf
     rw [hden] at hc
     exact ⟨hc.1, callsOkTF_of_denote k (CtxTypes.push (Tup.units bs) hΓ) hΔ hk hc.2⟩
-  | .callInd fn bs args k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+  | .callInd _ bs _ k, _, _, _, _, hΓ, hΔ, hwf, hc => by
     obtain ⟨_, _, _, _, _, _, hk, hden⟩ := FlatWf.denote_callInd hΓ hwf
     rw [hden] at hc
     exact callsOkTF_of_denote k (CtxTypes.push (Tup.units bs) hΓ) hΔ hk hc
-  | .stackalloc _ _ ts body k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+  | .stackalloc _ _ ts body k, _, _, _, _, hΓ, hΔ, hwf, hc => by
     obtain ⟨hb, hk⟩ := FlatWf.stackalloc hwf
     exact ⟨callsOkTF_of_denote body (CtxTypes.cons hΓ) (CtxTypes.cons .nil) hb hc.1,
            callsOkTF_of_denote k (CtxTypes.push (Tup.units ts) hΓ) hΔ hk hc.2⟩
-  | .jnz c t e, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+  | .jnz _ t e, _, _, _, _, hΓ, hΔ, hwf, hc => by
     obtain ⟨_, _, _, ht, he, hden⟩ := FlatWf.denote_jnz hΓ hwf
     rw [hden] at hc
     exact ⟨callsOkTF_of_denote t hΓ hΔ ht hc.1, callsOkTF_of_denote e hΓ hΔ he hc.2⟩
   | .jump _ _, _, _, _, _, _, _, _, _ => trivial
   | .ret _, _, _, _, _, _, _, _, _ => trivial
-  | .exit f args, Γ, _, vs, _, hΓ, _, hwf, hc => by
+  | .exit _ _, _, _, _, _, hΓ, _, hwf, hc => by
     obtain ⟨_, _, _, hden⟩ := FlatWf.denote_exit hΓ hwf
     rw [hden] at hc
     exact hc
   | .hlt, _, _, _, _, _, _, _, _ => trivial
-  | .group (sig := sig) bs k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+  | .group (sig := sig) bs k, _, _, _, _, hΓ, hΔ, hwf, hc => by
     obtain ⟨hbs, hk⟩ := FlatWf.group hwf
     exact ⟨callsOkBs_of_denote bs hΓ (CtxTypes.push (Tup.units sig) hΔ) hbs hc.1,
            callsOkTF_of_denote k hΓ (CtxTypes.push (Tup.units sig) hΔ) hk hc.2⟩
 
-theorem callsOkBs_of_denote {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
+private theorem callsOkBs_of_denote {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) →
     {Γ : List Ty} → {Δ : List (List Ty)} →
     {vs : List ((t : Ty) × (fun _ => Unit) t)} →
@@ -1387,40 +1367,40 @@ theorem callsOkBs_of_denote {allowed : List SigEntry} {exits : List Sym} {rs : L
     (denoteB (fun _ => Unit) (fun _ => Unit) bs vs ls).callsOk allowed exits →
     callsOkBs allowed exits bs
   | _, .nil, _, _, _, _, _, _, _, _ => trivial
-  | _, .cons (ts := ts) b bs, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
-    simp only [TBlocks.wfCheck, Bool.and_eq_true] at hwf
-    exact ⟨callsOkTF_of_denote b (CtxTypes.push (Tup.units ts) hΓ) hΔ hwf.1 hc.1,
-           callsOkBs_of_denote bs hΓ hΔ hwf.2 hc.2⟩
+  | _, .cons (ts := ts) b bs, _, _, _, _, hΓ, hΔ, hwf, hc => by
+    obtain ⟨hb, hbs⟩ := FlatWf.cons hwf
+    exact ⟨callsOkTF_of_denote b (CtxTypes.push (Tup.units ts) hΓ) hΔ hb hc.1,
+           callsOkBs_of_denote bs hΓ hΔ hbs hc.2⟩
 end
 
 mutual
-theorem callsOkTF_toTFlat {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
+private theorem callsOkTF_toTFlat_aux {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
     {G : Ctx (fun _ => Unit) K} → {D : Ctx (fun _ => Unit) KL} →
     {e₁ : Expr (fun _ => Unit) (fun _ => Unit) rs} → {e₂ : Expr K KL rs} →
     Wf G D e₁ e₂ → (nv nl : Nat) →
     callsOkTF allowed exits (toTFlat e₂ nv nl) ↔ e₁.callsOk allowed exits
   | _, _, _, _, .let_ hop hk, nv, nl => by
     cases hop
-    exact callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
+    exact callsOkTF_toTFlat_aux (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
   | _, _, _, _, .roAddr _ hk, nv, nl =>
-    callsOkTF_toTFlat (hk () nv) (nv + 1) nl
+    callsOkTF_toTFlat_aux (hk () nv) (nv + 1) nl
   | _, _, _, _, .fnAddr _ hk, nv, nl =>
-    callsOkTF_toTFlat (hk () nv) (nv + 1) nl
+    callsOkTF_toTFlat_aux (hk () nv) (nv + 1) nl
   | _, _, _, _, .load _ _ hk, nv, nl =>
-    callsOkTF_toTFlat (hk () nv) (nv + 1) nl
+    callsOkTF_toTFlat_aux (hk () nv) (nv + 1) nl
   | _, _, _, _, .store _ _ hk, nv, nl =>
-    callsOkTF_toTFlat hk nv nl
+    callsOkTF_toTFlat_aux hk nv nl
   | _, _, _, _, .call _ _ hk, nv, nl =>
-    and_congr_right fun _ => callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
+    and_congr_right fun _ => callsOkTF_toTFlat_aux (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
   | _, _, _, _, .callTable _ _ _ hk, nv, nl =>
-    and_congr_right fun _ => callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
+    and_congr_right fun _ => callsOkTF_toTFlat_aux (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
   | _, _, _, _, .callInd _ _ hk, nv, nl =>
-    callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
+    callsOkTF_toTFlat_aux (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
   | _, _, _, _, .stackalloc _ _ hbody hk, nv, nl =>
-    and_congr (callsOkTF_toTFlat (hbody () nv () 0) (nv + 1) 1)
-      (callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl)
+    and_congr (callsOkTF_toTFlat_aux (hbody () nv () 0) (nv + 1) 1)
+      (callsOkTF_toTFlat_aux (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl)
   | _, _, _, _, .jnz _ ht he, nv, nl =>
-    and_congr (callsOkTF_toTFlat ht nv nl) (callsOkTF_toTFlat he nv nl)
+    and_congr (callsOkTF_toTFlat_aux ht nv nl) (callsOkTF_toTFlat_aux he nv nl)
   | _, _, _, _, .jump _ _, _, _ => Iff.rfl
   | _, _, _, _, .ret _, _, _ => Iff.rfl
   | _, _, _, _, .exit _ _, _, _ => Iff.rfl
@@ -1428,10 +1408,11 @@ theorem callsOkTF_toTFlat {allowed : List SigEntry} {exits : List Sym} {rs : Lis
   | _, _, _, _, .group (sig := sig) hb hk, nv, nl => by
     dsimp only [toTFlat, callsOkTF, Expr.callsOk]
     exact and_congr
-      (callsOkBs_toTBlocks (hb (Tup.units sig) (Tup.levels sig nl)) nv (nl + sig.length))
-      (callsOkTF_toTFlat (hk (Tup.units sig) (Tup.levels sig nl)) nv (nl + sig.length))
+      (callsOkBs_toTBlocks_aux (hb (Tup.units sig) (Tup.levels sig nl)) nv (nl + sig.length))
+      (callsOkTF_toTFlat_aux (hk (Tup.units sig) (Tup.levels sig nl)) nv (nl + sig.length))
 
-theorem callsOkBs_toTBlocks {allowed : List SigEntry} {exits : List Sym} {rs : List Ty} :
+private theorem callsOkBs_toTBlocks_aux {allowed : List SigEntry} {exits : List Sym}
+    {rs : List Ty} :
     {G : Ctx (fun _ => Unit) K} → {D : Ctx (fun _ => Unit) KL} →
     {sig : List (List Ty)} → {b₁ : Blocks (fun _ => Unit) (fun _ => Unit) rs sig} →
     {b₂ : Blocks K KL rs sig} →
@@ -1441,19 +1422,26 @@ theorem callsOkBs_toTBlocks {allowed : List SigEntry} {exits : List Sym} {rs : L
   | _, _, ts :: _, _, _, .cons hb hbs, nv, nl => by
     dsimp only [toTBlocks, callsOkBs, Blocks.callsOk]
     exact and_congr
-      (callsOkTF_toTFlat (hb (Tup.units ts) (Tup.levels ts nv)) (nv + ts.length) nl)
-      (callsOkBs_toTBlocks hbs nv nl)
+      (callsOkTF_toTFlat_aux (hb (Tup.units ts) (Tup.levels ts nv)) (nv + ts.length) nl)
+      (callsOkBs_toTBlocks_aux hbs nv nl)
 end
 
+theorem callsOkTF_toTFlat {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+    {G : Ctx (fun _ => Unit) K} {D : Ctx (fun _ => Unit) KL}
+    {e₁ : Expr (fun _ => Unit) (fun _ => Unit) rs} {e₂ : Expr K KL rs}
+    (hwf : Wf G D e₁ e₂) (nv nl : Nat) :
+    callsOkTF allowed exits (toTFlat e₂ nv nl) ↔ e₁.callsOk allowed exits :=
+  callsOkTF_toTFlat_aux hwf nv nl
+
 /-- Context agreement between level witnesses `K` and flat type list `Γ`. -/
-@[expose] def LvlsWf {α : Type} {V : α → Type} (Γ : List α)
+private def LvlsWf {α : Type} {V : α → Type} (Γ : List α)
     (G : Ctx V (fun _ => Nat)) : Prop :=
   ∀ {a} {v : V a} {k : Nat}, ⟨a, (v, k)⟩ ∈ G →
     k < Γ.length ∧ listGet? Γ (Γ.length - 1 - k) = some a
 
 namespace LvlsWf
 
-theorem cons {α : Type} {V : α → Type} {Γ : List α} {G : Ctx V (fun _ => Nat)}
+private theorem cons {α : Type} {V : α → Type} {Γ : List α} {G : Ctx V (fun _ => Nat)}
     {a : α} {v : V a} (hG : LvlsWf Γ G) :
     LvlsWf (a :: Γ) (⟨a, (v, Γ.length)⟩ :: G) := by
   intro a' v' k hm
@@ -1468,11 +1456,11 @@ theorem cons {α : Type} {V : α → Type} {Γ : List α} {G : Ctx V (fun _ => N
     rw [heq]
     exact hget
 
-theorem weaken {α : Type} {V : α → Type} {Γ : List α} {G₁ G₂ : Ctx V (fun _ => Nat)}
+private theorem weaken {α : Type} {V : α → Type} {Γ : List α} {G₁ G₂ : Ctx V (fun _ => Nat)}
     (hsub : ∀ p ∈ G₂, p ∈ G₁) (h : LvlsWf Γ G₁) : LvlsWf Γ G₂ :=
   fun hm => h (hsub _ hm)
 
-theorem pushTup {α : Type} {V : α → Type} :
+private theorem pushTup {α : Type} {V : α → Type} :
     {ts : List α} → (xs : Tup V ts) → {Γ : List α} → {G : Ctx V (fun _ => Nat)} →
     LvlsWf Γ G →
     LvlsWf (pushTypes ts Γ) (Tup.zip xs (Tup.levels ts Γ.length) ++ G)
@@ -1501,10 +1489,8 @@ private theorem checkArg_idxArg_of_lvlsWf {V : Ty → Type} {Γ : List Ty}
   | imm _ => rfl
   | var hm =>
     obtain ⟨hlt, hget⟩ := hG hm
-    simp only [idxArg, hlt, ↓reduceIte, checkArg, hget]
-    cases h : tyDecEq t t with
-    | isTrue _ => rfl
-    | isFalse hne => exact absurd rfl hne
+    dsimp only [idxArg]; rw [ite_eq_left hlt]
+    exact checkArg_var_of_listGet? hget
 
 private theorem checkArgs_idxArgs_of_lvlsWf {V : Ty → Type} {Γ : List Ty}
     {G : Ctx V K} (hG : LvlsWf Γ G) :
@@ -1512,95 +1498,94 @@ private theorem checkArgs_idxArgs_of_lvlsWf {V : Ty → Type} {Γ : List Ty}
     TRel (ArgRel G) as₁ as₂ → checkArgs Γ (idxArgs Γ.length as₂) = true
   | [], (), (), _ => rfl
   | _ :: _, (_, _), (_, _), .cons ha has => by
-    simp [idxArgs, checkArgs, checkArg_idxArg_of_lvlsWf hG ha,
-      checkArgs_idxArgs_of_lvlsWf hG has]
+    dsimp only [idxArgs, checkArgs]
+    rw [checkArg_idxArg_of_lvlsWf hG ha, checkArgs_idxArgs_of_lvlsWf hG has]
+    rfl
 
 mutual
-theorem toTFlat_wfCheck_of_wf {rs : List Ty} :
+private theorem toTFlat_wfCheck_of_wf {rs : List Ty} :
     {G : Ctx (fun _ => Unit) K} → {D : Ctx (fun _ => Unit) KL} →
     {e₁ : Expr (fun _ => Unit) (fun _ => Unit) rs} → {e₂ : Expr K KL rs} →
     Wf G D e₁ e₂ → {Γ : List Ty} → {Δ : List (List Ty)} →
       LvlsWf Γ G → LvlsWf Δ D →
       (toTFlat e₂ Γ.length Δ.length).wfCheck Γ Δ = true
-  | _, _, _, _, .let_ hop hk, Γ, Δ, hG, hD => by
+  | _, _, _, _, .let_ hop hk, Γ, _, hG, hD => by
     cases hop with
     | mk _ hargs =>
-      simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
+      dsimp only [toTFlat, TFlat.wfCheck]; rw [Bool.and_eq_true]
       refine ⟨checkArgs_idxArgs_of_lvlsWf hG hargs, ?_⟩
-      simpa [pushTypes_length, Nat.add_comm] using
+      simpa only [pushTypes_length, Nat.add_comm] using
         toTFlat_wfCheck_of_wf (hk (Tup.units _) (Tup.levels _ Γ.length))
           (LvlsWf.pushTup (Tup.units _) hG) hD
-  | _, _, _, _, .roAddr _ hk, Γ, Δ, hG, hD => by
+  | _, _, _, _, .roAddr _ hk, Γ, _, hG, hD => by
     dsimp only [toTFlat, TFlat.wfCheck]
     exact toTFlat_wfCheck_of_wf (hk () Γ.length) (LvlsWf.cons hG) hD
-  | _, _, _, _, .fnAddr _ hk, Γ, Δ, hG, hD => by
+  | _, _, _, _, .fnAddr _ hk, Γ, _, hG, hD => by
     dsimp only [toTFlat, TFlat.wfCheck]
     exact toTFlat_wfCheck_of_wf (hk () Γ.length) (LvlsWf.cons hG) hD
-  | _, _, _, _, .load _ ha hk, Γ, Δ, hG, hD => by
-    simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
+  | _, _, _, _, .load _ ha hk, Γ, _, hG, hD => by
+    dsimp only [toTFlat, TFlat.wfCheck]; rw [Bool.and_eq_true]
     exact ⟨checkArg_idxArg_of_lvlsWf hG ha,
       toTFlat_wfCheck_of_wf (hk () Γ.length) (LvlsWf.cons hG) hD⟩
-  | _, _, _, _, .store hv ha hk, Γ, Δ, hG, hD => by
-    simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
+  | _, _, _, _, .store hv ha hk, _, _, hG, hD => by
+    dsimp only [toTFlat, TFlat.wfCheck]; rw [Bool.and_eq_true, Bool.and_eq_true]
     exact ⟨⟨checkArg_idxArg_of_lvlsWf hG hv, checkArg_idxArg_of_lvlsWf hG ha⟩,
       toTFlat_wfCheck_of_wf hk hG hD⟩
-  | _, _, _, _, .call _ hargs hk, Γ, Δ, hG, hD => by
-    simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
+  | _, _, _, _, .call _ hargs hk, Γ, _, hG, hD => by
+    dsimp only [toTFlat, TFlat.wfCheck]; rw [Bool.and_eq_true]
     refine ⟨checkArgs_idxArgs_of_lvlsWf hG hargs, ?_⟩
-    simpa [pushTypes_length, Nat.add_comm] using
+    simpa only [pushTypes_length, Nat.add_comm] using
       toTFlat_wfCheck_of_wf (hk (Tup.units _) (Tup.levels _ Γ.length))
         (LvlsWf.pushTup (Tup.units _) hG) hD
-  | _, _, _, _, .callTable _ hidx hargs hk, Γ, Δ, hG, hD => by
-    simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
+  | _, _, _, _, .callTable _ hidx hargs hk, Γ, _, hG, hD => by
+    dsimp only [toTFlat, TFlat.wfCheck]; rw [Bool.and_eq_true, Bool.and_eq_true]
     refine ⟨⟨checkArg_idxArg_of_lvlsWf hG hidx, checkArgs_idxArgs_of_lvlsWf hG hargs⟩, ?_⟩
-    simpa [pushTypes_length, Nat.add_comm] using
+    simpa only [pushTypes_length, Nat.add_comm] using
       toTFlat_wfCheck_of_wf (hk (Tup.units _) (Tup.levels _ Γ.length))
         (LvlsWf.pushTup (Tup.units _) hG) hD
-  | _, _, _, _, .callInd hfn hargs hk, Γ, Δ, hG, hD => by
-    simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
+  | _, _, _, _, .callInd hfn hargs hk, Γ, _, hG, hD => by
+    dsimp only [toTFlat, TFlat.wfCheck]; rw [Bool.and_eq_true, Bool.and_eq_true]
     refine ⟨⟨checkArg_idxArg_of_lvlsWf hG hfn, checkArgs_idxArgs_of_lvlsWf hG hargs⟩, ?_⟩
-    simpa [pushTypes_length, Nat.add_comm] using
+    simpa only [pushTypes_length, Nat.add_comm] using
       toTFlat_wfCheck_of_wf (hk (Tup.units _) (Tup.levels _ Γ.length))
         (LvlsWf.pushTup (Tup.units _) hG) hD
-  | _, _, _, _, .stackalloc _ _ (ts := ts) hbody hk, Γ, Δ, hG, hD => by
-    simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
+  | _, _, _, _, .stackalloc _ _ (ts := ts) hbody hk, Γ, _, hG, hD => by
+    dsimp only [toTFlat, TFlat.wfCheck]; rw [Bool.and_eq_true]
     have hD0 : LvlsWf ([] : List (List Ty)) ([] : Ctx (fun _ => Unit) KL) := fun h => nomatch h
     have hD1 : LvlsWf [ts] [⟨ts, ((), 0)⟩] := LvlsWf.cons hD0
     refine ⟨?_, ?_⟩
-    · simpa [List.length_cons, List.length_nil] using
+    · simpa only [List.length_cons, List.length_nil] using
         toTFlat_wfCheck_of_wf (hbody () Γ.length () 0) (LvlsWf.cons hG) hD1
-    · simpa [pushTypes_length, Nat.add_comm] using
+    · simpa only [pushTypes_length, Nat.add_comm] using
         toTFlat_wfCheck_of_wf (hk (Tup.units _) (Tup.levels _ Γ.length))
           (LvlsWf.pushTup (Tup.units _) hG) hD
-  | _, _, _, _, .jnz hc ht he, Γ, Δ, hG, hD => by
-    simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
+  | _, _, _, _, .jnz hc ht he, _, _, hG, hD => by
+    dsimp only [toTFlat, TFlat.wfCheck]; rw [Bool.and_eq_true, Bool.and_eq_true]
     exact ⟨⟨checkArg_idxArg_of_lvlsWf hG hc, toTFlat_wfCheck_of_wf ht hG hD⟩,
       toTFlat_wfCheck_of_wf he hG hD⟩
-  | _, _, _, _, .jump hj hargs, Γ, Δ, hG, hD => by
+  | _, _, _, _, .jump hj hargs, _, _, hG, hD => by
     obtain ⟨hlt, hget⟩ := hD hj
-    simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
+    dsimp only [toTFlat]; rw [ite_eq_left hlt]
+    dsimp only [TFlat.wfCheck]; rw [Bool.and_eq_true]
     refine ⟨?_, checkArgs_idxArgs_of_lvlsWf hG hargs⟩
-    simp only [hlt, ↓reduceIte, hget]
-    cases h : listTyDecEq _ _ with
-    | isTrue _ => rfl
-    | isFalse hne => exact absurd rfl hne
-  | _, _, _, _, .ret hvs, Γ, _, hG, _ =>
+    rw [hget]; dsimp only; rw [listTyDecEq_self]
+  | _, _, _, _, .ret hvs, _, _, hG, _ =>
     checkArgs_idxArgs_of_lvlsWf hG hvs
-  | _, _, _, _, .exit _ hargs, Γ, _, hG, _ =>
+  | _, _, _, _, .exit _ hargs, _, _, hG, _ =>
     checkArgs_idxArgs_of_lvlsWf hG hargs
   | _, _, _, _, .hlt, _, _, _, _ => rfl
-  | _, D, _, _, .group (sig := sig) hb hk, Γ, Δ, hG, hD => by
-    simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
+  | _, D, _, _, .group (sig := sig) hb hk, _, Δ, hG, hD => by
+    dsimp only [toTFlat, TFlat.wfCheck]; rw [Bool.and_eq_true]
     have hD' : LvlsWf (pushTypes sig Δ)
         (Tup.zip (Tup.units sig) (Tup.levels sig Δ.length) ++ D) :=
       LvlsWf.pushTup (Tup.units sig) hD
     refine ⟨?_, ?_⟩
-    · simpa [pushTypes_length, Nat.add_comm] using
+    · simpa only [pushTypes_length, Nat.add_comm] using
         toTBlocks_wfCheck_of_wfB (hb (Tup.units sig) (Tup.levels sig Δ.length)) hG hD'
-    · simpa [pushTypes_length, Nat.add_comm] using
+    · simpa only [pushTypes_length, Nat.add_comm] using
         toTFlat_wfCheck_of_wf (hk (Tup.units sig) (Tup.levels sig Δ.length)) hG hD'
 
-theorem toTBlocks_wfCheck_of_wfB {rs : List Ty} :
+private theorem toTBlocks_wfCheck_of_wfB {rs : List Ty} :
     {G : Ctx (fun _ => Unit) K} → {D : Ctx (fun _ => Unit) KL} →
     {sig : List (List Ty)} → {b₁ : Blocks (fun _ => Unit) (fun _ => Unit) rs sig} →
     {b₂ : Blocks K KL rs sig} →
@@ -1608,10 +1593,10 @@ theorem toTBlocks_wfCheck_of_wfB {rs : List Ty} :
       LvlsWf Γ G → LvlsWf Δ D →
       (toTBlocks b₂ Γ.length Δ.length).wfCheck Γ Δ = true
   | _, _, _, _, _, .nil, _, _, _, _ => rfl
-  | _, _, ts :: _, _, _, .cons hb hbs, Γ, Δ, hG, hD => by
-    simp only [toTBlocks, TBlocks.wfCheck, Bool.and_eq_true]
+  | _, _, ts :: _, _, _, .cons hb hbs, Γ, _, hG, hD => by
+    dsimp only [toTBlocks, TBlocks.wfCheck]; rw [Bool.and_eq_true]
     refine ⟨?_, toTBlocks_wfCheck_of_wfB hbs hG hD⟩
-    simpa [pushTypes_length, Nat.add_comm] using
+    simpa only [pushTypes_length, Nat.add_comm] using
       toTFlat_wfCheck_of_wf (hb (Tup.units ts) (Tup.levels ts Γ.length))
         (LvlsWf.pushTup (Tup.units ts) hG) hD
 end
@@ -1624,11 +1609,12 @@ theorem reifyFunc_wfCheck {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
         (Tup.zip (Tup.units as) (Tup.levels as ([] : List Ty).length) ++ []) :=
       LvlsWf.pushTup (Tup.units as) h0
     intro a v k hm
-    exact h1 (by simpa using hm)
+    exact h1 (by simpa only [List.length_nil, List.append_nil] using hm)
   have hD0 : LvlsWf (α := List Ty) (V := fun _ => Unit) [] [] := fun {_ _ _} hm => nomatch hm
   have h := toTFlat_wfCheck_of_wf (hf (fun _ => Unit) K (fun _ => Unit) KL (Tup.units as)
     (Tup.levels as 0)) hG hD0
-  simpa [reifyFunc, pushTypes_length] using h
+  dsimp only [reifyFunc]
+  rwa [pushTypes_length, List.length_nil, Nat.add_zero] at h
 
 theorem callsOkTF_reify_iff {allowed : List SigEntry} {exits : List Sym}
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
@@ -1649,18 +1635,20 @@ theorem Func.renorm_callsOk {allowed : List SigEntry} {exits : List Sym}
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (f.renorm (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits ↔
       (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits := by
-  rw [Func.renorm, denoteFunc_callsOk_iff (reifyFunc_wfCheck hf)]
+  dsimp only [Func.renorm]
+  rw [denoteFunc_callsOk_iff (reifyFunc_wfCheck hf)]
   exact callsOkTF_reify_iff hf
 
 theorem map_eq_append_split {α : Type _} {β : Type _} (f : α → β) :
     ∀ {l : List α} {a b : List β}, l.map f = a ++ b →
       ∃ l₁ l₂, l = l₁ ++ l₂ ∧ l₁.map f = a ∧ l₂.map f = b
   | l, [], b, h => ⟨[], l, rfl, rfl, h⟩
-  | [], _ :: _, _, h => by simp at h
-  | x :: xs, _ :: as, b, h => by
-    simp only [List.map_cons, List.cons_append, List.cons.injEq] at h
-    obtain ⟨l₁, l₂, hl, h₁, h₂⟩ := map_eq_append_split f h.2
-    exact ⟨x :: l₁, l₂, by simp [hl], by simp [h.1, h₁], h₂⟩
+  | [], _ :: _, _, h => nomatch h
+  | x :: xs, _ :: _, _, h => by
+    dsimp only [List.map_cons, List.cons_append] at h
+    injection h with h1 h2
+    obtain ⟨l₁, l₂, hl, h₁, h₂'⟩ := map_eq_append_split f h2
+    exact ⟨x :: l₁, l₂, congrArg (x :: ·) hl, congr (congrArg List.cons h1) h₁, h₂'⟩
 
 /-! ## 4. `PassFlatEnvKit`: De Bruijn Level Context Extensions & `Trie` Lexical Environments -/
 
@@ -1709,17 +1697,23 @@ theorem checkArg_idxArg {Γ₀ Γ₁ : List Ty} (hExt : LvlExtends Γ₀ Γ₁) 
   cases a with
   | imm _ => rfl
   | var lvl =>
-    have hlt : lvl < Γ₀.length := by
-      by_cases h : lvl < Γ₀.length
-      · exact h
-      · have hg := checkArg_var_iff.mp (by simpa [idxArg, h] using ha)
-        have := listGet?_lt_length hg
-        omega
-    have hg0 : listGet? Γ₀ (Γ₀.length - 1 - lvl) = some t :=
-      checkArg_var_iff.mp (by simpa [idxArg, hlt] using ha)
-    have hlt1 : lvl < Γ₁.length := Nat.lt_of_lt_of_le hlt hExt.1
-    simp only [idxArg, hlt1, ↓reduceIte]
-    exact checkArg_var_of_listGet? ((hExt.2 lvl hlt).trans hg0)
+    dsimp only [idxArg] at ha ⊢
+    by_cases hlt : lvl < Γ₀.length
+    · rw [ite_eq_left hlt] at ha
+      have hg0 := checkArg_var_iff.mp ha
+      have hlt1 : lvl < Γ₁.length := Nat.lt_of_lt_of_le hlt hExt.1
+      rw [ite_eq_left hlt1]
+      exact checkArg_var_of_listGet? ((hExt.2 lvl hlt).trans hg0)
+    · rw [ite_eq_right hlt, checkArg_var_iff, listGet?_self_none] at ha; nomatch ha
+
+theorem checkArgs_idxArgs {Γ₀ Γ₁ : List Ty} (hExt : LvlExtends Γ₀ Γ₁) :
+    {ts : List Ty} → {ws : Tup (Arg K) ts} →
+    checkArgs Γ₀ (idxArgs Γ₀.length ws) = true →
+    checkArgs Γ₁ (idxArgs Γ₁.length ws) = true
+  | [], (), _ => rfl
+  | _ :: _, (_, _), hc => by
+    dsimp only [idxArgs, checkArgs] at hc ⊢; rw [Bool.and_eq_true] at hc ⊢
+    exact ⟨hExt.checkArg_idxArg hc.1, hExt.checkArgs_idxArgs hc.2⟩
 
 theorem denoteArg_idxArg {V : Ty → Type} {vs₀ vs₁ : List ((t : Ty) × V t)}
     (hExt : LvlExtends vs₀ vs₁) {t : Ty} {a : Arg K t} {a' : Arg V t}
@@ -1728,16 +1722,43 @@ theorem denoteArg_idxArg {V : Ty → Type} {vs₀ vs₁ : List ((t : Ty) × V t)
   cases a with
   | imm _ => exact ha
   | var lvl =>
+    dsimp only [idxArg] at ha ⊢
     by_cases hlt : lvl < vs₀.length
-    · simp only [idxArg, hlt, ↓reduceIte] at ha
+    · rw [ite_eq_left hlt] at ha
       obtain ⟨v, rfl, hl⟩ := denoteArg_var_some_inv ha
       have hlt1 : lvl < vs₁.length := Nat.lt_of_lt_of_le hlt hExt.1
-      simp only [idxArg, hlt1, ↓reduceIte, denoteArg_var_iff, lookupV]
-      rw [hExt.2 lvl hlt]
-      exact hl
-    · simp only [idxArg, hlt, ↓reduceIte] at ha
+      rw [ite_eq_left hlt1, denoteArg_var_iff]
+      dsimp only [lookupV] at hl ⊢
+      rwa [hExt.2 lvl hlt]
+    · rw [ite_eq_right hlt] at ha
       obtain ⟨_, _, hl⟩ := denoteArg_var_some_inv ha
       exact absurd (lookupV_lt hl) (Nat.lt_irrefl _)
+
+theorem denoteArg_idxArg_isSome {V : Ty → Type} {vs₀ vs₁ : List ((t : Ty) × V t)}
+    (hExt : LvlExtends vs₀ vs₁) {t : Ty} {w : Arg K t}
+    (hs : (denoteArg vs₀ (idxArg vs₀.length w)).isSome = true) :
+    denoteArg vs₁ (idxArg vs₁.length w) = denoteArg vs₀ (idxArg vs₀.length w) := by
+  obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 hs
+  rw [ha, hExt.denoteArg_idxArg ha]
+
+theorem denoteArgs_idxArgs {V : Ty → Type} {vs₀ vs₁ : List ((t : Ty) × V t)}
+    (hExt : LvlExtends vs₀ vs₁) :
+    {ts : List Ty} → {ws : Tup (Arg K) ts} → {ws' : Tup (Arg V) ts} →
+    denoteArgs vs₀ (idxArgs vs₀.length ws) = some ws' →
+    denoteArgs vs₁ (idxArgs vs₁.length ws) = some ws'
+  | [], (), (), _ => rfl
+  | _ :: _, (a, as), (_, _), hd => by
+    dsimp only [idxArgs, denoteArgs] at hd ⊢
+    cases hda : denoteArg vs₀ (idxArg vs₀.length a) with
+    | none => rw [hda] at hd; nomatch hd
+    | some av =>
+      rw [hda] at hd
+      cases hdas : denoteArgs vs₀ (idxArgs vs₀.length as) with
+      | none => rw [hdas] at hd; nomatch hd
+      | some ar =>
+        rw [hdas] at hd; dsimp only at hd
+        rw [hExt.denoteArg_idxArg hda, hExt.denoteArgs_idxArgs hdas]
+        exact hd
 
 end LvlExtends
 
@@ -1751,60 +1772,17 @@ abbrev FlatVEnv (V : Ty → Type) : Type := Trie ((t : Ty) × V t)
   | t :: _, (x, xs) => flatEnvInsertTup (env.insert b ⟨t, x⟩) (b + 1) xs
 
 theorem find?_insert_lt {α : Type} {env : Trie α} {lvl next : Nat} {v : α}
-    (hlt : lvl < next) : (env.insert next v).find? lvl = env.find? lvl := by
-  rw [Trie.find?_insert]
-  split
-  · omega
-  · rfl
+    (hlt : lvl < next) : (env.insert next v).find? lvl = env.find? lvl :=
+  Trie.find?_insert_ne _ _ (Nat.ne_of_lt hlt)
 
 theorem find?_flatEnvInsertTup_lt {V : Ty → Type} {env : FlatVEnv V} :
     {ts : List Ty} → (xs : Tup V ts) → (next lvl : Nat) → lvl < next →
       (flatEnvInsertTup env next xs).find? lvl = env.find? lvl
   | [], (), _, _, _ => rfl
-  | _ :: _, (x, xs), next, lvl, hlt => by
+  | _ :: _, (_, xs), next, lvl, hlt => by
     dsimp only [flatEnvInsertTup]
     rw [find?_flatEnvInsertTup_lt xs (next + 1) lvl (by omega)]
     exact find?_insert_lt hlt
-
-/-- Level-bound invariant on a lexical `FlatVEnv`: every stored key is `< next`. -/
-@[expose] def TrieEnvBound {V : Ty → Type} (next : Nat) (env : FlatVEnv V) : Prop :=
-  ∀ lvl p, env.find? lvl = some p → lvl < next
-
-namespace TrieEnvBound
-
-theorem empty {V : Ty → Type} (next : Nat) : TrieEnvBound (V := V) next .empty :=
-  fun _ _ h => nomatch h
-
-theorem insert_fresh {V : Ty → Type} {next : Nat} {env : FlatVEnv V}
-    (hb : TrieEnvBound next env) {t : Ty} (v : V t) :
-    TrieEnvBound (next + 1) (env.insert next ⟨t, v⟩) := by
-  intro lvl p hf
-  rw [Trie.find?_insert] at hf
-  split at hf
-  · subst_vars; omega
-  · exact Nat.lt_succ_of_lt (hb lvl p hf)
-
-theorem insertTup {V : Ty → Type} {next : Nat} {env : FlatVEnv V}
-    (hb : TrieEnvBound next env) :
-    {ts : List Ty} → (xs : Tup V ts) →
-      TrieEnvBound (next + ts.length) (flatEnvInsertTup env next xs)
-  | [], () => hb
-  | _ :: ts, (x, xs) => by
-    dsimp only [flatEnvInsertTup]; simp only [List.length_cons]
-    have h1 := (hb.insert_fresh x).insertTup xs
-    rwa [show next + 1 + ts.length = next + (ts.length + 1) by omega] at h1
-
-theorem mono {V : Ty → Type} {n₁ n₂ : Nat} {env : FlatVEnv V}
-    (hle : n₁ ≤ n₂) (hb : TrieEnvBound n₁ env) : TrieEnvBound n₂ env :=
-  fun lvl p hf => Nat.lt_of_lt_of_le (hb lvl p hf) hle
-
-theorem find?_ge_none {V : Ty → Type} {next lvl : Nat} {env : FlatVEnv V}
-    (hb : TrieEnvBound next env) (hge : next ≤ lvl) : env.find? lvl = none := by
-  cases hf : env.find? lvl with
-  | none => rfl
-  | some p => exact absurd (hb lvl p hf) (Nat.not_lt.mpr hge)
-
-end TrieEnvBound
 
 /-- Semantic agreement invariant between `ρ : FEnv`, level bound `b`, and `env : FlatVEnv Val`. -/
 @[expose] def TrieEnvWp (ρ : FEnv) (b : Nat) (env : FlatVEnv Val) : Prop :=
@@ -1818,14 +1796,14 @@ theorem empty (ρ : FEnv) (b : Nat) : TrieEnvWp ρ b .empty :=
 theorem insert_fresh {ρ : FEnv} {b : Nat} {env : FlatVEnv Val} (hE : TrieEnvWp ρ b env)
     {t : Ty} (v : Val t) : TrieEnvWp (fupd ρ b v) (b + 1) (env.insert b ⟨t, v⟩) := by
   intro lvl p hfind
-  rw [Trie.find?_insert] at hfind
-  split at hfind
-  · next heq =>
-    subst heq; cases hfind
+  by_cases heq : lvl = b
+  · subst heq
+    rw [Trie.find?_insert_self] at hfind
+    cases hfind
     exact ⟨Nat.lt_succ_self _, fupd_eq ρ lvl v⟩
-  · next hne =>
+  · rw [Trie.find?_insert_ne _ _ heq] at hfind
     obtain ⟨hlt, hev⟩ := hE lvl p hfind
-    exact ⟨Nat.lt_succ_of_lt hlt, (fupd_ne ρ v hne).trans hev⟩
+    exact ⟨Nat.lt_succ_of_lt hlt, (fupd_ne ρ v heq).trans hev⟩
 
 theorem insertTup {ρ : FEnv} {b : Nat} {env : FlatVEnv Val} (hE : TrieEnvWp ρ b env) :
     {ts : List Ty} → (xs : Tup Val ts) →
@@ -1835,17 +1813,6 @@ theorem insertTup {ρ : FEnv} {b : Nat} {env : FlatVEnv Val} (hE : TrieEnvWp ρ 
     dsimp only [flatEnvInsertTup, fupdTup]; simp only [List.length_cons]
     have h1 := (hE.insert_fresh x).insertTup xs
     rwa [show b + 1 + ts.length = b + (ts.length + 1) by omega] at h1
-
-theorem bound {ρ : FEnv} {b : Nat} {env : FlatVEnv Val} (hE : TrieEnvWp ρ b env) :
-    TrieEnvBound b env :=
-  fun lvl p hf => (hE lvl p hf).1
-
-theorem mono {ρ ρ' : FEnv} {b b' : Nat} {env : FlatVEnv Val}
-    (hb : b ≤ b') (hρ : ∀ (t : Ty) (i : Nat), i < b → ρ' t i = ρ t i)
-    (hE : TrieEnvWp ρ b env) : TrieEnvWp ρ' b' env := by
-  intro lvl p hf
-  obtain ⟨hlt, hev⟩ := hE lvl p hf
-  exact ⟨Nat.lt_of_lt_of_le hlt hb, (hρ p.1 lvl hlt).trans hev⟩
 
 end TrieEnvWp
 
@@ -1865,10 +1832,12 @@ theorem weaken {V₁ V₂ : Ty → Type} {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀
     TrieEnvRel G₂ env₁ env₂ := by
   intro lvl
   have hl := hE lvl
-  cases h1 : env₁.find? lvl <;> cases h2 : env₂.find? lvl <;> rw [h1, h2] at hl <;>
-    simp only [ORel] at hl ⊢
-  rcases hl with ⟨t, v₁, v₂, rfl, rfl, hm⟩
-  exact ⟨t, v₁, v₂, rfl, rfl, hsub _ hm⟩
+  cases h1 : env₁.find? lvl <;> cases h2 : env₂.find? lvl <;> rw [h1, h2] at hl
+  · trivial
+  · exact False.elim hl
+  · exact False.elim hl
+  · rcases hl with ⟨t, v₁, v₂, rfl, rfl, hm⟩
+    exact ⟨t, v₁, v₂, rfl, rfl, hsub _ hm⟩
 
 theorem insert {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂} {env₁ : FlatVEnv V₁} {env₂ : FlatVEnv V₂}
     (hE : TrieEnvRel G' env₁ env₂) (b : Nat) {t : Ty} {v₁ : V₁ t} {v₂ : V₂ t}
@@ -1876,8 +1845,9 @@ theorem insert {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂} {env₁ : FlatVEnv
     TrieEnvRel G' (env₁.insert b ⟨t, v₁⟩) (env₂.insert b ⟨t, v₂⟩) := by
   intro lvl
   by_cases h : lvl = b
-  · subst h; simp only [Trie.find?_insert_self, ORel]; exact ⟨t, v₁, v₂, rfl, rfl, hm⟩
-  · simp only [Trie.find?_insert_ne _ _ h]; exact hE lvl
+  · subst h; rw [Trie.find?_insert_self, Trie.find?_insert_self]
+    exact ⟨t, v₁, v₂, rfl, rfl, hm⟩
+  · rw [Trie.find?_insert_ne _ _ h, Trie.find?_insert_ne _ _ h]; exact hE lvl
 
 private theorem insertTup_aux {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂} :
     {ts : List Ty} → {xs₁ : Tup V₁ ts} → {xs₂ : Tup V₂ ts} →
@@ -1934,11 +1904,11 @@ theorem TrieEnvWp.resolveArg_wp {ρ : FEnv} {b : Nat} {env : FlatVEnv Val}
     | none => rw [hf] at h; cases h
     | some p =>
       rcases p with ⟨t', v⟩
-      rw [hf] at h
+      rw [hf] at h; dsimp only at h
       cases hc : castTy t' t v with
-      | none => simp [hc] at h
+      | none => rw [hc] at h; nomatch h
       | some v' =>
-        simp only [hc, Option.map_some, Option.some.injEq] at h
+        rw [hc] at h; injection h with h
         subst h
         obtain ⟨rfl, rfl⟩ := castTy_some_eq hc
         obtain ⟨hlt, hev⟩ := hE lvl ⟨t', v⟩ hf
@@ -1953,13 +1923,18 @@ theorem TrieEnvRel.resolveArg_rel {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂}
   | var lvl =>
     have hl := hE lvl
     dsimp only [flatEnvResolveArg]
-    cases h1 : env₁.find? lvl <;> cases h2 : env₂.find? lvl <;> rw [h1, h2] at hl <;>
-      simp only [ORel] at hl ⊢
-    rcases hl with ⟨t', v₁, v₂, rfl, rfl, hm⟩
-    have hcr := castTy_rel (G := G') (t' := t') (t := t) hm
-    cases hc1 : castTy t' t v₁ <;> cases hc2 : castTy t' t v₂ <;> rw [hc1, hc2] at hcr <;>
-      simp only [Option.map_none, Option.map_some, ORel] at hcr ⊢
-    exact .var hcr
+    cases h1 : env₁.find? lvl <;> cases h2 : env₂.find? lvl <;> rw [h1, h2] at hl
+    · trivial
+    · exact False.elim hl
+    · exact False.elim hl
+    · rcases hl with ⟨t', v₁, v₂, rfl, rfl, hm⟩
+      dsimp only
+      have hcr := castTy_rel (G := G') (t' := t') (t := t) hm
+      cases hc1 : castTy t' t v₁ <;> cases hc2 : castTy t' t v₂ <;> rw [hc1, hc2] at hcr
+      · trivial
+      · exact False.elim hcr
+      · exact False.elim hcr
+      · exact ArgRel.var hcr
 
 theorem TrieEnvRel.resolveArgs_rel {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂}
     {env₁ : FlatVEnv V₁} {env₂ : FlatVEnv V₂} (hE : TrieEnvRel G' env₁ env₂) :
@@ -1978,82 +1953,190 @@ theorem TrieEnvRel.resolveArgs_rel {V₁ V₂ : Ty → Type} {G' : Ctx V₁ V₂
       · trivial
       · exact .cons ha has
 
-/-- Polymorphic de Bruijn level-`Trie` to index-`List` agreement invariant parameterized by `R`. -/
-@[expose] def TrieListRel {α : Type} {f₁ f₂ : α → Type} (R : (a : α) → f₁ a → f₂ a → Prop)
-    (depth : Nat) (env : Trie ((a : α) × f₁ a)) (vs : List ((a : α) × f₂ a)) : Prop :=
-  depth = vs.length ∧ ∀ idx, idx < vs.length → ∃ (a : α) (x₁ : f₁ a) (x₂ : f₂ a),
-    env.find? (depth - 1 - idx) = some ⟨a, x₁⟩ ∧ listGet? vs idx = some ⟨a, x₂⟩ ∧ R a x₁ x₂
+/-! ## 5. `OutLvlOk` & `InEValOk`: Output-Level & `OptFlatPlanKit` Input-`Trie` Invariants -/
 
-namespace TrieListRel
+/-- Well-scopedness of a level-indexed output operand `a` in `(Γ', outD)`. -/
+@[expose] def OutArgOk (Γ' : List Ty) (outD : Nat) {t : Ty} (a : Arg K t) : Bool :=
+  checkArg Γ' t (idxArg outD a)
 
-theorem empty {α : Type} {f₁ f₂ : α → Type} (R : (a : α) → f₁ a → f₂ a → Prop) :
-    TrieListRel R 0 .empty [] :=
-  ⟨rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩
+theorem OutArgOk.ext {Γ' Γc : List Ty} (hExt : LvlExtends Γ' Γc) {t : Ty} {w : Arg K t}
+    (hw : OutArgOk Γ' Γ'.length w = true) : OutArgOk Γc Γc.length w = true :=
+  hExt.checkArg_idxArg hw
 
-theorem weaken {α : Type} {f₁ f₂ : α → Type} {R₁ R₂ : (a : α) → f₁ a → f₂ a → Prop}
-    (himp : ∀ {a} {x₁ : f₁ a} {x₂ : f₂ a}, R₁ a x₁ x₂ → R₂ a x₁ x₂)
-    {depth : Nat} {env : Trie ((a : α) × f₁ a)} {vs : List ((a : α) × f₂ a)}
-    (h : TrieListRel R₁ depth env vs) : TrieListRel R₂ depth env vs :=
-  ⟨h.1, fun idx hidx => let ⟨a, x₁, x₂, h1, h2, hr⟩ := h.2 idx hidx; ⟨a, x₁, x₂, h1, h2, himp hr⟩⟩
+theorem OutArgOk.fresh_self (Γ' : List Ty) (t : Ty) :
+    OutArgOk (t :: Γ') (Γ'.length + 1) (t := t) (.var Γ'.length) = true := by
+  dsimp only [OutArgOk, idxArg]
+  rw [ite_eq_left (Nat.lt_succ_self _), Nat.add_sub_cancel, Nat.sub_self]
+  exact checkArg_var_of_listGet? rfl
 
-theorem cons {α : Type} {f₁ f₂ : α → Type} {R : (a : α) → f₁ a → f₂ a → Prop}
-    {depth : Nat} {env : Trie ((a : α) × f₁ a)} {vs : List ((a : α) × f₂ a)}
-    (h : TrieListRel R depth env vs) {a : α} {x₁ : f₁ a} {x₂ : f₂ a} (hr : R a x₁ x₂) :
-    TrieListRel R (depth + 1) (env.insert depth ⟨a, x₁⟩) (⟨a, x₂⟩ :: vs) := by
-  refine ⟨by rw [h.1, List.length_cons], fun idx hidx => ?_⟩
+/-- Well-scopedness of a tuple of output variable levels `ks : Tup K ts` in `Γ'`. -/
+@[expose] def OutLvlOk (Γ' : List Ty) : {ts : List Ty} → Tup K ts → Prop
+  | [], () => True
+  | t :: _, (k, ks) => checkArg Γ' t (idxArg Γ'.length (.var k)) = true ∧ OutLvlOk Γ' ks
+
+namespace OutLvlOk
+
+theorem ext {Γ' Γc : List Ty} (hExt : LvlExtends Γ' Γc) :
+    {ts : List Ty} → {ks : Tup K ts} → OutLvlOk Γ' ks → OutLvlOk Γc ks
+  | [], (), _ => trivial
+  | _ :: _, (_, _), ⟨h1, h2⟩ => ⟨hExt.checkArg_idxArg h1, ext hExt h2⟩
+
+theorem of_pushTypes : (ts : List Ty) → (Γ : List Ty) →
+    OutLvlOk (pushTypes ts Γ) (Tup.levels ts Γ.length)
+  | [], _ => trivial
+  | t :: ts, Γ =>
+    ⟨(LvlExtends.pushTypes_right ts (t :: Γ)).checkArg_idxArg (OutArgOk.fresh_self Γ t),
+     of_pushTypes ts (t :: Γ)⟩
+
+theorem toArgTup_checkArgs {Γ' : List Ty} : {ts : List Ty} → {ks : Tup K ts} →
+    OutLvlOk Γ' ks → checkArgs Γ' (idxArgs Γ'.length (toArgTup ks)) = true
+  | [], (), _ => rfl
+  | _ :: _, (_, _), ⟨h1, h2⟩ => by
+    dsimp only [toArgTup, idxArgs, checkArgs]; rw [h1, toArgTup_checkArgs h2]; rfl
+
+end OutLvlOk
+
+/-- Syntactic input-depth `Trie` environment invariant parameterized by per-entry predicate `P`. -/
+@[expose] def InETypeOk {W : Ty → Type} (P : ∀ (t : Ty), W t → Prop)
+    (Γ : List Ty) (inVD : Nat) (inVE : Trie ((t : Ty) × W t)) : Prop :=
+  Γ.length = inVD ∧
+  ∀ (t : Ty) (idx : Nat), idx < Γ.length → listGet? Γ idx = some t →
+    ∃ w : W t, inVE.find? (inVD - 1 - idx) = some ⟨t, w⟩ ∧ P t w
+
+namespace InETypeOk
+
+theorem empty {W : Ty → Type} (P : ∀ (t : Ty), W t → Prop) :
+    InETypeOk P [] 0 .empty :=
+  ⟨rfl, fun _ _ h _ => absurd h (Nat.not_lt_zero _)⟩
+
+theorem mono {W : Ty → Type} {P₁ P₂ : ∀ (t : Ty), W t → Prop}
+    (himp : ∀ {t} {w : W t}, P₁ t w → P₂ t w)
+    {Γ : List Ty} {inVD : Nat} {inVE : Trie ((t : Ty) × W t)}
+    (h : InETypeOk P₁ Γ inVD inVE) : InETypeOk P₂ Γ inVD inVE :=
+  ⟨h.1, fun t idx hi hg => let ⟨w, hf, hp⟩ := h.2 t idx hi hg; ⟨w, hf, himp hp⟩⟩
+
+theorem cons {W : Ty → Type} {P : ∀ (t : Ty), W t → Prop}
+    {Γ : List Ty} {inVD : Nat} {inVE : Trie ((t : Ty) × W t)}
+    (h : InETypeOk P Γ inVD inVE) {t : Ty} (w : W t) (hw : P t w) :
+    InETypeOk P (t :: Γ) (inVD + 1) (inVE.insert inVD ⟨t, w⟩) := by
+  refine ⟨by rw [List.length_cons, h.1], fun t' idx hi hg => ?_⟩
   cases idx with
   | zero =>
-    rw [show depth + 1 - 1 - 0 = depth by omega, Trie.find?_insert_self]
-    exact ⟨a, x₁, x₂, rfl, rfl, hr⟩
+    dsimp only [listGet?] at hg; injection hg with hg; subst hg
+    refine ⟨w, ?_, hw⟩
+    rw [show inVD + 1 - 1 - 0 = inVD by omega, Trie.find?_insert_self]
   | succ i =>
-    simp only [List.length_cons, Nat.succ_lt_succ_iff] at hidx
-    obtain ⟨a', y₁, y₂, hfind, hget, hry⟩ := h.2 i hidx
-    have hkey : depth + 1 - 1 - (i + 1) = depth - 1 - i := by omega
-    have hne : depth - 1 - i ≠ depth := by have := h.1; omega
-    rw [hkey, Trie.find?_insert_ne _ _ hne]
-    exact ⟨a', y₁, y₂, hfind, hget, hry⟩
+    dsimp only [listGet?] at hg; simp only [List.length_cons, Nat.succ_lt_succ_iff] at hi
+    obtain ⟨w', hf', hp'⟩ := h.2 t' i hi hg
+    have hne : inVD - 1 - i ≠ inVD := by have := h.1; omega
+    refine ⟨w', ?_, hp'⟩
+    rwa [show inVD + 1 - 1 - (i + 1) = inVD - 1 - i by omega, Trie.find?_insert_ne _ _ hne]
 
-/-- Insert a polymorphic tuple into a level-indexed `Trie` starting at `depth`. -/
-@[expose] def insertTup {α : Type} {f : α → Type} (env : Trie ((a : α) × f a)) (depth : Nat) :
-    {ts : List α} → Tup f ts → Trie ((a : α) × f a)
-  | [], () => env
-  | a :: _, (x, xs) => insertTup (env.insert depth ⟨a, x⟩) (depth + 1) xs
+theorem insertTupEnv {W : Ty → Type} {P : ∀ (t : Ty), W t → Prop}
+    {Γ : List Ty} {inVD : Nat} {inVE : Trie ((t : Ty) × W t)} :
+    {ts : List Ty} → (ws : Tup W ts) →
+    (∀ {t} (i : Member t ts), P t (ws.get i)) →
+    InETypeOk P Γ inVD inVE →
+    InETypeOk P (pushTypes ts Γ) (inVD + ts.length) (OptFlatPlanKit.insertTupEnv inVD inVE ws)
+  | [], (), _, h => h
+  | _ :: ts, (w, ws), hws, h => by
+    dsimp only [pushTypes, OptFlatPlanKit.insertTupEnv]
+    have h1 := insertTupEnv ws (fun i => hws (.there i)) (h.cons w (hws .here))
+    simpa only [List.length_cons, Nat.add_assoc, Nat.add_comm 1 ts.length] using h1
 
-theorem pushTup {α : Type} {f₁ f₂ : α → Type} {R : (a : α) → f₁ a → f₂ a → Prop} :
-    {ts : List α} → {xs₁ : Tup f₁ ts} → {xs₂ : Tup f₂ ts} → TRel R xs₁ xs₂ →
-    {depth : Nat} → {env : Trie ((a : α) × f₁ a)} → {vs : List ((a : α) × f₂ a)} →
-    TrieListRel R depth env vs →
-    TrieListRel R (depth + ts.length) (insertTup env depth xs₁)
-      (LeanQbe.T.pushTup xs₂ vs)
-  | [], (), (), .nil, _, _, _, h => h
-  | _ :: ts, (_, _), (_, _), .cons hr hrs, depth, _, _, h => by
-    simp only [List.length_cons]
-    have h1 := pushTup hrs (h.cons hr)
-    rwa [show depth + 1 + ts.length = depth + (ts.length + 1) by omega] at h1
+theorem find_of_lt {W : Ty → Type} {P : ∀ (t : Ty), W t → Prop}
+    {Γ : List Ty} {inVD : Nat} {inVE : Trie ((t : Ty) × W t)}
+    (h : InETypeOk P Γ inVD inVE) {l : Nat} {t : Ty} {w : W t}
+    (hl : l < inVD) (hf : inVE.find? l = some ⟨t, w⟩) : P t w := by
+  have hlt : inVD - 1 - l < Γ.length := by rw [h.1]; omega
+  obtain ⟨t', hg⟩ := listGet?_some_of_lt hlt
+  obtain ⟨w', hf', hp'⟩ := h.2 t' (inVD - 1 - l) hlt hg
+  rw [show inVD - 1 - (inVD - 1 - l) = l by omega, hf] at hf'
+  cases hf'
+  exact hp'
 
-end TrieListRel
+theorem lookupEnv_some {W : Ty → Type} {P : ∀ (t : Ty), W t → Prop}
+    {Γ : List Ty} {inVD : Nat} {inVE : Trie ((t : Ty) × W t)}
+    (h : InETypeOk P Γ inVD inVE) {t : Ty} {idx : Nat}
+    (hc : checkArg Γ t (.var idx) = true) :
+    ∃ w : W t, OptFlatPlanKit.lookupEnv inVD inVE t idx = some w ∧ P t w := by
+  have hg := checkArg_var_iff.mp hc
+  obtain ⟨w, hf, hp⟩ := h.2 t idx (listGet?_lt_length hg) hg
+  exact ⟨w, by dsimp only [OptFlatPlanKit.lookupEnv]; rw [hf]; exact castTy_self t w, hp⟩
 
-/-- Reification-bridge corollary: `flat tf = reifyFunc (phoas (denoteFunc tf))` preserves
-`Func.spec` whenever `phoas` preserves `Func.Wf`. -/
-theorem denoteFunc_spec_of_reify_eq {as rs : List Ty} {Γ : Env} {flat : TFlat rs → TFlat rs}
-    {phoas : Func as rs → Func as rs}
-    (hPwf : ∀ {f : Func as rs}, f.Wf → (phoas f).Wf)
-    (tf : TFlat rs) (heq : flat tf = reifyFunc (phoas (denoteFunc tf)))
-    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
-    (hwp : (phoas (denoteFunc (as := as) tf)).wp Γ xs m Q X) :
-    (denoteFunc (as := as) (flat tf)).wp Γ xs m Q X := by
-  rw [heq]
-  exact Func.renorm_spec (hPwf (Func.wf_of_denote tf rfl)) hwp
+end InETypeOk
 
-/-- Reification-bridge corollary: `flat tf = reifyFunc (phoas (denoteFunc tf))` implies
-`(flat tf).wfCheck = true` whenever `phoas` preserves `Func.Wf`. -/
-theorem wfCheck_of_reify_eq {as rs : List Ty} {flat : TFlat rs → TFlat rs}
-    {phoas : Func as rs → Func as rs}
-    (hPwf : ∀ {f : Func as rs}, f.Wf → (phoas f).Wf)
-    (tf : TFlat rs) (heq : flat tf = reifyFunc (phoas (denoteFunc tf))) :
-    (flat tf).wfCheck (pushTypes as []) [] = true := by
-  rw [heq]
-  exact reifyFunc_wfCheck (hPwf (Func.wf_of_denote tf rfl))
+/-- Semantic input-depth `Trie` environment agreement relating `inVE` and runtime values `vs`. -/
+@[expose] def InEValOk {W : Ty → Type} (R : ∀ (t : Ty), W t → Val t → Prop)
+    (Γ : List Ty) (inVD : Nat) (inVE : Trie ((t : Ty) × W t))
+    (vs : List ((t : Ty) × Val t)) : Prop :=
+  Γ.length = inVD ∧ CtxTypes Γ vs ∧
+  ∀ (t : Ty) (idx : Nat), idx < Γ.length → listGet? Γ idx = some t →
+    ∃ (w : W t) (v : Val t),
+      inVE.find? (inVD - 1 - idx) = some ⟨t, w⟩ ∧ lookupV vs t idx = some v ∧ R t w v
+
+namespace InEValOk
+
+theorem empty {W : Ty → Type} (R : ∀ (t : Ty), W t → Val t → Prop) :
+    InEValOk R [] 0 .empty [] :=
+  ⟨rfl, .nil, fun _ _ h _ => absurd h (Nat.not_lt_zero _)⟩
+
+theorem toTypeOk {W : Ty → Type} {R : ∀ (t : Ty), W t → Val t → Prop}
+    {P : ∀ (t : Ty), W t → Prop} (himp : ∀ {t w v}, R t w v → P t w)
+    {Γ : List Ty} {inVD : Nat} {inVE : Trie ((t : Ty) × W t)} {vs : List ((t : Ty) × Val t)}
+    (h : InEValOk R Γ inVD inVE vs) : InETypeOk P Γ inVD inVE :=
+  ⟨h.1, fun t idx hi hg => let ⟨w, _, hf, _, hr⟩ := h.2.2 t idx hi hg; ⟨w, hf, himp hr⟩⟩
+
+theorem mono {W : Ty → Type} {R₁ R₂ : ∀ (t : Ty), W t → Val t → Prop}
+    (himp : ∀ {t w v}, R₁ t w v → R₂ t w v)
+    {Γ : List Ty} {inVD : Nat} {inVE : Trie ((t : Ty) × W t)} {vs : List ((t : Ty) × Val t)}
+    (h : InEValOk R₁ Γ inVD inVE vs) : InEValOk R₂ Γ inVD inVE vs :=
+  ⟨h.1, h.2.1, fun t idx hi hg =>
+    let ⟨w, v, hf, hl, hr⟩ := h.2.2 t idx hi hg; ⟨w, v, hf, hl, himp hr⟩⟩
+
+theorem cons {W : Ty → Type} {R : ∀ (t : Ty), W t → Val t → Prop}
+    {Γ : List Ty} {inVD : Nat} {inVE : Trie ((t : Ty) × W t)} {vs : List ((t : Ty) × Val t)}
+    (h : InEValOk R Γ inVD inVE vs) {t : Ty} (w : W t) (v : Val t) (hr : R t w v) :
+    InEValOk R (t :: Γ) (inVD + 1) (inVE.insert inVD ⟨t, w⟩) (⟨t, v⟩ :: vs) := by
+  refine ⟨by rw [List.length_cons, h.1], .cons h.2.1, fun t' idx hi hg => ?_⟩
+  cases idx with
+  | zero =>
+    dsimp only [listGet?] at hg; injection hg with hg; subst hg
+    refine ⟨w, v, ?_, lookupV_cons_zero v vs, hr⟩
+    rw [show inVD + 1 - 1 - 0 = inVD by omega, Trie.find?_insert_self]
+  | succ i =>
+    dsimp only [listGet?] at hg; simp only [List.length_cons, Nat.succ_lt_succ_iff] at hi
+    obtain ⟨w', v', hf', hl', hr'⟩ := h.2.2 t' i hi hg
+    have hne : inVD - 1 - i ≠ inVD := by have := h.1; omega
+    refine ⟨w', v', ?_, hl', hr'⟩
+    rwa [show inVD + 1 - 1 - (i + 1) = inVD - 1 - i by omega, Trie.find?_insert_ne _ _ hne]
+
+theorem insertTupEnv {W : Ty → Type} {R : ∀ (t : Ty), W t → Val t → Prop}
+    {Γ : List Ty} {inVD : Nat} {inVE : Trie ((t : Ty) × W t)} {vs : List ((t : Ty) × Val t)} :
+    {ts : List Ty} → (ws : Tup W ts) → (xs : Tup Val ts) →
+    TRel R ws xs → InEValOk R Γ inVD inVE vs →
+    InEValOk R (pushTypes ts Γ) (inVD + ts.length) (OptFlatPlanKit.insertTupEnv inVD inVE ws)
+      (pushTup xs vs)
+  | [], (), (), .nil, h => h
+  | _ :: ts, (w, ws), (x, xs), .cons hr hrs, h => by
+    dsimp only [pushTypes, pushTup, OptFlatPlanKit.insertTupEnv]
+    have h1 := insertTupEnv ws xs hrs (h.cons w x hr)
+    simpa only [List.length_cons, Nat.add_assoc, Nat.add_comm 1 ts.length] using h1
+
+theorem resolveEnvArg_some {W : Ty → Type} {R : ∀ (t : Ty), W t → Val t → Prop}
+    {Γ : List Ty} {inVD : Nat} {inVE : Trie ((t : Ty) × W t)} {vs : List ((t : Ty) × Val t)}
+    (h : InEValOk R Γ inVD inVE vs) {t : Ty} {idx : Nat} {v : Val t}
+    (hc : checkArg Γ t (.var idx) = true) (hl : lookupV vs t idx = some v)
+    (dflt : ∀ t, Arg W t := fun _ => .imm default) :
+    ∃ w : W t, OptFlatPlanKit.resolveEnvArg inVD inVE (.var idx) dflt = .var w ∧ R t w v := by
+  have hg := checkArg_var_iff.mp hc
+  obtain ⟨w, v', hf, hl', hr⟩ := h.2.2 t idx (listGet?_lt_length hg) hg
+  rw [hl] at hl'; injection hl' with heq; subst heq
+  refine ⟨w, ?_, hr⟩
+  dsimp only [OptFlatPlanKit.resolveEnvArg, OptFlatPlanKit.lookupEnv]
+  rw [hf]; dsimp only; rw [castTy_self]
+
+end InEValOk
 
 end PassFlatKit
 

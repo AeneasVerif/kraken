@@ -49,7 +49,7 @@ private def mkFB : (is32 : Bool) → Bool → Arg K (.bits (if is32 then 32 else
   | true => .b32
   | false => .b64
 
-public theorem checkTrueArmCounted_group_one {rs : List Ty} (is32 : Bool)
+private theorem checkTrueArmCounted_group_one {rs : List Ty} (is32 : Bool)
     (env : Array SymExt) (l : Nat) (ts1 : List Ty) (b1 k1 : TFlat rs) :
     checkTrueArmCounted is32 env l (.group (sig := [ts1]) (.cons b1 .nil) k1) =
       (zpJumps 0 b1 == 0 &&
@@ -234,8 +234,8 @@ public theorem checkJoinEntry0_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       | some args' =>
         rw [hda] at hwp; dsimp only [List.cons_append, lookupL, listGet?] at hwp ⊢
         cases hDec : listTyDecEq ts1 ts with
-        | isFalse hne =>
-          have : castListTy ts1 ts J1 = none := by simp [castListTy, hDec]
+        | isFalse _ =>
+          have : castListTy ts1 ts J1 = none := by dsimp only [castListTy]; rw [hDec]
           rw [this] at hwp; exact False.elim (wp_hlt_false hwp)
         | isTrue heq =>
           subst heq; rw [castListTy_self] at hwp ⊢; dsimp only at hwp ⊢; rw [wp_jump] at hwp ⊢
@@ -244,91 +244,95 @@ public theorem checkJoinEntry0_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       by_cases hjT : (j == lsMid0.length + 1) = true
       · have hjEqT : j = lsMid0.length + 1 := beq_iff_eq.mp hjT; subst hjEqT
         rw [ite_eq_left hjT] at hc
-        rcases ts with _ | ⟨t0, _ | ⟨t1, tr⟩⟩
+        rcases ts with _ | ⟨t0, tsRest⟩
         · cases hc
         · cases t0 with
           | bits w =>
-            rcases args with ⟨nextArg, ⟨⟩⟩
-            dsimp only at hc; rw [Bool.and_eq_true] at hc
-            have hw : w = if is32 then 32 else 64 := by simp_all
-            subst hw
-            cases is32 with
-            | true =>
-              dsimp only [inlineJumpTarget]
-              rw [ite_eq_left hjT, dite_eq_left (by simp [IvTy])]
-              rw [denote_jump_eq, denoteArgs_singleton_eq] at hwp
-              have hLk : lookupL ((⟨ts1, J1⟩ :: lsMid0) ++ ⟨[IvTy true], JLoop⟩ :: lsOuter)
-                  [Ty.bits (if true = true then 32 else 64)] (lsMid0.length + 1) =
-                  some JLoop := by
-                have hLen : (⟨ts1, J1⟩ :: lsMid0).length = lsMid0.length + 1 := by simp
-                rw [← hLen, lookupL_append_drop]
-                dsimp only [lookupL, listGet?]; exact castListTy_self _ _
-              cases hda : denoteArg (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) nextArg with
-              | none => rw [hLk, hda] at hwp; exact False.elim (wp_hlt_false hwp)
-              | some nextA =>
-                rw [hLk, hda] at hwp; dsimp only at hwp; rw [wp_jump] at hwp
-                dsimp only [vals] at hwp
-                have hInc := matchInc1Ext_correct (argToSym_correct hEnv nextArg hda) hc.2
-                have hJVal : JLoop (incLoopVal true iVal, ()) m := by
-                  rw [sigma_val_eq hInc] at hwp; exact hwp
-                have hda' : denoteArgs (vsLocal ++ ⟨_, iVal⟩ :: vsOuter)
-                    (ts := [IvTy true]) (nextArg, ()) = some (nextA, ()) := by
-                  rw [denoteArgs_singleton_eq, hda]
-                refine denote_letBindTup_wp (ts := [IvTy true]) (nextArg, ()) []
-                  (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) _ _ m hda' ?_
-                have hSh := denote_shiftTFlat Val Cont
-                  (shiftLabelsTFlat 0 (lsMid0.length + 1) nextBody)
-                  [⟨IvTy true, nextA.val⟩] (vsLocal ++ [⟨IvTy true, iVal⟩]) vsOuter
-                  ((⟨ts1, J2⟩ :: lsMid0) ++ lsTgtTail)
-                rw [List.length_singleton, List.length_append, List.length_singleton] at hSh
-                rw [List.append_assoc, List.singleton_append, List.singleton_append] at hSh
-                dsimp only [vals, pushTup]; rw [List.nil_append, hSh]
-                rw [show (⟨IvTy true, nextA.val⟩ : (t : Ty) × Val t) =
-                  ⟨IvTy true, incLoopVal true iVal⟩ from hInc]
-                have hShL := denote_shiftLabelsTFlat Val Cont nextBody
-                  (⟨IvTy true, incLoopVal true iVal⟩ :: vsOuter) []
-                  (⟨ts1, J2⟩ :: lsMid0) lsTgtTail
-                rw [List.length_nil, List.length_cons, List.nil_append, List.nil_append] at hShL
-                rw [List.singleton_append, hShL]; exact hNext m hJVal
-            | false =>
-              dsimp only [inlineJumpTarget]
-              rw [ite_eq_left hjT, dite_eq_left (by simp [IvTy])]
-              rw [denote_jump_eq, denoteArgs_singleton_eq] at hwp
-              have hLk : lookupL ((⟨ts1, J1⟩ :: lsMid0) ++ ⟨[IvTy false], JLoop⟩ :: lsOuter)
-                  [Ty.bits (if false = true then 32 else 64)] (lsMid0.length + 1) =
-                  some JLoop := by
-                have hLen : (⟨ts1, J1⟩ :: lsMid0).length = lsMid0.length + 1 := by simp
-                rw [← hLen, lookupL_append_drop]
-                dsimp only [lookupL, listGet?]; exact castListTy_self _ _
-              cases hda : denoteArg (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) nextArg with
-              | none => rw [hLk, hda] at hwp; exact False.elim (wp_hlt_false hwp)
-              | some nextA =>
-                rw [hLk, hda] at hwp; dsimp only at hwp; rw [wp_jump] at hwp
-                dsimp only [vals] at hwp
-                have hInc := matchInc1Ext_correct (argToSym_correct hEnv nextArg hda) hc.2
-                have hJVal : JLoop (incLoopVal false iVal, ()) m := by
-                  rw [sigma_val_eq hInc] at hwp; exact hwp
-                have hda' : denoteArgs (vsLocal ++ ⟨_, iVal⟩ :: vsOuter)
-                    (ts := [IvTy false]) (nextArg, ()) = some (nextA, ()) := by
-                  rw [denoteArgs_singleton_eq, hda]
-                refine denote_letBindTup_wp (ts := [IvTy false]) (nextArg, ()) []
-                  (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) _ _ m hda' ?_
-                have hSh := denote_shiftTFlat Val Cont
-                  (shiftLabelsTFlat 0 (lsMid0.length + 1) nextBody)
-                  [⟨IvTy false, nextA.val⟩] (vsLocal ++ [⟨IvTy false, iVal⟩]) vsOuter
-                  ((⟨ts1, J2⟩ :: lsMid0) ++ lsTgtTail)
-                rw [List.length_singleton, List.length_append, List.length_singleton] at hSh
-                rw [List.append_assoc, List.singleton_append, List.singleton_append] at hSh
-                dsimp only [vals, pushTup]; rw [List.nil_append, hSh]
-                rw [show (⟨IvTy false, nextA.val⟩ : (t : Ty) × Val t) =
-                  ⟨IvTy false, incLoopVal false iVal⟩ from hInc]
-                have hShL := denote_shiftLabelsTFlat Val Cont nextBody
-                  (⟨IvTy false, incLoopVal false iVal⟩ :: vsOuter) []
-                  (⟨ts1, J2⟩ :: lsMid0) lsTgtTail
-                rw [List.length_nil, List.length_cons, List.nil_append, List.nil_append] at hShL
-                rw [List.singleton_append, hShL]; exact hNext m hJVal
+            cases tsRest with
+            | cons _ _ => cases hc
+            | nil =>
+              rcases args with ⟨nextArg, ⟨⟩⟩
+              dsimp only at hc; rw [Bool.and_eq_true] at hc
+              have hw : w = if is32 then 32 else 64 := beq_iff_eq.mp hc.1
+              subst hw
+              cases is32 with
+              | true =>
+                have hTs : [Ty.bits (if true = true then 32 else 64)] = [IvTy true] := rfl
+                dsimp only [inlineJumpTarget]
+                rw [ite_eq_left hjT, dite_eq_left hTs]
+                rw [denote_jump_eq, denoteArgs_singleton_eq] at hwp
+                have hLk : lookupL ((⟨ts1, J1⟩ :: lsMid0) ++ ⟨[IvTy true], JLoop⟩ :: lsOuter)
+                    [Ty.bits (if true = true then 32 else 64)] (lsMid0.length + 1) =
+                    some JLoop := by
+                  have hLen : (⟨ts1, J1⟩ :: lsMid0).length = lsMid0.length + 1 := rfl
+                  rw [← hLen, lookupL_append_drop]
+                  dsimp only [lookupL, listGet?]; exact castListTy_self _ _
+                cases hda : denoteArg (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) nextArg with
+                | none => rw [hLk, hda] at hwp; exact False.elim (wp_hlt_false hwp)
+                | some nextA =>
+                  rw [hLk, hda] at hwp; dsimp only at hwp; rw [wp_jump] at hwp
+                  dsimp only [vals] at hwp
+                  have hInc := matchInc1Ext_correct (argToSym_correct hEnv nextArg hda) hc.2
+                  have hJVal : JLoop (incLoopVal true iVal, ()) m := by
+                    rw [sigma_val_eq hInc] at hwp; exact hwp
+                  have hda' : denoteArgs (vsLocal ++ ⟨_, iVal⟩ :: vsOuter)
+                      (ts := [IvTy true]) (nextArg, ()) = some (nextA, ()) := by
+                    rw [denoteArgs_singleton_eq, hda]
+                  refine denote_letBindTup_wp (ts := [IvTy true]) (nextArg, ()) []
+                    (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) _ _ m hda' ?_
+                  have hSh := denote_shiftTFlat Val Cont
+                    (shiftLabelsTFlat 0 (lsMid0.length + 1) nextBody)
+                    [⟨IvTy true, nextA.val⟩] (vsLocal ++ [⟨IvTy true, iVal⟩]) vsOuter
+                    ((⟨ts1, J2⟩ :: lsMid0) ++ lsTgtTail)
+                  rw [List.length_singleton, List.length_append, List.length_singleton] at hSh
+                  rw [List.append_assoc, List.singleton_append, List.singleton_append] at hSh
+                  dsimp only [vals, pushTup]; rw [List.nil_append, hSh]
+                  rw [show (⟨IvTy true, nextA.val⟩ : (t : Ty) × Val t) =
+                    ⟨IvTy true, incLoopVal true iVal⟩ from hInc]
+                  have hShL := denote_shiftLabelsTFlat Val Cont nextBody
+                    (⟨IvTy true, incLoopVal true iVal⟩ :: vsOuter) []
+                    (⟨ts1, J2⟩ :: lsMid0) lsTgtTail
+                  rw [List.length_nil, List.length_cons, List.nil_append, List.nil_append] at hShL
+                  rw [List.singleton_append, hShL]; exact hNext m hJVal
+              | false =>
+                have hTs : [Ty.bits (if false = true then 32 else 64)] = [IvTy false] := rfl
+                dsimp only [inlineJumpTarget]
+                rw [ite_eq_left hjT, dite_eq_left hTs]
+                rw [denote_jump_eq, denoteArgs_singleton_eq] at hwp
+                have hLk : lookupL ((⟨ts1, J1⟩ :: lsMid0) ++ ⟨[IvTy false], JLoop⟩ :: lsOuter)
+                    [Ty.bits (if false = true then 32 else 64)] (lsMid0.length + 1) =
+                    some JLoop := by
+                  have hLen : (⟨ts1, J1⟩ :: lsMid0).length = lsMid0.length + 1 := rfl
+                  rw [← hLen, lookupL_append_drop]
+                  dsimp only [lookupL, listGet?]; exact castListTy_self _ _
+                cases hda : denoteArg (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) nextArg with
+                | none => rw [hLk, hda] at hwp; exact False.elim (wp_hlt_false hwp)
+                | some nextA =>
+                  rw [hLk, hda] at hwp; dsimp only at hwp; rw [wp_jump] at hwp
+                  dsimp only [vals] at hwp
+                  have hInc := matchInc1Ext_correct (argToSym_correct hEnv nextArg hda) hc.2
+                  have hJVal : JLoop (incLoopVal false iVal, ()) m := by
+                    rw [sigma_val_eq hInc] at hwp; exact hwp
+                  have hda' : denoteArgs (vsLocal ++ ⟨_, iVal⟩ :: vsOuter)
+                      (ts := [IvTy false]) (nextArg, ()) = some (nextA, ()) := by
+                    rw [denoteArgs_singleton_eq, hda]
+                  refine denote_letBindTup_wp (ts := [IvTy false]) (nextArg, ()) []
+                    (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) _ _ m hda' ?_
+                  have hSh := denote_shiftTFlat Val Cont
+                    (shiftLabelsTFlat 0 (lsMid0.length + 1) nextBody)
+                    [⟨IvTy false, nextA.val⟩] (vsLocal ++ [⟨IvTy false, iVal⟩]) vsOuter
+                    ((⟨ts1, J2⟩ :: lsMid0) ++ lsTgtTail)
+                  rw [List.length_singleton, List.length_append, List.length_singleton] at hSh
+                  rw [List.append_assoc, List.singleton_append, List.singleton_append] at hSh
+                  dsimp only [vals, pushTup]; rw [List.nil_append, hSh]
+                  rw [show (⟨IvTy false, nextA.val⟩ : (t : Ty) × Val t) =
+                    ⟨IvTy false, incLoopVal false iVal⟩ from hInc]
+                  have hShL := denote_shiftLabelsTFlat Val Cont nextBody
+                    (⟨IvTy false, incLoopVal false iVal⟩ :: vsOuter) []
+                    (⟨ts1, J2⟩ :: lsMid0) lsTgtTail
+                  rw [List.length_nil, List.length_cons, List.nil_append, List.nil_append] at hShL
+                  rw [List.singleton_append, hShL]; exact hNext m hJVal
           | bool | float _ | pair _ _ => cases hc
-        · simp at hc
       · rw [ite_eq_right hjT] at hc; cases hc
   | .roAddr _ _, _, _, _, _, _, _, _, _, hc, _, _ | .fnAddr _ _, _, _, _, _, _, _, _, _, hc, _, _
   | .call _ _ _ _ _, _, _, _, _, _, _, _, _, hc, _, _
@@ -407,76 +411,81 @@ public theorem checkTrueArmCounted_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     dsimp only [checkTrueArmCounted] at hc; rw [Bool.and_eq_true] at hc
     have hjT : (j == lsMid.length) = true := hc.1
     have hjEq : j = lsMid.length := beq_iff_eq.mp hjT; subst hjEq
-    rcases ts with _ | ⟨t0, _ | ⟨t1, tr⟩⟩
+    rcases ts with _ | ⟨t0, tsRest⟩
     · cases hc.2
     · cases t0 with
       | bits w =>
-        rcases args with ⟨nextArg, ⟨⟩⟩
-        have hc2 := hc.2; dsimp only at hc2; rw [Bool.and_eq_true] at hc2
-        have hw : w = if is32 then 32 else 64 := by simp_all
-        subst hw
-        cases is32 with
-        | true =>
-          dsimp only [inlineJumpTarget]; rw [ite_eq_left hjT, dite_eq_left (by simp [IvTy])]
-          rw [denote_jump_eq, denoteArgs_singleton_eq] at hwp
-          have hLk : lookupL (lsMid ++ ⟨[IvTy true], JLoop⟩ :: lsOuter)
-              [Ty.bits (if true = true then 32 else 64)] lsMid.length = some JLoop := by
-            rw [lookupL_append_drop]; dsimp only [lookupL, listGet?]; exact castListTy_self _ _
-          cases hda : denoteArg (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) nextArg with
-          | none => rw [hLk, hda] at hwp; exact False.elim (wp_hlt_false hwp)
-          | some nextA =>
-            rw [hLk, hda] at hwp; dsimp only at hwp; rw [wp_jump] at hwp; dsimp only [vals] at hwp
-            have hInc := matchInc1Ext_correct (argToSym_correct hEnv nextArg hda) hc2.2
-            have hJVal : JLoop (incLoopVal true iVal, ()) m := by
-              rw [sigma_val_eq hInc] at hwp; exact hwp
-            have hda' : denoteArgs (vsLocal ++ ⟨_, iVal⟩ :: vsOuter)
-                (ts := [IvTy true]) (nextArg, ()) = some (nextA, ()) := by
-              rw [denoteArgs_singleton_eq, hda]
-            refine denote_letBindTup_wp (ts := [IvTy true]) (nextArg, ()) []
-              (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) _ _ m hda' ?_
-            have hSh := denote_shiftTFlat Val Cont (shiftLabelsTFlat 0 lsMid.length nextBody)
-              [⟨IvTy true, nextA.val⟩] (vsLocal ++ [⟨IvTy true, iVal⟩]) vsOuter (lsMid ++ lsTgtTail)
-            rw [List.length_singleton, List.length_append, List.length_singleton] at hSh
-            rw [List.append_assoc, List.singleton_append, List.singleton_append] at hSh
-            dsimp only [vals, pushTup]; rw [List.nil_append, hSh]
-            rw [show (⟨IvTy true, nextA.val⟩ : (t : Ty) × Val t) =
-              ⟨IvTy true, incLoopVal true iVal⟩ from hInc]
-            have hShL := denote_shiftLabelsTFlat Val Cont nextBody
-              (⟨IvTy true, incLoopVal true iVal⟩ :: vsOuter) [] lsMid lsTgtTail
-            rw [List.length_nil, List.nil_append, List.nil_append] at hShL
-            rw [List.singleton_append, hShL]; exact hNext m hJVal
-        | false =>
-          dsimp only [inlineJumpTarget]; rw [ite_eq_left hjT, dite_eq_left (by simp [IvTy])]
-          rw [denote_jump_eq, denoteArgs_singleton_eq] at hwp
-          have hLk : lookupL (lsMid ++ ⟨[IvTy false], JLoop⟩ :: lsOuter)
-              [Ty.bits (if false = true then 32 else 64)] lsMid.length = some JLoop := by
-            rw [lookupL_append_drop]; dsimp only [lookupL, listGet?]; exact castListTy_self _ _
-          cases hda : denoteArg (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) nextArg with
-          | none => rw [hLk, hda] at hwp; exact False.elim (wp_hlt_false hwp)
-          | some nextA =>
-            rw [hLk, hda] at hwp; dsimp only at hwp; rw [wp_jump] at hwp; dsimp only [vals] at hwp
-            have hInc := matchInc1Ext_correct (argToSym_correct hEnv nextArg hda) hc2.2
-            have hJVal : JLoop (incLoopVal false iVal, ()) m := by
-              rw [sigma_val_eq hInc] at hwp; exact hwp
-            have hda' : denoteArgs (vsLocal ++ ⟨_, iVal⟩ :: vsOuter)
-                (ts := [IvTy false]) (nextArg, ()) = some (nextA, ()) := by
-              rw [denoteArgs_singleton_eq, hda]
-            refine denote_letBindTup_wp (ts := [IvTy false]) (nextArg, ()) []
-              (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) _ _ m hda' ?_
-            have hSh := denote_shiftTFlat Val Cont (shiftLabelsTFlat 0 lsMid.length nextBody)
-              [⟨IvTy false, nextA.val⟩] (vsLocal ++ [⟨IvTy false, iVal⟩]) vsOuter
-              (lsMid ++ lsTgtTail)
-            rw [List.length_singleton, List.length_append, List.length_singleton] at hSh
-            rw [List.append_assoc, List.singleton_append, List.singleton_append] at hSh
-            dsimp only [vals, pushTup]; rw [List.nil_append, hSh]
-            rw [show (⟨IvTy false, nextA.val⟩ : (t : Ty) × Val t) =
-              ⟨IvTy false, incLoopVal false iVal⟩ from hInc]
-            have hShL := denote_shiftLabelsTFlat Val Cont nextBody
-              (⟨IvTy false, incLoopVal false iVal⟩ :: vsOuter) [] lsMid lsTgtTail
-            rw [List.length_nil, List.nil_append, List.nil_append] at hShL
-            rw [List.singleton_append, hShL]; exact hNext m hJVal
+        cases tsRest with
+        | cons _ _ => cases hc.2
+        | nil =>
+          rcases args with ⟨nextArg, ⟨⟩⟩
+          have hc2 := hc.2; dsimp only at hc2; rw [Bool.and_eq_true] at hc2
+          have hw : w = if is32 then 32 else 64 := beq_iff_eq.mp hc2.1
+          subst hw
+          cases is32 with
+          | true =>
+            have hTs : [Ty.bits (if true = true then 32 else 64)] = [IvTy true] := rfl
+            dsimp only [inlineJumpTarget]; rw [ite_eq_left hjT, dite_eq_left hTs]
+            rw [denote_jump_eq, denoteArgs_singleton_eq] at hwp
+            have hLk : lookupL (lsMid ++ ⟨[IvTy true], JLoop⟩ :: lsOuter)
+                [Ty.bits (if true = true then 32 else 64)] lsMid.length = some JLoop := by
+              rw [lookupL_append_drop]; dsimp only [lookupL, listGet?]; exact castListTy_self _ _
+            cases hda : denoteArg (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) nextArg with
+            | none => rw [hLk, hda] at hwp; exact False.elim (wp_hlt_false hwp)
+            | some nextA =>
+              rw [hLk, hda] at hwp; dsimp only at hwp; rw [wp_jump] at hwp; dsimp only [vals] at hwp
+              have hInc := matchInc1Ext_correct (argToSym_correct hEnv nextArg hda) hc2.2
+              have hJVal : JLoop (incLoopVal true iVal, ()) m := by
+                rw [sigma_val_eq hInc] at hwp; exact hwp
+              have hda' : denoteArgs (vsLocal ++ ⟨_, iVal⟩ :: vsOuter)
+                  (ts := [IvTy true]) (nextArg, ()) = some (nextA, ()) := by
+                rw [denoteArgs_singleton_eq, hda]
+              refine denote_letBindTup_wp (ts := [IvTy true]) (nextArg, ()) []
+                (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) _ _ m hda' ?_
+              have hSh := denote_shiftTFlat Val Cont (shiftLabelsTFlat 0 lsMid.length nextBody)
+                [⟨IvTy true, nextA.val⟩] (vsLocal ++ [⟨IvTy true, iVal⟩]) vsOuter
+                (lsMid ++ lsTgtTail)
+              rw [List.length_singleton, List.length_append, List.length_singleton] at hSh
+              rw [List.append_assoc, List.singleton_append, List.singleton_append] at hSh
+              dsimp only [vals, pushTup]; rw [List.nil_append, hSh]
+              rw [show (⟨IvTy true, nextA.val⟩ : (t : Ty) × Val t) =
+                ⟨IvTy true, incLoopVal true iVal⟩ from hInc]
+              have hShL := denote_shiftLabelsTFlat Val Cont nextBody
+                (⟨IvTy true, incLoopVal true iVal⟩ :: vsOuter) [] lsMid lsTgtTail
+              rw [List.length_nil, List.nil_append, List.nil_append] at hShL
+              rw [List.singleton_append, hShL]; exact hNext m hJVal
+          | false =>
+            have hTs : [Ty.bits (if false = true then 32 else 64)] = [IvTy false] := rfl
+            dsimp only [inlineJumpTarget]; rw [ite_eq_left hjT, dite_eq_left hTs]
+            rw [denote_jump_eq, denoteArgs_singleton_eq] at hwp
+            have hLk : lookupL (lsMid ++ ⟨[IvTy false], JLoop⟩ :: lsOuter)
+                [Ty.bits (if false = true then 32 else 64)] lsMid.length = some JLoop := by
+              rw [lookupL_append_drop]; dsimp only [lookupL, listGet?]; exact castListTy_self _ _
+            cases hda : denoteArg (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) nextArg with
+            | none => rw [hLk, hda] at hwp; exact False.elim (wp_hlt_false hwp)
+            | some nextA =>
+              rw [hLk, hda] at hwp; dsimp only at hwp; rw [wp_jump] at hwp; dsimp only [vals] at hwp
+              have hInc := matchInc1Ext_correct (argToSym_correct hEnv nextArg hda) hc2.2
+              have hJVal : JLoop (incLoopVal false iVal, ()) m := by
+                rw [sigma_val_eq hInc] at hwp; exact hwp
+              have hda' : denoteArgs (vsLocal ++ ⟨_, iVal⟩ :: vsOuter)
+                  (ts := [IvTy false]) (nextArg, ()) = some (nextA, ()) := by
+                rw [denoteArgs_singleton_eq, hda]
+              refine denote_letBindTup_wp (ts := [IvTy false]) (nextArg, ()) []
+                (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) _ _ m hda' ?_
+              have hSh := denote_shiftTFlat Val Cont (shiftLabelsTFlat 0 lsMid.length nextBody)
+                [⟨IvTy false, nextA.val⟩] (vsLocal ++ [⟨IvTy false, iVal⟩]) vsOuter
+                (lsMid ++ lsTgtTail)
+              rw [List.length_singleton, List.length_append, List.length_singleton] at hSh
+              rw [List.append_assoc, List.singleton_append, List.singleton_append] at hSh
+              dsimp only [vals, pushTup]; rw [List.nil_append, hSh]
+              rw [show (⟨IvTy false, nextA.val⟩ : (t : Ty) × Val t) =
+                ⟨IvTy false, incLoopVal false iVal⟩ from hInc]
+              have hShL := denote_shiftLabelsTFlat Val Cont nextBody
+                (⟨IvTy false, incLoopVal false iVal⟩ :: vsOuter) [] lsMid lsTgtTail
+              rw [List.length_nil, List.nil_append, List.nil_append] at hShL
+              rw [List.singleton_append, hShL]; exact hNext m hJVal
       | bool | float _ | pair _ _ => cases hc.2
-    · have h2 := hc.2; simp at h2
   | .group (sig := [ts1]) (.cons b1 .nil) k, lsMid, env, vsLocal, m, hc, hEnv, hwp => by
     rw [checkTrueArmCounted_group_one] at hc; rw [Bool.and_eq_true, Bool.and_eq_true] at hc
     let vsAll := vsLocal ++ ⟨IvTy is32, iVal⟩ :: vsOuter
@@ -553,95 +562,92 @@ public theorem checkTrueArmCounted_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     change false = true at hc; cases hc
 
 mutual
-public theorem zpJumps_shiftLabelsTFlat {rs : List Ty} (l dl nl : Nat) (hl : l ≤ dl) :
+private theorem zpJumps_shiftLabelsTFlat {rs : List Ty} (l dl nl : Nat) (hl : l ≤ dl) :
     (tf : TFlat rs) → zpJumps l (shiftLabelsTFlat (dl + 1) nl tf) = zpJumps l tf
   | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
   | .callTable _ _ _ _ k | .callInd _ _ _ k | .stackalloc _ _ _ _ k => by
-    unfold shiftLabelsTFlat zpJumps; exact zpJumps_shiftLabelsTFlat l dl nl hl k
+    unfold shiftLabelsTFlat; dsimp only [zpJumps]; exact zpJumps_shiftLabelsTFlat l dl nl hl k
   | .jnz _ t e => by
-    unfold shiftLabelsTFlat zpJumps
+    unfold shiftLabelsTFlat; dsimp only [zpJumps]
     rw [zpJumps_shiftLabelsTFlat l dl nl hl t, zpJumps_shiftLabelsTFlat l dl nl hl e]
   | .jump j _ => by
-    unfold shiftLabelsTFlat zpJumps
-    split
-    · next hj =>
-      simp [beq_false_of_ne (by omega : j + nl ≠ l), beq_false_of_ne (by omega : j ≠ l)]
-    · rfl
-  | .ret _ | .exit _ _ | .hlt => by unfold shiftLabelsTFlat zpJumps; rfl
+    unfold shiftLabelsTFlat; dsimp only [zpJumps]
+    by_cases hj : j ≥ dl + 1
+    · rw [ite_eq_left hj, beq_false_of_ne (by omega : j + nl ≠ l),
+        beq_false_of_ne (by omega : j ≠ l)]
+    · rw [ite_eq_right hj]
+  | .ret _ | .exit _ _ | .hlt => by unfold shiftLabelsTFlat; rfl
   | .group (sig := sig) bs k => by
-    unfold shiftLabelsTFlat zpJumps
+    unfold shiftLabelsTFlat; dsimp only [zpJumps]
     have hb := zpJumpsB_shiftLabelsTBlocks (l + sig.length) (dl + sig.length) nl (by omega) bs
     have hk := zpJumps_shiftLabelsTFlat (l + sig.length) (dl + sig.length) nl (by omega) k
     rw [show dl + 1 + sig.length = dl + sig.length + 1 by omega]; rw [hb, hk]
 
-public theorem zpJumpsB_shiftLabelsTBlocks {rs : List Ty} (l dl nl : Nat) (hl : l ≤ dl) :
+private theorem zpJumpsB_shiftLabelsTBlocks {rs : List Ty} (l dl nl : Nat) (hl : l ≤ dl) :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) →
     zpJumpsB l (shiftLabelsTBlocks (dl + 1) nl bs) = zpJumpsB l bs
-  | _, .nil => by unfold shiftLabelsTBlocks zpJumpsB; rfl
+  | _, .nil => by unfold shiftLabelsTBlocks; rfl
   | _, .cons b bs => by
-    unfold shiftLabelsTBlocks zpJumpsB
+    unfold shiftLabelsTBlocks; dsimp only [zpJumpsB]
     rw [zpJumps_shiftLabelsTFlat l dl nl hl b, zpJumpsB_shiftLabelsTBlocks l dl nl hl bs]
 end
 
-public theorem checkJoinEntry0_shiftLabels {rs : List Ty} (is32 : Bool) (dl nl : Nat)
+private theorem checkJoinEntry0_shiftLabels {rs : List Ty} (is32 : Bool) (dl nl : Nat)
     (hdl : 1 ≤ dl) : (tf : TFlat rs) → (env : Array SymExt) →
     checkJoinEntry0 is32 env dl (shiftLabelsTFlat (dl + 1) nl tf) = checkJoinEntry0 is32 env dl tf
-  | .let_ op k, env => by
-    unfold shiftLabelsTFlat checkJoinEntry0
+  | .let_ _ k, _ => by
+    unfold shiftLabelsTFlat; dsimp only [checkJoinEntry0]
     rw [checkJoinEntry0_shiftLabels is32 dl nl hdl k]
-  | .load _ _ k, env => by
-    unfold shiftLabelsTFlat checkJoinEntry0
+  | .load _ _ k, _ => by
+    unfold shiftLabelsTFlat; dsimp only [checkJoinEntry0]
     exact checkJoinEntry0_shiftLabels is32 dl nl hdl k _
-  | .store _ _ k, env => by
-    unfold shiftLabelsTFlat checkJoinEntry0
+  | .store _ _ k, _ => by
+    unfold shiftLabelsTFlat; dsimp only [checkJoinEntry0]
     exact checkJoinEntry0_shiftLabels is32 dl nl hdl k _
-  | .jnz _ t e, env => by
-    unfold shiftLabelsTFlat checkJoinEntry0
+  | .jnz _ t e, _ => by
+    unfold shiftLabelsTFlat; dsimp only [checkJoinEntry0]
     rw [checkJoinEntry0_shiftLabels is32 dl nl hdl t, checkJoinEntry0_shiftLabels is32 dl nl hdl e]
-  | .jump j args, env => by
-    unfold shiftLabelsTFlat checkJoinEntry0
-    split
-    · next hj =>
-      simp [beq_false_of_ne (by omega : j + nl ≠ 0), beq_false_of_ne (by omega : j + nl ≠ dl),
+  | .jump j _, _ => by
+    unfold shiftLabelsTFlat; dsimp only [checkJoinEntry0]
+    by_cases hj : j ≥ dl + 1
+    · rw [ite_eq_left hj, beq_false_of_ne (by omega : j + nl ≠ 0),
+        beq_false_of_ne (by omega : j + nl ≠ dl),
         beq_false_of_ne (by omega : j ≠ 0), beq_false_of_ne (by omega : j ≠ dl)]
-    · rfl
+    · rw [ite_eq_right hj]
   | .roAddr _ _, _ | .fnAddr _ _, _ | .call _ _ _ _ _, _ | .callTable _ _ _ _ _, _
   | .callInd _ _ _ _, _ | .stackalloc _ _ _ _ _, _
   | .ret _, _ | .exit _ _, _ | .hlt, _ | .group _ _, _ => by
-    unfold shiftLabelsTFlat checkJoinEntry0; rfl
+    unfold shiftLabelsTFlat; rfl
 
-public theorem checkTrueArmCounted_shiftLabels {rs : List Ty} (is32 : Bool) (dl nl : Nat) :
+private theorem checkTrueArmCounted_shiftLabels {rs : List Ty} (is32 : Bool) (dl nl : Nat) :
     (tf : TFlat rs) → (env : Array SymExt) →
     checkTrueArmCounted is32 env dl (shiftLabelsTFlat (dl + 1) nl tf) =
       checkTrueArmCounted is32 env dl tf
-  | .let_ op k, env => by
+  | .let_ _ k, _ => by
     unfold shiftLabelsTFlat
     rw [checkTrueArmCounted_let, checkTrueArmCounted_let,
       checkTrueArmCounted_shiftLabels is32 dl nl k]
-  | .load _ _ k, env => by
+  | .load _ _ k, _ => by
     unfold shiftLabelsTFlat
     rw [checkTrueArmCounted_load, checkTrueArmCounted_load]
     exact checkTrueArmCounted_shiftLabels is32 dl nl k _
-  | .store _ _ k, env => by
+  | .store _ _ k, _ => by
     unfold shiftLabelsTFlat
     rw [checkTrueArmCounted_store, checkTrueArmCounted_store]
     exact checkTrueArmCounted_shiftLabels is32 dl nl k _
-  | .jnz _ t e, env => by
+  | .jnz _ t e, _ => by
     unfold shiftLabelsTFlat
     rw [checkTrueArmCounted_jnz, checkTrueArmCounted_jnz,
       checkTrueArmCounted_shiftLabels is32 dl nl t, checkTrueArmCounted_shiftLabels is32 dl nl e]
-  | .jump (ts := ts) j args, env => by
-    unfold shiftLabelsTFlat
-    dsimp only [checkTrueArmCounted]
-    split
-    · next hj =>
-      simp [beq_false_of_ne (by omega : j + nl ≠ dl), beq_false_of_ne (by omega : j ≠ dl)]
-    · rfl
-  | .group (sig := [ts1]) (.cons b1 .nil) k1, env => by
-    unfold shiftLabelsTFlat shiftLabelsTBlocks
-    have hNil : shiftLabelsTBlocks (dl + 1 + [ts1].length) nl (.nil : TBlocks rs []) = .nil := by
-      unfold shiftLabelsTBlocks; rfl
-    rw [hNil, checkTrueArmCounted_group_one, checkTrueArmCounted_group_one]
+  | .jump j _, _ => by
+    unfold shiftLabelsTFlat; dsimp only [checkTrueArmCounted]
+    by_cases hj : j ≥ dl + 1
+    · rw [ite_eq_left hj, beq_false_of_ne (by omega : j + nl ≠ dl),
+        beq_false_of_ne (by omega : j ≠ dl)]
+    · rw [ite_eq_right hj]
+  | .group (sig := [ts1]) (.cons b1 .nil) k1, _ => by
+    unfold shiftLabelsTFlat shiftLabelsTBlocks shiftLabelsTBlocks
+    rw [checkTrueArmCounted_group_one, checkTrueArmCounted_group_one]
     have h1 : ([ts1] : List (List Ty)).length = 1 := rfl
     rw [h1, zpJumps_shiftLabelsTFlat 0 (dl + 1) nl (by omega),
       checkTrueArmCounted_shiftLabels is32 (dl + 1) nl b1,
@@ -649,8 +655,7 @@ public theorem checkTrueArmCounted_shiftLabels {rs : List Ty} (is32 : Bool) (dl 
   | .group .nil _, _ | .group (.cons _ (.cons _ _)) _, _ | .roAddr _ _, _ | .fnAddr _ _, _
   | .call _ _ _ _ _, _ | .callTable _ _ _ _ _, _ | .callInd _ _ _ _, _ | .stackalloc _ _ _ _ _, _
   | .ret _, _ | .exit _ _, _ | .hlt, _ => by
-    unfold shiftLabelsTFlat; try unfold shiftLabelsTBlocks
-    rfl
+    unfold shiftLabelsTFlat; rfl
 
 public theorem mkDoWhileTail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
@@ -784,7 +789,7 @@ public theorem mkDoWhileTail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         rcases hWI with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
         · have hArm' : checkTrueArmCounted true #[] 0
               (shiftLabelsTFlat 1 1 (stripJnzTrue body)) = true := by
-            simpa [checkTrueArmCounted_shiftLabels] using hArm
+            rw [checkTrueArmCounted_shiftLabels]; exact hArm
           refine checkTrueArmCounted_wp (lsTgtTail := ⟨[.bits 32], JDoWhile⟩ :: ls1) ?_
             (shiftLabelsTFlat 1 1 (stripJnzTrue body)) [] hArm' symExtEnvMatch_empty hStepSh
           intro m'' hKNext
@@ -824,7 +829,7 @@ public theorem mkDoWhileTail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
             dsimp only; rw [wp_jump]; exact hKNext
         · have hArm' : checkTrueArmCounted false #[] 0
               (shiftLabelsTFlat 1 1 (stripJnzTrue body)) = true := by
-            simpa [checkTrueArmCounted_shiftLabels] using hArm
+            rw [checkTrueArmCounted_shiftLabels]; exact hArm
           refine checkTrueArmCounted_wp (lsTgtTail := ⟨[.bits 64], JDoWhile⟩ :: ls1) ?_
             (shiftLabelsTFlat 1 1 (stripJnzTrue body)) [] hArm' symExtEnvMatch_empty hStepSh
           intro m'' hKNext
@@ -1399,7 +1404,7 @@ private theorem widenFillExt_wp_case {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
     | mk jl u => cases u; dsimp only [JLoopOrig]; rw [hEq]; rfl
   have hJInit : JLoopOrig (initA.val, ()) m := by
     rw [hPushJs, denote_jump_eq, denoteArgs_singleton_eq, lookupL_0, hdInit] at hwp
-    simpa [wp_jump, vals, Arg.val] using hwp
+    dsimp only [vals, Arg.val] at hwp; rw [wp_jump] at hwp; exact hwp
   have hArm : checkTrueArmCounted is32 #[] 0 (stripJnzTrue body) = true :=
     matchMultiFillBody_checkTrueArm body hm
   have hStepT : ∀ (J : Cont [.bits w]) (i' : BitVec w) (m' : Mem 64),
@@ -1444,15 +1449,15 @@ private theorem widenFillExt_wp_case {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
         dsimp only [cmpBoundOk]; cases isLt
         · exact decide_eq_true (BitVec.le_def.mpr hLe)
         · exact decide_eq_true (BitVec.lt_def.mpr hiLt)
-      simpa [bv64OfW_32, incLoopVal] using
-        hBodyMatched [] i' m' bndA symExtEnvMatch_empty hdBnd hCmpT (hBodyStep i' m' hJi)
+      have hbm := hBodyMatched [] i' m' bndA symExtEnvMatch_empty hdBnd hCmpT (hBodyStep i' m' hJi)
+      dsimp only [incLoopVal] at hbm; simpa only [bv64OfW_32] using hbm
     exact widenFillExt_loop_wp hwEq hu1 hu64 isLt hdInit hdBnd hLen1 hStep hF2 hJI
       hLoopTrue hLoopFalse hStepScal
   | false =>
     obtain ⟨isLt', bnd', ss, hFb, hF2, hBodyMatched⟩ :=
       matchMultiFillBody_spec (Γ := Γ) (Q := Q) (X := X) (vsOuter := vs) (ls := ls)
         (is32 := false) (JLoop := JLoop) hCtxV body hEmpty
-        (by simpa [pushTypes] using hwf1) hm
+        (by dsimp only [pushTypes] at hwf1; exact hwf1) hm
     dsimp only [mkFB] at hFb; cases hFb
     have hStepScal : ∀ (i' : BitVec 64) (m' : Mem 64),
         i'.toNat < bndA.val.toNat → JLoop (i', ()) m' →
@@ -1464,8 +1469,8 @@ private theorem widenFillExt_wp_case {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
         dsimp only [cmpBoundOk]; cases isLt
         · exact decide_eq_true (BitVec.le_def.mpr hLe)
         · exact decide_eq_true (BitVec.lt_def.mpr hiLt)
-      simpa [bv64OfW_64, incLoopVal] using
-        hBodyMatched [] i' m' bndA symExtEnvMatch_empty hdBnd hCmpT (hBodyStep i' m' hJi)
+      have hbm := hBodyMatched [] i' m' bndA symExtEnvMatch_empty hdBnd hCmpT (hBodyStep i' m' hJi)
+      dsimp only [incLoopVal] at hbm; simpa only [bv64OfW_64] using hbm
     exact widenFillExt_loop_wp hwEq hu1 hu64 isLt hdInit hdBnd hLen1 hStep hF2 hJI
       hLoopTrue hLoopFalse hStepScal
 
@@ -1511,7 +1516,7 @@ public theorem widenFillExt_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X : 
         | mk jl u => cases u; dsimp only [JLoop]; rw [hEq]; rfl
       have hJInit : JLoop (initA.val, ()) m := by
         rw [hPushJs, denote_jump_eq, denoteArgs_singleton_eq, lookupL_0, hdInit] at hwp
-        simpa [wp_jump, vals, Arg.val] using hwp
+        dsimp only [vals, Arg.val] at hwp; rw [wp_jump] at hwp; exact hwp
       have hBodyStep : ∀ i' m', JLoop (i', ()) m' →
           wp Γ Q X (denote Val Cont body (⟨i32, i'⟩ :: vs) (⟨[i32], JLoop⟩ :: ls)) m' := by
         intro i' m' hJi
@@ -1565,16 +1570,14 @@ private theorem mkSeqStores_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} (fill64 : BitVec 64) (cont : Nat → TFlat rs)
     (hCont : ∀ d, PassFlatKit.callsOkTF allowed exits (cont d)) :
     ∀ n64, PassFlatKit.callsOkTF allowed exits (mkSeqStores fill64 n64 cont)
-  | 0 => by simp [mkSeqStores]
-  | r + 1 => by
-    dsimp only [mkSeqStores]; simp only [PassFlatKit.callsOkTF_store]
-    exact mkSeqStoresGo_callsOk fill64 cont hCont 1 r
+  | 0 => trivial
+  | r + 1 => mkSeqStoresGo_callsOk fill64 cont hCont 1 r
 
 private theorem emitWideStreams_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} (w stepK : Nat) :
     (stores : List StoreSpec) → ∀ (d iD i64D : Nat),
       PassFlatKit.callsOkTF allowed exits (emitWideStreams (rs := rs) w stepK stores d iD i64D)
-  | [], _, _, _ => by simp [emitWideStreams]
+  | [], _, _, _ => trivial
   | st :: rest, d, iD, i64D => by
     dsimp only [emitWideStreams]
     have hAfterOff : ∀ d1 iD1 i64D1 idx,
@@ -1590,27 +1593,24 @@ private theorem emitWideStreams_callsOk {allowed : List SigEntry} {exits : List 
                 (mkSeqStores (rs := rs) st.fill64 (stepK / (8 >>> st.shift)) (fun pushed =>
                   emitWideStreams w stepK rest (d1 + 1 + 1 + pushed)
                     (iD1 + 1 + 1 + pushed) (i64D1 + 1 + 1 + pushed))))) := by
-      intro d1 iD1 i64D1 _; split
-      · simp only [PassFlatKit.callsOkTF_let]
-        exact mkSeqStores_callsOk st.fill64 _ (fun p => emitWideStreams_callsOk w stepK rest _ _ _)
+      intro d1 iD1 i64D1 _
+      by_cases hs : (st.shift == 0) = true
+      · rw [ite_eq_left hs]
+        exact mkSeqStores_callsOk st.fill64 _ (fun _ => emitWideStreams_callsOk w stepK rest _ _ _)
           _
-      · simp only [PassFlatKit.callsOkTF_let]
-        exact mkSeqStores_callsOk st.fill64 _ (fun p => emitWideStreams_callsOk w stepK rest _ _ _)
+      · rw [ite_eq_right hs]
+        exact mkSeqStores_callsOk st.fill64 _ (fun _ => emitWideStreams_callsOk w stepK rest _ _ _)
           _
     cases st.off?
     · exact hAfterOff d iD i64D _
-    · simp only [PassFlatKit.callsOkTF_let]; exact hAfterOff _ _ _ _
+    · exact hAfterOff _ _ _ _
 
 private theorem mkPairChecks_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} (w : Nat) (initArg : Arg K (.bits w)) :
     (pairs : List ((Nat × Nat) × (Nat × Nat))) → (d : Nat) →
       PassFlatKit.callsOkTF allowed exits (mkPairChecks (rs := rs) w initArg pairs d)
-  | [], _ => by simp [mkPairChecks]
-  | _ :: rest, d => by
-    dsimp only [mkPairChecks]
-    simp only [PassFlatKit.callsOkTF_let, PassFlatKit.callsOkTF_jnz, PassFlatKit.callsOkTF_jump,
-      and_true]
-    exact mkPairChecks_callsOk w initArg rest (d + 3)
+  | [], _ => trivial
+  | _ :: rest, d => ⟨mkPairChecks_callsOk w initArg rest (d + 3), trivial⟩
 
 private theorem mkStreamBounds_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} (w : Nat) (initArg : Arg K (.bits w)) (rL iL : Nat) :
@@ -1635,14 +1635,19 @@ private theorem mkMultiWideWrapper_callsOk {allowed : List SigEntry} {exits : Li
   refine callsOk_mkDoWhileTail w isLt bound hb ?_
   simp only [PassFlatKit.callsOkTF_group, PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil,
     PassFlatKit.callsOkTF_let, PassFlatKit.callsOkTF_jnz, PassFlatKit.callsOkTF_jump, and_true]
-  refine ⟨by split <;> simp [emitWideStreams_callsOk], ?_⟩
-  split
-  · simp
-  · split
-    · simp [mkStreamBounds_callsOk (rs := rs)]
-    · split
-      · simp [mkStreamBounds_callsOk (rs := rs)]
-      · simp
+  refine ⟨by
+    by_cases hw32 : (w == 32) = true
+    · rw [ite_eq_left hw32]; exact emitWideStreams_callsOk w stepK _ _ _ _
+    · rw [ite_eq_right hw32]; exact emitWideStreams_callsOk w stepK _ _ _ _, ?_⟩
+  by_cases hsl : stores.length ≤ 1
+  · rw [ite_eq_left hsl]; trivial
+  · rw [ite_eq_right hsl]
+    by_cases hw32 : w = 32
+    · subst hw32; rw [dite_eq_left rfl]; exact mkStreamBounds_callsOk 32 _ _ _ _ _ _
+    · rw [dite_eq_right hw32]
+      by_cases hw64 : w = 64
+      · subst hw64; rw [dite_eq_left rfl]; exact ⟨mkStreamBounds_callsOk 64 _ _ _ _ _ _, trivial⟩
+      · rw [dite_eq_right hw64]; trivial
 
 public theorem widenFillExt_callsOk {allowed : List SigEntry} {exits : List Sym} {rs ts0 : List Ty}
     {unrollN : Nat} {constEnv : ConstEnv} {body k res : TFlat rs}
@@ -1700,8 +1705,8 @@ private theorem wfCheck_checkJoinEntry0 {rs : List Ty} {GOuter : List Ty} {is32 
     by_cases hj0 : j == 0
     · rw [wfCheck_jump_eq, Bool.and_eq_true] at hwf ⊢
       have hEq0 : j = 0 := beq_iff_eq.mp hj0; subst hEq0
-      rcases DPre with _ | ⟨d0, dr⟩; · simp at h1
-      simp only [List.cons_append, listGet?_cons_zero_eq] at hwf ⊢; exact hwf
+      rcases DPre with _ | ⟨d0, dr⟩; · cases h1
+      rw [List.cons_append, listGet?_cons_zero_eq] at hwf ⊢; exact hwf
     · rw [ite_eq_right (by simp [hj0])] at hc
       by_cases hjT : j == DPre.length
       · have hEqT : j = DPre.length := beq_iff_eq.mp hjT; subst hEqT
@@ -1847,38 +1852,40 @@ private theorem wfCheck_checkJoinEntry0_elim {rs : List Ty} {GOuter : List Ty} {
       dsimp only [inlineJumpTarget]
       rw [ite_eq_right (by simp [Nat.ne_of_lt h1])]
       rw [wfCheck_jump_eq, Bool.and_eq_true] at hwf ⊢
-      rcases DPre with _ | ⟨d0, dr⟩; · simp at h1
-      simp only [List.cons_append, listGet?_cons_zero_eq] at hwf ⊢; exact hwf
+      rcases DPre with _ | ⟨d0, dr⟩; · cases h1
+      rw [List.cons_append, listGet?_cons_zero_eq] at hwf ⊢; exact hwf
     · rw [ite_eq_right hj0] at hc
       by_cases hjT : (j == DPre.length) = true
       · have hEqT : j = DPre.length := beq_iff_eq.mp hjT; subst hEqT
         rw [ite_eq_left hjT] at hc
-        rcases ts with _ | ⟨t0, _ | ⟨t1, tr⟩⟩
+        rcases ts with _ | ⟨t0, tsRest⟩
         · cases hc
         · cases t0 with
           | bits w =>
-            dsimp only at hc; rw [Bool.and_eq_true] at hc
-            have hw : w = if is32 then 32 else 64 := by simp_all
-            have hTs : [Ty.bits w] = [IvTy is32] := by cases is32 <;> simp [IvTy, hw]
-            dsimp only [inlineJumpTarget]
-            rw [ite_eq_left hjT, dite_eq_left hTs]
-            rw [wfCheck_jump_eq, Bool.and_eq_true,
-              listGet?_append_drop DPre _ DPre.length (Nat.le_refl _),
-              Nat.sub_self, listGet?_cons_zero_eq] at hwf
-            have hAw : checkArgs (GLocal ++ IvTy is32 :: GOuter) (hTs ▸ args) = true := by
-              rw [checkArgs_cast_cons]; exact hwf.2
-            refine wfCheck_letBindTup (D := DPre ++ DPost) (hTs ▸ args) []
-              (GLocal ++ IvTy is32 :: GOuter) _ hAw ?_
-            have hSh := wfCheck_shiftTFlat [IvTy is32] (GLocal ++ [IvTy is32]) GOuter
-              (DPre ++ DPost) (shiftLabelsTFlat 0 DPre.length nextBody)
-            rw [List.length_singleton, List.length_append, List.length_singleton] at hSh
-            rw [List.append_assoc] at hSh; simp only [List.singleton_append] at hSh
-            rw [List.nil_append, pushTypes_cons_eq, pushTypes_nil_eq, hSh]
-            have hShL := wfCheck_shiftLabelsTFlat (IvTy is32 :: GOuter) [] DPre DPost nextBody
-            rw [List.length_nil, List.nil_append, List.nil_append] at hShL
-            rw [hShL]; exact hNext
+            cases tsRest with
+            | cons _ _ => cases hc
+            | nil =>
+              dsimp only at hc; rw [Bool.and_eq_true] at hc
+              have hw : w = if is32 then 32 else 64 := beq_iff_eq.mp hc.1
+              have hTs : [Ty.bits w] = [IvTy is32] := by cases is32 <;> subst hw <;> rfl
+              dsimp only [inlineJumpTarget]
+              rw [ite_eq_left hjT, dite_eq_left hTs]
+              rw [wfCheck_jump_eq, Bool.and_eq_true,
+                listGet?_append_drop DPre _ DPre.length (Nat.le_refl _),
+                Nat.sub_self, listGet?_cons_zero_eq] at hwf
+              have hAw : checkArgs (GLocal ++ IvTy is32 :: GOuter) (hTs ▸ args) = true := by
+                rw [checkArgs_cast_cons]; exact hwf.2
+              refine wfCheck_letBindTup (D := DPre ++ DPost) (hTs ▸ args) []
+                (GLocal ++ IvTy is32 :: GOuter) _ hAw ?_
+              have hSh := wfCheck_shiftTFlat [IvTy is32] (GLocal ++ [IvTy is32]) GOuter
+                (DPre ++ DPost) (shiftLabelsTFlat 0 DPre.length nextBody)
+              rw [List.length_singleton, List.length_append, List.length_singleton] at hSh
+              rw [List.append_assoc] at hSh; simp only [List.singleton_append] at hSh
+              rw [List.nil_append, pushTypes_cons_eq, pushTypes_nil_eq, hSh]
+              have hShL := wfCheck_shiftLabelsTFlat (IvTy is32 :: GOuter) [] DPre DPost nextBody
+              rw [List.length_nil, List.nil_append, List.nil_append] at hShL
+              rw [hShL]; exact hNext
           | bool | float _ | pair _ _ => cases hc
-        · simp at hc
       · rw [ite_eq_right hjT] at hc; cases hc
   | .roAddr _ _, _, _, _, _, hc, _ | .fnAddr _ _, _, _, _, _, hc, _
   | .call _ _ _ _ _, _, _, _, _, hc, _ | .callInd _ _ _ _, _, _, _, _, hc, _
@@ -1922,32 +1929,34 @@ private theorem wfCheck_checkTrueArmCounted_elim {rs : List Ty} {GOuter : List T
   | .jump (ts := ts) j args, GLocal, _, DPre, hc, hwf => by
     dsimp only [checkTrueArmCounted] at hc; rw [Bool.and_eq_true] at hc
     have hEqT : j = DPre.length := beq_iff_eq.mp hc.1; subst hEqT
-    rcases ts with _ | ⟨t0, _ | ⟨t1, tr⟩⟩
+    rcases ts with _ | ⟨t0, tsRest⟩
     · cases hc.2
     · cases t0 with
       | bits w =>
-        have hc2 := hc.2; dsimp only at hc2; rw [Bool.and_eq_true] at hc2
-        have hw : w = if is32 then 32 else 64 := by simp_all
-        have hTs : [Ty.bits w] = [IvTy is32] := by cases is32 <;> simp [IvTy, hw]
-        dsimp only [inlineJumpTarget]
-        rw [ite_eq_left hc.1, dite_eq_left hTs]
-        rw [wfCheck_jump_eq, Bool.and_eq_true,
-          listGet?_append_drop DPre _ DPre.length (Nat.le_refl _),
-          Nat.sub_self, listGet?_cons_zero_eq] at hwf
-        have hAw : checkArgs (GLocal ++ IvTy is32 :: GOuter) (hTs ▸ args) = true := by
-          rw [checkArgs_cast_cons]; exact hwf.2
-        refine wfCheck_letBindTup (D := DPre ++ DPost) (hTs ▸ args) []
-          (GLocal ++ IvTy is32 :: GOuter) _ hAw ?_
-        have hSh := wfCheck_shiftTFlat [IvTy is32] (GLocal ++ [IvTy is32]) GOuter
-          (DPre ++ DPost) (shiftLabelsTFlat 0 DPre.length nextBody)
-        rw [List.length_singleton, List.length_append, List.length_singleton] at hSh
-        rw [List.append_assoc] at hSh; simp only [List.singleton_append] at hSh
-        rw [List.nil_append, pushTypes_cons_eq, pushTypes_nil_eq, hSh]
-        have hShL := wfCheck_shiftLabelsTFlat (IvTy is32 :: GOuter) [] DPre DPost nextBody
-        rw [List.length_nil, List.nil_append, List.nil_append] at hShL
-        rw [hShL]; exact hNext
+        cases tsRest with
+        | cons _ _ => cases hc.2
+        | nil =>
+          have hc2 := hc.2; dsimp only at hc2; rw [Bool.and_eq_true] at hc2
+          have hw : w = if is32 then 32 else 64 := beq_iff_eq.mp hc2.1
+          have hTs : [Ty.bits w] = [IvTy is32] := by cases is32 <;> subst hw <;> rfl
+          dsimp only [inlineJumpTarget]
+          rw [ite_eq_left hc.1, dite_eq_left hTs]
+          rw [wfCheck_jump_eq, Bool.and_eq_true,
+            listGet?_append_drop DPre _ DPre.length (Nat.le_refl _),
+            Nat.sub_self, listGet?_cons_zero_eq] at hwf
+          have hAw : checkArgs (GLocal ++ IvTy is32 :: GOuter) (hTs ▸ args) = true := by
+            rw [checkArgs_cast_cons]; exact hwf.2
+          refine wfCheck_letBindTup (D := DPre ++ DPost) (hTs ▸ args) []
+            (GLocal ++ IvTy is32 :: GOuter) _ hAw ?_
+          have hSh := wfCheck_shiftTFlat [IvTy is32] (GLocal ++ [IvTy is32]) GOuter
+            (DPre ++ DPost) (shiftLabelsTFlat 0 DPre.length nextBody)
+          rw [List.length_singleton, List.length_append, List.length_singleton] at hSh
+          rw [List.append_assoc] at hSh; simp only [List.singleton_append] at hSh
+          rw [List.nil_append, pushTypes_cons_eq, pushTypes_nil_eq, hSh]
+          have hShL := wfCheck_shiftLabelsTFlat (IvTy is32 :: GOuter) [] DPre DPost nextBody
+          rw [List.length_nil, List.nil_append, List.nil_append] at hShL
+          rw [hShL]; exact hNext
       | bool | float _ | pair _ _ => cases hc.2
-    · have h2 := hc.2; simp at h2
   | .group (sig := [ts1]) (.cons b1 .nil) k, GLocal, env, DPre, hc, hwf => by
     rw [checkTrueArmCounted_group_one] at hc; rw [Bool.and_eq_true, Bool.and_eq_true] at hc
     dsimp only [inlineJumpTarget, inlineJumpTargetB]

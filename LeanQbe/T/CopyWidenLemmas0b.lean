@@ -602,8 +602,12 @@ private theorem wfCheck_mkSmallDisjointCopy {rs : List Ty} {GOuter : List Ty}
       else TFlat.let_ (op2 (.add i64) (tArgShift 2 st.dst.base)
         (.imm ((initVal.setWidth 64 + o2) <<< st.shift))) bodyT).wfCheck
       ([i64, i64] ++ GOuter) DOuter = true := fun bodyT hBT => by
-    split <;> simp only [t_step_simp, and_true] <;> exact ⟨hDst2, hBT⟩
-  split <;> simp only [t_step_simp, and_true] <;> exact ⟨hSrc1, hBindDst _ hBody⟩
+    by_cases hz : ((initVal.setWidth 64 + o2) <<< st.shift == 0#64) = true
+    · rw [ite_eq_left hz]; simp only [t_step_simp]; exact ⟨hDst2, hBT⟩
+    · rw [ite_eq_right hz]; simp only [t_step_simp, and_true]; exact ⟨hDst2, hBT⟩
+  by_cases hz : ((initVal.setWidth 64 + o1) <<< st.shift == 0#64) = true
+  · rw [ite_eq_left hz]; simp only [t_step_simp]; exact ⟨hSrc1, hBindDst _ hBody⟩
+  · rw [ite_eq_right hz]; simp only [t_step_simp, and_true]; exact ⟨hSrc1, hBindDst _ hBody⟩
 
 private theorem p_ite_none_some {α : Type _} {P : Prop} [Decidable P] {t : Option α} {x : α}
     (h : (if P then none else t) = some x) : ¬ P ∧ t = some x := by
@@ -706,9 +710,9 @@ private theorem callsOk_mkPtrOff {allowed : List SigEntry} {exits : List Sym} {r
     (hCont : ∀ a d', callsOkTF allowed exits (cont a d')) :
     callsOkTF allowed exits (mkPtrOff ptrLvl d byteOff cont norm0?) := by
   dsimp only [mkPtrOff]
-  split
-  · cases norm0? <;> exact hCont _ _
-  · exact hCont _ _
+  by_cases hb0 : (byteOff == 0) = true
+  · rw [ite_eq_left hb0]; cases norm0? <;> exact hCont _ _
+  · rw [ite_eq_right hb0]; exact hCont _ _
 
 private theorem callsOk_emitCopyChunk4 {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     {srcLvl dstLvl byteOff d : Nat} {srcNorm0? dstNorm0? : Option (Nat × BitVec 64)}
@@ -750,14 +754,45 @@ private theorem callsOk_mkSmallDisjointCopy {allowed : List SigEntry} {exits : L
   have hEnd : ∀ dEnd, callsOkTF allowed exits
       (shiftTFlat 1 dEnd (unshiftLabelsTFlat 0 fls)) := fun dEnd =>
     callsOk_shiftTFlat 1 dEnd _ (callsOk_unshiftLabelsTFlat 0 fls hFls)
-  simp only [PassFlatKit.callsOkTF_let]
-  split <;> simp only [PassFlatKit.callsOkTF_let] <;>
-    (split <;> simp only [PassFlatKit.callsOkTF_let] <;>
-      refine callsOk_emitCopyChunks4 _ _ _ _ _ _ _ _ fun _ _ =>
-        callsOk_emitCopyRem64 _ _ _ _ _ _ _ _ fun _ _ => by
-          split
-          · exact callsOk_mkPtrOff fun _ _ => callsOk_mkPtrOff fun _ _ => hEnd _
-          · exact hEnd _)
+  have hTail : callsOkTF allowed exits
+      (emitCopyChunks4 1 2
+        (if srcOff == 0#64 then none else some (0, srcOff))
+        (if dstOff == 0#64 then none else some (0, dstOff))
+        (trip * (1 <<< st.shift) / 32) 0 3 fun off1 d1 =>
+          emitCopyRem64 1 2
+            (if srcOff == 0#64 then none else some (0, srcOff))
+            (if dstOff == 0#64 then none else some (0, dstOff))
+            (trip * (1 <<< st.shift) % 32 / 8) off1 d1 fun byteOff d =>
+              if (trip * (1 <<< st.shift) % 8 == 4) = true then
+                mkPtrOff 1 d byteOff (fun a d1 =>
+                  .load i32 a (mkPtrOff 2 (d1 + 1) byteOff (fun b d2 =>
+                    .store (t := i32) (.var (d2 - 1 - d1)) b
+                      (.let_ (op1 (.copy (.bits w)) (.imm (initVal + BitVec.ofNat w trip)))
+                        (shiftTFlat 1 d2 (unshiftLabelsTFlat 0 fls))))
+                    (if dstOff == 0#64 then none else some (0, dstOff))))
+                  (if srcOff == 0#64 then none else some (0, srcOff))
+              else
+                .let_ (op1 (.copy (.bits w)) (.imm (initVal + BitVec.ofNat w trip)))
+                  (shiftTFlat 1 d (unshiftLabelsTFlat 0 fls))) :=
+    callsOk_emitCopyChunks4 _ _ _ _ _ _ _ _ fun _ _ =>
+      callsOk_emitCopyRem64 _ _ _ _ _ _ _ _ fun _ _ => by
+        by_cases hRem : (trip * (1 <<< st.shift) % 8 == 4) = true
+        · rw [ite_eq_left hRem]
+          exact callsOk_mkPtrOff fun _ _ => callsOk_mkPtrOff fun _ _ => hEnd _
+        · rw [ite_eq_right hRem]; exact hEnd _
+  have hBind2 : ∀ (t2 : TFlat rs), callsOkTF allowed exits t2 →
+      callsOkTF allowed exits
+        (if ((initVal.setWidth 64 + o2) <<< st.shift == 0#64) = true then
+          .let_ (op1 (.copy i64) (tArgShift 2 st.dst.base)) t2
+        else .let_ (op2 (.add i64) (tArgShift 2 st.dst.base)
+          (.imm ((initVal.setWidth 64 + o2) <<< st.shift))) t2) := fun _ ht2 => by
+    by_cases h2 : ((initVal.setWidth 64 + o2) <<< st.shift == 0#64) = true
+    · rw [ite_eq_left h2]; exact ht2
+    · rw [ite_eq_right h2]; exact ht2
+  dsimp only [PassFlatKit.callsOkTF]
+  by_cases h1 : ((initVal.setWidth 64 + o1) <<< st.shift == 0#64) = true
+  · rw [ite_eq_left h1]; exact hBind2 _ hTail
+  · rw [ite_eq_right h1]; exact hBind2 _ hTail
 
 public theorem callsOk_trySmallDisjointCopy {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty}
@@ -792,7 +827,7 @@ private theorem wfCheck_mkNormSmallFill {rs : List Ty} {GOuter : List Ty} {DOute
           true := fun GPre => by
     simp only [t_step_simp, true_and]
     exact (wfCheck_shiftTFlat [.bits w] GPre GOuter DOuter (unshiftLabelsTFlat 0 fls)).trans hUn
-  simp only [t_step_simp]
+  rw [StepSimp.wfCheck_let_op1, StepSimp.wfCheck_let_op1]; dsimp only [pushTypes]
   refine ⟨hBase, (wfCheck_tArgShift [i64] GOuter st.base).trans hStBase, ?_⟩
   have hOne : ∀ (GEx : List Ty) (off1 : Nat) (t : Ty) (v : Val t) (stride : Nat),
       listGet? (GEx ++ [i64, i64] ++ GOuter) GEx.length = some i64 →
@@ -867,7 +902,10 @@ private theorem tryNormSmallFillOne_eq_some {rs : List Ty} {cenv : ZeroPeel.Cons
   have ⟨hJ, hO⟩ := Bool.or_eq_false_iff.mp hnz
   have hJmp0 : zpJumps 0 (ZeroPeel.stripJnzFalse body) = 0 :=
     Nat.eq_zero_of_not_pos (decide_eq_false_iff_not.mp hJ)
-  have hOffNone : st.off? = none := by cases hSt : st.off? <;> simp_all
+  have hOffNone : st.off? = none := by
+    cases hSt : st.off?
+    · rfl
+    · rw [hSt] at hO; cases hO
   obtain ⟨iv, bv, key, off, hResI, hResB, hResBase, h1⟩ := tryNormSmallFillOne_match1_some h1
   obtain ⟨hZeroOff, h1⟩ := ite_some_none h1
   simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hZeroOff
@@ -1001,7 +1039,7 @@ private theorem callsOk_mkNormSmallFill {allowed : List SigEntry} {exits : List 
         (shiftTFlat 1 p (unshiftLabelsTFlat 0 fls))) := fun p => by
     simp only [PassFlatKit.callsOkTF_let]
     exact callsOk_shiftTFlat 1 p _ (callsOk_unshiftLabelsTFlat 0 fls hFls)
-  simp only [PassFlatKit.callsOkTF_let]
+  dsimp only [PassFlatKit.callsOkTF]
   have hRem : ∀ p1 off1, PassFlatKit.callsOkTF allowed exits
       (match st.shift with
        | 0 => ZeroPeel.mkConstStoreRun (.bits 8) (st.fill64.setWidth 8) 1
@@ -1043,100 +1081,6 @@ public theorem callsOk_tryNormSmallFillSingle {allowed : List SigEntry} {exits :
     ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ <;>
     exact callsOk_mkNormSmallFill _ _ _ _ _ (callsOk_stripJnzFalse body hBody)
 
-private theorem unrollCountedSingle_match7_elim {rs : List Ty}
-    {f32 : Arg K i32 → Option (TFlat rs)} {f64 : Arg K i64 → Option (TFlat rs)}
-    {ts0 : List Ty} {k : TFlat rs} {res : TFlat rs}
-    (ht : ZeroPeel.unrollCountedSingle.match_7 (fun _ _ => Option (TFlat rs)) ts0 k f32 f64
-      (fun _ _ => none) = some res) :
-    (∃ initArg : Arg K i32, ts0 = [i32] ∧ k = .jump (ts := [i32]) 0 (initArg, ()) ∧
-      f32 initArg = some res) ∨
-    (∃ initArg : Arg K i64, ts0 = [i64] ∧ k = .jump (ts := [i64]) 0 (initArg, ()) ∧
-      f64 initArg = some res) := by
-  unfold ZeroPeel.unrollCountedSingle.match_7 at ht
-  cases ts0 with
-  | nil => cases ht
-  | cons t0 ts0' =>
-    cases t0 with
-    | bool | float _ | pair _ _ => cases ht
-    | bits w =>
-      cases ts0' with
-      | cons _ _ =>
-        dsimp only [ZeroPeel.zpLoops._sparseCasesOn_1, ZeroPeel.argToSym64._sparseCasesOn_1,
-          ZeroPeel.zpLoops._sparseCasesOn_2] at ht
-        by_cases h32 : w = 32
-        · subst h32; rw [dite_eq_left rfl] at ht; cases ht
-        · rw [dite_eq_right h32] at ht
-          by_cases h64 : w = 64
-          · subst h64; rw [dite_eq_left rfl] at ht; cases ht
-          · rw [dite_eq_right h64] at ht; cases ht
-      | nil =>
-        dsimp only [ZeroPeel.zpLoops._sparseCasesOn_1, ZeroPeel.argToSym64._sparseCasesOn_1,
-          ZeroPeel.zpLoops._sparseCasesOn_2] at ht
-        by_cases h32 : w = 32
-        · subst h32; rw [dite_eq_left rfl] at ht; dsimp only at ht
-          cases k with
-          | @jump ts' j args =>
-            dsimp only [ZeroPeel.isCopyLikeSingle._sparseCasesOn_1] at ht
-            cases ts' with
-            | nil => cases ht
-            | cons t' ts'' =>
-              cases t' with
-              | bool | float _ | pair _ _ => cases ht
-              | bits w' =>
-                dsimp only [ZeroPeel.zpLoops._sparseCasesOn_1,
-                  ZeroPeel.argToSym64._sparseCasesOn_1, ZeroPeel.zpLoops._sparseCasesOn_2] at ht
-                by_cases hw' : w' = 32
-                · subst hw'; rw [dite_eq_left rfl] at ht; dsimp only at ht
-                  cases ts'' with
-                  | cons _ _ => cases ht
-                  | nil =>
-                    dsimp only [ZeroPeel.zpLoops._sparseCasesOn_2] at ht
-                    cases j with
-                    | succ _ => rw [dite_eq_right (Nat.succ_ne_zero _)] at ht; cases ht
-                    | zero =>
-                      rcases args with ⟨initArg, ⟨⟩⟩
-                      rw [dite_eq_left rfl] at ht
-                      exact Or.inl ⟨initArg, rfl, rfl, ht⟩
-                · rw [dite_eq_right hw'] at ht; cases ht
-          | _ =>
-            rw [ZeroPeel.isCopyLikeSingle._sparseCasesOn_1.else_eq _ _ _
-              (by dsimp only [TFlat.ctorIdx, Nat.hasNotBit]
-                  exact Nat.ne_of_beq_eq_false rfl)] at ht
-            cases ht
-        · rw [dite_eq_right h32] at ht
-          by_cases h64 : w = 64
-          · subst h64; rw [dite_eq_left rfl] at ht; dsimp only at ht
-            cases k with
-            | @jump ts' j args =>
-              dsimp only [ZeroPeel.isCopyLikeSingle._sparseCasesOn_1] at ht
-              cases ts' with
-              | nil => cases ht
-              | cons t' ts'' =>
-                cases t' with
-                | bool | float _ | pair _ _ => cases ht
-                | bits w' =>
-                  dsimp only [ZeroPeel.zpLoops._sparseCasesOn_1,
-                    ZeroPeel.argToSym64._sparseCasesOn_1, ZeroPeel.zpLoops._sparseCasesOn_2] at ht
-                  by_cases hw' : w' = 64
-                  · subst hw'; rw [dite_eq_left rfl] at ht; dsimp only at ht
-                    cases ts'' with
-                    | cons _ _ => cases ht
-                    | nil =>
-                      dsimp only [ZeroPeel.zpLoops._sparseCasesOn_2] at ht
-                      cases j with
-                      | succ _ => rw [dite_eq_right (Nat.succ_ne_zero _)] at ht; cases ht
-                      | zero =>
-                        rcases args with ⟨initArg, ⟨⟩⟩
-                        rw [dite_eq_left rfl] at ht
-                        exact Or.inr ⟨initArg, rfl, rfl, ht⟩
-                  · rw [dite_eq_right hw'] at ht; cases ht
-            | _ =>
-              rw [ZeroPeel.isCopyLikeSingle._sparseCasesOn_1.else_eq _ _ _
-                (by dsimp only [TFlat.ctorIdx, Nat.hasNotBit]
-                    exact Nat.ne_of_beq_eq_false rfl)] at ht
-              cases ht
-          · rw [dite_eq_right h64] at ht; cases ht
-
 private theorem trySmallConstFillSingle_eq_some {rs : List Ty} {unrollN : Nat}
     {cenv : ZeroPeel.ConstEnv} {ts0 : List Ty} {body k res : TFlat rs}
     (ht : ZeroPeel.trySmallConstFillSingle unrollN cenv ts0 body k = some res) :
@@ -1151,8 +1095,8 @@ private theorem trySmallConstFillSingle_eq_some {rs : List Ty} {unrollN : Nat}
         { base := spec.base, off? := spec.off?, shift := spec.shift, fill64 := spec.fill64 }
         body = some res) := by
   dsimp only [ZeroPeel.trySmallConstFillSingle] at ht
-  obtain ⟨_, ht⟩ := ite_none_some ht
-  rcases unrollCountedSingle_match7_elim ht with ⟨initArg, rfl, rfl, ht⟩ | ⟨initArg, rfl, rfl, ht⟩
+  obtain ⟨_, ht1⟩ := ite_none_some ht; clear ht
+  rcases ZeroPeel.singleJump0_elim ht1 with ⟨initArg, rfl, rfl, ht⟩ | ⟨initArg, rfl, rfl, ht⟩
   · cases hm : ZeroPeel.matchMultiFillBody true #[] body with
     | none => rw [hm] at ht; cases ht
     | some p =>
@@ -1239,7 +1183,7 @@ public theorem widenFillVec16Single_eq_some {cfg : CopyWidenConfig} {rs : List T
                   matchJump0As_eq_some hJ, hm, rfl⟩
             · rw [dite_eq_right hsp] at h; cases h
 
-public theorem matchAddVarImm_eq_some {w p : Nat} {off : BitVec w} {ts : List Ty} {op : Op K ts}
+private theorem matchAddVarImm_eq_some {w p : Nat} {off : BitVec w} {ts : List Ty} {op : Op K ts}
     (h : matchAddVarImm w op = some (p, off)) :
     ∃ hts : ts = [.bits w],
       hts ▸ op = op2 (.add (.bits w)) (.var p) (.imm off) ∨
