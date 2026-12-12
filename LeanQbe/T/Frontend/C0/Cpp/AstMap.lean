@@ -26,13 +26,13 @@ open LeanQbe.T.Frontend.C0.Cpp
 
 /-! ## 1. Monadic Single-Level Child Mappers -/
 
-@[expose] public def mapTArgExprsM {m : Type → Type} [Monad m]
+def mapTArgExprsM {m : Type → Type} [Monad m]
     (fExpr : CppExpr → m CppExpr) : TemplateArg → m TemplateArg
   | .exprArg e => do pure (.exprArg (← fExpr e))
   | .packExpandExpr e => do pure (.packExpandExpr (← fExpr e))
   | other => pure other
 
-@[expose] public def mapTArgAllM {m : Type → Type} [Monad m]
+def mapTArgAllM {m : Type → Type} [Monad m]
     (fTy : QualType → m QualType) (fExpr : CppExpr → m CppExpr) :
     TemplateArg → m TemplateArg
   | .typeArg ty => do pure (.typeArg (← fTy ty))
@@ -40,29 +40,29 @@ open LeanQbe.T.Frontend.C0.Cpp
   | .exprArg e => do pure (.exprArg (← fExpr e))
   | .packExpandExpr e => do pure (.packExpandExpr (← fExpr e))
 
-@[expose] public def mapCaptureExprsM {m : Type → Type} [Monad m]
+def mapCaptureExprsM {m : Type → Type} [Monad m]
     (fExpr : CppExpr → m CppExpr) : LambdaCapture → m LambdaCapture
   | .initVal nm ie => do pure (.initVal nm (← fExpr ie))
   | .initRef nm ie => do pure (.initRef nm (← fExpr ie))
   | other => pure other
 
-@[expose] public def foldTArgExpr {α : Type} (fExpr : α → CppExpr → α)
+def foldTArgExpr {α : Type} (fExpr : α → CppExpr → α)
     (acc : α) : TemplateArg → α
   | .exprArg e | .packExpandExpr e => fExpr acc e
   | _ => acc
 
-@[expose] public def foldTArgType {α : Type} (fTy : α → QualType → α)
+def foldTArgType {α : Type} (fTy : α → QualType → α)
     (acc : α) : TemplateArg → α
   | .typeArg ty | .packExpandType ty => fTy acc ty
   | _ => acc
 
-@[expose] public def foldCaptureExpr {α : Type} (fExpr : α → CppExpr → α)
+def foldCaptureExpr {α : Type} (fExpr : α → CppExpr → α)
     (acc : α) : LambdaCapture → α
   | .initVal _ ie | .initRef _ ie => fExpr acc ie
   | _ => acc
 
 /-- Map `fExpr` over every immediate `CppExpr` sub-expression of `e`. -/
-@[expose] public def mapExprChildrenM {m : Type → Type} [Monad m]
+public def mapExprChildrenM {m : Type → Type} [Monad m]
     (fExpr : CppExpr → m CppExpr) (e : CppExpr) : m CppExpr := do
   match e with
   | .cast ty s => pure (.cast ty (← fExpr s))
@@ -105,7 +105,7 @@ open LeanQbe.T.Frontend.C0.Cpp
   | other => pure other
 
 /-- Map `fTy` over immediate `QualType`s and `fExpr` over immediate `CppExpr`s of `e`. -/
-@[expose] public def mapExprTypesAndChildrenM {m : Type → Type} [Monad m]
+public def mapExprTypesAndChildrenM {m : Type → Type} [Monad m]
     (fTy : QualType → m QualType) (fExpr : CppExpr → m CppExpr) (e : CppExpr) : m CppExpr := do
   match e with
   | .cast ty s => pure (.cast (← fTy ty) (← fExpr s))
@@ -139,7 +139,7 @@ open LeanQbe.T.Frontend.C0.Cpp
   | other => mapExprChildrenM fExpr other
 
 /-- Recursively map `fExpr` over every `CppExpr` inside a `CppLVal`. -/
-@[expose] public partial def mapLValExprsM {m : Type → Type} [Monad m]
+public partial def mapLValExprsM {m : Type → Type} [Monad m]
     (fExpr : CppExpr → m CppExpr) (lv : CppLVal) : m CppLVal := do
   match lv with
   | .var nm => pure (.var nm)
@@ -150,7 +150,7 @@ open LeanQbe.T.Frontend.C0.Cpp
   | .exprDot b fld => pure (.exprDot (← fExpr b) fld)
 
 /-- Map `fExpr` over any expressions inside a `CppInitVal`. -/
-@[expose] public def mapInitValExprsM {m : Type → Type} [Monad m]
+public def mapInitValExprsM {m : Type → Type} [Monad m]
     (fExpr : CppExpr → m CppExpr) (init : CppInitVal) : m CppInitVal := do
   match init with
   | .zeroInit => pure .zeroInit
@@ -158,14 +158,14 @@ open LeanQbe.T.Frontend.C0.Cpp
   | .ctorArgs es => pure (.ctorArgs (← es.mapM fExpr))
 
 /-- Map `fLVal` over `.lval` entries in a `CppCallTarget` list. -/
-@[expose] public def mapCallTargetLValsM {m : Type → Type} [Monad m]
+public def mapCallTargetLValsM {m : Type → Type} [Monad m]
     (fLVal : CppLVal → m CppLVal) (tgts : List CppCallTarget) : m (List CppCallTarget) :=
   tgts.mapM fun
     | .lval lv => do pure (.lval (← fLVal lv))
     | other => pure other
 
 /-- Map `fExpr`, `fLVal`, and `fStmt` over all immediate children of a `CppStmt`. -/
-@[expose] public def mapStmtChildrenM {m : Type → Type} [Monad m]
+public def mapStmtChildrenM {m : Type → Type} [Monad m]
     (fExpr : CppExpr → m CppExpr) (fLVal : CppLVal → m CppLVal)
     (fStmt : CppStmt → m CppStmt) (s : CppStmt) : m CppStmt := do
   match s with
@@ -205,7 +205,7 @@ open LeanQbe.T.Frontend.C0.Cpp
 /-! ## 2. Pure Single-Level Folders and Boolean Predicates -/
 
 /-- Fold `fExpr` over every immediate `CppExpr` sub-expression of `e`. -/
-@[expose] public def foldExprChildren {α : Type} (fExpr : α → CppExpr → α)
+public def foldExprChildren {α : Type} (fExpr : α → CppExpr → α)
     (acc : α) (e : CppExpr) : α :=
   match e with
   | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .sizeofExpr s
@@ -233,7 +233,7 @@ open LeanQbe.T.Frontend.C0.Cpp
   | _ => acc
 
 /-- Fold `fExpr` over every `CppExpr` inside a `CppLVal`. -/
-@[expose] public partial def foldLValExprs {α : Type} (fExpr : α → CppExpr → α)
+public partial def foldLValExprs {α : Type} (fExpr : α → CppExpr → α)
     (acc : α) (lv : CppLVal) : α :=
   match lv with
   | .var _ => acc
@@ -242,7 +242,7 @@ open LeanQbe.T.Frontend.C0.Cpp
   | .dot b _ => foldLValExprs fExpr acc b
 
 /-- Fold `fExpr` over any expressions inside a `CppInitVal`. -/
-@[expose] public def foldInitValExprs {α : Type} (fExpr : α → CppExpr → α)
+def foldInitValExprs {α : Type} (fExpr : α → CppExpr → α)
     (acc : α) (init : CppInitVal) : α :=
   match init with
   | .zeroInit => acc
@@ -250,7 +250,7 @@ open LeanQbe.T.Frontend.C0.Cpp
   | .ctorArgs es => es.foldl fExpr acc
 
 /-- Fold `fExpr`, `fLVal`, and `fStmt` over all immediate children of `s`. -/
-@[expose] public def foldStmtChildren {α : Type}
+public def foldStmtChildren {α : Type}
     (fExpr : α → CppExpr → α) (fLVal : α → CppLVal → α) (fStmt : α → CppStmt → α)
     (acc : α) (s : CppStmt) : α :=
   match s with
@@ -281,7 +281,7 @@ open LeanQbe.T.Frontend.C0.Cpp
   | _ => acc
 
 /-- Fold `fTy` over immediate `QualType`s and `fExpr` over immediate `CppExpr`s of `e`. -/
-@[expose] public def foldExprTypes {α : Type}
+public def foldExprTypes {α : Type}
     (fTy : α → QualType → α) (fExpr : α → CppExpr → α) (acc : α) (e : CppExpr) : α :=
   let a1 := match e with
     | .cast ty _ | .staticCast ty _ | .reinterpretCast ty _
@@ -302,7 +302,7 @@ open LeanQbe.T.Frontend.C0.Cpp
   foldExprChildren fExpr a1 e
 
 /-- Fold `fTy` over immediate `QualType`s, `fExpr` over `CppExpr`s, and `fStmt` over `CppStmt`s. -/
-@[expose] public def foldStmtTypes {α : Type}
+public def foldStmtTypes {α : Type}
     (fTy : α → QualType → α) (fExpr : α → CppExpr → α) (fStmt : α → CppStmt → α)
     (acc : α) (s : CppStmt) : α :=
   let a1 := match s with
@@ -315,15 +315,15 @@ open LeanQbe.T.Frontend.C0.Cpp
   foldStmtChildren fExpr (foldLValExprs fExpr) fStmt a1 s
 
 /-- Short-circuiting check whether any immediate `CppExpr` child of `e` satisfies `pExpr`. -/
-@[expose] public def anyExprChildren (pExpr : CppExpr → Bool) (e : CppExpr) : Bool :=
+public def anyExprChildren (pExpr : CppExpr → Bool) (e : CppExpr) : Bool :=
   foldExprChildren (fun acc sub => acc || pExpr sub) false e
 
 /-- Short-circuiting check whether any `CppExpr` inside `lv` satisfies `pExpr`. -/
-@[expose] public def anyLValExprs (pExpr : CppExpr → Bool) (lv : CppLVal) : Bool :=
+public def anyLValExprs (pExpr : CppExpr → Bool) (lv : CppLVal) : Bool :=
   foldLValExprs (fun acc sub => acc || pExpr sub) false lv
 
 /-- Short-circuiting check whether any immediate child of `s` satisfies the predicates. -/
-@[expose] public def anyStmtChildren (pExpr : CppExpr → Bool) (pLVal : CppLVal → Bool)
+public def anyStmtChildren (pExpr : CppExpr → Bool) (pLVal : CppLVal → Bool)
     (pStmt : CppStmt → Bool) (s : CppStmt) : Bool :=
   foldStmtChildren (fun acc e => acc || pExpr e) (fun acc lv => acc || pLVal lv)
     (fun acc st => acc || pStmt st) false s
@@ -331,7 +331,7 @@ open LeanQbe.T.Frontend.C0.Cpp
 /-! ## 3. Scope-Tracking (`bound : Std.HashSet String`) Statement Walkers -/
 
 /-- Fold over a `CppStmt` while tracking lexically bound local names across blocks and loops. -/
-@[expose] public def foldStmtScoped {α : Type}
+public def foldStmtScoped {α : Type}
     (fExpr : Std.HashSet String → α → CppExpr → α)
     (fLVal : Std.HashSet String → α → CppLVal → α)
     (fStmt : Std.HashSet String → α → CppStmt → α × Std.HashSet String)
@@ -381,7 +381,7 @@ open LeanQbe.T.Frontend.C0.Cpp
   | _ => (acc, bound)
 
 /-- Purely map a `CppStmt` while tracking lexically bound local names across blocks and loops. -/
-@[expose] public def mapStmtScoped
+public def mapStmtScoped
     (fExpr : Std.HashSet String → CppExpr → CppExpr)
     (fLVal : Std.HashSet String → CppLVal → CppLVal)
     (fStmt : Std.HashSet String → CppStmt → CppStmt × Std.HashSet String)

@@ -32,8 +32,8 @@ Pure (non-`meta`) helper module imported by `Cpp.LambdaDesugar` providing:
 -/
 
 set_option autoImplicit false
-
-public section
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
@@ -41,7 +41,7 @@ open LeanQbe.T.Frontend.C0
 
 /-! ## Pre-Pass-1d Lexical Type & Class Lookup Environment -/
 
-structure PreLocal : Type where
+public structure PreLocal : Type where
   name : String
   ty : QualType
   isMemBacked : Bool := false
@@ -53,7 +53,7 @@ structure PreLocal : Type where
   captureExpr? : Option CppExpr := none
   deriving Inhabited
 
-structure GenericLambdaInfo : Type where
+public structure GenericLambdaInfo : Type where
   clsNm : String
   isStateless : Bool
   isMutable : Bool
@@ -70,7 +70,7 @@ structure GenericLambdaInfo : Type where
   instantiatedSigs : Std.HashMap String QualType := {}
   deriving Inhabited
 
-structure LambdaEnv : Type where
+public structure LambdaEnv : Type where
   sym : SymbolTable
   clsDecls : Std.HashMap String ClassDecl := {}
   moveOnlyClasses : Std.HashSet String := {}
@@ -85,13 +85,13 @@ structure LambdaEnv : Type where
   locals : List PreLocal := []
   deriving Inhabited
 
-def LambdaEnv.lookupLocal (env : LambdaEnv) (nm : String) : Option PreLocal :=
+public def LambdaEnv.lookupLocal (env : LambdaEnv) (nm : String) : Option PreLocal :=
   env.locals.find? (·.name == nm)
 
-def LambdaEnv.pushLocal (env : LambdaEnv) (loc : PreLocal) : LambdaEnv :=
+public def LambdaEnv.pushLocal (env : LambdaEnv) (loc : PreLocal) : LambdaEnv :=
   { env with locals := loc :: env.locals }
 
-def LambdaEnv.updateLocalStackAddr (env : LambdaEnv) (nm : String)
+public def LambdaEnv.updateLocalStackAddr (env : LambdaEnv) (nm : String)
     (holdsStack isNonLoc : Bool) : LambdaEnv :=
   let rec go : List PreLocal → List PreLocal
     | [] => []
@@ -101,10 +101,10 @@ def LambdaEnv.updateLocalStackAddr (env : LambdaEnv) (nm : String)
       else l :: go rest
   { env with locals := go env.locals }
 
-def LambdaEnv.enclosingRetIsRef (env : LambdaEnv) : Bool :=
+public def LambdaEnv.enclosingRetIsRef (env : LambdaEnv) : Bool :=
   (env.enclosingRetTy?.map (·.isRef)).getD false
 
-structure LambdaState : Type where
+public structure LambdaState : Type where
   tuIdx : Nat
   nextId : Nat := 0
   sym : SymbolTable
@@ -115,16 +115,16 @@ structure LambdaState : Type where
   inProgressGeneric : Std.HashSet (String × String) := {}
   emittedClasses : List ClassDecl := []
 
-def LambdaEnv.sync (env : LambdaEnv) (st : LambdaState) : LambdaEnv :=
+public def LambdaEnv.sync (env : LambdaEnv) (st : LambdaState) : LambdaEnv :=
   { env with
     sym := st.sym
     clsDecls := st.clsDecls
     moveOnlyClasses := st.moveOnlyClasses
     genericLambdas := st.genericLambdas }
 
-abbrev LambdaM := StateT LambdaState (Except String)
+public abbrev LambdaM := StateT LambdaState (Except String)
 
-def trySpeculative (act : LambdaM Unit) : LambdaM Unit := fun st =>
+public def trySpeculative (act : LambdaM Unit) : LambdaM Unit := fun st =>
   match act.run st with
   | .ok res => .ok res
   | .error _ => .ok ((), st)
@@ -135,7 +135,7 @@ private def resolveBaseCanon? (sym : SymbolTable) (curNs : List String) (usings 
   | .ok v => v
   | .error _ => none
 
-partial def lookupPreField? (env : LambdaEnv) (clsCanon : String) (fld : String)
+public partial def lookupPreField? (env : LambdaEnv) (clsCanon : String) (fld : String)
     (fuel : Nat := 16) : Option QualType := do
   if fuel == 0 then none
   else
@@ -171,7 +171,7 @@ def lookupPreMethod? (env : LambdaEnv) (clsCanon : String) (meth : String)
     (fuel : Nat := 16) : Option MethodDecl :=
   (lookupPreMethods env clsCanon meth fuel).head?
 
-def isMemOnlyPreQualTy (env : LambdaEnv) (qt : QualType) : Bool :=
+public def isMemOnlyPreQualTy (env : LambdaEnv) (qt : QualType) : Bool :=
   if qt.isAnyRef then false
   else match qt.ty with
   | .array _ _ => true
@@ -181,21 +181,21 @@ def isMemOnlyPreQualTy (env : LambdaEnv) (qt : QualType) : Bool :=
     | none => false
   | _ => false
 
-def isScalarSlotPromotableTy (env : LambdaEnv) (qt : QualType) : Bool :=
+public def isScalarSlotPromotableTy (env : LambdaEnv) (qt : QualType) : Bool :=
   if qt.isAnyRef || (isFnRefType? qt).isSome then false
   else match qt.ty with
   | .bool | .int _ _ | .f64 | .ptr _ | .enumTag _ _ | .fnPtr _ _ => true
   | .named [nm] _ => env.sym.enums.contains nm
   | _ => false
 
-def isClassLikePreTy (env : LambdaEnv) (qt : QualType) : Bool :=
+public def isClassLikePreTy (env : LambdaEnv) (qt : QualType) : Bool :=
   if qt.isAnyRef then false
   else if (isFnRefType? qt).isSome then true
   else match qt.ty with
   | .uniquePtr _ | .boringArray _ | .inplaceVector _ _ => true
   | _ => (classNameOfQualType? env.sym qt).isSome
 
-def expectedCallableParamTys? (targetTy : QualType) : Option (List QualType) :=
+public def expectedCallableParamTys? (targetTy : QualType) : Option (List QualType) :=
   let t := targetTy.stripRef
   match isFnRefType? t with
   | some (_, ps) => some ps
@@ -231,7 +231,7 @@ private def localIsInlineStackContainer (loc : PreLocal) : Bool :=
     | _ => false)
 
 mutual
-  partial def exprRootsAtLocalStackSlot (env : LambdaEnv) : CppExpr → Bool
+  public partial def exprRootsAtLocalStackSlot (env : LambdaEnv) : CppExpr → Bool
     | .var nm =>
       match env.lookupLocal nm with
       | some loc => loc.isLocalStackSlot || localIsInlineStackContainer loc
@@ -250,7 +250,7 @@ mutual
       exprRootsAtLocalStackSlot env s
     | _ => false
 
-  partial def exprContainsLocalStackAddr (env : LambdaEnv) : CppExpr → Bool
+  public partial def exprContainsLocalStackAddr (env : LambdaEnv) : CppExpr → Bool
     | .sizeofExpr _ | .sizeofTy _ | .alignofTy _ | .offsetof _ _ => false
     | .var nm =>
       match env.lookupLocal nm with
@@ -294,7 +294,7 @@ mutual
     | _ => false
 end
 
-partial def exprRootsAtPromotedRef? (env : LambdaEnv) : CppExpr → Option String
+public partial def exprRootsAtPromotedRef? (env : LambdaEnv) : CppExpr → Option String
   | .var nm =>
     match env.lookupLocal nm with
     | some loc => if loc.isPromotedRef then some nm else none
@@ -302,7 +302,7 @@ partial def exprRootsAtPromotedRef? (env : LambdaEnv) : CppExpr → Option Strin
   | .field b _ => exprRootsAtPromotedRef? env b
   | _ => none
 
-partial def lvalWritesThroughParam (env : LambdaEnv) : CppLVal → Bool
+public partial def lvalWritesThroughParam (env : LambdaEnv) : CppLVal → Bool
   | .deref p | .arrow p _ | .index p _ =>
     match p with
     | .var nm => (env.lookupLocal nm).map (fun l => l.isParam || l.isNonLocalPtr) |>.getD false
@@ -344,7 +344,7 @@ def isLValPreExpr (env : LambdaEnv) : CppExpr → Bool
     | none => (env.sym.fnOverloads.getD fn []).any (·.retTy.isRef)
   | _ => false
 
-partial def isMemBackedPreExpr (env : LambdaEnv) (e : CppExpr) : Bool :=
+public partial def isMemBackedPreExpr (env : LambdaEnv) (e : CppExpr) : Bool :=
   if isConstTableExpr env.sym e || isConstTablePreExpr env e then false
   else match e with
   | .var nm =>
@@ -369,7 +369,7 @@ partial def isMemBackedPreExpr (env : LambdaEnv) (e : CppExpr) : Bool :=
 
 /-! ## Generic `auto` Lambda Parameter Unification -/
 
-def genericParamSigKey (params : List ParamDecl) : String :=
+public def genericParamSigKey (params : List ParamDecl) : String :=
   if params.isEmpty then "__void"
   else String.intercalate "__" (params.map fun p => mangleTypeInj { p.ty with isConst := false })
 
@@ -420,7 +420,7 @@ partial def unifyAutoParamTy (sym : SymbolTable) (curNs : List String)
   | _ =>
     throw s!"unsupported 'auto' pattern '{ppQualType paramTy}' in generic lambda parameter"
 
-def unifyGenericLambdaParamsWith
+public def unifyGenericLambdaParamsWith
     (inferFn : LambdaEnv → CppExpr → Except String QualType)
     (env : LambdaEnv) (info : GenericLambdaInfo) (argTys : List QualType)
     (allowDefaults : Bool := true) : Except String (List ParamDecl) := do
@@ -515,7 +515,7 @@ private def inferGenericLambdaCallRetWith
   | [(_, rt)] => pure rt
   | _ => throw s!"cannot infer return type of uninstantiated generic lambda '{cls}'"
 
-def resolveClsRetTy (env : LambdaEnv) (cls : String) (rt : QualType) :
+public def resolveClsRetTy (env : LambdaEnv) (cls : String) (rt : QualType) :
     Except String QualType :=
   let cCi := env.sym.classes.get? cls
   let cNs := cCi.map (·.nsPath) |>.getD []
@@ -587,7 +587,7 @@ private def inferPreMethodCallWith
               return ← resolveClsRetTy env fCls callMd.retTy
     throw s!"cannot resolve method '{meth}' on '{ppQualType recvTy}'"
 
-partial def inferPreType (env : LambdaEnv) (e : CppExpr) : Except String QualType := do
+public partial def inferPreType (env : LambdaEnv) (e : CppExpr) : Except String QualType := do
   let resTy (qt : QualType) : Except String QualType :=
     resolveTypeInScope env.sym env.curNs env.curUsings qt
   match e with
@@ -890,7 +890,7 @@ partial def inferPreType (env : LambdaEnv) (e : CppExpr) : Except String QualTyp
   | _ =>
     throw "internal error: unexpected unlowered expression during lambda type inference"
 
-def deduceAutoPre (env : LambdaEnv) (declTy : QualType) (initE : CppExpr) :
+public def deduceAutoPre (env : LambdaEnv) (declTy : QualType) (initE : CppExpr) :
     Except String QualType := do
   let ti ← inferPreType env initE
   if ti.ty == .nullptrTy then
@@ -914,18 +914,10 @@ def deduceAutoPre (env : LambdaEnv) (declTy : QualType) (initE : CppExpr) :
     else pure declTy
   | _ => pure declTy
 
-private partial def preLValToExpr : CppLVal → CppExpr
-  | .var nm => .var nm
-  | .deref p => .unary .deref p
-  | .arrow p fld => .arrow p fld
-  | .index a i => .index a i
-  | .dot b fld => .field (preLValToExpr b) fld
-  | .exprDot b fld => .field b fld
+public def inferPreLValType? (env : LambdaEnv) (lv : CppLVal) : Option QualType :=
+  (inferPreType env (cppLValToExpr lv)).toOption
 
-def inferPreLValType? (env : LambdaEnv) (lv : CppLVal) : Option QualType :=
-  (inferPreType env (preLValToExpr lv)).toOption
-
-partial def exprIsLocalRefClosure (env : LambdaEnv) (localRefCls : Std.HashSet String)
+public partial def exprIsLocalRefClosure (env : LambdaEnv) (localRefCls : Std.HashSet String)
     (e : CppExpr) : Bool :=
   if localRefCls.isEmpty then false
   else
@@ -944,7 +936,7 @@ partial def exprIsLocalRefClosure (env : LambdaEnv) (localRefCls : Std.HashSet S
 
 /-! ## Implicit Capture Scanning (`[=]` / `[&]`), By-Ref Pre-Scanner & Capture Rewriting -/
 
-structure ImplicitScan : Type where
+public structure ImplicitScan : Type where
   vars : List String := []
   seen : Std.HashSet String := {}
   needsThis : Bool := false
@@ -1023,7 +1015,7 @@ mutual
       bound sc0 s
 end
 
-def scanImplicitStmts (env : LambdaEnv) (bound0 : Std.HashSet String)
+public def scanImplicitStmts (env : LambdaEnv) (bound0 : Std.HashSet String)
     (ss : List CppStmt) (sc0 : ImplicitScan) : ImplicitScan × Std.HashSet String :=
   scanImplicitStmtList env bound0 ss sc0
 
@@ -1120,10 +1112,10 @@ mutual
     if isTop then (a', shadowed) else (a', sh')
 end
 
-def scanByRefCapturedLocals (ss : List CppStmt) : Std.HashSet String :=
+public def scanByRefCapturedLocals (ss : List CppStmt) : Std.HashSet String :=
   (scanByRefCapturedInStmtList true {} {} ss).1
 
-def scanByRefCapturedForScope (i? : Option CppStmt) (c? : Option CppExpr)
+public def scanByRefCapturedForScope (i? : Option CppStmt) (c? : Option CppExpr)
     (st? : Option CppStmt) (b : CppStmt) : Std.HashSet String :=
   let a1 := match i? with
     | some (.block ss) => (scanByRefCapturedInStmtList true {} {} ss).1
@@ -1133,7 +1125,7 @@ def scanByRefCapturedForScope (i? : Option CppStmt) (c? : Option CppExpr)
   let a3 := match st? with | some st => (scanByRefCapturedInStmt false {} a2 st).1 | none => a2
   (scanByRefCapturedInStmt false {} a3 b).1
 
-structure BodyRewriteCfg : Type where
+public structure BodyRewriteCfg : Type where
   env : LambdaEnv
   valCaps : Std.HashSet String
   refCaps : Std.HashSet String
@@ -1218,13 +1210,13 @@ mutual
       (rewriteCapStmt cfg) (rewriteCapStmtList cfg) bound s
 end
 
-def rewriteCapStmts (cfg : BodyRewriteCfg) (bound0 : Std.HashSet String)
+public def rewriteCapStmts (cfg : BodyRewriteCfg) (bound0 : Std.HashSet String)
     (ss : List CppStmt) : List CppStmt × Std.HashSet String :=
   rewriteCapStmtList cfg bound0 ss
 
 /-! ## Return-Type Deduction over Concrete / Rewritten Bodies -/
 
-def applyUsingPre (env : LambdaEnv) (u : UsingDecl) : LambdaEnv :=
+public def applyUsingPre (env : LambdaEnv) (u : UsingDecl) : LambdaEnv :=
   let cu := env.curUsings
   match u with
   | .namespaceDirective path isG =>
@@ -1365,7 +1357,7 @@ mutual
     | _ => pure ([], env)
 end
 
-def deduceBodyReturnType (ctxLabel : String) (env : LambdaEnv) (body : List CppStmt) :
+public def deduceBodyReturnType (ctxLabel : String) (env : LambdaEnv) (body : List CppStmt) :
     Except String QualType := do
   let (rets, _) ← collectReturnTypesStmtList env body
   match rets with
@@ -1389,7 +1381,7 @@ def deduceBodyReturnType (ctxLabel : String) (env : LambdaEnv) (body : List CppS
 
 /-! ## Bottom-Up Closure Class Synthesis -/
 
-def registerClosureClass (clsNm : String) (curNs : List String) (cd : ClassDecl)
+public def registerClosureClass (clsNm : String) (curNs : List String) (cd : ClassDecl)
     (hasMoveOnlyField : Bool) (hasLocRefCap : Bool := false) : LambdaM Unit := do
   modify fun st => Id.run do
     let mut fieldInfos : List FieldInfo := []
@@ -1433,11 +1425,11 @@ def registerClosureClass (clsNm : String) (curNs : List String) (cd : ClassDecl)
 
 /-! ## By-Reference Stack-Slot Promotion & Closure Synthesis Helpers -/
 
-def toSingleStmt : List CppStmt → CppStmt
+public def toSingleStmt : List CppStmt → CppStmt
   | [s] => s
   | ss => .block ss
 
-def emitScalarSlotPromotion (nm : String) (valTy : QualType) (initExpr? : Option CppExpr)
+public def emitScalarSlotPromotion (nm : String) (valTy : QualType) (initExpr? : Option CppExpr)
     (isParam : Bool := false) : LambdaM (List CppStmt × PreLocal) := do
   let st ← get
   let slotId := st.nextId
@@ -1458,7 +1450,7 @@ def emitScalarSlotPromotion (nm : String) (valTy : QualType) (initExpr? : Option
   }
   pure (slotDecl :: assignStmts ++ [refDecl], loc)
 
-def promoteByRefParams (env : LambdaEnv) (retTy : QualType) (params : List ParamDecl)
+public def promoteByRefParams (env : LambdaEnv) (retTy : QualType) (params : List ParamDecl)
     (body : List CppStmt) :
     LambdaM (List ParamDecl × List CppStmt × List PreLocal × Std.HashMap String String) := do
   let bodyCaps := scanByRefCapturedLocals body
@@ -1491,7 +1483,7 @@ def promoteByRefParams (env : LambdaEnv) (retTy : QualType) (params : List Param
       params' := params' ++ [p]
   pure (params', prependStmts, locs, renamed)
 
-partial def renameVarsInExpr (rm : Std.HashMap String String)
+public partial def renameVarsInExpr (rm : Std.HashMap String String)
     (bound : Std.HashSet String) (e : CppExpr) : CppExpr :=
   if rm.isEmpty then e
   else match e with
@@ -1513,7 +1505,7 @@ partial def renameVarsInExpr (rm : Std.HashMap String String)
     .lambda defCap caps' ps' rt? isMut body
   | other => AstMap.mapExprChildrenM (m := Id) (renameVarsInExpr rm bound) other
 
-structure ClosureCapPlan : Type where
+public structure ClosureCapPlan : Type where
   fields : List CppFieldDecl := []
   ctorParams : List ParamDecl := []
   ctorInits : List MemberInit := []
@@ -1525,7 +1517,7 @@ structure ClosureCapPlan : Type where
   hasMoveOnlyField : Bool := false
   hasLocRefCap : Bool := false
 
-def buildClosureCaptures (env : LambdaEnv) (localRefCls : Std.HashSet String)
+public def buildClosureCaptures (env : LambdaEnv) (localRefCls : Std.HashSet String)
     (allCaps : List LambdaCapture) (isMutable : Bool) : Except String ClosureCapPlan := do
   let mut fields : List CppFieldDecl := []
   let mut ctorParams : List ParamDecl := []
@@ -1668,17 +1660,17 @@ private def resolveClsParamTys (env : LambdaEnv) (clsCanon : String) (ps : List 
     { typeAliases := cCi.map (·.typeAliases) |>.getD {} }
   ps.map fun p => (resolveTypeInScope env.sym cNs cUs p.ty).toOption.getD p.ty
 
-def resolveCtorParamLists (env : LambdaEnv) (clsCanon : String) :
+public def resolveCtorParamLists (env : LambdaEnv) (clsCanon : String) :
     List (List QualType) :=
   match env.clsDecls.get? clsCanon with
   | some cd => cd.ctors.map fun c => resolveClsParamTys env clsCanon c.params
   | none => []
 
-def resolveMethodCallParamLists (env : LambdaEnv) (clsCanon meth : String) :
+public def resolveMethodCallParamLists (env : LambdaEnv) (clsCanon meth : String) :
     List (List QualType) :=
   (lookupPreMethods env clsCanon meth).map fun m => resolveClsParamTys env clsCanon m.params
 
-def resolveFnCallParamLists (env : LambdaEnv) (fnPath : List String) (isG : Bool) :
+public def resolveFnCallParamLists (env : LambdaEnv) (fnPath : List String) (isG : Bool) :
     List (List QualType) := Id.run do
   if !isG && fnPath.length == 1 then
     if let some loc := env.lookupLocal fnPath.head! then

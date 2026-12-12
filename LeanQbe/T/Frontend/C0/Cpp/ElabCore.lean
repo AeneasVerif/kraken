@@ -32,14 +32,12 @@ module-system firewall convention).
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
 /-- Parsed options shared by `cpp0_core_decl!` and `cpp0_decl!` commands. -/
-structure Cpp0DeclOptsCfg : Type where
+public structure Cpp0DeclOptsCfg : Type where
   emitWf : Bool := false
   pruneInline : Bool := false
   flattenElseIf : Bool := false
@@ -50,14 +48,14 @@ structure Cpp0DeclOptsCfg : Type where
   deriving Repr, BEq, Inhabited
 
 /-- Compile C++0 source with `compile` and pretty-print the desugared `C0.TranslationUnit`. -/
-def desugarCpp0With
+public def desugarCpp0With
     (compile : String → Std.HashMap String String → Except String TranslationUnit)
     (src : String) (headers : Std.HashMap String String := {}) : Except String String := do
   let tu ← compile src headers
   pure (emitC0TU tu)
 
 /-- Compile C++0 source with the PR-CPP-1 core pipeline and emit readable C0 source. -/
-def compileCpp0CoreToC0Str (src : String) (headers : Std.HashMap String String := {})
+public def compileCpp0CoreToC0Str (src : String) (headers : Std.HashMap String String := {})
     (hooks : ResolveHooks := {}) : Except String String :=
   desugarCpp0With (fun s h => compileCpp0Core s h hooks) src headers
 

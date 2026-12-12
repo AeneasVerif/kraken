@@ -69,8 +69,6 @@ Full-pipeline (`Cpp.Lower.compileCpp0ToC0`) Lean 4 elaboration commands mirrorin
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open Lean Elab Command Term Meta
@@ -140,7 +138,7 @@ meta def elabCpp0HeaderFile (name : String) (pathStr : String) : CommandElabM Un
 
 /-- Compile inline C++0 source with the full 7-pass pipeline and elaborate all definitions
 (including C++0 surface `FnInlineAttr` / `InlineHint` attributes). -/
-meta def elabCpp0Module (modPrefix? : Option Name) (src : String)
+public meta def elabCpp0Module (modPrefix? : Option Name) (src : String)
     (exits : List Sym := []) (forceExpose : Bool := false)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
@@ -175,7 +173,7 @@ meta def elabCpp0File (modPrefix? : Option Name) (pathStr : String)
 
 /-- Compile and link multiple on-disk C++0 translation units into a single elaborated module
 (preserving per-TU header/macro/`using` isolation and verifying cross-TU link consistency). -/
-meta def elabCpp0Files (modPrefix? : Option Name) (paths : List String)
+public meta def elabCpp0Files (modPrefix? : Option Name) (paths : List String)
     (exits : List Sym := []) (forceExpose : Bool := false)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
@@ -198,7 +196,7 @@ meta def elabCpp0RecordBytes (filter? : Option (List String)) (src : String)
   elabCpp0RecordBytesWith (fun s h => compileCpp0ToC0 s h (realFnPtr := realFnPtr)) filter? src
 
 /-- Compile C++0 source once and elaborate BOTH `c0_record_bytes!` views and functions/module. -/
-meta def elabCpp0DeclAndRecordBytes (modPrefix? : Option Name)
+public meta def elabCpp0DeclAndRecordBytes (modPrefix? : Option Name)
     (filter? : Option (List String)) (src : String)
     (exits : List Sym := []) (forceExpose : Bool := false)
     (registerShapes : Bool := true) (emitModule : Bool := true)
@@ -266,6 +264,8 @@ meta def elabProjectCpp0Files (pfx : Name) (paths : List String) (postlude : Boo
     elabProjectSrcPostlude pfx tag
 
 /-! ## Production User Commands (`cpp0_*!`, `#cpp0_desugar`, `#cpp0_shape`) -/
+
+public section
 
 syntax cpp0DeclOpt := ident " := " ident
 syntax cpp0DeclOpts := "(" sepBy1(cpp0DeclOpt, ",") ")"
@@ -359,5 +359,7 @@ elab_rules : command
     match byC.get? nm.getString with
     | some sh => logInfo sh.format
     | none => throwErrorAt nm s!"no C++0 shape metadata registered for \"{nm.getString}\""
+
+end
 
 end LeanQbe.T.Frontend.C0.Cpp

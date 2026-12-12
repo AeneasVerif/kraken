@@ -23,21 +23,19 @@ validation for trivially-copyable 16-byte integer/pointer structs (e.g., BoringS
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
 /-- Extract canonical class name if `qt` (ignoring `const`, not a ref/ptr) is a known class. -/
-def classNameOfQualType? (sym : SymbolTable) (qt : QualType) : Option String :=
+public def classNameOfQualType? (sym : SymbolTable) (qt : QualType) : Option String :=
   match qt.ty with
   | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
     if sym.classes.contains nm then some nm else none
   | _ => none
 
 /-- Extract canonical class name if `qt` is a `struct`/`class` (excluding `union`). -/
-def nonUnionClassOfQualType? (sym : SymbolTable) (qt : QualType) : Option String :=
+public def nonUnionClassOfQualType? (sym : SymbolTable) (qt : QualType) : Option String :=
   match classNameOfQualType? sym qt with
   | some nm =>
     match sym.classes.get? nm with
@@ -46,7 +44,7 @@ def nonUnionClassOfQualType? (sym : SymbolTable) (qt : QualType) : Option String
   | none => none
 
 /-- Check whether `params` has the signature of a copy constructor `C(const C &)` or `C(C &)`. -/
-def isCopyCtorSig (clsCanon : String) (params : List ParamDecl) : Bool :=
+public def isCopyCtorSig (clsCanon : String) (params : List ParamDecl) : Bool :=
   match params with
   | [p] =>
     match p.ty.ty with
@@ -59,7 +57,7 @@ def isCopyCtorSig (clsCanon : String) (params : List ParamDecl) : Bool :=
 
 /-- Check whether `qt` recursively contains an `f64` type (incompatible with C0 multi-return/reg
 bitcast), failing closed (`true`) on fuel exhaustion. -/
-partial def qualTypeHasF64 (sym : SymbolTable) (qt : QualType) (fuel : Nat := 16) : Bool :=
+public partial def qualTypeHasF64 (sym : SymbolTable) (qt : QualType) (fuel : Nat := 16) : Bool :=
   if fuel == 0 then true
   else match qt.ty with
   | .f64 => true
@@ -84,7 +82,7 @@ mutual
   /-- Recursively check whether `fields` contains any `mutable` data member (directly or inside
   a nested struct/class/array/anonymous aggregate), requiring `.memOnly` storage so `const`
   methods observe writes. -/
-  partial def classHasMutableField (sym : SymbolTable) (fields : List FieldInfo)
+  public partial def classHasMutableField (sym : SymbolTable) (fields : List FieldInfo)
       (fuel : Nat := 16) : Bool :=
     if fuel == 0 then true
     else fields.any fun f =>
@@ -92,7 +90,7 @@ mutual
 
   /-- Recursively check whether `qt` contains any `mutable` data member across structs, unions,
   arrays, std wrappers, and anonymous aggregates (failing closed on fuel exhaustion). -/
-  partial def qualTypeHasMutableField (sym : SymbolTable) (qt : QualType)
+  public partial def qualTypeHasMutableField (sym : SymbolTable) (qt : QualType)
       (fuel : Nat := 16) : Bool :=
     if fuel == 0 then true
     else match qt.ty with
@@ -160,14 +158,14 @@ private partial def qualTypeScanWritable (sym : SymbolTable) (checkPrimitives : 
 /-- Recursively check whether `qt` contains a `mutable` field or a non-const pointer/ref/span/
 smart-pointer capability directly or reachable through nested aggregates and subclasses (both
 polymorphic and non-polymorphic; failing closed on fuel exhaustion, with cycle guarding). -/
-partial def qualTypeHasMutableOrPtrToMutable (sym : SymbolTable) (qt : QualType)
+public partial def qualTypeHasMutableOrPtrToMutable (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 16) (seen : List String := []) : Bool :=
   qualTypeScanWritable sym false qt fuel seen
 
 /-- Recursively check whether `qt` contains any pointer/reference/span/smart-pointer whose
 pointee is `const` (including inside nested structs, unions, arrays, wrappers, and subclasses;
 fail-closed on fuel exhaustion). -/
-partial def qualTypeHasConstPointee (sym : SymbolTable) (qt : QualType)
+public partial def qualTypeHasConstPointee (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 16) (seen : List String := []) : Bool :=
   if fuel == 0 then true
   else match qt.ty with
@@ -205,7 +203,7 @@ partial def qualTypeHasConstPointee (sym : SymbolTable) (qt : QualType)
 or `mutable` field, or read raw pointer bits as an integer/scalar/enum (fail-closed on fuel
 exhaustion). Used to block `ConstHolder -> MutHolder/IntHolder` casts and `const`-punning
 unions. -/
-partial def qualTypeHasWritableOrInt (sym : SymbolTable) (qt : QualType)
+public partial def qualTypeHasWritableOrInt (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 16) (seen : List String := []) : Bool :=
   qualTypeScanWritable sym true qt fuel seen
 
@@ -265,7 +263,7 @@ partial def flattenSroaFields (sym : SymbolTable) (fields : List FieldInfo)
     go fields []
 
 /-- Deep storage/ABI classification used by `collectClasses` after subobject layouts settle. -/
-def classifyClassKindDeep (sym : SymbolTable) (isUnion : Bool) (sizeBytes : Nat)
+public def classifyClassKindDeep (sym : SymbolTable) (isUnion : Bool) (sizeBytes : Nat)
     (fields : List FieldInfo) (rawFields : List CppFieldDecl)
     (isPolymorphic : Bool := false) : ClassKind :=
   if isPolymorphic || classHasMutableField sym fields then
@@ -312,7 +310,7 @@ partial def qualTypeDisallowsAbi16B (sym : SymbolTable) (qt : QualType)
 
 /-- True iff `ci` is a trivially-copyable 16-byte integer/pointer struct eligible for SysV AMD64
 and AAPCS64 two-register (`[i64, i64]`) pass/return-by-value ABI. -/
-def isTwoRegIntStruct16B (sym : SymbolTable) (ci : ClassInfo) : Bool :=
+public def isTwoRegIntStruct16B (sym : SymbolTable) (ci : ClassInfo) : Bool :=
   !ci.isUnion && !ci.isPolymorphic && !ci.needsDtor &&
   !ci.isMoveOnly && !ci.hasMoveCtor && !ci.hasMoveAssign &&
   !ci.hasCopyCtor && !ci.hasCopyAssign && !ci.hasDeletedCopyAssign &&
@@ -324,7 +322,7 @@ def isTwoRegIntStruct16B (sym : SymbolTable) (ci : ClassInfo) : Bool :=
     f.bitWidth.isNone && !f.isMutable && !qualTypeDisallowsAbi16B sym f.ty
 
 /-- If `qt` is a non-reference value `.sroa` class, return `(clsCanon, flattenedScalarFields)`. -/
-def sroaFieldsOfValueQual? (sym : SymbolTable) (qt : QualType) :
+public def sroaFieldsOfValueQual? (sym : SymbolTable) (qt : QualType) :
     Option (String × List (String × QualType)) :=
   if qt.isAnyRef then none
   else match classNameOfQualType? sym qt with
@@ -349,14 +347,14 @@ def isTwoRegIntStruct16BQual (sym : SymbolTable) (qt : QualType) : Bool :=
   | _ => false
 
 /-- True iff `qt` is a 16-byte two-register value ABI type (`isTwoRegIntStruct16B` or `span<T>`). -/
-def isAbi16BValueQual (sym : SymbolTable) (qt : QualType) : Bool :=
+public def isAbi16BValueQual (sym : SymbolTable) (qt : QualType) : Bool :=
   if qt.isAnyRef then false
   else match qt.ty with
   | .span _ => true
   | _ => isTwoRegIntStruct16BQual sym qt
 
 /-- Count how many GPR argument registers `qt` consumes when passed by value. -/
-def abi16BParamGprCount (sym : SymbolTable) (qt : QualType) : Nat :=
+public def abi16BParamGprCount (sym : SymbolTable) (qt : QualType) : Nat :=
   if qt.isAnyRef then 1
   else match qt.ty with
   | .f64 => 0
@@ -374,7 +372,7 @@ def abi16BParamGprCount (sym : SymbolTable) (qt : QualType) : Nat :=
 
 /-- Validate dual-arch SysV AMD64 / AAPCS64 GPR ceiling (`≤ 6` flattened GPR arguments, preventing
 SysV 5-GPR straddle-to-stack) whenever a signature passes or returns a 16B struct or `span<T>`. -/
-def checkAbi16BSig (sym : SymbolTable) (fnDesc : String)
+public def checkAbi16BSig (sym : SymbolTable) (fnDesc : String)
     (params : List ParamDecl) (retTy : QualType) : Except String Unit := do
   let has16B :=
     isAbi16BValueQual sym retTy || params.any fun p => isAbi16BValueQual sym p.ty

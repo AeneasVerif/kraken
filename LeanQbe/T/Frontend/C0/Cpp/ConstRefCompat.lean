@@ -27,8 +27,8 @@ Extracted from `ConstRef.lean` to keep module sizes well below limits:
 -/
 
 set_option autoImplicit false
-
-public section
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
@@ -37,7 +37,7 @@ open LeanQbe.T.Frontend.C0
 /-! ## Pass 3 Context, Typed Expressions & `ResolveHooks` Extension Point -/
 
 /-- Local variable or parameter binding tracked during Pass 3 checking. -/
-structure LocalVarInfo : Type where
+public structure LocalVarInfo : Type where
   name : String
   ty : QualType
   isLVal : Bool := true
@@ -50,7 +50,7 @@ structure LocalVarInfo : Type where
   deriving Repr, BEq, Inhabited
 
 /-- Context threaded through Pass 3 checking and `ResolveHooks` callbacks. -/
-structure CheckCtx : Type where
+public structure CheckCtx : Type where
   sym : SymbolTable
   curNs : List String := []
   curUsings : ScopeUsings := {}
@@ -65,10 +65,10 @@ structure CheckCtx : Type where
   promoteScalarAddr : Bool := true
   deriving Inhabited
 
-def CheckCtx.lookupLocal (ctx : CheckCtx) (nm : String) : Option LocalVarInfo :=
+public def CheckCtx.lookupLocal (ctx : CheckCtx) (nm : String) : Option LocalVarInfo :=
   ctx.locals.find? (·.name == nm)
 
-def CheckCtx.pushLocal (ctx : CheckCtx) (lv : LocalVarInfo) : CheckCtx :=
+public def CheckCtx.pushLocal (ctx : CheckCtx) (lv : LocalVarInfo) : CheckCtx :=
   { ctx with locals := lv :: ctx.locals }
 
 /-- Extract root variable name of an lvalue expression (`.var` / `.field` / `this->fld`). -/
@@ -80,7 +80,7 @@ def rootLValVarName? : CppExpr → Option String
   | _ => none
 
 /-- Extract all root variable names of an lvalue expression (including both branches of `?:`). -/
-partial def rootLValVarNames : CppExpr → List String
+public partial def rootLValVarNames : CppExpr → List String
   | .var nm => [nm]
   | .thisExpr => ["this"]
   | .arrow .thisExpr fld => [s!"this->{fld}"]
@@ -89,7 +89,7 @@ partial def rootLValVarNames : CppExpr → List String
   | _ => []
 
 /-- Extract root variable name of a `CppLVal`. -/
-def rootLValVarOfLVal : CppLVal → Option String
+public def rootLValVarOfLVal : CppLVal → Option String
   | .var nm => some nm
   | .arrow .thisExpr fld => some s!"this->{fld}"
   | .dot base _ => rootLValVarOfLVal base
@@ -97,7 +97,7 @@ def rootLValVarOfLVal : CppLVal → Option String
 
 /-- Fail closed if local `nm` (or `this->field` in a register/SROA method) is currently frozen by
 a register-ABI `const T &` alias. -/
-def CheckCtx.checkNotFrozenVar (ctx : CheckCtx) (nm : String) : Except String Unit := do
+public def CheckCtx.checkNotFrozenVar (ctx : CheckCtx) (nm : String) : Except String Unit := do
   if let some aliasNm := ctx.frozenLocals.get? nm then
     throw s!"cannot modify local variable '{nm}' while const reference '{aliasNm}' aliases it"
   if nm == "this" then
@@ -106,28 +106,28 @@ def CheckCtx.checkNotFrozenVar (ctx : CheckCtx) (nm : String) : Except String Un
       throw s!"cannot modify '{fk}' while const reference '{aliasNm}' aliases it"
 
 /-- Fail closed if expression `e` refers to a frozen local variable or `this->field`. -/
-def CheckCtx.checkNotFrozenExpr (ctx : CheckCtx) (e : CppExpr) : Except String Unit := do
+public def CheckCtx.checkNotFrozenExpr (ctx : CheckCtx) (e : CppExpr) : Except String Unit := do
   if let some rootNm := rootLValVarName? e then
     ctx.checkNotFrozenVar rootNm
 
 /-- True iff the enclosing class `this` may be lowered to `.regThis` or `.sroaThis`. -/
-def CheckCtx.enclosingThisMayBeNonMem (ctx : CheckCtx) : Bool :=
+public def CheckCtx.enclosingThisMayBeNonMem (ctx : CheckCtx) : Bool :=
   match ctx.enclosingClass.bind ctx.sym.classes.get? with
   | some ci => ci.kind != .memOnly
   | none => false
 
 /-- Record `srcNm` as frozen while register-ABI `const T &` `refNm` is in scope. -/
-def CheckCtx.freezeLocalAlias (ctx : CheckCtx) (refNm srcNm : String) : CheckCtx :=
+public def CheckCtx.freezeLocalAlias (ctx : CheckCtx) (refNm srcNm : String) : CheckCtx :=
   { ctx with frozenLocals := ctx.frozenLocals.insert srcNm refNm }
 
-def CheckCtx.localConstMap (ctx : CheckCtx) : Std.HashMap String Int :=
+public def CheckCtx.localConstMap (ctx : CheckCtx) : Std.HashMap String Int :=
   ctx.locals.foldr (fun lv acc =>
     match lv.constexprVal with
     | some v => acc.insert lv.name v
     | none => acc) {}
 
 /-- Result of bottom-up typing and rewriting a single `CppExpr`. -/
-structure TypedExpr : Type where
+public structure TypedExpr : Type where
   expr : CppExpr
   ty : QualType
   isLVal : Bool := false
@@ -136,11 +136,11 @@ structure TypedExpr : Type where
   deriving Repr, BEq, Inhabited
 
 /-- Recursive sub-expression checker passed into `ResolveHooks` callbacks. -/
-abbrev CheckExprFn := CheckCtx → CppExpr → Except String TypedExpr
+public abbrev CheckExprFn := CheckCtx → CppExpr → Except String TypedExpr
 
 /-- Extension hooks plugging PR-CPP-2 (`ClassRaii`) and PR-CPP-3 (`OverloadStd`) cleanly into
 `checkAndResolveBodies` without modifying `ConstRef.lean`. -/
-structure ResolveHooks : Type where
+public structure ResolveHooks : Type where
   resolveUnqualIdent : CheckCtx → String → Except String (Option TypedExpr) :=
     fun _ _ => pure none
   checkFieldAccess : CheckCtx → TypedExpr → String → Bool → Except String (Option TypedExpr) :=
@@ -177,7 +177,7 @@ private def orElseOptM {α : Type} (m1 m2 : Except String (Option α)) :
   | none => m2
 
 /-- Compose two `ResolveHooks` (`h1` takes precedence over `h2`; both `checkCopyable` run). -/
-def ResolveHooks.compose (h1 h2 : ResolveHooks) : ResolveHooks := {
+public def ResolveHooks.compose (h1 h2 : ResolveHooks) : ResolveHooks := {
   resolveUnqualIdent := fun ctx nm =>
     orElseOptM (h1.resolveUnqualIdent ctx nm) (h2.resolveUnqualIdent ctx nm)
   checkFieldAccess := fun ctx b f isArr =>
@@ -210,7 +210,7 @@ def ResolveHooks.compose (h1 h2 : ResolveHooks) : ResolveHooks := {
 
 /-- Effective `QualType` of field `fi` accessed on an object with constness `objIsConst`:
 `mutable` fields remain non-const even when accessed through a `const` object or `const` method. -/
-def fieldQualType (objIsConst : Bool) (fi : FieldInfo) : QualType :=
+public def fieldQualType (objIsConst : Bool) (fi : FieldInfo) : QualType :=
   if fi.isMutable then fi.ty
   else qualTypePropagateConst objIsConst fi.ty
 
@@ -227,7 +227,7 @@ partial def projectExprToBase (sym : SymbolTable) (e : CppExpr) (sc tc : String)
 
 /-! ## Type Compatibility, `const` Soundness & Cast Rules -/
 
-def validateFnTargetForSig (sym : SymbolTable) (mangledName : String)
+public def validateFnTargetForSig (sym : SymbolTable) (mangledName : String)
     (retTy : QualType) (paramTys : List QualType) (ctxDesc : String) : Except String Unit := do
   if mangledName == "c0_abort" then
     throw s!"{ctxDesc}: cannot form function pointer to exit symbol 'c0_abort'"
@@ -246,7 +246,7 @@ def validateFnTargetForSig (sym : SymbolTable) (mangledName : String)
 
 /-- Coerce `src` to target function pointer `(paramTys -> retTy)`, decaying stateless lambdas,
 `nullptr`, and overloaded function/static-method references while rejecting capturing lambdas. -/
-def tryCoerceToFnPtr (sym : SymbolTable) (retTy : QualType) (paramTys : List QualType)
+public def tryCoerceToFnPtr (sym : SymbolTable) (retTy : QualType) (paramTys : List QualType)
     (src : TypedExpr) (ctxDesc : String) (enclosingCls? : Option String := none) :
     Except String CppExpr := do
   let srcVal := src.ty.stripRef
@@ -321,7 +321,7 @@ private def parseDirectFnRefTarget? : CppExpr → Option String
 
 /-- Coerce `src` into a `cpp0::function_ref<retTy(paramTys...)>` (`clsNm`), supporting `nullptr`,
 free functions, static methods, stateless lambdas, capturing lambdas, and user functors. -/
-def tryCoerceToFnRef (sym : SymbolTable) (clsNm : String) (retTy : QualType)
+public def tryCoerceToFnRef (sym : SymbolTable) (clsNm : String) (retTy : QualType)
     (paramTys : List QualType) (src : TypedExpr) (ctxDesc : String)
     (enclosingCls? : Option String := none) : Except String CppExpr := do
   let srcVal := src.ty.stripRef
@@ -386,7 +386,7 @@ def tryCoerceToFnRef (sym : SymbolTable) (clsNm : String) (retTy : QualType)
 
 /-- Validate move-only / non-copyable RAII rules when initializing or passing by value into
 non-reference type `dstTy` from `src`. -/
-def checkValueInitMoveCopy (sym : SymbolTable) (dstTy : QualType) (src : TypedExpr)
+public def checkValueInitMoveCopy (sym : SymbolTable) (dstTy : QualType) (src : TypedExpr)
     (ctxDesc : String) : Except String Unit := do
   if dstTy.isAnyRef then return ()
   if stdTyIsMoveOnlyRaii sym dstTy then
@@ -431,7 +431,7 @@ def checkValueInitMoveCopy (sym : SymbolTable) (dstTy : QualType) (src : TypedEx
           throw s!"{ctxDesc}: class '{cls}' has deleted copy and no move constructor"
 
 /-- Validate move-only / non-copyable RAII rules when assigning `src` into lvalue `dstTy`. -/
-def checkValueAssignMoveCopy (sym : SymbolTable) (dstTy : QualType) (op? : Option BinOp)
+public def checkValueAssignMoveCopy (sym : SymbolTable) (dstTy : QualType) (op? : Option BinOp)
     (src : TypedExpr) (ctxDesc : String) : Except String Unit := do
   if stdTyIsMoveOnlyRaii sym dstTy then
     if op?.isSome then
@@ -533,7 +533,7 @@ private partial def checkPtrMutableCastCompat (sym : SymbolTable) (isReinterpret
         s!"into unrelated pointer to {repr t} containing writable or integer fields")
 
 /-- Verify that `src` can initialize/assign/pass into a target of type `target`. -/
-partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
+public partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
     (ctxDesc : String) (abiOverride? : Option RefAbi := none)
     (enclosingCls? : Option String := none) (allowConstPtrInt : Bool := false) :
     Except String Unit := do
@@ -653,7 +653,7 @@ partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (src : Typ
 /-- Check assignment compatibility and return the coerced expression (rewriting `nullptr`,
 stateless lambdas, overloaded function symbols, reference upcast `.__base` projections, and
 null-safe pointer upcast casts for strict C99 compatibility). -/
-def coerceAssignCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
+public def coerceAssignCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
     (ctxDesc : String) (abiOverride? : Option RefAbi := none)
     (enclosingCls? : Option String := none) (allowConstPtrInt : Bool := false) :
     Except String CppExpr := do
@@ -695,7 +695,7 @@ def coerceAssignCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
     checkAssignCompat sym target src ctxDesc abiOverride? enclosingCls? allowConstPtrInt
     pure src.expr
 
-def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : Bool)
+public def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : Bool)
     (tgt : QualType) (src : TypedExpr) (enclosingCls? : Option String := none) :
     Except String Unit := do
   let srcVal := src.ty.stripRef

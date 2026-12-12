@@ -31,14 +31,12 @@ Pure (non-`meta`) Pass 1a planner for Tier-2 C++0 object hierarchies:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
 /-- Resolved virtual method slot tracked down a polymorphic single-inheritance tree. -/
-structure VirtualSlotSpec : Type where
+public structure VirtualSlotSpec : Type where
   introClass : String
   slotKey : String
   vtableName : String
@@ -52,14 +50,14 @@ structure VirtualSlotSpec : Type where
 
 /-- Hierarchy plan associating every polymorphic class with its active virtual slots and
 concrete DFS-preorder subclass list. -/
-structure HierarchyPlan : Type where
+public structure HierarchyPlan : Type where
   slotsByClass : Std.HashMap String (List VirtualSlotSpec) := {}
   concreteSubs : Std.HashMap String (List String) := {}
   topoClasses : List String := []
   deriving Inhabited
 
 /-- Equality on parameter lists, optionally stripping top-level value `const` on parameter types. -/
-def paramTypesEqCore (ignoreTopConst : Bool) (a b : List ParamDecl) : Bool :=
+public def paramTypesEqCore (ignoreTopConst : Bool) (a b : List ParamDecl) : Bool :=
   a.length == b.length &&
   (a.zip b).all fun (pa, pb) =>
     if ignoreTopConst then
@@ -67,7 +65,7 @@ def paramTypesEqCore (ignoreTopConst : Bool) (a b : List ParamDecl) : Bool :=
     else pa.ty == pb.ty
 
 /-- Effective `ScopeUsings` inside class `ci` (enclosing namespace usings + class type aliases). -/
-def clsScopeUsings (sym : SymbolTable) (ci : ClassInfo) : ScopeUsings :=
+public def clsScopeUsings (sym : SymbolTable) (ci : ClassInfo) : ScopeUsings :=
   (sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
 
 /-- Resolve parameter types of a class member in class scope, rejecting `auto` parameters. -/
@@ -105,7 +103,7 @@ private def mergeMemberInlineAttr (desc : String) (a b : CppInlineAttr) :
 
 /-- Merge out-of-line `Cls::m`, `Cls::Cls`, and `Cls::~Cls` definitions into `ClassDecl`s
 so `Hierarchy`/`VTable` and `ClassRaii` see complete method/destructor bodies. -/
-def mergeOutOfLineIntoClasses (sym : SymbolTable) (unit : CppUnit)
+public def mergeOutOfLineIntoClasses (sym : SymbolTable) (unit : CppUnit)
     (ignoreTopParamConst : Bool := false) (rejectPureVirtual : Bool := true)
     (clsErrCtx : String := "in hierarchy resolution") : Except String CppUnit := do
   let mut clsMap : Std.HashMap String ClassDecl := {}
@@ -287,7 +285,7 @@ private partial def dfsAssignVtags (childrenMap : Std.HashMap String (List Strin
 
 /-- Build and validate all single-inheritance trees, DFS-preorder `__vtag` assignments, virtual
 method slots, and SysV LP64 prefix-embedded struct layouts. -/
-def buildClassHierarchies (unit0 : CppUnit) (sym0 : SymbolTable) :
+public def buildClassHierarchies (unit0 : CppUnit) (sym0 : SymbolTable) :
     Except String (CppUnit × SymbolTable × HierarchyPlan) := do
   let unit ← mergeOutOfLineIntoClasses sym0 unit0
   let mut clsOrder : List String := []

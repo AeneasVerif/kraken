@@ -38,8 +38,6 @@ Pure (non-`meta`) implementation of `CPP-LAM-3` type-erased capturing callbacks 
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -650,7 +648,7 @@ private def prepRewriteSymbolTable (sym0 : SymbolTable) : FnRefPrepM SymbolTable
 /-- Pass 1b.6 entry point: synthesizes deduplicated `__cpp0_fnref_<sigKey>` SROA struct types and
 rewrites all `cpp0::function_ref<Ret(Args...)>` types and constructor invocations across `unit0`
 and `sym0`. -/
-def prepareFnRefTypes (sym0 : SymbolTable) (unit0 : CppUnit) :
+public def prepareFnRefTypes (sym0 : SymbolTable) (unit0 : CppUnit) :
     Except String (CppUnit × SymbolTable) := do
   let runPrep : FnRefPrepM (List CppDecl × SymbolTable) := do
     let (decls', _) ← prepRewriteDeclList sym0 [] (sym0.activeUsings []) unit0.decls
@@ -765,7 +763,7 @@ private def tryResolveFnRefArgCall (ctx : CheckCtx) (cands : List FnInfo)
 /-- Pass 3 `ResolveHooks` for `cpp0::function_ref` constructor sentinels, indirect calls
 `r(args...)` / `(expr)(args...)` / `obj.r(args...)`, free calls with `function_ref` params,
 `==`/`!= nullptr`, `!r`, and boolean context conversion. -/
-def fnEraseHooks : ResolveHooks := {
+public def fnEraseHooks : ResolveHooks := {
   resolveCall := fun ctx fnPath isG targs => do
     if fnPath.length == 1 then
       let fn := fnPath.head!
@@ -928,7 +926,7 @@ private def parseFnRefCall? (fn : String) : Option String :=
     some (fn.drop fnRefCallSentinelPfx.length).toString
   else none
 
-inductive FnRefTargetSpec : Type
+public inductive FnRefTargetSpec : Type
   | staticFn (tgtMangled : String)
   | objMethod (callableCls opCallMangled : String) (isConst : Bool)
   deriving BEq, Hashable, Inhabited
@@ -1713,7 +1711,7 @@ private def unitHasFnRefClass (unit : CppUnit) : Bool :=
 
 /-- Cross-TU unified `cpp0::function_ref` dispatch plan built across all TUs before Pass 3.5b when
 linking multiple translation units. -/
-structure GlobalFnRefPlan : Type where
+public structure GlobalFnRefPlan : Type where
   thunkNamesByCls : Std.HashMap String (List String) := {}
   tagByClsKey : Std.HashMap (String × Option Nat × FnRefTargetSpec) Nat := {}
   thunkByClsKey : Std.HashMap (String × Option Nat × FnRefTargetSpec) String := {}
@@ -1770,7 +1768,7 @@ private def scanFnRefUnit (sym0 : SymbolTable) (unit0 : CppUnit) : FnRefScan := 
 
 /-- Build a unified cross-TU `cpp0::function_ref` dispatch plan assigning consistent 1-based tags
 and global thunk lists across all TUs (isolating TU-private `static` targets per TU). -/
-def buildGlobalFnRefPlan (tus : Array (SymbolTable × CppUnit))
+public def buildGlobalFnRefPlan (tus : Array (SymbolTable × CppUnit))
     (tuPrivStatics : Array (Std.HashSet String)) : GlobalFnRefPlan := Id.run do
   let effPriv := augmentPreMultiTuPrivStatics tus tuPrivStatics
   let mut thunkNamesByCls : Std.HashMap String (List String) := {}
@@ -1800,7 +1798,7 @@ def buildGlobalFnRefPlan (tus : Array (SymbolTable × CppUnit))
 non-inline forwarding thunks and `PendingVTable` dispatch tables, hoists temporary callables into
 full-expression RAII blocks, and strips `__fnref_sig` marker methods. When `globalPlan?` is
 `some plan` (multi-TU mode), uses globally unified tags and `__cpp0_fnreftbl_{sigKey}` tables. -/
-def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
+public def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
     (globalPlan? : Option GlobalFnRefPlan := none) :
     Except String (CppUnit × SymbolTable × List PendingVTable) := do
   -- 1. Scan unit0 for all function_ref bind & call sentinels

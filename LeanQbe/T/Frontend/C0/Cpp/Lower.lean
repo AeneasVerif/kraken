@@ -74,8 +74,6 @@ Pure (non-`meta`) composition of all C++0 Tier-1 passes into a single end-to-end
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T
@@ -194,7 +192,7 @@ def buildFullHooks (extra0 : ResolveHooks := {}) : ResolveHooks :=
   }
 
 /-- Default unified Pass-3 `ResolveHooks` uniting `classHooks` and `overloadHooks`. -/
-def fullHooks : ResolveHooks := buildFullHooks {}
+public def fullHooks : ResolveHooks := buildFullHooks {}
 
 /-! ## Pass 5a/5b Bridge: Shielding Std Template Expressions Across `lowerClassesAndSroa` -/
 
@@ -219,100 +217,39 @@ private def allocShield (tag : ShieldTag) (isRef : Bool := false) : ShieldM Stri
   let pfx := if isRef then shieldRefPrefix else shieldPrefix
   pure s!"{pfx}{idx}"
 
-mutual
-  private partial def shieldExpr (e : CppExpr) : ShieldM CppExpr := do
-    match e with
-    | .cast ty s => pure (.cast ty (← shieldExpr s))
-    | .staticCast ty s => pure (.staticCast ty (← shieldExpr s))
-    | .reinterpretCast ty s => pure (.reinterpretCast ty (← shieldExpr s))
-    | .sizeofExpr s => pure (.sizeofExpr (← shieldExpr s))
-    | .unary op s => pure (.unary op (← shieldExpr s))
-    | .binary op l r => pure (.binary op (← shieldExpr l) (← shieldExpr r))
-    | .ternary c t f => pure (.ternary (← shieldExpr c) (← shieldExpr t) (← shieldExpr f))
-    | .field b fld => pure (.field (← shieldExpr b) fld)
-    | .arrow p fld => pure (.arrow (← shieldExpr p) fld)
-    | .index a i => pure (.index (← shieldExpr a) (← shieldExpr i))
-    | .call fn isG args => pure (.call fn isG (← args.mapM shieldExpr))
-    | .callExpr c args => pure (.callExpr (← shieldExpr c) (← args.mapM shieldExpr))
-    | .methodCall o m args => pure (.methodCall (← shieldExpr o) m (← args.mapM shieldExpr))
-    | .arrowMethodCall p m args =>
-      pure (.arrowMethodCall (← shieldExpr p) m (← args.mapM shieldExpr))
-    | .ctorCall ty args => pure (.ctorCall ty (← args.mapM shieldExpr))
-    | .tupleLit es => pure (.tupleLit (← es.mapM shieldExpr))
-    | .stdCall fn tyArgs args =>
-      let args' ← args.mapM shieldExpr
-      let isRef := fn == "__cpp_span_idx" || fn == "__cpp_span_at"
-      let nm ← allocShield (.stdCall fn tyArgs) isRef
-      pure (.call [nm] true args')
-    | .optSome elemTy? v =>
-      let v' ← shieldExpr v
-      let nm ← allocShield (.optSome elemTy?)
-      pure (.call [nm] true [v'])
-    | .optNone elemTy? =>
-      let nm ← allocShield (.optNone elemTy?)
-      pure (.call [nm] true [])
-    | .expOk okTy? errTy? val? =>
-      let args' ← match val? with
-        | some v => pure [← shieldExpr v]
-        | none => pure []
-      let nm ← allocShield (.expOk okTy? errTy? val?.isSome)
-      pure (.call [nm] true args')
-    | .expErr okTy? errTy? errE =>
-      let err' ← shieldExpr errE
-      let nm ← allocShield (.expErr okTy? errTy?)
-      pure (.call [nm] true [err'])
-    | .spanMake elemTy? p n =>
-      let p' ← shieldExpr p
-      let n' ← shieldExpr n
-      let nm ← allocShield (.spanMake elemTy?)
-      pure (.call [nm] true [p', n'])
-    | other => pure other
+private partial def shieldExpr (e : CppExpr) : ShieldM CppExpr := do
+  match e with
+  | .stdCall fn tyArgs args =>
+    let args' ← args.mapM shieldExpr
+    let isRef := fn == "__cpp_span_idx" || fn == "__cpp_span_at"
+    let nm ← allocShield (.stdCall fn tyArgs) isRef
+    pure (.call [nm] true args')
+  | .optSome elemTy? v =>
+    let v' ← shieldExpr v
+    let nm ← allocShield (.optSome elemTy?)
+    pure (.call [nm] true [v'])
+  | .optNone elemTy? =>
+    let nm ← allocShield (.optNone elemTy?)
+    pure (.call [nm] true [])
+  | .expOk okTy? errTy? val? =>
+    let args' ← match val? with
+      | some v => pure [← shieldExpr v]
+      | none => pure []
+    let nm ← allocShield (.expOk okTy? errTy? val?.isSome)
+    pure (.call [nm] true args')
+  | .expErr okTy? errTy? errE =>
+    let err' ← shieldExpr errE
+    let nm ← allocShield (.expErr okTy? errTy?)
+    pure (.call [nm] true [err'])
+  | .spanMake elemTy? p n =>
+    let p' ← shieldExpr p
+    let n' ← shieldExpr n
+    let nm ← allocShield (.spanMake elemTy?)
+    pure (.call [nm] true [p', n'])
+  | other => AstMap.mapExprChildrenM shieldExpr other
 
-  private partial def shieldLVal (lv : CppLVal) : ShieldM CppLVal := do
-    match lv with
-    | .var nm => pure (.var nm)
-    | .deref p => pure (.deref (← shieldExpr p))
-    | .arrow p fld => pure (.arrow (← shieldExpr p) fld)
-    | .index a i => pure (.index (← shieldExpr a) (← shieldExpr i))
-    | .dot b fld => pure (.dot (← shieldLVal b) fld)
-    | .exprDot b fld => pure (.exprDot (← shieldExpr b) fld)
-
-  private partial def shieldStmt (s : CppStmt) : ShieldM CppStmt := do
-    match s with
-    | .block ss => pure (.block (← ss.mapM shieldStmt))
-    | .decl ty nm init =>
-      let init' ← match init with
-        | .zeroInit => pure CppInitVal.zeroInit
-        | .expr e => pure (CppInitVal.expr (← shieldExpr e))
-        | .ctorArgs es => pure (CppInitVal.ctorArgs (← es.mapM shieldExpr))
-      pure (.decl ty nm init')
-    | .assign lv op? rhs => pure (.assign (← shieldLVal lv) op? (← shieldExpr rhs))
-    | .incDec lv isInc => pure (.incDec (← shieldLVal lv) isInc)
-    | .exprStmt e => pure (.exprStmt (← shieldExpr e))
-    | .callStmt tgts fn isG args =>
-      let tgts' ← tgts.mapM fun
-        | .lval lv => do pure (.lval (← shieldLVal lv))
-        | other => pure other
-      pure (.callStmt tgts' fn isG (← args.mapM shieldExpr))
-    | .ifStmt c t e? =>
-      pure (.ifStmt (← shieldExpr c) (← shieldStmt t) (← e?.mapM shieldStmt))
-    | .whileStmt c b => pure (.whileStmt (← shieldExpr c) (← shieldStmt b))
-    | .doWhileStmt b c => pure (.doWhileStmt (← shieldStmt b) (← shieldExpr c))
-    | .forStmt i? c? st? b =>
-      pure (.forStmt (← i?.mapM shieldStmt) (← c?.mapM shieldExpr)
-        (← st?.mapM shieldStmt) (← shieldStmt b))
-    | .switchStmt sc arms =>
-      let arms' ← arms.mapM fun a => do
-        pure { a with vals := ← a.vals.mapM shieldExpr, body := ← a.body.mapM shieldStmt }
-      pure (.switchStmt (← shieldExpr sc) arms')
-    | .retStmt es => pure (.retStmt (← es.mapM shieldExpr))
-    | .labelStmt l inner => pure (.labelStmt l (← shieldStmt inner))
-    | .assumeStmt c => pure (.assumeStmt (← shieldExpr c))
-    | .checkStmt c ln => pure (.checkStmt (← shieldExpr c) ln)
-    | .assertStmt c ln => pure (.assertStmt (← shieldExpr c) ln)
-    | .staticAssertStmt c msg => pure (.staticAssertStmt (← shieldExpr c) msg)
-    | other => pure other
-end
+private partial def shieldStmt (s : CppStmt) : ShieldM CppStmt :=
+  AstMap.mapStmtChildrenM shieldExpr (AstMap.mapLValExprsM shieldExpr) shieldStmt s
 
 private def shieldStdExprs (unit : CppUnit) : CppUnit × Array ShieldTag :=
   let run : ShieldM CppUnit := do
@@ -338,118 +275,53 @@ private def shieldStdExprs (unit : CppUnit) : CppUnit × Array ShieldTag :=
     pure { decls := decls' }
   run.run #[]
 
-mutual
-  private partial def unshieldExpr (tbl : Array ShieldTag) (e : CppExpr) :
-      Except String CppExpr := do
-    match e with
-    | .cast ty s => pure (.cast ty (← unshieldExpr tbl s))
-    | .staticCast ty s => pure (.staticCast ty (← unshieldExpr tbl s))
-    | .reinterpretCast ty s => pure (.reinterpretCast ty (← unshieldExpr tbl s))
-    | .sizeofExpr s => pure (.sizeofExpr (← unshieldExpr tbl s))
-    | .unary op s => pure (.unary op (← unshieldExpr tbl s))
-    | .binary op l r => pure (.binary op (← unshieldExpr tbl l) (← unshieldExpr tbl r))
-    | .ternary c t f =>
-      pure (.ternary (← unshieldExpr tbl c) (← unshieldExpr tbl t) (← unshieldExpr tbl f))
-    | .field b fld => pure (.field (← unshieldExpr tbl b) fld)
-    | .arrow p fld => pure (.arrow (← unshieldExpr tbl p) fld)
-    | .index a i => pure (.index (← unshieldExpr tbl a) (← unshieldExpr tbl i))
-    | .tupleLit es => pure (.tupleLit (← es.mapM (unshieldExpr tbl)))
-    | .call [fn] isG args =>
-      let args' ← args.mapM (unshieldExpr tbl)
-      let idxStr? : Option String :=
-        if fn.startsWith shieldRefPrefix then some (fn.drop shieldRefPrefix.length).toString
-        else if fn.startsWith shieldPrefix then some (fn.drop shieldPrefix.length).toString
-        else none
-      if let some idxStr := idxStr? then
-        let some idx := idxStr.toNat?
-          | throw s!"internal error: invalid shield id '{fn}'"
-        let some tag := tbl[idx]?
-          | throw s!"internal error: out-of-bounds shield id '{fn}'"
-        match tag with
-        | .stdCall sfn tyArgs => pure (.stdCall sfn tyArgs args')
-        | .optSome elemTy? =>
-          let [v] := args' | throw "internal error: shielded optSome arity"
-          pure (.optSome elemTy? v)
-        | .optNone elemTy? => pure (.optNone elemTy?)
-        | .expOk okTy? errTy? hasVal =>
-          if hasVal then
-            let [v] := args' | throw "internal error: shielded expOk arity"
-            pure (.expOk okTy? errTy? (some v))
-          else
-            pure (.expOk okTy? errTy? none)
-        | .expErr okTy? errTy? =>
-          let [errE] := args' | throw "internal error: shielded expErr arity"
-          pure (.expErr okTy? errTy? errE)
-        | .spanMake elemTy? =>
-          let [p, n] := args' | throw "internal error: shielded spanMake arity"
-          pure (.spanMake elemTy? p n)
-      else
-        pure (.call [fn] isG args')
-    | .call fn isG args => pure (.call fn isG (← args.mapM (unshieldExpr tbl)))
-    | .callExpr c args => pure (.callExpr (← unshieldExpr tbl c) (← args.mapM (unshieldExpr tbl)))
-    | .methodCall o m args =>
-      pure (.methodCall (← unshieldExpr tbl o) m (← args.mapM (unshieldExpr tbl)))
-    | .arrowMethodCall p m args =>
-      pure (.arrowMethodCall (← unshieldExpr tbl p) m (← args.mapM (unshieldExpr tbl)))
-    | other => pure other
+private partial def unshieldExpr (tbl : Array ShieldTag) (e : CppExpr) :
+    Except String CppExpr := do
+  match e with
+  | .call [fn] isG args =>
+    let args' ← args.mapM (unshieldExpr tbl)
+    let idxStr? : Option String :=
+      if fn.startsWith shieldRefPrefix then some (fn.drop shieldRefPrefix.length).toString
+      else if fn.startsWith shieldPrefix then some (fn.drop shieldPrefix.length).toString
+      else none
+    if let some idxStr := idxStr? then
+      let some idx := idxStr.toNat?
+        | throw s!"internal error: invalid shield id '{fn}'"
+      let some tag := tbl[idx]?
+        | throw s!"internal error: out-of-bounds shield id '{fn}'"
+      match tag with
+      | .stdCall sfn tyArgs => pure (.stdCall sfn tyArgs args')
+      | .optSome elemTy? =>
+        let [v] := args' | throw "internal error: shielded optSome arity"
+        pure (.optSome elemTy? v)
+      | .optNone elemTy? => pure (.optNone elemTy?)
+      | .expOk okTy? errTy? hasVal =>
+        if hasVal then
+          let [v] := args' | throw "internal error: shielded expOk arity"
+          pure (.expOk okTy? errTy? (some v))
+        else
+          pure (.expOk okTy? errTy? none)
+      | .expErr okTy? errTy? =>
+        let [errE] := args' | throw "internal error: shielded expErr arity"
+        pure (.expErr okTy? errTy? errE)
+      | .spanMake elemTy? =>
+        let [p, n] := args' | throw "internal error: shielded spanMake arity"
+        pure (.spanMake elemTy? p n)
+    else
+      pure (.call [fn] isG args')
+  | other => AstMap.mapExprChildrenM (unshieldExpr tbl) other
 
-  private partial def unshieldLVal (tbl : Array ShieldTag) (lv : CppLVal) :
-      Except String CppLVal := do
-    match lv with
-    | .var nm => pure (.var nm)
-    | .deref p => pure (.deref (← unshieldExpr tbl p))
-    | .arrow p fld => pure (.arrow (← unshieldExpr tbl p) fld)
-    | .index a i => pure (.index (← unshieldExpr tbl a) (← unshieldExpr tbl i))
-    | .dot b fld => pure (.dot (← unshieldLVal tbl b) fld)
-    | .exprDot b fld => pure (.exprDot (← unshieldExpr tbl b) fld)
-
-  private partial def unshieldStmt (tbl : Array ShieldTag) (s : CppStmt) :
-      Except String CppStmt := do
-    match s with
-    | .block ss => pure (.block (← ss.mapM (unshieldStmt tbl)))
-    | .decl ty nm init =>
-      let init' ← match init with
-        | .zeroInit => pure CppInitVal.zeroInit
-        | .expr e => pure (CppInitVal.expr (← unshieldExpr tbl e))
-        | .ctorArgs es => pure (CppInitVal.ctorArgs (← es.mapM (unshieldExpr tbl)))
-      pure (.decl ty nm init')
-    | .assign lv op? rhs =>
-      pure (.assign (← unshieldLVal tbl lv) op? (← unshieldExpr tbl rhs))
-    | .incDec lv isInc => pure (.incDec (← unshieldLVal tbl lv) isInc)
-    | .exprStmt e => pure (.exprStmt (← unshieldExpr tbl e))
-    | .callStmt tgts fn isG args =>
-      if tgts.isEmpty then
-        if let [fn0] := fn then
-          if fn0.startsWith shieldRefPrefix || fn0.startsWith shieldPrefix then
-            return .exprStmt (← unshieldExpr tbl (.call [fn0] isG args))
-      let tgts' ← tgts.mapM fun
-        | .lval lv => do pure (.lval (← unshieldLVal tbl lv))
-        | other => pure other
-      pure (.callStmt tgts' fn isG (← args.mapM (unshieldExpr tbl)))
-    | .ifStmt c t e? =>
-      pure (.ifStmt (← unshieldExpr tbl c) (← unshieldStmt tbl t)
-        (← e?.mapM (unshieldStmt tbl)))
-    | .whileStmt c b => pure (.whileStmt (← unshieldExpr tbl c) (← unshieldStmt tbl b))
-    | .doWhileStmt b c => pure (.doWhileStmt (← unshieldStmt tbl b) (← unshieldExpr tbl c))
-    | .forStmt i? c? st? b =>
-      pure (.forStmt (← i?.mapM (unshieldStmt tbl)) (← c?.mapM (unshieldExpr tbl))
-        (← st?.mapM (unshieldStmt tbl)) (← unshieldStmt tbl b))
-    | .switchStmt sc arms =>
-      let arms' ← arms.mapM fun a => do
-        pure {
-          a with
-          vals := ← a.vals.mapM (unshieldExpr tbl)
-          body := ← a.body.mapM (unshieldStmt tbl)
-        }
-      pure (.switchStmt (← unshieldExpr tbl sc) arms')
-    | .retStmt es => pure (.retStmt (← es.mapM (unshieldExpr tbl)))
-    | .labelStmt l inner => pure (.labelStmt l (← unshieldStmt tbl inner))
-    | .assumeStmt c => pure (.assumeStmt (← unshieldExpr tbl c))
-    | .checkStmt c ln => pure (.checkStmt (← unshieldExpr tbl c) ln)
-    | .assertStmt c ln => pure (.assertStmt (← unshieldExpr tbl c) ln)
-    | .staticAssertStmt c msg => pure (.staticAssertStmt (← unshieldExpr tbl c) msg)
-    | other => pure other
-end
+private partial def unshieldStmt (tbl : Array ShieldTag) (s : CppStmt) :
+    Except String CppStmt := do
+  match s with
+  | .callStmt [] [fn0] isG args =>
+    if fn0.startsWith shieldRefPrefix || fn0.startsWith shieldPrefix then
+      return .exprStmt (← unshieldExpr tbl (.call [fn0] isG args))
+    AstMap.mapStmtChildrenM (unshieldExpr tbl)
+      (AstMap.mapLValExprsM (unshieldExpr tbl)) (unshieldStmt tbl) s
+  | other =>
+    AstMap.mapStmtChildrenM (unshieldExpr tbl)
+      (AstMap.mapLValExprsM (unshieldExpr tbl)) (unshieldStmt tbl) other
 
 private def unshieldStdExprs (tbl : Array ShieldTag) (unit : CppUnit) : Except String CppUnit := do
   if tbl.isEmpty then return unit
@@ -698,7 +570,7 @@ private def compileCpp0ToC0WithAttrsAtIdx (tuIdx : Nat) (src : String)
 
 /-- Compile C++0 source with the full pipeline, returning both the lowered `C0.TranslationUnit`
 and its `FnInlineAttrs` extracted from C++0 surface attributes. -/
-def compileCpp0ToC0WithAttrs (src : String) (headers : Std.HashMap String String := {})
+public def compileCpp0ToC0WithAttrs (src : String) (headers : Std.HashMap String String := {})
     (extraHooks : ResolveHooks := {})
     (realFnPtr : Bool := true) : Except String (TranslationUnit × FnInlineAttrs) :=
   compileCpp0ToC0WithAttrsAtIdx 0 src headers extraHooks (realFnPtr := realFnPtr)
@@ -714,14 +586,14 @@ def compileCpp0ToC0WithAttrs (src : String) (headers : Std.HashMap String String
 * Pass 4: `ClassRaii.insertRaiiDtors` + `MoveSem.pruneMovedDtors`
 * Pass 5: `ClassRaiiLower.lowerClassesAndSroaWithSym` + `StdTypes.lowerStdTypesWithSym`
 * Pass 6: `ConstRef.lowerRefsAndEmitC0` (two-tier `T&` / `const T&` ABI) -/
-def compileCpp0ToC0 (src : String) (headers : Std.HashMap String String := {})
+public def compileCpp0ToC0 (src : String) (headers : Std.HashMap String String := {})
     (extraHooks : ResolveHooks := {})
     (realFnPtr : Bool := true) : Except String TranslationUnit := do
   pure (← compileCpp0ToC0WithAttrsAtIdx 0 src headers extraHooks (realFnPtr := realFnPtr)).1
 
 /-- Separately compile multiple C++0 translation units `(source, headers)` and merge both their
 `C0.TranslationUnit`s and their `FnInlineAttrs`. -/
-def compileCpp0MultiToC0WithAttrs (units : List (String × Std.HashMap String String))
+public def compileCpp0MultiToC0WithAttrs (units : List (String × Std.HashMap String String))
     (extraHooks : ResolveHooks := {})
     (realFnPtr : Bool := true) : Except String (TranslationUnit × FnInlineAttrs) := do
   if !realFnPtr then
@@ -764,13 +636,13 @@ def compileCpp0MultiToC0WithAttrs (units : List (String × Std.HashMap String St
 
 /-- Separately compile multiple C++0 translation units `(source, headers)` through the full 7-pass
 pipeline and link them into a single `C0.TranslationUnit`. -/
-def compileCpp0MultiToC0 (units : List (String × Std.HashMap String String))
+public def compileCpp0MultiToC0 (units : List (String × Std.HashMap String String))
     (extraHooks : ResolveHooks := {})
     (realFnPtr : Bool := true) : Except String TranslationUnit := do
   pure (← compileCpp0MultiToC0WithAttrs units extraHooks (realFnPtr := realFnPtr)).1
 
 /-- Compile C++0 source with the full 7-pass pipeline and pretty-print desugared C0 source. -/
-def compileCpp0ToC0Str (src : String) (headers : Std.HashMap String String := {})
+public def compileCpp0ToC0Str (src : String) (headers : Std.HashMap String String := {})
     (extraHooks : ResolveHooks := {}) (realFnPtr : Bool := true) : Except String String :=
   desugarCpp0With (fun s h => compileCpp0ToC0 s h extraHooks (realFnPtr := realFnPtr)) src headers
 
@@ -782,7 +654,7 @@ def compileCpp0StructsOnly (src : String) (headers : Std.HashMap String String :
   pure (emitC0StructsOnly tu)
 
 /-- Compile C++0 source with the full 7-pass pipeline and lower directly to `C0.LModule`. -/
-def lowerCpp0ToLModule (src : String) (headers : Std.HashMap String String := {})
+public def lowerCpp0ToLModule (src : String) (headers : Std.HashMap String String := {})
     (pruneInline : Bool := false) (flattenElseIf : Bool := false)
     (balancedSwitch : Bool := true) (extraHooks : ResolveHooks := {})
     (realFnPtr : Bool := true) : Except String LModule := do
@@ -792,7 +664,7 @@ def lowerCpp0ToLModule (src : String) (headers : Std.HashMap String String := {}
 
 /-- Compile C++0 source straight to `C0.TFlatFn`s (with `TFlat.wfCheck` verified and surface
 `InlineHint`s applied on every fn). -/
-def compileCpp0ToTFlatFns (src : String) (headers : Std.HashMap String String := {})
+public def compileCpp0ToTFlatFns (src : String) (headers : Std.HashMap String String := {})
     (exits : List Sym := []) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (realFnPtr : Bool := true) :
@@ -804,7 +676,7 @@ def compileCpp0ToTFlatFns (src : String) (headers : Std.HashMap String String :=
   pure (tfs.map (applyInlineHintsTFlatFn fnAttrs))
 
 /-- Compile C++0 source straight to well-formed `LeanQbe.T.Fn`s (`C0.tflatFnsToFns_wf`). -/
-def compileCpp0ToFns (src : String) (headers : Std.HashMap String String := {})
+public def compileCpp0ToFns (src : String) (headers : Std.HashMap String String := {})
     (exits : List Sym := []) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (realFnPtr : Bool := true) :
@@ -816,7 +688,7 @@ def compileCpp0ToFns (src : String) (headers : Std.HashMap String String := {})
   | .error e => .error e
 
 /-- Compile multiple C++0 translation units straight to `C0.TFlatFn`s. -/
-def compileCpp0MultiToTFlatFns (units : List (String × Std.HashMap String String))
+public def compileCpp0MultiToTFlatFns (units : List (String × Std.HashMap String String))
     (exits : List Sym := []) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
     (realFnPtr : Bool := true) :
