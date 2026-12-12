@@ -240,11 +240,13 @@ def sseSqrt64 (a : BitVec 64) : BitVec 64 :=
   else let r := a.toFloat64.sqrt
        if r.isNaN then 0xfff8000000000000#64 else r.toBitVec
 
-/-- FMA3 scalar binary64 fused multiply-add (`vfmadd231sd dst, src1, src2`: `src1 * src2 + dst`). -/
+/-- FMA3 scalar/packed binary64 fused multiply-add (`vfmadd231{sd,pd} dst, src1, src2`:
+`src1 * src2 + dst`), with Intel SDM Vol. 1 §14.5.2 NaN precedence (`src1 > src2 > dst`,
+and a `dst` NaN overriding `0 * ∞`). -/
 def sseFma231_64 (dst src1 src2 : BitVec 64) : BitVec 64 :=
-  if dst.toFloat64.isNaN then dst ||| 0x0008000000000000#64
-  else if src1.toFloat64.isNaN then src1 ||| 0x0008000000000000#64
+  if src1.toFloat64.isNaN then src1 ||| 0x0008000000000000#64
   else if src2.toFloat64.isNaN then src2 ||| 0x0008000000000000#64
+  else if dst.toFloat64.isNaN then dst ||| 0x0008000000000000#64
   else
     let u := Float.Model.UnpackedFloat.fma .binary64
       (Float.Model.UnpackedFloat.unpack .binary64 src1)
