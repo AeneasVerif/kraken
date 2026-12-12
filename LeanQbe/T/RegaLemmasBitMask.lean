@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.RegaLemmas3a
 public import LeanQbe.T.RegaLemmas2
 import LeanQbe.T.RegaLemmasZero
+import LeanQbe.T.RegaProofKit
 
 /-!
 # `RegaLemmas` Bitmask & Carry-Add Proofs (`RegaLemmasBitMask`)
@@ -49,7 +50,9 @@ private theorem bitMask_val_eq {sw w : Nat} (hsw : isStdBitWidth sw = true)
   dsimp only
   have hbit_eq : ((if neg then CmpOp.ne else CmpOp.eq).evalBits (vx &&& (1#64).setWidth w) 0#w) =
       (if neg then v64.getLsbD 0 else !v64.getLsbD 0) := by
-    cases neg <;> simp only [↓reduceIte, Bool.false_eq_true, CmpOp.evalBits, ne_eq, hbit0] <;>
+    cases neg <;>
+      (dsimp only [CmpOp.evalBits]
+       simp only [↓reduceIte, Bool.false_eq_true, ne_eq, hbit0]) <;>
       cases v64.getLsbD 0 <;> decide
   rw [hbit_eq]
   have hlsb : ∀ (m : Nat), 0 < m →
@@ -132,7 +135,9 @@ private theorem sbfx1_bitMask_eq {sw w lsb srcLsb : Nat} (hsw : sw = 32 ∨ sw =
   have hbit_eq :
       ((if neg then CmpOp.ne else CmpOp.eq).evalBits (vx &&& ((1#64 <<< lsb).setWidth w)) 0#w) =
         (if neg then vx.getLsbD lsb else !vx.getLsbD lsb) := by
-    cases neg <;> simp only [↓reduceIte, Bool.false_eq_true, CmpOp.evalBits, ne_eq, hzero_iff] <;>
+    cases neg <;>
+      (dsimp only [CmpOp.evalBits]
+       simp only [↓reduceIte, Bool.false_eq_true, ne_eq, hzero_iff]) <;>
       cases vx.getLsbD lsb <;> decide
   rw [hbit_eq]
   have hsw_pos : 0 < sw := by rcases hsw with rfl | rfl <;> decide
@@ -178,6 +183,16 @@ private theorem match_shiftLsr_eq {α : Type} {d : Option DefFact}
     rename_i sk _ _
     cases sk <;> first | exact ⟨_, _, _, rfl, h⟩ | cases h
 
+private theorem trySelectBitMaskSbfx_tag {I : Isa} {st : SymState I} {sig ts : List Ty}
+    {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts}
+    {res : List I.Directive × FlagMask × Bool × List (I.Reg × BitVec 64)}
+    (h : trySelectBitMaskSbfx I st code args dsts = some res) : opTag code = 13 := by
+  delta trySelectBitMaskSbfx at h
+  cases hbf : I.gpr.bitfield? <;> rw [hbf] at h
+  · rega_absurd h
+  · revert h; cases code <;> intro h <;> first | rfl | rega_absurd h
+
 private theorem trySelectBitMaskSbfx_ok {G : VCtx} {nv k : Nat}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
     {sig ts : List Ty} {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig}
@@ -192,13 +207,14 @@ private theorem trySelectBitMaskSbfx_ok {G : VCtx} {nv k : Nat}
           (z32 = true → ∃ (ht : ts = [.bits 32]) (rd : T.Reg), dsts = ht ▸ (.gpr rd, ()) ∧
             T.mach.getGpr s' rd = (ht ▸ rvs).1.setWidth 64)) ∧
         T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s') post := by
+  cases code using OpCode.cases_select with
+  | other _ hne => rw [trySelectBitMaskSbfx_tag h] at hne; cases hne
+  | select t =>
   delta trySelectBitMaskSbfx at h
   cases hbf : T.gpr.bitfield? with
   | none => rw [hbf] at h; cases h
   | some bfFn =>
     rw [hbf] at h
-    cases code <;> try (cases h; done)
-    rename_i t
     cases t with
     | bool | float _ | pair _ _ => cases h
     | bits sw =>
@@ -525,6 +541,20 @@ private theorem selectBitMask_body_ok {G : VCtx} {nv k sw b : Nat}
     obtain rfl : sw = 32 := Nat.beq_eq.mp hsw32
     exact ⟨rfl, rd, rfl, by rw [(hz3 (ht := rfl) rfl hze).2, ← hwant_eq]; rfl⟩
 
+private theorem trySelectBitMask_tag {I : Isa} {st : SymState I} {sig ts : List Ty}
+    {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts}
+    {res : List I.Directive × FlagMask × Bool × List (I.Reg × BitVec 64)}
+    (h : trySelectBitMask I st code args dsts = some res) : opTag code = 13 := by
+  delta trySelectBitMask at h
+  rcases orElse_eq_some h with hsbfx | hrest
+  · exact trySelectBitMaskSbfx_tag hsbfx
+  · obtain ⟨_, h0⟩ := ite_none_eq hrest
+    cases hop : I.gpr.opScr? <;> rw [hop] at h0
+    · rega_absurd h0
+    · revert h0; cases code <;> intro h0 <;>
+        first | rfl | rega_absurd h0
+
 public theorem trySelectBitMask_ok {G : VCtx} {nv k : Nat}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
     {sig ts : List Ty} {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig}
@@ -539,6 +569,9 @@ public theorem trySelectBitMask_ok {G : VCtx} {nv k : Nat}
           (z32 = true → ∃ (ht : ts = [.bits 32]) (rd : T.Reg), dsts = ht ▸ (.gpr rd, ()) ∧
             T.mach.getGpr s' rd = (ht ▸ rvs).1.setWidth 64)) ∧
         T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s') post := by
+  cases code using OpCode.cases_select with
+  | other _ hne => rw [trySelectBitMask_tag h] at hne; cases hne
+  | select t =>
   delta trySelectBitMask at h
   rcases orElse_eq_some h with hsbfx | hrest
   · exact trySelectBitMaskSbfx_ok hA hargs hdg hwp hsbfx
@@ -547,32 +580,29 @@ public theorem trySelectBitMask_ok {G : VCtx} {nv k : Nat}
   | none => rw [hop] at h0; cases h0
   | some opScr =>
     rw [hop] at h0
-    cases code with
-    | select t =>
-      cases t with
-      | bits sw =>
-        rcases args with ⟨ac, aa, ab, ⟨⟩⟩; rcases args₁ with ⟨ac₁, aa₁, ab₁, ⟨⟩⟩
-        rcases dsts with ⟨pd, ⟨⟩⟩
-        cases ac with | imm _ => cases h0 | var b =>
-        cases aa with | var _ => cases h0 | imm ca =>
-        cases ab with | var _ => cases h0 | imm cb =>
-        cases pd with | vec _ => cases h0 | gpr rd =>
-        rcases hargs with _ | ⟨hac, _ | ⟨haa, _ | ⟨hab, -⟩⟩⟩
-        cases ac₁ with | imm _ => cases hac | var vb =>
-        cases hac with | var hmb => cases haa with | imm => cases hab with | imm =>
-        dsimp only at h0
-        obtain ⟨hsw, ha1⟩ := ite_not_none_eq h0; clear h0
-        obtain ⟨_, ha2⟩ := ite_none_eq ha1; clear ha1
-        obtain ⟨⟨caIsNeg1, orOne⟩, hmode, ha3⟩ := Option.bind_eq_some_iff.mp ha2; clear ha2
-        obtain ⟨neg, w, x, mask, hdef, ha3⟩ := match_testBitVar_eq ha3
-        obtain ⟨hwm_n, ha4⟩ := ite_not_none_eq ha3; clear ha3
-        obtain ⟨rx, hrx_find, ha5⟩ := Option.bind_eq_some_iff.mp ha4; clear ha4
-        obtain ⟨hz64_n, ha6⟩ := ite_none_eq ha5; clear ha5
-        obtain ⟨⟨c1, cl1, scr1⟩, h1, ha7⟩ := Option.bind_eq_some_iff.mp ha6; clear ha6
-        obtain ⟨⟨c2, cl2, scr2⟩, h2, htail⟩ := Option.bind_eq_some_iff.mp ha7; clear ha7
-        exact selectBitMask_body_ok hA hop hmb (hdg rd (by simp [tupDstGprs])) hwp hsw hmode hdef
-          hwm_n hrx_find hz64_n h1 h2 htail
-      | _ => cases h0
+    cases t with
+    | bits sw =>
+      rcases args with ⟨ac, aa, ab, ⟨⟩⟩; rcases args₁ with ⟨ac₁, aa₁, ab₁, ⟨⟩⟩
+      rcases dsts with ⟨pd, ⟨⟩⟩
+      cases ac with | imm _ => cases h0 | var b =>
+      cases aa with | var _ => cases h0 | imm ca =>
+      cases ab with | var _ => cases h0 | imm cb =>
+      cases pd with | vec _ => cases h0 | gpr rd =>
+      rcases hargs with _ | ⟨hac, _ | ⟨haa, _ | ⟨hab, -⟩⟩⟩
+      cases ac₁ with | imm _ => cases hac | var vb =>
+      cases hac with | var hmb => cases haa with | imm => cases hab with | imm =>
+      dsimp only at h0
+      obtain ⟨hsw, ha1⟩ := ite_not_none_eq h0; clear h0
+      obtain ⟨_, ha2⟩ := ite_none_eq ha1; clear ha1
+      obtain ⟨⟨caIsNeg1, orOne⟩, hmode, ha3⟩ := Option.bind_eq_some_iff.mp ha2; clear ha2
+      obtain ⟨neg, w, x, mask, hdef, ha3⟩ := match_testBitVar_eq ha3
+      obtain ⟨hwm_n, ha4⟩ := ite_not_none_eq ha3; clear ha3
+      obtain ⟨rx, hrx_find, ha5⟩ := Option.bind_eq_some_iff.mp ha4; clear ha4
+      obtain ⟨hz64_n, ha6⟩ := ite_none_eq ha5; clear ha5
+      obtain ⟨⟨c1, cl1, scr1⟩, h1, ha7⟩ := Option.bind_eq_some_iff.mp ha6; clear ha6
+      obtain ⟨⟨c2, cl2, scr2⟩, h2, htail⟩ := Option.bind_eq_some_iff.mp ha7; clear ha7
+      exact selectBitMask_body_ok hA hop hmb (hdg rd (by simp [tupDstGprs])) hwp hsw hmode hdef
+        hwm_n hrx_find hz64_n h1 h2 htail
     | _ => cases h0
 
 private theorem addCarry_arith (isSub useCarry vb : Bool) (vx : BitVec 64) :
@@ -697,6 +727,15 @@ private theorem tryAddCarry_run_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIs
         tryAddCarry_run_ok._sparseCasesOn_5] at hh
       rw [dite_eq_right hw64] at hh; cases hh
 
+private theorem tryAddCarry_tag {I : Isa} {st : SymState I} {sig ts : List Ty}
+    {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {res : List I.Directive × FlagMask}
+    (h : tryAddCarry I st code args dsts = some res) : opTagIn maskAddSub (opTag code) = true := by
+  delta tryAddCarry at h
+  obtain ⟨_, hm⟩ := ite_none_eq h
+  revert hm; cases code <;> intro hm <;>
+    first | rfl | rega_absurd hm
+
 public theorem tryAddCarry_ok {G : VCtx} {nv k : Nat}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
     {sig ts : List Ty} {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig}
@@ -708,11 +747,10 @@ public theorem tryAddCarry_ok {G : VCtx} {nv k : Nat}
     T.mach.FallsTo T.gpr.condReads host k c (tupDstGprs dsts ++ T.frame.scratch) [] clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') dsts rvs) ∧
         T.mach.mem s' = T.mach.mem s) post := by
-  delta tryAddCarry at h
-  obtain ⟨_, hm⟩ := ite_none_eq h; clear h
-  dsimp only at hm
-  cases code with
+  cases code using OpCode.cases_addSub with
+  | other _ hne => rw [tryAddCarry_tag h] at hne; cases hne
   | add t =>
+    delta tryAddCarry at h; obtain ⟨_, hm⟩ := ite_none_eq h; clear h; dsimp only at hm
     cases t with
     | bits n =>
       by_cases hn : n = 64
@@ -734,6 +772,7 @@ public theorem tryAddCarry_ok {G : VCtx} {nv k : Nat}
         rw [dite_eq_right hn] at hm; cases hm
     | _ => cases hm
   | sub t =>
+    delta tryAddCarry at h; obtain ⟨_, hm⟩ := ite_none_eq h; clear h; dsimp only at hm
     cases t with
     | bits n =>
       by_cases hn : n = 64
@@ -751,7 +790,6 @@ public theorem tryAddCarry_ok {G : VCtx} {nv k : Nat}
         dsimp only [tryAddCarry._sparseCasesOn_6, opProducesZ32._sparseCasesOn_4] at hm
         rw [dite_eq_right hn] at hm; cases hm
     | _ => cases hm
-  | _ => cases hm
 
 end Lemmas
 

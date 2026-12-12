@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.RegaW62Lemmas
+import LeanQbe.T.RegaProofKit
 
 /-!
 # Wave 6.2-A Checked Lowering Proofs Part 2 (`T.RegaW62Lemmas2`)
@@ -14,24 +15,6 @@ set_option autoImplicit false
 
 namespace LeanQbe.T
 namespace Rega
-
-private theorem ite_none_eq_some {α : Type} {b : Bool} {x : Option α} {y : α}
-    (h : (if b then none else x) = some y) : b = false ∧ x = some y := by
-  cases b with
-  | true => cases h
-  | false => exact ⟨rfl, h⟩
-
-private theorem ite_opt_eq_some {α : Type} {c : Bool} {x : Option α} {y : α}
-    (h : (if c then x else none) = some y) : c = true ∧ x = some y := by
-  cases c with
-  | false => cases h
-  | true => exact ⟨rfl, h⟩
-
-private theorem ite_some_none_eq_some {α : Type} {c : Bool} {x y : α}
-    (h : (if c then some x else none) = some y) : c = true ∧ x = y := by
-  cases c with
-  | false => cases h
-  | true => exact ⟨rfl, Option.some.inj h⟩
 
 section Lemmas
 variable {T : Target} {host : T.mach.Host} {post : T.mach.State → Prop} {hints : T.toIsa.Hints}
@@ -147,7 +130,7 @@ public theorem holdsZLoc_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T
             exact ⟨hw, w64, hσ, (hall _ hmem).2 rfl⟩
   | vec _ | flag _ => cases hh
 
-public theorem paramZVal_of_locZOk {G : VCtx} {s : T.mach.MData} {σ : List (BitVec 64)} {t : Ty}
+private theorem paramZVal_of_locZOk {G : VCtx} {s : T.mach.MData} {σ : List (BitVec 64)} {t : Ty}
     {a₁ : Arg Val t} {a₂ : Arg VNat t} {sa : SymArg} {loc : T.toIsa.Loc}
     (hrel : ArgRel G t a₁ a₂) (hsa : toSymArg T.toIsa t a₂ = some sa)
     (hok : LocZOk T.mach G s σ sa loc) : ParamZVal T.mach s σ t a₁.val loc := by
@@ -622,7 +605,7 @@ public theorem bindBlockParamsZ_ok {G : VCtx} {nv : Nat} :
     Agree T (Tup.zip xs (Tup.levels ts nv) ++ G) (nv + ts.length) st' s σ :=
   fun hb hp hpz hσ hA => bindBlockParamsZ_aux hσ _ _ _ _ _ _ _ _ hb hp hpz hA
 
-public theorem rmwFact_ok {G : VCtx} {y w : Nat} {df : DefFact} {vy : BitVec w} {op : RmwOp}
+private theorem rmwFact_ok {G : VCtx} {y w : Nat} {df : DefFact} {vy : BitVec w} {op : RmwOp}
     {x : Nat} {rhs : Arg VNat (.bits w)} (hOk : DefOk G y df)
     (hmy : ⟨.bits w, vy, y⟩ ∈ G) (hf : rmwFact w df = some (op, x, rhs)) :
     ∃ (vx : BitVec w) (rhs₁ : Arg Val (.bits w)),
@@ -678,7 +661,7 @@ public theorem rmwFact_ok {G : VCtx} {y w : Nat} {df : DefFact} {vy : BitVec w} 
     · rw [ite_eq_right (fun h => hw (Nat.beq_eq.mp h))] at hf; cases hf
   | _ => cases hf
 
-public theorem tryRmwHalf_ok {zl : Bool} {G : VCtx} {nv n' : Nat} {vh : VariantHint}
+private theorem tryRmwHalf_ok {zl : Bool} {G : VCtx} {nv n' : Nat} {vh : VariantHint}
     {op : RmwOp} {x : Nat} {vx : BitVec n'} {otherVal : BitVec n'}
     {other : Arg VNat (.bits n')} {a₁ : Arg Val i64} {a : Arg VNat i64} {resVal : BitVec n'}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
@@ -1077,6 +1060,12 @@ private theorem emitLea2Mul_ok {w k : Nat} {rx : T.Reg} {sc1 sc2 : AddrScale}
         (fun _ hr => by cases hr) hrdNS hrdNS
         (fun _ hr => by cases hr) htH hrv hc2 hdone
 
+private theorem tryMulLea_tag {I : Isa} {st : SymState I} {w : Nat} {sig : List Ty}
+    {code : OpCode sig [.bits w]} {args : Tup (Arg VNat) sig} {rd : I.Reg} {res}
+    (h : tryMulLea I st w code args rd = some res) : opTagIn maskRmw (opTag code) = true := by
+  revert h; cases code <;> intro h <;>
+    first | rfl | rega_absurd h
+
 private theorem tryMulLea_ok {G : VCtx} {nv w k : Nat} {st : SymState T.toIsa}
     {s : T.mach.MData} {σ : List (BitVec 64)} {sig : List Ty}
     {code : OpCode sig [Ty.bits w]} {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
@@ -1227,9 +1216,11 @@ private theorem tryMulLea_ok {G : VCtx} {nv w k : Nat} {st : SymState T.toIsa}
           simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, BitVec.zero_add,
             hmul, hvmEq, hdispW]
       | _ => cases hgo
-  dsimp only [tryMulLea] at h
-  cases code with
-  | add _ =>
+  cases code using OpCode.cases_rmw_bits with
+  | other _ hne => rw [tryMulLea_tag h] at hne; cases hne
+  | and | or | xor => rega_absurd h
+  | add =>
+    dsimp only [tryMulLea] at h
     rcases args with ⟨aa, ba, ⟨⟩⟩; rcases args₁ with ⟨aa₁, ba₁, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
     dsimp only [vals, Arg.val] at hwp; rw [OpCode.wp_add] at hwp; dsimp only [lift2] at hwp
@@ -1247,7 +1238,8 @@ private theorem tryMulLea_ok {G : VCtx} {nv w k : Nat} {st : SymState T.toIsa}
       | var hmbG =>
         exact runVI _ _ ca _ hmbG rfl (by rw [BitVec.add_comm]; exact hwp) h
       | imm _ => cases h
-  | sub _ =>
+  | sub =>
+    dsimp only [tryMulLea] at h
     rcases args with ⟨aa, ba, ⟨⟩⟩; rcases args₁ with ⟨aa₁, ba₁, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
     dsimp only [vals, Arg.val] at hwp; rw [OpCode.wp_sub] at hwp; dsimp only [lift2] at hwp
@@ -1258,7 +1250,13 @@ private theorem tryMulLea_ok {G : VCtx} {nv w k : Nat} {st : SymState T.toIsa}
         exact runVI _ _ (-cb) _ hmaG rfl (by rw [← BitVec.sub_eq_add_neg]; exact hwp) h
       | var _ => cases h
     | imm _ => cases h
-  | _ => cases h
+
+private theorem tryMulAdd_tag {I : Isa} {st : SymState I} {sig ts : List Ty}
+    {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {res}
+    (h : tryMulAdd I st code args dsts = some res) : opTagIn maskAddSub (opTag code) = true := by
+  revert h; cases code <;> intro h <;>
+    first | rfl | rega_absurd h
 
 public theorem tryMulAdd_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
     {s : T.mach.MData} {σ : List (BitVec 64)} {sig ts : List Ty}
@@ -1281,9 +1279,59 @@ public theorem tryMulAdd_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
       T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
       T.mach.Run host (k + c.length) s' post) :
     T.mach.Run host k s post := by
-  dsimp only [tryMulAdd] at h
-  cases code with
+  have runMulAddArm : ∀ {w : Nat} {rd : T.Reg} {mulAddFn}
+      (isSub : Bool) (hht : ts = [.bits w]) (hdsts : dsts = (hht ▸ (PDst.gpr rd, ())))
+      (hma : T.gpr.mulAdd? = some mulAddFn) (hrdNS : rd ∉ T.frame.scratch)
+      (mVar accVar : Nat) (vm va' : BitVec w),
+      ⟨.bits w, vm, mVar⟩ ∈ G → ⟨.bits w, va', accVar⟩ ∈ G →
+      P (hht ▸ (if isSub then va' - vm else va' + vm, ())) →
+      (match st.defs.find? mVar with
+       | some (.mulVarVar w' x y) =>
+         if Nat.beq w' w then
+           (findGprFor T.toIsa true st.regs (.var x)).bind fun rx =>
+             (findGprFor T.toIsa true st.regs (.var y)).bind fun ry =>
+               (findGprFor T.toIsa true st.regs (.var accVar)).bind fun ra =>
+                 (mulAddFn w isSub rx ry ra rd).map fun (c, cl) =>
+                   (c, cl, Nat.beq w 32 && T.toIsa.gpr.zeroUpper32MulAdd)
+         else none
+       | _ => none) = some (c, clob, z32) →
+      T.mach.Run host k s post := by
+    intro w rd mulAddFn isSub hht hdsts hma hrdNS mVar accVar vm va' hmmG hmaG' hP hgo
+    subst hht; subst hdsts
+    cases hdef : st.defs.find? mVar with
+    | none => rw [hdef] at hgo; cases hgo
+    | some df =>
+      rw [hdef] at hgo
+      cases df with
+      | mulVarVar w' x y =>
+        dsimp only at hgo
+        obtain ⟨hweq, hgo⟩ := ite_opt_eq_some hgo
+        obtain rfl : w' = w := Nat.beq_eq.mp hweq
+        obtain ⟨rx, hrx, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        obtain ⟨ry, hry, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        obtain ⟨ra, hra, hgo⟩ := Option.bind_eq_some_iff.mp hgo
+        obtain ⟨⟨c0, cl0⟩, hfn, hex⟩ := Option.map_eq_some_iff.mp hgo
+        simp only [Prod.mk.injEq] at hex
+        rcases hex with ⟨rfl, rfl, rfl⟩
+        obtain ⟨-, hfun⟩ := hA.defs mVar _ hdef
+        obtain ⟨vx, vy, hmx, hmy, hvmEq⟩ := hfun vm hmmG
+        obtain ⟨hrxNS, hgx⟩ := findGprFor_ok hA hrx
+        obtain ⟨hryNS, hgy⟩ := findGprFor_ok hA hry
+        obtain ⟨hraNS, hga⟩ := findGprFor_ok hA hra
+        rw [hvmEq] at hP
+        refine T.gprSpecExt.mulAdd_spec hma hfn hrxNS hryNS hraNS hrdNS
+          (hgx _ _ hmx) (hgy _ _ hmy) (hga _ _ hmaG') hinf fun s' ⟨hrdH, hz32, hm⟩ hfr => ?_
+        by_cases hz : (Nat.beq w' 32 && T.toIsa.gpr.zeroUpper32MulAdd) = true
+        · obtain ⟨hw32, hzu⟩ := Bool.and_eq_true_iff.mp hz
+          obtain rfl := Nat.beq_eq.mp hw32
+          exact fin32 hz rfl rfl s' _ hP (hz32 rfl hzu) hm hfr
+        · exact fin (Bool.eq_false_iff.mpr hz) s' ⟨(_, ()), hP, .cons hrdH .nil⟩ hm
+            (by dsimp only [tupDstGprs, tupFlatMap, PDst.gprs]; simpa using hfr)
+      | _ => cases hgo
+  cases code using OpCode.cases_addSub with
+  | other _ hne => rw [tryMulAdd_tag h] at hne; cases hne
   | add t =>
+    dsimp only [tryMulAdd] at h
     cases t with
     | bits w =>
       rcases dsts with ⟨d0, ⟨⟩⟩
@@ -1307,60 +1355,10 @@ public theorem tryMulAdd_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
           cases ha with | var hmaG => cases hb with | var hmbG =>
           rename_i va vb
           dsimp only [vals, Arg.val] at hwp; rw [OpCode.wp_add] at hwp; dsimp only [lift2] at hwp
-          have runAdd : ∀ (mVar accVar : Nat) (vm va' : BitVec w),
-              ⟨.bits w, vm, mVar⟩ ∈ G → ⟨.bits w, va', accVar⟩ ∈ G →
-              P (va' + vm, ()) →
-              (match st.defs.find? mVar with
-               | some (.mulVarVar w' x y) =>
-                 if Nat.beq w' w then
-                   (findGprFor T.toIsa true st.regs (.var x)).bind fun rx =>
-                     (findGprFor T.toIsa true st.regs (.var y)).bind fun ry =>
-                       (findGprFor T.toIsa true st.regs (.var accVar)).bind fun ra =>
-                         (mulAddFn w false rx ry ra rd).map fun (c, cl) =>
-                           (c, cl, Nat.beq w 32 && T.toIsa.gpr.zeroUpper32MulAdd)
-                 else none
-               | _ => none) = some (c, clob, z32) →
-              T.mach.Run host k s post := by
-            intro mVar accVar vm va' hmmG hmaG' hP hgo
-            cases hdef : st.defs.find? mVar with
-            | none => rw [hdef] at hgo; cases hgo
-            | some df =>
-              rw [hdef] at hgo
-              cases df with
-              | mulVarVar w' x y =>
-                dsimp only at hgo
-                obtain ⟨hweq, hgo⟩ := ite_opt_eq_some hgo
-                obtain rfl : w' = w := Nat.beq_eq.mp hweq
-                obtain ⟨rx, hrx, hgo⟩ := Option.bind_eq_some_iff.mp hgo
-                obtain ⟨ry, hry, hgo⟩ := Option.bind_eq_some_iff.mp hgo
-                obtain ⟨ra, hra, hgo⟩ := Option.bind_eq_some_iff.mp hgo
-                obtain ⟨⟨c0, cl0⟩, hfn, hex⟩ := Option.map_eq_some_iff.mp hgo
-                simp only [Prod.mk.injEq] at hex
-                rcases hex with ⟨rfl, rfl, rfl⟩
-                obtain ⟨-, hfun⟩ := hA.defs mVar _ hdef
-                obtain ⟨vx, vy, hmx, hmy, hvmEq⟩ := hfun vm hmmG
-                obtain ⟨hrxNS, hgx⟩ := findGprFor_ok hA hrx
-                obtain ⟨hryNS, hgy⟩ := findGprFor_ok hA hry
-                obtain ⟨hraNS, hga⟩ := findGprFor_ok hA hra
-                have hrxH := hgx _ _ hmx
-                have hryH := hgy _ _ hmy
-                have hraH := hga _ _ hmaG'
-                rw [hvmEq] at hP
-                refine T.gprSpecExt.mulAdd_spec hma hfn hrxNS hryNS hraNS hrdNS
-                  hrxH hryH hraH hinf fun s' ⟨hrdH, hz32, hm⟩ hfr => ?_
-                by_cases hz : (Nat.beq w' 32 && T.toIsa.gpr.zeroUpper32MulAdd) = true
-                · have hzb := hz; simp only [Bool.and_eq_true] at hzb
-                  obtain ⟨hw32, hzu⟩ := hzb
-                  obtain rfl := Nat.beq_eq.mp hw32
-                  exact fin32 hz rfl rfl s' _ hP (hz32 rfl hzu) hm hfr
-                · have hzf : (Nat.beq w' 32 && T.toIsa.gpr.zeroUpper32MulAdd) = false :=
-                    Bool.eq_false_iff.mpr hz
-                  exact fin hzf s' ⟨(_, ()), hP, .cons hrdH .nil⟩ hm
-                    (by dsimp only [tupDstGprs, tupFlatMap, PDst.gprs]; simpa using hfr)
-              | _ => cases hgo
           rcases orElse_eq_some hreg with h1 | h2
-          · exact runAdd a b va vb hmaG hmbG (by rw [BitVec.add_comm]; exact hwp) h1
-          · exact runAdd b a vb va hmbG hmaG hwp h2
+          · exact runMulAddArm false rfl rfl hma hrdNS a b va vb hmaG hmbG
+              (by rw [BitVec.add_comm]; exact hwp) h1
+          · exact runMulAddArm false rfl rfl hma hrdNS b a vb va hmbG hmaG hwp h2
       · refine tryMulLea_ok hw hA hargs hrdNS hwp hinf hlea
           (fun hz s' h1 hm hfr => fin hz s' h1 hm
             (by dsimp only [tupDstGprs, tupFlatMap, PDst.gprs]; simpa using hfr))
@@ -1368,6 +1366,7 @@ public theorem tryMulAdd_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
             subst ht; exact fin32 hz rfl rfl s' rvw hP hget hm hfr)
     | _ => dsimp only at h; cases h
   | sub t =>
+    dsimp only [tryMulAdd] at h
     cases t with
     | bits w =>
       rcases dsts with ⟨d0, ⟨⟩⟩
@@ -1391,50 +1390,13 @@ public theorem tryMulAdd_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
           cases ha with | var hmaG => cases hb with | var hmbG =>
           rename_i va vb
           dsimp only [vals, Arg.val] at hwp; rw [OpCode.wp_sub] at hwp; dsimp only [lift2] at hwp
-          dsimp only at hreg
-          cases hdef : st.defs.find? b with
-          | none => rw [hdef] at hreg; cases hreg
-          | some df =>
-            rw [hdef] at hreg
-            cases df with
-            | mulVarVar w' x y =>
-              dsimp only at hreg
-              obtain ⟨hweq, hreg⟩ := ite_opt_eq_some hreg
-              obtain rfl : w' = w := Nat.beq_eq.mp hweq
-              obtain ⟨rx, hrx, hreg⟩ := Option.bind_eq_some_iff.mp hreg
-              obtain ⟨ry, hry, hreg⟩ := Option.bind_eq_some_iff.mp hreg
-              obtain ⟨ra, hra, hreg⟩ := Option.bind_eq_some_iff.mp hreg
-              obtain ⟨⟨c0, cl0⟩, hfn, hex⟩ := Option.map_eq_some_iff.mp hreg
-              simp only [Prod.mk.injEq] at hex
-              rcases hex with ⟨rfl, rfl, rfl⟩
-              obtain ⟨-, hfun⟩ := hA.defs b _ hdef
-              obtain ⟨vx, vy, hmx, hmy, hvmEq⟩ := hfun vb hmbG
-              obtain ⟨hrxNS, hgx⟩ := findGprFor_ok hA hrx
-              obtain ⟨hryNS, hgy⟩ := findGprFor_ok hA hry
-              obtain ⟨hraNS, hga⟩ := findGprFor_ok hA hra
-              have hrxH := hgx _ _ hmx
-              have hryH := hgy _ _ hmy
-              have hraH := hga _ _ hmaG
-              rw [hvmEq] at hwp
-              refine T.gprSpecExt.mulAdd_spec hma hfn hrxNS hryNS hraNS hrdNS
-                hrxH hryH hraH hinf fun s' ⟨hrdH, hz32, hm⟩ hfr => ?_
-              by_cases hz : (Nat.beq w' 32 && T.toIsa.gpr.zeroUpper32MulAdd) = true
-              · have hzb := hz; simp only [Bool.and_eq_true] at hzb
-                obtain ⟨hw32, hzu⟩ := hzb
-                obtain rfl := Nat.beq_eq.mp hw32
-                exact fin32 hz rfl rfl s' _ hwp (hz32 rfl hzu) hm hfr
-              · have hzf : (Nat.beq w' 32 && T.toIsa.gpr.zeroUpper32MulAdd) = false :=
-                  Bool.eq_false_iff.mpr hz
-                exact fin hzf s' ⟨(_, ()), hwp, .cons hrdH .nil⟩ hm
-                  (by dsimp only [tupDstGprs, tupFlatMap, PDst.gprs]; simpa using hfr)
-            | _ => cases hreg
+          exact runMulAddArm true rfl rfl hma hrdNS b a vb va hmbG hmaG hwp hreg
       · refine tryMulLea_ok hw hA hargs hrdNS hwp hinf hlea
           (fun hz s' h1 hm hfr => fin hz s' h1 hm
             (by dsimp only [tupDstGprs, tupFlatMap, PDst.gprs]; simpa using hfr))
           (fun hz ht s' rvw hP hget hm hfr => by
             subst ht; exact fin32 hz rfl rfl s' rvw hP hget hm hfr)
     | _ => dsimp only at h; cases h
-  | _ => cases h
 
 end Lemmas
 
@@ -1536,7 +1498,7 @@ public theorem pickPArgsCode_some {st : SymState I} {pref : List I.Cond} {sig₀
     obtain ⟨pas, h⟩ := pickPArgsCode_some h
     exact ⟨_, h⟩
 
-public theorem pickPArgs_some {st : SymState I} {pref : List I.Cond} {α : Type} :
+private theorem pickPArgs_some {st : SymState I} {pref : List I.Cond} {α : Type} :
     ∀ {sig : List Ty} {args : Tup (Arg VNat) sig}
       {k : Tup (PArg I.Reg I.VReg I.Cond) sig → Option α} {res : α},
     pickPArgs I st pref args k = some res → ∃ pas, k pas = some res
@@ -1663,13 +1625,6 @@ public theorem lowerLoadAddrScr_clean (hcl : LabelClean I) {st : SymState I} {vh
       · obtain ⟨_, hk⟩ := tryAddr_some hta; exact hcl.load _ _ _ _ _ hk
       · obtain ⟨_, _, _, _, hk⟩ := tryAddrZext_some htz; exact hcl.loadZextIdx _ _ _ _ _ _ _ _ hk
 
-public theorem lowerLoadScr_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
-    {t : Ty} {d : I.Reg} {a : Arg VNat i64} {c : List I.Directive} {cl : FlagMask}
-    {scrOut : List (I.Reg × BitVec 64)}
-    (h : lowerLoadScr I st vh t d a = some (c, cl, scrOut)) : NoLab I c := by
-  obtain ⟨⟨_, _, _, sa⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
-  cases he; exact lowerLoadAddrScr_clean hcl hl
-
 public theorem lowerStoreAddrScr_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
     {t : Ty} {pa : PArg I.Reg I.VReg I.Cond t} {a : Arg VNat i64}
     {c : List I.Directive} {cl : FlagMask} {scrOut : List (I.Reg × BitVec 64)}
@@ -1700,13 +1655,6 @@ public theorem lowerStoreAddrScr_clean (hcl : LabelClean I) {st : SymState I} {v
       · obtain ⟨_, hk⟩ := tryAddr_some hta; exact hcl.store _ _ _ _ _ hk
       · obtain ⟨_, _, _, _, hk⟩ := tryAddrZext_some htz; exact hcl.storeZextIdx _ _ _ _ _ _ _ _ hk
 
-public theorem lowerStoreScr_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
-    {t : Ty} {pa : PArg I.Reg I.VReg I.Cond t} {a : Arg VNat i64}
-    {c : List I.Directive} {cl : FlagMask} {scrOut : List (I.Reg × BitVec 64)}
-    (h : lowerStoreScr I st vh t pa a = some (c, cl, scrOut)) : NoLab I c := by
-  obtain ⟨⟨_, _, _, sa⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
-  cases he; exact lowerStoreAddrScr_clean hcl hl
-
 public theorem lowerOpAddrScr_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
     {sig rs : List Ty} {code : OpCode sig rs}
     {pas : Tup (PArg I.Reg I.VReg I.Cond) sig} {dsts : Tup (PDst I.Reg I.VReg I.Cond) rs}
@@ -1735,13 +1683,12 @@ public theorem lowerOpAddrScr_clean (hcl : LabelClean I) {st : SymState I} {vh :
         obtain ⟨⟨_, _⟩, hop, he⟩ := Option.map_eq_some_iff.mp h
         cases he; exact hcl.op _ _ _ _ _ _ hop
 
-public theorem lowerOpScr_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
-    {sig rs : List Ty} {code : OpCode sig rs}
-    {pas : Tup (PArg I.Reg I.VReg I.Cond) sig} {dsts : Tup (PDst I.Reg I.VReg I.Cond) rs}
-    {c : List I.Directive} {cl : FlagMask} {scrOut : List (I.Reg × BitVec 64)}
-    (h : lowerOpScr I st vh code pas dsts = some (c, cl, scrOut)) : NoLab I c := by
-  obtain ⟨⟨_, _, _, sa⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
-  cases he; exact lowerOpAddrScr_clean hcl hl
+private theorem tryLoadTrunc_clean_tag {st : SymState I} {vh : VariantHint}
+    {sig ts : List Ty} {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {res}
+    (h : tryLoadTrunc I st vh code args dsts = some res) : opTag code = 16 := by
+  revert h; cases code <;> intro h <;>
+    first | rfl | rega_absurd h
 
 public theorem tryLoadTrunc_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
     {sig ts : List Ty} {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
@@ -1749,42 +1696,54 @@ public theorem tryLoadTrunc_clean (hcl : LabelClean I) {st : SymState I} {vh : V
     {isZ z32 : Bool} {scrOut : List (I.Reg × BitVec 64)} {saOut : Option (ScrAddr I.Reg)}
     (h : tryLoadTrunc I st vh code args dsts = some (c, cl, isZ, z32, scrOut, saOut)) :
     NoLab I c := by
-  cases code <;> try (cases h; done)
-  rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-  cases a with
-  | imm _ => cases h
-  | var x =>
-    cases d0 with
-    | vec _ => cases h
-    | gpr rd =>
-      dsimp only [tryLoadTrunc] at h
-      obtain ⟨_, h⟩ := ite_none_eq_some h
-      cases hmd : st.memDefs.find? x with
-      | none => rw [hmd] at h; cases h
-      | some p =>
-        rw [hmd] at h
-        rcases p with ⟨tm, addr⟩
-        cases tm with
-        | bool | float _ | pair _ _ => cases h
-        | bits _ =>
-          dsimp only at h
-          obtain ⟨_, h⟩ := ite_opt_eq_some h
-          obtain ⟨⟨c0, cl0, scr0, sa0⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
-          simp only [Prod.mk.injEq] at he
-          rcases he with ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-          exact lowerLoadAddrScr_clean hcl hl
+  cases code using OpCode.cases_trunc with
+  | other _ hne => rw [tryLoadTrunc_clean_tag h] at hne; cases hne
+  | trunc m n =>
+    rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
+    cases a with
+    | imm _ => cases h
+    | var x =>
+      cases d0 with
+      | vec _ => cases h
+      | gpr rd =>
+        dsimp only [tryLoadTrunc] at h
+        obtain ⟨_, h⟩ := ite_none_eq_some h
+        cases hmd : st.memDefs.find? x with
+        | none => rw [hmd] at h; cases h
+        | some p =>
+          rw [hmd] at h
+          rcases p with ⟨tm, addr⟩
+          cases tm with
+          | bool | float _ | pair _ _ => cases h
+          | bits _ =>
+            dsimp only at h
+            obtain ⟨_, h⟩ := ite_opt_eq_some h
+            obtain ⟨⟨c0, cl0, scr0, sa0⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
+            simp only [Prod.mk.injEq] at he
+            rcases he with ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+            exact lowerLoadAddrScr_clean hcl hl
+
+private theorem tryMulHi_clean_tag {h : I.Hints} {st : SymState I} {nv : Nat}
+    {sig ts : List Ty} {code : OpCode sig ts} {args : Tup (Arg VNat) sig} {res}
+    (hm : tryMulHi I h st nv code args = some res) : opTagIn maskMulw (opTag code) = true := by
+  delta tryMulHi at hm
+  cases hmh : I.gpr.mulHi? <;> rw [hmh] at hm
+  · rega_absurd hm
+  revert hm; cases code <;> intro hm <;>
+    first | rfl | rega_absurd hm
 
 public theorem tryMulHi_clean (hcl : LabelClean I) {h : I.Hints} {st : SymState I} {nv : Nat}
     {sig ts : List Ty} {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {c : List I.Directive} {cl : FlagMask} {dhi : I.Reg}
     (hm : tryMulHi I h st nv code args = some (c, cl, dhi)) : NoLab I c := by
-  dsimp only [tryMulHi] at hm
-  cases hmh : I.gpr.mulHi? with
-  | none => rw [hmh] at hm; cases hm
-  | some fn =>
-    rw [hmh] at hm
-    cases code <;> try (cases hm; done)
-    all_goals
+  cases code using OpCode.cases_mulw with
+  | other _ hne => rw [tryMulHi_clean_tag hm] at hne; cases hne
+  | umulw n | smulw n =>
+    dsimp only [tryMulHi] at hm
+    cases hmh : I.gpr.mulHi? with
+    | none => rw [hmh] at hm; cases hm
+    | some fn =>
+      rw [hmh] at hm
       rcases args with ⟨a, b, ⟨⟩⟩
       dsimp only at hm
       cases hd : h.dest.find? (nv + 1) with

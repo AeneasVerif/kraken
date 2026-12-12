@@ -8,6 +8,7 @@ public import LeanQbe.T.RegaLemmasZero
 public import LeanQbe.T.RegaLemmasRemat
 public import LeanQbe.T.RegaLabClean
 public import LeanQbe.T.RegaCcmpLemmas
+import LeanQbe.T.RegaProofKit
 
 /-!
 # `RegaLemmas` Part 3e: Slot Operations & Core Lowering Helpers
@@ -145,7 +146,7 @@ private theorem tryExtSlot_ok {zl : Bool} {G : VCtx} {nv w t k : Nat} {co : CmpO
         (spAddr_load_bits hlt hI hstd hσ (hgpr _ _ hmx)) rfl
     | _ => cases h
 
-public theorem subZextOk_step {G G' : VCtx} {nv nv' : Nat} {st stB : SymState T.toIsa}
+private theorem subZextOk_step {G G' : VCtx} {nv nv' : Nat} {st stB : SymState T.toIsa}
     {s s' : T.mach.MData} {σ : List (BitVec 64)}
     (hA : Agree T G nv st s σ) (hA1 : Agree T G' nv' stB s' σ) (hsb : stB.subZext = st.subZext)
     (newRegs : List (SymArg × RegLoc T.Reg T.VReg T.Cond)) (hnew : ∀ p ∈ newRegs, p.1 = .var nv)
@@ -187,28 +188,26 @@ private theorem lowerOp_z32_agree {G : VCtx} {nv : Nat}
         scrConsts := scrOut
         scrAddr := killScrAddr [rd] saOut
         subZext := st.subZext } s' σ := by
-  have hK := hA.kill hfr
-  have hnone : ∀ x, nv ≤ x → st.vecWidths.find? x = none := fun x hx =>
-    Option.eq_none_iff_forall_ne_some.mpr fun w h => absurd (hA.vw_lt _ _ h) (Nat.not_lt.mpr hx)
-  have hA1 := hK.push (.bits 32) rv st.vecWidths (fun _ _ => rfl)
-    (fun w h => absurd (hnone nv (Nat.le_refl _)) (by simp [h]))
-    (fun x hx => hnone x (Nat.le_of_lt hx)) (fun _ => by simp [IsVecBankTy])
+  have hszLt : ∀ y m c1, st.subZext.find? y = some (m, c1) → y < nv :=
+    fun _ _ _ hsf => (hA.subZext_ok _ _ _ hsf).1
   have hzk : T.mach.getGpr s' rd = ((T.mach.getGpr s' rd).setWidth 32).setWidth 64 := by
     rw [hrd_eq]; exact (setWidth_32_64_val rv).symm
-  have hA2 := hA1.consRegZ (sa := .var nv) (r := rd)
-    ⟨fun t' v' hm' => by
-      cases mem_cons_top hA.ctx_lt hm'
-      exact ⟨by decide, by rw [hrd_eq, BitVec.setWidth_setWidth_of_le _ (by decide),
-        BitVec.setWidth_eq]⟩,
-     fun t' v' hm' => by cases mem_cons_top hA.ctx_lt hm'; exact ⟨by decide, hrd_eq⟩⟩
-    (by simp [symArgScopeOk]) hzk
-    (fun w0 m c1 hsf he => by
-      have := (hK.subZext_ok w0 m c1 hsf).1; cases he; exact absurd this (Nat.lt_irrefl _))
-  have hsubZ := subZextOk_step hA hA2 rfl [] (fun _ h => nomatch h) defs' hdefs_lt
-  exact ⟨hA2.ctx_lt, hA2.ctx_uniq, hA2.regs, hA2.slots,
-    fun y d hy => (hdefsOk y d hy).1, hA2.vw, hA2.regs_lt, hA2.slots_lt,
-    fun y d hy => (hdefsOk y d hy).2, hA2.vw_lt, hA2.vt, hA2.zeroExt32_ok, hflOk, hflLt, hscr,
-    hsa, hsubZ⟩
+  have hpush := (hA.killWithScr hfr scrOut (killScrAddr [rd] saOut) hscr hsa).bindNonVec
+    (t := .bits 32) rv id
+  have hA2 := (hpush.pushRegZFresh (rl := .gprZ rd)
+      (rd :: killZeroExt (rd :: T.frame.scratch) st.zeroExt32)
+      ⟨fun _ _ hm' => by
+        cases mem_cons_top hA.ctx_lt hm'
+        exact ⟨by decide, by rw [hrd_eq, BitVec.setWidth_setWidth_of_le _ (by decide),
+          BitVec.setWidth_eq]⟩,
+       fun _ _ hm' => by cases mem_cons_top hA.ctx_lt hm'; exact ⟨by decide, hrd_eq⟩⟩
+      (Nat.lt_succ_self nv)
+      (fun r hr => (List.mem_cons.mp hr).elim (fun e => e ▸ hzk) (hpush.zeroExt32_ok r))
+      hszLt).withFlags flagsPost hflOk hflLt
+  exact { hA2 with
+    defs := fun y d hy => (hdefsOk y d hy).1
+    defs_lt := fun y d hy => (hdefsOk y d hy).2
+    subZext_ok := subZextOk_step hA hA2 rfl [] (fun _ h => nomatch h) defs' hdefs_lt }
 
 public theorem lowerOp_z32_finish {zl : Bool} {G : VCtx} {nv k : Nat} {m : Mem 64}
     {st : SymState T.toIsa} {s s' : T.mach.MData} {σ : List (BitVec 64)} {clob : FlagMask}
@@ -245,34 +244,36 @@ public theorem lowerOp_z32_finish {zl : Bool} {G : VCtx} {nv k : Nat} {m : Mem 6
       MemDefsOk (Tup.zip rvs (Tup.levels [.bits 32] nv) ++ G) m (nv + 1) st.memDefs →
       Inv T hints s₀ ra n Rf m s'' σ zl → T.mach.Run host k s'' post) :
     T.mach.Run host k s' post := by
-  have hd1 : ∀ y d, Trie.find? (match recordDefC T.toIsa.gpr.addrCse st.defs code args with
-      | some df => st.defs.insert nv df | none => st.defs) y = some d →
-      DefOk (Tup.zip (rv, ()) (Tup.levels [.bits 32] nv) ++ G) y d ∧ y < nv + 1 := by
-    intro y d hy
-    have hGgrow : ∀ y' d', st.defs.find? y' = some d' →
-        DefOk (Tup.zip (rv, ()) (Tup.levels [.bits 32] nv) ++ G) y' d' ∧ y' < nv + 1 :=
-      fun y' d' h =>
-        ⟨DefOk.grow (fun p hp => (List.mem_cons.mp hp).elim
-          (fun he => .inr (by cases he; exact Nat.le_refl _)) .inl)
-          (fun _ hp => List.mem_cons_of_mem _ hp) (hA.defs_lt y' d' h) (hA.defs y' d' h),
-         Nat.lt_succ_of_lt (hA.defs_lt y' d' h)⟩
-    cases hrec : recordDefC T.toIsa.gpr.addrCse st.defs code args with
-    | none => rw [hrec] at hy; exact hGgrow y d hy
-    | some df =>
-      rw [hrec] at hy; dsimp only at hy
-      by_cases hyn : y = nv
-      · subst hyn; rw [Trie.find?_insert_self] at hy; cases hy
-        exact ⟨(hdef _ hrec).2, Nat.lt_succ_self _⟩
-      · rw [Trie.find?_insert_ne _ _ hyn] at hy; exact hGgrow y d hy
-  have hd_lt : ∀ y < nv, (match recordDefC T.toIsa.gpr.addrCse st.defs code args with
-      | some df => st.defs.insert nv df | none => st.defs).find? y = st.defs.find? y := by
-    intro y hy
-    cases recordDefC T.toIsa.gpr.addrCse st.defs code args with
-    | none => rfl
-    | some _ => exact Trie.find?_insert_ne _ _ (Nat.ne_of_lt hy)
+  have hszLt : ∀ y m c1, st.subZext.find? y = some (m, c1) → y < nv :=
+    fun _ _ _ hsf => (hA.subZext_ok _ _ _ hsf).1
+  have hzk : T.mach.getGpr s' rd = ((T.mach.getGpr s' rd).setWidth 32).setWidth 64 := by
+    rw [hrd_eq]; exact (setWidth_32_64_val rv).symm
+  have hpush := (hA.killWithScr hfr scrOut (killScrAddr [rd] saOut) hscr hsa).bindNonVec
+    (t := .bits 32) rv id
+  have hbase : Agree T (Tup.zip (rv, ()) (Tup.levels [.bits 32] nv) ++ G) (nv + 1)
+      { st with
+        regs := (.var nv, .gprZ rd) :: killRegs T.toIsa (rd :: T.frame.scratch) [] clob st.regs
+        zeroExt32 := rd :: killZeroExt (rd :: T.frame.scratch) st.zeroExt32
+        flags := flagsPost, scrConsts := scrOut, scrAddr := killScrAddr [rd] saOut } s' σ :=
+    (hpush.pushRegZFresh (rl := .gprZ rd)
+      (rd :: killZeroExt (rd :: T.frame.scratch) st.zeroExt32)
+      ⟨fun _ _ hm' => by
+        cases mem_cons_top hA.ctx_lt hm'
+        exact ⟨by decide, by rw [hrd_eq, BitVec.setWidth_setWidth_of_le _ (by decide),
+          BitVec.setWidth_eq]⟩,
+       fun _ _ hm' => by cases mem_cons_top hA.ctx_lt hm'; exact ⟨by decide, hrd_eq⟩⟩
+      (Nat.lt_succ_self nv)
+      (fun r hr => (List.mem_cons.mp hr).elim (fun e => e ▸ hzk) (hpush.zeroExt32_ok r))
+      hszLt).withFlags flagsPost hflOk hflLt
   have hdg : ∀ r ∈ [rd], isAllocGpr T.toIsa hints.saved r = true := by simpa using hrda
-  exact kont (rv, ()) s' hP (lowerOp_z32_agree hA hd1 hd_lt hflOk hflLt hrd_eq hfr hscr hsa)
-    hM (hI.keep hm (keep_of_frame (gs := [rd]) hfr.1 hdg))
+  have hI' := hI.keep hm (keep_of_frame (gs := [rd]) hfr.1 hdg)
+  cases hrec : recordDefC T.toIsa.gpr.addrCse st.defs code args with
+  | none => rw [hrec] at kont; exact kont (rv, ()) s' hP hbase hM hI'
+  | some df =>
+    rw [hrec] at kont
+    exact kont (rv, ()) s' hP
+      (hbase.insertDef (hdef df hrec).2 (Nat.lt_succ_self nv)
+        fun _ _ _ hsf => Nat.ne_of_lt (hszLt _ _ _ hsf)) hM hI'
 
 private theorem tryAluSlot_ok {G : VCtx} {nv w k : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} {m : Mem 64} {zl : Bool}
@@ -445,19 +446,27 @@ private inductive AluMemVarSpec (I : Isa) (st : SymState I)
       (h : tryAluMemSide I st allowLhs w code a b rd = some res) :
       AluMemVarSpec I st res code (a, b, ()) (.gpr rd, ())
 
+private theorem tryAluMemVar_tag {I : Isa} {st : SymState I} {sig ts : List Ty}
+    {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {res : List I.Directive × FlagMask × Bool}
+    (h : tryAluMemVar I st code args dsts = some res) :
+    opTagIn maskAluMem (opTag code) = true := by
+  revert h; cases code <;> intro h <;> first | rfl | rega_absurd h
+
 private theorem tryAluMemVar_elim {I : Isa} {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {res : List I.Directive × FlagMask × Bool}
     (h : tryAluMemVar I st code args dsts = some res) :
     AluMemVarSpec I st res code args dsts := by
-  cases code <;> try cases h
-  case add ty | sub ty | mul ty | and ty | or ty | xor ty =>
+  cases code using OpCode.cases_aluMem with
+  | other _ hne => rw [tryAluMemVar_tag h] at hne; cases hne
+  | add ty | sub ty | mul ty | and ty | or ty | xor ty =>
     cases ty with
-    | float _ | bool | pair _ _ => cases h
+    | float _ | bool | pair _ _ => rega_absurd h
     | bits w =>
       rcases args with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
       cases d0 with
-      | vec _ => cases h
+      | vec _ => rega_absurd h
       | gpr rd => exact ⟨_, w, _, a, b, rd, h⟩
 
 public theorem tryAluMemVar_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
@@ -506,30 +515,39 @@ private inductive SlotOpSpec (I : Isa) (hints : I.Hints) (st : SymState I)
         (fun (c, cl, z32) => (c, cl, z32, z32, killFlags I cl st.flags, none)) = some res) :
       SlotOpSpec I hints st res code (a, b, ()) (.gpr rd, ())
 
+private theorem trySlotOp_tag {I : Isa} {hints : I.Hints} {st : SymState I} {sig ts : List Ty}
+    {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts}
+    {res : List I.Directive × FlagMask × Bool × Bool × Option FlagFact × Option I.Cond}
+    (h : trySlotOp I hints st code args dsts = some res) :
+    opTagIn maskSlotOp (opTag code) = true := by
+  revert h; cases code <;> intro h <;> first | rfl | rega_absurd h
+
 private theorem trySlotOp_elim {I : Isa} {hints : I.Hints} {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts}
     {res : List I.Directive × FlagMask × Bool × Bool × Option FlagFact × Option I.Cond}
     (h : trySlotOp I hints st code args dsts = some res) :
     SlotOpSpec I hints st res code args dsts := by
-  cases code <;> try cases h
-  case cmp co ty mty hmty =>
+  cases code using OpCode.cases_slotOp with
+  | other _ hne => rw [trySlotOp_tag h] at hne; cases hne
+  | cmp co ty mty hmty =>
     cases ty with
     | bits w =>
       cases mty with
       | bool =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
         exact .cmp co w hmty a b pd h
-      | _ => cases h
-    | _ => cases h
-  case add ty | sub ty | mul ty | and ty | or ty | xor ty =>
+      | _ => rega_absurd h
+    | _ => rega_absurd h
+  | add ty | sub ty | mul ty | and ty | or ty | xor ty =>
     cases ty with
     | bits w =>
       rcases args with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
       cases d0 with
-      | vec _ => cases h
+      | vec _ => rega_absurd h
       | gpr rd => exact .alu w _ a b rd h
-    | _ => cases h
+    | _ => rega_absurd h
 
 private theorem trySlotOp_cmpMemArm_ok {zl : Bool} {G : VCtx} {nv w k : Nat} {co' : CmpOp}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
@@ -604,12 +622,47 @@ private theorem trySlotOp_cmpMemArm_ok {zl : Bool} {G : VCtx} {nv w k : Nat} {co
     simp only [Prod.mk.injEq] at hmap
     obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := hmap
     have hdcl : d0 = r1 ∧ cl0 = r2 := by
-      unfold cmpMemRes at hcr
+      delta cmpMemRes at hcr
       cases hcmo : T.gpr.cmpMemFlagsOut? co' pd <;>
         (rw [hcmo] at hcr; cases hcr; exact ⟨rfl, rfl⟩)
     obtain ⟨rfl, rfl⟩ := hdcl
     exact cmpMemRes_with_flags (T := T) (nv := nv) hw hA.flags_ok hA.flags_lt hsx hsb_ok
       hmx hsb_at hsx_lt hsb_lt hcr hcm hregs hdg1 hld hpb
+
+private theorem trySlotOp_wrap {G : VCtx} {nv k w : Nat} {co : CmpOp}
+    {a₁ b₁ : Arg Val (.bits w)} {pd : PDst T.Reg T.VReg T.Cond .bool}
+    {P : Tup Val [.bool] → Prop} {c' : List T.Directive} {cl' : FlagMask}
+    {fl' : Option FlagFact} {ex' : Option T.Cond} {iz' : Bool} {s : T.mach.MData}
+    (hc : c'.IsInfixAt (T.mach.prog host) k)
+    (hdg_eq : tupDstGprs (ts := [.bool]) (pd, ()) = pd.gprs)
+    (hP : P (co.evalBits a₁.val b₁.val, ()))
+    (fin : false = false → ∀ s',
+      (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') (as := [.bool]) (pd, ()) rvs ∧
+        (iz' = true → ∀ {t0} {ht : [Ty.bool] = [t0]} {rd},
+          @Eq (Tup (PDst T.Reg T.VReg T.Cond) [Ty.bool]) (pd, ()) (ht ▸ (.gpr rd, ())) →
+          AbiGprHolds (T.mach.getGpr s' rd) t0 (ht ▸ rvs).1) ∧
+        (∀ cc, ex' = some cc → ∃ (ht : [Ty.bool] = [.bool]) (b : Bool),
+          rvs = ht ▸ (b, ()) ∧ T.mach.evalCond s' cc = b)) →
+      FlagFactOk T G s' fl' → FlagFactScope nv fl' → T.mach.mem s' = T.mach.mem s →
+      T.mach.Frame T.gpr.condReads s s' (tupDstGprs (ts := [.bool]) (pd, ()) ++ T.frame.scratch)
+        [] cl' →
+      T.mach.Run host (k + c'.length) s' post)
+    {bval : Bool} (heq : bval = co.evalBits a₁.val b₁.val)
+    (hft : T.mach.FallsTo T.gpr.condReads host k c' (pd.gprs ++ T.frame.scratch) [] cl' s
+      (fun s' => T.mach.PDstHolds s' .bool pd bval ∧
+        (iz' = true → ∀ rd, pd = .gpr rd → AbiGprHolds (T.mach.getGpr s' rd) .bool bval) ∧
+        FlagFactOk T G s' fl' ∧ FlagFactScope nv fl' ∧
+        (∀ cc, ex' = some cc → T.mach.evalCond s' cc = bval) ∧
+        T.mach.mem s' = T.mach.mem s) post) :
+    T.mach.Run host k s post :=
+  hft hc fun s' ⟨hd, hzb, hfo, hfl, hex, hms⟩ hfr =>
+    fin rfl s' ⟨(co.evalBits a₁.val b₁.val, ()), hP, .cons (heq ▸ hd) .nil,
+      (fun hiz {t0} ht {rd} hrd => by
+        obtain rfl : Ty.bool = t0 := (List.cons.inj ht).1
+        have hpd : pd = .gpr rd := (Prod.mk.inj hrd).1
+        exact heq ▸ hzb hiz rd hpd),
+      fun cc hcc => ⟨rfl, _, rfl, heq ▸ hex cc hcc⟩⟩
+      hfo hfl hms (hdg_eq.symm ▸ hfr)
 
 public theorem trySlotOp_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} {m : Mem 64} {zl : Bool} {sig ts : List Ty}
@@ -654,22 +707,6 @@ public theorem trySlotOp_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s :
     clear hcmp_slot
     simp only [Prod.mk.injEq] at hmp
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hmp
-    have wrap : ∀ {bval : Bool}, bval = co.evalBits a₁.val b₁.val →
-        T.mach.FallsTo T.gpr.condReads host k c' (pd.gprs ++ T.frame.scratch) [] cl' s
-          (fun s' => T.mach.PDstHolds s' .bool pd bval ∧
-            (iz' = true → ∀ rd, pd = .gpr rd → AbiGprHolds (T.mach.getGpr s' rd) .bool bval) ∧
-            FlagFactOk T G s' fl' ∧ FlagFactScope nv fl' ∧
-            (∀ cc, ex' = some cc → T.mach.evalCond s' cc = bval) ∧
-            T.mach.mem s' = T.mach.mem s) post →
-        T.mach.Run host k s post := fun heq hft =>
-      hft hc fun s' ⟨hd, hzb, hfo, hfl, hex, hms⟩ hfr =>
-        fin rfl s' ⟨(co.evalBits a₁.val b₁.val, ()), hP, .cons (heq ▸ hd) .nil,
-          (fun hiz {t0} ht {rd} hrd => by
-            obtain rfl : Ty.bool = t0 := (List.cons.inj ht).1
-            have hpd : pd = .gpr rd := (Prod.mk.inj hrd).1
-            exact heq ▸ hzb hiz rd hpd),
-          fun cc hcc => ⟨rfl, _, rfl, heq ▸ hex cc hcc⟩⟩
-          hfo hfl hms (hdg_eq.symm ▸ hfr)
     rcases orElse_eq_some hs' with ht | hrest
     · clear hs'
       obtain ⟨hco, ht⟩ := ite_else_none_eq ht
@@ -685,7 +722,7 @@ public theorem trySlotOp_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s :
           dsimp only at ht'
           obtain ⟨hc0, ht'⟩ := ite_else_none_eq ht'
           cases ha with | var hmt => cases hb with | imm =>
-          refine wrap ?_
+          refine trySlotOp_wrap hc hdg_eq hP fin ?_
             ((tryTestSlot_ok hA hI hmt hdg1 ht').conseq fun s' ⟨h1, hzb, h2, h3⟩ hfr =>
               ⟨h1, hzb, hA.flags_ok.kill hfr, hA.flags_lt.kill, h2, h3⟩)
           rw [hcoEq, beq_iff_eq.mp hc0]; rfl
@@ -696,7 +733,7 @@ public theorem trySlotOp_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s :
           dsimp only at ht'
           obtain ⟨hc0, ht'⟩ := ite_else_none_eq ht'
           cases ha with | imm => cases hb with | var hmt =>
-          refine wrap ?_
+          refine trySlotOp_wrap hc hdg_eq hP fin ?_
             ((tryTestSlot_ok hA hI hmt hdg1 ht').conseq fun s' ⟨h1, hzb, h2, h3⟩ hfr =>
               ⟨h1, hzb, hA.flags_ok.kill hfr, hA.flags_lt.kill, h2, h3⟩)
           rw [hcoEq, ← CmpOp.swap_evalBits]
@@ -714,7 +751,7 @@ public theorem trySlotOp_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s :
           obtain ⟨⟨d0, cl0⟩, he', hmap⟩ := Option.map_eq_some_iff.mp he
           simp only [Prod.mk.injEq] at hmap
           rcases hmap with ⟨rfl, rfl, rfl, rfl, rfl⟩
-          exact wrap rfl ((tryExtSlot_ok hA hI hmt hdg1 he').conseq
+          exact trySlotOp_wrap hc hdg_eq hP fin rfl ((tryExtSlot_ok hA hI hmt hdg1 he').conseq
             fun s' ⟨h1, hzb, h2, h3⟩ hfr =>
               ⟨h1, hzb, hA.flags_ok.kill hfr, hA.flags_lt.kill, h2, h3⟩)
         | var _ => cases he
@@ -725,9 +762,10 @@ public theorem trySlotOp_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s :
           obtain ⟨⟨d0, cl0⟩, he', hmap⟩ := Option.map_eq_some_iff.mp he
           simp only [Prod.mk.injEq] at hmap
           rcases hmap with ⟨rfl, rfl, rfl, rfl, rfl⟩
-          exact wrap (CmpOp.swap_evalBits co _ _) ((tryExtSlot_ok hA hI hmt hdg1 he').conseq
-            fun s' ⟨h1, hzb, h2, h3⟩ hfr =>
-              ⟨h1, hzb, hA.flags_ok.kill hfr, hA.flags_lt.kill, h2, h3⟩)
+          exact trySlotOp_wrap hc hdg_eq hP fin (CmpOp.swap_evalBits co _ _)
+            ((tryExtSlot_ok hA hI hmt hdg1 he').conseq
+              fun s' ⟨h1, hzb, h2, h3⟩ hfr =>
+                ⟨h1, hzb, hA.flags_ok.kill hfr, hA.flags_lt.kill, h2, h3⟩)
         | imm _ => cases he
     · clear hrest
       obtain ⟨hstd, hm⟩ := ite_not_none_eq hm
@@ -737,13 +775,14 @@ public theorem trySlotOp_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s :
         | imm _ => cases h1
         | var x =>
           cases ha with | var hmx =>
-          exact wrap rfl (trySlotOp_cmpMemArm_ok hA hI hw hstd hdg1 hmx hb h1)
+          exact trySlotOp_wrap hc hdg_eq hP fin rfl
+            (trySlotOp_cmpMemArm_ok hA hI hw hstd hdg1 hmx hb h1)
       · clear hm
         cases b with
         | imm _ => cases h2
         | var y =>
           cases hb with | var hmy =>
-          exact wrap (CmpOp.swap_evalBits co _ _)
+          exact trySlotOp_wrap hc hdg_eq hP fin (CmpOp.swap_evalBits co _ _)
             (trySlotOp_cmpMemArm_ok hA hI hw hstd hdg1 hmy ha h2)
   · rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
     cases hargs with | cons ha hb => cases hb with | cons hb _ =>
@@ -809,17 +848,34 @@ private inductive IsCmpOpSpec : {sig : List Ty} → OpCode sig [.bool] → Prop 
   | mk (co : CmpOp) (w : Nat) (hmty : Ty.bool = (Ty.bits w).mask) :
       IsCmpOpSpec (.cmp co (.bits w) .bool hmty)
 
+private theorem isCmpOp_tag {sig : List Ty} {code : OpCode sig [.bool]}
+    (h : isCmpOp code = true) : opTag code = 12 := by
+  revert h; cases code
+  case blend _ hm => cases hm; intro h; rega_absurd h
+  case bitcast t _ => cases t <;> intro h <;> rega_absurd h
+  case splat s => cases s <;> intro h <;> rega_absurd h
+  case extractLane v _ => cases v <;> intro h <;> rega_absurd h
+  case permd idxTy => cases idxTy <;> intro h <;> rega_absurd h
+  case fcmp _ t _ => cases t <;> intro h <;> rega_absurd h
+  all_goals intro h; first | rfl | rega_absurd h
+
 private theorem isCmpOp_elim {sig : List Ty} {code : OpCode sig [.bool]}
     (h : isCmpOp code = true) : IsCmpOpSpec code := by
-  rcases sig with _ | ⟨s0, _ | ⟨s1, _ | _⟩⟩
-  · cases h
-  · cases s0 <;> cases h
-  · rcases s0 with _ | w0 | _ | _ <;> try cases h
-    rcases s1 with _ | w1 | _ | _ <;> try cases h
-    cases code with
-    | cmp co _ _ hmty => exact ⟨co, w0, hmty⟩
-    | _ => cases h
-  · cases s0 <;> cases s1 <;> cases h
+  cases code using OpCode.cases_cmp_bool with
+  | other _ hne => rw [isCmpOp_tag h] at hne; cases hne
+  | cmp co ty hmty =>
+    cases ty with
+    | bits w0 => exact ⟨co, w0, hmty⟩
+    | _ => rega_absurd h
+
+private theorem cmpOpFlags_bool_non_cmp (I : Isa) (st : SymState I) {sig : List Ty}
+    (code : OpCode sig [.bool]) (args : Tup (Arg VNat) sig)
+    (pas : Tup (PArg I.Reg I.VReg I.Cond) sig) (pd : PDst I.Reg I.VReg I.Cond .bool)
+    (nv : Nat) (cl : FlagMask) (htag : Nat.beq (opTag code) 12 = false) :
+    cmpOpFlags? I st code args pas (pd, ()) nv cl =
+      (killFlags I cl st.flags,
+        match pd with | .gpr rd => I.gpr.boolFlagOut? code pas (.gpr rd) | _ => none) := by
+  cases code <;> first | (cases pd <;> rfl) | cases htag
 
 private theorem cmpOpFlags_bool_other (I : Isa) (st : SymState I) {sig : List Ty}
     (code : OpCode sig [.bool]) (args : Tup (Arg VNat) sig)
@@ -828,13 +884,28 @@ private theorem cmpOpFlags_bool_other (I : Isa) (st : SymState I) {sig : List Ty
     cmpOpFlags? I st code args pas (pd, ()) nv cl =
       (killFlags I cl st.flags,
         match pd with | .gpr rd => I.gpr.boolFlagOut? code pas (.gpr rd) | _ => none) := by
-  cases code
-  case cmp co ty hmty =>
+  cases code using OpCode.cases_cmp_bool with
+  | other _ htag => exact cmpOpFlags_bool_non_cmp I st _ args pas pd nv cl htag
+  | cmp co ty hmty =>
     cases ty with
-    | bits w => cases hnc
+    | bits _ => rega_absurd hnc
     | bool | float _ => cases hmty; cases pd <;> rfl
-    | pair _ _ => dsimp only [Ty.mask] at hmty; cases hmty
-  all_goals cases pd <;> rfl
+    | pair _ _ => dsimp only [Ty.mask] at hmty; rega_absurd hmty
+
+private theorem zeroExtOpEff_bool_non_cmp (I : Isa) {sig : List Ty} (code : OpCode sig [.bool])
+    (pas : Tup (PArg I.Reg I.VReg I.Cond) sig) (rd : I.Reg)
+    (htag : Nat.beq (opTag code) 12 = false) :
+    zeroExtOpEff I code pas (.gpr rd, ()) =
+      (I.gpr.zeroExtOp code pas (.gpr rd, ()) &&
+        (I.gpr.boolFlagOut? code pas (.gpr rd)).isNone) := by
+  cases code
+  case blend _ hm => cases hm; rfl
+  case bitcast t _ => rcases pas with ⟨_, ⟨⟩⟩; cases t <;> rfl
+  case splat s => rcases pas with ⟨_, ⟨⟩⟩; cases s <;> rfl
+  case extractLane v _ => rcases pas with ⟨_, ⟨⟩⟩; cases v <;> rfl
+  case permd idxTy => rcases pas with ⟨_, _, ⟨⟩⟩; cases idxTy <;> rfl
+  case fcmp _ t _ => rcases pas with ⟨_, _, ⟨⟩⟩; cases t <;> rfl
+  all_goals first | rfl | cases htag
 
 private theorem zeroExtOpEff_bool_inv (I : Isa) {sig : List Ty} (code : OpCode sig [.bool])
     (pas : Tup (PArg I.Reg I.VReg I.Cond) sig) (rd : I.Reg)
@@ -844,24 +915,14 @@ private theorem zeroExtOpEff_bool_inv (I : Isa) {sig : List Ty} (code : OpCode s
       (.bits w) .bool rfl) →
       pas = h1 ▸ (pa, pb, ()) → I.gpr.opScr?.isSome = true ∨
         (I.gpr.cmpFlagsOut? co w pa pb (.gpr rd)).isNone = true := by
-  have nonCmp : (I.gpr.zeroExtOp code pas (.gpr rd, ()) &&
-      (I.gpr.boolFlagOut? code pas (.gpr rd)).isNone) = true →
-      (∀ {w : Nat}, sig = [.bits w, .bits w] →
-        ∀ {co : CmpOp} (h1 : sig = [.bits w, .bits w]),
-          code ≠ h1 ▸ .cmp co (.bits w) .bool rfl) →
-      (I.gpr.boolFlagOut? code pas (.gpr rd)).isNone = true ∧
-      ∀ {co w pa pb}, (h1 : sig = [.bits w, .bits w]) →
-        (h2 : code = h1 ▸ .cmp co (.bits w) .bool rfl) →
-        pas = h1 ▸ (pa, pb, ()) → I.gpr.opScr?.isSome = true ∨
-          (I.gpr.cmpFlagsOut? co w pa pb (.gpr rd)).isNone = true := fun hb hne =>
-    ⟨((Bool.and_eq_true _ _).mp hb).2, fun h1 h2 _ => absurd h2 (hne h1 h1)⟩
-  rcases sig with _ | ⟨s0, _ | ⟨s1, _ | _⟩⟩
-  · exact nonCmp h (fun h1 => by cases h1)
-  · cases s0 <;> exact nonCmp h (fun h1 => by cases h1)
-  · rcases s0 with _ | w0 | _ | _ <;> try exact nonCmp h (fun h1 => by cases h1)
-    rcases s1 with _ | w1 | _ | _ <;> try exact nonCmp h (fun h1 => by cases h1)
-    cases code with
-    | cmp co _ _ hmty =>
+  cases code using OpCode.cases_cmp_bool with
+  | other _ htag =>
+    rw [zeroExtOpEff_bool_non_cmp I _ pas rd htag] at h
+    refine ⟨((Bool.and_eq_true _ _).mp h).2, fun h1 h2 _ => ?_⟩
+    cases h1; cases h2; cases htag
+  | cmp co ty hmty =>
+    cases ty with
+    | bits w0 =>
       rcases pas with ⟨pa, pb, ⟨⟩⟩
       cases hmty
       change (I.gpr.zeroExtOp (.cmp co (.bits w0) .bool rfl) (pa, pb, ()) (.gpr rd, ()) &&
@@ -869,12 +930,13 @@ private theorem zeroExtOpEff_bool_inv (I : Isa) {sig : List Ty} (code : OpCode s
          (I.gpr.boolFlagOut? (.cmp co (.bits w0) .bool rfl) (pa, pb, ()) (.gpr rd)).isNone)) =
         true at h
       simp only [Bool.and_eq_true] at h
-      refine ⟨h.2.2, fun {co' w' pa' pb'} h1 h2 hp => ?_⟩
+      refine ⟨h.2.2, fun h1 h2 hp => ?_⟩
       cases h1; cases h2; cases hp
       exact (Bool.or_eq_true _ _).mp h.2.1
-    | _ =>
-      exact nonCmp h (fun h1 _ h1' h2 => by cases h1'; cases h2)
-  · cases s0 <;> cases s1 <;> exact nonCmp h (fun h1 => by cases h1)
+    | bool | float _ =>
+      cases hmty
+      exact ⟨((Bool.and_eq_true _ _).mp h).2, fun h1 => by cases h1⟩
+    | pair _ _ => dsimp only [Ty.mask] at hmty; rega_absurd hmty
 
 private theorem zeroExtOpEff_bits_aluZeroOut_none (I : Isa) {sig : List Ty} {w : Nat}
     (code : OpCode sig [.bits w]) (pas : Tup (PArg I.Reg I.VReg I.Cond) sig) (rd : I.Reg)
@@ -1061,7 +1123,7 @@ private theorem gprOp_with_flags {G : VCtx} {nv k : Nat} {vh : VariantHint}
   refine fin s' ⟨rvs, hP, hdl, ?_, ?_, hflPair.1, hflPair.2⟩ hm hscr hsa hfr
   · intro hze t0 ht rd hrd
     have hze0 : T.gpr.zeroExtOp code pas dsts = true := by
-      unfold zeroExtOpEff at hze; exact (Bool.and_eq_true _ _).mp hze |>.1
+      delta zeroExtOpEff at hze; exact (Bool.and_eq_true _ _).mp hze |>.1
     refine hzExt hrd hze0 ?_ ?_ ?_
     · intro h1 hdr'
       subst ht; cases h1; dsimp only at hrd; subst hrd
@@ -1288,7 +1350,7 @@ public theorem tryGpr_some_eq {I : Isa} {R : List (SymArg × RegLoc I.Reg I.VReg
     {α : Type} {x : Nat} {rx : I.Reg} {k : I.Reg → Option α}
     (h : tryGpr I R (.var x) some = some rx) (hk : (k rx).isSome = true) :
     tryGpr I R (.var x) k = k rx := by
-  unfold tryGpr at h ⊢
+  delta tryGpr at h ⊢
   induction R with
   | nil => cases h
   | cons p ps ih =>

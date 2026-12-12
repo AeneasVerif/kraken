@@ -5,6 +5,7 @@ public import LeanQbe.T.RegaLemmas3a
 public import LeanQbe.T.RegaLemmas3c
 public import LeanQbe.T.RegaLemmas3b
 public import LeanQbe.T.RodataLemmas
+import LeanQbe.T.RegaProofKit
 
 /-!
 # `RegaLemmas` Part 4: `Wf.induct` Correctness of `lowerExpr`, `lowerBlocks`, and `lowerFn`
@@ -18,8 +19,6 @@ public import LeanQbe.T.RodataLemmas
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 namespace Rega
 
@@ -31,7 +30,7 @@ variable (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext)
 
 /-- Stack-slab reclamation obligation connecting current `RfAt` / `(Q_cur, X_cur)` to outer
 function-level `RfTop` / `(Q, X)`. -/
-structure SlabRec (T : Target) (hints : T.toIsa.Hints) (E : Ext) (tables : List CallTable)
+public structure SlabRec (T : Target) (hints : T.toIsa.Hints) (E : Ext) (tables : List CallTable)
     (s₀ : T.mach.MData) (Rf : Mem 64 → Prop) {rs : List Ty} (Q : Post rs) (X : XPost)
     (spCur : Nat) (Rest : Mem 64 → Prop) (Q_cur : Post rs) (X_cur : XPost) : Prop where
   reclaimQ : ∀ r m_out, Q_cur r m_out → ∃ m_fn, Q r m_fn ∧
@@ -42,7 +41,7 @@ structure SlabRec (T : Target) (hints : T.toIsa.Hints) (E : Ext) (tables : List 
       (Eq m_fn ⋆ RfTop T hints s₀ (isZeroLeaf T.toIsa hints E tables) Rf) M
 
 /-- Machine meaning of block label `codeℓ` for join point `entryℓ` declared in value context `G`. -/
-@[expose] def LabJ (G : VCtx) (codeℓ entryℓ : Nat) {ts : List Ty} : Cont ts := fun xs m =>
+@[expose] public def LabJ (G : VCtx) (codeℓ entryℓ : Nat) {ts : List Ty} : Cont ts := fun xs m =>
   ∃ k en, (T.mach.prog host)[k]? = some (T.frame.label (lname fn codeℓ)) ∧
     hints.entry.find? entryℓ = some en ∧
     ∀ s σ, (∀ p ∈ en.live, LocOk T.mach G s σ p.1 p.2) → ParamsOk T.mach s σ ts xs en.ploc →
@@ -50,30 +49,31 @@ structure SlabRec (T : Target) (hints : T.toIsa.Hints) (E : Ext) (tables : List 
       Inv T hints s₀ ra n RfMem m s σ (isZeroLeaf T.toIsa hints E tables) →
       T.mach.Run host k s (FnPost T host s₀ ra n nX Rf Q X)
 
-@[expose] def makeLabJs (fwd : Trie Nat) (G : VCtx) : (sig : List (List Ty)) → Nat → Tup Cont sig
+@[expose] public def makeLabJs (fwd : Trie Nat) (G : VCtx) :
+    (sig : List (List Ty)) → Nat → Tup Cont sig
   | [], _ => ()
   | ts :: sig, lid =>
     (LabJ T host hints E tables fn s₀ ra n nX Rf RfMem Q X G (tgtLab fwd lid) lid (ts := ts),
       makeLabJs fwd G sig (lid + 1))
 
 /-- Every join point in scope is a `LabJ` of an enclosing context routed through `fwd`. -/
-@[expose] def DOk (fwd : Trie Nat) (G : VCtx) (D : Ctx Cont LNat) : Prop :=
+@[expose] public def DOk (fwd : Trie Nat) (G : VCtx) (D : Ctx Cont LNat) : Prop :=
   ∀ ts (J : Cont ts) (ℓ : Nat), ⟨ts, J, ℓ⟩ ∈ D →
     (∃ k : Nat, (T.mach.prog host)[k]? = some (T.frame.label (lname fn (tgtLab fwd ℓ)))) ∧
     ∃ G', (∀ p ∈ G', p ∈ G) ∧
       J = LabJ T host hints E tables fn s₀ ra n nX Rf RfMem Q X G' (tgtLab fwd ℓ) ℓ
 
 /-- Scope bound on logical labels in `D`. -/
-@[expose] def DScope (nl : Nat) (D : Ctx Cont LNat) : Prop :=
+@[expose] public def DScope (nl : Nat) (D : Ctx Cont LNat) : Prop :=
   ∀ ts (J : Cont ts) (ℓ : Nat), ⟨ts, J, ℓ⟩ ∈ D → ℓ < nl
 
 /-- Target/key well-formedness for jump-to-jump forwarding maps. -/
-@[expose] def FwdBound (nl : Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool) : Prop :=
+@[expose] public def FwdBound (nl : Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool) : Prop :=
   (∀ x y, fwd.find? x = some y → x < nl ∧ fwd.find? y = none ∧ fwdTgts.find? y = some true) ∧
   (∀ x, fwdTgts.find? x = some true → fwd.find? x = none)
 
 /-- Fallthrough obligation: code following position `k` starts with label `ft`. -/
-@[expose] def FT (ft : Option Nat) (k : Nat) : Prop :=
+@[expose] public def FT (ft : Option Nat) (k : Nat) : Prop :=
   ∀ j, ft = some j → (T.mach.prog host)[k]? = some (T.frame.label (lname fn j))
 
 end Defs
@@ -84,41 +84,43 @@ variable {T : Target} {host : T.mach.Host} {hints : T.toIsa.Hints} {E : Ext}
   {s₀ : T.mach.MData} {ra : T.mach.Addr} {n nX : Nat} {Rf RfMem : Mem 64 → Prop} {rs : List Ty}
   {Q : Post rs} {X : XPost}
 
-theorem labelAddr_of_unique (hu : T.LabelsUnique host) {j : Nat} {l : Sym}
+public theorem labelAddr_of_unique (hu : T.LabelsUnique host) {j : Nat} {l : Sym}
     (hj : (T.mach.prog host)[j]? = some (T.frame.label l)) :
     T.mach.labelAddr host l = T.mach.addrOf host j :=
   T.frameSpec.labelAddr_eq hj fun j' hj' e => by have := hu _ _ _ e hj; omega
 
-theorem FwdBound.mono {nl nl' : Nat} {fwd : Trie Nat} {fwdTgts : Trie Bool}
+public theorem FwdBound.mono {nl nl' : Nat} {fwd : Trie Nat} {fwdTgts : Trie Bool}
     (hle : nl ≤ nl') (h : FwdBound nl fwd fwdTgts) : FwdBound nl' fwd fwdTgts :=
   ⟨fun x y hx => have ⟨h1, h2⟩ := h.1 x y hx; ⟨Nat.lt_of_lt_of_le h1 hle, h2⟩, h.2⟩
 
-theorem DScope.mono {nl nl' : Nat} {D : Ctx Cont LNat} (hle : nl ≤ nl') (h : DScope nl D) :
+public theorem DScope.mono {nl nl' : Nat} {D : Ctx Cont LNat} (hle : nl ≤ nl') (h : DScope nl D) :
     DScope nl' D := fun ts J ℓ hJ => Nat.lt_of_lt_of_le (h ts J ℓ hJ) hle
 
-theorem DScope_makeLabJs {fwd : Trie Nat} {G : VCtx} :
+public theorem DScope_makeLabJs {fwd : Trie Nat} {G : VCtx} :
     ∀ (sig : List (List Ty)) (lid : Nat) {D : Ctx Cont LNat},
     DScope lid D →
     DScope (lid + sig.length)
       (Tup.zip (makeLabJs T host hints E tables fn s₀ ra n nX Rf RfMem Q X fwd G sig lid)
         (Tup.levels sig lid) ++ D)
-  | [], lid, D, hD => by simpa [makeLabJs, Tup.levels, Tup.zip] using hD
+  | [], lid, D, hD => by dsimp only [makeLabJs, Tup.levels, Tup.zip]; simpa using hD
   | ts :: sig, lid, D, hD => by
     intro ts' J' ℓ hmem
-    simp only [makeLabJs, Tup.levels, Tup.zip, List.cons_append, List.mem_cons] at hmem
+    dsimp only [makeLabJs, Tup.levels, Tup.zip] at hmem
+    simp only [List.cons_append, List.mem_cons] at hmem
     rcases hmem with hhd | htl
     · cases hhd; simp
     · have ih := DScope_makeLabJs sig (lid + 1) (hD.mono (Nat.le_succ _)) ts' J' ℓ htl
       simp only [List.length_cons] at ih ⊢; omega
 
-theorem DOk.weaken {fwd : Trie Nat} {G G' : VCtx} {D : Ctx Cont LNat} (hsub : ∀ p ∈ G, p ∈ G')
+public theorem DOk.weaken {fwd : Trie Nat} {G G' : VCtx} {D : Ctx Cont LNat}
+    (hsub : ∀ p ∈ G, p ∈ G')
     (hD : DOk T host hints E tables fn s₀ ra n nX Rf RfMem Q X fwd G D) :
     DOk T host hints E tables fn s₀ ra n nX Rf RfMem Q X fwd G' D := by
   intro ts J ℓ hJ
   obtain ⟨hk, G'', hG'', rfl⟩ := hD ts J ℓ hJ
   exact ⟨hk, G'', fun p hp => hsub p (hG'' p hp), rfl⟩
 
-theorem DOk_fwd_mono {fwd fwd' : Trie Nat} {nl : Nat} {G : VCtx} {D : Ctx Cont LNat}
+public theorem DOk_fwd_mono {fwd fwd' : Trie Nat} {nl : Nat} {G : VCtx} {D : Ctx Cont LNat}
     (hSc : DScope nl D) (hf : ∀ x < nl, fwd'.find? x = fwd.find? x)
     (hD : DOk T host hints E tables fn s₀ ra n nX Rf RfMem Q X fwd G D) :
     DOk T host hints E tables fn s₀ ra n nX Rf RfMem Q X fwd' G D := by
@@ -127,7 +129,7 @@ theorem DOk_fwd_mono {fwd fwd' : Trie Nat} {nl : Nat} {G : VCtx} {D : Ctx Cont L
   have htg : tgtLab fwd' ℓ = tgtLab fwd ℓ := by simp [tgtLab, Trie.getD, hf ℓ hlt]
   simpa [htg] using hD ts J ℓ hJ
 
-theorem makeLabJs_dok {fwd : Trie Nat} {G : VCtx} :
+public theorem makeLabJs_dok {fwd : Trie Nat} {G : VCtx} :
     ∀ (sig : List (List Ty)) (lid : Nat) {D : Ctx Cont LNat},
     (∀ i, i < sig.length → ∃ k : Nat,
       (T.mach.prog host)[k]? = some (T.frame.label (lname fn (tgtLab fwd (lid + i))))) →
@@ -135,17 +137,18 @@ theorem makeLabJs_dok {fwd : Trie Nat} {G : VCtx} :
     DOk T host hints E tables fn s₀ ra n nX Rf RfMem Q X fwd G
       (Tup.zip (makeLabJs T host hints E tables fn s₀ ra n nX Rf RfMem Q X fwd G sig lid)
         (Tup.levels sig lid) ++ D)
-  | [], _, _, _, hD => by simpa [makeLabJs, Tup.levels, Tup.zip] using hD
+  | [], _, _, _, hD => by dsimp only [makeLabJs, Tup.levels, Tup.zip]; simpa using hD
   | ts :: sig, lid, D, hl, hD => by
     intro ts' J ℓ hmem
-    simp only [makeLabJs, Tup.levels, Tup.zip, List.cons_append, List.mem_cons] at hmem
+    dsimp only [makeLabJs, Tup.levels, Tup.zip] at hmem
+    simp only [List.cons_append, List.mem_cons] at hmem
     rcases hmem with hhd | htl
     · cases hhd; exact ⟨by simpa using hl 0 (by simp), G, fun _ hp => hp, rfl⟩
     · exact makeLabJs_dok sig (lid + 1)
         (fun i hi => by simpa [Nat.add_assoc, Nat.add_comm 1] using hl (i + 1) (by simp; omega)) hD
         ts' J ℓ htl
 
-theorem LocOk.frame {G : VCtx} {s s' : T.mach.MData} {σ : List (BitVec 64)} {sa : SymArg}
+public theorem LocOk.frame {G : VCtx} {s s' : T.mach.MData} {σ : List (BitVec 64)} {sa : SymArg}
     {loc : T.toIsa.Loc} {g : List T.Reg} {v : List T.VReg} {f : FlagMask}
     (hfr : T.mach.Frame T.gpr.condReads s s' g v f) (hok : LocOk T.mach G s σ sa loc)
     (hg : ∀ r, loc = .gpr r → r ∉ g) (hv : ∀ vr, loc = .vec vr → vr ∉ v)
@@ -157,13 +160,13 @@ theorem LocOk.frame {G : VCtx} {s s' : T.mach.MData} {σ : List (BitVec 64)} {sa
   | flag c => simp only [LocOk] at hok ⊢; rwa [hfr.2.2 c (hf c rfl)]
   | slot i w => exact hok
 
-theorem jumpLocOk_spec {nslots : Nat} {loc : T.toIsa.Loc}
+public theorem jumpLocOk_spec {nslots : Nat} {loc : T.toIsa.Loc}
     (h : jumpLocOk T.toIsa nslots loc = true) :
     (∀ r, loc = .gpr r → r ∉ T.frame.scratch) ∧ (∀ vr, loc = .vec vr → vr ∉ T.vec.vecScratch) := by
   cases loc <;> simp_all [jumpLocOk]
 
 /-- `Agree` for the block-entry base state (lexical `defs`/`vw` of the enclosing group). -/
-theorem Agree.base {G : VCtx} {nvg nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
+public theorem Agree.base {G : VCtx} {nvg nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} (hA : Agree T G nvg st s σ) (hle : nvg ≤ nv) (s' : T.mach.MData)
     (σ' : List (BitVec 64)) :
     Agree T G nv
@@ -186,7 +189,7 @@ theorem Agree.base {G : VCtx} {nvg nv : Nat} {st : SymState T.toIsa} {s : T.mach
   scrAddr_ok := trivial
   subZext_ok := fun _ _ _ h => by simp [Trie.find?] at h
 
-theorem paramsZOk_frame_jump {s s' : T.mach.MData} {σ : List (BitVec 64)}
+public theorem paramsZOk_frame_jump {s s' : T.mach.MData} {σ : List (BitVec 64)}
     {g : List T.Reg} {v : List T.VReg} {f : FlagMask}
     (hfr : T.mach.Frame T.gpr.condReads s s' g v f) :
     ∀ {ts : List Ty} {args : Tup (Arg VNat) ts} {xs : Tup Val ts}
@@ -195,99 +198,55 @@ theorem paramsZOk_frame_jump {s s' : T.mach.MData} {σ : List (BitVec 64)}
     (∀ p ∈ argTgts, ∀ r, p.2 = .gpr r → r ∉ g) →
     ParamsZOk T.mach s σ ts xs ploc plocZ → ParamsZOk T.mach s' σ ts xs ploc plocZ
   | [], (), (), [], _, _, _, _, _ => trivial
-  | [], (), (), _ :: _, _, _, hj, _, _ => by simp [jumpTargets] at hj
-  | _ :: _, _, _, [], _, _, hj, _, _ => by simp [jumpTargets] at hj
+  | [], (), (), _ :: _, _, _, hj, _, _ => nomatch hj
+  | _ :: _, _, _, [], _, _, hj, _, _ => nomatch hj
   | _ :: _, (_, _), (_, _), _ :: _, [], _, _, _, _ => trivial
-  | _ :: _, (_, _), (_, _), loc :: locs, _ :: zs, argTgts, hj, hloc, ⟨h1, h2⟩ => by
+  | t :: _, (a, as), (_, _), loc :: locs, _ :: zs, argTgts, hj, hloc, ⟨h1, h2⟩ => by
     dsimp only [jumpTargets] at hj
-    split at hj
-    · rename_i sa rest hsa hrest
-      simp only [Option.some.injEq] at hj; subst hj
-      refine ⟨fun hz => ?_, paramsZOk_frame_jump hfr hrest
-        (fun p hp => hloc p (List.mem_cons_of_mem _ hp)) h2⟩
-      have hpz := h1 hz
-      cases loc with
-      | gpr r => simpa [ParamZVal, hfr.1 r (hloc _ List.mem_cons_self r rfl)] using hpz
-      | slot _ _ | vec _ | flag _ => exact hpz
-    · simp at hj
+    cases hsa : toSymArg T.toIsa t a <;> rw [hsa] at hj
+    · rega_absurd hj
+    cases hrest : jumpTargets T.toIsa as locs <;> rw [hrest] at hj
+    · rega_absurd hj
+    cases hj
+    refine ⟨fun hz => ?_, paramsZOk_frame_jump hfr hrest
+      (fun p hp => hloc p (List.mem_cons_of_mem _ hp)) h2⟩
+    have hpz := h1 hz
+    cases loc with
+    | gpr r => simpa [ParamZVal, hfr.1 r (hloc _ List.mem_cons_self r rfl)] using hpz
+    | slot _ _ | vec _ | flag _ => exact hpz
 
-theorem buildEntryBaseZ_memDefs {I : Isa} {nslots : Nat} {vw : Trie SlotWidth} :
+public theorem buildEntryBaseZ_memDefs {I : Isa} {nslots : Nat} {vw : Trie SlotWidth} :
     ∀ {xs : List (SymArg × I.Loc)} {zs : List Bool} {st0 st' : SymState I},
     buildEntryBaseZ I nslots vw xs zs st0 = some st' → st'.memDefs = st0.memDefs
-  | [], _, _, _, h => by simp only [buildEntryBaseZ, Option.some.injEq] at h; rw [h]
+  | [], _, _, _, h => by dsimp only [buildEntryBaseZ] at h; cases h; rfl
   | (_, loc) :: _, zs, _, _, h => by
-    cases loc <;> simp only [buildEntryBaseZ] at h
-    · split at h; · simpa using buildEntryBaseZ_memDefs h
-      · simp at h
-    · split at h; · simpa using buildEntryBaseZ_memDefs h
-      · simp at h
-    · simpa using buildEntryBaseZ_memDefs h
-    · split at h; · simp at h
-      · obtain ⟨_, -, h'⟩ := Option.bind_eq_some_iff.mp h; simpa using buildEntryBaseZ_memDefs h'
+    cases loc <;> dsimp only [buildEntryBaseZ] at h
+    · rega_peelIf _ at h; exact (buildEntryBaseZ_memDefs h).trans rfl
+    · rega_peelIf _ at h; exact (buildEntryBaseZ_memDefs h).trans rfl
+    · exact (buildEntryBaseZ_memDefs h).trans rfl
+    · rega_peelIf _ at h
+      obtain ⟨_, -, h'⟩ := Option.bind_eq_some_iff.mp h
+      exact (buildEntryBaseZ_memDefs h').trans rfl
 
-theorem bindBlockParamsZ_memDefs {I : Isa} {nslots : Nat} :
+public theorem bindBlockParamsZ_memDefs {I : Isa} {nslots : Nat} :
     ∀ {ts : List Ty} {locs : List I.Loc} {zs : List Bool} {nv0 : Nat} {st0 st' : SymState I},
     bindBlockParamsZ I nslots ts locs zs nv0 st0 = some st' → st'.memDefs = st0.memDefs
-  | [], [], _, _, _, _, h => by simp only [bindBlockParamsZ, Option.some.injEq] at h; rw [h]
+  | [], [], _, _, _, _, h => by dsimp only [bindBlockParamsZ] at h; cases h; rfl
   | t :: _, loc :: _, _, _, _, _, h => by
-    cases loc <;> simp only [bindBlockParamsZ] at h
-    · split at h; · simpa using bindBlockParamsZ_memDefs h
-      · simp at h
+    cases loc <;> dsimp only [bindBlockParamsZ] at h
+    · rega_peelIf _ at h; exact (bindBlockParamsZ_memDefs h).trans rfl
     · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-      split at h; · simpa using bindBlockParamsZ_memDefs h
-      · simp at h
-    · cases t <;> simp at h; simpa using bindBlockParamsZ_memDefs h
-    · split at h; · simp at h
-      · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h; simpa using bindBlockParamsZ_memDefs h
-  | [], _ :: _, _, _, _, _, h | _ :: _, [], _, _, _, _, h => by simp [bindBlockParamsZ] at h
-
-theorem symArgEq_var {sa : SymArg} {x : Nat} (h : symArgEq sa (.var x) = true) : sa = .var x := by
-  cases sa <;> simp_all [symArgEq]
-
-theorem symArgMatchesGpr_var {sa : SymArg} {x : Nat} (h : symArgMatchesGpr sa (.var x) = true) :
-    sa = .var x := by
-  unfold symArgMatchesGpr at h
-  split at h
-  · exact symArgEq_var ‹_›
-  · cases sa <;> simp_all
-
-theorem findSome_mem {α β : Type} {f : α → Option β} :
-    ∀ {l : List α} {b : β}, l.findSome? f = some b → ∃ a ∈ l, f a = some b
-  | [], _, h => by simp at h
-  | a :: l, b, h => by
-    simp only [List.findSome?_cons] at h
-    cases ha : f a with
-    | none => rw [ha] at h; obtain ⟨a', ha', h'⟩ := findSome_mem h; exact ⟨a', .tail _ ha', h'⟩
-    | some b' => rw [ha] at h; cases h; exact ⟨a, .head _, ha⟩
-
-private theorem findGprFor_var_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
-    {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) {x : Nat} {g : T.Reg}
-    (hg : findGprFor T.toIsa true st.regs (.var x) = some g) :
-    g ∉ T.frame.scratch ∧ GprSym G (T.mach.getGpr s g) (.var x) := by
-  unfold findGprFor at hg
-  obtain ⟨⟨sa, rl⟩, hp, he⟩ := findSome_mem hg
-  cases rl with
-  | gpr g' =>
-    simp only at he; split at he
-    · cases he; rename_i hc
-      simp only [Bool.and_eq_true] at hc
-      have h1 := hA.regs _ hp
-      simp only [RegLocOk, symArgMatchesGpr_var hc.2] at h1
-      exact ⟨fun hm => by simp [hm] at hc, h1⟩
-    · cases he
-  | gprZ g' =>
-    simp only at he; split at he
-    · cases he; rename_i hc
-      simp only [Bool.and_eq_true] at hc
-      have h1 := (hA.regs _ hp).1
-      simp only [symArgMatchesGpr_var hc.2] at h1
-      exact ⟨fun hm => by simp [hm] at hc, h1⟩
-    · cases he
-  | _ => simp at he
+      rega_peelIf _ at h; exact (bindBlockParamsZ_memDefs h).trans rfl
+    · cases t <;> try (cases h; done)
+      exact (bindBlockParamsZ_memDefs h).trans rfl
+    · rega_peelIf _ at h
+      obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
+      exact (bindBlockParamsZ_memDefs h).trans rfl
+  | [], _ :: _, _, _, _, _, h | _ :: _, [], _, _, _, _, h => nomatch h
 
 /-- `widenZextCmp?` soundness: a narrow unsigned/equality compare of a canonical `.gprZ` value
 against `0` agrees with the 64-bit compare of the whole register. -/
-theorem widenZextCmp_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
+private theorem widenZextCmp_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) {co : CmpOp} {w y : Nat} {g : T.Reg}
     {va : BitVec w} {cv : Bool} (hwz : widenZextCmp? T.toIsa st.regs co w y g = true)
     (hmy : (⟨.bits w, va, y⟩ : (t : Ty) × Val t × VNat t) ∈ G) (hcv : cv = co.evalBits va 0#w) :
@@ -307,7 +266,7 @@ theorem widenZextCmp_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mac
   exact h0.symm
 
 /-- `jnz` condition lookup. -/
-theorem findJnzCond_ok {zl : Bool} {G : VCtx} {nv : Nat} {st : SymState T.toIsa}
+public theorem findJnzCond_ok {zl : Bool} {G : VCtx} {nv : Nat} {st : SymState T.toIsa}
     {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
     (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
     (hM : MemDefsOk G m nv st.memDefs) {cv : Bool} {cx : Nat}
@@ -347,100 +306,97 @@ theorem findJnzCond_ok {zl : Bool} {G : VCtx} {nv : Nat} {st : SymState T.toIsa}
       g ∉ T.frame.scratch ∧ ∃ va : BitVec w, GprHolds (T.mach.getGpr s g) (.bits w) va ∧
         cv = (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& mask) 0#w := by
   intro r hr
-  unfold findJnzCond at hr
+  delta findJnzCond at hr
   rcases orElse_eq_some hr with hf | hr
   · obtain ⟨c, hf', he⟩ := Option.map_eq_some_iff.mp hf
     cases he
-    unfold findFlagFor at hf'
-    obtain ⟨⟨sa, rl⟩, hp, he'⟩ := findSome_mem hf'
+    obtain ⟨⟨sa, rl⟩, hp, he'⟩ := List.exists_of_findSome?_eq_some hf'
     cases rl with
     | flag c' =>
-      simp only at he'; split at he'
-      · cases he'
-        have h1 := hA.regs _ hp
-        simp only [RegLocOk, symArgEq_var ‹_›, FlagSym] at h1
-        exact (h1 _ _ hmem).symm
-      · cases he'
-    | _ => simp at he'
+      dsimp only at he'; rega_peelIf hse at he'; cases he'
+      have h1 := hA.regs _ hp
+      rw [symArgEq_eq hse] at h1
+      exact (h1 _ _ hmem).symm
+    | _ => rega_absurd he'
   rcases orElse_eq_some hr with hdfl | hr
   · cases hdx : st.defs.find? cx with
-    | none => simp [hdx] at hdfl
+    | none => rw [hdx] at hdfl; rega_absurd hdfl
     | some df =>
+      rw [hdx] at hdfl
       have hdef := hA.defs cx df hdx
       cases df with
       | cmpZeroVar co w y =>
-        simp only [hdx] at hdfl
+        dsimp only at hdfl
         obtain ⟨c, hcf, heq⟩ := Option.map_eq_some_iff.mp hdfl
         subst heq; dsimp only
         obtain ⟨va, hmy, hcv⟩ := hdef.2 cv hmem
         rw [hcv]
         exact cmpZeroFlagCond_ok hA hmy hcf
-      | _ => simp [hdx] at hdfl
+      | _ => rega_absurd hdfl
   rcases orElse_eq_some hr with hg | hr
   · obtain ⟨g, hg', he⟩ := Option.map_eq_some_iff.mp hg
     cases he
-    have ⟨hns, hsym⟩ := findGprFor_var_ok hA hg'
+    have ⟨hns, hsym⟩ := findGprFor_ok hA hg'
     exact ⟨hns, hsym _ _ hmem⟩
   rcases orElse_eq_some hr with hd | hs
   · cases hdx : st.defs.find? cx with
-    | none => simp [hdx] at hd
+    | none => rw [hdx] at hd; rega_absurd hd
     | some df =>
+      rw [hdx] at hd
       have hdef := hA.defs cx df hdx
       cases df with
       | cmpZeroVar co w y =>
-        simp only [hdx] at hd
+        dsimp only at hd
         obtain ⟨va, hmy, hcv⟩ := hdef.2 cv hmem
         rcases orElse_eq_some hd with hm | hg
         · cases hmd : st.memDefs.find? y with
-          | none => simp [hmd] at hm
+          | none => rw [hmd] at hm; rega_absurd hm
           | some p =>
-            rcases p with ⟨tm, addr⟩
+            rw [hmd] at hm; rcases p with ⟨tm, addr⟩
             cases tm with
             | bits w' =>
-              simp only [hmd] at hm
-              split at hm
-              · rename_i hgd
-                simp only [Bool.and_eq_true, Nat.beq_eq] at hgd
-                obtain ⟨rfl, hstd⟩ := hgd
-                have hw64 : w' ≤ 64 := by
-                  simp only [isStdBitWidth, Bool.or_eq_true, Nat.beq_eq] at hstd
-                  rcases hstd with ((rfl | rfl) | rfl) | rfl <;> omega
-                obtain ⟨cc, hcc, hm⟩ := Option.bind_eq_some_iff.mp hm
-                obtain ⟨-, hlv0⟩ := hM y (.bits w') addr hmd
-                obtain ⟨a₁, ha₁, hlv⟩ := hlv0 va hmy
-                rcases orElse_eq_some hm with hm1 | hm2
-                · obtain ⟨aa, hk, hreg, haev⟩ := tryAddr_ok hA ha₁ hm1
-                  obtain ⟨⟨c0, cl0⟩, hcm, heq⟩ := Option.map_eq_some_iff.mp hk
-                  cases heq
-                  have hlm : loadVal (T.mach.mem s) (.bits w')
-                      (aa.eval (T.mach.getGpr s)) = some va := by
-                    rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
-                  have hsymY : SymBits G w' va (.var y) := memDefs_tryAddr_symBits hA hM hmd hmy hm1
-                  exact ⟨hw64, hA.ctx_lt _ hmy, hreg, va, hlm, hcv, hmy, hsymY, hcc, c0, cl0, hcm⟩
-                · obtain ⟨rb, ri, sc, disp, vb, vi, hk, hrb, hri, hvb, hvi, haev⟩ :=
-                    tryAddrZext_ok hA ha₁ hm2
-                  obtain ⟨⟨c0, cl0⟩, hcm, heq⟩ := Option.map_eq_some_iff.mp hk
-                  cases heq
-                  have hlm : loadVal (T.mach.mem s) (.bits w')
-                      (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va := by
-                    rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
-                  have hsymY : SymBits G w' va (.var y) := fun v hv => hA.ctx_uniq hv hmy
-                  exact ⟨hw64, hA.ctx_lt _ hmy, hrb, hri, vb, vi, va, hvb, hvi, hlm, hcv, hmy,
-                    hsymY, hcc, c0, cl0, hcm⟩
-              · simp at hm
-            | _ => simp [hmd] at hm
+              dsimp only at hm; rega_peelIf hgd at hm
+              simp only [Bool.and_eq_true, Nat.beq_eq] at hgd
+              obtain ⟨rfl, hstd⟩ := hgd
+              have hw64 : w' ≤ 64 := by
+                simp only [isStdBitWidth, Bool.or_eq_true, Nat.beq_eq] at hstd
+                rcases hstd with ((rfl | rfl) | rfl) | rfl <;> omega
+              obtain ⟨cc, hcc, hm⟩ := Option.bind_eq_some_iff.mp hm
+              obtain ⟨-, hlv0⟩ := hM y (.bits w') addr hmd
+              obtain ⟨a₁, ha₁, hlv⟩ := hlv0 va hmy
+              rcases orElse_eq_some hm with hm1 | hm2
+              · obtain ⟨aa, hk, hreg, haev⟩ := tryAddr_ok hA ha₁ hm1
+                obtain ⟨⟨c0, cl0⟩, hcm, heq⟩ := Option.map_eq_some_iff.mp hk
+                cases heq
+                have hlm : loadVal (T.mach.mem s) (.bits w')
+                    (aa.eval (T.mach.getGpr s)) = some va := by
+                  rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
+                have hsymY : SymBits G w' va (.var y) := memDefs_tryAddr_symBits hA hM hmd hmy hm1
+                exact ⟨hw64, hA.ctx_lt _ hmy, hreg, va, hlm, hcv, hmy, hsymY, hcc, c0, cl0, hcm⟩
+              · obtain ⟨rb, ri, sc, disp, vb, vi, hk, hrb, hri, hvb, hvi, haev⟩ :=
+                  tryAddrZext_ok hA ha₁ hm2
+                obtain ⟨⟨c0, cl0⟩, hcm, heq⟩ := Option.map_eq_some_iff.mp hk
+                cases heq
+                have hlm : loadVal (T.mach.mem s) (.bits w')
+                    (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va := by
+                  rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
+                have hsymY : SymBits G w' va (.var y) := fun v hv => hA.ctx_uniq hv hmy
+                exact ⟨hw64, hA.ctx_lt _ hmy, hrb, hri, vb, vi, va, hvb, hvi, hlm, hcv, hmy,
+                  hsymY, hcc, c0, cl0, hcm⟩
+            | _ => rega_absurd hm
         · obtain ⟨g, hgy, hd'⟩ := Option.bind_eq_some_iff.mp hg
-          have ⟨hns, hsym⟩ := findGprFor_var_ok hA hgy
-          split at hd'
-          · rename_i hwz
-            simp only [Option.some.injEq] at hd'; subst hd'
+          have ⟨hns, hsym⟩ := findGprFor_ok hA hgy
+          by_cases hwz : (widenZextCmp? T.toIsa st.regs co w y g &&
+              (T.gpr.cmpZeroJcc co 64 g (lname "" 0)).isSome) = true
+          · simp only [hwz, ↓reduceIte, Option.some.injEq] at hd'; subst hd'
             simp only [Bool.and_eq_true] at hwz
             exact ⟨hns, widenZextCmp_ok hA hwz.1 hmy hcv⟩
-          split at hd'
-          · simp only [Option.some.injEq] at hd'; subst hd'
-            exact ⟨hns, va, hsym _ _ hmy, hcv⟩
-          · split at hd'
-            · rename_i hstd
+          · simp only [Bool.eq_false_iff.mpr hwz, Bool.false_eq_true, ↓reduceIte] at hd'
+            by_cases hcz : (T.gpr.cmpZeroJcc co w g (lname "" 0)).isSome = true
+            · simp only [hcz, ↓reduceIte, Option.some.injEq] at hd'; subst hd'
+              exact ⟨hns, va, hsym _ _ hmy, hcv⟩
+            · simp only [Bool.eq_false_iff.mpr hcz, Bool.false_eq_true, ↓reduceIte] at hd'
+              rega_peelIf hstd at hd'
               have hw64 : w ≤ 64 := by
                 simp only [isStdBitWidth, Bool.or_eq_true, Nat.beq_eq] at hstd
                 rcases hstd with ((rfl | rfl) | rfl) | rfl <;> omega
@@ -451,15 +407,14 @@ theorem findJnzCond_ok {zl : Bool} {G : VCtx} {nv : Nat} {st : SymState T.toIsa}
                 rw [← (hsym (.bits w) v hv).2, (hsym (.bits w) _ hmy).2]
               exact ⟨hw64, hA.ctx_lt _ hmy, hns, va, hsym _ _ hmy, hcv, hmy, hsymY,
                 hcc, c0, cl0, hop⟩
-            · simp at hd'
       | testBitVar neg w y c =>
-        simp only [hdx] at hd
+        dsimp only at hd
         obtain ⟨g, hgy, heq⟩ := Option.map_eq_some_iff.mp hd
         subst heq
-        have ⟨hns, hsym⟩ := findGprFor_var_ok hA hgy
+        have ⟨hns, hsym⟩ := findGprFor_ok hA hgy
         obtain ⟨va, hmy, hcv⟩ := hdef.2 cv hmem
         exact ⟨hns, va, hsym _ _ hmy, hcv⟩
-      | _ => simp [hdx] at hd
+      | _ => rega_absurd hd
   · obtain ⟨idx, hs', he⟩ := Option.map_eq_some_iff.mp hs
     cases he
     obtain ⟨hlt, w, hσ, hgpr⟩ := findSlotGpr_ok hA hs'
@@ -470,7 +425,7 @@ end Basic
 /-! ## The main induction -/
 
 
-theorem sep_eq_eq_sep_iff (a b : Mem 64) (P : Mem 64 → Prop) (m : Mem 64) :
+private theorem sep_eq_eq_sep_iff (a b : Mem 64) (P : Mem 64 → Prop) (m : Mem 64) :
     (m =⋆ Eq a ⋆ Eq b ⋆ P) ↔ a.inter b = ∅ ∧ (m =⋆ Eq (a.union b) ⋆ P) := by
   constructor
   · intro h
@@ -486,12 +441,13 @@ theorem sep_eq_eq_sep_iff (a b : Mem 64) (P : Mem 64 → Prop) (m : Mem 64) :
       sep_iff.mpr ⟨a.union b, mp, hunion1, hdisj1, sep_iff.mpr ⟨a, b, rfl, hdisj, rfl, rfl⟩, hmp⟩
     exact sep_cast h' (by ac_rfl)
 
-theorem inv_ro_iff {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData} {ra : T.mach.Addr}
+public theorem inv_ro_iff {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData}
+    {ra : T.mach.Addr}
     {n : Nat} {m : Mem 64} {s : T.mach.MData} {σ : List (BitVec 64)} {zl : Bool}
     {roMem : Mem 64} {Rf : Mem 64 → Prop} :
     Inv T hints s₀ ra n (Eq roMem ⋆ Rf) m s σ zl ↔
       (roMem.inter m = ∅ ∧ Inv T hints s₀ ra n Rf (roLoadMem roMem m) s σ zl) := by
-  unfold Inv FrZ
+  delta Inv FrZ
   constructor
   · rintro ⟨h1, h2, h3, h4, h5, h6, h7⟩
     have h4' : T.mach.mem s =⋆ Eq roMem ⋆ Eq m ⋆
@@ -513,14 +469,14 @@ theorem inv_ro_iff {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData} {r
       (sep_eq_eq_sep_iff roMem m _ _).mpr ⟨hdisj, sep_cast h4 (by ac_rfl)⟩
     exact ⟨h1, h2, h3, sep_cast h4' (by ac_rfl), h5, h6, h7⟩
 
-theorem reframe_ro {roMem : Mem 64} {P P' : Mem 64 → Prop} {m m' : Mem 64}
+public theorem reframe_ro {roMem : Mem 64} {P P' : Mem 64 → Prop} {m m' : Mem 64}
     (hmap : ∀ M, (Eq m ⋆ P) M → (Eq m' ⋆ P') M) :
     ∀ M, (Eq m ⋆ (Eq roMem ⋆ P)) M → (Eq m' ⋆ (Eq roMem ⋆ P')) M := fun _ hM =>
   have h1 : ((Eq m ⋆ P) ⋆ Eq roMem) _ := sep_cast hM (by ac_rfl)
   have h2 : ((Eq m' ⋆ P') ⋆ Eq roMem) _ := Std.ExtHashMap.sep_mono hmap (fun _ h => h) h1
   sep_cast h2 (by ac_rfl)
 
-theorem rfTop_ro_comm {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData}
+public theorem rfTop_ro_comm {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData}
     {zl : Bool} {roMem : Mem 64} {Rf : Mem 64 → Prop} :
     Eq roMem ⋆ RfTop T hints s₀ zl Rf = RfTop T hints s₀ zl (Eq roMem ⋆ Rf) := by
   cases zl <;> simp only [RfTop, Bool.false_eq_true, ↓reduceIte]
@@ -535,7 +491,7 @@ variable {T : Target} {host : T.mach.Host} {hints : T.toIsa.Hints} {E : Ext}
 
 /-- The `Wf.induct` motive (SLRO + indirect-call generalized over `ro : RoState` and `Ψ`). -/
 @[expose]
-def Motive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext)
+public def Motive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext)
     (tables : List CallTable) (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) (fn : Sym)
     (s₀ : T.mach.MData) (ra : T.mach.Addr) (n nX : Nat) (Rf : Mem 64 → Prop) {rs : List Ty}
     (Q : Post rs) (X : XPost) (G : VCtx) (D : Ctx Cont LNat)
@@ -561,7 +517,8 @@ def Motive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext)
   T.mach.Run host k s (FnPost T host s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X)
 
 /-- Jump to a join point `J = LabJ G' codeℓ entryℓ` after targets hold. -/
-theorem enter_labJ {RfMem : Mem 64 → Prop} (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
+public theorem enter_labJ {RfMem : Mem 64 → Prop}
+    (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
     {G G' : VCtx} (hGs : ∀ p ∈ G', p ∈ G)
     {ts : List Ty} {args₁ : Tup (Arg Val) ts} {args : Tup (Arg VNat) ts}
     (hargs : TRel (ArgRel G) args₁ args)
@@ -584,7 +541,7 @@ theorem enter_labJ {RfMem : Mem 64 → Prop} (hy : Hyps T host hints E Γ s₀ n
     (LiveZOk.mono hGs hokZ) hpZ hI
   exact paramsOk_of_jumpTargets hargs hjt fun p hp => hok p (List.mem_append_right _ hp)
 
-theorem lowerBlocks_labelPos {I : Isa} {h : I.Hints} {E : Ext} {tables : List CallTable}
+public theorem lowerBlocks_labelPos {I : Isa} {h : I.Hints} {E : Ext} {tables : List CallTable}
     {usesYmm : Bool} {prog : List I.Directive} :
     ∀ {sig : List (List Ty)} (bs : Blocks VNat LNat rs sig) (lid nv nl ip : Nat)
       (defs : Trie DefFact)
@@ -598,41 +555,39 @@ theorem lowerBlocks_labelPos {I : Isa} {h : I.Hints} {E : Ext} {tables : List Ca
     ((∀ j, ft = some j → prog[kb + cb.length]? = some (I.frame.label (lname fn j))) →
       ∀ j, firstNonFwd fwd bs lid ft = some j → prog[kb]? = some (I.frame.label (lname fn j)))
   | _, .nil, _, _, _, _, _, _, ft, fwd, _, _, cb, _, _, _, kb, hl, _ => by
-    simp only [lowerBlocks, Except.ok.injEq, Prod.mk.injEq] at hl
+    step_lowerBlocks hl
+    simp only [Except.ok.injEq, Prod.mk.injEq] at hl
     obtain ⟨rfl, -⟩ := hl
-    refine ⟨fun _ hi _ => by simp at hi, fun hft j hj => ?_⟩
-    simp only [firstNonFwd] at hj
-    simpa using hft j hj
-  | _ :: _, .cons b bs, lid, nv, nl, ip, defs, vw, ft, fwd, fwdTgts, spCur, cb, nv', nl', ip', kb,
+    refine ⟨fun _ hi _ => by simp at hi, fun hft j hj => hft j hj⟩
+  | ts :: _, .cons b bs, lid, nv, nl, ip, defs, vw, ft, fwd, fwdTgts, spCur, cb, nv', nl', ip', kb,
       hl, hc => by
-    simp only [lowerBlocks] at hl
+    step_lowerBlocks hl
     cases hfw : fwd.find? lid with
     | some fwdTgt =>
       rw [hfw] at hl; dsimp only at hl
-      cases hbt : blockTrampoline? I h defs vw lid nv ip b with
-      | none => simp [hbt] at hl
-      | some j' =>
-        rw [hbt] at hl; dsimp only at hl
-        split at hl
-        · simp at hl
-        · have ih := lowerBlocks_labelPos bs (lid + 1) _ _ _ defs vw ft fwd fwdTgts spCur cb
-            nv' nl' ip' kb hl hc
-          refine ⟨fun i hi hni => ?_, fun hft j hj => ?_⟩
-          · cases i with
-            | zero => simp [hfw] at hni
-            | succ i =>
-              obtain ⟨k, hk⟩ := ih.1 i (by simp at hi; omega)
-                (by simpa [Nat.add_assoc, Nat.add_comm 1] using hni)
-              exact ⟨k, by simpa [Nat.add_assoc, Nat.add_comm 1] using hk⟩
-          · simp only [firstNonFwd, hfw, Option.isSome_some, ↓reduceIte] at hj
-            exact ih.2 hft j hj
+      rega_peelO hbt : blockTrampoline? I h defs vw lid nv ip b => j' at hl
+      rega_peelErr _ at hl
+      have ih := lowerBlocks_labelPos bs (lid + 1) _ _ _ defs vw ft fwd fwdTgts spCur cb
+        nv' nl' ip' kb hl hc
+      refine ⟨fun i hi hni => ?_, fun hft j hj => ?_⟩
+      · cases i with
+        | zero => simp [hfw] at hni
+        | succ i =>
+          obtain ⟨k, hk⟩ := ih.1 i (by simp at hi; omega)
+            (by simpa [Nat.add_assoc, Nat.add_comm 1] using hni)
+          exact ⟨k, by simpa [Nat.add_assoc, Nat.add_comm 1] using hk⟩
+      · dsimp only [firstNonFwd] at hj
+        simp only [hfw, Option.isSome_some, ↓reduceIte] at hj
+        exact ih.2 hft j hj
     | none =>
       rw [hfw] at hl; dsimp only at hl
-      split at hl; · simp at hl
-      split at hl; · simp at hl
-      split at hl; · simp at hl
-      split at hl; · simp at hl
-      split at hl; · simp at hl
+      rega_peelO hen : h.entry.find? lid => en at hl
+      rega_peelErr _ at hl
+      rega_peelO hbe : buildEntryBaseZ I h.nslots vw en.live en.liveZ
+        { regs := [], slots := .empty, defs := defs, vecWidths := vw } => baseSt at hl
+      rega_peelO hbp : bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv baseSt => initSt at hl
+      rega_peelOk4 _ : lowerExpr I h E fn (b (Tup.levels ts nv)) (nv + ts.length) nl ip initSt
+        (firstNonFwd fwd bs (lid + 1) ft) fwd fwdTgts tables usesYmm spCur => c1 nv1 nl1 ip1 at hl
       obtain ⟨cr, hr, rfl⟩ := prepend_ok hl
       have hhead := (List.IsInfixAt.cons (List.IsInfixAt.append hc).1).1
       have ih := lowerBlocks_labelPos bs (lid + 1) _ _ _ defs vw ft fwd fwdTgts spCur cr nv' nl'
@@ -644,7 +599,8 @@ theorem lowerBlocks_labelPos {I : Isa} {h : I.Hints} {E : Ext} {tables : List Ca
           obtain ⟨k, hk⟩ := ih.1 i (by simp at hi; omega)
             (by simpa [Nat.add_assoc, Nat.add_comm 1] using hni)
           exact ⟨k, by simpa [Nat.add_assoc, Nat.add_comm 1] using hk⟩
-      · simp only [firstNonFwd, hfw, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+      · dsimp only [firstNonFwd] at hj
+        simp only [hfw, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
           Option.some.injEq] at hj
         subst hj; exact hhead
 
@@ -655,7 +611,7 @@ private theorem wf_jump_right {G : VCtx} {D : Ctx Cont LNat}
       e₁ = .jump J₁ args₁ ∧ ⟨ts, J₁, j₂⟩ ∈ D ∧ TRel (ArgRel G) args₁ args₂ := by
   cases h with | jump hj hargs => exact ⟨_, _, rfl, hj, hargs⟩
 
-theorem lowerBlocks_closed (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
+public theorem lowerBlocks_closed (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
     {G : VCtx} {D' : Ctx Cont LNat}
     {fwd : Trie Nat} {fwdTgts : Trie Bool}
     {spCur : Nat} {Rest : Mem 64 → Prop} {Q_cur : Post rs} {X_cur : XPost}
@@ -681,188 +637,178 @@ theorem lowerBlocks_closed (hy : Hyps T host hints E Γ s₀ n nX bound tables r
   | [], .nil, .nil, .nil, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => trivial
   | ts :: _, .cons b₁ bs₁, .cons b₂ bs₂, .cons hb0 hbs', ihb, lid, nv, nl, ip, ft, cb,
       nv', nl', ip', kb, hle, hFb, hSc, hpb, hcode, hft => by
-    simp only [lowerBlocks] at hpb
+    step_lowerBlocks hpb
     cases hfw : fwd.find? lid with
     | some fwdTgt =>
       rw [hfw] at hpb; dsimp only at hpb
-      cases hbt : blockTrampoline? T.toIsa hints stg.defs stg.vecWidths lid nv ip b₂ with
-      | none => simp [hbt] at hpb
-      | some j' =>
-        rw [hbt] at hpb; dsimp only at hpb
-        split at hpb; · simp at hpb
-        rename_i hgd
-        have htgtEq : tgtLab fwd j' = fwdTgt := by
-          by_cases hbeq : (Nat.beq (tgtLab fwd j') fwdTgt && (fwd.find? fwdTgt).isNone) = true
-          · simp only [Bool.and_eq_true, Nat.beq_eq] at hbeq; exact hbeq.1
-          · exact absurd (by simp [hbeq]) hgd
-        simp only [ClosedRoInd, makeLabJs]
-        refine ⟨?_, lowerBlocks_closed hy hRec hD' hAg hbs' (fun i => ihb (.there i)) (lid + 1)
-          (nv + ts.length) nl (ip + 1) ft cb nv' nl' ip' kb
-          (Nat.le_trans hle (Nat.le_add_right _ _)) hFb hSc hpb hcode hft⟩
-        intro xs₁ m' hwpb
-        unfold blockTrampoline? at hbt
-        cases hen : hints.entry.find? lid with
-        | none => simp [hen] at hbt
-        | some en =>
-          rw [hen] at hbt; dsimp only at hbt
-          by_cases hsc : entryScopeOk nv en = true
-          · simp only [hsc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hbt
-            cases hbe : buildEntryBaseZ T.toIsa hints.nslots stg.vecWidths en.live en.liveZ
-                { regs := [], slots := .empty, defs := stg.defs, vecWidths := stg.vecWidths } with
-            | none => simp [hbe] at hbt
-            | some baseSt =>
-              rw [hbe] at hbt; dsimp only at hbt
-              cases hbp : bindBlockParamsZ T.toIsa hints.nslots ts en.ploc en.plocZ nv baseSt with
-              | none => simp [hbp] at hbt
-              | some initSt =>
-                rw [hbp] at hbt; dsimp only at hbt
-                cases heqb : b₂ (Tup.levels ts nv) with
-                | jump j'' args' =>
-                  rw [heqb] at hbt
-                  cases hpre : stepPre T.toIsa hints ip initSt with
-                  | none => simp [hpre] at hbt
-                  | some p1 =>
-                    rcases p1 with ⟨mc, st1⟩
-                    cases mc with
-                    | cons _ _ => simp [hpre] at hbt
-                    | nil =>
-                      cases hen' : hints.entry.find? j'' with
-                      | none => simp [hpre, hen'] at hbt
-                      | some en' =>
-                        simp only [hpre, hen'] at hbt
-                        cases hjt : jumpTargets T.toIsa args' en'.ploc with
-                        | none => simp [hjt] at hbt
-                        | some argTgts =>
-                          rw [hjt] at hbt; dsimp only at hbt
-                          split at hbt; · simp at hbt
-                          rename_i hall
-                          cases hsh : shuffle T.toIsa hints.nslots hints.saved st1
-                              (en'.live ++ argTgts) with
-                          | none => simp [hsh] at hbt
-                          | some p2 =>
-                            rcases p2 with ⟨sc, st2⟩
-                            cases sc with
-                            | cons _ _ => simp [hsh] at hbt
-                            | nil =>
-                              rw [hsh] at hbt; dsimp only at hbt
-                              split at hbt
-                              · rename_i hez
-                                simp only [Option.some.injEq] at hbt
-                                subst hbt
-                                have hwf := hb0 xs₁ (Tup.levels ts nv)
-                                rw [heqb] at hwf
-                                obtain ⟨J₁, args₁, he1, hj1, hargs1⟩ := wf_jump_right hwf
-                                rw [he1] at hwpb
-                                obtain ⟨⟨kj', hlabj'⟩, G'', hG'', rfl⟩ := hD' _ J₁ j'' hj1
-                                have hlabF : (T.mach.prog host)[kj']? =
-                                    some (T.frame.label (lname fn (tgtLab fwd lid))) := by
-                                  have h1 : tgtLab fwd lid = fwdTgt := by
-                                    simp [tgtLab, Trie.getD, hfw]
-                                  rw [h1, ← htgtEq]
-                                  exact hlabj'
-                                refine ⟨kj', en, hlabF, hen,
-                                  fun s σ hlive hparams hliveZ hparamsZ hI => ?_⟩
-                                have hσ : σ.length = hints.nslots := hI.1
-                                have hlt : ∀ p ∈ en.live, symArgScopeOk nv p.1 = true := by
-                                  simpa [entryScopeOk, List.all_eq_true] using hsc
-                                have hA0 := buildEntryBaseZ_ok hbe hlive hliveZ hlt hσ
-                                  (hAg.base hle s σ)
-                                have hA1 := bindBlockParamsZ_ok hbp hparams hparamsZ hσ hA0
-                                refine stepPre_ok hy.spE hpre List.nil_prefix hA1 hI
-                                  fun s1 σ1 hA2 hI2 => ?_
-                                refine shuffle_ok hy.spE hsh List.nil_prefix hA2 hI2
-                                  fun s2 σ2 hok hA3 hI3 => ?_
-                                simp only [List.length_nil, Nat.add_zero] at *
-                                obtain ⟨hlZ, hpZ⟩ := entryZOk_ok hA3 hargs1 hjt hez
-                                exact enter_labJ hy (fun p hp => List.mem_append_right _ (hG''
-                                  p hp))
-                                  hargs1 hen' hjt hok hlZ hpZ hI3 hlabj' hwpb
-                              · simp at hbt
-                | _ => simp [heqb] at hbt
-          · simp [hsc] at hbt
+      rega_peelO hbt : blockTrampoline? T.toIsa hints stg.defs stg.vecWidths lid nv ip b₂ =>
+        j' at hpb
+      rega_peelErr hgd at hpb
+      have htgtEq : tgtLab fwd j' = fwdTgt :=
+        Nat.beq_eq.mp (Bool.and_eq_true_iff.mp hgd).1
+      dsimp only [ClosedRoInd, makeLabJs]
+      refine ⟨?_, lowerBlocks_closed hy hRec hD' hAg hbs' (fun i => ihb (.there i)) (lid + 1)
+        (nv + ts.length) nl (ip + 1) ft cb nv' nl' ip' kb
+        (Nat.le_trans hle (Nat.le_add_right _ _)) hFb hSc hpb hcode hft⟩
+      intro xs₁ m' hwpb
+      delta blockTrampoline? at hbt
+      cases hen : hints.entry.find? lid with
+      | none => rw [hen] at hbt; rega_absurd hbt
+      | some en =>
+        rw [hen] at hbt; dsimp only at hbt
+        rega_peelIf hsc at hbt
+        cases hbe : buildEntryBaseZ T.toIsa hints.nslots stg.vecWidths en.live en.liveZ
+            { regs := [], slots := .empty, defs := stg.defs, vecWidths := stg.vecWidths } with
+        | none => rw [hbe] at hbt; rega_absurd hbt
+        | some baseSt =>
+          rw [hbe] at hbt; dsimp only at hbt
+          cases hbp : bindBlockParamsZ T.toIsa hints.nslots ts en.ploc en.plocZ nv baseSt with
+          | none => rw [hbp] at hbt; rega_absurd hbt
+          | some initSt =>
+            rw [hbp] at hbt; dsimp only at hbt
+            cases heqb : b₂ (Tup.levels ts nv) with
+            | jump j'' args' =>
+              rw [heqb] at hbt; dsimp only at hbt
+              cases hpre : stepPre T.toIsa hints ip initSt with
+              | none => rw [hpre] at hbt; rega_absurd hbt
+              | some p1 =>
+                rcases p1 with ⟨mc, st1⟩
+                rw [hpre] at hbt
+                cases mc with
+                | cons _ _ => rega_absurd hbt
+                | nil =>
+                  cases hen' : hints.entry.find? j'' with
+                  | none => rw [hen'] at hbt; rega_absurd hbt
+                  | some en' =>
+                    rw [hen'] at hbt; dsimp only at hbt
+                    cases hjt : jumpTargets T.toIsa args' en'.ploc with
+                    | none => rw [hjt] at hbt; rega_absurd hbt
+                    | some argTgts =>
+                      rw [hjt] at hbt; dsimp only at hbt
+                      rega_peelIf _ at hbt
+                      cases hsh : shuffle T.toIsa hints.nslots hints.saved st1
+                          (en'.live ++ argTgts) with
+                      | none => rw [hsh] at hbt; rega_absurd hbt
+                      | some p2 =>
+                        rcases p2 with ⟨sc, st2⟩
+                        rw [hsh] at hbt
+                        cases sc with
+                        | cons _ _ => rega_absurd hbt
+                        | nil =>
+                          dsimp only at hbt
+                          rega_peelIf hez at hbt
+                          simp only [Option.some.injEq] at hbt; subst hbt
+                          have hwf := hb0 xs₁ (Tup.levels ts nv)
+                          rw [heqb] at hwf
+                          obtain ⟨J₁, args₁, he1, hj1, hargs1⟩ := wf_jump_right hwf
+                          rw [he1] at hwpb
+                          obtain ⟨⟨kj', hlabj'⟩, G'', hG'', rfl⟩ := hD' _ J₁ j'' hj1
+                          have hlabF : (T.mach.prog host)[kj']? =
+                              some (T.frame.label (lname fn (tgtLab fwd lid))) := by
+                            have h1 : tgtLab fwd lid = fwdTgt := by
+                              simp [tgtLab, Trie.getD, hfw]
+                            rw [h1, ← htgtEq]; exact hlabj'
+                          refine ⟨kj', en, hlabF, hen,
+                            fun s σ hlive hparams hliveZ hparamsZ hI => ?_⟩
+                          have hσ : σ.length = hints.nslots := hI.1
+                          have hlt : ∀ p ∈ en.live, symArgScopeOk nv p.1 = true := by
+                            simpa [entryScopeOk, List.all_eq_true] using hsc
+                          have hA0 := buildEntryBaseZ_ok hbe hlive hliveZ hlt hσ
+                            (hAg.base hle s σ)
+                          have hA1 := bindBlockParamsZ_ok hbp hparams hparamsZ hσ hA0
+                          refine stepPre_ok hy.spE hpre List.nil_prefix hA1 hI
+                            fun s1 σ1 hA2 hI2 => ?_
+                          refine shuffle_ok hy.spE hsh List.nil_prefix hA2 hI2
+                            fun s2 σ2 hok hA3 hI3 => ?_
+                          simp only [List.length_nil, Nat.add_zero] at *
+                          obtain ⟨hlZ, hpZ⟩ := entryZOk_ok hA3 hargs1 hjt hez
+                          exact enter_labJ hy (fun p hp => List.mem_append_right _ (hG'' p hp))
+                            hargs1 hen' hjt hok hlZ hpZ hI3 hlabj' hwpb
+            | _ => rw [heqb] at hbt; rega_absurd hbt
     | none =>
       rw [hfw] at hpb; dsimp only at hpb
-      cases hen : hints.entry.find? lid with
-      | none => simp [hen] at hpb
-      | some en =>
-        simp only [hen] at hpb
-        by_cases hsc : entryScopeOk nv en = true
-        · simp only [hsc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hpb
-          cases hbe : buildEntryBaseZ T.toIsa hints.nslots stg.vecWidths en.live en.liveZ
-              { regs := [], slots := .empty, defs := stg.defs, vecWidths := stg.vecWidths } with
-          | none => simp [hbe] at hpb
-          | some baseSt =>
-            simp only [hbe] at hpb
-            cases hbp : bindBlockParamsZ T.toIsa hints.nslots ts en.ploc en.plocZ nv baseSt with
-            | none => simp [hbp] at hpb
-            | some initSt =>
-              simp only [hbp] at hpb
-              split at hpb
-              · simp at hpb
-              · rename_i cbb nv1 nl1 ip1 hlb
-                obtain ⟨cr, hpr, rfl⟩ := prepend_ok hpb
-                have hhead := (List.IsInfixAt.append hcode).1
-                have hlab := (List.IsInfixAt.cons hhead).1
-                have hcbb := (List.IsInfixAt.cons hhead).2
-                have hrest := (List.IsInfixAt.append hcode).2
-                have hle' := lowerExpr_nv_le hlb
-                have hnv1 : nv ≤ nv1 := by omega
-                have hnl1 : nl ≤ nl1 := hle'.2
-                simp only [ClosedRoInd, makeLabJs]
-                refine ⟨?_, ?_⟩
-                · intro xs₁ m' hwpb
-                  refine ⟨kb, en, by simpa [tgtLab, Trie.getD, hfw] using hlab, hen,
-                    fun s σ hlive hparams hliveZ hparamsZ hI => ?_⟩
-                  refine T.frameSpec.label_spec hlab ?_
-                  have hσ : σ.length = hints.nslots := hI.1
-                  have hlt : ∀ p ∈ en.live, symArgScopeOk nv p.1 = true := by
-                    simpa [entryScopeOk, List.all_eq_true] using hsc
-                  have hA0 := buildEntryBaseZ_ok hbe hlive hliveZ hlt hσ (hAg.base hle s σ)
-                  have hA1 := bindBlockParamsZ_ok hbp hparams hparamsZ hσ hA0
-                  have hmd : initSt.memDefs = .empty :=
-                    (bindBlockParamsZ_memDefs hbp).trans (buildEntryBaseZ_memDefs hbe)
-                  have hlabsR := lowerBlocks_labelPos (prog := T.mach.prog host) bs₂ (lid + 1)
-                    nv1 nl1 ip1 stg.defs stg.vecWidths ft fwd fwdTgts spCur cr nv' nl' ip'
-                    (kb + (T.frame.label (lname fn lid) :: cbb).length) hpr hrest
-                  refine ihb .here xs₁ (Tup.levels ts nv) (nv + ts.length) nl ip initSt _ fwd
-                    fwdTgts spCur Rest Q_cur X_cur
-                    cbb nv1 nl1 ip1 (kb + 1) s σ m' hlb hcbb ?_ hFb hSc hRec
-                    (hD'.weaken fun _ hp => List.mem_append_right _ hp)
-                    hA1 (hmd ▸ MemDefsOk.empty _ _ _) hI hwpb
-                  intro j hj
-                  have h1 := hlabsR.2 (fun j' hj' => by
-                    have heq1 : kb + (T.frame.label (lname fn lid) :: cbb).length + cr.length =
-                        kb + (T.frame.label (lname fn lid) :: cbb ++ cr).length := by
-                      simp only [List.length_cons, List.length_append]; omega
-                    rw [heq1]; exact hft j' hj') j hj
-                  have heq2 : kb + 1 + cbb.length =
-                      kb + (T.frame.label (lname fn lid) :: cbb).length := by
-                    simp only [List.length_cons]; omega
-                  rwa [heq2]
-                · exact lowerBlocks_closed hy hRec hD' hAg hbs' (fun i => ihb (.there i)) (lid + 1)
-                    nv1 nl1 ip1 ft cr nv' nl' ip'
-                    (kb + (T.frame.label (lname fn lid) :: cbb).length)
-                    (Nat.le_trans hle hnv1) (hFb.mono hnl1) (hSc.mono hnl1) hpr hrest (by
-                      have e : kb + (T.frame.label (lname fn lid) :: cbb).length + cr.length =
-                          kb + (T.frame.label (lname fn lid) :: cbb ++ cr).length := by
-                        simp only [List.length_append, List.length_cons]; omega
-                      rw [e]; exact hft)
-        · simp [hsc] at hpb
+      rega_peelO hen : hints.entry.find? lid => en at hpb
+      rega_peelErr hsc at hpb
+      rega_peelO hbe : buildEntryBaseZ T.toIsa hints.nslots stg.vecWidths en.live en.liveZ
+        { regs := [], slots := .empty, defs := stg.defs, vecWidths := stg.vecWidths } =>
+        baseSt at hpb
+      rega_peelO hbp : bindBlockParamsZ T.toIsa hints.nslots ts en.ploc en.plocZ nv baseSt =>
+        initSt at hpb
+      rega_peelOk4 hlb : lowerExpr T.toIsa hints E fn (b₂ (Tup.levels ts nv)) (nv + ts.length) nl
+        ip initSt (firstNonFwd fwd bs₂ (lid + 1) ft) fwd fwdTgts tables usesYmm spCur =>
+        cbb nv1 nl1 ip1 at hpb
+      obtain ⟨cr, hpr, rfl⟩ := prepend_ok hpb
+      have hhead := (List.IsInfixAt.append hcode).1
+      have hlab := (List.IsInfixAt.cons hhead).1
+      have hcbb := (List.IsInfixAt.cons hhead).2
+      have hrest := (List.IsInfixAt.append hcode).2
+      have hle' := lowerExpr_nv_le hlb
+      have hnv1 : nv ≤ nv1 := by omega
+      have hnl1 : nl ≤ nl1 := hle'.2
+      dsimp only [ClosedRoInd, makeLabJs]
+      refine ⟨?_, ?_⟩
+      · intro xs₁ m' hwpb
+        refine ⟨kb, en, by simpa [tgtLab, Trie.getD, hfw] using hlab, hen,
+          fun s σ hlive hparams hliveZ hparamsZ hI => ?_⟩
+        refine T.frameSpec.label_spec hlab ?_
+        have hσ : σ.length = hints.nslots := hI.1
+        have hlt : ∀ p ∈ en.live, symArgScopeOk nv p.1 = true := by
+          simpa [entryScopeOk, List.all_eq_true] using hsc
+        have hA0 := buildEntryBaseZ_ok hbe hlive hliveZ hlt hσ (hAg.base hle s σ)
+        have hA1 := bindBlockParamsZ_ok hbp hparams hparamsZ hσ hA0
+        have hmd : initSt.memDefs = .empty :=
+          (bindBlockParamsZ_memDefs hbp).trans (buildEntryBaseZ_memDefs hbe)
+        have hlabsR := lowerBlocks_labelPos (prog := T.mach.prog host) bs₂ (lid + 1)
+          nv1 nl1 ip1 stg.defs stg.vecWidths ft fwd fwdTgts spCur cr nv' nl' ip'
+          (kb + (T.frame.label (lname fn lid) :: cbb).length) hpr hrest
+        refine ihb .here xs₁ (Tup.levels ts nv) (nv + ts.length) nl ip initSt _ fwd
+          fwdTgts spCur Rest Q_cur X_cur
+          cbb nv1 nl1 ip1 (kb + 1) s σ m' hlb hcbb ?_ hFb hSc hRec
+          (hD'.weaken fun _ hp => List.mem_append_right _ hp)
+          hA1 (hmd ▸ MemDefsOk.empty _ _ _) hI hwpb
+        intro j hj
+        have h1 := hlabsR.2 (fun j' hj' => by
+          have heq1 : kb + (T.frame.label (lname fn lid) :: cbb).length + cr.length =
+              kb + (T.frame.label (lname fn lid) :: cbb ++ cr).length := by
+            simp only [List.length_cons, List.length_append]; omega
+          rw [heq1]; exact hft j' hj') j hj
+        have heq2 : kb + 1 + cbb.length =
+            kb + (T.frame.label (lname fn lid) :: cbb).length := by
+          simp only [List.length_cons]; omega
+        rwa [heq2]
+      · exact lowerBlocks_closed hy hRec hD' hAg hbs' (fun i => ihb (.there i)) (lid + 1)
+          nv1 nl1 ip1 ft cr nv' nl' ip'
+          (kb + (T.frame.label (lname fn lid) :: cbb).length)
+          (Nat.le_trans hle hnv1) (hFb.mono hnl1) (hSc.mono hnl1) hpr hrest (by
+            have e : kb + (T.frame.label (lname fn lid) :: cbb).length + cr.length =
+                kb + (T.frame.label (lname fn lid) :: cbb ++ cr).length := by
+              simp only [List.length_append, List.length_cons]; omega
+            rw [e]; exact hft)
 
 
-theorem run_congr {a b : Nat} {s : T.mach.MData} {p : T.mach.State → Prop} (h : a = b)
+public theorem run_congr {a b : Nat} {s : T.mach.MData} {p : T.mach.State → Prop} (h : a = b)
     (hr : T.mach.Run host a s p) : T.mach.Run host b s p := h ▸ hr
 
-theorem jnzMode_spec {I : Isa} {h : I.Hints} {ipT ipE : Nat} {st : SymState I} {canInv : Bool}
-    {t e : Expr VNat LNat rs} {ft : Option Nat} {fwd : Trie Nat} {inv : Bool} {j : Nat}
+private theorem jnzMode_spec {I : Isa} {h : I.Hints} {ipT ipE : Nat} {st : SymState I}
+    {canInv : Bool} {t e : Expr VNat LNat rs} {ft : Option Nat} {fwd : Trie Nat}
+    {inv : Bool} {j : Nat}
     (hm : jnzMode I h ipT ipE st canInv t e ft fwd = (inv, some j)) :
     (inv = false → zeroMoveJump? I h ipT st t = some j) ∧
     (inv = true → zeroMoveJump? I h ipE st e = some j) := by
-  unfold jnzMode at hm
-  split at hm <;> (try split at hm) <;> simp_all
+  delta jnzMode at hm
+  cases ht : zeroMoveJump? I h ipT st t <;> rw [ht] at hm <;>
+    cases hc : canInv <;> simp only [hc, Bool.false_eq_true, ↓reduceIte] at hm
+  · rega_absurd hm
+  · cases he : zeroMoveJump? I h ipE st e <;> rw [he] at hm <;> simp_all
+  · simp_all
+  · cases he : zeroMoveJump? I h ipE st e <;> rw [he] at hm
+    · simp_all
+    · dsimp only at hm
+      cases hft : (ft == some (tgtLab fwd _)) <;>
+        rw [hft] at hm <;> simp_all
 
 /-- A zero-move threaded jump (`jnz` taken branch straight to a join point). -/
-theorem thread_ok {RfMem : Mem 64 → Prop} {Q_cur : Post rs} {X_cur : XPost}
+public theorem thread_ok {RfMem : Mem 64 → Prop} {Q_cur : Post rs} {X_cur : XPost}
     (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
     {D : Ctx Cont LNat}
     {fwd : Trie Nat} {tb₁ : Expr Val Cont rs} {tb₂ : Expr VNat LNat rs} (hwf : Wf G D tb₁ tb₂)
@@ -875,69 +821,60 @@ theorem thread_ok {RfMem : Mem 64 → Prop} {Q_cur : Post rs} {X_cur : XPost}
         T.mach.Run host kj s (FnPost T host s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X)) := by
   cases hwf with
   | @jump _ _ ts j₁ j₂ args₁ args₂ hj hargs =>
-    simp only [zeroMoveJump?] at hz
-    split at hz
-    · simp at hz
-    · cases hen : hints.entry.find? j₂ with
-      | none => simp [hen] at hz
-      | some en =>
-        cases hjt : jumpTargets T.toIsa args₂ en.ploc with
-        | none => simp [hen, hjt] at hz
-        | some argTgts =>
-          simp only [hen, hjt, Option.bind_some] at hz
-          split at hz
-          · rename_i hall
-            simp only [Bool.and_eq_true] at hall
-            simp only [Option.some.injEq] at hz; subst hz
-            obtain ⟨⟨kℓ, hlab⟩, G', hGs, rfl⟩ := hD ts j₁ j₂ hj
-            refine ⟨kℓ, hlab, fun hwp nv s σ hA hI => ?_⟩
-            simp only [wpRoInd] at hwp
-            have hJ := hwp
-            obtain ⟨hlZ, hpZ⟩ := entryZOk_ok hA hargs hjt hall.2
-            refine enter_labJ hy hGs hargs hen hjt (fun p hp => ?_) hlZ hpZ hI hlab hJ
-            have := List.all_eq_true.mp hall.1 p hp
-            simp only [Bool.and_eq_true] at this
-            exact holdsLoc_ok hA this.2
-          · simp at hz
-  | _ => simp [zeroMoveJump?] at hz
+    dsimp only [zeroMoveJump?] at hz
+    rega_peelIf _ at hz
+    obtain ⟨en, hen, hz⟩ := Option.bind_eq_some_iff.mp hz
+    obtain ⟨argTgts, hjt, hz⟩ := Option.bind_eq_some_iff.mp hz
+    rega_peelIf hall at hz
+    simp only [Bool.and_eq_true] at hall
+    simp only [Option.some.injEq] at hz; subst hz
+    obtain ⟨⟨kℓ, hlab⟩, G', hGs, rfl⟩ := hD ts j₁ j₂ hj
+    refine ⟨kℓ, hlab, fun hwp nv s σ hA hI => ?_⟩
+    simp only [wpRoInd] at hwp
+    obtain ⟨hlZ, hpZ⟩ := entryZOk_ok hA hargs hjt hall.2
+    refine enter_labJ hy hGs hargs hen hjt (fun p hp => ?_) hlZ hpZ hI hlab hwp
+    have := List.all_eq_true.mp hall.1 p hp
+    simp only [Bool.and_eq_true] at this
+    exact holdsLoc_ok hA this.2
+  | _ => rega_absurd hz
 
-theorem keep_of_frame_scratch {s s' : T.mach.MData} {v : List T.VReg} {f : FlagMask}
+public theorem keep_of_frame_scratch {s s' : T.mach.MData} {v : List T.VReg} {f : FlagMask}
     (hfr : T.mach.Frame T.gpr.condReads s s' T.frame.scratch v f) :
     ∀ r, isMoveGpr T.toIsa hints.saved r = false → T.mach.getGpr s' r = T.mach.getGpr s r :=
   fun r hr => hfr.1 r fun hm => by simp [isMoveGpr, hm] at hr
 
-
-theorem FT_congr {a b : Nat} {ft : Option Nat} (h : a = b) (hf : FT T host fn ft a) :
+public theorem FT_congr {a b : Nat} {ft : Option Nat} (h : a = b) (hf : FT T host fn ft a) :
     FT T host fn ft b :=
   h ▸ hf
 
-theorem FT_none (k : Nat) : FT T host fn none k := fun _ h => nomatch h
+public theorem FT_none (k : Nat) : FT T host fn none k := fun _ h => nomatch h
 
-theorem Agree.mono_nv {G : VCtx} {nv nv' : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
+public theorem Agree.mono_nv {G : VCtx} {nv nv' : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) (hle : nv ≤ nv') : Agree T G nv' st s σ :=
   hA.extend hle (fun _ hp => .inl hp) (fun _ hp => Nat.lt_of_lt_of_le (hA.ctx_lt _ hp) hle)
     (fun _ hp => hp) hA.ctx_uniq (vw' := st.vecWidths) (fun _ _ => rfl)
     (fun x _ h hx => absurd (hA.vw_lt x _ h) (Nat.not_lt.mpr hx))
     (fun p hp hx => absurd (hA.ctx_lt p hp) (Nat.not_lt.mpr hx))
 
-theorem finishJnzBranch_some {I : Isa} {fn : Sym} {nl j : Nat} {b : Expr VNat LNat rs}
+public theorem finishJnzBranch_some {I : Isa} {fn : Sym} {nl j : Nat} {b : Expr VNat LNat rs}
     {br cft ctk cf : List I.Directive} {nv2 nl2 ip2 nv' nl' ip' : Nat}
     (h : finishJnzBranch I fn nl (some j) b br cft ctk nv2 nl2 ip2 = .ok (cf, nv', nl', ip')) :
     cf = br ++ cft ∧ nv' = nv2 ∧ nl' = nl2 ∧ ip' = ip2 := by
-  simp only [finishJnzBranch] at h
-  split at h
-  · split at h
-    · simp only [Except.ok.injEq, Prod.mk.injEq] at h
-      exact ⟨h.1.symm, h.2.1.symm, h.2.2.1.symm, h.2.2.2.symm⟩
-    · cases h
-  · cases h
+  cases b with
+  | jump j' _ =>
+    dsimp only [finishJnzBranch] at h
+    refine ite_else_err_ok_true h fun _ h => ?_
+    simp only [Except.ok.injEq, Prod.mk.injEq] at h
+    exact ⟨h.1.symm, h.2.1.symm, h.2.2.1.symm, h.2.2.2.symm⟩
+  | _ => rega_absurd h
 
-theorem finishJnzBranch_none {I : Isa} {fn : Sym} {nl : Nat} {b : Expr VNat LNat rs}
+public theorem finishJnzBranch_none {I : Isa} {fn : Sym} {nl : Nat} {b : Expr VNat LNat rs}
     {br cft ctk cf : List I.Directive} {nv2 nl2 ip2 nv' nl' ip' : Nat}
     (h : finishJnzBranch I fn nl none b br cft ctk nv2 nl2 ip2 = .ok (cf, nv', nl', ip')) :
     cf = br ++ (cft ++ ([I.frame.label (lname fn nl)] ++ ctk)) ∧
       nv' = nv2 ∧ nl' = nl2 ∧ ip' = ip2 := by
-  simp only [finishJnzBranch, Except.ok.injEq, Prod.mk.injEq] at h
+  dsimp only [finishJnzBranch] at h
+  simp only [Except.ok.injEq, Prod.mk.injEq] at h
   exact ⟨by rw [← h.1]; simp [List.append_assoc], h.2.1.symm, h.2.2.1.symm, h.2.2.2.symm⟩
 
 private theorem threadFusedArm_spec {I : Isa} {h : I.Hints} {fn : Sym} {ipA : Nat}
@@ -952,18 +889,15 @@ private theorem threadFusedArm_spec {I : Isa} {h : I.Hints} {fn : Sym} {ipA : Na
           flags := killFlags I cl st1.flags
           scrConsts := []
           scrAddr := none } := by
-  unfold threadFusedArm at ht
-  split at ht
-  · simp only [Option.bind_eq_some_iff] at ht
-    obtain ⟨⟨br', cl'⟩, hem, hif⟩ := ht
-    split at hif
-    · rename_i hzm
-      simp only [Option.some.injEq, Prod.mk.injEq] at hif
-      obtain ⟨rfl, rfl, rfl⟩ := hif
-      rw [beq_iff_eq] at hzm
-      exact ⟨hzm, rfl, cl', hem, rfl⟩
-    · simp at hif
-  · simp at ht
+  cases arm with
+  | jump j' _ =>
+    dsimp only [threadFusedArm] at ht
+    obtain ⟨⟨br', cl'⟩, hem, hif⟩ := Option.bind_eq_some_iff.mp ht
+    dsimp only at hif; rega_peelIf hzm at hif
+    simp only [Option.some.injEq, Prod.mk.injEq] at hif
+    obtain ⟨rfl, rfl, rfl⟩ := hif
+    exact ⟨beq_iff_eq.mp hzm, rfl, cl', hem, rfl⟩
+  | _ => rega_absurd ht
 
 private theorem fuseJnzChoice_spec {I : Isa} {h : I.Hints} {fn : Sym} {nl ipT ipE : Nat}
     {st1 : SymState I} {t e : Expr VNat LNat rs} {ft : Option Nat}
@@ -982,7 +916,7 @@ private theorem fuseJnzChoice_spec {I : Isa} {h : I.Hints} {fn : Sym} {nl ipT ip
     (∀ j, tgt = some j →
       (inv = false → zeroMoveJump? I h ipT stBr t = some j) ∧
       (inv = true → zeroMoveJump? I h ipE stBr e = some j)) := by
-  unfold fuseJnzChoice at hf
+  delta fuseJnzChoice at hf
   obtain ⟨⟨brNl, clNl⟩, heNl, hm⟩ := Option.map_eq_some_iff.mp hf
   cases hfwd : threadFusedArm I h fn ipT st1 (emit false) t fwd with
   | none =>
@@ -1009,17 +943,18 @@ private theorem fuseJnzChoice_spec {I : Isa} {h : I.Hints} {fn : Sym} {nl ipT ip
         cases hj; exact ⟨fun _ => hs.1, (fun h => nomatch h)⟩⟩
     | some pE =>
       obtain ⟨je, brI, stI⟩ := pE
-      rw [hfwd, hinv] at hm
-      dsimp only at hm; split at hm <;> simp only [Prod.mk.injEq] at hm <;>
+      rw [hfwd, hinv] at hm; dsimp only at hm
+      cases hft : (ft == some (tgtLab fwd jt)) <;>
+        simp only [hft, Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq] at hm <;>
         obtain ⟨rfl, rfl, rfl, rfl⟩ := hm
-      · have hs := threadFusedArm_spec hinv
-        exact ⟨hs.2.1, hs.2.2, fun j hj => by
-          cases hj; exact ⟨(fun h => nomatch h), fun _ => hs.1⟩⟩
       · have hs := threadFusedArm_spec hfwd
         exact ⟨hs.2.1, hs.2.2, fun j hj => by
           cases hj; exact ⟨fun _ => hs.1, (fun h => nomatch h)⟩⟩
+      · have hs := threadFusedArm_spec hinv
+        exact ⟨hs.2.1, hs.2.2, fun j hj => by
+          cases hj; exact ⟨(fun h => nomatch h), fun _ => hs.1⟩⟩
 
-theorem jnzSetup_thread {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 : SymState I}
+public theorem jnzSetup_thread {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 : SymState I}
     {t e : Expr VNat LNat rs} {ft : Option Nat} {cond : JnzCond I} {fwd : Trie Nat}
     {inv : Bool} {j : Nat} {br : List I.Directive} {stBr : SymState I}
     (hs : jnzSetup I h fn nl ipT ipE st1 t e ft cond fwd = some (inv, some j, br, stBr)) :
@@ -1027,11 +962,12 @@ theorem jnzSetup_thread {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 : SymSta
     (inv = true → zeroMoveJump? I h ipE stBr e = some j) := by
   cases cond with
   | flag cc =>
-    simp only [jnzSetup, Option.some.injEq, Prod.mk.injEq] at hs
+    delta jnzSetup at hs; dsimp only at hs
+    simp only [Option.some.injEq, Prod.mk.injEq] at hs
     obtain ⟨h1, h2, -, rfl⟩ := hs
     exact jnzMode_spec (Prod.ext h1 h2)
   | gpr r =>
-    dsimp only [jnzSetup] at hs
+    delta jnzSetup at hs; dsimp only at hs
     cases hfn : I.gpr.jnzGprInv? with
     | some jnzFn =>
       rw [hfn] at hs; exact (fuseJnzChoice_spec hs).2.2 j rfl
@@ -1045,87 +981,80 @@ theorem jnzSetup_thread {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 : SymSta
       | jump j' args =>
         rw [harm] at h2; dsimp only [gprThread?] at h2
         have hj : j' = j := by
-          simp only [zeroMoveJump?] at h2
-          split at h2
-          · simp at h2
-          · cases hen : h.entry.find? j' with
-            | none => simp [hen] at h2
-            | some en =>
-              cases hjt : jumpTargets I args en.ploc with
-              | none => simp [hen, hjt] at h2
-              | some at' =>
-                simp only [hen, hjt, Option.bind_some] at h2
-                split at h2 <;> simp_all
+          dsimp only [zeroMoveJump?] at h2
+          rega_peelIf _ at h2
+          obtain ⟨en, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+          obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+          rega_peelIf _ at h2
+          exact Option.some.inj h2
         subst hj
-        rw [harm] at htgEq
-        rw [htgEq]
-        exact h2
-      | _ => rw [harm] at h2; simp [gprThread?] at h2
+        rw [harm] at htgEq; rw [htgEq]; exact h2
+      | _ => rw [harm] at h2; rega_absurd h2
   | slot idx =>
-    simp only [jnzSetup, Option.bind_eq_some_iff] at hs
-    obtain ⟨⟨_, _⟩, -, hc⟩ := hs
-    split at hc
-    · simp only [Option.some.injEq, Prod.mk.injEq] at hc
-      obtain ⟨h1, h2, -, rfl⟩ := hc
-      exact jnzMode_spec (Prod.ext h1 h2)
-    · simp at hc
+    delta jnzSetup at hs; dsimp only at hs
+    obtain ⟨⟨_, _⟩, -, hc⟩ := Option.bind_eq_some_iff.mp hs
+    dsimp only at hc; rega_peelIf _ at hc
+    simp only [Option.some.injEq, Prod.mk.injEq] at hc
+    obtain ⟨h1, h2, -, rfl⟩ := hc
+    exact jnzMode_spec (Prod.ext h1 h2)
   | cmpZero co w r =>
-    simp only [jnzSetup] at hs
+    delta jnzSetup at hs; dsimp only at hs
     exact (fuseJnzChoice_spec hs).2.2 j rfl
   | cmpZeroMem co w x aa cc | cmpZeroMemZext co w x _ _ _ _ cc =>
-    simp only [jnzSetup, Option.orElse_eq_orElse, Option.orElse_eq_or] at hs
-    rcases Option.or_eq_some_iff.mp hs with hs | ⟨-, hs⟩
+    delta jnzSetup at hs; dsimp only at hs
+    rcases orElse_eq_some hs with hs | hs
     · exact (fuseJnzChoice_spec hs).2.2 j rfl
     obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.mp hs
     simp only [finishCmpJnz, Prod.mk.injEq] at he
     obtain ⟨h1, h2, -, rfl⟩ := he
     exact jnzMode_spec (Prod.ext h1 h2)
   | cmpZeroFlag co w x r cc =>
-    simp only [jnzSetup] at hs
+    delta jnzSetup at hs; dsimp only at hs
     obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.mp hs
     simp only [finishCmpJnz, Prod.mk.injEq] at he
     obtain ⟨h1, h2, -, rfl⟩ := he
     exact jnzMode_spec (Prod.ext h1 h2)
   | testImm neg w r mask =>
-    simp only [jnzSetup] at hs
+    delta jnzSetup at hs; dsimp only at hs
     exact (fuseJnzChoice_spec hs).2.2 j rfl
 
-theorem jnzSetup_memDefs {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 : SymState I}
+public theorem jnzSetup_memDefs {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 : SymState I}
     {t e : Expr VNat LNat rs} {ft : Option Nat} {cond : JnzCond I} {fwd : Trie Nat}
     {inv : Bool} {tgt : Option Nat} {br : List I.Directive} {stBr : SymState I}
     (hs : jnzSetup I h fn nl ipT ipE st1 t e ft cond fwd = some (inv, tgt, br, stBr)) :
     stBr.memDefs = st1.memDefs := by
   cases cond with
-  | flag _ => simp only [jnzSetup, Option.some.injEq, Prod.mk.injEq] at hs; rw [← hs.2.2.2]
+  | flag _ =>
+    delta jnzSetup at hs; dsimp only at hs; simp only [Option.some.injEq, Prod.mk.injEq] at hs
+    rw [← hs.2.2.2]
   | gpr _ =>
-    dsimp only [jnzSetup] at hs
+    delta jnzSetup at hs; dsimp only at hs
     cases hfn : I.gpr.jnzGprInv? with
     | some jnzFn => rw [hfn] at hs; exact (fuseJnzChoice_spec hs).1
     | none =>
       rw [hfn] at hs; simp only [Option.some.injEq, Prod.mk.injEq] at hs; rw [← hs.2.2.2]
   | slot _ =>
-    simp only [jnzSetup, Option.bind_eq_some_iff] at hs
-    obtain ⟨⟨_, _⟩, -, hc⟩ := hs
-    split at hc
-    · simp only [Option.some.injEq, Prod.mk.injEq] at hc
-      rw [← hc.2.2.2]
-    · simp at hc
-  | cmpZero _ _ _ | testImm _ _ _ _ => simp only [jnzSetup] at hs; exact (fuseJnzChoice_spec hs).1
+    delta jnzSetup at hs; dsimp only at hs
+    obtain ⟨⟨_, _⟩, -, hc⟩ := Option.bind_eq_some_iff.mp hs
+    dsimp only at hc; rega_peelIf _ at hc
+    simp only [Option.some.injEq, Prod.mk.injEq] at hc
+    rw [← hc.2.2.2]
+  | cmpZero _ _ _ | testImm _ _ _ _ => dsimp only [jnzSetup] at hs; exact (fuseJnzChoice_spec hs).1
   | cmpZeroMem _ _ _ _ _ | cmpZeroMemZext _ _ _ _ _ _ _ _ =>
-    simp only [jnzSetup, Option.orElse_eq_orElse, Option.orElse_eq_or] at hs
-    rcases Option.or_eq_some_iff.mp hs with hs | ⟨-, hs⟩
+    delta jnzSetup at hs; dsimp only at hs
+    rcases orElse_eq_some hs with hs | hs
     · exact (fuseJnzChoice_spec hs).1
     obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.mp hs
     simp only [finishCmpJnz, Prod.mk.injEq] at he
     rw [← he.2.2.2]
   | cmpZeroFlag _ _ _ _ _ =>
-    simp only [jnzSetup] at hs
+    delta jnzSetup at hs; dsimp only at hs
     obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.mp hs
     simp only [finishCmpJnz, Prod.mk.injEq] at he
     rw [← he.2.2.2]
 
 /-- Branch on the `jnz` condition (`jcc`, `jnzGpr`, `jnzMem`, `cmpZeroJcc`, or `testJcc`). -/
-theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
+public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
     {nv nl ipT ipE : Nat} {st1 stBr : SymState T.toIsa} {s1 : T.mach.MData}
     {σ1 : List (BitVec 64)} {m : Mem 64} {cv : Bool} {cx : Nat}
     (hmem : (⟨.bool, cv, cx⟩ : (t : Ty) × Val t × VNat t) ∈ G)
@@ -1147,7 +1076,8 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound table
   cases cond with
   | flag cc =>
     simp only at hc
-    simp only [jnzSetup, Option.some.injEq, Prod.mk.injEq] at hs
+    delta jnzSetup at hs; dsimp only at hs
+    simp only [Option.some.injEq, Prod.mk.injEq] at hs
     obtain ⟨rfl, rfl, rfl, rfl⟩ := hs
     refine T.gprSpec.jcc_spec hbr hla fun s' hfr hm => ?_
     have := kont s' (hA1.kill hfr) (hI1.keep hm (keep_of_frame_scratch hfr))
@@ -1167,11 +1097,18 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound table
           scrConsts := []
           scrAddr := none } true t e ft fwd).1
         then !cv else cv) := by
-      split <;> simp_all [T.gprSpec.negCond_eval]
+      cases (jnzMode T.toIsa hints ipT ipE
+        { st1 with
+          regs := killRegs T.toIsa T.frame.scratch [] FlagMask.none st1.regs
+          zeroExt32 := killZeroExt T.frame.scratch st1.zeroExt32
+          flags := killFlags T.toIsa FlagMask.none st1.flags
+          scrConsts := []
+          scrAddr := none } true t e ft fwd).1 <;>
+        simp_all [T.gprSpec.negCond_eval]
     rw [hev]; exact this
   | gpr r =>
     simp only at hc
-    dsimp only [jnzSetup] at hs
+    delta jnzSetup at hs; dsimp only at hs
     cases hfn : T.gpr.jnzGprInv? with
     | some jnzFn =>
       rw [hfn] at hs
@@ -1192,24 +1129,22 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound table
       simpa using this
   | slot idx =>
     simp only at hc
-    simp only [jnzSetup, Option.bind_eq_some_iff] at hs
-    obtain ⟨⟨br', cl'⟩, hjbr, hcl⟩ := hs
-    split at hcl
-    · rename_i hclAll
-      simp only [Option.some.injEq, Prod.mk.injEq] at hcl
-      obtain ⟨rfl, rfl, rfl, rfl⟩ := hcl
-      obtain rfl : cl' = FlagMask.all := beq_iff_eq.mp hclAll
-      obtain ⟨w64, hσ, hgpr⟩ := hc.2
-      obtain ⟨v8, hlv, hv8⟩ := spAddr_load_bool hc.1 hI1 hσ hgpr
-      have hsp : ∀ r ∈ (spAddr T.toIsa idx).regs, r ∉ T.frame.scratch := fun r hr => by
-        simp only [spAddr, AddrArg.regs, List.mem_singleton] at hr; subst hr
-        exact T.frameSpec.sp_disj.1
-      refine T.gprSpec.jnzMem_spec hjbr hbr hla hsp hlv hv8 fun s' hfr hm => ?_
-      exact kont s' (hA1.kill hfr) (hI1.keep hm (keep_of_frame_scratch hfr))
-    · cases hcl
+    delta jnzSetup at hs; dsimp only at hs
+    obtain ⟨⟨br', cl'⟩, hjbr, hcl⟩ := Option.bind_eq_some_iff.mp hs
+    dsimp only at hcl; rega_peelIf hclAll at hcl
+    simp only [Option.some.injEq, Prod.mk.injEq] at hcl
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := hcl
+    obtain rfl : cl' = FlagMask.all := beq_iff_eq.mp hclAll
+    obtain ⟨w64, hσ, hgpr⟩ := hc.2
+    obtain ⟨v8, hlv, hv8⟩ := spAddr_load_bool hc.1 hI1 hσ hgpr
+    have hsp : ∀ r ∈ (spAddr T.toIsa idx).regs, r ∉ T.frame.scratch := fun r hr => by
+      simp only [spAddr, AddrArg.regs, List.mem_singleton] at hr; subst hr
+      exact T.frameSpec.sp_disj.1
+    refine T.gprSpec.jnzMem_spec hjbr hbr hla hsp hlv hv8 fun s' hfr hm => ?_
+    exact kont s' (hA1.kill hfr) (hI1.keep hm (keep_of_frame_scratch hfr))
   | cmpZero co w r =>
     obtain ⟨hns, va, hgp, hcv⟩ := hc
-    simp only [jnzSetup] at hs
+    delta jnzSetup at hs; dsimp only at hs
     obtain ⟨-, ⟨cl, hem, rfl⟩, -⟩ := fuseJnzChoice_spec hs
     refine T.gprSpec.cmpZeroJcc_spec hem hbr hla hns hgp fun s' hfr hm => ?_
     have := kont s' (hA1.kill hfr) (hI1.keep hm (keep_of_frame_scratch hfr))
@@ -1218,7 +1153,8 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound table
     · rw [CmpOp.neg_evalBits, ← hcv]; exact this
   | cmpZeroMem co w x aa cc =>
     obtain ⟨hw64, hxlt, hreg, va, hlm, hcv, hmx, hvar, hcc, -, -, -⟩ := hc
-    simp only [jnzSetup, Option.orElse_eq_orElse, Option.orElse_eq_or] at hs
+    delta jnzSetup at hs; dsimp only at hs
+    simp only [Option.orElse_eq_orElse, Option.orElse_eq_or] at hs
     rcases Option.or_eq_some_iff.mp hs with hs | ⟨-, hs⟩
     · obtain ⟨-, ⟨cl, hem, rfl⟩, -⟩ := fuseJnzChoice_spec hs
       obtain ⟨f, hf, hem⟩ := Option.bind_eq_some_iff.mp hem
@@ -1298,7 +1234,8 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound table
       cases inv <;> simp_all [T.gprSpec.negCond_eval]
   | cmpZeroMemZext co w x rb ri sc disp cc =>
     obtain ⟨hw64, hxlt, hrb, hri, vb, vi, va, hvb, hvi, hlm, hcv, hmx, hvar, hcc, -, -, -⟩ := hc
-    simp only [jnzSetup, Option.orElse_eq_orElse, Option.orElse_eq_or] at hs
+    delta jnzSetup at hs; dsimp only at hs
+    simp only [Option.orElse_eq_orElse, Option.orElse_eq_or] at hs
     rcases Option.or_eq_some_iff.mp hs with hs | ⟨-, hs⟩
     · obtain ⟨-, ⟨cl, hem, rfl⟩, -⟩ := fuseJnzChoice_spec hs
       obtain ⟨f, hf, hem⟩ := Option.bind_eq_some_iff.mp hem
@@ -1379,7 +1316,7 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound table
       cases inv <;> simp_all [T.gprSpec.negCond_eval]
   | cmpZeroFlag co w x r cc =>
     obtain ⟨hw64, hxlt, hns, va, hgp, hcv, hmx, hvar, hcc, -, -, -⟩ := hc
-    simp only [jnzSetup] at hs
+    delta jnzSetup at hs; dsimp only at hs
     obtain ⟨⟨cmpCode, cl⟩, hop, he⟩ := Option.map_eq_some_iff.mp hs
     simp only [finishCmpJnz, Prod.mk.injEq] at he
     obtain ⟨hinv, htgt, rfl, rfl⟩ := he

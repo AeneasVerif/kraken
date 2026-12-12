@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.RegaLemmas3a
 public import LeanQbe.T.RegaLemmas2
 import LeanQbe.T.RegaLemmasZero
+import LeanQbe.T.RegaProofKit
 
 /-!
 # `RegaLemmas` Part 3c: Bool-Def Deferral, Shift-ALU, LEA Arith, and Flag-Cmp Reuse
@@ -88,8 +89,9 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
     have hdok := hdefs t d hdx
     cases d with
     | andVarImm w x mask =>
-      dsimp only; split
-      · rename_i hc
+      dsimp only
+      by_cases hc : ((co0 == .eq || co0 == .ne) && Nat.beq w n) = true
+      · simp only [hc, ↓reduceIte]
         simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Nat.beq_eq] at hc
         obtain ⟨hco, rfl⟩ := hc
         obtain ⟨hw, hx⟩ := hdok
@@ -105,8 +107,9 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
         | some dx =>
           cases dx with
           | zextVar m n' u =>
-            dsimp only; split
-            · rename_i hzc
+            dsimp only
+            by_cases hzc : (Nat.beq n' w && Nat.blt 0 m && Nat.blt m w) = true
+            · simp only [hzc, ↓reduceIte]
               simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hzc
               obtain ⟨⟨rfl, _⟩, hmw⟩ := hzc
               obtain ⟨_, _, _, hux⟩ := hdefs x _ hzx
@@ -119,17 +122,19 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
                 exact BitVec.setWidth_setWidth_of_le mask (Nat.le_of_lt hmw)
               have hiff := zext_and_eq_zero_iff (Nat.le_of_lt hmw) vu (mask.setWidth n')
               rw [htr] at hiff
-              rw [hres]; rcases hco with rfl | rfl <;> simp [CmpOp.evalBits, hiff]
-            · exact hbaseBit
+              rw [hres]; rcases hco with rfl | rfl <;> (dsimp only [CmpOp.evalBits]; simp [hiff])
+            · simp only [hzc, Bool.false_eq_true, ↓reduceIte]; exact hbaseBit
           | addImm64 _ _ | scaleOff _ _ _ | addrSum _ _ _ _ | imm64 _
           | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
           | sextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
           | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
           | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ => exact hbaseBit
-      · exact hCmpT
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte]; exact hCmpT
     | shiftVarImm w sk x k =>
-      dsimp only; split
-      · rename_i hc
+      dsimp only
+      by_cases hc : ((co0 == .eq || co0 == .ne) && sk != .lsl && Nat.beq w n &&
+          isStdBitWidth w && Nat.beq (k + 1) w) = true
+      · simp only [hc, ↓reduceIte]
         simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, Nat.beq_eq] at hc
         obtain ⟨⟨⟨⟨hco, hsk⟩, rfl⟩, hstd⟩, hk⟩ := hc
         obtain ⟨hw, hklt, hx⟩ := hdok
@@ -196,11 +201,12 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
                   subst hi0; simpa [Nat.add_zero] using fun _ => h
                 · simp [hlt, h]
             exact h1.trans h2.symm
-        rw [hres]; rcases hco with rfl | rfl <;> simp [CmpOp.evalBits, hiff]
-      · exact hCmpT
+        rw [hres]; rcases hco with rfl | rfl <;> (dsimp only [CmpOp.evalBits]; simp [hiff])
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte]; exact hCmpT
     | sextVar m n' x =>
-      dsimp only; split
-      · rename_i hc
+      dsimp only
+      by_cases hc : (Nat.beq n' n && Nat.blt 0 m && Nat.blt m n && cmpIsSignedOrEq co0) = true
+      · simp only [hc, ↓reduceIte]
         simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hc
         obtain ⟨⟨⟨rfl, hm0⟩, hmn⟩, hco⟩ := hc
         obtain ⟨_, _, _, hx⟩ := hdok
@@ -215,10 +221,11 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
         have hev := cmpOp_evalBits_signExtend hm0 hmn hco vx 0#n' htr
         have h0m : (0#n').truncate m = 0#m := BitVec.eq_of_toNat_eq (by simp [BitVec.truncate])
         rw [hres, hev, h0m]
-      · exact hCmpT
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte]; exact hCmpT
     | zextVar m n' x =>
-      dsimp only; split
-      · rename_i hc
+      dsimp only
+      by_cases hc : (Nat.beq n' n && Nat.blt 0 m && Nat.blt m n && cmpIsUnsignedOrEq co0) = true
+      · simp only [hc, ↓reduceIte]
         simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hc
         obtain ⟨⟨⟨rfl, hm0⟩, hmn⟩, hco⟩ := hc
         obtain ⟨_, _, _, hx⟩ := hdok
@@ -231,8 +238,14 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
         have hev := cmpOp_evalBits_zeroExtend hmn hco vx 0#n' htr
         have h0m : (0#n').truncate m = 0#m := BitVec.eq_of_toNat_eq (by simp [BitVec.truncate])
         rw [hres, hev, h0m]
-      · exact hCmpT
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte]; exact hCmpT
     | _ => exact hCmpT
+
+private theorem recordBoolDef_tag {defs : Trie DefFact} {sig rs : List Ty}
+    {code : OpCode sig rs} {args : Tup (Arg VNat) sig} {df : DefFact}
+    (hd : recordBoolDef defs code args = some df) : opTag code = 12 := by
+  revert hd; cases code <;> intro hd <;>
+    first | rfl | rega_absurd hd
 
 public theorem recordBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
     (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {sig rs : List Ty}
@@ -242,46 +255,40 @@ public theorem recordBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
     (hd : recordBoolDef defs code args = some df) :
     ∃ (_h : rs = [.bool]) (rvs : Tup Val rs), P rvs ∧
       DefOk (Tup.zip rvs (Tup.levels rs nv) ++ G) nv df := by
-  cases code with
+  cases code using OpCode.cases_cmp with
+  | other _ hne => rw [recordBoolDef_tag hd] at hne; cases hne
   | cmp co ty mty hty =>
-    cases ty with
-    | bits n =>
-      cases mty with
-      | bool =>
-        rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
-        rcases hrel with _ | ⟨ha, _ | ⟨hb, -⟩⟩
-        dsimp only [recordBoolDef] at hd
-        obtain ⟨hnle_b, hd1⟩ := ite_not_none_eq hd; clear hd
-        have hnle : n ≤ 64 := Nat.ble_eq.mp hnle_b
-        obtain ⟨⟨co0, t⟩, hpair, hd2⟩ := Option.map_eq_some_iff.mp hd1
-        subst hd2
-        simp only [OpCode.wp_cmp, liftCmp, vals] at hwp
-        exact ⟨rfl, (co.evalBits a₁.val b₁.val, ()), hwp,
-          deferBoolDef_ok hdefs hlt hnle hpair ha hb⟩
-      | bits _ | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
-    | bool | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
-  | copy _ | declassify _ | select _ | zext _ _ | trunc _ _ | sext _ _ | ofBool _
-  | neg _ | not _ | add _ | sub _ | mul _ | and _ | or _ | xor _ | ternlog _ _
-  | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
-  | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | blend _ _ _
-  | addc _ | subb _ | umulw _ | smulw _ | udiv _ | sdiv _ | urem _ | srem _
-  | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ | mkpair _ _ | unpair _ _ | bitcast _ _ _
-  | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1 | sha256msg2
-  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _ | extractLane _ _ _
-  | perm128 _ _ | permd _ _
-  | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
-  | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
-  | prefetch _ => dsimp only [recordBoolDef] at hd; cases hd
+  cases ty with
+  | bits n =>
+    cases mty with
+    | bool =>
+      rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
+      rcases hrel with _ | ⟨ha, _ | ⟨hb, -⟩⟩
+      dsimp only [recordBoolDef] at hd
+      obtain ⟨hnle_b, hd1⟩ := ite_not_none_eq hd; clear hd
+      have hnle : n ≤ 64 := Nat.ble_eq.mp hnle_b
+      obtain ⟨⟨co0, t⟩, hpair, hd2⟩ := Option.map_eq_some_iff.mp hd1
+      subst hd2
+      simp only [OpCode.wp_cmp, liftCmp, vals] at hwp
+      exact ⟨rfl, (co.evalBits a₁.val b₁.val, ()), hwp,
+        deferBoolDef_ok hdefs hlt hnle hpair ha hb⟩
+    | bits _ | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
+  | bool | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
 
+private theorem rmwVarVar?_tag {w : Nat} {sig : List Ty} {code : OpCode sig [.bits w]}
+    {args : Tup (Arg VNat) sig} {res : RmwOp × Nat × Nat}
+    (h : rmwVarVar? code args = some res) : opTagIn maskRmw (opTag code) = true := by
+  revert h; cases code <;> intro h <;> first | rfl | rega_absurd h
 
 /-- `rmwVarVar?` soundness: both operands are variables and `P` holds of `op.eval`. -/
-public theorem rmwVarVar?_ok {G : VCtx} {w : Nat} {sig : List Ty} {code : OpCode sig [.bits w]}
+private theorem rmwVarVar?_ok {G : VCtx} {w : Nat} {sig : List Ty} {code : OpCode sig [.bits w]}
     {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig} {P : Tup Val [.bits w] → Prop}
     {op : RmwOp} {x y : Nat} (hargs : TRel (ArgRel G) args₁ args) (hwp : code.wp (vals args₁) P)
     (h : rmwVarVar? code args = some (op, x, y)) :
     ∃ vx vy : BitVec w, ⟨.bits w, vx, x⟩ ∈ G ∧ ⟨.bits w, vy, y⟩ ∈ G ∧ P (op.eval vx vy, ()) := by
-  cases code with
-  | add t | sub t | and t | or t | xor t =>
+  cases code using OpCode.cases_rmw_bits with
+  | other _ hne => rw [rmwVarVar?_tag h] at hne; cases hne
+  | add | sub | and | or | xor =>
     rcases args with ⟨a, b, ⟨⟩⟩
     cases a with
     | imm _ => dsimp only [rmwVarVar?] at h; cases h
@@ -293,19 +300,8 @@ public theorem rmwVarVar?_ok {G : VCtx} {w : Nat} {sig : List Ty} {code : OpCode
         rcases hargs with _ | ⟨h1, _ | ⟨h2, -⟩⟩
         cases h1 with | var hmx => cases h2 with | var hmy =>
         exact ⟨_, _, hmx, hmy, (RmwOp.wp_eval _ _ _ P).mp hwp⟩
-  | copy _ | declassify _ | mul _ | neg _ | not _ | ternlog _ _
-  | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
-  | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | cmp _ _ _ _ | select _ | blend _ _ _
-  | zext _ _ | sext _ _ | trunc _ _ | ofBool _
-  | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
-  | bitcast _ _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
-  | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _ | extractLane _ _ _
-  | perm128 _ _ | permd _ _
-  | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
-  | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ =>
-    dsimp only [rmwVarVar?] at h; cases h
 
-public theorem shiftAluGo_ok {G : VCtx} {nv k w : Nat} {st : SymState T.toIsa}
+private theorem shiftAluGo_ok {G : VCtx} {nv k w : Nat} {st : SymState T.toIsa}
     {s : T.mach.MData} {σ : List (BitVec 64)} {P : Tup Val [.bits w] → Prop} {rd : T.Reg}
     {c : List T.Directive} {clob : FlagMask} {z32 : Bool} {op : RmwOp} {a t : Nat}
     {va vt : BitVec w} (hA : Agree T G nv st s σ) (hrd : rd ∉ T.frame.scratch)
@@ -323,7 +319,7 @@ public theorem shiftAluGo_ok {G : VCtx} {nv k w : Nat} {st : SymState T.toIsa}
       T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
       T.mach.Run host (k + c.length) s' post) :
     T.mach.Run host k s post := by
-  unfold shiftAluGo at h
+  delta shiftAluGo at h
   obtain ⟨⟨src, sh, n⟩, hsh, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨ra, hra, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨rs, hrs, h⟩ := Option.bind_eq_some_iff.mp h
@@ -364,7 +360,7 @@ public theorem shiftAluGo_ok {G : VCtx} {nv k w : Nat} {st : SymState T.toIsa}
     · exact fin (Bool.eq_false_iff.mpr hz) s' _ hP hg hm hsa_ok hfr
 
 /-- `tryShiftAlu` soundness (`a op t`, or `t op a` for commutative `op`). -/
-public theorem tryShiftAlu_ok {G : VCtx} {nv k w : Nat} {st : SymState T.toIsa}
+private theorem tryShiftAlu_ok {G : VCtx} {nv k w : Nat} {st : SymState T.toIsa}
     {s : T.mach.MData} {σ : List (BitVec 64)} {sig : List Ty} {code : OpCode sig [.bits w]}
     {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig} {P : Tup Val [.bits w] → Prop}
     {rd : T.Reg} {c : List T.Directive} {clob : FlagMask} {z32 : Bool}
@@ -383,7 +379,7 @@ public theorem tryShiftAlu_ok {G : VCtx} {nv k w : Nat} {st : SymState T.toIsa}
       T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
       T.mach.Run host (k + c.length) s' post) :
     T.mach.Run host k s post := by
-  unfold tryShiftAlu at h
+  delta tryShiftAlu at h
   obtain ⟨⟨op, x, y⟩, hrv, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨vx, vy, hx, hy, hP⟩ := rmwVarVar?_ok hargs hwp hrv
   dsimp only at h
@@ -566,6 +562,17 @@ private theorem tryBitfieldArith_runUbfx_ok {G : VCtx} {nv k w : Nat} {st : SymS
     exact tryBitfieldArith_runBf_ok hA hrd hinf hbf .ubfx x lsb (min mw (w - lsb)) vx hmx hP hu1
       fin fin32
 
+private theorem tryBitfieldArith_tag {I : Isa} {st : SymState I} {w : Nat} {sig : List Ty}
+    {code : OpCode sig [.bits w]} {args : Tup (Arg VNat) sig} {rd : I.Reg}
+    {res : List I.Directive × FlagMask × Bool}
+    (h : tryBitfieldArith I st w code args rd = some res) :
+    opTagIn maskBitfield (opTag code) = true := by
+  delta tryBitfieldArith at h
+  obtain ⟨_, _, h0⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, h1⟩ := ite_none_eq h0
+  revert h1; cases code <;> intro h1 <;>
+    first | rfl | rega_absurd h1
+
 private theorem tryBitfieldArith_ok {G : VCtx} {nv k w : Nat} {st : SymState T.toIsa}
     {s : T.mach.MData} {σ : List (BitVec 64)} {sig : List Ty} {code : OpCode sig [.bits w]}
     {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig} {P : Tup Val [.bits w] → Prop}
@@ -583,12 +590,13 @@ private theorem tryBitfieldArith_ok {G : VCtx} {nv k w : Nat} {st : SymState T.t
       T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
       T.mach.Run host (k + c.length) s' post) :
     T.mach.Run host k s post := by
-  delta tryBitfieldArith at h
-  obtain ⟨bfFn, hbf, h0⟩ := Option.bind_eq_some_iff.mp h; clear h
-  dsimp only at h0
-  obtain ⟨_hw3264, h⟩ := ite_none_eq h0; clear h0
-  cases code <;> try (cases h; done)
-  · rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
+  cases code using OpCode.cases_bitfield_bits with
+  | other _ hne => rw [tryBitfieldArith_tag h] at hne; cases hne
+  | and =>
+    delta tryBitfieldArith at h
+    obtain ⟨bfFn, hbf, h0⟩ := Option.bind_eq_some_iff.mp h; clear h; dsimp only at h0
+    obtain ⟨_, h⟩ := ite_none_eq h0; clear h0
+    rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
     cases a with
     | var t =>
@@ -606,7 +614,11 @@ private theorem tryBitfieldArith_ok {G : VCtx} {nv k w : Nat} {st : SymState T.t
         simp only [OpCode.wp_and, vals, Arg.val, lift2] at hwp
         rw [BitVec.and_comm] at hwp
         exact tryBitfieldArith_runUbfx_ok hA hrd hinf hbf t _ mask hmt hwp h fin fin32
-  · rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
+  | shl =>
+    delta tryBitfieldArith at h
+    obtain ⟨bfFn, hbf, h0⟩ := Option.bind_eq_some_iff.mp h; clear h; dsimp only at h0
+    obtain ⟨_, h⟩ := ite_none_eq h0; clear h0
+    rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
     cases a with
     | imm _ => cases h
@@ -634,7 +646,11 @@ private theorem tryBitfieldArith_ok {G : VCtx} {nv k w : Nat} {st : SymState T.t
           rw [Nat.mod_eq_of_lt hlsb, hvtEq, hmaskEq, ubfiz_mask_clamp hmwLe hlsb vx] at hwp
           exact tryBitfieldArith_runBf_ok hA hrd hinf hbf .ubfiz x lsbBv.toNat
             (min mw (w - lsbBv.toNat)) vx hmx hwp h1 fin fin32
-  · rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
+  | ashr =>
+    delta tryBitfieldArith at h
+    obtain ⟨bfFn, hbf, h0⟩ := Option.bind_eq_some_iff.mp h; clear h; dsimp only at h0
+    obtain ⟨_, h⟩ := ite_none_eq h0; clear h0
+    rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _ | ⟨hb, -⟩⟩
     cases a with
     | imm _ => cases h
@@ -654,7 +670,10 @@ private theorem tryBitfieldArith_ok {G : VCtx} {nv k w : Nat} {st : SymState T.t
         rw [Nat.mod_eq_of_lt hashr, hvtEq, sbfx_shl_ashr_eq hle hashr vx] at hwp
         exact tryBitfieldArith_runBf_ok hA hrd hinf hbf .sbfx x (ashrBv.toNat - shl)
           (w - ashrBv.toNat) vx hmx hwp h1 fin fin32
-  · rename_i srcW
+  | sext srcW =>
+    delta tryBitfieldArith at h
+    obtain ⟨bfFn, hbf, h0⟩ := Option.bind_eq_some_iff.mp h; clear h; dsimp only at h0
+    obtain ⟨_, h⟩ := ite_none_eq h0; clear h0
     rcases args with ⟨a, ⟨⟩⟩; rcases args₁ with ⟨a₁, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, -⟩
     cases a with
@@ -971,6 +990,19 @@ public theorem tryLeaArith_ok {zl : Bool} {G : VCtx} {nv k : Nat} {st : SymState
               rw [dite_eq_right h64] at hzext
               cases hzext
 
+private theorem tryReuseFlagCmp_tag {I : Isa} {st : SymState I} {sig ts : List Ty}
+    {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts}
+    {res : List I.Directive × FlagMask × Option FlagFact × Option I.Cond × Bool ×
+      List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)}
+    (h : tryReuseFlagCmp I st code args dsts = some res) : opTag code = 12 := by
+  delta tryReuseFlagCmp at h
+  cases hfl : st.flags <;> rw [hfl] at h
+  · rega_absurd h
+  · rename_i fl; cases fl
+    revert h; cases code <;> intro h <;>
+      first | rfl | rega_absurd h
+
 public theorem tryReuseFlagCmp_ok {G : VCtx} {nv k : Nat}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
     {sig ts : List Ty} {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig}
@@ -993,111 +1025,99 @@ public theorem tryReuseFlagCmp_ok {G : VCtx} {nv k : Nat}
         T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
         ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg?
           (killScrAddr (tupDstGprs dsts) saOut) s') post := by
+  cases code using OpCode.cases_cmp with
+  | other _ hne => rw [tryReuseFlagCmp_tag h] at hne; cases hne
+  | cmp co ty mty hmty =>
   cases hfl : st.flags with
   | none => dsimp only [tryReuseFlagCmp] at h; rw [hfl] at h; cases h
   | some fl =>
     cases fl with
     | cmp w lhs rhs eqNe =>
-      cases code with
-      | cmp co ty mty hmty =>
-        cases ty with
-        | bits n =>
-          cases mty with
-          | bool =>
-            rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
-            rcases dsts with ⟨pd, ⟨⟩⟩
-            cases hargs with | cons ha hb => cases hb with | cons hb _ =>
-            have hP : P (co.evalBits a₁.val b₁.val, ()) := by
-              simpa [OpCode.wp_cmp, vals, liftCmp] using hwp
-            delta tryReuseFlagCmp at h; rw [hfl] at h; dsimp only at h
-            obtain ⟨⟨coBase, sa, sb⟩, hpair, h0⟩ := Option.bind_eq_some_iff.mp h; clear h
-            obtain ⟨coUsed, hcoU, hbind0⟩ := Option.bind_eq_some_iff.mp h0; clear h0
-            obtain ⟨heqNe, hbind⟩ := ite_not_none_eq hbind0; clear hbind0
-            obtain ⟨cc, hcc, hpd⟩ := Option.bind_eq_some_iff.mp hbind; clear hbind
-            have hflOk := hA.flags_ok; have hflLt := hA.flags_lt
-            rw [hfl] at hflOk hflLt
-            obtain ⟨hw, va, vb, hlhsAt, hlhs, hrhsAt, hrhs, hcmp⟩ := hflOk
-            obtain ⟨va', vb', hsa, hsb, hbase⟩ :=
-              reuseCmpPair_ok hw hA.defs hA.ctx_uniq hlhsAt hrhsAt ha hb hpair
-            have heval : T.mach.evalCond s cc = co.evalBits a₁.val b₁.val := by
-              rw [hbase]
-              cases hc1 : (symArgEq sa lhs && symArgEq sb rhs)
-              · rw [hc1] at hcoU
-                cases hc2 : (symArgEq sa rhs && symArgEq sb lhs)
-                · rw [hc2] at hcoU; cases hcoU
-                · rw [hc2] at hcoU; cases hcoU
-                  simp only [Bool.and_eq_true, symArgEq_iff] at hc2
-                  obtain ⟨rfl, rfl⟩ := hc2
-                  rw [hcmp coBase.swap cc heqNe hcc, CmpOp.swap_evalBits,
-                    symValAt_eq_symBits hsa hrhs, symValAt_eq_symBits hsb hlhs]
-              · rw [hc1] at hcoU; cases hcoU
-                simp only [Bool.and_eq_true, symArgEq_iff] at hc1
-                obtain ⟨rfl, rfl⟩ := hc1
-                rw [hcmp coBase cc heqNe hcc,
-                  symValAt_eq_symBits hsa hlhs, symValAt_eq_symBits hsb hrhs]
-            cases pd with
-            | vec _ => cases hpd
-            | flag cd =>
-              dsimp only at hpd
-              obtain ⟨hc, hpd'⟩ := ite_some_eq hpd
-              simp only [Prod.mk.injEq] at hpd'
-              rcases hpd' with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-              rw [beq_iff_eq] at hc; subst hc
-              intro hc' kont
-              refine kont s ⟨⟨(co.evalBits a₁.val b₁.val, ()), hP,
-                .cons heval .nil, (fun h _ => by cases h), (fun _ hh => nomatch hh)⟩,
-                ?_, hflLt, rfl, hA.scrConsts_ok, by
-                  cases hst : st.scrAddr with
-                  | none =>
+      cases ty with
+      | bits n =>
+        cases mty with
+        | bool =>
+          rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
+          rcases dsts with ⟨pd, ⟨⟩⟩
+          cases hargs with | cons ha hb => cases hb with | cons hb _ =>
+          have hP : P (co.evalBits a₁.val b₁.val, ()) := by
+            simpa [OpCode.wp_cmp, vals, liftCmp] using hwp
+          delta tryReuseFlagCmp at h; rw [hfl] at h; dsimp only at h
+          obtain ⟨⟨coBase, sa, sb⟩, hpair, h0⟩ := Option.bind_eq_some_iff.mp h; clear h
+          obtain ⟨coUsed, hcoU, hbind0⟩ := Option.bind_eq_some_iff.mp h0; clear h0
+          obtain ⟨heqNe, hbind⟩ := ite_not_none_eq hbind0; clear hbind0
+          obtain ⟨cc, hcc, hpd⟩ := Option.bind_eq_some_iff.mp hbind; clear hbind
+          have hflOk := hA.flags_ok; have hflLt := hA.flags_lt
+          rw [hfl] at hflOk hflLt
+          obtain ⟨hw, va, vb, hlhsAt, hlhs, hrhsAt, hrhs, hcmp⟩ := hflOk
+          obtain ⟨va', vb', hsa, hsb, hbase⟩ :=
+            reuseCmpPair_ok hw hA.defs hA.ctx_uniq hlhsAt hrhsAt ha hb hpair
+          have heval : T.mach.evalCond s cc = co.evalBits a₁.val b₁.val := by
+            rw [hbase]
+            cases hc1 : (symArgEq sa lhs && symArgEq sb rhs)
+            · rw [hc1] at hcoU
+              cases hc2 : (symArgEq sa rhs && symArgEq sb lhs)
+              · rw [hc2] at hcoU; cases hcoU
+              · rw [hc2] at hcoU; cases hcoU
+                simp only [Bool.and_eq_true, symArgEq_iff] at hc2
+                obtain ⟨rfl, rfl⟩ := hc2
+                rw [hcmp coBase.swap cc heqNe hcc, CmpOp.swap_evalBits,
+                  symValAt_eq_symBits hsa hrhs, symValAt_eq_symBits hsb hlhs]
+            · rw [hc1] at hcoU; cases hcoU
+              simp only [Bool.and_eq_true, symArgEq_iff] at hc1
+              obtain ⟨rfl, rfl⟩ := hc1
+              rw [hcmp coBase cc heqNe hcc,
+                symValAt_eq_symBits hsa hlhs, symValAt_eq_symBits hsb hrhs]
+          cases pd with
+          | vec _ => cases hpd
+          | flag cd =>
+            dsimp only at hpd
+            obtain ⟨hc, hpd'⟩ := ite_some_eq hpd
+            simp only [Prod.mk.injEq] at hpd'
+            rcases hpd' with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+            rw [beq_iff_eq] at hc; subst hc
+            intro hc' kont
+            refine kont s ⟨⟨(co.evalBits a₁.val b₁.val, ()), hP,
+              .cons heval .nil, (fun h _ => by cases h), (fun _ hh => nomatch hh)⟩,
+              ?_, hflLt, rfl, hA.scrConsts_ok, by
+                cases hst : st.scrAddr with
+                | none =>
+                  simpa [killScrAddr, tupDstGprs, tupFlatMap, PDst.gprs, hst] using
+                    hA.scrAddr_ok
+                | some v =>
+                  cases v <;>
                     simpa [killScrAddr, tupDstGprs, tupFlatMap, PDst.gprs, hst] using
-                      hA.scrAddr_ok
-                  | some v =>
-                    cases v <;>
-                      simpa [killScrAddr, tupDstGprs, tupFlatMap, PDst.gprs, hst] using
-                        hA.scrAddr_ok⟩
-                ⟨(fun _ _ => rfl), (fun _ _ => rfl), (fun _ _ => rfl)⟩
-              exact ⟨hw, va, vb, hlhsAt, hlhs, hrhsAt, hrhs, hcmp⟩
-            | gpr rd =>
-              obtain ⟨⟨c0, cl0, scr0, sa0⟩, hop, hmap⟩ := Option.map_eq_some_iff.mp hpd
-              simp only [Prod.mk.injEq] at hmap
-              rcases hmap with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-              refine (lowerOpAddrScr_ok hA (by simp [tupArgGprs, PArg.gprs]) hdg
-                (.cons (by rfl : T.mach.PArgHolds s .bool (.flag cc) (T.mach.evalCond s cc)) .nil)
-                (by dsimp only [OpCode.wp] :
-                  OpCode.wp (.copy .bool) (T.mach.evalCond s cc, ())
-                    (fun r => r = (T.mach.evalCond s cc, ()))) hop).conseq
-                fun s' hres hfr => ?_
-              rcases hres with ⟨⟨⟨b', ⟨⟩⟩, hb', hpd', hz', _, _, _, _⟩, hm, hscr, hsa⟩
-              cases hb'; cases hpd' with | cons hd _ =>
-              refine ⟨⟨(co.evalBits a₁.val b₁.val, ()), hP, .cons (heval ▸ hd) .nil,
-                fun hiz {t0} ht0 {rd'} hrd' => ?_, fun cc' hcc' => ?_⟩,
-                ?_, hflLt.kill, hm, hscr, hsa⟩
-              · obtain rfl : Ty.bool = t0 := (List.cons.inj ht0).1
-                cases hrd'
-                simp only [Bool.and_eq_true] at hiz
-                exact heval ▸ hz' (ht := rfl) rfl hiz.1.1
-                  (fun {h1} hrd1 => by cases h1; exact (Option.isNone_iff_eq_none.mp hiz.2))
-                  (fun {w h1} => by cases h1) (Or.inr fun {co w pa pb pd h1} => by cases h1)
-              · obtain ⟨hdis, hcc''⟩ := ite_some_eq hcc'
-                subst hcc''
-                exact ⟨rfl, _, rfl, (hfr.2.2 cc hdis).trans heval⟩
-              · rw [← hfl]; exact hA.flags_ok.kill hfr
-          | bits _ | float _ | pair _ _ =>
-            dsimp only [tryReuseFlagCmp] at h; rw [hfl] at h; cases h
-        | bool | float _ | pair _ _ =>
+                      hA.scrAddr_ok⟩
+              ⟨(fun _ _ => rfl), (fun _ _ => rfl), (fun _ _ => rfl)⟩
+            exact ⟨hw, va, vb, hlhsAt, hlhs, hrhsAt, hrhs, hcmp⟩
+          | gpr rd =>
+            obtain ⟨⟨c0, cl0, scr0, sa0⟩, hop, hmap⟩ := Option.map_eq_some_iff.mp hpd
+            simp only [Prod.mk.injEq] at hmap
+            rcases hmap with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+            refine (lowerOpAddrScr_ok hA (by simp [tupArgGprs, PArg.gprs]) hdg
+              (.cons (by rfl : T.mach.PArgHolds s .bool (.flag cc) (T.mach.evalCond s cc)) .nil)
+              (by dsimp only [OpCode.wp] :
+                OpCode.wp (.copy .bool) (T.mach.evalCond s cc, ())
+                  (fun r => r = (T.mach.evalCond s cc, ()))) hop).conseq
+              fun s' hres hfr => ?_
+            rcases hres with ⟨⟨⟨b', ⟨⟩⟩, hb', hpd', hz', _, _, _, _⟩, hm, hscr, hsa⟩
+            cases hb'; cases hpd' with | cons hd _ =>
+            refine ⟨⟨(co.evalBits a₁.val b₁.val, ()), hP, .cons (heval ▸ hd) .nil,
+              fun hiz {t0} ht0 {rd'} hrd' => ?_, fun cc' hcc' => ?_⟩,
+              ?_, hflLt.kill, hm, hscr, hsa⟩
+            · obtain rfl : Ty.bool = t0 := (List.cons.inj ht0).1
+              cases hrd'
+              simp only [Bool.and_eq_true] at hiz
+              exact heval ▸ hz' (ht := rfl) rfl hiz.1.1
+                (fun {h1} hrd1 => by cases h1; exact (Option.isNone_iff_eq_none.mp hiz.2))
+                (fun {w h1} => by cases h1) (Or.inr fun {co w pa pb pd h1} => by cases h1)
+            · obtain ⟨hdis, hcc''⟩ := ite_some_eq hcc'
+              subst hcc''
+              exact ⟨rfl, _, rfl, (hfr.2.2 cc hdis).trans heval⟩
+            · rw [← hfl]; exact hA.flags_ok.kill hfr
+        | bits _ | float _ | pair _ _ =>
           dsimp only [tryReuseFlagCmp] at h; rw [hfl] at h; cases h
-      | copy _ | declassify _ | select _ | zext _ _ | trunc _ _ | sext _ _ | ofBool _
-      | neg _ | not _ | add _ | sub _ | mul _ | and _ | or _ | xor _ | ternlog _ _
-      | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
-      | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | blend _ _ _
-      | addc _ | subb _ | umulw _ | smulw _ | udiv _ | sdiv _ | urem _ | srem _
-      | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ | mkpair _ _ | unpair _ _ | bitcast _ _ _
-      | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1
-      | sha256msg2 | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
-      | extractLane _ _ _ | perm128 _ _ | permd _ _
-      | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _
-      | fabs _ | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _
-      | fcvt _ _ | prefetch _ =>
+      | bool | float _ | pair _ _ =>
         dsimp only [tryReuseFlagCmp] at h; rw [hfl] at h; cases h
 
 
@@ -1164,14 +1184,19 @@ public theorem tryBitfieldArith_clean {I : Isa} (hcl : LabelClean I) {st : SymSt
     {sig : List Ty} {w : Nat} {code : OpCode sig [.bits w]} {args : Tup (Arg VNat) sig} {rd : I.Reg}
     {c : List I.Directive} {cl : FlagMask} {z : Bool}
     (h : tryBitfieldArith I st w code args rd = some (c, cl, z)) : NoLab I c := by
-  delta tryBitfieldArith at h
-  obtain ⟨bfFn, hbf, h0⟩ := Option.bind_eq_some_iff.mp h; clear h
-  dsimp only at h0
-  obtain ⟨_, h⟩ := ite_none_eq h0; clear h0
-  cases code <;> try (cases h; done)
-  · rcases args with ⟨a, b, ⟨⟩⟩
+  cases code using OpCode.cases_bitfield_bits with
+  | other _ hne => rw [tryBitfieldArith_tag h] at hne; cases hne
+  | and =>
+    delta tryBitfieldArith at h
+    obtain ⟨bfFn, hbf, h0⟩ := Option.bind_eq_some_iff.mp h; dsimp only at h0
+    obtain ⟨_, h⟩ := ite_none_eq h0
+    rcases args with ⟨a, b, ⟨⟩⟩
     cases a <;> cases b <;> first | exact tryBitfieldArith_ubfx_clean hcl hbf _ _ h | cases h
-  · rcases args with ⟨a, b, ⟨⟩⟩
+  | shl =>
+    delta tryBitfieldArith at h
+    obtain ⟨bfFn, hbf, h0⟩ := Option.bind_eq_some_iff.mp h; dsimp only at h0
+    obtain ⟨_, h⟩ := ite_none_eq h0
+    rcases args with ⟨a, b, ⟨⟩⟩
     cases a with
     | imm _ => cases h
     | var t =>
@@ -1188,7 +1213,11 @@ public theorem tryBitfieldArith_clean {I : Isa} (hcl : LabelClean I) {st : SymSt
           obtain ⟨_, ha2⟩ := ite_else_none_eq ha1
           obtain ⟨_, -, h1⟩ := Option.bind_eq_some_iff.mp ha2
           exact tryBitfieldArith_run_clean hcl hbf _ _ _ _ h1
-  · rcases args with ⟨a, b, ⟨⟩⟩
+  | ashr =>
+    delta tryBitfieldArith at h
+    obtain ⟨bfFn, hbf, h0⟩ := Option.bind_eq_some_iff.mp h; dsimp only at h0
+    obtain ⟨_, h⟩ := ite_none_eq h0
+    rcases args with ⟨a, b, ⟨⟩⟩
     cases a with
     | imm _ => cases h
     | var _ =>
@@ -1198,7 +1227,11 @@ public theorem tryBitfieldArith_clean {I : Isa} (hcl : LabelClean I) {st : SymSt
         obtain ⟨_, ha1⟩ := ite_none_eq h
         obtain ⟨⟨_, _⟩, -, ha2⟩ := Option.bind_eq_some_iff.mp ha1
         exact tryBitfieldArith_run_clean hcl hbf _ _ _ _ (ite_else_none_eq ha2).2
-  · rcases args with ⟨a, ⟨⟩⟩
+  | sext _ =>
+    delta tryBitfieldArith at h
+    obtain ⟨bfFn, hbf, h0⟩ := Option.bind_eq_some_iff.mp h; dsimp only at h0
+    obtain ⟨_, h⟩ := ite_none_eq h0
+    rcases args with ⟨a, ⟨⟩⟩
     cases a with
     | imm _ => cases h
     | var t =>
@@ -1255,18 +1288,30 @@ public theorem tryShiftInvAlu_clean {I : Isa} (hcl : LabelClean I) {st : SymStat
   · exact hgo _ _ _ h1
   · exact hgo _ _ _ (ite_else_none_eq h2).2
 
+private theorem trySelectBitMaskSbfx_clean_tag {I : Isa} {st : SymState I} {sig ts : List Ty}
+    {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts}
+    {res : List I.Directive × FlagMask × Bool × List (I.Reg × BitVec 64)}
+    (h : trySelectBitMaskSbfx I st code args dsts = some res) : opTag code = 13 := by
+  delta trySelectBitMaskSbfx at h
+  cases hbf : I.gpr.bitfield? <;> rw [hbf] at h
+  · rega_absurd h
+  · revert h; cases code <;> intro h <;> first | rfl | rega_absurd h
+
 public theorem trySelectBitMaskSbfx_clean {I : Isa} (hcl : LabelClean I) {st : SymState I}
     {sig ts : List Ty} {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask}
     {z32 : Bool} {scr : List (I.Reg × BitVec 64)}
     (h : trySelectBitMaskSbfx I st code args dsts = some (c, cl, z32, scr)) : NoLab I c := by
+  cases code using OpCode.cases_select with
+  | other _ hne => rw [trySelectBitMaskSbfx_clean_tag h] at hne; cases hne
+  | select t =>
   dsimp only [trySelectBitMaskSbfx] at h
   cases hbf : I.gpr.bitfield? with
   | none => rw [hbf] at h; cases h
   | some bfFn =>
     rw [hbf] at h
-    cases code <;> try (dsimp only at h; cases h; done)
-    rename_i t; cases t <;> try (dsimp only at h; cases h; done)
+    cases t <;> try (dsimp only at h; cases h; done)
     rcases args with ⟨ca, aa, ba, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
     cases ca <;> try (dsimp only at h; cases h; done)
     cases aa <;> try (dsimp only at h; cases h; done)

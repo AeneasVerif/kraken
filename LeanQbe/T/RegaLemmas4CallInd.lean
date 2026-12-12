@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.RegaLemmas4Base
+import LeanQbe.T.RegaProofKit
 
 /-!
 # `RegaLemmas` Indirect-Call & Function-Pointer Verification (`RegaLemmas4CallInd`)
@@ -18,8 +19,6 @@ Correctness proofs for `.fnAddr` and `.callInd` lowering under `wpRoInd`:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 namespace Rega
 
@@ -32,7 +31,7 @@ variable {T : Target} {host : T.mach.Host} {hints : T.toIsa.Hints} {E : Ext}
   {bound : Sym → Nat} {rs : List Ty} {Q : Post rs} {X : XPost}
 
 /-- Correctness of `lowerFnAddr` via `T.frameSpec.fnAddr_spec`. -/
-theorem lowerFnAddr_ok {zl : Bool}
+private theorem lowerFnAddr_ok {zl : Bool}
     (hsv : ∀ r ∈ hints.saved, r ∈ T.frame.calleeSaved) {G : VCtx} {nv : Nat}
     {st st' : SymState T.toIsa} {c : List T.Directive} {k : Nat} {s : T.mach.MData}
     {σ : List (BitVec 64)} {m : Mem 64} {sym : Sym} {p : BitVec 64}
@@ -46,69 +45,52 @@ theorem lowerFnAddr_ok {zl : Bool}
       MemDefsOk (⟨i64, p, nv⟩ :: G) m (nv + 1) st'.memDefs → Inv T hints s₀ ra n Rf m s' σ zl →
       T.mach.Run host (k + c.length) s' post) :
     T.mach.Run host k s post := by
-  unfold lowerFnAddr lowerSymAddr at hl
+  delta lowerFnAddr lowerSymAddr at hl
   cases hfn : T.frame.fnAddr? with
-  | none => simp [hfn] at hl
+  | none => rw [hfn] at hl; rega_absurd hl
   | some emit =>
     rw [hfn] at hl; dsimp only at hl
     cases hd : hints.dest.find? nv with
-    | none => simp [hd] at hl
+    | none => rw [hd] at hl; rega_absurd hl
     | some loc =>
       rw [hd] at hl
       cases loc with
       | gpr d =>
-        simp only at hl
-        split at hl
-        · simp at hl
-        · rename_i hcond
-          simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at hcond
-          simp only [Option.some.injEq, Prod.mk.injEq] at hl
-          rcases hl with ⟨rfl, rfl⟩
-          have hd_ns : d ∉ T.frame.scratch := not_scratch_of_isAllocGpr hsv hcond.1
-          have hd_nsp : d ≠ T.frame.sp := by
-            intro hr; subst hr
-            have sd := T.frameSpec.sp_disj
-            have ha := hcond.1
-            simp only [isAllocGpr, Bool.or_eq_true, List.contains_iff_mem] at ha
-            rcases ha with ((ha | ha) | ha) | ha
-            · exact sd.2.1 ha
-            · exact sd.2.2.1 (hsv _ ha)
-            · exact sd.2.2.2.1 ha
-            · exact sd.2.2.2.2.1 ha
-          have hMgrow : MemDefsOk (⟨i64, p, nv⟩ :: G) m (nv + 1) st.memDefs :=
-            hM.grow (Nat.le_succ _)
-              (fun x hx => (List.mem_cons.mp hx).elim (fun h => Or.inr (h ▸ Nat.le_refl _)) Or.inl)
-              (fun _ h => List.mem_cons_of_mem _ h)
-          refine T.frameSpec.fnAddr_spec hfn hd_ns hd_nsp hc fun s' ⟨hgr, hm⟩ hfr => ?_
-          have hk : Agree T G nv
-              { st with
-                regs := killRegs T.toIsa (d :: T.frame.scratch) [] FlagMask.none st.regs
-                zeroExt32 := killZeroExt (d :: T.frame.scratch) st.zeroExt32
-                flags := killFlags T.toIsa FlagMask.none st.flags
-                scrConsts := []
-                scrAddr := none } s' σ :=
-            { hA.kill hfr with scrConsts_ok := scrOk_nil _ _ _, scrAddr_ok := trivial }
-          have hpush := hk.push i64 p _ (fun _ _ => rfl)
-            (fun w h => absurd (hk.vw_lt _ _ h) (Nat.lt_irrefl _))
-            (fun x hx => Option.eq_none_iff_forall_ne_some.mpr fun w h =>
-              absurd (hk.vw_lt _ _ h) (Nat.not_lt.mpr (Nat.le_of_lt hx)))
-            (fun _ => not_vecBank_of_isGprTy hcond.2)
-          have hA' := hpush.consReg (sa := .var nv) (rl := .gpr d)
-            (fun t' v' hm' => by
-              cases mem_cons_top hA.ctx_lt hm'
-              show GprHolds (T.mach.getGpr s' d) i64 p
-              rw [hgr, hca]; exact ⟨by decide, BitVec.setWidth_eq _⟩)
-            (by simp [symArgScopeOk])
-            (fun w0 m c1 hsf he => by
-              have := (hA.subZext_ok w0 m c1 hsf).1; cases he; exact absurd this (Nat.lt_irrefl _))
-          have hI' : Inv T hints s₀ ra n Rf m s' σ zl :=
-            hI.keep hm (keep_of_frame (gs := [d]) hfr.1 (by simpa using hcond.1))
-          exact kont s' hA' hMgrow hI'
-      | _ => simp at hl
+        dsimp only at hl; rega_peelIf hcond at hl
+        simp only [Bool.and_eq_true] at hcond
+        simp only [Option.some.injEq, Prod.mk.injEq] at hl
+        rcases hl with ⟨rfl, rfl⟩
+        have hd_ns : d ∉ T.frame.scratch := not_scratch_of_isAllocGpr hsv hcond.1
+        have hd_nsp : d ≠ T.frame.sp := by
+          intro hr; subst hr
+          have sd := T.frameSpec.sp_disj
+          have ha := hcond.1
+          simp only [isAllocGpr, Bool.or_eq_true, List.contains_iff_mem] at ha
+          rcases ha with ((ha | ha) | ha) | ha
+          · exact sd.2.1 ha
+          · exact sd.2.2.1 (hsv _ ha)
+          · exact sd.2.2.2.1 ha
+          · exact sd.2.2.2.2.1 ha
+        have hMgrow : MemDefsOk (⟨i64, p, nv⟩ :: G) m (nv + 1) st.memDefs :=
+          hM.grow (Nat.le_succ _)
+            (fun x hx => (List.mem_cons.mp hx).elim (fun h => Or.inr (h ▸ Nat.le_refl _)) Or.inl)
+            (fun _ h => List.mem_cons_of_mem _ h)
+        refine T.frameSpec.fnAddr_spec hfn hd_ns hd_nsp hc fun s' ⟨hgr, hm⟩ hfr => ?_
+        have hA' := ((hA.kill hfr).bindNonVec p
+          (not_vecBank_of_isGprTy hcond.2)).pushRegFresh (rl := .gpr d)
+          (fun _ _ hm' => by
+            cases mem_cons_top hA.ctx_lt hm'
+            show GprHolds (T.mach.getGpr s' d) i64 p
+            rw [hgr, hca]; exact ⟨by decide, BitVec.setWidth_eq _⟩)
+          (Nat.lt_succ_self nv) fun _ _ _ hsf => (hA.subZext_ok _ _ _ hsf).1
+        have hI' : Inv T hints s₀ ra n Rf m s' σ zl :=
+          hI.keep hm (keep_of_frame (gs := [d]) hfr.1 (by simpa using hcond.1))
+        exact kont s' hA' hMgrow hI'
+      | _ => rega_absurd hl
 
 /-- Indirect-call execution & post-call state restoration via `T.frameSpec.callInd_spec` and
 `call_post_ok`. -/
-theorem callInd_ok {RfInv : Mem 64 → Prop} {indBound : Nat}
+private theorem callInd_ok {RfInv : Mem 64 → Prop} {indBound : Nat}
     (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
     {G : VCtx} {nv : Nat} {as bs : List Ty}
     {fn₁ : Arg Val i64} {fn₂ : Arg VNat i64}
@@ -179,7 +161,7 @@ theorem callInd_ok {RfInv : Mem 64 → Prop} {indBound : Nat}
   have hsp1' : T.mach.getGpr s1 T.frame.sp = base T hints s₀ := hI1.2.1
   have hmem1' : T.mach.mem s1 =⋆ Eq m ⋆
       (array64 (base T hints s₀) σ ⋆ Fr T hints s₀ ra n (Eq ro.mem ⋆ RfInv)) := hI1.2.2.2.1
-  unfold Fr at hmem1'; rw [callee_split hbd (by omega)] at hmem1'
+  delta Fr at hmem1'; rw [callee_split hbd (by omega)] at hmem1'
   have hm1 : T.mach.mem s1 =⋆
       region (T.mach.getGpr s1 T.frame.sp - BitVec.ofNat 64 T.frame.raBytes) T.frame.raBytes ⋆
       (Eq m ⋆ region (base T hints s₀ - BitVec.ofNat 64 T.frame.raBytes -
@@ -208,7 +190,7 @@ theorem callInd_ok {RfInv : Mem 64 → Prop} {indBound : Nat}
       rwa [List.length_append, List.length_append, ← Nat.add_assoc, ← Nat.add_assoc] at this
 
 /-- `Motive` step for `.fnAddr sym k`. -/
-theorem lowerExpr_fnAddr_step (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
+public theorem lowerExpr_fnAddr_step (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
     (hca : T.CodeAddrOk host ro)
     {G : VCtx} {D : Ctx Cont LNat} {sym : Sym}
     {k₁ : Val i64 → Expr Val Cont rs} {k₂ : VNat i64 → Expr VNat LNat rs}
@@ -218,34 +200,27 @@ theorem lowerExpr_fnAddr_step (hy : Hyps T host hints E Γ s₀ n nX bound table
       (.fnAddr sym k₁) (.fnAddr sym k₂) usesYmm := by
   intro nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m hl hc hft hFb hSc
     hRec hD hA hM hI hwp
-  simp only [lowerExpr] at hl
-  cases hp : stepPre T.toIsa hints ip st with
-  | none => simp [hp] at hl
-  | some p1 =>
-    obtain ⟨mc, st1⟩ := p1
-    cases hlf : lowerFnAddr T.toIsa hints nv st1 sym with
-    | none => simp [hp, hlf] at hl
-    | some p2 =>
-      obtain ⟨co, st2⟩ := p2
-      simp only [hp, hlf] at hl
-      obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl
-      obtain ⟨hc1, hck⟩ := List.IsInfixAt.append hc
-      obtain ⟨hmc, hco⟩ := List.IsInfixAt.append hc1
-      simp only [wpRoInd] at hwp
-      obtain ⟨p, hpAddr, hwk⟩ := hwp
-      have hM1 : MemDefsOk G (roLoadMem ro.mem m) nv st1.memDefs := stepPre_memDefs hp ▸ hM
-      refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
-      obtain ⟨hdisj, hI1'⟩ := inv_ro_iff.mp hI1
-      refine lowerFnAddr_ok hy.saved_cs (hca sym p hpAddr) hlf hco hA1 hM1 hI1'
-        fun s2 hA2 hM2 hI2 => ?_
-      refine run_congr (by simp [Nat.add_assoc]) ((ih p nv) (nv + 1) nl (ip + 1) st2 ft
-        fwd fwdTgts spCur Rest Q_cur X_cur ck nv' nl' ip' _ s2 σ1 m hlk hck
-        (FT_congr (by simp [Nat.add_assoc]) hft)
-        hFb hSc hRec (hD.weaken fun _ hp => List.mem_cons_of_mem _ hp) hA2 hM2
-        (inv_ro_iff.mpr ⟨hdisj, hI2⟩) hwk)
+  step_lowerExpr hl
+  rega_peelO2 hp : stepPre T.toIsa hints ip st => mc st1 at hl
+  rega_peelO2 hlf : lowerFnAddr T.toIsa hints nv st1 sym => co st2 at hl
+  obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl
+  obtain ⟨hc1, hck⟩ := List.IsInfixAt.append hc
+  obtain ⟨hmc, hco⟩ := List.IsInfixAt.append hc1
+  simp only [wpRoInd] at hwp
+  obtain ⟨p, hpAddr, hwk⟩ := hwp
+  have hM1 : MemDefsOk G (roLoadMem ro.mem m) nv st1.memDefs := stepPre_memDefs hp ▸ hM
+  refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
+  obtain ⟨hdisj, hI1'⟩ := inv_ro_iff.mp hI1
+  refine lowerFnAddr_ok hy.saved_cs (hca sym p hpAddr) hlf hco hA1 hM1 hI1'
+    fun s2 hA2 hM2 hI2 => ?_
+  refine run_congr (by simp [Nat.add_assoc]) ((ih p nv) (nv + 1) nl (ip + 1) st2 ft
+    fwd fwdTgts spCur Rest Q_cur X_cur ck nv' nl' ip' _ s2 σ1 m hlk hck
+    (FT_congr (by simp [Nat.add_assoc]) hft)
+    hFb hSc hRec (hD.weaken fun _ hp => List.mem_cons_of_mem _ hp) hA2 hM2
+    (inv_ro_iff.mpr ⟨hdisj, hI2⟩) hwk)
 
 /-- `Motive` step for `.callInd fnArg args k`. -/
-theorem lowerExpr_callInd_ok {indBound : Nat}
+public theorem lowerExpr_callInd_ok {indBound : Nat}
     (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
     (hind : ∀ p as bs args m P X', E.hasCallInd = true → Ψ p as bs args m P X' →
       T.FnSpecGen host (some ro) (T.mach.ofBits p) (Ψ p as bs) indBound nX ∧
@@ -263,78 +238,71 @@ theorem lowerExpr_callInd_ok {indBound : Nat}
       (.callInd (as := as) (bs := bs) fn₂ args₂ k₂) usesYmm := by
   intro nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m hl hc hft hFb hSc
     hRec hD hA _hM hI hwp
-  simp only [lowerExpr] at hl
-  cases hp : stepPre T.toIsa hints ip st with
-  | none => simp [hp] at hl
-  | some p1 =>
-    obtain ⟨mc, st1⟩ := p1
-    simp only [hp] at hl
-    cases hci : lowerCallIndStep (bs := bs) T.toIsa hints E nv ip st1 fn₂ args₂ usesYmm with
-    | error _ => simp [hci] at hl
-    | ok p2 =>
-      obtain ⟨cCall, st4⟩ := p2
-      simp only [hci] at hl
-      obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl
-      unfold lowerCallIndStep at hci
-      cases hfnR : T.frame.callIndReg? with
-      | none => simp [hfnR] at hci
-      | some fnReg =>
-        cases hcallF : T.frame.callInd? with
-        | none => simp [hfnR, hcallF] at hci
-        | some callFn =>
-          simp only [hfnR, hcallF] at hci
-          split at hci; · simp at hci
-          rename_i hchk
-          simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at hchk
-          obtain ⟨hhasInd, _⟩ := hchk
-          cases hal : T.toIsa.assignArgs as with
-          | none => simp [hal] at hci
-          | some argLocs =>
-            cases hrl : T.toIsa.assignRets bs with
-            | none => simp [hal, hrl] at hci
-            | some retLocs =>
-              cases hsa : toSymArg T.toIsa i64 fn₂ with
-              | none => simp [hal, hrl, hsa] at hci
-              | some fnSa =>
-                simp only [hal, hrl, hsa] at hci
-                cases htg : abiTargets T.toIsa args₂ argLocs with
-                | none => simp [htg] at hci
-                | some tgts =>
-                  cases hsh : shuffle T.toIsa hints.nslots hints.saved st1
-                      ((fnSa, .gpr fnReg) :: tgts) (hints.deadFlags.getD ip false) with
-                  | none => simp [htg, hsh] at hci
-                  | some p3 =>
-                    obtain ⟨sc, st2⟩ := p3
-                    cases hb : bindAbiParams T.toIsa retLocs nv
-                        (afterCallState T.toIsa hints.saved st2) with
-                    | none => simp [htg, hsh, hb] at hci
-                    | some st4' =>
-                      simp only [htg, hsh, hb, Except.ok.injEq, Prod.mk.injEq] at hci
-                      obtain ⟨rfl, rfl⟩ := hci
-                      obtain ⟨hc1, hck⟩ := List.IsInfixAt.append hc
-                      simp only [List.append_assoc] at hc1
-                      obtain ⟨hmc, hc2⟩ := List.IsInfixAt.append hc1
-                      obtain ⟨hsc, hcc⟩ := List.IsInfixAt.append hc2
-                      simp only [wpRoInd] at hwp
-                      obtain ⟨P, X', hspec, hk, hX⟩ := hwp
-                      obtain ⟨hfnSpec, hbd⟩ := hind fn₁.val as bs (vals args₁) m P X' hhasInd hspec
-                      have hzl : isZeroLeaf T.toIsa hints E tables = false := by
-                        simp [isZeroLeaf, hhasInd]
-                      have hmd4 : st4'.memDefs = .empty := bindAbiParams_memDefs hb
-                      refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
-                      refine shuffle_ok hy.spE hsh hsc hA1 hI1 fun s2 σ2 hok hA2 hI2 => ?_
-                      refine callInd_ok hy hfn hargs hfnR hcallF hhasInd hal hrl hsa htg hb
-                        (by simpa only [List.append_assoc] using hcc) hok hA2 hI2 hspec hfnSpec hbd
-                        (fun g cs xs m' hX' => by
-                          have h := hRec.reclaimX g cs xs m' (hX g cs xs m' hX')
-                          simpa [RfTop, hzl] using h)
-                        fun rets m' s3 σ3 hP hA3 hI3 => ?_
-                      refine run_congr (by simp; omega)
-                        ((ih rets (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) st4' ft fwd
-                          fwdTgts spCur Rest Q_cur X_cur ck nv' nl' ip' _ s3 σ3 m' hlk hck
-                          (FT_congr (by simp; omega) hft) hFb hSc hRec
-                          (hD.weaken fun _ hp => List.mem_append_right _ hp) hA3
-                          (hmd4 ▸ MemDefsOk.empty _ _ _) hI3 (hk rets m' hP))
+  step_lowerExpr hl
+  rega_peelO2 hp : stepPre T.toIsa hints ip st => mc st1 at hl
+  cases hci : lowerCallIndStep (bs := bs) T.toIsa hints E nv ip st1 fn₂ args₂ usesYmm with
+  | error _ => rw [hci] at hl; rega_absurd hl
+  | ok p2 =>
+    obtain ⟨cCall, st4⟩ := p2
+    rw [hci] at hl; dsimp only at hl
+    obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl
+    delta lowerCallIndStep at hci
+    cases hfnR : T.frame.callIndReg? with
+    | none => rw [hfnR] at hci; cases hcallF : T.frame.callInd? <;>
+        (rw [hcallF] at hci; rega_absurd hci)
+    | some fnReg =>
+      cases hcallF : T.frame.callInd? with
+      | none => rw [hfnR, hcallF] at hci; rega_absurd hci
+      | some callFn =>
+        rw [hfnR, hcallF] at hci; dsimp only at hci
+        rega_peelErr hchk at hci
+        obtain ⟨hhasInd, _⟩ := Bool.and_eq_true_iff.mp hchk
+        cases hal : T.toIsa.assignArgs as with
+        | none =>
+          rw [hal] at hci
+          cases hrl : T.toIsa.assignRets bs <;> cases hsa : toSymArg T.toIsa i64 fn₂ <;>
+            (rw [hrl, hsa] at hci; rega_absurd hci)
+        | some argLocs =>
+          cases hrl : T.toIsa.assignRets bs with
+          | none =>
+            rw [hal, hrl] at hci
+            cases hsa : toSymArg T.toIsa i64 fn₂ <;> (rw [hsa] at hci; rega_absurd hci)
+          | some retLocs =>
+            cases hsa : toSymArg T.toIsa i64 fn₂ with
+            | none => rw [hal, hrl, hsa] at hci; rega_absurd hci
+            | some fnSa =>
+              rw [hal, hrl, hsa] at hci; dsimp only at hci
+              rega_peelO htg : abiTargets T.toIsa args₂ argLocs => tgts at hci
+              rega_peelO2 hsh : shuffle T.toIsa hints.nslots hints.saved st1
+                ((fnSa, .gpr fnReg) :: tgts) (hints.deadFlags.getD ip false) => sc st2 at hci
+              rega_peelO hb : bindAbiParams T.toIsa retLocs nv
+                (afterCallState T.toIsa hints.saved st2) => st4' at hci
+              simp only [Except.ok.injEq, Prod.mk.injEq] at hci
+              obtain ⟨rfl, rfl⟩ := hci
+              obtain ⟨hc1, hck⟩ := List.IsInfixAt.append hc
+              simp only [List.append_assoc] at hc1
+              obtain ⟨hmc, hc2⟩ := List.IsInfixAt.append hc1
+              obtain ⟨hsc, hcc⟩ := List.IsInfixAt.append hc2
+              simp only [wpRoInd] at hwp
+              obtain ⟨P, X', hspec, hk, hX⟩ := hwp
+              obtain ⟨hfnSpec, hbd⟩ := hind fn₁.val as bs (vals args₁) m P X' hhasInd hspec
+              have hzl : isZeroLeaf T.toIsa hints E tables = false := by
+                simp [isZeroLeaf, hhasInd]
+              have hmd4 : st4'.memDefs = .empty := bindAbiParams_memDefs hb
+              refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
+              refine shuffle_ok hy.spE hsh hsc hA1 hI1 fun s2 σ2 hok hA2 hI2 => ?_
+              refine callInd_ok hy hfn hargs hfnR hcallF hhasInd hal hrl hsa htg hb
+                (by simpa only [List.append_assoc] using hcc) hok hA2 hI2 hspec hfnSpec hbd
+                (fun g cs xs m' hX' => by
+                  have h := hRec.reclaimX g cs xs m' (hX g cs xs m' hX')
+                  simpa [RfTop, hzl] using h)
+                fun rets m' s3 σ3 hP hA3 hI3 => ?_
+              refine run_congr (by simp; omega)
+                ((ih rets (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) st4' ft fwd
+                  fwdTgts spCur Rest Q_cur X_cur ck nv' nl' ip' _ s3 σ3 m' hlk hck
+                  (FT_congr (by simp; omega) hft) hFb hSc hRec
+                  (hD.weaken fun _ hp => List.mem_append_right _ hp) hA3
+                  (hmd4 ▸ MemDefsOk.empty _ _ _) hI3 (hk rets m' hP))
 
 end Main
 

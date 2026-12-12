@@ -5,6 +5,7 @@ public import LeanQbe.T.RegaLemmas3c
 public import LeanQbe.T.RegaLemmasZero
 public import LeanQbe.T.RegaLemmasRemat
 public import LeanQbe.T.RegaLabNames
+import LeanQbe.T.RegaProofKit
 
 /-!
 # Structural Label-Cleanliness & Label-Bounds Proofs (`T.RegaLabClean`)
@@ -14,15 +15,14 @@ public import LeanQbe.T.RegaLabNames
   `lowerFn_labelsUnique`, `lowerFn_label_mem`, `lowerExpr_nv_le`, `lowerBlocks_nv_le`).
 -/
 set_option autoImplicit false
-public section
 
 namespace LeanQbe.T
 namespace Rega
 
 section Labels
 variable {I : Isa}
-theorem NoLab.nil : NoLab I [] := fun _ h => nomatch h
-theorem NoLab.append {a b : List I.Directive} (ha : NoLab I a) (hb : NoLab I b) :
+public theorem NoLab.nil : NoLab I [] := fun _ h => nomatch h
+public theorem NoLab.append {a b : List I.Directive} (ha : NoLab I a) (hb : NoLab I b) :
     NoLab I (a ++ b) := fun l h => (List.mem_append.mp h).elim (ha l) (hb l)
 
 /-! ### Split-free / `simp`-free option & result combinators -/
@@ -30,9 +30,6 @@ private theorem none_some_elim {α : Type} {x : α} {P : Prop}
     (h : (none : Option α) = some x) : P := nomatch h
 private theorem err_ok_elim {α ε : Type} {e : ε} {x : α} {P : Prop}
     (h : (Except.error e : Except ε α) = .ok x) : P := nomatch h
-private theorem ite_none_self {α : Type} {b : Bool} {x : α} {P : Prop}
-    (h : (if b then (none : Option α) else none) = some x) : P := by
-  cases b <;> exact none_some_elim h
 private theorem some_fst_eq {α β : Type} {a₁ a₂ : α} {b₁ b₂ : β}
     (h : (some (a₁, b₁) : Option (α × β)) = some (a₂, b₂)) : a₁ = a₂ :=
   congrArg Prod.fst (Option.some.inj h)
@@ -46,31 +43,9 @@ private theorem ok_quad_eq {A B C D ε : Type} {a₁ a₂ : A} {b₁ b₂ : B} {
     (h : (Except.ok (a₁, b₁, c₁, d₁) : Except ε (A × B × C × D)) = .ok (a₂, b₂, c₂, d₂)) :
     a₁ = a₂ ∧ b₁ = b₂ ∧ c₁ = c₂ ∧ d₁ = d₂ := by
   cases h; exact ⟨rfl, rfl, rfl, rfl⟩
-private theorem ite_err_ok {α ε : Type} {b : Bool} {e : ε} {x : Except ε α} {y : α}
-    (h : (if b then .error e else x) = .ok y) : x = .ok y := by
-  cases b; exact h; exact err_ok_elim h
 private theorem ite_ok_err {α ε : Type} {b : Bool} {x : Except ε α} {e : ε} {y : α}
     (h : (if b then x else .error e) = .ok y) : x = .ok y := by
   cases b; exact err_ok_elim h; exact h
-private theorem bind_some {α β : Type} {o : Option α} {f : α → Option β} {r : β}
-    (h : o.bind f = some r) {P : Prop} (hk : ∀ a, o = some a → f a = some r → P) : P := by
-  cases ho : o with
-  | none => rw [ho] at h; exact none_some_elim h | some a => rw [ho] at h; exact hk a ho h
-private theorem bind_some2 {α₁ α₂ β : Type} {o : Option (α₁ × α₂)}
-    {f : α₁ × α₂ → Option β} {r : β} (h : o.bind f = some r) {P : Prop}
-    (hk : ∀ a₁ a₂, o = some (a₁, a₂) → f (a₁, a₂) = some r → P) : P :=
-  bind_some h fun p h1 h2 => by rcases p with ⟨a₁, a₂⟩; exact hk a₁ a₂ h1 h2
-private theorem bind_some3 {α₁ α₂ α₃ β : Type} {o : Option (α₁ × α₂ × α₃)}
-    {f : α₁ × α₂ × α₃ → Option β} {r : β} (h : o.bind f = some r) {P : Prop}
-    (hk : ∀ a₁ a₂ a₃, o = some (a₁, a₂, a₃) → f (a₁, a₂, a₃) = some r → P) : P :=
-  bind_some h fun p h1 h2 => by rcases p with ⟨a₁, a₂, a₃⟩; exact hk a₁ a₂ a₃ h1 h2
-private theorem bind_some4 {α₁ α₂ α₃ α₄ β : Type} {o : Option (α₁ × α₂ × α₃ × α₄)}
-    {f : α₁ × α₂ × α₃ × α₄ → Option β} {r : β} (h : o.bind f = some r) {P : Prop}
-    (hk : ∀ a₁ a₂ a₃ a₄, o = some (a₁, a₂, a₃, a₄) → f (a₁, a₂, a₃, a₄) = some r → P) : P :=
-  bind_some h fun p h1 h2 => by rcases p with ⟨a₁, a₂, a₃, a₄⟩; exact hk a₁ a₂ a₃ a₄ h1 h2
-private theorem or_some {α : Type} {o₁ o₂ : Option α} {r : α} (h : (o₁ <|> o₂) = some r)
-    {P : Prop} (h₁ : o₁ = some r → P) (h₂ : o₂ = some r → P) : P :=
-  (orElse_eq_some h).elim h₁ h₂
 private theorem or_same_bind {α β : Type} {o₁ o₂ : Option α} {f : α → Option β} {r : β}
     (h : (o₁.bind f <|> o₂.bind f) = some r) {P : Prop} (hk : ∀ a, f a = some r → P) : P :=
   or_some h (fun h1 => bind_some h1 fun a _ => hk a) (fun h2 => bind_some h2 fun a _ => hk a)
@@ -191,7 +166,7 @@ theorem execMoves_clean {nslots : Nat} {saved : List I.Reg} {deadHint : Bool} :
   | [], _, _, _, h => by rw [← some_fst_eq h]; exact NoLab.nil
   | _ :: _, _, _, _, h => bind_some2 h fun _ _ h1 h2 =>
       map_clean2 h2 fun _ _ h3 => (execMove_clean hcl h1).append (execMoves_clean h3)
-theorem stepPre_clean {h : I.Hints} {ip : Nat} {st st' : SymState I} {c : List I.Directive}
+public theorem stepPre_clean {h : I.Hints} {ip : Nat} {st st' : SymState I} {c : List I.Directive}
     (hs : stepPre I h ip st = some (c, st')) : NoLab I c := by
   dsimp only [stepPre] at hs; cases hp : h.pre.find? ip with
   | none => rw [hp] at hs; rw [← some_fst_eq hs]; exact NoLab.nil | some ps =>
@@ -218,7 +193,7 @@ theorem execShufMoves_clean {nslots : Nat} {saved : List I.Reg} {deadHint : Bool
             exact bind_some (ite_else_none_eq h1).2 fun _ _ hrm =>
               map_clean hrm fun _ hr => rematAddImm64_clean hcl hr
           | _ => exact none_some_elim h1
-theorem shuffle_clean {nslots : Nat} {saved : List I.Reg} {st st' : SymState I}
+public theorem shuffle_clean {nslots : Nat} {saved : List I.Reg} {st st' : SymState I}
     {tgts : List (SymArg × I.Loc)} {deadHint : Bool} {c : List I.Directive}
     (hs : shuffle I nslots saved st tgts deadHint = some (c, st')) : NoLab I c := by
   dsimp only [shuffle] at hs
@@ -1300,7 +1275,7 @@ private theorem lowerOpBody_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState
         (fun h1 => map2_clean h1 fun _ hr => tryRematAdd64SameDst_clean hcl hr)
         (fun h1 => map6_clean h1 fun _ hr => trySlotOp_clean hcl hr)
 
-theorem lowerOp_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {ts : List Ty}
+public theorem lowerOp_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {ts : List Ty}
     {op : Op VNat ts} {deferFuse mulHiOk : Bool} {c : List I.Directive}
     (hl : lowerOp I h nv ip st op deferFuse mulHiOk = some (c, st')) : NoLab I c := by
   dsimp only [lowerOp] at hl; cases deferFuse
@@ -1324,7 +1299,7 @@ theorem lowerOp_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {ts : Li
         | some p => rcases p with ⟨_, _⟩; rw [hd] at hv; rw [← some_fst_eq hv]; exact NoLab.nil
   · exact or_some hl (fun h1 => map_clean h1 fun _ _ => NoLab.nil)
       (fun h2 => map_clean h2 fun _ _ => NoLab.nil)
-theorem lowerLoad_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {t : Ty}
+public theorem lowerLoad_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {t : Ty}
     {a : Arg VNat i64} {fz : Bool} {c : List I.Directive}
     (hl : lowerLoad I h nv ip st t a fz = some (c, st')) : NoLab I c := by
   dsimp only [lowerLoad] at hl; cases hel : (h.elide.getD ip false || fz) with
@@ -1393,7 +1368,7 @@ private theorem tryRmwStore_clean {st : SymState I} {vh : VariantHint} {t : Ty}
         | _ => exact hfb h
   | _ => exact none_some_elim h
 
-theorem lowerStore_clean {st st' : SymState I} {vh : VariantHint} {t : Ty} {v : Arg VNat t}
+public theorem lowerStore_clean {st st' : SymState I} {vh : VariantHint} {t : Ty} {v : Arg VNat t}
     {a : Arg VNat i64} {c : List I.Directive} (hl : lowerStore I st vh t v a = some (c, st')) :
     NoLab I c := by
   cases t with
@@ -1414,7 +1389,7 @@ theorem fnPrologue_clean (h : I.Hints) (E : Ext) (tables : List CallTable := [])
 theorem fnEpilogue_clean (h : I.Hints) (E : Ext) (tables : List CallTable := []) :
     NoLab I (fnEpilogue I h E tables) := by
   dsimp only [fnEpilogue]; cases isZeroLeaf I h E tables; exact hcl.epilogue _; exact NoLab.nil
-theorem fnPrologueSave_clean (h : I.Hints) (E : Ext) (tables : List CallTable := []) :
+public theorem fnPrologueSave_clean (h : I.Hints) (E : Ext) (tables : List CallTable := []) :
     NoLab I (fnPrologueSave I h E tables) := by
   dsimp only [fnPrologueSave]; cases isZeroLeaf I h E tables
   · cases hp : I.frame.enterFn? with
@@ -1433,17 +1408,17 @@ theorem fnRestoreEpilogue_clean (h : I.Hints) (E : Ext) (tables : List CallTable
       | some epi => exact hcl.leaveFn epi h.frameLocalSlots h.saved he
   · exact NoLab.nil
 
-private theorem preCallVzero_clean (doVz : Bool) : NoLab I (I.frame.preCallVzero doVz) := by
-  unfold FrameIsa.preCallVzero; cases doVz with | false => exact NoLab.nil | true =>
+public theorem preCallVzero_clean (doVz : Bool) : NoLab I (I.frame.preCallVzero doVz) := by
+  dsimp only [FrameIsa.preCallVzero]; cases doVz with | false => exact NoLab.nil | true =>
     cases hvz : I.frame.preCallVzero? with | none => exact NoLab.nil | some vz =>
       exact hcl.preCallVzero vz hvz
 private theorem epilogueVzero_clean (doVz : Bool) : NoLab I (I.frame.epilogueVzero doVz) := by
-  unfold FrameIsa.epilogueVzero; cases doVz with | false => exact NoLab.nil | true =>
+  dsimp only [FrameIsa.epilogueVzero]; cases doVz with | false => exact NoLab.nil | true =>
     cases hvz : I.frame.epilogueVzero? with | none => exact NoLab.nil | some vz =>
       exact hcl.epilogueVzero vz hvz
 
 omit hcl in
-theorem lowerTail_spec {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
+public theorem lowerTail_spec {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
     {st : SymState I} {mc tail : List I.Directive}
     {ts : List Ty} {args : Tup (Arg VNat) ts} {locs : Tup (AbiReg I.Reg I.VReg) ts}
     {nv nl ip : Nat} {c : List I.Directive} {nv' nl' ip' : Nat}
@@ -1467,17 +1442,15 @@ variable {I : Isa}
 
 /-! ### Structural label bounds for `lowerExpr`/`lowerBlocks` -/
 
-theorem prepend_ok {pre : List I.Directive} {r : Res I} {c : List I.Directive} {nv nl ip : Nat}
-    (h : prepend pre r = .ok (c, nv, nl, ip)) : ∃ c0, r = .ok (c0, nv, nl, ip) ∧ c = pre ++ c0 := by
+public theorem prepend_ok {pre : List I.Directive} {r : Res I} {c : List I.Directive}
+    {nv nl ip : Nat}
+    (h : prepend pre r = .ok (c, nv, nl, ip)) :
+    ∃ c0, r = .ok (c0, nv, nl, ip) ∧ c = pre ++ c0 := by
   cases r with | error _ => exact err_ok_elim h | ok q =>
-    rcases q with ⟨c0, _, _, _⟩; rcases ok_quad_eq h with ⟨rfl, rfl, rfl, rfl⟩; exact ⟨c0, rfl, rfl⟩
+    rcases q with ⟨c0, _, _, _⟩; rcases ok_quad_eq h with ⟨rfl, rfl, rfl, rfl⟩
+    exact ⟨c0, rfl, rfl⟩
 
-theorem ite_cases {α : Type} {p : Prop} [Decidable p] {a b r : α} (h : (if p then a else b) = r) :
-    a = r ∨ b = r := by
-  dsimp only [ite] at h
-  cases ‹Decidable p› with | isTrue _ => exact Or.inl h | isFalse _ => exact Or.inr h
-
-theorem finishJnz_ok {rs : List Ty} {fn : Sym} {nl : Nat} {tgt : Option Nat}
+public theorem finishJnz_ok {rs : List Ty} {fn : Sym} {nl : Nat} {tgt : Option Nat}
     {b : Expr VNat LNat rs} {br c₁ c₂ : List I.Directive} {nv₂ nl₂ ip₂ : Nat}
     {c : List I.Directive} {nv' nl' ip' : Nat}
     (h : finishJnzBranch I fn nl tgt b br c₁ c₂ nv₂ nl₂ ip₂ = .ok (c, nv', nl', ip')) :
@@ -1491,7 +1464,8 @@ theorem finishJnz_ok {rs : List Ty} {fn : Sym} {nl : Nat} {tgt : Option Nat}
     | _ => exact err_ok_elim h
 
 /-- `jnz` code: `br ++ c₁ ++ [label nl] ++ c₂` with `c₁`, `c₂` in disjoint ranges above `nl`. -/
-theorem LabOk.jnz (hcl : LabelClean I) {fn : Sym} {nl a b d : Nat} {br c₁ c₂ : List I.Directive}
+public theorem LabOk.jnz (hcl : LabelClean I) {fn : Sym} {nl a b d : Nat}
+    {br c₁ c₂ : List I.Directive}
     (hbr : NoLab I br) (hab : nl < a ∧ a ≤ b ∧ b ≤ d) (h₁ : LabOk I (lrange fn (nl + 1) b) c₁)
     (h₂ : LabOk I (lrange fn b d) c₂) {c : List I.Directive}
     (hc : c = br ++ c₁ ∨ c = br ++ c₁ ++ [I.frame.label (lname fn nl)] ++ c₂ ∨
@@ -1558,7 +1532,7 @@ private theorem fuseJnzChoice_clean {I : Isa} {h : I.Hints} {fn : Sym} {nl ipT i
       · exact hArm hfwd
       · exact hArm hinv
 
-private theorem jnzSetup_clean (hcl : LabelClean I) {h : I.Hints} {fn : Sym} {nl ipT ipE : Nat}
+public theorem jnzSetup_clean (hcl : LabelClean I) {h : I.Hints} {fn : Sym} {nl ipT ipE : Nat}
     {rs : List Ty} {st1 : SymState I} {t e : Expr VNat LNat rs} {ft : Option Nat} {cond : JnzCond I}
     {fwd : Trie Nat} {inv : Bool} {tgt : Option Nat} {br : List I.Directive} {stBr : SymState I}
     (hj : jnzSetup I h fn nl ipT ipE st1 t e ft cond fwd = some (inv, tgt, br, stBr)) :
@@ -1735,25 +1709,7 @@ private theorem ccmpArm_wrap {h : I.Hints} {E : Ext} {tables : List CallTable}
     exact ⟨h1, Nat.le_trans hle1 h2, fun hcl =>
       ((h3 hcl).mono fun _ hl => lrange_mono hl hle1 (Nat.le_refl _)).pre (hcode hcl)⟩
 
-private theorem lowerExpr_let_eq {h : I.Hints} {E : Ext} {tables : List CallTable}
-    {usesYmm : Bool} {spCur : Nat} {fn : Sym} {rs ts : List Ty}
-    (op : Op VNat ts) (k : Tup VNat ts → Expr VNat LNat rs) (nv nl ip : Nat)
-    (st : SymState I) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool) :
-    lowerExpr I h E fn (.let_ op k) nv nl ip st ft fwd fwdTgts tables usesYmm spCur =
-      (match stepPre I h ip st with
-       | none => .error "let: pre"
-       | some (mc, st1) =>
-         let k' := k (Tup.levels ts nv)
-         let df := deferJnzNext I h fn nv nl ip st1 op k' || deferLeaNext I h nv ip st1 op k' ||
-           deferExtraNext I h fn nv nl ip st1 op k'
-         match lowerOp I h nv ip st1 op df (h.mulHiIps.getD ip false) with
-         | none => .error "let: op"
-         | some (c1, st2) => prepend (mc ++ c1)
-             (lowerExpr I h E fn k' (nv + ts.length) nl (ip + 1) st2 ft fwd fwdTgts
-               tables usesYmm spCur)) := by
-  delta lowerExpr lowerExpr._f; rfl
-
-theorem lowerSymAddr_clean {h : I.Hints} {nv : Nat}
+private theorem lowerSymAddr_clean {h : I.Hints} {nv : Nat}
     {st st' : SymState I} {emit? : Option (I.Reg → Sym → List I.Directive)}
     (hemit : ∀ emit d sym, emit? = some emit → NoLab I (emit d sym))
     {sym : Sym} {c : List I.Directive}
@@ -1766,29 +1722,30 @@ theorem lowerSymAddr_clean {h : I.Hints} {nv : Nat}
       | gpr d => rw [← some_fst_eq (ite_none_eq hl).2]; exact hemit emit d sym hem
       | _ => exact none_some_elim hl
 
-theorem lowerRoAddr_clean (hcl : LabelClean I) {h : I.Hints} {nv : Nat}
+public theorem lowerRoAddr_clean (hcl : LabelClean I) {h : I.Hints} {nv : Nat}
     {st st' : SymState I} {sym : Sym} {c : List I.Directive}
     (hl : lowerRoAddr I h nv st sym = some (c, st')) : NoLab I c :=
   lowerSymAddr_clean (fun emit d s hro => hcl.roAddr emit d s hro) hl
 
-theorem lowerFnAddr_clean (hcl : LabelClean I) {h : I.Hints} {nv : Nat}
+private theorem lowerFnAddr_clean (hcl : LabelClean I) {h : I.Hints} {nv : Nat}
     {st st' : SymState I} {sym : Sym} {c : List I.Directive}
     (hl : lowerFnAddr I h nv st sym = some (c, st')) : NoLab I c :=
   lowerSymAddr_clean (fun emit d s hfn => hcl.fnAddr emit d s hfn) hl
 
-theorem lowerCallIndStep_clean (hcl : LabelClean I) {as bs : List Ty} {h : I.Hints} {E : Ext}
+private theorem lowerCallIndStep_clean (hcl : LabelClean I) {as bs : List Ty}
+    {h : I.Hints} {E : Ext}
     {nv ip : Nat} {st1 st4 : SymState I} {fnArg : Arg VNat i64} {args : Tup (Arg VNat) as}
     {usesYmm : Bool} {c : List I.Directive}
     (hl : lowerCallIndStep (bs := bs) I h E nv ip st1 fnArg args usesYmm = .ok (c, st4)) :
     NoLab I c := by
-  unfold lowerCallIndStep at hl
+  dsimp only [lowerCallIndStep] at hl
   cases hreg : I.frame.callIndReg? with
   | none => rw [hreg] at hl; exact err_ok_elim hl
   | some fnReg =>
     cases hci : I.frame.callInd? with
     | none => rw [hreg, hci] at hl; exact err_ok_elim hl
     | some callFn =>
-      rw [hreg, hci] at hl; dsimp only at hl; replace hl := ite_err_ok hl
+      rw [hreg, hci] at hl; dsimp only at hl; replace hl := ite_err_ok_val hl
       cases ha : I.assignArgs as with
       | none => rw [ha] at hl; exact err_ok_elim hl
       | some aL =>
@@ -1799,22 +1756,14 @@ theorem lowerCallIndStep_clean (hcl : LabelClean I) {as bs : List Ty} {h : I.Hin
           | none => rw [ha, hr0, hfa] at hl; exact err_ok_elim hl
           | some fnSa =>
             rw [ha, hr0, hfa] at hl; dsimp only at hl
-            cases hat : abiTargets I args aL with
-            | none => rw [hat] at hl; exact err_ok_elim hl
-            | some tgts =>
-              rw [hat] at hl; dsimp only at hl
-              cases hsh : shuffle I h.nslots h.saved st1 ((fnSa, .gpr fnReg) :: tgts)
-                  (h.deadFlags.getD ip false) with
-              | none => rw [hsh] at hl; exact err_ok_elim hl
-              | some q =>
-                rcases q with ⟨sc, st2⟩; rw [hsh] at hl; dsimp only at hl
-                cases hb : bindAbiParams I rL nv (afterCallState I h.saved st2) with
-                | none => rw [hb] at hl; exact err_ok_elim hl
-                | some st4' =>
-                  rw [hb] at hl; simp only [Except.ok.injEq, Prod.mk.injEq] at hl
-                  rcases hl with ⟨rfl, _⟩
-                  exact (((shuffle_clean hcl hsh).append (canonAbiCode_clean hcl _ _)).append
-                    (preCallVzero_clean hcl _)).append (hcl.callInd fnReg callFn hreg hci)
+            rega_peelO hat : abiTargets I args aL => tgts at hl
+            rega_peelO2 hsh : shuffle I h.nslots h.saved st1 ((fnSa, .gpr fnReg) :: tgts)
+              (h.deadFlags.getD ip false) => sc st2 at hl
+            rega_peelO hb : bindAbiParams I rL nv (afterCallState I h.saved st2) => st4' at hl
+            simp only [Except.ok.injEq, Prod.mk.injEq] at hl
+            rcases hl with ⟨rfl, _⟩
+            exact (((shuffle_clean hcl hsh).append (canonAbiCode_clean hcl _ _)).append
+              (preCallVzero_clean hcl _)).append (hcl.callInd fnReg callFn hreg hci)
 
 mutual
 private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable}
@@ -1825,318 +1774,279 @@ private theorem lowerExpr_labels_aux {h : I.Hints} {E : Ext} {tables : List Call
     lowerExpr I h E fn e nv nl ip st ft fwd fwdTgts tables usesYmm spCur = .ok (c, nv', nl', ip') →
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c)
   | .let_ (ts := ts) op k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
-    rw [lowerExpr_let_eq] at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
-      cases hop : lowerOp I h nv ip st1 op _ (h.mulHiIps.getD ip false) with
-      | none => rw [hop] at he; exact err_ok_elim he | some q =>
-        rcases q with ⟨c1, st2⟩; rw [hop] at he; obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-        obtain ⟨h1, h2, h3⟩ :=
-          lowerExpr_labels_aux (k (Tup.levels ts nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
-        exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
-          (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerOp_clean hcl hop))⟩
+    step_lowerExpr he
+    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
+    rega_peelO2 hop : lowerOp I h nv ip st1 op _ (h.mulHiIps.getD ip false) => c1 st2 at he
+    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k (Tup.levels ts nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
+    exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
+      (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerOp_clean hcl hop))⟩
   | .roAddr sym k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
-    unfold lowerExpr at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
-      cases hro : lowerRoAddr I h nv st1 sym with
-      | none => rw [hro] at he; exact err_ok_elim he | some q =>
-        rcases q with ⟨c1, st2⟩; rw [hro] at he; obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-        obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k nv) _ _ _ _ _ _ _ _ _ _ _ _ hr
-        exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
-          (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerRoAddr_clean hcl hro))⟩
+    step_lowerExpr he
+    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
+    rega_peelO2 hro : lowerRoAddr I h nv st1 sym => c1 st2 at he
+    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k nv) _ _ _ _ _ _ _ _ _ _ _ _ hr
+    exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
+      (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerRoAddr_clean hcl hro))⟩
   | .fnAddr sym k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
-    unfold lowerExpr at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
-      cases hfn : lowerFnAddr I h nv st1 sym with
-      | none => rw [hfn] at he; exact err_ok_elim he | some q =>
-        rcases q with ⟨c1, st2⟩; rw [hfn] at he; obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-        obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k nv) _ _ _ _ _ _ _ _ _ _ _ _ hr
-        exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
-          (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerFnAddr_clean hcl hfn))⟩
+    step_lowerExpr he
+    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
+    rega_peelO2 hfn : lowerFnAddr I h nv st1 sym => c1 st2 at he
+    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k nv) _ _ _ _ _ _ _ _ _ _ _ _ hr
+    exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
+      (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerFnAddr_clean hcl hfn))⟩
   | .callInd (bs := bs) fnArg args k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur,
       c, nv', nl', ip', he => by
-    unfold lowerExpr at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
-      cases hci : lowerCallIndStep (bs := bs) I h E nv ip st1 fnArg args usesYmm with
-      | error _ => rw [hci] at he; exact err_ok_elim he | ok q =>
-        rcases q with ⟨c1, st4⟩; rw [hci] at he; obtain ⟨c0, hr, rfl⟩ := prepend_ok he
+    step_lowerExpr he
+    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
+    cases hci : lowerCallIndStep (bs := bs) I h E nv ip st1 fnArg args usesYmm with
+    | error _ => rw [hci] at he; exact err_ok_elim he
+    | ok q =>
+      rcases q with ⟨c1, st4⟩; rw [hci] at he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
+      obtain ⟨h1, h2, h3⟩ :=
+        lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
+      exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
+        (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerCallIndStep_clean hcl hci))⟩
+  | .load t a k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
+    step_lowerExpr he
+    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
+    rega_peelO2 hld : lowerLoad I h nv ip st1 t a (loadSextNext I h nv ip st1 t a (k nv)) =>
+      c1 st2 at he
+    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k nv) _ _ _ _ _ _ _ _ _ _ _ _ hr
+    exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
+      (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerLoad_clean hcl hld))⟩
+  | .store (t := t) v a k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
+    step_lowerExpr he
+    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
+    rega_peelO2 hst : lowerStore I st1 (h.variant.getD ip .default) t v a => c1 st2 at he
+    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux k _ _ _ _ _ _ _ _ _ _ _ _ hr
+    exact ⟨h1, h2, fun hcl =>
+      (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerStore_clean hcl hst))⟩
+  | .call (as := as) (bs := bs) f args k _, nv, nl, ip, st, ft, fwd, fwdTgts, spCur,
+      c, nv', nl', ip', he => by
+    step_lowerExpr he
+    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
+    replace he := ite_err_ok_val he
+    cases ha : I.assignArgs as with
+    | none => rw [ha] at he; exact err_ok_elim he
+    | some aL =>
+      cases hr0 : I.assignRets bs with
+      | none => rw [ha, hr0] at he; exact err_ok_elim he
+      | some rL =>
+        rw [ha, hr0] at he; dsimp only at he
+        rega_peelO hat : abiTargets I args aL => tgts at he
+        rega_peelO2 hsh : shuffle I h.nslots h.saved st1 tgts (h.deadFlags.getD ip false) =>
+          sc st2 at he
+        rega_peelO hb : bindAbiParams I rL nv (afterCallState I h.saved st2) => st4 at he
+        obtain ⟨_, hr, rfl⟩ := prepend_ok he
         obtain ⟨h1, h2, h3⟩ :=
           lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
         exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
-          (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerCallIndStep_clean hcl hci))⟩
-  | .load t a k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
-    unfold lowerExpr at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
-      cases hld : lowerLoad I h nv ip st1 t a (loadSextNext I h nv ip st1 t a (k nv)) with
-      | none => rw [hld] at he; exact err_ok_elim he | some q =>
-        rcases q with ⟨c1, st2⟩; rw [hld] at he; obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-        obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux (k nv) _ _ _ _ _ _ _ _ _ _ _ _ hr
-        exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
-          (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerLoad_clean hcl hld))⟩
-  | .store (t := t) v a k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
-    unfold lowerExpr at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
-      cases hst : lowerStore I st1 (h.variant.getD ip .default) t v a with
-      | none => rw [hst] at he; exact err_ok_elim he | some q =>
-        rcases q with ⟨c1, st2⟩; rw [hst] at he; obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-        obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux k _ _ _ _ _ _ _ _ _ _ _ _ hr
-        exact ⟨h1, h2, fun hcl =>
-          (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerStore_clean hcl hst))⟩
-  | .call (as := as) (bs := bs) f args k _, nv, nl, ip, st, ft, fwd, fwdTgts, spCur,
-      c, nv', nl', ip', he => by
-    unfold lowerExpr at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he; replace he := ite_err_ok he
-      cases ha : I.assignArgs as with | none => rw [ha] at he; exact err_ok_elim he | some aL =>
-        rw [ha] at he
-        cases hr0 : I.assignRets bs with | none => rw [hr0] at he; exact err_ok_elim he | some rL =>
-          rw [hr0] at he; dsimp only at he
-          cases hat : abiTargets I args aL with
-          | none => rw [hat] at he; exact err_ok_elim he | some tgts =>
-            rw [hat] at he; dsimp only at he
-            cases hsh : shuffle I h.nslots h.saved st1 tgts (h.deadFlags.getD ip false) with
-            | none => rw [hsh] at he; exact err_ok_elim he | some q =>
-              rcases q with ⟨sc, st2⟩; rw [hsh] at he; dsimp only at he
-              cases hb : bindAbiParams I rL nv (afterCallState I h.saved st2) with
-              | none => rw [hb] at he; exact err_ok_elim he | some st4 =>
-                rw [hb] at he; obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-                obtain ⟨h1, h2, h3⟩ :=
-                  lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
-                exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
-                  (h3 hcl).pre (((((stepPre_clean hcl hpre).append (shuffle_clean hcl hsh)).append
-                    (canonAbiCode_clean hcl _ _)).append (preCallVzero_clean hcl _)).append
-                      (hcl.call _))⟩
+          (h3 hcl).pre (((((stepPre_clean hcl hpre).append (shuffle_clean hcl hsh)).append
+            (canonAbiCode_clean hcl _ _)).append (preCallVzero_clean hcl _)).append
+              (hcl.call _))⟩
   | .callTable (as := as) (bs := bs) tbl idx args k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur,
       c, nv', nl', ip', he => by
-    unfold lowerExpr at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
-      cases hidxR : I.frame.callIdxReg? with
-      | none => rw [hidxR] at he; exact err_ok_elim he | some idxReg =>
-        rw [hidxR] at he; dsimp only at he; replace he := ite_err_ok he
-        cases ha : I.assignArgs as with | none => rw [ha] at he; exact err_ok_elim he | some aL =>
-          rw [ha] at he
-          cases hr0 : I.assignRets bs with
-          | none => rw [hr0] at he; exact err_ok_elim he | some rL =>
-            rw [hr0] at he
-            cases htsa : toSymArg I i32 idx with
-            | none => rw [htsa] at he; exact err_ok_elim he | some idxSa =>
-              rw [htsa] at he; dsimp only at he
-              cases hat : abiTargets I args aL with
-              | none => rw [hat] at he; exact err_ok_elim he | some tgts =>
-                rw [hat] at he; dsimp only at he
-                cases hsh : shuffle I h.nslots h.saved st1 ((idxSa, .gpr idxReg) :: tgts)
-                    (h.deadFlags.getD ip false) with
-                | none => rw [hsh] at he; exact err_ok_elim he | some q =>
-                  rcases q with ⟨sc, st2⟩; rw [hsh] at he; dsimp only at he
-                  cases hb : bindAbiParams I rL nv (afterCallState I h.saved st2) with
-                  | none => rw [hb] at he; exact err_ok_elim he | some st4 =>
-                    rw [hb] at he; obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-                    obtain ⟨h1, h2, h3⟩ :=
-                      lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
-                    refine ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
-                      (h3 hcl).pre ((((((stepPre_clean hcl hpre).append
-                        (shuffle_clean hcl hsh)).append (canonAbiCode_clean hcl _ _)).append
-                          ?_).append (preCallVzero_clean hcl _)).append
-                            (hcl.callTable idxReg tbl.name hidxR))⟩
-                    cases abiHeld I st2.regs st2.zeroExt32 i32 idxReg idxSa
-                    · exact hcl.canonAbi i32 idxReg
-                    · exact NoLab.nil
+    step_lowerExpr he
+    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
+    rega_peelO hidxR : I.frame.callIdxReg? => idxReg at he
+    replace he := ite_err_ok_val he
+    cases ha : I.assignArgs as with
+    | none => rw [ha] at he; exact err_ok_elim he
+    | some aL =>
+      cases hr0 : I.assignRets bs with
+      | none => rw [ha, hr0] at he; exact err_ok_elim he
+      | some rL =>
+        cases htsa : toSymArg I i32 idx with
+        | none => rw [ha, hr0, htsa] at he; exact err_ok_elim he
+        | some idxSa =>
+          rw [ha, hr0, htsa] at he; dsimp only at he
+          rega_peelO hat : abiTargets I args aL => tgts at he
+          rega_peelO2 hsh : shuffle I h.nslots h.saved st1 ((idxSa, .gpr idxReg) :: tgts)
+            (h.deadFlags.getD ip false) => sc st2 at he
+          rega_peelO hb : bindAbiParams I rL nv (afterCallState I h.saved st2) => st4 at he
+          obtain ⟨_, hr, rfl⟩ := prepend_ok he
+          obtain ⟨h1, h2, h3⟩ :=
+            lowerExpr_labels_aux (k (Tup.levels bs nv)) _ _ _ _ _ _ _ _ _ _ _ _ hr
+          refine ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2, fun hcl =>
+            (h3 hcl).pre ((((((stepPre_clean hcl hpre).append
+              (shuffle_clean hcl hsh)).append (canonAbiCode_clean hcl _ _)).append
+                ?_).append (preCallVzero_clean hcl _)).append
+                  (hcl.callTable idxReg tbl.name hidxR))⟩
+          cases abiHeld I st2.regs st2.zeroExt32 i32 idxReg idxSa
+          · exact hcl.canonAbi i32 idxReg
+          · exact NoLab.nil
   | .stackalloc size align (ts := ts) body k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur,
       c, nv', nl', ip', he => by
-    unfold lowerExpr at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
-      cases hsp : I.frame.spOff? with
-      | none => rw [hsp] at he; exact err_ok_elim he | some spOffFn =>
-        rw [hsp] at he; dsimp only at he; replace he := ite_err_ok (ite_err_ok he)
-        cases hdst : h.dest.find? nv with
-        | none => rw [hdst] at he; exact err_ok_elim he | some loc =>
-          rw [hdst] at he
-          cases loc with
-          | gpr rd =>
-            dsimp only at he; replace he := ite_err_ok he
-            cases hen : h.entry.find? nl with
-            | none => rw [hen] at he; exact err_ok_elim he | some en =>
-              rw [hen] at he; dsimp only at he; replace he := ite_err_ok he
-              cases hb : lowerExpr I h E fn (body nv nl) (nv + 1) (nl + 1) (ip + 1) _
-                  (some nl) .empty .empty tables usesYmm (stackAlignUp spCur align + size) with
-              | error _ => rw [hb] at he; exact err_ok_elim he | ok r1 =>
-                rcases r1 with ⟨cb, nv1, nl1, ip1⟩; rw [hb] at he; dsimp only at he
-                cases hbb : buildEntryBaseZ I h.nslots st1.vecWidths en.live en.liveZ
-                    { regs := [], slots := .empty, defs := st1.defs,
-                      vecWidths := st1.vecWidths } with
-                | none => rw [hbb] at he; exact err_ok_elim he | some baseSt =>
-                  rw [hbb] at he; dsimp only at he
-                  cases hbp : bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv1 baseSt with
-                  | none => rw [hbp] at he; exact err_ok_elim he | some initSt =>
-                    rw [hbp] at he; obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-                    obtain ⟨a1, a2, a3⟩ :=
-                      lowerExpr_labels_aux (body nv nl) _ _ _ _ _ _ _ _ _ _ _ _ hb
-                    obtain ⟨b1, b2, b3⟩ :=
-                      lowerExpr_labels_aux (k (Tup.levels ts nv1)) _ _ _ _ _ _ _ _ _ _ _ _ hr
-                    have hnv : nv ≤ nv' :=
-                      Nat.le_trans (Nat.le_succ nv)
-                        (Nat.le_trans a1 (Nat.le_trans (Nat.le_add_right _ _) b1))
-                    have hnl : nl ≤ nl' :=
-                      Nat.le_trans (Nat.le_succ nl) (Nat.le_trans a2 b2)
-                    refine ⟨hnv, hnl, fun hcl => ?_⟩
-                    let ptrOff :=
-                      if h.allocBytes == 0 then 0 else 8 * h.slabBaseSlot + stackAlignUp spCur align
-                    have hpre' : NoLab I (mc ++ spOffFn rd ptrOff) :=
-                      (stepPre_clean hcl hpre).append (hcl.spOff spOffFn rd ptrOff hsp)
-                    have hcb : LabOk I (lrange fn (nl + 1) nl1) (mc ++ spOffFn rd ptrOff ++ cb) :=
-                      (a3 hcl).pre hpre'
-                    have hlab : LabOk I (lrange fn nl (nl + 1)) [I.frame.label (lname fn nl)] :=
-                      (LabOk.single hcl _).mono fun _ hl =>
-                        ⟨nl, Nat.le_refl _, Nat.lt_succ_self _, hl⟩
-                    have h1 : LabOk I (lrange fn nl nl1)
-                        (mc ++ spOffFn rd ptrOff ++ cb ++ [I.frame.label (lname fn nl)]) :=
-                      hcb.append hlab
-                        (fun _ ha hb' => lrange_disj ha hb' (Or.inr (Nat.le_refl _)))
-                        (fun _ h' => h'.elim
-                          (fun ha => lrange_mono ha (Nat.le_succ nl) (Nat.le_refl _))
-                          (fun hb' => lrange_mono hb' (Nat.le_refl _) a2))
-                    exact h1.append (b3 hcl)
-                      (fun _ ha hb' => lrange_disj ha hb' (Or.inl (Nat.le_refl _)))
-                      (fun _ h' => h'.elim
-                        (fun ha => lrange_mono ha (Nat.le_refl _) b2)
-                        (fun hb' => lrange_mono hb' (Nat.le_trans (Nat.le_succ nl) a2)
-                          (Nat.le_refl _)))
-          | _ => exact err_ok_elim he
+    step_lowerExpr he
+    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
+    rega_peelO hsp : I.frame.spOff? => spOffFn at he
+    replace he := ite_err_ok_val (ite_err_ok_val he)
+    cases hdst : h.dest.find? nv with
+    | none => rw [hdst] at he; exact err_ok_elim he
+    | some loc =>
+      rw [hdst] at he
+      cases loc with
+      | gpr rd =>
+        dsimp only at he; replace he := ite_err_ok_val he
+        rega_peelO hen : h.entry.find? nl => en at he
+        replace he := ite_err_ok_val he
+        rega_peelOk4 hb : lowerExpr I h E fn (body nv nl) (nv + 1) (nl + 1) (ip + 1) _
+          (some nl) .empty .empty tables usesYmm (stackAlignUp spCur align + size) =>
+          cb nv1 nl1 ip1 at he
+        rega_peelO hbb : buildEntryBaseZ I h.nslots st1.vecWidths en.live en.liveZ
+          { regs := [], slots := .empty, defs := st1.defs, vecWidths := st1.vecWidths } =>
+          baseSt at he
+        rega_peelO hbp : bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv1 baseSt =>
+          initSt at he
+        obtain ⟨_, hr, rfl⟩ := prepend_ok he
+        obtain ⟨a1, a2, a3⟩ := lowerExpr_labels_aux (body nv nl) _ _ _ _ _ _ _ _ _ _ _ _ hb
+        obtain ⟨b1, b2, b3⟩ :=
+          lowerExpr_labels_aux (k (Tup.levels ts nv1)) _ _ _ _ _ _ _ _ _ _ _ _ hr
+        have hnv : nv ≤ nv' :=
+          Nat.le_trans (Nat.le_succ nv) (Nat.le_trans a1 (Nat.le_trans (Nat.le_add_right _ _) b1))
+        have hnl : nl ≤ nl' := Nat.le_trans (Nat.le_succ nl) (Nat.le_trans a2 b2)
+        refine ⟨hnv, hnl, fun hcl => ?_⟩
+        let ptrOff := if h.allocBytes == 0 then 0 else 8 * h.slabBaseSlot + stackAlignUp spCur align
+        have hpre' : NoLab I (mc ++ spOffFn rd ptrOff) :=
+          (stepPre_clean hcl hpre).append (hcl.spOff spOffFn rd ptrOff hsp)
+        have hcb : LabOk I (lrange fn (nl + 1) nl1) (mc ++ spOffFn rd ptrOff ++ cb) :=
+          (a3 hcl).pre hpre'
+        have hlab : LabOk I (lrange fn nl (nl + 1)) [I.frame.label (lname fn nl)] :=
+          (LabOk.single hcl _).mono fun _ hl => ⟨nl, Nat.le_refl _, Nat.lt_succ_self _, hl⟩
+        have h1 : LabOk I (lrange fn nl nl1)
+            (mc ++ spOffFn rd ptrOff ++ cb ++ [I.frame.label (lname fn nl)]) :=
+          hcb.append hlab
+            (fun _ ha hb' => lrange_disj ha hb' (Or.inr (Nat.le_refl _)))
+            (fun _ h' => h'.elim
+              (fun ha => lrange_mono ha (Nat.le_succ nl) (Nat.le_refl _))
+              (fun hb' => lrange_mono hb' (Nat.le_refl _) a2))
+        exact h1.append (b3 hcl)
+          (fun _ ha hb' => lrange_disj ha hb' (Or.inl (Nat.le_refl _)))
+          (fun _ h' => h'.elim
+            (fun ha => lrange_mono ha (Nat.le_refl _) b2)
+            (fun hb' => lrange_mono hb' (Nat.le_trans (Nat.le_succ nl) a2) (Nat.le_refl _)))
+      | _ => exact err_ok_elim he
   | .jnz (.imm b) t e, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
-    unfold lowerExpr at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨mc, st1⟩; rw [hpre] at he; obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-      cases b <;> dsimp only [ite, dite] at hr
-      · obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux e _ _ _ _ _ _ _ _ _ _ _ _ hr
-        exact ⟨h1, h2, fun hcl => (h3 hcl).pre (stepPre_clean hcl hpre)⟩
-      · obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ hr
-        exact ⟨h1, h2, fun hcl => (h3 hcl).pre (stepPre_clean hcl hpre)⟩
+    step_lowerExpr he
+    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
+    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    cases b <;> dsimp only [ite, dite] at hr
+    · obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux e _ _ _ _ _ _ _ _ _ _ _ _ hr
+      exact ⟨h1, h2, fun hcl => (h3 hcl).pre (stepPre_clean hcl hpre)⟩
+    · obtain ⟨h1, h2, h3⟩ := lowerExpr_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ hr
+      exact ⟨h1, h2, fun hcl => (h3 hcl).pre (stepPre_clean hcl hpre)⟩
   | .jnz (.var cx) t e, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip', he => by
-    unfold lowerExpr at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨mc, st1⟩; rw [hpre] at he; dsimp only at he
-      cases hcd : findJnzCond I h.nslots st1 cx with
-      | none => rw [hcd] at he; exact err_ok_elim he | some cond =>
-        rw [hcd] at he; dsimp only at he
-        cases hstC : ccmpStart? I h nv nl ip st1 cond t e with
-        | some q =>
-          rcases q with ⟨_, _, _, _, wantTrue, _, _⟩; rw [hstC] at he
-          obtain ⟨_, hr, rfl⟩ := prepend_ok he
-          cases wantTrue <;> dsimp only [ite, dite] at hr
-          · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-            exact ⟨h1, Nat.le_trans (Nat.le_succ nl) h2, fun hcl =>
-              ((h3 hcl).mono fun _ hl => lrange_mono hl (Nat.le_succ nl) (Nat.le_refl _)).pre
-                ((stepPre_clean hcl hpre).append (ccmpStart_clean hcl hstC))⟩
-          · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels_aux e _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-            exact ⟨h1, Nat.le_trans (Nat.le_succ nl) h2, fun hcl =>
-              ((h3 hcl).mono fun _ hl => lrange_mono hl (Nat.le_succ nl) (Nat.le_refl _)).pre
-                ((stepPre_clean hcl hpre).append (ccmpStart_clean hcl hstC))⟩
-        | none =>
-          rw [hstC] at he; dsimp only at he
-          cases hs : jnzSetup I h fn nl (jnzIpT nv nl ip t e) (ip + 1) st1 t e ft cond fwd with
-          | none => rw [hs] at he; exact err_ok_elim he | some q =>
-            rcases q with ⟨inv, tgt?, br, stBr⟩; rw [hs] at he; dsimp only at he
-            cases he₁ : lowerExpr I h E fn e nv (nl + 1) (ip + 1) stBr _ fwd fwdTgts
-              tables usesYmm spCur with
-            | error _ => rw [he₁] at he; exact err_ok_elim he | ok r1 =>
-              rcases r1 with ⟨ce, nv1, nl1, ip1⟩; rw [he₁] at he; dsimp only at he
-              cases he₂ :
-                  lowerExpr I h E fn t nv1 nl1 ip1 stBr _ fwd fwdTgts tables usesYmm spCur with
-              | error _ => rw [he₂] at he; exact err_ok_elim he | ok r2 =>
-                rcases r2 with ⟨ct, nv2, nl2, ip2⟩; rw [he₂] at he
-                obtain ⟨_, hr, rfl⟩ := prepend_ok he
-                obtain ⟨a1, a2, a3⟩ := lowerExpr_labels_aux e _ _ _ _ _ _ _ _ _ _ _ _ he₁
-                obtain ⟨b1, b2, b3⟩ := lowerExpr_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ he₂
-                have hnv : nv ≤ _ := Nat.le_trans a1 b1
-                have hnl : nl ≤ _ := Nat.le_trans (Nat.le_succ nl) (Nat.le_trans a2 b2)
-                cases inv
-                · obtain ⟨rfl, rfl, hc⟩ := finishJnz_ok hr
-                  exact ⟨hnv, hnl, fun hcl => (LabOk.jnz hcl (jnzSetup_clean hcl hs)
-                    ⟨Nat.lt_succ_self _, a2, b2⟩ (a3 hcl) (b3 hcl)
-                    (hc.elim Or.inl fun h => Or.inr (Or.inl h))).pre (stepPre_clean hcl hpre)⟩
-                · obtain ⟨rfl, rfl, hc⟩ := finishJnz_ok hr
-                  exact ⟨hnv, hnl, fun hcl => (LabOk.jnz hcl (jnzSetup_clean hcl hs)
-                    ⟨Nat.lt_succ_self _, a2, b2⟩ (a3 hcl) (b3 hcl)
-                    (hc.elim (fun h => Or.inr (Or.inr (Or.inl h)))
-                      fun h => Or.inr (Or.inr (Or.inr h)))).pre (stepPre_clean hcl hpre)⟩
+    step_lowerExpr he
+    rega_peelO2 hpre : stepPre I h ip st => mc st1 at he
+    rega_peelO hcd : findJnzCond I h.nslots st1 cx => cond at he
+    cases hstC : ccmpStart? I h nv nl ip st1 cond t e with
+    | some q =>
+      rcases q with ⟨_, _, _, _, wantTrue, _, _⟩; rw [hstC] at he
+      obtain ⟨_, hr, rfl⟩ := prepend_ok he
+      cases wantTrue <;> dsimp only [ite, dite] at hr
+      · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
+        exact ⟨h1, Nat.le_trans (Nat.le_succ nl) h2, fun hcl =>
+          ((h3 hcl).mono fun _ hl => lrange_mono hl (Nat.le_succ nl) (Nat.le_refl _)).pre
+            ((stepPre_clean hcl hpre).append (ccmpStart_clean hcl hstC))⟩
+      · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels_aux e _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
+        exact ⟨h1, Nat.le_trans (Nat.le_succ nl) h2, fun hcl =>
+          ((h3 hcl).mono fun _ hl => lrange_mono hl (Nat.le_succ nl) (Nat.le_refl _)).pre
+            ((stepPre_clean hcl hpre).append (ccmpStart_clean hcl hstC))⟩
+    | none =>
+      rw [hstC] at he; dsimp only at he
+      cases hs : jnzSetup I h fn nl (jnzIpT nv nl ip t e) (ip + 1) st1 t e ft cond fwd with
+      | none => rw [hs] at he; exact err_ok_elim he
+      | some q =>
+        rcases q with ⟨inv, tgt?, br, stBr⟩; rw [hs] at he; dsimp only at he
+        rega_peelOk4 he₁ : lowerExpr I h E fn e nv (nl + 1) (ip + 1) stBr _ fwd fwdTgts
+          tables usesYmm spCur => ce nv1 nl1 ip1 at he
+        rega_peelOk4 he₂ : lowerExpr I h E fn t nv1 nl1 ip1 stBr _ fwd fwdTgts
+          tables usesYmm spCur => ct nv2 nl2 ip2 at he
+        obtain ⟨_, hr, rfl⟩ := prepend_ok he
+        obtain ⟨a1, a2, a3⟩ := lowerExpr_labels_aux e _ _ _ _ _ _ _ _ _ _ _ _ he₁
+        obtain ⟨b1, b2, b3⟩ := lowerExpr_labels_aux t _ _ _ _ _ _ _ _ _ _ _ _ he₂
+        have hnv : nv ≤ _ := Nat.le_trans a1 b1
+        have hnl : nl ≤ _ := Nat.le_trans (Nat.le_succ nl) (Nat.le_trans a2 b2)
+        cases inv
+        · obtain ⟨rfl, rfl, hc⟩ := finishJnz_ok hr
+          exact ⟨hnv, hnl, fun hcl => (LabOk.jnz hcl (jnzSetup_clean hcl hs)
+            ⟨Nat.lt_succ_self _, a2, b2⟩ (a3 hcl) (b3 hcl)
+            (hc.elim Or.inl fun h => Or.inr (Or.inl h))).pre (stepPre_clean hcl hpre)⟩
+        · obtain ⟨rfl, rfl, hc⟩ := finishJnz_ok hr
+          exact ⟨hnv, hnl, fun hcl => (LabOk.jnz hcl (jnzSetup_clean hcl hs)
+            ⟨Nat.lt_succ_self _, a2, b2⟩ (a3 hcl) (b3 hcl)
+            (hc.elim (fun h => Or.inr (Or.inr (Or.inl h)))
+              fun h => Or.inr (Or.inr (Or.inr h)))).pre (stepPre_clean hcl hpre)⟩
   | .jump j args, nv, nl, ip, st, ft, fwd, _, _, c, nv', nl', ip', he => by
-    unfold lowerExpr at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨mc, st1⟩; rw [hpre] at he
-      cases hen : h.entry.find? j with | none => rw [hen] at he; exact err_ok_elim he | some en =>
-        rw [hen] at he; dsimp only at he
-        cases hjt : jumpTargets I args en.ploc with
-        | none => rw [hjt] at he; exact err_ok_elim he | some argTgts =>
-          rw [hjt] at he; dsimp only at he; replace he := ite_err_ok he
-          cases hsh : shuffle I h.nslots h.saved st1 (en.live ++ argTgts)
-              (h.deadFlags.getD ip false) with
-          | none => rw [hsh] at he; exact err_ok_elim he | some q =>
-            rcases q with ⟨sc, st2⟩; rw [hsh] at he; dsimp only at he
-            rcases ok_quad_eq (ite_err_ok he) with ⟨rfl, rfl, rfl, -⟩
-            refine ⟨Nat.le_refl _, Nat.le_refl _, fun hcl =>
-              LabOk.clean (((stepPre_clean hcl hpre).append (shuffle_clean hcl hsh)).append ?_)⟩
-            cases (ft == some (tgtLab fwd j)); exact hcl.jmp _; exact NoLab.nil
+    step_lowerExpr he
+    cases hpre : stepPre I h ip st with
+    | none => rw [hpre] at he; exact err_ok_elim he
+    | some p =>
+      rcases p with ⟨mc, st1⟩
+      cases hen : h.entry.find? j with
+      | none => rw [hpre, hen] at he; exact err_ok_elim he
+      | some en =>
+        rw [hpre, hen] at he; dsimp only at he
+        rega_peelO hjt : jumpTargets I args en.ploc => argTgts at he
+        replace he := ite_err_ok_val he
+        rega_peelO2 hsh : shuffle I h.nslots h.saved st1 (en.live ++ argTgts)
+          (h.deadFlags.getD ip false) => sc st2 at he
+        rcases ok_quad_eq (ite_err_ok_val he) with ⟨rfl, rfl, rfl, -⟩
+        refine ⟨Nat.le_refl _, Nat.le_refl _, fun hcl =>
+          LabOk.clean (((stepPre_clean hcl hpre).append (shuffle_clean hcl hsh)).append ?_)⟩
+        cases (ft == some (tgtLab fwd j)); exact hcl.jmp _; exact NoLab.nil
   | .ret vs, nv, nl, ip, st, _, _, _, _, c, nv', nl', ip', he => by
-    change (match stepPre I h ip st, I.assignRets rs with
-      | some (mc, st1), some rL => lowerTail I h E st1 mc I.frame.ret vs rL nv nl ip tables usesYmm
-      | _, _ => Except.error "ret: pre/abi") = Except.ok (c, nv', nl', ip') at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨_, _⟩; rw [hpre] at he
-      cases har : I.assignRets rs with | none => rw [har] at he; exact err_ok_elim he | some _ =>
-        rw [har] at he; obtain ⟨rfl, rfl, h3⟩ := lowerTail_spec he
+    step_lowerExpr he
+    cases hpre : stepPre I h ip st with
+    | none => rw [hpre] at he; exact err_ok_elim he
+    | some p =>
+      rcases p with ⟨_, _⟩
+      cases har : I.assignRets rs with
+      | none => rw [hpre, har] at he; exact err_ok_elim he
+      | some _ =>
+        rw [hpre, har] at he; obtain ⟨rfl, rfl, h3⟩ := lowerTail_spec he
         exact ⟨Nat.le_refl _, Nat.le_refl _,
           fun hcl => LabOk.clean (h3 hcl (stepPre_clean hcl hpre) hcl.ret)⟩
   | .exit (as := as) f args, nv, nl, ip, st, _, _, _, _, c, nv', nl', ip', he => by
-    change (match stepPre I h ip st, I.assignArgs as with
-      | some (mc, st1), some argLocs =>
-        if !E.exits.contains f then Except.error "exit: target"
-        else lowerTail I h E st1 mc (I.frame.exitJmp f) args argLocs nv nl ip tables usesYmm
-      | _, _ => Except.error "exit: pre/abi") = Except.ok (c, nv', nl', ip') at he
-    cases hpre : stepPre I h ip st with | none => rw [hpre] at he; exact err_ok_elim he | some p =>
-      rcases p with ⟨_, _⟩; rw [hpre] at he
-      cases haa : I.assignArgs as with | none => rw [haa] at he; exact err_ok_elim he | some _ =>
-        rw [haa] at he; dsimp only at he; obtain ⟨rfl, rfl, h3⟩ := lowerTail_spec (ite_err_ok he)
+    step_lowerExpr he
+    cases hpre : stepPre I h ip st with
+    | none => rw [hpre] at he; exact err_ok_elim he
+    | some p =>
+      rcases p with ⟨_, _⟩
+      cases haa : I.assignArgs as with
+      | none => rw [hpre, haa] at he; exact err_ok_elim he
+      | some _ =>
+        rw [hpre, haa] at he; dsimp only at he
+        obtain ⟨rfl, rfl, h3⟩ := lowerTail_spec (ite_err_ok_val he)
         exact ⟨Nat.le_refl _, Nat.le_refl _,
           fun hcl => LabOk.clean (h3 hcl (stepPre_clean hcl hpre) (hcl.exitJmp _))⟩
   | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, he => by
+    step_lowerExpr he
     rcases ok_quad_eq he with ⟨rfl, rfl, rfl, -⟩
     exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ => LabOk.clean NoLab.nil⟩
   | .group (sig := sig) bodies k, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, c, nv', nl', ip',
       he => by
-    change (let ls := Tup.levels sig nl
-      let (fwd', tgts') := findGroupFwds I h st (bodies ls) (k ls) nv nl ip fwd fwdTgts
-      let ftK := firstNonFwd fwd' (bodies ls) nl ft
-      match lowerExpr I h E fn (k ls) nv (nl + sig.length) ip st ftK fwd' tgts' tables
-          usesYmm spCur with
-      | Except.error err => Except.error err | Except.ok (ck, nv1, nl1, ip1) =>
-        prepend ck (lowerBlocks I h E fn (bodies ls) nl nv1 nl1 ip1 st.defs st.vecWidths ft
-          fwd' tgts' tables usesYmm spCur)) = Except.ok (c, nv', nl', ip') at he
-    dsimp only at he
-    cases he₁ :
-        lowerExpr I h E fn (k (Tup.levels sig nl)) nv (nl + sig.length) ip st _ _ _
-          tables usesYmm spCur with
-    | error _ => rw [he₁] at he; exact err_ok_elim he | ok r1 =>
-      rcases r1 with ⟨ck, nv1, nl1, ip1⟩; rw [he₁] at he; obtain ⟨_, hr, rfl⟩ := prepend_ok he
-      obtain ⟨a1, a2, a3⟩ :=
-        lowerExpr_labels_aux (k (Tup.levels sig nl)) _ _ _ _ _ _ _ _ _ _ _ _ he₁
-      obtain ⟨b1, b2, b3⟩ :=
-        lowerBlocks_labels_aux (bodies (Tup.levels sig nl)) _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-      have hnl0 : nl ≤ nl + sig.length := Nat.le_add_right _ _
-      refine ⟨Nat.le_trans a1 b1, Nat.le_trans hnl0 (Nat.le_trans a2 b2),
-        fun hcl => (a3 hcl).append (b3 hcl a2) (fun _ h1 h2 => ?_) (fun _ h => ?_)⟩
-      · exact h2.elim (fun h2 => lrange_disj h1 h2 (Or.inr (Nat.le_refl _)))
-          (fun h2 => lrange_disj h1 h2 (Or.inl (Nat.le_refl _)))
-      · rcases h with h | h | h
-        · exact lrange_mono h hnl0 b2
-        · exact lrange_mono h (Nat.le_refl _) (Nat.le_trans a2 b2)
-        · exact lrange_mono h (Nat.le_trans hnl0 a2) (Nat.le_refl _)
+    step_lowerExpr he
+    rega_peelOk4 he₁ : lowerExpr I h E fn (k (Tup.levels sig nl)) nv (nl + sig.length) ip st _ _ _
+      tables usesYmm spCur => ck nv1 nl1 ip1 at he
+    obtain ⟨_, hr, rfl⟩ := prepend_ok he
+    obtain ⟨a1, a2, a3⟩ := lowerExpr_labels_aux (k (Tup.levels sig nl)) _ _ _ _ _ _ _ _ _ _ _ _ he₁
+    obtain ⟨b1, b2, b3⟩ :=
+      lowerBlocks_labels_aux (bodies (Tup.levels sig nl)) _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
+    have hnl0 : nl ≤ nl + sig.length := Nat.le_add_right _ _
+    refine ⟨Nat.le_trans a1 b1, Nat.le_trans hnl0 (Nat.le_trans a2 b2),
+      fun hcl => (a3 hcl).append (b3 hcl a2) (fun _ h1 h2 => ?_) (fun _ h => ?_)⟩
+    · exact h2.elim (fun h2 => lrange_disj h1 h2 (Or.inr (Nat.le_refl _)))
+        (fun h2 => lrange_disj h1 h2 (Or.inl (Nat.le_refl _)))
+    · rcases h with h | h | h
+      · exact lrange_mono h hnl0 b2
+      · exact lrange_mono h (Nat.le_refl _) (Nat.le_trans a2 b2)
+      · exact lrange_mono h (Nat.le_trans hnl0 a2) (Nat.le_refl _)
 termination_by structural e _ _ _ _ _ _ _ _ _ _ _ _ _ => e
 
 private theorem lowerBlocks_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable}
@@ -2150,87 +2060,58 @@ private theorem lowerBlocks_labels_aux {h : I.Hints} {E : Ext} {tables : List Ca
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → lid + sig.length ≤ nl →
       LabOk I (fun l => lrange fn lid (lid + sig.length) l ∨ lrange fn nl nl' l) c)
   | _, .nil, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he => by
+    step_lowerBlocks he
     rcases ok_quad_eq he with ⟨rfl, rfl, rfl, -⟩
     exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ _ => LabOk.clean NoLab.nil⟩
   | _, .cons (ts := ts) (sig := sig) b bs, lid, nv, nl, ip, defs, vw, ft, fwd, fwdTgts, spCur,
       c, nv', nl', ip', he => by
-    change (match fwd.find? lid with
-      | some fwdTgt => match blockTrampoline? I h defs vw lid nv ip b with
-        | some j' =>
-          if !(Nat.beq (tgtLab fwd j') fwdTgt && (fwd.find? fwdTgt).isNone) then
-            Except.error "block: fwd"
-          else lowerBlocks I h E fn bs (lid + 1) (nv + ts.length) nl (ip + 1) defs vw ft fwd
-            fwdTgts tables usesYmm spCur
-        | none => Except.error "block: fwd"
-      | none => match h.entry.find? lid with
-        | none => Except.error "block: entry" | some en =>
-          if !entryScopeOk nv en then Except.error "block: scope"
-          else match buildEntryBaseZ I h.nslots vw en.live en.liveZ
-              { regs := [], slots := .empty, defs := defs, vecWidths := vw } with
-            | none => Except.error "block: live" | some baseSt =>
-              match bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv baseSt with
-              | none => Except.error "block: plocs" | some initSt =>
-                let ftB := firstNonFwd fwd bs (lid + 1) ft
-                match lowerExpr I h E fn (b (Tup.levels ts nv)) (nv + ts.length) nl ip initSt ftB
-                    fwd fwdTgts tables usesYmm spCur with
-                | Except.error err => Except.error err | Except.ok (cb, nv1, nl1, ip1) =>
-                  prepend (I.frame.label (lname fn lid) :: cb)
-                    (lowerBlocks I h E fn bs (lid + 1) nv1 nl1 ip1 defs vw ft fwd fwdTgts
-                      tables usesYmm spCur)) =
-      Except.ok (c, nv', nl', ip') at he
+    step_lowerBlocks he
     have hlen : lid + (ts :: sig).length = (lid + 1) + sig.length := by
       change lid + (sig.length + 1) = (lid + 1) + sig.length
       rw [← Nat.add_assoc, Nat.add_right_comm]
     cases hfw : fwd.find? lid with
     | some _ =>
       rw [hfw] at he; dsimp only at he
-      cases hbt : blockTrampoline? I h defs vw lid nv ip b with
-      | none => rw [hbt] at he; exact err_ok_elim he | some _ =>
-        rw [hbt] at he; dsimp only at he
-        obtain ⟨b1, b2, b3⟩ :=
-          lowerBlocks_labels_aux bs _ _ _ _ _ _ _ _ _ _ _ _ _ _ (ite_err_ok he)
-        refine ⟨Nat.le_trans (Nat.le_add_right _ _) b1, b2, fun hcl hlid => ?_⟩
-        rw [hlen] at hlid ⊢
-        exact (b3 hcl hlid).mono fun _ hl =>
-          hl.imp (fun h => lrange_mono h (Nat.le_succ lid) (Nat.le_refl _)) id
+      rega_peelO hbt : blockTrampoline? I h defs vw lid nv ip b => j' at he
+      obtain ⟨b1, b2, b3⟩ :=
+        lowerBlocks_labels_aux bs _ _ _ _ _ _ _ _ _ _ _ _ _ _ (ite_err_ok_val he)
+      refine ⟨Nat.le_trans (Nat.le_add_right _ _) b1, b2, fun hcl hlid => ?_⟩
+      rw [hlen] at hlid ⊢
+      exact (b3 hcl hlid).mono fun _ hl =>
+        hl.imp (fun h => lrange_mono h (Nat.le_succ lid) (Nat.le_refl _)) id
     | none =>
       rw [hfw] at he; dsimp only at he
-      cases hen : h.entry.find? lid with | none => rw [hen] at he; exact err_ok_elim he | some en =>
-        rw [hen] at he; dsimp only at he; replace he := ite_err_ok he
-        cases hbb : buildEntryBaseZ I h.nslots vw en.live en.liveZ
-            { regs := [], slots := .empty, defs := defs, vecWidths := vw } with
-        | none => rw [hbb] at he; exact err_ok_elim he | some baseSt =>
-          rw [hbb] at he; dsimp only at he
-          cases hbp : bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv baseSt with
-          | none => rw [hbp] at he; exact err_ok_elim he | some initSt =>
-            rw [hbp] at he; dsimp only at he
-            cases he₁ : lowerExpr I h E fn (b (Tup.levels ts nv)) (nv + ts.length) nl ip initSt
-                (firstNonFwd fwd bs (lid + 1) ft) fwd fwdTgts tables usesYmm spCur with
-            | error _ => rw [he₁] at he; exact err_ok_elim he | ok r1 =>
-              rcases r1 with ⟨cb, nv1, nl1, ip1⟩; rw [he₁] at he
-              obtain ⟨_, hr, rfl⟩ := prepend_ok he
-              obtain ⟨a1, a2, a3⟩ :=
-                lowerExpr_labels_aux (b (Tup.levels ts nv)) _ _ _ _ _ _ _ _ _ _ _ _ he₁
-              obtain ⟨b1, b2, b3⟩ := lowerBlocks_labels_aux bs _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-              refine ⟨Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans a1 b1), Nat.le_trans a2 b2,
-                fun hcl hlid => ?_⟩
-              rw [hlen] at hlid ⊢
-              have hl : LabOk I (lrange fn lid (lid + 1)) [I.frame.label (lname fn lid)] :=
-                (LabOk.single hcl _).mono fun _ hl => ⟨lid, Nat.le_refl _, Nat.lt_succ_self _, hl⟩
-              refine (hl.append ((a3 hcl).append (b3 hcl (Nat.le_trans hlid a2))
-                (fun _ h1 h2 => ?_) (fun _ h => h)) (fun _ h1 h2 => ?_) (fun _ h => ?_))
-              · exact h2.elim (fun h2 => lrange_disj h1 h2 (Or.inr hlid))
-                  (fun h2 => lrange_disj h1 h2 (Or.inl (Nat.le_refl _)))
-              · rcases h2 with h2 | h2 | h2
-                · exact lrange_disj h1 h2 (Or.inl (Nat.le_trans (Nat.le_add_right _ _) hlid))
-                · exact lrange_disj h1 h2 (Or.inl (Nat.le_refl _))
-                · exact lrange_disj h1 h2 (Or.inl (Nat.le_trans (Nat.le_add_right _ _)
-                    (Nat.le_trans hlid a2)))
-              · rcases h with h | h | h | h
-                · exact Or.inl (lrange_mono h (Nat.le_refl _) (Nat.le_add_right _ _))
-                · exact Or.inr (lrange_mono h (Nat.le_refl _) b2)
-                · exact Or.inl (lrange_mono h (Nat.le_succ lid) (Nat.le_refl _))
-                · exact Or.inr (lrange_mono h a2 (Nat.le_refl _))
+      rega_peelO hen : h.entry.find? lid => en at he
+      replace he := ite_err_ok_val he
+      rega_peelO hbb : buildEntryBaseZ I h.nslots vw en.live en.liveZ
+        { regs := [], slots := .empty, defs := defs, vecWidths := vw } => baseSt at he
+      rega_peelO hbp : bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv baseSt => initSt at he
+      rega_peelOk4 he₁ : lowerExpr I h E fn (b (Tup.levels ts nv)) (nv + ts.length) nl ip initSt
+        (firstNonFwd fwd bs (lid + 1) ft) fwd fwdTgts tables usesYmm spCur =>
+        cb nv1 nl1 ip1 at he
+      obtain ⟨_, hr, rfl⟩ := prepend_ok he
+      obtain ⟨a1, a2, a3⟩ :=
+        lowerExpr_labels_aux (b (Tup.levels ts nv)) _ _ _ _ _ _ _ _ _ _ _ _ he₁
+      obtain ⟨b1, b2, b3⟩ := lowerBlocks_labels_aux bs _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
+      refine ⟨Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans a1 b1), Nat.le_trans a2 b2,
+        fun hcl hlid => ?_⟩
+      rw [hlen] at hlid ⊢
+      have hl : LabOk I (lrange fn lid (lid + 1)) [I.frame.label (lname fn lid)] :=
+        (LabOk.single hcl _).mono fun _ hl => ⟨lid, Nat.le_refl _, Nat.lt_succ_self _, hl⟩
+      refine (hl.append ((a3 hcl).append (b3 hcl (Nat.le_trans hlid a2))
+        (fun _ h1 h2 => ?_) (fun _ h => h)) (fun _ h1 h2 => ?_) (fun _ h => ?_))
+      · exact h2.elim (fun h2 => lrange_disj h1 h2 (Or.inr hlid))
+          (fun h2 => lrange_disj h1 h2 (Or.inl (Nat.le_refl _)))
+      · rcases h2 with h2 | h2 | h2
+        · exact lrange_disj h1 h2 (Or.inl (Nat.le_trans (Nat.le_add_right _ _) hlid))
+        · exact lrange_disj h1 h2 (Or.inl (Nat.le_refl _))
+        · exact lrange_disj h1 h2 (Or.inl (Nat.le_trans (Nat.le_add_right _ _)
+            (Nat.le_trans hlid a2)))
+      · rcases h with h | h | h | h
+        · exact Or.inl (lrange_mono h (Nat.le_refl _) (Nat.le_add_right _ _))
+        · exact Or.inr (lrange_mono h (Nat.le_refl _) b2)
+        · exact Or.inl (lrange_mono h (Nat.le_succ lid) (Nat.le_refl _))
+        · exact Or.inr (lrange_mono h a2 (Nat.le_refl _))
 termination_by structural _ bs _ _ _ _ _ _ _ _ _ _ _ _ _ _ => bs
 
 private theorem lowerCcmpChain_labels_aux {h : I.Hints} {E : Ext} {tables : List CallTable}
@@ -2245,17 +2126,12 @@ private theorem lowerCcmpChain_labels_aux {h : I.Hints} {E : Ext} {tables : List
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c)
   | .let_ (ts := [.bool]) op k, nv, nl, ip, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts,
       spCur, c, nv', nl', ip', he => by
-    change (match ccmpAsCmp? op.code op.args with
-      | some ⟨_, co, a, b⟩ =>
-        if !(h.deferJnz.getD ip false && preEmpty h ip) then Except.error "ccmp: step"
-        else lowerCcmpJnz I h E fn (k (Tup.levels [.bool] nv)) (nv + 1) nl (ip + 1) st
-          brCond targetJ ipExtra ft fwd fwdTgts nv co a b tables usesYmm spCur
-      | none => Except.error "ccmp: step") = Except.ok (c, nv', nl', ip') at he
+    dsimp only [lowerCcmpChain] at he
     cases hc : ccmpAsCmp? op.code op.args with
     | none => rw [hc] at he; exact err_ok_elim he | some p =>
       rcases p with ⟨_, _, _, _⟩; rw [hc] at he; dsimp only at he
       obtain ⟨h1, h2, h3⟩ := lowerCcmpJnz_labels_aux (k (Tup.levels [.bool] nv))
-        _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (ite_err_ok he)
+        _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (ite_err_ok_val he)
       exact ⟨Nat.le_trans (Nat.le_succ nv) h1, h2, h3⟩
   | .jnz (.var cx) t eArm, nv, nl, ip, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts,
       spCur, c, nv', nl', ip', he => by
@@ -2280,7 +2156,7 @@ private theorem lowerCcmpChain_labels_aux {h : I.Hints} {E : Ext} {tables : List
                 | some res => Except.ok res | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
                     (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm spCur))
         | _ => Except.error "ccmp: step") = Except.ok (c, nv', nl', ip') at he
-    replace he := ite_err_ok he
+    replace he := ite_err_ok_val he
     cases hd : st.defs.find? cx with | none => rw [hd] at he; exact err_ok_elim he | some df =>
       rw [hd] at he
       cases df with
@@ -2351,7 +2227,7 @@ private theorem lowerCcmpJnz_labels_aux {h : I.Hints} {E : Ext} {tables : List C
               | some res => Except.ok res | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
                   (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts tables usesYmm spCur))) =
       Except.ok (c, nv', nl', ip') at he
-    replace he := ite_err_ok he
+    replace he := ite_err_ok_val he
     cases hpk : ccmpPickArms? I h nv nl ipJnz st targetJ brCond co a b t eArm with
     | none => rw [hpk] at he; exact err_ok_elim he | some q =>
       rcases q with ⟨code, st1, br1, _, wantTrue, ipRest, ipEx1⟩; rw [hpk] at he
@@ -2421,7 +2297,7 @@ theorem lowerCcmpJnz_labels {h : I.Hints} {E : Ext} {tables : List CallTable} {u
     lowerCcmpJnz I h E fn e nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts reqCx co a b
         tables usesYmm spCur = .ok (c, nv', nl', ip') →
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c) := lowerCcmpJnz_labels_aux
-theorem lowerExpr_nv_le {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
+public theorem lowerExpr_nv_le {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
     {fn : Sym} {rs : List Ty} {e : Expr VNat LNat rs}
     {nv nl ip : Nat} {st : SymState I} {ft : Option Nat} {fwd : Trie Nat} {fwdTgts : Trie Bool}
     {spCur : Nat} {c : List I.Directive} {nv' nl' ip' : Nat}
@@ -2429,7 +2305,7 @@ theorem lowerExpr_nv_le {h : I.Hints} {E : Ext} {tables : List CallTable} {usesY
       .ok (c, nv', nl', ip')) :
     nv ≤ nv' ∧ nl ≤ nl' :=
   have hl := lowerExpr_labels e nv nl ip st ft fwd fwdTgts spCur c nv' nl' ip' he; ⟨hl.1, hl.2.1⟩
-theorem lowerBlocks_nv_le {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
+private theorem lowerBlocks_nv_le {h : I.Hints} {E : Ext} {tables : List CallTable} {usesYmm : Bool}
     {fn : Sym} {rs : List Ty} {sig : List (List Ty)}
     {bs : Blocks VNat LNat rs sig} {lid nv nl ip : Nat} {defs : Trie DefFact} {vw : Trie SlotWidth}
     {ft : Option Nat} {fwd : Trie Nat} {fwdTgts : Trie Bool} {spCur : Nat} {c : List I.Directive}
@@ -2438,33 +2314,33 @@ theorem lowerBlocks_nv_le {h : I.Hints} {E : Ext} {tables : List CallTable} {use
       .ok (c, nv', nl', ip')) : nv ≤ nv' ∧ nl ≤ nl' :=
   have hl := lowerBlocks_labels bs lid nv nl ip defs vw ft fwd fwdTgts spCur c nv' nl' ip' he
   ⟨hl.1, hl.2.1⟩
-theorem lowerFn_labOk {hints : I.Hints} {E : Ext} {tables : List CallTable} {f : Fn}
+private theorem lowerFn_labOk {hints : I.Hints} {E : Ext} {tables : List CallTable} {f : Fn}
     {code : List I.Directive} (hcl : LabelClean I) (hf : lowerFn I hints E f tables = .ok code) :
     LabOk I (fun l => l = f.name ∨ ∃ j, l = lname f.name j) code := by
-  dsimp only [lowerFn] at hf; replace hf := ite_err_ok hf
-  cases haa : I.assignArgs f.as with | none => rw [haa] at hf; exact err_ok_elim hf | some argL =>
-    rw [haa] at hf
-    cases har : I.assignRets f.rs with | none => rw [har] at hf; exact err_ok_elim hf | some _ =>
-      rw [har] at hf; dsimp only at hf
-      cases hb : bindAbiParams I argL 0
-          { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } with
-      | none => rw [hb] at hf; exact err_ok_elim hf | some st0 =>
-        rw [hb] at hf; dsimp only at hf
-        cases hle : lowerExpr I hints E f.name (f.body VNat LNat (Tup.levels f.as 0))
-            f.as.length 0 0 st0 none .empty .empty tables (fnUsesYmm hints f) with
-        | error _ => rw [hle] at hf; exact err_ok_elim hf | ok p =>
-          rcases p with ⟨c, _, _, _⟩; rw [hle] at hf; cases hf
-          have h3 := (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ _ hle).2.2 hcl
-          exact (LabOk.single hcl f.name).append (h3.pre (fnPrologueSave_clean hcl hints E tables))
-            (fun _ h1 ⟨_, _, _, e⟩ => lname_ne (e ▸ h1))
-            (fun _ h => h.imp id fun ⟨j, _, _, e⟩ => ⟨j, e⟩)
+  dsimp only [lowerFn] at hf; replace hf := ite_err_ok_val hf
+  cases haa : I.assignArgs f.as with
+  | none => rw [haa] at hf; exact err_ok_elim hf
+  | some argL =>
+    cases har : I.assignRets f.rs with
+    | none => rw [haa, har] at hf; exact err_ok_elim hf
+    | some _ =>
+      rw [haa, har] at hf; dsimp only at hf
+      rega_peelO hb : bindAbiParams I argL 0
+        { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } => st0 at hf
+      rega_peelOk4 hle : lowerExpr I hints E f.name (f.body VNat LNat (Tup.levels f.as 0))
+        f.as.length 0 0 st0 none .empty .empty tables (fnUsesYmm hints f) => c n1 n2 n3 at hf
+      cases hf
+      have h3 := (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ _ hle).2.2 hcl
+      exact (LabOk.single hcl f.name).append (h3.pre (fnPrologueSave_clean hcl hints E tables))
+        (fun _ h1 ⟨_, _, _, e⟩ => lname_ne (e ▸ h1))
+        (fun _ h => h.imp id fun ⟨j, _, _, e⟩ => ⟨j, e⟩)
 
 /-- Labels of a lowered function are pairwise distinct (proved structurally, without `decide`). -/
-theorem lowerFn_labelsUnique {hints : I.Hints} {E : Ext} {tables : List CallTable} {f : Fn}
+public theorem lowerFn_labelsUnique {hints : I.Hints} {E : Ext} {tables : List CallTable} {f : Fn}
     {code : List I.Directive} (hcl : LabelClean I) (h : lowerFn I hints E f tables = .ok code) :
     ∀ (i j : Nat) l, code[i]? = some (I.frame.label l) →
       code[j]? = some (I.frame.label l) → i = j := (lowerFn_labOk hcl h).1
-theorem lowerFn_label_mem {hints : I.Hints} {E : Ext} {tables : List CallTable} {f : Fn}
+public theorem lowerFn_label_mem {hints : I.Hints} {E : Ext} {tables : List CallTable} {f : Fn}
     {code : List I.Directive} (hcl : LabelClean I) (h : lowerFn I hints E f tables = .ok code)
     {i : Nat} {l : Sym} (hi : code[i]? = some (I.frame.label l)) :
     l = f.name ∨ ∃ j, l = lname f.name j := (lowerFn_labOk hcl h).2 l (List.mem_of_getElem? hi)

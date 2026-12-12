@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.RegaLemmas4Base
+import LeanQbe.T.RegaProofKit
 
 /-!
 # Wave 6.2-B `CCMP`/`CCMN` Chain Verification Helpers
@@ -10,8 +11,6 @@ Verified short-circuit `CCMP`/`CCMN` chain lowering (`CcmpJumpReady`, `CcmpMotiv
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LeanQbe.T
 namespace Rega
@@ -25,8 +24,7 @@ variable {T : Target} {host : T.mach.Host} {hints : T.toIsa.Hints} {E : Ext}
 
 /-- State `s` is ready to branch to `targetJ` (whose label is at `kT`) through any subsequent
 scratch/flag-only `ccmp` frames while preserving memory. -/
-@[expose]
-def CcmpJumpReady (T : Target) (host : T.mach.Host) (fn : Sym)
+public def CcmpJumpReady (T : Target) (host : T.mach.Host) (fn : Sym)
     (s₀ : T.mach.MData) (ra : T.mach.Addr) (n nX : Nat) (Rf : Mem 64 → Prop) {rs : List Ty}
     (Q : Post rs) (X : XPost) (fwd : Trie Nat) (targetJ : Nat)
     (s : T.mach.MData) (kT : Nat) : Prop :=
@@ -65,46 +63,40 @@ private theorem ccmpJumpReady_of_zeroMoveJump {RfMem : Mem 64 → Prop} {Q_cur :
   refine ⟨hlabT, fun s' hfr hm => ?_⟩
   cases hwf with
   | @jump _ _ ts j₁ j₂ args₁ args₂ hj hargs =>
-    simp only [zeroMoveJump?] at hz
-    split at hz; · cases hz
-    cases hen : hints.entry.find? j₂ with
-    | none => simp [hen] at hz
-    | some en =>
-      cases hjt : jumpTargets T.toIsa args₂ en.ploc with
-      | none => simp [hen, hjt] at hz
-      | some argTgts =>
-        simp only [hen, hjt, Option.bind_some] at hz
-        split at hz
-        · rename_i hall
-          simp only [Bool.and_eq_true, Option.some.injEq] at hall hz
-          subst hz
-          obtain ⟨⟨kℓ, hlab⟩, G', hGs, rfl⟩ := hD ts j₁ j₂ hj
-          have hkEq := hy.unique _ _ _ hlab hlabT
-          subst hkEq
-          have hAll : ∀ p ∈ en.live ++ argTgts,
-              jumpLocOk T.toIsa hints.nslots p.2 = true ∧
-              holdsLoc T.toIsa stJ p.1 p.2 = true := fun p hp => by
-            have h := List.all_eq_true.mp hall.1 p hp
-            simpa [Bool.and_eq_true] using h
-          obtain ⟨hlZ, hpZ⟩ := entryZOk_ok hA hargs hjt hall.2
-          simp only [ccmpTargetNoFlag, hen, Bool.and_eq_true, List.all_eq_true] at hnf
-          have hjlLive : ∀ p ∈ en.live, ∀ r, p.2 = .gpr r → r ∉ T.frame.scratch := fun p hp r hr =>
-            (jumpLocOk_spec (hAll p (List.mem_append_left _ hp)).1).1 r hr
-          have hjlArg : ∀ p ∈ argTgts, ∀ r, p.2 = .gpr r → r ∉ T.frame.scratch := fun p hp r hr =>
-            (jumpLocOk_spec (hAll p (List.mem_append_right _ hp)).1).1 r hr
-          have hNoFlag : ∀ p ∈ en.live ++ argTgts, ∀ c, p.2 ≠ .flag c := fun p hp c hfc => by
-            rcases List.mem_append.mp hp with hp | hp
-            · have h1 := hnf.1 p hp; simp [hfc] at h1
-            · have h2 := hnf.2 p.2 (jumpTargets_loc_mem hjt p hp); simp [hfc] at h2
-          exact enter_labJ hy hGs hargs hen hjt (fun p hp =>
-            LocOk.frame hfr (holdsLoc_ok hA (hAll p hp).2)
-              (jumpLocOk_spec (hAll p hp).1).1 (fun _ _ => List.not_mem_nil)
-              (fun c hc => absurd hc (hNoFlag p hp c)))
-            (LiveZOk.frame hfr (fun _ => Or.inr trivial) hjlLive hlZ)
-            (paramsZOk_frame_jump hfr hjt hjlArg hpZ)
-            (hI.keep hm (keep_of_frame_scratch hfr)) hlab hwp
-        · cases hz
-  | _ => simp [zeroMoveJump?] at hz
+    dsimp only [zeroMoveJump?] at hz
+    rega_peelIf _ at hz
+    obtain ⟨en, hen, hz⟩ := Option.bind_eq_some_iff.mp hz
+    obtain ⟨argTgts, hjt, hz⟩ := Option.bind_eq_some_iff.mp hz
+    rega_peelIf hall at hz
+    obtain ⟨hall1, hall2⟩ := Bool.and_eq_true_iff.mp hall
+    simp only [Option.some.injEq] at hz; subst hz
+    obtain ⟨⟨kℓ, hlab⟩, G', hGs, rfl⟩ := hD ts j₁ j₂ hj
+    have hkEq := hy.unique _ _ _ hlab hlabT
+    subst hkEq
+    have hAll : ∀ p ∈ en.live ++ argTgts,
+        jumpLocOk T.toIsa hints.nslots p.2 = true ∧
+        holdsLoc T.toIsa stJ p.1 p.2 = true := fun p hp => by
+      have h := List.all_eq_true.mp hall1 p hp
+      simpa [Bool.and_eq_true] using h
+    obtain ⟨hlZ, hpZ⟩ := entryZOk_ok hA hargs hjt hall2
+    delta ccmpTargetNoFlag at hnf
+    simp only [hen, Bool.and_eq_true, List.all_eq_true] at hnf
+    have hjlLive : ∀ p ∈ en.live, ∀ r, p.2 = .gpr r → r ∉ T.frame.scratch := fun p hp r hr =>
+      (jumpLocOk_spec (hAll p (List.mem_append_left _ hp)).1).1 r hr
+    have hjlArg : ∀ p ∈ argTgts, ∀ r, p.2 = .gpr r → r ∉ T.frame.scratch := fun p hp r hr =>
+      (jumpLocOk_spec (hAll p (List.mem_append_right _ hp)).1).1 r hr
+    have hNoFlag : ∀ p ∈ en.live ++ argTgts, ∀ c, p.2 ≠ .flag c := fun p hp c hfc => by
+      rcases List.mem_append.mp hp with hp | hp
+      · have h1 := hnf.1 p hp; simp [hfc] at h1
+      · have h2 := hnf.2 p.2 (jumpTargets_loc_mem hjt p hp); simp [hfc] at h2
+    exact enter_labJ hy hGs hargs hen hjt (fun p hp =>
+      LocOk.frame hfr (holdsLoc_ok hA (hAll p hp).2)
+        (jumpLocOk_spec (hAll p hp).1).1 (fun _ _ => List.not_mem_nil)
+        (fun c hc => absurd hc (hNoFlag p hp c)))
+      (LiveZOk.frame hfr (fun _ => Or.inr trivial) hjlLive hlZ)
+      (paramsZOk_frame_jump hfr hjt hjlArg hpZ)
+      (hI.keep hm (keep_of_frame_scratch hfr)) hlab hwp
+  | _ => rega_absurd hz
 
 private theorem ccmpStartCond_ok {G : VCtx} {nv k : Nat} {st1 : SymState T.toIsa}
     {s1 : T.mach.MData} {σ1 : List (BitVec 64)} {m : Mem 64} {cv : Bool} {cx : Nat}
@@ -148,23 +140,24 @@ private theorem ccmpStartCond_ok {G : VCtx} {nv k : Nat} {st1 : SymState T.toIsa
       (hI1.keep hm2 (keep_of_frame_scratch hfr')) hfr'
   cases cond with
   | flag cc =>
-    simp only [ccmpStartCond?, Option.some.injEq, Prod.mk.injEq] at hsc
+    delta ccmpStartCond? at hsc
+    simp only [Option.some.injEq, Prod.mk.injEq] at hsc
     obtain ⟨rfl, rfl, rfl, -⟩ := hsc
     have hfr := Machine.Frame.refl T.gpr.condReads s1 T.frame.scratch [] FlagMask.none
     exact kont s1 hc rfl (Agree_ccmpKill hA1 hfr) hI1 hfr
   | cmpZero co w r =>
-    dsimp only [ccmpStartCond?] at hsc
+    delta ccmpStartCond? at hsc; dsimp only at hsc
     exact stepZero hc.1 hc.2.choose_spec.1 hc.2.choose_spec.2 hsc
   | cmpZeroFlag co w _ r _ =>
     rcases hc with ⟨_, _, hns, va, hgp, hcv, -⟩
-    dsimp only [ccmpStartCond?] at hsc
+    delta ccmpStartCond? at hsc; dsimp only at hsc
     exact stepZero hns hgp hcv hsc
   | gpr _ | slot _ | cmpZeroMem _ _ _ _ _ | cmpZeroMemZext _ _ _ _ _ _ _ _ | testImm _ _ _ _ =>
-    simp [ccmpStartCond?] at hsc
+    rega_absurd hsc
 
 /-- Induction motive for `lowerCcmpChain` inside `Wf.induct`. -/
 @[expose]
-def CcmpMotive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext)
+public def CcmpMotive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext)
     (tables : List CallTable) (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (fn : Sym) (s₀ : T.mach.MData) (ra : T.mach.Addr) (n nX : Nat) (Rf : Mem 64 → Prop)
     {rs : List Ty} (Q : Post rs) (X : XPost) (G : VCtx) (D : Ctx Cont LNat)
@@ -195,7 +188,7 @@ def CcmpMotive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ex
 
 /-- Induction motive for `lowerCcmpJnz` inside `Wf.induct`. -/
 @[expose]
-def CcmpJnzMotive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext)
+public def CcmpJnzMotive (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext)
     (tables : List CallTable) (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (fn : Sym) (s₀ : T.mach.MData) (ra : T.mach.Addr) (n nX : Nat) (Rf : Mem 64 → Prop)
     {rs : List Ty} (Q : Post rs) (X : XPost) (G : VCtx) (D : Ctx Cont LNat)
@@ -258,12 +251,12 @@ private theorem ccmpArm_spec {RfMem : Mem 64 → Prop} {Q_cur : Post rs} {X_cur 
       (T.mach.evalCond s1 dstCond = false → wpRoInd ro Γ Ψ Q_cur X_cur rest₁ m) →
       T.mach.Run host (k + c.length) s1 (FnPost T host s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X)) :
     T.mach.Run host k s (FnPost T host s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X) := by
-  unfold ccmpStepArm? at hs
-  split at hs; · cases hs
+  delta ccmpStepArm? at hs
+  rega_peelIf _ at hs
   obtain ⟨⟨dst', c', cl, ncb'⟩, hpick, hs⟩ := Option.bind_eq_some_iff.mp hs
   dsimp only at hs
   cases hzm : zeroMoveJump? T.toIsa hints ipJump (ccmpKillState T.toIsa st cl) jump₂ with
-  | none => simp [hzm] at hs
+  | none => rw [hzm] at hs; rega_absurd hs
   | some j =>
     rw [hzm] at hs; dsimp only at hs
     by_cases heq : Nat.beq j targetJ = true
@@ -354,7 +347,7 @@ private theorem ccmpTail_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables 
       Q_cur X_cur cRest nv' nl' ip' k1 kT s1 σ m hch hcR hft hFb1 hSc1 hRec hD hA1 hM1 hI1 hnf
       hlabT hReady1 hRest1
   | tailJcc _ heq =>
-    unfold ccmpTailJcc? at heq
+    delta ccmpTailJcc? at heq
     by_cases hftEq : (ft == some (tgtLab fwd targetJ)) = true
     · simp only [hftEq, ite_true] at heq
       obtain ⟨j', hz', hmeq⟩ := Option.map_eq_some_iff.mp heq
@@ -380,11 +373,11 @@ private theorem ccmpTail_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables 
   | fall _ _ hrf =>
     cases hre : lowerExpr T.toIsa hints E fn rest₂ nv (nl + 1) ipRest st1 ft fwd fwdTgts tables
         usesYmm spCur with
-    | error _ => rw [hre] at hrf; simp [finishCcmpTail] at hrf
+    | error _ => rw [hre] at hrf; delta finishCcmpTail at hrf; rega_absurd hrf
     | ok pR =>
       rcases pR with ⟨cR, nvR, nlR, ipR⟩
-      rw [hre] at hrf
-      simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hrf
+      rw [hre] at hrf; delta finishCcmpTail at hrf
+      simp only [Except.ok.injEq, Prod.mk.injEq] at hrf
       rcases hrf with ⟨rfl, rfl, rfl, rfl⟩
       obtain ⟨hcJ, hcR'⟩ := List.IsInfixAt.append hcR
       refine T.gprSpec.jcc_spec hcJ (labelAddr_of_unique hy.unique hlabT) fun s2 hfr2 hm2 => ?_
@@ -445,7 +438,7 @@ private theorem ccmpStepAndTail_ok (hy : Hyps T host hints E Γ s₀ n nX bound 
   obtain ⟨hcCode, hcRest⟩ := List.IsInfixAt.append hc
   have hftR : FT T host fn ft (k + code.length + cRest.length) :=
     FT_congr (by simp [List.length_append, Nat.add_assoc]) hft
-  unfold ccmpPickArms? at hpk
+  delta ccmpPickArms? at hpk
   rcases orElse_eq_some hpk with hT | hF
   · obtain ⟨⟨c', st', br', ncb'⟩, haT, heq⟩ := Option.map_eq_some_iff.mp hT
     simp only [Prod.mk.injEq] at heq
@@ -469,7 +462,7 @@ private theorem ccmpStepAndTail_ok (hy : Hyps T host hints E Γ s₀ n nX bound 
     exact ccmpTail_ok hy hwfT ihT.1 ihT.2 hst1 (hTail.2 rfl) hcRest hftR hFb hSc hRec hD hA1
       (by subst hst1; exact hM) hI1 hnf hlabT hReady1 hRest1
 
-theorem ccmpStart_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
+public theorem ccmpStart_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
     {D : Ctx Cont LNat} {nv nl ip : Nat} {st1 : SymState T.toIsa} {cond : JnzCond T.toIsa}
     {t₁ e₁ : Expr Val Cont rs} {t₂ e₂ : Expr VNat LNat rs}
     {c0 : List T.Directive} {st0 : SymState T.toIsa} {br0 : T.Cond}
@@ -504,8 +497,8 @@ theorem ccmpStart_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G 
     (hwp : (cv = true → wpRoInd ro Γ Ψ Q_cur X_cur t₁ m) ∧
       (cv = false → wpRoInd ro Γ Ψ Q_cur X_cur e₁ m)) :
     T.mach.Run host k s1 (FnPost T host s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X) := by
-  unfold ccmpStart? at hstC
-  split at hstC; · cases hstC
+  delta ccmpStart? at hstC
+  rega_peelIf _ at hstC
   obtain ⟨⟨cc0, c0', cl0, reqNonCb⟩, hsc, hstC⟩ := Option.bind_eq_some_iff.mp hstC
   obtain ⟨hc0, hcR⟩ := List.IsInfixAt.append hc
   have hftR : FT T host fn ft (k + c0.length + cR.length) :=
@@ -514,14 +507,14 @@ theorem ccmpStart_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G 
   have hSc1 : DScope (nl + 1) D := hSc.mono (Nat.le_succ _)
   obtain ⟨hdisj, hI1'⟩ := inv_ro_iff.mp hI1
   rcases orElse_eq_some hstC with h1 | h2
-  · dsimp only at h1; split at h1; · cases h1
+  · dsimp only at h1; rega_peelIf _ at h1
     cases hzm : zeroMoveJump? T.toIsa hints (jnzIpT nv nl ip t₂ e₂)
         (ccmpKillState T.toIsa st1 cl0) t₂ with
-    | none => simp [hzm] at h1
+    | none => rw [hzm] at h1; rega_absurd h1
     | some tj =>
-      simp only [hzm] at h1
+      rw [hzm] at h1; dsimp only at h1
       cases hnf : ccmpTargetNoFlag T.toIsa hints tj
-      · simp [hnf] at h1
+      · rw [hnf] at h1; rega_absurd h1
       · simp only [hnf, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h1
         by_cases hcs : ccmpCanStep? T.toIsa hints nv (nl + 1) (ip + 1)
             (ccmpKillState T.toIsa st1 cl0) tj cc0 reqNonCb e₂ = true
@@ -544,13 +537,13 @@ theorem ccmpStart_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G 
               (hwp.1 (by rw [← hev]; exact hcc)))
             (fun hcc => hwp.2 (by rw [← hev]; exact hcc))
         · simp [hcs] at h1
-  · dsimp only at h2; split at h2; · cases h2
+  · dsimp only at h2; rega_peelIf _ at h2
     cases hzm : zeroMoveJump? T.toIsa hints (ip + 1) (ccmpKillState T.toIsa st1 cl0) e₂ with
-    | none => simp [hzm] at h2
+    | none => rw [hzm] at h2; rega_absurd h2
     | some tj =>
-      simp only [hzm] at h2
+      rw [hzm] at h2; dsimp only at h2
       cases hnf : ccmpTargetNoFlag T.toIsa hints tj
-      · simp [hnf] at h2
+      · rw [hnf] at h2; rega_absurd h2
       · simp only [hnf, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h2
         by_cases hcs : ccmpCanStep? T.toIsa hints nv (nl + 1) (ip + 2)
             (ccmpKillState T.toIsa st1 cl0) tj (T.gpr.negCond cc0) reqNonCb t₂ = true
@@ -574,7 +567,90 @@ theorem ccmpStart_ok (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G 
             (fun hneg => hwp.1 (by rw [T.gprSpec.negCond_eval, hev] at hneg; cases cv <;> simp_all))
         · simp [hcs] at h2
 
-theorem ccmpMotive_let (_hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
+private theorem lowerCcmpChain_let_bool_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
+    {rs : List Ty} (op : Op VNat [.bool]) (k : Tup VNat [.bool] → Expr VNat LNat rs)
+    (nv nl ip : Nat) (st : SymState I) (brCond : I.Cond) (targetJ ipExtra : Nat)
+    (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
+    (tables : List CallTable) (usesYmm : Bool) (spCur : Nat) :
+    lowerCcmpChain I h E fn (.let_ op k) nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts
+        tables usesYmm spCur =
+      (match ccmpAsCmp? op.code op.args with
+       | some ⟨_, co, a, b⟩ =>
+         if !(h.deferJnz.getD ip false && preEmpty h ip) then .error "ccmp: step"
+         else lowerCcmpJnz I h E fn (k (Tup.levels [.bool] nv)) (nv + 1) nl (ip + 1) st
+           brCond targetJ ipExtra ft fwd fwdTgts nv co a b tables usesYmm spCur
+       | none => .error "ccmp: step") := by
+  delta lowerCcmpChain lowerCcmpChain._f lowerCcmpJnz; rfl
+
+private theorem lowerCcmpChain_jnz_var_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
+    {rs : List Ty} (cx : Nat) (t eArm : Expr VNat LNat rs)
+    (nv nl ip : Nat) (st : SymState I) (brCond : I.Cond) (targetJ ipExtra : Nat)
+    (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
+    (tables : List CallTable) (usesYmm : Bool) (spCur : Nat) :
+    lowerCcmpChain I h E fn (.jnz (.var cx) t eArm) nv nl ip st brCond targetJ ipExtra
+        ft fwd fwdTgts tables usesYmm spCur =
+      (if !preEmpty h ip then .error "ccmp: step"
+       else match st.defs.find? cx with
+         | some (.cmpZeroVar co w y) =>
+           match ccmpPickArms? I h nv nl ip st targetJ brCond co (.var y) (.imm 0#w) t eArm with
+           | none => .error "ccmp: step"
+           | some (code, st1, br1, _, wantTrue, ipRest, ipEx1) =>
+             let nl1 := nl + 1; let ipEx' := ipExtra + ipEx1
+             prepend code (if wantTrue then
+               if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false eArm then
+                 lowerCcmpChain I h E fn eArm nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
+                   tables usesYmm spCur
+               else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd eArm with
+                 | some res => .ok res
+                 | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
+                     (lowerExpr I h E fn eArm nv nl1 ipRest st1 ft fwd fwdTgts
+                       tables usesYmm spCur)
+             else
+               if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false t then
+                 lowerCcmpChain I h E fn t nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
+                   tables usesYmm spCur
+               else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd t with
+                 | some res => .ok res
+                 | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
+                     (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts
+                       tables usesYmm spCur))
+         | _ => .error "ccmp: step") := by
+  delta lowerCcmpChain lowerCcmpChain._f lowerExpr; rfl
+
+private theorem lowerCcmpJnz_jnz_var_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym)
+    {rs : List Ty} (cx : Nat) (t eArm : Expr VNat LNat rs)
+    (nv nl ipJnz : Nat) (st : SymState I) (brCond : I.Cond) (targetJ ipExtra : Nat)
+    (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
+    (reqCx : Nat) (co : CmpOp) {w : Nat} (a b : Arg VNat (.bits w))
+    (tables : List CallTable) (usesYmm : Bool) (spCur : Nat) :
+    lowerCcmpJnz I h E fn (.jnz (.var cx) t eArm) nv nl ipJnz st brCond targetJ ipExtra
+        ft fwd fwdTgts reqCx co a b tables usesYmm spCur =
+      (if !(Nat.beq cx reqCx && preEmpty h ipJnz) then .error "ccmp: step"
+       else match ccmpPickArms? I h nv nl ipJnz st targetJ brCond co a b t eArm with
+         | none => .error "ccmp: step"
+         | some (code, st1, br1, _, wantTrue, ipRest, ipEx1) =>
+           let nl1 := nl + 1; let ipEx' := ipExtra + ipEx1
+           prepend code (if wantTrue then
+             if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false eArm then
+               lowerCcmpChain I h E fn eArm nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
+                 tables usesYmm spCur
+             else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd eArm with
+               | some res => .ok res
+               | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
+                   (lowerExpr I h E fn eArm nv nl1 ipRest st1 ft fwd fwdTgts
+                     tables usesYmm spCur)
+           else
+             if ccmpCanStep? I h nv nl1 ipRest st1 targetJ br1 false t then
+               lowerCcmpChain I h E fn t nv nl1 ipRest st1 br1 targetJ ipEx' ft fwd fwdTgts
+                 tables usesYmm spCur
+             else match ccmpTailJcc? I h fn nv nl1 ipRest ipEx' st1 br1 targetJ ft fwd t with
+               | some res => .ok res
+               | none => finishCcmpTail I fn br1 targetJ fwd ipEx'
+                   (lowerExpr I h E fn t nv nl1 ipRest st1 ft fwd fwdTgts
+                     tables usesYmm spCur))) := by
+  delta lowerCcmpJnz lowerCcmpJnz._f lowerCcmpChain lowerExpr; rfl
+
+public theorem ccmpMotive_let (_hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
     {D : Ctx Cont LNat} {ts : List Ty} {op₁ : Op Val ts} {op₂ : Op VNat ts}
     {k₁ : Tup Val ts → Expr Val Cont rs} {k₂ : Tup VNat ts → Expr VNat LNat rs}
     (hop : OpRel G op₁ op₂)
@@ -586,19 +662,19 @@ theorem ccmpMotive_let (_hy : Hyps T host hints E Γ s₀ n nX bound tables ro) 
   intro nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip'
     k kT s σ m hl hc hft hFb hSc hRec hD hA hM hI hnf hlabT hReady hWp
   cases ts with
-  | nil => dsimp only [lowerCcmpChain] at hl; cases hl
+  | nil => delta lowerCcmpChain lowerCcmpChain._f at hl; rega_absurd hl
   | cons t0 ts0 =>
-    cases t0 <;> try (dsimp only [lowerCcmpChain] at hl; cases hl; done)
+    cases t0 <;> try (delta lowerCcmpChain lowerCcmpChain._f at hl; cases hl; done)
     cases ts0 with
-    | cons _ _ => dsimp only [lowerCcmpChain] at hl; cases hl
+    | cons _ _ => delta lowerCcmpChain lowerCcmpChain._f at hl; rega_absurd hl
     | nil =>
-      dsimp only [lowerCcmpChain] at hl
+      rw [lowerCcmpChain_let_bool_eq] at hl
       cases hcmp : ccmpAsCmp? op₂.code op₂.args with
-      | none => rw [hcmp] at hl; cases hl
+      | none => rw [hcmp] at hl; rega_absurd hl
       | some p =>
         rcases p with ⟨w, co, a₂, b₂⟩
         rw [hcmp] at hl; dsimp only at hl
-        split at hl; · cases hl
+        rega_peelErr _ at hl
         obtain ⟨a₁, b₁, ha, hb, hwpF⟩ := opRel_ccmpAsCmp hop hcmp
         let bv := co.evalBits a₁.val b₁.val
         let G' : VCtx := ⟨.bool, bv, nv⟩ :: G
@@ -621,7 +697,7 @@ theorem ccmpMotive_let (_hy : Hyps T host hints E Γ s₀ n nX bound tables ro) 
           hft hFb hSc hRec hD' hA' hM' hI hnf hlabT ha' hb' List.mem_cons_self hReady
           fun hbrF => hwpF _ (hWp hbrF)
 
-theorem ccmpMotive_jnz (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
+public theorem ccmpMotive_jnz (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
     {D : Ctx Cont LNat} {c₁ : Arg Val .bool} {c₂ : Arg VNat .bool}
     {t₁ e₁ : Expr Val Cont rs} {t₂ e₂ : Expr VNat LNat rs}
     (hcr : ArgRel G .bool c₁ c₂) (hwfT : Wf G D t₁ t₂) (hwfE : Wf G D e₁ e₂)
@@ -634,12 +710,12 @@ theorem ccmpMotive_jnz (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {
   intro nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip'
     k kT s σ m hl hc hft hFb hSc hRec hD hA hM hI hnf hlabT hReady hWp
   cases hcr with
-  | imm _ => dsimp only [lowerCcmpChain] at hl; cases hl
+  | imm _ => delta lowerCcmpChain lowerCcmpChain._f at hl; rega_absurd hl
   | @var cv cx hmem =>
-    dsimp only [lowerCcmpChain] at hl
-    split at hl; · cases hl
+    rw [lowerCcmpChain_jnz_var_eq] at hl
+    rega_peelErr _ at hl
     cases hd : st.defs.find? cx with
-    | none => rw [hd] at hl; cases hl
+    | none => rw [hd] at hl; rega_absurd hl
     | some df =>
       rw [hd] at hl
       cases df <;> try (dsimp only at hl; cases hl; done)
@@ -648,7 +724,7 @@ theorem ccmpMotive_jnz (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {
       obtain ⟨va, hmy, hcv⟩ := (hA.defs cx (.cmpZeroVar co w y) hd).2 cv hmem
       cases hpk : ccmpPickArms? T.toIsa hints nv nl ip st targetJ brCond co (.var y) (.imm 0#w)
           t₂ e₂ with
-      | none => rw [hpk] at hl; cases hl
+      | none => rw [hpk] at hl; rega_absurd hl
       | some p =>
         rcases p with ⟨code, st1, br1, ncb, wantTrue, ipRest, ipEx1⟩
         rw [hpk] at hl; dsimp only at hl
@@ -676,7 +752,7 @@ theorem ccmpMotive_jnz (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {
           simp only [wpRoInd, Arg.val] at hwpJ
           exact ⟨fun ht => hwpJ.1 (by rw [hcv]; exact ht), fun hf => hwpJ.2 (by rw [hcv]; exact hf)⟩
 
-theorem ccmpJnzMotive_jnz (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
+public theorem ccmpJnzMotive_jnz (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
     {D : Ctx Cont LNat} {c₁ : Arg Val .bool} {c₂ : Arg VNat .bool}
     {t₁ e₁ : Expr Val Cont rs} {t₂ e₂ : Expr VNat LNat rs}
     (hcr : ArgRel G .bool c₁ c₂) (hwfT : Wf G D t₁ t₂) (hwfE : Wf G D e₁ e₂)
@@ -690,16 +766,11 @@ theorem ccmpJnzMotive_jnz (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
     spCur Rest Q_cur X_cur c nv' nl' ip' k kT s σ m hl hc hft hFb hSc hRec hD hA hM hI hnf
     hlabT ha hb hreq hReady hWp
   cases hcr with
-  | imm _ => dsimp only [lowerCcmpJnz] at hl; cases hl
+  | imm _ => delta lowerCcmpJnz lowerCcmpJnz._f at hl; rega_absurd hl
   | @var cv cx hmem =>
-    dsimp only [lowerCcmpJnz] at hl
-    split at hl; · cases hl
-    rename_i hcond
-    simp only [Bool.not_eq_true', Bool.and_eq_false_iff] at hcond
-    have hcx : cx = reqCx := by
-      cases hc' : Nat.beq cx reqCx
-      · simp [hc'] at hcond
-      · exact Nat.beq_eq.mp hc'
+    rw [lowerCcmpJnz_jnz_var_eq] at hl
+    rega_peelErr hcond at hl
+    have hcx : cx = reqCx := Nat.beq_eq.mp (Bool.and_eq_true_iff.mp hcond).1
     subst hcx
     have hcvEq : cv = co.evalBits a₁.val b₁.val := hA.ctx_uniq hmem hreq
     cases hpk : ccmpPickArms? T.toIsa hints nv nl ipJnz st targetJ brCond co a₂ b₂ t₂ e₂ with
