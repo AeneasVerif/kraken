@@ -2060,7 +2060,7 @@ static inline f64 bwen_sgl_cand_norm(const BwenProb *prob, const BwenSolveState 
     sq_new = sq_new + (ck * ck - ob * ob);
     k = k + 1ULL;
   }
-  if (iv_is_finite(s2_old) && s2_old > 0.0 &&
+  if (iv_is_finite(s2_old) && s2_old >= 1e-290 &&
       iv_is_finite(sq_new) && sq_new > 1e-4 * s2_old) {
     return c0_f64_sqrt(sq_new);
   }
@@ -2971,11 +2971,32 @@ BWEN_FN bool bwen_active_face_polish_res(const BwenProb *prob, BwenSolveState *s
   return improved;
 }
 
-/* Interval-safe dual scaling factor using per-column ||X_j||_2 bounds (all p cols) */
-static inline f64 bwen_safe_pzc_alpha(const BwenProb *prob,
-                                      const BwenSolveState *st,
-                                      const f64 *v, f64 a_best, f64 tau) {
-  if (!iv_is_finite(a_best) || !(a_best > 0.0) || !iv_is_finite(tau)) {
+static inline f64 bwen_pzc_safe_ratio(f64 v_bd, f64 lam, f64 cur) {
+  if (!(f64_sub_hi(v_bd, lam) > 0.0)) {
+    return cur;
+  }
+  f64 rj = (lam > 0.0 && v_bd > 0.0)
+               ? f64_next_dn(f64_next_dn(f64_div_lo(lam, v_bd)))
+               : 0.0;
+  if (!iv_is_finite(rj)) {
+    return 0.0;
+  }
+  return (rj < cur) ? ((rj > 0.0) ? rj : 0.0) : cur;
+}
+
+static inline f64 bwen_pzc_cons_aj(f64 denom, f64 eta_f, f64 lam, f64 cur) {
+  f64 aj = (lam > eta_f && denom > 0.0) ? f64_next_dn((lam - eta_f) / denom) : 0.0;
+  if (!iv_is_finite(aj)) {
+    return 0.0;
+  }
+  return (aj < cur) ? ((aj > 0.0) ? aj : 0.0) : cur;
+}
+
+/* Interval-safe dual scaling factor using ||X_j||_2 bounds + exact iv_dot_f64 on boundary */
+static inline f64 bwen_safe_pzc_alpha_th(const BwenProb *prob, BwenSolveState *st,
+                                         const f64 *th, const f64 *v,
+                                         f64 a_best, f64 tau) {
+  if (!iv_is_finite(a_best) || !(a_best > 0.0) || !iv_is_finite(tau) || !(tau >= 0.0)) {
     return 0.0;
   }
   u64 n = prob->n;
@@ -2998,31 +3019,30 @@ static inline f64 bwen_safe_pzc_alpha(const BwenProb *prob,
           if (!iv_is_finite(vj) || !iv_is_finite(err_c)) {
             return 0.0;
           }
-          if (!iv_is_finite(prob->hi[j]) && vj >= 0.0) {
-            f64 denom_p = vj + err_c;
-            if (!iv_is_finite(denom_p) || a_safe * denom_p + eta_f > prob->lam_pos[j]) {
-              f64 aj = (prob->lam_pos[j] > eta_f && denom_p > 0.0)
-                           ? f64_next_dn((prob->lam_pos[j] - eta_f) / denom_p)
-                           : 0.0;
-              if (!iv_is_finite(aj)) {
+          f64 denom_p = vj + err_c;
+          f64 denom_n = (-vj) + err_c;
+          bool trig_p = !iv_is_finite(prob->hi[j]) &&
+                        (!iv_is_finite(denom_p) || a_safe * denom_p + eta_f > prob->lam_pos[j]);
+          bool trig_n = !iv_is_finite(prob->lo[j]) &&
+                        (!iv_is_finite(denom_n) || a_safe * denom_n + eta_f > prob->lam_neg[j]);
+          if (trig_p || trig_n) {
+            if (th != NULL) {
+              if (!iv_dot_f64(prob->X + j * n, th, n, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
                 return 0.0;
               }
-              if (aj < a_safe) {
-                a_safe = (aj > 0.0) ? aj : 0.0;
+              if (trig_p) {
+                a_safe = bwen_pzc_safe_ratio(a_safe * st->cert.tmp_hi, prob->lam_pos[j], a_safe);
               }
-            }
-          }
-          if (!iv_is_finite(prob->lo[j]) && vj <= 0.0) {
-            f64 denom_n = (-vj) + err_c;
-            if (!iv_is_finite(denom_n) || a_safe * denom_n + eta_f > prob->lam_neg[j]) {
-              f64 aj = (prob->lam_neg[j] > eta_f && denom_n > 0.0)
-                           ? f64_next_dn((prob->lam_neg[j] - eta_f) / denom_n)
-                           : 0.0;
-              if (!iv_is_finite(aj)) {
-                return 0.0;
+              if (trig_n) {
+                a_safe = bwen_pzc_safe_ratio(a_safe * (-st->cert.tmp_lo), prob->lam_neg[j],
+                                             a_safe);
               }
-              if (aj < a_safe) {
-                a_safe = (aj > 0.0) ? aj : 0.0;
+            } else {
+              if (trig_p) {
+                a_safe = bwen_pzc_cons_aj(denom_p, eta_f, prob->lam_pos[j], a_safe);
+              }
+              if (trig_n) {
+                a_safe = bwen_pzc_cons_aj(denom_n, eta_f, prob->lam_neg[j], a_safe);
               }
             }
           }
@@ -3079,6 +3099,85 @@ static inline f64 bwen_safe_pzc_alpha(const BwenProb *prob,
   return a_safe;
 }
 
+static inline f64 bwen_safe_pzc_alpha(const BwenProb *prob, BwenSolveState *st,
+                                      const f64 *v, f64 a_best, f64 tau) {
+  return bwen_safe_pzc_alpha_th(prob, st, NULL, v, a_best, tau);
+}
+
+/* Form st->theta = a_p * th and verify boundary columns against iv_dot_f64 rounding */
+static inline f64 bwen_fill_safe_pzc_theta(const BwenProb *prob, BwenSolveState *st,
+                                           const f64 *th, const f64 *v,
+                                           f64 a_best, f64 tau) {
+  if (th == NULL) {
+    return 0.0;
+  }
+  u64 n = prob->n;
+  f64 a_p = bwen_safe_pzc_alpha_th(prob, st, th, v, a_best, tau);
+  u64 i = 0ULL;
+  while (i < n) {
+    st->theta[i] = a_p * th[i];
+    i = i + 1ULL;
+  }
+  if (!(a_p > 0.0)) {
+    return a_p;
+  }
+  u64 ng = bwen_eff_n_groups(prob);
+  f64 k_err = 4.0 * (f64)(n + 1ULL) * iv_u();
+  f64 eta_f = 4.0 * (f64)(n + 1ULL) * iv_eta();
+  u32 rt = 0u;
+  while (rt < 3u) {
+    f64 scale = 1.0;
+    u64 g = 0ULL;
+    while (g < ng && scale > 0.0) {
+      u32 kd = bwen_grp_kind(prob, g);
+      f64 gw = bwen_grp_weight(prob, g);
+      if (kd == BWEN_KIND_BWEN || gw == 0.0) {
+        u64 j = bwen_grp_start(prob, g);
+        u64 g1 = bwen_grp_end(prob, g);
+        while (j < g1) {
+          if (prob->rho[j] == 0.0) {
+            f64 vj = v[j];
+            f64 ec = k_err * st->col_norm_hi[j] * tau;
+            bool tp = !iv_is_finite(prob->hi[j]) &&
+                      (!iv_is_finite(ec) || a_p * (vj + ec) + eta_f > prob->lam_pos[j]);
+            bool tn = !iv_is_finite(prob->lo[j]) &&
+                      (!iv_is_finite(ec) || a_p * (-vj + ec) + eta_f > prob->lam_neg[j]);
+            if (tp || tn) {
+              if (!iv_dot_f64(prob->X + j * n, st->theta, n,
+                              &st->cert.tmp_lo, &st->cert.tmp_hi)) {
+                scale = 0.0;
+                break;
+              }
+              if (tp) {
+                scale = bwen_pzc_safe_ratio(st->cert.tmp_hi, prob->lam_pos[j], scale);
+              }
+              if (tn) {
+                scale = bwen_pzc_safe_ratio(-st->cert.tmp_lo, prob->lam_neg[j], scale);
+              }
+            }
+          }
+          j = j + 1ULL;
+        }
+      }
+      g = g + 1ULL;
+    }
+    if (scale >= 1.0) {
+      break;
+    }
+    a_p = (a_p * scale > 0.0) ? (a_p * scale) : 0.0;
+    i = 0ULL;
+    while (i < n) {
+      st->theta[i] = a_p * th[i];
+      i = i + 1ULL;
+    }
+    if (a_p == 0.0) {
+      break;
+    }
+    rt = rt + 1u;
+  }
+  return a_p;
+}
+
 /* Fast-path active-set Cholesky solver for small-p pure BWEN (p <= 256, !use_exact_dual) */
 BWEN_FN bool bwen_small_p_solve(const BwenProb *prob, const BwenSolveCfg *cfg,
                                 BwenSolveState *st, u32 pzc) {
@@ -3114,12 +3213,7 @@ BWEN_FN bool bwen_small_p_solve(const BwenProb *prob, const BwenSolveCfg *cfg,
   f64 g0 = bwen_safe_gap(P0, D0);
   if (g0 <= tol_int) {
     f64 tau0 = c0_f64_sqrt(bwen_fast_dot(st->r, st->r, n));
-    f64 a_s0 = bwen_safe_pzc_alpha(prob, st, st->v_r, st->alpha_tmp, tau0);
-    u64 i0 = 0ULL;
-    while (i0 < n) {
-      st->theta[i0] = a_s0 * st->r[i0];
-      i0 = i0 + 1ULL;
-    }
+    f64 a_s0 = bwen_fill_safe_pzc_theta(prob, st, st->r, st->v_r, st->alpha_tmp, tau0);
     if ((cfg->enable_screen & 2u) != 0u) {
       f64 D_s0 = (a_s0 == st->alpha_tmp)
                      ? D0
@@ -3167,12 +3261,7 @@ BWEN_FN bool bwen_small_p_solve(const BwenProb *prob, const BwenSolveCfg *cfg,
     f64 gap = bwen_safe_gap(P, D);
     if (gap <= tol_int) {
       f64 tau = c0_f64_sqrt(bwen_fast_dot(st->r, st->r, n));
-      f64 a_safe = bwen_safe_pzc_alpha(prob, st, st->v_r, st->alpha_tmp, tau);
-      u64 i = 0ULL;
-      while (i < n) {
-        st->theta[i] = a_safe * st->r[i];
-        i = i + 1ULL;
-      }
+      f64 a_safe = bwen_fill_safe_pzc_theta(prob, st, st->r, st->v_r, st->alpha_tmp, tau);
       if ((cfg->enable_screen & 2u) != 0u) {
         f64 D_s = (a_safe == st->alpha_tmp)
                       ? D

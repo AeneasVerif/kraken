@@ -18,7 +18,9 @@ Lifts `Proc.bwen_vsolv_code_convergence_sound`, `Proc.bwen_vsolv_rho0_convergenc
 `Proc.bwen_vsolv_duality_sound` to unconstrained / coercive-box `Elastic Net` (`ρ_min > 0`) and
 `LASSO` (`ρ = 0, λ_min > 0`) problems on `bwenVerifiedSolverProc`:
 
-1. **Unconditional Code-Level Convergence (`obs.rc = 0#64 ∨ 1#64`) on Coercive / Wide Boxes:**
+1. **Unconditional Code Convergence (`obs.rc = 0#64 ∨ 1#64`) on Finite Coercive/Wide Boxes:**
+   Requires finite wire boxes (`P.lo j = some (loVal j)`, `P.hi j = some (hiVal j)` with
+   `|loVal j|, |hiVal j| ≤ M_box ≤ 2^200`, matching `bwenVerifiedSolver` finite-box wire bounds):
    - `bwen_vsolv_coercive_enet_convergence_sound`: automatically constructs `BwenBoxRegime` and
      discharges `hcurv`, `BoxFeas β*` (for ANY unconstrained global minimizer `β*`!), and `H0` from
      simple scalar bounds on `‖X‖`, `‖y‖`, `λ`, and `ρ`, proving global unconstrained
@@ -26,10 +28,11 @@ Lifts `Proc.bwen_vsolv_code_convergence_sound`, `Proc.bwen_vsolv_rho0_convergenc
    - `bwen_vsolv_coercive_lasso_convergence_sound`: same automatic discharge for pure LASSO
      (`ρ = 0, λ_min > 0`), discharging `0 < D_box2`, `0 < L`, `0 < H0`, and `BoxFeas β*`, proving
      global unconstrained `tol`-optimality AND automatic L1 sublevel-box membership of `βOut`.
-2. **Literal `±∞` (`P.lo j = none, P.hi j = none`) Certified Corollaries (`obs.rc = 1#64`):**
+2. **Literal `±∞` (`P.lo j = none, P.hi j = none`) Certified Exit Corollaries (`obs.rc = 1#64`):**
    - `bwen_vsolv_unbounded_cert_enet_sound` and `bwen_vsolv_unbounded_cert_lasso_sound`:
-     directly handle literal IEEE-754 `[-∞, +∞]^p` wire inputs on certified exit, proving global
-     unconstrained `tol`-optimality over ALL `γ : RVec P.p` and coercive sublevel membership!
+     directly handle literal IEEE-754 `[-∞, +∞]^p` wire inputs on certified exit (`obs.rc = 1#64`),
+     proving global unconstrained `tol`-optimality over ALL `γ : RVec P.p` and coercive sublevel
+     membership!
 -/
 
 set_option autoImplicit false
@@ -185,7 +188,7 @@ theorem bwen_vsolv_coercive_lasso_of_post
     (hBoxBd : ∀ j, (loVal j).abs ≤ M_box ∧ (hiVal j).abs ≤ M_box)
     (hEnv :
       M_X ≤ pow2Z 200 ∧ M_y ≤ pow2Z 200 ∧ M_box ≤ pow2Z 200 ∧
-      M_lam ≤ pow2Z 200 ∧ (0 : Rat) ≤ pow2Z 200 ∧ pow2Z (-200) ≤ cMin ∧
+      M_lam ≤ pow2Z 200 ∧ pow2Z (-200) ≤ cMin ∧
       2 * (P.n : Rat) * (P.n : Rat) * u64 * ratSq M_X + 2 * (P.n : Rat) * eta64 ≤ cMin / 2)
     {βstar : RVec P.p}
     (hMin : ∀ γ : RVec P.p,
@@ -193,15 +196,21 @@ theorem bwen_vsolv_coercive_lasso_of_post
         bwenUnconstrainedObj P.X P.y P.lamPos P.lamNeg P.rho γ)
     (hEwBudget :
       4 * (coerciveLassoRegime P loVal hiVal hlo hhi hMX hMy hMbox hMlam (Rat.le_refl) hcMinPos
-        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo hEnv).E_w ≤
+        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo
+        ⟨hEnv.1, hEnv.2.1, hEnv.2.2.1, hEnv.2.2.2.1, Rat.le_of_lt (pow2Z_pos 200),
+          hEnv.2.2.2.2⟩).E_w ≤
         f64ValRat (vsolvEffTolBits aws))
     (hFloorBudget :
       let R := coerciveLassoRegime P loVal hiVal hlo hhi hMX hMy hMbox hMlam (Rat.le_refl) hcMinPos
-        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo hEnv
+        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo
+        ⟨hEnv.1, hEnv.2.1, hEnv.2.2.1, hEnv.2.2.2.1, Rat.le_of_lt (pow2Z_pos 200),
+          hEnv.2.2.2.2⟩
       4 * R.E_floor_rho0 ≤ R.a_ccd * ratSq (f64ValRat (vsolvEffTolBits aws)))
     (hBudget :
       let R := coerciveLassoRegime P loVal hiVal hlo hhi hMX hMy hMbox hMlam (Rat.le_refl) hcMinPos
-        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo hEnv
+        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo
+        ⟨hEnv.1, hEnv.2.1, hEnv.2.2.1, hEnv.2.2.2.1, Rat.le_of_lt (pow2Z_pos 200),
+          hEnv.2.2.2.2⟩
       bwenCodeIterBoundRho0 R ((1 / 2) * normSq P.y + 1) (f64ValRat (vsolvEffTolBits aws)) ≤
         vsolvEffMaxIters aws) :
     ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),
@@ -227,7 +236,8 @@ theorem bwen_vsolv_coercive_lasso_of_post
   obtain ⟨betaWs, hbl, hbb, htier⟩ := hcw
   let hcurv := hcurv_of_cMin P hcMinPos hcurvLo
   let R := coerciveLassoRegime P loVal hiVal hlo hhi hMX hMy hMbox hMlam (Rat.le_refl) hcMinPos
-    hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo hEnv
+    hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo
+    ⟨hEnv.1, hEnv.2.1, hEnv.2.2.1, hEnv.2.2.2.1, Rat.le_of_lt (pow2Z_pos 200), hEnv.2.2.2.2⟩
   let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
   have hstarAbs : ∀ j : Fin P.p, (βstar j).abs ≤ M_sub := fun j =>
     Rat.le_trans (l1_coercive_opt_in_box P.X P.y P.lamPos P.lamNeg P.rho hlamPos hlamLo
@@ -283,12 +293,13 @@ theorem bwen_vsolv_coercive_lasso_of_post
 
 /-! ## 2. Top-Level `NativeProc.Returns` Coercive Convergence Theorems (`<= std3`) -/
 
-/-- **Unbounded/Coercive Elastic Net End-to-End Convergence (`<= std3`):**
-For ANY Elastic Net problem (`∀ j, ρ_min ≤ ρ_j` with `ρ_min > 0`) on ANY finite box containing
-the automatic coercive sublevel box `[-M_sub, M_sub]^p` (`‖y‖₂² ≤ ρ_min M_sub²`), discharges
-`BwenBoxRegime`, `hcurv`, `BoxFeas β*` for ANY unconstrained global minimizer `β*`, and `H0`,
-proving global unconstrained `tol`-optimality over ALL `γ : RVec P.p` AND automatic L2 sublevel
-membership of `βOut`! -/
+/-- **Unconditional Finite-Wide-Box Coercive Elastic Net (`obs.rc = 0#64 ∨ 1#64`, `<= std3`):**
+For ANY Elastic Net problem (`∀ j, ρ_min ≤ ρ_j` with `ρ_min > 0`) on ANY finite wire box
+(`[loVal, hiVal]`, `|loVal|, |hiVal| ≤ M_box ≤ 2^200`) containing the automatic coercive sublevel
+box `[-M_sub, M_sub]^p` (`‖y‖₂² ≤ ρ_min M_sub²`), discharges `BwenBoxRegime`, `hcurv`, `BoxFeas β*`
+for ANY unconstrained global minimizer `β*`, and `H0`, proving global unconstrained `tol`-optimality
+over ALL `γ : RVec P.p` AND automatic L2 sublevel membership of `βOut`. (Literal `±∞` wire boxes
+require certified exit `obs.rc = 1#64`; see `bwen_vsolv_unbounded_cert_enet_sound`.) -/
 public theorem bwen_vsolv_coercive_enet_convergence_sound
     {workLen outLen : Nat} {hout : outLen ≤ workLen}
     {ins : NativeInputs} {obs : NativeObs}
@@ -348,13 +359,15 @@ public theorem bwen_vsolv_coercive_enet_convergence_sound
     houtFit hRun hng0 htolFin htolNN hMaxLt hlo hhi hMX hMy hMsub hMbox hMlam hMρ hrhoPos hX hy
     hlam hrhoLo hrhoHi hSubSq hWideLo hWideHi hBoxBd hEnv hMin hFloor hBudget
 
-/-- **Unbounded/Coercive Pure LASSO End-to-End Convergence (`ρ = 0, λ_min > 0`, `<= std3`):**
+/-- **Unconditional Finite-Wide-Box Coercive LASSO (`obs.rc = 0#64 ∨ 1#64`, `ρ = 0`, `<= std3`):**
 For ANY LASSO problem (`∀ j, λ_min ≤ λ⁺_j ∧ λ_min ≤ λ⁻_j` with `λ_min > 0` and `ρ = 0`) on ANY
-finite box containing the automatic L1 coercive sublevel box `[-M_sub, M_sub]^p`
-(`‖y‖₂² / (2 λ_min) ≤ M_sub`, `0 < M_sub`), automatically discharges `BwenBoxRegime`, `hcurv`,
-`0 < D_box2`, `0 < L`, `BoxFeas β*` for ANY unconstrained global minimizer `β*`, and `0 < H0`,
-proving global unconstrained `tol`-optimality over ALL `γ : RVec P.p` AND automatic L1 sublevel
-bounds `‖βOut‖₁, ‖βOut‖_∞ ≤ (½‖y‖₂² + tol) / λ_min`! -/
+finite wire box (`[loVal, hiVal]`, `|loVal|, |hiVal| ≤ M_box ≤ 2^200`) containing the automatic L1
+coercive sublevel box `[-M_sub, M_sub]^p` (`‖y‖₂² / (2 λ_min) ≤ M_sub`, `0 < M_sub`),
+automatically discharges `BwenBoxRegime`, `hcurv`, `0 < D_box2`, `0 < L`, `BoxFeas β*` for ANY
+unconstrained global minimizer `β*`, and `0 < H0`, proving global unconstrained `tol`-optimality
+over ALL `γ : RVec P.p` AND automatic L1 sublevel bounds
+`‖βOut‖₁, ‖βOut‖_∞ ≤ (½‖y‖₂² + tol) / λ_min`. (Literal `±∞` wire boxes require certified exit
+`obs.rc = 1#64`; see `bwen_vsolv_unbounded_cert_lasso_sound`.) -/
 public theorem bwen_vsolv_coercive_lasso_convergence_sound
     {workLen outLen : Nat} {hout : outLen ≤ workLen}
     {ins : NativeInputs} {obs : NativeObs}
@@ -385,7 +398,7 @@ public theorem bwen_vsolv_coercive_lasso_convergence_sound
     (hBoxBd : ∀ j, (loVal j).abs ≤ M_box ∧ (hiVal j).abs ≤ M_box)
     (hEnv :
       M_X ≤ pow2Z 200 ∧ M_y ≤ pow2Z 200 ∧ M_box ≤ pow2Z 200 ∧
-      M_lam ≤ pow2Z 200 ∧ (0 : Rat) ≤ pow2Z 200 ∧ pow2Z (-200) ≤ cMin ∧
+      M_lam ≤ pow2Z 200 ∧ pow2Z (-200) ≤ cMin ∧
       2 * (P.n : Rat) * (P.n : Rat) * u64 * ratSq M_X + 2 * (P.n : Rat) * eta64 ≤ cMin / 2)
     {βstar : RVec P.p}
     (hMin : ∀ γ : RVec P.p,
@@ -393,15 +406,21 @@ public theorem bwen_vsolv_coercive_lasso_convergence_sound
         bwenUnconstrainedObj P.X P.y P.lamPos P.lamNeg P.rho γ)
     (hEwBudget :
       4 * (coerciveLassoRegime P loVal hiVal hlo hhi hMX hMy hMbox hMlam (Rat.le_refl) hcMinPos
-        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo hEnv).E_w ≤
+        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo
+        ⟨hEnv.1, hEnv.2.1, hEnv.2.2.1, hEnv.2.2.2.1, Rat.le_of_lt (pow2Z_pos 200),
+          hEnv.2.2.2.2⟩).E_w ≤
         f64ValRat (vsolvEffTolBits aws))
     (hFloorBudget :
       let R := coerciveLassoRegime P loVal hiVal hlo hhi hMX hMy hMbox hMlam (Rat.le_refl) hcMinPos
-        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo hEnv
+        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo
+        ⟨hEnv.1, hEnv.2.1, hEnv.2.2.1, hEnv.2.2.2.1, Rat.le_of_lt (pow2Z_pos 200),
+          hEnv.2.2.2.2⟩
       4 * R.E_floor_rho0 ≤ R.a_ccd * ratSq (f64ValRat (vsolvEffTolBits aws)))
     (hBudget :
       let R := coerciveLassoRegime P loVal hiVal hlo hhi hMX hMy hMbox hMlam (Rat.le_refl) hcMinPos
-        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo hEnv
+        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo
+        ⟨hEnv.1, hEnv.2.1, hEnv.2.2.1, hEnv.2.2.2.1, Rat.le_of_lt (pow2Z_pos 200),
+          hEnv.2.2.2.2⟩
       bwenCodeIterBoundRho0 R ((1 / 2) * normSq P.y + 1) (f64ValRat (vsolvEffTolBits aws)) ≤
         vsolvEffMaxIters aws) :
     ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),
