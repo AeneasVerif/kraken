@@ -532,11 +532,12 @@ theorem Fn.roOk_of_checkRoOk {roNames : List Sym} {fn : Fn}
     (h : fn.checkRoOk roNames = true) : fn.roOk roNames :=
   Expr.roOk_of_checkRoOk _ h
 
-/-- Read-only state `ro` conforms to module `M` when `.rodata` names are distinct and `ro.mem`
-contains `M.rodata` (up to an arbitrary read-only frame `R`, enabling compositional linking and
-SLRO read-only framing). -/
+/-- Read-only state `ro` conforms to module `M` when `.rodata` names are distinct, every `.rodata`
+entry is relocation-free (`hasRelocs = false`), and `ro.mem` contains `M.rodata` (up to an
+arbitrary read-only frame `R`, enabling compositional linking and SLRO read-only framing). -/
 def RoState.Conforms (M : Module) (ro : RoState) : Prop :=
-  M.roNames.Nodup ∧ ∃ R : Mem 64 → Prop, (rodataMem ro.addr M.rodata ⋆ R) ro.mem
+  M.roNames.Nodup ∧ (∀ d ∈ M.rodata, d.hasRelocs = false) ∧
+    ∃ R : Mem 64 → Prop, (rodataMem ro.addr M.rodata ⋆ R) ro.mem
 
 /-- Linearly pack `M.rodata` starting at `base` into a conforming `RoState`. -/
 def RoState.ofModule (base : BitVec 64 := 0x1000#64) (M : Module) : Except String RoState :=

@@ -262,7 +262,7 @@ def countGroupParams {rs : List Ty} : TFlat rs → Nat
   | .group (sig := sig) bodies k =>
     sig.foldl (fun acc ts => acc + ts.length) 0 +
       countGroupParamsB bodies + countGroupParams k
-  | .roAddr _ k | .callTable _ _ _ _ k => countGroupParams k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countGroupParams k
   | .stackalloc _ _ _ body k => countGroupParams body + countGroupParams k
 
 /-- Block-list companion of `countGroupParams`. -/

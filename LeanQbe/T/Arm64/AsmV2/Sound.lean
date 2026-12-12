@@ -2068,7 +2068,9 @@ public theorem assembleArm64Ro_sound (dirs : List Directive) (rodata : List Lean
       dirs 0 ∧
     (∀ (s : Nat) (hs : s < blob.poolEntries.length),
       readU64LE blob.bytes (blob.poolStart + 8 * s) = blob.poolEntries[s]) := by
-  change Except.bind (LeanQbe.T.packRodataImage rodata) _ = .ok blob at h
+  change Except.bind (LeanQbe.T.packRodataImageNoRelocs rodata) _ = .ok blob at h
+  unfold LeanQbe.T.packRodataImageNoRelocs at h
+  split at h; · cases h
   cases hpk : LeanQbe.T.packRodataImage rodata with
   | error _ => rw [hpk] at h; cases h
   | ok packed =>

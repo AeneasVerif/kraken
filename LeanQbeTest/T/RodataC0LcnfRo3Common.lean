@@ -446,6 +446,9 @@ private meta partial def spliceRo3TFlat (rsE : Lean.Expr) {rs : List Ty} :
   | .roAddr sym k => do
     let kE ← spliceRo3TFlat rsE k
     pure <| Lean.mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.roAddr) #[rsE, Lean.mkStrLit sym, kE]
+  | .fnAddr sym k => do
+    let kE ← spliceRo3TFlat rsE k
+    pure <| Lean.mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.fnAddr) #[rsE, Lean.mkStrLit sym, kE]
   | .load t a k => do
     let tE := tyToExpr t
     let aE := spliceRo3ArgK (tyToExpr i64) a
@@ -497,6 +500,7 @@ private meta partial def spliceRo3TFlat (rsE : Lean.Expr) {rs : List Ty} :
     let kE ← spliceRo3TFlat rsE k
     pure <| Lean.mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.group) #[rsE, sigE, bE, kE]
   | .callTable _ _ _ _ _ => throw "callTable not expected in ro3 fixture"
+  | .callInd _ _ _ _ => throw "callInd not expected in ro3 fixture"
   | .stackalloc _ _ _ _ _ => throw "stackalloc not expected in ro3 fixture"
 
 private meta partial def spliceRo3TBlocks (rsE : Lean.Expr) {rs : List Ty} :
@@ -660,9 +664,11 @@ public theorem lcnfRoRcProbe_wf : lcnfRoRcProbeFn.Wf := by
 mutual
 /-- Check that a `TFlat` tree contains ZERO calls to `sym`. -/
 @[expose] public def tflatNoCall (sym : Sym) : ∀ {rs : List Ty}, TFlat rs → Bool
-  | _, .let_ _ k | _, .roAddr _ k | _, .load _ _ k | _, .store _ _ k => tflatNoCall sym k
+  | _, .let_ _ k | _, .roAddr _ k | _, .fnAddr _ k | _, .load _ _ k | _, .store _ _ k =>
+      tflatNoCall sym k
   | _, .call f _ _ k _ => f != sym && tflatNoCall sym k
   | _, .callTable tbl _ _ _ k => !tbl.targets.contains sym && tflatNoCall sym k
+  | _, .callInd .. => false
   | _, .stackalloc _ _ _ body k => tflatNoCall sym body && tflatNoCall sym k
   | _, .jnz _ t e => tflatNoCall sym t && tflatNoCall sym e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => true

@@ -230,9 +230,20 @@ public def assembleDirectivesToElf64Ro (globals : List String) (dirs : List Dire
     (rodata : List LeanQbe.T.RodataDef)
     (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false)
     (exportSyms? : Option (List String) := none) : Except String ByteArray := do
-  let packed ← LeanQbe.T.packRodataImage rodata
-  let lm ← lowerDirectives globals dirs loopAlign bindDefinedGlobalsLocally
-  serializeElf64 (toElf64InputRo lm packed exportSyms?)
+  let packed ← LeanQbe.T.packRodataImageNoRelocs rodata
+  emitLoweredElf64WithRodata
+    (lowerDirectives globals dirs loopAlign bindDefinedGlobalsLocally) packed
+    (toElf64InputRo · · exportSyms?)
+
+public theorem assembleDirectivesToElf64Ro_rejects_relocs (globals : List String)
+    (dirs : List Directive) (rodata : List LeanQbe.T.RodataDef)
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false)
+    (exportSyms? : Option (List String) := none)
+    (h : rodata.any LeanQbe.T.RodataDef.hasRelocs = true) :
+    (assembleDirectivesToElf64Ro globals dirs rodata loopAlign bindDefinedGlobalsLocally
+      exportSyms?).isOk = false := by
+  unfold assembleDirectivesToElf64Ro LeanQbe.T.packRodataImageNoRelocs
+  simp only [h, ↓reduceIte, bind, Except.bind]; rfl
 
 /-! ## Constructive Soundness Theorems (`<= std3`) -/
 

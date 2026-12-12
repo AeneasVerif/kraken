@@ -179,12 +179,26 @@ balanced `ByteChunk` (`@[expose]` kernel-fast). -/
 @[expose] public def moduleRodataEntries (M : Module) : List SpecRodataEntry :=
   M.rodata.map fun d => (d.name, d.evalBytes)
 
-/-- Encode a PHOAS `Module` (including any `M.rodata` sections) directly into canonical
-`SizedBytes`. When `M.rodata = []`, `.n` is definitionally equal (`rfl`) to
-`encodeModuleToNat M`. -/
+/-- Fail-closed `.rodata` materialization: returns `none` if any `.rodata` entry carries
+`.fnPtr` or `.roPtr` relocations (unsupported in the plain wire format). -/
+@[expose] public def moduleRodataEntries? (M : Module) : Option (List SpecRodataEntry) :=
+  if M.rodata.any RodataDef.hasRelocs then none else some (moduleRodataEntries M)
+
+/-- Encode a PHOAS `Module` (including any relocation-free `M.rodata` sections) directly into
+canonical `SizedBytes`. Fails closed to an undecodable empty payload when any `.rodata` entry
+carries `.fnPtr`/`.roPtr` relocations. When `M.rodata = []`, `.n` is definitionally equal (`rfl`)
+to `encodeModuleToNat M`. -/
 @[expose] public def encodeModuleToSizedBytes (M : Module) : SizedBytes :=
-  let c := encodeFlatModuleChunk (M.fns.map FlatFn.ofFn) (moduleRodataEntries M)
-  ⟨c.len, c.finish⟩
+  if M.rodata.any RodataDef.hasRelocs then SizedBytes.ofList []
+  else
+    let c := encodeFlatModuleChunk (M.fns.map FlatFn.ofFn) (moduleRodataEntries M)
+    ⟨c.len, c.finish⟩
+
+/-- Fail-closed `Option` encoder for PHOAS `Module`: returns `none` on relocatable `.rodata`. -/
+@[expose] public def encodeModuleToSizedBytes? (M : Module) : Option SizedBytes :=
+  (moduleRodataEntries? M).map fun ro =>
+    let c := encodeFlatModuleChunk (M.fns.map FlatFn.ofFn) ro
+    ⟨c.len, c.finish⟩
 
 /-- Encode `fns` + optional `rodata` into an `LQB0\x01`-framed `SizedBytes` blob (`O(N log N)`). -/
 @[expose] public def encodeLqb0FlatModule (fns : List FlatFn)
@@ -196,9 +210,16 @@ balanced `ByteChunk` (`@[expose]` kernel-fast). -/
 @[expose] public def encodeLqb0FlatFnList (fns : List FlatFn) : SizedBytes :=
   encodeLqb0FlatModule fns []
 
-/-- Encode a PHOAS `Module` (including any `M.rodata`) into an `LQB0\x01`-framed `SizedBytes`. -/
+/-- Encode a PHOAS `Module` (including any relocation-free `M.rodata`) into an `LQB0\x01`-framed
+`SizedBytes` blob. Fails closed to an undecodable header-only payload on relocatable `.rodata`. -/
 @[expose] public def encodeLqb0Module (M : Module) : SizedBytes :=
-  encodeLqb0FlatModule (M.fns.map FlatFn.ofFn) (moduleRodataEntries M)
+  if M.rodata.any RodataDef.hasRelocs then SizedBytes.ofList lqb0Magic
+  else encodeLqb0FlatModule (M.fns.map FlatFn.ofFn) (moduleRodataEntries M)
+
+/-- Fail-closed `Option` `LQB0\x01` encoder for PHOAS `Module`: returns `none` on relocatable
+`.rodata`. -/
+@[expose] public def encodeLqb0Module? (M : Module) : Option SizedBytes :=
+  (moduleRodataEntries? M).map fun ro => encodeLqb0FlatModule (M.fns.map FlatFn.ofFn) ro
 
 /-! ## 2. Pure Structurally-Recursive Linear Arena With `.rodata` & `.stackalloc` (`SpecArena`) -/
 

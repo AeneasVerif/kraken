@@ -332,6 +332,7 @@ matching `img.roEntry?` offsets and exact `d.evalBytes` contents. -/
     | some off =>
       let rel := off - img.rodataOff
       let sz := d.byteSize
+      !d.hasRelocs &&
       decide (0 < d.align ∧ 4096 % d.align = 0 ∧ off % d.align = 0 ∧
         img.rodataOff ≤ off ∧ cursor ≤ rel ∧ rel + sz ≤ roBytes.length) &&
       ((roBytes.drop rel).take sz == d.evalBytes) &&
@@ -387,8 +388,8 @@ private theorem rodataMem_of_checkRoDefsInImg (img : RoCodeImage) (baseAddr : In
     | none => simp [hoff] at hchk
     | some off =>
       rw [hoff] at hchk
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hchk
-      rcases hchk with ⟨⟨⟨halPos, h4kDvd, hoffDvd, hgeRo, hcurRel, hrelEnd⟩, hbytesEq⟩, hrest⟩
+      simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, beq_iff_eq] at hchk
+      rcases hchk with ⟨⟨⟨_, ⟨halPos, h4kDvd, hoffDvd, hgeRo, hcurRel, hrelEnd⟩⟩, hbytesEq⟩, hrest⟩
       let rel := off - img.rodataOff
       let sz := d.byteSize
       have hroLen : img.rodataList.length = img.text.size - img.rodataOff :=
@@ -465,6 +466,22 @@ private theorem rodataMem_of_checkRoDefsInImg (img : RoCodeImage) (baseAddr : In
       exact sep_mono (fun _ hm => ⟨baseAddr.toBitVec + BitVec.ofNat 64 off,
         hpAddr, halPos, hdvdP, hltP, hm⟩) hreassoc
 
+private theorem noRelocs_of_checkRoDefsInImg (img : RoCodeImage) (roBytes : List UInt8) :
+    ∀ (ds : List RodataDef) (cursor : Nat),
+      checkRoDefsInImg img roBytes cursor ds = true →
+      ∀ d ∈ ds, d.hasRelocs = false
+  | [], _, _, _, hd => nomatch hd
+  | d :: ds, cursor, hchk, d', hd' => by
+    unfold checkRoDefsInImg at hchk
+    cases hoff : img.roEntry? d.name with
+    | none => simp [hoff] at hchk
+    | some off =>
+      rw [hoff] at hchk
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hchk
+      rcases List.mem_cons.mp hd' with rfl | hmem
+      · exact hchk.1.1.1
+      · exact noRelocs_of_checkRoDefsInImg img roBytes ds _ hchk.2 d' hmem
+
 /-- Soundness of `checkRoImgConforms`: discharges `RoImgConforms img M` by kernel evaluation. -/
 public theorem RoImgConforms.of_check {img : RoCodeImage} {M : Module}
     (h : checkRoImgConforms img M.rodata = true) : RoImgConforms img M := by
@@ -472,7 +489,8 @@ public theorem RoImgConforms.of_check {img : RoCodeImage} {M : Module}
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   rcases h with ⟨⟨hRoLe, hnd⟩, hdefs⟩
   intro baseAddr hAlign hFit
-  refine ⟨listNodup_nodup hnd, ?_⟩
+  refine ⟨listNodup_nodup hnd,
+    noRelocs_of_checkRoDefsInImg img img.rodataList M.rodata 0 hdefs, ?_⟩
   obtain ⟨R, hR⟩ := rodataMem_of_checkRoDefsInImg img baseAddr hAlign hFit hRoLe
     M.rodata 0 (Nat.zero_le _) hdefs
   simpa [RoCodeImage.roStateAt, RoCodeImage.roMemAt] using ⟨R, hR⟩

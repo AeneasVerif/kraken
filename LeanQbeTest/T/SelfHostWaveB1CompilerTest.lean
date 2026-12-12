@@ -279,8 +279,9 @@ private def renderStage0EmitterSrc : String :=
   "open LeanQbeTest.T.SelfHostWaveB1CompilerKernels\n\n" ++
   "def tflatSizeCap : {rs : List Ty} → TFlat rs → Nat → Nat\n" ++
   "  | _, _, 0 => 0\n" ++
-  "  | _, .let_ _ k, b | _, .roAddr _ k, b | _, .load _ _ k, b | _, .store _ _ k, b\n" ++
-  "  | _, .call _ _ _ k, b | _, .callTable _ _ _ _ k, b => tflatSizeCap k (b - 1)\n" ++
+  "  | _, .let_ _ k, b | _, .roAddr _ k, b | _, .fnAddr _ k, b | _, .load _ _ k, b\n" ++
+  "  | _, .store _ _ k, b | _, .call _ _ _ k _, b | _, .callTable _ _ _ _ k, b\n" ++
+  "  | _, .callInd _ _ _ k, b => tflatSizeCap k (b - 1)\n" ++
   "  | _, .stackalloc _ _ _ body k, b =>\n" ++
   "    let b1 := tflatSizeCap body (b - 1)\n" ++
   "    if b1 == 0 then 0 else tflatSizeCap k b1\n" ++

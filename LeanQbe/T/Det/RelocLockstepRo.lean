@@ -36,11 +36,15 @@ structure RoCodeRel (rc : RoRelocCfg) (sigs : SigLookup) (fnSigs : FnSigLookup)
     (ρ₁ ρ₂ : Placement) (ro₁ ro₂ : RoState) (cm₁ cm₂ : RoCodeMap) : Prop where
   /-- Every declared `.rodata` symbol resolves to `(ρ.base r + off)` in both placements. -/
   roSymAddr : ∀ sym r off, rc.lookupRoSym sym = some (r, off) →
+    r < rc.cfg.numRegions ∧
     ro₁.addr sym = some (ρ₁.base r + BitVec.ofNat 64 off) ∧
     ro₂.addr sym = some (ρ₂.base r + BitVec.ofNat 64 off) ∧
     off ≤ ρ₁.size r + relocSlack
-  /-- `.rodata` memory preserves `MemRel` under `roLoadMem`. -/
-  roMemRel : ∀ m₁ m₂, MemRel rc.cfg ρ₁ ρ₂ m₁ m₂ →
+  /-- `.rodata` memory preserves `MemRel` under `roLoadMem` for any mutable memories disjoint from
+  `.rodata`. -/
+  roMemRel : ∀ m₁ m₂,
+    m₁.inter ro₁.mem = ∅ → m₂.inter ro₂.mem = ∅ →
+    MemRel rc.cfg ρ₁ ρ₂ m₁ m₂ →
     MemRel rc.cfg ρ₁ ρ₂ (roLoadMem ro₁.mem m₁) (roLoadMem ro₂.mem m₂)
   /-- `.fnAddr` symbols agree with `(ρ₁.fnAddr, ρ₂.fnAddr)` and carry their declared `fnSig`. -/
   fnAddrAgree : ∀ sym as bs sig, fnSigs sym = some (as, bs, sig) →
@@ -77,47 +81,20 @@ structure RoCodeRel (rc : RoRelocCfg) (sigs : SigLookup) (fnSigs : FnSigLookup)
 @[expose] def RoRelocCfg.pushStack (rc : RoRelocCfg) : RoRelocCfg :=
   { rc with cfg := ⟨rc.cfg.regions ++ [{ alignLog2 := 4, struct? := none }]⟩ }
 
-/-- Fuel-indexed stack-step admissibility for nested `.stackalloc`s. -/
-@[expose] def StackAllocStepOkAux (sigs : SigLookup) (fnSigs : FnSigLookup)
-    (M : Module) (ro₁ ro₂ : RoState) (cm₁ cm₂ : RoCodeMap) :
-    Nat → RoRelocCfg → Placement → Placement → Nat → Nat → Prop
-  | 0, rc, _, _, _, _ => rc.cfg.slotsInBounds
-  | n + 1, rc, ρ₁, ρ₂, sp₁, sp₂ =>
-      rc.cfg.slotsInBounds ∧
-      ∀ (size : Nat) (sp₁' sp₂' : Nat) (p₁ p₂ : BitVec 64),
-        nextGuestSp sp₁ size = some (sp₁', p₁) →
-        nextGuestSp sp₂ size = some (sp₂', p₂) →
-        let rStk := rc.cfg.numRegions
-        let rc' := rc.pushStack
-        let ρ₁' := ρ₁.pushStack rStk p₁ size
-        let ρ₂' := ρ₂.pushStack rStk p₂ size
-        GoodPair rc'.cfg ρ₁' ρ₂' ∧
-        p₁.toNat + totalRegionSize rc.cfg ρ₁ + 1 < 2 ^ 64 ∧
-        p₂.toNat + totalRegionSize rc.cfg ρ₂ + 1 < 2 ^ 64 ∧
-        RoCodeRel rc' sigs fnSigs ρ₁' ρ₂' ro₁ ro₂ cm₁ cm₂ ∧
-        CalleeRelocCheckedRo rc' sigs fnSigs M ∧
-        StackAllocStepOkAux sigs fnSigs M ro₁ ro₂ cm₁ cm₂ n rc' ρ₁' ρ₂' sp₁' sp₂'
-
-/-- Stack-step admissibility for nested `.stackalloc`s: when both runs allocate `(sp₁', p₁)` and
-`(sp₂', p₂)` of `size` bytes, the extended placements form a `GoodPair`, satisfy headroom for
-`totalCap`, and preserve `RoCodeRel` and `CalleeRelocCheckedRo` at arbitrary nesting depth. -/
+/-- Stack-step admissibility for `.stackalloc`s staying inside explicit non-null stack arenas
+`[spLo₁, sp₁)` and `[spLo₂, sp₂)`: for any `size < 2 ^ 31` whose aligned bump lands in-arena on
+both runs, the extended placements form a `GoodPair`, satisfy headroom for `totalCap`, and
+preserve `RoCodeRel` and `CalleeRelocCheckedRo`. -/
 @[expose] def StackAllocStepOk (rc : RoRelocCfg) (sigs : SigLookup) (fnSigs : FnSigLookup)
     (M : Module) (ρ₁ ρ₂ : Placement) (ro₁ ro₂ : RoState) (cm₁ cm₂ : RoCodeMap)
-    (sp₁ sp₂ : Nat) : Prop :=
-  ∀ depth : Nat, StackAllocStepOkAux sigs fnSigs M ro₁ ro₂ cm₁ cm₂ depth rc ρ₁ ρ₂ sp₁ sp₂
-
-private theorem StackAllocStepOk.slotsOk {rc : RoRelocCfg} {sigs : SigLookup} {fnSigs : FnSigLookup}
-    {M : Module} {ρ₁ ρ₂ : Placement} {ro₁ ro₂ : RoState} {cm₁ cm₂ : RoCodeMap} {sp₁ sp₂ : Nat}
-    (h : StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ sp₁ sp₂) :
-    rc.cfg.slotsInBounds :=
-  h 0
-
-private theorem StackAllocStepOk.step {rc : RoRelocCfg} {sigs : SigLookup} {fnSigs : FnSigLookup}
-    {M : Module} {ρ₁ ρ₂ : Placement} {ro₁ ro₂ : RoState} {cm₁ cm₂ : RoCodeMap} {sp₁ sp₂ : Nat}
-    (h : StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ sp₁ sp₂)
-    (size : Nat) (sp₁' sp₂' : Nat) (p₁ p₂ : BitVec 64)
-    (h1 : nextGuestSp sp₁ size = some (sp₁', p₁))
-    (h2 : nextGuestSp sp₂ size = some (sp₂', p₂)) :
+    (spLo₁ sp₁ spLo₂ sp₂ : Nat) : Prop :=
+  rc.cfg.slotsInBounds ∧
+  ∀ (size : Nat) (sp₁' sp₂' : Nat) (p₁ p₂ : BitVec 64),
+    size < 2 ^ 31 →
+    nextGuestSp sp₁ size = some (sp₁', p₁) →
+    nextGuestSp sp₂ size = some (sp₂', p₂) →
+    spLo₁ ≤ sp₁' →
+    spLo₂ ≤ sp₂' →
     let rStk := rc.cfg.numRegions
     let rc' := rc.pushStack
     let ρ₁' := ρ₁.pushStack rStk p₁ size
@@ -126,15 +103,188 @@ private theorem StackAllocStepOk.step {rc : RoRelocCfg} {sigs : SigLookup} {fnSi
     p₁.toNat + totalRegionSize rc.cfg ρ₁ + 1 < 2 ^ 64 ∧
     p₂.toNat + totalRegionSize rc.cfg ρ₂ + 1 < 2 ^ 64 ∧
     RoCodeRel rc' sigs fnSigs ρ₁' ρ₂' ro₁ ro₂ cm₁ cm₂ ∧
-    CalleeRelocCheckedRo rc' sigs fnSigs M ∧
-    StackAllocStepOk rc' sigs fnSigs M ρ₁' ρ₂' ro₁ ro₂ cm₁ cm₂ sp₁' sp₂' := by
-  have h1s := (h 1).2 size sp₁' sp₂' p₁ p₂ h1 h2
-  exact ⟨h1s.1, h1s.2.1, h1s.2.2.1, h1s.2.2.2.1, h1s.2.2.2.2.1,
-    fun d => ((h (d + 1)).2 size sp₁' sp₂' p₁ p₂ h1 h2).2.2.2.2.2⟩
+    CalleeRelocCheckedRo rc' sigs fnSigs M
+
+/-- Execution-trace guard certifying that every `.stackalloc` executed along run 1 stays inside
+`[spLo₁, sp₁)` / `[spLo₂, sp₂)`, requires `allowStk = true`, and executes no nested `.stackalloc`
+inside its body. -/
+@[expose] def CoreStackBounds (M : Module) (ro₁ : RoState) (cm₁ : RoCodeMap)
+    (spLo₁ sp₁ spLo₂ sp₂ : Nat) :
+    Nat → Option (List Ty) → {rs : List Ty} →
+    List (GroupFrame rs) → List ((t : Ty) × Val t) → TFlat rs → Mem 64 → Bool → Prop
+  | 0, _, _, _, _, _, _, _ => True
+  | fuel + 1, doneSig?, _, ls₁, vs₁, tf, m₁, allowStk =>
+    match tf with
+    | .let_ op k =>
+      match evalOp vs₁ op with
+      | some r =>
+          CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig? ls₁ (pushTup r vs₁) k m₁
+            allowStk
+      | none => True
+    | .roAddr sym k =>
+      match ro₁.addr sym with
+      | some p =>
+          CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig? ls₁ (⟨i64, p⟩ :: vs₁) k m₁
+            allowStk
+      | none => True
+    | .fnAddr sym k =>
+      match cm₁.addrOfSym sym with
+      | some p =>
+          CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig? ls₁ (⟨i64, p⟩ :: vs₁) k m₁
+            allowStk
+      | none => True
+    | .load t a k =>
+      match evalArg vs₁ a with
+      | some a₁ =>
+        match loadVal (roLoadMem ro₁.mem m₁) t a₁ with
+        | some v =>
+            CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig? ls₁ (⟨t, v⟩ :: vs₁) k m₁
+              allowStk
+        | none => True
+      | none => True
+    | .store (t := t) v a k =>
+      match evalArg vs₁ v, evalArg vs₁ a with
+      | some v₁, some a₁ =>
+        match m₁.loadInt a₁ t.bytes with
+        | some _ =>
+            CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig? ls₁ vs₁ k
+              (storeMem m₁ t a₁ v₁) allowStk
+        | none => True
+      | _, _ => True
+    | .call f (as := as) bs args k _ =>
+      match evalArgs vs₁ args with
+      | some vargs =>
+        match lookupFn M f as bs with
+        | some calleeBody =>
+          CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel none [] (pushTup vargs [])
+            (reifyFunc calleeBody) m₁ allowStk ∧
+          match interpCoreRo M ro₁ cm₁ sp₁ fuel none [] (pushTup vargs [])
+              (reifyFunc calleeBody) m₁ with
+          | .ok rets m_mid =>
+              CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig? ls₁
+                (pushTup rets vs₁) k m_mid allowStk
+          | _ => True
+        | none => True
+      | none => True
+    | .callTable tbl (as := as) bs idx args k =>
+      match evalArg vs₁ idx, evalArgs vs₁ args with
+      | some vidx, some vargs =>
+        match tbl.targets[vidx.toNat]? with
+        | some f =>
+          match lookupFn M f as bs with
+          | some calleeBody =>
+            CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel none [] (pushTup vargs [])
+              (reifyFunc calleeBody) m₁ allowStk ∧
+            match interpCoreRo M ro₁ cm₁ sp₁ fuel none [] (pushTup vargs [])
+                (reifyFunc calleeBody) m₁ with
+            | .ok rets m_mid =>
+                CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig? ls₁
+                  (pushTup rets vs₁) k m_mid allowStk
+            | _ => True
+          | none => True
+        | none => True
+      | _, _ => True
+    | .callInd fn (as := as) bs args k =>
+      match evalArg vs₁ fn, evalArgs vs₁ args with
+      | some pc, some vargs =>
+        match cm₁.symOfAddr pc with
+        | some f =>
+          match lookupFn M f as bs with
+          | some calleeBody =>
+            CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel none [] (pushTup vargs [])
+              (reifyFunc calleeBody) m₁ allowStk ∧
+            match interpCoreRo M ro₁ cm₁ sp₁ fuel none [] (pushTup vargs [])
+                (reifyFunc calleeBody) m₁ with
+            | .ok rets m_mid =>
+                CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig? ls₁
+                  (pushTup rets vs₁) k m_mid allowStk
+            | _ => True
+          | none => True
+        | none => True
+      | _, _ => True
+    | .stackalloc size align ts body k =>
+      if checkStackAllocOk size align then
+        match nextGuestSp sp₁ size, nextGuestSp sp₂ size with
+        | some (sp₁', p₁), some (sp₂', _) =>
+          if memRangeFree m₁ p₁ size && memRangeFree ro₁.mem p₁ size then
+            let m_all := m₁.union ((List.replicate size (0 : UInt8)).At p₁)
+            allowStk = true ∧
+            spLo₁ ≤ sp₁' ∧
+            spLo₂ ≤ sp₂' ∧
+            CoreStackBounds M ro₁ cm₁ spLo₁ sp₁' spLo₂ sp₂' fuel (some ts) []
+              (⟨i64, p₁⟩ :: vs₁) body m_all false ∧
+            match interpCoreRo M ro₁ cm₁ sp₁' fuel (some ts) [] (⟨i64, p₁⟩ :: vs₁) body m_all with
+            | .done ts' vargs m_out =>
+              match listTyDecEq ts' ts with
+              | isTrue hts =>
+                  CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig? ls₁
+                    (pushTup (hts ▸ vargs) vs₁) k (freeMemRange m_out p₁ size) allowStk
+              | isFalse _ => True
+            | _ => True
+          else True
+        | _, _ => True
+      else True
+    | .jnz c t e =>
+      match evalArg vs₁ c with
+      | some true =>
+          CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig? ls₁ vs₁ t m₁ allowStk
+      | some false =>
+          CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig? ls₁ vs₁ e m₁ allowStk
+      | none => True
+    | .jump (ts := ts) j args =>
+      match evalArgs vs₁ args with
+      | some vargs =>
+        match lookupLabel ls₁ j with
+        | some ⟨ts', b, vs_tgt, ls_tgt⟩ =>
+          match listTyDecEq ts' ts with
+          | isTrue hts =>
+              CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig? ls_tgt
+                (pushTup (hts ▸ vargs) vs_tgt) b m₁ allowStk
+          | isFalse _ => True
+        | none => True
+      | none => True
+    | .ret _ | .exit _ _ | .hlt => True
+    | .group bodies k =>
+        CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel doneSig?
+          (⟨pushTBlocks bodies [], vs₁⟩ :: ls₁) vs₁ k m₁ allowStk
+
+/-- Function-level stack-bounds witness over `interpFuncRoFull`. -/
+abbrev FnStackBounds (M : Module) (ro₁ : RoState) (cm₁ : RoCodeMap)
+    (spLo₁ sp₁ spLo₂ sp₂ : Nat) (fuel : Nat) (fn : Fn) (args₁ : Tup Val fn.as)
+    (m₁ : Mem 64) (allowStk : Bool) : Prop :=
+  CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel none [] (pushTup args₁ [])
+    (reifyFunc fn.body) m₁ allowStk
+
+private theorem StackAllocStepOk.slotsOk {rc : RoRelocCfg} {sigs : SigLookup} {fnSigs : FnSigLookup}
+    {M : Module} {ρ₁ ρ₂ : Placement} {ro₁ ro₂ : RoState} {cm₁ cm₂ : RoCodeMap}
+    {spLo₁ sp₁ spLo₂ sp₂ : Nat}
+    (h : StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ spLo₁ sp₁ spLo₂ sp₂) :
+    rc.cfg.slotsInBounds :=
+  h.1
+
+private theorem StackAllocStepOk.step {rc : RoRelocCfg} {sigs : SigLookup} {fnSigs : FnSigLookup}
+    {M : Module} {ρ₁ ρ₂ : Placement} {ro₁ ro₂ : RoState} {cm₁ cm₂ : RoCodeMap}
+    {spLo₁ sp₁ spLo₂ sp₂ : Nat}
+    (h : StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ spLo₁ sp₁ spLo₂ sp₂)
+    (size : Nat) (sp₁' sp₂' : Nat) (p₁ p₂ : BitVec 64)
+    (hsz31 : size < 2 ^ 31)
+    (h1 : nextGuestSp sp₁ size = some (sp₁', p₁))
+    (h2 : nextGuestSp sp₂ size = some (sp₂', p₂))
+    (hlo1 : spLo₁ ≤ sp₁') (hlo2 : spLo₂ ≤ sp₂') :
+    let rStk := rc.cfg.numRegions
+    let rc' := rc.pushStack
+    let ρ₁' := ρ₁.pushStack rStk p₁ size
+    let ρ₂' := ρ₂.pushStack rStk p₂ size
+    GoodPair rc'.cfg ρ₁' ρ₂' ∧
+    p₁.toNat + totalRegionSize rc.cfg ρ₁ + 1 < 2 ^ 64 ∧
+    p₂.toNat + totalRegionSize rc.cfg ρ₂ + 1 < 2 ^ 64 ∧
+    RoCodeRel rc' sigs fnSigs ρ₁' ρ₂' ro₁ ro₂ cm₁ cm₂ ∧
+    CalleeRelocCheckedRo rc' sigs fnSigs M :=
+  h.2 size sp₁' sp₂' p₁ p₂ hsz31 h1 h2 hlo1 hlo2
 
 /-! ## 2. Stack-Region Lift / Drop Lemmas (`ValRel`, `RelocEnvRel`, `MemRel`) -/
 
-private theorem totalRegionSize_pushStack (cfg : RelocCfg) (ρ : Placement)
+theorem totalRegionSize_pushStack (cfg : RelocCfg) (ρ : Placement)
     (p : BitVec 64) (sz : Nat) :
     totalRegionSize ⟨cfg.regions ++ [{ alignLog2 := 4, struct? := none }]⟩
       (ρ.pushStack cfg.numRegions p sz) = totalRegionSize cfg ρ + sz := by
@@ -235,7 +385,7 @@ private theorem scalRel_pushStack {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       · simp [ScalRel, h64]
     | _ => exact h
 
-private theorem valRel_pushStack {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+theorem valRel_pushStack {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     {p₁ p₂ : BitVec 64} {sz : Nat}
     (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r)
     (hp1 : p₁.toNat + totalRegionSize cfg ρ₁ + 1 < 2 ^ 64)
@@ -464,7 +614,7 @@ private theorem relocEnvRel_pushStack {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     exact ⟨fun h1 ref hr => branchRefHolds_pushStack hsz hp1 hp2 (ht h1 ref hr),
       fun h1 ref hr => branchRefHolds_pushStack hsz hp1 hp2 (hf h1 ref hr), hkb⟩
 
-private theorem get?_freeMemRange_eq (m : Mem 64) (p a : BitVec 64) :
+theorem get?_freeMemRange_eq (m : Mem 64) (p a : BitVec 64) :
     ∀ (sz : Nat),
       (freeMemRange m p sz).get? a =
         if ∃ i < sz, a = p + BitVec.ofNat 64 i then none else m.get? a
@@ -492,20 +642,20 @@ private theorem get?_freeMemRange_eq (m : Mem 64) (p a : BitVec 64) :
             exact heq (rfl_i ▸ h.symm)
         simp only [hex, hnex, ↓reduceIte]
 
-private theorem struct?_pushStack_lt {cfg : RelocCfg} {r : RegionId} (hr : r < cfg.numRegions) :
+theorem struct?_pushStack_lt {cfg : RelocCfg} {r : RegionId} (hr : r < cfg.numRegions) :
     (RelocCfg.mk (cfg.regions ++ [{ alignLog2 := 4, struct? := none }])).struct? r =
       cfg.struct? r := by
   unfold RelocCfg.struct? RelocCfg.regionSpec
   rw [listGet?_append_left cfg.regions _ r hr]
 
-private theorem struct?_pushStack_eq (cfg : RelocCfg) :
+theorem struct?_pushStack_eq (cfg : RelocCfg) :
     (RelocCfg.mk (cfg.regions ++ [{ alignLog2 := 4, struct? := none }])).struct? cfg.numRegions =
       none := by
   unfold RelocCfg.struct? RelocCfg.regionSpec
   rw [listGet?_append_right cfg.regions _ cfg.numRegions (Nat.le_refl _)]
   simp [RelocCfg.numRegions, listGet?]
 
-private theorem isScalarByte_pushStack_lt {cfg : RelocCfg} {r : RegionId}
+theorem isScalarByte_pushStack_lt {cfg : RelocCfg} {r : RegionId}
     (hr : r < cfg.numRegions) (off : Nat) :
     (RelocCfg.mk (cfg.regions ++ [{ alignLog2 := 4, struct? := none }])).isScalarByte r off =
       cfg.isScalarByte r off := by
@@ -711,7 +861,7 @@ private theorem memRel_pushStack {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
         subst rfl_r; rw [struct?_pushStack_eq] at hsd; cases hsd
   }
 
-private theorem memRel_freeStack {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+theorem memRel_freeStack {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     {p₁ p₂ : BitVec 64} {sz : Nat} {m₁ m₂ : Mem 64}
     (hg' : GoodPair ⟨cfg.regions ++ [{ alignLog2 := 4, struct? := none }]⟩
       (ρ₁.pushStack cfg.numRegions p₁ sz) (ρ₂.pushStack cfg.numRegions p₂ sz))
@@ -1083,20 +1233,113 @@ private theorem RelocFramesRelRo.lookup_none_and_count {rc : RoRelocCfg} {sigs :
         MemRel cfg ρ₁ ρ₂ m₁' m₂'
   | _, _ => False
 
+/-- Memory disjointness preservation across `.ok` / `.done` outcomes (`P0-2`). -/
+@[expose] def CoreResultDisj (ro₁ ro₂ : RoState) {rs : List Ty} :
+    CoreResult rs → CoreResult rs → Prop
+  | .ok _ m₁', .ok _ m₂' => m₁'.inter ro₁.mem = ∅ ∧ m₂'.inter ro₂.mem = ∅
+  | .done _ _ m₁', .done _ _ m₂' => m₁'.inter ro₁.mem = ∅ ∧ m₂'.inter ro₂.mem = ∅
+  | _, _ => False
+
+private theorem memRangeFree_iff_lockstep (m : Mem 64) (p : BitVec 64) :
+    ∀ n : Nat, memRangeFree m p n = true ↔ ∀ i < n, p + BitVec.ofNat 64 i ∉ m
+  | 0 => by simp [memRangeFree]
+  | n + 1 => by
+    have hnot (k : BitVec 64) : (!m.contains k) = true ↔ k ∉ m := by
+      rw [Std.ExtHashMap.mem_iff_contains]
+      cases m.contains k <;> decide
+    simp only [memRangeFree, Bool.and_eq_true, hnot, memRangeFree_iff_lockstep m p n]
+    constructor
+    · rintro ⟨hn, hlt⟩ i hi
+      rcases Nat.lt_succ_iff_lt_or_eq.mp hi with h | rfl
+      · exact hlt i h
+      · exact hn
+    · intro h
+      exact ⟨h n (Nat.lt_succ_self n), fun i hi => h i (Nat.lt_succ_of_lt hi)⟩
+
+private theorem union_at_inter_empty {m roMem : Mem 64} {p : BitVec 64} {size : Nat}
+    (hdisj : m.inter roMem = ∅) (hfree : memRangeFree roMem p size = true) :
+    (m.union ((List.replicate size (0 : UInt8)).At p)).inter roMem = ∅ := by
+  have hnot := (memRangeFree_iff_lockstep roMem p size).mp hfree
+  apply Std.ExtHashMap.eq_empty_iff_forall_not_mem.mpr
+  intro a ha
+  rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff, Std.ExtHashMap.union_eq,
+    Std.ExtHashMap.mem_union_iff] at ha
+  rcases ha with ⟨hm | hat, hro⟩
+  · have : a ∈ m.inter roMem := by
+      rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff]; exact ⟨hm, hro⟩
+    rw [hdisj] at this; exact Std.ExtHashMap.not_mem_empty this
+  · rw [mem_At_iff, List.length_replicate] at hat
+    obtain ⟨i, hi, rfl⟩ := hat
+    exact hnot i hi hro
+
+theorem freeMemRange_inter_empty {m roMem : Mem 64} {p : BitVec 64} {size : Nat}
+    (hdisj : m.inter roMem = ∅) :
+    (freeMemRange m p size).inter roMem = ∅ := by
+  apply Std.ExtHashMap.eq_empty_iff_forall_not_mem.mpr
+  intro a ha
+  rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff] at ha
+  rcases ha with ⟨hf, hro⟩
+  cases hget : (freeMemRange m p size).get? a with
+  | none =>
+    rw [Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.getElem?_eq_some_getElem hf] at hget
+    cases hget
+  | some v =>
+    rw [get?_freeMemRange_eq] at hget
+    by_cases hex : ∃ i < size, a = p + BitVec.ofNat 64 i
+    · simp only [hex, ↓reduceIte] at hget; cases hget
+    · simp only [hex, ↓reduceIte, Std.ExtHashMap.get?_eq_getElem?] at hget
+      have hm : a ∈ m := (Std.ExtHashMap.getElem?_eq_some_iff.mp hget).1
+      have : a ∈ m.inter roMem := by
+        rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff]; exact ⟨hm, hro⟩
+      rw [hdisj] at this; exact Std.ExtHashMap.not_mem_empty this
+
+private theorem storeMem_inter_empty {m roMem : Mem 64} {t : Ty} {a : BitVec 64} {v : Val t}
+    {i : Int} (hdisj : m.inter roMem = ∅) (hs : m.loadInt a t.bytes = some i) :
+    (storeMem m t a v).inter roMem = ∅ := by
+  rw [mem_loadInt_def] at hs
+  cases hbs : m.loadBytes a t.bytes with
+  | none => rw [hbs] at hs; cases hs
+  | some bs =>
+    obtain ⟨hbs_len, hget⟩ := loadBytes_eq_some_iff.mp hbs
+    apply Std.ExtHashMap.eq_empty_iff_forall_not_mem.mpr
+    intro p hp
+    rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff] at hp
+    rcases hp with ⟨hst, hro⟩
+    unfold storeMem at hst
+    rw [mem_storeInt_def, mem_storeBytes_def, Std.ExtHashMap.union_eq,
+      Std.ExtHashMap.mem_union_iff] at hst
+    have hm : p ∈ m := by
+      rcases hst with hm | hat
+      · exact hm
+      · rw [mem_At_iff, Int.toBytes_length] at hat
+        obtain ⟨k, hk, rfl⟩ := hat
+        have hmk := hget k hk
+        rw [Std.ExtHashMap.get?_eq_getElem?, List.getElem?_eq_getElem (by omega)] at hmk
+        exact (Std.ExtHashMap.getElem?_eq_some_iff.mp hmk).1
+    have : p ∈ m.inter roMem := by
+      rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff]; exact ⟨hm, hro⟩
+    rw [hdisj] at this; exact Std.ExtHashMap.not_mem_empty this
+
 private def LockstepRoAt (sigs : SigLookup) (fnSigs : FnSigLookup) (M : Module)
     (fuel : Nat) : Prop :=
   ∀ {rc : RoRelocCfg} {ρ₁ ρ₂ : Placement} {ro₁ ro₂ : RoState} {cm₁ cm₂ : RoCodeMap}
-    {sp₁ sp₂ : Nat} {rs : List Ty} {retKinds : List RKind} {doneSpec? : Option LabelSpec}
+    {spLo₁ sp₁ spLo₂ sp₂ : Nat} {allowStk : Bool}
+    {rs : List Ty} {retKinds : List RKind} {doneSpec? : Option LabelSpec}
     {hints : BlockHints} {ls_chk : List (List LabelSpec)} {ls₁ ls₂ : List (GroupFrame rs)}
     {nv : Nat} {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
     {hid hid' : Nat} {tf : TFlat rs} {m₁ m₂ : Mem 64} {res₁ : CoreResult rs},
     GoodPair rc.cfg ρ₁ ρ₂ →
     RoCodeRel rc sigs fnSigs ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ →
     CalleeRelocCheckedRo rc sigs fnSigs M →
-    StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ sp₁ sp₂ →
+    (allowStk = true →
+      StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ spLo₁ sp₁ spLo₂ sp₂) →
     RelocFramesRelRo rc sigs fnSigs hints retKinds doneSpec? ρ₁ ρ₂ ls₁ ls₂ ls_chk →
     RelocEnvRel rc.cfg ρ₁ ρ₂ nv env vs₁ vs₂ →
     MemRel rc.cfg ρ₁ ρ₂ m₁ m₂ →
+    m₁.inter ro₁.mem = ∅ →
+    m₂.inter ro₂.mem = ∅ →
+    CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel (doneSpec?.map Prod.fst) ls₁ vs₁ tf m₁
+      allowStk →
     relocCheckFlatAux rc.cfg sigs hints retKinds ls_chk nv env hid tf
       false rc.roSyms rc.readOnlyRegions fnSigs doneSpec? true = some hid' →
     interpCoreRo M ro₁ cm₁ sp₁ fuel (doneSpec?.map Prod.fst) ls₁ vs₁ tf m₁ = res₁ →
@@ -1105,7 +1348,8 @@ private def LockstepRoAt (sigs : SigLookup) (fnSigs : FnSigLookup) (M : Module)
     interpCoreRo M ro₂ cm₂ sp₂ fuel (doneSpec?.map Prod.fst) ls₂ vs₂ tf m₂ ≠ .outOfFuel →
     ∃ res₂,
       interpCoreRo M ro₂ cm₂ sp₂ fuel (doneSpec?.map Prod.fst) ls₂ vs₂ tf m₂ = res₂ ∧
-      CoreResultRel rc.cfg ρ₁ ρ₂ retKinds doneSpec? res₁ res₂
+      CoreResultRel rc.cfg ρ₁ ρ₂ retKinds doneSpec? res₁ res₂ ∧
+      CoreResultDisj ro₁ ro₂ res₁ res₂
 
 private theorem coreResult_ne_ub {rs : List Ty} {r : CoreResult rs}
     (hr : (∃ r₁ m₁', r = .ok r₁ m₁') ∨ (∃ ts₁ v₁ m₁', r = .done ts₁ v₁ m₁')) : r ≠ .ub := by
@@ -1114,16 +1358,21 @@ private theorem coreResult_ne_ub {rs : List Ty} {r : CoreResult rs}
 private theorem lockstepRo_callTable_step {sigs : SigLookup} {fnSigs : FnSigLookup} {M : Module}
     {fuel : Nat} (ih : LockstepRoAt sigs fnSigs M fuel)
     {rc : RoRelocCfg} {ρ₁ ρ₂ : Placement} {ro₁ ro₂ : RoState} {cm₁ cm₂ : RoCodeMap}
-    {sp₁ sp₂ : Nat} {rs as bs : List Ty} {retKinds : List RKind} {doneSpec? : Option LabelSpec}
+    {spLo₁ sp₁ spLo₂ sp₂ : Nat} {allowStk : Bool}
+    {rs as bs : List Ty} {retKinds : List RKind} {doneSpec? : Option LabelSpec}
     {hints : BlockHints} {ls_chk : List (List LabelSpec)} {ls₁ ls₂ : List (GroupFrame rs)}
     {nv : Nat} {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
     {hid hid' : Nat} {tbl : CallTable} {idx : Arg K i32} {args : Tup (Arg K) as} {k : TFlat rs}
     {m₁ m₂ : Mem 64} {res₁ : CoreResult rs}
     (hg : GoodPair rc.cfg ρ₁ ρ₂) (hro : RoCodeRel rc sigs fnSigs ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂)
     (hcal : CalleeRelocCheckedRo rc sigs fnSigs M)
-    (hstk : StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ sp₁ sp₂)
+    (hstk : allowStk = true →
+      StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ spLo₁ sp₁ spLo₂ sp₂)
     (hfr : RelocFramesRelRo rc sigs fnSigs hints retKinds doneSpec? ρ₁ ρ₂ ls₁ ls₂ ls_chk)
     (henv : RelocEnvRel rc.cfg ρ₁ ρ₂ nv env vs₁ vs₂) (hm : MemRel rc.cfg ρ₁ ρ₂ m₁ m₂)
+    (hdisj1 : m₁.inter ro₁.mem = ∅) (hdisj2 : m₂.inter ro₂.mem = ∅)
+    (hbounds : CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ (fuel + 1) (doneSpec?.map Prod.fst)
+      ls₁ vs₁ (.callTable tbl bs idx args k) m₁ allowStk)
     (hchk : relocCheckFlatAux rc.cfg sigs hints retKinds ls_chk nv env hid
       (.callTable tbl bs idx args k) false rc.roSyms rc.readOnlyRegions fnSigs doneSpec? true =
       some hid')
@@ -1137,31 +1386,33 @@ private theorem lockstepRo_callTable_step {sigs : SigLookup} {fnSigs : FnSigLook
     ∃ res₂,
       interpCoreRo M ro₂ cm₂ sp₂ (fuel + 1) (doneSpec?.map Prod.fst) ls₂ vs₂
         (.callTable tbl bs idx args k) m₂ = res₂ ∧
-      CoreResultRel rc.cfg ρ₁ ρ₂ retKinds doneSpec? res₁ res₂ := by
+      CoreResultRel rc.cfg ρ₁ ρ₂ retKinds doneSpec? res₁ res₂ ∧
+      CoreResultDisj ro₁ ro₂ res₁ res₂ := by
   dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
   dsimp only [relocCheckFlatAux] at hchk
+  dsimp only [CoreStackBounds] at hbounds
   cases hi1 : evalArg vs₁ idx with
   | none => rw [hi1] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
   | some vidx₁ =>
     cases ha1 : evalArgs vs₁ args with
     | none => rw [hi1, ha1] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
     | some vargs₁ =>
-      rw [hi1, ha1] at h1; dsimp only at h1
+      rw [hi1, ha1] at h1 hbounds; dsimp only at h1 hbounds
       cases hget : tbl.targets[vidx₁.toNat]? with
       | none => rw [hget] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
       | some f =>
-        rw [hget] at h1; dsimp only at h1
+        rw [hget] at h1 hbounds; dsimp only at h1 hbounds
         cases hlook : lookupFn M f _ bs with
         | none => rw [hlook] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
         | some calleeBody =>
-          rw [hlook] at h1; dsimp only at h1
+          rw [hlook] at h1 hbounds; dsimp only at h1 hbounds
           cases hc1 : interpCoreRo M ro₁ cm₁ sp₁ fuel none [] (pushTup vargs₁ [])
               (reifyFunc calleeBody) m₁ with
           | outOfFuel | ub | done _ _ _ | exit _ _ _ =>
             rw [hc1] at h1
             rcases hres1 with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [h] at h1 <;> cases h1
           | ok rets₁ m_mid₁ =>
-            rw [hc1] at h1
+            rw [hc1] at h1 hbounds
             cases hi2 : evalArg vs₂ idx with
             | none => rw [hi2] at hne2; exact absurd rfl hne2
             | some vidx₂ =>
@@ -1199,9 +1450,9 @@ private theorem lockstepRo_callTable_step {sigs : SigLookup} {fnSigs : FnSigLook
                         have hnof_c2 : interpCoreRo M ro₂ cm₂ sp₂ fuel none []
                             (pushTup vargs₂ []) (reifyFunc calleeBody) m₂ ≠ .outOfFuel := by
                           intro hof; rw [hof] at hnof2; exact hnof2 rfl
-                        obtain ⟨res_c2, hc2, hrel_c⟩ :=
+                        obtain ⟨res_c2, hc2, hrel_c, hdisj_c⟩ :=
                           ih (doneSpec? := none) hg hro hcal hstk .nil
-                            (RelocEnvRel.init hargs_rel) hm hc_aux hc1
+                            (RelocEnvRel.init hargs_rel) hm hdisj1 hdisj2 hbounds.1 hc_aux hc1
                             (Or.inl ⟨rets₁, m_mid₁, rfl⟩) hne_c2 hnof_c2
                         cases res_c2 with
                         | ok rets₂ m_mid₂ =>
@@ -1209,7 +1460,8 @@ private theorem lockstepRo_callTable_step {sigs : SigLookup} {fnSigs : FnSigLook
                           rw [hc2] at hne2 hnof2 ⊢
                           have henv' := RelocEnvRel.pushRKinds henv
                             (TupValRel.le_sound hrle hrel_c.1)
-                          exact ih hg hro hcal hstk hfr henv' hrel_c.2 hchk h1 hres1 hne2 hnof2
+                          exact ih hg hro hcal hstk hfr henv' hrel_c.2 hdisj_c.1 hdisj_c.2
+                            hbounds.2 hchk h1 hres1 hne2 hnof2
                         | done _ _ _ | outOfFuel | ub | exit _ _ _ => cases hrel_c
                       · cases hc_chk
                   · cases hchk
@@ -1218,16 +1470,21 @@ private theorem lockstepRo_callTable_step {sigs : SigLookup} {fnSigs : FnSigLook
 private theorem lockstepRo_callInd_step {sigs : SigLookup} {fnSigs : FnSigLookup} {M : Module}
     {fuel : Nat} (ih : LockstepRoAt sigs fnSigs M fuel)
     {rc : RoRelocCfg} {ρ₁ ρ₂ : Placement} {ro₁ ro₂ : RoState} {cm₁ cm₂ : RoCodeMap}
-    {sp₁ sp₂ : Nat} {rs as bs : List Ty} {retKinds : List RKind} {doneSpec? : Option LabelSpec}
+    {spLo₁ sp₁ spLo₂ sp₂ : Nat} {allowStk : Bool}
+    {rs as bs : List Ty} {retKinds : List RKind} {doneSpec? : Option LabelSpec}
     {hints : BlockHints} {ls_chk : List (List LabelSpec)} {ls₁ ls₂ : List (GroupFrame rs)}
     {nv : Nat} {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
     {hid hid' : Nat} {fn : Arg K i64} {args : Tup (Arg K) as} {k : TFlat rs}
     {m₁ m₂ : Mem 64} {res₁ : CoreResult rs}
     (hg : GoodPair rc.cfg ρ₁ ρ₂) (hro : RoCodeRel rc sigs fnSigs ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂)
     (hcal : CalleeRelocCheckedRo rc sigs fnSigs M)
-    (hstk : StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ sp₁ sp₂)
+    (hstk : allowStk = true →
+      StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ spLo₁ sp₁ spLo₂ sp₂)
     (hfr : RelocFramesRelRo rc sigs fnSigs hints retKinds doneSpec? ρ₁ ρ₂ ls₁ ls₂ ls_chk)
     (henv : RelocEnvRel rc.cfg ρ₁ ρ₂ nv env vs₁ vs₂) (hm : MemRel rc.cfg ρ₁ ρ₂ m₁ m₂)
+    (hdisj1 : m₁.inter ro₁.mem = ∅) (hdisj2 : m₂.inter ro₂.mem = ∅)
+    (hbounds : CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ (fuel + 1) (doneSpec?.map Prod.fst)
+      ls₁ vs₁ (.callInd fn bs args k) m₁ allowStk)
     (hchk : relocCheckFlatAux rc.cfg sigs hints retKinds ls_chk nv env hid
       (.callInd fn bs args k) false rc.roSyms rc.readOnlyRegions fnSigs doneSpec? true = some hid')
     (h1 : interpCoreRo M ro₁ cm₁ sp₁ (fuel + 1) (doneSpec?.map Prod.fst) ls₁ vs₁
@@ -1240,9 +1497,11 @@ private theorem lockstepRo_callInd_step {sigs : SigLookup} {fnSigs : FnSigLookup
     ∃ res₂,
       interpCoreRo M ro₂ cm₂ sp₂ (fuel + 1) (doneSpec?.map Prod.fst) ls₂ vs₂
         (.callInd fn bs args k) m₂ = res₂ ∧
-      CoreResultRel rc.cfg ρ₁ ρ₂ retKinds doneSpec? res₁ res₂ := by
+      CoreResultRel rc.cfg ρ₁ ρ₂ retKinds doneSpec? res₁ res₂ ∧
+      CoreResultDisj ro₁ ro₂ res₁ res₂ := by
   dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
   dsimp only [relocCheckFlatAux] at hchk
+  dsimp only [CoreStackBounds] at hbounds
   peel1 hchk => fi hfi
   cases fi with | mk fk _ _ _ =>
   cases fk <;> try cases hchk
@@ -1264,23 +1523,24 @@ private theorem lockstepRo_callInd_step {sigs : SigLookup} {fnSigs : FnSigLookup
           cases ha2 : evalArgs vs₂ args with
           | none => rw [hfn2, ha2] at hne2; exact absurd rfl hne2
           | some vargs₂ =>
-            rw [hfn1, ha1] at h1; dsimp only at h1
+            rw [hfn1, ha1] at h1 hbounds; dsimp only at h1 hbounds
             rw [hfn2, ha2] at hne2 hnof2; dsimp only at hne2 hnof2 ⊢
             obtain ⟨f, hf1, hf2, hfsig1, _⟩ := (argInfo_sound henv hfi hfn1 hfn2).1
             have hsym1 := hro.symOfAddrAgree₁ f pc₁ hf1
             have hsym2 := hro.symOfAddrAgree₂ f pc₂ hf2
-            rw [hsym1] at h1; rw [hsym2] at hne2 hnof2 ⊢; dsimp only at h1 hne2 hnof2 ⊢
+            rw [hsym1] at h1 hbounds; rw [hsym2] at hne2 hnof2 ⊢
+            dsimp only at h1 hbounds hne2 hnof2 ⊢
             cases hlook : lookupFn M f _ bs' with
             | none => rw [hlook] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
             | some calleeBody =>
-              rw [hlook] at h1 hne2 hnof2; dsimp only at h1 hne2 hnof2 ⊢
+              rw [hlook] at h1 hbounds hne2 hnof2; dsimp only at h1 hbounds hne2 hnof2 ⊢
               cases hc1 : interpCoreRo M ro₁ cm₁ sp₁ fuel none [] (pushTup vargs₁ [])
                   (reifyFunc calleeBody) m₁ with
               | outOfFuel | ub | done _ _ _ | exit _ _ _ =>
                 rw [hc1] at h1
                 rcases hres1 with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [h] at h1 <;> cases h1
               | ok rets₁ m_mid₁ =>
-                rw [hc1] at h1
+                rw [hc1] at h1 hbounds
                 have hsig : sigs f = some ⟨argKs, retKs⟩ :=
                   hro.codeSigAgree f _ bs' ⟨argKs, retKs⟩ hfsig1
                 have hargs_rel := checkArgSubtypes_sound henv hsub ha1 ha2
@@ -1294,16 +1554,17 @@ private theorem lockstepRo_callInd_step {sigs : SigLookup} {fnSigs : FnSigLookup
                   have hnof_c2 : interpCoreRo M ro₂ cm₂ sp₂ fuel none [] (pushTup vargs₂ [])
                       (reifyFunc calleeBody) m₂ ≠ .outOfFuel := by
                     intro hof; rw [hof] at hnof2; exact hnof2 rfl
-                  obtain ⟨res_c2, hc2, hrel_c⟩ :=
+                  obtain ⟨res_c2, hc2, hrel_c, hdisj_c⟩ :=
                     ih (doneSpec? := none) hg hro hcal hstk .nil
-                      (RelocEnvRel.init hargs_rel) hm hc_aux hc1
+                      (RelocEnvRel.init hargs_rel) hm hdisj1 hdisj2 hbounds.1 hc_aux hc1
                       (Or.inl ⟨rets₁, m_mid₁, rfl⟩) hne_c2 hnof_c2
                   cases res_c2 with
                   | ok rets₂ m_mid₂ =>
                     simp only [Option.map_none] at hc2
                     rw [hc2] at hne2 hnof2 ⊢
                     have henv' := RelocEnvRel.pushRKinds henv hrel_c.1
-                    exact ih hg hro hcal hstk hfr henv' hrel_c.2 hchk h1 hres1 hne2 hnof2
+                    exact ih hg hro hcal hstk hfr henv' hrel_c.2 hdisj_c.1 hdisj_c.2
+                      hbounds.2 hchk h1 hres1 hne2 hnof2
                   | done _ _ _ | outOfFuel | ub | exit _ _ _ => cases hrel_c
                 · cases hc_chk
   · cases hchk
@@ -1311,16 +1572,21 @@ private theorem lockstepRo_callInd_step {sigs : SigLookup} {fnSigs : FnSigLookup
 private theorem lockstepRo_stackalloc_step {sigs : SigLookup} {fnSigs : FnSigLookup} {M : Module}
     {fuel : Nat} (ih : LockstepRoAt sigs fnSigs M fuel)
     {rc : RoRelocCfg} {ρ₁ ρ₂ : Placement} {ro₁ ro₂ : RoState} {cm₁ cm₂ : RoCodeMap}
-    {sp₁ sp₂ : Nat} {rs ts : List Ty} {retKinds : List RKind} {doneSpec? : Option LabelSpec}
+    {spLo₁ sp₁ spLo₂ sp₂ : Nat} {allowStk : Bool}
+    {rs ts : List Ty} {retKinds : List RKind} {doneSpec? : Option LabelSpec}
     {hints : BlockHints} {ls_chk : List (List LabelSpec)} {ls₁ ls₂ : List (GroupFrame rs)}
     {nv : Nat} {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
     {hid hid' size align : Nat} {body k : TFlat rs}
     {m₁ m₂ : Mem 64} {res₁ : CoreResult rs}
     (hg : GoodPair rc.cfg ρ₁ ρ₂) (hro : RoCodeRel rc sigs fnSigs ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂)
     (hcal : CalleeRelocCheckedRo rc sigs fnSigs M)
-    (hstk : StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ sp₁ sp₂)
+    (hstk : allowStk = true →
+      StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ spLo₁ sp₁ spLo₂ sp₂)
     (hfr : RelocFramesRelRo rc sigs fnSigs hints retKinds doneSpec? ρ₁ ρ₂ ls₁ ls₂ ls_chk)
     (henv : RelocEnvRel rc.cfg ρ₁ ρ₂ nv env vs₁ vs₂) (hm : MemRel rc.cfg ρ₁ ρ₂ m₁ m₂)
+    (hdisj1 : m₁.inter ro₁.mem = ∅) (hdisj2 : m₂.inter ro₂.mem = ∅)
+    (hbounds : CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ (fuel + 1) (doneSpec?.map Prod.fst)
+      ls₁ vs₁ (.stackalloc size align ts body k) m₁ allowStk)
     (hchk : relocCheckFlatAux rc.cfg sigs hints retKinds ls_chk nv env hid
       (.stackalloc size align ts body k) false rc.roSyms rc.readOnlyRegions fnSigs doneSpec? true =
       some hid')
@@ -1334,29 +1600,36 @@ private theorem lockstepRo_stackalloc_step {sigs : SigLookup} {fnSigs : FnSigLoo
     ∃ res₂,
       interpCoreRo M ro₂ cm₂ sp₂ (fuel + 1) (doneSpec?.map Prod.fst) ls₂ vs₂
         (.stackalloc size align ts body k) m₂ = res₂ ∧
-      CoreResultRel rc.cfg ρ₁ ρ₂ retKinds doneSpec? res₁ res₂ := by
+      CoreResultRel rc.cfg ρ₁ ρ₂ retKinds doneSpec? res₁ res₂ ∧
+      CoreResultDisj ro₁ ro₂ res₁ res₂ := by
   dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
   dsimp only [relocCheckFlatAux] at hchk
+  dsimp only [CoreStackBounds] at hbounds
   split at hchk
   · next hok_sa =>
     simp only [Bool.true_and] at hok_sa
-    simp only [hok_sa, ↓reduceIte] at h1 hne2 hnof2 ⊢
+    have hsz31 : size < 2 ^ 31 := by
+      unfold checkStackAllocOk at hok_sa
+      simp only [Bool.and_eq_true, Nat.blt_eq] at hok_sa
+      exact hok_sa.2
+    simp only [hok_sa, ↓reduceIte] at h1 hne2 hnof2 hbounds ⊢
     cases hsp1 : nextGuestSp sp₁ size with
     | none =>
       rw [hsp1] at h1
       rcases hres1 with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [h] at h1 <;> cases h1
     | some pair1 =>
-      rcases pair1 with ⟨sp₁', p₁⟩; rw [hsp1] at h1; dsimp only at h1
+      rcases pair1 with ⟨sp₁', p₁⟩; rw [hsp1] at h1 hbounds; dsimp only at h1 hbounds
       cases hsp2 : nextGuestSp sp₂ size with
       | none => rw [hsp2] at hnof2; exact absurd rfl hnof2
       | some pair2 =>
-        rcases pair2 with ⟨sp₂', p₂⟩; rw [hsp2] at hne2 hnof2; dsimp only at hne2 hnof2 ⊢
+        rcases pair2 with ⟨sp₂', p₂⟩; rw [hsp2] at hne2 hnof2 hbounds
+        dsimp only at hne2 hnof2 hbounds ⊢
         cases hfr1 : (memRangeFree m₁ p₁ size && memRangeFree ro₁.mem p₁ size) with
         | false =>
           rw [hfr1] at h1; simp only [Bool.false_eq_true, ↓reduceIte] at h1
           rcases hres1 with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [h] at h1 <;> cases h1
         | true =>
-          simp only [hfr1, ↓reduceIte] at h1
+          simp only [hfr1, ↓reduceIte] at h1 hbounds
           cases hfr2 : (memRangeFree m₂ p₂ size && memRangeFree ro₂.mem p₂ size) with
           | false =>
             rw [hfr2] at hnof2; simp only [Bool.false_eq_true, ↓reduceIte] at hnof2
@@ -1364,6 +1637,10 @@ private theorem lockstepRo_stackalloc_step {sigs : SigLookup} {fnSigs : FnSigLoo
           | true =>
             simp only [hfr2, ↓reduceIte] at hne2 hnof2 ⊢
             simp only [Bool.and_eq_true] at hfr1 hfr2
+            rcases hbounds with ⟨hallow, hlo1, hlo2, hb_body, hb_k⟩
+            have hstkTrue := hstk hallow
+            have hdisj_b1 := union_at_inter_empty hdisj1 hfr1.2
+            have hdisj_b2 := union_at_inter_empty hdisj2 hfr2.2
             have hstep : ∀ (doneKs : List RKind),
                 (if (doneKs.length == ts.length &&
                     !RKind.listMentionsRegion rc.cfg.numRegions doneKs &&
@@ -1390,15 +1667,16 @@ private theorem lockstepRo_stackalloc_step {sigs : SigLookup} {fnSigs : FnSigLoo
                   | .outOfFuel => .outOfFuel
                   | .ub => .ub
                   | .exit sym eargs m_out => .exit sym eargs (freeMemRange m_out p₂ size)) = res₂ ∧
-                  CoreResultRel rc.cfg ρ₁ ρ₂ retKinds doneSpec? res₁ res₂ := by
+                  CoreResultRel rc.cfg ρ₁ ρ₂ retKinds doneSpec? res₁ res₂ ∧
+                  CoreResultDisj ro₁ ro₂ res₁ res₂ := by
               intro doneKs hchk_d
               split at hchk_d
               · next hdone_cond =>
                 simp only [Bool.and_eq_true, Bool.not_eq_true'] at hdone_cond
                 rcases hdone_cond with ⟨⟨_, hnm_done⟩, hnm_ret⟩
                 peel1 hchk_d => hid1 hbody
-                obtain ⟨hg', hp1, hp2, hro', hcal', hstk'⟩ :=
-                  hstk.step size sp₁' sp₂' p₁ p₂ hsp1 hsp2
+                obtain ⟨hg', hp1, hp2, hro', hcal'⟩ :=
+                  hstkTrue.step size sp₁' sp₂' p₁ p₂ hsz31 hsp1 hsp2 hlo1 hlo2
                 have hnum : (rc.pushStack).cfg.numRegions = rc.cfg.numRegions + 1 := by
                   simp [RoRelocCfg.pushStack, RelocCfg.numRegions]
                 have henv_lift := relocEnvRel_pushStack (sz := size) hg.sameSize hp1 hp2 henv
@@ -1427,9 +1705,10 @@ private theorem lockstepRo_stackalloc_step {sigs : SigLookup} {fnSigs : FnSigLoo
                       (⟨i64, p₂⟩ :: vs₂) body
                       (m₂.union ((List.replicate size (0 : UInt8)).At p₂)) ≠ .outOfFuel := by
                     intro hof; rw [hof] at hnof2; exact hnof2 rfl
-                  obtain ⟨res_b2, hb2, hrel_b⟩ :=
-                    ih (doneSpec? := some (ts, doneKs))
-                      hg' hro' hcal' hstk' .nil henv_body hm_body hbody hb1
+                  obtain ⟨res_b2, hb2, hrel_b, hdisj_b⟩ :=
+                    ih (allowStk := false) (doneSpec? := some (ts, doneKs))
+                      hg' hro' hcal' (fun h => nomatch h) .nil henv_body hm_body
+                      hdisj_b1 hdisj_b2 hb_body hbody hb1
                       (Or.inl ⟨rets₁, m_out₁, rfl⟩) hne_b2 hnof_b2
                   cases res_b2 with
                   | ok rets₂ m_out₂ =>
@@ -1437,15 +1716,16 @@ private theorem lockstepRo_stackalloc_step {sigs : SigLookup} {fnSigs : FnSigLoo
                     rw [hb2] at hne2 hnof2 ⊢
                     rw [← h1]
                     exact ⟨.ok rets₂ (freeMemRange m_out₂ p₂ size), rfl,
-                      tupValRel_dropStack hnm_ret hrel_b.1,
-                      memRel_freeStack hg' hstk.slotsOk hrel_b.2⟩
+                      ⟨tupValRel_dropStack hnm_ret hrel_b.1,
+                       memRel_freeStack hg' hstkTrue.slotsOk hrel_b.2⟩,
+                      ⟨freeMemRange_inter_empty hdisj_b.1, freeMemRange_inter_empty hdisj_b.2⟩⟩
                   | done _ _ _ | outOfFuel | ub | exit _ _ _ => cases hrel_b
                 | done ts' vargs₁ m_out₁ =>
-                  rw [hb1] at h1; dsimp only at h1
+                  rw [hb1] at h1 hb_k; dsimp only at h1 hb_k
                   cases hdec : listTyDecEq ts' ts with
                   | isFalse _ => rw [hdec] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
                   | isTrue hts =>
-                    subst hts; rw [hdec] at h1; dsimp only at h1
+                    subst hts; rw [hdec] at h1 hb_k; dsimp only at h1 hb_k
                     have hne_b2 : interpCoreRo M ro₂ cm₂ sp₂' fuel (some ts') []
                         (⟨i64, p₂⟩ :: vs₂) body
                         (m₂.union ((List.replicate size (0 : UInt8)).At p₂)) ≠ .ub := by
@@ -1454,9 +1734,10 @@ private theorem lockstepRo_stackalloc_step {sigs : SigLookup} {fnSigs : FnSigLoo
                         (⟨i64, p₂⟩ :: vs₂) body
                         (m₂.union ((List.replicate size (0 : UInt8)).At p₂)) ≠ .outOfFuel := by
                       intro hof; rw [hof] at hnof2; exact hnof2 rfl
-                    obtain ⟨res_b2, hb2, hrel_b⟩ :=
-                      ih (doneSpec? := some (ts', doneKs))
-                        hg' hro' hcal' hstk' .nil henv_body hm_body hbody hb1
+                    obtain ⟨res_b2, hb2, hrel_b, hdisj_b⟩ :=
+                      ih (allowStk := false) (doneSpec? := some (ts', doneKs))
+                        hg' hro' hcal' (fun h => nomatch h) .nil henv_body hm_body
+                        hdisj_b1 hdisj_b2 hb_body hbody hb1
                         (Or.inr ⟨ts', vargs₁, m_out₁, rfl⟩) hne_b2 hnof_b2
                     cases res_b2 with
                     | done ts2 vargs₂ m_out₂ =>
@@ -1467,9 +1748,11 @@ private theorem lockstepRo_stackalloc_step {sigs : SigLookup} {fnSigs : FnSigLoo
                       rw [hb2] at hne2 hnof2 ⊢; dsimp only at hne2 hnof2 ⊢
                       rw [hdec] at hne2 hnof2 ⊢; dsimp only at hne2 hnof2 ⊢
                       have hv_drop := tupValRel_dropStack hnm_done hv_d
-                      have hm_free := memRel_freeStack hg' hstk.slotsOk hm_d
+                      have hm_free := memRel_freeStack hg' hstkTrue.slotsOk hm_d
                       have henv_k := RelocEnvRel.pushRKinds henv hv_drop
-                      exact ih hg hro hcal hstk hfr henv_k hm_free hchk_d h1 hres1 hne2 hnof2
+                      exact ih hg hro hcal hstk hfr henv_k hm_free
+                        (freeMemRange_inter_empty hdisj_b.1) (freeMemRange_inter_empty hdisj_b.2)
+                        hb_k hchk_d h1 hres1 hne2 hnof2
                     | ok _ _ | outOfFuel | ub | exit _ _ _ => cases hrel_b
               · cases hchk_d
             cases hfd : hints.find? hid with
@@ -1481,17 +1764,23 @@ private theorem lockstepRo_stackalloc_step {sigs : SigLookup} {fnSigs : FnSigLoo
 `.callInd`, `.load`/`roLoadMem`, `.store` (with `readOnlyRegions`), and `.stackalloc`. -/
 theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {M : Module} :
     ∀ (fuel : Nat) {rc : RoRelocCfg} {ρ₁ ρ₂ : Placement} {ro₁ ro₂ : RoState} {cm₁ cm₂ : RoCodeMap}
-      {sp₁ sp₂ : Nat} {rs : List Ty} {retKinds : List RKind} {doneSpec? : Option LabelSpec}
+      {spLo₁ sp₁ spLo₂ sp₂ : Nat} {allowStk : Bool}
+      {rs : List Ty} {retKinds : List RKind} {doneSpec? : Option LabelSpec}
       {hints : BlockHints} {ls_chk : List (List LabelSpec)} {ls₁ ls₂ : List (GroupFrame rs)}
       {nv : Nat} {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
       {hid hid' : Nat} {tf : TFlat rs} {m₁ m₂ : Mem 64} {res₁ : CoreResult rs},
       GoodPair rc.cfg ρ₁ ρ₂ →
       RoCodeRel rc sigs fnSigs ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ →
       CalleeRelocCheckedRo rc sigs fnSigs M →
-      StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ sp₁ sp₂ →
+      (allowStk = true →
+        StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ spLo₁ sp₁ spLo₂ sp₂) →
       RelocFramesRelRo rc sigs fnSigs hints retKinds doneSpec? ρ₁ ρ₂ ls₁ ls₂ ls_chk →
       RelocEnvRel rc.cfg ρ₁ ρ₂ nv env vs₁ vs₂ →
       MemRel rc.cfg ρ₁ ρ₂ m₁ m₂ →
+      m₁.inter ro₁.mem = ∅ →
+      m₂.inter ro₂.mem = ∅ →
+      CoreStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel (doneSpec?.map Prod.fst) ls₁ vs₁ tf m₁
+        allowStk →
       relocCheckFlatAux rc.cfg sigs hints retKinds ls_chk nv env hid tf
         false rc.roSyms rc.readOnlyRegions fnSigs doneSpec? true = some hid' →
       interpCoreRo M ro₁ cm₁ sp₁ fuel (doneSpec?.map Prod.fst) ls₁ vs₁ tf m₁ = res₁ →
@@ -1500,23 +1789,26 @@ theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {
       interpCoreRo M ro₂ cm₂ sp₂ fuel (doneSpec?.map Prod.fst) ls₂ vs₂ tf m₂ ≠ .outOfFuel →
       ∃ res₂,
         interpCoreRo M ro₂ cm₂ sp₂ fuel (doneSpec?.map Prod.fst) ls₂ vs₂ tf m₂ = res₂ ∧
-        CoreResultRel rc.cfg ρ₁ ρ₂ retKinds doneSpec? res₁ res₂
-  | 0, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, h1, hok, _, _ => by
+        CoreResultRel rc.cfg ρ₁ ρ₂ retKinds doneSpec? res₁ res₂ ∧
+        CoreResultDisj ro₁ ro₂ res₁ res₂
+  | 0, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, _, _, _, h1, hok, _, _ => by
       dsimp only [interpCoreRo] at h1; subst h1
       rcases hok with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ <;> cases h
-  | fuel + 1, rc, ρ₁, ρ₂, ro₁, ro₂, cm₁, cm₂, sp₁, sp₂, rs, retKinds, doneSpec?, hints,
-      ls_chk, ls₁, ls₂, nv, env, vs₁, vs₂, hid, hid', tf, m₁, m₂, res₁,
-      hg, hro, hcal, hstk, hfr, henv, hm, hchk, h1, hres1, hne2, hnof2 => by
+  | fuel + 1, rc, ρ₁, ρ₂, ro₁, ro₂, cm₁, cm₂, spLo₁, sp₁, spLo₂, sp₂, allowStk, rs, retKinds,
+      doneSpec?, hints, ls_chk, ls₁, ls₂, nv, env, vs₁, vs₂, hid, hid', tf, m₁, m₂, res₁,
+      hg, hro, hcal, hstk, hfr, henv, hm, hdisj1, hdisj2, hbounds, hchk, h1, hres1, hne2,
+      hnof2 => by
       have ih : LockstepRoAt sigs fnSigs M fuel := relocCheckFlatAux_lockstepRo fuel
       cases tf with
       | let_ op k =>
         dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
+        dsimp only [CoreStackBounds] at hbounds
         cases hop1 : evalOp vs₁ op with
         | none => rw [hop1] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
         | some opR₁ =>
-          rw [hop1] at h1
+          rw [hop1] at h1 hbounds
           cases hop2 : evalOp vs₂ op with
           | none => rw [hop2] at hne2; exact absurd rfl hne2
           | some opR₂ =>
@@ -1524,34 +1816,37 @@ theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {
             peel1 hchk => vis hcop
             split at hchk
             · obtain ⟨_, henv'⟩ := checkOp_sound hg henv op hcop hop1 hop2
-              exact ih hg hro hcal hstk hfr henv' hm hchk h1 hres1 hne2 hnof2
+              exact ih hg hro hcal hstk hfr henv' hm hdisj1 hdisj2 hbounds hchk h1 hres1 hne2 hnof2
             · cases hchk
       | roAddr sym k =>
         dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
+        dsimp only [CoreStackBounds] at hbounds
         peel1 hchk => ent hent
         rcases ent with ⟨s, r, off⟩
         split at hchk
         · next hr =>
           have hlk : rc.lookupRoSym sym = some (r, off) := by
             unfold RoRelocCfg.lookupRoSym; rw [hent]; rfl
-          obtain ⟨ha1, ha2, hoff⟩ := hro.roSymAddr sym r off hlk
-          rw [ha1] at h1; rw [ha2] at hne2 hnof2 ⊢
+          obtain ⟨_, ha1, ha2, hoff⟩ := hro.roSymAddr sym r off hlk
+          rw [ha1] at h1 hbounds; rw [ha2] at hne2 hnof2 ⊢
           have hval : ValRel rc.cfg ρ₁ ρ₂ (.hdr r off off 0) i64
               (ρ₁.base r + BitVec.ofNat 64 off) (ρ₂.base r + BitVec.ofNat 64 off) :=
             ⟨hr, off, Nat.le_refl _, Nat.le_refl _, by simp, hoff, rfl, rfl⟩
-          exact ih hg hro hcal hstk hfr (henv.push_ofKind hval) hm hchk h1 hres1 hne2 hnof2
+          exact ih hg hro hcal hstk hfr (henv.push_ofKind hval) hm hdisj1 hdisj2 hbounds hchk
+            h1 hres1 hne2 hnof2
         · cases hchk
       | fnAddr sym k =>
         dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
+        dsimp only [CoreStackBounds] at hbounds
         peel1 hchk => ent hent
         rcases ent with ⟨as, bs, sig⟩
         split at hchk
         · cases ha1 : cm₁.addrOfSym sym with
           | none => rw [ha1] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
           | some p₁ =>
-            rw [ha1] at h1
+            rw [ha1] at h1 hbounds
             cases ha2 : cm₂.addrOfSym sym with
             | none => rw [ha2] at hne2; exact absurd rfl hne2
             | some p₂ =>
@@ -1560,19 +1855,21 @@ theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {
               have hval : ValRel rc.cfg ρ₁ ρ₂ (.codePtr as bs sig.argKinds sig.retKinds) i64
                   p₁ p₂ :=
                 ⟨sym, hf1, hf2, hs1, hs2⟩
-              exact ih hg hro hcal hstk hfr (henv.push_ofKind hval) hm hchk h1 hres1 hne2 hnof2
+              exact ih hg hro hcal hstk hfr (henv.push_ofKind hval) hm hdisj1 hdisj2 hbounds
+                hchk h1 hres1 hne2 hnof2
         · cases hchk
       | load t a k =>
         dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
+        dsimp only [CoreStackBounds] at hbounds
         cases ha1 : evalArg vs₁ a with
         | none => rw [ha1] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
         | some a₁ =>
-          rw [ha1] at h1; dsimp only at h1
+          rw [ha1] at h1 hbounds; dsimp only at h1 hbounds
           cases hl1 : loadVal (roLoadMem ro₁.mem m₁) t a₁ with
           | none => rw [hl1] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
           | some v₁ =>
-            rw [hl1] at h1
+            rw [hl1] at h1 hbounds
             cases ha2 : evalArg vs₂ a with
             | none => rw [ha2] at hne2; exact absurd rfl hne2
             | some a₂ =>
@@ -1585,25 +1882,27 @@ theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {
                 peel1 hchk => p hld
                 rcases p with ⟨resK, refK?⟩
                 have ha_rel := (argInfo_sound henv hai ha1 ha2).1
-                obtain ⟨hv_rel, href⟩ := load_reloc_sound hg (hro.roMemRel m₁ m₂ hm)
-                  hld ha_rel hl1 hl2
+                obtain ⟨hv_rel, href⟩ := load_reloc_sound hg
+                  (hro.roMemRel m₁ m₂ hdisj1 hdisj2 hm) hld ha_rel hl1 hl2
                 have henv1 := henv.refineAddrRef ha1 ha2 href
                 have henv2 := henv1.push_ofKind hv_rel
-                exact ih hg hro hcal hstk hfr henv2 hm hchk h1 hres1 hne2 hnof2
+                exact ih hg hro hcal hstk hfr henv2 hm hdisj1 hdisj2 hbounds hchk h1 hres1
+                  hne2 hnof2
       | store v a k =>
         dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
+        dsimp only [CoreStackBounds] at hbounds
         cases hv1 : evalArg vs₁ v with
         | none => rw [hv1] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
         | some v₁ =>
           cases ha1 : evalArg vs₁ a with
           | none => rw [hv1, ha1] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
           | some a₁ =>
-            rw [hv1, ha1] at h1; dsimp only at h1
+            rw [hv1, ha1] at h1 hbounds; dsimp only at h1 hbounds
             cases hs1 : m₁.loadInt a₁ _ with
             | none => rw [hs1] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
             | some i₁ =>
-              rw [hs1] at h1
+              rw [hs1] at h1 hbounds
               cases hv2 : evalArg vs₂ v with
               | none => rw [hv2] at hne2; exact absurd rfl hne2
               | some v₂ =>
@@ -1622,25 +1921,28 @@ theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {
                     have ha_rel := (argInfo_sound henv hai ha1 ha2).1
                     obtain ⟨hm', href⟩ := store_reloc_sound hg hm hst hv_rel ha_rel hs1 hs2
                     have henv' := henv.refineAddrRef ha1 ha2 href
-                    exact ih hg hro hcal hstk hfr henv' hm' hchk h1 hres1 hne2 hnof2
+                    exact ih hg hro hcal hstk hfr henv' hm'
+                      (storeMem_inter_empty hdisj1 hs1) (storeMem_inter_empty hdisj2 hs2)
+                      hbounds hchk h1 hres1 hne2 hnof2
       | call f bs args k _ =>
         dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
+        dsimp only [CoreStackBounds] at hbounds
         cases ha1 : evalArgs vs₁ args with
         | none => rw [ha1] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
         | some vargs₁ =>
-          rw [ha1] at h1; dsimp only at h1
+          rw [ha1] at h1 hbounds; dsimp only at h1 hbounds
           cases hlook : lookupFn M f _ bs with
           | none => rw [hlook] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
           | some calleeBody =>
-            rw [hlook] at h1; dsimp only at h1
+            rw [hlook] at h1 hbounds; dsimp only at h1 hbounds
             cases hc1 : interpCoreRo M ro₁ cm₁ sp₁ fuel none [] (pushTup vargs₁ [])
                 (reifyFunc calleeBody) m₁ with
             | outOfFuel | ub | done _ _ _ | exit _ _ _ =>
               rw [hc1] at h1
               rcases hres1 with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [h] at h1 <;> cases h1
             | ok rets₁ m_mid₁ =>
-              rw [hc1] at h1
+              rw [hc1] at h1 hbounds
               cases ha2 : evalArgs vs₂ args with
               | none => rw [ha2] at hne2; exact absurd rfl hne2
               | some vargs₂ =>
@@ -1660,35 +1962,40 @@ theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {
                     have hnof_c2 : interpCoreRo M ro₂ cm₂ sp₂ fuel none [] (pushTup vargs₂ [])
                         (reifyFunc calleeBody) m₂ ≠ .outOfFuel := by
                       intro hof; rw [hof] at hnof2; exact hnof2 rfl
-                    obtain ⟨res_c2, hc2, hrel_c⟩ :=
+                    obtain ⟨res_c2, hc2, hrel_c, hdisj_c⟩ :=
                       ih (doneSpec? := none) hg hro hcal hstk .nil
-                        (RelocEnvRel.init hargs_rel) hm hc_aux hc1 (Or.inl ⟨rets₁, m_mid₁, rfl⟩)
-                        hne_c2 hnof_c2
+                        (RelocEnvRel.init hargs_rel) hm hdisj1 hdisj2 hbounds.1 hc_aux hc1
+                        (Or.inl ⟨rets₁, m_mid₁, rfl⟩) hne_c2 hnof_c2
                     cases res_c2 with
                     | ok rets₂ m_mid₂ =>
                       simp only [Option.map_none] at hc2
                       rw [hc2] at hne2 hnof2 ⊢
                       have henv' := RelocEnvRel.pushRKinds henv hrel_c.1
-                      exact ih hg hro hcal hstk hfr henv' hrel_c.2 hchk h1 hres1 hne2 hnof2
+                      exact ih hg hro hcal hstk hfr henv' hrel_c.2 hdisj_c.1 hdisj_c.2
+                        hbounds.2 hchk h1 hres1 hne2 hnof2
                     | done _ _ _ | outOfFuel | ub | exit _ _ _ => cases hrel_c
                   · cases hc_chk
                 · cases hchk
       | callTable tbl bs idx args k =>
-        exact lockstepRo_callTable_step ih hg hro hcal hstk hfr henv hm hchk h1 hres1 hne2 hnof2
+        exact lockstepRo_callTable_step ih hg hro hcal hstk hfr henv hm hdisj1 hdisj2 hbounds
+          hchk h1 hres1 hne2 hnof2
       | callInd fn bs args k =>
-        exact lockstepRo_callInd_step ih hg hro hcal hstk hfr henv hm hchk h1 hres1 hne2 hnof2
+        exact lockstepRo_callInd_step ih hg hro hcal hstk hfr henv hm hdisj1 hdisj2 hbounds
+          hchk h1 hres1 hne2 hnof2
       | stackalloc size align ts body k =>
-        exact lockstepRo_stackalloc_step ih hg hro hcal hstk hfr henv hm hchk h1 hres1 hne2 hnof2
+        exact lockstepRo_stackalloc_step ih hg hro hcal hstk hfr henv hm hdisj1 hdisj2 hbounds
+          hchk h1 hres1 hne2 hnof2
       | jnz c t e =>
         dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
+        dsimp only [CoreStackBounds] at hbounds
         cases hc1 : evalArg vs₁ c with
         | none => rw [hc1] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
         | some b₁ =>
           cases hc2 : evalArg vs₂ c with
           | none => rw [hc2] at hne2; exact absurd rfl hne2
           | some b₂ =>
-            rw [hc1] at h1; rw [hc2] at hne2 hnof2
+            rw [hc1] at h1 hbounds; rw [hc2] at hne2 hnof2
             peel1 hchk => ci hci
             split at hchk
             · next hsc =>
@@ -1706,42 +2013,47 @@ theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {
                 subst hb_val
                 cases b₁ with
                 | true =>
-                  dsimp only at hchk h1 hne2 hnof2 ⊢
+                  dsimp only at hchk h1 hbounds hne2 hnof2 ⊢
                   simp only [↓reduceIte] at hchk
                   split at hchk
                   · exact ih hg hro hcal hstk hfr
-                      (henv.refineBranchRefs (ht_refs rfl)) hm hchk h1 hres1 hne2 hnof2
+                      (henv.refineBranchRefs (ht_refs rfl)) hm hdisj1 hdisj2 hbounds hchk
+                      h1 hres1 hne2 hnof2
                   · cases hchk
                 | false =>
-                  dsimp only at hchk h1 hne2 hnof2 ⊢
+                  dsimp only at hchk h1 hbounds hne2 hnof2 ⊢
                   simp only [↓reduceIte] at hchk
                   split at hchk
                   · exact ih hg hro hcal hstk hfr
-                      (henv.refineBranchRefs (hf_refs rfl)) hm hchk h1 hres1 hne2 hnof2
+                      (henv.refineBranchRefs (hf_refs rfl)) hm hdisj1 hdisj2 hbounds hchk
+                      h1 hres1 hne2 hnof2
                   · cases hchk
               | none =>
                 rw [hkn] at hchk; dsimp only at hchk
                 peel1 hchk => hid1 ht
                 cases b₁ with
                 | true =>
-                  dsimp only at h1 hne2 hnof2 ⊢
+                  dsimp only at h1 hbounds hne2 hnof2 ⊢
                   exact ih hg hro hcal hstk hfr
-                    (henv.refineBranchRefs (ht_refs rfl)) hm ht h1 hres1 hne2 hnof2
+                    (henv.refineBranchRefs (ht_refs rfl)) hm hdisj1 hdisj2 hbounds ht
+                    h1 hres1 hne2 hnof2
                 | false =>
-                  dsimp only at h1 hne2 hnof2 ⊢
+                  dsimp only at h1 hbounds hne2 hnof2 ⊢
                   exact ih hg hro hcal hstk hfr
-                    (henv.refineBranchRefs (hf_refs rfl)) hm hchk h1 hres1 hne2 hnof2
+                    (henv.refineBranchRefs (hf_refs rfl)) hm hdisj1 hdisj2 hbounds hchk
+                    h1 hres1 hne2 hnof2
             · cases hchk
       | jump j args =>
         dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
+        dsimp only [CoreStackBounds] at hbounds
         cases ha1 : evalArgs vs₁ args with
         | none => rw [ha1] at h1; exact absurd h1.symm (coreResult_ne_ub hres1)
         | some vargs₁ =>
           cases ha2 : evalArgs vs₂ args with
           | none => rw [ha2] at hne2; exact absurd rfl hne2
           | some vargs₂ =>
-            rw [ha1] at h1; rw [ha2] at hne2 hnof2; dsimp only at h1 hne2 hnof2 ⊢
+            rw [ha1] at h1 hbounds; rw [ha2] at hne2 hnof2; dsimp only at h1 hbounds hne2 hnof2 ⊢
             cases hlk : lookupLabelSpec ls_chk j with
             | some spec =>
               rw [hlk] at hchk; rcases spec with ⟨ts', ks⟩; dsimp only at hchk
@@ -1751,14 +2063,16 @@ theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {
                 rcases hcond with ⟨⟨rfl, _⟩, hsub⟩
                 obtain ⟨b, vs_tgt₁, vs_tgt₂, ls_tgt₁, ls_tgt₂, ls_tgt_chk, nv_f, env_f,
                   hid_b, hid_b', hll1, hll2, _, henv_f, hfr_tgt, hbchk⟩ := hfr.lookup hlk
-                rw [hll1] at h1; rw [hll2] at hne2 hnof2 ⊢; dsimp only at h1 hne2 hnof2 ⊢
+                rw [hll1] at h1 hbounds; rw [hll2] at hne2 hnof2 ⊢
+                dsimp only at h1 hbounds hne2 hnof2 ⊢
                 cases hdec : listTyDecEq ts' ts' with
                 | isFalse hne => exact False.elim (hne rfl)
                 | isTrue _ =>
-                  rw [hdec] at h1 hne2 hnof2; dsimp only at h1 hne2 hnof2 ⊢
+                  rw [hdec] at h1 hbounds hne2 hnof2; dsimp only at h1 hbounds hne2 hnof2 ⊢
                   have hargs_rel := checkArgSubtypes_sound henv hsub ha1 ha2
                   have henv_tgt := RelocEnvRel.pushRKinds henv_f hargs_rel
-                  exact ih hg hro hcal hstk hfr_tgt henv_tgt hm hbchk h1 hres1 hne2 hnof2
+                  exact ih hg hro hcal hstk hfr_tgt henv_tgt hm hdisj1 hdisj2 hbounds hbchk
+                    h1 hres1 hne2 hnof2
               · cases hchk
             | none =>
               rw [hlk] at hchk
@@ -1782,8 +2096,9 @@ theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {
                   | isTrue _ =>
                     rw [hdec] at h1 hne2 hnof2; dsimp only at h1 hne2 hnof2 ⊢
                     rw [← h1]
-                    exact ⟨.done ts_d vargs₂ m₂, rfl, rfl, doneKs, rfl,
-                      checkArgSubtypes_sound henv hsub ha1 ha2, hm⟩
+                    exact ⟨.done ts_d vargs₂ m₂, rfl,
+                      ⟨rfl, doneKs, rfl, checkArgSubtypes_sound henv hsub ha1 ha2, hm⟩,
+                      ⟨hdisj1, hdisj2⟩⟩
                 · cases hchk
       | ret vs' =>
         dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
@@ -1799,7 +2114,9 @@ theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {
             · next hcond =>
               simp only [Bool.and_eq_true] at hcond
               rw [← h1]
-              exact ⟨.ok rets₂ m₂, rfl, checkArgSubtypes_sound henv hcond.2 ha1 ha2, hm⟩
+              exact ⟨.ok rets₂ m₂, rfl,
+                ⟨checkArgSubtypes_sound henv hcond.2 ha1 ha2, hm⟩,
+                ⟨hdisj1, hdisj2⟩⟩
             · cases hchk
       | exit _ args =>
         dsimp only [interpCoreRo] at h1
@@ -1811,12 +2128,13 @@ theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {
       | group bodies k =>
         dsimp only [interpCoreRo] at h1 hne2 hnof2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
+        dsimp only [CoreStackBounds] at hbounds
         peel1 hchk => frame hps
         peel1 hchk => hid2 hb
         have hent := relocCheckBlocksAux_entriesRelRo hps hb
         have hfr' := RelocFramesRelRo.cons (pushTBlocks bodies []) vs₁ vs₂ frame ls₁ ls₂
           ls_chk nv env henv hent hfr
-        exact ih hg hro hcal hstk hfr' henv hm hchk h1 hres1 hne2 hnof2
+        exact ih hg hro hcal hstk hfr' henv hm hdisj1 hdisj2 hbounds hchk h1 hres1 hne2 hnof2
 
 /-! ## 5. Function- & Module-Level Unified Lock-Step Soundness (`FnRelocLockstepRo`) -/
 
@@ -1824,29 +2142,35 @@ theorem relocCheckFlatAux_lockstepRo {sigs : SigLookup} {fnSigs : FnSigLookup} {
 `.fnAddr`, `.callInd`, and `.stackalloc`. -/
 @[expose] def FnRelocLockstepRo (rc : RoRelocCfg) (sigs : SigLookup) (fnSigs : FnSigLookup)
     (M : Module) (fn : Fn) (sig : RelocSig) : Prop :=
-  ∀ (ρ₁ ρ₂ : Placement) (ro₁ ro₂ : RoState) (cm₁ cm₂ : RoCodeMap) (sp₁ sp₂ : Nat),
+  ∀ (ρ₁ ρ₂ : Placement) (ro₁ ro₂ : RoState) (cm₁ cm₂ : RoCodeMap)
+    (spLo₁ sp₁ spLo₂ sp₂ : Nat) (allowStk : Bool),
     GoodPair rc.cfg ρ₁ ρ₂ →
     RoCodeRel rc sigs fnSigs ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ →
-    StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ sp₁ sp₂ →
+    (allowStk = true →
+      StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ spLo₁ sp₁ spLo₂ sp₂) →
     ∀ (fuel : Nat) (args₁ args₂ : Tup Val fn.as) (m₁ m₂ : Mem 64)
       (r₁ : Tup Val fn.rs) (m₁' : Mem 64),
       TupValRel rc.cfg ρ₁ ρ₂ sig.argKinds fn.as args₁ args₂ →
       MemRel rc.cfg ρ₁ ρ₂ m₁ m₂ →
+      m₁.inter ro₁.mem = ∅ →
+      m₂.inter ro₂.mem = ∅ →
+      FnStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel fn args₁ m₁ allowStk →
       interpFuncRoFull M ro₁ cm₁ fuel fn.body args₁ m₁ sp₁ = .ok r₁ m₁' →
       interpFuncRoFull M ro₂ cm₂ fuel fn.body args₂ m₂ sp₂ ≠ .ub →
       interpFuncRoFull M ro₂ cm₂ fuel fn.body args₂ m₂ sp₂ ≠ .outOfFuel →
       ∃ r₂ m₂',
         interpFuncRoFull M ro₂ cm₂ fuel fn.body args₂ m₂ sp₂ = .ok r₂ m₂' ∧
         TupValRel rc.cfg ρ₁ ρ₂ sig.retKinds fn.rs r₁ r₂ ∧
-        MemRel rc.cfg ρ₁ ρ₂ m₁' m₂'
+        MemRel rc.cfg ρ₁ ρ₂ m₁' m₂' ∧
+        m₁'.inter ro₁.mem = ∅ ∧ m₂'.inter ro₂.mem = ∅
 
 theorem Fn.relocCheckRo_lockstep {rc : RoRelocCfg} {sigs : SigLookup} {fnSigs : FnSigLookup}
     {M : Module} (hcal : CalleeRelocCheckedRo rc sigs fnSigs M)
     {fn : Fn} {hints : BlockHints} {sig : RelocSig}
     (hchk : fn.relocCheckRo rc sigs fnSigs hints sig = true) :
     FnRelocLockstepRo rc sigs fnSigs M fn sig := by
-  intro ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ sp₁ sp₂ hg hro hstk fuel args₁ args₂ m₁ m₂ r₁ m₁'
-    hargs hm h1 hne2 hnof2
+  intro ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ spLo₁ sp₁ spLo₂ sp₂ allowStk hg hro hstk fuel args₁ args₂ m₁ m₂
+    r₁ m₁' hargs hm hdisj1 hdisj2 hbounds h1 hne2 hnof2
   dsimp only [Fn.relocCheckRo, Func.relocCheckRo, relocCheckFlatRo] at hchk
   split at hchk
   · obtain ⟨hid', haux⟩ := Option.isSome_iff_exists.mp hchk
@@ -1863,12 +2187,13 @@ theorem Fn.relocCheckRo_lockstep {rc : RoRelocCfg} {sigs : SigLookup} {fnSigs : 
     have hnof_c2 : interpCoreRo M ro₂ cm₂ sp₂ fuel none [] (pushTup args₂ [])
         (reifyFunc fn.body) m₂ ≠ .outOfFuel := by
       intro hof; apply hnof2; dsimp only [interpFuncRoFull, interpFlatRoFull]; rw [hof]; rfl
-    obtain ⟨res₂, hcore2, hrel⟩ :=
+    obtain ⟨res₂, hcore2, hrel, hdisj⟩ :=
       relocCheckFlatAux_lockstepRo (doneSpec? := none) fuel hg hro hcal hstk .nil
-        (RelocEnvRel.init hargs) hm haux hcore1 (Or.inl ⟨r₁, m₁', rfl⟩) hne_c2 hnof_c2
+        (RelocEnvRel.init hargs) hm hdisj1 hdisj2 hbounds haux hcore1 (Or.inl ⟨r₁, m₁', rfl⟩)
+        hne_c2 hnof_c2
     cases res₂ with
     | ok r₂ m₂' =>
-      refine ⟨r₂, m₂', ?_, hrel.1, hrel.2⟩
+      refine ⟨r₂, m₂', ?_, hrel.1, hrel.2, hdisj.1, hdisj.2⟩
       dsimp only [interpFuncRoFull, interpFlatRoFull]
       simp only [Option.map_none] at hcore2
       rw [hcore2]; rfl
@@ -1899,14 +2224,19 @@ theorem Module.relocCheckRo_lockstep {rc : RoRelocCfg} {tbl : SigTable}
 theorem Fn.detOutcomeRo_reloc_goodPair {rc : RoRelocCfg} {sigs : SigLookup} {fnSigs : FnSigLookup}
     {M : Module} {fn : Fn} {sig : RelocSig}
     (hlock : FnRelocLockstepRo rc sigs fnSigs M fn sig)
-    {ρ₁ ρ₂ : Placement} {ro₁ ro₂ : RoState} {cm₁ cm₂ : RoCodeMap} {sp₁ sp₂ : Nat}
+    {ρ₁ ρ₂ : Placement} {ro₁ ro₂ : RoState} {cm₁ cm₂ : RoCodeMap}
+    {spLo₁ sp₁ spLo₂ sp₂ : Nat} {allowStk : Bool}
     (hg : GoodPair rc.cfg ρ₁ ρ₂)
     (hro : RoCodeRel rc sigs fnSigs ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂)
-    (hstk : StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ sp₁ sp₂)
+    (hstk : allowStk = true →
+      StackAllocStepOk rc sigs fnSigs M ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ spLo₁ sp₁ spLo₂ sp₂)
     {fuel : Nat} {args₁ args₂ : Tup Val fn.as} {m₁ m₂ : Mem 64}
     {r₁ : Tup Val fn.rs} {m₁' : Mem 64}
     (hargs : TupValRel rc.cfg ρ₁ ρ₂ sig.argKinds fn.as args₁ args₂)
     (hm : MemRel rc.cfg ρ₁ ρ₂ m₁ m₂)
+    (hdisj1 : m₁.inter ro₁.mem = ∅)
+    (hdisj2 : m₂.inter ro₂.mem = ∅)
+    (hbounds : FnStackBounds M ro₁ cm₁ spLo₁ sp₁ spLo₂ sp₂ fuel fn args₁ m₁ allowStk)
     (h1 : interpFuncRoFull M ro₁ cm₁ fuel fn.body args₁ m₁ sp₁ = .ok r₁ m₁')
     (hne2 : interpFuncRoFull M ro₂ cm₂ fuel fn.body args₂ m₂ sp₂ ≠ .ub)
     (hnof2 : interpFuncRoFull M ro₂ cm₂ fuel fn.body args₂ m₂ sp₂ ≠ .outOfFuel) :
@@ -1915,13 +2245,14 @@ theorem Fn.detOutcomeRo_reloc_goodPair {rc : RoRelocCfg} {sigs : SigLookup} {fnS
       detOutcomeRo M ro₁ cm₁ fn args₁ m₁ sp₁ = (r₁, m₁') ∧
       detOutcomeRo M ro₂ cm₂ fn args₂ m₂ sp₂ = (r₂, m₂') ∧
       TupValRel rc.cfg ρ₁ ρ₂ sig.retKinds fn.rs r₁ r₂ ∧
-      MemRel rc.cfg ρ₁ ρ₂ m₁' m₂' := by
-  obtain ⟨r₂, m₂', h2, hr, hm'⟩ :=
-    hlock ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ sp₁ sp₂ hg hro hstk fuel args₁ args₂ m₁ m₂ r₁ m₁'
-      hargs hm h1 hne2 hnof2
+      MemRel rc.cfg ρ₁ ρ₂ m₁' m₂' ∧
+      m₁'.inter ro₁.mem = ∅ ∧ m₂'.inter ro₂.mem = ∅ := by
+  obtain ⟨r₂, m₂', h2, hr, hm', hd1, hd2⟩ :=
+    hlock ρ₁ ρ₂ ro₁ ro₂ cm₁ cm₂ spLo₁ sp₁ spLo₂ sp₂ allowStk hg hro hstk fuel args₁ args₂ m₁ m₂
+      r₁ m₁' hargs hm hdisj1 hdisj2 hbounds h1 hne2 hnof2
   exact ⟨r₂, m₂', h2,
     detOutcomeRo_eq_of_interpFuncRoFull h1,
-    detOutcomeRo_eq_of_interpFuncRoFull h2, hr, hm'⟩
+    detOutcomeRo_eq_of_interpFuncRoFull h2, hr, hm', hd1, hd2⟩
 
 end
 

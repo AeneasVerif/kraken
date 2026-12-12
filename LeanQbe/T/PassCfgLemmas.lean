@@ -147,15 +147,17 @@ theorem fn_midWithPassCfg_ctSafe_spec {lt : LegalTarget} {f : Fn} (hwf : f.Wf)
     (hs : Func.spec Γ f.body xs m P E) :
     Func.spec (legalEnv lt Γ) (Fn.midWithPassCfg .ctSafe lt f).body xs' m Q' X' := by
   subst hxs
-  have hwf₁ : (Func.earlyCtSafe true f.body).Wf := Func.earlyCtSafe_wf hwf
-  have hopt : Func.spec Γ (Func.earlyCtSafe true f.body) xs m P E :=
-    Func.earlyCtSafe_spec hwf hs
-  have hsupp' : (Func.earlyCtSafe true f.body).supportsSource lt = true := hsupp
-  have hleg := Func.legal_spec lt (Func.earlyCtSafe true f.body) hwf₁ hsupp' Γ xs m P E hopt
-  have hmono := Func.spec_mono (legalEnv lt Γ) (Func.legal lt (Func.earlyCtSafe true f.body))
-    (encodeTup lt f.as xs) m (legalPost lt P) Q' (legalXPost lt E) X' hQ hX hleg
-  dsimp only [Fn.midWithPassCfg, PassCfg.ctSafe, Fn.earlyWithPassCfg, Fn.legal]
-  exact Func.lateCtSafe_spec (Func.legal_wf lt hwf₁) hmono
+  have hstep : ∀ (ef : Func f.as f.rs), ef.Wf → ef.supportsSource lt = true →
+      Func.spec Γ ef xs m P E →
+      Func.spec (legalEnv lt Γ) (Func.lateCtSafe true false (Func.legal lt ef))
+        (encodeTup lt f.as xs) m Q' X' := by
+    intro ef hwf₁ hsupp' hopt
+    have hleg := Func.legal_spec lt ef hwf₁ hsupp' Γ xs m P E hopt
+    have hmono := Func.spec_mono (legalEnv lt Γ) (Func.legal lt ef)
+      (encodeTup lt f.as xs) m (legalPost lt P) Q' (legalXPost lt E) X' hQ hX hleg
+    exact Func.lateCtSafe_spec (Func.legal_wf lt hwf₁) hmono
+  exact hstep (Func.earlyCtSafe true f.body) (Func.earlyCtSafe_wf hwf) hsupp
+    (Func.earlyCtSafe_spec hwf hs)
 
 /-- End-to-end WP refinement across `PassCfg.legalOnly`. -/
 theorem fn_midWithPassCfg_legalOnly_spec {lt : LegalTarget} {f : Fn} (hwf : f.Wf)

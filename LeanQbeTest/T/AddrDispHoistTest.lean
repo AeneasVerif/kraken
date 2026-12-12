@@ -119,7 +119,7 @@ def countOuterLets {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countOuterLets t + countOuterLets e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group _ k => countOuterLets k
-  | .roAddr _ k | .callTable _ _ _ _ k => countOuterLets k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countOuterLets k
   | .stackalloc _ _ _ body k => countOuterLets body + countOuterLets k
 end
 

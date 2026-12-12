@@ -387,7 +387,7 @@ private def countUmulw : {rs : List Ty} → TFlat rs → Nat
   | _, .jnz _ t e => countUmulw t + countUmulw e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group _ k => countUmulw k
-  | _, .roAddr _ k | _, .callTable _ _ _ _ k => countUmulw k
+  | _, .roAddr _ k | _, .fnAddr _ k | _, .callTable _ _ _ _ k | _, .callInd _ _ _ k => countUmulw k
   | _, .stackalloc _ _ _ body k => countUmulw body + countUmulw k
 
 private def countJnz : {rs : List Ty} → TFlat rs → Nat
@@ -398,7 +398,7 @@ private def countJnz : {rs : List Ty} → TFlat rs → Nat
   | _, .jnz _ t e => 1 + countJnz t + countJnz e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group _ k => countJnz k
-  | _, .roAddr _ k | _, .callTable _ _ _ _ k => countJnz k
+  | _, .roAddr _ k | _, .fnAddr _ k | _, .callTable _ _ _ _ k | _, .callInd _ _ _ k => countJnz k
   | _, .stackalloc _ _ _ body k => countJnz body + countJnz k
 
 private theorem sat_curves_ir_counts :

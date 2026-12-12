@@ -411,7 +411,7 @@ meta def countTFlatJumps {rs : List Ty} : TFlat rs → Nat
   | .jump _ _ => 1
   | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countTFlatJumpsB bs + countTFlatJumps k
-  | .roAddr _ k | .callTable _ _ _ _ k => countTFlatJumps k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countTFlatJumps k
   | .stackalloc _ _ _ body k => countTFlatJumps body + countTFlatJumps k
 
 meta def countTFlatJumpsB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
@@ -425,7 +425,7 @@ meta def countTFlatBlocks {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countTFlatBlocks t + countTFlatBlocks e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group (sig := sig) bs k => sig.length + countTFlatBlocksB bs + countTFlatBlocks k
-  | .roAddr _ k | .callTable _ _ _ _ k => countTFlatBlocks k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countTFlatBlocks k
   | .stackalloc _ _ _ body k => countTFlatBlocks body + countTFlatBlocks k
 
 meta def countTFlatBlocksB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
@@ -735,7 +735,7 @@ mutual
 /-- Count 32-bit `.select i32` (`cneg`) instructions across a `TFlat` AST. -/
 meta def countTFlatSelects32 {rs : List Ty} : TFlat rs → Nat
   | .let_ ⟨.select (.bits 32), _⟩ k => 1 + countTFlatSelects32 k
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countTFlatSelects32 k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ => countTFlatSelects32 k
   | .jnz _ t e => countTFlatSelects32 t + countTFlatSelects32 e
   | .group bs k => countTFlatSelects32B bs + countTFlatSelects32 k
   | _ => 0

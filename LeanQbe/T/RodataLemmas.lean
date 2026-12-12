@@ -1134,33 +1134,63 @@ private theorem packRodataAux_sound :
               have hbeq : (s == d.name) = false := beq_false_of_ne hne
               simp [hbeq, hq]
 
-/-- Soundness of `packRodata`: produces distinct symbol names and a valid `rodataMem` layout. -/
-theorem packRodata_rodataMem {base : BitVec 64} {ds : List RodataDef} {ro : RoState}
+/-- Soundness of `packRodata`: produces distinct symbol names, certifies all entries are
+relocation-free, and establishes a valid `rodataMem` layout. -/
+theorem packRodata_rodataMem_noRelocs {base : BitVec 64} {ds : List RodataDef} {ro : RoState}
     (h : packRodata base ds = .ok ro) :
-    (ds.map RodataDef.name).Nodup ∧ rodataMem ro.addr ds ro.mem := by
+    (ds.map RodataDef.name).Nodup ∧ (∀ d ∈ ds, d.hasRelocs = false) ∧
+      rodataMem ro.addr ds ro.mem := by
   unfold packRodata at h
   split at h
   · cases h
   · next hnd =>
-    have hnd' : listNodup (ds.map RodataDef.name) = true := by
-      cases hc : listNodup (ds.map RodataDef.name) <;> simp [hc] at hnd ⊢
-    have hnodup : (ds.map RodataDef.name).Nodup := listNodup_nodup hnd'
-    cases haux : packRodataAux base.toNat ds with
-    | error e => rw [haux] at h; cases h
-    | ok res =>
-      rcases res with ⟨ro', endCur⟩
-      rw [haux] at h
-      simp only [Except.ok.injEq] at h
-      subst h
-      exact ⟨hnodup, (packRodataAux_sound ds base.toNat ro' endCur (BitVec.isLt base)
-        hnodup haux).2.2.2.2⟩
+    split at h
+    · cases h
+    · next hrel =>
+      have hnd' : listNodup (ds.map RodataDef.name) = true := by
+        cases hc : listNodup (ds.map RodataDef.name) <;> simp [hc] at hnd ⊢
+      have hnodup : (ds.map RodataDef.name).Nodup := listNodup_nodup hnd'
+      have hnoRel : ∀ d ∈ ds, d.hasRelocs = false := by
+        have hfalse : ds.any RodataDef.hasRelocs = false := by
+          cases hc : ds.any RodataDef.hasRelocs <;> simp [hc] at hrel ⊢
+        intro d hd
+        cases ht : d.hasRelocs with
+        | false => rfl
+        | true =>
+          have hany : ds.any RodataDef.hasRelocs = true := List.any_eq_true.mpr ⟨d, hd, ht⟩
+          rw [hany] at hfalse; cases hfalse
+      cases haux : packRodataAux base.toNat ds with
+      | error e => rw [haux] at h; cases h
+      | ok res =>
+        rcases res with ⟨ro', endCur⟩
+        rw [haux] at h
+        simp only [Except.ok.injEq] at h
+        subst h
+        exact ⟨hnodup, hnoRel, (packRodataAux_sound ds base.toNat ro' endCur (BitVec.isLt base)
+          hnodup haux).2.2.2.2⟩
+
+/-- Soundness of `packRodata`: produces distinct symbol names and a valid `rodataMem` layout. -/
+theorem packRodata_rodataMem {base : BitVec 64} {ds : List RodataDef} {ro : RoState}
+    (h : packRodata base ds = .ok ro) :
+    (ds.map RodataDef.name).Nodup ∧ rodataMem ro.addr ds ro.mem :=
+  let ⟨hnd, _, hmem⟩ := packRodata_rodataMem_noRelocs h
+  ⟨hnd, hmem⟩
+
+/-- Every `.rodata` entry accepted by `packRodata` is relocation-free (`hasRelocs = false`). -/
+theorem packRodata_noRelocs {base : BitVec 64} {ds : List RodataDef} {ro : RoState}
+    (h : packRodata base ds = .ok ro) : ∀ d ∈ ds, d.hasRelocs = false :=
+  (packRodata_rodataMem_noRelocs h).2.1
 
 /-! ## 7. `Module` / `ModuleOkRo` Conformance & Zero-Rodata Compatibility -/
 
 theorem RoState.ofModule_conforms {base : BitVec 64} {M : Module} {ro : RoState}
     (h : RoState.ofModule base M = .ok ro) : RoState.Conforms M ro := by
-  have ⟨hnd, hmem⟩ := packRodata_rodataMem h
-  exact ⟨hnd, Std.ExtHashMap.emp, by rwa [Std.ExtHashMap.sep_emp]⟩
+  have ⟨hnd, hnoRel, hmem⟩ := packRodata_rodataMem_noRelocs h
+  exact ⟨hnd, hnoRel, Std.ExtHashMap.emp, by rwa [Std.ExtHashMap.sep_emp]⟩
+
+theorem RoState.Conforms.noRelocs {M : Module} {ro : RoState} (hconf : RoState.Conforms M ro) :
+    ∀ d ∈ M.rodata, d.hasRelocs = false :=
+  hconf.2.1
 
 /-- Project a single `.rodata` symbol's address, alignment, bounds, and byte slice from
 `RoState.Conforms M ro`. -/
@@ -1168,7 +1198,7 @@ theorem RoState.Conforms.lookup {M : Module} {ro : RoState} (hconf : RoState.Con
     {d : RodataDef} (hd : d ∈ M.rodata) :
     ∃ p R, ro.addr d.name = some p ∧ 0 < d.align ∧ d.align ∣ p.toNat ∧
       p.toNat + d.byteSize < 2 ^ 64 ∧ (Eq ((d.evalBytes).At p) ⋆ R) ro.mem := by
-  rcases hconf.2 with ⟨R₀, hsep⟩
+  rcases hconf.2.2 with ⟨R₀, hsep⟩
   rw [sep_iff] at hsep
   rcases hsep with ⟨m₁, m₂, hu, hd', hm₁, hm₂⟩
   rcases rodataMem_lookup hd hm₁ with ⟨p, R₁, hp, hal, hdvd, hlt, hsep₁⟩
@@ -1205,7 +1235,8 @@ theorem ModuleOkRo.to_moduleOk_empty {Γ : RoState → Env} {M : Module}
     (hM : ModuleOkRo Γ M) (hroEmpty : M.rodata = []) :
     ModuleOk (Γ RoState.empty) M := by
   have hconf : RoState.Conforms M RoState.empty := by
-    refine ⟨by simp [Module.roNames, hroEmpty], Std.ExtHashMap.emp, ?_⟩
+    refine ⟨by simp [Module.roNames, hroEmpty],
+      (fun d hd => by rw [hroEmpty] at hd; exact nomatch hd), Std.ExtHashMap.emp, ?_⟩
     simp [hroEmpty, rodataMem, Std.ExtHashMap.sep_emp, emp_iff, RoState.empty]
   refine ⟨?_, fun pre fn post hsplit => ?_⟩
   · simpa [Module.allNamesNodup, Module.namesNodup, Module.allNames, Module.roNames, hroEmpty]

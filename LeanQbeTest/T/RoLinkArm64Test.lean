@@ -9,6 +9,7 @@ import LeanQbe.T.Mix.CodeMap
 import LeanQbe.T.Xcap.BridgeRo
 import LeanQbe.T.Native.RoPortable
 import LeanQbe.T.Arm64.Native.RealizeRo
+import LeanQbe.T.Arm64.AsmV2.ElfLower
 import LeanQbe.T.Logic.FrameCalc.WpRoHeadRules
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -1184,7 +1185,7 @@ private theorem armOpen_add_fnSpecRo {img : RoCodeImage} (hbuilt : armOpenBuilt 
     rw [hprog]; unfold armOpenCombinedCode
     rw [List.append_assoc, List.drop_left]
   have hconfEmpty : RoState.Conforms openAddMod ro :=
-    ⟨List.nodup_nil, Eq ro.mem, by simp [openAddMod, rodataMem, emp_sep]⟩
+    ⟨List.nodup_nil, (fun _ h => nomatch h), Eq ro.mem, by simp [openAddMod, rodataMem, emp_sep]⟩
   have hAdd := (armOpenAddCert.fnSpecRo_of_moduleOkRo h ro roLinkEnv openAddMod_ok hconfEmpty
     armOpenCallerCert.code.length hinfAdd hload.labels_unique (fun _ hx => nomatch hx)
     ⟨(fun _ hx => nomatch hx), (fun _ hx => nomatch hx)⟩ (fun _ hx => nomatch hx)
@@ -1317,6 +1318,14 @@ private theorem armOpen_cptr_ext_and_fnSpecRoAt {img : RoCodeImage} (hbuilt : ar
 #assert_std3 LeanQbeTest.T.RoLinkArm64Test.armMix_wxStep_sealRX_sub_and_nx
 #assert_std3 LeanQbeTest.T.RoLinkArm64Test.armMix_concrete_codeMap_wx_nx
 #assert_std3 LeanQbeTest.T.RoLinkArm64Test.armOpen_byteSemRo_spec
+private theorem arm64_reloc_rodata_fail_closed :
+    let rd : RodataDef := { name := "reloc_tbl", align := 8, items := [.fnPtr "foo"] }
+    (Arm64.AsmV2.assembleDirectivesToElf64Ro [] [] [rd]).isOk = false ∧
+    (Arm64.AsmV2.assembleArm64Ro [] [rd]).isOk = false :=
+  ⟨Arm64.AsmV2.assembleDirectivesToElf64Ro_rejects_relocs [] [] _ true false none (by decide),
+   Arm64.AsmV2.assembleArm64Ro_rejects_relocs [] _ {} (by decide)⟩
+
+#assert_std3 LeanQbeTest.T.RoLinkArm64Test.arm64_reloc_rodata_fail_closed
 #assert_std3 LeanQbeTest.T.RoLinkArm64Test.armOpen_cptr_ext_and_fnSpecRoAt
 
 meta section

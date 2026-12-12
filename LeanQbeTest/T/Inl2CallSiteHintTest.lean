@@ -76,7 +76,8 @@ private def callCount (sym : Sym) (fn : Fn) : Nat :=
 
 mutual
 private def tflatCallHints {rs : List Ty} : TFlat rs → List (Sym × InlineHint)
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .callTable _ _ _ _ k => tflatCallHints k
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
+  | .callTable _ _ _ _ k | .callInd _ _ _ k => tflatCallHints k
   | .call f _ (hint := h) _ k => (f, h) :: tflatCallHints k
   | .stackalloc _ _ _ b k => tflatCallHints b ++ tflatCallHints k
   | .jnz _ t e => tflatCallHints t ++ tflatCallHints e
