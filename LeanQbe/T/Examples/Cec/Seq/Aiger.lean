@@ -5,20 +5,20 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
+public import LeanQbe.T.Examples.CircuitLib.AigStrash
+public import LeanQbe.T.Examples.CircuitLib.Aiger19
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Seq.Model
 import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
-# Pure-Lean Binary AIGER 1.0/1.9 & `RMAP1` Specification (`Cec.Seq.Aiger`)
+# Pure-Lean Binary AIGER 1.0/1.9 Sequential Semantics & `RMAP1` Specification (`Cec.Seq.Aiger`)
 
-Defines:
-- Binary AIGER 1.0/1.9 sequential circuit representation (`LatchReset`, `AigerSeq`, `AigerSeq.Wf`)
-  and exact parser `parseAigerSeq` (`aig M I L O A\n`, latches with 0/1/undef reset, outputs,
-  7-bit delta-varint AND gates, trailing symbol table/comments ignored).
-- Exact semantics as `SeqCircuit` (`AigerSeq.toSeqCircuit`).
-- Untrusted register-correspondence & PI-constant format `RMAP1` (`RMapEntry`, `RMap`,
-  `parseRMap`, `RMap.toRegCorr`) and parser well-formedness theorems.
+Re-exports the canonical binary AIGER 1.0/1.9 data types and parsers (`LatchReset`, `AigerSeq`,
+`AigerSeq.Wf`, `AigerHdr`, `parseAigerHdr`, `parseAigerSeq`, `parseAigerSeq_wf`) from
+`CircuitLib.Aiger19`, attaches `SeqCircuit` semantics (`AigerSeq.toSeqCircuit`, `evalComb`), and
+defines the register-correspondence format `RMAP1` (`RMapEntry`, `RMap`, `parseRMap`,
+`parseRMap_wf`) and shared little-endian `u32LE`/`rd32LE` round-trip lemmas.
 -/
 
 set_option autoImplicit false
@@ -29,77 +29,35 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
 open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
 
-@[expose] public section
+export LeanQbe.T.Examples.CircuitLib.AigStrash (aigerMaxM)
 
-/-! ## 1. Binary AIGER 1.0/1.9 Data Model & Semantics -/
-
-/-- Reset behavior of an AIGER latch (`0` = false, `1` = true, `undef` = nondeterministic). -/
-inductive LatchReset where
-  | zero
-  | one
-  | undef
-  deriving DecidableEq, Repr
-
-/-- Parsed binary AIGER 1.0/1.9 sequential circuit (`M = I + L + A`). -/
-structure AigerSeq where
-  I : Nat
-  L : Nat
-  O : Nat
-  A : Nat
-  latchNext : Array UInt32
-  latchReset : Array LatchReset
-  outs : Array UInt32
-  ands : Array (UInt32 × UInt32)
-  deriving DecidableEq, Repr
+export LeanQbe.T.Examples.CircuitLib.Aiger19
+  (parseDecAux parseDec parseCh parseVarintAux parseVarint
+   parseAigerHdr parseLatchesAux parseAigOutsAux parseAigAndsAux parseAigerSeq
+   parseLatchesAux_wf parseAigOutsAux_wf parseAigAndsAux_wf parseAigerSeq_wf
+   parseDecAux_step parseVarintAux_step parseLatchesAux_step parseAigAndsAux_step)
 
 namespace AigerSeq
 
-/-- Maximum variable index `M = I + L + A`. -/
-def M (g : AigerSeq) : Nat := g.I + g.L + g.A
-
-/-- Well-formedness of `AigerSeq`: sizes match, `M ≤ 0x03FFFFFE`, literals bounded by `2*M+1`,
-and AND gates strictly topological. -/
-structure Wf (g : AigerSeq) : Prop where
-  m_le : g.M ≤ 0x03FFFFFE
-  latchNext_sz : g.latchNext.size = g.L
-  latchReset_sz : g.latchReset.size = g.L
-  outs_sz : g.outs.size = g.O
-  ands_sz : g.ands.size = g.A
-  latchNext_bd : ∀ i (_h : i < g.latchNext.size), g.latchNext[i].toNat ≤ 2 * g.M + 1
-  outs_bd : ∀ j (_h : j < g.outs.size), g.outs[j].toNat ≤ 2 * g.M + 1
-  ands_wf : ∀ j (_h : j < g.ands.size),
-    (g.ands[j].1 >>> 1).toNat < g.I + g.L + 1 + j ∧
-    (g.ands[j].2 >>> 1).toNat < g.I + g.L + 1 + j ∧
-    g.ands[j].1.toNat ≤ g.ands[j].2.toNat
-
-/-- View `AigerSeq` as a combinational `Bitblast.Ref.Aig` with `I + L` atoms. -/
-def toAig (g : AigerSeq) : Aig where
-  A := g.I + g.L
-  nodes := g.ands
-
-theorem toAig_wf {g : AigerSeq} (hwf : g.Wf) : g.toAig.Wf := by
-  intro j hj
-  have h := hwf.ands_wf j hj
-  exact ⟨h.1, h.2.1⟩
-
 /-- Atom valuation embedding primary inputs (`1..I`) and latch state (`I+1..I+L`). -/
-def aigEnv {I L : Nat} (inp : Bits I) (s : Bits L) (n : Nat) : Bool :=
+@[expose] public def aigEnv {I L : Nat} (inp : Bits I) (s : Bits L) (n : Nat) : Bool :=
   if h1 : 1 ≤ n ∧ n ≤ I then inp ⟨n - 1, by omega⟩
   else if h2 : I + 1 ≤ n ∧ n ≤ I + L then s ⟨n - (I + 1), by omega⟩
   else false
 
 /-- Evaluate AIGER literal `l` under input vector `inp` and latch state `s`. -/
-def evalLit (g : AigerSeq) (inp : Bits g.I) (s : Bits g.L) (l : UInt32) : Bool :=
+@[expose] public def evalLit (g : AigerSeq) (inp : Bits g.I) (s : Bits g.L) (l : UInt32) : Bool :=
   g.toAig.evalLit (aigEnv inp s) l
 
 /-- Combinational output vector of an AIGER circuit (`L = 0` or zero-initialized latches),
 evaluating all `O` primary outputs on primary-input valuation `iv : Nat → Bool`. -/
-def evalComb (g : AigerSeq) (iv : Nat → Bool) : List Bool :=
+@[expose] public def evalComb (g : AigerSeq) (iv : Nat → Bool) : List Bool :=
   List.ofFn fun j : Fin g.O =>
     g.evalLit (fun i => iv i.val) (Bits.zero g.L) (g.outs.getD j.val 0)
 
 /-- Sequential circuit semantics of an AIGER 1.0/1.9 design with optional PI constants. -/
-def toSeqCircuit (g : AigerSeq) (piConsts : List (Nat × Bool) := []) : SeqCircuit where
+@[expose] public def toSeqCircuit (g : AigerSeq)
+    (piConsts : List (Nat × Bool) := []) : SeqCircuit where
   nIn := g.I
   nOut := g.O
   nReg := g.L
@@ -115,207 +73,17 @@ def toSeqCircuit (g : AigerSeq) (piConsts : List (Nat × Bool) := []) : SeqCircu
 
 end AigerSeq
 
-/-! ## 2. Pure Binary AIGER 1.0/1.9 Parser -/
-
-/-- Maximum supported AIGER `M` (`< 2^26 - 1` so `M + 1 < cecMaxNodes` and `2*M+1 < 2^32`). -/
-def aigerMaxM : Nat := 0x03FFFFFE
-
-/-- Parse unsigned 32-bit ASCII decimal integer (`1..10` digits, `≤ 0xFFFFFFFF`). -/
-def parseDecAux (bs : List UInt8) (pos v nd : Nat) : Option (UInt32 × Nat) :=
-  if h : pos < bs.length then
-    let c := bs[pos].toNat
-    if 48 ≤ c && c ≤ 57 then
-      let v' := v * 10 + (c - 48)
-      let nd' := nd + 1
-      if 10 < nd' || 0xFFFFFFFF < v' then none
-      else parseDecAux bs (pos + 1) v' nd'
-    else
-      if nd == 0 then none else some (UInt32.ofNat v, pos)
-  else
-    if nd == 0 then none else some (UInt32.ofNat v, pos)
-termination_by bs.length - pos
-
-/-- Parse an unsigned 32-bit ASCII decimal integer starting at `pos`. -/
-def parseDec (bs : List UInt8) (pos : Nat) : Option (UInt32 × Nat) :=
-  parseDecAux bs pos 0 0
-
-/-- Require exact byte `c` at `pos` and advance `pos + 1`. -/
-def parseCh (bs : List UInt8) (pos : Nat) (c : UInt8) : Option Nat :=
-  if h : pos < bs.length then
-    if bs[pos] == c then some (pos + 1) else none
-  else
-    none
-
-/-- Parse unsigned 32-bit LEB128 varint (at most 5 bytes, value `≤ 0xFFFFFFFF`). -/
-def parseVarintAux (bs : List UInt8) (pos x i : Nat) : Option (UInt32 × Nat) :=
-  if i < 5 then
-    if h : pos < bs.length then
-      let c := bs[pos].toNat
-      let x' := x ||| ((c &&& 0x7F) <<< (7 * i))
-      if (c &&& 0x80) == 0 then
-        if 0xFFFFFFFF < x' then none else some (UInt32.ofNat x', pos + 1)
-      else
-        parseVarintAux bs (pos + 1) x' (i + 1)
-    else
-      none
-  else
-    none
-termination_by 5 - i
-
-/-- Parse an unsigned 32-bit LEB128 varint starting at `pos`. -/
-def parseVarint (bs : List UInt8) (pos : Nat) : Option (UInt32 × Nat) :=
-  parseVarintAux bs pos 0 0
-
-/-- Parsed binary AIGER header `(M, I, L, O, A)`. -/
-structure AigerHdr where
-  M : Nat
-  I : Nat
-  L : Nat
-  O : Nat
-  A : Nat
-  deriving DecidableEq, Repr
-
-/-- Parse `"aig M I L O A\n"` header starting at byte 0. -/
-def parseAigerHdr (bs : List UInt8) : Option (AigerHdr × Nat) := do
-  let p1 ← parseCh bs 0 97
-  let p2 ← parseCh bs p1 105
-  let p3 ← parseCh bs p2 103
-  let p4 ← parseCh bs p3 32
-  let (m32, p5) ← parseDec bs p4
-  let p6 ← parseCh bs p5 32
-  let (i32, p7) ← parseDec bs p6
-  let p8 ← parseCh bs p7 32
-  let (l32, p9) ← parseDec bs p8
-  let p10 ← parseCh bs p9 32
-  let (o32, p11) ← parseDec bs p10
-  let p12 ← parseCh bs p11 32
-  let (a32, p13) ← parseDec bs p12
-  let p14 ← parseCh bs p13 10
-  let M := m32.toNat
-  let I := i32.toNat
-  let L := l32.toNat
-  let O := o32.toNat
-  let A := a32.toNat
-  if M ≤ aigerMaxM && M == I + L + A then
-    some ({ M := M, I := I, L := L, O := O, A := A }, p14)
-  else
-    none
-
-/-- Parse `k` AIGER 1.0/1.9 latch lines starting at `idx`. -/
-def parseLatchesAux (bs : List UInt8) (I M total idx pos : Nat)
-    (accNxt : Array UInt32) (accRst : Array LatchReset) :
-    Option (Array UInt32 × Array LatchReset × Nat) :=
-  if idx < total then
-    match parseDec bs pos with
-    | none => none
-    | some (nxt, pos1) =>
-      if 2 * M + 1 < nxt.toNat then none
-      else if h : pos1 < bs.length then
-        let b := bs[pos1]
-        if b == 10 then
-          parseLatchesAux bs I M total (idx + 1) (pos1 + 1)
-            (accNxt.push nxt) (accRst.push .zero)
-        else if b == 32 then
-          match parseDec bs (pos1 + 1) with
-          | none => none
-          | some (rst, pos2) =>
-            match parseCh bs pos2 10 with
-            | none => none
-            | some pos3 =>
-              let lr :=
-                if rst == 0 then some LatchReset.zero
-                else if rst == 1 then some LatchReset.one
-                else if rst.toNat == 2 * (I + 1 + idx) then some LatchReset.undef
-                else none
-              match lr with
-              | none => none
-              | some r =>
-                parseLatchesAux bs I M total (idx + 1) pos3
-                  (accNxt.push nxt) (accRst.push r)
-        else
-          none
-      else
-        none
-  else
-    some (accNxt, accRst, pos)
-termination_by total - idx
-
-/-- Parse `k` AIGER output literal lines (`<lit>\n`, `lit ≤ 2*M+1`). -/
-def parseAigOutsAux (bs : List UInt8) (M : Nat) :
-    Nat → Nat → Array UInt32 → Option (Array UInt32 × Nat)
-  | 0, pos, acc => some (acc, pos)
-  | k + 1, pos, acc =>
-    match parseDec bs pos with
-    | none => none
-    | some (lit, pos1) =>
-      if 2 * M + 1 < lit.toNat then none
-      else
-        match parseCh bs pos1 10 with
-        | none => none
-        | some pos2 => parseAigOutsAux bs M k pos2 (acc.push lit)
-
-/-- Parse `A` delta-varint AND gates starting at index `j`. -/
-def parseAigAndsAux (bs : List UInt8) (I L total j pos : Nat)
-    (acc : Array (UInt32 × UInt32)) : Option (Array (UInt32 × UInt32) × Nat) :=
-  if j < total then
-    let lhs := 2 * (I + L + 1 + j)
-    match parseVarint bs pos with
-    | none => none
-    | some (d0, pos1) =>
-      if d0 == 0 || lhs < d0.toNat then none
-      else
-        let r0 := lhs - d0.toNat
-        match parseVarint bs pos1 with
-        | none => none
-        | some (d1, pos2) =>
-          if r0 < d1.toNat then none
-          else
-            let r1 := r0 - d1.toNat
-            parseAigAndsAux bs I L total (j + 1) pos2
-              (acc.push (UInt32.ofNat r1, UInt32.ofNat r0))
-  else
-    some (acc, pos)
-termination_by total - j
-
-/-- Parse a complete binary AIGER 1.0/1.9 buffer (`aig M I L O A\n`, latches, outputs, ANDs). -/
-def parseAigerSeq (bs : List UInt8) : Option AigerSeq := do
-  let (hdr, p1) ← parseAigerHdr bs
-  let (lnxt, lrst, p2) ← parseLatchesAux bs hdr.I hdr.M hdr.L 0 p1 #[] #[]
-  let (outs, p3) ← parseAigOutsAux bs hdr.M hdr.O p2 #[]
-  let (ands, _) ← parseAigAndsAux bs hdr.I hdr.L hdr.A 0 p3 #[]
-  some {
-    I := hdr.I
-    L := hdr.L
-    O := hdr.O
-    A := hdr.A
-    latchNext := lnxt
-    latchReset := lrst
-    outs := outs
-    ands := ands
-  }
-
-/-! ## 3. `RMAP1` Register-Correspondence & PI-Constant Format -/
-
-/-- `RMAP1` magic `"RMP1"` little-endian (`0x31504D52`). -/
-def rmapMagic : UInt32 := 0x31504D52
-/-- `RMAP1` wire version (`1`). -/
-def rmapVersion : UInt32 := 1
-/-- `RMAP1` latch entry sentinel: unmapped/free impl latch. -/
-def rmapFree : UInt32 := 0xFFFFFFFF
-/-- `RMAP1` latch entry sentinel: constant `false` impl latch. -/
-def rmapConst0 : UInt32 := 0xFFFFFFFE
-/-- `RMAP1` latch entry sentinel: constant `true` impl latch. -/
-def rmapConst1 : UInt32 := 0xFFFFFFFD
+/-! ## 1. `RMAP1` Register-Correspondence & PI-Constant Format -/
 
 /-- Decoded `RMAP1` latch-mapping entry. -/
-inductive RMapEntry where
+public inductive RMapEntry where
   | goldBit (idx : Nat) (inv : Bool)
   | constVal (val : Bool)
   | free
   deriving DecidableEq, Repr
 
 /-- Decoded `RMAP1` register correspondence and primary-input constant constraints. -/
-structure RMap where
+public structure RMap where
   entries : Array RMapEntry
   piConsts : List (Nat × Bool)
   deriving DecidableEq, Repr
@@ -323,7 +91,7 @@ structure RMap where
 namespace RMap
 
 /-- Well-formedness of `RMap` relative to `(I0, L0, L1)`. -/
-structure Wf (rm : RMap) (I0 L0 L1 : Nat) : Prop where
+public structure Wf (rm : RMap) (I0 L0 L1 : Nat) : Prop where
   entries_sz : rm.entries.size = L1
   entries_bd : ∀ i (_h : i < rm.entries.size),
     match rm.entries[i] with
@@ -333,7 +101,7 @@ structure Wf (rm : RMap) (I0 L0 L1 : Nat) : Prop where
   pi_sorted : (rm.piConsts.map Prod.fst).Pairwise (· < ·)
 
 /-- Convert `RMap` to `Cec.Seq.RegCorr L0 L1`. -/
-def toRegCorr (rm : RMap) {I0 : Nat} (L0 L1 : Nat) (hwf : rm.Wf I0 L0 L1) :
+@[expose] public def toRegCorr (rm : RMap) {I0 : Nat} (L0 L1 : Nat) (hwf : rm.Wf I0 L0 L1) :
     RegCorr L0 L1 where
   bitMap i :=
     match h : rm.entries[i.val]'(by rw [hwf.entries_sz]; exact i.isLt) with
@@ -348,6 +116,20 @@ def toRegCorr (rm : RMap) {I0 : Nat} (L0 L1 : Nat) (hwf : rm.Wf I0 L0 L1) :
   stateInv := fun _ _ => True
 
 end RMap
+
+section RMapDefs
+@[expose] public section
+
+/-- `RMAP1` magic `"RMP1"` little-endian (`0x31504D52`). -/
+def rmapMagic : UInt32 := 0x31504D52
+/-- `RMAP1` wire version (`1`). -/
+def rmapVersion : UInt32 := 1
+/-- `RMAP1` latch entry sentinel: unmapped/free impl latch. -/
+def rmapFree : UInt32 := 0xFFFFFFFF
+/-- `RMAP1` latch entry sentinel: constant `false` impl latch. -/
+def rmapConst0 : UInt32 := 0xFFFFFFFE
+/-- `RMAP1` latch entry sentinel: constant `true` impl latch. -/
+def rmapConst1 : UInt32 := 0xFFFFFFFD
 
 /-- Parse `L1` `RMAP1` latch entries starting at `pos`. -/
 def parseRMapEntriesAux (bs : List UInt8) (L0 : Nat) :
@@ -417,191 +199,10 @@ def parseRMap (bs : List UInt8) (I0 L0 L1 : Nat) : Option RMap :=
       else
         none
 
-/-! ## 4. `UInt32` Bit Lemmas & Parser Well-Formedness -/
+end
+end RMapDefs
 
-theorem u32_lsr1_toNat (x : UInt32) : (x >>> 1).toNat = x.toNat / 2 :=
-  AigGrind.u32_lsr1_toNat x
-
-theorem u32_ofNat_two_mul_lsr1 {n : Nat} (hn : 2 * n < 2 ^ 32) :
-    ((UInt32.ofNat (2 * n)) >>> 1).toNat = n :=
-  AigGrind.u32_ofNat_two_mul_lsr1 n hn
-
-theorem u32_ofNat_two_mul_and1 {n : Nat} (hn : 2 * n < 2 ^ 32) :
-    (UInt32.ofNat (2 * n) &&& 1) = 0 :=
-  AigGrind.u32_ofNat_two_mul_and1 n hn
-
-theorem u32_xor1_lsr1 (l : UInt32) : ((l ^^^ 1) >>> 1) = (l >>> 1) :=
-  AigGrind.u32_xor1_lsr1 l
-
-theorem u32_xor_and1_lsr1 (a b : UInt32) :
-    ((a ^^^ (b &&& 1)) >>> 1) = (a >>> 1) :=
-  AigGrind.u32_xor_and1_lsr1 a b
-
-theorem u32_and1_ne0 (x : UInt32) : ((x &&& 1) != 0) = x.toBitVec.getLsbD 0 :=
-  AigGrind.u32_and1_ne0 x
-
-theorem u32_xor_and1_and1 (a b : UInt32) :
-    (((a ^^^ (b &&& 1)) &&& 1) != 0) = (((a &&& 1) != 0) ^^ ((b &&& 1) != 0)) :=
-  AigGrind.u32_xor_and1_and1 a b
-
-theorem u32_xor1_and1 (a : UInt32) :
-    (((a ^^^ 1) &&& 1) != 0) = !((a &&& 1) != 0) :=
-  AigGrind.u32_xor1_and1 a
-
-theorem u32_lsr1_lt_of_toNat_lt {l : UInt32} {N : Nat} (h : l.toNat < 2 * N) :
-    (l >>> 1).toNat < N :=
-  AigGrind.u32_lsr1_lt_of_toNat_lt h
-
-private theorem parseAigerHdr_wf {bs : List UInt8} {hdr : AigerHdr} {p1 : Nat}
-    (h : parseAigerHdr bs = some (hdr, p1)) :
-    hdr.M ≤ aigerMaxM ∧ hdr.M = hdr.I + hdr.L + hdr.A := by
-  unfold parseAigerHdr at h
-  simp only [bind, Option.bind_eq_some_iff] at h
-  rcases h with ⟨_, _, _, _, _, _, _, _, ⟨m32, _⟩, _, _, _, ⟨i32, _⟩, _, _, _,
-    ⟨l32, _⟩, _, _, _, ⟨o32, _⟩, _, _, _, ⟨a32, _⟩, _, _, _, h⟩
-  split at h <;> grind
-
-theorem parseLatchesAux_wf {bs : List UInt8} {I M total : Nat} :
-    ∀ k idx pos accNxt accRst resNxt resRst pos',
-      k = total - idx →
-      idx ≤ total →
-      accNxt.size = idx →
-      accRst.size = idx →
-      (∀ i (hi : i < accNxt.size), accNxt[i].toNat ≤ 2 * M + 1) →
-      parseLatchesAux bs I M total idx pos accNxt accRst = some (resNxt, resRst, pos') →
-      resNxt.size = total ∧ resRst.size = total ∧
-        ∀ i (hi : i < resNxt.size), resNxt[i].toNat ≤ 2 * M + 1 := by
-  intro k
-  induction k with
-  | zero =>
-    intro idx pos accNxt accRst resNxt resRst pos' hk hle hsz hszR hbd h
-    obtain rfl : idx = total := by omega
-    unfold parseLatchesAux at h
-    simp only [Nat.lt_irrefl, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl, _⟩
-    exact ⟨hsz, hszR, hbd⟩
-  | succ k ih =>
-    intro idx pos accNxt accRst resNxt resRst pos' hk hle hsz hszR hbd h
-    have hlt : idx < total := by omega
-    unfold parseLatchesAux at h
-    simp only [hlt, ↓reduceIte] at h
-    rcases hd : parseDec bs pos with _ | ⟨nxt, pos1⟩ <;> simp only [hd] at h
-    · contradiction
-    split at h; · contradiction
-    have hpush : ∀ i (hi : i < (accNxt.push nxt).size), (accNxt.push nxt)[i].toNat ≤ 2 * M + 1 := by
-      intro i hi; rw [Array.getElem_push]; split
-      · exact hbd i ‹_›
-      · omega
-    split at h
-    · split at h
-      · exact ih (idx + 1) (pos1 + 1) _ _ resNxt resRst pos' (by omega) hlt
-          (by simp [hsz]) (by simp [hszR]) hpush h
-      · split at h
-        · rcases hd2 : parseDec bs (pos1 + 1) with _ | ⟨rst, pos2⟩ <;> simp only [hd2] at h
-          · contradiction
-          rcases hc : parseCh bs pos2 10 with _ | pos3 <;> simp only [hc] at h
-          · contradiction
-          split at h; · contradiction
-          exact ih (idx + 1) _ _ _ resNxt resRst pos' (by omega) hlt
-            (by simp [hsz]) (by simp [hszR]) hpush h
-        · contradiction
-    · contradiction
-
-theorem parseAigOutsAux_wf {bs : List UInt8} {M k pos : Nat}
-    {acc res : Array UInt32} {pos' : Nat}
-    (h : parseAigOutsAux bs M k pos acc = some (res, pos'))
-    (hbd : ∀ i (hi : i < acc.size), acc[i].toNat ≤ 2 * M + 1) :
-    res.size = acc.size + k ∧ ∀ i (hi : i < res.size), res[i].toNat ≤ 2 * M + 1 := by
-  induction k generalizing pos acc with
-  | zero =>
-    simp only [parseAigOutsAux, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, _⟩; exact ⟨rfl, hbd⟩
-  | succ k ih =>
-    unfold parseAigOutsAux at h
-    rcases hd : parseDec bs pos with _ | ⟨lit, pos1⟩ <;> simp only [hd] at h; · contradiction
-    split at h; · contradiction
-    rcases hc : parseCh bs pos1 10 with _ | pos2 <;> simp only [hc] at h; · contradiction
-    obtain ⟨hs, hb⟩ := ih h fun i hi => by
-      rw [Array.getElem_push]; split
-      · exact hbd i ‹_›
-      · omega
-    exact ⟨by simp at hs; omega, hb⟩
-
-theorem parseAigAndsAux_wf {bs : List UInt8} {I L total : Nat}
-    (hIL : I + L + total ≤ aigerMaxM) :
-    ∀ k j pos acc res pos',
-      k = total - j →
-      j ≤ total →
-      acc.size = j →
-      (∀ i (hi : i < acc.size),
-        ((acc[i]'hi).1 >>> (1 : UInt32)).toNat < I + L + 1 + i ∧
-        ((acc[i]'hi).2 >>> (1 : UInt32)).toNat < I + L + 1 + i ∧
-        (acc[i]'hi).1.toNat ≤ (acc[i]'hi).2.toNat) →
-      parseAigAndsAux bs I L total j pos acc = some (res, pos') →
-      res.size = total ∧
-        ∀ i (hi : i < res.size),
-          ((res[i]'hi).1 >>> (1 : UInt32)).toNat < I + L + 1 + i ∧
-          ((res[i]'hi).2 >>> (1 : UInt32)).toNat < I + L + 1 + i ∧
-          (res[i]'hi).1.toNat ≤ (res[i]'hi).2.toNat := by
-  intro k
-  induction k with
-  | zero =>
-    intro j pos acc res pos' hk hle hsz hbd h
-    obtain rfl : j = total := by omega
-    unfold parseAigAndsAux at h
-    simp only [Nat.lt_irrefl, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, _⟩; exact ⟨hsz, hbd⟩
-  | succ k ih =>
-    intro j pos acc res pos' hk hle hsz hbd h
-    have hlt : j < total := by omega
-    unfold parseAigAndsAux at h
-    simp only [hlt, ↓reduceIte] at h
-    rcases hv0 : parseVarint bs pos with _ | ⟨d0, pos1⟩ <;> simp only [hv0] at h
-    · contradiction
-    split at h; · contradiction
-    next hbad0 =>
-    rcases hv1 : parseVarint bs pos1 with _ | ⟨d1, pos2⟩ <;> simp only [hv1] at h
-    · contradiction
-    split at h; · contradiction
-    refine ih (j + 1) pos2 _ res pos' (by omega) hlt (by simp [hsz]) (fun i hi => ?_) h
-    simp only [Array.size_push] at hi
-    by_cases hi' : i < acc.size
-    · simpa only [Array.getElem_push, hi', ↓reduceDIte] using hbd i hi'
-    · obtain rfl : i = j := by omega
-      simp only [Array.getElem_push, hi', ↓reduceDIte]
-      simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or, Nat.not_lt] at hbad0
-      have hd0_pos : 0 < d0.toNat :=
-        Nat.pos_of_ne_zero fun h0 => hbad0.1 (UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h0))
-      have h32 : 2 * (I + L + 1 + i) < 2 ^ 32 := by unfold aigerMaxM at hIL; omega
-      rw [u32_lsr1_toNat, u32_lsr1_toNat, UInt32.toNat_ofNat', UInt32.toNat_ofNat',
-        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-      exact ⟨by omega, by omega, by omega⟩
-
-/-- Every successfully parsed `AigerSeq` is well-formed (`g.Wf`). -/
-theorem parseAigerSeq_wf {bs : List UInt8} {g : AigerSeq}
-    (h : parseAigerSeq bs = some g) : g.Wf := by
-  unfold parseAigerSeq at h
-  simp only [bind, Option.bind] at h
-  rcases hhdr : parseAigerHdr bs with _ | ⟨hdr, p1⟩ <;> simp only [hhdr] at h; · contradiction
-  rcases hl : parseLatchesAux bs hdr.I hdr.M hdr.L 0 p1 #[] #[] with _ | ⟨lnxt, lrst, p2⟩ <;>
-    simp only [hl] at h; · contradiction
-  rcases ho : parseAigOutsAux bs hdr.M hdr.O p2 #[] with _ | ⟨outs, p3⟩ <;>
-    simp only [ho] at h; · contradiction
-  rcases ha : parseAigAndsAux bs hdr.I hdr.L hdr.A 0 p3 #[] with _ | ⟨ands, p4⟩ <;>
-    simp only [ha, Option.some.injEq] at h; · contradiction
-  subst h
-  obtain ⟨hm_le, hm_eq⟩ := parseAigerHdr_wf hhdr
-  obtain ⟨hln_sz, hlr_sz, hln_bd⟩ :=
-    parseLatchesAux_wf (hdr.L - 0) 0 p1 #[] #[] lnxt lrst p2 rfl (Nat.zero_le _) rfl rfl
-      (fun _ hi => by simp at hi) hl
-  obtain ⟨ho_sz, ho_bd⟩ := parseAigOutsAux_wf ho (fun _ hi => by simp at hi)
-  obtain ⟨ha_sz, ha_bd⟩ :=
-    parseAigAndsAux_wf (by unfold aigerMaxM at *; omega) (hdr.A - 0) 0 p3 #[] ands p4 rfl
-      (Nat.zero_le _) rfl (fun _ hi => by simp at hi) ha
-  exact ⟨by dsimp only [AigerSeq.M]; unfold aigerMaxM at hm_le; omega,
-    hln_sz, hlr_sz, by simpa using ho_sz, ha_sz,
-    fun i hi => by simpa [AigerSeq.M, ← hm_eq] using hln_bd i hi,
-    fun j hj => by simpa [AigerSeq.M, ← hm_eq] using ho_bd j hj, ha_bd⟩
+/-! ## 2. `UInt32` Bit Lemmas, `parseRMap` Well-Formedness, & `u32LE` Round-Trips -/
 
 private theorem parseRMapEntriesAux_wf {bs : List UInt8} {L0 k pos : Nat}
     {acc res : Array RMapEntry} {pos' : Nat}
@@ -673,6 +274,41 @@ private theorem parseRMapPiConstsAux_wf {bs : List UInt8} {I0 k pos : Nat}
       rcases List.mem_map.mp ha with ⟨c, hc, rfl⟩
       exact Nat.lt_of_le_of_lt (hprev c (List.mem_reverse.mp hc)) hlt
 
+public section
+
+theorem u32_lsr1_toNat (x : UInt32) : (x >>> 1).toNat = x.toNat / 2 :=
+  AigGrind.u32_lsr1_toNat x
+
+theorem u32_ofNat_two_mul_lsr1 {n : Nat} (hn : 2 * n < 2 ^ 32) :
+    ((UInt32.ofNat (2 * n)) >>> 1).toNat = n :=
+  AigGrind.u32_ofNat_two_mul_lsr1 n hn
+
+theorem u32_ofNat_two_mul_and1 {n : Nat} (hn : 2 * n < 2 ^ 32) :
+    (UInt32.ofNat (2 * n) &&& 1) = 0 :=
+  AigGrind.u32_ofNat_two_mul_and1 n hn
+
+theorem u32_xor1_lsr1 (l : UInt32) : ((l ^^^ 1) >>> 1) = (l >>> 1) :=
+  AigGrind.u32_xor1_lsr1 l
+
+theorem u32_xor_and1_lsr1 (a b : UInt32) :
+    ((a ^^^ (b &&& 1)) >>> 1) = (a >>> 1) :=
+  AigGrind.u32_xor_and1_lsr1 a b
+
+theorem u32_and1_ne0 (x : UInt32) : ((x &&& 1) != 0) = x.toBitVec.getLsbD 0 :=
+  AigGrind.u32_and1_ne0 x
+
+theorem u32_xor_and1_and1 (a b : UInt32) :
+    (((a ^^^ (b &&& 1)) &&& 1) != 0) = (((a &&& 1) != 0) ^^ ((b &&& 1) != 0)) :=
+  AigGrind.u32_xor_and1_and1 a b
+
+theorem u32_xor1_and1 (a : UInt32) :
+    (((a ^^^ 1) &&& 1) != 0) = !((a &&& 1) != 0) :=
+  AigGrind.u32_xor1_and1 a
+
+theorem u32_lsr1_lt_of_toNat_lt {l : UInt32} {N : Nat} (h : l.toNat < 2 * N) :
+    (l >>> 1).toNat < N :=
+  AigGrind.u32_lsr1_lt_of_toNat_lt h
+
 /-- Every successfully parsed `RMap` satisfies `rm.Wf I0 L0 L1`. -/
 theorem parseRMap_wf {bs : List UInt8} {I0 L0 L1 : Nat} {rm : RMap}
     (h : parseRMap bs I0 L0 L1 = some rm) : rm.Wf I0 L0 L1 := by
@@ -705,105 +341,8 @@ theorem parseRMap_empty_piConsts {I0 L0 L1 : Nat} {rm : RMap}
   unfold parseRMap at h
   simp only [List.isEmpty_nil, ↓reduceIte] at h
   split at h
-  · simp only [Option.some.injEq] at h
-    subst h
-    rfl
+  · simp only [Option.some.injEq] at h; subst h; rfl
   · simp at h
-
-
-/-! ## 5. One-Step Equation Unfoldings for Downstream Proofs & Tests -/
-
-/-- One-step unfolding of `parseDecAux`. -/
-theorem parseDecAux_step (bs : List UInt8) (pos v nd : Nat) :
-    parseDecAux bs pos v nd =
-      if h : pos < bs.length then
-        let c := bs[pos].toNat
-        if 48 ≤ c && c ≤ 57 then
-          let v' := v * 10 + (c - 48)
-          let nd' := nd + 1
-          if 10 < nd' || 0xFFFFFFFF < v' then none
-          else parseDecAux bs (pos + 1) v' nd'
-        else
-          if nd == 0 then none else some (UInt32.ofNat v, pos)
-      else
-        if nd == 0 then none else some (UInt32.ofNat v, pos) := by
-  rw [parseDecAux]
-
-/-- One-step unfolding of `parseVarintAux`. -/
-theorem parseVarintAux_step (bs : List UInt8) (pos x i : Nat) :
-    parseVarintAux bs pos x i =
-      if i < 5 then
-        if h : pos < bs.length then
-          let c := bs[pos].toNat
-          let x' := x ||| ((c &&& 0x7F) <<< (7 * i))
-          if (c &&& 0x80) == 0 then
-            if 0xFFFFFFFF < x' then none else some (UInt32.ofNat x', pos + 1)
-          else
-            parseVarintAux bs (pos + 1) x' (i + 1)
-        else none
-      else none := by
-  rw [parseVarintAux]
-
-/-- One-step unfolding of `parseLatchesAux`. -/
-theorem parseLatchesAux_step (bs : List UInt8) (I M total idx pos : Nat)
-    (accNxt : Array UInt32) (accRst : Array LatchReset) :
-    parseLatchesAux bs I M total idx pos accNxt accRst =
-      if idx < total then
-        match parseDec bs pos with
-        | none => none
-        | some (nxt, pos1) =>
-          if 2 * M + 1 < nxt.toNat then none
-          else if h : pos1 < bs.length then
-            let b := bs[pos1]
-            if b == 10 then
-              parseLatchesAux bs I M total (idx + 1) (pos1 + 1)
-                (accNxt.push nxt) (accRst.push .zero)
-            else if b == 32 then
-              match parseDec bs (pos1 + 1) with
-              | none => none
-              | some (rst, pos2) =>
-                match parseCh bs pos2 10 with
-                | none => none
-                | some pos3 =>
-                  let lr :=
-                    if rst == 0 then some LatchReset.zero
-                    else if rst == 1 then some LatchReset.one
-                    else if rst.toNat == 2 * (I + 1 + idx) then some LatchReset.undef
-                    else none
-                  match lr with
-                  | none => none
-                  | some r =>
-                    parseLatchesAux bs I M total (idx + 1) pos3
-                      (accNxt.push nxt) (accRst.push r)
-            else none
-          else none
-      else some (accNxt, accRst, pos) := by
-  rw [parseLatchesAux]
-
-/-- One-step unfolding of `parseAigAndsAux`. -/
-theorem parseAigAndsAux_step (bs : List UInt8) (I L total j pos : Nat)
-    (acc : Array (UInt32 × UInt32)) :
-    parseAigAndsAux bs I L total j pos acc =
-      if j < total then
-        let lhs := 2 * (I + L + 1 + j)
-        match parseVarint bs pos with
-        | none => none
-        | some (d0, pos1) =>
-          if d0 == 0 || lhs < d0.toNat then none
-          else
-            let r0 := lhs - d0.toNat
-            match parseVarint bs pos1 with
-            | none => none
-            | some (d1, pos2) =>
-              if r0 < d1.toNat then none
-              else
-                let r1 := r0 - d1.toNat
-                parseAigAndsAux bs I L total (j + 1) pos2
-                  (acc.push (UInt32.ofNat r1, UInt32.ofNat r0))
-      else some (acc, pos) := by
-  rw [parseAigAndsAux]
-
-/-! ## 6. Shared Little-Endian `u32LE` / `rd32LE` / `rd32List` Round-Trip Lemmas -/
 
 theorem u32LE_len (n : Nat) : (u32LE n).length = 4 := rfl
 

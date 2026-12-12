@@ -7,6 +7,8 @@ module
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
+public import LeanQbe.T.Examples.CircuitLib.AigStrash
+public import LeanQbe.T.Examples.CircuitLib.RadixTree
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Model.Strash
@@ -33,11 +35,10 @@ namespace LeanQbe.T.Examples.Cec
 open Std.Tactic.BVDecide
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg (RadixTree BinTree u32Bound)
+open LeanQbe.T.Examples.CircuitLib.RadixTree (TreeGatesRel treeMkAnd treeMkAnd_ok)
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Model
 open LeanQbe.T.Examples.Cec.Seq
-
-@[expose] public section
 
 private theorem nat_beq_false_fraig {a b : Nat} (h : a ≠ b) : Nat.beq a b = false := by
   cases hc : Nat.beq a b
@@ -48,14 +49,26 @@ private theorem nat_beq_false_fraig {a b : Nat} (h : a ≠ b) : Nat.beq a b = fa
 
 /-- Guidance step for the `RadixTree`-backed kernel FRAIG + DPLL / RUP checker (`0` `Array`s,
 `0` `WellFounded.fix`). -/
-inductive FraigStep where
+public inductive FraigStep where
   | strash (count : Nat) (hints : List Nat)
   | equivSat (target : Nat) (refLit : UInt32) (cone : List Nat)
   | equivRup (target : Nat) (refLit : UInt32) (cone : List Nat)
       (rupLemmas : List (List (Nat × Bool)))
   | outputSat (cone : List Nat)
   | outputRup (cone : List Nat) (rupLemmas : List (List (Nat × Bool)))
-  deriving Repr, DecidableEq
+  deriving Repr
+
+/-- Kernel-fast `RadixTree` FRAIG state (`0` `Array` allocations). -/
+public structure FraigState where
+  nPi : Nat
+  newCount : Nat
+  newGates : BinTree (UInt32 × UInt32)
+  subst : BinTree UInt32
+  cur : Nat
+  outOk : Bool
+
+section FraigDefs
+@[expose] public section
 
 /-- Pure unit-propagation refuter (`0` branching) for RUP/LRAT/DRAT clause checking. -/
 def upRefuteClauses : Nat → List (List (Nat × Bool)) → Bool
@@ -80,15 +93,6 @@ def rupRefuteClauses (propFuel : Nat) :
     upRefuteClauses propFuel (assumeFalseLits cs lem) &&
       rupRefuteClauses propFuel (lem :: cs) rest
 
-/-- Kernel-fast `RadixTree` FRAIG state (`0` `Array` allocations). -/
-structure FraigState where
-  nPi : Nat
-  newCount : Nat
-  newGates : BinTree (UInt32 × UInt32)
-  subst : BinTree UInt32
-  cur : Nat
-  outOk : Bool
-
 /-- Populate `BinTree (UInt32 × UInt32)` from `orig.nodes.toList` in one structural pass. -/
 def buildOrigGatesGo (base : Nat) :
     Nat → List (UInt32 × UInt32) → BinTree (UInt32 × UInt32) → BinTree (UInt32 × UInt32)
@@ -111,38 +115,6 @@ def fraigSubstNode (nPi : Nat) (subst : BinTree UInt32) (nd : Nat) : UInt32 :=
 def fraigSubstLit (nPi : Nat) (subst : BinTree UInt32) (l : UInt32) : UInt32 :=
   fraigSubstNode nPi subst (l >>> 1).toNat ^^^ (l &&& 1)
 
-/-- `O(log N)` constant-folding + hint-checked AND gate insertion on `(newGates, newCount)`. -/
-def fraigMkAnd (nPi newCount : Nat) (newGates : BinTree (UInt32 × UInt32))
-    (lhs rhs : UInt32) (hint : Nat) :
-    Option (BinTree (UInt32 × UInt32) × Nat × UInt32) :=
-  if lhs == 0 || rhs == 0 then some (newGates, newCount, 0)
-  else if lhs == 1 then some (newGates, newCount, rhs)
-  else if rhs == 1 then some (newGates, newCount, lhs)
-  else if lhs == rhs then some (newGates, newCount, lhs)
-  else if lhs == (rhs ^^^ 1) then some (newGates, newCount, 0)
-  else
-    let (l, r) := if lhs > rhs then (rhs, lhs) else (lhs, rhs)
-    if Nat.blt nPi hint && Nat.blt hint (nPi + 1 + newCount) then
-      match newGates.get? hint with
-      | some (gl, gr) =>
-        if gl == l && gr == r then
-          some (newGates, newCount, UInt32.ofNat (2 * hint))
-        else
-          let nid := nPi + 1 + newCount
-          match Nat.blt nid aigerMaxM with
-          | true => some (newGates.insert nid (l, r), newCount + 1, UInt32.ofNat (2 * nid))
-          | false => none
-      | none =>
-        let nid := nPi + 1 + newCount
-        match Nat.blt nid aigerMaxM with
-        | true => some (newGates.insert nid (l, r), newCount + 1, UInt32.ofNat (2 * nid))
-        | false => none
-    else
-      let nid := nPi + 1 + newCount
-      match Nat.blt nid aigerMaxM with
-      | true => some (newGates.insert nid (l, r), newCount + 1, UInt32.ofNat (2 * nid))
-      | false => none
-
 /-- Structurally recursive strash sweep over `count` original gates using optional `hints`. -/
 def fraigStrashGo (origGates : BinTree (UInt32 × UInt32)) (origLen : Nat) :
     Nat → List Nat → FraigState → Option FraigState
@@ -157,7 +129,7 @@ def fraigStrashGo (origGates : BinTree (UInt32 × UInt32)) (origLen : Nat) :
         let s0 := fraigSubstLit st.nPi st.subst g0
         let s1 := fraigSubstLit st.nPi st.subst g1
         let (h, restHints) := match hints with | x :: xs => (x, xs) | [] => (0, [])
-        match fraigMkAnd st.nPi st.newCount st.newGates s0 s1 h with
+        match treeMkAnd st.nPi st.newCount st.newGates s0 s1 h with
         | none => none
         | some (ng', nc', outLit) =>
           let st' : FraigState := {
@@ -201,16 +173,16 @@ def fraigFoldMiterOuts (nPi : Nat) :
   | ng, nc, subst, acc, (ol, or_) :: rest =>
     let sl := fraigSubstLit nPi subst ol
     let sr := fraigSubstLit nPi subst or_
-    match fraigMkAnd nPi nc ng sl sr 0 with
+    match treeMkAnd nPi nc ng sl sr 0 with
     | none => none
     | some (ng1, nc1, p1) =>
-      match fraigMkAnd nPi nc1 ng1 (sl ^^^ 1) (sr ^^^ 1) 0 with
+      match treeMkAnd nPi nc1 ng1 (sl ^^^ 1) (sr ^^^ 1) 0 with
       | none => none
       | some (ng2, nc2, p2) =>
-        match fraigMkAnd nPi nc2 ng2 (p1 ^^^ 1) (p2 ^^^ 1) 0 with
+        match treeMkAnd nPi nc2 ng2 (p1 ^^^ 1) (p2 ^^^ 1) 0 with
         | none => none
         | some (ng3, nc3, xLit) =>
-          match fraigMkAnd nPi nc3 ng3 (acc ^^^ 1) (xLit ^^^ 1) 0 with
+          match treeMkAnd nPi nc3 ng3 (acc ^^^ 1) (xLit ^^^ 1) 0 with
           | none => none
           | some (ng4, nc4, nOr) =>
             fraigFoldMiterOuts nPi ng4 nc4 subst (nOr ^^^ 1) rest
@@ -327,6 +299,9 @@ def verifyBvpFraig (fuel : Nat) (ws : List Nat) (steps : List FraigStep) : Bool 
   | none => false
   | some prob => verifyCecFraig fuel prob steps
 
+end
+end FraigDefs
+
 private theorem buildOrigGatesGo_get (base : Nat) :
     ∀ (idx : Nat) (gs : List (UInt32 × UInt32)) (tree : BinTree (UInt32 × UInt32)),
       base + idx + gs.length < u32Bound →
@@ -355,150 +330,6 @@ private theorem buildOrigGatesGo_get (base : Nat) :
         have hstep := htail j' (by omega)
         rw [show idx + 1 + j' = idx + (j' + 1) by omega] at hstep
         simpa using hstep
-
-private structure TreeGatesRel (nPi newCount : Nat)
-    (newGates : BinTree (UInt32 × UInt32)) (g : Aig) : Prop where
-  wf : g.Wf
-  atoms_eq : g.A = nPi
-  sz_eq : g.nodes.size = newCount
-  len_le : nPi + 1 + newCount ≤ cecMaxNodes
-  get_ok : ∀ i (hi : i < g.nodes.size), newGates.get? (nPi + 1 + i) = some g.nodes[i]
-
-private theorem fraigMkAnd_ok {nPi nc nc' : Nat}
-    {ng ng' : BinTree (UInt32 × UInt32)} {g : Aig} {lhs rhs out : UInt32} {hint : Nat}
-    (hrel : TreeGatesRel nPi nc ng g)
-    (hl : LitWf g lhs) (hr : LitWf g rhs)
-    (hm : fraigMkAnd nPi nc ng lhs rhs hint = some (ng', nc', out)) :
-    ∃ g' : Aig, g ≤ g' ∧ TreeGatesRel nPi nc' ng' g' ∧ LitWf g' out ∧
-      ∀ ρ, g'.evalLit ρ out = (g.evalLit ρ lhs && g.evalLit ρ rhs) := by
-  have hpush : ∀ (l r : UInt32),
-      LitWf g l → LitWf g r →
-      (match Nat.blt (nPi + 1 + nc) aigerMaxM with
-        | true => some (ng.insert (nPi + 1 + nc) (l, r), nc + 1,
-            UInt32.ofNat (2 * (nPi + 1 + nc)))
-        | false => none) = some (ng', nc', out) →
-      ∃ g' : Aig, g ≤ g' ∧ TreeGatesRel nPi nc' ng' g' ∧ LitWf g' out ∧
-        ∀ ρ, g'.evalLit ρ out = (g.evalLit ρ l && g.evalLit ρ r) := by
-    intro l r hlw hrw hp
-    rcases hltb : Nat.blt (nPi + 1 + nc) aigerMaxM with _ | _
-    · rw [hltb] at hp; simp at hp
-    rw [hltb] at hp
-    simp only [Option.some.injEq, Prod.mk.injEq] at hp
-    rcases hp with ⟨rfl, rfl, rfl⟩
-    have hlt : nPi + 1 + nc < aigerMaxM := Nat.blt_eq.mp hltb
-    have hnid32 : nPi + 1 + nc < u32Bound := by unfold aigerMaxM u32Bound at *; omega
-    have h2_32 : 2 * (g.A + 1 + g.nodes.size) < 2 ^ 32 := by
-      rw [hrel.atoms_eq, hrel.sz_eq]; unfold aigerMaxM at hlt; omega
-    let gp := g.pushNode l r
-    have hgp2 : gp.2 = UInt32.ofNat (2 * (nPi + 1 + nc)) := by
-      simp [gp, Aig.pushNode, hrel.atoms_eq, hrel.sz_eq]
-    refine ⟨gp.1, Aig.pushNode_extends g l r, {
-      wf := Aig.pushNode_wf hrel.wf hlw hrw
-      atoms_eq := hrel.atoms_eq
-      sz_eq := by simp [gp, Aig.pushNode, hrel.sz_eq]
-      len_le := by unfold aigerMaxM cecMaxNodes at *; omega
-      get_ok := fun i hi => by
-        simp only [gp, Aig.pushNode, Array.size_push] at hi
-        by_cases hi_lt : i < g.nodes.size
-        · simp only [gp, Aig.pushNode, Array.getElem_push_lt hi_lt]
-          rw [radixGet_insert_ne ng _ hnid32 (by rw [← hrel.sz_eq] at hnid32; omega)
-            (by rw [← hrel.sz_eq]; omega)]
-          exact hrel.get_ok i hi_lt
-        · have hieq : i = g.nodes.size := by omega
-          subst hieq
-          simp only [gp, Aig.pushNode, Array.getElem_push_eq]
-          rw [hrel.sz_eq]
-          exact radixGet_insert_same ng (l, r) hnid32
-    }, ?_, fun ρ => ?_⟩
-    · unfold LitWf
-      have hto : (UInt32.ofNat (2 * (nPi + 1 + nc))).toNat = 2 * (nPi + 1 + nc) := by
-        rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by unfold aigerMaxM at hlt; omega)]
-      rw [UInt32.toNat_shiftRight, hto, show (1 : UInt32).toNat = 1 from rfl,
-        show 1 % 32 = 1 from rfl, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-      simp [gp, Aig.pushNode, hrel.atoms_eq, hrel.sz_eq]
-    · rw [← hgp2]
-      exact Aig.pushNode_evalLit hrel.wf ρ hlw hrw h2_32
-  unfold fraigMkAnd at hm
-  by_cases h0 : (lhs == 0 || rhs == 0) = true
-  · simp only [h0, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
-    rcases hm with ⟨rfl, rfl, rfl⟩
-    refine ⟨g, Aig.extends_rfl g, hrel, LitWf.zero g, fun ρ => ?_⟩
-    rw [Aig.evalLit_zero]
-    rcases Bool.or_eq_true _ _ |>.mp h0 with h1 | h2
-    · rw [beq_iff_eq.mp h1, Aig.evalLit_zero]; rfl
-    · rw [beq_iff_eq.mp h2, Aig.evalLit_zero]; simp
-  · simp only [h0, Bool.false_eq_true, ↓reduceIte] at hm
-    by_cases h1l : (lhs == 1) = true
-    · simp only [h1l, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
-      rcases hm with ⟨rfl, rfl, rfl⟩
-      exact ⟨g, Aig.extends_rfl g, hrel, hr,
-        fun ρ => by rw [beq_iff_eq.mp h1l, Aig.evalLit_one, Bool.true_and]⟩
-    · simp only [h1l, Bool.false_eq_true, ↓reduceIte] at hm
-      by_cases h1r : (rhs == 1) = true
-      · simp only [h1r, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
-        rcases hm with ⟨rfl, rfl, rfl⟩
-        exact ⟨g, Aig.extends_rfl g, hrel, hl,
-          fun ρ => by rw [beq_iff_eq.mp h1r, Aig.evalLit_one, Bool.and_true]⟩
-      · simp only [h1r, Bool.false_eq_true, ↓reduceIte] at hm
-        by_cases heq : (lhs == rhs) = true
-        · simp only [heq, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
-          rcases hm with ⟨rfl, rfl, rfl⟩
-          exact ⟨g, Aig.extends_rfl g, hrel, hl,
-            fun ρ => by rw [beq_iff_eq.mp heq, Bool.and_self]⟩
-        · simp only [heq, Bool.false_eq_true, ↓reduceIte] at hm
-          by_cases hcomp : (lhs == (rhs ^^^ 1)) = true
-          · simp only [hcomp, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
-            rcases hm with ⟨rfl, rfl, rfl⟩
-            refine ⟨g, Aig.extends_rfl g, hrel, LitWf.zero g, fun ρ => ?_⟩
-            rw [beq_iff_eq.mp hcomp, Aig.evalLit_zero, Aig.evalLit_xor_one]
-            cases g.evalLit ρ rhs <;> rfl
-          · simp only [hcomp, Bool.false_eq_true, ↓reduceIte] at hm
-            let l := if lhs > rhs then rhs else lhs
-            let r := if lhs > rhs then lhs else rhs
-            have hlw : LitWf g l := by by_cases hgt : lhs > rhs <;> simp [l, hgt, hl, hr]
-            have hrw : LitWf g r := by by_cases hgt : lhs > rhs <;> simp [r, hgt, hl, hr]
-            have hcomm : ∀ ρ, (g.evalLit ρ l && g.evalLit ρ r) =
-                (g.evalLit ρ lhs && g.evalLit ρ rhs) := by
-              intro ρ; dsimp only [l, r]; split
-              · exact Bool.and_comm _ _
-              · rfl
-            have hpair_eq : (if lhs > rhs then (rhs, lhs) else (lhs, rhs)) = (l, r) := by
-              dsimp only [l, r]; split <;> rfl
-            rw [hpair_eq] at hm; dsimp only at hm
-            suffices hlr : ∃ g' : Aig, g ≤ g' ∧ TreeGatesRel nPi nc' ng' g' ∧ LitWf g' out ∧
-                ∀ ρ, g'.evalLit ρ out = (g.evalLit ρ l && g.evalLit ρ r) by
-              obtain ⟨g', he', hr', ho', hev'⟩ := hlr
-              exact ⟨g', he', hr', ho', fun ρ => (hev' ρ).trans (hcomm ρ)⟩
-            by_cases hhb : (Nat.blt nPi hint && Nat.blt hint (nPi + 1 + nc)) = true
-            · simp only [hhb, ↓reduceIte] at hm
-              simp only [Bool.and_eq_true] at hhb
-              have hh1 : nPi < hint := Nat.blt_eq.mp hhb.1
-              have hh2 : hint < nPi + 1 + nc := Nat.blt_eq.mp hhb.2
-              have hi_lt : hint - (nPi + 1) < g.nodes.size := by rw [hrel.sz_eq]; omega
-              have hget_h := hrel.get_ok (hint - (nPi + 1)) hi_lt
-              rw [show nPi + 1 + (hint - (nPi + 1)) = hint by omega] at hget_h
-              rw [hget_h] at hm; dsimp only at hm
-              by_cases hglr : (g.nodes[hint - (nPi + 1)].1 == l &&
-                  g.nodes[hint - (nPi + 1)].2 == r) = true
-              · simp only [hglr, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hm
-                rcases hm with ⟨rfl, rfl, rfl⟩
-                simp only [Bool.and_eq_true, beq_iff_eq] at hglr
-                have h2h : 2 * hint < 2 ^ 32 := by
-                  have := hrel.len_le; unfold cecMaxNodes at this; omega
-                refine ⟨g, Aig.extends_rfl g, hrel, ?_, fun ρ => ?_⟩
-                · unfold LitWf
-                  rw [UInt32.toNat_shiftRight, UInt32.toNat_ofNat', Nat.mod_eq_of_lt h2h,
-                    show (1 : UInt32).toNat = 1 from rfl, show 1 % 32 = 1 from rfl,
-                    Nat.shiftRight_eq_div_pow, Nat.pow_one, hrel.atoms_eq, hrel.sz_eq]
-                  omega
-                · rw [evalNode_ofNat2_eq h2h]
-                  have hh_eq : hint = g.A + 1 + (hint - (nPi + 1)) := by
-                    rw [hrel.atoms_eq]; omega
-                  rw [hh_eq, Aig.evalNode_gate hrel.wf ρ hi_lt, hglr.1, hglr.2]
-              · simp only [hglr, Bool.false_eq_true, ↓reduceIte] at hm
-                exact hpush l r hlw hrw hm
-            · simp only [hhb, Bool.false_eq_true, ↓reduceIte] at hm
-              exact hpush l r hlw hrw hm
 
 private theorem posLit_eval_iff (g : Aig) (ρ : Nat → Bool) (l : UInt32) :
     (g.evalNode ρ (fraigPosLit l).1 = (fraigPosLit l).2) ↔ g.evalLit ρ l = true := by
@@ -629,9 +460,9 @@ private theorem assignClauses_sat_fraig {α : Nat → Bool} {v : Nat} {val : Boo
   intro cl' hmem
   obtain ⟨cl, hcl, has⟩ := List.mem_filterMap.mp hmem
   unfold assignClause at has
-  split at has
-  · simp at has
-  · simp only [Option.some.injEq] at has; subst has
+  by_cases hany : cl.any (fun l => l.1 == v && l.2 == val) = true
+  · simp [hany] at has
+  · simp only [hany, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at has; subst has
     obtain ⟨l, hl, hev⟩ := hsat cl hcl
     refine ⟨l, List.mem_filter.mpr ⟨hl, ?_⟩, hev⟩
     cases hv : (l.1 == v)
@@ -745,13 +576,13 @@ private theorem fraigStrashGo_ok {prob : CecProb} (hp : ProbWf prob)
     obtain ⟨hs1_wf, hs1_ev⟩ := fraigSubstLit_ok hsub_bd hsub_ev hl1_lt
     let hHint := (match hints with | x :: xs => (x, xs) | [] => (0, [])).1
     let restHints := (match hints with | x :: xs => (x, xs) | [] => (0, [])).2
-    rcases hmk : fraigMkAnd st.nPi st.newCount st.newGates
+    rcases hmk : treeMkAnd st.nPi st.newCount st.newGates
         (fraigSubstLit st.nPi st.subst prob.orig.nodes[st.cur - (prob.orig.A + 1)].1)
         (fraigSubstLit st.nPi st.subst prob.orig.nodes[st.cur - (prob.orig.A + 1)].2)
         hHint with _ | ⟨ng', nc', outLit⟩
     · rw [hmk] at hm; simp at hm
     rw [hmk] at hm; dsimp only at hm
-    obtain ⟨g1, he1, hg1_rel, hout_wf, hout_ev⟩ := fraigMkAnd_ok hg_rel hs0_wf hs1_wf hmk
+    obtain ⟨g1, he1, hg1_rel, hout_wf, hout_ev⟩ := treeMkAnd_ok hg_rel hs0_wf hs1_wf hmk
     have hcur32 : st.cur < u32Bound := by
       have := hp.orig_bd; unfold cecMaxNodes u32Bound at *; omega
     let stNext : FraigState := {
@@ -856,27 +687,27 @@ private theorem fraigFoldMiterOuts_ok {prob : CecProb} {nPi : Nat}
     dsimp only [] at hm
     let sl := fraigSubstLit nPi subst ol
     let sr := fraigSubstLit nPi subst or_
-    rcases h1 : fraigMkAnd nPi nc ng sl sr 0 with _ | ⟨ng1, nc1, p1⟩; · rw [h1] at hm; simp at hm
+    rcases h1 : treeMkAnd nPi nc ng sl sr 0 with _ | ⟨ng1, nc1, p1⟩; · rw [h1] at hm; simp at hm
     rw [h1] at hm; dsimp only at hm
     obtain ⟨g1, he1, hr1, hp1, hev1⟩ :=
-      fraigMkAnd_ok hrel (hsl_wf.extend he0) (hsr_wf.extend he0) h1
+      treeMkAnd_ok hrel (hsl_wf.extend he0) (hsr_wf.extend he0) h1
     have he01 := Aig.extends_trans he0 he1
-    rcases h2 : fraigMkAnd nPi nc1 ng1 (sl ^^^ 1) (sr ^^^ 1) 0 with _ | ⟨ng2, nc2, p2⟩
+    rcases h2 : treeMkAnd nPi nc1 ng1 (sl ^^^ 1) (sr ^^^ 1) 0 with _ | ⟨ng2, nc2, p2⟩
     · rw [h2] at hm; simp at hm
     rw [h2] at hm; dsimp only at hm
     obtain ⟨g2, he2, hr2, hp2, hev2⟩ :=
-      fraigMkAnd_ok hr1 (hsl_wf.extend he01).xor1 (hsr_wf.extend he01).xor1 h2
-    rcases h3 : fraigMkAnd nPi nc2 ng2 (p1 ^^^ 1) (p2 ^^^ 1) 0 with _ | ⟨ng3, nc3, xLit⟩
+      treeMkAnd_ok hr1 (hsl_wf.extend he01).xor1 (hsr_wf.extend he01).xor1 h2
+    rcases h3 : treeMkAnd nPi nc2 ng2 (p1 ^^^ 1) (p2 ^^^ 1) 0 with _ | ⟨ng3, nc3, xLit⟩
     · rw [h3] at hm; simp at hm
     rw [h3] at hm; dsimp only at hm
     obtain ⟨g3, he3, hr3, hx, hev3⟩ :=
-      fraigMkAnd_ok hr2 (hp1.extend he2).xor1 hp2.xor1 h3
+      treeMkAnd_ok hr2 (hp1.extend he2).xor1 hp2.xor1 h3
     have he13 := Aig.extends_trans he1 (Aig.extends_trans he2 he3)
-    rcases h4 : fraigMkAnd nPi nc3 ng3 (acc ^^^ 1) (xLit ^^^ 1) 0 with _ | ⟨ng4, nc4, nOr⟩
+    rcases h4 : treeMkAnd nPi nc3 ng3 (acc ^^^ 1) (xLit ^^^ 1) 0 with _ | ⟨ng4, nc4, nOr⟩
     · rw [h4] at hm; simp at hm
     rw [h4] at hm; dsimp only at hm
     obtain ⟨g4, he4, hr4, hnOr, hev4⟩ :=
-      fraigMkAnd_ok hr3 (hacc.extend he13).xor1 hx.xor1 h4
+      treeMkAnd_ok hr3 (hacc.extend he13).xor1 hx.xor1 h4
     have he14 := Aig.extends_trans he13 he4
     obtain ⟨g', he5, hr', hroot, hev5⟩ := fraigFoldMiterOuts_ok hnPi hsub_bd hsub_ev rest
       (Aig.extends_trans he0 he14) hr4 hnOr.xor1 hrest_bd hm
@@ -996,8 +827,10 @@ private theorem execEquivCore_ok {prob : CecProb} (hp : ProbWf prob)
       rcases hcs : fraigConeClauses st.nPi st.newCount st.newGates cone with _ | cs
       · rw [hcs] at hm; cases hm
       rw [hcs] at hm; dsimp only [] at hm
-      split at hm
-      · next href =>
+      by_cases href : refuteFn ([fraigPosLit (fraigSubstNode st.nPi st.subst target),
+          fraigPosLit refLit] :: [fraigNegLit (fraigSubstNode st.nPi st.subst target),
+          fraigNegLit refLit] :: cs) = true
+      · rw [ite_eq_left href] at hm
         injection hm with hm_eq
         refine hupd hm_eq.symm fun ρ => ?_
         by_cases hdiff : g.evalLit ρ (fraigSubstNode st.nPi st.subst target) =
@@ -1021,7 +854,7 @@ private theorem execEquivCore_ok {prob : CecProb} (hp : ProbWf prob)
                 · exact ⟨fraigNegLit refLit, by simp, (negLit_eval_iff g ρ _).mpr hb2⟩
                 · exact absurd (hb1.trans hb2.symm) hdiff
             · exact fraigConeClauses_sat hg_rel cone hcs ρ cl h2
-      · cases hm
+      · rw [ite_eq_right href] at hm; cases hm
 
 private theorem execOutputCore_ok {prob : CecProb} (hp : ProbWf prob)
     {refuteFn : List (List (Nat × Bool)) → Bool}
@@ -1088,8 +921,8 @@ private theorem execOutputCore_ok {prob : CecProb} (hp : ProbWf prob)
       rcases hcs : fraigConeClauses st.nPi nc' ng' cone with _ | cs
       · rw [hcs] at hm; cases hm
       rw [hcs] at hm; dsimp only [] at hm
-      split at hm
-      · next href =>
+      by_cases href : refuteFn ([fraigPosLit root] :: cs) = true
+      · rw [ite_eq_left href] at hm
         injection hm with hm_eq
         refine hclose hm_eq.symm fun ρ => ?_
         cases hrb : g'.evalLit ρ root
@@ -1100,7 +933,7 @@ private theorem execOutputCore_ok {prob : CecProb} (hp : ProbWf prob)
           rcases List.mem_cons.mp hcl with rfl | hrest
           · exact ⟨fraigPosLit root, by simp, (posLit_eval_iff g' ρ root).mpr hrb⟩
           · exact fraigConeClauses_sat hg'_rel cone hcs ρ cl hrest
-      · cases hm
+      · rw [ite_eq_right href] at hm; cases hm
 
 private theorem execFraigStep_ok {prob : CecProb} (hp : ProbWf prob) {fuel : Nat}
     {origGates : BinTree (UInt32 × UInt32)}
@@ -1147,7 +980,7 @@ private theorem execFraigSteps_ok {prob : CecProb} (hp : ProbWf prob) {fuel : Na
     exact execFraigSteps_ok hp horig rest (execFraigStep_ok hp horig hinv h1) hm
 
 /-- Soundness of `verifyCecFraig` (`<= std3`, `0` custom axioms). -/
-theorem verifyCecFraig_sound {fuel : Nat} {prob : CecProb} {steps : List FraigStep}
+public theorem verifyCecFraig_sound {fuel : Nat} {prob : CecProb} {steps : List FraigStep}
     (hp : ProbWf prob) (hver : verifyCecFraig fuel prob steps = true) :
     MiterEquiv prob.toMiter := by
   unfold verifyCecFraig at hver
@@ -1224,7 +1057,7 @@ theorem verifyCecFraig_sound {fuel : Nat} {prob : CecProb} {steps : List FraigSt
 
 /-- Top-level zero-custom-axiom kernel reflection theorem (`<= std3`):
 `verifyBvpFraig fuel ws steps = true` + `BVProg.parseWords ws = some e` implies `e.Unsat`! -/
-theorem unsat_of_verifyBvpFraig (fuel : Nat) (ws : List Nat) (steps : List FraigStep)
+public theorem unsat_of_verifyBvpFraig (fuel : Nat) (ws : List Nat) (steps : List FraigStep)
     (e : BVLogicalExpr)
     (hver : verifyBvpFraig fuel ws steps = true)
     (hparse : BVProg.parseWords ws = some e) :
@@ -1237,7 +1070,7 @@ theorem unsat_of_verifyBvpFraig (fuel : Nat) (ws : List Nat) (steps : List Fraig
   exact hunsat (verifyCecFraig_sound hpwf hver)
 
 /-- Direct byte-level `cecCheckWith` + `refuteLocalCnf` verifier (`<= std3`). -/
-def verifyBvpCec (fuel : Nat) (ws : List Nat) (hintsBytes : List UInt8) : Bool :=
+@[expose] public def verifyBvpCec (fuel : Nat) (ws : List Nat) (hintsBytes : List UInt8) : Bool :=
   match blastWordsToCecProb ws with
   | none => false
   | some p =>
@@ -1245,7 +1078,7 @@ def verifyBvpCec (fuel : Nat) (ws : List Nat) (hintsBytes : List UInt8) : Bool :
       (encodeCecProbOf p) hintsBytes == cecAccept
 
 /-- Top-level zero-custom-axiom byte-level `CEC2`/`CEH2` reflection theorem (`<= std3`). -/
-theorem unsat_of_verifyBvpCec (fuel : Nat) (ws : List Nat) (hintsBytes : List UInt8)
+private theorem unsat_of_verifyBvpCec (fuel : Nat) (ws : List Nat) (hintsBytes : List UInt8)
     (e : BVLogicalExpr)
     (hver : verifyBvpCec fuel ws hintsBytes = true)
     (hparse : BVProg.parseWords ws = some e) :
@@ -1262,19 +1095,19 @@ theorem unsat_of_verifyBvpCec (fuel : Nat) (ws : List Nat) (hintsBytes : List UI
 
 /-- Observation proposition minted by `_leanqbe.cec_check.ax` when verified `cec_check_bytes`
 accepts `encodeCecProbOf p` for `blastWordsToCecProb ws = some p`. -/
-def BvpCecAccepted (ws : List Nat) : Prop :=
+@[expose] public def BvpCecAccepted (ws : List Nat) : Prop :=
   ∃ p, blastWordsToCecProb ws = some p ∧
     ∃ p', parseCecProb (encodeCecProbOf p) = some p' ∧ MiterEquiv p'.toMiter
 
 /-- Close `e.Unsat` from `BvpCecAccepted ws` and `BVProg.parseWords ws = some e` (`<= std3`). -/
-theorem unsat_of_bvpCecAccepted (ws : List Nat) (e : BVLogicalExpr)
+public theorem unsat_of_bvpCecAccepted (ws : List Nat) (e : BVLogicalExpr)
     (hcec : BvpCecAccepted ws) (hparse : BVProg.parseWords ws = some e) :
     e.Unsat :=
   unsat_of_bvp_cec_words ws e hcec hparse
 
 /-- Shared `T2a` observation proposition minted by `_leanqbe.arisca_check.ax` when verified
 `arisca_check_bytes` accepts `encodeAigerSeq gSeq` (`SPEC_MITER = 2#32`). -/
-def BvpAriscaMiterAccepted (ws : List Nat) : Prop :=
+@[expose] public def BvpAriscaMiterAccepted (ws : List Nat) : Prop :=
   ∃ gSeq : AigerSeq, blastWordsToAigerMiter ws = some gSeq ∧
     ∃ ga : LeanQbe.T.Examples.Arisca.Aig,
       LeanQbe.T.Examples.Arisca.parseAig ((encodeAigerSeq gSeq).map UInt8.toNat) = some ga ∧
@@ -1282,10 +1115,9 @@ def BvpAriscaMiterAccepted (ws : List Nat) : Prop :=
 
 /-- Close `e.Unsat` from `BvpAriscaMiterAccepted ws` and `BVProg.parseWords ws = some e`
 (`<= std3`). -/
-theorem unsat_of_bvpAriscaMiterAccepted (ws : List Nat) (e : BVLogicalExpr)
+public theorem unsat_of_bvpAriscaMiterAccepted (ws : List Nat) (e : BVLogicalExpr)
     (har : BvpAriscaMiterAccepted ws) (hparse : BVProg.parseWords ws = some e) :
     e.Unsat :=
   unsat_of_bvp_arisca_words ws e har hparse
 
-end
 end LeanQbe.T.Examples.Cec

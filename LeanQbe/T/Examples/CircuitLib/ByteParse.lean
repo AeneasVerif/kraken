@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cec.Seq.Aiger19
+public import LeanQbe.T.Examples.CircuitLib.Aiger19
 public import LeanQbe.T.Logic.Bytes
 
 /-!
@@ -19,6 +19,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.CircuitLib.ByteParse
 
 open LeanQbe.T.Examples.Cec.Seq
+open LeanQbe.T.Examples.CircuitLib.Aiger19
 
 /-! ## 1. 7-Bit LEB128 Varint Step Lemmas -/
 
@@ -305,9 +306,10 @@ public theorem parseLitSecAux_size {bs : List UInt8} {M : Nat} :
     unfold parseLitSecAux parseAigOutsAux at h
     rcases hd : parseDec bs pos with _ | ⟨lit, p1⟩; · simp [hd] at h
     simp only [hd] at h
-    split at h
-    · cases h
-    · rcases hc : parseCh bs p1 10 with _ | p2; · simp [hc] at h
+    by_cases hgt : 2 * M + 1 < lit.toNat
+    · simp [hgt] at h
+    · simp only [hgt, ↓reduceIte] at h
+      rcases hc : parseCh bs p1 10 with _ | p2; · simp [hc] at h
       simp only [hc] at h
       have hSub := ih p2 (acc.push lit) arr pEnd h
       simp only [Array.size_push] at hSub

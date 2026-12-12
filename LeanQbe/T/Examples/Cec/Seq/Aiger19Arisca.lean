@@ -7,9 +7,11 @@ module
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Arisca.ArtCore
 public import LeanQbe.T.Examples.Arisca.ArtSound
+public import LeanQbe.T.Examples.CircuitLib.Aiger19
 public import LeanQbe.T.Examples.Cec.Seq.Model
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19
+import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
 # Bridge Between `Cec.Seq.Aiger` / `Aiger19` and `Arisca` (`Cec.Seq.Aiger19Arisca`)
@@ -33,18 +35,17 @@ namespace LeanQbe.T.Examples.Cec.Seq
 
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Arisca
-
-@[expose] public section
+open LeanQbe.T.Examples.CircuitLib.Aiger19 (parseCh_elim)
 
 /-! ## 1. Embedding `AigerSeq` into `Arisca.Aig` -/
 
 /-- Convert a combinational `AigerSeq` into `Arisca.Aig`. -/
-def AigerSeq.toArisca (g : AigerSeq) : Arisca.Aig :=
+@[expose] public def AigerSeq.toArisca (g : AigerSeq) : Arisca.Aig :=
   ⟨g.M, g.I, g.outs.toList.map UInt32.toNat,
     g.ands.toList.map fun (a, b) => (b.toNat, a.toNat)⟩
 
 /-- Little-endian unsigned `Nat` packed from a list of Booleans (`b_0 + 2*b_1 + ...`). -/
-def boolListToNat : List Bool → Nat
+@[expose] public def boolListToNat : List Bool → Nat
   | [] => 0
   | b :: bs => b.toNat + 2 * boolListToNat bs
 
@@ -54,18 +55,6 @@ private theorem drop_map_cons {bs : List UInt8} {pos : Nat} (h : pos < bs.length
     (bs.drop pos).map UInt8.toNat =
       bs[pos].toNat :: (bs.drop (pos + 1)).map UInt8.toNat := by
   rw [List.drop_eq_getElem_cons h, List.map_cons]
-
-private theorem parseCh_elim {bs : List UInt8} {pos : Nat} {c : UInt8} {pos' : Nat}
-    (h : parseCh bs pos c = some pos') :
-    ∃ hlt : pos < bs.length, bs[pos]'hlt = c ∧ pos' = pos + 1 := by
-  unfold parseCh at h
-  by_cases hlt : pos < bs.length
-  · simp only [hlt, ↓reduceDIte] at h
-    by_cases hbeq : bs[pos]'hlt = c
-    · simp only [hbeq, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at h
-      exact ⟨hlt, hbeq, h.symm⟩
-    · simp [beq_false_of_ne hbeq] at h
-  · simp [hlt] at h
 
 private theorem parseDecAux_pos_lt {bs : List UInt8} :
     ∀ k pos v nd u pos1,
@@ -435,7 +424,7 @@ private theorem pandsGo_of_parseAigAndsAux {β : Type} (fail : β)
 
 /-- Any combinational (`L = 0`) circuit accepted by `parseAigerSeq` is also accepted by
 `Arisca.parseAig` and yields `g.toArisca`. -/
-theorem parseAig_of_parseAigerSeq {bs : List UInt8} {g : AigerSeq}
+public theorem parseAig_of_parseAigerSeq {bs : List UInt8} {g : AigerSeq}
     (h : parseAigerSeq bs = some g) (hL : g.L = 0) :
     Arisca.parseAig (bs.map UInt8.toNat) = some g.toArisca := by
   unfold parseAigerSeq at h
@@ -536,7 +525,7 @@ theorem parseAig_of_parseAigerSeq {bs : List UInt8} {g : AigerSeq}
 
 /-- Any 5-field combinational (`L = 0`) `Aiger19` circuit accepted by `parseAiger19` is also
 accepted by `Arisca.parseAig` and yields `g.base.toArisca`. -/
-theorem parseAig_of_parseAiger19 {bs : List UInt8} {g : Aiger19}
+public theorem parseAig_of_parseAiger19 {bs : List UInt8} {g : Aiger19}
     (h : parseAiger19 bs = some g) (hL : g.base.L = 0) (h5 : g.nFields = 5) :
     Arisca.parseAig (bs.map UInt8.toNat) = some g.base.toArisca :=
   parseAig_of_parseAigerSeq (parseAigerSeq_of_parseAiger19 h h5) hL
@@ -559,15 +548,8 @@ private theorem toArisca_andAt_ge (g : AigerSeq) {n : Nat} (hn : g.I + 1 + g.and
     simp only [List.length_map, Array.length_toList]; omega
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none hle, Option.getD_none]
 
-private theorem u32_and1_bne0 (l : UInt32) : ((l &&& 1) != 0) = (l.toNat % 2 == 1) := by
-  have h := u32_and1_ne0 l
-  rw [h]
-  change l.toBitVec.toNat.testBit 0 = (l.toNat % 2 == 1)
-  rw [Nat.testBit_zero]
-  rfl
-
 /-- Node evaluation equivalence between `g.toArisca` and `g.toAig` when `g.L = 0`. -/
-theorem toArisca_nodeVal (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
+public theorem toArisca_nodeVal (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
     (iv : Nat → Bool) (n : Nat) :
     g.toArisca.nodeVal iv n =
       g.toAig.evalNode (AigerSeq.aigEnv (fun i : Fin g.I => iv i.val) (Bits.zero g.L)) n := by
@@ -609,7 +591,7 @@ theorem toArisca_nodeVal (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
           rw [hevalGate, Bool.and_comm]
           simp only [Arisca.Aig.litVal, Aig.evalLit]
           rw [← u32_lsr1_toNat g.ands[i].1, ← u32_lsr1_toNat g.ands[i].2,
-            ← u32_and1_bne0 g.ands[i].1, ← u32_and1_bne0 g.ands[i].2,
+            ← AigGrind.u32_and1_bne0 g.ands[i].1, ← AigGrind.u32_and1_bne0 g.ands[i].2,
             ih _ hwf2, ih _ hwf1]
         · have hge : g.I + 1 + g.ands.size ≤ n := by omega
           have hat : g.toArisca.andAt n = (0, 0) := toArisca_andAt_ge g hge
@@ -625,16 +607,16 @@ theorem toArisca_nodeVal (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
           rw [hbb]; decide
 
 /-- Literal evaluation equivalence between `g.toArisca` and `g.evalLit` when `g.L = 0`. -/
-theorem toArisca_litVal (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
+public theorem toArisca_litVal (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
     (iv : Nat → Bool) (l : UInt32) :
     g.toArisca.litVal iv l.toNat =
       g.evalLit (fun i => iv i.val) (Bits.zero g.L) l := by
   simp only [Arisca.Aig.litVal, AigerSeq.evalLit, Aig.evalLit]
-  rw [← u32_lsr1_toNat l, ← u32_and1_bne0 l,
+  rw [← u32_lsr1_toNat l, ← AigGrind.u32_and1_bne0 l,
     toArisca_nodeVal g hwf hL iv (l >>> 1).toNat]
 
 /-- Output list agreement between `g.toArisca` and `g.evalComb` when `g.L = 0`. -/
-theorem toArisca_evalComb (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
+public theorem toArisca_evalComb (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
     (iv : Nat → Bool) :
     g.toArisca.outs.map (g.toArisca.litVal iv) = g.evalComb iv := by
   apply List.ext_getElem
@@ -649,7 +631,7 @@ theorem toArisca_evalComb (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
     exact toArisca_litVal g hwf hL iv g.outs[j]
 
 /-- Pointwise output bit agreement for all `j : Nat` (including out-of-bounds `j ≥ g.O`). -/
-theorem toArisca_outBit_getD (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
+public theorem toArisca_outBit_getD (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
     (iv : Nat → Bool) (j : Nat) :
     g.toArisca.litVal iv (g.toArisca.outs.getD j 0) = (g.evalComb iv).getD j false := by
   by_cases hj : j < g.O
@@ -707,7 +689,7 @@ private theorem outSliceL_range'_eq (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
       simp [boolListToNat]
 
 /-- Slice agreement between `Arisca.outSlice` and `AigerSeq.evalComb`. -/
-theorem toArisca_outSlice (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
+public theorem toArisca_outSlice (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
     (iv : Nat → Bool) (off w : Nat) :
     Arisca.outSlice g.toArisca iv off w =
       boolListToNat (((g.evalComb iv).drop off).take w) := by
@@ -722,7 +704,7 @@ private theorem outWordL_eq_outSliceL (ag : Arisca.Aig) (ρ : Nat → Bool) (js 
   | cons j js ih => simp [Arisca.outWordL, Arisca.outSliceL, ih]
 
 /-- Word-level output agreement between `Arisca.outWord` and `AigerSeq.evalComb`. -/
-theorem toArisca_outWord (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
+public theorem toArisca_outWord (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
     (iv : Nat → Bool) :
     Arisca.outWord g.toArisca iv = boolListToNat (g.evalComb iv) := by
   unfold Arisca.outWord
@@ -732,7 +714,5 @@ theorem toArisca_outWord (g : AigerSeq) (hwf : g.Wf) (hL : g.L = 0)
     Arisca.outSlice g.toArisca iv 0 g.O from rfl, toArisca_outSlice g hwf hL iv 0 g.O]
   have hlen2 : (g.evalComb iv).length = g.O := by simp [AigerSeq.evalComb]
   rw [← hlen2, List.drop_zero, List.take_length]
-
-end
 
 end LeanQbe.T.Examples.Cec.Seq
