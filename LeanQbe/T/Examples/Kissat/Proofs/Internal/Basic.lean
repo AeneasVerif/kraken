@@ -33,11 +33,16 @@ public theorem fullMinDepthOf_le (mx : Nat) : fullMinDepthOf mx ≤ 1000 := by
 
 public theorem fullFixedBytes_lt {mx : Nat} (hmx : mx < 2 * dimacsBound) :
     fullFixedBytes mx < 2 ^ 38 := by
-  grind [fullFixedBytes, valsBytes, markBytes, u32FullBytes, fullMinDepthOf, dimacsBound]
+  have hmd := fullMinDepthOf_le mx
+  unfold fullFixedBytes valsBytes markBytes u32FullBytes dimacsBound at *
+  omega
 
 public theorem fullInitAp_add_rp_le (adyn : Nat) :
     fullInitAp adyn + fullInitRp adyn ≤ adyn / 8 := by
-  grind [fullInitAp, fullInitRp]
+  have h1 : fullInitAp adyn ≤ (adyn / 8 * 3) / 5 := Nat.min_le_left _ _
+  have h2 : fullInitAp adyn ≤ 134217727 := Nat.min_le_right _ _
+  unfold fullInitRp
+  omega
 
 /-! ## 2. BitVec Arithmetic & Alignment -/
 
@@ -47,29 +52,25 @@ public theorem bv64_align8_add7 {x : BitVec 64} (hx : x.toNat + 7 < 2 ^ 64) :
 
 public theorem bv64_align8_ofNat {n : Nat} (hn : n + 7 < 2 ^ 64) :
     (BitVec.ofNat 64 n + 7#64) &&& ~~~7#64 = BitVec.ofNat 64 (((n + 7) / 8) * 8) := by
-  exact (fun _ => by grind) hn
+  have htn : (BitVec.ofNat 64 n).toNat = n := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  simpa only [htn] using bv64_align8_add7 (x := BitVec.ofNat 64 n) (by rw [htn]; exact hn)
 
 public theorem bv64_shl_eq (k : Nat) {x : BitVec 64} (hx : 2 ^ k * x.toNat < 2 ^ 64) :
     x <<< k = BitVec.ofNat 64 (2 ^ k * x.toNat) := by
-  exact (fun _ => by grind) hx
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.mul_comm,
+    Nat.mod_eq_of_lt hx]
 
 public theorem bv64_ushr_eq (k : Nat) (x : BitVec 64) :
     x >>> k = BitVec.ofNat 64 (x.toNat / 2 ^ k) := by
-  grind [Nat.div_le_self x.toNat (2 ^ k)]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) x.isLt)]
 
 public theorem bv64_and_not1_le (x : BitVec 64) :
     (x &&& ~~~(1 : BitVec 64)).toNat ≤ x.toNat := by
-  grind [Nat.and_le_left]
-
-public theorem bv64_min_cap_gt {c n : Nat} (hc : c < 2 ^ 64) (hn : n < 2 ^ 64)
-    (hlt : (BitVec.ofNat 64 c).toNat < (BitVec.ofNat 64 n).toNat) :
-    BitVec.ofNat 64 c = BitVec.ofNat 64 (min n c) := by
-  grind
-
-public theorem bv64_min_cap_le {c n : Nat} (hc : c < 2 ^ 64) (hn : n < 2 ^ 64)
-    (hle : ¬ (BitVec.ofNat 64 c).toNat < (BitVec.ofNat 64 n).toNat) :
-    BitVec.ofNat 64 n = BitVec.ofNat 64 (min n c) := by
-  grind
+  rw [BitVec.toNat_and]; exact Nat.and_le_left
 
 /-! ## 3. List Fill & Equality Helpers -/
 
@@ -92,24 +93,12 @@ public theorem wvec_eq_replicate_of_pairs {xs : List (BitVec 32)} {n : Nat}
     (h : ∀ j < n, xs[2 * j]? = some 0#32 ∧ xs[2 * j + 1]? = some 0#32) :
     xs = List.replicate (2 * n) 0#32 := by
   refine list_eq_replicate_of_forall hlen fun i hi => ?_
-  have := h (i / 2); grind
+  have hp := h (i / 2) (by omega)
+  rcases (by omega : i = 2 * (i / 2) ∨ i = 2 * (i / 2) + 1) with he | he
+  · rw [he]; exact hp.1
+  · rw [he]; exact hp.2
 
 /-! ## 4. `FullHdr` 140-Word Tail Helpers -/
-
-private theorem bytesOf_i64_inj :
-    ∀ (xs ys : List (BitVec 64)), xs.length = ys.length →
-      bytesOf (t := i64) xs = bytesOf (t := i64) ys → xs = ys
-  | [], [], _, _ => rfl
-  | x :: xs, y :: ys, hlen, h => by
-    have h1 := Int.toBytes_length 8 ((toBits i64 x).setWidth 64).toInt
-    have h2 := Int.toBytes_length 8 ((toBits i64 y).setWidth 64).toInt
-    obtain ⟨hb, hr⟩ := List.append_inj (h : Int.toBytes 8 _ ++ _ = Int.toBytes 8 _ ++ _)
-      (h1.trans h2.symm)
-    have hxy : x = y := by
-      have hi := congrArg (fun bs => BitVec.ofInt 64 (Int.ofBytes bs)) hb
-      simpa only [toBits, i64, Ty.bytes, Ty.size, show (8 * 8 : Nat) = 64 from rfl,
-        BitVec.setWidth_eq, BitVec.ofInt_ofBytes_toBytes 64 8 rfl] using hi
-    rw [hxy, bytesOf_i64_inj xs ys (Nat.succ.inj hlen) hr]
 
 @[expose] public def hdrChunkA (h : FullHdr) : List (BitVec 64) :=
   [ h.arena_cap, h.wcap, h.arena_len, h.wlen, h.values, h.mark, h.level, h.reason, h.trail,
@@ -149,33 +138,7 @@ public theorem hdrWords140_len (h : FullHdr) : (hdrWords140 h).length = 140 := b
   simp only [hdrWords140, hdrChunkA, hdrChunkB, hdrChunkC, hdrChunkD, List.length_append,
     List.length_cons, List.length_nil]
 
-private theorem hdrChunkA_len (h : FullHdr) : (hdrChunkA h).length = 35 := rfl
-private theorem hdrChunkB_len (h : FullHdr) : (hdrChunkB h).length = 35 := rfl
-private theorem hdrChunkC_len (h : FullHdr) : (hdrChunkC h).length = 35 := rfl
-
-public theorem hdrWords140_lt35 (h : FullHdr) {i : Nat} (hi : i < 35) :
-    (hdrWords140 h)[i]? = (hdrChunkA h)[i]? := by
-  rw [hdrWords140, List.getElem?_append_left (by rw [hdrChunkA_len]; exact hi)]
-
-public theorem hdrWords140_lt70 (h : FullHdr) {i : Nat} (h1 : 35 ≤ i) (h2 : i < 70) :
-    (hdrWords140 h)[i]? = (hdrChunkB h)[i - 35]? := by
-  rw [hdrWords140, List.getElem?_append_right (by rw [hdrChunkA_len]; exact h1),
-    hdrChunkA_len, List.getElem?_append_left (by rw [hdrChunkB_len]; omega)]
-
-public theorem hdrWords140_lt105 (h : FullHdr) {i : Nat} (h1 : 70 ≤ i) (h2 : i < 105) :
-    (hdrWords140 h)[i]? = (hdrChunkC h)[i - 70]? := by
-  rw [hdrWords140, List.getElem?_append_right (by rw [hdrChunkA_len]; omega), hdrChunkA_len,
-    List.getElem?_append_right (by rw [hdrChunkB_len]; omega), hdrChunkB_len,
-    List.getElem?_append_left (by rw [hdrChunkC_len]; omega), Nat.sub_sub]
-
-public theorem hdrWords140_ge105 (h : FullHdr) {i : Nat} (h1 : 105 ≤ i) :
-    (hdrWords140 h)[i]? = (hdrChunkD h)[i - 105]? := by
-  rw [hdrWords140, List.getElem?_append_right (by rw [hdrChunkA_len]; omega), hdrChunkA_len,
-    List.getElem?_append_right (by rw [hdrChunkB_len]; omega), hdrChunkB_len,
-    List.getElem?_append_right (by rw [hdrChunkC_len]; omega), hdrChunkC_len,
-    Nat.sub_sub, Nat.sub_sub]
-
-public theorem fullHdr_toBytes_hdrWords140 (h : FullHdr) :
+private theorem fullHdr_toBytes_hdrWords140 (h : FullHdr) :
     FullHdr.toBytes h = h.d.toBytes ++ bytesOf (t := i64) (hdrWords140 h) := by
   unfold FullHdr.toBytes KissatDimacs.toBytes hdrWords140 hdrChunkA hdrChunkB hdrChunkC hdrChunkD
     bytesOf toBits Ty.bytes Ty.size i64
@@ -195,21 +158,5 @@ public theorem hdrAt_eq_dimacs_array64 (hp : BitVec 64) (h : FullHdr) :
   · intro hm; have hb := array_bytes (t := i64) (hp + 32) (hdrWords140 h) hfit
     change (bytesOf (t := i64) (hdrWords140 h)).At (hp + 32) = m at hm; rwa [hm] at hb
   · intro hm; exact (array_eq_bytesOf (t := i64) (hp + 32) _ hfit hm).symm
-
-@[expose] public noncomputable def hdrOfDimacsTail (d : KissatDimacs)
-    (ws : List (BitVec 64)) : FullHdr :=
-  FullHdr.fromBytes (d.toBytes ++ bytesOf (t := i64) ws)
-
-public theorem hdrOfDimacsTail_d {d : KissatDimacs} {ws : List (BitVec 64)}
-    (hws : ws.length = 140) :
-    (hdrOfDimacsTail d ws).d = d ∧ hdrWords140 (hdrOfDimacsTail d ws) = ws := by
-  have hlen : (d.toBytes ++ bytesOf (t := i64) ws).length = FullHdr.sizeof := by
-    simp only [List.length_append, KissatDimacs.toBytes_length, bytesOf_length, Ty.bytes,
-      Ty.size, i64, hws]; decide
-  have hto := FullHdr.toBytes_fromBytes _ hlen; rw [fullHdr_toBytes_hdrWords140] at hto
-  obtain ⟨hd, htl⟩ := List.append_inj hto
-    ((KissatDimacs.toBytes_length _).trans (KissatDimacs.toBytes_length d).symm)
-  exact ⟨KissatDimacs.toBytes_inj hd,
-    bytesOf_i64_inj _ _ ((hdrWords140_len _).trans hws.symm) htl⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Internal

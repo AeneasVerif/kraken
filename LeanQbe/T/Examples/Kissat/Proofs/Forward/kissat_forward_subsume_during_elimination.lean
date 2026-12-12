@@ -29,6 +29,8 @@ and `framecalc.canonAddr true`.
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Forward
 
@@ -45,7 +47,7 @@ open LeanQbe.T.Examples.Kissat.Src.Forward
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-- Framed FrameCalc WP soundness proof for `kissat_forward_subsume_during_elimination`. -/
-public theorem kissat_forward_subsume_during_elimination_wp_framed (Γ : Env)
+private theorem kissat_forward_subsume_during_elimination_wp_framed (Γ : Env)
     (F : FwdExtraFrame) (hF : FwdFrameOk F)
     (hRec : Γ.Has "kissat_forward_reconnect_irredundant" (forwardReconnectIrredundantSpecWith F))
     (hDedup : Γ.Has "kissat_remove_duplicated_binaries" (removeDuplicatedBinariesSpecWith F))

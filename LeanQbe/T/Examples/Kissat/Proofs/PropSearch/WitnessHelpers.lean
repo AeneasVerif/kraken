@@ -93,7 +93,7 @@ public theorem propTrailRsnsPres_trans {h0 h1 : FullHdr} {vs0 vs1 vs2 : ArrVals}
 
 /-! ## 2. General `CoreWitnessInv` Helpers & Backtrack Bridge -/
 
-public theorem coreWitnessInv_vals_zero_imp {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem coreWitnessInv_vals_zero_imp {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
     {l : Nat} (hl : l < 2 * h.cur_vars.toNat) (hz : vs.values[l]?.getD 0#8 = 0#8) :
     ∀ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat / 2 ≠ l / 2 := by
@@ -105,7 +105,7 @@ public theorem coreWitnessInv_vals_zero_imp {F0 : CNF Nat} {F_cur : List (List N
       (by change vs.values[litNeg l]?.getD 0#8 = 1#8; rw [← heq]; exact h1)
     rw [hz] at hff; cases hff
 
-public theorem coreWitnessInv_vals_zero_xor_iff {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem coreWitnessInv_vals_zero_xor_iff {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
     {l : Nat} (hl : l < 2 * h.cur_vars.toNat) :
     vs.values[l]?.getD 0#8 = 0#8 ↔ vs.values[l ^^^ 1]?.getD 0#8 = 0#8 := by
@@ -134,14 +134,7 @@ public theorem coreWitnessInv_trail_end_lt_of_unassigned {F0 : CNF Nat} {F_cur :
     (fun i hi => by have := hw.trail_lits_lt i hi; omega) (by omega)
     (coreWitnessInv_vals_zero_imp hw hl hun)
 
-public theorem coreWitnessInv_vals_true_lvl0_entails {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
-    {l : Nat} (hl : l < 2 * h.cur_vars.toNat) (htrue : vs.values[l]?.getD 0#8 = 1#8)
-    (hlvl : (vs.level[l / 2]?.getD 0#32).toNat = 0) :
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [l]) :=
-  hw.vals_level0_sound l hl htrue hlvl
-
-public theorem coreWitnessInv_vals_false_lvl0_entails {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem coreWitnessInv_vals_false_lvl0_entails {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
     {l : Nat} (hl : l < 2 * h.cur_vars.toNat) (hfalse : vs.values[l]?.getD 0#8 = 0xFF#8)
     (hlvl : (vs.level[l / 2]?.getD 0#32).toNat = 0) :
@@ -191,7 +184,7 @@ public theorem coreWitnessInv_hdr_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
       reason_lit_mem := fun i hi => hw.reason_lit_mem i (hte ▸ hi)
       srch_ok := hal ▸ hw.srch_ok }
 
-public theorem coreWitnessInv_watches_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem coreWitnessInv_watches_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
     {wvec' wstk' : List (BitVec 32)}
     (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)

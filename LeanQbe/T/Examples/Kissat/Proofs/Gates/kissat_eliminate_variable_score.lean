@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64s_add
 public import LeanQbe.T.Examples.Kissat.Src.Gates
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Gates.BasicM8
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -23,6 +24,7 @@ import LeanQbe.T.Logic.ControlComb
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Gates
 
@@ -35,6 +37,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Src.Gates
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 
 /-- Canonical FrameCalc WP proof for `kissat_eliminate_variable_score`. -/
 public theorem kissat_eliminate_variable_score_wp (Γ : Env)
@@ -53,11 +56,10 @@ public theorem kissat_eliminate_variable_score_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      have hv_lt : v.toNat < h.cur_vars.toNat := by grind
-      have hpl : (v <<< 1#32).toNat = 2 * v.toNat := by grind
-      have hnl : ((v <<< 1#32) ||| 1#32).toNat = 2 * v.toNat + 1 := by
-        have := bv32_pl_nl_eq v (by omega)
-        simpa only [show (v <<< 1#32) = (v <<< (1 : Nat)) from rfl] using this.2
+      have hv_lt : v.toNat < h.cur_vars.toNat := by bv_arith
+      have hplnl := bv32_pl_nl_eq v (by pruned_omega)
+      have hpl : (v <<< 1#32).toNat = 2 * v.toNat := hplnl.1
+      have hnl : ((v <<< 1#32) ||| 1#32).toNat = 2 * v.toNat + 1 := hplnl.2
       have hv_qs : v.toNat < qs.length := by omega
       have hv_qs64 : (v.setWidth 64).toNat < qs.length := by
         rw [bv32_setWidth64_toNat]; exact hv_qs
@@ -160,17 +162,24 @@ public theorem kissat_eliminate_variable_score_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              rename_i hant
               cases ws2 with
-              | none => exact absurd (by grind) hocc
+              | none => exact absurd ‹h.ant_sz = 1#64› hocc
               | some occ =>
                 dsimp only [BveOccOk, bveOccFrame] at hocc hm0
-                have hpl64 : ((v.setWidth 64) <<< (1 : Nat)).toNat = 2 * v.toNat := by grind
+                have hpl64 : ((v.setWidth 64) <<< (1 : Nat)).toNat = 2 * v.toNat := by
+                  rw [bv64_shl1_nat_toNat (by rw [bv32_zext64_toNat]; pruned_omega),
+                    bv32_zext64_toNat]
                 have hnl64 : (((v.setWidth 64) <<< (1 : Nat)) ||| 1#64).toNat =
-                    2 * v.toNat + 1 := by grind
-                have hpl_occ : ((v.setWidth 64) <<< (1 : Nat)).toNat < occ.length := by omega
+                    2 * v.toNat + 1 := by
+                  rw [BitVec.toNat_or, hpl64]
+                  change (2 * v.toNat) ||| 1 = 2 * v.toNat + 1
+                  have h32or : (v <<< 1#32 ||| 1#32).toNat = (2 * v.toNat) ||| 1 := by
+                    rw [BitVec.toNat_or, hpl]; rfl
+                  exact h32or.symm.trans hnl
+                have hpl_occ : ((v.setWidth 64) <<< (1 : Nat)).toNat < occ.length := by
+                  pruned_omega
                 have hnl_occ : (((v.setWidth 64) <<< (1 : Nat)) ||| 1#64).toNat < occ.length := by
-                  omega
+                  pruned_omega
                 sym =>
                   fsteps_nogrp
                   ftactic => exact rfl

@@ -33,7 +33,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Compact
 /-! ## 1. Clause Extraction & Root-Level Entailment Helpers -/
 
 /-- Extracts binary clauses `[lit, partner]` from slice `[p ..< p + rem)` of `wstk`. -/
-@[expose] public def binSliceClauses (wstk : List (BitVec 32)) (lit : Nat) :
+private def binSliceClauses (wstk : List (BitVec 32)) (lit : Nat) :
     Nat → Nat → List (List Nat)
   | _, 0 => []
   | p, rem + 1 =>
@@ -41,22 +41,22 @@ open LeanQbe.T.Examples.Kissat.Spec.Compact
     [lit, (w0 &&& 0x7FFFFFFF#32).toNat] :: binSliceClauses wstk lit (p + 1) rem
 
 /-- All binary watch clauses stored across `0 ..< 2 * h.cur_vars.toNat`. -/
-@[expose] public def binClausesCore (h : FullHdr) (vs : ArrVals) : List (List Nat) :=
+private def binClausesCore (h : FullHdr) (vs : ArrVals) : List (List Nat) :=
   (List.range (2 * h.cur_vars.toNat)).flatMap fun l =>
     binSliceClauses vs.watch_stk l (watchOff vs.watch_vec l) (watchSize vs.watch_vec l)
 
 /-- All non-garbage arena clauses stored in `vs.arena` up to `h.arena_len.toNat`. -/
-@[expose] public def arenaClausesCore (h : FullHdr) (vs : ArrVals) : List (List Nat) :=
+private def arenaClausesCore (h : FullHdr) (vs : ArrVals) : List (List Nat) :=
   (arenaClauseRefs vs.arena h.arena_len.toNat).map fun r => arenaClauseLits vs.arena r
 
 /-- Surviving level-`0` fixed unit clauses `[l]` for literals with `values[l] = 1#8` and
 `level[l / 2] = 0`. -/
-@[expose] public def fixedUnitClausesCore (h : FullHdr) (vs : ArrVals) : List (List Nat) :=
+private def fixedUnitClausesCore (h : FullHdr) (vs : ArrVals) : List (List Nat) :=
   (List.range (2 * h.cur_vars.toNat)).flatMap fun l =>
     if vs.values[l]?.getD 0#8 = 1#8 ∧ (vs.level[l / 2]?.getD 0#32).toNat = 0 then [[l]] else []
 
 /-- Binary reason clauses `[p, ot]` carried on the active decision trail. -/
-@[expose] public def reasonClausesCore (h : FullHdr) (vs : ArrVals) : List (List Nat) :=
+private def reasonClausesCore (h : FullHdr) (vs : ArrVals) : List (List Nat) :=
   (List.range h.trail_end.toNat).flatMap fun i =>
     let p := (vs.trail[i]?.getD 0#32).toNat
     let rsn := vs.reason[p / 2]?.getD 0xFFFFFFFF#32
@@ -66,12 +66,12 @@ open LeanQbe.T.Examples.Kissat.Spec.Compact
 
 /-- Complete compacted CNF clause list reconstructed from fixed units, `watch_stk`, `arena`, and
 active trail binary reasons. -/
-@[expose] public def stateClausesCore (h : FullHdr) (vs : ArrVals) : List (List Nat) :=
+public noncomputable def stateClausesCore (h : FullHdr) (vs : ArrVals) : List (List Nat) :=
   fixedUnitClausesCore h vs ++ binClausesCore h vs ++ arenaClausesCore h vs ++
     reasonClausesCore h vs
 
 /-- Shrinking `cur_vars` (`cv' ≤ cv`) preserves `WatchStackLayout`. -/
-public theorem watchStackLayout_shrink {cv cv' wlen : Nat} {wvec wstk : List (BitVec 32)}
+private theorem watchStackLayout_shrink {cv cv' wlen : Nat} {wvec wstk : List (BitVec 32)}
     (hle : cv' ≤ cv) (h : WatchStackLayout cv wlen wvec wstk) :
     WatchStackLayout cv' wlen wvec wstk :=
   ⟨fun l hl => h.bounds l (by omega),

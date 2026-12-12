@@ -27,6 +27,7 @@ arena-reactivation, and post-reactivation epilogue blocks of
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Forward
 
@@ -44,7 +45,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Separation, Uncarve & Postcondition Helpers -/
 
-public theorem sub_sep_swap_fl {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} :
+private theorem sub_sep_swap_fl {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3) m ↔ (P1 ⋆ (P0 ⋆ P2 ⋆ P3)) m := by
   have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3) = (P1 ⋆ (P0 ⋆ P2 ⋆ P3)) := by ac_rfl
   rw [heq]
@@ -59,7 +60,7 @@ public theorem sub_sep_lr5 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
   have heq : (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4)))) = (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) := by ac_rfl
   rw [heq]
 
-public theorem sub_sep_fl_first {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
+private theorem sub_sep_fl_first {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m ↔ (P1 ⋆ (P0 ⋆ P2 ⋆ P3 ⋆ P4)) m := by
   have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) = (P1 ⋆ (P0 ⋆ P2 ⋆ P3 ⋆ P4)) := by ac_rfl
   rw [heq]
@@ -69,12 +70,12 @@ public theorem sub_sep_rr3 {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
   have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5) = (P1 ⋆ P2 ⋆ P3 ⋆ (P0 ⋆ P4 ⋆ P5)) := by ac_rfl
   rw [heq]
 
-public theorem sub_sep_occ2 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
+private theorem sub_sep_occ2 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m ↔ (P1 ⋆ P2 ⋆ (P0 ⋆ P3 ⋆ P4)) m := by
   have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) = (P1 ⋆ P2 ⋆ (P0 ⋆ P3 ⋆ P4)) := by ac_rfl
   rw [heq]
 
-public theorem sub_sep_trl3 {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
+private theorem sub_sep_trl3 {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ (P4 ⋆ P5)) m := by
   have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5) = (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ (P4 ⋆ P5)) := by ac_rfl
   rw [heq]
@@ -128,7 +129,7 @@ public theorem sub_finish {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List
 
 /-! ## 2. Helper 1: `while (v < cv) { fl[v] = fl[v] & (~FL_SUBSUME); v++; }` -/
 
-@[expose] public def subClearFlagsAst (flPtr cv : BitVec 64)
+@[expose] public noncomputable def subClearFlagsAst (flPtr cv : BitVec 64)
     (cont : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]])
     (fun Js =>
@@ -209,7 +210,7 @@ public theorem sub_clear_flags_inv {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 3. Helper 2: Post-Reactivation Epilogue (Lines 716-722) -/
 
-@[expose] public def subEpilogueAst (hp saved_prop : BitVec 64) (react : Bool) :
+@[expose] public noncomputable def subEpilogueAst (hp saved_prop : BitVec 64) (react : Bool) :
     Expr Val Cont [i64] :=
   Expr.let_ ⟨OpCode.add i64, (Arg.var hp, Arg.imm 1024, PUnit.unit)⟩ fun p_9 =>
   Expr.load i64 (Arg.var p_9.fst) fun ld_3 =>
@@ -354,7 +355,7 @@ public theorem sub_epilogue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 4. Helper 3: Candidate Reactivation Loop `q < ncand` (Lines 658-674) -/
 
-@[expose] public def subReactRrAst (flPtr rrPtr arPtr cv ncand i_init : BitVec 64)
+@[expose] public noncomputable def subReactRrAst (flPtr rrPtr arPtr cv ncand i_init : BitVec 64)
     (react_init : Bool) (cont : Bool → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[.bool, i64]])
     (fun Js_3 =>
@@ -595,7 +596,8 @@ public theorem sub_react_rr_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 5. Helper 4: Literal-Flag Reactivation & Arena `PH_SUBSUME` Loop (Lines 675-712) -/
 
-@[expose] public def subReactLitFlagAst (flPtr cv : BitVec 64) (_lk lv : BitVec 32) (react : Bool)
+@[expose] public noncomputable def subReactLitFlagAst
+    (flPtr cv : BitVec 64) (_lk lv : BitVec 32) (react : Bool)
     (cont : Bool → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[.bool]])
     (fun _ => Blocks.cons (fun p => cont p.fst) Blocks.nil)
@@ -650,7 +652,8 @@ private theorem sub_react_lit_flag_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       · ftactic => exact hOut (react, fl) m ⟨rfl, hm⟩
       · ftactic => exact hOut (react, fl) m ⟨rfl, hm⟩
 
-@[expose] public def subReactArenaAst (hp flPtr arPtr cv : BitVec 64) (react_init : Bool)
+@[expose] public noncomputable def subReactArenaAst
+    (hp flPtr arPtr cv : BitVec 64) (react_init : Bool)
     (cont : Bool → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[.bool, i64]])
     (fun Js_4 =>
@@ -989,7 +992,7 @@ public theorem sub_react_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 6. Helper 5: `occ` Cache Init & Flushed-Unit Sync Loops -/
 
-@[expose] public def subInitOccAst (occPtr wvPtr nlits : BitVec 64)
+@[expose] public noncomputable def subInitOccAst (occPtr wvPtr nlits : BitVec 64)
     (cont : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]])
     (fun Js =>
@@ -1081,7 +1084,8 @@ public theorem sub_init_occ_inv {Γ : Env} {Q : Post [i64]} {X : XPost}
   intro occ' m' hlen' hm'
   exact hK occ' m' (sub_set_occ hs (hlen'.trans hocc_len) (sub_sep_occ2.mpr hm'))
 
-@[expose] public def subSyncPropOccAst (hp trlPtr occPtr wvPtr nlits p0_init : BitVec 64)
+@[expose] public noncomputable def subSyncPropOccAst
+    (hp trlPtr occPtr wvPtr nlits p0_init : BitVec 64)
     (cont : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]])
     (fun Js =>

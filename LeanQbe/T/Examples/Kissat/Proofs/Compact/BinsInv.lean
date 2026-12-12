@@ -34,12 +34,10 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-- 64-bit left shift by `2` equals multiplication by `4` below `2 ^ 64`. -/
 public theorem bv64_shl2_toNat {x : BitVec 64} (h : 4 * x.toNat < 2 ^ 64) :
-    (x <<< (2 : Nat)).toNat = 4 * x.toNat := by grind
-
-/-- 64-bit left shift by `2` with explicit `2#64` exponent. -/
-public theorem bv64_shl2_bv_toNat {x : BitVec 64} (h : 4 * x.toNat < 2 ^ 64) :
-    (x <<< 2#64).toNat = 4 * x.toNat :=
-  bv64_shl2_toNat h
+    (x <<< (2 : Nat)).toNat = 4 * x.toNat := by
+  have h' : x.toNat * 2 ^ 2 < 2 ^ 64 := by omega
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt h']
+  omega
 
 /-- Unmapping a packed new literal `2 * nv + p` recovers `2 * inv[nv] + p`. -/
 public theorem compactUnmapLit_pair {inv : List (BitVec 32)} {nv ov p : Nat}
@@ -69,7 +67,7 @@ public theorem compactPreBinSliceOk_relocate {ncv : Nat} {inv : List (BitVec 32)
         simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hwstk (idx + 1) (by omega))
 
 /-- Converts `CompactPreBinSliceOk` under `olit` to `CompactUnmapBinSliceOk` under `nlit`. -/
-public theorem compactPreBinSliceOk_toUnmap {ncv : Nat} {inv : List (BitVec 32)}
+private theorem compactPreBinSliceOk_toUnmap {ncv : Nat} {inv : List (BitVec 32)}
     {F_cur : List (List Nat)} {wstk : List (BitVec 32)} {nlit olit p rem : Nat}
     (hum : compactUnmapLit inv nlit = olit)
     (h : CompactPreBinSliceOk ncv inv F_cur wstk olit p rem) :

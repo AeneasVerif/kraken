@@ -88,8 +88,7 @@ public theorem compactFrameOk_emp : CompactFrameOk compactEmpFrame :=
   [.arena, .values, .level, .reason, .work_stk1, .watch_vec, .watch_stk, .last_learned, .wsort]
 
 public theorem compactArenaArrs_nodup : compactArenaArrs.Nodup := by decide
-public theorem compactArenaArrs_min_stk : .min_stk ∉ compactArenaArrs := by decide
-public theorem compactArenaArrs_subset_compactArrs : compactArenaArrs ⊆ compactArrs := by decide
+private theorem compactArenaArrs_subset_compactArrs : compactArenaArrs ⊆ compactArrs := by decide
 public theorem compactArenaArrs_push_sub : [.watch_vec, .watch_stk, .wsort] ⊆ compactArenaArrs := by
   decide
 
@@ -214,10 +213,8 @@ private theorem watchSortArrs_sub :
         Q (ok, ()) m'
 
 /-- Small-footprint canonical specification for `kissat_rewatch_arena` (`F = compactEmpFrame`). -/
-public abbrev compactRewatchSpec : Spec [i64, i64] [.bool] :=
+private abbrev compactRewatchSpec : Spec [i64, i64] [.bool] :=
   compactRewatchSpecWith compactEmpFrame
-
-public theorem compactRewatchSpec_xfree : Spec.XFree compactRewatchSpec := by xfree
 
 /-! ## 3. Uniform `compactArrs` Framed Call Specs for `kissat_compact` -/
 
@@ -506,18 +503,6 @@ public theorem compactFlushSpecWith_emp_of_spec {Γ : Env}
       hfu' h20 h1 hgu' hm'
     exact hQ r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hfred_eq hcl' hr
       hfu' h20 h1 hgu' (by simpa only [compactEmpFrame, sep_emp] using hm')
-
-public theorem compactArenaSpecWith_emp_of_spec {Γ : Env}
-    (hArena : Γ.Has "kissat_compact_arena" compactArenaSpec) :
-    Γ.Has "kissat_compact_arena" (compactArenaSpecWith compactEmpFrame) := by
-  rintro ⟨hp, old_cv, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, ncv, inv, ar, vals, lvl, rsns, ws1, wvec, wstk, ll, ws, R, hpre, hm, hQ⟩
-  refine hArena (hp, old_cv, ()) m Q X
-    ⟨h, F0, F_cur, ncv, inv, ar, vals, lvl, rsns, ws1, wvec, wstk, ll, ws, R, hpre,
-      by simpa only [compactEmpFrame, sep_emp, sep_assoc] using hm, ?_⟩
-  intro ast al' fred' ni' nr' wl' wu' nb' oom' ar' rsns' wvec' wstk' ll' ws' m' _ hpost hm'
-  exact hQ ast al' fred' ni' nr' wl' wu' nb' oom' ar' rsns' wvec' wstk' ll' ws' m' hpost
-    (by simpa only [compactEmpFrame, sep_emp, sep_assoc] using hm')
 
 private theorem compact_carve_open {hp : BitVec 64} {h : FullHdr} {sub : List ArrayFieldTag}
     {vs : ArrVals} {P R : Mem 64 → Prop} {m : Mem 64}
@@ -854,7 +839,7 @@ private theorem compactHeapCall_emp_of_spec {Γ : Env}
     simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, h', vs'] using hm'
   exact hQ hlen' hparr' ps' m' hhp' hps' hm''
 
-public theorem compactRewatch_emp_of_spec {Γ : Env}
+private theorem compactRewatch_emp_of_spec {Γ : Env}
     (hRew : Γ.Has "kissat_rewatch_arena" rewatchArenaSpec) :
     Γ.Has "kissat_rewatch_arena" compactRewatchSpec := by
   rintro ⟨hp, dst, ⟨⟩⟩ m Q X

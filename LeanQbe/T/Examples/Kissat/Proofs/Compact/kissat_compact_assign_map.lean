@@ -30,6 +30,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Src.Compact
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 
+private def AssignHdrBox (hp : BitVec 64) (h : FullHdr) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ R
+
 private structure AssignMapSt (h : FullHdr) (vals : List (BitVec 8))
     (lvl ws1₀ ws2₀ : List (BitVec 32)) where
   ncv : BitVec 64
@@ -80,9 +83,9 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
       refine wp_while_state
         (fun st : AssignMapSt h vals lvl ws1₀ ws2₀ => (st.ncv, st.has_fixed, st.v, ()))
         (fun st => h.cur_vars.toNat - st.v.toNat)
-        (fun st => Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
+        (fun st => array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
           array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 st.ws1 ⋆
-          array (t := i32) h.work_stk2 st.ws2 ⋆ R)
+          array (t := i32) h.work_stk2 st.ws2 ⋆ AssignHdrBox hp h R)
         ?_ ?_
       · intro Jloop hJloop
         sym =>
@@ -90,7 +93,8 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
           ftactic =>
             exact hJloop ⟨0#64, false, 0#64, ws1₀, ws2₀, Nat.zero_le _, Nat.zero_le _, rfl, rfl,
               (fun _ hu => by simp at hu), (fun _ hnv => by simp at hnv),
-              (fun _ _ hnv => by simp at hnv), (fun _ _ h1 => by simp at h1)⟩ m hm
+              (fun _ _ hnv => by simp at hnv), (fun _ _ h1 => by simp at h1)⟩ m
+              (by unfold AssignHdrBox; framecalc using hm)
       · rintro Jloop st mL hmL hstep
         rw [Blocks.get_here]; dsimp only
         sym =>
@@ -138,14 +142,14 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
                       ¬((lvl[ov1.toNat]?.getD 0#32 = 0#32 ∧ vals[2 * ov1.toNat]?.getD 0#8 ≠ 0#8) ∧
                         (lvl[ov2.toNat]?.getD 0#32 = 0#32 ∧
                           vals[2 * ov2.toNat]?.getD 0#8 ≠ 0#8))) ∧
-                  (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
+                  (array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
                     array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1' ⋆
-                    array (t := i32) h.work_stk2 ws2' ⋆ R) mN
+                    array (t := i32) h.work_stk2 ws2' ⋆ AssignHdrBox hp h R) mN
               have hdrop : ∀ ws1' (m1 : Mem 64),
                   ws1' = st.ws1.set st.v.toNat 0xFFFFFFFF#32 → ws1'.length = st.ws1.length →
-                  (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
+                  (array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
                     array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1' ⋆
-                    array (t := i32) h.work_stk2 st.ws2 ⋆ R) m1 →
+                    array (t := i32) h.work_stk2 st.ws2 ⋆ AssignHdrBox hp h R) m1 →
                   PostJ (st.ncv, st.has_fixed, ()) m1 := by
                 intro ws1' m1 hws1' hlen1_s hm1
                 dsimp only [PostJ]
@@ -169,9 +173,9 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
                     ¬(lvl[st.v.toNat]?.getD 0#32 = 0#32 ∧ vals[2 * st.v.toNat]?.getD 0#8 ≠ 0#8)) →
                   ((lvl[st.v.toNat]?.getD 0#32 = 0#32 ∧ vals[2 * st.v.toNat]?.getD 0#8 ≠ 0#8) →
                     st.has_fixed = false) →
-                  (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
+                  (array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
                     array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1' ⋆
-                    array (t := i32) h.work_stk2 ws2' ⋆ R) m2 →
+                    array (t := i32) h.work_stk2 ws2' ⋆ AssignHdrBox hp h R) m2 →
                   PostJ (st.ncv + 1#64, hf', ()) m2 := by
                 intro hf' ws1' ws2' m2 hws1' hlen1_s hws2' hlen2_s hfix_f hfix_t hm2
                 dsimp only [PostJ]
@@ -312,6 +316,6 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
               sym => fstep; ftactic =>
                 exact hQ st.ncv st.ws1 st.ws2 mL st.hlen1 st.hlen2
                   ⟨hv_eq ▸ st.hnv, hcv_lt, hv_eq ▸ st.hmap, hv_eq ▸ st.hinv⟩
-                  st.hfix_uniq hmL
+                  st.hfix_uniq (by unfold AssignHdrBox at hmL; framecalc using hmL)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

@@ -23,6 +23,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Forward
 
@@ -66,25 +68,25 @@ public abbrev ccBodyRest : List ArrayFieldTag :=
   checkClauseArrs.filter (· ∉ ccBodyArrs)
 
 /-- `7` arrays required by `kissat_forward_scan_literal`. -/
-@[expose] public def ccScanArrs : List ArrayFieldTag :=
+private def ccScanArrs : List ArrayFieldTag :=
   [.values, .lit_mark, .flags, .arena, .watch_vec, .watch_stk, .work_stk2]
 
 /-- Remainder of `checkClauseArrs` outside `ccScanArrs`. -/
-public abbrev ccScanRest : List ArrayFieldTag :=
+private abbrev ccScanRest : List ArrayFieldTag :=
   checkClauseArrs.filter (· ∉ ccScanArrs)
 
-public theorem ccBodyArrs_sub : ccBodyArrs ⊆ checkClauseArrs := by decide
-public theorem ccBodyArrs_nodup : ccBodyArrs.Nodup := by decide
-public theorem ccScanArrs_sub : ccScanArrs ⊆ checkClauseArrs := by decide
-public theorem ccScanArrs_nodup : ccScanArrs.Nodup := by decide
+private theorem ccBodyArrs_sub : ccBodyArrs ⊆ checkClauseArrs := by decide
+private theorem ccBodyArrs_nodup : ccBodyArrs.Nodup := by decide
+private theorem ccScanArrs_sub : ccScanArrs ⊆ checkClauseArrs := by decide
+private theorem ccScanArrs_nodup : ccScanArrs.Nodup := by decide
 public theorem denseUnitArrs_nodup_cc : denseUnitArrs.Nodup := by decide
 public theorem ccMarkRemArrs_sub :
     ([.arena, .values, .flags] : List ArrayFieldTag) ⊆ checkClauseArrs := by decide
 public theorem ccMarkRemArrs_nodup : ([.arena, .values, .flags] : List ArrayFieldTag).Nodup :=
   by decide
-public theorem ccMarkAddArrs_sub : ([.flags, .glue_used] : List ArrayFieldTag) ⊆ checkClauseArrs :=
+private theorem ccMarkAddArrs_sub : ([.flags, .glue_used] : List ArrayFieldTag) ⊆ checkClauseArrs :=
   by decide
-public theorem ccMarkAddArrs_nodup : ([.flags, .glue_used] : List ArrayFieldTag).Nodup :=
+private theorem ccMarkAddArrs_nodup : ([.flags, .glue_used] : List ArrayFieldTag).Nodup :=
   by decide
 
 /-- Carved `6`-array body spatial assertion. -/
@@ -124,7 +126,7 @@ public theorem cc_uncarve_body {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : Full
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   framecalc
 
-public theorem cc_bodyRest_congr {h0 : FullHdr} {vs vs' : ArrVals}
+private theorem cc_bodyRest_congr {h0 : FullHdr} {vs vs' : ArrVals}
     (h : ∀ a, a ∉ ccBodyArrs → vs' a = vs a) :
     ArrSet h0 ccBodyRest vs' = ArrSet h0 ccBodyRest vs :=
   ArrSet.congr_vals fun a ha => by
@@ -137,7 +139,7 @@ public theorem cc_uncarve_body_mod {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : 
       vs'.lit_mark vs R m) : CcMem F hp h vs' R m := by
   refine cc_uncarve_body hcfg ?_; unfold CcBodyMem at hm ⊢; rw [cc_bodyRest_congr hout]; exact hm
 
-public theorem cc_carve_scan {F : FwdExtraFrame} {hp : BitVec 64} {h : FullHdr}
+private theorem cc_carve_scan {F : FwdExtraFrame} {hp : BitVec 64} {h : FullHdr}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64} (hm : CcMem F hp h vs R m) :
     (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆ array (t := i8) h.lit_mark vs.lit_mark ⋆
       array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.arena vs.arena ⋆
@@ -152,7 +154,7 @@ public theorem cc_carve_scan {F : FwdExtraFrame} {hp : BitVec 64} {h : FullHdr}
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
   framecalc
 
-public theorem cc_uncarve_scan {F : FwdExtraFrame} {hp : BitVec 64} {h h' : FullHdr}
+private theorem cc_uncarve_scan {F : FwdExtraFrame} {hp : BitVec 64} {h h' : FullHdr}
     {vs : ArrVals} {fl' ar' wvec' wstk' occ' : List (BitVec 32)} {R : Mem 64 → Prop} {m' : Mem 64}
     (hcfg : h.CfgEq h')
     (hm' : (Eq (h'.At hp) ⋆ array (t := i8) h.values vs.values ⋆
@@ -183,8 +185,8 @@ public theorem cc_uncarve_scan {F : FwdExtraFrame} {hp : BitVec 64} {h h' : Full
 
 @[expose] public def ccWvOccArrs : List ArrayFieldTag := [.watch_vec, .work_stk2]
 
-public theorem ccWvOccArrs_sub : ccWvOccArrs ⊆ checkClauseArrs := by decide
-public theorem ccWvOccArrs_nodup : ccWvOccArrs.Nodup := by decide
+private theorem ccWvOccArrs_sub : ccWvOccArrs ⊆ checkClauseArrs := by decide
+private theorem ccWvOccArrs_nodup : ccWvOccArrs.Nodup := by decide
 
 public theorem cc_carve_wv_occ {F : FwdExtraFrame} {hp : BitVec 64} {h : FullHdr}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64} (hm : CcMem F hp h vs R m) :
@@ -328,16 +330,7 @@ public theorem cc_lit_at {F_cur : List (List Nat)} {cv al cref i sz : Nat}
     hget ▸ List.getElem_mem hlen
   exact ⟨hbd, hli, hget, hmem, ha.lits_lt cref href hng _ hmem⟩
 
-public theorem cc_drop_false_entails {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} {cl : List Nat} {drop : Nat}
-    (hw : CoreWitnessInv F0 F_cur h vs) (hl0 : h.cur_level = 0#64)
-    (hcl : (cnfOfClauses F_cur).EntailsClause (cnfClause cl))
-    (hlt : drop < 2 * h.cur_vars.toNat) (hff : vs.values[drop]?.getD 0#8 = 0xFF#8) :
-    (cnfOfClauses F_cur).EntailsClause (cnfClause (cl.filter (· != drop))) := by
-  have hvs := level0ValsSound_of_core hw hl0
-  exact fwd_filter_drop_entails hcl (hvs.false_sound drop hlt hff)
-
-public theorem cc_denseWatches_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem cc_denseWatches_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs) (hdm : h.dense_mode ≠ 0#64) :
     DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
       vs.arena vs.watch_vec vs.watch_stk := by
@@ -346,7 +339,7 @@ public theorem cc_denseWatches_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
   simp only [hdm, ↓reduceIte] at hm
   exact hm
 
-public theorem cc_modeWatches_of_dense {F_cur : List (List Nat)} {cv al wl : Nat}
+private theorem cc_modeWatches_of_dense {F_cur : List (List Nat)} {cv al wl : Nat}
     {dm : BitVec 64} {ar wvec wstk : List (BitVec 32)} (hdm : dm ≠ 0#64)
     (hd : DenseWatchesInv F_cur cv al wl ar wvec wstk) :
     ModeWatchesInv F_cur cv al wl dm ar wvec wstk := by
@@ -786,25 +779,6 @@ public theorem cc_nsz2_garb_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 /-! ## 4. Filter, Copy, and In-Place Shrink Helpers -/
 
-public theorem cc_filter_take_set {tmp : List (BitVec 32)} {cl : List Nat} {nsz i : Nat}
-    {li : BitVec 32} {drop : Nat} (hnsz_lt : nsz < tmp.length) (hi_lt : i < cl.length)
-    (hget : cl[i]'hi_lt = li.toNat) (hne : li.toNat ≠ drop)
-    (hfilt : (tmp.take nsz).map BitVec.toNat = (cl.take i).filter (· != drop)) :
-    ((tmp.set nsz li).take (nsz + 1)).map BitVec.toNat = (cl.take (i + 1)).filter (· != drop) := by
-  have hlen_set : nsz + 1 ≤ (tmp.set nsz li).length := by simp; omega
-  rw [List.take_succ_eq_append_getElem hlen_set, List.map_append, List.map_singleton,
-    List.take_set_of_le (Nat.le_refl _), List.getElem_set_self (by simp; omega), hfilt,
-    List.take_succ_eq_append_getElem hi_lt, hget, List.filter_append]
-  have hbn : (li.toNat != drop) = true := bne_iff_ne.mpr hne
-  simp [hbn]
-
-public theorem cc_filter_take_skip {cl : List Nat} {i : Nat} {li : BitVec 32} {drop : Nat}
-    (hi_lt : i < cl.length) (hget : cl[i]'hi_lt = li.toNat) (heq : li.toNat = drop) :
-    (cl.take (i + 1)).filter (· != drop) = (cl.take i).filter (· != drop) := by
-  rw [List.take_succ_eq_append_getElem hi_lt, hget, List.filter_append]
-  have hbn : (li.toNat != drop) = false := bne_eq_false_iff_eq.mpr heq
-  simp [hbn]
-
 public theorem cc_copy_iter {ar0 ar_c tmp : List (BitVec 32)} {cref ic : Nat}
     (harc : ar_c.length = ar0.length) (hic_ar : cref + ic + 3 < ar_c.length)
     (hic_tmp : ic < tmp.length)
@@ -825,7 +799,7 @@ public theorem cc_copy_iter {ar0 ar_c tmp : List (BitVec 32)} {cref ic : Nat}
       have heq : cref + 3 + idx = cref + idx + 3 := by omega
       rw [heq, List.getElem?_set_self hic_ar, List.getElem?_eq_getElem hic_tmp]⟩
 
-public theorem cc_pad_orig {F_cur : List (List Nat)} {cv al cref sz nsz : Nat}
+private theorem cc_pad_orig {F_cur : List (List Nat)} {cv al cref sz nsz : Nat}
     {ar : List (BitVec 32)} (hal : al ≤ ar.length) (hcv : cv < 2 * dimacsBound)
     (ha : ArenaClausesInv F_cur cv al ar) (href : cref ∈ arenaClauseRefs ar al)
     (hng : arenaClauseGarb ar cref = false) (hsz : arenaClauseSize ar cref = sz) :
@@ -1003,31 +977,7 @@ public theorem cc_nsz3_sub_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   arenaClauseLits vs.arena cref = arenaClauseLits vs_st.arena cref ∧
   vs.glue_used[23]? = vs_st.glue_used[23]?
 
-public theorem cc_scan_loop_init {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h_st : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs_st : ArrVals}
-      {cref : Nat}
-    {lm' : List (BitVec 8)} {ant' : BitVec 64}
-    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h_st vs_st)
-    (hng : arenaClauseGarb vs_st.arena cref = false)
-    (hlm_len : lm'.length = 2 * h_st.max_vars.toNat) :
-    CcScanLoopOk F0 F_cur h0 refs0 vs_st cref lm'
-      (h_st.set_ant_sz ant') { vs_st with lit_mark := lm' } := by
-  obtain ⟨hfr, hb, hlen, hw, _, hnd, hrefs, _⟩ := hok
-  let h' := h_st.set_ant_sz ant'
-  let vs' := { vs_st with lit_mark := lm' }
-  have hfr' : ForwardDenseFrame h0 h' := hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
-    rfl, rfl, rfl, rfl, hfr.cur_level_zero⟩
-  have hlen' : ArrLensOk h' checkClauseArrs vs' := fun a ha => by
-    rw [expectedArrLen_congr_hdr (h := h_st) (h' := h') rfl]
-    cases a with
-    | lit_mark => exact hlm_len
-    | _ => exact hlen _ ha
-  have hw' := coreWitnessInv_congr (h' := h') (vs' := vs') hw rfl rfl rfl rfl rfl rfl
-    hw.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  exact ⟨hfr', denseHdrBounds_set_ant_sz hb ant', hlen', hw', hnd, hrefs, rfl, rfl, rfl, hng,
-    rfl, rfl, rfl⟩
-
-public theorem cc_scan_loop_step {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem cc_scan_loop_step {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {refs0 : List Nat} {vs_st vs : ArrVals} {cref : Nat}
     {lm_cur : List (BitVec 8)} (ag' wu' ant' ni' nr' : BitVec 64)
     {fl' ar' wvec' wstk' occ' : List (BitVec 32)}
@@ -1091,29 +1041,29 @@ public theorem cc_scan_loop_finish {F0 : CNF Nat} {F_cur : List (List Nat)}
     hw.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
   exact ⟨hfr, hb, hlen', hw', hlm_clr, hnd, hrefs, hgu23⟩
 
-/-! ## 6. Shared AST Shorthands & Literal-Mark Clear Helper (`cc_lm_clear_wp`) -/
+/-! ## 6. Shared AST Shorthands -/
 
-public abbrev ccQL {ts rs : List Ty} (op : OpCode ts rs) (args : Tup (Arg Val) ts)
+public noncomputable abbrev ccQL {ts rs : List Ty} (op : OpCode ts rs) (args : Tup (Arg Val) ts)
     (k : Tup Val rs → Expr Val Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
   Expr.let_ { sig := ts, code := op, args := args } k
 
-public abbrev ccQA64 (a b : Arg Val i64) := ccQL (OpCode.add i64) (a, b, ())
-public abbrev ccQS64 (a b : Arg Val i64) := ccQL (OpCode.sub i64) (a, b, ())
-public abbrev ccQM64 (a b : Arg Val i64) := ccQL (OpCode.mul i64) (a, b, ())
-public abbrev ccQShl (a b : Arg Val i64) := ccQL (OpCode.shl i64) (a, b, ())
-public abbrev ccQA32 (a b : Arg Val i32) := ccQL (OpCode.add i32) (a, b, ())
-public abbrev ccQO32 (a b : Arg Val i32) := ccQL (OpCode.or i32) (a, b, ())
-public abbrev ccQN32 (a b : Arg Val i32) := ccQL (OpCode.and i32) (a, b, ())
-public abbrev ccQX32 (a b : Arg Val i32) := ccQL (OpCode.xor i32) (a, b, ())
-public abbrev ccQZ32 (a : Arg Val i32) := ccQL (OpCode.zext 32 64) (a, ())
-public abbrev ccQSx (a : Arg Val i32) := ccQL (OpCode.sext 32 64) (a, ())
-public abbrev ccQTr (a : Arg Val i32) := ccQL (OpCode.trunc 32 8) (a, ())
-public abbrev ccQC32 (c : CmpOp) (a b : Arg Val i32) :=
+public noncomputable abbrev ccQA64 (a b : Arg Val i64) := ccQL (OpCode.add i64) (a, b, ())
+public noncomputable abbrev ccQS64 (a b : Arg Val i64) := ccQL (OpCode.sub i64) (a, b, ())
+public noncomputable abbrev ccQM64 (a b : Arg Val i64) := ccQL (OpCode.mul i64) (a, b, ())
+public noncomputable abbrev ccQShl (a b : Arg Val i64) := ccQL (OpCode.shl i64) (a, b, ())
+public noncomputable abbrev ccQA32 (a b : Arg Val i32) := ccQL (OpCode.add i32) (a, b, ())
+public noncomputable abbrev ccQO32 (a b : Arg Val i32) := ccQL (OpCode.or i32) (a, b, ())
+public noncomputable abbrev ccQN32 (a b : Arg Val i32) := ccQL (OpCode.and i32) (a, b, ())
+public noncomputable abbrev ccQX32 (a b : Arg Val i32) := ccQL (OpCode.xor i32) (a, b, ())
+public noncomputable abbrev ccQZ32 (a : Arg Val i32) := ccQL (OpCode.zext 32 64) (a, ())
+public noncomputable abbrev ccQSx (a : Arg Val i32) := ccQL (OpCode.sext 32 64) (a, ())
+public noncomputable abbrev ccQTr (a : Arg Val i32) := ccQL (OpCode.trunc 32 8) (a, ())
+public noncomputable abbrev ccQC32 (c : CmpOp) (a b : Arg Val i32) :=
   ccQL (OpCode.cmp c i32 Ty.bool rfl) (a, b, ())
-public abbrev ccQC64 (c : CmpOp) (a b : Arg Val i64) :=
+public noncomputable abbrev ccQC64 (c : CmpOp) (a b : Arg Val i64) :=
   ccQL (OpCode.cmp c i64 Ty.bool rfl) (a, b, ())
 
-public abbrev ccLmClearAst (arPtr lmPtr : BitVec 64) (cref sz : Val i32)
+public noncomputable abbrev ccLmClearAst (arPtr lmPtr : BitVec 64) (cref sz : Val i32)
     (cont : Expr Val Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
   Expr.group (sig := [[i32]]) (fun Ju => Blocks.cons (fun p =>
     ccQC32 .ult (Arg.var p.1) (Arg.var sz) fun p1 => Expr.jnz (Arg.var p1.1)
@@ -1127,69 +1077,9 @@ public abbrev ccLmClearAst (arPtr lmPtr : BitVec 64) (cref sz : Val i32)
       cont) Blocks.nil)
     fun Ju => Expr.jump Ju.1 (Arg.imm 0, ())
 
-public theorem cc_lm_clear_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
-    {F : FwdExtraFrame} {_F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp : BitVec 64} {h0 h : FullHdr} {_refs0 : List Nat} {vs : ArrVals}
-    {R : Mem 64 → Prop} {cref sz : BitVec 32} {m : Mem 64} {cont : Expr Val Cont [Ty.bool]}
-    (hfr : h0.CfgEq h) (hb : DenseHdrBounds h) (hlen : ArrLensOk h checkClauseArrs vs)
-    (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
-    (href : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
-    (hng : arenaClauseGarb vs.arena cref.toNat = false)
-    (hsz : arenaClauseSize vs.arena cref.toNat = sz.toNat)
-    (hlm_sub : ∀ x < 2 * h.max_vars.toNat,
-      vs.lit_mark[x]?.getD 0#8 ≠ 0#8 → x ∈ arenaClauseLits vs.arena cref.toNat)
-    (hm : CcMem F hp h vs R m)
-    (hK : ∀ lm' m', lm'.length = 2 * h.max_vars.toNat →
-      LitMarksClear h.max_vars.toNat lm' →
-      CcMem F hp h { vs with lit_mark := lm' } R m' → wp Γ Q X cont m') :
-    wp Γ Q X (ccLmClearAst h0.arena h0.lit_mark cref sz cont) m := by
-  have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
-  have hal : h.arena_len.toNat ≤ vs.arena.length := by have := hb.arena_len_le; omega
-  have hwf := ha.refs_wf cref.toNat href
-  have hcl_len : (arenaClauseLits vs.arena cref.toNat).length = sz.toNat := by
-    rw [arenaClauseLits_length (by omega), hsz]
-  have hlm_len : vs.lit_mark.length = 2 * h.max_vars.toNat := hlen .lit_mark (by decide)
-  have hm_c := cc_carve_body hfr hm
-  unfold ccLmClearAst
-  refine wp_while_state1 (α := BitVec 32 × List (BitVec 8)) (fun s => s.1)
-    (fun s => sz.toNat - s.1.toNat)
-    (fun (iu, lmu) mu => lmu.length = 2 * h.max_vars.toNat ∧ iu.toNat ≤ sz.toNat ∧
-      (∀ x < 2 * h.max_vars.toNat, lmu[x]?.getD 0#8 ≠ 0#8 →
-        x ∈ (arenaClauseLits vs.arena cref.toNat).drop iu.toNat) ∧
-      CcBodyMem F hp h0 h vs.arena vs.flags vs.watch_vec vs.tmp_lits vs.values lmu vs R mu)
-    ?_ ?_
-  · intro _ hLu
-    sym => fsteps_nogrp; ftactic =>
-      exact hLu (0#32, vs.lit_mark) m ⟨hlm_len, Nat.zero_le _, fun x hx hnz => by
-        rw [show (0#32).toNat = 0 from rfl, List.drop_zero]; exact hlm_sub x hx hnz, hm_c⟩
-  · rintro _ ⟨iu, lmu⟩ mu ⟨hlmu, hiu_le, hrem_lm, hmu⟩ hLu
-    rw [Blocks.get_here]; dsimp only
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hiu_lt : iu.toNat < sz.toNat := by assumption
-          obtain ⟨_, hcri, hli_get, _, hli_lt⟩ := cc_lit_at hal ha href hng hsz hiu_lt
-          have hli_lm : (vs.arena[cref.toNat + iu.toNat + 3]'hcri).toNat < lmu.length := by
-            have := hb.cur_vars_le; omega
-          have hiu1 := cc_add1_bv32 (i := iu) (by omega)
-          have hlm_next := litMark_clear_step hlmu (by omega) hli_get hrem_lm
-          sym => fsteps_nogrp; ftactic =>
-            exact hLu (iu + 1#32, lmu.set (vs.arena[cref.toNat + iu.toNat + 3]'hcri).toNat 0#8) _
-              (by dsimp only; omega)
-              ⟨by simp [hlmu], by omega, by rw [hiu1]; exact hlm_next, by framecalc⟩
-      · ftactic =>
-          have hiu_eq : iu.toNat = sz.toNat := by omega
-          have hlm_clr : LitMarksClear h.max_vars.toNat lmu :=
-            fun x hx => Classical.byContradiction fun hnz => by
-              have hmem := hrem_lm x hx hnz
-              rw [hiu_eq, ← hcl_len, List.drop_length] at hmem
-              cases hmem
-          exact hK lmu mu hlmu hlm_clr (cc_uncarve_body_mod hfr
-            (fun a ha' => by cases a <;> first | rfl | exact absurd (by decide) ha') hmu)
-
 /-! ## 7. Scan-Literal Loop Sub-Proof (`cc_scan_loop_wp`) -/
 
-public abbrev ccScanLoopAst (hp arPtr flPtr valsPtr : BitVec 64)
+@[expose] public noncomputable def ccScanLoopAst (hp arPtr flPtr valsPtr : BitVec 64)
     (cref sz : Val i32) (Js : Cont [i32, .bool, i32]) : Expr Val Cont [Ty.bool] :=
   Expr.group (sig := [[i32, i32]]) (fun Js1 => Blocks.cons (fun p24 =>
     ccQC32 .ult (Arg.var p24.1) (Arg.var sz) fun p25 =>

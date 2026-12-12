@@ -29,7 +29,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Internal
 open LeanQbe.T.Examples.Kissat.Src.Internal
 
-@[expose] public def ClassifyGetCall (Γ : Env)
+private def ClassifyGetCall (Γ : Env)
     (Pre : BitVec 64 → FullHdr → List (BitVec 64) → (Mem 64 → Prop) → Prop)
     (Mid : BitVec 64 → FullHdr → FullHdr → BitVec 64 →
       List (BitVec 64) → List (BitVec 64) → (Mem 64 → Prop) → (Mem 64 → Prop) → Prop) : Prop :=
@@ -39,7 +39,7 @@ open LeanQbe.T.Examples.Kissat.Src.Internal
       (Eq (hd1.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆ R1) m1 → Q' (w0, ()) m1) →
     Γ "kissat_get_watermark4" [i64] [i64] (hp, ()) m Q' X
 
-@[expose] public def ClassifySetCall (Γ : Env)
+private def ClassifySetCall (Γ : Env)
     (Mid : BitVec 64 → FullHdr → FullHdr → BitVec 64 →
       List (BitVec 64) → List (BitVec 64) → (Mem 64 → Prop) → (Mem 64 → Prop) → Prop)
     (Done : BitVec 64 → FullHdr → FullHdr →
@@ -55,7 +55,7 @@ open LeanQbe.T.Examples.Kissat.Src.Internal
     Γ "kissat_set_watermark4" [i64, i64] [] (hp, val, ()) m1 Q' X
 
 /-- Generic WP soundness proof for `kissat_classify` parameterized over `get/set_watermark4`. -/
-public theorem kissat_classify_wp_gen (Γ : Env)
+private theorem kissat_classify_wp_gen (Γ : Env)
     {Pre : BitVec 64 → FullHdr → List (BitVec 64) → (Mem 64 → Prop) → Prop}
     {Mid : BitVec 64 → FullHdr → FullHdr → BitVec 64 →
       List (BitVec 64) → List (BitVec 64) → (Mem 64 → Prop) → (Mem 64 → Prop) → Prop}

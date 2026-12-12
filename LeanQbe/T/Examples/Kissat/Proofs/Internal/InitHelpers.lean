@@ -61,26 +61,29 @@ private theorem sep_pair_merge {A P As Ps : Mem 64 → Prop} {m : Mem 64}
 private theorem sep_pair_split {A P As Ps : Mem 64 → Prop} {m : Mem 64}
     (h : ((A ⋆ As) ⋆ (P ⋆ Ps)) m) : ((A ⋆ P) ⋆ (As ⋆ Ps)) m := by sep_ac h
 
-private abbrev rc8 (a : BitVec 64) (n : Nat) (v : BitVec 8) (hf : n ≤ 2 ^ 64) : RegCast :=
+private noncomputable abbrev rc8 (a : BitVec 64) (n : Nat) (v : BitVec 8) (hf : n ≤ 2 ^ 64) :
+    RegCast :=
   ⟨(array (t := i8) a (List.replicate n v), region a n), fun _ h => by
     simpa only [Nat.one_mul] using
       SlabChain.array_to_region (t := i8) (n := 1) rfl List.length_replicate (by omega) h⟩
 
-private abbrev rc32 (a : BitVec 64) (xs : List (BitVec 32)) (k n : Nat) (hl : xs.length = k)
-    (hn : n = 4 * k) (hf : n ≤ 2 ^ 64) : RegCast :=
+private noncomputable abbrev rc32 (a : BitVec 64) (xs : List (BitVec 32)) (k n : Nat)
+    (hl : xs.length = k) (hn : n = 4 * k) (hf : n ≤ 2 ^ 64) : RegCast :=
   ⟨(array (t := i32) a xs, region a n), fun _ h => by
     subst hn; exact SlabChain.array_to_region (t := i32) (by decide) hl hf h⟩
 
-private abbrev rc32r (a : BitVec 64) (k n : Nat) (v : BitVec 32) (hn : n = 4 * k)
+private noncomputable abbrev rc32r (a : BitVec 64) (k n : Nat) (v : BitVec 32) (hn : n = 4 * k)
     (hf : n ≤ 2 ^ 64) : RegCast := rc32 a (List.replicate k v) k n List.length_replicate hn hf
 
-private abbrev rc32z (a : BitVec 64) (k : Nat) (v : BitVec 32) (hf : 4 * k ≤ 2 ^ 64) : RegCast :=
+private noncomputable abbrev rc32z (a : BitVec 64) (k : Nat) (v : BitVec 32)
+    (hf : 4 * k ≤ 2 ^ 64) : RegCast :=
   rc32r a k (4 * k) v rfl hf
 
-private abbrev rc32l (a : BitVec 64) (xs : List (BitVec 32)) {k : Nat} (hl : xs.length = k)
-    (hf : 4 * k ≤ 2 ^ 64) : RegCast := rc32 a xs k (4 * k) hl rfl hf
+private noncomputable abbrev rc32l (a : BitVec 64) (xs : List (BitVec 32)) {k : Nat}
+    (hl : xs.length = k) (hf : 4 * k ≤ 2 ^ 64) : RegCast := rc32 a xs k (4 * k) hl rfl hf
 
-private abbrev rc64r (a : BitVec 64) (k : Nat) (v : BitVec 64) (hf : 8 * k ≤ 2 ^ 64) : RegCast :=
+private noncomputable abbrev rc64r (a : BitVec 64) (k : Nat) (v : BitVec 64)
+    (hf : 8 * k ≤ 2 ^ 64) : RegCast :=
   ⟨(array64 a (List.replicate k v), region a (8 * k)), fun _ h => by
     rw [array64_eq_array] at h
     exact SlabChain.array_to_region (t := i64) (by decide) List.length_replicate hf h⟩
@@ -331,7 +334,7 @@ private theorem initGeom_blockPtrs {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
 
 /-! ## 4. Peeling `region (hp + 1152#64) (avail - 1152)` into Pre-Arrays + Pad -/
 
-private abbrev bytesSlots (hd : FullHdr) : List (BitVec 64 × Nat × Nat) :=
+private noncomputable abbrev bytesSlots (hd : FullHdr) : List (BitVec 64 × Nat × Nat) :=
   let mx := hd.max_vars.toNat; let vb := valsBytes mx; let mb := markBytes mx
   [ (hd.values, 2 * mx, vb), (hd.walk_vals, 2 * mx, vb), (hd.lit_mark, 2 * mx, vb),
     (hd.mark, mx, mb), (hd.phases, mx, mb), (hd.phases_target, mx, mb),
@@ -530,7 +533,7 @@ private theorem sep_u32_5_repack {A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 : Mem 64 → Pro
     (h : ((A1 ⋆ B1) ⋆ (A2 ⋆ B2) ⋆ (A3 ⋆ B3) ⋆ (A4 ⋆ B4) ⋆ (A5 ⋆ B5)) m) :
     ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5) ⋆ (B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5)) m := sep_ac h
 
-public theorem initRegs_u32_block {a1 a2 a3 a4 a5 : BitVec 64} {k1 k2 k3 k4 k5 ub : Nat}
+private theorem initRegs_u32_block {a1 a2 a3 a4 a5 : BitVec 64} {k1 k2 k3 k4 k5 ub : Nat}
     (ha2 : a2 = a1 + BitVec.ofNat 64 ub) (ha3 : a3 = a2 + BitVec.ofNat 64 ub)
     (ha4 : a4 = a3 + BitVec.ofNat 64 ub) (ha5 : a5 = a4 + BitVec.ofNat 64 ub)
     (hk1 : 4 * k1 ≤ ub) (hk2 : 4 * k2 ≤ ub) (hk3 : 4 * k3 ≤ ub)
@@ -546,7 +549,7 @@ public theorem initRegs_u32_block {a1 a2 a3 a4 a5 : BitVec 64} {k1 k2 k3 k4 k5 u
   exact collapsePadList (4 * ·) a1 (5 * ub) ps ⟨rfl, ha2, ha3, ha4, ha5, trivial⟩
     (by dsimp only [ps, sumBy]; omega) hub ⟨hk1, hk2, hk3, hk4, hk5, trivial⟩ (sep_u32_5_repack hm)
 
-public theorem initRegs_bytes_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
+private theorem initRegs_bytes_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
     (hg : InitGeom hd hp avail) {m : Mem 64}
     (hm : (region hd.values (2 * hd.max_vars.toNat) ⋆
         region hd.walk_vals (2 * hd.max_vars.toNat) ⋆
@@ -563,7 +566,7 @@ public theorem initRegs_bytes_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat
     trivial⟩ (slot_sums_nat hd.max_vars.toNat 0 0 0 0 0 0 0).1
     hbb ⟨hv, hv, hv, hmk, hmk, hmk, hmk, hmk, trivial⟩ hm
 
-private abbrev tailRegList (hd : FullHdr) (avail : Nat) : List (BitVec 64 × Nat) :=
+private noncomputable abbrev tailRegList (hd : FullHdr) (avail : Nat) : List (BitVec 64 × Nat) :=
   let mx := hd.max_vars.toNat; let md := fullMinDepthOf mx
   let slack := avail - (fullFixedBytes mx + 4 * hd.arena_cap.toNat + 4 * hd.wcap.toNat +
     12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat + 4 * hd.extend_cap.toNat +
@@ -577,7 +580,7 @@ private abbrev tailRegList (hd : FullHdr) (avail : Nat) : List (BitVec 64 × Nat
    (hd.scratch_buf, 4 * hd.scratch_cap.toNat),
    (hd.scratch_buf + BitVec.ofNat 64 (4 * hd.scratch_cap.toNat), slack)]
 
-public theorem initRegs_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
+private theorem initRegs_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
     (hg : InitGeom hd hp avail) {m : Mem 64}
     (hr_regs : (region hd.watch_vec (16 * hd.max_vars.toNat) ⋆
         region hd.repr (8 * hd.max_vars.toNat) ⋆

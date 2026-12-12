@@ -21,6 +21,8 @@ Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public secti
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Forward
 
@@ -45,15 +47,11 @@ public theorem slHdr_self (h : FullHdr) :
     slHdr h h.arena_garbage h.wusable h.ant_sz = h := by
   cases h; rfl
 
-public theorem slHdr_frame (h : FullHdr) (ag wu asz : BitVec 64) :
+private theorem slHdr_frame (h : FullHdr) (ag wu asz : BitVec 64) :
     DenseHdrFrame h (slHdr h ag wu asz) :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-public theorem slHdr_set_ag (h : FullHdr) (ag0 wu0 asz0 ag1 : BitVec 64) :
-    (slHdr h ag0 wu0 asz0).set_arena_garbage ag1 = slHdr h ag1 wu0 asz0 := by
-  cases h; rfl
-
-public theorem slHdr_set_wu (h : FullHdr) (ag0 wu0 asz0 wu1 : BitVec 64) :
+private theorem slHdr_set_wu (h : FullHdr) (ag0 wu0 asz0 wu1 : BitVec 64) :
     (slHdr h ag0 wu0 asz0).set_wusable wu1 = slHdr h ag0 wu1 asz0 := by
   cases h; rfl
 
@@ -160,29 +158,6 @@ public abbrev ScanResOk (F_cur : List (List Nat)) (lm : List (BitVec 8))
       let dl := (ar[cr.toNat + 3 + t]?.getD 0#32).toNat
       dl ∈ arenaClauseLits ar0 cref.toNat ∨ vals[dl]?.getD 0#8 = 0xFF#8 ∨
       dl = cand_j.toNat ^^^ 1)
-
-/-- Postcondition of the inner `j < dsz` literal-scan loop. -/
-@[expose] public def OccJPost (F : FwdExtraFrame) (hp : BitVec 64) (h : FullHdr)
-    (F_cur : List (List Nat)) (vals lm : List (BitVec 8))
-    (ar0 wvec0 wstk0 occ ar : List (BitVec 32)) (cref scan_lit cr dsz : BitVec 32)
-    (off_s end_s p q : Nat) (R : Mem 64 → Prop) (mp : Mem 64)
-    (miss_b cand_b : BitVec 32) (sat_cr_b : Bool) (j_b : BitVec 32) (ms : Mem 64) : Prop :=
-  (sat_cr_b = true → ∃ ag' fl' ar' wstk',
-    ScanLoopInv h F_cur vals lm ar0 wvec0 wstk0 occ cref scan_lit off_s end_s (p + 2) q
-      ag' fl' ar' wstk' ∧
-    (Eq ((slHdr h ag' h.wusable h.ant_sz).At hp) ⋆ array (t := i8) h.values vals ⋆
-      array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.flags fl' ⋆
-      array (t := i32) h.arena ar' ⋆ array (t := i32) h.watch_vec wvec0 ⋆
-      array (t := i32) h.watch_stk wstk' ⋆ F hp (slHdr h ag' h.wusable h.ant_sz) ⋆ R) ms) ∧
-  (sat_cr_b = false → ms = mp ∧
-    (miss_b = 0#32 → j_b = dsz ∧ (cand_b ≠ 0xFFFFFFFF#32 →
-      cand_b.toNat ∈ arenaClauseLits ar0 cref.toNat ∧
-      lm[cand_b.toNat]?.getD 0#8 ≠ 0#8 ∧
-      cand_b.toNat ^^^ 1 ∈ arenaClauseLits ar cr.toNat ∧
-      ∀ t < dsz.toNat,
-        let dl := (ar[cr.toNat + 3 + t]?.getD 0#32).toNat
-        dl ∈ arenaClauseLits ar0 cref.toNat ∨ vals[dl]?.getD 0#8 = 0xFF#8 ∨
-        dl = cand_b.toNat ^^^ 1)))
 
 /-! ## 2. Pure Step & Preservation Lemmas -/
 
@@ -371,18 +346,7 @@ public theorem sl_mark_garb {h : FullHdr} {F_cur : List (List Nat)}
     denseWatchSliceOk_congr_refs hmg.1 hpref,
     denseWatchSliceOk_congr_refs hmg.1 hsuf⟩
 
-public theorem sl_with_flags {h : FullHdr} {F_cur : List (List Nat)}
-    {vals lm : List (BitVec 8)} {ar0 wvec0 wstk0 occ fl fl' ar wstk : List (BitVec 32)}
-    {cref scan_lit : BitVec 32} {off_s end_s p q : Nat} {ag : BitVec 64}
-    (hinv : ScanLoopInv h F_cur vals lm ar0 wvec0 wstk0 occ cref scan_lit off_s end_s p q
-      ag fl ar wstk)
-    (hfl' : fl'.length = h.max_vars.toNat) :
-    ScanLoopInv h F_cur vals lm ar0 wvec0 wstk0 occ cref scan_lit off_s end_s p q
-      ag fl' ar wstk := by
-  obtain ⟨hok, rest⟩ := hinv
-  exact ⟨{ hok with fl_len := hfl' }, rest⟩
-
-public theorem sl_finalize_shrink {h : FullHdr} {F_cur : List (List Nat)}
+private theorem sl_finalize_shrink {h : FullHdr} {F_cur : List (List Nat)}
     {vals lm : List (BitVec 8)} {ar0 wvec0 wstk0 occ occ' fl ar wstk wstk_c : List (BitVec 32)}
     {cref scan_lit : BitVec 32} {off_s end_s p q q_fin : Nat} {ag wu' : BitVec 64}
     (hdw0 : DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar0 wvec0 wstk0)
@@ -461,7 +425,7 @@ public theorem sl_finalize_shrink {h : FullHdr} {F_cur : List (List Nat)}
       occ_len := hocc' },
     ha, hdw', hnd, hsrch, hrefs, hhdr, hng, hsz, hlits⟩
 
-public theorem sl_finalize_eq {h : FullHdr} {F_cur : List (List Nat)}
+private theorem sl_finalize_eq {h : FullHdr} {F_cur : List (List Nat)}
     {vals lm : List (BitVec 8)} {ar0 wvec0 wstk0 occ fl ar wstk : List (BitVec 32)}
     {cref scan_lit : BitVec 32} {off_s end_s p q : Nat} {ag : BitVec 64}
     (hdw0 : DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar0 wvec0 wstk0)
@@ -567,140 +531,18 @@ public theorem sl_j_cand {vals lm : List (BitVec 8)} {ar0 ar : List (BitVec 32)}
   · exact (hc_none t h).imp id Or.inl
   · subst h; rw [hdl_eq]; exact Or.inr (Or.inr hneg_eq.symm)
 
-/-! ## 3. Factored WP Sub-Phases (`slGarbFlagsExpr` & `slCompactExpr`) -/
+/-! ## 3. Factored WP Sub-Phase (`slCompactExpr`) -/
 
-/-- Inner flag-marking loop when a clause `cr` is found satisfied (`Src/Forward.lean:353-358`). -/
-@[expose] public def slGarbFlagsExpr {V : Ty → Type} {K : List Ty → Type}
-    (par pvals pfl : V i64) (cr dsz cand_j j : V i32)
-    (Bj : K [i32, i32, .bool, i32]) : Expr V K [i32] :=
-  Expr.group (sig := [[i32]]) (fun Jm =>
-    Blocks.cons (fun (mj, ()) =>
-      Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl) (Arg.var mj, Arg.var dsz, ())) (fun (bm, ()) =>
-      Expr.jnz (Arg.var bm)
-        (Expr.let_ (Op.mk (.zext 32 64) (Arg.var cr, ())) (fun (cr64, ()) =>
-        Expr.let_ (Op.mk (.add i64) (Arg.var cr64, Arg.imm 3, ())) (fun (c3, ()) =>
-        Expr.let_ (Op.mk (.zext 32 64) (Arg.var mj, ())) (fun (mj64, ()) =>
-        Expr.let_ (Op.mk (.add i64) (Arg.var c3, Arg.var mj64, ())) (fun (idx, ()) =>
-        Expr.let_ (Op.mk (.mul i64) (Arg.var idx, Arg.imm 4, ())) (fun (off, ()) =>
-        Expr.let_ (Op.mk (.add i64) (Arg.var par, Arg.var off, ())) (fun (addr, ()) =>
-        Expr.load i32 (Arg.var addr) (fun ml =>
-        Expr.group (sig := [[]]) (fun _ =>
-          Blocks.cons (fun _ =>
-            Expr.let_ (Op.mk (.add i32) (Arg.var mj, Arg.imm 1, ())) (fun (mj1, ()) =>
-            Expr.jump Jm.fst (Arg.var mj1, ()))) Blocks.nil)
-          (fun Jin =>
-          Expr.let_ (Op.mk (.zext 32 64) (Arg.var ml, ())) (fun (ml64, ()) =>
-          Expr.let_ (Op.mk (.add i64) (Arg.var pvals, Arg.var ml64, ())) (fun (va, ()) =>
-          Expr.load i8 (Arg.var va) (fun vv =>
-          Expr.let_ (Op.mk (.trunc 32 8) (Arg.imm 0, ())) (fun (z8, ()) =>
-          Expr.let_ (Op.mk (.sext 8 32) (Arg.var vv, ())) (fun (vv32, ()) =>
-          Expr.let_ (Op.mk (.sext 8 32) (Arg.var z8, ())) (fun (z32, ()) =>
-          Expr.let_ (Op.mk (.cmp .eq i32 .bool rfl) (Arg.var vv32, Arg.var z32, ()))
-            (fun (bz, ()) =>
-          Expr.jnz (Arg.var bz)
-            (Expr.let_ (Op.mk (.lshr i32) (Arg.var ml, Arg.imm 1, ())) (fun (v1, ()) =>
-            Expr.let_ (Op.mk (.zext 32 64) (Arg.var v1, ())) (fun (v1_64, ()) =>
-            Expr.let_ (Op.mk (.mul i64) (Arg.var v1_64, Arg.imm 4, ())) (fun (fo1, ()) =>
-            Expr.let_ (Op.mk (.add i64) (Arg.var pfl, Arg.var fo1, ())) (fun (fa1, ()) =>
-            Expr.let_ (Op.mk (.lshr i32) (Arg.var ml, Arg.imm 1, ())) (fun (v2, ()) =>
-            Expr.let_ (Op.mk (.zext 32 64) (Arg.var v2, ())) (fun (v2_64, ()) =>
-            Expr.let_ (Op.mk (.mul i64) (Arg.var v2_64, Arg.imm 4, ())) (fun (fo2, ()) =>
-            Expr.let_ (Op.mk (.add i64) (Arg.var pfl, Arg.var fo2, ())) (fun (fa2, ()) =>
-            Expr.load i32 (Arg.var fa2) (fun fv =>
-            Expr.let_ (Op.mk (.or i32) (Arg.var fv, Arg.imm 16, ())) (fun (fv2, ()) =>
-            Expr.store (Arg.var fv2) (Arg.var fa1) (Expr.jump Jin.fst ()))))))))))))
-            (Expr.jump Jin.fst ())))))))))))))))))
-        (Expr.jump Bj (Arg.imm 0, Arg.var cand_j, Arg.imm true, Arg.var j, ()))))
-    Blocks.nil) (fun Jm => Expr.jump Jm.fst (Arg.imm 0, ()))
-
-/-- WP lemma for `slGarbFlagsExpr`. -/
-public theorem sl_garb_flags_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X : XPost}
-    {hp : Val i64} {h : FullHdr} {F_cur : List (List Nat)} {vals lm : List (BitVec 8)}
-    {ar0 wvec0 wstk0 occ fl0 ar_p ar_g wstk : List (BitVec 32)}
-    {cref scan_lit cr dsz cand_j j : Val i32} {off_s end_s p q : Nat} {ag_g : BitVec 64}
-    {R : Mem 64 → Prop} {m0 mp : Mem 64} {Bj : Cont [i32, i32, .bool, i32]}
-    (hinv_g : ScanLoopInv h F_cur vals lm ar0 wvec0 wstk0 occ cref scan_lit off_s end_s (p + 2) q
-      ag_g fl0 ar_g wstk)
-    (hcr_dsz : cr.toNat + 3 + dsz.toNat ≤ ar_g.length)
-    (hlits_lt : ∀ t < dsz.toNat, (ar_g[cr.toNat + 3 + t]?.getD 0#32).toNat < 2 * h.cur_vars.toNat)
-    (hm0 : (Eq ((slHdr h ag_g h.wusable h.ant_sz).At hp) ⋆ array (t := i8) h.values vals ⋆
-      array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.flags fl0 ⋆
-      array (t := i32) h.arena ar_g ⋆ array (t := i32) h.watch_vec wvec0 ⋆
-      array (t := i32) h.watch_stk wstk ⋆ F hp (slHdr h ag_g h.wusable h.ant_sz) ⋆ R) m0)
-    (hBj : ∀ r m',
-      (match r with
-        | (miss_b, cand_b, sat_cr_b, j_b, ()) =>
-          OccJPost F hp h F_cur vals lm ar0 wvec0 wstk0 occ ar_p cref scan_lit cr dsz off_s end_s
-            p q R mp miss_b cand_b sat_cr_b j_b m') → Bj r m') :
-    wp Γ Q X (slGarbFlagsExpr h.arena h.values h.flags cr dsz cand_j j Bj) m0 := by
-  have hok := sl_ok_to_base hinv_g.1
-  have hmx := hok.max_vars_lt; have harc := hok.arena_cap_lt; have hcv := hok.cur_vars_le
-  unfold dimacsBound at hmx harc
-  unfold slGarbFlagsExpr
-  refine wp_loop_inv (ts := [i32])
-    (fun (mj, ()) mm => mj.toNat ≤ dsz.toNat ∧ ∃ fl_m : List (BitVec 32),
-      fl_m.length = h.max_vars.toNat ∧
-      (Eq ((slHdr h ag_g h.wusable h.ant_sz).At hp) ⋆ array (t := i8) h.values vals ⋆
-        array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.flags fl_m ⋆
-        array (t := i32) h.arena ar_g ⋆ array (t := i32) h.watch_vec wvec0 ⋆
-        array (t := i32) h.watch_stk wstk ⋆ F hp (slHdr h ag_g h.wusable h.ant_sz) ⋆ R) mm)
-    (fun (mj, ()) _ => dsz.toNat - mj.toNat) ?_ ?_
-  · intro _ hLoop
-    sym =>
-      fsteps_nogrp
-      ftactic => exact ⟨Nat.zero_le _, fl0, hok.fl_len, hm0⟩
-  · rintro _ ⟨mj, ⟨⟩⟩ mm ⟨hmj_le, fl_m, hflm, hmm⟩ hLoop
-    rw [Blocks.get_here]; dsimp only
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hmj_lt : mj.toNat < dsz.toNat := by assumption
-          have hidx_lt : cr.toNat + 3 + mj.toNat < ar_g.length := by omega
-          have hml_lt : (ar_g[cr.toNat + 3 + mj.toNat]'hidx_lt).toNat < 2 * h.cur_vars.toNat := by
-            have := hlits_lt mj.toNat hmj_lt
-            rwa [List.getElem?_eq_getElem hidx_lt, Option.getD_some] at this
-          have hmj1 : (mj + 1).toNat = mj.toNat + 1 := by grind (instances := 0)
-          have hvals_len : vals.length = 2 * h.max_vars.toNat := hok.vals_len
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine wp_join_group (ts := [])
-                (fun () mJ => ∃ fl' : List (BitVec 32), fl'.length = h.max_vars.toNat ∧
-                  (Eq ((slHdr h ag_g h.wusable h.ant_sz).At hp) ⋆ array (t := i8) h.values vals ⋆
-                    array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.flags fl' ⋆
-                    array (t := i32) h.arena ar_g ⋆ array (t := i32) h.watch_vec wvec0 ⋆
-                    array (t := i32) h.watch_stk wstk ⋆
-                    F hp (slHdr h ag_g h.wusable h.ant_sz) ⋆ R) mJ) ?_ ?_
-              · rintro _ ⟨⟩ mJ ⟨fl', hfl', hmJ⟩
-                rw [Blocks.get_here]
-                sym =>
-                  fsteps_nogrp
-                  · ftactic => change dsz.toNat - (mj + 1).toNat < dsz.toNat - mj.toNat; omega
-                  · ftactic => exact ⟨by omega, fl', hfl', hmJ⟩
-              · intro _ hJin
-                have hcr_idx : cr.toNat + mj.toNat + 3 = cr.toNat + 3 + mj.toNat := by omega
-                have hml_lt' : (ar_g[cr.toNat + mj.toNat + 3]'(by omega)).toNat <
-                    2 * h.cur_vars.toNat := by
-                  simpa only [hcr_idx] using hml_lt
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      refine (fun {s1} (hl : s1.length = fl_m.length)
-                          (hm : (Eq ((slHdr h ag_g h.wusable h.ant_sz).At hp) ⋆
-                            array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
-                            array (t := i32) h.flags s1 ⋆ array (t := i32) h.arena ar_g ⋆
-                            array (t := i32) h.watch_vec wvec0 ⋆
-                            array (t := i32) h.watch_stk wstk ⋆
-                            F hp (slHdr h ag_g h.wusable h.ant_sz) ⋆ R) _) =>
-                          ⟨s1, hl.trans hflm, hm⟩) (by assumption)
-                        (by dsimp only [slHdr]; framecalc)
-                  · ftactic => exact ⟨fl_m, hflm, hmm⟩
-      · ftactic =>
-          exact ⟨fun _ => ⟨ag_g, fl_m, ar_g, wstk, sl_with_flags hinv_g hflm, hmm⟩,
-            fun h => False.elim (Bool.noConfusion h)⟩
+private def SlCompactBox (F : FwdExtraFrame) (hp : BitVec 64) (h : FullHdr)
+    (vals lm : List (BitVec 8)) (fl ar wvec0 occ : List (BitVec 32))
+    (ag : BitVec 64) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq ((slHdr h ag h.wusable h.ant_sz).At hp) ⋆ array (t := i8) h.values vals ⋆
+    array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.flags fl ⋆
+    array (t := i32) h.arena ar ⋆ array (t := i32) h.watch_vec wvec0 ⋆
+    array (t := i32) h.work_stk2 occ ⋆ F hp (slHdr h ag h.wusable h.ant_sz) ⋆ R
 
 /-- Tail-compaction & watch-slice shrink block (`Src/Forward.lean:215-223`). -/
-@[expose] public def slCompactExpr {V : Ty → Type} {K : List Ty → Type}
+@[expose] public noncomputable def slCompactExpr {V : Ty → Type} {K : List Ty → Type}
     (hp pwvec pwstk pocc : V i64) (scan_lit : V i32) (p_b q_b off_s end_s : V i64)
     (Jf : K [i64, i64]) : Expr V K [i32] :=
   Expr.let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var p_b, Arg.var q_b, ())) (fun (bne, ()) =>
@@ -821,6 +663,10 @@ public theorem sl_compact_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X 
   sym =>
     fsteps_nogrp
     · ftactic =>
+        have hmb_box : (array (t := i32) h.watch_stk wstk ⋆
+            SlCompactBox F hp h vals lm fl ar wvec0 occ ag R) mb := by
+          unfold SlCompactBox; framecalc using hmb
+        clear hmb
         refine wp_loop_inv (ts := [i64, i64])
           (fun (p_c, q_c, ()) mc => q_b.toNat ≤ q_c.toNat ∧ p_b.toNat ≤ p_c.toNat ∧
             q_c.toNat ≤ p_c.toNat ∧ p_c.toNat ≤ end_s.toNat ∧
@@ -831,18 +677,15 @@ public theorem sl_compact_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X 
               wstk_c[off_s.toNat + idx]? = wstk[off_s.toNat + idx]?) ∧
             (∀ idx < q_c.toNat - q_b.toNat, wstk_c[q_b.toNat + idx]? = wstk[p_b.toNat + idx]?) ∧
             (∀ idx, p_c.toNat ≤ idx → idx < end_s.toNat → wstk_c[idx]? = wstk[idx]?) ∧
-            (Eq ((slHdr h ag h.wusable h.ant_sz).At hp) ⋆ array (t := i8) h.values vals ⋆
-              array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.flags fl ⋆
-              array (t := i32) h.arena ar ⋆ array (t := i32) h.watch_vec wvec0 ⋆
-              array (t := i32) h.watch_stk wstk_c ⋆ array (t := i32) h.work_stk2 occ ⋆
-              F hp (slHdr h ag h.wusable h.ant_sz) ⋆ R) mc)
+            (array (t := i32) h.watch_stk wstk_c ⋆
+              SlCompactBox F hp h vals lm fl ar wvec0 occ ag R) mc)
           (fun (p_c, _, ()) _ => end_s.toNat - p_c.toNat) ?_ ?_
         · intro _ hLoopC
           sym =>
             fsteps_nogrp
             ftactic =>
               exact ⟨Nat.le_refl _, Nat.le_refl _, hqb_le, hpb_le, by omega, wstk, hok.wstk_len,
-                hout_b, fun _ _ => rfl, fun _ h => by omega, fun _ _ _ => rfl, hmb⟩
+                hout_b, fun _ _ => rfl, fun _ h => by omega, fun _ _ _ => rfl, hmb_box⟩
         · rintro _ ⟨p_c, q_c, ⟨⟩⟩ mc
             ⟨hqc_ge, hpc_ge, hqc_le, hpc_le, hdiff, wstk_c, hwc_l, hout_c, hpref_c, hmid_c,
               hsuf_c, hmc⟩ hLoopC
@@ -890,11 +733,8 @@ public theorem sl_compact_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X 
                       wstk_d[off_s.toNat + idx]? = wstk[off_s.toNat + idx]?) ∧
                     (∀ idx < q_c.toNat - q_b.toNat,
                       wstk_d[q_b.toNat + idx]? = wstk[p_b.toNat + idx]?) ∧
-                    (Eq ((slHdr h ag h.wusable h.ant_sz).At hp) ⋆ array (t := i8) h.values vals ⋆
-                      array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.flags fl ⋆
-                      array (t := i32) h.arena ar ⋆ array (t := i32) h.watch_vec wvec0 ⋆
-                      array (t := i32) h.watch_stk wstk_d ⋆ array (t := i32) h.work_stk2 occ ⋆
-                      F hp (slHdr h ag h.wusable h.ant_sz) ⋆ R) md)
+                    (array (t := i32) h.watch_stk wstk_d ⋆
+                      SlCompactBox F hp h vals lm fl ar wvec0 occ ag R) md)
                   (fun (cd, ()) _ => end_s.toNat - cd.toNat) ?_ ?_
                 · intro _ hLoopZ
                   sym =>
@@ -926,6 +766,7 @@ public theorem sl_compact_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X 
                             rw [List.getElem?_set_ne (by omega)]; exact hmid_d idx hi,
                           by framecalc⟩
                     · ftactic =>
+                        unfold SlCompactBox at hmd
                         have h2l1 : 2 * scan_lit.toNat + 1 < wvec0.length := by
                           rw [hok.wvec_len]; omega
                         have hqoff_bv : (q_c - off_s).setWidth 32 =

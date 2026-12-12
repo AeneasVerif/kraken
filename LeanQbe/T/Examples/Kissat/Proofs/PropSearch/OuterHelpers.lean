@@ -167,141 +167,6 @@ decrement before returning on conflict inside `kissat_search_propagate`. -/
          (Expr.jump jExt.1 ()))
       (Expr.jump jExt.1 ())
 
-/-- Shared `J0` loop body (starting at `kissat_get_watermark4`) extracted as a named helper so
-`outerLoopBodyExpr_wp` dispatches without re-normalizing the inner `postOvfFlushExpr` body. -/
-@[expose] public noncomputable def outerAfterRecExpr (mode : PropSearchMode) (hasIgnoreCheck : Bool)
-    (ignoreArg : Arg Val i64)
-    (hp prop0 tend0 wstk vals wvec ar lvl rsns trl tpos fl ph del dlim clvl : BitVec 64)
-    (clvl32 : BitVec 32) (recPh : Bool) : Expr Val Cont [i64] :=
-  @Expr.call Val Cont [i64] "kissat_get_watermark4" [i64] [i64] (Arg.var hp, ()) (fun wm =>
-  outerBin OpCode.and (Arg.var wm.1) (Arg.imm 2) fun wm2 =>
-  outerCmp64 CmpOp.ne (Arg.var wm2) (Arg.imm 0) fun bigbig =>
-  outerLd i64 hp 168 fun fuel0 =>
-  outerLd i64 hp 792 fun unass0 =>
-  outerLd i64 hp 512 fun unfl0 =>
-  let ig64 : BitVec 64 := ignoreArg.val
-  let ctx : PropStaticCtx :=
-    ⟨hp, vals, fl, lvl, rsns, trl, tpos, wvec, ar, ph, del, dlim, clvl, clvl32,
-      recPh, bigbig, ig64⟩
-  Expr.group (sig := [[i64, i64, i64, i64, i64, i64, i64]])
-    (fun j0 =>
-      Blocks.cons
-        (fun b =>
-          let prop := b.1; let te := b.2.1; let wstkP := b.2.2.1; let fuel := b.2.2.2.1
-          let unass := b.2.2.2.2.1; let unfl := b.2.2.2.2.2.1
-          let ticks := b.2.2.2.2.2.2.1
-          outerCmp64 CmpOp.ult (Arg.var prop) (Arg.var te) fun hlt =>
-          Expr.jnz (Arg.var hlt)
-            (outerCmp64 CmpOp.eq (Arg.var fuel) (Arg.imm 0) fun hfeq =>
-              Expr.jnz (Arg.var hfeq)
-                (outerSt i64 hp 168 (Arg.imm 0) <|
-                 outerSt i64 hp 152 (Arg.var prop) <|
-                 outerSt i64 hp 144 (Arg.var te) <|
-                 outerSt i64 hp 792 (Arg.var unass) <|
-                 outerSt i64 hp 512 (Arg.var unfl) <|
-                 ticksWrapExpr mode.dynProb hp ticks (Expr.ret (Arg.imm 2, ()))) <|
-                outerBin OpCode.sub (Arg.var fuel) (Arg.imm 1) fun fuel1 =>
-                outerBin OpCode.mul (Arg.var prop) (Arg.imm 4) fun poff =>
-                outerBin OpCode.add (Arg.var trl) (Arg.var poff) fun tptr =>
-                cLd i32 (Arg.var tptr) fun lit =>
-                outerBin OpCode.xor (Arg.var lit) (Arg.imm 1) fun nlit =>
-                cLet (OpCode.zext 32 64) (Arg.var nlit, ()) fun nl64u =>
-                cLet (OpCode.sext 32 64) (Arg.imm 1, ()) fun sh1 =>
-                outerBin OpCode.shl (Arg.var nl64u.1) (Arg.var sh1.1) fun nl64 =>
-                outerBin OpCode.mul (Arg.var nl64) (Arg.imm 4) fun wvo =>
-                outerBin OpCode.add (Arg.var wvec) (Arg.var wvo) fun wvp =>
-                cLd i32 (Arg.var wvp) fun off32 =>
-                cLet (OpCode.zext 32 64) (Arg.var off32, ()) fun off =>
-                outerBin OpCode.add (Arg.var nl64) (Arg.imm 1) fun nl64p1 =>
-                outerBin OpCode.mul (Arg.var nl64p1) (Arg.imm 4) fun wvo1 =>
-                outerBin OpCode.add (Arg.var wvec) (Arg.var wvo1) fun wvp1 =>
-                cLd i32 (Arg.var wvp1) fun sz32 =>
-                cLet (OpCode.zext 32 64) (Arg.var sz32, ()) fun sz =>
-                outerCmp64 CmpOp.eq (Arg.var sz.1) (Arg.imm 0) fun hsz0 =>
-                Expr.jnz (Arg.var hsz0)
-                  (outerBin OpCode.add (Arg.var ticks) (Arg.imm 1) fun tk1 =>
-                   outerBin OpCode.add (Arg.var prop) (Arg.imm 1) fun p1 =>
-                   Expr.jump j0.1 (Arg.var p1, Arg.var te, Arg.var wstkP, Arg.var fuel1,
-                     Arg.var unass, Arg.var unfl, Arg.var tk1, ())) <|
-                  outerBin OpCode.mul (Arg.var off.1) (Arg.imm 4) fun pfOff =>
-                  outerBin OpCode.add (Arg.var wstkP) (Arg.var pfOff) fun pfPtr =>
-                  cLet (OpCode.prefetch .t0) (Arg.var pfPtr, ()) fun _ =>
-                  outerBin OpCode.add (Arg.var ticks) (Arg.imm 1) fun tk1 =>
-                  outerBin OpCode.add (Arg.var sz.1) (Arg.imm 31) fun sz31 =>
-                  outerBin OpCode.lshr (Arg.var sz31) (Arg.imm 5) fun szs =>
-                  outerBin OpCode.add (Arg.var tk1) (Arg.var szs) fun tk' =>
-                  outerBin OpCode.lshr (Arg.var nlit) (Arg.imm 1) fun nlvar =>
-                  cLet (OpCode.zext 32 64) (Arg.var nlvar, ()) fun nlv64 =>
-                  outerBin OpCode.mul (Arg.var nlv64.1) (Arg.imm 4) fun lvlo =>
-                  outerBin OpCode.add (Arg.var lvl) (Arg.var lvlo) fun lvlp =>
-                  cLd i32 (Arg.var lvlp) fun nl_lvl =>
-                  outerBin OpCode.add (Arg.var off.1) (Arg.var sz.1) fun ed =>
-                  postOvfFlushExpr mode.dynProb mode.hasReplSelf hasIgnoreCheck mode.stopOnConfl
-                    ignoreArg ctx wstkP nl64 nlit nl_lvl te unass unfl tk' off.1 ed
-                    (fun te1 ua1 uf1 tk1 wp' cf' =>
-                      outerCmp64 CmpOp.ne (Arg.var cf') (Arg.imm 0) fun hcf =>
-                      let onBrk :=
-                        Expr.group (sig := [[]])
-                          (fun _ =>
-                            Blocks.cons
-                              (fun _ =>
-                                outerSt i64 hp 168 (Arg.var fuel1) <|
-                                outerBin OpCode.add (Arg.var prop) (Arg.imm 1) fun p1 =>
-                                outerSt i64 hp 152 (Arg.var p1) <|
-                                outerSt i64 hp 144 (Arg.var te1) <|
-                                outerSt i64 hp 792 (Arg.var ua1) <|
-                                outerSt i64 hp 512 (Arg.var uf1) <|
-                                ticksWrapExpr mode.dynProb hp tk1 (Expr.ret (Arg.var cf', ())))
-                              Blocks.nil)
-                          (fun j =>
-                            outerCmp64 CmpOp.eq (Arg.var cf') (Arg.imm 2) fun hcf2 =>
-                            Expr.jnz (Arg.var hcf2)
-                              (outerSt i64 hp 760 (Arg.imm 1) (Expr.jump j.1 ()))
-                              (Expr.jump j.1 ()))
-                      Expr.jnz (Arg.var hcf)
-                        (if !mode.dynProb then searchBreakExtDecrExpr hp cf' onBrk else onBrk)
-                        (outerBin OpCode.add (Arg.var prop) (Arg.imm 1) fun p1 =>
-                         Expr.jump j0.1 (Arg.var p1, Arg.var te1, Arg.var wp', Arg.var fuel1,
-                           Arg.var ua1, Arg.var uf1, Arg.var tk1, ()))))
-            (outerSt i64 hp 168 (Arg.var fuel) <|
-             outerSt i64 hp 152 (Arg.var prop) <|
-             outerSt i64 hp 144 (Arg.var te) <|
-             outerSt i64 hp 792 (Arg.var unass) <|
-             outerSt i64 hp 512 (Arg.var unfl) <|
-             ticksWrapExpr mode.dynProb hp ticks
-               (if !mode.dynProb then searchRootFlushExpr false unfl hp
-                else Expr.ret (Arg.imm 0, ()))))
-        Blocks.nil)
-    (fun j0 => Expr.jump j0.1 (Arg.var prop0, Arg.var tend0, Arg.var wstk, Arg.var fuel0,
-      Arg.var unass0, Arg.var unfl0, Arg.imm 0, ()))) .auto
-
-/-- Parameterized C0 AST for the core outer propagation loop (from field loads through `J0`),
-matching `kissat_search_propagate`, `kissat_propagate_ignore_hot`, `kissat_propagate_ignore`,
-and `kissat_propagate_beyond_conflicts`. -/
-@[expose] public noncomputable def outerLoopBodyExpr (mode : PropSearchMode) (hasIgnoreCheck : Bool)
-    (ignoreArg : Arg Val i64) (hp prop0 tend0 : BitVec 64) : Expr Val Cont [i64] :=
-  outerLd i64 hp 64 fun vals =>
-  outerLd i64 hp 104 fun wvec =>
-  outerLd i64 hp 120 fun wstk =>
-  outerLd i64 hp 112 fun ar =>
-  outerLd i64 hp 80 fun lvl =>
-  outerLd i64 hp 88 fun rsns =>
-  outerLd i64 hp 96 fun trl =>
-  outerLd i64 hp 360 fun tpos =>
-  outerLd i64 hp 800 fun fl =>
-  outerLd i64 hp 224 fun ph =>
-  outerLd i64 hp 128 fun del =>
-  outerLd i64 hp 448 fun dcap =>
-  outerBin OpCode.mul (Arg.var dcap) (Arg.imm 3) fun dlim =>
-  outerLd i64 hp 160 fun clvl =>
-  cLet (OpCode.trunc 64 32) (Arg.var clvl, ()) fun clvl32 =>
-  let afterRec := outerAfterRecExpr mode hasIgnoreCheck ignoreArg hp prop0 tend0 wstk vals wvec
-    ar lvl rsns trl tpos fl ph del dlim clvl clvl32.1
-  if mode.dynProb then
-    outerLd i64 hp 520 fun prob =>
-    outerCmp64 CmpOp.eq (Arg.var prob) (Arg.imm 0) fun recPh => afterRec recPh
-  else afterRec true
-
 /-! ## 2. Outer Loop State, Invariant & Pure Lemmas -/
 
 /-- Register state of the `7`-argument outer propagation loop `J0`. -/
@@ -384,7 +249,7 @@ public theorem m6Geom_addTicksExt {hp sw probing stable ticks : BitVec 64}
     rfl
 
 /-- Update `search_ticks` in `FullHdr` while keeping all `propSearchHdrPres` invariants. -/
-public theorem propSearchHdrPres_set_search_ticks (h : FullHdr) (st : BitVec 64) :
+private theorem propSearchHdrPres_set_search_ticks (h : FullHdr) (st : BitVec 64) :
     PropSearchHdrPres h (h.set_search_ticks st) :=
   ⟨by cases h; rfl⟩
 
@@ -405,7 +270,7 @@ public theorem coreWitnessInv_set_unfl_unass {F0 : CNF Nat} {F_cur : List (List 
 
 /-- Reconstruct `CoreWitnessInv F0 F_cur hFin vs` for any `hFin` built by `propSearchHdr`
 when `nw : CoreWitnessInv F0 F_cur (emptyWatchHdr h) (emptyWatchArrs h vs)` and `watches` holds. -/
-public theorem coreWitnessInv_of_nw_watches_propHdr {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem coreWitnessInv_of_nw_watches_propHdr {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h hFin : FullHdr} {vs : ArrVals}
     (nw : CoreWitnessInv F0 F_cur (emptyWatchHdr h) (emptyWatchArrs h vs))
     (hdm0 : h.dense_mode = 0#64) (hdm : hFin.dense_mode = 0#64) (hcv : hFin.cur_vars = h.cur_vars)
@@ -435,7 +300,7 @@ public theorem coreWitnessInv_of_nw_watches_propHdr {F0 : CNF Nat} {F_cur : List
   exact coreWitnessInv_restore_watches h1 hdm hwat
 
 /-- `PropSearchHdrPres` equality when two `propSearchHdr` headers agree on all 14 fields. -/
-public theorem hdr_eq_of_propSearchHdrPres {h0 h1 h2 : FullHdr}
+private theorem hdr_eq_of_propSearchHdrPres {h0 h1 h2 : FullHdr}
     (p1 : PropSearchHdrPres h0 h1) (p2 : PropSearchHdrPres h0 h2)
     (hua : h1.unassigned = h2.unassigned) (huf : h1.unflushed = h2.unflushed)
     (hwl : h1.wlen = h2.wlen) (hwu : h1.wusable = h2.wusable)
@@ -452,7 +317,7 @@ public theorem hdr_eq_of_propSearchHdrPres {h0 h1 h2 : FullHdr}
     hqsi, hqss, hqf, hql, hhl]
 
 /-- `PropConflictOkW` invariance across `propSearchHdr` exit writes preserving `confl_*`. -/
-public theorem propConflictOkW_congr_hdr {F_cur : List (List Nat)} {h1 h2 : FullHdr}
+private theorem propConflictOkW_congr_hdr {F_cur : List (List Nat)} {h1 h2 : FullHdr}
     {vs : ArrVals} (hc : PropConflictOkW F_cur h1 vs)
     (hcv : h2.cur_vars = h1.cur_vars) (hal : h2.arena_len = h1.arena_len)
     (hct : h2.confl_type = h1.confl_type) (hcr : h2.confl_ref = h1.confl_ref)

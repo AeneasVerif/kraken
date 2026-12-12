@@ -127,9 +127,11 @@ private theorem searchPropOomPost_entry_oom {F0 : CNF Nat} {F_cur : List (List N
     fuel_le := Nat.le_refl _, ret_cases := Or.inr (Or.inr rfl), oom_nz := hoom
     r_ne_1 := by decide }
 
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 800000 in
 private theorem kissat_search_propagate_body_eq (hp : BitVec 64) :
     @kissat_search_propagate_body Val Cont (hp, ()) = searchEntryNewExpr hp := by
-  c0_ast_rfl
+  rfl
 
 /-- FrameCalc WP soundness proof for `kissat_search_propagate`. -/
 public theorem kissat_search_propagate_wp (Γ : Env)
