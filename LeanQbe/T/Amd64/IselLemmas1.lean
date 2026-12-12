@@ -218,22 +218,23 @@ theorem withWideWidth_elim {F : Nat → Type} {α : Type} {n : Nat} {x : F n}
   · unfold withWideWidth at h
     split at h <;> first | contradiction | exact False.elim (Option.noConfusion h)
 
-theorem x64Gpr_clearFlags_noLab : ∀ l, Kraken.Directive.label l ∉ x64Gpr.clearFlags := by
-  nolab_auto
-theorem x64Gpr_mov_noLab (rd rs : Reg64) : ∀ l, Kraken.Directive.label l ∉ x64Gpr.mov rd rs := by
-  nolab_auto
+theorem x64Gpr_clearFlags_noLab : ∀ l, Kraken.Directive.label l ∉ x64Gpr.clearFlags :=
+  emitClean_noLab _
+theorem x64Gpr_mov_noLab (rd rs : Reg64) : ∀ l, Kraken.Directive.label l ∉ x64Gpr.mov rd rs :=
+  emitClean_noLab _
 theorem x64Gpr_movi_noLab (rd : Reg64) (c : BitVec 64) :
-    ∀ l, Kraken.Directive.label l ∉ x64Gpr.movi rd c := by nolab_auto
+    ∀ l, Kraken.Directive.label l ∉ x64Gpr.movi rd c := emitClean_noLab _
 theorem x64Gpr_setcc_noLab (rd : Reg64) (cc : CondCode) :
-    ∀ l, Kraken.Directive.label l ∉ x64Gpr.setcc rd cc := by nolab_auto
-theorem x64Gpr_jmp_noLab (lbl : Sym) : ∀ l, Kraken.Directive.label l ∉ x64Gpr.jmp lbl := by
-  nolab_auto
+    ∀ l, Kraken.Directive.label l ∉ x64Gpr.setcc rd cc := emitClean_noLab _
+theorem x64Gpr_jmp_noLab (lbl : Sym) : ∀ l, Kraken.Directive.label l ∉ x64Gpr.jmp lbl :=
+  emitClean_noLab _
 theorem x64Gpr_jcc_noLab (cc : CondCode) (lbl : Sym) :
-    ∀ l, Kraken.Directive.label l ∉ x64Gpr.jcc cc lbl := by nolab_auto
+    ∀ l, Kraken.Directive.label l ∉ x64Gpr.jcc cc lbl := emitClean_noLab _
 theorem x64Gpr_jnzGpr_noLab (r : Reg64) (lbl : Sym) :
-    ∀ l, Kraken.Directive.label l ∉ (x64Gpr.jnzGpr r lbl).1 := by nolab_auto
+    ∀ l, Kraken.Directive.label l ∉ (x64Gpr.jnzGpr r lbl).1 := emitClean_noLab _
 theorem x64Gpr_jnzGprInv_noLab (r : Reg64) (inv : Bool) (lbl : Sym) :
-    ∀ l, Kraken.Directive.label l ∉ (x64JnzGpr r inv lbl).1 := by nolab_auto
+    ∀ l, Kraken.Directive.label l ∉ (x64JnzGpr r inv lbl).1 := emitClean_noLab _
+
 theorem x64Gpr_load_noLab {t : Ty} {rd : Reg64} {a : AddrArg Reg64} {c : List Directive}
     {clob : FlagMask} (h : x64Gpr.load t rd a = some (c, clob)) :
     ∀ l, Kraken.Directive.label l ∉ c := by nolab_auto
@@ -287,13 +288,13 @@ theorem width_bits_pos (w : Width) : 0 < w.bits := by cases w <;> decide
 
 theorem GprHolds.bits_iff (w : Width) (rv : BitVec 64) (v : BitVec w.bits) :
     GprHolds rv (.bits w.bits) v ↔ rv.setWidth w.bits = v := by
-  cases w <;> simp [GprHolds, Width.bits]
+  cases w <;> (delta GprHolds Width.bits; dsimp only; exact and_iff_right (by decide))
 
 theorem GprHolds.of_eq {rv : BitVec 64} {w : Width} {v : BitVec w.bits}
     (h : rv.setWidth w.bits = v) : GprHolds rv (.bits w.bits) v :=
   (GprHolds.bits_iff w rv v).2 h
 
-theorem GprHolds.setWidth_bits {rv : BitVec 64} {w : Width} {v : BitVec w.bits}
+private theorem GprHolds.setWidth_bits {rv : BitVec 64} {w : Width} {v : BitVec w.bits}
     (h : GprHolds rv (.bits w.bits) v) : rv.setWidth w.bits = v :=
   (GprHolds.bits_iff w rv v).1 h
 
@@ -313,7 +314,7 @@ theorem get_regW (w : Width) (regs : Reg64s) (r : Reg64) :
     regs.get (regW w r) = (regs.get64 r).setWidth w.bits := by
   cases w <;> simp [regW, t_step_simp]
 
-theorem set_regW_get64_same (w : Width) (regs : Reg64s) (r : Reg64) (v : w.type) :
+private theorem set_regW_get64_same (w : Width) (regs : Reg64s) (r : Reg64) (v : w.type) :
     ((regs.set (regW w r) v).get64 r).setWidth w.bits = v := by
   cases w with
   | W8 =>
@@ -327,11 +328,11 @@ theorem set_regW_get64_same (w : Width) (regs : Reg64s) (r : Reg64) (v : w.type)
   | W64 =>
     simp [regW, Reg64s.set_low64, Reg64s.get64_set64_same, Width.bits]
 
-theorem set_regW_get64_ne (w : Width) (regs : Reg64s) {r r' : Reg64} (v : w.type) (hne : r ≠ r') :
-    (regs.set (regW w r) v).get64 r' = regs.get64 r' := by
+private theorem set_regW_get64_ne (w : Width) (regs : Reg64s) {r r' : Reg64} (v : w.type)
+    (hne : r ≠ r') : (regs.set (regW w r) v).get64 r' = regs.get64 r' := by
   cases w <;> simp [regW, Reg64s.set, Reg64s.get64_set64_of_ne _ r r' _ hne]
 
-theorem fitsImm32_spec {c : BitVec 64} (_h : fitsImm32 c = true) :
+private theorem fitsImm32_spec {c : BitVec 64} (_h : fitsImm32 c = true) :
     (Int64.ofBitVec c).toBitVec = c := by
   simp [Int64.toBitVec_ofBitVec]
 
@@ -341,7 +342,7 @@ theorem truncate_signExtend_64 {n : Nat} (hn : n ≤ 64) (c : BitVec n) :
 theorem setWidth_32_64 {n : Nat} (hn : n ≤ 32) (x : BitVec n) :
     (x.setWidth 32).setWidth 64 = x.setWidth 64 := by bv_bit_grind
 
-theorem immBitsOp_interp [Kraken.Labels] (w : Width) (c : BitVec w.bits) (s : MachineData)
+private theorem immBitsOp_interp [Kraken.Labels] (w : Width) (c : BitVec w.bits) (s : MachineData)
     (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) :
     (@Operand.interp w _ ⟨.W64⟩ (immBitsOp w c) s p ret) = ret c s := by
   dsimp only [immBitsOp, Operand.interp, ConstExpr.interp!]
@@ -454,14 +455,12 @@ theorem x64FlagCmpOk_of_subFlags {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32 ∨
     {s : MachineData} {x y : BitVec n}
     (hst : ∀ cc : CondCode, cc.interp s.status = cc.interp (subFlags x y)) :
     FlagCmpOk x64Mach x64Gpr s x y false := fun co cc _ hcc => by
-  simp only [x64Gpr, Function.comp_apply, Option.some.injEq] at hcc
-  subst hcc; exact (hst (condOf co)).trans (cond_subFlags hn co x y)
+  cases hcc; exact (hst (condOf co)).trans (cond_subFlags hn co x y)
 
 theorem x64FlagCmpOk_of_testFlags {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64)
     {s : MachineData} {x : BitVec n} {af : Bool} (hst : s.status = testFlags x x af) :
     FlagCmpOk x64Mach x64Gpr s x 0#n false := fun co cc _ hcc => by
-  simp only [x64Gpr, Function.comp_apply, Option.some.injEq] at hcc
-  subst hcc
+  cases hcc
   have hi : (condOf co).interp s.status = (condOf co).interp (subFlags x 0#n) := by
     rw [hst]; exact cond_testFlags_self x af (condOf co)
   exact hi.trans (cond_subFlags hn co x 0#n)
@@ -469,13 +468,11 @@ theorem x64FlagCmpOk_of_testFlags {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32 �
 theorem x64FlagCmpOk_of_zf {n : Nat} {s : MachineData} {x : BitVec n}
     (hzf : s.status.zf = decide (x = 0#n)) :
     FlagCmpOk x64Mach x64Gpr s x 0#n true := fun co cc hco hcc => by
-  simp only [x64Gpr, Function.comp_apply, Option.some.injEq] at hcc
-  subst hcc
+  cases hcc
   have hco' : co = .eq ∨ co = .ne := by revert hco; cases co <;> decide
   rcases hco' with rfl | rfl
   · exact hzf
-  · dsimp only [condOf, CondCode.interp, CmpOp.evalBits]; rw [hzf]
-    by_cases hx : x = 0#n <;> simp [hx]
+  · change (!s.status.zf) = decide (x ≠ 0#n); rw [hzf]; by_cases hx : x = 0#n <;> simp [hx]
 
 theorem loadVal_bool_spec {m : Mem 64} {a : BitVec 64} {b : Bool}
     (h : loadVal m .bool a = some b) :
@@ -530,7 +527,7 @@ theorem x64_fallsTo_of_wp {c : List Directive} {g : List Reg64} {f : FlagMask}
       (fun s' ⟨hq, hf⟩ => hcont s' hq hf) (fun _ _ hf => hf.elim)
 
 /-- Single-directive `FallsTo` bridge directly to `x64Mach.FallsTo`. -/
-theorem dir_to_x64FallsTo {dir : Directive} {g : List Reg64} {f : FlagMask}
+private theorem dir_to_x64FallsTo {dir : Directive} {g : List Reg64} {f : FlagMask}
     {s : MachineData} {Q P : MachineData → Prop}
     (hd : Directive.FallsTo dir s Q)
     (hqp : ∀ s', Q s' → P s' ∧ x64Mach.Frame x64CondReads s s' g [] f)
@@ -545,20 +542,19 @@ theorem fallsTo_argToBits {w : Width} (s : MachineData) (rd : Reg64)
       ∃ rv, rv.setWidth w.bits = v ∧ s' = { s with regs := s.regs.set64 rd rv }) := by
   cases pa with
   | gpr rs =>
-    simp only [argToBitsI, Option.some.injEq] at hd; subst hd
+    cases hd
     have hrs : (s.regs.get64 rs).setWidth w.bits = v := (GprHolds.bits_iff w _ _).1 hpa
     intro _ _ _ _ _ hk
     refine fallsTo_movW w s rd rs _ _ _ _ ?_
     rintro s' rfl
     exact hk _ ⟨_, by rw [setWidth_movWVal, hrs], rfl⟩
   | imm c0 =>
-    simp only [argToBitsI, Option.some.injEq] at hd; subst hd
-    simp only [Machine.PArgHolds] at hpa; subst hpa
+    cases hd; rcases hpa with rfl
     intro _ _ _ _ _ hk
     refine fallsTo_moviD s rd (c0.setWidth 64) _ _ _ _ ?_
     rintro s' rfl
     exact hk _ ⟨c0.setWidth 64, setWidth_64_setWidth w c0, rfl⟩
-  | vec _ => simp [argToBitsI] at hd
+  | vec _ => cases hd
 
 theorem wp_setccOnly [Host] {E : Int64 → MachineData → Prop} (s : MachineData)
     (rd : Reg64) (cc : CondCode) :
@@ -590,29 +586,28 @@ theorem fallsTo_boolArgTo8 (s : MachineData) (rd : Reg64)
         s' = { s with regs := s.regs.set64 rd rv }) := by
   cases pa with
   | gpr rs =>
-    simp only [boolArgTo8I, Option.some.injEq] at hd; subst hd
+    cases hd
     have hrs : (s.regs.get64 rs).setWidth 8 = BitVec.ofNat 8 b.toNat := hpa
     intro _ _ _ _ _ hk
     simp only [t_step_simp, hrs, Reg64s.set]
     exact hk _ ⟨_, replaceLow_setWidth_le (by decide) _ _, rfl⟩
   | imm b0 =>
-    simp only [boolArgTo8I, Option.some.injEq] at hd; subst hd
-    simp only [Machine.PArgHolds] at hpa; subst hpa
+    cases hd; rcases hpa with rfl
     intro _ _ _ _ _ hk
     refine fallsTo_moviD s rd (BitVec.ofNat 64 b0.toNat) _ _ _ _ ?_
     rintro s' rfl
     exact hk _ ⟨BitVec.ofNat 64 b0.toNat, by cases b0 <;> rfl, rfl⟩
   | flag cc =>
-    simp only [boolArgTo8I, Option.some.injEq] at hd; subst hd
+    cases hd
     have hcc : cc.interp s.status = b := hpa
     intro _ _ _ _ _ hk
     refine fallsTo_setcc s cc rd _ _ _ _ ?_
     rintro s' rfl
     rw [hcc]
     exact hk _ ⟨_, replaceLow_setWidth_le (by decide) _ _, rfl⟩
-  | vec _ => simp [boolArgTo8I] at hd
+  | vec _ => cases hd
 
-theorem fallsTo_clearFlags (s : MachineData) :
+private theorem fallsTo_clearFlags (s : MachineData) :
     Directive.FallsTo (ins32 (.xor (.reg (d .r10)) (.reg (d .r10)))) s (fun s' =>
       ∃ status, s' = { s with regs := s.regs.set64 .r10 0#64, status } ∧
         status.cf = false ∧ status.of = false) := by
@@ -651,22 +646,24 @@ theorem wp_addrToExpr [Host] {E : Int64 → MachineData → Prop} (s s₀ : Mach
       x64Mach.UpdFlags x64CondReads s s' (addrToExpr a).2.2) E s := by
   cases a with
   | baseDisp r off =>
-    have hnr := ne_of_not_mem_x64Scratch (ha r (by simp [AddrArg.regs]))
-    have hr' : s.regs.get64 r = s₀.regs.get64 r := hr r (by simp [AddrArg.regs])
-    simp only [addrToExpr, addrToExprIns]
+    have hnr := ne_of_not_mem_x64Scratch (ha r List.mem_cons_self)
+    have hr' : s.regs.get64 r = s₀.regs.get64 r := hr r List.mem_cons_self
+    delta addrToExpr addrToExprIns; dsimp only
     split
     · rename_i h0
       have hoff : off = 0 := beq_iff_eq.mp h0
       refine _root_.Program.wp_nil ⟨rfl, fun _ _ => rfl, rfl, rfl, ?_, updFlags_of_status_eq rfl _⟩
       intro regs' hregs _ p
-      have hrr : regs'.get64 r = s.regs.get64 r := hregs r (by simp [AddrArg.regs])
+      have hrr : regs'.get64 r = s.regs.get64 r :=
+        hregs r (List.mem_cons_of_mem _ List.mem_cons_self)
       rw [atReg_interp, hrr, hr', hoff]
-      simp [AddrArg.eval]
+      delta AddrArg.eval; dsimp only; simp
     · split
       · refine _root_.Program.wp_nil ⟨rfl, fun _ _ => rfl, rfl, rfl, ?_,
           updFlags_of_status_eq rfl _⟩
         intro regs' hregs _ p
-        have hrr : regs'.get64 r = s.regs.get64 r := hregs r (by simp [AddrArg.regs])
+        have hrr : regs'.get64 r = s.regs.get64 r :=
+          hregs r (List.mem_cons_of_mem _ List.mem_cons_self)
         rw [AddrExpr.interp_base_disp, BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_eq, hrr, hr']
         rfl
       · simp only [emitClean_cons, emitClean_nil]
@@ -678,19 +675,21 @@ theorem wp_addrToExpr [Host] {E : Int64 → MachineData → Prop} (s s₀ : Mach
           rw [Reg64s.get64_set64_of_ne _ .r10 r _ hnr.1.symm, Reg64s.get64_set64_same, hr']
         · exact ⟨by dsimp only; grind, fun _ _ => by dsimp only; grind, rfl, rfl,
             fun regs' hregs _ _ => by
-              rw [atReg_interp, hregs .r10 (by simp)]; dsimp only
+              rw [atReg_interp, hregs .r10 List.mem_cons_self]; dsimp only
               rw [Reg64s.get64_set64_same]; rfl,
             updFlags_of_status_eq rfl _⟩
   | baseIdxDisp rb ri sc off =>
-    have hrb := ne_of_not_mem_x64Scratch (ha rb (by simp [AddrArg.regs]))
-    have hri := ne_of_not_mem_x64Scratch (ha ri (by simp [AddrArg.regs]))
-    have hbr : s.regs.get64 rb = s₀.regs.get64 rb := hr rb (by simp [AddrArg.regs])
-    have hir : s.regs.get64 ri = s₀.regs.get64 ri := hr ri (by simp [AddrArg.regs])
-    simp only [addrToExpr, addrToExprIns]
+    have hrb := ne_of_not_mem_x64Scratch (ha rb List.mem_cons_self)
+    have hri := ne_of_not_mem_x64Scratch (ha ri (List.mem_cons_of_mem _ List.mem_cons_self))
+    have hbr : s.regs.get64 rb = s₀.regs.get64 rb := hr rb List.mem_cons_self
+    have hir : s.regs.get64 ri = s₀.regs.get64 ri :=
+      hr ri (List.mem_cons_of_mem _ List.mem_cons_self)
+    delta addrToExpr addrToExprIns; dsimp only
     split
     · refine _root_.Program.wp_nil ⟨rfl, fun _ _ => rfl, rfl, rfl, ?_, updFlags_of_status_eq rfl _⟩
       intro regs' hregs _ p
-      rw [atSIB_interp, hregs rb (by simp [AddrArg.regs]), hregs ri (by simp [AddrArg.regs]),
+      rw [atSIB_interp, hregs rb (List.mem_cons_of_mem _ List.mem_cons_self),
+        hregs ri (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)),
         hbr, hir]
       rfl
     · simp only [emitClean_cons, emitClean_nil]
@@ -702,13 +701,14 @@ theorem wp_addrToExpr [Host] {E : Int64 → MachineData → Prop} (s s₀ : Mach
         rw [Reg64s.get64_set64_of_ne _ .r10 rb _ hrb.1.symm, Reg64s.get64_set64_same, hbr]
       · refine ⟨by dsimp only; grind, fun _ _ => by dsimp only; grind, rfl, rfl,
           fun regs' hregs _ _ => ?_, updFlags_of_status_eq rfl _⟩
-        rw [atSIB_interp, hregs .r10 (by simp), hregs ri (by simp [AddrArg.regs])]
-        dsimp only
+        rw [atSIB_interp, hregs .r10 List.mem_cons_self,
+          hregs ri (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))]
+        delta AddrArg.eval; dsimp only
         simp only [Reg64s.get64_set64_same, Reg64s.get64_set64_of_ne _ .r10 ri _ hri.1.symm, hir,
-          AddrArg.eval, AddrScale.shift, Int64.toBitVec_zero, BitVec.add_zero]
+          AddrScale.shift, Int64.toBitVec_zero, BitVec.add_zero]
         ac_rfl
   | imm addr =>
-    simp only [addrToExpr, addrToExprIns, emitClean_cons, emitClean_nil]
+    delta addrToExpr addrToExprIns; dsimp only; simp only [emitClean_cons, emitClean_nil]
     isel_steps
     exact ⟨by dsimp only; grind, fun _ _ => by dsimp only; grind, rfl, rfl,
       fun regs' hregs _ _ => by
@@ -724,12 +724,12 @@ private theorem singleNonZeroByteGo_spec (mask : BitVec 64) :
       (∀ k₀ b₀, found = some (k₀, b₀) →
         k = k₀ ∧ b8 = b₀ ∧ ∀ j, j < m → (mask >>> (8 * j)).truncate 8 = 0#8)
   | 0, found, k, b8, h => by
-    simp only [singleNonZeroByteGo] at h
+    change found = some (k, b8) at h
     refine ⟨(fun hn => by rw [hn] at h; cases h), fun k₀ b₀ hs => ?_⟩
     rw [hs, Option.some.injEq, Prod.mk.injEq] at h
     exact ⟨h.1.symm, h.2.symm, fun _ hj => absurd hj (Nat.not_lt_zero _)⟩
   | m' + 1, found, k, b8, h => by
-    simp only [singleNonZeroByteGo] at h
+    dsimp only [singleNonZeroByteGo] at h
     by_cases hb : (mask >>> (8 * m')).truncate 8 == 0#8
     · simp only [hb, ↓reduceIte] at h
       have hb0 : (mask >>> (8 * m')).truncate 8 = 0#8 := beq_iff_eq.mp hb
@@ -761,7 +761,7 @@ theorem singleNonZeroByte?_iff (w : Width) (va cy : BitVec w.bits)
     (w = .W16 ∨ w = .W32 ∨ w = .W64) ∧ k < w.bytes ∧
     (((va >>> (8 * k)).truncate 8 &&& b8) = 0#8 ↔ (va &&& cy) = 0#w.bits) := by
   have hw : w = .W16 ∨ w = .W32 ∨ w = .W64 := by
-    cases w <;> simp_all [singleNonZeroByte?]
+    cases w <;> first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl) | cases hs
   have hs' : singleNonZeroByteGo (cy.setWidth 64) w.bytes none = some (k, b8) := by
     rcases hw with rfl | rfl | rfl <;> exact hs
   obtain ⟨hk, rfl, hzero⟩ := (singleNonZeroByteGo_spec (cy.setWidth 64) w.bytes none k b8 hs').1 rfl
@@ -810,18 +810,18 @@ theorem addAddrByteOff?_spec {a a' : AddrArg Reg64} {k : Nat}
     a'.regs = a.regs ∧
     (x64AddrValid a = true → x64AddrValid a' = true) := by
   cases a with
-  | imm _ => simp [addAddrByteOff?] at h
+  | imm _ => cases h
   | baseDisp r d =>
-    simp only [addAddrByteOff?] at h; split at h <;> try contradiction
+    delta addAddrByteOff? at h; dsimp only at h; split at h <;> try contradiction
     simp only [Option.some.injEq] at h; subst h
     refine ⟨fun get => ?_, rfl, fun _ => rfl⟩
-    simp [AddrArg.eval, BitVec.add_assoc]
+    delta AddrArg.eval; dsimp only; rw [Int64.toBitVec_ofBitVec, BitVec.add_assoc]
   | baseIdxDisp rb ri sc d =>
-    simp only [addAddrByteOff?] at h; split at h <;> try contradiction
+    delta addAddrByteOff? at h; dsimp only at h; split at h <;> try contradiction
     simp only [Option.some.injEq] at h; subst h
     refine ⟨fun get => ?_, rfl, fun hv => ?_⟩
-    · simp [AddrArg.eval, BitVec.add_assoc]
-    · cases ri <;> simp_all [x64AddrValid]
+    · delta AddrArg.eval; dsimp only; rw [Int64.toBitVec_ofBitVec]; ac_rfl
+    · cases ri <;> exact hv
 
 theorem wp_addrToExpr_or_r10 [Host] {E : Int64 → MachineData → Prop} (s : MachineData)
     (a : AddrArg Reg64)
@@ -842,11 +842,12 @@ theorem wp_addrToExpr_or_r10 [Host] {E : Int64 → MachineData → Prop} (s : Ma
     rintro s1 ⟨hr11, hr, hm, hz, haddr, _⟩
     refine ⟨hr11, hr, fun r hmem => hr r (ne_of_not_mem_x64Scratch (ha r hmem)).1,
       hm, hz, haddr⟩
-  · simp only [addrToExpr, addrToExprIns, hfit, ↓reduceIte, emitClean_nil]
+  · delta addrToExpr addrToExprIns; dsimp only; simp only [hfit, ↓reduceIte, emitClean_nil]
     refine _root_.Program.wp_nil ⟨rfl, fun _ _ => rfl, fun _ _ => rfl, rfl, rfl, ?_⟩
     intro regs' hregs _ p
-    have hrb : regs'.get64 rb = s.regs.get64 rb := hregs rb (by simp [AddrArg.regs])
-    have hr10 : regs'.get64 .r10 = s.regs.get64 .r10 := hregs .r10 (by simp)
+    have hrb : regs'.get64 rb = s.regs.get64 rb :=
+      hregs rb (List.mem_cons_of_mem _ List.mem_cons_self)
+    have hr10 : regs'.get64 .r10 = s.regs.get64 .r10 := hregs .r10 List.mem_cons_self
     rw [atSIB_interp, hrb, hr10]
     rfl
 
@@ -868,17 +869,19 @@ theorem x64Gpr_clearFlags_spec {h : Host} {k : Nat} {s : MachineData}
   refine dir_to_x64FallsTo (fallsTo_clearFlags s) ?_
   rintro s' ⟨st, rfl, hcf, hof⟩
   refine ⟨⟨fun cc hc => ?_, rfl⟩, by isel_x64_frame⟩
-  simp only [x64Gpr, List.mem_cons, List.not_mem_nil, or_false] at hc
-  rcases hc with rfl | rfl
+  rcases List.mem_cons.mp hc with rfl | hc
   · exact hcf
-  · exact hof
+  · rcases List.mem_cons.mp hc with rfl | hc
+    · exact hof
+    · nomatch hc
 
 theorem x64Gpr_mov_spec {h : Host} {k : Nat} {rd rs : Reg64} {s : MachineData}
     {post : MachineState → Prop} :
     x64Mach.FallsTo x64Gpr.condReads h k (x64Gpr.mov rd rs) [rd] [] FlagMask.none s
       (fun s' => s'.regs.get64 rd = s.regs.get64 rs ∧ s'.dmem = s.dmem) post := by
   refine x64_fallsTo_of_wp fun {_} _ => ?_
-  dsimp only [x64Gpr]; simp only [emitClean_cons, emitClean_nil]; isel_steps
+  change _root_.Program.wp (emitClean [movI rd rs]) _ _ s
+  simp only [emitClean_cons, emitClean_nil]; isel_steps
   exact ⟨⟨by simp, rfl⟩, by isel_x64_frame⟩
 
 theorem x64Gpr_movi_spec {h : Host} {k : Nat} {rd : Reg64} {c0 : BitVec 64} {s : MachineData}
@@ -886,7 +889,8 @@ theorem x64Gpr_movi_spec {h : Host} {k : Nat} {rd : Reg64} {c0 : BitVec 64} {s :
     x64Mach.FallsTo x64Gpr.condReads h k (x64Gpr.movi rd c0) (rd :: x64Scratch) [] FlagMask.none s
       (fun s' => s'.regs.get64 rd = c0 ∧ s'.dmem = s.dmem) post := by
   refine x64_fallsTo_of_wp fun {_} _ => ?_
-  dsimp only [x64Gpr]; simp only [emitClean_cons, emitClean_nil]; isel_steps
+  change _root_.Program.wp (emitClean [moviI rd c0]) _ _ s
+  simp only [emitClean_cons, emitClean_nil]; isel_steps
   exact ⟨⟨by simp, rfl⟩, by isel_x64_frame⟩
 
 theorem x64Gpr_setcc_spec {h : Host} {k : Nat} {rd : Reg64} {cc : CondCode} {s : MachineData}
@@ -896,7 +900,8 @@ theorem x64Gpr_setcc_spec {h : Host} {k : Nat} {rd : Reg64} {cc : CondCode} {s :
       post := by
   refine x64_fallsTo_of_wp fun {_} _ => Program.wp.mono (wp_setccOnly s rd cc) ?_
   rintro s' rfl
-  exact ⟨⟨by simp [GprHolds, replaceLow_setWidth_le (n := 8) (by decide)], rfl⟩, by isel_x64_frame⟩
+  refine ⟨⟨?_, rfl⟩, by isel_x64_frame⟩
+  delta GprHolds; dsimp only; rw [Reg64s.get64_set64_same, replaceLow_setWidth_le (by decide)]
 
 theorem x64Gpr_jmp_spec {h : Host} {k j : Nat} {l : Sym} {s : MachineData}
     {post : MachineState → Prop}
@@ -1000,7 +1005,7 @@ theorem x64Gpr_jnzGprInv_spec {fn : Reg64 → Bool → Sym → List Directive ×
       ((if inv then !b else b) = true → x64Mach.Run h j s' post) ∧
       ((if inv then !b else b) = false → x64Mach.Run h (k + (fn r inv l).1.length) s' post)) :
     x64Mach.Run h k s post := by
-  simp only [x64Gpr, Option.some.injEq] at hfn; subst hfn
+  cases hfn
   exact x64JnzGpr_spec hc hj hr hb hk
 
 private def loadTailDir (t : Ty) (rd : Reg64) (addr : AddrExpr) (dir : Directive) : Prop :=
@@ -1026,26 +1031,27 @@ private theorem wp_load_tail [Host] {E : Int64 → MachineData → Prop} (s : Ma
       s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧ s'.status = s.status) E s := by
   cases t with
   | bool =>
-    dsimp only [loadTailDir] at hd; subst hd
+    delta loadTailDir at hd; dsimp only at hd; subst hd
     obtain ⟨i, hi, h01, rfl⟩ := loadVal_bool_spec hlv
     refine _root_.Program.wp_singleton fun k _ => ?_
     simp only [t_step_simp, MachineData.load, Kraken.Effects.All_require_read_access, Width.bytes,
       haddr, hi]
     refine Or.inl ⟨trivial, ⟨?_, fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm,
       trivial, trivial, trivial⟩⟩
-    simp only [AbiGprHolds, Reg64s.get64_set64_same, BitVec.zeroExtend_eq_setWidth]
+    delta AbiGprHolds; dsimp only
+    rw [Reg64s.get64_set64_same, BitVec.zeroExtend_eq_setWidth]
     rcases h01 with rfl | rfl <;> rfl
   | bits n =>
     rcases (by omega : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64 ∨ (n ≠ 8 ∧ n ≠ 16 ∧ n ≠ 32 ∧ n ≠ 64)) with
       rfl | rfl | rfl | rfl | hne
     all_goals first
-      | (simp [loadTailDir, hne.1, hne.2.1, hne.2.2.1, hne.2.2.2] at hd)
-      | (dsimp only [loadTailDir] at hd; subst hd
+      | (delta loadTailDir at hd; (try dsimp only at hd)
+         simp [hne.1, hne.2.1, hne.2.2.1, hne.2.2.2] at hd)
+      | (delta loadTailDir at hd; (try dsimp only at hd); subst hd
          obtain ⟨i, hi, rfl⟩ := loadVal_bits_spec (by decide) hlv
          refine _root_.Program.wp_singleton fun k _ => ?_
          simp only [t_step_simp, MachineData.load, Kraken.Effects.All_require_read_access,
-           Width.bytes,
-           haddr, hi]
+           Width.bytes, haddr, hi]
          refine Or.inl ⟨trivial, ⟨⟨by decide, ?_⟩,
            fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm, trivial, trivial, trivial⟩⟩
          first | exact setWidth_widen_64 _ (by decide) | rfl | simp [BitVec.setWidth_eq])
@@ -1061,32 +1067,32 @@ theorem x64Gpr_load_zext {h : Host} {k : Nat} {t : Ty} {rd : Reg64} {a : AddrArg
     x64Mach.FallsTo x64Gpr.condReads h k c (rd :: x64Scratch) [] clob s
       (fun s' => AbiGprHolds (s'.regs.get64 rd) t v ∧ s'.dmem = s.dmem) post := by
   have _ := hrd
-  dsimp only [x64Gpr, x64Load] at hl0
   obtain ⟨ci, hl, rfl⟩ := emitCleanPair_eq_some.mp hl0
-  have hva : x64AddrValid a = true := by cases hv : x64AddrValid a <;> simp_all [x64LoadIns]
+  delta x64LoadIns at hl; dsimp only at hl
+  have hva : x64AddrValid a = true := by
+    cases hv : x64AddrValid a
+    · rw [hv] at hl; cases hl
+    · rfl
+  simp only [hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hl
   have htail : ∃ d_last, emitClean ci = (addrToExpr a).1 ++ [d_last] ∧
       clob = (addrToExpr a).2.2 ∧ loadTailDir t rd (addrToExpr a).2.1 d_last := by
     cases t with
     | bool =>
-      simp only [x64LoadIns, hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-        Option.some.injEq, Prod.mk.injEq] at hl
-      rcases hl with ⟨rfl, rfl⟩
-      exact ⟨_, by simp [addrToExpr, emitClean_append, emitClean_cons, emitClean_nil], rfl, rfl⟩
+      dsimp only at hl; rcases Prod.mk.inj (Option.some.inj hl) with ⟨rfl, rfl⟩
+      exact ⟨_, emitClean_append _ [_], rfl, rfl⟩
     | bits n =>
       rcases (by omega : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64 ∨ (n ≠ 8 ∧ n ≠ 16 ∧ n ≠ 32 ∧ n ≠ 64)) with
-        rfl | rfl | rfl | rfl | hne <;>
-        simp only [x64LoadIns, hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          Option.some.injEq, Prod.mk.injEq] at hl
-      · rcases hl with ⟨rfl, rfl⟩
-        exact ⟨_, by simp [addrToExpr, emitClean_append, emitClean_cons, emitClean_nil], rfl, rfl⟩
-      · rcases hl with ⟨rfl, rfl⟩
-        exact ⟨_, by simp [addrToExpr, emitClean_append, emitClean_cons, emitClean_nil], rfl, rfl⟩
-      · rcases hl with ⟨rfl, rfl⟩
-        exact ⟨_, by simp [addrToExpr, emitClean_append, emitClean_cons, emitClean_nil], rfl, rfl⟩
-      · rcases hl with ⟨rfl, rfl⟩
-        exact ⟨_, by simp [addrToExpr, emitClean_append, emitClean_cons, emitClean_nil], rfl, rfl⟩
+        rfl | rfl | rfl | rfl | hne <;> (try dsimp only at hl)
+      · rcases Prod.mk.inj (Option.some.inj hl) with ⟨rfl, rfl⟩
+        exact ⟨_, emitClean_append _ [_], rfl, rfl⟩
+      · rcases Prod.mk.inj (Option.some.inj hl) with ⟨rfl, rfl⟩
+        exact ⟨_, emitClean_append _ [_], rfl, rfl⟩
+      · rcases Prod.mk.inj (Option.some.inj hl) with ⟨rfl, rfl⟩
+        exact ⟨_, emitClean_append _ [_], rfl, rfl⟩
+      · rcases Prod.mk.inj (Option.some.inj hl) with ⟨rfl, rfl⟩
+        exact ⟨_, emitClean_append _ [_], rfl, rfl⟩
       · simp [hne.1, hne.2.1, hne.2.2.1, hne.2.2.2] at hl
-    | float _ | pair _ _ => simp [x64LoadIns] at hl
+    | float _ | pair _ _ => cases hl
   obtain ⟨d_last, hci_eq, rfl, hdl⟩ := htail
   rw [hci_eq]
   refine x64_fallsTo_of_wp fun {_} _ => ?_
@@ -1124,19 +1130,20 @@ theorem x64Gpr_load_zero32 (_ : x64Gpr.zeroUpper32Load = true) {h : Host} {k : N
     x64Mach.FallsTo x64Gpr.condReads h k c (rd :: x64Scratch) [] clob s
       (fun s' => s'.regs.get64 rd = v.setWidth 64 ∧ s'.dmem = s.dmem) post := by
   have _ := hrd
-  dsimp only [x64Gpr, x64Load] at hl0
   obtain ⟨ci, hl, rfl⟩ := emitCleanPair_eq_some.mp hl0
-  have hva : x64AddrValid a = true := by cases hv : x64AddrValid a <;> simp_all [x64LoadIns]
-  simp only [x64LoadIns, hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+  delta x64LoadIns at hl; dsimp only at hl
+  have hva : x64AddrValid a = true := by
+    cases hv : x64AddrValid a
+    · rw [hv] at hl; cases hl
+    · rfl
+  simp only [hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
     Option.some.injEq, Prod.mk.injEq] at hl
   rcases hl with ⟨rfl, rfl⟩
-  rw [show emitClean ((addrToExprIns a).1 ++
-        [x64InsI .W32 (.mov (.reg (d rd)) (.mem (addrToExprIns a).2.1))]) =
-      (addrToExpr a).1 ++ [ins32 (.mov (.reg (d rd)) (.mem (addrToExpr a).2.1))] by
-    simp [addrToExpr, emitClean_append, emitClean_cons, emitClean_nil]]
+  rw [emitClean_append _ [_], emitClean_cons, emitClean_nil]
   refine x64_fallsTo_of_wp fun {_} _ => ?_
   refine Program.wp.append (wp_addrToExpr s s a ha fun _ _ => rfl) ?_
   rintro s1 ⟨_, hr1, hm1, hz1, haddr1, hf1⟩
+  dsimp only [addrToExpr] at haddr1
   obtain ⟨i, hi, rfl⟩ := loadVal_bits_spec (Or.inr (Or.inr (Or.inl rfl))) (hm1 ▸ hlv)
   refine Program.wp.mono (Q := fun s2 => s2.regs.get64 rd = (BitVec.ofInt 32 i).setWidth 64 ∧
       (∀ r, r ≠ rd → s2.regs.get64 r = s1.regs.get64 r) ∧
@@ -1189,33 +1196,20 @@ theorem x64Gpr_loadSext_spec {h : Host} {k m n : Nat} {rd : Reg64} {a : AddrArg 
     (hlv : loadVal s.dmem (.bits m) (a.eval s.regs.get64) = some v) :
     x64Mach.FallsTo x64Gpr.condReads h k c (rd :: x64Scratch) [] clob s
       (fun s' => s'.regs.get64 rd = v.signExtend 64 ∧ s'.dmem = s.dmem) post := by
-  dsimp only [x64Gpr, x64LoadSext] at hl0
   obtain ⟨ci, hl, rfl⟩ := emitCleanPair_eq_some.mp hl0
-  unfold x64LoadSextIns at hl
+  delta x64LoadSextIns at hl
   split at hl
   · simp at hl
   rcases (by omega : m = 8 ∨ m = 16 ∨ m = 32 ∨ (m ≠ 8 ∧ m ≠ 16 ∧ m ≠ 32)) with
     rfl | rfl | rfl | hne
-  · simp only [Option.some.injEq, Prod.mk.injEq] at hl
-    rcases hl with ⟨rfl, rfl⟩
-    rw [show emitClean ((addrToExprIns a).1 ++
-          [x64InsI .W64 (.movsx (.reg (q rd)) (.mem (addrToExprIns a).2.1 : RegOrMem .W8))]) =
-        (addrToExpr a).1 ++ [ins (.movsx (.reg (q rd)) (.mem (addrToExpr a).2.1 : RegOrMem .W8))]
-        by simp [addrToExpr, emitClean_append, emitClean_cons, emitClean_nil]]
+  · rcases Prod.mk.inj (Option.some.inj hl) with ⟨rfl, rfl⟩
+    rw [emitClean_append _ [_], emitClean_cons, emitClean_nil]
     exact x64_loadSext_core .W8 (Or.inl rfl) ha hlv
-  · simp only [Option.some.injEq, Prod.mk.injEq] at hl
-    rcases hl with ⟨rfl, rfl⟩
-    rw [show emitClean ((addrToExprIns a).1 ++
-          [x64InsI .W64 (.movsx (.reg (q rd)) (.mem (addrToExprIns a).2.1 : RegOrMem .W16))]) =
-        (addrToExpr a).1 ++ [ins (.movsx (.reg (q rd)) (.mem (addrToExpr a).2.1 : RegOrMem .W16))]
-        by simp [addrToExpr, emitClean_append, emitClean_cons, emitClean_nil]]
+  · rcases Prod.mk.inj (Option.some.inj hl) with ⟨rfl, rfl⟩
+    rw [emitClean_append _ [_], emitClean_cons, emitClean_nil]
     exact x64_loadSext_core .W16 (Or.inr (Or.inl rfl)) ha hlv
-  · simp only [Option.some.injEq, Prod.mk.injEq] at hl
-    rcases hl with ⟨rfl, rfl⟩
-    rw [show emitClean ((addrToExprIns a).1 ++
-          [x64InsI .W64 (.movsx (.reg (q rd)) (.mem (addrToExprIns a).2.1 : RegOrMem .W32))]) =
-        (addrToExpr a).1 ++ [ins (.movsx (.reg (q rd)) (.mem (addrToExpr a).2.1 : RegOrMem .W32))]
-        by simp [addrToExpr, emitClean_append, emitClean_cons, emitClean_nil]]
+  · rcases Prod.mk.inj (Option.some.inj hl) with ⟨rfl, rfl⟩
+    rw [emitClean_append _ [_], emitClean_cons, emitClean_nil]
     exact x64_loadSext_core .W32 (Or.inr (Or.inr rfl)) ha hlv
   · simp [hne.1, hne.2.1, hne.2.2] at hl
 
@@ -1230,22 +1224,23 @@ theorem x64Gpr_store_spec {h : Host} {k : Nat} {t : Ty} {pa : PArg Reg64 RegMm C
       (fun s' => s'.dmem = storeMem s.dmem t (a.eval s.regs.get64) v) post := by
   have ha : ∀ r ∈ a.regs, r ∉ x64Scratch := fun r hr => hregs r (List.mem_append_right _ hr)
   obtain ⟨iload, hload⟩ := hok
-  dsimp only [x64Gpr, x64Store] at hs0
   obtain ⟨ci, hs, rfl⟩ := emitCleanPair_eq_some.mp hs0
-  have hva : x64AddrValid a = true := by
-    cases hv : x64AddrValid a <;> cases t <;> simp_all [x64StoreIns]
   cases t with
   | bool =>
+    delta x64StoreIns at hs; dsimp only at hs
+    have hva : x64AddrValid a = true := by
+      cases hv : x64AddrValid a
+      · rw [hv] at hs; cases hs
+      · rfl
+    simp only [hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hs
     have hload1 : s.dmem.loadInt (a.eval s.regs.get64) 1 = some iload := hload
     rw [storeMem_bool_eq]
     cases pa with
     | gpr rx =>
-      simp only [x64StoreIns, hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-        Option.some.injEq, Prod.mk.injEq] at hs
-      rcases hs with ⟨rfl, rfl⟩
+      dsimp only at hs; rcases Prod.mk.inj (Option.some.inj hs) with ⟨rfl, rfl⟩
       simp only [emitClean_append, emitClean_cons, emitClean_nil]
       have hrx : rx ≠ .r10 ∧ rx ≠ .r11 :=
-        ne_of_not_mem_x64Scratch (hregs rx (by simp [PArg.gprs]))
+        ne_of_not_mem_x64Scratch (hregs rx (List.mem_append_left _ List.mem_cons_self))
       have hrx8 : (s.regs.get64 rx).setWidth 8 = BitVec.ofNat 8 v.toNat := hpa
       refine x64_fallsTo_of_wp fun {_} _ => ?_
       refine Program.wp.append (wp_addrToExpr s s a ha fun _ _ => rfl) ?_
@@ -1260,9 +1255,7 @@ theorem x64Gpr_store_spec {h : Host} {k : Nat} {t : Ty} {pa : PArg Reg64 RegMm C
       exact Or.inl ⟨trivial, trivial,
         x64_frame_of_eq (fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1) hz1 hf1⟩
     | imm b0 =>
-      simp only [x64StoreIns, hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-        Option.some.injEq, Prod.mk.injEq] at hs
-      rcases hs with ⟨rfl, rfl⟩
+      dsimp only at hs; rcases Prod.mk.inj (Option.some.inj hs) with ⟨rfl, rfl⟩
       rcases hpa with rfl
       simp only [emitClean_append, emitClean_cons, emitClean_nil]
       refine x64_fallsTo_of_wp fun {_} _ => ?_
@@ -1278,9 +1271,7 @@ theorem x64Gpr_store_spec {h : Host} {k : Nat} {t : Ty} {pa : PArg Reg64 RegMm C
       exact Or.inl ⟨trivial, trivial,
         x64_frame_of_eq (fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1) hz1 hf1⟩
     | flag cc =>
-      simp only [x64StoreIns, hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-        Option.some.injEq, Prod.mk.injEq] at hs
-      rcases hs with ⟨rfl, rfl⟩
+      dsimp only at hs; rcases Prod.mk.inj (Option.some.inj hs) with ⟨rfl, rfl⟩
       simp only [emitClean_cons, emitClean_append, emitClean_nil]
       have hcc : cc.interp s.status = v := hpa
       refine x64_fallsTo_of_wp fun {_} _ => ?_
@@ -1302,9 +1293,14 @@ theorem x64Gpr_store_spec {h : Host} {k : Nat} {t : Ty} {pa : PArg Reg64 RegMm C
       intro r hr
       have hne := ne_of_not_mem_x64Scratch hr
       rw [hr2 r hne.1, Reg64s.get64_set64_of_ne _ .r11 r _ hne.2.symm]
-    | vec _ => simp [x64StoreIns] at hs
+    | vec _ => cases hs
   | bits n =>
-    simp only [x64StoreIns, hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hs
+    delta x64StoreIns at hs; dsimp only at hs
+    have hva : x64AddrValid a = true := by
+      cases hv : x64AddrValid a
+      · rw [hv] at hs; cases hs
+      · rfl
+    simp only [hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hs
     refine withWidth_elim hs fun w hn hw => ?_
     subst hn
     have hwn : w.bits = 8 ∨ w.bits = 16 ∨ w.bits = 32 ∨ w.bits = 64 := by
@@ -1320,7 +1316,7 @@ theorem x64Gpr_store_spec {h : Host} {k : Nat} {t : Ty} {pa : PArg Reg64 RegMm C
       rcases hw with ⟨rfl, rfl⟩
       simp only [emitClean_append, emitClean_cons, emitClean_nil]
       have hrx : rx ≠ .r10 ∧ rx ≠ .r11 :=
-        ne_of_not_mem_x64Scratch (hregs rx (by simp [PArg.gprs]))
+        ne_of_not_mem_x64Scratch (hregs rx (List.mem_append_left _ List.mem_cons_self))
       have hrxw : (s.regs.get64 rx).setWidth w.bits = v := (GprHolds.bits_iff w _ _).1 hpa
       refine x64_fallsTo_of_wp fun {_} _ => ?_
       refine Program.wp.append (wp_addrToExpr s s a ha fun _ _ => rfl) ?_
@@ -1385,7 +1381,7 @@ theorem x64Gpr_store_spec {h : Host} {k : Nat} {t : Ty} {pa : PArg Reg64 RegMm C
         have hne := ne_of_not_mem_x64Scratch hr
         rw [Reg64s.get64_set64_of_ne _ .r11 r _ hne.2.symm, hr1 r hne.1]
     | vec _ => simp at hw
-  | float _ | pair _ _ => simp [x64StoreIns] at hs
+  | float _ | pair _ _ => delta x64StoreIns at hs; dsimp only at hs; cases hs
 
 /-! ## 6. Shared `BEq`, `BitVec`, `bswap`, `atDisp`, and `OpPost` Combinators (`IselLemmas2`–`3`) -/
 
@@ -1393,7 +1389,7 @@ theorem x64Gpr_store_spec {h : Host} {k : Nat} {t : Ty} {pa : PArg Reg64 RegMm C
   cases r1 <;> cases r2 <;> decide
 
 @[simp] theorem bne_reg64_iff (r1 r2 : Reg64) : (r1 != r2) = true ↔ r1 ≠ r2 := by
-  cases r1 <;> cases r2 <;> decide
+  rw [bne, Bool.not_eq_true', ← Bool.not_eq_true, beq_reg64_iff]
 
 @[simp] theorem beq_cond_iff (c1 c2 : CondCode) : (c1 == c2) = true ↔ c1 = c2 := by
   cases c1 <;> cases c2 <;> decide
@@ -1419,7 +1415,7 @@ theorem setWidth_neg_le {m n : Nat} (hmn : m ≤ n) (x : BitVec n) :
 theorem setWidth_signExtend_of_le {m n k : Nat} (_hmn : m ≤ n) (hnk : n ≤ k) (v : BitVec m) :
     (v.signExtend k).setWidth n = v.signExtend n := by bv_bit_grind
 
-theorem bswap_go_getLsbD {w : Nat} (x : BitVec w) :
+private theorem bswap_go_getLsbD {w : Nat} (x : BitVec w) :
     ∀ (m i : Nat), i < 8 * m →
       (bswapBits.go x m).getLsbD i = x.getLsbD (8 * (m - 1 - i / 8) + i % 8) := by
   intro m
@@ -1476,9 +1472,9 @@ theorem atIdx_interp [Kraken.Labels] (regs : Reg64s) (ri : Reg64) (sc : AddrScal
   simp only [BitVec.ofInt_toInt, BitVec.ofInt_natCast]
   congr 1
   · rw [show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.zero_add]
-    cases sc <;> apply BitVec.eq_of_toNat_eq <;>
-      simp [scaleWidth, AddrScale.shift, Width.bytes, BitVec.toNat_mul,
-        BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm]
+    cases sc <;> apply BitVec.eq_of_toNat_eq <;> (
+      delta scaleWidth AddrScale.shift Width.bytes; dsimp only
+      simp [BitVec.toNat_mul, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm])
   · rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
 
 /-- Standard single-GPR fallthrough postcondition for `x64Op`. -/
@@ -1640,7 +1636,7 @@ theorem X64RegFrame.append_scratch {s s' : MachineData} {rd : Reg64}
 
 /-- Build `x64Mach.Frame` from `X64RegFrame`, vector invariance, and flag mask
 (mirroring `armFrame_upd_regs`). -/
-theorem x64Frame_upd_regs {s s' : MachineData} {gClob : List Reg64} {fClob : FlagMask}
+private theorem x64Frame_upd_regs {s s' : MachineData} {gClob : List Reg64} {fClob : FlagMask}
     (hkeep : X64RegFrame s s' gClob) (hzm : s'.zmms = s.zmms)
     (hflg : fClob = maskAll ∨ s'.status = s.status) :
     x64Mach.Frame x64CondReads s s' gClob [] fClob :=
@@ -1649,13 +1645,13 @@ theorem x64Frame_upd_regs {s s' : MachineData} {gClob : List Reg64} {fClob : Fla
     · exact updFlags_maskAll s s'
     · exact updFlags_of_status_eq hst fClob)
 
-theorem x64Frame_upd_regs_sub {s s' : MachineData} {g₁ g₂ : List Reg64} {fClob : FlagMask}
+private theorem x64Frame_upd_regs_sub {s s' : MachineData} {g₁ g₂ : List Reg64} {fClob : FlagMask}
     (hkeep : X64RegFrame s s' g₁) (hsub : ∀ r ∈ g₁, r ∈ g₂) (hzm : s'.zmms = s.zmms)
     (hup : x64Mach.UpdFlags x64CondReads s s' fClob) :
     x64Mach.Frame x64CondReads s s' g₂ [] fClob :=
   x64_frame_of_eq (hkeep.mono hsub) hzm hup
 
-theorem x64_pargHolds_bits_of_regFrame {s s' : MachineData} {gClob : List Reg64} {n : Nat}
+private theorem x64_pargHolds_bits_of_regFrame {s s' : MachineData} {gClob : List Reg64} {n : Nat}
     {pa : PArg Reg64 RegMm CondCode (.bits n)} {v : BitVec n}
     (hkeep : X64RegFrame s s' gClob) (hzm : s'.zmms = s.zmms)
     (hp : x64Mach.PArgHolds s (.bits n) pa v) (hg : ∀ r ∈ pa.gprs, r ∉ gClob) :
@@ -1663,10 +1659,10 @@ theorem x64_pargHolds_bits_of_regFrame {s s' : MachineData} {gClob : List Reg64}
   cases pa with
   | imm _ => exact hp
   | gpr r =>
-    dsimp only [Machine.PArgHolds, Machine.getGpr, x64Mach] at hp ⊢
-    rw [hkeep r (hg r (by simp [PArg.gprs]))]; exact hp
+    delta Machine.PArgHolds at hp ⊢; dsimp only at hp ⊢
+    rw [hkeep r (hg r List.mem_cons_self)]; exact hp
   | vec vr =>
-    dsimp only [Machine.PArgHolds, Machine.getVec, x64Mach] at hp ⊢
+    delta Machine.PArgHolds at hp ⊢; dsimp only at hp ⊢
     rw [hzm]; exact hp
 
 theorem x64_pargHolds_bits_set64 {s : MachineData} {n : Nat}
@@ -1695,7 +1691,7 @@ theorem OpPostZ.of_regFrame {z32 : Bool} {w : Width} {rd : Reg64} {clob : FlagMa
   | false => rfl
   | true => exact absurd rfl ((bne_reg64_iff r r).1 h)
 
-theorem ne_of_reg64_beq_false {r₁ r₂ : Reg64} (h : (r₁ == r₂) = false) : r₁ ≠ r₂ :=
+private theorem ne_of_reg64_beq_false {r₁ r₂ : Reg64} (h : (r₁ == r₂) = false) : r₁ ≠ r₂ :=
   fun heq => by subst heq; simp at h
 
 theorem reg64_beq_false_of_ne {r₁ r₂ : Reg64} (h : r₁ ≠ r₂) : (r₁ == r₂) = false := by

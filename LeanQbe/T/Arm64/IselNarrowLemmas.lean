@@ -55,13 +55,15 @@ private theorem armCmpSeqFinish_wp [Host] {cmpCode : List Instr} {cond : ArmCond
   cases dst with
   | vec v => exact v.elim
   | flag cf =>
-    dsimp only [armCmpSeqFinish] at hfin; split at hfin
-    · rename_i heq; simp only [beq_iff_eq] at heq; subst heq
+    delta armCmpSeqFinish at hfin; dsimp only at hfin
+    by_cases heq : (cf == cond) = true
+    · rw [ite_eq_left heq] at hfin
+      simp only [beq_iff_eq] at heq; subst heq
       rcases Option.some.inj hfin with ⟨rfl, rfl⟩
       refine armWp_mono hcmp ?_; rintro sx ⟨hcc, hfx, hdm, hfr⟩
       exact ⟨by simpa [Machine.PDstHolds, Machine.evalCond] using hcc,
         (fun _ h => nomatch h), hfx, hdm, hfr⟩
-    · cases hfin
+    · rw [ite_eq_right heq] at hfin; cases hfin
   | gpr r => cases r with
     | SP => cases hfin
     | reg d =>
@@ -172,7 +174,7 @@ theorem armCmpZextOp_noLab {o : CmpOp} {n : Nat} {az bz : Bool}
     Kraken.Directive.label l ∉ c :=
   emitCleanPair_noLab hc l
 
-theorem armAbi32 {n : Nat} (_hn : n ≤ 32) {s : MachineData} {rx : XReg} {v : BitVec n}
+private theorem armAbi32 {n : Nat} (_hn : n ≤ 32) {s : MachineData} {rx : XReg} {v : BitVec n}
     (h : AbiGprHolds (armMach.getGpr s (.reg rx)) (.bits n) v) :
     (s.regs.getXReg rx).toBitVec.setWidth 32 = v.setWidth 32 := by
   have h1 := h.2
@@ -214,11 +216,12 @@ theorem armCmpZextOp_spec {h : Host} {k : Nat} {o : CmpOp} {n : Nat} {az bz : Bo
       simpa [tupDstGprs] using hd
     refine armFallsTo_of_wp (armWp_mono (armCmpOp_wp o pa pb dst hf hga hgb hd' hpa0 hpb0) ?_)
     rintro s' ⟨hpd, _, hdm, hfr⟩
-    rw [show tupDstGprs (ts := [.bool]) (dst, ()) = dst.gprs by simp [tupDstGprs]] at hfr
+    rw [show tupDstGprs (ts := [.bool]) (dst, ()) = dst.gprs by
+      delta tupDstGprs; exact List.append_nil _] at hfr
     exact ⟨⟨hpd, hdm⟩, hfr⟩
-  dsimp only [armCmpZextOpIns] at hc
+  delta armCmpZextOpIns at hc
   by_cases hcond : ((n == 8 || n == 16) && !armIsSignedCmp o) = true
-  · simp only [hcond, ↓reduceIte] at hc
+  · rw [ite_eq_left hcond] at hc
     have h816 : n = 8 ∨ n = 16 := by
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcond; exact hcond.1
     have hsgn : armIsSignedCmp o = false := by
@@ -463,9 +466,10 @@ theorem armCmpZeroJcc_spec {h : Host} {k j : Nat} {co : CmpOp} {n : Nat} {r : Re
     armMach.Run h k s post := by
   letI := h
   obtain ⟨⟨insns, cl'⟩, hcins, rfl, rfl⟩ := Option.map_eq_some_iff.mp hins
-  dsimp only [armCmpZeroJccIns] at hcins
-  split at hcins; · simp at hcins
-  rename_i hn_mem
+  delta armCmpZeroJccIns at hcins
+  have hn_mem : ¬(![8, 16, 32, 64].contains n) = true := fun hb => by
+    rw [ite_eq_left hb] at hcins; cases hcins
+  rw [ite_eq_right hn_mem] at hcins
   have hn_mem' : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64 := by
     simp only [Bool.not_eq_true'] at hn_mem
     by_cases h8 : n = 8
@@ -641,7 +645,7 @@ theorem armCmpZeroZextJcc_spec {h : Host} {k j : Nat} {isZext : Bool} {co : CmpO
   have fallback : armCmpZeroJcc co n r l = some (c, clob) → armMach.Run h k s post := fun hf =>
     armCmpZeroJcc_spec hf hc hl hv_gpr hk
   obtain ⟨ci, hci, rfl⟩ := emitCleanPair_eq_some.mp hins
-  dsimp only [armCmpZeroZextJccIns] at hci
+  delta armCmpZeroZextJccIns at hci
   by_cases hcond : (isZext && (n == 8 || n == 16)) = true
   · simp only [hcond, ↓reduceIte] at hci
     have hisZ : isZext = true := by simp only [Bool.and_eq_true] at hcond; exact hcond.1
@@ -802,12 +806,12 @@ private theorem armCmpZeroMemJccTail_spec {h : Host} {k j : Nat} {co : CmpOp} {n
       (co.evalBits va 0#n = false → armMach.Run h (k + c.length) s' post)) :
     armMach.Run h k s post := by
   obtain ⟨ci, hci, rfl⟩ := emitCleanPair_eq_some.mp hins
-  dsimp only [armCmpZeroMemJccTail] at hci
-  split at hci; · cases hci
-  obtain ⟨⟨lc, cl0⟩, hldEq, hci⟩ := Option.bind_eq_some_iff.mp hci
-  split at hci
-  · rename_i li hli
-    simp only at hli; subst hli
+  delta armCmpZeroMemJccTail at hci
+  by_cases hbw : (!(n == 8 || n == 16)) = true
+  · rw [ite_eq_left hbw] at hci; cases hci
+  · rw [ite_eq_right hbw] at hci
+    obtain ⟨⟨lc, cl0⟩, hldEq, hci⟩ := Option.bind_eq_some_iff.mp hci
+    rcases lc with _ | ⟨li, _ | _⟩ <;> dsimp only at hci <;> try (cases hci; done)
     obtain ⟨⟨bc, cl⟩, hbc, hci⟩ := Option.bind_eq_some_iff.mp hci
     simp only [Option.some.injEq, Prod.mk.injEq] at hci
     obtain ⟨rfl, rfl⟩ := hci
@@ -822,7 +826,6 @@ private theorem armCmpZeroMemJccTail_spec {h : Host} {k j : Nat} {co : CmpOp} {n
     have hk' := hk s' ((hfr₁.trans hfr).weaken (fun _ hx => (List.mem_append.mp hx).elim id id)
       (fun v => v.elim) (by simp [maskNone])) (hdm.trans hdm₁)
     simpa [Nat.add_assoc, Nat.add_comm 1, emitClean] using hk'
-  · cases hci
 
 /-- `GprTargetHooksExt.cmpZeroMemJcc_spec` for `armCmpZeroMemJcc` (`ldrb`/`ldrh` + `CBZ`/`TBZ`). -/
 theorem armCmpZeroMemJcc_spec {h : Host} {k j : Nat} {co : CmpOp} {w : Nat} {a : AddrArg Reg}
@@ -873,10 +876,12 @@ private theorem armCmpMemFlagsOut_swapped {o : CmpOp} {n : Nat}
     (hsw : armCmpMemSwapped o dst = true) : armCmpMemFlagsOut o n pb dst = none := by
   cases dst with
   | vec v => exact v.elim
-  | gpr r => simp [armCmpMemSwapped] at hsw
+  | gpr r => delta armCmpMemSwapped at hsw; cases hsw
   | flag cf =>
-    simp only [armCmpMemSwapped, Bool.and_eq_true, bne_iff_ne, ne_eq] at hsw
-    simp [armCmpMemFlagsOut, hsw.1]
+    delta armCmpMemSwapped at hsw; dsimp only at hsw
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hsw
+    delta armCmpMemFlagsOut; dsimp only
+    simp [hsw.1]
 
 /-- Reversed `SUBS zr, rb, x17` sets `subs (y - x) y x`. -/
 private theorem armSubsRev_wp [Host] (w : RegWidth) {rb : XReg} {x y : BitVec w.bits}
@@ -941,17 +946,20 @@ private theorem armCmpMemSwapSeq_wp [Host] {o : CmpOp} {n : Nat}
   cases pb with
   | vec v => exact v.elim
   | gpr r => cases r with
-    | SP => simp [armCmpMemSwapSeq] at hsq
+    | SP => delta armCmpMemSwapSeq at hsq; cases hsq
     | reg rb =>
       have hne : rb ≠ .X16 ∧ rb ≠ .X17 := by
-        simpa using ne_of_not_mem_armScratch (hgb (.reg rb) (by simp))
+        simpa using ne_of_not_mem_armScratch (hgb (.reg rb) List.mem_cons_self)
       have hrb : (s₂.regs.getXReg rb).toBitVec.setWidth n = vb := by
-        rw [hkeep rb hne.1 hne.2]; simpa [Machine.PArgHolds, GprHolds, get_reg] using hpb.2
+        rw [hkeep rb hne.1 hne.2]
+        delta Machine.PArgHolds GprHolds at hpb; dsimp only at hpb
+        simpa [get_reg] using hpb.2
       rcases hn with hw | hw
       · have hb : (n == 8 || n == 16) = true := by rcases hw with rfl | rfl <;> rfl
         have hn0 : 0 < n := by rcases hw with rfl | rfl <;> decide
         have hn32 : n ≤ 32 := by rcases hw with rfl | rfl <;> decide
-        simp only [armCmpMemSwapSeq, hb, ↓reduceIte, Option.some.injEq] at hsq; subst hsq
+        delta armCmpMemSwapSeq at hsq
+        simp only [hb, ↓reduceIte, Option.some.injEq] at hsq; subst hsq
         rw [emitClean_cons]
         refine armWp_cons (armExt32_wp sgn hn0 hn32 .X16 rb s₂ vb hrb) ?_
         rintro s₃ rfl
@@ -959,8 +967,8 @@ private theorem armCmpMemSwapSeq_wp [Host] {o : CmpOp} {n : Nat}
           (hfrX16 _)) fun _ ⟨_, hst, hdm, hfr⟩ => ⟨hev816 hw hst, hdm, hfr, fun _ hn => by
             rcases hw with h | h <;> rcases hn with h' | h' <;> cases (h.symm.trans h')⟩
       · have hb : (n == 8 || n == 16) = false := by rcases hw with rfl | rfl <;> rfl
-        simp only [armCmpMemSwapSeq, hb, Bool.false_eq_true, ↓reduceIte,
-          Option.some.injEq] at hsq
+        delta armCmpMemSwapSeq at hsq
+        simp only [hb, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hsq
         subst hsq
         rcases hw with rfl | rfl
         · exact armWp_mono (armSubsRev_wp .W32 hrb (h17b (Or.inl rfl)) hdm₂ hfr₂)
@@ -973,7 +981,7 @@ private theorem armCmpMemSwapSeq_wp [Host] {o : CmpOp} {n : Nat}
     rw [show cb = vb from hpb] at hsq
     rcases hn with hw | hw
     · have hb : (n == 8 || n == 16) = true := by rcases hw with rfl | rfl <;> rfl
-      simp only [armCmpMemSwapSeq, hb, ↓reduceIte, Option.some.injEq] at hsq; subst hsq
+      delta armCmpMemSwapSeq at hsq; simp only [hb, ↓reduceIte, Option.some.injEq] at hsq; subst hsq
       rw [emitClean_append]
       refine armWp_append (armMovImm_wp .X16
         ((if sgn then vb.signExtend 32 else vb.setWidth 32).setWidth 64) s₂) ?_
@@ -982,7 +990,8 @@ private theorem armCmpMemSwapSeq_wp [Host] {o : CmpOp} {n : Nat}
         (hfrX16 _)) fun _ ⟨_, hst, hdm, hfr⟩ =>
           ⟨hev816 hw hst, hdm, hfr, fun ⟨_, h⟩ => by cases h⟩
     · have hb : (n == 8 || n == 16) = false := by rcases hw with rfl | rfl <;> rfl
-      simp only [armCmpMemSwapSeq, hb, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hsq
+      delta armCmpMemSwapSeq at hsq
+      simp only [hb, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hsq
       subst hsq
       rw [emitClean_append]
       refine armWp_append (armMovImm_wp .X16 (vb.setWidth 64) s₂) ?_
@@ -1104,8 +1113,8 @@ private theorem armCmpMemTail_imm_wp [Host] {o : CmpOp} {n : Nat}
       rintro s₄ ⟨_, hst₄, hdm₄, hfr₄⟩
       obtain ⟨hcc, hfc⟩ := hSub816 h816 hst₄
       refine ⟨hcc, ⟨hfc, fun hk => ?_⟩, hdm₄, hfr₄⟩
-      have hkx := (hk16 hk).2
-      dsimp only [armCmpMemKeepX16] at hkx
+      have hkx : armCmpMemKeepX16 o n (.imm cb) dst = true := (hk16 hk).2
+      delta armCmpMemKeepX16 at hkx; dsimp only at hkx
       simp only [Bool.eq_false_iff.mpr hsw, Bool.false_eq_true, ↓reduceIte] at hkx
       simp only [h816b, ↓reduceIte] at hkx
       dsimp only [sgn] at hci
@@ -1153,8 +1162,8 @@ private theorem armCmpMemTail_imm_wp [Host] {o : CmpOp} {n : Nat}
         obtain ⟨hcc, hfc⟩ := hSub3264 (Or.inl rfl) hst₄
         refine ⟨hcc, ⟨fun {lf} hfl => ?_, fun hk => ?_⟩, hdm₄, hfr₄⟩
         · obtain rfl := hflTrue hfl; exact hfc
-        · have hkx := (hk16 hk).2
-          dsimp only [armCmpMemKeepX16] at hkx
+        · have hkx : armCmpMemKeepX16 o 32 (.imm cb) dst = true := (hk16 hk).2
+          delta armCmpMemKeepX16 at hkx; dsimp only at hkx
           simp only [Bool.eq_false_iff.mpr hsw, Bool.false_eq_true, ↓reduceIte] at hkx
           simp [rw, armWidthOf] at hkx hci
           simp [hci] at hkx
@@ -1173,13 +1182,13 @@ private theorem armCmpMemTail_imm_wp [Host] {o : CmpOp} {n : Nat}
         obtain ⟨hcc, hfc⟩ := hSub3264 (Or.inr rfl) hst₄
         refine ⟨hcc, ⟨fun {lf} hfl => ?_, fun hk => ?_⟩, hdm₄, hfr₄⟩
         · obtain rfl := hflTrue hfl; exact hfc
-        · have hkx := (hk16 hk).2
-          dsimp only [armCmpMemKeepX16] at hkx
+        · have hkx : armCmpMemKeepX16 o 64 (.imm cb) dst = true := (hk16 hk).2
+          delta armCmpMemKeepX16 at hkx; dsimp only at hkx
           simp only [Bool.eq_false_iff.mpr hsw, Bool.false_eq_true, ↓reduceIte] at hkx
           simp [rw, armWidthOf] at hkx hci
           simp [hci] at hkx
 
-theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Instr}
+private theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Instr}
     {addr : AddrExpr} {effAddr : BitVec 64} {pb : PArg Reg Empty ArmCond (.bits n)}
     {dst : PDst Reg Empty ArmCond .bool} {ci : List Instr} {clob : FlagMask}
     {va vb : BitVec n} {s : MachineData} {keep16 : Bool}
@@ -1315,25 +1324,25 @@ theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Instr}
     exact armCmpCond_subs hw co va vb
   have hflTrue : ∀ {pb' : PArg Reg Empty ArmCond (.bits n)} {lf : Bool},
       armCmpMemFlagsOut o n pb' dst = some lf → lf = true := fun {pb'} {lf} hfl => by
-    dsimp only [armCmpMemFlagsOut] at hfl
+    delta armCmpMemFlagsOut at hfl
     split at hfl; · cases hfl
     split at hfl; · cases hfl
-    · cases pb' with
-      | vec v => exact v.elim
-      | gpr r => cases r with
-        | SP => simp at hfl
-        | reg _ => cases dst with
-          | vec v => exact v.elim
-          | gpr r' => cases r' <;> simp at hfl <;> exact hfl
-          | flag cf =>
-            by_cases hcf : (cf == armCmpCond o) = true <;> simp [hcf] at hfl
-            exact hfl
-      | imm _ => cases dst with
+    cases pb' with
+    | vec v => exact v.elim
+    | gpr r => cases r with
+      | SP => simp at hfl
+      | reg _ => cases dst with
         | vec v => exact v.elim
         | gpr r' => cases r' <;> simp at hfl <;> exact hfl
         | flag cf =>
           by_cases hcf : (cf == armCmpCond o) = true <;> simp [hcf] at hfl
           exact hfl
+    | imm _ => cases dst with
+      | vec v => exact v.elim
+      | gpr r' => cases r' <;> simp at hfl <;> exact hfl
+      | flag cf =>
+        by_cases hcf : (cf == armCmpCond o) = true <;> simp [hcf] at hfl
+        exact hfl
   have hSub816 : ∀ {sx : MachineData} (hw : n = 8 ∨ n = 16),
       sx.status = StatusFlags.subs
         ((if sgn then va.signExtend 32 else va.setWidth 32) -
@@ -1344,21 +1353,22 @@ theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Instr}
       (∀ {lf}, armCmpMemFlagsOut o n pb dst = some lf →
         FlagCmpOk armMach armGpr sx (if lf then va else vb) (if lf then vb else va) false) := by
     intro sx hw hst
-    refine ⟨?_, fun {lf} hfl => ?_⟩
+    refine ⟨?_, ?_⟩
     · rw [hst, armCmpCond_subs (Or.inl rfl)]
       cases hs : sgn
       · simp only [Bool.false_eq_true, ↓reduceIte]
         exact cmp_subword_unsigned hw o hs va vb
       · simp only [↓reduceIte]; exact cmp_subword_signed hw o hs va vb
-    · have hsgnT : sgn = true := by
-        dsimp only [armCmpMemFlagsOut] at hfl
+    · intro lf hfl
+      have hsgnT : sgn = true := by
+        delta armCmpMemFlagsOut at hfl
         split at hfl; · cases hfl
         split at hfl; · cases hfl
-        · rename_i hc2
-          cases h : armIsSignedCmp o
-          · have ht' : (n == 8 || n == 16) = true := by rcases hw with rfl | rfl <;> rfl
-            simp [ht', h] at hc2
-          · exact h
+        rename_i hc2
+        cases h : armIsSignedCmp o
+        · have ht' : (n == 8 || n == 16) = true := by rcases hw with rfl | rfl <;> rfl
+          simp [ht', h] at hc2
+        · exact h
       obtain rfl := hflTrue hfl
       rw [hsgnT] at hst
       intro co cnd _ hco; cases hco; dsimp only [Machine.evalCond, armMach]; rw [hst]
@@ -1381,8 +1391,8 @@ theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Instr}
     · rintro sx ⟨hcc, hdm, hfr, hsx16⟩
       refine ⟨hcc, ⟨fun hfl => absurd (hfl.symm.trans (armCmpMemFlagsOut_swapped hsw))
         (by simp), fun hk => ?_⟩, hdm, hfr⟩
-      have hkx := (hk16 hk).2
-      dsimp only [armCmpMemKeepX16] at hkx
+      have hkx : armCmpMemKeepX16 o n pb dst = true := (hk16 hk).2
+      delta armCmpMemKeepX16 at hkx; dsimp only at hkx
       simp only [hsw, ↓reduceIte] at hkx
       cases pb with
       | vec vr => exact vr.elim
@@ -1505,7 +1515,7 @@ theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Instr}
         hdmem₂ hfr₂ hs2_16 hflTrue hSub816 hSub3264
   · exact fun _ ⟨hpd, hab, ⟨hfc, h16⟩, hdm, hfr⟩ => ⟨hpd, hab, hfc, hdm, hfr, h16⟩
 
-theorem armCmpMem_core_wp [Host] {o : CmpOp} {n : Nat} {a : AddrArg Reg}
+private theorem armCmpMem_core_wp [Host] {o : CmpOp} {n : Nat} {a : AddrArg Reg}
     {pb : PArg Reg Empty ArmCond (.bits n)} {dst : PDst Reg Empty ArmCond .bool}
     {ci : List Instr} {clob : FlagMask} {va vb : BitVec n} {s : MachineData}
     (hc : armCmpMemIns o n a pb dst = some (ci, clob))
@@ -1553,7 +1563,8 @@ theorem armCmpMem_core_wp [Host] {o : CmpOp} {n : Nat} {a : AddrArg Reg}
     · have hvat : (!armAddrValid scale a) = true := by simp [hva]
       simp [hvat] at hci
 
-theorem armCmpMemZextIdx_core_wp [Host] {o : CmpOp} {n : Nat} {base idx : Reg} {sc : AddrScale}
+private theorem armCmpMemZextIdx_core_wp [Host] {o : CmpOp} {n : Nat} {base idx : Reg}
+    {sc : AddrScale}
     {disp : Int64} {pb : PArg Reg Empty ArmCond (.bits n)} {dst : PDst Reg Empty ArmCond .bool}
     {ci : List Instr} {clob : FlagMask} {va : BitVec n} {vb : BitVec 64} {vi : BitVec 32}
     {vb_arg : BitVec n} {s : MachineData}
@@ -1916,15 +1927,16 @@ private theorem armCmpSeqFinish_prepend {setup cmpCode : List Instr} {cond : Arm
   cases dst with
   | vec v => exact v.elim
   | flag c =>
-    dsimp only [armCmpSeqFinish] at h
+    delta armCmpSeqFinish at h; dsimp only at h
     by_cases hcc : (c == cond) = true
     · simp only [hcc, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩; exact ⟨cmpCode, by simp [armCmpSeqFinish, hcc], rfl⟩
+      rcases h with ⟨rfl, rfl⟩
+      exact ⟨cmpCode, by delta armCmpSeqFinish; dsimp only; rw [ite_eq_left hcc], rfl⟩
     · simp [hcc] at h
   | gpr r => cases r with
-    | SP => simp [armCmpSeqFinish] at h
+    | SP => delta armCmpSeqFinish at h; cases h
     | reg d =>
-      dsimp only [armCmpSeqFinish] at h
+      delta armCmpSeqFinish at h; dsimp only at h
       rcases Option.some.inj h with ⟨rfl, rfl⟩
       exact ⟨cmpCode ++ [armCset64I d cond], rfl, by simp [List.append_assoc]⟩
 
@@ -1991,10 +2003,13 @@ private theorem armCmpMemFlagsOut_of_noWidth {o : CmpOp} {w : Nat}
     {pb : PArg Reg Empty ArmCond (.bits w)} {pd : PDst Reg Empty ArmCond .bool} {lf : Bool}
     (hw : [8, 16, 32, 64].contains w = true) (hsp : pb ≠ .gpr .SP)
     (hfl : armGpr.cmpMemFlagsOut? o pd = some lf) : armCmpMemFlagsOut o w pb pd = some lf := by
-  dsimp only [armGpr, armCmpMemFlagsOut?] at hfl
-  dsimp only [armCmpMemFlagsOut]
-  split at hfl; · cases hfl
-  rename_i hsgn; have hsgnT : armIsSignedCmp o = true := not_not_eq_true hsgn
+  change armCmpMemFlagsOut? o pd = some lf at hfl
+  delta armCmpMemFlagsOut? at hfl
+  delta armCmpMemFlagsOut
+  have hsgn : ¬(!armIsSignedCmp o) = true := fun hb => by
+    rw [ite_eq_left hb] at hfl; cases hfl
+  rw [ite_eq_right hsgn] at hfl
+  have hsgnT : armIsSignedCmp o = true := not_not_eq_true hsgn
   simp only [hw, ↓reduceIte, Bool.false_eq_true, hsgnT, Bool.not_true, Bool.and_false]
   cases pd with
   | vec v => exact v.elim
@@ -2021,7 +2036,11 @@ private theorem armCmpMem_pb_ne_sp {o : CmpOp} {n : Nat} {setup : List Instr} {a
   intro h; subst h; dsimp only [armCmpMemTailIns] at hc
   split at hc <;>
     (rcases Option.bind_eq_some_iff.mp hc with ⟨_, _, hc'⟩;
-     split at hc' <;> simp [armCmpMemSwapSeq] at hc')
+     by_cases hsw : armCmpMemSwapped o pd = true
+     · rw [ite_eq_left hsw] at hc'
+       rcases Option.bind_eq_some_iff.mp hc' with ⟨_, hsq, _⟩
+       delta armCmpMemSwapSeq at hsq; cases hsq
+     · rw [ite_eq_right hsw] at hc'; cases hc')
 
 private theorem armCmpMemTail_addrScr_finish [Host] {o : CmpOp} {w : Nat}
     {setup : List Instr} {addr : AddrExpr} {effAddr : BitVec 64}
@@ -2114,9 +2133,9 @@ private theorem armCmpMemTail_addrScr_finish [Host] {o : CmpOp} {w : Nat}
         exact scrAddrOk_of_keeps hsa₁ (congrArg UInt64.toBitVec (h16' hk)) fun r hr =>
           hfr'.1 r (by simp [hr])
       | gpr rd =>
-        exact scrAddrOk_kill_reg (hd rd (by simp [PDst.gprs])) hsa₁
+        exact scrAddrOk_kill_reg (hd rd List.mem_cons_self) hsa₁
           (congrArg UInt64.toBitVec (h16' hk)) fun r hr hnr =>
-          hfr'.1 r (by simp [PDst.gprs, hr, hnr])
+          hfr'.1 r (by change r ∉ rd :: armScratch; simp [hr, hnr])
     · have hkF : armCmpMemKeepX16 o w pb pd = false := Bool.eq_false_iff.mpr hk
       simp only [hkF, Bool.false_eq_true, ↓reduceIte]
       rw [show killScrAddr pd.gprs none = none from rfl]; trivial
@@ -2141,7 +2160,7 @@ theorem armCmpMemAddrScr_spec
   letI := h; cases hf
   have haregs : ∀ r ∈ a.regs, r ∉ armScratch := fun r hr => hargs r (List.mem_append_left _ hr)
   have hgb : ∀ r ∈ pb.gprs, r ∉ armScratch := fun r hr => hargs r (List.mem_append_right _ hr)
-  dsimp only [armGpr, armCmpMemAddrScr] at hc_in
+  delta armCmpMemAddrScr at hc_in
   obtain ⟨⟨ciAll, cl', scr', sa'⟩, hci, hEq⟩ := Option.map_eq_some_iff.mp hc_in
   dsimp only at hEq
   obtain ⟨h1, h2, h3, h4⟩ : emitClean ciAll = c ∧ cl' = clob ∧ scr' = scrOut ∧ sa' = saOut := by
@@ -2192,7 +2211,7 @@ theorem armCmpMemZextIdxAddrScr_spec
         armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s' ∧
         ScrAddrOk armMach armScratch armGpr.scrAddrReg? (killScrAddr pd.gprs saOut) s') post := by
   letI := h; cases hf
-  dsimp only [armGpr, armCmpMemZextIdxAddrScr] at hc_in
+  delta armCmpMemZextIdxAddrScr at hc_in
   obtain ⟨⟨ciAll, cl', scr', sa'⟩, hci, hEq⟩ := Option.map_eq_some_iff.mp hc_in
   dsimp only at hEq
   obtain ⟨h1, h2, h3, h4⟩ : emitClean ciAll = c ∧ cl' = clob ∧ scr' = scrOut ∧ sa' = saOut := by
@@ -2231,10 +2250,9 @@ theorem armCmpMemZextIdxAddrScr_spec
 
 private theorem armCmpMemSwapSeq_pure {sgn n pb sq}
     (h : armCmpMemSwapSeq sgn n pb = some sq) : PureIns 5 sq := by
-  dsimp only [armCmpMemSwapSeq] at h
   cases pb <;> try (apply empty_elim_pure; assumption)
   all_goals try cases ‹Reg›
-  all_goals pure_ins h
+  all_goals (delta armCmpMemSwapSeq at h; try dsimp only at h; pure_ins h)
 
 macro_rules
   | `(tactic| pure_ins_raw) => `(tactic| (apply armCmpMemSwapSeq_pure; assumption))
@@ -2243,9 +2261,8 @@ private theorem armCmpSeqFinish_pure {m : Nat} {pre : List Instr} {cond : ArmCon
     {dst : PDst Reg Empty ArmCond Ty.bool} {ci : List Instr} {cl : FlagMask}
     (hm : armCmpSeqFinish pre cond dst = some (ci, cl))
     (hpre : PureIns m pre) : PureIns (m + 1) ci := by
-  dsimp only [armCmpSeqFinish] at hm
   cases dst <;> try cases ‹Reg›
-  all_goals pure_ins hm
+  all_goals (delta armCmpSeqFinish at hm; try dsimp only at hm; pure_ins hm)
 
 macro_rules
   | `(tactic| pure_ins_raw) => `(tactic| (apply armCmpSeqFinish_pure; assumption; pure_ins_raw))
