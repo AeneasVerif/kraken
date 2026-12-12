@@ -18,7 +18,7 @@ Celer working sets, dual extrapolation, compact WS-Anderson, lazy active Gram, g
 `bwen_checker.h` and `iv64.h`) directly from disk into kernel `LeanQbe.T.Fn` definitions,
 `fns_wf`, and the exit-free module `bwenSolverMod` (`<= std3`, zero `*Lemmas*` imports).
 Header digest: `iv64.h@4a867aa4ae84`, `bwen_checker.h@db815b33e565`,
-`bwen_solver_accel.h@0b4e7f68a2cf`, `bwen_solver.h@3312b8f92bf7`.
+`bwen_solver_accel.h@fd66e814da79`, `bwen_solver.h@8ce86505eef9`.
 -/
 
 set_option autoImplicit false
