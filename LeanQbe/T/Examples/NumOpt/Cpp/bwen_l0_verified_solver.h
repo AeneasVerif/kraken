@@ -692,6 +692,10 @@ BWEN_FN bool bwen_l0_vsolv_dfs_core(const BwenProb *prob, const f64 *lam0,
   }
 
   if (!bwen_l0_vsolv_leaf_primal_upper(prob, lam0, st->beta_best, &st->cert)) {
+    st->best_P_hi = iv_pinf();
+    st->min_D_lo = iv_ninf();
+    st->max_gap_hi = iv_pinf();
+    st->nodes_explored = 0ULL;
     return false;
   }
   st->best_P_hi = st->cert.P_hi;
@@ -882,6 +886,8 @@ BWEN_FN u64 bwen_l0_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   st->cert.P_hi = iv_pinf();
   st->cert.gap_hi = iv_pinf();
   st->cert.rad_hi = iv_pinf();
+  st->cert.tmp_lo = 0.0;
+  st->cert.tmp_hi = 0.0;
   st->cert.certified = 0ULL;
   st->cert.screened_count = 0ULL;
   st->cert.err_code = BWEN_OK;
@@ -892,6 +898,10 @@ BWEN_FN u64 bwen_l0_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   st->work_2n = work_2n;
   st->cur_assign = cur_assign;
   st->stack_buf = stack_buf;
+  st->best_P_hi = iv_pinf();
+  st->min_D_lo = iv_ninf();
+  st->max_gap_hi = iv_pinf();
+  st->nodes_explored = 0ULL;
 
   bool ok = bwen_l0_vsolv_dfs_core(prob, lam0, st, tol, max_nodes, flags);
 

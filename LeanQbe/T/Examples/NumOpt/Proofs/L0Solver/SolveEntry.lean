@@ -630,12 +630,12 @@ private theorem l0_post_val_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       w2nPtr bCandPtr tCandPtr rCandPtr curAssignPtr stackBufPtr) m2 := by
   let stInit : BwenL0VsolvStateStruct :=
     { cert := { D_lo := ivNInfBits, P_hi := ivPInfBits, gap_hi := ivPInfBits,
-                rad_hi := ivPInfBits, tmp_lo := sw4, tmp_hi := sw5, certified := 0#64,
+                rad_hi := ivPInfBits, tmp_lo := 0#64, tmp_hi := 0#64, certified := 0#64,
                 screenedCount := 0#64, errCode := 0#64 }
       pBetaBest := betaBestPtr, pBetaCand := bCandPtr, pThetaCand := tCandPtr,
       pRCand := rCandPtr, pWork2n := w2nPtr, pCurAssign := curAssignPtr,
-      pStackBuf := stackBufPtr, bestPHi := sw16, minDLo := sw17, maxGapHi := sw18,
-      nodesExplored := sw19 }
+      pStackBuf := stackBufPtr, bestPHi := ivPInfBits, minDLo := ivNInfBits,
+      maxGapHi := ivPInfBits, nodesExplored := 0#64 }
   let sbInit : L0VsolvBufs :=
     { betaBestWs := betaW, betaCandWs := bcW, thetaCandWs := tcW, rCandWs := rcW,
       w2nWs := w2nW, curAssignBs := curB, stackBs := stkB }
