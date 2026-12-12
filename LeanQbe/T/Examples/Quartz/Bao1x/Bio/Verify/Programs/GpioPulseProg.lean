@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.BioMachine
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Asm
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.ProgCommon
 import Kraken.RISCV.Parser
 
 /-!
@@ -20,7 +21,8 @@ square wave alternating `x22` (masked set) and `x23` (masked clear-on-0) synchro
 
 Main symbolic theorems (`<= std3`, zero `sorry`/`native_decide`/`bv_decide`):
 - `gpioPulseProg_wellFormed`: assembled program passes both `checkBioWords` (Tier 2, zero
-  E1–E9 errata) and `checkBioRefinableWords` (Tier 1 hardware-refinement precondition).
+  static E1–E5 / E9.2 errata) and `checkBioRefinableWords` (Tier 1 hardware-refinement
+  precondition).
 - `gpioPulseProg_blocks_without_quantum`: at both HIGH and LOW quantum barriers, arbitrary
   sequences of non-quantum `coreStep` events block with `.blocked .quantum` and leave the
   entire `BioSystem` unchanged (enforcing strictly 1 toggle per quantum).
@@ -88,7 +90,7 @@ theorem gpioPulseImemLoaded_loadWords (im : Imem) :
   | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ => rfl
 
 /-- **Static Well-Formedness (`gpioPulseProg_wellFormed`):**
-`gpioPulseProg` assembles cleanly into 7 words with zero E1–E9 silicon errata
+`gpioPulseProg` assembles cleanly into 7 words with zero static E1–E5 / E9.2 errata
 (`checkBioWords = true` and `checkBioRefinableWords = true`). -/
 theorem gpioPulseProg_wellFormed :
     (bioAssembleWords gpioPulseProg).isSome = true ∧
@@ -161,18 +163,6 @@ private theorem singleBit4_getLsbD (cid j : CoreId) :
   | 3, _, 0, _ | 3, _, 1, _ | 3, _, 2, _ =>
     simp only [Fin.mk.injEq]; rfl
 
-private theorem vec4_set_get_self {α : Type} (v : Vec4 α) (i : Fin 4) :
-    v.set i (v.get i) = v := by
-  rcases i with ⟨n, hn⟩; cases v
-  match n, hn with
-  | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-
-private theorem vec4_set_set_same {α : Type} (v : Vec4 α) (i : Fin 4) (x y : α) :
-    (v.set i x).set i y = v.set i y := by
-  rcases i with ⟨n, hn⟩; cases v
-  match n, hn with
-  | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-
 private theorem runTrace_cons (s : BioSystem) (ev : BioEvent) (evs : List BioEvent) :
     runTrace s (ev :: evs) = runTrace (stepSystem s ev).1 evs := rfl
 
@@ -180,67 +170,7 @@ private theorem runTrace_append (s : BioSystem) (evs₁ evs₂ : List BioEvent) 
     runTrace s (evs₁ ++ evs₂) = runTrace (runTrace s evs₁) evs₂ :=
   List.foldl_append
 
-private theorem bioSystemSteps_of_runTrace (s : BioSystem) (evs : List BioEvent) :
-    BioSystemSteps evs s (runTrace s evs) := by
-  induction evs generalizing s with
-  | nil => exact .nil s
-  | cons ev rest ih => exact .cons rfl (ih (stepSystem s ev).1)
-
-private theorem stepCoreCleanOp_jal_x0 (cid : CoreId) (core : BioCoreState)
-    (shared : BioSharedState) (env : BioCoreEnv) (ofs : Int64) (sz : Nat) :
-    let pc32 := core.pc &&& ~~~1#32
-    let tgt32 := (pc32 + ofs.toBitVec.setWidth 32) &&& ~~~1#32
-    stepCoreCleanOp cid core shared env (.JAL .x0 (.int64 ofs)) sz =
-      ({ core with pc := tgt32 }, shared, .stepped) := by
-  unfold stepCoreCleanOp
-  have hrb : checkArchReadBlock core shared (.JAL .x0 (.int64 ofs)) = none := by
-    unfold checkArchReadBlock archFifoRdMask archEventRd
-    dsimp only [opSrcRegs]; rfl
-  have hmask : archFifoRdMask (.JAL .x0 (.int64 ofs)) = 0#4 := rfl
-  have hrd : opArchRd (.JAL .x0 (.int64 ofs)) = none := rfl
-  rw [hrb, hmask, show popMaskedFifos shared 0#4 = shared from rfl, hrd]
-  unfold execBioDatapathOp
-  dsimp only [Operation.interp, ConstExpr.interp!, ConstExpr.evalBranchTarget,
-    MachineData.setReg, evalBioEffects]
-  have hadd :
-      (Int64.ofBitVec ((core.pc &&& ~~~1#32).zeroExtend 64) + ofs).toBitVec.setWidth 32 =
-        (core.pc &&& ~~~1#32) + ofs.toBitVec.setWidth 32 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [Int64.toBitVec_add, Int64.toBitVec_ofBitVec, BitVec.zeroExtend,
-      BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
-    have hlo : ∀ (x y : BitVec 64), (x + y).setWidth 32 = x.setWidth 32 + y.setWidth 32 := by
-      intro x y; apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_setWidth, BitVec.toNat_add]
-      have hdiv : (2 ^ 32 : Nat) ∣ 2 ^ 64 := ⟨2 ^ 32, rfl⟩
-      rw [Nat.mod_mod_of_dvd _ hdiv, Nat.add_mod]
-    have hsw := congrArg (fun z => z.getLsbD i)
-      (hlo ((core.pc &&& ~~~1#32).setWidth 64) ofs.toBitVec)
-    simp only [BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and] at hsw
-    rw [hsw]
-    have hsw2 : ((core.pc &&& ~~~1#32).setWidth 64).setWidth 32 = core.pc &&& ~~~1#32 := by
-      apply BitVec.eq_of_getLsbD_eq; intro j hj; simp [hj]
-    rw [hsw2]
-  have hpc :
-      (Int64.ofBitVec ((((Int64.ofBitVec ((core.pc &&& ~~~1#32).zeroExtend 64) +
-        ofs).toBitVec.setWidth 32) &&& ~~~1#32).zeroExtend 64)).toBitVec.setWidth 32 &&& ~~~1#32 =
-      ((core.pc &&& ~~~1#32) + ofs.toBitVec.setWidth 32) &&& ~~~1#32 := by
-    rw [hadd]
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp [Int64.toBitVec_ofBitVec, BitVec.zeroExtend, hi]
-  rw [hpc]
-
 /-! ## 3. Per-Instruction Stepping Lemmas for `gpioPulseProg` -/
-
-private theorem bv32_append_halves (w : BitVec 32) :
-    w.extractLsb' 16 16 ++ w.extractLsb' 0 16 = w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [BitVec.getLsbD_append]
-  by_cases h16 : i < 16
-  · simp only [h16, decide_true, Bool.true_and, BitVec.getLsbD_extractLsb',
-      Nat.zero_add, ↓reduceIte]
-  · have hsub : 16 + (i - 16) = i := by omega
-    simp only [h16, ↓reduceIte, BitVec.getLsbD_extractLsb',
-      show i - 16 < 16 by omega, decide_true, Bool.true_and, hsub]
 
 private theorem gpioPulse_fetch_word {cid : CoreId} {shared : BioSharedState}
     (him : gpioPulseImemLoaded (shared.imems.get cid))
@@ -249,41 +179,7 @@ private theorem gpioPulse_fetch_word {cid : CoreId} {shared : BioSharedState}
     bioFetchHalf cid shared (pc &&& ~~~1#32) = (gpioPulseWords[idx]'(hidx)).extractLsb' 0 16 ∧
     bioFetchWord32 cid shared (pc &&& ~~~1#32) = gpioPulseWords[idx]'(hidx) := by
   subst hpc
-  have hw : (shared.imems.get cid).readWord (BitVec.ofNat 10 idx) = gpioPulseWords[idx]'(hidx) :=
-    him idx hidx
-  have hpc_even : BitVec.ofNat 32 (4 * idx) &&& ~~~1#32 = BitVec.ofNat 32 (4 * idx) := by
-    match idx, hidx with
-    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ => rfl
-  have hlt0 : (BitVec.ofNat 32 (4 * idx)).toNat < 0x1000 := by
-    simp only [BitVec.toNat_ofNat]; omega
-  have hlt2 : (BitVec.ofNat 32 (4 * idx) + 2#32).toNat < 0x1000 := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  have hidx0 : (BitVec.ofNat 32 (4 * idx)).extractLsb' 2 10 = BitVec.ofNat 10 idx := by
-    match idx, hidx with
-    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ => rfl
-  have hidx2 : (BitVec.ofNat 32 (4 * idx) + 2#32).extractLsb' 2 10 = BitVec.ofNat 10 idx := by
-    match idx, hidx with
-    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ => rfl
-  have hb0 : (BitVec.ofNat 32 (4 * idx)).getLsbD 1 = false := by
-    match idx, hidx with
-    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ => rfl
-  have hb2 : (BitVec.ofNat 32 (4 * idx) + 2#32).getLsbD 1 = true := by
-    match idx, hidx with
-    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ => rfl
-  have hr0 : bioReadWord32 cid shared (BitVec.ofNat 32 (4 * idx)) = gpioPulseWords[idx]'(hidx) := by
-    unfold bioReadWord32
-    rw [routeAddr_localRam_of_lt_0x1000 _ _ hlt0, hidx0]
-    exact hw
-  have hr2 : bioReadWord32 cid shared (BitVec.ofNat 32 (4 * idx) + 2#32) =
-      gpioPulseWords[idx]'(hidx) := by
-    unfold bioReadWord32
-    rw [routeAddr_localRam_of_lt_0x1000 _ _ hlt2, hidx2]
-    exact hw
-  rw [hpc_even]
-  unfold bioFetchHalf bioFetchWord32 bioReadHalf
-  rw [hb0, hb2, hr0, hr2]
-  dsimp only
-  exact ⟨rfl, bv32_append_halves _⟩
+  exact fetch_local_word cid shared idx (gpioPulseWords[idx]'(hidx)) (by omega) (him idx hidx)
 
 private theorem gpioPulse_step_pc0 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
     (env : BioCoreEnv) (him : gpioPulseImemLoaded (sh.imems.get cid))
@@ -952,48 +848,82 @@ theorem gpioPulseProg_n_quanta_spec (s0 : BioSystem) (cid : CoreId) (mask : BitV
 
 /-! ## 6. Concrete Non-Vacuity Witness -/
 
+/-- Initial `BioSystem` for the concrete GPIO square-wave non-vacuity witness (`mask = 0x5`,
+unmasked background pins `0xF0`, `snapOut = true` on Core 0). -/
+@[expose] def gpioPulseWitnessS0 : BioSystem :=
+  let sInit := runTrace BioSystem.init
+    [ .host (.loadImem 0 0#10 gpioPulseWords)
+    , .host (.setCoreCtrl 0b0001#4 0b0001#4)
+    , .host (.configGpio 0#32 0#32 0#32 true 0 false 0) ]
+  let c0 := { sInit.cores.get 0 with regs := (sInit.cores.get 0).regs.set .a0 0x0000_0005#32 }
+  { sInit with
+    cores := sInit.cores.set 0 c0
+    shared := { sInit.shared with
+      gpio := { sInit.shared.gpio with out := 0x0000_00F0#32, outSnapped := 0x0000_00F0#32 } } }
+
 /-- **Non-Vacuity Witness (`gpioPulseProg_nonvacuous_witness`):**
-Instantiates `gpioPulseProg_n_quanta_spec` on Core 0 with `mask = 0x0000_0005#32`, unmasked
-background pins `0x0000_00F0#32`, `snapOut = true` on Core 0, and `n = 4` quanta, verifying
-the alternating `0xF5 → 0xF0 → 0xF5 → 0xF0` `padOut` trace and blocking on `x20`. -/
+Instantiates `gpioPulseProg_n_quanta_spec` and `gpioPulseProg_blocks_without_quantum` on Core 0
+with `mask = 0x0000_0005#32`, unmasked background pins `0x0000_00F0#32`, `snapOut = true` on
+Core 0, and `n = 4` quanta, verifying blocking on `x20` before the first quantum tick as well as
+the alternating `0xF5 → 0xF0 → 0xF5 → 0xF0` `padOut` trace. -/
 theorem gpioPulseProg_nonvacuous_witness :
-    let sInit := runTrace BioSystem.init
-      [ .host (.loadImem 0 0#10 gpioPulseWords)
-      , .host (.setCoreCtrl 0b0001#4 0b0001#4)
-      , .host (.configGpio 0#32 0#32 0#32 true 0 false 0) ]
-    let c0 := { sInit.cores.get 0 with regs := (sInit.cores.get 0).regs.set .a0 0x0000_0005#32 }
-    let s0 : BioSystem :=
-      { sInit with
-        cores := sInit.cores.set 0 c0
-        shared := { sInit.shared with
-          gpio := { sInit.shared.gpio with out := 0x0000_00F0#32, outSnapped := 0x0000_00F0#32 } } }
-    let sQ (k : Nat) := runTrace s0 (gpioPulseEvents 0 (k + 1))
+    let sPreQ0 := runTrace gpioPulseWitnessS0 [.coreStep 0, .coreStep 0, .coreStep 0]
+    let sQ (k : Nat) := runTrace gpioPulseWitnessS0 (gpioPulseEvents 0 (k + 1))
+    stepSystem sPreQ0 (.coreStep 0) = (sPreQ0, some (.blocked .quantum)) ∧
     (sQ 0).shared.gpio.padOut = 0x0000_00F5#32 ∧
     (sQ 1).shared.gpio.padOut = 0x0000_00F0#32 ∧
     (sQ 2).shared.gpio.padOut = 0x0000_00F5#32 ∧
     (sQ 3).shared.gpio.padOut = 0x0000_00F0#32 ∧
     (sQ 3).quantumEpoch.get 0 = 4 ∧
     (sQ 3).shared.gpio.dir = 0x0000_0005#32 := by
-  dsimp only
-  let sInit := runTrace BioSystem.init
-    [ .host (.loadImem 0 0#10 gpioPulseWords)
-    , .host (.setCoreCtrl 0b0001#4 0b0001#4)
-    , .host (.configGpio 0#32 0#32 0#32 true 0 false 0) ]
-  let c0 := { sInit.cores.get 0 with regs := (sInit.cores.get 0).regs.set .a0 0x0000_0005#32 }
-  let s0 : BioSystem :=
-    { sInit with
-      cores := sInit.cores.set 0 c0
-      shared := { sInit.shared with
-        gpio := { sInit.shared.gpio with out := 0x0000_00F0#32, outSnapped := 0x0000_00F0#32 } } }
-  have hspec := gpioPulseProg_n_quanta_spec s0 0 0x0000_0005#32 4
-    (by decide) (gpioPulseImemLoaded_loadWords _) (by decide) rfl (by decide) (by decide)
+  have hen0 : gpioPulseWitnessS0.coreEnabled.get 0 = true := by decide
+  have him0 : gpioPulseImemLoaded (gpioPulseWitnessS0.shared.imems.get 0) :=
+    gpioPulseImemLoaded_loadWords _
+  have hnt0 : (gpioPulseWitnessS0.cores.get 0).trapped = false := by decide
+  have hnp0 : (gpioPulseWitnessS0.cores.get 0).pendingWb = none := rfl
+  have hpc0 : (gpioPulseWitnessS0.cores.get 0).pc = 0#32 := by decide
+  have ha0 : (gpioPulseWitnessS0.cores.get 0).regs.X10 = 0x0000_0005#32 := by decide
+  -- Verify `x20` blocking right after setup + `mv x22, a0` (`pc = 12#32`)
+  have hsetup := gpioPulse_setup_inv gpioPulseWitnessS0 0 0x0000_0005#32
+    hen0 him0 hnt0 hnp0 hpc0 ha0
+  let sSetup := runTrace gpioPulseWitnessS0 (gpioPulseEvents 0 0)
+  have hpreEq : runTrace gpioPulseWitnessS0 [.coreStep 0, .coreStep 0, .coreStep 0] =
+      (stepSystem sSetup (.coreStep 0)).1 := rfl
+  have henS : sSetup.coreEnabled.get 0 = true := by rw [hsetup.enabledEq]; exact hen0
+  have himS : gpioPulseImemLoaded (sSetup.shared.imems.get 0) := by
+    rw [hsetup.imemsEq]; exact him0
+  have hntS : (sSetup.cores.get 0).trapped = false := by rw [hsetup.coreEq]; exact hnt0
+  have hnpS : (sSetup.cores.get 0).pendingWb = none := by rw [hsetup.coreEq]; exact hnp0
+  have hpcS : (sSetup.cores.get 0).pc = 8#32 := by rw [hsetup.coreEq]; rfl
+  let s1 : BioSystem :=
+    { sSetup with
+      cores := sSetup.cores.set 0 { sSetup.cores.get 0 with pc := 12#32 }
+      shared := { sSetup.shared with
+        gpio := sSetup.shared.gpio.withOut
+          (sSetup.shared.gpio.out |||
+            ((sSetup.cores.get 0).gpioMask &&& (sSetup.cores.get 0).regs.X10)) } }
+  have hstep8 : (stepSystem sSetup (.coreStep 0)).1 = s1 := by
+    unfold stepSystem; simp only [henS, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    rw [gpioPulse_step_pc8 0 _ _ _ himS hntS hnpS hpcS]
+  have hblk :
+      stepSystem (runTrace gpioPulseWitnessS0 [.coreStep 0, .coreStep 0, .coreStep 0])
+        (.coreStep 0) =
+      (runTrace gpioPulseWitnessS0 [.coreStep 0, .coreStep 0, .coreStep 0],
+        some (.blocked .quantum)) := by
+    rw [hpreEq, hstep8]
+    exact (gpioPulseProg_blocks_without_quantum s1 0 1 0#30 henS himS
+      (by simp only [s1, Vec4.get_set_same]; exact hntS)
+      (by simp only [s1, Vec4.get_set_same]; exact hnpS)
+      (Or.inl (by simp only [s1, Vec4.get_set_same]))).1
+  have hspec := gpioPulseProg_n_quanta_spec gpioPulseWitnessS0 0 0x0000_0005#32 4
+    hen0 him0 hnt0 hnp0 hpc0 ha0
   have h0 := (hspec.2.1 0 (by omega)).2.2.2.1 (Or.inr rfl)
   have h1 := (hspec.2.1 1 (by omega)).2.2.2.1 (Or.inr rfl)
   have h2 := (hspec.2.1 2 (by omega)).2.2.2.1 (Or.inr rfl)
   have h3 := (hspec.2.1 3 (by omega)).2.2.2.1 (Or.inr rfl)
   have hep := hspec.2.2.1
   have hdir := hspec.2.2.2.2.2.1
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨hblk, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [h0]; decide
   · rw [h1]; decide
   · rw [h2]; decide
