@@ -356,7 +356,10 @@ and `qImemRam` (`32` FF) in strict acyclic order with per-core ICG clock gating
       let mergedReady :=
         if pcSt.ext_addr then (inp.dma_ready && (inp.dma_owner == inp.core_id)) else memReady
       let mergedRdata := if pcSt.ext_addr then inp.dma_rdata else inp.imem_rb_q
-      let coreRstn := inp.reset_n && (!inp.a_restart || inp.cmatpg)
+      -- Netlist per-core active-low CDN (`FRONTEND_NOTES.md:129`): `(!a_restart && reset_n) ||
+      -- cmatpg` (matches `PerCoreGlue.lean:205` under functional `cmatpg = 0`, and silicon-exact
+      -- at `cmatpg = 1` where ATPG masks async reset on `cpuregs.{gpio_mask,event_mask}`).
+      let coreRstn := (!inp.a_restart && inp.reset_n) || inp.cmatpg
       -- Step PicoRV32 core
       let cIn : PicoRv32In := {
         resetn            := coreRstn,
@@ -736,8 +739,14 @@ quartz_struct! HostAxilTailOut where
         aruser   := hclkOut.axim_aruser
       }
       let aximOut : AximMasterOut := { axil := memFilt.m, sideband := aximSb }
+      -- Fabricated silicon leaves `peri_axi2ahb.HSIZE[2]` unconnected (`FRONTEND_NOTES.md:194,
+      -- 207`), so top-level `ahbm_hsize[2]` is masked to `0` under 0-default netlist lowering.
+      let ahbmCmd : BridgeAhbCmd := {
+        inp.bridge_cut_in.ahbCmd with
+          hsize := inp.bridge_cut_in.ahbCmd.hsize &&& 0b011#3
+      }
       let ahbmOut : AhbmMasterOut := {
-        cmd         := inp.bridge_cut_in.ahbCmd,
+        cmd         := ahbmCmd,
         hprot       := hclkOut.ahbm_hprot,
         hmaster     := hclkOut.ahbm_hmaster,
         hmasterlock := hclkOut.ahbm_hmasterlock,
