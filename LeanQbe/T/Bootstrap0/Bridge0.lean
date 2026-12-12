@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Bootstrap0.Types0
-public import LeanQbe.T.Frontend.C0.Elab
 public import LeanQbe.T.LeanLCNF.Lower1Fast
 public import LeanQbe.T.Amd64.Isel
 public import LeanQbe.T.Amd64.Frame

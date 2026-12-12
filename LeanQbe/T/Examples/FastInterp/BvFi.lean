@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.FastInterp.KissatFi
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 public import LeanQbe.T.Examples.Bitblast.Src.Header
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
-public import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Examples.FastInterp.KitElab
 
 /-!

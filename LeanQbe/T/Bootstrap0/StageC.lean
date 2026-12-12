@@ -5,7 +5,6 @@ public import LeanQbe.T.Bootstrap0.Compiler0
 public import LeanQbe.T.Bootstrap0.Sound0
 public import LeanQbe.T.Bootstrap0.Bridge0Sound
 public import LeanQbe.T.Bootstrap0.PrintDir0
-public import LeanQbe.T.Frontend.C0.Elab
 public import LeanQbe.T.Amd64.PrintAsm0
 public import LeanQbe.T.Amd64.ScalarTarg
 public import Kraken.X64.PrintATT
@@ -123,7 +122,7 @@ theorem stageC_okGuards : stageCMod0.okGuardsFull = true := by t_kernel_rfl
 local macro "i64Spec" f:term : term => `(fun args m Q _ => Q ($f args.1, ()) m)
 
 /-- Semantic environment assigning operational contracts to Stage C kernels. -/
-def stageCEnv : Env := fun nm as rs =>
+noncomputable def stageCEnv : Env := fun nm as rs =>
   match nm, as, rs with
   | "c0_sqr", [.bits 64], [.bits 64] => i64Spec (fun a => a * a)
   | "c0_step1", [.bits 64], [.bits 64] => i64Spec (· + 10#64)
@@ -144,16 +143,15 @@ private theorem stageC_leaf_wp (Γ : Env) (m : Mem 64) (Q : Post [i64]) (X : XPo
   have ⟨b, hbv, hdenB⟩ : ∃ b : Arg Val i64, b.val = bv ∧
       denoteArg (⟨i64, x⟩ :: tail) b0 = some b := by
     rcases hb with ⟨rfl, rfl⟩ | rfl
-    · exact ⟨.var bv, rfl, by simp [denoteArg, lookupV, listGet?, castTy]⟩
+    · exact ⟨.var bv, rfl, rfl⟩
     · exact ⟨.imm bv, rfl, rfl⟩
   have hden : denote Val Cont
       (.let_ (op2 op (.var 0) b0) (.ret (.var 0, ())) : TFlat [i64])
       (pushTup (f := Val) (as := [i64]) (x, ()) tail) [] =
       Expr.let_ (op2 op (.var x) b) (fun xs => Expr.ret (.var xs.1, ())) := by
     dsimp only [denote, op2, denoteArgs, pushTup]
-    have hx0 : denoteArg (⟨i64, x⟩ :: tail) (Arg.var 0 : Arg K i64) = some (Arg.var x) := by
-      simp [denoteArg, lookupV, listGet?, castTy]
-    rw [hx0, hdenB]; dsimp only; congr 1
+    have hx0 : denoteArg (⟨i64, x⟩ :: tail) (Arg.var 0 : Arg K i64) = some (Arg.var x) := rfl
+    rw [hx0, hdenB]; rfl
   rw [hden]; dsimp only [wp, Op.wp, op2, vals]; rw [hbv]; exact hq
 
 private theorem stageC_call_wp (Γ : Env) (m : Mem 64) (Q : Post [i64]) (X : XPost)
@@ -179,22 +177,21 @@ private theorem stageC_call_wp (Γ : Env) (m : Mem 64) (Q : Post [i64]) (X : XPo
 
 /-- All kernels satisfy their operational specifications under `stageCEnv`. -/
 theorem stageC_moduleOk : ModuleOk stageCEnv stageCMod := by
-  refine Module.moduleOk_of_checkAcyclic (by t_kernel_rfl) (fun fn hmem => ?_)
-    (fun fn hmem => ?_) <;>
-  · simp only [stageCMod, stageCTfs, List.map_cons, List.map_nil, List.mem_cons,
-      List.not_mem_nil, or_false] at hmem
-    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals first
-      | exact Frontend.C0.TFlatFn.toFn_wf _
-      | (intro xs m Q X hΓ; rcases xs with ⟨x, ⟨⟩⟩
-         dsimp only [c0SqrTf, c0Step1Tf, c0Step2Tf, c0PipeTf, satLitVarTf, satLitSignTf,
-           satLitNegTf, Frontend.C0.TFlatFn.toFn, Func.wp, denoteFunc, stageCEnv] at hΓ ⊢
-         first
-         | exact stageC_call_wp stageCEnv m Q X _ x _ _ ⟨rfl, rfl⟩ hΓ
-         | exact stageC_leaf_wp stageCEnv m Q X _ _ x x [] (.inl ⟨rfl, rfl⟩)
-             (by dsimp only [OpCode.wp, Ty.hasFloat, lift2]; exact hΓ)
-         | exact stageC_leaf_wp stageCEnv m Q X _ _ x _ [] (.inr rfl)
-             (by dsimp only [OpCode.wp, Ty.hasFloat, lift2]; exact hΓ))
+  refine Module.moduleOk_of_checkAcyclic (by t_kernel_rfl)
+    (Frontend.C0.tflatFnsToFns_wf stageCTfs) (fun fn hmem => ?_)
+  simp only [stageCMod, stageCTfs, List.map_cons, List.map_nil, List.mem_cons,
+    List.not_mem_nil, or_false] at hmem
+  rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  all_goals
+    intro xs m Q X hΓ; rcases xs with ⟨x, ⟨⟩⟩
+    dsimp only [c0SqrTf, c0Step1Tf, c0Step2Tf, c0PipeTf, satLitVarTf, satLitSignTf,
+      satLitNegTf, Frontend.C0.TFlatFn.toFn, Func.wp, denoteFunc, stageCEnv] at hΓ ⊢
+    first
+    | exact stageC_call_wp stageCEnv m Q X _ x _ _ ⟨rfl, rfl⟩ hΓ
+    | exact stageC_leaf_wp stageCEnv m Q X _ _ x x [] (.inl ⟨rfl, rfl⟩)
+        (by dsimp only [OpCode.wp, Ty.hasFloat, lift2]; exact hΓ)
+    | exact stageC_leaf_wp stageCEnv m Q X _ _ x _ [] (.inr rfl)
+        (by dsimp only [OpCode.wp, Ty.hasFloat, lift2]; exact hΓ)
 
 /-! ## 4. Verified Host Layout & Concrete Machine Semantics -/
 
@@ -244,7 +241,7 @@ theorem stageC_exec_i64 (tf : Frontend.C0.TFlatFn) (nm : String)
   rw [hnm, has, hrs] at hspec0
   have hsig : (nm, [i64], [i64]) ∈ stageCMod.sigs :=
     List.mem_map.mpr ⟨tf.toFn, List.mem_map.mpr ⟨tf, htf, rfl⟩,
-      by simp [Frontend.C0.TFlatFn.toFn, Fn.sig, hnm, has, hrs]⟩
+      Prod.ext hnm (Prod.ext has hrs)⟩
   have hspec_eq : Env.ofModule stageCMod stageCEnv nm [i64] [i64] =
       (fun (args : Tup Val [i64]) m Q _ => Q (spec args.1, ()) m) := by
     rw [← henv]; funext args m Q X; exact propext ⟨fun h => h.2, fun h => ⟨hsig, h⟩⟩
