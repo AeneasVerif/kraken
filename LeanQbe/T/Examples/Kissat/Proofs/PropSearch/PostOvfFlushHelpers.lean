@@ -61,7 +61,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 /-- `J7` post-rebase overflow tail: when `pushed`, swaps arena watched literals `(other, repl,
 notLit32)` and continues at `J4`; otherwise restores `(other, cref)` on `notLit32`'s watch
 stack and breaks out to `J1` with `confl = 2`. -/
-@[expose] public def ovfRebaseTailExpr (ctx : PropStaticCtx) (wstkPtr : BitVec 64)
+@[expose] public noncomputable def ovfRebaseTailExpr (ctx : PropStaticCtx) (wstkPtr : BitVec 64)
     (notLit32 : BitVec 32) (te unass unfl tk2 : BitVec 64) (ovf' : Bool)
     (repl other cref : BitVec 32) (ri di' : BitVec 64) (brkOut : Arg Val i64)
     (pushed : Bool) (off1 p1 q1 ed1 : BitVec 64)
@@ -99,7 +99,8 @@ stack and breaks out to `J1` with `confl = 2`. -/
 
 /-- Reloads `watch_vec[nl64]`, rebases `(off, p2, q, ed)` if relocated, and executes
 `ovfRebaseTailExpr` inside `group(J7)`. -/
-@[expose] public def ovfRebaseStepExpr (ctx : PropStaticCtx) (wstkPtr nl64 : BitVec 64)
+@[expose] public noncomputable def ovfRebaseStepExpr (ctx : PropStaticCtx) (wstkPtr nl64
+    : BitVec 64)
     (notLit32 : BitVec 32) (te unass unfl tk2 off p2 q ed : BitVec 64) (ovf' : Bool)
     (repl other cref : BitVec 32) (ri di' : BitVec 64) (brkOut : Arg Val i64)
     (pushed : Bool)
@@ -133,7 +134,8 @@ stack and breaks out to `J1` with `confl = 2`. -/
 
 /-- `J3` block body: handles overflow (`J5` delayed flush -> `J6` push overflow -> `J7` rebase)
 when `ovf' = true`, or forwards cleanly to `j4` when `ovf' = false`. -/
-@[expose] public def ovfFlushHandleExpr (ctx : PropStaticCtx) (wstkPtr nl64 : BitVec 64)
+@[expose] public noncomputable def ovfFlushHandleExpr (ctx : PropStaticCtx) (wstkPtr nl64
+    : BitVec 64)
     (notLit32 : BitVec 32) (te unass unfl tk2 off p2 q ed di : BitVec 64)
     (brkOut : Arg Val i64) (ovf' : Bool) (repl other cref : BitVec 32) (ri : BitVec 64)
     (j4 : Cont [i64, i64, i64, i64, i64, i64])
@@ -172,7 +174,8 @@ when `ovf' = true`, or forwards cleanly to `j4` when `ovf' = false`. -/
     (Expr.jump j4 (Arg.var off, Arg.var p2, Arg.var q, Arg.var ed, Arg.var di, brkOut, ()))
 
 /-- `J2` overflow-flush loop for `stopOnConfl = true` (`modeIgnore`, `modeSearch`). -/
-@[expose] public def postOvfFlushLoopConflExpr (dynProb hasReplSelf hasIgnoreCheck : Bool)
+@[expose] public noncomputable def postOvfFlushLoopConflExpr (dynProb hasReplSelf hasIgnoreCheck
+    : Bool)
     (ignoreArg : Arg Val i64) (ctx : PropStaticCtx) (wstkPtr nl64 : BitVec 64)
     (notLit32 nl_lvl : BitVec 32) (te unass unfl ticks off ed : BitVec 64)
     (j1 : Cont [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool]) :
@@ -247,7 +250,8 @@ when `ovf' = true`, or forwards cleanly to `j4` when `ovf' = false`. -/
       Arg.var off, Arg.var off, Arg.var ed, Arg.imm 0, Arg.imm 0, Arg.imm true, ())
 
 /-- `J2` overflow-flush loop for `stopOnConfl = false` (`modeBeyond`). -/
-@[expose] public def postOvfFlushLoopBeyondExpr (dynProb hasReplSelf hasIgnoreCheck : Bool)
+@[expose] public noncomputable def postOvfFlushLoopBeyondExpr (dynProb hasReplSelf hasIgnoreCheck
+    : Bool)
     (ignoreArg : Arg Val i64) (ctx : PropStaticCtx) (wstkPtr nl64 : BitVec 64)
     (notLit32 nl_lvl : BitVec 32) (te unass unfl ticks off ed : BitVec 64)
     (j1 : Cont [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool]) :
@@ -317,7 +321,8 @@ when `ovf' = true`, or forwards cleanly to `j4` when `ovf' = false`. -/
 
 /-- Complete `J1` inner-loop + overflow-flush + compaction + delayed-flush sub-expression for
 all `4` `PropSearch` propagation modes. -/
-@[expose] public def postOvfFlushExpr (dynProb hasReplSelf hasIgnoreCheck stopOnConfl : Bool)
+@[expose] public noncomputable def postOvfFlushExpr
+    (dynProb hasReplSelf hasIgnoreCheck stopOnConfl : Bool)
     (ignoreArg : Arg Val i64) (ctx : PropStaticCtx) (wstkPtr nl64 : BitVec 64)
     (notLit32 nl_lvl : BitVec 32) (te unass unfl ticks off ed : BitVec 64)
     (kExit : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →

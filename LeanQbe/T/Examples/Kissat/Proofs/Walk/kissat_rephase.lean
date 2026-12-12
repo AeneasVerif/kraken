@@ -21,6 +21,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Walk
 
@@ -90,7 +91,7 @@ private theorem walk_rephase_fill_expr_wp {Γ : Env} {rs : List Ty} {Q : Post rs
      fsteps_nogrp; ftactic =>
      exact hJ0 ⟨0#64, vs2⟩ m2 ⟨Nat.zero_le _, fun _ _ => rfl, inv2, hm_arr⟩
   · intro L ⟨v, vsL⟩ mL ⟨hv_le, hunL, invL, hmL⟩ ihL
-    simp only [Blocks.get]
+    rw [Blocks.get_here]
     unfold RephaseArrMem at hmL
     have hv_mx := invL.bounds.dense.max_vars_lt; unfold dimacsBound at hv_mx
     have hcv_le := invL.bounds.dense.cur_vars_le
@@ -187,7 +188,7 @@ private theorem walk_rephase_best_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
      fsteps_nogrp; ftactic =>
      exact hJ0 ⟨0#64, vs2⟩ m2 ⟨Nat.zero_le _, fun _ _ => rfl, inv2, hm_arr⟩
   · intro L ⟨v, vsL⟩ mL ⟨hv_le, hunL, invL, hmL⟩ ihL
-    simp only [Blocks.get]
+    rw [Blocks.get_here]
     unfold RephaseArrMem at hmL
     have hv_mx := invL.bounds.dense.max_vars_lt; unfold dimacsBound at hv_mx
     have hcv_le := invL.bounds.dense.cur_vars_le
@@ -329,7 +330,7 @@ private theorem walk_rephase_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
       fsteps_nogrp; ftactic =>
       exact hJ0 ⟨0#64, vs3⟩ m3 ⟨Nat.zero_le _, fun _ _ => rfl, inv3, hm_arr⟩
    · intro L ⟨k, vsL⟩ mL ⟨hk_le, hunL, invL, hmL⟩ ihL
-     simp only [Blocks.get]
+     rw [Blocks.get_here]
      unfold RephaseArrMem at hmL
      have hv_mx := invL.bounds.dense.max_vars_lt; unfold dimacsBound at hv_mx
      have hcv_le := invL.bounds.dense.cur_vars_le
@@ -408,7 +409,7 @@ public theorem kissat_rephase_wp {Γ : Env}
        (fun _ m' => ∃ h1 vs1, h1.cur_level = 0#64 ∧
          RephaseInv F0 F_cur h0 h1 hp ext0 vs0 vs1 ∧ RephaseMem h1 hp ext0 vs1 R m') ?_ ?_
      · intro _ ⟨⟩ m1_b ⟨h1_b, vs1_b, h1_cl0_b, inv1_b, hm1_b⟩
-       simp only [Blocks.get]
+       rw [Blocks.get_here]
        clear hm0
        have hdm1_b : h1_b.dense_mode = 0#64 := (walkRephaseInv_fields inv1_b hdm0).2.2.2.2
        refine walkRephase_call_flushTrail hFlush (hp := hp) rfl inv1_b hdm1_b h1_cl0_b hm1_b
@@ -446,7 +447,7 @@ public theorem kissat_rephase_wp {Γ : Env}
             RephaseInv F0 F_cur h0 h3 hp ext3 vs0 vs3 ∧ RephaseMem h3 hp ext3 vs3 R m'
         refine wp_join_group (ts := []) (fun _ m' => TailPost m') ?_ ?_
         · intro _ ⟨⟩ m3 ⟨h3, ext3, vs3, hph3, hcv3, h3_cl0, inv3, hm3⟩
-          simp only [Blocks.get]
+          rw [Blocks.get_here]
           exact walk_rephase_tail_wp hNlog hMul hTo hst_ne h3_cl0 hph3.symm hcv3.symm inv3 hm3 hQ
         · intro J_tail hJ_tail
           refine wp_join_group (ts := []) (fun _ m' => RephaseMem h2 hp ext1 vs1 R m') ?_ ?_
@@ -463,13 +464,13 @@ public theorem kissat_rephase_wp {Γ : Env}
              · ftactic =>
                refine wp_join_group (ts := []) (fun _ m' => TailPost m') ?_ ?_
                · intro _ ⟨⟩ m' h
-                 simp only [Blocks.get]
+                 rw [Blocks.get_here]
                  sym => fsteps_nogrp
                · intro D1 hD1
                  refine wp_join_group (ts := [])
                    (fun _ m' => RephaseMem h2 hp ext1 vs1 R m') ?_ ?_
                  · intro _ ⟨⟩ m' hm'
-                   simp only [Blocks.get]
+                   rw [Blocks.get_here]
                    exact walkRephase_call_walk hWalk rfl inv2 hdm2 h2_cl0 hm'
                      fun h3 ext3 vs3 m3 hcl3 hph32 hcv32 inv3 hm3 => by
                        sym =>
@@ -484,7 +485,7 @@ public theorem kissat_rephase_wp {Γ : Env}
                     · ftactic =>
                       refine wp_join_group (ts := []) (fun _ m' => TailPost m') ?_ ?_
                       · intro _ ⟨⟩ m' h
-                        simp only [Blocks.get]
+                        rw [Blocks.get_here]
                         sym => fsteps_nogrp
                       · intro D2 hD2
                         sym =>

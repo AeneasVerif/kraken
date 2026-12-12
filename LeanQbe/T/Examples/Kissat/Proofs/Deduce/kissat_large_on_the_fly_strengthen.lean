@@ -21,6 +21,7 @@ Small-footprint `6`-array WP proof of `kissat_large_on_the_fly_strengthen_body` 
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 open Std.Sat LeanQbe.T LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.FC hiding bv32_setWidth64_toNat
@@ -46,7 +47,7 @@ private theorem otfsActCnt_eq_zero_add (lvl ar : List (BitVec 32)) (cref : Nat) 
     have ih := otfsActCnt_eq_zero_add lvl ar cref m (fun k hk1 hk2 => h k hk1 (by omega))
     rw [show 2 + (m + 1) = (2 + m) + 1 by omega, hs, ih, Nat.zero_add, ite_eq_right (by omega)]
 
-private def otfsShrinkTailAst (hp pArena pLevel : BitVec 64) (cref l0 uip : BitVec 32)
+private noncomputable def otfsShrinkTailAst (hp pArena pLevel : BitVec 64) (cref l0 uip : BitVec 32)
     (old_sz : Nat) : Expr Val Cont [.bool] :=
   otfsLoop2Ast pArena pLevel (cref.setWidth 64 + 3#64) (BitVec.ofNat 32 old_sz) fun p =>
     otfsHdrShrinkAst hp pArena (cref.setWidth 64 + 3#64) cref (BitVec.ofNat 32 old_sz) p.snd.fst uip
@@ -99,16 +100,19 @@ private theorem otfs_shrink_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (m := m2) ctx.hok ctx.h3o ctx.h4_old hs01 ctx.hvs2_ar ctx.hlits
     (by rw [← ctx.hvs2_lvl]; framecalc) rfl rfl
     _ fun _ nsz bp bl_v ar_cur origMap m3 hinv hnsz_lt _ hbp2 hbp_inv hm3 => by
+    clear hm2
     have hnsz3 : 3 ≤ nsz := hinv.hact ▸ hact_ge
     refine otfs_hdr_wp hMark ctx hoom2_eq (m := m3) hnsz3 hnsz_lt hinv (by framecalc) rfl _
       fun fl3 ar3 gu3 m3' hok3 hw3 hrefs3 hgu3_23 hcref3 hsz3 hng3 har3_l0 hlits3 _ hout3
         hmap3 hm3' => by
+        clear hm3
         have hbp_ge1 : 1 ≤ bp := (hbp2 (by omega)).1
         have hbp_lt : bp < arenaClauseSize ar3 cref.toNat := by rw [hsz3]; exact (hbp2 (by omega)).2
         dsimp only
         refine otfs_swap_bp_wp (pArena := h2_real.arena) (m := m3') hok3 hw3 ctx.hoom2 hcref3 hng3
           hbp_ge1 hbp_lt (by rw [← h2r_ar]; framecalc) h2r_ar _
           fun ar4 m4 hok4 hw4 hrefs4 hng4 hperm4 har4_3_s har4_bp_s hout4 hm4 => by
+            clear hm3'
             have hcv2 := otfs_hcv ctx.hpr2
             let vs3 := { vs2 with flags := fl3, arena := ar3, glue_used := gu3 }
             obtain ⟨jb, hjb2, hjb_map, hjb_lv, _, hjb_all⟩ := hbp_inv (by omega)
@@ -700,6 +704,7 @@ public theorem kissat_large_on_the_fly_strengthen_wp (Γ : Env)
                           rw [arrSet_unpack_otfsLarge]; exact hm
                         refine otfs_wstack_ensure2_wp hDefrag hok hw hiu_cut hm_p1 hPost_h _
                           fun h1 wv1 ws1 wso1 m1 hpr1 hok1 hw1 hlp1_imp hm1 => by
+                          clear hm hm_p1 hret_false_id
                           have hlp1 := hlp1_imp hlp
                           let vs1 := { vs with watch_vec := wv1, watch_stk := ws1, wsort := wso1 }
                           rw [arrSet_carve_sub otfsLargeArrs_nodup defragArrs_sub_otfsLarge
@@ -719,6 +724,7 @@ public theorem kissat_large_on_the_fly_strengthen_wp (Γ : Env)
                                    have := congrArg (fun v : BitVec 32 => v.getLsbD 31) hc
                                    simp at this, fun hc => absurd hc hcref_ne⟩, by framecalc, ?_⟩
                               intro ok_p wlen2 wus2 wv2 ws2 wso2 m_p h_p vs_p hpost_p hm_p
+                              clear hm1
                               have hpr_p := otfsLargeHdr_set_wlen_wusable h1 wlen2 wus2
                               have hpr_hp := otfsLargeHdrPres_trans hpr1 hpr_p
                               have hm_p' :
@@ -727,6 +733,7 @@ public theorem kissat_large_on_the_fly_strengthen_wp (Γ : Env)
                                   defragArrs_sub_otfsLarge defragArrs_nodup hpr_p.cfg
                                   (fun a _ ha => by rcases a with _ | _ | _ | _ <;>
                                     first | rfl | exact absurd (by decide) ha) (by framecalc)
+                              clear hm_p
                               by_cases hokp : ok_p = true
                               · subst hokp
                                 obtain ⟨hlay2_p, hdm_p0, hok_sw, hok_p_mid, hw_sw_mid,
@@ -765,6 +772,7 @@ public theorem kissat_large_on_the_fly_strengthen_wp (Γ : Env)
                                       dsimp only [vs_sw]; rw [← hsw_eq]; framecalc
                                     intro wus2' wv2' ws2' m2 h2_real vs2 hwv2' hws2' _
                                       hmw_u hsub_u hne_u hm2
+                                    clear hm_p'
                                     have hpr_u := otfsLargeHdr_set_wusable h_p wus2'
                                     have hpr2_real := otfsLargeHdrPres_trans hpr_hp hpr_u
                                     have hm2' :

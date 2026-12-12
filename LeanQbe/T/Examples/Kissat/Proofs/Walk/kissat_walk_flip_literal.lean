@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Walk.PickTailHelpers
 public import LeanQbe.T.Examples.Kissat.Src.Walk
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
@@ -44,11 +45,31 @@ private theorem bv32_xor1_lt {x : BitVec 32} {cv : Nat} (hx : x.toNat < 2 * cv) 
     change litNeg x.toNat = _; rw [litNeg_eq]
   rw [h]; split <;> omega
 
-private abbrev flipPhase2Expr (J2 : Cont [i64, i64])
+private def FlipScrFrame (h : FullHdr) (hp : BitVec 64) (vs : ArrVals) (R : Mem 64 → Prop)
+    (wv : List (BitVec 8)) : Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ array (t := i8) h.walk_vals wv ⋆
+    array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
+    array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆ R
+
+private theorem flipMem_to_scr {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
+    {R : Mem 64 → Prop} {wv : List (BitVec 8)} {scr : List (BitVec 32)} {m : Mem 64}
+    (hm : FlipMem h hp vs R wv scr m) :
+    (array (t := i32) h.scratch_buf scr ⋆ FlipScrFrame h hp vs R wv) m := by
+  unfold FlipMem at hm; unfold FlipScrFrame
+  exact by framecalc using hm
+
+private theorem flipMem_of_scr {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
+    {R : Mem 64 → Prop} {wv : List (BitVec 8)} {scr : List (BitVec 32)} {m : Mem 64}
+    (hm : (array (t := i32) h.scratch_buf scr ⋆ FlipScrFrame h hp vs R wv) m) :
+    FlipMem h hp vs R wv scr m := by
+  unfold FlipMem; unfold FlipScrFrame at hm
+  exact by framecalc using hm
+
+private noncomputable abbrev flipPhase2Expr (J2 : Cont [i64, i64])
     (scr scap sat_b upos_b unsat_b occ_b ncl off_b len_b cur_u : Val i64) :
     Expr Val Cont [i64] :=
-  Expr.let_ ⟨OpCode.sub i64, (Arg.var scap, Arg.var occ_b, ()) ⟩ fun p_51 =>
-  Expr.let_ ⟨OpCode.cmp .ule i64 Ty.bool rfl, (Arg.var off_b, Arg.var p_51.fst, ()) ⟩ fun p_52 =>
+  Expr.let_ ⟨OpCode.sub i64, (Arg.var scap, Arg.var occ_b, ())⟩ fun p_51 =>
+  Expr.let_ ⟨OpCode.cmp .ule i64 Ty.bool rfl, (Arg.var off_b, Arg.var p_51.fst, ())⟩ fun p_52 =>
   Expr.jnz (Arg.var p_52.fst)
     (Expr.group
       (fun _Js_1 =>
@@ -59,32 +80,32 @@ private abbrev flipPhase2Expr (J2 : Cont [i64, i64])
                 Blocks.cons
                   (fun (p_54 : Tup Val [i64, i64]) =>
                     Expr.let_ ⟨OpCode.cmp .ult i64 Ty.bool rfl,
-                      (Arg.var p_54.snd.fst, Arg.var p_53.fst, ()) ⟩ fun p_55 =>
+                      (Arg.var p_54.snd.fst, Arg.var p_53.fst, ())⟩ fun p_55 =>
                     Expr.jnz (Arg.var p_55.fst)
-                      (Expr.let_ ⟨OpCode.add i64, (Arg.var occ_b, Arg.var off_b, ()) ⟩ fun p_56 =>
-                      Expr.let_ ⟨OpCode.add i64, (Arg.var p_56.fst, Arg.var p_54.snd.fst, ()) ⟩
+                      (Expr.let_ ⟨OpCode.add i64, (Arg.var occ_b, Arg.var off_b, ())⟩ fun p_56 =>
+                      Expr.let_ ⟨OpCode.add i64, (Arg.var p_56.fst, Arg.var p_54.snd.fst, ())⟩
                         fun p_57 =>
-                      Expr.let_ ⟨OpCode.mul i64, (Arg.var p_57.fst, Arg.imm 4, ()) ⟩ fun p_58 =>
-                      Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_58.fst, ()) ⟩ fun p_59 =>
+                      Expr.let_ ⟨OpCode.mul i64, (Arg.var p_57.fst, Arg.imm 4, ())⟩ fun p_58 =>
+                      Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_58.fst, ())⟩ fun p_59 =>
                       Expr.load i32 (Arg.var p_59.fst) fun ld =>
                       Expr.group
                         (fun _Js =>
                           Blocks.cons
                             (fun (p : Tup Val [i64]) =>
-                              Expr.let_ ⟨OpCode.add i64, (Arg.var p_54.snd.fst, Arg.imm 1, ()) ⟩
+                              Expr.let_ ⟨OpCode.add i64, (Arg.var p_54.snd.fst, Arg.imm 1, ())⟩
                                 fun p_60 =>
                               Expr.jump Js_2.fst (Arg.var p.fst, Arg.var p_60.fst, ()))
                             Blocks.nil)
                         fun Js =>
-                        Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ()) ⟩ fun p_60 =>
+                        Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ())⟩ fun p_60 =>
                         Expr.let_ ⟨OpCode.cmp .ult i64 Ty.bool rfl,
-                          (Arg.var p_60.fst, Arg.var ncl, ()) ⟩ fun p_61 =>
+                          (Arg.var p_60.fst, Arg.var ncl, ())⟩ fun p_61 =>
                         Expr.jnz (Arg.var p_61.fst)
-                          (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ()) ⟩ fun p_62 =>
-                          Expr.let_ ⟨OpCode.add i64, (Arg.var sat_b, Arg.var p_62.fst, ()) ⟩
+                          (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ())⟩ fun p_62 =>
+                          Expr.let_ ⟨OpCode.add i64, (Arg.var sat_b, Arg.var p_62.fst, ())⟩
                             fun p_63 =>
-                          Expr.let_ ⟨OpCode.mul i64, (Arg.var p_63.fst, Arg.imm 4, ()) ⟩ fun p_64 =>
-                          Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_64.fst, ()) ⟩
+                          Expr.let_ ⟨OpCode.mul i64, (Arg.var p_63.fst, Arg.imm 4, ())⟩ fun p_64 =>
+                          Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_64.fst, ())⟩
                             fun p_65 =>
                           Expr.load i32 (Arg.var p_65.fst) fun ld_6 =>
                           Expr.group
@@ -95,16 +116,16 @@ private abbrev flipPhase2Expr (J2 : Cont [i64, i64])
                                 Blocks.nil)
                             fun Js =>
                             Expr.let_ ⟨OpCode.cmp .ugt i32 Ty.bool rfl,
-                              (Arg.var ld_6, Arg.imm 0, ()) ⟩ fun p_66 =>
+                              (Arg.var ld_6, Arg.imm 0, ())⟩ fun p_66 =>
                             Expr.jnz (Arg.var p_66.fst)
-                              (Expr.let_ ⟨OpCode.sub i32, (Arg.var ld_6, Arg.imm 1, ()) ⟩
+                              (Expr.let_ ⟨OpCode.sub i32, (Arg.var ld_6, Arg.imm 1, ())⟩
                                 fun p_67 =>
-                              Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ()) ⟩ fun p_68 =>
-                              Expr.let_ ⟨OpCode.add i64, (Arg.var sat_b, Arg.var p_68.fst, ()) ⟩
+                              Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ())⟩ fun p_68 =>
+                              Expr.let_ ⟨OpCode.add i64, (Arg.var sat_b, Arg.var p_68.fst, ())⟩
                                 fun p_69 =>
-                              Expr.let_ ⟨OpCode.mul i64, (Arg.var p_69.fst, Arg.imm 4, ()) ⟩
+                              Expr.let_ ⟨OpCode.mul i64, (Arg.var p_69.fst, Arg.imm 4, ())⟩
                                 fun p_70 =>
-                              Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_70.fst, ()) ⟩
+                              Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_70.fst, ())⟩
                                 fun p_71 =>
                               Expr.store (Arg.var p_67.fst) (Arg.var p_71.fst)
                                 (Expr.group
@@ -115,30 +136,30 @@ private abbrev flipPhase2Expr (J2 : Cont [i64, i64])
                                       Blocks.nil)
                                   fun Js =>
                                   Expr.let_ ⟨OpCode.cmp .eq i32 Ty.bool rfl,
-                                    (Arg.var p_67.fst, Arg.imm 0, ()) ⟩ fun p_72 =>
+                                    (Arg.var p_67.fst, Arg.imm 0, ())⟩ fun p_72 =>
                                   Expr.jnz (Arg.var p_72.fst)
                                     (Expr.let_ ⟨OpCode.cmp .ult i64 Ty.bool rfl,
-                                      (Arg.var p_54.fst, Arg.var ncl, ()) ⟩ fun p =>
+                                      (Arg.var p_54.fst, Arg.var ncl, ())⟩ fun p =>
                                     Expr.jnz (Arg.var p.fst)
-                                      (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ()) ⟩ fun p =>
+                                      (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ())⟩ fun p =>
                                       Expr.let_ ⟨OpCode.add i64,
-                                        (Arg.var upos_b, Arg.var p.fst, ()) ⟩ fun p =>
-                                      Expr.let_ ⟨OpCode.mul i64, (Arg.var p.fst, Arg.imm 4, ()) ⟩
+                                        (Arg.var upos_b, Arg.var p.fst, ())⟩ fun p =>
+                                      Expr.let_ ⟨OpCode.mul i64, (Arg.var p.fst, Arg.imm 4, ())⟩
                                         fun p =>
-                                      Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p.fst, ()) ⟩
+                                      Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p.fst, ())⟩
                                         fun p =>
-                                      Expr.let_ ⟨OpCode.trunc 64 32, (Arg.var p_54.fst, ()) ⟩
+                                      Expr.let_ ⟨OpCode.trunc 64 32, (Arg.var p_54.fst, ())⟩
                                         fun p_73 =>
                                       Expr.store (Arg.var p_73.fst) (Arg.var p.fst)
                                         (Expr.let_ ⟨OpCode.add i64,
-                                          (Arg.var unsat_b, Arg.var p_54.fst, ()) ⟩ fun p =>
-                                        Expr.let_ ⟨OpCode.mul i64, (Arg.var p.fst, Arg.imm 4, ()) ⟩
+                                          (Arg.var unsat_b, Arg.var p_54.fst, ())⟩ fun p =>
+                                        Expr.let_ ⟨OpCode.mul i64, (Arg.var p.fst, Arg.imm 4, ())⟩
                                           fun p =>
                                         Expr.let_ ⟨OpCode.add i64,
-                                          (Arg.var scr, Arg.var p.fst, ()) ⟩ fun p =>
+                                          (Arg.var scr, Arg.var p.fst, ())⟩ fun p =>
                                         Expr.store (Arg.var ld) (Arg.var p.fst)
                                           (Expr.let_ ⟨OpCode.add i64,
-                                            (Arg.var p_54.fst, Arg.imm 1, ()) ⟩ fun p =>
+                                            (Arg.var p_54.fst, Arg.imm 1, ())⟩ fun p =>
                                           Expr.jump Js.fst (Arg.var p.fst, ()))))
                                       (Expr.jump Js.fst (Arg.var p_54.fst, ())))
                                     (Expr.jump Js.fst (Arg.var p_54.fst, ()))))
@@ -149,66 +170,64 @@ private abbrev flipPhase2Expr (J2 : Cont [i64, i64])
               fun Js => Expr.jump Js.fst (Arg.var cur_u, Arg.imm 0, ()))
           Blocks.nil)
       fun Js =>
-      Expr.let_ ⟨OpCode.sub i64, (Arg.var scap, Arg.var occ_b, ()) ⟩ fun p =>
-      Expr.let_ ⟨OpCode.sub i64, (Arg.var p.fst, Arg.var off_b, ()) ⟩ fun p =>
-      Expr.let_ ⟨OpCode.cmp .ugt i64 Ty.bool rfl, (Arg.var len_b, Arg.var p.fst, ()) ⟩ fun p =>
+      Expr.let_ ⟨OpCode.sub i64, (Arg.var scap, Arg.var occ_b, ())⟩ fun p =>
+      Expr.let_ ⟨OpCode.sub i64, (Arg.var p.fst, Arg.var off_b, ())⟩ fun p =>
+      Expr.let_ ⟨OpCode.cmp .ugt i64 Ty.bool rfl, (Arg.var len_b, Arg.var p.fst, ())⟩ fun p =>
       Expr.jnz (Arg.var p.fst)
-        (Expr.let_ ⟨OpCode.sub i64, (Arg.var scap, Arg.var occ_b, ()) ⟩ fun p =>
-        Expr.let_ ⟨OpCode.sub i64, (Arg.var p.fst, Arg.var off_b, ()) ⟩ fun p =>
+        (Expr.let_ ⟨OpCode.sub i64, (Arg.var scap, Arg.var occ_b, ())⟩ fun p =>
+        Expr.let_ ⟨OpCode.sub i64, (Arg.var p.fst, Arg.var off_b, ())⟩ fun p =>
         Expr.jump Js.fst (Arg.var p.fst, ()))
         (Expr.jump Js.fst (Arg.var len_b, ())))
     (Expr.jump J2 (Arg.var cur_u, Arg.var len_b, ()))
 
 private theorem flip_phase2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (J2 : Cont [i64, i64])
-    {h : FullHdr} {hp sat_b upos_b unsat_b occ_b ncl off_b len_b cur_u1 : BitVec 64}
-    {vs : ArrVals} {R : Mem 64 → Prop} {wv1 : List (BitVec 8)}
-    {scr1 : List (BitVec 32)} {m2 : Mem 64}
-    (hsc : h.scratch_cap.toNat < dimacsBound)
-    (hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat)
-    (hscr1 : scr1.length = vs.scratch_buf.length)
-    (hpres1 : WalkScrPrefixPres vs.scratch_buf scr1)
-    (hsat : 2200 ≤ sat_b.toNat ∧ sat_b.toNat + ncl.toNat ≤ h.scratch_cap.toNat)
-    (hupos : 2200 ≤ upos_b.toNat ∧ upos_b.toNat + ncl.toNat ≤ h.scratch_cap.toNat)
-    (hunsat : 2200 ≤ unsat_b.toNat ∧ unsat_b.toNat + ncl.toNat ≤ h.scratch_cap.toNat)
-    (hocc : 2200 ≤ occ_b.toNat ∧ occ_b.toNat ≤ h.scratch_cap.toNat)
+    {p_scr scap sat_b upos_b unsat_b occ_b ncl off_b len_b cur_u1 : BitVec 64}
+    {R_scr : Mem 64 → Prop} {scr0 scr1 : List (BitVec 32)} {m2 : Mem 64}
+    (hsc : scap.toNat < dimacsBound)
+    (hscr_len : scr0.length = scap.toNat)
+    (hscr1 : scr1.length = scr0.length)
+    (hpres1 : WalkScrPrefixPres scr0 scr1)
+    (hsat : 2200 ≤ sat_b.toNat ∧ sat_b.toNat + ncl.toNat ≤ scap.toNat)
+    (hupos : 2200 ≤ upos_b.toNat ∧ upos_b.toNat + ncl.toNat ≤ scap.toNat)
+    (hunsat : 2200 ≤ unsat_b.toNat ∧ unsat_b.toNat + ncl.toNat ≤ scap.toNat)
+    (hocc : 2200 ≤ occ_b.toNat ∧ occ_b.toNat ≤ scap.toNat)
     (hoff_lt : off_b.toNat < 2 ^ 32)
     (_hlen_lt : len_b.toNat < 2 ^ 32)
     (hcu1 : cur_u1.toNat ≤ ncl.toNat)
-    (hm2 : FlipMem h hp vs R wv1 scr1 m2)
+    (hm2 : (array (t := i32) p_scr scr1 ⋆ R_scr) m2)
     (hJ : ∀ (cu k : Val i64) (m : Mem 64),
       cu.toNat ≤ ncl.toNat →
-      (∃ scrL, scrL.length = vs.scratch_buf.length ∧
-        WalkScrPrefixPres vs.scratch_buf scrL ∧ FlipMem h hp vs R wv1 scrL m) →
+      (∃ scrL, scrL.length = scr0.length ∧
+        WalkScrPrefixPres scr0 scrL ∧ (array (t := i32) p_scr scrL ⋆ R_scr) m) →
       J2 (cu, k, ()) m) :
-    wp Γ Q X (flipPhase2Expr J2 h.scratch_buf h.scratch_cap sat_b upos_b unsat_b occ_b ncl
+    wp Γ Q X (flipPhase2Expr J2 p_scr scap sat_b upos_b unsat_b occ_b ncl
       off_b len_b cur_u1) m2 := by
   have hsc' := hsc; unfold dimacsBound at hsc'
-  let tr := @walkScrPrefixPres_trans
-  let sg := @walkScrPrefixPres_set_ge
-  have hs1 : (h.scratch_cap - occ_b).toNat = h.scratch_cap.toNat - occ_b.toNat :=
+  have hs1 : (scap - occ_b).toNat = scap.toNat - occ_b.toNat :=
     BitVec.toNat_sub_of_le (BitVec.le_def.mpr hocc.2)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hle_b : off_b.toNat ≤ h.scratch_cap.toNat - occ_b.toNat := by omega
+        have hle_b : off_b.toNat ≤ scap.toNat - occ_b.toNat := by omega
         refine wp_join_group (ts := [i64])
-          (fun p mB => mB = m2 ∧ p.fst.toNat ≤ h.scratch_cap.toNat - occ_b.toNat - off_b.toNat)
+          (fun p mB => mB = m2 ∧ p.fst.toNat ≤ scap.toNat - occ_b.toNat - off_b.toNat)
           ?_ ?_
         · intro _ ⟨len_b', ⟨⟩⟩ mB ⟨hmB, hlb⟩
-          rw [hmB]; dsimp only [Blocks.get, Prod.fst] at *
+          rw [hmB]; try rw [Blocks.get_here]; dsimp only [Prod.fst] at *
           refine wp_loop_inv (ts := [i64, i64])
             (fun (cu, k, ()) mL =>
               cu.toNat ≤ ncl.toNat ∧ k.toNat ≤ len_b'.toNat ∧
-              ∃ scrL, scrL.length = vs.scratch_buf.length ∧
-                WalkScrPrefixPres vs.scratch_buf scrL ∧ FlipMem h hp vs R wv1 scrL mL)
+              ∃ scrL, scrL.length = scr0.length ∧
+                WalkScrPrefixPres scr0 scrL ∧ (array (t := i32) p_scr scrL ⋆ R_scr) mL)
             (fun (_, k, ()) _ => len_b'.toNat - k.toNat) ?_ ?_
           · intro _ _
             sym =>
               fsteps_nogrp
               ftactic => exact ⟨hcu1, Nat.zero_le _, scr1, hscr1, hpres1, hm2⟩
           · intro _ ⟨cuL, kL, ⟨⟩⟩ mL ⟨hcuL, hkL, scrL, hscrL, hpresL, hmL⟩ _ih2
-            simp only [Blocks.get]
+            clear hm2 hpres1 hscr1
+            try rw [Blocks.get_here]
             sym =>
               fsteps_nogrp
               · ftactic =>
@@ -218,8 +237,6 @@ private theorem flip_phase2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   obtain ⟨_, hocc_a, hocc_d⟩ :=
                     flip_idx_add_64_ge_2200 (occ_b + off_b) kL (cap := scrL.length)
                       (by omega) (by omega) (by rw [hscrL, hscr_len]; exact hsc)
-                  have hmL_u := hmL
-                  unfold FlipMem at hmL_u
                   have h4_lt : 4 * (occ_b + off_b + kL).toNat < 2 ^ 64 := by omega
                   sym =>
                     fsteps_nogrp
@@ -228,11 +245,12 @@ private theorem flip_phase2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       refine wp_join_group (ts := [i64])
                         (fun q mN =>
                           q.fst.toNat ≤ ncl.toNat ∧
-                          ∃ scrN, scrN.length = vs.scratch_buf.length ∧
-                            WalkScrPrefixPres vs.scratch_buf scrN ∧
-                            FlipMem h hp vs R wv1 scrN mN) ?_ ?_
+                          ∃ scrN, scrN.length = scr0.length ∧
+                            WalkScrPrefixPres scr0 scrN ∧
+                            (array (t := i32) p_scr scrN ⋆ R_scr) mN) ?_ ?_
                       · intro _ ⟨cuN, ⟨⟩⟩ mN ⟨hcuN, scrN, hscrN, hpresN, hmN⟩
-                        dsimp only [Blocks.get, Prod.fst] at *
+                        clear hmL
+                        try rw [Blocks.get_here]; dsimp only [Prod.fst] at *
                         have hk1 : (kL + 1).toNat = kL.toNat + 1 := by
                           rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
                             Nat.mod_eq_of_lt (by omega)]
@@ -260,11 +278,12 @@ private theorem flip_phase2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   refine wp_join_group (ts := [i64, i32])
                                     (fun q mM =>
                                       q.fst.toNat ≤ ncl.toNat ∧
-                                      ∃ scrM, scrM.length = vs.scratch_buf.length ∧
-                                        WalkScrPrefixPres vs.scratch_buf scrM ∧
-                                        FlipMem h hp vs R wv1 scrM mM) ?_ ?_
+                                      ∃ scrM, scrM.length = scr0.length ∧
+                                        WalkScrPrefixPres scr0 scrM ∧
+                                        (array (t := i32) p_scr scrM ⋆ R_scr) mM) ?_ ?_
                                   · intro _ ⟨cuM, _scM, ⟨⟩⟩ mM ⟨hcuM, scrM, hscrM, hpresM, hmM⟩
-                                    dsimp only [Blocks.get, Prod.fst] at *
+                                    clear hmL
+                                    try rw [Blocks.get_here]; dsimp only [Prod.fst] at *
                                     sym =>
                                       fsteps_nogrp
                                       ftactic => exact ⟨hcuM, scrM, hscrM, hpresM, hmM⟩
@@ -273,21 +292,21 @@ private theorem flip_phase2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                       fsteps_nogrp
                                       · ftactic =>
                                           rename_i pk_sc pk_sc_eq _ hm_s
-                                          have hpres_s :
-                                              WalkScrPrefixPres vs.scratch_buf pk_sc := by
+                                          have hpres_s : WalkScrPrefixPres scr0 pk_sc := by
                                             rw [pk_sc_eq]
                                             exact walkScrPrefixPres_trans hpresL
                                               (walkScrPrefixPres_set_ge (by omega))
-                                          have hlen_s : pk_sc.length = vs.scratch_buf.length := by
+                                          have hlen_s : pk_sc.length = scr0.length := by
                                             rw [pk_sc_eq, List.length_set, hscrL]
                                           refine wp_join_group (ts := [i64])
                                             (fun q mW =>
                                               q.fst.toNat ≤ ncl.toNat ∧
-                                              ∃ scrW, scrW.length = vs.scratch_buf.length ∧
-                                                WalkScrPrefixPres vs.scratch_buf scrW ∧
-                                                FlipMem h hp vs R wv1 scrW mW) ?_ ?_
+                                              ∃ scrW, scrW.length = scr0.length ∧
+                                                WalkScrPrefixPres scr0 scrW ∧
+                                                (array (t := i32) p_scr scrW ⋆ R_scr) mW) ?_ ?_
                                           · intro _ ⟨cuW, ⟨⟩⟩ mW ⟨hcuW, scrW, hscrW, hpresW, hmW⟩
-                                            dsimp only [Blocks.get, Prod.fst] at *
+                                            clear hm_s
+                                            try rw [Blocks.get_here]; dsimp only [Prod.fst] at *
                                             sym =>
                                               fsteps_nogrp
                                               ftactic => exact ⟨hcuW, scrW, hscrW, hpresW, hmW⟩
@@ -320,17 +339,16 @@ private theorem flip_phase2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                         rw [BitVec.toNat_add,
                                                           show (1 : BitVec 64).toNat = 1 from rfl,
                                                           Nat.mod_eq_of_lt (by omega)]
-                                                      rename_i pk_u_eq _ _ _ _ _ _ _ pk_n
+                                                      rename_i _ pk_u pk_u_eq _ _ _ pk_n
                                                         pk_n_eq _ hm_n
                                                       refine ⟨(by rw [hcu1_eq]; omega), pk_n,
-                                                        ?_, ?_, ?_⟩
+                                                        ?_, ?_, by framecalc using hm_n⟩
                                                       · simp only [*, List.length_set]
                                                       · rw [pk_n_eq, pk_u_eq]
-                                                        refine walkScrPrefixPres_trans hpres_s
+                                                        exact walkScrPrefixPres_trans hpres_s
                                                           (walkScrPrefixPres_trans
                                                             (walkScrPrefixPres_set_ge (by omega))
                                                             (walkScrPrefixPres_set_ge (by omega)))
-                                                      · framecalc using hm_n
                                               · ftactic =>
                                                   exact ⟨hcuL, pk_sc, hlen_s, hpres_s,
                                                     by framecalc using hm_s⟩
@@ -342,8 +360,8 @@ private theorem flip_phase2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               · ftactic => exact hcuL
               · ftactic => exact ⟨scrL, hscrL, hpresL, hmL⟩
         · intro _ _
-          have hs2 : (h.scratch_cap - occ_b - off_b).toNat =
-              h.scratch_cap.toNat - occ_b.toNat - off_b.toNat := by
+          have hs2 : (scap - occ_b - off_b).toNat =
+              scap.toNat - occ_b.toNat - off_b.toNat := by
             rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hs1]; exact hle_b)), hs1]
           sym =>
             fsteps_nogrp
@@ -352,11 +370,174 @@ private theorem flip_phase2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · ftactic => exact hcu1
     · ftactic => exact ⟨scr1, hscr1, hpres1, hm2⟩
 
-private abbrev flipPhase1Expr (J1 : Cont [i64, i64, i64])
+private noncomputable abbrev flipPhase1SwapExpr (Js : Cont [i64, i64])
+    (scr upos_b unsat_b ncl cuL swL : Val i64) (ld ld_7 : Val i32) :
+    Expr Val Cont [i64] :=
+  Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld_7, ())⟩ fun p_69 =>
+  Expr.let_ ⟨OpCode.cmp .ult i64 Ty.bool rfl,
+    (Arg.var p_69.fst, Arg.var cuL, ())⟩ fun p_70 =>
+  Expr.jnz (Arg.var p_70.fst)
+    (Expr.let_ ⟨OpCode.add i64, (Arg.var unsat_b, Arg.var cuL, ())⟩ fun p_71 =>
+    Expr.let_ ⟨OpCode.sub i64, (Arg.var p_71.fst, Arg.imm 1, ())⟩ fun p_72 =>
+    Expr.let_ ⟨OpCode.mul i64, (Arg.var p_72.fst, Arg.imm 4, ())⟩ fun p_73 =>
+    Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_73.fst, ())⟩ fun p_74 =>
+    Expr.load i32 (Arg.var p_74.fst) fun ld_8 =>
+    Expr.group
+      (fun _Js_3 =>
+        Blocks.cons
+          (fun (p_75 : Tup Val [i64]) =>
+            Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld_7, ())⟩ fun p_76 =>
+            Expr.let_ ⟨OpCode.add i64, (Arg.var unsat_b, Arg.var p_76.fst, ())⟩ fun p_77 =>
+            Expr.let_ ⟨OpCode.mul i64, (Arg.var p_77.fst, Arg.imm 4, ())⟩ fun p_78 =>
+            Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_78.fst, ())⟩ fun p_79 =>
+            Expr.store (Arg.var ld_8) (Arg.var p_79.fst)
+              (Expr.group
+                (fun _Js_4 =>
+                  Blocks.cons
+                    (fun (_p : Tup Val []) =>
+                      Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ())⟩ fun p =>
+                      Expr.let_ ⟨OpCode.add i64, (Arg.var upos_b, Arg.var p.fst, ())⟩ fun p =>
+                      Expr.let_ ⟨OpCode.mul i64, (Arg.var p.fst, Arg.imm 4, ())⟩ fun p =>
+                      Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p.fst, ())⟩ fun p =>
+                      Expr.store (Arg.imm (4294967295 : Val i32)) (Arg.var p.fst)
+                        (Expr.let_ ⟨OpCode.sub i64, (Arg.var cuL, Arg.imm 1, ())⟩ fun p =>
+                        Expr.jump Js (Arg.var p.fst, Arg.var p_75.fst, ())))
+                    Blocks.nil)
+                fun Js_i =>
+                Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld_8, ())⟩ fun p_80 =>
+                Expr.let_ ⟨OpCode.cmp .ult i64 Ty.bool rfl,
+                  (Arg.var p_80.fst, Arg.var ncl, ())⟩ fun p =>
+                Expr.jnz (Arg.var p.fst)
+                  (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld_8, ())⟩ fun p =>
+                  Expr.let_ ⟨OpCode.add i64, (Arg.var upos_b, Arg.var p.fst, ())⟩ fun p =>
+                  Expr.let_ ⟨OpCode.mul i64, (Arg.var p.fst, Arg.imm 4, ())⟩ fun p =>
+                  Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p.fst, ())⟩ fun p =>
+                  Expr.store (Arg.var ld_7) (Arg.var p.fst)
+                    (Expr.jump Js_i.fst ()))
+                  (Expr.jump Js_i.fst ())))
+          Blocks.nil)
+      fun Js_s =>
+      Expr.let_ ⟨OpCode.cmp .ne i32 Ty.bool rfl, (Arg.var ld_8, Arg.var ld, ())⟩ fun p =>
+      Expr.jnz (Arg.var p.fst)
+        (Expr.let_ ⟨OpCode.add i64, (Arg.var swL, Arg.imm 1, ())⟩ fun p =>
+        Expr.jump Js_s.fst (Arg.var p.fst, ()))
+        (Expr.jump Js_s.fst (Arg.var swL, ())))
+    (Expr.jump Js (Arg.var cuL, Arg.var swL, ()))
+
+private theorem flip_phase1_swap_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (Js : Cont [i64, i64])
+    {p_scr scap upos_b unsat_b ncl cuL swL : BitVec 64} {c1 pos : BitVec 32}
+    {R_scr : Mem 64 → Prop} {scr0 pk_s : List (BitVec 32)} {m : Mem 64}
+    (hsc : scap.toNat < dimacsBound)
+    (hscr_len : scr0.length = scap.toNat)
+    (hlen_s : pk_s.length = scr0.length)
+    (hpres_s : WalkScrPrefixPres scr0 pk_s)
+    (hupos : 2200 ≤ upos_b.toNat ∧ upos_b.toNat + ncl.toNat ≤ scap.toNat)
+    (hunsat : 2200 ≤ unsat_b.toNat ∧ unsat_b.toNat + ncl.toNat ≤ scap.toNat)
+    (hc1_lt : c1.toNat < ncl.toNat)
+    (hcu_pos : 0 < cuL.toNat)
+    (hcu_le : cuL.toNat ≤ ncl.toNat)
+    (hm_s : (array (t := i32) p_scr pk_s ⋆ R_scr) m)
+    (hJs : ∀ (cu' sw' : Val i64) (mP : Mem 64),
+      cu'.toNat ≤ ncl.toNat →
+      (∃ scrP, scrP.length = scr0.length ∧
+        WalkScrPrefixPres scr0 scrP ∧ (array (t := i32) p_scr scrP ⋆ R_scr) mP) →
+      Js (cu', sw', ()) mP) :
+    wp Γ Q X (flipPhase1SwapExpr Js p_scr upos_b unsat_b ncl cuL swL c1 pos) m := by
+  have hsc' := hsc; unfold dimacsBound at hsc'
+  let tr := @walkScrPrefixPres_trans
+  let sg := @walkScrPrefixPres_set_ge
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hpos_lt : pos.toNat < cuL.toNat := by
+          have := pos.isLt
+          have h64 : (pos.setWidth 64).toNat = pos.toNat := by
+            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+          omega
+        have hs1u : (unsat_b + cuL - 1#64).toNat = unsat_b.toNat + cuL.toNat - 1 := by
+          have ha1 : (unsat_b + cuL).toNat = unsat_b.toNat + cuL.toNat := by
+            rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+          rw [BitVec.toNat_sub, ha1, show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
+        have hun_sub :
+            2200 ≤ (unsat_b + cuL - 1#64).toNat ∧
+            (unsat_b + cuL - 1#64).toNat < pk_s.length ∧
+            ((unsat_b + cuL - 1#64) * 4#64).toNat / 4 < pk_s.length := by
+          have hm1u : ((unsat_b + cuL - 1#64) * 4#64).toNat =
+              4 * (unsat_b.toNat + cuL.toNat - 1) := by
+            rw [BitVec.toNat_mul, hs1u, show (4#64 : BitVec 64).toNat = 4 from rfl,
+              Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
+          omega
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_join_group (ts := [i64])
+              (fun _ mW => (array (t := i32) p_scr pk_s ⋆ R_scr) mW) ?_ ?_
+            · intro _ ⟨sw', ⟨⟩⟩ mW hmW
+              clear hm_s
+              try rw [Blocks.get_here]
+              obtain ⟨hun_g, hun_a, hun_d⟩ :=
+                flip_idx_add_32_ge_2200 unsat_b pos (cap := pk_s.length)
+                  (by omega) (by omega) (by rw [hlen_s, hscr_len]; exact hsc)
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  rename_i pk_l pk_l_eq _ hm_l
+                  have hpres_l : WalkScrPrefixPres scr0 pk_l := by
+                    rw [pk_l_eq]; exact tr hpres_s (sg (by omega))
+                  have hlen_l : pk_l.length = scr0.length := by
+                    rw [pk_l_eq, List.length_set, hlen_s]
+                  refine wp_join_group (ts := [])
+                    (fun _ mY =>
+                      ∃ scrY, scrY.length = scr0.length ∧
+                        WalkScrPrefixPres scr0 scrY ∧
+                        (array (t := i32) p_scr scrY ⋆ R_scr) mY) ?_ ?_
+                  · intro _ ⟨⟩ mY ⟨scrY, hscrY, hpresY, hmY⟩
+                    clear hm_l
+                    try rw [Blocks.get_here]
+                    obtain ⟨hup_ge, hup_a, hup_d⟩ :=
+                      flip_idx_add_32_ge_2200 upos_b c1 (cap := scrY.length)
+                        (by omega) (by omega) (by rw [hscrY, hscr_len]; exact hsc)
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          rw [BitVec.toNat_sub, show (1 : BitVec 64).toNat = 1 from rfl]; omega
+                      · ftactic =>
+                          rename_i pk_f pk_f_eq _ hm_f
+                          exact ⟨pk_f,
+                            by rw [pk_f_eq, List.length_set, hscrY],
+                            by rw [pk_f_eq]; exact tr hpresY (sg (by omega)),
+                            by framecalc using hm_f⟩
+                  · intro _ _
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          let lc := pk_s[(unsat_b + cuL - 1#64).toNat]'hun_sub.2.1
+                          obtain ⟨h2_g, h2_a, h2_d⟩ :=
+                            flip_idx_add_32_ge_2200 upos_b lc (cap := pk_l.length)
+                              (by omega)
+                              (by dsimp only [lc]; simp only [hs1u]; omega)
+                              (by rw [hlen_l, hscr_len]; exact hsc)
+                          sym =>
+                            fsteps_nogrp
+                            ftactic =>
+                              rename_i pk_p pk_p_eq _ hm_p
+                              exact ⟨pk_p, by rw [pk_p_eq, List.length_set, hlen_l],
+                                by rw [pk_p_eq]; exact tr hpres_l (sg (by omega)),
+                                by framecalc using hm_p⟩
+                      · ftactic =>
+                          exact ⟨pk_l, hlen_l, hpres_l, by framecalc using hm_l⟩
+            · intro _ _
+              sym =>
+                fsteps_nogrp <;> ftactic => exact hm_s
+    · ftactic => exact hcu_le
+    · ftactic => exact ⟨pk_s, hlen_s, hpres_s, hm_s⟩
+
+private noncomputable abbrev flipPhase1Expr (J1 : Cont [i64, i64, i64])
     (scr scap sat_b upos_b unsat_b occ_b ncl off_m len_m cur_u : Val i64) :
     Expr Val Cont [i64] :=
-  Expr.let_ ⟨OpCode.sub i64, (Arg.var scap, Arg.var occ_b, ()) ⟩ fun p_42 =>
-  Expr.let_ ⟨OpCode.cmp .ule i64 Ty.bool rfl, (Arg.var off_m, Arg.var p_42.fst, ()) ⟩ fun p_43 =>
+  Expr.let_ ⟨OpCode.sub i64, (Arg.var scap, Arg.var occ_b, ())⟩ fun p_42 =>
+  Expr.let_ ⟨OpCode.cmp .ule i64 Ty.bool rfl, (Arg.var off_m, Arg.var p_42.fst, ())⟩ fun p_43 =>
   Expr.jnz (Arg.var p_43.fst)
     (Expr.group
       (fun _Js_1 =>
@@ -367,42 +548,42 @@ private abbrev flipPhase1Expr (J1 : Cont [i64, i64, i64])
                 Blocks.cons
                   (fun (p_45 : Tup Val [i64, i64, i64]) =>
                     Expr.let_ ⟨OpCode.cmp .ult i64 Ty.bool rfl,
-                      (Arg.var p_45.snd.snd.fst, Arg.var p_44.fst, ()) ⟩ fun p_46 =>
+                      (Arg.var p_45.snd.snd.fst, Arg.var p_44.fst, ())⟩ fun p_46 =>
                     Expr.jnz (Arg.var p_46.fst)
-                      (Expr.let_ ⟨OpCode.add i64, (Arg.var occ_b, Arg.var off_m, ()) ⟩ fun p_47 =>
-                      Expr.let_ ⟨OpCode.add i64, (Arg.var p_47.fst, Arg.var p_45.snd.snd.fst, ()) ⟩
+                      (Expr.let_ ⟨OpCode.add i64, (Arg.var occ_b, Arg.var off_m, ())⟩ fun p_47 =>
+                      Expr.let_ ⟨OpCode.add i64, (Arg.var p_47.fst, Arg.var p_45.snd.snd.fst, ())⟩
                         fun p_48 =>
-                      Expr.let_ ⟨OpCode.mul i64, (Arg.var p_48.fst, Arg.imm 4, ()) ⟩ fun p_49 =>
-                      Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_49.fst, ()) ⟩ fun p_50 =>
+                      Expr.let_ ⟨OpCode.mul i64, (Arg.var p_48.fst, Arg.imm 4, ())⟩ fun p_49 =>
+                      Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_49.fst, ())⟩ fun p_50 =>
                       Expr.load i32 (Arg.var p_50.fst) fun ld =>
                       Expr.group
                         (fun _Js =>
                           Blocks.cons
                             (fun (p : Tup Val [i64, i64]) =>
-                              Expr.let_ ⟨OpCode.add i64, (Arg.var p_45.snd.snd.fst, Arg.imm 1, ()) ⟩
+                              Expr.let_ ⟨OpCode.add i64, (Arg.var p_45.snd.snd.fst, Arg.imm 1, ())⟩
                                 fun p_51 =>
                               Expr.jump Js_2.fst
                                 (Arg.var p.fst, Arg.var p.snd.fst, Arg.var p_51.fst, ()))
                             Blocks.nil)
                         fun Js =>
-                        Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ()) ⟩ fun p_51 =>
+                        Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ())⟩ fun p_51 =>
                         Expr.let_ ⟨OpCode.cmp .ult i64 Ty.bool rfl,
-                          (Arg.var p_51.fst, Arg.var ncl, ()) ⟩ fun p_52 =>
+                          (Arg.var p_51.fst, Arg.var ncl, ())⟩ fun p_52 =>
                         Expr.jnz (Arg.var p_52.fst)
-                          (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ()) ⟩ fun p_53 =>
-                          Expr.let_ ⟨OpCode.add i64, (Arg.var sat_b, Arg.var p_53.fst, ()) ⟩
+                          (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ())⟩ fun p_53 =>
+                          Expr.let_ ⟨OpCode.add i64, (Arg.var sat_b, Arg.var p_53.fst, ())⟩
                             fun p_54 =>
-                          Expr.let_ ⟨OpCode.mul i64, (Arg.var p_54.fst, Arg.imm 4, ()) ⟩ fun p_55 =>
-                          Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_55.fst, ()) ⟩
+                          Expr.let_ ⟨OpCode.mul i64, (Arg.var p_54.fst, Arg.imm 4, ())⟩ fun p_55 =>
+                          Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_55.fst, ())⟩
                             fun p_56 =>
                           Expr.load i32 (Arg.var p_56.fst) fun ld_6 =>
-                          Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ()) ⟩ fun p_57 =>
-                          Expr.let_ ⟨OpCode.add i64, (Arg.var sat_b, Arg.var p_57.fst, ()) ⟩
+                          Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ())⟩ fun p_57 =>
+                          Expr.let_ ⟨OpCode.add i64, (Arg.var sat_b, Arg.var p_57.fst, ())⟩
                             fun p_58 =>
-                          Expr.let_ ⟨OpCode.mul i64, (Arg.var p_58.fst, Arg.imm 4, ()) ⟩ fun p_59 =>
-                          Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_59.fst, ()) ⟩
+                          Expr.let_ ⟨OpCode.mul i64, (Arg.var p_58.fst, Arg.imm 4, ())⟩ fun p_59 =>
+                          Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_59.fst, ())⟩
                             fun p_60 =>
-                          Expr.let_ ⟨OpCode.add i32, (Arg.var ld_6, Arg.imm 1, ()) ⟩ fun p_61 =>
+                          Expr.let_ ⟨OpCode.add i32, (Arg.var ld_6, Arg.imm 1, ())⟩ fun p_61 =>
                           Expr.store (Arg.var p_61.fst) (Arg.var p_60.fst)
                             (Expr.group
                               (fun _Js_3 =>
@@ -412,20 +593,20 @@ private abbrev flipPhase1Expr (J1 : Cont [i64, i64, i64])
                                   Blocks.nil)
                               fun Js =>
                               Expr.let_ ⟨OpCode.cmp .eq i32 Ty.bool rfl,
-                                (Arg.var ld_6, Arg.imm 0, ()) ⟩ fun p_62 =>
+                                (Arg.var ld_6, Arg.imm 0, ())⟩ fun p_62 =>
                               Expr.jnz (Arg.var p_62.fst)
                                 (Expr.let_ ⟨OpCode.cmp .ugt i64 Ty.bool rfl,
-                                  (Arg.var p_45.fst, Arg.imm 0, ()) ⟩ fun p_63 =>
+                                  (Arg.var p_45.fst, Arg.imm 0, ())⟩ fun p_63 =>
                                 Expr.jnz (Arg.var p_63.fst)
                                   (Expr.let_ ⟨OpCode.cmp .ule i64 Ty.bool rfl,
-                                    (Arg.var p_45.fst, Arg.var ncl, ()) ⟩ fun p_64 =>
+                                    (Arg.var p_45.fst, Arg.var ncl, ())⟩ fun p_64 =>
                                   Expr.jnz (Arg.var p_64.fst)
-                                    (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ()) ⟩ fun p_65 =>
+                                    (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ())⟩ fun p_65 =>
                                     Expr.let_ ⟨OpCode.add i64,
-                                      (Arg.var upos_b, Arg.var p_65.fst, ()) ⟩ fun p_66 =>
-                                    Expr.let_ ⟨OpCode.mul i64, (Arg.var p_66.fst, Arg.imm 4, ()) ⟩
+                                      (Arg.var upos_b, Arg.var p_65.fst, ())⟩ fun p_66 =>
+                                    Expr.let_ ⟨OpCode.mul i64, (Arg.var p_66.fst, Arg.imm 4, ())⟩
                                       fun p_67 =>
-                                    Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_67.fst, ()) ⟩
+                                    Expr.let_ ⟨OpCode.add i64, (Arg.var scr, Arg.var p_67.fst, ())⟩
                                       fun p_68 =>
                                     Expr.load i32 (Arg.var p_68.fst) fun ld_7 =>
                                     Expr.group
@@ -434,162 +615,76 @@ private abbrev flipPhase1Expr (J1 : Cont [i64, i64, i64])
                                           (fun (p : Tup Val [i64, i64]) =>
                                             Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, ()))
                                           Blocks.nil)
-                                      fun Js =>
-                                      Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld_7, ()) ⟩ fun p_69 =>
-                                      Expr.let_ ⟨OpCode.cmp .ult i64 Ty.bool rfl,
-                                        (Arg.var p_69.fst, Arg.var p_45.fst, ()) ⟩ fun p_70 =>
-                                      Expr.jnz (Arg.var p_70.fst)
-                                        (Expr.let_ ⟨OpCode.add i64,
-                                          (Arg.var unsat_b, Arg.var p_45.fst, ()) ⟩ fun p_71 =>
-                                        Expr.let_ ⟨OpCode.sub i64,
-                                          (Arg.var p_71.fst, Arg.imm 1, ()) ⟩ fun p_72 =>
-                                        Expr.let_ ⟨OpCode.mul i64,
-                                          (Arg.var p_72.fst, Arg.imm 4, ()) ⟩ fun p_73 =>
-                                        Expr.let_ ⟨OpCode.add i64,
-                                          (Arg.var scr, Arg.var p_73.fst, ()) ⟩ fun p_74 =>
-                                        Expr.load i32 (Arg.var p_74.fst) fun ld_8 =>
-                                        Expr.group
-                                          (fun _Js_3 =>
-                                            Blocks.cons
-                                              (fun (p_75 : Tup Val [i64]) =>
-                                                Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld_7, ()) ⟩
-                                                  fun p_76 =>
-                                                Expr.let_ ⟨OpCode.add i64,
-                                                  (Arg.var unsat_b, Arg.var p_76.fst, ()) ⟩
-                                                  fun p_77 =>
-                                                Expr.let_ ⟨OpCode.mul i64,
-                                                  (Arg.var p_77.fst, Arg.imm 4, ()) ⟩
-                                                  fun p_78 =>
-                                                Expr.let_ ⟨OpCode.add i64,
-                                                  (Arg.var scr, Arg.var p_78.fst, ()) ⟩
-                                                  fun p_79 =>
-                                                Expr.store (Arg.var ld_8) (Arg.var p_79.fst)
-                                                  (Expr.group
-                                                    (fun _Js_4 =>
-                                                      Blocks.cons
-                                                        (fun (_p : Tup Val []) =>
-                                                          Expr.let_ ⟨OpCode.zext 32 64,
-                                                            (Arg.var ld, ()) ⟩ fun p =>
-                                                          Expr.let_ ⟨OpCode.add i64,
-                                                            (Arg.var upos_b, Arg.var p.fst,
-                                                                ()) ⟩ fun p =>
-                                                          Expr.let_ ⟨OpCode.mul i64,
-                                                            (Arg.var p.fst, Arg.imm 4,
-                                                                ()) ⟩ fun p =>
-                                                          Expr.let_ ⟨OpCode.add i64,
-                                                            (Arg.var scr, Arg.var p.fst,
-                                                                ()) ⟩ fun p =>
-                                                          Expr.store
-                                                            (Arg.imm (4294967295 : Val i32))
-                                                            (Arg.var p.fst)
-                                                            (Expr.let_ ⟨OpCode.sub i64,
-                                                              (Arg.var p_45.fst,
-                                                                  Arg.imm 1, ()) ⟩ fun p =>
-                                                            Expr.jump Js.fst
-                                                              (Arg.var p.fst,
-                                                                Arg.var p_75.fst, ())))
-                                                        Blocks.nil)
-                                                    fun Js =>
-                                                    Expr.let_ ⟨OpCode.zext 32 64,
-                                                      (Arg.var ld_8, ()) ⟩ fun p_80 =>
-                                                    Expr.let_ ⟨OpCode.cmp .ult i64 Ty.bool rfl,
-                                                      (Arg.var p_80.fst, Arg.var ncl,
-                                                          ()) ⟩ fun p =>
-                                                    Expr.jnz (Arg.var p.fst)
-                                                      (Expr.let_ ⟨OpCode.zext 32 64,
-                                                        (Arg.var ld_8, ()) ⟩ fun p =>
-                                                      Expr.let_ ⟨OpCode.add i64,
-                                                        (Arg.var upos_b, Arg.var p.fst,
-                                                            ()) ⟩ fun p =>
-                                                      Expr.let_ ⟨OpCode.mul i64,
-                                                        (Arg.var p.fst, Arg.imm 4,
-                                                            ()) ⟩ fun p =>
-                                                      Expr.let_ ⟨OpCode.add i64,
-                                                        (Arg.var scr, Arg.var p.fst,
-                                                            ()) ⟩ fun p =>
-                                                      Expr.store (Arg.var ld_7) (Arg.var p.fst)
-                                                        (Expr.jump Js.fst ()))
-                                                      (Expr.jump Js.fst ())))
-                                              Blocks.nil)
-                                          fun Js =>
-                                          Expr.let_ ⟨OpCode.cmp .ne i32 Ty.bool rfl,
-                                            (Arg.var ld_8, Arg.var ld, ()) ⟩ fun p =>
-                                          Expr.jnz (Arg.var p.fst)
-                                            (Expr.let_ ⟨OpCode.add i64,
-                                              (Arg.var p_45.snd.fst, Arg.imm 1, ()) ⟩
-                                              fun p =>
-                                            Expr.jump Js.fst (Arg.var p.fst, ()))
-                                            (Expr.jump Js.fst (Arg.var p_45.snd.fst, ())))
-                                        (Expr.jump Js.fst (Arg.var p_45.fst, Arg.var p_45.snd.fst,
-                                          ())))
+                                      fun Js_sw =>
+                                      flipPhase1SwapExpr Js_sw.fst scr upos_b unsat_b ncl
+                                        p_45.fst p_45.snd.fst ld ld_7)
                                     (Expr.jump Js.fst (Arg.var p_45.fst, Arg.var p_45.snd.fst, ())))
                                   (Expr.jump Js.fst (Arg.var p_45.fst, Arg.var p_45.snd.fst, ())))
                                 (Expr.jump Js.fst (Arg.var p_45.fst, Arg.var p_45.snd.fst, ()))))
-                              (Expr.jump Js.fst (Arg.var p_45.fst, Arg.var p_45.snd.fst, ())))
+                          (Expr.jump Js.fst (Arg.var p_45.fst, Arg.var p_45.snd.fst, ())))
                       (Expr.jump J1
                         (Arg.var p_45.fst, Arg.var p_45.snd.fst, Arg.var p_44.fst, ())))
                   Blocks.nil)
               fun Js => Expr.jump Js.fst (Arg.var cur_u, Arg.imm 0, Arg.imm 0, ()))
           Blocks.nil)
       fun Js =>
-      Expr.let_ ⟨OpCode.sub i64, (Arg.var scap, Arg.var occ_b, ()) ⟩ fun p =>
-      Expr.let_ ⟨OpCode.sub i64, (Arg.var p.fst, Arg.var off_m, ()) ⟩ fun p =>
-      Expr.let_ ⟨OpCode.cmp .ugt i64 Ty.bool rfl, (Arg.var len_m, Arg.var p.fst, ()) ⟩ fun p =>
+      Expr.let_ ⟨OpCode.sub i64, (Arg.var scap, Arg.var occ_b, ())⟩ fun p =>
+      Expr.let_ ⟨OpCode.sub i64, (Arg.var p.fst, Arg.var off_m, ())⟩ fun p =>
+      Expr.let_ ⟨OpCode.cmp .ugt i64 Ty.bool rfl, (Arg.var len_m, Arg.var p.fst, ())⟩ fun p =>
       Expr.jnz (Arg.var p.fst)
-        (Expr.let_ ⟨OpCode.sub i64, (Arg.var scap, Arg.var occ_b, ()) ⟩ fun p =>
-        Expr.let_ ⟨OpCode.sub i64, (Arg.var p.fst, Arg.var off_m, ()) ⟩ fun p =>
+        (Expr.let_ ⟨OpCode.sub i64, (Arg.var scap, Arg.var occ_b, ())⟩ fun p =>
+        Expr.let_ ⟨OpCode.sub i64, (Arg.var p.fst, Arg.var off_m, ())⟩ fun p =>
         Expr.jump Js.fst (Arg.var p.fst, ()))
         (Expr.jump Js.fst (Arg.var len_m, ())))
     (Expr.jump J1 (Arg.var cur_u, Arg.imm 0, Arg.var len_m, ()))
 
 private theorem flip_phase1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (J1 : Cont [i64, i64, i64])
-    {h : FullHdr} {hp sat_b upos_b unsat_b occ_b ncl off_m len_m cur_u0 : BitVec 64}
-    {vs : ArrVals} {R : Mem 64 → Prop} {wv1 : List (BitVec 8)} {m1 : Mem 64}
-    (hsc : h.scratch_cap.toNat < dimacsBound)
-    (hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat)
-    (hsat : 2200 ≤ sat_b.toNat ∧ sat_b.toNat + ncl.toNat ≤ h.scratch_cap.toNat)
-    (hupos : 2200 ≤ upos_b.toNat ∧ upos_b.toNat + ncl.toNat ≤ h.scratch_cap.toNat)
-    (hunsat : 2200 ≤ unsat_b.toNat ∧ unsat_b.toNat + ncl.toNat ≤ h.scratch_cap.toNat)
-    (hocc : 2200 ≤ occ_b.toNat ∧ occ_b.toNat ≤ h.scratch_cap.toNat)
+    {p_scr scap sat_b upos_b unsat_b occ_b ncl off_m len_m cur_u0 : BitVec 64}
+    {R_scr : Mem 64 → Prop} {scr0 : List (BitVec 32)} {m1 : Mem 64}
+    (hsc : scap.toNat < dimacsBound)
+    (hscr_len : scr0.length = scap.toNat)
+    (hsat : 2200 ≤ sat_b.toNat ∧ sat_b.toNat + ncl.toNat ≤ scap.toNat)
+    (hupos : 2200 ≤ upos_b.toNat ∧ upos_b.toNat + ncl.toNat ≤ scap.toNat)
+    (hunsat : 2200 ≤ unsat_b.toNat ∧ unsat_b.toNat + ncl.toNat ≤ scap.toNat)
+    (hocc : 2200 ≤ occ_b.toNat ∧ occ_b.toNat ≤ scap.toNat)
     (hoff_lt : off_m.toNat < 2 ^ 32)
     (_hlen_lt : len_m.toNat < 2 ^ 32)
     (hcu0 : cur_u0.toNat ≤ ncl.toNat)
-    (hm1 : FlipMem h hp vs R wv1 vs.scratch_buf m1)
+    (hm1 : (array (t := i32) p_scr scr0 ⋆ R_scr) m1)
     (hJ : ∀ (cu sw k : Val i64) (m : Mem 64),
       cu.toNat ≤ ncl.toNat →
-      (∃ scrL, scrL.length = vs.scratch_buf.length ∧
-        WalkScrPrefixPres vs.scratch_buf scrL ∧ FlipMem h hp vs R wv1 scrL m) →
+      (∃ scrL, scrL.length = scr0.length ∧
+        WalkScrPrefixPres scr0 scrL ∧ (array (t := i32) p_scr scrL ⋆ R_scr) m) →
       J1 (cu, sw, k, ()) m) :
-    wp Γ Q X (flipPhase1Expr J1 h.scratch_buf h.scratch_cap sat_b upos_b unsat_b occ_b ncl
+    wp Γ Q X (flipPhase1Expr J1 p_scr scap sat_b upos_b unsat_b occ_b ncl
       off_m len_m cur_u0) m1 := by
   have hsc' := hsc; unfold dimacsBound at hsc'
-  let tr := @walkScrPrefixPres_trans
-  let sg := @walkScrPrefixPres_set_ge
-  have hs1 : (h.scratch_cap - occ_b).toNat = h.scratch_cap.toNat - occ_b.toNat :=
+  have hs1 : (scap - occ_b).toNat = scap.toNat - occ_b.toNat :=
     BitVec.toNat_sub_of_le (BitVec.le_def.mpr hocc.2)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hle_m : off_m.toNat ≤ h.scratch_cap.toNat - occ_b.toNat := by omega
+        have hle_m : off_m.toNat ≤ scap.toNat - occ_b.toNat := by omega
         refine wp_join_group (ts := [i64])
-          (fun p mM => mM = m1 ∧ p.fst.toNat ≤ h.scratch_cap.toNat - occ_b.toNat - off_m.toNat)
+          (fun p mM => mM = m1 ∧ p.fst.toNat ≤ scap.toNat - occ_b.toNat - off_m.toNat)
           ?_ ?_
         · intro _ ⟨len_m', ⟨⟩⟩ mM ⟨hmM, hlm⟩
-          rw [hmM]; dsimp only [Blocks.get, Prod.fst] at *
+          rw [hmM]; try rw [Blocks.get_here]; dsimp only [Prod.fst] at *
           refine wp_loop_inv (ts := [i64, i64, i64])
             (fun (cu, sw, k, ()) mL =>
               cu.toNat ≤ ncl.toNat ∧ k.toNat ≤ len_m'.toNat ∧
-              ∃ scrL, scrL.length = vs.scratch_buf.length ∧
-                WalkScrPrefixPres vs.scratch_buf scrL ∧ FlipMem h hp vs R wv1 scrL mL)
+              ∃ scrL, scrL.length = scr0.length ∧
+                WalkScrPrefixPres scr0 scrL ∧ (array (t := i32) p_scr scrL ⋆ R_scr) mL)
             (fun (_, _, k, ()) _ => len_m'.toNat - k.toNat) ?_ ?_
           · intro _ _
             sym =>
               fsteps_nogrp
               ftactic =>
-                exact ⟨hcu0, Nat.zero_le _, vs.scratch_buf, rfl, walkScrPrefixPres_refl _, hm1⟩
+                exact ⟨hcu0, Nat.zero_le _, scr0, rfl, walkScrPrefixPres_refl _, hm1⟩
           · intro _ ⟨cuL, swL, kL, ⟨⟩⟩ mL ⟨hcuL, hkL, scrL, hscrL, hpresL, hmL⟩ _ih1
-            simp only [Blocks.get]
+            clear hm1
+            try rw [Blocks.get_here]
             sym =>
               fsteps_nogrp
               · ftactic =>
@@ -599,8 +694,6 @@ private theorem flip_phase1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   obtain ⟨_, hocc_a, hocc_d⟩ :=
                     flip_idx_add_64_ge_2200 (occ_b + off_m) kL (cap := scrL.length)
                       (by omega) (by omega) (by rw [hscrL, hscr_len]; exact hsc)
-                  have hmL_u := hmL
-                  unfold FlipMem at hmL_u
                   have h4_lt : 4 * (occ_b + off_m + kL).toNat < 2 ^ 64 := by omega
                   sym =>
                     fsteps_nogrp
@@ -609,11 +702,12 @@ private theorem flip_phase1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       refine wp_join_group (ts := [i64, i64])
                         (fun q mN =>
                           q.fst.toNat ≤ ncl.toNat ∧
-                          ∃ scrN, scrN.length = vs.scratch_buf.length ∧
-                            WalkScrPrefixPres vs.scratch_buf scrN ∧
-                            FlipMem h hp vs R wv1 scrN mN) ?_ ?_
+                          ∃ scrN, scrN.length = scr0.length ∧
+                            WalkScrPrefixPres scr0 scrN ∧
+                            (array (t := i32) p_scr scrN ⋆ R_scr) mN) ?_ ?_
                       · intro _ ⟨cuN, swN, ⟨⟩⟩ mN ⟨hcuN, scrN, hscrN, hpresN, hmN⟩
-                        dsimp only [Blocks.get, Prod.fst] at *
+                        clear hmL
+                        try rw [Blocks.get_here]; dsimp only [Prod.fst] at *
                         have hk1 : (kL + 1).toNat = kL.toNat + 1 := by
                           rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
                             Nat.mod_eq_of_lt (by omega)]
@@ -637,21 +731,22 @@ private theorem flip_phase1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
-                                  rename_i hm_dup pk_s pk_s_eq _ hm_s; clear hm_dup
-                                  have hpres_s : WalkScrPrefixPres vs.scratch_buf pk_s := by
+                                  rename_i pk_s pk_s_eq _ hm_s
+                                  have hpres_s : WalkScrPrefixPres scr0 pk_s := by
                                     rw [pk_s_eq]
                                     exact walkScrPrefixPres_trans hpresL
                                       (walkScrPrefixPres_set_ge (by omega))
-                                  have hlen_s : pk_s.length = vs.scratch_buf.length := by
+                                  have hlen_s : pk_s.length = scr0.length := by
                                     rw [pk_s_eq, List.length_set, hscrL]
                                   refine wp_join_group (ts := [i64, i64])
                                     (fun q mS =>
                                       q.fst.toNat ≤ ncl.toNat ∧
-                                      ∃ scrS, scrS.length = vs.scratch_buf.length ∧
-                                        WalkScrPrefixPres vs.scratch_buf scrS ∧
-                                        FlipMem h hp vs R wv1 scrS mS) ?_ ?_
+                                      ∃ scrS, scrS.length = scr0.length ∧
+                                        WalkScrPrefixPres scr0 scrS ∧
+                                        (array (t := i32) p_scr scrS ⋆ R_scr) mS) ?_ ?_
                                   · intro _ ⟨cuS, swS, ⟨⟩⟩ mS ⟨hcuS, scrS, hscrS, hpresS, hmS⟩
-                                    dsimp only [Blocks.get, Prod.fst] at *
+                                    clear hm_s
+                                    try rw [Blocks.get_here]; dsimp only [Prod.fst] at *
                                     sym =>
                                       fsteps_nogrp
                                       ftactic => exact ⟨hcuS, scrS, hscrS, hpresS, hmS⟩
@@ -681,167 +776,22 @@ private theorem flip_phase1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                               refine wp_join_group (ts := [i64, i64])
                                                 (fun q mP =>
                                                   q.fst.toNat ≤ ncl.toNat ∧
-                                                  ∃ scrP, scrP.length = vs.scratch_buf.length ∧
-                                                    WalkScrPrefixPres vs.scratch_buf scrP ∧
-                                                    FlipMem h hp vs R wv1 scrP mP) ?_ ?_
+                                                  ∃ scrP, scrP.length = scr0.length ∧
+                                                    WalkScrPrefixPres scr0 scrP ∧
+                                                    (array (t := i32) p_scr scrP ⋆ R_scr) mP) ?_ ?_
                                               · intro _ ⟨cuP, swP, ⟨⟩⟩ mP
                                                   ⟨hcuP, scrP, hscrP, hpresP, hmP⟩
-                                                dsimp only [Blocks.get, Prod.fst] at *
+                                                clear hm_s
+                                                try rw [Blocks.get_here]; dsimp only [Prod.fst] at *
                                                 sym =>
                                                   fsteps_nogrp
                                                   ftactic => exact ⟨hcuP, scrP, hscrP, hpresP, hmP⟩
-                                              · intro _ _
-                                                sym =>
-                                                  fsteps_nogrp
-                                                  · ftactic =>
-                                                      have hs1u : (unsat_b + cuL - 1#64).toNat =
-                                                          unsat_b.toNat + cuL.toNat - 1 := by
-                                                        have ha1 : (unsat_b + cuL).toNat =
-                                                            unsat_b.toNat + cuL.toNat := by
-                                                          rw [BitVec.toNat_add,
-                                                            Nat.mod_eq_of_lt (by omega)]
-                                                        rw [BitVec.toNat_sub, ha1,
-                                                          show (1#64 : BitVec 64).toNat = 1
-                                                            from rfl]
-                                                        omega
-                                                      have hun_sub :
-                                                          2200 ≤ (unsat_b + cuL - 1#64).toNat ∧
-                                                          (unsat_b + cuL - 1#64).toNat <
-                                                            pk_s.length ∧
-                                                          ((unsat_b + cuL - 1#64) *
-                                                            4#64).toNat / 4 < pk_s.length := by
-                                                        have hm1u : ((unsat_b + cuL - 1#64) *
-                                                            4#64).toNat =
-                                                            4 * (unsat_b.toNat +
-                                                              cuL.toNat - 1) := by
-                                                          rw [BitVec.toNat_mul, hs1u,
-                                                            show (4#64 : BitVec 64).toNat = 4
-                                                              from rfl,
-                                                            Nat.mod_eq_of_lt (by omega),
-                                                            Nat.mul_comm]
-                                                        omega
-                                                      sym =>
-                                                        fsteps_nogrp
-                                                        ftactic =>
-                                                          refine wp_join_group (ts := [i64])
-                                                            (fun _ mW =>
-                                                              FlipMem h hp vs R wv1 pk_s mW)
-                                                            ?_ ?_
-                                                          · intro _ ⟨sw', ⟨⟩⟩ mW hmW
-                                                            simp only [Blocks.get]
-                                                            unfold FlipMem at hmW
-                                                            have hup_eq :
-                                                                (upos_b + c1.setWidth 64).toNat =
-                                                                upos_b.toNat + scrL[occ_b.toNat +
-                                                                  off_m.toNat + kL.toNat].toNat :=
-                                                              by
-                                                                dsimp only [c1]
-                                                                simp only [hbok]
-                                                                rw [BitVec.toNat_add,
-                                                                  BitVec.toNat_setWidth,
-                                                                  Nat.mod_eq_of_lt (by omega),
-                                                                  Nat.mod_eq_of_lt (by omega)]
-                                                            let pos := pk_s[(upos_b +
-                                                              c1.setWidth 64).toNat]'hup_a
-                                                            obtain ⟨hun_g, hun_a, hun_d⟩ :=
-                                                              flip_idx_add_32_ge_2200 unsat_b
-                                                                pos (cap := pk_s.length)
-                                                                (by omega)
-                                                                (by dsimp only [pos]
-                                                                    simp only [hup_eq]; omega)
-                                                                (by rw [hlen_s, hscr_len]
-                                                                    exact hsc)
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              ftactic =>
-                                                                rename_i pk_l pk_l_eq _ hm_l
-                                                                have hpres_l :
-                                                                    WalkScrPrefixPres
-                                                                      vs.scratch_buf pk_l := by
-                                                                  rw [pk_l_eq]
-                                                                  exact walkScrPrefixPres_trans
-                                                                    hpres_s
-                                                                    (walkScrPrefixPres_set_ge
-                                                                      (by omega))
-                                                                have hlen_l : pk_l.length =
-                                                                    vs.scratch_buf.length := by
-                                                                  rw [pk_l_eq, List.length_set,
-                                                                    hlen_s]
-                                                                refine wp_join_group (ts := [])
-                                                                  (fun _ mY =>
-                                                                    ∃ scrY, scrY.length =
-                                                                      vs.scratch_buf.length ∧
-                                                                      WalkScrPrefixPres
-                                                                        vs.scratch_buf scrY ∧
-                                                                      FlipMem h hp vs R wv1
-                                                                        scrY mY) ?_ ?_
-                                                                · intro _ ⟨⟩ mY
-                                                                    ⟨scrY, hscrY, hpresY, hmY⟩
-                                                                  simp only [Blocks.get]
-                                                                  sym =>
-                                                                    fsteps_nogrp
-                                                                    ftactic =>
-                                                                      rename_i pk_f pk_f_eq _
-                                                                        hm_f
-                                                                      have hcu_sub :
-                                                                          (cuL - 1).toNat ≤
-                                                                          ncl.toNat := by
-                                                                        rw [BitVec.toNat_sub,
-                                                                          show (1 : BitVec 64).toNat
-                                                                            = 1 from rfl]
-                                                                        omega
-                                                                      refine ⟨hcu_sub, pk_f,
-                                                                        by rw [pk_f_eq,
-                                                                             List.length_set,
-                                                                             hscrY],
-                                                                        ?_, ?_⟩
-                                                                      · rw [pk_f_eq]
-                                                                        exact tr hpresY
-                                                                          (sg (by omega))
-                                                                      · framecalc using hm_f
-                                                                · intro _ _
-                                                                  sym =>
-                                                                    fsteps_nogrp
-                                                                    · ftactic =>
-                                                                        let lc :=
-                                                                          pk_s[(unsat_b + cuL -
-                                                                            1#64).toNat]'hun_sub.2.1
-                                                                        obtain ⟨h2_g, h2_a, h2_d⟩ :=
-                                                                          flip_idx_add_32_ge_2200
-                                                                            upos_b lc
-                                                                            (cap := pk_l.length)
-                                                                            (by omega)
-                                                                            (by dsimp only [lc]
-                                                                                simp only [hs1u]
-                                                                                omega)
-                                                                            (by rw [hlen_l,
-                                                                                  hscr_len]
-                                                                                exact hsc)
-                                                                        sym =>
-                                                                          fsteps_nogrp
-                                                                          ftactic =>
-                                                                            rename_i pk_p
-                                                                              pk_p_eq _ hm_p
-                                                                            refine ⟨pk_p,
-                                                                              by rw [pk_p_eq,
-                                                                                   List.length_set,
-                                                                                   hlen_l],
-                                                                              ?_, ?_⟩
-                                                                            · rw [pk_p_eq]
-                                                                              exact tr hpres_l
-                                                                                (sg (by omega))
-                                                                            · framecalc using hm_p
-                                                                    · ftactic =>
-                                                                        exact ⟨pk_l, hlen_l,
-                                                                          hpres_l,
-                                                                          by framecalc using hm_l⟩
-                                                          · intro _ _
-                                                            sym =>
-                                                              fsteps_nogrp <;> ftactic =>
-                                                                framecalc using hm_s
-                                                  · ftactic =>
-                                                      exact ⟨hcuL, pk_s, hlen_s, hpres_s,
-                                                        by framecalc using hm_s⟩
+                                              · intro Js_sw hJs_sw
+                                                exact flip_phase1_swap_wp Js_sw hsc hscr_len
+                                                  hlen_s hpres_s hupos hunsat (by assumption)
+                                                  hcu_pos hcu_le' (by framecalc using hm_s)
+                                                  fun cu' sw' mP hcu' hscrP =>
+                                                    hJs_sw (cu', sw', ()) mP ⟨hcu', hscrP⟩
                                       · ftactic =>
                                           exact ⟨hcuL, pk_s, hlen_s, hpres_s,
                                             by framecalc using hm_s⟩
@@ -852,15 +802,15 @@ private theorem flip_phase1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               · ftactic => exact hcuL
               · ftactic => exact ⟨scrL, hscrL, hpresL, hmL⟩
         · intro _ _
-          have hs2 : (h.scratch_cap - occ_b - off_m).toNat =
-              h.scratch_cap.toNat - occ_b.toNat - off_m.toNat := by
+          have hs2 : (scap - occ_b - off_m).toNat =
+              scap.toNat - occ_b.toNat - off_m.toNat := by
             rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hs1]; exact hle_m)), hs1]
           sym =>
             fsteps_nogrp
             · ftactic => exact ⟨rfl, Nat.le_of_eq hs2⟩
             · ftactic => exact ⟨rfl, by omega⟩
     · ftactic => exact hcu0
-    · ftactic => exact ⟨vs.scratch_buf, rfl, walkScrPrefixPres_refl _, hm1⟩
+    · ftactic => exact ⟨scr0, rfl, walkScrPrefixPres_refl _, hm1⟩
 
 public theorem kissat_walk_flip_literal_wp (Γ : Env) :
     ∀ a m Q X, walkFlipLiteralSpec a m Q X → Func.wp Γ kissat_walk_flip_literal_body a m Q X := by
@@ -881,27 +831,30 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
         exact Nat.mod_le _ _
       omega
     exact hQ vs.walk_vals vs.scratch_buf r m rfl rfl (walkScrPrefixPres_refl _) hlow
-      (by simpa only [walkFlipArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-        using hm)
-  have hm_box : Unit → (Eq (h.At hp) ⋆ array (t := i8) h.walk_vals vs.walk_vals ⋆
+      (by simpa only [walkFlipArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] using hm)
+  have hm_box : Unit → FlipMem h hp vs R vs.walk_vals vs.scratch_buf m := fun () => by
+    unfold FlipMem; exact by framecalc using hm
+  obtain ⟨P_hdr, hm_hdr⟩ : ∃ P : Mem 64 → Prop, (Eq (h.At hp) ⋆ P) m :=
+    ⟨array (t := i8) h.walk_vals vs.walk_vals ⋆
       array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
       array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
-      array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R) m := fun () => by
-    exact by framecalc using hm
+      array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R,
+      by have hb := hm_box (); unfold FlipMem at hb; exact by framecalc using hb⟩
+  clear hm
   dsimp only [Func.wp, kissat_walk_flip_literal_body]
   sym =>
     fsteps_nogrp
     ftactic =>
       refine wp_join_group (ts := []) (fun _ m' => m' = m) ?_ ?_
       · intro _ _ m' hm'
-        rw [hm']; simp only [Blocks.get]
+        rw [hm']; try rw [Blocks.get_here]
         sym =>
           fsteps_nogrp
           ftactic =>
             refine wp_join_group (ts := [i64]) (fun p m' => m' = m ∧ p.fst.toNat ≤ ncl.toNat)
               ?_ ?_
             · intro _ ⟨r, ⟨⟩⟩ m'' ⟨hm'', hr⟩
-              rw [hm'']; simp only [Blocks.get]; dsimp only [Prod.fst] at hr
+              rw [hm'']; try rw [Blocks.get_here]; dsimp only [Prod.fst] at hr
               sym =>
                 fsteps_nogrp
                 ftactic => exact hret_early r hr
@@ -919,6 +872,7 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
           · ftactic => rfl
           · ftactic => rfl
           · ftactic =>
+              clear hm_hdr P_hdr
               have hcv_pos : 0 < h.cur_vars.toNat := by
                 have : h.cur_vars ≠ 0 := by assumption
                 exact Nat.pos_of_ne_zero fun h0 =>
@@ -943,7 +897,11 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
               have hwv_n64 : ((flip_lit ^^^ 1#32).setWidth 64).toNat < vs.walk_vals.length := by
                 rw [BitVec.toNat_setWidth,
                   Nat.mod_eq_of_lt (by have := (flip_lit ^^^ 1#32).isLt; omega)]; exact hwv_n
-              have hm0 := hm_box ()
+              have hm0 : (array (t := i8) h.walk_vals vs.walk_vals ⋆
+                  (Eq (h.At hp) ⋆ array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
+                    array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
+                    array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)) m := by
+                have hb := hm_box (); unfold FlipMem at hb; exact by framecalc using hb
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -951,6 +909,7 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
                   have hwv_fin : pk2.length = vs.walk_vals.length := by omega
                   have hm_w' : FlipMem h hp vs R pk2 vs.scratch_buf m2' := by
                     unfold FlipMem; exact by framecalc using hm_w
+                  clear hm_w
                   let sat_b : BitVec 64 := 2200#64 + (ncl <<< (1 : Nat))
                   let upos_b : BitVec 64 := sat_b + ncl
                   let unsat_b : BitVec 64 := upos_b + ncl
@@ -977,7 +936,8 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
                       ∃ wv1, wv1.length = vs.walk_vals.length ∧
                         FlipMem h hp vs R wv1 vs.scratch_buf m1) ?_ ?_
                   · intro _ ⟨cur_u0, ⟨⟩⟩ m1 ⟨hcu0, wv1, hwv1, hm1⟩
-                    dsimp only [Blocks.get, Prod.fst] at *
+                    clear hm_w'
+                    try rw [Blocks.get_here]; dsimp only [Prod.fst] at *
                     have htmk_f : flip_lit.toNat < vs.tarjan_mark.length := by omega
                     have htrc_f : flip_lit.toNat < vs.tarjan_reach.length := by omega
                     have htmk_f4 : ((flip_lit.setWidth 64) * 4#64).toNat / 4 <
@@ -998,7 +958,8 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
                               WalkScrPrefixPres vs.scratch_buf scr1 ∧
                               FlipMem h hp vs R wv1 scr1 m2) ?_ ?_
                         · intro _ ⟨cur_u1, _swap_steps, _lm, ⟨⟩⟩ m2 ⟨hcu1, scr1, hscr1, hpres1, hm2⟩
-                          dsimp only [Blocks.get, Prod.fst] at *
+                          clear hm1
+                          try rw [Blocks.get_here]; dsimp only [Prod.fst] at *
                           have htmk_n : (flip_lit ^^^ 1#32).toNat < vs.tarjan_mark.length := by
                             omega
                           have htrc_n : (flip_lit ^^^ 1#32).toNat < vs.tarjan_reach.length := by
@@ -1022,7 +983,8 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
                                     WalkScrPrefixPres vs.scratch_buf scr2 ∧
                                     FlipMem h hp vs R wv1 scr2 m3) ?_ ?_
                               · intro _ ⟨cur_u2, _lb, ⟨⟩⟩ m3 ⟨hcu2, scr2, hscr2, hpres2, hm3⟩
-                                dsimp only [Blocks.get, Prod.fst] at *
+                                clear hm2
+                                try rw [Blocks.get_here]; dsimp only [Prod.fst] at *
                                 sym =>
                                   fsteps_nogrp
                                   ftactic => exact flip_exit_wp hcu2 hwv1 hscr2 hpres2 hm3 hQ
@@ -1043,8 +1005,11 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
                                           vs.tarjan_reach[(flip_lit ^^^ 1#32).toNat].isLt
                                           (by decide))]
                                       exact vs.tarjan_reach[(flip_lit ^^^ 1#32).toNat].isLt)
-                                  hcu1 hm2 (fun cu k m hcu hscr => by
-                                    simpa only [Blocks.get] using hJs2 (cu, k, ()) m ⟨hcu, hscr⟩)
+                                  hcu1 (flipMem_to_scr hm2)
+                                  (fun cu k m' hcu ⟨scrL, hsl, hsp, hms⟩ => by
+                                    try rw [Blocks.get_here] at hJs2
+                                    exact hJs2 (cu, k, ()) m'
+                                      ⟨hcu, scrL, hsl, hsp, flipMem_of_scr hms⟩)
                         · intro Js1 hJs1
                           dsimp only [Prod.fst]
                           exact flip_phase1_wp (sat_b := sat_b) (upos_b := upos_b)
@@ -1059,8 +1024,11 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
                                   Nat.mod_eq_of_lt (Nat.lt_trans
                                     vs.tarjan_reach[flip_lit.toNat].isLt (by decide))]
                                 exact vs.tarjan_reach[flip_lit.toNat].isLt)
-                            hcu0 hm1 (fun cu sw k m hcu hscr => by
-                              simpa only [Blocks.get] using hJs1 (cu, sw, k, ()) m ⟨hcu, hscr⟩)
+                            hcu0 (flipMem_to_scr hm1)
+                            (fun cu sw k m' hcu ⟨scrL, hsl, hsp, hms⟩ => by
+                              try rw [Blocks.get_here] at hJs1
+                              exact hJs1 (cu, sw, k, ()) m'
+                                ⟨hcu, scrL, hsl, hsp, flipMem_of_scr hms⟩)
                   · intro _ _
                     sym =>
                       fsteps_nogrp

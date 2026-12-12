@@ -143,7 +143,7 @@ private theorem walk_warmup_after_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     rename_i hm3
     exact walkWarmupInv_apply_ret inv2 hcl2 hcl0 hm3 hQ
 
-private def walkWarmupPropGroupExpr {rs : List Ty} (hp : BitVec 64)
+private noncomputable def walkWarmupPropGroupExpr {rs : List Ty} (hp : BitVec 64)
     (B_prop : Cont []) : Expr Val Cont rs :=
   Expr.group (sig := [[]])
     (fun Js_4 =>
@@ -207,7 +207,7 @@ private theorem walk_warmup_prop_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs}
       WarmupInv F0 F_cur h0 st.h hp st.ext vs0 st.vs ∧ WarmupMem st.h hp st.ext st.vs R m)
     (fun L hL => hL ⟨h2, ext2, vs2⟩ m2 ⟨hcv2, inv2, hm2⟩) ?_
   · intro L ⟨h, ext, vs⟩ m ⟨hcv, inv, hm⟩ hL
-    simp only [Blocks.get]
+    rw [Blocks.get_here]
     unfold WarmupMem at hm
     sym =>
      fsteps_nogrp
@@ -581,7 +581,7 @@ private theorem walk_warmup_dec_step_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
    refine wp_join_group (ts := [i8]) (fun _ m => m = m1) ?_ ?_
    · intro _ ⟨dph, ⟨⟩⟩ m hm_eq
      subst m
-     simp only [Blocks.get]
+     rw [Blocks.get_here]
      sym =>
       fsteps_nogrp; ftactic =>
       refine wp_join_group (ts := [i32])
@@ -589,7 +589,7 @@ private theorem walk_warmup_dec_step_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
           (q.fst.toNat = 2 * chosen.toNat ∨ q.fst.toNat = 2 * chosen.toNat + 1)) ?_ ?_
       · intro _ ⟨lit, ⟨⟩⟩ m ⟨hm_eq, hlit_cases⟩
         subst m
-        simp only [Blocks.get]
+        rw [Blocks.get_here]
         exact walk_warmup_assign_and_prop_wp hAssign hProp hsteps_lt hdm0 hchosen hval0
           hlit_cases inv1 hm1 hL
       · intro J3 hJ3
@@ -627,17 +627,19 @@ public theorem kissat_warmup_wp {Γ : Env}
     ∀ a m Q X, warmupSpec a m Q X → Func.wp Γ kissat_warmup_body a m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
     ⟨h0, F0, F_cur, ext, vs0, R, hg, hb, hdel, hlen, hcw, hwat, hnd, hdm0, hm, hQ⟩
+  have hret0 := walkWarmup_ret0 hg hb hlen hcw hwat hnd hm hQ
   unfold Func.wp kissat_warmup_body
   sym =>
    fsteps_nogrp
-   · ftactic => exact walkWarmup_ret0 hg hb hlen hcw hwat hnd hm hQ
-   · ftactic => exact walkWarmup_ret0 hg hb hlen hcw hwat hnd hm hQ
-   · ftactic => exact walkWarmup_ret0 hg hb hlen hcw hwat hnd hm hQ
-   · ftactic => exact walkWarmup_ret0 hg hb hlen hcw hwat hnd hm hQ
-   · ftactic => exact walkWarmup_ret0 hg hb hlen hcw hwat hnd hm hQ
-   · ftactic => exact walkWarmup_ret0 hg hb hlen hcw hwat hnd hm hQ
-   · ftactic => exact walkWarmup_ret0 hg hb hlen hcw hwat hnd hm hQ
+   · ftactic => exact hret0
+   · ftactic => exact hret0
+   · ftactic => exact hret0
+   · ftactic => exact hret0
+   · ftactic => exact hret0
+   · ftactic => exact hret0
+   · ftactic => exact hret0
    · ftactic =>
+     clear hret0
      rename_i hcl_eq _ _ _ _ _ _
      have hcl0 : h0.cur_level = 0#64 := by bv_omega
      refine wp_while_break_state (brkTs := [i64]) (lpTs := [i64])
@@ -648,7 +650,7 @@ public theorem kissat_warmup_wp {Γ : Env}
      · intro _ bst mBrk hBrk
        exact walk_warmup_after_loop_wp hBt hcl0 hdm0 hBrk hQ
      · intro B L ⟨h, extL, vs, steps⟩ mL hB hL ⟨hsteps_le, hdm, inv, hmL⟩
-       simp only [Blocks.get]
+       rw [Blocks.get_here]
        clear hm hg hb hdel hlen hcw hnd hQ
        unfold WarmupMem at hmL
        sym =>

@@ -80,7 +80,8 @@ private abbrev RedCollectInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
 
 /-! ## Helper 1: Collect-Loop Body (`if (PH_RED && !PH_GARB) ...`) -/
 
-private def redCollectJrExpr (hp pArena pRedRefs rc pos : BitVec 64) (next32 ld_6 : BitVec 32)
+private noncomputable def redCollectJrExpr (hp pArena pRedRefs rc pos : BitVec 64) (next32 ld_6
+    : BitVec 32)
     (tier1 tier2 : BitVec 64) (Js_lp : Cont [i64, i64]) : Expr Val Cont [i64] :=
   Expr.group
     (fun _ => Blocks.cons (fun (p : Tup Val [i64]) =>
@@ -359,7 +360,7 @@ private theorem red_collect_jr_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List 
 
 /-! ## Helper 2: `p_init` & `do_compact` Pre-Loop Phase Helpers -/
 
-private def redInitPExpr (hp alen : BitVec 64)
+private noncomputable def redInitPExpr (hp alen : BitVec 64)
     (do_compact : Bool) (Js : Cont [i64]) : Expr Val Cont [i64] :=
   Expr.jnz (Arg.var do_compact) (Expr.jump Js (Arg.imm 0, ()))
     (Expr.let_ {
@@ -418,7 +419,7 @@ private theorem red_init_p_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)
                           Or.inr (hst3.invW.first_red_ok.resolve_left hfp_ne)⟩
                     · ftactic => exact hzero_ok
 
-private def redCheckCompactExpr {rs : List Ty} (hp : BitVec 64) (force : Bool)
+private noncomputable def redCheckCompactExpr {rs : List Ty} (hp : BitVec 64) (force : Bool)
     (Js : Cont [.bool]) : Expr Val Cont rs :=
   Expr.jnz (Arg.var force) (Expr.jump Js (Arg.imm false, ()))
     (Expr.call (as := [i64]) (bs := [.bool]) "kissat_compacting" (Arg.var hp, ()) fun p =>

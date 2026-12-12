@@ -23,7 +23,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 
 /-- `J4` loop filling `watch_stk[q1 ..< ed]` with `0xFFFFFFFF` sentinels before jumping to `j3`. -/
-@[expose] public def fillSentinelExpr (wstkPtr q1 ed : BitVec 64)
+@[expose] public noncomputable def fillSentinelExpr (wstkPtr q1 ed : BitVec 64)
     (j3 : Cont []) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]])
     (fun j4 =>
@@ -43,7 +43,8 @@ open LeanQbe.T.Examples.Kissat.Spec.PropSearch
     fun j4 => Expr.jump j4.1 (Arg.var q1, ())
 
 /-- `J2` compaction + `watch_vec` length update + sentinel fill tail entering `kAfter`. -/
-@[expose] public def compactSliceExpr (ctx : PropStaticCtx) (wstkPtr nl64 off p q ed : BitVec 64)
+@[expose] public noncomputable def compactSliceExpr (ctx : PropStaticCtx) (wstkPtr nl64 off p q ed
+    : BitVec 64)
     (kAfter : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64, i64]])
     (fun j2 =>
@@ -91,7 +92,7 @@ open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 
 
 /-- Branch 1 (`J8` sentinel-slot overwrite) helper extracted from `flushDelayedTailExpr`. -/
-@[expose] public def flushSentinelBranchExpr (ctx : PropStaticCtx)
+@[expose] public noncomputable def flushSentinelBranchExpr (ctx : PropStaticCtx)
     (wstkPtr confl wl wu ridx : BitVec 64) (ow cr : BitVec 32) (doff dsz : BitVec 64)
     (kJ7 : Cont [i64, i64, i64, i64]) (kJ8 : Cont []) : Expr Val Cont [i64] :=
   cLet (OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide)) (Arg.var dsz, Arg.imm 0, ()) fun b1a =>
@@ -168,7 +169,7 @@ open LeanQbe.T.Examples.Kissat.Spec.PropSearch
       (Expr.jump kJ8 ())
 
 /-- Branch 2 (`J10` end-of-slice append) helper extracted from `flushDelayedTailExpr`. -/
-@[expose] public def flushEndBranchExpr (ctx : PropStaticCtx)
+@[expose] public noncomputable def flushEndBranchExpr (ctx : PropStaticCtx)
     (wstkPtr confl wl wu wcap ridx : BitVec 64) (ow cr : BitVec 32) (doff dsz : BitVec 64)
     (kJ9 : Cont [i64, i64, i64, i64]) (kJ10 : Cont []) : Expr Val Cont [i64] :=
   cLet (OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide)) (Arg.var dsz, Arg.imm 0, ()) fun b2a =>
@@ -205,7 +206,8 @@ open LeanQbe.T.Examples.Kissat.Spec.PropSearch
       (Expr.jump kJ10 ())
 
 /-- Fast-path + slow-fallback delayed-watch flush loop (`J5`/`J6` when `0 < di`). -/
-@[expose] public def flushDelayedTailExpr (ctx : PropStaticCtx) (wstkPtr di confl : BitVec 64)
+@[expose] public noncomputable def flushDelayedTailExpr (ctx : PropStaticCtx) (wstkPtr di confl
+    : BitVec 64)
     (kExit : BitVec 64 → BitVec 64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   cLet (OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide)) (Arg.var di, Arg.imm 0, ()) fun hasDi =>
     Expr.jnz (Arg.var hasDi.1)
@@ -427,7 +429,8 @@ open LeanQbe.T.Examples.Kissat.Spec.PropSearch
       (kExit wstkPtr confl)
 
 /-- Complete `J1` post-inner-loop tail: `compactSliceExpr` followed by `flushDelayedTailExpr`. -/
-@[expose] public def postOvfTailExpr (ctx : PropStaticCtx) (wstkPtr nl64 off p q ed di confl :
+@[expose] public noncomputable def postOvfTailExpr (ctx : PropStaticCtx)
+    (wstkPtr nl64 off p q ed di confl :
     BitVec 64) (kExit : BitVec 64 → BitVec 64 → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   compactSliceExpr ctx wstkPtr nl64 off p q ed

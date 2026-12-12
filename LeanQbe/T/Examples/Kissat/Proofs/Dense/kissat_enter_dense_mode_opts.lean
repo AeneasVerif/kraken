@@ -25,6 +25,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
 
@@ -84,7 +85,7 @@ private abbrev EdArenaRest : List ArrayFieldTag :=
           ArrSet h' enterDenseArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (ok, ()) m'
 
-public theorem enterDenseOptsSpec_le_framed :
+private theorem enterDenseOptsSpec_le_framed :
     enterDenseModeOptsSpec.Le
       (enterDenseOptsSpecWith DenseHdrFrame M6ExtW2aRel denseEmpFrame) := by
   rintro ⟨hp, cl, fb, ⟨⟩⟩ m Q X
@@ -109,7 +110,7 @@ public theorem enterDenseOptsSpecWith_le_spec :
         hgu hlm (by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm')⟩
 
 /-- Framed `enterDenseArrs` contract for `kissat_flush_large_watches_dedup(h)`. -/
-@[expose] public def flushDedupSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) : Spec [i64] [] :=
+private def flushDedupSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) : Spec [i64] [] :=
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ ArrLensOk h enterDenseArrs vs ∧
@@ -407,7 +408,7 @@ private abbrev EdClausePost (HFr : FullHdr → FullHdr → Prop)
     hN.values = h4.values ∧ hN.arena = h4.arena ∧
     arenaClauseRefs vsN.arena h4.arena_len.toNat = arenaClauseRefs arL h4.arena_len.toNat
 
-private abbrev edSatScanAst (arenaPtr valuesPtr nlits p : BitVec 64) (sz : BitVec 32)
+private noncomputable abbrev edSatScanAst (arenaPtr valuesPtr nlits p : BitVec 64) (sz : BitVec 32)
     (J : Cont [Ty.bool, i32]) : Expr Val Cont [Ty.bool] :=
   Expr.group
     (fun (Js : Tup Cont [[i32]]) =>
@@ -515,7 +516,8 @@ private theorem ed_sat_scan_wp (Γ : Env) (Q : Post [Ty.bool]) (X : XPost)
         fsteps_nogrp
         ftactic => rfl
 
-private abbrev edPushLoopAst (hp arenaPtr p : BitVec 64) (sz : BitVec 32) (J : Cont [i32]) :
+private noncomputable abbrev edPushLoopAst (hp arenaPtr p : BitVec 64) (sz : BitVec 32) (J
+    : Cont [i32]) :
     Expr Val Cont [Ty.bool] :=
   Expr.group
     (fun (Js : Tup Cont [[i32]]) =>
@@ -725,7 +727,7 @@ private theorem ed_arena_next_pre {HFr : FullHdr → FullHdr → Prop}
   have hnp_mem := arenaClauseRefs_next_mem hwN.arena hp_memN
   exact hK np32 hnp_n (by rw [hnp_n, ← halN]; omega) (by rw [hnp_n, ← halN]; exact hnp_mem)
 
-private abbrev edMarkElimAst (hp arenaPtr valuesPtr p : Val i64) (sz : Val i32)
+private noncomputable abbrev edMarkElimAst (hp arenaPtr valuesPtr p : Val i64) (sz : Val i32)
     (k : Expr Val Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
   Expr.let_
     { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 800, ()) }
@@ -835,7 +837,8 @@ private abbrev edMarkElimAst (hp arenaPtr valuesPtr p : Val i64) (sz : Val i32)
         Blocks.nil)
     fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
-private abbrev edConnectLoopAst (hp valuesPtr arenaPtr nlits : BitVec 64) (Jconn : Cont []) :
+private noncomputable abbrev edConnectLoopAst (hp valuesPtr arenaPtr nlits : BitVec 64) (Jconn
+    : Cont []) :
     Expr Val Cont [Ty.bool] :=
   Expr.group
     (fun (Js_1 : Tup Cont [[i64]]) =>
@@ -970,6 +973,10 @@ private abbrev edConnectLoopAst (hp valuesPtr arenaPtr nlits : BitVec 64) (Jconn
             (Expr.jump Jconn ()))
         Blocks.nil)
     fun (Js_1 : Tup Cont [[i64]]) => Expr.jump Js_1.fst (Arg.imm 0, ())
+
+private def EdMeTail (hp : BitVec 64) (hL : FullHdr) (ext3 : List (BitVec 64)) (vsL : ArrVals)
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (hL.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆ ArrSet hL EdScanRest.tail vsL ⋆ F hp hL ⋆ R
 
 private theorem ed_connect_loop_wp (Γ : Env)
     {HFr : FullHdr → FullHdr → Prop}
@@ -1123,11 +1130,10 @@ private theorem ed_connect_loop_wp (Γ : Env)
                               let MInv : BitVec 32 × List (BitVec 32) → Mem 64 → Prop :=
                                 fun st mM =>
                                 st.1.toNat ≤ sz.toNat ∧ st.2.length = vsL.flags.length ∧
-                                (Eq (hL.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
-                                  array (t := i8) h4.values vsL.values ⋆
+                                (array (t := i8) h4.values vsL.values ⋆
                                   array (t := i32) h4.arena vsL.arena ⋆
                                   array (t := i32) hL.flags st.2 ⋆
-                                  ArrSet hL EdScanRest.tail vsL ⋆ F hp hL ⋆ R) mM
+                                  EdMeTail hp hL ext3 vsL F R) mM
                               refine wp_while_state1 (t := i32)
                                 (α := BitVec 32 × List (BitVec 32)) (fun st => st.1)
                                 (fun st => sz.toNat - st.1.toNat) MInv ?_ ?_
@@ -1136,8 +1142,10 @@ private theorem ed_connect_loop_wp (Γ : Env)
                                   fsteps_nogrp
                                   ftactic =>
                                     exact hMLoop (0#32, vsL.flags) mS
-                                      ⟨Nat.zero_le _, rfl, hmL_fl⟩
+                                      ⟨Nat.zero_le _, rfl,
+                                        by unfold EdMeTail; exact by framecalc using hmL_fl⟩
                               · rintro _ ⟨mk, flM⟩ mM ⟨hmk_le, hflM_len, hmM⟩ hMLoop
+                                clear hmL_fl hmL_s
                                 rw [Blocks.get_here]; dsimp only
                                 sym =>
                                   fsteps_nogrp
@@ -1152,12 +1160,12 @@ private theorem ed_connect_loop_wp (Γ : Env)
                                           Nat.mod_eq_of_lt (by omega)]
                                       refine wp_join_group (ts := []) (fun _ mJ =>
                                         ∃ flJ, flJ.length = vsL.flags.length ∧
-                                          (Eq (hL.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
-                                            array (t := i8) h4.values vsL.values ⋆
+                                          (array (t := i8) h4.values vsL.values ⋆
                                             array (t := i32) h4.arena vsL.arena ⋆
                                             array (t := i32) hL.flags flJ ⋆
-                                            ArrSet hL EdScanRest.tail vsL ⋆ F hp hL ⋆ R) mJ) ?_ ?_
+                                            EdMeTail hp hL ext3 vsL F R) mJ) ?_ ?_
                                       · rintro _ ⟨⟩ mJ ⟨flJ, hflJ_len, hmJ⟩
+                                        clear hmM
                                         rw [Blocks.get_here]
                                         sym =>
                                           fsteps_nogrp
@@ -1176,6 +1184,11 @@ private theorem ed_connect_loop_wp (Γ : Env)
                                           · ftactic => exact ⟨flM, hflM_len, hmM⟩
                                           · ftactic => exact ⟨flM, hflM_len, hmM⟩
                                   · ftactic =>
+                                      clear hmM
+                                      unfold EdMeTail at *
+                                      sym =>
+                                        fsteps_nogrp
+                                        ftactic => {
                                       refine wp_join_group (ts := []) (fun _ mG => ∃ ni',
                                         (Eq (((hL.set_arena_garbage
                                           (hL.arena_garbage + 3#64 + sz.setWidth 64)).set_num_irred
@@ -1216,7 +1229,7 @@ private theorem ed_connect_loop_wp (Γ : Env)
                                                     sz.setWidth 64)).set_num_irred hL.num_irred =
                                                   hL.set_arena_garbage (hL.arena_garbage + 3#64 +
                                                     sz.setWidth 64) := by cases hL; rfl
-                                              rw [heq, hvpL, hapL, har_eq]; framecalc
+                                              rw [heq, hvpL, hapL, har_eq]; framecalc }
                           · ftactic =>
                               exact ed_push_loop_wp Γ hHFr F hF hCollect hPush Q X hp p sz Jp
                                 h h4 hL F0 F_cur3 ext ext3 vs vsL R mS hm6g3 hm6r3 hreadyL
@@ -1237,7 +1250,7 @@ where
     omega
 
 /-- Framed WP soundness proof for `kissat_enter_dense_mode_opts`. -/
-public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
+private theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
     (HFr : FullHdr → FullHdr → Prop) (hHFr : HdrFrameOps HFr)
     (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop)
     (hExtRefl : ∀ e, ExtRel e e)
