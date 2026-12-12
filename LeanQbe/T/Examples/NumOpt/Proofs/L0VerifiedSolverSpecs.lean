@@ -43,14 +43,16 @@ def l0VsolvMaxP : Nat := 4096
 def l0VsolvCfgHdrBytes : Nat := 24
 def l0VsolvDefNodes : Nat := 65536
 def l0VsolvDefLeafIters : Nat := 256
+def l0VsolvMaxLeafIters : Nat := 4096
 
 /-- Effective node budget decoded from `cfg` word 1 (`0 => l0VsolvDefNodes`). -/
 def l0VsolvEffMaxNodes (w : BitVec 64) : Nat :=
   if w = 0#64 then l0VsolvDefNodes else w.toNat
 
-/-- Effective leaf CCD sweep cap decoded from `flags >> 16` (`0 => l0VsolvDefLeafIters`). -/
+/-- Effective leaf CCD sweep cap decoded from `flags >> 16` (`0 => 256`, capped at `4096`). -/
 def l0VsolvEffLeafIters (flags : BitVec 64) : Nat :=
-  if (flags >>> 16) = 0#64 then l0VsolvDefLeafIters else (flags >>> 16).toNat
+  if (flags >>> 16) = 0#64 then l0VsolvDefLeafIters
+  else min (flags >>> 16).toNat l0VsolvMaxLeafIters
 
 /-- Strongly-convex `L0L2` completeness regime predicate on `UnifiedProb` + `lam0`. -/
 def L0CompleteRegime (P : UnifiedProb) (lam0 : RVec P.p) (loVal hiVal : RVec P.p)
@@ -236,7 +238,9 @@ def BwenL0VsolvBytesWitness (probBytes cfgBytes workOut : List UInt8) : Prop :=
 
 /-- Sufficient byte-level completeness precondition for `bwen_l0_vsolv_solve_and_check_bytes`:
 valid strongly-convex `L0L2` problem under `L0CompleteRegime`, sufficient work slab, node budget
-`≥ 2^(p+1) - 1`, tolerance `> l0LeafFpFloor`, and leaf sweeps `≥ l0LeafIterBound`. -/
+`2^(P.p + 1) - 1 ≤ l0VsolvEffMaxNodes cws[1]` (which requires `P.p ≤ 63` for 64-bit `maxNodes`,
+and `P.p ≤ 15` under default `maxNodes = 0#64`, i.e., `65536` nodes), tolerance `> l0LeafFpFloor`,
+and leaf sweeps `≤ l0VsolvEffLeafIters cws[2] ≤ 4096`. -/
 def BwenL0VsolvCompletePre (probBytes cfgBytes : List UInt8) (workLen : Nat) : Prop :=
   ∃ (pws cws : List (BitVec 64)) (P : UnifiedProb) (lam0 loVal hiVal : RVec P.p)
     (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))

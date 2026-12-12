@@ -17,7 +17,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# `NumOpt.L0CardProc`: Unified `ℓ₀`-Card / Exact-Path / Rashomon Top-`M` `QbeUnit` & Soundness
+# `NumOpt.L0CardProc`: Unified `ℓ₀`-Card / Cardinality-Capped Path / Top-`M` `QbeUnit` & Soundness
 
 Packages the closed 52-function unified verified in-place `ℓ₀` Branch-and-Bound solver
 (`bwen_l0_card_solver.h`: 13 functions on top of the 39-function `iv64.h` + `bwen_checker.h`
@@ -26,13 +26,13 @@ compatible with both `InterpVM` and closed x86-64 `byteSem` JIT (`LeanQbe.Attest
 - `bwenL0CardSolverUnit` / `bwenL0CardSolverInterpReal`
 - `bwenL0CardSolver_callSpec` / `bwenL0CardSolverProc` (`bwen_l0_card_solve_bytes`: Ext 1 & Ext 3)
 - `bwenL0CardPath_callSpec` / `bwenL0CardPathProc` (`bwen_l0_card_path_bytes`: Ext 2)
-- Master arch-free soundness theorems (`<= std3`, ALL wire bindings preserved):
+- Master arch-free soundness theorems (`<= std3`, ALL wire bindings preserved directly on `outBs`):
   1. **`l0_card_topm_rashomon_sound`**: Full Extension 3 Best-`M` Rashomon global optimality +
-     per-support optimality + cardinality-`M` pool completeness!
+     per-support optimality + cardinality-`M` pool completeness (`1 ≤ poolLen`, finite `ows[1..3]`)!
   2. **`l0_card_global_opt_sound`**: Extension 1 (`M = 1`) global `tol`-optimality for BOTH
      `‖β‖₀ ≤ K` (`.atMost K`) and `‖β‖₀ = K` (`.exact K`), including `lam0 = 0` pure BSS!
-  3. **`l0_card_path_sound`**: Extension 2 full exact cardinality path `q = 1..Q` global
-     `tol`-optimality (`UnifiedL0CardPathCertified`) + pairwise `tol`-monotonicity!
+  3. **`l0_card_path_sound`**: Extension 2 globally-optimal cardinality-capped path (`‖β‖₀ ≤ q`,
+     `q = 1..Q`) (`UnifiedL0CardPathCertified`) + pairwise `tol`-monotonicity!
 -/
 
 set_option autoImplicit false
@@ -76,7 +76,8 @@ open LeanQbe.T.Examples.GrindCheckers.Common
     obs.outs = #[outBs] ∧ outBs = wb'.take outLen ∧
     (obs.rc = 1#64 → (h : 1 < ins.size) → BwenL0CardBytesWitness ins[0] ins[1] wb')
 
-/-- Byte-level postcondition for `bwen_l0_card_path_bytes` (Ext 2 Exact Cardinality Path). -/
+/-- Byte-level postcondition for `bwen_l0_card_path_bytes`
+(Ext 2 Globally-Optimal Cardinality-Capped Path `‖β‖₀ ≤ q`, `q = 1..Q`). -/
 @[expose] public def bwenL0CardPathPost (outLen : Nat) : NativePost := fun ins obs =>
   (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
   ∃ (outBs wb' : List UInt8),
@@ -199,6 +200,10 @@ public theorem bwenL0CardPath_callSpec (workLen outLen : Nat) (hout : outLen ≤
 
 /-! ## 4. Master End-to-End Soundness, Completeness, Path Monotonicity & Rashomon Theorems -/
 
+private theorem bytes64_inj {xs ys : List (BitVec 64)} (h : bytes64 xs = bytes64 ys) :
+    xs = ys :=
+  bytesOf64_inj ((bytesOf_i64_eq_bytes64 xs).trans (h.trans (bytesOf_i64_eq_bytes64 ys).symm))
+
 /-- **Master Extension 3 Theorem — Best-`M` Diverse Rashomon Global Optimality & Completeness
 (`<= std3`):**
 Whenever `(bwenL0CardSolverProc workLen outLen hout).Returns ins obs` with `obs.rc = 1#64`, ALL wire
@@ -214,17 +219,21 @@ bindings (`tolBit`, `maxNodesBit`, `flagsBit`, `kBit`, `lam0`, `poolLen`, `poolM
    returned pool contains all `poolM` of them (`poolLen = poolM`). -/
 public theorem l0_card_topm_rashomon_sound (workLen outLen : Nat) (hout : outLen ≤ workLen)
     {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws cws : List (BitVec 64)} {P : UnifiedProb} {poolM : Nat}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hcBytes : bytes64 cws = ins[1])
+    (hpoolM : poolM = ((cws.getD 2 0#64 >>> 8) &&& 255#64).toNat)
+    (houtFit : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outLen)
     (hret : (bwenL0CardSolverProc workLen outLen hout).Returns ins obs)
     (hrc : obs.rc = 1#64) :
-    ∃ (outBs wb' : List UInt8) (pws cws ows pHiWs pBetaWs : List (BitVec 64))
-      (P : UnifiedProb) (lam0 : RVec P.p)
-      (tolBit maxNodesBit flagsBit kBit : BitVec 64) (poolLen poolM : Nat),
-      obs.outs = #[outBs] ∧ outBs = wb'.take outLen ∧
-      bytes64 pws = ins[0] ∧ bytes64 cws = ins[1] ∧
-      bytes64 ows = wb'.take bwenOutHdrBytes ∧
-      bytes64 pHiWs = (wb'.drop bwenOutHdrBytes).take (8 * poolM) ∧
-      bytes64 pBetaWs = (wb'.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
-      decodeProbWords pws = some P ∧ L0CardValidProb P lam0 ∧
+    ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
+      (lam0 : RVec P.p)
+      (tolBit maxNodesBit flagsBit kBit : BitVec 64) (poolLen : Nat),
+      obs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take (8 * poolM) ∧
+      bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+      L0CardValidProb P lam0 ∧
       cws.getD 0 0#64 = tolBit ∧ cws.getD 1 0#64 = maxNodesBit ∧
       cws.getD 2 0#64 = flagsBit ∧ cws.getD 3 0#64 = kBit ∧
       f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
@@ -241,10 +250,13 @@ public theorem l0_card_topm_rashomon_sound (workLen outLen : Nat) (hout : outLen
         f64IsFinite (cws.getD (4 + j.val) 0#64) = true ∧
         f64ValRat (cws.getD (4 + j.val) 0#64) = lam0 j) ∧
       ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧
+      f64IsFinite (ows.getD 1 0#64) = true ∧
+      f64IsFinite (ows.getD 2 0#64) = true ∧
+      f64IsFinite (ows.getD 3 0#64) = true ∧
       ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧
       ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
       pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
-      poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
       let mode := decodeCardMode flagsBit kBit.toNat
       let pool := decodePool P.p pHiWs pBetaWs poolLen
       UnifiedTopMPoolValid P lam0 mode poolM pool ∧
@@ -264,35 +276,55 @@ public theorem l0_card_topm_rashomon_sound (workLen outLen : Nat) (hout : outLen
   have hpost : bwenL0CardSolverPost outLen ins obs :=
     hret.2 _ (bwenL0CardSolver_callSpec workLen outLen hout)
   obtain ⟨_, outBs, wb', houts, htake, hwit⟩ := hpost
-  obtain ⟨pws, cws, ows, pHiWs, pBetaWs, P, lam0, tolBit, maxNodesBit, flagsBit, kBit,
-    poolLen, poolM, hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hc0, hc1, hc2, hc3,
-    htolF, htolNN, hf8, hMdef, hM1, hMM, hKLe, hWarm, hlam, howsL, hows0, hows6, hows7,
-    hpHiL, hpBetaL, hlenLe, hFin, hInv⟩ := hwit hrc hi
+  obtain ⟨pws', cws', ows, pHiWs, pBetaWs, P', lam0, tolBit, maxNodesBit, flagsBit, kBit,
+    poolLen, poolM', hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hc0, hc1, hc2, hc3,
+    htolF, htolNN, hf8, hMdef, hM1, hMM, hKLe, hWarm, hlam, howsL, hows0, hows1F, hows2F, hows3F,
+    hows6, hows7, hpHiL, hpBetaL, hlen1, hlenLe, hFin, hInv⟩ := hwit hrc hi
+  have hpEq : pws' = pws := bytes64_inj (hpws.trans hpBytes.symm)
+  rw [hpEq, hdecP, Option.some.injEq] at hdec
+  subst hdec
+  have hcEq : cws' = cws := bytes64_inj (hcws.trans hcBytes.symm)
+  subst hcEq
+  have hMEq : poolM' = poolM := by rw [hMdef, ← hc2, hpoolM]
+  subst hMEq
+  have htakeHdr : outBs.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
+    rw [htake, List.take_take, Nat.min_eq_left (by omega)]
+  have htakePHi : (outBs.drop bwenOutHdrBytes).take (8 * poolM') =
+      (wb'.drop bwenOutHdrBytes).take (8 * poolM') := by
+    rw [htake, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  have htakePBeta : (outBs.drop (bwenOutHdrBytes + 8 * poolM')).take (8 * (poolM' * P.p)) =
+      (wb'.drop (bwenOutHdrBytes + 8 * poolM')).take (8 * (poolM' * P.p)) := by
+    rw [htake, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
   have hRash := unifiedL0_topm_stack_empty_rashomon_opt hInv
-  exact ⟨outBs, wb', pws, cws, ows, pHiWs, pBetaWs, P, lam0, tolBit, maxNodesBit, flagsBit, kBit,
-    poolLen, poolM, houts, htake, hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hc0, hc1, hc2, hc3,
-    htolF, htolNN, hf8, hMdef, hM1, hMM, hKLe, hWarm, hlam, howsL, hows0, hows6, hows7,
-    hpHiL, hpBetaL, hlenLe, hFin, hRash.1, hRash.2.1, hRash.2.2.1, hRash.2.2.2⟩
+  exact ⟨outBs, ows, pHiWs, pBetaWs, lam0, tolBit, maxNodesBit, flagsBit, kBit,
+    poolLen, houts, htakeHdr ▸ hows, htakePHi ▸ hpHi, htakePBeta ▸ hpBeta,
+    hl0val, hc0, hc1, hc2, hc3, htolF, htolNN, hf8, hMdef, hM1, hMM, hKLe, hWarm, hlam,
+    howsL, hows0, hows1F, hows2F, hows3F, hows6, hows7, hpHiL, hpBetaL, hlen1, hlenLe, hFin,
+    hRash.1, hRash.2.1, hRash.2.2.1, hRash.2.2.2⟩
 
 /-- **Master Extension 1 Theorem — Cardinality-Capped (`‖β‖₀ ≤ K`) & Exact (`‖β‖₀ = K`)
 Global Optimality (`<= std3`):**
 Specializes `bwenL0CardSolverProc` to `M = 1` (and covers `lam0 = 0` pure Best Subset Selection!):
-whenever `obs.rc = 1#64`, `poolM = 1`, and `poolLen = 1` (or unconditionally whenever any feasible
-vector exists!), the returned `β* = pool.beta 0` is globally `tol`-optimal over EVERY box-feasible
-`γ` satisfying `CardFeas mode γ`. -/
+whenever `obs.rc = 1#64` and `poolM = 1`, the fail-closed solver guarantees `poolLen = 1` with
+finite `ows[1..3]` and the returned `β* = pool.beta 0` in `outBs` (`obs.outs = #[outBs]`) is
+globally `tol`-optimal over EVERY box-feasible `γ` satisfying `CardFeas mode γ`. -/
 public theorem l0_card_global_opt_sound (workLen outLen : Nat) (hout : outLen ≤ workLen)
     {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws cws : List (BitVec 64)} {P : UnifiedProb} {poolM : Nat}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hcBytes : bytes64 cws = ins[1])
+    (hpoolM : poolM = ((cws.getD 2 0#64 >>> 8) &&& 255#64).toNat)
+    (houtFit : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outLen)
     (hret : (bwenL0CardSolverProc workLen outLen hout).Returns ins obs)
     (hrc : obs.rc = 1#64) :
-    ∃ (outBs wb' : List UInt8) (pws cws ows pHiWs pBetaWs : List (BitVec 64))
-      (P : UnifiedProb) (lam0 : RVec P.p)
-      (tolBit maxNodesBit flagsBit kBit : BitVec 64) (poolLen poolM : Nat),
-      obs.outs = #[outBs] ∧ outBs = wb'.take outLen ∧
-      bytes64 pws = ins[0] ∧ bytes64 cws = ins[1] ∧
-      bytes64 ows = wb'.take bwenOutHdrBytes ∧
-      bytes64 pHiWs = (wb'.drop bwenOutHdrBytes).take (8 * poolM) ∧
-      bytes64 pBetaWs = (wb'.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
-      decodeProbWords pws = some P ∧ L0CardValidProb P lam0 ∧
+    ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
+      (lam0 : RVec P.p)
+      (tolBit maxNodesBit flagsBit kBit : BitVec 64) (poolLen : Nat),
+      obs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take (8 * poolM) ∧
+      bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+      L0CardValidProb P lam0 ∧
       cws.getD 0 0#64 = tolBit ∧ cws.getD 1 0#64 = maxNodesBit ∧
       cws.getD 2 0#64 = flagsBit ∧ cws.getD 3 0#64 = kBit ∧
       f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
@@ -309,63 +341,82 @@ public theorem l0_card_global_opt_sound (workLen outLen : Nat) (hout : outLen �
         f64IsFinite (cws.getD (4 + j.val) 0#64) = true ∧
         f64ValRat (cws.getD (4 + j.val) 0#64) = lam0 j) ∧
       ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧
+      f64IsFinite (ows.getD 1 0#64) = true ∧
+      f64IsFinite (ows.getD 2 0#64) = true ∧
+      f64IsFinite (ows.getD 3 0#64) = true ∧
       ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧
       ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
       pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
-      poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
       let mode := decodeCardMode flagsBit kBit.toNat
       let pool := decodePool P.p pHiWs pBetaWs poolLen
-      (poolM = 1 → poolLen = 1 →
+      (poolM = 1 →
+        poolLen = 1 ∧
         P.BoxFeas (pool.beta 0) ∧ CardFeas mode (pool.beta 0) ∧
         unifiedL0Obj P lam0 (pool.beta 0) ≤ pool.pHi 0 ∧
         ∀ γ : RVec P.p, P.BoxFeas γ → CardFeas mode γ →
           pool.pHi 0 - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit ∧
-          unifiedL0Obj P lam0 (pool.beta 0) - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit) ∧
-      (poolM = 1 → poolLen = 0 → ∀ γ : RVec P.p, P.BoxFeas γ → ¬ CardFeas mode γ) := by
+          unifiedL0Obj P lam0 (pool.beta 0) - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit) := by
   have hpost : bwenL0CardSolverPost outLen ins obs :=
     hret.2 _ (bwenL0CardSolver_callSpec workLen outLen hout)
   obtain ⟨_, outBs, wb', houts, htake, hwit⟩ := hpost
-  obtain ⟨pws, cws, ows, pHiWs, pBetaWs, P, lam0, tolBit, maxNodesBit, flagsBit, kBit,
-    poolLen, poolM, hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hc0, hc1, hc2, hc3,
-    htolF, htolNN, hf8, hMdef, hM1, hMM, hKLe, hWarm, hlam, howsL, hows0, hows6, hows7,
-    hpHiL, hpBetaL, hlenLe, hFin, hInv⟩ := hwit hrc hi
-  refine ⟨outBs, wb', pws, cws, ows, pHiWs, pBetaWs, P, lam0, tolBit, maxNodesBit, flagsBit, kBit,
-    poolLen, poolM, houts, htake, hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hc0, hc1, hc2, hc3,
-    htolF, htolNN, hf8, hMdef, hM1, hMM, hKLe, hWarm, hlam, howsL, hows0, hows6, hows7,
-    hpHiL, hpBetaL, hlenLe, hFin, ?_, ?_⟩
-  · intro hM1Eq hLen1
-    subst hM1Eq
-    exact unifiedL0_topm_m1_global_opt hInv (by rw [decodePool_len]; exact hLen1)
-  · intro hM1Eq hLen0 γ hγ hγc
-    subst hM1Eq
-    rcases hInv.2 γ hγ hγc with ⟨a, ha, _, _⟩ | ⟨_, hmem, _⟩ | ⟨hfull, _, _⟩
-    · rw [decodePool_len, hLen0] at ha; omega
-    · simp at hmem
-    · rw [decodePool_len, hLen0] at hfull; omega
+  obtain ⟨pws', cws', ows, pHiWs, pBetaWs, P', lam0, tolBit, maxNodesBit, flagsBit, kBit,
+    poolLen, poolM', hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hc0, hc1, hc2, hc3,
+    htolF, htolNN, hf8, hMdef, hM1, hMM, hKLe, hWarm, hlam, howsL, hows0, hows1F, hows2F, hows3F,
+    hows6, hows7, hpHiL, hpBetaL, hlen1, hlenLe, hFin, hInv⟩ := hwit hrc hi
+  have hpEq : pws' = pws := bytes64_inj (hpws.trans hpBytes.symm)
+  rw [hpEq, hdecP, Option.some.injEq] at hdec
+  subst hdec
+  have hcEq : cws' = cws := bytes64_inj (hcws.trans hcBytes.symm)
+  subst hcEq
+  have hMEq : poolM' = poolM := by rw [hMdef, ← hc2, hpoolM]
+  subst hMEq
+  have htakeHdr : outBs.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
+    rw [htake, List.take_take, Nat.min_eq_left (by omega)]
+  have htakePHi : (outBs.drop bwenOutHdrBytes).take (8 * poolM') =
+      (wb'.drop bwenOutHdrBytes).take (8 * poolM') := by
+    rw [htake, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  have htakePBeta : (outBs.drop (bwenOutHdrBytes + 8 * poolM')).take (8 * (poolM' * P.p)) =
+      (wb'.drop (bwenOutHdrBytes + 8 * poolM')).take (8 * (poolM' * P.p)) := by
+    rw [htake, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  refine ⟨outBs, ows, pHiWs, pBetaWs, lam0, tolBit, maxNodesBit, flagsBit, kBit,
+    poolLen, houts, htakeHdr ▸ hows, htakePHi ▸ hpHi, htakePBeta ▸ hpBeta,
+    hl0val, hc0, hc1, hc2, hc3, htolF, htolNN, hf8, hMdef, hM1, hMM, hKLe, hWarm, hlam,
+    howsL, hows0, hows1F, hows2F, hows3F, hows6, hows7, hpHiL, hpBetaL, hlen1, hlenLe, hFin, ?_⟩
+  dsimp only
+  intro hM1Eq
+  have hLen1 : poolLen = 1 := by omega
+  rw [hM1Eq] at hInv
+  exact ⟨hLen1, unifiedL0_topm_m1_global_opt hInv (by rw [decodePool_len]; exact hLen1)⟩
 
-/-- **Master Extension 2 Theorem — Exact Cardinality Path (`q = 1..Q`) Global Optimality &
-Monotonicity (`<= std3`):**
-Whenever `(bwenL0CardPathProc workLen outLen hout).Returns ins obs` with `obs.rc = 1#64`, ALL wire
-bindings are preserved and every cardinality `q ∈ [1, Q]` in `work[64..]` is globally `tol`-optimal
+/-- **Master Extension 2 Theorem — Globally-Optimal Cardinality-Capped Path (`‖β‖₀ ≤ q`,
+`q = 1..Q`) & Monotonicity (`<= std3`):**
+Whenever `(bwenL0CardPathProc workLen outLen hout).Returns ins obs` with `obs.rc = 1#64` and
+`bwenOutHdrBytes + 8 * Q + 8 * (Q * P.p) ≤ outLen`, ALL wire bindings are preserved directly on
+`outBs` (`obs.outs = #[outBs]`) and every cardinality cap `q ∈ [1, Q]` is globally `tol`-optimal
 (`UnifiedL0CardPathCertified`) with certified pairwise `tol`-monotonicity (`1 ≤ q₁ ≤ q₂ ≤ Q`)! -/
 public theorem l0_card_path_sound (workLen outLen : Nat) (hout : outLen ≤ workLen)
     {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws cws : List (BitVec 64)} {P : UnifiedProb} {Q : Nat}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hcBytes : bytes64 cws = ins[1])
+    (hQ : Q = (cws.getD 3 0#64).toNat)
+    (houtFit : bwenOutHdrBytes + 8 * Q + 8 * (Q * P.p) ≤ outLen)
     (hret : (bwenL0CardPathProc workLen outLen hout).Returns ins obs)
     (hrc : obs.rc = 1#64) :
-    ∃ (outBs wb' : List UInt8) (pws cws ows pHiWs pBetaWs : List (BitVec 64))
-      (P : UnifiedProb) (lam0 : RVec P.p)
-      (tolBit maxNodesBit flagsBit qBit : BitVec 64) (Q : Nat),
-      obs.outs = #[outBs] ∧ outBs = wb'.take outLen ∧
-      bytes64 pws = ins[0] ∧ bytes64 cws = ins[1] ∧
-      bytes64 ows = wb'.take bwenOutHdrBytes ∧
-      bytes64 pHiWs = (wb'.drop bwenOutHdrBytes).take (8 * Q) ∧
-      bytes64 pBetaWs = (wb'.drop (bwenOutHdrBytes + 8 * Q)).take (8 * (Q * P.p)) ∧
-      decodeProbWords pws = some P ∧ L0CardValidProb P lam0 ∧
+    ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
+      (lam0 : RVec P.p)
+      (tolBit maxNodesBit flagsBit qBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take (8 * Q) ∧
+      bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8 * Q)).take (8 * (Q * P.p)) ∧
+      L0CardValidProb P lam0 ∧
       cws.length = 4 + P.p ∧
       cws.getD 0 0#64 = tolBit ∧ cws.getD 1 0#64 = maxNodesBit ∧
       cws.getD 2 0#64 = flagsBit ∧ cws.getD 3 0#64 = qBit ∧
       f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
-      (flagsBit &&& 5#64) = 0#64 ∧ ((flagsBit >>> 8) &&& 255#64) = 1#64 ∧
+      (flagsBit &&& 13#64) = 8#64 ∧ ((flagsBit >>> 8) &&& 255#64) = 1#64 ∧
       Q = qBit.toNat ∧ 1 ≤ Q ∧ Q ≤ P.p ∧
       (∀ j : Fin P.p,
         f64IsFinite (cws.getD (4 + j.val) 0#64) = true ∧
@@ -383,14 +434,29 @@ public theorem l0_card_path_sound (workLen outLen : Nat) (hout : outLen ≤ work
   have hpost : bwenL0CardPathPost outLen ins obs :=
     hret.2 _ (bwenL0CardPath_callSpec workLen outLen hout)
   obtain ⟨_, outBs, wb', houts, htake, hwit⟩ := hpost
-  obtain ⟨pws, cws, ows, pHiWs, pBetaWs, P, lam0, tolBit, maxNodesBit, flagsBit, qBit, Q,
+  obtain ⟨pws', cws', ows, pHiWs, pBetaWs, P', lam0, tolBit, maxNodesBit, flagsBit, qBit, Q',
     hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hcwsL, hc0, hc1, hc2, hc3,
-    htolF, htolNN, hf5, hfM, hQeq, hQ1, hQle, hlam, howsL, hows0, hows1, hows6, hows7,
+    htolF, htolNN, hf13, hfM, hQeq, hQ1, hQle, hlam, howsL, hows0, hows1, hows6, hows7,
     hpHiL, hpBetaL, hFin, hCert, hMono⟩ := hwit hrc hi
-  exact ⟨outBs, wb', pws, cws, ows, pHiWs, pBetaWs, P, lam0, tolBit, maxNodesBit, flagsBit, qBit, Q,
-    houts, htake, hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hcwsL, hc0, hc1, hc2, hc3,
-    htolF, htolNN, hf5, hfM, hQeq, hQ1, hQle, hlam, howsL, hows0, hows1, hows6, hows7,
-    hpHiL, hpBetaL, hFin, hCert, hMono⟩
+  have hpEq : pws' = pws := bytes64_inj (hpws.trans hpBytes.symm)
+  rw [hpEq, hdecP, Option.some.injEq] at hdec
+  subst hdec
+  have hcEq : cws' = cws := bytes64_inj (hcws.trans hcBytes.symm)
+  subst hcEq
+  have hQEq : Q' = Q := by rw [hQeq, ← hc3, hQ]
+  subst hQEq
+  have htakeHdr : outBs.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
+    rw [htake, List.take_take, Nat.min_eq_left (by omega)]
+  have htakePHi : (outBs.drop bwenOutHdrBytes).take (8 * Q') =
+      (wb'.drop bwenOutHdrBytes).take (8 * Q') := by
+    rw [htake, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  have htakePBeta : (outBs.drop (bwenOutHdrBytes + 8 * Q')).take (8 * (Q' * P.p)) =
+      (wb'.drop (bwenOutHdrBytes + 8 * Q')).take (8 * (Q' * P.p)) := by
+    rw [htake, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  exact ⟨outBs, ows, pHiWs, pBetaWs, lam0, tolBit, maxNodesBit, flagsBit, qBit,
+    houts, htakeHdr ▸ hows, htakePHi ▸ hpHi, htakePBeta ▸ hpBeta,
+    hl0val, hcwsL, hc0, hc1, hc2, hc3, htolF, htolNN, hf13, hfM, hQeq, hQ1, hQle, hlam,
+    howsL, hows0, hows1, hows6, hows7, hpHiL, hpBetaL, hFin, hCert, hMono⟩
 
 #assert_std3 bwenL0CardSolver_callSpec
 #assert_std3 bwenL0CardPath_callSpec

@@ -23,6 +23,7 @@
 #define L0_VSOLV_CFG_HDR        24ULL
 #define L0_VSOLV_DEF_NODES      65536ULL
 #define L0_VSOLV_DEF_LEAF_ITERS 256ULL
+#define L0_VSOLV_MAX_LEAF_ITERS 4096ULL
 
 #define L0_VSOLV_UNDEC      0u
 #define L0_VSOLV_FIXED0     1u
@@ -634,9 +635,11 @@ BWEN_FN void bwen_l0_vsolv_leaf_ccd(const BwenProb *prob, const u8 *assign,
 
 /*
  * 12. Verified leaf refinement & certification:
- *     Runs leaf_iters sweeps of strongly-convex leaf CCD, updates incumbent if
- *     improved, certifies outward-rounded leaf dual lower bound D_lo, and returns
- *     true iff gap_hi = f64_next_up(best_P_hi - D_lo) <= tol.
+ *     Runs leaf_iters sweeps of leaf CCD, updates incumbent if improved (falling
+ *     back to bwen_l0_vsolv_primal_upper if leaf_primal_upper rejects), certifies
+ *     outward-rounded leaf dual lower bound D_lo (falling back to
+ *     bwen_l0_vsolv_node_dual_lower when rho[j] == 0 or box bounds are infinite),
+ *     and returns true iff gap_hi = f64_next_up(best_P_hi - D_lo) <= tol.
  */
 BWEN_FN bool bwen_l0_vsolv_leaf_certify(const BwenProb *prob, const f64 *lam0,
                                         BwenL0VsolvState *st, f64 tol,
@@ -645,7 +648,12 @@ BWEN_FN bool bwen_l0_vsolv_leaf_certify(const BwenProb *prob, const f64 *lam0,
   bwen_l0_vsolv_leaf_ccd(prob, st->cur_assign, st->beta_cand,
                          st->theta_cand, st->r_cand, leaf_iters);
 
-  if (bwen_l0_vsolv_leaf_primal_upper(prob, lam0, st->beta_cand, &st->cert)) {
+  bool p_ok = bwen_l0_vsolv_leaf_primal_upper(prob, lam0, st->beta_cand, &st->cert);
+  if (!p_ok) {
+    p_ok = bwen_l0_vsolv_primal_upper(prob, lam0, st->beta_cand,
+                                      st->work_2n, &st->cert);
+  }
+  if (p_ok) {
     if (st->cert.P_hi < st->best_P_hi) {
       st->best_P_hi = st->cert.P_hi;
       u64 j = 0ULL;
@@ -656,8 +664,13 @@ BWEN_FN bool bwen_l0_vsolv_leaf_certify(const BwenProb *prob, const f64 *lam0,
     }
   }
 
-  if (bwen_l0_vsolv_leaf_dual_lower(prob, lam0, st->cur_assign,
-                                    st->theta_cand, &st->cert)) {
+  bool d_ok = bwen_l0_vsolv_leaf_dual_lower(prob, lam0, st->cur_assign,
+                                            st->theta_cand, &st->cert);
+  if (!d_ok) {
+    d_ok = bwen_l0_vsolv_node_dual_lower(prob, lam0, st->cur_assign,
+                                         st->theta_cand, &st->cert);
+  }
+  if (d_ok) {
     f64 gap_hi = f64_next_up(st->best_P_hi - st->cert.D_lo);
     if (iv_is_finite(gap_hi) && gap_hi <= tol) {
       if (st->cert.D_lo < st->min_D_lo) { st->min_D_lo = st->cert.D_lo; }
@@ -673,7 +686,7 @@ BWEN_FN bool bwen_l0_vsolv_leaf_certify(const BwenProb *prob, const f64 *lam0,
  *     Maintains explicit open-stack partition invariant in st->stack_buf.
  *     Returns true iff the DFS stack empties (global l0-optimality certified).
  *     flags bit 0: enable simultaneous node screening;
- *     flags >> 16: leaf_max_iters (0 => L0_VSOLV_DEF_LEAF_ITERS).
+ *     flags >> 16: leaf_max_iters (0 => 256, capped at L0_VSOLV_MAX_LEAF_ITERS = 4096).
  */
 BWEN_FN bool bwen_l0_vsolv_dfs_core(const BwenProb *prob, const f64 *lam0,
                                     BwenL0VsolvState *st, f64 tol,
@@ -683,6 +696,7 @@ BWEN_FN bool bwen_l0_vsolv_dfs_core(const BwenProb *prob, const f64 *lam0,
   u64 stack_cap = p + 2ULL;
   u64 leaf_iters = flags >> 16ULL;
   if (leaf_iters == 0ULL) { leaf_iters = L0_VSOLV_DEF_LEAF_ITERS; }
+  if (leaf_iters > L0_VSOLV_MAX_LEAF_ITERS) { leaf_iters = L0_VSOLV_MAX_LEAF_ITERS; }
 
   u64 j = 0ULL;
   while (j < p) {
@@ -798,7 +812,8 @@ BWEN_FN bool bwen_l0_vsolv_dfs_core(const BwenProb *prob, const f64 *lam0,
  *     cfg_buf layout (8-byte aligned):
  *       [0..8)   : tol (f64 >= 0 finite)
  *       [8..16)  : max_nodes (u64; 0 => L0_VSOLV_DEF_NODES)
- *       [16..24) : flags (bit 0: simultaneous screening; bits [16..63]: leaf_max_iters)
+ *       [16..24) : flags (bit 0: simultaneous screening; bits [16..63]: leaf_max_iters,
+ *                          0 => 256, capped at 4096)
  *       [24..24+8*p) : lam0[p] (f64 >= 0 finite)
  *    work[0..64) output header:
  *      [0] status (1 = globally certified), [8] min_D_lo, [16] best_P_hi,

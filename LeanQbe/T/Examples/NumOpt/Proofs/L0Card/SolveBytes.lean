@@ -99,6 +99,8 @@ private theorem solve_epilogue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       let hdrOut : List (BitVec 64) :=
         [rc, stF.minDLo, bestP, worstP,
          stF.cert.errCode, stF.nodesExplored, stF.poolLen, poolMBV]
+      (1 ≤ stF.poolLen.toNat →
+        bestP = pHiWs.getD 0 0#64 ∧ worstP = pHiWs.getD (stF.poolLen.toNat - 1) 0#64) →
       (array64 workPtr hdrOut ⋆ BwenL0CardStateMem stPtr stF ⋆
         array64 stF.pPoolPHi pHiWs ⋆ OpaqueFrame Rfin) m' →
       Q (rc, ()) m') :
@@ -110,18 +112,39 @@ private theorem solve_epilogue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine wp_join_same_uncond (ts := [f64]) (fun _ (bestP, ()) => ?_) (fun J hJ => ?_)
-      · refine wp_join_same_uncond (ts := [f64]) (fun _ (worstP, ()) => ?_) (fun J2 hJ2 => ?_)
+      refine wp_join_same (ts := [f64])
+        (fun (bestP, ()) => 1 ≤ stF.poolLen.toNat → bestP = pHiWs.getD 0 0#64)
+        (fun _ (bestP, ()) hBest => ?_) (fun J hJ => ?_)
+      · refine wp_join_same (ts := [f64])
+          (fun (worstP, ()) =>
+            1 ≤ stF.poolLen.toNat → worstP = pHiWs.getD (stF.poolLen.toNat - 1) 0#64)
+          (fun _ (worstP, ()) hWorst => ?_) (fun J2 hJ2 => ?_)
         · cases okD <;> (
             sym =>
               fsteps
               tactic =>
-                refine hQ bestP worstP _ ?_
+                refine hQ bestP worstP _ (fun h1 => ⟨hBest h1, hWorst h1⟩) ?_
                 unfold BwenL0CardStateMem BwenL0CardStateStruct.toWords BwenCertOutStruct.toWords
                 simp only [List.cons_append, List.nil_append, ↓reduceIte, Bool.false_eq_true]
                 framecalc)
-        · sym => fsteps_nogrp
-      · sym => fsteps_nogrp
+        · sym =>
+            fsteps_nogrp
+            · tactic =>
+                intro h1
+                exact getElem_eq_getD pHiWs 0#64 (by omega) rfl
+            · tactic =>
+                intro h1
+                have h0 : ¬((0 : BitVec 64).toNat < stF.poolLen.toNat) := by assumption
+                simp at h0; omega
+      · sym =>
+          fsteps_nogrp
+          · tactic =>
+              intro h1
+              exact getElem_eq_getD pHiWs 0#64 (by omega) rfl
+          · tactic =>
+              intro h1
+              have h0 : ¬((0 : BitVec 64).toNat < stF.poolLen.toNat) := by assumption
+              simp at h0; omega
 
 private theorem solve_post_warm_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {workPtr tol flags poolMBV maxNodes lam0Ptr probPtrW stPtr
@@ -158,6 +181,10 @@ private theorem solve_post_warm_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (ProbMem probPtrW ps2 pb2 ⋆ array64 lam0Ptr lam0Ws ⋆
         array64 workPtr hdrOut ⋆ L0CardStateMem stPtr stF sbF ⋆ OpaqueFrame Rrest) m' →
       (okD = true →
+        1 ≤ stF.poolLen.toNat ∧
+        f64IsFinite stF.minDLo = true ∧
+        f64IsFinite bestP = true ∧
+        f64IsFinite worstP = true ∧
         UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) poolMBV.toNat
           (decodePool P.p sbF.poolPHiWs sbF.poolBetaWs stF.poolLen.toNat)
           (f64ValRat tol) []) →
@@ -184,15 +211,22 @@ private theorem solve_post_warm_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     unfold L0CardStateMem at hmF
     unfold OpaqueFrame; dsimp only [Rfin]; exact sep_cast hmF (by ac_rfl)
   have hQEp : ∀ (bestP worstP : BitVec 64) (m' : Mem 64),
+      (1 ≤ stF.poolLen.toNat →
+        bestP = sbF.poolPHiWs.getD 0 0#64 ∧
+        worstP = sbF.poolPHiWs.getD (stF.poolLen.toNat - 1) 0#64) →
       (array64 workPtr [if okD then 1#64 else 0#64, stF.minDLo, bestP, worstP,
           stF.cert.errCode, stF.nodesExplored, stF.poolLen, poolMBV] ⋆
         BwenL0CardStateMem stPtr stF ⋆ array64 stF.pPoolPHi sbF.poolPHiWs ⋆
         OpaqueFrame Rfin) m' →
       Q (if okD then 1#64 else 0#64, ()) m' := by
-    intro bestP worstP m' hm'
-    refine hQ okD bestP worstP stF sbF m' hWfF hPtF hPlenF hFinF ?_ hokD
-    unfold OpaqueFrame at hm'; dsimp only [Rfin] at hm'
-    unfold L0CardStateMem; exact sep_cast hm' (by ac_rfl)
+    intro bestP worstP m' hBW hm'
+    refine hQ okD bestP worstP stF sbF m' hWfF hPtF hPlenF hFinF ?_ (fun h1 => ?_)
+    · unfold OpaqueFrame at hm'; dsimp only [Rfin] at hm'
+      unfold L0CardStateMem; exact sep_cast hm' (by ac_rfl)
+    · obtain ⟨hLen1, hMinDF, hInv⟩ := hokD h1
+      obtain ⟨hB, hW⟩ := hBW hLen1
+      exact ⟨hLen1, hMinDF, hB ▸ (hFinF 0 (by omega)).1,
+        hW ▸ (hFinF (stF.poolLen.toNat - 1) (by omega)).1, hInv⟩
   have hCallEp := solve_epilogue_wp (Γ := Γ) (Q := Q) (X := X) hWfF.1 hPlenF hMM hmFEp hQEp
   fsplit_wp hCallEp
 
@@ -280,6 +314,10 @@ private theorem solve_warm_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (if hasWarm then array64 (cfgPtr + 32#64 + pBV * 8#64 + 8#64) warmBetaWs else emp) ⋆
         OpaqueFrame Rrest) m' →
       (okD = true →
+        1 ≤ stF.poolLen.toNat ∧
+        f64IsFinite stF.minDLo = true ∧
+        f64IsFinite bestP = true ∧
+        f64IsFinite worstP = true ∧
         UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags kBV.toNat) poolMBV.toNat
           (decodePool P.p sbF.poolPHiWs sbF.poolBetaWs stF.poolLen.toNat)
           (f64ValRat tol) []) →
@@ -740,6 +778,10 @@ private theorem solve_post_val_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (if hasWarm then array64 (cfgPtr + 32#64 + pBV * 8#64 + 8#64) warmBetaWs else emp) ⋆
         OpaqueFrame Rrest) m' →
       (okD = true →
+        1 ≤ stF.poolLen.toNat ∧
+        f64IsFinite stF.minDLo = true ∧
+        f64IsFinite bestP = true ∧
+        f64IsFinite worstP = true ∧
         UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags kBV.toNat) poolMBV.toNat
           (decodePool P.p sbF.poolPHiWs sbF.poolBetaWs stF.poolLen.toNat)
           (f64ValRat tol) []) →
@@ -872,9 +914,12 @@ private theorem solve_parse2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧
             f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j) ∧
           hdr'.getD 0 0#64 = 1#64 ∧
+          f64IsFinite (hdr'.getD 1 0#64) = true ∧
+          f64IsFinite (hdr'.getD 2 0#64) = true ∧
+          f64IsFinite (hdr'.getD 3 0#64) = true ∧
           hdr'.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧
           hdr'.getD 7 0#64 = BitVec.ofNat 64 poolMBV.toNat ∧
-          poolLen ≤ poolMBV.toNat ∧
+          1 ≤ poolLen ∧ poolLen ≤ poolMBV.toNat ∧
           PoolWordsFinite P.p poolLen pHi' pBeta' ∧
           UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags kBV.toNat) poolMBV.toNat
             (decodePool P.p pHi' pBeta' poolLen) (f64ValRat tol) []) →
@@ -1072,8 +1117,10 @@ private theorem solve_parse2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         decodeProbWords_of_parsed_validated hLay2 hValP
                       rw [unifiedProb_eq_of_fields hn' hp' hng' hX hy hc hgp hgk] at hdec
                       exact hdec
+                    have ⟨hLen1, hMinDF, hBestF, hWorstF, hInv⟩ := hokD rfl
                     ⟨pws2, P, lam0, stF.poolLen.toNat, hPws2, hDec, hL0P, hPpEq, hlamVal,
-                      rfl, by simp [hdrOut], by simp [hdrOut], hPlenF, hFinF, hokD rfl⟩))
+                      rfl, hMinDF, hBestF, hWorstF, by simp [hdrOut], by simp [hdrOut],
+                      hLen1, hPlenF, hFinF, hInv⟩))
           clear hm2Carved hm2Val
           sym =>
             fsteps_nogrp
@@ -1241,13 +1288,14 @@ private theorem solve_post_slab_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             dsimp only [oPHi, oPBeta, oProb, oSt, oW2n, oBCand, oTCand, oRCand, oCj, oG, oCur, oStk,
               oEnd, stride, n, p, M] at hm1 ⊢
             exact sep_cast hm1 (by ac_rfl)
-          · obtain ⟨pws, P, lam0, poolLen, hpws, hdec, hL0, hPpEq, hlamV, h0, h6, h7, hPlenLe, hFin,
-              hInv⟩ := hWit h1
+          · obtain ⟨pws, P, lam0, poolLen, hpws, hdec, hL0, hPpEq, hlamV, h0, h1F, h2F, h3F, h6, h7,
+              hLen1, hPlenLe, hFin, hInv⟩ := hWit h1
             refine ⟨pws, cws, hdr', pHi', pBeta', P, lam0, tol, cws.getD 1 0#64, flags, kBV,
               poolLen, M, hpws, hcwsB, hTakeH.symm, hTakePHi.symm,
               by rw [hPpEq]; exact hTakePBeta.symm, hdec, hL0, hcwsGet0, rfl, hcwsGet2, hcwsGet3,
               htolF, htolNN, hFlagsPath0, by dsimp only [M]; rw [hPoolMEq], hM1, hMM, by omega,
-              ?_, ?_, hh', h0, h6, h7, hpHi', by rw [hPpEq]; exact hpBeta', hPlenLe, hFin, hInv⟩
+              ?_, ?_, hh', h0, h1F, h2F, h3F, h6, h7, hpHi', by rw [hPpEq]; exact hpBeta',
+              hLen1, hPlenLe, hFin, hInv⟩
             · cases hasWarm
               · have hf0 : ((flags &&& 4#64) == 0#64) = true := by
                   have : ((flags &&& 4#64) != 0#64) = false := hHasWarmEq.symm

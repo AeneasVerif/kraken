@@ -646,7 +646,7 @@ private theorem path_loop_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
                         · tactic => rw [hq1Nat]; omega
                         · tactic =>
                             have hPlen1 : stF.poolLen = 1#64 := by assumption
-                            have hInv1 := hStepOk rfl
+                            have hInv1 := (hStepOk rfl).2.2
                             rw [hStepMode q.toNat, hsp, hPlen1] at hInv1
                             have hFin1 : PoolWordsFinite P.p 1 [pHiNew] sbF.poolBetaWs := by
                               rw [hsp, hPlen1] at hFinF; exact hFinF
@@ -804,7 +804,7 @@ private theorem path_post_val_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
     {curB stkB : List (BitVec 8)} {Rrest : Mem 64 → Prop} {m2 : Mem 64}
     (hDfs : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreSpec)
     (hpBV : pBV.toNat = P.p)
-    (hFlags5 : (flags &&& 5#64) = 0#64)
+    (hFlags13 : (flags &&& 13#64) = 8#64)
     (hValP : ValidatedProb ps2 pb2 P) (hL0P : L0CardValidProb P lam0)
     (hQ1 : 1 ≤ qBV.toNat) (hQP : qBV.toNat ≤ P.p)
     (hlam0L : lam0Ws.length = P.p)
@@ -891,7 +891,7 @@ private theorem path_post_val_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
         dsimp only [stInit, ivNInfBits, ivPInfBits]; framecalc
       · have hCallLoop := path_loop_wp (X := X) (maxNodes := maxNodes)
           (stepFlags := flags &&& ~~~8#64)
-          hDfs hpBV (decodeCardMode_path_step hFlags5) hValP hL0P hQ1 hQP hlam0L hlamVal
+          hDfs hpBV (decodeCardMode_path_step hFlags13) hValP hL0P hQ1 hQP hlam0L hlamVal
           htolF htolNN hpHiL hpBetaL hw2L hbcL htcL hrcL hcjL hgL hcurL hstkL hmInit hQ
         fsplit_wp hCallLoop
 
@@ -911,7 +911,7 @@ private theorem path_parse2_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
     (hPws1 : bytes64 pws1 = pBs)
     (hnEq1 : (pws1.getD 2 0#64).toNat = n) (hpEq1 : (pws1.getD 3 0#64).toNat = p)
     (hpBV : pBV.toNat = p)
-    (hFlags5 : (flags &&& 5#64) = 0#64)
+    (hFlags13 : (flags &&& 13#64) = 8#64)
     (hQ1 : 1 ≤ qBV.toNat) (hQP : qBV.toNat ≤ p)
     (hlam0L : lam0Ws.length = p) (htolF : f64IsFinite tol = true) (htolNN : 0 ≤ f64ValRat tol)
     (hpHiL : pHiW.length = qBV.toNat) (hpBetaL : pBetaW.length = qBV.toNat * p)
@@ -1086,7 +1086,7 @@ private theorem path_parse2_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
             dsimp only [Rslab, Rrest, hdrW, stW] at hm2Carved ⊢
             unfold OpaqueFrame at hm2Carved ⊢; exact sep_cast hm2Carved (by ac_rfl)
           have hCallPost := path_post_val_wp (X := X) (maxNodes := maxNodes)
-            hDfs (by rw [hPpEq]; exact hpBV) hFlags5 hValP hL0P hQ1 (by rw [hPpEq]; exact hQP)
+            hDfs (by rw [hPpEq]; exact hpBV) hFlags13 hValP hL0P hQ1 (by rw [hPpEq]; exact hQP)
             (by rw [hPpEq]; exact hlam0L) hlamVal htolF htolNN
             hpHiL (by rw [hPpEq]; exact hpBetaL) (by rw [hPnEq]; exact hw2L)
             (by rw [hPpEq]; exact hbcL) (by rw [hPnEq]; exact htcL) (by rw [hPnEq]; exact hrcL)
@@ -1139,7 +1139,7 @@ private theorem path_post_slab_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
     (hnEq1 : nBV = pws1.getD 2 0#64) (hpEq1 : pBV = pws1.getD 3 0#64)
     (hn1 : 1 ≤ nBV.toNat) (hnM : nBV.toNat ≤ bwenMaxDim)
     (hp1 : 1 ≤ pBV.toNat) (hpM : pBV.toNat ≤ l0CardMaxP)
-    (hFlags5 : (flags &&& 5#64) = 0#64)
+    (hFlags13 : (flags &&& 13#64) = 8#64)
     (hPoolM1 : ((flags >>> 8) &&& 255#64) = 1#64)
     (hQ1 : 1 ≤ qBV.toNat) (hQP : qBV.toNat ≤ pBV.toNat)
     (hwGeNeed : bwenL0CardWorkBytes nBV.toNat pBV.toNat qBV.toNat 8 ≤ wBsCur.length)
@@ -1218,7 +1218,7 @@ private theorem path_post_slab_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
           oEnd, stride, n, p, Q, lam0Ws] at hm0 ⊢
         exact sep_cast hm0 (by ac_rfl)
       have hCallP2 := path_parse2_wp (X := X) (maxNodes := maxNodes)
-        hParse hVal hDfs hpLen hp60 hPws1 (by rw [← hnEq1]) (by rw [← hpEq1]) rfl hFlags5
+        hParse hVal hDfs hpLen hp60 hPws1 (by rw [← hnEq1]) (by rw [← hpEq1]) rfl hFlags13
         hQ1 hQP hlam0L htolF htolNN hpHiL hpBetaL hpL hw2L hbcL htcL hrcL hcjL hgL hcurL hstkL
         hm0Pack
         (fun rc hdr' pHi' pBeta' prob' st' w2n' bc' tc' rc' cj' g' cur' stk' m1
@@ -1236,7 +1236,7 @@ private theorem path_post_slab_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
               hCert⟩ := hWit h1
             refine ⟨pws, cws, hdr', pHi', pBeta', P, lam0, tol, cws.getD 1 0#64, flags, qBV, Q,
               hpws, hcwsB, hTakeH.symm, hTakePHi.symm, by rw [hPpEq]; exact hTakePBeta.symm,
-              hdec, hL0, by omega, hcwsGet0, rfl, hcwsGet2, hcwsGet3, htolF, htolNN, hFlags5,
+              hdec, hL0, by omega, hcwsGet0, rfl, hcwsGet2, hcwsGet3, htolF, htolNN, hFlags13,
               hPoolM1, rfl, hQ1, by omega, ?_, hh', h0, h1q, ?_, ?_, hpHi',
               by rw [hPpEq]; exact hpBeta', hFin, hCert,
               fun q₁ q₂ hq1 hq12 hq2 => unifiedL0_card_path_monotone hCert hq1 hq12 hq2⟩
@@ -1267,7 +1267,7 @@ private theorem path_before_work_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
     (hwMod8 : wBs.length % 8 = 0) (hwGe168 : 168 ≤ wBs.length)
     (hPws1 : bytes64 pws1 = pBs)
     (hnEq1 : nBV = pws1.getD 2 0#64) (hpEq1 : pBV = pws1.getD 3 0#64)
-    (hFlags5 : (flags &&& 5#64) = 0#64)
+    (hFlags13 : (flags &&& 13#64) = 8#64)
     (hPoolM1 : ((flags >>> 8) &&& 255#64) = 1#64)
     (hQ1 : 1 ≤ qBV.toNat) (hQP : qBV.toNat ≤ pBV.toNat)
     (hcwsB : bytes64 cws = cBs)
@@ -1343,7 +1343,7 @@ private theorem path_before_work_wp {Γ : Env} {Qpost : Post [i64]} {X : XPost}
           omega
         have hCallSlab := path_post_slab_wp (X := X) (maxNodes := maxNodes)
           hParse hVal hDfs ha104 ha192 hpLen hp60 hPws1 hnEq1 hpEq1 hn1 hnM hp1 hpM
-          hFlags5 hPoolM1 hQ1 hQP (hwCurL.symm ▸ hwLeNeed) (hwCurL.symm ▸ hwMod8)
+          hFlags13 hPoolM1 hQ1 hQP (hwCurL.symm ▸ hwLeNeed) (hwCurL.symm ▸ hwMod8)
           (hwCurL.symm ▸ hw60) hTakeHdr hhdr6 hhdr7 hcwsB hcwsL hcwsGet0 hcwsGet2 hcwsGet3
           htolF htolNN hmCur (fun rc wOut m' hL' hrc hm' hw =>
             hQ rc wOut m' (hL'.trans hwCurL) hrc hm' hw)
@@ -1426,7 +1426,7 @@ private theorem path_after_tmp_parse_wp {Γ : Env} {Qpost : Post [i64]} {X : XPo
               (f64IsFinite_iff_expMask _).mpr (by assumption)
             have htolNN : 0 ≤ f64ValRat (cws.getD 0 0#64) :=
               (fcmpLeaf_ge_zero_iff htolF).mp (by assumption)
-            have hFlags5 : (cws.getD 2 0#64 &&& 5#64) = 0#64 := by assumption
+            have hFlags13 : (cws.getD 2 0#64 &&& 13#64) = 8#64 := by assumption
             have hPoolM1 : ((cws.getD 2 0#64 >>> 8) &&& 255#64) = 1#64 := by assumption
             have hQ1 : 1 ≤ (cws.getD 3 0#64).toNat := by
               have hne : cws.getD 3 0#64 ≠ 0#64 := by assumption
@@ -1449,7 +1449,7 @@ private theorem path_after_tmp_parse_wp {Γ : Env} {Qpost : Post [i64]} {X : XPo
               apply hJ (maxNodes, ()) mNP
               have hCallBW := path_before_work_wp (X := X) (maxNodes := maxNodes)
                 hParse hWork hVal hDfs rfl rfl hpLen hwLen hp60 hc60 hw60 hwMod8 hwGe168
-                hPws1 hnW hpW hFlags5 hPoolM1 hQ1 hQP
+                hPws1 hnW hpW hFlags13 hPoolM1 hQ1 hQP
                 hcwsB hClenEq rfl rfl rfl htolF htolNN rfl rfl rfl rfl hmAfter hQ
               fsplit_wp hCallBW
             clear hJ hmNP hmAfter

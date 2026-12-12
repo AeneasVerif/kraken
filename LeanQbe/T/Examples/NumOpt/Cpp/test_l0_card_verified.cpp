@@ -422,7 +422,7 @@ void test_ext1_and_ext3_brute_force(const char *label, const OwnedProb &pr,
 
 void test_ext2_path_brute_force(const char *label, const OwnedProb &pr, u64 Q, f64 tol) {
   auto prob_bytes = pr.pack_bwn1();
-  u64 flags = (1ULL << 8ULL) | (512ULL << 16ULL);
+  u64 flags = L0_CARD_FLAG_PATH_MODE | (1ULL << 8ULL) | (512ULL << 16ULL);
   auto cfg = pack_cfg(tol, 200000ULL, flags, Q, pr.lam0);
   u64 wlen = bwen_l0_card_work_bytes(pr.n, pr.p, Q, L0_CARD_FLAG_PATH_MODE);
   expect(wlen > 0ULL, "path work_bytes > 0");
@@ -524,24 +524,29 @@ void test_hostile_rejections(const OwnedProb &pr) {
                                    cfg.data(), cfg.size(), work.data(), wlen) == 0ULL,
           "corrupt magic rejected");
   }
-  /* 9. Path Q = 0 and Q > p and M != 1 */
+  /* 9. Path Q = 0, Q > p, M != 1, and missing PATH_MODE bit */
   {
     u64 pwlen = bwen_l0_card_work_bytes(pr.n, pr.p, pr.p, L0_CARD_FLAG_PATH_MODE);
     std::vector<u8> pwork(pwlen, 0u);
-    auto cfg0 = pack_cfg(1e-7, 1000ULL, flags_ok, 0ULL, pr.lam0);
+    u64 pflags = L0_CARD_FLAG_PATH_MODE | flags_ok;
+    auto cfg0 = pack_cfg(1e-7, 1000ULL, pflags, 0ULL, pr.lam0);
     expect(bwen_l0_card_path_bytes(prob_bytes.data(), prob_bytes.size(),
                                   cfg0.data(), cfg0.size(), pwork.data(), pwlen) == 0ULL,
           "path Q=0 rejected");
-    auto cfgOver = pack_cfg(1e-7, 1000ULL, flags_ok, pr.p + 1ULL, pr.lam0);
+    auto cfgOver = pack_cfg(1e-7, 1000ULL, pflags, pr.p + 1ULL, pr.lam0);
     expect(bwen_l0_card_path_bytes(prob_bytes.data(), prob_bytes.size(),
                                   cfgOver.data(), cfgOver.size(), pwork.data(), pwlen) == 0ULL,
           "path Q>p rejected");
-    auto cfgM2 = pack_cfg(1e-7, 1000ULL, 2ULL << 8ULL, 2ULL, pr.lam0);
+    auto cfgM2 = pack_cfg(1e-7, 1000ULL, L0_CARD_FLAG_PATH_MODE | (2ULL << 8ULL), 2ULL, pr.lam0);
     expect(bwen_l0_card_path_bytes(prob_bytes.data(), prob_bytes.size(),
                                   cfgM2.data(), cfgM2.size(), pwork.data(), pwlen) == 0ULL,
           "path M=2 rejected");
+    auto cfgNoPath = pack_cfg(1e-7, 1000ULL, flags_ok, 2ULL, pr.lam0);
+    expect(bwen_l0_card_path_bytes(prob_bytes.data(), prob_bytes.size(),
+                                  cfgNoPath.data(), cfgNoPath.size(), pwork.data(), pwlen) == 0ULL,
+          "path without PATH_MODE bit rejected");
   }
-  /* 10. Zero-box exact K=1: certified infeasible (rc=1, pool_len=0) */
+  /* 10. Primal-infeasible zero-box exact K=1 MUST fail closed (rc=0, pool_len=0) */
   {
     OwnedProb zbox = pr;
     zbox.lo.assign(pr.p, 0.0);
@@ -550,10 +555,39 @@ void test_hostile_rejections(const OwnedProb &pr) {
     auto cfg = pack_cfg(1e-7, 1000ULL, (1ULL << 8ULL) | L0_CARD_FLAG_EXACT, 1ULL, zbox.lam0);
     u64 rc = bwen_l0_card_solve_bytes(zp.data(), zp.size(),
                                       cfg.data(), cfg.size(), work.data(), wlen);
-    expect(rc == 1ULL && bwen_rd_u64(work.data(), 48ULL) == 0ULL,
-          "zero-box exact K=1 certifies pool_len=0");
+    expect(rc == 0ULL && bwen_rd_u64(work.data(), 0ULL) == 0ULL &&
+           bwen_rd_u64(work.data(), 48ULL) == 0ULL &&
+           bwen_rd_u64(work.data(), 32ULL) == BWEN_ERR_GAP_ABOVE_TOL,
+          "primal-infeasible zero-box exact K=1 fails closed (rc=0)");
   }
-  std::printf("  [PASS] all 10 hostile & edge-case tests\n");
+  /* 11. High-lam / tight-tol exact-K leaf closes cleanly with tol-scaled nudge */
+  {
+    OwnedProb hi_lam;
+    hi_lam.n = 2ULL;
+    hi_lam.p = 3ULL;
+    hi_lam.X = {1.0, 0.0,  0.0, 1.0,  0.0, 0.0};
+    hi_lam.y = {2.0, 0.0};
+    hi_lam.lam0 = {0.0, 0.0, 0.0};
+    hi_lam.lam_pos = {0.1, 1e4, 1e4};
+    hi_lam.lam_neg = {0.1, 1e4, 1e4};
+    hi_lam.rho = {0.1, 0.1, 0.1};
+    hi_lam.lo = {-5.0, -5.0, -5.0};
+    hi_lam.hi = {5.0, 5.0, 5.0};
+    auto hp = hi_lam.pack_bwn1();
+    u64 hw = bwen_l0_card_work_bytes(hi_lam.n, hi_lam.p, 1ULL, 0ULL);
+    std::vector<u8> hwork(hw, 0u);
+    auto cfg = pack_cfg(1e-10, 10000ULL,
+                        (1ULL << 8ULL) | L0_CARD_FLAG_EXACT | (512ULL << 16ULL),
+                        2ULL, hi_lam.lam0);
+    u64 rc = bwen_l0_card_solve_bytes(hp.data(), hp.size(),
+                                      cfg.data(), cfg.size(), hwork.data(), hw);
+    expect(rc == 1ULL && bwen_rd_u64(hwork.data(), 48ULL) == 1ULL &&
+           iv_is_finite(bwen_rd_f64(hwork.data(), 8ULL)) &&
+           iv_is_finite(bwen_rd_f64(hwork.data(), 16ULL)) &&
+           iv_is_finite(bwen_rd_f64(hwork.data(), 24ULL)),
+          "high-lam tight-tol exact-K closes with tol-scaled nudge");
+  }
+  std::printf("  [PASS] all 11 hostile & edge-case tests\n");
 }
 
 }  // namespace

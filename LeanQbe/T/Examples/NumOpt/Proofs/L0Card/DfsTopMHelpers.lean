@@ -556,7 +556,7 @@ public theorem decodeStack_push2 {p stride sp : Nat} (hp : p ≤ stride)
 /-! ## 2. Structural Sub-ASTs (`c0_subexpr!`) for the DFS Phases -/
 
 c0_subexpr! dfsRootSub from bwen_l0_card_dfs_core_body at
-  [to_group 1, body 0, to_group 1, body 0, to_group 1, body 0]
+  [to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0]
 
 c0_subexpr! dfsLoopSub from dfsRootSub at
   [to_group 1, body 0, to_jnz 1, jnzF, to_group 1]
