@@ -380,14 +380,16 @@ private inductive ShieldTag : Type
   deriving Inhabited
 
 private def shieldPrefix : String := "__cpp0_sh_"
+private def shieldRefPrefix : String := "__cpp0_sh_ref_"
 
 private abbrev ShieldM := StateM (Array ShieldTag)
 
-private def allocShield (tag : ShieldTag) : ShieldM String := do
+private def allocShield (tag : ShieldTag) (isRef : Bool := false) : ShieldM String := do
   let arr ← get
   let idx := arr.size
   set (arr.push tag)
-  pure s!"{shieldPrefix}{idx}"
+  let pfx := if isRef then shieldRefPrefix else shieldPrefix
+  pure s!"{pfx}{idx}"
 
 mutual
   private partial def shieldExpr (e : CppExpr) : ShieldM CppExpr := do
@@ -411,7 +413,8 @@ mutual
     | .tupleLit es => pure (.tupleLit (← es.mapM shieldExpr))
     | .stdCall fn tyArgs args =>
       let args' ← args.mapM shieldExpr
-      let nm ← allocShield (.stdCall fn tyArgs)
+      let isRef := fn == "__cpp_span_idx" || fn == "__cpp_span_at"
+      let nm ← allocShield (.stdCall fn tyArgs) isRef
       pure (.call [nm] true args')
     | .optSome elemTy? v =>
       let v' ← shieldExpr v
@@ -525,8 +528,11 @@ mutual
     | .tupleLit es => pure (.tupleLit (← es.mapM (unshieldExpr tbl)))
     | .call [fn] isG args =>
       let args' ← args.mapM (unshieldExpr tbl)
-      if fn.startsWith shieldPrefix then
-        let idxStr := (fn.drop shieldPrefix.length).toString
+      let idxStr? : Option String :=
+        if fn.startsWith shieldRefPrefix then some (fn.drop shieldRefPrefix.length).toString
+        else if fn.startsWith shieldPrefix then some (fn.drop shieldPrefix.length).toString
+        else none
+      if let some idxStr := idxStr? then
         let some idx := idxStr.toNat?
           | throw s!"internal error: invalid shield id '{fn}'"
         let some tag := tbl[idx]?
@@ -624,24 +630,8 @@ private def unshieldStdExprs (tbl : Array ShieldTag) (unit : CppUnit) : Except S
 
 /-! ## Public 7-Pass Compilation Entry Points -/
 
-private def checkStackEscapesInUnit (sym : SymbolTable) (unit : CppUnit) : Except String Unit := do
-  for d in unit.decls do
-    match d with
-    | .fnDecl fd =>
-      if let some body := fd.body then
-        checkNoStackPointerEscape sym fd.retTy fd.params body
-    | .classDecl cd =>
-      if cd.isForwardDecl then continue
-      for m in cd.methods do
-        if let some body := m.body then
-          checkNoStackPointerEscape sym m.retTy m.params body
-      for c in cd.ctors do
-        if let some body := c.body then
-          checkNoStackPointerEscape sym (QualType.plain .void) c.params body
-      if let some dt := cd.dtor then
-        if let some body := dt.body then
-          checkNoStackPointerEscape sym (QualType.plain .void) [] body
-    | _ => pure ()
+private def checkStackEscapesInUnit (sym : SymbolTable) (unit : CppUnit) : Except String Unit :=
+  checkNoStackPointerEscapeUnit sym unit
 
 private def parseAndPreprocessCpp0 (tuIdx : Nat) (src : String)
     (headers : Std.HashMap String String := {}) :

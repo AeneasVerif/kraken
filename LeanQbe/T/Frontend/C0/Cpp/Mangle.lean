@@ -229,6 +229,7 @@ structure FnInfo : Type where
   params : List ParamDecl
   isExternC : Bool := false
   isStatic : Bool := false
+  hasThisParam : Bool := false
   isInline : Bool := false
   isConstexpr : Bool := false
   isDeleted : Bool := false
@@ -332,6 +333,74 @@ def cppClassOfType? (sym : SymbolTable) (t : CppType) : Option String :=
   | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
     if sym.classes.contains nm then some nm else none
   | _ => none
+
+/-- Whether a class requires destruction (user, subobject, or virtual destructor). -/
+def ClassInfo.needsDtor (ci : ClassInfo) : Bool :=
+  ci.hasUserDtor || ci.hasSubobjDtor || ci.hasVirtualDtor
+
+/-- True iff `ci` declares an explicitly deleted copy constructor (`C(const C &) = delete`). -/
+def ClassInfo.hasDeletedCopyCtor (ci : ClassInfo) : Bool :=
+  ci.ctors.any fun c =>
+    c.isDeleted && match c.params with
+    | [p] =>
+      !p.ty.isRValRef && match p.ty.stripRef.ty with
+        | .structTag [nm] _ | .named [nm] _ => nm == ci.canonName
+        | _ => false
+    | _ => false
+
+/-- True iff `ci` declares an explicitly deleted move constructor (`C(C &&) = delete`). -/
+def ClassInfo.hasDeletedMoveCtor (ci : ClassInfo) : Bool :=
+  ci.ctors.any fun c =>
+    c.isDeleted && match c.params with
+    | [p] =>
+      match p.ty.ty with
+      | .rvalRef inner =>
+        !inner.isConst && match inner.ty with
+          | .structTag [nm] _ | .named [nm] _ => nm == ci.canonName
+          | _ => false
+      | _ => false
+    | _ => false
+
+/-- True iff `ci` cannot be bitwise-copied by value (`optional`, `expected`, `std::min`/`max`/
+`clamp`/`find`, etc.): covers move-only, RAII, deleted copy/move, and user copy/move ops. -/
+def ClassInfo.isNonTriviallyCopyable (ci : ClassInfo) : Bool :=
+  ci.isMoveOnly || ci.needsDtor || ci.hasMoveCtor || ci.hasMoveAssign ||
+    ci.hasCopyCtor || ci.hasCopyAssign || ci.hasDeletedCopyCtor ||
+    ci.hasDeletedCopyAssign || ci.hasDeletedMoveCtor
+
+/-- True iff `ci` participates in move-only / RAII / deleted-copy move-safety checks. -/
+def ClassInfo.isMoveSensitive (ci : ClassInfo) : Bool :=
+  ci.isMoveOnly || ci.needsDtor || ci.hasMoveCtor || ci.hasDeletedCopyCtor ||
+    ci.hasDeletedCopyAssign || ci.hasDeletedMoveCtor
+
+/-- True iff `ci` is a copyable 8-byte `.regHandle` class handled by `CopySem`. -/
+def ClassInfo.isCopyableRegHandle (ci : ClassInfo) : Bool :=
+  (ci.kind matches .regHandle _) && ci.hasCopyCtor && !ci.isMoveOnly
+
+/-- Propagate an outer `const` qualifier recursively onto fixed-array element types so
+`const T[N]` and array fields accessed on `const` objects have `const` elements. -/
+partial def qualTypePropagateConst (outerConst : Bool) (qt : QualType) : QualType :=
+  let c := qt.isConst || outerConst
+  match qt.ty with
+  | .array elem n? => { ty := .array (qualTypePropagateConst c elem) n?, isConst := c }
+  | _ => { qt with isConst := c }
+
+/-- Extract `(elemTyWithConst, len?)` from an array `QualType`, propagating outer `isConst`. -/
+def arrayElemQualWithConst (arrQual : QualType) : Option (QualType × Option Nat) :=
+  let base := arrQual.stripRef
+  match base.ty with
+  | .array elem n? => some (qualTypePropagateConst base.isConst elem, n?)
+  | _ => none
+
+/-- True iff `qt` (or its nested fixed-array element type) is a class requiring destruction. -/
+partial def qualTypeHasDtor (sym : SymbolTable) (qt : QualType) : Bool :=
+  match qt.ty with
+  | .array elem _ => qualTypeHasDtor sym elem
+  | .structTag [nm] _ | .named [nm] _ =>
+    match sym.classes.get? nm with
+    | some ci => ci.needsDtor
+    | none => false
+  | _ => false
 
 /-- Resolve a direct or inherited field `fld` on `aggTy`, returning `(fi, baseDepth)`. -/
 def lookupClassFieldChain (sym : SymbolTable) (enclosingCls? : Option String)
@@ -1562,9 +1631,15 @@ private def finalizeFunctionMangling (st : CollectState)
     | other => other
   let mut hasDefSet : Std.HashSet String := {}
   let mut fwdAttrs : Std.HashMap String (Bool × CppInlineAttr) := {}
+  let mut seenRet : Std.HashMap String QualType := {}
   for d in renamedDecls do
     if let .fnDecl fd := d then
       if fd.qualClass.isNone then
+        if let some prevRet := seenRet.get? fd.name then
+          if prevRet.ty != fd.retTy.ty || prevRet.isRef != fd.retTy.isRef then
+            throw s!"conflicting return types for function '{fd.name}'"
+        else
+          seenRet := seenRet.insert fd.name fd.retTy
         if fd.body.isSome then
           hasDefSet := hasDefSet.insert fd.name
         else

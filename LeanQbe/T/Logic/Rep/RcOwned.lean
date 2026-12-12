@@ -87,11 +87,13 @@ def LeanObjHdr.isExcl (h : LeanObjHdr) : Bool :=
 def LeanObjHdr.isShared (h : LeanObjHdr) : Bool :=
   1 < h.rc.toNat && h.rc.toNat < 2 ^ 31
 
-/-- Classify a heap header into `.persistent`, `.excl`, or `.shared rc`. -/
+/-- Classify a heap header into `.persistent` (`rc = 0` or negative `i32` `rc ≥ 2 ^ 31`),
+`.excl` (`rc = 1`), or `.shared rc` (`1 < rc < 2 ^ 31`). -/
 def LeanObjHdr.kind (h : LeanObjHdr) : RcKind :=
   if h.isPersistent then .persistent
   else if h.isExcl then .excl
-  else .shared h.rc.toNat
+  else if h.isShared then .shared h.rc.toNat
+  else .persistent
 
 /-- Reference-count increment on `LeanObjHdr` (no-op on persistent `rc = 0` or saturated `i32`
 `rc + 1 ≥ 2 ^ 31`). -/

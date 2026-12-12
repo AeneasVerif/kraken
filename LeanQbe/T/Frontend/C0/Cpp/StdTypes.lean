@@ -108,17 +108,20 @@ partial def canonTypeEq (sym : SymbolTable) (a b : CppType) : Bool :=
     | .fnPtr r1 ps1, .fnPtr r2 ps2 => fnPtrSigsMatch sym r1 ps1 r2 ps2
     | _, _ => a == b
 
-private def checkCopyableStdValueTy (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
+partial def checkCopyableStdValueTy (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
     Except String Unit := do
   match qt.stripRef.ty with
   | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
     if let some ci := sym.classes.get? nm then
-      let needsDtor := ci.hasUserDtor || ci.hasSubobjDtor || ci.hasVirtualDtor
-      let hasDelCopy := ci.ctors.any fun c =>
-        c.isDeleted && c.params.length == 1 && !c.params.head!.ty.isRValRef
-      if ci.isMoveOnly || needsDtor || hasDelCopy || ci.hasDeletedCopyAssign then
-        throw (s!"{ctxDesc}: move-only/RAII or non-copyable class '{nm}' cannot be copied " ++
-          "by value")
+      if ci.isNonTriviallyCopyable then
+        throw (s!"{ctxDesc}: move-only/RAII or non-copyable / non-trivially-copyable class " ++
+          s!"'{nm}' cannot be copied by value")
+  | .array elem _ | .optional elem => checkCopyableStdValueTy sym ctxDesc elem
+  | .expected ok err =>
+    checkCopyableStdValueTy sym ctxDesc ok
+    checkCopyableStdValueTy sym ctxDesc err
+  | .tuple ts =>
+    for t in ts do checkCopyableStdValueTy sym ctxDesc t
   | _ => pure ()
 
 private def checkSroaScalarLeaf (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
@@ -774,6 +777,7 @@ private def ensureClampHelper (valTy : QualType) (ltVLo ltHiV : CppExpr) :
 
 private def ensureFindHelper (baseElemTy targetParamTy : QualType) (eqBody : CppExpr) :
     LowerStdM String := do
+  MonadExcept.ofExcept (checkCopyableStdValueTy (← get).sym "std::find" targetParamTy)
   let fnName := s!"cpp0_std_find_{mangleStdType baseElemTy}_{mangleStdType targetParamTy}"
   let constPtrTy := QualType.plain (.ptr { baseElemTy with isConst := true })
   let u64Ty := QualType.plain CppType.u64
