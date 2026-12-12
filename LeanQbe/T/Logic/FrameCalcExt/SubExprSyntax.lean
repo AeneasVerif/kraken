@@ -15,6 +15,15 @@ public meta import LeanQbe.T.Logic.FrameCalcExt.SubExprTactics
 
 Command/tactic syntax declarations and thin `@[command_elab]`/`@[tactic]`/`@[grind_tactic]`
 entrypoints delegating to `LeanQbe.T.Logic.FrameCalcExt.SubExprTactics`.
+
+Supported `c0SubexprStep` anchors include both positional steps (`group`, `entry`, `body k`,
+`jnzT`, `jnzF`, `letSkip`, `loadSkip`, `storeSkip`, `callSkip`, `to_group`, `to_jnz`, `to_call`,
+`to_roaddr`, `to_stackalloc`, `to_load`, `to_store`) and semantic V2 anchors:
+- `to_bind "name" [n]` — walk continuations through the `n`-th binder named `"name"`
+- `to_block "name"` / `body "name"` — enter a `Blocks.cons` block by label/parameter binder name
+- `to_loop [n]` — walk directly to the `n`-th loop `Expr.group` / `loop1` head
+- `after_call "sym" [n]` — step directly past the `n`-th call to `"sym"` into its continuation
+- `to_jnz_on "var" [n]` — locate the `n`-th `Expr.jnz` branching on binder `"var"`
 -/
 
 set_option autoImplicit false

@@ -646,8 +646,11 @@ private def unfocusExplicitState (atoms : Array Lean.Expr) (restIdx : Nat)
     instantiateMVars mAgr
   return (sExpr, idxs, fullEqs, hAgr)
 private def runUnfocusSliceCore (mvarId : MVarId) (sNewStx? : Option Term)
-    (hIdent? : Option Ident) : TermElabM MVarId := mvarId.withContext do
-  let d ← findWsHyp mvarId true hIdent?
+    (hIdent? : Option Ident) (declOv? : Option LocalDecl := none) :
+    TermElabM MVarId := mvarId.withContext do
+  let d ← match declOv? with
+    | some d => pure d
+    | none => findWsHyp mvarId true hIdent?
   let some (pred, mem) ← FC.spatialView? (← instantiateMVars d.type)
     | throwError "unfocus_slice: `{d.userName}` is not a spatial hyp"
   let sc ← FC.mkSepCtx (← inferType mem); let (atoms, hCanon) ← sc.toCanon pred
@@ -1619,5 +1622,235 @@ public def closeStateLensPureGoalImpl (prop : Lean.Expr) :
   if prop.hasExprMVar then return none
   unless ← FC.withCtx (isEligibleStateLensGoal prop) do return none
   FC.withCtx (closeStateLensPureGoalMeta prop)
+
+/-! ### 4.7 Pre-Call Auto-Focus & Post-Call Auto-Unfocus Hooks for `fcall` / `fcall!` -/
+
+private def peelSpecOuter (ty0 : Lean.Expr) : MetaM Lean.Expr := do
+  let mut cur := (← instantiateMVars ty0).cleanupAnnotations.headBeta
+  for _ in [:8] do
+    let fn := cur.getAppFn
+    if cur.isForall || fn.isConstOf ``Exists || fn.isConstOf ``And ||
+        fn.isConstOf ``ite || fn.isConstOf ``dite || fn.isConstOf ``LeanQbe.T.wp ||
+        fn.isConstOf ``LeanQbe.T.wpRo || fn.isConstOf ``LeanQbe.T.wpRoInd then
+      return cur
+    if (← FC.spatialView? cur).isSome then
+      return cur
+    let next := (← withDefault (whnf cur)).cleanupAnnotations.headBeta
+    if next == cur then break
+    cur := next
+  return cur
+
+private partial def collectSpecSpatialAtoms (ty0 : Lean.Expr) (dummyIds : Array FVarId)
+    (acc : Array (Lean.Expr × Array Lean.Expr)) :
+    MetaM (Array (Lean.Expr × Array Lean.Expr)) := do
+  let tyW ← peelSpecOuter ty0
+  match_expr tyW with
+  | Exists α p =>
+    let n := match p with | .lam nm .. => nm | _ => `w
+    withLocalDeclD n α fun x =>
+      collectSpecSpatialAtoms (mkApp p x).headBeta (dummyIds.push x.fvarId!) acc
+  | And a b =>
+    let acc1 ← collectSpecSpatialAtoms a dummyIds acc
+    collectSpecSpatialAtoms b dummyIds acc1
+  | _ =>
+    if tyW.isForall then return acc
+    let fn := tyW.getAppFn
+    if fn.isConstOf ``LeanQbe.T.wp || fn.isConstOf ``LeanQbe.T.wpRo ||
+        fn.isConstOf ``LeanQbe.T.wpRoInd then
+      return acc
+    if let some (pred, mem) ← FC.spatialView? tyW then
+      if !dummyIds.any (mem.containsFVar ·) then
+        return acc.push (mem, splitSepTreeAtoms pred)
+    return acc
+
+private def sliceAtomMatchesTarget (dummyIds : Array FVarId) (cleanA tgt0 : Lean.Expr) :
+    MetaM Bool := do
+  let tgt := (← instantiateMVars tgt0).cleanupAnnotations.headBeta
+  if tgt.getAppFn.isMVar || tgt.getAppFn.isFVar then return false
+  if let (some sAddr, some tAddr) := (extractTargetAddr? cleanA, extractTargetAddr? tgt) then
+    if dummyIds.any (tAddr.containsFVar ·) then return false
+    let sameTy ← withNewMCtxDepth (isDefEq (← inferType sAddr) (← inferType tAddr))
+    unless sameTy do return false
+    if sAddr == tAddr || (← withNewMCtxDepth (isDefEq sAddr tAddr)) then
+      return true
+    return false
+  let some cHead := cleanA.getAppFn.constName? | return false
+  if isPrimitiveHeadName cHead || isWsProtectedName cHead then return false
+  unless tgt.getAppFn.constName? == some cHead &&
+      cleanA.getAppNumArgs == tgt.getAppNumArgs &&
+      cleanA.getAppNumArgs ≥ 2 do
+    return false
+  let ca := cleanA.getAppArgs
+  let ta := tgt.getAppArgs
+  for k in [:ca.size - 1] do
+    if dummyIds.any (ta[k]!.containsFVar ·) then return false
+    unless ← withNewMCtxDepth (isDefEq ca[k]! ta[k]!) do return false
+  return true
+
+private partial def matchTagsForCallee (tySpec : Lean.Expr) (ι σ L s : Lean.Expr)
+    (allTags siblingAtoms : Array Lean.Expr) : MetaM (Array Lean.Expr) := do
+  let rec walk (ty : Lean.Expr) (dummies : Array FVarId) (picked : Array Lean.Expr) :
+      MetaM (Array Lean.Expr) := do
+    let tyW ← peelSpecOuter ty
+    match_expr tyW with
+    | Exists α p =>
+      let n := match p with | .lam nm .. => nm | _ => `w
+      withLocalDeclD n α fun x => walk (mkApp p x).headBeta (dummies.push x.fvarId!) picked
+    | And a b =>
+      let p1 ← walk a dummies picked
+      walk b dummies p1
+    | _ =>
+      if tyW.isForall then return picked
+      let fn := tyW.getAppFn
+      if fn.isConstOf ``LeanQbe.T.wp || fn.isConstOf ``LeanQbe.T.wpRo ||
+          fn.isConstOf ``LeanQbe.T.wpRoInd then
+        return picked
+      let some (pred, _) ← FC.spatialView? tyW | return picked
+      let tgtAtoms := splitSepTreeAtoms pred
+      -- If the callee itself demands `Ws.At L ...`, never pre-focus `Ws.At L`!
+      for t in tgtAtoms do
+        if let some wsT ← matchWsExpr? ``Ws.At 4 t then
+          if ← withNewMCtxDepth (isDefEq L (wsT.getArg! 2)) then
+            return #[]
+      let mut out := picked
+      for tgt in tgtAtoms do
+        if tgt.getAppFn.isMVar then continue
+        let matchedSib ← siblingAtoms.anyM (sliceAtomMatchesTarget dummies · tgt)
+        if matchedSib then continue
+        for tag in allTags do
+          if out.any (· == tag) then continue
+          let stA ← optApp ``StateLens.atom #[ι, σ, L, tag, s]
+          let (cleanA, _) ← normFocusedAtomExpr stA
+          if ← sliceAtomMatchesTarget dummies cleanA tgt then
+            out := out.push tag
+            break
+      return out
+  let raw ← walk tySpec #[] #[]
+  if raw.isEmpty then return #[]
+  return allTags.filter fun t => raw.any (· == t)
+
+private def replaceHypHideOld (mvarId : MVarId) (oldFid : FVarId) (nm : Name)
+    (newTy newPf : Lean.Expr) : MetaM (MVarId × FVarId) := mvarId.withContext do
+  let mAssert ← mvarId.assert nm newTy newPf
+  let (newFv, mIntro) ← mAssert.intro1P
+  let dIntro ← mIntro.getDecl
+  let lctx' := dIntro.lctx.setKind oldFid .implDetail
+  let mClean ← mkFreshExprMVarAt lctx' dIntro.localInstances dIntro.type
+    .syntheticOpaque dIntro.userName
+  mIntro.assign mClean
+  return (mClean.mvarId!, newFv)
+
+/-- Pre-call hook: automatically focuses `Ws.At` slices demanded by a callee's precondition. -/
+public def autoFocusPreCallImpl (gSpec : MVarId) :
+    MetaM (MVarId × Array FC.PreFocusToken) := withConfig (fun _ => {}) <| gSpec.withContext do
+  let saved ← saveState
+  try
+    let specTy ← instantiateMVars (← gSpec.getType)
+    let prelim ← collectSpecSpatialAtoms specTy #[] #[]
+    if prelim.isEmpty then return (gSpec, #[])
+    let specMems := prelim.map (·.1)
+    let decls ← lctxDecls
+    let mut curG := gSpec
+    let mut tokens : Array FC.PreFocusToken := #[]
+    for d in decls do
+      let dTy ← curG.withContext do instantiateMVars d.type
+      let some (dPred, dMem) ← curG.withContext (FC.spatialView? dTy) | continue
+      let sameMem ← curG.withContext <|
+        specMems.anyM fun sm => pure (sm == dMem) <||> withNewMCtxDepth (isDefEq sm dMem)
+      unless sameMem do continue
+      let dAtoms := splitSepTreeAtoms dPred
+      let mut wsAt? : Option Lean.Expr := none
+      let mut siblings : Array Lean.Expr := #[]
+      for a in dAtoms do
+        if wsAt?.isNone then
+          if let some ws ← curG.withContext (matchWsExpr? ``Ws.At 4 a) then
+            wsAt? := some ws
+            continue
+        siblings := siblings.push a
+      let some wsAt := wsAt? | continue
+      let res? ← curG.withContext do
+        let (ι, σ, dec, L, s) ← wsAtArgs wsAt
+        let sl? := if L.isAppOfArity ``SetLens.toStateLens 3 then some (L.getArg! 2) else none
+        let tagsList ← match sl? with
+          | some sl => optApp ``SetLens.tags #[ι, σ, sl]
+          | none => optApp ``StateLens.tags #[ι, σ, L]
+        let some allTags ← evalListExpr? tagsList 64 | return none
+        let tags ← matchTagsForCallee specTy ι σ L s allTags siblings
+        if tags.isEmpty then return none
+        let (memPfs, nePfs) ← tagMemNeProofs tagsList tags
+        let eqFocus ← mkFocusEqAny ι σ dec L s sl? tagsList tags memPfs nePfs
+        let (newRhs, curPf) ← normFocusPrefix eqFocus tags.size
+        let isThisWs := fun e => do
+          let some w ← matchWsExpr? ``Ws.At 4 e | return false
+          withNewMCtxDepth (isDefEq L (w.getArg! 2))
+        let buildRepl := fun atomExpr => do
+          let (_, wsEq?) ← alignWsExpr ``Ws.At 4 atomExpr
+          return (newRhs, ← FC.pGet (← FC.pTrans wsEq? (some curPf)) atomExpr)
+        let some (pred', eqPred) ← replaceInSepTree dPred isThisWs buildRepl | return none
+        let some curDecl := (← getLCtx).find? d.fvarId | return none
+        let pf ← mkEqMP (← mkCongrFun eqPred dMem) curDecl.toExpr
+        return some (L, tags, mkApp pred' dMem, pf)
+      if let some (L, tags, newTy, newPf) := res? then
+        let (nextG, newFv) ← replaceHypHideOld curG d.fvarId d.userName newTy newPf
+        curG := nextG
+        tokens := tokens.push {
+          oldFVarId := d.fvarId, newFVarId := newFv,
+          hypName := d.userName, wsLens := L, tags
+        }
+    return (curG, tokens)
+  catch _ =>
+    restoreState saved
+    return (gSpec, #[])
+
+/-- Post-call hook: automatically folds focused `Ws.Rest` slices back into `Ws.At` on return. -/
+public def autoUnfocusPostCallImpl (mvarId : MVarId) (parent : LocalContext)
+    (tokens : Array FC.PreFocusToken) : MetaM MVarId := do
+  if tokens.isEmpty then return mvarId
+  let mut cur := mvarId
+  -- 1) First unfocus any post-call `Ws.Rest` spatial hypothesis on the active goal memory
+  let tgt ← cur.withContext (instantiateMVars (← cur.getType))
+  for d in (← cur.withContext lctxDecls) do
+    if parent.contains d.fvarId then continue
+    let activeRest ← cur.withContext do
+      let some (pred, mem) ← FC.spatialView? (← instantiateMVars d.type) | return false
+      let m0 := mem.consumeMData
+      if m0.isFVar && !tgt.containsFVar m0.fvarId! then return false
+      treeContainsWs true pred
+    unless activeRest do continue
+    let saved ← saveState
+    try
+      let gs ← Term.TermElabM.run' <| Tactic.run cur do
+        replaceMainGoal [← runUnfocusSliceCore (← getMainGoal) none none (some d)]
+      if let [nextMVar] := gs then
+        cur := nextMVar
+    catch _ =>
+      restoreState saved
+  -- 2) Hide any leftover pre-call `Ws.Rest` hypotheses on stale memories (without `clear`, so
+  --    subsequent `FVarId`s and parent `extends_` are never disturbed)
+  let tgt2 ← cur.withContext (instantiateMVars (← cur.getType))
+  let mut staleIds : Array FVarId := #[]
+  for d in (← cur.withContext lctxDecls) do
+    if parent.contains d.fvarId then continue
+    let isStaleRest ← cur.withContext do
+      let some (pred, mem) ← FC.spatialView? (← instantiateMVars d.type) | return false
+      let m0 := mem.consumeMData
+      if !(m0.isFVar && !tgt2.containsFVar m0.fvarId!) then return false
+      treeContainsWs true pred
+    if isStaleRest then
+      staleIds := staleIds.push d.fvarId
+  if !staleIds.isEmpty then
+    cur ← cur.withContext do
+      let dCur ← cur.getDecl
+      let lctx' := staleIds.foldl (fun lc fid =>
+        if lc.contains fid then lc.setKind fid .implDetail else lc) dCur.lctx
+      let mClean ← mkFreshExprMVarAt lctx' dCur.localInstances dCur.type
+        .syntheticOpaque dCur.userName
+      cur.assign mClean
+      return mClean.mvarId!
+  return cur
+
+initialize FC.registerPreHeapFocus autoFocusPreCallImpl
+initialize FC.registerPostHeapUnfocus autoUnfocusPostCallImpl
+
 end
 end LeanQbe.T.FC.Ext

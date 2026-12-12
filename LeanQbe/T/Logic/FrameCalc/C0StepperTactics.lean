@@ -54,6 +54,21 @@ private def toBytesBv? (bs : Expr) (n : Nat) (w : Expr) : MetaM (Option Expr) :=
   unless ← withNewMCtxDepth (withReducible (isDefEq (xInt.getArg! 0) w)) do return none
   return some (xInt.getArg! 1)
 
+/-- When `framecalc.compactSteps = true`, hoist compound frame predicates `f.R` into a hidden
+`.implDetail` `let`-binding so load/store proof skeletons share `f.R` instead of duplicating it. -/
+private def compactFramedForProof (memE addr : Expr) (f : FC.Store.Framed) :
+    FC.GrindContextM FC.Store.Framed := do
+  unless FC.framecalc.compactSteps.get (← getOptions) do return f
+  unless f.R.consumeMData.getAppFn.isConstOf ``Std.ExtHashMap.sep do return f
+  let predTy ← FC.withCtx do mkArrow (← inferType memE) (mkSort .zero)
+  let rLet ← FC.addLet (← MonadQuotation.addMacroScope `R_fc) predTy f.R (implDetail := true)
+  let hmem' ← FC.withCtx do
+    let at_ ← mkAppM ``List.At #[f.bs, addr]
+    let eqAtom := mkApp2 (mkConst ``Eq [1]) (← inferType memE) at_
+    let sepE ← mkAppM ``Std.ExtHashMap.sep #[eqAtom, rLet]
+    mkExpectedTypeHint f.hmem (mkApp sepE memE)
+  return { f with R := rLet, hmem := hmem' }
+
 /-- One load step in the session (for `wp`, `wpRo`, and `wpRoInd`); returns the root's proof
 skeleton. When `roLoad? = some (ro, psi?, memE, fromRo, roDisj?)`, steps `wpRo`/`wpRoInd`. -/
 private def stepLoad (args : Array Expr) (t a k : Expr) (using? : Option Expr)
@@ -85,6 +100,7 @@ private def stepLoad (args : Array Expr) (t a k : Expr) (using? : Option Expr)
       (``loadVal_toBytes_bv_of_sep_eq, ``loadVal_toBytes_bv_of_sep, ``loadVal_bits_of_sep)
   let f ← FC.Store.frameAccess memE addr (mkNatLit n) using?
   FC.Store.keepOpening f
+  let f ← compactFramedForProof memE addr f
   let bytesT := mkApp (mkConst ``LeanQbe.T.Ty.bytes) canonT
   let hw ← FC.withCtx do
     let u64Bound ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 64]
@@ -205,8 +221,9 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
       let some unf ← unfoldDefinition? newMem | throwError "fstep: cannot unfold storeMem"
       pure (newMem, unf.appArg!)
   let framed ← FC.Store.frameAccessAll m addr (mkNatLit n) using?
-  let some f0 := framed[0]? |
+  let some f0Raw := framed[0]? |
     throwError "fstep: no hypothesis about the heap frames the store at {addr}"
+  let f0 ← compactFramedForProof m addr f0Raw
   let hok ← FC.withCtx do
     let u64Bound ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 64]
     let hw ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit n, u64Bound])
@@ -475,7 +492,7 @@ private def needsBvIdxNorm (ty : Expr) : Bool :=
        (hasConstAny ty #[``GetElem.getElem] && (hasBitVecOfNatToNat ty || hasTwoPowMod ty)) ||
        hasNestedOrOfNatMod ty)
 
-private def normIdxEvalGround : Sym.Simp.Simproc := fun e => do
+public def normIdxEvalGround : Sym.Simp.Simproc := fun e => do
   let e0 := e.consumeMData
   if e0.hasFVar || e0.hasMVar || e0.hasLooseBVars then return .rfl
   if e0.isAppOfArity ``Eq 3 || e0.isAppOfArity ``Ne 3 || e0.isAppOfArity ``Iff 2 ||
@@ -988,24 +1005,40 @@ private def resolveJoinSubgoals (m : MVarId) (preMVars : Std.HashSet MVarId)
                 break
             if matched then continue
             let gUnf? ← unfoldPredHeadOnce? gPred
-            for (_d, dPred, dMem) in spatialHyps do
+            let gAtoms := splitJoinSepAtoms (gUnf?.getD gPred)
+            for (d, dPred, dMem) in spatialHyps do
               if !(gMem == dMem || (← withNewMCtxDepth (isDefEq gMem dMem))) then continue
               let dUnf? ← unfoldPredHeadOnce? dPred
               let dAtoms := splitJoinSepAtoms (dUnf?.getD dPred)
               let mut hit := false
-              for a in dAtoms do
-                if ← tryDefEqDefault gPred a then
-                  hit := true; break
-                if let some gUnf := gUnf? then
-                  let gAtoms := splitJoinSepAtoms gUnf
-                  if gAtoms.size == 1 then
-                    if ← tryDefEqDefault gAtoms[0]! a then
-                      hit := true; break
+              for ga0 in gAtoms do
+                let ga ← instantiateMVars ga0
+                if !ga.hasExprMVar then continue
+                let mut candA? : Option Expr := none
+                let mut ambig := false
+                for a in dAtoms do
+                  let sProbe ← saveState
+                  let ok ← withDefault (isDefEq ga a)
+                  restoreState sProbe
+                  if ok then
+                    if candA?.isSome then ambig := true; break
+                    candA? := some a
+                if !ambig then
+                  if let some winA := candA? then
+                    if ← tryDefEqDefault ga winA then
+                      hit := true
               if !hit then
                 if let (some gUnf, some dUnf) := (gUnf?, dUnf?) then
                   if ← tryDefEqDefault gUnf dUnf then
                     hit := true
               if hit then
+                let gPredNow ← instantiateMVars gPred
+                if !gPredNow.hasExprMVar then
+                  let sc ← FC.mkSepCtx (← inferType dMem)
+                  if let some eq? ← sc.provePermEq? dPred gPredNow then
+                    let pf ← mkExpectedTypeHint (← FC.castHeap d.toExpr eq? dMem)
+                      (← instantiateMVars gTy)
+                    g.assign pf
                 changed := true
                 break
             if changed then continue
@@ -1179,9 +1212,16 @@ private def runMemStep (g : Meta.Grind.Goal) (k : FC.GrindContextM Expr) :
     restoreState b
     return .stuck e.toMessageData
 
+/-- Hook for in-`Grind` `Expr.jnz` stepping + `FastPropBv`/bounded-Grind dead-branch pruning
+(registered by `C0StepperCore`). -/
+public initialize jnzStepHookRef :
+    IO.Ref (Meta.Grind.Goal → Array Expr → Expr → GrindTacticM (Option (List Meta.Grind.Goal))) ←
+  IO.mkRef fun _ _ _ => pure none
+
 /-- One hybrid step on a Grind goal (`sym =>` mode). Memory steps run a framecalc session on the
-goal's E-graph, returning `.stuck` when framing fails; anything else is one `c0_hstep`, whose new
-declarations (`J`, `hJ`, branch facts, lets) are added to the goal's E-graph. Nothing is ever
+goal's E-graph, returning `.stuck` when framing fails; `Expr.jnz` steps directly inside the Grind
+session with `FastPropBv`/bounded-Grind dead-branch pruning; anything else is one `c0_hstep`, whose
+new declarations (`J`, `hJ`, lets) are added to the goal's E-graph. Nothing is ever
 re-internalised, and the ambient `Sym` state (hash-consing table, caches) spans the whole run.
 When `unrollGroup := false`, stepping stops before `Expr.group` (matching `c0_hsteps_nogrp`). -/
 private def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none)
@@ -1195,6 +1235,9 @@ private def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none)
       return ← runMemStep g (stepStore args ea[3]! ea[4]! ea[5]! ea[6]! using?)
     if !unrollGroup && e.isAppOf ``LeanQbe.T.Expr.group then
       return .notSteppable
+    if using?.isNone && e.isAppOfArity ``LeanQbe.T.Expr.jnz 6 then
+      if let some gs ← (← jnzStepHookRef.get) g args e then
+        return .stepped gs
   -- SLRO `Func.wpRo` / `Func.wpRoInd` unfolding
   let ty0 ← g.mvarId.withContext do
     return (← instantiateMVars (← g.mvarId.getType)).cleanupAnnotations
@@ -2195,6 +2238,20 @@ private def finishFcallGoal (g : Meta.Grind.Goal) (parent : LocalContext)
     (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext)) (v2 : Bool) :
     GrindTacticM (List Meta.Grind.Goal) := do
   let gSpec ← Elab.Tactic.Grind.liftGrindM (normCallSpecGoal gSpec v2)
+  let (gSpec, focusTokens) ← (← FC.preHeapFocusHookRef.get) gSpec
+  let using? := match using? with
+    | some (.fvar uid) =>
+      match focusTokens.find? (·.oldFVarId == uid) with
+      | some tok => some (.fvar tok.newFVarId)
+      | none => using?
+    | _ => using?
+  let pendingDecls? ← match pendingDecls? with
+    | some (_, _, known) =>
+      if focusTokens.isEmpty then pure pendingDecls?
+      else
+        let d ← gSpec.getDecl
+        pure (some (d.lctx, d.localInstances, known))
+    | none => pure none
   let contCountRef ← IO.mkRef (0 : Nat)
   let savedStepsRef ← IO.mkRef (#[] : Array (Array FC.Step))
   let carvesRef ← IO.mkRef (#[] : Array (Expr × Expr × Expr))
@@ -2240,7 +2297,11 @@ private def finishFcallGoal (g : Meta.Grind.Goal) (parent : LocalContext)
     let cg ← tryResolveIteGoal cg
     let (_, m1) ← cg.mvarId.intros
     let cg1 ← childGoal g parent m1
-    repackPostHeap cg1 parent savedSteps v2 carves
+    let cg2 ← repackPostHeap cg1 parent savedSteps v2 carves
+    if focusTokens.isEmpty then
+      return cg2
+    let mUnf ← (← FC.postHeapUnfocusHookRef.get) cg2.mvarId parent focusTokens
+    return { cg2 with mvarId := mUnf }
   let extraGrindGoals ← extraGoals.mapM (childGoal g parent)
   return finalConts ++ pureGoals ++ extraGrindGoals
 

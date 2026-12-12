@@ -19,6 +19,21 @@ loads/stores, `c0_hstep`, joins, and `fcall`/`fcall_tbl` to `C0StepperTactics`.
 
 set_option autoImplicit false
 
+public meta section
+
+namespace FC.C0Stepper
+
+open Lean
+
+register_option framecalc.jnzGrindPrune : Bool := {
+  defValue := false
+  descr := "framecalc: use in-session zero-split Grind E-graph refutation to prune dead .jnz arms"
+}
+
+end FC.C0Stepper
+
+end
+
 meta section
 
 namespace FC.C0Stepper
@@ -61,12 +76,20 @@ private def stepLoadVecF64 (wpArgs : Array Expr) (t : Expr) (d : Nat) (a k : Exp
   let (hyp, steps) ← FC.frameTaskGoalWithHyp g.mvarId! using?
   let (ys, R) ← FC.withCtx do return (← instantiateMVars ys, ← instantiateMVars R)
   FC.Store.keepOpening { bs := ys, R, hmem := g, hlen, steps, hyp := some hyp }
+  let gUse ← if (FC.framecalc.compactSteps.get (← getOptions)) &&
+      R.consumeMData.getAppFn.isConstOf ``Std.ExtHashMap.sep then do
+    let predTy ← FC.withCtx do mkArrow (← inferType m) (mkSort .zero)
+    let rLet ← FC.addLet (← MonadQuotation.addMacroScope `R_fc) predTy R (implDetail := true)
+    FC.withCtx do
+      let sepE ← mkAppM ``Std.ExtHashMap.sep #[mkApp2 (mkConst ``LeanQbe.T.array64) addr ys, rLet]
+      mkExpectedTypeHint g (mkApp sepE m)
+  else pure g
   let (hl, v) ← FC.withCtx do
     let dLit := mkNatLit d
     let hw ← FC.Head.vecF64BoundProof d
     let hlen' ← mkExpectedTypeHint hlen
       (← mkEq (← mkAppM ``List.length #[ys]) (← mkAppM ``HPow.hPow #[mkNatLit 2, dLit]))
-    let hl ← mkAppM ``FC.Head.loadVal_vecF64_of_array64 #[g, hlen', hw]
+    let hl ← mkAppM ``FC.Head.loadVal_vecF64_of_array64 #[gUse, hlen', hw]
     pure (hl, FC.Head.evalVecF64OfList d ys)
   let cont ← FC.newCont (← FC.withCtx do
     return mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k v).headBeta m)
@@ -262,6 +285,185 @@ public def runFstepsVecImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM U
         done := done ++ [g]
     | .stuck _ => done := done ++ [g]
   Elab.Tactic.Grind.setGoals (done ++ todo)
+
+/-! ## In-`Grind` `Expr.jnz` Stepping + `FastPropBv` / Zero-Split `Grind` Dead-Branch Pruning -/
+
+private initialize jnzCondThmsRef : IO.Ref (Option Sym.Simp.Theorems) ← IO.mkRef none
+
+private def jnzCondThmNames : Array Name := #[
+  ``LeanQbe.T.bv_c0_ult_true, ``LeanQbe.T.bv_c0_ult_false,
+  ``LeanQbe.T.bv_c0_ule_true, ``LeanQbe.T.bv_c0_ule_false,
+  ``LeanQbe.T.bv_c0_beq_true, ``LeanQbe.T.bv_c0_beq_false,
+  ``LeanQbe.T.bv_c0_bne_true, ``LeanQbe.T.bv_c0_bne_false,
+  ``LeanQbe.T.bv_c0_lt, ``LeanQbe.T.bv_c0_le,
+  ``LeanQbe.T.bv_c0_zext8_64, ``LeanQbe.T.bv_c0_zext16_64,
+  ``LeanQbe.T.bv_c0_zext32_64, ``LeanQbe.T.bv_c0_zext8_32,
+  ``LeanQbe.T.bv_c0_zext16_32,
+  ``BitVec.toNat_add, ``BitVec.toNat_sub, ``BitVec.toNat_mul, ``BitVec.toNat_ofNat,
+  ``BitVec.toNat_setWidth, ``BitVec.toNat_ofBool, ``BitVec.toNat_ofFin,
+  ``Nat.add_mod_mod, ``Nat.mod_add_mod,
+  ``BitVec.signExtend_eq_setWidth_of_msb_false,
+  ``decide_eq_true_eq, ``decide_eq_false_iff_not,
+  ``Bool.not_eq_true, ``Bool.not_eq_false,
+  ``ne_eq, ``eq_self
+]
+
+private def getJnzCondThms : MetaM Sym.Simp.Theorems := do
+  if let some thms ← jnzCondThmsRef.get then return thms
+  let mut thms : Sym.Simp.Theorems := {}
+  for d in jnzCondThmNames do
+    try thms := thms.insert (← Sym.Simp.mkTheoremFromDecl d) catch _ => pure ()
+  jnzCondThmsRef.set (some thms)
+  return thms
+
+private def normJnzCondSym (ty : Expr) : Sym.SymM (Expr × Option Expr) := do
+  let thms ← getJnzCondThms
+  let methods : Sym.Simp.Methods := {
+    pre := Sym.Simp.simpControl
+    post := thms.rewrite
+  }
+  let e0 ← instantiateMVars ty
+  let ePre ← Sym.preprocessExpr e0
+  match ← Sym.simp ePre methods (config := { maxSteps := 32 }) with
+  | .rfl _ _ => return (e0, none)
+  | .step e' h _ _ =>
+    let e' ← instantiateMVars e'
+    let h ← instantiateMVars h
+    if e'.hasExprMVar || h.hasExprMVar then return (e0, none)
+    return (e', some h)
+
+private def normWpExprHeadMeta (m : MVarId) : MetaM MVarId := m.withContext do
+  let ty0 ← instantiateMVars (← m.getType)
+  let ty := ty0.consumeMData.headBeta.consumeMData
+  if let some v := FC.Head.wpView? ty then
+    let e' ← FC.Head.whnfHeadExpr v.e
+    if e' != v.e || ty != ty0 then
+      let ty' := mkAppN ty.getAppFn (ty.getAppArgs.set! v.exprIdx e')
+      return ← m.change ty' (checkDefEq := false)
+  else if ty != ty0 then
+    return ← m.change ty (checkDefEq := false)
+  return m
+
+private def jnzPruneGrindConfig (base : Lean.Grind.Config) : Lean.Grind.Config :=
+  { FC.addrGrindConfig base with
+    splits := 0, ematch := 0, instances := 0,
+    splitIte := false, splitMatch := false, splitImp := false }
+
+private def tryRefuteJnzArmInGrind (cg : Meta.Grind.Goal) :
+    GrindTacticM Bool := do
+  let saved ← saveState
+  try
+    let decl ← cg.mvarId.getDecl
+    let mFalse ← mkFreshExprMVarAt decl.lctx decl.localInstances (mkConst ``False) .syntheticOpaque
+    let gFalse : Meta.Grind.Goal := { cg with mvarId := mFalse.mvarId! }
+    let solved ← withReader (fun c => { c with ctx.config := jnzPruneGrindConfig c.ctx.config }) <|
+      Elab.Tactic.Grind.liftGrindM do return (← Meta.Grind.solve gFalse).isNone
+    unless solved do
+      restoreState saved
+      return false
+    let falsePf ← instantiateMVars mFalse
+    if falsePf.hasSyntheticSorry || falsePf.hasExprMVar then
+      restoreState saved
+      return false
+    let tgt ← cg.mvarId.withContext (instantiateMVars (← cg.mvarId.getType))
+    cg.mvarId.assign (mkApp2 (mkConst ``False.elim [Level.zero]) tgt falsePf)
+    return true
+  catch _ =>
+    restoreState saved
+    return false
+
+private def tryRefuteJnzArmHeadBound (arm1 : MVarId) : MetaM Bool := do
+  let saved ← saveState
+  try
+    let decl ← arm1.getDecl
+    let mFalse ← mkFreshExprMVarAt decl.lctx decl.localInstances (mkConst ``False) .syntheticOpaque
+    let gs ← Term.TermElabM.run' <| Tactic.run mFalse.mvarId! FC.Head.runHeadBound
+    unless gs.isEmpty do
+      restoreState saved
+      return false
+    let falsePf ← instantiateMVars mFalse
+    if falsePf.hasSyntheticSorry || falsePf.hasExprMVar then
+      restoreState saved
+      return false
+    let tgt ← arm1.withContext (instantiateMVars (← arm1.getType))
+    arm1.assign (mkApp2 (mkConst ``False.elim [Level.zero]) tgt falsePf)
+    return true
+  catch _ =>
+    restoreState saved
+    return false
+
+private def stepJnzGoalCore? (g : Meta.Grind.Goal) (wpArgs : Array Expr) (e : Expr) :
+    GrindTacticM (Option (List Meta.Grind.Goal)) := do
+  let b : Elab.Tactic.Grind.SavedState ← saveState
+  try
+    let (Γ, rs, Q, X, m) := (wpArgs[0]!, wpArgs[1]!, wpArgs[2]!, wpArgs[3]!, wpArgs[5]!)
+    let c := e.getArg! 3; let e1 := e.getArg! 4; let e2 := e.getArg! 5
+    let vc := FC.Head.reduceArgVal (mkConst ``LeanQbe.T.Ty.bool) c
+    let parent := (← g.mvarId.getDecl).lctx
+    let (h1, h2) ← g.mvarId.withContext <|
+      FC.Head.assignHead2 g.mvarId ``FC.Head.head_wp_jnz
+        #[Γ, rs, Q, X, m, c, vc, e1, e2, FC.Head.mkRefl0 (mkConst ``Bool) vc]
+    let closeBoolNoConfusion (arm : MVarId) : MetaM Unit := do
+      let (hcId, arm1) ← arm.intro `hc
+      arm1.withContext do
+        let tgt ← instantiateMVars (← arm1.getType)
+        arm1.assign (← mkAppOptM ``Bool.noConfusion #[some tgt, none, none, some (.fvar hcId)])
+    let processArm (arm : MVarId) (wantVal : Bool) :
+        GrindTacticM (Option Meta.Grind.Goal) := do
+      if (wantVal && vc.isConstOf ``Bool.false) || (!wantVal && vc.isConstOf ``Bool.true) then
+        closeBoolNoConfusion arm
+        return none
+      let (hcId0, arm0) ← arm.intro `hc
+      let stepArm? ← Elab.Tactic.Grind.liftGrindM <| arm0.withContext do
+        let hcTy0 ← instantiateMVars (← hcId0.getType)
+        let (hcTy1, hEq?) ← normJnzCondSym hcTy0
+        let pfHc1 : Expr := match hEq? with
+          | some hEq => mkApp4 (mkConst ``Eq.mp [Level.zero]) hcTy0 hcTy1 hEq (.fvar hcId0)
+          | none => .fvar hcId0
+        if hcTy1.isConstOf ``False then
+          let tgt ← instantiateMVars (← arm0.getType)
+          arm0.assign (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pfHc1)
+          return none
+        if let some inner := hcTy1.not? then
+          if let some (_, la, ra) := inner.eq? then
+            if la == ra then
+              let pfFalse := mkApp pfHc1 (← mkEqRefl la)
+              let tgt ← instantiateMVars (← arm0.getType)
+              arm0.assign (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pfFalse)
+              return none
+        return some (hcTy1, hEq?, pfHc1)
+      let some (hcTy, hEq?, pfHc1) := stepArm? | return none
+      let fp? ← arm0.withContext (FC.FastProp.fastProp? g hcTy)
+      if let some (false, npf) := fp? then
+        arm0.withContext do
+          let tgt ← instantiateMVars (← arm0.getType)
+          arm0.assign (mkApp2 (mkConst ``False.elim [Level.zero]) tgt (mkApp npf pfHc1))
+        return none
+      let arm1 ← Elab.Tactic.Grind.liftGrindM <| match hEq? with
+        | some _ => do
+          let mAss ← arm0.assert `hc hcTy pfHc1
+          let mClr ← mAss.tryClear hcId0
+          return (← mClr.intro1P).2
+        | none => pure arm0
+      let useGrindPrune := framecalc.jnzGrindPrune.get (← getOptions)
+      if fp?.isNone && !useGrindPrune then
+        if ← Elab.Tactic.Grind.liftGrindM (tryRefuteJnzArmHeadBound arm1) then
+          return none
+      let armNorm ← normWpExprHeadMeta arm1
+      let cg ← childGoal g parent armNorm
+      if fp?.isNone && useGrindPrune then
+        if ← tryRefuteJnzArmInGrind cg then
+          return none
+      return some cg
+    let mut out : List Meta.Grind.Goal := []
+    if let some g1 ← processArm h1 true then out := out ++ [g1]
+    if let some g2 ← processArm h2 false then out := out ++ [g2]
+    return some out
+  catch _ =>
+    restoreState b
+    return none
+
+initialize jnzStepHookRef.set stepJnzGoalCore?
 
 end FC.C0Stepper
 
