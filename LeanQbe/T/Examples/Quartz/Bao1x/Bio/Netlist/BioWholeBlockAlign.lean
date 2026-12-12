@@ -29,7 +29,7 @@ and counts only) whole-block alignment and Wave-3 sharding specification for Bao
    - `decompBitsBothAll`, `disambiguateBioRegKeys`: resolves Synopsys DC multi-bit `MB2`/`MB4`
      banks (both descending `hi_lo_` and ascending `lo_hi_` ranges, plus `___` merged-register
      names and cross-element 2D `MB4` banks).
-   - `rmapOfPackedPerm` / `rmapOfPackedPerm_matches` / `rmapOfPackedPerm_wf`: symbolic `O(1)`
+   - `rmapOfPackedPerm` / `rmapOfPackedPerm_entries` / `rmapOfPackedPerm_wf`: symbolic `O(1)`
      `RMap` bridge from `PackedPerm16k` (`<= std3`).
 2. **Complete `11,849`-FF Bijective Register Map (`buildBio11849RMap`):**
    - Declaratively maps all `11,849` elaborated flops of `bio_bdma` (`4,808` cores + `1,196`
@@ -44,7 +44,9 @@ and counts only) whole-block alignment and Wave-3 sharding specification for Bao
    - Maps all `1,297` bits of `BioBdmaOut` to the `1,499` elaborated netlist POs, explicitly
      accounting for the `55` documented undriven top-level output bits (`32` `bio_gpio_*__pu`
      excluded from `BioBdmaOut`, `23` `axim`/`ahbm` bits zero-tied in both sides), `67` excluded
-     `test_so*` scan outputs, `4` RAM `.clk` cut pins, and `166` non-functional bridge cut pins.
+     `test_so*` scan outputs, `4` RAM `.clk` cut pins, `31` allowlisted bridge clock/scan/CTS cut
+     pins, and `135` functional `peri_axi2ahb` AXI/AHB constant tie-off pins (`WLAST=1`, `134`
+     zero-tied pins) explicitly checked against their RTL constants!
 4. **Wave-3 Complete `47`-Shard Partition (`bioWave3FfShards`, `bioWave3PoShards`, `<= std3`):**
    - `37` disjoint FF shards (`1` S9 `mul_rd_ff_256` cut shard covering the exact `4 × 64 = 256`
      `cores[0..3].pcpi_mul.rd` flops + `36` non-mul subsystem shards covering the remaining
@@ -70,20 +72,23 @@ public section
 
 /-! ## 1. Packed-Permutation `RMap` & Multi-Bit Bank Disambiguation Helpers -/
 
-/-- Construct a bijective signed `Cec.Seq.RMap` directly from `(n, fwd, invMask)` with
-`piConsts = []` so `RMapMatchesPerm` holds symbolically with zero per-index case splits. -/
-@[expose] def rmapOfPackedPerm (n : Nat) (fwd : PackedPerm16k) (invMask : Nat) : RMap where
+/-- Construct a bijective signed `Cec.Seq.RMap` directly from `(n, fwd, invMask, piConsts)`
+so entry correspondence holds symbolically with zero per-index case splits. -/
+@[expose] def rmapOfPackedPerm (n : Nat) (fwd : PackedPerm16k) (invMask : Nat)
+    (piConsts : List (Nat × Bool) := []) : RMap where
   entries := Array.ofFn (n := n) fun i => .goldBit (fwd.get i.val) (invMask.testBit i.val)
-  piConsts := []
+  piConsts := piConsts
 
-/-- Symbolic entry-correspondence lemma for `rmapOfPackedPerm` (`<= std3`): `piConsts = []`,
-`entries.size = n`, and each entry `j < n` equals `.goldBit (permFn h j) (invMask.testBit j)`. -/
+/-- Symbolic entry-correspondence lemma for `rmapOfPackedPerm` (`<= std3`): `piConsts` is
+preserved, `entries.size = n`, and each entry `j < n` equals
+`.goldBit (permFn h j) (invMask.testBit j)`. -/
 theorem rmapOfPackedPerm_entries {n : Nat} {fwd inv : PackedPerm16k}
-    (h : PackedPerm16k.checkPermBijective n fwd inv = true) (invMask : Nat) :
-    (rmapOfPackedPerm n fwd invMask).piConsts = [] ∧
-    (rmapOfPackedPerm n fwd invMask).entries.size = n ∧
+    (h : PackedPerm16k.checkPermBijective n fwd inv = true) (invMask : Nat)
+    (piConsts : List (Nat × Bool) := []) :
+    (rmapOfPackedPerm n fwd invMask piConsts).piConsts = piConsts ∧
+    (rmapOfPackedPerm n fwd invMask piConsts).entries.size = n ∧
     ∀ j : Fin n,
-      (rmapOfPackedPerm n fwd invMask).entries.getD j.val .free =
+      (rmapOfPackedPerm n fwd invMask piConsts).entries.getD j.val .free =
         .goldBit (PackedPerm16k.permFn h j).val (invMask.testBit j.val) := by
   refine ⟨rfl, by simp [rmapOfPackedPerm], fun j => ?_⟩
   simp [rmapOfPackedPerm, PackedPerm16k.permFn]
@@ -92,7 +97,7 @@ theorem rmapOfPackedPerm_entries {n : Nat} {fwd inv : PackedPerm16k}
 theorem rmapOfPackedPerm_wf {n I0 L0 L1 : Nat} {fwd inv : PackedPerm16k}
     (h : PackedPerm16k.checkPermBijective n fwd inv = true) (invMask : Nat)
     (hL0 : L0 = n) (hL1 : L1 = n) :
-    (rmapOfPackedPerm n fwd invMask).Wf I0 L0 L1 := by
+    (rmapOfPackedPerm n fwd invMask []).Wf I0 L0 L1 := by
   refine
     { entries_sz := by simp [rmapOfPackedPerm, hL1]
     , entries_bd := fun i hi => by
@@ -357,7 +362,9 @@ private def mapAxilDemuxFlop (sub : List String) (lane : Nat) :
           else if stem.contains "_reg_reg_1___" then some 1
           else none
         match fifoPath?, ptrFld?, hi? with
-        | some fp, some pf, some hi => return (fp ++ [pf], hi - ln, false)
+        | some fp, some pf, some hi =>
+          if ln ≤ hi then return (fp ++ [pf], hi - ln, false)
+          else .error s!"axil_demux # bank lane {ln} > hi={hi}: `{leaf}`"
         | _, _, _ => .error s!"unmapped axil_demux # bank: `{leaf}`"
     if let some (idx, _) := parse2DRegKey? "s_ifaces_0__fifo_select" leaf lane then
       return (pfx ++ ["sFifo", "fifo_select", toString idx], 0, false)
@@ -838,6 +845,50 @@ def buildBioPiAlignment (elabBase : ElabNetlist) (domains : Array ClockDomain)
     , mappedGoldPiCount := mappedCnt
     , unusedImplPiCount := unusedCnt }
 
+/-- Explicit public-RTL table of all `135` functional constant tie-off inputs on the cut
+`peri_axi2ahb` (`CM7AAB_DW_640`) bridge (`bio_bdma.sv:1595-1665`: `WLAST = 1`, all other `18`
+AXI/AHB sideband ports = `0`). Checked directly against silicon rather than blanket-excluded! -/
+@[expose] def bridgeFuncTieOffTable : List (String × Nat × Bool) :=
+  [ ("WLAST",    1,  true)
+  , ("AWBURST",  2,  false), ("AWID",    16, false), ("AWLEN",    8, false)
+  , ("AWLOCK",   1,  false), ("AWPROT",   3, false), ("AWCACHE",  4, false)
+  , ("AWUSER",  16,  false), ("AWSPARSE", 1, false)
+  , ("ARBURST",  2,  false), ("ARCACHE",  4, false), ("ARID",    16, false)
+  , ("ARLEN",    8,  false), ("ARLOCK",   1, false), ("ARPROT",   3, false)
+  , ("ARUSER",  16,  false)
+  , ("WUSER",   16,  false), ("EXRESP",   1, false), ("HRUSER",  16, false) ]
+
+/-- Total bit width of `bridgeFuncTieOffTable` (`135` functional tie-off bits). -/
+@[expose] def bridgeFuncTieOffBitCount : Nat :=
+  bridgeFuncTieOffTable.foldl (fun acc (_, w, _) => acc + w) 0
+
+/-- Kernel-reducible `List Char` prefix test. -/
+@[expose] def charsStartsWith (cs pfx : List Char) : Bool :=
+  cs.take pfx.length == pfx
+
+/-- Allowlist of non-functional clock/scan/CTS input pins on the cut `peri_axi2ahb` blackbox
+(`1` `CLK` + `1` `test_se` + `24` `test_si*` + `5` `clock_opt_cts_func1_*` = `31` pins).
+Any other `bb_in__u_peri_axi2ahb__*` pin not in `BioBdmaOut.bridge_cut` or
+`bridgeFuncTieOffTable` is rejected as unexpected! -/
+@[expose] def isBridgeNonFuncPin (pin : String) : Bool :=
+  let cs := pin.toList
+  pin == "CLK" || pin == "test_se" ||
+  (charsStartsWith cs "test_si".toList && (parseNatChars? (cs.drop 7)).isSome) ||
+  charsStartsWith cs "clock_opt_cts_func1_".toList
+
+/-- Expected non-functional `peri_axi2ahb` clock/scan/CTS cut input count (`31`). -/
+@[expose] def bioBridgeNonFuncPinCount : Nat := 31
+
+/-- Expected undriven `bio_gpio_{0..31}__pu` top-level output count (`32`). -/
+@[expose] def bioGpioPuUndrivenCount : Nat := 32
+
+/-- Expected `bioram1kx32.clk` cut input count (`4`). -/
+@[expose] def bioRamClkCutCount : Nat := 4
+
+/-- Expected functional-mode constant-zero Gold PI count (`test_se`, `cmatpg`, `cmbist`,
+`sramtrm[2:0]` = `6`). -/
+@[expose] def bioFunctionalZeroTieCount : Nat := 6
+
 /-- Exact PO alignment & accounting output for whole-block `bio_bdma`. -/
 structure BioPoAlignment where
   /-- Maps each Gold PO (`0 .. 1296`) in `BioBdmaOut` to its Impl PO index (`0 .. 1498`). -/
@@ -846,15 +897,55 @@ structure BioPoAlignment where
   poNames : Array String
   /-- Number of connected Gold POs (`1,297`). -/
   mappedGoldPoCount : Nat
+  /-- Explicit list of all `135` functional `peri_axi2ahb` constant tie-off cut POs
+  `(implPoIdx, pinName, bitIdx, expectedVal)` to verify against silicon! -/
+  bridgeFuncTieOffs : Array (Nat × String × Nat × Bool)
   /-- Count of `bio_gpio_*__pu` undriven netlist POs excluded from `BioBdmaOut` (`32`). -/
   excludedGpioPuCount : Nat
   /-- Count of `bioram1kx32.clk` cut POs modeled by clock ticks (`4`). -/
   excludedRamClkCount : Nat
-  /-- Count of `peri_axi2ahb` non-functional/tie/scan/clock cut POs (`166`). -/
-  excludedBridgeSidebandCount : Nat
+  /-- Count of allowlisted non-functional `peri_axi2ahb` clock/scan/CTS cut POs (`31`). -/
+  excludedBridgeNonFuncCount : Nat
   /-- Any unexpected unmapped netlist PO keys (must be `[]`). -/
   unexpectedImplPos : List (String × Nat)
   deriving Repr
+
+/-- Verify all `135` functional `peri_axi2ahb` tie-off cut POs directly on the elaborated raw
+netlist `AigerSeq`: returns `(exactConstLitCount, dynamicTieOffs)` and fails closed immediately
+if any tie-off is driven to the wrong constant literal! -/
+def verifyBridgeTieOffsAiger (gImplRaw : AigerSeq)
+    (ties : Array (Nat × String × Nat × Bool)) :
+    Except String (Nat × Array (Nat × String × Nat × Bool)) := do
+  let mut exactConst := 0
+  let mut dynamic : Array (Nat × String × Nat × Bool) := #[]
+  for entry in ties do
+    let (poIdx, pin, b, expected) := entry
+    if poIdx ≥ gImplRaw.outs.size then
+      .error s!"verifyBridgeTieOffsAiger: poIdx {poIdx} OOB ({gImplRaw.outs.size}) for {pin}[{b}]"
+    let lit := gImplRaw.outs[poIdx]!
+    let wantLit : UInt32 := if expected then 1 else 0
+    if lit == wantLit then
+      exactConst := exactConst + 1
+    else if lit == (wantLit ^^^ 1) then
+      .error s!"verifyBridgeTieOffsAiger: {pin}[{b}] is constant {!expected}, expected {expected}"
+    else
+      dynamic := dynamic.push entry
+  .ok (exactConst, dynamic)
+
+/-- Build a standalone `135`-output `CEC2` `CecProb` checking every functional `peri_axi2ahb`
+tie-off cut PO in `gImplRaw` against its expected constant (`WLAST=1`, other `134` bits `= 0`),
+ready for SAT verification via `cecPlanLinkedMod` (`rc = 20` UNSAT). -/
+def buildBridgeTieOffCecProb (gImplRaw : AigerSeq)
+    (ties : Array (Nat × String × Nat × Bool)) : Except String Cec.Ref.CecProb := do
+  if ties.isEmpty then .error "buildBridgeTieOffCecProb: empty tie-off array"
+  let nPi := gImplRaw.I + gImplRaw.L
+  let mut outs : Array (UInt32 × UInt32) := Array.mkEmpty ties.size
+  for (poIdx, pin, b, expected) in ties do
+    if poIdx ≥ gImplRaw.outs.size then
+      .error s!"buildBridgeTieOffCecProb: poIdx {poIdx} OOB for {pin}[{b}]"
+    let wantLit : UInt32 := if expected then 1 else 0
+    outs := outs.push (wantLit, gImplRaw.outs[poIdx]!)
+  .ok { orig := { A := nPi, nodes := gImplRaw.ands }, outs := outs.toList }
 
 private def bridgeCutPoPin (fld : String) : Option String :=
   match fld with
@@ -914,10 +1005,11 @@ def buildBioPoAlignment (poBitKeysMsb : Array (String × Nat)) : Except String B
     usedImpl := usedImpl.insert idx
     goldToImpl := goldToImpl.push (some idx)
     poNames := poNames.push key.1
-  -- Explicitly account for every remaining elaborated netlist PO bit
+  -- Explicitly account for every remaining elaborated netlist PO bit (ZERO blanket exclusions!)
   let mut gpioPu := 0
   let mut ramClk := 0
-  let mut brSide := 0
+  let mut brNonFunc := 0
+  let mut brTies : Array (Nat × String × Nat × Bool) := #[]
   let mut unexp : Array (String × Nat) := #[]
   for i in [0:poBitKeysMsb.size] do
     if usedImpl.contains i then continue
@@ -926,17 +1018,24 @@ def buildBioPoAlignment (poBitKeysMsb : Array (String × Nat)) : Except String B
       gpioPu := gpioPu + 1
     else if nm.startsWith "bb_in__u_mach_" && nm.endsWith "__clk" then
       ramClk := ramClk + 1
-    else if nm.startsWith "bb_in__u_peri_axi2ahb__" then
-      brSide := brSide + 1
+    else if let some pin := stripPrefix? nm "bb_in__u_peri_axi2ahb__" then
+      match bridgeFuncTieOffTable.find? (·.1 == pin) with
+      | some (_, w, expVal) =>
+        if b < w then brTies := brTies.push (i, pin, b, expVal)
+        else unexp := unexp.push (nm, b)
+      | none =>
+        if isBridgeNonFuncPin pin then brNonFunc := brNonFunc + 1
+        else unexp := unexp.push (nm, b)
     else
       unexp := unexp.push (nm, b)
   .ok
     { goldPoToImplPo := goldToImpl
     , poNames := poNames
     , mappedGoldPoCount := usedImpl.size
+    , bridgeFuncTieOffs := brTies
     , excludedGpioPuCount := gpioPu
     , excludedRamClkCount := ramClk
-    , excludedBridgeSidebandCount := brSide
+    , excludedBridgeNonFuncCount := brNonFunc
     , unexpectedImplPos := unexp.toList }
 
 /-! ## 4. Wave-3 Complete `47`-Shard Partition (`37` FF + `10` PO) & Kernel Proofs (`<= std3`) -/
@@ -1186,30 +1285,6 @@ def buildBioWave3CecShards (fullRMap : RMap) :
 
 /-! ## 5. Kernel-Checked Shard-Cover, Accounting & Name-Pattern Theorems (`<= std3`) -/
 
-private theorem mem_insertRange {x r : Nat × Nat} :
-    ∀ (xs : List (Nat × Nat)), r ∈ insertRange x xs ↔ r = x ∨ r ∈ xs
-  | [] => by simp [insertRange]
-  | y :: ys => by
-    simp only [insertRange]
-    split
-    · simp [List.mem_cons]
-    · simp only [List.mem_cons, mem_insertRange ys]
-      constructor
-      · rintro (rfl | rfl | h)
-        · exact Or.inr (Or.inl rfl)
-        · exact Or.inl rfl
-        · exact Or.inr (Or.inr h)
-      · rintro (rfl | rfl | h)
-        · exact Or.inr (Or.inl rfl)
-        · exact Or.inl rfl
-        · exact Or.inr (Or.inr h)
-
-private theorem mem_sortRanges {r : Nat × Nat} :
-    ∀ (xs : List (Nat × Nat)), r ∈ sortRanges xs ↔ r ∈ xs
-  | [] => by simp [sortRanges]
-  | x :: xs => by
-    simp only [sortRanges, mem_insertRange, mem_sortRanges xs, List.mem_cons]
-
 private theorem checkContiguousRanges_covers :
     ∀ (xs : List (Nat × Nat)) (cur totalW : Nat),
       checkContiguousRanges totalW cur xs = true →
@@ -1267,19 +1342,37 @@ private theorem checkContiguousRanges_disjoint :
         exact checkContiguousRanges_disjoint rest (cur + w) totalW hrest
           i' j' (Nat.lt_of_succ_lt_succ hi) (Nat.lt_of_succ_lt_succ hj) (by omega)
 
-/-- Semantic coverage & pairwise disjointness of `checkExactIntervalPartition` (`<= std3`):
-whenever `checkExactIntervalPartition totalW ranges = true`, every index `k < totalW` lies in
-some interval `r ∈ ranges`, and all intervals in `sortRanges ranges` are strictly non-overlapping.
--/
+private theorem insertRange_perm (x : Nat × Nat) :
+    ∀ (xs : List (Nat × Nat)), List.Perm (insertRange x xs) (x :: xs)
+  | [] => .refl _
+  | y :: ys => by
+    simp only [insertRange]
+    split
+    · exact .refl _
+    · exact ((insertRange_perm x ys).cons y).trans (.swap x y ys)
+
+/-- Permutation soundness of `sortRanges`: `sortRanges xs` is a permutation of `xs` (hence
+preserves exact length and multiplicity — ruling out duplicate unsorted intervals). -/
+theorem sortRanges_perm : ∀ (xs : List (Nat × Nat)), List.Perm (sortRanges xs) xs
+  | [] => .refl _
+  | x :: xs => (insertRange_perm x (sortRanges xs)).trans ((sortRanges_perm xs).cons x)
+
+/-- Semantic coverage, multiset permutation, & pairwise disjointness of
+`checkExactIntervalPartition` (`<= std3`): whenever `checkExactIntervalPartition totalW ranges`
+is `true`, `sortRanges ranges` is a permutation of `ranges` (no dropped/duplicate unsorted
+intervals), every index `k < totalW` lies in some interval `r ∈ ranges`, and all sorted
+intervals are strictly non-overlapping. -/
 theorem checkExactIntervalPartition_sound {totalW : Nat} {ranges : List (Nat × Nat)}
     (h : checkExactIntervalPartition totalW ranges = true) :
+    List.Perm (sortRanges ranges) ranges ∧
     (∀ k < totalW, ∃ r ∈ ranges, r.1 ≤ k ∧ k < r.1 + r.2) ∧
     (∀ (i j : Nat) (hi : i < (sortRanges ranges).length) (hj : j < (sortRanges ranges).length),
       i < j → (sortRanges ranges)[i].1 + (sortRanges ranges)[i].2 ≤ (sortRanges ranges)[j].1) := by
-  refine ⟨fun k hk => ?_, checkContiguousRanges_disjoint (sortRanges ranges) 0 totalW h⟩
+  refine ⟨sortRanges_perm ranges, fun k hk => ?_,
+    checkContiguousRanges_disjoint (sortRanges ranges) 0 totalW h⟩
   obtain ⟨r, hrS, h1, h2⟩ := checkContiguousRanges_covers (sortRanges ranges) 0 totalW h k
     (Nat.zero_le k) hk
-  exact ⟨r, (mem_sortRanges ranges).mp hrS, h1, h2⟩
+  exact ⟨r, (sortRanges_perm ranges).subset hrS, h1, h2⟩
 
 /-- **Kernel-Checked Wave-3 FF Shard Partition Theorem (`<= std3`):**
 All `37` Wave-3 FF shards (`1` S9 `mul_rd_ff_256` cut shard of exact size `256` + `36` non-mul
@@ -1293,11 +1386,13 @@ theorem bioWave3_ff_shards_exact_partition :
     checkBioFfShardPartition = true := by
   decide
 
-/-- **Semantic `11,849`-FF Coverage & Disjointness Corollary (`<= std3`):**
-Every flip-flop index `k < 11849` of `BioBdmaState` is covered by the Wave-3 FF shard ranges,
-and all sorted shard intervals are strictly pairwise disjoint. -/
+/-- **Semantic `11,849`-FF Coverage, Permutation & Disjointness Corollary (`<= std3`):**
+`sortRanges rs` is a permutation of the resolved Wave-3 FF shard ranges `rs`, every flip-flop
+index `k < 11849` of `BioBdmaState` is covered by `rs`, and all sorted shard intervals are
+strictly pairwise disjoint (ruling out duplicates). -/
 theorem bioWave3_ff_shards_cover_and_disjoint :
     ∃ rs, bioFfShardRanges? = some rs ∧
+      List.Perm (sortRanges rs) rs ∧
       (∀ k < 11849, ∃ r ∈ rs, r.1 ≤ k ∧ k < r.1 + r.2) ∧
       (∀ (i j : Nat) (hi : i < (sortRanges rs).length) (hj : j < (sortRanges rs).length),
         i < j → (sortRanges rs)[i].1 + (sortRanges rs)[i].2 ≤ (sortRanges rs)[j].1) := by
@@ -1320,11 +1415,13 @@ theorem bioWave3_po_shards_exact_partition :
     checkBioPoShardPartition = true := by
   decide
 
-/-- **Semantic `1,297`-PO Coverage & Disjointness Corollary (`<= std3`):**
-Every output bit `k < 1297` of `BioBdmaOut` is covered by the Wave-3 PO shard ranges, and all
-sorted PO shard intervals are strictly pairwise disjoint. -/
+/-- **Semantic `1,297`-PO Coverage, Permutation & Disjointness Corollary (`<= std3`):**
+`sortRanges rs` is a permutation of the resolved Wave-3 PO shard ranges `rs`, every output bit
+`k < 1297` of `BioBdmaOut` is covered by `rs`, and all sorted PO shard intervals are strictly
+pairwise disjoint (ruling out duplicates). -/
 theorem bioWave3_po_shards_cover_and_disjoint :
     ∃ rs, bioPoShardRanges? = some rs ∧
+      List.Perm (sortRanges rs) rs ∧
       (∀ k < 1297, ∃ r ∈ rs, r.1 ≤ k ∧ k < r.1 + r.2) ∧
       (∀ (i j : Nat) (hi : i < (sortRanges rs).length) (hj : j < (sortRanges rs).length),
         i < j → (sortRanges rs)[i].1 + (sortRanges rs)[i].2 ≤ (sortRanges rs)[j].1) := by
@@ -1338,18 +1435,26 @@ theorem bioWave3_po_shards_cover_and_disjoint :
     rw [hSz] at hChk
     exact ⟨rs, rfl, checkExactIntervalPartition_sound hChk⟩
 
-/-- **Combined Wave-3 `47`-Shard Full-Block Accounting (`<= std3`):**
-`37` FF shards (`11,849` FFs) + `10` PO shards (`1,297` connected POs) = `47` shards covering
-all `13,146` miter outputs, plus exact netlist PO accounting (`1,297` connected + `32` undriven
-`bio_gpio_*__pu` + `4` RAM `.clk` + `166` bridge sideband/scan/clk = `1,499` elaborated POs;
-`797` top connected + `32` `bio_gpio_*__pu` + `67` excluded `test_so*` = `896` top PO bits). -/
+/-- **Combined Wave-3 `47`-Shard & Cut/Tie-Off Symbolic Accounting (`<= std3`):**
+Links all alignment & shard tables symbolically:
+- `37` FF shards + `10` PO shards = `47` shards covering `BioBdmaState.qtype.size +
+  BioBdmaOut.qtype.size = 13,146` miter outputs,
+- `bridgeFuncTieOffTable` covers all `135` functional `peri_axi2ahb` constant tie-offs,
+- `BioBdmaOut.qtype.size + bioGpioPuUndrivenCount + bioRamClkCutCount +
+  bridgeFuncTieOffBitCount + bioBridgeNonFuncPinCount = 1,499` elaborated netlist POs,
+- `BioClockTicks.qtype.size + bioFunctionalZeroTieCount` leaves exact `1,029` live functional/cut
+  Gold PIs inside `BioBdmaSiliconWrapIn.qtype.size = 1,039`. -/
 theorem bioWave3_total_accounting :
     bioWave3FfShards.size + bioWave3PoShards.size = 47 ∧
     BioBdmaState.qtype.size + BioBdmaOut.qtype.size = 13146 ∧
-    1297 + 32 + 4 + 166 = 1499 ∧
-    797 + 32 + 67 = 896 ∧
-    4 + 1029 + 6 = BioBdmaSiliconWrapIn.qtype.size ∧
-    4 + 1029 + 1016 = 2049 := by
+    bridgeFuncTieOffBitCount = 135 ∧
+    BioBdmaOut.qtype.size + bioGpioPuUndrivenCount + bioRamClkCutCount +
+      bridgeFuncTieOffBitCount + bioBridgeNonFuncPinCount = 1499 ∧
+    BioClockTicks.qtype.size + 1029 + bioFunctionalZeroTieCount =
+      BioBdmaSiliconWrapIn.qtype.size ∧
+    isBridgeNonFuncPin "CLK" = true ∧
+    isBridgeNonFuncPin "test_si12" = true ∧
+    bridgeFuncTieOffTable.all (fun r => !isBridgeNonFuncPin r.1) = true := by
   decide
 
 /-- Pure unit sanity checks on ascending/descending multi-bit range decomposition and `QType`

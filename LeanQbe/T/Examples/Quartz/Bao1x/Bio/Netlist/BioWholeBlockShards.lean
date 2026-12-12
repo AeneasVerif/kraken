@@ -546,9 +546,6 @@ private theorem getElem_append4 {α : Type} (a b c d : Array α) (i : Nat)
       · have hge : ((a ++ b) ++ c).size ≤ i := by simp only [Array.size_append]; omega
         simp only [h1, h2, h3, ↓reduceDIte, Array.getElem_append_right hge, Array.size_append]
 
-private theorem pkg_get_eq {i : Nat} {f : ModWordFn}
-    (h : bioBdmaModWordPkg.fns[i]? = some f) : bioBdmaModWordPkg.fns[i]? = some f := h
-
 private theorem grpA_wf_and_sound :
     (∀ (i : Nat) (hi : i < grpAFns.size), (grpAFns[i]'hi).checkWf bioBdmaModWordPkg i = true) ∧
     (∀ v, bioBdmaModWordPkg.evalFnW 15
