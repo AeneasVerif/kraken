@@ -18,7 +18,7 @@ dual) Branch-and-Bound solver (`bwen_l0_card_fast.h` + `bwen_l0_card_fast_accel.
 `bwen_checker.h` and `iv64.h`) directly from disk into kernel `LeanQbe.T.Fn` definitions,
 `fns_wf`, and the exit-free module `bwenL0CardFastMod` (`<= std3`, zero `*Lemmas*` imports).
 Header digest: `iv64.h@4a867aa4ae84`, `bwen_checker.h@f8fd47e4c7d2`,
-`bwen_l0_card_fast_accel.h@d95666cf27fe`, `bwen_l0_card_fast.h@12b6fe6e2b8d`.
+`bwen_l0_card_fast_accel.h@d95666cf27fe`, `bwen_l0_card_fast.h@b4264e659505`.
 -/
 
 set_option autoImplicit false

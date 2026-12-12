@@ -1,6 +1,7 @@
 #include "bwen_l0_card_fast.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -717,6 +718,213 @@ static bool test_r103_regressions(void) {
   return true;
 }
 
+static bool test_r104_regressions(void) {
+  /* [R104 P1-3] Call-1 vs Call-2 gap_hi / (theta, mu) screening match */
+  {
+    u64 n = 4, p = 4, K = 2, M = 1;
+    f64 X[16] = {1.0, 0.0, 0.0, 0.0,
+                 0.0, 1.0, 0.0, 0.0,
+                 0.0, 0.0, 1.0, 0.0,
+                 0.0, 0.0, 0.0, 1.0};
+    f64 y[4] = {2.0, 1.0, 1.0, 0.4};
+    f64 lo[4] = {0.0, 0.0, 0.0, 0.0}, hi[4] = {5.0, 5.0, 5.0, 5.0};
+    f64 lp[4] = {0.0, 0.0, 0.0, 0.0}, ln[4] = {0.0, 0.0, 0.0, 0.0};
+    f64 rho[4] = {1e-4, 1e-4, 1e-4, 1e-4};
+    f64 lam0[4] = {0.0, 0.0, 0.0, 0.1};
+    auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
+    auto cbuf = make_cfg_buf(1e-12, 1000ULL,
+                             L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM,
+                             K, M, 0ULL, lam0, p);
+    u64 wb = bwen_l0_card_work_bytes(n, p, K, M);
+    std::vector<u8> work(wb + 64, 0);
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(),
+                                       cbuf.size(), work.data(), M);
+    if (!st) return false;
+    l0c_init_root(st);
+    u8 asg[4] = {L0_CARD_FIXED1, L0_CARD_UNDEC, L0_CARD_UNDEC, L0_CARD_UNDEC};
+    for (u64 j = 0; j < p; ++j) st->beta_cand[j] = 0.0;
+    l0c_eval_node(st, asg, 1ULL, 0.01, 5ULL, true);
+    f64 prev_d_lo = st->ev_D_lo;
+    if (!iv_is_finite(prev_d_lo) || st->ev_pruned != 0ULL) {
+      std::printf("FAIL r104_p1_3 call1: d=%g pruned=%llu\n",
+                  prev_d_lo, (unsigned long long)st->ev_pruned);
+      return false;
+    }
+    /* Call 2 at high mu2 where dual bound drops strictly below prev_d_lo */
+    l0c_eval_node(st, asg, 1ULL, 2.0, 5ULL, true);
+    f64 d2 = st->cert.D_lo;
+    if (!iv_is_finite(d2) || !(d2 < prev_d_lo) || st->ev_pruned != 0ULL) {
+      std::printf("FAIL r104_p1_3 call2: prev=%g d2=%g pruned=%llu\n",
+                  prev_d_lo, d2, (unsigned long long)st->ev_pruned);
+      return false;
+    }
+    f64 cutoff = prev_d_lo + 0.05;
+    f64 stale_gap = f64_sub_hi(cutoff, prev_d_lo);
+    f64 exact_gap = f64_sub_hi(cutoff, d2);
+    u8 asg_exact[4] = {L0_CARD_FIXED1, L0_CARD_UNDEC, L0_CARD_UNDEC, L0_CARD_UNDEC};
+    u64 save_fix = st->fix_len;
+    u64 nfix_exact = l0c_screen_node(st, asg_exact, exact_gap, st->ev_mu_used);
+    st->fix_len = save_fix;
+    u8 asg_stale[4] = {L0_CARD_FIXED1, L0_CARD_UNDEC, L0_CARD_UNDEC, L0_CARD_UNDEC};
+    u64 nfix_stale = l0c_screen_node(st, asg_stale, stale_gap, st->ev_mu_used);
+    st->fix_len = save_fix;
+    if (nfix_exact != 0ULL || !(nfix_stale > 0ULL)) {
+      std::printf("FAIL r104_p1_3 screen_diff: exact=%llu stale=%llu\n",
+                  (unsigned long long)nfix_exact, (unsigned long long)nfix_stale);
+      return false;
+    }
+  }
+
+  /* [R104 P1-3b] End-to-end BnB with SCREEN + EXACT_K + multi-scale lam0 vs brute force */
+  {
+    std::mt19937_64 rng(10413);
+    std::normal_distribution<f64> nd(0.0, 1.0);
+    u64 n = 6, p = 5, K = 3, M = 1;
+    std::vector<f64> X(n * p), y(n), lo(p, 0.0), hi(p, 5.0),
+        lp(p, 0.0), ln(p, 0.0), rho(p, 1e-4);
+    f64 lam0[5] = {0.05, 0.05, 0.3, 0.01, 0.5};
+    for (u64 i = 0; i < n * p; ++i) X[i] = nd(rng);
+    for (u64 i = 0; i < n; ++i) y[i] = 1.6 * X[i] + 1.2 * X[n + i] + 0.3 * nd(rng);
+    auto bf = brute_force_all(n, p, K, true, X.data(), y.data(), lo.data(),
+                              hi.data(), lp.data(), ln.data(), rho.data(), lam0);
+    auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                              lp.data(), ln.data(), rho.data());
+    auto cbuf = make_cfg_buf(1e-9, 5000ULL,
+                             L0_CARD_FLAG_EXACT_K | L0_CARD_FLAG_SCREEN |
+                             L0_CARD_FLAG_GRAM | L0_CARD_FLAG_REL_TOL,
+                             K, M, 0ULL, lam0, p);
+    u64 wb = bwen_l0_card_work_bytes(n, p, K, M);
+    std::vector<u8> work(wb + 64, 0);
+    u64 rc = bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                                      cbuf.size(), work.data(), wb);
+    f64 d_lo = bwen_rd_f64(work.data(), 8);
+    f64 p_hi = bwen_rd_f64(work.data(), 16);
+    if (rc != 1ULL || bf.empty() || !(d_lo <= bf[0].obj + 1e-9) ||
+        !(bf[0].obj <= p_hi + 1e-9) || std::abs(p_hi - bf[0].obj) > 1e-8) {
+      std::printf("FAIL r104_p1_3b: rc=%llu d_lo=%g p_hi=%g bf=%g\n",
+                  (unsigned long long)rc, d_lo, p_hi,
+                  bf.empty() ? -1.0 : bf[0].obj);
+      return false;
+    }
+  }
+
+  /* [R104 P1-4a] q == 1 -Inf -> qNaN drop prevention + fail-closed when BnB times out */
+  {
+    u64 n = 2, p = 2, q_max = 1;
+    f64 X[4] = {1.0, 0.0, 0.0, 1.0};
+    f64 y[2] = {1.0, 0.0};
+    f64 lo[2] = {0.0, 0.0}, hi[2] = {DBL_MAX, 0.01};
+    f64 lp[2] = {6.6613381477509392e-16, 0.0}, ln[2] = {0.0, 0.0};
+    f64 rho[2] = {0.0, 0.0}, lam0[2] = {1.0, 100.0};
+    auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
+    auto cbuf = make_cfg_buf(1e-12, 1ULL,
+                             L0_CARD_FLAG_EXACT_K | L0_CARD_FLAG_SCREEN,
+                             q_max, 1ULL, 0ULL, lam0, p);
+    u64 pwb = bwen_l0_card_path_work_bytes(n, p, q_max);
+    std::vector<u8> work(pwb + 64, 0);
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(),
+                                       cbuf.size(), work.data(), 1ULL);
+    if (!st) return false;
+    f64 base_lo = f64_mul_lo(0.5, st->y2_lo);
+    f64 psi_hi = bwen_half_conj_hi(f64_sub_hi(st->xty_hi[0], lp[0]),
+                                    0.0, 0.0, DBL_MAX);
+    f64 diff_lo = f64_sub_lo(base_lo, psi_hi);
+    /* Verify the exact -Inf -> f64_add_lo qNaN trap that P1-4 triggered */
+    if (!iv_is_finite(psi_hi) || iv_is_finite(diff_lo) ||
+        !iv_is_nan(f64_add_lo(diff_lo, lam0[0]))) {
+      std::printf("FAIL r104_p1_4a trap_setup: psi_hi=%g diff_lo=%g\n",
+                  psi_hi, diff_lo);
+      return false;
+    }
+    /* Now make root fail to certify in 1 node when j=0 is uncertifiable in q==1 */
+    f64 X2[4] = {1e-162, 0.0,  0.0, 1.0};
+    f64 y2[2] = {1e153, 1.0};
+    f64 lo2[2] = {0.0, 0.0}, hi2[2] = {iv_pinf(), 5.0};
+    f64 lp2[2] = {0.0, 0.0}, ln2[2] = {0.0, 0.0};
+    f64 rho2[2] = {0.0, 0.0}, lam02[2] = {0.0, 100.0};
+    auto pbuf2 = make_prob_buf(2, 2, X2, y2, lo2, hi2, lp2, ln2, rho2);
+    auto cbuf2 = make_cfg_buf(1e-12, 1ULL,
+                              L0_CARD_FLAG_EXACT_K | L0_CARD_FLAG_SCREEN,
+                              1ULL, 1ULL, 0ULL, lam02, 2);
+    u64 pwb2 = bwen_l0_card_path_work_bytes(2, 2, 1ULL);
+    std::vector<u8> work2(pwb2 + 64, 0);
+    u64 rc2 = bwen_l0_card_path_bytes(pbuf2.data(), pbuf2.size(),
+                                      cbuf2.data(), cbuf2.size(),
+                                      work2.data(), pwb2);
+    u64 base_sz2 = bwen_l0_card_work_bytes(2, 2, 1ULL, 1ULL);
+    const u8 *rec2 = work2.data() + base_sz2;
+    if (rc2 != 0ULL || bwen_rd_u64(rec2, 0) != 0ULL ||
+        bwen_rd_u64(work2.data(), 32) == BWEN_OK) {
+      std::printf("FAIL r104_p1_4a fail_closed: rc=%llu ok_q=%llu err=%llu\n",
+                  (unsigned long long)rc2,
+                  (unsigned long long)bwen_rd_u64(rec2, 0),
+                  (unsigned long long)bwen_rd_u64(work2.data(), 32));
+      return false;
+    }
+  }
+
+  /* [R104 P1-4b] !ok_q unconstrained fallback must fail closed when gap > tol */
+  {
+    u64 n = 3, p = 3, q_max = 2;
+    f64 X[9] = {1.0, 0.0, 0.0,  0.0, 1.0, 0.0,  0.0, 0.0, 1.0};
+    f64 y[3] = {10.0, 10.0, 10.0};
+    f64 lo[3] = {0.0, 0.0, 0.0}, hi[3] = {20.0, 20.0, 20.0};
+    f64 lp[3] = {0.0, 0.0, 0.0}, ln[3] = {0.0, 0.0, 0.0};
+    f64 rho[3] = {1e-4, 1e-4, 1e-4}, lam0[3] = {0.0, 0.0, 0.0};
+    auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
+    auto cbuf = make_cfg_buf(1e-12, 1ULL, L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM,
+                             q_max, 1ULL, 0ULL, lam0, p);
+    u64 pwb = bwen_l0_card_path_work_bytes(n, p, q_max);
+    std::vector<u8> work(pwb + 64, 0);
+    u64 rc = bwen_l0_card_path_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                                     cbuf.size(), work.data(), pwb);
+    u64 base_sz = bwen_l0_card_work_bytes(n, p, q_max, 1ULL);
+    const u8 *r1 = work.data() + base_sz;
+    const u8 *r2 = r1 + L0_CARD_PATH_REC + p * 8ULL;
+    if (rc != 0ULL || bwen_rd_u64(r2, 0) != 0ULL ||
+        bwen_rd_u64(work.data(), 32) == BWEN_OK) {
+      std::printf("FAIL r104_p1_4b: rc=%llu ok1=%llu ok2=%llu\n",
+                  (unsigned long long)rc,
+                  (unsigned long long)bwen_rd_u64(r1, 0),
+                  (unsigned long long)bwen_rd_u64(r2, 0));
+      return false;
+    }
+  }
+
+  /* [R104 P2-3] unc_nnz <= q fast exit sets err_code = BWEN_OK */
+  {
+    u64 n = 3, p = 3, q_max = 3;
+    f64 X[9] = {1.0, 0.0, 0.0,  0.0, 1.0, 0.0,  0.0, 0.0, 1.0};
+    f64 y[3] = {2.0, 2.0, 2.0};
+    f64 lo[3] = {0.0, 0.0, 0.0}, hi[3] = {5.0, 5.0, 5.0};
+    f64 lp[3] = {0.0, 0.0, 0.0}, ln[3] = {0.0, 0.0, 0.0};
+    f64 rho[3] = {0.0, 0.0, 0.0}, lam0[3] = {0.0, 0.0, 0.0};
+    auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
+    auto cbuf = make_cfg_buf(1e-9, 1ULL, L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM,
+                             q_max, 1ULL, 0ULL, lam0, p);
+    u64 pwb = bwen_l0_card_path_work_bytes(n, p, q_max);
+    std::vector<u8> work(pwb + 64, 0);
+    (void)bwen_l0_card_path_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                                  cbuf.size(), work.data(), pwb);
+    u64 base_sz = bwen_l0_card_work_bytes(n, p, q_max, 1ULL);
+    u64 stride = L0_CARD_PATH_REC + p * 8ULL;
+    const u8 *r2 = work.data() + base_sz + stride;
+    const u8 *r3 = r2 + stride;
+    if (bwen_rd_u64(r2, 0) != 0ULL || bwen_rd_u64(r2, 32) == BWEN_OK ||
+        bwen_rd_u64(r3, 0) != 1ULL || bwen_rd_u64(r3, 32) != BWEN_OK) {
+      std::printf("FAIL r104_p2_3: q2=(%llu,%llu) q3=(%llu,%llu)\n",
+                  (unsigned long long)bwen_rd_u64(r2, 0),
+                  (unsigned long long)bwen_rd_u64(r2, 32),
+                  (unsigned long long)bwen_rd_u64(r3, 0),
+                  (unsigned long long)bwen_rd_u64(r3, 32));
+      return false;
+    }
+  }
+
+  std::printf("PASS r104_regressions\n");
+  return true;
+}
+
 int main(void) {
   bool all = true;
   all &= verify_ext1_3_case("ext1_nnls_le", 16, 6, 3, 1, false, 101, 1e-4, 0.0, 0.0, false);
@@ -733,6 +941,7 @@ int main(void) {
   all &= test_comp_distinct();
   all &= test_hostile_rejections();
   all &= test_r103_regressions();
+  all &= test_r104_regressions();
   std::printf("\nALL TESTS: %s\n", all ? "PASSED" : "FAILED");
   return all ? 0 : 1;
 }
