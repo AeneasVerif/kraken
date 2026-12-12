@@ -1847,7 +1847,7 @@ private def resolveCallTables (layout : LayoutEnv) (tu : TranslationUnit)
     (fnDefs : Std.HashMap String FnDef) (externMap : Std.HashMap String FnSig)
     (enumMap : Std.HashMap String Int)
     (constTableMap : Std.HashMap String ResolvedConstTable)
-    (pruneInline : Bool) :
+    (pruneInline : Bool) (stackArgs : Bool := false) :
     Except String (List CallTable × Std.HashMap String ResolvedCallTable) := do
   let mut ctMap : Std.HashMap String ResolvedCallTable := {}
   let mut ctList : List CallTable := []
@@ -1863,7 +1863,7 @@ private def resolveCallTables (layout : LayoutEnv) (tu : TranslationUnit)
     checkMultiRetAbi layout td.name td.paramTys td.retTy
     let asTys ← td.paramTys.flatMapM (lowerParamTys layout)
     let gprCount := (asTys.filter fun | .bool | .bits _ => true | _ => false).length
-    if gprCount > 6 then
+    if !stackArgs && gprCount > 6 then
       throw (s!"call_table '{td.name}' requires {gprCount} GPR arguments, exceeding the " ++
         "x86-64 6-register ABI ceiling; pack excess arguments into a caller-owned " ++
         "parameter-block struct pointer")
@@ -1901,7 +1901,8 @@ When `pruneInline := true`, `static inline` functions stay available for call-si
 but are omitted from `LModule.fns` (`*_fns`). -/
 def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
     (pruneInline : Bool := false) (flattenElseIf : Bool := false)
-    (balancedSwitch : Bool := true) (rodataTables : Bool := false) : Except String LModule := do
+    (balancedSwitch : Bool := true) (rodataTables : Bool := false)
+    (stackArgs : Bool := false) : Except String LModule := do
   let layout ← buildLayoutEnv tu (allowRodata := rodataTables)
   let tblList ← buildConstTables layout tu (allowRodata := rodataTables)
   let mut fnDefs : Std.HashMap String FnDef := {}
@@ -1930,7 +1931,7 @@ def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
     if fnDefs.contains tbl.name || externMap.contains tbl.name then
       throw s!"constant table '{tbl.name}' collides with function/extern name"
   let (callTableList, callTableMap) ←
-    resolveCallTables layout tu fnDefs externMap enumMap constTableMap pruneInline
+    resolveCallTables layout tu fnDefs externMap enumMap constTableMap pruneInline stackArgs
   for (_, sg) in externMap.toList do
     if !fnDefs.contains sg.name && sg.name != "c0_abort" then
       checkMultiRetAbi layout sg.name (sg.params.map (·.1)) sg.retTy
