@@ -94,6 +94,9 @@ mutual
     | .v4f64 => "v4f64"
     | .v8f64 => "v8f64"
     | .ptr elem => s!"{emitC0Type elem} *"
+    | .fnPtr ret ps =>
+      let pStr := if ps.isEmpty then "void" else String.intercalate ", " (ps.map emitC0Type)
+      s!"{emitC0Type ret} (*)({pStr})"
     | .array elem (some len) => s!"{emitC0Type elem}[{len}]"
     | .array elem none => s!"{emitC0Type elem}[]"
     | .structRef nm => s!"struct {nm}"
@@ -118,14 +121,20 @@ mutual
   /-- Render a C declarator `base [name][dims...]` (for fields, locals, typedefs, params). -/
   partial def emitDeclarator (ty : C0Type) (name? : Option String) : String :=
     let (base, dims) := splitArrayDims ty
-    let baseStr := emitC0Type base
-    let nameStr := match name? with
-      | some nm => if baseStr.endsWith "*" then nm else " " ++ nm
-      | none => ""
     let dimStr := String.join <| dims.map fun
       | some n => s!"[{n}]"
       | none => "[]"
-    s!"{baseStr}{nameStr}{dimStr}"
+    match base with
+    | .fnPtr ret ps =>
+      let pStr := if ps.isEmpty then "void" else String.intercalate ", " (ps.map emitC0Type)
+      let nmStr := name?.getD ""
+      s!"{emitC0Type ret} (*{nmStr}{dimStr})({pStr})"
+    | _ =>
+      let baseStr := emitC0Type base
+      let nameStr := match name? with
+        | some nm => if baseStr.endsWith "*" then nm else " " ++ nm
+        | none => ""
+      s!"{baseStr}{nameStr}{dimStr}"
 
   /-- Render a struct or union `FieldDecl`. -/
   partial def emitFieldDecl (ind : Nat) (f : FieldDecl) : String :=
@@ -164,6 +173,9 @@ partial def emitC0Expr : Expr → String
     | _, _ =>
       let argStr := String.intercalate ", " (args.map emitC0Expr)
       s!"{fn}({argStr})"
+  | .callInd callee args =>
+    let argStr := String.intercalate ", " (args.map emitC0Expr)
+    s!"({emitC0Expr callee})({argStr})"
 
 /-- Pretty-print a `C0.LVal`. -/
 partial def emitC0LVal : LVal → String
@@ -217,6 +229,16 @@ partial def emitC0Stmt (ind : Nat) : Stmt → String
       | _, _ =>
         let argStr := String.intercalate ", " (args.map emitC0Expr)
         s!"{fn}({argStr})"
+    match lhs with
+    | [] => s!"{pad}{callStr};"
+    | [t] => s!"{pad}{emitCallTarget t} = {callStr};"
+    | ts =>
+      let lhsStr := String.intercalate ", " (ts.map emitCallTarget)
+      s!"{pad}({lhsStr}) = {callStr};"
+  | .callIndStmt lhs callee args =>
+    let pad := indentStr ind
+    let argStr := String.intercalate ", " (args.map emitC0Expr)
+    let callStr := s!"({emitC0Expr callee})({argStr})"
     match lhs with
     | [] => s!"{pad}{callStr};"
     | [t] => s!"{pad}{emitCallTarget t} = {callStr};"
@@ -278,6 +300,15 @@ private def emitEnumConsts (items : List (String × Int)) : String :=
   let body := String.intercalate ",\n" (items.map fun (nm, v) => s!"  {nm} = {v}")
   s!"enum \{\n{body}\n};"
 
+private partial def emitConstInitVal : ConstInitVal → String
+  | .expr e => emitC0Expr e
+  | .strLit s => "\"" ++ escapeCString s ++ "\""
+  | .brace items =>
+    let parts := items.map fun
+      | (some fld, v) => s!".{fld} = {emitConstInitVal v}"
+      | (none, v) => emitConstInitVal v
+    "{" ++ String.intercalate ", " parts ++ "}"
+
 /-- Pretty-print a top-level `C0.Decl`. -/
 def emitC0Decl : Decl → String
   | .typedef nm ty => s!"typedef {emitDeclarator ty (some nm)};"
@@ -302,6 +333,9 @@ def emitC0Decl : Decl → String
       | .exprs es => "{" ++ String.intercalate ", " (es.map emitC0Expr) ++ "}"
       | .strLit s => "\"" ++ escapeCString s ++ "\""
     s!"static const {emitC0Type td.elemTy} {td.name}[{lenStr}] = {initStr};"
+  | .constStruct sd =>
+    let stKw := if sd.isGlobal then "const " else "static const "
+    s!"{stKw}{emitDeclarator sd.ty (some sd.name)} = {emitConstInitVal sd.init};"
   | .staticAssert cond msg =>
     s!"_Static_assert({emitC0Expr cond}, \"{escapeCString msg}\");"
   | .pragma p => emitPragma p
@@ -326,7 +360,7 @@ def emitC0TU (tu : TranslationUnit) : String :=
     String.intercalate "\n\n" (tu.decls.map emitC0Decl)
   else
     let isTypeDecl : Decl → Bool
-      | .typedef _ _ | .structDef _ | .enumConsts _ | .constTable _ => true
+      | .typedef _ _ | .structDef _ | .enumConsts _ | .constTable _ | .constStruct _ => true
       | _ => false
     let typeParts := (tu.decls.filter isTypeDecl).map emitC0Decl
     let fnParts := (tu.decls.filter fun d => !isTypeDecl d).map emitC0Decl

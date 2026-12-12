@@ -27,6 +27,7 @@ mutual
     | v4f64
     | v8f64
     | ptr (elem : C0Type)
+    | fnPtr (ret : C0Type) (params : List C0Type)
     | array (elem : C0Type) (len : Option Nat)
     | structRef (name : String)
     | unionRef (name : String)
@@ -88,6 +89,7 @@ inductive Expr : Type
   | arrow (e : Expr) (fld : String)
   | index (arr idx : Expr)
   | call (fn : String) (args : List Expr)
+  | callInd (callee : Expr) (args : List Expr)
   deriving BEq, Inhabited
 
 /-- Assignable lvalues (locals or memory locations). -/
@@ -128,6 +130,7 @@ mutual
     | assign (lhs : LVal) (op : Option BinOp) (rhs : Expr)
     | incDec (lhs : LVal) (isInc : Bool)
     | callStmt (lhs : List CallTarget) (fn : String) (args : List Expr)
+    | callIndStmt (lhs : List CallTarget) (callee : Expr) (args : List Expr)
     | ifStmt (cond : Expr) (thn : Stmt) (els : Option Stmt)
     | whileStmt (cond : Expr) (body : Stmt)
     | doWhileStmt (body : Stmt) (cond : Expr)
@@ -231,6 +234,23 @@ structure CallTableDecl : Type where
     (args : List Expr) : Stmt :=
   .callStmt lhs (mkCallTableCallee tbl) (idx :: args)
 
+/-- Initializer value for a top-level `static const` C0 struct / fn-ptr / array declaration
+(emitted into `.rodata` or `.data.rel.ro` when containing function/rodata pointers). -/
+inductive ConstInitVal : Type
+  | expr (e : Expr)
+  | strLit (s : String)
+  | brace (items : List (Option String × ConstInitVal))
+  deriving BEq, Inhabited
+
+/-- Top-level `static const` struct, function-pointer, or array declaration. -/
+structure ConstStructDecl : Type where
+  ty : C0Type
+  name : String
+  init : ConstInitVal
+  lenExpr : Option Expr := none
+  isGlobal : Bool := false
+  deriving BEq, Inhabited
+
 /-- Top-level C0 declaration. -/
 inductive Decl : Type
   | typedef (name : String) (ty : C0Type)
@@ -239,6 +259,7 @@ inductive Decl : Type
   | fnDef (fn : FnDef)
   | enumConsts (items : List (String × Int))
   | constTable (td : ConstTableDecl)
+  | constStruct (sd : ConstStructDecl)
   | staticAssert (cond : Expr) (msg : String)
   | pragma (p : C0Pragma)
   deriving BEq, Inhabited
@@ -348,7 +369,7 @@ structure ConstInt : Type where
   | .int s w =>
     if w == 8 || w == 16 || w == 32 || w == 64 then pure (constIntOfSignedBits s w v)
     else throw s!"unsupported integer width {w} in constant cast"
-  | .ptr _ => pure (constIntOfSignedBits false 64 v)
+  | .ptr _ | .fnPtr _ _ => pure (constIntOfSignedBits false 64 v)
   | .typedefRef nm => throw s!"unresolved typedef '{nm}' in constant cast"
   | _ => throw "unsupported cast target in integer constant expression"
 
@@ -458,7 +479,7 @@ structure ConstInt : Type where
       (c.signed, c.bits)
   | .cast .bool _ => some (false, 1)
   | .cast (.int s w) _ => some (s, w)
-  | .cast (.ptr _) _ => some (false, 64)
+  | .cast (.ptr _) _ | .cast (.fnPtr _ _) _ => some (false, 64)
   | .sizeofTy _ | .sizeofExpr _ | .offsetof _ _ => some (false, 64)
   | .unary .lognot _ => some (true, 32)
   | .unary .pos sub | .unary .neg sub | .unary .bitnot sub =>
@@ -536,7 +557,8 @@ section ReprInstances
 open LeanQbe.T.Frontend.C0
 deriving instance Repr for C0Type, FieldDecl, IntSuffix, UnaryOp, BinOp,
   Expr, LVal, InitVal, CallTarget, SwitchArm, Stmt, StructDecl, FnSig,
-  C0Pragma, FnDef, ConstTableInit, ConstTableDecl, CallTableDecl, Decl, TranslationUnit
+  C0Pragma, FnDef, ConstTableInit, ConstTableDecl, CallTableDecl,
+  ConstInitVal, ConstStructDecl, Decl, TranslationUnit
 end ReprInstances
 
 end LeanQbe.T.Frontend.C0

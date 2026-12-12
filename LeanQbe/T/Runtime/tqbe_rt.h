@@ -18,9 +18,33 @@ extern "C" {
 
 #if defined(__GNUC__) || defined(__clang__)
 #define TQBE_C_UNUSED __attribute__((unused))
+#define TQBE_C_PACKED __attribute__((packed))
+#define TQBE_C_DIAG_PUSH _Pragma("GCC diagnostic push")
+#define TQBE_C_DIAG_POP _Pragma("GCC diagnostic pop")
+#if defined(__clang__)
+#if __has_warning("-Wcast-function-type")
+#define TQBE_C_IGNORE_FNCAST _Pragma("clang diagnostic ignored \"-Wcast-function-type\"")
+#else
+#define TQBE_C_IGNORE_FNCAST
+#endif
+#elif defined(__GNUC__) && (__GNUC__ >= 8)
+#define TQBE_C_IGNORE_FNCAST _Pragma("GCC diagnostic ignored \"-Wcast-function-type\"")
+#else
+#define TQBE_C_IGNORE_FNCAST
+#endif
 #else
 #define TQBE_C_UNUSED
+#define TQBE_C_PACKED
+#define TQBE_C_DIAG_PUSH
+#define TQBE_C_DIAG_POP
+#define TQBE_C_IGNORE_FNCAST
 #endif
+
+static inline uint64_t tqbe_fnptr_to_u64(void (*fn)(void)) {
+  uint64_t u = 0ULL;
+  memcpy(&u, &fn, sizeof(u) < sizeof(fn) ? sizeof(u) : sizeof(fn));
+  return u;
+}
 
 #if defined(__cplusplus) && (__cplusplus >= 201103L)
 #define TQBE_C_ALIGNAS(n) alignas(n)

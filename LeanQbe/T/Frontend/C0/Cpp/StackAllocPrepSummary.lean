@@ -209,6 +209,7 @@ def isKnownSafeExternalCall (nm : String) : Bool :=
   nm == "c0_abort" || nm.startsWith "c0_slab_" || nm.startsWith "c0_page_" ||
   nm.startsWith "c0_buddy_" || nm.startsWith "c0_f64_" ||
   nm == "c0_malloc" || nm == "c0_calloc" || nm == "c0_realloc" || nm == "c0_free" ||
+  nm == "c0_mheap_malloc" || nm == "c0_mheap_realloc" || nm == "c0_mheap_free" ||
   nm == "bssl_make_span" || nm == "bssl_make_const_span" ||
   nm == "bssl_memzero" || nm == "bssl_cleanse" || nm == "bssl_crypto_memcmp" ||
   nm.startsWith "__cpp0_fnref_"
@@ -501,6 +502,23 @@ def lookupSummaryForCall? (sym : SymbolTable) (effs : FnEscapeEffects) (fn : Lis
     let tuPfx := "__cpp0_fnreftbl_tu"
     if tblNm.startsWith tuPfx then
       let rest := (tblNm.drop tuPfx.length).toString
+      let thPfx := s!"__cpp0_fnref_th_tu{rest}_"
+      let thNames := dedupStr (sym.fnByMangled.toList.filterMap fun (nm, _) =>
+        if nm.startsWith thPfx then
+          let suf := (nm.drop thPfx.length).toString
+          if !suf.isEmpty && suf.all Char.isDigit then some nm else none
+        else none)
+      if thNames.isEmpty then none
+      else
+        (thNames.foldlM (fun acc th =>
+          match effs.byFn.get? th with
+          | some s => some (mergeSummary acc s)
+          | none => none) {}).map fun s => shiftSummaryParams s 1
+    else none
+  else if let some indTag := parseIndCallCallee? stem then
+    let tuPfx := "fnref_tu"
+    if indTag.startsWith tuPfx then
+      let rest := (indTag.drop tuPfx.length).toString
       let thPfx := s!"__cpp0_fnref_th_tu{rest}_"
       let thNames := dedupStr (sym.fnByMangled.toList.filterMap fun (nm, _) =>
         if nm.startsWith thPfx then

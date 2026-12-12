@@ -86,13 +86,6 @@ static u64 cgs_ppoly_add_cli(FlintPolyCtx *ctx, cgs_ppoly_t *out,
     fmpz_mpoly_t tmp;
     tmp.coeffs = NULL; tmp.exps = NULL; tmp.length = 0ULL; tmp.alloc = 0ULL; tmp.nvars = a->nparams;
     if (!fmpz_mpoly_set(ctx->arena, &tmp, &a->terms[i].coeff)) return 0ULL;
-    /* Insert by adding */
-    for (u64 t = 0; t < tmp.length; t++) {
-      u64 ea = (a->nparams >= 1ULL) ? (u64)tmp.exps[t] : 0ULL;
-      i64 c_dummy = 0;
-      (void)c_dummy;
-      (void)ea;
-    }
     /* Direct term merge */
     u64 pos = 0ULL;
     while (pos < out->length &&
@@ -168,7 +161,8 @@ static u64 cgs_ppoly_mul_cli(FlintPolyCtx *ctx, cgs_ppoly_t *out,
 
 static u64 parse_cgs_atom(ParseCtx *p, cgs_ppoly_t *out) {
   skip_ws(p);
-  cgs_ppoly_zero(out, 1ULL);
+  u64 np = p->nparams ? p->nparams : 1ULL;
+  cgs_ppoly_zero(out, np);
   if (*p->s == '(') {
     p->s++;
     if (!parse_cgs_expr(p, out)) return 0ULL;
@@ -180,7 +174,7 @@ static u64 parse_cgs_atom(ParseCtx *p, cgs_ppoly_t *out) {
   if (*p->s == '-') {
     p->s++;
     cgs_ppoly_t sub, zero;
-    cgs_ppoly_zero(&zero, 1ULL);
+    cgs_ppoly_zero(&zero, np);
     if (!parse_cgs_atom(p, &sub)) return 0ULL;
     return cgs_ppoly_add_cli(p->pctx, out, &zero, &sub, 1);
   }
@@ -195,12 +189,14 @@ static u64 parse_cgs_atom(ParseCtx *p, cgs_ppoly_t *out) {
     return cgs_ppoly_add_term_1p(p->pctx, out, 1, 0ULL, 0ULL, 1ULL);
   }
   if (isdigit((unsigned char)*p->s)) {
-    i64 val = 0;
+    u64 uval = 0ULL;
     while (isdigit((unsigned char)*p->s)) {
-      val = val * 10 + (*p->s - '0');
+      u64 d = (u64)(*p->s - '0');
+      if (uval > ((u64)INT64_MAX - d) / 10ULL) { p->err = 1; return 0ULL; }
+      uval = uval * 10ULL + d;
       p->s++;
     }
-    return cgs_ppoly_add_term_1p(p->pctx, out, val, 0ULL, 0ULL, 0ULL);
+    return cgs_ppoly_add_term_1p(p->pctx, out, (i64)uval, 0ULL, 0ULL, 0ULL);
   }
   p->err = 1;
   return 0ULL;
@@ -216,10 +212,13 @@ static u64 parse_cgs_power(ParseCtx *p, cgs_ppoly_t *out) {
     if (!isdigit((unsigned char)*p->s)) { p->err = 1; return 0ULL; }
     u64 e = 0ULL;
     while (isdigit((unsigned char)*p->s)) {
-      e = e * 10ULL + (u64)(*p->s - '0');
+      u64 d = (u64)(*p->s - '0');
+      if (e > 16ULL || e * 10ULL + d > 16ULL) { p->err = 1; return 0ULL; }
+      e = e * 10ULL + d;
       p->s++;
     }
-    cgs_ppoly_zero(out, 1ULL);
+    u64 np = p->nparams ? p->nparams : 1ULL;
+    cgs_ppoly_zero(out, np);
     if (!cgs_ppoly_add_term_1p(p->pctx, out, 1, 0ULL, 0ULL, 0ULL)) return 0ULL;
     for (u64 k = 0; k < e; k++) {
       cgs_ppoly_t prod;
@@ -898,6 +897,82 @@ static int run_all_scenarios(DemoEnv *env, int verbose, int show_desmos, FILE *j
   return 0;
 }
 
+/* Regression self-tests closing Audit R106 P1-5 & P2-4 edge cases */
+static int run_self_tests(DemoEnv *env) {
+  static cgs_system_t sys;
+  static cgs_cad_result_t cad;
+
+  /* R106-1: tail_reduce sign preservation on G = {x + 1, y^2 + 3*x + 2} => {x + 1, y^2 - 1} */
+  demo_env_reset(env);
+  {
+    cgs_ppoly_t gens[2];
+    ASSERT_TRUE(parse_cgs1_string(&env->pctx, &gens[0], "x + 1"));
+    ASSERT_TRUE(parse_cgs1_string(&env->pctx, &gens[1], "y^2 + 3*x + 2"));
+    ASSERT_TRUE(cgs_compute(&env->pctx, &sys, gens, 2ULL));
+    ASSERT_TRUE(sys.n_strata == 1ULL && sys.strata[0].n_G == 2ULL);
+    const cgs_ppoly_t *gy = &sys.strata[0].G[1];
+    ASSERT_TRUE(gy->length == 2ULL && gy->terms[0].ey == 2ULL && gy->terms[1].ey == 0ULL &&
+                gy->terms[1].ex == 0ULL);
+    ASSERT_TRUE(gy->terms[1].coeff.length == 1ULL &&
+                bi_is_neg(&env->pool, gy->terms[1].coeff.coeffs[0]) != 0ULL);
+  }
+
+  /* R106-2: CAD projection of G[1..] on f = x, g = y^2 - a => bifurcation at a = 0 (0 -> 1 -> 2) */
+  demo_env_reset(env);
+  {
+    cgs_ppoly_t gens[2];
+    ASSERT_TRUE(parse_cgs1_string(&env->pctx, &gens[0], "x"));
+    ASSERT_TRUE(parse_cgs1_string(&env->pctx, &gens[1], "y^2 - a"));
+    ASSERT_TRUE(cgs_compute(&env->pctx, &sys, gens, 2ULL));
+    ASSERT_TRUE(cgs_real_bifurcation_cad(&env->qctx, &cad, &gens[0], &gens[1], &sys));
+    ASSERT_TRUE(cad.n_crit == 1ULL && cad.n_cells == 3ULL);
+    ASSERT_TRUE(qqbar_is_zero(&cad.crit_vals[0]));
+    ASSERT_TRUE(cad.cells[0].n_real_pts == 0ULL);
+    ASSERT_TRUE(cad.cells[1].n_real_pts == 1ULL && cad.cells[1].total_mult == 2ULL);
+    ASSERT_TRUE(cad.cells[2].n_real_pts == 2ULL && cad.cells[2].total_mult == 2ULL);
+  }
+
+  /* R106-3: Degenerate zero curves (0, 0) => has_common_component = 1 */
+  demo_env_reset(env);
+  {
+    cci_biv_t zf, zg;
+    cci_biv_zero(&zf);
+    cci_biv_zero(&zg);
+    cci_result_t res;
+    ASSERT_TRUE(cci_intersect(&env->qctx, &res, &zf, &zg));
+    ASSERT_TRUE(res.has_common_component == 1ULL);
+  }
+
+  /* R106-4: High-degree (> CCI_MAX_PTS) root isolation fails closed with ZERO OOB */
+  demo_env_reset(env);
+  {
+    /* Build prod_{k=1}^{35} (x - k) (degree 35 > CCI_MAX_PTS=32, 35 real roots) */
+    fmpz_poly_t p, lin, prod;
+    cci_zpoly_init(&p); cci_zpoly_init(&lin); cci_zpoly_init(&prod);
+    ASSERT_TRUE(fmpz_poly_one(&env->arena, &p));
+    for (i64 k = 1; k <= 35; k++) {
+      i64 c[2] = { -k, 1 };
+      ASSERT_TRUE(cci_zpoly_from_i64(&env->pctx, &lin, c, 2ULL));
+      ASSERT_TRUE(fmpz_poly_mul(&env->pctx, &prod, &p, &lin));
+      p = prod;
+    }
+    qqbar_t small_buf[4];
+    u64 cnt = cci_zpoly_real_roots(&env->qctx, small_buf, NULL, 4ULL, &p);
+    ASSERT_TRUE(cnt == QQBAR_ERR_COUNT); /* safely refused > max_roots with ZERO OOB! */
+  }
+
+  /* R106-5: Parser rejects integer overflow and excessive exponent cleanly without UB */
+  demo_env_reset(env);
+  {
+    cci_biv_t tmp;
+    ASSERT_TRUE(!parse_biv_string(&env->pctx, &tmp, "999999999999999999999*x"));
+    ASSERT_TRUE(!parse_biv_string(&env->pctx, &tmp, "x^100 + y"));
+  }
+
+  printf("ALL 5 CURVE-INTERSECT R106 SELF-TESTS PASSED!\n");
+  return 0;
+}
+
 int main(int argc, char **argv) {
   static DemoEnv env;
   int verbose = 0;
@@ -905,7 +980,9 @@ int main(int argc, char **argv) {
   const char *json_path = NULL;
 
   for (int i = 1; i < argc; i++) {
-    if (strcmp(argv[i], "--verbose") == 0 || strcmp(argv[i], "-v") == 0) {
+    if (strcmp(argv[i], "--self-test") == 0) {
+      return run_self_tests(&env);
+    } else if (strcmp(argv[i], "--verbose") == 0 || strcmp(argv[i], "-v") == 0) {
       verbose = 1;
     } else if (strcmp(argv[i], "--desmos") == 0) {
       desmos = 1;

@@ -7,11 +7,8 @@ module
 public import LeanQbe.T.Std.Alloc.Src.Slab
 public import LeanQbe.T.Std.Alloc.Spec.Slab
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Join
-import Kraken.Separation
 
 /-!
 # WP Soundness Proof for `c0_realloc` (`Proofs/Slab/c0_realloc.lean`)
@@ -24,6 +21,7 @@ preservation and OOM preservation of the original block.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Alloc.Proofs.Slab
 
@@ -55,14 +53,36 @@ private theorem allocMap_erase_insert_comm {live : AllocMap} {p p2 : BitVec 64} 
     · rw [AllocMap.erase_ne _ hqp, AllocMap.insert_ne _ hqp2, AllocMap.insert_ne _ hqp2,
         AllocMap.erase_ne _ hqp]
 
+private theorem sep_swap12_ra (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
+private theorem ra_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C) m) :
+    (A ⋆ (B ⋆ C)) m := by rwa [sep_assoc] at h
+
+private theorem ra_assoc_l {A B C : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (B ⋆ C)) m) :
+    (A ⋆ B ⋆ C) m := by rwa [← sep_assoc] at h
+
+private theorem ra_to_copy {Inv Reg B1 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (Inv ⋆ Reg ⋆ (B1 ⋆ R)) m) : (B1 ⋆ Reg ⋆ (Inv ⋆ R)) m := by
+  have h0 : (Inv ⋆ (Reg ⋆ (B1 ⋆ R))) m := by simpa only [sep_assoc] using h
+  rw [sep_swap12_ra Reg B1, sep_swap12_ra Inv B1, sep_swap12_ra Inv Reg] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem ra_from_copy {B1 B2 Inv R : Mem 64 → Prop} {m : Mem 64}
+    (h : (B1 ⋆ B2 ⋆ (Inv ⋆ R)) m) : (Inv ⋆ B1 ⋆ (B2 ⋆ R)) m := by
+  have h0 : (B1 ⋆ (B2 ⋆ (Inv ⋆ R))) m := by simpa only [sep_assoc] using h
+  rw [sep_swap12_ra B2 Inv, sep_swap12_ra B1 Inv] at h0
+  simpa only [sep_assoc] using h0
+
 private theorem bytes_sep_to_region {p : BitVec 64} {bs : List UInt8} {cap : Nat}
     {P R : Mem 64 → Prop} {m : Mem 64}
     (hlen : bs.length = cap) (hm : (P ⋆ bytes p bs ⋆ R) m) :
     (P ⋆ region p cap ⋆ R) m := by
-  have hm1 : (bytes p bs ⋆ (P ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hm1 : (bytes p bs ⋆ (P ⋆ R)) m := by rwa [sep_comm P (bytes p bs), sep_assoc] at hm
   have hm2 : (region p cap ⋆ (P ⋆ R)) m :=
     sep_mono (fun _ hx => by rw [← hlen]; exact bytes_to_region hx) hm1
-  exact sep_cast hm2 (by ac_rfl)
+  rwa [← sep_assoc, sep_comm (region p cap) P] at hm2
 
 public section
 
@@ -103,8 +123,7 @@ theorem c0_realloc_wp (Γ : Env)
       have ⟨_, hp_al, hold16, hold_al, hfit64⟩ :
           p ≠ 0#64 ∧ p.toNat % 16 = 0 ∧ 16 ≤ oldCap ∧ oldCap % 16 = 0 ∧
             p.toNat + oldCap < 2 ^ 64 := by
-        have hm' : (AllocHeapInv h poolBase poolCap live ⋆ (bytes p bs ⋆ R)) m :=
-          sep_cast hm (by ac_rfl)
+        have hm' := ra_assoc_r hm
         rcases sep_ex_l.mp hm' with ⟨st, hm1⟩
         rcases sep_pure_l.mp hm1 with ⟨hawf, hm1⟩
         rcases sep_pure_l.mp hm1 with ⟨hlive_st, _⟩
@@ -117,7 +136,7 @@ theorem c0_realloc_wp (Γ : Env)
         fsteps_nogrp
         ftactic =>
           apply wp_call_of_spec; apply hUsable; dsimp only [vals, Arg.val]
-          refine ⟨poolBase, poolCap, live, bytes p bs ⋆ R, sep_cast hm (by ac_rfl), ?_⟩
+          refine ⟨poolBase, poolCap, live, bytes p bs ⋆ R, ra_assoc_r hm, ?_⟩
           intro oldCapBv holdBv
           have hold_eq : oldCapBv.toNat = oldCap := by
             rw [ite_eq_right hp0, hlive] at holdBv; exact holdBv
@@ -131,14 +150,14 @@ theorem c0_realloc_wp (Γ : Env)
               · intro _J _ m1 hm1_eq
                 subst hm1_eq
                 apply wp_call_of_spec; apply hMalloc; dsimp only [vals, Arg.val]
-                refine ⟨poolBase, poolCap, live, bytes p bs ⋆ R, sep_cast hm (by ac_rfl), ?_⟩
+                refine ⟨poolBase, poolCap, live, bytes p bs ⋆ R, ra_assoc_r hm, ?_⟩
                 intro p2 m1 hres
                 rcases hres with ⟨rfl, hoom, hm1⟩ |
                     ⟨newCap, hp2_ne, hp2_al, hnew_ge, hnew_ac, hnew16, hnew_al, hnew_fit,
                       hp2_none, hm1⟩
                 · sym =>
                     fsteps
-                    tactic => exact hbranch 0#64 m1 (Or.inl ⟨rfl, hoom, sep_cast hm1 (by ac_rfl)⟩)
+                    tactic => exact hbranch 0#64 m1 (Or.inl ⟨rfl, hoom, ra_assoc_l hm1⟩)
                 · have hp2_ne_p : p2 ≠ p := fun heq => by
                     rw [heq, hlive] at hp2_none; nomatch hp2_none
                   sym =>
@@ -153,13 +172,13 @@ theorem c0_realloc_wp (Γ : Env)
                           AllocHeapInv h poolBase poolCap (AllocMap.insert live p2 newCap) ⋆ R,
                           by rw [hcl, hbs_len]; exact Nat.min_le_left _ _,
                           by rw [hcl]; exact Nat.le_trans (Nat.min_le_right _ _) hnew_ge,
-                          by omega, by omega, sep_cast hm1 (by ac_rfl), ?_⟩
+                          by omega, by omega, ra_to_copy hm1, ?_⟩
                         intro bs2 m2 hbs2_len hbs2_take hm2
                         rw [hcl] at hbs2_take
                         have hm2_free :
                             (AllocHeapInv h poolBase poolCap (AllocMap.insert live p2 newCap) ⋆
                               region p oldCap ⋆ (bytes p2 bs2 ⋆ R)) m2 :=
-                          bytes_sep_to_region hbs_len (sep_cast hm2 (by ac_rfl))
+                          bytes_sep_to_region hbs_len (ra_from_copy hm2)
                         apply wp_call_of_spec; apply hFree; dsimp only [vals, Arg.val]
                         refine ⟨poolBase, poolCap, AllocMap.insert live p2 newCap, bytes p2 bs2 ⋆ R,
                           ?_⟩
@@ -174,7 +193,7 @@ theorem c0_realloc_wp (Γ : Env)
                             exact hbranch p2 m3 (Or.inr ⟨newCap, bs2, hp2_ne, hp2_al, hnew_ge,
                               hnew_ac ▸ Nat.le_max_right _ _, hnew16, hnew_al, hnew_fit,
                               by rw [AllocMap.erase_ne _ hp2_ne_p]; exact hp2_none,
-                              hbs2_len, hbs2_take, sep_cast hm3 (by ac_rfl)⟩)
+                              hbs2_len, hbs2_take, ra_assoc_l hm3⟩)
                       · intro J hJ
                         sym =>
                           fsteps

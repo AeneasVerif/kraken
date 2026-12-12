@@ -1230,6 +1230,57 @@ class TestJ1JitTierFirewall(unittest.TestCase):
             )
             self.assertEqual(_by_id(fw.run_audit(root))["J1"].violations, [])
 
+    def test_r104_p1_1_j1_catches_extern_and_implemented_by_attrs(self) -> None:
+        """Audit R104 P1-1: `[J1-b]` catches `@[extern]` & `@[implemented_by]` (incl. Kraken/)."""
+        r104_bad = {
+            "Kraken/RISCV/EvilExt.lean": 'module\n@[extern "evil_c"] opaque pwn : Nat\n',
+            "Kraken/RISCV/EvilImp.lean": "module\n@[implemented_by evil] def pwn : Nat := 0\n",
+            "Kraken/EvilRootExt.lean": 'module\n@[expose, extern "evil_c"] def pwn : Nat := 0\n',
+            "Kraken/EvilRootImp.lean": "module\n@[inline, implemented_by evil] def pwn : Nat := 0\n",
+            "Kraken/RISCV/GuillExt.lean": 'module\n@[«extern» "evil_c"] opaque pwn : Nat\n',
+            "Kraken/RISCV/GuillImp.lean": "module\n@[«implemented_by» evil] def pwn : Nat := 0\n",
+            "Kraken/RISCV/BracketExt.lean": (
+                'module\n@[inherit_doc «a]b», extern "evil_c"] opaque pwn : Nat\n'
+            ),
+            "Kraken/RISCV/MlImp.lean": "module\n@[\n  implemented_by evil\n] def pwn : Nat := 0\n",
+            "LeanQbe/T/R104Ext.lean": 'module\n@[extern "evil_c"] opaque pwn : Nat\n',
+            "LeanQbe/T/R104Imp.lean": "module\n@[implemented_by evil] def pwn : Nat := 0\n",
+            # Allowlisted files must STILL reject unauthorized attributes!
+            "Kraken/RISCV/Parser/Elab.lean": "module\n@[implemented_by evilImpl] opaque p : Nat\n",
+            "tier1/Tier1/Gpu/NumOptGpu.lean": 'module\n@[extern "evil_gpu_sym"] opaque p : Nat\n',
+            "LeanQbe/T/FastInterp/ByteArrayLE.lean": 'module\n@[extern "evil_c"] opaque p : Nat\n',
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), r104_bad)
+            j1_files = {v.file for v in _by_id(fw.run_audit(root))["J1"].violations}
+            for rel, src in r104_bad.items():
+                self.assertRegex(src, fw_allowlists.J1_BANNED_TOKEN_PRE_RE, rel)
+                self.assertRegex(src.encode("utf-8"), rjt._BANNED_PRE_BYTES_RE, rel)
+                self.assertIn(rel, j1_files, rel)
+
+        # Positive controls: allowlisted polyfill/FFI/parser/GPU attrs stay clean.
+        r104_ok = {
+            "LeanQbe/T/FastInterp/ByteArrayLE.lean": (
+                'module\n@[expose, extern c inline "({ uint32_t v = 0; v; })"]\n'
+                "def okPoly : UInt32 := 0\n"
+            ),
+            "native/LeanQbeNative.lean": (
+                'module\n@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
+                "private opaque okNat : IO Unit\n"
+            ),
+            "Kraken/RISCV/Parser/Elab.lean": (
+                "module\n@[implemented_by parseMetaImpl]\nopaque m : Nat\n"
+                "@[implemented_by parseImpl]\nopaque p : Nat\n"
+            ),
+            "tier1/Tier1/Gpu/NumOptGpu.lean": (
+                'module\n@[extern "lean_numopt_gpu_probe_available"]\nopaque a : IO Bool\n'
+                '@[extern "lean_numopt_gpu_solve_stage1"]\nopaque b : IO Unit\n'
+            ),
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), r104_ok)
+            self.assertEqual(_by_id(fw.run_audit(root))["J1"].violations, [])
+
 
 if __name__ == "__main__":
     unittest.main()

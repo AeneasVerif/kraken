@@ -4,8 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Logic.C0Grind
-
 /-!
 # Verified 256-Bit Slab Bitmap Theory (`Bitmap256`)
 
@@ -15,33 +13,30 @@ Pure `<= std3` mathematical library for 256-bit bitmaps stored as `Vector (BitVe
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Std.Alloc.Proofs.Lib
-
-open LeanQbe.T.C0Grind
-open scoped LeanQbe.T.C0Grind
 
 /-! ## 1. 64-Bit Word Primitives (`ctz64`, `popcnt64`, `lowMask64`) -/
 
 /-- Count trailing zeros of a 64-bit word (`0..63` if nonzero, `64` if zero),
     matching `LeanQbe.T.OpCode.ctz 64` (`w.reverse.clz`). -/
-def ctz64 (w : BitVec 64) : Nat :=
+@[expose] def ctz64 (w : BitVec 64) : Nat :=
   w.reverse.clz.toNat
 
 /-- Population count of a 64-bit word (`0..64`),
     matching `LeanQbe.T.OpCode.popcnt 64` (`w.cpop`). -/
-def popcnt64 (w : BitVec 64) : Nat :=
+@[expose] def popcnt64 (w : BitVec 64) : Nat :=
   w.cpop.toNat
 
 /-- 64-bit mask with the lowest `min k 64` bits set to `1` and all higher bits `0`. -/
-def lowMask64 (k : Nat) : BitVec 64 :=
+@[expose] def lowMask64 (k : Nat) : BitVec 64 :=
   if k ≥ 64 then BitVec.allOnes 64 else (1#64 <<< k) - 1#64
 
-theorem ctz64_eq_ctz (w : BitVec 64) : ctz64 w = w.ctz.toNat := by
+private theorem ctz64_eq_ctz (w : BitVec 64) : ctz64 w = w.ctz.toNat := by
   unfold ctz64; rw [BitVec.ctz_eq_reverse_clz]
 
-@[simp] theorem ctz64_zero : ctz64 0#64 = 64 := by
+@[simp] private theorem ctz64_zero : ctz64 0#64 = 64 := by
   rw [ctz64_eq_ctz]; simp
 
 theorem ctz64_lt_64_iff (w : BitVec 64) : ctz64 w < 64 ↔ w ≠ 0#64 := by
@@ -56,11 +51,11 @@ theorem getLsbD_ctz64 {w : BitVec 64} (hne : w ≠ 0#64) :
     w.getLsbD (ctz64 w) = true := by
   rw [ctz64_eq_ctz]; exact BitVec.getLsbD_true_ctz_of_ne_zero hne
 
-theorem getLsbD_false_of_lt_ctz64 {w : BitVec 64} {j : Nat} (hj : j < ctz64 w) :
+private theorem getLsbD_false_of_lt_ctz64 {w : BitVec 64} {j : Nat} (hj : j < ctz64 w) :
     w.getLsbD j = false := by
   rw [ctz64_eq_ctz] at hj; exact BitVec.getLsbD_false_of_lt_ctz hj
 
-theorem ctz64_eq_iff (w : BitVec 64) {k : Nat} (hk : k < 64) :
+private theorem ctz64_eq_iff (w : BitVec 64) {k : Nat} (hk : k < 64) :
     ctz64 w = k ↔ w.getLsbD k = true ∧ ∀ j < k, w.getLsbD j = false := by
   constructor
   · intro heq
@@ -96,45 +91,53 @@ theorem lowMask64_getLsbD (k i : Nat) :
 /-! ### Recursive bit-count specification of `popcnt64` -/
 
 /-- Sum of the lowest `n` bits of `w` (`0..n`). -/
-def bitCount {m : Nat} (w : BitVec m) : Nat → Nat
+@[expose] def bitCount {m : Nat} (w : BitVec m) : Nat → Nat
   | 0 => 0
   | n + 1 => bitCount w n + (w.getLsbD n).toNat
 
 theorem bitCount_le {m : Nat} (w : BitVec m) (n : Nat) : bitCount w n ≤ n := by
   induction n with
-  | zero => simp [bitCount]
-  | succ n ih => simp only [bitCount]; cases w.getLsbD n <;> simp <;> omega
+  | zero => exact Nat.zero_le 0
+  | succ n ih => dsimp only [bitCount]; cases w.getLsbD n <;> simp <;> omega
 
-theorem bitCount_eq_of_eq {m₁ m₂ : Nat} {w₁ : BitVec m₁} {w₂ : BitVec m₂} {n : Nat}
+private theorem bitCount_eq_of_eq {m₁ m₂ : Nat} {w₁ : BitVec m₁} {w₂ : BitVec m₂} {n : Nat}
     (h : ∀ i < n, w₁.getLsbD i = w₂.getLsbD i) :
     bitCount w₁ n = bitCount w₂ n := by
   induction n with
   | zero => rfl
   | succ n ih =>
-    simp only [bitCount, ih (fun i hi => h i (Nat.lt_succ_of_lt hi)), h n (Nat.lt_succ_self n)]
+    dsimp only [bitCount]
+    rw [ih (fun i hi => h i (Nat.lt_succ_of_lt hi)), h n (Nat.lt_succ_self n)]
 
-theorem bitCount_zero {m : Nat} (n : Nat) : bitCount (0#m) n = 0 := by
-  induction n with | zero => rfl | succ n ih => simp [bitCount, ih]
+private theorem bitCount_zero {m : Nat} (n : Nat) : bitCount (0#m) n = 0 := by
+  induction n with
+  | zero => rfl
+  | succ n ih => dsimp only [bitCount]; rw [ih]; simp
 
-theorem bitCount_allOnes {m : Nat} {n : Nat} (hn : n ≤ m) :
+private theorem bitCount_allOnes {m : Nat} {n : Nat} (hn : n ≤ m) :
     bitCount (BitVec.allOnes m) n = n := by
-  induction n with | zero => rfl | succ n ih => simp [bitCount, ih (by omega), show n < m by omega]
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    dsimp only [bitCount]
+    rw [ih (by omega)]; simp [show n < m by omega]
 
-theorem bitCount_not {m : Nat} (w : BitVec m) {n : Nat} (hn : n ≤ m) :
+private theorem bitCount_not {m : Nat} (w : BitVec m) {n : Nat} (hn : n ≤ m) :
     bitCount (~~~w) n + bitCount w n = n := by
   induction n with
-  | zero => simp [bitCount]
+  | zero => rfl
   | succ n ih =>
     have ih' := ih (by omega)
-    simp only [bitCount, BitVec.getLsbD_not, show n < m by omega, decide_true, Bool.true_and]
+    dsimp only [bitCount]
+    simp only [BitVec.getLsbD_not, show n < m by omega, decide_true, Bool.true_and]
     cases w.getLsbD n <;> simp <;> omega
 
-theorem bitCount_eq_zero_iff {m : Nat} (w : BitVec m) (n : Nat) :
+private theorem bitCount_eq_zero_iff {m : Nat} (w : BitVec m) (n : Nat) :
     bitCount w n = 0 ↔ ∀ i < n, w.getLsbD i = false := by
   induction n with
-  | zero => simp [bitCount]
+  | zero => exact Iff.intro (fun _ _ hi => nomatch hi) (fun _ => rfl)
   | succ n ih =>
-    simp only [bitCount]
+    dsimp only [bitCount]
     constructor
     · intro h i hi
       by_cases hin : i < n
@@ -142,15 +145,15 @@ theorem bitCount_eq_zero_iff {m : Nat} (w : BitVec m) (n : Nat) :
       · have hin' : i = n := by omega
         subst hin'; cases hb : w.getLsbD i <;> simp_all
     · intro h
-      simp [ih.mpr (fun i hi => h i (Nat.lt_succ_of_lt hi)), h n (Nat.lt_succ_self n)]
+      rw [ih.mpr (fun i hi => h i (Nat.lt_succ_of_lt hi)), h n (Nat.lt_succ_self n)]; rfl
 
-theorem bitCount_update {m : Nat} {w₁ w₂ : BitVec m} {k n : Nat}
+private theorem bitCount_update {m : Nat} {w₁ w₂ : BitVec m} {k n : Nat}
     (hk : k < n) (hother : ∀ i < n, i ≠ k → w₁.getLsbD i = w₂.getLsbD i) :
     bitCount w₁ n + (w₂.getLsbD k).toNat = bitCount w₂ n + (w₁.getLsbD k).toNat := by
   induction n with
   | zero => omega
   | succ n ih =>
-    simp only [bitCount]
+    dsimp only [bitCount]
     by_cases hkn : k = n
     · subst hkn
       have := bitCount_eq_of_eq (w₁ := w₁) (w₂ := w₂) (n := k)
@@ -177,7 +180,7 @@ private theorem cpop_toNat_eq_bitCount :
     have hle := bitCount_le (w.setWidth m) m
     have hpow : m + 1 < 2 ^ (m + 1) := Nat.lt_two_pow_self
     have hbc : bitCount w (m + 1) = bitCount (w.setWidth m) m + (w.getLsbD m).toNat := by
-      simp only [bitCount]; congr 1
+      dsimp only [bitCount]; congr 1
       exact bitCount_eq_of_eq (fun j hj => by rw [BitVec.getLsbD_setWidth]; simp [hj])
     have hcpop : w.cpop = BitVec.setWidth (m + 1) (w.setWidth m).cpop +
         BitVec.ofNat (m + 1) w.msb.toNat := by
@@ -195,21 +198,21 @@ private theorem cpop_toNat_eq_bitCount :
 theorem popcnt64_eq_bitCount (w : BitVec 64) : popcnt64 w = bitCount w 64 :=
   cpop_toNat_eq_bitCount w
 
-@[simp] theorem popcnt64_zero : popcnt64 0#64 = 0 := by
+@[simp] private theorem popcnt64_zero : popcnt64 0#64 = 0 := by
   rw [popcnt64_eq_bitCount, bitCount_zero]
 
-@[simp] theorem popcnt64_allOnes : popcnt64 (BitVec.allOnes 64) = 64 := by
+@[simp] private theorem popcnt64_allOnes : popcnt64 (BitVec.allOnes 64) = 64 := by
   rw [popcnt64_eq_bitCount, bitCount_allOnes (Nat.le_refl 64)]
 
 theorem popcnt64_le_64 (w : BitVec 64) : popcnt64 w ≤ 64 := by
   rw [popcnt64_eq_bitCount]; exact bitCount_le w 64
 
-theorem popcnt64_eq_zero_iff (w : BitVec 64) : popcnt64 w = 0 ↔ w = 0#64 := by
+private theorem popcnt64_eq_zero_iff (w : BitVec 64) : popcnt64 w = 0 ↔ w = 0#64 := by
   rw [popcnt64_eq_bitCount, bitCount_eq_zero_iff]
   exact ⟨fun h => BitVec.eq_of_getLsbD_eq fun i hi => by simp [h i hi],
          fun h i _ => by subst h; simp⟩
 
-theorem popcnt64_not (w : BitVec 64) : popcnt64 (~~~w) = 64 - popcnt64 w := by
+private theorem popcnt64_not (w : BitVec 64) : popcnt64 (~~~w) = 64 - popcnt64 w := by
   rw [popcnt64_eq_bitCount, popcnt64_eq_bitCount]
   have := bitCount_not w (Nat.le_refl 64); omega
 
@@ -222,7 +225,7 @@ private theorem getLsbD_one_shiftLeft {w i j : Nat} (hi : i < w) (hj : j < w) :
     · simp [hj, hlt, hji]
     · simp [hj, show ¬(j < i) by omega, hji, BitVec.getLsbD_one, show j - i ≠ 0 by omega]
 
-theorem popcnt64_set_of_false {w : BitVec 64} {i : Nat} (hi : i < 64)
+private theorem popcnt64_set_of_false {w : BitVec 64} {i : Nat} (hi : i < 64)
     (hf : w.getLsbD i = false) :
     popcnt64 (w ||| (1#64 <<< i)) = popcnt64 w + 1 := by
   rw [popcnt64_eq_bitCount, popcnt64_eq_bitCount]
@@ -232,7 +235,7 @@ theorem popcnt64_set_of_false {w : BitVec 64} {i : Nat} (hi : i < 64)
     rw [BitVec.getLsbD_or, getLsbD_one_shiftLeft hi hi]; simp
   rw [hself, hf] at hupd; simp at hupd; omega
 
-theorem popcnt64_clear_of_true {w : BitVec 64} {i : Nat} (hi : i < 64)
+private theorem popcnt64_clear_of_true {w : BitVec 64} {i : Nat} (hi : i < 64)
     (ht : w.getLsbD i = true) :
     popcnt64 (w &&& ~~~(1#64 <<< i)) + 1 = popcnt64 w := by
   rw [popcnt64_eq_bitCount, popcnt64_eq_bitCount]
@@ -243,15 +246,16 @@ theorem popcnt64_clear_of_true {w : BitVec 64} {i : Nat} (hi : i < 64)
     rw [BitVec.getLsbD_and, BitVec.getLsbD_not, getLsbD_one_shiftLeft hi hi]; simp [hi]
   rw [hself, ht] at hupd; simp at hupd; omega
 
-theorem popcnt64_lowMask64 {k : Nat} (hk : k ≤ 64) : popcnt64 (lowMask64 k) = k := by
+private theorem popcnt64_lowMask64 {k : Nat} (hk : k ≤ 64) : popcnt64 (lowMask64 k) = k := by
   rw [popcnt64_eq_bitCount]
   suffices ∀ n, n ≤ 64 → bitCount (lowMask64 k) n = min n k by
     simpa [Nat.min_eq_right hk] using this 64 (Nat.le_refl 64)
   intro n hn
   induction n with
-  | zero => simp [bitCount]
+  | zero => exact (Nat.zero_min k).symm
   | succ n ih =>
-    simp only [bitCount, ih (by omega), lowMask64_getLsbD, Nat.min_eq_left hk]
+    dsimp only [bitCount]
+    rw [ih (by omega), lowMask64_getLsbD, Nat.min_eq_left hk]
     by_cases hnk : n < k <;> simp [hnk] <;> omega
 
 /-! ## 2. 256-Bit Bitmap Representation (`Vector (BitVec 64) 4`) -/
@@ -260,46 +264,46 @@ theorem popcnt64_lowMask64 {k : Nat} (hk : k ≤ 64) : popcnt64 (lowMask64 k) = 
 abbrev Bitmap256 := Vector (BitVec 64) 4
 
 /-- Construct a `Bitmap256` from four explicit 64-bit words `bm0..bm3`. -/
-def Bitmap256.ofWords (bm0 bm1 bm2 bm3 : BitVec 64) : Bitmap256 :=
+@[expose] def Bitmap256.ofWords (bm0 bm1 bm2 bm3 : BitVec 64) : Bitmap256 :=
   #v[bm0, bm1, bm2, bm3]
 
 /-- All-zero 256-bit bitmap. -/
-def bmZero : Bitmap256 :=
+@[expose] def bmZero : Bitmap256 :=
   Bitmap256.ofWords 0#64 0#64 0#64 0#64
 
 /-- All-ones 256-bit bitmap. -/
-def bmAllOnes : Bitmap256 :=
+@[expose] def bmAllOnes : Bitmap256 :=
   Bitmap256.ofWords (BitVec.allOnes 64) (BitVec.allOnes 64)
     (BitVec.allOnes 64) (BitVec.allOnes 64)
 
 /-- Bitwise complement across all 4 words. -/
-def bmNot (bm : Bitmap256) : Bitmap256 :=
+private def bmNot (bm : Bitmap256) : Bitmap256 :=
   Bitmap256.ofWords (~~~bm[0]) (~~~bm[1]) (~~~bm[2]) (~~~bm[3])
 
 /-- Initial bitmap with the lowest `min slots 256` bits set to `1` and all higher bits `0`. -/
-def bmInitLow (slots : Nat) : Bitmap256 :=
+@[expose] def bmInitLow (slots : Nat) : Bitmap256 :=
   Bitmap256.ofWords
     (lowMask64 slots) (lowMask64 (slots - 64))
     (lowMask64 (slots - 128)) (lowMask64 (slots - 192))
 
 /-- Bit membership test: `true` iff `idx < 256` and bit `idx % 64` of `bm[idx / 64]` is `1`. -/
-def bmIsSet (bm : Bitmap256) (idx : Nat) : Bool :=
+@[expose] def bmIsSet (bm : Bitmap256) (idx : Nat) : Bool :=
   if h : idx < 256 then (bm[idx / 64]'(by omega)).getLsbD (idx % 64) else false
 
 /-- Set bit `idx` to `1` (no-op if `idx ≥ 256`). -/
-def bmSet (bm : Bitmap256) (idx : Nat) : Bitmap256 :=
+@[expose] def bmSet (bm : Bitmap256) (idx : Nat) : Bitmap256 :=
   if h : idx < 256 then
     bm.set (idx / 64) ((bm[idx / 64]'(by omega)) ||| (1#64 <<< (idx % 64))) (by omega)
   else bm
 
 /-- Clear bit `idx` to `0` (no-op if `idx ≥ 256`). -/
-def bmClear (bm : Bitmap256) (idx : Nat) : Bitmap256 :=
+@[expose] def bmClear (bm : Bitmap256) (idx : Nat) : Bitmap256 :=
   if h : idx < 256 then
     bm.set (idx / 64) ((bm[idx / 64]'(by omega)) &&& ~~~(1#64 <<< (idx % 64))) (by omega)
   else bm
 
 /-- Total number of `1` bits in `bm` (`0..256`). -/
-def bmPopcount (bm : Bitmap256) : Nat :=
+@[expose] def bmPopcount (bm : Bitmap256) : Nat :=
   popcnt64 bm[0] + popcnt64 bm[1] + popcnt64 bm[2] + popcnt64 bm[3]
 
 /-- Unrolled 4-word 0-word fast-skip search for the least set (`1`) bit in `0..255`. -/
@@ -329,7 +333,7 @@ def bmScanFirstFree (bm : Bitmap256) (slots : Nat) : Option Nat :=
   (List.range (min slots 256)).find? (fun i => !bmIsSet bm i)
 
 /-- Exact unrolled 4-word sequential-`if` selector matching `c0_slab_alloc` (`wi`, `w`). -/
-def c0SlabPickWord (bm : Bitmap256) : Nat × BitVec 64 :=
+private def c0SlabPickWord (bm : Bitmap256) : Nat × BitVec 64 :=
   let (wi, w) := (0, bm[0])
   let (wi, w) := if w == 0#64 then (1, bm[1]) else (wi, w)
   let (wi, w) := if w == 0#64 then (2, bm[2]) else (wi, w)
@@ -352,7 +356,7 @@ theorem bm_ext {bm₁ bm₂ : Bitmap256}
     show (w * 64 + b) % 64 = b by omega] at h1
   exact h1
 
-theorem bmIsSet_of_ge (bm : Bitmap256) {idx : Nat} (h : 256 ≤ idx) :
+private theorem bmIsSet_of_ge (bm : Bitmap256) {idx : Nat} (h : 256 ≤ idx) :
     bmIsSet bm idx = false := by
   unfold bmIsSet; simp [show ¬(idx < 256) by omega]
 
@@ -365,29 +369,50 @@ private theorem word_cases {idx : Nat} (h : idx < 256) :
   · rcases word_cases ‹_› with hw | hw | hw | hw <;> simp [hw]
   · rfl
 
-theorem bmIsSet_bmAllOnes {idx : Nat} (h : idx < 256) : bmIsSet bmAllOnes idx = true := by
+private theorem bmIsSet_bmAllOnes {idx : Nat} (h : idx < 256) : bmIsSet bmAllOnes idx = true := by
   unfold bmIsSet bmAllOnes Bitmap256.ofWords
   simp only [h, ↓reduceDIte]
   rcases word_cases h with hw | hw | hw | hw <;>
     (simp only [hw, Vector.getElem_mk, List.getElem_toArray, List.getElem_cons_zero,
       List.getElem_cons_succ, BitVec.getLsbD_allOnes]; simp [show idx % 64 < 64 by omega])
 
-theorem bmIsSet_bmNot (bm : Bitmap256) {idx : Nat} (h : idx < 256) :
+private theorem bmIsSet_bmNot (bm : Bitmap256) {idx : Nat} (h : idx < 256) :
     bmIsSet (bmNot bm) idx = !bmIsSet bm idx := by
   unfold bmIsSet bmNot Bitmap256.ofWords
   simp only [h, ↓reduceDIte]
   rcases word_cases h with hw | hw | hw | hw <;> simp [hw, show idx % 64 < 64 by omega]
 
-@[simp] theorem bmNot_bmNot (bm : Bitmap256) : bmNot (bmNot bm) = bm :=
+@[simp] private theorem bmNot_bmNot (bm : Bitmap256) : bmNot (bmNot bm) = bm :=
   bm_ext fun idx h => by simp [bmIsSet_bmNot, h]
+
+private theorem mod64_lt_min_iff {slots idx w : Nat} (hw : idx / 64 = w) :
+    (idx % 64 < min (slots - 64 * w) 64) ↔ idx < slots := by
+  rw [Nat.lt_min]
+  exact ⟨fun ⟨h1, _⟩ => by omega, fun h1 => ⟨by omega, by omega⟩⟩
 
 theorem bmIsSet_bmInitLow (slots idx : Nat) :
     bmIsSet (bmInitLow slots) idx = decide (idx < min slots 256) := by
   by_cases h : idx < 256
-  · unfold bmIsSet bmInitLow Bitmap256.ofWords
+  · have hm : decide (idx < min slots 256) = decide (idx < slots) := by
+      rw [decide_eq_decide, Nat.lt_min]; exact ⟨fun ⟨h1, _⟩ => h1, fun h1 => ⟨h1, h⟩⟩
+    rw [hm]
+    unfold bmIsSet bmInitLow Bitmap256.ofWords
     simp only [h, ↓reduceDIte]
-    rcases word_cases h with hw | hw | hw | hw <;> simp [hw, lowMask64_getLsbD] <;> omega
-  · rw [bmIsSet_of_ge _ (by omega)]; simp [show ¬(idx < min slots 256) by omega]
+    rcases word_cases h with hw | hw | hw | hw
+    · simp only [hw, Vector.getElem_mk, List.getElem_toArray, List.getElem_cons_zero,
+        lowMask64_getLsbD, decide_eq_decide]
+      simpa using mod64_lt_min_iff hw
+    · simp only [hw, Vector.getElem_mk, List.getElem_toArray, List.getElem_cons_succ,
+        List.getElem_cons_zero, lowMask64_getLsbD, decide_eq_decide]
+      simpa using mod64_lt_min_iff hw
+    · simp only [hw, Vector.getElem_mk, List.getElem_toArray, List.getElem_cons_succ,
+        List.getElem_cons_zero, lowMask64_getLsbD, decide_eq_decide]
+      simpa using mod64_lt_min_iff hw
+    · simp only [hw, Vector.getElem_mk, List.getElem_toArray, List.getElem_cons_succ,
+        List.getElem_cons_zero, lowMask64_getLsbD, decide_eq_decide]
+      simpa using mod64_lt_min_iff hw
+  · rw [bmIsSet_of_ge _ (by omega),
+      decide_eq_false (fun hc => h (Nat.lt_of_lt_of_le hc (Nat.min_le_right _ _)))]
 
 /-- Exact set-membership after `bmSet` at the updated index. -/
 theorem bmIsSet_bmSet_self (bm : Bitmap256) {idx : Nat} (h : idx < 256) :
@@ -436,21 +461,21 @@ theorem bmIsSet_bmClear_ne (bm : Bitmap256) {idx1 idx2 : Nat} (hne : idx1 ≠ id
     · rw [bmIsSet_of_ge _ (by omega), bmIsSet_of_ge _ (by omega)]
   · unfold bmClear; simp [h1]
 
-theorem bmSet_of_isSet {bm : Bitmap256} {idx : Nat} (ht : bmIsSet bm idx = true) :
+private theorem bmSet_of_isSet {bm : Bitmap256} {idx : Nat} (ht : bmIsSet bm idx = true) :
     bmSet bm idx = bm :=
   bm_ext fun j hj => by
     by_cases h : j = idx
     · subst h; rw [bmIsSet_bmSet_self _ hj, ht]
     · exact bmIsSet_bmSet_ne bm (Ne.symm h)
 
-theorem bmClear_of_not_isSet {bm : Bitmap256} {idx : Nat} (hf : bmIsSet bm idx = false) :
+private theorem bmClear_of_not_isSet {bm : Bitmap256} {idx : Nat} (hf : bmIsSet bm idx = false) :
     bmClear bm idx = bm :=
   bm_ext fun j _ => by
     by_cases h : j = idx
     · subst h; rw [bmIsSet_bmClear_self, hf]
     · exact bmIsSet_bmClear_ne bm (Ne.symm h)
 
-theorem bmSet_comm (bm : Bitmap256) (i j : Nat) :
+private theorem bmSet_comm (bm : Bitmap256) (i j : Nat) :
     bmSet (bmSet bm i) j = bmSet (bmSet bm j) i :=
   bm_ext fun k hk => by
     by_cases hki : k = i <;> by_cases hkj : k = j
@@ -482,14 +507,14 @@ theorem bmSet_bmClear_comm (bm : Bitmap256) {i j : Nat} (hne : i ≠ j) :
       · rw [bmIsSet_bmSet_ne _ (Ne.symm hkj), bmIsSet_bmClear_ne _ (Ne.symm hki),
           bmIsSet_bmClear_ne _ (Ne.symm hki), bmIsSet_bmSet_ne _ (Ne.symm hkj)]
 
-theorem bmClear_bmSet_of_false {bm : Bitmap256} {idx : Nat} (hf : bmIsSet bm idx = false) :
+private theorem bmClear_bmSet_of_false {bm : Bitmap256} {idx : Nat} (hf : bmIsSet bm idx = false) :
     bmClear (bmSet bm idx) idx = bm :=
   bm_ext fun k _ => by
     by_cases hk : k = idx
     · subst hk; rw [bmIsSet_bmClear_self, hf]
     · rw [bmIsSet_bmClear_ne _ (Ne.symm hk), bmIsSet_bmSet_ne _ (Ne.symm hk)]
 
-theorem bmSet_bmClear_of_true {bm : Bitmap256} {idx : Nat} (ht : bmIsSet bm idx = true) :
+private theorem bmSet_bmClear_of_true {bm : Bitmap256} {idx : Nat} (ht : bmIsSet bm idx = true) :
     bmSet (bmClear bm idx) idx = bm :=
   bm_ext fun k hk => by
     by_cases hk' : k = idx
@@ -501,13 +526,13 @@ theorem bmSet_bmClear_of_true {bm : Bitmap256} {idx : Nat} (ht : bmIsSet bm idx 
 @[simp] theorem bmPopcount_zero : bmPopcount bmZero = 0 := by
   simp [bmPopcount, bmZero, Bitmap256.ofWords]
 
-@[simp] theorem bmPopcount_allOnes : bmPopcount bmAllOnes = 256 := by
+@[simp] private theorem bmPopcount_allOnes : bmPopcount bmAllOnes = 256 := by
   unfold bmPopcount bmAllOnes Bitmap256.ofWords
   simp only [Vector.getElem_mk, List.getElem_toArray, List.getElem_cons_zero,
     List.getElem_cons_succ,
     popcnt64_allOnes]
 
-theorem bmPopcount_le_256 (bm : Bitmap256) : bmPopcount bm ≤ 256 := by
+private theorem bmPopcount_le_256 (bm : Bitmap256) : bmPopcount bm ≤ 256 := by
   unfold bmPopcount
   have := popcnt64_le_64 bm[0]; have := popcnt64_le_64 bm[1]
   have := popcnt64_le_64 bm[2]; have := popcnt64_le_64 bm[3]; omega
@@ -524,12 +549,28 @@ theorem bmPopcount_eq_zero_iff (bm : Bitmap256) : bmPopcount bm = 0 ↔ bm = bmZ
     | 3, _ => exact (popcnt64_eq_zero_iff bm[3]).mp (by omega)
   · intro h; subst h; simp [bmZero, Bitmap256.ofWords]
 
-theorem bmPopcount_bmNot (bm : Bitmap256) : bmPopcount (bmNot bm) = 256 - bmPopcount bm := by
+private theorem sub64_sum4 {a b c d : Nat}
+    (ha : a ≤ 64) (hb : b ≤ 64) (hc : c ≤ 64) (hd : d ≤ 64) :
+    (64 - a) + (64 - b) + (64 - c) + (64 - d) = 256 - (a + b + c + d) := by
+  have h1 : (64 - a) + (64 - b) = 128 - (a + b) := by omega
+  have h2 : (64 - c) + (64 - d) = 128 - (c + d) := by omega
+  have hab : a + b ≤ 128 := by omega
+  have hcd : c + d ≤ 128 := by omega
+  rw [Nat.add_assoc ((64 - a) + (64 - b)), Nat.add_assoc (a + b) c d, h1, h2]
+  generalize a + b = ab at hab ⊢; generalize c + d = cd at hcd ⊢; omega
+
+private theorem bmPopcount_bmNot (bm : Bitmap256) :
+    bmPopcount (bmNot bm) = 256 - bmPopcount bm := by
   unfold bmPopcount bmNot Bitmap256.ofWords
   simp only [Vector.getElem_mk, List.getElem_toArray, List.getElem_cons_zero,
     List.getElem_cons_succ, popcnt64_not]
-  have := popcnt64_le_64 bm[0]; have := popcnt64_le_64 bm[1]
-  have := popcnt64_le_64 bm[2]; have := popcnt64_le_64 bm[3]; omega
+  exact sub64_sum4 (popcnt64_le_64 _) (popcnt64_le_64 _) (popcnt64_le_64 _) (popcnt64_le_64 _)
+
+private theorem min64_split (k : Nat) : min k 64 + (k - 64) = k := by
+  by_cases h : k ≤ 64
+  · rw [Nat.min_eq_left h, Nat.sub_eq_zero_of_le h, Nat.add_zero]
+  · have hge : 64 ≤ k := Nat.le_of_not_le h
+    rw [Nat.min_eq_right hge, Nat.add_sub_of_le hge]
 
 theorem bmPopcount_bmInitLow {slots : Nat} (hs : slots ≤ 256) :
     bmPopcount (bmInitLow slots) = slots := by
@@ -541,7 +582,12 @@ theorem bmPopcount_bmInitLow {slots : Nat} (hs : slots ≤ 256) :
     · rw [popcnt64_lowMask64 hk, Nat.min_eq_left hk]
     · have : lowMask64 k = BitVec.allOnes 64 := by unfold lowMask64; simp [show k ≥ 64 by omega]
       rw [this, popcnt64_allOnes, Nat.min_eq_right (by omega)]
-  rw [hlm, hlm, hlm, hlm]; omega
+  rw [hlm, hlm, hlm, hlm,
+    Nat.min_eq_left (show slots - 192 ≤ 64 by omega),
+    show slots - 192 = (slots - 128) - 64 by omega,
+    Nat.add_assoc (min slots 64 + min (slots - 64) 64), min64_split (slots - 128),
+    show slots - 128 = (slots - 64) - 64 by omega,
+    Nat.add_assoc (min slots 64), min64_split (slots - 64), min64_split slots]
 
 /-- `bmSet` increments `bmPopcount` by `1` whenever bit `idx < 256` was previously unset (`0`). -/
 theorem bmPopcount_bmSet_of_false (bm : Bitmap256) {idx : Nat}
@@ -563,7 +609,7 @@ theorem bmPopcount_bmClear_of_true (bm : Bitmap256) {idx : Nat}
   rcases word_cases hi with hwi | hwi | hwi | hwi <;>
     (simp only [hwi] at ht ⊢; have := popcnt64_clear_of_true hb ht; simp; omega)
 
-theorem bmPopcount_bmClear_sub_one (bm : Bitmap256) {idx : Nat}
+private theorem bmPopcount_bmClear_sub_one (bm : Bitmap256) {idx : Nat}
     (hi : idx < 256) (ht : bmIsSet bm idx = true) :
     bmPopcount (bmClear bm idx) = bmPopcount bm - 1 := by
   have := bmPopcount_bmClear_of_true bm hi ht; omega
@@ -585,7 +631,7 @@ private theorem bmFindFirstSet_word_spec {bm : Bitmap256} {w : Nat} (hw : w < 4)
     · have heq : j / 64 = w := by omega
       simp only [heq]; exact getLsbD_false_of_lt_ctz64 (by omega)
 
-theorem bmFindFirstSetRaw_eq_some_iff (bm : Bitmap256) (idx : Nat) :
+private theorem bmFindFirstSetRaw_eq_some_iff (bm : Bitmap256) (idx : Nat) :
     bmFindFirstSetRaw bm = some idx ↔
       idx < 256 ∧ bmIsSet bm idx = true ∧ ∀ j < idx, bmIsSet bm j = false := by
   constructor
@@ -675,7 +721,7 @@ private theorem range_find?_eq_some_iff (n : Nat) (p : Nat → Bool) (idx : Nat)
         · have := hkmin idx h2; rw [hp] at this; cases this
         · congr 1; omega
 
-theorem bmFindFirstSetRaw_none_iff (bm : Bitmap256) :
+private theorem bmFindFirstSetRaw_none_iff (bm : Bitmap256) :
     bmFindFirstSetRaw bm = none ↔ bm = bmZero := by
   constructor
   · intro h
@@ -693,7 +739,7 @@ theorem bmFindFirstSetRaw_none_iff (bm : Bitmap256) :
   · intro h; subst h; decide
 
 /-- Exact specification of `bmFindFirstSet` (free-mask / `1 = available` polarity). -/
-theorem bmFindFirstSet_eq_some_iff (bm : Bitmap256) (slots idx : Nat) :
+private theorem bmFindFirstSet_eq_some_iff (bm : Bitmap256) (slots idx : Nat) :
     bmFindFirstSet bm slots = some idx ↔
       idx < min slots 256 ∧ bmIsSet bm idx = true ∧ ∀ j < idx, bmIsSet bm j = false := by
   unfold bmFindFirstSet
@@ -760,7 +806,7 @@ theorem bmFindFirstFree_eq_some_iff (bm : Bitmap256) {slots : Nat} (hs : slots �
   · rintro ⟨hlt, hfree, hmin⟩
     exact ⟨hlt, hfree, fun j hj => by simp [hmin j hj]⟩
 
-theorem bmFindFirstFree_some_spec (bm : Bitmap256) {slots idx : Nat}
+private theorem bmFindFirstFree_some_spec (bm : Bitmap256) {slots idx : Nat}
     (h : bmFindFirstFree bm slots = some idx) :
     idx < slots ∧ idx < 256 ∧ !bmIsSet bm idx = true := by
   rw [bmFindFirstFree_eq_scan] at h; unfold bmScanFirstFree at h
@@ -774,7 +820,7 @@ theorem bmFindFirstFree_isSome_iff (bm : Bitmap256) {slots : Nat} (hs : slots �
   exact ⟨fun ⟨i, hm, hf⟩ => ⟨i, List.mem_range.mp hm, hf⟩,
          fun ⟨i, hl, hf⟩ => ⟨i, List.mem_range.mpr hl, hf⟩⟩
 
-theorem bmFindFirstFree_none_iff (bm : Bitmap256) {slots : Nat} (hs : slots ≤ 256) :
+private theorem bmFindFirstFree_none_iff (bm : Bitmap256) {slots : Nat} (hs : slots ≤ 256) :
     bmFindFirstFree bm slots = none ↔ ∀ idx < slots, bmIsSet bm idx = true := by
   constructor
   · intro h idx hlt
@@ -791,23 +837,23 @@ theorem bmFindFirstFree_none_iff (bm : Bitmap256) {slots : Nat} (hs : slots ≤ 
       have ⟨hlt, _, hfree⟩ := bmFindFirstFree_some_spec bm hf
       rw [h idx hlt] at hfree; cases hfree
 
-theorem bmFindFirstSet_isSome_iff (bm : Bitmap256) {slots : Nat} (hs : slots ≤ 256) :
+private theorem bmFindFirstSet_isSome_iff (bm : Bitmap256) {slots : Nat} (hs : slots ≤ 256) :
     (bmFindFirstSet bm slots).isSome ↔ ∃ idx < slots, bmIsSet bm idx = true := by
   rw [bmFindFirstSet_eq_scan]; unfold bmScanFirstSet
   rw [Nat.min_eq_left hs, List.find?_isSome]
   exact ⟨fun ⟨i, hm, hs'⟩ => ⟨i, List.mem_range.mp hm, hs'⟩,
          fun ⟨i, hl, hs'⟩ => ⟨i, List.mem_range.mpr hl, hs'⟩⟩
 
-theorem bmFindFirstSetRaw_skip0 {bm : Bitmap256} (h0 : bm[0] = 0#64) (h1 : bm[1] ≠ 0#64) :
+private theorem bmFindFirstSetRaw_skip0 {bm : Bitmap256} (h0 : bm[0] = 0#64) (h1 : bm[1] ≠ 0#64) :
     bmFindFirstSetRaw bm = some (64 + ctz64 bm[1]) := by
   unfold bmFindFirstSetRaw; simp [h0, h1]
 
-theorem bmFindFirstSetRaw_skip01 {bm : Bitmap256} (h0 : bm[0] = 0#64) (h1 : bm[1] = 0#64)
+private theorem bmFindFirstSetRaw_skip01 {bm : Bitmap256} (h0 : bm[0] = 0#64) (h1 : bm[1] = 0#64)
     (h2 : bm[2] ≠ 0#64) :
     bmFindFirstSetRaw bm = some (128 + ctz64 bm[2]) := by
   unfold bmFindFirstSetRaw; simp [h0, h1, h2]
 
-theorem bmFindFirstSetRaw_skip012 {bm : Bitmap256} (h0 : bm[0] = 0#64) (h1 : bm[1] = 0#64)
+private theorem bmFindFirstSetRaw_skip012 {bm : Bitmap256} (h0 : bm[0] = 0#64) (h1 : bm[1] = 0#64)
     (h2 : bm[2] = 0#64) (h3 : bm[3] ≠ 0#64) :
     bmFindFirstSetRaw bm = some (192 + ctz64 bm[3]) := by
   unfold bmFindFirstSetRaw; simp [h0, h1, h2, h3]
@@ -835,41 +881,53 @@ theorem c0SlabPickSlot_eq_bmFindFirstSetRaw {bm : Bitmap256} (hne : bm ≠ bmZer
 /-! ## 6. Exact `BitVec 256` Bridge (for `slabSlots` in `PR-M1b`) -/
 
 /-- Pack 4 × 64-bit words `bm[0..3]` (little-endian word order) into a `BitVec 256`. -/
-def toBitVec256 (bm : Bitmap256) : BitVec 256 :=
+@[expose] def toBitVec256 (bm : Bitmap256) : BitVec 256 :=
   bm[0].setWidth 256 |||
   (bm[1].setWidth 256 <<< 64) |||
   (bm[2].setWidth 256 <<< 128) |||
   (bm[3].setWidth 256 <<< 192)
 
 /-- Unpack a `BitVec 256` into 4 × 64-bit words `bm[0..3]`. -/
-def ofBitVec256 (bv : BitVec 256) : Bitmap256 :=
+@[expose] def ofBitVec256 (bv : BitVec 256) : Bitmap256 :=
   Bitmap256.ofWords
     (bv.extractLsb' 0 64) (bv.extractLsb' 64 64)
     (bv.extractLsb' 128 64) (bv.extractLsb' 192 64)
+
+private theorem sw256_shl_getLsbD (w : BitVec 64) (off idx : Nat) (h : idx < 256) :
+    (w.setWidth 256 <<< off).getLsbD idx =
+      if idx < off then false else if idx - off < 64 then w.getLsbD (idx - off) else false := by
+  rw [BitVec.getLsbD_shiftLeft, decide_eq_true h, Bool.true_and]
+  by_cases h1 : idx < off
+  · simp [h1]
+  · simp only [h1, ↓reduceIte, BitVec.getLsbD_setWidth]
+    by_cases h2 : idx - off < 64
+    · rw [ite_eq_left h2, decide_eq_true (show idx - off < 256 by omega)]; simp
+    · rw [ite_eq_right h2, BitVec.getLsbD_of_ge w _ (by omega)]; simp
 
 theorem toBitVec256_getLsbD (bm : Bitmap256) (idx : Nat) :
     (toBitVec256 bm).getLsbD idx = bmIsSet bm idx := by
   by_cases h : idx < 256
   · unfold toBitVec256 bmIsSet
-    simp only [h, ↓reduceDIte, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
+    rw [dite_eq_left h, BitVec.getLsbD_or, BitVec.getLsbD_or, BitVec.getLsbD_or,
+      BitVec.getLsbD_setWidth, decide_eq_true h, Bool.true_and,
+      sw256_shl_getLsbD bm[1] 64 idx h,
+      sw256_shl_getLsbD bm[2] 128 idx h, sw256_shl_getLsbD bm[3] 192 idx h]
     rcases word_cases h with hw | hw | hw | hw
-    · simp [hw, show idx < 64 by omega, show idx < 128 by omega, show idx < 192 by omega,
-        show idx % 64 = idx by omega]
-    · simp [hw, BitVec.getLsbD_of_ge bm[0] idx (by omega),
-        show ¬(idx < 64) by omega, show idx < 128 by omega, show idx < 192 by omega,
-        show idx - 64 < 64 by omega, show idx - 64 < 256 by omega,
-        show idx % 64 = idx - 64 by omega]
-    · simp [hw, BitVec.getLsbD_of_ge bm[0] idx (by omega),
-        BitVec.getLsbD_of_ge bm[1] (idx - 64) (by omega),
-        show ¬(idx < 64) by omega, show ¬(idx < 128) by omega, show idx < 192 by omega,
-        show idx - 128 < 64 by omega, show idx - 128 < 256 by omega,
-        show idx % 64 = idx - 128 by omega]
-    · simp [hw, BitVec.getLsbD_of_ge bm[0] idx (by omega),
-        BitVec.getLsbD_of_ge bm[1] (idx - 64) (by omega),
-        BitVec.getLsbD_of_ge bm[2] (idx - 128) (by omega),
-        show ¬(idx < 64) by omega, show ¬(idx < 128) by omega, show ¬(idx < 192) by omega,
-        show idx - 192 < 64 by omega, show idx - 192 < 256 by omega,
-        show idx % 64 = idx - 192 by omega]
+    · rw [ite_eq_left (by omega), ite_eq_left (by omega), ite_eq_left (by omega)]
+      simp only [hw, Bool.or_false, show idx % 64 = idx by omega]
+    · rw [BitVec.getLsbD_of_ge bm[0] idx (by omega),
+        ite_eq_right (by omega), ite_eq_left (by omega),
+        ite_eq_left (by omega), ite_eq_left (by omega)]
+      simp only [hw, Bool.false_or, Bool.or_false, show idx % 64 = idx - 64 by omega]
+    · rw [BitVec.getLsbD_of_ge bm[0] idx (by omega),
+        ite_eq_right (by omega), ite_eq_right (by omega),
+        ite_eq_right (by omega), ite_eq_left (by omega), ite_eq_left (by omega)]
+      simp only [hw, Bool.false_or, Bool.or_false, show idx % 64 = idx - 128 by omega]
+    · rw [BitVec.getLsbD_of_ge bm[0] idx (by omega),
+        ite_eq_right (by omega), ite_eq_right (by omega),
+        ite_eq_right (by omega), ite_eq_right (by omega),
+        ite_eq_right (by omega), ite_eq_left (by omega)]
+      simp only [hw, Bool.false_or, show idx % 64 = idx - 192 by omega]
   · rw [bmIsSet_of_ge bm (by omega)]; exact BitVec.getLsbD_of_ge _ _ (by omega)
 
 theorem ofBitVec256_toBitVec256 (bm : Bitmap256) : ofBitVec256 (toBitVec256 bm) = bm :=
@@ -907,7 +965,7 @@ theorem toBitVec256_bmClear (bm : Bitmap256) {idx : Nat} (h : idx < 256) :
   · subst hji; simp [bmIsSet_bmClear_self, hj]
   · simp [bmIsSet_bmClear_ne bm (Ne.symm hji), hji, hj]
 
-theorem toBitVec256_bmInitLow_getLsbD (slots idx : Nat) :
+private theorem toBitVec256_bmInitLow_getLsbD (slots idx : Nat) :
     (toBitVec256 (bmInitLow slots)).getLsbD idx = decide (idx < min slots 256) := by
   rw [toBitVec256_getLsbD, bmIsSet_bmInitLow]
 

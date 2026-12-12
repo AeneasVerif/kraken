@@ -7,12 +7,9 @@ module
 public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapLib
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
-import Kraken.Separation
 
 /-!
 # WP Soundness Proof for `c0_mheap_init` (`Growable/Proofs/c0_mheap_init.lean`)
@@ -20,6 +17,7 @@ import Kraken.Separation
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap
 
@@ -95,7 +93,7 @@ theorem c0_mheap_init_wp (Γ : Env) :
                 ⟨Nat.zero_le _, hhl, hbl, hel, fun _ => rfl, fun h => by simp [st0] at h,
                   fun _ _ hi => by simp [st0] at hi, fun _ hi => by simp [st0] at hi⟩
               refine pack_mheapInv hwf0 rfl rfl ?_
-              unfold mheapMem regionsMem
+              dsimp only [st0, mheapMem, regionsMem]
               framecalc using hm2
 
 end

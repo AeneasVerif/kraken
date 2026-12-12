@@ -317,8 +317,10 @@ private def checkFnPtrTableAbi (sym : SymbolTable) (retTy : QualType)
       "the 7-register ABI ceiling")
 
 private structure FnPtrRewriteMap : Type where
+  realFnPtr : Bool := false
   tagBySigTarget : Std.HashMap (String × String) Nat := {}
   tblBySig : Std.HashMap String String := {}
+  indCalleeBySig : Std.HashMap String String := {}
 
 mutual
   private partial def rewriteFnPtrExpr (rm : FnPtrRewriteMap) (e : CppExpr) :
@@ -326,18 +328,24 @@ mutual
     match e with
     | .call [fn] isG args =>
       if fn == fnNullSentinelName then
-        return .intLit 0 .u true
+        return if rm.realFnPtr then .nullptr else .intLit 0 .u true
       if let some (sigKey, tgt) := parseFnRefSentinel? fn then
+        if rm.realFnPtr then
+          return .unary .addrOf (.var tgt)
         let some tag := rm.tagBySigTarget.get? (sigKey, tgt)
           | throw s!"internal error: missing function-pointer tag for '{tgt}'"
         return .intLit (Int.ofNat tag) .u true
       if let some sigKey := parseFnCallSentinel? fn then
         let callee :: callArgs := args
           | throw "internal error: malformed function-pointer call sentinel"
-        let some tblNm := rm.tblBySig.get? sigKey
-          | throw s!"internal error: missing function-pointer call_table for '{sigKey}'"
         let callee' ← rewriteFnPtrExpr rm callee
         let callArgs' ← callArgs.mapM (rewriteFnPtrExpr rm)
+        if rm.realFnPtr then
+          let some indNm := rm.indCalleeBySig.get? sigKey
+            | throw s!"internal error: missing indirect callee for '{sigKey}'"
+          return .call [indNm] true (callee' :: callArgs')
+        let some tblNm := rm.tblBySig.get? sigKey
+          | throw s!"internal error: missing function-pointer call_table for '{sigKey}'"
         let idxE := CppExpr.binary .sub callee' (.intLit 1 .u true)
         return .call [mkCallTableCallee tblNm] true (idxE :: callArgs')
       pure (.call [fn] isG (← args.mapM (rewriteFnPtrExpr rm)))
@@ -355,10 +363,14 @@ mutual
       if let some sigKey := parseFnCallSentinel? fn then
         let callee :: callArgs := args
           | throw "internal error: malformed function-pointer callStmt sentinel"
-        let some tblNm := rm.tblBySig.get? sigKey
-          | throw s!"internal error: missing function-pointer call_table for '{sigKey}'"
         let callee' ← rewriteFnPtrExpr rm callee
         let callArgs' ← callArgs.mapM (rewriteFnPtrExpr rm)
+        if rm.realFnPtr then
+          let some indNm := rm.indCalleeBySig.get? sigKey
+            | throw s!"internal error: missing indirect callee for '{sigKey}'"
+          return .callStmt tgts' [indNm] true (callee' :: callArgs')
+        let some tblNm := rm.tblBySig.get? sigKey
+          | throw s!"internal error: missing function-pointer call_table for '{sigKey}'"
         let idxE := CppExpr.binary .sub callee' (.intLit 1 .u true)
         return .callStmt tgts' [mkCallTableCallee tblNm] true (idxE :: callArgs')
       pure (.callStmt tgts' [fn] isG (← args.mapM (rewriteFnPtrExpr rm)))
@@ -482,7 +494,7 @@ def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
   let (scan, sigMap) := scanFnPtrUnit sym0 unit0
   -- Fast path: still rewrite any standalone `__cpp0_fnnull__` even if `sigOrder` is empty
   let mut sym := sym0
-  let mut rm : FnPtrRewriteMap := {}
+  let mut rm : FnPtrRewriteMap := { realFnPtr := sym0.realFnPtr }
   let mut fnTables : List PendingVTable := []
   let idxParam : ParamDecl := { ty := QualType.plain CppType.u32, name := some "__fidx" }
   let tuPriv := match globalPlan? with
@@ -492,37 +504,52 @@ def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
     let some (retTy, paramTys) := sigMap.get? sigKey
       | throw s!"internal error: unknown function-pointer signature key '{sigKey}'"
     checkFnPtrTableAbi sym retTy paramTys
-    let localTargets := scan.targetsBySig.getD sigKey []
-    let tableTargets : List String ← match globalPlan? with
-      | some gp =>
-        for tgt in localTargets do
-          let gTgt := if tuPriv.contains tgt then s!"__tu{tuIdx}__{tgt}" else tgt
-          let some tag := gp.tagBySigGlobalTarget.get? (sigKey, gTgt)
-            | throw s!"internal error: missing global function-pointer tag for '{gTgt}'"
-          rm := { rm with tagBySigTarget := rm.tagBySigTarget.insert (sigKey, tgt) tag }
-        pure (gp.targetsBySig.getD sigKey [])
-      | none =>
-        for j in [:localTargets.length] do
-          rm := {
-            rm with tagBySigTarget := rm.tagBySigTarget.insert (sigKey, localTargets[j]!) (j + 1)
-          }
-        pure localTargets
-    if scan.calledSigs.contains sigKey then
-      let tblNm := match globalPlan? with
-        | some _ => s!"__cpp0_fntbl_{sigKey}"
-        | none => s!"__cpp0_fntbl_tu{tuIdx}_{sigKey}"
-      rm := { rm with tblBySig := rm.tblBySig.insert sigKey tblNm }
-      let namedPs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
-        { ty := pt, name := some s!"__fp_{k}" }
-      let calleeNm := mkCallTableCallee tblNm
-      let fi : FnInfo := {
-        mangledName := calleeNm, stem := calleeNm, rawName := tblNm
-        retTy, params := idxParam :: namedPs, hasDef := true
-      }
-      sym := { sym with fnByMangled := sym.fnByMangled.insert calleeNm fi }
-      fnTables := fnTables ++ [{
-        name := tblNm, thisParam? := none, params := namedPs, retTy, targets := tableTargets
-      }]
+    if sym0.realFnPtr then
+      if scan.calledSigs.contains sigKey then
+        let indNm := mkIndCallCallee s!"fn_{sigKey}"
+        rm := { rm with indCalleeBySig := rm.indCalleeBySig.insert sigKey indNm }
+        let fpParam : ParamDecl :=
+          { ty := QualType.plain (.fnPtr retTy paramTys), name := some "__fp" }
+        let namedPs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
+          { ty := pt, name := some s!"__fp_{k}" }
+        let fi : FnInfo := {
+          mangledName := indNm, stem := indNm, rawName := indNm
+          retTy, params := fpParam :: namedPs, hasDef := true
+        }
+        sym := { sym with fnByMangled := sym.fnByMangled.insert indNm fi }
+    else
+      let localTargets := scan.targetsBySig.getD sigKey []
+      let tableTargets : List String ← match globalPlan? with
+        | some gp =>
+          for tgt in localTargets do
+            let gTgt := if tuPriv.contains tgt then s!"__tu{tuIdx}__{tgt}" else tgt
+            let some tag := gp.tagBySigGlobalTarget.get? (sigKey, gTgt)
+              | throw s!"internal error: missing global function-pointer tag for '{gTgt}'"
+            rm := { rm with tagBySigTarget := rm.tagBySigTarget.insert (sigKey, tgt) tag }
+          pure (gp.targetsBySig.getD sigKey [])
+        | none =>
+          for j in [:localTargets.length] do
+            rm := {
+              rm with
+              tagBySigTarget := rm.tagBySigTarget.insert (sigKey, localTargets[j]!) (j + 1)
+            }
+          pure localTargets
+      if scan.calledSigs.contains sigKey then
+        let tblNm := match globalPlan? with
+          | some _ => s!"__cpp0_fntbl_{sigKey}"
+          | none => s!"__cpp0_fntbl_tu{tuIdx}_{sigKey}"
+        rm := { rm with tblBySig := rm.tblBySig.insert sigKey tblNm }
+        let namedPs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
+          { ty := pt, name := some s!"__fp_{k}" }
+        let calleeNm := mkCallTableCallee tblNm
+        let fi : FnInfo := {
+          mangledName := calleeNm, stem := calleeNm, rawName := tblNm
+          retTy, params := idxParam :: namedPs, hasDef := true
+        }
+        sym := { sym with fnByMangled := sym.fnByMangled.insert calleeNm fi }
+        fnTables := fnTables ++ [{
+          name := tblNm, thisParam? := none, params := namedPs, retTy, targets := tableTargets
+        }]
   -- Clear `isInline` on any `static inline` function or static class method whose address enters a
   -- dispatch table so `prune_inline := true` retains all indirect call targets, while recording
   -- originally-inline targets in `addrTakenInlineFns` so multi-TU linking can still deduplicate!

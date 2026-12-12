@@ -26,13 +26,13 @@ public import LeanQbe.T.Examples.Flint.Src.CaMat
 /-!
 # Closed Self-Contained FLINT 3 + Arb + Qqbar + Calcium QBE Module (`Flint/Src/CalciumModule.lean`)
 
-Combines the entire verified-IR FLINT 3 / Arb / Qqbar / Calcium stack (`484` functions total,
+Combines the entire verified-IR FLINT 3 / Arb / Qqbar / Calcium stack (`488` functions total,
 `0` duplicate symbols, `0` unresolved externs, `0` exits, strictly acyclic callees-first order):
-* `Std.BigNum` (`44` fns): `biLimbPrims ++ biCore_fns ++ brCore_fns`
+* `Std.BigNum` (`40` fns): `biLimbPrims ++ biCore_fns ++ brCore_fns`
 * `Arb` (`138` fns): `Mag` (`30`) + `Arf` (`32`) + `Arb` (`44`) + `Acb` (`32`)
-* `Poly/Mat/Mpoly` (`103` fns): `FmpzPoly` (`26`) + `FmpqPoly` (`22`) + `FmpqMat` (`12`) +
+* `Poly/Mat/Mpoly` (`113` fns): `FmpzPoly` (`36`) + `FmpqPoly` (`22`) + `FmpqMat` (`12`) +
   `FmpzMpoly` (`43`)
-* `Qqbar` (`92` fns): `Qqbar` (`77`) + `QqbarRoots` (`15`)
+* `Qqbar` (`90` fns): `Qqbar` (`75`) + `QqbarRoots` (`15`)
 * `Calcium` (`107` fns): `CaField` (`29`) + `Ca` (`57`) + `CaPoly` (`8`) + `CaMat` (`13`).
 
 Strictly data-pure (`0` proof/spec/lemma/ISA imports, `0` `public meta import`).
@@ -61,7 +61,7 @@ open LeanQbe.T.Examples.Flint.Src.CaMat
 
 @[expose] public section
 
-/-- Complete closed `484`-function FLINT 3 + Arb + Qqbar + Calcium function list
+/-- Complete closed `488`-function FLINT 3 + Arb + Qqbar + Calcium function list
 (`0` duplicate symbols, `0` unresolved externs, `0` exits, strictly acyclic). -/
 def flintCalciumFns : List Fn :=
   bigNumMod.fns ++

@@ -724,6 +724,7 @@ public import LeanQbe.T.Xcap.BridgeRo
 public import LeanQbe.T.Xcap.Core
 public import LeanQbe.T.Xcap.Lfp
 public import LeanQbe.T.Xcap.Link
+public import LeanQbe.T.XedCore
 public import LeanQbe.T.ZeroPeel
 public import LeanQbe.T.ZeroPeelAffine
 public import LeanQbe.T.ZeroPeelAffineLemmas

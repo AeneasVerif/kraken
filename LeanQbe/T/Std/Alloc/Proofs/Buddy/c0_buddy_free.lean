@@ -8,11 +8,8 @@ public import LeanQbe.T.Std.Alloc.Src.PageBuddy
 public import LeanQbe.T.Std.Alloc.Spec.Buddy
 import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
-import Kraken.Separation
 
 /-!
 # WP Soundness Proof for `c0_buddy_free` (`Proofs/Buddy/c0_buddy_free.lean`)
@@ -23,6 +20,7 @@ and `c0_buddy_push`, `framecalc.check true`, `<= std3`).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Alloc.Proofs.Buddy
 
@@ -35,36 +33,60 @@ open LeanQbe.T.Std.Alloc.Spec.Buddy
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
 
+private theorem sep_swap12_bf (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
+private theorem bf_repack_st0
+    {Hdr PM Pre BH SH Flg Take Drop Data Slack Reg R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Hdr ⋆ (PM ⋆ (Pre ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data ⋆ Slack ⋆ (Reg ⋆ R)))) m) :
+    ((Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data ⋆ Slack) ⋆ Reg ⋆ R) m := by
+  have h0 :
+      (Hdr ⋆ (PM ⋆ (Pre ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (Take ⋆ (Drop ⋆ (Data ⋆ (Slack ⋆ (Reg ⋆ R)))))))))))
+        m := by simpa only [sep_assoc] using hm
+  rw [sep_swap12_bf PM Pre, sep_swap12_bf PM BH, sep_swap12_bf PM SH, sep_swap12_bf PM Flg,
+    sep_swap12_bf Hdr Pre] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem bf_merge_reg {H RegBud RegCur RegRoot R : Mem 64 → Prop} {m : Mem 64}
+    (hreg : (RegCur ⋆ RegBud) = RegRoot)
+    (hm : (H ⋆ RegBud ⋆ (RegCur ⋆ R)) m) :
+    (H ⋆ RegRoot ⋆ R) m := by
+  rw [sep_comm RegCur RegBud] at hreg
+  have h0 : (H ⋆ ((RegBud ⋆ RegCur) ⋆ R)) m := by simpa only [sep_assoc] using hm
+  rw [hreg] at h0
+  rwa [← sep_assoc] at h0
+
 /-- Structured loop invariant for `c0_buddy_free`'s XOR coalescing loop. -/
-private structure FreeLoopInv (h poolBase : BitVec 64) (poolCap : Nat)
+private def FreeLoopInv (h poolBase : BitVec 64) (poolCap : Nat)
     (st : HeapState) (pidx ord : BitVec 32) (ex : Nat → Prop)
-    (pages0 : List C0PageMeta) (cur curOrd : Nat) (stC : HeapState) : Prop where
-  ordLt : curOrd < numOrders
-  align : cur % (1 <<< curOrd) = 0
-  bound : cur + (1 <<< curOrd) ≤ st.numPages
-  lay : stC.LayoutWf h poolBase poolCap
-  bm : stC.BuddyMetaWf
-  same : stC.SameLayout st
-  nob : NoFreeBuddies stC.pages
-  fpHdr : stC.hdr.free_pages.toNat = st.hdr.free_pages.toNat + (1 <<< ord.toNat)
-  fpCnt : freePagesCount stC.pages + (1 <<< curOrd) = stC.hdr.free_pages.toNat
-  unc : RangeUnclaimed stC.pages cur (1 <<< curOrd)
-  cov : CoveredOutside stC.pages (fun j => ex j ∨ (cur ≤ j ∧ j < cur + (1 <<< curOrd)))
-  disj : ∀ lo len, 0 < len →
+    (pages0 : List C0PageMeta) (cur curOrd : Nat) (stC : HeapState) : Prop :=
+  curOrd < numOrders ∧
+  cur % (1 <<< curOrd) = 0 ∧
+  cur + (1 <<< curOrd) ≤ st.numPages ∧
+  stC.LayoutWf h poolBase poolCap ∧
+  stC.BuddyMetaWf ∧
+  stC.SameLayout st ∧
+  NoFreeBuddies stC.pages ∧
+  stC.hdr.free_pages.toNat = st.hdr.free_pages.toNat + (1 <<< ord.toNat) ∧
+  freePagesCount stC.pages + (1 <<< curOrd) = stC.hdr.free_pages.toNat ∧
+  RangeUnclaimed stC.pages cur (1 <<< curOrd) ∧
+  CoveredOutside stC.pages (fun j => ex j ∨ (cur ≤ j ∧ j < cur + (1 <<< curOrd))) ∧
+  (∀ lo len, 0 < len →
     (pidx.toNat + (1 <<< ord.toNat) ≤ lo ∨ lo + len ≤ pidx.toNat) →
     RangeUnclaimed pages0 lo len →
-    (cur + (1 <<< curOrd) ≤ lo ∨ lo + len ≤ cur) ∧ RangeUnclaimed stC.pages lo len
-  live : stC.liveAt = st.liveAt.erase (st.pageAddr pidx.toNat)
+    (cur + (1 <<< curOrd) ≤ lo ∨ lo + len ≤ cur) ∧ RangeUnclaimed stC.pages lo len) ∧
+  stC.liveAt = st.liveAt.erase (st.pageAddr pidx.toNat)
 
 /-- Break condition for `c0_buddy_free`: `FreeLoopInv` plus no coalescable free XOR buddy. -/
-private structure FreeBrkInv (h poolBase : BitVec 64) (poolCap : Nat)
+private def FreeBrkInv (h poolBase : BitVec 64) (poolCap : Nat)
     (st : HeapState) (pidx ord : BitVec 32) (ex : Nat → Prop)
-    (pages0 : List C0PageMeta) (cur curOrd : Nat) (stC : HeapState) : Prop where
-  inv : FreeLoopInv h poolBase poolCap st pidx ord ex pages0 cur curOrd stC
-  noBuddy : curOrd + 1 < numOrders →
+    (pages0 : List C0PageMeta) (cur curOrd : Nat) (stC : HeapState) : Prop :=
+  FreeLoopInv h poolBase poolCap st pidx ord ex pages0 cur curOrd stC ∧
+  (curOrd + 1 < numOrders →
     (cur ^^^ (1 <<< curOrd)) + (1 <<< curOrd) ≤ st.numPages →
     ¬ ((stC.pages.getD (cur ^^^ (1 <<< curOrd)) default).state = pageFree ∧
-       (stC.pages.getD (cur ^^^ (1 <<< curOrd)) default).sc_or_ord.toNat = curOrd)
+       (stC.pages.getD (cur ^^^ (1 <<< curOrd)) default).sc_or_ord.toNat = curOrd))
 
 /-- Step 0: clearing `meta[pidx]` to `pageInterior` + adding `2^ord` to `h->free_pages` establishes
 `FreeLoopInv`. -/
@@ -209,34 +231,36 @@ private theorem free_coalesce_step {h poolBase : BitVec 64} {poolCap cur curOrd 
       region (stC.pageAddr (cur ^^^ (1 <<< curOrd))) ((1 <<< curOrd) * pageSize)) =
       region (st.pageAddr root) ((1 <<< (curOrd + 1)) * pageSize) := by
   dsimp only
+  rcases hinv with ⟨_, hinv_align, hinv_bound, hinv_lay, _, hinv_same, hinv_nob,
+    hinv_fpHdr, hinv_fpCnt, hinv_unc, hinv_cov, hinv_disj, hinv_live⟩
   have hsp_pos : 0 < 1 <<< curOrd := by rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
   have h2sp : 1 <<< (curOrd + 1) = (1 <<< curOrd) + (1 <<< curOrd) := by
     rw [shiftLeft_one_eq_pow, shiftLeft_one_eq_pow, Nat.pow_succ]; omega
   have hnp_max : st.numPages ≤ maxPages := by
-    have hm := hinv.lay.2.2.2.2.2.2.2.2.2.1
+    have hm := hinv_lay.2.2.2.2.2.2.2.2.2.1
     have : stC.numPages = st.numPages := by
-      unfold HeapState.numPages; rw [(sameLayout_symm hinv.same).2.2.2.2.2.2.2.2.2.2.1]
+      unfold HeapState.numPages; rw [(sameLayout_symm hinv_same).2.2.2.2.2.2.2.2.2.2.1]
     omega
-  have hcur_lt32 : cur < 2 ^ 32 := by have := hinv.bound; unfold maxPages at hnp_max; omega
-  obtain ⟨_, hb_ne_cur, hrest⟩ := dyadic_xor_buddy hord1 hinv.align
+  have hcur_lt32 : cur < 2 ^ 32 := by unfold maxPages at hnp_max; omega
+  obtain ⟨_, hb_ne_cur, hrest⟩ := dyadic_xor_buddy hord1 hinv_align
   obtain ⟨hroot_al, hcases⟩ := hrest hcur_lt32
   have hroot_bound :
       (cur &&& (2 ^ 32 - 1 - (1 <<< curOrd))) + (1 <<< (curOrd + 1)) ≤ st.numPages := by
-    rw [h2sp]; have := hinv.bound
+    rw [h2sp]
     rcases hcases with ⟨hc, hb⟩ | ⟨hb, hc⟩ <;> omega
   have hplenN : stN.pages.length = stC.pages.length := by
     rw [hlayN.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
       show stN.numPages = stC.numPages by
         unfold HeapState.numPages; rw [(sameLayout_symm hsameN).2.2.2.2.2.2.2.2.2.2.1],
-      ← hinv.lay.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+      ← hinv_lay.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
   have huncC_N : RangeUnclaimed stN.pages cur (1 <<< curOrd) := by
-    refine RangeUnclaimed.congr hplenN hinv.unc (fun q hq1 hq2 => ?_) (fun i hi hne => ?_)
+    refine RangeUnclaimed.congr hplenN hinv_unc (fun q hq1 hq2 => ?_) (fun i hi hne => ?_)
     · by_cases hqb : q = cur ^^^ (1 <<< curOrd)
       · subst hqb; exact hb_intN
-      · rw [(hmetaN q (by have := hinv.unc.1; omega) hqb).1]; exact hinv.unc.2.1 q hq1 hq2
+      · rw [(hmetaN q (by have := hinv_unc.1; omega) hqb).1]; exact hinv_unc.2.1 q hq1 hq2
     · have hib : i ≠ cur ^^^ (1 <<< curOrd) := fun heq => hne (heq ▸ hb_intN)
-      have ⟨ms, mo, mr, _, _⟩ := hmetaN i (by have := hinv.unc.1; omega) hib
-      unfold blockSpan; rw [ms, mo, mr]; exact hinv.unc.2.2 i hi (by rwa [← ms])
+      have ⟨ms, mo, mr, _, _⟩ := hmetaN i (by have := hinv_unc.1; omega) hib
+      unfold blockSpan; rw [ms, mo, mr]; exact hinv_unc.2.2 i hi (by rwa [← ms])
   have hunc_root : RangeUnclaimed stN.pages (cur &&& (2 ^ 32 - 1 - (1 <<< curOrd)))
       (1 <<< (curOrd + 1)) := by
     rw [h2sp]
@@ -256,7 +280,7 @@ private theorem free_coalesce_step {h poolBase : BitVec 64} {poolCap cur curOrd 
       have hnot_b : ¬ ((cur ^^^ (1 <<< curOrd)) ≤ j ∧
           j < (cur ^^^ (1 <<< curOrd)) + (1 <<< curOrd)) := by
         rw [h2sp] at hin; rcases hcases with ⟨_, hb⟩ | ⟨hb, _⟩ <;> omega
-      rcases hinv.cov j hj with (hex | hbad) | ⟨i, hile, hilt, hine, hispan⟩
+      rcases hinv_cov j hj with (hex | hbad) | ⟨i, hile, hilt, hine, hispan⟩
       · exact Or.inl (Or.inl hex)
       · exact absurd hbad hnot_cur
       · have hib : i ≠ cur ^^^ (1 <<< curOrd) := by
@@ -285,7 +309,7 @@ private theorem free_coalesce_step {h poolBase : BitVec 64} {poolCap cur curOrd 
       omega
     have ⟨bs, bo, _, _, _⟩ := hmetaN _ hb_lt hbne
     rw [bs] at hbf; rw [bo] at hbo
-    exact hinv.nob i hi hfr ho hb ⟨hbf, hbo⟩
+    exact hinv_nob i hi hfr ho hb ⟨hbf, hbo⟩
   have hdisjN : ∀ lo len, 0 < len →
       (pidx.toNat + (1 <<< ord.toNat) ≤ lo ∨ lo + len ≤ pidx.toNat) →
       RangeUnclaimed pages0 lo len →
@@ -293,7 +317,7 @@ private theorem free_coalesce_step {h poolBase : BitVec 64} {poolCap cur curOrd 
         lo + len ≤ (cur &&& (2 ^ 32 - 1 - (1 <<< curOrd)))) ∧
         RangeUnclaimed stN.pages lo len := by
     intro lo len hlen_pos hdp hru0
-    have ⟨hcur_disj, hruC⟩ := hinv.disj lo len hlen_pos hdp hru0
+    have ⟨hcur_disj, hruC⟩ := hinv_disj lo len hlen_pos hdp hru0
     have hb_disj : (cur ^^^ (1 <<< curOrd)) + (1 <<< curOrd) ≤ lo ∨
         lo + len ≤ (cur ^^^ (1 <<< curOrd)) := by
       by_cases hblt : (cur ^^^ (1 <<< curOrd)) < lo
@@ -318,7 +342,7 @@ private theorem free_coalesce_step {h poolBase : BitVec 64} {poolCap cur curOrd 
     exact ⟨hroot_disj, hruN⟩
   have hpaC : stC.pageAddr (cur ^^^ (1 <<< curOrd)) = st.pageAddr (cur ^^^ (1 <<< curOrd)) := by
     unfold HeapState.pageAddr HeapState.dataBase
-    rw [(sameLayout_symm hinv.same).2.2.2.2.2.1]
+    rw [(sameLayout_symm hinv_same).2.2.2.2.2.1]
   have hfit_m : (1 <<< (curOrd + 1)) * pageSize ≤ 2 ^ 64 := by
     have h1 : 1 <<< (curOrd + 1) < 2 ^ 24 := by
       rw [shiftLeft_one_eq_pow]
@@ -339,9 +363,9 @@ private theorem free_coalesce_step {h poolBase : BitVec 64} {poolCap cur curOrd 
       conv => lhs; arg 2; rw [hc]
       rw [pageAddr_add st _ (1 <<< curOrd)]
       exact region_merge_eq (by rw [h2sp, Nat.add_mul]) hfit_m
-  refine ⟨⟨hord1, hroot_al, hroot_bound, hlayN, hbmN, sameLayout_trans hsameN hinv.same, hnobN,
-    by rw [hfpN_hdr, hinv.fpHdr], by rw [h2sp, hfpN_hdr]; have := hinv.fpCnt; omega,
-    hunc_root, hcovN, hdisjN, hliveN.trans hinv.live⟩, hreg_m⟩
+  refine ⟨⟨hord1, hroot_al, hroot_bound, hlayN, hbmN, sameLayout_trans hsameN hinv_same, hnobN,
+    by rw [hfpN_hdr, hinv_fpHdr], by rw [h2sp, hfpN_hdr]; omega,
+    hunc_root, hcovN, hdisjN, hliveN.trans hinv_live⟩, hreg_m⟩
 
 /-- Final push post-state lemma for `c0_buddy_free`. -/
 private theorem free_finish_push {h poolBase : BitVec 64} {poolCap cur curOrd : Nat}
@@ -369,18 +393,19 @@ private theorem free_finish_push {h poolBase : BitVec 64} {poolCap cur curOrd : 
       RangeUnclaimed pages0 lo len →
       RangeUnclaimed stF.pages lo len) ∧
     stF.liveAt = st.liveAt.erase (st.pageAddr pidx.toNat) := by
-  have hinv := hbrk.inv
+  rcases hbrk with ⟨⟨hinv_ordLt, hinv_align, _, hinv_lay, hinv_bm, hinv_same, hinv_nob,
+    hinv_fpHdr, hinv_fpCnt, hinv_unc, hinv_cov, hinv_disj, hinv_live⟩, hnoBuddy⟩
   have hplenC : stC.pages.length = st.numPages := by
-    rw [hinv.lay.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
-    unfold HeapState.numPages; rw [(sameLayout_symm hinv.same).2.2.2.2.2.2.2.2.2.2.1]
+    rw [hinv_lay.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+    unfold HeapState.numPages; rw [(sameLayout_symm hinv_same).2.2.2.2.2.2.2.2.2.2.1]
   have hplenF : stF.pages.length = stC.pages.length := by
     rw [hlayF.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
       show stF.numPages = stC.numPages by
         unfold HeapState.numPages; rw [(sameLayout_symm hsameF).2.2.2.2.2.2.2.2.2.2.1],
-      ← hinv.lay.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+      ← hinv_lay.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
   have hord_bv : (BitVec.ofNat 8 curOrd).toNat = curOrd := by
     rw [BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by have := hinv.ordLt; unfold numOrders at this; omega)]
+      Nat.mod_eq_of_lt (by unfold numOrders at hinv_ordLt; omega)]
   have hnobF : NoFreeBuddies stF.pages := by
     dsimp only [NoFreeBuddies]
     intro i hi hfr ho hb hboth
@@ -391,13 +416,13 @@ private theorem free_finish_push {h poolBase : BitVec 64} {poolCap cur curOrd : 
         rw [hic, hFsc, hord_bv]
       rw [hio] at ho hb hbf hbo
       rw [hic] at hb hbf hbo
-      have hb_ne_c : (cur ^^^ (1 <<< curOrd)) ≠ cur := (dyadic_xor_buddy ho hinv.align).2.1
+      have hb_ne_c : (cur ^^^ (1 <<< curOrd)) ≠ cur := (dyadic_xor_buddy ho hinv_align).2.1
       have hb_lt : cur ^^^ (1 <<< curOrd) < stC.pages.length := by
         have : 0 < 1 <<< curOrd := by rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
         omega
       have ⟨bs, bo, _, _, _⟩ := hmetaF _ hb_lt hb_ne_c
       rw [bs] at hbf; rw [bo] at hbo
-      exact hbrk.noBuddy ho (by omega) ⟨hbf, hbo⟩
+      exact hnoBuddy ho (by omega) ⟨hbf, hbo⟩
     · have ⟨ms, mo, _, _, _⟩ := hmetaF i hi hic
       rw [ms] at hfr; rw [mo] at ho hb hbf hbo
       by_cases hbc : (i ^^^ (1 <<< (stC.pages.getD i default).sc_or_ord.toNat)) = cur
@@ -408,9 +433,9 @@ private theorem free_finish_push {h poolBase : BitVec 64} {poolCap cur curOrd : 
           have := congrArg (· ^^^ (1 <<< curOrd)) hbc
           rwa [Nat.xor_assoc, Nat.xor_self, Nat.xor_zero] at this
         have hcb_bound : (cur ^^^ (1 <<< curOrd)) + (1 <<< curOrd) ≤ st.numPages := by
-          have := ((hinv.bm.1 i hi).2.1 hfr).2.2.1
+          have := ((hinv_bm.1 i hi).2.1 hfr).2.2.1
           rw [hio, hi_eq, hplenC] at this; exact this
-        exact hbrk.noBuddy ho hcb_bound ⟨hi_eq ▸ hfr, hi_eq ▸ hio⟩
+        exact hnoBuddy ho hcb_bound ⟨hi_eq ▸ hfr, hi_eq ▸ hio⟩
       · have hb_lt : i ^^^ (1 <<< (stC.pages.getD i default).sc_or_ord.toNat) <
             stC.pages.length := by
           have : 0 < 1 <<< (stC.pages.getD i default).sc_or_ord.toNat := by
@@ -418,19 +443,19 @@ private theorem free_finish_push {h poolBase : BitVec 64} {poolCap cur curOrd : 
           omega
         have ⟨bs, bo, _, _, _⟩ := hmetaF _ hb_lt hbc
         rw [bs] at hbf; rw [bo] at hbo
-        exact hinv.nob i hi hfr ho hb ⟨hbf, hbo⟩
+        exact hinv_nob i hi hfr ho hb ⟨hbf, hbo⟩
   have hcovF : CoveredOutside stF.pages ex := by
     intro j hj
     rw [hplenF] at hj
     by_cases hin : cur ≤ j ∧ j < cur + (1 <<< curOrd)
     · right
-      refine ⟨cur, hin.1, by have := hinv.unc.1; omega, by rw [hFst]; decide, ?_⟩
+      refine ⟨cur, hin.1, by have := hinv_unc.1; omega, by rw [hFst]; decide, ?_⟩
       unfold blockSpan; rw [ite_eq_left hFst, hFsc, hord_bv]; exact hin.2
-    · rcases hinv.cov j hj with (hex | hbad) | ⟨i, hile, hilt, hine, hispan⟩
+    · rcases hinv_cov j hj with (hex | hbad) | ⟨i, hile, hilt, hine, hispan⟩
       · exact Or.inl hex
       · exact absurd hbad hin
       · have hic : i ≠ cur := fun heq =>
-          hine (heq ▸ hinv.unc.2.1 cur (Nat.le_refl _) (by
+          hine (heq ▸ hinv_unc.2.1 cur (Nat.le_refl _) (by
             have : 0 < 1 <<< curOrd := by rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
             omega))
         have ⟨ms, mo, mr, _, _⟩ := hmetaF i hilt hic
@@ -441,7 +466,7 @@ private theorem free_finish_push {h poolBase : BitVec 64} {poolCap cur curOrd : 
       RangeUnclaimed pages0 lo len →
       RangeUnclaimed stF.pages lo len := by
     intro lo len hlen_pos hdp hru0
-    have ⟨hc_disj, hruC⟩ := hinv.disj lo len hlen_pos hdp hru0
+    have ⟨hc_disj, hruC⟩ := hinv_disj lo len hlen_pos hdp hru0
     have hsp_pos : 0 < 1 <<< curOrd := by rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
     refine RangeUnclaimed.congr hplenF hruC (fun q hq1 hq2 => ?_) (fun i hi hne => ?_)
     · have hqc : q ≠ cur := by omega
@@ -451,8 +476,8 @@ private theorem free_finish_push {h poolBase : BitVec 64} {poolCap cur curOrd : 
         unfold blockSpan; rw [ite_eq_left hFst, hFsc, hord_bv]; omega
       · have ⟨ms, mo, mr, _, _⟩ := hmetaF i (by have := hruC.1; omega) hic
         unfold blockSpan; rw [ms, mo, mr]; exact hruC.2.2 i hi (by rwa [← ms])
-  exact ⟨hnobF, sameLayout_trans hsameF hinv.same, by rw [hfpF_hdr, hinv.fpHdr],
-    by rw [hfpF_hdr, hfpF_cnt, hinv.fpCnt], hcovF, hdisjF, hliveF.trans hinv.live⟩
+  exact ⟨hnobF, sameLayout_trans hsameF hinv_same, by rw [hfpF_hdr, hinv_fpHdr],
+    by rw [hfpF_hdr, hfpF_cnt, hinv_fpCnt], hcovF, hdisjF, hliveF.trans hinv_live⟩
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_buddy_free`. -/
 public theorem c0_buddy_free_wp (Γ : Env)
@@ -478,30 +503,26 @@ public theorem c0_buddy_free_wp (Γ : Env)
   let st0 : HeapState := { st with hdr := hdr0, pages := pages0 }
   have hmul_pidx : BitVec.setWidth 64 pidx * 48#64 = BitVec.ofNat 64 (48 * pidx.toNat) :=
     bv32_sw64_mul48 pidx
-  unfold heapMem at hm
-  rw [← hha, pageMetaArray_split_mul st.metaAddr st.pages pidx.toNat hp_lt] at hm
-  unfold pageMetaCell at hm
-  have hm_init :
-      (bytes h st.hdr.toBytes ⋆
-       bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
-         (st.pages[pidx.toNat]'hp_lt).toBytes ⋆
-       (region st.poolBase st.prefixPad ⋆
-        array (t := i32) (h + 80#64) st.buddyHeads ⋆
-        array (t := i32) (h + 176#64) st.slabHeads ⋆
-        cell (t := i32) (h + 268#64) st.flags ⋆
-        pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
-        pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
-          (st.pages.drop (pidx.toNat + 1)) ⋆
-        dataPagesMem st.dataBase st.pages st.pages.length ⋆
-        region st.dataEnd st.tailSlack ⋆
-        region (st.pageAddr pidx.toNat) ((1 <<< ord.toNat) * pageSize) ⋆ R)) m := by
-    unfold HeapState.metaAddr at hm ⊢; framecalc using hm
+  have hm_init := heapMem_split_pageMeta hha hp_lt (by rwa [sep_assoc] at hm)
+  rw [hmul_pidx] at hm_init
   clear hm
+  generalize hF0_eq :
+    (region st.poolBase st.prefixPad ⋆
+     array (t := i32) (h + 80#64) st.buddyHeads ⋆
+     array (t := i32) (h + 176#64) st.slabHeads ⋆
+     cell (t := i32) (h + 268#64) st.flags ⋆
+     pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
+     pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+       (st.pages.drop (pidx.toNat + 1)) ⋆
+     dataPagesMem st.dataBase st.pages st.pages.length ⋆
+     region st.dataEnd st.tailSlack ⋆
+     (region (st.pageAddr pidx.toNat) ((1 <<< ord.toNat) * pageSize) ⋆ R)) = F0 at hm_init
   unfold Func.wp c0_buddy_free_body
   sym =>
     fsteps_nogrp
     ftactic =>
       rename_i m0 hm0
+      rw [← hF0_eq] at hm0
       have ⟨hinv0, hdata0⟩ :=
         free_entry_state hlay hbm hnob hfp hord halign hbound hfp_le hpm_kind hunc0 hcov0
       have hsh32 : (1#32 <<< (ord.toNat % 32)) = BitVec.ofNat 32 (1 <<< ord.toNat) := by
@@ -527,8 +548,9 @@ public theorem c0_buddy_free_wp (Γ : Env)
         rw [getD_eq_getElem_pm st.pages hp_lt]
         unfold pageMetaCell
         unfold HeapState.metaAddr at hm0 ⊢
-        framecalc using hm0
-      clear hm0
+        try rw [sep_assoc (bytes h _)] at hm0
+        exact bf_repack_st0 hm0
+      clear hm0 hF0_eq
       refine wp_while_record_break (brkTs := [i32, i32]) (lpTs := [i32, i32])
         (β := Nat × Nat × HeapState) (α := Nat × Nat × HeapState)
         (fun s => (BitVec.ofNat 32 s.1, BitVec.ofNat 32 s.2.1, ()))
@@ -541,23 +563,24 @@ public theorem c0_buddy_free_wp (Γ : Env)
         R
         (fun _B (cur, curOrd, stC) ml hbrk hml => by
           dsimp only [Blocks.get] at hbrk hml ⊢
-          have hinv := hbrk.inv
+          rcases hbrk.1 with ⟨hinv_ordLt, hinv_align, hinv_bound, hinv_lay, hinv_bm,
+            hinv_same, _, _, _, hinv_unc, _, _, _⟩
           have hcur_pos : 0 < 1 <<< curOrd := by rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
           have hcur_toNat : (BitVec.ofNat 32 cur).toNat = cur :=
-            ofNat32_toNat_of_le (by have := hinv.bound; omega)
+            ofNat32_toNat_of_le (by omega)
           have hordC_toNat : (BitVec.ofNat 32 curOrd).toNat = curOrd :=
-            ofNat32_toNat_of_lt (by have := hinv.ordLt; unfold numOrders at this; omega)
+            ofNat32_toNat_of_lt (by unfold numOrders at hinv_ordLt; omega)
           have hpaC : stC.pageAddr cur = st.pageAddr cur := by
             unfold HeapState.pageAddr HeapState.dataBase
-            rw [(sameLayout_symm hinv.same).2.2.2.2.2.1]
+            rw [(sameLayout_symm hinv_same).2.2.2.2.2.1]
           apply wp_call_of_spec
           apply hPush
           dsimp only [vals, Arg.val]
-          refine ⟨poolBase, poolCap, stC, R, hinv.lay, hinv.bm,
-            by rw [hordC_toNat]; exact hinv.ordLt,
-            by rw [hcur_toNat, hordC_toNat]; exact hinv.align,
-            by rw [hcur_toNat, hordC_toNat]; exact hinv.unc,
-            by rw [hcur_toNat, hordC_toNat, hpaC]; framecalc using hml, ?_⟩
+          refine ⟨poolBase, poolCap, stC, R, hinv_lay, hinv_bm,
+            by rw [hordC_toNat]; exact hinv_ordLt,
+            by rw [hcur_toNat, hordC_toNat]; exact hinv_align,
+            by rw [hcur_toNat, hordC_toNat]; exact hinv_unc,
+            by rw [hcur_toNat, hordC_toNat, hpaC]; exact hml, ?_⟩
           intro stF mF hlayF hbmF hsameF hfpF_hdr hfpF_cnt hmetaF hFst hFsc _ hliveF hmF
           rw [hcur_toNat] at hmetaF hFst hFsc
           rw [hordC_toNat] at hfpF_cnt hFsc
@@ -567,16 +590,21 @@ public theorem c0_buddy_free_wp (Γ : Env)
             hdisjF hliveF_st hmF)
         (fun B L (cur, curOrd, stC) ml hB ih hinv hml => by
           dsimp only [Blocks.get] at hinv hml ⊢
+          rcases hinv with ⟨hinv_ordLt, hinv_align, hinv_bound, hinv_lay, hinv_bm,
+            hinv_same, hinv_nob, hinv_fpHdr, hinv_fpCnt, hinv_unc, hinv_cov, hinv_disj, hinv_live⟩
+          have hinv' : FreeLoopInv h poolBase poolCap st pidx ord ex pages0 cur curOrd stC :=
+            ⟨hinv_ordLt, hinv_align, hinv_bound, hinv_lay, hinv_bm, hinv_same, hinv_nob,
+              hinv_fpHdr, hinv_fpCnt, hinv_unc, hinv_cov, hinv_disj, hinv_live⟩
           have hcur_pos : 0 < 1 <<< curOrd := by rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
           have hcur_toNat : (BitVec.ofNat 32 cur).toNat = cur :=
-            ofNat32_toNat_of_le (by have := hinv.bound; omega)
+            ofNat32_toNat_of_le (by omega)
           have hordC_toNat : (BitVec.ofNat 32 curOrd).toNat = curOrd :=
-            ofNat32_toNat_of_lt (by have := hinv.ordLt; unfold numOrders at this; omega)
-          have hhaC : h = stC.hdrAddr := hinv.lay.2.2.2.2.1
+            ofNat32_toNat_of_lt (by unfold numOrders at hinv_ordLt; omega)
+          have hhaC : h = stC.hdrAddr := hinv_lay.2.2.2.2.1
           have hnpC : stC.hdr.num_pages.toNat = st.numPages := by
-            unfold HeapState.numPages; rw [(sameLayout_symm hinv.same).2.2.2.2.2.2.2.2.2.2.1]
+            unfold HeapState.numPages; rw [(sameLayout_symm hinv_same).2.2.2.2.2.2.2.2.2.2.1]
           have hplenC : stC.pages.length = st.numPages := by
-            rw [hinv.lay.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hnpC
+            rw [hinv_lay.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hnpC
           by_cases hlt24 : curOrd + 1 < numOrders
           · have hmod32 : curOrd % 2 ^ 32 % 32 = curOrd := by
               unfold numOrders at hlt24; omega
@@ -585,7 +613,7 @@ public theorem c0_buddy_free_wp (Γ : Env)
               unfold numOrders at hlt24; simp only [BitVec.toNat_ofNat]; omega
             obtain ⟨hsp_toNat, hbud_toNat, _, _, _, _⟩ :=
               bv32_dyadic_xor_buddy (cur := BitVec.ofNat 32 cur) (ord := curOrd) hlt24
-                (by rw [hcur_toNat]; exact hinv.align)
+                (by rw [hcur_toNat]; exact hinv_align)
             rw [hcur_toNat] at hbud_toNat
             have hsh_sp : (1#32 <<< curOrd) = 1#32 <<< BitVec.ofNat 32 curOrd := by
               rw [BitVec.shiftLeft_eq', hordC_toNat]
@@ -613,51 +641,42 @@ public theorem c0_buddy_free_wp (Γ : Env)
                   BitVec.ofNat 64 (48 * (cur ^^^ (1 <<< curOrd))) := by
                 rw [bv32_sw64_mul48, hbud_bv_eq]
               have hmetaC : stC.hdr.meta_ptr = st.hdr.meta_ptr :=
-                (sameLayout_symm hinv.same).2.2.2.2.1
-              have hml_bud :
-                  (bytes h stC.hdr.toBytes ⋆
-                   bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 *
-                     (BitVec.ofNat 32 cur ^^^
-                       1#32 <<< ((BitVec.ofNat 32 curOrd).toNat % 32)).toNat))
-                     (stC.pages[cur ^^^ (1 <<< curOrd)]'hbud_lt).toBytes ⋆
-                   (region stC.poolBase stC.prefixPad ⋆
-                    array (t := i32) (h + 80#64) stC.buddyHeads ⋆
-                    array (t := i32) (h + 176#64) stC.slabHeads ⋆
-                    cell (t := i32) (h + 268#64) stC.flags ⋆
-                    pageMetaArray stC.metaAddr (stC.pages.take (cur ^^^ (1 <<< curOrd))) ⋆
-                    pageMetaArray (stC.metaAddr + BitVec.ofNat 64
-                      (48 * (cur ^^^ (1 <<< curOrd)) + 48))
-                      (stC.pages.drop ((cur ^^^ (1 <<< curOrd)) + 1)) ⋆
-                    dataPagesMem stC.dataBase stC.pages stC.pages.length ⋆
-                    region stC.dataEnd stC.tailSlack ⋆
-                    region (st.pageAddr cur) ((1 <<< curOrd) * pageSize) ⋆ R)) ml := by
-                rw [hbud_bv_eq']
-                unfold heapMem at hml
-                rw [← hhaC, pageMetaArray_split_mul stC.metaAddr stC.pages _ hbud_lt] at hml
-                unfold pageMetaCell at hml; unfold HeapState.metaAddr at hml ⊢
-                rw [← hmetaC]; framecalc using hml
+                (sameLayout_symm hinv_same).2.2.2.2.1
+              have hml_box : True ∧
+                  ((heapMem stC ⋆ region (st.pageAddr cur) ((1 <<< curOrd) * pageSize)) ⋆ R) ml :=
+                ⟨trivial, hml⟩
+              let budBv : BitVec 32 :=
+                BitVec.ofNat 32 cur ^^^ 1#32 <<< ((BitVec.ofNat 32 curOrd).toNat % 32)
+              have hbudBv_lt : budBv.toNat < stC.pages.length := by
+                dsimp only [budBv]; rw [hbud_bv_eq']; exact hbud_lt
+              have hml_bud := heapMem_split_pageMeta hhaC hbudBv_lt (by rwa [sep_assoc] at hml)
+              have hget_bud : stC.pages[budBv.toNat]'hbudBv_lt =
+                  stC.pages[cur ^^^ (1 <<< curOrd)]'hbud_lt := by
+                congr 1
+              rw [hget_bud, bv32_sw64_mul48 budBv, hmetaC] at hml_bud
+              dsimp only [budBv] at hml_bud
               have hgd_bud : stC.pages.getD (cur ^^^ (1 <<< curOrd)) default =
                   stC.pages[cur ^^^ (1 <<< curOrd)]'hbud_lt :=
                 getD_eq_getElem_pm stC.pages hbud_lt
               clear hml
+              obtain ⟨Fb, _, hml_bud'⟩ : ∃ Fb : Mem 64 → Prop, True ∧
+                  (bytes h stC.hdr.toBytes ⋆
+                   bytes (st.hdr.meta_ptr + BitVec.ofNat 64
+                     (48 * (BitVec.ofNat 32 cur ^^^
+                       1#32 <<< ((BitVec.ofNat 32 curOrd).toNat % 32)).toNat))
+                     (stC.pages[cur ^^^ (1 <<< curOrd)]'hbud_lt).toBytes ⋆ Fb) ml :=
+                ⟨_, trivial, hml_bud⟩
+              clear hml_bud
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    refine hB (cur, curOrd, stC) ml ⟨hinv, fun _ _ hboth => ?_⟩
-                      (by dsimp only; rw [hbud_bv_eq'] at hml_bud; unfold heapMem
-                          rw [← hhaC, pageMetaArray_split_mul stC.metaAddr stC.pages _ hbud_lt]
-                          unfold pageMetaCell; unfold HeapState.metaAddr at hml_bud ⊢
-                          rw [hmetaC]; framecalc using hml_bud)
+                    refine hB (cur, curOrd, stC) ml ⟨hinv', fun _ _ hboth => ?_⟩ hml_box.2
                     have hbf1 : (stC.pages[cur ^^^ (1 <<< curOrd)]'hbud_lt).state = 1#8 := by
                       rw [← hgd_bud]; exact hboth.1
                     rw [hbf1] at hc
                     exact hc rfl
                 · ftactic =>
-                    refine hB (cur, curOrd, stC) ml ⟨hinv, fun _ _ hboth => ?_⟩
-                      (by dsimp only; rw [hbud_bv_eq'] at hml_bud; unfold heapMem
-                          rw [← hhaC, pageMetaArray_split_mul stC.metaAddr stC.pages _ hbud_lt]
-                          unfold pageMetaCell; unfold HeapState.metaAddr at hml_bud ⊢
-                          rw [hmetaC]; framecalc using hml_bud)
+                    refine hB (cur, curOrd, stC) ml ⟨hinv', fun _ _ hboth => ?_⟩ hml_box.2
                     have hbo : (stC.pages[cur ^^^ (1 <<< curOrd)]'hbud_lt).sc_or_ord.toNat =
                         curOrd := by
                       rw [← hgd_bud]; exact hboth.2
@@ -692,21 +711,17 @@ public theorem c0_buddy_free_wp (Γ : Env)
                       unfold numOrders at hlt24; omega
                     refine ⟨poolBase, poolCap, stC,
                       region (st.pageAddr cur) ((1 <<< curOrd) * pageSize) ⋆ R,
-                      hinv.lay, hinv.bm, by rw [hordC_toNat]; exact hinv.ordLt,
+                      hinv_lay, hinv_bm, by rw [hordC_toNat]; exact hinv_ordLt,
                       by rw [hbud_1_eq]; exact hbud_lt,
                       by rw [hbud_1_eq]; exact hcan_st,
                       by rw [hbud_1_eq, hordC_toNat]; exact hcan_sc,
-                      by rw [hbud_bv_eq'] at hml_bud
-                         unfold heapMem; rw [← hhaC,
-                          pageMetaArray_split_mul stC.metaAddr stC.pages _ hbud_lt]
-                         unfold pageMetaCell; unfold HeapState.metaAddr at hml_bud ⊢
-                         rw [hmetaC]; framecalc using hml_bud, ?_⟩
+                      by have h0 := hml_box.2; rwa [sep_assoc] at h0, ?_⟩
                     intro stN mN hlayN hbmN hsameN hfpN_hdr hfpN_cnt hunc_b hmetaN
                       hb_intN hliveN hmN
                     rw [hbud_1_eq] at hunc_b hmetaN hb_intN hmN
                     rw [hordC_toNat] at hfpN_cnt hunc_b hmN
                     have ⟨hinvN, hreg_m⟩ :=
-                      free_coalesce_step hinv hlt24 hbud_in hcan_st hcan_sc
+                      free_coalesce_step hinv' hlt24 hbud_in hcan_st hcan_sc
                         hlayN hbmN hsameN hfpN_hdr hfpN_cnt hunc_b hmetaN hb_intN hliveN
                     have hroot_bv :
                         BitVec.ofNat 32 cur &&&
@@ -720,7 +735,7 @@ public theorem c0_buddy_free_wp (Γ : Env)
                         BitVec.toNat_and, BitVec.toNat_not, hcur_toNat, hsp_toNat,
                         BitVec.toNat_ofNat,
                         Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt Nat.and_le_left
-                          (by have := hinv.bound; unfold maxPages at hnp_max; omega))]
+                          (by unfold maxPages at hnp_max; omega))]
                     have hord1_bv : BitVec.ofNat 32 curOrd + (1 : BitVec 32) =
                         BitVec.ofNat 32 (curOrd + 1) := by
                       apply BitVec.eq_of_toNat_eq
@@ -733,7 +748,7 @@ public theorem c0_buddy_free_wp (Γ : Env)
                         rw [hroot_bv, hord1_bv]
                         exact ih (cur &&& (2 ^ 32 - 1 - (1 <<< curOrd)), curOrd + 1, stN) mN
                           (by dsimp only; unfold numOrders at hlt24 ⊢; omega) hinvN
-                          (by dsimp only; rw [← hreg_m]; framecalc using hmN)
+                          (bf_merge_reg hreg_m hmN)
             · -- Buddy OOB -> `break`!
               have hoob_cond : st.numPages ≤ cur ^^^ (1 <<< curOrd) ∨
                   (2 ^ 32 - (cur ^^^ (1 <<< curOrd)) + st.numPages) % 2 ^ 32 < 1 <<< curOrd := by
@@ -744,33 +759,24 @@ public theorem c0_buddy_free_wp (Γ : Env)
                   have h1 : 2 ^ 32 - (cur ^^^ (1 <<< curOrd)) + st.numPages =
                       2 ^ 32 + (st.numPages - (cur ^^^ (1 <<< curOrd))) := by omega
                   rw [h1, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]; omega
-              have hml_hdr :
-                  (bytes h stC.hdr.toBytes ⋆
-                   (region stC.poolBase stC.prefixPad ⋆
-                    array (t := i32) (h + 80#64) stC.buddyHeads ⋆
-                    array (t := i32) (h + 176#64) stC.slabHeads ⋆
-                    cell (t := i32) (h + 268#64) stC.flags ⋆
-                    pageMetaArray stC.metaAddr stC.pages ⋆
-                    dataPagesMem stC.dataBase stC.pages stC.pages.length ⋆
-                    region stC.dataEnd stC.tailSlack ⋆
-                    region (st.pageAddr cur) ((1 <<< curOrd) * pageSize) ⋆ R)) ml := by
-                unfold heapMem at hml; rw [← hhaC] at hml; framecalc using hml
               have hbrk_ok : B (BitVec.ofNat 32 cur, BitVec.ofNat 32 curOrd, ()) ml :=
-                hB (cur, curOrd, stC) ml ⟨hinv, fun _ hle => absurd hle hbud_in⟩
-                  (by dsimp only; framecalc using hml)
+                hB (cur, curOrd, stC) ml ⟨hinv', fun _ hle => absurd hle hbud_in⟩ hml
+              have hml_hdr := heapMem_split_hdr hhaC (by rwa [sep_assoc] at hml)
               clear hml
+              obtain ⟨Fh, _, hml_hdr'⟩ : ∃ Fh : Mem 64 → Prop, True ∧
+                  (bytes h stC.hdr.toBytes ⋆ Fh) ml := ⟨_, trivial, hml_hdr⟩
+              clear hml_hdr
               sym =>
                 fsteps
                 all_goals tactic => exact hbrk_ok
           · have hge24_32 : ¬ ((curOrd + (1#32 : BitVec 32).toNat) % 2 ^ 32 <
                 (24#32 : BitVec 32).toNat) := by
-              have := hinv.ordLt; unfold numOrders at this hlt24
+              unfold numOrders at hinv_ordLt hlt24
               simp only [BitVec.toNat_ofNat]; omega
             sym =>
               fsteps
               tactic =>
-                exact hB (cur, curOrd, stC) ml ⟨hinv, fun hlt => absurd hlt hlt24⟩
-                  (by dsimp only; framecalc using hml))
+                exact hB (cur, curOrd, stC) ml ⟨hinv', fun hlt => absurd hlt hlt24⟩ hml)
         (fun _B L _hB hL => by
           dsimp only [wp, vals, Arg.val]
           have hp_bv : BitVec.ofNat 32 pidx.toNat = pidx := by
@@ -778,6 +784,6 @@ public theorem c0_buddy_free_wp (Γ : Env)
           have ho_bv : BitVec.ofNat 32 ord.toNat = ord := by
             rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
           rw [← hp_bv, ← ho_bv]
-          exact hL (pidx.toNat, ord.toNat, st0) m0 hinv0 (by dsimp only; framecalc using hm_st0))
+          exact hL (pidx.toNat, ord.toNat, st0) m0 hinv0 hm_st0)
 
 end LeanQbe.T.Std.Alloc.Proofs.Buddy

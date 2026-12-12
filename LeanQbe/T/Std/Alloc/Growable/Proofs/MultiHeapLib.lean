@@ -52,12 +52,17 @@ theorem SameRegionsGeom.trans {a b c : List RegionEntry}
     let ⟨h2, b2, c2⟩ := hbc.2 i hib hic
     ⟨h2.trans h1, b2.trans b1, c2.trans c1⟩⟩
 
+private theorem sep_swap12_mh (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
 private theorem regionsMemExcl_of_ge (excl : Nat) :
     ∀ (base : Nat) (regs : List RegionEntry),
       excl < base → regionsMemExcl excl base regs = regionsMem regs
   | _, [], _ => rfl
   | base, _ :: rs, hlt => by
-      simp only [regionsMemExcl, regionsMem, ite_eq_right (show base ≠ excl by omega),
+      dsimp only [regionsMemExcl, regionsMem]
+      rw [ite_eq_right (show base ≠ excl by omega),
         regionsMemExcl_of_ge excl (base + 1) rs (by omega)]
 
 private theorem regionsMem_focus_aux (excl : Nat) :
@@ -71,17 +76,18 @@ private theorem regionsMem_focus_aux (excl : Nat) :
   | base, r :: rs, hge, hlt => by
       by_cases heq : base = excl
       · subst heq
-        simp only [Nat.sub_self, List.getElem_cons_zero, regionsMem, regionsMemExcl, ↓reduceIte,
+        dsimp only [regionsMem, regionsMemExcl]
+        simp only [Nat.sub_self, List.getElem_cons_zero, ↓reduceIte,
           regionsMemExcl_of_ge base (base + 1) rs (by omega)]
-        funext m
-        exact propext ⟨fun h => by rw [emp_sep]; exact h, fun h => by rw [emp_sep] at h; exact h⟩
+        funext m; rw [emp_sep]
       · have hgt : base + 1 ≤ excl := by omega
         have hsub : excl - base = (excl - (base + 1)) + 1 := by omega
         have hlt' : excl - (base + 1) < rs.length := by simp at hlt; omega
         have ih := regionsMem_focus_aux excl (base + 1) rs hgt hlt'
-        simp only [regionsMem, regionsMemExcl, ite_eq_right heq, hsub, List.getElem_cons_succ, ih]
-        funext m
-        exact propext ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
+        dsimp only [regionsMem, regionsMemExcl]
+        rw [ite_eq_right heq, ih]
+        simp only [hsub, List.getElem_cons_succ]
+        rw [sep_swap12_mh (AllocHeapInv r.h r.base r.cap r.live)]
 
 theorem regionsMem_focus (regs : List RegionEntry) {i : Nat} (hi : i < regs.length) :
     regionsMem regs =
@@ -96,9 +102,13 @@ private theorem regionsMemExcl_set_aux (excl : Nat) :
   | base, _ :: rs, hge, r' => by
       by_cases heq : base = excl
       · subst heq
-        simp only [Nat.sub_self, List.set_cons_zero, regionsMemExcl, ↓reduceIte]
+        simp only [Nat.sub_self, List.set_cons_zero]
+        dsimp only [regionsMemExcl]
+        rw [ite_eq_left rfl, ite_eq_left rfl]
       · have hsub : excl - base = (excl - (base + 1)) + 1 := by omega
-        simp only [hsub, List.set_cons_succ, regionsMemExcl, ite_eq_right heq,
+        simp only [hsub, List.set_cons_succ]
+        dsimp only [regionsMemExcl]
+        rw [ite_eq_right heq,
           regionsMemExcl_set_aux excl (base + 1) rs (by omega) r']
 
 theorem regionsMemExcl_set (regs : List RegionEntry) (i : Nat) (r' : RegionEntry) :
@@ -109,21 +119,22 @@ theorem regionsMem_append_singleton (regs : List RegionEntry) (r : RegionEntry) 
     regionsMem (regs ++ [r]) = (regionsMem regs ⋆ AllocHeapInv r.h r.base r.cap r.live) := by
   induction regs with
   | nil =>
-      simp only [List.nil_append, regionsMem]
+      dsimp only [List.nil_append, regionsMem]
       funext m; rw [sep_emp, emp_sep]
   | cons _ _ ih =>
-      simp only [List.cons_append, regionsMem, ih]
-      funext m
-      exact propext ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
+      dsimp only [List.cons_append, regionsMem]
+      rw [ih, sep_assoc]
 
 theorem multiLive_append_empty (regs : List RegionEntry) (r : RegionEntry)
     (he : r.live = AllocMap.empty) :
     multiLive (regs ++ [r]) = multiLive regs := by
   funext p
   induction regs with
-  | nil => simp [multiLive, he, AllocMap.empty]
+  | nil =>
+      dsimp only [List.nil_append, multiLive]
+      rw [he]; rfl
   | cons x _ ih =>
-      simp only [List.cons_append, multiLive]
+      dsimp only [List.cons_append, multiLive]
       cases x.live p <;> simp [ih]
 
 private theorem disjointInterval_not_both {r1 r2 : RegionEntry} {p : BitVec 64}
@@ -138,7 +149,8 @@ private theorem multiLive_none_of_all_none :
       (∀ r ∈ regs, r.live p = none) → multiLive regs p = none
   | [], _, _ => rfl
   | r :: rs, p, h => by
-      simp only [multiLive, h r List.mem_cons_self]
+      dsimp only [multiLive]
+      rw [h r List.mem_cons_self]
       exact multiLive_none_of_all_none rs p (fun x hx => h x (List.mem_cons_of_mem _ hx))
 
 private theorem multiLive_eq_of_unique :
@@ -147,7 +159,7 @@ private theorem multiLive_eq_of_unique :
       multiLive regs p = (regs[i]'hi).live p
   | [], _, hi, _, _ => by simp at hi
   | r :: rs, 0, _, p, hoth => by
-      simp only [multiLive, List.getElem_cons_zero]
+      dsimp only [multiLive, List.getElem_cons_zero]
       cases r.live p with
       | some _ => rfl
       | none =>
@@ -157,7 +169,8 @@ private theorem multiLive_eq_of_unique :
           exact hoth (k + 1) (Nat.succ_lt_succ hk) (by omega)
   | r :: rs, i + 1, hi, p, hoth => by
       have hr0 : r.live p = none := hoth 0 (Nat.zero_lt_succ _) (by omega)
-      simp only [multiLive, hr0, List.getElem_cons_succ]
+      dsimp only [multiLive, List.getElem_cons_succ]
+      rw [hr0]
       exact multiLive_eq_of_unique rs (Nat.lt_of_succ_lt_succ hi) p fun j hj hne =>
         hoth (j + 1) (Nat.succ_lt_succ hj) (by omega)
 
@@ -346,17 +359,18 @@ theorem unpack_mheapInv2 {mh : BitVec 64} {regs : List RegionEntry} {live : Allo
     {A R : Mem 64 → Prop} {m : Mem 64} (hm : (MultiHeapInv mh regs live ⋆ A ⋆ R) m) :
     ∃ st : MultiHeapState, st.Wf ∧ st.regs = regs ∧ multiLive regs = live ∧
       (mheapMem mh st ⋆ A ⋆ R) m := by
-  have hm' : (MultiHeapInv mh regs live ⋆ (A ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hm' : (MultiHeapInv mh regs live ⋆ (A ⋆ R)) m := by rwa [sep_assoc] at hm
   obtain ⟨st, hwf, hregs, hlive, hm1⟩ := unpack_mheapInv hm'
-  exact ⟨st, hwf, hregs, hlive, sep_cast hm1 (by ac_rfl)⟩
+  exact ⟨st, hwf, hregs, hlive, by rwa [← sep_assoc] at hm1⟩
 
 theorem pack_mheapInv2 {mh : BitVec 64} {st : MultiHeapState} {regs : List RegionEntry}
     {live : AllocMap} {A R : Mem 64 → Prop} {m : Mem 64}
     (hwf : st.Wf) (hregs : st.regs = regs) (hlive : multiLive regs = live)
     (hm : (mheapMem mh st ⋆ A ⋆ R) m) :
     (MultiHeapInv mh regs live ⋆ A ⋆ R) m := by
-  have hm' : (mheapMem mh st ⋆ (A ⋆ R)) m := sep_cast hm (by ac_rfl)
-  exact sep_cast (pack_mheapInv hwf hregs hlive hm') (by ac_rfl)
+  have hm' : (mheapMem mh st ⋆ (A ⋆ R)) m := by rwa [sep_assoc] at hm
+  have hm1 := pack_mheapInv hwf hregs hlive hm'
+  rwa [← sep_assoc] at hm1
 
 theorem bv64_mul8_div8_of_lt {x : BitVec 64} (hx : x.toNat < 64) :
     (x * 8#64).toNat / 8 = x.toNat := by
@@ -416,18 +430,13 @@ theorem MultiHeapInv.destroy {mh : BitVec 64} {regs : List RegionEntry} {m : Mem
         have hr0 : r.live = AllocMap.empty := he r List.mem_cons_self
         have hrs : ∀ x ∈ rs, x.live = AllocMap.empty := fun x hx =>
           he x (List.mem_cons_of_mem _ hx)
-        rw [regionsMem, hr0] at hrm
+        dsimp only [regionsMem] at hrm
+        rw [hr0] at hrm
         exact sep_mono2 (fun _ => AllocHeapInv.destroy) (fun _ => ih _ hrs) m' hrm
   unfold mheapMem at hmem
-  have h1 : ((cell64 mh (BitVec.ofNat 64 st.regs.length) ⋆
-      cell64 (mh + 8#64) (BitVec.ofNat 64 st.active) ⋆
-      array64 (mh + 16#64) st.heaps ⋆
-      array64 (mh + 528#64) st.bases ⋆
-      array64 (mh + 1040#64) st.ends) ⋆ regionsMem st.regs) m :=
-    sep_cast hmem (by ac_rfl)
   exact sep_mono2
     (fun _ hx => ⟨_, _, st.heaps, st.bases, st.ends, hwf.2.1, hwf.2.2.1, hwf.2.2.2.1, hx⟩)
-    (fun _ hx => hraw st.regs _ hempty hx) m h1
+    (fun _ hx => hraw st.regs _ hempty hx) m hmem
 
 end
 

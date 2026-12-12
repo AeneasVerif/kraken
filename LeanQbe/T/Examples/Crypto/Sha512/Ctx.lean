@@ -194,58 +194,67 @@ public theorem k512RodataVals_eq_K512 (i : Fin 80) :
 
 /-- `SHA512_Update(SHA512_CTX *c, const u8 *data, size_t len, const u64 *kptr, u64 *wptr) -> i32`:
 exact BoringSSL `BCM_sha512_update` (`sha512.cc.inc:127-169`):
+- fail-closed `c->num < 128` validation (rejects corrupted contexts with `0`)
 - `len == 0` guard (`NULL + 0` UB-free)
-- exact 96-bit byte counter `bytes_so_far_low += len; if (lo < len) bytes_so_far_high++`
+- exact 96-bit byte counter with fail-closed `>= 2^96` overflow guard
 - partial-block buffering in `c->p[128]` (`+80`) + full-block streaming (`sha512_compress_blocks`).
 -/
 @[expose] public def sha512CtxUpdate208Fn : Fn :=
   tqbe $SHA512_Update(%c:l, %data:l, %len:l, %kptr:l, %wptr:l) -> w {
-    %is_zero:b = ceql %len, 0
-    jnz %is_zero, { ret (1:w) }, {
-      %p_num:l = add %c, 64
-      %p_hi:l = add %c, 68
-      %p_lo:l = add %c, 72
-      %p_buf:l = add %c, 80
-      %lo0:l = load %p_lo
-      %lo1:l = add %lo0, %len
-      store %lo1, %p_lo
-      %carry:b = cultl %lo1, %len
-      %hi0:w = load %p_hi
-      %hi_inc:w = add %hi0, 1
-      %hi1:w = select %carry, %hi_inc, %hi0
-      store %hi1, %p_hi
-      @aligned(%datA:l, %lenA:l) {
-        %nblk:l = lshr %lenA, 7
-        %rem:l = and %lenA, 127
-        %off:l = shl %nblk, 7
-        call $sha512_compress_blocks(%c, %datA, %nblk, %kptr, %wptr)
-        %tail:l = add %datA, %off
-        call $sha512_copy_bytes(%p_buf, %tail, %rem)
-        %rem16:i16 = trunc %rem
-        store %rem16, %p_num
-        ret (1:w)
-      }
-      %num16:i16 = load %p_num
-      %num64:l = zext %num16
-      %is_al:b = ceql %num64, 0
-      jnz %is_al, @aligned(%data, %len), {
-        %need:l = sub 128, %num64
-        %can_fill:b = cugel %len, %need
-        jnz %can_fill, {
-          %bdst:l = add %p_buf, %num64
-          call $sha512_copy_bytes(%bdst, %data, %need)
-          store (0:i16), %p_num
-          call $sha512_compress_w(%c, %p_buf, %kptr, %wptr)
-          %dat1:l = add %data, %need
-          %len1:l = sub %len, %need
-          jmp @aligned(%dat1, %len1)
-        }, {
-          %bdst2:l = add %p_buf, %num64
-          call $sha512_copy_bytes(%bdst2, %data, %len)
-          %nnum:l = add %num64, %len
-          %nnum16:i16 = trunc %nnum
-          store %nnum16, %p_num
-          ret (1:w)
+    %p_num:l = add %c, 64
+    %num16:i16 = load %p_num
+    %num64:l = zext %num16
+    %bad_num:b = cugel %num64, 128
+    jnz %bad_num, { ret (0:w) }, {
+      %is_zero:b = ceql %len, 0
+      jnz %is_zero, { ret (1:w) }, {
+        %p_hi:l = add %c, 68
+        %p_lo:l = add %c, 72
+        %p_buf:l = add %c, 80
+        %lo0:l = load %p_lo
+        %lo1:l = add %lo0, %len
+        %carry:b = cultl %lo1, %len
+        %hi0:w = load %p_hi
+        %hi64:l = zext %hi0
+        %c64:l = select %carry, (1:l), (0:l)
+        %nhi64:l = add %hi64, %c64
+        %ovf:b = cugel %nhi64, 0x100000000
+        jnz %ovf, { ret (0:w) }, {
+          store %lo1, %p_lo
+          %hi1:w = trunc %nhi64
+          store %hi1, %p_hi
+          @aligned(%datA:l, %lenA:l) {
+            %nblk:l = lshr %lenA, 7
+            %rem:l = and %lenA, 127
+            %off:l = shl %nblk, 7
+            call $sha512_compress_blocks(%c, %datA, %nblk, %kptr, %wptr)
+            %tail:l = add %datA, %off
+            call $sha512_copy_bytes(%p_buf, %tail, %rem)
+            %rem16:i16 = trunc %rem
+            store %rem16, %p_num
+            ret (1:w)
+          }
+          %is_al:b = ceql %num64, 0
+          jnz %is_al, @aligned(%data, %len), {
+            %need:l = sub 128, %num64
+            %can_fill:b = cugel %len, %need
+            jnz %can_fill, {
+              %bdst:l = add %p_buf, %num64
+              call $sha512_copy_bytes(%bdst, %data, %need)
+              store (0:i16), %p_num
+              call $sha512_compress_w(%c, %p_buf, %kptr, %wptr)
+              %dat1:l = add %data, %need
+              %len1:l = sub %len, %need
+              jmp @aligned(%dat1, %len1)
+            }, {
+              %bdst2:l = add %p_buf, %num64
+              call $sha512_copy_bytes(%bdst2, %data, %len)
+              %nnum:l = add %num64, %len
+              %nnum16:i16 = trunc %nnum
+              store %nnum16, %p_num
+              ret (1:w)
+            }
+          }
         }
       }
     }
@@ -273,6 +282,7 @@ big-endian 64-bit words from `st` into `out`. -/
 
 /-- `SHA512_Final(u8 *out, SHA512_CTX *sha, const u64 *kptr, u64 *wptr) -> i32`:
 exact BoringSSL `sha512_final_impl` (`sha512.cc.inc:182-211`) + 208-byte `OPENSSL_cleanse`:
+- validates `sha->num < 128` and `sha->md_len ∈ {48, 64}` fail-closed (`ret 0`)
 - computes exact `Nh = ((u64)bytes_so_far_high << 3) | (bytes_so_far_low >> 61)`,
   `Nl = bytes_so_far_low << 3`
 - pads `sha->p[128]` (`+80`), compresses 1 or 2 blocks, writes `md_len` big-endian bytes (`64` or
@@ -281,72 +291,87 @@ exact BoringSSL `sha512_final_impl` (`sha512.cc.inc:182-211`) + 208-byte `OPENSS
   tqbe $SHA512_Final(%out:l, %sha:l, %kptr:l, %wptr:l) -> w {
     %p_num:l = add %sha, 64
     %p_md:l = add %sha, 66
-    %p_hi:l = add %sha, 68
-    %p_lo:l = add %sha, 72
-    %p_buf:l = add %sha, 80
     %num16:i16 = load %p_num
     %n:l = zext %num16
-    %md16:i16 = load %p_md
-    %md64:l = zext %md16
-    %out_words:l = lshr %md64, 3
-    %hi32:w = load %p_hi
-    %hi64:l = zext %hi32
-    %lo64:l = load %p_lo
-    %hi_shl:l = shl %hi64, 3
-    %lo_shr:l = lshr %lo64, 61
-    %nh:l = or %hi_shl, %lo_shr
-    %nl:l = shl %lo64, 3
-    %nh_be:l = bswap %nh
-    %nl_be:l = bswap %nl
-    %p80:l = add %p_buf, %n
-    store (128:i8), %p80
-    %zp:l = add %p80, 1
-    %p112:l = add %p_buf, 112
-    %p120:l = add %p_buf, 120
-    %one_blk:b = cultl %n, 112
-    jnz %one_blk, {
-      %zlen1:l = sub 111, %n
-      call $sha512_memzero(%zp, %zlen1)
-      store %nh_be, %p112
-      store %nl_be, %p120
-      call $sha512_compress_w(%sha, %p_buf, %kptr, %wptr)
-      call $sha512_ctx_store_be_n(%out, %sha, %out_words)
-      call $OPENSSL_cleanse(%sha, (208:l))
-      ret (1:w)
-    }, {
-      %zlen2:l = sub 127, %n
-      call $sha512_memzero(%zp, %zlen2)
-      call $sha512_compress_w(%sha, %p_buf, %kptr, %wptr)
-      call $sha512_memzero(%p_buf, (112:l))
-      store %nh_be, %p112
-      store %nl_be, %p120
-      call $sha512_compress_w(%sha, %p_buf, %kptr, %wptr)
-      call $sha512_ctx_store_be_n(%out, %sha, %out_words)
-      call $OPENSSL_cleanse(%sha, (208:l))
-      ret (1:w)
+    %bad_num:b = cugel %n, 128
+    jnz %bad_num, { ret (0:w) }, {
+      %md16:i16 = load %p_md
+      %md64:l = zext %md16
+      %is64:b = ceql %md64, 64
+      %md_chk:l = select %is64, (48:l), %md64
+      %ok_md:b = ceql %md_chk, 48
+      jnz %ok_md, {
+        %p_hi:l = add %sha, 68
+        %p_lo:l = add %sha, 72
+        %p_buf:l = add %sha, 80
+        %out_words:l = lshr %md64, 3
+        %hi32:w = load %p_hi
+        %hi64:l = zext %hi32
+        %lo64:l = load %p_lo
+        %hi_shl:l = shl %hi64, 3
+        %lo_shr:l = lshr %lo64, 61
+        %nh:l = or %hi_shl, %lo_shr
+        %nl:l = shl %lo64, 3
+        %nh_be:l = bswap %nh
+        %nl_be:l = bswap %nl
+        %p80:l = add %p_buf, %n
+        store (128:i8), %p80
+        %zp:l = add %p80, 1
+        %p112:l = add %p_buf, 112
+        %p120:l = add %p_buf, 120
+        %one_blk:b = cultl %n, 112
+        jnz %one_blk, {
+          %zlen1:l = sub 111, %n
+          call $sha512_memzero(%zp, %zlen1)
+          store %nh_be, %p112
+          store %nl_be, %p120
+          call $sha512_compress_w(%sha, %p_buf, %kptr, %wptr)
+          call $sha512_ctx_store_be_n(%out, %sha, %out_words)
+          call $OPENSSL_cleanse(%sha, (208:l))
+          ret (1:w)
+        }, {
+          %zlen2:l = sub 127, %n
+          call $sha512_memzero(%zp, %zlen2)
+          call $sha512_compress_w(%sha, %p_buf, %kptr, %wptr)
+          call $sha512_memzero(%p_buf, (112:l))
+          store %nh_be, %p112
+          store %nl_be, %p120
+          call $sha512_compress_w(%sha, %p_buf, %kptr, %wptr)
+          call $sha512_ctx_store_be_n(%out, %sha, %out_words)
+          call $OPENSSL_cleanse(%sha, (208:l))
+          ret (1:w)
+        }
+      }, { ret (0:w) }
     }
   }
 
 /-- `SHA384_Final(u8 *out, SHA512_CTX *sha, const u64 *kptr, u64 *wptr) -> i32`:
-validates `sha->md_len == 48` (matching `BCM_sha384_final` `sha512.cc.inc:93-100`) and delegates
-to `SHA512_Final`. -/
+validates `sha->num < 128` and `sha->md_len == 48` (matching `BCM_sha384_final`
+`sha512.cc.inc:93-100`) and delegates to `SHA512_Final`. -/
 @[expose] public def sha384CtxFinal208Fn : Fn :=
   tqbe $SHA384_Final(%out:l, %sha:l, %kptr:l, %wptr:l) -> w {
-    %p_md:l = add %sha, 66
-    %md16:i16 = load %p_md
-    %md64:l = zext %md16
-    %is48:b = ceql %md64, 48
-    jnz %is48, {
-      %r:w = call $SHA512_Final(%out, %sha, %kptr, %wptr)
-      ret %r
-    }, { ret (0:w) }
+    %p_num:l = add %sha, 64
+    %num16:i16 = load %p_num
+    %n:l = zext %num16
+    %bad_num:b = cugel %n, 128
+    jnz %bad_num, { ret (0:w) }, {
+      %p_md:l = add %sha, 66
+      %md16:i16 = load %p_md
+      %md64:l = zext %md16
+      %is48:b = ceql %md64, 48
+      jnz %is48, {
+        %r:w = call $SHA512_Final(%out, %sha, %kptr, %wptr)
+        ret %r
+      }, { ret (0:w) }
+    }
   }
 
 /-- BoringSSL 6-argument `HKDF_extract_sha512(out_key_ws, out_len, secret, secret_len, salt,
 salt_len) -> i32` (`crypto/fipsmodule/hkdf/hkdf.cc.inc:44-60`):
 - `secret` BEFORE `salt` (BoringSSL parameter order!)
 - `out_key_ws[0..63]` receives the 64-byte PRK; `out_key_ws[64..1215]` is 1152B workspace
-- writes `*out_len = 64` on success and returns `1#32` (`0#32` on length overflow). -/
+- writes `*out_len = 64` when `out_len != NULL` on success and returns `1#32` (`0#32` on overflow).
+-/
 @[expose] public def hkdfExtractSha512CtxFn : Fn :=
   tqbe $HKDF_extract_sha512(%out_key:l, %out_len:l, %secret:l, %secret_len:l, %salt:l,
       %salt_len:l) -> w {
@@ -354,8 +379,11 @@ salt_len) -> i32` (`crypto/fipsmodule/hkdf/hkdf.cc.inc:44-60`):
     %ok:l = call $hmac_sha512(%out_key, %salt, %salt_len, %secret, %secret_len, %work)
     %bad:b = ceql %ok, 0
     jnz %bad, { ret (0:w) }, {
-      store (64:l), %out_len
-      ret (1:w)
+      %has_len:b = cnel %out_len, 0
+      jnz %has_len, {
+        store (64:l), %out_len
+        ret (1:w)
+      }, { ret (1:w) }
     }
   }
 

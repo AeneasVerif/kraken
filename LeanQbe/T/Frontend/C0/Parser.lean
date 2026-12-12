@@ -304,19 +304,110 @@ mutual
         else failAt s!"unknown type name '{s}' (at {tokDesc tok.kind})"
     | _ => failAt s!"expected type, got {tokDesc tok.kind}"
 
-  private partial def parsePtrStars (base : C0Type) : ParserM C0Type := do
+  private partial def parsePtrStarsWithConst (base : C0Type) :
+      ParserM (C0Type × Bool × Bool) := do
     let mut ty := base
+    let mut sawPtr := false
+    let mut topConst := false
     while true do
       skipQualifiers
       if ← matchSym "*" then
         ty := .ptr ty
-        skipQualifiers
+        sawPtr := true
+        topConst := false
+        while true do
+          if ← matchKw "const" then topConst := true
+          else if ← matchKw "volatile" then pure ()
+          else break
       else break
+    pure (ty, sawPtr, topConst)
+
+  private partial def parsePtrStars (base : C0Type) : ParserM C0Type := do
+    let (ty, _, _) ← parsePtrStarsWithConst base
     pure ty
+
+  private partial def isFnPtrLParen : ParserM Bool := do
+    if (← peekTok).kind != .sym "(" then
+      return false
+    let mut off : Nat := 1
+    while isQualifier (← peekTok off).kind do
+      off := off + 1
+    pure ((← peekTok off).kind == .sym "*")
+
+  private partial def parseFnPtrParams : ParserM (List C0Type) := do
+    expectSym "("
+    if ← matchSym ")" then
+      pure []
+    else if (← peekTok).kind == .kw "void" && (← peekTok 1).kind == .sym ")" then
+      let _ ← nextTok; let _ ← nextTok
+      pure []
+    else
+      let mut ps : List C0Type := []
+      let mut more := true
+      while more do
+        let pBase ← parseBaseType
+        let (pTy, _, _, _) ← parseDeclaratorFull pBase true false
+        ps := ps ++ [pTy]
+        more ← matchSym ","
+      expectSym ")"
+      pure ps
+
+  private partial def parseDeclaratorFull (base : C0Type) (allowName : Bool)
+      (allowArrayDims : Bool) : ParserM (C0Type × Option String × Bool × Bool) := do
+    let (ty0, sawOuterPtr, outerPtrConst) ← parsePtrStarsWithConst base
+    if ← isFnPtrLParen then
+      expectSym "("
+      let mut stars : Nat := 0
+      let mut innerConst := false
+      while true do
+        skipQualifiers
+        if ← matchSym "*" then
+          stars := stars + 1
+          innerConst := false
+          while true do
+            if ← matchKw "const" then innerConst := true
+            else if ← matchKw "volatile" then pure ()
+            else break
+        else break
+      if stars == 0 then
+        failAt "expected '*' in function pointer declarator"
+      let mut nm? : Option String := none
+      if allowName then
+        if let .ident s := (← peekTok).kind then
+          let _ ← nextTok
+          nm? := some s
+      let mut dims : List (Option Nat) := []
+      if allowArrayDims then
+        while ← matchSym "[" do
+          if ← matchSym "]" then
+            dims := dims ++ [none]
+          else
+            let lenExpr ← parseExpr
+            expectSym "]"
+            let csts := (← get).consts
+            let len ← match evalConstIntExpr csts lenExpr with
+              | .ok v => if v < 0 then failAt "negative array length" else pure v.toNat
+              | .error e => failAt e
+            dims := dims ++ [some len]
+      expectSym ")"
+      let paramTys ← parseFnPtrParams
+      let mut resTy : C0Type := .fnPtr ty0 paramTys
+      for _ in [:(stars - 1)] do
+        resTy := .ptr resTy
+      resTy := dims.foldr (fun d acc => .array acc d) resTy
+      pure (resTy, nm?, true, innerConst)
+    else
+      let mut nm? : Option String := none
+      if allowName then
+        if let .ident s := (← peekTok).kind then
+          let _ ← nextTok
+          nm? := some s
+      pure (ty0, nm?, sawOuterPtr, outerPtrConst)
 
   private partial def parseType : ParserM C0Type := do
     let base ← parseBaseType
-    parsePtrStars base
+    let (ty, _, _, _) ← parseDeclaratorFull base false false
+    pure ty
 
   private partial def parseFieldBlock : ParserM (List FieldDecl) := do
     expectSym "{"
@@ -331,11 +422,7 @@ mutual
       -- Support comma-separated fields like `u32 a, b;`
       let mut more := true
       while more do
-        let ty0 ← parsePtrStars base
-        let mut fname : Option String := none
-        if let .ident s := (← peekTok).kind then
-          let _ ← nextTok
-          fname := some s
+        let (ty0, fname, _, _) ← parseDeclaratorFull base true true
         let mut bw : Option Nat := none
         let mut fty := ty0
         if ← matchSym ":" then
@@ -399,10 +486,15 @@ mutual
         let fld ← expectIdent
         e := .arrow e fld
       | .sym "(" =>
+        let args ← parseCallArgs
         match e with
-        | .var fn => e := .call fn (← parseCallArgs)
-        | .index (.var tbl) idx => e := Expr.callTable tbl idx (← parseCallArgs)
-        | _ => failAt s!"indirect function calls are not supported in C0 (got {tokDesc tok.kind})"
+        | .var fn => e := .call fn args
+        | .index (.var tbl) idx =>
+          if (← get).callTables.any (·.name == tbl) then
+            e := Expr.callTable tbl idx args
+          else
+            e := .callInd (.index (.var tbl) idx) args
+        | _ => e := .callInd e args
       | _ => break
     pure e
 
@@ -567,7 +659,7 @@ private def exprToLVal : Expr → Except String LVal
   | e => throw s!"expression is not an assignable lvalue: {repr e}"
 
 private partial def exprHasCall : Expr → Bool
-  | .call _ _ => true
+  | .call _ _ | .callInd _ _ => true
   | .cast _ e | .sizeofExpr e | .unary _ e | .field e _ | .arrow e _ => exprHasCall e
   | .binary _ l r | .index l r => exprHasCall l || exprHasCall r
   | .ternary c t e => exprHasCall c || exprHasCall t || exprHasCall e
@@ -605,6 +697,7 @@ private def desugarChainedAssign (lvs : List LVal) (rhs : Expr) : Except String 
 
 private partial def desugarVoidExpr : Expr → ParserM Stmt
   | .call fn args => pure (.callStmt [] fn args)
+  | .callInd callee args => pure (.callIndStmt [] callee args)
   | .cast .void sub => desugarVoidExpr sub
   | e =>
     if exprHasCall e then
@@ -631,14 +724,12 @@ private def parseAssignOp? : ParserM (Option (Option BinOp)) := do
     let _ ← nextTok
   pure op?
 
-private def parseSimpleCall : ParserM (String × List Expr) := do
-  let fn ← expectIdent
-  if ← matchSym "[" then
-    let idx ← parseExpr
-    expectSym "]"
-    pure (mkCallTableCallee fn, idx :: (← parseCallArgs))
-  else
-    pure (fn, ← parseCallArgs)
+private def parseTieCallStmt (tgts : List CallTarget) : ParserM Stmt := do
+  let e ← parsePostfix
+  match e with
+  | .call fn args => pure (.callStmt tgts fn args)
+  | .callInd callee args => pure (.callIndStmt tgts callee args)
+  | _ => failAt "expected function call on right-hand side of multi-return binding"
 
 private def parseInitVal : ParserM InitVal := do
   expectSym "="
@@ -679,8 +770,11 @@ private def parseSimpleAction : ParserM Stmt := do
     if let some s := voidOpt then
       return s
   if ← isTypeStart then
-    let ty0 ← parseType
-    let name ← expectIdent
+    let base ← parseBaseType
+    let (ty0, nm?, _, _) ← parseDeclaratorFull base true true
+    let name ← match nm? with
+      | some s => pure s
+      | none => failAt "expected variable name"
     if name.startsWith callTableCalleePrefix then
       failAt s!"reserved identifier prefix '{name}'"
     let ty ← parseLocalArrayDims name ty0
@@ -718,6 +812,7 @@ private def parseSimpleAction : ParserM Stmt := do
       match e with
       | .cast .void sub => desugarVoidExpr sub
       | .call fn args => pure (.callStmt [] fn args)
+      | .callInd callee args => pure (.callIndStmt [] callee args)
       | _ =>
         let tok ← peekTok
         failAt s!"expected assignment, call, or increment/decrement, got {tokDesc tok.kind}"
@@ -727,8 +822,10 @@ private def parseLocalDeclStmts : ParserM (List Stmt) := do
   let mut stmts : List Stmt := []
   let mut more := true
   while more do
-    let ty0 ← parsePtrStars base
-    let name ← expectIdent
+    let (ty0, nm?, _, _) ← parseDeclaratorFull base true true
+    let name ← match nm? with
+      | some s => pure s
+      | none => failAt "expected variable name"
     if name.startsWith callTableCalleePrefix then
       failAt s!"reserved identifier prefix '{name}'"
     let ty ← parseLocalArrayDims name ty0
@@ -776,8 +873,11 @@ private def parseCallTarget : ParserM CallTarget := do
     let _ ← nextTok
     pure .discard
   else if ← isTypeStart then
-    let ty ← parseType
-    let name ← expectIdent
+    let base ← parseBaseType
+    let (ty, nm?, _, _) ← parseDeclaratorFull base true false
+    let name ← match nm? with
+      | some s => pure s
+      | none => failAt "expected variable name"
     if name.startsWith callTableCalleePrefix then
       failAt s!"reserved identifier prefix '{name}'"
     if (← peekTok).kind == .sym "[" then
@@ -982,10 +1082,10 @@ mutual
       for _ in [:arity] do
         tgts := tgts ++ [← parseCallTarget]
         expectSym ","
-      let (fn, args) ← parseSimpleCall
+      let stmt ← parseTieCallStmt tgts
       expectSym ")"
       expectSym ";"
-      pure (.callStmt tgts fn args)
+      pure stmt
     | .ident lbl =>
       if (← peekTok 1).kind == .sym ":" then
         let _ ← nextTok; let _ ← nextTok
@@ -1005,9 +1105,9 @@ mutual
           tgts := tgts ++ [← parseCallTarget]
         expectSym ")"
         expectSym "="
-        let (fn, args) ← parseSimpleCall
+        let stmt ← parseTieCallStmt tgts
         expectSym ";"
-        pure (Stmt.callStmt tgts fn args)
+        pure stmt
       match tieOpt with
       | some s => pure s
       | none =>
@@ -1033,15 +1133,38 @@ private def parseParams : ParserM (List (C0Type × Option String)) := do
     let mut ps : List (C0Type × Option String) := []
     let mut more := true
     while more do
-      let ty ← parseType
-      let nm? ←
-        match (← peekTok).kind with
-        | .ident s => let _ ← nextTok; pure (some s)
-        | _ => pure none
+      let base ← parseBaseType
+      let (ty, nm?, _, _) ← parseDeclaratorFull base true false
       ps := ps ++ [(ty, nm?)]
       more ← matchSym ","
     expectSym ")"
     pure ps
+
+private partial def parseConstInitVal : ParserM ConstInitVal := do
+  if ← matchSym "{" then
+    let mut items : List (Option String × ConstInitVal) := []
+    if !(← matchSym "}") then
+      while true do
+        let desig? ←
+          if ← matchSym "." then
+            let fld ← expectIdent
+            expectSym "="
+            pure (some fld)
+          else pure none
+        let v ← parseConstInitVal
+        items := items ++ [(desig?, v)]
+        if ← matchSym "," then
+          if ← matchSym "}" then break
+        else
+          expectSym "}"
+          break
+    pure (.brace items)
+  else
+    match (← peekTok).kind with
+    | .strLit s =>
+      let _ ← nextTok
+      pure (.strLit s)
+    | _ => pure (.expr (← parseExpr))
 
 private def parseCallTableDecl : ParserM (List Decl) := do
   let _ ← nextTok
@@ -1139,8 +1262,11 @@ private def parseTopDecl : ParserM (List Decl) := do
       }
       pure [.enumConsts items, .typedef aliasName .i32]
     else
-      let ty ← parseType
-      let aliasName ← expectIdent
+      let base ← parseBaseType
+      let (ty, nm?, _, _) ← parseDeclaratorFull base true false
+      let aliasName ← match nm? with
+        | some s => pure s
+        | none => failAt "expected typedef name"
       expectSym ";"
       modify fun st => { st with typedefs := st.typedefs.insert aliasName }
       match ty with
@@ -1191,8 +1317,8 @@ private def parseTopDecl : ParserM (List Decl) := do
       parseFnDeclOrDef
   | _ => parseFnDeclOrDef
 where
-  parseConstTableTail (isExtern isInline isConst : Bool) (elemTy : C0Type) (name : String) :
-      ParserM (List Decl) := do
+  parseConstTableTail (isExtern isInline isStatic isConst : Bool) (elemTy : C0Type)
+      (name : String) : ParserM (List Decl) := do
     if isExtern then
       failAt s!"C0 constant table '{name}' cannot be 'extern'"
     if isInline then
@@ -1211,29 +1337,39 @@ where
     if (← peekTok).kind == .sym "[" then
       failAt s!"multi-dimensional constant table '{name}' is not supported"
     expectSym "="
-    let init ←
-      if ← matchSym "{" then
-        if ← matchSym "}" then
-          failAt s!"constant table '{name}' cannot have an empty initializer"
-        let mut items : List Expr := []
-        while true do
-          items := items ++ [← parseExpr]
-          if ← matchSym "," then
-            if ← matchSym "}" then break
-          else
-            expectSym "}"
-            break
-        pure (ConstTableInit.exprs items)
-      else
-        let tok ← peekTok
-        match tok.kind with
-        | .strLit s =>
-          let _ ← nextTok
-          pure (ConstTableInit.strLit s)
-        | _ =>
-          failAt ("expected '{...}' initializer for constant table '" ++ name ++ "'")
-    expectSym ";"
-    pure [.constTable { elemTy, name, lenExpr, init }]
+    let isAggregateElem := match elemTy with
+      | .structRef _ | .unionRef _ | .anonAggregate _ _ | .fnPtr _ _ | .ptr _ => true
+      | _ => false
+    if (← peekTok).kind == .sym "{" then
+      if (← peekTok 1).kind == .sym "}" then
+        failAt s!"constant table '{name}' cannot have an empty initializer"
+      let init ← parseConstInitVal
+      expectSym ";"
+      let plainExprs? : Option (List Expr) :=
+        if isAggregateElem then none
+        else match init with
+          | .brace items =>
+            items.mapM fun
+              | (none, .expr e) => some e
+              | _ => none
+          | _ => none
+      match plainExprs? with
+      | some es => pure [.constTable { elemTy, name, lenExpr, init := .exprs es }]
+      | none =>
+        pure [.constStruct {
+          ty := .array elemTy none
+          name, init, lenExpr
+          isGlobal := !isStatic
+        }]
+    else
+      let tok ← peekTok
+      match tok.kind with
+      | .strLit s =>
+        let _ ← nextTok
+        expectSym ";"
+        pure [.constTable { elemTy, name, lenExpr, init := .strLit s }]
+      | _ =>
+        failAt ("expected '{...}' initializer for constant table '" ++ name ++ "'")
 
   parseFnDeclOrDef : ParserM (List Decl) := do
     let mut isStatic := false
@@ -1248,7 +1384,7 @@ where
       else if ← matchKw "const" then isConst := true
       else if ← matchKw "volatile" then pure ()
       else break
-    let retTy ←
+    let (retTy, name, sawPtr, ptrConst) ←
       if (← peekTok).kind == .sym "(" then
         expectSym "("
         let t0 ← parseType
@@ -1256,18 +1392,31 @@ where
         while ← matchSym "," do
           ts := ts ++ [← parseType]
         expectSym ")"
-        pure (.tuple ts)
+        let nm ← expectIdent
+        pure (C0Type.tuple ts, nm, false, false)
       else
         let base ← parseBaseType
         if ← matchKw "const" then isConst := true
         skipQualifiers
-        parsePtrStars base
-    let name ← expectIdent
+        let (declTy, nm?, sPtr, pConst) ← parseDeclaratorFull base true true
+        let nm ← match nm? with
+          | some s => pure s
+          | none => failAt "expected declaration name"
+        pure (declTy, nm, sPtr, pConst)
     if name.startsWith callTableCalleePrefix then
       failAt s!"reserved identifier prefix '{name}'"
     if (← peekTok).kind == .sym "[" then
-      return ← parseConstTableTail isExtern isInline isConst retTy name
+      let arrConst := if sawPtr then ptrConst || isConst else isConst
+      return ← parseConstTableTail isExtern isInline isStatic arrConst retTy name
+    let isTopConst := match retTy with
+      | .fnPtr _ _ | .array (.fnPtr _ _) _ => isConst || ptrConst
+      | _ => if sawPtr then ptrConst else isConst
     let nextKind := (← peekTok).kind
+    if nextKind == .sym "=" && isTopConst && !isExtern && !isInline then
+      let _ ← nextTok
+      let init ← parseConstInitVal
+      expectSym ";"
+      return [.constStruct { ty := retTy, name, init, isGlobal := !isStatic }]
     if nextKind == .sym "=" || nextKind == .sym ";" || nextKind == .sym "," then
       failAt (s!"top-level global variable '{name}' is unsupported in C0 " ++
         "(pass explicit state pointer for single-instance/re-entrant ownership; " ++

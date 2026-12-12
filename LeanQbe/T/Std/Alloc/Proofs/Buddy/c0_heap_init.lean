@@ -8,12 +8,8 @@ public import LeanQbe.T.Std.Alloc.Src.PageBuddy
 public import LeanQbe.T.Std.Alloc.Spec.Buddy
 import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
-import LeanQbe.T.Logic.FrameCalc.Std.Join
-import Kraken.Separation
 
 /-!
 # WP Soundness Proof for `c0_heap_init` (`Proofs/Buddy/c0_heap_init.lean`)
@@ -24,6 +20,7 @@ Verifies `c0_heap_init_body` against `c0HeapInitSpec` (`Γ`-parametric in `c0_bu
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Alloc.Proofs.Buddy
 
@@ -661,8 +658,18 @@ public theorem c0_heap_init_wp (Γ : Env)
                                                   (List.replicate k.toNat initPageMeta) ⋆
                                                 region (h + 272#64 +
                                                   BitVec.ofNat 64 (48 * (k.toNat + 1)))
-                                                  (48 * (np - (k.toNat + 1))) ⋆ F3)) m3 :=
-                                            sep_cast hm3 (by ac_rfl)
+                                                  (48 * (np - (k.toNat + 1))) ⋆ F3)) m3 := by
+                                            have h0 : (pageMetaArray (h + 272#64)
+                                                  (List.replicate k.toNat initPageMeta) ⋆
+                                                (region (h + 272#64 +
+                                                  BitVec.ofNat 64 (48 * k.toNat)) 48 ⋆
+                                                 (region (h + 272#64 +
+                                                   BitVec.ofNat 64 (48 * (k.toNat + 1)))
+                                                   (48 * (np - (k.toNat + 1))) ⋆ F3))) m3 := by
+                                              simpa only [sep_assoc] using hm3
+                                            rw [← sep_assoc (pageMetaArray _ _),
+                                              sep_comm (pageMetaArray _ _), sep_assoc] at h0
+                                            simpa only [sep_assoc] using h0
                                           obtain ⟨pm0, hm3_pm⟩ :=
                                             C0PageMeta.of_region_frame hm3_reg
                                           clear hm3 hm3_reg

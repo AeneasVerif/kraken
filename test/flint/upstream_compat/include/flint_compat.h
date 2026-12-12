@@ -33,7 +33,10 @@ typedef uint8_t u8;
 
 #define FLINT_MIN(a, b) ((a) < (b) ? (a) : (b))
 #define FLINT_MAX(a, b) ((a) > (b) ? (a) : (b))
-#define FLINT_ABS(x) ((x) < 0 ? -(x) : (x))
+#define FLINT_ABS(x) _Generic((x), \
+    float: fabsf((float)(x)), \
+    double: fabs((double)(x)), \
+    default: ((slong)(x) < 0 ? (slong)(0ULL - (ulong)(slong)(x)) : (slong)(x)))
 #define FLINT_SGN(x) ((x) > 0 ? 1 : ((x) < 0 ? -1 : 0))
 #define FLINT_SWAP(T, x, y) do { T _t = (x); (x) = (y); (y) = _t; } while (0)
 #define FLINT_SET_BUT_UNUSED(x) x

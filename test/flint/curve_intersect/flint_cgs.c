@@ -606,9 +606,8 @@ static int cgs_stratum_add_N(FlintPolyCtx *ctx, cgs_stratum_t *st, const fmpz_mp
   if (!cgs_mpoly_sqfree(ctx, &sf, c)) return 0;
   if (cgs_mpoly_is_const(&sf)) return 1;
   if (cgs_coeff_certified_nonzero(ctx, &sf, st)) return 1;
-  if (st->n_N < CGS_MAX_CONSTR) {
-    st->N[st->n_N++] = sf;
-  }
+  if (st->n_N >= CGS_MAX_CONSTR) return 0; /* fail closed on constraint overflow */
+  st->N[st->n_N++] = sf;
   return cgs_stratum_normalize(ctx, st);
 }
 
@@ -616,7 +615,9 @@ static int cgs_stratum_add_N(FlintPolyCtx *ctx, cgs_stratum_t *st, const fmpz_mp
  * 4. Fraction-Free Parametric Buchberger / CGS Branch-and-Split Engine
  * ============================================================================ */
 
-/* Pseudo-reduce `f` modulo `G[0..n_G-1]` (all G[k] have lc certified != 0 on st). */
+/* Pseudo-reduce `f` modulo `G[0..n_G-1]` (all G[k] have lc certified != 0 on st).
+ * When `tail_reduce == 1`, `rem` and `cur` are ALWAYS scaled together without
+ * sign/content stripping `cur` independently (preventing sign corruption of `rem`). */
 static u64 cgs_pseudo_reduce(FlintPolyCtx *ctx, cgs_ppoly_t *rem, const cgs_ppoly_t *f,
                              const cgs_ppoly_t *G, u64 n_G, const cgs_stratum_t *st,
                              int tail_reduce) {
@@ -626,7 +627,8 @@ static u64 cgs_pseudo_reduce(FlintPolyCtx *ctx, cgs_ppoly_t *rem, const cgs_ppol
   cgs_ppoly_zero(rem, f->nparams);
 
   u64 guard = 0ULL;
-  while (cur.length > 0ULL && guard++ < 128ULL) {
+  while (cur.length > 0ULL && guard < 128ULL) {
+    guard++;
     u64 ey = cur.terms[0].ey;
     u64 ex = cur.terms[0].ex;
     int reduced = 0;
@@ -650,8 +652,30 @@ static u64 cgs_pseudo_reduce(FlintPolyCtx *ctx, cgs_ppoly_t *rem, const cgs_ppol
           *rem = scaled_rem;
         }
         cur = diff;
-        if (!cgs_reduce_ppoly_mod_E(ctx, &cur, st)) return 0ULL;
-        if (!cgs_ppoly_strip_unit_content(ctx, &cur, st)) return 0ULL;
+        if (!tail_reduce) {
+          if (!cgs_reduce_ppoly_mod_E(ctx, &cur, st)) return 0ULL;
+          if (!cgs_ppoly_strip_unit_content(ctx, &cur, st)) return 0ULL;
+        } else if (st->n_E > 0ULL) {
+          /* Combine rem + cur before mod-E reduction so every term receives identical scale! */
+          cgs_ppoly_t comb;
+          if (!cgs_ppoly_copy(ctx, &comb, rem)) return 0ULL;
+          for (u64 t = 0; t < cur.length; t++) {
+            if (!cgs_ppoly_add_term_mpoly(ctx, &comb, &cur.terms[t].coeff,
+                                          cur.terms[t].ey, cur.terms[t].ex)) return 0ULL;
+          }
+          if (!cgs_reduce_ppoly_mod_E(ctx, &comb, st)) return 0ULL;
+          cgs_ppoly_zero(rem, f->nparams);
+          cgs_ppoly_zero(&cur, f->nparams);
+          for (u64 t = 0; t < comb.length; t++) {
+            if (cgs_mon_cmp(comb.terms[t].ey, comb.terms[t].ex, ey, ex) > 0) {
+              if (!cgs_ppoly_add_term_mpoly(ctx, rem, &comb.terms[t].coeff,
+                                            comb.terms[t].ey, comb.terms[t].ex)) return 0ULL;
+            } else {
+              if (!cgs_ppoly_add_term_mpoly(ctx, &cur, &comb.terms[t].coeff,
+                                            comb.terms[t].ey, comb.terms[t].ex)) return 0ULL;
+            }
+          }
+        }
         reduced = 1;
         break;
       }
@@ -665,6 +689,8 @@ static u64 cgs_pseudo_reduce(FlintPolyCtx *ctx, cgs_ppoly_t *rem, const cgs_ppol
       cur.length--;
     }
   }
+  if (cur.length > 0ULL) return 0ULL; /* fail closed on reduction-guard exhaustion */
+  if (!cgs_reduce_ppoly_mod_E(ctx, rem, st)) return 0ULL;
   return cgs_ppoly_strip_unit_content(ctx, rem, st);
 }
 
@@ -688,7 +714,7 @@ static u64 cgs_spoly(FlintPolyCtx *ctx, cgs_ppoly_t *out,
 
 /* Auto-reduce basis G and classify dimension (-1 empty, 0 finite, 1 curve). */
 static u64 cgs_finalize_stratum(FlintPolyCtx *ctx, cgs_system_t *sys, cgs_stratum_t *st) {
-  if (sys->n_strata >= CGS_MAX_STRATA) return 1ULL;
+  if (sys->n_strata >= CGS_MAX_STRATA) return 0ULL; /* fail closed on strata overflow */
   /* Check for unit polynomial (LM = (0, 0)) */
   for (u64 i = 0; i < st->n_G; i++) {
     if (st->G[i].length > 0ULL && st->G[i].terms[0].ey == 0ULL && st->G[i].terms[0].ex == 0ULL) {
@@ -770,7 +796,7 @@ static u64 cgs_finalize_stratum(FlintPolyCtx *ctx, cgs_system_t *sys, cgs_stratu
 
 static u64 cgs_solve_rec(FlintPolyCtx *ctx, cgs_system_t *sys,
                          const cgs_stratum_t *st_in, u64 depth) {
-  if (depth > 20ULL || sys->n_strata >= CGS_MAX_STRATA) return 1ULL;
+  if (depth > 20ULL || sys->n_strata >= CGS_MAX_STRATA) return 0ULL; /* fail closed */
   cgs_stratum_t *st = (cgs_stratum_t *)malloc(sizeof(cgs_stratum_t));
   if (!st) return 0ULL;
   *st = *st_in;
@@ -796,6 +822,14 @@ static u64 cgs_solve_rec(FlintPolyCtx *ctx, cgs_system_t *sys,
       /* Branch 1 (Special): lc == 0 */
       *br = *st;
       if (cgs_stratum_add_E(ctx, br, lc)) {
+        /* Guard against non-progressing coupled 2-param equations */
+        cgs_ppoly_t chk = br->G[i];
+        if (!cgs_reduce_ppoly_mod_E(ctx, &chk, br)) { free(br); free(st); return 0ULL; }
+        if (chk.length > 0ULL && chk.terms[0].ey == br->G[i].terms[0].ey &&
+            chk.terms[0].ex == br->G[i].terms[0].ex &&
+            fmpz_mpoly_equal(ctx->pool, &chk.terms[0].coeff, lc)) {
+          free(br); free(st); return 0ULL; /* unsupported coupled 2-param branch: fail closed */
+        }
         if (!cgs_solve_rec(ctx, sys, br, depth + 1ULL)) { free(br); free(st); return 0ULL; }
       }
       /* Branch 2 (Generic): lc != 0 */
@@ -818,49 +852,66 @@ static u64 cgs_solve_rec(FlintPolyCtx *ctx, cgs_system_t *sys,
     }
   }
 
-  /* Step 2: Buchberger critical pair loop (every LC in st->G is certified != 0 on st!) */
+  /* Step 2: Complete Buchberger critical-pair queue (visits ALL (k, new_idx) for k < new_idx!) */
+  u64 q_i[256], q_j[256];
+  u64 q_head = 0ULL, q_tail = 0ULL;
   for (u64 i = 0; i < st->n_G; i++) {
     for (u64 j = i + 1ULL; j < st->n_G; j++) {
-      u64 iey = st->G[i].terms[0].ey, iex = st->G[i].terms[0].ex;
-      u64 jey = st->G[j].terms[0].ey, jex = st->G[j].terms[0].ex;
-      /* Buchberger's first criterion: coprime leading monomials always reduce to 0 */
-      if ((iey == 0ULL || jey == 0ULL) && (iex == 0ULL || jex == 0ULL)) continue;
+      if (q_tail >= 256ULL) { free(st); return 0ULL; }
+      q_i[q_tail] = i;
+      q_j[q_tail] = j;
+      q_tail++;
+    }
+  }
+  while (q_head < q_tail) {
+    u64 i = q_i[q_head];
+    u64 j = q_j[q_head];
+    q_head++;
+    u64 iey = st->G[i].terms[0].ey, iex = st->G[i].terms[0].ex;
+    u64 jey = st->G[j].terms[0].ey, jex = st->G[j].terms[0].ex;
+    /* Buchberger's first criterion: coprime leading monomials always reduce to 0 */
+    if ((iey == 0ULL || jey == 0ULL) && (iex == 0ULL || jex == 0ULL)) continue;
 
-      cgs_ppoly_t sp, rem;
-      if (!cgs_spoly(ctx, &sp, &st->G[i], &st->G[j], st)) { free(st); return 0ULL; }
-      if (sp.length == 0ULL) continue;
-      if (!cgs_pseudo_reduce(ctx, &rem, &sp, st->G, st->n_G, st, 0)) { free(st); return 0ULL; }
-      if (rem.length == 0ULL) continue;
+    cgs_ppoly_t sp, rem;
+    if (!cgs_spoly(ctx, &sp, &st->G[i], &st->G[j], st)) { free(st); return 0ULL; }
+    if (sp.length == 0ULL) continue;
+    if (!cgs_pseudo_reduce(ctx, &rem, &sp, st->G, st->n_G, st, 0)) { free(st); return 0ULL; }
+    if (rem.length == 0ULL) continue;
 
-      /* New non-zero remainder! If its LC isn't certified != 0 yet, branch & split! */
-      const fmpz_mpoly_t *rlc = &rem.terms[0].coeff;
-      if (!cgs_coeff_certified_nonzero(ctx, rlc, st)) {
-        cgs_stratum_t *br = (cgs_stratum_t *)malloc(sizeof(cgs_stratum_t));
-        if (!br) { free(st); return 0ULL; }
-        *br = *st;
-        if (br->n_G < CGS_MAX_BASIS) br->G[br->n_G++] = rem;
-        if (cgs_stratum_add_E(ctx, br, rlc)) {
-          if (!cgs_solve_rec(ctx, sys, br, depth + 1ULL)) { free(br); free(st); return 0ULL; }
-        }
-        *br = *st;
-        if (br->n_G < CGS_MAX_BASIS) br->G[br->n_G++] = rem;
-        if (cgs_stratum_add_N(ctx, br, rlc)) {
-          if (!cgs_solve_rec(ctx, sys, br, depth + 1ULL)) { free(br); free(st); return 0ULL; }
-        }
-        free(br);
-        free(st);
-        return 1ULL;
+    /* New non-zero remainder! If its LC isn't certified != 0 yet, branch & split! */
+    const fmpz_mpoly_t *rlc = &rem.terms[0].coeff;
+    if (!cgs_coeff_certified_nonzero(ctx, rlc, st)) {
+      if (st->n_G >= CGS_MAX_BASIS) { free(st); return 0ULL; }
+      cgs_stratum_t *br = (cgs_stratum_t *)malloc(sizeof(cgs_stratum_t));
+      if (!br) { free(st); return 0ULL; }
+      *br = *st;
+      br->G[br->n_G++] = rem;
+      if (cgs_stratum_add_E(ctx, br, rlc)) {
+        if (!cgs_solve_rec(ctx, sys, br, depth + 1ULL)) { free(br); free(st); return 0ULL; }
       }
+      *br = *st;
+      br->G[br->n_G++] = rem;
+      if (cgs_stratum_add_N(ctx, br, rlc)) {
+        if (!cgs_solve_rec(ctx, sys, br, depth + 1ULL)) { free(br); free(st); return 0ULL; }
+      }
+      free(br);
+      free(st);
+      return 1ULL;
+    }
 
-      if (rem.terms[0].ey == 0ULL && rem.terms[0].ex == 0ULL) {
-        if (st->n_G < CGS_MAX_BASIS) st->G[st->n_G++] = rem;
-        u64 ok = cgs_finalize_stratum(ctx, sys, st);
-        free(st);
-        return ok;
-      }
-      if (st->n_G < CGS_MAX_BASIS) {
-        st->G[st->n_G++] = rem;
-      }
+    if (st->n_G >= CGS_MAX_BASIS) { free(st); return 0ULL; }
+    u64 new_idx = st->n_G++;
+    st->G[new_idx] = rem;
+    if (rem.terms[0].ey == 0ULL && rem.terms[0].ex == 0ULL) {
+      u64 ok = cgs_finalize_stratum(ctx, sys, st);
+      free(st);
+      return ok;
+    }
+    for (u64 k = 0; k < new_idx; k++) {
+      if (q_tail >= 256ULL) { free(st); return 0ULL; }
+      q_i[q_tail] = k;
+      q_j[q_tail] = new_idx;
+      q_tail++;
     }
   }
 
@@ -873,12 +924,13 @@ u64 cgs_compute(FlintPolyCtx *ctx, cgs_system_t *out,
                 const cgs_ppoly_t *gens, u64 n_gens) {
   memset(out, 0, sizeof(*out));
   if (n_gens == 0ULL) return 1ULL;
+  if (n_gens > CGS_MAX_BASIS) return 0ULL;
   out->nparams = gens[0].nparams;
 
   cgs_stratum_t *root = (cgs_stratum_t *)calloc(1, sizeof(cgs_stratum_t));
   if (!root) return 0ULL;
   root->nparams = out->nparams;
-  for (u64 i = 0; i < n_gens && i < CGS_MAX_BASIS; i++) {
+  for (u64 i = 0; i < n_gens; i++) {
     if (!cgs_ppoly_copy(ctx, &root->G[root->n_G++], &gens[i])) {
       free(root);
       return 0ULL;
@@ -1095,30 +1147,56 @@ static u64 cgs_ppoly_swap_xy(FlintPolyCtx *ctx, cgs_ppoly_t *out, const cgs_ppol
   return 1ULL;
 }
 
-/* Find exact rational sample strictly inside (lo, hi) using certified qqbar_cmp_re. */
+/* Find exact rational sample strictly inside (lo, hi) using pure BigRat interval arithmetic
+ * + certified qqbar_cmp_re (ZERO double/llround overflow or 2^-40 separation limit!). */
 static u64 cgs_find_rational_between(QqbarCtx *ctx, BigRat *out,
-                                     const qqbar_t *lo, const qqbar_t *hi) {
-  double dl = cci_qqbar_re_to_double(ctx, lo);
-  double dh = cci_qqbar_re_to_double(ctx, hi);
-  /* Try simple dyadic fractions near midpoint with increasing denominator 2^k */
-  for (u64 k = 0; k <= 40ULL; k++) {
-    i64 den = (i64)(1ULL << k);
-    double mid = 0.5 * (dl + dh);
-    i64 base = (i64)llround(mid * (double)den);
-    for (i64 delta = 0; delta <= 2; delta++) {
-      i64 cand[2] = { base + delta, base - delta };
-      for (int s = 0; s < (delta == 0 ? 1 : 2); s++) {
-        BigRat q;
-        if (!br_from_i64_pair(ctx->poly->pool, &q, cand[s], den)) continue;
-        qqbar_t qqb;
-        qqbar_init(&qqb);
-        if (!qqbar_set_fmpq(ctx, &qqb, &q)) continue;
-        if (qqbar_cmp_re(ctx, lo, &qqb) < 0 && qqbar_cmp_re(ctx, &qqb, hi) < 0) {
-          *out = q;
-          return 1ULL;
+                                     const qqbar_t *lo, const QqbarIsoInterval *lo_iv,
+                                     const qqbar_t *hi, const QqbarIsoInterval *hi_iv) {
+  BiPool *pool = ctx->poly->pool;
+  BigRat half;
+  if (!br_from_i64_pair(pool, &half, 1, 2)) return 0ULL;
+
+  /* First try simple small-denominator candidates around the midpoint of [lo_iv->hi, hi_iv->lo] */
+  BigRat a = lo_iv->hi;
+  BigRat b = hi_iv->lo;
+  if (br_cmp(pool, &a, &b) <= 0) {
+    /* Try clean midpoint (a + b) / 2 first, then a, then b */
+    BigRat sum, mid;
+    if (br_add(pool, &sum, &a, &b) && br_mul(pool, &mid, &sum, &half)) {
+      qqbar_t qqb; qqbar_init(&qqb);
+      if (qqbar_set_fmpq(ctx, &qqb, &mid) &&
+          qqbar_cmp_re(ctx, lo, &qqb) < 0 && qqbar_cmp_re(ctx, &qqb, hi) < 0) {
+        /* Try a simpler dyadic rational inside [lo_iv->hi, hi_iv->lo] for human-readable samples */
+        BigRat left = lo_iv->hi, right = hi_iv->lo;
+        for (i64 cand_i = -8; cand_i <= 8; cand_i++) {
+          BigRat q; qqbar_t qc; qqbar_init(&qc);
+          if (br_from_i64_pair(pool, &q, cand_i, 1) && qqbar_set_fmpq(ctx, &qc, &q) &&
+              qqbar_cmp_re(ctx, lo, &qc) < 0 && qqbar_cmp_re(ctx, &qc, hi) < 0) {
+            *out = q; return 1ULL;
+          }
         }
+        (void)left; (void)right;
+        *out = mid;
+        return 1ULL;
       }
     }
+  }
+  /* Exact BigRat bisection between lo_iv->lo and hi_iv->hi (arbitrary precision!) */
+  BigRat L = lo_iv->lo;
+  BigRat R = hi_iv->hi;
+  for (int iter = 0; iter < 256; iter++) {
+    BigRat sum, mid;
+    if (!br_add(pool, &sum, &L, &R) || !br_mul(pool, &mid, &sum, &half)) return 0ULL;
+    qqbar_t qqb; qqbar_init(&qqb);
+    if (!qqbar_set_fmpq(ctx, &qqb, &mid)) return 0ULL;
+    i64 c_lo = qqbar_cmp_re(ctx, lo, &qqb);
+    i64 c_hi = qqbar_cmp_re(ctx, &qqb, hi);
+    if (c_lo < 0 && c_hi < 0) {
+      *out = mid;
+      return 1ULL;
+    }
+    if (c_lo >= 0) L = mid;
+    else R = mid;
   }
   return 0ULL;
 }
@@ -1214,17 +1292,29 @@ static u64 cgs_solve_at_alg_param(QqbarCtx *ctx, cgs_cad_cell_t *cell,
   QqbarIsoInterval *xiv = (QqbarIsoInterval *)calloc(CCI_MAX_PTS, sizeof(QqbarIsoInterval));
   QqbarIsoInterval *yiv = (QqbarIsoInterval *)calloc(CCI_MAX_PTS, sizeof(QqbarIsoInterval));
   u64 *xmult = (u64 *)calloc(CCI_MAX_PTS, sizeof(u64));
-  u64 nx = cci_zpoly_real_roots_sqfree(ctx, xr, xiv, xmult, &norm_x);
-  u64 ny = cci_zpoly_real_roots_sqfree(ctx, yr, yiv, NULL, &norm_y);
+  u64 *ymult = (u64 *)calloc(CCI_MAX_PTS, sizeof(u64));
+  if (!xr || !yr || !xiv || !yiv || !xmult || !ymult) {
+    free(xmult); free(ymult); free(xr); free(yr); free(xiv); free(yiv);
+    return 0ULL;
+  }
+  u64 nx = cci_zpoly_real_roots_sqfree(ctx, xr, xiv, xmult, CCI_MAX_PTS, &norm_x);
+  u64 ny = cci_zpoly_real_roots_sqfree(ctx, yr, yiv, ymult, CCI_MAX_PTS, &norm_y);
   if (nx == QQBAR_ERR_COUNT || ny == QQBAR_ERR_COUNT) {
-    free(xmult); free(xr); free(yr); free(xiv); free(yiv);
+    free(xmult); free(ymult); free(xr); free(yr); free(xiv); free(yiv);
     return 0ULL;
   }
 
   arb_t a_arb;
-  qqbar_get_arb_re(ctx, &a_arb, a_star, 128ULL);
+  if (!qqbar_get_arb_re(ctx, &a_arb, a_star, 128ULL)) {
+    free(xmult); free(ymult); free(xr); free(yr); free(xiv); free(yiv);
+    return 0ULL;
+  }
   arb_t *xa = (arb_t *)calloc((size_t)(nx + 1ULL), sizeof(arb_t));
   arb_t *ya = (arb_t *)calloc((size_t)(ny + 1ULL), sizeof(arb_t));
+  if (!xa || !ya) {
+    free(xa); free(ya); free(xmult); free(ymult); free(xr); free(yr); free(xiv); free(yiv);
+    return 0ULL;
+  }
   for (u64 i = 0; i < nx; i++) qqbar_get_arb_re(ctx, &xa[i], &xr[i], 128ULL);
   for (u64 j = 0; j < ny; j++) qqbar_get_arb_re(ctx, &ya[j], &yr[j], 128ULL);
 
@@ -1232,23 +1322,35 @@ static u64 cgs_solve_at_alg_param(QqbarCtx *ctx, cgs_cad_cell_t *cell,
   cgs_ppoly_t fx, fy, gx, gy;
   if (!cgs_ppoly_deriv_x(pctx, &fx, f) || !cgs_ppoly_deriv_y(pctx, &fy, f) ||
       !cgs_ppoly_deriv_x(pctx, &gx, g) || !cgs_ppoly_deriv_y(pctx, &gy, g)) {
-    free(xmult); free(xa); free(ya); free(xr); free(yr); free(xiv); free(yiv);
+    free(xmult); free(ymult); free(xa); free(ya); free(xr); free(yr); free(xiv); free(yiv);
     return 0ULL;
   }
 
   for (u64 i = 0; i < nx; i++) {
     for (u64 j = 0; j < ny; j++) {
       arb_t ef, eg;
-      if (!cgs_ppoly_eval_arb3(ctx->arb, pctx, &ef, f, &xa[i], &ya[j], &a_arb, 128ULL)) continue;
+      if (!cgs_ppoly_eval_arb3(ctx->arb, pctx, &ef, f, &xa[i], &ya[j], &a_arb, 128ULL)) {
+        free(xmult); free(ymult); free(xa); free(ya); free(xr); free(yr); free(xiv); free(yiv);
+        return 0ULL;
+      }
       if (!arb_contains_zero(pctx->pool, &ef)) continue;
-      if (!cgs_ppoly_eval_arb3(ctx->arb, pctx, &eg, g, &xa[i], &ya[j], &a_arb, 128ULL)) continue;
+      if (!cgs_ppoly_eval_arb3(ctx->arb, pctx, &eg, g, &xa[i], &ya[j], &a_arb, 128ULL)) {
+        free(xmult); free(ymult); free(xa); free(ya); free(xr); free(yr); free(xiv); free(yiv);
+        return 0ULL;
+      }
       if (!arb_contains_zero(pctx->pool, &eg)) continue;
 
       /* Exact QQbar trivariate certification f(x_i, y_j; a*) == 0 && g(x_i, y_j; a*) == 0 */
       qqbar_t qf, qg;
-      if (!cgs_ppoly_eval_qqbar3(ctx, &qf, f, &xr[i], &yr[j], a_star)) continue;
+      if (!cgs_ppoly_eval_qqbar3(ctx, &qf, f, &xr[i], &yr[j], a_star)) {
+        free(xmult); free(ymult); free(xa); free(ya); free(xr); free(yr); free(xiv); free(yiv);
+        return 0ULL;
+      }
       if (!qqbar_is_zero(&qf)) continue;
-      if (!cgs_ppoly_eval_qqbar3(ctx, &qg, g, &xr[i], &yr[j], a_star)) continue;
+      if (!cgs_ppoly_eval_qqbar3(ctx, &qg, g, &xr[i], &yr[j], a_star)) {
+        free(xmult); free(ymult); free(xa); free(ya); free(xr); free(yr); free(xiv); free(yiv);
+        return 0ULL;
+      }
       if (!qqbar_is_zero(&qg)) continue;
 
       /* Deduplicate */
@@ -1257,7 +1359,11 @@ static u64 cgs_solve_at_alg_param(QqbarCtx *ctx, cgs_cad_cell_t *cell,
         if (qqbar_equal(ctx, &cell->pts[k].x, &xr[i]) &&
             qqbar_equal(ctx, &cell->pts[k].y, &yr[j])) { dup = 1; break; }
       }
-      if (dup || cell->n_real_pts >= CCI_MAX_PTS) continue;
+      if (dup) continue;
+      if (cell->n_real_pts >= CCI_MAX_PTS) {
+        free(xmult); free(ymult); free(xa); free(ya); free(xr); free(yr); free(xiv); free(yiv);
+        return 0ULL;
+      }
 
       /* Exact Jacobian determinant J = fx*gy - fy*gx at (x_i, y_j, a*) */
       qqbar_t qfx, qfy, qgx, qgy, t1, t2, jac;
@@ -1271,8 +1377,9 @@ static u64 cgs_solve_at_alg_param(QqbarCtx *ctx, cgs_cad_cell_t *cell,
             qqbar_mul(ctx, &t2, &qfy, &qgx) &&
             qqbar_sub(ctx, &jac, &t1, &t2) &&
             qqbar_is_zero(&jac)) {
-          /* Tangent / singular intersection: multiplicity >= 2 (exact order in norm_x) */
-          u64 m_ord = xmult ? xmult[i] : cci_zpoly_root_mult_exact(ctx, &norm_x, &xr[i]);
+          /* Tangent / singular intersection: bound order by min(xmult, ymult) >= 2 */
+          u64 mx = xmult[i], my = ymult[j];
+          u64 m_ord = (mx < my) ? mx : my;
           mult = (m_ord >= 2ULL) ? m_ord : 2ULL;
         }
       }
@@ -1289,7 +1396,7 @@ static u64 cgs_solve_at_alg_param(QqbarCtx *ctx, cgs_cad_cell_t *cell,
       cell->total_mult += mult;
     }
   }
-  free(xmult); free(xa); free(ya); free(xr); free(yr); free(xiv); free(yiv);
+  free(xmult); free(ymult); free(xa); free(ya); free(xr); free(yr); free(xiv); free(yiv);
   return 1ULL;
 }
 
@@ -1307,6 +1414,41 @@ static u64 cgs_mul_crit_factor(FlintPolyCtx *ctx, fmpz_poly_t *acc, const fmpz_p
   return fmpz_poly_primitive_part(ctx, acc, &prod);
 }
 
+/* Project all E, N, leading coeffs, and pure-x/pure-y discriminants from a 1-param CGS. */
+static u64 cgs_project_cgs_into_crit(FlintPolyCtx *pctx, fmpz_poly_t *crit_poly,
+                                     const cgs_system_t *cgs) {
+  for (u64 s = 0; s < cgs->n_strata; s++) {
+    const cgs_stratum_t *st = &cgs->strata[s];
+    for (u64 i = 0; i < st->n_E; i++) {
+      fmpz_poly_t pe;
+      if (!cgs_mpoly_to_zpoly(pctx, &pe, &st->E[i])) return 0ULL;
+      if (!cgs_mul_crit_factor(pctx, crit_poly, &pe)) return 0ULL;
+    }
+    for (u64 i = 0; i < st->n_N; i++) {
+      fmpz_poly_t pn;
+      if (!cgs_mpoly_to_zpoly(pctx, &pn, &st->N[i])) return 0ULL;
+      if (!cgs_mul_crit_factor(pctx, crit_poly, &pn)) return 0ULL;
+    }
+    if (st->dim == 0) {
+      for (u64 k = 0; k < st->n_G; k++) {
+        if (st->G[k].length == 0ULL) continue;
+        fmpz_poly_t lc_a;
+        if (!cgs_mpoly_to_zpoly(pctx, &lc_a, &st->G[k].terms[0].coeff)) return 0ULL;
+        if (!cgs_mul_crit_factor(pctx, crit_poly, &lc_a)) return 0ULL;
+
+        cci_biv_t gx_biv;
+        if (cgs_purex_to_biv_xa(pctx, &gx_biv, &st->G[k])) {
+          fmpz_poly_t disc_a;
+          if (cci_biv_discriminant_y(pctx, &disc_a, &gx_biv)) {
+            if (!cgs_mul_crit_factor(pctx, crit_poly, &disc_a)) return 0ULL;
+          }
+        }
+      }
+    }
+  }
+  return 1ULL;
+}
+
 u64 cgs_real_bifurcation_cad(QqbarCtx *ctx, cgs_cad_result_t *out,
                              const cgs_ppoly_t *f, const cgs_ppoly_t *g,
                              const cgs_system_t *cgs) {
@@ -1315,43 +1457,36 @@ u64 cgs_real_bifurcation_cad(QqbarCtx *ctx, cgs_cad_result_t *out,
   cci_zpoly_init(&out->crit_poly);
   if (!fmpz_poly_one(pctx->arena, &out->crit_poly)) return 0ULL;
 
-  /* Step 1: Collect exact projection polynomial P_crit(a) from all CGS strata + discriminants */
-  for (u64 s = 0; s < cgs->n_strata; s++) {
-    const cgs_stratum_t *st = &cgs->strata[s];
-    for (u64 i = 0; i < st->n_E; i++) {
-      fmpz_poly_t pe;
-      if (!cgs_mpoly_to_zpoly(pctx, &pe, &st->E[i])) return 0ULL;
-      if (!cgs_mul_crit_factor(pctx, &out->crit_poly, &pe)) return 0ULL;
-    }
-    for (u64 i = 0; i < st->n_N; i++) {
-      fmpz_poly_t pn;
-      if (!cgs_mpoly_to_zpoly(pctx, &pn, &st->N[i])) return 0ULL;
-      if (!cgs_mul_crit_factor(pctx, &out->crit_poly, &pn)) return 0ULL;
-    }
-    if (st->dim == 0 && st->n_G > 0ULL && st->G[0].terms[0].ey == 0ULL) {
-      /* Add lc_x(g_x)(a) and Disc_x(g_x)(a) in Z[a] */
-      fmpz_poly_t lc_a;
-      if (!cgs_mpoly_to_zpoly(pctx, &lc_a, &st->G[0].terms[0].coeff)) return 0ULL;
-      if (!cgs_mul_crit_factor(pctx, &out->crit_poly, &lc_a)) return 0ULL;
-
-      cci_biv_t gx_biv;
-      if (cgs_purex_to_biv_xa(pctx, &gx_biv, &st->G[0])) {
-        fmpz_poly_t disc_a;
-        if (cci_biv_discriminant_y(pctx, &disc_a, &gx_biv)) {
-          if (!cgs_mul_crit_factor(pctx, &out->crit_poly, &disc_a)) return 0ULL;
-        }
-      }
-    }
+  /* Step 1: Project BOTH lex(y > x) CGS AND swapped lex(x > y) CGS so ALL vertical/horizontal
+   * fiber bifurcations (including G[1..] such as f=x, g=y^2-a) are captured in P_crit(a)! */
+  if (!cgs_project_cgs_into_crit(pctx, &out->crit_poly, cgs)) return 0ULL;
+  cgs_ppoly_t fs, gs;
+  if (!cgs_ppoly_swap_xy(pctx, &fs, f) || !cgs_ppoly_swap_xy(pctx, &gs, g)) return 0ULL;
+  cgs_ppoly_t sw_gens[2] = { fs, gs };
+  cgs_system_t *sw_cgs = (cgs_system_t *)calloc(1, sizeof(cgs_system_t));
+  if (!sw_cgs) return 0ULL;
+  if (cgs_compute(pctx, sw_cgs, sw_gens, 2ULL)) {
+    u64 ok_sw = cgs_project_cgs_into_crit(pctx, &out->crit_poly, sw_cgs);
+    free(sw_cgs);
+    if (!ok_sw) return 0ULL;
+  } else {
+    free(sw_cgs);
   }
 
-  /* Step 2: Isolate ALL real critical bifurcation values a_1 < ... < a_r in QQbar cap R */
-  u64 nc = cci_zpoly_real_roots(ctx, out->crit_vals, NULL, &out->crit_poly);
-  if (nc == QQBAR_ERR_COUNT) return 0ULL;
+  /* Step 2: Isolate ALL real critical bifurcation values a_1 < ... < a_r with certified boxes */
+  QqbarIsoInterval *crit_ivs = (QqbarIsoInterval *)calloc(CCI_MAX_PTS, sizeof(QqbarIsoInterval));
+  if (!crit_ivs) return 0ULL;
+  u64 nc = cci_zpoly_real_roots(ctx, out->crit_vals, crit_ivs, CCI_MAX_PTS, &out->crit_poly);
+  if (nc == QQBAR_ERR_COUNT || 2ULL * nc + 1ULL > CGS_MAX_CELLS) {
+    free(crit_ivs);
+    return 0ULL;
+  }
   out->n_crit = nc;
 
   /* Step 3: Build all 2*nc + 1 CAD cells and solve exactly on each! */
+  BigRat rat_one;
+  if (!br_from_i64_pair(pctx->pool, &rat_one, 1, 1)) { free(crit_ivs); return 0ULL; }
   for (u64 idx = 0; idx <= 2ULL * nc; idx++) {
-    if (out->n_cells >= CGS_MAX_CELLS) break;
     cgs_cad_cell_t *cell = &out->cells[out->n_cells++];
     memset(cell, 0, sizeof(*cell));
     qqbar_init(&cell->a_val);
@@ -1371,63 +1506,77 @@ u64 cgs_real_bifurcation_cad(QqbarCtx *ctx, cgs_cad_result_t *out,
         cci_result_t r;
         if (!cgs_ppoly_specialize_rat(pctx, &fq, f, &q) ||
             !cgs_ppoly_specialize_rat(pctx, &gq, g, &q) ||
-            !cci_intersect(ctx, &r, &fq, &gq)) return 0ULL;
+            !cci_intersect(ctx, &r, &fq, &gq)) { free(crit_ivs); return 0ULL; }
         cell->has_common_component = r.has_common_component;
         cell->n_real_pts = r.n_real;
         for (u64 k = 0; k < r.n_real; k++) cell->pts[k] = r.pts[k];
         cell->total_mult = r.bezout_finite_sum;
       } else {
         /* Irrational algebraic critical parameter! */
-        if (!cgs_solve_at_alg_param(ctx, cell, f, g, cgs, &cell->a_val)) return 0ULL;
+        if (!cgs_solve_at_alg_param(ctx, cell, f, g, cgs, &cell->a_val)) {
+          free(crit_ivs);
+          return 0ULL;
+        }
       }
     } else {
-      /* Open interval cell (a_{k-1}, a_k) */
+      /* Open interval cell (a_{k-1}, a_k) sampled via pure exact BigRat arithmetic */
       u64 k = idx / 2ULL;
       BigRat sample_q;
       if (nc == 0ULL) {
-        br_from_i64_pair(pctx->pool, &sample_q, 0, 1);
+        if (!br_from_i64_pair(pctx->pool, &sample_q, 0, 1)) { free(crit_ivs); return 0ULL; }
       } else if (k == 0ULL) {
-        double hi = cci_qqbar_re_to_double(ctx, &out->crit_vals[0]);
-        cell->has_hi = 1; cell->hi_approx = hi;
-        i64 v = (i64)floor(hi) - 1;
-        br_from_i64_pair(pctx->pool, &sample_q, v, 1);
-        qqbar_t qqb; qqbar_init(&qqb); qqbar_set_fmpq(ctx, &qqb, &sample_q);
+        cell->has_hi = 1;
+        cell->hi_approx = cci_qqbar_re_to_double(ctx, &out->crit_vals[0]);
+        if (!br_sub(pctx->pool, &sample_q, &crit_ivs[0].lo, &rat_one)) {
+          free(crit_ivs); return 0ULL;
+        }
+        qqbar_t qqb; qqbar_init(&qqb);
+        if (!qqbar_set_fmpq(ctx, &qqb, &sample_q)) { free(crit_ivs); return 0ULL; }
         while (qqbar_cmp_re(ctx, &qqb, &out->crit_vals[0]) >= 0) {
-          v--;
-          br_from_i64_pair(pctx->pool, &sample_q, v, 1);
-          qqbar_set_fmpq(ctx, &qqb, &sample_q);
+          BigRat next_q;
+          if (!br_sub(pctx->pool, &next_q, &sample_q, &rat_one) ||
+              !qqbar_set_fmpq(ctx, &qqb, &next_q)) { free(crit_ivs); return 0ULL; }
+          sample_q = next_q;
         }
       } else if (k == nc) {
-        double lo = cci_qqbar_re_to_double(ctx, &out->crit_vals[nc - 1ULL]);
-        cell->has_lo = 1; cell->lo_approx = lo;
-        i64 v = (i64)ceil(lo) + 1;
-        br_from_i64_pair(pctx->pool, &sample_q, v, 1);
-        qqbar_t qqb; qqbar_init(&qqb); qqbar_set_fmpq(ctx, &qqb, &sample_q);
+        cell->has_lo = 1;
+        cell->lo_approx = cci_qqbar_re_to_double(ctx, &out->crit_vals[nc - 1ULL]);
+        if (!br_add(pctx->pool, &sample_q, &crit_ivs[nc - 1ULL].hi, &rat_one)) {
+          free(crit_ivs); return 0ULL;
+        }
+        qqbar_t qqb; qqbar_init(&qqb);
+        if (!qqbar_set_fmpq(ctx, &qqb, &sample_q)) { free(crit_ivs); return 0ULL; }
         while (qqbar_cmp_re(ctx, &out->crit_vals[nc - 1ULL], &qqb) >= 0) {
-          v++;
-          br_from_i64_pair(pctx->pool, &sample_q, v, 1);
-          qqbar_set_fmpq(ctx, &qqb, &sample_q);
+          BigRat next_q;
+          if (!br_add(pctx->pool, &next_q, &sample_q, &rat_one) ||
+              !qqbar_set_fmpq(ctx, &qqb, &next_q)) { free(crit_ivs); return 0ULL; }
+          sample_q = next_q;
         }
       } else {
         cell->has_lo = 1; cell->lo_approx = cci_qqbar_re_to_double(ctx, &out->crit_vals[k - 1ULL]);
         cell->has_hi = 1; cell->hi_approx = cci_qqbar_re_to_double(ctx, &out->crit_vals[k]);
         if (!cgs_find_rational_between(ctx, &sample_q,
-                                       &out->crit_vals[k - 1ULL], &out->crit_vals[k])) return 0ULL;
+                                       &out->crit_vals[k - 1ULL], &crit_ivs[k - 1ULL],
+                                       &out->crit_vals[k], &crit_ivs[k])) {
+          free(crit_ivs);
+          return 0ULL;
+        }
       }
-      qqbar_set_fmpq(ctx, &cell->a_val, &sample_q);
+      if (!qqbar_set_fmpq(ctx, &cell->a_val, &sample_q)) { free(crit_ivs); return 0ULL; }
       cell->a_approx = cci_br_to_double(pctx->pool, &sample_q);
 
       cci_biv_t fq, gq;
       cci_result_t r;
       if (!cgs_ppoly_specialize_rat(pctx, &fq, f, &sample_q) ||
           !cgs_ppoly_specialize_rat(pctx, &gq, g, &sample_q) ||
-          !cci_intersect(ctx, &r, &fq, &gq)) return 0ULL;
+          !cci_intersect(ctx, &r, &fq, &gq)) { free(crit_ivs); return 0ULL; }
       cell->has_common_component = r.has_common_component;
       cell->n_real_pts = r.n_real;
       for (u64 m = 0; m < r.n_real; m++) cell->pts[m] = r.pts[m];
       cell->total_mult = r.bezout_finite_sum;
     }
   }
+  free(crit_ivs);
   return 1ULL;
 }
 

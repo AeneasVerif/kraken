@@ -126,7 +126,8 @@ public theorem prettyHexNat_safe (n : Nat) :
     SafePlainTok (prettyHexNat n) ∧ '\'' ∉ (prettyHexNat n).toList ∧
       '"' ∉ (prettyHexNat n).toList := by
   have hne : prettyHexNat n ≠ "" := fun h => by
-    simpa [h, parseHexNat?] using parseHexNat_prettyHexNat n
+    have hp := parseHexNat_prettyHexNat n
+    rw [h] at hp; cases hp
   have hnot (c : Char) (hc : isHexOutChar c = false) : c ∉ (prettyHexNat n).toList :=
     fun hm => by rw [(prettyHexNat_char_props n c hm).2] at hc; contradiction
   exact ⟨⟨⟨⟨hne, fun c hm => (prettyHexNat_char_props n c hm).1⟩,
@@ -193,12 +194,12 @@ public theorem splitFirstChars_hit_exact (sep lhs rhs : List Char)
     if k.isEmpty then .error s!"empty key in conversion entry: {line}"
     else if v == "error" then .ok ⟨k, none⟩
     else
-      match v.toList with
-      | '\'' :: cs =>
-        match cs.reverse with
-        | '\'' :: innerRev => .ok ⟨k, some (String.ofList innerRev.reverse)⟩
-        | _ => .error s!"unclosed single quote in conversion entry: {line}"
-      | _ => .error s!"expected 'val' or error in conversion entry: {line}"
+      match stripPrefixStr "'" v with
+      | some rest =>
+        match stripSuffixStr "'" rest with
+        | some inner => .ok ⟨k, some inner⟩
+        | none => .error s!"unclosed single quote in conversion entry: {line}"
+      | none => .error s!"expected 'val' or error in conversion entry: {line}"
 
 /-- Pretty-print a `ConvEntry`. -/
 @[expose] public def prettyConvEntry (e : ConvEntry) : String :=
@@ -247,12 +248,13 @@ termination_by lines => lines.length
 decreasing_by
   have hle : (collectNonHeaders ls).2.length ≤ ls.length := by
     induction ls with
-    | nil => simp [collectNonHeaders]
+    | nil => exact Nat.le_refl _
     | cons x xs ih =>
-      simp only [collectNonHeaders]
-      split
-      · simp
-      · simp; omega
+      dsimp only [collectNonHeaders]
+      by_cases hx : endsWithStr x "::" = true
+      · rw [ite_eq_left hx]; exact Nat.le_refl _
+      · rw [ite_eq_right hx]; dsimp only
+        exact Nat.le_trans ih (Nat.le_succ _)
   simp only [List.length_cons]
   omega
 
@@ -313,7 +315,7 @@ private theorem parseConvEntry_pretty (e : ConvEntry) (he : ConvEntryWf e) :
       rw [hsp]; dsimp only
       rw [trimAscii_space_append hcanK]
       have herr : trimAscii " error" = "error" := by decide
-      simp [herr, hk_ne]
+      rw [herr, hk_ne]; rfl
     · rw [show (" -> error" : String) = " -> " ++ "error" from rfl, ← String.append_assoc]
       exact hcanK.append_mid CanonicalLine.of_decide
     · rw [endsWithStr_append_right (by decide)]; decide
@@ -344,7 +346,11 @@ private theorem parseConvEntry_pretty (e : ConvEntry) (he : ConvEntryWf e) :
         beq_false_of_ne fun heq => by
           have := congrArg (·.toList.head?) heq
           simp [String.toList_append] at this
-      simp [hk_ne, hnot_err, String.toList_append, String.ofList_toList]
+      rw [hk_ne, ite_eq_right Bool.noConfusion, hnot_err, ite_eq_right Bool.noConfusion,
+        show "'" ++ s ++ "'" = "'" ++ (s ++ "'") by simp [String.append_assoc],
+        stripPrefixStr_eq]
+      dsimp only
+      rw [stripSuffixStr_eq]
     · have heq : k ++ " -> '" ++ s ++ "'" = k ++ " -> " ++ ("'" ++ s ++ "'") := by
         simp only [show (" -> '" : String) = " -> " ++ "'" from rfl, String.append_assoc]
       rw [heq]
@@ -359,9 +365,12 @@ private theorem collectNonHeaders_exact (body rest : List String)
   | nil =>
     cases rest with
     | nil => rfl
-    | cons r rs => simp [collectNonHeaders, hrest]
+    | cons r rs =>
+      dsimp only [List.nil_append, collectNonHeaders]
+      rw [hrest, ite_eq_left rfl]
   | cons b bs ih =>
-    simp [collectNonHeaders, hbody b List.mem_cons_self,
+    dsimp only [List.cons_append, collectNonHeaders]
+    rw [hbody b List.mem_cons_self, ite_eq_right Bool.noConfusion,
       ih (fun x hx => hbody x (List.mem_cons_of_mem b hx))]
 
 private theorem parseConvHeader_pretty (t : ConvTable) (ht : ConvTableWf t) :

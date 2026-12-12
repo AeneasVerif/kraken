@@ -60,6 +60,26 @@ open LeanQbe.T.Std.Containers.Spec.BinaryHeap
 open LeanQbe.T.Std.Containers.Proofs.ExecKit
 open LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
 
+private theorem bh_swap12 (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
+private theorem bh_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
+  rwa [sep_assoc] at h
+
+private theorem bh_assoc_l {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
+  rwa [← sep_assoc] at h
+
+private theorem bh_rot2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := by
+  rw [sep_assoc, bh_swap12 A B] at h; exact h
+
+private theorem bh_unrot2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
+  rw [bh_swap12 B A, ← sep_assoc] at h; exact h
+
 /-! ## 1. `BinHeap.RawAt` & `BinHeap.At` Separation-Logic Frame Helpers -/
 
 private theorem rawAt_elim {pH pData : BitVec 64} {xs : List (BitVec 64)} {cap : Nat}
@@ -315,7 +335,7 @@ public theorem c0_bheap_sift_up_wp (Γ : Env) :
           · exfalso
             exact absurd hc (by decide)
           · apply hQ ml
-            have h0 : siftUpList cur 0 = cur := by simp [siftUpList]
+            have h0 : siftUpList cur 0 = cur := by unfold siftUpList; rfl
             rw [← hsu, h0]
             exact hml
         | succ i' =>
@@ -755,7 +775,7 @@ public theorem c0_bheap_heapify_wp (Γ : Env)
   · have hmin : IsMinHeap xs := fun i hi =>
       ⟨fun h1 => absurd h1 (by omega), fun h2 => absurd h2 (by omega)⟩
     have hfl : heapifyList xs = xs := by
-      unfold heapifyList
+      dsimp only [heapifyList]
       rw [show xs.length / 2 = 0 by omega]
       rfl
     sym =>
@@ -820,30 +840,38 @@ public theorem c0_bheap_heapify_wp (Γ : Env)
                       by rw [bv64_toNat_of_lt61 hlen61, hclen],
                       by rw [hsub1, bv64_toNat_of_lt61 (by omega), hclen]; omega,
                       by have := hwf.1; have := hwf.2; omega,
-                      sep_cast hml (by ac_rfl), fun m' hm' => ?_⟩
+                      bh_rot2 hml, fun m' hm' => ?_⟩
                     rw [hsub1, bv64_toNat_of_lt61 (by omega)] at hm'
                     rw [wp_jump]
                     dsimp only [vals, Arg.val]
                     rw [hsub1]
                     have hhl' : heapifyLoop (siftDownList cur i') i' = heapifyList xs := by
-                      simpa [heapifyLoop] using hhl
+                      dsimp only [heapifyLoop] at hhl; exact hhl
                     exact ih (siftDownList cur i', i') m' (by dsimp; omega)
                       ⟨by rw [siftDownList_length, hclen], by omega, hhl'⟩
-                      (sep_cast hm' (by ac_rfl))
+                      (bh_unrot2 hm')
 
 /-! ## 3. Driver Step, Loop, `fi6` WP Proofs -/
 
 private theorem bheapExecStep_len {xs : List (BitVec 64)} (hxs : xs.length ≤ 64)
     (code arg : BitVec 64) : (bheapExecStep xs 64 code arg).1.length ≤ 64 := by
-  unfold bheapExecStep
+  dsimp only [bheapExecStep]
   repeat' split
   all_goals try exact hxs
   all_goals try exact Nat.zero_le _
-  all_goals try (simp [bheapPushList, siftUpList_length, heapifyList_length] at hxs ⊢; omega)
+  all_goals try
+    (dsimp only [bheapPushList] at hxs ⊢
+     simp only [siftUpList_length, heapifyList_length, List.length_append, List.length_cons,
+       List.length_nil] at hxs ⊢
+     omega)
   · rename_i tail
-    cases tail <;> simp [bheapPopList, siftDownList_length] at hxs ⊢ <;> omega
+    cases tail <;>
+      (dsimp only [bheapPopList] at hxs ⊢
+       simp only [siftDownList_length, List.length_cons, List.length_dropLast,
+         List.length_nil] at hxs ⊢
+       omega)
 
-private abbrev bheapStepExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+private noncomputable abbrev bheapStepExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (pH pTmp pD code arg : V i64) (J : L [i64]) : Expr V L rs :=
   opSwitch code J
     [ (0#64, opCall2 "c0_bheap_push" pH arg)
@@ -893,7 +921,7 @@ private theorem c0_bheap_exec_step_wp (Γ : Env)
       (BinHeap.RawAt pH pData st.1 64 ⋆ cell64 pTmp t' ⋆ R) m' → J (st.2, ()) m') :
     wp Γ Q X (bheapStepExpr pH pTmp pData code arg J) m := by
   let R1 := cell64 pTmp tmpVal ⋆ R
-  have hm1_top : (BinHeap.RawAt pH pData xs 64 ⋆ R1) m := sep_cast hm (by dsimp only [R1]; ac_rfl)
+  have hm1_top : (BinHeap.RawAt pH pData xs 64 ⋆ R1) m := bh_assoc_r hm
   dsimp only [bheapStepExpr]
   refine wp_opSwitch _ _ ?_ ?_
   · intro c br hmem hcode J' hJ'
@@ -905,17 +933,17 @@ private theorem c0_bheap_exec_step_wp (Γ : Env)
       repeat (first | rw [ite_eq_left (by decide)] at hQ | rw [ite_eq_right (by decide)] at hQ)
     · refine wp_opCall2 hPush ⟨pData, xs, 64, R1, hm1_top, fun m' hm' => ?_⟩
       by_cases hcap : xs.length < 64 <;> simp only [hcap, ↓reduceIte] at hm' hQ ⊢ <;>
-        exact hJ' _ _ (hQ m' tmpVal (sep_cast hm' (by dsimp only [R1]; ac_rfl)))
+        exact hJ' _ _ (hQ m' tmpVal (bh_assoc_l hm'))
     · refine wp_opTmpCall2 (Rc := BinHeap.RawAt pH pData xs 64 ⋆ R) hPop
-        (sep_cast hm (by ac_rfl)) fun P hP m1 hm1 =>
-        ⟨pData, 0#64, xs, 64, R, sep_cast hm1 (by ac_rfl),
+        (bh_rot2 hm) fun P hP m1 hm1 =>
+        ⟨pData, 0#64, xs, 64, R, bh_unrot2 hm1,
           fun m2 => by cases xs <;> exact fun hm2 => opTmpPost_done hP hJ' rfl hQ hm2⟩
     · refine wp_opTmpCall2 (Rc := BinHeap.RawAt pH pData xs 64 ⋆ R) hPeek
-        (sep_cast hm (by ac_rfl)) fun P hP m1 hm1 =>
-        ⟨pData, 0#64, xs, 64, R, sep_cast hm1 (by ac_rfl),
+        (bh_rot2 hm) fun P hP m1 hm1 =>
+        ⟨pData, 0#64, xs, 64, R, bh_unrot2 hm1,
           fun m2 => by cases xs <;> exact fun hm2 => opTmpPost_done hP hJ' rfl hQ hm2⟩
     · exact wp_opVoidCall1Const hClear ⟨pData, xs, 64, R1, hm1_top, fun m' hm' =>
-        hJ' _ _ (hQ m' tmpVal (sep_cast (at_elim hm').2 (by dsimp only [R1]; ac_rfl)))⟩
+        hJ' _ _ (hQ m' tmpVal (bh_assoc_l (at_elim hm').2))⟩
     · obtain ⟨slack, hwf, hm_raw⟩ := rawAt_elim (R := R1) hm1_top
       have hlen61 : xs.length < 2 ^ 61 := by have := hwf.1; have := hwf.2; omega
       by_cases hcap : xs.length < 64
@@ -962,7 +990,7 @@ private theorem c0_bheap_exec_step_wp (Γ : Env)
                omega)
             | exact hQ m tmpVal hm
     · exact wp_opVoidCall1Const hHeapify ⟨pData, xs, 64, R1, hm1_top, fun m' hm' =>
-        hJ' _ _ (hQ m' tmpVal (sep_cast (at_elim hm').2 (by dsimp only [R1]; ac_rfl)))⟩
+        hJ' _ _ (hQ m' tmpVal (bh_assoc_l (at_elim hm').2))⟩
   · intro hne J' hJ'
     dsimp only [bheapExecStep] at hQ
     iterate 6
@@ -975,7 +1003,7 @@ private theorem c0_bheap_exec_step_wp (Γ : Env)
       apply wp_call_of_spec; apply hLen; dsimp only [vals, Arg.val, c0BHeapLenSpec]
       refine ⟨pData, xs, 64, R1, hm1, fun m2 hm2 => ?_⟩
       sym => fsteps; ftactic =>
-        exact hQ m2 tmpVal (sep_cast hm2 (by dsimp only [R1]; ac_rfl))
+        exact hQ m2 tmpVal (bh_assoc_l hm2)
 
 theorem c0_bheap_exec_wp (Γ : Env)
     (hInit : Γ.Has "c0_bheap_init" c0BHeapInitSpec)
@@ -1087,7 +1115,7 @@ public theorem bheapExecCallSpec (U : QbeUnit)
 @[expose] public def c0BHeapFi6Pre (_opsBytes workBytes : List UInt8) (outCap : Nat) : Prop :=
   560 ≤ workBytes.length ∧ 16 ≤ outCap
 
-@[expose] public def c0BHeapFi6Post (opsBytes workBytes : List UInt8) (_outCap : Nat)
+public def c0BHeapFi6Post (opsBytes workBytes : List UInt8) (_outCap : Nat)
     (rc : BitVec 64) (m' : Mem 64) : Prop :=
   let res := execBHeapModel opsBytes
   rc = res.1 ∧
@@ -1154,7 +1182,7 @@ public theorem c0ContainersP2Mod_moduleOk : ModuleOk c0ContainersP2Env c0Contain
 
 /-- Verified `QbeUnit` bundling all `38` P2 container functions (`BitSet` + `RingBuf` +
 `BinHeap`). -/
-@[expose] public def c0ContainersP2Unit : Native.QbeUnit where
+public def c0ContainersP2Unit : Native.QbeUnit where
   mod := c0ContainersP2Mod
   env := c0ContainersP2Env
   modOk := c0ContainersP2Mod_moduleOk

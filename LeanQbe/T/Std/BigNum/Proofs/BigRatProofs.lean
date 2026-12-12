@@ -94,7 +94,7 @@ theorem bigNumSegCert : SegCert [] bigNumMod.fns bigNumSpecs := by
   have hBrCmp := has_br_cmp hOwn
   have hBrFloor := has_br_floor hOwn
   have hBrImpl : TableImpl Γ brCore_fns brCoreSpecs := by
-    simp only [TableImpl, brCore_fns, brCoreSpecs]
+    dsimp only [TableImpl, brCore_fns, brCoreSpecs]
     refine ⟨⟨⟨rfl, rfl, rfl⟩, br_normalize_wp Γ hIsNeg hNeg hGcd hDiv⟩,
       ⟨⟨rfl, rfl, rfl⟩, br_from_i64_wp Γ hFrom⟩,
       ⟨⟨rfl, rfl, rfl⟩, br_from_i64_pair_wp Γ hFrom hNorm⟩,
@@ -125,7 +125,7 @@ theorem bigNumEnv_sat_bi : bigNumEnv.Sat biSpecs :=
 /-- Every function in `bigNumMod` is structurally well-formed. -/
 theorem bigNumMod_allFns_wf : AllFns Fn.Wf bigNumMod.fns := by
   have hBrWf : AllFns Fn.Wf brCore_fns := by
-    simp only [AllFns, brCore_fns]
+    dsimp only [AllFns, brCore_fns]
     exact ⟨br_normalize_wf, br_from_i64_wf, br_from_i64_pair_wf, br_add_wf, br_sub_wf,
       br_mul_wf, br_div_wf, br_cmp_wf, br_floor_wf, qd_add_wf, qd_sub_wf, qd_cmp_wf,
       qd_mul_rat_wf, qd_floor_wf, trivial⟩
@@ -320,7 +320,7 @@ theorem nv_bigNum_nonvacuous :
   have hslot : ∀ m', array64 (pool + BitVec.ofNat 64 (8 * 8)) [w0, w1] m' →
       BigRat.Slot out m' := by
     intro m' h
-    simp only [array64, sep_emp] at h
+    dsimp only [array64] at h; simp only [sep_emp] at h
     have h8 : pool + BitVec.ofNat 64 (8 * 8) = out := by decide
     have h8b : out + 8 = out + 8#64 := rfl
     rw [h8, h8b] at h
@@ -329,7 +329,7 @@ theorem nv_bigNum_nonvacuous :
       cell64 (pool + 24#64) p3 ⋆ cell64 (pool + 32#64) p4 ⋆
       array64 buf ((xs.drop 5).take 3) ⋆ BigRat.Slot out) m0 := by
     have h1 := sep_mono_r hslot harr
-    simp only [array64, sep_emp] at h1
+    dsimp only [array64] at h1; simp only [sep_emp] at h1
     have hbuf : pool + BitVec.ofNat 64 (8 * 5) = buf := by decide
     have ha1 : pool + 8 = pool + 8#64 := rfl
     have ha2 : pool + 8#64 + 8 = pool + 16#64 := by decide

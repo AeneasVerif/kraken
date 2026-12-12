@@ -8,12 +8,8 @@ public import LeanQbe.T.Std.Alloc.Src.PageBuddy
 public import LeanQbe.T.Std.Alloc.Spec.Buddy
 import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
-import LeanQbe.T.Logic.FrameCalc.Std.Join
-import Kraken.Separation
 
 /-!
 # WP Soundness Proof for `c0_buddy_free_range` (`Proofs/Buddy/c0_buddy_free_range.lean`)
@@ -35,6 +31,10 @@ open LeanQbe.T.Std.Alloc.Spec
 open LeanQbe.T.Std.Alloc.Spec.Buddy
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
+
+private theorem bfr_assoc_pre {H R1 R2 R : Mem 64 → Prop} {m : Mem 64}
+    (h : ((H ⋆ (R1 ⋆ R2)) ⋆ R) m) : ((H ⋆ R1) ⋆ (R2 ⋆ R)) m := by
+  rwa [← sep_assoc H R1 R2, sep_assoc (H ⋆ R1) R2 R] at h
 
 private structure FreeRangeInv (h poolBase : BitVec 64) (poolCap : Nat)
     (st : HeapState) (rem0 : BitVec 32) (ex : Nat → Prop)
@@ -117,11 +117,8 @@ private theorem free_range_call_prep {h poolBase : BitVec 64} {poolCap cur rem :
     by_cases hqc : q = cur
     · subst hqc
       rw [getD_set_self_pm stC.pages hcur_lt pmInt]
-      unfold blockSpan; rw [hpm_int]
-      have h1 : pageInterior ≠ pageFree := by decide
-      have h2 : pageInterior ≠ pageLarge := by decide
-      have h3 : pageInterior ≠ pageSlab := by decide
-      simp [h1, h2, h3, pmInt]
+      unfold blockSpan; dsimp only [pmInt]; rw [hpm_int]
+      repeat rw [ite_eq_right (by decide)]
     · rw [getD_set_ne_pm stC.pages hqc pmInt]
   have hunc_eq : RangeUnclaimed stC.pages cur ((1 <<< ord.toNat) + (rem - (1 <<< ord.toNat))) := by
     rwa [Nat.add_sub_of_le hstep_le]
@@ -159,8 +156,8 @@ private theorem free_range_call_prep {h poolBase : BitVec 64} {poolCap cur rem :
     rw [← hinv.live]
     funext p
     by_cases hp : p = stC.pageAddr cur
-    · subst hp; simp [AllocMap.erase, hnone]
-    · simp [AllocMap.erase, hp]
+    · subst hp; rw [AllocMap.erase_self]; exact hnone.symm
+    · exact AllocMap.erase_ne _ hp
   have hpaC : stC.pageAddr cur = st.pageAddr cur := by
     unfold HeapState.pageAddr HeapState.dataBase
     rw [(sameLayout_symm hinv.same).2.2.2.2.2.1]
@@ -207,7 +204,7 @@ public theorem c0_buddy_free_range_wp (Γ : Env)
         { lay := hlay, bm := hbm, nob := hnob, same := sameLayout_refl st,
           fpCnt := hfp, fpSum := rfl, bound := hbound0, unc := fun _ => hunc0,
           cov := hcov0, live := rfl }
-        (by dsimp only; framecalc using hm))
+        hm)
     (fun L (cur, rem, stC) ml hinv hml ih => by
       dsimp only [Blocks.get] at hinv hml ⊢
       have hcur_toNat : (BitVec.ofNat 32 cur).toNat = cur :=
@@ -276,7 +273,8 @@ public theorem c0_buddy_free_range_wp (Γ : Env)
                           by rw [hcur_toNat]; exact Or.inl hpm_int,
                           by rw [hcur_toNat]; exact hunc_l,
                           by rw [hcur_toNat]; exact hcov_f,
-                          by rw [hcur_toNat]; rw [hreg_sp] at hml; framecalc using hml, ?_⟩
+                          by rw [hcur_toNat]; rw [hreg_sp] at hml
+                             exact bfr_assoc_pre hml, ?_⟩
                         intro stN mN hlayN hbmN hnobN hsameN hfpN_add hfpN_cnt hcovN
                           hdisjN hliveN hmN
                         rw [hcur_toNat] at hdisjN hliveN
@@ -339,7 +337,7 @@ public theorem c0_buddy_free_range_wp (Γ : Env)
                           tactic =>
                             rw [hcurN_bv, hremN_bv]
                             exact ih (cur + (1 <<< ord2.toNat), rem - (1 <<< ord2.toNat), stN) mN
-                              (by dsimp only; omega) hinvN (by dsimp only; framecalc using hmN))
+                              (by dsimp only; omega) hinvN (by dsimp only; rwa [sep_assoc]))
                       (fun J3 hJ3 => by
                         sym =>
                           fsteps
@@ -396,7 +394,7 @@ public theorem c0_buddy_free_range_wp (Γ : Env)
               · omega
               · exact Or.inr hc
             have hml' : (heapMem stC ⋆ R) ml := by
-              rw [Nat.zero_mul, region_zero] at hml; framecalc using hml
+              rw [Nat.zero_mul, region_zero, sep_emp] at hml; exact hml
             exact hQ stC ml hinv.lay hinv.bm hinv.nob hinv.same
               (by have := hinv.fpSum; omega) hinv.fpCnt hcov_ex hinv.live hml')
 

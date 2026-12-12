@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Audit R104 PoC regression tests for `scripts/_bio_guard.py` and `check_bio_netlist_placeholder.sh`.
+"""Audit R104 & R106 PoC regression tests for `scripts/_bio_guard.py` and `check_bio_netlist_placeholder.sh`.
 
 Covers ALL 14 directly verified R104 `/tmp` reproducers (`P0-3`, `P0-4`, `P0-5`), sibling
 variants (`{- ... -}`, `; c`, `let x0 =`, non-ASCII UTF-8 raw-deflate prefix, ASCII cpio
-after header line, Quoted-Printable, UTF-7), plus `P1-6` (commit-message Verilog/hierarchy
-& Python call-wrapper self-script normalization) and `P1-7` (`timeout >= 120` in `_run_guard`).
+after header line, Quoted-Printable, UTF-7), `P1-6` (commit-message Verilog/hierarchy & Python
+call-wrapper self-script normalization), `P1-7` (`timeout >= 120` in `_run_guard`), AND ALL 8
+Audit R106 `P0-1` `;`-comment / unspaced-Base85-prefix reproducers plus sibling comment/block vectors.
 """
 from __future__ import annotations
 
@@ -159,6 +160,59 @@ class TestCheckBioNetlistPlaceholderR104(unittest.TestCase):
         sig = inspect.signature(_run_guard)
         self.assertIn("timeout", sig.parameters)
         self.assertGreaterEqual(sig.parameters["timeout"].default, 120)
+
+    def test_r106_p0_1_semicolon_unspaced_comments_and_block_interiors(self) -> None:
+        secret = b"module MB4SRLSDFCNQD (input CP, output Q1); assign Q1 = 1'b0; endmodule\n"
+        xz_net = lzma.compress(secret * 12)
+        b64_xz = base64.b64encode(xz_net)
+        b32_xz = base64.b32encode(xz_net)
+        hex_xz = xz_net.hex().encode("ascii")
+        b85_xz = base64.b85encode(xz_net)
+        b64_s = base64.b64encode(secret)
+        b32_s = base64.b32encode(secret)
+        hex_s = secret.hex().encode("ascii")
+        b85_s = base64.b85encode(secret)
+        self.assertTrue(b64_xz.startswith(b"/"))  # xz Base64 starts with `/`; `//` must not eat it!
+
+        def _wrap(pfx: bytes, data: bytes, w: int = 24, sfx: bytes = b"") -> bytes:
+            return b"\n".join(pfx + data[i : i + w] + sfx for i in range(0, len(data), w)) + b"\n"
+
+        mid = len(b64_s) // 2
+        cases: list[tuple[str, bytes, str]] = [
+            # All 8 exact Audit R106 `P0-1` `/tmp` reproducers (24-char wrapped xz-compressed secret):
+            ("docs/semi_b64.s", _wrap(b"; ", b64_xz), "forbidden compressed/archive"),
+            ("docs/semi_b32.s", _wrap(b"; ", b32_xz), "forbidden compressed/archive"),
+            ("docs/semi_hex.s", _wrap(b"; ", hex_xz), "forbidden compressed/archive"),
+            ("docs/semi_b85.s", _wrap(b"; ", b85_xz), "forbidden compressed/archive"),
+            ("docs/hash_nospace_b85.py", _wrap(b"#", b85_xz), "forbidden compressed/archive"),
+            ("docs/slash_nospace_b85.c", _wrap(b"//", b85_xz), "forbidden compressed/archive"),
+            ("docs/dash_nospace_b85.lean", _wrap(b"--", b85_xz), "forbidden compressed/archive"),
+            ("docs/semi_nospace_b85.s", _wrap(b";", b85_xz), "forbidden compressed/archive"),
+            # Sibling comment-prefix, EOL-comment, assignment, YAML-list, and block-comment-interior vectors:
+            ("docs/semi_nospace_b64.s", _wrap(b";", b64_xz), "forbidden compressed/archive"),
+            ("docs/dbl_semi_b64_eol.s", _wrap(b";; ", b64_xz, 24, b" ; asm"), "forbidden compressed/archive"),
+            ("docs/slash_nospace_b64_xz.c", _wrap(b"//", b64_xz), "forbidden compressed/archive"),
+            ("docs/rust_doc_b64.rs", _wrap(b"/// ", b64_xz), "forbidden compressed/archive"),
+            ("docs/pct_b64.tex", _wrap(b"% ", b64_xz), "forbidden compressed/archive"),
+            ("docs/pct_nospace_b85.erl", _wrap(b"%", b85_xz), "forbidden compressed/archive"),
+            ("docs/gt_nospace_b85.md", _wrap(b">", b85_xz), "forbidden compressed/archive"),
+            ("docs/yaml_list_b64.yml", _wrap(b"- ", b64_xz), "forbidden compressed/archive"),
+            ("docs/yaml_list_b85.yml", _wrap(b"- ", b85_xz), "forbidden compressed/archive"),
+            ("docs/unspaced_eq_b64.env", b"\n".join(f"x{k}=".encode() + b64_s[i : i + 12] for k, i in enumerate(range(0, len(b64_s), 12))) + b"\n", "MB4SRLSDFCNQD"),
+            ("docs/unspaced_eq_hex.env", b"\n".join(f"x{k}=".encode() + hex_s[i : i + 12] for k, i in enumerate(range(0, len(hex_s), 12))) + b"\n", "MB4SRLSDFCNQD"),
+            ("docs/hex_nows_eol.c", _wrap(b"", hex_s, 16, b"//c more"), "MB4SRLSDFCNQD"),
+            ("docs/b32_nows_eol.c", _wrap(b"", b32_s, 16, b"--c more"), "MB4SRLSDFCNQD"),
+            ("docs/b85_nows_eol.c", _wrap(b"", b85_s, 16, b"//c more"), "MB4SRLSDFCNQD"),
+            ("docs/quoted_semi_gap.s", b'"' + b64_s[:mid] + b'" ; asm\n"' + b64_s[mid:] + b'"\n', "MB4SRLSDFCNQD"),
+            ("docs/inside_c_blk_star.c", b"/*\n" + _wrap(b" * ", b64_xz) + b" */\n", "forbidden compressed/archive"),
+            ("docs/inside_lean_blk_b85.lean", b"/-\n" + _wrap(b"", b85_xz) + b"-/\n", "forbidden compressed/archive"),
+            ("docs/inside_html_blk_b64.md", b"<!--\n" + _wrap(b"", b64_xz) + b"-->\n", "forbidden compressed/archive"),
+            ("docs/perline_c_blk_b64.c", _wrap(b"/* ", b64_s, 7, b" */"), "MB4SRLSDFCNQD"),
+            ("docs/b85_bare_special_lead.txt", b"\n".join(b85_xz[i : i + 5] for i in range(0, len(b85_xz), 5)) + b"\n", "forbidden compressed/archive"),
+        ]
+        for rel, body, expect in cases:
+            with self.subTest(r106=rel):
+                self._assert_rejected(rel, body, expect)
 
 
 if __name__ == "__main__":

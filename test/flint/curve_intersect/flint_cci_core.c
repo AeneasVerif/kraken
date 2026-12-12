@@ -136,25 +136,6 @@ u64 cci_zpoly_root_mult_exact(QqbarCtx *ctx, const fmpz_poly_t *p, const qqbar_t
   return mult;
 }
 
-/* Exact multiplicity of irreducible `minpoly` as a factor of `p` in Z[x]. */
-u64 cci_zpoly_root_mult(FlintPolyCtx *ctx, const fmpz_poly_t *p, const fmpz_poly_t *minpoly) {
-  if (p->length == 0ULL || minpoly->length <= 1ULL) return 0ULL;
-  fmpz_poly_t cur, rem, q;
-  cci_zpoly_init(&cur);
-  cci_zpoly_init(&rem);
-  cci_zpoly_init(&q);
-  if (!fmpz_poly_primitive_part(ctx, &cur, p)) return 0ULL;
-  u64 mult = 0ULL;
-  while (cur.length >= minpoly->length) {
-    if (!fmpz_poly_pseudo_rem(ctx, &rem, &cur, minpoly)) break;
-    if (rem.length != 0ULL) break;
-    if (!fmpz_poly_divexact(ctx, &q, &cur, minpoly)) break;
-    if (!fmpz_poly_primitive_part(ctx, &cur, &q)) break;
-    mult++;
-  }
-  return mult;
-}
-
 /* Tighten a stalled near-double real root's rational isolating interval [lo, hi]
  * via exact BigRat bisection so Newton/Krawczyk enters quadratic convergence immediately! */
 static void cci_tighten_stalled_root(QqbarCtx *ctx, qqbar_t *root, QqbarIsoInterval *iv) {
@@ -199,7 +180,7 @@ static void cci_tighten_stalled_root(QqbarCtx *ctx, qqbar_t *root, QqbarIsoInter
 }
 
 u64 cci_zpoly_real_roots(QqbarCtx *ctx, qqbar_t *roots, QqbarIsoInterval *ivs,
-                         const fmpz_poly_t *p) {
+                         u64 max_roots, const fmpz_poly_t *p) {
   if (p->length <= 1ULL) return 0ULL;
   fmpz_poly_t sf;
   cci_zpoly_init(&sf);
@@ -212,63 +193,80 @@ u64 cci_zpoly_real_roots(QqbarCtx *ctx, qqbar_t *roots, QqbarIsoInterval *ivs,
   qp.alloc = sf.alloc;
   if (!fmpq_poly_canonicalise(ctx->poly->pool, &qp)) return QQBAR_ERR_COUNT;
 
-  QqbarIsoInterval *local_ivs = ivs;
-  if (!local_ivs) {
-    local_ivs = (QqbarIsoInterval *)calloc(CCI_MAX_PTS, sizeof(QqbarIsoInterval));
-    if (!local_ivs) return QQBAR_ERR_COUNT;
+  /* Allocate scratch buffers sized to deg(sf) so qqbar_roots_fmpq_poly_real_cert can NEVER OOB! */
+  u64 deg = sf.length - 1ULL;
+  qqbar_t *tmp_roots = (qqbar_t *)calloc((size_t)deg, sizeof(qqbar_t));
+  QqbarIsoInterval *tmp_ivs = (QqbarIsoInterval *)calloc((size_t)deg, sizeof(QqbarIsoInterval));
+  if (!tmp_roots || !tmp_ivs) {
+    free(tmp_roots);
+    free(tmp_ivs);
+    return QQBAR_ERR_COUNT;
   }
-  u64 n = qqbar_roots_fmpq_poly_real_cert(ctx, roots, local_ivs, &qp);
+  u64 n = qqbar_roots_fmpq_poly_real_cert(ctx, tmp_roots, tmp_ivs, &qp);
   if (n == QQBAR_ERR_COUNT || n == 0ULL) {
-    if (!ivs) free(local_ivs);
+    free(tmp_roots);
+    free(tmp_ivs);
     return n;
   }
+  if (n > max_roots) {
+    free(tmp_roots);
+    free(tmp_ivs);
+    return QQBAR_ERR_COUNT;
+  }
 
   for (u64 i = 0; i < n; i++) {
-    cci_tighten_stalled_root(ctx, &roots[i], &local_ivs[i]);
+    cci_tighten_stalled_root(ctx, &tmp_roots[i], &tmp_ivs[i]);
   }
-  if (!ivs) free(local_ivs);
-  if (n <= 1ULL) return n;
 
   /* Deflate all found rational linear factors from every irrational root's defining polynomial! */
-  FlintPolyCtx *pctx = ctx->poly;
-  fmpz_poly_t rat_prod;
-  cci_zpoly_init(&rat_prod);
-  if (!fmpz_poly_one(pctx->arena, &rat_prod)) return n;
-  for (u64 i = 0; i < n; i++) {
-    if (qqbar_degree(&roots[i]) == 1ULL) {
-      fmpz_poly_t next_rp;
-      cci_zpoly_init(&next_rp);
-      if (fmpz_poly_mul(pctx, &next_rp, &rat_prod, &roots[i].poly)) {
-        rat_prod = next_rp;
-      }
-    }
-  }
-  if (rat_prod.length > 1ULL) {
-    for (u64 i = 0; i < n; i++) {
-      if (qqbar_degree(&roots[i]) <= 1ULL) continue;
-      fmpz_poly_t g, q, prim;
-      cci_zpoly_init(&g);
-      cci_zpoly_init(&q);
-      cci_zpoly_init(&prim);
-      if (fmpz_poly_gcd(pctx, &g, &roots[i].poly, &rat_prod) && g.length > 1ULL &&
-          fmpz_poly_divexact(pctx, &q, &roots[i].poly, &g) &&
-          fmpz_poly_primitive_part(pctx, &prim, &q) && prim.length > 1ULL) {
-        if (bi_is_neg(pctx->pool, prim.coeffs[prim.length - 1ULL])) {
-          fmpz_poly_t neg;
-          cci_zpoly_init(&neg);
-          if (fmpz_poly_neg(pctx, &neg, &prim)) prim = neg;
+  if (n > 1ULL) {
+    FlintPolyCtx *pctx = ctx->poly;
+    fmpz_poly_t rat_prod;
+    cci_zpoly_init(&rat_prod);
+    if (fmpz_poly_one(pctx->arena, &rat_prod)) {
+      for (u64 i = 0; i < n; i++) {
+        if (qqbar_degree(&tmp_roots[i]) == 1ULL) {
+          fmpz_poly_t next_rp;
+          cci_zpoly_init(&next_rp);
+          if (fmpz_poly_mul(pctx, &next_rp, &rat_prod, &tmp_roots[i].poly)) {
+            rat_prod = next_rp;
+          }
         }
-        roots[i].poly = prim;
+      }
+      if (rat_prod.length > 1ULL) {
+        for (u64 i = 0; i < n; i++) {
+          if (qqbar_degree(&tmp_roots[i]) <= 1ULL) continue;
+          fmpz_poly_t g, q, prim;
+          cci_zpoly_init(&g);
+          cci_zpoly_init(&q);
+          cci_zpoly_init(&prim);
+          if (fmpz_poly_gcd(pctx, &g, &tmp_roots[i].poly, &rat_prod) && g.length > 1ULL &&
+              fmpz_poly_divexact(pctx, &q, &tmp_roots[i].poly, &g) &&
+              fmpz_poly_primitive_part(pctx, &prim, &q) && prim.length > 1ULL) {
+            if (bi_is_neg(pctx->pool, prim.coeffs[prim.length - 1ULL])) {
+              fmpz_poly_t neg;
+              cci_zpoly_init(&neg);
+              if (fmpz_poly_neg(pctx, &neg, &prim)) prim = neg;
+            }
+            tmp_roots[i].poly = prim;
+          }
+        }
       }
     }
   }
+  for (u64 i = 0; i < n; i++) {
+    roots[i] = tmp_roots[i];
+    if (ivs) ivs[i] = tmp_ivs[i];
+  }
+  free(tmp_roots);
+  free(tmp_ivs);
   return n;
 }
 
 /* Isolate real roots per squarefree-decomposition layer p = prod_k z_k^k.
  * Separates multiple roots from simple roots so minimal polynomials stay minimal! */
 u64 cci_zpoly_real_roots_sqfree(QqbarCtx *ctx, qqbar_t *roots, QqbarIsoInterval *ivs,
-                                u64 *mults_out, const fmpz_poly_t *p) {
+                                u64 *mults_out, u64 max_roots, const fmpz_poly_t *p) {
   if (p->length <= 1ULL) return 0ULL;
   FlintPolyCtx *pctx = ctx->poly;
   fmpz_poly_t prim, dp, c, w;
@@ -286,12 +284,16 @@ u64 cci_zpoly_real_roots_sqfree(QqbarCtx *ctx, qqbar_t *roots, QqbarIsoInterval 
     if (!fmpz_poly_gcd(pctx, &y, &w, &c)) return QQBAR_ERR_COUNT;
     if (!fmpz_poly_divexact(pctx, &z, &w, &y)) return QQBAR_ERR_COUNT;
     if (z.length > 1ULL) {
-      qqbar_t *lr = (qqbar_t *)calloc(CCI_MAX_PTS, sizeof(qqbar_t));
-      QqbarIsoInterval *liv = (QqbarIsoInterval *)calloc(CCI_MAX_PTS, sizeof(QqbarIsoInterval));
+      u64 deg_z = z.length - 1ULL;
+      qqbar_t *lr = (qqbar_t *)calloc((size_t)deg_z, sizeof(qqbar_t));
+      QqbarIsoInterval *liv = (QqbarIsoInterval *)calloc((size_t)deg_z, sizeof(QqbarIsoInterval));
       if (!lr || !liv) { free(lr); free(liv); return QQBAR_ERR_COUNT; }
-      u64 nl = cci_zpoly_real_roots(ctx, lr, ivs ? liv : NULL, &z);
-      if (nl == QQBAR_ERR_COUNT) { free(lr); free(liv); return QQBAR_ERR_COUNT; }
-      for (u64 i = 0; i < nl && total < CCI_MAX_PTS; i++) {
+      u64 nl = cci_zpoly_real_roots(ctx, lr, ivs ? liv : NULL, deg_z, &z);
+      if (nl == QQBAR_ERR_COUNT || total + nl > max_roots) {
+        free(lr); free(liv);
+        return QQBAR_ERR_COUNT;
+      }
+      for (u64 i = 0; i < nl; i++) {
         roots[total] = lr[i];
         if (ivs) ivs[total] = liv[i];
         if (mults_out) mults_out[total] = mult;
@@ -1136,9 +1138,10 @@ u64 cci_zpoly_eval_qqbar(QqbarCtx *ctx, qqbar_t *out,
   if (!cci_biv_subresultant(pctx, &rw, NULL, &A, &B)) return 0ULL;
   if (rw.length <= 1ULL) return 0ULL;
 
-  qqbar_t *cand = (qqbar_t *)calloc(CCI_MAX_PTS, sizeof(qqbar_t));
+  u64 rw_deg = rw.length - 1ULL;
+  qqbar_t *cand = (qqbar_t *)calloc((size_t)rw_deg, sizeof(qqbar_t));
   if (!cand) return 0ULL;
-  u64 nc = cci_zpoly_real_roots(ctx, cand, NULL, &rw);
+  u64 nc = cci_zpoly_real_roots(ctx, cand, NULL, rw_deg, &rw);
   if (nc == QQBAR_ERR_COUNT || nc == 0ULL) {
     free(cand);
     return 0ULL;
@@ -1224,7 +1227,7 @@ static u64 cci_assign_multiplicities(QqbarCtx *ctx, cci_result_t *res,
     fmpz_poly_t rk;
     if (!cci_biv_subresultant(pctx, &rk, NULL, &fk, &gk)) continue;
     if (rk.length <= 1ULL) continue;
-    u64 nr = cci_zpoly_real_roots(ctx, rk_roots, NULL, &rk);
+    u64 nr = cci_zpoly_real_roots(ctx, rk_roots, NULL, CCI_MAX_PTS, &rk);
     if (nr == QQBAR_ERR_COUNT || nr < res->n_real) continue;
 
     /* Match every point i to its unique root rk_roots[match[i]] and verify pairwise distinct */
@@ -1261,7 +1264,7 @@ static u64 cci_assign_multiplicities(QqbarCtx *ctx, cci_result_t *res,
       if (lc2.length > 1ULL) continue;
       if (!cci_biv_subresultant(pctx, &rk2, NULL, &fk2, &gk2)) continue;
       if (rk2.length <= 1ULL) continue;
-      u64 nr2 = cci_zpoly_real_roots(ctx, rk_roots, NULL, &rk2);
+      u64 nr2 = cci_zpoly_real_roots(ctx, rk_roots, NULL, CCI_MAX_PTS, &rk2);
       if (nr2 == QQBAR_ERR_COUNT) continue;
       for (u64 i = 0; i < res->n_real; i++) {
         u64 m_idx = 0ULL;
@@ -1309,6 +1312,12 @@ u64 cci_intersect(QqbarCtx *ctx, cci_result_t *res, const cci_biv_t *f, const cc
   cci_zpoly_init(&res->res_y);
   FlintPolyCtx *pctx = ctx->poly;
 
+  /* Handle degenerate zero curves (f == 0 && g == 0 => entire plane is common component) */
+  if (f->len_y == 0ULL && g->len_y == 0ULL) {
+    res->has_common_component = 1ULL;
+    return 1ULL;
+  }
+
   /* Step 1: Compute Res_y(f, g), bivariate GCD(f, g), and linear subresultant S_1(x, y) */
   cci_biv_t gcd_fg, s1_xy;
   if (!cci_biv_subresultant_ex(pctx, &res->res_x, &gcd_fg, &s1_xy, f, g)) return 0ULL;
@@ -1327,8 +1336,9 @@ u64 cci_intersect(QqbarCtx *ctx, cci_result_t *res, const cci_biv_t *f, const cc
     if (!cci_biv_copy(pctx, &g0, g)) return 0ULL;
   }
 
-  /* If either cofactor is a non-zero constant, no isolated intersections remain */
-  if ((f0.len_y == 1ULL && f0.c[0].length <= 1ULL) ||
+  /* If either cofactor is zero or a non-zero constant, no isolated intersections remain */
+  if (f0.len_y == 0ULL || g0.len_y == 0ULL ||
+      (f0.len_y == 1ULL && f0.c[0].length <= 1ULL) ||
       (g0.len_y == 1ULL && g0.c[0].length <= 1ULL)) {
     return 1ULL;
   }
@@ -1353,7 +1363,7 @@ u64 cci_intersect(QqbarCtx *ctx, cci_result_t *res, const cci_biv_t *f, const cc
     return 0ULL;
   }
 
-  u64 nx = cci_zpoly_real_roots(ctx, x_roots, x_ivs, &res->res_x);
+  u64 nx = cci_zpoly_real_roots(ctx, x_roots, x_ivs, CCI_MAX_PTS, &res->res_x);
   if (nx == QQBAR_ERR_COUNT) {
     free(x_roots); free(y_roots); free(x_ivs); free(y_ivs);
     return 0ULL;
@@ -1362,7 +1372,7 @@ u64 cci_intersect(QqbarCtx *ctx, cci_result_t *res, const cci_biv_t *f, const cc
     free(x_roots); free(y_roots); free(x_ivs); free(y_ivs);
     return 1ULL;
   }
-  u64 ny = cci_zpoly_real_roots(ctx, y_roots, y_ivs, &res->res_y);
+  u64 ny = cci_zpoly_real_roots(ctx, y_roots, y_ivs, CCI_MAX_PTS, &res->res_y);
   if (ny == QQBAR_ERR_COUNT) {
     free(x_roots); free(y_roots); free(x_ivs); free(y_ivs);
     return 0ULL;
@@ -1375,6 +1385,10 @@ u64 cci_intersect(QqbarCtx *ctx, cci_result_t *res, const cci_biv_t *f, const cc
   /* Precompute 128-bit certified Arb enclosures for fast sound rejection */
   arb_t *x_arb = (arb_t *)calloc((size_t)(nx + 1ULL), sizeof(arb_t));
   arb_t *y_arb = (arb_t *)calloc((size_t)(ny + 1ULL), sizeof(arb_t));
+  if (!x_arb || !y_arb) {
+    free(x_arb); free(y_arb); free(x_roots); free(y_roots); free(x_ivs); free(y_ivs);
+    return 0ULL;
+  }
   for (u64 i = 0; i < nx; i++) qqbar_get_arb_re(ctx, &x_arb[i], &x_roots[i], 128ULL);
   for (u64 j = 0; j < ny; j++) qqbar_get_arb_re(ctx, &y_arb[j], &y_roots[j], 128ULL);
 

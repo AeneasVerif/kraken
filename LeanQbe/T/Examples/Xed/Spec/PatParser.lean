@@ -127,12 +127,13 @@ decreasing_by
   all_goals
     have hle : (collectPatBody ls).2.length ≤ ls.length := by
       induction ls with
-      | nil => simp [collectPatBody]
+      | nil => exact Nat.le_refl _
       | cons x xs ih =>
-        simp only [collectPatBody]
-        split
-        · simp
-        · simp; omega
+        dsimp only [collectPatBody]
+        by_cases hx : isPatBlockStart x = true
+        · rw [ite_eq_left hx]; exact Nat.le_refl _
+        · rw [ite_eq_right hx]; dsimp only
+          exact Nat.le_trans ih (Nat.le_succ _)
     simp only [List.length_cons]
     omega
 
@@ -346,14 +347,18 @@ private theorem patTok_ne_sequence {t : PatTok} (ht : PatTokWf t)
       s ≠ "SEQUENCE" := fun s c hm hnot h => hnot (h ▸ hm)
   match t, ht with
   | .bits _, _ =>
-    exact neOfChar _ '0' (by simp [prettyPatTok, prettyBitVals, String.toList_append]) (by decide)
+    exact neOfChar _ '0'
+      (by dsimp only [prettyPatTok, prettyBitVals]; simp [String.toList_append]) (by decide)
   | .capture _ _, _ | .range _ _ _, _ =>
-    exact neOfChar _ '[' (by simp [prettyPatTok, String.toList_append]) (by decide)
+    exact neOfChar _ '['
+      (by dsimp only [prettyPatTok]; simp [String.toList_append]) (by decide)
   | .guard _ op _, _ | .captureEq _ _ op _, _ =>
     exact neOfChar _ '='
-      (by cases op <;> simp [prettyPatTok, prettyGuardOp, String.toList_append]) (by decide)
+      (by cases op <;> (dsimp only [prettyPatTok, prettyGuardOp]; simp [String.toList_append]))
+      (by decide)
   | .ntCall _ _, _ =>
-    exact neOfChar _ '(' (by simp [prettyPatTok, prettyNtCall, String.toList_append]) (by decide)
+    exact neOfChar _ '('
+      (by dsimp only [prettyPatTok, prettyNtCall]; simp [String.toList_append]) (by decide)
   | .otherwise, _ | .reset, _ | .encDelete, _ => decide
   | .macro nm, _ => exact hseq nm rfl
 
@@ -531,10 +536,12 @@ private theorem parsePatHeader_pretty (nt : NtDef) (hnt : NtDefWf nt.isEnc nt) :
   | none =>
     simp only [prettyPatHeader, h, endsWithStr_eq, true_and]
     refine ⟨?_, CanonicalLine.append (.of_safeTok hnm.1) .of_decide⟩
-    simp only [parsePatHeader, stripSuffixStr_eq]
+    unfold parsePatHeader
+    rw [stripSuffixStr_eq]; dsimp only
     have htok : tokSplit nt.name = [nt.name] :=
       tokSplit_join_canonical [nt.name] (fun s hs => by simp at hs; subst hs; exact hnm.1.1)
-    simp [htok, String.isEmpty_eq_false_iff.mpr hnm.1.1.1]
+    rw [htok]; dsimp only
+    rw [String.isEmpty_eq_false_iff.mpr hnm.1.1.1]; rfl
   | some rt =>
     have hrt_wf := (hrt rt h).1
     simp only [prettyPatHeader, h, endsWithStr_eq, true_and]
@@ -548,8 +555,9 @@ private theorem parsePatHeader_pretty (nt : NtDef) (hnt : NtDefWf nt.isEnc nt) :
         rcases List.mem_cons.mp hs with rfl | hs
         · exact hrt_wf.1.1
         · simp at hs; subst hs; exact hnm.1.1)
-    simp [htok, String.isEmpty_eq_false_iff.mpr hrt_wf.1.1.1,
-      String.isEmpty_eq_false_iff.mpr hnm.1.1.1]
+    rw [htok]; dsimp only
+    rw [String.isEmpty_eq_false_iff.mpr hrt_wf.1.1.1,
+      String.isEmpty_eq_false_iff.mpr hnm.1.1.1]; rfl
 
 private theorem seqHeader_props (s : SeqDef) (hs : SeqDefWf s) :
     endsWithStr ("SEQUENCE " ++ s.name) "()::" = false ∧
@@ -573,10 +581,13 @@ private theorem collectPatBody_exact (body rest : List String)
   | nil =>
     cases rest with
     | nil => rfl
-    | cons h hs => simp only [List.nil_append, collectPatBody, hrest, ↓reduceIte]
+    | cons h hs =>
+      dsimp only [List.nil_append, collectPatBody]
+      rw [hrest, ite_eq_left rfl]
   | cons b bs ih =>
-    simp only [List.cons_append, collectPatBody, hbody b List.mem_cons_self,
-      Bool.false_eq_true, ↓reduceIte, ih (fun l hl => hbody l (List.mem_cons_of_mem b hl))]
+    dsimp only [List.cons_append, collectPatBody]
+    rw [hbody b List.mem_cons_self, ite_eq_right Bool.noConfusion,
+      ih (fun l hl => hbody l (List.mem_cons_of_mem b hl))]
 
 private theorem parseLineList_mapM_id {α : Type} (parse : String → Except String α)
     (pretty : α → String) (xs : List α) (h : ∀ x ∈ xs, parse (pretty x) = .ok x) :
@@ -662,10 +673,10 @@ private theorem parsePatLines_pretty (isEnc : Bool) (items : List PatItem)
         collectPatBody_exact s.items _ hl_it.2.1 hnext]
       have hitems_ok : parseLineList parseSeqItem s.items = .ok s.items := by
         simpa using parseLineList_mapM_id parseSeqItem id s.items (fun x hx => by
-          unfold parseSeqItem
+          dsimp only [id, parseSeqItem]
           have h1 : tokSplit x = [x] := tokSplit_join_canonical [x]
             (fun z hz => by simp at hz; subst hz; exact (hsq.2 z hx).1.1)
-          simp [h1])
+          rw [h1])
       rw [hitems_ok, ih_parse]
       refine ⟨by simp [bind, Except.bind], fun l hl => ?_⟩
       rcases List.mem_cons.mp hl with rfl | hl

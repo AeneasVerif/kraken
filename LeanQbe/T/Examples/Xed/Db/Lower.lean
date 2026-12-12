@@ -4,7 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.XedCore
 public import LeanQbe.T.Examples.Xed.Spec.Ast
+public import LeanQbe.T.Examples.Xed.Spec.Lex
 public import LeanQbe.T.Examples.Xed.Spec.PatTokParser
 public import LeanQbe.T.Examples.Xed.Spec.InstOpParser
 public import LeanQbe.T.Examples.Xed.Db.Types
@@ -531,5 +533,125 @@ open LeanQbe.T.Examples.Xed.Db
   , enc2Forms := #[]
   , counts := cnt
   , compat := {} }
+
+-- ============================================================================
+-- 8. Bridge from Shared `XedCore.XedForm` & Verbatim Block Text to `LoweredXedDb`
+-- ============================================================================
+
+/-- Translate a flat `XedCore.XedPatTok` (`parseXedBlock`) into `Spec.PatTok`. -/
+@[expose] public def lowerXedPatTok : LeanQbe.T.XedCore.XedPatTok → PatTok
+  | .bits bs => .bits (bs.map LeanQbe.T.XedCore.XedBitVal.toBitVal)
+  | .capture fld bs => .capture fld (bs.map LeanQbe.T.XedCore.XedBitVal.toBitVal)
+  | .guard fld op val => .guard fld op (.num val none)
+  | .nt nm => .ntCall nm none
+
+/-- Translate an `XedCore.XedOpSpec` RHS string (`GPRv_R()`, `XED_REG_AL`, ...) into `OpRhs`. -/
+@[expose] public def lowerXedOpRhs (s : String) : OpRhs :=
+  if s.isEmpty then .bare
+  else
+    match Lex.stripSuffixStr "()" s with
+    | some nt => if nt.isEmpty then .bare else .nt nt
+    | none =>
+      match Lex.stripPrefixStr "XED_REG_" s with
+      | some reg => .reg reg
+      | none => .reg s
+
+/-- Translate a flat `XedCore.XedOpSpec` (`parseXedBlock`) into `Spec.OpSpec`. -/
+@[expose] public def lowerXedOpSpec (o : LeanQbe.T.XedCore.XedOpSpec) : OpSpec :=
+  { lhs := o.lhs
+  , rhs := lowerXedOpRhs o.rhs
+  , rw := InstOpParser.parseOpRw? o.rw
+  , vis := (InstOpParser.parseOpVis? o.vis).getD .expl
+  , oc2 := if o.width.isEmpty then none else some o.width
+  , xtype := none
+  , txtCvt := none
+  , multiReg := none }
+
+/-- Lower a single `XedCore.XedForm` (`AsmV2.XedForm`) into a `LoweredForm`. -/
+@[expose] public def lowerXedForm (formId : Nat) (f : LeanQbe.T.XedCore.XedForm) :
+    LoweredForm :=
+  let pat := f.pattern.map lowerXedPatTok
+  { formId := formId
+  , sectionNt :=
+      match f.space with
+      | .vex => "AVX_INSTRUCTIONS"
+      | .evex => "EVEX_INSTRUCTIONS"
+      | .xop => "XOP_INSTRUCTIONS"
+      | .legacy => "INSTRUCTIONS"
+  , iclass := f.iclass
+  , iform := if f.iform.isEmpty then f.iclass else f.iform
+  , category := "SUBSET"
+  , extension := "BASE"
+  , isaSet := "X64"
+  , cpl := 3
+  , attributes := []
+  , exceptions := none
+  , flags := []
+  , uname := if f.uname.isEmpty then none else some f.uname
+  , version := 0
+  , realOpcode := true
+  , pattern := pat
+  , operands := f.operands.map lowerXedOpSpec
+  , space := f.space
+  , mapNo := f.mapNo
+  , opcode? := (leadingConstBytes pat).head? }
+
+/-- Package a list of `XedCore.XedForm`s into a standalone `LoweredXedDb` shard. -/
+@[expose] public def lowerXedFormsDb (forms : List LeanQbe.T.XedCore.XedForm) : LoweredXedDb :=
+  let rec numberForms (nextId : Nat) : List LeanQbe.T.XedCore.XedForm → List LoweredForm
+    | [] => []
+    | f :: rest => lowerXedForm nextId f :: numberForms (nextId + 1) rest
+  let decArr := (numberForms 1 forms).toArray
+  let cnt : LowerCounts :=
+    { rawDecBlocks := decArr.size
+    , rawDecForms := decArr.size
+    , rawEncBlocks := 0
+    , rawEncForms := 0
+    , rawEnc2Blocks := 0
+    , rawEnc2Forms := 0
+    , udeleteDroppedDec := 0
+    , versionDroppedDec := 0
+    , rangeExpandedDec := 0
+    , readXedDbCount := decArr.size
+    , generatorDecCount := decArr.size
+    , generatorTableNodes := decArr.size + 1
+    , encDeleteDropped := 0
+    , encRangeExpanded := 0
+    , encFormsCount := 0
+    , encStrictFormsCount := 0 }
+  { fields := #[]
+  , registers := #[]
+  , widths := #[]
+  , extraWidths := #[]
+  , elemTypes := #[]
+  , maps := #[]
+  , state := #[]
+  , convTables := #[]
+  , ptrNames := #[]
+  , chips := #[]
+  , cpuid := #[]
+  , decSpine := { retType := none, name := "ISA", isEnc := false, rules := [] }
+  , decNts := #[]
+  , encDecNts := #[]
+  , encNts := #[]
+  , encSeqs := #[]
+  , decForms := decArr
+  , encForms := #[]
+  , enc2Forms := #[]
+  , counts := cnt
+  , compat := {} }
+
+/-- Parse and lower verbatim `(iclass, blockText)` entries (the exact schema of
+`XedSubsetText.xedSubsetBlocks`) via `XedCore.parseXedBlock` into a `LoweredXedDb`. -/
+@[expose] public def lowerXedBlockStrings (blocks : List (String × String)) :
+    Except String LoweredXedDb := do
+  let rec go : List (String × String) → Except String (List LeanQbe.T.XedCore.XedForm)
+    | [] => .ok []
+    | (_, raw) :: rest => do
+      let fs ← LeanQbe.T.XedCore.parseXedBlock raw
+      let tl ← go rest
+      .ok (fs ++ tl)
+  let forms ← go blocks
+  .ok (lowerXedFormsDb forms)
 
 end LeanQbe.T.Examples.Xed.Db.Lower

@@ -232,6 +232,13 @@ def ppAssignCallTable (tbl : CallTable) (as bs : List Ty) (outs : Tup SV bs)
   PrintCKit.ppAssignCallTableWith (m := Id) true (fun _ => pure ()) (fun _ => pure ())
     (fun p => pure p) ppTy ppRetTy tbl as bs outs idxExpr args symMap
 
+/-- Render a C++20 `callInd` indirect dispatch over a 64-bit function pointer (passing hidden
+`::tqbe::Mem&`). -/
+def ppAssignCallInd (as bs : List Ty) (outs : Tup SV bs) (fnExpr : String)
+    (args : List String) : String :=
+  PrintCKit.ppAssignCallIndWith (m := Id) true (fun _ => pure ()) (fun _ => pure ())
+    (fun p => pure p) ppTy ppRetTy as bs outs fnExpr args
+
 /-- Render a return statement from a tuple of result arguments. -/
 def ppRetStmt {rs : List Ty} (vs : Tup (Arg SV) rs) : String :=
   PrintCKit.ppRetStmtWith (m := Id) true (fun _ => pure ()) (fun _ => pure ())
@@ -253,12 +260,19 @@ def cppEmitCfg : PrintCKit.EmitCfg where
   noteUsed := false
   declVar := declCppVar
   ppOpCode := fun code outs args => pure (ppOpCode code outs args)
-  roAddrExpr? := none
+  roAddrExpr? := some fun symMap sym =>
+    s!"::tqbe::bits<64>(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&({symMap sym}))))"
+  emitFnAddr := fun symMap out sym =>
+    pure ("  TQBE_CPP_DIAG_PUSH\n  TQBE_CPP_IGNORE_FNCAST\n" ++
+      s!"  {out} = ::tqbe::bits<64>(::tqbe::fnptr_to_u64(" ++
+      s!"reinterpret_cast<void (*)(void)>(&{symMap sym})));\n  TQBE_CPP_DIAG_POP\n")
   emitLoad := fun t out addr => pure s!"  {out} = ::tqbe::load<{ppTy t}>(mem, {addr});\n"
   emitStore := fun t val addr => pure s!"  ::tqbe::store<{ppTy t}>(mem, {addr}, {val});\n"
   ppAssignCall := fun _ outs callee args => pure (ppAssignCall outs callee args)
   ppAssignCallTable := fun tbl as bs outs idx args symMap =>
     pure (ppAssignCallTable tbl as bs outs idx args symMap)
+  ppAssignCallInd := fun as bs outs fnExpr args =>
+    pure (ppAssignCallInd as bs outs fnExpr args)
   stackallocUb := "  TQBE_UB(\"invalid stackalloc\");\n"
   stackallocHeader := fun size align buf pVar =>
     let sz := max 1 size
@@ -295,21 +309,46 @@ def ppFnDecl (symMap : SymMap := baseMangle) (fn : Fn) : String :=
 def ppExternDecl (symMap : SymMap := baseMangle) (ex : Extern) : String :=
   PrintCKit.ppDeclWith ppRetTy (fun as => (ppFnSigParams as).1) symMap ex.name ex.as ex.rs
 
-/-- Render a C++ function definition directly from a PHOAS `Fn`. -/
-def ppFn (symMap : SymMap := baseMangle) (fn : Fn) : String :=
+/-- Render a C++20 function definition directly from a PHOAS `Fn`, optionally registering
+module `.rodata` ranges in `mem` at function entry. -/
+def ppFnWithRo (initRodata : Bool) (symMap : SymMap := baseMangle) (fn : Fn) : String :=
+  let roInit := if initRodata then "  tqbe_register_rodata_(mem);\n" else ""
   let ppSig (as : List Ty) : String × String :=
     let (paramStr, voids) := ppFnSigParams as
-    (paramStr, "  (void)mem;\n" ++ String.join voids)
+    (paramStr, "  (void)mem;\n" ++ roInit ++ String.join voids)
   (PrintCKit.ppFnWithCfg cppEmitCfg ppRetTy ppSig "TQBE_UB" symMap fn).1
 
+/-- Render a C++20 function definition directly from a PHOAS `Fn`. -/
+def ppFn (symMap : SymMap := baseMangle) (fn : Fn) : String :=
+  ppFnWithRo false symMap fn
+
+/-- Render a `RodataDef` as a C++20 `const uint8_t` array or relocatable `const struct`. -/
+def ppRodataDef (symMap : SymMap) (d : RodataDef) : String :=
+  PrintCKit.ppRodataDefWith true symMap d
+
 /-- Render a standalone C++20 translation unit for a `LeanQbe.T.Module`
-(checking symbol uniqueness across both `M.fns` and `M.externs`). -/
+(checking symbol uniqueness across `M.externs`, `M.fns`, and `M.rodata`). -/
 def ppTModule (M : Module) : Except String String := do
-  let symMap ← buildSymMapNames M.names
+  let entries := M.externs.map (fun e => (e.name, "")) ++
+    M.fns.map (fun f => (f.name, "")) ++
+    M.rodata.map (fun d => (d.name, "ro_"))
+  let symMap ← PrintCKit.buildSymMapPrefixedWith baseMangle entries ""
   let extDecls := String.join (M.externs.map (ppExternDecl symMap))
   let fnDecls := String.join (M.fns.map (ppFnDecl symMap))
-  let defs := M.fns.map (ppFn symMap)
-  pure (PrintCKit.assembleTU "#include \"tqbe_rt.hpp\"\n\n" "" "" extDecls fnDecls defs)
+  let orderedRo := PrintCKit.orderRodataForEmit M.rodata
+  let roDecls :=
+    if orderedRo.isEmpty then ""
+    else
+      let defsStr := String.intercalate "\n" (orderedRo.map (ppRodataDef symMap)) ++ "\n"
+      let regLines := orderedRo.map fun d =>
+        let nm := symMap d.name
+        s!"  mem.map_rodata(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&{nm})), " ++
+        s!"&{nm}, sizeof({nm}));"
+      let regFn := "static inline void tqbe_register_rodata_(::tqbe::Mem& mem) {\n" ++
+        String.intercalate "\n" regLines ++ "\n}\n"
+      defsStr ++ "\n" ++ regFn
+  let defs := M.fns.map (ppFnWithRo (!orderedRo.isEmpty) symMap)
+  pure (PrintCKit.assembleTU "#include \"tqbe_rt.hpp\"\n\n" "" roDecls extDecls fnDecls defs)
 
 /-- Render a standalone C++20 translation unit for a list of `Fn`s. -/
 def ppModule (fns : List Fn) : Except String String :=

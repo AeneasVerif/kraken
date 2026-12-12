@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsModule
+import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsUnit
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -20,6 +21,10 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Flint.Proofs
 
+#assert_std3 flintQqbarRootsMod_ok
+#assert_std3 flintQqbarRootsUnit
+#assert_std3 flintQqbarRootsMod_checkAcyclicTrie
+#assert_std3 flintQqbarRootsMod_allFns_wf
 #assert_std3 flintQqbarRootsSegCert
 #assert_std3 flintQqbarRoots_allFns_wf
 #assert_std3 flintQqbarRootsFullSpecs_sigs

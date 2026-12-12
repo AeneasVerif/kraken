@@ -267,12 +267,16 @@ private meta partial def exprToString : Expr → String
       s!"{tbl}[{exprToString idx}]({String.intercalate ", " (rest.map exprToString)})"
     | _, _ =>
       s!"{fn}({String.intercalate ", " (args.map exprToString)})"
+  | .callInd callee args =>
+    s!"({exprToString callee})({String.intercalate ", " (args.map exprToString)})"
 where
   c0TypeToString : C0Type → String
     | .u8 => "u8" | .u16 => "u16" | .u32 => "u32" | .u64 => "u64"
     | .i8 => "i8" | .i16 => "i16" | .i32 => "i32" | .i64 => "i64"
     | .bool => "bool" | .void => "void" | .f64 => "f64" | .v4f64 => "v4f64" | .v8f64 => "v8f64"
     | .ptr t => s!"{c0TypeToString t}*"
+    | .fnPtr r ps =>
+      s!"{c0TypeToString r}(*)({String.intercalate ", " (ps.map c0TypeToString)})"
     | .structRef s => s!"struct {s}"
     | .unionRef s => s!"union {s}"
     | .typedefRef s => s
@@ -293,6 +297,7 @@ private meta partial def exprVarNames : Expr → List String
   | .ternary c t e => exprVarNames c ++ exprVarNames t ++ exprVarNames e
   | .index a i => exprVarNames a ++ exprVarNames i
   | .call _ args => args.flatMap exprVarNames
+  | .callInd c args => exprVarNames c ++ args.flatMap exprVarNames
   | _ => []
 
 private meta def isTickName (s : String) : Bool :=
@@ -349,6 +354,10 @@ private meta partial def stmtUpdatesTicks : Stmt → Option String
     let disp := (parseCallTableCallee? fn).getD fn
     if isTickName disp || (args.flatMap exprVarNames).any isTickName then
       some s!"call '{disp}' updating ticks"
+    else none
+  | .callIndStmt _ callee args =>
+    if (exprVarNames callee ++ args.flatMap exprVarNames).any isTickName then
+      some "indirect call updating ticks"
     else none
   | .block stmts =>
     stmts.findSome? stmtUpdatesTicks
@@ -447,6 +456,8 @@ private meta partial def collectExprCallees
       | some tbl => (tblTargets.get? tbl |>.getD []).foldl Array.push acc
       | none => acc.push fn
     args.foldl (collectExprCallees tblTargets) acc1
+  | .callInd callee args =>
+    args.foldl (collectExprCallees tblTargets) (collectExprCallees tblTargets acc callee)
   | .unary _ e | .cast _ e | .sizeofExpr e | .field e _ | .arrow e _ =>
     collectExprCallees tblTargets acc e
   | .binary _ l r => collectExprCallees tblTargets (collectExprCallees tblTargets acc l) r
@@ -463,6 +474,8 @@ private meta partial def collectStmtCallees
       | some tbl => (tblTargets.get? tbl |>.getD []).foldl Array.push acc
       | none => acc.push fn
     args.foldl (collectExprCallees tblTargets) acc1
+  | .callIndStmt _ callee args =>
+    args.foldl (collectExprCallees tblTargets) (collectExprCallees tblTargets acc callee)
   | .assign _ _ rhs => collectExprCallees tblTargets acc rhs
   | .ifStmt c thn els? =>
     let a1 := collectStmtCallees tblTargets (collectExprCallees tblTargets acc c) thn
@@ -846,6 +859,18 @@ meta partial def lExprToLeanExpr (ctx : ElabCtx) : LExpr → Except String Lean.
     let lamE ← withLoadVar ctx binder fun ctx' => lExprToLeanExpr ctx' k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Expr.roAddr)
       #[ctx.V, ctx.L, ctx.rsExpr, mkStrLit sym, lamE]
+  | .fnAddr sym binder k => do
+    let lamE ← withLoadVar ctx binder fun ctx' => lExprToLeanExpr ctx' k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Expr.fnAddr)
+      #[ctx.V, ctx.L, ctx.rsExpr, mkStrLit sym, lamE]
+  | .callInd as bs fp args binders k => do
+    let fpE ← argToExpr ctx fp
+    let asE := listLit tyConst (as.map tyToExpr)
+    let bsE := listLit tyConst (bs.map tyToExpr)
+    let argsE ← argListToTupExpr ctx args
+    let lamE ← withTupleLVars ctx binders fun ctx' => lExprToLeanExpr ctx' k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.Expr.callInd)
+      #[ctx.V, ctx.L, ctx.rsExpr, fpE, asE, bsE, argsE, lamE]
   | .load t addr binder k => do
     let tE := tyToExpr t
     let addrE ← argToExpr ctx addr
@@ -961,10 +986,12 @@ meta def lFnToLeanExprM (lfn : LFn) : MetaM (Lean.Expr × Lean.Expr × Lean.Expr
 /-! ## Acyclicity Check for Lowered Modules -/
 
 private meta partial def collectLExprCalls (acc : Array Sym) : LExpr → Array Sym
-  | .let_ _ _ k | .roAddr _ _ k | .load _ _ _ k | .store _ _ _ k => collectLExprCalls acc k
+  | .let_ _ _ k | .roAddr _ _ k | .fnAddr _ _ k | .load _ _ _ k | .store _ _ _ k =>
+    collectLExprCalls acc k
   | .call f _ _ _ _ k => collectLExprCalls (acc.push f) k
   | .callTable tbl _ _ _ _ _ k =>
     collectLExprCalls (tbl.targets.foldl Array.push acc) k
+  | .callInd _ _ _ _ _ k => collectLExprCalls acc k
   | .stackalloc _ _ _ _ _ body k =>
     collectLExprCalls (collectLExprCalls acc body) k
   | .jnz _ t e => collectLExprCalls (collectLExprCalls acc t) e
@@ -979,6 +1006,12 @@ private meta partial def checkLExprCallsCyclic
     (fnName : String) (sigs : Std.HashMap String (List Ty × List Ty))
     (exitSet : Std.HashSet String) : LExpr → Except String Unit
   | .let_ _ _ k | .roAddr _ _ k | .load _ _ _ k | .store _ _ _ k =>
+    checkLExprCallsCyclic fnName sigs exitSet k
+  | .fnAddr sym _ k => do
+    if !sigs.contains sym then
+      throw s!"fnAddr in '{fnName}' references undeclared function '{sym}'"
+    checkLExprCallsCyclic fnName sigs exitSet k
+  | .callInd _ _ _ _ _ k =>
     checkLExprCallsCyclic fnName sigs exitSet k
   | .call f as bs _ _ k => do
     match sigs.get? f with
@@ -1131,6 +1164,11 @@ meta def elabC0LModPrelude (tu : TranslationUnit) (exits : List Sym := [])
   let hasWp := env.contains `LeanQbe.T.wp_join_group
   for tbl in tblList do
     elabConstTableDecls ns tbl forceExpose hasWp (asRodata := rodataTables)
+  for rd in lmod.rodata do
+    let rdName := ns ++ Name.mkSimple (rd.name ++ "_rodata")
+    if !(← getEnv).contains rdName then
+      liftCoreM <| addExposedDecl rdName (Lean.mkConst ``LeanQbe.T.RodataDef)
+        (rodataDefToExpr rd) forceExpose
   for ct in lmod.callTables do
     let ctName := ns ++ Name.mkSimple ct.name
     let ctVal := mkApp2 (Lean.mkConst ``LeanQbe.T.CallTable.mk)

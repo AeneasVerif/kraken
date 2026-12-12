@@ -57,7 +57,7 @@ meta structure LayoutField where
 meta def scalarBits (env : LayoutEnv) (ty : C0Type) : Option Nat :=
   match resolveType env ty with
   | .ok (.int _ b) => if b == 8 || b == 16 || b == 32 || b == 64 then some b else none
-  | .ok (.ptr _) => some 64
+  | .ok (.ptr _) | .ok (.fnPtr _ _) => some 64
   | _ => none
 
 /-- Scalar fields of an aggregate layout, recursively flattening embedded non-union structs

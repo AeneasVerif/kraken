@@ -81,7 +81,7 @@ theorem biSegCert : SegCert [] biMod.fns biSpecs := by
   have hCmpPool := has_bi_cmp_pool_mag hOwn
   have hNeg := has_bi_neg hOwn
   have hCore := has_bi_add_core hOwn
-  simp only [TableImpl, biMod, biLimbPrims, biCore_fns, biSpecs,
+  dsimp only [TableImpl, biMod, biLimbPrims, biCore_fns, biSpecs,
     limbPrimSpecs, biCoreSpecs, List.cons_append, List.nil_append]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, bn_trim_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, bn_copy_wp Γ⟩,
@@ -117,7 +117,7 @@ theorem biEnv_sat : biEnv.Sat biSpecs :=
 
 /-- Every function in `biMod` is structurally well-formed. -/
 theorem biMod_allFns_wf : AllFns Fn.Wf biMod.fns := by
-  simp only [AllFns, biMod, biLimbPrims, biCore_fns,
+  dsimp only [AllFns, biMod, biLimbPrims, biCore_fns,
     List.cons_append, List.nil_append]
   exact ⟨bn_trim_wf, bn_copy_wf, bn_zero_wf, bn_cmp_fixed_wf, bn_cmp_wf,
     bn_add_wf, bn_add_one_wf, bn_sub_wf, bn_mul_wf, bn_divmod_wf,
