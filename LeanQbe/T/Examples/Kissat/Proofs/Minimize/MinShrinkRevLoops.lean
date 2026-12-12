@@ -18,6 +18,7 @@ and the double-reversal segment of `kissat_shrink_and_minimize_impl`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
@@ -29,9 +30,30 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
 
+private theorem rev_bv64_add1 {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
+    (a + 1#64).toNat = a.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
+
+private theorem rev_bv64_sub1 {a : BitVec 64} (h : 0 < a.toNat) :
+    (a - 1#64).toNat = a.toNat - 1 := by
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ a.toNat; exact h))]; rfl
+
+private theorem rev_bv64_mul4_div4 {a : BitVec 64} (h : 4 * a.toNat < 2 ^ 64) :
+    (a * 4#64).toNat / 4 = a.toNat := by
+  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mul_comm,
+    Nat.mod_eq_of_lt h, Nat.mul_div_right _ (by decide : 0 < 4)]
+
+private theorem rev_bv32_zext64 (a : BitVec 32) : (a.setWidth 64).toNat = a.toNat := by
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide))]
+
+private theorem rev_bv64_lshr1 (a : BitVec 64) : (a >>> 1#64).toNat = a.toNat / 2 := by
+  change (a >>> (1 : Nat)).toNat = a.toNat / 2
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+
 /-! ## 1. Post-Loop AST Builders -/
 
-public abbrev minShrinkCompactExpr {V : Ty → Type} {C : List Ty → Type} {rs : List Ty}
+public noncomputable abbrev minShrinkCompactExpr {V : Ty → Type} {C : List Ty → Type}
+    {rs : List Ty}
     (pTmp tlen : V i64) (k : V i64 → Expr V C rs) : Expr V C rs :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
   .group (sig := [[i64, i64]]) (fun Js => .cons (fun p16 =>
@@ -57,7 +79,8 @@ public abbrev minShrinkCompactExpr {V : Ty → Type} {C : List Ty → Type} {rs 
          (.jump Jn.fst (.var p16.fst, ())))
       (k p16.fst)) .nil) (fun Js => .jump Js.fst (.imm 1, .imm 1, ()))
 
-public abbrev minShrinkClearFullExpr {V : Ty → Type} {C : List Ty → Type} {rs : List Ty}
+public noncomputable abbrev minShrinkClearFullExpr {V : Ty → Type} {C : List Ty → Type}
+    {rs : List Ty}
     (pMark cv : V i64) (Jout : C []) : Expr V C rs :=
   .group (sig := [[i64]]) (fun Js1 => .cons (fun p =>
     .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var p.fst, .var cv, ())) fun cmp =>
@@ -69,7 +92,8 @@ public abbrev minShrinkClearFullExpr {V : Ty → Type} {C : List Ty → Type} {r
           .jump Js1.fst (.var v1.fst, ())))
       (.jump Jout ())) .nil) (fun Js => .jump Js.fst (.imm 0, ()))
 
-public abbrev minShrinkClearListExpr {V : Ty → Type} {C : List Ty → Type} {rs : List Ty}
+public noncomputable abbrev minShrinkClearListExpr {V : Ty → Type} {C : List Ty → Type}
+    {rs : List Ty}
     (h pMark pMclr cv : V i64) (Jout : C []) : Expr V C rs :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
   .group (sig := [[i64]]) (fun Js1 => .cons (fun p22 =>
@@ -93,7 +117,8 @@ public abbrev minShrinkClearListExpr {V : Ty → Type} {C : List Ty → Type} {r
          (.jump Jn.fst ()))
       (.jump Jout ())) .nil) (fun Js => .jump Js.fst (.imm 0, ()))
 
-public abbrev minShrinkClearExpr {V : Ty → Type} {C : List Ty → Type} {rs : List Ty}
+public noncomputable abbrev minShrinkClearExpr {V : Ty → Type} {C : List Ty → Type}
+    {rs : List Ty}
     (h pMark cv : V i64) (k : Expr V C rs) : Expr V C rs :=
   .group (sig := [[]]) (fun _Js => .cons (fun _ => k) .nil) fun Js =>
   .let_ (Op.mk (.add i64) (.var h, .imm 280, ())) fun pmcf =>
@@ -105,7 +130,8 @@ public abbrev minShrinkClearExpr {V : Ty → Type} {C : List Ty → Type} {rs : 
      .load i64 (.var pmclr.fst) fun pMclr =>
      minShrinkClearListExpr h pMark pMclr cv Js.fst)
 
-public abbrev minShrinkRevRangeExpr {V : Ty → Type} {C : List Ty → Type} {rs : List Ty}
+public noncomputable abbrev minShrinkRevRangeExpr {V : Ty → Type} {C : List Ty → Type}
+    {rs : List Ty}
     (pTmp : V i64) (lo0 hi0 : Arg V i64) (kDone : Expr V C rs) : Expr V C rs :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
   .group (sig := [[i64, i64]]) (fun Js1 => .cons (fun p =>
@@ -128,7 +154,8 @@ public abbrev minShrinkRevRangeExpr {V : Ty → Type} {C : List Ty → Type} {rs
              .jump Js1.fst (.var lo1.fst, .var hi1.fst, ()))))
       kDone) .nil) (fun Js1 => .jump Js1.fst (lo0, hi0, ()))
 
-public abbrev minShrinkDoubleRevExpr {V : Ty → Type} {C : List Ty → Type} {rs : List Ty}
+public noncomputable abbrev minShrinkDoubleRevExpr {V : Ty → Type} {C : List Ty → Type}
+    {rs : List Ty}
     (pTmp pLvl keep : V i64) (k : Expr V C rs) : Expr V C rs :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
   .group (sig := [[]]) (fun _Js => .cons (fun _ => k) .nil) fun Jout =>
@@ -214,7 +241,8 @@ public theorem minShrink_compact_wp {Γ : Env} {F_cur : List (List Nat)} {h : Fu
             omega
           have hkle := hcinv_i.keep_le
           have hkge := hcinv_i.keep_ge1
-          have hk4 : (k_bv * 4#64).toNat / 4 = k_bv.toNat := by bv_omega
+          have hk4 : (k_bv * 4#64).toNat / 4 = k_bv.toNat :=
+            rev_bv64_mul4_div4 (by omega)
           have hk_bd : (k_bv * 4#64).toNat / 4 < tmp_c.length := by
             rw [hk4, hcinv_i.tmp_len]; omega
           have hk_arr : k_bv.toNat < tmp_c.length := by rw [hcinv_i.tmp_len]; omega
@@ -226,7 +254,8 @@ public theorem minShrink_compact_wp {Γ : Env} {F_cur : List (List Nat)} {h : Fu
                 (array (t := i32) h.tmp_lits tmp_c' ⋆ P) m_j) ?_ ?_
           · rintro _ ⟨pk, ⟨⟩⟩ m_j ⟨tmp_c', hcinv', hm_j⟩
             rw [Blocks.get_here]
-            have hk1 : (k_bv + 1#64).toNat = k_bv.toNat + 1 := by bv_omega
+            have hk1 : (k_bv + 1#64).toNat = k_bv.toNat + 1 :=
+              rev_bv64_add1 (by omega)
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -246,10 +275,12 @@ public theorem minShrink_compact_wp {Γ : Env} {F_cur : List (List Nat)} {h : Fu
                       rw [← Option.some_inj, ← List.getElem?_eq_getElem hk_bd,
                         ← List.getElem?_eq_getElem hk_arr, hk4]
                     rwa [← hget]
-                  have hkeep4 : (keep_bv * 4#64).toNat / 4 = keep_bv.toNat := by bv_omega
+                  have hkeep4 : (keep_bv * 4#64).toNat / 4 = keep_bv.toNat :=
+                    rev_bv64_mul4_div4 (by omega)
                   have hkeep_bd : (keep_bv * 4#64).toNat / 4 < tmp_c.length := by
                     rw [hkeep4, hcinv_i.tmp_len]; omega
-                  have hkp1 : (keep_bv + 1#64).toNat = keep_bv.toNat + 1 := by bv_omega
+                  have hkp1 : (keep_bv + 1#64).toNat = keep_bv.toNat + 1 :=
+                    rev_bv64_add1 (by omega)
                   have hstep := minCompact_step_keep htmp0_len hcv hot_le hshrink hcinv_i hk_lt hne
                   sym =>
                     fsteps_nogrp
@@ -343,7 +374,8 @@ public theorem minShrink_clear_wp {Γ : Env} {F_cur : List (List Nat)} {h : Full
                     have : v_bv.toNat < cv_bv.toNat := by assumption
                     omega
                   have hv_bd : v_bv.toNat < mrk_v.length := by rw [hv_len]; omega
-                  have hv1 : (v_bv + 1#64).toNat = v_bv.toNat + 1 := by bv_omega
+                  have hv1 : (v_bv + 1#64).toNat = v_bv.toNat + 1 :=
+                    rev_bv64_add1 (by omega)
                   have hset_len : (mrk_v.set v_bv.toNat 0#8).length = mrk0.length := by
                     simp [hv_len]
                   sym =>
@@ -390,7 +422,8 @@ public theorem minShrink_clear_wp {Γ : Env} {F_cur : List (List Nat)} {h : Full
               · ftactic =>
                   have hz_lt : z_bv.toNat < bf.mcl.toNat := by assumption
                   have hmcl_le : bf.mcl.toNat ≤ h.max_vars.toNat := hshrink.len.mcl_le
-                  have hz4 : (z_bv * 4#64).toNat / 4 = z_bv.toNat := by bv_omega
+                  have hz4 : (z_bv * 4#64).toNat / 4 = z_bv.toNat :=
+                    rev_bv64_mul4_div4 (by omega)
                   have hz_bd : (z_bv * 4#64).toNat / 4 < bf.mclr.length := by
                     rw [hz4, hshrink.len.mclr_len]
                     exact lt_of_lt_of_le hz_lt (le_trans hmcl_le hmclr0_len)
@@ -398,7 +431,8 @@ public theorem minShrink_clear_wp {Γ : Env} {F_cur : List (List Nat)} {h : Full
                     rw [hshrink.len.mclr_len]
                     exact lt_of_lt_of_le hz_lt (le_trans hmcl_le hmclr0_len)
                   have hget_z : bf.mclr[(z_bv * 4#64).toNat / 4]'hz_bd =
-                      bf.mclr[z_bv.toNat]?.getD 0#32 := by grind
+                      bf.mclr[z_bv.toNat]?.getD 0#32 := by
+                    rw [List.getElem?_eq_getElem hz_arr, Option.getD_some]; congr 1
                   sym =>
                     fsteps_nogrp
                     ftactic =>
@@ -410,7 +444,8 @@ public theorem minShrink_clear_wp {Γ : Env} {F_cur : List (List Nat)} {h : Full
                               R) m_n) ?_ ?_
                       · rintro _ ⟨⟩ m_n ⟨mrk_z', hcl', hm_n⟩
                         rw [Blocks.get_here]
-                        have hz1 : (z_bv + 1#64).toNat = z_bv.toNat + 1 := by bv_omega
+                        have hz1 : (z_bv + 1#64).toNat = z_bv.toNat + 1 :=
+                          rev_bv64_add1 (by omega)
                         sym =>
                           fsteps_nogrp
                           ftactic =>
@@ -423,9 +458,22 @@ public theorem minShrink_clear_wp {Γ : Env} {F_cur : List (List Nat)} {h : Full
                           · ftactic =>
                               have hzv_nat :
                                   ((bf.mclr[(z_bv * 4#64).toNat / 4]'hz_bd).setWidth 64).toNat =
-                                    (bf.mclr[z_bv.toNat]?.getD 0#32).toNat := by grind
+                                    (bf.mclr[z_bv.toNat]?.getD 0#32).toNat := by
+                                rw [rev_bv32_zext64, hget_z]
                               have hzv_lt : (bf.mclr[z_bv.toNat]?.getD 0#32).toNat <
-                                  h.cur_vars.toNat := by grind
+                                  h.cur_vars.toNat := by
+                                have hraw :
+                                    (bf.mclr[z_bv.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]).toNat %
+                                      2 ^ 64 < cv_bv.toNat := by
+                                  assumption
+                                have hget_z' :
+                                    bf.mclr[z_bv.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
+                                      change (z_bv * 4#64).toNat / 4 < _; exact hz_bd) =
+                                      bf.mclr[z_bv.toNat]?.getD 0#32 := hget_z
+                                rw [hget_z', hcv_bv,
+                                  Nat.mod_eq_of_lt (Nat.lt_trans
+                                    (bf.mclr[z_bv.toNat]?.getD 0#32).isLt (by decide))] at hraw
+                                exact hraw
                               have hzv_bd :
                                   ((bf.mclr[(z_bv * 4#64).toNat / 4]'hz_bd).setWidth 64).toNat <
                                     mrk_z.length := by
@@ -441,7 +489,18 @@ public theorem minShrink_clear_wp {Γ : Env} {F_cur : List (List Nat)} {h : Full
                           · ftactic =>
                               have hzv_ge :
                                   h.cur_vars.toNat ≤ (bf.mclr[z_bv.toNat]?.getD 0#32).toNat := by
-                                grind
+                                have hraw :
+                                    ¬ ((bf.mclr[z_bv.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]).toNat %
+                                      2 ^ 64 < cv_bv.toNat) := by
+                                  assumption
+                                have hget_z' :
+                                    bf.mclr[z_bv.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
+                                      change (z_bv * 4#64).toNat / 4 < _; exact hz_bd) =
+                                      bf.mclr[z_bv.toNat]?.getD 0#32 := hget_z
+                                rw [hget_z', hcv_bv,
+                                  Nat.mod_eq_of_lt (Nat.lt_trans
+                                    (bf.mclr[z_bv.toNat]?.getD 0#32).isLt (by decide))] at hraw
+                                exact Nat.le_of_not_lt hraw
                               exact hJnw () () m_z
                                 ⟨mrk_z, minShrink_clear_list_step_ge hcl_z hz_lt hzv_ge, hm_z⟩
               · ftactic =>
@@ -486,8 +545,10 @@ private theorem minShrink_rev_range_wp {Γ : Env} {F_cur : List (List Nat)} {h :
       · ftactic =>
           have hlohi : lo.toNat < hi.toNat := by assumption
           have hkeep_le := hout_r.keep_le
-          have hlo4 : (lo * 4#64).toNat / 4 = lo.toNat := by bv_omega
-          have hhi4 : (hi * 4#64).toNat / 4 = hi.toNat := by bv_omega
+          have hlo4 : (lo * 4#64).toNat / 4 = lo.toNat :=
+            rev_bv64_mul4_div4 (by omega)
+          have hhi4 : (hi * 4#64).toNat / 4 = hi.toNat :=
+            rev_bv64_mul4_div4 (by omega)
           have hlo_bd : (lo * 4#64).toNat / 4 < tmp_r.length := by
             rw [hlo4, hout_r.tmp_len]; omega
           have hhi_bd : (hi * 4#64).toNat / 4 < tmp_r.length := by
@@ -496,11 +557,13 @@ private theorem minShrink_rev_range_wp {Γ : Env} {F_cur : List (List Nat)} {h :
           have hhi_arr : hi.toNat < tmp_r.length := by rw [hout_r.tmp_len]; omega
           have hswap := minTmpOutInv_swap htmp0_len hot_le hcv hout_r hlo_ge hlohi hhi_lt
           have hget_lo : tmp_r[(lo * 4#64).toNat / 4]'hlo_bd = tmp_r[lo.toNat]?.getD 0#32 := by
-            grind
+            rw [List.getElem?_eq_getElem hlo_arr, Option.getD_some]; congr 1
           have hget_hi : tmp_r[(hi * 4#64).toNat / 4]'hhi_bd = tmp_r[hi.toNat]?.getD 0#32 := by
-            grind
-          have hlo1 : (lo + 1#64).toNat = lo.toNat + 1 := by bv_omega
-          have hhi1 : (hi - 1#64).toNat = hi.toNat - 1 := by bv_omega
+            rw [List.getElem?_eq_getElem hhi_arr, Option.getD_some]; congr 1
+          have hlo1 : (lo + 1#64).toNat = lo.toNat + 1 :=
+            rev_bv64_add1 (by omega)
+          have hhi1 : (hi - 1#64).toNat = hi.toNat - 1 :=
+            rev_bv64_sub1 (by omega)
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -544,8 +607,10 @@ private theorem minShrink_rev_range_var_wp {Γ : Env} {F_cur : List (List Nat)} 
       · ftactic =>
           have hlohi : lo.toNat < hi.toNat := by assumption
           have hkeep_le := hout_r.keep_le
-          have hlo4 : (lo * 4#64).toNat / 4 = lo.toNat := by bv_omega
-          have hhi4 : (hi * 4#64).toNat / 4 = hi.toNat := by bv_omega
+          have hlo4 : (lo * 4#64).toNat / 4 = lo.toNat :=
+            rev_bv64_mul4_div4 (by omega)
+          have hhi4 : (hi * 4#64).toNat / 4 = hi.toNat :=
+            rev_bv64_mul4_div4 (by omega)
           have hlo_bd : (lo * 4#64).toNat / 4 < tmp_r.length := by
             rw [hlo4, hout_r.tmp_len]; omega
           have hhi_bd : (hi * 4#64).toNat / 4 < tmp_r.length := by
@@ -554,11 +619,13 @@ private theorem minShrink_rev_range_var_wp {Γ : Env} {F_cur : List (List Nat)} 
           have hhi_arr : hi.toNat < tmp_r.length := by rw [hout_r.tmp_len]; omega
           have hswap := minTmpOutInv_swap htmp0_len hot_le hcv hout_r hlo_ge hlohi hhi_lt
           have hget_lo : tmp_r[(lo * 4#64).toNat / 4]'hlo_bd = tmp_r[lo.toNat]?.getD 0#32 := by
-            grind
+            rw [List.getElem?_eq_getElem hlo_arr, Option.getD_some]; congr 1
           have hget_hi : tmp_r[(hi * 4#64).toNat / 4]'hhi_bd = tmp_r[hi.toNat]?.getD 0#32 := by
-            grind
-          have hlo1 : (lo + 1#64).toNat = lo.toNat + 1 := by bv_omega
-          have hhi1 : (hi - 1#64).toNat = hi.toNat - 1 := by bv_omega
+            rw [List.getElem?_eq_getElem hhi_arr, Option.getD_some]; congr 1
+          have hlo1 : (lo + 1#64).toNat = lo.toNat + 1 :=
+            rev_bv64_add1 (by omega)
+          have hhi1 : (hi - 1#64).toNat = hi.toNat - 1 :=
+            rev_bv64_sub1 (by omega)
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -600,8 +667,9 @@ public theorem minShrink_double_rev_wp {Γ : Env} {F_cur : List (List Nat)} {h :
       fsteps_nogrp
       · ftactic =>
           have hgt2 : 2 < keep_bv.toNat := by assumption
-          have hhi0 : (keep_bv - 1#64).toNat = keep_bv.toNat - 1 := by bv_omega
           have hkeep_le := hout.keep_le
+          have hhi0 : (keep_bv - 1#64).toNat = keep_bv.toNat - 1 :=
+            rev_bv64_sub1 (by omega)
           refine minShrink_rev_range_wp (P := array (t := i32) h.level lvl ⋆ P)
             htmp0_len hot_le hcv hmv31 (lo0 := 1#64) (hi0 := keep_bv - 1#64)
             (by decide) (by rw [hhi0]; omega) hout (by framecalc) fun tmp1 m1 hout1 hm1 => ?_
@@ -617,7 +685,8 @@ public theorem minShrink_double_rev_wp {Γ : Env} {F_cur : List (List Nat)} {h :
               fsteps_nogrp
               · ftactic =>
                   have hrb_lt : rb.toNat < keep_bv.toNat := by assumption
-                  have hrb4 : (rb * 4#64).toNat / 4 = rb.toNat := by bv_omega
+                  have hrb4 : (rb * 4#64).toNat / 4 = rb.toNat :=
+                    rev_bv64_mul4_div4 (by omega)
                   have hrb_bd : (rb * 4#64).toNat / 4 < tmp_rb.length := by
                     rw [hrb4, hout_rb.tmp_len]; omega
                   have hrb_arr : rb.toNat < tmp_rb.length := by rw [hout_rb.tmp_len]; omega
@@ -628,12 +697,20 @@ public theorem minShrink_double_rev_wp {Γ : Env} {F_cur : List (List Nat)} {h :
                       ((tmp_rb[(rb * 4#64).toNat / 4]'hrb_bd).setWidth 64 >>>
                         BitVec.signExtend 64 1#32).toNat =
                         (tmp_rb[rb.toNat]?.getD 0#32).toNat / 2 := by
-                    grind
+                    have hget : tmp_rb[(rb * 4#64).toNat / 4]'hrb_bd =
+                        tmp_rb[rb.toNat]?.getD 0#32 := by
+                      rw [List.getElem?_eq_getElem hrb_arr, Option.getD_some]; congr 1
+                    rw [hget]
+                    change ((tmp_rb[rb.toNat]?.getD 0#32).setWidth 64 >>> 1#64).toNat = _
+                    rw [rev_bv64_lshr1, rev_bv32_zext64]
                   have hl_bd :
                       (((tmp_rb[(rb * 4#64).toNat / 4]'hrb_bd).setWidth 64 >>>
                           BitVec.signExtend 64 1#32) * 4#64).toNat / 4 < lvl.length := by
-                    have := hlvl_len; grind
-                  have hre0 : (rb + 1#64).toNat = rb.toNat + 1 := by bv_omega
+                    have := hlvl_len
+                    rw [rev_bv64_mul4_div4 (by rw [hrb_sh]; omega), hrb_sh]
+                    omega
+                  have hre0 : (rb + 1#64).toNat = rb.toNat + 1 :=
+                    rev_bv64_add1 (by omega)
                   sym =>
                     fsteps_nogrp
                     ftactic =>
@@ -646,7 +723,8 @@ public theorem minShrink_double_rev_wp {Γ : Env} {F_cur : List (List Nat)} {h :
                         refine wp_join_group (ts := []) (fun () m_j => m_j = m_rb) ?_ ?_
                         · rintro _ ⟨⟩ m_j rfl
                           rw [Blocks.get_here]
-                          have hrh : (re - 1#64).toNat = re.toNat - 1 := by bv_omega
+                          have hrh : (re - 1#64).toNat = re.toNat - 1 :=
+                            rev_bv64_sub1 (by omega)
                           sym =>
                             fsteps_nogrp
                             ftactic =>
@@ -664,7 +742,8 @@ public theorem minShrink_double_rev_wp {Γ : Env} {F_cur : List (List Nat)} {h :
                             fsteps_nogrp
                             · ftactic =>
                                 have hre_lt : re.toNat < keep_bv.toNat := by assumption
-                                have hre4 : (re * 4#64).toNat / 4 = re.toNat := by bv_omega
+                                have hre4 : (re * 4#64).toNat / 4 = re.toNat :=
+                                  rev_bv64_mul4_div4 (by omega)
                                 have hre_bd : (re * 4#64).toNat / 4 < tmp_rb.length := by
                                   rw [hre4, hout_rb.tmp_len]; omega
                                 have hre_arr : re.toNat < tmp_rb.length := by
@@ -676,16 +755,26 @@ public theorem minShrink_double_rev_wp {Γ : Env} {F_cur : List (List Nat)} {h :
                                     ((tmp_rb[(re * 4#64).toNat / 4]'hre_bd).setWidth 64 >>>
                                       BitVec.signExtend 64 1#32).toNat =
                                       (tmp_rb[re.toNat]?.getD 0#32).toNat / 2 := by
-                                  grind
+                                  have hget : tmp_rb[(re * 4#64).toNat / 4]'hre_bd =
+                                      tmp_rb[re.toNat]?.getD 0#32 := by
+                                    rw [List.getElem?_eq_getElem hre_arr, Option.getD_some]; congr 1
+                                  rw [hget]
+                                  change ((tmp_rb[re.toNat]?.getD 0#32).setWidth 64 >>>
+                                    1#64).toNat = _
+                                  rw [rev_bv64_lshr1, rev_bv32_zext64]
                                 have hle_bd :
                                     (((tmp_rb[(re * 4#64).toNat / 4]'hre_bd).setWidth 64 >>>
                                         BitVec.signExtend 64 1#32) * 4#64).toNat / 4 <
                                       lvl.length := by
-                                  have := hlvl_len; grind
+                                  have := hlvl_len
+                                  rw [rev_bv64_mul4_div4 (by rw [hre_sh]; omega),
+                                    hre_sh]
+                                  omega
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                      have hre1 : (re + 1#64).toNat = re.toNat + 1 := by bv_omega
+                                      have hre1 : (re + 1#64).toNat = re.toNat + 1 :=
+                                        rev_bv64_add1 (by omega)
                                       exact hJsw () (keep_bv.toNat - (re.toNat + 1))
                                         (re + 1#64, ()) m_e (by omega)
                                         ⟨by rw [hre1], by rw [hre1]; omega,

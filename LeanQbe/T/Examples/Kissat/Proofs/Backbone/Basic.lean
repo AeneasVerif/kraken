@@ -197,19 +197,21 @@ public theorem backbone_resolve_l0 {F : CNF Nat} {c0 c1 : Nat}
 
 /-! ## 3. Candidate Scheduling Sum Bounds -/
 
-@[expose] public def bbPrio (fl : List (BitVec 32)) (vals : List (BitVec 8)) (u : Nat) : Nat :=
+@[expose] public noncomputable def bbPrio (fl : List (BitVec 32)) (vals : List (BitVec 8))
+    (u : Nat) : Nat :=
   if (fl[u]?.getD 0#32 &&& flActive) ≠ 0#32 ∧ vals[2 * u]?.getD 0#8 = 0#8 then
     (if (fl[u]?.getD 0#32 &&& flBone0) ≠ 0#32 then 1 else 0) +
     (if (fl[u]?.getD 0#32 &&& flBone1) ≠ 0#32 then 1 else 0)
   else 0
 
-@[expose] public def bbUnprio (fl : List (BitVec 32)) (vals : List (BitVec 8)) (u : Nat) : Nat :=
+@[expose] public noncomputable def bbUnprio (fl : List (BitVec 32)) (vals : List (BitVec 8))
+    (u : Nat) : Nat :=
   if (fl[u]?.getD 0#32 &&& flActive) ≠ 0#32 ∧ vals[2 * u]?.getD 0#8 = 0#8 then
     (if (fl[u]?.getD 0#32 &&& flBone0) = 0#32 then 1 else 0) +
     (if (fl[u]?.getD 0#32 &&& flBone1) = 0#32 then 1 else 0)
   else 0
 
-@[expose] public def bbSumTo (f : Nat → Nat) : Nat → Nat
+@[expose] public noncomputable def bbSumTo (f : Nat → Nat) : Nat → Nat
   | 0 => 0
   | k + 1 => bbSumTo f k + f k
 

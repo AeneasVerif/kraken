@@ -16,6 +16,8 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
@@ -37,11 +39,19 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Proofs.Common
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex hiding
+  bv64_add_toNat bv64_add1_toNat bv64_mul4_div4 bv64_sub1_toNat bv64_lshr1_toNat
+  bv32_lshr1_toNat bv32_zext64_toNat bv64_shl1_toNat bv64_shl1_add1_toNat
+  bv32_add1_toNat bv32_sub1_toNat bv32_shl1_toNat
 
 /-! ## 1. Pure Array, Header & Trail Invariant Helpers -/
 
-public theorem bb_round_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
-    (x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) = x.toNat := by grind
+private theorem bb_round_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
+    (x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) = x.toNat := by
+  change x.toNat * 4 % 2 ^ 64 / 4 = x.toNat
+  rw [Nat.mul_comm, Nat.mod_eq_of_lt hx]
+  exact Nat.mul_div_right _ (by decide : 0 < 4)
 
 public theorem arrSet_bbRound (h : FullHdr) (vs : ArrVals) :
     ArrSet h bbRoundArrs vs =
@@ -158,12 +168,12 @@ public theorem bb_round_ws1_keep {ws1 : List (BitVec 32)} {k ci lim bnd : Nat} {
    fun i hi1 hi2 => by
      rw [List.getElem?_set_ne (by omega)]; exact hrem i (by omega) hi2⟩
 
-public theorem bb_round_ws1_skip {ws1 : List (BitVec 32)} {ci lim bnd : Nat}
+private theorem bb_round_ws1_skip {ws1 : List (BitVec 32)} {ci lim bnd : Nat}
     (hrem : ∀ i, ci ≤ i → i < lim → (ws1[i]?.getD 0#32).toNat < bnd) :
     ∀ i, ci + 1 ≤ i → i < lim → (ws1[i]?.getD 0#32).toNat < bnd :=
   fun i hi1 hi2 => hrem i (by omega) hi2
 
-public theorem bb_round_ws2_push {F_cur : List (List Nat)} {ws2 : List (BitVec 32)}
+private theorem bb_round_ws2_push {F_cur : List (List Nat)} {ws2 : List (BitVec 32)}
     {u bnd : Nat} {x : BitVec 32} (hlen : u < ws2.length)
     (hx : x.toNat < bnd ∧ (cnfOfClauses F_cur).EntailsClause (cnfClause [x.toNat]))
     (hprev : ∀ i < u, (ws2[i]?.getD 0#32).toNat < bnd ∧
@@ -175,15 +185,20 @@ public theorem bb_round_ws2_push {F_cur : List (List Nat)} {ws2 : List (BitVec 3
     · rw [List.getElem?_set_ne (by omega)]; exact hprev i hlt
     · rw [List.getElem?_set_self hlen, Option.getD_some]; exact hx
 
-public theorem bb_round_ucnt_mask (ucnt mask : BitVec 64)
+private theorem bb_round_ucnt_mask (ucnt mask : BitVec 64)
     (huc : ucnt.toNat < 2 ^ 63) (hm : mask = 0#64 ∨ mask = 0x8000000000000000#64) :
     (ucnt ||| mask) &&& 0x7FFFFFFFFFFFFFFF#64 = ucnt := by
-  have h1 : (ucnt &&& 0x7FFFFFFFFFFFFFFF#64) = ucnt := BitVec.eq_of_toNat_eq (by
-    grind [show (0x7FFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 63 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod])
-  rcases hm with rfl | rfl <;> grind [BitVec.and_or_distrib_right]
+  have h1 : (ucnt &&& 0x7FFFFFFFFFFFFFFF#64) = ucnt := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_and, show (0x7FFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 63 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt huc]
+  rcases hm with rfl | rfl
+  · rw [BitVec.or_zero]; exact h1
+  · rw [BitVec.and_or_distrib_right,
+      show (0x8000000000000000#64 &&& 0x7FFFFFFFFFFFFFFF#64) = 0#64 from rfl, BitVec.or_zero]
+    exact h1
 
-public theorem bb_round_rsns_saved_ff {probe : BitVec 32}
+private theorem bb_round_rsns_saved_ff {probe : BitVec 32}
     {trl_d trl_p rsns_d rsns_p : List (BitVec 32)} {sav : Nat}
     (hsav_lt : sav < trl_d.length) (hv_lt : probe.toNat / 2 < rsns_d.length)
     (htrl_d : trl_d[sav]? = some probe) (hrsn_d : rsns_d[probe.toNat / 2]? = some 0xFFFFFFFF#32)
@@ -205,14 +220,14 @@ public theorem bb_round_arr_set_ws1 {h : FullHdr} {vs : ArrVals} (ws1' : List (B
     { hok with arrs_ok := arrLensOk_set hok.arrs_ok (a := .work_stk1) ws1' hws1 }
   exact h1
 
-public theorem bb_round_arr_set_fl {h : FullHdr} {vs : ArrVals} (fl' : List (BitVec 32))
+private theorem bb_round_arr_set_fl {h : FullHdr} {vs : ArrVals} (fl' : List (BitVec 32))
     (hfl : fl'.length = h.max_vars.toNat) (hok : BbRoundHdrOk h vs) :
     BbRoundHdrOk h { vs with flags := fl' } := by
   have h1 : BbRoundHdrOk h (vs.set .flags fl') :=
     { hok with arrs_ok := arrLensOk_set hok.arrs_ok (a := .flags) fl' hfl }
   exact h1
 
-public theorem bb_round_arr_set_ws2 {h : FullHdr} {vs : ArrVals} (ws2' : List (BitVec 32))
+private theorem bb_round_arr_set_ws2 {h : FullHdr} {vs : ArrVals} (ws2' : List (BitVec 32))
     (hws2 : ws2'.length = 2 * h.max_vars.toNat) (hok : BbRoundHdrOk h vs) :
     BbRoundHdrOk h { vs with work_stk2 := ws2' } := by
   have h1 : BbRoundHdrOk h (vs.set .work_stk2 ws2') :=
@@ -281,7 +296,7 @@ public theorem bb_round_lit_bnds {h : FullHdr} {vs : ArrVals} {lit : BitVec 32}
   · rw [bv32_setWidth64_toNat, bv32_xor1_toNat]
   · rw [bv32_setWidth64_toNat, bv32_lshr1_toNat]
 
-public theorem bb_round_te_lt_of_unassigned {F_cur : List (List Nat)}
+private theorem bb_round_te_lt_of_unassigned {F_cur : List (List Nat)}
     {cur_vars saved0 max_lvl : Nat} {vals0 : List (BitVec 8)} {lvl0 rsns0 trl0 : List (BitVec 32)}
     {te clvl : Nat} {vals : List (BitVec 8)} {lvl rsns trl : List (BitVec 32)} {lit : BitVec 32}
     (hbt : BbTrailInv F_cur cur_vars saved0 max_lvl vals0 lvl0 rsns0 trl0
@@ -321,7 +336,7 @@ public theorem bb_round_loop_pv_pos {F_cur : List (List Nat)} {h0 h_cur : FullHd
     hkp_lt, hrem_lt, huc_ok, _⟩
   have hmx := hpre0.hdr_ok.max_vars_lt; unfold dimacsBound at hmx
   have hcv := hpre0.hdr_ok.cur_vars_le; have hcn_le := hpre0.cand_le
-  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by bv_omega
+  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
   refine ⟨hrel, bb_round_arr_set_fl fl' hfl_len hok, hcl_le, hbt, hmrk, hwv, hws,
     by rw [hci1]; omega, by rw [hci1]; omega, huc_le, hkp_lt,
     by simpa only [hci1] using bb_round_ws1_skip hrem_lt, huc_ok, hm''⟩
@@ -345,8 +360,8 @@ public theorem bb_round_loop_pv_neg_keep {F_cur : List (List Nat)} {h0 h_cur : F
   have hws1_len : vs.work_stk1.length = 2 * h_cur.max_vars.toNat :=
     hok.arrs_ok .work_stk1 (by decide)
   have hmv_eq : h_cur.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hrel.to_cfgEq
-  have hkp1 : (keep + 1#64).toNat = keep.toNat + 1 := by bv_omega
-  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by bv_omega
+  have hkp1 : (keep + 1#64).toNat = keep.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
+  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
   have hkp_ws1 : keep.toNat < vs.work_stk1.length := by rw [hws1_len, hmv_eq]; omega
   obtain ⟨hk1, hk2⟩ := bb_round_ws1_keep hkp_ws1 hkp_le hpr hkp_lt hrem_lt
   refine ⟨hrel, bb_round_arr_set_ws1 _ (by simp [hws1_len]) hok, hcl_le, hbt, hmrk, hwv, hws,
@@ -364,7 +379,7 @@ public theorem bb_round_loop_pv_neg_skip {F_cur : List (List Nat)} {h0 h_cur : F
     hkp_lt, hrem_lt, huc_ok, hm'⟩
   have hmx := hpre0.hdr_ok.max_vars_lt; unfold dimacsBound at hmx
   have hcv := hpre0.hdr_ok.cur_vars_le; have hcn_le := hpre0.cand_le
-  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by bv_omega
+  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
   exact ⟨hrel, hok, hcl_le, hbt, hmrk, hwv, hws, by rw [hci1]; omega,
     by rw [hci1]; omega, huc_le, hkp_lt, by simpa only [hci1] using bb_round_ws1_skip hrem_lt,
     huc_ok, hm'⟩
@@ -389,8 +404,8 @@ public theorem bb_round_loop_max_lvl_break {F_cur : List (List Nat)} {h0 h_cur :
   have hws1_len : vs.work_stk1.length = 2 * h_cur.max_vars.toNat :=
     hok.arrs_ok .work_stk1 (by decide)
   have hmv_eq : h_cur.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hrel.to_cfgEq
-  have hkp1 : (keep + 1#64).toNat = keep.toNat + 1 := by bv_omega
-  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by bv_omega
+  have hkp1 : (keep + 1#64).toNat = keep.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
+  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
   have hkp_ws1 : keep.toNat < vs.work_stk1.length := by rw [hws1_len, hmv_eq]; omega
   obtain ⟨hk1, hk2⟩ := bb_round_ws1_keep hkp_ws1 hkp_le hpr hkp_lt hrem_lt
   exact ⟨hkp_ws1, bb_round_arr_set_ws1 _ (by simp [hws1_len]) hok,
@@ -438,9 +453,12 @@ public theorem bb_round_probe_assign_ok {F_cur : List (List Nat)} {h0 h_cur : Fu
   have hte_lt : h_cur.trail_end.toNat < h0.cur_vars.toNat :=
     bb_round_te_lt_of_unassigned hbt hpr_lt hpr_val
   have hmiss := BbTrailInv.var_unassigned hbt hpr_val
-  have hte1 : (saved + 1#64).toNat = saved.toNat + 1 := by dsimp only [saved]; bv_omega
-  have hnl1 : nlvl.toNat = h_cur.cur_level.toNat + 1 := by dsimp only [nlvl]; bv_omega
-  have hnl32 : (nlvl.truncate 32).toNat = nlvl.toNat := by grind
+  have hte1 : (saved + 1#64).toNat = saved.toNat + 1 := by
+    dsimp only [saved]; exact Lib.BvIndex.bv64_add1_toNat (by omega)
+  have hnl1 : nlvl.toNat = h_cur.cur_level.toNat + 1 := by
+    dsimp only [nlvl]; exact Lib.BvIndex.bv64_add1_toNat (by omega)
+  have hnl32 : (nlvl.truncate 32).toNat = nlvl.toNat := by
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
   have hvals_len : vs.values.length = 2 * h0.max_vars.toNat := by
     rw [← hmv_eq]; exact hok.arrs_ok .values (by decide)
   have hlvl_len : vs.level.length = h0.max_vars.toNat := by
@@ -585,7 +603,7 @@ public theorem bb_round_prop_true_inv {F_cur : List (List Nat)} {h0 h_cur h_pre 
     hkp_lt, hrem_lt, huc_ok, _⟩
   have hmx := hpre0.hdr_ok.max_vars_lt; unfold dimacsBound at hmx
   have hcv := hpre0.hdr_ok.cur_vars_le; have hcn_le := hpre0.cand_le
-  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by bv_omega
+  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
   have hrel_p : BbRoundLoopHdrRel h0 h_p := hrel_pre.of_prop hpost.hdr_eq
   have h_p_cl : h_p.cur_level = h_pre.cur_level := by
     rcases hpost.hdr_eq with ⟨t, c0, c1, a, _, rfl⟩; cases h_pre; rfl
@@ -666,8 +684,10 @@ public theorem bb_round_pre_analyze {F_cur : List (List Nat)} {h0 h_cur h_pre h_
     rw [ht, hl.2]; exact hsav_rsn
   obtain ⟨hc0_lt, hc1_lt, _, hc1_ff, hent_c, idx0, hi0_ge, hi0_lt, hi0_eq⟩ :=
     hpost.on_confl rfl
-  have hc0_32 : c0.toNat = h_p.confl_lit0.toNat := by grind
-  have hc1_32 : c1.toNat = h_p.confl_lit1.toNat := by grind
+  have hc0_32 : c0.toNat = h_p.confl_lit0.toNat := by
+    dsimp only [c0]; rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+  have hc1_32 : c1.toNat = h_p.confl_lit1.toNat := by
+    dsimp only [c1]; rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
   have hc1_not_val : vs_p'.values[h_p.confl_lit1.toNat ^^^ 1]?.getD 0#8 = 1#8 :=
     (hpost.trail_inv.vals_neg_iff h_p.confl_lit1.toNat hc1_lt).mp hc1_ff
   have hidx1_ex :
@@ -840,15 +860,15 @@ public theorem bb_round_uip_ff_inv {F_cur : List (List Nat)} {h0 h_u : FullHdr}
   have hws1_len : vs_u.work_stk1.length = 2 * h_u.max_vars.toNat :=
     hok_u.arrs_ok .work_stk1 (by decide)
   have hmv_eq : h_u.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hrel_u.to_cfgEq
-  have hkp1 : (keep + 1#64).toNat = keep.toNat + 1 := by bv_omega
-  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by bv_omega
+  have hkp1 : (keep + 1#64).toNat = keep.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
+  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
   have hkp_ws1 : keep.toNat < vs_u.work_stk1.length := by rw [hws1_len, hmv_eq]; omega
   obtain ⟨hk1, hk2⟩ := bb_round_ws1_keep hkp_ws1 hkp_le hpr hkp_lt hrem_lt
   exact ⟨hrel_u, bb_round_arr_set_ws1 _ (by simp [hws1_len]) hok_u, hcl_le, hbt_u, hmrk_u,
     hwv, hws, by rw [hkp1, hci1]; omega, by rw [hci1]; omega, huc_le,
     by simpa only [hkp1] using hk1, by simpa only [hci1] using hk2, huc_ok, hm''⟩
 
-public theorem bb_round_uip_push_unit {F_cur : List (List Nat)} {h0 h_u : FullHdr}
+private theorem bb_round_uip_push_unit {F_cur : List (List Nat)} {h0 h_u : FullHdr}
     {vs_u : ArrVals} {ucnt : BitVec 64} {not_uip : BitVec 32} {cand_n : Nat}
     (hpre0 : BbRoundPre F_cur h0 vs_u cand_n) (hrel_u : BbRoundLoopHdrRel h0 h_u)
     (hok_u : BbRoundHdrOk h_u vs_u)
@@ -871,7 +891,7 @@ public theorem bb_round_uip_push_unit {F_cur : List (List Nat)} {h0 h_u : FullHd
     hok_u.arrs_ok .work_stk2 (by decide)
   have hmv_eq : h_u.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hrel_u.to_cfgEq
   have huc_ws2 : ucnt.toNat < vs_u.work_stk2.length := by rw [hws2_len, hmv_eq]; omega
-  have huc1 : (ucnt + 1#64).toNat = ucnt.toNat + 1 := by bv_omega
+  have huc1 : (ucnt + 1#64).toNat = ucnt.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
   exact ⟨huc_ws2, huc1, bb_round_arr_set_ws2 _ (by simp [hws2_len]) hok_u,
     by simpa only [huc1] using bb_round_ws2_push huc_ws2 ⟨hnui_lt, hnui_ent⟩ huc_ok⟩
 
@@ -906,8 +926,10 @@ public theorem bb_round_uip_assign_ok {F_cur : List (List Nat)} {h0 h_u : FullHd
   have hmv_eq : h_u.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hrel_u.to_cfgEq
   have hte_lt : h_u.trail_end.toNat < h0.cur_vars.toNat :=
     bb_round_te_lt_of_unassigned hbt_u hnui_lt hnui_val
-  have hte1 : (te + 1#64).toNat = te.toNat + 1 := by dsimp only [te]; bv_omega
-  have hcl32 : (h_u.cur_level.truncate 32).toNat = h_u.cur_level.toNat := by grind
+  have hte1 : (te + 1#64).toNat = te.toNat + 1 := by
+    dsimp only [te]; exact Lib.BvIndex.bv64_add1_toNat (by omega)
+  have hcl32 : (h_u.cur_level.truncate 32).toNat = h_u.cur_level.toNat := by
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
   have hvals_len : vs_u.values.length = 2 * h0.max_vars.toNat := by
     rw [← hmv_eq]; exact hok_u.arrs_ok .values (by decide)
   have hlvl_len : vs_u.level.length = h0.max_vars.toNat := by
@@ -994,7 +1016,7 @@ public theorem bb_round_uip_prop_true_inv {F_cur : List (List Nat)} {h0 h_u h_pr
     BbRoundLoopInv F_cur h0 vs0 hp cand_n R (ucnt', keep, ci + 1#64, h_p2, vs_p2') m' := by
   have hmx := hpre0.hdr_ok.max_vars_lt; unfold dimacsBound at hmx
   have hcv := hpre0.hdr_ok.cur_vars_le; have hcn_le := hpre0.cand_le
-  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by bv_omega
+  have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
   have hrel_p2 := hrel_pre2.of_prop hpost2.hdr_eq
   have hp2_cl : h_p2.cur_level = h_u.cur_level := by
     rw [← hcl_p2]; rcases hpost2.hdr_eq with ⟨t, c0, c1, a, _, rfl⟩; cases h_pre2; rfl
@@ -1021,7 +1043,7 @@ public theorem bb_round_uip_prop_true_inv {F_cur : List (List Nat)} {h0 h_u h_pr
 
 /-! ## 2. Factored Filter & Tail Sub-Expressions (`bbRoundFilterExpr`, `bbRoundTailExpr`) -/
 
-@[expose] public def bbRoundFilterExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def bbRoundFilterExpr {V : Ty → Type} {L : List Ty → Type}
     (vals fl cands keep : V i64) (Jout : L [i64]) : Expr V L [i64] :=
   Expr.group (sig := [[i64, i64]])
     (fun Js_1 => Blocks.cons (fun pf =>
@@ -1115,9 +1137,11 @@ private theorem bb_round_filter_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     sym =>
       fstep; fstep
       · ftactic =>
-          have hfk_lt : fk.toNat < kt.toNat := by bv_omega
-          have hfk1 : (fk + 1#64).toNat = fk.toNat + 1 := by bv_omega
-          have hfo1 : (fo + 1#64).toNat = fo.toNat + 1 := by bv_omega
+          have hfk_lt : fk.toNat < kt.toNat := by pruned_omega
+          have hfk1 : (fk + 1#64).toNat = fk.toNat + 1 :=
+            Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+          have hfo1 : (fo + 1#64).toNat = fo.toNat + 1 :=
+            Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
           have hfk_idx : fk.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = fk.toNat :=
             bb_round_idx4 fk (by omega)
           have hfk_ws1 : fk.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < ws1'.length := by
@@ -1155,7 +1179,10 @@ private theorem bb_round_filter_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               · intro Jn hJn
                 have hrlv_idx :
                     (BitVec.setWidth 64 (rem >>> 1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                      rem.toNat / 2 := by grind
+                      rem.toNat / 2 := by
+                  rw [bb_round_idx4 _
+                      (by rw [bv32_setWidth64_toNat, bv32_lshr1_toNat]; pruned_omega),
+                    bv32_setWidth64_toNat, bv32_lshr1_toNat]
                 have hrlv_fl :
                     (BitVec.setWidth 64 (rem >>> 1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
                       fl'.length := by
@@ -1178,7 +1205,8 @@ private theorem bb_round_filter_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             refine ⟨fl_new, ws1', ?_, by simp [fl_new, hfl'], hws1',
                               Nat.le_succ_of_le hfo_le, hfo_lt, bb_round_ws1_skip hfk_rem⟩
                             have hfk_eq4 : (fk * 4#64).toNat / 4 =
-                                fk.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 := by grind
+                                fk.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 := by
+                              rw [Lib.BvIndex.bv64_mul4_div4 (by pruned_omega), hfk_idx]
                             rw [arrSet_bbRound]; subst_vars
                             dsimp only [fl_new, rem]
                             simp only [hfk_eq4] at *
@@ -1202,10 +1230,10 @@ private theorem bb_round_filter_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       · rw [show fo + 1 = fo + 1#64 from rfl, hfo1]; omega
                       · rw [show fo + 1 = fo + 1#64 from rfl, hfo1]; exact h1
       · ftactic =>
-          have hfk_eq : fk.toNat = kt.toNat := by bv_omega
+          have hfk_eq : fk.toNat = kt.toNat := by pruned_omega
           exact hJout fo fl' ws1' mk hfl' hws1' (by omega) hfo_lt hmk
 
-@[expose] public def bbRoundTailExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def bbRoundTailExpr {V : Ty → Type} {L : List Ty → Type}
     (hp cand_n saved0 vals fl cands : V i64)
     (ucnt keep ci : V i64) (incons : V Ty.bool) : Expr V L [i64] :=
   Expr.group (sig := [[i64, i64]])
@@ -1301,9 +1329,11 @@ public theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     sym =>
       fstep; fstep
       · ftactic =>
-          have hct_lt : ct.toNat < cand_n.toNat := by bv_omega
-          have hct1 : (ct + 1#64).toNat = ct.toNat + 1 := by bv_omega
-          have hkt1 : (kt + 1#64).toNat = kt.toNat + 1 := by bv_omega
+          have hct_lt : ct.toNat < cand_n.toNat := by pruned_omega
+          have hct1 : (ct + 1#64).toNat = ct.toNat + 1 :=
+            Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+          have hkt1 : (kt + 1#64).toNat = kt.toNat + 1 :=
+            Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
           have hct_idx : ct.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ct.toNat :=
             bb_round_idx4 ct (by omega)
           have hkt_idx : kt.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = kt.toNat :=
@@ -1330,7 +1360,7 @@ public theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                  by rwa [hkt1], by rwa [hct1], ?_⟩
               rw [arrSet_bbRound, ← hws1_eq]; subst_vars; framecalc
       · ftactic =>
-          have hct_eq : ct.toNat = cand_n.toNat := by bv_omega
+          have hct_eq : ct.toNat = cand_n.toNat := by pruned_omega
           let vs_w : ArrVals := { vs with work_stk1 := ws1 }
           have hok_w : BbRoundHdrOk h_cur vs_w := bb_round_arr_set_ws1 ws1 hws1 hok
           have hkt_b : kt.toNat ≤ 2 * h0.cur_vars.toNat := by omega

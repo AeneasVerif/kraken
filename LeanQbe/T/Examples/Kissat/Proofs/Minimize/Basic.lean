@@ -269,7 +269,8 @@ public theorem nodup_filter_shrink_blk {lvl tmp tmp' : List (BitVec 32)} {n beg 
 
 /-! ## 3. `trailCount8`, `MinArenaInv`, `MinMarkInv` & `RsnCov` Helpers -/
 
-@[expose] public def trailCount8 (trl : List (BitVec 32)) (mrk : List (BitVec 8)) : Nat → Nat
+@[expose] public noncomputable def trailCount8 (trl : List (BitVec 32))
+    (mrk : List (BitVec 8)) : Nat → Nat
   | 0 => 0
   | n + 1 => trailCount8 trl mrk n +
       if (mrk[(trl[n]?.getD 0#32).toNat / 2]?.getD 0#8 &&& 8#8) ≠ 0#8 then 1 else 0

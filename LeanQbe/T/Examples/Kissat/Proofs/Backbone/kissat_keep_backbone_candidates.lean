@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_keep_backbone_candi
 public import LeanQbe.T.Examples.Kissat.Src.Backbone
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
@@ -20,6 +19,7 @@ import LeanQbe.T.Logic.ControlComb
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
 
@@ -31,7 +31,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Src.Backbone
 
 private theorem bb_keep_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
-    x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat := by grind
+    x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat := by
+  change x.toNat * 4 % 2 ^ 64 / 4 = x.toNat
+  rw [Nat.mul_comm, Nat.mod_eq_of_lt hx]
+  exact Nat.mul_div_right _ (by decide : 0 < 4)
 
 private theorem bb_keep_lit_var_lt {ws1 fl : List (BitVec 32)} {cand_n : Nat}
     (hcands : ∀ j < cand_n, (ws1[j]?.getD 0#32).toNat / 2 < fl.length)
@@ -40,7 +43,17 @@ private theorem bb_keep_lit_var_lt {ws1 fl : List (BitVec 32)} {cand_n : Nat}
     let lit := ws1[i.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [hidx]; omega)
     let lv := lit >>> BitVec.ofNat 32 1
     (BitVec.setWidth 64 lv).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < fl.length := by
-  intro lit lv; have _ := hfl_lt; grind
+  intro lit lv
+  have hget : lit = ws1[i.toNat]?.getD 0#32 := by
+    dsimp only [lit]; rw [List.getElem?_eq_getElem hw_len, Option.getD_some]; congr 1
+  have hlv : (BitVec.setWidth 64 lv).toNat = (ws1[i.toNat]?.getD 0#32).toNat / 2 := by
+    dsimp only [lv]
+    rw [bv32_setWidth64_toNat, hget]
+    change ((ws1[i.toNat]?.getD 0#32) >>> (1 : Nat)).toNat = _
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+  have hc := hcands i.toNat hi
+  rw [bb_keep_idx4 _ (by rw [hlv]; omega), hlv]
+  exact hc
 
 /-- FrameCalc WP soundness proof for `kissat_keep_backbone_candidates`. -/
 public theorem kissat_keep_backbone_candidates_wp (Γ : Env) :
@@ -84,7 +97,11 @@ public theorem kissat_keep_backbone_candidates_wp (Γ : Env) :
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    exact hL1 (p', r', i + 1#64) m' (by bv_omega) ⟨by bv_omega, hm'⟩
+                    have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
+                      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+                        Nat.mod_eq_of_lt (by omega)]
+                    exact hL1 (p', r', i + 1#64) m' (by dsimp only; rw [hi1]; omega)
+                      ⟨by rw [hi1]; omega, hm'⟩
               · intro _ hJ1
                 sym =>
                   fsteps_nogrp
@@ -148,8 +165,11 @@ public theorem kissat_keep_backbone_candidates_wp (Γ : Env) :
                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            exact hL2 (j + 1#64, fl'') m'' (by bv_omega)
-                              ⟨hfl''_l, by bv_omega, by framecalc⟩
+                            have hj1 : (j + 1#64).toNat = j.toNat + 1 := by
+                              rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+                                Nat.mod_eq_of_lt (by omega)]
+                            exact hL2 (j + 1#64, fl'') m'' (by dsimp only; rw [hj1]; omega)
+                              ⟨hfl''_l, by rw [hj1]; omega, by framecalc⟩
                       · intro _ hJ2
                         sym =>
                           fsteps_nogrp

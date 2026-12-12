@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_analyze
 public import LeanQbe.T.Examples.Kissat.Src.Backbone
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
@@ -34,8 +33,34 @@ open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Src.Backbone
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 
+private theorem bb_analyze_add1 {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
+    (a + 1#64).toNat = a.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
+
+private theorem bb_analyze_sub1 {a : BitVec 64} (h : 0 < a.toNat) :
+    (a - 1#64).toNat = a.toNat - 1 := by
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ a.toNat; exact h))]; rfl
+
+private theorem bb_analyze_mul4_div4 {a : BitVec 64} (h : 4 * a.toNat < 2 ^ 64) :
+    (a * 4#64).toNat / 4 = a.toNat := by
+  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mul_comm,
+    Nat.mod_eq_of_lt h, Nat.mul_div_right _ (by decide : 0 < 4)]
+
 private theorem bb_analyze_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
-    (x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) = x.toNat := by grind
+    (x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) = x.toNat := by
+  change x.toNat * 4 % 2 ^ 64 / 4 = x.toNat
+  rw [Nat.mul_comm, Nat.mod_eq_of_lt hx]
+  exact Nat.mul_div_right _ (by decide : 0 < 4)
+
+private theorem bb_analyze_sub1_idx4 {t : Nat} (ht1 : 0 < t) (ht4 : 4 * t < 2 ^ 64) :
+    (2 ^ 64 - 1 % 2 ^ 64 + t) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = t - 1 := by
+  have hsub : (2 ^ 64 - 1 % 2 ^ 64 + t) % 2 ^ 64 = t - 1 := by
+    have h1 : 2 ^ 64 - 1 % 2 ^ 64 + t = 2 ^ 64 + (t - 1) := by omega
+    rw [h1, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+  rw [hsub]
+  change (t - 1) * 4 % 2 ^ 64 / 4 = t - 1
+  rw [Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+  exact Nat.mul_div_right _ (by decide : 0 < 4)
 
 private theorem bb_analyze_arr_congr (h : FullHdr) (vs : ArrVals) (mrk' : List (BitVec 8)) :
     ArrSet h bbAnalyzeArrs { vs with mark := mrk' } =
@@ -362,29 +387,31 @@ private theorem bb_analyze_clear_grp {Γ : Env} {Q : Post [i32]} {X : XPost}
         sym =>
           fstep; fstep; fstep; fstep
           · ftactic =>
-              have hk_lt : k.toNat < h.trail_end.toNat := by bv_omega
+              have hk_lt : k.toNat < h.trail_end.toNat := by omega
               have hk_idx : k.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = k.toNat :=
                 bb_analyze_idx4 k (by omega)
               have hzk_lt := hpre.trail_ok.trl_lits_lt k.toNat hk_lt
+              have hk_trl : k.toNat < vs.trail.length := by omega
               have hzk_trl : k.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs.trail.length := by
-                rw [hk_idx]; omega
+                rw [hk_idx]; exact hk_trl
               have hzk_mrk :
                   (BitVec.setWidth 64 (vs.trail[k.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'hzk_trl
                     >>> 1#32)).toNat < mrk_k.length := by
                 rw [bv32_setWidth64_toNat, bv32_lshr1_toNat, hmk_len]
                 have h1 : vs.trail[k.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'hzk_trl =
                     vs.trail[k.toNat]?.getD 0#32 := by
-                  rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                  rw [List.getElem?_eq_getElem hk_trl, Option.getD_some]
                   congr 1
                 rw [h1]; omega
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  have hk1 : (k + 1#64).toNat = k.toNat + 1 := by bv_omega
+                  have hk1 : (k + 1#64).toNat = k.toNat + 1 :=
+                    bb_analyze_add1 (by omega)
                   have hzk_eq :
                       vs.trail[k.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'hzk_trl =
                         vs.trail[k.toNat]?.getD 0#32 := by
-                    rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                    rw [List.getElem?_eq_getElem hk_trl, Option.getD_some]
                     congr 1
                   let zk := vs.trail[k.toNat]?.getD 0#32
                   let mrk_k1 := mrk_k.set (zk.toNat / 2) 0#8
@@ -396,7 +423,8 @@ private theorem bb_analyze_clear_grp {Γ : Env} {Q : Post [i32]} {X : XPost}
                     dsimp only [mrk_k1, zk]
                     rw [hzk_eq, bv32_setWidth64_toNat, bv32_lshr1_toNat]
                   refine ihk (k + 1#64, mrk_k1) _ (by dsimp only; omega)
-                    ⟨by simp [mrk_k1, hmk_len], by omega, by omega, fun v hv hnz => ?_, ?_⟩
+                    ⟨by simp [mrk_k1, hmk_len], by omega, by omega,
+                     fun v hv hnz => ?_, ?_⟩
                   · have hv_ne_k : v ≠ zk.toNat / 2 := fun he => by
                       subst he
                       have hzv_k : zk.toNat / 2 < mrk_k.length := by rw [hmk_len]; omega
@@ -410,7 +438,7 @@ private theorem bb_analyze_clear_grp {Γ : Env} {Q : Post [i32]} {X : XPost}
                   · rw [bb_analyze_arr_congr, ← hmk1_eq]
                     subst_vars; framecalc
           · ftactic =>
-              have hk_eq : k.toNat = h.trail_end.toNat := by bv_omega
+              have hk_eq : k.toNat = h.trail_end.toNat := by omega
               refine hQ res mrk_k mk
                 ⟨hmk_len, fun v hv => Classical.byContradiction fun hnz => by
                   obtain ⟨i, hi1, hi2, _⟩ := hmk_dom v hv hnz; omega, hres_ok⟩ ?_
@@ -465,7 +493,8 @@ private theorem bb_analyze_trace_res_grp {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hcv := hpre.hdr_ok.cur_vars_le
   have hte := hpre.hdr_ok.trail_end_le
   have ht_gt : h.res_sz.toNat < t.toNat := by omega
-  have htsub : (t - 1#64).toNat = t.toNat - 1 := by bv_omega
+  have htsub : (t - 1#64).toNat = t.toNat - 1 :=
+    bb_analyze_sub1 (by omega)
   obtain ⟨hm1_len, hm1_iff⟩ := bb_analyze_clear_mrk1_dom hpre hmt_len hi12 (by omega) hdom
   have hm1_eq :
       mrk_t.set (z.toNat / 2) 0#8 = mrk_t.set ((vs.trail[i2]?.getD 0#32).toNat / 2) 0#8 := by
@@ -646,29 +675,41 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
           sym =>
             fstep; fstep
             · ftactic =>
-                have ht_gt : h.res_sz.toNat < t.toNat := by bv_omega
-                have ht_sub : (t - 1#64).toNat = t.toNat - 1 := by bv_omega
+                have ht_gt : h.res_sz.toNat < t.toNat := by omega
+                have ht_sub : (t - 1#64).toNat = t.toNat - 1 :=
+                  bb_analyze_sub1 (by omega)
+                have ht1_trl_n : t.toNat - 1 < vs.trail.length := by omega
                 have ht1_idx : (t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = t.toNat - 1 := by
                   rw [bb_analyze_idx4 (t - 1#64) (by omega), ht_sub]
                 have ht1_trl : (t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs.trail.length := by
-                  rw [ht1_idx]; omega
+                  rw [ht1_idx]; exact ht1_trl_n
                 have hz_get : vs.trail[(t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'ht1_trl =
                     vs.trail[t.toNat - 1]?.getD 0#32 := by
-                  rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                  rw [List.getElem?_eq_getElem ht1_trl_n, Option.getD_some]
                   congr 1
                 let z := vs.trail[t.toNat - 1]?.getD 0#32
                 have hz_lt := hpre.trail_ok.trl_lits_lt (t.toNat - 1) (by omega)
                 have hzv_lt : (vs.trail[t.toNat - 1]?.getD 0#32).toNat / 2 < h.max_vars.toNat := by
                   omega
+                have hzv_mrk_n : z.toNat / 2 < mrk_t.length := by rw [hmt_len]; exact hzv_lt
+                have hzv_rsn_n : z.toNat / 2 < vs.reason.length := by rw [hrsns_len]; exact hzv_lt
                 have hzv_mrk :
                     (BitVec.setWidth 64
                       (vs.trail[(t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'ht1_trl >>>
                         1#32)).toNat < mrk_t.length := by
-                  rw [bv32_setWidth64_toNat, bv32_lshr1_toNat, hz_get, hmt_len]; exact hzv_lt
+                  rw [bv32_setWidth64_toNat, bv32_lshr1_toNat, hz_get]; exact hzv_mrk_n
+                have hzv_idx :
+                    (BitVec.setWidth 64
+                      (vs.trail[(t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'ht1_trl >>>
+                        1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = z.toNat / 2 := by
+                  rw [bb_analyze_idx4 _
+                      (by rw [bv32_setWidth64_toNat, bv32_lshr1_toNat, hz_get]; omega),
+                    bv32_setWidth64_toNat, bv32_lshr1_toNat, hz_get]
                 have hzv_rsn :
                     (BitVec.setWidth 64
                       (vs.trail[(t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'ht1_trl >>>
-                        1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs.reason.length := by grind
+                        1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs.reason.length := by
+                  rw [hzv_idx]; exact hzv_rsn_n
                 sym =>
                   fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
                   fstep; fstep; fstep
@@ -679,13 +720,12 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
                               1#32)).toNat]'hzv_mrk = 0#8 := by
                         exact (bv8_zext32_eq0 _).mp (by assumption)
                       have hm_z0 : mrk_t[z.toNat / 2]?.getD 0#8 = 0#8 := by
-                        have h1 : mrk_t[z.toNat / 2]'(by rw [hmt_len]; exact hzv_lt) =
+                        have h1 : mrk_t[z.toNat / 2]'hzv_mrk_n =
                             mrk_t[(BitVec.setWidth 64
                               (vs.trail[(t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'ht1_trl >>>
                                 1#32)).toNat]'hzv_mrk := by
                           congr 1; rw [bv32_setWidth64_toNat, bv32_lshr1_toNat, hz_get]
-                        rw [List.getElem?_eq_getElem (by rw [hmt_len]; exact hzv_lt),
-                          Option.getD_some, h1, hm_z0_bv]
+                        rw [List.getElem?_eq_getElem hzv_mrk_n, Option.getD_some, h1, hm_z0_bv]
                       have hi2_ne : i2 ≠ t.toNat - 1 := fun he => by
                         have hnz : mrk_t[z.toNat / 2]?.getD 0#8 ≠ 0#8 :=
                           (hdom _ hzv_lt).mpr (Or.inr (by rw [he]))
@@ -708,16 +748,16 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
                             mrk_t[(BitVec.setWidth 64
                               (vs.trail[(t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'ht1_trl >>>
                                 1#32)).toNat]'hzv_mrk =
-                              mrk_t[z.toNat / 2]'(by rw [hmt_len]; exact hzv_lt) := by
+                              mrk_t[z.toNat / 2]'hzv_mrk_n := by
                           congr 1; rw [bv32_setWidth64_toNat, bv32_lshr1_toNat, hz_get]
-                        rw [List.getElem?_eq_getElem (by rw [hmt_len]; exact hzv_lt),
-                          Option.getD_some] at h0
+                        rw [List.getElem?_eq_getElem hzv_mrk_n, Option.getD_some] at h0
                         rw [h2, h0]
                       have hi2_eq : t.toNat - 1 = i2 :=
                         bb_analyze_trace_nz_dom hpre hi1_ge hi12 hi2_lt ht_le
                           (fun v hv => (hdom v hv).mp) hm_znz
                       obtain ⟨hm1_len, hm1_iff⟩ :=
-                        bb_analyze_clear_mrk1_dom hpre hmt_len hi12 (by omega) hdom
+                        bb_analyze_clear_mrk1_dom hpre hmt_len hi12
+                          (Nat.lt_of_lt_of_le hi2_lt ht_le) hdom
                       let mrk1 := mrk_t.set (z.toNat / 2) 0#8
                       have hmrk1_eq :
                           mrk_t.set
@@ -734,9 +774,8 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
                             (vs.trail[(t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'ht1_trl >>>
                               1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'hzv_rsn = rsn := by
                         dsimp only [rsn, z]
-                        rw [List.getElem?_eq_getElem (by rw [hrsns_len]; exact hzv_lt),
-                          Option.getD_some]
-                        congr 1; grind
+                        rw [List.getElem?_eq_getElem hzv_rsn_n, Option.getD_some]
+                        congr 1
                       sym =>
                         fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
                         · ftactic =>
@@ -745,7 +784,8 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
                               ftactic =>
                                 refine hB (t - 1#64, 0xFFFFFFFF#32, mrk1) _
                                   ⟨by simp [mrk1, hmt_len],
-                                   fun v hv hnz => ⟨i1, hi1_ge, by omega,
+                                   fun v hv hnz => ⟨i1, hi1_ge, Nat.lt_trans hi12
+                                     (Nat.lt_of_lt_of_le hi2_lt ht_le),
                                      ((hmrk1_iff v hv).mp hnz).symm⟩,
                                    fun hc => absurd rfl hc, ?_⟩
                                 rw [bb_analyze_arr_congr, ← hmrk1_eq]
@@ -759,7 +799,8 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
                                     ftactic =>
                                       refine hB (t - 1#64, 0xFFFFFFFF#32, mrk1) _
                                         ⟨by simp [mrk1, hmt_len],
-                                         fun v hv hnz => ⟨i1, hi1_ge, by omega,
+                                         fun v hv hnz => ⟨i1, hi1_ge, Nat.lt_trans hi12
+                                           (Nat.lt_of_lt_of_le hi2_lt ht_le),
                                            ((hmrk1_iff v hv).mp hnz).symm⟩,
                                          fun hc => absurd rfl hc, ?_⟩
                                       rw [bb_analyze_arr_congr, ← hmrk1_eq]
@@ -768,50 +809,51 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
                                   have hzv_raw : (z >>> 1).toNat = z.toNat / 2 := bv32_lshr1_toNat z
                                   have htr_hc :
                                       (2 ^ 64 - 1 % 2 ^ 64 + t.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                        2 ^ 64 / 4 = t.toNat - 1 := by grind
+                                        2 ^ 64 / 4 = t.toNat - 1 :=
+                                    bb_analyze_sub1_idx4 (Nat.lt_of_le_of_lt (Nat.zero_le _) ht_gt)
+                                      (by omega)
                                   have hz_hc :
                                       vs.trail[(2 ^ 64 - 1 % 2 ^ 64 + t.toNat) % 2 ^ 64 *
-                                        (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by rw [htr_hc]; omega) = z := by
+                                        (4 % 2 ^ 64) % 2 ^ 64 / 4]'(
+                                          by rw [htr_hc]; exact ht1_trl_n) = z := by
                                     dsimp only [z]
-                                    rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                                    rw [List.getElem?_eq_getElem ht1_trl_n, Option.getD_some]
                                     congr 1
                                   have hrsn_hc :
                                       vs.reason[(vs.trail[(2 ^ 64 - 1 % 2 ^ 64 + t.toNat) %
                                         2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(
-                                          by rw [htr_hc]; omega) >>> 1).toNat]'(by
-                                            rw [hz_hc, hzv_raw, hrsns_len]
-                                            exact hzv_lt) = rsn := by
+                                          by rw [htr_hc]; exact ht1_trl_n) >>> 1).toNat]'(by
+                                            rw [hz_hc, hzv_raw]; exact hzv_rsn_n) = rsn := by
                                     dsimp only [rsn]
-                                    rw [List.getElem?_eq_getElem (by rw [hrsns_len]; exact hzv_lt),
-                                      Option.getD_some]
+                                    rw [List.getElem?_eq_getElem hzv_rsn_n, Option.getD_some]
                                     congr 1; rw [hz_hc, hzv_raw]
                                   have hrsn_ne_ff : rsn ≠ 0xFFFFFFFF#32 := fun h0 => by
                                     have h1 :
                                         ¬vs.reason[(vs.trail[(2 ^ 64 - 1 % 2 ^ 64 + t.toNat) %
                                           2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(
-                                            by rw [htr_hc]; omega) >>> 1).toNat]'(by
-                                              rw [hz_hc, hzv_raw, hrsns_len]
-                                              exact hzv_lt) = 4294967295#32 := by assumption
+                                            by rw [htr_hc]; exact ht1_trl_n) >>> 1).toNat]'(by
+                                              rw [hz_hc, hzv_raw]; exact hzv_rsn_n) =
+                                          4294967295#32 := by assumption
                                     exact h1 (hrsn_hc.trans h0)
                                   have hmul_raw : ((t - 1#64) * 4#64).toNat / 4 = t.toNat - 1 := by
-                                    grind
+                                    rw [bb_analyze_mul4_div4 (by rw [ht_sub]; omega),
+                                      ht_sub]
                                   have hz_raw :
                                       vs.trail[((t - 1#64) * 4#64).toNat / 4]'(
-                                        by rw [hmul_raw]; omega) = z := by
+                                        by rw [hmul_raw]; exact ht1_trl_n) = z := by
                                     dsimp only [z]
-                                    rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                                    rw [List.getElem?_eq_getElem ht1_trl_n, Option.getD_some]
                                     congr 1
                                   have hrsn_raw :
                                       vs.reason[(vs.trail[((t - 1#64) * 4#64).toNat / 4]'(
-                                        by rw [hmul_raw]; omega) >>> 1).toNat]'(by
-                                          rw [hz_raw, hzv_raw, hrsns_len]; exact hzv_lt) = rsn := by
+                                        by rw [hmul_raw]; exact ht1_trl_n) >>> 1).toNat]'(by
+                                          rw [hz_raw, hzv_raw]; exact hzv_rsn_n) = rsn := by
                                     dsimp only [rsn]
-                                    rw [List.getElem?_eq_getElem (by rw [hrsns_len]; exact hzv_lt),
-                                      Option.getD_some]
+                                    rw [List.getElem?_eq_getElem hzv_rsn_n, Option.getD_some]
                                     congr 1; rw [hz_raw, hzv_raw]
                                   have hpk_eq :
                                       mrk_t.set (vs.trail[((t - 1#64) * 4#64).toNat / 4]'(
-                                        by rw [hmul_raw]; omega) >>> 1).toNat 0#8 =
+                                        by rw [hmul_raw]; exact ht1_trl_n) >>> 1).toNat 0#8 =
                                         mrk_t.set (z.toNat / 2) 0#8 := by
                                     rw [hz_raw, hzv_raw]
                                   refine bb_analyze_trace_res_grp hpre hmt_len ht_le hi1_ge hi12

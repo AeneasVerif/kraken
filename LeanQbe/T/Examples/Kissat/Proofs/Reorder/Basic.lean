@@ -213,7 +213,7 @@ public theorem reorderMem_to_flat {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
 
 /-- Build an updated `ArrVals` from flat working arrays (`tarjan_mark`/`tarjan_reach` unpacked back
 to `u32[]`). -/
-@[expose] public def mkReorderArrVals (vs0 : ArrVals)
+@[expose] public noncomputable def mkReorderArrVals (vs0 : ArrVals)
     (ws qp qn qs : List (BitVec 32)) (wl wr sc : List (BitVec 64))
     (hpA psA : List (BitVec 32)) : ArrVals :=
   { vs0 with
