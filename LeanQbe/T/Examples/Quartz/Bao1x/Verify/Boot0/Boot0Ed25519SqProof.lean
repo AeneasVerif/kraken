@@ -761,389 +761,20 @@ private theorem u64_sum3_hi_a (x y z : BitVec 64) :
   simp only [bv32_sub_add_assoc, bv32_add_sub_assoc, bv32_sub_sub_add]
   apply bv32_sub_eq_of_eq_add; ac_rfl
 
-/-! ## 3. Exact 579-Instruction Machine-Code Trace & `Boot0CryptoSymV2` Execution -/
-
-private noncomputable def tr_sq_1 : List (BitVec 32 × Nat × Operation) := [
-  (0x600105d2#32, 2, .ADDI .sp .sp (.int64 (-272))),
-  (0x600105d4#32, 4, .SW .ra ⟨.sp, (.int64 268)⟩), (0x600105d8#32, 4, .SW .s0 ⟨.sp, (.int64 264)⟩),
-  (0x600105dc#32, 4, .SW .s1 ⟨.sp, (.int64 260)⟩), (0x600105e0#32, 4, .SW .s2 ⟨.sp, (.int64 256)⟩),
-  (0x600105e4#32, 2, .SW .s3 ⟨.sp, (.int64 252)⟩), (0x600105e6#32, 2, .SW .s4 ⟨.sp, (.int64 248)⟩),
-  (0x600105e8#32, 2, .SW .s5 ⟨.sp, (.int64 244)⟩), (0x600105ea#32, 2, .SW .s6 ⟨.sp, (.int64 240)⟩),
-  (0x600105ec#32, 2, .SW .s7 ⟨.sp, (.int64 236)⟩), (0x600105ee#32, 2, .SW .s8 ⟨.sp, (.int64 232)⟩),
-  (0x600105f0#32, 2, .SW .s9 ⟨.sp, (.int64 228)⟩), (0x600105f2#32, 2, .SW .s10 ⟨.sp, (.int64 224)⟩),
-  (0x600105f4#32, 2, .SW .s11 ⟨.sp, (.int64 220)⟩), (0x600105f6#32, 2, .SW .a0 ⟨.sp, (.int64 212)⟩),
-  (0x600105f8#32, 2, .LW .a3 ⟨.a1, (.int64 0)⟩), (0x600105fa#32, 2, .SW .a3 ⟨.sp, (.int64 208)⟩),
-  (0x600105fc#32, 4, .LW .a6 ⟨.a1, (.int64 4)⟩), (0x60010600#32, 4, .LW .t2 ⟨.a1, (.int64 8)⟩),
-  (0x60010604#32, 4, .LW .a7 ⟨.a1, (.int64 12)⟩), (0x60010608#32, 4, .LW .t0 ⟨.a1, (.int64 16)⟩),
-  (0x6001060c#32, 4, .LW .s3 ⟨.a1, (.int64 20)⟩), (0x60010610#32, 4, .LW .s6 ⟨.a1, (.int64 24)⟩),
-  (0x60010614#32, 4, .LW .s2 ⟨.a1, (.int64 28)⟩), (0x60010618#32, 2, .ADDI .s9 .x0 (.int64 19)),
-  (0x6001061a#32, 2, .LW .a4 ⟨.a1, (.int64 36)⟩), (0x6001061c#32, 2, .SW .a4 ⟨.sp, (.int64 216)⟩),
-  (0x6001061e#32, 4, .SLLI .s10 .a3 1), (0x60010622#32, 4, .SLLI .s5 .a6 1),
-  (0x60010626#32, 4, .SLLI .s7 .a7 1), (0x6001062a#32, 4, .SLLI .t4 .t0 1),
-  (0x6001062e#32, 4, .SLLI .t5 .s3 1), (0x60010632#32, 4, .MUL .a5 .s3 .s9),
-  (0x60010636#32, 2, .SW .a5 ⟨.sp, (.int64 204)⟩), (0x60010638#32, 4, .MUL .s1 .s6 .s9),
-  (0x6001063c#32, 4, .MUL .s8 .s2 .s9), (0x60010640#32, 4, .MUL .s0 .a4 .s9),
-  (0x60010644#32, 4, .MULHU .t6 .a3 .a3), (0x60010648#32, 4, .MULHU .t1 .s1 .t4),
-  (0x6001064c#32, 2, .SW .s1 ⟨.sp, (.int64 160)⟩), (0x6001064e#32, 4, .MULHU .a3 .s8 .s7),
-  (0x60010652#32, 4, .MULHU .a4 .a5 .s3), (0x60010656#32, 2, .ADD .a2 .x0 .a6),
-  (0x60010658#32, 2, .SW .a6 ⟨.sp, (.int64 196)⟩), (0x6001065a#32, 4, .MULHU .t3 .s10 .a6),
-  (0x6001065e#32, 4, .MULHU .a5 .s1 .t5), (0x60010662#32, 4, .MULHU .a0 .s0 .t2),
-  (0x60010666#32, 2, .ADD .a4 .a4 .a3), (0x60010668#32, 2, .SW .a4 ⟨.sp, (.int64 184)⟩),
-  (0x6001066a#32, 4, .MULHU .a4 .s8 .t0), (0x6001066e#32, 4, .ADD .a3 .t1 .t6),
-  (0x60010672#32, 2, .SW .a3 ⟨.sp, (.int64 180)⟩), (0x60010674#32, 4, .MULHU .a6 .t2 .s10),
-  (0x60010678#32, 2, .ADD .a0 .a0 .a4), (0x6001067a#32, 2, .SW .a0 ⟨.sp, (.int64 200)⟩),
-  (0x6001067c#32, 4, .MULHU .a0 .s5 .a2), (0x60010680#32, 2, .ADD .t3 .t3 .a5),
-  (0x60010682#32, 2, .SW .t3 ⟨.sp, (.int64 172)⟩), (0x60010684#32, 4, .MULHU .a3 .s0 .s7),
-  (0x60010688#32, 2, .ADD .a0 .a0 .a6), (0x6001068a#32, 2, .SW .a0 ⟨.sp, (.int64 168)⟩),
-  (0x6001068c#32, 4, .MULHU .a0 .s8 .t5), (0x60010690#32, 2, .ADD .a0 .a0 .a3),
-  (0x60010692#32, 2, .SW .a0 ⟨.sp, (.int64 192)⟩), (0x60010694#32, 4, .MULHU .t1 .a7 .s10),
-  (0x60010698#32, 4, .MULHU .a0 .s5 .t2), (0x6001069c#32, 2, .ADD .a0 .a0 .t1),
-  (0x6001069e#32, 2, .SW .a0 ⟨.sp, (.int64 164)⟩), (0x600106a0#32, 4, .MULHU .a0 .s0 .t0),
-  (0x600106a4#32, 4, .MULHU .a3 .s8 .s6), (0x600106a8#32, 2, .ADD .a0 .a0 .a3),
-  (0x600106aa#32, 2, .SW .a0 ⟨.sp, (.int64 188)⟩), (0x600106ac#32, 4, .MULHU .a0 .s0 .t5),
-  (0x600106b0#32, 4, .MULHU .a3 .s8 .s2), (0x600106b4#32, 2, .ADD .a0 .a0 .a3),
-  (0x600106b6#32, 2, .SW .a0 ⟨.sp, (.int64 176)⟩), (0x600106b8#32, 2, .SW .t2 ⟨.sp, (.int64 152)⟩),
-  (0x600106ba#32, 4, .MULHU .s11 .t2 .t2), (0x600106be#32, 4, .MULHU .a0 .s7 .s5),
-  (0x600106c2#32, 4, .ADD .a2 .a0 .s11), (0x600106c6#32, 4, .SLLI .s1 .t2 1),
-  (0x600106ca#32, 4, .MULHU .ra .t0 .s5), (0x600106ce#32, 2, .SW .a7 ⟨.sp, (.int64 140)⟩),
-  (0x600106d0#32, 4, .MULHU .a0 .s1 .a7), (0x600106d4#32, 2, .ADD .ra .ra .a0),
-  (0x600106d6#32, 4, .MULHU .t2 .t0 .s1), (0x600106da#32, 4, .MULHU .a0 .s7 .a7),
-  (0x600106de#32, 4, .ADD .s4 .a0 .t2), (0x600106e2#32, 4, .MULHU .a7 .s3 .s1),
-  (0x600106e6#32, 4, .MULHU .a0 .s7 .t0), (0x600106ea#32, 4, .ADD .t2 .a7 .a0)
-]
-
-private noncomputable def tr_sq_2 : List (BitVec 32 × Nat × Operation) := [
-  (0x600106ee#32, 4, .MULHU .a5 .t0 .t0), (0x600106f2#32, 4, .MULHU .a0 .s6 .s1),
-  (0x600106f6#32, 4, .ADD .t6 .a0 .a5), (0x600106fa#32, 4, .LW .t3 ⟨.a1, (.int64 32)⟩),
-  (0x600106fe#32, 4, .MULHU .a0 .s6 .s7), (0x60010702#32, 2, .SW .t4 ⟨.sp, (.int64 64)⟩),
-  (0x60010704#32, 2, .ADD .a1 .x0 .s3), (0x60010706#32, 4, .MULHU .a3 .t4 .s3),
-  (0x6001070a#32, 2, .ADD .a3 .a3 .a0), (0x6001070c#32, 4, .MULHU .a0 .s0 .s5),
-  (0x60010710#32, 2, .LW .t1 ⟨.sp, (.int64 184)⟩), (0x60010712#32, 2, .ADD .t1 .t1 .a0),
-  (0x60010714#32, 4, .MUL .a0 .t3 .s9), (0x60010718#32, 4, .MULHU .a4 .a0 .s1),
-  (0x6001071c#32, 2, .LW .a5 ⟨.sp, (.int64 180)⟩), (0x6001071e#32, 2, .ADD .a4 .a4 .a5),
-  (0x60010720#32, 4, .MULHU .s9 .a0 .s7), (0x60010724#32, 2, .LW .a6 ⟨.sp, (.int64 172)⟩),
-  (0x60010726#32, 4, .ADD .a7 .a6 .s9), (0x6001072a#32, 2, .LW .a6 ⟨.sp, (.int64 160)⟩),
-  (0x6001072c#32, 4, .MULHU .a5 .a6 .s6), (0x60010730#32, 2, .LW .s3 ⟨.sp, (.int64 168)⟩),
-  (0x60010732#32, 2, .ADD .s3 .s3 .a5), (0x60010734#32, 4, .MULHU .a5 .a0 .t5),
-  (0x60010738#32, 2, .LW .s11 ⟨.sp, (.int64 164)⟩), (0x6001073a#32, 2, .ADD .s11 .s11 .a5),
-  (0x6001073c#32, 4, .MULHU .a5 .t0 .s10), (0x60010740#32, 2, .ADD .a2 .a2 .a5),
-  (0x60010742#32, 2, .SW .a2 ⟨.sp, (.int64 88)⟩), (0x60010744#32, 4, .MULHU .a5 .s6 .s0),
-  (0x60010748#32, 4, .SLLI .s9 .a5 1), (0x6001074c#32, 4, .MUL .a2 .s6 .s0),
-  (0x60010750#32, 2, .SW .a2 ⟨.sp, (.int64 180)⟩), (0x60010752#32, 2, .SRLI .a2 .a2 31),
-  (0x60010754#32, 4, .OR .a2 .s9 .a2), (0x60010758#32, 2, .SW .a2 ⟨.sp, (.int64 148)⟩),
-  (0x6001075a#32, 4, .MULHU .a2 .a1 .s10), (0x6001075e#32, 2, .ADD .s9 .x0 .a1),
-  (0x60010760#32, 2, .ADD .a2 .a2 .ra), (0x60010762#32, 2, .SW .a2 ⟨.sp, (.int64 80)⟩),
-  (0x60010764#32, 2, .ADD .ra .x0 .s2), (0x60010766#32, 2, .SLLI .s2 .s2 1),
-  (0x60010768#32, 4, .MULHU .a2 .s2 .s0), (0x6001076c#32, 2, .SLLI .a2 .a2 1),
-  (0x6001076e#32, 4, .MUL .a5 .s2 .s0), (0x60010772#32, 2, .SW .a5 ⟨.sp, (.int64 184)⟩),
-  (0x60010774#32, 2, .SRLI .a5 .a5 31), (0x60010776#32, 2, .OR .a2 .a2 .a5),
-  (0x60010778#32, 2, .SW .a2 ⟨.sp, (.int64 164)⟩), (0x6001077a#32, 2, .ADD .a1 .x0 .t5),
-  (0x6001077c#32, 4, .MULHU .a2 .t5 .s5), (0x60010780#32, 2, .ADD .a2 .a2 .s4),
-  (0x60010782#32, 2, .SW .a2 ⟨.sp, (.int64 76)⟩), (0x60010784#32, 4, .MULHU .a2 .t3 .s0),
-  (0x60010788#32, 4, .SLLI .t5 .a2 1), (0x6001078c#32, 4, .MUL .a5 .t3 .s0),
-  (0x60010790#32, 2, .SW .a5 ⟨.sp, (.int64 168)⟩), (0x60010792#32, 2, .SRLI .a5 .a5 31),
-  (0x60010794#32, 4, .OR .a2 .t5 .a5), (0x60010798#32, 2, .SW .a2 ⟨.sp, (.int64 144)⟩),
-  (0x6001079a#32, 4, .MULHU .a2 .s6 .s5), (0x6001079e#32, 2, .ADD .a2 .a2 .t2),
-  (0x600107a0#32, 2, .SW .a2 ⟨.sp, (.int64 68)⟩), (0x600107a2#32, 2, .LW .a5 ⟨.sp, (.int64 216)⟩),
-  (0x600107a4#32, 4, .MULHU .a2 .a5 .s0), (0x600107a8#32, 4, .SLLI .t2 .a2 1),
-  (0x600107ac#32, 4, .MUL .a5 .a5 .s0), (0x600107b0#32, 2, .SW .a5 ⟨.sp, (.int64 172)⟩),
-  (0x600107b2#32, 2, .SRLI .a5 .a5 31), (0x600107b4#32, 4, .OR .a2 .t2 .a5),
-  (0x600107b8#32, 2, .SW .a2 ⟨.sp, (.int64 156)⟩), (0x600107ba#32, 4, .MULHU .a2 .a1 .s7),
-  (0x600107be#32, 2, .ADD .t5 .x0 .a1), (0x600107c0#32, 2, .ADD .a2 .a2 .t6),
-  (0x600107c2#32, 2, .SW .a2 ⟨.sp, (.int64 112)⟩), (0x600107c4#32, 4, .MULHU .a2 .ra .s1),
-  (0x600107c8#32, 2, .ADD .a2 .a2 .a3), (0x600107ca#32, 2, .SW .a2 ⟨.sp, (.int64 108)⟩),
-  (0x600107cc#32, 2, .LW .a1 ⟨.sp, (.int64 204)⟩), (0x600107ce#32, 4, .MUL .t6 .a1 .s9),
-  (0x600107d2#32, 4, .MUL .a2 .s8 .s7), (0x600107d6#32, 2, .ADD .t6 .t6 .a2),
-  (0x600107d8#32, 2, .SW .t6 ⟨.sp, (.int64 72)⟩), (0x600107da#32, 4, .SLTU .a2 .t6 .a2),
-  (0x600107de#32, 2, .ADD .a2 .a2 .t1), (0x600107e0#32, 2, .SW .a2 ⟨.sp, (.int64 104)⟩),
-  (0x600107e2#32, 2, .LW .a1 ⟨.sp, (.int64 208)⟩), (0x600107e4#32, 4, .MUL .t2 .a1 .a1),
-  (0x600107e8#32, 2, .ADD .a1 .x0 .a6), (0x600107ea#32, 4, .MUL .a2 .a6 .t4)
-]
-
-private noncomputable def tr_sq_3 : List (BitVec 32 × Nat × Operation) := [
-  (0x600107ee#32, 4, .ADD .t6 .a2 .t2), (0x600107f2#32, 4, .SLTU .a2 .t6 .a2),
-  (0x600107f6#32, 2, .ADD .a2 .a2 .a4), (0x600107f8#32, 2, .SW .a2 ⟨.sp, (.int64 100)⟩),
-  (0x600107fa#32, 2, .LW .a6 ⟨.sp, (.int64 152)⟩), (0x600107fc#32, 4, .MUL .a2 .s0 .a6),
-  (0x60010800#32, 4, .MUL .s4 .s8 .t0), (0x60010804#32, 2, .ADD .s4 .s4 .a2),
-  (0x60010806#32, 2, .SW .s4 ⟨.sp, (.int64 136)⟩), (0x60010808#32, 4, .SLTU .a2 .s4 .a2),
-  (0x6001080c#32, 2, .LW .a3 ⟨.sp, (.int64 200)⟩), (0x6001080e#32, 2, .ADD .a2 .a2 .a3),
-  (0x60010810#32, 2, .SW .a2 ⟨.sp, (.int64 132)⟩), (0x60010812#32, 2, .LW .a5 ⟨.sp, (.int64 196)⟩),
-  (0x60010814#32, 4, .MUL .t1 .s10 .a5), (0x60010818#32, 2, .ADD .t4 .x0 .t5),
-  (0x6001081a#32, 4, .MUL .a2 .a1 .t5), (0x6001081e#32, 2, .ADD .t5 .x0 .a1),
-  (0x60010820#32, 4, .ADD .t2 .a2 .t1), (0x60010824#32, 4, .SLTU .a2 .t2 .a2),
-  (0x60010828#32, 2, .ADD .a2 .a2 .a7), (0x6001082a#32, 2, .SW .a2 ⟨.sp, (.int64 96)⟩),
-  (0x6001082c#32, 4, .MUL .a2 .s0 .s7), (0x60010830#32, 4, .MUL .a3 .s8 .t4),
-  (0x60010834#32, 2, .ADD .a3 .a3 .a2), (0x60010836#32, 2, .SW .a3 ⟨.sp, (.int64 128)⟩),
-  (0x60010838#32, 4, .SLTU .a2 .a3 .a2), (0x6001083c#32, 2, .LW .a1 ⟨.sp, (.int64 192)⟩),
-  (0x6001083e#32, 2, .ADD .a1 .a1 .a2), (0x60010840#32, 2, .SW .a1 ⟨.sp, (.int64 192)⟩),
-  (0x60010842#32, 4, .MUL .a7 .s5 .a5), (0x60010846#32, 2, .ADD .a3 .x0 .a6),
-  (0x60010848#32, 4, .MUL .a2 .a6 .s10), (0x6001084c#32, 4, .ADD .t1 .a2 .a7),
-  (0x60010850#32, 4, .SLTU .a2 .t1 .a2), (0x60010854#32, 2, .ADD .a2 .a2 .s3),
-  (0x60010856#32, 2, .SW .a2 ⟨.sp, (.int64 92)⟩), (0x60010858#32, 2, .LW .a7 ⟨.sp, (.int64 140)⟩),
-  (0x6001085a#32, 4, .MUL .a2 .a7 .s10), (0x6001085e#32, 4, .MUL .a6 .s5 .a6),
-  (0x60010862#32, 2, .ADD .a6 .a6 .a2), (0x60010864#32, 4, .SLTU .a2 .a6 .a2),
-  (0x60010868#32, 2, .ADD .a2 .a2 .s11), (0x6001086a#32, 2, .SW .a2 ⟨.sp, (.int64 84)⟩),
-  (0x6001086c#32, 4, .MUL .a2 .s0 .t0), (0x60010870#32, 4, .MUL .s3 .s8 .s6),
-  (0x60010874#32, 2, .ADD .s3 .s3 .a2), (0x60010876#32, 2, .SW .s3 ⟨.sp, (.int64 120)⟩),
-  (0x60010878#32, 4, .SLTU .a2 .s3 .a2), (0x6001087c#32, 2, .LW .a4 ⟨.sp, (.int64 188)⟩),
-  (0x6001087e#32, 2, .ADD .a2 .a2 .a4), (0x60010880#32, 2, .SW .a2 ⟨.sp, (.int64 116)⟩),
-  (0x60010882#32, 4, .MUL .s8 .s8 .ra), (0x60010886#32, 4, .MUL .a2 .s0 .t4),
-  (0x6001088a#32, 2, .ADD .s8 .s8 .a2), (0x6001088c#32, 2, .SW .s8 ⟨.sp, (.int64 124)⟩),
-  (0x6001088e#32, 4, .SLTU .a2 .s8 .a2), (0x60010892#32, 2, .LW .a4 ⟨.sp, (.int64 176)⟩),
-  (0x60010894#32, 2, .ADD .a2 .a2 .a4), (0x60010896#32, 2, .SW .a2 ⟨.sp, (.int64 176)⟩),
-  (0x60010898#32, 4, .MUL .a5 .a3 .a3), (0x6001089c#32, 4, .MUL .a2 .s7 .s5),
-  (0x600108a0#32, 4, .ADD .s3 .a2 .a5), (0x600108a4#32, 4, .SLTU .a2 .s3 .a2),
-  (0x600108a8#32, 2, .LW .a3 ⟨.sp, (.int64 88)⟩), (0x600108aa#32, 2, .ADD .a2 .a2 .a3),
-  (0x600108ac#32, 2, .SW .a2 ⟨.sp, (.int64 32)⟩), (0x600108ae#32, 4, .MUL .a2 .t0 .s5),
-  (0x600108b2#32, 4, .MUL .a4 .s1 .a7), (0x600108b6#32, 2, .ADD .a4 .a4 .a2),
-  (0x600108b8#32, 4, .SLTU .a2 .a4 .a2), (0x600108bc#32, 2, .LW .a5 ⟨.sp, (.int64 80)⟩),
-  (0x600108be#32, 2, .ADD .a2 .a2 .a5), (0x600108c0#32, 2, .SW .a2 ⟨.sp, (.int64 28)⟩),
-  (0x600108c2#32, 4, .MUL .a2 .s7 .a7), (0x600108c6#32, 4, .MUL .a3 .t0 .s1),
-  (0x600108ca#32, 2, .ADD .a3 .a3 .a2), (0x600108cc#32, 4, .SLTU .s11 .a3 .a2),
-  (0x600108d0#32, 2, .LW .a2 ⟨.sp, (.int64 76)⟩), (0x600108d2#32, 2, .ADD .a2 .a2 .s11),
-  (0x600108d4#32, 2, .SW .a2 ⟨.sp, (.int64 24)⟩), (0x600108d6#32, 2, .ADD .a7 .x0 .s9),
-  (0x600108d8#32, 4, .MUL .s9 .s9 .s1), (0x600108dc#32, 4, .MUL .a2 .s7 .t0),
-  (0x600108e0#32, 2, .ADD .a1 .x0 .t0), (0x600108e2#32, 2, .ADD .a2 .a2 .s9),
-  (0x600108e4#32, 4, .SLTU .s9 .a2 .s9), (0x600108e8#32, 2, .LW .a5 ⟨.sp, (.int64 68)⟩),
-  (0x600108ea#32, 2, .ADD .a5 .a5 .s9), (0x600108ec#32, 2, .SW .a5 ⟨.sp, (.int64 20)⟩)
-]
-
-private noncomputable def tr_sq_4 : List (BitVec 32 × Nat × Operation) := [
-  (0x600108ee#32, 4, .MUL .s4 .s0 .s5), (0x600108f2#32, 4, .MUL .s11 .t5 .s6),
-  (0x600108f6#32, 4, .SLLI .t0 .s6 1), (0x600108fa#32, 4, .MULHU .a5 .a0 .t0),
-  (0x600108fe#32, 2, .SW .a5 ⟨.sp, (.int64 160)⟩), (0x60010900#32, 4, .MUL .s0 .a0 .t0),
-  (0x60010904#32, 2, .SW .s0 ⟨.sp, (.int64 204)⟩), (0x60010906#32, 2, .LW .s0 ⟨.sp, (.int64 64)⟩),
-  (0x60010908#32, 4, .MUL .a5 .a0 .s0), (0x6001090c#32, 2, .SW .a5 ⟨.sp, (.int64 196)⟩),
-  (0x6001090e#32, 4, .MULHU .a5 .a0 .s0), (0x60010912#32, 2, .SW .a5 ⟨.sp, (.int64 44)⟩),
-  (0x60010914#32, 2, .ADD .t0 .x0 .a7), (0x60010916#32, 4, .MUL .a7 .s0 .a7),
-  (0x6001091a#32, 4, .MUL .a5 .t0 .s10), (0x6001091e#32, 2, .SW .a5 ⟨.sp, (.int64 16)⟩),
-  (0x60010920#32, 4, .MUL .t0 .a0 .s1), (0x60010924#32, 4, .MUL .t5 .a0 .s7),
-  (0x60010928#32, 4, .MUL .s8 .a0 .t4), (0x6001092c#32, 4, .MUL .a5 .a0 .s2),
-  (0x60010930#32, 2, .SW .a5 ⟨.sp, (.int64 80)⟩), (0x60010932#32, 4, .MULHU .a5 .a0 .s2),
-  (0x60010936#32, 2, .SW .a5 ⟨.sp, (.int64 68)⟩), (0x60010938#32, 4, .MUL .s0 .a0 .t3),
-  (0x6001093c#32, 2, .SW .s0 ⟨.sp, (.int64 200)⟩), (0x6001093e#32, 4, .MULHU .a0 .a0 .t3),
-  (0x60010942#32, 2, .SW .a0 ⟨.sp, (.int64 140)⟩), (0x60010944#32, 4, .MUL .a5 .ra .s10),
-  (0x60010948#32, 2, .SW .a5 ⟨.sp, (.int64 152)⟩), (0x6001094a#32, 4, .MULHU .a5 .ra .s10),
-  (0x6001094e#32, 2, .SW .a5 ⟨.sp, (.int64 88)⟩), (0x60010950#32, 4, .MUL .ra .ra .s1),
-  (0x60010954#32, 4, .MUL .s1 .s6 .s1), (0x60010958#32, 4, .MUL .s9 .t4 .s5),
-  (0x6001095c#32, 4, .MUL .a0 .t4 .s7), (0x60010960#32, 2, .SW .a0 ⟨.sp, (.int64 12)⟩),
-  (0x60010962#32, 4, .MUL .a0 .s6 .s7), (0x60010966#32, 4, .MUL .a5 .s6 .s10),
-  (0x6001096a#32, 2, .SW .a5 ⟨.sp, (.int64 40)⟩), (0x6001096c#32, 4, .MULHU .a5 .s6 .s10),
-  (0x60010970#32, 2, .SW .a5 ⟨.sp, (.int64 36)⟩), (0x60010972#32, 4, .MUL .s7 .s6 .s5),
-  (0x60010976#32, 4, .MULHU .a5 .s2 .s5), (0x6001097a#32, 2, .SW .a5 ⟨.sp, (.int64 60)⟩),
-  (0x6001097c#32, 4, .MUL .a5 .s2 .s5), (0x60010980#32, 2, .SW .a5 ⟨.sp, (.int64 56)⟩),
-  (0x60010982#32, 4, .MUL .a5 .t3 .s5), (0x60010986#32, 2, .SW .a5 ⟨.sp, (.int64 76)⟩),
-  (0x60010988#32, 4, .MULHU .a5 .t3 .s5), (0x6001098c#32, 2, .SW .a5 ⟨.sp, (.int64 64)⟩),
-  (0x6001098e#32, 4, .MUL .a5 .t3 .s10), (0x60010992#32, 2, .SW .a5 ⟨.sp, (.int64 188)⟩),
-  (0x60010994#32, 4, .MULHU .a5 .t3 .s10), (0x60010998#32, 2, .SW .a5 ⟨.sp, (.int64 48)⟩),
-  (0x6001099a#32, 2, .LW .a5 ⟨.sp, (.int64 216)⟩), (0x6001099c#32, 4, .MUL .s0 .a5 .s10),
-  (0x600109a0#32, 2, .SW .s0 ⟨.sp, (.int64 208)⟩), (0x600109a2#32, 4, .MULHU .a5 .a5 .s10),
-  (0x600109a6#32, 2, .SW .a5 ⟨.sp, (.int64 52)⟩), (0x600109a8#32, 4, .MUL .t3 .a1 .s10),
-  (0x600109ac#32, 4, .MUL .s0 .a1 .a1), (0x600109b0#32, 2, .ADD .s0 .s0 .s1),
-  (0x600109b2#32, 4, .SLTU .s1 .s0 .s1), (0x600109b6#32, 2, .LW .s6 ⟨.sp, (.int64 112)⟩),
-  (0x600109b8#32, 2, .ADD .s6 .s6 .s1), (0x600109ba#32, 4, .ADD .s1 .a0 .a7),
-  (0x600109be#32, 4, .SLTU .a0 .s1 .a0), (0x600109c2#32, 2, .LW .s10 ⟨.sp, (.int64 108)⟩),
-  (0x600109c4#32, 2, .ADD .s10 .s10 .a0), (0x600109c6#32, 2, .LW .a0 ⟨.sp, (.int64 72)⟩),
-  (0x600109c8#32, 4, .ADD .t4 .a0 .s4), (0x600109cc#32, 4, .SLTU .s4 .t4 .a0),
-  (0x600109d0#32, 2, .LW .a0 ⟨.sp, (.int64 104)⟩), (0x600109d2#32, 2, .ADD .a0 .a0 .s4),
-  (0x600109d4#32, 2, .SW .a0 ⟨.sp, (.int64 108)⟩), (0x600109d6#32, 2, .ADD .t0 .t0 .t6),
-  (0x600109d8#32, 4, .SLTU .a7 .t0 .t6), (0x600109dc#32, 2, .LW .a0 ⟨.sp, (.int64 100)⟩),
-  (0x600109de#32, 2, .ADD .a0 .a0 .a7), (0x600109e0#32, 2, .SW .a0 ⟨.sp, (.int64 112)⟩),
-  (0x600109e2#32, 2, .ADD .t5 .t5 .t2), (0x600109e4#32, 4, .SLTU .a0 .t5 .t2),
-  (0x600109e8#32, 2, .LW .t2 ⟨.sp, (.int64 96)⟩), (0x600109ea#32, 2, .ADD .t2 .t2 .a0),
-  (0x600109ec#32, 2, .ADD .s11 .s11 .t1), (0x600109ee#32, 4, .SLTU .a0 .s11 .t1),
-  (0x600109f2#32, 2, .LW .t1 ⟨.sp, (.int64 92)⟩), (0x600109f4#32, 2, .ADD .t1 .t1 .a0),
-  (0x600109f6#32, 2, .ADD .s8 .s8 .a6), (0x600109f8#32, 4, .SLTU .a0 .s8 .a6)
-]
-
-private noncomputable def tr_sq_5 : List (BitVec 32 × Nat × Operation) := [
-  (0x600109fc#32, 2, .LW .a6 ⟨.sp, (.int64 84)⟩), (0x600109fe#32, 2, .ADD .a6 .a6 .a0),
-  (0x60010a00#32, 4, .ADD .a7 .s3 .t3), (0x60010a04#32, 4, .SLTU .a1 .a7 .s3),
-  (0x60010a08#32, 2, .LW .t6 ⟨.sp, (.int64 32)⟩), (0x60010a0a#32, 2, .ADD .t6 .t6 .a1),
-  (0x60010a0c#32, 2, .LW .a5 ⟨.sp, (.int64 16)⟩), (0x60010a0e#32, 2, .ADD .a5 .a5 .a4),
-  (0x60010a10#32, 4, .SLTU .a4 .a5 .a4), (0x60010a14#32, 2, .LW .a0 ⟨.sp, (.int64 28)⟩),
-  (0x60010a16#32, 2, .ADD .a4 .a4 .a0), (0x60010a18#32, 2, .ADD .s9 .s9 .a3),
-  (0x60010a1a#32, 4, .SLTU .a3 .s9 .a3), (0x60010a1e#32, 2, .LW .a0 ⟨.sp, (.int64 24)⟩),
-  (0x60010a20#32, 2, .ADD .a3 .a3 .a0), (0x60010a22#32, 4, .ADD .s3 .a2 .s7),
-  (0x60010a26#32, 4, .SLTU .a2 .s3 .a2), (0x60010a2a#32, 2, .LW .s2 ⟨.sp, (.int64 20)⟩),
-  (0x60010a2c#32, 2, .ADD .s2 .s2 .a2), (0x60010a2e#32, 2, .LW .a1 ⟨.sp, (.int64 12)⟩),
-  (0x60010a30#32, 2, .ADD .a1 .a1 .s0), (0x60010a32#32, 4, .SLTU .s0 .a1 .s0),
-  (0x60010a36#32, 2, .ADD .s6 .s6 .s0), (0x60010a38#32, 4, .ADD .s0 .s1 .ra),
-  (0x60010a3c#32, 4, .SLTU .s1 .s0 .s1), (0x60010a40#32, 4, .ADD .ra .s10 .s1),
-  (0x60010a44#32, 2, .LW .s1 ⟨.sp, (.int64 132)⟩), (0x60010a46#32, 2, .SLLI .s1 .s1 1),
-  (0x60010a48#32, 2, .LW .s10 ⟨.sp, (.int64 136)⟩), (0x60010a4a#32, 4, .SRLI .a2 .s10 31),
-  (0x60010a4e#32, 2, .OR .a2 .a2 .s1), (0x60010a50#32, 2, .SW .a2 ⟨.sp, (.int64 132)⟩),
-  (0x60010a52#32, 2, .SLLI .s10 .s10 1), (0x60010a54#32, 2, .ADD .s10 .s10 .t5),
-  (0x60010a56#32, 2, .SW .s10 ⟨.sp, (.int64 216)⟩), (0x60010a58#32, 4, .SLTU .s1 .s10 .t5),
-  (0x60010a5c#32, 2, .ADD .t2 .t2 .s1), (0x60010a5e#32, 2, .SW .t2 ⟨.sp, (.int64 104)⟩),
-  (0x60010a60#32, 2, .LW .s1 ⟨.sp, (.int64 192)⟩), (0x60010a62#32, 2, .SLLI .s1 .s1 1),
-  (0x60010a64#32, 2, .LW .s5 ⟨.sp, (.int64 128)⟩), (0x60010a66#32, 4, .SRLI .a2 .s5 31),
-  (0x60010a6a#32, 2, .OR .a2 .a2 .s1), (0x60010a6c#32, 2, .SW .a2 ⟨.sp, (.int64 136)⟩),
-  (0x60010a6e#32, 2, .LW .s7 ⟨.sp, (.int64 44)⟩), (0x60010a70#32, 2, .ADD .s7 .s7 .t1),
-  (0x60010a72#32, 2, .LW .a0 ⟨.sp, (.int64 116)⟩), (0x60010a74#32, 2, .SLLI .a0 .a0 1),
-  (0x60010a76#32, 2, .LW .a2 ⟨.sp, (.int64 120)⟩), (0x60010a78#32, 4, .SRLI .s1 .a2 31),
-  (0x60010a7c#32, 2, .OR .a0 .a0 .s1), (0x60010a7e#32, 2, .SW .a0 ⟨.sp, (.int64 116)⟩),
-  (0x60010a80#32, 2, .SLLI .a2 .a2 1), (0x60010a82#32, 2, .ADD .a2 .a2 .s8),
-  (0x60010a84#32, 2, .SW .a2 ⟨.sp, (.int64 192)⟩), (0x60010a86#32, 4, .SLTU .a2 .a2 .s8),
-  (0x60010a8a#32, 4, .ADD .s8 .a6 .a2), (0x60010a8e#32, 2, .LW .a2 ⟨.sp, (.int64 176)⟩),
-  (0x60010a90#32, 2, .SLLI .a2 .a2 1), (0x60010a92#32, 2, .LW .a6 ⟨.sp, (.int64 124)⟩),
-  (0x60010a94#32, 4, .SRLI .s1 .a6 31), (0x60010a98#32, 2, .OR .a2 .a2 .s1),
-  (0x60010a9a#32, 2, .SW .a2 ⟨.sp, (.int64 120)⟩), (0x60010a9c#32, 2, .LW .a0 ⟨.sp, (.int64 160)⟩),
-  (0x60010a9e#32, 2, .ADD .t6 .t6 .a0), (0x60010aa0#32, 2, .LW .a0 ⟨.sp, (.int64 68)⟩),
-  (0x60010aa2#32, 2, .ADD .a0 .a0 .a4), (0x60010aa4#32, 2, .SW .a0 ⟨.sp, (.int64 160)⟩),
-  (0x60010aa6#32, 2, .LW .a4 ⟨.sp, (.int64 80)⟩), (0x60010aa8#32, 2, .ADD .a4 .a4 .a5),
-  (0x60010aaa#32, 4, .SLTU .a5 .a4 .a5), (0x60010aae#32, 2, .LW .t3 ⟨.sp, (.int64 148)⟩),
-  (0x60010ab0#32, 2, .ADD .t3 .t3 .a5), (0x60010ab2#32, 2, .LW .s4 ⟨.sp, (.int64 36)⟩),
-  (0x60010ab4#32, 2, .ADD .s4 .s4 .a3), (0x60010ab6#32, 2, .LW .a3 ⟨.sp, (.int64 40)⟩),
-  (0x60010ab8#32, 2, .ADD .a3 .a3 .s9), (0x60010aba#32, 4, .SLTU .s1 .a3 .s9),
-  (0x60010abe#32, 2, .LW .s9 ⟨.sp, (.int64 140)⟩), (0x60010ac0#32, 2, .ADD .s9 .s9 .s1),
-  (0x60010ac2#32, 2, .LW .t5 ⟨.sp, (.int64 88)⟩), (0x60010ac4#32, 2, .ADD .t5 .t5 .s2),
-  (0x60010ac6#32, 2, .LW .s1 ⟨.sp, (.int64 152)⟩), (0x60010ac8#32, 2, .ADD .s1 .s1 .s3),
-  (0x60010aca#32, 4, .SLTU .a0 .s1 .s3), (0x60010ace#32, 2, .LW .s3 ⟨.sp, (.int64 144)⟩),
-  (0x60010ad0#32, 2, .ADD .s3 .s3 .a0), (0x60010ad2#32, 2, .LW .a0 ⟨.sp, (.int64 60)⟩),
-  (0x60010ad4#32, 2, .ADD .s6 .s6 .a0), (0x60010ad6#32, 2, .LW .a2 ⟨.sp, (.int64 56)⟩)
-]
-
-private noncomputable def tr_sq_6 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010ad8#32, 2, .ADD .a2 .a2 .a1), (0x60010ada#32, 4, .SLTU .a1 .a2 .a1),
-  (0x60010ade#32, 2, .LW .t2 ⟨.sp, (.int64 48)⟩), (0x60010ae0#32, 2, .ADD .t2 .t2 .a1),
-  (0x60010ae2#32, 2, .LW .a0 ⟨.sp, (.int64 64)⟩), (0x60010ae4#32, 2, .ADD .ra .ra .a0),
-  (0x60010ae6#32, 2, .LW .a1 ⟨.sp, (.int64 76)⟩), (0x60010ae8#32, 2, .ADD .a1 .a1 .s0),
-  (0x60010aea#32, 4, .SLTU .s0 .a1 .s0), (0x60010aee#32, 2, .LW .t1 ⟨.sp, (.int64 52)⟩),
-  (0x60010af0#32, 2, .ADD .t1 .t1 .s0), (0x60010af2#32, 2, .LW .a0 ⟨.sp, (.int64 108)⟩),
-  (0x60010af4#32, 2, .SLLI .a0 .a0 1), (0x60010af6#32, 4, .SRLI .s10 .t4 31),
-  (0x60010afa#32, 4, .OR .s10 .a0 .s10), (0x60010afe#32, 2, .SLLI .t4 .t4 1),
-  (0x60010b00#32, 2, .ADD .t4 .t4 .t0), (0x60010b02#32, 4, .SLTU .a5 .t4 .t0),
-  (0x60010b06#32, 2, .LW .t0 ⟨.sp, (.int64 112)⟩), (0x60010b08#32, 2, .ADD .t0 .t0 .a5),
-  (0x60010b0a#32, 2, .LW .a0 ⟨.sp, (.int64 132)⟩), (0x60010b0c#32, 2, .LW .a5 ⟨.sp, (.int64 104)⟩),
-  (0x60010b0e#32, 2, .ADD .a0 .a0 .a5), (0x60010b10#32, 2, .SW .a0 ⟨.sp, (.int64 176)⟩),
-  (0x60010b12#32, 2, .LW .a0 ⟨.sp, (.int64 196)⟩), (0x60010b14#32, 2, .ADD .a0 .a0 .s11),
-  (0x60010b16#32, 4, .SLTU .s0 .a0 .s11), (0x60010b1a#32, 4, .ADD .s11 .s7 .s0),
-  (0x60010b1e#32, 4, .SLLI .a5 .s5 1), (0x60010b22#32, 4, .ADD .s7 .a0 .a5),
-  (0x60010b26#32, 4, .SLTU .a0 .s7 .a0), (0x60010b2a#32, 2, .LW .s5 ⟨.sp, (.int64 136)⟩),
-  (0x60010b2c#32, 2, .ADD .s5 .s5 .a0), (0x60010b2e#32, 2, .LW .s2 ⟨.sp, (.int64 116)⟩),
-  (0x60010b30#32, 2, .ADD .s2 .s2 .s8), (0x60010b32#32, 2, .LW .a5 ⟨.sp, (.int64 204)⟩),
-  (0x60010b34#32, 2, .ADD .a5 .a5 .a7), (0x60010b36#32, 4, .SLTU .s0 .a5 .a7),
-  (0x60010b3a#32, 2, .ADD .t6 .t6 .s0), (0x60010b3c#32, 4, .SLLI .s0 .a6 1),
-  (0x60010b40#32, 4, .ADD .a6 .a5 .s0), (0x60010b44#32, 4, .SLTU .a5 .a6 .a5),
-  (0x60010b48#32, 2, .LW .a0 ⟨.sp, (.int64 120)⟩), (0x60010b4a#32, 2, .ADD .a5 .a5 .a0),
-  (0x60010b4c#32, 2, .LW .a0 ⟨.sp, (.int64 160)⟩), (0x60010b4e#32, 2, .ADD .t3 .t3 .a0),
-  (0x60010b50#32, 2, .ADD .s4 .s4 .s9), (0x60010b52#32, 2, .LW .s0 ⟨.sp, (.int64 200)⟩),
-  (0x60010b54#32, 2, .ADD .s0 .s0 .a3), (0x60010b56#32, 4, .SLTU .a3 .s0 .a3),
-  (0x60010b5a#32, 2, .LW .s8 ⟨.sp, (.int64 164)⟩), (0x60010b5c#32, 2, .ADD .s8 .s8 .a3),
-  (0x60010b5e#32, 2, .ADD .t5 .t5 .s3), (0x60010b60#32, 2, .ADD .t2 .t2 .s6),
-  (0x60010b62#32, 2, .LW .a3 ⟨.sp, (.int64 188)⟩), (0x60010b64#32, 2, .ADD .a3 .a3 .a2),
-  (0x60010b66#32, 4, .SLTU .a2 .a3 .a2), (0x60010b6a#32, 2, .LW .a0 ⟨.sp, (.int64 156)⟩),
-  (0x60010b6c#32, 2, .ADD .a2 .a2 .a0), (0x60010b6e#32, 2, .ADD .t1 .t1 .ra),
-  (0x60010b70#32, 4, .ADD .a7 .t0 .s10), (0x60010b74#32, 2, .ADD .s11 .s11 .s5),
-  (0x60010b76#32, 2, .ADD .t6 .t6 .a5), (0x60010b78#32, 2, .LW .a5 ⟨.sp, (.int64 180)⟩),
-  (0x60010b7a#32, 2, .SLLI .a5 .a5 1), (0x60010b7c#32, 2, .ADD .a5 .a5 .a4),
-  (0x60010b7e#32, 4, .SLTU .a4 .a5 .a4), (0x60010b82#32, 2, .ADD .t3 .t3 .a4),
-  (0x60010b84#32, 2, .ADD .s4 .s4 .s8), (0x60010b86#32, 2, .LW .a4 ⟨.sp, (.int64 168)⟩),
-  (0x60010b88#32, 2, .SLLI .a4 .a4 1), (0x60010b8a#32, 2, .ADD .a4 .a4 .s1),
-  (0x60010b8c#32, 4, .SLTU .s1 .a4 .s1), (0x60010b90#32, 2, .ADD .t5 .t5 .s1),
-  (0x60010b92#32, 2, .ADD .a2 .a2 .t2), (0x60010b94#32, 2, .LW .s1 ⟨.sp, (.int64 208)⟩),
-  (0x60010b96#32, 2, .ADD .s1 .s1 .a1), (0x60010b98#32, 4, .SLTU .a1 .s1 .a1),
-  (0x60010b9c#32, 2, .ADD .t1 .t1 .a1), (0x60010b9e#32, 2, .LW .a0 ⟨.sp, (.int64 184)⟩),
-  (0x60010ba0#32, 2, .SLLI .a0 .a0 1), (0x60010ba2#32, 2, .ADD .a0 .a0 .s0),
-  (0x60010ba4#32, 4, .SLTU .s0 .a0 .s0), (0x60010ba8#32, 2, .ADD .s0 .s0 .s4),
-  (0x60010baa#32, 2, .LW .a1 ⟨.sp, (.int64 172)⟩), (0x60010bac#32, 2, .SLLI .a1 .a1 1),
-  (0x60010bae#32, 2, .ADD .a1 .a1 .a3), (0x60010bb0#32, 4, .SLTU .a3 .a1 .a3),
-  (0x60010bb4#32, 4, .ADD .t0 .a2 .a3), (0x60010bb8#32, 2, .LW .a3 ⟨.sp, (.int64 212)⟩)
-]
-
-private noncomputable def tr_sq_7 : List (BitVec 32 × Nat × Operation) := [
-  (0x60010bba#32, 4, .SW .t4 ⟨.a3, (.int64 0)⟩), (0x60010bbe#32, 4, .SW .a7 ⟨.a3, (.int64 4)⟩),
-  (0x60010bc2#32, 2, .LW .a2 ⟨.sp, (.int64 216)⟩), (0x60010bc4#32, 2, .SW .a2 ⟨.a3, (.int64 8)⟩),
-  (0x60010bc6#32, 2, .LW .a2 ⟨.sp, (.int64 176)⟩), (0x60010bc8#32, 2, .SW .a2 ⟨.a3, (.int64 12)⟩),
-  (0x60010bca#32, 4, .SW .s7 ⟨.a3, (.int64 16)⟩), (0x60010bce#32, 4, .SW .s11 ⟨.a3, (.int64 20)⟩),
-  (0x60010bd2#32, 2, .LW .a2 ⟨.sp, (.int64 192)⟩), (0x60010bd4#32, 2, .SW .a2 ⟨.a3, (.int64 24)⟩),
-  (0x60010bd6#32, 4, .SW .s2 ⟨.a3, (.int64 28)⟩), (0x60010bda#32, 4, .SW .a6 ⟨.a3, (.int64 32)⟩),
-  (0x60010bde#32, 4, .SW .t6 ⟨.a3, (.int64 36)⟩), (0x60010be2#32, 2, .SW .a5 ⟨.a3, (.int64 40)⟩),
-  (0x60010be4#32, 4, .SW .t3 ⟨.a3, (.int64 44)⟩), (0x60010be8#32, 2, .SW .a0 ⟨.a3, (.int64 48)⟩),
-  (0x60010bea#32, 2, .SW .s0 ⟨.a3, (.int64 52)⟩), (0x60010bec#32, 2, .SW .a4 ⟨.a3, (.int64 56)⟩),
-  (0x60010bee#32, 4, .SW .t5 ⟨.a3, (.int64 60)⟩), (0x60010bf2#32, 2, .SW .a1 ⟨.a3, (.int64 64)⟩),
-  (0x60010bf4#32, 4, .SW .t0 ⟨.a3, (.int64 68)⟩), (0x60010bf8#32, 2, .SW .s1 ⟨.a3, (.int64 72)⟩),
-  (0x60010bfa#32, 4, .SW .t1 ⟨.a3, (.int64 76)⟩), (0x60010bfe#32, 4, .LW .ra ⟨.sp, (.int64 268)⟩),
-  (0x60010c02#32, 4, .LW .s0 ⟨.sp, (.int64 264)⟩), (0x60010c06#32, 4, .LW .s1 ⟨.sp, (.int64 260)⟩),
-  (0x60010c0a#32, 4, .LW .s2 ⟨.sp, (.int64 256)⟩), (0x60010c0e#32, 2, .LW .s3 ⟨.sp, (.int64 252)⟩),
-  (0x60010c10#32, 2, .LW .s4 ⟨.sp, (.int64 248)⟩), (0x60010c12#32, 2, .LW .s5 ⟨.sp, (.int64 244)⟩),
-  (0x60010c14#32, 2, .LW .s6 ⟨.sp, (.int64 240)⟩), (0x60010c16#32, 2, .LW .s7 ⟨.sp, (.int64 236)⟩),
-  (0x60010c18#32, 2, .LW .s8 ⟨.sp, (.int64 232)⟩), (0x60010c1a#32, 2, .LW .s9 ⟨.sp, (.int64 228)⟩),
-  (0x60010c1c#32, 2, .LW .s10 ⟨.sp, (.int64 224)⟩),
-  (0x60010c1e#32, 2, .LW .s11 ⟨.sp, (.int64 220)⟩), (0x60010c20#32, 2, .ADDI .sp .sp (.int64 272))
-]
-
-private theorem chk_sq_1 : boot0CheckTrace tr_sq_1 := by decide
-private theorem chk_sq_2 : boot0CheckTrace tr_sq_2 := by decide
-private theorem chk_sq_3 : boot0CheckTrace tr_sq_3 := by decide
-private theorem chk_sq_4 : boot0CheckTrace tr_sq_4 := by decide
-private theorem chk_sq_5 : boot0CheckTrace tr_sq_5 := by decide
-private theorem chk_sq_6 : boot0CheckTrace tr_sq_6 := by decide
-private theorem chk_sq_7 : boot0CheckTrace tr_sq_7 := by decide
+/-! ## 3. Reflective 579-Instruction Machine-Code Execution (`cryptoSymRunV2`) -/
 
 private theorem boot0_sq_ret :
     boot0FetchDecode 0x6001_0c22#32 = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
 
 private noncomputable def runSqA (cs0 : CryptoSymStateV2) : Option CryptoSymStateV2 :=
-  match cryptoSymTraceV2 tr_sq_1 cs0 with
-  | none => none
-  | some cs1 =>
-    match cryptoSymTraceV2 tr_sq_2 cs1 with
-    | none => none
-    | some cs2 =>
-      match cryptoSymTraceV2 tr_sq_3 cs2 with
-      | none => none
-      | some cs3 =>
-        match cryptoSymTraceV2 tr_sq_4 cs3 with
-        | none => none
-        | some cs4 =>
-          match cryptoSymTraceV2 tr_sq_5 cs4 with
-          | none => none
-          | some cs5 => cryptoSymTraceV2 tr_sq_6 cs5
+  cryptoSymRunV2 541 cs0
 
 private theorem runSqA_sound (env : MmioEnv 32) (cs0 cs6 : CryptoSymStateV2)
     (frame : Mem 32 → Prop) (st0 : MmioState 32)
     (hMatch : cs0.Matches frame st0) (hRun : runSqA cs0 = some cs6) :
     ∃ st6 : MmioState 32,
-      Boot0Steps env 541 st0 st6 ∧ st6.mmioLog = st0.mmioLog ∧ cs6.Matches frame st6 := by
-  unfold runSqA at hRun
-  cases h1 : cryptoSymTraceV2 tr_sq_1 cs0 with
-  | none => rw [h1] at hRun; cases hRun
-  | some cs1 =>
-    rw [h1] at hRun; dsimp only at hRun
-    cases h2 : cryptoSymTraceV2 tr_sq_2 cs1 with
-    | none => rw [h2] at hRun; cases hRun
-    | some cs2 =>
-      rw [h2] at hRun; dsimp only at hRun
-      cases h3 : cryptoSymTraceV2 tr_sq_3 cs2 with
-      | none => rw [h3] at hRun; cases hRun
-      | some cs3 =>
-        rw [h3] at hRun; dsimp only at hRun
-        cases h4 : cryptoSymTraceV2 tr_sq_4 cs3 with
-        | none => rw [h4] at hRun; cases hRun
-        | some cs4 =>
-          rw [h4] at hRun; dsimp only at hRun
-          cases h5 : cryptoSymTraceV2 tr_sq_5 cs4 with
-          | none => rw [h5] at hRun; cases hRun
-          | some cs5 =>
-            rw [h5] at hRun; dsimp only at hRun
-            obtain ⟨st1, hB1, hL1, hM1⟩ := cryptoSymTraceV2_sound env tr_sq_1 chk_sq_1 hMatch h1
-            obtain ⟨st2, hB2, hL2, hM2⟩ := cryptoSymTraceV2_sound env tr_sq_2 chk_sq_2 hM1 h2
-            obtain ⟨st3, hB3, hL3, hM3⟩ := cryptoSymTraceV2_sound env tr_sq_3 chk_sq_3 hM2 h3
-            obtain ⟨st4, hB4, hL4, hM4⟩ := cryptoSymTraceV2_sound env tr_sq_4 chk_sq_4 hM3 h4
-            obtain ⟨st5, hB5, hL5, hM5⟩ := cryptoSymTraceV2_sound env tr_sq_5 chk_sq_5 hM4 h5
-            obtain ⟨st6, hB6, hL6, hM6⟩ := cryptoSymTraceV2_sound env tr_sq_6 chk_sq_6 hM5 hRun
-            exact ⟨st6, ((((hB1.trans hB2).trans hB3).trans hB4).trans hB5).trans hB6,
-              by rw [hL6, hL5, hL4, hL3, hL2, hL1], hM6⟩
-
-private theorem regs_withSet_a3_eq {α : Type} (cr : CryptoRegsV2) (v : RVal)
-    (k : CryptoRegsV2 → α) : cr.withSet .a3 v k = k (cr.set .a3 v) := by
-  cases cr with
-  | mk lo hi =>
-    cases lo with
-    | mk q0 q1 q2 q3 =>
-      cases q3; rfl
+      Boot0Steps env 541 st0 st6 ∧ st6.mmioLog = st0.mmioLog ∧ cs6.Matches frame st6 :=
+  cryptoSymRunV2_sound env 541 hRun hMatch
 
 private noncomputable def runSq7 {α : Type} (pOut : BitVec 32) (summary : CryptoSymStateV2 → α)
     (cs0 : CryptoSymStateV2) : Option (BitVec 32 × BitVec 32 × α) :=
@@ -1151,7 +782,7 @@ private noncomputable def runSq7 {α : Type} (pOut : BitVec 32) (summary : Crypt
   | none => none
   | some ⟨pc6, regs6, mem6⟩ =>
     regs6.withSet .a3 (.ptr 1 pOut 0#32) fun regs6b =>
-      match cryptoSymTraceV2 tr_sq_7 ⟨pc6, regs6b, mem6⟩ with
+      match cryptoSymRunV2 37 ⟨pc6, regs6b, mem6⟩ with
       | none => none
       | some cs7 => some ((regs6.get .a3).eval, mem6.baseOf 1, summary cs7)
 
@@ -1170,8 +801,8 @@ private theorem runSq7_sound {α : Type} (env : MmioEnv 32) (pOut : BitVec 32)
     cases cs6 with
     | mk pc6 regs6 mem6 =>
       rw [hA] at hRun; dsimp only at hRun
-      rw [regs_withSet_a3_eq] at hRun
-      cases h7 : cryptoSymTraceV2 tr_sq_7 ⟨pc6, regs6.set .a3 (.ptr 1 pOut 0#32), mem6⟩ with
+      rw [CryptoRegsV2.withSet_eq] at hRun
+      cases h7 : cryptoSymRunV2 37 ⟨pc6, regs6.set .a3 (.ptr 1 pOut 0#32), mem6⟩ with
       | none => rw [h7] at hRun; cases hRun
       | some cs7 =>
         rw [h7] at hRun; dsimp only at hRun
@@ -1199,7 +830,7 @@ private theorem runSq7_sound {α : Type} (env : MmioEnv 32) (pOut : BitVec 32)
               · rename_i hc; exact absurd hc.1 hr
               · rfl
           rwa [hRfEq] at hSet
-        obtain ⟨st7, hB7, hLog7, hM7⟩ := cryptoSymTraceV2_sound env tr_sq_7 chk_sq_7 hRetag h7
+        obtain ⟨st7, hB7, hLog7, hM7⟩ := cryptoSymRunV2_sound env 37 h7 hRetag
         exact ⟨cs7, st7, hBA.trans hB7, hLog7.trans hLogA, hM7, hSum⟩
 
 private structure SqCal12 where

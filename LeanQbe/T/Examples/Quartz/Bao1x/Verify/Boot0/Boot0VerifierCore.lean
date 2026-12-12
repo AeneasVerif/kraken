@@ -82,7 +82,7 @@ theorem pc32_pc64 (a : BitVec 32) : (pc64 a).toBitVec.setWidth 32 = a := by
   change ((a.setWidth 64).setWidth 32).getLsbD i = a.getLsbD i
   simp [hi]
 
-theorem byteAt_bao1xBoot0Bytes (off : Nat) :
+private theorem byteAt_bao1xBoot0Bytes (off : Nat) :
     Kraken.RISCV.byteAt bao1xBoot0Bytes off = boot0ByteAt off := by
   unfold Kraken.RISCV.byteAt
   by_cases h : off < bao1xBoot0Bytes.size
@@ -94,12 +94,12 @@ theorem byteAt_bao1xBoot0Bytes (off : Nat) :
     unfold boot0ByteAt
     simp [hge]
 
-theorem readU16LE_bao1xBoot0Bytes (off : Nat) :
+private theorem readU16LE_bao1xBoot0Bytes (off : Nat) :
     Kraken.RISCV.readU16LE bao1xBoot0Bytes off = boot0U16At off := by
   unfold Kraken.RISCV.readU16LE boot0U16At
   rw [byteAt_bao1xBoot0Bytes, byteAt_bao1xBoot0Bytes]
 
-theorem readU32LE_bao1xBoot0Bytes (off : Nat) :
+private theorem readU32LE_bao1xBoot0Bytes (off : Nat) :
     Kraken.RISCV.readU32LE bao1xBoot0Bytes off = boot0U32At off := by
   unfold Kraken.RISCV.readU32LE boot0U32At
   rw [byteAt_bao1xBoot0Bytes, byteAt_bao1xBoot0Bytes,
@@ -255,7 +255,7 @@ theorem boot0FetchDecode_eq_kraken (pc : BitVec 32) :
 
 /-- Generic reduction of `Kraken.RISCV.stepB` from `fetchDecode` (independent of concrete image
 bytes — avoids unfolding `bao1xBoot0Bytes` inside the kernel!). -/
-theorem stepB_of_fetchDecode (cfg : Config) (img : ByteArray) (baseAddr : BitVec cfg.bits)
+private theorem stepB_of_fetchDecode (cfg : Config) (img : ByteArray) (baseAddr : BitVec cfg.bits)
     {st : MachineState cfg.bits} {sz : Nat} {ins : Kraken.RISCV.Instr}
     (hDec : Kraken.RISCV.fetchDecode cfg img baseAddr st.pc = some (sz, ins)) :
     Kraken.RISCV.stepB cfg img baseAddr st .done =
@@ -506,7 +506,7 @@ theorem trappedInBoot0_of_step {env : MmioEnv 32} {s s' : MmioState 32}
   ⟨hIn, trappedInBoot0_of_step_aux hIn hStep hTrap⟩
 
 /-- Backward closure of `TrappedInBoot0` across a multi-step prefix inside `boot0` ROM. -/
-theorem trappedInBoot0_of_steps {env : MmioEnv 32} :
+private theorem trappedInBoot0_of_steps {env : MmioEnv 32} :
     ∀ {n : Nat} {s s' : MmioState 32},
       (∀ k ≤ n, ∀ sk, Boot0Steps env k s sk → InBoot0Rom (pc32 sk)) →
       Boot0Steps env n s s' →
@@ -2091,7 +2091,8 @@ theorem symExecStep_sound_full (env : MmioEnv 32) {sym sym' : SymBlockState} {st
 
 /-- **Single-Step Symbolic Soundness directly on `Kraken.RISCV.MmioByteStep .rv32imacM` (`<=
 std3`):** -/
-theorem symExecStep_sound (env : MmioEnv 32) {sym sym' : SymBlockState} {st : MmioState 32}
+private theorem symExecStep_sound (env : MmioEnv 32) {sym sym' : SymBlockState}
+    {st : MmioState 32}
     (hLayout : Bao1xMmioMemLayout st.mach.data.dmem)
     (hTracked : ∀ p ∈ sym.csrs, isTrackedCsr p.1 = true)
     (hMatch : sym.matches st)
@@ -2109,7 +2110,7 @@ theorem symExecStep_sound (env : MmioEnv 32) {sym sym' : SymBlockState} {st : Mm
 
 /-- Full multi-step symbolic soundness exposing `dmem` preservation and non-CSR IRQ-CSR
 preservation (`mstatus`, `mie`, `mim`) directly from `symExecStep_sound_full` (`<= std3`). -/
-theorem symExecSteps_sound_full (env : MmioEnv 32) :
+private theorem symExecSteps_sound_full (env : MmioEnv 32) :
     ∀ (n : Nat) {sym sym' : SymBlockState} {st : MmioState 32},
       Bao1xMmioMemLayout st.mach.data.dmem →
       (∀ p ∈ sym.csrs, isTrackedCsr p.1 = true) →

@@ -33,232 +33,89 @@ public section
 
 /-! ## 1. Montgomery Helpers (`n_6..n_8`, `q_0..q_7`) & Verified Sub-Traces (`6..10` + Epilogue) -/
 
-private theorem montP6_snd_eq (z : Fin 17 → BitVec 64) : (montP6 z).2 = (s64Lo ((montP5 z).1 + z
-    (f17 6) + mL64 (montP2 z).2 (f9 4) + mL64 (montP3 z).2 (f9 3) + mL64 (montP4 z).2 (f9 2) + mL64
-    (montP5 z).2 (f9 1)) * SCALAR_LFACTOR) &&& SCALAR_M29 := rfl
-private theorem montP6_fst_eq (z : Fin 17 → BitVec 64) : (((montP5 z).1 + z (f17 6) + mL64 (montP2
-    z).2 (f9 4) + mL64 (montP3 z).2 (f9 3) + mL64 (montP4 z).2 (f9 2) + mL64 (montP5 z).2 (f9 1)) +
-    mL64 (montP6 z).2 (f9 0)).ushiftRight 29 = (montP6 z).1 := rfl
-private theorem u64_mul_L8_lo_p6 (z : Fin 17 → BitVec 64) : (s64Lo ((montP5 z).1 + z (f17 6) + mL64
+theorem montP6_snd_eq (z : Fin 17 → BitVec 64) : (montP6 z).2 = (s64Lo ((montP5 z).1 + z
+    (f17 6) + mL64 (montP2 z).2 (f9 4) + mL64 (montP3 z).2 (f9 3) + mL64 (montP4 z).2 (f9 2) +
+    mL64 (montP5 z).2 (f9 1)) * SCALAR_LFACTOR) &&& SCALAR_M29 := scalarMontPart1_snd_eq _
+theorem montP6_fst_eq (z : Fin 17 → BitVec 64) : (((montP5 z).1 + z (f17 6) + mL64 (montP2
+    z).2 (f9 4) + mL64 (montP3 z).2 (f9 3) + mL64 (montP4 z).2 (f9 2) + mL64 (montP5 z).2
+    (f9 1)) + mL64 (montP6 z).2 (f9 0)).ushiftRight 29 = (montP6 z).1 := scalarMontPart1_fst_eq _
+theorem u64_mul_L8_lo_p6 (z : Fin 17 → BitVec 64) : (s64Lo ((montP5 z).1 + z (f17 6) + mL64
     (montP2 z).2 (f9 4) + mL64 (montP3 z).2 (f9 3) + mL64 (montP4 z).2 (f9 2) + mL64 (montP5 z).2
-    (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP6 z).2 (f9 8)) := u64_mul_L8_lo_raw _
-private theorem u64_mul_L8_lo_m6 (z : Fin 17 → BitVec 64) : (montP6 z).2 <<< 20 = s64Lo (mL64
-    (montP6 z).2 (f9 8)) := u64_mul_L8_lo_masked _
-private theorem u64_mul_L8_hi_p6 (z : Fin 17 → BitVec 64) : (montP6 z).2.ushiftRight 12 = s64Hi
-    (mL64 (montP6 z).2 (f9 8)) := u64_mul_L8_hi_masked _
-private theorem montP7_snd_eq (z : Fin 17 → BitVec 64) : (montP7 z).2 = (s64Lo ((montP6 z).1 + z
-    (f17 7) + mL64 (montP3 z).2 (f9 4) + mL64 (montP4 z).2 (f9 3) + mL64 (montP5 z).2 (f9 2) + mL64
-    (montP6 z).2 (f9 1)) * SCALAR_LFACTOR) &&& SCALAR_M29 := rfl
-private theorem montP7_fst_eq (z : Fin 17 → BitVec 64) : (((montP6 z).1 + z (f17 7) + mL64 (montP3
-    z).2 (f9 4) + mL64 (montP4 z).2 (f9 3) + mL64 (montP5 z).2 (f9 2) + mL64 (montP6 z).2 (f9 1)) +
-    mL64 (montP7 z).2 (f9 0)).ushiftRight 29 = (montP7 z).1 := rfl
-private theorem u64_mul_L8_lo_p7 (z : Fin 17 → BitVec 64) : (s64Lo ((montP6 z).1 + z (f17 7) + mL64
+    (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP6 z).2 (f9 8)) := u64_mul_L8_lo_part1 _
+theorem u64_mul_L8_lo_m6 (z : Fin 17 → BitVec 64) : (montP6 z).2 <<< 20 = s64Lo (mL64
+    (montP6 z).2 (f9 8)) := u64_mul_L8_lo_m_part1 _
+theorem u64_mul_L8_hi_p6 (z : Fin 17 → BitVec 64) : (montP6 z).2.ushiftRight 12 = s64Hi
+    (mL64 (montP6 z).2 (f9 8)) := u64_mul_L8_hi_part1 _
+theorem montP7_snd_eq (z : Fin 17 → BitVec 64) : (montP7 z).2 = (s64Lo ((montP6 z).1 + z
+    (f17 7) + mL64 (montP3 z).2 (f9 4) + mL64 (montP4 z).2 (f9 3) + mL64 (montP5 z).2 (f9 2) +
+    mL64 (montP6 z).2 (f9 1)) * SCALAR_LFACTOR) &&& SCALAR_M29 := scalarMontPart1_snd_eq _
+theorem montP7_fst_eq (z : Fin 17 → BitVec 64) : (((montP6 z).1 + z (f17 7) + mL64 (montP3
+    z).2 (f9 4) + mL64 (montP4 z).2 (f9 3) + mL64 (montP5 z).2 (f9 2) + mL64 (montP6 z).2
+    (f9 1)) + mL64 (montP7 z).2 (f9 0)).ushiftRight 29 = (montP7 z).1 := scalarMontPart1_fst_eq _
+theorem u64_mul_L8_lo_p7 (z : Fin 17 → BitVec 64) : (s64Lo ((montP6 z).1 + z (f17 7) + mL64
     (montP3 z).2 (f9 4) + mL64 (montP4 z).2 (f9 3) + mL64 (montP5 z).2 (f9 2) + mL64 (montP6 z).2
-    (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP7 z).2 (f9 8)) := u64_mul_L8_lo_raw _
-private theorem u64_mul_L8_lo_m7 (z : Fin 17 → BitVec 64) : (montP7 z).2 <<< 20 = s64Lo (mL64
-    (montP7 z).2 (f9 8)) := u64_mul_L8_lo_masked _
-private theorem u64_mul_L8_hi_p7 (z : Fin 17 → BitVec 64) : (montP7 z).2.ushiftRight 12 = s64Hi
-    (mL64 (montP7 z).2 (f9 8)) := u64_mul_L8_hi_masked _
-private theorem montP8_snd_eq (z : Fin 17 → BitVec 64) : (montP8 z).2 = (s64Lo ((montP7 z).1 + z
-    (f17 8) + mL64 (montP0 z).2 (f9 8) + mL64 (montP4 z).2 (f9 4) + mL64 (montP5 z).2 (f9 3) + mL64
-    (montP6 z).2 (f9 2) + mL64 (montP7 z).2 (f9 1)) * SCALAR_LFACTOR) &&& SCALAR_M29 := rfl
-private theorem montP8_fst_eq (z : Fin 17 → BitVec 64) : (((montP7 z).1 + z (f17 8) + mL64 (montP0
-    z).2 (f9 8) + mL64 (montP4 z).2 (f9 4) + mL64 (montP5 z).2 (f9 3) + mL64 (montP6 z).2 (f9 2) +
-    mL64 (montP7 z).2 (f9 1)) + mL64 (montP8 z).2 (f9 0)).ushiftRight 29 = (montP8 z).1 := rfl
-private theorem u64_mul_L8_lo_p8 (z : Fin 17 → BitVec 64) : (s64Lo ((montP7 z).1 + z (f17 8) + mL64
+    (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP7 z).2 (f9 8)) := u64_mul_L8_lo_part1 _
+theorem u64_mul_L8_lo_m7 (z : Fin 17 → BitVec 64) : (montP7 z).2 <<< 20 = s64Lo (mL64
+    (montP7 z).2 (f9 8)) := u64_mul_L8_lo_m_part1 _
+theorem u64_mul_L8_hi_p7 (z : Fin 17 → BitVec 64) : (montP7 z).2.ushiftRight 12 = s64Hi
+    (mL64 (montP7 z).2 (f9 8)) := u64_mul_L8_hi_part1 _
+theorem montP8_snd_eq (z : Fin 17 → BitVec 64) : (montP8 z).2 = (s64Lo ((montP7 z).1 + z
+    (f17 8) + mL64 (montP0 z).2 (f9 8) + mL64 (montP4 z).2 (f9 4) + mL64 (montP5 z).2 (f9 3) +
+    mL64 (montP6 z).2 (f9 2) + mL64 (montP7 z).2 (f9 1)) * SCALAR_LFACTOR) &&& SCALAR_M29 :=
+  scalarMontPart1_snd_eq _
+theorem montP8_fst_eq (z : Fin 17 → BitVec 64) : (((montP7 z).1 + z (f17 8) + mL64 (montP0
+    z).2 (f9 8) + mL64 (montP4 z).2 (f9 4) + mL64 (montP5 z).2 (f9 3) + mL64 (montP6 z).2
+    (f9 2) + mL64 (montP7 z).2 (f9 1)) + mL64 (montP8 z).2 (f9 0)).ushiftRight 29 = (montP8 z).1 :=
+  scalarMontPart1_fst_eq _
+theorem u64_mul_L8_lo_p8 (z : Fin 17 → BitVec 64) : (s64Lo ((montP7 z).1 + z (f17 8) + mL64
     (montP0 z).2 (f9 8) + mL64 (montP4 z).2 (f9 4) + mL64 (montP5 z).2 (f9 3) + mL64 (montP6 z).2
-    (f9 2) + mL64 (montP7 z).2 (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP8 z).2 (f9 8))
-    := u64_mul_L8_lo_raw _
-private theorem u64_mul_L8_lo_m8 (z : Fin 17 → BitVec 64) : (montP8 z).2 <<< 20 = s64Lo (mL64
-    (montP8 z).2 (f9 8)) := u64_mul_L8_lo_masked _
-private theorem u64_mul_L8_hi_p8 (z : Fin 17 → BitVec 64) : (montP8 z).2.ushiftRight 12 = s64Hi
-    (mL64 (montP8 z).2 (f9 8)) := u64_mul_L8_hi_masked _
-private theorem montQ0_snd_eq (z : Fin 17 → BitVec 64) : (montQ0 z).2 = s64Lo ((montP8 z).1 + z (f17
+    (f9 2) + mL64 (montP7 z).2 (f9 1)) * SCALAR_LFACTOR) <<< 20 = s64Lo (mL64 (montP8 z).2
+    (f9 8)) := u64_mul_L8_lo_part1 _
+theorem u64_mul_L8_lo_m8 (z : Fin 17 → BitVec 64) : (montP8 z).2 <<< 20 = s64Lo (mL64
+    (montP8 z).2 (f9 8)) := u64_mul_L8_lo_m_part1 _
+theorem u64_mul_L8_hi_p8 (z : Fin 17 → BitVec 64) : (montP8 z).2.ushiftRight 12 = s64Hi
+    (mL64 (montP8 z).2 (f9 8)) := u64_mul_L8_hi_part1 _
+theorem montQ0_snd_eq (z : Fin 17 → BitVec 64) : (montQ0 z).2 = s64Lo ((montP8 z).1 + z (f17
     9) + mL64 (montP1 z).2 (f9 8) + mL64 (montP5 z).2 (f9 4) + mL64 (montP6 z).2 (f9 3) + mL64
-    (montP7 z).2 (f9 2) + mL64 (montP8 z).2 (f9 1)) &&& SCALAR_M29 := rfl
-private theorem montQ0_fst_eq (z : Fin 17 → BitVec 64) : ((montP8 z).1 + z (f17 9) + mL64 (montP1
+    (montP7 z).2 (f9 2) + mL64 (montP8 z).2 (f9 1)) &&& SCALAR_M29 := scalarMontPart2_snd_eq _
+theorem montQ0_fst_eq (z : Fin 17 → BitVec 64) : ((montP8 z).1 + z (f17 9) + mL64 (montP1
     z).2 (f9 8) + mL64 (montP5 z).2 (f9 4) + mL64 (montP6 z).2 (f9 3) + mL64 (montP7 z).2 (f9 2) +
-    mL64 (montP8 z).2 (f9 1)).ushiftRight 29 = (montQ0 z).1 := rfl
-private theorem montQ1_snd_eq (z : Fin 17 → BitVec 64) : (montQ1 z).2 = s64Lo ((montQ0 z).1 + z (f17
+    mL64 (montP8 z).2 (f9 1)).ushiftRight 29 = (montQ0 z).1 := scalarMontPart2_fst_eq _
+theorem montQ1_snd_eq (z : Fin 17 → BitVec 64) : (montQ1 z).2 = s64Lo ((montQ0 z).1 + z (f17
     10) + mL64 (montP2 z).2 (f9 8) + mL64 (montP6 z).2 (f9 4) + mL64 (montP7 z).2 (f9 3) + mL64
-    (montP8 z).2 (f9 2)) &&& SCALAR_M29 := rfl
-private theorem montQ1_fst_eq (z : Fin 17 → BitVec 64) : ((montQ0 z).1 + z (f17 10) + mL64 (montP2
+    (montP8 z).2 (f9 2)) &&& SCALAR_M29 := scalarMontPart2_snd_eq _
+theorem montQ1_fst_eq (z : Fin 17 → BitVec 64) : ((montQ0 z).1 + z (f17 10) + mL64 (montP2
     z).2 (f9 8) + mL64 (montP6 z).2 (f9 4) + mL64 (montP7 z).2 (f9 3) + mL64 (montP8 z).2 (f9
-    2)).ushiftRight 29 = (montQ1 z).1 := rfl
-private theorem montQ2_snd_eq (z : Fin 17 → BitVec 64) : (montQ2 z).2 = s64Lo ((montQ1 z).1 + z (f17
+    2)).ushiftRight 29 = (montQ1 z).1 := scalarMontPart2_fst_eq _
+theorem montQ2_snd_eq (z : Fin 17 → BitVec 64) : (montQ2 z).2 = s64Lo ((montQ1 z).1 + z (f17
     11) + mL64 (montP3 z).2 (f9 8) + mL64 (montP7 z).2 (f9 4) + mL64 (montP8 z).2 (f9 3)) &&&
-    SCALAR_M29 := rfl
-private theorem montQ2_fst_eq (z : Fin 17 → BitVec 64) : ((montQ1 z).1 + z (f17 11) + mL64 (montP3
-    z).2 (f9 8) + mL64 (montP7 z).2 (f9 4) + mL64 (montP8 z).2 (f9 3)).ushiftRight 29 = (montQ2 z).1
-    := rfl
-private theorem montQ3_snd_eq (z : Fin 17 → BitVec 64) : (montQ3 z).2 = s64Lo ((montQ2 z).1 + z (f17
-    12) + mL64 (montP4 z).2 (f9 8) + mL64 (montP8 z).2 (f9 4)) &&& SCALAR_M29 := rfl
-private theorem montQ3_fst_eq (z : Fin 17 → BitVec 64) : ((montQ2 z).1 + z (f17 12) + mL64 (montP4
-    z).2 (f9 8) + mL64 (montP8 z).2 (f9 4)).ushiftRight 29 = (montQ3 z).1 := rfl
-private theorem montQ4_snd_eq (z : Fin 17 → BitVec 64) : (montQ4 z).2 = s64Lo ((montQ3 z).1 + z (f17
-    13) + mL64 (montP5 z).2 (f9 8)) &&& SCALAR_M29 := rfl
-private theorem montQ4_fst_eq (z : Fin 17 → BitVec 64) : ((montQ3 z).1 + z (f17 13) + mL64 (montP5
-    z).2 (f9 8)).ushiftRight 29 = (montQ4 z).1 := rfl
-private theorem montQ5_snd_eq (z : Fin 17 → BitVec 64) : (montQ5 z).2 = s64Lo ((montQ4 z).1 + z (f17
-    14) + mL64 (montP6 z).2 (f9 8)) &&& SCALAR_M29 := rfl
-private theorem montQ5_fst_eq (z : Fin 17 → BitVec 64) : ((montQ4 z).1 + z (f17 14) + mL64 (montP6
-    z).2 (f9 8)).ushiftRight 29 = (montQ5 z).1 := rfl
-private theorem montQ6_snd_eq (z : Fin 17 → BitVec 64) : (montQ6 z).2 = s64Lo ((montQ5 z).1 + z (f17
-    15) + mL64 (montP7 z).2 (f9 8)) &&& SCALAR_M29 := rfl
-private theorem montQ6_fst_eq (z : Fin 17 → BitVec 64) : ((montQ5 z).1 + z (f17 15) + mL64 (montP7
-    z).2 (f9 8)).ushiftRight 29 = (montQ6 z).1 := rfl
-private theorem montQ7_snd_eq (z : Fin 17 → BitVec 64) : (montQ7 z).2 = s64Lo ((montQ6 z).1 + z (f17
-    16) + mL64 (montP8 z).2 (f9 8)) &&& SCALAR_M29 := rfl
-private theorem montQ7_fst_eq (z : Fin 17 → BitVec 64) : ((montQ6 z).1 + z (f17 16) + mL64 (montP8
-    z).2 (f9 8)).ushiftRight 29 = (montQ7 z).1 := rfl
+    SCALAR_M29 := scalarMontPart2_snd_eq _
+theorem montQ2_fst_eq (z : Fin 17 → BitVec 64) : ((montQ1 z).1 + z (f17 11) + mL64 (montP3
+    z).2 (f9 8) + mL64 (montP7 z).2 (f9 4) + mL64 (montP8 z).2 (f9 3)).ushiftRight 29 =
+    (montQ2 z).1 := scalarMontPart2_fst_eq _
+theorem montQ3_snd_eq (z : Fin 17 → BitVec 64) : (montQ3 z).2 = s64Lo ((montQ2 z).1 + z (f17
+    12) + mL64 (montP4 z).2 (f9 8) + mL64 (montP8 z).2 (f9 4)) &&& SCALAR_M29 :=
+  scalarMontPart2_snd_eq _
+theorem montQ3_fst_eq (z : Fin 17 → BitVec 64) : ((montQ2 z).1 + z (f17 12) + mL64 (montP4
+    z).2 (f9 8) + mL64 (montP8 z).2 (f9 4)).ushiftRight 29 = (montQ3 z).1 :=
+  scalarMontPart2_fst_eq _
+theorem montQ4_snd_eq (z : Fin 17 → BitVec 64) : (montQ4 z).2 = s64Lo ((montQ3 z).1 + z (f17
+    13) + mL64 (montP5 z).2 (f9 8)) &&& SCALAR_M29 := scalarMontPart2_snd_eq _
+theorem montQ4_fst_eq (z : Fin 17 → BitVec 64) : ((montQ3 z).1 + z (f17 13) + mL64 (montP5
+    z).2 (f9 8)).ushiftRight 29 = (montQ4 z).1 := scalarMontPart2_fst_eq _
+theorem montQ5_snd_eq (z : Fin 17 → BitVec 64) : (montQ5 z).2 = s64Lo ((montQ4 z).1 + z (f17
+    14) + mL64 (montP6 z).2 (f9 8)) &&& SCALAR_M29 := scalarMontPart2_snd_eq _
+theorem montQ5_fst_eq (z : Fin 17 → BitVec 64) : ((montQ4 z).1 + z (f17 14) + mL64 (montP6
+    z).2 (f9 8)).ushiftRight 29 = (montQ5 z).1 := scalarMontPart2_fst_eq _
+theorem montQ6_snd_eq (z : Fin 17 → BitVec 64) : (montQ6 z).2 = s64Lo ((montQ5 z).1 + z (f17
+    15) + mL64 (montP7 z).2 (f9 8)) &&& SCALAR_M29 := scalarMontPart2_snd_eq _
+theorem montQ6_fst_eq (z : Fin 17 → BitVec 64) : ((montQ5 z).1 + z (f17 15) + mL64 (montP7
+    z).2 (f9 8)).ushiftRight 29 = (montQ6 z).1 := scalarMontPart2_fst_eq _
+theorem montQ7_snd_eq (z : Fin 17 → BitVec 64) : (montQ7 z).2 = s64Lo ((montQ6 z).1 + z (f17
+    16) + mL64 (montP8 z).2 (f9 8)) &&& SCALAR_M29 := scalarMontPart2_snd_eq _
+theorem montQ7_fst_eq (z : Fin 17 → BitVec 64) : ((montQ6 z).1 + z (f17 16) + mL64 (montP8
+    z).2 (f9 8)).ushiftRight 29 = (montQ7 z).1 := scalarMontPart2_fst_eq _
 
-private noncomputable def tr_sp2b_6 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000edbe#32, 4, .MUL .a4 .a3 .s6), (0x6000edc2#32, 4, .AND .a1 .a4 .t6),
-  (0x6000edc6#32, 4, .MULHU .s0 .a1 .t4), (0x6000edca#32, 2, .ADD .a2 .a2 .s0),
-  (0x6000edcc#32, 4, .MULHU .s0 .a1 .t1), (0x6000edd0#32, 4, .ADD .t3 .t0 .s0),
-  (0x6000edd4#32, 4, .MULHU .s0 .a1 .t2), (0x6000edd8#32, 2, .ADD .s5 .s5 .s0),
-  (0x6000edda#32, 4, .MULHU .s0 .a1 .s11), (0x6000edde#32, 2, .ADD .s7 .s7 .s0),
-  (0x6000ede0#32, 4, .MULHU .s0 .a1 .a7), (0x6000ede4#32, 4, .ADDI .t5 .x0 (.int64 333)),
-  (0x6000ede8#32, 2, .ADD .a6 .a6 .s0), (0x6000edea#32, 4, .SRLI .a5 .a1 12),
-  (0x6000edee#32, 4, .LW .s0 ⟨.sp, (.int64 376)⟩), (0x6000edf2#32, 2, .ADD .a5 .a5 .s0),
-  (0x6000edf4#32, 2, .SLLI .a4 .a4 20), (0x6000edf6#32, 2, .ADD .ra .ra .a4),
-  (0x6000edf8#32, 4, .SLTU .t0 .ra .a4), (0x6000edfc#32, 2, .ADD .t0 .t0 .a5),
-  (0x6000edfe#32, 4, .MUL .a4 .a1 .t4), (0x6000ee02#32, 2, .ADD .a3 .a3 .a4),
-  (0x6000ee04#32, 4, .SLTU .a4 .a3 .a4), (0x6000ee08#32, 4, .ADD .s9 .a2 .a4),
-  (0x6000ee0c#32, 4, .MUL .a4 .a1 .t1), (0x6000ee10#32, 2, .ADD .a4 .a4 .s1),
-  (0x6000ee12#32, 4, .SLTU .a5 .a4 .s1), (0x6000ee16#32, 2, .ADD .a5 .a5 .t3),
-  (0x6000ee18#32, 4, .MUL .s1 .a1 .t2), (0x6000ee1c#32, 2, .ADD .s1 .s1 .s8),
-  (0x6000ee1e#32, 4, .SLTU .s0 .s1 .s8), (0x6000ee22#32, 2, .ADD .s5 .s5 .s0),
-  (0x6000ee24#32, 4, .MUL .s0 .a1 .s11), (0x6000ee28#32, 2, .ADD .s0 .s0 .a0),
-  (0x6000ee2a#32, 4, .SLTU .a0 .s0 .a0), (0x6000ee2e#32, 2, .ADD .s7 .s7 .a0),
-  (0x6000ee30#32, 4, .MUL .a1 .a1 .t5), (0x6000ee34#32, 4, .LW .a0 ⟨.sp, (.int64 348)⟩),
-  (0x6000ee38#32, 4, .ADD .t3 .a0 .a1), (0x6000ee3c#32, 4, .SLTU .a0 .t3 .a0),
-  (0x6000ee40#32, 2, .ADD .a6 .a6 .a0), (0x6000ee42#32, 2, .SRLI .a3 .a3 29),
-  (0x6000ee44#32, 4, .SLLI .a2 .s9 3), (0x6000ee48#32, 2, .OR .a2 .a2 .a3),
-  (0x6000ee4a#32, 4, .SRLI .a3 .s9 29), (0x6000ee4e#32, 2, .ADD .a3 .a3 .a5),
-  (0x6000ee50#32, 2, .ADD .a2 .a2 .a4), (0x6000ee52#32, 4, .SLTU .a4 .a2 .a4),
-  (0x6000ee56#32, 2, .ADD .a3 .a3 .a4)
-] -- 49 insns
-
-private noncomputable def tr_sp2b_7 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000ee58#32, 4, .MUL .a4 .a2 .s6), (0x6000ee5c#32, 4, .AND .a1 .a4 .t6),
-  (0x6000ee60#32, 4, .MULHU .a0 .a1 .t4), (0x6000ee64#32, 2, .ADD .a0 .a0 .a3),
-  (0x6000ee66#32, 4, .MULHU .a3 .a1 .t1), (0x6000ee6a#32, 2, .ADD .s5 .s5 .a3),
-  (0x6000ee6c#32, 4, .MULHU .a3 .a1 .t2), (0x6000ee70#32, 2, .ADD .s7 .s7 .a3),
-  (0x6000ee72#32, 4, .MULHU .a3 .a1 .s11), (0x6000ee76#32, 2, .ADD .a6 .a6 .a3),
-  (0x6000ee78#32, 4, .MULHU .a3 .a1 .t5), (0x6000ee7c#32, 4, .ADD .s8 .s3 .a3),
-  (0x6000ee80#32, 4, .SRLI .a5 .a1 12), (0x6000ee84#32, 4, .LW .a3 ⟨.sp, (.int64 380)⟩),
-  (0x6000ee88#32, 2, .ADD .a5 .a5 .a3), (0x6000ee8a#32, 2, .SLLI .a4 .a4 20),
-  (0x6000ee8c#32, 4, .LW .a7 ⟨.sp, (.int64 360)⟩), (0x6000ee90#32, 2, .ADD .a7 .a7 .a4),
-  (0x6000ee92#32, 4, .SLTU .a4 .a7 .a4), (0x6000ee96#32, 4, .ADD .s3 .a5 .a4),
-  (0x6000ee9a#32, 4, .MUL .a5 .a1 .t4), (0x6000ee9e#32, 2, .ADD .a2 .a2 .a5),
-  (0x6000eea0#32, 4, .SLTU .a5 .a2 .a5), (0x6000eea4#32, 4, .ADD .s9 .a0 .a5),
-  (0x6000eea8#32, 4, .MUL .a5 .a1 .t1), (0x6000eeac#32, 2, .ADD .a5 .a5 .s1),
-  (0x6000eeae#32, 4, .SLTU .s1 .a5 .s1), (0x6000eeb2#32, 2, .ADD .s5 .s5 .s1),
-  (0x6000eeb4#32, 4, .MUL .s1 .a1 .t2), (0x6000eeb8#32, 2, .ADD .s1 .s1 .s0),
-  (0x6000eeba#32, 4, .SLTU .s0 .s1 .s0), (0x6000eebe#32, 2, .ADD .s7 .s7 .s0),
-  (0x6000eec0#32, 4, .MUL .s0 .a1 .s11), (0x6000eec4#32, 2, .ADD .s0 .s0 .t3),
-  (0x6000eec6#32, 4, .SLTU .a4 .s0 .t3), (0x6000eeca#32, 2, .ADD .a6 .a6 .a4),
-  (0x6000eecc#32, 4, .MUL .a1 .a1 .t5), (0x6000eed0#32, 4, .LW .a0 ⟨.sp, (.int64 356)⟩),
-  (0x6000eed4#32, 2, .ADD .a1 .a1 .a0), (0x6000eed6#32, 4, .SLTU .a3 .a1 .a0),
-  (0x6000eeda#32, 2, .ADD .s8 .s8 .a3), (0x6000eedc#32, 2, .SRLI .a2 .a2 29),
-  (0x6000eede#32, 4, .SLLI .a0 .s9 3), (0x6000eee2#32, 2, .OR .a0 .a0 .a2),
-  (0x6000eee4#32, 4, .SRLI .a2 .s9 29), (0x6000eee8#32, 2, .ADD .a2 .a2 .s5),
-  (0x6000eeea#32, 2, .ADD .a0 .a0 .a5), (0x6000eeec#32, 4, .SLTU .a5 .a0 .a5),
-  (0x6000eef0#32, 4, .MUL .a4 .a0 .s6), (0x6000eef4#32, 2, .ADD .a2 .a2 .a5)
-] -- 50 insns
-
-private noncomputable def tr_sp2b_8 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000eef6#32, 4, .AND .a5 .a4 .t6), (0x6000eefa#32, 4, .MULHU .a3 .a5 .t4),
-  (0x6000eefe#32, 4, .ADD .t3 .a3 .a2), (0x6000ef02#32, 4, .MULHU .a3 .a5 .t1),
-  (0x6000ef06#32, 2, .ADD .s7 .s7 .a3), (0x6000ef08#32, 4, .MULHU .a3 .a5 .t2),
-  (0x6000ef0c#32, 2, .ADD .a6 .a6 .a3), (0x6000ef0e#32, 4, .MULHU .a3 .a5 .s11),
-  (0x6000ef12#32, 2, .ADD .s8 .s8 .a3), (0x6000ef14#32, 4, .MULHU .a3 .a5 .t5),
-  (0x6000ef18#32, 2, .ADD .s2 .s2 .a3), (0x6000ef1a#32, 4, .MUL .a3 .a5 .t4),
-  (0x6000ef1e#32, 4, .MUL .s9 .a5 .t1), (0x6000ef22#32, 4, .MUL .t4 .a5 .t2),
-  (0x6000ef26#32, 4, .MUL .t1 .a5 .s11), (0x6000ef2a#32, 4, .MUL .t5 .a5 .t5),
-  (0x6000ef2e#32, 2, .SRLI .a5 .a5 12), (0x6000ef30#32, 4, .LW .a2 ⟨.sp, (.int64 384)⟩),
-  (0x6000ef34#32, 2, .ADD .a5 .a5 .a2), (0x6000ef36#32, 2, .SLLI .a4 .a4 20),
-  (0x6000ef38#32, 4, .LW .s5 ⟨.sp, (.int64 388)⟩), (0x6000ef3c#32, 2, .ADD .s5 .s5 .a4),
-  (0x6000ef3e#32, 4, .SLTU .a4 .s5 .a4), (0x6000ef42#32, 2, .ADD .a5 .a5 .a4),
-  (0x6000ef44#32, 2, .ADD .a0 .a0 .a3), (0x6000ef46#32, 4, .SLTU .a3 .a0 .a3),
-  (0x6000ef4a#32, 2, .ADD .t3 .t3 .a3), (0x6000ef4c#32, 4, .ADD .a2 .s1 .s9),
-  (0x6000ef50#32, 4, .SLTU .a4 .a2 .s1), (0x6000ef54#32, 2, .ADD .a4 .a4 .s7),
-  (0x6000ef56#32, 2, .ADD .t4 .t4 .s0), (0x6000ef58#32, 4, .SLTU .s1 .t4 .s0),
-  (0x6000ef5c#32, 2, .ADD .a6 .a6 .s1), (0x6000ef5e#32, 2, .ADD .t1 .t1 .a1),
-  (0x6000ef60#32, 4, .SLTU .a1 .t1 .a1), (0x6000ef64#32, 2, .ADD .a1 .a1 .s8),
-  (0x6000ef66#32, 2, .ADD .t5 .t5 .s4), (0x6000ef68#32, 2, .SRLI .a0 .a0 29),
-  (0x6000ef6a#32, 4, .SLTU .s1 .t5 .s4), (0x6000ef6e#32, 2, .ADD .s1 .s1 .s2),
-  (0x6000ef70#32, 4, .SLLI .a3 .t3 3), (0x6000ef74#32, 2, .OR .a0 .a0 .a3),
-  (0x6000ef76#32, 4, .SRLI .a3 .t3 29), (0x6000ef7a#32, 2, .ADD .a3 .a3 .a4),
-  (0x6000ef7c#32, 2, .ADD .a0 .a0 .a2), (0x6000ef7e#32, 4, .SLTU .a2 .a0 .a2),
-  (0x6000ef82#32, 4, .SRLI .a4 .a0 29), (0x6000ef86#32, 2, .ADD .a2 .a2 .a3),
-  (0x6000ef88#32, 4, .SLLI .a3 .a2 3), (0x6000ef8c#32, 2, .OR .a3 .a3 .a4),
-  (0x6000ef8e#32, 4, .AND .a0 .a0 .t6), (0x6000ef92#32, 2, .SRLI .a2 .a2 29)
-] -- 52 insns
-
-private noncomputable def tr_sp2b_9 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000ef94#32, 2, .ADD .a2 .a2 .a6), (0x6000ef96#32, 2, .ADD .a3 .a3 .t4),
-  (0x6000ef98#32, 4, .AND .a4 .a3 .t6), (0x6000ef9c#32, 4, .SW .a0 ⟨.sp, (.int64 392)⟩),
-  (0x6000efa0#32, 4, .SLTU .a0 .a3 .t4), (0x6000efa4#32, 2, .SRLI .a3 .a3 29),
-  (0x6000efa6#32, 2, .ADD .a0 .a0 .a2), (0x6000efa8#32, 4, .SLLI .a2 .a0 3),
-  (0x6000efac#32, 2, .OR .a2 .a2 .a3), (0x6000efae#32, 2, .SRLI .a0 .a0 29),
-  (0x6000efb0#32, 2, .ADD .a0 .a0 .a1), (0x6000efb2#32, 2, .ADD .a2 .a2 .t1),
-  (0x6000efb4#32, 4, .AND .a1 .a2 .t6), (0x6000efb8#32, 4, .SW .a4 ⟨.sp, (.int64 396)⟩),
-  (0x6000efbc#32, 4, .SLTU .a3 .a2 .t1), (0x6000efc0#32, 2, .SRLI .a2 .a2 29),
-  (0x6000efc2#32, 2, .ADD .a0 .a0 .a3), (0x6000efc4#32, 4, .SLLI .a3 .a0 3),
-  (0x6000efc8#32, 2, .OR .a2 .a2 .a3), (0x6000efca#32, 2, .SRLI .a0 .a0 29),
-  (0x6000efcc#32, 2, .ADD .a0 .a0 .s1), (0x6000efce#32, 2, .ADD .a2 .a2 .t5),
-  (0x6000efd0#32, 4, .AND .a3 .a2 .t6), (0x6000efd4#32, 4, .SW .a1 ⟨.sp, (.int64 400)⟩),
-  (0x6000efd8#32, 4, .SLTU .a1 .a2 .t5), (0x6000efdc#32, 2, .ADD .a0 .a0 .a1),
-  (0x6000efde#32, 2, .SRLI .a2 .a2 29), (0x6000efe0#32, 4, .SW .a3 ⟨.sp, (.int64 404)⟩),
-  (0x6000efe4#32, 4, .SLLI .a1 .a0 3), (0x6000efe8#32, 2, .OR .a1 .a1 .a2),
-  (0x6000efea#32, 2, .SRLI .a0 .a0 29)
-] -- 31 insns
-
-private noncomputable def tr_sp2b_10 : List (BitVec 32 × Nat × Operation) := [
-  (0x6000efec#32, 4, .LW .a2 ⟨.sp, (.int64 368)⟩), (0x6000eff0#32, 2, .ADD .a0 .a0 .a2),
-  (0x6000eff2#32, 2, .ADD .a1 .a1 .s10), (0x6000eff4#32, 4, .SLTU .a2 .a1 .s10),
-  (0x6000eff8#32, 4, .SRLI .a3 .a1 29), (0x6000effc#32, 2, .ADD .a0 .a0 .a2),
-  (0x6000effe#32, 4, .SLLI .a2 .a0 3), (0x6000f002#32, 2, .OR .a2 .a2 .a3),
-  (0x6000f004#32, 2, .SRLI .a0 .a0 29), (0x6000f006#32, 2, .ADD .a0 .a0 .t0),
-  (0x6000f008#32, 2, .ADD .a2 .a2 .ra), (0x6000f00a#32, 4, .SLTU .a3 .a2 .ra),
-  (0x6000f00e#32, 4, .SRLI .a4 .a2 29), (0x6000f012#32, 2, .ADD .a0 .a0 .a3),
-  (0x6000f014#32, 4, .SLLI .a3 .a0 3), (0x6000f018#32, 2, .OR .a3 .a3 .a4),
-  (0x6000f01a#32, 2, .SRLI .a0 .a0 29), (0x6000f01c#32, 2, .ADD .a0 .a0 .s3),
-  (0x6000f01e#32, 2, .ADD .a3 .a3 .a7), (0x6000f020#32, 4, .SLTU .a4 .a3 .a7),
-  (0x6000f024#32, 4, .SRLI .s1 .a3 29), (0x6000f028#32, 2, .ADD .a0 .a0 .a4),
-  (0x6000f02a#32, 4, .SLLI .a4 .a0 3), (0x6000f02e#32, 2, .OR .a4 .a4 .s1),
-  (0x6000f030#32, 2, .SRLI .a0 .a0 29), (0x6000f032#32, 2, .ADD .a0 .a0 .a5),
-  (0x6000f034#32, 2, .ADD .a4 .a4 .s5), (0x6000f036#32, 4, .SLTU .a5 .a4 .s5),
-  (0x6000f03a#32, 2, .ADD .a0 .a0 .a5), (0x6000f03c#32, 4, .AND .a1 .a1 .t6),
-  (0x6000f040#32, 4, .AND .a2 .a2 .t6), (0x6000f044#32, 4, .AND .a3 .a3 .t6),
-  (0x6000f048#32, 4, .AND .a5 .a4 .t6), (0x6000f04c#32, 2, .SRLI .a4 .a4 29),
-  (0x6000f04e#32, 2, .SLLI .a0 .a0 3), (0x6000f050#32, 2, .OR .a0 .a0 .a4),
-  (0x6000f052#32, 4, .SW .a1 ⟨.sp, (.int64 408)⟩), (0x6000f056#32, 4, .SW .a2 ⟨.sp, (.int64 412)⟩),
-  (0x6000f05a#32, 4, .SW .a3 ⟨.sp, (.int64 416)⟩), (0x6000f05e#32, 4, .SW .a5 ⟨.sp, (.int64 420)⟩),
-  (0x6000f062#32, 4, .SW .a0 ⟨.sp, (.int64 424)⟩), (0x6000f066#32, 2, .ADDI .a1 .sp (.int64 392)),
-  (0x6000f068#32, 4, .LW .a0 ⟨.sp, (.int64 352)⟩), (0x6000f06c#32, 4, .AUIPC .ra (.int64 0xfffff)),
-  (0x6000f070#32, 4, .JALR .ra .ra (.int64 (-310)))
-] -- 45 insns
-
-private theorem chk_sp2b_6 : boot0CheckTrace tr_sp2b_6 := by decide
-private theorem chk_sp2b_7 : boot0CheckTrace tr_sp2b_7 := by decide
-private theorem chk_sp2b_8 : boot0CheckTrace tr_sp2b_8 := by decide
-private theorem chk_sp2b_9 : boot0CheckTrace tr_sp2b_9 := by decide
-private theorem chk_sp2b_10 : boot0CheckTrace tr_sp2b_10 := by decide
-
-private noncomputable def tr_mmul_epil : List (BitVec 32 × Nat × Operation) := [
-  (0x6000f074#32, 4, .LW .ra ⟨.sp, (.int64 476)⟩), (0x6000f078#32, 4, .LW .s0 ⟨.sp, (.int64 472)⟩),
-  (0x6000f07c#32, 4, .LW .s1 ⟨.sp, (.int64 468)⟩), (0x6000f080#32, 4, .LW .s2 ⟨.sp, (.int64 464)⟩),
-  (0x6000f084#32, 4, .LW .s3 ⟨.sp, (.int64 460)⟩), (0x6000f088#32, 4, .LW .s4 ⟨.sp, (.int64 456)⟩),
-  (0x6000f08c#32, 4, .LW .s5 ⟨.sp, (.int64 452)⟩), (0x6000f090#32, 4, .LW .s6 ⟨.sp, (.int64 448)⟩),
-  (0x6000f094#32, 4, .LW .s7 ⟨.sp, (.int64 444)⟩), (0x6000f098#32, 4, .LW .s8 ⟨.sp, (.int64 440)⟩),
-  (0x6000f09c#32, 4, .LW .s9 ⟨.sp, (.int64 436)⟩), (0x6000f0a0#32, 4, .LW .s10 ⟨.sp, (.int64 432)⟩),
-  (0x6000f0a4#32, 4, .LW .s11 ⟨.sp, (.int64 428)⟩), (0x6000f0a8#32, 2, .ADDI .sp .sp (.int64 480))
-] -- 14 insns
-
-private theorem chk_mmul_epil : boot0CheckTrace tr_mmul_epil := by decide
 private theorem dec_mmul_ret :
     boot0FetchDecode 0x6000_f0aa#32 = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
 
@@ -752,7 +609,7 @@ private theorem scalar29_mmul_seg6 (env : MmioEnv 32) (st0 : MmioState 32) (fram
   let exp : BitVec 32 × BitVec 32 × Cut6Regs × CryptoMemV2 := (0x6000ee58#32, mulSp + 0#32, o,
     ⟨.word mulSp 120 w, .empty, .empty, .empty, .empty, .empty⟩)
   obtain ⟨cs1, st1, hB1, hL1, ⟨hPc1, hAg1, hMem1⟩, hCk1⟩ :=
-    cryptoSymTraceV2_checkpoint env tr_sp2b_6 chk_sp2b_6 ⟨0x6000edbe#32, r0, m0⟩ frame st0
+    cryptoSymRunV2_checkpoint env 49 ⟨0x6000edbe#32, r0, m0⟩ frame st0
       getOut exp ⟨hPc, hAg0, cryptoMemV2_mk1_matches hWV hMem⟩ rfl
   have hOEq := seg6_out_eq z rIn w hRegs h_w87 h_w94
   have hMemEq : cs1.mem = exp.2.2.2 := congrArg (fun x => x.2.2.2) hCk1
@@ -1096,7 +953,7 @@ private theorem scalar29_mmul_seg7 (env : MmioEnv 32) (st0 : MmioState 32) (fram
   let exp : BitVec 32 × BitVec 32 × Cut7Regs × CryptoMemV2 := (0x6000eef6#32, mulSp + 0#32, o,
     ⟨.word mulSp 120 w, .empty, .empty, .empty, .empty, .empty⟩)
   obtain ⟨cs1, st1, hB1, hL1, ⟨hPc1, hAg1, hMem1⟩, hCk1⟩ :=
-    cryptoSymTraceV2_checkpoint env tr_sp2b_7 chk_sp2b_7 ⟨0x6000ee58#32, r0, m0⟩ frame st0
+    cryptoSymRunV2_checkpoint env 50 ⟨0x6000ee58#32, r0, m0⟩ frame st0
       getOut exp ⟨hPc, hAg0, cryptoMemV2_mk1_matches hWV hMem⟩ rfl
   have hOEq := seg7_out_eq z rIn w hRegs h_w89 h_w90 h_w95
   have hMemEq : cs1.mem = exp.2.2.2 := congrArg (fun x => x.2.2.2) hCk1
@@ -1433,7 +1290,7 @@ private theorem scalar29_mmul_seg8 (env : MmioEnv 32) (st0 : MmioState 32) (fram
   let exp : BitVec 32 × BitVec 32 × Cut8Regs × CryptoMemV2 := (0x6000ef94#32, mulSp + 0#32, o,
     ⟨.word mulSp 120 w, .empty, .empty, .empty, .empty, .empty⟩)
   obtain ⟨cs1, st1, hB1, hL1, ⟨hPc1, hAg1, hMem1⟩, hCk1⟩ :=
-    cryptoSymTraceV2_checkpoint env tr_sp2b_8 chk_sp2b_8 ⟨0x6000eef6#32, r0, m0⟩ frame st0
+    cryptoSymRunV2_checkpoint env 52 ⟨0x6000eef6#32, r0, m0⟩ frame st0
       getOut exp ⟨hPc, hAg0, cryptoMemV2_mk1_matches hWV hMem⟩ rfl
   have hOEq := seg8_out_eq z rIn w hRegs h_w96 h_w97
   have hMemEq : cs1.mem = exp.2.2.2 := congrArg (fun x => x.2.2.2) hCk1
@@ -1669,7 +1526,7 @@ private theorem scalar29_mmul_seg9 (env : MmioEnv 32) (st0 : MmioState 32) (fram
     ⟨.word mulSp 120 (wUpd (wUpd (wUpd (wUpd w 98 (o.2.1)) 99 (o.2.2.1)) 100 (o.2.2.2.1)) 101
     (o.2.2.2.2)), .empty, .empty, .empty, .empty, .empty⟩)
   obtain ⟨cs1, st1, hB1, hL1, ⟨hPc1, hAg1, hMem1⟩, hCk1⟩ :=
-    cryptoSymTraceV2_checkpoint env tr_sp2b_9 chk_sp2b_9 ⟨0x6000ef94#32, r0, m0⟩ frame st0
+    cryptoSymRunV2_checkpoint env 31 ⟨0x6000ef94#32, r0, m0⟩ frame st0
       getOut exp ⟨hPc, hAg0, cryptoMemV2_mk1_matches hWV hMem⟩ rfl
   have hOEq := seg9_out_eq z rIn w hRegs
   have hMemEq : cs1.mem = exp.2.2.2 := congrArg (fun x => x.2.2.2) hCk1
@@ -1876,7 +1733,7 @@ private theorem scalar29_mmul_seg10 (env : MmioEnv 32) (st0 : MmioState 32) (fra
       (wUpd (wUpd (wUpd w 102 (o.1)) 103 (o.2.1)) 104 (o.2.2.1)) 105 (o.2.2.2.1)) 106 (o.2.2.2.2)),
       .empty, .empty, .empty, .empty, .empty⟩)
   obtain ⟨cs1, st1, hB1, hL1, ⟨hPc1, hAg1, hMem1⟩, hCk1⟩ :=
-    cryptoSymTraceV2_checkpoint env tr_sp2b_10 chk_sp2b_10 ⟨0x6000efec#32, r0, m0⟩ frame st0
+    cryptoSymRunV2_checkpoint env 45 ⟨0x6000efec#32, r0, m0⟩ frame st0
       getOut exp ⟨hPc, hAg0, cryptoMemV2_mk1_matches hWV hMem⟩ rfl
   have hOEq := seg10_out_eq z rIn w hRegs h_w92
   have hMemEq : cs1.mem = exp.2.2.2.2.2 := congrArg (fun x => x.2.2.2.2.2) hCk1
@@ -1947,7 +1804,7 @@ private theorem scalar29_mmul_epil_ret (env : MmioEnv 32) (st0 : MmioState 32)
        s4 := w 114, s5 := w 113, s6 := w 112, s7 := w 111, s8 := w 110, s9 := w 109,
        s10 := w 108, s11 := w 107 }, m0)
   obtain ⟨cs1, st1, hB1, hL1, ⟨hPc1, hAg1, hMem1⟩, hCk1⟩ :=
-    cryptoSymTraceV2_checkpoint env tr_mmul_epil chk_mmul_epil ⟨0x6000_f074#32, r0, m0⟩ frame st0
+    cryptoSymRunV2_checkpoint env 14 ⟨0x6000_f074#32, r0, m0⟩ frame st0
       getEpil expEpil ⟨hPc, hAg0, cryptoMemV2_mk1_matches hWV hMem⟩ rfl
   have h119 : w 119 = ra := congrArg ScalarSaved13.w_119 hSav
   obtain ⟨st2, hRet, hL2, hPc2, hR2, hD2⟩ := boot0Step_ret env

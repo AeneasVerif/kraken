@@ -116,7 +116,7 @@ private theorem nat_pow_mod_congr' {a b e m : Nat} (h : a % m = b % m) :
   | zero => rfl
   | succ k ih => rw [Nat.pow_succ, Nat.pow_succ, Nat.mul_mod, ih, h, ← Nat.mul_mod]
 
-theorem fePow250m1_mod_congr {a b : Nat} (h : a % p25519 = b % p25519) :
+private theorem fePow250m1_mod_congr {a b : Nat} (h : a % p25519 = b % p25519) :
     fePow250m1 a = fePow250m1 b := by
   unfold fePow250m1; rw [h]
 
@@ -128,7 +128,7 @@ private theorem feSqrN_eq_pow' (n a : Nat) : feSqrN n a = a ^ (2 ^ n) % p25519 :
         show 2 ^ k * 2 = 2 ^ (k + 1) by rw [Nat.pow_succ]]
 
 /-- `pow22501` + `pow2k(5)` + `mul` computes `feInvChain z = feInv z`. -/
-theorem pow22501_pow2k5_mul_eq_feInv (z : Nat) :
+private theorem pow22501_pow2k5_mul_eq_feInv (z : Nat) :
     feMul ((fePow250m1 z) ^ (2 ^ 5) % p25519) (z ^ 11 % p25519) = feInv z := by
   rw [← feInvChain_eq_feInv]; unfold feInvChain; dsimp only
   have hx2 : feMul (feSqr (z % p25519))
@@ -159,7 +159,7 @@ private theorem edPointEncode_projAsExt_aux (a z e : Nat)
 
 /-- Under Fermat's Little Theorem (`Q.Z^(p25519 - 1) ≡ 1`), `edPointEncode (projAsExt Q) =
 `edPointEncode Q`. -/
-theorem edPointEncode_projAsExt_of_fermat {Q : ExtPoint}
+private theorem edPointEncode_projAsExt_of_fermat {Q : ExtPoint}
     (hF : Q.Z ^ (p25519 - 1) % p25519 = 1) :
     edPointEncode (projAsExt Q) = edPointEncode Q := by
   unfold edPointEncode projAsExt; dsimp only
@@ -211,7 +211,7 @@ private theorem feNeg_eq_mul_pm1' (x : Nat) : feNeg x = feMul (p25519 - 1) x := 
       exact Nat.add_right_cancel (hA.trans hB.symm)
     rw [hEq, Nat.mul_add_mod_self_right]
 
-theorem edPointNeg_onCurve {Q : ExtPoint} (hQ : Q.OnCurve) : (edPointNeg Q).OnCurve := by
+private theorem edPointNeg_onCurve {Q : ExtPoint} (hQ : Q.OnCurve) : (edPointNeg Q).OnCurve := by
   rcases hQ with ⟨_, _, _, _, hC, hT⟩
   unfold edPointNeg ExtPoint.OnCurve; dsimp only
   have hp := p25519_pos'
@@ -232,7 +232,8 @@ theorem edPointNeg_onCurve {Q : ExtPoint} (hQ : Q.OnCurve) : (edPointNeg Q).OnCu
         Nat.mul_comm Q.Z (feNeg Q.T), hNegMul Q.T Q.Z, Nat.mul_comm Q.T Q.Z]
     unfold feNeg feSub; rw [hT]
 
-theorem strausDigitStep_onCurve {Q P : ExtPoint} (hQ : Q.OnCurve) (hP : P.OnCurve) (d : UInt8) :
+private theorem strausDigitStep_onCurve {Q P : ExtPoint} (hQ : Q.OnCurve) (hP : P.OnCurve)
+    (d : UInt8) :
     (strausDigitStep Q P d).OnCurve := by
   unfold strausDigitStep; dsimp only
   split
@@ -241,7 +242,7 @@ theorem strausDigitStep_onCurve {Q P : ExtPoint} (hQ : Q.OnCurve) (hP : P.OnCurv
     · exact edPointAdd_onCurve hQ (edPointNeg_onCurve (edOddMul_onCurve hP _))
     · exact hQ
 
-theorem strausLoopSpec_onCurve {aNaf bNaf : Nat → UInt8} {A B : ExtPoint}
+private theorem strausLoopSpec_onCurve {aNaf bNaf : Nat → UInt8} {A B : ExtPoint}
     (hA : A.OnCurve) (hB : B.OnCurve) :
     ∀ (i : Nat) (Q : ExtPoint), Q.OnCurve → (strausLoopSpec aNaf bNaf A B i Q).OnCurve
   | 0, _, hQ =>
@@ -252,7 +253,7 @@ theorem strausLoopSpec_onCurve {aNaf bNaf : Nat → UInt8} {A B : ExtPoint}
 
 /-! ### Exact 17-Case Width-5 NAF Dispatch Algebra (Discharging All 4 Panic Edges!) -/
 
-theorem naf5ValidDigit_cases {b : UInt8} (h : naf5ValidDigit b) :
+private theorem naf5ValidDigit_cases {b : UInt8} (h : naf5ValidDigit b) :
     b = 0 ∨ b = 1 ∨ b = 3 ∨ b = 5 ∨ b = 7 ∨ b = 9 ∨ b = 11 ∨ b = 13 ∨ b = 15 ∨
     b = 241 ∨ b = 243 ∨ b = 245 ∨ b = 247 ∨ b = 249 ∨ b = 251 ∨ b = 253 ∨ b = 255 := by
   have hlt : b.toNat < 256 := b.toBitVec.isLt
@@ -380,7 +381,7 @@ private theorem u8_setBit7_xor_toNat (u : UInt8) (hu : u.toNat < 128) (xb : Nat)
 
 /-- Exact compression byte-packing theorem: setting bit 7 of `yB 31` via `XOR (xB 0 & 1) << 7`
 yields `natToLEBytes 32 (y + (x % 2) * 2 ^ 255) = edPointEncode ...`! -/
-theorem compress_bytes_eq_edPointEncode (yB xB : Nat → UInt8) (y x : Nat)
+private theorem compress_bytes_eq_edPointEncode (yB xB : Nat → UInt8) (y x : Nat)
     (hy : leBytesToNat ((List.range 32).map yB) = y) (hyLt : y < p25519)
     (hx : leBytesToNat ((List.range 32).map xB) = x) :
     let xb := (xB 0).toNat % 2
@@ -581,7 +582,7 @@ theorem stepMemsetZero40 {env : MmioEnv 32} {st0 s : MmioState 32}
 
 /-- ZERO-ASSUMPTION `FieldElement2625::mul` (`0x6000_f630`, 1255 steps, 224w stack) returning
 `Fe2625TightBound` on output for any `< 2 ^ 27` inputs. -/
-theorem stepMulTight {env : MmioEnv 32} {st0 s : MmioState 32}
+private theorem stepMulTight {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pO pA pB pc0 : BitVec 32} {calWords : Nat}
     {cW oInit aW bW : Nat → BitVec 32} {c0 : CurveCal12} {M : Mem 32 → Prop}
     (fr : Mem 32 → Prop) (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
@@ -632,7 +633,7 @@ theorem stepMulTight {env : MmioEnv 32} {st0 s : MmioState 32}
 
 /-- ZERO-ASSUMPTION `FieldElement2625::square_internal` (`0x6001_05d2`, 579 steps, 68w stack)
 accepting `< 2 ^ 27` inputs and outputting `< 2 ^ 63` limbs. -/
-theorem stepSqInternal27 {env : MmioEnv 32} {st0 s : MmioState 32}
+private theorem stepSqInternal27 {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pO pIn pc0 : BitVec 32} {calWords : Nat}
     {cW oInit inW : Nat → BitVec 32} {c0 : CurveCal12} {M : Mem 32 → Prop}
     (fr : Mem 32 → Prop) (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
@@ -676,7 +677,7 @@ theorem stepSqInternal27 {env : MmioEnv 32} {st0 s : MmioState 32}
 
 /-- ZERO-ASSUMPTION wide `< 2 ^ 63` `FieldElement2625::reduce` (`0x6000_f326`, 178 steps, 8w stack)
 upgraded to `Fe2625TightBound` via `fe2625_reduce_tight_and_s8_11`! -/
-theorem stepReduceTight63 {env : MmioEnv 32} {st0 s : MmioState 32}
+private theorem stepReduceTight63 {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pO pIn pc0 : BitVec 32} {calWords : Nat}
     {cW oInit inW : Nat → BitVec 32} {L : Fin 10 → BitVec 64}
     {c0 : CurveCal12} {M : Mem 32 → Prop}
@@ -728,7 +729,7 @@ theorem stepReduceTight63 {env : MmioEnv 32} {st0 s : MmioState 32}
   rw [← glue_top_stack (spCal := spCal) cW tW' hLe (by have := hVC.2; omega), sep_rot3]; exact hM2
 
 /-- ZERO-ASSUMPTION `FieldElement2625::pow22501` (`0x6001_03ee`, 428w stack). -/
-theorem stepPow22501 {env : MmioEnv 32} {st0 s : MmioState 32}
+private theorem stepPow22501 {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pO pIn pc0 : BitVec 32} {calWords : Nat}
     {cW o0Init o1Init inW : Nat → BitVec 32} {c0 : CurveCal12} {M : Mem 32 → Prop}
     (fr : Mem 32 → Prop) (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
@@ -775,7 +776,7 @@ theorem stepPow22501 {env : MmioEnv 32} {st0 s : MmioState 32}
   rw [← glue_top_stack (spCal := spCal) cW tW' hLe (by have := hVC.2; omega), sep_rot4]; exact hM2
 
 /-- ZERO-ASSUMPTION `FieldElement2625::pow2k` (`0x6001_0578`, 104w stack). -/
-theorem stepPow2k {env : MmioEnv 32} {st0 s : MmioState 32}
+private theorem stepPow2k {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pO pIn pc0 : BitVec 32} {calWords k : Nat}
     {cW oInit inW : Nat → BitVec 32} {c0 : CurveCal12} {M : Mem 32 → Prop}
     (fr : Mem 32 → Prop) (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)
@@ -819,7 +820,7 @@ theorem stepPow2k {env : MmioEnv 32} {st0 s : MmioState 32}
   rw [← glue_top_stack (spCal := spCal) cW tW' hLe (by have := hVC.2; omega), sep_rot3]; exact hM2
 
 /-- ZERO-ASSUMPTION `FieldElement2625::to_bytes` (`0x6000_f124`, 358 steps, 40w stack). -/
-theorem stepToBytes {env : MmioEnv 32} {st0 s : MmioState 32}
+private theorem stepToBytes {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pO pIn pc0 : BitVec 32} {calWords : Nat}
     {cW inW : Nat → BitVec 32} {oInit : Nat → UInt8} {c0 : CurveCal12} {M : Mem 32 → Prop}
     (fr : Mem 32 → Prop) (tr : List (BitVec 32 × Nat × Operation)) (hChk : boot0CheckTrace tr)

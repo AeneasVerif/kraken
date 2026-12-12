@@ -230,7 +230,8 @@ private theorem sha512_compress_burst (env : MmioEnv 32)
     0x60013d70#32 0x60013d8e#32 hT.2.2.2.2.2.2.1 hLy5 hP5 ((congrArg CalleeRegs.s1 hCal5).trans hS1)
   have hReg6 : ∀ r, r ≠ .a0 → u6.mach.data.regs.get r = u5.mach.data.regs.get r := fun r hr => by
     rw [hR6]
-    exact mmioStepExec_preserves tr_s512_trig _ _ r (by simp [tr_s512_trig, mmioAluRd, hr.symm])
+    exact mmioStepExec_preserves tr_s512_trig _ _ r (by
+      cases r <;> first | exact absurd rfl hr | decide)
   obtain ⟨_, u7, pfxPoll, _, hBPoll, hP7, hD7, hR7, hLog7, _, _, hPollRds⟩ :=
     combohash_poll_live_reads .s1 (by decide) 0x60013d8e#32 0x60013d90#32
       0x60013d92#32 0x60013d94#32
@@ -270,8 +271,9 @@ private theorem sha512_compress_burst (env : MmioEnv 32)
   have hReg8 : ∀ r,
     r ≠ .a0 → r ≠ .s0 → r ≠ .s2 → u8.mach.data.regs.get r = u5.mach.data.regs.get r :=
       fun r h1 h2 h3 => by
-    rw [hR8, mmioStepExec_preserves tr_s512_cln _ _ r (by simp [tr_s512_cln, mmioAluRd, h1.symm,
-        h2.symm, h3.symm]), hReg7b r h1]
+    rw [hR8, mmioStepExec_preserves tr_s512_cln _ _ r (by
+      cases r <;> first | exact absurd rfl h1 | exact absurd rfl h2 | exact absurd rfl h3 | decide),
+      hReg7b r h1]
   obtain ⟨u9, hBr, hP9, hR9, hD9, hL9⟩ :=
     boot0Step_br_ex (env := env) .bne hP8 hI.2.2.2.2.2.1 (fun _ => by decide)
   have hBr9 : BrKind.bne.eval (u8.mach.data.regs.get .s0) (u8.mach.data.regs.get .x0) =
@@ -328,7 +330,10 @@ private theorem sha512_compress_burst (env : MmioEnv 32)
     induction xs with | nil => intros; rfl | cons hd rest ih =>
       intro rf l; cases hd with
       | alu => exact ih _ _
-      | sw => simp only [mmioStepExec]; rw [ih _ (_ :: l), ih _ [_], List.append_assoc]; rfl
+      | sw pc sz rs2 imm addr =>
+        change (mmioStepExec rest rf (.write addr (rf.get rs2) 32 :: l)).2 =
+          (mmioStepExec rest rf [.write addr (rf.get rs2) 32]).2 ++ l
+        rw [ih _ (_ :: l), ih _ [_], List.append_assoc]; rfl
   let pfxC := (mmioStepExec tr_s512_cln u7b.mach.data.regs []).2 ++
     [.read COMBOHASH_SFR_FR (env.mmioRead u7.tick COMBOHASH_SFR_FR 32) 32] ++ pfxPoll ++
     (mmioStepExec tr_s512_trig u5.mach.data.regs []).2 ++ dmaEvs.reverse

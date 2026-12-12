@@ -541,16 +541,6 @@ public section
 
 /-! ## 2. Zero-Assumption `Sha512CompressBlocksContract` Instantiation -/
 
-private theorem vrCombohashPrefixWritesAux_eq :
-    ∀ (fuel : Nat) (bs : List UInt8),
-      CombohashDriver.combohashPrefixWritesAux fuel bs = vrCombohashPrefixWritesAux fuel bs
-  | 0, _ => rfl
-  | fuel + 1, bs => by
-    unfold CombohashDriver.combohashPrefixWritesAux vrCombohashPrefixWritesAux
-    dsimp only; split
-    · rfl
-    · rw [vrCombohashPrefixWritesAux_eq fuel]; rfl
-
 /-- **Zero-Assumption Concrete Instantiation of `Sha512CompressBlocksContract env`:**
 Directly discharges `VerifyRawPrep`'s `COMBOHASH` block-DMA contract from
 `Boot0Ed25519CombohashDrivers.bao1xBoot0_combohash_sha512_compress_blocks_reads`, certifying both
@@ -562,8 +552,7 @@ theorem sha512CompressBlocksContract_concrete (env : MmioEnv 32) :
     have hRes := bao1xBoot0_combohash_sha512_compress_blocks_reads env st frame spBase srcPtr
       ra nBlocks stackW srcBytes hLay hLive hPc hSp hA0 hA1 hA2 hRa hRaAl hNPos hSpAl hSpSr
       hSrcAl hSrcNW hSrcLen hMem
-    simpa only [CombohashDriver.combohashPrefixWrites, vrCombohashPrefixWrites,
-      vrCombohashPrefixWritesAux_eq, CombohashDriver.COMBOHASH_SFR_OPT2,
+    simpa only [CombohashDriver.COMBOHASH_SFR_OPT2,
       show CombohashDriver.COMBOHASH_SFR_FR = 0x4002_b00c#32 by decide] using hRes⟩
 
 end

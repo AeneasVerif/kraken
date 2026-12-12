@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0EarlyInitKit
+import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0WordTree4
 import LeanQbe.T.OpsLemmas
 
 /-!
@@ -22,351 +23,9 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 
-public section
+noncomputable section
 
-/-- Generic O(depth) 4-way radix tree of optional values (`depth 5` = 1,024 SRAM bytes; `depth 3` =
-32 regs). -/
-inductive OptTree4 (α : Type) where
-  | empty
-  | leaf (val : Option α)
-  | node4 (c0 c1 c2 c3 : OptTree4 α)
-  deriving Repr, DecidableEq
-
-def OptTree4.get {α : Type} : Nat → OptTree4 α → Nat → Option α
-  | _, .empty, _ => none
-  | _, .leaf v, _ => v
-  | 0, .node4 c0 _ _ _, _ => OptTree4.get 0 c0 0
-  | d + 1, .node4 c0 c1 c2 c3, idx =>
-    let q := (idx >>> (2 * d)) &&& 3
-    if q == 0 then OptTree4.get d c0 idx
-    else if q == 1 then OptTree4.get d c1 idx
-    else if q == 2 then OptTree4.get d c2 idx
-    else OptTree4.get d c3 idx
-
-def OptTree4.withChild0 {α : Type} (c1 c2 c3 : OptTree4 α) : OptTree4 α → OptTree4 α
-  | .empty => .node4 .empty c1 c2 c3
-  | .leaf v => .node4 (.leaf v) c1 c2 c3
-  | .node4 a b c d => .node4 (.node4 a b c d) c1 c2 c3
-
-def OptTree4.withChild1 {α : Type} (c0 c2 c3 : OptTree4 α) : OptTree4 α → OptTree4 α
-  | .empty => .node4 c0 .empty c2 c3
-  | .leaf v => .node4 c0 (.leaf v) c2 c3
-  | .node4 a b c d => .node4 c0 (.node4 a b c d) c2 c3
-
-def OptTree4.withChild2 {α : Type} (c0 c1 c3 : OptTree4 α) : OptTree4 α → OptTree4 α
-  | .empty => .node4 c0 c1 .empty c3
-  | .leaf v => .node4 c0 c1 (.leaf v) c3
-  | .node4 a b c d => .node4 c0 c1 (.node4 a b c d) c3
-
-def OptTree4.withChild3 {α : Type} (c0 c1 c2 : OptTree4 α) : OptTree4 α → OptTree4 α
-  | .empty => .node4 c0 c1 c2 .empty
-  | .leaf v => .node4 c0 c1 c2 (.leaf v)
-  | .node4 a b c d => .node4 c0 c1 c2 (.node4 a b c d)
-
-private theorem OptTree4.withChild0_eq {α : Type} (c0 c1 c2 c3 : OptTree4 α) :
-    OptTree4.withChild0 c1 c2 c3 c0 = .node4 c0 c1 c2 c3 := by cases c0 <;> rfl
-private theorem OptTree4.withChild1_eq {α : Type} (c0 c1 c2 c3 : OptTree4 α) :
-    OptTree4.withChild1 c0 c2 c3 c1 = .node4 c0 c1 c2 c3 := by cases c1 <;> rfl
-private theorem OptTree4.withChild2_eq {α : Type} (c0 c1 c2 c3 : OptTree4 α) :
-    OptTree4.withChild2 c0 c1 c3 c2 = .node4 c0 c1 c2 c3 := by cases c2 <;> rfl
-private theorem OptTree4.withChild3_eq {α : Type} (c0 c1 c2 c3 : OptTree4 α) :
-    OptTree4.withChild3 c0 c1 c2 c3 = .node4 c0 c1 c2 c3 := by cases c3 <;> rfl
-
-def OptTree4.set {α : Type} : Nat → OptTree4 α → Nat → Option α → OptTree4 α
-  | 0, _, _, v => .leaf v
-  | d + 1, t, idx, v =>
-    let (c0, c1, c2, c3) := match t with
-      | .node4 a b c e => (a, b, c, e)
-      | .leaf b => (.leaf b, .leaf b, .leaf b, .leaf b)
-      | .empty => (.empty, .empty, .empty, .empty)
-    let q := (idx >>> (2 * d)) &&& 3
-    if q == 0 then OptTree4.withChild0 c1 c2 c3 (OptTree4.set d c0 idx v)
-    else if q == 1 then OptTree4.withChild1 c0 c2 c3 (OptTree4.set d c1 idx v)
-    else if q == 2 then OptTree4.withChild2 c0 c1 c3 (OptTree4.set d c2 idx v)
-    else OptTree4.withChild3 c0 c1 c2 (OptTree4.set d c3 idx v)
-
-private theorem optTree4_set_succ {α : Type} (d : Nat) (t : OptTree4 α) (idx : Nat) (v : Option α) :
-    OptTree4.set (d + 1) t idx v =
-      let (c0, c1, c2, c3) := match t with
-        | .node4 a b c e => (a, b, c, e)
-        | .leaf b => (.leaf b, .leaf b, .leaf b, .leaf b)
-        | .empty => (.empty, .empty, .empty, .empty)
-      let q := (idx >>> (2 * d)) &&& 3
-      if q == 0 then .node4 (OptTree4.set d c0 idx v) c1 c2 c3
-      else if q == 1 then .node4 c0 (OptTree4.set d c1 idx v) c2 c3
-      else if q == 2 then .node4 c0 c1 (OptTree4.set d c2 idx v) c3
-      else .node4 c0 c1 c2 (OptTree4.set d c3 idx v) := by
-  conv => lhs; unfold OptTree4.set
-  dsimp only
-  rw [OptTree4.withChild0_eq, OptTree4.withChild1_eq, OptTree4.withChild2_eq,
-    OptTree4.withChild3_eq]
-
-private theorem optTree4_get_set_same {α : Type} :
-    ∀ (d : Nat) (t : OptTree4 α) (idx : Nat) (v : Option α),
-      (OptTree4.set d t idx v).get d idx = v
-  | 0, _, _, _ => rfl
-  | d + 1, t, idx, v => by
-    rw [optTree4_set_succ]; dsimp only
-    by_cases h0 : ((idx >>> (2 * d)) &&& 3) == 0
-    · simp only [h0, ↓reduceIte, OptTree4.get]; exact optTree4_get_set_same d _ idx v
-    · simp only [h0, Bool.false_eq_true, ↓reduceIte]
-      by_cases h1 : ((idx >>> (2 * d)) &&& 3) == 1
-      · simp only [h1, ↓reduceIte, OptTree4.get, h0, Bool.false_eq_true]
-        exact optTree4_get_set_same d _ idx v
-      · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-        by_cases h2 : ((idx >>> (2 * d)) &&& 3) == 2
-        · simp only [h2, ↓reduceIte, OptTree4.get, h0, h1, Bool.false_eq_true]
-          exact optTree4_get_set_same d _ idx v
-        · simp only [h2, Bool.false_eq_true, ↓reduceIte, OptTree4.get, h0, h1]
-          exact optTree4_get_set_same d _ idx v
-
-private theorem optTree4_get_mod {α : Type} :
-    ∀ (k : Nat) (u : OptTree4 α) (x y : Nat),
-      x % 4 ^ k = y % 4 ^ k → u.get k x = u.get k y
-  | 0, u, _, _, _ => by cases u <;> rfl
-  | k + 1, u, x, y, hxy => by
-    have hP : 2 ^ (2 * k) = 4 ^ k := by rw [Nat.pow_mul]
-    have h4k : 4 ^ (k + 1) = 4 ^ k * 4 := Nat.pow_succ 4 k
-    have hQeq : ((x >>> (2 * k)) &&& 3) = ((y >>> (2 * k)) &&& 3) := by
-      rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, hP,
-          Nat.and_two_pow_sub_one_eq_mod _ 2, Nat.and_two_pow_sub_one_eq_mod _ 2]
-      rw [h4k] at hxy
-      have hDiv : ∀ n : Nat, (n / 4 ^ k) % 4 = (n % (4 ^ k * 4)) / 4 ^ k := fun n => by
-        rw [Nat.mod_mul_right_div_self]
-      rw [hDiv x, hDiv y, hxy]
-    have hDvd : 4 ^ k ∣ 4 ^ (k + 1) := ⟨4, h4k⟩
-    have hMod : x % 4 ^ k = y % 4 ^ k := by
-      rw [← Nat.mod_mod_of_dvd x hDvd, ← Nat.mod_mod_of_dvd y hDvd, hxy]
-    cases u with
-    | empty | leaf _ => rfl
-    | node4 a0 a1 a2 a3 =>
-      unfold OptTree4.get; dsimp only; rw [hQeq]
-      by_cases h0 : ((y >>> (2 * k)) &&& 3) == 0
-      · simp only [h0, ↓reduceIte]; exact optTree4_get_mod k a0 x y hMod
-      · simp only [h0, Bool.false_eq_true, ↓reduceIte]
-        by_cases h1 : ((y >>> (2 * k)) &&& 3) == 1
-        · simp only [h1, ↓reduceIte]; exact optTree4_get_mod k a1 x y hMod
-        · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-          by_cases h2 : ((y >>> (2 * k)) &&& 3) == 2
-          · simp only [h2, ↓reduceIte]; exact optTree4_get_mod k a2 x y hMod
-          · simp only [h2, Bool.false_eq_true, ↓reduceIte]; exact optTree4_get_mod k a3 x y hMod
-
-private theorem optTree4_set_mod {α : Type} (v : Option α) :
-    ∀ (k : Nat) (u : OptTree4 α) (x y z w : Nat),
-      x % 4 ^ k = y % 4 ^ k → z % 4 ^ k = w % 4 ^ k →
-      (OptTree4.set k u x v).get k z = (OptTree4.set k u y v).get k w
-  | 0, _, _, _, _, _, _, _ => rfl
-  | k + 1, u, x, y, z, w, hxy, hzw => by
-    have hP : 2 ^ (2 * k) = 4 ^ k := by rw [Nat.pow_mul]
-    have h4k : 4 ^ (k + 1) = 4 ^ k * 4 := Nat.pow_succ 4 k
-    have hQ : ∀ a b : Nat, a % 4 ^ (k + 1) = b % 4 ^ (k + 1) →
-        ((a >>> (2 * k)) &&& 3) = ((b >>> (2 * k)) &&& 3) := by
-      intro a b hab
-      rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, hP,
-          Nat.and_two_pow_sub_one_eq_mod _ 2, Nat.and_two_pow_sub_one_eq_mod _ 2]
-      rw [h4k] at hab
-      have hDiv : ∀ n : Nat, (n / 4 ^ k) % 4 = (n % (4 ^ k * 4)) / 4 ^ k := fun n => by
-        rw [Nat.mod_mul_right_div_self]
-      rw [hDiv a, hDiv b, hab]
-    have hDvd : 4 ^ k ∣ 4 ^ (k + 1) := ⟨4, h4k⟩
-    have hxy' : x % 4 ^ k = y % 4 ^ k := by
-      rw [← Nat.mod_mod_of_dvd x hDvd, ← Nat.mod_mod_of_dvd y hDvd, hxy]
-    have hzw' : z % 4 ^ k = w % 4 ^ k := by
-      rw [← Nat.mod_mod_of_dvd z hDvd, ← Nat.mod_mod_of_dvd w hDvd, hzw]
-    have hStep4 : ∀ (c0 c1 c2 c3 : OptTree4 α),
-        (let q := (x >>> (2 * k)) &&& 3
-         if q == 0 then OptTree4.node4 (OptTree4.set k c0 x v) c1 c2 c3
-         else if q == 1 then OptTree4.node4 c0 (OptTree4.set k c1 x v) c2 c3
-         else if q == 2 then OptTree4.node4 c0 c1 (OptTree4.set k c2 x v) c3
-         else OptTree4.node4 c0 c1 c2 (OptTree4.set k c3 x v)).get (k + 1) z =
-        (let q := (y >>> (2 * k)) &&& 3
-         if q == 0 then OptTree4.node4 (OptTree4.set k c0 y v) c1 c2 c3
-         else if q == 1 then OptTree4.node4 c0 (OptTree4.set k c1 y v) c2 c3
-         else if q == 2 then OptTree4.node4 c0 c1 (OptTree4.set k c2 y v) c3
-         else OptTree4.node4 c0 c1 c2 (OptTree4.set k c3 y v)).get (k + 1) w := by
-      intro c0 c1 c2 c3
-      dsimp only; rw [hQ x y hxy]
-      by_cases h0 : ((y >>> (2 * k)) &&& 3) == 0
-      · simp only [h0, ↓reduceIte, OptTree4.get]; rw [hQ z w hzw]
-        by_cases g0 : ((w >>> (2 * k)) &&& 3) == 0
-        · simp only [g0, ↓reduceIte]; exact optTree4_set_mod v k c0 x y z w hxy' hzw'
-        · simp only [g0, Bool.false_eq_true, ↓reduceIte]
-          by_cases g1 : ((w >>> (2 * k)) &&& 3) == 1
-          · simp only [g1, ↓reduceIte]; exact optTree4_get_mod k c1 z w hzw'
-          · simp only [g1, Bool.false_eq_true, ↓reduceIte]
-            by_cases g2 : ((w >>> (2 * k)) &&& 3) == 2
-            · simp only [g2, ↓reduceIte]; exact optTree4_get_mod k c2 z w hzw'
-            · simp only [g2, Bool.false_eq_true, ↓reduceIte]; exact optTree4_get_mod k c3 z w hzw'
-      · simp only [h0, Bool.false_eq_true, ↓reduceIte]
-        by_cases h1 : ((y >>> (2 * k)) &&& 3) == 1
-        · simp only [h1, ↓reduceIte, OptTree4.get]; rw [hQ z w hzw]
-          by_cases g0 : ((w >>> (2 * k)) &&& 3) == 0
-          · simp only [g0, ↓reduceIte]; exact optTree4_get_mod k c0 z w hzw'
-          · simp only [g0, Bool.false_eq_true, ↓reduceIte]
-            by_cases g1 : ((w >>> (2 * k)) &&& 3) == 1
-            · simp only [g1, ↓reduceIte]; exact optTree4_set_mod v k c1 x y z w hxy' hzw'
-            · simp only [g1, Bool.false_eq_true, ↓reduceIte]
-              by_cases g2 : ((w >>> (2 * k)) &&& 3) == 2
-              · simp only [g2, ↓reduceIte]; exact optTree4_get_mod k c2 z w hzw'
-              · simp only [g2, Bool.false_eq_true, ↓reduceIte]; exact optTree4_get_mod k c3 z w hzw'
-        · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-          by_cases h2 : ((y >>> (2 * k)) &&& 3) == 2
-          · simp only [h2, ↓reduceIte, OptTree4.get]; rw [hQ z w hzw]
-            by_cases g0 : ((w >>> (2 * k)) &&& 3) == 0
-            · simp only [g0, ↓reduceIte]; exact optTree4_get_mod k c0 z w hzw'
-            · simp only [g0, Bool.false_eq_true, ↓reduceIte]
-              by_cases g1 : ((w >>> (2 * k)) &&& 3) == 1
-              · simp only [g1, ↓reduceIte]; exact optTree4_get_mod k c1 z w hzw'
-              · simp only [g1, Bool.false_eq_true, ↓reduceIte]
-                by_cases g2 : ((w >>> (2 * k)) &&& 3) == 2
-                · simp only [g2, ↓reduceIte]; exact optTree4_set_mod v k c2 x y z w hxy' hzw'
-                · simp only [g2, Bool.false_eq_true, ↓reduceIte]
-                  exact optTree4_get_mod k c3 z w hzw'
-          · simp only [h2, Bool.false_eq_true, ↓reduceIte, OptTree4.get]; rw [hQ z w hzw]
-            by_cases g0 : ((w >>> (2 * k)) &&& 3) == 0
-            · simp only [g0, ↓reduceIte]; exact optTree4_get_mod k c0 z w hzw'
-            · simp only [g0, Bool.false_eq_true, ↓reduceIte]
-              by_cases g1 : ((w >>> (2 * k)) &&& 3) == 1
-              · simp only [g1, ↓reduceIte]; exact optTree4_get_mod k c1 z w hzw'
-              · simp only [g1, Bool.false_eq_true, ↓reduceIte]
-                by_cases g2 : ((w >>> (2 * k)) &&& 3) == 2
-                · simp only [g2, ↓reduceIte]; exact optTree4_get_mod k c2 z w hzw'
-                · simp only [g2, Bool.false_eq_true, ↓reduceIte]
-                  exact optTree4_set_mod v k c3 x y z w hxy' hzw'
-    cases u with
-    | empty => rw [optTree4_set_succ, optTree4_set_succ]; exact hStep4 .empty .empty .empty .empty
-    | leaf b =>
-      rw [optTree4_set_succ, optTree4_set_succ]
-      exact hStep4 (.leaf b) (.leaf b) (.leaf b) (.leaf b)
-    | node4 a0 a1 a2 a3 => rw [optTree4_set_succ, optTree4_set_succ]; exact hStep4 a0 a1 a2 a3
-
-private theorem optTree4_get_set_ne {α : Type} :
-    ∀ (d : Nat) (t : OptTree4 α) (i j : Nat) (v : Option α),
-      i < 4 ^ d → j < 4 ^ d → i ≠ j →
-      (OptTree4.set d t i v).get d j = t.get d j
-  | 0, _, i, j, _, hi, hj, hne => by omega
-  | d + 1, t, i, j, v, hi, hj, hne => by
-    have h4 : 4 ^ (d + 1) = 4 * 4 ^ d := by rw [Nat.pow_succ, Nat.mul_comm]
-    have hPow2 : 2 ^ (2 * d) = 4 ^ d := by rw [Nat.pow_mul]
-    have hShiftEq : ∀ a : Nat, a < 4 ^ (d + 1) → ((a >>> (2 * d)) &&& 3) = a / 4 ^ d := by
-      intro a ha
-      rw [Nat.shiftRight_eq_div_pow, hPow2]
-      have hq : a / 4 ^ d < 4 := by rw [h4] at ha; exact Nat.div_lt_of_lt_mul (by omega)
-      have hAnd : (a / 4 ^ d) &&& 3 = (a / 4 ^ d) % 4 :=
-        Nat.and_two_pow_sub_one_eq_mod (a / 4 ^ d) 2
-      rw [hAnd, Nat.mod_eq_of_lt hq]
-    have hqi := hShiftEq i hi
-    have hqj := hShiftEq j hj
-    have hqiLt : i / 4 ^ d < 4 := by rw [h4] at hi; exact Nat.div_lt_of_lt_mul (by omega)
-    have hqjLt : j / 4 ^ d < 4 := by rw [h4] at hj; exact Nat.div_lt_of_lt_mul (by omega)
-    have hModNe : i / 4 ^ d = j / 4 ^ d → i % 4 ^ d ≠ j % 4 ^ d := by
-      intro hdiv hmod; apply hne
-      have h1 : i = 4 ^ d * (i / 4 ^ d) + i % 4 ^ d := (Nat.div_add_mod i (4 ^ d)).symm
-      have h2 : j = 4 ^ d * (j / 4 ^ d) + j % 4 ^ d := (Nat.div_add_mod j (4 ^ d)).symm
-      rw [h1, h2, hdiv, hmod]
-    have hChild : ∀ (u : OptTree4 α), i / 4 ^ d = j / 4 ^ d →
-        (OptTree4.set d u i v).get d j = u.get d j := by
-      intro u hdiv
-      rw [optTree4_set_mod v d u i (i % 4 ^ d) j (j % 4 ^ d) (Nat.mod_mod i _).symm
-        (Nat.mod_mod j _).symm,
-          optTree4_get_set_ne d u (i % 4 ^ d) (j % 4 ^ d) v
-            (Nat.mod_lt i (Nat.pow_pos (by decide))) (Nat.mod_lt j (Nat.pow_pos (by decide)))
-              (hModNe hdiv),
-          ← optTree4_get_mod d u j (j % 4 ^ d) (Nat.mod_mod j _).symm]
-    have hNode : ∀ (c0 c1 c2 c3 : OptTree4 α),
-        (OptTree4.set (d + 1) (.node4 c0 c1 c2 c3) i v).get (d + 1) j =
-        (OptTree4.node4 c0 c1 c2 c3).get (d + 1) j := by
-      intro c0 c1 c2 c3
-      rw [optTree4_set_succ]; dsimp only; rw [hqi]
-      by_cases h0 : (i / 4 ^ d) == 0
-      · have hi0 : i / 4 ^ d = 0 := beq_iff_eq.mp h0
-        simp only [h0, ↓reduceIte, OptTree4.get, hqj]
-        by_cases g0 : (j / 4 ^ d) == 0
-        · simp only [g0, ↓reduceIte]; exact hChild c0 (hi0.trans (beq_iff_eq.mp g0).symm)
-        · simp only [g0, Bool.false_eq_true, ↓reduceIte]
-      · simp only [h0, Bool.false_eq_true, ↓reduceIte]
-        by_cases h1 : (i / 4 ^ d) == 1
-        · have hi1 : i / 4 ^ d = 1 := beq_iff_eq.mp h1
-          simp only [h1, ↓reduceIte, OptTree4.get, hqj]
-          by_cases g0 : (j / 4 ^ d) == 0
-          · simp only [g0, ↓reduceIte]
-          · simp only [g0, Bool.false_eq_true, ↓reduceIte]
-            by_cases g1 : (j / 4 ^ d) == 1
-            · simp only [g1, ↓reduceIte]; exact hChild c1 (hi1.trans (beq_iff_eq.mp g1).symm)
-            · simp only [g1, Bool.false_eq_true, ↓reduceIte]
-        · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-          by_cases h2 : (i / 4 ^ d) == 2
-          · have hi2 : i / 4 ^ d = 2 := beq_iff_eq.mp h2
-            simp only [h2, ↓reduceIte, OptTree4.get, hqj]
-            by_cases g0 : (j / 4 ^ d) == 0
-            · simp only [g0, ↓reduceIte]
-            · simp only [g0, Bool.false_eq_true, ↓reduceIte]
-              by_cases g1 : (j / 4 ^ d) == 1
-              · simp only [g1, ↓reduceIte]
-              · simp only [g1, Bool.false_eq_true, ↓reduceIte]
-                by_cases g2 : (j / 4 ^ d) == 2
-                · simp only [g2, ↓reduceIte]; exact hChild c2 (hi2.trans (beq_iff_eq.mp g2).symm)
-                · simp only [g2, Bool.false_eq_true, ↓reduceIte]
-          · have hi3 : i / 4 ^ d = 3 := by
-              have n0 : i / 4 ^ d ≠ 0 := fun e => h0 (beq_iff_eq.mpr e)
-              have n1 : i / 4 ^ d ≠ 1 := fun e => h1 (beq_iff_eq.mpr e)
-              have n2 : i / 4 ^ d ≠ 2 := fun e => h2 (beq_iff_eq.mpr e)
-              omega
-            simp only [h2, Bool.false_eq_true, ↓reduceIte, OptTree4.get, hqj]
-            by_cases g0 : (j / 4 ^ d) == 0
-            · simp only [g0, ↓reduceIte]
-            · simp only [g0, Bool.false_eq_true, ↓reduceIte]
-              by_cases g1 : (j / 4 ^ d) == 1
-              · simp only [g1, ↓reduceIte]
-              · simp only [g1, Bool.false_eq_true, ↓reduceIte]
-                by_cases g2 : (j / 4 ^ d) == 2
-                · simp only [g2, ↓reduceIte]
-                · have hj3 : j / 4 ^ d = 3 := by
-                    have n0 : j / 4 ^ d ≠ 0 := fun e => g0 (beq_iff_eq.mpr e)
-                    have n1 : j / 4 ^ d ≠ 1 := fun e => g1 (beq_iff_eq.mpr e)
-                    have n2 : j / 4 ^ d ≠ 2 := fun e => g2 (beq_iff_eq.mpr e)
-                    omega
-                  simp only [g2, Bool.false_eq_true, ↓reduceIte]
-                  exact hChild c3 (hi3.trans hj3.symm)
-    cases t with
-    | node4 c0 c1 c2 c3 => exact hNode c0 c1 c2 c3
-    | empty =>
-      have hEq := hNode .empty .empty .empty .empty
-      have hGetEmpty : (OptTree4.node4 (α := α) .empty .empty .empty .empty).get (d + 1) j = none :=
-        by
-        unfold OptTree4.get; dsimp only
-        by_cases g0 : ((j >>> (2 * d)) &&& 3) == 0
-        · simp only [g0, ↓reduceIte]; cases d <;> rfl
-        · simp only [g0, Bool.false_eq_true, ↓reduceIte]
-          by_cases g1 : ((j >>> (2 * d)) &&& 3) == 1
-          · simp only [g1, ↓reduceIte]; cases d <;> rfl
-          · simp only [g1, Bool.false_eq_true, ↓reduceIte]
-            by_cases g2 : ((j >>> (2 * d)) &&& 3) == 2
-            · simp only [g2, ↓reduceIte]; cases d <;> rfl
-            · simp only [g2, Bool.false_eq_true, ↓reduceIte]; cases d <;> rfl
-      have hSetSame : OptTree4.set (d + 1) (OptTree4.empty (α := α)) i v =
-          OptTree4.set (d + 1) (.node4 .empty .empty .empty .empty) i v := rfl
-      rw [hSetSame, hEq, hGetEmpty]; rfl
-    | leaf b =>
-      have hEq := hNode (.leaf b) (.leaf b) (.leaf b) (.leaf b)
-      have hGetLeaf : ∀ (k : Nat) (x : Nat), (OptTree4.leaf b).get k x = b := fun k x => by
-        cases k <;> rfl
-      have hGetN : (OptTree4.node4 (.leaf b) (.leaf b) (.leaf b) (.leaf b)).get (d + 1) j = b := by
-        unfold OptTree4.get; dsimp only
-        by_cases g0 : ((j >>> (2 * d)) &&& 3) == 0
-        · simp only [g0, ↓reduceIte, hGetLeaf]
-        · simp only [g0, Bool.false_eq_true, ↓reduceIte]
-          by_cases g1 : ((j >>> (2 * d)) &&& 3) == 1
-          · simp only [g1, ↓reduceIte, hGetLeaf]
-          · simp only [g1, Bool.false_eq_true, ↓reduceIte]
-            by_cases g2 : ((j >>> (2 * d)) &&& 3) == 2
-            · simp only [g2, ↓reduceIte, hGetLeaf]
-            · simp only [g2, Bool.false_eq_true, ↓reduceIte, hGetLeaf]
-      have hSetSame : OptTree4.set (d + 1) (OptTree4.leaf b) i v =
-          OptTree4.set (d + 1) (.node4 (.leaf b) (.leaf b) (.leaf b) (.leaf b)) i v := rfl
-      rw [hSetSame, hEq, hGetN]; rfl
-
-/-- Bijective index `0..31` for `Kraken.RISCV.Reg` (for O(3) `OptTree4` register file!). -/
+/-- Bijective index `0..31` for `Kraken.RISCV.Reg` (for O(3) `Tree4` register file!). -/
 def regIdx : Reg → Nat
   | .x0  => 0  | .x1  => 1  | .x2  => 2  | .x3  => 3  | .x4  => 4  | .x5  => 5  | .x6  =>
     6  | .x7  => 7
@@ -392,15 +51,15 @@ private theorem regIdx_lt (r : Reg) : regIdx r < 4 ^ 3 := by cases r <;> decide
 private theorem regIdx_inj {r1 r2 : Reg} (h : regIdx r1 = regIdx r2) : r1 = r2 := by
   have := congrArg regOfIdx h; rwa [regOfIdx_regIdx, regOfIdx_regIdx] at this
 
-abbrev FastRegs := OptTree4 (BitVec 32)
+abbrev FastRegs := Tree4 (Option (BitVec 32))
 
-def FastRegs.empty : FastRegs := OptTree4.empty
+def FastRegs.empty : FastRegs := .leaf none
 
 def FastRegs.get (fr : FastRegs) (r : Reg) : Option (BitVec 32) :=
-  if regIdx r == 0 then some 0#32 else OptTree4.get 3 fr (regIdx r)
+  if regIdx r == 0 then some 0#32 else Tree4.get 3 fr (regIdx r)
 
 def FastRegs.set (fr : FastRegs) (r : Reg) (v : Option (BitVec 32)) : FastRegs :=
-  if regIdx r == 0 then fr else OptTree4.set 3 fr (regIdx r) v
+  if regIdx r == 0 then fr else Tree4.set 3 fr (regIdx r) v
 
 def FastRegs.agrees (fr : FastRegs) (rf : RegFile 32) : Prop :=
   ∀ (r : Reg) (v : BitVec 32), fr.get r = some v → rf.get r = v
@@ -410,7 +69,7 @@ private theorem FastRegs.empty_agrees (rf : RegFile 32) : FastRegs.empty.agrees 
   by_cases h0 : (regIdx r == 0) = true
   · have hr : r = .x0 := regIdx_inj (beq_iff_eq.mp h0)
     subst hr; simp only [h0, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-  · simp only [h0, OptTree4.get] at h; cases h
+  · simp only [h0, Tree4.get] at h; cases h
 
 private theorem FastRegs.set_agrees {fr : FastRegs} {rf : RegFile 32}
     (hA : fr.agrees rf) (r : Reg) (v : BitVec 32) (sv : Option (BitVec 32))
@@ -427,7 +86,7 @@ private theorem FastRegs.set_agrees {fr : FastRegs} {rf : RegFile 32}
   · have h0b : (regIdx r' == 0) = false := beq_false_of_ne (fun e => h0 (regIdx_inj e))
     by_cases he : r' = r
     · subst he; unfold FastRegs.get FastRegs.set at hx
-      simp only [h0b, Bool.false_eq_true, ↓reduceIte, optTree4_get_set_same] at hx
+      simp only [h0b, Bool.false_eq_true, ↓reduceIte, Tree4.get_set_same] at hx
       rw [regFile_get_set_eq rf r' h0, ← hv x hx]
     · have hOldF : (fr.set r sv).get r' = fr.get r' := by
         unfold FastRegs.get FastRegs.set
@@ -436,7 +95,7 @@ private theorem FastRegs.set_agrees {fr : FastRegs} {rf : RegFile 32}
         · subst hr0; rfl
         · have hr0b : (regIdx r == 0) = false := beq_false_of_ne (fun e => hr0 (regIdx_inj e))
           simp only [hr0b, Bool.false_eq_true, ↓reduceIte]
-          exact optTree4_get_set_ne 3 fr (regIdx r) (regIdx r') sv (regIdx_lt r) (regIdx_lt r')
+          exact Tree4.get_set_ne 3 fr (regIdx r) (regIdx r') sv (regIdx_lt r) (regIdx_lt r')
             (fun h => he (regIdx_inj h).symm)
       rw [hOldF] at hx
       rw [regFile_get_set_ne rf r r' (Ne.symm he)]
@@ -459,7 +118,9 @@ private theorem FastRegs.set_agrees_same {fr : FastRegs} {rf : RegFile 32} (r : 
 def FastRegs.toSym (fr : FastRegs) : SymRegs := fun r => fr.get r
 
 /-- O(5) SRAM byte-window operations on `[frameBase, frameBase + 1024)`. -/
-abbrev FastSram := OptTree4 UInt8
+abbrev FastSram := Tree4 (Option UInt8)
+
+def FastSram.empty : FastSram := .leaf none
 
 def fastSramSetBytes (t : FastSram) (off : Nat) : List (Option UInt8) → FastSram
   | [] => t
@@ -481,7 +142,7 @@ def FastSram.agrees (base : BitVec 32) (t : FastSram) (dmem : Mem 32) : Prop :=
     dmem.get? (base + BitVec.ofNat 32 off) = some b
 
 private theorem fastSram_agrees_empty (base : BitVec 32) (dmem : Mem 32) :
-    FastSram.agrees base .empty dmem := by
+    FastSram.agrees base FastSram.empty dmem := by
   intro _ _ _ h; cases h
 
 private theorem fastSram_agrees_set_byte {base : BitVec 32} {t : FastSram} {dmem : Mem 32}
@@ -497,12 +158,12 @@ private theorem fastSram_agrees_set_byte {base : BitVec 32} {t : FastSram} {dmem
   have hlen : (Int.toBytes 1 v.toInt).length ≤ 2 ^ 32 := by rw [Int.toBytes_length]; decide
   by_cases he : j = off
   · subst he
-    rw [optTree4_get_set_same] at hget
+    rw [Tree4.get_set_same] at hget
     have hb := hv b hget
     have hIn := storeBytes_get?_inside (m := dmem) (a := base + BitVec.ofNat 32 j)
       (bs := Int.toBytes 1 v.toInt) hlen (i := 0) (by simp [Int.toBytes_length])
     simpa [hb] using hIn
-  · rw [optTree4_get_set_ne 5 t off j sv (by omega) (by omega) (Ne.symm he)] at hget
+  · rw [Tree4.get_set_ne 5 t off j sv (by omega) (by omega) (Ne.symm he)] at hget
     rw [storeBytes_get?_outside hlen]
     · exact hA j b hj hget
     · intro idx hidx heq
@@ -546,19 +207,19 @@ private theorem fastSram_agrees_set_word32 {base : BitVec 32} {t : FastSram} {dm
       have h0123 : j = off ∨ j = off + 1 ∨ j = off + 2 ∨ j = off + 3 := by omega
       rcases h0123 with hj0 | hj1 | hj2 | hj3
       · rw [hj0] at hget
-        rw [optTree4_get_set_ne 5 _ (off+3) off _ (by omega) (by omega) (by omega),
-            optTree4_get_set_ne 5 _ (off+2) off _ (by omega) (by omega) (by omega),
-            optTree4_get_set_ne 5 _ (off+1) off _ (by omega) (by omega) (by omega),
-            optTree4_get_set_same] at hget; cases hget
+        rw [Tree4.get_set_ne 5 _ (off+3) off _ (by omega) (by omega) (by omega),
+            Tree4.get_set_ne 5 _ (off+2) off _ (by omega) (by omega) (by omega),
+            Tree4.get_set_ne 5 _ (off+1) off _ (by omega) (by omega) (by omega),
+            Tree4.get_set_same] at hget; cases hget
       · rw [hj1] at hget
-        rw [optTree4_get_set_ne 5 _ (off+3) (off+1) _ (by omega) (by omega) (by omega),
-            optTree4_get_set_ne 5 _ (off+2) (off+1) _ (by omega) (by omega) (by omega),
-            optTree4_get_set_same] at hget; cases hget
+        rw [Tree4.get_set_ne 5 _ (off+3) (off+1) _ (by omega) (by omega) (by omega),
+            Tree4.get_set_ne 5 _ (off+2) (off+1) _ (by omega) (by omega) (by omega),
+            Tree4.get_set_same] at hget; cases hget
       · rw [hj2] at hget
-        rw [optTree4_get_set_ne 5 _ (off+3) (off+2) _ (by omega) (by omega) (by omega),
-            optTree4_get_set_same] at hget; cases hget
+        rw [Tree4.get_set_ne 5 _ (off+3) (off+2) _ (by omega) (by omega) (by omega),
+            Tree4.get_set_same] at hget; cases hget
       · rw [hj3] at hget
-        rw [optTree4_get_set_same] at hget; cases hget
+        rw [Tree4.get_set_same] at hget; cases hget
     | some x =>
       have hxv := hv x rfl; subst hxv
       obtain ⟨b0, b1, b2, b3, hBs⟩ := list_len4_exists hlen4
@@ -566,31 +227,31 @@ private theorem fastSram_agrees_set_word32 {base : BitVec 32} {t : FastSram} {dm
       have h0123 : j = off ∨ j = off + 1 ∨ j = off + 2 ∨ j = off + 3 := by omega
       rcases h0123 with hj0 | hj1 | hj2 | hj3
       · rw [hj0] at hget
-        rw [optTree4_get_set_ne 5 _ (off+3) off _ (by omega) (by omega) (by omega),
-            optTree4_get_set_ne 5 _ (off+2) off _ (by omega) (by omega) (by omega),
-            optTree4_get_set_ne 5 _ (off+1) off _ (by omega) (by omega) (by omega),
-            optTree4_get_set_same] at hget
+        rw [Tree4.get_set_ne 5 _ (off+3) off _ (by omega) (by omega) (by omega),
+            Tree4.get_set_ne 5 _ (off+2) off _ (by omega) (by omega) (by omega),
+            Tree4.get_set_ne 5 _ (off+1) off _ (by omega) (by omega) (by omega),
+            Tree4.get_set_same] at hget
         injection hget with hb; subst hb
         have hEl : (Int.toBytes 4 x.toInt)[j - off]? = some b0 := by
           rw [hBs, hj0, Nat.sub_self]; rfl
         rwa [List.getElem?_eq_getElem (by omega)] at hEl
       · rw [hj1] at hget
-        rw [optTree4_get_set_ne 5 _ (off+3) (off+1) _ (by omega) (by omega) (by omega),
-            optTree4_get_set_ne 5 _ (off+2) (off+1) _ (by omega) (by omega) (by omega),
-            optTree4_get_set_same] at hget
+        rw [Tree4.get_set_ne 5 _ (off+3) (off+1) _ (by omega) (by omega) (by omega),
+            Tree4.get_set_ne 5 _ (off+2) (off+1) _ (by omega) (by omega) (by omega),
+            Tree4.get_set_same] at hget
         injection hget with hb; subst hb
         have hEl : (Int.toBytes 4 x.toInt)[j - off]? = some b1 := by
           rw [hBs, hj1, Nat.add_sub_cancel_left]; rfl
         rwa [List.getElem?_eq_getElem (by omega)] at hEl
       · rw [hj2] at hget
-        rw [optTree4_get_set_ne 5 _ (off+3) (off+2) _ (by omega) (by omega) (by omega),
-            optTree4_get_set_same] at hget
+        rw [Tree4.get_set_ne 5 _ (off+3) (off+2) _ (by omega) (by omega) (by omega),
+            Tree4.get_set_same] at hget
         injection hget with hb; subst hb
         have hEl : (Int.toBytes 4 x.toInt)[j - off]? = some b2 := by
           rw [hBs, hj2, Nat.add_sub_cancel_left]; rfl
         rwa [List.getElem?_eq_getElem (by omega)] at hEl
       · rw [hj3] at hget
-        rw [optTree4_get_set_same] at hget
+        rw [Tree4.get_set_same] at hget
         injection hget with hb; subst hb
         have hEl : (Int.toBytes 4 x.toInt)[j - off]? = some b3 := by
           rw [hBs, hj3, Nat.add_sub_cancel_left]; rfl
@@ -612,10 +273,10 @@ private theorem fastSram_agrees_set_word32 {base : BitVec 32} {t : FastSram} {dm
         (fastSramSetBytes t off [a0, a1, a2, a3]).get 5 j = t.get 5 j := by
       intro a0 a1 a2 a3
       simp only [fastSramSetBytes]
-      rw [optTree4_get_set_ne 5 _ (off+3) j _ (by omega) (by omega) (by omega),
-          optTree4_get_set_ne 5 _ (off+2) j _ (by omega) (by omega) (by omega),
-          optTree4_get_set_ne 5 _ (off+1) j _ (by omega) (by omega) (by omega),
-          optTree4_get_set_ne 5 _ off j _ (by omega) (by omega) (by omega)]
+      rw [Tree4.get_set_ne 5 _ (off+3) j _ (by omega) (by omega) (by omega),
+          Tree4.get_set_ne 5 _ (off+2) j _ (by omega) (by omega) (by omega),
+          Tree4.get_set_ne 5 _ (off+1) j _ (by omega) (by omega) (by omega),
+          Tree4.get_set_ne 5 _ off j _ (by omega) (by omega) (by omega)]
     cases sv with
     | none =>
       simp only [fastSramSetWord32] at hget; rw [hSet4Ne] at hget; exact hA j b hj hget
@@ -666,7 +327,7 @@ structure SramSymState where
   frameBase   : BitVec 32
   pc          : BitVec 32
   regs        : FastRegs
-  sram        : FastSram := .empty
+  sram        : FastSram := FastSram.empty
   emitted     : List (MmioEvent 32) := []
   anyWrites32 : List (BitVec 32) := []
 
@@ -1605,16 +1266,14 @@ def sramSymForceEm (fb pc : BitVec 32) (r : FastRegs) (sram : FastSram)
 
 def sramSymForceSram (fb pc : BitVec 32) (r : FastRegs)
     (em : List (MmioEvent 32)) (aw : List (BitVec 32)) : FastSram → SramSymState
-  | .empty => sramSymForceEm fb pc r .empty aw em
   | .leaf v => sramSymForceEm fb pc r (.leaf v) aw em
-  | .node4 a b c d => sramSymForceEm fb pc r (.node4 a b c d) aw em
+  | .node a b c d => sramSymForceEm fb pc r (.node a b c d) aw em
 
 def sramSymForceMk (fb pc : BitVec 32) (em : List (MmioEvent 32)) (aw : List (BitVec 32))
     (r : FastRegs) (sram : FastSram) : SramSymState :=
   match r with
-  | .empty => sramSymForceSram fb pc .empty em aw sram
   | .leaf v => sramSymForceSram fb pc (.leaf v) em aw sram
-  | .node4 a b c d => sramSymForceSram fb pc (.node4 a b c d) em aw sram
+  | .node a b c d => sramSymForceSram fb pc (.node a b c d) em aw sram
 
 private theorem sramSymForceMk_eq (fb pc : BitVec 32) (em : List (MmioEvent 32))
   (aw : List (BitVec 32))
@@ -1737,7 +1396,7 @@ private theorem coreUser_epilogue_exec :
       { frameBase := COREUSER_FRAME_BASE
       , pc := 0x6000_81e6#32
       , regs := FastRegs.empty.set .sp (some 0x611f_f67c#32)
-      , sram := fastSramSetWord32 .empty 872 (some 0x6000_2c18#32) }).map
+      , sram := fastSramSetWord32 FastSram.empty 872 (some 0x6000_2c18#32) }).map
       (fun s => (s.pc, s.regs.get .sp, s.emitted)) =
       some (0x6000_2c18#32, some 0x611f_f9cc#32, []) := by
   rfl
@@ -1750,7 +1409,7 @@ machine instructions of `Coreuser::set()` (`0x6000_7f3e..0x6000_81fe`, including
 calls and the 8-entry ASID LUT loop), enables `CONTROL.ENABLE` (bit 0 = `1`), and returns cleanly
 to `0x6000_2c18` with `sp = 0x611f_f9cc`, preserving `Bao1xMmioMemLayout`, `SramMapped`, and
 `IrqCsrsEq`, while establishing **`CoreUserBoot0Init st'.mmioLog`** for EVERY `env : MmioEnv 32`! -/
-theorem bao1xBoot0_coreUser_set_init (env : MmioEnv 32) (st0 : MmioState 32)
+public theorem bao1xBoot0_coreUser_set_init (env : MmioEnv 32) (st0 : MmioState 32)
     (hPc0 : st0.mach.pc = pc64 0x6000_2c08#32)
     (hSp0 : st0.mach.data.regs.get .sp = 0x611f_f9cc#32)
     (hLayout : Bao1xMmioMemLayout st0.mach.data.dmem)
@@ -1826,12 +1485,12 @@ theorem bao1xBoot0_coreUser_set_init (env : MmioEnv 32) (st0 : MmioState 32)
       { frameBase := COREUSER_FRAME_BASE
       , pc := 0x6000_81e6#32
       , regs := FastRegs.empty.set .sp (some 0x611f_f67c#32)
-      , sram := fastSramSetWord32 .empty 872 (some 0x6000_2c18#32) }
+      , sram := fastSramSetWord32 FastSram.empty 872 (some 0x6000_2c18#32) }
     have hSp4 : st4.mach.data.regs.get .sp = 0x611f_f67c#32 := by
       rw [hR4, hR3, regFile_get_set_ne _ .a0 .sp (by decide), hR2,
         regFile_get_set_ne _ .a0 .sp (by decide), hsp_1]
     have hSramRa4 : FastSram.agrees COREUSER_FRAME_BASE
-      (fastSramSetWord32 .empty 872 (some 0x6000_2c18#32)) st4.mach.data.dmem := by
+      (fastSramSetWord32 FastSram.empty 872 (some 0x6000_2c18#32)) st4.mach.data.dmem := by
       rw [hD41]
       have hAgr1 := hM1.2.2; rw [hFb1] at hAgr1
       have hb0 : sym1.sram.get 5 872 = some 0x18 := congrArg (fun x => x.2.2.2.1) hObs
@@ -1843,34 +1502,35 @@ theorem bao1xBoot0_coreUser_set_init (env : MmioEnv 32) (st0 : MmioState 32)
       · have hCases : off = 872 ∨ off = 873 ∨ off = 874 ∨ off = 875 := by omega
         rcases hCases with rfl | rfl | rfl | rfl
         · have heq : b = 0x18 := by
-            have hEval : (fastSramSetWord32 .empty 872 (some 0x6000_2c18#32)).get 5 872 =
+            have hEval : (fastSramSetWord32 FastSram.empty 872 (some 0x6000_2c18#32)).get 5 872 =
               some 0x18 := by decide
             rw [hEval] at hg; exact (Option.some.inj hg).symm
           rw [heq]; exact hAgr1 872 0x18 (by decide) hb0
         · have heq : b = 0x2c := by
-            have hEval : (fastSramSetWord32 .empty 872 (some 0x6000_2c18#32)).get 5 873 =
+            have hEval : (fastSramSetWord32 FastSram.empty 872 (some 0x6000_2c18#32)).get 5 873 =
               some 0x2c := by decide
             rw [hEval] at hg; exact (Option.some.inj hg).symm
           rw [heq]; exact hAgr1 873 0x2c (by decide) hb1
         · have heq : b = 0x00 := by
-            have hEval : (fastSramSetWord32 .empty 872 (some 0x6000_2c18#32)).get 5 874 =
+            have hEval : (fastSramSetWord32 FastSram.empty 872 (some 0x6000_2c18#32)).get 5 874 =
               some 0x00 := by decide
             rw [hEval] at hg; exact (Option.some.inj hg).symm
           rw [heq]; exact hAgr1 874 0x00 (by decide) hb2
         · have heq : b = 0x60 := by
-            have hEval : (fastSramSetWord32 .empty 872 (some 0x6000_2c18#32)).get 5 875 =
+            have hEval : (fastSramSetWord32 FastSram.empty 872 (some 0x6000_2c18#32)).get 5 875 =
               some 0x60 := by decide
             rw [hEval] at hg; exact (Option.some.inj hg).symm
           rw [heq]; exact hAgr1 875 0x60 (by decide) hb3
       · exfalso
-        have hSet4 : (fastSramSetWord32 .empty 872 (some 0x6000_2c18#32)).get 5 off = none := by
+        have hSet4 :
+            (fastSramSetWord32 FastSram.empty 872 (some 0x6000_2c18#32)).get 5 off = none := by
           unfold fastSramSetWord32; dsimp only
           have htb : Int.toBytes 4 (0x6000_2c18#32).toInt = [0x18, 0x2c, 0x00, 0x60] := by decide
           rw [htb]; simp only [List.map_cons, List.map_nil, fastSramSetBytes]
-          rw [optTree4_get_set_ne 5 _ 875 off _ (by decide) (by omega) (by omega),
-              optTree4_get_set_ne 5 _ 874 off _ (by decide) (by omega) (by omega),
-              optTree4_get_set_ne 5 _ 873 off _ (by decide) (by omega) (by omega),
-              optTree4_get_set_ne 5 _ 872 off _ (by decide) (by omega) (by omega)]
+          rw [Tree4.get_set_ne 5 _ 875 off _ (by decide) (by omega) (by omega),
+              Tree4.get_set_ne 5 _ 874 off _ (by decide) (by omega) (by omega),
+              Tree4.get_set_ne 5 _ 873 off _ (by decide) (by omega) (by omega),
+              Tree4.get_set_ne 5 _ 872 off _ (by decide) (by omega) (by omega)]
           rfl
         rw [hSet4] at hg; cases hg
     cases hEp : sramSymSteps 7 symEpIn with
@@ -1903,7 +1563,6 @@ theorem bao1xBoot0_coreUser_set_init (env : MmioEnv 32) (st0 : MmioState 32)
          ⟨vLo, hasMmioEvent_of_extends hExt1End hLo⟩,
          ⟨vHi, hasMmioEvent_of_extends hExt1End hHi⟩,
          ⟨vCtrl, hCtrlBit, hasMmioEvent_of_extends hExtEp hCtrlEv⟩⟩⟩
-
 
 end
 

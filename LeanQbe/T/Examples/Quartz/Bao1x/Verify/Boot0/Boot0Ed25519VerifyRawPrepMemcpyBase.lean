@@ -88,7 +88,7 @@ theorem leBytesToWord_eq_pack4 (bs : Nat → UInt8) (k : Nat) :
   apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   rw [hOr _ _ hD3 (by rw [he2, hsh _ 24 (by decide)]; omega), he2, hsh _ 24 (by decide)]
 
-theorem pack4_getLsbD (b0 b1 b2 b3 : UInt8) (i : Nat) (hi : i < 32) :
+private theorem pack4_getLsbD (b0 b1 b2 b3 : UInt8) (i : Nat) (hi : i < 32) :
     (pack4 b0 b1 b2 b3).getLsbD i =
       if i < 8 then b0.toBitVec.getLsbD i
       else if i < 16 then b1.toBitVec.getLsbD (i - 8)
@@ -557,7 +557,8 @@ private theorem sram_disj_m0_m1_mc {a : BitVec 32}
   rw [hTop4] at hAp
   rcases hAp with h | h <;> cases h
 
-theorem bao1xMmioMemLayout_of_eq_outside_sram {m0 m1 : Mem 32} (hLay : Bao1xMmioMemLayout m0)
+private theorem bao1xMmioMemLayout_of_eq_outside_sram {m0 m1 : Mem 32}
+    (hLay : Bao1xMmioMemLayout m0)
     (hOut : ∀ k : BitVec 32, (k.toNat < SRAM_BASE.toNat ∨ SRAM_TOP.toNat ≤ k.toNat) →
       m1.get? k = m0.get? k) : Bao1xMmioMemLayout m1 := by
   have hRom : ∀ (off w : Nat), off + w ≤ bao1xBoot0Size →
@@ -729,7 +730,8 @@ private theorem cal_of_ne {rf1 rf2 : RegFile 32} {rd : Reg}
       hNe .s11 (hNotCal .s11 (by simp [rvCalleeSaved]))]; rfl
 
 /-- Helper: 1-region pure byte load from `r0` (no SRAM or `Bao1xMmioMemLayout` required!). -/
-theorem symV2_load_pure_byte (env : MmioEnv 32) {sz : Nat} {rd breg : Reg} {pc base : BitVec 32}
+private theorem symV2_load_pure_byte (env : MmioEnv 32) {sz : Nat} {rd breg : Reg}
+    {pc base : BitVec 32}
     {n : Nat} {bs : Nat → UInt8} {off : BitVec 32} {fr : Mem 32 → Prop} {st : MmioState 32}
     (hDec : boot0CheckTrace [(pc, sz, .LBU rd ⟨breg, .int64 0⟩)])
     (hNe : breg ≠ .x0) (hRd : rd ≠ .x0)
@@ -771,7 +773,7 @@ theorem symV2_load_pure_byte (env : MmioEnv 32) {sz : Nat} {rd breg : Reg} {pc b
     simp only [hne.symm, false_and, ↓reduceIte] at h1; exact h1.trans (hAg r).1.symm
 
 /-- Helper: 1-region pure word load from `r0` (no SRAM or `Bao1xMmioMemLayout` required!). -/
-theorem symV2_load_pure_word (env : MmioEnv 32) {sz : Nat} {rd breg : Reg} {imm : Int64}
+private theorem symV2_load_pure_word (env : MmioEnv 32) {sz : Nat} {rd breg : Reg} {imm : Int64}
     {pc base : BitVec 32} {nW : Nat} {ws : Nat → BitVec 32} {off : BitVec 32}
     {fr : Mem 32 → Prop} {st : MmioState 32}
     (hDec : boot0CheckTrace [(pc, sz, .LW rd ⟨breg, .int64 imm⟩)]) (hNe : breg ≠ .x0)
@@ -821,7 +823,7 @@ theorem symV2_load_pure_word (env : MmioEnv 32) {sz : Nat} {rd breg : Reg} {imm 
     simp only [hne.symm, false_and, ↓reduceIte] at h1; exact h1.trans (hAg r).1.symm
 
 /-- Helper: 1-region pure byte store (`SB rs2, 0(breg)`). -/
-theorem symV2_store_pure_byte (env : MmioEnv 32) {sz : Nat} {rs2 breg : Reg}
+private theorem symV2_store_pure_byte (env : MmioEnv 32) {sz : Nat} {rs2 breg : Reg}
     {pc base v : BitVec 32} {n : Nat} {bs : Nat → UInt8} {off : BitVec 32}
     {fr : Mem 32 → Prop} {st : MmioState 32}
     (hDec : boot0CheckTrace [(pc, sz, .SB rs2 ⟨breg, .int64 0⟩)]) (hNe : breg ≠ .x0)
@@ -888,8 +890,11 @@ theorem symV2_store_sram_byte (env : MmioEnv 32) {sz : Nat} {rs2 breg : Reg}
       unfold cryptoSymOpV2 cryptoSymAluV2 cryptoSymMemV2
       simp only [hG, hm, i64_zero_mc, BitVec.add_zero, Nat.blt_eq.mpr hBnd, ↓reduceIte]
       cases hr2 : r0.get rs2 <;> simp [withVal1, wB, hr2, RVal.eval, cmem_withSet_mc]
-    unfold cryptoSymTraceV2W; simp only [beq_self_eq_true, Bool.true_and, opStoreMaskOk, hG, hOp]
-    rfl
+    change (if (pc == pc) &&
+      (match r0.get breg with | .ptr t _ _ => t == 0 | .val _ => false) then
+      match cryptoSymOpV2 sz (.SB rs2 ⟨breg, .int64 0⟩) ⟨pc, r0, m0⟩ with
+      | some cs' => some cs' | none => none else none) = _
+    simp only [beq_self_eq_true, Bool.true_and, ↓reduceIte, hG, hOp]
   have hNW : base.toNat + n ≤ 2 ^ 32 := Nat.le_of_lt (inSramSpan_noWrap hSr)
   have hM0 : m0.Matches fr st.mach.data.dmem := cryptoMemV2_mk1_matches hNW hMem
   have hSr0 : m0.InSramMask (fun t => t == 0) := inSramMask_mk0 hSr
