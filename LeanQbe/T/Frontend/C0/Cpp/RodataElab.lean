@@ -1406,7 +1406,8 @@ private def preprocessStructConsts (src : String) (hdrMap : Std.HashMap String S
       else s!"(*((const {cty} *){sym}))"
     probeDeclEdits := probeDeclEdits.push {
       startIdx := c.declStart, endIdx := c.declEnd,
-      repl := s!"static const u8 {sym}[1] = \{ 0 };"
+      repl := s!"static const u8 {sym}[1] = \{ 0 }; " ++
+        s!"static inline const {cty} * {sym}__mchk(void) \{ return (const {cty} *){sym}; }"
     }
     candRefMap := candRefMap.insert c.varName (c, s!"sizeof({cty})", refRepl)
   let probeRefEdits := collectCandRefEdits toks candRefMap true

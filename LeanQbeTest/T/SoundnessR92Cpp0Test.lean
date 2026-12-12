@@ -1730,15 +1730,18 @@ void bad(void (*fp)(BigMem &&)) {
 }
 ")
 
--- [P1-19] `optional<CopyHandle>`, `expected<CopyHandle, u32>`, `std::min` on custom-copy <=8B
+-- [P1-19] `optional<CopyHandle>`, `expected<CopyHandle, u32>`, `std::min` on non-regHandle RAII
+-- (8B `.regHandle` RAII `optional`/`expected` is now supported by `C0PP-M4c #1`; `.sroa` RAII and
+-- RAII `expected` error types remain strictly rejected.)
 #guard isErr (compileCpp0ToC0 "
 class CopyHandle {
   u32 * p;
+  u64 tag;
 public:
-  CopyHandle() : p(nullptr) {}
-  CopyHandle(u32 * x) : p(x) {}
-  CopyHandle(const CopyHandle & o) : p(o.p) { if (p) *p += 1u; }
-  CopyHandle & operator=(const CopyHandle & o) { p = o.p; return *this; }
+  CopyHandle() : p(nullptr), tag(0ULL) {}
+  CopyHandle(u32 * x) : p(x), tag(1ULL) {}
+  CopyHandle(const CopyHandle & o) : p(o.p), tag(o.tag) { if (p) *p += 1u; }
+  CopyHandle & operator=(const CopyHandle & o) { p = o.p; tag = o.tag; return *this; }
   ~CopyHandle() { if (p) *p -= 1u; }
 };
 void bad(u32 * p) {
@@ -1750,11 +1753,12 @@ void bad(u32 * p) {
 #guard isErr (compileCpp0ToC0 "
 class CopyHandle {
   u32 * p;
+  u64 tag;
 public:
-  CopyHandle() : p(nullptr) {}
-  CopyHandle(u32 * x) : p(x) {}
-  CopyHandle(const CopyHandle & o) : p(o.p) { if (p) *p += 1u; }
-  CopyHandle & operator=(const CopyHandle & o) { p = o.p; return *this; }
+  CopyHandle() : p(nullptr), tag(0ULL) {}
+  CopyHandle(u32 * x) : p(x), tag(1ULL) {}
+  CopyHandle(const CopyHandle & o) : p(o.p), tag(o.tag) { if (p) *p += 1u; }
+  CopyHandle & operator=(const CopyHandle & o) { p = o.p; tag = o.tag; return *this; }
   ~CopyHandle() { if (p) *p -= 1u; }
 };
 void bad(u32 * p) {

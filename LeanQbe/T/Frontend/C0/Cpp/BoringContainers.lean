@@ -1049,8 +1049,12 @@ mutual
       pure { curU with usingNamespaces := nsList }
     | .symbolImport path isG =>
       let some shortNm := path.getLast? | throw "empty 'using' symbol import"
-      let resolved := if isG then path else curNs ++ path
-      pure { curU with symbolImports := curU.symbolImports.insert shortNm resolved }
+      let resolved := resolveSymbolImportPath (← get).sym curNs path isG
+      pure {
+        curU with
+        symbolImports := curU.symbolImports.insert shortNm resolved
+        localSymbolImports := curU.localSymbolImports.insert shortNm resolved
+      }
     | .typeAlias alias target =>
       let rty ← ensureBoringType curNs curU target
       pure { curU with typeAliases := curU.typeAliases.insert alias rty }

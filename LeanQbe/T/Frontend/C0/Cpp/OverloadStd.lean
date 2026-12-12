@@ -91,7 +91,7 @@ private def ppFnCandidate (fi : FnInfo) : String :=
 /-! ## Operator Validation, Rewriting & Collection (`collectOperators`) -/
 
 private def isUnaryOverloadOp : OverloadOp → Bool
-  | .unaryNeg | .unaryBitnot | .unaryLognot | .unaryDeref | .convBool => true
+  | .unaryNeg | .unaryBitnot | .unaryLognot | .unaryDeref | .convBool | .arrow => true
   | _ => false
 
 private def isClassOrEnumTy (sym : SymbolTable) (qt : QualType) : Bool :=
@@ -221,6 +221,8 @@ private def validateFreeOpDecl (sym : SymbolTable) (od : OperatorDecl) :
     throw "operator() must be declared as a non-static member function"
   if od.op == .convBool then
     throw "operator bool() must be declared as a non-static member function"
+  if od.op == .arrow then
+    throw "operator-> must be declared as a non-static member function"
   if od.params.any (·.defaultVal.isSome) then
     throw "operator overload cannot have default arguments"
   let expectedArity := if isUnaryOverloadOp od.op then 1 else 2
@@ -309,10 +311,16 @@ private partial def collectOpDecls (curNs : List String) (decls : List CppDecl) 
       if cd.isForwardDecl || cd.operators.isEmpty then
         for f in cd.fields do
           MonadExcept.ofExcept (validateStdTypesInQual st.sym f.ty)
+          if stdValHasRaii st.sym f.ty then
+            throw (s!"field '{cd.name}::{f.name.getD "_"}' of type '{ppQualType f.ty}' with " ++
+              "RAII payload inside optional/expected is unsupported in C++0")
         outDecls := outDecls ++ [d]
       else
         for f in cd.fields do
           MonadExcept.ofExcept (validateStdTypesInQual st.sym f.ty)
+          if stdValHasRaii st.sym f.ty then
+            throw (s!"field '{cd.name}::{f.name.getD "_"}' of type '{ppQualType f.ty}' with " ++
+              "RAII payload inside optional/expected is unsupported in C++0")
         let clsKey :=
           if st.sym.classes.contains cd.name then cd.name
           else manglePath (curNs ++ [cd.name])
@@ -538,6 +546,7 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
       | .valueReg =>
         if canonTypeEq sym inner.ty srcVal.ty then
           if arg.isLVal && !srcVal.isConst then some 1 else some 0
+        else if isStrictUpcastCppTy sym srcVal.ty inner.ty then some 1
         else rankParamArg sym { inner with isConst := false } arg
       | .memPtr =>
         if !arg.isMemBacked then none
@@ -639,6 +648,28 @@ private def dominatesRValOverConstRef (psA psB : List ParamDecl) (targs : List T
     !a.isLVal && pa.ty.isRValRef && pb.ty.isRef && pb.ty.stripRef.isConst
   noWorse && strictlyBetter
 
+private def baseParamClass? (sym : SymbolTable) (qt : QualType) : Option String :=
+  match qt.ty with
+  | .ref inner | .ptr inner =>
+    match inner.ty with
+    | .structTag [nm] _ | .named [nm] _ =>
+      if sym.classes.contains nm then some nm else none
+    | _ => none
+  | _ => none
+
+private def dominatesMoreSpecificBase (sym : SymbolTable) (psA psB : List ParamDecl)
+    (targs : List TypedExpr) : Bool :=
+  let pairs := (psA.take targs.length).zip (psB.take targs.length)
+  let noWorse := pairs.all fun (pa, pb) =>
+    match baseParamClass? sym pa.ty, baseParamClass? sym pb.ty with
+    | some ca, some cb => !isStrictDerivedOf sym cb ca
+    | _, _ => true
+  let strictlyBetter := pairs.any fun (pa, pb) =>
+    match baseParamClass? sym pa.ty, baseParamClass? sym pb.ty with
+    | some ca, some cb => isStrictDerivedOf sym ca cb
+    | _, _ => false
+  noWorse && strictlyBetter
+
 /-- Deterministic 2-rank static overload selector (fail-closed on 0 matches or ties). -/
 def pickOverloadWinner (sym : SymbolTable) (callLabel : String) (cands : List FnInfo)
     (targs : List TypedExpr) : Except String FnInfo := do
@@ -661,7 +692,9 @@ def pickOverloadWinner (sym : SymbolTable) (callLabel : String) (cands : List Fn
     throw s!"ambiguous overload for '{callLabel}' (multiple Rank-0 exact matches): [{cs}]"
   | [] =>
     let rank1' := rank1.filter fun cand =>
-      !rank1.any fun other => dominatesRValOverConstRef other.params cand.params targs
+      !rank1.any fun other =>
+        dominatesRValOverConstRef other.params cand.params targs ||
+        dominatesMoreSpecificBase sym other.params cand.params targs
     match rank1' with
     | [winner] =>
       if winner.isDeleted then
@@ -769,23 +802,30 @@ private def resolveUserOperator? (ctx : CheckCtx) (op : OverloadOp) (opSym : Str
   if !operands.any (fun te => isClassOrEnumTy ctx.sym te.ty) then
     return none
   let dummyChk : CheckExprFn := fun _ e => throw s!"unexpected default arg in operator {repr e}"
-  -- Collect both member operators on operand 0's class and free operators
-  let (memMatches, memClsNm) : List (MethodInfo × FnInfo) × String :=
+  -- Collect both member operators on operand 0's class (and ancestors) and free operators
+  let (memMatches, memClsNm) : List (Nat × String × MethodInfo × FnInfo) × String :=
     match operands.head? with
     | some first =>
       match classNameOfType? ctx.sym first.ty with
       | some clsNm =>
         match ctx.sym.classes.get? clsNm with
         | some ci =>
-          let ms : List (MethodInfo × FnInfo) := ci.operators.filterMap fun (op0, mi) =>
-            if op0 == op then
-              ctx.sym.fnByMangled.get? mi.mangledName |>.map fun fi => (mi, fi)
-            else none
+          let chain := clsNm :: ci.ancestors
+          let ms : List (Nat × String × MethodInfo × FnInfo) :=
+            (List.range chain.length).flatMap fun depth =>
+              let anc := chain[depth]!
+              match ctx.sym.classes.get? anc with
+              | some aci =>
+                aci.operators.filterMap fun (op0, mi) =>
+                  if op0 == op then
+                    ctx.sym.fnByMangled.get? mi.mangledName |>.map fun fi => (depth, anc, mi, fi)
+                  else none
+              | none => []
           (ms, clsNm)
         | none => ([], clsNm)
       | none => ([], "")
     | none => ([], "")
-  let memFns : List FnInfo := memMatches.map (·.2)
+  let memFns : List FnInfo := memMatches.map (·.2.2.2)
   let freeFns : List FnInfo := ctx.sym.freeOperators.filterMap fun (op0, fi) =>
     if op0 == op then some fi else none
   let allFns := memFns ++ freeFns
@@ -794,10 +834,23 @@ private def resolveUserOperator? (ctx : CheckCtx) (op : OverloadOp) (opSym : Str
       if freeFns.isEmpty && !memClsNm.isEmpty then s!"{memClsNm}::operator{opSym}"
       else s!"operator{opSym}"
     let winner ← pickOverloadWinner ctx.sym callLbl allFns operands
-    if let some (mi, _) :=
-        memMatches.find? (fun (_, f) => f.mangledName == winner.mangledName) then
-      checkMemberOpAccess ctx mi
-    return some (← buildResolvedCallExpr ctx dummyChk winner operands)
+    let callOps ← match memMatches.find?
+        (fun (_, _, _, f) => f.mangledName == winner.mangledName) with
+      | some (depth, ancCls, mi, _) =>
+        checkMemberOpAccess ctx mi
+        if depth > 0 then
+          match operands with
+          | first :: rest =>
+            let projE := (List.range depth).foldl (fun acc _ => CppExpr.field acc "__base")
+              first.expr
+            let baseTy : QualType := {
+              ty := .structTag [ancCls] false, isConst := first.ty.stripRef.isConst
+            }
+            pure ({ first with expr := projE, ty := baseTy } :: rest)
+          | [] => pure []
+        else pure operands
+      | none => pure operands
+    return some (← buildResolvedCallExpr ctx dummyChk winner callOps)
   -- If an operand is a struct/class (not an enum using builtin `==`/`<`), fail closed cleanly
   if operands.any (fun te => (classNameOfType? ctx.sym te.ty).isSome) then
     let argStr := String.intercalate ", " (operands.map fun (a : TypedExpr) => ppQualType a.ty)
@@ -869,6 +922,81 @@ end
 
 /-! ## Builtin Methods on `optional<T>`, `expected<T, E>`, and `span<T>` -/
 
+private def isMoveOnlyPayloadTy (sym : SymbolTable) (qt : QualType) : Bool :=
+  stdTyIsMoveOnlyRaii sym qt ||
+  (classNameOfType? sym qt).any fun c =>
+    (sym.classes.get? c).any fun ci =>
+      let isCopyReg := (ci.kind matches .regHandle _) && ci.needsDtor && ci.hasCopyCtor
+      (ci.isMoveOnly && !isCopyReg) || (ci.needsDtor && !ci.hasCopyCtor)
+
+private def checkStdMoveCopyInit (sym : SymbolTable) (dstTy : QualType) (src : TypedExpr)
+    (ctxDesc : String) : Except String Unit := do
+  checkValueInitMoveCopy sym dstTy src ctxDesc
+  if !dstTy.isAnyRef && stdTyIsMoveOnlyRaii sym dstTy then
+    if src.expr matches .ternary _ _ _ then
+      throw "ternary '?:' on move-only optional/expected is unsupported (use an if/else statement)"
+    if src.isLVal then
+      throw s!"{ctxDesc}: cannot copy move-only '{ppQualType dstTy}' (use std::move(...))"
+    else if src.ty.stripRef.isConst then
+      throw s!"{ctxDesc}: cannot move from const '{ppQualType dstTy}'"
+
+private def resolveStdUnwrap (sym : SymbolTable) (isOpt isChecked : Bool)
+    (valTy : QualType) (errTy? : Option QualType) (recv : TypedExpr) : Except String CppExpr := do
+  let recvIsMove := recv.expr matches .stdMove _
+  let isMoveOnlyP := isMoveOnlyPayloadTy sym valTy
+  let mkTake : CppExpr :=
+    if isOpt then
+      .stdCall (if isChecked then "__cpp_opt_take_chk" else "__cpp_opt_take") [valTy] [recv.expr]
+    else
+      .stdCall (if isChecked then "__cpp_exp_take_chk" else "__cpp_exp_take")
+        [valTy, errTy?.getD (QualType.plain .void)] [recv.expr]
+  let mkBorrow : CppExpr :=
+    if isOpt then
+      .stdCall (if isChecked then "__cpp_opt_val" else "__cpp_opt_unchk") [valTy] [recv.expr]
+    else
+      .stdCall (if isChecked then "__cpp_exp_val" else "__cpp_exp_unchk")
+        [valTy, errTy?.getD (QualType.plain .void)] [recv.expr]
+  if recvIsMove then
+    pure mkTake
+  else if isMoveOnlyP then
+    if recv.isLVal then
+      throw (s!"cannot copy move-only payload '{ppQualType valTy}' out of lvalue " ++
+        "optional/expected (use std::move(x).value() or TRY(...))")
+    else
+      pure mkTake
+  else
+    pure mkBorrow
+
+private def hasArrowOperatorInHierarchy (sym : SymbolTable) (clsNm : String) : Bool :=
+  match sym.classes.get? clsNm with
+  | some ci =>
+    (clsNm :: ci.ancestors).any fun anc =>
+      (sym.classes.get? anc).any fun aci => aci.operators.any (·.1 == .arrow)
+  | none => false
+
+private partial def resolveArrowOpChain? (ctx : CheckCtx) (tb : TypedExpr)
+    (fuel : Nat := 8) : Except String (Option TypedExpr) := do
+  if tb.ty.stripRef.ty matches .ptr _ then
+    return none
+  let some cls0 := classNameOfType? ctx.sym tb.ty | return none
+  if !hasArrowOperatorInHierarchy ctx.sym cls0 then
+    return none
+  let rec go (cur : TypedExpr) (step rem : Nat) : Except String TypedExpr := do
+    if rem == 0 then
+      throw "operator-> chaining exceeded maximum depth (8); possible cycle"
+    let arg := if step == 0 then cur else { cur with isLVal := true }
+    let some res ← resolveUserOperator? ctx .arrow "->" [arg]
+      | throw s!"no matching operator-> for '{ppQualType cur.ty}'"
+    match res.ty.stripRef.ty with
+    | .ptr _ => pure res
+    | _ =>
+      if let some nextCls := classNameOfType? ctx.sym res.ty then
+        if hasArrowOperatorInHierarchy ctx.sym nextCls then
+          return ← go res (step + 1) (rem - 1)
+      throw (s!"operator-> on '{ppQualType cur.ty}' returned non-pointer type " ++
+        s!"'{ppQualType res.ty}'")
+  some <$> go tb 0 fuel
+
 private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : String)
     (isArrow : Bool) (targs : List TypedExpr) : Except String (Option TypedExpr) := do
   let recv : TypedExpr ←
@@ -893,17 +1021,17 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
     | "has_value", [] =>
       pure (some { expr := .stdCall "__cpp_sroa_flag" [] [recv.expr], ty := QualType.plain .bool })
     | "value", [] =>
-      pure (some {
-        expr := .stdCall "__cpp_opt_val" [elem] [recv.expr]
-        ty := { elem with isConst := false }
-      })
+      let e' ← resolveStdUnwrap ctx.sym true true elem none recv
+      pure (some { expr := e', ty := { elem with isConst := false } })
     | "value_unchecked", [] =>
-      pure (some {
-        expr := .stdCall "__cpp_opt_unchk" [elem] [recv.expr]
-        ty := { elem with isConst := false }
-      })
+      let e' ← resolveStdUnwrap ctx.sym true false elem none recv
+      pure (some { expr := e', ty := { elem with isConst := false } })
     | "value_or", [d] =>
       let de ← checkStdOrBaseCompat ctx.sym { elem with isConst := false } d "optional::value_or"
+      checkStdMoveCopyInit ctx.sym { elem with isConst := false } d "optional::value_or"
+      if isMoveOnlyPayloadTy ctx.sym elem && recv.isLVal && !(recv.expr matches .stdMove _) then
+        throw (s!"cannot copy move-only payload '{ppQualType elem}' in optional::value_or " ++
+          "on lvalue (use std::move(...))")
       pure (some {
         expr := .stdCall "__cpp_opt_valor" [elem] [recv.expr, de]
         ty := { elem with isConst := false }
@@ -926,10 +1054,8 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
           ty := QualType.plain .void
         })
       else
-        pure (some {
-          expr := .stdCall "__cpp_exp_val" [okTy, errTy] [recv.expr]
-          ty := { okTy with isConst := false }
-        })
+        let e' ← resolveStdUnwrap ctx.sym false true okTy (some errTy) recv
+        pure (some { expr := e', ty := { okTy with isConst := false } })
     | "value_unchecked", [] =>
       if okTy.ty == .void then
         pure (some {
@@ -937,10 +1063,8 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
           ty := QualType.plain .void
         })
       else
-        pure (some {
-          expr := .stdCall "__cpp_exp_unchk" [okTy, errTy] [recv.expr]
-          ty := { okTy with isConst := false }
-        })
+        let e' ← resolveStdUnwrap ctx.sym false false okTy (some errTy) recv
+        pure (some { expr := e', ty := { okTy with isConst := false } })
     | "error", [] =>
       pure (some {
         expr := .stdCall "__cpp_exp_err" [okTy, errTy] [recv.expr]
@@ -955,6 +1079,10 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
       if okTy.ty == .void then
         throw "expected<void, E>::value_or is invalid on void expected"
       let de ← checkStdOrBaseCompat ctx.sym { okTy with isConst := false } d "expected::value_or"
+      checkStdMoveCopyInit ctx.sym { okTy with isConst := false } d "expected::value_or"
+      if isMoveOnlyPayloadTy ctx.sym okTy && recv.isLVal && !(recv.expr matches .stdMove _) then
+        throw (s!"cannot copy move-only payload '{ppQualType okTy}' in expected::value_or " ++
+          "on lvalue (use std::move(...))")
       pure (some {
         expr := .stdCall "__cpp_exp_valor" [okTy, errTy] [recv.expr, de]
         ty := { okTy with isConst := false }
@@ -1164,6 +1292,20 @@ private def resolveStdUtilityExpr (ctx : CheckCtx) (chk : CheckExprFn)
       expr := .expErr (some rRetOk) (some rRetErr) errVal
       ty := QualType.plain (.expected rRetOk rRetErr)
     }
+  | "__cpp_try_take" =>
+    let [tmpRaw] := args | throw "internal error: __cpp_try_take args"
+    let ttmp ← chk ctx tmpRaw
+    let (valTy, exprErr) ← match ttmp.ty.stripRef.ty with
+      | .expected oT eT => pure (oT, eT)
+      | _ =>
+        throw (s!"'TRY' operand must have type 'expected<T, E>', " ++
+          s!"got '{ppQualType ttmp.ty}'")
+    if valTy.ty == .void then
+      throw "'TRY(decl, expr)' cannot bind a value from 'expected<void, E>' (use 'TRY_VOID(expr)')"
+    pure {
+      expr := .stdCall "__cpp_exp_take" [valTy, exprErr] [ttmp.expr]
+      ty := { valTy with isConst := false }
+    }
   | "__cpp_to_span" =>
     let [rngRaw] := args | throw "internal error: __cpp_to_span args"
     let trng ← chk ctx rngRaw
@@ -1225,6 +1367,7 @@ private def resolveStdCtorExpr? (ctx : CheckCtx) (chk : CheckExprFn) (rawTy : Qu
     | [vRaw] =>
       let tv ← chk ctx vRaw
       let ve ← checkStdOrBaseCompat ctx.sym { elem with isConst := false } tv "optional<T>(v)"
+      checkStdMoveCopyInit ctx.sym { elem with isConst := false } tv "optional<T>(v)"
       pure (some { expr := .optSome (some elem) ve, ty := { rty with isConst := false } })
     | _ => throw "optional<T>(...) constructor accepts 0 or 1 argument"
   | .span elem =>
@@ -1293,6 +1436,7 @@ private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
           throw s!"cannot deduce 'auto *' from non-pointer '{ppQualType base}'"
         | _ => pure declTy
       let _ ← sroaComponents ctx.sym deduced
+      checkStdMoveCopyInit ctx.sym deduced ti s!"initialization of '{nm}'"
       let lv : LocalVarInfo := { name := nm, ty := deduced, isLVal := true, isMemBacked := false }
       return some (.decl deduced nm (.expr ti.expr), [lv])
     pure none
@@ -1313,7 +1457,9 @@ private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
           | _ => throw s!"unsupported zero-init for '{nm}'"
         | .expr e =>
           let te ← chk ctx e
-          checkStdOrBaseCompat ctx.sym rty te s!"initialization of '{nm}'"
+          let ce ← checkStdOrBaseCompat ctx.sym rty te s!"initialization of '{nm}'"
+          checkStdMoveCopyInit ctx.sym rty te s!"initialization of '{nm}'"
+          pure ce
         | .ctorArgs args =>
           match ← resolveStdCtorExpr? ctx chk rty args with
           | some te => pure te.expr
@@ -1331,6 +1477,7 @@ private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
           throw s!"compound assignment is unsupported on '{ppQualType loc.ty}'"
         let tr ← chk ctx rhs
         let re ← checkStdOrBaseCompat ctx.sym loc.ty tr s!"assignment to '{nm}'"
+        checkStdMoveCopyInit ctx.sym loc.ty tr s!"assignment to '{nm}'"
         return some (.assign (.var nm) none re, [])
     pure none
   | .assign (.index arr idx) op? rhs =>
@@ -1435,6 +1582,14 @@ private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
       let _ ← sroaComponents ctx.sym ctx.retTy
       let tv ← chk ctx v
       let ve ← checkStdOrBaseCompat ctx.sym ctx.retTy tv "return value"
+      if stdTyNeedsRaiiDtor ctx.sym ctx.retTy then
+        if tv.isLVal then
+          if let .var nm := tv.expr then
+            if let some loc := ctx.lookupLocal nm then
+              if !loc.ty.isRef && !loc.ty.isConst && !loc.ty.stripRef.isConst &&
+                 canonTypeEq ctx.sym ctx.retTy.ty loc.ty.stripRef.ty then
+                return some (.retStmt [.stdMove (.var nm)], [])
+        checkStdMoveCopyInit ctx.sym ctx.retTy tv "return value"
       return some (.retStmt [ve], [])
     pure none
   | _ => pure none
@@ -1450,7 +1605,7 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
         if let some ci := ctx.sym.classes.get? clsNm then
           if let some fi := ci.fields.find? (·.name == nm) then
             let selfLv := (ctx.lookupLocal "__cpp_self").get!
-            let fty := qualTypePropagateConst selfIsConst fi.ty
+            let fty := if fi.isMutable then fi.ty else qualTypePropagateConst selfIsConst fi.ty
             return some {
               expr := .field (.var "__cpp_self") nm
               ty := fty, isLVal := true, isMemBacked := selfLv.isMemBacked
@@ -1460,6 +1615,16 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
     pure none
 
   checkFieldAccess := fun ctx tb fld isArrow => do
+    if isArrow && !(tb.ty.stripRef.ty matches .ptr _) then
+      if let some ptrTe ← resolveArrowOpChain? ctx tb then
+        if let .ptr inner := ptrTe.ty.stripRef.ty then
+          let encCls := (activeEnclosingClass? ctx).map (·.1)
+          let (fi, depth) ← lookupClassFieldChain ctx.sym encCls inner.ty fld
+          let fty := if fi.isMutable then fi.ty else qualTypePropagateConst inner.isConst fi.ty
+          return some {
+            expr := projectBaseExpr ptrTe.expr depth fld true
+            ty := fty, isLVal := true, isMemBacked := true
+          }
     if ctx.enclosingClass.isNone then
       if let some (activeCls, _) := activeEnclosingClass? ctx then
         let aggQt? : Option (QualType × Bool) :=
@@ -1476,7 +1641,8 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
           if classNameOfType? ctx.sym aggQt == some activeCls then
             if let some ci := ctx.sym.classes.get? activeCls then
               if let some fi := ci.fields.find? (·.name == fld) then
-                let fty := { fi.ty with isConst := aggQt.isConst || fi.ty.isConst }
+                let fty :=
+                  if fi.isMutable then fi.ty else qualTypePropagateConst aggQt.isConst fi.ty
                 let e' := if isArrow then CppExpr.arrow tb.expr fld else .field tb.expr fld
                 return some {
                   expr := e', ty := fty
@@ -1505,8 +1671,13 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
     let chkFn : CheckExprFn := checkExpr (extra.compose (mkOverloadHooks extra))
     some <$> buildResolvedCallExpr ctx chkFn winner targs
 
-  resolveMethodCall := fun ctx recv meth isArrow targs =>
-    resolveStdMethodCall? ctx recv meth isArrow targs
+  resolveMethodCall := fun ctx recv meth isArrow targs => do
+    if let some v ← resolveStdMethodCall? ctx recv meth isArrow targs then
+      return some v
+    if isArrow && !(recv.ty.stripRef.ty matches .ptr _) then
+      if let some ptrTe ← resolveArrowOpChain? ctx recv then
+        return ← (extra.compose (mkOverloadHooks extra)).resolveMethodCall ctx ptrTe meth true targs
+    pure none
 
   resolveBinaryOp := fun ctx op tl tr => do
     -- `opt == std::nullopt`, `opt != std::nullopt` (both operand orders)
@@ -1548,17 +1719,13 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
       | .optional elem =>
         if isNulloptTy sBase then
           throw "cannot dereference 'std::nullopt'"
-        return some {
-          expr := .stdCall "__cpp_opt_unchk" [elem] [ts.expr]
-          ty := { elem with isConst := false }
-        }
+        let e' ← resolveStdUnwrap ctx.sym true false elem none ts
+        return some { expr := e', ty := { elem with isConst := false } }
       | .expected okTy errTy =>
         if okTy.ty == .void then
           throw "cannot dereference 'expected<void, E>'"
-        return some {
-          expr := .stdCall "__cpp_exp_unchk" [okTy, errTy] [ts.expr]
-          ty := { okTy with isConst := false }
-        }
+        let e' ← resolveStdUnwrap ctx.sym false false okTy (some errTy) ts
+        return some { expr := e', ty := { okTy with isConst := false } }
       | _ => pure ()
     let some ovOp := unaryOpToOverloadOp? op | return none
     let opStr := match op with
@@ -1568,7 +1735,8 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
     if op == .lognot then
       if let some clsNm := classNameOfType? ctx.sym ts.ty then
         let hasMemNot := (ctx.sym.classes.get? clsNm).any fun ci =>
-          ci.operators.any (·.1 == .unaryLognot)
+          (clsNm :: ci.ancestors).any fun anc =>
+            (ctx.sym.classes.get? anc).any fun aci => aci.operators.any (·.1 == .unaryLognot)
         let hasFreeNot := ctx.sym.freeOperators.any fun (op0, fi) =>
           op0 == .unaryLognot && (rankCandidate ctx.sym fi [ts]).isSome
         if !hasMemNot && !hasFreeNot then
@@ -1607,8 +1775,9 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
     | _ =>
       if let some clsNm := classNameOfType? ctx.sym te.ty then
         if let some ci := ctx.sym.classes.get? clsNm then
-          let boolOps := ci.operators.filter (·.1 == .convBool)
-          if !boolOps.isEmpty then
+          let hasBoolOp := (clsNm :: ci.ancestors).any fun anc =>
+            (ctx.sym.classes.get? anc).any fun aci => aci.operators.any (·.1 == .convBool)
+          if hasBoolOp then
             return ← resolveUserOperator? ctx .convBool " bool" [te]
       pure none
 
@@ -1627,12 +1796,14 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
       let _ ← sroaComponents ctx.sym qt
       let tv ← chk ctx valRaw
       let ve ← checkStdOrBaseCompat ctx.sym { elem with isConst := false } tv "optional::some"
+      checkStdMoveCopyInit ctx.sym { elem with isConst := false } tv "optional::some"
       pure (some { expr := .optSome (some elem) ve, ty := qt })
     | .optSome none valRaw =>
       let tv ← chk ctx valRaw
       let elem := { tv.ty.stripRef with isConst := false }
       let qt := QualType.plain (.optional elem)
       let _ ← sroaComponents ctx.sym qt
+      checkStdMoveCopyInit ctx.sym elem tv "optional::some"
       pure (some { expr := .optSome (some elem) tv.expr, ty := qt })
     | .expOk (some rawOk) (some rawErr) valRaw? =>
       let okTy ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings rawOk
@@ -1648,6 +1819,7 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
           | throw s!"expected<{ppQualType okTy}, {ppQualType errTy}>::ok(v) requires 1 argument"
         let tv ← chk ctx valRaw
         let ve ← checkStdOrBaseCompat ctx.sym { okTy with isConst := false } tv "expected::ok"
+        checkStdMoveCopyInit ctx.sym { okTy with isConst := false } tv "expected::ok"
         pure (some { expr := .expOk (some okTy) (some errTy) (some ve), ty := qt })
     | .expErr (some rawOk) (some rawErr) errRaw =>
       let okTy ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings rawOk

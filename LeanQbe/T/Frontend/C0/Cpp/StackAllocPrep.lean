@@ -203,6 +203,7 @@ partial def collectDirectCallStemsExpr (locNms allFlds : Std.HashSet String)
     | .ternary _ _ _ => ["#op:op_bool"]
     | .cast ty _ | .staticCast ty _ => if ty.ty == .bool then ["#op:op_bool"] else []
     | .index _ _ => ["#op:op_index"]
+    | .arrow _ _ => ["#op:op_arrow"]
     | .callExpr _ _ => ["#op:op_call", "#indirect"]
     | .call fn _ _ =>
       let rawTok := match fn.getLast? with | some r => [s!"#raw:{r}"] | none => []
@@ -210,9 +211,12 @@ partial def collectDirectCallStemsExpr (locNms allFlds : Std.HashSet String)
         | [nm] => if locNms.contains nm then ["#op:op_call", "#indirect"] else []
         | _ => []
       [manglePath fn] ++ rawTok ++ indTok
-    | .methodCall _ m _ | .arrowMethodCall _ m _ =>
+    | .methodCall _ m _ =>
       let indTok := if allFlds.contains m then ["#op:op_call", "#indirect"] else []
       [m, s!"#meth:{m}"] ++ indTok
+    | .arrowMethodCall _ m _ =>
+      let indTok := if allFlds.contains m then ["#op:op_call", "#indirect"] else []
+      ["#op:op_arrow", m, s!"#meth:{m}"] ++ indTok
     | .ctorCall ty _ =>
       match clsTagOfQualPrep? ty with | some c => [s!"#ctor:{c}", s!"#dtor:{c}"] | none => []
     | _ => []
@@ -224,7 +228,8 @@ private partial def collectDirectCallStemsLVal (locNms allFlds : Std.HashSet Str
   | .index a i =>
     ["#op:op_index"] ++ collectDirectCallStemsExpr locNms allFlds a ++
       collectDirectCallStemsExpr locNms allFlds i
-  | .deref p | .arrow p _ => ["#op:op_deref"] ++ collectDirectCallStemsExpr locNms allFlds p
+  | .deref p => ["#op:op_deref"] ++ collectDirectCallStemsExpr locNms allFlds p
+  | .arrow p _ => ["#op:op_deref", "#op:op_arrow"] ++ collectDirectCallStemsExpr locNms allFlds p
   | .dot b _ => collectDirectCallStemsLVal locNms allFlds b
   | lv => AstMap.foldLValExprs
       (fun acc e => acc ++ collectDirectCallStemsExpr locNms allFlds e) [] lv
@@ -527,67 +532,11 @@ def isPromotableLocalQualTy (sym : SymbolTable) (qt : QualType) : Bool :=
     sym.classes.contains nm || sym.enums.contains nm
   | _ => false
 
-private def isByteOrVoidTy : CppType → Bool
-  | .void | .int false 8 | .int true 8 => true
-  | _ => false
-
-private def mutWriteTyMayAliasCls (ci : ClassInfo) (wTy : CppType) : Bool :=
-  isByteOrVoidTy wTy ||
-  (match wTy with
-   | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ => nm == ci.canonName
-   | _ => false) ||
-  ci.fields.any fun f => f.ty.ty == wTy || isByteOrVoidTy f.ty.ty
-
-private def paramHasMutWriterForCls (ci : ClassInfo) (qt : QualType) : Bool :=
-  match qt.ty with
-  | .ptr inn | .ref inn | .rvalRef inn | .span inn | .uniquePtr inn =>
-    !inn.isConst && mutWriteTyMayAliasCls ci inn.ty
-  | _ => false
-
-private def scalarMayAliasWriteTy (sym : SymbolTable) (readTy writeTy : CppType) : Bool :=
-  let norm (t : CppType) : CppType := match t with
-    | .enumTag [nm] _ | .named [nm] _ =>
-      match sym.enums.get? nm with | some ei => ei.baseTy.ty | none => t
-    | _ => t
-  let r := norm readTy
-  let w := norm writeTy
-  if isByteOrVoidTy r || isByteOrVoidTy w then true
-  else if r == w then true
-  else match r, w with
-    | .int _ w1, .int _ w2 => w1 == w2
-    | .ptr _, .ptr _ => true
-    | _, _ => false
-
-private partial def qualHasMutWriterForScalar (sym : SymbolTable) (readTy : CppType)
-    (qt : QualType) (fuel : Nat := 8) : Bool :=
-  if fuel == 0 then true
-  else match qt.ty with
-  | .ptr inn | .ref inn | .rvalRef inn | .span inn | .uniquePtr inn =>
-    (!inn.isConst && scalarMayAliasWriteTy sym readTy inn.ty) ||
-      qualHasMutWriterForScalar sym readTy inn (fuel - 1)
-  | .boringArray inn =>
-    let eff := { inn with isConst := qt.isConst || inn.isConst }
-    (!eff.isConst && scalarMayAliasWriteTy sym readTy inn.ty) ||
-      qualHasMutWriterForScalar sym readTy eff (fuel - 1)
-  | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
-    match sym.classes.get? nm with
-    | some ci => ci.fields.any fun f =>
-      qualHasMutWriterForScalar sym readTy { f.ty with isConst := qt.isConst || f.ty.isConst }
-        (fuel - 1)
-    | none => false
-  | _ => false
-
 private def constRefMayBePromotedBySiblings (sym : SymbolTable) (retTy : QualType)
     (params : List ParamDecl) (idx : Nat) (inner : QualType) : Bool :=
-  match lookupClassOfQualPrep? sym inner with
-  | some ci =>
-    (retTy.isRef && mutWriteTyMayAliasCls ci retTy.stripRef.ty) ||
-    ((List.range params.length).zip params).any fun (j, pj) =>
-      j != idx && paramHasMutWriterForCls ci pj.ty
-  | none =>
-    (retTy.isRef && scalarMayAliasWriteTy sym inner.ty retTy.stripRef.ty) ||
-    ((List.range params.length).zip params).any fun (j, pj) =>
-      j != idx && qualHasMutWriterForScalar sym inner.ty pj.ty
+  (retTy.isRef && typesMayAlias sym inner.ty retTy.stripRef.ty) ||
+  ((List.range params.length).zip params).any fun (j, pj) =>
+    j != idx && (writableCapsOfQual sym pj.ty).any (typesMayAlias sym inner.ty)
 
 private def markRefCallArgs (sym : SymbolTable) (includeFnRef : Bool) (hasMutReinterp : Bool)
     (retTy : QualType) (acc0 : Std.HashSet String)
@@ -667,6 +616,26 @@ private def scanRefCallCallee (sym : SymbolTable) (localTys : Std.HashMap String
   cands.foldl (fun a fi =>
     markRefCallArgs sym includeFnRef fi.hasMutableReinterpret fi.retTy a fi.params args) accLoc
 
+private def classHasNonConstArrowOp (sym : SymbolTable) (ci : ClassInfo) : Bool :=
+  (ci.canonName :: ci.ancestors).any fun anc =>
+    (sym.classes.get? anc).any fun aci =>
+      aci.operators.any fun (op, mi) => op == .arrow && !mi.isConst
+
+private def markNonConstArrowRecv (sym : SymbolTable) (localTys : Std.HashMap String QualType)
+    (acc : Std.HashSet String) (obj : CppExpr) : Std.HashSet String :=
+  match inferSimpleExprTy? sym localTys obj with
+  | some ot =>
+    if ot.stripRef.isConst || (ot.stripRef.ty matches .ptr _) then acc
+    else match lookupClassOfQualPrep? sym ot.stripRef with
+      | some ci =>
+        if classHasNonConstArrowOp sym ci then
+          match rootVarOfFieldChain? obj with
+          | some nm => acc.insert nm
+          | none => acc
+        else acc
+      | none => acc
+  | none => acc
+
 private partial def scanRefCallExpr (sym : SymbolTable) (localTys : Std.HashMap String QualType)
     (includeFnRef : Bool) (acc0 : Std.HashSet String) (e : CppExpr) : Std.HashSet String :=
   match e with
@@ -678,12 +647,14 @@ private partial def scanRefCallExpr (sym : SymbolTable) (localTys : Std.HashMap 
         match inferSimpleExprTy? sym localTys callee with
         | some cty => markCallArgsForCallableTy sym includeFnRef acc0 cty args
         | none => acc0
+      | .arrow obj _ => markNonConstArrowRecv sym localTys acc0 obj
       | .methodCall obj meth args | .arrowMethodCall obj meth args =>
+        let isArr := e matches .arrowMethodCall _ _ _
+        let accBase := if isArr then markNonConstArrowRecv sym localTys acc0 obj else acc0
         let aM := sym.classes.toList.foldl (fun a (_, ci) =>
           (ci.methods.getD meth []).foldl (fun a2 mi =>
             markRefCallArgs sym includeFnRef mi.hasMutableReinterpret mi.retTy a2
-              mi.params args) a) acc0
-        let isArr := e matches .arrowMethodCall _ _ _
+              mi.params args) a) accBase
         match inferSimpleExprTy? sym localTys obj with
         | some ot =>
           let recv? := if isArr then
@@ -714,9 +685,14 @@ private partial def scanRefCallExpr (sym : SymbolTable) (localTys : Std.HashMap 
       | _ => acc0
     AstMap.foldExprChildren (scanRefCallExpr sym localTys includeFnRef) acc1 e
 
-private def scanRefCallLVal (sym : SymbolTable) (localTys : Std.HashMap String QualType)
+private partial def scanRefCallLVal (sym : SymbolTable) (localTys : Std.HashMap String QualType)
     (includeFnRef : Bool) (acc0 : Std.HashSet String) (lv : CppLVal) : Std.HashSet String :=
-  AstMap.foldLValExprs (scanRefCallExpr sym localTys includeFnRef) acc0 lv
+  match lv with
+  | .dot b _ => scanRefCallLVal sym localTys includeFnRef acc0 b
+  | .arrow obj _ =>
+    let acc1 := markNonConstArrowRecv sym localTys acc0 obj
+    scanRefCallExpr sym localTys includeFnRef acc1 obj
+  | _ => AstMap.foldLValExprs (scanRefCallExpr sym localTys includeFnRef) acc0 lv
 
 private partial def scanRefCallStmt (sym : SymbolTable) (localTys : Std.HashMap String QualType)
     (includeFnRef : Bool) (acc0 : Std.HashSet String) (s : CppStmt) : Std.HashSet String :=

@@ -630,4 +630,79 @@ def computeFnEscapeEffects (sym : SymbolTable) (unit : CppUnit) : FnEscapeEffect
     if !changed then break
   return effs
 
+/-! ## Strict-Aliasing & Writable-Capability Helpers (Shared by StackAllocPrep & ConstRefAlias) -/
+
+private partial def sameScalarAlias (sym : SymbolTable) (a b : CppType) : Bool :=
+  let a := match a with
+    | .enumTag [nm] _ | .named [nm] _ =>
+      match sym.enums.get? nm with | some ei => ei.baseTy.ty | none => a
+    | t => t
+  let b := match b with
+    | .enumTag [nm] _ | .named [nm] _ =>
+      match sym.enums.get? nm with | some ei => ei.baseTy.ty | none => b
+    | t => t
+  if a == .void || b == .void then true
+  else if a == .int false 8 || a == .int true 8 || b == .int false 8 || b == .int true 8 then
+    true
+  else if a == b then true
+  else match a, b with
+    | .int _ w1, .int _ w2 => w1 == w2
+    | .ptr _, .ptr _ => true
+    | _, _ => false
+
+/-- Symmetric strict-aliasing and aggregate-subobject containment check: returns `true`
+if writing to an lvalue of type `writeTy` may alias an object of type `readTy`. -/
+def typesMayAlias (sym : SymbolTable) (readTy writeTy : CppType) : Bool :=
+  let rec contain (depth : Nat) (haystack needle : CppType) : Bool :=
+    match depth with
+    | 0 => true
+    | d + 1 =>
+      if sameScalarAlias sym haystack needle then true
+      else match haystack with
+        | .array elem _ | .span elem | .optional elem
+        | .boringArray elem | .inplaceVector elem _ =>
+          contain d elem.ty needle
+        | .tuple ts => ts.any (fun t => contain d t.ty needle)
+        | .expected ok err => contain d ok.ty needle || contain d err.ty needle
+        | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
+          match sym.classes.get? nm with
+          | some ci => ci.fields.any (fun fi => contain d fi.ty.ty needle)
+          | none => false
+        | _ => false
+  contain 12 readTy writeTy || contain 12 writeTy readTy
+
+/-- Collect all types writable through pointers/references reachable from parameter type `qt`
+(treating `mutable` fields as writable even through `const` aggregates). -/
+def writableCapsOfQual (sym : SymbolTable) (qt : QualType) : List CppType :=
+  let rec go (depth : Nat) (seen : List String) (t : QualType) : List CppType :=
+    match depth with
+    | 0 => [CppType.void]
+    | d + 1 =>
+      match t.ty with
+      | .ptr inner | .ref inner | .rvalRef inner =>
+        (if !inner.isConst then [inner.ty] else []) ++ go d seen inner
+      | .span elem | .uniquePtr elem =>
+        (if !elem.isConst then [elem.ty] else []) ++ go d seen elem
+      | .boringArray elem =>
+        let eff := { elem with isConst := t.isConst || elem.isConst }
+        (if !eff.isConst then [elem.ty] else []) ++ go d seen eff
+      | .array elem _ | .optional elem | .inplaceVector elem _ =>
+        go d seen { elem with isConst := t.isConst || elem.isConst }
+      | .expected ok err =>
+        go d seen { ok with isConst := t.isConst || ok.isConst } ++
+        go d seen { err with isConst := t.isConst || err.isConst }
+      | .tuple ts =>
+        ts.foldl (fun acc x => acc ++ go d seen { x with isConst := t.isConst || x.isConst }) []
+      | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
+        if seen.contains nm then []
+        else match sym.classes.get? nm with
+          | some ci =>
+            ci.fields.foldl (fun acc fi =>
+              let effConst := (if fi.isMutable then false else t.isConst) || fi.ty.isConst
+              let mutCap := if fi.isMutable && !fi.ty.isConst then [fi.ty.ty] else []
+              acc ++ mutCap ++ go d (nm :: seen) { fi.ty with isConst := effConst }) []
+          | none => []
+      | _ => []
+  go 10 [] qt
+
 end LeanQbe.T.Frontend.C0.Cpp

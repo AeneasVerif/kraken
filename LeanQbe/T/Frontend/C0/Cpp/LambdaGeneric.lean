@@ -1235,8 +1235,15 @@ def applyUsingPre (env : LambdaEnv) (u : UsingDecl) : LambdaEnv :=
   | .symbolImport path isG =>
     match path.getLast? with
     | some short =>
-      let full := if isG then path else env.curNs ++ path
-      { env with curUsings := { cu with symbolImports := cu.symbolImports.insert short full } }
+      let full := resolveSymbolImportPath env.sym env.curNs path isG
+      {
+        env with
+        curUsings := {
+          cu with
+          symbolImports := cu.symbolImports.insert short full
+          localSymbolImports := cu.localSymbolImports.insert short full
+        }
+      }
     | none => env
   | .typeAlias alias target =>
     match resolveTypeInScope env.sym env.curNs cu target with

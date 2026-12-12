@@ -213,16 +213,17 @@ def canonicalizeFnDef (fd : FnDef) : FnDef := Id.run do
   let (body', _, _) := canonStmts st varMap fd.body
   { fd with params := params'.toList, body := body' }
 
-/-- Check alpha-equivalence of two `C0.FnDef`s, ignoring `upstreamLoc`, `upstreamFn`, and
-`isStatic` (so `inline` and `static inline` shared-header helpers match when alpha-equivalent). -/
+/-- Check alpha-equivalence of two `C0.FnDef`s, ignoring `upstreamLoc`, `upstreamFn`, `isStatic`,
+and `isInline` (so `inline` and `static inline` shared-header helpers match even if one TU cleared
+`isInline` for an address-taken function-pointer target). -/
 def fnDefAlphaEq (a b : FnDef) : Bool :=
   if a.name != b.name || a.retTy != b.retTy || a.params.length != b.params.length then
     false
   else
     let ca := { canonicalizeFnDef a with
-      upstreamLoc := none, upstreamFn := none, isStatic := false }
+      upstreamLoc := none, upstreamFn := none, isStatic := false, isInline := false }
     let cb := { canonicalizeFnDef b with
-      upstreamLoc := none, upstreamFn := none, isStatic := false }
+      upstreamLoc := none, upstreamFn := none, isStatic := false, isInline := false }
     ca == cb
 
 /-! ## TU-Private `static` Function Isolation (`isolateTuPrivateStatics`) -/
@@ -295,15 +296,19 @@ private partial def renameCallsStmt (renMap : Std.HashMap String String) : Stmt 
   | .assertStmt cond line => .assertStmt (renameCallsExpr renMap cond) line
   | .staticAssertStmt cond msg => .staticAssertStmt (renameCallsExpr renMap cond) msg
 
-/-- Prefix every non-`inline` `static` function in `tu` with `__tu{tuIdx}__`, rewriting its
+/-- Prefix every TU-private `static` function in `tu` with `__tu{tuIdx}__`, rewriting its
 definitions, forward prototypes, call sites, `call_table` targets, and `FnInlineAttrs` keys so
-distinct TUs can define private `static` helpers with identical names without colliding. -/
-def isolateTuPrivateStatics (tuIdx : Nat) (tu : TranslationUnit) (attrs : FnInlineAttrs) :
-    TranslationUnit × FnInlineAttrs := Id.run do
+distinct TUs can define private `static` helpers with identical names without colliding.
+Functions in `origInlineSet` are treated as originally-`inline` (skipped unless also listed in
+`extraIsolate` due to a cross-TU conflict). -/
+def isolateTuPrivateStatics (tuIdx : Nat) (tu : TranslationUnit) (attrs : FnInlineAttrs)
+    (origInlineSet : Std.HashSet String := {})
+    (extraIsolate : Std.HashSet String := {}) : TranslationUnit × FnInlineAttrs := Id.run do
   let mut renMap : Std.HashMap String String := {}
   for d in tu.decls do
     if let .fnDef fd := d then
-      if fd.isStatic && !fd.isInline then
+      let isOrigInl := fd.isInline || origInlineSet.contains fd.name
+      if fd.isStatic && (!isOrigInl || extraIsolate.contains fd.name) then
         renMap := renMap.insert fd.name s!"__tu{tuIdx}__{fd.name}"
   if renMap.isEmpty then
     return (tu, attrs)
@@ -323,6 +328,217 @@ def isolateTuPrivateStatics (tuIdx : Nat) (tu : TranslationUnit) (attrs : FnInli
     { ct with targets := ct.targets.map fun t => renMap.getD t t }
   let attrs' := attrs.map fun (k, a) => (renMap.getD k k, a)
   ({ decls := decls', callTables := callTables' }, attrs')
+
+/-! ## TU-Private `static const` Table Isolation (`isolateConflictingStaticConstTables`) -/
+
+private partial def renameVarsExpr (renMap : Std.HashMap String String)
+    (shadowed : Std.HashSet String) : Expr → Expr
+  | .intLit v suf isDec => .intLit v suf isDec
+  | .floatLit bits => .floatLit bits
+  | .boolLit b => .boolLit b
+  | .null => .null
+  | .var nm => if shadowed.contains nm then .var nm else .var (renMap.getD nm nm)
+  | .cast ty e => .cast ty (renameVarsExpr renMap shadowed e)
+  | .sizeofTy ty => .sizeofTy ty
+  | .sizeofExpr e => .sizeofExpr (renameVarsExpr renMap shadowed e)
+  | .offsetof ty fld => .offsetof ty fld
+  | .unary op e => .unary op (renameVarsExpr renMap shadowed e)
+  | .binary op lhs rhs =>
+    .binary op (renameVarsExpr renMap shadowed lhs) (renameVarsExpr renMap shadowed rhs)
+  | .ternary c t e =>
+    .ternary (renameVarsExpr renMap shadowed c) (renameVarsExpr renMap shadowed t)
+      (renameVarsExpr renMap shadowed e)
+  | .field e fld => .field (renameVarsExpr renMap shadowed e) fld
+  | .arrow e fld => .arrow (renameVarsExpr renMap shadowed e) fld
+  | .index arr idx =>
+    .index (renameVarsExpr renMap shadowed arr) (renameVarsExpr renMap shadowed idx)
+  | .call fn args => .call fn (args.map (renameVarsExpr renMap shadowed))
+
+private partial def renameVarsLVal (renMap : Std.HashMap String String)
+    (shadowed : Std.HashSet String) : LVal → LVal
+  | .var nm => if shadowed.contains nm then .var nm else .var (renMap.getD nm nm)
+  | .deref ptr => .deref (renameVarsExpr renMap shadowed ptr)
+  | .arrow ptr fld => .arrow (renameVarsExpr renMap shadowed ptr) fld
+  | .index arr idx =>
+    .index (renameVarsExpr renMap shadowed arr) (renameVarsExpr renMap shadowed idx)
+  | .dot base fld => .dot (renameVarsLVal renMap shadowed base) fld
+
+private def renameVarsInitVal (renMap : Std.HashMap String String)
+    (shadowed : Std.HashSet String) : InitVal → InitVal
+  | .expr e => .expr (renameVarsExpr renMap shadowed e)
+  | .zeroInit => .zeroInit
+
+mutual
+  private partial def renameVarsStmt (renMap : Std.HashMap String String)
+      (shadowed : Std.HashSet String) : Stmt → Stmt × Std.HashSet String
+    | .empty => (.empty, shadowed)
+    | .block stmts =>
+      let (stmts', _) := renameVarsStmts renMap shadowed stmts
+      (.block stmts', shadowed)
+    | .decl ty nm init =>
+      (.decl ty nm (renameVarsInitVal renMap shadowed init), shadowed.insert nm)
+    | .assign lhs op rhs =>
+      (.assign (renameVarsLVal renMap shadowed lhs) op (renameVarsExpr renMap shadowed rhs),
+        shadowed)
+    | .incDec lhs isInc => (.incDec (renameVarsLVal renMap shadowed lhs) isInc, shadowed)
+    | .callStmt lhs fn args =>
+      let args' := args.map (renameVarsExpr renMap shadowed)
+      let (lhs', sh') := Id.run do
+        let mut sh := shadowed
+        let mut out : Array CallTarget := #[]
+        for t in lhs do
+          match t with
+          | .decl ty nm =>
+            sh := sh.insert nm
+            out := out.push (.decl ty nm)
+          | .lval lv => out := out.push (.lval (renameVarsLVal renMap sh lv))
+          | .discard => out := out.push .discard
+        (out.toList, sh)
+      (.callStmt lhs' fn args', sh')
+    | .ifStmt cond thn els =>
+      let cond' := renameVarsExpr renMap shadowed cond
+      let (thn', _) := renameVarsStmt renMap shadowed thn
+      let els' := els.map fun e => (renameVarsStmt renMap shadowed e).1
+      (.ifStmt cond' thn' els', shadowed)
+    | .whileStmt cond body =>
+      (.whileStmt (renameVarsExpr renMap shadowed cond)
+        (renameVarsStmt renMap shadowed body).1, shadowed)
+    | .doWhileStmt body cond =>
+      (.doWhileStmt (renameVarsStmt renMap shadowed body).1
+        (renameVarsExpr renMap shadowed cond), shadowed)
+    | .forStmt init cond step body =>
+      let (init', sh1) := match init with
+        | some (.block ss) =>
+          let (ss', sh1) := renameVarsStmts renMap shadowed ss
+          (some (Stmt.block ss'), sh1)
+        | some i =>
+          let (i', sh1) := renameVarsStmt renMap shadowed i
+          (some i', sh1)
+        | none => (none, shadowed)
+      let cond' := cond.map (renameVarsExpr renMap sh1)
+      let (step', sh2) := match step with
+        | some sp =>
+          let (sp', sh2) := renameVarsStmt renMap sh1 sp
+          (some sp', sh2)
+        | none => (none, sh1)
+      let (body', _) := renameVarsStmt renMap sh2 body
+      (.forStmt init' cond' step' body', shadowed)
+    | .switchStmt scrut arms =>
+      let scrut' := renameVarsExpr renMap shadowed scrut
+      let arms' := arms.map fun arm =>
+        { arm with body := (renameVarsStmts renMap shadowed arm.body).1 }
+      (.switchStmt scrut' arms', shadowed)
+    | .breakStmt => (.breakStmt, shadowed)
+    | .continueStmt => (.continueStmt, shadowed)
+    | .retStmt vals => (.retStmt (vals.map (renameVarsExpr renMap shadowed)), shadowed)
+    | .gotoStmt lbl => (.gotoStmt lbl, shadowed)
+    | .labelStmt lbl inner =>
+      let (inner', sh') := renameVarsStmt renMap shadowed inner
+      (.labelStmt lbl inner', sh')
+    | .assumeStmt cond => (.assumeStmt (renameVarsExpr renMap shadowed cond), shadowed)
+    | .checkStmt cond line => (.checkStmt (renameVarsExpr renMap shadowed cond) line, shadowed)
+    | .assertStmt cond line => (.assertStmt (renameVarsExpr renMap shadowed cond) line, shadowed)
+    | .staticAssertStmt cond msg =>
+      (.staticAssertStmt (renameVarsExpr renMap shadowed cond) msg, shadowed)
+
+  private partial def renameVarsStmts (renMap : Std.HashMap String String)
+      (shadowed : Std.HashSet String) (stmts : List Stmt) : List Stmt × Std.HashSet String :=
+    Id.run do
+      let mut sh := shadowed
+      let mut out : Array Stmt := #[]
+      for s in stmts do
+        let (s', sh') := renameVarsStmt renMap sh s
+        sh := sh'
+        out := out.push s'
+      (out.toList, sh)
+end
+
+private def renameConstTableVarsInTu (renMap : Std.HashMap String String)
+    (tu : TranslationUnit) : TranslationUnit :=
+  if renMap.isEmpty then tu
+  else
+    let decls' := tu.decls.map fun d =>
+      match d with
+      | .constTable td =>
+        let init' := match td.init with
+          | .exprs items => .exprs (items.map (renameVarsExpr renMap {}))
+          | .strLit s => .strLit s
+        .constTable {
+          td with
+          name := renMap.getD td.name td.name
+          lenExpr := td.lenExpr.map (renameVarsExpr renMap {})
+          init := init'
+        }
+      | .fnDef fd =>
+        let sh0 := fd.params.foldl (fun acc (_, nm) => acc.insert nm) ({} : Std.HashSet String)
+        let (body', _) := renameVarsStmts renMap sh0 fd.body
+        .fnDef { fd with body := body' }
+      | .staticAssert cond msg =>
+        .staticAssert (renameVarsExpr renMap {} cond) msg
+      | other => other
+    { tu with decls := decls' }
+
+/-- Isolate conflicting TU-private `static const` tables (`isStatic == true` whose definition
+differs in another TU) to `__tu{i}__{name}`, rewriting `.var` references across `FnDef`,
+`constTable`, and `staticAssert` while preserving lexical shadowing and byte-identical shared
+header `static const` table deduplication. -/
+def isolateConflictingStaticConstTables (tus : List TranslationUnit)
+    (staticConstSets : List (Std.HashSet String)) : List TranslationUnit := Id.run do
+  let mut byName : Std.HashMap String (List (Nat × ConstTableDecl)) := {}
+  for (tu, i) in tus.zipIdx do
+    for d in tu.decls do
+      if let .constTable td := d then
+        byName := byName.insert td.name ((i, td) :: byName.getD td.name [])
+  let mut out : Array TranslationUnit := #[]
+  for (tu, i) in tus.zipIdx do
+    let statSet := staticConstSets[i]?.getD {}
+    let mut renMap : Std.HashMap String String := {}
+    for d in tu.decls do
+      if let .constTable td := d then
+        if statSet.contains td.name then
+          let conflicts := (byName.getD td.name []).any fun (j, otherTd) =>
+            j != i && otherTd != td
+          if conflicts then
+            renMap := renMap.insert td.name s!"__tu{i}__{td.name}"
+    out := out.push (renameConstTableVarsInTu renMap tu)
+  out.toList
+
+/-- Cross-TU isolation of (1) conflicting TU-private `static const` tables and (2) TU-private
+non-inline `static` functions plus conflicting `static inline` functions across all TUs.
+Isolating `static const` tables first ensures `static inline` helpers reading distinct TU-private
+tables are detected as differing by `fnDefAlphaEq` and isolated automatically. -/
+def isolateMultiTuStatics (compiled : List (TranslationUnit × FnInlineAttrs))
+    (staticConstSets : List (Std.HashSet String))
+    (origInlineSets : List (Std.HashSet String))
+    (preConflictStaticInlines : List (Std.HashSet String)) :
+    List (TranslationUnit × FnInlineAttrs) := Id.run do
+  let tus0 := compiled.map (·.1)
+  let attrs0 := compiled.map (·.2)
+  let tus1 := isolateConflictingStaticConstTables tus0 staticConstSets
+  let mut defsByName : Std.HashMap String (List (Nat × FnDef)) := {}
+  for (tu, i) in tus1.zipIdx do
+    for d in tu.decls do
+      if let .fnDef fd := d then
+        defsByName := defsByName.insert fd.name ((i, fd) :: defsByName.getD fd.name [])
+  let mut out : Array (TranslationUnit × FnInlineAttrs) := #[]
+  for i in [:tus1.length] do
+    let tu := tus1[i]!
+    let attrs := attrs0[i]!
+    let origInl := origInlineSets[i]?.getD {}
+    let mut extra := preConflictStaticInlines[i]?.getD {}
+    for d in tu.decls do
+      if let .fnDef fd := d then
+        if fd.isStatic && (fd.isInline || origInl.contains fd.name) then
+          let conflicts := (defsByName.getD fd.name []).any fun (j, otherFd) =>
+            if j == i then false
+            else
+              let otherOrigInl := origInlineSets[j]?.getD {}
+              let otherInl := otherFd.isInline || otherOrigInl.contains otherFd.name
+              !otherInl || !fnDefAlphaEq fd otherFd
+          if conflicts then
+            extra := extra.insert fd.name
+    out := out.push (isolateTuPrivateStatics i tu attrs origInl extra)
+  out.toList
 
 /-! ## Cross-TU Overload Stem Collection (`collectMultiTuOverloadedStems`) -/
 
@@ -402,7 +618,12 @@ private partial def collectCallsStmt (acc : Array String) : Stmt → Array Strin
 
 /-- Topologically order merged `FnDef`s callees-before-callers (preserving input order for
 independent definitions and gracefully handling mutual recursion). -/
-private def topoSortBodyDecls (decls : List Decl) : List Decl := Id.run do
+private def topoSortBodyDecls (callTables : Std.HashMap String CallTableDecl)
+    (decls : List Decl) : List Decl := Id.run do
+  let mut tblByCallee : Std.HashMap String (List String) := {}
+  for (nm, ct) in callTables.toList do
+    tblByCallee := tblByCallee.insert nm ct.targets
+    tblByCallee := tblByCallee.insert (mkCallTableCallee nm) ct.targets
   let mut fnByName : Std.HashMap String FnDef := {}
   let mut fnOrder : Array String := #[]
   let mut nonFnDecls : Array Decl := #[]
@@ -434,10 +655,14 @@ private def topoSortBodyDecls (decls : List Decl) : List Decl := Id.run do
               let rawDeps := fd.body.foldl collectCallsStmt #[]
               let mut deps : List (String × Bool) := []
               let mut seenDep : Std.HashSet String := {}
-              for dep in rawDeps do
-                if fnByName.contains dep && state.getD dep 0 == 0 && !seenDep.contains dep then
-                  seenDep := seenDep.insert dep
-                  deps := deps ++ [(dep, false)]
+              for rawDep in rawDeps do
+                let expanded := match tblByCallee.get? rawDep with
+                  | some tgts => tgts
+                  | none => [rawDep]
+                for dep in expanded do
+                  if fnByName.contains dep && state.getD dep 0 == 0 && !seenDep.contains dep then
+                    seenDep := seenDep.insert dep
+                    deps := deps ++ [(dep, false)]
               stack := deps ++ [(cur, true)] ++ rest
   return sortedFns.toList ++ nonFnDecls.toList
 
@@ -449,19 +674,29 @@ private def topoSortBodyDecls (decls : List Decl) : List Decl := Id.run do
 * Deduplicates alpha-equivalent `static inline` / `inline` helper definitions and `__vthunk` /
   `__vdtor` helpers while failing closed on duplicate non-inline definitions or conflicting
   function bodies. -/
-def mergeC0TranslationUnits (tus : List TranslationUnit) : Except String TranslationUnit := do
-  let mut definedFns : Std.HashMap String FnDef := {}
-  for tu in tus do
+def mergeC0TranslationUnits (tus : List TranslationUnit)
+    (origInlineSets : List (Std.HashSet String) := []) : Except String TranslationUnit := do
+  let mut definedFns : Std.HashMap String (FnDef × Bool) := {}
+  for (tu, tuIdx) in tus.zipIdx do
+    let origInl := origInlineSets[tuIdx]?.getD {}
     for d in tu.decls do
       if let .fnDef fd := d then
-        if let some prev := definedFns.get? fd.name then
+        let fdInl := fd.isInline || origInl.contains fd.name
+        if let some (prev, prevInl) := definedFns.get? fd.name then
           let canDedupe :=
-            (fd.isInline && prev.isInline) ||
-            fd.name.endsWith "__vthunk" || fd.name.endsWith "__vdtor"
+            (fdInl && prevInl) ||
+            fd.name.endsWith "__vthunk" || fd.name.endsWith "__vdtor" ||
+            fd.name.startsWith "__cpp0_fnref_th_"
           if !(canDedupe && fnDefAlphaEq prev fd) then
             throw s!"duplicate definition of function '{fd.name}' across C++0 translation units"
+          let mergedFd : FnDef := {
+            prev with
+            isStatic := prev.isStatic && fd.isStatic
+            isInline := prev.isInline && fd.isInline
+          }
+          definedFns := definedFns.insert fd.name (mergedFd, prevInl && fdInl)
         else
-          definedFns := definedFns.insert fd.name fd
+          definedFns := definedFns.insert fd.name (fd, fdInl)
   let mut seenStructs : Std.HashMap String StructDecl := {}
   let mut seenTypedefs : Std.HashMap String C0Type := {}
   let mut seenEnums : Std.HashMap String Int := {}
@@ -508,7 +743,7 @@ def mergeC0TranslationUnits (tus : List TranslationUnit) : Except String Transla
           seenTables := seenTables.insert td.name td
           typeDecls := typeDecls.push (.constTable td)
       | .fnDecl sig =>
-        if let some fd := definedFns.get? sig.name then
+        if let some (fd, _) := definedFns.get? sig.name then
           if !fnSigMatchesDef sig fd then
             throw s!"prototype for '{sig.name}' does not match definition across translation units"
         else if let some prev := seenExterns.get? sig.name then
@@ -520,7 +755,8 @@ def mergeC0TranslationUnits (tus : List TranslationUnit) : Except String Transla
       | .fnDef fd =>
         if !seenDefs.contains fd.name then
           seenDefs := seenDefs.insert fd.name
-          bodyDecls := bodyDecls.push (.fnDef fd)
+          let mergedFd := (definedFns.get? fd.name).map (·.1) |>.getD fd
+          bodyDecls := bodyDecls.push (.fnDef mergedFd)
       | .staticAssert c msg =>
         if !seenAsserts.any (fun (c0, m0) => c0 == c && m0 == msg) then
           seenAsserts := seenAsserts ++ [(c, msg)]
@@ -538,7 +774,8 @@ def mergeC0TranslationUnits (tus : List TranslationUnit) : Except String Transla
         seenCallTables := seenCallTables.insert ct.name ct
         mergedCallTables := mergedCallTables.push ct
   pure {
-    decls := typeDecls.toList ++ externDecls.toList ++ topoSortBodyDecls bodyDecls.toList
+    decls := typeDecls.toList ++ externDecls.toList ++
+      topoSortBodyDecls seenCallTables bodyDecls.toList
     callTables := mergedCallTables.toList
   }
 
@@ -546,10 +783,8 @@ def mergeC0TranslationUnits (tus : List TranslationUnit) : Except String Transla
 
 private def ensureNamedWrapParams (ps : List ParamDecl) : List ParamDecl × List CppExpr :=
   let named := ps.zipIdx.map fun (p, i) =>
-    match p.name with
-    | some _ => p
-    | none => { p with name := some s!"__wp{i}" }
-  let args := named.map fun p => CppExpr.var (p.name.getD "__wp")
+    { p with name := some s!"__cpp0_extwrap_p{i}" }
+  let args := named.map fun p => CppExpr.var (p.name.getD "__cpp0_extwrap_p")
   (named, args)
 
 private def sroaKeyToFieldExpr (base : CppExpr) (key : String) : CppExpr :=
@@ -561,22 +796,23 @@ private def sroaKeyToFieldLVal (base : CppLVal) (key : String) : CppLVal :=
 private def mkSroaPackStmts (clsCanon : String) (flat : List (String × QualType)) :
     List CppStmt :=
   let clsTy := QualType.plain (.structTag [clsCanon] false)
-  let initDecls := [CppStmt.decl clsTy "__sp" .zeroInit]
+  let initDecls := [CppStmt.decl clsTy "__cpp0_extwrap_sp" .zeroInit]
   let copies := flat.map fun (sf, _) =>
-    CppStmt.assign (sroaKeyToFieldLVal (.var "__sp") sf) none (.var s!"c0_this__f_{sf}")
+    CppStmt.assign (sroaKeyToFieldLVal (.var "__cpp0_extwrap_sp") sf) none
+      (.var s!"c0_this__f_{sf}")
   initDecls ++ copies
 
 private def mkSroaUnpackExprs (flat : List (String × QualType)) : List CppExpr :=
-  flat.map fun (sf, _) => sroaKeyToFieldExpr (.var "__sp") sf
+  flat.map fun (sf, _) => sroaKeyToFieldExpr (.var "__cpp0_extwrap_sp") sf
 
 /-- Build a `static inline` spill-and-call wrapper for a cross-TU `.ctorVal`. -/
 def mkExtCtorValWrap (fnName clsCanon memFn : String) (flatParams : List ParamDecl) : FnDecl :=
   let clsTy := QualType.plain (.structTag [clsCanon] false)
   let (ps, args) := ensureNamedWrapParams flatParams
   let body : List CppStmt := [
-    .decl clsTy "c0_this" .zeroInit,
-    .callStmt [] [memFn] true (.unary .addrOf (.var "c0_this") :: args),
-    .retStmt [.var "c0_this"]
+    .decl clsTy "__cpp0_extwrap_sp" .zeroInit,
+    .callStmt [] [memFn] true (.unary .addrOf (.var "__cpp0_extwrap_sp") :: args),
+    .retStmt [.var "__cpp0_extwrap_sp"]
   ]
   { name := fnName, isStatic := true, isInline := true, retTy := clsTy, params := ps,
     body := some body }
@@ -590,8 +826,8 @@ def mkExtCtorSroaWrap (fnName clsCanon memFn : String) (flat : List (String × Q
     | [(_, t0)] => t0
     | _ => QualType.plain (.tuple (flat.map (·.2)))
   let body : List CppStmt := [
-    .decl clsTy "__sp" .zeroInit,
-    .callStmt [] [memFn] true (.unary .addrOf (.var "__sp") :: args),
+    .decl clsTy "__cpp0_extwrap_sp" .zeroInit,
+    .callStmt [] [memFn] true (.unary .addrOf (.var "__cpp0_extwrap_sp") :: args),
     .retStmt (mkSroaUnpackExprs flat)
   ]
   { name := fnName, isStatic := true, isInline := true, retTy, params := ps, body := some body }
@@ -601,8 +837,8 @@ def mkExtDtorValWrap (fnName clsCanon memFn : String) : FnDecl :=
   let clsTy := QualType.plain (.structTag [clsCanon] false)
   let thisP : ParamDecl := { ty := clsTy, name := some "c0_this" }
   let body : List CppStmt := [
-    .decl clsTy "__sp" (.expr (.var "c0_this")),
-    .callStmt [] [memFn] true [.unary .addrOf (.var "__sp")],
+    .decl clsTy "__cpp0_extwrap_sp" (.expr (.var "c0_this")),
+    .callStmt [] [memFn] true [.unary .addrOf (.var "__cpp0_extwrap_sp")],
     .retStmt []
   ]
   { name := fnName, isStatic := true, isInline := true, retTy := QualType.plain .void,
@@ -615,7 +851,7 @@ def mkExtDtorSroaWrap (fnName clsCanon memFn : String)
     { ty := t, name := some s!"c0_this__f_{sf}" : ParamDecl }
   let body : List CppStmt :=
     mkSroaPackStmts clsCanon flat ++ [
-      .callStmt [] [memFn] true [.unary .addrOf (.var "__sp")],
+      .callStmt [] [memFn] true [.unary .addrOf (.var "__cpp0_extwrap_sp")],
       .retStmt []
     ]
   { name := fnName, isStatic := true, isInline := true, retTy := QualType.plain .void,
@@ -627,26 +863,26 @@ def mkExtMethodValWrap (fnName clsCanon memFn : String) (flatParams : List Param
   let clsTy := QualType.plain (.structTag [clsCanon] false)
   let thisP : ParamDecl := { ty := clsTy, name := some "c0_this" }
   let (ps, args) := ensureNamedWrapParams flatParams
-  let callArgs := CppExpr.unary .addrOf (.var "__sp") :: args
+  let callArgs := CppExpr.unary .addrOf (.var "__cpp0_extwrap_sp") :: args
   let body : List CppStmt :=
     match retElems with
     | [] => [
-        .decl clsTy "__sp" (.expr (.var "c0_this")),
+        .decl clsTy "__cpp0_extwrap_sp" (.expr (.var "c0_this")),
         .callStmt [] [memFn] true callArgs,
-        .retStmt [.var "__sp"]
+        .retStmt [.var "__cpp0_extwrap_sp"]
       ]
     | [rt0] => [
-        .decl clsTy "__sp" (.expr (.var "c0_this")),
-        .decl rt0 "__wr0" (.expr (.call [memFn] true callArgs)),
-        .retStmt [.var "__sp", .var "__wr0"]
+        .decl clsTy "__cpp0_extwrap_sp" (.expr (.var "c0_this")),
+        .decl rt0 "__cpp0_extwrap_r0" (.expr (.call [memFn] true callArgs)),
+        .retStmt [.var "__cpp0_extwrap_sp", .var "__cpp0_extwrap_r0"]
       ]
     | rts =>
-      let tgts := rts.zipIdx.map fun (t, i) => CppCallTarget.decl t s!"__wr{i}"
-      let rvs := rts.zipIdx.map fun (_, i) => CppExpr.var s!"__wr{i}"
+      let tgts := rts.zipIdx.map fun (t, i) => CppCallTarget.decl t s!"__cpp0_extwrap_r{i}"
+      let rvs := rts.zipIdx.map fun (_, i) => CppExpr.var s!"__cpp0_extwrap_r{i}"
       [
-        .decl clsTy "__sp" (.expr (.var "c0_this")),
+        .decl clsTy "__cpp0_extwrap_sp" (.expr (.var "c0_this")),
         .callStmt tgts [memFn] true callArgs,
-        .retStmt (.var "__sp" :: rvs)
+        .retStmt (.var "__cpp0_extwrap_sp" :: rvs)
       ]
   { name := fnName, isStatic := true, isInline := true, retTy, params := thisP :: ps,
     body := some body }
@@ -655,19 +891,29 @@ def mkExtMethodValWrap (fnName clsCanon memFn : String) (flatParams : List Param
 def mkExtMethodCValWrap (fnName clsCanon memFn : String) (flatParams : List ParamDecl)
     (flatRet : QualType) : FnDecl :=
   let clsTy : QualType := { ty := .structTag [clsCanon] false, isConst := true }
+  let clsValTy := QualType.plain (.structTag [clsCanon] false)
   let thisP : ParamDecl := { ty := clsTy, name := some "c0_this" }
   let (ps, args) := ensureNamedWrapParams flatParams
-  let callArgs := CppExpr.unary .addrOf (.var "__sp") :: args
+  let callArgs := CppExpr.unary .addrOf (.var "__cpp0_extwrap_sp") :: args
   let body : List CppStmt :=
-    if flatRet.ty == .void then [
-      .decl (QualType.plain (.structTag [clsCanon] false)) "__sp" (.expr (.var "c0_this")),
-      .callStmt [] [memFn] true callArgs,
-      .retStmt []
-    ]
-    else [
-      .decl (QualType.plain (.structTag [clsCanon] false)) "__sp" (.expr (.var "c0_this")),
-      .retStmt [.call [memFn] true callArgs]
-    ]
+    match flatRet.ty with
+    | .void => [
+        .decl clsValTy "__cpp0_extwrap_sp" (.expr (.var "c0_this")),
+        .callStmt [] [memFn] true callArgs,
+        .retStmt []
+      ]
+    | .tuple rts =>
+      let tgts := rts.zipIdx.map fun (t, i) => CppCallTarget.decl t s!"__cpp0_extwrap_r{i}"
+      let rvs := rts.zipIdx.map fun (_, i) => CppExpr.var s!"__cpp0_extwrap_r{i}"
+      [
+        .decl clsValTy "__cpp0_extwrap_sp" (.expr (.var "c0_this")),
+        .callStmt tgts [memFn] true callArgs,
+        .retStmt rvs
+      ]
+    | _ => [
+        .decl clsValTy "__cpp0_extwrap_sp" (.expr (.var "c0_this")),
+        .retStmt [.call [memFn] true callArgs]
+      ]
   { name := fnName, isStatic := true, isInline := true, retTy := flatRet, params := thisP :: ps,
     body := some body }
 
@@ -679,25 +925,30 @@ def mkExtMethodSroaWrap (fnName clsCanon memFn : String) (flat : List (String ×
     { ty := { t with isConst := isConst || t.isConst }
       name := some s!"c0_this__f_{sf}" : ParamDecl }
   let (ps, args) := ensureNamedWrapParams flatParams
-  let callArgs := CppExpr.unary .addrOf (.var "__sp") :: args
+  let callArgs := CppExpr.unary .addrOf (.var "__cpp0_extwrap_sp") :: args
   let pack := mkSroaPackStmts clsCanon flat
   let body : List CppStmt :=
     if isConst then
-      if retElems.isEmpty then
+      match retTy.ty with
+      | .void =>
         pack ++ [.callStmt [] [memFn] true callArgs, .retStmt []]
-      else
+      | .tuple rts =>
+        let tgts := rts.zipIdx.map fun (t, i) => CppCallTarget.decl t s!"__cpp0_extwrap_r{i}"
+        let rvs := rts.zipIdx.map fun (_, i) => CppExpr.var s!"__cpp0_extwrap_r{i}"
+        pack ++ [.callStmt tgts [memFn] true callArgs, .retStmt rvs]
+      | _ =>
         pack ++ [.retStmt [.call [memFn] true callArgs]]
     else match retElems with
       | [] =>
         pack ++ [.callStmt [] [memFn] true callArgs, .retStmt (mkSroaUnpackExprs flat)]
       | [rt0] =>
         pack ++ [
-          .decl rt0 "__wr0" (.expr (.call [memFn] true callArgs)),
-          .retStmt (mkSroaUnpackExprs flat ++ [.var "__wr0"])
+          .decl rt0 "__cpp0_extwrap_r0" (.expr (.call [memFn] true callArgs)),
+          .retStmt (mkSroaUnpackExprs flat ++ [.var "__cpp0_extwrap_r0"])
         ]
       | rts =>
-        let tgts := rts.zipIdx.map fun (t, i) => CppCallTarget.decl t s!"__wr{i}"
-        let rvs := rts.zipIdx.map fun (_, i) => CppExpr.var s!"__wr{i}"
+        let tgts := rts.zipIdx.map fun (t, i) => CppCallTarget.decl t s!"__cpp0_extwrap_r{i}"
+        let rvs := rts.zipIdx.map fun (_, i) => CppExpr.var s!"__cpp0_extwrap_r{i}"
         pack ++ [
           .callStmt tgts [memFn] true callArgs,
           .retStmt (mkSroaUnpackExprs flat ++ rvs)
