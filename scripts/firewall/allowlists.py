@@ -76,6 +76,7 @@ AMD64_PREFIXES = (
     "LeanQbe.T.Examples.Vibesat.Link.Amd64",
     "LeanQbe.T.Examples.Cec.Build.Amd64.",
     "LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.",
+    "LeanQbe.T.Examples.LeanKernel.Accel.JitX64.",
     "Kraken.X64",
 )
 ARM64_PREFIXES = (
