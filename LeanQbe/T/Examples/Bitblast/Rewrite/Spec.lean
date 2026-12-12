@@ -158,7 +158,7 @@ private theorem nr_step_dvd {a inv : BitVec 64} {k : Nat}
       rw [Nat.mod_eq_of_lt hlt, hp, hm, ← Nat.mul_sub_left_distrib]
       exact Nat.dvd_mul_right _ _
 
-theorem modInv64_mul {a : BitVec 64} (hodd : (a &&& 1#64) = 1#64) :
+private theorem modInv64_mul {a : BitVec 64} (hodd : (a &&& 1#64) = 1#64) :
     a * modInv64 a = 1#64 := by
   have h0 : (2 ^ 1) ∣ (a * 1#64 - 1#64).toNat := by
     have hlsb : a.toNat % 2 = 1 := by
@@ -729,7 +729,7 @@ theorem kb_eq_false {w : Nat} {k0a k1a k0b k1b : BitVec 64} {va vb : BitVec w}
       cases hka1 : k1a.getLsbD i <;> cases hkb0 : k0b.getLsbD i <;> simp_all
     · simp [hiw]
 
-theorem kb_bounds {w : Nat} {k0 k1 : BitVec 64} {v : BitVec w}
+private theorem kb_bounds {w : Nat} {k0 k1 : BitVec 64} {v : BitVec w}
     (hw : w ≤ 64) (hv : KnownBitsSound w k0 k1 v) :
     (k1 &&& mask64 w).toNat ≤ v.toNat ∧ v.toNat ≤ (~~~k0 &&& mask64 w).toNat := by
   constructor
@@ -811,15 +811,17 @@ theorem kb_or_absorb {w : Nat} {k0 k1 c : BitVec 64} {v : BitVec w}
 
 theorem rw_not_not {w : Nat} (x : BitVec w) : ~~~(~~~x) = x := BitVec.not_not
 
-theorem rw_and_zero {w : Nat} (x : BitVec w) : x &&& 0#w = 0#w := BitVec.and_zero
-theorem rw_and_allOnes {w : Nat} (x : BitVec w) : x &&& BitVec.allOnes w = x := BitVec.and_allOnes
+private theorem rw_and_zero {w : Nat} (x : BitVec w) : x &&& 0#w = 0#w := BitVec.and_zero
+private theorem rw_and_allOnes {w : Nat} (x : BitVec w) :
+    x &&& BitVec.allOnes w = x := BitVec.and_allOnes
 theorem rw_and_self {w : Nat} (x : BitVec w) : x &&& x = x := BitVec.and_self
 theorem rw_and_not_self {w : Nat} (x : BitVec w) : x &&& ~~~x = 0#w := BitVec.and_not_self x
 theorem rw_and_or_absorb {w : Nat} (x y : BitVec w) : x &&& (x ||| y) = x := by
   bv_bit_grind
 
-theorem rw_or_zero {w : Nat} (x : BitVec w) : x ||| 0#w = x := BitVec.or_zero
-theorem rw_or_allOnes {w : Nat} (x : BitVec w) : x ||| BitVec.allOnes w = BitVec.allOnes w :=
+private theorem rw_or_zero {w : Nat} (x : BitVec w) : x ||| 0#w = x := BitVec.or_zero
+private theorem rw_or_allOnes {w : Nat} (x : BitVec w) :
+    x ||| BitVec.allOnes w = BitVec.allOnes w :=
   BitVec.or_allOnes
 theorem rw_or_self {w : Nat} (x : BitVec w) : x ||| x = x := BitVec.or_self
 theorem rw_or_not_self {w : Nat} (x : BitVec w) : x ||| ~~~x = BitVec.allOnes w :=
@@ -860,7 +862,7 @@ theorem rw_add_not_self {w : Nat} (x : BitVec w) : x + ~~~x = BitVec.allOnes w :
     _ = (x + (~~~x + 1#w)) + BitVec.allOnes w := by rw [BitVec.add_assoc x]
     _ = BitVec.allOnes w := by rw [h0, BitVec.zero_add]
 
-theorem rw_add_neg_self {w : Nat} (x : BitVec w) : x + (~~~x + 1#w) = 0#w := by
+private theorem rw_add_neg_self {w : Nat} (x : BitVec w) : x + (~~~x + 1#w) = 0#w := by
   rw [← BitVec.neg_eq_not_add, bv_add_neg_self]
 
 theorem rw_neg_neg {w : Nat} (x : BitVec w) : ~~~(~~~x + 1#w) + 1#w = x := by
@@ -1082,7 +1084,7 @@ theorem rw_eq_mul_odd_cancel {w : Nat} (hw : w ≤ 64) {c64 : BitVec 64}
 theorem rw_ult_self {w : Nat} (x : BitVec w) : BitVec.ult x x = false := by
   simp [BitVec.ult]
 
-theorem rw_ult_zero {w : Nat} (x : BitVec w) : BitVec.ult x 0#w = false := by
+private theorem rw_ult_zero {w : Nat} (x : BitVec w) : BitVec.ult x 0#w = false := by
   simp [BitVec.ult]
 
 theorem rw_zero_ult {w : Nat} (x : BitVec w) : BitVec.ult 0#w x = !(x == 0#w) := by
@@ -1096,10 +1098,10 @@ theorem rw_zero_ult {w : Nat} (x : BitVec w) : BitVec.ult 0#w x = !(x == 0#w) :=
 theorem rw_reverse_reverse {w : Nat} (x : BitVec w) : x.reverse.reverse = x := by
   bv_bit_grind
 
-theorem rw_rotl_zero {w : Nat} (x : BitVec w) : x.rotateLeft 0 = x := by
+private theorem rw_rotl_zero {w : Nat} (x : BitVec w) : x.rotateLeft 0 = x := by
   bv_bit_grind
 
-theorem rw_rotr_zero {w : Nat} (x : BitVec w) : x.rotateRight 0 = x := by
+private theorem rw_rotr_zero {w : Nat} (x : BitVec w) : x.rotateRight 0 = x := by
   bv_bit_grind
 
 theorem rw_ashrc_zero {w : Nat} (x : BitVec w) : x.sshiftRight 0 = x := by

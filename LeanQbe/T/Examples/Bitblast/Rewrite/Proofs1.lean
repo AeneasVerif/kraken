@@ -394,7 +394,7 @@ public theorem rw_wr32_wp (Γ : Env) :
 public theorem rw_mask64_wp (Γ : Env) :
     ∀ xs m Q X, rwMask64Spec xs m Q X → Func.wp Γ rw_mask64_body xs m Q X := by
   rintro ⟨w, ⟨⟩⟩ mem Q X hQ
-  dsimp only [rwMask64Spec] at hQ
+  dsimp (config := { zeta := false }) only [rwMask64Spec] at hQ
   unfold Func.wp rw_mask64_body
   sym =>
     fsteps
@@ -422,7 +422,7 @@ public theorem rw_mod_inv64_wp (Γ : Env) :
 public theorem rw_is_pow2_wp (Γ : Env) :
     ∀ xs m Q X, rwIsPow2Spec xs m Q X → Func.wp Γ rw_is_pow2_body xs m Q X := by
   rintro ⟨x, ⟨⟩⟩ mem Q X hQ
-  dsimp only [rwIsPow2Spec] at hQ
+  dsimp (config := { zeta := false }) only [rwIsPow2Spec] at hQ
   unfold Func.wp rw_is_pow2_body
   sym =>
     fsteps
@@ -500,7 +500,7 @@ public theorem rw_rotl64_wp (Γ : Env) (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     · tactic =>
         have hwne : w.toNat ≠ 0 := by wnf_omega
         refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-        dsimp only [rwMask64Spec]
+        dsimp (config := { zeta := false }) only [rwMask64Spec]
         sym =>
           fsteps
           · tactic =>
@@ -524,7 +524,7 @@ public theorem rw_rotr64_wp (Γ : Env) (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     · tactic =>
         have hwne : w.toNat ≠ 0 := by wnf_omega
         refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-        dsimp only [rwMask64Spec]
+        dsimp (config := { zeta := false }) only [rwMask64Spec]
         sym =>
           fsteps
           · tactic =>
@@ -548,7 +548,7 @@ public theorem rw_ashr64_wp (Γ : Env) (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     · tactic =>
         have hwne : w.toNat ≠ 0 := by wnf_omega
         refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-        dsimp only [rwMask64Spec]
+        dsimp (config := { zeta := false }) only [rwMask64Spec]
         have hwm1 := bv32_sub1_mod64 (Nat.pos_of_ne_zero hwne) hw64
         sym =>
           fsteps_nogrp
@@ -607,7 +607,7 @@ public theorem rw_rev64_wp (Γ : Env) (hMask : Γ.Has "rw_mask64" rwMask64Spec) 
     fsteps_nogrp
     ftactic =>
       refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-      dsimp only [rwMask64Spec]
+      dsimp (config := { zeta := false }) only [rwMask64Spec]
       let v := x &&& mask64 w.toNat
       sym =>
         fsteps_nogrp
@@ -686,7 +686,7 @@ public theorem rw_clz64_wp (Γ : Env) (hMask : Γ.Has "rw_mask64" rwMask64Spec) 
     · ftactic =>
         have hwne : w.toNat ≠ 0 := by wnf_omega
         refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-        dsimp only [rwMask64Spec]
+        dsimp (config := { zeta := false }) only [rwMask64Spec]
         let v := x &&& mask64 w.toNat
         sym =>
           fsteps_nogrp
@@ -749,7 +749,7 @@ public theorem rw_cpop64_wp (Γ : Env) (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     fsteps_nogrp
     ftactic =>
       refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-      dsimp only [rwMask64Spec]
+      dsimp (config := { zeta := false }) only [rwMask64Spec]
       let v := x &&& mask64 w.toNat
       sym =>
         fsteps_nogrp
@@ -811,7 +811,7 @@ public theorem rw_kb_add_k0_wp (Γ : Env) (hMask : Γ.Has "rw_mask64" rwMask64Sp
     fsteps_nogrp
     ftactic =>
       refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-      dsimp only [rwMask64Spec]
+      dsimp (config := { zeta := false }) only [rwMask64Spec]
       sym =>
         fsteps
         tactic => exact hQ
@@ -824,7 +824,7 @@ public theorem rw_kb_add_k1_wp (Γ : Env) (hMask : Γ.Has "rw_mask64" rwMask64Sp
     fsteps_nogrp
     ftactic =>
       refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-      dsimp only [rwMask64Spec]
+      dsimp (config := { zeta := false }) only [rwMask64Spec]
       sym =>
         fsteps
         tactic => exact hQ
@@ -1513,7 +1513,7 @@ theorem ofNat64_val_and_mask64 {w : Nat} (hw : w ≤ 64) (va : BitVec 64) :
     BitVec.ofNat 64 (BitVec.ofNat w (va &&& mask64 w).toNat).toNat = va &&& mask64 w := by
   let _ := hw; bv_bit_grind
 
-theorem bv_replicate_zero {w : Nat} (e : BVExpr w) (h : 0 = w * 0) :
+private theorem bv_replicate_zero {w : Nat} (e : BVExpr w) (h : 0 = w * 0) :
     (BVExpr.replicate 0 e h).eval = fun _ => 0#0 := by
   funext _; apply BitVec.eq_of_getLsbD_eq; intro _ hi; omega
 
@@ -1600,7 +1600,7 @@ theorem u32At_take {bs : List UInt8} {n k : Nat} (hk : 4 * k + 4 ≤ n) :
   have h0 := hget 0 (by omega); simp only [Nat.add_zero] at h0
   rw [h0, hget 1 (by omega), hget 2 (by omega), hget 3 (by omega)]
 
-theorem countAtoms_congr {bs1 bs2 : List UInt8} :
+private theorem countAtoms_congr {bs1 bs2 : List UInt8} :
     ∀ nv, (∀ k < 2 * nv, u32At bs1 (8 + k) = u32At bs2 (8 + k)) →
       countAtoms bs1 nv = countAtoms bs2 nv
   | 0, _ => rfl

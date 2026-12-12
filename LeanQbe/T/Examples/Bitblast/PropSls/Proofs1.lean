@@ -20,6 +20,7 @@ Proves `Func.wp` (`set_option framecalc.check true`, `<= std3`) for:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.PropSls
 
@@ -38,30 +39,28 @@ open LeanQbe.T.Examples.Bitblast.PropSls.Host
 
 /-! ## 1. Internal Specs for `PropSls.Host` Helpers -/
 
-public section
-
-@[expose] def evMask64Spec : Spec [i32] [i64] :=
+@[expose] public def evMask64Spec : Spec [i32] [i64] :=
   fun ⟨w, ⟨⟩⟩ mem Q _ => Q (mask64 w.toNat, ()) mem
 
-@[expose] def evRotl64Spec : Spec [i64, i32, i32] [i64] :=
+@[expose] public def evRotl64Spec : Spec [i64, i32, i32] [i64] :=
   fun ⟨x, w, n, ⟨⟩⟩ mem Q _ => w.toNat ≤ 64 ∧ Q (evRotl64 x w.toNat n.toNat, ()) mem
 
-@[expose] def evRotr64Spec : Spec [i64, i32, i32] [i64] :=
+@[expose] public def evRotr64Spec : Spec [i64, i32, i32] [i64] :=
   fun ⟨x, w, n, ⟨⟩⟩ mem Q _ => w.toNat ≤ 64 ∧ Q (evRotr64 x w.toNat n.toNat, ()) mem
 
-@[expose] def evAshr64Spec : Spec [i64, i32, i64] [i64] :=
+@[expose] public def evAshr64Spec : Spec [i64, i32, i64] [i64] :=
   fun ⟨x, w, s, ⟨⟩⟩ mem Q _ => w.toNat ≤ 64 ∧ Q (evAshr64 x w.toNat s.toNat, ()) mem
 
-@[expose] def evRev64Spec : Spec [i64, i32] [i64] :=
+@[expose] public def evRev64Spec : Spec [i64, i32] [i64] :=
   fun ⟨x, w, ⟨⟩⟩ mem Q _ => w.toNat ≤ 64 ∧ Q (evRev64 x w.toNat, ()) mem
 
-@[expose] def evClz64Spec : Spec [i64, i32] [i64] :=
+@[expose] public def evClz64Spec : Spec [i64, i32] [i64] :=
   fun ⟨x, w, ⟨⟩⟩ mem Q _ => w.toNat ≤ 64 ∧ Q (evClz64 x w.toNat, ()) mem
 
-@[expose] def evCpop64Spec : Spec [i64, i32] [i64] :=
+@[expose] public def evCpop64Spec : Spec [i64, i32] [i64] :=
   fun ⟨x, w, ⟨⟩⟩ mem Q _ => w.toNat ≤ 64 ∧ Q (evCpop64 x w.toNat, ()) mem
 
-@[expose] def evValidateBvp1Spec : Spec [i64, i64] [Ty.bool] :=
+@[expose] public def evValidateBvp1Spec : Spec [i64, i64] [Ty.bool] :=
   fun ⟨progPtr, progLen, ⟨⟩⟩ mem Q _ =>
     ∃ (bs : List UInt8) (R : Mem 64 → Prop),
       (bytes progPtr bs ⋆ R) mem ∧
@@ -69,7 +68,7 @@ public section
       bs.length < 2 ^ 40 ∧
       ∀ b : Bool, (b = true → ValidBvp1W64 bs) → Q (b, ()) mem
 
-@[expose] def evLoadBvm1Spec : Spec [i64, i32, i64, i64, i64] [Ty.bool] :=
+@[expose] public def evLoadBvm1Spec : Spec [i64, i32, i64, i64, i64] [Ty.bool] :=
   fun ⟨progPtr, nVars, modelPtr, modelLen, varValsPtr, ⟨⟩⟩ mem Q _ =>
     ∃ (progBs modelBs : List UInt8) (vs0 : List (BitVec 64)) (R : Mem 64 → Prop),
       (bytes progPtr progBs ⋆ bytes modelPtr modelBs ⋆ array (t := i64) varValsPtr vs0 ⋆ R) mem ∧
@@ -86,7 +85,7 @@ public section
         (ok = true → VarValsConsistent progBs vs') →
         Q (ok, ()) mem'
 
-@[expose] def evBvBinSpec : Spec [i32, i32, i64, i64] [i64] :=
+@[expose] public def evBvBinSpec : Spec [i32, i32, i64, i64] [i64] :=
   fun ⟨op, w, va, vb, ⟨⟩⟩ mem Q _ =>
     w.toNat ≤ 64 ∧ opAnd ≤ op.toNat ∧ op.toNat ≤ opUmod ∧
     (op.toNat = opAnd → Q ((va &&& vb) &&& mask64 w.toNat, ()) mem) ∧
@@ -103,7 +102,7 @@ public section
       let a := va &&& m; let b := vb &&& m
       Q (if b == 0#64 then a else a % b, ()) mem)
 
-@[expose] def evBvUnSpec : Spec [i32, i32, i64, i32] [i64] :=
+@[expose] public def evBvUnSpec : Spec [i32, i32, i64, i32] [i64] :=
   fun ⟨op, w, va, arg, ⟨⟩⟩ mem Q _ =>
     w.toNat ≤ 64 ∧ opNot ≤ op.toNat ∧ op.toNat ≤ opCpop ∧
     (op.toNat = opNot → Q (~~~va &&& mask64 w.toNat, ()) mem) ∧
@@ -113,8 +112,6 @@ public section
     (op.toNat = opReverse → Q (evRev64 va w.toNat, ()) mem) ∧
     (op.toNat = opClz → Q (evClz64 va w.toNat, ()) mem) ∧
     (op.toNat = opCpop → Q (evCpop64 va w.toNat, ()) mem)
-
-end
 
 /-! ## 2. Pure Arithmetic & Byte Helpers -/
 
@@ -173,7 +170,7 @@ public theorem ev_rd32_wp (Γ : Env) :
 public theorem ev_mask64_wp (Γ : Env) :
     ∀ xs m Q X, evMask64Spec xs m Q X → Func.wp Γ ev_mask64_body xs m Q X := by
   rintro ⟨w, ⟨⟩⟩ mem Q X hQ
-  dsimp only [evMask64Spec] at hQ
+  dsimp (config := { zeta := false }) only [evMask64Spec] at hQ
   unfold Func.wp ev_mask64_body
   sym =>
     fsteps
@@ -203,7 +200,7 @@ public theorem ev_rotl64_wp (Γ : Env)
     · tactic =>
         have hwne : w.toNat ≠ 0 := by bv_omega
         refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-        dsimp only [evMask64Spec]
+        dsimp (config := { zeta := false }) only [evMask64Spec]
         sym =>
           fsteps
           · tactic =>
@@ -242,7 +239,7 @@ public theorem ev_rotr64_wp (Γ : Env)
     · tactic =>
         have hwne : w.toNat ≠ 0 := by bv_omega
         refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-        dsimp only [evMask64Spec]
+        dsimp (config := { zeta := false }) only [evMask64Spec]
         sym =>
           fsteps
           · tactic =>
@@ -281,7 +278,7 @@ public theorem ev_ashr64_wp (Γ : Env)
     · tactic =>
         have hwne : w.toNat ≠ 0 := by bv_omega
         refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-        dsimp only [evMask64Spec]
+        dsimp (config := { zeta := false }) only [evMask64Spec]
         have hwm1 : (2 ^ 32 - BitVec.toNat (1 : BitVec 32) + w.toNat) % 2 ^ 32 % 2 ^ 64 % 64 =
             w.toNat - 1 := by
           have : (1 : BitVec 32).toNat = 1 := rfl; omega
@@ -343,7 +340,7 @@ public theorem ev_rev64_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-      dsimp only [evMask64Spec]
+      dsimp (config := { zeta := false }) only [evMask64Spec]
       let v := x &&& mask64 w.toNat
       sym =>
         fsteps_nogrp
@@ -423,7 +420,7 @@ public theorem ev_clz64_wp (Γ : Env)
     · ftactic =>
         have hwne : w.toNat ≠ 0 := by bv_omega
         refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-        dsimp only [evMask64Spec]
+        dsimp (config := { zeta := false }) only [evMask64Spec]
         let v := x &&& mask64 w.toNat
         sym =>
           fsteps_nogrp
@@ -494,7 +491,7 @@ public theorem ev_cpop64_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-      dsimp only [evMask64Spec]
+      dsimp (config := { zeta := false }) only [evMask64Spec]
       let v := x &&& mask64 w.toNat
       sym =>
         fsteps_nogrp
@@ -559,7 +556,7 @@ public theorem ev_bv_bin_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-      dsimp only [evMask64Spec]
+      dsimp (config := { zeta := false }) only [evMask64Spec]
       sym =>
         fsteps
         · tactic => exact hAnd (by unfold opAnd; bv_omega)
@@ -604,7 +601,7 @@ public theorem ev_bv_un_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-      dsimp only [evMask64Spec]
+      dsimp (config := { zeta := false }) only [evMask64Spec]
       sym =>
         fsteps
         · tactic => exact hNot (by unfold opNot; bv_omega)

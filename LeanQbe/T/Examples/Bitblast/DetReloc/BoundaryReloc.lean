@@ -23,6 +23,7 @@ Header-move relocation & `CalleeBoundaryReloc` proofs for `bv_eval_program` (`bv
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
@@ -44,8 +45,6 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Proofs.Driver
 open LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-public section
-
 private theorem bvHdrPtr_valRel_base1 {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {hp₂ : BitVec 64}
     (h : ValRel cfg ρ₁ ρ₂ bvHdrPtr i64 (ρ₁.base 1) hp₂) : hp₂ = ρ₂.base 1 :=
   valRel_regionBase_eq h
@@ -56,7 +55,7 @@ private theorem bvHdrPtr_base1_valRel {cfg : RelocCfg} (h1 : 1 < cfg.numRegions)
 
 /-- Region-aligned specification environment for `CalleeBoundaryReloc` proofs of `bv_eval_program`,
 `bv_coi_mark`, and `bv_dimacs_write`. -/
-@[expose] def bbBoundaryEnv (ρ : Placement) : Env :=
+@[expose] public def bbBoundaryEnv (ρ : Placement) : Env :=
   fun g as bs xs m Q X =>
     bbCoreAtEnv g as bs xs m Q X ∧
     match g, as, bs, xs, Q with
@@ -147,16 +146,16 @@ private theorem bvHdrPtr_base1_valRel {cfg : RelocCfg} (h1 : 1 < cfg.numRegions)
             Q (false, ()) m')
     | _, _, _, _, _ => True
 
-@[expose] def bvEvalProgramFn : Fn :=
+@[expose] public def bvEvalProgramFn : Fn :=
   ⟨"bv_eval_program", [i64], [.bool], Driver.bv_eval_program_body⟩
 
-theorem bvEvalProgramFn_eq : Driver.fns[4] = bvEvalProgramFn := rfl
+public theorem bvEvalProgramFn_eq : Driver.fns[4] = bvEvalProgramFn := rfl
 
 /-- **`bv_eval_program` Header-Move Relocation (`bvPreMarkCfg`):**
 Synchronizes `bv_eval_program` across any two valid placements `ρ₁, ρ₂`, returning identical
 `ret : Bool` and `MemRel bvPreMarkCfg ρ₁ ρ₂ m₁' m₂'`, plus transferred `BVWorkspaceOkGen` and
 (`ret = true`) `BlastEvalInvGen`. -/
-theorem bv_eval_program_reloc {ρ₁ ρ₂ : Placement}
+public theorem bv_eval_program_reloc {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair bvPreMarkCfg ρ₁ ρ₂) (hsz1 : ρ₁.size 1 = 128)
     (hfit : RelocMidFit bvPreMarkCfg ρ₁)
     {m₁ m₂ : Mem 64} (hm : MemRel bvPreMarkCfg ρ₁ ρ₂ m₁ m₂)
@@ -303,7 +302,7 @@ private theorem bv_eval_program_calleeBoundary_aux {ρ₁ ρ₂ : Placement}
   exact ⟨⟨rfl, trivial⟩, trivial⟩
 
 /-- `CalleeBoundaryReloc` wrapper for `bv_eval_program` under `bvPreMarkCfg`. -/
-theorem bv_eval_program_calleeBoundary {ρ₁ ρ₂ : Placement}
+public theorem bv_eval_program_calleeBoundary {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair bvPreMarkCfg ρ₁ ρ₂) (hsz1 : ρ₁.size 1 = 128)
     (hfit : RelocMidFit bvPreMarkCfg ρ₁) :
     CalleeBoundaryReloc bvPreMarkCfg ρ₁ ρ₂ (bbBoundaryEnv ρ₁) bbCoreModule
@@ -317,7 +316,7 @@ theorem bv_eval_program_calleeBoundary {ρ₁ ρ₂ : Placement}
 Synchronizes `bv_coi_mark` across any two valid placements `ρ₁, ρ₂`, returning identical
 `marks1` (`marksToBool marks1 = coiMark g (UInt32.ofBitVec root)`), `MemRel bvPostMarkCfg`, and
 relocated `bvCoiMemDataAt`. -/
-theorem bv_coi_mark_reloc {ρ₁ ρ₂ : Placement}
+public theorem bv_coi_mark_reloc {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair bvPostMarkCfg ρ₁ ρ₂) (hsz1 : ρ₁.size 1 = 128)
     (hfit : RelocMidFit bvPostMarkCfg ρ₁)
     {m₁ m₂ : Mem 64} (hm : MemRel bvPostMarkCfg ρ₁ ρ₂ m₁ m₂)
@@ -408,7 +407,7 @@ theorem bv_coi_mark_reloc {ρ₁ ρ₂ : Placement}
              ((marksPtr₁ + ρ₁.delta ρ 2).toNat + marks0.length)))) m := by
       unfold bvCoiMemDataAt at htr_m
       rw [hap_ρ, hmp_ρ]
-      framecalc using htr_m
+      exact sep_cast htr_m (by ac_rfl)
     refine ⟨_, (env_ofModule_bbCore_has_row
       (e := ⟨"bv_coi_mark", [i64, i32], [], bvCoiMarkSpec, true⟩)
       (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) bvCoiMarkSpec_xfree
@@ -428,7 +427,7 @@ theorem bv_coi_mark_reloc {ρ₁ ρ₂ : Placement}
        region (ρ₁.base 2) (aigPtr₁.toNat - (ρ₁.base 2).toNat) ⋆
        region (marksPtr₁ + BitVec.ofNat 64 marks0.length)
          ((ρ₁.base 2).toNat + ρ₁.size 2 - (marksPtr₁.toNat + marks0.length)))) m₁ := by
-    unfold bvCoiMemDataAt at hm1; rw [hap, hmp]; framecalc using hm1
+    unfold bvCoiMemDataAt at hm1; rw [hap, hmp]; exact sep_cast hm1 (by ac_rfl)
   have hmptr1_fit : hdr₁.marks_ptr.toNat + marks0.length < 2 ^ 64 := by
     rw [hmp, hmptr1_eq, hvp.valid₁.add_ofNat_toNat (r := 2) hr2 (by omega)]; omega
   have hQ₁ : bbCoreAtEnv "bv_coi_mark" [i64, i32] [] ⟨ρ₁.base 1, root, ()⟩ m₁ P1
@@ -443,7 +442,7 @@ theorem bv_coi_mark_reloc {ρ₁ ρ₂ : Placement}
           unfold bvCoiMemDataAt
           rw [hap, hmp] at hm'
           rw [hm1_len, ← hms_l]
-          framecalc using hm'⟩).2
+          exact sep_cast hm' (by ac_rfl)⟩).2
   obtain ⟨hQ_spec, fuel, hr₁⟩ := detOutcome_spec bbCoreAt_moduleOk rfl hfn hQ₁
   have hargs12 : TupValRel bvPostMarkCfg ρ₁ ρ₂ [bvHdrPtr, bvScal] [i64, i32]
       ⟨ρ₁.base 1, root, ()⟩ ⟨ρ₂.base 1, root, ()⟩ :=
@@ -465,7 +464,7 @@ theorem bv_coi_mark_reloc {ρ₁ ρ₂ : Placement}
   exact ⟨fuel, m₁', m₂', marks1, hr₁', hr₂, hm'_rel, hm1_len, hm1_bool, hm1', hm2'⟩
 
 /-- `CalleeBoundaryReloc` wrapper for `bv_coi_mark` under `bvPostMarkCfg`. -/
-theorem bv_coi_mark_calleeBoundary {ρ₁ ρ₂ : Placement}
+public theorem bv_coi_mark_calleeBoundary {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair bvPostMarkCfg ρ₁ ρ₂) (hsz1 : ρ₁.size 1 = 128)
     (hfit : RelocMidFit bvPostMarkCfg ρ₁) :
     CalleeBoundaryReloc bvPostMarkCfg ρ₁ ρ₂ (bbBoundaryEnv ρ₁) bbCoreModule
@@ -649,7 +648,7 @@ private theorem bv_dimacs_write_reloc_true {ρ₁ ρ₂ : Placement}
     have hm_a : (array64 ap aigUsed ⋆ (bytes (ρ.base 0) progBytes ⋆ bvHdrMem (ρ.base 1) hdr' ⋆
         bytes (ρ.base 2) preBs ⋆ bytes mp marks ⋆
         bytes (mp + BitVec.ofNat 64 marks.length) (tailBs.take kTail) ⋆
-        bytes ds dbs)) m' := by framecalc using hm'
+        bytes ds dbs)) m' := sep_cast hm' (by ac_rfl)
     have ha : (bytes ap (bytesOf (t := i64) aigUsed) ⋆ (bytes (ρ.base 0) progBytes ⋆
         bvHdrMem (ρ.base 1) hdr' ⋆ bytes (ρ.base 2) preBs ⋆ bytes mp marks ⋆
         bytes (mp + BitVec.ofNat 64 marks.length) (tailBs.take kTail) ⋆
@@ -658,7 +657,7 @@ private theorem bv_dimacs_write_reloc_true {ρ₁ ρ₂ : Placement}
         (array64_eq_array ap aigUsed ▸ h)).symm) hm_a
     have ha3 : (bytes mp marks ⋆ bytes (mp + BitVec.ofNat 64 marks.length) (tailBs.take kTail) ⋆
         (bytes (ρ.base 0) progBytes ⋆ bvHdrMem (ρ.base 1) hdr' ⋆ bytes (ρ.base 2) preBs ⋆
-          bytes ap (bytesOf (t := i64) aigUsed) ⋆ bytes ds dbs)) m' := by framecalc using ha
+          bytes ap (bytesOf (t := i64) aigUsed) ⋆ bytes ds dbs)) m' := sep_cast ha (by ac_rfl)
     have hj3 := bytes_append_join (a := mp) (xs := marks) (ys := tailBs.take kTail)
       (by rw [List.length_take_of_le hk_le]; omega) ha3
     have hb64 : i64.bytes = 8 := rfl
@@ -667,7 +666,7 @@ private theorem bv_dimacs_write_reloc_true {ρ₁ ρ₂ : Placement}
           (marks ++ tailBs.take kTail) ⋆
         (bytes (ρ.base 0) progBytes ⋆ bvHdrMem (ρ.base 1) hdr' ⋆ bytes (ρ.base 2) preBs ⋆
           bytes ds dbs)) m' := by
-      rw [bytesOf_length, hb64, ← hmp_e]; framecalc using hj3
+      rw [bytesOf_length, hb64, ← hmp_e]; exact sep_cast hj3 (by ac_rfl)
     have hj2 := bytes_append_join (a := ap)
       (xs := bytesOf (t := i64) aigUsed) (ys := marks ++ tailBs.take kTail)
       (by rw [bytesOf_length, hb64, List.length_append, List.length_take_of_le hk_le]; omega) ha2
@@ -675,12 +674,12 @@ private theorem bv_dimacs_write_reloc_true {ρ₁ ρ₂ : Placement}
         bytes (ρ.base 2 + BitVec.ofNat 64 preBs.length)
           (bytesOf (t := i64) aigUsed ++ (marks ++ tailBs.take kTail)) ⋆
         (bytes (ρ.base 0) progBytes ⋆ bvHdrMem (ρ.base 1) hdr' ⋆ bytes ds dbs)) m' := by
-      rw [hpl, ← hap_e]; framecalc using hj2
+      rw [hpl, ← hap_e]; exact sep_cast hj2 (by ac_rfl)
     have hj1 := bytes_append_join (a := ρ.base 2)
       (xs := preBs) (ys := bytesOf (t := i64) aigUsed ++ (marks ++ tailBs.take kTail))
       (by simp [bytesOf_length, hb64, List.length_take_of_le hk_le]; omega) ha1
     dsimp only [preData]; simp only [List.append_assoc] at hj1 ⊢
-    framecalc using hj1
+    exact sep_cast hj1 (by ac_rfl)
   have hb1 := hjoin_true haig1_eq hmptr hpre2_oA rfl hkTail_le hdsm1 hds1
     (by omega) (by omega) hm1'
   have hb2 := hjoin_true haig2_eq hmptr2_eq hpre2_oA hkTail2 hkTail_le hdsm2 hds2
@@ -696,9 +695,9 @@ private theorem bv_dimacs_write_reloc_true {ρ₁ ρ₂ : Placement}
     have ha0 : (bytes (ρ.base 2) preData ⋆
         bytes (ρ.base 2 + BitVec.ofNat 64 preData.length) dbs ⋆
         (bytes (ρ.base 0) progBytes ⋆ bvHdrMem (ρ.base 1) hdr')) m' := by
-      rw [← hds_e]; framecalc using hm'
+      rw [← hds_e]; exact sep_cast hm' (by ac_rfl)
     have hj := bytes_append_join (a := ρ.base 2) (xs := preData) (ys := dbs) (by omega) ha0
-    framecalc using hj
+    exact sep_cast hj (by ac_rfl)
   have hall1 := hjoin_all (by
     apply BitVec.eq_of_toNat_eq; rw [bv64_add_ofNat_toNat_local (by omega), hpreData_len1]; omega)
     (by rw [hpreData_len1]; omega) (by omega) hb1
@@ -746,7 +745,7 @@ Executes `bv_dimacs_write_bytes_at_wp` on both placements, returning identical `
 `MemRel bvPostMarkCfg ρ₁ ρ₂ m₁' m₂'`, and on `ret = true` identical DIMACS bytes `dbs`, identical
 buffer offset `(hdr_i'.dimacs_start - ρ_i.base 2).toNat`, and byte-identical `[work_base+128,
 dimacs_start)` scalar prefix bytes. -/
-theorem bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
+public theorem bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair bvPostMarkCfg ρ₁ ρ₂) (hsz1 : ρ₁.size 1 = 128)
     {m₁ m₂ : Mem 64} (hm : MemRel bvPostMarkCfg ρ₁ ρ₂ m₁ m₂)
     {progBytes marks : List UInt8} {aigPtr₁ marksPtr₁ : BitVec 64} {hdr₁ : BVHdrState}
@@ -810,7 +809,7 @@ theorem bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
        bytes marksPtr₁ marks ⋆
        region (marksPtr₁ + BitVec.ofNat 64 marks.length)
          ((ρ₁.base 2).toNat + ρ₁.size 2 - (marksPtr₁.toNat + marks.length)))) m₁ := by
-    unfold bvCoiMemDataAt at hm1; framecalc using hm1
+    unfold bvCoiMemDataAt at hm1; exact sep_cast hm1 (by ac_rfl)
   obtain ⟨preBs, hpre_len, hm1_2⟩ := region_sep_elim hm1_sep
   have hm1_3 : (region (marksPtr₁ + BitVec.ofNat 64 marks.length)
         ((ρ₁.base 2).toNat + ρ₁.size 2 - (marksPtr₁.toNat + marks.length)) ⋆
@@ -830,8 +829,8 @@ theorem bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
   let marksPtr₂ := marksPtr₁ + δ₂
   have hm1_hdr : (bvHdrMem (ρ₁.base 1) hdr₁ ⋆
       (bytes (ρ₁.base 0) progBytes ⋆ bytes (ρ₁.base 2) preBs ⋆ array64 aigPtr₁ aigUsed ⋆
-       bytes marksPtr₁ marks ⋆ bytes (marksPtr₁ + BitVec.ofNat 64 marks.length) tailBs)) m₁ := by
-    framecalc using hm1_pack
+       bytes marksPtr₁ marks ⋆ bytes (marksPtr₁ + BitVec.ofNat 64 marks.length) tailBs)) m₁ :=
+    sep_cast hm1_pack (by ac_rfl)
   obtain ⟨hptrs, _, _⟩ := memRel_bvHdr_extract (Or.inr rfl) hvp hsz1 hm hm1_hdr
   have hDecLen := env_ofModule_bbCore_has_row
     (e := ⟨"bv_dec_len", [i32], [i64], bvDecLenSpec, true⟩)
@@ -895,15 +894,15 @@ theorem bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
       (ρ₁.base 1) (ρ₁.base 2) aigPtr₁ marksPtr₁ (ρ₁.size 2) hdr₁ g aigUsed marks preBs tailBs
       root (bytes (ρ₁.base 0) progBytes) m₁ Q1 (fun _ _ _ _ => False) hrt0 (by omega) hwe hap hmp
       haig_ge hmptr haig_end hwf hnum hlen hbd haig_w haig_l hms_l hroot_lt hmptr_ne hpre_len
-      htail_len (by framecalc using hm1_pack) fun ret hdr' m' =>
+      htail_len (sep_cast hm1_pack (by ac_rfl)) fun ret hdr' m' =>
         ⟨fun hok hfits ⟨hv, hds, hdl, hds_m, hds_d, hhdr, hm'⟩ => by
-          subst hok; refine ⟨hdr', fun _ => ⟨hfits, hv, hds, hdl, hds_m, hds_d, hhdr, ?_⟩,
-            fun hf => by cases hf⟩
-          framecalc using hm',
+          subst hok; refine ⟨hdr', fun _ => ⟨hfits, hv, hds, hdl, hds_m, hds_d, hhdr,
+            sep_cast hm' (by ac_rfl)⟩, fun hf => by cases hf⟩,
          fun hf hnf hhdr hm' => by
           cases hf
           have hfalse : ¬ (false : Bool) = true := by decide
-          exact ⟨hdr', fun ht => absurd ht hfalse, fun _ => ⟨hnf, hhdr, by framecalc using hm'⟩⟩⟩
+          exact ⟨hdr', fun ht => absurd ht hfalse,
+            fun _ => ⟨hnf, hhdr, sep_cast hm' (by ac_rfl)⟩⟩⟩
     obtain ⟨f₁, ⟨ret₁, ⟨⟩⟩, m₁', hr₁, hdr₁', ht₁, hf₁⟩ :=
       env_ofModule_bbCore_interpFn mem_bbCore_dimacsWrite hwp1
     exact ⟨f₁, ret₁, hdr₁', m₁', hr₁, ht₁, hf₁⟩
@@ -995,13 +994,13 @@ theorem bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
       haig2_ge hmptr2_eq haig2_end hwf hnum hlen hbd haig_w haig_l hms_l hroot_lt hmptr2_ne
       hpre2_len htail2_len (by framecalc using hm2_pack) fun ret hdr' m' =>
         ⟨fun hok hfits ⟨hv, hds, hdl, hds_m, hds_d, hhdr, hm'⟩ => by
-          subst hok; refine ⟨hdr', fun _ => ⟨hfits, hv, hds, hdl, hds_m, hds_d, hhdr, ?_⟩,
-            fun hf => by cases hf⟩
-          framecalc using hm',
+          subst hok; refine ⟨hdr', fun _ => ⟨hfits, hv, hds, hdl, hds_m, hds_d, hhdr,
+            sep_cast hm' (by ac_rfl)⟩, fun hf => by cases hf⟩,
          fun hf hnf hhdr hm' => by
           cases hf
           have hfalse : ¬ (false : Bool) = true := by decide
-          exact ⟨hdr', fun ht => absurd ht hfalse, fun _ => ⟨hnf, hhdr, by framecalc using hm'⟩⟩⟩
+          exact ⟨hdr', fun ht => absurd ht hfalse,
+            fun _ => ⟨hnf, hhdr, sep_cast hm' (by ac_rfl)⟩⟩⟩
     obtain ⟨f₂, ⟨ret₂, ⟨⟩⟩, m₂', hr₂, hdr₂', ht₂, hf₂⟩ :=
       env_ofModule_bbCore_interpFn mem_bbCore_dimacsWrite hwp2
     exact ⟨f₂, ret₂, hdr₂', m₂', hr₂, ht₂, hf₂⟩
@@ -1026,7 +1025,7 @@ theorem bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
     intro ρ ap mp hdr' m' hap_e hmp_e hpl htl hoM h8 hsz_64 hm'
     have hm_a : (array64 ap aigUsed ⋆ (bytes (ρ.base 0) progBytes ⋆ bvHdrMem (ρ.base 1) hdr' ⋆
         bytes (ρ.base 2) preBs ⋆ bytes mp marks ⋆
-        bytes (mp + BitVec.ofNat 64 marks.length) tailBs)) m' := by framecalc using hm'
+        bytes (mp + BitVec.ofNat 64 marks.length) tailBs)) m' := sep_cast hm' (by ac_rfl)
     have ha : (bytes ap (bytesOf (t := i64) aigUsed) ⋆ (bytes (ρ.base 0) progBytes ⋆
         bvHdrMem (ρ.base 1) hdr' ⋆ bytes (ρ.base 2) preBs ⋆ bytes mp marks ⋆
         bytes (mp + BitVec.ofNat 64 marks.length) tailBs)) m' :=
@@ -1034,13 +1033,13 @@ theorem bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
         (array64_eq_array ap aigUsed ▸ h)).symm) hm_a
     have ha3 : (bytes mp marks ⋆ bytes (mp + BitVec.ofNat 64 marks.length) tailBs ⋆
         (bytes (ρ.base 0) progBytes ⋆ bvHdrMem (ρ.base 1) hdr' ⋆ bytes (ρ.base 2) preBs ⋆
-          bytes ap (bytesOf (t := i64) aigUsed))) m' := by framecalc using ha
+          bytes ap (bytesOf (t := i64) aigUsed))) m' := sep_cast ha (by ac_rfl)
     have hj3 := bytes_append_join (a := mp) (xs := marks) (ys := tailBs) (by omega) ha3
     have hb64 : i64.bytes = 8 := rfl
     have ha2 : (bytes ap (bytesOf (t := i64) aigUsed) ⋆
         bytes (ap + BitVec.ofNat 64 (bytesOf (t := i64) aigUsed).length) (marks ++ tailBs) ⋆
         (bytes (ρ.base 0) progBytes ⋆ bvHdrMem (ρ.base 1) hdr' ⋆ bytes (ρ.base 2) preBs)) m' := by
-      rw [bytesOf_length, hb64, ← hmp_e]; framecalc using hj3
+      rw [bytesOf_length, hb64, ← hmp_e]; exact sep_cast hj3 (by ac_rfl)
     have hj2 := bytes_append_join (a := ap)
       (xs := bytesOf (t := i64) aigUsed) (ys := marks ++ tailBs)
       (by rw [bytesOf_length, hb64, List.length_append]; omega) ha2
@@ -1048,11 +1047,11 @@ theorem bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
         bytes (ρ.base 2 + BitVec.ofNat 64 preBs.length)
           (bytesOf (t := i64) aigUsed ++ (marks ++ tailBs)) ⋆
         (bytes (ρ.base 0) progBytes ⋆ bvHdrMem (ρ.base 1) hdr')) m' := by
-      rw [hpl, ← hap_e]; framecalc using hj2
+      rw [hpl, ← hap_e]; exact sep_cast hj2 (by ac_rfl)
     have hj1 := bytes_append_join (a := ρ.base 2)
       (xs := preBs) (ys := bytesOf (t := i64) aigUsed ++ (marks ++ tailBs))
       (by simp [bytesOf_length, hb64]; omega) ha1
-    simp only [List.append_assoc] at hj1 ⊢; framecalc using hj1
+    simp only [List.append_assoc] at hj1 ⊢; exact sep_cast hj1 (by ac_rfl)
   have haig1_nat : aigPtr₁.toNat = (ρ₁.base 2).toNat + oA := by
     rw [haig1_eq, bv64_add_ofNat_toNat_local (by omega)]
   have hpre2_oA : preBs.length = oA := hpre_len.trans (by rw [haig1_nat]; omega)
@@ -1116,7 +1115,7 @@ theorem bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
       fun hf => by cases hf⟩
 
 /-- `CalleeBoundaryReloc` wrapper for `bv_dimacs_write` (`root ≠ 0#32`) under `bvPostMarkCfg`. -/
-theorem bv_dimacs_write_calleeBoundary {ρ₁ ρ₂ : Placement}
+public theorem bv_dimacs_write_calleeBoundary {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair bvPostMarkCfg ρ₁ ρ₂) (hsz1 : ρ₁.size 1 = 128) :
     CalleeBoundaryReloc bvPostMarkCfg ρ₁ ρ₂ (bbBoundaryEnv ρ₁) bbCoreModule
       (fun g => if g == "bv_dimacs_write"
@@ -1140,7 +1139,5 @@ theorem bv_dimacs_write_calleeBoundary {ρ₁ ρ₂ : Placement}
   obtain ⟨rfl, rfl⟩ := interpFn_ok_eq hr₁ hr₁_d
   refine ⟨f₂, (ret, ()), m₂_d, hr₂_d, ?_, hm_d⟩
   exact ⟨⟨rfl, trivial⟩, trivial⟩
-
-end
 
 end LeanQbe.T.Examples.Bitblast.DetReloc

@@ -139,7 +139,7 @@ theorem bv64_sub_add_cancel (a b : BitVec 64) : a - b + b = a :=
 theorem bv64_add_sub_cancel_left (a b : BitVec 64) : a + b - a = b :=
   LeanQbe.T.Det.BoundaryKit.bv64_add_sub_cancel_left a b
 
-theorem bv64_delta_sub_base (a b p : BitVec 64) : p + (b - a) - b = p - a :=
+private theorem bv64_delta_sub_base (a b p : BitVec 64) : p + (b - a) - b = p - a :=
   LeanQbe.T.Det.BoundaryKit.bv64_delta_sub_base a b p
 
 /-- `W2-BLD-E` kernel-fast region-size equality for two `mkBvPlacement` instances with identical
