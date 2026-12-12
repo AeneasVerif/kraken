@@ -1125,6 +1125,41 @@ info: ⸨prog|
 #guard_msgs in
 #check (⸨dir| addq $1, %rax ⸩ :: rest)
 
+-- `movq` and `movd` are SSE moves when an operand is an xmm register, and `movsd` with operands is
+-- the scalar double move, not the string move `movsl`.
+#guard ⸨instr| movq %rax, %rbx ⸩ = Instr.regular .W64 .W64 (.mov (.reg .rbx) (.reg .rax))
+#guard ⸨instr| movq %rax, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movIn .W64 (.xmm .mm0) (.reg .rax))
+#guard ⸨instr| movq (%rsp), %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.movIn .W64 (.xmm .mm0) (.mem ⟨some (.reg .rsp), none, .int64 0⟩))
+#guard ⸨instr| movq %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movq (.xmm .mm0) (.xmm .mm1))
+#guard ⸨instr| movd %xmm1, %eax ⸩ = Instr.avx .W64 .W128 (.movOut .W32 (.reg .eax) (.xmm .mm1))
+#guard ⸨instr| movsd %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movsd (.avx (.xmm .mm0)) (.avx (.xmm .mm1)))
+#guard ⸨instr| movsl ⸩ = Instr.regular .W64 .W32 (.movs false)
+#guard ⸨instr| movapd %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movapd (.avx (.xmm .mm0)) (.avx (.xmm .mm1)))
+
+/-- error: movd takes no two xmm operands -/
+#guard_msgs in
+#check ⸨prog| movd %xmm0, %xmm1 ⸩
+
+/--
+info: ⸨prog|
+  movd %eax, %xmm0
+  movq %xmm1, (%rsp)
+  movq %xmm2, %xmm3
+  movss 4(%rsp), %xmm4
+  movsd %xmm5, %xmm6
+  movapd %xmm7, 16(%rsp)⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  movd %eax, %xmm0
+  movq %xmm1, (%rsp)
+  movq %xmm2, %xmm3
+  movss 4(%rsp), %xmm4
+  movsd %xmm5, %xmm6
+  movapd %xmm7, 16(%rsp)
+⸩
+
 end sse_and_vex
 
 section prefetch_instructions

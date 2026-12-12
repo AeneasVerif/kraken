@@ -206,14 +206,24 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .prefetch h src => s!"prefetch{h} BYTE PTR {src.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
+/-- The legacy SSE mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/
+def movName (n : Width) : String := if n == .W32 then "movd" else "movq"
+
 /-- The mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/
-def vmovName (n : Width) : String := if n == .W32 then "vmovd" else "vmovq"
+def vmovName (n : Width) : String := "v" ++ movName n
+
+/-- A scalar operand, whose memory form has `n` bits. -/
+def AvxRegOrMem.scalarStr {w} (rm : AvxRegOrMem w) (n : Width) (addr_w : Width := .W64) : String :=
+  match rm with
+  | .avx r => toString r
+  | .mem a => (RegOrMem.mem a : RegOrMem n).toStr addr_w
 
 def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : String := match op with
   | .movups dst src => s!"movups {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovups dst src => s!"vmovups {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movaps dst src => s!"movaps {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovaps dst src => s!"vmovaps {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .movapd dst src => s!"movapd {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovdqa dst src => s!"vmovdqa {dst.toStr addr_w}, {src.toStr addr_w}"
   | .subps dst src => s!"subps {dst.toStr addr_w}, {src.toStr addr_w}"
   | .addps dst src => s!"addps {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -224,6 +234,11 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .pshufd dst src imm => s!"pshufd {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .palignr dst src imm => s!"palignr {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .pblendw dst src imm => s!"pblendw {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
+  | .movIn n dst src => s!"{movName n} {dst}, {src.toStr addr_w}"
+  | .movOut n dst src => s!"{movName n} {dst.toStr addr_w}, {src}"
+  | .movq dst src => s!"movq {dst}, {src}"
+  | .movss dst src => s!"movss {dst.scalarStr .W32 addr_w}, {src.scalarStr .W32 addr_w}"
+  | .movsd dst src => s!"movsd {dst.scalarStr .W64 addr_w}, {src.scalarStr .W64 addr_w}"
   | .vmovdqu dst src => s!"vmovdqu {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovIn n dst src => s!"{vmovName n} {dst}, {src.toStr addr_w}"
   | .vmovOut n dst src => s!"{vmovName n} {dst.toStr addr_w}, {src}"

@@ -229,6 +229,9 @@ declare_affixes ext_s extends ext_z
 declare_affixes avx_ps
   | /-- Packed single-precision floating-point (32-bit lanes). -/         "ps"
 
+declare_affixes avx_ps_pd extends avx_ps
+  | /-- Packed double-precision floating-point (64-bit lanes). -/         "pd"
+
 declare_affixes avx_dqa
   | /-- Default aligned packed integer move. -/                           ""
   | /-- 32-bit doubleword elements. -/                                    "32"
@@ -336,7 +339,7 @@ syntax_affixed (suffixes := avx_ps) "movu" : x64_avx_op
 /-- AVX move unaligned packed values. -/
 syntax_affixed (suffixes := avx_ps) "vmovu" : x64_avx_op
 /-- Move aligned packed values. -/
-syntax_affixed (suffixes := avx_ps) "mova" : x64_avx_op
+syntax_affixed (suffixes := avx_ps_pd) "mova" : x64_avx_op
 /-- AVX move aligned packed values. -/
 syntax_affixed (suffixes := avx_ps) "vmova" : x64_avx_op
 /-- AVX move aligned packed integer values. -/
@@ -351,6 +354,10 @@ syntax_affixed (suffixes := avx_ps) "sub" : x64_avx_op
 syntax &"movdqu" : x64_avx_op
 /-- Move aligned packed integer values (SSE2). -/
 syntax &"movdqa" : x64_avx_op
+/-- Move or merge a scalar single-precision value (SSE). -/
+syntax &"movss" : x64_avx_op
+/-- Move or merge a scalar double-precision value (SSE2). -/
+syntax &"movsd" : x64_avx_op
 /-- Add packed 32-bit integers (SSE2). -/
 syntax &"paddd" : x64_avx_op
 /-- Packed shuffle bytes (SSSE3). -/
@@ -393,12 +400,16 @@ syntax &"vshufps" : x64_avx3_imm_op
 /-- Insert 256 bits of packed quadwords into one half of the first source. -/
 syntax &"vinserti64x4" : x64_avx3_imm_op
 
-/-- VEX 32/64-bit transfer mnemonics (`vmovd`, `vmovq`). -/
-declare_syntax_cat x64_vmov_gp_op (behavior := both)
+/-- SSE and VEX 32/64-bit transfer mnemonics (`movd`, `movq`, `vmovd`, `vmovq`). -/
+declare_syntax_cat x64_mov_gp_op (behavior := both)
+/-- Move doubleword between XMM and 32-bit GPR/memory (zeroing bits 32 to 127). -/
+syntax &"movd" : x64_mov_gp_op
+/-- Move quadword between XMM and 64-bit GPR/memory or XMM (zeroing bits 64 to 127). -/
+syntax &"movq" : x64_mov_gp_op
 /-- Move doubleword between XMM and 32-bit GPR/memory (zeroing upper bits). -/
-syntax &"vmovd" : x64_vmov_gp_op
+syntax &"vmovd" : x64_mov_gp_op
 /-- Move quadword between XMM and 64-bit GPR/memory or XMM (zeroing upper bits). -/
-syntax &"vmovq" : x64_vmov_gp_op
+syntax &"vmovq" : x64_mov_gp_op
 
 /-- Exchange register/memory with register (`xchg*`) mnemonics. -/
 declare_syntax_cat x64_xchg_op (behavior := both)
@@ -510,9 +521,10 @@ syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_reg ", "  x64_avx_oper
 syntax withPosition(x64_avx3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
-syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
-syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
-syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
+-- Below the general-purpose `movq`, which the same antiquotations (`movq %❰a❱, %❰b❱`) can parse as.
+syntax (priority := low - 1) withPosition(x64_mov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
+syntax (priority := low) withPosition(x64_mov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
+syntax (priority := low) withPosition(x64_mov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax &"vzeroupper" : x64_instr
 syntax withPosition(x64_xchg_op ppSpace lineEq x64_operand ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_rorx_op ppSpace lineEq x64_operand ", " lineEq x64_operand ", " lineEq x64_reg) : x64_instr

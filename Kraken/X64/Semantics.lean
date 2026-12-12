@@ -834,6 +834,18 @@ set_option maxHeartbeats 1000000
   | nop _ | nopalign _ _ => next s
   | .prefetch _ _ => next s
 
+/-- `movss` (`n` = 32) or `movsd` (`n` = 64): between registers, replace the low `n` bits of the
+destination; a load also clears its bits `n` to 127; a store writes `n` bits. -/
+def MachineData.movScalar [Labels] [AddressSize] (s : MachineData) (n : Width) (dst : AvxDst .W128)
+    (src : AvxRegOrMem .W128) (p : Std.Rco Int64) (next : MachineData → Effects) : Effects :=
+  match dst, src with
+  | .avx d, .avx r =>
+    next (s.setAvxLegacyReg d ((s.zmms.get d).replaceLow ((s.zmms.get r).take n.bits)))
+  | .avx d, .mem a =>
+    (RegOrMem.mem a : RegOrMem n).interp s p (fun v s => next (s.setAvxLegacyReg d (v.zeroExtend _)))
+  | .mem a, .avx r => s.set (.mem a : Dst n) ((s.zmms.get r).take n.bits) p next
+  | .mem a, .mem b => (RegOrMem.mem b : RegOrMem n).interp s p (fun v s => s.set (.mem a) v p next)
+
 -- AVX Operations Interpreter
 def AvxOperation.interp [Labels] [address_size : AddressSize]
   {w} (i : AvxOperation w) (p : Std.Rco Int64) (s : MachineData)
@@ -841,7 +853,7 @@ def AvxOperation.interp [Labels] [address_size : AddressSize]
 match i with
   | .movups dst src => src.interp s p (fun val s => s.setAvxLegacy dst val p next)
   | .vmovups dst src => src.interp s p (fun val s => s.setAvx dst val p next)
-  | .movaps dst src =>
+  | .movaps dst src | .movapd dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
   | .vmovaps dst src =>
@@ -883,9 +895,13 @@ match i with
     src.interp s p (checkAlign := true) (fun b s =>
     dst.interp s p (fun a s =>
       s.setAvxLegacy dst (a.blendWords b ((imm.interp! p).toBitVec.take 8)) p next))
+  | .movIn _ dst src => src.interp s p (fun v s => next (s.setAvxLegacyReg dst (v.zeroExtend _)))
+  | .movOut n dst src | .vmovOut n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
+  | .movq dst src => next (s.setAvxLegacyReg dst (((s.zmms.get src).take 64).zeroExtend _))
+  | .movss dst src => s.movScalar .W32 dst src p next
+  | .movsd dst src => s.movScalar .W64 dst src p next
   | .vmovdqu dst src => src.interp s p (fun val s => s.setAvx dst val p next)
   | .vmovIn _ dst src => src.interp s p (fun v s => next (s.setAvxReg dst (v.zeroExtend _)))
-  | .vmovOut n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
   | .vmovq dst src => next (s.setAvxReg dst (((s.zmms.get src).take 64).zeroExtend _))
   | .vzeroupper => next { s with zmms := s.zmms.zeroUpper }
   | .sha256rnds2 dst src =>

@@ -263,6 +263,7 @@ inductive AvxOperation (w : AvxWidth)
   | vmovups (_ : AvxDst w) (src : AvxRegOrMem w)
   | movaps (_ : AvxDst w) (src : AvxRegOrMem w)
   | vmovaps (_ : AvxDst w) (src : AvxRegOrMem w)
+  | movapd (_ : AvxDst w) (src : AvxRegOrMem w)
   | vmovdqa (_ : AvxDst w) (src : AvxRegOrMem w)
   | subps (_ : AvxDst w) (src : AvxRegOrMem w)
   | addps (_ : AvxDst w) (src : AvxRegOrMem w)
@@ -274,6 +275,13 @@ inductive AvxOperation (w : AvxWidth)
   | pshufd (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | palignr (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | pblendw (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  -- SSE and SSE2 scalar moves, which keep every bit from 128 up
+  -- `movd` when `n` is 32 bits, `movq` when it is 64
+  | movIn (n : Width) (_ : AvxReg w) (src : RegOrMem n)
+  | movOut (n : Width) (_ : Dst n) (src : AvxReg w)
+  | movq (_ : AvxReg w) (src : AvxReg w)
+  | movss (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
+  | movsd (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
   -- VEX moves, which clear every bit above what they write
   | vmovdqu (_ : AvxDst w) (src : AvxRegOrMem w)
   -- `vmovd` when `n` is 32 bits, `vmovq` when it is 64
