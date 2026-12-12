@@ -862,6 +862,17 @@ public theorem bwen_l0_vsolv_screen_node_wp (Γ : Env)
       ftactic =>
         have hGapF : f64IsFinite gapHi = true := (f64IsFinite_iff_expMask _).mpr (by assumption)
         have hGapNN : 0 ≤ f64ValRat gapHi := (fcmpLeaf_ge_zero_iff hGapF).mp (by assumption)
+        let ScreenPost (aBsN : List (BitVec 8)) : Prop :=
+          (∀ k : Fin P.p, aBsN.getD k.val 0#8 = assignBs.getD k.val 0#8 ∨
+            aBsN.getD k.val 0#8 = 1#8) ∧
+          ∀ k : Fin P.p,
+            decodeAssign P.p aBsN k = a0 k ∨
+            (a0 k = .undec ∧ decodeAssign P.p aBsN k = .fixed0 ∧
+              f64IsFinite gapHi = true ∧ 0 ≤ f64ValRat gapHi ∧
+              ∃ cj : Rat,
+                (∀ z : Rat, loSat (P.lo k) z → hiSat (P.hi k) z →
+                  P.xtVec θ k * z ≤ P.penCoord k z + cj) ∧
+                cj + f64ValRat gapHi < lam0 k)
         refine wp_loop_inv (ts := [i64, i64])
           (fun (fixed, j, ()) mL =>
             j.toNat ≤ P.p ∧
@@ -874,19 +885,14 @@ public theorem bwen_l0_vsolv_screen_node_wp (Γ : Env)
                 array64 outPtr [outL.D_lo, outL.P_hi, outL.gap_hi, outL.rad_hi,
                   outL.tmp_lo, outL.tmp_hi, outL.certified, outL.screenedCount, outL.errCode] ⋆
                 Rrest) mL ∧
-              ∀ k : Fin P.p,
-                decodeAssign P.p aBs k = a0 k ∨
-                (a0 k = .undec ∧ decodeAssign P.p aBs k = .fixed0 ∧
-                  f64IsFinite gapHi = true ∧ 0 ≤ f64ValRat gapHi ∧
-                  ∃ cj : Rat,
-                    (∀ z : Rat, loSat (P.lo k) z → hiSat (P.hi k) z →
-                      P.xtVec θ k * z ≤ P.penCoord k z + cj) ∧
-                    cj + f64ValRat gapHi < lam0 k))
+              ScreenPost aBs)
           (fun (_, j, ()) _ => P.p - j.toNat)
           (fun Jt hJt => ?_) (fun Jt (fixed, j, ()) mL hinvL ihL => ?_)
         · sym =>
             fsteps
-            tactic => exact ⟨Nat.zero_le _, assignBs, out0, rfl, hm0, fun _ => Or.inl rfl⟩
+            tactic =>
+              exact ⟨Nat.zero_le _, assignBs, out0, rfl, hm0,
+                ⟨fun _ => Or.inl rfl, fun _ => Or.inl rfl⟩⟩
         · rcases hinvL with ⟨hjLe, aBs, outL, haLen, hmL, hSound⟩
           sym =>
             fsteps_nogrp
@@ -906,14 +912,7 @@ public theorem bwen_l0_vsolv_screen_node_wp (Γ : Env)
                         outN.tmp_lo, outN.tmp_hi, outN.certified, outN.screenedCount,
                         outN.errCode] ⋆
                       Rrest) mN →
-                    (∀ k : Fin P.p,
-                      decodeAssign P.p aBsN k = a0 k ∨
-                      (a0 k = .undec ∧ decodeAssign P.p aBsN k = .fixed0 ∧
-                        f64IsFinite gapHi = true ∧ 0 ≤ f64ValRat gapHi ∧
-                        ∃ cj : Rat,
-                          (∀ z : Rat, loSat (P.lo k) z → hiSat (P.hi k) z →
-                            P.xtVec θ k * z ≤ P.penCoord k z + cj) ∧
-                          cj + f64ValRat gapHi < lam0 k)) →
+                    ScreenPost aBsN →
                     J (fxN, ()) mN := by
                   intro fxN aBsN outN mN haLN hmN hSN
                   apply hJ (fxN, ()) mN
@@ -940,14 +939,7 @@ public theorem bwen_l0_vsolv_screen_node_wp (Γ : Env)
                               outN.tmp_lo, outN.tmp_hi, outN.certified, outN.screenedCount,
                               outN.errCode] ⋆
                             Rrest) mN →
-                          (∀ k : Fin P.p,
-                            decodeAssign P.p aBsN k = a0 k ∨
-                            (a0 k = .undec ∧ decodeAssign P.p aBsN k = .fixed0 ∧
-                              f64IsFinite gapHi = true ∧ 0 ≤ f64ValRat gapHi ∧
-                              ∃ cj : Rat,
-                                (∀ z : Rat, loSat (P.lo k) z → hiSat (P.hi k) z →
-                                  P.xtVec θ k * z ≤ P.penCoord k z + cj) ∧
-                                cj + f64ValRat gapHi < lam0 k)) →
+                          ScreenPost aBsN →
                           J (fxN, ()) mN := by
                         intro fxN aBsN outN mN haLN hmN hSN
                         apply hJ (fxN, ()) mN
@@ -1048,14 +1040,7 @@ public theorem bwen_l0_vsolv_screen_node_wp (Γ : Env)
                                       outN.tmp_lo, outN.tmp_hi, outN.certified, outN.screenedCount,
                                       outN.errCode] ⋆
                                     Rrest) mN →
-                                  (∀ k : Fin P.p,
-                                    decodeAssign P.p aBsN k = a0 k ∨
-                                    (a0 k = .undec ∧ decodeAssign P.p aBsN k = .fixed0 ∧
-                                      f64IsFinite gapHi = true ∧ 0 ≤ f64ValRat gapHi ∧
-                                      ∃ cj : Rat,
-                                        (∀ z : Rat, loSat (P.lo k) z → hiSat (P.hi k) z →
-                                          P.xtVec θ k * z ≤ P.penCoord k z + cj) ∧
-                                        cj + f64ValRat gapHi < lam0 k)) →
+                                  ScreenPost aBsN →
                                   J (fxN, ()) mN := by
                                 intro fxN aBsN outN mN haLN hmN hSN
                                 apply hJ (fxN, ()) mN
@@ -1082,14 +1067,7 @@ public theorem bwen_l0_vsolv_screen_node_wp (Γ : Env)
                                             outN.rad_hi, outN.tmp_lo, outN.tmp_hi, outN.certified,
                                             outN.screenedCount, outN.errCode] ⋆
                                           Rrest) mN →
-                                        (∀ k : Fin P.p,
-                                          decodeAssign P.p aBsN k = a0 k ∨
-                                          (a0 k = .undec ∧ decodeAssign P.p aBsN k = .fixed0 ∧
-                                            f64IsFinite gapHi = true ∧ 0 ≤ f64ValRat gapHi ∧
-                                            ∃ cj : Rat,
-                                              (∀ z : Rat, loSat (P.lo k) z → hiSat (P.hi k) z →
-                                                P.xtVec θ k * z ≤ P.penCoord k z + cj) ∧
-                                              cj + f64ValRat gapHi < lam0 k)) →
+                                        ScreenPost aBsN →
                                         J (fxN, ()) mN := by
                                       intro fxN aBsN outN mN haLN hmN hSN
                                       apply hJ (fxN, ()) mN
@@ -1128,36 +1106,47 @@ public theorem bwen_l0_vsolv_screen_node_wp (Γ : Env)
                                               (hcjSpec hcjF).2.2 (P.xtVec θ ⟨j.toNat, hjLt⟩) z
                                                 hxtLo hxtHi hlo hhi
                                           refine hJ3 (fixed + 1#64) (aBs.set j.toNat 1#8) outJ _
-                                            (by simp [haLen]) (by framecalc) fun k => ?_
-                                          by_cases hkj : k.val = j.toNat
-                                          · have hkeq : k = ⟨j.toNat, hjLt⟩ := Fin.ext hkj
-                                            subst hkeq
-                                            have hcurU : decodeAssign P.p aBs ⟨j.toNat, hjLt⟩ =
-                                                .undec := by
-                                              unfold decodeAssign decodeNodeState
-                                              rw [← hstE, hst0]; rfl
-                                            have hnewF0 : decodeAssign P.p (aBs.set j.toNat 1#8)
-                                                ⟨j.toNat, hjLt⟩ = .fixed0 := by
-                                              unfold decodeAssign decodeNodeState
-                                              have hg : (aBs.set j.toNat 1#8).getD j.toNat 0#8 =
-                                                  1#8 := by
+                                            (by simp [haLen]) (by framecalc)
+                                            ⟨fun k => ?_, fun k => ?_⟩
+                                          · by_cases hkj : k.val = j.toNat
+                                            · right
+                                              simp [List.getD_eq_getElem?_getD, hkj,
+                                                show j.toNat < aBs.length by omega]
+                                            · have hget : (aBs.set j.toNat 1#8).getD k.val 0#8 =
+                                                  aBs.getD k.val 0#8 := by
                                                 simp [List.getD_eq_getElem?_getD,
-                                                  show j.toNat < aBs.length by omega]
-                                              rw [hg]; rfl
-                                            have ha0U : a0 ⟨j.toNat, hjLt⟩ = .undec := by
-                                              rcases hSound ⟨j.toNat, hjLt⟩ with heq | ⟨_, hf0, _⟩
-                                              · rw [← heq, hcurU]
-                                              · rw [hcurU] at hf0; cases hf0
-                                            exact Or.inr ⟨ha0U, hnewF0, hGapF, hGapNN, f64ValRat cj,
-                                              hcjBound, by grind⟩
-                                          · have hget : (aBs.set j.toNat 1#8).getD k.val 0#8 =
-                                                aBs.getD k.val 0#8 := by
-                                              simp [List.getD_eq_getElem?_getD,
-                                                List.getElem?_set_ne (by omega : j.toNat ≠ k.val)]
-                                            have heqD : decodeAssign P.p (aBs.set j.toNat 1#8) k =
-                                                decodeAssign P.p aBs k := by
-                                              unfold decodeAssign; rw [hget]
-                                            rw [heqD]; exact hSound k
+                                                  List.getElem?_set_ne (by omega : j.toNat ≠ k.val)]
+                                              rw [hget]; exact hSound.1 k
+                                          · by_cases hkj : k.val = j.toNat
+                                            · have hkeq : k = ⟨j.toNat, hjLt⟩ := Fin.ext hkj
+                                              subst hkeq
+                                              have hcurU : decodeAssign P.p aBs ⟨j.toNat, hjLt⟩ =
+                                                  .undec := by
+                                                unfold decodeAssign decodeNodeState
+                                                rw [← hstE, hst0]; rfl
+                                              have hnewF0 : decodeAssign P.p (aBs.set j.toNat 1#8)
+                                                  ⟨j.toNat, hjLt⟩ = .fixed0 := by
+                                                unfold decodeAssign decodeNodeState
+                                                have hg : (aBs.set j.toNat 1#8).getD j.toNat 0#8 =
+                                                    1#8 := by
+                                                  simp [List.getD_eq_getElem?_getD,
+                                                    show j.toNat < aBs.length by omega]
+                                                rw [hg]; rfl
+                                              have ha0U : a0 ⟨j.toNat, hjLt⟩ = .undec := by
+                                                rcases hSound.2 ⟨j.toNat, hjLt⟩ with
+                                                  heq | ⟨_, hf0, _⟩
+                                                · rw [← heq, hcurU]
+                                                · rw [hcurU] at hf0; cases hf0
+                                              exact Or.inr ⟨ha0U, hnewF0, hGapF, hGapNN,
+                                                f64ValRat cj, hcjBound, by grind⟩
+                                            · have hget : (aBs.set j.toNat 1#8).getD k.val 0#8 =
+                                                  aBs.getD k.val 0#8 := by
+                                                simp [List.getD_eq_getElem?_getD,
+                                                  List.getElem?_set_ne (by omega : j.toNat ≠ k.val)]
+                                              have heqD : decodeAssign P.p (aBs.set j.toNat 1#8) k =
+                                                  decodeAssign P.p aBs k := by
+                                                unfold decodeAssign; rw [hget]
+                                              rw [heqD]; exact hSound.2 k
                                       · tactic => exact hJ3 fixed aBs outJ mJ haLen hmJExp hSound
                                       · tactic => exact hJ3 fixed aBs outJ mJ haLen hmJExp hSound
                                 · tactic => exact hJ2 fixed aBs outJ mJ haLen hmJExp hSound
@@ -1169,11 +1158,11 @@ public theorem bwen_l0_vsolv_screen_node_wp (Γ : Env)
     · -- `!(gap_hi >= 0.0)` -> return 0
       tactic =>
         exact hQ 0#64 assignBs out0 mem rfl ((hProbEq assignBs out0 mem).mpr hm0)
-          (fun _ => Or.inl rfl)
+          ⟨fun _ => Or.inl rfl, fun _ => Or.inl rfl⟩
     · -- non-finite `gap_hi` -> return 0
       tactic =>
         exact hQ 0#64 assignBs out0 mem rfl ((hProbEq assignBs out0 mem).mpr hm0)
-          (fun _ => Or.inl rfl)
+          ⟨fun _ => Or.inl rfl, fun _ => Or.inl rfl⟩
 
 #assert_std3 bwen_l0_vsolv_node_dual_lower_wp
 #assert_std3 bwen_l0_vsolv_screen_node_wp

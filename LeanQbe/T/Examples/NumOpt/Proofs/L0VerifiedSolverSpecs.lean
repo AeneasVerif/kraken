@@ -365,6 +365,9 @@ def bwenL0VsolvScreenNodeSpec : Spec [i64, i64, i64, i64, f64, i64] [i64] :=
         (let a := decodeAssign P.p assignBs
          let a' := decodeAssign P.p assignBs'
          let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+         (∀ j : Fin P.p,
+           assignBs'.getD j.val 0#8 = assignBs.getD j.val 0#8 ∨
+           assignBs'.getD j.val 0#8 = 1#8) ∧
          ∀ j : Fin P.p,
            a' j = a j ∨
            (a j = .undec ∧ a' j = .fixed0 ∧
@@ -639,6 +642,7 @@ def bwenL0VsolvSolveAndCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64
       (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆ bytes workPtr wBs ⋆ R) m ∧
       plen.toNat = pBs.length ∧ clen.toNat = cBs.length ∧ wlen.toNat = wBs.length ∧
       pBs.length < 2 ^ 60 ∧ cBs.length < 2 ^ 60 ∧ wBs.length < 2 ^ 60 ∧
+      probPtr.toNat + pBs.length < 2 ^ 64 ∧
       workPtr.toNat + wBs.length < 2 ^ 64 ∧
       cfgPtr.toNat + cBs.length < 2 ^ 64 ∧
       ∀ (rc : BitVec 64) (wBs' : List UInt8) (m' : Mem 64),
@@ -653,7 +657,7 @@ def bwenL0VsolvSolveAndCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64
           BwenL0VsolvCompletePre pBs cBs wBs.length → rc = 1#64) →
         ((∃ ows : List (BitVec 64),
             bytes64 ows = wBs'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64) →
-          (∀ j : Nat, 48 ≤ j → j < 56 → wBs.getD j 0 = 0) →
+          wBs = List.replicate wBs.length 0 →
           BwenL0VsolvCompletePre pBs cBs wBs.length → rc = 1#64) →
         Q (rc, ()) m'
 

@@ -869,8 +869,10 @@ private theorem lccd_prox_update_wp {Γ : Env} {Q : Post []} {X : XPost}
                                                   (by rw [hboldE]) hProx.2.1
                                                   ⟨hProx.2.2.1, hProx.2.2.2.1⟩ hdiffRel
                                                   hProx.2.2.2.2.2.1
-                                                  (by rw [hxE]; exact (hxVal irFin jFin).1)
-                                                  (by rw [hxE]; exact (hxVal irFin jFin).2)
+                                                  (by dsimp only [xCurW]; rw [hxE]
+                                                      exact (hxVal irFin jFin).1)
+                                                  (by dsimp only [xCurW]; rw [hxE]
+                                                      exact (hxVal irFin jFin).2)
                                                   (by rw [hrEq]; exact hrF irFin)
                                                   (by rw [hrEq, hCyc]; exact hrDr irFin)
                                                   (by assumption) (by assumption)

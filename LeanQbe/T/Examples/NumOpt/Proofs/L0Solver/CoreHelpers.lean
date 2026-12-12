@@ -344,7 +344,8 @@ public theorem bwen_l0_vsolv_validate_prob_wp (Γ : Env)
                       have hhiE : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD j.toNat 0#64 :=
                         getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
                       have hc' := hVal'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨j.toNat, hjLt⟩
-                      have hle := fcmpLe_zero_of_hiSat hc'.2.2.2.2.2.2.2 (hL0'.2.2.2 ⟨j.toNat, hjLt⟩).2.1
+                      have hle := fcmpLe_zero_of_hiSat hc'.2.2.2.2.2.2.2
+                        (hL0'.2.2.2 ⟨j.toNat, hjLt⟩).2.1
                       rw [← hhiE] at hle
                       have hleF : fcmpLeaf .le .d 0#64 (pb.hiWs[j.toNat]'(by omega)) = false :=
                         by assumption
@@ -355,7 +356,8 @@ public theorem bwen_l0_vsolv_validate_prob_wp (Γ : Env)
                       have hloE : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD j.toNat 0#64 :=
                         getElem_eq_getD pb.loWs 0#64 (by omega) rfl
                       have hc' := hVal'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨j.toNat, hjLt⟩
-                      have hle := fcmpLe_zero_of_loSat hc'.2.2.2.2.2.2.1 (hL0'.2.2.2 ⟨j.toNat, hjLt⟩).1
+                      have hle := fcmpLe_zero_of_loSat hc'.2.2.2.2.2.2.1
+                        (hL0'.2.2.2 ⟨j.toNat, hjLt⟩).1
                       rw [← hloE] at hle
                       have hleF : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = false :=
                         by assumption

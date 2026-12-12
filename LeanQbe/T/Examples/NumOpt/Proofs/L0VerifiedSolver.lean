@@ -9,16 +9,21 @@ import LeanQbe.T.Examples.NumOpt.Proofs.Checker
 import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.CoreHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.DualAndScreen
 import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.NodePropose
+import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafPrimalBound
+import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafPrimalWp
+import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafDualWp
+import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCcdWp
+import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCertify
 import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.DfsCore
 import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.SolveEntry
 import LeanQbe.T.FlatLemmas
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# `NumOpt.Proofs.L0VerifiedSolver`: Closed 47-Function `ModuleOk` for `bwenL0VerifiedSolverMod`
+# `NumOpt.Proofs.L0VerifiedSolver`: Closed 53-Function `ModuleOk` for `bwenL0VerifiedSolverMod`
 
 Reuses `bwenCheckerTableImpl` verbatim for the 39-function Checker prefix (`iv64.h` +
-`bwen_checker.h`) and stitches all 8 direct verified in-place `ℓ₀` BnB solver functions from
+`bwen_checker.h`) and stitches all 14 direct verified in-place `ℓ₀` BnB solver functions from
 `Proofs/L0Solver/*` into:
 - `l0VerifiedSolverCert : SegCert bwenCheckerSpecs l0VerifiedSolverFns l0VerifiedSolverSpecs`
 - `bwenL0VerifiedSolverTableImpl`
@@ -37,10 +42,15 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0VerifiedSolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.CoreHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.DualAndScreen
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.NodePropose
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafPrimalBound
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafPrimalWp
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafDualWp
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCcdWp
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCertify
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.DfsCore
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.SolveEntry
 
-/-- Segment certificate for all 8 `bwen_l0_verified_solver.h` functions on top of the 39-function
+/-- Segment certificate for all 14 `bwen_l0_verified_solver.h` functions on top of the 39-function
 verified Checker prefix. -/
 public theorem l0VerifiedSolverCert :
     SegCert bwenCheckerSpecs l0VerifiedSolverFns l0VerifiedSolverSpecs := by
@@ -48,6 +58,12 @@ public theorem l0VerifiedSolverCert :
   have hIv := hChk.left.left
   have hCoreC := hChk.left.right
   have hEntC := hChk.right
+  have hUp : Γ.Has "f64_next_up" f64NextUpSpec :=
+    Env.Sat.has (e := ⟨"f64_next_up", [f64], [f64], f64NextUpSpec, true⟩)
+      hIv (by simp [iv64Specs]) (by xfree)
+  have hDn : Γ.Has "f64_next_dn" f64NextDnSpec :=
+    Env.Sat.has (e := ⟨"f64_next_dn", [f64], [f64], f64NextDnSpec, true⟩)
+      hIv (by simp [iv64Specs]) (by xfree)
   have hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec :=
     Env.Sat.has (e := ⟨"f64_add_lo", [f64, f64], [f64], f64AddLoSpec, true⟩)
       hIv (by simp [iv64Specs]) (by xfree)
@@ -113,6 +129,36 @@ public theorem l0VerifiedSolverCert :
       (e := ⟨"bwen_l0_vsolv_node_propose", [i64, i64, i64, i64, i64, i64], [],
         bwenL0VsolvNodeProposeSpec, true⟩)
       hSat (by simp [l0VerifiedSolverSpecs]) (by xfree)
+  have hHalfConj : Γ.Has "bwen_l0_vsolv_half_conj_hi" bwenL0VsolvHalfConjHiSpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_l0_vsolv_half_conj_hi", [f64, f64, f64], [f64],
+        bwenL0VsolvHalfConjHiSpec, true⟩)
+      hSat (by simp [l0VerifiedSolverSpecs]) (by xfree)
+  have hLeafPrim : Γ.Has "bwen_l0_vsolv_leaf_primal_upper" bwenL0VsolvLeafPrimalUpperSpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_l0_vsolv_leaf_primal_upper", [i64, i64, i64, i64], [.bool],
+        bwenL0VsolvLeafPrimalUpperSpec, true⟩)
+      hSat (by simp [l0VerifiedSolverSpecs]) (by xfree)
+  have hLeafDual : Γ.Has "bwen_l0_vsolv_leaf_dual_lower" bwenL0VsolvLeafDualLowerSpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_l0_vsolv_leaf_dual_lower", [i64, i64, i64, i64, i64], [.bool],
+        bwenL0VsolvLeafDualLowerSpec, true⟩)
+      hSat (by simp [l0VerifiedSolverSpecs]) (by xfree)
+  have hRefr : Γ.Has "bwen_l0_vsolv_refresh_res" bwenL0VsolvRefreshResSpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_l0_vsolv_refresh_res", [i64, i64, i64], [],
+        bwenL0VsolvRefreshResSpec, true⟩)
+      hSat (by simp [l0VerifiedSolverSpecs]) (by xfree)
+  have hLeafCcd : Γ.Has "bwen_l0_vsolv_leaf_ccd" bwenL0VsolvLeafCcdSpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_l0_vsolv_leaf_ccd", [i64, i64, i64, i64, i64, i64], [],
+        bwenL0VsolvLeafCcdSpec, true⟩)
+      hSat (by simp [l0VerifiedSolverSpecs]) (by xfree)
+  have hLeafCert : Γ.Has "bwen_l0_vsolv_leaf_certify" bwenL0VsolvLeafCertifySpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_l0_vsolv_leaf_certify", [i64, i64, i64, f64, i64], [.bool],
+        bwenL0VsolvLeafCertifySpec, true⟩)
+      hSat (by simp [l0VerifiedSolverSpecs]) (by xfree)
   have hDfs : Γ.Has "bwen_l0_vsolv_dfs_core" bwenL0VsolvDfsCoreSpec :=
     Env.Sat.has
       (e := ⟨"bwen_l0_vsolv_dfs_core", [i64, i64, i64, f64, i64, i64], [.bool],
@@ -125,11 +171,18 @@ public theorem l0VerifiedSolverCert :
       hDot hNorm hCoord),
     SpecEntry.Impl.of (bwen_l0_vsolv_screen_node_wp Γ hAddHi hDot hCoord),
     SpecEntry.Impl.of (bwen_l0_vsolv_node_propose_wp Γ),
-    SpecEntry.Impl.of (bwen_l0_vsolv_dfs_core_wp Γ hSubHi hPrimL0 hDualL0 hScreenL0 hProp),
+    SpecEntry.Impl.of (bwen_l0_vsolv_half_conj_hi_wp Γ hUp hDn),
+    SpecEntry.Impl.of (bwen_l0_vsolv_leaf_primal_upper_wp Γ hUp hDn),
+    SpecEntry.Impl.of (bwen_l0_vsolv_leaf_dual_lower_wp Γ hUp hDn hHalfConj),
+    SpecEntry.Impl.of (bwen_l0_vsolv_refresh_res_wp Γ),
+    SpecEntry.Impl.of (bwen_l0_vsolv_leaf_ccd_wp Γ hRefr),
+    SpecEntry.Impl.of (bwen_l0_vsolv_leaf_certify_wp Γ hUp hLeafCcd hLeafPrim hLeafDual),
+    SpecEntry.Impl.of (bwen_l0_vsolv_dfs_core_wp Γ hSubHi hPrimL0 hDualL0 hScreenL0 hProp
+      hLeafPrim hLeafCert),
     SpecEntry.Impl.of (bwen_l0_vsolv_solve_and_check_bytes_wp Γ hParse hWorkBytes hValL0 hDfs),
     trivial⟩
 
-/-- Complete 47-function `TableImpl` for `Src.L0VerifiedSolver.bwenL0VerifiedSolverMod`. -/
+/-- Complete 53-function `TableImpl` for `Src.L0VerifiedSolver.bwenL0VerifiedSolverMod`. -/
 public theorem bwenL0VerifiedSolverTableImpl (Γ : Env)
     (hSat : Γ.Sat bwenL0VerifiedSolverSpecs) :
     TableImpl Γ Src.L0VerifiedSolver.bwenL0VerifiedSolverMod.fns bwenL0VerifiedSolverSpecs := by
@@ -138,7 +191,7 @@ public theorem bwenL0VerifiedSolverTableImpl (Γ : Env)
   rw [bwenL0VerifiedSolverFns_eq]
   exact TableImpl.append_sigs h1 bwenCheckerSpecs_sigs h2
 
-/-- Closed 47-function `ModuleOk` for `Src.L0VerifiedSolver.bwenL0VerifiedSolverMod` (`<= std3`). -/
+/-- Closed 53-function `ModuleOk` for `Src.L0VerifiedSolver.bwenL0VerifiedSolverMod` (`<= std3`). -/
 public theorem bwenL0VerifiedSolverModule_ok :
     ModuleOk bwenL0VerifiedSolverEnv Src.L0VerifiedSolver.bwenL0VerifiedSolverMod :=
   ModuleOk.ofCanonicalTrie bwenL0VerifiedSolverMod_checkAcyclicTrie bwenL0VerifiedSolverMod_allWf

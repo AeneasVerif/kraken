@@ -27,11 +27,15 @@ LeanQbe.T.Amd64.Examples.NativeNumOptCoercive LeanQbe.T.Amd64.Examples.NativeNum
 LeanQbe.T.Amd64.Examples.NativeNumOptCoercive LeanQbe.T.Amd64.Examples.NativeNumOptCoercive.bwenVerifiedSolverX64_coercive_lasso_convergence
 LeanQbe.T.Amd64.Examples.NativeNumOptCoercive LeanQbe.T.Amd64.Examples.NativeNumOptCoercive.bwenVerifiedSolverX64_unbounded_cert_enet
 LeanQbe.T.Amd64.Examples.NativeNumOptCoercive LeanQbe.T.Amd64.Examples.NativeNumOptCoercive.bwenVerifiedSolverX64_unbounded_cert_lasso
+LeanQbe.T.Examples.NumOpt.Spec.L0Completeness LeanQbe.T.Examples.NumOpt.Spec.l0_leaf_gap_closes
 LeanQbe.T.Examples.NumOpt.L0Proc LeanQbe.T.Examples.NumOpt.bwenL0VerifiedSolver_callSpec
+LeanQbe.T.Examples.NumOpt.L0Proc LeanQbe.T.Examples.NumOpt.bwenL0VerifiedSolver_complete_callSpec
 LeanQbe.T.Examples.NumOpt.L0Proc LeanQbe.T.Examples.NumOpt.l0_vsolv_global_opt_sound
+LeanQbe.T.Examples.NumOpt.L0Proc LeanQbe.T.Examples.NumOpt.l0_vsolv_global_opt_complete
 LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver.bwenL0VerifiedSolverReal
 LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver.bwenL0VerifiedSolverX64_spec
 LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver.bwenL0VerifiedSolverX64_global_opt_sound
+LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver.bwenL0VerifiedSolverX64_global_opt_complete
 LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.fcvt_s_to_d_exact
 LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.unified_weak_duality_mixed_prec
 LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.unified_weak_duality_mixed_prec_sharded

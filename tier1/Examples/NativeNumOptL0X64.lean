@@ -20,7 +20,7 @@ public meta import Bench.NumOpt.Cases
 /-!
 # Native x86-64 W^X JIT Direct Verified `ℓ₀` BnB Showcase (`Examples.NativeNumOptL0X64`)
 
-Executes `bwenL0VerifiedSolverImg` (`47` fns, closed host-free x86-64 `byteSem` `CodeImage`)
+Executes `bwenL0VerifiedSolverImg` (`53` fns, closed host-free x86-64 `byteSem` `CodeImage`)
 natively on x86-64 via W^X `mmap` (`LeanQbe.Attest.runExec`) on non-trivial exact
 `ℓ₀`-`ℓ₁`-`ℓ₂`-Box regression instances, verifying `rc = 1` at elaboration time and proving
 concrete global exact `ℓ₀`-optimality theorems (`<= std3 + 1 _native_obs`):

@@ -308,11 +308,82 @@ private theorem decodeStack_push2 {p stride sp : Nat} (hp : p ≤ stride)
   · funext k; unfold decodeStackSlot; rw [hc0s k, hc0 k]
   · congr 1; funext k; unfold decodeStackSlot; rw [hc1s k, hc1 k]
 
+private def DfsCompPre (P : UnifiedProb) (lam0 : RVec P.p)
+    (tol maxNodes leafIters : BitVec 64) : Prop :=
+  ∃ (loVal hiVal : RVec P.p)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+    L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
+    2 ^ (P.p + 1) - 1 ≤ maxNodes.toNat ∧
+    l0LeafFpFloor Rg M_lam0 < f64ValRat tol ∧
+    l0LeafIterBound Rg M_lam0 (f64ValRat tol) ≤ leafIters.toNat
+
+private def ValidNodeByte (b : BitVec 8) : Prop := b = 0#8 ∨ b = 1#8 ∨ b = 2#8
+
+private def AssignBytesValid (p : Nat) (bs : List (BitVec 8)) : Prop :=
+  ∀ j : Fin p, ValidNodeByte (bs.getD j.val 0#8)
+
+private def StackBytesValid (p stride : Nat) (sbs : List (BitVec 8)) (sp : Nat) : Prop :=
+  ∀ k, k < sp → ∀ j : Fin p, ValidNodeByte (sbs.getD (k * stride + j.val) 0#8)
+
+private theorem validNodeByte_eq_zero_iff {b : BitVec 8} (hv : ValidNodeByte b) :
+    b = 0#8 ↔ decodeNodeState b = .undec := by
+  rcases hv with rfl | rfl | rfl <;> decide
+
+private theorem decodeStack_ne_nil_of_pos {p stride : Nat} (sbs : List (BitVec 8))
+    {sp : Nat} (h : 0 < sp) : decodeStack p stride sbs sp ≠ [] := by
+  cases sp with
+  | zero => omega
+  | succ k => simp [decodeStack]
+
+private theorem decodeStackSlot_root {p stride : Nat} (sbs : List (BitVec 8))
+    (h0 : ∀ j : Fin p, sbs.getD j.val 0#8 = 0#8) :
+    decodeStackSlot p stride sbs 0 = fun _ => .undec := by
+  funext j; unfold decodeStackSlot; simp only [Nat.zero_mul, Nat.zero_add, h0 j]; rfl
+
+private theorem stackBytesValid_init {p stride : Nat} (sbs : List (BitVec 8))
+    (h0 : ∀ j : Fin p, sbs.getD j.val 0#8 = 0#8) : StackBytesValid p stride sbs 1 := by
+  intro k hk j
+  have hk0 : k = 0 := by omega
+  subst hk0; simp only [Nat.zero_mul, Nat.zero_add, h0 j]; exact Or.inl rfl
+
+private theorem stackBytesValid_pop {p stride : Nat} {sbs : List (BitVec 8)} {sp : Nat}
+    (h : StackBytesValid p stride sbs sp) : StackBytesValid p stride sbs (sp - 1) :=
+  fun k hk => h k (by omega)
+
+private theorem stackBytesValid_push2 {p stride sp : Nat}
+    {sbs sbs' c1 c0 : List (BitVec 8)}
+    (hPrev : StackBytesValid p stride sbs sp)
+    (hpre : ∀ idx < sp * stride, sbs'.getD idx 0#8 = sbs.getD idx 0#8)
+    (hpLe : p ≤ stride)
+    (hc1s : ∀ k : Fin p, sbs'.getD (sp * stride + k.val) 0#8 = c1.getD k.val 0#8)
+    (hc0s : ∀ k : Fin p, sbs'.getD ((sp + 1) * stride + k.val) 0#8 = c0.getD k.val 0#8)
+    (hc1V : AssignBytesValid p c1) (hc0V : AssignBytesValid p c0) :
+    StackBytesValid p stride sbs' (sp + 2) := by
+  intro k hk j
+  by_cases hk1 : k < sp
+  · have hlt : k * stride + j.val < sp * stride := by
+      have h1 : (k + 1) * stride ≤ sp * stride := Nat.mul_le_mul_right stride hk1
+      rw [Nat.succ_mul] at h1; omega
+    rw [hpre _ hlt]; exact hPrev k hk1 j
+  · by_cases hk2 : k = sp
+    · subst hk2; rw [hc1s j]; exact hc1V j
+    · have hk3 : k = sp + 1 := by omega
+      subst hk3; rw [hc0s j]; exact hc0V j
+
+private theorem dfs_leaf_iters_eq (flags : BitVec 64) :
+    (if (flags >>> 16#64) = 0#64 then 256#64 else flags >>> 16#64).toNat =
+      l0VsolvEffLeafIters flags := by
+  unfold l0VsolvEffLeafIters l0VsolvDefLeafIters
+  have hsh : (flags >>> 16#64) = (flags >>> 16) := rfl
+  rw [hsh]; split <;> rfl
+
 /-! ## 2. Structural Sub-ASTs (`c0_subexpr!`) for the DFS Phases -/
 
 private c0_subexpr! dfsLoopSub from bwen_l0_vsolv_dfs_core_body at
-  [to_group 1, body 0, to_jnz 1, jnzF, to_call "bwen_l0_vsolv_primal_upper", callSkip 1,
-   to_jnz 1, jnzT]
+  [to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzF,
+   to_call "bwen_l0_vsolv_leaf_primal_upper", callSkip 1, to_jnz 1, jnzT]
 
 private c0_subexpr! dfsIncSub from dfsLoopSub at
   [to_group 1, body 0, to_group 1, entry, to_jnz 1, jnzT, to_jnz 1, jnzT,
@@ -345,6 +416,16 @@ private theorem dfs_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hbjLt : bestJ.toNat < P.p) (hsp2Le : sp1.toNat + 2 ≤ P.p + 2)
     (hWfA : L0VsolvBufsWf P.n P.p sbA) (hPtA : DfsPtEq stA st0)
     (hStkA : sbA.stackBs = sbL.stackBs)
+    (hCurV : AssignBytesValid P.p sbA.curAssignBs)
+    (hStkV : StackBytesValid P.p (bwenAlign8 P.p) sbL.stackBs sp.toNat)
+    (hDepth : StackDepthInv (decodeStackSlot P.p (bwenAlign8 P.p) sbL.stackBs) sp.toNat)
+    (hNodPos : 1 ≤ stA.nodesExplored.toNat)
+    (hPot : stA.nodesExplored.toNat - 1 +
+      stackPotential (decodeStackSlot P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat ::
+        decodeStack P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat) ≤ 2 ^ (P.p + 1) - 1)
+    (hScr : ∀ k : Fin P.p, decodeAssign P.p sbA.curAssignBs k = .undec →
+      decodeStackSlot P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat k = .undec)
+    (hBjUndec : decodeAssign P.p sbA.curAssignBs ⟨bestJ.toNat, hbjLt⟩ = .undec)
     (hBestFA : f64IsFinite stA.bestPHi = true)
     (hBetaFA : ∀ q : Fin P.p, f64IsFinite (sbA.betaBestWs.getD q.val 0#64) = true)
     (hInvOpen : UnifiedL0OpenStackInv P lam0 (fun q => f64ValRat (sbA.betaBestWs.getD q.val 0#64))
@@ -356,6 +437,11 @@ private theorem dfs_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (sbN' : L0VsolvBufs) (mN' : Mem 64),
       spN.toNat ≤ P.p + 2 → L0VsolvBufsWf P.n P.p sbN' →
       stN'.nodesExplored = stA.nodesExplored → DfsPtEq stN' st0 →
+      StackBytesValid P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat →
+      StackDepthInv (decodeStackSlot P.p (bwenAlign8 P.p) sbN'.stackBs) spN.toNat →
+      stN'.nodesExplored.toNat +
+        stackPotential (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) ≤
+        2 ^ (P.p + 1) - 1 →
       f64IsFinite stN'.bestPHi = true →
       (∀ q : Fin P.p, f64IsFinite (sbN'.betaBestWs.getD q.val 0#64) = true) →
       UnifiedL0OpenStackInv P lam0 (fun q => f64ValRat (sbN'.betaBestWs.getD q.val 0#64))
@@ -364,7 +450,7 @@ private theorem dfs_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
         L0VsolvStateMem stPtr stN' sbN' ⋆ R) mN' →
       Jif (jN, spN, ()) mN') :
-    wp Γ Q X (dfsPushSub stPtr pBV sp1 (Jif, ()) bestJ child1Ptr child0Ptr) mA := by
+    wp Γ Q X (dfsPushSub stPtr pBV sp1 bestJ (Jif, ()) child1Ptr child0Ptr) mA := by
   subst hpBV hsp1Def hc1Def hc0Def
   have hPp : ps.p.toNat = P.p := hVal.2.1
   have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
@@ -522,28 +608,103 @@ private theorem dfs_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               (decodeStack P.p stride sbNext.stackBs (sp1 + 2#64).toNat) := by
             dsimp only [sbNext]; rw [hDecPush]
             exact unifiedL0_stack_branch hInvOpen ⟨bestJ.toNat, hbjLt⟩
+          have hc1V : AssignBytesValid P.p c1' := fun q => by
+            by_cases hq : q.val = bestJ.toNat
+            · rw [hq]; simp only [c1', List.getD_eq_getElem?_getD,
+                List.getElem?_set_self (by omega : bestJ.toNat < c1.length)]
+              exact Or.inr (Or.inr rfl)
+            · have hne : bestJ.toNat ≠ q.val := by omega
+              simp only [c1', List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
+              rw [← List.getD_eq_getElem?_getD, (hcEq q (by omega)).1]; exact hCurV q
+          have hc0V : AssignBytesValid P.p c0' := fun q => by
+            by_cases hq : q.val = bestJ.toNat
+            · rw [hq]; simp only [c0', List.getD_eq_getElem?_getD,
+                List.getElem?_set_self (by omega : bestJ.toNat < c0.length)]
+              exact Or.inr (Or.inl rfl)
+            · have hne : bestJ.toNat ≠ q.val := by omega
+              simp only [c0', List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
+              rw [← List.getD_eq_getElem?_getD, (hcEq q (by omega)).2]; exact hCurV q
+          have hStkVNext : StackBytesValid P.p stride sbNext.stackBs (sp1 + 2#64).toNat := by
+            dsimp only [sbNext]; rw [hspNext]
+            exact stackBytesValid_push2 (hStkA ▸ hsp1ToNat ▸ stackBytesValid_pop hStkV)
+              hPre hpLeStr hc1s hc0s hc1V hc0V
+          have hDepthNext :
+              StackDepthInv (decodeStackSlot P.p stride sbNext.stackBs) (sp1 + 2#64).toNat := by
+            dsimp only [sbNext]; rw [hspNext, hsp1ToNat]
+            refine stackDepthInv_push2 hDepth hspPos (hsp1ToNat ▸ hScr) hBjUndec
+              (fun k hk => by
+                funext q; unfold decodeStackSlot
+                have hlt : k * stride + q.val < sp1.toNat * stride := by
+                  have h1 : (k + 1) * stride ≤ sp1.toNat * stride :=
+                    Nat.mul_le_mul_right stride (by omega)
+                  rw [Nat.succ_mul] at h1; omega
+                rw [hPre _ hlt, hStkA])
+              (by funext q; unfold decodeStackSlot; rw [← hsp1ToNat, hc1s q]
+                  unfold setAssign
+                  by_cases hq : q = ⟨bestJ.toNat, hbjLt⟩
+                  · subst hq
+                    have hg : c1'.getD bestJ.toNat 0#8 = 2#8 := by
+                      simp [c1', List.getD_eq_getElem?_getD, show bestJ.toNat < c1.length by omega]
+                    rw [hg]; simp [decodeNodeState]
+                  · have hne : bestJ.toNat ≠ q.val := fun h => hq (Fin.ext h.symm)
+                    have hg : c1'.getD q.val 0#8 = c1.getD q.val 0#8 := by
+                      simp [c1', List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
+                    rw [hg, (hcEq q (by omega)).1]; simp [hq, decodeAssign])
+              (by funext q; unfold decodeStackSlot
+                  have hspEq : sp.toNat = sp1.toNat + 1 := by omega
+                  rw [hspEq, hc0s q]; unfold setAssign
+                  by_cases hq : q = ⟨bestJ.toNat, hbjLt⟩
+                  · subst hq
+                    have hg : c0'.getD bestJ.toNat 0#8 = 1#8 := by
+                      simp [c0', List.getD_eq_getElem?_getD, show bestJ.toNat < c0.length by omega]
+                    rw [hg]; simp [decodeNodeState]
+                  · have hne : bestJ.toNat ≠ q.val := fun h => hq (Fin.ext h.symm)
+                    have hg : c0'.getD q.val 0#8 = c0.getD q.val 0#8 := by
+                      simp [c0', List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
+                    rw [hg, (hcEq q (by omega)).2]; simp [hq, decodeAssign])
+          have hPotNext : stA.nodesExplored.toNat +
+              stackPotential (decodeStack P.p stride sbNext.stackBs (sp1 + 2#64).toNat) ≤
+              2 ^ (P.p + 1) - 1 := by
+            dsimp only [sbNext]; rw [hDecPush]
+            have hstep := stackPotential_screen_branch_le
+              (decodeStack P.p stride sbL.stackBs sp1.toNat) hScr hBjUndec
+            dsimp only [sp1, stride] at hPot hstep ⊢; omega
           refine hJback j2 (sp1 + 2#64) stA sbNext _ (by rw [hspNext]; exact hsp2Le)
             ⟨hWfA.1, hWfA.2.1, hWfA.2.2.1, hWfA.2.2.2.1, hWfA.2.2.2.2.1,
               hWfA.2.2.2.2.2.1, hStk'L⟩
-            rfl hPtA hBestFA hBetaFA hInvNext ?_
+            rfl hPtA hStkVNext hDepthNext hPotNext hBestFA hBetaFA hInvNext ?_
           refine (dfsFullMem_iff_expMem stA hPtA sbNext _).mpr ?_
           unfold DfsExpMem; dsimp only [sbNext]; rw [hRej]; framecalc
 
 /-! ## 4. Phase 4a: `dfs_branch_wp` (`if (!pruned) { find best_j; push 2 children; }`) -/
 
-set_option maxHeartbeats 400000 in
+set_option maxHeartbeats 500000 in
 private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    {probPtr lam0Ptr stPtr tol pBV strideBV stackCap jVal sp sp1 : BitVec 64}
+    {probPtr lam0Ptr stPtr tol pBV strideBV stackCap leafIters maxNodes jVal sp sp1 : BitVec 64}
     {pruned : Bool} {Jtop : Cont [i64, i64]}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
     {lam0Ws : List (BitVec 64)} {st0 stA : BwenL0VsolvStateStruct}
     {sbL sbA : L0VsolvBufs} {R : Mem 64 → Prop} {mA : Mem 64}
+    (hLeafCert : Γ.Has "bwen_l0_vsolv_leaf_certify" bwenL0VsolvLeafCertifySpec)
     (hVal : ValidatedProb ps pb P) (hL0Val : L0ValidProb P lam0)
+    (hlamLen : lam0Ws.length = P.p)
+    (hlamVal : ∀ j : Fin P.p,
+      f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧ f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j)
+    (htolF : f64IsFinite tol = true) (htolNN : 0 ≤ f64ValRat tol)
     (hpBV : pBV = ps.p) (hStrDef : strideBV = (ps.p + 7#64) &&& ~~~7#64)
     (hCapDef : stackCap = ps.p + 2#64)
     (hsp1Def : sp1 = sp - 1#64) (hspPos : 0 < sp.toNat) (hspLe : sp.toNat ≤ P.p + 2)
     (hWfA : L0VsolvBufsWf P.n P.p sbA) (hPtA : DfsPtEq stA st0)
     (hStkA : sbA.stackBs = sbL.stackBs)
+    (hCurV : AssignBytesValid P.p sbA.curAssignBs)
+    (hStkV : StackBytesValid P.p (bwenAlign8 P.p) sbL.stackBs sp.toNat)
+    (hDepth : StackDepthInv (decodeStackSlot P.p (bwenAlign8 P.p) sbL.stackBs) sp.toNat)
+    (hNodPos : 1 ≤ stA.nodesExplored.toNat)
+    (hPot : stA.nodesExplored.toNat - 1 +
+      stackPotential (decodeStackSlot P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat ::
+        decodeStack P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat) ≤ 2 ^ (P.p + 1) - 1)
+    (hScr : ∀ k : Fin P.p, decodeAssign P.p sbA.curAssignBs k = .undec →
+      decodeStackSlot P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat k = .undec)
     (hBestFA : f64IsFinite stA.bestPHi = true)
     (hBetaFA : ∀ q : Fin P.p, f64IsFinite (sbA.betaBestWs.getD q.val 0#64) = true)
     (hInvPr : pruned = true →
@@ -557,15 +718,20 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           decodeStack P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat))
     (hmAFull : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
       L0VsolvStateMem stPtr stA sbA ⋆ R) mA)
-    (hQfail : ∀ (stE : BwenL0VsolvStateStruct) (mE : Mem 64),
-      DfsPtEq stE st0 →
+    (hQfail : ∀ (stE : BwenL0VsolvStateStruct) (sbE : L0VsolvBufs) (mE : Mem 64),
+      L0VsolvBufsWf P.n P.p sbE → DfsPtEq stE st0 →
       (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
-        L0VsolvStateMem stPtr stE sbA ⋆ R) mE →
-      Q (false, ()) mE)
+        L0VsolvStateMem stPtr stE sbE ⋆ R) mE →
+      ¬DfsCompPre P lam0 tol maxNodes leafIters → Q (false, ()) mE)
     (hLoopBack : ∀ (jN spN : BitVec 64) (stN' : BwenL0VsolvStateStruct)
       (sbN' : L0VsolvBufs) (mN' : Mem 64),
       spN.toNat ≤ P.p + 2 → L0VsolvBufsWf P.n P.p sbN' →
       stN'.nodesExplored = stA.nodesExplored → DfsPtEq stN' st0 →
+      StackBytesValid P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat →
+      StackDepthInv (decodeStackSlot P.p (bwenAlign8 P.p) sbN'.stackBs) spN.toNat →
+      stN'.nodesExplored.toNat +
+        stackPotential (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) ≤
+        2 ^ (P.p + 1) - 1 →
       f64IsFinite stN'.bestPHi = true →
       (∀ q : Fin P.p, f64IsFinite (sbN'.betaBestWs.getD q.val 0#64) = true) →
       UnifiedL0OpenStackInv P lam0 (fun q => f64ValRat (sbN'.betaBestWs.getD q.val 0#64))
@@ -574,7 +740,8 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
         L0VsolvStateMem stPtr stN' sbN' ⋆ R) mN' →
       Jtop (jN, spN, ()) mN') :
-    wp Γ Q X (dfsBranchSub stPtr pBV strideBV stackCap (Jtop, ()) sp1 jVal pruned) mA := by
+    wp Γ Q X (dfsBranchSub probPtr lam0Ptr stPtr tol pBV strideBV stackCap leafIters
+      (Jtop, ()) sp1 jVal pruned) mA := by
   subst hpBV hStrDef hCapDef
   have hPp : ps.p.toNat = P.p := hVal.2.1
   have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
@@ -585,6 +752,11 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     dsimp only [strideBV, stride]
     rw [bwenAlign8_bv_eq ps.p (by unfold l0VsolvMaxP at hPpMax; omega), hPp]
   have hsp1ToNat : sp1.toNat = sp.toNat - 1 := by rw [hsp1Def]; bv_omega
+  have hPotPrune : stA.nodesExplored.toNat +
+      stackPotential (decodeStack P.p stride sbL.stackBs sp1.toNat) ≤ 2 ^ (P.p + 1) - 1 := by
+    have hstep := stackPotential_prune_le (decodeStackSlot P.p stride sbL.stackBs sp1.toNat)
+      (decodeStack P.p stride sbL.stackBs sp1.toNat)
+    dsimp only [stride] at hPot hstep ⊢; omega
   unfold dfsBranchSub
   sym =>
     fstep
@@ -593,6 +765,11 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           (sbN' : L0VsolvBufs) (mN' : Mem 64),
           spN.toNat ≤ P.p + 2 → L0VsolvBufsWf P.n P.p sbN' →
           stN'.nodesExplored = stA.nodesExplored → DfsPtEq stN' st0 →
+          StackBytesValid P.p stride sbN'.stackBs spN.toNat →
+          StackDepthInv (decodeStackSlot P.p stride sbN'.stackBs) spN.toNat →
+          stN'.nodesExplored.toNat +
+            stackPotential (decodeStack P.p stride sbN'.stackBs spN.toNat) ≤
+            2 ^ (P.p + 1) - 1 →
           f64IsFinite stN'.bestPHi = true →
           (∀ q : Fin P.p, f64IsFinite (sbN'.betaBestWs.getD q.val 0#64) = true) →
           UnifiedL0OpenStackInv P lam0 (fun q => f64ValRat (sbN'.betaBestWs.getD q.val 0#64))
@@ -601,16 +778,18 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
             L0VsolvStateMem stPtr stN' sbN' ⋆ R) mN' →
           J (jN, spN, ()) mN' := by
-        intro jN spN stN' sbN' mN' hspN hWfN' hNodN' hPtN' hBestN' hBetaN' hInvN' hmN'
+        intro jN spN stN' sbN' mN' hspN hWfN' hNodN' hPtN' hStkVN' hDepN' hPotN'
+          hBestN' hBetaN' hInvN' hmN'
         apply hJ (jN, spN, ()) mN'
         sym =>
           fsteps_nogrp
           tactic =>
-            exact hLoopBack jN spN stN' sbN' mN' hspN hWfN' hNodN' hPtN'
+            exact hLoopBack jN spN stN' sbN' mN' hspN hWfN' hNodN' hPtN' hStkVN' hDepN' hPotN'
               hBestN' hBetaN' hInvN' hmN'
       clear hJ
       cases pruned
       · have hmAExp := (dfsFullMem_iff_expMem stA hPtA sbA mA).mp hmAFull
+        have hmASaved := hmAFull
         clear hmAFull
         unfold DfsExpMem at hmAExp
         have hInvOpen := hInvUn rfl
@@ -620,68 +799,211 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           fsteps_nogrp
           ftactic =>
             refine wp_loop_inv_same (ts := [i64, i64, f64])
-              (fun (j, _, _, ()) => j.toNat ≤ P.p)
+              (fun (j, bestJ, _, ()) => j.toNat ≤ P.p ∧
+                ((bestJ.toNat = P.p ∧ ∀ k : Fin P.p, k.val < j.toNat →
+                    decodeAssign P.p sbA.curAssignBs k ≠ .undec) ∨
+                 (∃ hbj : bestJ.toNat < P.p,
+                    decodeAssign P.p sbA.curAssignBs ⟨bestJ.toNat, hbj⟩ = .undec)))
               (fun (j, _, _, ()) => P.p - j.toNat)
-              (fun Jb hJb => ?_) (fun Jb (j, bestJ, bestMag, ()) hjB ihB => ?_)
-            · sym => fsteps; tactic => exact Nat.zero_le _
+              (fun Jb hJb => ?_) (fun Jb (j, bestJ, bestMag, ()) hinvB ihB => ?_)
             · sym =>
+                fsteps
+                tactic => exact ⟨Nat.zero_le _, Or.inl ⟨hPp, fun _ h => by simp at h⟩⟩
+            · rcases hinvB with ⟨hjB, hBestInv⟩
+              sym =>
                 fsteps_nogrp
                 · fstep
                   ftactic =>
                     have hjLt : j.toNat < P.p := by omega
                     have hj1 := bv64_add1_toNat j (by unfold l0VsolvMaxP at hPpMax; omega)
-                    have hJbNext : ∀ bJn bMn, J (bJn, bMn, ()) mA := by
-                      intro bJn bMn; apply hJ (bJn, bMn, ()) mA
+                    have hJbNext : ∀ (bJn bMn : BitVec 64),
+                        ((bJn.toNat = P.p ∧ ∀ k : Fin P.p, k.val < j.toNat + 1 →
+                            decodeAssign P.p sbA.curAssignBs k ≠ .undec) ∨
+                         (∃ hbj : bJn.toNat < P.p,
+                            decodeAssign P.p sbA.curAssignBs ⟨bJn.toNat, hbj⟩ = .undec)) →
+                        J (bJn, bMn, ()) mA := by
+                      intro bJn bMn hBInv'
+                      apply hJ (bJn, bMn, ()) mA
                       sym =>
                         fsteps_nogrp
                         · tactic => rw [hj1]; omega
-                        · tactic => rw [hj1]; omega
-                    clear hJ
-                    sym =>
-                      fsteps
-                      all_goals (tactic => exact hJbNext _ _)
-                · fstep
-                  ftactic =>
-                    have hJfail : J () mA := by
-                      apply hJ () mA
-                      sym =>
-                        fsteps
-                        · tactic =>
-                            let stE : BwenL0VsolvStateStruct :=
-                              { stA with cert := { stA.cert with errCode := bwenErrGapAboveTol } }
-                            exact hQfail stE _ hPtA
-                              ((dfsFullMem_iff_expMem stE hPtA sbA _).mpr
-                                (by unfold DfsExpMem; dsimp only [stE, bwenErrGapAboveTol]
-                                    framecalc))
-                        · tactic =>
-                            let stE : BwenL0VsolvStateStruct :=
-                              { stA with cert := { stA.cert with errCode := bwenErrBadBuf } }
-                            exact hQfail stE _ hPtA
-                              ((dfsFullMem_iff_expMem stE hPtA sbA _).mpr
-                                (by unfold DfsExpMem; dsimp only [stE, bwenErrBadBuf]; framecalc))
+                        · tactic => rw [hj1]; exact ⟨by omega, hBInv'⟩
                     clear hJ
                     sym =>
                       fsteps_nogrp
-                      ftactic =>
-                        have hbjLt : bestJ.toNat < P.p := by
-                          have : ¬(ps.p.toNat ≤ bestJ.toNat) := by assumption
-                          omega
-                        have hsp2Le : sp1.toNat + 2 ≤ P.p + 2 := by
-                          have : sp1.toNat + 2 ≤ ps.p.toNat + 2 := by assumption
-                          omega
-                        fsplit_wp (dfs_push_wp hVal hL0Val rfl hsp1Def rfl rfl hspPos hspLe hbjLt
-                          hsp2Le hWfA hPtA hStkA hBestFA hBetaFA hInvOpen hmAExp hJback)
+                      · -- `cur_assign[j] == 0#8` (`undec`)
+                        fsteps
+                        all_goals
+                          tactic =>
+                            have h032 : BitVec.setWidth 32 (sbA.curAssignBs[j.toNat]'(by omega)) =
+                                0#32 := by assumption
+                            have h08 : sbA.curAssignBs[j.toNat]'(by omega) = 0#8 := by bv_omega
+                            have hUndecJ :
+                                decodeAssign P.p sbA.curAssignBs ⟨j.toNat, hjLt⟩ = .undec := by
+                              unfold decodeAssign decodeNodeState
+                              rw [← getElem_eq_getD sbA.curAssignBs 0#8 (by omega) rfl, h08]; rfl
+                            first
+                            | exact Or.inr ⟨hjLt, hUndecJ⟩
+                            | (have hneP : bestJ ≠ ps.p := (by assumption)
+                               rcases hBestInv with ⟨hEqP, _⟩ | hEx
+                               · exact False.elim
+                                   (hneP (BitVec.eq_of_toNat_eq (by rw [hEqP, hPp])))
+                               · exact Or.inr hEx)
+                      · -- `cur_assign[j] != 0#8` (not `undec` by `AssignBytesValid`)
+                        tactic =>
+                          have hne32 : BitVec.setWidth 32 (sbA.curAssignBs[j.toNat]'(by omega)) ≠
+                              0#32 := by assumption
+                          have hne0 : sbA.curAssignBs.getD j.toNat 0#8 ≠ 0#8 := by
+                            rw [← getElem_eq_getD sbA.curAssignBs 0#8 (by omega) rfl]
+                            intro h; apply hne32; rw [h]; decide
+                          have hNotU :
+                              decodeAssign P.p sbA.curAssignBs ⟨j.toNat, hjLt⟩ ≠ .undec := by
+                            unfold decodeAssign
+                            intro hU
+                            exact hne0 ((validNodeByte_eq_zero_iff (hCurV ⟨j.toNat, hjLt⟩)).mpr hU)
+                          rcases hBestInv with ⟨hEqP, hAll⟩ | hEx
+                          · refine Or.inl ⟨hEqP, fun k hk => ?_⟩
+                            by_cases hkj : k.val = j.toNat
+                            · have : k = ⟨j.toNat, hjLt⟩ := Fin.ext hkj; subst this; exact hNotU
+                            · exact hAll k (by omega)
+                          · exact Or.inr hEx
+                · -- Exit `best_j` loop (`j = P.p`): `if (best_j >= p) leaf_certify else push2`
+                  fstep
+                  ftactic =>
+                    have hJleaf : ∀ (jN spN : BitVec 64) (stN' : BwenL0VsolvStateStruct)
+                        (sbN' : L0VsolvBufs) (mN' : Mem 64),
+                        spN.toNat ≤ P.p + 2 → L0VsolvBufsWf P.n P.p sbN' →
+                        stN'.nodesExplored = stA.nodesExplored → DfsPtEq stN' st0 →
+                        StackBytesValid P.p stride sbN'.stackBs spN.toNat →
+                        StackDepthInv (decodeStackSlot P.p stride sbN'.stackBs) spN.toNat →
+                        stN'.nodesExplored.toNat +
+                          stackPotential (decodeStack P.p stride sbN'.stackBs spN.toNat) ≤
+                          2 ^ (P.p + 1) - 1 →
+                        f64IsFinite stN'.bestPHi = true →
+                        (∀ q : Fin P.p, f64IsFinite (sbN'.betaBestWs.getD q.val 0#64) = true) →
+                        UnifiedL0OpenStackInv P lam0
+                          (fun q => f64ValRat (sbN'.betaBestWs.getD q.val 0#64))
+                          (f64ValRat stN'.bestPHi) (f64ValRat tol)
+                          (decodeStack P.p stride sbN'.stackBs spN.toNat) →
+                        (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+                          L0VsolvStateMem stPtr stN' sbN' ⋆ R) mN' →
+                        J (jN, spN, ()) mN' := by
+                      intro jN spN stN' sbN' mN' hspN hWfN' hNodN' hPtN' hStkVN' hDepN' hPotN'
+                        hBestN' hBetaN' hInvN' hmN'
+                      apply hJ (jN, spN, ()) mN'
+                      sym =>
+                        fsteps_nogrp
+                        tactic =>
+                          exact hJback jN spN stN' sbN' mN' hspN hWfN' hNodN' hPtN' hStkVN' hDepN'
+                            hPotN' hBestN' hBetaN' hInvN' hmN'
+                    clear hJ
+                    have hjEq : j.toNat = P.p := by omega
+                    sym =>
+                      fsteps_nogrp
+                      · -- `best_j >= p`: LEAF! Call `bwen_l0_vsolv_leaf_certify`!
+                        ftactic =>
+                          have hLeafAll :
+                              ∀ k : Fin P.p, decodeAssign P.p sbA.curAssignBs k ≠ .undec := by
+                            have hge : ps.p.toNat ≤ bestJ.toNat := by assumption
+                            rcases hBestInv with ⟨_, hAll⟩ | ⟨hbj, _⟩
+                            · exact fun k => hAll k (by omega)
+                            · omega
+                          refine head_wp_call
+                            (vs := (probPtr, lam0Ptr, stPtr, tol, leafIters, ())) rfl
+                            (hLeafCert (probPtr, lam0Ptr, stPtr, tol, leafIters, ()) mA _ X
+                              ⟨ps, pb, P, lam0, lam0Ws, stA, sbA, R, hmASaved, hVal, hL0Val,
+                                hWfA, hlamLen, hlamVal, htolF, htolNN, hBestFA, hBetaFA,
+                                hInvOpen.1, hInvOpen.2.1,
+                                fun okL stL' sbL' mL' hWfL' hPtNodL' hArrEqL' hmL' hBestFL'
+                                  hBestLeL' hBetaFL' hIncL' hLeafSound hLeafComp => ?_⟩)
+                          have hPtL' : DfsPtEq stL' st0 :=
+                            ⟨hPtNodL'.1.trans hPtA.1, hPtNodL'.2.1.trans hPtA.2.1,
+                             hPtNodL'.2.2.1.trans hPtA.2.2.1, hPtNodL'.2.2.2.1.trans hPtA.2.2.2.1,
+                             hPtNodL'.2.2.2.2.1.trans hPtA.2.2.2.2.1,
+                             hPtNodL'.2.2.2.2.2.1.trans hPtA.2.2.2.2.2.1,
+                             hPtNodL'.2.2.2.2.2.2.1.trans hPtA.2.2.2.2.2.2⟩
+                          have hNodL' : stL'.nodesExplored = stA.nodesExplored :=
+                            hPtNodL'.2.2.2.2.2.2.2
+                          have hStkL' : sbL'.stackBs = sbL.stackBs := hArrEqL'.2.trans hStkA
+                          cases okL
+                          · -- `okL = false`: write `errCode = bwenErrGapAboveTol`, return `false`
+                            have hmL'Exp := (dfsFullMem_iff_expMem stL' hPtL' sbL' mL').mp hmL'
+                            unfold DfsExpMem at hmL'Exp
+                            sym =>
+                              fsteps_nogrp
+                              tactic =>
+                                let stE : BwenL0VsolvStateStruct :=
+                                  { stL' with cert :=
+                                      { stL'.cert with errCode := bwenErrGapAboveTol } }
+                                refine hQfail stE sbL' _ hWfL' hPtL'
+                                  ((dfsFullMem_iff_expMem stE hPtL' sbL' _).mpr
+                                    (by unfold DfsExpMem; dsimp only [stE, bwenErrGapAboveTol]
+                                        framecalc)) ?_
+                                rintro ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, _,
+                                  hFl, hIt⟩
+                                exact Bool.noConfusion
+                                  (hLeafComp loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeafAll
+                                    hFl hIt)
+                          · -- `okL = true`: update incumbent + prune leaf!
+                            obtain ⟨θ, D_lo, hDualCert, hGapLe⟩ := hLeafSound rfl
+                            have hInvUp := unifiedL0_stack_incumbent_update hInvOpen hIncL'.1
+                              hIncL'.2 hBestLeL'
+                            have hInvPruned := unifiedL0_stack_prune hInvUp θ hDualCert hGapLe
+                            sym =>
+                              fsteps_nogrp
+                              tactic =>
+                                exact hJleaf j sp1 stL' sbL' mL' (by omega) hWfL' hNodL' hPtL'
+                                  (by rw [hStkL', hsp1ToNat]; exact stackBytesValid_pop hStkV)
+                                  (by rw [hStkL', hsp1ToNat]; exact stackDepthInv_pop hDepth)
+                                  (by rw [hNodL', hStkL']; exact hPotPrune)
+                                  hBestFL' hBetaFL' (by rw [hStkL']; exact hInvPruned) hmL'
+                      · -- `best_j < p` AND `sp1 + 2 > stack_cap`: IMPOSSIBLE by `StackDepthInv`!
+                        tactic =>
+                          have hbjLt : bestJ.toNat < P.p := by
+                            have : ¬(ps.p.toNat ≤ bestJ.toNat) := by assumption
+                            omega
+                          have hBjUndec :
+                              decodeAssign P.p sbA.curAssignBs ⟨bestJ.toNat, hbjLt⟩ = .undec := by
+                            rcases hBestInv with ⟨hEqP, _⟩ | ⟨hbj', hU⟩
+                            · omega
+                            · exact hU
+                          have hSpLe := (stackDepthInv_branch_sp_le hDepth hspPos
+                            (hsp1ToNat ▸ hScr) hBjUndec).2
+                          first
+                          | (have hGt : ps.p.toNat + 2 < sp1.toNat + 2 := (by assumption); omega)
+                          | (have hGt : ¬(sp1.toNat + 2 ≤ ps.p.toNat + 2) := (by assumption)
+                             omega)
+                      · -- `best_j < p` AND `sp1 + 2 <= stack_cap`: push 2 children!
+                        ftactic =>
+                          have hbjLt : bestJ.toNat < P.p := by
+                            have : ¬(ps.p.toNat ≤ bestJ.toNat) := by assumption
+                            omega
+                          have hBjUndec :
+                              decodeAssign P.p sbA.curAssignBs ⟨bestJ.toNat, hbjLt⟩ = .undec := by
+                            rcases hBestInv with ⟨hEqP, _⟩ | ⟨hbj', hU⟩
+                            · omega
+                            · exact hU
+                          have hsp2Le : sp1.toNat + 2 ≤ P.p + 2 := by
+                            have : sp1.toNat + 2 ≤ ps.p.toNat + 2 := by assumption
+                            omega
+                          fsplit_wp (dfs_push_wp hVal hL0Val rfl hsp1Def rfl rfl hspPos hspLe hbjLt
+                            hsp2Le hWfA hPtA hStkA hCurV hStkV hDepth hNodPos hPot hScr hBjUndec
+                            hBestFA hBetaFA hInvOpen hmAExp hJleaf)
       · sym =>
           fsteps_nogrp
           tactic =>
-            exact hJback jVal sp1 stA sbA mA (by omega) hWfA rfl hPtA hBestFA hBetaFA
-              (by rw [hStkA]; exact hInvPr rfl) hmAFull
+            exact hJback jVal sp1 stA sbA mA (by omega) hWfA rfl hPtA
+              (by rw [hStkA, hsp1ToNat]; exact stackBytesValid_pop hStkV)
+              (by rw [hStkA, hsp1ToNat]; exact stackDepthInv_pop hDepth)
+              (by rw [hStkA]; exact hPotPrune)
+              hBestFA hBetaFA (by rw [hStkA]; exact hInvPr rfl) hmAFull
 
 /-! ## 4. Phase 3: `dfs_dual_wp` (Verified Node Dual Pruning & Screening) -/
 
 set_option maxHeartbeats 400000 in
 private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    {probPtr lam0Ptr stPtr tol flags pBV strideBV stackCap jVal sp sp1 : BitVec 64}
+    {probPtr lam0Ptr stPtr tol flags pBV strideBV stackCap leafIters maxNodes
+      jVal sp sp1 : BitVec 64}
     {Jtop : Cont [i64, i64]}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
     {lam0Ws : List (BitVec 64)} {curBs : List (BitVec 8)}
@@ -689,6 +1011,7 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec)
     (hDualL0 : Γ.Has "bwen_l0_vsolv_node_dual_lower" bwenL0VsolvNodeDualLowerSpec)
     (hScreenL0 : Γ.Has "bwen_l0_vsolv_screen_node" bwenL0VsolvScreenNodeSpec)
+    (hLeafCert : Γ.Has "bwen_l0_vsolv_leaf_certify" bwenL0VsolvLeafCertifySpec)
     (hVal : ValidatedProb ps pb P) (hL0Val : L0ValidProb P lam0)
     (hlamLen : lam0Ws.length = P.p)
     (hlamVal : ∀ j : Fin P.p,
@@ -699,6 +1022,15 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hsp1Def : sp1 = sp - 1#64) (hspPos : 0 < sp.toNat) (hspLe : sp.toNat ≤ P.p + 2)
     (hWfI : L0VsolvBufsWf P.n P.p sbI) (hPtI : DfsPtEq stI st0)
     (hCurI : sbI.curAssignBs = curBs) (hStkI : sbI.stackBs = sbL.stackBs)
+    (hCurVI : AssignBytesValid P.p curBs)
+    (hStkV : StackBytesValid P.p (bwenAlign8 P.p) sbL.stackBs sp.toNat)
+    (hDepth : StackDepthInv (decodeStackSlot P.p (bwenAlign8 P.p) sbL.stackBs) sp.toNat)
+    (hNodPos : 1 ≤ stI.nodesExplored.toNat)
+    (hPot : stI.nodesExplored.toNat - 1 +
+      stackPotential (decodeStackSlot P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat ::
+        decodeStack P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat) ≤ 2 ^ (P.p + 1) - 1)
+    (hScrI : ∀ k : Fin P.p, decodeAssign P.p curBs k = .undec →
+      decodeStackSlot P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat k = .undec)
     (hBestFI : f64IsFinite stI.bestPHi = true)
     (hBetaFI : ∀ q : Fin P.p, f64IsFinite (sbI.betaBestWs.getD q.val 0#64) = true)
     (hInvI : UnifiedL0OpenStackInv P lam0 (fun q => f64ValRat (sbI.betaBestWs.getD q.val 0#64))
@@ -710,11 +1042,16 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       L0VsolvBufsWf P.n P.p sbE → DfsPtEq stE st0 →
       (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
         L0VsolvStateMem stPtr stE sbE ⋆ R) mE →
-      Q (false, ()) mE)
+      ¬DfsCompPre P lam0 tol maxNodes leafIters → Q (false, ()) mE)
     (hLoopBack : ∀ (jN spN : BitVec 64) (stN' : BwenL0VsolvStateStruct)
       (sbN' : L0VsolvBufs) (mN' : Mem 64),
       spN.toNat ≤ P.p + 2 → L0VsolvBufsWf P.n P.p sbN' →
       stN'.nodesExplored = stI.nodesExplored → DfsPtEq stN' st0 →
+      StackBytesValid P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat →
+      StackDepthInv (decodeStackSlot P.p (bwenAlign8 P.p) sbN'.stackBs) spN.toNat →
+      stN'.nodesExplored.toNat +
+        stackPotential (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) ≤
+        2 ^ (P.p + 1) - 1 →
       f64IsFinite stN'.bestPHi = true →
       (∀ q : Fin P.p, f64IsFinite (sbN'.betaBestWs.getD q.val 0#64) = true) →
       UnifiedL0OpenStackInv P lam0 (fun q => f64ValRat (sbN'.betaBestWs.getD q.val 0#64))
@@ -724,7 +1061,7 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         L0VsolvStateMem stPtr stN' sbN' ⋆ R) mN' →
       Jtop (jN, spN, ()) mN') :
     wp Γ Q X (dfsDualSub probPtr lam0Ptr stPtr tol flags
-      pBV strideBV stackCap (Jtop, ()) sp1 jVal) mI := by
+      pBV strideBV stackCap leafIters (Jtop, ()) sp1 jVal) mI := by
   subst hpBV hStrDef hCapDef hsp1Def
   have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
   let stride := bwenAlign8 P.p
@@ -741,7 +1078,10 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       have hJdual : ∀ (pruned : Bool) (stA : BwenL0VsolvStateStruct) (sbA : L0VsolvBufs)
           (mA : Mem 64),
           L0VsolvBufsWf P.n P.p sbA → stA.nodesExplored = stI.nodesExplored → DfsPtEq stA st0 →
-          sbA.stackBs = sbL.stackBs → f64IsFinite stA.bestPHi = true →
+          sbA.stackBs = sbL.stackBs → AssignBytesValid P.p sbA.curAssignBs →
+          (∀ k : Fin P.p, decodeAssign P.p sbA.curAssignBs k = .undec →
+            decodeStackSlot P.p stride sbL.stackBs (sp - 1#64).toNat k = .undec) →
+          f64IsFinite stA.bestPHi = true →
           (∀ q : Fin P.p, f64IsFinite (sbA.betaBestWs.getD q.val 0#64) = true) →
           (pruned = true →
             UnifiedL0OpenStackInv P lam0 (fun q => f64ValRat (sbA.betaBestWs.getD q.val 0#64))
@@ -755,14 +1095,17 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
             L0VsolvStateMem stPtr stA sbA ⋆ R) mA →
           J (pruned, ()) mA := by
-        intro pruned stA sbA mA hWfA hNodA hPtA hStkA hBestFA hBetaFA hInvPr hInvUn hmAFull
+        intro pruned stA sbA mA hWfA hNodA hPtA hStkA hCurVA hScrA hBestFA hBetaFA hInvPr
+          hInvUn hmAFull
         apply hJ (pruned, ()) mA
-        fsplit_wp (dfs_branch_wp hVal hL0Val rfl rfl rfl rfl hspPos hspLe hWfA hPtA hStkA
-          hBestFA hBetaFA hInvPr hInvUn hmAFull
-          (fun stE mE hPtE hmE => hQfail stE sbA mE hWfA hPtE hmE)
-          (fun jN spN stN' sbN' mN' hspN hWfN' hNodN' hPtN' hBestN' hBetaN' hInvN' hmN' =>
-            hLoopBack jN spN stN' sbN' mN' hspN hWfN' (hNodN'.trans hNodA) hPtN'
-              hBestN' hBetaN' hInvN' hmN'))
+        fsplit_wp (dfs_branch_wp (maxNodes := maxNodes) hLeafCert hVal hL0Val hlamLen hlamVal
+          htolF htolNN rfl rfl rfl rfl hspPos hspLe hWfA hPtA hStkA hCurVA hStkV hDepth
+          (hNodA ▸ hNodPos) (hNodA ▸ hPot) hScrA hBestFA hBetaFA hInvPr hInvUn hmAFull
+          hQfail
+          (fun jN spN stN' sbN' mN' hspN hWfN' hNodN' hPtN' hStkVN' hDepN' hPotN' hBestN'
+            hBetaN' hInvN' hmN' =>
+            hLoopBack jN spN stN' sbN' mN' hspN hWfN' (hNodN'.trans hNodA) hPtN' hStkVN' hDepN'
+              hPotN' hBestN' hBetaN' hInvN' hmN'))
       clear hJ
       have hmDualCall :
           (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
@@ -802,8 +1145,8 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       · sym =>
           fsteps_nogrp
           tactic =>
-            exact hJdual false stD sbI mD1 hWfI rfl hPtI hStkI hBestFI hBetaFI
-              (fun h => nomatch h) (fun _ => by rw [hCurI]; exact hInvI)
+            exact hJdual false stD sbI mD1 hWfI rfl hPtI hStkI (hCurI ▸ hCurVI) (hCurI ▸ hScrI)
+              hBestFI hBetaFI (fun h => nomatch h) (fun _ => by rw [hCurI]; exact hInvI)
               ((dfsFullMem_iff_expMem stD hPtI sbI mD1).mpr hmD1Exp)
       obtain ⟨hDloF, hThetaF, hDualCert⟩ := hokD rfl
       unfold DfsExpMem at hmD1Exp
@@ -815,7 +1158,10 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           have hJpr : ∀ (stA : BwenL0VsolvStateStruct) (sbA : L0VsolvBufs) (mA : Mem 64)
               (pr : Bool),
               L0VsolvBufsWf P.n P.p sbA → stA.nodesExplored = stI.nodesExplored → DfsPtEq stA st0 →
-              sbA.stackBs = sbL.stackBs → f64IsFinite stA.bestPHi = true →
+              sbA.stackBs = sbL.stackBs → AssignBytesValid P.p sbA.curAssignBs →
+              (∀ k : Fin P.p, decodeAssign P.p sbA.curAssignBs k = .undec →
+                decodeStackSlot P.p stride sbL.stackBs (sp - 1#64).toNat k = .undec) →
+              f64IsFinite stA.bestPHi = true →
               (∀ q : Fin P.p, f64IsFinite (sbA.betaBestWs.getD q.val 0#64) = true) →
               (pr = true →
                 UnifiedL0OpenStackInv P lam0 (fun q => f64ValRat (sbA.betaBestWs.getD q.val 0#64))
@@ -829,12 +1175,13 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
                 L0VsolvStateMem stPtr stA sbA ⋆ R) mA →
               J (pr, ()) mA := by
-            intro stA sbA mA pr hWfA hNodA hPtA hStkA hBestFA hBetaFA hInvPr hInvUn hmAFull
+            intro stA sbA mA pr hWfA hNodA hPtA hStkA hCurVA hScrA hBestFA hBetaFA hInvPr
+              hInvUn hmAFull
             apply hJ (pr, ()) mA
             sym =>
               fsteps_nogrp
               tactic =>
-                exact hJdual pr stA sbA mA hWfA hNodA hPtA hStkA hBestFA hBetaFA
+                exact hJdual pr stA sbA mA hWfA hNodA hPtA hStkA hCurVA hScrA hBestFA hBetaFA
                   hInvPr hInvUn hmAFull
           clear hJ
           let Jpr := J
@@ -850,6 +1197,9 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         (mA : Mem 64),
                         L0VsolvBufsWf P.n P.p sbA → stA.nodesExplored = stI.nodesExplored →
                         DfsPtEq stA st0 → sbA.stackBs = sbL.stackBs →
+                        AssignBytesValid P.p sbA.curAssignBs →
+                        (∀ k : Fin P.p, decodeAssign P.p sbA.curAssignBs k = .undec →
+                          decodeStackSlot P.p stride sbL.stackBs (sp - 1#64).toNat k = .undec) →
                         f64IsFinite stA.bestPHi = true →
                         (∀ q : Fin P.p, f64IsFinite (sbA.betaBestWs.getD q.val 0#64) = true) →
                         UnifiedL0OpenStackInv P lam0
@@ -860,16 +1210,17 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
                           L0VsolvStateMem stPtr stA sbA ⋆ R) mA →
                         J () mA := by
-                      intro stA sbA mA hWfA hNodA hPtA hStkA hBestFA hBetaFA hInvA hmAFull
+                      intro stA sbA mA hWfA hNodA hPtA hStkA hCurVA hScrA hBestFA hBetaFA hInvA
+                        hmAFull
                       apply hJ () mA
                       sym =>
                         fsteps_nogrp
                         tactic =>
-                          exact hJpr stA sbA mA false hWfA hNodA hPtA hStkA hBestFA hBetaFA
-                            (fun h => nomatch h) (fun _ => hInvA) hmAFull
+                          exact hJpr stA sbA mA false hWfA hNodA hPtA hStkA hCurVA hScrA hBestFA
+                            hBetaFA (fun h => nomatch h) (fun _ => hInvA) hmAFull
                     have hJskip0 : J () mD1 :=
-                      hJskip stD sbI mD1 hWfI rfl hPtI hStkI hBestFI hBetaFI
-                        (by rw [hCurI]; exact hInvI)
+                      hJskip stD sbI mD1 hWfI rfl hPtI hStkI (hCurI ▸ hCurVI) (hCurI ▸ hScrI)
+                        hBestFI hBetaFI (by rw [hCurI]; exact hInvI)
                         ((dfsFullMem_iff_expMem stD hPtI sbI mD1).mpr hmD1Exp)
                     clear hJ
                     sym =>
@@ -913,16 +1264,26 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           let sbS : L0VsolvBufs := { sbI with curAssignBs := curBsS }
                           have hInvS := unifiedL0_stack_screen_fix0
                             (by rw [hCurI]; exact hInvI) htolNN _ hDualCert hGapLe (fun q => by
-                              rcases hScrSound q with h1 | ⟨hu, hf0, _, _, cj, hcj, hlt⟩
+                              rcases hScrSound.2 q with h1 | ⟨hu, hf0, _, _, cj, hcj, hlt⟩
                               · exact Or.inl h1
                               · exact Or.inr ⟨hu, hf0, cj, hcj, hlt⟩)
+                          have hCurVS : AssignBytesValid P.p curBsS := fun q => by
+                            rcases hScrSound.1 q with heq | h1
+                            · rw [heq, hCurI]; exact hCurVI q
+                            · rw [h1]; exact Or.inr (Or.inl rfl)
+                          have hScrS : ∀ k : Fin P.p, decodeAssign P.p curBsS k = .undec →
+                              decodeStackSlot P.p stride sbL.stackBs (sp - 1#64).toNat k =
+                                .undec := fun k hk => by
+                            rcases hScrSound.2 k with heq | ⟨_, hf0, _⟩
+                            · rw [heq, hCurI] at hk; exact hScrI k hk
+                            · rw [hf0] at hk; cases hk
                           sym =>
                             fsteps_nogrp
                             tactic =>
                               exact hJskip stS sbS mS
                                 ⟨hWfI.1, hWfI.2.1, hWfI.2.2.1, hWfI.2.2.2.1, hWfI.2.2.2.2.1,
                                   by rw [hcurSL]; exact hWfI.2.2.2.2.2.1, hWfI.2.2.2.2.2.2⟩
-                                rfl hPtI hStkI hBestFI hBetaFI hInvS
+                                rfl hPtI hStkI hCurVS hScrS hBestFI hBetaFI hInvS
                                 (by unfold L0VsolvStateMem; rw [l0StateMem_split_cert]
                                     rw [hPtI.1, hPtI.2.1, hPtI.2.2.1, hPtI.2.2.2.1,
                                       hPtI.2.2.2.2.1, hPtI.2.2.2.2.2.1, hPtI.2.2.2.2.2.2]
@@ -946,7 +1307,8 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     intro minD maxG mPr hmPr
                     let stPr : BwenL0VsolvStateStruct :=
                       { stD with minDLo := minD, maxGapHi := maxG }
-                    exact hJpr stPr sbI mPr true hWfI rfl hPtI hStkI hBestFI hBetaFI
+                    exact hJpr stPr sbI mPr true hWfI rfl hPtI hStkI (hCurI ▸ hCurVI)
+                      (hCurI ▸ hScrI) hBestFI hBetaFI
                       (fun _ => hPruned) (fun h => nomatch h)
                       ((dfsFullMem_iff_expMem stPr hPtI sbI mPr).mpr hmPr)
                   sym =>
@@ -984,7 +1346,8 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
 
 set_option maxHeartbeats 400000 in
 private theorem dfs_inc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    {probPtr lam0Ptr stPtr tol flags pBV strideBV stackCap sp sp1 jVal : BitVec 64}
+    {probPtr lam0Ptr stPtr tol flags pBV strideBV stackCap leafIters maxNodes
+      sp sp1 jVal : BitVec 64}
     {Jtop : Cont [i64, i64]}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
     {lam0Ws : List (BitVec 64)} {curBs : List (BitVec 8)}
@@ -993,6 +1356,7 @@ private theorem dfs_inc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hPrimalL0 : Γ.Has "bwen_l0_vsolv_primal_upper" bwenL0VsolvPrimalUpperSpec)
     (hDualL0 : Γ.Has "bwen_l0_vsolv_node_dual_lower" bwenL0VsolvNodeDualLowerSpec)
     (hScreenL0 : Γ.Has "bwen_l0_vsolv_screen_node" bwenL0VsolvScreenNodeSpec)
+    (hLeafCert : Γ.Has "bwen_l0_vsolv_leaf_certify" bwenL0VsolvLeafCertifySpec)
     (hVal : ValidatedProb ps pb P) (hL0Val : L0ValidProb P lam0)
     (hlamLen : lam0Ws.length = P.p)
     (hlamVal : ∀ j : Fin P.p,
@@ -1003,6 +1367,15 @@ private theorem dfs_inc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hsp1Def : sp1 = sp - 1#64) (hspPos : 0 < sp.toNat) (hspLe : sp.toNat ≤ P.p + 2)
     (hWfP : L0VsolvBufsWf P.n P.p sbP) (hPtN : DfsPtEq stN st0)
     (hCurP : sbP.curAssignBs = curBs) (hStkP : sbP.stackBs = sbL.stackBs)
+    (hCurVP : AssignBytesValid P.p curBs)
+    (hStkV : StackBytesValid P.p (bwenAlign8 P.p) sbL.stackBs sp.toNat)
+    (hDepth : StackDepthInv (decodeStackSlot P.p (bwenAlign8 P.p) sbL.stackBs) sp.toNat)
+    (hNodPos : 1 ≤ stN.nodesExplored.toNat)
+    (hPot : stN.nodesExplored.toNat - 1 +
+      stackPotential (decodeStackSlot P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat ::
+        decodeStack P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat) ≤ 2 ^ (P.p + 1) - 1)
+    (hScrP : ∀ k : Fin P.p, decodeAssign P.p curBs k = .undec →
+      decodeStackSlot P.p (bwenAlign8 P.p) sbL.stackBs sp1.toNat k = .undec)
     (hBestF : f64IsFinite stN.bestPHi = true)
     (hBetaBestF : ∀ q : Fin P.p, f64IsFinite (sbP.betaBestWs.getD q.val 0#64) = true)
     (hStkInv : UnifiedL0OpenStackInv P lam0 (fun q => f64ValRat (sbP.betaBestWs.getD q.val 0#64))
@@ -1014,11 +1387,16 @@ private theorem dfs_inc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       L0VsolvBufsWf P.n P.p sbE → DfsPtEq stE st0 →
       (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
         L0VsolvStateMem stPtr stE sbE ⋆ R) mE →
-      Q (false, ()) mE)
+      ¬DfsCompPre P lam0 tol maxNodes leafIters → Q (false, ()) mE)
     (hLoopBack : ∀ (jN spN : BitVec 64) (stN' : BwenL0VsolvStateStruct)
       (sbN' : L0VsolvBufs) (mN' : Mem 64),
       spN.toNat ≤ P.p + 2 → L0VsolvBufsWf P.n P.p sbN' →
       stN'.nodesExplored = stN.nodesExplored → DfsPtEq stN' st0 →
+      StackBytesValid P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat →
+      StackDepthInv (decodeStackSlot P.p (bwenAlign8 P.p) sbN'.stackBs) spN.toNat →
+      stN'.nodesExplored.toNat +
+        stackPotential (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat) ≤
+        2 ^ (P.p + 1) - 1 →
       f64IsFinite stN'.bestPHi = true →
       (∀ q : Fin P.p, f64IsFinite (sbN'.betaBestWs.getD q.val 0#64) = true) →
       UnifiedL0OpenStackInv P lam0 (fun q => f64ValRat (sbN'.betaBestWs.getD q.val 0#64))
@@ -1028,7 +1406,7 @@ private theorem dfs_inc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         L0VsolvStateMem stPtr stN' sbN' ⋆ R) mN' →
       Jtop (jN, spN, ()) mN') :
     wp Γ Q X (dfsIncSub probPtr lam0Ptr stPtr tol flags
-      pBV strideBV stackCap (Jtop, ()) sp1 jVal) mP := by
+      pBV strideBV stackCap leafIters (Jtop, ()) sp1 jVal) mP := by
   subst hpBV hStrDef hCapDef hsp1Def
   have hPp : ps.p.toNat = P.p := hVal.2.1
   have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
@@ -1055,11 +1433,14 @@ private theorem dfs_inc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           J (jVal, ()) mI := by
         intro jVal stI sbI mI hWfI hNodI hPtI hCurI hStkI hBestFI hBetaFI hInvI hmIFull
         apply hJ (jVal, ()) mI
-        fsplit_wp (dfs_dual_wp hSubHi hDualL0 hScreenL0 hVal hL0Val hlamLen hlamVal htolF htolNN
-          rfl rfl rfl rfl hspPos hspLe hWfI hPtI hCurI hStkI hBestFI hBetaFI hInvI hmIFull hQfail
-          (fun jN spN stN' sbN' mN' hspN hWfN' hNodN' hPtN' hBestN' hBetaN' hInvN' hmN' =>
-            hLoopBack jN spN stN' sbN' mN' hspN hWfN' (hNodN'.trans hNodI) hPtN'
-              hBestN' hBetaN' hInvN' hmN'))
+        fsplit_wp (dfs_dual_wp (maxNodes := maxNodes) hSubHi hDualL0 hScreenL0 hLeafCert
+          hVal hL0Val hlamLen hlamVal htolF htolNN rfl rfl rfl rfl hspPos hspLe hWfI hPtI
+          hCurI hStkI hCurVP hStkV hDepth (hNodI ▸ hNodPos) (hNodI ▸ hPot) hScrP
+          hBestFI hBetaFI hInvI hmIFull hQfail
+          (fun jN spN stN' sbN' mN' hspN hWfN' hNodN' hPtN' hStkVN' hDepN' hPotN' hBestN'
+            hBetaN' hInvN' hmN' =>
+            hLoopBack jN spN stN' sbN' mN' hspN hWfN' (hNodN'.trans hNodI) hPtN' hStkVN' hDepN'
+              hPotN' hBestN' hBetaN' hInvN' hmN'))
       clear hJ
       have hmCandCall :
           (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
@@ -1202,9 +1583,9 @@ private theorem dfs_inc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
 
 /-! ## 6. Phase 1: `dfs_loop_wp` (Main Open-Stack DFS Loop) -/
 
-set_option maxHeartbeats 400000 in
+set_option maxHeartbeats 500000 in
 private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    {probPtr lam0Ptr stPtr tol maxNodes flags pBV strideBV stackCap jInit : BitVec 64}
+    {probPtr lam0Ptr stPtr tol maxNodes flags pBV strideBV stackCap leafIters jInit : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
     {lam0Ws : List (BitVec 64)} {st0 st1 : BwenL0VsolvStateStruct}
     {sb1 : L0VsolvBufs} {R : Mem 64 → Prop} {m1 : Mem 64}
@@ -1213,6 +1594,7 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hDualL0 : Γ.Has "bwen_l0_vsolv_node_dual_lower" bwenL0VsolvNodeDualLowerSpec)
     (hScreenL0 : Γ.Has "bwen_l0_vsolv_screen_node" bwenL0VsolvScreenNodeSpec)
     (hPropose : Γ.Has "bwen_l0_vsolv_node_propose" bwenL0VsolvNodeProposeSpec)
+    (hLeafCert : Γ.Has "bwen_l0_vsolv_leaf_certify" bwenL0VsolvLeafCertifySpec)
     (hVal : ValidatedProb ps pb P) (hL0Val : L0ValidProb P lam0)
     (hlamLen : lam0Ws.length = P.p)
     (hlamVal : ∀ j : Fin P.p,
@@ -1221,6 +1603,9 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hpBV : pBV = ps.p) (hStrDef : strideBV = (ps.p + 7#64) &&& ~~~7#64)
     (hCapDef : stackCap = ps.p + 2#64)
     (hWf1 : L0VsolvBufsWf P.n P.p sb1) (hPt1 : DfsPtEq st1 st0)
+    (hStkV1 : StackBytesValid P.p (bwenAlign8 P.p) sb1.stackBs 1)
+    (hDepth1 : StackDepthInv (decodeStackSlot P.p (bwenAlign8 P.p) sb1.stackBs) 1)
+    (hPot1 : stackPotential (decodeStack P.p (bwenAlign8 P.p) sb1.stackBs 1) ≤ 2 ^ (P.p + 1) - 1)
     (hBestPHiF : f64IsFinite st1.cert.P_hi = true)
     (hBeta0F : ∀ q : Fin P.p, f64IsFinite (sb1.betaBestWs.getD q.val 0#64) = true)
     (hInitInv : UnifiedL0OpenStackInv P lam0 (fun q => f64ValRat (sb1.betaBestWs.getD q.val 0#64))
@@ -1239,9 +1624,10 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         P.BoxFeas β_best ∧ unifiedL0Obj P lam0 β_best ≤ f64ValRat st'.bestPHi ∧
         ∀ β : RVec P.p, P.BoxFeas β →
           unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tol) →
+      (DfsCompPre P lam0 tol maxNodes leafIters → ok = true) →
       Q (ok, ()) m') :
     wp Γ Q X (dfsLoopSub probPtr lam0Ptr stPtr tol maxNodes flags
-      pBV strideBV stackCap jInit) m1 := by
+      pBV strideBV stackCap leafIters jInit) m1 := by
   subst hpBV hStrDef hCapDef
   have hPp : ps.p.toNat = P.p := hVal.2.1
   have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
@@ -1267,7 +1653,12 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             L0VsolvBufsWf P.n P.p sbL ∧
             stL.nodesExplored.toNat ≤ maxNodes.toNat ∧
             maxNodes.toNat - stL.nodesExplored.toNat = k ∧
-            DfsPtEq stL st0 ∧ f64IsFinite stL.bestPHi = true ∧
+            DfsPtEq stL st0 ∧
+            StackBytesValid P.p stride sbL.stackBs sp.toNat ∧
+            StackDepthInv (decodeStackSlot P.p stride sbL.stackBs) sp.toNat ∧
+            stL.nodesExplored.toNat +
+              stackPotential (decodeStack P.p stride sbL.stackBs sp.toNat) ≤ 2 ^ (P.p + 1) - 1 ∧
+            f64IsFinite stL.bestPHi = true ∧
             (∀ q : Fin P.p, f64IsFinite (sbL.betaBestWs.getD q.val 0#64) = true) ∧
             UnifiedL0OpenStackInv P lam0 (fun q => f64ValRat (sbL.betaBestWs.getD q.val 0#64))
               (f64ValRat stL.bestPHi) (f64ValRat tol)
@@ -1275,14 +1666,15 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
               L0VsolvStateMem stPtr stL sbL ⋆ R) mD)
         (fun Jt k (_, sp, ()) mD ihD hinvD => ?_) (fun Jt hJt => ?_)
-      · rcases hinvD with ⟨hspLe, stL, sbL, hWfL, hNodesLe, hkEq, hPtL, hBestF, hBetaBestF,
-          hStkInv, hmDP⟩
+      · rcases hinvD with ⟨hspLe, stL, sbL, hWfL, hNodesLe, hkEq, hPtL, hStkVL, hDepthL, hPotL,
+          hBestF, hBetaBestF, hStkInv, hmDP⟩
         have hmD := (dfsFullMem_iff_expMem stL hPtL sbL mD).mp hmDP
         clear hmDP; unfold DfsExpMem at hmD
         sym =>
           fstep
           ftactic =>
-            have hJexit : J () mD := by
+            have hJexit : (sp = 0#64 ∨ maxNodes.toNat ≤ stL.nodesExplored.toNat) → J () mD := by
+              intro hExitCond
               apply hJ () mD
               sym =>
                 fsteps_nogrp
@@ -1295,18 +1687,29 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       { stL with cert := { stL.cert with certified := 1#64, errCode := 0#64 } }
                     exact hQ true stOk sbL _ hWfL hPtL
                       ((dfsFullMem_iff_expMem stOk hPtL sbL _).mpr (by unfold DfsExpMem; framecalc))
-                      (fun _ => ⟨hBestF, hBetaBestF, hGlob⟩)
+                      (fun _ => ⟨hBestF, hBetaBestF, hGlob⟩) (fun _ => rfl)
                 · tactic =>
                     let stFail : BwenL0VsolvStateStruct :=
                       { stL with cert := { stL.cert with errCode := bwenErrGapAboveTol } }
-                    exact hQ false stFail sbL _ hWfL hPtL
+                    refine hQ false stFail sbL _ hWfL hPtL
                       ((dfsFullMem_iff_expMem stFail hPtL sbL _).mpr
                         (by unfold DfsExpMem; dsimp only [stFail, bwenErrGapAboveTol]; framecalc))
-                      (fun h => nomatch h)
+                      (fun h => nomatch h) ?_
+                    rintro ⟨_, _, _, _, _, _, _, _, hBud, _, _⟩
+                    have hne0 : sp ≠ 0#64 := by assumption
+                    have hspPos : 0 < sp.toNat := by
+                      by_cases h0 : sp.toNat = 0
+                      · exact absurd (BitVec.eq_of_toNat_eq h0) hne0
+                      · omega
+                    have hGe : maxNodes.toNat ≤ stL.nodesExplored.toNat :=
+                      hExitCond.resolve_left hne0
+                    have hLt := bnb_nodes_lt_budget_of_open hPotL
+                      (decodeStack_ne_nil_of_pos sbL.stackBs hspPos) hBud
+                    omega
             clear hJ
             sym =>
               fsteps_nogrp
-              ftactic =>
+              · ftactic =>
                 have hspPos : 0 < sp.toNat := by
                   have : (0 : BitVec 64).toNat < sp.toNat := by assumption
                   exact this
@@ -1488,10 +1891,32 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                               rw [hPtL.1, hPtL.2.1, hPtL.2.2.1, hPtL.2.2.2.1, hPtL.2.2.2.2.1,
                                 hPtL.2.2.2.2.2.1, hPtL.2.2.2.2.2.2]
                               exact sep_cast hmP (by ac_rfl)
+                            have hCurVC : AssignBytesValid P.p curBs := fun q => by
+                              rw [hcurEq q (by omega)]
+                              exact hStkVL sp1.toNat (by omega) q
+                            have hPotN : stN.nodesExplored.toNat - 1 +
+                                stackPotential (decodeStackSlot P.p stride sbL.stackBs sp1.toNat ::
+                                  decodeStack P.p stride sbL.stackBs sp1.toNat) ≤
+                                2 ^ (P.p + 1) - 1 := by
+                              have hspEq : sp.toNat = sp1.toNat + 1 := by omega
+                              have hDecEq : decodeStack P.p stride sbL.stackBs sp.toNat =
+                                  decodeStackSlot P.p stride sbL.stackBs sp1.toNat ::
+                                    decodeStack P.p stride sbL.stackBs sp1.toNat := by
+                                rw [hspEq]; rfl
+                              rw [hNodesN, ← hDecEq]; omega
+                            have hScrC : ∀ k : Fin P.p, decodeAssign P.p curBs k = .undec →
+                                decodeStackSlot P.p stride sbL.stackBs sp1.toNat k = .undec :=
+                              fun k hk => by rw [← hCurEqSlot]; exact hk
                             have hLoopBack : ∀ (jN spN : BitVec 64)
                                 (stN' : BwenL0VsolvStateStruct) (sbN' : L0VsolvBufs) (mN' : Mem 64),
                                 spN.toNat ≤ P.p + 2 → L0VsolvBufsWf P.n P.p sbN' →
                                 stN'.nodesExplored = stN.nodesExplored → DfsPtEq stN' st0 →
+                                StackBytesValid P.p (bwenAlign8 P.p) sbN'.stackBs spN.toNat →
+                                StackDepthInv (decodeStackSlot P.p (bwenAlign8 P.p) sbN'.stackBs)
+                                  spN.toNat →
+                                stN'.nodesExplored.toNat +
+                                  stackPotential (decodeStack P.p (bwenAlign8 P.p) sbN'.stackBs
+                                    spN.toNat) ≤ 2 ^ (P.p + 1) - 1 →
                                 f64IsFinite stN'.bestPHi = true →
                                 (∀ q : Fin P.p,
                                   f64IsFinite (sbN'.betaBestWs.getD q.val 0#64) = true) →
@@ -1502,38 +1927,54 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                 (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
                                   L0VsolvStateMem stPtr stN' sbN' ⋆ R) mN' →
                                 Jt (jN, spN, ()) mN' := by
-                              intro jN spN stN' sbN' mN' hspN hWfN' hNodN' hPtN' hBestN' hBetaN'
-                                hInvN' hmN'
+                              intro jN spN stN' sbN' mN' hspN hWfN' hNodN' hPtN' hStkVN' hDepN'
+                                hPotN' hBestN' hBetaN' hInvN' hmN'
                               have hNodNat : stN'.nodesExplored.toNat =
                                   stL.nodesExplored.toNat + 1 := by
                                 rw [hNodN', hNodesN]
                               exact ihD (maxNodes.toNat - stN'.nodesExplored.toNat)
                                 (jN, spN, ()) mN' (by omega)
                                 ⟨hspN, stN', sbN', hWfN', by omega, rfl,
-                                  hPtN', hBestN', hBetaN', hInvN', hmN'⟩
-                            fsplit_wp (dfs_inc_wp (stN := stN) (jVal := j) hSubHi hPrimalL0 hDualL0
-                              hScreenL0 hVal hL0Val hlamLen hlamVal htolF htolNN rfl rfl rfl rfl
-                              hspPos hspLe hWfP hPtL rfl rfl hBestF hBetaBestF hStkInv hmPFull
-                              (fun stE sbE mE hWfE hPtE hmE =>
-                                hQ false stE sbE mE hWfE hPtE hmE (fun h => nomatch h))
+                                  hPtN', hStkVN', hDepN', hPotN', hBestN', hBetaN', hInvN', hmN'⟩
+                            exact (dfs_inc_wp (X := X) (flags := flags) (stN := stN)
+                              (maxNodes := maxNodes) (jVal := j) hSubHi hPrimalL0 hDualL0
+                              hScreenL0 hLeafCert hVal hL0Val hlamLen hlamVal htolF htolNN rfl
+                              rfl rfl rfl hspPos hspLe hWfP hPtL rfl rfl
+                              hCurVC hStkVL hDepthL (by omega) hPotN hScrC hBestF hBetaBestF
+                              hStkInv hmPFull
+                              (fun stE sbE mE hWfE hPtE hmE hNoComp =>
+                                hQ false stE sbE mE hWfE hPtE hmE (fun h => nomatch h)
+                                  (fun hC => absurd hC hNoComp))
                               hLoopBack)
+              · tactic =>
+                  exact Or.inr (by
+                    have : ¬(stL.nodesExplored.toNat < maxNodes.toNat) := by assumption
+                    omega)
+              · tactic =>
+                  exact Or.inl (by
+                    have hle : ¬((0 : BitVec 64).toNat < sp.toNat) := by assumption
+                    have h0 : sp.toNat = 0 := by simp at hle; omega
+                    exact BitVec.eq_of_toNat_eq h0)
       · sym =>
           fsteps_nogrp
           tactic =>
             exact hJt maxNodes.toNat (jInit, 1#64, ()) _
-              ⟨by simp, st2, sb1, hWf1, Nat.zero_le _, by simp [st2], hPt1, hBestPHiF, hBeta0F,
-                hInitInv, (dfsFullMem_iff_expMem st2 hPt1 sb1 _).mpr
+              ⟨by simp, st2, sb1, hWf1, Nat.zero_le _, by simp [st2], hPt1, hStkV1, hDepth1,
+                by simpa [st2] using hPot1, hBestPHiF, hBeta0F, hInitInv,
+                (dfsFullMem_iff_expMem st2 hPt1 sb1 _).mpr
                   (by unfold DfsExpMem; dsimp only [st2, ivPInfBits]; framecalc)⟩
 
 /-! ## 7. Main Entry: `bwen_l0_vsolv_dfs_core_wp` -/
 
-set_option maxHeartbeats 400000 in
+set_option maxHeartbeats 500000 in
 public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
     (hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec)
     (hPrimalL0 : Γ.Has "bwen_l0_vsolv_primal_upper" bwenL0VsolvPrimalUpperSpec)
     (hDualL0 : Γ.Has "bwen_l0_vsolv_node_dual_lower" bwenL0VsolvNodeDualLowerSpec)
     (hScreenL0 : Γ.Has "bwen_l0_vsolv_screen_node" bwenL0VsolvScreenNodeSpec)
-    (hPropose : Γ.Has "bwen_l0_vsolv_node_propose" bwenL0VsolvNodeProposeSpec) :
+    (hPropose : Γ.Has "bwen_l0_vsolv_node_propose" bwenL0VsolvNodeProposeSpec)
+    (hLeafPrimal : Γ.Has "bwen_l0_vsolv_leaf_primal_upper" bwenL0VsolvLeafPrimalUpperSpec)
+    (hLeafCert : Γ.Has "bwen_l0_vsolv_leaf_certify" bwenL0VsolvLeafCertifySpec) :
     ∀ xs m Q X, bwenL0VsolvDfsCoreSpec xs m Q X →
       Func.wp Γ bwen_l0_vsolv_dfs_core_body xs m Q X := by
   rintro ⟨probPtr, lam0Ptr, stPtr, tol, maxNodes, flags, ⟨⟩⟩ mem Q X
@@ -1549,106 +1990,149 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine wp_loop_inv (ts := [i64])
-        (fun (j, ()) m1 =>
-          j.toNat ≤ P.p ∧
-          ∃ sb1 : L0VsolvBufs,
-            L0VsolvBufsWf P.n P.p sb1 ∧
-            (∀ k : Fin P.p, k.val < j.toNat → sb1.stackBs.getD k.val 0#8 = 0#8) ∧
-            (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
-              L0VsolvStateMem stPtr st0 sb1 ⋆ R) m1)
-        (fun (j, ()) _ => P.p - j.toNat)
-        (fun J1 hJ1 => ?_) (fun J1 (j, ()) m1 hinv1 ih1 => ?_)
-      · sym =>
-          fsteps_nogrp
-          tactic =>
-            exact ⟨Nat.zero_le _, sb0, hWf0, fun _ h => by simp at h,
-              (dfsFullMem_iff_expMem st0 (dfsPtEq_refl st0) sb0 mem).mpr hm0⟩
-      · rcases hinv1 with ⟨hjLe, sb1, hWf1, hZero1, hm1P⟩
-        have hm1 := (dfsFullMem_iff_expMem st0 (dfsPtEq_refl st0) sb1 m1).mp hm1P
-        clear hm1P; unfold DfsExpMem at hm1
-        have hbLen1 : sb1.betaBestWs.length = ps.p.toNat := by have := hWf1.1; omega
-        have hstkGeP : ps.p.toNat ≤ sb1.stackBs.length := by
-          have := hWf1.2.2.2.2.2.2; have := P.hp.1
-          have h2 : 0 < bwenAlign8 P.p := by unfold bwenAlign8; omega
-          have h3 : P.p + 2 ≤ (P.p + 2) * bwenAlign8 P.p := Nat.le_mul_of_pos_right _ h2
-          omega
+      refine wp_join_same (ts := [i64])
+        (fun (leafIters, ()) => leafIters.toNat = l0VsolvEffLeafIters flags) ?_ ?_
+      · rintro Jli ⟨leafIters, ⟨⟩⟩ hLeafItersEq
+        refine wp_loop_inv (ts := [i64])
+          (fun (j, ()) m1 =>
+            j.toNat ≤ P.p ∧
+            ∃ sb1 : L0VsolvBufs,
+              L0VsolvBufsWf P.n P.p sb1 ∧
+              (∀ k : Fin P.p, k.val < j.toNat → sb1.betaBestWs.getD k.val 0#64 = 0#64) ∧
+              (∀ k : Fin P.p, k.val < j.toNat → sb1.stackBs.getD k.val 0#8 = 0#8) ∧
+              (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+                L0VsolvStateMem stPtr st0 sb1 ⋆ R) m1)
+          (fun (j, ()) _ => P.p - j.toNat)
+          (fun J1 hJ1 => ?_) (fun J1 (j, ()) m1 hinv1 ih1 => ?_)
+        · sym =>
+            fsteps_nogrp
+            tactic =>
+              exact ⟨Nat.zero_le _, sb0, hWf0, fun _ h => by simp at h, fun _ h => by simp at h,
+                (dfsFullMem_iff_expMem st0 (dfsPtEq_refl st0) sb0 mem).mpr hm0⟩
+        · rcases hinv1 with ⟨hjLe, sb1, hWf1, hZeroB1, hZero1, hm1P⟩
+          have hm1 := (dfsFullMem_iff_expMem st0 (dfsPtEq_refl st0) sb1 m1).mp hm1P
+          clear hm1P; unfold DfsExpMem at hm1
+          have hbLen1 : sb1.betaBestWs.length = ps.p.toNat := by have := hWf1.1; omega
+          have hstkGeP : ps.p.toNat ≤ sb1.stackBs.length := by
+            have := hWf1.2.2.2.2.2.2; have := P.hp.1
+            have h2 : 0 < bwenAlign8 P.p := by unfold bwenAlign8; omega
+            have h3 : P.p + 2 ≤ (P.p + 2) * bwenAlign8 P.p := Nat.le_mul_of_pos_right _ h2
+            omega
+          sym =>
+            fsteps_nogrp
+            · tactic =>
+                have hjLt : j.toNat < P.p := by omega
+                have hj1 := bv64_add1_toNat j (by unfold l0VsolvMaxP at hPpMax; omega)
+                rw [hj1]; omega
+            · tactic =>
+                have hjLt : j.toNat < P.p := by omega
+                have hj1 := bv64_add1_toNat j (by unfold l0VsolvMaxP at hPpMax; omega)
+                let sb1' : L0VsolvBufs :=
+                  { sb1 with betaBestWs := sb1.betaBestWs.set j.toNat 0#64,
+                             stackBs := sb1.stackBs.set j.toNat 0#8 }
+                refine ⟨by rw [hj1]; omega, sb1',
+                  ⟨by simp [sb1', hWf1.1], hWf1.2.1, hWf1.2.2.1, hWf1.2.2.2.1, hWf1.2.2.2.2.1,
+                    hWf1.2.2.2.2.2.1, by simp [sb1', hWf1.2.2.2.2.2.2]⟩,
+                  fun k hk => ?_, fun k hk => ?_,
+                  (dfsFullMem_iff_expMem st0 (dfsPtEq_refl st0) sb1' _).mpr
+                    (by unfold DfsExpMem; dsimp only [sb1']; framecalc)⟩
+                · rw [hj1] at hk; dsimp only [sb1']
+                  by_cases hkj : k.val = j.toNat
+                  · rw [hkj]
+                    simp [List.getD_eq_getElem?_getD, show j.toNat < sb1.betaBestWs.length by omega]
+                  · have hne : j.toNat ≠ k.val := by omega
+                    simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
+                    exact hZeroB1 k (by omega)
+                · rw [hj1] at hk; dsimp only [sb1']
+                  by_cases hkj : k.val = j.toNat
+                  · rw [hkj]
+                    simp [List.getD_eq_getElem?_getD, show j.toNat < sb1.stackBs.length by omega]
+                  · have hne : j.toNat ≠ k.val := by omega
+                    simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
+                    exact hZero1 k (by omega)
+            · ftactic =>
+                have hZeroBAll : ∀ k : Fin P.p, sb1.betaBestWs.getD k.val 0#64 = 0#64 :=
+                  fun k => hZeroB1 k (by omega)
+                have hRootAll : ∀ k : Fin P.p, sb1.stackBs.getD k.val 0#8 = 0#8 :=
+                  fun k => hZero1 k (by omega)
+                have hmPrCall :
+                    (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+                      array64 st0.pBetaBest sb1.betaBestWs ⋆
+                      BwenCertOutMem stPtr st0.cert ⋆
+                      (array64 (stPtr + 72#64)
+                          [st0.pBetaBest, st0.pBetaCand, st0.pThetaCand, st0.pRCand, st0.pWork2n,
+                           st0.pCurAssign, st0.pStackBuf, st0.bestPHi, st0.minDLo, st0.maxGapHi,
+                           st0.nodesExplored] ⋆
+                        array64 st0.pBetaCand sb1.betaCandWs ⋆
+                        array64 st0.pThetaCand sb1.thetaCandWs ⋆ array64 st0.pRCand sb1.rCandWs ⋆
+                        array64 st0.pWork2n sb1.w2nWs ⋆
+                        array (t := i8) st0.pCurAssign sb1.curAssignBs ⋆
+                        array (t := i8) st0.pStackBuf sb1.stackBs ⋆ R)) m1 := by
+                  have h1 := (dfsFullMem_iff_expMem st0 (dfsPtEq_refl st0) sb1 m1).mpr hm1
+                  unfold L0VsolvStateMem at h1; rw [l0StateMem_split_cert] at h1
+                  exact sep_cast h1 (by ac_rfl)
+                refine head_wp_call
+                  (vs := (probPtr, lam0Ptr, st0.pBetaBest, stPtr, ())) rfl
+                  (hLeafPrimal (probPtr, lam0Ptr, st0.pBetaBest, stPtr, ()) m1 _ X
+                    ⟨ps, pb, P, lam0, lam0Ws, sb1.betaBestWs, st0.cert, _, hmPrCall,
+                      hVal, hL0Val, hlamLen, hWf1.1, hlamVal,
+                      fun ok0 cert1 m2 hm2 hok0 hPrimReg => ?_⟩)
+                let st1 : BwenL0VsolvStateStruct := { st0 with cert := cert1 }
+                have hm2Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+                    L0VsolvStateMem stPtr st1 sb1 ⋆ R) m2 := by
+                  unfold L0VsolvStateMem; rw [l0StateMem_split_cert]
+                  exact sep_cast hm2 (by ac_rfl)
+                cases ok0
+                · sym =>
+                    fsteps_nogrp
+                    tactic =>
+                      refine hQ false st1 sb1 m2 hWf1 (dfsPtEq_refl st0) hm2Full
+                        (fun h => nomatch h) ?_
+                      intro loVal hiVal hlo hhi hcurv Rg M_lam0 hReg _ _ _
+                      have hFin0 : ∀ k : Fin P.p,
+                          f64IsFinite (sb1.betaBestWs.getD k.val 0#64) = true := fun k => by
+                        rw [hZeroBAll k]; exact f64IsFinite_zero
+                      have hBox0 : P.BoxFeas
+                          (fun k : Fin P.p => f64ValRat (sb1.betaBestWs.getD k.val 0#64)) :=
+                        fun k => by
+                          dsimp only; rw [hZeroBAll k, f64ValRat_zero]
+                          exact ⟨(hL0Val.2.2.2 k).1, (hL0Val.2.2.2 k).2.1⟩
+                      exact (hPrimReg loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hFin0 hBox0).1
+                obtain ⟨hBestPHiF, hBeta0F, hBeta0Box, hBeta0Obj⟩ := hok0 rfl
+                have hInitInv : UnifiedL0OpenStackInv P lam0
+                    (fun q => f64ValRat (sb1.betaBestWs.getD q.val 0#64))
+                    (f64ValRat st1.cert.P_hi) (f64ValRat tol)
+                    (decodeStack P.p stride sb1.stackBs 1) := by
+                  rw [decodeStack_root sb1.stackBs hRootAll]
+                  exact unifiedL0_stack_init hBeta0Box hBeta0Obj
+                have hStkV1 : StackBytesValid P.p stride sb1.stackBs 1 :=
+                  stackBytesValid_init sb1.stackBs hRootAll
+                have hDepth1 : StackDepthInv (decodeStackSlot P.p stride sb1.stackBs) 1 :=
+                  stackDepthInv_init _ (decodeStackSlot_root sb1.stackBs hRootAll)
+                have hPot1 : stackPotential (decodeStack P.p stride sb1.stackBs 1) ≤
+                    2 ^ (P.p + 1) - 1 := by
+                  rw [decodeStack_root sb1.stackBs hRootAll, stackPotential_root]; omega
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    exact (dfs_loop_wp (X := X) (flags := flags) (jInit := j) (st1 := st1)
+                      hSubHi hPrimalL0 hDualL0 hScreenL0 hPropose
+                      hLeafCert hVal hL0Val hlamLen hlamVal htolF htolNN rfl rfl rfl hWf1
+                      (dfsPtEq_refl st0) hStkV1 hDepth1 hPot1 hBestPHiF hBeta0F hInitInv hm2Full
+                      (fun ok st' sb' m' hWf' hPt' hm' hSound hComp =>
+                        hQ ok st' sb' m' hWf' hPt' hm' hSound
+                          (fun loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hBud hFl hIt =>
+                            hComp ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, hBud, hFl,
+                              hLeafItersEq.symm ▸ hIt⟩)))
+      · intro Jli hJli
         sym =>
           fsteps_nogrp
           · tactic =>
-              have hjLt : j.toNat < P.p := by omega
-              have hj1 := bv64_add1_toNat j (by unfold l0VsolvMaxP at hPpMax; omega)
-              rw [hj1]; omega
+              have h0 : (flags >>> 16#64) = 0#64 := by assumption
+              have h := dfs_leaf_iters_eq flags; rw [ite_eq_left h0] at h; exact h
           · tactic =>
-              have hjLt : j.toNat < P.p := by omega
-              have hj1 := bv64_add1_toNat j (by unfold l0VsolvMaxP at hPpMax; omega)
-              let sb1' : L0VsolvBufs :=
-                { sb1 with betaBestWs := sb1.betaBestWs.set j.toNat 0#64,
-                           stackBs := sb1.stackBs.set j.toNat 0#8 }
-              refine ⟨by rw [hj1]; omega, sb1',
-                ⟨by simp [sb1', hWf1.1], hWf1.2.1, hWf1.2.2.1, hWf1.2.2.2.1, hWf1.2.2.2.2.1,
-                  hWf1.2.2.2.2.2.1, by simp [sb1', hWf1.2.2.2.2.2.2]⟩,
-                fun k hk => ?_,
-                (dfsFullMem_iff_expMem st0 (dfsPtEq_refl st0) sb1' _).mpr
-                  (by unfold DfsExpMem; dsimp only [sb1']; framecalc)⟩
-              rw [hj1] at hk; dsimp only [sb1']
-              by_cases hkj : k.val = j.toNat
-              · rw [hkj]
-                simp [List.getD_eq_getElem?_getD, show j.toNat < sb1.stackBs.length by omega]
-              · have hne : j.toNat ≠ k.val := by omega
-                simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-                exact hZero1 k (by omega)
-          · ftactic =>
-              have hRootAll : ∀ k : Fin P.p, sb1.stackBs.getD k.val 0#8 = 0#8 :=
-                fun k => hZero1 k (by omega)
-              have hmPrCall :
-                  (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
-                    array64 st0.pBetaBest sb1.betaBestWs ⋆ array64 st0.pWork2n sb1.w2nWs ⋆
-                    BwenCertOutMem stPtr st0.cert ⋆
-                    (array64 (stPtr + 72#64)
-                        [st0.pBetaBest, st0.pBetaCand, st0.pThetaCand, st0.pRCand, st0.pWork2n,
-                         st0.pCurAssign, st0.pStackBuf, st0.bestPHi, st0.minDLo, st0.maxGapHi,
-                         st0.nodesExplored] ⋆
-                      array64 st0.pBetaCand sb1.betaCandWs ⋆
-                      array64 st0.pThetaCand sb1.thetaCandWs ⋆ array64 st0.pRCand sb1.rCandWs ⋆
-                      array (t := i8) st0.pCurAssign sb1.curAssignBs ⋆
-                      array (t := i8) st0.pStackBuf sb1.stackBs ⋆ R)) m1 := by
-                have h1 := (dfsFullMem_iff_expMem st0 (dfsPtEq_refl st0) sb1 m1).mpr hm1
-                unfold L0VsolvStateMem at h1; rw [l0StateMem_split_cert] at h1
-                exact sep_cast h1 (by ac_rfl)
-              refine head_wp_call
-                (vs := (probPtr, lam0Ptr, st0.pBetaBest, st0.pWork2n, stPtr, ())) rfl
-                (hPrimalL0 (probPtr, lam0Ptr, st0.pBetaBest, st0.pWork2n, stPtr, ()) m1 _ X
-                  ⟨ps, pb, P, lam0, lam0Ws, sb1.betaBestWs, sb1.w2nWs, st0.cert, _, hmPrCall,
-                    hVal, hL0Val, hlamLen, hWf1.1, hWf1.2.2.2.2.1, hlamVal,
-                    fun ok0 w2n1 cert1 m2 hw2nL hm2 hok0 => ?_⟩)
-              let st1 : BwenL0VsolvStateStruct := { st0 with cert := cert1 }
-              let sb2 : L0VsolvBufs := { sb1 with w2nWs := w2n1 }
-              have hWf2 : L0VsolvBufsWf P.n P.p sb2 :=
-                ⟨hWf1.1, hWf1.2.1, hWf1.2.2.1, hWf1.2.2.2.1, hw2nL,
-                  hWf1.2.2.2.2.2.1, hWf1.2.2.2.2.2.2⟩
-              have hm2Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
-                  L0VsolvStateMem stPtr st1 sb2 ⋆ R) m2 := by
-                unfold L0VsolvStateMem; rw [l0StateMem_split_cert]
-                exact sep_cast hm2 (by ac_rfl)
-              cases ok0
-              · sym =>
-                  fsteps_nogrp
-                  tactic =>
-                    exact hQ false st1 sb2 m2 hWf2 (dfsPtEq_refl st0) hm2Full (fun h => nomatch h)
-              obtain ⟨hBestPHiF, hBeta0F, hBeta0Box, hBeta0Obj⟩ := hok0 rfl
-              have hInitInv : UnifiedL0OpenStackInv P lam0
-                  (fun q => f64ValRat (sb2.betaBestWs.getD q.val 0#64))
-                  (f64ValRat st1.cert.P_hi) (f64ValRat tol)
-                  (decodeStack P.p stride sb2.stackBs 1) := by
-                dsimp only [sb2]; rw [decodeStack_root sb1.stackBs hRootAll]
-                exact unifiedL0_stack_init hBeta0Box hBeta0Obj
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  fsplit_wp (dfs_loop_wp (st1 := st1) hSubHi hPrimalL0 hDualL0 hScreenL0 hPropose
-                    hVal hL0Val hlamLen hlamVal htolF htolNN rfl rfl rfl hWf2 (dfsPtEq_refl st0)
-                    hBestPHiF hBeta0F hInitInv hm2Full hQ)
+              have hne : (flags >>> 16#64) ≠ 0#64 := by assumption
+              have h := dfs_leaf_iters_eq flags; rw [ite_eq_right hne] at h; exact h
 
 #assert_std3 bwen_l0_vsolv_dfs_core_wp
 
