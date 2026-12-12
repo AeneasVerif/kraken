@@ -34,6 +34,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.MonoState
 public import LeanQbe.T.Frontend.C0.Cpp.MonoTemplates
 public import LeanQbe.T.Frontend.C0.Cpp.MonoTemplatesCore
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSem
+public import LeanQbe.T.Frontend.C0.Cpp.MoveSemAlias
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemCheck
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
 public import LeanQbe.T.Frontend.C0.Cpp.MultiTuMerge
