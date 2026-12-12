@@ -1451,6 +1451,156 @@ theorem sfiWrap_evalFuelFree_eq {p : FlatMod0} (hp : EncodableMod p)
   obtain ⟨e, hrun⟩ := evalFuelFree_ok_witness (encodeMod0 p) inBuf scrLen h
   exact evalFuelFree_eq_of_runSafe (sfiWrap_preserves_ok_lqb0 hp hw hrun) h'
 
+private theorem emitInstr_length_le (fns : List FlatFn0) (fn : FlatFn0) (pm : List Nat)
+    (ins : Instr0) : (emitInstr fns fn pm ins).length ≤ 2 := by
+  unfold emitInstr
+  split
+  · decide
+  · cases opKind ins.op <;> simp
+
+private theorem wrapCodeAux_length_le (fns : List FlatFn0) (fn : FlatFn0) (pm : List Nat) :
+    ∀ code, (wrapCodeAux fns fn pm code).length ≤ 2 * code.length + 1
+  | [] => by simp [wrapCodeAux]
+  | ins :: rest => by
+    simp only [wrapCodeAux, List.length_append, List.length_cons]
+    have h1 := emitInstr_length_le fns fn pm ins
+    have h2 := wrapCodeAux_length_le fns fn pm rest
+    omega
+
+private theorem buildPcMapAux_nthNat_le (fns : List FlatFn0) (fn : FlatFn0) :
+    ∀ code acc i, nthNat (buildPcMapAux fns fn acc code) i ≤ acc + 2 * code.length
+  | [], acc, i => by
+    cases i with
+    | zero => simp [buildPcMapAux, nthNat]
+    | succ _ => simp [buildPcMapAux, nthNat]
+  | ins :: rest, acc, i => by
+    cases i with
+    | zero => simp [buildPcMapAux, nthNat]
+    | succ i' =>
+      simp only [buildPcMapAux, nthNat, List.length_cons]
+      have h1 : emitLen fns fn ins ≤ 2 := by unfold emitLen; split <;> decide
+      have h2 := buildPcMapAux_nthNat_le fns fn rest (acc + emitLen fns fn ins) i'
+      omega
+
+private theorem encodeFnsWords_wrap_length_le (allFns : List FlatFn0) :
+    ∀ fns, (encodeFnsWords (fns.map (wrapFn allFns))).length ≤ 2 * (encodeFnsWords fns).length
+  | [] => by simp [encodeFnsWords]
+  | fn :: rest => by
+    simp only [List.map_cons, encodeFnsWords, encodeFn0Words, wrapFn, List.length_append,
+      List.length_cons, List.length_map]
+    have h1 := wrapCodeAux_length_le allFns fn (pcMap allFns fn) fn.code
+    have h2 := encodeFnsWords_wrap_length_le allFns rest
+    omega
+
+private theorem encodeMod0Words_wrap_length_le (p : FlatMod0) :
+    (encodeMod0Words (wrapMod0 p)).length ≤ 2 * (encodeMod0Words p).length := by
+  simp only [encodeMod0Words, wrapMod0, List.length_cons]
+  have h := encodeFnsWords_wrap_length_le p.fns p.fns
+  omega
+
+private theorem fn_code_length_le_encodeFnsWords :
+    ∀ {fns : List FlatFn0} {fn : FlatFn0}, fn ∈ fns → fn.code.length ≤ (encodeFnsWords fns).length
+  | [], _, h => by cases h
+  | f :: rest, fn, h => by
+    simp only [encodeFnsWords, encodeFn0Words, List.length_append, List.length_cons,
+      List.length_map]
+    cases List.mem_cons.mp h with
+    | inl heq => subst heq; omega
+    | inr hmem =>
+      have := fn_code_length_le_encodeFnsWords hmem
+      omega
+
+private theorem emitInstr_encodable {fns : List FlatFn0} {fn : FlatFn0} {ins x : Instr0}
+    (hcodeLt : 2 * fn.code.length < u32Mod)
+    (hins : EncodableInstr ins)
+    (hx : x ∈ emitInstr fns fn (pcMap fns fn) ins) : EncodableInstr x := by
+  unfold emitInstr at hx
+  split at hx
+  · simp only [List.mem_singleton] at hx; subst hx
+    exact ⟨by decide, by decide, by decide, by decide, by decide⟩
+  · rcases hins with ⟨hop, hdst, hs1, hs2, himm⟩
+    cases hkind : opKind ins.op <;> rw [hkind] at hx <;> dsimp only at hx
+    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
+    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
+    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
+    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl
+      · refine ⟨by simp [mkSfiCheckMem, mkInstr0, opSfiCheckMem],
+          by simp [mkSfiCheckMem, mkInstr0], hs1, by simp [mkSfiCheckMem, mkInstr0], ?_⟩
+        simp only [mkSfiCheckMem, mkInstr0, memOpWidth, u32Mod]; split <;> omega
+      · exact ⟨hop, hdst, hs1, hs2, himm⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl
+      · refine ⟨by simp [mkSfiCheckMem, mkInstr0, opSfiCheckMem],
+          by simp [mkSfiCheckMem, mkInstr0], hs1, by simp [mkSfiCheckMem, mkInstr0], ?_⟩
+        simp only [mkSfiCheckMem, mkInstr0, memOpWidth, u32Mod]; split <;> omega
+      · exact ⟨hop, hdst, hs1, hs2, himm⟩
+    · simp only [List.mem_singleton] at hx; subst hx
+      have hpc := buildPcMapAux_nthNat_le fns fn fn.code 0 ins.imm
+      exact ⟨hop, hdst, hs1, hs2, by dsimp only [pcMap]; omega⟩
+    · simp only [List.mem_singleton] at hx; subst hx
+      have hpc := buildPcMapAux_nthNat_le fns fn fn.code 0 ins.imm
+      exact ⟨hop, hdst, hs1, hs2, by dsimp only [pcMap]; omega⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl
+      · exact ⟨by decide, by decide, by decide, by decide, by decide⟩
+      · exact ⟨hop, hdst, hs1, hs2, himm⟩
+    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
+    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
+    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
+    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
+    · simp only [List.mem_singleton] at hx; subst hx; exact ⟨hop, hdst, hs1, hs2, himm⟩
+
+private theorem wrapCodeAux_encodable {fns : List FlatFn0} {fn : FlatFn0}
+    (hcodeLt : 2 * fn.code.length < u32Mod) :
+    ∀ code, (∀ ins, ins ∈ code → EncodableInstr ins) →
+      ∀ x, x ∈ wrapCodeAux fns fn (pcMap fns fn) code → EncodableInstr x
+  | [], _, x, hx => by
+    simp only [wrapCodeAux, List.mem_singleton] at hx; subst hx
+    exact ⟨by decide, by decide, by decide, by decide, by decide⟩
+  | ins :: rest, hall, x, hx => by
+    simp only [wrapCodeAux, List.mem_append] at hx
+    cases hx with
+    | inl h1 =>
+      exact emitInstr_encodable hcodeLt (hall ins (List.mem_cons_self ..)) h1
+    | inr h2 =>
+      exact wrapCodeAux_encodable hcodeLt rest (fun i hi => hall i (List.mem_cons_of_mem _ hi)) x h2
+
+/-- Wire-size headroom lemma discharging `EncodableMod (sfiWrap p)` automatically whenever
+`EncodableMod p` holds and `p` uses at most half of the 256 MB `LQB0` wire budget. -/
+theorem encodableMod_sfiWrap_of_headroom {p : FlatMod0} (hp : EncodableMod p)
+    (hhead : (encodeMod0Words p).length * 16 < 2 ^ 28) : EncodableMod (sfiWrap p) := by
+  unfold sfiWrap
+  by_cases hm : moduleOkBool p = true
+  · simp only [hm, ↓reduceIte]; exact hp
+  · simp only [hm, Bool.false_eq_true, ↓reduceIte]
+    by_cases hh : headerOk p = true
+    · simp only [hh, ↓reduceIte]
+      rcases hp with ⟨hOut, hDepth, hFnsLen, hFnsEnc, _⟩
+      have hwrapWords := encodeMod0Words_wrap_length_le p
+      refine ⟨hOut, hDepth, by simpa [wrapMod0] using hFnsLen, ?_, by omega⟩
+      intro wfn hwfn
+      simp only [wrapMod0, List.mem_map] at hwfn
+      rcases hwfn with ⟨fn, hfnMem, rfl⟩
+      rcases hFnsEnc fn hfnMem with ⟨hArgs, hRegs, _, hIns⟩
+      have hcodeLe : fn.code.length ≤ (encodeMod0Words p).length := by
+        have h1 := fn_code_length_le_encodeFnsWords hfnMem
+        simp only [encodeMod0Words, List.length_cons]; omega
+      have h2code : 2 * fn.code.length + 1 < u32Mod := by
+        dsimp only [u32Mod]; omega
+      refine ⟨hArgs, hRegs,
+        Nat.lt_of_le_of_lt (wrapCodeAux_length_le p.fns fn (pcMap p.fns fn) fn.code) h2code,
+        wrapCodeAux_encodable (by omega) fn.code hIns⟩
+    · simp only [hh, Bool.false_eq_true, ↓reduceIte]
+      refine ⟨by decide, by decide, by decide, ?_, by decide⟩
+      intro fn hfn
+      simp only [trapMod0, List.mem_singleton] at hfn; subst hfn
+      refine ⟨by decide, by decide, by decide, ?_⟩
+      intro ins hins
+      simp only [List.mem_singleton] at hins; subst hins
+      exact ⟨by decide, by decide, by decide, by decide, by decide⟩
+
 end
 
 /-! ## 5. Unchecked Native-Machine Memory & Call-Depth Safety (`ModuleOk` -> `GuardInv`) -/

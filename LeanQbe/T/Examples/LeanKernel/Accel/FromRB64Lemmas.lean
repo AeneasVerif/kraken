@@ -1135,13 +1135,7 @@ theorem lowerFn_spec {P : RB64.Prog} {fnPerm : Nat → Nat} {fn : RB64.FnInfo}
               · split at hl
                 · split at hl
                   · exact emitCmp64_pos hl
-                  · cases hc' : emitCmp64 _ _ _ _ _ _ with
-                    | none => rw [hc'] at hl; cases hl
-                    | some bd =>
-                      rw [hc'] at hl
-                      have hbd := emitCmp64_pos hc'
-                      dsimp only at hl
-                      split at hl <;> (cases hl; simp; try omega)
+                  · split at hl <;> first | (cases hl; simp; omega) | (cases hl; done)
                 · cases hl
             · split at hl
               · split at hl <;> first | (cases hl; simp; try omega; done) | (cases hl; done)

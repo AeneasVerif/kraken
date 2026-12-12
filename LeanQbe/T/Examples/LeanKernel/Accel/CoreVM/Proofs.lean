@@ -606,31 +606,39 @@ theorem vmStateOk_init {m0 : FlatMod0} {fn0 : FlatFn0} {rest : List FlatFn0}
       rw [nthNat_append_right (by simp) (by simp [abiNumArgs]; omega), nthNat_replicate_zero]
     rw [hnth]; exact ⟨by dsimp only [u64Mod]; omega, rfl⟩
 
-/-- Carve `Eq (workBs.At workPtr)` into `(hdr16, arenaIn0, arenaRest0, vmWords0, slack)`. -/
+/-- Carve `Eq (workBs.At workPtr)` into `(hdr16, arenaIn0, arenaRest0, arenaPad, vmWords0, slack)`,
+placing `vmWords0` at 8-byte-aligned offset `16 + ((inLen + restLen + 7) / 8) * 8`. -/
 theorem workBs_carve5 {workPtr : BitVec 64} {workBs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (inLen restLen maxDepth : Nat)
     (hneed : requiredWorkLen (inLen + restLen) maxDepth ≤ workBs.length)
     (hfit : workBs.length ≤ 2 ^ 64)
     (hm : (Eq (workBs.At workPtr) ⋆ R) m) :
-    ∃ (hdr16 arenaIn0 arenaRest0 slack : List UInt8) (vmWords0 : List (BitVec 64)),
+    ∃ (hdr16 arenaIn0 arenaRest0 arenaPad slack : List UInt8) (vmWords0 : List (BitVec 64)),
       hdr16.length = 16 ∧ arenaIn0.length = inLen ∧ arenaRest0.length = restLen ∧
+      arenaPad.length = ((inLen + restLen + 7) / 8) * 8 - (inLen + restLen) ∧
       vmWords0.length = vmHeaderWords + (maxDepth + 1) * vmFrameWords ∧
       slack.length = workBs.length - requiredWorkLen (inLen + restLen) maxDepth ∧
       (Eq (hdr16.At workPtr) ⋆
         Eq (arenaIn0.At (workPtr + 16#64)) ⋆
         Eq (arenaRest0.At (workPtr + 16#64 + BitVec.ofNat 64 inLen)) ⋆
-        array64 (workPtr + 16#64 + BitVec.ofNat 64 (inLen + restLen)) vmWords0 ⋆
+        Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 (inLen + restLen))) ⋆
+        array64 (workPtr + 16#64 + BitVec.ofNat 64 (((inLen + restLen + 7) / 8) * 8)) vmWords0 ⋆
         Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen (inLen + restLen) maxDepth))) ⋆
         R) m := by
   let arenaLen := inLen + restLen
+  let arenaAligned := ((arenaLen + 7) / 8) * 8
+  let padLen := arenaAligned - arenaLen
   let vmWordsN := vmHeaderWords + (maxDepth + 1) * vmFrameWords
   let vmBytesN := 8 * vmWordsN
-  have hreq : requiredWorkLen arenaLen maxDepth = 16 + arenaLen + vmBytesN := by
+  have halignGe : arenaLen ≤ arenaAligned := by dsimp only [arenaAligned]; omega
+  have hreq : requiredWorkLen arenaLen maxDepth = 16 + arenaAligned + vmBytesN := by
     dsimp only [requiredWorkLen, vmResultHdrBytes, vmFrameBytes, vmBytesN, vmWordsN,
-      vmHeaderWords, vmFrameWords]; omega
-  have hneed' : 16 + inLen + restLen + vmBytesN ≤ workBs.length := by
-    have : requiredWorkLen (inLen + restLen) maxDepth = 16 + inLen + restLen + vmBytesN := by
-      rw [show inLen + restLen = arenaLen from rfl, hreq]; dsimp only [arenaLen]; omega
+      vmHeaderWords, vmFrameWords, arenaAligned]; omega
+  have hneed' : 16 + inLen + restLen + padLen + vmBytesN ≤ workBs.length := by
+    have : requiredWorkLen (inLen + restLen) maxDepth =
+        16 + inLen + restLen + padLen + vmBytesN := by
+      rw [show inLen + restLen = arenaLen from rfl, hreq]
+      dsimp only [arenaLen, padLen]; omega
     omega
   have hmBA : (byteArr workPtr workBs ⋆ R) m := by rwa [byteArr_eq_At workPtr workBs hfit]
   rw [byteArr_split workPtr workBs (by omega : 16 ≤ workBs.length)] at hmBA
@@ -649,90 +657,118 @@ theorem workBs_carve5 {workPtr : BitVec 64} {workBs : List UInt8} {R : Mem 64 �
   let tail3 := tail2.drop restLen
   have hlenR : arenaRest0.length = restLen := List.length_take_of_le (by omega)
   have hlenT3 : tail3.length = workBs.length - 16 - inLen - restLen := by simp [tail3, hlenT2]
-  have hpVm : workPtr + 16#64 + BitVec.ofNat 64 inLen + BitVec.ofNat 64 restLen =
+  have hpPad : workPtr + 16#64 + BitVec.ofNat 64 inLen + BitVec.ofNat 64 restLen =
       workPtr + 16#64 + BitVec.ofNat 64 arenaLen := ptr_add_ofNat_assoc _ _ _
-  rw [hpVm, byteArr_split (workPtr + 16#64 + BitVec.ofNat 64 arenaLen) tail3
-    (by omega : vmBytesN ≤ tail3.length)] at hmBA
-  let vmBs := tail3.take vmBytesN
-  let slack := tail3.drop vmBytesN
+  rw [hpPad, byteArr_split (workPtr + 16#64 + BitVec.ofNat 64 arenaLen) tail3
+    (by omega : padLen ≤ tail3.length)] at hmBA
+  let arenaPad := tail3.take padLen
+  let tail4 := tail3.drop padLen
+  have hlenP : arenaPad.length = padLen := List.length_take_of_le (by omega)
+  have hlenT4 : tail4.length = workBs.length - 16 - inLen - restLen - padLen := by
+    simp [tail4, hlenT3]
+  have hpVm : workPtr + 16#64 + BitVec.ofNat 64 arenaLen + BitVec.ofNat 64 padLen =
+      workPtr + 16#64 + BitVec.ofNat 64 arenaAligned := by
+    rw [ptr_add_ofNat_assoc, show arenaLen + padLen = arenaAligned by dsimp only [padLen]; omega]
+  rw [hpVm, byteArr_split (workPtr + 16#64 + BitVec.ofNat 64 arenaAligned) tail4
+    (by omega : vmBytesN ≤ tail4.length)] at hmBA
+  let vmBs := tail4.take vmBytesN
+  let slack := tail4.drop vmBytesN
   have hlenV : vmBs.length = vmBytesN := List.length_take_of_le (by omega)
   have hlenS : slack.length = workBs.length - requiredWorkLen arenaLen maxDepth := by
-    simp [slack, hlenT3, hreq]; omega
-  have hpSl : workPtr + 16#64 + BitVec.ofNat 64 arenaLen + BitVec.ofNat 64 vmBytesN =
+    simp [slack, hlenT4, hreq, padLen, arenaLen]; omega
+  have hpSl : workPtr + 16#64 + BitVec.ofNat 64 arenaAligned + BitVec.ofNat 64 vmBytesN =
       workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLen maxDepth) := by
-    rw [ptr_add_ofNat_assoc workPtr 16 arenaLen, ptr_add_ofNat_assoc, ← hreq]
+    rw [ptr_add_ofNat_assoc workPtr 16 arenaAligned, ptr_add_ofNat_assoc, ← hreq]
   rw [hpSl] at hmBA
-  have hmVmFirst : (byteArr (workPtr + 16#64 + BitVec.ofNat 64 arenaLen) vmBs ⋆
+  have hmVmFirst : (byteArr (workPtr + 16#64 + BitVec.ofNat 64 arenaAligned) vmBs ⋆
       (byteArr workPtr hdr16 ⋆ byteArr (workPtr + 16#64) arenaIn0 ⋆
         byteArr (workPtr + 16#64 + BitVec.ofNat 64 inLen) arenaRest0 ⋆
+        byteArr (workPtr + 16#64 + BitVec.ofNat 64 arenaLen) arenaPad ⋆
         byteArr (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLen maxDepth)) slack ⋆ R)) m := by
     framecalc using hmBA
   rcases sep_iff.mp hmVmFirst with ⟨ml, mr, hun, hdisj, hl, hr⟩
   obtain ⟨vmWords0, hvmLen0, hvmArr⟩ := byteArr_to_array64 vmWordsN hlenV (by omega) hl
-  have hmArr : (array64 (workPtr + 16#64 + BitVec.ofNat 64 arenaLen) vmWords0 ⋆
+  have hmArr : (array64 (workPtr + 16#64 + BitVec.ofNat 64 arenaAligned) vmWords0 ⋆
       (byteArr workPtr hdr16 ⋆ byteArr (workPtr + 16#64) arenaIn0 ⋆
         byteArr (workPtr + 16#64 + BitVec.ofNat 64 inLen) arenaRest0 ⋆
+        byteArr (workPtr + 16#64 + BitVec.ofNat 64 arenaLen) arenaPad ⋆
         byteArr (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLen maxDepth)) slack ⋆ R)) m :=
     sep_iff.mpr ⟨ml, mr, hun, hdisj, hvmArr, hr⟩
   rw [byteArr_eq_At workPtr hdr16 (by omega),
     byteArr_eq_At (workPtr + 16#64) arenaIn0 (by omega),
     byteArr_eq_At (workPtr + 16#64 + BitVec.ofNat 64 inLen) arenaRest0 (by omega),
+    byteArr_eq_At (workPtr + 16#64 + BitVec.ofNat 64 arenaLen) arenaPad (by omega),
     byteArr_eq_At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLen maxDepth)) slack
       (by omega)] at hmArr
-  exact ⟨hdr16, arenaIn0, arenaRest0, slack, vmWords0, hlenH, hlenI, hlenR, hvmLen0, hlenS,
-    by framecalc using hmArr⟩
+  exact ⟨hdr16, arenaIn0, arenaRest0, arenaPad, slack, vmWords0,
+    hlenH, hlenI, hlenR, hlenP, hvmLen0, hlenS, by framecalc using hmArr⟩
 
-/-- Re-glue `(hdr16, arenaBs', vmWords', slack)` back into a single `Eq (workBs'.At workPtr)`. -/
-theorem workBs_glue4 {workPtr : BitVec 64} {hdr16 arenaBs' slack : List UInt8}
+/-- Re-glue `(hdr16, arenaBs', arenaPad, vmWords', slack)` back into a single
+`Eq (workBs'.At workPtr)`. -/
+theorem workBs_glue4 {workPtr : BitVec 64} {hdr16 arenaBs' arenaPad slack : List UInt8}
     {vmWords' : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     {arenaLen maxDepth workLen : Nat}
     (hlenH : hdr16.length = 16) (hlenA : arenaBs'.length = arenaLen)
+    (hlenP : arenaPad.length = ((arenaLen + 7) / 8) * 8 - arenaLen)
     (hlenV : vmWords'.length = vmHeaderWords + (maxDepth + 1) * vmFrameWords)
     (hlenS : slack.length = workLen - requiredWorkLen arenaLen maxDepth)
     (hneed : requiredWorkLen arenaLen maxDepth ≤ workLen) (hfit : workLen ≤ 2 ^ 64)
     (hm : (Eq (hdr16.At workPtr) ⋆ Eq (arenaBs'.At (workPtr + 16#64)) ⋆
-      array64 (workPtr + 16#64 + BitVec.ofNat 64 arenaLen) vmWords' ⋆
+      Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 arenaLen)) ⋆
+      array64 (workPtr + 16#64 + BitVec.ofNat 64 (((arenaLen + 7) / 8) * 8)) vmWords' ⋆
       Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLen maxDepth))) ⋆ R) m) :
     ∃ workBs' : List UInt8,
       workBs'.length = workLen ∧
       workBs'.take 16 = hdr16 ∧
       (workBs'.drop 16).take arenaLen = arenaBs' ∧
       (Eq (workBs'.At workPtr) ⋆ R) m := by
-  have hmV : (array64 (workPtr + 16#64 + BitVec.ofNat 64 arenaLen) vmWords' ⋆
+  let arenaAligned := ((arenaLen + 7) / 8) * 8
+  have halignGe : arenaLen ≤ arenaAligned := by dsimp only [arenaAligned]; omega
+  have hmV : (array64 (workPtr + 16#64 + BitVec.ofNat 64 arenaAligned) vmWords' ⋆
       (Eq (hdr16.At workPtr) ⋆ Eq (arenaBs'.At (workPtr + 16#64)) ⋆
+        Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 arenaLen)) ⋆
         Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLen maxDepth))) ⋆ R)) m := by
     framecalc using hm
   obtain ⟨vmBs', hvmBsL, hmBA⟩ := array64_to_byteArr_frame hmV
-  have hreq : requiredWorkLen arenaLen maxDepth = 16 + arenaLen + 8 * vmWords'.length := by
+  have hreq : requiredWorkLen arenaLen maxDepth = 16 + arenaAligned + 8 * vmWords'.length := by
     rw [hlenV]; dsimp only [requiredWorkLen, vmResultHdrBytes, vmFrameBytes, vmHeaderWords,
-      vmFrameWords]; omega
+      vmFrameWords, arenaAligned]; omega
   rw [← byteArr_eq_At workPtr hdr16 (by omega),
     ← byteArr_eq_At (workPtr + 16#64) arenaBs' (by omega),
+    ← byteArr_eq_At (workPtr + 16#64 + BitVec.ofNat 64 arenaLen) arenaPad (by omega),
     ← byteArr_eq_At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLen maxDepth)) slack
       (by omega)] at hmBA
-  have hmOrd : ((((byteArr workPtr hdr16 ⋆ byteArr (workPtr + 16#64) arenaBs') ⋆
-      byteArr (workPtr + 16#64 + BitVec.ofNat 64 arenaLen) vmBs') ⋆
+  have hmOrd : (((((byteArr workPtr hdr16 ⋆ byteArr (workPtr + 16#64) arenaBs') ⋆
+      byteArr (workPtr + 16#64 + BitVec.ofNat 64 arenaLen) arenaPad) ⋆
+      byteArr (workPtr + 16#64 + BitVec.ofNat 64 arenaAligned) vmBs') ⋆
       byteArr (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLen maxDepth)) slack) ⋆ R) m := by
     framecalc using hmBA
   rw [byteArr_join (by rw [hlenH] : workPtr + 16#64 = workPtr + BitVec.ofNat 64 hdr16.length),
     byteArr_join (by rw [ptr_add_ofNat_assoc, List.length_append, hlenH, hlenA]),
     byteArr_join (by
-      rw [List.length_append, List.length_append, hlenH, hlenA, hvmBsL, ← hreq])] at hmOrd
-  let workBs' := hdr16 ++ arenaBs' ++ vmBs' ++ slack
+      rw [ptr_add_ofNat_assoc, List.length_append, List.length_append, hlenH, hlenA, hlenP,
+        show 16 + arenaLen + (((arenaLen + 7) / 8) * 8 - arenaLen) = 16 + arenaAligned by
+          dsimp only [arenaAligned]; omega]),
+    byteArr_join (by
+      rw [List.length_append, List.length_append, List.length_append, hlenH, hlenA, hlenP,
+        hvmBsL, show 16 + arenaLen + (((arenaLen + 7) / 8) * 8 - arenaLen) + 8 * vmWords'.length =
+          requiredWorkLen arenaLen maxDepth by
+        rw [hreq]; dsimp only [arenaAligned]; omega])] at hmOrd
+  let workBs' := hdr16 ++ arenaBs' ++ arenaPad ++ vmBs' ++ slack
   have hlenW : workBs'.length = workLen := by
-    simp only [workBs', List.length_append, hlenH, hlenA, hvmBsL, hlenS]; omega
+    simp only [workBs', List.length_append, hlenH, hlenA, hlenP, hvmBsL, hlenS]; omega
   rw [byteArr_eq_At workPtr workBs' (by omega)] at hmOrd
   refine ⟨workBs', hlenW, ?_, ?_, hmOrd⟩
   · simp [workBs', List.append_assoc, List.take_append_of_le_length (by omega : 16 ≤ hdr16.length),
       List.take_of_length_le (by omega : hdr16.length ≤ 16)]
-  · have hdrop : workBs'.drop 16 = arenaBs' ++ vmBs' ++ slack := by
-      have hcat : workBs' = hdr16 ++ (arenaBs' ++ vmBs' ++ slack) := by
+  · have hdrop : workBs'.drop 16 = arenaBs' ++ arenaPad ++ vmBs' ++ slack := by
+      have hcat : workBs' = hdr16 ++ (arenaBs' ++ arenaPad ++ vmBs' ++ slack) := by
         simp [workBs', List.append_assoc]
       rw [hcat, List.drop_append_of_le_length (by omega), ← hlenH, List.drop_length,
         List.nil_append]
-    rw [hdrop, show arenaBs' ++ vmBs' ++ slack = arenaBs' ++ (vmBs' ++ slack) by
-      simp [List.append_assoc], List.take_append_of_le_length (by omega), ← hlenA,
-      List.take_length]
+    rw [hdrop, show arenaBs' ++ arenaPad ++ vmBs' ++ slack =
+        arenaBs' ++ (arenaPad ++ vmBs' ++ slack) by simp [List.append_assoc],
+      List.take_append_of_le_length (by omega), ← hlenA, List.take_length]
 
 private theorem coreVmExecRel_of_ok {progBs inBs workBs' hdr16 hdr1 hdr2 arenaBs' : List UInt8}
     {m0 : FlatMod0} {st0 : ExecState}
@@ -814,9 +850,30 @@ private theorem bv64_arena_toNat {inLen outBv scrBv : BitVec 64} {inN outN scrN 
   dsimp only [maxBufLen, maxArenaLen] at hinLe houtLe hscrLe
   rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
 
+private theorem bv64_eq_ofNat_of_toNat {v : BitVec 64} {n : Nat} (hv : v.toNat = n) :
+    v = BitVec.ofNat 64 n :=
+  BitVec.eq_of_toNat_eq (by rw [hv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hv ▸ v.isLt)])
+
+private theorem bv64_zeroCnt_eq {x : BitVec 64} {n : Nat}
+    (hx : x = BitVec.ofNat 64 n) (hge : 6 ≤ n) (hle : n ≤ maxRegs) :
+    (x - (6 : BitVec 64)).toNat = n - 6 := by
+  dsimp only [maxRegs] at hle
+  rw [hx, BitVec.toNat_sub, BitVec.toNat_ofNat, show (6 : BitVec 64).toNat = 6 from rfl]
+  omega
+
+private theorem bv64_align8_toNat {v : BitVec 64} {n : Nat}
+    (hv : v.toNat = n) (hle : n ≤ maxArenaLen) :
+    (((v + 7) >>> (3 : Nat)) <<< (3 : Nat)).toNat = ((n + 7) / 8) * 8 := by
+  rw [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_add, hv]
+  have h7 : (7 : BitVec 64).toNat = 7 := rfl
+  rw [h7]
+  dsimp only [maxArenaLen] at hle
+  rw [Nat.mod_eq_of_lt (by omega), Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
+  rw [Nat.mod_eq_of_lt (by omega)]
+
 private theorem needWork_expr_eq {arenaN mdN : Nat}
     (harenaLe : arenaN ≤ maxArenaLen) (hmdLe : mdN ≤ maxAllowedDepth) :
-    (BitVec.toNat (16 : BitVec 64) + arenaN + BitVec.toNat (64 : BitVec 64) +
+    (BitVec.toNat (16 : BitVec 64) + ((arenaN + 7) / 8) * 8 + BitVec.toNat (64 : BitVec 64) +
       (mdN + BitVec.toNat (1 : BitVec 64)) % 2 ^ 64 * BitVec.toNat (2080 : BitVec 64)) % 2 ^ 64 =
       requiredWorkLen arenaN mdN := by
   have h16 : BitVec.toNat (16 : BitVec 64) = 16 := rfl
@@ -936,8 +993,15 @@ theorem lqb0_exec_wp (Γ : Env)
           Nat.mod_eq_of_lt (by dsimp only [maxBufLen, maxArenaLen] at hinLe houtLe hscrLe; omega)]
           at hcAr
         exact Nat.le_of_not_lt hcAr
+      have harenaToNat : (inLen + (w1 &&& 0xFFFFFFFF) + scrBv).toNat =
+          inBs.length + m0.outLen + scrLen :=
+        bv64_arena_toNat hinL.symm houtBv hscrBv hinLe houtLe hscrLe
+      have halignToNat :
+          ((((inLen + (w1 &&& 0xFFFFFFFF) + scrBv) + 7) >>> (3 : Nat)) <<<
+            (3 : Nat)).toNat = ((inBs.length + m0.outLen + scrLen + 7) / 8) * 8 :=
+        bv64_align8_toNat harenaToNat harenaLe
       have hltW : workLen < requiredWorkLen (inBs.length + m0.outLen + scrLen) m0.maxDepth := by
-        rw [← hinL, houtBv, hscrBv, hmdNat, hworkBv, needWork_expr_eq harenaLe hmdLe] at hc
+        rw [halignToNat, hmdNat, hworkBv, needWork_expr_eq harenaLe hmdLe] at hc
         exact hc
       cases hfl : m0.fns with
       | nil => simp [hfl] at hnfPos
@@ -959,8 +1023,12 @@ theorem lqb0_exec_wp (Γ : Env)
           Nat.mod_eq_of_lt (by dsimp only [maxBufLen, maxArenaLen] at hinLe houtLe hscrLe; omega)]
           at hcAr
         exact Nat.le_of_not_lt hcAr
+      have halignToNat :
+          ((((inLen + (w1 &&& 0xFFFFFFFF) + scrBv) + 7) >>> (3 : Nat)) <<<
+            (3 : Nat)).toNat = ((arenaLenN + 7) / 8) * 8 :=
+        bv64_align8_toNat harenaToNat harenaLe
       have hworkGe : requiredWorkLen arenaLenN m0.maxDepth ≤ workLen := by
-        rw [← hinL, houtBv, hscrBv, hmdNat, hworkBv, needWork_expr_eq harenaLe hmdLe] at hc
+        rw [halignToNat, hmdNat, hworkBv, needWork_expr_eq harenaLe hmdLe] at hc
         exact Nat.le_of_not_lt hc
       cases hfl : m0.fns with
       | nil => simp [hfl] at hnfPos
@@ -972,43 +1040,38 @@ theorem lqb0_exec_wp (Γ : Env)
         subst fn0'
         have hfn0Word : fnWordOff m0.fns 0 = 2 := by simp [hfl, fnWordOff, fnWordOffAux]
         rw [hfn0Word] at hfn0Off hnr0Eq hcl0Eq
-        have hinBv : inLen = BitVec.ofNat 64 inBs.length := by
-          apply BitVec.eq_of_toNat_eq
-          rw [← hinL, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by dsimp only [maxBufLen] at hinLe; omega)]
-        have houtBvEq : w1 &&& 0xFFFFFFFF = BitVec.ofNat 64 m0.outLen := by
-          apply BitVec.eq_of_toNat_eq
-          rw [houtBv, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by dsimp only [maxBufLen] at houtLe; omega)]
-        have hscrBvEq : scrBv = BitVec.ofNat 64 scrLen := by
-          apply BitVec.eq_of_toNat_eq
-          rw [hscrBv, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by dsimp only [maxArenaLen] at hscrLe; omega)]
-        have harenaBv : inLen + (w1 &&& 0xFFFFFFFF) + scrBv = BitVec.ofNat 64 arenaLenN := by
-          apply BitVec.eq_of_toNat_eq
-          rw [harenaToNat, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by dsimp only [maxArenaLen] at harenaLe; omega)]
+        have hinBv : inLen = BitVec.ofNat 64 inBs.length := bv64_eq_ofNat_of_toNat hinL.symm
+        have houtBvEq : w1 &&& 0xFFFFFFFF = BitVec.ofNat 64 m0.outLen :=
+          bv64_eq_ofNat_of_toNat houtBv
+        have hscrBvEq : scrBv = BitVec.ofNat 64 scrLen := bv64_eq_ofNat_of_toNat hscrBv
         have hrestToNat : ((w1 &&& 0xFFFFFFFF) + scrBv).toNat = m0.outLen + scrLen := by
           rw [BitVec.toNat_add, houtBv, hscrBv]
-          dsimp only [maxBufLen, maxArenaLen] at houtLe hscrLe
-          exact Nat.mod_eq_of_lt (by omega)
-        have hioEq : inLen + (w1 &&& 0xFFFFFFFF) = BitVec.ofNat 64 (inBs.length + m0.outLen) := by
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_add, ← hinL, houtBv, BitVec.toNat_ofNat]
-        have hfuelBvEq : fuelBv = BitVec.ofNat 64 fuel := by
-          apply BitVec.eq_of_toNat_eq
-          rw [hfuelBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [← hfuelBv]; exact fuelBv.isLt)]
-        obtain ⟨hdr16, arenaIn0, arenaRest0, slack, vmWords0, hH, hI, hR, hVL, hS, hmCarve⟩ :=
+          dsimp only [maxBufLen, maxArenaLen] at houtLe hscrLe; exact Nat.mod_eq_of_lt (by omega)
+        have hioEq : inLen + (w1 &&& 0xFFFFFFFF) = BitVec.ofNat 64 (inBs.length + m0.outLen) :=
+          BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_add, ← hinL, houtBv, BitVec.toNat_ofNat])
+        have hfuelBvEq : fuelBv = BitVec.ofNat 64 fuel := bv64_eq_ofNat_of_toNat hfuelBv
+        have halignBv :
+            (((inLen + (w1 &&& 0xFFFFFFFF) + scrBv) + 7) >>> (3 : Nat)) <<<
+              (3 : Nat) = BitVec.ofNat 64 (((arenaLenN + 7) / 8) * 8) :=
+          bv64_eq_ofNat_of_toNat halignToNat
+        obtain ⟨hdr16, arenaIn0, arenaRest0, arenaPad, slack, vmWords0,
+            hH, hI, hR, hP, hVL, hS, hmCarve⟩ :=
           workBs_carve5 (m := m) (R := Eq (progBs.At modPtr) ⋆ Eq (inBs.At inPtr) ⋆
             Eq (cfgBs.At cfgPtr) ⋆ R) inBs.length (m0.outLen + scrLen) m0.maxDepth
             (by rw [hworkL, show inBs.length + (m0.outLen + scrLen) = arenaLenN by
                   dsimp only [arenaLenN]; omega]; exact hworkGe)
             (by omega) (by framecalc using hm)
-        let vmPtr := workPtr + 16#64 + BitVec.ofNat 64 arenaLenN
-        have hvmPtrEq : workPtr + 16#64 + (inLen + (w1 &&& 0xFFFFFFFF) + scrBv) = vmPtr := by
-          rw [harenaBv]
+        let vmPtr := workPtr + 16#64 + BitVec.ofNat 64 (((arenaLenN + 7) / 8) * 8)
+        have hvmPtrEq :
+            workPtr + 16#64 +
+              ((((inLen + (w1 &&& 0xFFFFFFFF) + scrBv) + 7) >>> (3 : Nat)) <<<
+                (3 : Nat)) = vmPtr := by
+          rw [halignBv]
+        have hP' : arenaPad.length = ((arenaLenN + 7) / 8) * 8 - arenaLenN := by
+          simpa [arenaLenN, Nat.add_assoc] using hP
         have hmCarve' : (Eq (hdr16.At workPtr) ⋆ Eq (arenaIn0.At (workPtr + 16#64)) ⋆
             Eq (arenaRest0.At (workPtr + 16#64 + BitVec.ofNat 64 inBs.length)) ⋆
+            Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 arenaLenN)) ⋆
             array64 vmPtr vmWords0 ⋆
             Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLenN m0.maxDepth))) ⋆
             (Eq (progBs.At modPtr) ⋆ Eq (inBs.At inPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R)) m := by
@@ -1018,6 +1081,7 @@ theorem lqb0_exec_wp (Γ : Env)
         refine wp_call_copy_bytes hCopyB arenaIn0 inBs
           (Eq (hdr16.At workPtr) ⋆
             Eq (arenaRest0.At (workPtr + 16#64 + BitVec.ofNat 64 inBs.length)) ⋆
+            Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 arenaLenN)) ⋆
             array64 vmPtr vmWords0 ⋆
             Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLenN m0.maxDepth))) ⋆
             Eq (progBs.At modPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R)
@@ -1026,6 +1090,7 @@ theorem lqb0_exec_wp (Γ : Env)
         c0_hfast_nogrp_nobound
         refine wp_call_zero_bytes hZeroB arenaRest0
           (Eq (hdr16.At workPtr) ⋆ Eq (inBs.At (workPtr + 16#64)) ⋆
+            Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 arenaLenN)) ⋆
             array64 vmPtr vmWords0 ⋆
             Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLenN m0.maxDepth))) ⋆
             Eq (progBs.At modPtr) ⋆ Eq (inBs.At inPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R)
@@ -1045,17 +1110,20 @@ theorem lqb0_exec_wp (Γ : Env)
               (by simp [arenaBs0]; dsimp only [maxArenaLen] at harenaLe; omega)]
         have hm2' : (Eq (progBs.At modPtr) ⋆ Eq (arenaBs0.At (workPtr + 16#64)) ⋆
             array64 vmPtr vmWords0 ⋆ Eq (hdr16.At workPtr) ⋆
+            Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 arenaLenN)) ⋆
             Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLenN m0.maxDepth))) ⋆
             Eq (inBs.At inPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R) m2 := by
           have htmp : ((Eq (inBs.At (workPtr + 16#64)) ⋆
               Eq ((List.replicate (m0.outLen + scrLen) 0).At
                 (workPtr + 16#64 + BitVec.ofNat 64 inBs.length))) ⋆
               (Eq (progBs.At modPtr) ⋆ array64 vmPtr vmWords0 ⋆ Eq (hdr16.At workPtr) ⋆
+                Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 arenaLenN)) ⋆
                 Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLenN m0.maxDepth))) ⋆
                 Eq (inBs.At inPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R)) m2 := by framecalc using hm2
           rw [harenaJoin] at htmp; framecalc using htmp
         refine wp_call_load_le8 hLoad progBs
           (Eq (arenaBs0.At (workPtr + 16#64)) ⋆ array64 vmPtr vmWords0 ⋆ Eq (hdr16.At workPtr) ⋆
+            Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 arenaLenN)) ⋆
             Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLenN m0.maxDepth))) ⋆
             Eq (inBs.At inPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R)
           modPtr 16 rfl (by decide) hfitProg (by omega) (by framecalc using hm2')
@@ -1075,41 +1143,31 @@ theorem lqb0_exec_wp (Γ : Env)
           dsimp only [vmHeaderWords, vmFrameWords] at h1 ⊢; omega
         have hmVm0 : (array64 vmPtr vmWords0 ⋆
             (Eq (progBs.At modPtr) ⋆ Eq (arenaBs0.At (workPtr + 16#64)) ⋆ Eq (hdr16.At workPtr) ⋆
+              Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 arenaLenN)) ⋆
               Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLenN m0.maxDepth))) ⋆
               Eq (inBs.At inPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R)) m2 := by framecalc using hm2'
         have hvmSlot : ∀ i : Nat,
-            workPtr + 16#64 + (inLen + (w1 &&& 0xFFFFFFFF) + scrBv) + BitVec.ofNat 64 i * 8 =
+            workPtr + 16#64 +
+              ((((inLen + (w1 &&& 0xFFFFFFFF) + scrBv) + 7) >>> (3 : Nat)) <<<
+                (3 : Nat)) + BitVec.ofNat 64 i * 8 =
             vmPtr + BitVec.ofNat 64 (8 * i) := fun i => by
           rw [hvmPtrEq, vm_ptr_add_idx]
         c0_hfast_nogrp_nobound
         refine wp_store_vm 0 (hvmSlot 0) (by omega) hmVm0 fun _ h0 => ?_; clear hmVm0
-        refine wp_store_vm_c0 1 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h0 fun _ h1 => ?_; clear h0
-        refine wp_store_vm_c0 2 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h1 fun _ h2 => ?_; clear h1
-        refine wp_store_vm_c0 3 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h2 fun _ h3 => ?_; clear h2
-        refine wp_store_vm_c0 4 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h3 fun _ h4 => ?_; clear h3
-        refine wp_store_vm_c0 5 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h4 fun _ h5 => ?_; clear h4
-        refine wp_store_vm_c0 6 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h5 fun _ h6 => ?_; clear h5
-        refine wp_store_vm_c0 7 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h6 fun _ h7 => ?_; clear h6
-        refine wp_store_vm_c0 8 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h7 fun _ h8 => ?_; clear h7
-        refine wp_store_vm_c0 9 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h8 fun _ h9 => ?_; clear h8
-        refine wp_store_vm_c0 10 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h9 fun _ h10 => ?_; clear h9
-        refine wp_store_vm_c0 11 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h10 fun _ h11 => ?_; clear h10
-        refine wp_store_vm_c0 12 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h11 fun _ h12 => ?_; clear h11
-        refine wp_store_vm_c0 13 (by decide) hvmPtrEq (by simp only [List.length_set]; omega)
-          h12 fun ms13 hms13 => ?_; clear h12
-        c0_hfast_nogrp_nobound
+        refine wp_store_vm_c0 1 (by decide) hvmPtrEq (by simp; omega) h0 fun _ h1 => ?_; clear h0
+        refine wp_store_vm_c0 2 (by decide) hvmPtrEq (by simp; omega) h1 fun _ h2 => ?_; clear h1
+        refine wp_store_vm_c0 3 (by decide) hvmPtrEq (by simp; omega) h2 fun _ h3 => ?_; clear h2
+        refine wp_store_vm_c0 4 (by decide) hvmPtrEq (by simp; omega) h3 fun _ h4 => ?_; clear h3
+        refine wp_store_vm_c0 5 (by decide) hvmPtrEq (by simp; omega) h4 fun _ h5 => ?_; clear h4
+        refine wp_store_vm_c0 6 (by decide) hvmPtrEq (by simp; omega) h5 fun _ h6 => ?_; clear h5
+        refine wp_store_vm_c0 7 (by decide) hvmPtrEq (by simp; omega) h6 fun _ h7 => ?_; clear h6
+        refine wp_store_vm_c0 8 (by decide) hvmPtrEq (by simp; omega) h7 fun _ h8 => ?_; clear h7
+        refine wp_store_vm_c0 9 (by decide) hvmPtrEq (by simp; omega) h8 fun _ h9 => ?_; clear h8
+        refine wp_store_vm_c0 10 (by decide) hvmPtrEq (by simp; omega) h9 fun _ hA => ?_; clear h9
+        refine wp_store_vm_c0 11 (by decide) hvmPtrEq (by simp; omega) hA fun _ hB => ?_; clear hA
+        refine wp_store_vm_c0 12 (by decide) hvmPtrEq (by simp; omega) hB fun _ hC => ?_; clear hB
+        refine wp_store_vm_c0 13 (by decide) hvmPtrEq (by simp; omega) hC fun ms13 hms13 => ?_
+        clear hC; c0_hfast_nogrp_nobound
         let ws14 := ((((((((((((((vmWords0.set 0 3).set 1 (BitVec.ofNat 64 fn0.code.length)).set
           2 (BitVec.ofNat 64 fn0.numRegs)).set 3 0).set 4 0).set 5 0).set
           6 (BitVec.ofNat 64 fuel)).set 7 0).set 8 0).set 9 (BitVec.ofNat 64 inBs.length)).set
@@ -1117,6 +1175,7 @@ theorem lqb0_exec_wp (Γ : Env)
           12 (BitVec.ofNat 64 (inBs.length + m0.outLen))).set 13 (BitVec.ofNat 64 scrLen))
         have hms13' : (array64 vmPtr ws14 ⋆
             (Eq (progBs.At modPtr) ⋆ Eq (arenaBs0.At (workPtr + 16#64)) ⋆ Eq (hdr16.At workPtr) ⋆
+              Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 arenaLenN)) ⋆
               Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLenN m0.maxDepth))) ⋆
               Eq (inBs.At inPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R)) ms13 := by
           have hraw : (array64 vmPtr
@@ -1125,17 +1184,12 @@ theorem lqb0_exec_wp (Γ : Env)
               8 0).set 9 inLen).set 10 inLen).set 11 (w1 &&& 0xFFFFFFFF)).set
               12 (inLen + (w1 &&& 0xFFFFFFFF))).set 13 scrBv) ⋆ _) ms13 := hms13
           rwa [hioEq, hcl0Bv, hnr0Bv, hfuelBvEq, hinBv, houtBvEq, hscrBvEq] at hraw
-        have hzeroCnt : (((hdr0 >>> 8) &&& 0xFF) - (6 : BitVec 64)).toNat = fn0.numRegs - 6 := by
-          rw [hnr0Bv, BitVec.toNat_sub]
-          have h1 : (BitVec.ofNat 64 fn0.numRegs).toNat = fn0.numRegs := by
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp only [maxRegs] at hnrMax0; omega)]
-          have h6 : (6 : BitVec 64).toNat = 6 := rfl
-          rw [h1, h6]
-          have hsub : 2 ^ 64 - 6 + fn0.numRegs = 2 ^ 64 + (fn0.numRegs - 6) := by
-            dsimp only [abiNumArgs] at hnrGe6; omega
-          rw [hsub, Nat.add_mod_left, Nat.mod_eq_of_lt (by dsimp only [maxRegs] at hnrMax0; omega)]
+        have hzeroCnt : (((hdr0 >>> 8) &&& 0xFF) - (6 : BitVec 64)).toNat = fn0.numRegs - 6 :=
+          bv64_zeroCnt_eq hnr0Bv hnrGe6 hnrMax0
         refine wp_call_zero_u64s_slice hZeroU vmPtr ws14 _ 14 (fn0.numRegs - 6)
-          (by change workPtr + 16#64 + (inLen + (w1 &&& 0xFFFFFFFF) + scrBv) + 14 * 8 = _
+          (by change workPtr + 16#64 +
+                ((((inLen + (w1 &&& 0xFFFFFFFF) + scrBv) + 7) >>> (3 : Nat)) <<<
+                  (3 : Nat)) + 14 * 8 = _
               rw [hvmPtrEq]; rfl)
           hzeroCnt (by simp only [ws14, List.length_set]; dsimp only [maxRegs] at hnrMax0; omega)
           (by dsimp only [maxRegs] at hnrMax0; omega) hms13' fun m3 hm3 => ?_
@@ -1162,6 +1216,7 @@ theorem lqb0_exec_wp (Γ : Env)
             (hwsLenI : wsI.length = vmHeaderWords + (m0.maxDepth + 1) * vmFrameWords)
             (hm3I : (array64 vmPtr wsI ⋆
               (Eq (progBs.At modPtr) ⋆ Eq (arenaBs0.At (workPtr + 16#64)) ⋆ Eq (hdr16.At workPtr) ⋆
+                Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 arenaLenN)) ⋆
                 Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLenN m0.maxDepth))) ⋆
                 Eq (inBs.At inPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R)) m3) => ?_)
           wsInit hstInit hfuelSlotNat hwsInitLen hm3
@@ -1171,6 +1226,7 @@ theorem lqb0_exec_wp (Γ : Env)
             dsimp only [arenaLenN]; omega]
         refine wp_call_run hRun progBs m0 wsI arenaBs0 st0
           (Eq (hdr16.At workPtr) ⋆
+            Eq (arenaPad.At (workPtr + 16#64 + BitVec.ofNat 64 arenaLenN)) ⋆
             Eq (slack.At (workPtr + BitVec.ofNat 64 (requiredWorkLen arenaLenN m0.maxDepth))) ⋆
             Eq (inBs.At inPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R)
           modPtr (workPtr + 16#64) vmPtr rfl hnfBv hmdBv rfl
@@ -1209,7 +1265,7 @@ theorem lqb0_exec_wp (Γ : Env)
               obtain ⟨workBs', hWL', hTake16, hDropA, hmFin⟩ :=
                 workBs_glue4 (m := m6)
                   (R := Eq (progBs.At modPtr) ⋆ Eq (inBs.At inPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R)
-                  (hH2.trans (hH1.trans hH)) (hAL'.trans harena0Len)
+                  (hH2.trans (hH1.trans hH)) (hAL'.trans harena0Len) hP'
                   (hVL'.trans hwsLenI) hS' hworkGe (by omega) (by framecalc using hm6)
               refine ⟨workBs',
                 coreVmExecRel_of_ok hv hworkGe hst0Init hrunRes hWL' hTake16 hDropA
@@ -1233,7 +1289,7 @@ theorem lqb0_exec_wp (Γ : Env)
               obtain ⟨workBs', hWL', _, _, hmFin⟩ :=
                 workBs_glue4 (m := m4)
                   (R := Eq (progBs.At modPtr) ⋆ Eq (inBs.At inPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R)
-                  hH (hAL'.trans harena0Len) (hVL'.trans hwsLenI) hS'
+                  hH (hAL'.trans harena0Len) hP' (hVL'.trans hwsLenI) hS'
                   hworkGe (by omega) (by framecalc using hm4)
               exact ⟨workBs', coreVmExecRel_of_stuck hv hworkGe hst0Init hrunRes hWL',
                 by framecalc using hmFin⟩
@@ -1254,7 +1310,7 @@ theorem lqb0_exec_wp (Γ : Env)
               obtain ⟨workBs', hWL', _, _, hmFin⟩ :=
                 workBs_glue4 (m := m4)
                   (R := Eq (progBs.At modPtr) ⋆ Eq (inBs.At inPtr) ⋆ Eq (cfgBs.At cfgPtr) ⋆ R)
-                  hH (hAL'.trans harena0Len) (hVL'.trans hwsLenI) hS'
+                  hH (hAL'.trans harena0Len) hP' (hVL'.trans hwsLenI) hS'
                   hworkGe (by omega) (by framecalc using hm4)
               exact ⟨workBs', coreVmExecRel_of_outOfFuel hv hworkGe hst0Init hrunRes hWL',
                 by framecalc using hmFin⟩

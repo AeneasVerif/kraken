@@ -200,17 +200,14 @@ def lowerOptOp (ns : Nat) (ins : OptOp) : Option (List Instr0) :=
       if sh == 0 then emitCmp64 o d.toNat a.toNat b.toNat t0 t1
       else
         let pre := emitSext t0 a.toNat t2 sh ++ emitSext t1 b.toNat t2 sh
-        match emitCmp64 o d.toNat t0 t1 t2 t2 with
-        | none => none
-        | some body =>
-          -- When `o ∈ {7, 9}`, `emitCmp64` needs two distinct scratch regs after `t0, t1`;
-          -- using `t0` as result and `t1` as `1` after `cslt` finishes reading `t0, t1` is safe!
-          match o with
-          | 6 => some (pre ++ [mkBin opCslt d.toNat t0 t1])
-          | 7 => some (pre ++ [mkBin opCslt t0 t1 t0, mkConstLo t1 1, mkBin opBxor d.toNat t0 t1])
-          | 8 => some (pre ++ [mkBin opCslt d.toNat t1 t0])
-          | 9 => some (pre ++ [mkBin opCslt t0 t0 t1, mkConstLo t1 1, mkBin opBxor d.toNat t0 t1])
-          | _ => some (pre ++ body)
+        -- When `o ∈ {7, 9}`, `emitCmp64` needs two distinct scratch regs after `t0, t1`;
+        -- using `t0` as result and `t1` as `1` after `cslt` finishes reading `t0, t1` is safe!
+        match o with
+        | 6 => some (pre ++ [mkBin opCslt d.toNat t0 t1])
+        | 7 => some (pre ++ [mkBin opCslt t0 t1 t0, mkConstLo t1 1, mkBin opBxor d.toNat t0 t1])
+        | 8 => some (pre ++ [mkBin opCslt d.toNat t1 t0])
+        | 9 => some (pre ++ [mkBin opCslt t0 t0 t1, mkConstLo t1 1, mkBin opBxor d.toNat t0 t1])
+        | _ => none
     else none
   | .cmpi o d a imm w =>
     if o.toNat < 6 then
@@ -568,6 +565,127 @@ theorem LqbReachIn.runSteps_eq {m : FlatMod0} {k f : Nat} {s1 s2 : ExecState}
 @[expose] def abiArgs6 (inLen outLen scrLen : Nat) : List UInt64 :=
   [0, UInt64.ofNat inLen, UInt64.ofNat inLen, UInt64.ofNat outLen,
     UInt64.ofNat (inLen + outLen), UInt64.ofNat scrLen]
+
+end
+
+public section
+
+/-- Every `emitConst64` sequence has at most 2 `LQB0` instructions. -/
+theorem emitConst64_length_le (dst : Nat) (v : UInt64) :
+    (emitConst64 dst v).length ≤ 2 := by
+  unfold emitConst64; dsimp only; split <;> simp
+
+/-- Every `emitSext` sequence has at most 3 `LQB0` instructions. -/
+theorem emitSext_length_le (dst src t0 sh : Nat) :
+    (emitSext dst src t0 sh).length ≤ 3 := by
+  unfold emitSext; split <;> simp
+
+/-- Every `emitCmp64` sequence has at most 3 `LQB0` instructions. -/
+theorem emitCmp64_length_le {o : CmpCode} {d ra rb t0 t1 : Nat} {chunk : List Instr0}
+    (h : emitCmp64 o d ra rb t0 t1 = some chunk) : chunk.length ≤ 3 := by
+  unfold emitCmp64 at h
+  split at h <;> cases h <;> simp
+
+/-- Every `emitLoadDisp` sequence has at most 4 `LQB0` instructions. -/
+theorem emitLoadDisp_length_le (opLd d b t0 : Nat) (disp : UInt64) :
+    (emitLoadDisp opLd d b t0 disp).length ≤ 4 := by
+  unfold emitLoadDisp
+  split
+  · simp
+  · have h := emitConst64_length_le t0 disp
+    simp only [List.length_append, List.length_cons, List.length_nil]; omega
+
+/-- Every `emitStoreDisp` sequence has at most 4 `LQB0` instructions. -/
+theorem emitStoreDisp_length_le (opSt v b t0 : Nat) (disp : UInt64) :
+    (emitStoreDisp opSt v b t0 disp).length ≤ 4 := by
+  unfold emitStoreDisp
+  split
+  · simp
+  · have h := emitConst64_length_le t0 disp
+    simp only [List.length_append, List.length_cons, List.length_nil]; omega
+
+/-- Every lowered `CoreOp` emits at most 8 `LQB0` instructions. -/
+theorem lowerCoreOp_length_le {fns : Array RB64.FnInfo} {fnPerm : Nat → Nat}
+    {mapTgt : UInt32 → Nat} {ns retCount : Nat} {ins : CoreOp} {chunk : List Instr0}
+    (h : lowerCoreOp fns fnPerm mapTgt ns retCount ins = some chunk) : chunk.length ≤ 8 := by
+  cases ins <;> simp only [lowerCoreOp] at h
+  all_goals first
+    | (split at h
+       · cases h
+       · split at h
+         · cases h; simp
+         · split at h <;> cases h <;> simp)
+    | (split at h
+       · cases h; simp
+       · split at h <;> cases h <;> simp)
+    | (cases h <;>
+       ((try simp only [emitMask32, List.length_append, List.length_cons, List.length_nil]);
+        first
+        | omega
+        | exact Nat.le_trans (emitConst64_length_le _ _) (by decide)
+        | exact Nat.le_trans (emitLoadDisp_length_le _ _ _ _ _) (by decide)
+        | exact Nat.le_trans (emitStoreDisp_length_le _ _ _ _ _) (by decide)
+        | (have := emitConst64_length_le ns ‹UInt64›; omega)))
+
+/-- Every lowered `OptOp` emits at most 9 `LQB0` instructions. -/
+theorem lowerOptOp_length_le {ns : Nat} {ins : OptOp} {chunk : List Instr0}
+    (h : lowerOptOp ns ins = some chunk) : chunk.length ≤ 9 := by
+  cases ins with
+  | cmp o d a b w =>
+    simp only [lowerOptOp] at h
+    split at h
+    · exact Nat.le_trans (emitCmp64_length_le h) (by decide)
+    · split at h
+      · split at h
+        · exact Nat.le_trans (emitCmp64_length_le h) (by decide)
+        · have h1 := emitSext_length_le ns a.toNat (ns + 2) w.shift.toNat
+          have h2 := emitSext_length_le (ns + 1) b.toNat (ns + 2) w.shift.toNat
+          split at h <;> cases h <;>
+            simp only [List.length_append, List.length_cons, List.length_nil] <;> omega
+      · cases h
+  | cmpi o d a imm w =>
+    simp only [lowerOptOp] at h
+    split at h
+    · have h1 := emitConst64_length_le ns imm
+      split at h <;> cases h <;>
+        simp only [List.length_append, List.length_cons, List.length_nil] <;> omega
+    · split at h
+      · have h1 := emitConst64_length_le (ns + 1) (sext64 w.shift imm).toUInt64
+        have h2 := emitSext_length_le ns a.toNat (ns + 2) w.shift.toNat
+        split at h <;> cases h <;>
+          simp only [List.length_append, List.length_cons, List.length_nil] <;>
+          (try split) <;> (try simp only [List.length_cons, List.length_nil]) <;> omega
+      · cases h
+  | subi d a imm =>
+    simp only [lowerOptOp, Option.some.injEq] at h; subst h
+    have := emitConst64_length_le ns imm
+    simp only [List.length_append, List.length_cons, List.length_nil]; omega
+  | subizw d a imm =>
+    simp only [lowerOptOp, Option.some.injEq] at h; subst h
+    have := emitConst64_length_le ns imm
+    simp only [emitMask32, List.length_append, List.length_cons, List.length_nil]; omega
+  | muli d a imm =>
+    simp only [lowerOptOp, Option.some.injEq] at h; subst h
+    have := emitConst64_length_le ns imm
+    simp only [List.length_append, List.length_cons, List.length_nil]; omega
+  | mulizw d a imm =>
+    simp only [lowerOptOp, Option.some.injEq] at h; subst h
+    have := emitConst64_length_le ns imm
+    simp only [emitMask32, List.length_append, List.length_cons, List.length_nil]; omega
+  | negzw d a =>
+    simp only [lowerOptOp, Option.some.injEq] at h; subst h
+    simp [emitMask32]
+  | _ => simp only [lowerOptOp] at h; cases h
+
+/-- Every lowered `RB64.Instr` emits at most 9 `LQB0` instructions. -/
+theorem lowerInstr_length_le {fns : Array RB64.FnInfo} {fnPerm : Nat → Nat}
+    {mapTgt : UInt32 → Nat} {ns retCount : Nat} {ins : RB64.Instr} {chunk : List Instr0}
+    (h : lowerInstr fns fnPerm mapTgt ns retCount ins = some chunk) : chunk.length ≤ 9 := by
+  cases ins with
+  | core i => exact Nat.le_trans (lowerCoreOp_length_le h) (by decide)
+  | opt i => exact lowerOptOp_length_le h
+  | amode _ => cases h
+  | fbr _ => cases h
 
 end
 
