@@ -85,78 +85,104 @@ store constants and preserves untouched scratch registers across loads/stores. -
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) (vh : VariantHint) :
     Option (List Instr × FlagMask × List (Reg64 × BitVec 64)) :=
   let fallback := (opBinIns w k pa pb rd vh).map fun (ci, cl) =>
-    let scr' := match k, pa, pb with
-      | _, .gpr ra, .gpr rb =>
-        if !(ra == rd || (k.isComm && rb == rd) || (k == .sub && rb == rd)) &&
-           (opBinLeaReg? w k ra rb rd).isNone && rb == rd then
-          x64ScrKill [.r11] scr
-        else scr
-      | .sub, .imm ca, .gpr rb =>
-        if ca != 0#w.bits && ca != ~~~0#w.bits && rb == rd then x64ScrKill [.r11] scr else scr
-      | _, _, _ => scr
+    let scr' := match pa with
+      | .gpr ra => match pb with
+        | .gpr rb =>
+          if !(ra == rd || (k.isComm && rb == rd) || (k == .sub && rb == rd)) &&
+             (opBinLeaReg? w k ra rb rd).isNone && rb == rd then x64ScrKill [.r11] scr else scr
+        | _ => scr
+      | .imm ca => match pb with
+        | .gpr rb =>
+          if k == .sub && ca != 0#w.bits && ca != ~~~0#w.bits && rb == rd then
+            x64ScrKill [.r11] scr else scr
+        | _ => scr
+      | .vec _ => scr
     (ci, cl, scr')
   let tryDispNone : Bool := match vh with
     | .disp off =>
-      (w == .W32 || w == .W64) && fitsImm32 off.toBitVec &&
-        match k, pa, pb with
-        | .add, .gpr _, .imm cb => off.toBitVec.setWidth w.bits == cb
-        | .add, .imm ca, .gpr _ => off.toBitVec.setWidth w.bits == ca
-        | .sub, .gpr _, .imm cb => (-off.toBitVec).setWidth w.bits == cb
-        | _, _, _ => false
-    | .decInc =>
-      match k, pa, pb with
-      | .sub, .gpr _, .imm cb | .add, .gpr _, .imm cb => cb == 1#w.bits || cb == -1#w.bits
-      | .add, .imm ca, .gpr _ => ca == 1#w.bits
-      | _, _, _ => false
+      (w == .W32 || w == .W64) && fitsImm32 off.toBitVec && match pa with
+        | .gpr _ => match pb with
+          | .imm cb =>
+            if k == .add then off.toBitVec.setWidth w.bits == cb
+            else if k == .sub then (-off.toBitVec).setWidth w.bits == cb else false
+          | _ => false
+        | .imm ca => match pb with
+          | .gpr _ => k == .add && off.toBitVec.setWidth w.bits == ca
+          | _ => false
+        | .vec _ => false
+    | .decInc => match pa with
+      | .gpr _ => match pb with
+        | .imm cb => (k == .add || k == .sub) && (cb == 1#w.bits || cb == -1#w.bits)
+        | _ => false
+      | .imm ca => match pb with | .gpr _ => k == .add && ca == 1#w.bits | _ => false
+      | .vec _ => false
     | _ => false
   if tryDispNone || w != .W64 then fallback
-  else match pa, pb with
-    | .gpr ra, .imm cb =>
-      match opBinLeaImm? w k ra cb rd <|> opBinLeaMul? w k ra cb rd <|>
-            opBinAndMask? w k ra cb rd with
-      | some _ => fallback
-      | none =>
-        if fitsImm32 (cb.setWidth 64) then fallback
-        else
-          let (mv, rx, scr') := x64MovImmScr scr (cb.setWidth 64)
-          let pre := if ra == rd then [] else [movWI w rd ra]
-          some (mv ++ pre ++ [aluBinI w k rd (.reg (regW w rx))], maskAll, scr')
-    | .imm ca, .gpr rb =>
-      if k.isComm then
-        match opBinLeaImm? w k rb ca rd <|> opBinLeaMul? w k rb ca rd <|>
-              opBinAndMask? w k rb ca rd with
+  else match pa with
+    | .gpr ra => match pb with
+      | .imm cb =>
+        match opBinLeaImm? w k ra cb rd <|> opBinLeaMul? w k ra cb rd <|>
+              opBinAndMask? w k ra cb rd with
         | some _ => fallback
         | none =>
-          if fitsImm32 (ca.setWidth 64) then fallback
-          else
-            let (mv, rx, scr') := x64MovImmScr scr (ca.setWidth 64)
+          if fitsImm32 (cb.setWidth 64) then fallback else
+          let m := x64MovImmScr scr (cb.setWidth 64)
+          let pre := if ra == rd then [] else [movWI w rd ra]
+          some (m.1 ++ pre ++ [aluBinI w k rd (.reg (regW w m.2.1))], maskAll, m.2.2)
+      | _ => fallback
+    | .imm ca => match pb with
+      | .gpr rb =>
+        if k.isComm then
+          match opBinLeaImm? w k rb ca rd <|> opBinLeaMul? w k rb ca rd <|>
+                opBinAndMask? w k rb ca rd with
+          | some _ => fallback
+          | none =>
+            if fitsImm32 (ca.setWidth 64) then fallback else
+            let m := x64MovImmScr scr (ca.setWidth 64)
             let pre := if rb == rd then [] else [movWI w rd rb]
-            some (mv ++ pre ++ [aluBinI w k rd (.reg (regW w rx))], maskAll, scr')
-      else fallback
-    | _, _ => fallback
+            some (m.1 ++ pre ++ [aluBinI w k rd (.reg (regW w m.2.1))], maskAll, m.2.2)
+        else fallback
+      | _ => fallback
+    | .vec _ => fallback
 
-/-- Scratch-constant-aware `cmpDirectIns`. -/
-@[expose] def cmpDirectScrIns (scr : List (Reg64 × BitVec 64)) (w : Width)
-    (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) :
+/-- Single-level `.gpr` LHS helper for `cmpDirectScrIns`. -/
+@[expose] def cmpDirectGprScrIns (scr : List (Reg64 × BitVec 64)) (w : Width) (rx : Reg64)
+    (pb : PArg Reg64 RegMm CondCode (.bits w.bits)) :
     Option (List Instr × List (Reg64 × BitVec 64)) :=
-  match pa, pb with
-  | .gpr rx, .gpr ry => some ([x64InsI w (.cmp (.reg (regW w rx)) (.reg (regW w ry)))], scr)
-  | .gpr rx, .imm cy =>
+  match pb with
+  | .gpr ry => some ([x64InsI w (.cmp (.reg (regW w rx)) (.reg (regW w ry)))], scr)
+  | .imm cy =>
     if cy == 0#w.bits then
       some ([x64InsI w (.test (.reg (regW w rx)) (.reg (regW w rx)))], scr)
     else if w != .W64 || fitsImm32 (cy.setWidth 64) then
       some ([x64InsI w (.cmp (.reg (regW w rx)) (immBitsOp w cy))], scr)
     else
-      let (mv, r1, scr1) := x64MovImmScr scr (cy.setWidth 64)
-      some (mv ++ [x64InsI w (.cmp (.reg (regW w rx)) (.reg (regW w r1)))], scr1)
-  | .imm cx, .gpr ry =>
-    let (mv, r1, scr1) := x64MovImmScr scr (cx.setWidth 64)
-    some (mv ++ [x64InsI w (.cmp (.reg (regW w r1)) (.reg (regW w ry)))], scr1)
-  | .imm cx, .imm cy =>
-    let (mv1, r1, scr1) := x64MovImmScr scr (cx.setWidth 64)
-    let (mv2, r2, scr2) := x64MovImmScr scr1 (cy.setWidth 64)
-    some (mv1 ++ mv2 ++ [x64InsI w (.cmp (.reg (regW w r1)) (.reg (regW w r2)))], scr2)
-  | _, _ => none
+      let m := x64MovImmScr scr (cy.setWidth 64)
+      some (m.1 ++ [x64InsI w (.cmp (.reg (regW w rx)) (.reg (regW w m.2.1)))], m.2.2)
+  | .vec _ => none
+
+/-- Single-level `.imm` LHS helper for `cmpDirectScrIns`. -/
+@[expose] def cmpDirectImmScrIns (scr : List (Reg64 × BitVec 64)) (w : Width)
+    (cx : BitVec w.bits) (pb : PArg Reg64 RegMm CondCode (.bits w.bits)) :
+    Option (List Instr × List (Reg64 × BitVec 64)) :=
+  match pb with
+  | .gpr ry =>
+    let m := x64MovImmScr scr (cx.setWidth 64)
+    some (m.1 ++ [x64InsI w (.cmp (.reg (regW w m.2.1)) (.reg (regW w ry)))], m.2.2)
+  | .imm cy =>
+    let m1 := x64MovImmScr scr (cx.setWidth 64)
+    let m2 := x64MovImmScr m1.2.2 (cy.setWidth 64)
+    some (m1.1 ++ m2.1 ++ [x64InsI w (.cmp (.reg (regW w m1.2.1)) (.reg (regW w m2.2.1)))], m2.2.2)
+  | .vec _ => none
+
+/-- Scratch-constant-aware `cmpDirectIns`. -/
+@[expose] def cmpDirectScrIns (scr : List (Reg64 × BitVec 64)) (w : Width)
+    (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) :
+    Option (List Instr × List (Reg64 × BitVec 64)) :=
+  match pa with
+  | .gpr rx => cmpDirectGprScrIns scr w rx pb
+  | .imm cx => cmpDirectImmScrIns scr w cx pb
+  | .vec _ => none
 
 /-- Scratch-constant-aware `opCmpIns`. -/
 @[expose] def opCmpScrIns (scr : List (Reg64 × BitVec 64)) (w : Width) (co : CmpOp)
@@ -164,39 +190,40 @@ store constants and preserves untouched scratch registers across loads/stores. -
     Option (List Instr × FlagMask × List (Reg64 × BitVec 64)) :=
   match pd with
   | .gpr rd =>
-    match pa, pb with
-    | .imm cx, .imm cy =>
-      some ([moviI rd (BitVec.ofNat 64 (co.evalBits cx cy).toNat)], maskNone, scr)
-    | .imm cx, .gpr ry =>
-      if w != .W64 || fitsImm32 (cx.setWidth 64) then
-        some (cmpRegImmIns w ry cx ++ setccOnlyIns rd (condOf co.swap), maskAll, scr)
-      else
-        let (mv, r1, scr1) := x64MovImmScr scr (cx.setWidth 64)
-        some (mv ++ [x64InsI w (.cmp (.reg (regW w r1)) (.reg (regW w ry)))] ++
-              setccOnlyIns rd (condOf co), maskAll, scr1)
-    | _, _ => do
-      let (c, scr1) ← cmpDirectScrIns scr w pa pb
-      some (c ++ setccOnlyIns rd (condOf co), maskAll, scr1)
+    let viaDirect := (cmpDirectScrIns scr w pa pb).bind fun p =>
+      some (p.1 ++ setccOnlyIns rd (condOf co), maskAll, p.2)
+    match pa with
+    | .imm cx => match pb with
+      | .imm cy => some ([moviI rd (BitVec.ofNat 64 (co.evalBits cx cy).toNat)], maskNone, scr)
+      | .gpr ry =>
+        if w != .W64 || fitsImm32 (cx.setWidth 64) then
+          some (cmpRegImmIns w ry cx ++ setccOnlyIns rd (condOf co.swap), maskAll, scr)
+        else
+          let m := x64MovImmScr scr (cx.setWidth 64)
+          some (m.1 ++ [x64InsI w (.cmp (.reg (regW w m.2.1)) (.reg (regW w ry)))] ++
+                setccOnlyIns rd (condOf co), maskAll, m.2.2)
+      | .vec _ => viaDirect
+    | _ => viaDirect
   | .flag cc =>
-    match pa, pb with
-    | .imm cx, .gpr ry =>
-      if cc == condOf co.swap && (w != .W64 || fitsImm32 (cx.setWidth 64)) then
-        some (cmpRegImmIns w ry cx, maskAll, scr)
-      else if cc == condOf co then
-        let (mv, r1, scr1) := x64MovImmScr scr (cx.setWidth 64)
-        some (mv ++ [x64InsI w (.cmp (.reg (regW w r1)) (.reg (regW w ry)))], maskAll, scr1)
+    let viaDirect :=
+      if cc == condOf co then (cmpDirectScrIns scr w pa pb).bind fun p => some (p.1, maskAll, p.2)
       else if cc == condOf co.swap then
-        let (mv, r1, scr1) := x64MovImmScr scr (cx.setWidth 64)
-        some (mv ++ [x64InsI w (.cmp (.reg (regW w ry)) (.reg (regW w r1)))], maskAll, scr1)
+        (cmpDirectScrIns scr w pb pa).bind fun p => some (p.1, maskAll, p.2)
       else none
-    | _, _ =>
-      if cc == condOf co then do
-        let (c, scr1) ← cmpDirectScrIns scr w pa pb
-        some (c, maskAll, scr1)
-      else if cc == condOf co.swap then do
-        let (c, scr1) ← cmpDirectScrIns scr w pb pa
-        some (c, maskAll, scr1)
-      else none
+    match pa with
+    | .imm cx => match pb with
+      | .gpr ry =>
+        if cc == condOf co.swap && (w != .W64 || fitsImm32 (cx.setWidth 64)) then
+          some (cmpRegImmIns w ry cx, maskAll, scr)
+        else if cc == condOf co then
+          let m := x64MovImmScr scr (cx.setWidth 64)
+          some (m.1 ++ [x64InsI w (.cmp (.reg (regW w m.2.1)) (.reg (regW w ry)))], maskAll, m.2.2)
+        else if cc == condOf co.swap then
+          let m := x64MovImmScr scr (cx.setWidth 64)
+          some (m.1 ++ [x64InsI w (.cmp (.reg (regW w ry)) (.reg (regW w m.2.1)))], maskAll, m.2.2)
+        else none
+      | _ => viaDirect
+    | _ => viaDirect
   | .vec _ => none
 
 /-- Scratch-constant-aware `selectFlagSeqIns`. -/
@@ -206,46 +233,55 @@ store constants and preserves untouched scratch registers across loads/stores. -
   let cw : Width := if w == .W64 then .W64 else .W32
   let cmov (cond : CondCode) (src : Reg64) : Instr :=
     x64InsI cw (.cmovcc cond (regW cw rd) (.reg (regW cw src)))
-  match pa, pb with
-  | .gpr ra, .gpr rb =>
-    (selectFlagSeqIns w cc (.gpr ra) (.gpr rb) rd).map fun (c, cl) => (c, cl, scr)
-  | .gpr ra, .imm cb =>
-    if rd == ra then
-      let (mv, rx, scr1) := x64MovImmScr scr (cb.setWidth 64)
-      some (mv ++ [cmov (x64NegCond cc) rx], maskNone, scr1)
-    else
-      some ([moviI rd (cb.setWidth 64), cmov cc ra], maskNone, scr)
-  | .imm ca, .gpr rb =>
-    if rd == rb then
-      let (mv, rx, scr1) := x64MovImmScr scr (ca.setWidth 64)
-      some (mv ++ [cmov cc rx], maskNone, scr1)
-    else
-      some ([moviI rd (ca.setWidth 64), cmov (x64NegCond cc) rb], maskNone, scr)
-  | .imm ca, .imm cb =>
-    if ca == cb then some ([moviI rd (ca.setWidth 64)], maskNone, scr)
-    else if ca == 1#w.bits && cb == 0#w.bits then some (setccMoveIns rd cc, maskNone, scr)
-    else if ca == 0#w.bits && cb == 1#w.bits then
-      some (setccMoveIns rd (x64NegCond cc), maskNone, scr)
-    else match selectFlagMaskIns w cc ca cb rd with
-      | some (c, cl) => some (c, cl, scr)
-      | none =>
-        let (mv, rx, scr1) := x64MovImmScr scr (ca.setWidth 64)
-        some ([moviI rd (cb.setWidth 64)] ++ mv ++ [cmov cc rx], maskNone, scr1)
-  | _, _ => none
+  match pa with
+  | .gpr ra => match pb with
+    | .gpr rb => (selectFlagSeqIns w cc (.gpr ra) (.gpr rb) rd).map fun p => (p.1, p.2, scr)
+    | .imm cb =>
+      if rd == ra then
+        let m := x64MovImmScr scr (cb.setWidth 64)
+        some (m.1 ++ [cmov (x64NegCond cc) m.2.1], maskNone, m.2.2)
+      else some ([moviI rd (cb.setWidth 64), cmov cc ra], maskNone, scr)
+    | .vec _ => none
+  | .imm ca => match pb with
+    | .gpr rb =>
+      if rd == rb then
+        let m := x64MovImmScr scr (ca.setWidth 64)
+        some (m.1 ++ [cmov cc m.2.1], maskNone, m.2.2)
+      else some ([moviI rd (ca.setWidth 64), cmov (x64NegCond cc) rb], maskNone, scr)
+    | .imm cb =>
+      if ca == cb then some ([moviI rd (ca.setWidth 64)], maskNone, scr)
+      else if ca == 1#w.bits && cb == 0#w.bits then some (setccMoveIns rd cc, maskNone, scr)
+      else if ca == 0#w.bits && cb == 1#w.bits then
+        some (setccMoveIns rd (x64NegCond cc), maskNone, scr)
+      else match selectFlagMaskIns w cc ca cb rd with
+        | some p => some (p.1, p.2, scr)
+        | none =>
+          let m := x64MovImmScr scr (ca.setWidth 64)
+          some ([moviI rd (cb.setWidth 64)] ++ m.1 ++ [cmov cc m.2.1], maskNone, m.2.2)
+    | .vec _ => none
+  | .vec _ => none
 
 /-- Scratch-constant-aware shift helper (`shl`/`lshr`/`ashr`). -/
 @[expose] def opShiftScrIns (scr : List (Reg64 × BitVec 64)) (w : Width) (sk : ShiftKind)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask × List (Reg64 × BitVec 64)) :=
-  let keep : Bool := match pb, pa with
-    | .imm _, _ => true
-    | .gpr _, .gpr _ => w == .W32 || w == .W64
-    | _, _ => false
-  match (w == .W32 || w == .W64), sk.toBmi2Op?, pa, pb with
-  | true, some bmiOp, .imm ca, .gpr rb =>
-    let (mv, rx, scr1) := x64MovImmScr scr (ca.setWidth 64)
-    some (mv ++ [x64InsI w (bmiOp (regW w rd) (.reg (regW w rx)) (regW w rb))], maskNone, scr1)
-  | _, _, _, _ => (opShiftIns w sk pa pb rd).map fun (c, cl) => (c, cl, if keep then scr else [])
+  let keep : Bool := match pb with
+    | .imm _ => true
+    | .gpr _ => match pa with | .gpr _ => w == .W32 || w == .W64 | _ => false
+    | .vec _ => false
+  let fallback := (opShiftIns w sk pa pb rd).map fun p => (p.1, p.2, if keep then scr else [])
+  if w == .W32 || w == .W64 then
+    match sk.toBmi2Op? with
+    | some bmiOp => match pa with
+      | .imm ca => match pb with
+        | .gpr rb =>
+          let m := x64MovImmScr scr (ca.setWidth 64)
+          some (m.1 ++ [x64InsI w (bmiOp (regW w rd) (.reg (regW w m.2.1)) (regW w rb))],
+                maskNone, m.2.2)
+        | _ => fallback
+      | _ => fallback
+    | none => fallback
+  else fallback
 
 /-- Scratch registers preserved across immediate-count `opFunnelIns` (`X4`). -/
 @[expose] def x64FunnelImmScr {n : Nat} (isRight : Bool)
@@ -253,17 +289,18 @@ store constants and preserves untouched scratch registers across loads/stores. -
     (scr : List (Reg64 × BitVec 64)) : List (Reg64 × BitVec 64) :=
   match pc with
   | .imm c =>
-    if c.toNat % n == 0 then scr
-    else
-      let dstArg := if isRight then pb else pa
-      let srcArg := if isRight then pa else pb
-      match dstArg, srcArg with
-      | .gpr rDst, .gpr rSrc =>
-        if rDst == rd || rSrc != rd then scr else x64ScrKill [.r11] scr
-      | .imm _, .gpr rSrc =>
-        if rSrc != rd then scr else x64ScrKill [.r11] scr
-      | .gpr _, .imm _ => x64ScrKill [.r10] scr
-      | _, _ => []
+    if c.toNat % n == 0 then scr else
+    let dstArg := if isRight then pb else pa
+    let srcArg := if isRight then pa else pb
+    match dstArg with
+    | .gpr rDst => match srcArg with
+      | .gpr rSrc => if rDst == rd || rSrc != rd then scr else x64ScrKill [.r11] scr
+      | .imm _ => x64ScrKill [.r10] scr
+      | .vec _ => []
+    | .imm _ => match srcArg with
+      | .gpr rSrc => if rSrc != rd then scr else x64ScrKill [.r11] scr
+      | _ => []
+    | .vec _ => []
   | _ => []
 
 /-- Scratch-constant-aware `x64Op` (`OPT-7b`) caching `[.r10, .r11]` across scalar ops. -/
@@ -421,38 +458,44 @@ bit-tests and reuses cached `.r10`/`.r11` for 64-bit non-imm32/uimm32 masks. -/
     else if fitsUImm32 (cy.setWidth 64) then
       ([x64InsI .W32 (.test (.reg (d rx)) (immBitsOp .W32 (cy.setWidth 32)))], scr)
     else
-      let (mv, r1, scr1) := x64MovImmScr scr (cy.setWidth 64)
-      (mv ++ [x64InsI w (.test (.reg (regW w rx)) (.reg (regW w r1)))], scr1)
-  match pa, pb with
-  | .gpr rx, .gpr ry => some ([x64InsI w (.test (.reg (regW w rx)) (.reg (regW w ry)))], scr)
-  | .gpr rx, .imm cy => some (regImm rx cy)
-  | .imm cx, .gpr ry => some (regImm ry cx)
-  | .imm cx, .imm cy =>
-    let (mv1, r1, scr1) := x64MovImmScr scr (cx.setWidth 64)
-    let (mv2, r2, scr2) := x64MovImmScr scr1 (cy.setWidth 64)
-    some (mv1 ++ mv2 ++ [x64InsI w (.test (.reg (regW w r1)) (.reg (regW w r2)))], scr2)
-  | _, _ => none
+      let m := x64MovImmScr scr (cy.setWidth 64)
+      (m.1 ++ [x64InsI w (.test (.reg (regW w rx)) (.reg (regW w m.2.1)))], m.2.2)
+  match pa with
+  | .gpr rx => match pb with
+    | .gpr ry => some ([x64InsI w (.test (.reg (regW w rx)) (.reg (regW w ry)))], scr)
+    | .imm cy => some (regImm rx cy)
+    | .vec _ => none
+  | .imm cx => match pb with
+    | .gpr ry => some (regImm ry cx)
+    | .imm cy =>
+      let m1 := x64MovImmScr scr (cx.setWidth 64)
+      let m2 := x64MovImmScr m1.2.2 (cy.setWidth 64)
+      some (m1.1 ++ m2.1 ++ [x64InsI w (.test (.reg (regW w m1.2.1)) (.reg (regW w m2.2.1)))],
+            m2.2.2)
+    | .vec _ => none
+  | .vec _ => none
 
 /-- Scratch-constant-aware `x64TestOpIns`. -/
 @[expose] def x64TestOpScrIns (scr : List (Reg64 × BitVec 64)) (n : Nat) (neg : Bool)
     (pa pb : PArg Reg64 RegMm CondCode (.bits n)) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Instr × FlagMask × List (Reg64 × BitVec 64)) :=
   withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                          PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb) fun w (pa', pb') =>
-    let wantCc : CondCode := if neg then .nz else .z
+                          PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb) fun w pair =>
+    let pa' := pair.1; let pb' := pair.2; let wantCc : CondCode := if neg then .nz else .z
     match pd with
     | .gpr rd =>
-      match pa', pb' with
-      | .imm cx, .imm cy =>
-        let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (cx &&& cy) 0#w.bits
-        some ([moviI rd (BitVec.ofNat 64 res.toNat)], maskNone, scr)
-      | _, _ => do
-        let (t, scr1) ← testDirectScrIns scr w pa' pb'
-        some (t ++ setccOnlyIns rd wantCc, maskAll, scr1)
+      let viaDirect := testDirectScrIns scr w pa' pb' >>= fun p =>
+        some (p.1 ++ setccOnlyIns rd wantCc, maskAll, p.2)
+      match pa' with
+      | .imm cx => match pb' with
+        | .imm cy =>
+          let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (cx &&& cy) 0#w.bits
+          some ([moviI rd (BitVec.ofNat 64 res.toNat)], maskNone, scr)
+        | _ => viaDirect
+      | _ => viaDirect
     | .flag cc =>
-      if cc == wantCc then do
-        let (t, scr1) ← testDirectScrIns scr w pa' pb'
-        some (t, maskAll, scr1)
+      if cc == wantCc then
+        testDirectScrIns scr w pa' pb' >>= fun p => some (p.1, maskAll, p.2)
       else none
     | .vec _ => none
 

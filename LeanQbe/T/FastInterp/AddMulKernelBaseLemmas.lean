@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.FastInterp.AddMulKernel
 public import LeanQbe.T.FastInterp.KernelProofBase
 import LeanQbe.T.FastInterp.WordLemmas
+import LeanQbe.T.FastInterp.KernelMatchKit
 
 /-!
 # Base Algebra, VM Combinators & Loop Contracts for `AddMulKernel`
@@ -425,15 +426,6 @@ private theorem ite2_some_eq {α : Type} {p1 p2 : Bool} {x1 x2 y : α}
     (p1 = true ∧ x1 = y) ∨ (p2 = true ∧ x2 = y) := by
   cases hc : p1 <;> simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
   exact .inr (ite_some_eq h); exact .inl ⟨rfl, Option.some.inj h⟩
-private theorem bind_some_eq {α β : Type} {x : Option α} {f : α → Option β} {r : β}
-    (h : x.bind f = some r) : ∃ a, x = some a ∧ f a = some r := by
-  cases x with | none => cases h | some a => exact ⟨a, rfl, h⟩
-private theorem ite_neg_bind {α : Type} {c : Bool} {k : Option α} {b : α}
-    (h : (if c then none else k) = some b) : c = false ∧ k = some b := by
-  cases c with | true => cases h | false => exact ⟨rfl, h⟩
-private theorem ite_pos_bind {α : Type} {c : Prop} [Decidable c] {k : Option α} {b : α}
-    (h : (if c then k else none) = some b) : c ∧ k = some b := by
-  by_cases hc : c <;> simp only [hc, ↓reduceIte] at h; exact ⟨hc, h⟩; cases h
 private theorem opt_or_eq {α : Type} {x y : Option α} {r : α}
     (h : x.or y = some r) : x = some r ∨ (x = none ∧ y = some r) := by
   cases x with | some _ => exact .inl h | none => exact .inr ⟨rfl, h⟩
@@ -520,15 +512,15 @@ private theorem viewAt_jmp {slice : Array Instr} {off : Nat} {tgt : UInt32}
 private theorem matchAddM2?_spec {ins : Instr} {base exp dst : Slot} {comm : Bool}
     (hm : matchAddM2? ins base exp = some (dst, comm)) : ins = .addM dst
       (if comm then exp else base) (if comm then base else exp) 0xffffffffffffffff := by
-  unfold matchAddM2? at hm; obtain ⟨⟨_, a, b⟩, hv, hm⟩ := bind_some_eq hm
+  unfold matchAddM2? at hm; obtain ⟨⟨_, a, b⟩, hv, hm⟩ := Option.bind_eq_some_iff.mp hm
   rcases ite2_some_eq hm with ⟨h, hp⟩ | ⟨h, hp⟩ <;> (
     simp only [Bool.and_eq_true, beq_iff_eq, Prod.mk.injEq] at h hp
     obtain ⟨rfl, rfl⟩ := hp; rw [view_addM hv, h.1, h.2]; rfl)
 private theorem matchAddc2?_spec {ins : Instr} {x0 y0 c0 d0 d1 : Slot} {comm : Bool}
     (hm : matchAddc2? ins x0 y0 c0 = some (d0, d1, comm)) : ins = .addc d0 d1
       (if comm then y0 else x0) (if comm then x0 else y0) c0 64 0xffffffffffffffff := by
-  unfold matchAddc2? at hm; obtain ⟨⟨_, _, a, b, c⟩, hv, hm⟩ := bind_some_eq hm
-  obtain ⟨hceq, hm⟩ := ite_neg_bind hm
+  unfold matchAddc2? at hm; obtain ⟨⟨_, _, a, b, c⟩, hv, hm⟩ := Option.bind_eq_some_iff.mp hm
+  obtain ⟨hceq, hm⟩ := km_ite_none hm
   rcases ite2_some_eq hm with ⟨h, hp⟩ | ⟨h, hp⟩ <;> (
     simp only [Bool.and_eq_true, beq_iff_eq, Prod.mk.injEq] at h hp
     obtain ⟨rfl, rfl, rfl⟩ := hp
@@ -539,14 +531,14 @@ private theorem matchAddcFromOpt?_spec {slice : Array Instr} {off : Nat} {sZero 
     (∀ w, cinW? = some w → sCarryOrHi = w) ∧ slice[off]? = some (.addc loA cA
       (if comm then sCarryOrHi else lo) (if comm then lo else sCarryOrHi)
       (if cinW?.isSome then cInBit else sZero) 64 0xffffffffffffffff) := by
-  unfold matchAddcFromOpt? at hm; obtain ⟨⟨_, _, a, b, c⟩, hv, hm⟩ := bind_some_eq hm
+  unfold matchAddcFromOpt? at hm; obtain ⟨⟨_, _, a, b, c⟩, hv, hm⟩ := Option.bind_eq_some_iff.mp hm
   have hs := viewAt_addc hv; cases hcw : cinW? <;> rw [hcw] at hm <;> dsimp only at hm
-  · obtain ⟨hcz, hm⟩ := ite_neg_bind hm; have hceq : c = sZero := by simpa using hcz
+  · obtain ⟨hcz, hm⟩ := km_ite_none hm; have hceq : c = sZero := by simpa using hcz
     rcases ite2_some_eq hm with ⟨h, hp⟩ | ⟨h, hp⟩ <;> (
       simp only [Bool.and_eq_true, beq_iff_eq, Prod.mk.injEq] at h hp
       obtain ⟨rfl, rfl, rfl, rfl⟩ := hp
       exact ⟨(fun _ hh => by cases hh), by rw [hs, h.1, hceq]; rfl⟩)
-  · obtain ⟨hcb, hm⟩ := ite_neg_bind hm; have hceq : c = cInBit := by simpa using hcb
+  · obtain ⟨hcb, hm⟩ := km_ite_none hm; have hceq : c = cInBit := by simpa using hcb
     rcases ite2_some_eq hm with ⟨h, hp⟩ | ⟨h, hp⟩ <;> (
       simp only [Bool.and_eq_true, beq_iff_eq, Prod.mk.injEq] at h hp
       obtain ⟨rfl, rfl, rfl, rfl⟩ := hp
@@ -609,10 +601,11 @@ private theorem matchLimbHdr?_spec {slice : Array Instr} {off m : Nat}
   unfold matchLimbHdr? at hm; by_cases hm0 : m == 0
   · have hnone : arch? = none := by cases h : arch? <;> simp [h, hm0] at hmZero ⊢
     simp only [hm0, ↓reduceIte] at hm ⊢
-    obtain ⟨⟨x, sIdx'⟩, hv, hm⟩ := bind_some_eq hm
+    obtain ⟨⟨x, sIdx'⟩, hv, hm⟩ := Option.bind_eq_some_iff.mp hm
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hm); exact ⟨rfl, hnone, x, viewAt_shlI hv⟩
   · simp only [hm0, Bool.false_eq_true, ↓reduceIte] at hm ⊢
-    obtain ⟨a, haEq, hm⟩ := bind_some_eq hm; obtain ⟨⟨j', sI', imm⟩, hv, hm⟩ := bind_some_eq hm
+    obtain ⟨a, haEq, hm⟩ := Option.bind_eq_some_iff.mp hm
+    obtain ⟨⟨j', sI', imm⟩, hv, hm⟩ := Option.bind_eq_some_iff.mp hm
     obtain ⟨hc, hp⟩ := ite_some_eq hm
     simp only [Bool.and_eq_true, beq_iff_eq, Prod.mk.injEq] at hc hp
     exact ⟨hp.2.symm, a, haEq, hp.1 ▸ hc.1 ▸ hc.2 ▸ viewAt_addI hv⟩
@@ -623,13 +616,14 @@ private theorem matchAddMOpt?_spec {ins : Instr} {tmpIdx dst src : Slot}
       (if comm then tmpIdx else src) (if comm then src else tmpIdx) 0xffffffffffffffff := by
   unfold matchAddMOpt? at hm; cases harch : arch? with
   | none =>
-    rw [harch] at hm; dsimp only at hm; obtain ⟨⟨_, a, b⟩, hv, hm⟩ := bind_some_eq hm
+    rw [harch] at hm; dsimp only at hm; obtain ⟨⟨_, a, b⟩, hv, hm⟩ := Option.bind_eq_some_iff.mp hm
     rcases ite2_some_eq hm with ⟨h, hp⟩ | ⟨h, hp⟩ <;> (
       simp only [Bool.and_eq_true, beq_iff_eq, Prod.mk.injEq] at h hp
       obtain ⟨rfl, rfl, rfl⟩ := hp
       exact ⟨(fun _ hh => by cases hh), by rw [view_addM hv, h.1]; rfl⟩)
   | some a =>
-    rw [harch] at hm; dsimp only at hm; obtain ⟨⟨_, comm'⟩, hm2, hm⟩ := bind_some_eq hm
+    rw [harch] at hm; dsimp only at hm
+    obtain ⟨⟨_, comm'⟩, hm2, hm⟩ := Option.bind_eq_some_iff.mp hm
     obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hm)
     exact ⟨(fun _ h => Option.some.inj h ▸ rfl), matchAddM2?_spec hm2⟩
 private theorem matchMulOp?_spec {mx my bVal sMul : Slot} {arch? : Option AddMulMatchArch}
@@ -657,12 +651,14 @@ private theorem matchZAndSZero?_spec {slice : Array Instr} {off0 m : Nat}
     cases hv4 : (viewAt slice (off0 + 4)).movI0? with
     | none =>
       rw [hv4] at hm
-      obtain ⟨⟨_, _, _, _, c⟩, hv1, hm⟩ := bind_some_eq hm; obtain ⟨_, hp⟩ := ite_some_eq hm
+      obtain ⟨⟨_, _, _, _, c⟩, hv1, hm⟩ := Option.bind_eq_some_iff.mp hm
+      obtain ⟨_, hp⟩ := ite_some_eq hm
       obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj hp
       exact ⟨rfl, (fun h => by cases h), fun h => absurd hmEq h, fun _ h => by cases haNone ▸ h⟩
     | some sZ =>
       rw [hv4] at hm
-      obtain ⟨⟨_, _, _, _, c⟩, hv1, hm⟩ := bind_some_eq hm; obtain ⟨hc, hp⟩ := ite_some_eq hm
+      obtain ⟨⟨_, _, _, _, c⟩, hv1, hm⟩ := Option.bind_eq_some_iff.mp hm
+      obtain ⟨hc, hp⟩ := ite_some_eq hm
       simp only [Option.elim_some, Option.all_some, beq_iff_eq] at hc
       simp only [Option.elim_some, Prod.mk.injEq] at hp; obtain ⟨rfl, rfl, rfl⟩ := hp
       exact ⟨rfl, fun _ => ⟨hmEq, hc ▸ viewAt_movI0 hv4⟩, fun h => absurd hmEq h,
@@ -708,10 +704,11 @@ private theorem matchLimbOAndStore?_spec {slice : Array Instr} {off1 m : Nat}
     LimbOStoreSpec slice off1 m jSlot tmpIdx bAddr bVal lo hi loA cA sB sMul sZero sCarryOrHi
       addBComm mulComm addcAComm zInitHere arch? lay nextOff archOut := by
   unfold matchLimbOAndStore? at hm
-  obtain ⟨⟨dstAddr, sO, addOComm⟩, hmo, hm⟩ := bind_some_eq hm
-  obtain ⟨insO, h1, ho⟩ := bind_some_eq hmo; obtain ⟨hsOEq, hinsOEq⟩ := matchAddMOpt?_spec ho
+  obtain ⟨⟨dstAddr, sO, addOComm⟩, hmo, hm⟩ := Option.bind_eq_some_iff.mp hm
+  obtain ⟨insO, h1, ho⟩ := Option.bind_eq_some_iff.mp hmo
+  obtain ⟨hsOEq, hinsOEq⟩ := matchAddMOpt?_spec ho
   rcases opt_or_eq hm with hmSt | ⟨_, hmLd⟩
-  · obtain ⟨⟨sum', dstAddr'⟩, hv2s, hmSt⟩ := bind_some_eq hmSt
+  · obtain ⟨⟨sum', dstAddr'⟩, hv2s, hmSt⟩ := Option.bind_eq_some_iff.mp hmSt
     obtain ⟨hcond, hp⟩ := ite_some_eq hmSt
     simp only [Bool.and_eq_true, beq_iff_eq, Prod.mk.injEq] at hcond hp
     have hs2 := hcond.2 ▸ hcond.1.2 ▸ viewAt_st8 hv2s
@@ -726,13 +723,13 @@ private theorem matchLimbOAndStore?_spec {slice : Array Instr} {off1 m : Nat}
       exact ⟨rfl, rfl, by simp only [Option.all_some, haddFa, beq_self_eq_true],
         by simp only [Option.all_some, beq_self_eq_true], hsOEq _ rfl ▸ h1 ▸ congrArg some hinsOEq,
         by rw [haddFa]; dsimp only; exact ⟨hs2, rfl, rfl, rfl⟩, lt_size_of_getElem?_some hs2⟩
-  · obtain ⟨⟨ov, dstAddr'⟩, hv2l, hmLd⟩ := bind_some_eq hmLd
-    obtain ⟨hcond, hmLd⟩ := ite_neg_bind hmLd
+  · obtain ⟨⟨ov, dstAddr'⟩, hv2l, hmLd⟩ := Option.bind_eq_some_iff.mp hmLd
+    obtain ⟨hcond, hmLd⟩ := km_ite_none hmLd
     simp only [Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq] at hcond
     have hs2 := hcond.2 ▸ viewAt_ld8 hv2l
-    obtain ⟨insAddcB, h3, hmLd⟩ := bind_some_eq hmLd
-    obtain ⟨⟨sum', dstAddr''⟩, hv4s, hmLd⟩ := bind_some_eq hmLd
-    obtain ⟨⟨sum, cB, addcBComm⟩, hc2, hmLd⟩ := bind_some_eq hmLd
+    obtain ⟨insAddcB, h3, hmLd⟩ := Option.bind_eq_some_iff.mp hmLd
+    obtain ⟨⟨sum', dstAddr''⟩, hv4s, hmLd⟩ := Option.bind_eq_some_iff.mp hmLd
+    obtain ⟨⟨sum, cB, addcBComm⟩, hc2, hmLd⟩ := Option.bind_eq_some_iff.mp hmLd
     obtain ⟨heq2, hp⟩ := ite_some_eq hmLd
     simp only [Bool.and_eq_true, beq_iff_eq, Prod.mk.injEq] at heq2 hp
     have hs4 := heq2.1 ▸ heq2.2 ▸ viewAt_st8 hv4s
@@ -759,15 +756,17 @@ private theorem matchLimb?_spec {slice : Array Instr} {off m : Nat} {arch? : Opt
       archOut.sCarry archOut.isAddMul off nextOff lay (arch?.map (·.hiPrev))
       (arch?.elim archOut.sZero (·.cAPrev)) (arch?.elim archOut.sZero (·.cBPrev)) := by
   unfold matchLimb? at hm
-  obtain ⟨⟨jSlot, off0⟩, hhdr, hm⟩ := bind_some_eq hm
-  obtain ⟨⟨tmpIdx, jSlot'⟩, hv0, hm⟩ := bind_some_eq hm; obtain ⟨hjNe, hm⟩ := ite_neg_bind hm
-  obtain ⟨insAddB, h1, hm⟩ := bind_some_eq hm
-  obtain ⟨⟨bAddr, sB, addBComm⟩, hbm, hm⟩ := bind_some_eq hm
-  obtain ⟨⟨bVal, bAddr'⟩, hv2, hm⟩ := bind_some_eq hm; obtain ⟨hbNe, hm⟩ := ite_neg_bind hm
-  obtain ⟨⟨lo, hi, mx, my⟩, hv3, hm⟩ := bind_some_eq hm
-  obtain ⟨⟨sMul, mulComm⟩, hmm, hm⟩ := bind_some_eq hm
-  obtain ⟨⟨zInitHere, off1, sZero⟩, hzm, hm⟩ := bind_some_eq hm
-  obtain ⟨⟨loA, cA, sCarryOrHi, addcAComm⟩, ham, hm⟩ := bind_some_eq hm
+  obtain ⟨⟨jSlot, off0⟩, hhdr, hm⟩ := Option.bind_eq_some_iff.mp hm
+  obtain ⟨⟨tmpIdx, jSlot'⟩, hv0, hm⟩ := Option.bind_eq_some_iff.mp hm
+  obtain ⟨hjNe, hm⟩ := km_ite_none hm
+  obtain ⟨insAddB, h1, hm⟩ := Option.bind_eq_some_iff.mp hm
+  obtain ⟨⟨bAddr, sB, addBComm⟩, hbm, hm⟩ := Option.bind_eq_some_iff.mp hm
+  obtain ⟨⟨bVal, bAddr'⟩, hv2, hm⟩ := Option.bind_eq_some_iff.mp hm
+  obtain ⟨hbNe, hm⟩ := km_ite_none hm
+  obtain ⟨⟨lo, hi, mx, my⟩, hv3, hm⟩ := Option.bind_eq_some_iff.mp hm
+  obtain ⟨⟨sMul, mulComm⟩, hmm, hm⟩ := Option.bind_eq_some_iff.mp hm
+  obtain ⟨⟨zInitHere, off1, sZero⟩, hzm, hm⟩ := Option.bind_eq_some_iff.mp hm
+  obtain ⟨⟨loA, cA, sCarryOrHi, addcAComm⟩, ham, hm⟩ := Option.bind_eq_some_iff.mp hm
   obtain ⟨hoff0Eq, hhdrProp⟩ := matchLimbHdr?_spec hmZero hhdr
   have hS := (by simpa [bne_iff_ne] using hjNe : jSlot' = jSlot) ▸ viewAt_shlI hv0
   obtain ⟨hsBEq, hinsBEq⟩ := matchAddMOpt?_spec hbm
@@ -869,8 +868,8 @@ private theorem tryOrder_spec {slice : Array Instr} {foldOff : Nat}
       (if comm1 then hiPrev else sZero) cFirst 64 0xffffffffffffffff) ∧
     slice[foldOff + 1]? = some (.addc sCarry deadC2 (if comm2 then sZero else tFold)
       (if comm2 then tFold else sZero) cSecond 64 0xffffffffffffffff) := by
-  obtain ⟨⟨tF, d1, cm1⟩, hm1, ht⟩ := bind_some_eq ht
-  obtain ⟨⟨sC, d2, cm2⟩, hm2, ht⟩ := bind_some_eq ht
+  obtain ⟨⟨tF, d1, cm1⟩, hm1, ht⟩ := Option.bind_eq_some_iff.mp ht
+  obtain ⟨⟨sC, d2, cm2⟩, hm2, ht⟩ := Option.bind_eq_some_iff.mp ht
   obtain ⟨hsc, hp⟩ := ite_some_eq ht; simp only [beq_iff_eq, Prod.mk.injEq] at hsc hp
   obtain ⟨rfl, rfl, rfl, hsw, rfl, rfl, rfl⟩ := hp
   exact ⟨hsw.symm, rfl, lt_size_of_getElem?_some hf2, by rw [hf1, matchAddc2?_spec hm1],
@@ -883,7 +882,8 @@ private theorem matchFoldAndLatch?_spec {fnEntry : Nat} {slice : Array Instr}
         exitOff, hasJmp)) : FoldLatchSpec fnEntry slice hdr foldOff arch unroll4 sLim tFold deadC1
       deadC2 foldCarrySwap fold1Comm fold2Comm bodyLen exitOff hasJmp := by
   unfold matchFoldAndLatch? at hm
-  obtain ⟨⟨tFold', deadC1', deadC2', fSwap, f1C, f2C, latchOff⟩, hfold, hm⟩ := bind_some_eq hm
+  obtain ⟨⟨tFold', deadC1', deadC2', fSwap, f1C, f2C, latchOff⟩, hfold,
+    hm⟩ := Option.bind_eq_some_iff.mp hm
   have ⟨hlatchOff, hfoldProp⟩ : latchOff = (if !arch.isAddMul then foldOff + 1 else foldOff + 2) ∧
       (if !arch.isAddMul then foldOff + 1 ≤ slice.size ∧ slice[foldOff]? = some (.addc arch.sCarry
           deadC1' (if f1C then arch.sZero else arch.hiPrev)
@@ -897,20 +897,20 @@ private theorem matchFoldAndLatch?_spec {fnEntry : Nat} {slice : Array Instr}
             0xffffffffffffffff)) := by
     dsimp only at hfold; by_cases ha : arch.isAddMul = true
     · simp only [ha, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hfold ⊢
-      obtain ⟨insF1, hf1, hfold⟩ := bind_some_eq hfold
-      obtain ⟨insF2, hf2, hfold⟩ := bind_some_eq hfold
+      obtain ⟨insF1, hf1, hfold⟩ := Option.bind_eq_some_iff.mp hfold
+      obtain ⟨insF2, hf2, hfold⟩ := Option.bind_eq_some_iff.mp hfold
       rcases opt_or_eq hfold with h1 | ⟨_, h2⟩
       · obtain ⟨hsw, hl, hsz, ha1, ha2⟩ := tryOrder_spec (inSwap := false) hf1 hf2 h1
         subst hsw; exact ⟨hl, hsz, ha1, ha2⟩
       · obtain ⟨hsw, hl, hsz, ha1, ha2⟩ := tryOrder_spec (inSwap := true) hf1 hf2 h2
         subst hsw; exact ⟨hl, hsz, ha1, ha2⟩
     · simp only [Bool.eq_false_iff.mpr ha, Bool.not_false, ↓reduceIte] at hfold ⊢
-      obtain ⟨insF1, hf1, hfold⟩ := bind_some_eq hfold
-      obtain ⟨⟨sC, d1, cm1⟩, hm1, hfold⟩ := bind_some_eq hfold
+      obtain ⟨insF1, hf1, hfold⟩ := Option.bind_eq_some_iff.mp hfold
+      obtain ⟨⟨sC, d1, cm1⟩, hm1, hfold⟩ := Option.bind_eq_some_iff.mp hfold
       obtain ⟨hsc, hp⟩ := ite_some_eq hfold; simp only [beq_iff_eq, Prod.mk.injEq] at hsc hp
       obtain ⟨rfl, rfl, _, rfl, rfl, _, rfl⟩ := hp
       exact ⟨rfl, lt_size_of_getElem?_some hf1, by rw [hf1, matchAddc2?_spec hm1, hsc]⟩
-  obtain ⟨⟨sLim', bodyLen'⟩, hlatch, hm⟩ := bind_some_eq hm
+  obtain ⟨⟨sLim', bodyLen'⟩, hlatch, hm⟩ := Option.bind_eq_some_iff.mp hm
   have hlatchProp : if !unroll4 then latchOff + 1 ≤ slice.size ∧ bodyLen' = latchOff + 1 - hdr ∧
         ∃ backPc : UInt32, fnEntry ≤ backPc.toNat ∧ backPc.toNat - fnEntry = hdr ∧
           slice[latchOff]? = some (.incjlt arch.sIdx sLim' backPc)
@@ -920,9 +920,9 @@ private theorem matchFoldAndLatch?_spec {fnEntry : Nat} {slice : Array Instr}
           slice[latchOff + 1]? = some (.jult arch.sIdx sLim' backPc) := by
     by_cases hu : unroll4 = true
     · simp only [hu, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hlatch ⊢
-      obtain ⟨⟨sI0, sI1, imm⟩, hv0, hlatch⟩ := bind_some_eq hlatch
-      obtain ⟨himm, hlatch⟩ := ite_neg_bind hlatch; have himm4 : imm = 4 := by simpa using himm
-      obtain ⟨⟨sI2, sLim'', backPc⟩, hv1, hlatch⟩ := bind_some_eq hlatch
+      obtain ⟨⟨sI0, sI1, imm⟩, hv0, hlatch⟩ := Option.bind_eq_some_iff.mp hlatch
+      obtain ⟨himm, hlatch⟩ := km_ite_none hlatch; have himm4 : imm = 4 := by simpa using himm
+      obtain ⟨⟨sI2, sLim'', backPc⟩, hv1, hlatch⟩ := Option.bind_eq_some_iff.mp hlatch
       have hs0 := viewAt_addI hv0; have hs1 := viewAt_jult hv1
       obtain ⟨hcond, hp⟩ := ite_some_eq hlatch
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Prod.mk.injEq] at hcond hp
@@ -931,14 +931,14 @@ private theorem matchFoldAndLatch?_spec {fnEntry : Nat} {slice : Array Instr}
         backPc, hle, hbk, by rw [h2] at hs1; exact hs1⟩
     · have huf : unroll4 = false := Bool.eq_false_iff.mpr hu
       simp only [huf, Bool.not_false, ↓reduceIte] at hlatch ⊢
-      obtain ⟨⟨sI, sLim'', backPc⟩, hv0, hlatch⟩ := bind_some_eq hlatch
+      obtain ⟨⟨sI, sLim'', backPc⟩, hv0, hlatch⟩ := Option.bind_eq_some_iff.mp hlatch
       have hs0 := viewAt_incjlt hv0; obtain ⟨hcond, hp⟩ := ite_some_eq hlatch
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Prod.mk.injEq] at hcond hp
       obtain ⟨rfl, rfl⟩ := hp; rcases hcond with ⟨⟨h0, hle⟩, hbk⟩
       exact ⟨lt_size_of_getElem?_some hs0, rfl, backPc, hle, hbk, by rw [h0] at hs0; exact hs0⟩
-  dsimp only at hm; obtain ⟨hafter, hm⟩ := ite_pos_bind hm
+  dsimp only at hm; obtain ⟨hafter, hm⟩ := km_prop_ite hm
   rcases opt_or_eq hm with hjmp | ⟨_, hfn⟩
-  · obtain ⟨exitPc, hvA, hjmp⟩ := bind_some_eq hjmp
+  · obtain ⟨exitPc, hvA, hjmp⟩ := Option.bind_eq_some_iff.mp hjmp
     obtain ⟨hc, hp⟩ := ite_some_eq hjmp
     simp only [Bool.and_eq_true, decide_eq_true_eq, Prod.mk.injEq] at hc hp
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hex, rfl⟩ := hp
@@ -1066,14 +1066,16 @@ private theorem validateAddMul_spec {ns : Nat} {liveIn : Array (Array Bool)} {d 
       simp only [hzt, Bool.not_true, Bool.false_or, Bool.and_eq_true, bne_iff_ne] at hz
       exact ⟨hz.1.1.1, hz.1.1.2, hz.1.2, hz.2⟩,
     slotNotInv_of_not_mem hcar0⟩
-  obtain ⟨cLast, hcOut, hv⟩ := elim_some_true hv; obtain ⟨v0, hc0, hcOut⟩ := bind_some_eq hcOut
+  obtain ⟨cLast, hcOut, hv⟩ := elim_some_true hv
+  obtain ⟨v0, hc0, hcOut⟩ := Option.bind_eq_some_iff.mp hcOut
   cases ht : lay.tail3? with
   | none =>
     rw [ht] at hcOut; obtain rfl := Option.some.inj hcOut
     exact ⟨hregs, hl1, hl2, hl3, v0, validateLimb_spec hc0, foldValid_of_bool hv⟩
   | some p =>
     rcases p with ⟨l1, l2, l3⟩; rw [ht] at hcOut; dsimp only at hcOut
-    obtain ⟨v1, hc1, hcOut⟩ := bind_some_eq hcOut; obtain ⟨v2, hc2, hc3⟩ := bind_some_eq hcOut
+    obtain ⟨v1, hc1, hcOut⟩ := Option.bind_eq_some_iff.mp hcOut
+    obtain ⟨v2, hc2, hc3⟩ := Option.bind_eq_some_iff.mp hcOut
     obtain ⟨hlv0, hc0Eq⟩ := validateLimb_spec hc0; obtain ⟨hlv1, hc1Eq⟩ := validateLimb_spec hc1
     obtain ⟨hlv2, hc2Eq⟩ := validateLimb_spec hc2; obtain ⟨hlv3, hc3Eq⟩ := validateLimb_spec hc3
     subst hc0Eq hc1Eq hc2Eq
@@ -1152,9 +1154,9 @@ private theorem matchAddMulAt_tryKind_contract {fn : FnInfo} {slice : Array Inst
   simp only [Option.map_none, Option.elim_none] at hl0Spec
   have h0lt : hdr < off1 := hl0Spec.off_lt
   have hhdrLt : hdr < slice.size := Nat.lt_of_lt_of_le h0lt hl0Spec.end_le
-  obtain ⟨⟨tail3?, foldOff, archF⟩, htail, htry⟩ := bind_some_eq htry
+  obtain ⟨⟨tail3?, foldOff, archF⟩, htail, htry⟩ := Option.bind_eq_some_iff.mp htry
   obtain ⟨⟨sLim, tFold, deadC1, deadC2, fSwap, f1C, f2C, bLen, exOff, hJmp⟩, hfl, htry⟩ :=
-    bind_some_eq htry
+    Option.bind_eq_some_iff.mp htry
   obtain ⟨hv, hp⟩ := ite_some_eq htry; simp only [Prod.mk.injEq] at hp
   obtain ⟨rfl, rfl⟩ := hp; have hflSpec := matchFoldAndLatch?_spec hfl
   obtain ⟨hregs, hHdrSz, hExSz, hHdrLv, cLast, hCar, hFv⟩ := validateAddMul_spec hv
@@ -1165,9 +1167,9 @@ private theorem matchAddMulAt_tryKind_contract {fn : FnInfo} {slice : Array Inst
       exact hx.2.2 ▸ hx.2.1
   by_cases hu : unroll4 = true
   · subst hu; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at htail hCar
-    obtain ⟨⟨l1, off2, arch1⟩, hm1, htail⟩ := bind_some_eq htail
-    obtain ⟨⟨l2, off3, arch2⟩, hm2, htail⟩ := bind_some_eq htail
-    obtain ⟨⟨l3, off4, arch3⟩, hm3, htail⟩ := bind_some_eq htail
+    obtain ⟨⟨l1, off2, arch1⟩, hm1, htail⟩ := Option.bind_eq_some_iff.mp htail
+    obtain ⟨⟨l2, off3, arch2⟩, hm2, htail⟩ := Option.bind_eq_some_iff.mp htail
+    obtain ⟨⟨l3, off4, arch3⟩, hm3, htail⟩ := Option.bind_eq_some_iff.mp htail
     simp only [Option.some.injEq, Prod.mk.injEq] at htail; obtain ⟨rfl, rfl, harchFEq⟩ := htail
     obtain ⟨hl1m, ha1, _, hl1Nz, hl1Tail, hl1Spec⟩ := matchLimb?_spec (by rfl) hm1
     obtain ⟨hl2m, ha2, _, hl2Nz, hl2Tail, hl2Spec⟩ := matchLimb?_spec (by rfl) hm2
@@ -1201,13 +1203,13 @@ public theorem matchAddMulAt_contract {fns : Array FnInfo} {fn : FnInfo} {slice 
     (hm : matchAddMulAt fns fn slice liveIn hdr = some (d, lay)) : ∃ (off1 foldOff : Nat)
       (arch0 archF : AddMulMatchArch) (cLast : List Slot), AddMulContract fn.numSlots.toNat
         fn.entry.toNat slice liveIn d lay off1 foldOff arch0 archF cLast := by
-  unfold matchAddMulAt at hm; obtain ⟨hchk, hm⟩ := ite_neg_bind hm
+  unfold matchAddMulAt at hm; obtain ⟨hchk, hm⟩ := km_ite_none hm
   simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq, decide_eq_false_iff_not,
     bne_eq_false_iff_eq] at hchk
   have hnsPos : 0 < fn.numSlots.toNat := Nat.pos_of_ne_zero hchk.1.1
   have hnsLe : fn.numSlots.toNat ≤ 65536 := Nat.not_lt.mp hchk.1.2
   have hlvSz : liveIn.size = slice.size := hchk.2
-  obtain ⟨⟨l0, off1, arch0⟩, hl0, hm⟩ := bind_some_eq hm
+  obtain ⟨⟨l0, off1, arch0⟩, hl0, hm⟩ := Option.bind_eq_some_iff.mp hm
   rcases opt_or_eq hm with htr | ⟨_, htr⟩
   · obtain ⟨fO, aF, cL, h⟩ :=
       matchAddMulAt_tryKind_contract (unroll4 := true) hnsPos hnsLe hlvSz hl0 htr

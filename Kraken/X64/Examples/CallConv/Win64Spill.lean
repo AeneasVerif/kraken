@@ -61,7 +61,7 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
   kstep 2
   tactic =>
   -- `kstep` does not step AVX instructions yet: step `movaps %xmm0, (%rsp)` by hand.
-  simp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy]
   simp (config := { zetaDelta := true }) only [AddrExpr.interp, ConstExpr.interp!]
   simp only [Nat.shiftRight_zero, BitVec.ofNat_toNat, BitVec.setWidth_eq, Reg64s.get64,
     BitVec.toAddressSize, BitVec.signed, BitVec.take, Int.add_zero, BitVec.ofInt_toInt, ex,
@@ -74,7 +74,7 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
   kstep 1
   tactic =>
   -- `movaps (%rsp), %xmm1`
-  simp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy]
   simp (config := { zetaDelta := true }) only [AddrExpr.interp, ConstExpr.interp!]
   simp only [BitVec.setWidth_eq, Reg64s.get64, BitVec.toAddressSize, BitVec.signed,
     BitVec.take, Int.add_zero, BitVec.ofInt_toInt, ex, Width.bits, Int64.toInt_zero]

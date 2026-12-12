@@ -12,7 +12,6 @@ Relational `Wf` invariants (`FRelG`, `OpRel.simpAct_eq`, `OpRel.simpProv?_rel`,
 `Func.fold_spec`, and `Func.fold_wf` theorems.
 -/
 set_option autoImplicit false
-public section
 
 namespace LeanQbe.T
 
@@ -26,7 +25,7 @@ inductive BitsExtRel (G' : Ctx V₁ V₂) {n : Nat} : BitsExt V₁ n → BitsExt
       (hs : ArgRel G' (.bits m) s₁ s₂) :
       BitsExtRel G' ⟨kind, m, hpos, hlt, s₁, sk⟩ ⟨kind, m, hpos, hlt, s₂, sk⟩
 /-- Relational invariant for extension provenance `ExtDef`. -/
-@[expose] def ExtDefRel (G' : Ctx V₁ V₂) : {t : Ty} → ExtDef V₁ t → ExtDef V₂ t → Prop
+def ExtDefRel (G' : Ctx V₁ V₂) : {t : Ty} → ExtDef V₁ t → ExtDef V₂ t → Prop
   | .bits _, some e₁, some e₂ => BitsExtRel G' e₁ e₂
   | .bits _, none, none => True
   | .bits _, _, _ => False
@@ -36,7 +35,7 @@ inductive UnInvRel (G' : Ctx V₁ V₂) {t : Ty} : UnInv V₁ t → UnInv V₂ t
   | mk (kind : InvKind) {s₁ : Arg V₁ t} {s₂ : Arg V₂ t} {sk : FKey t}
       (hs : ArgRel G' t s₁ s₂) : UnInvRel G' ⟨kind, s₁, sk⟩ ⟨kind, s₂, sk⟩
 /-- Relational invariant for optional unary-involution provenance `Option (UnInv V t)`. -/
-@[expose] def UnInvOptRel (G' : Ctx V₁ V₂) {t : Ty} : Option (UnInv V₁ t) → Option
+def UnInvOptRel (G' : Ctx V₁ V₂) {t : Ty} : Option (UnInv V₁ t) → Option
   (UnInv V₂ t) → Prop
   | some iv₁, some iv₂ => UnInvRel G' iv₁ iv₂
   | none, none => True
@@ -112,7 +111,7 @@ inductive BoolIdiomRel (G' : Ctx V₁ V₂) : BoolIdiom V₁ → BoolIdiom V₂ 
       (hc : ArgRel G' .bool c₁ c₂) :
       BoolIdiomRel G' (.borrow2 n a₁ b₁ ak bk c₁ ck) (.borrow2 n a₂ b₂ ak bk c₂ ck)
 /-- Relational invariant for `IdiomDef`. -/
-@[expose] def IdiomDefRel (G' : Ctx V₁ V₂) : {t : Ty} → IdiomDef V₁ t → IdiomDef V₂ t → Prop
+def IdiomDefRel (G' : Ctx V₁ V₂) : {t : Ty} → IdiomDef V₁ t → IdiomDef V₂ t → Prop
   | .bits _, i₁, i₂ => BitsIdiomRel G' i₁ i₂
   | .bool, i₁, i₂ => BoolIdiomRel G' i₁ i₂
   | .float _, _, _ | .pair _ _, _, _ => True
@@ -179,7 +178,7 @@ theorem UnInvOptRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p
     UnInvOptRel G₁ iv₁ iv₂ → UnInvOptRel G₂ iv₁ iv₂ := by
   cases iv₁ <;> cases iv₂ <;> intro h <;> first | exact h | exact UnInvRel.weaken hsub h
 /-- Value relation for `FVal` entries in `FRelG`. -/
-@[expose] def FValRel (G' : Ctx V₁ V₂) {t : Ty} (w₁ : FVal V₁ t) (w₂ : FVal V₂ t) : Prop :=
+def FValRel (G' : Ctx V₁ V₂) {t : Ty} (w₁ : FVal V₁ t) (w₂ : FVal V₂ t) : Prop :=
   ArgRel G' t w₁.out w₂.out ∧ w₁.key = w₂.key ∧
   ExtDefRel G' w₁.ext w₂.ext ∧ UnInvOptRel G' w₁.inv w₂.inv ∧ IdiomDefRel G' w₁.idiom w₂.idiom
 theorem FValRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈ G₂)
@@ -187,7 +186,7 @@ theorem FValRel.weaken {G₁ G₂ : Ctx V₁ V₂} (hsub : ∀ p ∈ G₁, p ∈
   ⟨ArgRel.weaken hsub h.1, h.2.1, h.2.2.1.weaken hsub, h.2.2.2.1.weaken hsub,
     h.2.2.2.2.weaken hsub⟩
 /-- Two `FVal` contexts are related when output operands, keys, and provenances match. -/
-@[expose] def FRelG (G' : Ctx V₁ V₂) (G : Ctx (FVal V₁) (FVal V₂)) : Prop :=
+public def FRelG (G' : Ctx V₁ V₂) (G : Ctx (FVal V₁) (FVal V₂)) : Prop :=
   ∀ p ∈ G, FValRel G' p.2.1 p.2.2
 private def fRelKit : RelKit FVal where
   out w := w.out
@@ -199,9 +198,6 @@ private def fRelKit : RelKit FVal where
 theorem FRelG.cons {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)} (hG : FRelG G' G)
     {t : Ty} {w₁ : FVal V₁ t} {w₂ : FVal V₂ t} (hw : FValRel G' w₁ w₂) :
     FRelG G' (⟨t, w₁, w₂⟩ :: G) := fRelKit.relG_cons hw hG
-theorem FRelG.append {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)} (hG : FRelG G' G)
-    {H : Ctx (FVal V₁) (FVal V₂)} (hH : FRelG G' H) : FRelG G' (H ++ G) :=
-  fRelKit.relG_append hH hG
 theorem FRelG.weaken {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)} (hG : FRelG G' G)
     {G'' : Ctx V₁ V₂} (hsub : ∀ p ∈ G', p ∈ G'') : FRelG G'' G :=
   fRelKit.relG_weaken hsub hG
@@ -2247,7 +2243,7 @@ end
 
 /-! ## Block projection helper and `Wf.induct` correctness proofs -/
 
-theorem foldB_get {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (b : Nat) :
+public theorem foldB_get {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (b : Nat) :
     {sig : List (List Ty)} → {ts : List Ty} → (bs : Blocks (FVal V) L rs sig) →
     (i : Member ts sig) → (xs : Tup V ts) →
     (foldB b bs).get i xs = fold (b + ts.length) (bs.get i (freshFVals ts xs b))
@@ -2378,7 +2374,7 @@ private theorem fold_wp_aux {Γ : Env} {rs : List Ty}
     rw [← foldB_get b (b₁ Js) i xs] at hfold; exact hclosed i xs m' hfold
 
 /-- Weakest-precondition preservation for `fold`, proved via `Wf.induct`. -/
-theorem fold_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem fold_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {G : Ctx (FVal Val) Val} {D : Ctx Cont Cont}
     {e₁ : Expr (FVal Val) Cont rs} {e₂ : Expr Val Cont rs} (hwf : Wf G D e₁ e₂) :
     (∀ p ∈ D, p.2.1 = p.2.2) →
@@ -2386,7 +2382,7 @@ theorem fold_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   fold_wp_aux hwf
 
 /-- Well-formedness preservation for `fold`, proved via `Wf.induct`. -/
-theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx (FVal V₁) (FVal V₂)} {D : Ctx L₁ L₂}
     {e₁ : Expr (FVal V₁) L₁ rs} {e₂ : Expr (FVal V₂) L₂ rs} (hwf : Wf G D e₁ e₂) :
     ∀ {G' : Ctx V₁ V₂}, FRelG G' G → ∀ b, Wf G' D (fold b e₁) (fold b e₂) := by
@@ -2476,14 +2472,14 @@ theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
 
 /-! ## Closed functions -/
 
-theorem Func.fold_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) : (Func.fold f).Wf := by
+public theorem Func.fold_wf {as rs : List Ty} {f : Func as rs} (hf : f.Wf) : (Func.fold f).Wf := by
   intro V₁ V₂ L₁ L₂ xs₁ xs₂
   have h0 := FRelG.freshFVals (G := []) (G' := []) (fun _ hp => nomatch hp) xs₁ xs₂ 0
   rw [List.append_nil, List.append_nil] at h0
   exact LeanQbe.T.fold_wf (hf _ _ L₁ L₂ (freshFVals as xs₁ 0) (freshFVals as xs₂ 0)) h0 as.length
 
 /-- Folding refines function contracts: any source contract holds on `Func.fold f`. -/
-theorem Func.fold_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
+public theorem Func.fold_spec {as rs : List Ty} {f : Func as rs} (hf : f.Wf) {Γ : Env}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.fold f) xs m Q X := by
   have h0 := FGood.freshFVals (ρ := fun _ _ => default) (b := 0) (G := [])

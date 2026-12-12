@@ -47,6 +47,45 @@ public theorem km_ite_some {c : Bool} {α : Type} {x y : α}
     (h : (if c then some x else none) = some y) : c = true ∧ x = y := by
   cases c with | false => cases h | true => exact ⟨rfl, Option.some.inj h⟩
 
+public theorem km_and_eq_true_left {a b : Bool} (h : (a && b) = true) : a = true :=
+  (Bool.and_eq_true a b).mp h |>.1
+
+public theorem km_and_eq_true_right {a b : Bool} (h : (a && b) = true) : b = true :=
+  (Bool.and_eq_true a b).mp h |>.2
+
+public theorem km_beq_right {α : Type} [BEq α] [LawfulBEq α] {x : Bool} {a b : α}
+    (h : (x && (a == b)) = true) : a = b :=
+  beq_iff_eq.mp (km_and_eq_true_right h)
+
+public theorem km_bind1 {α β : Type} {o : Option α} {f : α → Option β} {y : β} {R : Prop}
+    (h : (o >>= f) = some y) (k : ∀ a, o = some a → f a = some y → R) : R := by
+  cases o with | none => cases h | some a => exact k a rfl h
+
+public theorem km_bind2 {α₁ α₂ β : Type} {o : Option (α₁ × α₂)} {f : α₁ × α₂ → Option β}
+    {y : β} {R : Prop} (h : (o >>= f) = some y)
+    (k : ∀ a₁ a₂, o = some (a₁, a₂) → f (a₁, a₂) = some y → R) : R := by
+  cases o with | none => cases h | some p => rcases p with ⟨a₁, a₂⟩; exact k a₁ a₂ rfl h
+
+public theorem km_bind3 {α₁ α₂ α₃ β : Type} {o : Option (α₁ × α₂ × α₃)}
+    {f : α₁ × α₂ × α₃ → Option β} {y : β} {R : Prop} (h : (o >>= f) = some y)
+    (k : ∀ a₁ a₂ a₃, o = some (a₁, a₂, a₃) → f (a₁, a₂, a₃) = some y → R) : R := by
+  cases o with | none => cases h | some p => rcases p with ⟨a₁, a₂, a₃⟩; exact k a₁ a₂ a₃ rfl h
+
+public theorem km_bind4 {α₁ α₂ α₃ α₄ β : Type} {o : Option (α₁ × α₂ × α₃ × α₄)}
+    {f : α₁ × α₂ × α₃ × α₄ → Option β} {y : β} {R : Prop} (h : (o >>= f) = some y)
+    (k : ∀ a₁ a₂ a₃ a₄, o = some (a₁, a₂, a₃, a₄) → f (a₁, a₂, a₃, a₄) = some y → R) : R := by
+  cases o with
+  | none => cases h
+  | some p => rcases p with ⟨a₁, a₂, a₃, a₄⟩; exact k a₁ a₂ a₃ a₄ rfl h
+
+public theorem km_bind5 {α₁ α₂ α₃ α₄ α₅ β : Type} {o : Option (α₁ × α₂ × α₃ × α₄ × α₅)}
+    {f : α₁ × α₂ × α₃ × α₄ × α₅ → Option β} {y : β} {R : Prop} (h : (o >>= f) = some y)
+    (k : ∀ a₁ a₂ a₃ a₄ a₅, o = some (a₁, a₂, a₃, a₄, a₅) →
+      f (a₁, a₂, a₃, a₄, a₅) = some y → R) : R := by
+  cases o with
+  | none => cases h
+  | some p => rcases p with ⟨a₁, a₂, a₃, a₄, a₅⟩; exact k a₁ a₂ a₃ a₄ a₅ rfl h
+
 public theorem km_peel_opt {α β : Type} {f : Option α → Option β} {x : Option α} {d : β}
     {R : Prop} (hn : f none = none) (k : ∀ v, x = some v → f (some v) = some d → R) :
     ∀ o, x = o → f o = some d → R := by

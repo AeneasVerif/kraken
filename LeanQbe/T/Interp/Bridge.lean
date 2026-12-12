@@ -61,7 +61,7 @@ private theorem hasBytePrefix_append (p rest : List UInt8) :
   | nil => rfl
   | cons b ps ih => simp [hasBytePrefix, ih]
 
-public theorem stripLqb0Header_append (payload : List UInt8) :
+private theorem stripLqb0Header_append (payload : List UInt8) :
     stripLqb0Header (lqb0Magic ++ payload) = some payload := by
   unfold stripLqb0Header
   rw [hasBytePrefix_append]
@@ -295,7 +295,7 @@ private theorem encodeFlatModuleChunk_valid (fns : List FlatFn)
     (byteChunkValid_emitFlatFnElems fns _ (byteChunkValid_varNat byteChunkValid_empty))
 
 /-- Canonical `encodeFlatFnListSized` produces a valid `SizedBytes` literal. -/
-public theorem encodeFlatFnListSized_valid (fns : List FlatFn) :
+private theorem encodeFlatFnListSized_valid (fns : List FlatFn) :
     (encodeFlatFnListSized fns).Valid :=
   byteChunkValid_finish (encodeFlatModuleChunk_valid fns [])
 
@@ -307,7 +307,7 @@ public theorem encodeModuleToSizedBytes_valid (M : Module) :
   · exact byteChunkValid_finish (encodeFlatModuleChunk_valid _ _)
 
 /-- Canonical `encodeLqb0FlatModule` produces a valid `SizedBytes` literal. -/
-public theorem encodeLqb0FlatModule_valid (fns : List FlatFn)
+private theorem encodeLqb0FlatModule_valid (fns : List FlatFn)
     (ro : List SpecRodataEntry := []) : (encodeLqb0FlatModule fns ro).Valid :=
   byteChunkValid_finish
     (byteChunkValid_append (byteChunkValid_ofBytes lqb0Magic) (encodeFlatModuleChunk_valid fns ro))
@@ -1030,7 +1030,7 @@ private theorem listGet?_eq_getElem?_local {α : Type} :
   | [], _ => rfl | _ :: _, 0 => rfl | _ :: rest, i + 1 => listGet?_eq_getElem?_local rest i
 
 /-- `SpecArena.evalNativeArg` matches `ArenaMem.evalNativeArg`. -/
-public theorem specArena_evalNativeArg_eq (sa : SpecArena) (numInputs : Nat) (arg : NativeArg) :
+private theorem specArena_evalNativeArg_eq (sa : SpecArena) (numInputs : Nat) (arg : NativeArg) :
     sa.evalNativeArg numInputs arg = sa.toArenaMem.evalNativeArg numInputs arg := by
   have hget : ∀ k, sa.toArenaMem.regions[k]? =
       (listGet? sa.regions k).map fun r => (r.1, ByteArray.mk r.2.toArray) := by
@@ -1048,7 +1048,7 @@ public theorem specArena_evalNativeArg_eq (sa : SpecArena) (numInputs : Nat) (ar
     cases listGet? sa.regions (numInputs + j) <;> simp [ByteArray.size]
 
 /-- `SpecArena.evalNativeArgs` matches `evalNativeArgsArena`. -/
-public theorem specArena_evalNativeArgs_eq (sa : SpecArena) (numInputs : Nat) :
+private theorem specArena_evalNativeArgs_eq (sa : SpecArena) (numInputs : Nat) :
     ∀ (args : List NativeArg),
       sa.evalNativeArgs numInputs args = evalNativeArgsArena sa.toArenaMem numInputs args
   | [] => rfl
@@ -1096,7 +1096,7 @@ private theorem specArena_readOutsLoop_eq (sa : SpecArena) (numInputs : Nat)
 termination_by outsSpec.size - i
 
 /-- `SpecArena.readOuts` matches `ArenaMem.readOuts` identically. -/
-public theorem specArena_readOuts_eq (sa : SpecArena) (numInputs : Nat)
+private theorem specArena_readOuts_eq (sa : SpecArena) (numInputs : Nat)
     (outsSpec : Array (Nat × Nat)) :
     sa.readOuts numInputs outsSpec = sa.toArenaMem.readOuts numInputs outsSpec := by
   unfold SpecArena.readOuts ArenaMem.readOuts
@@ -1121,7 +1121,7 @@ private theorem lookupFnList_drop_eq (fns : Array FlatFn) (i : Nat) (hi : i ≤ 
 termination_by fns.size - i
 
 /-- Pure structural `lookupFnList` agrees identically with `lookupFnLinear`. -/
-public theorem lookupFnList_eq_lookupFnLinear (fm : FlatModule) (f : Sym) (as bs : List Ty) :
+private theorem lookupFnList_eq_lookupFnLinear (fm : FlatModule) (f : Sym) (as bs : List Ty) :
     lookupFnList fm.fns.toList f as bs = lookupFnLinear fm f as bs := by
   unfold lookupFnLinear; rw [lookupFnList_drop_eq fm.fns 0 (Nat.zero_le _), List.drop_zero]
 
@@ -1129,7 +1129,7 @@ public theorem lookupFnList_eq_lookupFnLinear (fm : FlatModule) (f : Sym) (as bs
 
 /-- Simulation relation between `BackedgeResult` (over plain `SpecArena`) and `InterpResult`
 (over `Kraken.Mem 64`), mediated by `MemInv base sa.toArenaMem m ∧ sa.IsPlain`. -/
-@[expose] public def BackedgeResult.Refines (base : ArenaMem) {rs : List Ty} :
+private def BackedgeResult.Refines (base : ArenaMem) {rs : List Ty} :
     BackedgeResult rs → InterpResult rs → Prop
   | .ok res sa, .ok res' m' => res = res' ∧ MemInv base sa.toArenaMem m' ∧ sa.IsPlain
   | .outOfFuel, .outOfFuel => True
@@ -1285,7 +1285,7 @@ private theorem specInterpFlat_mono_local (fm : FlatModule) :
       exact specInterpFlat_mono_local fm hf (specGroupFrame bodies vs :: ls) vs k m hne
 
 /-- Every block body stored in lexical frames `ls` is free of `.stackalloc` nodes. -/
-@[expose] public def FramesNoStackAlloc {rs : List Ty} (ls : List (GroupFrame rs)) : Prop :=
+private def FramesNoStackAlloc {rs : List Ty} (ls : List (GroupFrame rs)) : Prop :=
   ∀ fr ∈ ls, ∀ e ∈ fr.entries, e.2.noStackAlloc = true
 
 private theorem specPushTBlocks_noStackAlloc {rs : List Ty} :
@@ -1581,8 +1581,8 @@ private theorem evalStraight_to_specInterpFlat (fm : FlatModule) (base : ArenaMe
 
 /-- Forward simulation: any non-`.outOfFuel` backedge-fuelled run on a plain `noStackAlloc`
 module yields a matching step-fuelled `specInterpFlat` run at some finite step fuel `sf`. -/
-public theorem interpBackedge_to_specInterpFlat (fm : FlatModule) (hnoM : FlatModuleNoStackAlloc fm)
-    (base : ArenaMem) :
+private theorem interpBackedge_to_specInterpFlat (fm : FlatModule)
+    (hnoM : FlatModuleNoStackAlloc fm) (base : ArenaMem) :
     ∀ (fuel : Nat) {rs : List Ty} (ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t))
       (tf : TFlat rs) (sa : SpecArena) (m : Mem 64),
       FramesNoStackAlloc ls → tf.noStackAlloc = true →
@@ -1612,7 +1612,7 @@ public theorem interpBackedge_to_specInterpFlat (fm : FlatModule) (hnoM : FlatMo
 
 /-- Backward simulation: any non-`.outOfFuel` step-fuelled `specInterpFlat` run at `stepFuel`
 is simulated identically by `interpBackedge` at the EXACT SAME `stepFuel` (unconditional!). -/
-public theorem specInterpFlat_to_interpBackedge (fm : FlatModule) (base : ArenaMem) :
+private theorem specInterpFlat_to_interpBackedge (fm : FlatModule) (base : ArenaMem) :
     ∀ (stepFuel : Nat) {rs : List Ty} (ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t))
       (tf : TFlat rs) (sa : SpecArena) (m : Mem 64),
       MemInv base sa.toArenaMem m → sa.IsPlain →
@@ -1875,7 +1875,7 @@ private theorem plainArenaInitSetup (ins : Array SizedBytes) (scratch : ScratchS
   rwa [inputsToByteArrays_size] at heq
 
 /-- Call-level forward simulation on `noStackAlloc` plain modules. -/
-public theorem interpFlatCall_exists_of_interpBackedgeCall {fm : FlatModule}
+private theorem interpFlatCall_exists_of_interpBackedgeCall {fm : FlatModule}
     (hnoM : FlatModuleNoStackAlloc fm) {fn : Sym} {abi : NativeAbi} {ins : Array SizedBytes}
     {fuel : Nat} {obs : NativeObs}
     (h : interpBackedgeCall ⟨fm.fns.toList, []⟩ fn abi ins fuel = .ok obs) :
@@ -1930,7 +1930,7 @@ public theorem interpFlatCall_exists_of_interpBackedgeCall {fm : FlatModule}
 
 /-- Call-level backward simulation: `interpFlatCall = .ok obs` at `fuel` implies
 `interpBackedgeCall = .ok obs` at the EXACT SAME `fuel` (unconditional!). -/
-public theorem interpBackedgeCall_of_interpFlatCall {fm : FlatModule} {fn : Sym}
+private theorem interpBackedgeCall_of_interpFlatCall {fm : FlatModule} {fn : Sym}
     {abi : NativeAbi} {ins : Array SizedBytes} {fuel : Nat} {obs : NativeObs}
     (h : interpFlatCall fm fn abi (sizedInputs ins) fuel = .ok obs) :
     interpBackedgeCall ⟨fm.fns.toList, []⟩ fn abi ins fuel = .ok obs := by
@@ -1992,7 +1992,7 @@ public theorem interpBackedgeCall_of_interpFlatCall {fm : FlatModule} {fn : Sym}
 
 /-- Forward equivalence on a decoded `noStackAlloc` `FlatModule`: `interpFlatBytesBackedge = .ok`
 implies `∃ stepFuel, interpFlatNatResult prog.n ... stepFuel = .ok obs`. -/
-public theorem interpFlatNatResult_exists_of_interpFlatBytesBackedge
+private theorem interpFlatNatResult_exists_of_interpFlatBytesBackedge
     {prog : SizedBytes} {fm : FlatModule} (hval : prog.Valid)
     (hdec : decodeFlatModule prog.n = some fm) (hnoM : FlatModuleNoStackAlloc fm)
     {fn : Sym} {abi : NativeAbi} {ins : Array SizedBytes} {fuel : Nat} {obs : NativeObs}
@@ -2005,7 +2005,7 @@ public theorem interpFlatNatResult_exists_of_interpFlatBytesBackedge
 
 /-- Backward equivalence (unconditional!): `interpFlatNatResult prog.n ... fuel = .ok obs` implies
 `interpFlatBytesBackedge prog ... fuel = .ok obs` at the EXACT SAME `fuel`. -/
-public theorem interpFlatBytesBackedge_of_interpFlatNatResult
+private theorem interpFlatBytesBackedge_of_interpFlatNatResult
     {prog : SizedBytes} {fn : Sym} {abi : NativeAbi} {ins : Array SizedBytes}
     {fuel : Nat} {obs : NativeObs} (hval : prog.Valid)
     (h : interpFlatNatResult prog.n fn abi (sizedInputs ins) fuel = .ok obs) :
@@ -2030,14 +2030,6 @@ public theorem interpFlatBytesBackedge_iff_interpFlatNatResult
    fun ⟨f, h⟩ => ⟨f, interpFlatBytesBackedge_of_interpFlatNatResult hval h⟩⟩
 
 /-! ## 4. Zero-Reproof Bridge to `InterpRealization`, `QbeCallSpec`, & `wp_terminates` -/
-
-/-- Package an `InterpRealization`'s `flatNat` as a canonical `SizedBytes`. -/
-@[expose] public def sizedBytesOfInterpRealization {U : QbeUnit} (ir : InterpRealization U)
-    (len : Nat) : SizedBytes := ⟨len, ir.flatNat⟩
-
-public theorem sizedBytesOfInterpRealization_valid {U : QbeUnit} (ir : InterpRealization U)
-    {len : Nat} (hshift : ir.flatNat >>> (8 * len) = 1) :
-    (sizedBytesOfInterpRealization ir len).Valid := hshift
 
 /-- **Zero-Reproof Mode V Soundness (`returns_of_runVerifiedFlatNat`):**
 Any `.ok obs` evaluation of `runVerifiedFlatNat` on an `InterpRealization` lifts directly to
@@ -2073,7 +2065,7 @@ public theorem returns_of_runSafeFlatNat {P : NativeProc} [ModuleNoStackAlloc P.
     (runSafeFlatNat_ok_implies_backedge hrun)
 
 /-- Zero-reproof Mode S postcondition extraction via `InterpRealization`. -/
-public theorem post_of_runSafeFlatNat {P : NativeProc} [ModuleNoStackAlloc P.unit.mod]
+private theorem post_of_runSafeFlatNat {P : NativeProc} [ModuleNoStackAlloc P.unit.mod]
     (ir : InterpRealization P.unit) {prog : SizedBytes} (hval : prog.Valid)
     (hnat : prog.n = ir.flatNat) {ins : Array SizedBytes} {fuel : Nat} {obs : NativeObs}
     (hdom : P.dom (sizedInputs ins) = true)

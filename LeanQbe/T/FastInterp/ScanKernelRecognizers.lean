@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.FuseLive
+import LeanQbe.T.FastInterp.KernelMatchKit
 
 /-!
 # Descriptors & Pattern Recognizers for `ScanKernel` (`LeanQbe.T.FastInterp.ScanKernelRecognizers`)
@@ -1052,33 +1053,13 @@ public def recognizeProgScanKernels (P : Prog) : Array (Nat × ScanKernelDesc) :
 
 /-! ## 3. Syntactic Unpacking Specification for `checkScanU64AndNzAt` -/
 
-private theorem skU64_bind {α β : Type} {o : Option α} {f : α → Option β} {r : β}
-    (h : (o >>= f) = some r) : ∃ x, o = some x ∧ f x = some r := by
-  cases o with | none => cases h | some x => exact ⟨x, rfl, h⟩
-
-private theorem skU64_ite_none {c : Bool} {α : Type} {e : Option α} {r : α}
-    (h : (if c then none else e) = some r) : c = false ∧ e = some r := by
-  cases c with | true => cases h | false => exact ⟨rfl, h⟩
-
-private theorem skU64_ite_bind {P : Prop} [Decidable P] {α : Type} {t : Option α} {r : α}
-    (h : (if P then t else none) = some r) : P ∧ t = some r := by
-  by_cases hp : P
-  · rw [ite_eq_left hp] at h; exact ⟨hp, h⟩
-  · rw [ite_eq_right hp] at h; cases h
-
-private theorem skU64_ite_some {c : Bool} {α : Type} {x y : α}
-    (h : (if c then some x else none) = some y) : c = true ∧ x = y := by
-  cases c with | false => cases h | true => exact ⟨rfl, Option.some.inj h⟩
-
-private theorem sk_none {α : Type} {P : Prop} {x : α} (h : (none : Option α) = some x) : P :=
-  nomatch h
 
 private theorem skU64Ld8x0_eq {o : Option Instr} {d b i : Slot}
     (h : skU64Ld8x0 o = some (d, b, i)) :
     o = some (.ld8x d b i 0 0xffffffffffffffff) := by
-  rcases o with _ | ins; · exact sk_none h
-  cases ins <;> try exact sk_none h
-  obtain ⟨hc, hq⟩ := skU64_ite_some h
+  rcases o with _ | ins; · exact km_none_elim h
+  cases ins <;> try exact km_none_elim h
+  obtain ⟨hc, hq⟩ := km_ite_some h
   simp only [Bool.and_eq_true, beq_iff_eq] at hc
   rcases hc with ⟨rfl, rfl⟩; rcases hq with ⟨rfl, rfl, rfl⟩; rfl
 
@@ -1086,72 +1067,72 @@ private theorem skU64Scale8_eq {o : Option Instr} {d a : Slot}
     (h : skU64Scale8 o = some (d, a)) :
     o = some (.shlI d a 3 0xffffffffffffffff) ∨
       o = some (.mulI d a 8 0xffffffffffffffff) := by
-  rcases o with _ | ins; · exact sk_none h
-  cases ins <;> try exact sk_none h
-  · obtain ⟨hc, hq⟩ := skU64_ite_some h
+  rcases o with _ | ins; · exact km_none_elim h
+  cases ins <;> try exact km_none_elim h
+  · obtain ⟨hc, hq⟩ := km_ite_some h
     simp only [Bool.and_eq_true, beq_iff_eq] at hc
     rcases hc with ⟨rfl, rfl⟩; rcases hq with ⟨rfl, rfl⟩; exact Or.inr rfl
-  · obtain ⟨hc, hq⟩ := skU64_ite_some h
+  · obtain ⟨hc, hq⟩ := km_ite_some h
     simp only [Bool.and_eq_true, beq_iff_eq] at hc
     rcases hc with ⟨rfl, rfl⟩; rcases hq with ⟨rfl, rfl⟩; exact Or.inl rfl
 
 private theorem skU64AddM64_eq {o : Option Instr} {d a b : Slot}
     (h : skU64AddM64 o = some (d, a, b)) :
     o = some (.addM d a b 0xffffffffffffffff) := by
-  rcases o with _ | ins; · exact sk_none h
-  cases ins <;> try exact sk_none h
-  obtain ⟨hc, hq⟩ := skU64_ite_some h
+  rcases o with _ | ins; · exact km_none_elim h
+  cases ins <;> try exact km_none_elim h
+  obtain ⟨hc, hq⟩ := km_ite_some h
   rw [beq_iff_eq] at hc; subst hc; rcases hq with ⟨rfl, rfl, rfl⟩; rfl
 
 private theorem skU64Ld8_eq {o : Option Instr} {d a : Slot}
     (h : skU64Ld8 o = some (d, a)) :
     o = some (.ld8 d a 0xffffffffffffffff) := by
-  rcases o with _ | ins; · exact sk_none h
-  cases ins <;> try exact sk_none h
-  obtain ⟨hc, hq⟩ := skU64_ite_some h
+  rcases o with _ | ins; · exact km_none_elim h
+  cases ins <;> try exact km_none_elim h
+  obtain ⟨hc, hq⟩ := km_ite_some h
   rw [beq_iff_eq] at hc; subst hc; rcases hq with ⟨rfl, rfl⟩; rfl
 
 private theorem skU64And_eq {o : Option Instr} {d a b : Slot}
     (h : skU64And o = some (d, a, b)) :
     o = some (.and d a b) := by
-  rcases o with _ | ins; · exact sk_none h
-  cases ins <;> try exact sk_none h
+  rcases o with _ | ins; · exact km_none_elim h
+  cases ins <;> try exact km_none_elim h
   cases h; rfl
 
 private theorem skU64ZeroBr_eq {o : Option Instr} {c : Slot} {brOnNz : Bool} {tgt : UInt32}
     (h : skU64ZeroBr o = some (c, brOnNz, tgt)) :
     (brOnNz = true ∧ (o = some (.jnz c tgt) ∨ o = some (.jneI c 0 tgt))) ∨
       (brOnNz = false ∧ o = some (.jeqI c 0 tgt)) := by
-  rcases o with _ | ins; · exact sk_none h
-  cases ins <;> try exact sk_none h
+  rcases o with _ | ins; · exact km_none_elim h
+  cases ins <;> try exact km_none_elim h
   · cases h; exact Or.inl ⟨rfl, Or.inl rfl⟩
-  · obtain ⟨hc, hq⟩ := skU64_ite_some h
+  · obtain ⟨hc, hq⟩ := km_ite_some h
     rw [beq_iff_eq] at hc; subst hc; rcases hq with ⟨rfl, rfl, rfl⟩
     exact Or.inr ⟨rfl, rfl⟩
-  · obtain ⟨hc, hq⟩ := skU64_ite_some h
+  · obtain ⟨hc, hq⟩ := km_ite_some h
     rw [beq_iff_eq] at hc; subst hc; rcases hq with ⟨rfl, rfl, rfl⟩
     exact Or.inl ⟨rfl, Or.inr rfl⟩
 
 private theorem skU64AddI1_eq {o : Option Instr} {d a : Slot} {m : UInt64}
     (h : skU64AddI1 o = some (d, a, m)) :
     o = some (.addI d a 1 m) := by
-  rcases o with _ | ins; · exact sk_none h
-  cases ins <;> try exact sk_none h
-  obtain ⟨hc, hq⟩ := skU64_ite_some h
+  rcases o with _ | ins; · exact km_none_elim h
+  cases ins <;> try exact km_none_elim h
+  obtain ⟨hc, hq⟩ := km_ite_some h
   rw [beq_iff_eq] at hc; subst hc; rcases hq with ⟨rfl, rfl, rfl⟩; rfl
 
 private theorem skU64Jult_eq {o : Option Instr} {a b : Slot} {tgt : UInt32}
     (h : skU64Jult o = some (a, b, tgt)) :
     o = some (.jult a b tgt) := by
-  rcases o with _ | ins; · exact sk_none h
-  cases ins <;> try exact sk_none h
+  rcases o with _ | ins; · exact km_none_elim h
+  cases ins <;> try exact km_none_elim h
   cases h; rfl
 
 private theorem skU64Incjlt_eq {o : Option Instr} {i lim : Slot} {tgt : UInt32}
     (h : skU64Incjlt o = some (i, lim, tgt)) :
     o = some (.incjlt i lim tgt) := by
-  rcases o with _ | ins; · exact sk_none h
-  cases ins <;> try exact sk_none h
+  rcases o with _ | ins; · exact km_none_elim h
+  cases ins <;> try exact km_none_elim h
   cases h; rfl
 
 private theorem skU64Idx32?_eq {maskIdx : UInt64} {idx32 : Bool}
@@ -1184,18 +1165,18 @@ private theorem matchScanU64Load_spec {slice : Array Instr} {st : Nat}
   | some rf =>
     rw [hf] at h; injection h with hrf; subst hrf
     unfold matchScanU64LoadFused at hf
-    obtain ⟨hst1, hf⟩ := skU64_ite_bind hf
-    obtain ⟨⟨t2', sBase', sIdx0'⟩, h0, hf⟩ := skU64_bind hf
+    obtain ⟨hst1, hf⟩ := km_prop_ite hf
+    obtain ⟨⟨t2', sBase', sIdx0'⟩, h0, hf⟩ := Option.bind_eq_some_iff.mp hf
     rcases Option.some.inj hf with ⟨rfl, rfl, rfl, rfl, rfl⟩
     exact Or.inl ⟨hst1, rfl, rfl, skU64Ld8x0_eq h0⟩
   | none =>
     rw [hf] at h; unfold matchScanU64LoadUnfused at h
-    obtain ⟨hst3, h⟩ := skU64_ite_bind h
-    obtain ⟨⟨t0, sIdx0'⟩, h0, h⟩ := skU64_bind h
-    obtain ⟨⟨t1, a1, b1⟩, h1, h⟩ := skU64_bind h
-    obtain ⟨⟨t2', t1'⟩, h2, h⟩ := skU64_bind h
-    obtain ⟨sBase', hmB, h⟩ := skU64_bind h
-    obtain ⟨heq1, hq⟩ := skU64_ite_some h
+    obtain ⟨hst3, h⟩ := km_prop_ite h
+    obtain ⟨⟨t0, sIdx0'⟩, h0, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨⟨t1, a1, b1⟩, h1, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨⟨t2', t1'⟩, h2, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨sBase', hmB, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨heq1, hq⟩ := km_ite_some h
     rw [beq_iff_eq] at heq1; subst t1'
     rcases hq with ⟨rfl, rfl, rfl, rfl, rfl⟩
     exact Or.inr ⟨t0, t1, a1, b1, hst3, rfl, rfl, skU64Scale8_eq h0,
@@ -1218,11 +1199,11 @@ private theorem matchScanU64Latch_spec {slice : Array Instr} {e st : Nat} {sIdx0
   | some ra =>
     rw [ha] at h; injection h with hra; subst hra
     unfold matchScanU64LatchAddJult at ha
-    obtain ⟨hlt2, ha⟩ := skU64_ite_bind ha
-    obtain ⟨⟨s5d, s5s, maskIdx⟩, h0, ha⟩ := skU64_bind ha
-    obtain ⟨idx32', hmI, ha⟩ := skU64_bind ha
-    obtain ⟨⟨s6, sLim', backPc⟩, h1, ha⟩ := skU64_bind ha
-    obtain ⟨hc, hq⟩ := skU64_ite_some ha
+    obtain ⟨hlt2, ha⟩ := km_prop_ite ha
+    obtain ⟨⟨s5d, s5s, maskIdx⟩, h0, ha⟩ := Option.bind_eq_some_iff.mp ha
+    obtain ⟨idx32', hmI, ha⟩ := Option.bind_eq_some_iff.mp ha
+    obtain ⟨⟨s6, sLim', backPc⟩, h1, ha⟩ := Option.bind_eq_some_iff.mp ha
+    obtain ⟨hc, hq⟩ := km_ite_some ha
     simp only [Bool.and_eq_true, beq_iff_eq] at hc
     rcases hc with ⟨⟨⟨rfl, rfl⟩, rfl⟩, hbk⟩
     rcases hq with ⟨rfl, rfl, rfl⟩
@@ -1230,9 +1211,9 @@ private theorem matchScanU64Latch_spec {slice : Array Instr} {e st : Nat} {sIdx0
       skU64Idx32?_eq hmI, skU64Jult_eq h1, hbk⟩
   | none =>
     rw [ha] at h; unfold matchScanU64LatchInc at h
-    obtain ⟨hlt1, h⟩ := skU64_ite_bind h
-    obtain ⟨⟨sL, sLim', backPc⟩, h0, h⟩ := skU64_bind h
-    obtain ⟨hc, hq⟩ := skU64_ite_some h
+    obtain ⟨hlt1, h⟩ := km_prop_ite h
+    obtain ⟨⟨sL, sLim', backPc⟩, h0, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨hc, hq⟩ := km_ite_some h
     simp only [Bool.and_eq_true, beq_iff_eq] at hc
     rcases hc with ⟨rfl, hbk⟩; rcases hq with ⟨rfl, rfl, rfl⟩
     exact Or.inr ⟨backPc, hlt1, rfl, rfl, skU64Incjlt_eq h0, hbk⟩
@@ -1292,17 +1273,17 @@ public theorem checkScanU64AndNzAt_spec {fn : FnInfo} {slice : Array Instr}
         ((liveIn.getD desc.foundOff #[]).getD t.toNat false = false ∧
           (liveIn.getD desc.exitOff #[]).getD t.toNat false = false)) := by
   unfold checkScanU64AndNzAt at hchk
-  obtain ⟨_, h⟩ := skU64_ite_none hchk
-  obtain ⟨⟨sBase, sIdx0, t2, temps, andOff⟩, hLoad, h⟩ := skU64_bind h
-  obtain ⟨hAnd1, h⟩ := skU64_ite_bind h
-  obtain ⟨⟨t3, a3, b3⟩, hAnd, h⟩ := skU64_bind h
-  obtain ⟨sMask, hmMask, h⟩ := skU64_bind h
-  obtain ⟨⟨c4, brOnNz, tgtPc⟩, hBr, h⟩ := skU64_bind h
-  obtain ⟨hBrCond, h⟩ := skU64_ite_bind h
+  obtain ⟨_, h⟩ := km_ite_none hchk
+  obtain ⟨⟨sBase, sIdx0, t2, temps, andOff⟩, hLoad, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨hAnd1, h⟩ := km_prop_ite h
+  obtain ⟨⟨t3, a3, b3⟩, hAnd, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨sMask, hmMask, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨⟨c4, brOnNz, tgtPc⟩, hBr, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨hBrCond, h⟩ := km_prop_ite h
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hBrCond
   rcases hBrCond with ⟨rfl, heLe⟩
-  obtain ⟨⟨sLim, idx32, exitOff⟩, hLatch, h⟩ := skU64_bind h
-  obtain ⟨hAll, hdEq⟩ := skU64_ite_some h
+  obtain ⟨⟨sLim, idx32, exitOff⟩, hLatch, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨hAll, hdEq⟩ := km_ite_some h
   subst hdEq
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
     Bool.not_eq_true', List.all_cons, List.all_nil, Bool.and_true, List.all_eq_true,

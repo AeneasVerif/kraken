@@ -9,6 +9,7 @@ public import LeanQbe.T.FastInterp.KernelProofBase
 public import LeanQbe.T.FastInterp.AVMFrameLemmas
 public import LeanQbe.T.FastInterp.WordLemmas
 import LeanQbe.T.FastInterp.AddMulKernelBaseLemmas
+import LeanQbe.T.FastInterp.KernelMatchKit
 
 /-!
 # Soundness Proofs for `AddMulKernel` (`LeanQbe.T.FastInterp.AddMulKernelLemmas`)
@@ -1095,9 +1096,6 @@ private theorem dite_eq_some_elim {c : Prop} [Decidable c] {α : Type} {f : c �
     {r : α} (h : (if hc : c then f hc else none) = some r) : ∃ hc : c, f hc = some r := by
   by_cases hc : c; exact ⟨hc, by simp only [hc, ↓reduceDIte] at h; exact h⟩
   simp only [hc, ↓reduceDIte] at h; cases h
-private theorem ite_neg_bind {α : Type} {c : Bool} {k : Option α} {b : α}
-    (h : (if c then none else k) = some b) : c = false ∧ k = some b := by
-  cases c with | true => cases h | false => exact ⟨rfl, h⟩
 /-- Soundness of `checkAddMulAt` against stack-free intra-function `LocalSteps` execution of `P`. -/
 public theorem checkAddMulAt_localSteps_sound {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {hdr : Nat} {desc : AddMulDesc}
@@ -1123,7 +1121,7 @@ public theorem checkAddMulAt_localSteps_sound {P : Prog} {fn : FnInfo} {slice : 
   obtain ⟨_, hexec⟩ := dite_eq_some_elim hexec; obtain ⟨_, hexec⟩ := dite_eq_some_elim hexec
   obtain ⟨_, hexec⟩ := dite_eq_some_elim hexec; obtain ⟨_, hexec⟩ := dite_eq_some_elim hexec
   obtain ⟨_, hexec⟩ := dite_eq_some_elim hexec; obtain ⟨_, hexec⟩ := dite_eq_some_elim hexec
-  obtain ⟨hzeroOk, hexec⟩ := ite_neg_bind hexec; obtain ⟨hbd, hexec⟩ := dite_eq_some_elim hexec
+  obtain ⟨hzeroOk, hexec⟩ := km_ite_none hexec; obtain ⟨hbd, hexec⟩ := dite_eq_some_elim hexec
   let idx0 := Frame.get hi d.sIdx okIdx hhi; let lim := Frame.get hi d.sLim okLim hhi
   let bPtr := Frame.get hi d.sB okB hhi; let oPtr := Frame.get hi d.sO okO hhi
   let mul := Frame.get hi d.sMul okMul hhi; let carry0 := Frame.get hi d.sCarry okCarry hhi

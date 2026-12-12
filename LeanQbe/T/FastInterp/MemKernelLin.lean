@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.MemKernel
 public import LeanQbe.T.FastInterp.IndirectScanKernel
+import LeanQbe.T.FastInterp.KernelMatchKit
 
 /-!
 # Linear Flat-Frame Executor for `MemKernel` (`LeanQbe.T.FastInterp.MemKernelLin`)
@@ -2290,8 +2291,6 @@ public theorem findMemRotLatchAux_sound {fnEntry hdr fuel cur : Nat} {slice : Ar
     unfold findMemRotLatchAux at hf; cases hm : matchMemRotLatch? fnEntry slice hdr cur with
     | some _ => rw [hm] at hf; cases hf; exact ⟨cur, hm⟩
     | none => rw [hm] at hf; exact ih hf
-private theorem rot_none {α : Type} {P : Prop} {x : α} (h : (none : Option α) = some x) : P :=
-  nomatch h
 private theorem rot_ite_elim {p : Prop} [Decidable p] {α : Type} {t : Option α} {y : α} {R : Prop}
     (h : (if p then t else none) = some y) (k : t = some y → R) : R := by
   by_cases hp : p; · rw [ite_eq_left hp] at h; exact k h
@@ -2305,13 +2304,13 @@ public theorem matchMemRotLatch?_latch_lt {fnEntry hdr latch : Nat} {slice : Arr
   rcases h0 : slice[latch]? with _ | ins; · rw [h0] at hm; cases hm
   have hlt := (Array.getElem?_eq_some_iff.mp h0).1; rw [h0] at hm
   suffices linfo.latchOff = latch by rwa [this]
-  cases ins <;> try exact rot_none hm
+  cases ins <;> try exact km_none_elim hm
   all_goals dsimp only at hm; first
     | exact (congrArg MemRotLatchInfo.latchOff (ite_some_eq_some hm).2).symm
     | (refine rot_ite_elim hm fun hm => ?_
        rcases h1 : slice[latch + 1]? with _ | i1
        · rw [h1] at hm; cases hm
-       · rw [h1] at hm; cases i1 <;> try exact rot_none hm
+       · rw [h1] at hm; cases i1 <;> try exact km_none_elim hm
          exact (congrArg MemRotLatchInfo.latchOff (ite_some_eq_some hm).2).symm)
 public theorem memLim_eq_of_beq {a b : MemLim} (h : (a == b) = true) : a = b := by
   cases a <;> cases b <;> try cases h

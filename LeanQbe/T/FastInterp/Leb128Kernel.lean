@@ -9,6 +9,7 @@ public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.FuseLive
+import LeanQbe.T.FastInterp.KernelMatchKit
 
 /-!
 # Generic Verified `Leb128Kernel` Varint Decoder & Recognizer (`LeanQbe.T.FastInterp.Leb128Kernel`)
@@ -1604,15 +1605,6 @@ public structure LebRotSpec (fnEntry : Nat) (slice : Array Instr)
       LebSlebTailSpec fnEntry slice loopDoneOff d.doneOff d.sAcc d.sSh d.sByte d.sLo d.sTmp)
 
 section UnpackLemmas
-private theorem l_ite_some {c : Bool} {α : Type} {x y : α}
-    (h : (if c then some x else none) = some y) : c = true ∧ x = y := by
-  cases c with | false => cases h | true => exact ⟨rfl, Option.some.inj h⟩
-private theorem l_ite_bind {c : Bool} {α : Type} {t : Option α} {d : α}
-    (h : (if c then t else none) = some d) : c = true ∧ t = some d := by
-  cases c with | false => cases h | true => exact ⟨rfl, h⟩
-private theorem l_ite_none {c : Bool} {α : Type} {t : Option α} {d : α}
-    (h : (if c then none else t) = some d) : c = false ∧ t = some d := by
-  cases c with | true => cases h | false => exact ⟨rfl, h⟩
 
 private def LebOp.toInstr : LebOp → Instr
   | .jeq a b t => .jeq a b t
@@ -1642,11 +1634,11 @@ private theorem lebPtrEnd_eq {fnE sz off : Nat} {slice : Array Instr} {p e : Slo
   rcases ho : classifyLebOp? slice[off]? with _ | op <;> rw [ho] at h; · cases h
   cases op <;> try cases h
   case jeq sP sE failPc =>
-    obtain ⟨hc, hq⟩ := l_ite_some h; obtain ⟨rfl, rfl, rfl, rfl⟩ := hq
+    obtain ⟨hc, hq⟩ := km_ite_some h; obtain ⟨rfl, rfl, rfl, rfl⟩ := hq
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
     exact ⟨hc.2, failPc, classifyLebOp?_eq ho, hc.1, rfl⟩
   case juge sP sE failPc =>
-    obtain ⟨hc, hq⟩ := l_ite_some h; obtain ⟨rfl, rfl, rfl, rfl⟩ := hq
+    obtain ⟨hc, hq⟩ := km_ite_some h; obtain ⟨rfl, rfl, rfl, rfl⟩ := hq
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
     exact ⟨hc.2, failPc, classifyLebOp?_eq ho, hc.1, rfl⟩
 
@@ -1654,26 +1646,26 @@ private theorem lebLd1_eq {o : Option Instr} {d a} (h : lebLd1 o = some (d, a)) 
     o = some (.ld1 d a 0xff) := by
   unfold lebLd1 at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
   cases op <;> try cases h
-  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
 
 private theorem lebAddI64_eq {imm0 : UInt64} {o : Option Instr} {d a}
     (h : lebAddI64 imm0 o = some (d, a)) : o = some (.addI d a imm0 0xffffffffffffffff) := by
   unfold lebAddI64 at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
   cases op <;> try cases h
-  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
   rw [← hc.1, ← hc.2]; exact classifyLebOp?_eq ho
 
 private theorem lebAndI7f_eq {o : Option Instr} {d a} (h : lebAndI7f o = some (d, a)) :
     o = some (.andI d a 0x7f) := by
   unfold lebAndI7f at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
   cases op <;> try cases h
-  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
 
 private theorem lebShlM64_eq {o : Option Instr} {d a s} (h : lebShlM64 o = some (d, a, s)) :
     o = some (.shlM d a s 64 0xffffffffffffffff) := by
   unfold lebShlM64 at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
   cases op <;> try cases h
-  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
   rw [← hc.1, ← hc.2]; exact classifyLebOp?_eq ho
 
 private theorem lebOr_eq {o : Option Instr} {d a b} (h : lebOr o = some (d, a, b)) :
@@ -1685,19 +1677,19 @@ private theorem lebJtst80_eq {o : Option Instr} {a t} (h : lebJtst80 o = some (a
     o = some (.jtst a 0x80 t) := by
   unfold lebJtst80 at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
   cases op <;> try cases h
-  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
 
 private theorem lebJntst_eq {imm0 : UInt64} {o : Option Instr} {a t}
     (h : lebJntst imm0 o = some (a, t)) : o = some (.jntst a imm0 t) := by
   unfold lebJntst at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
   cases op <;> try cases h
-  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
 
 private theorem lebCmpI2_0_eq {o : Option Instr} {d a imm}
     (h : lebCmpI2_0 o = some (d, a, imm)) : o = some (.cmpI 2 d a imm 0) := by
   unfold lebCmpI2_0 at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
   cases op <;> try cases h
-  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
   rw [← hc.1, ← hc.2]; exact classifyLebOp?_eq ho
 
 private theorem lebJnz_eq {o : Option Instr} {c t} (h : lebJnz o = some (c, t)) :
@@ -1709,13 +1701,13 @@ private theorem lebJeqI0_eq {o : Option Instr} {a t} (h : lebJeqI0 o = some (a, 
     o = some (.jeqI a 0 t) := by
   unfold lebJeqI0 at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
   cases op <;> try cases h
-  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
 
 private theorem lebMovI_eq {imm0 : UInt64} {o : Option Instr} {d}
     (h : lebMovI imm0 o = some d) : o = some (.movI d imm0) := by
   unfold lebMovI at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
   cases op <;> try cases h
-  obtain ⟨hc, rfl⟩ := l_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
+  obtain ⟨hc, rfl⟩ := km_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
 
 private theorem lebJmp_eq {o : Option Instr} {t} (h : lebJmp o = some t) :
     o = some (.jmp t) := by
@@ -1732,7 +1724,7 @@ private theorem matchLeb128Core?_spec {slice : Array Instr} {off : Nat}
   rcases h2 : lebAndI7f slice[off + 2]? with _ | ⟨sL, sB1⟩ <;> rw [h2] at h; · cases h
   rcases h3 : lebShlM64 slice[off + 3]? with _ | ⟨sL1, sL2, sS⟩ <;> rw [h3] at h; · cases h
   rcases h4 : lebOr slice[off + 4]? with _ | ⟨sA, sX, sY⟩ <;> rw [h4] at h; · cases h
-  dsimp only at h; obtain ⟨hc, hq⟩ := l_ite_some h
+  dsimp only at h; obtain ⟨hc, hq⟩ := km_ite_some h
   obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := hq
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
   obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩⟩ := hc
@@ -1748,21 +1740,21 @@ private theorem matchSleb128Tail?_spec {fnEntry : Nat} {slice : Array Instr}
   · rw [ite_eq_right hlt] at h; cases h
   rw [ite_eq_left hlt] at h
   rcases h0 : lebJntst 0x40 slice[loopDoneOff]? with _ | ⟨sB0, dPc0⟩ <;> rw [h0] at h; · cases h
-  dsimp only at h; obtain ⟨c0, h⟩ := l_ite_bind h
+  dsimp only at h; obtain ⟨c0, h⟩ := km_ite_bind h
   rcases h1 : lebAddI64 7 slice[loopDoneOff + 1]? with _ | ⟨sS1, sS2⟩ <;> rw [h1] at h; · cases h
-  dsimp only at h; obtain ⟨c1, h⟩ := l_ite_bind h
+  dsimp only at h; obtain ⟨c1, h⟩ := km_ite_bind h
   rcases h2 : lebCmpI2_0 slice[loopDoneOff + 2]? with _ | ⟨sT0, sS3, i64⟩ <;> rw [h2] at h
   · cases h
-  dsimp only at h; obtain ⟨c2, h⟩ := l_ite_bind h
+  dsimp only at h; obtain ⟨c2, h⟩ := km_ite_bind h
   rcases h3 : lebJeqI0 slice[loopDoneOff + 3]? with _ | ⟨sT1, dPc1⟩ <;> rw [h3] at h; · cases h
-  dsimp only at h; obtain ⟨c3, h⟩ := l_ite_bind h
+  dsimp only at h; obtain ⟨c3, h⟩ := km_ite_bind h
   rcases h4 : lebMovI 0xffffffffffffffff slice[loopDoneOff + 4]? with _ | sL0 <;> rw [h4] at h
   · cases h
-  dsimp only at h; obtain ⟨c4, h⟩ := l_ite_bind h
+  dsimp only at h; obtain ⟨c4, h⟩ := km_ite_bind h
   rcases h5 : lebShlM64 slice[loopDoneOff + 5]? with _ | ⟨sL1, sL2, sS4⟩ <;> rw [h5] at h; · cases h
-  dsimp only at h; obtain ⟨c5, h⟩ := l_ite_bind h
+  dsimp only at h; obtain ⟨c5, h⟩ := km_ite_bind h
   rcases h6 : lebOr slice[loopDoneOff + 6]? with _ | ⟨sA0, sX, sY⟩ <;> rw [h6] at h; · cases h
-  dsimp only at h; obtain ⟨c6, rfl⟩ := l_ite_some h
+  dsimp only at h; obtain ⟨c6, rfl⟩ := km_ite_some h
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]
     at c0 c1 c2 c3 c4 c5 c6
   obtain ⟨⟨rfl, hle0⟩, hsub0⟩ := c0; obtain ⟨rfl, rfl⟩ := c1; obtain ⟨⟨rfl, rfl⟩, rfl⟩ := c2
@@ -1777,7 +1769,7 @@ private theorem validateLeb128Desc_props {ns : Nat} {liveIn : Array (Array Bool)
     {d d' : Leb128KernelDesc} (hv : validateLeb128Desc ns liveIn d = some d') :
     d' = d ∧ LebValProps ns liveIn d := by
   unfold validateLeb128Desc at hv; dsimp only at hv
-  obtain ⟨hc, rfl⟩ := l_ite_some hv
+  obtain ⟨hc, rfl⟩ := km_ite_some hv
   simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, decide_eq_true_eq, beq_iff_eq] at hc
   obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := hc
   exact ⟨rfl, {
@@ -1830,14 +1822,14 @@ private theorem matchLeb128LoopAt_spec {fn : FnInfo} {slice : Array Instr}
       <;> rw [he] at hu; · cases hu
     rcases hc : matchLeb128Core? slice (hdr + 1) with _ | ⟨sPtr', sAcc, sSh, sByte, sLo⟩
       <;> rw [hc] at hu; · cases hu
-    dsimp only at hu; obtain ⟨hpeq, hu⟩ := l_ite_none hu
+    dsimp only at hu; obtain ⟨hpeq, hu⟩ := km_ite_none hu
     have hsP : sPtr' = sPtr := by simpa [bne] using hpeq
     subst hsP
     rcases h6 : lebJntst 0x80 slice[hdr + 6]? with _ | ⟨sB', donePc⟩ <;> rw [h6] at hu; · cases hu
     rcases h7 : lebAddI64 7 slice[hdr + 7]? with _ | ⟨sS1, sS2⟩ <;> rw [h7] at hu; · cases hu
     rcases h8 : lebCmpI2_0 slice[hdr + 8]? with _ | ⟨sTmp, sS3, maxS⟩ <;> rw [h8] at hu; · cases hu
     rcases h9 : lebJnz slice[hdr + 9]? with _ | ⟨sT', backPc⟩ <;> rw [h9] at hu; · cases hu
-    dsimp only at hu; obtain ⟨c1, hu⟩ := l_ite_bind hu; obtain ⟨c2, hu⟩ := l_ite_bind hu
+    dsimp only at hu; obtain ⟨c1, hu⟩ := km_ite_bind hu; obtain ⟨c2, hu⟩ := km_ite_bind hu
     obtain ⟨rfl, hvp⟩ := validateLeb128Desc_props hu
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at c1 c2
     obtain ⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, hdle⟩, hble⟩, hbsub⟩ := c1
@@ -1864,7 +1856,7 @@ private theorem matchLeb128LoopAt_spec {fn : FnInfo} {slice : Array Instr}
     rcases hc : matchLeb128Core? slice hdr with _ | ⟨sPtr, sAcc, sSh, sByte, sLo⟩
       <;> rw [hc] at hchk; · cases hchk
     rcases h5 : lebJtst80 slice[hdr + 5]? with _ | ⟨sB', contPc⟩ <;> rw [h5] at hchk; · cases hchk
-    dsimp only at hchk; obtain ⟨c1, hchk⟩ := l_ite_bind hchk; obtain ⟨c2, hchk⟩ := l_ite_bind hchk
+    dsimp only at hchk; obtain ⟨c1, hchk⟩ := km_ite_bind hchk; obtain ⟨c2, hchk⟩ := km_ite_bind hchk
     let cOff := contPc.toNat - fn.entry.toNat
     rcases k0 : lebAddI64 7 slice[cOff]? with _ | ⟨sS1, sS2⟩ <;> rw [k0] at hchk; · cases hchk
     rcases k1 : lebCmpI2_0 slice[cOff + 1]? with _ | ⟨sTmp, sS3, maxS⟩ <;> rw [k1] at hchk
@@ -1873,7 +1865,7 @@ private theorem matchLeb128LoopAt_spec {fn : FnInfo} {slice : Array Instr}
     rcases k3 : lebPtrEnd fn.entry.toNat slice.size slice[cOff + 3]? with
       _ | ⟨sPtr', sEnd, ge, failOff⟩ <;> rw [k3] at hchk; · cases hchk
     rcases k4 : lebJmp slice[cOff + 4]? with _ | backPc <;> rw [k4] at hchk; · cases hchk
-    dsimp only at hchk; obtain ⟨c3, hchk⟩ := l_ite_bind hchk
+    dsimp only at hchk; obtain ⟨c3, hchk⟩ := km_ite_bind hchk
     obtain ⟨rfl, hvp⟩ := validateLeb128Desc_props hchk
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at c1 c2 c3
     obtain ⟨rfl, hcle⟩ := c1
@@ -1904,7 +1896,7 @@ public theorem checkLeb128KernelAt_unpack {fns : Array FnInfo} {fn : FnInfo}
       ((desc.isRotated = false ∧ LebUnrotSpec fn.entry.toNat slice desc loopDoneOff) ∨
        (desc.isRotated = true ∧ LebRotSpec fn.entry.toNat slice desc loopDoneOff))) := by
   unfold checkLeb128KernelAt at hchk; dsimp only at hchk
-  obtain ⟨_, hchk⟩ := l_ite_none hchk
+  obtain ⟨_, hchk⟩ := km_ite_none hchk
   cases hz : matchLeb128ZeroInitAt fn slice liveIn hdr with
   | some dZ =>
     rw [hz] at hchk; cases hchk; left
@@ -1914,12 +1906,12 @@ public theorem checkLeb128KernelAt_unpack {fns : Array FnInfo} {fn : FnInfo}
     dsimp only at hz
     rcases hl : matchLeb128LoopAt fn slice liveIn (hdr + 2) with _ | d0 <;> rw [hl] at hz
     · cases hz
-    dsimp only at hz; obtain ⟨hc, rfl⟩ := l_ite_some hz
+    dsimp only at hz; obtain ⟨hc, rfl⟩ := km_ite_some hz
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
     obtain ⟨hzi, hhdr0, hvp0, ldOff, hcases0⟩ := matchLeb128LoopAt_spec hl
     exact ⟨s1, s2, d0, ldOff, rfl, hzi, hhdr0, lebMovI_eq m0, lebMovI_eq m1, hc.1, hvp0, hcases0⟩
   | none =>
-    rw [hz] at hchk; dsimp only at hchk; obtain ⟨_, hchk⟩ := l_ite_none hchk
+    rw [hz] at hchk; dsimp only at hchk; obtain ⟨_, hchk⟩ := km_ite_none hchk
     obtain ⟨hzi, hhdr, hvp, ldOff, hcases⟩ := matchLeb128LoopAt_spec hchk
     exact Or.inr ⟨ldOff, hzi, hhdr, hvp, hcases⟩
 

@@ -140,10 +140,11 @@ example (s : MachineData) (hrcx : s.regs.rcx = 0) :
     ¬ (letI : Labels := ⟨fun _ => none⟩; letI : AddressSize := ⟨.W64⟩
       Operation.interp (w := .W64) (.div (.reg (.low .rcx .W64))) ⟨0, 3⟩ s
         (fun st => .done ⟨st, 3⟩) (fun a st => .done ⟨st, a⟩)).All (fun _ => True) := by
-  simp only [Operation.interp, RegOrMem.interp, Reg64s.get, Reg64s.get64, Reg.base, Reg.offset,
-    hrcx, UInt64.toBitVec_zero]
-  rw [show (((0#64).drop 0).take Width.W64.bits == 0) = true from rfl]
-  simp [Kraken.Effects.All]
+  dsimp +zeta only [Operation.interp, RegOrMem.interp, Reg64s.get, Reg64s.get64, Reg.base,
+    Reg.offset]
+  simp only [hrcx, UInt64.toBitVec_zero,
+    show (((0#64).drop 0).take Width.W64.bits == 0) = true from rfl, Bool.true_or, ↓reduceIte,
+    Kraken.Effects.All, not_false_eq_true]
 
 private def divqStepProg : Program := ⸨prog| divq %rcx ⸩
 
