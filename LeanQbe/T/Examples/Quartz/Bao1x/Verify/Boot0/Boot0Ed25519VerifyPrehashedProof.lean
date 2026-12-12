@@ -238,6 +238,107 @@ private theorem ph_epilogue (env : MmioEnv 32) (st : MmioState 32) (fr : Mem 32 
     by rw [hR2]; exact evPh hR1 .a0 (v := a0Val) (by rw [← hEq1]; try rfl),
     by rw [hD2]; exact (cryptoMemV2_mk1_unmatch hM1).2⟩
 
+private theorem ph_finish_cmp_epilogue (env : MmioEnv 32) (calWords : Nat)
+    (st13 : MmioState 32) (pRest : Mem 32 → Prop)
+    (spCal spF ra s0Init s1Init : BitVec 32)
+    (calW12 frmW hCopyW' svW1 : Nat → BitVec 32)
+    (sigB rCalcB : Nat → UInt8) (dBytes : List UInt8)
+    (hPc13 : st13.mach.pc = pc64 PC_MEMCMP)
+    (hSp13 : st13.mach.data.regs.get .sp = spF)
+    (hA0_13 : st13.mach.data.regs.get .a0 = spF + 136#32)
+    (hA1_13 : st13.mach.data.regs.get .a1 = spF + 8#32)
+    (hA2_13 : st13.mach.data.regs.get .a2 = 32#32)
+    (hRa_13 : st13.mach.data.regs.get .ra = 0x60006cee#32)
+    (hRaAl : ra.toNat % 2 = 0) (hSpFNW : spF.toNat + 320 < 2 ^ 32)
+    (hVSv1 : (CryptoRegionV2.word (spF + 308#32) 3 svW1).Valid)
+    (hSv0 : svW1 0 = s1Init) (hSv1 : svW1 1 = s0Init) (hSv2 : svW1 2 = ra)
+    (hMCmp : st13.mach.data.dmem =⋆
+      (CryptoRegionV2.byte (spF + 136#32) 32 rCalcB).asSep ⋆
+      (CryptoRegionV2.byte (spF + 8#32) 32 sigB).asSep ⋆
+      ((CryptoRegionV2.word spCal calWords calW12).asSep ⋆
+       (CryptoRegionV2.word spF 2 frmW).asSep ⋆
+       (CryptoRegionV2.byte (spF + 40#32) 32 (fun i => sigB (32 + i))).asSep ⋆
+       (CryptoRegionV2.byte (spF + 72#32) 64 (fun i => dBytes.getD i 0)).asSep ⋆
+       (CryptoRegionV2.word (spF + 168#32) 34 (fun i => hCopyW' (8 + i))).asSep ⋆
+       (CryptoRegionV2.word (spF + 304#32) 1 (fun i => frmW (76 + i))).asSep ⋆
+       (CryptoRegionV2.word (spF + 308#32) 3 svW1).asSep ⋆ pRest)) :
+    ∃ (k : Nat) (stF : MmioState 32) (frmWF : Nat → BitVec 32),
+      Boot0Steps env k st13 stF ∧ stF.mmioLog = st13.mmioLog ∧
+      stF.mach.pc = pc64 ra ∧ stF.mach.data.regs.get .sp = spF + 320#32 ∧
+      stF.mach.data.regs.get .s0 = s0Init ∧ stF.mach.data.regs.get .s1 = s1Init ∧
+      (stF.mach.data.dmem =⋆
+        (CryptoRegionV2.word spCal calWords calW12).asSep ⋆
+        (CryptoRegionV2.word spF 80 frmWF).asSep ⋆ pRest) ∧
+      (stF.mach.data.regs.get .a0 = 0#32 ∨ stF.mach.data.regs.get .a0 = 1#32) ∧
+      (stF.mach.data.regs.get .a0 = 0#32 ↔
+        (List.range 32).map rCalcB = (List.range 32).map sigB) := by
+  have hcSltu := chk_ph_all.2.2.2.2.2.2.2.2.1
+  let pPad0 := (CryptoRegionV2.word spF 2 frmW).asSep
+  let pHCopyHi34 := (CryptoRegionV2.word (spF + 168#32) 34 (fun i => hCopyW' (8 + i))).asSep
+  let pPad1 := (CryptoRegionV2.word (spF + 304#32) 1 (fun i => frmW (76 + i))).asSep
+  let pSv1 := (CryptoRegionV2.word (spF + 308#32) 3 svW1).asSep
+  let frCmp := (CryptoRegionV2.word spCal calWords calW12).asSep ⋆
+    pPad0 ⋆ (CryptoRegionV2.byte (spF + 40#32) 32 (fun i => sigB (32 + i))).asSep ⋆
+    (CryptoRegionV2.byte (spF + 72#32) 64 (fun i => dBytes.getD i 0)).asSep ⋆
+    pHCopyHi34 ⋆ pPad1 ⋆ pSv1 ⋆ pRest
+  obtain ⟨_, st14, hBCmp, hLCmp, hPc14, hSp14, hM14, hCmpIff⟩ :=
+    stepMemcmp32_v2 env st13 frCmp (spF + 136#32) (spF + 8#32) 0x60006cee#32 rCalcB sigB
+      hPc13 hA0_13 hA1_13 hA2_13 hRa_13 (by decide)
+      (by rw [bv32_add_ofNat_toNat_ow (i := 136) (by omega)]; omega)
+      (by rw [bv32_add_ofNat_toNat_ow (i := 8) (by omega)]; omega) hMCmp
+  let cmpRes := st14.mach.data.regs.get .a0
+  have hSp14' : st14.mach.data.regs.get .sp = spF := hSp14.trans hSp13
+  let r14 := mkCryptoRegsV2 st14.mach.data.regs [(.sp, .val spF), (.a0, .val cmpRes)]
+  have hAg14 : r14.agrees mEmpPh st14.mach.data.regs := by
+    apply mkCryptoRegsV2_agrees; intro p hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact ⟨by simp, hSp14', trivial⟩
+    · exact ⟨by simp, rfl, trivial⟩
+  obtain ⟨cs15, st15, hT15, hB15, hL15, hPc15, hR15, hD15⟩ :=
+    run_ph_alu tr_ph_sltu hcSltu hPc14 hAg14 (pc1 := 0x60006cf2#32) rfl
+  have hEq15 := Option.some.inj hT15
+  let a0Out := if (0#32 : BitVec 32).ult cmpRes then 1#32 else 0#32
+  let frEpi := (CryptoRegionV2.word spCal calWords calW12).asSep ⋆
+    pPad0 ⋆ (CryptoRegionV2.byte (spF + 8#32) 32 sigB).asSep ⋆
+    (CryptoRegionV2.byte (spF + 40#32) 32 (fun i => sigB (32 + i))).asSep ⋆
+    (CryptoRegionV2.byte (spF + 72#32) 64 (fun i => dBytes.getD i 0)).asSep ⋆
+    (CryptoRegionV2.byte (spF + 136#32) 32 rCalcB).asSep ⋆ pHCopyHi34 ⋆ pPad1 ⋆ pRest
+  obtain ⟨_, stF, hBEpi, hLEpi, hPcF, hSpF', hS0F, hS1F, hA0F, hMF⟩ :=
+    ph_epilogue env st15 frEpi spF ra s0Init s1Init a0Out svW1 hPc15
+      (evPh hR15 .sp (v := spF) (by rw [← hEq15]; try rfl))
+      (evPh hR15 .a0 (v := a0Out) (by rw [← hEq15]; try rfl))
+      hRaAl hVSv1 hSv0 hSv1 hSv2
+      (by rw [hD15]; exact sep_ac (by dsimp only [frCmp, frEpi, pSv1]; ac_rfl) hM14)
+  obtain ⟨scrWF, hScrGF⟩ := wordRegionV2_glue2 (spF + 136#32) 8 34
+    (bytesWord rCalcB) (fun i => hCopyW' (8 + i)) (by decide)
+  rw [show (spF + 136#32) + BitVec.ofNat 32 (4 * 8) = spF + 168#32 by
+      rw [BitVec.add_assoc]; rfl] at hScrGF
+  obtain ⟨frmWF, hFrmGF⟩ := ph_glue80 spF frmW sigB
+    (bytesWord (fun i => dBytes.getD i 0)) scrWF (fun i => frmW (76 + i)) svW1
+  refine ⟨_, stF, frmWF, (hBCmp.trans hB15).trans hBEpi, by rw [hLEpi, hL15, hLCmp],
+    hPcF, hSpF', hS0F, hS1F, ?_, by rw [hA0F]; exact bv32_sltu_zero_cases cmpRes,
+    by rw [hA0F, bv32_sltu_zero_eq_zero_iff, hCmpIff, list_range_map_eq_iff]⟩
+  dsimp only [frEpi] at hMF
+  rw [byteRegionV2_eq_wordRegionV2 (spF + 72#32) 16 (fun i => dBytes.getD i 0),
+      byteRegionV2_eq_wordRegionV2 (spF + 136#32) 8 rCalcB] at hMF
+  have hSigG : (CryptoRegionV2.byte (spF + 8#32) 32 sigB).asSep ⋆
+      (CryptoRegionV2.byte (spF + 40#32) 32 (fun i => sigB (32 + i))).asSep =
+      (CryptoRegionV2.byte (spF + 8#32) 64 sigB).asSep := by
+    rw [byteRegionV2_split_at (spF + 8#32) 32 32 sigB (by decide),
+        show (spF + 8#32) + BitVec.ofNat 32 32 = spF + 40#32 by rw [BitVec.add_assoc]; rfl]
+  have hMF' : stF.mach.data.dmem =⋆
+      (CryptoRegionV2.word spCal calWords calW12).asSep ⋆
+      (pPad0 ⋆ ((CryptoRegionV2.byte (spF + 8#32) 32 sigB).asSep ⋆
+        (CryptoRegionV2.byte (spF + 40#32) 32 (fun i => sigB (32 + i))).asSep) ⋆
+       (CryptoRegionV2.word (spF + 72#32) 16
+         (bytesWord (fun i => dBytes.getD i 0))).asSep ⋆
+       ((CryptoRegionV2.word (spF + 136#32) 8 (bytesWord rCalcB)).asSep ⋆ pHCopyHi34) ⋆
+       pPad1 ⋆ pSv1) ⋆ pRest :=
+    sep_ac (by dsimp only [pSv1]; ac_rfl) hMF
+  rw [hSigG, hScrGF, hFrmGF] at hMF'
+  exact hMF'
+
 private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts env)
     (calWords : Nat)
     (hCal : 76 ≤ calWords ∧ ow.verifyRaw.stackWords ≤ calWords)
@@ -255,6 +356,8 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
     (hRaAl : ra.toNat % 2 = 0)
     (hSpAl : spCal.toNat % 4 = 0) (hSpSram : InSramSpan spCal (4 * (calWords + 80)))
     (hVkAl : vkPtr.toNat % 4 = 0) (hVkWrap : vkPtr.toNat + 192 < 2 ^ 32)
+    (hVkDom : vkPtr.toNat + 192 ≤ (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤ vkPtr.toNat)
     (hHAl : hasherPtr.toNat % 4 = 0) (hHWrap : hasherPtr.toNat + 168 < 2 ^ 32)
     (hBX : Fe2625Bnd (2 ^ 26) axW) (hBY : Fe2625Bnd (2 ^ 26) ayW)
     (hBZ : Fe2625Bnd (2 ^ 26) azW) (hBT : Fe2625Bnd (2 ^ 26) atW)
@@ -287,7 +390,9 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
     let sL : List UInt8 := (List.range 32).map (fun i => sigB (32 + i))
     let hMsg : List UInt8 := ed25519phDom2 1 [] ++ rL ++ pkL ++ sha512 payload
     ∃ (k : Nat) (stF : MmioState 32) (calW' frmW' : Nat → BitVec 32) (rCalcB : Nat → UInt8),
-      Boot0Steps env k st4 stF ∧ stF.mach.pc = pc64 ra ∧
+      Boot0Steps env k st4 stF ∧
+      (∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧ CombohashOnlyReads pfx) ∧
+      stF.mach.pc = pc64 ra ∧
       stF.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 80)) ∧
       stF.mach.data.regs.get .s0 = s0Init ∧ stF.mach.data.regs.get .s1 = s1Init ∧
       (stF.mach.data.dmem =⋆
@@ -569,9 +674,15 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
       (evPh hR11 .ra (v := 0x60006cde#32) (by rw [← hEq11]; try rfl)) (by decide)
       hVHiVR.1 (inSramSpan_sub hSpSram (by omega))
       (add_c_mod4 hSpFAl (by decide) hSpFNW (by decide)) (inSramSpan_sub hSpFSram (by omega))
-      hVkAl hVkWrap
+      hVkAl hVkWrap hVkDom
       (add_c_mod4 hSpFAl (by decide) hSpFNW (by decide)) (inSramSpan_sub hSpFSram (by omega))
       (by omega) (by rw [hDBytesLen]; exact add_c_lt hSpFNW (by decide))
+      (Or.inr (Or.inl (by
+        have h1 : spVR.toNat = spCal.toNat + 4 * (calWords - ow.verifyRaw.stackWords) :=
+          bv32_add_ofNat_toNat_ow (by omega)
+        have h2 : (spF + 72#32).toNat = spF.toNat + 72 := bv32_add_ofNat_toNat_ow (by omega)
+        omega)))
+      (by intro h; omega)
       hBX hBY hBZ hBT hAX hAY hAZ hAT hSLt hMVR
   let calW12 : Nat → BitVec 32 := fun i =>
     if i < calWords - ow.verifyRaw.stackWords then calW10 i
@@ -607,49 +718,17 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
       sep_ac (by dsimp only [frVR, pRest]; ac_rfl) hM12
     rw [hCalG12] at hM12'
     exact sep_ac (by dsimp only [frCmp]; ac_rfl) hM12'
-  obtain ⟨_, st14, hBCmp, hLCmp, hPc14, hSp14, hM14, hCmpIff⟩ :=
-    stepMemcmp32_v2 env st13 frCmp (spF + 136#32) (spF + 8#32) 0x60006cee#32 rCalcB sigB
-      hPc13 (evPh hR13 .a0 (v := spF + 136#32) (by rw [← hEq13]; try rfl))
+  obtain ⟨_, stF, frmWF, hBEnd, hLEnd, hPcF, hSpF', hS0F, hS1F, hMF, hA0C, hA0Iff⟩ :=
+    ph_finish_cmp_epilogue env calWords st13 pRest spCal spF ra s0Init s1Init calW12 frmW
+      hCopyW' svW1 sigB rCalcB dBytes hPc13
+      (evPh hR13 .sp (v := spF) (by rw [← hEq13]; try rfl))
+      (evPh hR13 .a0 (v := spF + 136#32) (by rw [← hEq13]; try rfl))
       (evPh hR13 .a1 (v := spF + 8#32) (by rw [← hEq13]; try rfl))
       (evPh hR13 .a2 (v := 32#32) (by rw [← hEq13]; try rfl))
-      (evPh hR13 .ra (v := 0x60006cee#32) (by rw [← hEq13]; try rfl)) (by decide)
-      (by rw [bv32_add_ofNat_toNat_ow (i := 136) (by omega)]; omega)
-      (by rw [bv32_add_ofNat_toNat_ow (i := 8) (by omega)]; omega) hMCmp
-  let cmpRes := st14.mach.data.regs.get .a0
-  have hSp14' : st14.mach.data.regs.get .sp = spF :=
-    hSp14.trans (evPh hR13 .sp (v := spF) (by rw [← hEq13]; try rfl))
-  let r14 := mkCryptoRegsV2 st14.mach.data.regs [(.sp, .val spF), (.a0, .val cmpRes)]
-  have hAg14 : r14.agrees mEmpPh st14.mach.data.regs := by
-    apply mkCryptoRegsV2_agrees; intro p hp
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl
-    · exact ⟨by simp, hSp14', trivial⟩
-    · exact ⟨by simp, rfl, trivial⟩
-  obtain ⟨cs15, st15, hT15, hB15, hL15, hPc15, hR15, hD15⟩ :=
-    run_ph_alu tr_ph_sltu hcSltu hPc14 hAg14 (pc1 := 0x60006cf2#32) rfl
-  have hEq15 := Option.some.inj hT15
-  let a0Out := if (0#32 : BitVec 32).ult cmpRes then 1#32 else 0#32
-  let frEpi := (CryptoRegionV2.word spCal calWords calW12).asSep ⋆
-    pPad0 ⋆ (CryptoRegionV2.byte (spF + 8#32) 32 sigB).asSep ⋆
-    (CryptoRegionV2.byte (spF + 40#32) 32 (fun i => sigB (32 + i))).asSep ⋆
-    (CryptoRegionV2.byte (spF + 72#32) 64 (fun i => dBytes.getD i 0)).asSep ⋆
-    (CryptoRegionV2.byte (spF + 136#32) 32 rCalcB).asSep ⋆ pHCopyHi34 ⋆ pPad1 ⋆ pRest
-  obtain ⟨_, stF, hBEpi, hLEpi, hPcF, hSpF', hS0F, hS1F, hA0F, hMF⟩ :=
-    ph_epilogue env st15 frEpi spF ra s0Init s1Init a0Out svW1 hPc15
-      (evPh hR15 .sp (v := spF) (by rw [← hEq15]; try rfl))
-      (evPh hR15 .a0 (v := a0Out) (by rw [← hEq15]; try rfl))
-      hRaAl hVSv1 hSv0 hSv1 hSv2
-      (by rw [hD15]; exact sep_ac (by dsimp only [frCmp, frEpi, pSv1]; ac_rfl) hM14)
-  obtain ⟨scrWF, hScrGF⟩ := wordRegionV2_glue2 (spF + 136#32) 8 34
-    (bytesWord rCalcB) (fun i => hCopyW' (8 + i)) (by decide)
-  rw [show (spF + 136#32) + BitVec.ofNat 32 (4 * 8) = spF + 168#32 by
-      rw [BitVec.add_assoc]; rfl] at hScrGF
-  obtain ⟨frmWF, hFrmGF⟩ := ph_glue80 spF frmW sigB
-    (bytesWord (fun i => dBytes.getD i 0)) scrWF (fun i => frmW (76 + i)) svW1
-  have hA0Iff : stF.mach.data.regs.get .a0 = 0#32 ↔ (List.range 32).map rCalcB = rL := by
-    rw [hA0F, bv32_sltu_zero_eq_zero_iff, hCmpIff, list_range_map_eq_iff]
+      (evPh hR13 .ra (v := 0x60006cee#32) (by rw [← hEq13]; try rfl))
+      hRaAl hSpFNW hVSv1 hSv0 hSv1 hSv2 hMCmp
   have hLogAll : stF.mmioLog = (pfxVRd ++ pfxVWr) ++ (pfxFinR ++ pfxFinPad) ++ stEntry.mmioLog := by
-    rw [hLEpi, hL15, hLCmp, hL13, hLVR, hL11, hLFin, hLPre9]; simp only [List.append_assoc]
+    rw [hLEnd, hL13, hLVR, hL11, hLFin, hLPre9]; simp only [List.append_assoc]
   have hSpecOfCh : PrehashedMmioConsistent stEntry stF payload hMsg →
       VerifyRawRCalcSpec true pkL rL sL (sha512 payload) A ((List.range 32).map rCalcB) := by
     intro hCh
@@ -658,30 +737,18 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
     have hDEq : dBytes = sha512 payload := (hFinDig hMatchFin).1
     rw [hDEq] at hRCalcSpec
     exact hRCalcSpec hMatchVR
-  refine ⟨_, stF, calW12, frmWF, rCalcB,
+  have hRdsAll : ∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧ CombohashOnlyReads pfx :=
+    ⟨(pfxVRd ++ pfxVWr) ++ (pfxFinR ++ pfxFinPad), hLogAll,
+      combohashOnlyReads_append
+        (combohashOnlyReads_append (hVRdEq ▸ combohashOnlyReads_vRd)
+          (combohashOnlyReads_of_sfr hVWrRds))
+        (combohashOnlyReads_append (hFinREq ▸ combohashOnlyReads_finR)
+          (combohashOnlyReads_of_sfr hFinPadRds))⟩
+  exact ⟨_, stF, calW12, frmWF, rCalcB,
     ((((((hB5.trans hBM1).trans hB7).trans hBM2).trans hB9).trans hBFin).trans
-      (((hB11.trans hBVR).trans hB13).trans ((hBCmp.trans hB15).trans hBEpi))),
-    hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, ?_,
-    by rw [hA0F]; exact bv32_sltu_zero_cases cmpRes, hSpecOfCh, hA0Iff⟩
-  dsimp only [frEpi] at hMF
-  rw [byteRegionV2_eq_wordRegionV2 (spF + 72#32) 16 (fun i => dBytes.getD i 0),
-      byteRegionV2_eq_wordRegionV2 (spF + 136#32) 8 rCalcB] at hMF
-  have hSigG : (CryptoRegionV2.byte (spF + 8#32) 32 sigB).asSep ⋆
-      (CryptoRegionV2.byte (spF + 40#32) 32 (fun i => sigB (32 + i))).asSep =
-      (CryptoRegionV2.byte (spF + 8#32) 64 sigB).asSep := by
-    rw [byteRegionV2_split_at (spF + 8#32) 32 32 sigB (by decide),
-        show (spF + 8#32) + BitVec.ofNat 32 32 = spF + 40#32 by rw [BitVec.add_assoc]; rfl]
-  have hMF' : stF.mach.data.dmem =⋆
-      (CryptoRegionV2.word spCal calWords calW12).asSep ⋆
-      (pPad0 ⋆ ((CryptoRegionV2.byte (spF + 8#32) 32 sigB).asSep ⋆
-        (CryptoRegionV2.byte (spF + 40#32) 32 (fun i => sigB (32 + i))).asSep) ⋆
-       (CryptoRegionV2.word (spF + 72#32) 16
-         (bytesWord (fun i => dBytes.getD i 0))).asSep ⋆
-       ((CryptoRegionV2.word (spF + 136#32) 8 (bytesWord rCalcB)).asSep ⋆ pHCopyHi34) ⋆
-       pPad1 ⋆ pSv1) ⋆ pRest :=
-    sep_ac (by dsimp only [pSv1]; ac_rfl) hMF
-  rw [hSigG, hScrGF, hFrmGF] at hMF'
-  exact sep_ac (by dsimp only [pRest, spF]; ac_rfl) hMF'
+      (((hB11.trans hBVR).trans hB13).trans hBEnd)),
+    hRdsAll, hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F,
+    sep_ac (by dsimp only [pRest, spF]; ac_rfl) hMF, hA0C, hSpecOfCh, hA0Iff⟩
 
 private theorem sep_ph_tf_in (a b c d e f g h i j k l m n o : Mem 32 → Prop) :
     a ⋆ ((b ⋆ c) ⋆ d ⋆ e ⋆ f ⋆ (g ⋆ h ⋆ i) ⋆ j ⋆ (k ⋆ l ⋆ m ⋆ n ⋆ o)) =
@@ -716,6 +783,8 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
     (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
     (hSpAl : spCal.toNat % 4 = 0) (hSpSram : InSramSpan spCal (4 * (calWords + 80)))
     (hVkAl : vkPtr.toNat % 4 = 0) (hVkWrap : vkPtr.toNat + 192 < 2 ^ 32)
+    (hVkDom : vkPtr.toNat + 192 ≤ (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤ vkPtr.toNat)
     (hHAl : hasherPtr.toNat % 4 = 0) (hHWrap : hasherPtr.toNat + 168 < 2 ^ 32)
     (hSigAl : sigPtr.toNat % 4 = 0) (hSigWrap : sigPtr.toNat + 64 < 2 ^ 32)
     (hBX : Fe2625Bnd (2 ^ 26) axW) (hBY : Fe2625Bnd (2 ^ 26) ayW)
@@ -739,7 +808,9 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
     let sL : List UInt8 := (List.range 32).map (fun i => sigB (32 + i))
     let hMsg : List UInt8 := ed25519phDom2 1 [] ++ rL ++ pkL ++ sha512 payload
     ∃ (k : Nat) (st' : MmioState 32) (calW' frmW' : Nat → BitVec 32),
-      Boot0Steps env k st st' ∧ st'.mach.pc = pc64 ra ∧
+      Boot0Steps env k st st' ∧
+      (∃ pfx, st'.mmioLog = pfx ++ st.mmioLog ∧ CombohashOnlyReads pfx) ∧
+      st'.mach.pc = pc64 ra ∧
       st'.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 80)) ∧
       st'.mach.data.regs.get .s0 = st.mach.data.regs.get .s0 ∧
       st'.mach.data.regs.get .s1 = st.mach.data.regs.get .s1 ∧
@@ -949,13 +1020,13 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
           (CryptoRegionV2.word spCal calWords calW2).asSep ⋆ pPad0 ⋆ pSigInit ⋆ pDigInit ⋆
           pScrHi25 ⋆ pPad1 ⋆ pSv1 ⋆ pRest := sep_ac (by dsimp only [frChk]; ac_rfl) hm
       rw [hMerge68] at hm'; exact sep_ac (by ac_rfl) hm'
-    obtain ⟨_, stF, calWF, frmWF, rCalcB, hBTail, hPcF, hSpF', hS0F, hS1F, hMF, hCases,
+    obtain ⟨_, stF, calWF, frmWF, rCalcB, hBTail, hRdsAll, hPcF, hSpF', hS0F, hS1F, hMF, hCases,
             hSpec, hIff⟩ :=
       ph_accept_tail env ow calWords ⟨by omega, hCal.2⟩
         st st4 (hL4.trans (hL3.trans (hLTF.trans hL1)))
         frame spCal vkPtr hasherPtr sigPtr ra s0Init s1Init calW2 frmW axW ayW azW atW hasherW svW1
         pkB sigB sret68 payload A hHasher hPc4 (by rw [hR4]; exact hSp3) (by rw [hR4]; exact hS0_3)
-        (by rw [hR4]; exact hS1_3) hRaAl hSpAl hSpSram hVkAl hVkWrap hHAl hHWrap
+        (by rw [hR4]; exact hS1_3) hRaAl hSpAl hSpSram hVkAl hVkWrap hVkDom hHAl hHWrap
         hBX hBY hBZ hBT hAX hAY hAZ hAT hSLt
         (fun j hj => by
           simp only [sret68, show j + 1 < 65 by omega, ↓reduceIte]; exact hCopyOk hSLt j hj)
@@ -964,7 +1035,7 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
           dsimp only [pPad0, pSigInit, pDigInit, pScrHi25, pPad1, pSv1, pRest, spF]; ac_rfl) hM4)
     refine ⟨_, stF, calWF, frmWF,
       (((hB1.trans hBTF).trans hB3).trans (boot0Steps_one hS4)).trans hBTail,
-      hPcF, hSpF', hS0F, hS1F, hMF, hCases,
+      hRdsAll, hPcF, hSpF', hS0F, hS1F, hMF, hCases,
       fun hCh h0 => ⟨hSLt, Eq.subst
         (motive := fun x => VerifyRawRCalcSpec true pkL rL sL (sha512 payload) A x)
         (hIff.mp h0) (hSpec hCh)⟩,
@@ -979,13 +1050,13 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
       apply mkCryptoRegsV2_agrees; intro p hp
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hp; subst hp
       exact ⟨by simp, by rw [hR4]; exact hSp3, trivial⟩
-    obtain ⟨cs5, st5, hT5, hB5, _, hPc5, hR5, hD5⟩ :=
+    obtain ⟨cs5, st5, hT5, hB5, hL5, hPc5, hR5, hD5⟩ :=
       run_ph_alu tr_ph_rej hcRej hPc4 hAg4 (pc1 := 0x60006cf2#32) rfl
     have hEq5 := Option.some.inj hT5
     let frEpi := (CryptoRegionV2.word spCal calWords calW2).asSep ⋆
       pPad0 ⋆ pSigInit ⋆ pDigInit ⋆ (CryptoRegionV2.byte (spF + 136#32) 65 sretOut).asSep ⋆
       pTail3 ⋆ pScrHi25 ⋆ pPad1 ⋆ pRest
-    obtain ⟨_, stF, hBEpi, _, hPcF, hSpF', hS0F, hS1F, hA0F, hMF⟩ :=
+    obtain ⟨_, stF, hBEpi, hLEpi, hPcF, hSpF', hS0F, hS1F, hA0F, hMF⟩ :=
       ph_epilogue env st5 frEpi spF ra s0Init s1Init 1#32 svW1 hPc5
         (evPh hR5 .sp (v := spF) (by rw [← hEq5]; try rfl))
         (evPh hR5 .a0 (v := 1#32) (by rw [← hEq5]; try rfl))
@@ -1002,6 +1073,7 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
       (fun i => frmW (18 + i)) scrW2 (fun i => frmW (76 + i)) svW1
     refine ⟨_, stF, calW2, frmWF,
       (((hB1.trans hBTF).trans hB3).trans (boot0Steps_one hS4)).trans (hB5.trans hBEpi),
+      ⟨[], by rw [hLEpi, hL5, hL4, hL3, hLTF, hL1]; rfl, combohashOnlyReads_nil⟩,
       hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, ?_,
       Or.inr hA0F, fun _ h0 => absurd (hA0F.symm.trans h0) (by decide), fun _ h => absurd h hSLt⟩
     have hMF' : stF.mach.data.dmem =⋆
@@ -1035,6 +1107,8 @@ theorem bao1xBoot0_verify_prehashed_sound (env : MmioEnv 32) (ow : OuterWrapperC
     (hRa : stCall.mach.data.regs.get .ra = retPc) (hRaAl : retPc.toNat % 2 = 0)
     (hSpAl : spCal.toNat % 4 = 0) (hSpSram : InSramSpan spCal (4 * (calWords + 80)))
     (hVkAl : vkPtr.toNat % 4 = 0) (hVkWrap : vkPtr.toNat + 192 < 2 ^ 32)
+    (hVkDom : vkPtr.toNat + 192 ≤ (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤ vkPtr.toNat)
     (hHAl : hasherPtr.toNat % 4 = 0) (hHWrap : hasherPtr.toNat + 168 < 2 ^ 32)
     (hSigAl : sigPtr.toNat % 4 = 0) (hSigWrap : sigPtr.toNat + 64 < 2 ^ 32)
     (hBX : Fe2625Bnd (2 ^ 26) axW) (hBY : Fe2625Bnd (2 ^ 26) ayW)
@@ -1056,6 +1130,8 @@ theorem bao1xBoot0_verify_prehashed_sound (env : MmioEnv 32) (ow : OuterWrapperC
     (n : Nat) (stObs : MmioState 32)
     (hFirst : FirstReturnSteps env n retPc stCall stObs)
     (hUniqueRet : ∀ k st', Boot0Steps env k stCall st' → st'.mach.pc = pc64 retPc →
+      st'.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 80)) →
+      (∃ pfx, st'.mmioLog = pfx ++ stCall.mmioLog ∧ CombohashOnlyReads pfx) →
       FirstReturnSteps env k retPc stCall st')
     (hCh : PrehashedMmioConsistent stCall stObs payload
       (ed25519phDom2 1 [] ++ (List.range 32).map sigB ++ (List.range 32).map pkB ++ sha512 payload))
@@ -1064,12 +1140,12 @@ theorem bao1xBoot0_verify_prehashed_sound (env : MmioEnv 32) (ow : OuterWrapperC
     let rL : List UInt8 := (List.range 32).map sigB
     let sL : List UInt8 := (List.range 32).map (fun i => sigB (32 + i))
     leBytesToNat sL < edL ∧ VerifyRawRCalcSpec true pkL rL sL (sha512 payload) A rL := by
-  obtain ⟨k, stRet, _, _, hB, hPc', _, _, _, _, _, hSound, _⟩ :=
+  obtain ⟨k, stRet, _, _, hB, hRds, hPc', hSp', _, _, _, _, hSound, _⟩ :=
     bao1xBoot0_verify_prehashed_correct env ow calWords hCal stCall frame spCal vkPtr hasherPtr
       sigPtr retPc calW frmW axW ayW azW atW hasherW pkB sigB payload A hHasher hPc hSp hA0 hA1 hA2
-      hRa hRaAl hSpAl hSpSram hVkAl hVkWrap hHAl hHWrap hSigAl hSigWrap hBX hBY hBZ hBT hAX hAY hAZ
-      hAT hLayF hMem
-  have hEq := (firstReturnSteps_unique hFirst (hUniqueRet k stRet hB hPc')).2
+      hRa hRaAl hSpAl hSpSram hVkAl hVkWrap hVkDom hHAl hHWrap hSigAl hSigWrap hBX hBY hBZ hBT
+      hAX hAY hAZ hAT hLayF hMem
+  have hEq := (firstReturnSteps_unique hFirst (hUniqueRet k stRet hB hPc' hSp' hRds)).2
   subst hEq
   exact hSound hCh hRes0
 

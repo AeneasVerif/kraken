@@ -23,6 +23,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFro
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519OuterWrappers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CombohashProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Rfc8032Bridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyRawPrep
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Finale
 
 /-!
 # Umbrella Module: Bao1x `boot0` Ed25519 / Curve25519 Cryptographic Verification
@@ -98,4 +100,17 @@ targeting the exact pinned `93,296`-byte `bao1x-boot0.img` binary:
   proofs (`bao1xBoot0_rfc8032_obligation1_decompress` zero-assumption;
   `bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw` parameterized solely over trace-scoped
   `VerifyRawContract`).
+- `Boot0Ed25519VerifyRawPrep{Math,MemBase,MemcpyBase,Memcpy,Scalar,Naf,SegA1,SegA2,SegA3a,SegA3,}`:
+  Complete machine-code proof of all 576 RV32IMAC instructions in `VerifyingKey::verify_raw`'s top
+  half (`0x6001_2cfe..0x6001_3490`): domain prefix + `R || pk || msg` `COMBOHASH` SHA-512
+  streaming/padding/digest readout, 512-bit `Scalar::from_bytes_mod_order_wide` (`Scalar29`
+  Montgomery reduction mod `edL`), width-5 NAF encoding, and `NafLookupTable5` construction
+  (`bao1xBoot0_verify_raw_prep_correct`, `bao1xBoot0_verify_raw_prep_digest_eq`).
+- `Boot0Ed25519Finale`: Zero-cryptographic-assumption end-to-end RFC 8032 closure directly over
+  official `v0.10.0` `bao1x-boot0.img` — `sha512CompressBlocksContract_concrete`, full 837-insn
+  `bao1xBoot0_verify_raw_correct` (`0x6001_2cfe..0x6001_3802`, zero unproved callees),
+  `verifyRawContract_concrete` (`stackWords = 1856 ≤ 3992`),
+  `outerWrapperContracts_concrete_nonvacuous`,
+  `bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump`, and the crown-jewel
+  `bao1xBoot0_rustEntry_rfc8032_endToEnd`.
 -/

@@ -153,7 +153,10 @@ private theorem st_phase1_decompress_tail (env : MmioEnv 32) (ow : OuterWrapperC
     (hRaAl : ra.toNat % 2 = 0)
     (hSpAl : spCal.toNat % 4 = 0) (hSpSram : InSramSpan spCal (4 * (calWords + 104)))
     (hVkAl : vkPtr.toNat % 4 = 0) (hVkWrap : vkPtr.toNat + 192 < 2 ^ 32)
+    (hVkDom : vkPtr.toNat + 192 ≤ (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤ vkPtr.toNat)
     (hMsgLen : msg.length < 2 ^ 32) (hMsgWrap : msgPtr.toNat + msg.length < 2 ^ 32)
+    (hRemAl : 128 ≤ msg.length - 64 → (msgPtr + 64#32).toNat % 4 = 0)
     (hBX : Fe2625Bnd (2 ^ 26) axW) (hBY : Fe2625Bnd (2 ^ 26) ayW)
     (hBZ : Fe2625Bnd (2 ^ 26) azW) (hBT : Fe2625Bnd (2 ^ 26) atW)
     (hAX : feVal axW % p25519 = A.X % p25519) (hAY : feVal ayW % p25519 = A.Y % p25519)
@@ -196,7 +199,9 @@ private theorem st_phase1_decompress_tail (env : MmioEnv 32) (ow : OuterWrapperC
     let sL : List UInt8 := (List.range 32).map (fun i => sigB (32 + i))
     let decR := dalekDecompressSpec sigB
     ∃ (k : Nat) (stF : MmioState 32) (calW' frmW' : Nat → BitVec 32),
-      Boot0Steps env k st4 stF ∧ stF.mach.pc = pc64 ra ∧
+      Boot0Steps env k st4 stF ∧
+      (∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧ CombohashOnlyReads pfx) ∧
+      stF.mach.pc = pc64 ra ∧
       stF.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 104)) ∧
       stF.mach.data.regs.get .s0 = s0Init ∧ stF.mach.data.regs.get .s1 = s1Init ∧
       stF.mach.data.regs.get .s2 = s2Init ∧
@@ -433,7 +438,7 @@ private theorem st_phase1_decompress_tail (env : MmioEnv 32) (ow : OuterWrapperC
     let frRej := (CryptoRegionV2.word spCal calWords calW8).asSep ⋆ pPad0 ⋆
       (CryptoRegionV2.byte (spF + 12#32) 64 sigB).asSep ⋆ pRExt0 ⋆
       (CryptoRegionV2.word (spF + 236#32) 41 scrW9).asSep ⋆ pRest
-    obtain ⟨_, stF, hBRej, _, hPcF, hSpF', hS0F, hS1F, hS2F, hA0F, hMF⟩ :=
+    obtain ⟨_, stF, hBRej, hLRej, hPcF, hSpF', hS0F, hS1F, hS2F, hA0F, hMF⟩ :=
       st_reject env st10 frRej spF ra s0Init s1Init s2Init svW1 hPc10 (by rw [hR10]; exact hSp9)
         hRaAl hVSv1 hSv0 hSv1 hSv2 hSv3 (by
           rw [hD10]; have hm := (cryptoMemV2_mk1_unmatch hM9).2
@@ -452,6 +457,7 @@ private theorem st_phase1_decompress_tail (env : MmioEnv 32) (ow : OuterWrapperC
     refine ⟨_, stF, calW8, frmWF,
       ((hB5.trans hBM1).trans (hB7.trans hBDec)).trans ((hB9.trans (boot0Steps_one hS10)).trans
         hBRej),
+      ⟨[], by rw [hLRej, hL10, hL9, hLDec, hL7, hLM1, hL5, hLPre4]; rfl, combohashOnlyReads_nil⟩,
       hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, hS2F, ?_, Or.inr hA0F,
       fun _ h0 => absurd (hA0F.symm.trans h0) (by decide), fun _ h => Bool.noConfusion h⟩
     have hMF' : stF.mach.data.dmem =⋆
@@ -481,14 +487,14 @@ private theorem st_phase1_decompress_tail (env : MmioEnv 32) (ow : OuterWrapperC
       rw [hTag1] at hm; exact sep_ac (by dsimp only [frChk]; ac_rfl) hm
     have hLPre10 : st10.mmioLog = stEntry.mmioLog :=
       hL10.trans (hL9.trans (hLDec.trans (hL7.trans (hLM1.trans (hL5.trans hLPre4)))))
-    obtain ⟨_, stF, calWF, frmWF, hBP2, hPcF, hSpF', hS0F, hS1F, hS2F, hMF, hCases,
+    obtain ⟨_, stF, calWF, frmWF, hBP2, hRdsAll, hPcF, hSpF', hS0F, hS1F, hS2F, hMF, hCases,
             hSnd2, hCmp2⟩ :=
       st_phase2_smallOrder_and_raw env ow calWords hCal stEntry st10 hLPre10 frame spCal vkPtr
         msgPtr sigPtr ra s0Init s1Init s2Init calW8 frmW axW ayW azW atW rxW ryW rzW rtW svW1 pkB
         sigB msg A decR.2 hPc10 (by rw [hR10]; exact hSp9) (by rw [hR10]; exact hS0_9)
         (by rw [hR10]; exact hS1_9) (by rw [hR10]; exact hS2_9)
-        hRaAl hSpAl hSpSram hVkAl hVkWrap hMsgLen hMsgWrap hBX hBY hBZ hBT hAX hAY hAZ hAT
-        (fe2625Bnd26_of_tight hRXT) (fe2625Bnd26_of_tight hRYT) (fe2625Bnd26_of_tight hRZT)
+        hRaAl hSpAl hSpSram hVkAl hVkWrap hVkDom hMsgLen hMsgWrap hRemAl hBX hBY hBZ hBT hAX hAY
+        hAZ hAT (fe2625Bnd26_of_tight hRXT) (fe2625Bnd26_of_tight hRYT) (fe2625Bnd26_of_tight hRZT)
         hRXMod hRYMod hRZMod hSLt hSv0 hSv1 hSv2 hSv3 hLayF hMsgF
         (sep_ac (by
           dsimp only [pPad0, pRExt0, pSv1, pRest, pSig, pRoL, pRoOne, pRoD, pRoI, spF]
@@ -496,7 +502,7 @@ private theorem st_phase1_decompress_tail (env : MmioEnv 32) (ow : OuterWrapperC
     refine ⟨_, stF, calWF, frmWF,
       ((hB5.trans hBM1).trans (hB7.trans hBDec)).trans ((hB9.trans (boot0Steps_one hS10)).trans
         hBP2),
-      hPcF, hSpF', hS0F, hS1F, hS2F, hMF, hCases,
+      hRdsAll, hPcF, hSpF', hS0F, hS1F, hS2F, hMF, hCases,
       fun hCh h0 => by
         obtain ⟨hNSR, hNSA, hSpec⟩ := hSnd2 hCh h0
         exact ⟨rfl, hRVld, hNSR, hNSA, fun hy => hDecDecode hTag1 hy hNSR, hSpec⟩,
@@ -529,7 +535,10 @@ theorem bao1xBoot0_verify_strict_correct (env : MmioEnv 32) (ow : OuterWrapperCo
     (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
     (hSpAl : spCal.toNat % 4 = 0) (hSpSram : InSramSpan spCal (4 * (calWords + 104)))
     (hVkAl : vkPtr.toNat % 4 = 0) (hVkWrap : vkPtr.toNat + 192 < 2 ^ 32)
+    (hVkDom : vkPtr.toNat + 192 ≤ (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤ vkPtr.toNat)
     (hMsgLen : msg.length < 2 ^ 32) (hMsgWrap : msgPtr.toNat + msg.length < 2 ^ 32)
+    (hRemAl : 128 ≤ msg.length - 64 → (msgPtr + 64#32).toNat % 4 = 0)
     (hSigAl : sigPtr.toNat % 4 = 0) (hSigWrap : sigPtr.toNat + 64 < 2 ^ 32)
     (hBX : Fe2625Bnd (2 ^ 26) axW) (hBY : Fe2625Bnd (2 ^ 26) ayW)
     (hBZ : Fe2625Bnd (2 ^ 26) azW) (hBT : Fe2625Bnd (2 ^ 26) atW)
@@ -563,7 +572,9 @@ theorem bao1xBoot0_verify_strict_correct (env : MmioEnv 32) (ow : OuterWrapperCo
     let sL : List UInt8 := (List.range 32).map (fun i => sigB (32 + i))
     let decR := dalekDecompressSpec sigB
     ∃ (k : Nat) (st' : MmioState 32) (calW' frmW' : Nat → BitVec 32),
-      Boot0Steps env k st st' ∧ st'.mach.pc = pc64 ra ∧
+      Boot0Steps env k st st' ∧
+      (∃ pfx, st'.mmioLog = pfx ++ st.mmioLog ∧ CombohashOnlyReads pfx) ∧
+      st'.mach.pc = pc64 ra ∧
       st'.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 104)) ∧
       st'.mach.data.regs.get .s0 = st.mach.data.regs.get .s0 ∧
       st'.mach.data.regs.get .s1 = st.mach.data.regs.get .s1 ∧
@@ -788,14 +799,14 @@ theorem bao1xBoot0_verify_strict_correct (env : MmioEnv 32) (ow : OuterWrapperCo
           (CryptoRegionV2.word spCal calWords calW2).asSep ⋆ pPad0 ⋆ pSigInit ⋆ pRExt0 ⋆
           pScrHi24 ⋆ pSv1 ⋆ pRest := sep_ac (by dsimp only [frChk1]; ac_rfl) hm
       rw [hMerge68] at hm'; exact sep_ac (by ac_rfl) hm'
-    obtain ⟨_, stF, calWF, frmWF, hBTail, hPcF, hSpF', hS0F, hS1F, hS2F, hMF, hCases,
+    obtain ⟨_, stF, calWF, frmWF, hBTail, hRdsAll, hPcF, hSpF', hS0F, hS1F, hS2F, hMF, hCases,
             hSnd1, hCmp1⟩ :=
       st_phase1_decompress_tail env ow calWords hCal
         st st4 (hL4.trans (hL3.trans (hLTF.trans hL1)))
         frame spCal vkPtr msgPtr sigPtr ra s0Init s1Init s2Init calW2 frmW axW ayW azW atW
         svW1 pkB sigB sret68 msg A hPc4 (by rw [hR4]; exact hSp3) (by rw [hR4]; exact hS0_3)
         (by rw [hR4]; exact hS1_3) (by rw [hR4]; exact hS2_3) hRaAl hSpAl hSpSram hVkAl hVkWrap
-        hMsgLen hMsgWrap hBX hBY hBZ hBT hAX hAY hAZ hAT hSLt
+        hVkDom hMsgLen hMsgWrap hRemAl hBX hBY hBZ hBT hAX hAY hAZ hAT hSLt
         (fun j hj => by
           simp only [sret68, show j + 1 < 65 by omega, ↓reduceIte]; exact hCopyOk hSLt j hj)
         rfl rfl rfl rfl hLayF hMsgF
@@ -804,7 +815,7 @@ theorem bao1xBoot0_verify_strict_correct (env : MmioEnv 32) (ow : OuterWrapperCo
             pRoL, pRoOne, pRoD, pRoI, spF]; ac_rfl) hM4)
     refine ⟨_, stF, calWF, frmWF,
       (((hB1.trans hBTF).trans hB3).trans (boot0Steps_one hS4)).trans hBTail,
-      hPcF, hSpF', hS0F, hS1F, hS2F, hMF, hCases,
+      hRdsAll, hPcF, hSpF', hS0F, hS1F, hS2F, hMF, hCases,
       fun hCh h0 => ⟨hSLt, hSnd1 hCh h0⟩, fun hCh _ hDec hNSR hNSA => hCmp1 hCh hDec hNSR hNSA⟩
   · -- REJECT `S ≥ edL`: `BNE` taken -> `0x6001_388c` -> `st_reject`
     have hD1 : sretOut 0 = 1 := by rw [hDisc]; exact ite_eq_right hSLt
@@ -817,7 +828,7 @@ theorem bao1xBoot0_verify_strict_correct (env : MmioEnv 32) (ow : OuterWrapperCo
         rw [BitVec.add_assoc]; rfl] at hScrG2
     let frRej := (CryptoRegionV2.word spCal calWords calW2).asSep ⋆ pPad0 ⋆ pSigInit ⋆ pRExt0 ⋆
       (CryptoRegionV2.word (spF + 236#32) 41 scrW2).asSep ⋆ pRest
-    obtain ⟨_, stF, hBRej, _, hPcF, hSpF', hS0F, hS1F, hS2F, hA0F, hMF⟩ :=
+    obtain ⟨_, stF, hBRej, hLRej, hPcF, hSpF', hS0F, hS1F, hS2F, hA0F, hMF⟩ :=
       st_reject env st4 frRej spF ra s0Init s1Init s2Init svW1 hPc4 (by rw [hR4]; exact hSp3)
         hRaAl hVSv1 rfl rfl rfl rfl (by
           rw [hD4]; have hm := (cryptoMemV2_mk1_unmatch hM3).2
@@ -833,6 +844,7 @@ theorem bao1xBoot0_verify_strict_correct (env : MmioEnv 32) (ow : OuterWrapperCo
       (fun i => frmW (19 + i)) scrW2 svW1
     refine ⟨_, stF, calW2, frmWF,
       (((hB1.trans hBTF).trans hB3).trans (boot0Steps_one hS4)).trans hBRej,
+      ⟨[], by rw [hLRej, hL4, hL3, hLTF, hL1]; rfl, combohashOnlyReads_nil⟩,
       hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, hS2F, ?_, Or.inr hA0F,
       fun _ h0 => absurd (hA0F.symm.trans h0) (by decide), fun _ h => absurd h hSLt⟩
     have hMF' : stF.mach.data.dmem =⋆
@@ -863,7 +875,10 @@ theorem bao1xBoot0_verify_strict_sound (env : MmioEnv 32) (ow : OuterWrapperCont
     (hRa : stCall.mach.data.regs.get .ra = retPc) (hRaAl : retPc.toNat % 2 = 0)
     (hSpAl : spCal.toNat % 4 = 0) (hSpSram : InSramSpan spCal (4 * (calWords + 104)))
     (hVkAl : vkPtr.toNat % 4 = 0) (hVkWrap : vkPtr.toNat + 192 < 2 ^ 32)
+    (hVkDom : vkPtr.toNat + 192 ≤ (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤ vkPtr.toNat)
     (hMsgLen : msg.length < 2 ^ 32) (hMsgWrap : msgPtr.toNat + msg.length < 2 ^ 32)
+    (hRemAl : 128 ≤ msg.length - 64 → (msgPtr + 64#32).toNat % 4 = 0)
     (hSigAl : sigPtr.toNat % 4 = 0) (hSigWrap : sigPtr.toNat + 64 < 2 ^ 32)
     (hBX : Fe2625Bnd (2 ^ 26) axW) (hBY : Fe2625Bnd (2 ^ 26) ayW)
     (hBZ : Fe2625Bnd (2 ^ 26) azW) (hBT : Fe2625Bnd (2 ^ 26) atW)
@@ -895,6 +910,8 @@ theorem bao1xBoot0_verify_strict_sound (env : MmioEnv 32) (ow : OuterWrapperCont
     (n : Nat) (stObs : MmioState 32)
     (hFirst : FirstReturnSteps env n retPc stCall stObs)
     (hUniqueRet : ∀ k st', Boot0Steps env k stCall st' → st'.mach.pc = pc64 retPc →
+      st'.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 104)) →
+      (∃ pfx, st'.mmioLog = pfx ++ stCall.mmioLog ∧ CombohashOnlyReads pfx) →
       FirstReturnSteps env k retPc stCall st')
     (hCh : StrictMmioConsistent stCall stObs
       ((List.range 32).map sigB ++ (List.range 32).map pkB ++ msg))
@@ -907,12 +924,12 @@ theorem bao1xBoot0_verify_strict_sound (env : MmioEnv 32) (ow : OuterWrapperCont
     ¬edIsSmallOrder decR.2 ∧ ¬edIsSmallOrder A ∧
     (leBytesToNat rL % 2 ^ 255 < p25519 → edPointDecode rL = some decR.2) ∧
     VerifyRawRCalcSpec false pkL rL sL msg A rL := by
-  obtain ⟨k, stRet, _, _, hB, hPc', _, _, _, _, _, _, hSound, _⟩ :=
+  obtain ⟨k, stRet, _, _, hB, hRds, hPc', hSp', _, _, _, _, _, hSound, _⟩ :=
     bao1xBoot0_verify_strict_correct env ow calWords hCal stCall frame spCal vkPtr msgPtr sigPtr
       retPc calW frmW axW ayW azW atW pkB sigB msg A hPc hSp hA0 hA1 hA2 hA3 hRa hRaAl hSpAl
-      hSpSram hVkAl hVkWrap hMsgLen hMsgWrap hSigAl hSigWrap hBX hBY hBZ hBT hAX hAY hAZ hAT
-      hLayF hMsgF hMem
-  have hEq := (firstReturnSteps_unique hFirst (hUniqueRet k stRet hB hPc')).2
+      hSpSram hVkAl hVkWrap hVkDom hMsgLen hMsgWrap hRemAl hSigAl hSigWrap hBX hBY hBZ hBT hAX
+      hAY hAZ hAT hLayF hMsgF hMem
+  have hEq := (firstReturnSteps_unique hFirst (hUniqueRet k stRet hB hPc' hSp' hRds)).2
   subst hEq
   exact hSound hCh hRes0
 
@@ -992,6 +1009,8 @@ theorem bao1xBoot0_verify_prehashed_implies_rfc8032 (env : MmioEnv 32)
     (hRa : stCall.mach.data.regs.get .ra = retPc) (hRaAl : retPc.toNat % 2 = 0)
     (hSpAl : spCal.toNat % 4 = 0) (hSpSram : InSramSpan spCal (4 * (calWords + 80)))
     (hVkAl : vkPtr.toNat % 4 = 0) (hVkWrap : vkPtr.toNat + 192 < 2 ^ 32)
+    (hVkDom : vkPtr.toNat + 192 ≤ (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤ vkPtr.toNat)
     (hHAl : hasherPtr.toNat % 4 = 0) (hHWrap : hasherPtr.toNat + 168 < 2 ^ 32)
     (hSigAl : sigPtr.toNat % 4 = 0) (hSigWrap : sigPtr.toNat + 64 < 2 ^ 32)
     (hBX : Fe2625Bnd (2 ^ 26) axW) (hBY : Fe2625Bnd (2 ^ 26) ayW)
@@ -1013,6 +1032,8 @@ theorem bao1xBoot0_verify_prehashed_implies_rfc8032 (env : MmioEnv 32)
     (n : Nat) (stObs : MmioState 32)
     (hFirst : FirstReturnSteps env n retPc stCall stObs)
     (hUniqueRet : ∀ k st', Boot0Steps env k stCall st' → st'.mach.pc = pc64 retPc →
+      st'.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 80)) →
+      (∃ pfx, st'.mmioLog = pfx ++ stCall.mmioLog ∧ CombohashOnlyReads pfx) →
       FirstReturnSteps env k retPc stCall st')
     (hCh : PrehashedMmioConsistent stCall stObs payload
       (ed25519phDom2 1 [] ++ (List.range 32).map sigB ++ (List.range 32).map pkB ++ sha512 payload))
@@ -1022,8 +1043,8 @@ theorem bao1xBoot0_verify_prehashed_implies_rfc8032 (env : MmioEnv 32)
   obtain ⟨hSLt, hSpec⟩ :=
     bao1xBoot0_verify_prehashed_sound env ow calWords hCal stCall frame spCal vkPtr hasherPtr
       sigPtr retPc calW frmW axW ayW azW atW hasherW pkB sigB payload A hHasher hPc hSp hA0 hA1 hA2
-      hRa hRaAl hSpAl hSpSram hVkAl hVkWrap hHAl hHWrap hSigAl hSigWrap hBX hBY hBZ hBT hAX hAY hAZ
-      hAT hLayF hMem n stObs hFirst hUniqueRet hCh hRes0
+      hRa hRaAl hSpAl hSpSram hVkAl hVkWrap hVkDom hHAl hHWrap hSigAl hSigWrap hBX hBY hBZ hBT
+      hAX hAY hAZ hAT hLayF hMem n stObs hFirst hUniqueRet hCh hRes0
   obtain ⟨R', hR'V, hEnc, hStraus⟩ := verifyRawRCalcSpec_implies_straus hAV hSLt hSpec
   refine ed25519_straus_implies_verify_prehashed ((List.range 32).map pkB)
     ((List.range 64).map sigB) [] payload A R'
@@ -1053,7 +1074,10 @@ theorem bao1xBoot0_verify_strict_implies_rfc8032 (env : MmioEnv 32)
     (hRa : stCall.mach.data.regs.get .ra = retPc) (hRaAl : retPc.toNat % 2 = 0)
     (hSpAl : spCal.toNat % 4 = 0) (hSpSram : InSramSpan spCal (4 * (calWords + 104)))
     (hVkAl : vkPtr.toNat % 4 = 0) (hVkWrap : vkPtr.toNat + 192 < 2 ^ 32)
+    (hVkDom : vkPtr.toNat + 192 ≤ (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+      (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤ vkPtr.toNat)
     (hMsgLen : msg.length < 2 ^ 32) (hMsgWrap : msgPtr.toNat + msg.length < 2 ^ 32)
+    (hRemAl : 128 ≤ msg.length - 64 → (msgPtr + 64#32).toNat % 4 = 0)
     (hSigAl : sigPtr.toNat % 4 = 0) (hSigWrap : sigPtr.toNat + 64 < 2 ^ 32)
     (hBX : Fe2625Bnd (2 ^ 26) axW) (hBY : Fe2625Bnd (2 ^ 26) ayW)
     (hBZ : Fe2625Bnd (2 ^ 26) azW) (hBT : Fe2625Bnd (2 ^ 26) atW)
@@ -1085,6 +1109,8 @@ theorem bao1xBoot0_verify_strict_implies_rfc8032 (env : MmioEnv 32)
     (n : Nat) (stObs : MmioState 32)
     (hFirst : FirstReturnSteps env n retPc stCall stObs)
     (hUniqueRet : ∀ k st', Boot0Steps env k stCall st' → st'.mach.pc = pc64 retPc →
+      st'.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 104)) →
+      (∃ pfx, st'.mmioLog = pfx ++ stCall.mmioLog ∧ CombohashOnlyReads pfx) →
       FirstReturnSteps env k retPc stCall st')
     (hCh : StrictMmioConsistent stCall stObs
       ((List.range 32).map sigB ++ (List.range 32).map pkB ++ msg))
@@ -1094,8 +1120,8 @@ theorem bao1xBoot0_verify_strict_implies_rfc8032 (env : MmioEnv 32)
   obtain ⟨hSLt, _, _, hNSR, hNSA, hDecImp, hSpec⟩ :=
     bao1xBoot0_verify_strict_sound env ow calWords hCal stCall frame spCal vkPtr msgPtr sigPtr
       retPc calW frmW axW ayW azW atW pkB sigB msg A hPc hSp hA0 hA1 hA2 hA3 hRa hRaAl hSpAl
-      hSpSram hVkAl hVkWrap hMsgLen hMsgWrap hSigAl hSigWrap hBX hBY hBZ hBT hAX hAY hAZ hAT
-      hLayF hMsgF hMem n stObs hFirst hUniqueRet hCh hRes0
+      hSpSram hVkAl hVkWrap hVkDom hMsgLen hMsgWrap hRemAl hSigAl hSigWrap hBX hBY hBZ hBT hAX
+      hAY hAZ hAT hLayF hMsgF hMem n stObs hFirst hUniqueRet hCh hRes0
   obtain ⟨R', hR'V, hEnc, hStraus⟩ := verifyRawRCalcSpec_implies_straus hAV hSLt hSpec
   have hYLt : leBytesToNat ((List.range 32).map sigB) % 2 ^ 255 < p25519 := by
     rw [← hEnc]; dsimp only [edPointEncode]; rw [leBytesToNat_natToLEBytes]
@@ -1118,15 +1144,15 @@ theorem bao1xBoot0_verify_strict_implies_rfc8032 (env : MmioEnv 32)
   · rw [range64_take32, range64_drop32]; simpa using hStraus
   · rw [range64_take32]; exact hEnc
 
-/-- **Zero-Hypothesis Concrete Non-Vacuity Witness (`outerWrapperContracts_nonvacuous`, closing
-Audit R92 `P0-2`):**
+/-- **Zero-Hypothesis Concrete Non-Vacuity Witness for `Sha512FinalizeContract` & Trace-Scoped
+MMIO Predicates (`outerWrapperContracts_nonvacuous`, closing Audit R92 `P0-2` & R94 `P2-1`):**
 1. Concretely inhabits `CombohashDoneLiveness env` and `Sha512FinalizeContract env` (via
    `sha512FinalizeContract_concrete`),
-2. Concretely inhabits BOTH `PrehashedMmioConsistent` and `StrictMmioConsistent`, and
-3. Directly refutes the write-blind `MmioEnv` contradiction on `[0x00]` vs `[0x01]`: ONE single
-   concrete `MmioEnv 32` simultaneously satisfies `CombohashDoneLiveness env`,
-   `Nonempty (Sha512FinalizeContract env)`, `CombohashReadsMatch` on `[0x00]`'s readback, AND
-   vacuity-free non-contradiction on `[0x01]`! -/
+2. Concretely inhabits BOTH `PrehashedMmioConsistent` and `StrictMmioConsistent` on log-level
+   states, and
+3. Directly refutes the write-blind `MmioEnv` contradiction on `[0x00]` vs `[0x01]`.
+*(For full concrete inhabitation of `OuterWrapperContracts env` including `VerifyRawContract env`,
+see `Boot0Ed25519Finale.outerWrapperContracts_concrete_nonvacuous`!)* -/
 theorem outerWrapperContracts_nonvacuous :
     ∃ (env : MmioEnv 32),
       CombohashDriver.CombohashDoneLiveness env ∧
