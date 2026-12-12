@@ -31,7 +31,7 @@ private theorem lo7_shift_lt {x sh : Nat} (hsh : sh ≤ 21) :
       (Nat.mul_lt_mul_of_pos_right h1 (by decide))
   omega
 
-public theorem readLeb128Aux_some {fuel acc sh : Nat} {bs bs' : List UInt8} {u : Nat}
+private theorem readLeb128Aux_some {fuel acc sh : Nat} {bs bs' : List UInt8} {u : Nat}
     (hacc : acc < 2 ^ 28) (hsh : sh + 7 * fuel ≤ 28)
     (h : readLeb128Aux fuel acc sh bs = some (u, bs')) :
     u < 2 ^ 28 ∧ ∃ k, 0 < k ∧ k ≤ bs.length ∧ bs' = bs.drop k := by
@@ -70,9 +70,12 @@ public theorem readLeb128Pure_drop {prfBytes : List UInt8} {idx u : Nat} {bs' : 
     idx < prfBytes.length - bs'.length ∧
     bs' = prfBytes.drop (prfBytes.length - bs'.length) := by
   obtain ⟨hu, hlt, k, hk0, hkle, hdrop⟩ := readLeb128Pure_some h
-  rw [List.length_drop] at hkle hlt
+  have hlen_eq : bs'.length = (prfBytes.drop idx).length - k := by
+    rw [hdrop, List.length_drop]
+  rw [List.length_drop] at hkle hlt hlen_eq
   rw [List.drop_drop] at hdrop
-  grind
+  refine ⟨hu, by rw [List.length_drop]; exact hlt, Nat.sub_le _ _, by omega, ?_⟩
+  rwa [show idx + k = prfBytes.length - bs'.length by omega] at hdrop
 
 public theorem readLeb128_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {fail : Cont []}
     {cur pend prf_ptr : BitVec 64} {prfBytes : List UInt8} {idx : Nat}
@@ -101,7 +104,9 @@ public theorem readLeb128_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   · rintro _ ⟨u_v, cur_v, ⟨⟩⟩ _ ⟨u, idx', rfl, rfl, rfl, hidx', hres⟩
     dsimp only [Blocks.get_here]
     obtain ⟨hu, hlt, _, hgt, hdrop⟩ := readLeb128Pure_drop hidx hres
-    grind
+    rw [← show prfBytes.length - (prfBytes.drop idx').length = idx' by
+      rw [List.length_drop, Nat.sub_sub_self hidx']]
+    exact hdone u (prfBytes.drop idx') hres hu hlt hdrop hgt
   · intro Jdone hJdone
     refine wp_loop_group (fun fuel (p_v, acc_v, sh_v, ()) m' => ∃ i acc sh,
       1 ≤ fuel ∧ sh + 7 * fuel = 28 ∧ acc < 2 ^ 28 ∧
@@ -144,7 +149,9 @@ public theorem readLeb128_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
         rw [show (7 : BitVec 64) = BitVec.ofNat 64 7 from rfl,
             show (28 : BitVec 64) = BitVec.ofNat 64 28 from rfl, bv_add_ofNat sh 7]
         refine ult_branch (a := sh + 7) (b := 28) (by omega) (by decide)
-          (fun hlt28 => ?_) (fun _ => by grind)
+          (fun hlt28 => ?_)
+          (fun hnlt28 => hfail (by
+            simp only [hnlt28, ↓reduceIte] at hpure; exact hpure))
         simp only [hlt28, ↓reduceIte] at hpure
         exact ih fuel' _ _ (by omega)
           ⟨i + 1, _, sh + 7, by omega, by omega, hacc2_lt, hilt, rfl, rfl, rfl, rfl, hpure⟩

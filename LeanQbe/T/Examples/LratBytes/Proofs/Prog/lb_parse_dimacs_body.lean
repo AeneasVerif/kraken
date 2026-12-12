@@ -18,6 +18,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.LratBytes.Proofs.Prog
 
@@ -31,6 +32,17 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
 
 attribute [local framecalc] int4Array_nil
+
+private theorem parseBodyPure_zero (mv poolRem : Nat)
+    (revClauses : List (List (BitVec 64))) (bs : List UInt8) :
+    parseBodyPure mv 0 poolRem revClauses bs =
+      if (skipWsComments bs).isEmpty then some (revClauses.reverse, poolRem) else none := rfl
+
+private theorem parseBodyPure_succ (mv k poolRem : Nat)
+    (revClauses : List (List (BitVec 64))) (bs : List UInt8) :
+    parseBodyPure mv (k + 1) poolRem revClauses bs =
+      (parseClausePure (bs.length + 1) mv poolRem [] bs).bind fun (clits, poolRem', bs') =>
+        parseBodyPure mv k poolRem' (clits :: revClauses) bs' := rfl
 
 private theorem initClauseTable_nil {cap : Nat} (hcap : 1 ≤ cap) :
     initClauseTable cap [] = List.replicate cap none := by
@@ -47,25 +59,18 @@ private theorem initClauseTable_set {cap : Nat} {clauses : List (List (BitVec 64
     (clauses.length + 1) (some clits) = _
   rw [List.set_append_right _ _ (by omega), hpre, Nat.sub_self]
   obtain ⟨d, hd⟩ : ∃ d, cap - (clauses.length + 1) = d + 1 := ⟨cap - (clauses.length + 2), by omega⟩
-  grind
+  rw [hd, List.replicate_succ, List.set_cons_zero]
+  simp only [List.map_append, List.map_singleton, List.cons_append, List.append_assoc,
+    List.nil_append, List.length_append, List.length_singleton]
+  rw [show cap - (clauses.length + 1 + 1) = d by omega]
 
 private theorem tableRel_set {mv cap cid : Nat} {ptrs : List (BitVec 64)}
     {table : List (Option (List (BitVec 64)))} {PoolUsed : Mem 64 → Prop}
     {pcur : BitVec 64} {clits : List (BitVec 64)} (htr : TableRel mv cap ptrs table PoolUsed)
-    (hcid : cid < cap) (hpcur : pcur ≠ 0) (hclits : ∀ x ∈ clits, IsValidLit mv x) :
+    (_hcid : cid < cap) (hpcur : pcur ≠ 0) (hclits : ∀ x ∈ clits, IsValidLit mv x) :
     TableRel mv cap (ptrs.set cid pcur) (table.set cid (some clits))
-      (PoolUsed ⋆ ZeroTermInts pcur clits) := by
-  obtain ⟨hplen, htlen, hrel⟩ := htr
-  refine ⟨by simp [hplen], by simp [htlen], fun i hi => ?_⟩
-  by_cases heq : i = cid
-  · subst heq; simp only [List.getElem_set_self]; exact ⟨hpcur, hclits, PoolUsed, sep_comm _ _⟩
-  · simp only [List.getElem_set_ne (Ne.symm heq)]
-    have hi_orig := hrel i hi; revert hi_orig
-    cases table[i]'(htlen ▸ hi) with
-    | none => exact id
-    | some lits =>
-      rintro ⟨hpne, hv, R_i, hpu_eq⟩
-      exact ⟨hpne, hv, R_i ⋆ ZeroTermInts pcur clits, by rw [hpu_eq, sep_assoc]⟩
+      (PoolUsed ⋆ ZeroTermInts pcur clits) :=
+  tableRel_set_some hpcur hclits ⟨PoolUsed, sep_comm _ _⟩ (TableRel.frame_right _ htr)
 
 private theorem body_clause_finish {c : WorkCfg} {cnf_ptr cur0 : BitVec 64} {cnfBytes : List UInt8}
     {cidNat poolUsed rem : Nat} {ptrs acc : List (BitVec 64)}
@@ -102,7 +107,6 @@ private theorem body_clause_finish {c : WorkCfg} {cnf_ptr cur0 : BitVec 64} {cnf
   refine ⟨ok_z, ok_slot, ?_, hpu', ?_⟩
   · have hcid_eq_len : cidNat = revClauses.reverse.length + 1 := by simp [hrev]; omega
     rw [List.reverse_cons, ← initClauseTable_set acc.reverse (by simp [hrev]; omega), ← hcid_eq_len]
-    have hfa := c.fit_active; unfold WorkCfg.activeBytes at hfa
     exact tableRel_set htr hcid_lt (c.pcur_ne_zero (by omega))
       (fun x hx => hacc_val x (List.mem_reverse.mp hx))
   · unfold wsFixed; framecalc using hm_slot [-FC.region_open]
@@ -142,7 +146,11 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
         (fun _ m' ⟨hnone, hm'⟩ => by
           wp_unfold; dsimp only [vals, Arg.val]; apply hpost; rw [hnone]; exact ⟨rfl, hm'⟩) ?_
       intro Jfail hJfail
-      have hmv_lt := c.hmv; have hnc_lt := c.hnc; have hnc_cap := c.hnc_cap
+      have hmv64 : c.mv < 2 ^ 64 := Nat.lt_trans c.hmv (by decide : dimacsBound < 2 ^ 64)
+      have hnc64 : c.nc < 2 ^ 64 := Nat.lt_trans c.hnc (by decide : dimacsBound < 2 ^ 64)
+      have hnc1_64 : c.nc + 1 < 2 ^ 64 :=
+        Nat.lt_trans (Nat.add_lt_add_right c.hnc 1) (by decide : dimacsBound + 1 < 2 ^ 64)
+      have hnc_cap := c.hnc_cap
       have hfit_active := c.fit_active; unfold WorkCfg.activeBytes at hfit_active
       refine wp_while_state (fun st : BodyClSt => (BitVec.ofNat 64 st.cidNat,
           cnf_ptr + BitVec.ofNat 64 st.idx, c.pbase + BitVec.ofNat 64 (4 * st.poolUsed), ()))
@@ -167,14 +175,16 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
           simpa only [show BitVec.ofNat 64 1 = (1 : BitVec 64) from rfl,
             Nat.mul_zero, BitVec.add_zero] using hJcl
             ⟨1, idx0, 0, c.poolInts, [], List.replicate c.cap 0, emp⟩ m
-            ⟨Nat.le_refl _, by dsimp; omega, rfl, hidx0, by dsimp; omega, by simp,
+            ⟨Nat.le_refl _, by dsimp; omega, rfl, hidx0, Nat.zero_add _,
+              by dsimp only; rw [Nat.add_sub_cancel],
               by simpa [initClauseTable_nil (by omega : 1 ≤ c.cap)] using htr0,
               fun f hf => by simpa [region_zero] using hf, by simpa using hm_init⟩)
         (fun Jcl ⟨cidNat, idx, poolUsed, poolRem, revClauses, ptrs, PoolUsed⟩ m_cl
             hcl_st ih_cl => by
           obtain ⟨hcid1, hcid2, hrev_len, hidx, hpsum, hbody_inv, htr, hpu, hm_cl⟩ := hcl_st
-          dsimp only at *; wp_unfold; unfold dimacsBound at hnc_lt
-          refine ult_branch (by omega) (by omega) (fun hdone => ?_) (fun hndone => ?_)
+          dsimp only at *; wp_unfold
+          refine ult_branch hnc64 (Nat.lt_of_le_of_lt hcid2 hnc1_64)
+            (fun hdone => ?_) (fun hndone => ?_)
           · obtain rfl : cidNat = c.nc + 1 := by omega
             simp only [Nat.sub_self] at hbody_inv
             refine skipWsCommentsQbe_spec hcnf hidx (by framecalc using hm_cl) fun j _ hj hsw => ?_
@@ -183,8 +193,7 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
             · subst hj_eq
               have hbody_ok : parseBodyPure c.mv c.nc c.poolInts [] (cnfBytes.drop idx0) =
                   some (revClauses.reverse, poolRem) := by
-                rw [← hbody_inv, parseBodyPure]
-                simp [show (skipWsComments (cnfBytes.drop idx)).isEmpty = true by rw [← hsw]; simp]
+                rw [← hbody_inv, parseBodyPure_zero, ← hsw, List.drop_length]; rfl
               let pcur := c.pbase + BitVec.ofNat 64 (4 * poolUsed)
               obtain ⟨ok_p64, hm_done⟩ := store_word8Array (i := 8) pcur
                 (by simp [WorkCfg.hdrWords])
@@ -205,9 +214,7 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                 by rw [show c.poolInts - poolRem = poolUsed by omega]; framecalc using hws_done⟩
             · have hbody_none :
                   parseBodyPure c.mv c.nc c.poolInts [] (cnfBytes.drop idx0) = none := by
-                rw [← hbody_inv, parseBodyPure]
-                simp [show (skipWsComments (cnfBytes.drop idx)).isEmpty = false by
-                  rw [← hsw, List.drop_eq_getElem_cons hj_lt]; rfl]
+                rw [← hbody_inv, parseBodyPure_zero, ← hsw, List.drop_eq_getElem_cons hj_lt]; rfl
               refine hJfail m_cl ⟨hbody_none,
                 wsFixed_fail_collapse c (pcur0 := c.pbase) (cur0 := cur0) (acc := [])
                   htr.1 (by simp; omega) hpu
@@ -246,30 +253,31 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                       wsFixed c ptrs PoolUsed ⋆ int4Array pcur acc.reverse ⋆
                       region (pcur + BitVec.ofNat 64 (4 * acc.length)) (4 * rem)) ⋆ R) m' →
                     Jfail () m' := fun m' hcl_none hm' =>
-                  hJfail m' ⟨by rw [← hbody_inv, parseBodyPure, show parseClausePure
-                    ((cnfBytes.drop idx).length + 1) c.mv poolRem [] (cnfBytes.drop idx) = none by
-                      rwa [← hcl_inv]]; rfl, wsFixed_fail_collapse c htr.1 hlsum hpu hm'⟩
+                  hJfail m' ⟨by rw [← hbody_inv, parseBodyPure_succ, ← hcl_inv, hcl_none]; rfl,
+                    wsFixed_fail_collapse c htr.1 hlsum hpu hm'⟩
                 refine skipWsCommentsQbe_spec hcnf hlidx2 (by framecalc using hm_lit)
                   fun idx1 _ hidx1 hsw1 => ?_
                 wp_unfold
                 refine cursor_eof_branch hidx1 (by omega)
                   (fun hi1_eq => by
                     subst hi1_eq
-                    exact hfail_lit m_lit (by simp [parseClausePure_succ_eq, ← hsw1]) hm_lit)
+                    exact hfail_lit m_lit
+                      (by rw [parseClausePure_succ_eq, ← hsw1, List.drop_length]) hm_lit)
                   fun hlt1 => ?_
                 have hd1 := List.drop_eq_getElem_cons hlt1
                 have hsw1' : skipWsComments (cnfBytes.drop lidx) =
                     cnfBytes[idx1] :: cnfBytes.drop (idx1 + 1) := by rw [← hsw1, hd1]
                 have hfull_iff : pcur + BitVec.ofNat 64 (4 * acc.length) = c.plim ↔ rem = 0 := by
-                  dsimp [pcur]; rw [ptr_add_ofNat,
+                  dsimp only [pcur]; rw [ptr_add_ofNat,
                     show 4 * poolUsed + 4 * acc.length = 4 * (c.poolInts - rem) by omega]
                   exact c.pcur_eq_plim_iff (by omega)
                 refine ⟨fun hfull => ?_, fun hnfull => ?_⟩
                 · have hrem0 := hfull_iff.mp hfull; refine hfail_lit m_lit ?_ hm_lit
                   by_cases hb45 : cnfBytes[idx1] = 45
-                  · rw [parseClausePure_succ_45 (by rwa [hb45] at hsw1')]; simp [hrem0]
-                  · rw [parseClausePure_succ_pos hsw1' hb45]; simp [hrem0]
+                  · rw [parseClausePure_succ_45 (by rwa [hb45] at hsw1'), hrem0]; rfl
+                  · rw [parseClausePure_succ_pos hsw1' hb45, hrem0]; rfl
                 · have hrem_pos : 0 < rem := Nat.pos_of_ne_zero fun h0 => hnfull (hfull_iff.mpr h0)
+                  have hrem_b : (rem == 0) = false := beq_false_of_ne (Nat.ne_of_gt hrem_pos)
                   have hstep_lit : ∀ (lit : BitVec 64) {idx2 : Nat}, idx2 ≤ cnfBytes.length →
                       lidx < idx2 → IsValidLit c.mv lit →
                       parseClausePure ((cnfBytes.drop idx2).length + 1) c.mv (rem - 1) (lit :: acc)
@@ -295,58 +303,60 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                     have hsw45 : skipWsComments (cnfBytes.drop lidx) =
                         45 :: cnfBytes.drop (idx1 + 1) := by rwa [hb45] at hsw1'
                     rw [ptr_step_1]
-                    refine readDimacsNat_spec hcnf (by omega) (by framecalc using hm_lit)
+                    refine readDimacsNat_spec hcnf hlt1 (by framecalc using hm_lit)
                       (fun hnone => hfail_lit m_lit
-                        (by rw [parseClausePure_succ_45 hsw45]; simp [Nat.ne_of_gt hrem_pos, hnone])
+                        (by rw [parseClausePure_succ_45 hsw45, hrem_b, hnone]; rfl)
                         hm_lit) fun v idx2 rest' hp_v hv_lt _ hidx2 hd2 => ?_
-                    wp_unfold; unfold dimacsBound at hv_lt hmv_lt
-                    refine bv_eq_zero_branch (v := v) (by omega)
+                    have hv64 : v < 2 ^ 64 := Nat.lt_trans hv_lt (by decide : dimacsBound < 2 ^ 64)
+                    wp_unfold
+                    refine bv_eq_zero_branch (v := v) hv64
                       (fun hv0 => hfail_lit m_lit
-                        (by rw [parseClausePure_succ_45 hsw45]
-                            simp [Nat.ne_of_gt hrem_pos, hp_v, hv0])
+                        (by rw [parseClausePure_succ_45 hsw45, hrem_b, hp_v, hv0]; rfl)
                         hm_lit)
-                      (fun hnvz => ult_branch (a := c.mv) (b := v) (by omega) (by omega)
+                      (fun hnvz => ult_branch (a := c.mv) (b := v) hmv64 hv64
                         (fun hmv_v => hfail_lit m_lit
                           (by
-                            rw [parseClausePure_succ_45 hsw45]
-                            simp [Nat.ne_of_gt hrem_pos, hp_v, hmv_v])
+                            rw [parseClausePure_succ_45 hsw45, hp_v]
+                            simp only [hrem_b, hmv_v, decide_true, Bool.or_true,
+                              Bool.false_eq_true, ↓reduceIte])
                           hm_lit)
                         (fun hnvbig => by
                           rw [show (0 : BitVec 64) - BitVec.ofNat 64 v = -BitVec.ofNat 64 v by simp]
                           have hnlit_val : IsValidLit c.mv (-BitVec.ofNat 64 v) := isValidLit_neg
-                            (isValidLit_ofNat (mv := c.mv) (v := v) (by omega) (by omega)
-                              (by unfold dimacsBound; omega))
+                            (isValidLit_ofNat (mv := c.mv) (v := v) (by omega) (by omega) c.hmv)
                           refine hstep_lit (-BitVec.ofNat 64 v) hidx2 (by omega) hnlit_val ?_
-                          rw [← hcl_inv, parseClausePure_succ_45 hsw45]
-                          simp only [beq_eq_false_iff_ne.mpr (by omega : rem ≠ 0),
-                            beq_eq_false_iff_ne.mpr hnvz, Bool.false_eq_true, Bool.false_or,
-                            decide_eq_false_iff_not.mpr hnvbig, ↓reduceIte, hp_v, ← hd2]
+                          rw [← hcl_inv, parseClausePure_succ_45 hsw45, hp_v]
+                          simp only [hrem_b, beq_eq_false_iff_ne.mpr hnvz, Bool.false_eq_true,
+                            Bool.false_or, decide_eq_false_iff_not.mpr hnvbig, ↓reduceIte, ← hd2]
                           exact parseClausePure_fuel_irrel (by simp only [List.length_drop]; omega)
                             (by simp only [List.length_drop]; omega)))
                   · have hb_ne45 : cnfBytes[idx1] ≠ 45 := fun h => hnis_neg (bv64_u8_eq.mpr h)
                     refine readDimacsNat_spec hcnf hidx1 (by framecalc using hm_lit)
                       (fun hnone => hfail_lit m_lit
-                        (by
-                          rw [parseClausePure_succ_pos hsw1' hb_ne45]
-                          simp [Nat.ne_of_gt hrem_pos, ← hd1, hnone])
+                        (by rw [parseClausePure_succ_pos hsw1' hb_ne45, hrem_b, ← hd1, hnone]; rfl)
                         hm_lit)
                       fun v idx2 rest' hp_v hv_lt _ hidx2 hd2 => ?_
-                    wp_unfold; unfold dimacsBound at hv_lt hmv_lt
+                    have hv64 : v < 2 ^ 64 := Nat.lt_trans hv_lt (by decide : dimacsBound < 2 ^ 64)
+                    wp_unfold
                     have hp_v' : parseNat (cnfBytes[idx1] :: cnfBytes.drop (idx1 + 1)) =
                         some (v, rest') := by rwa [← hd1]
-                    refine bv_eq_zero_branch (v := v) (by omega) (fun hv0 => by
+                    refine bv_eq_zero_branch (v := v) hv64 (fun hv0 => by
+                        subst hv0
                         have hcl_ok :
                             parseClausePure ((cnfBytes.drop idx).length + 1) c.mv poolRem []
                               (cnfBytes.drop idx) =
                               some (acc.reverse, rem - 1, cnfBytes.drop idx2) := by
-                          rw [← hcl_inv, parseClausePure_succ_pos hsw1' hb_ne45]; grind
-                        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                          rw [← hcl_inv, parseClausePure_succ_pos hsw1' hb_ne45, hp_v', hrem_b, hd2]
+                          rfl
+                        have hcid64 : cidNat < 2 ^ 64 := Nat.lt_of_le_of_lt hcid2 hnc1_64
+                        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcid64]
                         obtain ⟨ok_z, ok_slot, htr', hpu', hm_slot⟩ :=
                           body_clause_finish (cidNat := cidNat) (by omega) hrev_len hcid1 hrem_pos
                             (by omega) htr hpu hacc_val hm_lit
                         have hwcur_step : pcur + BitVec.ofNat 64 (4 * acc.length) + 4 =
                             c.pbase + BitVec.ofNat 64 (4 * (poolUsed + (acc.length + 1))) := by
-                          dsimp [pcur]; grind
+                          dsimp only [pcur]; rw [ptr4, ptr_add_ofNat]
+                          congr 2; omega
                         refine ⟨ok_z, ok_slot, ?_⟩
                         rw [show BitVec.ofNat 64 cidNat + (1 : BitVec 64) =
                             BitVec.ofNat 64 (cidNat + 1) from bv_add_ofNat cidNat 1, hwcur_step]
@@ -356,24 +366,21 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                           ⟨by dsimp; omega, by dsimp; omega, by dsimp; simp [hrev_len]; omega,
                             hidx2, by dsimp; omega, ?_, htr', hpu', hm_slot⟩
                         rw [show c.nc + 1 - (cidNat + 1) = c.nc - cidNat by omega,
-                          ← hbody_inv, parseBodyPure, hcl_ok]; rfl)
-                      (fun hnvz => ult_branch (a := c.mv) (b := v) (by omega) (by omega)
+                          ← hbody_inv, parseBodyPure_succ, hcl_ok]; rfl)
+                      (fun hnvz => ult_branch (a := c.mv) (b := v) hmv64 hv64
                         (fun hmv_v => hfail_lit m_lit
                           (by
-                            rw [parseClausePure_succ_pos hsw1' hb_ne45]
-                            simp only [beq_eq_false_iff_ne.mpr (by omega : rem ≠ 0),
-                              beq_eq_false_iff_ne.mpr hnvz, Bool.false_eq_true, ↓reduceIte,
-                              hp_v', hmv_v])
+                            rw [parseClausePure_succ_pos hsw1' hb_ne45, hp_v']
+                            simp only [hrem_b, beq_eq_false_iff_ne.mpr hnvz, Bool.false_eq_true,
+                              ↓reduceIte, hmv_v])
                           hm_lit)
                         (fun hnvbig => by
                           have hplit_val : IsValidLit c.mv (BitVec.ofNat 64 v) :=
-                            isValidLit_ofNat (mv := c.mv) (v := v) (by omega) (by omega)
-                              (by unfold dimacsBound; omega)
+                            isValidLit_ofNat (mv := c.mv) (v := v) (by omega) (by omega) c.hmv
                           refine hstep_lit (BitVec.ofNat 64 v) hidx2 (by omega) hplit_val ?_
-                          rw [← hcl_inv, parseClausePure_succ_pos hsw1' hb_ne45]
-                          simp only [beq_eq_false_iff_ne.mpr (by omega : rem ≠ 0),
-                            beq_eq_false_iff_ne.mpr hnvz, Bool.false_eq_true, hnvbig, ↓reduceIte,
-                            hp_v', ← hd2]
+                          rw [← hcl_inv, parseClausePure_succ_pos hsw1' hb_ne45, hp_v']
+                          simp only [hrem_b, beq_eq_false_iff_ne.mpr hnvz, Bool.false_eq_true,
+                            hnvbig, ↓reduceIte, ← hd2]
                           exact parseClausePure_fuel_irrel (by simp only [List.length_drop]; omega)
                             (by simp only [List.length_drop]; omega)))))
 

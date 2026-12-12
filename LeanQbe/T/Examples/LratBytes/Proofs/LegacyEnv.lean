@@ -57,7 +57,7 @@ public theorem lratCheckBytes_exact (Γ : Env)
     ∀ args m Q X, lratCheckBytesExactSpec args m Q X → Func.spec Γ lratCheckBytes args m Q X :=
   lrat_check_bytes_wp Γ hParseHeader hParseBody hCheckPrf
 
-public theorem lratCheckBytesExactSpec_of_spec {args : Tup Val [i64, i64, i64, i64, i64, i64]}
+private theorem lratCheckBytesExactSpec_of_spec {args : Tup Val [i64, i64, i64, i64, i64, i64]}
     {m : Mem 64} {Q : Post [i64]} {X : XPost} (h : lratCheckBytesSpec args m Q X) :
     lratCheckBytesExactSpec args m Q X := by
   obtain ⟨cp, pp, wp, cb, pb, wl, Rm, ha, hc, hp, hw, hm, hQ⟩ := h
@@ -78,7 +78,8 @@ public theorem lratCheckBytes_correct (Γ : Env)
   fun _ _ _ _ h => lratCheckBytes_exact Γ hParseHeader hParseBody hCheckPrf _ _ _ _
     (lratCheckBytesExactSpec_of_spec h)
 
-@[expose] public def lratBytesDisp (mainSpec : Spec [i64, i64, i64, i64, i64, i64] [i64])
+@[expose] public noncomputable def lratBytesDisp
+    (mainSpec : Spec [i64, i64, i64, i64, i64, i64] [i64])
     (name : Sym) (m : Mem 64) (X : XPost) :
     (as : List Ty) → (r : Ty) → Tup Val as → Post [r] → Prop
   | [.bits 64, .bits 64, .bits 64], .bits 64, args, Q =>
@@ -96,7 +97,8 @@ public theorem lratCheckBytes_correct (Γ : Env)
       cond (name == "lrat_check_bytes") (mainSpec args m Q X) False
   | _, _, _, _ => False
 
-@[expose] public def mkLratBytesEnv (mainSpec : Spec [i64, i64, i64, i64, i64, i64] [i64]) : Env
+@[expose] public noncomputable def mkLratBytesEnv
+    (mainSpec : Spec [i64, i64, i64, i64, i64, i64] [i64]) : Env
   | name, as, [r] => fun args m Q X => lratBytesDisp mainSpec name m X as r args Q
   | _, _, _ => fun _ _ _ _ => False
 
@@ -130,7 +132,7 @@ private theorem mkLratBytesEnv_moduleOk (mainSpec : Spec [i64, i64, i64, i64, i6
   Module.moduleOk_of_checkAcyclic lratBytesModule_checkAcyclic
     lratBytesFns_wf (mkLratBytesEnv_sound mainSpec hweaken)
 
-@[expose] public def lratBytesExactEnv : Env := mkLratBytesEnv lratCheckBytesExactSpec
+@[expose] public noncomputable def lratBytesExactEnv : Env := mkLratBytesEnv lratCheckBytesExactSpec
 
 @[simp] public theorem lratBytesExactEnv_entry :
     lratBytesExactEnv "lrat_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] =
@@ -145,7 +147,7 @@ public theorem lratBytesExactEnv_moduleOk : ModuleOk lratBytesExactEnv lratBytes
 
 /-! ## 2. Top-level soundness environment (`lratBytesEnv`, `lratBytesEnv_moduleOk`) -/
 
-@[expose] public def lratBytesEnv : Env := mkLratBytesEnv lratCheckBytesSpec
+@[expose] public noncomputable def lratBytesEnv : Env := mkLratBytesEnv lratCheckBytesSpec
 
 @[simp] public theorem lratBytesEnv_entry :
     lratBytesEnv "lrat_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] =
@@ -164,13 +166,15 @@ public theorem lratBytesEnv_ofModule_ok :
 
 /-! ## 3. Trivial-postcondition corollary for encoded `CNF Nat` formulas -/
 
-public theorem lratCheckBytesSpec_of_encoded {cnf : CNF Nat}
+private theorem lratCheckBytesSpec_of_encoded {cnf : CNF Nat}
     {args : Tup Val [i64, i64, i64, i64, i64, i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (h : lratCheckBytesEncodedSpec cnf args m Q X) : lratCheckBytesSpec args m Q X := by
   obtain ⟨hv, cp, pp, wp, pb, wl, Rm, ha, hc, hp, hw, hm, hQ⟩ := h
   refine ⟨cp, pp, wp, encodeDimacs cnf, pb, wl, Rm, ha, hc, hp, hw, hm, fun r m' hr01 hu hm' => ?_⟩
   refine hQ r m' hr01 (fun hr1 => ?_) hm'
-  obtain ⟨_, hp', _⟩ := hu hr1; rw [parseDimacs_encodeDimacs hv] at hp'; grind
+  obtain ⟨cnf', hp', hu'⟩ := hu hr1
+  rw [parseDimacs_encodeDimacs hv] at hp'
+  cases Option.some.inj hp'; exact hu'
 
 public theorem lratCheckBytes_encoded_correct (cnf : CNF Nat) : ∀ args m Q X,
     lratCheckBytesEncodedSpec cnf args m Q X → Func.spec lratBytesEnv lratCheckBytes args m Q X :=
@@ -189,7 +193,7 @@ public theorem nvBytesCnf_valid : ValidDimacsCnf nvBytesCnf := by
 public theorem nvDimacsBytes_eq : nvDimacsBytes =
     [112, 32, 99, 110, 102, 32, 49, 32, 50, 10, 49, 32, 48, 10, 45, 49, 32, 48, 10] := by
   simp [nvDimacsBytes, nvBytesCnf, encodeDimacs, cnfMaxVar, encodeDimacsClause,
-    encodeDimacsLit, natToBytes, natToBytesAux, Dimacs.natToBytesAux, CNF.empty, CNF.add]
+    encodeDimacsLit, CNF.empty, CNF.add]; rfl
 
 @[simp] public theorem nvDimacsBytes_length : nvDimacsBytes.length = 19 := by
   rw [nvDimacsBytes_eq]; rfl
@@ -197,7 +201,7 @@ public theorem nvDimacsBytes_eq : nvDimacsBytes =
 @[simp] public theorem nvLratAcceptBytes_length : nvLratAcceptBytes.length = 15 := rfl
 @[simp] public theorem nvLratRejectBytes_length : nvLratRejectBytes.length = 5 := rfl
 
-public theorem nvDimacsBytes_parse : parseDimacs nvDimacsBytes = some nvBytesCnf :=
+private theorem nvDimacsBytes_parse : parseDimacs nvDimacsBytes = some nvBytesCnf :=
   parseDimacs_encodeDimacs nvBytesCnf_valid
 
 public theorem nvAccept_run : runLratCheckBytes nvDimacsBytes nvLratAcceptBytes 512 = true := by
@@ -208,9 +212,9 @@ public theorem nvReject_run : runLratCheckBytes nvDimacsBytes nvLratRejectBytes 
 
 public theorem nvBytesCnf_unsat : nvBytesCnf.Unsat := by
   obtain ⟨cnf, hp, hu⟩ := runLratCheckBytes_sound nvAccept_run
-  rw [nvDimacsBytes_parse] at hp; grind
+  rw [nvDimacsBytes_parse] at hp; cases Option.some.inj hp; exact hu
 
-public theorem lratCheckBytesExactSpec_of_accept {args : Tup Val [i64, i64, i64, i64, i64, i64]}
+private theorem lratCheckBytesExactSpec_of_accept {args : Tup Val [i64, i64, i64, i64, i64, i64]}
     {m : Mem 64} {Q : Post [i64]} {X : XPost} (h : lratCheckBytesAcceptSpec args m Q X) :
     lratCheckBytesExactSpec args m Q X := by
   obtain ⟨cp, pp, wp, Rm, ha, hc, hp, hw, hm, hQ⟩ := h
@@ -219,7 +223,8 @@ public theorem lratCheckBytesExactSpec_of_accept {args : Tup Val [i64, i64, i64,
   rw [nvAccept_run] at hr; simp only [↓reduceIte] at hr; subst hr
   exact hQ m' nvBytesCnf_unsat hm'
 
-@[expose] public def lratBytesAcceptEnv : Env := mkLratBytesEnv lratCheckBytesAcceptSpec
+@[expose] public noncomputable def lratBytesAcceptEnv : Env :=
+  mkLratBytesEnv lratCheckBytesAcceptSpec
 
 @[simp] public theorem lratBytesAcceptEnv_entry :
     lratBytesAcceptEnv "lrat_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] =
@@ -234,15 +239,18 @@ public theorem lratBytesAcceptEnv_moduleOk : ModuleOk lratBytesAcceptEnv lratByt
   mkLratBytesEnv_moduleOk lratCheckBytesAcceptSpec
     (fun _ _ _ _ => lratCheckBytesExactSpec_of_accept)
 
-public theorem lratCheckBytesExactSpec_of_reject {args : Tup Val [i64, i64, i64, i64, i64, i64]}
+private theorem lratCheckBytesExactSpec_of_reject {args : Tup Val [i64, i64, i64, i64, i64, i64]}
     {m : Mem 64} {Q : Post [i64]} {X : XPost} (h : lratCheckBytesRejectSpec args m Q X) :
     lratCheckBytesExactSpec args m Q X := by
   obtain ⟨cp, pp, wp, Rm, ha, hc, hp, hw, hm, hQ⟩ := h
   refine ⟨cp, pp, wp, nvDimacsBytes, nvLratRejectBytes, 512, Rm,
     ha, hc, hp, hw, hm, fun r m' hr hm' => ?_⟩
-  rw [nvReject_run] at hr; grind
+  rw [nvReject_run] at hr
+  simp only [Bool.false_eq_true, ↓reduceIte] at hr; subst hr
+  exact hQ m' hm'
 
-@[expose] public def lratBytesRejectEnv : Env := mkLratBytesEnv lratCheckBytesRejectSpec
+@[expose] public noncomputable def lratBytesRejectEnv : Env :=
+  mkLratBytesEnv lratCheckBytesRejectSpec
 
 @[simp] public theorem lratBytesRejectEnv_entry :
     lratBytesRejectEnv "lrat_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] =
@@ -273,8 +281,10 @@ public theorem lratBytesPayload_sep (cnfBytes prfBytes : List UInt8)
   have h512 : (List.replicate 512 (0 : UInt8)).length = 512 := List.length_replicate
   have h1 := Mem.At_append_sep (cnfBytes ++ prfBytes) (List.replicate 512 0) nvCnfPtr
     (by simp only [List.length_append, h512]; omega)
-  rw [show nvCnfPtr + BitVec.ofNat 64 (cnfBytes ++ prfBytes).length =
-      nvWorkPtr cnfBytes prfBytes by grind] at h1
+  have hwp_eq : nvCnfPtr + BitVec.ofNat 64 (cnfBytes ++ prfBytes).length =
+      nvWorkPtr cnfBytes prfBytes := by
+    simp only [nvWorkPtr, nvPrfPtr, List.length_append, BitVec.ofNat_add, BitVec.add_assoc]
+  rw [hwp_eq] at h1
   have h2 := Mem.At_append_sep cnfBytes prfBytes nvCnfPtr (by omega)
   have h0 : (Eq (((cnfBytes ++ prfBytes) ++ List.replicate 512 0).At nvCnfPtr))
       ((lratBytesPayload cnfBytes prfBytes).At nvCnfPtr) := rfl
@@ -293,7 +303,7 @@ private theorem concreteMem_sep (cnfBytes prfBytes : List UInt8)
   have h := lratBytesPayload_sep cnfBytes prfBytes hcb hpb
   unfold lratBytesPayload at h; rwa [Std.ExtHashMap.sep_emp]
 
-public theorem lratCheckBytes_accepts_nonvacuous :
+private theorem lratCheckBytes_accepts_nonvacuous :
     let cnf_ptr : BitVec 64 := 0x1000#64
     let prf_ptr : BitVec 64 := cnf_ptr + BitVec.ofNat 64 nvDimacsBytes.length
     let work_ptr : BitVec 64 := prf_ptr + BitVec.ofNat 64 nvLratAcceptBytes.length
@@ -314,7 +324,7 @@ public theorem lratCheckBytes_accepts_nonvacuous :
     ⟨cp, pp, wp, emp, rfl, by simp [cp], by simp [pp, cp], by simp [wp, pp, cp],
       concreteMem_sep _ _ (by simp) (by simp), fun m' h hm' => ⟨rfl, h, hm'⟩⟩
 
-public theorem lratCheckBytes_rejects_nonvacuous :
+private theorem lratCheckBytes_rejects_nonvacuous :
     let cnf_ptr : BitVec 64 := 0x1000#64
     let prf_ptr : BitVec 64 := cnf_ptr + BitVec.ofNat 64 nvDimacsBytes.length
     let work_ptr : BitVec 64 := prf_ptr + BitVec.ofNat 64 nvLratRejectBytes.length
@@ -381,7 +391,7 @@ public theorem nvRatDimacsBytes_eq : nvRatDimacsBytes =
      49, 32, 50, 32, 48, 10,
      49, 32, 45, 50, 32, 48, 10] := by
   simp [nvRatDimacsBytes, nvRatCnf, encodeDimacs, cnfMaxVar, encodeDimacsClause,
-    encodeDimacsLit, natToBytes, natToBytesAux, Dimacs.natToBytesAux, CNF.empty, CNF.add]
+    encodeDimacsLit, CNF.empty, CNF.add]; rfl
 
 public theorem nvRatAcceptBytes_eq : nvRatAcceptBytes =
     [0x61, 14, 3, 0, 11, 2, 4, 13, 6, 8, 0, 0x61, 16, 0, 14, 10, 12, 0] := by
@@ -403,6 +413,6 @@ public theorem nvRatCnf_unsat : nvRatCnf.Unsat := by
   obtain ⟨cnf, hp, hu⟩ := runLratCheckBytes_sound nvRatAccept_run
   have hparse : parseDimacs nvRatDimacsBytes = some nvRatCnf :=
     parseDimacs_encodeDimacs nvRatCnf_valid
-  rw [hparse] at hp; grind
+  rw [hparse] at hp; cases Option.some.inj hp; exact hu
 
 end LeanQbe.T.Examples.LratBytes

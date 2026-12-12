@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Notation
+public import LeanQbe.T.Examples.LratBytesProg
 
 /-!
 # Pure AST Definitions for `lrat-trim` Kernel (`LratTrimProg`)
@@ -15,19 +16,7 @@ namespace LeanQbe.T.Examples.LratTrim
 open LeanQbe.T
 /-! ## RUP Propagation (`br_check_clause_non_strictly_by_propagation`) -/
 
-/-- `inline_assigned_literal`: `idx = |lit|`, `val = values[idx]` negated if `lit < 0`. -/
-def assignedLit {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (vb lit : V i64) (k : V i64 → V i64 → Expr V L rs) : Expr V L rs := tqbe {
-  %s:l = sar %lit, 63
-  %x:l = xor %lit, %s
-  %idx:l = sub %x, %s
-  %pa:l = add %vb, %idx
-  %b8:i8 = load %pa
-  %b:l = sext %b8
-  %y:l = xor %b, %s
-  %val:l = sub %y, %s
-  ⟨k idx val⟩
-}
+export LratBytes (assignedLit backtrack)
 
 /-- `inline_assign_literal`: `values[idx] = sign(lit)`, push `lit` onto trail. -/
 def assignLit {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -54,26 +43,6 @@ def flush {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   %p152:l = add %st, 152
   store %sla, %p152
   ⟨k⟩
-}
-
-/-- `inline_backtrack`: clear `values[|t|]` for every literal `t` on `[tb, te)`. -/
-def backtrack {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (vb tb te : V i64) (k : Expr V L rs) : Expr V L rs := tqbe {
-  @bt(%t:l) {
-    %c:b = ceql %t, %te
-    jnz %c, { ⟨k⟩ }, {
-      %tlit32:w = load %t
-      %tlit:l = sext %tlit32
-      %s:l = sar %tlit, 63
-      %x:l = xor %tlit, %s
-      %idx:l = sub %x, %s
-      %pa:l = add %vb, %idx
-      store 0:i8, %pa
-      %t2:l = add %t, 4
-      jmp @bt(%t2)
-    }
-  }
-  jmp @bt(%tb)
 }
 
 /-- Phase 1: assign negation of every clause literal, or jump to `finish` if tautological. -/
