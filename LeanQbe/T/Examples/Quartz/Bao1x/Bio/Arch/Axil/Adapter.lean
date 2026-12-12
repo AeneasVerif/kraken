@@ -24,9 +24,24 @@ corresponding to standalone netlist instance `/prv_axil`
     (matching the fabricated `SDFKCNQD` vs `SDFQOPPSBD` cell kinds in `ff_inventory.txt`).
 - No RTL registers were removed by synthesis (`5` RTL bits = `5` fabricated FFs).
 
+## Silicon-Faithful `PIPELINE_AXI_MEM_READY = 1` Quirks (Tracked for Wave-2/3)
+1. **Combinational `mem_rdata` vs registered `mem_ready`**: `mem_rdata` is driven combinationally
+   from `mem_axi_rdata` (`picorv32.v:2876`), while `mem_ready` is registered 1 cycle after
+   `xfer_done` (`rvalid` or `bvalid`). Consumers must sample `mem_rdata` on the cycle `rvalid = 1`
+   or hold `mem_axi_rdata` stable into the `mem_ready = 1` cycle.
+2. **Ungated `mem_ready_reg` & `xfer_done` next-state**: `mem_ready_reg <= xfer_done` and
+   `xfer_done <= (isWrite && bvalid) || (!isWrite && rvalid)` are not gated by `mem_valid`.
+   A single quiescent idle cycle (`resetn = 1, mem_valid = 0, mem_axi_bvalid = 0,
+   mem_axi_rvalid = 0`, matching `/axil_demux` after async reset) unconditionally clears ALL 5
+   flops — including the 3 unreset flops — to `adapterIdleState`
+   (`qPicoAxilAdapter_reset_recovery_idle`).
+
 ## Theorems
 - `qPicoAxilAdapter_wf` & `qPicoAxilAdapter_state_size` (`= 5`)
 - `qPicoAxilAdapter_step_eq`: exact algebraic step equivalence
+- `qPicoAxilAdapter_reset_step` & `qPicoAxilAdapter_reset_recovery_idle`: exact partial-reset
+  behavior and 1-cycle (when `xfer_done = 0`) / 2-cycle (unconditional from any 5-bit power-on
+  state) recovery to `adapterIdleState`
 - `qPicoAxilAdapter_read_single_txn`: a native PicoRV32 read (`mem_valid = 1, mem_wstrb = 0`)
   held until completion produces **exactly one** AXI4-Lite AR handshake with identical `addr`
   and `arprot = {mem_instr, 2'b00}`, **zero** AW/W handshakes, asserts `rready = 1` with
@@ -642,6 +657,47 @@ theorem qPicoAxilAdapter_write_single_txn
   · exact (hOut tW hWLe).2.2.2.2.2.2.1
   · exact (hOut tB (Nat.le_refl tB)).2.2.2.2.2.2.2.1
   · intro k hk; exact (hOut k hk).2.2.2.2.2.2.2.2
+
+/-- **Exact Synchronous Partial-Reset Step (`<= std3`)**:
+When `resetn = 0`, `qPicoAxilAdapter` clears `ack_awvalid` and `mem_ready_reg` to `0` while
+`ack_arvalid`, `ack_wvalid`, and `xfer_done` hold their previous values (matching fabricated
+`SDFKCNQD` vs `SDFQOPPSBD` cells in `/prv_axil`). -/
+theorem qPicoAxilAdapter_reset_step (st : PicoAxilAdapterState) (inp : PicoAxilAdapterIn)
+    (hRst : inp.resetn = 0#1) :
+    PicoAxilAdapterState.ofQ (qPicoAxilAdapter.stepFn st.toQ inp.toQ).1 =
+      { st with ack_awvalid := 0#1, mem_ready_reg := 0#1 } := by
+  have hS := congrArg Prod.fst (qPicoAxilAdapter_step_eq st inp)
+  dsimp only at hS
+  rw [hS]
+  simp [adapterStepSpec, hRst]
+
+/-- **Unconditional 1-Cycle Reset-Recovery Theorem for the 3 Unreset Flops (`<= std3`)**:
+From ANY arbitrary 5-bit power-on state `st`, a single quiescent idle cycle (`resetn = 1,
+mem_valid = 0, mem_axi_bvalid = 0, mem_axi_rvalid = 0`, matching `/axil_demux` after async reset)
+— either immediately or after a `resetn = 0` cycle — unconditionally clears ALL 5 flops
+(`ack_awvalid`, `ack_arvalid`, `ack_wvalid`, `xfer_done`, `mem_ready_reg`) to `adapterIdleState`.
+-/
+theorem qPicoAxilAdapter_reset_recovery_idle (st : PicoAxilAdapterState)
+    (i0 i1 : PicoAxilAdapterIn)
+    (h1 : i1.resetn = 1#1 ∧ i1.mem.mem_valid = 0#1 ∧
+          i1.mem_axi_bvalid = 0#1 ∧ i1.mem_axi_rvalid = 0#1) :
+    let sDirect := PicoAxilAdapterState.ofQ (qPicoAxilAdapter.stepFn st.toQ i1.toQ).1
+    let sAfterRst := PicoAxilAdapterState.ofQ
+      (qPicoAxilAdapter.stepFn
+        (PicoAxilAdapterState.ofQ (qPicoAxilAdapter.stepFn st.toQ i0.toQ).1).toQ i1.toQ).1
+    sDirect = adapterIdleState ∧ sAfterRst = adapterIdleState := by
+  have hIdleStep : ∀ s : PicoAxilAdapterState,
+      PicoAxilAdapterState.ofQ (qPicoAxilAdapter.stepFn s.toQ i1.toQ).1 = adapterIdleState := by
+    intro s
+    have hS := congrArg Prod.fst (qPicoAxilAdapter_step_eq s i1)
+    dsimp only at hS
+    rw [hS]
+    rcases s with ⟨aaw, aar, aw, xd, mr⟩
+    rcases bv1_cases aaw with rfl | rfl <;> rcases bv1_cases aar with rfl | rfl <;>
+      rcases bv1_cases aw with rfl | rfl <;> rcases bv1_cases xd with rfl | rfl <;>
+      rcases bv1_cases mr with rfl | rfl <;>
+      simp [adapterStepSpec, adapterIdleState, h1.1, h1.2.1, h1.2.2.1, h1.2.2.2]
+  exact ⟨hIdleStep st, hIdleStep _⟩
 
 end
 

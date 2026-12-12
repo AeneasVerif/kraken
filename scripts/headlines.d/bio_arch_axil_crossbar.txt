@@ -31,6 +31,8 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Arbiter LeanQbe.T.Examples.Quartz.
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter.qPicoAxilAdapter_wf
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter.qPicoAxilAdapter_state_size
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter.qPicoAxilAdapter_step_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter.qPicoAxilAdapter_reset_step
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter.qPicoAxilAdapter_reset_recovery_idle
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter.qPicoAxilAdapter_read_single_txn
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter.qPicoAxilAdapter_write_single_txn
 
@@ -77,6 +79,7 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd LeanQbe.T.Examples.Quar
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd.qCrossbarRd_peri_txn_forwards
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd.qCrossbarRd_mem_txn_forwards
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd.qCrossbarRd_unmapped_txn_decerr
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd.qCrossbarRd_decerr_rready_erratum
 
 # axil_crossbar_wr (356 FF): all-trace isolation, DECERR, 1:1 conservation & symbolic witnesses
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr.qCrossbarWr_wf
@@ -90,6 +93,8 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr LeanQbe.T.Examples.Quar
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr.qCrossbarWr_peri_txn_forwards
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr.qCrossbarWr_mem_txn_forwards
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr.qCrossbarWr_unmapped_txn_decerr
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr.qCrossbarWr_decerr_bready_erratum
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr.qCrossbarWr_wready_ungated_erratum
 
 # Top-level 1x2 axil_crossbar (/axil_demux, 619 FF): decoupling, BDMA isolation, DECERR & conservation
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar.qCrossbar_wf
@@ -100,3 +105,10 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar LeanQbe.T.Examples.Quartz
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar.qCrossbar_bdma_isolation_trace
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar.qCrossbar_unmapped_decerr_trace
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar.qCrossbar_req_rsp_conservation_trace
+
+# Master-FIFO, W-channel conservation & single-outstanding erratum immunity (R95 P1-5)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRdConservation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRdConservation.qCrossbarRd_master_fifo_conservation_trace
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRdConservation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRdConservation.qCrossbarRd_single_outstanding_immune
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWrConservation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWrConservation.qCrossbarWr_master_fifo_and_w_conservation_trace
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWrConservation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWrConservation.qCrossbarWr_single_outstanding_immune
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWrConservation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWrConservation.qCrossbar_master_and_w_conservation_trace

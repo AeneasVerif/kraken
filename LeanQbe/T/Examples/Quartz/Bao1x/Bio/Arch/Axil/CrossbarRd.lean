@@ -42,6 +42,17 @@ Quartz model of `axil_crossbar_rd.v` specialised to `/axil_demux/axil_crossbar_r
 All local FIFOs, `sAddr`, `sReg`, and `m{0,1}.reg` (`257` FF) use **asynchronous active-high
 `rst`** clearing to `0`. The two master arbiters `m{0,1}.arb` (`6` FF) use **synchronous
 active-high `rst`** clearing to `0`.
+
+## Silicon Erratum (R95 P0-10): `DECERR` Does Not Gate `int_axil_rready`
+In both Baochip-1x's upstream RTL (`axil_crossbar_rd.v:299`:
+`assign int_axil_rready[m*M_COUNT +: M_COUNT] = (r_valid && m_axil_rready_mux) << r_select;`)
+and the fabricated gate-level netlist (`U178`/`U179`/`U201` for `int_m_axil_rready[0..1]`,
+`U129` for `m_ifaces_0__fifo_rd_ptr_reg` clock-gate enable), `int_axil_rready` is **NOT**
+gated by `!fifo_rd_decerr_reg`. Under pipelined interleaved mapped + unmapped reads, silicon
+spuriously asserts `m{0,1}.rready = 1` on the `DECERR` beat and can pop a pipelined master
+response (`qCrossbarRd_decerr_rready_erratum`). Baochip-1x BIO is immune because `/prv_axil`
+(`picorv32_axi_adapter`) is single-outstanding
+(`CrossbarRdConservation.qCrossbarRd_single_outstanding_immune`).
 -/
 
 set_option autoImplicit false
@@ -1476,7 +1487,7 @@ theorem qCrossbarRd_peri_txn_forwards (addr : BitVec 32) (prot : BitVec 3)
       (qCrossbarRd.outAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k)
     (outAt 4).s.arready = 1#1 ∧
     (outAt 4).m0.ar = { addr := addr, prot := prot, valid := 1#1 } ∧
-    (∀ k ≤ 5, (outAt k).m1.ar.valid = 0#1) ∧
+    (∀ k, (outAt k).m1.ar.valid = 0#1) ∧
     (outAt 5).s.r = { data := rdata, resp := rresp, valid := 1#1 } := by
   have hNotMem : inMemWindow addr = false := by
     cases hm : inMemWindow addr
@@ -1581,7 +1592,7 @@ theorem qCrossbarRd_peri_txn_forwards (addr : BitVec 32) (prot : BitVec 3)
         temp_s_axil_rvalid_reg := 0#1 } := by
     change (crossbarRdStepSpec (crossbarRdRun crossbarRdResetState inputs 4) (inputs 4)).1.sReg = _
     rw [h4, hi4]; rfl
-  refine ⟨?_, ?_, fun k _ => qCrossbarRd_no_mem_trace inputs hNoMem k, ?_⟩
+  refine ⟨?_, ?_, fun k => qCrossbarRd_no_mem_trace inputs hNoMem k, ?_⟩
   · rw [hOutEq 4, h4]; rfl
   · rw [hOutEq 4, h4]; rfl
   · rw [hOutEq 5]; simp only [crossbarRdStepSpec, rSkidSliceEco13Spec, h5]
@@ -1617,7 +1628,7 @@ theorem qCrossbarRd_mem_txn_forwards (addr : BitVec 32) (prot : BitVec 3)
       (qCrossbarRd.outAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k)
     (outAt 4).s.arready = 1#1 ∧
     (outAt 4).m1.ar = { addr := addr, prot := prot, valid := 1#1 } ∧
-    (∀ k ≤ 5, (outAt k).m0.ar.valid = 0#1) ∧
+    (∀ k, (outAt k).m0.ar.valid = 0#1) ∧
     (outAt 5).s.r = { data := rdata, resp := rresp, valid := 1#1 } := by
   have hNotPeri : inPeriWindow addr = false := by
     cases hp : inPeriWindow addr
@@ -1726,7 +1737,7 @@ theorem qCrossbarRd_mem_txn_forwards (addr : BitVec 32) (prot : BitVec 3)
         temp_s_axil_rvalid_reg := 0#1 } := by
     change (crossbarRdStepSpec (crossbarRdRun crossbarRdResetState inputs 4) (inputs 4)).1.sReg = _
     rw [h4, hi4]; rfl
-  refine ⟨?_, ?_, fun k _ => qCrossbarRd_no_peri_trace inputs hNoPeri k, ?_⟩
+  refine ⟨?_, ?_, fun k => qCrossbarRd_no_peri_trace inputs hNoPeri k, ?_⟩
   · rw [hOutEq 4, h4]; rfl
   · rw [hOutEq 4, h4]; rfl
   · rw [hOutEq 5]; simp only [crossbarRdStepSpec, rSkidSliceEco13Spec, h5]
@@ -2202,6 +2213,40 @@ theorem qCrossbarRd_req_rsp_conservation_trace (inputs : Nat → CrossbarRdIn)
         rw [hAccIff, hRspIff]
         omega
   exact ⟨(hInv t).2.2.2.1, (hInv t).2.2.2.2.2.2⟩
+
+/-- **Explicit Fabricated Silicon Erratum Witness (R95 P0-10, `axil_crossbar_rd.v:299`)**:
+When `sFifo` holds a synthetic `DECERR` head (`fifo_rd_valid_reg = 1, fifo_rd_decerr_reg = 1,
+fifo_rd_select_reg = 0`) and `sReg.m_axil_rready_reg = 1`, fabricated silicon `qCrossbarRd`
+spuriously asserts `out.m0.rready = 1`, popping `m0.fifo` (`fifo_rd_ptr_reg : 0 → 1`) and
+consuming `m0.r` (`0x22222222`) even as `sReg` latches the synthetic `DECERR` (`rdata = 0`). -/
+theorem qCrossbarRd_decerr_rready_erratum :
+    let st : CrossbarRdState :=
+      { crossbarRdResetState with
+        sFifo := { slaveRespFifoResetState with
+                   fifo_rd_valid_reg := 1#1, fifo_rd_decerr_reg := 1#1,
+                   fifo_rd_select_reg := 0#1 }
+      , sReg  := { crossbarRdResetState.sReg with m_axil_rready_reg := 1#1 }
+      , m0    := { crossbarRdMasterResetState with
+                   fifo := { masterFifoResetState with fifo_wr_ptr_reg := 1#6 } } }
+    let inp : CrossbarRdIn :=
+      { rst := 0#1
+      , s  := { ar := { addr := 0#32, prot := 0#3, valid := 0#1 }, rready := 1#1 }
+      , m0 := { arready := 1#1, r := { data := 0x22222222#32, resp := 0#2, valid := 1#1 } }
+      , m1 := { arready := 1#1, r := { data := 0#32, resp := 0#2, valid := 0#1 } } }
+    let res := qCrossbarRd.stepFn st.toQ inp.toQ
+    let nxt := CrossbarRdState.ofQ res.1
+    let out := CrossbarRdOut.ofQ res.2
+    out.m0.rready = 1#1 ∧
+    nxt.m0.fifo.fifo_rd_ptr_reg = 1#6 ∧
+    nxt.sReg.s_axil_rvalid_reg = 1#1 ∧
+    nxt.sReg.s_axil_rresp_reg = axilRespDecerr ∧
+    nxt.sReg.s_axil_rdata_reg = 0#32 := by
+  intro st inp res nxt out
+  have hS := qCrossbarRd_step_eq st inp
+  have h1 : nxt = (crossbarRdStepSpec st inp).1 := congrArg Prod.fst hS
+  have h2 : out = (crossbarRdStepSpec st inp).2 := congrArg Prod.snd hS
+  rw [h1, h2]
+  refine ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 end
 

@@ -41,6 +41,21 @@ Quartz model of `axil_crossbar_wr.v` specialised to `/axil_demux/axil_crossbar_w
   (`SDFSNQOPPSBD`, matching `axil_crossbar_wr.v` line 506).
 - `m{0,1}.arb` (`6` FF): **synchronous active-high `rst` CLEAR to `0`**.
 - All other `348` FF: **asynchronous active-high `rst` CLEAR to `0`**.
+
+## Silicon Errata (R95 P0-10 & P0-11): Fabricated Write Crossbar Hazards
+Both hazards exist verbatim in Baochip-1x's upstream RTL (`axil_crossbar_wr.v:339,357`) and
+fabricated gate-level netlist (`bio_netlist_redacted.v`):
+1. **R95 P0-10 (`axil_crossbar_wr.v:357`, netlist `U190`/`U191`/`U214`/`U142`)**:
+   `int_axil_bready` omits `&& !b_decerr`, so under pipelined mapped + unmapped writes silicon
+   can spuriously assert `m{0,1}.bready = 1` and pop a pipelined master B response during a
+   `DECERR` beat (`qCrossbarWr_decerr_bready_erratum`).
+2. **R95 P0-11 (`axil_crossbar_wr.v:339`, netlist `U188`/`U275`/`U276`/`U19`/`U13`/`U11`/`U277`)**:
+   `int_s_axil_wready` omits `&& w_select_valid_reg`, so under a pipelined mapped `AW2` arriving
+   behind a delayed unmapped `AW1`/`W1`, silicon can assert `s.wready = 1` while
+   `sWCtl.w_select_valid_reg = 0 && sWCtl.w_drop_reg = 0`, silently dropping `W2`
+   (`qCrossbarWr_wready_ungated_erratum`).
+Baochip-1x BIO is immune to both because `/prv_axil` (`picorv32_axi_adapter`) is
+single-outstanding (`CrossbarWrConservation.qCrossbarWr_single_outstanding_immune`).
 -/
 
 set_option autoImplicit false
@@ -2168,6 +2183,76 @@ theorem qCrossbarWr_req_rsp_conservation_trace (inputs : Nat → CrossbarWrIn)
         rw [hAccIff, hRspIff]
         omega
   exact ⟨(hInv t).2.2.2.1, (hInv t).2.2.2.2.2.2⟩
+
+/-- **Explicit Fabricated Silicon Erratum Witness (R95 P0-10, `axil_crossbar_wr.v:357`)**:
+When `sFifo` holds a synthetic `DECERR` head (`fifo_rd_valid_reg = 1, fifo_rd_decerr_reg = 1,
+fifo_rd_select_reg = 0`) and `sReg.m_axil_bready_reg = 1`, fabricated silicon `qCrossbarWr`
+spuriously asserts `out.m0.bready = 1`, popping `m0.fifo` (`fifo_rd_ptr_reg : 0 → 1`) and
+consuming `m0.b` even as `sReg` latches the synthetic `DECERR`. -/
+theorem qCrossbarWr_decerr_bready_erratum :
+    let st : CrossbarWrState :=
+      { crossbarWrResetState with
+        sFifo := { slaveRespFifoResetState with
+                   fifo_rd_valid_reg := 1#1, fifo_rd_decerr_reg := 1#1,
+                   fifo_rd_select_reg := 0#1 }
+      , sReg  := { crossbarWrResetState.sReg with m_axil_bready_reg := 1#1 }
+      , m0    := { crossbarWrMasterResetState with
+                   fifo := { masterFifoResetState with fifo_wr_ptr_reg := 1#6 } } }
+    let inp : CrossbarWrIn :=
+      { rst := 0#1
+      , s  := { aw := { addr := 0#32, prot := 0#3, valid := 0#1 }
+              , w  := { data := 0#32, strb := 0#4, valid := 0#1 }, bready := 1#1 }
+      , m0 := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 1#1 } }
+      , m1 := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } } }
+    let res := qCrossbarWr.stepFn st.toQ inp.toQ
+    let nxt := CrossbarWrState.ofQ res.1
+    let out := CrossbarWrOut.ofQ res.2
+    out.m0.bready = 1#1 ∧
+    nxt.m0.fifo.fifo_rd_ptr_reg = 1#6 ∧
+    nxt.sReg.s_axil_bvalid_reg = 1#1 ∧
+    nxt.sReg.s_axil_bresp_reg = axilRespDecerr := by
+  intro st inp res nxt out
+  have hS := qCrossbarWr_step_eq st inp
+  have h1 : nxt = (crossbarWrStepSpec st inp).1 := congrArg Prod.fst hS
+  have h2 : out = (crossbarWrStepSpec st inp).2 := congrArg Prod.snd hS
+  rw [h1, h2]
+  refine ⟨rfl, rfl, rfl, rfl⟩
+
+/-- **Explicit Fabricated Silicon Erratum Witness (R95 P0-11, `axil_crossbar_wr.v:339`)**:
+When `sWCtl = (sel=0, drop=0, valid=0)` while `m0.wCtl = (sel=0, valid=1, new=0)` and
+`m0.reg.w.s_axil_wready_reg = 1` (reachable after an unmapped `AW1` with delayed `W1` + pipelined
+mapped `AW2`), fabricated silicon `qCrossbarWr` asserts `out.s.wready = 1` while forwarding
+`wvalid = 0` to BOTH masters — silently dropping `s.w` (`0x22222222`) and leaving
+`m0.wCtl.w_select_valid_reg = 1` stuck waiting for the dropped beat. -/
+theorem qCrossbarWr_wready_ungated_erratum :
+    let st : CrossbarWrState :=
+      { crossbarWrResetState with
+        sWCtl := { w_select_reg := 0#1, w_drop_reg := 0#1, w_select_valid_reg := 0#1 }
+      , m0    := { crossbarWrMasterResetState with
+                   wCtl := { w_select_reg := 0#1, w_select_valid_reg := 1#1,
+                             w_select_new_reg := 0#1 }
+                 , reg  := { aw := crossbarWrMasterResetState.reg.aw
+                           , w  := { crossbarWrMasterResetState.reg.w with
+                                     s_axil_wready_reg := 1#1 } } } }
+    let inp : CrossbarWrIn :=
+      { rst := 0#1
+      , s  := { aw := { addr := 0#32, prot := 0#3, valid := 0#1 }
+              , w  := { data := 0x22222222#32, strb := 0xF#4, valid := 1#1 }, bready := 1#1 }
+      , m0 := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } }
+      , m1 := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } } }
+    let res := qCrossbarWr.stepFn st.toQ inp.toQ
+    let nxt := CrossbarWrState.ofQ res.1
+    let out := CrossbarWrOut.ofQ res.2
+    out.s.wready = 1#1 ∧
+    nxt.m0.reg.w.m_axil_wvalid_reg = 0#1 ∧
+    nxt.m1.reg.w.m_axil_wvalid_reg = 0#1 ∧
+    nxt.m0.wCtl.w_select_valid_reg = 1#1 := by
+  intro st inp res nxt out
+  have hS := qCrossbarWr_step_eq st inp
+  have h1 : nxt = (crossbarWrStepSpec st inp).1 := congrArg Prod.fst hS
+  have h2 : out = (crossbarWrStepSpec st inp).2 := congrArg Prod.snd hS
+  rw [h1, h2]
+  refine ⟨rfl, rfl, rfl, rfl⟩
 
 end
 
