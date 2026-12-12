@@ -218,9 +218,8 @@ public inductive ShlexMode where
   | [] => none
   | c :: cs =>
     if c == ':' then
-      match cs with
-      | ':' :: _ => none
-      | _ => some (trimAscii (String.ofList lhsRev.reverse), trimAscii (String.ofList cs))
+      if cs.head? == some ':' then none
+      else some (trimAscii (String.ofList lhsRev.reverse), trimAscii (String.ofList cs))
     else
       kvSplitChars (c :: lhsRev) cs
 
@@ -379,7 +378,7 @@ public theorem preprocessString_canonical (keepDoxygen : Bool) (lines : List Str
     (h : ∀ l ∈ lines, CanonicalLine l) :
     preprocessString keepDoxygen (joinWith "\n" lines) = lines := by
   cases lines with
-  | nil => simp [preprocessString, joinWith]
+  | nil => rfl
   | cons l ls =>
     have hne_all : ∀ x ∈ (l :: ls), x ≠ "" := fun x hx => (h x hx).1
     have hnl_all : ∀ x ∈ (l :: ls), '\n' ∉ x.toList := fun x hx => (h x hx).2.2.1
@@ -473,21 +472,19 @@ public theorem kvSplitChars_canonical (lhs rhs : List Char)
   intro acc
   induction lhs generalizing acc with
   | nil =>
-    simp only [List.nil_append, kvSplitChars, beq_self_eq_true, ↓reduceIte]
+    dsimp only [List.nil_append, kvSplitChars]
+    rw [beq_self_eq_true, ite_eq_left rfl, List.append_nil]
     cases rhs with
-    | nil => simp
+    | nil => rfl
     | cons r rs =>
-      have hne : r ≠ ':' := fun heq => by subst heq; exact hr
-      split
-      · rename_i heq
-        exact False.elim (hne (by injection heq))
-      · simp
+      have hne : (r :: rs).head? ≠ some ':' := fun heq => by injection heq with h; subst h; exact hr
+      exact ite_eq_right fun hcol => hne (beq_iff_eq.mp hcol)
   | cons c cs ih =>
     have hc : c ≠ ':' := fun heq => hl (heq ▸ List.mem_cons_self)
     have hcs : ':' ∉ cs := fun hm => hl (List.mem_cons_of_mem c hm)
     have hbeq : (c == ':') = false := beq_eq_false_iff_ne.mpr hc
-    simp only [List.cons_append, kvSplitChars, hbeq, Bool.false_eq_true, ↓reduceIte]
-    rw [ih hcs (c :: acc)]
+    dsimp only [List.cons_append, kvSplitChars]
+    rw [hbeq, ite_eq_right Bool.noConfusion, ih hcs (c :: acc)]
     simp only [List.reverse_cons, List.append_assoc, List.cons_append, List.nil_append]
 
 public theorem trimAscii_of_canonical {s : String} (h : CanonicalLine s) :

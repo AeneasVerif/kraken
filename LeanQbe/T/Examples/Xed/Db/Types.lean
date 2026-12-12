@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.XedCore
 public import LeanQbe.T.Examples.Xed.Spec.Ast
 
 /-!
@@ -23,46 +24,15 @@ namespace LeanQbe.T.Examples.Xed.Db
 
 open LeanQbe.T.Examples.Xed.Spec
 
-/-- x86 operating mode (`MODE` field: `0` = 16-bit, `1` = 32-bit, `2` = 64-bit). -/
-public inductive XedMode where
-  | real16
-  | legacy32
-  | long64
-  deriving Inhabited
+export LeanQbe.T.XedCore (XedMode XedSpace FieldEnv)
 
-public instance : BEq XedMode := ⟨fun a b => a.ctorIdx == b.ctorIdx⟩
+namespace XedMode
+export LeanQbe.T.XedCore.XedMode (real16 legacy32 long64 toNat)
+end XedMode
 
-/-- Numeric `MODE` field value matching Intel XED (`0`, `1`, `2`). -/
-@[expose] public def XedMode.toNat : XedMode → Nat
-  | .real16 => 0
-  | .legacy32 => 1
-  | .long64 => 2
-
-/-- Encoding space (`VEXVALID` field: `0` = legacy, `1` = VEX, `2` = EVEX, `3` = XOP). -/
-public inductive XedSpace where
-  | legacy
-  | vex
-  | evex
-  | xop
-  deriving Inhabited
-
-private def XedSpace.fromIdx : Nat → XedSpace
-  | 0 => .legacy | 1 => .vex | 2 => .evex | _ => .xop
-
-public instance : DecidableEq XedSpace :=
-  decEqInj XedSpace.ctorIdx fun x y h => by
-    exact injOfRetract XedSpace.fromIdx (fun z => by cases z <;> rfl) x y h
-
--- Minimal `Repr` retained only for downstream `FormSig` (`DisjointSig.lean`).
-public instance : Repr XedSpace where
-  reprPrec s _ := Std.Format.text s!"XedSpace({s.ctorIdx})"
-
-/-- Numeric `VEXVALID` field value matching Intel XED (`0..3`). -/
-@[expose] public def XedSpace.toNat : XedSpace → Nat
-  | .legacy => 0
-  | .vex => 1
-  | .evex => 2
-  | .xop => 3
+namespace XedSpace
+export LeanQbe.T.XedCore.XedSpace (legacy vex evex xop toNat)
+end XedSpace
 
 /-- Static `(space, mapNo, opcode)` lookup key for cell-indexed decode & `A0-XED` sharding. -/
 public structure OpcodeCellKey where
@@ -71,103 +41,11 @@ public structure OpcodeCellKey where
   opcode : UInt8
   deriving BEq, Inhabited
 
-/-- Finite field environment mapping XED field names (`all-fields.txt`) to `Nat` values. -/
-public structure FieldEnv where
-  entries : List (String × Nat) := []
-  deriving BEq, Inhabited
-
-/-- Empty field environment (all fields default to `0`). -/
-@[expose] public def FieldEnv.empty : FieldEnv := ⟨[]⟩
-
-@[expose] public def FieldEnv.lookupAux (k : String) : List (String × Nat) → Option Nat
-  | [] => none
-  | (k', v) :: rest => if k == k' then some v else lookupAux k rest
-
-/-- Look up field `k`, returning `0` if unset (matching XED's zero-initialized storage). -/
-@[expose] public def FieldEnv.get (env : FieldEnv) (k : String) : Nat :=
-  (FieldEnv.lookupAux k env.entries).getD 0
-
-/-- Check whether field `k` has been explicitly written in `env`. -/
-@[expose] public def FieldEnv.has (env : FieldEnv) (k : String) : Bool :=
-  (FieldEnv.lookupAux k env.entries).isSome
-
-@[expose] public def FieldEnv.setAux (k : String) (v : Nat) :
-    List (String × Nat) → List (String × Nat)
-  | [] => [(k, v)]
-  | (k', v') :: rest =>
-    if k == k' then (k, v) :: rest else (k', v') :: setAux k v rest
-
-/-- Update field `k` to `v` in-place (preserving insertion order and key uniqueness). -/
-@[expose] public def FieldEnv.set (env : FieldEnv) (k : String) (v : Nat) : FieldEnv :=
-  ⟨FieldEnv.setAux k v env.entries⟩
-
-/-- Build a `FieldEnv` by folding `(k, v)` pairs from left to right. -/
-@[expose] public def FieldEnv.ofList (xs : List (String × Nat)) : FieldEnv :=
-  xs.foldl (fun e p => e.set p.1 p.2) FieldEnv.empty
-
-public theorem FieldEnv.get_empty (k : String) : FieldEnv.empty.get k = 0 := rfl
-
-private theorem FieldEnv.lookupAux_setAux_same (k : String) (v : Nat) :
-    ∀ xs, FieldEnv.lookupAux k (FieldEnv.setAux k v xs) = some v
-  | [] => by
-    dsimp only [FieldEnv.setAux, FieldEnv.lookupAux]
-    rw [beq_self_eq_true]
-    simp only [↓reduceIte]
-  | (k', v') :: rest => by
-    unfold FieldEnv.setAux
-    cases h : (k == k') with
-    | true =>
-      simp only [↓reduceIte]
-      rw [FieldEnv.lookupAux, beq_self_eq_true]
-      simp only [↓reduceIte]
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [FieldEnv.lookupAux, h]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      exact FieldEnv.lookupAux_setAux_same k v rest
-
-private theorem FieldEnv.lookupAux_setAux_ne {k1 k2 : String} (hne : k1 ≠ k2) (v : Nat) :
-    ∀ xs, FieldEnv.lookupAux k1 (FieldEnv.setAux k2 v xs) = FieldEnv.lookupAux k1 xs
-  | [] => by
-    dsimp only [FieldEnv.setAux, FieldEnv.lookupAux]
-    rw [beq_eq_false_iff_ne.mpr hne]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-  | (k', v') :: rest => by
-    unfold FieldEnv.setAux
-    cases h2 : (k2 == k') with
-    | true =>
-      have hk2 : k2 = k' := beq_iff_eq.mp h2
-      subst hk2
-      have h1 : (k1 == k2) = false := beq_eq_false_iff_ne.mpr hne
-      simp only [↓reduceIte]
-      rw [FieldEnv.lookupAux, h1]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [FieldEnv.lookupAux, h1]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [FieldEnv.lookupAux]
-      cases h1 : (k1 == k') with
-      | true =>
-        simp only [↓reduceIte]
-        rw [FieldEnv.lookupAux, h1]
-        simp only [↓reduceIte]
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [FieldEnv.lookupAux, h1]
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        exact FieldEnv.lookupAux_setAux_ne hne v rest
-
-public theorem FieldEnv.get_set_same (env : FieldEnv) (k : String) (v : Nat) :
-    (env.set k v).get k = v := by
-  unfold FieldEnv.get FieldEnv.set
-  rw [FieldEnv.lookupAux_setAux_same]
-  rfl
-
-public theorem FieldEnv.get_set_ne (env : FieldEnv) {k1 k2 : String} (hne : k1 ≠ k2) (v : Nat) :
-    (env.set k2 v).get k1 = env.get k1 := by
-  unfold FieldEnv.get FieldEnv.set
-  rw [FieldEnv.lookupAux_setAux_ne hne]
+namespace FieldEnv
+export LeanQbe.T.XedCore.FieldEnv
+  (mk entries empty lookupAux get has setAux set ofList
+   get_empty get_set_same get_set_eq get_set_ne get_set_iff)
+end FieldEnv
 
 /-- Lowered single instruction form in `LoweredXedDb` (post macro/range/UDELETE/VERSION/DS). -/
 public structure LoweredForm where

@@ -4,6 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.XedCore
+
 /-!
 # Intel XED `v2026.08.23` Formal Specification AST (`XedSpec`)
 
@@ -16,46 +18,11 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Xed.Spec
 
-/-- Derive `DecidableEq` via an injective projection `to` (`hinj` stays in `.olean.private`). -/
-@[expose] public def decEqInj {α β : Type} (to : α → β)
-    (hinj : ∀ x y, to x = to y → x = y) [DecidableEq β] : DecidableEq α :=
-  fun a b =>
-    match decEq (to a) (to b) with
-    | isTrue he => isTrue (hinj a b he)
-    | isFalse hne => isFalse (fun he => hne (congrArg to he))
+export LeanQbe.T.XedCore (decEqInj injOfRetract decEqOfLawfulBEq BitVal)
 
-/-- Left inverse `from_` implies `to` is injective (signature-only `public theorem`). -/
-public theorem injOfRetract {α β : Type} {to : α → β} (from_ : β → α)
-    (hinv : ∀ x, from_ (to x) = x) (x y : α) (h : to x = to y) : x = y :=
-  (hinv x).symm.trans ((congrArg from_ h).trans (hinv y))
-
-/-- Derive `DecidableEq` from a lawful `BEq` instance (`O(1)` proof overhead). -/
-public def decEqOfLawfulBEq {α : Type} [BEq α] [LawfulBEq α] : DecidableEq α :=
-  fun a b =>
-    if h : a == b then isTrue (beq_iff_eq.mp h)
-    else isFalse (fun heq => h (heq ▸ beq_self_eq_true a))
-
-/-- Single pattern bit value (`0`, `1`, or lowercase capture/wildcard letter). -/
-public inductive BitVal where
-  | b0
-  | b1
-  | wild (var : Char)
-  deriving Inhabited
-
-public def BitVal.toKey : BitVal → Nat × Char
-  | .b0 => (0, 'a')
-  | .b1 => (1, 'a')
-  | .wild c => (2, c)
-
-private def BitVal.fromKey (k : Nat × Char) : BitVal :=
-  match k.1 with
-  | 0 => .b0
-  | 1 => .b1
-  | _ => .wild k.2
-
-public instance : DecidableEq BitVal :=
-  decEqInj BitVal.toKey fun x y h => by
-    exact injOfRetract BitVal.fromKey (fun z => by cases z <;> rfl) x y h
+namespace BitVal
+export LeanQbe.T.XedCore.BitVal (b0 b1 wild toKey toXedBitVal)
+end BitVal
 
 /-- Decoder / encoder field I/O tag in `all-fields.txt`. -/
 public inductive FieldIo where
@@ -127,18 +94,12 @@ public instance : DecidableEq OpRhs :=
   decEqInj OpRhs.toKey fun x y h => by
     exact injOfRetract OpRhs.fromKey (fun z => by cases z <;> rfl) x y h
 
-/-- Relational comparison operator in pattern guards. -/
-public inductive GuardOp where
-  | eq
-  | neq
-  deriving Inhabited
+/-- Relational comparison operator in pattern guards (shared with `LeanQbe.T.XedCore`). -/
+public abbrev GuardOp := LeanQbe.T.XedCore.XedGuardOp
 
-private def GuardOp.fromIdx : Nat → GuardOp
-  | 0 => .eq | _ => .neq
-
-public instance : DecidableEq GuardOp :=
-  decEqInj GuardOp.ctorIdx fun x y h => by
-    exact injOfRetract GuardOp.fromIdx (fun z => by cases z <;> rfl) x y h
+namespace GuardOp
+export LeanQbe.T.XedCore.XedGuardOp (eq neq)
+end GuardOp
 
 /-- Value expression in guards and field-binding actions. -/
 public inductive GuardVal where
