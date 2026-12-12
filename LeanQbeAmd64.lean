@@ -1025,6 +1025,7 @@ public import LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0SolverImg
 public import LeanQbe.T.Amd64.Examples.NativeNumOptSolver
 public import LeanQbe.T.Amd64.Examples.NativeNumOptSolverImg
+public import LeanQbe.T.Amd64.Examples.NativeNumOptTier2Conv
 public import LeanQbe.T.Amd64.Examples.NativeShardCover
 public import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 public import LeanQbe.T.Amd64.Examples.NativeWordAig
