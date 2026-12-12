@@ -215,6 +215,12 @@ LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SocV3 LeanQbe.T.Examples.Quartz.T
 LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SramModel LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SramModel.ihpSram1pStep_read
 LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SramModel LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SramModel.ihpSram1pStep_write_at
 LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SramModel LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SramModel.harvardCoupledRun_transfer
+LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath.qHcAdder36Cin_eq_spec
+LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath.qFunnelShr5Mux4_eq_spec
+LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath.qClz32Fast_eq_spec
+LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath.qCpop32Wallace_eq_spec
+LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.ICacheHarvard LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.ICacheHarvard.icacheHarvard_fastAddr_exact
+LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.PeriphsHarvard LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.PeriphsHarvard.timerWdtOnly_cycleCnt_trace_exact
 LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SpecHarvard LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SpecHarvard.tv0HarvardStep_halt_absorbing
 LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SpecHarvard LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SpecHarvard.tv0HarvardStepWithMulDiv_ct_noninterference
 LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.RvcZcbDecomp LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.RvcZcbDecomp.qRvcZcbDecomp_wf

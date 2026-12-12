@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Core
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SpecV3
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.CoreV3
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SpecHarvard
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath
 public import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 import LeanQbe.T.Examples.Quartz.Elab.StructElab
@@ -60,6 +61,7 @@ open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Core
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.SpecV3
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.CoreV3
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SpecHarvard
+open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath
 
 public section
 
@@ -268,7 +270,7 @@ def qHarvardAluBody {var fn}
   let isCzEqz  := (quartz| $op == 44#6)
   let isCzNez  := (quartz| $op == 45#6)
   (quartz|
-    -- ONE shared 33-bit adder/subtractor (`SH1/2/3ADD` preshift `a` on LHS!)
+    -- ONE shared 33-bit ALU adder/subtractor on lower 33 bits of `qHcAdder36Cin` (`SH1/2/3ADD`)
     let addLhs   :=
       if $isSh1 then ($a[30:0] ++ 0#1)
       else if $isSh2 then ($a[29:0] ++ 0#2)
@@ -276,25 +278,25 @@ def qHarvardAluBody {var fn}
       else $a
     let doSub    := $isSub || $isSlt || $isSltu || $isMin || $isMinu || $isMax || $isMaxu
     let rhs33    := if doSub then (1#1 ++ (~~~$b)) else (0#1 ++ $b)
-    let cin33    := if doSub then 1#33 else 0#33
-    let sum33    := (0#1 ++ addLhs) + rhs33 + cin33
+    let sum36    := $(qHcAdder36Cin (quartz| 0#4 ++ addLhs) (quartz| 0#3 ++ rhs33) (quartz| doSub))
+    let sum33    := sum36[32:0]
     let addSub32 := sum33[31:0]
     let ltU      := sum33[32]
     let sameSign := !($a[31] ^^^ $b[31])
     let ltS      := if sameSign then ltU else $a[31]
-    let eqFlag   := (addSub32 == 0#32)
+    -- Shared bitwise logic (also drives zero-carry-latency `eqFlag = (a ^ b == 0)`)
+    let bInv     := if ($isAndn || $isOrn) then ~~~$b else $b
+    let andRes   := $a &&& bInv
+    let orRes    := $a ||| bInv
+    let xorRaw   := $a ^^^ $b
+    let xorRes   := if $isXnor then ~~~xorRaw else xorRaw
+    let eqFlag   := (xorRaw == 0#32)
     let sltRes   := zext(32, ltS)
     let sltuRes  := zext(32, ltU)
     let minMaxLt := if ($isMin || $isMax) then ltS else ltU
     let wantMax  := $isMax || $isMaxu
     let pickB    := minMaxLt ^^^ (!wantMax)
     let minMaxR  := if pickB then $b else $a
-    -- Shared bitwise logic
-    let bInv     := if ($isAndn || $isOrn) then ~~~$b else $b
-    let andRes   := $a &&& bInv
-    let orRes    := $a ||| bInv
-    let xorRaw   := $a ^^^ $b
-    let xorRes   := if $isXnor then ~~~xorRaw else xorRaw
     -- Zero-gate extensions, byte ops, and Zbkb permutations
     let sextB    := sext(32, $a[7:0])
     let sextH    := sext(32, $a[15:0])
@@ -323,54 +325,77 @@ def qHarvardAluBody {var fn}
     let bIsZero   := $b == 0#32
     let czEqzRes  := if bIsZero then 0#32 else $a
     let czNezRes  := if bIsZero then $a else 0#32
-    -- Shared CLZ/CTZ & CPOP trees
+    -- Structural balanced prefix CLZ/CTZ & optimal 3:2 CSA Wallace-tree CPOP
     let clzIn  := if $isCtz then bitrevRes else $a
-    let clzRes := $(qClz32Body (quartz| clzIn))
-    let cpopRes := $(qCpop32Body a)
-    -- Single shared 5-stage 63->32 funnel shifter unifying SLL/SRL/SRA/ROL/ROR/BSET/BCLR/BINV/BEXT!
+    let clzRes := $(qClz32Fast (quartz| clzIn))
+    let cpopRes := $(qCpop32Wallace a)
+    -- Single shared 3-level mux4_1 63->32 funnel shifter (1's-complement left shift, zero neg5!)
     let sh5       := $b[4:0]
-    let neg5      := 0#5 - sh5
-    let shNz      := sh5 != 0#5
     let isBitMask := $isBset || $isBclr || $isBinv
     let isLeft    := $isSll || $isRol || isBitMask
     let isRot     := $isRol || $isRor
     let srcVal    := if isBitMask then 1#32 else $a
     let funHi     :=
-      if isLeft || isRot then srcVal
+      if isLeft then (0#1 ++ srcVal[31:1])
+      else if isRot then srcVal
       else if $isSra then (if $a[31] then 0xFFFFFFFF#32 else 0#32)
       else 0#32
-    let funLo     := if ($isSll || isBitMask) && shNz then 0#32 else srcVal
-    let funSh     := if isLeft then neg5 else sh5
-    let funR      := $(qFunnelShr5Body (quartz| funHi) (quartz| funLo) (quartz| funSh))
+    let funLo     :=
+      if isLeft then (srcVal[0] ++ (if $isRol then srcVal[31:1] else 0#31))
+      else srcVal
+    let funSh     := if isLeft then (~~~sh5) else sh5
+    let funR      := $(qFunnelShr5Mux4 (quartz| funHi) (quartz| funLo) (quartz| funSh))
     let bsetRes   := $a ||| funR
     let bclrRes   := $a &&& (~~~funR)
     let binvRes   := $a ^^^ funR
     let bextRes   := zext(32, funR[0])
-    let aluOut :=
-      if ($isSll || $isSrl || $isSra || $isRol || $isRor) then funR
-      else if $isSlt then sltRes
-      else if $isSltu then sltuRes
-      else if ($isXor || $isXnor) then xorRes
-      else if ($isOr || $isOrn) then orRes
-      else if ($isAnd || $isAndn) then andRes
-      else if ($isClz || $isCtz) then clzRes
-      else if $isCpop then cpopRes
-      else if $isSextB then sextB
+    -- Balanced 3-level late-arrival ALU output mux tree (addSub32 & minMaxR at top 1-2 levels!)
+    let isShiftOut  := $isSll || $isSrl || $isSra || $isRol || $isRor
+    let isBitOp     := $isBset || $isBclr || $isBinv || $isBext
+    let isMinMax    := $isMin || $isMinu || $isMax || $isMaxu
+    let isAddCmpOut := isMinMax || $isSlt || $isSltu
+    let isShPath    := isShiftOut || isBitOp
+    let grpBitwise  :=
+      if $isXor || $isXnor then xorRes
+      else if $isOr || $isOrn then orRes
+      else if $isAnd || $isAndn then andRes
+      else if $isCzEqz then czEqzRes
+      else czNezRes
+    let isGrpBitw   := $isXor || $isXnor || $isOr || $isOrn || $isAnd || $isAndn ||
+                       $isCzEqz || $isCzNez
+    let grpPermLo   :=
+      if $isSextB then sextB
       else if $isSextH then sextH
       else if $isRev8 then rev8Res
-      else if ($isMin || $isMinu || $isMax || $isMaxu) then minMaxR
       else if $isOrcB then orcBRes
-      else if $isBset then bsetRes
-      else if $isBclr then bclrRes
-      else if $isBinv then binvRes
-      else if $isBext then bextRes
-      else if $isBrev8 then brev8Res
-      else if $isZip then zipRes
+      else brev8Res
+    let isGrpPermLo := $isSextB || $isSextH || $isRev8 || $isOrcB || $isBrev8
+    let grpPermHi   :=
+      if $isZip then zipRes
       else if $isUnzip then unzipRes
       else if $isPack then packRes
       else if $isPackh then packhRes
-      else if $isCzEqz then czEqzRes
-      else if $isCzNez then czNezRes
+      else if $isClz || $isCtz then clzRes
+      else cpopRes
+    let grpFast     :=
+      if isGrpBitw then grpBitwise
+      else if isGrpPermLo then grpPermLo
+      else grpPermHi
+    let isGrpFast   :=
+      isGrpBitw || isGrpPermLo || $isZip || $isUnzip || $isPack || $isPackh ||
+      $isClz || $isCtz || $isCpop
+    let grpBitMask  :=
+      if $isBset then bsetRes
+      else if $isBclr then bclrRes
+      else if $isBinv then binvRes
+      else bextRes
+    let grpShift    := if isShiftOut then funR else grpBitMask
+    let sltPick     := if $isSlt then sltRes else sltuRes
+    let grpCmp      := if isMinMax then minMaxR else sltPick
+    let grpOther    := if isShPath then grpShift else grpFast
+    let aluOut      :=
+      if isAddCmpOut then grpCmp
+      else if isShPath || isGrpFast then grpOther
       else addSub32
     let flags3 := (ltU ++ ltS) ++ eqFlag
     (aluOut, flags3))
