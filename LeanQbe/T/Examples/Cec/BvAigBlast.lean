@@ -34,7 +34,7 @@ open LeanQbe.T.Examples.Cec.Seq
 
 /-! ## 1. `BVProg.RadixTree` Lookup Lemmas (`idx < 2^32`) -/
 
-public theorem radixGet_empty {α : Type} (idx : Nat) :
+private theorem radixGet_empty {α : Type} (idx : Nat) :
     (RadixTree.empty : RadixTree α).get? idx = none :=
   CircuitLib.RadixTree.radixTree_get?_empty idx
 

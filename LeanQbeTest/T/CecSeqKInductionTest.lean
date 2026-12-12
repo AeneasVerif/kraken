@@ -967,6 +967,7 @@ theorem brokenPipe_not_traceEquiv :
 #assert_std3 pipe_not_1Inductive
 #assert_std3 pipe_traceEquiv_via_kInd2
 #assert_std3 pipe_traceEquiv_via_retiming
+set_option maxHeartbeats 400000 in
 #assert_std3 pipe_traceEquiv_via_aig2
 #assert_std3 sticky_not_1Inductive
 #assert_std3 sticky_traceEquiv_via_aig

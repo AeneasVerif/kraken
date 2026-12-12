@@ -7,6 +7,7 @@ module
 public import Std.Sat.CNF
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
+public import LeanQbe.T.Examples.CircuitLib.AigStrash
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Model.Strash
 public import LeanQbe.T.Examples.Cec.Model.Checker
@@ -37,17 +38,29 @@ open Std.Tactic.BVDecide
 open LeanQbe.T.Examples.Cec.Seq.AigGrind
 open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
 open LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.CircuitLib.AigStrash
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Model
 open LeanQbe.T.Examples.Cec.Seq
 
-@[expose] public section
+export LeanQbe.T.Examples.CircuitLib.AigStrash
+  (BlastAigWf LitWf mkAndChecked mkAndChecked_ok mkOrChecked mkOrChecked_ok
+   mkXorChecked mkXorChecked_ok mkBeqChecked mkBeqChecked_ok
+   mkIteChecked mkIteChecked_ok)
+
+namespace LitWf
+export LeanQbe.T.Examples.CircuitLib.AigStrash.LitWf (zero one xor1 extend)
+end LitWf
+
+@[local grind =]
+private theorem litWf_eq_def (g : Aig) (l : UInt32) :
+    LitWf g l = ((l >>> 1).toNat < g.A + 1 + g.nodes.size) := rfl
 
 /-! ## 1. Verified Fuel-Bounded Unit-Propagating DPLL `SatOracle` (`refuteLocalCnf`) -/
 
 /-- Simplify a literal-list clause under assignment `v ↦ val`:
 returns `none` if satisfied (`(v, val) ∈ cl`), else removes falsified literals `(v, !val)`. -/
-def assignClause (v : Nat) (val : Bool) (cl : List (Nat × Bool)) :
+@[expose] public def assignClause (v : Nat) (val : Bool) (cl : List (Nat × Bool)) :
     Option (List (Nat × Bool)) :=
   if cl.any (fun l => l.1 == v && l.2 == val) then
     none
@@ -55,18 +68,18 @@ def assignClause (v : Nat) (val : Bool) (cl : List (Nat × Bool)) :
     some (cl.filter fun l => !(l.1 == v && l.2 == !val))
 
 /-- Propagate `v ↦ val` across a list of clauses. -/
-def assignClauses (v : Nat) (val : Bool) (cs : List (List (Nat × Bool))) :
+@[expose] public def assignClauses (v : Nat) (val : Bool) (cs : List (List (Nat × Bool))) :
     List (List (Nat × Bool)) :=
   cs.filterMap (assignClause v val)
 
 /-- Find the first unit clause `[lit]` in `cs`, if any. -/
-def findUnitClause : List (List (Nat × Bool)) → Option (Nat × Bool)
+@[expose] public def findUnitClause : List (List (Nat × Bool)) → Option (Nat × Bool)
   | [] => none
   | [lit] :: _ => some lit
   | _ :: rest => findUnitClause rest
 
 /-- Fuel-bounded unit-propagating DPLL refuter returning `true` only when `cs` is UNSAT. -/
-def dpllRefuteClauses : Nat → List (List (Nat × Bool)) → Bool
+@[expose] public def dpllRefuteClauses : Nat → List (List (Nat × Bool)) → Bool
   | 0, cs => cs.any List.isEmpty
   | fuel + 1, cs =>
     if cs.any List.isEmpty then
@@ -83,7 +96,7 @@ def dpllRefuteClauses : Nat → List (List (Nat × Bool)) → Bool
             dpllRefuteClauses fuel (assignClauses v false cs)
 
 /-- Pure kernel-reducible `SatOracle` for `Cec.Model.Checker.cecCheckWith`. -/
-def refuteLocalCnf (fuel : Nat) (cnf : CNF Nat) : Bool :=
+@[expose] public def refuteLocalCnf (fuel : Nat) (cnf : CNF Nat) : Bool :=
   dpllRefuteClauses fuel (cnf.clauses.toList.map CNF.Clause.literals)
 
 private def ClausesSat (α : Nat → Bool) (cs : List (List (Nat × Bool))) : Prop :=
@@ -167,7 +180,7 @@ private theorem dpllRefuteClauses_sound :
           (assignClauses_sat hα hsat)
 
 /-- `refuteLocalCnf fuel` is a sound `SatOracle` (`<= std3`) for every `fuel : Nat`. -/
-theorem refuteLocalCnf_sound (fuel : Nat) : SatOracleSound (refuteLocalCnf fuel) := by
+public theorem refuteLocalCnf_sound (fuel : Nat) : SatOracleSound (refuteLocalCnf fuel) := by
   intro cnf href α
   by_cases hsat : CNF.eval α cnf = true
   · exfalso
@@ -182,41 +195,21 @@ theorem refuteLocalCnf_sound (fuel : Nat) : SatOracleSound (refuteLocalCnf fuel)
   · exact Bool.eq_false_iff.mpr hsat
 
 /-- Trivial empty `CutArtOracle` (`false`) is unconditionally `CutArtOracleSound`. -/
-theorem falseCutArtOracle_sound : CutArtOracleSound (fun _ _ _ => false) := by
+public theorem falseCutArtOracle_sound : CutArtOracleSound (fun _ _ _ => false) := by
   intro _ _ _ _ _ _ _ _ _ hf
   simp at hf
 
-/-! ## 2. `BlastAigWf`, `LitWf`, `VecWf`, `VecEval`, & Checked Gate Primitives -/
-
-/-- Structural well-formedness for an `Aig` suitable for both `CEC2` and `AigerSeq` emission:
-topologically valid, canonical sorted gate operands (`l ≤ r`), and within `aigerMaxM`. -/
-structure BlastAigWf (g : Aig) : Prop where
-  wf : g.Wf
-  sorted : ∀ i (hi : i < g.nodes.size), g.nodes[i].1.toNat ≤ g.nodes[i].2.toNat
-  len_le : g.A + 1 + g.nodes.size ≤ aigerMaxM
-
-/-- Literal node index is strictly within `g`. -/
-@[local grind =] def LitWf (g : Aig) (l : UInt32) : Prop :=
-  (l >>> 1).toNat < g.A + 1 + g.nodes.size
+/-! ## 2. `VecWf` & `VecEval` Vector Invariants -/
 
 /-- Vector of `w` literals in `g` is structurally well-formed. -/
-structure VecWf (g : Aig) (w : Nat) (lits : Array UInt32) : Prop where
+public structure VecWf (g : Aig) (w : Nat) (lits : Array UInt32) : Prop where
   sz : lits.size = w
   bd : ∀ j, j < w → LitWf g (lits.getD j 0)
 
 /-- Vector `lits` evaluates bit-for-bit to `v : BitVec w` under atom valuation `ρ`. -/
-def VecEval {w : Nat} (g : Aig) (ρ : Nat → Bool) (lits : Array UInt32) (v : BitVec w) : Prop :=
+@[expose] public def VecEval {w : Nat} (g : Aig) (ρ : Nat → Bool) (lits : Array UInt32)
+    (v : BitVec w) : Prop :=
   ∀ j (_hj : j < w), g.evalLit ρ (lits.getD j 0) = v.getLsbD j
-
-@[scoped grind .] theorem LitWf.zero (g : Aig) : LitWf g 0 := by aig_step_grind
-
-@[scoped grind .] theorem LitWf.one (g : Aig) : LitWf g 1 := by aig_step_grind
-
-@[scoped grind .] theorem LitWf.xor1 {g : Aig} {l : UInt32} (hl : LitWf g l) :
-    LitWf g (l ^^^ 1) := by aig_step_grind
-
-@[scoped grind .] theorem LitWf.extend {g g' : Aig} {l : UInt32} (hext : g ≤ g') (hl : LitWf g l) :
-    LitWf g' l := by aig_step_grind
 
 @[local grind →]
 private theorem vecWf_sz {g : Aig} {w : Nat} {lits : Array UInt32} (h : VecWf g w lits) :
@@ -232,182 +225,35 @@ private theorem vecWf_getInternal_litWf {g : Aig} {w j : Nat} {lits : Array UInt
 
 local grind_pattern vecWf_getInternal_litWf => VecWf g w lits, lits.getInternal j hj
 
-@[scoped grind .] theorem VecWf.extend {g g' : Aig} {w : Nat} {lits : Array UInt32}
+@[scoped grind .] public theorem VecWf.extend {g g' : Aig} {w : Nat} {lits : Array UInt32}
     (hext : g ≤ g') (hv : VecWf g w lits) : VecWf g' w lits :=
   ⟨hv.sz, fun j hj => hv.bd j hj |>.extend hext⟩
 
-@[scoped grind .] theorem VecEval.extend {w : Nat} {g g' : Aig} {ρ : Nat → Bool}
+@[scoped grind .] public theorem VecEval.extend {w : Nat} {g g' : Aig} {ρ : Nat → Bool}
     {lits : Array UInt32} {v : BitVec w}
     (hext : g ≤ g') (hwf : VecWf g w lits) (hev : VecEval g ρ lits v) :
     VecEval g' ρ lits v := fun j hj => by
   have := hwf.bd j hj; have := hev j hj; aig_step_grind
 
-/-- Checked canonical AND constructor (`l ≤ r`) enforcing `< aigerMaxM`. -/
-def mkAndChecked (g : Aig) (a b : UInt32) : Option (Aig × UInt32) :=
-  match Nat.blt (g.A + 1 + g.nodes.size) aigerMaxM with
-  | true => some (aigMkAnd g a b none)
-  | false => none
-
-theorem mkAndChecked_ok {g g' : Aig} {a b out : UInt32}
-    (hg : BlastAigWf g) (ha : LitWf g a) (hb : LitWf g b)
-    (hm : mkAndChecked g a b = some (g', out)) :
-    g ≤ g' ∧ BlastAigWf g' ∧ LitWf g' out ∧
-    (∀ ρ, g'.evalLit ρ out = (g.evalLit ρ a && g.evalLit ρ b)) := by
-  unfold mkAndChecked at hm
-  rcases hltb : Nat.blt (g.A + 1 + g.nodes.size) aigerMaxM with _ | _
-  · simp [hltb] at hm
-  · simp only [hltb, Option.some.injEq] at hm
-    have hlt : g.A + 1 + g.nodes.size < aigerMaxM := Nat.blt_eq.mp hltb
-    have h32 : 2 * (g.A + 1 + g.nodes.size) < 2 ^ 32 := by unfold aigerMaxM at hlt; omega
-    have hp := aigMkAnd_props g a b none
-    have h1 : g' = (aigMkAnd g a b none).1 := (congrArg Prod.fst hm).symm
-    have h2 : out = (aigMkAnd g a b none).2 := (congrArg Prod.snd hm).symm
-    subst h1 h2
-    have hsorted : ∀ i (hi : i < (aigMkAnd g a b none).1.nodes.size),
-        (aigMkAnd g a b none).1.nodes[i].1.toNat ≤ (aigMkAnd g a b none).1.nodes[i].2.toNat := by
-      unfold aigMkAnd
-      split
-      · exact hg.sorted
-      · split
-        · exact hg.sorted
-        · split
-          · exact hg.sorted
-          · split
-            · exact hg.sorted
-            · split
-              · exact hg.sorted
-              · by_cases hgt : a > b
-                · simp only [hgt, ↓reduceIte, Aig.pushNode]
-                  intro i hi
-                  simp only [Array.size_push] at hi
-                  by_cases hi_lt : i < g.nodes.size
-                  · simp only [Array.getElem_push_lt hi_lt]; exact hg.sorted i hi_lt
-                  · have heq : i = g.nodes.size := by omega
-                    subst heq; simp only [Array.getElem_push_eq]
-                    exact Nat.le_of_lt hgt
-                · simp only [hgt, ↓reduceIte, Aig.pushNode]
-                  intro i hi
-                  simp only [Array.size_push] at hi
-                  by_cases hi_lt : i < g.nodes.size
-                  · simp only [Array.getElem_push_lt hi_lt]; exact hg.sorted i hi_lt
-                  · have heq : i = g.nodes.size := by omega
-                    subst heq; simp only [Array.getElem_push_eq]
-                    have hnot : ¬ b.toNat < a.toNat := hgt
-                    omega
-    have hA_eq : (aigMkAnd g a b none).1.A = g.A := hp.1.1.symm
-    have hsz_le := hp.2.1
-    exact ⟨hp.1,
-      { wf := hp.2.2.1 hg.wf ha hb
-        sorted := hsorted
-        len_le := by omega },
-      hp.2.2.2.1 ha hb h32,
-      fun ρ => hp.2.2.2.2 hg.wf ρ ha hb h32⟩
-
-/-- Checked OR constructor (`!(!a && !b)`). -/
-def mkOrChecked (g : Aig) (a b : UInt32) : Option (Aig × UInt32) :=
-  match mkAndChecked g (a ^^^ 1) (b ^^^ 1) with
-  | some (g1, n) => some (g1, n ^^^ 1)
-  | none => none
-
-theorem mkOrChecked_ok {g g' : Aig} {a b out : UInt32}
-    (hg : BlastAigWf g) (ha : LitWf g a) (hb : LitWf g b)
-    (hm : mkOrChecked g a b = some (g', out)) :
-    g ≤ g' ∧ BlastAigWf g' ∧ LitWf g' out ∧
-    (∀ ρ, g'.evalLit ρ out = (g.evalLit ρ a || g.evalLit ρ b)) := by
-  unfold mkOrChecked at hm
-  rcases h1 : mkAndChecked g (a ^^^ 1) (b ^^^ 1) with _ | ⟨g1, n⟩; · simp [h1] at hm
-  simp only [h1, Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
-  obtain ⟨hext, hwf1, hn, hev⟩ := mkAndChecked_ok hg ha.xor1 hb.xor1 h1
-  exact ⟨hext, hwf1, hn.xor1, fun ρ => by have := hev ρ; aig_step_grind⟩
-
-/-- Checked XOR constructor (`!(a && b) && !(!a && !b)`). -/
-def mkXorChecked (g : Aig) (a b : UInt32) : Option (Aig × UInt32) :=
-  match mkAndChecked g a b with
-  | none => none
-  | some (g1, p1) =>
-    match mkAndChecked g1 (a ^^^ 1) (b ^^^ 1) with
-    | none => none
-    | some (g2, p2) => mkAndChecked g2 (p1 ^^^ 1) (p2 ^^^ 1)
-
-theorem mkXorChecked_ok {g g' : Aig} {a b out : UInt32}
-    (hg : BlastAigWf g) (ha : LitWf g a) (hb : LitWf g b)
-    (hm : mkXorChecked g a b = some (g', out)) :
-    g ≤ g' ∧ BlastAigWf g' ∧ LitWf g' out ∧
-    (∀ ρ, g'.evalLit ρ out = (g.evalLit ρ a ^^ g.evalLit ρ b)) := by
-  unfold mkXorChecked at hm
-  rcases h1 : mkAndChecked g a b with _ | ⟨g1, p1⟩; · simp [h1] at hm
-  simp only [h1] at hm
-  obtain ⟨he1, hwf1, hp1, hev1⟩ := mkAndChecked_ok hg ha hb h1
-  rcases h2 : mkAndChecked g1 (a ^^^ 1) (b ^^^ 1) with _ | ⟨g2, p2⟩; · simp [h2] at hm
-  simp only [h2] at hm
-  obtain ⟨he2, hwf2, hp2, hev2⟩ :=
-    mkAndChecked_ok hwf1 (ha.extend he1).xor1 (hb.extend he1).xor1 h2
-  obtain ⟨he3, hwf3, hout, hev3⟩ :=
-    mkAndChecked_ok hwf2 (hp1.extend he2).xor1 hp2.xor1 hm
-  exact ⟨by aig_step_grind, hwf3, hout, fun ρ => by
-    have := hev1 ρ; have := hev2 ρ; have := hev3 ρ; aig_step_grind⟩
-
-/-- Checked XNOR / BEQ constructor (`!(a ^^ b)`). -/
-def mkBeqChecked (g : Aig) (a b : UInt32) : Option (Aig × UInt32) :=
-  match mkXorChecked g a b with
-  | some (g1, x) => some (g1, x ^^^ 1)
-  | none => none
-
-theorem mkBeqChecked_ok {g g' : Aig} {a b out : UInt32}
-    (hg : BlastAigWf g) (ha : LitWf g a) (hb : LitWf g b)
-    (hm : mkBeqChecked g a b = some (g', out)) :
-    g ≤ g' ∧ BlastAigWf g' ∧ LitWf g' out ∧
-    (∀ ρ, g'.evalLit ρ out = (g.evalLit ρ a == g.evalLit ρ b)) := by
-  unfold mkBeqChecked at hm
-  rcases h1 : mkXorChecked g a b with _ | ⟨g1, x⟩; · simp [h1] at hm
-  simp only [h1, Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
-  obtain ⟨he1, hwf1, hx, hev1⟩ := mkXorChecked_ok hg ha hb h1
-  exact ⟨he1, hwf1, hx.xor1, fun ρ => by have := hev1 ρ; aig_step_grind⟩
-
-/-- Checked 2:1 MUX / ITE constructor (`(c && t) || (!c && f)`). -/
-def mkIteChecked (g : Aig) (c t f : UInt32) : Option (Aig × UInt32) :=
-  match mkAndChecked g c t with
-  | none => none
-  | some (g1, p1) =>
-    match mkAndChecked g1 (c ^^^ 1) f with
-    | none => none
-    | some (g2, p2) => mkOrChecked g2 p1 p2
-
-theorem mkIteChecked_ok {g g' : Aig} {c t f out : UInt32}
-    (hg : BlastAigWf g) (hc : LitWf g c) (ht : LitWf g t) (hf : LitWf g f)
-    (hm : mkIteChecked g c t f = some (g', out)) :
-    g ≤ g' ∧ BlastAigWf g' ∧ LitWf g' out ∧
-    (∀ ρ, g'.evalLit ρ out = if g.evalLit ρ c then g.evalLit ρ t else g.evalLit ρ f) := by
-  unfold mkIteChecked at hm
-  rcases h1 : mkAndChecked g c t with _ | ⟨g1, p1⟩; · simp [h1] at hm
-  simp only [h1] at hm
-  obtain ⟨he1, hwf1, hp1, hev1⟩ := mkAndChecked_ok hg hc ht h1
-  rcases h2 : mkAndChecked g1 (c ^^^ 1) f with _ | ⟨g2, p2⟩; · simp [h2] at hm
-  simp only [h2] at hm
-  obtain ⟨he2, hwf2, hp2, hev2⟩ := mkAndChecked_ok hwf1 (hc.extend he1).xor1 (hf.extend he1) h2
-  obtain ⟨he3, hwf3, hout, hev3⟩ := mkOrChecked_ok hwf2 (hp1.extend he2) hp2 hm
-  exact ⟨by aig_step_grind, hwf3, hout, fun ρ => by
-    have := hev1 ρ; have := hev2 ρ; have := hev3 ρ; aig_step_grind⟩
-
 /-! ## 3. Zero-Gate Pure Wire Operators (`const`, `extract`, `not`, `append`, `replicate`,
     `rotateLeft`, `rotateRight`, `sshiftRight`, `reverse`) -/
 
 /-- Constant `BitVec w` literal vector (`0` or `1` per bit). -/
-def blastConstVec (w : Nat) (v : BitVec w) : Array UInt32 :=
+@[expose] public def blastConstVec (w : Nat) (v : BitVec w) : Array UInt32 :=
   Array.ofFn fun j : Fin w => if v.getLsbD j.val then 1 else 0
 
-theorem blastConstVec_ok (g : Aig) (w : Nat) (v : BitVec w) :
+public theorem blastConstVec_ok (g : Aig) (w : Nat) (v : BitVec w) :
     VecWf g w (blastConstVec w v) ∧ ∀ ρ, VecEval g ρ (blastConstVec w v) v := by
   refine ⟨⟨by simp [blastConstVec], fun j hj => ?_⟩, fun ρ j hj => ?_⟩ <;>
     simp only [blastConstVec, hj, aig_array_ofFn_getD_lt] <;>
     cases v.getLsbD j <;> simp [LitWf.zero, LitWf.one]
 
 /-- Bit-slice extraction `BitVec.extractLsb' start len`. -/
-def blastExtractVec (start len : Nat) (src : Array UInt32) : Array UInt32 :=
+@[expose] public def blastExtractVec (start len : Nat) (src : Array UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin len =>
     if start + j.val < src.size then src.getD (start + j.val) 0 else 0
 
-theorem blastExtractVec_ok {g : Aig} {aw : Nat} {src : Array UInt32} (start len : Nat)
+public theorem blastExtractVec_ok {g : Aig} {aw : Nat} {src : Array UInt32} (start len : Nat)
     (hs : VecWf g aw src) :
     VecWf g len (blastExtractVec start len src) ∧
     ∀ ρ (v : BitVec aw), VecEval g ρ src v →
@@ -422,10 +268,10 @@ theorem blastExtractVec_ok {g : Aig} {aw : Nat} {src : Array UInt32} (start len 
     · next hge => rw [BitVec.getLsbD_of_ge v _ (by omega)]; exact Aig.evalLit_zero g ρ
 
 /-- Bitwise complement `~~~v` (`l ^^^ 1` per bit). -/
-def blastNotVec (w : Nat) (src : Array UInt32) : Array UInt32 :=
+@[expose] public def blastNotVec (w : Nat) (src : Array UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin w => src.getD j.val 0 ^^^ 1
 
-theorem blastNotVec_ok {g : Aig} {w : Nat} {src : Array UInt32} (hs : VecWf g w src) :
+public theorem blastNotVec_ok {g : Aig} {w : Nat} {src : Array UInt32} (hs : VecWf g w src) :
     VecWf g w (blastNotVec w src) ∧
     ∀ ρ (v : BitVec w), VecEval g ρ src v → VecEval g ρ (blastNotVec w src) (~~~v) := by
   refine ⟨⟨by simp [blastNotVec], fun j hj => ?_⟩, fun ρ v hev j hj => ?_⟩
@@ -434,11 +280,11 @@ theorem blastNotVec_ok {g : Aig} {w : Nat} {src : Array UInt32} (hs : VecWf g w 
       BitVec.getLsbD_not, decide_true, Bool.true_and]
 
 /-- Concatenation `lhs ++ rhs` (`rhs` is low `rw` bits, `lhs` is high `lw` bits). -/
-def blastAppendVec (lw rw : Nat) (lhs rhs : Array UInt32) : Array UInt32 :=
+@[expose] public def blastAppendVec (lw rw : Nat) (lhs rhs : Array UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin (lw + rw) =>
     if j.val < rw then rhs.getD j.val 0 else lhs.getD (j.val - rw) 0
 
-theorem blastAppendVec_ok {g : Aig} {lw rw : Nat} {lhs rhs : Array UInt32}
+public theorem blastAppendVec_ok {g : Aig} {lw rw : Nat} {lhs rhs : Array UInt32}
     (hl : VecWf g lw lhs) (hr : VecWf g rw rhs) :
     VecWf g (lw + rw) (blastAppendVec lw rw lhs rhs) ∧
     ∀ ρ (vl : BitVec lw) (vr : BitVec rw),
@@ -452,10 +298,11 @@ theorem blastAppendVec_ok {g : Aig} {lw rw : Nat} {lhs rhs : Array UInt32}
     · next hge => exact hevl (j - rw) (by omega)
 
 /-- Replication `BitVec.replicate n v` (`ew * n` bits). -/
-def blastReplicateVec (ew n : Nat) (src : Array UInt32) : Array UInt32 :=
+@[expose] public def blastReplicateVec (ew n : Nat) (src : Array UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin (ew * n) =>
     if ew == 0 then 0 else src.getD (j.val % ew) 0
 
+public
 theorem blastReplicateVec_ok {g : Aig} {ew n : Nat} {src : Array UInt32} (hs : VecWf g ew src) :
     VecWf g (ew * n) (blastReplicateVec ew n src) ∧
     ∀ ρ (v : BitVec ew), VecEval g ρ src v →
@@ -474,12 +321,12 @@ theorem blastReplicateVec_ok {g : Aig} {ew n : Nat} {src : Array UInt32} (hs : V
       decide_true, Bool.true_and]
 
 /-- Rotate left `v.rotateLeft n`. -/
-def blastRotLVec (w n : Nat) (src : Array UInt32) : Array UInt32 :=
+@[expose] public def blastRotLVec (w n : Nat) (src : Array UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin w =>
     let r := n % w
     src.getD (if j.val < r then w - r + j.val else j.val - r) 0
 
-theorem blastRotLVec_ok {g : Aig} {w n : Nat} {src : Array UInt32} (hs : VecWf g w src) :
+public theorem blastRotLVec_ok {g : Aig} {w n : Nat} {src : Array UInt32} (hs : VecWf g w src) :
     VecWf g w (blastRotLVec w n src) ∧
     ∀ ρ (v : BitVec w), VecEval g ρ src v →
       VecEval g ρ (blastRotLVec w n src) (v.rotateLeft n) := by
@@ -491,12 +338,12 @@ theorem blastRotLVec_ok {g : Aig} {w n : Nat} {src : Array UInt32} (hs : VecWf g
     split <;> simp [hj]
 
 /-- Rotate right `v.rotateRight n`. -/
-def blastRotRVec (w n : Nat) (src : Array UInt32) : Array UInt32 :=
+@[expose] public def blastRotRVec (w n : Nat) (src : Array UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin w =>
     let r := n % w
     src.getD (if j.val < w - r then r + j.val else j.val - (w - r)) 0
 
-theorem blastRotRVec_ok {g : Aig} {w n : Nat} {src : Array UInt32} (hs : VecWf g w src) :
+public theorem blastRotRVec_ok {g : Aig} {w n : Nat} {src : Array UInt32} (hs : VecWf g w src) :
     VecWf g w (blastRotRVec w n src) ∧
     ∀ ρ (v : BitVec w), VecEval g ρ src v →
       VecEval g ρ (blastRotRVec w n src) (v.rotateRight n) := by
@@ -510,11 +357,11 @@ theorem blastRotRVec_ok {g : Aig} {w n : Nat} {src : Array UInt32} (hs : VecWf g
     split <;> simp [hj]
 
 /-- Constant arithmetic shift right `v.sshiftRight n`. -/
-def blastAshrCVec (w n : Nat) (src : Array UInt32) : Array UInt32 :=
+@[expose] public def blastAshrCVec (w n : Nat) (src : Array UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin w =>
     src.getD (if n + j.val < w then n + j.val else w - 1) 0
 
-theorem blastAshrCVec_ok {g : Aig} {w n : Nat} {src : Array UInt32} (hs : VecWf g w src) :
+public theorem blastAshrCVec_ok {g : Aig} {w n : Nat} {src : Array UInt32} (hs : VecWf g w src) :
     VecWf g w (blastAshrCVec w n src) ∧
     ∀ ρ (v : BitVec w), VecEval g ρ src v →
       VecEval g ρ (blastAshrCVec w n src) (v.sshiftRight n) := by
@@ -526,10 +373,10 @@ theorem blastAshrCVec_ok {g : Aig} {w n : Nat} {src : Array UInt32} (hs : VecWf 
     split <;> rfl
 
 /-- Bit reversal `v.reverse`. -/
-def blastReverseVec (w : Nat) (src : Array UInt32) : Array UInt32 :=
+@[expose] public def blastReverseVec (w : Nat) (src : Array UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin w => src.getD (w - 1 - j.val) 0
 
-theorem blastReverseVec_ok {g : Aig} {w : Nat} {src : Array UInt32} (hs : VecWf g w src) :
+public theorem blastReverseVec_ok {g : Aig} {w : Nat} {src : Array UInt32} (hs : VecWf g w src) :
     VecWf g w (blastReverseVec w src) ∧
     ∀ ρ (v : BitVec w), VecEval g ρ src v → VecEval g ρ (blastReverseVec w src) v.reverse := by
   refine ⟨⟨by simp [blastReverseVec], fun j hj => ?_⟩, fun ρ v hev j hj => ?_⟩
@@ -541,7 +388,7 @@ theorem blastReverseVec_ok {g : Aig} {w : Nat} {src : Array UInt32} (hs : VecWf 
 /-! ## 4. Pointwise Gate Zippers (`and`, `or`, `xor`, `mux`) & Equality (`eq`) -/
 
 /-- Generic structurally recursive pointwise binary gate zipper over `rem` bits from `idx`. -/
-def blastZipWithGo (step : Aig → UInt32 → UInt32 → Option (Aig × UInt32))
+@[expose] public def blastZipWithGo (step : Aig → UInt32 → UInt32 → Option (Aig × UInt32))
     (lhs rhs : Array UInt32) : Nat → Nat → Aig → Array UInt32 → Option (Aig × Array UInt32)
   | 0, _, g, acc => some (g, acc)
   | rem + 1, idx, g, acc =>
@@ -598,10 +445,11 @@ private theorem blastZipWithGo_ok
     exact ⟨by aig_step_grind, hg', hout_wf, hout_ev⟩
 
 /-- Pointwise bitwise AND (`lhs &&& rhs`). -/
+@[expose] public
 def blastAndVec (g : Aig) (w : Nat) (lhs rhs : Array UInt32) : Option (Aig × Array UInt32) :=
   blastZipWithGo mkAndChecked lhs rhs w 0 g #[]
 
-theorem blastAndVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
+public theorem blastAndVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
     (hg : BlastAigWf g) (hl : VecWf g w lhs) (hr : VecWf g w rhs)
     (hm : blastAndVec g w lhs rhs = some (g', out)) :
     g ≤ g' ∧ BlastAigWf g' ∧ VecWf g' w out ∧
@@ -614,10 +462,11 @@ theorem blastAndVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
   rw [hev j hj ρ, hvl j hj, hvr j hj, BitVec.getLsbD_and]
 
 /-- Pointwise bitwise OR (`lhs ||| rhs`). -/
+@[expose] public
 def blastOrVec (g : Aig) (w : Nat) (lhs rhs : Array UInt32) : Option (Aig × Array UInt32) :=
   blastZipWithGo mkOrChecked lhs rhs w 0 g #[]
 
-theorem blastOrVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
+public theorem blastOrVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
     (hg : BlastAigWf g) (hl : VecWf g w lhs) (hr : VecWf g w rhs)
     (hm : blastOrVec g w lhs rhs = some (g', out)) :
     g ≤ g' ∧ BlastAigWf g' ∧ VecWf g' w out ∧
@@ -630,10 +479,11 @@ theorem blastOrVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
   rw [hev j hj ρ, hvl j hj, hvr j hj, BitVec.getLsbD_or]
 
 /-- Pointwise bitwise XOR (`lhs ^^^ rhs`). -/
+@[expose] public
 def blastXorVec (g : Aig) (w : Nat) (lhs rhs : Array UInt32) : Option (Aig × Array UInt32) :=
   blastZipWithGo mkXorChecked lhs rhs w 0 g #[]
 
-theorem blastXorVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
+public theorem blastXorVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
     (hg : BlastAigWf g) (hl : VecWf g w lhs) (hr : VecWf g w rhs)
     (hm : blastXorVec g w lhs rhs = some (g', out)) :
     g ≤ g' ∧ BlastAigWf g' ∧ VecWf g' w out ∧
@@ -646,11 +496,11 @@ theorem blastXorVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
   rw [hev j hj ρ, hvl j hj, hvr j hj, BitVec.getLsbD_xor]
 
 /-- Pointwise 2:1 vector multiplexer `if cond then tVec else fVec`. -/
-def blastMuxVec (g : Aig) (w : Nat) (cond : UInt32) (tVec fVec : Array UInt32) :
+@[expose] public def blastMuxVec (g : Aig) (w : Nat) (cond : UInt32) (tVec fVec : Array UInt32) :
     Option (Aig × Array UInt32) :=
   blastZipWithGo (fun gCur t f => mkIteChecked gCur cond t f) tVec fVec w 0 g #[]
 
-theorem blastMuxVec_ok {g g' : Aig} {w : Nat} {cond : UInt32} {tVec fVec out : Array UInt32}
+public theorem blastMuxVec_ok {g g' : Aig} {w : Nat} {cond : UInt32} {tVec fVec out : Array UInt32}
     (hg : BlastAigWf g) (hc : LitWf g cond) (ht : VecWf g w tVec) (hf : VecWf g w fVec)
     (hm : blastMuxVec g w cond tVec fVec = some (g', out)) :
     g ≤ g' ∧ BlastAigWf g' ∧ VecWf g' w out ∧
@@ -668,6 +518,7 @@ theorem blastMuxVec_ok {g g' : Aig} {w : Nat} {cond : UInt32} {tVec fVec out : A
   cases g.evalLit ρ cond <;> rfl
 
 /-- Bit-vector equality predicate (`lhs == rhs`). -/
+@[expose] public
 def blastEqGo (lhs rhs : Array UInt32) : Nat → Nat → Aig → UInt32 → Option (Aig × UInt32)
   | 0, _, g, acc => some (g, acc)
   | rem + 1, idx, g, acc =>
@@ -678,6 +529,7 @@ def blastEqGo (lhs rhs : Array UInt32) : Nat → Nat → Aig → UInt32 → Opti
       | none => none
       | some (g2, acc') => blastEqGo lhs rhs rem (idx + 1) g2 acc'
 
+@[expose] public
 def blastEqVec (g : Aig) (w : Nat) (lhs rhs : Array UInt32) : Option (Aig × UInt32) :=
   blastEqGo lhs rhs w 0 g 1
 
@@ -716,7 +568,7 @@ private theorem blastEqGo_ok {w : Nat} {lhs rhs : Array UInt32} :
       aig_step_grind
     rw [this]; grind
 
-theorem blastEqVec_ok {g g' : Aig} {w : Nat} {lhs rhs : Array UInt32} {out : UInt32}
+public theorem blastEqVec_ok {g g' : Aig} {w : Nat} {lhs rhs : Array UInt32} {out : UInt32}
     (hg : BlastAigWf g) (hl : VecWf g w lhs) (hr : VecWf g w rhs)
     (hm : blastEqVec g w lhs rhs = some (g', out)) :
     g ≤ g' ∧ BlastAigWf g' ∧ LitWf g' out ∧
@@ -736,7 +588,7 @@ theorem blastEqVec_ok {g g' : Aig} {w : Nat} {lhs rhs : Array UInt32} {out : UIn
     `clz`, `cpop`, and Variable Shifts (`shl`, `ushr`, `ashr`) -/
 
 /-- One full-adder stage returning `(g', sumBit, carryOut)`. -/
-def blastFullAdder (g : Aig) (a b cin : UInt32) : Option (Aig × UInt32 × UInt32) :=
+@[expose] public def blastFullAdder (g : Aig) (a b cin : UInt32) : Option (Aig × UInt32 × UInt32) :=
   match mkXorChecked g a b with
   | none => none
   | some (g1, axb) =>
@@ -782,7 +634,7 @@ private theorem blastFullAdder_ok {g g' : Aig} {a b cin sumBit cout : UInt32}
   exact ⟨by aig_step_grind, by unfold Bool.atLeastTwo; aig_step_grind⟩
 
 /-- Ripple-carry `lhs + rhs + cin` returning `(g', sumVec, cout)`. -/
-def blastAddCarryGo (lhs rhs : Array UInt32) :
+@[expose] public def blastAddCarryGo (lhs rhs : Array UInt32) :
     Nat → Nat → Aig → UInt32 → Array UInt32 → Option (Aig × Array UInt32 × UInt32)
   | 0, _, g, carry, acc => some (g, acc, carry)
   | rem + 1, idx, g, carry, acc =>
@@ -844,12 +696,13 @@ private theorem blastAddCarryGo_ok {w : Nat} {lhs rhs : Array UInt32} (cinBool :
         have := hev1 ρ; have := hvl i hlt; have := hvr i hlt; aig_step_grind
 
 /-- Checked `w`-bit addition `lhs + rhs`. -/
+@[expose] public
 def blastAddVec (g : Aig) (w : Nat) (lhs rhs : Array UInt32) : Option (Aig × Array UInt32) :=
   match blastAddCarryGo lhs rhs w 0 g 0 #[] with
   | some (g', sumVec, _) => some (g', sumVec)
   | none => none
 
-theorem blastAddVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
+public theorem blastAddVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
     (hg : BlastAigWf g) (hl : VecWf g w lhs) (hr : VecWf g w rhs)
     (hm : blastAddVec g w lhs rhs = some (g', out)) :
     g ≤ g' ∧ BlastAigWf g' ∧ VecWf g' w out ∧
@@ -868,12 +721,13 @@ theorem blastAddVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
   rwa [h0] at hs
 
 /-- Checked `w`-bit subtraction + unsigned borrow `(lhs - rhs, lhs.ult rhs)`. -/
-def blastSubBorrow (g : Aig) (w : Nat) (lhs rhs : Array UInt32) :
+@[expose] public def blastSubBorrow (g : Aig) (w : Nat) (lhs rhs : Array UInt32) :
     Option (Aig × Array UInt32 × UInt32) :=
   match blastAddCarryGo lhs (blastNotVec w rhs) w 0 g 1 #[] with
   | some (g', diffVec, cout) => some (g', diffVec, cout ^^^ 1)
   | none => none
 
+public
 theorem blastSubBorrow_ok {g g' : Aig} {w : Nat} {lhs rhs diff : Array UInt32} {ultLit : UInt32}
     (hg : BlastAigWf g) (hl : VecWf g w lhs) (hr : VecWf g w rhs)
     (hm : blastSubBorrow g w lhs rhs = some (g', diff, ultLit)) :
@@ -901,12 +755,13 @@ theorem blastSubBorrow_ok {g g' : Aig} {w : Nat} {lhs rhs diff : Array UInt32} {
   rw [Aig.evalLit_xor_one, hcout_ev, BitVec.ult_eq_not_carry]
 
 /-- Checked unsigned less-than predicate (`lhs.ult rhs`). -/
+@[expose] public
 def blastUltVec (g : Aig) (w : Nat) (lhs rhs : Array UInt32) : Option (Aig × UInt32) :=
   match blastSubBorrow g w lhs rhs with
   | some (g', _, ultLit) => some (g', ultLit)
   | none => none
 
-theorem blastUltVec_ok {g g' : Aig} {w : Nat} {lhs rhs : Array UInt32} {out : UInt32}
+public theorem blastUltVec_ok {g g' : Aig} {w : Nat} {lhs rhs : Array UInt32} {out : UInt32}
     (hg : BlastAigWf g) (hl : VecWf g w lhs) (hr : VecWf g w rhs)
     (hm : blastUltVec g w lhs rhs = some (g', out)) :
     g ≤ g' ∧ BlastAigWf g' ∧ LitWf g' out ∧
@@ -921,7 +776,7 @@ theorem blastUltVec_ok {g g' : Aig} {w : Nat} {lhs rhs : Array UInt32} {out : UI
   exact ⟨he, hg', hu, fun ρ vl vr hvl hvr => (hev ρ vl vr hvl hvr).2⟩
 
 /-- Pure wire left-shift by constant `s : Nat` (`v <<< s`). -/
-def constShlVec (w s : Nat) (src : Array UInt32) : Array UInt32 :=
+@[expose] public def constShlVec (w s : Nat) (src : Array UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin w => if s ≤ j.val then src.getD (j.val - s) 0 else 0
 
 private theorem constShlVec_ok {g : Aig} {w s : Nat} {src : Array UInt32} (hs : VecWf g w src) :
@@ -937,7 +792,7 @@ private theorem constShlVec_ok {g : Aig} {w s : Nat} {src : Array UInt32} (hs : 
     · simp [hle, Nat.lt_of_not_le hle]
 
 /-- Pure wire logical right-shift by constant `s : Nat` (`v >>> s`). -/
-def constUshrVec (w s : Nat) (src : Array UInt32) : Array UInt32 :=
+@[expose] public def constUshrVec (w s : Nat) (src : Array UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin w => if j.val + s < w then src.getD (j.val + s) 0 else 0
 
 private theorem constUshrVec_ok {g : Aig} {w s : Nat} {src : Array UInt32} (hs : VecWf g w src) :
@@ -952,7 +807,7 @@ private theorem constUshrVec_ok {g : Aig} {w s : Nat} {src : Array UInt32} (hs :
     · next hge => rw [BitVec.getLsbD_of_ge v _ (by omega)]; exact Aig.evalLit_zero g ρ
 
 /-- Pure wire arithmetic right-shift by constant `s : Nat` (`v.sshiftRight s`). -/
-def constAshrVec (w s : Nat) (src : Array UInt32) : Array UInt32 :=
+@[expose] public def constAshrVec (w s : Nat) (src : Array UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin w =>
     src.getD (if j.val + s < w then j.val + s else w - 1) 0
 
@@ -969,7 +824,7 @@ private theorem constAshrVec_ok {g : Aig} {w s : Nat} {src : Array UInt32} (hs :
     split <;> rfl
 
 /-- Checked `w`-bit shift-and-add multiplication (`lhs * rhs`). -/
-def blastMulGo (w : Nat) (lhs rhs : Array UInt32) :
+@[expose] public def blastMulGo (w : Nat) (lhs rhs : Array UInt32) :
     Nat → Nat → Aig → Array UInt32 → Option (Aig × Array UInt32)
   | 0, _, g, acc => some (g, acc)
   | rem + 1, k, g, acc =>
@@ -982,6 +837,7 @@ def blastMulGo (w : Nat) (lhs rhs : Array UInt32) :
       | none => none
       | some (g2, acc') => blastMulGo w lhs rhs rem (k + 1) g2 acc'
 
+@[expose] public
 def blastMulVec (g : Aig) (w : Nat) (lhs rhs : Array UInt32) : Option (Aig × Array UInt32) :=
   if w == 0 then
     some (g, #[])
@@ -1031,7 +887,7 @@ private theorem blastMulGo_ok {w : Nat} {lhs rhs : Array UInt32} (hw : 0 < w) :
     rw [this] at hterm_ev
     exact hev2 ρ _ _ (hacc_ev.extend he1 hacc) hterm_ev
 
-theorem blastMulVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
+public theorem blastMulVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
     (hg : BlastAigWf g) (hl : VecWf g w lhs) (hr : VecWf g w rhs)
     (hm : blastMulVec g w lhs rhs = some (g', out)) :
     g ≤ g' ∧ BlastAigWf g' ∧ VecWf g' w out ∧
@@ -1069,7 +925,7 @@ theorem blastMulVec_ok {g g' : Aig} {w : Nat} {lhs rhs out : Array UInt32}
     exact hm0
 
 /-- Pure wire `v.shiftConcat bit` (`#[bit] ++ v[0 .. w-1)`). -/
-def shiftConcatVec (w : Nat) (src : Array UInt32) (bit : UInt32) : Array UInt32 :=
+@[expose] public def shiftConcatVec (w : Nat) (src : Array UInt32) (bit : UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin w => if j.val == 0 then bit else src.getD (j.val - 1) 0
 
 private theorem shiftConcatVec_ok {g : Aig} {w : Nat} {src : Array UInt32} {bit : UInt32}
@@ -1088,7 +944,7 @@ private theorem shiftConcatVec_ok {g : Aig} {w : Nat} {src : Array UInt32} {bit 
         decide_true, Bool.true_and, hev k (by omega)]
 
 /-- Restoring division/modulo recurrence `BitVec.divRec` (`0 .. w`). -/
-def blastDivModGo (w : Nat) (nVec dVec : Array UInt32) :
+@[expose] public def blastDivModGo (w : Nat) (nVec dVec : Array UInt32) :
     Nat → Nat → Aig → Array UInt32 → Array UInt32 → Option (Aig × Array UInt32 × Array UInt32)
   | 0, _, g, qVec, rVec => some (g, qVec, rVec)
   | rem + 1, k, g, qVec, rVec =>
@@ -1103,7 +959,7 @@ def blastDivModGo (w : Nat) (nVec dVec : Array UInt32) :
         blastDivModGo w nVec dVec rem (k + 1) g2 qNext rNext
 
 /-- Checked unsigned division & remainder `(n / d, n % d)` (with `d == 0 ↦ (0, n)`). -/
-def blastDivModVec (g : Aig) (w : Nat) (nVec dVec : Array UInt32) :
+@[expose] public def blastDivModVec (g : Aig) (w : Nat) (nVec dVec : Array UInt32) :
     Option (Aig × Array UInt32 × Array UInt32) :=
   let zeros := blastConstVec w 0#w
   match blastDivModGo w nVec dVec w 0 g zeros zeros with
@@ -1210,7 +1066,7 @@ private theorem blastDivModGo_ok {w : Nat} {nVec dVec : Array UInt32} :
     · have hmux := hev2 ρ _ _ (hrp.extend he1 hrp_wf) hd_ev
       rwa [hr_step, ← hb_ev]
 
-theorem blastDivModVec_ok {g g' : Aig} {w : Nat} {nVec dVec qOut rOut : Array UInt32}
+public theorem blastDivModVec_ok {g g' : Aig} {w : Nat} {nVec dVec qOut rOut : Array UInt32}
     (hg : BlastAigWf g) (hn : VecWf g w nVec) (hd : VecWf g w dVec)
     (hm : blastDivModVec g w nVec dVec = some (g', qOut, rOut)) :
     g ≤ g' ∧ BlastAigWf g' ∧ VecWf g' w qOut ∧ VecWf g' w rOut ∧
@@ -1269,7 +1125,7 @@ theorem blastDivModVec_ok {g g' : Aig} {w : Nat} {nVec dVec qOut rOut : Array UI
   exact ⟨hq_mux.extend he4 hqRes, hr_mux⟩
 
 /-- Count leading zeros (`v.clz`). -/
-def blastClzGo (w : Nat) (src : Array UInt32) :
+@[expose] public def blastClzGo (w : Nat) (src : Array UInt32) :
     Nat → Nat → Aig → Array UInt32 → Option (Aig × Array UInt32)
   | 0, _, g, acc => some (g, acc)
   | rem + 1, k, g, acc =>
@@ -1278,6 +1134,7 @@ def blastClzGo (w : Nat) (src : Array UInt32) :
     | none => none
     | some (g1, acc') => blastClzGo w src rem (k + 1) g1 acc'
 
+@[expose] public
 def blastClzVec (g : Aig) (w : Nat) (src : Array UInt32) : Option (Aig × Array UInt32) :=
   blastClzGo w src w 0 g (blastConstVec w (BitVec.ofNat w w))
 
@@ -1319,7 +1176,7 @@ private theorem blastClzGo_ok {w : Nat} {src : Array UInt32} :
     rw [this] at hm1
     exact hev2 ρ v hv hm1
 
-theorem blastClzVec_ok {g g' : Aig} {w : Nat} {src out : Array UInt32}
+public theorem blastClzVec_ok {g g' : Aig} {w : Nat} {src out : Array UInt32}
     (hg : BlastAigWf g) (hs : VecWf g w src)
     (hm : blastClzVec g w src = some (g', out)) :
     g ≤ g' ∧ BlastAigWf g' ∧ VecWf g' w out ∧
@@ -1338,7 +1195,7 @@ theorem blastClzVec_ok {g g' : Aig} {w : Nat} {src out : Array UInt32}
     exact hev ρ v hv (hw0_ev ρ)
 
 /-- Zero-extended single-bit `w`-bit literal vector (`#[bit, 0, ..., 0]`). -/
-def oneBitVec (w : Nat) (bit : UInt32) : Array UInt32 :=
+@[expose] public def oneBitVec (w : Nat) (bit : UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin w => if j.val == 0 then bit else 0
 
 private theorem oneBitVec_ok {g : Aig} {w : Nat} {bit : UInt32} (hb : LitWf g bit) :
@@ -1359,7 +1216,7 @@ private theorem oneBitVec_ok {g : Aig} {w : Nat} {bit : UInt32} (hb : LitWf g bi
         simp [Nat.testBit_lt_two_pow hpow]
 
 /-- Population count (`v.cpop`). -/
-def blastCpopGo (w : Nat) (src : Array UInt32) :
+@[expose] public def blastCpopGo (w : Nat) (src : Array UInt32) :
     Nat → Nat → Aig → Array UInt32 → Option (Aig × Array UInt32)
   | 0, _, g, acc => some (g, acc)
   | rem + 1, k, g, acc =>
@@ -1367,6 +1224,7 @@ def blastCpopGo (w : Nat) (src : Array UInt32) :
     | none => none
     | some (g1, acc') => blastCpopGo w src rem (k + 1) g1 acc'
 
+@[expose] public
 def blastCpopVec (g : Aig) (w : Nat) (src : Array UInt32) : Option (Aig × Array UInt32) :=
   blastCpopGo w src w 0 g (blastConstVec w 0#w)
 
@@ -1417,7 +1275,7 @@ private theorem blastCpopGo_ok {w : Nat} {src : Array UInt32} :
     rw [this] at hob
     exact hev2 ρ v hv (hev1 ρ _ _ hacc_ev hob)
 
-theorem blastCpopVec_ok {g g' : Aig} {w : Nat} {src out : Array UInt32}
+public theorem blastCpopVec_ok {g g' : Aig} {w : Nat} {src out : Array UInt32}
     (hg : BlastAigWf g) (hs : VecWf g w src)
     (hm : blastCpopVec g w src = some (g', out)) :
     g ≤ g' ∧ BlastAigWf g' ∧ VecWf g' w out ∧
@@ -1430,18 +1288,19 @@ theorem blastCpopVec_ok {g g' : Aig} {w : Nat} {src out : Array UInt32}
   exact hev ρ v hv (hz_ev ρ)
 
 /-- Shift flavor (`shl`, `ushr`, `ashr`). -/
-inductive ShiftKind where
+public inductive ShiftKind where
   | shl | ushr | ashr
   deriving DecidableEq
 
 /-- Semantic `Nat`-amount shift for `ShiftKind`. -/
-def evalShiftNat {w : Nat} (kind : ShiftKind) (v : BitVec w) (s : Nat) : BitVec w :=
+private def evalShiftNat {w : Nat} (kind : ShiftKind) (v : BitVec w) (s : Nat) : BitVec w :=
   match kind with
   | .shl => v <<< s
   | .ushr => v >>> s
   | .ashr => v.sshiftRight s
 
 /-- Pure wire constant-`s` shift for `ShiftKind`. -/
+@[expose] public
 def constShiftKind (kind : ShiftKind) (w s : Nat) (src : Array UInt32) : Array UInt32 :=
   match kind with
   | .shl => constShlVec w s src
@@ -1497,7 +1356,7 @@ private theorem nat_mod_two_pow_succ_loc (n p : Nat) :
     rw [hmod, hdiv, h0] at h; omega
 
 /-- Uniform barrel shifter over `nw` stages (`0 .. nw - 1`). -/
-def blastVarShiftGo (kind : ShiftKind) (w : Nat) (rhs : Array UInt32) :
+@[expose] public def blastVarShiftGo (kind : ShiftKind) (w : Nat) (rhs : Array UInt32) :
     Nat → Nat → Aig → Array UInt32 → Option (Aig × Array UInt32)
   | 0, _, g, cur => some (g, cur)
   | rem + 1, p, g, cur =>
@@ -1506,6 +1365,7 @@ def blastVarShiftGo (kind : ShiftKind) (w : Nat) (rhs : Array UInt32) :
     | none => none
     | some (g1, cur') => blastVarShiftGo kind w rhs rem (p + 1) g1 cur'
 
+@[expose] public
 def blastVarShiftVec (kind : ShiftKind) (g : Aig) (w nw : Nat) (lhs rhs : Array UInt32) :
     Option (Aig × Array UInt32) :=
   blastVarShiftGo kind w rhs nw 0 g lhs
@@ -1545,7 +1405,7 @@ private theorem blastVarShiftGo_ok (kind : ShiftKind) {w nw : Nat} {rhs : Array 
     rw [← hbit] at hsplit; rw [hsplit]
     cases htb : vr.getLsbD p <;> simp [htb] at hm1 ⊢ <;> exact hm1
 
-theorem blastVarShiftVec_ok (kind : ShiftKind) {g g' : Aig} {w nw : Nat}
+public theorem blastVarShiftVec_ok (kind : ShiftKind) {g g' : Aig} {w nw : Nat}
     {lhs rhs out : Array UInt32}
     (hg : BlastAigWf g) (hl : VecWf g w lhs) (hr : VecWf g nw rhs)
     (hm : blastVarShiftVec kind g w nw lhs rhs = some (g', out)) :
@@ -1567,5 +1427,4 @@ theorem blastVarShiftVec_ok (kind : ShiftKind) {g g' : Aig} {w nw : Nat}
   | ushr => rw [BitVec.ushiftRight_eq']; exact hfin
   | ashr => exact hfin
 
-end
 end LeanQbe.T.Examples.Cec

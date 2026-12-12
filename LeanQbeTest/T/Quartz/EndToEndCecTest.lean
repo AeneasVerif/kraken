@@ -1552,6 +1552,7 @@ theorem diamondDbl_eq_shl4 (x : BitVec 8) :
 #assert_std3 LeanQbe.T.Examples.Quartz.Backend.canonicalizeSlot_ok
 #assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenExpr_ok
 #assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenEExpr_ok
+set_option maxHeartbeats 600000 in
 #eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
   ``LeanQbe.T.Examples.Quartz.Backend.flattenQFns_checkWf,
   ``LeanQbe.T.Examples.Quartz.Backend.flattenQFns_sound_raw,

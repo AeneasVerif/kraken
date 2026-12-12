@@ -501,9 +501,6 @@ open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 
 private theorem lrat_natToBytes_eq : natToBytes = Dimacs.natToBytes := rfl
-private theorem lrat_encodeDimacsClause_eq :
-    encodeDimacsClause = Dimacs.encodeDimacsClause := rfl
-private theorem lrat_encodeDimacsLit_eq : encodeDimacsLit = Dimacs.encodeDimacsLit := rfl
 
 public theorem decLenNat_eq_natToBytes_length (n : Nat) :
     decLenNat n = (natToBytes n).length := by
@@ -511,10 +508,9 @@ public theorem decLenNat_eq_natToBytes_length (n : Nat) :
   | ind n ih =>
     unfold decLenNat
     by_cases h10 : n < 10
-    · simp only [h10, ↓reduceIte, lrat_natToBytes_eq, Dimacs.natToBytes_lt_10 h10,
-        List.length_singleton]
-    · simp only [h10, ↓reduceIte, lrat_natToBytes_eq,
-        Dimacs.natToBytes_ge_10 (Nat.le_of_not_lt h10), List.length_append, List.length_singleton]
+    · simp only [h10, ↓reduceIte, Dimacs.natToBytes_lt_10 h10, List.length_singleton]
+    · simp only [h10, ↓reduceIte, Dimacs.natToBytes_ge_10 (Nat.le_of_not_lt h10),
+        List.length_append, List.length_singleton]
       rw [← lrat_natToBytes_eq, ih (n / 10) (Nat.div_lt_self (by omega) (by decide)), Nat.add_comm]
 
 public theorem litToDimacs_ofNat {loc : Nat} (hloc : loc < 2 ^ 32) :
@@ -559,8 +555,7 @@ public theorem andGateClauses1_encode (o a b : Nat) :
       (encodeDimacsLit (dimacsLitOf0 o) ++ encodeDimacsLit (dimacsLitOf0 (a ^^^ 1)) ++
         encodeDimacsLit (dimacsLitOf0 (b ^^^ 1)) ++ [asciiZero, asciiNewline]) := by
   simp only [andGateClauses1, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    lrat_encodeDimacsClause_eq, Dimacs.encodeDimacsClause_ofLiterals,
-    ← lrat_encodeDimacsLit_eq, List.append_assoc]
+    Dimacs.encodeDimacsClause_ofLiterals, List.append_assoc]
 
 public theorem targetClauses1_encode (tl rl rhs : Nat) :
     (targetClauses1 tl rl rhs).flatMap encodeDimacsClause =
@@ -573,8 +568,7 @@ public theorem targetClauses1_encode (tl rl rhs : Nat) :
           [asciiZero, asciiNewline]) := by
   unfold targetClauses1
   split <;> simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    lrat_encodeDimacsClause_eq, Dimacs.encodeDimacsClause_ofLiterals,
-    ← lrat_encodeDimacsLit_eq, List.append_assoc]
+    Dimacs.encodeDimacsClause_ofLiterals, List.append_assoc]
 
 public theorem coneDimacsHdr_length (nv nc : Nat) :
     (dimacsHeaderPrefix ++ natToBytes nv ++ [asciiSpace] ++

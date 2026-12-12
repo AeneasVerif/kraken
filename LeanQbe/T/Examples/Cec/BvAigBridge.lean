@@ -195,7 +195,7 @@ private theorem boolListToNat_testBit :
     rw [Nat.testBit_succ, hdiv, ih]
 
 /-- Well-formedness of `blastWordsToAigerMiter`. -/
-public theorem blastWordsToAigerMiter_wf {ws : List Nat} {e : BVLogicalExpr} {gSeq : AigerSeq}
+private theorem blastWordsToAigerMiter_wf {ws : List Nat} {e : BVLogicalExpr} {gSeq : AigerSeq}
     (hparse : BVProg.parseWords ws = some e)
     (hblast : blastWordsToAigerMiter ws = some gSeq) :
     gSeq.Wf ∧ gSeq.L = 0 ∧ gSeq.O ≤ 256 := by
