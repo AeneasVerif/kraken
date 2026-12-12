@@ -119,10 +119,8 @@ private theorem bv4_concat_assoc (a b c d : BitVec 1) :
   let linkPc := regPc + (if ex.latched_compr != 0#1 then 2#32 else 4#32)
   let stVal := if ex.latched_stalu != 0#1 then ex.alu_out_q else ex.reg_out
   let wrData :=
-    if inFetch then
-      (if ex.latched_branch != 0#1 then linkPc
-       else if ex.latched_store != 0#1 then stVal else 0#32)
-    else 0#32
+    if ex.latched_branch != 0#1 then linkPc
+    else if ex.latched_store != 0#1 then stVal else 0#32
   let ren2Mask :=
     !(cl.is_slli_srli_srai != 0#1) && !(cl.is_jalr_addi_slti_sltiu_xori_ori_andi != 0#1) &&
     !(cl.is_lui_auipc_jal != 0#1) && !(cl.is_lb_lh_lw_lbu_lhu != 0#1)
@@ -305,7 +303,6 @@ theorem fsmFetchLive_eq (inp : StepFsmIn) :
   let rs2 := if d.decoded_rs2 != 0#5 then inp.cpuregs_rdata2 else 0#32
   let pcpiReady := inp.pcpi_mul_ready != 0#1
   let pcpiWr := if pcpiReady then inp.pcpi_mul_wr else 0#1
-  let pcpiRd := if pcpiReady then inp.pcpi_mul_rd else 0#32
   let bTrap := inp.instr_trap != 0#1
   let bLui := !bTrap && (cl.is_lui_auipc_jal != 0#1)
   let bLoad := !bTrap && !bLui && (cl.is_lb_lh_lw_lbu_lhu != 0#1)
@@ -335,12 +332,12 @@ theorem fsmFetchLive_eq (inp : StepFsmIn) :
     else cpuStateExec
   { reg_op1 := op1
     reg_op2 := op2
-    reg_sh := if bTrap || bDef then rs2.extractLsb' 0 5 else 0#5
+    reg_sh := rs2.extractLsb' 0 5
     pcpi_valid :=
       if bTrap then
         BitVec.ofBool (!(pcpiReady || (ex.pcpi_timeout != 0#1) || (fl.instr_ecall_ebreak != 0#1)))
       else ex.pcpi_valid
-    reg_out := if trapFin then pcpiRd else 0#32
+    reg_out := inp.pcpi_mul_rd
     latched_store := if trapFin then pcpiWr else ex.latched_store
     do_rinst := doRinst
     cpu_state := nxtState }
@@ -378,11 +375,16 @@ theorem fsmLdRs1Live_eq (inp : StepFsmIn) :
     if (dm.instr_lb != 0#1) || (dm.instr_lbu != 0#1) then 2#2
     else if (dm.instr_lh != 0#1) || (dm.instr_lhu != 0#1) then 1#2
     else if dm.instr_lw != 0#1 then 0#2 else m.mem_wordsize
-  let lVal :=
-    if ex.latched_is_lu != 0#1 then inp.mem_rdata_word
-    else if ex.latched_is_lh != 0#1 then (inp.mem_rdata_word.extractLsb' 0 16).signExtend 32
-    else if ex.latched_is_lb != 0#1 then (inp.mem_rdata_word.extractLsb' 0 8).signExtend 32
-    else 0#32
+  let rword := inp.mem_rdata_word
+  let lLo8 := rword.extractLsb' 0 8
+  let lMid8 :=
+    if (ex.latched_is_lu != 0#1) || (ex.latched_is_lh != 0#1) then rword.extractLsb' 8 8
+    else if ex.latched_is_lb != 0#1 then (rword.extractLsb' 7 1).signExtend 8 else 0#8
+  let lHi16 :=
+    if ex.latched_is_lu != 0#1 then rword.extractLsb' 16 16
+    else if ex.latched_is_lh != 0#1 then (rword.extractLsb' 15 1).signExtend 16
+    else if ex.latched_is_lb != 0#1 then (rword.extractLsb' 7 1).signExtend 16 else 0#16
+  let lVal := lHi16 ++ (lMid8 ++ lLo8)
   let addrSum := ex.reg_op1 + d.decoded_imm
   { e_reg_out := regPc + d.decoded_imm
     e_lat_rd := if eBr then 0#5 else ex.latched_rd
@@ -404,7 +406,7 @@ theorem fsmLdRs1Live_eq (inp : StepFsmIn) :
     l_lat_lu := if lLaunch then cl.is_lbu_lhu_lw else ex.latched_is_lu
     l_lat_lh := if lLaunch then dm.instr_lh else ex.latched_is_lh
     l_lat_lb := if lLaunch then dm.instr_lb else ex.latched_is_lb
-    l_reg_out := if lFin then lVal else 0#32
+    l_reg_out := lVal
     l_cpu_state := if lFin then cpuStateFetch else ex.cpu_state
     l_dec_trig := if lFin then 1#1 else BitVec.ofBool defTrig
     l_dec_pseudo := BitVec.ofBool lFin }
@@ -458,7 +460,7 @@ theorem fsmExecMemLive_eq (inp : StepFsmIn) :
         else if isLdRs1 then l1.reg_out
         else if isExec then em.e_reg_out
         else if isLdmem then em.l_reg_out else 0#32
-      reg_sh := if !rstn then 0#5 else if isLdRs1 then l1.reg_sh else 0#5
+      reg_sh := if isLdRs1 then l1.reg_sh else 0#5
       alu_out_q := inp.alu_out
       dbg_pc_hi := ex.reg_pc_hi.extractLsb' 0 11
       pcpi_insn := ex.pcpi_insn
@@ -924,7 +926,7 @@ theorem qPicoRv32_reset_step (st : PicoRv32State) (inp : PicoRv32In)
     s'.core.exec.latched_branch = 0#1 ∧
     s'.core.exec.latched_rd = 2#5 ∧
     s'.core.exec.reg_out = stackAddr ∧
-    s'.core.exec.reg_sh = 0#5 ∧
+    (st.core.exec.cpu_state ≠ cpuStateLdRs1 → s'.core.exec.reg_sh = 0#5) ∧
     s'.core.mem.mem_state = 0#2 ∧
     s'.core.mem.mem_valid = 0#1 ∧
     s'.core.mem.mem_do_prefetch = 0#1 ∧
@@ -957,7 +959,8 @@ theorem qPicoRv32_reset_step (st : PicoRv32State) (inp : PicoRv32In)
   simp only [show (0#1 != 0#1) = false from rfl, show BitVec.ofBool false = 0#1 from rfl,
     show BitVec.ofBool true = 1#1 from rfl, Bool.false_and, Bool.and_false, Bool.not_false,
     Bool.or_true, Bool.true_or, Bool.false_eq_true, ↓reduceIte, and_self]
-  repeat' (first | refine ⟨?_, ?_⟩ | exact trivial | rfl)
+  repeat' (first | refine ⟨?_, ?_⟩ | exact trivial | rfl |
+    (intro hNe; simp only [beq_eq_false_iff_ne.mpr hNe, Bool.false_eq_true, ↓reduceIte]))
 
 /-- **Post-Reset SP Initialization Theorem (`qPicoRv32_post_reset_sp_init`):**
 One cycle after `qPicoRv32_reset_step` with `inp1.resetn = 1#1` and `inp1.mem_ready = 0#1`,
@@ -1742,6 +1745,31 @@ theorem qPicoRv32_exec_opReg_nonvacuous (st0 : PicoRv32State) :
   · unfold readReg writeReg regStorageIdx
     rw [QVec.getD_set_ne _ _ _ (by decide)]
     exact hRead2
+
+/-! ## 6. R96 Silicon-Exact Regression Theorems (`pcpi_timeout` & Ungated `regfifo_wdata`) -/
+
+/-- **`pcpi_timeout` Exact Silicon Update (`qPicoRv32_pcpi_timeout_step`):**
+Directly on `Core.qPicoRv32.stepFn`, `pcpi_timeout` updates unconditionally to
+`resetn && (pcpi_timeout_counter == 0#4)` — independent of `pcpi_valid` and `pcpi_mul_wait` —
+matching `picorv32.v:1517,1558` and fabricated silicon `pcpi_timeout_reg` (`SDFKCNQD`). -/
+theorem qPicoRv32_pcpi_timeout_step (st : PicoRv32State) (inp : PicoRv32In) :
+    (picoRv32Step st inp).1.core.exec.pcpi_timeout =
+      BitVec.ofBool ((inp.resetn != 0#1) && (st.core.exec.pcpi_timeout_counter == 0#4)) := by
+  rw [picoRv32Step_eq]
+  rfl
+
+/-- **Ungated `regfifo_wdata` Silicon Refinement (`qPicoRv32_regfifo_wdata_ungated`):**
+Directly on `Core.qPicoRv32.stepFn`, `out.regfifo_wdata` (= `cpuregs_wdata`) drops the outer
+`cpu_state == cpuStateFetch` gate (matching fabricated silicon `picorv32_..._120..123`). -/
+theorem qPicoRv32_regfifo_wdata_ungated (st : PicoRv32State) (inp : PicoRv32In) :
+    let ex := st.core.exec
+    let linkPc := (ex.reg_pc_hi ++ 0#1) + (if ex.latched_compr != 0#1 then 2#32 else 4#32)
+    let stVal := if ex.latched_stalu != 0#1 then ex.alu_out_q else ex.reg_out
+    (picoRv32Step st inp).2.regfifo_wdata =
+      if ex.latched_branch != 0#1 then linkPc
+      else if ex.latched_store != 0#1 then stVal else 0#32 := by
+  rw [picoRv32Step_eq]
+  rfl
 
 end
 
