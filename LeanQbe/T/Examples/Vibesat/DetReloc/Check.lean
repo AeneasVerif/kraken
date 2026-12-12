@@ -6,27 +6,20 @@ module
 
 public import LeanQbe.T.Det.RelocLockstep
 public import LeanQbe.T.Examples.Kissat.DetReloc.All
-public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckBase
-public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckHostS0
-public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckHostS1
-public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNames
+public import LeanQbe.T.Examples.Vibesat.DetReloc.Cfg
 public import LeanQbe.T.Examples.Vibesat.Src.Full
-import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S0
-import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S1
-import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S2
-import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S3
-import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S4
-import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S5
 import LeanQbe.T.FlatLemmas
 
 /-!
-# Sharded 5-Region Relocation Checking for Vibesat (`Vibesat.DetReloc.Check`)
+# Unified 5-Region Relocation Checking for Vibesat (`Vibesat.DetReloc.Check`)
 
-Reuses `449/454` Kissat leaf functions with ZERO extra `t_kernel_rfl` work via
-`Kissat.DetReloc.kissat_calleeRelocChecked_extendRegions` (`RelocExtend.lean`) and
-`Fn.relocCheckEntry_extendRegions`, and runs `t_kernel_rfl` on ONLY the `22` Vibesat-only
-functions (`18` `XorGaussWasm` + `3` `Vibesat.Src.Search` phase fns + `1` `vibesat_solve_bytes_wasm`
-entry wrapper).
+Consolidates `CheckBase`, `CheckNames`, `CheckHostS0..1`, and `CheckNoS3S0..5` (`11` files -> `1`):
+- Reuses all `449` Kissat leaf functions with ZERO `relocCheck` re-execution via
+  `Kissat.DetReloc.kissat_calleeRelocChecked_extendRegions` (`Det/RelocExtend.lean`).
+- Uses a single `O(1)` `Trie`-indexed call-target check (`kissat40_callsIn_k40`) shared with
+  `DetEnv.lean` (eliminating all `6` `CheckNoS3S0..5` shard files and `DetEnv`'s separate scan).
+- Runs `fnsRelocChecked` on ONLY the `23` Vibesat tail phase functions (`18` `XorGaussWasm` +
+  `2` `Cardinality` + `3` `Vibesat.Src.Search` phase fns).
 -/
 
 set_option autoImplicit false
@@ -39,26 +32,202 @@ open LeanQbe.T.Examples.Vibesat.Src
 
 @[expose] public section
 
-/-- All `23` new Vibesat host phase functions (`18` `XorGaussWasm` + `2` `Cardinality` +
-`3` `Search`). -/
-def vibesatHostNewPhaseFns : List Fn :=
-  (XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns.take 3
+/-- All `40` shared Kissat leaf modules (`Float64..Walk`). -/
+def kissat40Fns : List Fn :=
+  Kissat.Src.Float64.fns ++ Kissat.Src.Dimacs.fns ++ Kissat.Src.Limits.fns ++
+  Kissat.Src.Arena.fns ++ Kissat.Src.Watch.fns ++ Kissat.Src.Heap.fns ++
+  Kissat.Src.Backtrack.fns ++ Kissat.Src.Clause.fns ++ Kissat.Src.Tiers.fns ++
+  Kissat.Src.Bump.fns ++ Kissat.Src.Internal.fns ++ Kissat.Src.PropSearch.fns ++
+  Kissat.Src.Parse.fns ++ Kissat.Src.Collect.fns ++ Kissat.Src.Compact.fns ++
+  Kissat.Src.Reduce.fns ++ Kissat.Src.Deduce.fns ++ Kissat.Src.Minimize.fns ++
+  Kissat.Src.Learn.fns ++ Kissat.Src.Analyze.fns ++ Kissat.Src.Decide.fns ++
+  Kissat.Src.Restart.fns ++ Kissat.Src.Extend.fns ++ Kissat.Src.Lucky.fns ++
+  Kissat.Src.Vivify.fns ++ Kissat.Src.Backbone.fns ++ Kissat.Src.Transitive.fns ++
+  Kissat.Src.Substitute.fns ++ Kissat.Src.Dense.fns ++ Kissat.Src.Congruence.fns ++
+  Kissat.Src.Kitten.fns ++ Kissat.Src.Sweep.fns ++ Kissat.Src.Forward.fns ++
+  Kissat.Src.Gates.fns ++ Kissat.Src.Definition.fns ++ Kissat.Src.Eliminate.fns ++
+  Kissat.Src.Factor.fns ++ Kissat.Src.Reorder.fns ++ Kissat.Src.Probe.fns ++
+  Kissat.Src.Walk.fns
+
+/-- Top-level `.hdr`-only entry wrapper `vibesat_solve_bytes_wasm`. -/
+abbrev fnVibesatSolveBytesWasm : Fn := Vibesat.Src.Search.fns[3]
+
+/-- Top-level Wasm-carving entry function `vibesat_solve_bytes`. -/
+abbrev fnVibesatSolveBytes : Fn := Vibesat.Src.Search.fns[4]
+
+/-- The three Kissat search-phase functions not linked directly under their `kissat_*` names. -/
+def kissatSearch3Names : List Sym :=
+  ["kissat_preprocess", "kissat_simplify", "kissat_search"]
+
+def kissat40PhaseTbl : SigTable :=
+  kissatPhaseTbl.filter fun p => !kissatSearch3Names.contains p.1
+
+def vibesatHostPhaseTbl : SigTable :=
+  vibesatNewPhaseTbl ++ kissat40PhaseTbl
+
+/-- Combined `SigLookup` over lowered Wasm `guestTbl` and `vibesatHostPhaseTbl`. -/
+def vibesatFullSigs (guestTbl : SigTable) : SigLookup :=
+  fun f => (vibesatHostPhaseTbl.lookup f).or (guestTbl.lookup f)
+
+mutual
+def tflatCallsPred (keep : Sym → Bool) {rs : List Ty} : TFlat rs → Bool
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .callInd _ _ _ k =>
+      tflatCallsPred keep k
+  | .call f _ _ k _ => keep f && tflatCallsPred keep k
+  | .callTable tbl _ _ _ k => tbl.targets.all keep && tflatCallsPred keep k
+  | .stackalloc _ _ _ b k => tflatCallsPred keep b && tflatCallsPred keep k
+  | .jnz _ t e => tflatCallsPred keep t && tflatCallsPred keep e
+  | .jump _ _ | .ret _ | .hlt | .exit _ _ => true
+  | .group bodies k => tblocksCallsPred keep bodies && tflatCallsPred keep k
+
+def tblocksCallsPred (keep : Sym → Bool) {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → Bool
+  | _, .nil => true
+  | _, .cons b bs => tflatCallsPred keep b && tblocksCallsPred keep bs
+end
 
 end
 
-public section
+private def vibesatHostNewHints : Sym → BlockHints
+  | _ => .empty
 
-theorem vibesatRelocCfg_fieldRangesScalar : vibesatRelocCfg.fieldRangesScalar = true := rfl
+private def vibesatHostNewPhaseFns : List Fn :=
+  (XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns.take 3
 
-private theorem vibesatNewPhaseTbl_length : vibesatNewPhaseTbl.length = 24 := rfl
+@[expose] public def symHash (s : Sym) : Nat :=
+  s.toByteArray.data.toList.foldl (fun h b => (h * 31 + b.toNat) % 1024) 0
 
-/-- All `23` Vibesat-only host phase functions pass `fnsRelocChecked` in `vibesatRelocCfg`. -/
-theorem vibesatHostNew_relocChecked :
+@[expose] public def insertSym (t : Trie (List Sym)) (k : Sym) : Trie (List Sym) :=
+  let h := symHash k
+  t.insert h (k :: (t.find? h).getD [])
+
+@[expose] public def buildSymTrie (xs : List Sym) : Trie (List Sym) :=
+  xs.foldl insertSym .empty
+
+@[expose] public def k40SymTrie : Trie (List Sym) :=
+  buildSymTrie (kissat40Fns.map Fn.name)
+
+@[expose] public def symTrieContains (t : Trie (List Sym)) (k : Sym) : Bool :=
+  ((t.find? (symHash k)).getD []).contains k
+
+private theorem foldl_insertSym_mem :
+    ∀ (xs : List Sym) (t : Trie (List Sym)) (acc : List Sym),
+      (∀ h k, k ∈ (t.find? h).getD [] → k ∈ acc) →
+      ∀ h k, k ∈ ((xs.foldl insertSym t).find? h).getD [] → k ∈ xs ∨ k ∈ acc
+  | [], t, acc, ht, h, k, hk => .inr (ht h k hk)
+  | x :: xs, t, acc, ht, h, k, hk => by
+    have ht' : ∀ h' k', k' ∈ ((insertSym t x).find? h').getD [] → k' ∈ x :: acc := by
+      intro h' k' hk'
+      dsimp only [insertSym] at hk'
+      by_cases heq : h' = symHash x
+      · subst heq
+        rw [Trie.find?_insert_self] at hk'
+        simp only [Option.getD_some, List.mem_cons] at hk'
+        rcases hk' with rfl | hprev
+        · exact List.mem_cons_self
+        · exact List.mem_cons_of_mem x (ht _ _ hprev)
+      · rw [Trie.find?_insert_ne t _ heq] at hk'
+        exact List.mem_cons_of_mem x (ht _ _ hk')
+    rcases foldl_insertSym_mem xs (insertSym t x) (x :: acc) ht' h k hk with h1 | h2
+    · exact .inl (List.mem_cons_of_mem x h1)
+    · simp only [List.mem_cons] at h2
+      rcases h2 with rfl | hacc
+      · exact .inl List.mem_cons_self
+      · exact .inr hacc
+
+private theorem mem_of_symTrieContains {xs : List Sym} {k : Sym}
+    (hc : symTrieContains (buildSymTrie xs) k = true) : k ∈ xs := by
+  have hm : k ∈ ((buildSymTrie xs).find? (symHash k)).getD [] :=
+    List.mem_of_elem_eq_true hc
+  rcases foldl_insertSym_mem xs .empty []
+      (fun _ _ hk => by simp [Trie.find?_empty] at hk) (symHash k) k hm with h1 | h2
+  · exact h1
+  · cases h2
+
+public theorem mem_k40_of_symTrieContains {g : Sym}
+    (hg : symTrieContains k40SymTrie g = true) : g ∈ kissat40Fns.map Fn.name :=
+  mem_of_symTrieContains hg
+
+private theorem kissat40PhaseTbl_in_k40Trie :
+    (kissat40PhaseTbl.map Prod.fst).all (symTrieContains k40SymTrie) = true := by
+  t_kernel_rfl
+
+private theorem kissat40PhaseTbl_mem_k40 {g : Sym} (hg : g ∈ kissat40PhaseTbl.map Prod.fst) :
+    g ∈ kissat40Fns.map Fn.name :=
+  mem_k40_of_symTrieContains (List.all_eq_true.mp kissat40PhaseTbl_in_k40Trie g hg)
+
+public theorem vibesatRelocCfg_fieldRangesScalar : vibesatRelocCfg.fieldRangesScalar = true := rfl
+
+private theorem vibesatHostNew_relocChecked_0 :
     fnsRelocChecked vibesatRelocCfg vibesatHostPhaseTbl vibesatHostNewHints
-      vibesatHostNewPhaseFns = true :=
-  fnsRelocChecked_append
-    (fnsRelocChecked_append vibesat_xorGauss_relocChecked vibesat_card_relocChecked)
-    vibesat_search3_relocChecked
+      (vibesatHostNewPhaseFns.take 18) = true := by
+  t_kernel_rfl
+
+private theorem vibesatHostNew_relocChecked_1 :
+    fnsRelocChecked vibesatRelocCfg vibesatHostPhaseTbl vibesatHostNewHints
+      (vibesatHostNewPhaseFns.drop 18) = true := by
+  t_kernel_rfl
+
+private theorem vibesatHostNew_relocChecked :
+    fnsRelocChecked vibesatRelocCfg vibesatHostPhaseTbl vibesatHostNewHints
+      vibesatHostNewPhaseFns = true := by
+  rw [← List.take_append_drop 18 vibesatHostNewPhaseFns]
+  exact List.all_eq_true.mpr fun fn hfn => by
+    rcases List.mem_append.mp hfn with h0 | h1
+    · exact List.all_eq_true.mp vibesatHostNew_relocChecked_0 fn h0
+    · exact List.all_eq_true.mp vibesatHostNew_relocChecked_1 fn h1
+
+mutual
+public theorem tflatCallsPred_mono {p q : Sym → Bool} (hpq : ∀ g, p g = true → q g = true)
+    {rs : List Ty} : (tf : TFlat rs) → tflatCallsPred p tf = true → tflatCallsPred q tf = true
+  | .let_ _ k, h | .roAddr _ k, h | .fnAddr _ k, h | .load _ _ k, h | .store _ _ k, h
+  | .callInd _ _ _ k, h => tflatCallsPred_mono hpq k h
+  | .call f _ _ k _, h => by
+      simp only [tflatCallsPred, Bool.and_eq_true] at h ⊢
+      exact ⟨hpq f h.1, tflatCallsPred_mono hpq k h.2⟩
+  | .callTable tbl _ _ _ k, h => by
+      simp only [tflatCallsPred, Bool.and_eq_true, List.all_eq_true] at h ⊢
+      exact ⟨fun f hf => hpq f (h.1 f hf), tflatCallsPred_mono hpq k h.2⟩
+  | .stackalloc _ _ _ b k, h => by
+      simp only [tflatCallsPred, Bool.and_eq_true] at h ⊢
+      exact ⟨tflatCallsPred_mono hpq b h.1, tflatCallsPred_mono hpq k h.2⟩
+  | .jnz _ t e, h => by
+      simp only [tflatCallsPred, Bool.and_eq_true] at h ⊢
+      exact ⟨tflatCallsPred_mono hpq t h.1, tflatCallsPred_mono hpq e h.2⟩
+  | .jump _ _, h | .ret _, h | .hlt, h | .exit _ _, h => h
+  | .group bodies k, h => by
+      simp only [tflatCallsPred, Bool.and_eq_true] at h ⊢
+      exact ⟨tblocksCallsPred_mono hpq bodies h.1, tflatCallsPred_mono hpq k h.2⟩
+
+private theorem tblocksCallsPred_mono {p q : Sym → Bool} (hpq : ∀ g, p g = true → q g = true)
+    {rs : List Ty} : {sig : List (List Ty)} → (bs : TBlocks rs sig) →
+    tblocksCallsPred p bs = true → tblocksCallsPred q bs = true
+  | _, .nil, h => h
+  | _, .cons b bs, h => by
+      simp only [tblocksCallsPred, Bool.and_eq_true] at h ⊢
+      exact ⟨tflatCallsPred_mono hpq b h.1, tblocksCallsPred_mono hpq bs h.2⟩
+end
+
+mutual
+private theorem tflatCallsPred_true {rs : List Ty} :
+    (tf : TFlat rs) → tflatCallsPred (fun _ => true) tf = true
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .callInd _ _ _ k =>
+      tflatCallsPred_true k
+  | .call _ _ _ k _ => by simp [tflatCallsPred, tflatCallsPred_true k]
+  | .callTable _ _ _ _ k => by simp [tflatCallsPred, tflatCallsPred_true k]
+  | .stackalloc _ _ _ b k => by
+      simp [tflatCallsPred, tflatCallsPred_true b, tflatCallsPred_true k]
+  | .jnz _ t e => by simp [tflatCallsPred, tflatCallsPred_true t, tflatCallsPred_true e]
+  | .jump _ _ | .ret _ | .hlt | .exit _ _ => rfl
+  | .group bodies k => by
+      simp [tflatCallsPred, tblocksCallsPred_true bodies, tflatCallsPred_true k]
+
+private theorem tblocksCallsPred_true {rs : List Ty} :
+    {sig : List (List Ty)} → (bs : TBlocks rs sig) → tblocksCallsPred (fun _ => true) bs = true
+  | _, .nil => rfl
+  | _, .cons b bs => by
+      simp [tblocksCallsPred, tflatCallsPred_true b, tblocksCallsPred_true bs]
+end
 
 /-! ## Soundness-Preserving `sigs` Monotonicity & Composed `CalleeRelocChecked` -/
 
@@ -104,281 +273,6 @@ private theorem checkCallTableTarget_sigs_mono {cfg : RelocCfg} {sigs₁ sigs₂
   | some sig => rw [hsig] at h; rw [hmono f sig hk hsig]; exact h
 
 mutual
-private theorem relocCheckFlatAux_sigs_mono {cfg : RelocCfg} {sigs₁ sigs₂ : SigLookup}
-    (hmono : ∀ g sig, sigs₁ g = some sig → sigs₂ g = some sig)
-    {hints : BlockHints} {retKinds : List RKind} {rs : List Ty}
-    {ls : List (List LabelSpec)} {nv : Nat} {env : Trie VarInfo} {hid hid' : Nat}
-    {hdrOnly : Bool} :
-    (tf : TFlat rs) →
-    relocCheckFlatAux cfg sigs₁ hints retKinds ls nv env hid tf hdrOnly = some hid' →
-    relocCheckFlatAux cfg sigs₂ hints retKinds ls nv env hid tf hdrOnly = some hid'
-  | .let_ _ k, h => by
-    dsimp only [relocCheckFlatAux] at h ⊢
-    cases ho : checkOp cfg nv env _ with
-    | none => rw [ho] at h; cases h
-    | some vis =>
-      rw [ho] at h; dsimp only at h ⊢
-      split at h
-      · next hl => simp only [hl, ↓reduceIte]; exact relocCheckFlatAux_sigs_mono hmono k h
-      · cases h
-  | .roAddr _ _, h => by cases h
-  | .fnAddr _ _, h => by cases h
-  | .load t a k, h => by
-    dsimp only [relocCheckFlatAux] at h ⊢
-    cases hai : argInfo nv env i64 a with
-    | none => simp [hai] at h
-    | some ai =>
-      simp only [hai] at h ⊢
-      cases hdrOnly with
-      | true =>
-        cases hld : checkLoadAddrHdr cfg t ai.kind with
-        | none => rw [hld] at h; cases h
-        | some _ => rw [hld] at h; exact relocCheckFlatAux_sigs_mono hmono k h
-      | false =>
-        cases hld : checkLoadAddr cfg t ai.kind with
-        | none => rw [hld] at h; cases h
-        | some _ => rw [hld] at h; exact relocCheckFlatAux_sigs_mono hmono k h
-  | .store (t := t) v a k, h => by
-    dsimp only [relocCheckFlatAux] at h ⊢
-    cases hvi : argInfo nv env t v with
-    | none => simp [hvi] at h
-    | some vi =>
-      cases hai : argInfo nv env i64 a with
-      | none => simp [hvi, hai] at h
-      | some ai =>
-        simp only [hvi, hai] at h ⊢
-        cases hdrOnly with
-        | true =>
-          cases hst : checkStoreAddrHdr cfg t vi.kind ai.kind with
-          | false => rw [hst] at h; cases h
-          | true => rw [hst] at h; exact relocCheckFlatAux_sigs_mono hmono k h
-        | false =>
-          cases hst : checkStoreAddr cfg t vi.kind ai.kind with
-          | none => rw [hst] at h; cases h
-          | some _ => rw [hst] at h; exact relocCheckFlatAux_sigs_mono hmono k h
-  | .call f (as := _) (bs := _) _ k _, h => by
-    dsimp only [relocCheckFlatAux] at h ⊢
-    cases hsig : sigs₁ f with
-    | none => rw [hsig] at h; cases h
-    | some sig =>
-      rw [hsig] at h; rw [hmono f sig hsig]
-      dsimp only at h ⊢
-      split at h
-      · next hc => simp only [hc, ↓reduceIte]; exact relocCheckFlatAux_sigs_mono hmono k h
-      · cases h
-  | .callTable tbl bs idx args k, h => by
-    dsimp only [relocCheckFlatAux] at h ⊢
-    cases hii : argInfo nv env i32 idx with
-    | none => simp [hii] at h
-    | some ii =>
-      simp only [hii] at h ⊢
-      split at h
-      · next hsc =>
-        simp only [hsc, ↓reduceIte]
-        have hmono' : ∀ g sig, (fun _ => true) g = true →
-            sigs₁ g = some sig → sigs₂ g = some sig :=
-          fun g sig _ hg => hmono g sig hg
-        cases hrk : inferCallTableRetKinds sigs₁ bs tbl.targets with
-        | none => rw [hrk] at h; cases h
-        | some retKs =>
-          rw [hrk] at h
-          rw [inferCallTableRetKinds_sigs_mono hmono' bs (by simp) hrk]
-          dsimp only at h ⊢
-          split at h
-          · next hcond =>
-            simp only [Bool.and_eq_true, List.all_eq_true] at hcond
-            have hcond2 : (retKs.length == bs.length &&
-                tbl.targets.all (checkCallTableTarget cfg sigs₂ nv env bs args retKs)) = true := by
-              simp only [Bool.and_eq_true, List.all_eq_true]
-              exact ⟨hcond.1, fun f hf =>
-                checkCallTableTarget_sigs_mono hmono' rfl (hcond.2 f hf)⟩
-            simp only [hcond2, ↓reduceIte]
-            exact relocCheckFlatAux_sigs_mono hmono k h
-          · cases h
-      · cases h
-  | .callInd fn _ _ k, h => by
-    dsimp only [relocCheckFlatAux] at h ⊢
-    cases hfi : argInfo nv env i64 fn with
-    | none => simp [hfi] at h
-    | some fi =>
-      simp only [hfi] at h ⊢
-      cases fi with | mk fk _ _ _ =>
-      cases fk <;> try cases h
-      dsimp only at h ⊢
-      split at h
-      · next hc => simp only [hc, ↓reduceIte]; exact relocCheckFlatAux_sigs_mono hmono k h
-      · cases h
-  | .stackalloc _ _ _ _ _, h => by cases h
-  | .jnz _ t e, h => by
-    dsimp only [relocCheckFlatAux] at h ⊢
-    cases hci : argInfo _ _ _ _ with
-    | none => simp [hci] at h
-    | some ci =>
-      simp only [hci] at h ⊢
-      split at h
-      · next hsc =>
-        simp only [hsc, ↓reduceIte]
-        cases hkb : ci.knownBool with
-        | some b =>
-          rw [hkb] at h
-          cases b with
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
-            split at h
-            · next hd => simp only [hd, ↓reduceIte]; exact relocCheckFlatAux_sigs_mono hmono e h
-            · cases h
-          | true =>
-            simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
-            split at h
-            · next hd => simp only [hd, ↓reduceIte]; exact relocCheckFlatAux_sigs_mono hmono t h
-            · cases h
-        | none =>
-          rw [hkb] at h
-          cases ht : relocCheckFlatAux cfg sigs₁ hints retKinds ls nv _ hid t hdrOnly with
-          | none => rw [ht] at h; cases h
-          | some hid1 =>
-            rw [ht] at h
-            rw [relocCheckFlatAux_sigs_mono hmono t ht]
-            exact relocCheckFlatAux_sigs_mono hmono e h
-      · cases h
-  | .jump _ _, h => h
-  | .ret _, h => h
-  | .exit _ _, h => h
-  | .hlt, h => h
-  | .group (sig := sg) bodies k, h => by
-    dsimp only [relocCheckFlatAux] at h ⊢
-    cases hps : pushLabelSpecs hints sg hid [] with
-    | none => rw [hps] at h; cases h
-    | some frame =>
-      rw [hps] at h; dsimp only at h ⊢
-      cases hb : relocCheckBlocksAux cfg sigs₁ hints retKinds (frame :: ls) nv env
-          hid (hid + sg.length) bodies hdrOnly with
-      | none => rw [hb] at h; cases h
-      | some hid2 =>
-        rw [hb] at h
-        rw [relocCheckBlocksAux_sigs_mono hmono bodies hb]
-        exact relocCheckFlatAux_sigs_mono hmono k h
-
-private theorem relocCheckBlocksAux_sigs_mono {cfg : RelocCfg} {sigs₁ sigs₂ : SigLookup}
-    (hmono : ∀ g sig, sigs₁ g = some sig → sigs₂ g = some sig)
-    {hints : BlockHints} {retKinds : List RKind} {rs : List Ty}
-    {ls : List (List LabelSpec)} {nv : Nat} {env : Trie VarInfo} {hintId curHid hid' : Nat}
-    {hdrOnly : Bool} :
-    {sig : List (List Ty)} → (bs : TBlocks rs sig) →
-    relocCheckBlocksAux cfg sigs₁ hints retKinds ls nv env hintId curHid bs hdrOnly = some hid' →
-    relocCheckBlocksAux cfg sigs₂ hints retKinds ls nv env hintId curHid bs hdrOnly = some hid'
-  | [], .nil, h => h
-  | ts :: _, .cons b bs, h => by
-    unfold relocCheckBlocksAux at h ⊢
-    cases hfind : hints.find? hintId <;> simp only [hfind] at h ⊢
-    · split at h
-      · next hl =>
-        simp only [hl, ↓reduceIte]
-        cases hb : relocCheckFlatAux cfg sigs₁ hints retKinds ls (nv + ts.length)
-            (insertRKinds env nv (ts.map fun _ => .scal .any)) curHid b hdrOnly with
-        | none => rw [hb] at h; cases h
-        | some nextHid =>
-          rw [hb] at h
-          rw [relocCheckFlatAux_sigs_mono hmono b hb]
-          exact relocCheckBlocksAux_sigs_mono hmono bs h
-      · cases h
-    · split at h
-      · next hl =>
-        simp only [hl, ↓reduceIte]
-        cases hb : relocCheckFlatAux cfg sigs₁ hints retKinds ls (nv + ts.length)
-            (insertRKinds env nv _) curHid b hdrOnly with
-        | none => rw [hb] at h; cases h
-        | some nextHid =>
-          rw [hb] at h
-          rw [relocCheckFlatAux_sigs_mono hmono b hb]
-          exact relocCheckBlocksAux_sigs_mono hmono bs h
-      · cases h
-end
-
-theorem Func.relocCheck_sigs_mono {cfg : RelocCfg} {sigs₁ sigs₂ : SigLookup}
-    (hmono : ∀ g sig, sigs₁ g = some sig → sigs₂ g = some sig)
-    {hints : BlockHints} {as rs : List Ty} {sig : RelocSig}
-    {f : Func as rs} (h : f.relocCheck cfg sigs₁ hints sig = true) :
-    f.relocCheck cfg sigs₂ hints sig = true := by
-  dsimp only [Func.relocCheck, relocCheckFlat] at h ⊢
-  split at h
-  · next hc =>
-    simp only [hc, ↓reduceIte]
-    rcases Option.isSome_iff_exists.mp h with ⟨hid', haux⟩
-    rw [relocCheckFlatAux_sigs_mono hmono (reifyFunc f) haux]; rfl
-  · cases h
-
-private theorem list_lookup_append (t1 t2 : List (Sym × RelocSig)) (k : Sym) :
-    List.lookup k (t1 ++ t2) = (List.lookup k t1).or (List.lookup k t2) := by
-  induction t1 with
-  | nil => rfl
-  | cons hd tl ih =>
-    rcases hd with ⟨nm, sg⟩
-    dsimp only [List.cons_append, List.lookup]
-    split
-    · rfl
-    · exact ih
-
-private theorem sigTable_lookup_eq_list_lookup (t : SigTable) (k : Sym) :
-    t.lookup k = List.lookup k t := by
-  induction t with
-  | nil => rfl
-  | cons hd tl ih =>
-    rcases hd with ⟨nm, sg⟩
-    dsimp only [SigTable.lookup, List.lookup]
-    by_cases heq : nm = k
-    · subst heq; simp
-    · have h1 : (nm == k) = false := beq_false_of_ne heq
-      have h2 : (k == nm) = false := beq_false_of_ne (Ne.symm heq)
-      simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
-
-private theorem sigTable_lookup_append (t1 t2 : SigTable) (k : Sym) :
-    (t1 ++ t2).lookup k = (t1.lookup k).or (t2.lookup k) := by
-  rw [sigTable_lookup_eq_list_lookup, sigTable_lookup_eq_list_lookup,
-    sigTable_lookup_eq_list_lookup]
-  exact list_lookup_append t1 t2 k
-
-private theorem mem_fst_of_list_lookup :
-    ∀ {t : List (Sym × RelocSig)} {k : Sym} {s : RelocSig},
-      List.lookup k t = some s → k ∈ t.map Prod.fst
-  | [], _, _, h => by cases h
-  | (nm, sg) :: tl, k, s, h => by
-    dsimp only [List.lookup] at h
-    split at h
-    · next hnm => simp only [beq_iff_eq] at hnm; simp [hnm]
-    · simp only [List.map_cons, List.mem_cons]
-      exact .inr (mem_fst_of_list_lookup h)
-
-private theorem mem_fst_of_sigTable_lookup {t : SigTable} {k : Sym} {s : RelocSig}
-    (h : t.lookup k = some s) : k ∈ t.map Prod.fst := by
-  rw [sigTable_lookup_eq_list_lookup] at h
-  exact mem_fst_of_list_lookup h
-
-private theorem list_lookup_filter_fst {α : Type} (p : Sym → Bool) :
-    ∀ (t : List (Sym × α)) (k : Sym), p k = true →
-      List.lookup k (t.filter fun q => p q.1) = List.lookup k t
-  | [], _, _ => rfl
-  | (nm, v) :: tl, k, hk => by
-    dsimp only [List.filter]
-    by_cases hnm : nm = k
-    · subst hnm; simp only [hk, List.lookup, beq_self_eq_true]
-    · have hbeq : (k == nm) = false := beq_false_of_ne (Ne.symm hnm)
-      cases hp : p nm with
-      | false =>
-        rw [list_lookup_filter_fst p tl k hk]
-        simp only [List.lookup, hbeq]
-      | true =>
-        simp only [List.lookup, hbeq]
-        exact list_lookup_filter_fst p tl k hk
-
-private theorem sigTable_lookup_filter_fst (p : Sym → Bool) (t : SigTable) (k : Sym)
-    (hk : p k = true) :
-    SigTable.lookup (List.filter (fun q => p q.1) t) k = t.lookup k := by
-  rw [sigTable_lookup_eq_list_lookup (List.filter (fun q => p q.1) t),
-    sigTable_lookup_eq_list_lookup t]
-  exact list_lookup_filter_fst p t k hk
-
-mutual
 private theorem relocCheckFlatAux_sigs_mono_pred {cfg : RelocCfg} {sigs₁ sigs₂ : SigLookup}
     {keep : Sym → Bool} (hmono : ∀ g sig, keep g = true → sigs₁ g = some sig → sigs₂ g = some sig)
     {hints : BlockHints} {retKinds : List RKind} {rs : List Ty}
@@ -398,8 +292,7 @@ private theorem relocCheckFlatAux_sigs_mono_pred {cfg : RelocCfg} {sigs₁ sigs�
         simp only [hl, ↓reduceIte]
         exact relocCheckFlatAux_sigs_mono_pred hmono k hn h
       · cases h
-  | .roAddr _ _, _, h => by cases h
-  | .fnAddr _ _, _, h => by cases h
+  | .roAddr _ _, _, h | .fnAddr _ _, _, h | .stackalloc _ _ _ _ _, _, h => by cases h
   | .load t a k, hn, h => by
     dsimp only [relocCheckFlatAux] at h ⊢
     cases hai : argInfo nv env i64 a with
@@ -489,7 +382,6 @@ private theorem relocCheckFlatAux_sigs_mono_pred {cfg : RelocCfg} {sigs₁ sigs�
         simp only [hc, ↓reduceIte]
         exact relocCheckFlatAux_sigs_mono_pred hmono k hn h
       · cases h
-  | .stackalloc _ _ _ _ _, _, h => by cases h
   | .jnz _ t e, hn, h => by
     simp only [tflatCallsPred, Bool.and_eq_true] at hn
     dsimp only [relocCheckFlatAux] at h ⊢
@@ -594,18 +486,87 @@ public theorem func_relocCheck_sigs_mono_pred {cfg : RelocCfg} {sigs₁ sigs₂ 
     rw [relocCheckFlatAux_sigs_mono_pred hmono (reifyFunc f) hn haux]; rfl
   · cases h
 
-theorem vibesatHostFns_split :
+private theorem func_relocCheck_sigs_mono {cfg : RelocCfg} {sigs₁ sigs₂ : SigLookup}
+    (hmono : ∀ g sig, sigs₁ g = some sig → sigs₂ g = some sig)
+    {hints : BlockHints} {as rs : List Ty} {sig : RelocSig}
+    {f : Func as rs} (h : f.relocCheck cfg sigs₁ hints sig = true) :
+    f.relocCheck cfg sigs₂ hints sig = true :=
+  func_relocCheck_sigs_mono_pred (fun g sig _ hg => hmono g sig hg)
+    (tflatCallsPred_true (reifyFunc f)) h
+
+private theorem list_lookup_append (t1 t2 : List (Sym × RelocSig)) (k : Sym) :
+    List.lookup k (t1 ++ t2) = (List.lookup k t1).or (List.lookup k t2) := by
+  induction t1 with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨nm, sg⟩
+    dsimp only [List.cons_append, List.lookup]
+    split
+    · rfl
+    · exact ih
+
+private theorem sigTable_lookup_eq_list_lookup (t : SigTable) (k : Sym) :
+    t.lookup k = List.lookup k t := by
+  induction t with
+  | nil => rfl
+  | cons hd tl _ =>
+    rcases hd with ⟨nm, sg⟩
+    dsimp only [SigTable.lookup, List.lookup]
+    by_cases heq : nm = k
+    · subst heq; simp
+    · simp only [beq_false_of_ne heq, beq_false_of_ne (Ne.symm heq),
+        Bool.false_eq_true, ↓reduceIte]
+
+private theorem sigTable_lookup_append (t1 t2 : SigTable) (k : Sym) :
+    (t1 ++ t2).lookup k = (t1.lookup k).or (t2.lookup k) := by
+  rw [sigTable_lookup_eq_list_lookup, sigTable_lookup_eq_list_lookup,
+    sigTable_lookup_eq_list_lookup]
+  exact list_lookup_append t1 t2 k
+
+private theorem mem_fst_of_list_lookup :
+    ∀ {t : List (Sym × RelocSig)} {k : Sym} {s : RelocSig},
+      List.lookup k t = some s → k ∈ t.map Prod.fst
+  | [], _, _, h => by cases h
+  | (nm, _) :: _, k, _, h => by
+    dsimp only [List.lookup] at h
+    split at h
+    · next hnm => simp only [beq_iff_eq] at hnm; simp [hnm]
+    · simp only [List.map_cons, List.mem_cons]
+      exact .inr (mem_fst_of_list_lookup h)
+
+private theorem mem_fst_of_sigTable_lookup {t : SigTable} {k : Sym} {s : RelocSig}
+    (h : t.lookup k = some s) : k ∈ t.map Prod.fst := by
+  rw [sigTable_lookup_eq_list_lookup] at h
+  exact mem_fst_of_list_lookup h
+
+private theorem list_lookup_filter_fst {α : Type} (p : Sym → Bool) :
+    ∀ (t : List (Sym × α)) (k : Sym), p k = true →
+      List.lookup k (t.filter fun q => p q.1) = List.lookup k t
+  | [], _, _ => rfl
+  | (nm, _) :: tl, k, hk => by
+    dsimp only [List.filter]
+    by_cases hnm : nm = k
+    · subst hnm; simp only [hk, List.lookup, beq_self_eq_true]
+    · have hbeq : (k == nm) = false := beq_false_of_ne (Ne.symm hnm)
+      cases hp : p nm with
+      | false =>
+        rw [list_lookup_filter_fst p tl k hk]
+        simp only [List.lookup, hbeq]
+      | true =>
+        simp only [List.lookup, hbeq]
+        exact list_lookup_filter_fst p tl k hk
+
+private theorem sigTable_lookup_filter_fst (p : Sym → Bool) (t : SigTable) (k : Sym)
+    (hk : p k = true) :
+    SigTable.lookup (List.filter (fun q => p q.1) t) k = t.lookup k := by
+  rw [sigTable_lookup_eq_list_lookup (List.filter (fun q => p q.1) t),
+    sigTable_lookup_eq_list_lookup t]
+  exact list_lookup_filter_fst p t k hk
+
+public theorem vibesatHostFns_split :
     Vibesat.Src.Full.vibesatHostFns =
       kissat40Fns ++ ((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns) := by
   simp only [Vibesat.Src.Full.vibesatHostFns, kissat40Fns, List.append_assoc]
-
-private theorem kissat40Fns_eq_shards :
-    kissat40Fns =
-      (((((k40NoS3S0Fns ++ k40NoS3S1Fns) ++ k40NoS3S2Fns) ++ k40NoS3S3Fns) ++
-        k40NoS3S4Fns) ++ k40NoS3S5Fns) := by
-  unfold kissat40Fns k40NoS3S0Fns k40NoS3S1Fns k40NoS3S2Fns k40NoS3S3Fns
-    k40NoS3S4Fns k40NoS3S5Fns
-  simp only [List.append_assoc]
 
 private theorem kissatPhaseTbl_sub_vibesatHost :
     ∀ g sig, (!kissatSearch3Names.contains g) = true →
@@ -620,7 +581,7 @@ private theorem kissatPhaseTbl_sub_vibesatHost :
     rw [Option.none_or, kissat40PhaseTbl]
     exact (sigTable_lookup_filter_fst (fun q => !kissatSearch3Names.contains q)
       kissatPhaseTbl g hg_not).trans hg
-  | some s =>
+  | some _ =>
     have hmem : g ∈ vibesatNewPhaseTbl.map Prod.fst := mem_fst_of_sigTable_lookup hlk
     have hnone := List.all_eq_true.mp hdisj g hmem
     simp [hg] at hnone
@@ -689,7 +650,7 @@ private theorem fullSigs_mono_guest {guestTbl : SigTable}
       rw [hg, Option.some.injEq] at hwg'
       rw [Option.some_or, ← hb, hwg']
 
-theorem kissat40Fns_sub_kissat {fn : Fn} (h : fn ∈ kissat40Fns) :
+public theorem kissat40Fns_sub_kissat {fn : Fn} (h : fn ∈ kissat40Fns) :
     fn ∈ Kissat.Src.Full.kissatModule.fns := by
   change fn ∈ Kissat.Src.Full.kissatFns
   have heq : Kissat.Src.Full.kissatFns = kissat40Fns ++ Kissat.Src.Search.fns := by
@@ -697,29 +658,57 @@ theorem kissat40Fns_sub_kissat {fn : Fn} (h : fn ∈ kissat40Fns) :
   rw [heq]
   exact List.mem_append_left _ h
 
-private theorem kissat40_noSearch3 :
+private abbrev fnCallsInK40 (fn : Fn) : Bool :=
+  tflatCallsPred (symTrieContains k40SymTrie) (reifyFunc fn.body)
+
+private theorem kissat40_callsIn_k40_0 : (kissat40Fns.take 120).all fnCallsInK40 = true := by
+  t_kernel_rfl
+
+private theorem kissat40_callsIn_k40_1 :
+    ((kissat40Fns.drop 120).take 120).all fnCallsInK40 = true := by
+  t_kernel_rfl
+
+private theorem kissat40_callsIn_k40_2 :
+    ((kissat40Fns.drop 240).take 120).all fnCallsInK40 = true := by
+  t_kernel_rfl
+
+private theorem kissat40_callsIn_k40_3 : (kissat40Fns.drop 360).all fnCallsInK40 = true := by
+  t_kernel_rfl
+
+/-- Single `O(1)`-trie call-closure certificate for all `449` Kissat leaf functions
+(shared by `Check.lean` and `DetEnv.lean`, replacing all `6` `CheckNoS3S0..5` shards). -/
+public theorem kissat40_callsIn_k40 :
     (kissat40Fns.all fun fn =>
-      tflatCallsPred (fun g => !kissatSearch3Names.contains g) (reifyFunc fn.body)) = true := by
-  rw [kissat40Fns_eq_shards]
-  simp only [List.all_append, k40_noSearch3_s0, k40_noSearch3_s1, k40_noSearch3_s2,
-    k40_noSearch3_s3, k40_noSearch3_s4, k40_noSearch3_s5, Bool.and_self]
+      tflatCallsPred (symTrieContains k40SymTrie) (reifyFunc fn.body)) = true := by
+  change kissat40Fns.all fnCallsInK40 = true
+  have h12 : (kissat40Fns.drop 240).all fnCallsInK40 = true := by
+    rw [← List.take_append_drop 120 (kissat40Fns.drop 240), List.drop_drop, List.all_append]
+    exact Bool.and_eq_true_iff.mpr ⟨kissat40_callsIn_k40_2, kissat40_callsIn_k40_3⟩
+  have h1 : (kissat40Fns.drop 120).all fnCallsInK40 = true := by
+    rw [← List.take_append_drop 120 (kissat40Fns.drop 120), List.drop_drop, List.all_append]
+    exact Bool.and_eq_true_iff.mpr ⟨kissat40_callsIn_k40_1, h12⟩
+  rw [← List.take_append_drop 120 kissat40Fns, List.all_append]
+  exact Bool.and_eq_true_iff.mpr ⟨kissat40_callsIn_k40_0, h1⟩
 
 private theorem kissat40_disj_new :
     (kissat40Fns.map Fn.name).all (fun n => (vibesatNewPhaseTbl.lookup n).isNone) = true := by
-  rw [kissat40Fns_eq_shards]
-  simp only [List.map_append, List.all_append, k40_disj_s0, k40_disj_s1, k40_disj_s2,
-    k40_disj_s3, k40_disj_s4, k40_disj_s5, Bool.and_self]
+  t_kernel_rfl
 
 private theorem kissat40_noSearch3_names :
     (kissat40Fns.map Fn.name).all (fun n => !kissatSearch3Names.contains n) = true := by
-  rw [kissat40Fns_eq_shards]
-  simp only [List.map_append, List.all_append, k40_noS3Names_s0, k40_noS3Names_s1,
-    k40_noS3Names_s2, k40_noS3Names_s3, k40_noS3Names_s4, k40_noS3Names_s5, Bool.and_self]
+  t_kernel_rfl
+
+private theorem kissat40_noSearch3 :
+    ∀ fn ∈ kissat40Fns,
+      tflatCallsPred (fun g => !kissatSearch3Names.contains g) (reifyFunc fn.body) = true := by
+  intro fn hfn
+  refine tflatCallsPred_mono (fun g hg => ?_) _ (List.all_eq_true.mp kissat40_callsIn_k40 fn hfn)
+  exact List.all_eq_true.mp kissat40_noSearch3_names g (mem_k40_of_symTrieContains hg)
 
 /-- Composed `CalleeRelocChecked` for ANY closed linked `M_full = { fns := topoMod.fns ++
 vibesatHostFns, externs := [], exits := [] }` whose guest passes decidable `fnsRelocChecked`,
 reusing all `449` Kissat leaf functions via `extendRegions` (`0` Kissat re-checking). -/
-theorem vibesat_calleeRelocChecked
+public theorem vibesat_calleeRelocChecked
     {topoMod : Module} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
     (hnd_k : Kissat.Src.Full.kissatModule.namesNodup)
     (hnd : ((topoMod.fns ++ Vibesat.Src.Full.vibesatHostFns).map Fn.name).Nodup)
@@ -744,7 +733,7 @@ theorem vibesat_calleeRelocChecked
     intro fn hfn
     cases hgk : guestTbl.lookup fn.name with
     | none => rfl
-    | some sg =>
+    | some _ =>
       have hg_mem := hg_tbl_dom fn.name (by rw [hgk]; rfl)
       have hh_mem : fn.name ∈ Vibesat.Src.Full.vibesatHostFns.map Fn.name :=
         List.mem_map_of_mem hfn
@@ -780,7 +769,7 @@ theorem vibesat_calleeRelocChecked
               rw [hbase, Option.some_or, Option.some.injEq] at hsig; subst hsig
               cases hg_cur : guestTbl.lookup fn.name with
               | none => rw [hg_cur] at hall; cases hall
-              | some sg =>
+              | some _ =>
                 obtain ⟨hnh, hwg⟩ := hg_disj_tbl fn.name (by rw [hg_cur]; rfl)
                 rcases vibesatHostPhaseTbl_mem_host_or_wasm fn.name sb hbase with hm | heqg
                 · exact absurd hm hnh
@@ -793,7 +782,7 @@ theorem vibesat_calleeRelocChecked
                   rw [← hg_cur, ← hbase]
           rw [hsig_g] at hall
           exact ⟨guestHints fn.name,
-            Func.relocCheck_sigs_mono (fullSigs_mono_guest hg_disj_tbl) hall⟩
+            func_relocCheck_sigs_mono (fullSigs_mono_guest hg_disj_tbl) hall⟩
         · have hgn := hnd_disj fn hmem_h
           have hsig_base : vibesatHostPhaseTbl.lookup fn.name = some sig := by
             dsimp only [vibesatFullSigs] at hsig
@@ -818,9 +807,8 @@ theorem vibesat_calleeRelocChecked
                 some fn.body :=
               lookupFn_of_mem hnd_k hmem_kissat
             obtain ⟨hints, hchk⟩ := hk_ext fn.name fn.as fn.rs fn.body sig hlook_k hsig_k
-            have hn_s3 := List.all_eq_true.mp kissat40_noSearch3 fn h40
             exact ⟨hints, func_relocCheck_sigs_mono_pred
-              (fullSigs_mono_kissat guestTbl) hn_s3 hchk⟩
+              (fullSigs_mono_kissat guestTbl) (kissat40_noSearch3 fn h40) hchk⟩
           · have htail_mem : fn ∈ vibesatHostNewPhaseFns := by
               rcases List.mem_append.mp htail with hxg | hsr
               · exact List.mem_append_left _ hxg
@@ -838,8 +826,6 @@ theorem vibesat_calleeRelocChecked
             dsimp only [Fn.relocCheckTbl, Fn.relocCheck] at hall
             rw [hsig_base] at hall
             exact ⟨vibesatHostNewHints fn.name,
-              Func.relocCheck_sigs_mono (fullSigs_mono_host guestTbl) hall⟩
-
-end
+              func_relocCheck_sigs_mono (fullSigs_mono_host guestTbl) hall⟩
 
 end LeanQbe.T.Examples.Vibesat.DetReloc

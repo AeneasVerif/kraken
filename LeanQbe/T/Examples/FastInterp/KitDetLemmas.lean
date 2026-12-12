@@ -125,7 +125,8 @@ private theorem lookupFn_of_mem_cast {M : Module} {fn : Fn}
 
 /-- Frame any inner 5-argument solver `detOutcome` termination across the outer `FiHdr` + `bs2` +
 alignment-gap frame at canonical base-0 into `(Γ_in.orRun M_in)`. -/
-public theorem wrap5Fuel_inner_orRun_framed {M_in : Module} {Γ_in : Env}
+public theorem wrap5Fuel_inner_orRun_framed {M_in : Module} [ModuleNoStackAlloc M_in]
+    {Γ_in : Env}
     {callee : Sym} {fnIn : Fn}
     (hMin : ModuleOk Γ_in M_in) (hextIn : M_in.externs = [])
     (hfnIn : fnIn ∈ M_in.fns)
@@ -178,7 +179,8 @@ public theorem wrap5Fuel_inner_orRun_framed {M_in : Module} {Γ_in : Env}
 /-- Generic IR-level wrapper framing theorem: `detOutcome` of `linkEntry M entry ext` at base-0
 matches inner `detOutcome M_in fnIn` at `(16, fiInnerWorkPtr len1 len2, cap)` while preserving
 `F_outer` untouched. -/
-public theorem wrap5Fuel_detOutcome_eq_inner {M_in M : Module} {Γ_in : Env}
+public theorem wrap5Fuel_detOutcome_eq_inner {M_in M : Module}
+    [ModuleNoStackAlloc M_in] [ModuleNoStackAlloc M] {Γ_in : Env}
     {entryNm callee : Sym} {fnIn : Fn}
     {f : Func [i64, i64, i64, i64, i64, i64] [i64]}
     (hMin : ModuleOk Γ_in M_in) (hextIn : M_in.externs = [])
@@ -232,6 +234,10 @@ public theorem wrap5Fuel_detOutcome_eq_inner {M_in M : Module} {Γ_in : Env}
   have hwp := hwp_of bs1 bs2 n (fun r m' => r = (hrsIn ▸ inner.1 : Tup Val [i64]) ∧ m' = m_full')
     h16 hpad (by omega) hInner
   have hMem : entry ∈ (linkEntry M entry ext).fns := entry_mem_linkEntry M entry ext
+  have hEntryNoSa : (reifyFunc entry.body).noStackAlloc = true := by
+    change (reifyFunc f).noStackAlloc = true; rw [hreify]; rfl
+  haveI : ModuleNoStackAlloc (linkEntry M entry ext) :=
+    linkEntry_noStackAlloc entry ext hEntryNoSa
   obtain ⟨_, r_fi, m_fi', hrun_fi, hr_eq, hm_eq⟩ :=
     interpFn_terminates_of_wp hOk (by simpa [linkEntry_externs] using hExt) hMem hwp
   have hdet := detOutcome_eq_of_interpFn hrun_fi
@@ -245,7 +251,8 @@ public theorem wrap5Fuel_detOutcome_eq_inner {M_in M : Module} {Γ_in : Env}
 composes `wrap5Fuel_orRun_moduleOk`, `wrap5Fuel_inner_orRun_framed`, `runFastInterpWith_wp_unique`,
 and `MemRefines` extraction to relate `runFastInterpWith V` directly to the inner post-workspace
 `wOut` (`wOut.length = cap`, `(bytes 16 payload ⋆ bytes w wOut) inner.2`). -/
-public theorem wrap5Fuel_runFastInterpWith_inner_bytes {α : Type} {M_in M : Module} {Γ_in : Env}
+public theorem wrap5Fuel_runFastInterpWith_inner_bytes {α : Type} {M_in M : Module}
+    [ModuleNoStackAlloc M_in] {Γ_in : Env}
     {entryNm callee : Sym} {fnIn : Fn}
     {f : Func [i64, i64, i64, i64, i64, i64] [i64]}
     (hMin : ModuleOk Γ_in M_in) (hextIn : M_in.externs = [])
@@ -412,7 +419,7 @@ public theorem wrap5Fuel_runFastInterpWith_inner_bytes {α : Type} {M_in M : Mod
 /-- Generic `Target`-level zero-workspace determinism lift from `Target.FnSpec` + `detOutcome` to
 `Eventually (T.mach.step hh)` with extracted post-workspace bytes `wOut`. -/
 public theorem det_zero_work_eventually_of_fnSpec {T : Target} [PostPairOk T]
-    {M_nat : Module} {Γ_nat Γ_spec : Env} {callee : Sym} {fnNat : Fn}
+    {M_nat : Module} [ModuleNoStackAlloc M_nat] {Γ_nat Γ_spec : Env} {callee : Sym} {fnNat : Fn}
     (hM : ModuleOk Γ_nat M_nat) (hext : M_nat.externs = [])
     (hfn : fnNat ∈ M_nat.fns)
     (hnm : fnNat.name = callee)
@@ -498,7 +505,7 @@ converts `A.args5Ok`, `A.stackPre`, and `A.entryFrame` into `det_zero_work_event
 and delivers `A.calleeSpOk`, `A.retGpr`, `A.exitFrame`, and extracted `wOut` to `hGoal`. -/
 public theorem wrap5Fuel_native_eventually_of_fnSpec
     (A : ArchKissatAbi) [PostPairOk A.T]
-    {M_nat : Module} {Γ_nat Γ_spec : Env} {callee : Sym} {fnNat : Fn}
+    {M_nat : Module} [ModuleNoStackAlloc M_nat] {Γ_nat Γ_spec : Env} {callee : Sym} {fnNat : Fn}
     (hM : ModuleOk Γ_nat M_nat) (hext : M_nat.externs = [])
     (hfn : fnNat ∈ M_nat.fns)
     (hnm : fnNat.name = callee)

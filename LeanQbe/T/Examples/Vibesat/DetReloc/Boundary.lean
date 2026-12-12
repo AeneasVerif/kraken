@@ -25,6 +25,7 @@ to establish `vibesat_solve_bytes_reloc`: full 5-region relocatable determinism 
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 

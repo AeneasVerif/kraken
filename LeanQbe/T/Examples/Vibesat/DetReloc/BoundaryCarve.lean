@@ -33,6 +33,7 @@ Provides shared building blocks for `Vibesat.DetReloc.BoundaryStep` and `Boundar
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 

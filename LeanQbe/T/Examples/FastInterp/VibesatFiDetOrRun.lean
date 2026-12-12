@@ -687,7 +687,7 @@ public theorem vibesat_linked_solve_bytes_fnSpec_orRun {T : Target} [PostPairOk 
   have hlegSolve := legalSig_solve_bytes lt h64
   have hModOkOr := vibesatHostModule_ok_orRun hsub' hnd hops_g
   have hInl := LinkedCert.fnSpec_inlinePlan
-    (mod := Full.vibesatHostModule) (plan := fullPlan) hostCert h
+    (mod := Full.vibesatHostModule) (plan := vibesatPlan) hostCert h
     (vibesatHostEnv.orRun (vibesatLinkedMod topoMod)) k_h hc_h hu hModOkOr ?_ ?_
     (fun _ hm => nomatch hm) vibesat_solve_bytes_mem_entry
   · rcases hInl with ⟨hdef, hfn⟩

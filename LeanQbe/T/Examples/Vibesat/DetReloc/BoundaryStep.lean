@@ -34,6 +34,7 @@ Steps `vibesat_solve_bytes` deterministically to its tail call `vibesat_solve_by
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 

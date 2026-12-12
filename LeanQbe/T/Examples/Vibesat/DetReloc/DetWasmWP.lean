@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.DetReloc.DetEnv
-public import LeanQbe.T.Examples.Vibesat.DetReloc.DetWasmStages
+import LeanQbe.T.Examples.Vibesat.DetReloc.DetWasmStages
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
@@ -33,6 +33,7 @@ Zero `Kissat.Proof.*` imports, zero `Amd64`/`Arm64` imports (`module`, `<= std3`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 

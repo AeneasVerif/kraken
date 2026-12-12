@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.Vibesat.DetReloc.Target
 import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
 import LeanQbe.T.Det.RelocCheck
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
 meta import LeanQbe.T.Examples.Vibesat.DetReloc.Cfg
 meta import LeanQbe.T.Examples.Vibesat.Src.Full
@@ -38,6 +39,8 @@ open LeanQbe.T.Examples.Vibesat.Wasm
 open LeanQbe.T.Examples.Vibesat.Src
 open LeanQbe.T.Examples.Vibesat.Link.Common
 open LeanQbe.T.Examples.Vibesat.DetReloc
+
+meta section
 
 private def mkWasmGuestTbl (fns : List Fn) : SigTable :=
   fns.map fun fn =>
@@ -149,7 +152,7 @@ private def checkShippedGuestDet : Bool :=
     let sorted := Full.topoSortFns qm.fns
     let tbl := mkWasmGuestTbl sorted
     let mod : Module := { qm with fns := sorted }
-    let hostNms := vibesatHostInlMod.fns.map Fn.name
+    let hostNms := Full.vibesatHostModule.fns.map Fn.name
     sorted.length == 11 &&
     mod.checkAcyclic &&
     mod.opsDet &&
@@ -161,8 +164,16 @@ private def checkShippedGuestDet : Bool :=
 
 #guard checkShippedGuestDet
 
+end
+
+example : vibesatHostInlMod.fns.map Fn.name = Full.vibesatHostModule.fns.map Fn.name :=
+  vibesatHostInlMod_names_eq
+
 #assert_std3 LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_calleeRelocChecked
-#assert_std3 LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_solve_bytes_ir_det
-#assert_std3 LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_solve_bytes_det_of_cert
+
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_calleeRelocChecked,
+  ``LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_solve_bytes_ir_det,
+  ``LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_solve_bytes_det_of_cert]
 
 end LeanQbeTest.T.VibesatDetRelocTest

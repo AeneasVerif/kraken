@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Vibesat.Link.TailInl
 public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Oracle
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Examples.Kissat.Build.Arm64.BrCondToExprElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Examples.Vibesat.Link.Arm64.Oracle
@@ -38,6 +39,6 @@ open scoped LeanQbe.T
 seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   LeanQbe.T.Examples.Vibesat.Link.TailInl.s1Fns
   (hints := hints) (ext := ext) (chunkSize := 1) (maxDirs := 600)
-  (maxBound := 2048) (pruneExt := true) (staged := true)
+  (maxBound := 2048) (pruneExt := true)
 
 end LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail1

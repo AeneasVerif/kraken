@@ -25,6 +25,7 @@ Verifies the 2048-word Wasm zero loop (`zero_wasm_loop_wp`), header probe + boun
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.Search
 
@@ -96,7 +97,7 @@ private theorem zero_wasm_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
             rw [hxlen] at hr; exact hr) hmx
           exact hk m' hreg
 
-@[expose] public def vibesatCarveZeroExpr (memBase memBytes vmCtx p27 : Val i64)
+@[expose] public noncomputable def vibesatCarveZeroExpr (memBase memBytes vmCtx p27 : Val i64)
     (Js4 : Cont [i64, i64]) : Expr Val Cont [i64] :=
   .group (sig := [[i64]])
     (fun Jlp => Blocks.cons (fun p =>
@@ -123,7 +124,7 @@ private theorem zero_wasm_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       .nil)
     (fun Jlp => .jump Jlp.fst (.imm 0, ()))
 
-@[expose] public def vibesatCarveParseHdrExpr
+@[expose] public noncomputable def vibesatCarveParseHdrExpr
     (cnf_ptr cnf_len avail memBytes vmCtx p21 p26 p27 : Val i64)
     (Js2 : Cont [i64, i64]) : Expr Val Cont [i64] :=
   .group (sig := [[i64, i64]])
@@ -156,7 +157,8 @@ private theorem zero_wasm_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                               (.jump Js4.fst (.var avail, .imm 0, ()))))
             (.jump Js3.fst (.var avail, .imm 0, ())))
 
-public abbrev vibesatCarveBodyExpr (cnf_ptr cnf_len base avail memBytes vmCtx : Val i64)
+public noncomputable abbrev vibesatCarveBodyExpr
+    (cnf_ptr cnf_len base avail memBytes vmCtx : Val i64)
     (Jpar : Cont [i64, i64]) : Expr Val Cont [i64] :=
   .let_ (op2 (.add i64) (.imm 3456) (.imm 65536)) fun p15 =>
   .group (sig := [[i64, i64]])

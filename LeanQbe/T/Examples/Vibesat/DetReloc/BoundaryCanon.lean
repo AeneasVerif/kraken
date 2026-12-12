@@ -35,6 +35,7 @@ Provides helpers for `Vibesat.DetReloc.Boundary`:
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 

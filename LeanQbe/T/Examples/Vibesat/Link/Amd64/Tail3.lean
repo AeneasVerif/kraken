@@ -33,11 +33,13 @@ open scoped LeanQbe.T
 
 /-- External callee bounds for `TailInl.s3Fns`. -/
 @[expose] def ext : List (SigEntry × Nat) :=
-  Oracle.ext ++ [(("vibesat_xorgauss_wasm", [i64, i64], [i64]), 1192)]
+  Oracle.ext ++
+    [(("vibesat_xorgauss_wasm", [i64, i64], [i64]), 1272),
+     (("vibesat_card_refute", [i64], [i64]), 160)]
 
 seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   LeanQbe.T.Examples.Vibesat.Link.TailInl.s3Fns
   (hints := hints) (ext := ext) (chunkSize := 1) (maxDirs := 600)
-  (maxBound := 2048) (pruneExt := true) (staged := true)
+  (maxBound := 2048) (pruneExt := true)
 
 end LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail3

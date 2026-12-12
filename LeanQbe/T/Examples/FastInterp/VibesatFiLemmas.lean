@@ -121,11 +121,12 @@ public theorem vibesatFiLinkedModOf_eq_fiLinked (guestFns : List Fn) :
 
 /-- When `topoMod.externs = []`, `vibesatLinkedMod topoMod` coincides with
 `topoMod.link vibesatHostModule`. -/
-public theorem vibesatLinkedMod_eq_closed {topoMod : Module} (hext : topoMod.externs = []) :
+public theorem vibesatLinkedMod_eq_closed {topoMod : Module} (hext : topoMod.externs = [])
+    (hro : topoMod.rodata = [] := by rfl) :
     vibesatLinkedMod topoMod = topoMod.link vibesatHostModule := by
   cases topoMod
-  simp only [vibesatLinkedMod, Module.link, vibesatHostModule] at hext ⊢
-  rw [hext]
+  simp only [vibesatLinkedMod, Module.link, vibesatHostModule] at hext hro ⊢
+  rw [hext, hro]; simp
 
 private theorem vibesatHostSpecs_no_vibesat_solve_fi :
     !(vibesatHostSpecs.map SpecEntry.name).elem "vibesat_solve_fi" = true := by
@@ -469,14 +470,23 @@ public theorem vibesat_solve_fi_base0_detOutcome {wm : WModule} (hv : validateMo
     (hfEntry : lowerFn wm wf ∈ topoMod.fns)
     (hdisj : ∀ nm ∈ topoMod.fns.map Fn.name, nm ∉ vibesatHostFns.map Fn.name)
     (hFresh : "vibesat_solve_fi" ∉ topoMod.fns.map Fn.name)
+    [hnoG : ModuleNoStackAlloc topoMod]
     (bs1 bs2 : List UInt8) (n : Nat) (hfit : bs1.length + bs2.length + n < 2 ^ 64) :
     let out := detOutcome (vibesatFiModOf (vibesatLinkedMod topoMod)) vibesat_solve_fi
       (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64)
     VibesatFiBase0DualPost bs1 bs2 n out.1.1 out.2 ∧
       ∃ fuel, interpFn (vibesatFiModOf (vibesatLinkedMod topoMod)) fuel vibesat_solve_fi
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
-        .ok out.1 out.2 :=
-  detOutcome_spec
+        .ok out.1 out.2 := by
+  have hHostNoSa : ModuleNoStackAlloc vibesatHostModule :=
+    ModuleNoStackAlloc.of_opsDet
+      (Module.opsDet_of_exprOpsDet vibesatHostModule_wf (by t_kernel_rfl))
+  haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
+    ⟨by simp only [vibesatLinkedMod, Module.noStackAlloc, List.all_append, Bool.and_eq_true]
+        exact ⟨hnoG.noStackAlloc, hHostNoSa.noStackAlloc⟩⟩
+  haveI : ModuleNoStackAlloc (vibesatFiModOf (vibesatLinkedMod topoMod)) :=
+    linkEntry_noStackAlloc vibesat_solve_fi vibesatSolveBytesExtern rfl
+  exact detOutcome_spec
     (vibesatFiLinked_moduleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hdisj
       hFresh)
     rfl (vibesatFiModOf_entry_mem (vibesatLinkedMod topoMod))
@@ -836,7 +846,7 @@ public theorem vibesatFiRecheckModel_sound {cnfBytes model : List UInt8}
 /-- `Pack64` dual SAT+UNSAT soundness on `vibesatFiLinkedModOf qm.fns`. -/
 public theorem vibesatFiLinkedModOf_runFastInterpPackedRc_sound
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hacyc : (vibesatTopoGuestMod qm.fns).checkAcyclic = true)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -847,27 +857,27 @@ public theorem vibesatFiLinkedModOf_runFastInterpPackedRc_sound
       nm ∉ vibesatHostFns.map Fn.name)
     (hFresh : "vibesat_solve_fi" ∉ (vibesatTopoGuestMod qm.fns).fns.map Fn.name)
     {prog : Prog} (hc : FastInterp.compile (vibesatFiLinkedModOf qm.fns) = .ok prog)
-    (pp : PackedProg := (vibesatFiLinkedModOf_verified6 hdec hacyc hwf hnm hmem hty hfEntry
+    (pp : PackedProg := (vibesatFiLinkedModOf_verified6 hdec haux hacyc hwf hnm hmem hty hfEntry
       hdisj hFresh hc).pack64)
     (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
     let rc := runFastInterpPackedRc
-      (vibesatFiLinkedModOf_verified6 hdec hacyc hwf hnm hmem hty hfEntry hdisj hFresh hc)
+      (vibesatFiLinkedModOf_verified6 hdec haux hacyc hwf hnm hmem hty hfEntry hdisj hFresh hc)
       pp bs1 bs2 n trivial hFit
     (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
     (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
     (rc = 10 → ∃ cnf α, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α) := by
   dsimp only
   have heq := runFastInterpPackedRc_eq
-    (vibesatFiLinkedModOf_verified6 hdec hacyc hwf hnm hmem hty hfEntry hdisj hFresh hc)
+    (vibesatFiLinkedModOf_verified6 hdec haux hacyc hwf hnm hmem hty hfEntry hdisj hFresh hc)
     pp bs1 bs2 n trivial hFit
   rw [heq]
-  exact vibesatFiLinkedModOf_runFastInterpRc_sound hdec hacyc hwf hnm hmem hty hfEntry hdisj
+  exact vibesatFiLinkedModOf_runFastInterpRc_sound hdec haux hacyc hwf hnm hmem hty hfEntry hdisj
     hFresh hc bs1 bs2 n hFit
 
 /-- `Pack64` return-code agreement with `detOutcome` on `vibesatFiLinkedModOf qm.fns`. -/
 public theorem vibesatFiLinkedModOf_runFastInterpPackedRc_eq_detOutcome
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hacyc : (vibesatTopoGuestMod qm.fns).checkAcyclic = true)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -878,20 +888,20 @@ public theorem vibesatFiLinkedModOf_runFastInterpPackedRc_eq_detOutcome
       nm ∉ vibesatHostFns.map Fn.name)
     (hFresh : "vibesat_solve_fi" ∉ (vibesatTopoGuestMod qm.fns).fns.map Fn.name)
     {prog : Prog} (hc : FastInterp.compile (vibesatFiLinkedModOf qm.fns) = .ok prog)
-    (pp : PackedProg := (vibesatFiLinkedModOf_verified6 hdec hacyc hwf hnm hmem hty hfEntry
+    (pp : PackedProg := (vibesatFiLinkedModOf_verified6 hdec haux hacyc hwf hnm hmem hty hfEntry
       hdisj hFresh hc).pack64)
     (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
     (runFastInterpPackedRc
-      (vibesatFiLinkedModOf_verified6 hdec hacyc hwf hnm hmem hty hfEntry hdisj hFresh hc)
+      (vibesatFiLinkedModOf_verified6 hdec haux hacyc hwf hnm hmem hty hfEntry hdisj hFresh hc)
       pp bs1 bs2 n trivial hFit).toBitVec =
       (detOutcome (vibesatFiLinkedModOf qm.fns) vibesat_solve_fi
         (canonArgs bs1.size bs2.size n)
         ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)).1.1 := by
   have heq := runFastInterpPackedRc_eq
-    (vibesatFiLinkedModOf_verified6 hdec hacyc hwf hnm hmem hty hfEntry hdisj hFresh hc)
+    (vibesatFiLinkedModOf_verified6 hdec haux hacyc hwf hnm hmem hty hfEntry hdisj hFresh hc)
     pp bs1 bs2 n trivial hFit
   rw [heq]
-  exact vibesatFiLinkedModOf_runFastInterpRc_eq_detOutcome hdec hacyc hwf hnm hmem hty hfEntry
+  exact vibesatFiLinkedModOf_runFastInterpRc_eq_detOutcome hdec haux hacyc hwf hnm hmem hty hfEntry
     hdisj hFresh hc bs1 bs2 n hFit
 
 end LeanQbe.T.Examples.FastInterp

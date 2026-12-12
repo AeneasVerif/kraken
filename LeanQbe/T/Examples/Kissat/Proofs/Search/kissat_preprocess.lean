@@ -28,6 +28,7 @@ arrays + `M6HdrExt` + `swpSchedRegion`), using `set_option framecalc.check true`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 
@@ -57,7 +58,7 @@ private theorem prepFrame_set_hdr
     (Q' := F hp h' ⋆ R) (fun _ hx => sep_mono (fun _ hy => hF hp h h' (.of_cfgEq hc) _ hy) hx)
     hm1) (by ac_rfl)
 
-private def PrepInv (F0 : CNF Nat) (hp : BitVec 64) (h0 h : FullHdr)
+@[expose] public def PrepInv (F0 : CNF Nat) (hp : BitVec 64) (h0 h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) : Prop :=
   M6Geom hp ext ∧ CompactCfgCompat h0 h ∧ SearchHdrBounds h ∧ ArrLensOk h preprocessArrs vs ∧
     SearchSparseInv F0 h vs ∧ h.cur_level = 0#64 ∧ h.fuel.toNat ≤ h0.fuel.toNat
@@ -67,7 +68,7 @@ private structure PrepLoopSt where
   ext : List (BitVec 64)
   vs : ArrVals
 
-private abbrev PrepPostQ (F : BitVec 64 → FullHdr → Mem 64 → Prop)
+public abbrev PrepPostQ (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (F0 : CNF Nat) (hp : BitVec 64) (h0 : FullHdr) (R : Mem 64 → Prop)
     (Q : Post [i64]) : Prop :=
   ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
@@ -110,7 +111,8 @@ private theorem prepRet10 {F : BitVec 64 → FullHdr → Mem 64 → Prop}
   hQ 10#64 h ext vs m' hm6 hc hb hl (.inr (.inr (.inl rfl))) hfl
     (fun x => absurd x (by decide)) (fun x => absurd x (by decide)) (fun _ => hex) hm'
 
-private abbrev prepSweepExpr (hp iu : Val i64) (J3 : Cont []) : Expr Val Cont [i64] :=
+public noncomputable abbrev prepSweepExpr (hp iu : Val i64) (J3 : Cont []) :
+    Expr Val Cont [i64] :=
   .group (sig := [[]])
     (fun _ => Blocks.cons (fun _ =>
       .group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
@@ -165,7 +167,7 @@ private abbrev prepSweepExpr (hp iu : Val i64) (J3 : Cont []) : Expr Val Cont [i
                       (.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (Arg.var iu, Arg.imm 0, ())) fun p =>
                         .jnz (Arg.var p.fst) (.jump Js.fst ()) (.jump J3 ()))))
 
-private abbrev prepScaleLimitsExpr (hp : Val i64) (k : Expr Val Cont [i64]) :
+public noncomputable abbrev prepScaleLimitsExpr (hp : Val i64) (k : Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   .call (as := [i64, i64]) (bs := [i64]) "kissat_scale_delta_probe"
     (Arg.var hp, Arg.imm 100, ()) fun p =>
@@ -176,7 +178,7 @@ private abbrev prepScaleLimitsExpr (hp : Val i64) (k : Expr Val Cont [i64]) :
           .let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 992)) fun p1 =>
             .store (t := i64) (Arg.var p.fst) (Arg.var p1.fst) k)
 
-private abbrev prepPostProbeExpr (hp : Val i64) : Expr Val Cont [i64] :=
+public noncomputable abbrev prepPostProbeExpr (hp : Val i64) : Expr Val Cont [i64] :=
   .let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 1024)) fun p =>
     .load i64 (Arg.var p.fst) fun ld =>
       .let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p =>
@@ -208,7 +210,16 @@ private abbrev prepPostProbeExpr (hp : Val i64) : Expr Val Cont [i64] :=
                                                   (prepScaleLimitsExpr hp
                                                     (.ret (Arg.imm 1, ()))))))))
 
-private abbrev prepPostCompactExpr (hp : Val i64) : Expr Val Cont [i64] :=
+public noncomputable abbrev prepScaleProbeTailExpr (hp : Val i64) : Expr Val Cont [i64] :=
+  prepScaleLimitsExpr hp
+    (.call (as := [i64, .bool]) (bs := [i64]) "kissat_probe"
+      (Arg.var hp, Arg.imm true, ()) fun p =>
+      .let_ (Op.mk (.cmp .eq i64 .bool rfl)
+        (Arg.var p.fst, Arg.imm 20, ())) fun p1 =>
+        .jnz (Arg.var p1.fst) (.ret (Arg.imm 20, ()))
+          (prepPostProbeExpr hp))
+
+private noncomputable abbrev prepPostCompactExpr (hp : Val i64) : Expr Val Cont [i64] :=
   .let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 1024)) fun p =>
     .load i64 (Arg.var p.fst) fun ld =>
       .let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p =>
@@ -221,13 +232,104 @@ private abbrev prepPostCompactExpr (hp : Val i64) : Expr Val Cont [i64] :=
                     .load i64 (Arg.var p.fst) fun ld =>
                       .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p =>
                         .jnz (Arg.var p.fst) (.ret (Arg.imm 10, ()))
-                          (prepScaleLimitsExpr hp
-                            (.call (as := [i64, .bool]) (bs := [i64]) "kissat_probe"
-                              (Arg.var hp, Arg.imm true, ()) fun p =>
-                              .let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                                (Arg.var p.fst, Arg.imm 20, ())) fun p1 =>
-                                .jnz (Arg.var p1.fst) (.ret (Arg.imm 20, ()))
-                                  (prepPostProbeExpr hp)))))
+                          (prepScaleProbeTailExpr hp)))
+
+public theorem prepScaleProbeTail_wp {Γ : Env}
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop) (hF : CompactCfgFrame F)
+    (hScale : Γ.Has "kissat_scale_delta_probe" (prepScaleDeltaSpecWith F))
+    (hProbe : Γ.Has "kissat_probe" (probeSpecWith F))
+    {F0 : CNF Nat} {hp : BitVec 64} {h0 h4 : FullHdr} {ext4 : List (BitVec 64)}
+    {vs4 : ArrVals} {R : Mem 64 → Prop} {m4 : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hQ : PrepPostQ F F0 hp h0 R Q)
+    (hinv4 : PrepInv F0 hp h0 h4 ext4 vs4)
+    (hm4 : (SearchPrepMem hp h4 ext4 vs4 ⋆ F hp h4 ⋆ R) m4) :
+    wp Γ Q X (prepScaleProbeTailExpr hp) m4 := by
+  obtain ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩ := hinv4
+  let ret0 := prepRet0 hQ
+  let ret20 := prepRet20 hQ
+  let ret10 := prepRet10 hQ
+  dsimp only [prepScaleProbeTailExpr]
+  unfold SearchPrepMem at hm4
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply hScale
+  refine ⟨h4, ext4, vs4, R, hb4, hl4, hm4, fun d1 => ?_⟩
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [vals, Arg.val]
+      apply hScale
+      have hce4d : h4.CfgEq (h4.set_probe_limit d1) := rfl
+      have hv4d : searchView (h4.set_probe_limit d1) = searchView h4 := rfl
+      refine ⟨h4.set_probe_limit d1, ext4, vs4, R,
+        searchHdrBounds_of_view hv4d hb4, arrLensOk_of_cfgEq rfl hl4,
+        prepFrame_set_hdr hF h4 (h4.set_probe_limit d1) hce4d (by framecalc),
+        fun d2 => ?_⟩
+      let h4p := (h4.set_probe_limit d1).set_elim_limit d2
+      have hv4 : searchView h4p = searchView h4 := rfl
+      have hb4p := searchHdrBounds_of_view hv4 hb4
+      have hl4p := arrLensOk_of_cfgEq rfl hl4
+      have hsp4p := searchSparseInv_of_view hv4 hsp4
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          refine wp_call_of_spec _ _ ?_
+          dsimp only [vals, Arg.val]
+          apply hProbe
+          refine ⟨F0, h4p, ext4, vs4, R, hm64, hb4p, hl4p, hsp4p, hcl4,
+            prepFrame_set_hdr hF h4 h4p rfl (by framecalc),
+            fun rp hp' extp vsp mp hm6p hcp hbp hlp hflp hrp hp20 hpinc hp1 hmp => ?_⟩
+          have hc_p := hc4.trans (.of_cfgEq hcp)
+          have hflp_le := Nat.le_trans hflp hfl4
+          unfold SearchPrepMem at hmp
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                exact ret20 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le
+                  (hp20 (by assumption)) hmp
+            · ftactic =>
+                have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
+                exact ret20 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le
+                  (hpinc hr1p (by assumption)) hmp
+            · ftactic => exact ret0 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le hmp
+            · ftactic => exact ret0 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le hmp
+            · ftactic =>
+                have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
+                have ⟨hspp, _⟩ := hp1 hr1p (by assumption)
+                obtain ⟨_, hwp⟩ := hspp
+                exact ret10 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le hwp.extend_len_le hmp
+            · ftactic =>
+                have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
+                have ⟨hspp, hclp⟩ := hp1 hr1p (by assumption)
+                refine wp_call_of_spec _ _ ?_
+                dsimp only [vals, Arg.val]
+                apply hScale
+                refine ⟨hp', extp, vsp, R, hbp, hlp, hmp, fun e1 => ?_⟩
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    refine wp_call_of_spec _ _ ?_
+                    dsimp only [vals, Arg.val]
+                    apply hScale
+                    have hce5d : hp'.CfgEq (hp'.set_probe_limit e1) := rfl
+                    have hv5d : searchView (hp'.set_probe_limit e1) = searchView hp' := rfl
+                    refine ⟨hp'.set_probe_limit e1, extp, vsp, R,
+                      searchHdrBounds_of_view hv5d hbp, arrLensOk_of_cfgEq rfl hlp,
+                      prepFrame_set_hdr hF hp' (hp'.set_probe_limit e1) hce5d (by framecalc),
+                      fun e2 => ?_⟩
+                    let h5p := (hp'.set_probe_limit e1).set_elim_limit e2
+                    have hv5 : searchView h5p = searchView hp' := rfl
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        refine hQ 1#64 h5p extp vsp _ hm6p (hc_p.trans (.of_cfgEq rfl))
+                          (searchHdrBounds_of_view hv5 hbp) (arrLensOk_of_cfgEq rfl hlp)
+                          (.inr (.inl rfl)) hflp_le
+                          (fun x => absurd x (by decide))
+                          (fun _ => ⟨searchSparseInv_of_view hv5 hspp, hclp⟩)
+                          (fun x => absurd x (by decide))
+                          (prepFrame_set_hdr hF hp' h5p rfl (by framecalc))
 
 private theorem prepPostCompact_wp {Γ : Env}
     (F : BitVec 64 → FullHdr → Mem 64 → Prop) (hF : CompactCfgFrame F)
@@ -244,6 +346,7 @@ private theorem prepPostCompact_wp {Γ : Env}
   let ret20 := prepRet20 hQ
   let ret10 := prepRet10 hQ
   dsimp only [prepPostCompactExpr]
+  have hm4_pre := hm4
   unfold SearchPrepMem at hm4
   sym =>
     fsteps_nogrp
@@ -255,88 +358,10 @@ private theorem prepPostCompact_wp {Γ : Env}
         obtain ⟨_, hw4⟩ := hsp4
         exact ret10 h4 ext4 vs4 m4 hm64 hc4 hb4 hl4 hfl4 hw4.extend_len_le hm4
     · ftactic =>
-        refine wp_call_of_spec _ _ ?_
-        dsimp only [vals, Arg.val]
-        apply hScale
-        refine ⟨h4, ext4, vs4, R, hb4, hl4, hm4, fun d1 => ?_⟩
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            refine wp_call_of_spec _ _ ?_
-            dsimp only [vals, Arg.val]
-            apply hScale
-            have hce4d : h4.CfgEq (h4.set_probe_limit d1) := rfl
-            have hv4d : searchView (h4.set_probe_limit d1) = searchView h4 := rfl
-            refine ⟨h4.set_probe_limit d1, ext4, vs4, R,
-              searchHdrBounds_of_view hv4d hb4, arrLensOk_of_cfgEq rfl hl4,
-              prepFrame_set_hdr hF h4 (h4.set_probe_limit d1) hce4d (by framecalc),
-              fun d2 => ?_⟩
-            let h4p := (h4.set_probe_limit d1).set_elim_limit d2
-            have hv4 : searchView h4p = searchView h4 := rfl
-            have hb4p := searchHdrBounds_of_view hv4 hb4
-            have hl4p := arrLensOk_of_cfgEq rfl hl4
-            have hsp4p := searchSparseInv_of_view hv4 hsp4
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                refine wp_call_of_spec _ _ ?_
-                dsimp only [vals, Arg.val]
-                apply hProbe
-                refine ⟨F0, h4p, ext4, vs4, R, hm64, hb4p, hl4p, hsp4p, hcl4,
-                  prepFrame_set_hdr hF h4 h4p rfl (by framecalc),
-                  fun rp hp' extp vsp mp hm6p hcp hbp hlp hflp hrp hp20 hpinc hp1 hmp => ?_⟩
-                have hc_p := hc4.trans (.of_cfgEq hcp)
-                have hflp_le := Nat.le_trans hflp hfl4
-                unfold SearchPrepMem at hmp
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      exact ret20 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le
-                        (hp20 (by assumption)) hmp
-                  · ftactic =>
-                      have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
-                      exact ret20 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le
-                        (hpinc hr1p (by assumption)) hmp
-                  · ftactic => exact ret0 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le hmp
-                  · ftactic => exact ret0 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le hmp
-                  · ftactic =>
-                      have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
-                      have ⟨hspp, _⟩ := hp1 hr1p (by assumption)
-                      obtain ⟨_, hwp⟩ := hspp
-                      exact ret10 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le hwp.extend_len_le hmp
-                  · ftactic =>
-                      have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
-                      have ⟨hspp, hclp⟩ := hp1 hr1p (by assumption)
-                      refine wp_call_of_spec _ _ ?_
-                      dsimp only [vals, Arg.val]
-                      apply hScale
-                      refine ⟨hp', extp, vsp, R, hbp, hlp, hmp, fun e1 => ?_⟩
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          refine wp_call_of_spec _ _ ?_
-                          dsimp only [vals, Arg.val]
-                          apply hScale
-                          have hce5d : hp'.CfgEq (hp'.set_probe_limit e1) := rfl
-                          have hv5d : searchView (hp'.set_probe_limit e1) = searchView hp' := rfl
-                          refine ⟨hp'.set_probe_limit e1, extp, vsp, R,
-                            searchHdrBounds_of_view hv5d hbp, arrLensOk_of_cfgEq rfl hlp,
-                            prepFrame_set_hdr hF hp' (hp'.set_probe_limit e1) hce5d (by framecalc),
-                            fun e2 => ?_⟩
-                          let h5p := (hp'.set_probe_limit e1).set_elim_limit e2
-                          have hv5 : searchView h5p = searchView hp' := rfl
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              refine hQ 1#64 h5p extp vsp _ hm6p (hc_p.trans (.of_cfgEq rfl))
-                                (searchHdrBounds_of_view hv5 hbp) (arrLensOk_of_cfgEq rfl hlp)
-                                (.inr (.inl rfl)) hflp_le
-                                (fun x => absurd x (by decide))
-                                (fun _ => ⟨searchSparseInv_of_view hv5 hspp, hclp⟩)
-                                (fun x => absurd x (by decide))
-                                (prepFrame_set_hdr hF hp' h5p rfl (by framecalc))
+        exact prepScaleProbeTail_wp F hF hScale hProbe hQ
+          ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩ hm4_pre
 
-private theorem prepSweep_wp {Γ : Env}
+public theorem prepSweep_wp {Γ : Env}
     (F : BitVec 64 → FullHdr → Mem 64 → Prop) (hF : CompactCfgFrame F)
     (hSparse : Γ.Has "kissat_sparse_collect" (sparseCollectSpecWith F))
     (hProp : Γ.Has "kissat_search_propagate" (searchPropagateSpecWith F))
@@ -453,7 +478,7 @@ private theorem prepSweep_wp {Γ : Env}
       · ftactic => exact ⟨⟨hm62, hc2, hb2, hl2, hsp2, hcl2s, hfl2_le⟩, hm2⟩
       · ftactic => exact ⟨h2, ext2, vs2, ⟨hm62, hc2, hb2, hl2, hsp2, hcl2s, hfl2_le⟩, hm2⟩
 
-private abbrev prepPostPropExpr (hp fv flvl : Val i64) : Expr Val Cont [i64] :=
+private noncomputable abbrev prepPostPropExpr (hp fv flvl : Val i64) : Expr Val Cont [i64] :=
   .group (sig := [[i64, i64]])
     (fun Js => Blocks.cons (fun p =>
       .let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 776)) fun p1 =>

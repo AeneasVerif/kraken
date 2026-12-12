@@ -6,8 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Vibesat.DetReloc.BoundaryLift
 public import LeanQbe.T.Examples.Vibesat.DetReloc.DetEnv
-public import LeanQbe.T.Examples.Vibesat.DetReloc.DetWasmWP
 public import LeanQbe.T.Examples.Kissat.DetReloc.Boundary
+import LeanQbe.T.Examples.Vibesat.DetReloc.DetWasmWP
 import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.CarveStages
@@ -37,6 +37,7 @@ Covers:
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 

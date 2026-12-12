@@ -40,7 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Spec.Internal
 open LeanQbe.T.Examples.Kissat.DetReloc
 
-@[expose] public section
+public section
 
 private theorem vibesat_totalRegionSize_ge (ρ : Placement) :
     totalRegionSize kissatRelocCfg ρ ≤ totalRegionSize vibesatRelocCfg ρ := by
@@ -84,7 +84,7 @@ theorem validPair_vibesat_to_kissat {ρ₁ ρ₂ : Placement}
 /-! ## 1. Region-`{0, 1, 2}` Projection & Unprojection (`memRel_vibesat_lift012`) -/
 
 /-- Decidable membership predicate for regions `{0, 1, 2}` under `ρ`. -/
-def inDom012B (ρ : Placement) (p : BitVec 64) : Bool :=
+@[expose] public def inDom012B (ρ : Placement) (p : BitVec 64) : Bool :=
   decide ((p - ρ.base 0).toNat < ρ.size 0) ||
   decide ((p - ρ.base 1).toNat < ρ.size 1) ||
   decide ((p - ρ.base 2).toNat < ρ.size 2)

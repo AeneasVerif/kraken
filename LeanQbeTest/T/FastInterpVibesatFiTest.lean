@@ -182,7 +182,7 @@ private def checkDummyVerified6 {prog : Prog}
           let rcU := runFastInterpRc v unsatCnf ByteArray.empty work trivial h1
           let resS := runFastInterp v satCnf ByteArray.empty work trivial h2
           let obsS := vibesatFiObs satCnf.size 0 resS.1 resS.2
-          prog.fns.size == 474 &&
+          prog.fns.size == vibesatHostFns.length + 2 &&
           rcU == 20 &&
           resS.1 == 10 &&
           vibesatFiRecheckModelBA satCnfBytes obsS.model
@@ -194,7 +194,8 @@ private def checkDummyVerified6 {prog : Prog}
     vibesatFiAllMod.exits.isEmpty &&
     vibesatFiAllMod.fiSupported &&
     match FastInterp.compile vibesatFiAllMod with
-    | .ok prog => prog.fns.size == 484 && (prog.findFn "vibesat_solve_fi").isSome
+    | .ok prog =>
+      prog.fns.size == vibesatAllModule.fns.length + 1 && (prog.findFn "vibesat_solve_fi").isSome
     | .error _ => false
   dummyOk && allOk
 

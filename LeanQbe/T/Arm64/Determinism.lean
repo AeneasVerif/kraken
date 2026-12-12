@@ -9,8 +9,8 @@ public import LeanQbe.T.Examples.Kissat.DetReloc.SolverSpec
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Full
 public import LeanQbe.T.Examples.Bitblast.Src.Header
 public import LeanQbe.T.Examples.Bitblast.Build.Arm64.KLinked
-import LeanQbe.T.Arm64.KissatFidelity
-import LeanQbe.T.Arm64.BitblastPlanFidelity
+import LeanQbe.T.MainCertCore
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.Kissat.DetReloc.Target
 import LeanQbe.T.Examples.Bitblast.DetReloc.Target
 import LeanQbe.T.Logic.Bytes
@@ -126,7 +126,8 @@ theorem kissat_solve_bytes_det_arm64 :
                     BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
                     (fullCert.bound "kissat_solve_bytes") ⋆ R) st.data.dmem)
             ⟨s, Labels.label! "kissat_solve_bytes"⟩ := by
-  obtain ⟨solveDet, hdet⟩ := kissat_solve_bytes_det_of_cert fullCert KissatFidelity.legalSigAll
+  obtain ⟨solveDet, hdet⟩ := kissat_solve_bytes_det_of_cert fullCert
+    (legalSigAll_of_check (by t_kernel_rfl))
   let F : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 × List UInt8 × List UInt8 :=
     fun cb wi fl =>
       if h : cb.length + wi.length < 2 ^ 56 then
@@ -242,7 +243,7 @@ theorem bv_solve_bytes_det_arm64 :
                     (KLinked.kbCert.bound "bv_solve_bytes") ⋆ R) st.data.dmem)
             ⟨s, Labels.label! "bv_solve_bytes"⟩ := by
   obtain ⟨F, hdet⟩ := bv_solve_bytes_det_of_cert KLinked.kbCert
-    BitblastPlanFidelity.kb_arm64_legalSigAll
+    (legalSigAll_of_check (by t_kernel_rfl))
   refine ⟨F, fun [hh : Host] k₀ hc hu progPtr workPtr fuel progBytes workInit s ra R hbuf
       hx0 hx1 hx2 hx3 hx4 hsp hmem => ?_⟩
   have ⟨ha, hra, hsp', hmem'⟩ := abi_det_pre arm64KissatAbi (ra := ra)

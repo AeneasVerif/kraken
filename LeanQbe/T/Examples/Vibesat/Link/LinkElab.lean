@@ -26,7 +26,7 @@ private meta def parseKvs (ks : TSyntaxArray `ident) (vs : TSyntaxArray `term) :
     CommandElabM (Array (Name × Term)) := do
   let allowed : List Name :=
     [`isaTag, `thmTag, `target, `layout, `legalTarget, `labelClean, `kissatAbi,
-     `allSegChunks, `tail0, `tail1, `tail2, `tail3, `guestBound, `solveBytesBound]
+     `allSegChunks, `tail0, `tail1, `tail2, `tailCard, `tail3, `guestBound, `solveBytesBound]
   let mut out : Array (Name × Term) := #[]
   for kStx in ks, v in vs do
     let k := kStx.getId
@@ -64,7 +64,7 @@ private meta def elabAll (cmds : Array (TSyntax `command)) : CommandElabM Unit :
   for c in cmds do elabCommand c
 
 private meta def mkPreLinkCmds
-    (target layout lt : Term) (allSegs tail0 tail1 tail2 tail3 guestBound : Term)
+    (target layout lt : Term) (allSegs tail0 tail1 tail2 tailCard tail3 guestBound : Term)
     (guestBoundId hostExtId leafSegsId tailSegsId segsId chunksId leafFnsId linkBoolId : Ident) :
     CommandElabM (Array (TSyntax `command)) :=
   return #[
@@ -72,9 +72,11 @@ private meta def mkPreLinkCmds
     ← `(command| @[expose] public def $hostExtId : List (LeanQbe.T.SigEntry × Nat) :=
       [(LeanQbe.T.Examples.Vibesat.Link.Common.vibesatWasmExtSig, $guestBoundId)]),
     ← `(command| @[expose] public noncomputable def $leafSegsId :
-        List (LeanQbe.T.SegChunks $target $lt [] 0 2048) := ($allSegs).dropLast),
+        List (LeanQbe.T.SegChunks $target $lt [] 0 2048) :=
+      ($allSegs).take (($allSegs).length - 3)),
     ← `(command| @[expose] public noncomputable def $tailSegsId :
-        List (LeanQbe.T.SegChunks $target $lt [] 0 2048) := [$tail0, $tail1, $tail2, $tail3]),
+        List (LeanQbe.T.SegChunks $target $lt [] 0 2048) :=
+      [$tail0, $tail1, $tail2, $tailCard, $tail3]),
     ← `(command| @[expose] public noncomputable def $segsId :
         List (LeanQbe.T.SegChunks $target $lt [] 0 2048) := $leafSegsId ++ $tailSegsId),
     ← `(command| @[expose] public noncomputable def $chunksId :
@@ -100,10 +102,8 @@ private meta def mkHostCertCmds
           LeanQbe.T.SegChunks.allFns $tailSegsId =
             LeanQbe.T.Examples.Vibesat.Link.Common.vibesatTailInlFns := by
         have h1 : LeanQbe.T.Examples.Vibesat.Link.TailInl.inl.fns =
-            LeanQbe.T.Examples.Vibesat.Link.Common.vibesatTailInlFns := by
-          rw [LeanQbe.T.Examples.Vibesat.Link.TailInl.inl.inl_eq]
-          exact LeanQbe.T.Examples.Vibesat.Link.Common.inlineFnsPlan_nil_plan []
-            LeanQbe.T.Examples.Vibesat.Link.TailInl.tailSrcFns
+            LeanQbe.T.Examples.Vibesat.Link.Common.vibesatTailInlFns :=
+          LeanQbe.T.Examples.Vibesat.Link.TailInl.inl.inl_eq
         rw [← h1, LeanQbe.T.Examples.Vibesat.Link.TailInl.inl_fns_split_eq]
         rfl),
     ← `(command|
@@ -504,7 +504,8 @@ elab_rules : command
     let lt ← reqTerm kvs `legalTarget; let hcl ← reqTerm kvs `labelClean
     let kissatAbi ← reqTerm kvs `kissatAbi; let allSegs ← reqTerm kvs `allSegChunks
     let tail0 ← reqTerm kvs `tail0; let tail1 ← reqTerm kvs `tail1
-    let tail2 ← reqTerm kvs `tail2; let tail3 ← reqTerm kvs `tail3
+    let tail2 ← reqTerm kvs `tail2; let tailCard ← reqTerm kvs `tailCard
+    let tail3 ← reqTerm kvs `tail3
     let guestBound ← reqTerm kvs `guestBound
     let solveBytesBound ← reqTerm kvs `solveBytesBound
     let mkNm (s : String) : Ident := mkIdent (Name.mkSimple s)
@@ -536,7 +537,7 @@ elab_rules : command
     let unsatCorrectId := mkNm s!"vibesat_{thmTag}_unsat_correct"
     let runUnsatId := mkNm s!"vibesat_{thmTag}_run_unsat"
     let ns ← getCurrNamespace
-    elabAll (← mkPreLinkCmds target layout lt allSegs tail0 tail1 tail2 tail3 guestBound
+    elabAll (← mkPreLinkCmds target layout lt allSegs tail0 tail1 tail2 tailCard tail3 guestBound
       guestBoundId hostExtId leafSegsId tailSegsId segsId chunksId leafFnsId linkBoolId)
     addKernelEqRefl (ns ++ leafFnsEqId.getId) leafFnsId
       (mkConst ``LeanQbe.T.Examples.Vibesat.Link.Common.vibesatLeafInlFns)

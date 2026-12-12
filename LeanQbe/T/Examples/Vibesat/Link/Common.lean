@@ -72,9 +72,18 @@ open LeanQbe.T.Examples.Vibesat.Proofs.Full
 @[expose] public def vibesatTailSrcFns : List Fn :=
   (XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns
 
-/-- Empty-plan normalized tail functions compiled by `Amd64`/`Arm64` link shards. -/
+/-- Intra-tail inline plan matching `Vibesat.Link.TailInl.tailPlan`. -/
+@[expose] public def vibesatTailPlan : InlPlan :=
+  [("vibesat_search_m6", ["vibesat_simplify_m6"]),
+   ("vibesat_solve_bytes", ["vibesat_solve_bytes_wasm"])]
+
+/-- Combined Kissat leaf + Vibesat tail inline plan. -/
+@[expose] public def vibesatPlan : InlPlan :=
+  fullPlan ++ vibesatTailPlan
+
+/-- Plan-inlined tail functions compiled by `Amd64`/`Arm64` link shards. -/
 @[expose] public def vibesatTailInlFns : List Fn :=
-  vibesatTailSrcFns.map (fun f => (Fn.inline [] f).renorm)
+  inlineFnsPlan vibesatTailPlan [] vibesatTailSrcFns
 
 /-- Re-linked Kissat leaf module exposing `vibesat_wasm_xorgauss` for append linking. -/
 @[expose] public noncomputable def vibesatLeafInlMod : Module :=
@@ -90,21 +99,21 @@ open LeanQbe.T.Examples.Vibesat.Proofs.Full
 
 /-- Plan-inlined full host module (`449` leaf + `25` tail functions). -/
 @[expose] public def vibesatHostInlMod : Module :=
-  Full.vibesatHostModule.inlinePlan fullPlan
+  Full.vibesatHostModule.inlinePlan vibesatPlan
 
 /-- Plan-inlined host module satisfies `ModuleOk vibesatHostEnv`. -/
 public theorem vibesatHostInlMod_ok : ModuleOk vibesatHostEnv vibesatHostInlMod :=
-  Module.inlinePlan_ok fullPlan vibesatHostModule_ok
+  Module.inlinePlan_ok vibesatPlan vibesatHostModule_ok
 
 /-- Plan-inlined host module preserves source signatures. -/
 public theorem vibesatHostInlMod_sigs :
     vibesatHostInlMod.sigs = Full.vibesatHostModule.sigs :=
-  Module.inlinePlan_sigs Full.vibesatHostModule fullPlan
+  Module.inlinePlan_sigs Full.vibesatHostModule vibesatPlan
 
 /-- Function names of `vibesatHostInlMod` match source `vibesatHostModule`. -/
 public theorem vibesatHostInlMod_names_eq :
     vibesatHostInlMod.fns.map Fn.name = Full.vibesatHostModule.fns.map Fn.name :=
-  inlineFnsPlan_map_name fullPlan [] Full.vibesatHostModule.fns
+  inlineFnsPlan_map_name vibesatPlan [] Full.vibesatHostModule.fns
 
 /-- `vibesat_wasm_xorgauss` does not collide with any defined function in `vibesatHostInlMod`. -/
 public theorem vibesatWasmExt_not_mem_hostInlMod :
@@ -153,39 +162,33 @@ private theorem vibesatTailSrcFns_names_eq :
     XorGaussWasm.Part2.fns, Cardinality.fns, Vibesat.Src.Search.fns, List.map_append]
   rfl
 
-private theorem planFor_eq_nil_of_all_ne {nm : Sym} :
-    ∀ {p : InlPlan}, p.all (fun e => !(e.1 == nm)) = true → planFor p nm = []
-  | [], _ => rfl
-  | (k, _) :: _, h => by
-      rw [List.all_cons, Bool.and_eq_true] at h
-      have hne : (k == nm) = false := by simpa using h.1
-      dsimp only [planFor]
-      rw [hne]
-      exact planFor_eq_nil_of_all_ne h.2
-
-private theorem fullPlan_tail_disj :
-    fullPlan.all (fun e => !vibesatTailNames.contains e.1) = true := by
+private theorem leafPlan_agree :
+    checkPlanAgree vibesatPlan fullPlan (Kissat.Proofs.Full.fullLeafFns.map Fn.name) = true := by
   t_kernel_rfl
 
-private theorem vibesatTail_planFor_empty :
-    ∀ fn ∈ vibesatTailSrcFns, planFor fullPlan fn.name = [] := by
-  intro fn hfn
-  have hmem : fn.name ∈ vibesatTailNames := by
-    rw [← vibesatTailSrcFns_names_eq]; exact List.mem_map_of_mem hfn
-  refine planFor_eq_nil_of_all_ne ?_
-  rw [List.all_eq_true]
-  intro e he
-  have hne := List.all_eq_true.mp fullPlan_tail_disj e he
-  simp only [Bool.not_eq_true'] at hne ⊢
-  cases hbeq : e.1 == fn.name with
-  | false => rfl
-  | true =>
-      have heq : e.1 = fn.name := beq_iff_eq.mp hbeq
-      have hcon : vibesatTailNames.contains e.1 = true := by simpa [heq] using hmem
-      rw [hcon] at hne; cases hne
+private theorem tailPlan_agree :
+    checkPlanAgree vibesatPlan vibesatTailPlan vibesatTailNames = true := by
+  t_kernel_rfl
+
+private theorem tailTargets_not_in_leaves :
+    (!(Kissat.Proofs.Full.fullLeafFns.map Fn.name).contains "vibesat_simplify_m6" &&
+     !(Kissat.Proofs.Full.fullLeafFns.map Fn.name).contains "vibesat_solve_bytes_wasm") =
+      true := by
+  t_kernel_rfl
+
+private theorem tailTargets_mem :
+    (vibesatTailNames.all fun caller =>
+      (planFor vibesatTailPlan caller).all fun nm =>
+        nm == "vibesat_simplify_m6" || nm == "vibesat_solve_bytes_wasm") = true := by
+  t_kernel_rfl
 
 private theorem vibesatLeafInlFns_eq :
-    inlineFnsPlan fullPlan [] Kissat.Proofs.Full.fullLeafFns = vibesatLeafInlFns := by
+    inlineFnsPlan vibesatPlan [] Kissat.Proofs.Full.fullLeafFns = vibesatLeafInlFns := by
+  have hcongr_leaf :
+      inlineFnsPlan vibesatPlan [] Kissat.Proofs.Full.fullLeafFns =
+        inlineFnsPlan fullPlan [] Kissat.Proofs.Full.fullLeafFns :=
+    inlineFnsPlan_congr (planFor_eq_of_checkPlanAgree leafPlan_agree) (fun _ _ _ _ => rfl)
+  rw [hcongr_leaf]
   have hlen_src : Kissat.Build.Inl.Search.inl.seg.srcFns = Kissat.Src.Search.fns := rfl
   have hlen_seg : Kissat.Build.Inl.Search.inl.seg.fns.length =
       Kissat.Src.Search.fns.length := by
@@ -219,12 +222,30 @@ public theorem vibesatHostInlMod_fns_eq :
   dsimp only [vibesatHostInlMod, Module.inlinePlan]
   rw [hf, inlineFnsPlan_append, vibesatLeafInlFns_eq]
   refine congrArg (vibesatLeafInlFns ++ ·) ?_
-  have hcongr := inlineFnsPlan_congr (plan₁ := fullPlan) (plan₂ := [])
-    (c₁ := inlineFnsPlanCands fullPlan [] Kissat.Proofs.Full.fullLeafFns) (c₂ := [])
-    (B := vibesatTailSrcFns)
-    (fun fn hfn => by dsimp only [planFor]; rw [vibesatTail_planFor_empty fn hfn])
-    (fun fn hfn nm hnm => by rw [vibesatTail_planFor_empty fn hfn] at hnm; cases hnm)
-  exact hcongr.trans (inlineFnsPlan_nil_plan [] vibesatTailSrcFns)
+  have hagree : checkPlanAgree vibesatPlan vibesatTailPlan (vibesatTailSrcFns.map Fn.name) =
+      true := by
+    rw [vibesatTailSrcFns_names_eq]; exact tailPlan_agree
+  have hp_eq := planFor_eq_of_checkPlanAgree hagree
+  refine inlineFnsPlan_congr (plan₁ := vibesatPlan) (plan₂ := vibesatTailPlan)
+    (c₁ := inlineFnsPlanCands vibesatPlan [] Kissat.Proofs.Full.fullLeafFns) (c₂ := [])
+    (B := vibesatTailSrcFns) hp_eq (fun fn hfn nm hnm => ?_)
+  rw [hp_eq fn hfn] at hnm
+  have hfn_nm : fn.name ∈ vibesatTailNames := by
+    rw [← vibesatTailSrcFns_names_eq]; exact List.mem_map_of_mem hfn
+  have hnm_or := List.all_eq_true.mp (List.all_eq_true.mp tailTargets_mem fn.name hfn_nm) nm hnm
+  have hnot_leaf : nm ∉ Kissat.Proofs.Full.fullLeafFns.map Fn.name := by
+    have hdisj := Bool.and_eq_true_iff.mp tailTargets_not_in_leaves
+    rcases Bool.or_eq_true_iff.mp hnm_or with h1 | h2
+    · rw [beq_iff_eq.mp h1]
+      intro hc; rw [List.contains_iff_mem.mpr hc] at hdisj; cases hdisj.1
+    · rw [beq_iff_eq.mp h2]
+      intro hc; rw [List.contains_iff_mem.mpr hc] at hdisj; cases hdisj.2
+  have hnot_c1 : nm ∉
+      (inlineFnsPlanCands vibesatPlan [] Kissat.Proofs.Full.fullLeafFns).map Fn.name := by
+    rw [inlineFnsPlanCands_eq, List.append_nil, List.map_reverse, List.mem_reverse,
+      inlineFnsPlan_map_name]
+    exact hnot_leaf
+  exact lookupFnByName_eq_none_of_not_mem hnot_c1
 
 /-- `vibesat_solve_bytes` preserves entry name/signature cleanly across `LegalTarget` when `i64`
 is native. -/
@@ -332,7 +353,7 @@ public theorem vibesat_hostCert_solve_bytes_fnSpec {T : Target} [PostPairOk T] {
           vibesatHostTable_nodup hΓ
       ⟨mb, ml, mc, R, hi, hp⟩
   have hInl := LinkedCert.fnSpec_inlinePlan
-    (mod := Full.vibesatHostModule) (plan := fullPlan) hostCert h vibesatHostEnv k_h
+    (mod := Full.vibesatHostModule) (plan := vibesatPlan) hostCert h vibesatHostEnv k_h
     hc_h hu vibesatHostModule_ok
     (wasmGuest_fnSpec_to_legalEnv vibesatHostModule_ok rfl hrow h32 h64 hguest) ?_
     (fun _ hm => nomatch hm) vibesat_solve_bytes_mem_entry

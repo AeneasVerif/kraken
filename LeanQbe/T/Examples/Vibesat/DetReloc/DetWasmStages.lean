@@ -29,6 +29,7 @@ lines (`P0-5`). Zero `Kissat.Proof.*` imports, zero `Amd64`/`Arm64` imports (`mo
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
@@ -135,9 +136,11 @@ public theorem vibesat_init_arrs_to_arrSet {hd : FullHdr} {avail : Nat}
     Spec.Internal.initPadU32C at hm
   unfold ArrSet ArrayFieldTag.all ArrayFieldTag.coreArrays ArrayFieldTag.scratchArrays
   simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil, ArrSet.sepL,
-    sep_emp, arrAtom, vibesatInitVsOfDynArrs, i8, i32, array64_eq_array] at hm ⊢
-  dsimp only [Spec.Internal.initPad, Spec.Internal.initPadBytes, Spec.Internal.initPadU32A,
-    Spec.Internal.initPadU32B, Spec.Internal.initPadU32C]
+    sep_emp] at hm ⊢
+  dsimp only [arrAtom, vibesatInitVsOfDynArrs, i8, i32, Spec.Internal.initPad,
+    Spec.Internal.initPadBytes, Spec.Internal.initPadU32A, Spec.Internal.initPadU32B,
+    Spec.Internal.initPadU32C] at hm ⊢
+  simp only [array64_eq_array] at hm ⊢
   framecalc using hm
 
 public theorem vibesat_init_regs_to_init_regs {hd : FullHdr} {avail : Nat}

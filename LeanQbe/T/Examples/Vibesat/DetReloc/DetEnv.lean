@@ -85,62 +85,38 @@ private theorem mem_of_listGet? {α : Type} :
   | _ :: _, 0, _, h => by cases h; exact List.mem_cons_self
   | _ :: xs, n + 1, _, h => List.mem_cons_of_mem _ (mem_of_listGet? h)
 
-mutual
-private def tflatCallsIn (allowed : List Sym) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .callInd _ _ _ k =>
-      tflatCallsIn allowed k
-  | .call f _ _ k _ => allowed.any (· == f) && tflatCallsIn allowed k
-  | .callTable tbl _ _ _ k =>
-      tbl.targets.all (fun f => allowed.any (· == f)) && tflatCallsIn allowed k
-  | .stackalloc _ _ _ b k => tflatCallsIn allowed b && tflatCallsIn allowed k
-  | .jnz _ t e => tflatCallsIn allowed t && tflatCallsIn allowed e
-  | .jump _ _ | .ret _ | .hlt => true
-  | .exit _ _ => false
-  | .group bodies k => tblocksCallsIn allowed bodies && tflatCallsIn allowed k
-
-private def tblocksCallsIn (allowed : List Sym) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → Bool
-  | _, .nil => true
-  | _, .cons b bs => tflatCallsIn allowed b && tblocksCallsIn allowed bs
-end
-
-private theorem kissat40_reified_callsIn :
-    (kissat40Fns.all fun fn =>
-      tflatCallsIn (kissat40Fns.map Fn.name) (reifyFunc fn.body)) = true := by
-  t_kernel_rfl
-
-private def allFramesCallsIn (allowed : List Sym) {rs : List Ty}
+private def allFramesCallsPred (keep : Sym → Bool) {rs : List Ty}
     (ls : List (GroupFrame rs)) : Prop :=
-  ∀ fr ∈ ls, ∀ e ∈ fr.entries, tflatCallsIn allowed e.2 = true
+  ∀ fr ∈ ls, ∀ e ∈ fr.entries, tflatCallsPred keep e.2 = true
 
-private theorem allFrames_pushTBlocks {allowed : List Sym} {rs : List Ty} :
+private theorem allFrames_pushTBlocks {keep : Sym → Bool} {rs : List Ty} :
     {sig : List (List Ty)} → {bodies : TBlocks rs sig} → {acc : List ((_ : List Ty) × TFlat rs)} →
-    tblocksCallsIn allowed bodies = true →
-    (∀ e ∈ acc, tflatCallsIn allowed e.2 = true) →
-    ∀ e ∈ pushTBlocks bodies acc, tflatCallsIn allowed e.2 = true
+    tblocksCallsPred keep bodies = true →
+    (∀ e ∈ acc, tflatCallsPred keep e.2 = true) →
+    ∀ e ∈ pushTBlocks bodies acc, tflatCallsPred keep e.2 = true
   | _, .nil, _, _, hacc, e, he => hacc e he
   | _, .cons _ _, _, hb, hacc, e, he => by
-    simp only [tblocksCallsIn, Bool.and_eq_true] at hb
+    simp only [tblocksCallsPred, Bool.and_eq_true] at hb
     refine allFrames_pushTBlocks hb.2 (fun e' he' => ?_) e he
     rcases List.mem_cons.mp he' with rfl | hrest
     · exact hb.1
     · exact hacc e' hrest
 
-private theorem allFrames_cons_ofTBlocks {allowed : List Sym} {rs : List Ty} {sig : List (List Ty)}
+private theorem allFrames_cons_ofTBlocks {keep : Sym → Bool} {rs : List Ty} {sig : List (List Ty)}
     {bodies : TBlocks rs sig} {vs : List ((t : Ty) × Val t)} {ls : List (GroupFrame rs)}
-    (hb : tblocksCallsIn allowed bodies = true) (hls : allFramesCallsIn allowed ls) :
-    allFramesCallsIn allowed (GroupFrame.ofTBlocks bodies vs :: ls) := by
+    (hb : tblocksCallsPred keep bodies = true) (hls : allFramesCallsPred keep ls) :
+    allFramesCallsPred keep (GroupFrame.ofTBlocks bodies vs :: ls) := by
   intro fr hfr e he
   rcases List.mem_cons.mp hfr with rfl | hrest
   · exact allFrames_pushTBlocks hb (fun _ h => by cases h) e he
   · exact hls fr hrest e he
 
-private theorem lookupLabel_callsIn {allowed : List Sym} {rs : List Ty} :
-    {ls : List (GroupFrame rs)} → allFramesCallsIn allowed ls →
+private theorem lookupLabel_callsPred {keep : Sym → Bool} {rs : List Ty} :
+    {ls : List (GroupFrame rs)} → allFramesCallsPred keep ls →
     ∀ {j : Nat} {ts : List Ty} {b : TFlat rs} {vs' : List ((t : Ty) × Val t)}
       {ls' : List (GroupFrame rs)},
     lookupLabel ls j = some ⟨ts, b, vs', ls'⟩ →
-    tflatCallsIn allowed b = true ∧ allFramesCallsIn allowed ls'
+    tflatCallsPred keep b = true ∧ allFramesCallsPred keep ls'
   | [], _, _, _, _, _, _, hl => by cases hl
   | fr :: _, hls, j, ts, b, vs', ls', hl => by
     dsimp only [lookupLabel] at hl
@@ -148,10 +124,9 @@ private theorem lookupLabel_callsIn {allowed : List Sym} {rs : List Ty} :
     · cases hget : listGet? fr.entries j with
       | none => rw [hget] at hl; cases hl
       | some e =>
-        rw [hget] at hl
-        cases hl
+        rw [hget] at hl; cases hl
         exact ⟨hls fr List.mem_cons_self e (mem_of_listGet? hget), hls⟩
-    · exact lookupLabel_callsIn (fun f hf => hls f (List.mem_cons_of_mem _ hf)) hl
+    · exact lookupLabel_callsPred (fun f hf => hls f (List.mem_cons_of_mem _ hf)) hl
 
 private theorem lookupFn_mem_sub {M₁ M₂ : Module} (hnd₁ : M₁.namesNodup) (hnd₂ : M₂.namesNodup)
     (sub : List Fn) (hsub₁ : ∀ fn ∈ sub, fn ∈ M₁.fns) (hsub₂ : ∀ fn ∈ sub, fn ∈ M₂.fns)
@@ -166,30 +141,34 @@ private theorem lookupFn_mem_sub {M₁ M₂ : Module} (hnd₁ : M₁.namesNodup)
   subst heq
   exact ⟨fn, hfn', rfl, rfl, rfl, rfl, lookupFn_of_mem hnd₂ (hsub₂ fn hfn')⟩
 
-private theorem interpFlat_kissat40_agree {M₁ M₂ : Module}
+/-- Generic `interpFlat` agreement on any call-closed function subset `sub` shared by `M₁` and `M₂`
+(reused for both `kissat40Fns` and Wasm guest `topoModClean`). -/
+public theorem interpFlat_submod_agree {M₁ M₂ : Module} {sub : List Fn} {keep : Sym → Bool}
     (hnd₁ : M₁.namesNodup) (hnd₂ : M₂.namesNodup)
-    (hsub₁ : ∀ fn ∈ kissat40Fns, fn ∈ M₁.fns) (hsub₂ : ∀ fn ∈ kissat40Fns, fn ∈ M₂.fns) :
+    (hsub₁ : ∀ fn ∈ sub, fn ∈ M₁.fns) (hsub₂ : ∀ fn ∈ sub, fn ∈ M₂.fns)
+    (hkeep : ∀ g, keep g = true → g ∈ sub.map Fn.name)
+    (hcalls : ∀ fn ∈ sub, tflatCallsPred keep (reifyFunc fn.body) = true) :
     ∀ (fuel : Nat) {rs : List Ty} (ls : List (GroupFrame rs))
       (vs : List ((t : Ty) × Val t)) (tf : TFlat rs) (m m' : Mem 64) (r : Tup Val rs),
-      allFramesCallsIn (kissat40Fns.map Fn.name) ls →
-      tflatCallsIn (kissat40Fns.map Fn.name) tf = true →
+      (∀ fr ∈ ls, ∀ e ∈ fr.entries, tflatCallsPred keep e.2 = true) →
+      tflatCallsPred keep tf = true →
       interpFlat M₁ fuel ls vs tf m = .ok r m' →
       interpFlat M₂ fuel ls vs tf m = .ok r m'
   | 0, _, _, _, _, _, _, _, _, _, h => by dsimp only [interpFlat] at h; cases h
   | fuel + 1, rs, ls, vs, tf, m, m', r, hls, htf, h => by
     cases tf with
     | let_ op k =>
-      dsimp only [tflatCallsIn] at htf
-      dsimp only [interpFlat] at h ⊢
+      dsimp only [tflatCallsPred] at htf; dsimp only [interpFlat] at h ⊢
       cases hop : evalOp vs op with
       | none => rw [hop] at h; cases h
       | some v =>
         rw [hop] at h
-        exact interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel ls _ k m m' r hls htf h
+        exact interpFlat_submod_agree hnd₁ hnd₂ hsub₁ hsub₂ hkeep hcalls fuel ls _ k m m' r
+          hls htf h
     | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ | stackalloc _ _ _ _ _ =>
       dsimp only [interpFlat] at h; cases h
     | callTable tbl bs idx args k =>
-      simp only [tflatCallsIn, Bool.and_eq_true] at htf
+      simp only [tflatCallsPred, Bool.and_eq_true] at htf
       dsimp only [interpFlat] at h ⊢
       cases hi : evalArg vs idx with
       | none => rw [hi] at h; cases h
@@ -202,45 +181,40 @@ private theorem interpFlat_kissat40_agree {M₁ M₂ : Module}
           | none => rw [hget] at h; cases h
           | some g =>
             rw [hget] at h; dsimp only at h ⊢
-            have hgf := List.all_eq_true.mp htf.1 g (List.mem_of_getElem? hget)
-            simp only [List.any_eq_true, beq_iff_eq] at hgf
-            rcases hgf with ⟨g', hg', rfl⟩
-            cases hl : lookupFn M₁ g' _ bs with
+            have hg' := hkeep g (List.all_eq_true.mp htf.1 g (List.mem_of_getElem? hget))
+            cases hl : lookupFn M₁ g _ bs with
             | none => rw [hl] at h; cases h
             | some calleeBody =>
               rw [hl] at h
               obtain ⟨callee, hcallee, rfl, rfl, rfl, rfl, hl₂⟩ :=
-                lookupFn_mem_sub hnd₁ hnd₂ kissat40Fns hsub₁ hsub₂ hg' hl
+                lookupFn_mem_sub hnd₁ hnd₂ sub hsub₁ hsub₂ hg' hl
               rw [hl₂]; dsimp only at h ⊢
-              have hc_tf := List.all_eq_true.mp kissat40_reified_callsIn callee hcallee
               cases hc : interpFlat M₁ fuel [] (pushTup vargs []) (reifyFunc callee.body) m with
               | outOfFuel | ub | exit _ _ _ => rw [hc] at h; cases h
               | ok rets m1 =>
                 rw [hc] at h
-                have hc₂ := interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel []
+                rw [interpFlat_submod_agree hnd₁ hnd₂ hsub₁ hsub₂ hkeep hcalls fuel []
                   (pushTup vargs []) (reifyFunc callee.body) m m1 rets
-                  (fun _ hf => nomatch hf) hc_tf hc
-                rw [hc₂]
-                exact interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel ls
+                  (fun _ hf => nomatch hf) (hcalls callee hcallee) hc]
+                exact interpFlat_submod_agree hnd₁ hnd₂ hsub₁ hsub₂ hkeep hcalls fuel ls
                   (pushTup rets vs) k m1 m' r hls htf.2 h
     | load t a k =>
-      dsimp only [tflatCallsIn] at htf
-      dsimp only [interpFlat] at h ⊢
+      dsimp only [tflatCallsPred] at htf; dsimp only [interpFlat] at h ⊢
       cases ha : evalArg vs a with
       | none => rw [ha] at h; cases h
       | some av =>
         rw [ha] at h; dsimp only at h ⊢
         cases hl : loadVal m t av with
         | none => rw [hl] at h; cases h
-        | some v =>
+        | some _ =>
           rw [hl] at h
-          exact interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel ls _ k m m' r hls htf h
+          exact interpFlat_submod_agree hnd₁ hnd₂ hsub₁ hsub₂ hkeep hcalls fuel ls _ k m m' r
+            hls htf h
     | store v a k =>
-      dsimp only [tflatCallsIn] at htf
-      dsimp only [interpFlat] at h ⊢
+      dsimp only [tflatCallsPred] at htf; dsimp only [interpFlat] at h ⊢
       cases hv : evalArg vs v with
       | none => rw [hv] at h; cases h
-      | some vv =>
+      | some _ =>
         cases ha : evalArg vs a with
         | none => rw [hv, ha] at h; cases h
         | some av =>
@@ -249,10 +223,10 @@ private theorem interpFlat_kissat40_agree {M₁ M₂ : Module}
           | none => rw [hl] at h; cases h
           | some _ =>
             rw [hl] at h
-            exact interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel ls _ k _ m' r hls htf h
-    | call _ bs args k =>
-      simp only [tflatCallsIn, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at htf
-      rcases htf with ⟨⟨g, hg, rfl⟩, hk⟩
+            exact interpFlat_submod_agree hnd₁ hnd₂ hsub₁ hsub₂ hkeep hcalls fuel ls _ k _ m' r
+              hls htf h
+    | call g bs args k =>
+      simp only [tflatCallsPred, Bool.and_eq_true] at htf
       dsimp only [interpFlat] at h ⊢
       cases ha : evalArgs vs args with
       | none => rw [ha] at h; cases h
@@ -263,21 +237,19 @@ private theorem interpFlat_kissat40_agree {M₁ M₂ : Module}
         | some calleeBody =>
           rw [hl] at h
           obtain ⟨callee, hcallee, rfl, rfl, rfl, rfl, hl₂⟩ :=
-            lookupFn_mem_sub hnd₁ hnd₂ kissat40Fns hsub₁ hsub₂ hg hl
+            lookupFn_mem_sub hnd₁ hnd₂ sub hsub₁ hsub₂ (hkeep g htf.1) hl
           rw [hl₂]; dsimp only at h ⊢
-          have hc_tf := List.all_eq_true.mp kissat40_reified_callsIn callee hcallee
           cases hc : interpFlat M₁ fuel [] (pushTup vargs []) (reifyFunc callee.body) m with
           | outOfFuel | ub | exit _ _ _ => rw [hc] at h; cases h
           | ok rets m1 =>
             rw [hc] at h
-            have hc₂ := interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel []
+            rw [interpFlat_submod_agree hnd₁ hnd₂ hsub₁ hsub₂ hkeep hcalls fuel []
               (pushTup vargs []) (reifyFunc callee.body) m m1 rets
-              (fun _ hf => nomatch hf) hc_tf hc
-            rw [hc₂]
-            exact interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel ls
-              (pushTup rets vs) k m1 m' r hls hk h
+              (fun _ hf => nomatch hf) (hcalls callee hcallee) hc]
+            exact interpFlat_submod_agree hnd₁ hnd₂ hsub₁ hsub₂ hkeep hcalls fuel ls
+              (pushTup rets vs) k m1 m' r hls htf.2 h
     | jnz c t e =>
-      simp only [tflatCallsIn, Bool.and_eq_true] at htf
+      simp only [tflatCallsPred, Bool.and_eq_true] at htf
       dsimp only [interpFlat] at h ⊢
       cases hc : evalArg vs c with
       | none => rw [hc] at h; cases h
@@ -285,9 +257,11 @@ private theorem interpFlat_kissat40_agree {M₁ M₂ : Module}
         rw [hc] at h
         cases b with
         | true =>
-          exact interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel ls vs t m m' r hls htf.1 h
+          exact interpFlat_submod_agree hnd₁ hnd₂ hsub₁ hsub₂ hkeep hcalls fuel ls vs t m m' r
+            hls htf.1 h
         | false =>
-          exact interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel ls vs e m m' r hls htf.2 h
+          exact interpFlat_submod_agree hnd₁ hnd₂ hsub₁ hsub₂ hkeep hcalls fuel ls vs e m m' r
+            hls htf.2 h
     | jump j args =>
       dsimp only [interpFlat] at h ⊢
       cases ha : evalArgs vs args with
@@ -302,20 +276,19 @@ private theorem interpFlat_kissat40_agree {M₁ M₂ : Module}
           cases hd : listTyDecEq ts' _ with
           | isFalse => rw [hd] at h; cases h
           | isTrue hts =>
-            subst hts
-            rw [hd] at h
-            obtain ⟨hb, hls'⟩ := lookupLabel_callsIn hls hl
-            exact interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel ls_tgt
+            subst hts; rw [hd] at h
+            obtain ⟨hb, hls'⟩ := lookupLabel_callsPred hls hl
+            exact interpFlat_submod_agree hnd₁ hnd₂ hsub₁ hsub₂ hkeep hcalls fuel ls_tgt
               (pushTup vargs vs_tgt) b m m' r hls' hb h
     | ret _ => exact h
-    | exit _ _ =>
-      dsimp only [tflatCallsIn] at htf
-      cases htf
+    | exit _ args =>
+      dsimp only [interpFlat] at h
+      cases ha : evalArgs vs args <;> rw [ha] at h <;> cases h
     | hlt => dsimp only [interpFlat] at h; cases h
     | group bodies k =>
-      simp only [tflatCallsIn, Bool.and_eq_true] at htf
+      simp only [tflatCallsPred, Bool.and_eq_true] at htf
       dsimp only [interpFlat] at h ⊢
-      exact interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel
+      exact interpFlat_submod_agree hnd₁ hnd₂ hsub₁ hsub₂ hkeep hcalls fuel
         (GroupFrame.ofTBlocks bodies vs :: ls) vs k m m' r
         (allFrames_cons_ofTBlocks htf.1 hls) htf.2 h
 
@@ -325,10 +298,12 @@ public theorem interpFn_kissat40_to_vibesat {topoMod : Module}
     {m m' : Mem 64} {r : Tup Val fn.rs}
     (hrun : interpFn kissatModule fuel fn args m = .ok r m') :
     interpFn (vibesatLinkedMod topoMod) fuel fn args m = .ok r m' :=
-  interpFlat_kissat40_agree full_moduleOk.nodup (vibesatLinkedMod_namesNodup hnd)
+  interpFlat_submod_agree full_moduleOk.nodup (vibesatLinkedMod_namesNodup hnd)
     (fun _ h => kissat40Fns_sub_kissat h) (fun _ h => kissat40Fns_sub_vibesat h)
+    (fun _ => mem_k40_of_symTrieContains)
+    (fun gn hgn => List.all_eq_true.mp kissat40_callsIn_k40 gn hgn)
     fuel [] (pushTup args []) (reifyFunc fn.body) m m' r (fun _ hf => nomatch hf)
-    (List.all_eq_true.mp kissat40_reified_callsIn fn hfn) hrun
+    (List.all_eq_true.mp kissat40_callsIn_k40 fn hfn) hrun
 
 public theorem interpFn_vibesat_to_kissat40 {topoMod : Module}
     (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
@@ -336,10 +311,12 @@ public theorem interpFn_vibesat_to_kissat40 {topoMod : Module}
     {m m' : Mem 64} {r : Tup Val fn.rs}
     (hrun : interpFn (vibesatLinkedMod topoMod) fuel fn args m = .ok r m') :
     interpFn kissatModule fuel fn args m = .ok r m' :=
-  interpFlat_kissat40_agree (vibesatLinkedMod_namesNodup hnd) full_moduleOk.nodup
+  interpFlat_submod_agree (vibesatLinkedMod_namesNodup hnd) full_moduleOk.nodup
     (fun _ h => kissat40Fns_sub_vibesat h) (fun _ h => kissat40Fns_sub_kissat h)
+    (fun _ => mem_k40_of_symTrieContains)
+    (fun gn hgn => List.all_eq_true.mp kissat40_callsIn_k40 gn hgn)
     fuel [] (pushTup args []) (reifyFunc fn.body) m m' r (fun _ hf => nomatch hf)
-    (List.all_eq_true.mp kissat40_reified_callsIn fn hfn) hrun
+    (List.all_eq_true.mp kissat40_callsIn_k40 fn hfn) hrun
 
 /-! ## 2. `vibesatFullEnv` & Closed `ModuleOk` -/
 

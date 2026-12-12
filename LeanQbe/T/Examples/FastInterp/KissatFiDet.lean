@@ -155,7 +155,7 @@ private theorem kissatFi_inner_pre {cnf : List UInt8} {len1 len2 n : Nat} {fuel 
   exact fullEnv_solve_bytes_of ⟨(cnf, fiInnerWorkCap len1 len2 n), emp,
     ⟨rfl, rfl, hbuf.in_fit, by simpa using hbuf.work_fit⟩, hm_sep, fun _ _ _ _ _ => trivial⟩
 
-public theorem kissatFi_detOutcome_eq_inner {M : Module}
+public theorem kissatFi_detOutcome_eq_inner {M : Module} [ModuleNoStackAlloc M]
     (hM : ModuleOk (fullEnv.orRun kissatModule) M)
     (hExt : M.externs = []) (hEx : M.exits = [])
     (hFresh : "kissat_solve_fi" ∉ M.names)

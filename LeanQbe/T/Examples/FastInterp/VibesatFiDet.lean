@@ -83,9 +83,19 @@ private theorem vibesatFi_inner_pre (topoMod : Module) {cnf : List UInt8} {len1 
   exact Or.inr (vibesat_solve_bytes_dual_intro hbuf.in_fit (by simpa using hbuf.work_fit)
     (by rw [sep_emp]; exact hm_sep) (fun _ _ _ _ _ _ _ => trivial))
 
+private theorem vibesatLinkedMod_noStackAlloc {topoMod : Module}
+    [hnoG : ModuleNoStackAlloc topoMod] :
+    ModuleNoStackAlloc (vibesatLinkedMod topoMod) := by
+  have hdet : Full.vibesatHostModule.opsDet = true := vibesatHostFns_opsDet
+  have hHost : ModuleNoStackAlloc Full.vibesatHostModule := ModuleNoStackAlloc.of_opsDet hdet
+  refine ⟨?_⟩
+  simp only [vibesatLinkedMod, Module.noStackAlloc, List.all_append, Bool.and_eq_true]
+  exact ⟨hnoG.noStackAlloc, hHost.noStackAlloc⟩
+
 public theorem vibesatFi_detOutcome_eq_inner {wm : WModule} (hv : validateModule wm = true)
     (haux : wm.auxBytes = 0)
-    {topoMod : Module} (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    {topoMod : Module} [ModuleNoStackAlloc topoMod]
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = [])
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
@@ -94,7 +104,7 @@ public theorem vibesatFi_detOutcome_eq_inner {wm : WModule} (hv : validateModule
       { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
     (hfEntry : lowerFn wm wf ∈ topoMod.fns)
     (hdisj : ∀ nm ∈ topoMod.fns.map Fn.name, nm ∉ Full.vibesatHostFns.map Fn.name)
-    {M : Module}
+    {M : Module} [ModuleNoStackAlloc M]
     (hM : ModuleOk ((vibesatFullEnv topoMod).orRun (vibesatLinkedMod topoMod)) M)
     (hExt : M.externs = []) (hEx : M.exits = [])
     (hFresh : "vibesat_solve_fi" ∉ M.names)
@@ -115,8 +125,9 @@ public theorem vibesatFi_detOutcome_eq_inner {wm : WModule} (hv : validateModule
     let F_outer : Mem 64 → Prop :=
       bytes 0#64 (bs1.take 16) ⋆ bytes (fiPtr2 bs1.length) bs2 ⋆
         bytes (fiPtrOut bs1.length bs2.length) (List.replicate pad 0)
-    outer.1 = inner.1 ∧ (Eq inner.2 ⋆ F_outer) outer.2 :=
-  wrap5Fuel_detOutcome_eq_inner
+    outer.1 = inner.1 ∧ (Eq inner.2 ⋆ F_outer) outer.2 := by
+  haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) := vibesatLinkedMod_noStackAlloc
+  exact wrap5Fuel_detOutcome_eq_inner
     (vibesatLinkedMod_moduleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hdisj) rfl
     (fnVibesatSolveBytes_mem (topoMod := topoMod)) rfl rfl rfl
     hM hExt hEx hFresh hSig vibesat_solve_fi_callsOk
@@ -175,7 +186,8 @@ private theorem vibesatFi_inner_post_bytes {topoMod : Module}
 
 public theorem vibesatFi_runFastInterpWith_eq_inner {α : Type} {wm : WModule}
     (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
-    {topoMod : Module} (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    {topoMod : Module} [ModuleNoStackAlloc topoMod]
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = [])
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
@@ -232,6 +244,7 @@ public theorem vibesatFi_runFastInterpWith_eq_inner {α : Type} {wm : WModule}
         (extractOut bs1.size bs2.size n mem')).model.data.toList =
         (if obs.1 == 10#64 then obs.2.1 else []) := by
   intro cnf pad w wNat cap fuel obs
+  haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) := vibesatLinkedMod_noStackAlloc
   obtain ⟨hr1, wOut, hw_len, hm_cw, hsc, hmask, hmod⟩ :=
     vibesatFi_inner_post_bytes (bs2 := bs2) hF_ir h16 hpad h56
   obtain ⟨rc, mem', hrun, hsz, hrc_in, hex_w, hex_out, hdrop⟩ :=
@@ -344,6 +357,7 @@ public theorem vibesatFi_run_eq_irDet {cfg : WNormConfig} {bs : ByteArray}
   have hwf_clean : ∀ f ∈ topoMod.fns, f.Wf := fun f hf => lowerModule_wf wm f (hsub' f hf)
   have hGuestChk' := fnsRelocChecked_filterGuestTbl hAcycClean hwf_clean hGuestReloc
   have hops_g : topoMod.opsDet = true := Module.opsDet_of_relocCheck hGuestChk'
+  haveI : ModuleNoStackAlloc topoMod := ModuleNoStackAlloc.of_opsDet hops_g
   have hFull :=
     vibesatLinkedMod_moduleOk hv haux hsub' hacyc hext hexits hwf hnm hmem hty hfEntry hdisj_h
   have hM := hFull.orRun (vibesatLinkedMod_opsDet hops_g)
@@ -437,6 +451,8 @@ public theorem vibesatFi_eq_native_zero_work
   have hwf_clean : ∀ f ∈ topoMod.fns, f.Wf := fun f hf => lowerModule_wf wm f (hsub' f hf)
   have hops_g : topoMod.opsDet = true :=
     Module.opsDet_of_relocCheck (fnsRelocChecked_filterGuestTbl hAcycClean hwf_clean hGuestReloc)
+  haveI : ModuleNoStackAlloc (vibesatLinkedMod (topoModClean topoMod)) :=
+    ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet (topoMod := topoModClean topoMod) hops_g)
   obtain ⟨F, hF_ir, hF_fi⟩ := vibesatFi_run_eq_irDet (topoMod := topoModClean topoMod)
     hdec haux hsub hAcycClean rfl rfl hwf hnm hmem hty hfEntry hdisj hGuestEntrySig hGuestReloc
     hFresh

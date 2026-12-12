@@ -6,20 +6,22 @@ module
 
 public import LeanQbe.T.Module
 public import LeanQbe.T.Examples.Kissat.Src.Header
+public import LeanQbe.T.Examples.Kissat.Src.Search
 import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 
 /-!
 # Vibesat C0 Preprocessing, Search & Top-Level Entry (`Vibesat.Src.Search`)
 
-`5`-function fork of `Kissat.Src.Search` (`<= 6` params per x64 `x64Frame.argRegs` ABI ceiling;
-see `LeanQbe/T/Target.lean`):
-- `vibesat_preprocess_m6`: calls `vibesat_xorgauss_wasm` after level-0 sweep/compact.
-- `vibesat_simplify_m6`: mirror of `kissat_simplify`.
-- `vibesat_search_m6`: mirror of `kissat_search` calling `vibesat_simplify_m6`.
-- `vibesat_solve_bytes_wasm`: `6`-arg entry accepting caller-supplied `vm_ctx` (default Wasm
-  fuel `200000000` is applied inside `vibesat_xorgauss_wasm`).
-- `vibesat_solve_bytes`: `5`-arg drop-in replacement for `kissat_solve_bytes` that carves
-  `WasmVmCtx` and page-aligned `wasm_mem` from the tail of `[work_ptr, work_ptr + work_cap)`.
+Reuses `Kissat.Src.Search.{kissat_simplify, kissat_search}` directly (eliminating the C0 fork of
+`simplify` and `search`) alongside the `3` Vibesat-specific entry/preprocessing functions:
+- `vibesat_preprocess_m6`: calls `vibesat_card_refute` and `vibesat_xorgauss_wasm` at level 0.
+- `vibesat_simplify_m6`: direct alias of `Kissat.Src.Search.kissat_simplify`
+  (`"vibesat_simplify_m6"` symbol so `fullPlan` keeps the exact `<= 2048 B` dual-arch stack budget).
+- `vibesat_search_m6`: `Kissat.Src.Search.kissat_search` with `"kissat_simplify"` redirected to
+  `"vibesat_simplify_m6"` via `renameCallFunc`.
+- `vibesat_solve_bytes_wasm`: `6`-arg entry accepting caller-supplied `vm_ctx`.
+- `vibesat_solve_bytes`: `5`-arg drop-in replacement for `kissat_solve_bytes` carving `WasmVmCtx`
+  and page-aligned `wasm_mem` from `[work_ptr, work_ptr + work_cap)`.
 -/
 
 set_option autoImplicit false
@@ -31,29 +33,66 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! (postlude := false) search "
+/-- Pure structural byte-list equality avoiding `Quot.sound` in kernel `Wf` footprints. -/
+def u8ListBeq : List UInt8 → List UInt8 → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => Nat.beq x.toNat y.toNat && u8ListBeq xs ys
+  | _, _ => false
+
+/-- Pure structural symbol equality avoiding `Quot.sound` in kernel `Wf` axiom footprints. -/
+def symEq (a b : Sym) : Bool :=
+  u8ListBeq a.toByteArray.data.toList b.toByteArray.data.toList
+
+mutual
+/-- Rename direct/table call targets matching `oldSym` to `newSym` in a PHOAS `Expr`. -/
+def renameCallExpr (oldSym newSym : Sym) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+    Expr V L rs → Expr V L rs
+  | .let_ op k => .let_ op fun v => renameCallExpr oldSym newSym (k v)
+  | .roAddr s k => .roAddr s fun v => renameCallExpr oldSym newSym (k v)
+  | .fnAddr s k => .fnAddr s fun v => renameCallExpr oldSym newSym (k v)
+  | .load t a k => .load t a fun v => renameCallExpr oldSym newSym (k v)
+  | .store v a k => .store v a (renameCallExpr oldSym newSym k)
+  | .call f args k h =>
+      .call (if symEq f oldSym then newSym else f) args
+        (fun v => renameCallExpr oldSym newSym (k v)) h
+  | .callTable tbl idx args k =>
+      .callTable
+        { tbl with targets := tbl.targets.map fun f => if symEq f oldSym then newSym else f }
+        idx args fun v => renameCallExpr oldSym newSym (k v)
+  | .callInd fn args k => .callInd fn args fun v => renameCallExpr oldSym newSym (k v)
+  | .stackalloc sz al body k =>
+      .stackalloc sz al (fun p d => renameCallExpr oldSym newSym (body p d))
+        (fun v => renameCallExpr oldSym newSym (k v))
+  | .jnz c t e => .jnz c (renameCallExpr oldSym newSym t) (renameCallExpr oldSym newSym e)
+  | .jump j args => .jump j args
+  | .ret vs => .ret vs
+  | .exit f args => .exit f args
+  | .hlt => .hlt
+  | .group bodies k =>
+      .group (fun js => renameCallBlocks oldSym newSym (bodies js))
+        (fun js => renameCallExpr oldSym newSym (k js))
+
+/-- Rename direct/table call targets matching `oldSym` to `newSym` across PHOAS `Blocks`. -/
+def renameCallBlocks (oldSym newSym : Sym) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+    {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
+  | _, .nil => .nil
+  | _, .cons b bs =>
+      .cons (fun xs => renameCallExpr oldSym newSym (b xs)) (renameCallBlocks oldSym newSym bs)
+end
+
+/-- Rename direct/table call targets matching `oldSym` to `newSym` in a closed PHOAS `Func`. -/
+def renameCallFunc (oldSym newSym : Sym) {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  fun V L xs => renameCallExpr oldSym newSym (f V L xs)
+
+kissat_c0! (postlude := false) searchOwn "
 #include \"kissat_internal.h\"
 
 extern u64 kissat_lucky(FullHdr *h);
 extern u64 kissat_search_propagate(FullHdr *h);
-extern u64 kissat_flush_trail(FullHdr *h);
 extern u64 kissat_sparse_collect(FullHdr *h);
 extern u64 kissat_compact(FullHdr *h);
 extern u64 kissat_scale_delta_probe(FullHdr *h, u64 delta);
 extern u64 kissat_probe(FullHdr *h, bool initial);
-extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
-extern bool kissat_has_elim_candidates(FullHdr *h);
-extern u64 kissat_eliminate(FullHdr *h, bool initial);
-extern void kissat_classify(FullHdr *h);
-extern void kissat_set_watermark(FullHdr *h, u64 kind, u64 val);
-extern u64 kissat_analyze(FullHdr *h);
-extern u64 kissat_reduce(FullHdr *h, bool force);
-extern void kissat_switch_search_mode(FullHdr *h);
-extern u64 kissat_restarting(FullHdr *h);
-extern void kissat_restart(FullHdr *h);
-extern u64 kissat_reorder(FullHdr *h, u64 budget);
-extern void kissat_rephase(FullHdr *h);
-extern u64 kissat_decide(FullHdr *h);
 extern bool kissat_parse_header(u64 cnf_ptr, u64 cnf_end, KissatDimacs *d);
 extern u64 kissat_fixed_bytes(u64 max_v);
 extern u64 kissat_init_workspace(u64 cnf_ptr, u64 cnf_end, u64 work_base, u64 avail, u64 fuel);
@@ -62,6 +101,7 @@ extern void kissat_extend(FullHdr *h);
 extern u64 kissat_check_model(u64 cnf_ptr, u64 cnf_end, KissatDimacs *d, i8 *vals, u64 mv_max);
 extern u64 vibesat_xorgauss_wasm(FullHdr *h, u64 vm_ctx);
 extern u64 vibesat_card_refute(FullHdr *h);
+extern u64 vibesat_search_m6(FullHdr *h);
 
 u64 vibesat_preprocess_m6(FullHdr *h, u64 vm_ctx) {
   if (h->oom != 0ULL || h->fuel == 0ULL) { return 0ULL; }
@@ -122,99 +162,6 @@ u64 vibesat_preprocess_m6(FullHdr *h, u64 vm_ctx) {
   h->probe_limit = kissat_scale_delta_probe(h, 100ULL);
   h->elim_limit = kissat_scale_delta_probe(h, 500ULL);
   return 1ULL;
-}
-
-u64 vibesat_simplify_m6(FullHdr *h, bool do_probe, bool do_elim) {
-  if (do_probe) {
-    if (h->cur_level > 0ULL) {
-      u64 sp__ = h->probing; h->probing = 1ULL;
-      kissat_backtrack(h, 0ULL);
-      h->probing = sp__;
-    }
-    if (kissat_probe(h, false) == 20ULL) { return 20ULL; }
-  }
-  if (h->oom != 0ULL || h->fuel == 0ULL) { return 0ULL; }
-  if (do_elim && kissat_has_elim_candidates(h)) {
-    if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }
-    if (kissat_eliminate(h, false) == 20ULL) { return 20ULL; }
-  }
-  if (h->inconsistent != 0ULL) { return 20ULL; }
-  if (h->oom != 0ULL) { return 0ULL; }
-
-  if (h->inconsistent != 0ULL) { return 20ULL; }
-  if (h->oom != 0ULL) { return 0ULL; }
-  return 1ULL;
-}
-
-u64 vibesat_search_m6(FullHdr *h) {
-  u64 reorder_limit = 10000ULL;
-  u64 reordered = 0ULL;
-  u64 last_reduce_cfl = 0xFFFFFFFFFFFFFFFFULL;
-  if (h->cur_level == 0ULL && (h->unflushed > 0ULL || h->propagated < h->trail_end)) {
-    if (kissat_flush_trail(h) == 20ULL) { return 20ULL; }
-  }
-  u64 saved_lk_ticks = h->search_ticks;
-  u64 lkr = kissat_lucky(h);
-  h->search_ticks = saved_lk_ticks;
-  if (lkr == 10ULL || lkr == 20ULL) { return lkr; }
-  h->mode_saved_ticks = h->search_ticks;
-  kissat_classify(h);
-  kissat_set_watermark(h, M6_WM_PROBE_TICKS, 0ULL);
-  kissat_set_watermark(h, M6_WM_ELIM_TICKS, 0ULL);
-  while (true) {
-    if (h->oom != 0ULL || h->fuel == 0ULL) { h->stable = 0ULL; return 0ULL; }
-    u64 pr = kissat_search_propagate(h);
-    if (pr == 2ULL) { h->stable = 0ULL; return 0ULL; }
-    if (pr == 1ULL) {
-      u64 ast = kissat_analyze(h);
-      if (ast == 20ULL) { h->stable = 0ULL; return 20ULL; }
-      if (ast != 1ULL) { h->stable = 0ULL; return 0ULL; }
-    } else if (h->unassigned == 0ULL) {
-      h->stable = 0ULL;
-      return 10ULL;
-    } else if (h->fuel == 0ULL) {
-      h->stable = 0ULL;
-      return 0ULL;
-    } else if (h->num_redundant > 0ULL && h->conflicts >= h->reduce_limit) {
-      last_reduce_cfl = h->conflicts;
-      h->fuel = h->fuel - 1ULL;
-      u64 rr = kissat_reduce(h, false);
-      if (rr == 20ULL) { h->stable = 0ULL; return 20ULL; }
-      if (rr != 1ULL) { h->stable = 0ULL; return 0ULL; }
-    } else if ((h->stable == 0ULL) ? (h->conflicts >= h->mode_confl_lim)
-                                   : (h->search_ticks >= h->mode_tick_lim)) {
-      h->fuel = h->fuel - 1ULL;
-      kissat_switch_search_mode(h);
-    } else if (kissat_restarting(h) != 0ULL) {
-      h->fuel = h->fuel - 1ULL;
-      kissat_restart(h);
-    } else if (h->cur_level == 0ULL && h->conflicts >= reorder_limit) {
-      reordered = reordered + 1ULL;
-      reorder_limit = h->conflicts + 10000ULL * reordered;
-      h->fuel = h->fuel - 1ULL;
-      kissat_reorder(h, 256ULL);
-    } else if (h->stable != 0ULL && h->conflicts > h->rephase_limit) {
-      h->fuel = h->fuel - 1ULL;
-      kissat_rephase(h);
-    } else if (h->conflicts != last_reduce_cfl && h->conflicts > h->probe_limit) {
-      h->fuel = h->fuel - 1ULL;
-      u64 sr = vibesat_simplify_m6(h, true, false);
-      if (sr == 20ULL) { h->stable = 0ULL; return 20ULL; }
-      if (sr != 1ULL) { h->stable = 0ULL; return 0ULL; }
-    } else if (h->conflicts != last_reduce_cfl && h->conflicts >= h->elim_limit &&
-               (h->num_irred + h->num_binary) > 0ULL &&
-               kissat_has_elim_candidates(h)) {
-      h->fuel = h->fuel - 1ULL;
-      u64 sr = vibesat_simplify_m6(h, false, true);
-      if (sr == 20ULL) { h->stable = 0ULL; return 20ULL; }
-      if (sr != 1ULL) { h->stable = 0ULL; return 0ULL; }
-    } else {
-      if (kissat_decide(h) == 0ULL) {
-        h->stable = 0ULL;
-        return (h->unassigned == 0ULL) ? 10ULL : 0ULL;
-      }
-    }
-  }
 }
 
 u64 vibesat_solve_bytes_wasm(u64 cnf_ptr, u64 cnf_len, u64 work_ptr,
@@ -298,11 +245,43 @@ u64 vibesat_solve_bytes(u64 cnf_ptr, u64 cnf_len, u64 work_ptr,
 }
 "
 
+/-- Reused `Kissat.Src.Search.kissat_simplify_body` (`0` C0 duplication). -/
+def vibesat_simplify_m6_body : Func [i64, .bool, .bool] [i64] :=
+  Kissat.Src.Search.kissat_simplify_body
+
+/-- Reused `Kissat.Src.Search.kissat_simplify` under symbol `"vibesat_simplify_m6"`. -/
+def vibesat_simplify_m6 : Fn :=
+  ⟨"vibesat_simplify_m6", [i64, .bool, .bool], [i64], vibesat_simplify_m6_body⟩
+
+/-- Reused `Kissat.Src.Search.kissat_search_body` calling `"vibesat_simplify_m6"`. -/
+def vibesat_search_m6_body : Func [i64] [i64] :=
+  renameCallFunc "kissat_simplify" "vibesat_simplify_m6" Kissat.Src.Search.kissat_search_body
+
+/-- Reused `Kissat.Src.Search.kissat_search` under symbol `"vibesat_search_m6"`. -/
+def vibesat_search_m6 : Fn :=
+  ⟨"vibesat_search_m6", [i64], [i64], vibesat_search_m6_body⟩
+
+def search_fns : List Fn :=
+  [vibesat_preprocess_m6, vibesat_simplify_m6, vibesat_search_m6,
+   vibesat_solve_bytes_wasm, vibesat_solve_bytes]
+
+def fns : List Fn := search_fns
+
 end
 
 public section
 
-kissat_src_postlude! search
+private theorem searchOwn_fns_wf : ∀ f ∈ searchOwn_fns, f.Wf :=
+  fns_wf_cons (by kissat_wf_reify)
+    (fns_wf_cons (by kissat_wf_reify)
+      (fns_wf_cons (by kissat_wf_reify) fns_wf_nil))
+
+theorem fns_wf : ∀ f ∈ fns, f.Wf :=
+  fns_wf_cons (searchOwn_fns_wf _ (.head _))
+    (fns_wf_cons (Kissat.Src.Search.fns_wf Kissat.Src.Search.kissat_simplify (.tail _ (.head _)))
+      (fns_wf_cons (by kissat_wf_reify)
+        (fns_wf_cons (searchOwn_fns_wf _ (.tail _ (.head _)))
+          (fns_wf_cons (searchOwn_fns_wf _ (.tail _ (.tail _ (.head _)))) fns_wf_nil))))
 
 end
 

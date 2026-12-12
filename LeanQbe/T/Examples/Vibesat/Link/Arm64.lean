@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Vibesat.Link.TailInl
 public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail0
 public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail1
 public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail2
+public import LeanQbe.T.Examples.Vibesat.Link.Arm64.TailCard
 public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail3
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Full
 public import LeanQbe.T.Arm64.KissatAbi
@@ -37,7 +38,8 @@ def_vibesat_link_cert
   (target := armTarget) (layout := armLayout)
   (legalTarget := armLegalTarget) (labelClean := armLabelClean)
   (kissatAbi := arm64KissatAbi) (allSegChunks := Full.allSegChunks)
-  (tail0 := Tail0.cert) (tail1 := Tail1.cert) (tail2 := Tail2.cert) (tail3 := Tail3.cert)
+  (tail0 := Tail0.cert) (tail1 := Tail1.cert) (tail2 := Tail2.cert)
+  (tailCard := TailCard.cert) (tail3 := Tail3.cert)
   (guestBound := 864) (solveBytesBound := 1648)
 
 end LeanQbe.T.Examples.Vibesat.Link.Arm64
