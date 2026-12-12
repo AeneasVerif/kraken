@@ -153,7 +153,7 @@ private def inferPassFlat (cfg : RelocCfg) (sigs : SigLookup)
       | _, _ => none
     let env' := applyAddrRef env (argLevel? nv a) refK?
     inferPassFlat cfg sigs inHints ls nv env' hid k outAcc
-  | .call f bs _ k =>
+  | .call f bs _ k _ =>
     let rks := match sigs f with
       | some sig => sig.retKinds.map some
       | none => bs.map fun _ => some (.scal .any)

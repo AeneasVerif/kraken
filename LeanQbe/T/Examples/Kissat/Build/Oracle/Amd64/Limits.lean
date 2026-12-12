@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Main
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Limits
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS00
@@ -45,27 +44,39 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def hint_kissat_scale_delta_probe : x64Isa.Hints := _decH #[
   "Y6291411050003030803031004085803050104090804080303030505050606140205040405060506080401",
   "05040604080405080405010B050B080B510005080404060601040804400140010115C131010115C1B10103",
-  "0140010602001I20231202322043XJ2053120531B5AmWWWWWWWK000XaWWWWWWWWWomWYWW10YmWWWWXWWWiW",
+  "0140010602001I20231202322043XJ2053120531B5AmWWWWWWWK000XaWWWWWWWWWomWYWW10YmWWWWXWWWaW",
   "WWWWYg00X/lyt/x+fy/x/+gy/wvZT000025000"]
 @[expose] def ext_kissat_scale_delta_probe : List (SigEntry × Nat) :=
-  Oracle.Limits.ext_kissat_scale_delta_probe
+  [(("f64u_log10_u64", [i64], [i64]), 64),
+   (("f64u_sub", [i64, i64], [i64]), 48),
+   (("f64u_mul", [i64, i64], [i64]), 80),
+   (("f64u_add_slow", [i64, i64], [i64]), 48),
+   (("f64u_from_u64", [i64], [i64]), 16)]
 
 @[expose] def hint_kissat_update_smooth : x64Isa.Hints := _decH #[
   "Z7422D1E1F1G0858030D0401090801080303030D0D0D060611020501010506050608010405010601080105",
   "0801050104050408043219040858030F0401090801080303030F0F0F060611020501010506050608010405",
   "01060108010508010501040504080432190440000000154BHGFF9CDE145010444BHGFF9C04000124BHG142",
   "010202052420030eWWWWWWWWWWWWWYWWWWWYr30XWWWWWWWWWWWWWWeWWWWWWWWWWWWWW00mWWWWWWWWfeWXWa",
-  "WWWWWWWWYgWWeW40mWWcWWWWWWWWWWaWWXmWWWWWW00lk/z/a+lz//bklzxt/lvdp/l/vhp/l/N00006506789",
+  "WWWWWWWWYgWWeW40mWWYWWWWWWWWWWaWWWmWWWWWW00lk/z/a+lz//bklzxt/lvdp/l/vhp/l/N00006506789",
   "00"]
 @[expose] def ext_kissat_update_smooth : List (SigEntry × Nat) :=
-  Oracle.Limits.ext_kissat_update_smooth
+  [(("f64u_from_u64", [i64], [i64]), 16),
+   (("f64u_sub", [i64, i64], [i64]), 48),
+   (("f64u_mul", [i64, i64], [i64]), 80),
+   (("f64u_add_slow", [i64, i64], [i64]), 48)]
 
 @[expose] def hint_kissat_scale_delta : x64Isa.Hints := _decH #[
   "Y6291411050003030803031004085803050104090804080303030505050606140205040405060506080401",
   "05040604080405080405010B050B080B510005080404060601040804400140010115C131010115C1B10103",
-  "0140010602001I20231202322043XJ2053120531B5AmWWWWWWWK000XaWWWWWWWWWomWYWW10YmWWWWXWWWiW",
+  "0140010602001I20231202322043XJ2053120531B5AmWWWWWWWK000XaWWWWWWWWWomWYWW10YmWWWWXWWWaW",
   "WWWWYg00X/lyt/x+fy/x/+gy/wvZT000025000"]
-@[expose] def ext_kissat_scale_delta : List (SigEntry × Nat) := Oracle.Limits.ext_kissat_scale_delta
+@[expose] def ext_kissat_scale_delta : List (SigEntry × Nat) :=
+  [(("f64u_log10_u64", [i64], [i64]), 64),
+   (("f64u_sub", [i64, i64], [i64]), 48),
+   (("f64u_mul", [i64, i64], [i64]), 80),
+   (("f64u_add_slow", [i64, i64], [i64]), 48),
+   (("f64u_from_u64", [i64], [i64]), 16)]
 
 @[expose] def hint_kissat_fill_u64 : x64Isa.Hints := _decH #[
   "D38D1081004080108C40800340050356654317301003566543274302020000000356654314301024566543",
@@ -126,7 +137,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "/V000055067800"]
   { h with crossData := CrossOracleS00.cd_x64_kissat_swap_averages }
 @[expose] def ext_kissat_swap_averages : List (SigEntry × Nat) :=
-  Oracle.Limits.ext_kissat_swap_averages
+  [(("kissat_mode_state_init", [i64], []), 0)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_isqrt, hint_kissat_ilog10,
     hint_kissat_tick_reluctant, hint_kissat_scale_delta_probe, hint_kissat_update_smooth,
@@ -135,6 +146,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
     hint_kissat_ext_set64, hint_kissat_dec_clause_count, hint_kissat_mark_added_literal,
     hint_kissat_mode_state_init, hint_kissat_swap_averages]
 
-@[expose] def ext : List (SigEntry × Nat) := Oracle.Limits.ext
+@[expose] def ext : List (SigEntry × Nat) :=
+  [(("f64u_log10_u64", [i64], [i64]), 64),
+   (("f64u_sub", [i64, i64], [i64]), 48),
+   (("f64u_mul", [i64, i64], [i64]), 80),
+   (("f64u_add_slow", [i64, i64], [i64]), 48),
+   (("f64u_from_u64", [i64], [i64]), 16)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Limits

@@ -520,6 +520,7 @@ private meta def elabKbLinkedCert (ks : TSyntaxArray `ident) (vs : TSyntaxArray 
   let kissatMod := "_root_.LeanQbe.T.Examples.Kissat.Src.Full.kissatModule"
   let fullPlan := "_root_.LeanQbe.T.Examples.Kissat.Build.Inl.Full.fullPlan"
   let bbSplit := "_root_.LeanQbe.T.Examples.Bitblast.Src.Split"
+  let bbFull := "_root_.LeanQbe.T.Examples.Bitblast.Src.Full"
   let inlMod := s!"{kb}.Full.inlMod"; let fullCert := s!"{kb}.Full.fullCert"
   let coreLC := s!"{bb}.Core.coreLC"; let kEntryLC := s!"{bb}.KEntry.kEntryLC"
   let emitFns := s!"{bb}.KEmitData.fns"; let emitKH := s!"{bb}.KEmitData.kissatHints"
@@ -533,7 +534,7 @@ private meta def elabKbLinkedCert (ks : TSyntaxArray `ident) (vs : TSyntaxArray 
       s!"\{ fns := (({kissatMod}).inlinePlan {fullPlan}).fns ++ {bbSplit}.bbCoreFns, " ++
       "externs := [], exits := [] }",
     s!"@[expose] def kbMod : _root_.LeanQbe.T.Module := " ++
-      s!"\{ fns := (({kissatMod}).inlinePlan {fullPlan}).fns ++ ({bbSplit}.bitblastModule).fns, " ++
+      s!"\{ fns := (({kissatMod}).inlinePlan {fullPlan}).fns ++ ({bbFull}.bitblastModule).fns, " ++
       "externs := [], exits := [] }",
     "theorem checkLinkList_append_disj " ++
       "{T : _root_.LeanQbe.T.Target} {L : _root_.LeanQbe.T.TargetLayout T} " ++
@@ -581,8 +582,9 @@ private meta def elabKbLinkedCert (ks : TSyntaxArray `ident) (vs : TSyntaxArray 
       s!"({fullCert}).linkCheck ({coreLC}).linkCheck (by t_kernel_rfl) ?_ ?_\n" ++
       s!"  · rw [← ({fullCert}).fns_eq, ← ({coreLC}).fns_eq]\n" ++
       s!"    exact disj_of_pred {ch}.isBvName (by t_kernel_rfl) (by t_kernel_rfl)\n" ++
-      "  · exact progSmall_append_lt63 __dirSize (fun _ => rfl) _ _ " ++
-      "(Nat.lt_trans fullCert_code_lt (by decide)) (Nat.lt_trans coreLC_code_lt (by decide))",
+      "  · refine progSmall_append_lt63 __dirSize (fun _ => rfl) _ _ ?_ ?_\n" ++
+      "    · exact Nat.lt_trans fullCert_code_lt (by decide)\n" ++
+      "    · exact Nat.lt_trans coreLC_code_lt (by decide)",
     "@[expose] noncomputable def kbCoreCert : _root_.LeanQbe.T.LinkedCert " ++
       "__target __layout __lt __hcl kbCoreMod [] [] 0 2048 := " ++
       s!"({fullCert}).append {coreLC} h_kbCore_fns h_kbCore_link",
@@ -595,7 +597,7 @@ private meta def elabKbLinkedCert (ks : TSyntaxArray `ident) (vs : TSyntaxArray 
       s!"(({fullCert}).chunks ++ ({coreLC}).chunks)).map " ++
       "__dirSize).sum = _\n" ++
       "    rw [_root_.LeanQbe.T.SegChunks.chunksCode_append, List.map_append, List.sum_append]\n" ++
-      "  rw [hsum]; exact Nat.lt_trans (Nat.add_lt_add fullCert_code_lt coreLC_code_lt) " ++
+      "  rw [hsum]; exact Nat.lt_of_lt_of_le (Nat.add_lt_add fullCert_code_lt coreLC_code_lt) " ++
       "(by decide)",
     s!"theorem h_kb_fns : (kbMod).fns = " ++
       s!"(kbCoreMod).fns ++ ({bbSplit}.bbKEntryModule).fns := by\n" ++
@@ -613,8 +615,9 @@ private meta def elabKbLinkedCert (ks : TSyntaxArray `ident) (vs : TSyntaxArray 
       s!"    change ∀ s ∈ ([{bbSplit}.bvSolveBytesFn] : List _root_.LeanQbe.T.Fn).map " ++
       "_root_.LeanQbe.T.Fn.name, s ∉ (kbCoreMod).fns.map _root_.LeanQbe.T.Fn.name\n" ++
       "    exact disj_singleton_of_not_contains (by t_kernel_rfl)\n" ++
-      "  · exact progSmall_append_lt63 __dirSize (fun _ => rfl) _ _ kbCore_code_lt " ++
-      "kEntryLC_code_lt",
+      "  · refine progSmall_append_lt63 __dirSize (fun _ => rfl) _ _ ?_ ?_\n" ++
+      "    · exact kbCore_code_lt\n" ++
+      "    · exact kEntryLC_code_lt",
     "@[expose] noncomputable def kbCert : _root_.LeanQbe.T.LinkedCert " ++
       "__target __layout __lt __hcl kbMod [] [] 0 2048 := " ++
       s!"(kbCoreCert).append {kEntryLC} h_kb_fns h_kb_link",

@@ -84,8 +84,9 @@ private theorem hints_append_allChunks {T : Target} {lt : LegalTarget} {exits : 
 /-- `FEmitData.hints` is exactly the hint list of `Full.fullCert.chunks`. -/
 theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks := by
   change FEmitData.hints = chunksHints (SegChunks.allChunks Full.allSegChunks)
-  unfold FEmitData.hints Full.allSegChunks
+  unfold FEmitData.hints
   simp only [List.append_assoc]
+  unfold Full.allSegChunks
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
       [Arm64.Float64.cert.part0, Arm64.Float64.F64uMul.cert, Arm64.Float64.F64uDiv.cert,
