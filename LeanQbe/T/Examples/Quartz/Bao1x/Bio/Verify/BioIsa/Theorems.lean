@@ -727,7 +727,62 @@ theorem gpio_snapOut_enable_preserves_padOut :
     s2.shared.gpio.padOut = 0x0000_0005#32 :=
   rfl
 
+/-- **P1-7 Fix (`isWaitingQuantum_of_blockedWriteback_quantum`):**
+Any core whose non-quantum `stepCore` returns `.blockedWriteback .quantum` (for a volatile or
+side-effecting read targeting `rd = .x20`, such as `mv x20, x16` or `lw x20, 0(a0)`) satisfies
+`isWaitingQuantum = true`. -/
+theorem isWaitingQuantum_of_blockedWriteback_quantum (cid : CoreId) (core : BioCoreState)
+    (shared : BioSharedState)
+    (hbw : (stepCore cid core shared { quantum := false }).2.2 = .blockedWriteback .quantum) :
+    isWaitingQuantum cid core shared = true := by
+  unfold isWaitingQuantum; rw [hbw]
+
+/-- **P1-7 Universal Release (`releaseQuantumCore_blockedWb_quantum`):**
+When an enabled core `cid` has `mask[cid] = 1` and its non-quantum step returns
+`.blockedWriteback .quantum`, `releaseQuantumCore` steps `cid` with `quantum = true` and
+advances `quantumEpoch` (never silently dropping the quantum tick). -/
+theorem releaseQuantumCore_blockedWb_quantum (sys : BioSystem)
+    (mask : BitVec 4) (clkCounts : Vec4 (BitVec 30)) (cid : CoreId)
+    (hm : mask.getLsbD cid.val = true)
+    (hen : sys.coreEnabled.get cid = true)
+    (hbw : (stepCore cid (sys.cores.get cid) sys.shared { quantum := false }).2.2 =
+      .blockedWriteback .quantum) :
+    let res := stepCore cid (sys.cores.get cid) sys.shared
+      { quantum := true, clkCount := clkCounts.get cid }
+    let sys' := releaseQuantumCore sys mask clkCounts cid
+    sys'.cores.get cid = res.1 ∧ sys'.shared = res.2.1 ∧
+    sys'.quantumEpoch.get cid = sys.quantumEpoch.get cid + 1 := by
+  unfold releaseQuantumCore
+  simp only [hm, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hen,
+    isWaitingQuantum_of_blockedWriteback_quantum cid _ _ hbw, Vec4.get_set_same]
+  exact ⟨trivial, trivial, trivial⟩
+
+/-- **P2-10 (`BioFifo.clear` `storage_dat1` retention):**
+Pushing `v` into an empty FIFO and then clearing it retains `v` in `lastRead` (`peek = v`),
+matching `regfifo.v:91-97,122` once `v` falls through to output register `storage_dat1`. -/
+theorem fifo_push_empty_clear_retains_lastRead (v lr : BitVec 32) :
+    let f := (({ entries := [], lastRead := lr } : BioFifo).push v).clear
+    f.entries = [] ∧ f.readable = false ∧ f.lastRead = v ∧ f.peek = v :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+/-- **P2-11 / E5 Witness:** `mul a0, x30, a1` reads blocking event register `x30` across the
+4-cycle `ld_rs1` multiply window and is rejected by Tier-1 `bioRefinableInstr`. -/
+theorem erratum_E5_mul_x30_rejected :
+    let w : BitVec 32 := encR 1#7 (Reg.toBitVec5 .a1) (Reg.toBitVec5 .x30) 0#3
+      (Reg.toBitVec5 .a0) opReg
+    match bioDecode (w.extractLsb' 0 16) w with
+    | some d => bioRefinableInstr d = false ∧ bioWellFormedInstr d = false
+    | none => False :=
+  ⟨rfl, rfl⟩
+
 /-! ## 7. Axiom Hygiene Guards (`<= std3`) -/
+
+/--
+info: 'LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.releaseQuantumCore_blockedWb_quantum'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms releaseQuantumCore_blockedWb_quantum
 
 /--
 info: 'LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCore_deterministic'

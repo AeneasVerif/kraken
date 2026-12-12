@@ -345,11 +345,12 @@ Behaviour:
               ({ core with pc := nextPc }, sharedAfterMem, .stepped)
 
 /-- Check whether core `cid` is currently waiting on a quantum pulse (`env.quantum = false`
-blocks on `.quantum`, either in `pendingWb` or at the current instruction). -/
+blocks on `.quantum`, either in `pendingWb` or at the current instruction, including
+side-effecting/volatile reads targeting `rd = .x20` such as `mv x20, x16` or `lw x20, 0(a0)`). -/
 @[expose] def isWaitingQuantum (cid : CoreId) (core : BioCoreState) (shared : BioSharedState) :
     Bool :=
   match (stepCore cid core shared { quantum := false }).2.2 with
-  | .blocked .quantum => true
-  | _                 => false
+  | .blocked .quantum | .blockedWriteback .quantum => true
+  | _                                              => false
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
