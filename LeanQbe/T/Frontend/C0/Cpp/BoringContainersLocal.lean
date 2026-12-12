@@ -32,6 +32,8 @@ open LeanQbe.T.Frontend.C0
 private structure LocalIVecSpec where
   elemTy : QualType
   cap : Nat
+  elemIsConst : Bool := false
+  vecIsConst : Bool := false
 
 private structure IVecLowerState where
   sym : SymbolTable
@@ -124,7 +126,10 @@ private def isLocalIVecDeclType? (qt : QualType) : IVecM (Option LocalIVecSpec) 
     if isNonTrivialLocalIVecElem st.sym st.rawClasses [] relem then return none
     if cap > 64 then
       throw s!"stack-local InplaceVector capacity {cap} exceeds inline SSA limit of 64"
-    pure (some { elemTy := { elem with isConst := false }, cap })
+    pure (some {
+      elemTy := { elem with isConst := false }, cap
+      elemIsConst := relem.isConst, vecIsConst := rty.isConst
+    })
   | _ => pure none
 
 private def lowerLocalIVecMethodCall (nm : String) (spec : LocalIVecSpec) (meth : String)
@@ -159,6 +164,7 @@ private def lowerLocalIVecMethodCall (nm : String) (spec : LocalIVecSpec) (meth 
   | "capacity", [] => emitIVecPre (.exprStmt szE); pure (.intLit (Int.ofNat spec.cap) .ull true)
   | "empty", [] => pure (.binary .eq szE (.intLit 0 .ull true))
   | "clear", [] =>
+    if spec.vecIsConst then throw s!"cannot call mutating 'InplaceVector::clear' on const '{nm}'"
     emitIVecPre (.assign (.var szVar) none (.intLit 0 .ull true))
     pure (.intLit 0 .none true)
   | "front", [] =>
@@ -172,16 +178,23 @@ private def lowerLocalIVecMethodCall (nm : String) (spec : LocalIVecSpec) (meth 
       emitIVecPre (.decl u64Ty lastTmp (.expr (.binary .sub szE (.intLit 1 .ull true))))
       pure (buildBalancedIVecRead nm lastTmp 0 spec.cap)
   | "PopBack", [] | "pop_back", [] =>
+    if spec.vecIsConst then
+      throw s!"cannot call mutating 'InplaceVector::{meth}' on const '{nm}'"
     emitIVecPre (.checkStmt (.binary .gt szE (.intLit 0 .ull true)) 0)
     emitIVecPre (.assign (.var szVar) (some .sub) (.intLit 1 .ull true))
     pure (.intLit 0 .none true)
   | "Shrink", [nE] | "shrink", [nE] =>
+    if spec.vecIsConst then
+      throw s!"cannot call mutating 'InplaceVector::{meth}' on const '{nm}'"
     let nTmp ← freshIVecTmp "shrn"
-    emitIVecPre (.decl u64Ty nTmp (.expr (.staticCast u64Ty nE)))
+    let chkN := CppExpr.stdCall "__cpp_ivec_idx_chk" [] [nE]
+    emitIVecPre (.decl u64Ty nTmp (.expr (.staticCast u64Ty chkN)))
     emitIVecPre (.checkStmt (.binary .le (.var nTmp) szE) 0)
     emitIVecPre (.assign (.var szVar) none (.var nTmp))
     pure (.intLit 0 .none true)
   | "TryPushBack", [valE] | "try_push_back", [valE] =>
+    if spec.vecIsConst then
+      throw s!"cannot call mutating 'InplaceVector::{meth}' on const '{nm}'"
     let okTmp ← freshIVecTmp "ok"
     let vTmp ← freshIVecTmp "val"
     emitIVecPre (.decl (QualType.plain .bool) okTmp (.expr (.boolLit false)))
@@ -197,15 +210,20 @@ private def lowerLocalIVecMethodCall (nm : String) (spec : LocalIVecSpec) (meth 
     else emitIVecPre (.exprStmt szE)
     pure (.var okTmp)
   | "TryResize", [nE] | "try_resize", [nE] =>
+    if spec.vecIsConst then
+      throw s!"cannot call mutating 'InplaceVector::{meth}' on const '{nm}'"
     let nTmp ← freshIVecTmp "rszn"
     let okTmp ← freshIVecTmp "ok"
     let zTmp ← freshIVecTmp "zero"
-    emitIVecPre (.decl u64Ty nTmp (.expr (.staticCast u64Ty nE)))
+    let chkN := CppExpr.stdCall "__cpp_ivec_idx_chk" [] [nE]
+    emitIVecPre (.decl u64Ty nTmp (.expr (.staticCast u64Ty chkN)))
     emitIVecPre (.decl (QualType.plain .bool) okTmp (.expr (.boolLit false)))
     emitCapWrite (.var nTmp) szE [.decl spec.elemTy zTmp .zeroInit]
       (fun _ ev => .assign (.var ev) none (.var zTmp)) okTmp
     pure (.var okTmp)
   | "TryCopyFrom", [spE] | "try_copy_from", [spE] =>
+    if spec.vecIsConst then
+      throw s!"cannot call mutating 'InplaceVector::{meth}' on const '{nm}'"
     let srcTmp ← freshIVecTmp "src"
     let nTmp ← freshIVecTmp "cpyn"
     let okTmp ← freshIVecTmp "ok"
@@ -233,9 +251,10 @@ mutual
     | .index (.var nm) idxRaw =>
       if let some spec := lookupLocalIVec? st nm then
         let idxE ← ge idxRaw
+        let chkIdx := CppExpr.stdCall "__cpp_ivec_idx_chk" [] [idxE]
         let iTmp ← freshIVecTmp "idx"
         let u64Ty := QualType.plain CppType.u64
-        emitIVecPre (.decl u64Ty iTmp (.expr (.staticCast u64Ty idxE)))
+        emitIVecPre (.decl u64Ty iTmp (.expr (.staticCast u64Ty chkIdx)))
         emitIVecPre (.checkStmt (.binary .lt (.var iTmp) (.var (ivecSzVar nm))) 0)
         if spec.cap == 0 then
           let zTmp ← freshIVecTmp "zero"
@@ -456,7 +475,10 @@ mutual
       pure [.assign (.var nm) none (← lowerIVecExpr rhs)]
     | .assign (.index (.var nm) idxRaw) op? rhsRaw =>
       if let some spec := lookupLocalIVec? st nm then
+        if spec.elemIsConst || spec.vecIsConst then
+          throw s!"cannot modify element of const InplaceVector '{nm}'"
         let idxE ← lowerIVecExpr idxRaw
+        let chkIdx := CppExpr.stdCall "__cpp_ivec_idx_chk" [] [idxE]
         let rhsE ← lowerIVecExpr rhsRaw
         let iTmp ← freshIVecTmp "widx"
         let vTmp ← freshIVecTmp "wval"
@@ -464,7 +486,7 @@ mutual
         let sw := buildIVecWriteSwitch nm iTmp spec.cap fun ev =>
           .assign (.var ev) op? (.var vTmp)
         return [
-          .decl u64Ty iTmp (.expr (.staticCast u64Ty idxE)),
+          .decl u64Ty iTmp (.expr (.staticCast u64Ty chkIdx)),
           .checkStmt (.binary .lt (.var iTmp) (.var (ivecSzVar nm))) 0,
           .decl spec.elemTy vTmp (.expr rhsE),
           sw
@@ -472,13 +494,16 @@ mutual
       pure [.assign (← lowerIVecLVal (.index (.var nm) idxRaw)) op? (← lowerIVecExpr rhsRaw)]
     | .incDec (.index (.var nm) idxRaw) isInc =>
       if let some spec := lookupLocalIVec? st nm then
+        if spec.elemIsConst || spec.vecIsConst then
+          throw s!"cannot modify element of const InplaceVector '{nm}'"
         let idxE ← lowerIVecExpr idxRaw
+        let chkIdx := CppExpr.stdCall "__cpp_ivec_idx_chk" [] [idxE]
         let iTmp ← freshIVecTmp "iidx"
         let u64Ty := QualType.plain CppType.u64
         let sw := buildIVecWriteSwitch nm iTmp spec.cap fun ev =>
           .incDec (.var ev) isInc
         return [
-          .decl u64Ty iTmp (.expr (.staticCast u64Ty idxE)),
+          .decl u64Ty iTmp (.expr (.staticCast u64Ty chkIdx)),
           .checkStmt (.binary .lt (.var iTmp) (.var (ivecSzVar nm))) 0,
           sw
         ]

@@ -1,0 +1,749 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+import LeanQbe.T.Frontend.C0.Cpp.Lower
+import LeanQbe.T.Frontend.C0.Cpp.Elab
+import LeanQbe.T.Frontend.C0.Cpp.RodataElab
+import LeanQbe.T.Std.Alloc.Src.PageBuddy
+import LeanQbe.T.Std.Alloc.Src.Slab
+import LeanQbe.T.PrintC
+import LeanQbe.T.PrintCpp
+import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatInterpRo
+import LeanQbe.T.FastInterp.RB64
+import LeanQbe.T.FastInterp.Descr
+import LeanQbe.T.FastInterp.Mem
+import LeanQbe.T.Native.Std3Guard
+meta import Lean.Elab.Command
+meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Frontend.C0.Cpp.Lower
+meta import LeanQbe.T.Frontend.C0.Cpp.Elab
+meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
+meta import LeanQbe.T.Std.Alloc.Src.PageBuddy
+meta import LeanQbe.T.Std.Alloc.Src.Slab
+meta import LeanQbe.T.PrintC
+meta import LeanQbe.T.PrintCpp
+meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
+meta import LeanQbe.T.FastInterp.RB64
+meta import LeanQbe.T.FastInterp.Descr
+meta import LeanQbe.T.FastInterp.Mem
+
+/-!
+# Audit R109 C++0 Soundness Regression & Adversarial Suite (`SoundnessR109Cpp0Test`)
+
+4-way differential parity (`FlatInterp`, unfused & fused `FastInterp.RB64`, `PrintC` C99
+`gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`, `PrintCpp.ppTModule`),
+`C0Heap` zero-leak verification, fail-closed `errHas` negative guards, `0` X64/Arm64 imports,
+and `#assert_std3` axiom audit closing Audit R109 `P0-1..4` and `P2-1`:
+- `[R109-P0-1]`: `MoveSemCheck` `requireLValEnclosingLive` checks `(*ptr).field = ...` for
+  ternary, double-deref, `.arrow`, and `.exprDot` aggregate expressions (`sp[0].v`, `ref().v`).
+- `[R109-P0-2]`: `MoveSemAlias` `copyStructAliasMap` and `updateIndirectAliasMapForAssign`
+  preserve `"arr.[*].p"` wildcard taint across constant-index struct copies (`PtrBox pb2 = arr[0]`).
+- `[R109-P0-3]`: `MoveSemAlias` / `MoveSemCheck` handle `Array<Box *>` / `UniquePtr<PtrBox>`
+  in `ptrDerefIsExplicitUnknown` and thread `capAliases` into `expandAliasWholeVarsBfs` for
+  capturing lambda and `cpp0::function_ref` calls.
+- `[R109-P0-4]`: `StackAllocPrepSummary` `sumExprDerefedParamUnk` & `sumExprMayPointNonParam`
+  block escaping local stack pointers into external/global call returns (`get_global_box()->p`).
+- `[R109-P2-1]`: `BoringContainersLocal` / `BoringContainers` / `ConstRef` propagate and reject
+  `fromConstPtrInt` in `InplaceVector::operator[]` and preserve `isConst` on `Array<const T>` and
+  `InplaceVector<const T, N>` elements.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbeTest.T.SoundnessR109Cpp0Test
+
+open _root_.Std
+open LeanQbe.T
+open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
+open LeanQbe.T.Std.Alloc.Src.Slab
+
+private def strHas (hay needle : String) : Bool :=
+  (hay.splitOn needle).length > 1
+
+private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
+  match res with
+  | .error msg => strHas msg needle
+  | .ok _ => false
+
+-- Architecture-isolation guard: generic frontend soundness test imports 0 X64/Arm64 modules!
+#eval show Lean.CoreM Unit from do
+  let mods := (← Lean.getEnv).allImportedModuleNames
+  let arch := mods.filter fun m =>
+    let s := m.toString
+    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
+      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
+  if !arch.isEmpty then
+    throwError "SoundnessR109Cpp0Test leaked arch imports: {arch.toList}"
+
+private def topoSortFns : Nat → List Fn → List Fn → List Fn
+  | 0, done, rem => done ++ rem
+  | _, done, [] => done
+  | k + 1, done, rem =>
+    let sigs := done.map Fn.sig
+    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
+    if ready.isEmpty then done ++ rem
+    else topoSortFns k (done ++ ready) wait
+
+private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
+  (List.replicate len (0 : UInt8)).At base
+
+private def runFlatOn (m : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
+    (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 1200000) :
+    IO (Tup Val retTys × Mem 64) :=
+  match interpModuleRoFullAuto m fuel fn argTys retTys args m0 (base := 0x100000#64) with
+  | .ok res m' => pure (res, m')
+  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
+  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
+  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
+
+private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
+  if got != exp then
+    throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
+
+/-! ## 1. Positive Runtime Parity Module (`R109-P0-1..4`, `R109-P2-1`) -/
+
+cpp0_decl! (wf := true, prune_inline := true) r109_cpp_mod "
+struct MovBox109 {
+  u32 v;
+  inline MovBox109(u32 x) : v(x) {}
+  MovBox109(const MovBox109 &) = delete;
+  inline MovBox109(MovBox109 && o) : v(o.v) { o.v = 0u; }
+  inline ~MovBox109() {}
+};
+
+struct PtrBox109 {
+  MovBox109 * p;
+};
+
+struct U32Box109 {
+  u32 * p;
+};
+
+static inline MovBox109 & id_box_ref109(MovBox109 & x) {
+  return x;
+}
+
+static inline U32Box109 * id_u32box109(U32Box109 * b) {
+  return b;
+}
+
+static inline void store_via_id109(U32Box109 * b, u32 * v) {
+  id_u32box109(b)->p = v;
+}
+
+// [R109-P0-1] Positive deref/ternary/exprDot field writes on live objects
+u32 test_r109_p01_pos(bool cond) {
+  MovBox109 a(11u), b(22u);
+  MovBox109 * pa = &a;
+  MovBox109 * pb = &b;
+  (*(cond ? pa : pb)).v = 99u;
+  MovBox109 ** ppa = &pb;
+  (*(*ppa)).v = 33u;
+  PtrBox109 pbox;
+  pbox.p = &a;
+  PtrBox109 * pbp = &pbox;
+  (*pbp->p).v = 44u;
+  MovBox109 dead(4u);
+  MovBox109 * dp = &dead;
+  MovBox109 mv = std::move(dead);
+  (void)dp;
+  id_box_ref109(b).v = 55u;
+  std::span<MovBox109> sp = MakeSpan(&a, 1ULL);
+  sp[0].v = 66u;
+  return a.v + b.v + mv.v;
+}
+
+// [R109-P0-2] Positive wildcard array write + copy with unrelated move
+u32 test_r109_p02_pos(u64 i) {
+  MovBox109 a(10u), b(20u);
+  PtrBox109 arr[2];
+  arr[i % 2ULL].p = &a;
+  arr[0].p = &a;
+  PtrBox109 pb2 = arr[0];
+  MovBox109 s = std::move(b);
+  return pb2.p->v + s.v;
+}
+
+// [R109-P0-3] Positive capturing lambda, function_ref, InplaceVector<Box*>, UniquePtr
+u32 test_r109_p03_pos(void * h) {
+  MovBox109 a(15u);
+  auto f = [&a]() -> u32 { return a.v + 5u; };
+  auto g = f;
+  cpp0::function_ref<u32(void)> fr(g);
+  u32 lam_res = f() + fr();
+  MovBox109 live(7u);
+  InplaceVector<MovBox109 *, 2> iv;
+  if (!iv.try_push_back(&live)) { return 0u; }
+  u32 iv_v = iv[0]->v;
+  MovBox109 s = std::move(a);
+  UniquePtr<u32> up = MakeUnique<u32>(h, 13u);
+  return lam_res + s.v + iv_v + *up;
+}
+
+// [R109-P0-4] Positive intra-TU identity call target storing local stack pointer
+u32 test_r109_p04_pos(void) {
+  U32Box109 b;
+  u32 local = 17u;
+  store_via_id109(&b, &local);
+  return *b.p;
+}
+
+// [R109-P2-1] Positive Array<const u32> & InplaceVector<const u32, 4> reads
+struct IVecWrap109 {
+  InplaceVector<u32, 4> iv;
+};
+
+u32 test_r109_p21_pos(void * h) {
+  u32 seed[2] = { 0 };
+  seed[0] = 10u;
+  seed[1] = 20u;
+  Array<const u32> ac;
+  if (!ac.CopyFrom(h, MakeConstSpan(seed, 2ULL))) { return 0u; }
+  InplaceVector<u32, 4> iv;
+  if (!iv.try_push_back(ac[0])) { return 0u; }
+  iv[0] = iv[0] + ac[1];
+  InplaceVector<const u32, 4> ivc;
+  if (!ivc.try_push_back(ac.data()[1])) { return 0u; }
+  IVecWrap109 w;
+  if (!w.iv.try_push_back(iv[0])) { return 0u; }
+  const InplaceVector<u32, 4> & civ = w.iv;
+  return civ[0] + ivc[0];
+}
+
+u32 test_r109_heap_parity(void * h) {
+  return test_r109_p03_pos(h) + test_r109_p21_pos(h);
+}
+
+u32 test_r109_stack_parity(u64 i) {
+  return test_r109_p01_pos(i != 0ULL) + test_r109_p02_pos(i) + test_r109_p04_pos();
+}
+
+u32 test_r109_fast_parity(u64 buf) {
+  MovBox109 * pa = reinterpret_cast<MovBox109 *>(buf);
+  pa->v = 11u;
+  MovBox109 * pb = reinterpret_cast<MovBox109 *>(buf + 16ULL);
+  pb->v = 22u;
+  (*(buf != 0ULL ? pa : pb)).v = 40u;
+  InplaceVector<u32, 4> iv;
+  if (!iv.try_push_back(5u)) { return 0u; }
+  iv[0] = iv[0] + 7u;
+  InplaceVector<const u32, 4> ivc;
+  if (!ivc.try_push_back(8u)) { return 0u; }
+  U32Box109 * ub = reinterpret_cast<U32Box109 *>(buf + 32ULL);
+  u32 * vp = reinterpret_cast<u32 *>(buf + 48ULL);
+  *vp = 19u;
+  store_via_id109(ub, vp);
+  return pa->v + pb->v + iv[0] + ivc[0] + *ub->p;
+}
+"
+
+private def r109FullMod : LeanQbe.T.Module :=
+  let fns := c0AllocMod.fns ++ r109_cpp_mod_fns
+  { fns := topoSortFns fns.length [] fns
+    externs := []
+    exits := ["c0_abort"] }
+
+#guard r109FullMod.checkAcyclic == true
+#guard (PrintC.ppTModule r109FullMod).isOk
+#guard (PrintC.ppTHeader r109FullMod).isOk
+#guard (PrintCpp.ppTModule r109FullMod).isOk
+
+/-! ## 2. 4-Way Differential Execution (`FlatInterp`, `FastInterp.RB64`, `PrintC` ASan+UBSan) -/
+
+-- 2.1 `FlatInterp` parity + `C0Heap` 0-leak check
+-- Expected values:
+-- * `test_r109_p01_pos(true)`: 66 + 55 + 4 = 125
+-- * `test_r109_p02_pos(1)`: 10 + 20 = 30
+-- * `test_r109_p03_pos(h)`: 40 + 15 + 7 + 13 = 75
+-- * `test_r109_p04_pos()`: 17
+-- * `test_r109_p21_pos(h)`: 30 + 20 = 50
+-- => `test_r109_heap_parity`: 75 + 50 = 125
+-- => `test_r109_stack_parity`: 125 + 30 + 17 = 172
+-- => `test_r109_fast_parity`: 40 + 22 + 12 + 8 + 19 = 101
+#eval show IO Unit from do
+  let poolCap : Nat := 65536
+  let sc : BitVec 64 := BitVec.ofNat 64 poolCap
+  let m0 := zeroMemRegion 0#64 (poolCap + 2048)
+
+  let ((h, ()), mh0) ← runFlatOn r109FullMod "c0_heap_init" [i64, i64] [i64]
+    (0#64, BitVec.ofNat 64 poolCap, ()) m0
+  assertEqIO (h != 0#64) true "r109 c0_heap_init"
+  let free0 := loadVal mh0 i32 (h + 76#64)
+
+  let ((rHeap, ()), m1) ← runFlatOn r109FullMod "test_r109_heap_parity" [i64] [i32] (h, ()) mh0
+  assertEqIO rHeap 125#32 "FlatInterp R109 heap parity"
+  assertEqIO (loadVal m1 i64 (h + 56#64)) (some 0#64) "r109 live_allocs == 0"
+  assertEqIO (loadVal m1 i64 (h + 64#64)) (some 0#64) "r109 live_bytes == 0"
+  assertEqIO (loadVal m1 i32 (h + 76#64)) free0 "r109 free_pages restored"
+
+  let ((rStack, ()), m2) ← runFlatOn r109FullMod "test_r109_stack_parity" [i64] [i32] (1#64, ()) m1
+  assertEqIO rStack 172#32 "FlatInterp R109 stack parity"
+
+  let ((rFast, ()), _) ← runFlatOn r109FullMod "test_r109_fast_parity" [i64] [i32] (sc, ()) m2
+  assertEqIO rFast 101#32 "FlatInterp R109 fast parity"
+
+-- 2.2 Unfused & Fused `FastInterp.RB64` parity
+private def filterNoStackAllocMod (m : LeanQbe.T.Module) : LeanQbe.T.Module :=
+  let kept := m.fns.foldl (fun (acc : List Fn) (f : Fn) =>
+    let sigs := acc.map Fn.sig
+    if f.noStackAlloc && f.checkCallsOk sigs m.exits then acc ++ [f] else acc) []
+  { m with fns := kept }
+
+private def runFastMod (m : LeanQbe.T.Module) (fused : Bool)
+    (calls : List (Sym × List UInt64 × UInt32)) : IO Unit := do
+  let sub := filterNoStackAllocMod m
+  let keptNames := sub.fns.map (·.name)
+  let prog ← match FastInterp.RB64.compileModuleOpt sub fused fused true with
+    | .ok p => pure p
+    | .error e => throw (IO.userError s!"RB64 compile failed (fused={fused}): {repr e}")
+  let mut mem := zeroMemRegion 0#64 2048
+  let mut ran := 0
+  for (fn, args, exp) in calls do
+    if keptNames.contains fn then
+      match FastInterp.AVM.run prog 1200000 (FastInterp.AVM.init prog fn args mem) with
+      | .done [r] m' =>
+        assertEqIO r.toUInt32 exp s!"RB64(fused={fused}) {fn}"
+        mem := m'
+        ran := ran + 1
+      | .done _ _ => throw (IO.userError s!"RB64 {fn}: bad arity")
+      | .outOfFuel => throw (IO.userError s!"RB64 {fn}: outOfFuel")
+      | .trap => throw (IO.userError s!"RB64 {fn}: trap")
+    else
+      throw (IO.userError s!"RB64(fused={fused}): {fn} unexpectedly uses stackalloc")
+  if ran == 0 then
+    throw (IO.userError s!"RB64(fused={fused}): expected at least 1 stackalloc-free entry")
+
+#eval show IO Unit from do
+  for fused in [false, true] do
+    runFastMod r109FullMod fused
+      [ ("test_r109_fast_parity", [64], 101) ]
+
+-- 2.3 `PrintC` C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`
+private def runCmdChecked (exe : String) (args : Array String) : IO String := do
+  let out ← IO.Process.output { cmd := exe, args := args }
+  if out.exitCode != 0 then
+    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
+  pure out.stdout
+
+private def r109AsanDriver : String :=
+  "#include <stdio.h>\n" ++
+  "#include <stdlib.h>\n" ++
+  "#include <stdint.h>\n" ++
+  "#include \"r109_cpp.h\"\n\n" ++
+  "#define ASSERT(c) do { \\\n" ++
+  "  if (!(c)) { fprintf(stderr, \"FAIL line %d: %s\\n\", __LINE__, #c); return 1; } \\\n" ++
+  "} while (0)\n\n" ++
+  "int main(void) {\n" ++
+  "  size_t pool_cap = 65536;\n" ++
+  "  uint8_t * pool = (uint8_t *)calloc(1, pool_cap + 2048);\n" ++
+  "  ASSERT(pool != NULL);\n" ++
+  "  uint64_t base = (uint64_t)(uintptr_t)pool;\n" ++
+  "  uint64_t sc = base + (uint64_t)pool_cap;\n" ++
+  "  uint64_t h = c0_heap_init(base, (uint64_t)pool_cap);\n" ++
+  "  ASSERT(h != 0ULL);\n" ++
+  "  uint32_t free0 = *(const uint32_t *)(uintptr_t)(h + 76ULL);\n" ++
+  "  for (unsigned it = 0u; it < 50u; it++) {\n" ++
+  "    ASSERT(test_r109_heap_parity(h) == 125u);\n" ++
+  "    ASSERT(test_r109_stack_parity(1ULL) == 172u);\n" ++
+  "    ASSERT(test_r109_fast_parity(sc) == 101u);\n" ++
+  "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 56ULL) == 0ULL);\n" ++
+  "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 64ULL) == 0ULL);\n" ++
+  "    ASSERT(*(const uint32_t *)(uintptr_t)(h + 76ULL) == free0);\n" ++
+  "  }\n" ++
+  "  free(pool);\n" ++
+  "  printf(\"R109_CPP0_ASAN_UBSAN_OK\\n\");\n" ++
+  "  return 0;\n" ++
+  "}\n"
+
+#eval show IO Unit from do
+  let c ← match PrintC.ppTModule r109FullMod with
+    | .ok s => pure s | .error e => throw (IO.userError e)
+  let h ← match PrintC.ppTHeader r109FullMod with
+    | .ok s => pure s | .error e => throw (IO.userError e)
+  let stamp ← IO.monoNanosNow
+  let dir : System.FilePath := s!"/tmp/cpp0_r109_soundness_ubsan_{stamp}"
+  IO.FS.createDirAll dir
+  try
+    IO.FS.writeFile (dir / "r109_cpp.h") h
+    IO.FS.writeFile (dir / "r109_cpp.c") c
+    IO.FS.writeFile (dir / "driver.c") r109AsanDriver
+    let bin := dir / "r109_asan"
+    let _ ← runCmdChecked "/usr/bin/gcc"
+      #[ "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror"
+       , "-fsanitize=address,undefined", "-fno-sanitize-recover=all"
+       , "-I", dir.toString, "-I", "LeanQbe/T/Runtime"
+       , (dir / "r109_cpp.c").toString
+       , (dir / "driver.c").toString, "-o", bin.toString ]
+    let out ← runCmdChecked bin.toString #[]
+    if !out.trimAscii.toString.endsWith "R109_CPP0_ASAN_UBSAN_OK" then
+      throw (IO.userError s!"unexpected ASan/UBSan output: {out}")
+  finally
+    try IO.FS.removeDirAll dir catch _ => pure ()
+
+/-! ## 3. Fail-Closed Semantic `errHas` Negative Guards (`R109-P0-1..4`, `R109-P2-1`) -/
+
+section NegativeGuards
+
+-- =========================================================================
+-- [R109-P0-1 neg] `(*ptr).field = ...` non-simple pointer & `.exprDot` REJECTED
+-- =========================================================================
+
+-- [R109-P0-1 (a)] `(*(cond ? pa : pb)).v = 99u;` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+u32 bad(bool cond) {
+  Box a(11u), b(22u);
+  Box * pa = &a;
+  Box * pb = &b;
+  Box s = std::move(a);
+  (*(cond ? pa : pb)).v = 99u;
+  return s.v + b.v;
+}
+") "moved-from"
+
+-- [R109-P0-1 (b)] `(*(*ppa)).v = 99u;` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+u32 bad(void) {
+  Box a(11u);
+  Box * pa = &a;
+  Box ** ppa = &pa;
+  Box s = std::move(a);
+  (*(*ppa)).v = 99u;
+  return s.v;
+}
+") "moved-from"
+
+-- [R109-P0-1 (c)] `(*pbp->p).v = 99u;` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct PtrBox { Box * p; };
+u32 bad(void) {
+  Box a(11u);
+  PtrBox pb; pb.p = &a;
+  PtrBox * pbp = &pb;
+  Box s = std::move(a);
+  (*pbp->p).v = 99u;
+  return s.v;
+}
+") "moved-from"
+
+-- [R109-P0-1 (d)] `sp[0].v = 99u;` (`.exprDot` span element) after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+u32 bad(void) {
+  Box a(11u);
+  std::span<Box> sp = MakeSpan(&a, 1ULL);
+  Box s = std::move(a);
+  sp[0].v = 99u;
+  return s.v;
+}
+") "moved-from"
+
+-- [R109-P0-1 (e)] `id_ref(*pa).v = 99u;` (`.exprDot` ref-returning call) after move REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+Box & id_ref(Box & x) { return x; }
+u32 bad(void) {
+  Box a(11u);
+  Box * pa = &a;
+  Box s = std::move(a);
+  id_ref(*pa).v = 99u;
+  return s.v;
+}
+") "moved-from"
+
+-- =========================================================================
+-- [R109-P0-2 neg] Wildcard `arr[i].p = &a` + `PtrBox pb2 = arr[0]` REJECTED
+-- =========================================================================
+
+-- [R109-P0-2 (a)] `arr[i].p = &a; PtrBox pb2 = arr[0];` -> `pb2.p->v` after move REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct PtrBox { Box * p; };
+u32 bad(u64 i) {
+  Box a(11u);
+  PtrBox arr[2];
+  arr[i].p = &a;
+  PtrBox pb2 = arr[0];
+  Box s = std::move(a);
+  return pb2.p->v + s.v;
+}
+") "moved-from"
+
+-- [R109-P0-2 (b)] `arr[i] = pb1; PtrBox pb2 = arr[0];` -> `pb2.p->v` after move REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct PtrBox { Box * p; };
+u32 bad(u64 i) {
+  Box a(11u);
+  PtrBox pb1; pb1.p = &a;
+  PtrBox arr[2];
+  arr[i] = pb1;
+  PtrBox pb2 = arr[0];
+  Box s = std::move(a);
+  return pb2.p->v + s.v;
+}
+") "moved-from"
+
+-- =========================================================================
+-- [R109-P0-3 neg] Container-stored pointers & `capAliases` on calls REJECTED
+-- =========================================================================
+
+-- [R109-P0-3 (a)] `InplaceVector<Box *, 2>` memory-backed `h.iv[0]->v` after move REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct Holder { InplaceVector<Box *, 2> iv; };
+u32 bad(void) {
+  Box a(11u);
+  Holder h;
+  if (!h.iv.try_push_back(&a)) { return 0u; }
+  Box s = std::move(a);
+  return h.iv[0]->v + s.v;
+}
+") "moved-from"
+
+-- [R109-P0-3 (b)] `UniquePtr<PtrBox> & r = up;` `r->p->v` after move REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct PtrBox { Box * p; };
+u32 bad(void * h) {
+  Box a(11u);
+  PtrBox pb; pb.p = &a;
+  UniquePtr<PtrBox> up = MakeUnique<PtrBox>(h, pb);
+  UniquePtr<PtrBox> & r = up;
+  Box s = std::move(a);
+  return r->p->v + s.v;
+}
+") "moved-from"
+
+-- [R109-P0-3 (c)] Capturing lambda `f()` after `std::move(a)` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  Box s = std::move(a);
+  return f() + s.v;
+}
+") "moved-from"
+
+-- [R109-P0-3 (d)] `cpp0::function_ref` wrapping capturing lambda `fr()` after move REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  cpp0::function_ref<u32(void)> fr(f);
+  Box s = std::move(a);
+  return fr() + s.v;
+}
+") "moved-from"
+
+-- [R109-P0-3 (e)] Capturing lambda over `PtrBox` (`pb.p = &a`) after move REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct PtrBox { Box * p; };
+u32 bad(void) {
+  Box a(11u);
+  PtrBox pb; pb.p = &a;
+  auto f = [&pb]() -> u32 { return pb.p->v; };
+  Box s = std::move(a);
+  return f() + s.v;
+}
+") "moved-from"
+
+-- =========================================================================
+-- [R109-P0-4 neg] Direct store into external call return escapes REJECTED
+-- =========================================================================
+
+-- [R109-P0-4 (a)] `get_global_box()->p = v;` in helper REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box { u32 * p; };
+Box * get_global_box(void);
+void store_glob_direct(u32 * v) { get_global_box()->p = v; }
+void bad(void) { u32 local = 7u; store_glob_direct(&local); }
+") "dangling pointer"
+
+-- [R109-P0-4 (b)] `Box * b = get_global_box(); b->p = v;` in helper REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box { u32 * p; };
+Box * get_global_box(void);
+void store_glob_var(u32 * v) { Box * b = get_global_box(); b->p = v; }
+void bad(void) { u32 local = 7u; store_glob_var(&local); }
+") "dangling pointer"
+
+-- [R109-P0-4 (c)] Same-function `get_global_box()->p = &local;` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box { u32 * p; };
+Box * get_global_box(void);
+void bad(void) { u32 local = 7u; get_global_box()->p = &local; }
+") "dangling pointer"
+
+-- =========================================================================
+-- [R109-P2-1 neg] `InplaceVector` `fromConstPtrInt` & `const T` stripping REJECTED
+-- =========================================================================
+
+-- [R109-P2-1 (a)] Stack-local `iv[reinterpret_cast<u64>(cp)]` read REJECTED
+#guard errHas (compileCpp0ToC0 "
+u32 bad(const u32 * cp) {
+  InplaceVector<u32, 4> iv;
+  if (!iv.try_push_back(1u)) { return 0u; }
+  return iv[reinterpret_cast<u64>(cp)];
+}
+") "const"
+
+-- [R109-P2-1 (b)] Stack-local `iv[reinterpret_cast<u64>(cp)] = 99u` write REJECTED
+#guard errHas (compileCpp0ToC0 "
+void bad(const u32 * cp) {
+  InplaceVector<u32, 4> iv;
+  if (!iv.try_push_back(1u)) { return; }
+  iv[reinterpret_cast<u64>(cp)] = 99u;
+}
+") "const"
+
+-- [R109-P2-1 (c)] Stack-local `InplaceVector<u64, 4>` propagates `fromConstPtrInt` on `iv[0]`
+#guard errHas (compileCpp0ToC0 "
+u32 bad(const u32 * cp) {
+  InplaceVector<u64, 4> iv;
+  if (!iv.try_push_back(0ULL)) { return 0u; }
+  iv[0] = reinterpret_cast<u64>(cp);
+  u64 x = iv[0];
+  u32 * p = reinterpret_cast<u32 *>(x);
+  return *p;
+}
+") "const"
+
+-- [R109-P2-1 (d)] `Array<const u32> a; a[0] = 1u;` REJECTED
+#guard errHas (compileCpp0ToC0 "
+void bad(void * h) {
+  Array<const u32> a;
+  if (!a.Init(h, 2ULL)) { return; }
+  a[0] = 1u;
+}
+") "const"
+
+-- [R109-P2-1 (e)] `Array<const u32> a; a.data()[0] = 1u;` REJECTED
+#guard errHas (compileCpp0ToC0 "
+void bad(void * h) {
+  Array<const u32> a;
+  if (!a.Init(h, 2ULL)) { return; }
+  a.data()[0] = 1u;
+}
+") "const"
+
+-- [R109-P2-1 (f)] Stack-local `InplaceVector<const u32, 4> iv; iv[0] = 2u;` REJECTED
+#guard errHas (compileCpp0ToC0 "
+void bad(void) {
+  InplaceVector<const u32, 4> iv;
+  if (!iv.try_push_back(1u)) { return; }
+  iv[0] = 2u;
+}
+") "const"
+
+-- [R109-P2-1 (g)] Memory-backed `InplaceVector<const u32, 4>` write & `data()` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct S { InplaceVector<const u32, 4> iv; };
+void bad(void) {
+  S s;
+  if (!s.iv.try_push_back(1u)) { return; }
+  s.iv[0] = 2u;
+}
+") "const"
+
+#guard errHas (compileCpp0ToC0 "
+struct S { InplaceVector<const u32, 4> iv; };
+void bad(void) {
+  S s;
+  if (!s.iv.try_push_back(1u)) { return; }
+  s.iv.data()[0] = 2u;
+}
+") "const"
+
+end NegativeGuards
+
+/-! ## 4. `<= std3` Axiom Audit Gate -/
+
+theorem r109_soundness_wf_std3 : ∀ f ∈ r109_cpp_mod_fns, f.Wf :=
+  r109_cpp_mod_fns_wf
+
+#assert_std3 r109_soundness_wf_std3
+
+end LeanQbeTest.T.SoundnessR109Cpp0Test
