@@ -551,6 +551,21 @@ private def markCallArgsForCallableTy (sym : SymbolTable) (includeFnRef : Bool)
       | none => acc0
     | none => acc0
 
+private def markCtorRefCallArgs (sym : SymbolTable) (includeFnRef : Bool) (ci : ClassInfo)
+    (forceMemThis : Bool) (acc0 : Std.HashSet String) (args : List CppExpr) :
+    Std.HashSet String :=
+  let useMem := ci.kind == .memOnly || forceMemThis
+  let thisP : ParamDecl :=
+    { ty := QualType.plain (.ptr (QualType.plain (.structTag [ci.canonName] false)))
+      name := some "c0_this" }
+  ci.ctors.foldl (fun a ctor =>
+    let ctorMut := ctorHasMutableReinterpret sym ctor.mangledName
+    let a1 := markRefCallArgs sym includeFnRef ctorMut (QualType.plain .void) a ctor.params args
+    if useMem then
+      markRefCallArgs sym includeFnRef ctorMut (QualType.plain .void) a1
+        (thisP :: ctor.params) (.thisExpr :: args)
+    else a1) acc0
+
 private def scanRefCallCallee (sym : SymbolTable) (localTys : Std.HashMap String QualType)
     (includeFnRef : Bool) (acc0 : Std.HashSet String) (fn : List String)
     (args : List CppExpr) : Std.HashSet String :=
@@ -591,9 +606,7 @@ private def scanRefCallCallee (sym : SymbolTable) (localTys : Std.HashMap String
   let accFns := cands.foldl (fun a fi =>
     markRefCallArgs sym includeFnRef fi.hasMutableReinterpret fi.retTy a fi.params args) accLoc
   match lookupClassInfoByPath? sym fn with
-  | some ci =>
-    ci.ctors.foldl (fun a ctor =>
-      markRefCallArgs sym includeFnRef false (QualType.plain .void) a ctor.params args) accFns
+  | some ci => markCtorRefCallArgs sym includeFnRef ci false accFns args
   | none => accFns
 
 private def classHasNonConstArrowOp (sym : SymbolTable) (ci : ClassInfo) : Bool :=
@@ -664,10 +677,7 @@ private partial def scanRefCallExpr (sym : SymbolTable) (localTys : Std.HashMap 
         match ty.stripRef.ty with
         | .structTag p _ | .named p _ =>
           match lookupClassInfoByPath? sym p with
-          | some ci =>
-            ci.ctors.foldl (fun a ctor =>
-              markRefCallArgs sym includeFnRef false (QualType.plain .void) a
-                ctor.params args) accF
+          | some ci => markCtorRefCallArgs sym includeFnRef ci false accF args
           | none => accF
         | _ => accF
       | _ => acc0
@@ -695,7 +705,7 @@ mutual
       Std.HashSet String × Std.HashMap String QualType :=
     let acc1 := match s with
       | .callStmt _ fn _ args => scanRefCallCallee sym localTys includeFnRef acc0 fn args
-      | .ctorDecl ty _ args | .decl ty _ (.ctorArgs args) =>
+      | .ctorDecl ty nm args | .decl ty nm (.ctorArgs args) =>
         let accF :=
           if includeFnRef && ((isFnRefType? ty).isSome || isFnRefStructQual ty) then
             args.foldl (fun a arg =>
@@ -704,10 +714,7 @@ mutual
         match ty.stripRef.ty with
         | .structTag p _ | .named p _ =>
           match lookupClassInfoByPath? sym p with
-          | some ci =>
-            ci.ctors.foldl (fun a ctor =>
-              markRefCallArgs sym includeFnRef false (QualType.plain .void) a
-                ctor.params args) accF
+          | some ci => markCtorRefCallArgs sym includeFnRef ci (acc0.contains nm) accF args
           | none => accF
         | _ => accF
       | .decl ty _ (.expr initE) =>
@@ -1873,7 +1880,7 @@ private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option Stri
             (exprMayCarryNonLocalPtr cur sArg)
     for si in cs.paramEscapesGlobal do
       if let some sArg := allArgs[si]? then
-        if (argDirectDepth cur si sArg).isSome then
+        if (argDeepDepth cur si sArg).isSome then
           throw "cannot pass pointer to local stack storage to escaping call (dangling pointer)"
     return cur
   | none =>

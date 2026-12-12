@@ -66,7 +66,7 @@ private partial def isLocalNonMemRef (ctx : CheckCtx) : CppExpr → Option Strin
     | _ => isLocalNonMemRef ctx arr
   | _ => none
 
-private partial def isConstTableRootedExpr (ctx : CheckCtx) : CppExpr → Bool
+partial def isConstTableRootedExpr (ctx : CheckCtx) : CppExpr → Bool
   | .var nm =>
     ctx.sym.constTables.contains nm ||
     (ctx.lookupLocal nm).map (·.pointsToConstTable) == some true
@@ -75,13 +75,22 @@ private partial def isConstTableRootedExpr (ctx : CheckCtx) : CppExpr → Bool
   | .field s _ | .arrow s _ =>
     isConstTableRootedExpr ctx s
   | .index a _ => isConstTableRootedExpr ctx a
+  | .spanMake _ p _ => isConstTableRootedExpr ctx p
+  | .optSome _ v => isConstTableRootedExpr ctx v
+  | .expOk _ _ (some v) | .expErr _ _ v => isConstTableRootedExpr ctx v
   | .binary op l r =>
     match op with
     | .eq | .ne | .lt | .le | .gt | .ge | .logand | .logor => false
     | _ => isConstTableRootedExpr ctx l || isConstTableRootedExpr ctx r
   | .ternary _ t f => isConstTableRootedExpr ctx t || isConstTableRootedExpr ctx f
   | .stdCall fn _ args =>
-    (fn == "min" || fn == "max" || fn == "clamp") && args.any (isConstTableRootedExpr ctx)
+    (fn == "min" || fn == "max" || fn == "clamp" ||
+     fn == "__cpp_min" || fn == "__cpp_max" || fn == "__cpp_clamp" ||
+     fn.startsWith "__cpp_span_" || fn.startsWith "__cpp_opt_" ||
+     fn.startsWith "__cpp_exp_") &&
+    args.any (isConstTableRootedExpr ctx)
+  | .call [fn] _ args =>
+    fn.startsWith "__cpp0_dyncast__:" && args.any (isConstTableRootedExpr ctx)
   | _ => false
 
 private partial def isConstTableRootedLVal (ctx : CheckCtx) : CppLVal → Bool
@@ -94,8 +103,8 @@ private partial def isConstTableRootedLVal (ctx : CheckCtx) : CppLVal → Bool
 
 private def isConstPtrOrArrVal (sym : SymbolTable) (qt : QualType) : Bool :=
   match unwrapUnscopedEnum sym qt.ty with
-  | .ptr inner => inner.isConst
-  | .array elem _ => qt.isConst || elem.isConst
+  | .ptr inner => inner.isConst || qualTypeHasConstPointee sym inner
+  | .array elem _ => qt.isConst || elem.isConst || qualTypeHasConstPointee sym elem
   | _ => false
 
 private partial def ptrTargetHasNonConstLevel (qt : QualType) : Bool :=
@@ -104,15 +113,16 @@ private partial def ptrTargetHasNonConstLevel (qt : QualType) : Bool :=
     | .ptr inner => ptrTargetHasNonConstLevel inner
     | _ => false
 
-private def checkNoMutableConstTableCast (ctx : CheckCtx) (rty : QualType)
+def checkNoMutableConstTableCast (ctx : CheckCtx) (rty : QualType)
     (ts : TypedExpr) : Except String Unit := do
   let srcVal := ts.ty.stripRef
   let srcTy := unwrapUnscopedEnum ctx.sym srcVal.ty
   let tgtTy := unwrapUnscopedEnum ctx.sym rty.ty
   if isConstTableRootedExpr ctx ts.expr then
     match srcTy, tgtTy with
-    | .ptr _, .int _ _ | .array _ _, .int _ _ =>
-      throw ("cannot cast read-only constant table pointer to integer " ++
+    | .ptr _, .int _ _ | .array _ _, .int _ _
+    | .ptr _, .enumTag _ _ | .array _ _, .enumTag _ _ =>
+      throw ("cannot cast read-only constant table pointer to integer/enum " ++
         "(breaks immutable rodata safety)")
     | _, _ => pure ()
     match rty.ty with
@@ -122,7 +132,7 @@ private def checkNoMutableConstTableCast (ctx : CheckCtx) (rty : QualType)
           s!"{repr rty} (breaks immutable rodata safety)")
       if qualTypeHasMutableOrPtrToMutable ctx.sym inner then
         throw (s!"cannot cast read-only constant table to pointer/reference to " ++
-          s!"{repr inner} containing a 'mutable' field")
+          s!"{repr inner} containing a 'mutable' or writable field")
     | _ => pure ()
   if ts.fromConstPtrInt then
     match rty.ty with
@@ -133,13 +143,55 @@ private def checkNoMutableConstTableCast (ctx : CheckCtx) (rty : QualType)
 
 private def canCarryConstTablePtr (qt : QualType) : Bool :=
   match qt.ty with
-  | .ptr _ | .ref _ | .rvalRef _ | .int _ 64 => true
+  | .ptr _ | .ref _ | .rvalRef _ | .span _ | .int _ 64 | .enumTag _ _ => true
   | _ => false
 
 private def markLocalConstTable (ctx : CheckCtx) (nm : String) : CheckCtx :=
-  { ctx with
-    locals := ctx.locals.map fun lv =>
-      if lv.name == nm then { lv with pointsToConstTable := true } else lv }
+  let rec go : List LocalVarInfo → List LocalVarInfo
+    | [] => []
+    | lv :: rest =>
+      if lv.name == nm then { lv with pointsToConstTable := true } :: rest
+      else lv :: go rest
+  { ctx with locals := go ctx.locals }
+
+private def mergeOuterTaintCtx (outer inner : CheckCtx) : CheckCtx :=
+  let dropN := inner.locals.length - outer.locals.length
+  let outerSnap := inner.locals.drop dropN
+  if outerSnap.length != outer.locals.length then outer
+  else
+    { outer with
+      locals := (outer.locals.zip outerSnap).map fun (o, i) =>
+        { o with
+          pointsToConstTable := o.pointsToConstTable || i.pointsToConstTable
+          fromConstPtrInt := o.fromConstPtrInt || i.fromConstPtrInt } }
+
+private def checkNoConstPunUnionFields (sym : SymbolTable) (desc : String)
+    (flds : List CppFieldDecl) : Except String Unit := do
+  let indexed := flds.zipIdx
+  let bad := indexed.any fun (f1, i) =>
+    qualTypeHasConstPointee sym f1.ty &&
+    indexed.any fun (f2, j) => i != j && qualTypeHasWritableOrInt sym f2.ty
+  if bad then
+    throw (s!"union '{desc}' cannot mix const-pointee pointer/span/ref member with " ++
+      "writable pointer/span or integer member (breaks const safety)")
+
+private partial def checkNoConstPunUnionInQual (sym : SymbolTable) (desc : String)
+    (qt : QualType) : Except String Unit := do
+  match qt.ty with
+  | .anonAggregate isU flds =>
+    if isU then checkNoConstPunUnionFields sym desc flds
+    for f in flds do
+      checkNoConstPunUnionInQual sym desc f.ty
+  | .array e _ | .optional e | .span e | .uniquePtr e | .boringArray e
+  | .inplaceVector e _ | .ptr e | .ref e | .rvalRef e =>
+    checkNoConstPunUnionInQual sym desc e
+  | .expected ok err =>
+    checkNoConstPunUnionInQual sym desc ok
+    checkNoConstPunUnionInQual sym desc err
+  | .tuple ts =>
+    for t in ts do
+      checkNoConstPunUnionInQual sym desc t
+  | _ => pure ()
 
 private def resolveFnOrTableRef? (ctx : CheckCtx) (canon label : String) :
     Except String (Option TypedExpr) := do
@@ -277,7 +329,7 @@ mutual
         return { expr := ce, ty := rty }
       let cpi := ts.fromConstPtrInt ||
         (isConstPtrOrArrVal ctx.sym ts.ty.stripRef &&
-          (unwrapUnscopedEnum ctx.sym rty.ty matches .int _ _))
+          (unwrapUnscopedEnum ctx.sym rty.ty matches .int _ _ | .enumTag _ _))
       pure { expr := .cast rty ts.expr, ty := rty, fromConstPtrInt := cpi }
     | .staticCast ty sub =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
@@ -289,7 +341,7 @@ mutual
         return { expr := ce, ty := rty }
       let cpi := ts.fromConstPtrInt ||
         (isConstPtrOrArrVal ctx.sym ts.ty.stripRef &&
-          (unwrapUnscopedEnum ctx.sym rty.ty matches .int _ _))
+          (unwrapUnscopedEnum ctx.sym rty.ty matches .int _ _ | .enumTag _ _))
       pure { expr := .cast rty ts.expr, ty := rty, fromConstPtrInt := cpi }
     | .reinterpretCast ty sub =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
@@ -298,7 +350,7 @@ mutual
       checkNoMutableConstTableCast ctx rty ts
       let cpi := ts.fromConstPtrInt ||
         (isConstPtrOrArrVal ctx.sym ts.ty.stripRef &&
-          (unwrapUnscopedEnum ctx.sym rty.ty matches .int _ _))
+          (unwrapUnscopedEnum ctx.sym rty.ty matches .int _ _ | .enumTag _ _))
       pure { expr := .cast rty ts.expr, ty := rty, fromConstPtrInt := cpi }
     | .sizeofTy ty =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
@@ -399,17 +451,36 @@ mutual
                fromConstPtrInt := tl.fromConstPtrInt || tr.fromConstPtrInt }
       | .add =>
         match lt, rt with
-        | .ptr _, _ => pure { expr := .binary .add tl.expr tr.expr, ty := QualType.plain lt }
-        | _, .ptr _ => pure { expr := .binary .add tl.expr tr.expr, ty := QualType.plain rt }
+        | .ptr _, _ =>
+          if tl.fromConstPtrInt || tr.fromConstPtrInt then
+            throw ("cannot use integer derived from 'const' pointer in pointer arithmetic " ++
+              "(breaks immutable safety)")
+          pure { expr := .binary .add tl.expr tr.expr, ty := QualType.plain lt }
+        | _, .ptr _ =>
+          if tl.fromConstPtrInt || tr.fromConstPtrInt then
+            throw ("cannot use integer derived from 'const' pointer in pointer arithmetic " ++
+              "(breaks immutable safety)")
+          pure { expr := .binary .add tl.expr tr.expr, ty := QualType.plain rt }
         | _, _ =>
           let ut ← usualArithCpp lt rt
           pure { expr := .binary .add tl.expr tr.expr, ty := QualType.plain ut,
                  fromConstPtrInt := tl.fromConstPtrInt || tr.fromConstPtrInt }
       | .sub =>
         match lt, rt with
-        | .ptr _, .ptr _ =>
-          pure { expr := .binary .sub tl.expr tr.expr, ty := QualType.plain CppType.i64 }
-        | .ptr _, _ => pure { expr := .binary .sub tl.expr tr.expr, ty := QualType.plain lt }
+        | .ptr sIn, .ptr tIn =>
+          if sIn.isConst != tIn.isConst then
+            throw ("cannot subtract pointers with mixed constness (breaks immutable safety)")
+          if isConstTableRootedExpr ctx tl.expr || isConstTableRootedExpr ctx tr.expr then
+            throw ("cannot subtract read-only constant table pointers (breaks immutable safety)")
+          pure {
+            expr := .binary .sub tl.expr tr.expr, ty := QualType.plain CppType.i64
+            fromConstPtrInt := sIn.isConst || tIn.isConst
+          }
+        | .ptr _, _ =>
+          if tl.fromConstPtrInt || tr.fromConstPtrInt then
+            throw ("cannot use integer derived from 'const' pointer in pointer arithmetic " ++
+              "(breaks immutable safety)")
+          pure { expr := .binary .sub tl.expr tr.expr, ty := QualType.plain lt }
         | _, _ =>
           let ut ← usualArithCpp lt rt
           pure { expr := .binary .sub tl.expr tr.expr, ty := QualType.plain ut,
@@ -521,6 +592,9 @@ mutual
       let ti ← checkExpr hooks ctx idx
       if let some hooked ← hooks.resolveIndex ctx ta ti then
         return hooked
+      if ta.fromConstPtrInt || ti.fromConstPtrInt then
+        throw ("cannot index pointer/array with integer derived from 'const' pointer " ++
+          "(breaks immutable safety)")
       let aVal := ta.ty.stripRef
       match aVal.ty with
       | .ptr elem =>
@@ -709,8 +783,11 @@ mutual
       let tp ← checkExpr hooks ctx p
       match tp.ty.stripRef.ty with
       | .ptr inner =>
+        let isRo := isConstTableRootedExpr ctx tp.expr
         let err? :=
-          if inner.isConst then some "cannot write through pointer to const ('const T *')" else none
+          if isRo then some "cannot write through pointer to read-only constant table"
+          else if inner.isConst then some "cannot write through pointer to const ('const T *')"
+          else none
         pure (.deref tp.expr, inner, err?)
       | other => throw s!"cannot dereference non-pointer {repr other} in assignment"
     | .arrow p fld =>
@@ -731,8 +808,10 @@ mutual
       | other =>
         if let some te ← hooks.checkFieldAccess ctx tp fld true then
           let fty := te.ty.stripRef
+          let isRo := isConstTableRootedExpr ctx tp.expr
           let err? :=
-            if fty.isConst then some s!"cannot modify field '{fld}' through pointer to const"
+            if isRo then some s!"cannot modify field '{fld}' of read-only constant table"
+            else if fty.isConst then some s!"cannot modify field '{fld}' through pointer to const"
             else none
           match resolvedExprToLVal? te.expr with
           | some lv' => pure (lv', fty, err?)
@@ -742,17 +821,24 @@ mutual
     | .index a i =>
       let ta ← checkExpr hooks ctx a
       let ti ← checkExpr hooks ctx i
+      if ta.fromConstPtrInt || ti.fromConstPtrInt then
+        throw ("cannot index pointer/array with integer derived from 'const' pointer " ++
+          "(breaks immutable safety)")
+      let isRo := isConstTableRootedExpr ctx ta.expr
       let aVal := ta.ty.stripRef
       match aVal.ty with
       | .ptr elem =>
         let err? :=
-          if elem.isConst then some "cannot write to element of const pointer/array" else none
+          if isRo then some "cannot write to element of read-only constant table"
+          else if elem.isConst then some "cannot write to element of const pointer/array"
+          else none
         pure (.index ta.expr ti.expr, elem, err?)
       | .array _ _ =>
         match arrayElemQualWithConst aVal with
         | some (elemTy, _) =>
           let err? :=
-            if aVal.isConst || elemTy.isConst then
+            if isRo then some "cannot write to element of read-only constant table"
+            else if aVal.isConst || elemTy.isConst then
               some "cannot write to element of const pointer/array"
             else none
           pure (.index ta.expr ti.expr, elemTy, err?)
@@ -917,8 +1003,8 @@ mutual
       let ctx' ← applyUsingToCtx ctx u
       pure (.empty, ctx')
     | .block ss =>
-      let (ss', _) ← checkStmtList hooks ctx ss
-      pure (.block ss', ctx)
+      let (ss', innerCtx) ← checkStmtList hooks ctx ss
+      pure (.block ss', mergeOuterTaintCtx ctx innerCtx)
     | .autoDecl declTy nm init =>
       let ti ← checkExpr hooks ctx init
       let deduced ← deduceAutoType ctx declTy ti
@@ -998,6 +1084,7 @@ mutual
       | _ => throw "structured binding initializer must be a multi-return function call"
     | .decl ty nm init =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
+      checkNoConstPunUnionInQual ctx.sym nm rty
       if !rty.isRef && (rty.ty matches .array _ _) then
         validateCppLocalArrayDims nm rty
       let (init', cval?, teOpt) ← match init with
@@ -1122,21 +1209,24 @@ mutual
     | .ifStmt cond thn els? =>
       let tc0 ← checkExpr hooks ctx cond
       let tc ← (hooks.resolveCondConv ctx tc0).map (·.getD tc0)
-      let (thn', _) ← checkStmt hooks ctx thn
-      let els' ← match els? with
-        | some e => let (e', _) ← checkStmt hooks ctx e; pure (some e')
-        | none => pure none
-      pure (.ifStmt tc.expr thn' els', ctx)
+      let (thn', thnCtx) ← checkStmt hooks ctx thn
+      let (els', outCtx) ← match els? with
+        | some e =>
+          let (e', elsCtx) ← checkStmt hooks ctx e
+          pure (some e', mergeOuterTaintCtx (mergeOuterTaintCtx ctx thnCtx) elsCtx)
+        | none => pure (none, mergeOuterTaintCtx ctx thnCtx)
+      pure (.ifStmt tc.expr thn' els', outCtx)
     | .whileStmt cond body =>
       let tc0 ← checkExpr hooks ctx cond
       let tc ← (hooks.resolveCondConv ctx tc0).map (·.getD tc0)
-      let (body', _) ← checkStmt hooks ctx body
-      pure (.whileStmt tc.expr body', ctx)
+      let (body', bodyCtx) ← checkStmt hooks ctx body
+      pure (.whileStmt tc.expr body', mergeOuterTaintCtx ctx bodyCtx)
     | .doWhileStmt body cond =>
-      let (body', _) ← checkStmt hooks ctx body
-      let tc0 ← checkExpr hooks ctx cond
-      let tc ← (hooks.resolveCondConv ctx tc0).map (·.getD tc0)
-      pure (.doWhileStmt body' tc.expr, ctx)
+      let (body', bodyCtx) ← checkStmt hooks ctx body
+      let mergedCtx := mergeOuterTaintCtx ctx bodyCtx
+      let tc0 ← checkExpr hooks mergedCtx cond
+      let tc ← (hooks.resolveCondConv mergedCtx tc0).map (·.getD tc0)
+      pure (.doWhileStmt body' tc.expr, mergedCtx)
     | .forStmt init? cond? step? body =>
       let (init', forCtx) ← match init? with
         | some i =>
@@ -1154,17 +1244,21 @@ mutual
           let tc ← (hooks.resolveCondConv forCtx tc0).map (·.getD tc0)
           pure (some tc.expr)
         | none => pure none
-      let step' ← match step? with
+      let (step', stepCtx) ← match step? with
         | some st =>
-          let (st', _) ← checkStmt hooks forCtx st
-          pure (some st')
-        | none => pure none
-      let (body', _) ← checkStmt hooks forCtx body
-      pure (.forStmt init' cond' step' body', ctx)
+          let (st', c') ← checkStmt hooks forCtx st
+          pure (some st', c')
+        | none => pure (none, forCtx)
+      let (body', bodyCtx) ← checkStmt hooks forCtx body
+      let outCtx := mergeOuterTaintCtx (mergeOuterTaintCtx (mergeOuterTaintCtx ctx forCtx)
+        stepCtx) bodyCtx
+      pure (.forStmt init' cond' step' body', outCtx)
     | .switchStmt scrut arms =>
       let ts ← checkExpr hooks ctx scrut
       let scrutTy := unwrapUnscopedEnum ctx.sym ts.ty.stripRef.ty
-      let arms' ← arms.mapM fun arm => do
+      let mut outCtx := ctx
+      let mut armsOut : List CppSwitchArm := []
+      for arm in arms do
         let vals' ← arm.vals.mapM fun ce => do
           let tce ← checkExpr hooks ctx ce
           if (scopedEnumInfo? ctx.sym scrutTy).isSome then
@@ -1172,9 +1266,10 @@ mutual
               throw "switch case label type does not match scoped enum scrutinee"
           let v ← evalCppConstInt ctx.sym ctx.curNs ctx.curUsings ctx.localConstMap tce.expr
           pure (CppExpr.intLit v .none true)
-        let (body', _) ← checkStmtList hooks ctx arm.body
-        pure { arm with vals := vals', body := body' }
-      pure (.switchStmt ts.expr arms', ctx)
+        let (body', armCtx) ← checkStmtList hooks ctx arm.body
+        outCtx := mergeOuterTaintCtx outCtx armCtx
+        armsOut := armsOut ++ [{ arm with vals := vals', body := body' }]
+      pure (.switchStmt ts.expr armsOut, outCtx)
     | .breakStmt => pure (.breakStmt, ctx)
     | .continueStmt => pure (.continueStmt, ctx)
     | .retStmt vals =>
@@ -1234,8 +1329,17 @@ end
 /-- Pass 3 entry point: type-check and resolve all function bodies in `unit` bottom-up. -/
 def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit : CppUnit)
     (promoteScalarAddr : Bool := true) : Except String CppUnit := do
+  for (tdNm, tdTy) in sym.typedefs.toList do
+    checkNoConstPunUnionInQual sym tdNm tdTy
   let decls' ← unit.decls.mapM fun d =>
     match d with
+    | .classDecl cd => do
+      if !cd.isForwardDecl then
+        if cd.isUnion then
+          checkNoConstPunUnionFields sym cd.name cd.fields
+        for f in cd.fields do
+          checkNoConstPunUnionInQual sym cd.name f.ty
+      pure d
     | .fnDecl fd => do
       match fd.body with
       | none => pure d

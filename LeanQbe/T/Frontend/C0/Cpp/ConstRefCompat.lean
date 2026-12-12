@@ -479,7 +479,9 @@ private def sameOrUpcastConstCompat (sym : SymbolTable) (isReinterpret : Bool)
   if sTy == tTy then true
   else if isReinterpret then false
   else match cppClassOfType? sym sTy, cppClassOfType? sym tTy with
-    | some sc, some tc => isDerivedFrom sym sc tc
+    | some sc, some tc =>
+      isDerivedFrom sym sc tc ||
+      (isDerivedFrom sym tc sc && !qualTypeHasMutableField sym t)
     | _, _ => false
 
 private partial def checkConstToNestedPtr (sym : SymbolTable) (src : QualType) (tgtIn : QualType)
@@ -501,11 +503,19 @@ private partial def checkPtrMutableCastCompat (sym : SymbolTable) (isReinterpret
   | _, .ptr t2 =>
     if s.isConst then
       checkConstToNestedPtr sym s t2 kind
+    else if qualTypeHasConstPointee sym s &&
+        (!t2.isConst || qualTypeHasMutableOrPtrToMutable sym t2) then
+      throw (s!"{kind}: cannot cast pointer to {repr s} containing a 'const' pointee " ++
+        s!"into pointer to writable target {repr t2}")
   | _, _ =>
     if s.isConst && qualTypeHasMutableOrPtrToMutable sym t &&
         !sameOrUpcastConstCompat sym isReinterpret s t then
       throw (s!"{kind}: cannot cast const pointer to {repr s} into pointer to " ++
-        s!"{repr t} containing a 'mutable' field")
+        s!"{repr t} containing a 'mutable' or writable field")
+    if qualTypeHasConstPointee sym s && qualTypeHasWritableOrInt sym t &&
+        !sameOrUpcastConstCompat sym isReinterpret s t then
+      throw (s!"{kind}: cannot cast pointer to {repr s} containing a 'const' pointee " ++
+        s!"into unrelated pointer to {repr t} containing writable or integer fields")
 
 /-- Verify that `src` can initialize/assign/pass into a target of type `target`. -/
 partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
@@ -643,6 +653,13 @@ def coerceAssignCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
     checkAssignCompat sym target src ctxDesc abiOverride? enclosingCls? false
     let srcTy := unwrapUnscopedEnum sym src.ty.stripRef.ty
     let innerTy := unwrapUnscopedEnum sym inner.ty
+    if inner.isConst && abiOverride?.getD (refAbiOf sym true false inner.ty) == .valueReg then
+      if let (.ptr srcInner, .ptr tgtInner) := (srcTy, innerTy) then
+        let sBase := stripNestedPtrConst sym srcInner.ty
+        let tBase := stripNestedPtrConst sym tgtInner.ty
+        if let (some sc, some tc) := (cppClassOfType? sym sBase, cppClassOfType? sym tBase) then
+          if isStrictDerivedOf sym sc tc then
+            return .cast (QualType.plain (.ptr tgtInner)) src.expr
     if let (some sc, some tc) := (cppClassOfType? sym srcTy, cppClassOfType? sym innerTy) then
       if isStrictDerivedOf sym sc tc then
         return projectExprToBase sym src.expr sc tc
@@ -701,7 +718,11 @@ def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : Bool)
     if srcVal.isConst && qualTypeHasMutableOrPtrToMutable sym tgtIn &&
         !sameOrUpcastConstCompat sym isReinterpret srcVal tgtIn then
       throw (s!"{kind}: cannot cast const object of {repr srcVal} to reference to " ++
-        s!"{repr tgtIn} containing a 'mutable' field")
+        s!"{repr tgtIn} containing a 'mutable' or writable field")
+    if qualTypeHasConstPointee sym srcVal && qualTypeHasWritableOrInt sym tgtIn &&
+        !sameOrUpcastConstCompat sym isReinterpret srcVal tgtIn then
+      throw (s!"{kind}: cannot cast object of {repr srcVal} containing a 'const' pointee " ++
+        s!"to unrelated reference to {repr tgtIn} containing writable or integer fields")
     match srcTy, unwrapUnscopedEnum sym tgtIn.ty with
     | .ptr s2, .ptr t2 =>
       checkPtrConstCompat s2 t2 kind
@@ -732,6 +753,8 @@ def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : Bool)
       throw "static_cast cannot convert between pointer and integer (use reinterpret_cast)"
     else if isReinterpret then
       throw "reinterpret_cast between pointer and integer requires 64-bit integer (u64/i64)"
+  | .ptr _, .enumTag _ _ | .array _ _, .enumTag _ _ | .enumTag _ _, .ptr _ =>
+    throw s!"{kind}: cannot convert between pointer/array and scoped enum type"
   | _, _ =>
     if isReinterpret && !(isIntCppTy srcTy && isIntCppTy tgtTy) then
       throw s!"reinterpret_cast unsupported for {repr srcTy} -> {repr tgtTy}"

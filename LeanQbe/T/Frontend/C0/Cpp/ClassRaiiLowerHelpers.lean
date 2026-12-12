@@ -773,9 +773,13 @@ def lookupMethodDecl (cd : ClassDecl) (ci : ClassInfo) (methMangled : String) :
     | throw s!"method '{methMangled}' not found in ClassInfo '{ci.canonName}'"
   let sameParamTys (ps1 ps2 : List ParamDecl) : Bool :=
     ps1.length == ps2.length && (ps1.zip ps2).all fun (a, b) => a.ty == b.ty
-  let some md := cd.methods.find? fun m =>
-      m.name == mi.methodName && m.isConst == mi.isConst &&
-      m.isStatic == mi.isStatic && sameParamTys m.params mi.params
+  let sameMis := (ci.methods.getD mi.methodName []).filter fun m =>
+    m.isConst == mi.isConst && m.isStatic == mi.isStatic && sameParamTys m.params mi.params
+  let occIdx := (sameMis.findIdx? (·.mangledName == methMangled)).getD 0
+  let sameMds := cd.methods.filter fun m =>
+    m.name == mi.methodName && m.isConst == mi.isConst &&
+    m.isStatic == mi.isStatic && sameParamTys m.params mi.params
+  let some md := sameMds[occIdx]?
     | throw s!"method declaration '{methMangled}' not found in ClassDecl '{ci.canonName}'"
   pure (mi, md)
 

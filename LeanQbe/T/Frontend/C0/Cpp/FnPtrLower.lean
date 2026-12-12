@@ -574,7 +574,11 @@ def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
             else match ci?.bind (·.methods.get? m.name) with
               | some mis =>
                 mis.filterMap fun mi =>
-                  if scan.allTargets.contains mi.mangledName then some mi.mangledName else none
+                  if mi.isStatic && mi.isConst == m.isConst &&
+                      paramTypesEqCore true mi.params m.params &&
+                      scan.allTargets.contains mi.mangledName then
+                    some mi.mangledName
+                  else none
               | none => []
           let isAddrTaken := !matchedTargets.isEmpty
           if isAddrTaken && m.isInline then

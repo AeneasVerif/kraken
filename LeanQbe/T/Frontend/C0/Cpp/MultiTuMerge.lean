@@ -329,8 +329,12 @@ def isolateTuPrivateStatics (tuIdx : Nat) (tu : TranslationUnit) (attrs : FnInli
       else
         .fnDecl sig
     | other => other
+  let isGlobalDispatchTbl (nm : String) : Bool :=
+    (nm.startsWith "__cpp0_fntbl_" && !nm.startsWith s!"__cpp0_fntbl_tu{tuIdx}_") ||
+    (nm.startsWith "__cpp0_fnreftbl_" && !nm.startsWith s!"__cpp0_fnreftbl_tu{tuIdx}_")
   let callTables' := tu.callTables.map fun ct =>
-    { ct with targets := ct.targets.map fun t => renMap.getD t t }
+    if isGlobalDispatchTbl ct.name then ct
+    else { ct with targets := ct.targets.map fun t => renMap.getD t t }
   let attrs' := attrs.map fun (k, a) => (renMap.getD k k, a)
   ({ decls := decls', callTables := callTables' }, attrs')
 
@@ -594,52 +598,140 @@ def isolateMultiTuStatics (compiled : List (TranslationUnit × FnInlineAttrs))
 
 /-! ## Pre-Pass-3.5 Multi-TU Private/Conflicting Static & Class-Method Analysis -/
 
+private def stripLoweredSuffixPre (nm : String) : String :=
+  if nm.endsWith "__sroa" || nm.endsWith "__cval" then (nm.dropEnd 6).toString
+  else if nm.endsWith "__val" || nm.endsWith "__mem" then (nm.dropEnd 5).toString
+  else nm
+
+private def insertWithLoweredVariants (s : Std.HashSet String) (nm : String) :
+    Std.HashSet String :=
+  let base := stripLoweredSuffixPre nm
+  s.insert nm |>.insert base
+    |>.insert s!"{base}__val"
+    |>.insert s!"{base}__sroa"
+    |>.insert s!"{base}__mem"
+    |>.insert s!"{base}__cval"
+
 private def insertPreCppCallIdent (fn : String) (acc : Std.HashSet String) : Std.HashSet String :=
-  let acc1 := acc.insert fn
+  let acc1 := acc.insert fn |>.insert (stripLoweredSuffixPre fn)
   if fn.startsWith fnRefSentinelPfx then
     match ((fn.drop fnRefSentinelPfx.length).toString).splitOn ":" with
-    | [_, tgt] => acc1.insert tgt
+    | [_, tgt] => acc1.insert tgt |>.insert (stripLoweredSuffixPre tgt)
     | _ => acc1
   else if fn.startsWith fnRefBindStaticPfx then
     match ((fn.drop fnRefBindStaticPfx.length).toString).splitOn ":" with
-    | [_, tgt] => acc1.insert tgt
+    | [_, tgt] => acc1.insert tgt |>.insert (stripLoweredSuffixPre tgt)
     | _ => acc1
   else if fn.startsWith fnRefBindObjPfx then
     match ((fn.drop fnRefBindObjPfx.length).toString).splitOn ":" with
-    | [_, _, opCallMangled, _] => acc1.insert opCallMangled
+    | [_, _, opCallMangled, _] =>
+      acc1.insert opCallMangled |>.insert (stripLoweredSuffixPre opCallMangled)
     | _ => acc1
   else if fn.startsWith fnRefBindTempPfx then
     match ((fn.drop fnRefBindTempPfx.length).toString).splitOn ":" with
-    | [_, _, opCallMangled] => acc1.insert opCallMangled
+    | [_, _, opCallMangled] =>
+      acc1.insert opCallMangled |>.insert (stripLoweredSuffixPre opCallMangled)
     | _ => acc1
   else acc1
 
+private partial def collectDtorIdentsOfQual (sym : SymbolTable) (qt : QualType)
+    (acc : Std.HashSet String) (fuel : Nat := 16) (seen : List String := []) :
+    Std.HashSet String :=
+  if fuel == 0 then acc
+  else match qt.ty with
+  | .ptr _ | .ref _ | .rvalRef _ | .span _ | .fnPtr _ _ => acc
+  | .array e _ | .arrayExpr e _ | .optional e | .uniquePtr e | .boringArray e
+  | .inplaceVector e _ | .inplaceVectorExpr e _ =>
+    collectDtorIdentsOfQual sym e acc (fuel - 1) seen
+  | .expected ok err =>
+    let a1 := collectDtorIdentsOfQual sym ok acc (fuel - 1) seen
+    collectDtorIdentsOfQual sym err a1 (fuel - 1) seen
+  | .tuple ts =>
+    ts.foldl (fun a t => collectDtorIdentsOfQual sym t a (fuel - 1) seen) acc
+  | .anonAggregate _ flds =>
+    flds.foldl (fun a f => collectDtorIdentsOfQual sym f.ty a (fuel - 1) seen) acc
+  | .structTag p _ | .unionTag p _ | .named p _ =>
+    let nm := manglePath p
+    if seen.contains nm then acc
+    else match sym.classes.get? nm with
+      | some ci =>
+        let seen' := nm :: seen
+        let a1 := match ci.dtorMangledName with
+          | some dm => insertWithLoweredVariants acc dm
+          | none => if ci.needsDtor then insertWithLoweredVariants acc s!"{nm}__dtor" else acc
+        let a2 := ci.ancestors.foldl (fun a anc =>
+          collectDtorIdentsOfQual sym (QualType.plain (.structTag [anc] false)) a (fuel - 1) seen')
+          a1
+        let a3 := ci.fields.foldl (fun a f =>
+          if f.name == "__base" then a
+          else collectDtorIdentsOfQual sym f.ty a (fuel - 1) seen') a2
+        if !ci.isPolymorphic then a3
+        else sym.classes.toList.foldl (fun a (subNm, subCi) =>
+          if subCi.ancestors.contains nm && !seen'.contains subNm then
+            collectDtorIdentsOfQual sym (QualType.plain (.structTag [subNm] false))
+              a (fuel - 1) seen'
+          else a) a3
+      | none =>
+        match sym.typedefs.get? nm with
+        | some tgt => collectDtorIdentsOfQual sym tgt acc (fuel - 1) (nm :: seen)
+        | none => acc
+  | _ => acc
+
+private def collectSubobjDtorIdents (sym : SymbolTable) (ci : ClassInfo)
+    (acc : Std.HashSet String) : Std.HashSet String :=
+  let a1 := ci.ancestors.foldl (fun a anc =>
+    collectDtorIdentsOfQual sym (QualType.plain (.structTag [anc] false)) a 16 [ci.canonName]) acc
+  ci.fields.foldl (fun a f =>
+    if f.name == "__base" then a
+    else collectDtorIdentsOfQual sym f.ty a 16 [ci.canonName]) a1
+
 mutual
-  private partial def collectPreCppIdentsExpr (e : CppExpr) (acc : Std.HashSet String) :
-      Std.HashSet String :=
+  private partial def collectPreCppIdentsExpr (sym : SymbolTable) (e : CppExpr)
+      (acc : Std.HashSet String) : Std.HashSet String :=
     let acc1 := match e with
       | .var nm => acc.insert nm
-      | .call [fn] _ _ => insertPreCppCallIdent fn acc
-      | .methodCall _ meth _ | .arrowMethodCall _ meth _ => acc.insert meth
+      | .call [fn] _ _ =>
+        let a1 := insertPreCppCallIdent fn acc
+        match sym.fnByMangled.get? fn <|> sym.fnByMangled.get? (stripLoweredSuffixPre fn) with
+        | some fi => collectDtorIdentsOfQual sym fi.retTy a1
+        | none => a1
+      | .methodCall _ meth _ | .arrowMethodCall _ meth _ =>
+        acc.insert meth |>.insert (stripLoweredSuffixPre meth)
+      | .ctorCall ty _ => collectDtorIdentsOfQual sym ty acc
+      | .optSome (some ty) _ => collectDtorIdentsOfQual sym ty acc
+      | .expOk (some ok) (some err) _ | .expErr (some ok) (some err) _ =>
+        collectDtorIdentsOfQual sym err (collectDtorIdentsOfQual sym ok acc)
       | _ => acc
-    AstMap.foldExprChildren (fun a sub => collectPreCppIdentsExpr sub a) acc1 e
+    AstMap.foldExprChildren (fun a sub => collectPreCppIdentsExpr sym sub a) acc1 e
 
-  private partial def collectPreCppIdentsLVal (lv : CppLVal) (acc : Std.HashSet String) :
-      Std.HashSet String :=
+  private partial def collectPreCppIdentsLVal (sym : SymbolTable) (lv : CppLVal)
+      (acc : Std.HashSet String) : Std.HashSet String :=
     let acc1 := match lv with
       | .var nm => acc.insert nm
       | _ => acc
-    AstMap.foldLValExprs (fun a sub => collectPreCppIdentsExpr sub a) acc1 lv
+    AstMap.foldLValExprs (fun a sub => collectPreCppIdentsExpr sym sub a) acc1 lv
 
-  private partial def collectPreCppIdentsStmt (s : CppStmt) (acc : Std.HashSet String) :
-      Std.HashSet String :=
+  private partial def collectPreCppIdentsStmt (sym : SymbolTable) (s : CppStmt)
+      (acc : Std.HashSet String) : Std.HashSet String :=
     let acc1 := match s with
-      | .callStmt _ [fn] _ _ => insertPreCppCallIdent fn acc
+      | .callStmt tgts [fn] _ _ =>
+        let a1 := insertPreCppCallIdent fn acc
+        let a2 :=
+          match sym.fnByMangled.get? fn <|> sym.fnByMangled.get? (stripLoweredSuffixPre fn) with
+          | some fi => collectDtorIdentsOfQual sym fi.retTy a1
+          | none => a1
+        tgts.foldl (fun a t =>
+          match t with | .decl dty _ => collectDtorIdentsOfQual sym dty a | _ => a) a2
+      | .callStmt tgts _ _ _ =>
+        tgts.foldl (fun a t =>
+          match t with | .decl dty _ => collectDtorIdentsOfQual sym dty a | _ => a) acc
+      | .decl ty _ _ | .ctorDecl ty _ _ | .rangeFor ty _ _ _ | .tryStmt ty _ _ =>
+        collectDtorIdentsOfQual sym ty acc
       | _ => acc
     AstMap.foldStmtChildren
-      (fun a sub => collectPreCppIdentsExpr sub a)
-      (fun a lv => collectPreCppIdentsLVal lv a)
-      (fun a st => collectPreCppIdentsStmt st a) acc1 s
+      (fun a sub => collectPreCppIdentsExpr sym sub a)
+      (fun a lv => collectPreCppIdentsLVal sym lv a)
+      (fun a st => collectPreCppIdentsStmt sym st a) acc1 s
 end
 
 private def findMethodMangledPre? (sym : SymbolTable) (clsNm : String) (md : MethodDecl) :
@@ -684,10 +776,16 @@ def augmentPreMultiTuPrivStatics (tus : Array (SymbolTable × CppUnit))
               if let some mn := findMethodMangledPre? sym_i cd.name md then
                 methsByName := methsByName.insert mn ((i, md) :: methsByName.getD mn [])
           for c in cd.ctors do
-            if c.body.isSome then
+            if c.body.isSome || c.isDefaulted then
               if let some cn := findCtorMangledPre? sym_i cd.name c then
                 ctorsByName :=
                   ctorsByName.insert cn ((i, c, cd.fieldDefaults) :: ctorsByName.getD cn [])
+          if cd.ctors.isEmpty && !cd.fieldDefaults.isEmpty then
+            let defCn := s!"{cd.name}__ctor"
+            let dummyC : CtorDecl :=
+              { className := cd.name, params := [], isInline := true, isDefaulted := true }
+            ctorsByName :=
+              ctorsByName.insert defCn ((i, dummyC, cd.fieldDefaults) :: ctorsByName.getD defCn [])
           if let some dt := cd.dtor then
             if dt.body.isSome then
               if let some dm := (sym_i.classes.get? cd.name).bind (·.dtorMangledName) then
@@ -710,31 +808,33 @@ def augmentPreMultiTuPrivStatics (tus : Array (SymbolTable × CppUnit))
           if conflicts then
             conflictConsts := conflictConsts.insert td.name
           else
-            let idents := td.init.foldl (fun a e => collectPreCppIdentsExpr e a) {}
+            let idents := td.init.foldl (fun a e => collectPreCppIdentsExpr sym_i e a) {}
             staticConsts := staticConsts.push (td.name, idents)
       | .fnDecl fd =>
         if let some body := fd.body then
           if fd.isStatic && !fd.isInline then
-            priv := priv.insert fd.name
+            priv := insertWithLoweredVariants priv fd.name
           else if fd.isStatic && fd.isInline then
             let directConflict := (fnsByName.getD fd.name []).any fun (j, otherFd) =>
               j != i &&
                 (!otherFd.isInline || otherFd.retTy != fd.retTy ||
                   otherFd.params != fd.params || otherFd.body != fd.body)
-            let paramIdents := fd.params.foldl (fun a p =>
+            let sigIdents := fd.params.foldl (fun a p =>
+              let a1 := collectDtorIdentsOfQual sym_i p.ty a
               match p.defaultVal with
-              | some de => collectPreCppIdentsExpr de a
-              | none => a) {}
-            let idents := body.foldl (fun a s => collectPreCppIdentsStmt s a) paramIdents
+              | some de => collectPreCppIdentsExpr sym_i de a1
+              | none => a1) (collectDtorIdentsOfQual sym_i fd.retTy {})
+            let idents := body.foldl (fun a s => collectPreCppIdentsStmt sym_i s a) sigIdents
             if directConflict then
-              conflictInl := conflictInl.insert fd.name
-              priv := priv.insert fd.name
+              conflictInl := insertWithLoweredVariants conflictInl fd.name
+              priv := insertWithLoweredVariants priv fd.name
             else
               staticInlFns := staticInlFns.push (fd.name, idents)
       | .classDecl cd =>
         if !cd.isForwardDecl then
+          let ci? := sym_i.classes.get? cd.name
           let fieldDefIdents := cd.fieldDefaults.foldl (fun a (_, e) =>
-            collectPreCppIdentsExpr e a) {}
+            collectPreCppIdentsExpr sym_i e a) {}
           for md in cd.methods do
             if let some body := md.body then
               if let some mn := findMethodMangledPre? sym_i cd.name md then
@@ -744,48 +844,80 @@ def augmentPreMultiTuPrivStatics (tus : Array (SymbolTable × CppUnit))
                       otherMd.isConst != md.isConst || otherMd.retTy != md.retTy ||
                       otherMd.params != md.params || otherMd.body != md.body)
                 let pIdents := md.params.foldl (fun a p =>
+                  let a1 := collectDtorIdentsOfQual sym_i p.ty a
                   match p.defaultVal with
-                  | some de => collectPreCppIdentsExpr de a
-                  | none => a) {}
-                let idents := body.foldl (fun a s => collectPreCppIdentsStmt s a) pIdents
+                  | some de => collectPreCppIdentsExpr sym_i de a1
+                  | none => a1) (collectDtorIdentsOfQual sym_i md.retTy {})
+                let idents := body.foldl (fun a s => collectPreCppIdentsStmt sym_i s a) pIdents
                 if md.isInline then
                   if directConflict then
-                    conflictInl := conflictInl.insert mn
-                    priv := priv.insert mn
+                    conflictInl := insertWithLoweredVariants conflictInl mn
+                    priv := insertWithLoweredVariants priv mn
                   else
                     staticInlFns := staticInlFns.push (mn, idents)
           for c in cd.ctors do
-            if let some body := c.body then
+            if c.body.isSome || c.isDefaulted then
               if let some cn := findCtorMangledPre? sym_i cd.name c then
                 let directConflict := (ctorsByName.getD cn []).any fun (j, otherC, otherFds) =>
                   j != i &&
                     (!otherC.isInline || otherC.params != c.params || otherC.inits != c.inits ||
                       otherC.body != c.body || otherFds != cd.fieldDefaults)
                 let pIdents := c.params.foldl (fun a p =>
+                  let a1 := collectDtorIdentsOfQual sym_i p.ty a
                   match p.defaultVal with
-                  | some de => collectPreCppIdentsExpr de a
-                  | none => a) fieldDefIdents
+                  | some de => collectPreCppIdentsExpr sym_i de a1
+                  | none => a1) fieldDefIdents
                 let iIdents := c.inits.foldl (fun a mi =>
-                  mi.args.foldl (fun a2 e => collectPreCppIdentsExpr e a2) a) pIdents
-                let idents := body.foldl (fun a s => collectPreCppIdentsStmt s a) iIdents
-                if c.isInline then
+                  mi.args.foldl (fun a2 e => collectPreCppIdentsExpr sym_i e a2) a) pIdents
+                let idents := (c.body.getD []).foldl
+                  (fun a s => collectPreCppIdentsStmt sym_i s a) iIdents
+                if c.isInline || c.isDefaulted then
                   if directConflict then
-                    conflictInl := conflictInl.insert cn
-                    priv := priv.insert cn
+                    conflictInl := insertWithLoweredVariants conflictInl cn
+                    priv := insertWithLoweredVariants priv cn
                   else
                     staticInlFns := staticInlFns.push (cn, idents)
+          if cd.ctors.isEmpty then
+            let subCtorIdents := match ci? with
+              | some ci =>
+                ci.fields.foldl (fun a f =>
+                  match f.ty.ty with
+                  | .structTag p _ | .unionTag p _ | .named p _ =>
+                    let subNm := manglePath p
+                    if sym_i.classes.contains subNm then
+                      insertWithLoweredVariants a s!"{subNm}__ctor"
+                    else a
+                  | _ => a) fieldDefIdents
+              | none => fieldDefIdents
+            if !cd.fieldDefaults.isEmpty || !subCtorIdents.isEmpty then
+              let defCn := s!"{cd.name}__ctor"
+              let directConflict := (ctorsByName.getD defCn []).any fun (j, _, otherFds) =>
+                j != i && otherFds != cd.fieldDefaults
+              if directConflict then
+                conflictInl := insertWithLoweredVariants conflictInl defCn
+                priv := insertWithLoweredVariants priv defCn
+              else
+                staticInlFns := staticInlFns.push (defCn, subCtorIdents)
+          let subDtorIdents := match ci? with
+            | some ci => collectSubobjDtorIdents sym_i ci {}
+            | none => {}
           if let some dt := cd.dtor then
             if let some body := dt.body then
-              if let some dm := (sym_i.classes.get? cd.name).bind (·.dtorMangledName) then
+              if let some dm := ci?.bind (·.dtorMangledName) then
                 let directConflict := (dtorsByName.getD dm []).any fun (j, otherDt) =>
                   j != i && (!otherDt.isInline || otherDt.body != dt.body)
-                let idents := body.foldl (fun a s => collectPreCppIdentsStmt s a) {}
+                let idents :=
+                  body.foldl (fun a s => collectPreCppIdentsStmt sym_i s a) subDtorIdents
                 if dt.isInline then
                   if directConflict then
-                    conflictInl := conflictInl.insert dm
-                    priv := priv.insert dm
+                    conflictInl := insertWithLoweredVariants conflictInl dm
+                    priv := insertWithLoweredVariants priv dm
                   else
                     staticInlFns := staticInlFns.push (dm, idents)
+          else if let some ci := ci? then
+            if ci.needsDtor then
+              let dm := ci.dtorMangledName.getD s!"{cd.name}__dtor"
+              staticInlFns := staticInlFns.push (dm, subDtorIdents)
       | _ => pure ()
     let mut changed := true
     while changed do
@@ -802,8 +934,8 @@ def augmentPreMultiTuPrivStatics (tus : Array (SymbolTable × CppUnit))
           let tainted := idents.toList.any fun id =>
             conflictConsts.contains id || priv.contains id || conflictInl.contains id
           if tainted then
-            conflictInl := conflictInl.insert nm
-            priv := priv.insert nm
+            conflictInl := insertWithLoweredVariants conflictInl nm
+            priv := insertWithLoweredVariants priv nm
             changed := true
     privOut := privOut.push priv
   privOut
