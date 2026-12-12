@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeStepHelpe
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Baochip-1x Live 1-Step `PipeGhostInv` Preservation
@@ -38,6 +38,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreB
 
 /-! ## 1. Auxiliary Pipeline Invariant (`PipeAuxInv`) & Step Side-Conditions -/
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Auxiliary inductive invariant accompanying `PipeGhostInv` across multi-cycle `DIV`/`REM`,
 4-tier `RegFile` write-buffer bypass, and `DataCache` Stage-A→B & refill tracking.
 Holds vacuously/trivially on `Bao1xCleanCoreEntry`. -/
@@ -111,6 +112,7 @@ theorem pipeAuxInv_of_cleanEntry (img : ByteArray) (baseAddr : BitVec 32)
   memStageAInv := fun _ h => by simp [hMemNone] at h
   wbStageBHitsMatch := fun _ h => by simp [hWbNone] at h
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Clean per-step side conditions for live `CoreBusStep` preservation of `PipeGhostInv`:
 1. `decInImg`: when decode has a valid hit, `decodePc` is aligned and `icDecode.fetchData` is a
    bare-M-mode RV32IM instruction matching `env.codeMem.readWord32 decodePc`.
@@ -184,7 +186,7 @@ structure PipeStepSideConds (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvStat
 
 /-- Construct the canonical `StageGhostEntry` for a newly decoded instruction `(pc, inst)`
 evaluated against architectural state `(regs, mem)`. -/
-def mkDecodeGhostEntry (pc inst : BitVec 32) (regs : Fin 32 → BitVec 32) (mem : PhysMem) :
+@[expose] def mkDecodeGhostEntry (pc inst : BitVec 32) (regs : Fin 32 → BitVec 32) (mem : PhysMem) :
     StageGhostEntry :=
   let c      := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
   let rs1    := regs ⟨(inst.extractLsb' 15 5).toNat, (inst.extractLsb' 15 5).isLt⟩
@@ -299,7 +301,7 @@ theorem mkDecodeGhostEntry_execMatch (pc inst : BitVec 32) (regs : Fin 32 → Bi
 
 /-- Next ghost queue `nextPipeGhost` advancing `(wbG, memG, exG, archReg0, archMem0)` according
 to live `PipeFullViewAt` arbitration, flush, commit, and newly decoded instruction. -/
-def nextPipeGhost {st : CpuAclkState.interp} {inp : CpuAclkIn.interp}
+@[expose] def nextPipeGhost {st : CpuAclkState.interp} {inp : CpuAclkIn.interp}
     {cpuN : CpuAclkState.interp} {coreO : VexCoreOut.interp}
     (v : PipeFullViewAt st inp cpuN coreO) (g : PipeGhost) : PipeGhost :=
   let wbCommitFire := v.wbCommit.1
@@ -376,6 +378,7 @@ private theorem isIoRangeHi3_of_inM2 (addr : BitVec 32) (hM2 : InM2Addr addr) :
     rw [h1]; simp only [BitVec.toNat_ofNat]; omega
   rw [hHi]; decide
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Consolidated Wave-1–3 bare-M-mode facts derived from `PipeGhostInv` + `PipeFullViewAt`. -/
 structure PipeFullWave123 {s s' : CoreBridge.CoreWithRams} {env : Bao1xBusEnvState}
     {inp : Core.CpuAclkIn.interp} {coreO : VexCoreOut.interp}

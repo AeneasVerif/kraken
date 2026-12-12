@@ -63,6 +63,430 @@ abbrev bvLt {n : Nat} (a b : BitVec n) : BitVec 1 := BitVec.ofBool (a.ult b)
 
 /-! ## 2. Complete O(N) DAG-Preserving CT Step View (`CtStepViewAt`) -/
 
+abbrev CtViewW1 (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+    (coreO : VexCoreOut.interp) (axiOut : DbusAxi.DbusAxiOut.interp) (dcWbValid : BitVec 1)
+    (dcComb : DataCache.DCacheWbCombOut.interp) (csrEarly : CsrTrap.CsrTrapEarlyOut.interp)
+    (mmuComb : Mmu.MmuLookupOut.qtype.interp) : Prop :=
+  axiOut = DbusAxi.dbusAxiFullOut.eval (cpuDbusAxi st) ∧
+  qget(coreO.dbusAxi) = axiOut ∧
+  dcWbValid = (((cpuStages st).2.2.1.1 &&& (cpuStages st).2.2.1.2.2.2.1.2.2.2.1) |||
+    (cpuStages st).2.2.2.1.2.1) ∧
+  dcComb = DataCache.dcacheWbCombMod.eval (cpuDCache st, dcWbValid,
+    (cpuStages st).2.2.1.2.2.2.2.2.1, axiOut.1, axiOut.2.1.1, axiOut.2.1.2.2.1,
+    axiOut.2.1.2.1, ()) ∧
+  csrEarly = CsrTrap.csrTrapEarlyMod.eval (cpuCsrTrap st,
+    (inp.2.2.2.2.2.2.1.1.1, inp.2.2.2.2.2.2.1.1.2.1, inp.2.2.2.2.2.2.1.1.2.2.1,
+     inp.2.2.2.2.2.2.1.1.2.2.2.1, inp.2.2.2.2.2.2.1.1.2.2.2.2.1, ()),
+    (cpuStages st).1.1, (cpuStages st).1.2.2.2.2.1.1.1.1,
+    ((cpuStages st).2.2.1.1, (cpuStages st).2.2.1.2.2.2.1.2.2.2.1,
+     dcComb.1.2.2.2.2.2.2.2.2.2.2.1, (cpuStages st).2.2.1.2.2.2.1.1,
+     (cpuStages st).2.2.1.2.2.1.1, dcComb.1.2.2.2.2.2.2.1,
+     dcComb.1.2.2.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, ()), ()) ∧
+  mmuComb = Mmu.mmuLookup.eval (cpuMmu st,
+    (csrEarly.2.1.1.1, csrEarly.2.1.1.2.2.1.extractLsb' 0 20, csrEarly.2.1.2.1,
+     csrEarly.2.1.2.2.1, csrEarly.2.1.2.2.2.1, ()),
+    (cpuCsrTrap st).1.1, (cpuCsrTrap st).1.2.1.1, inp.2.2.2.2.2.2.1.1.2.2.1,
+    (cpuFetch st).2.2.1.extractLsb' 12 20, (cpuStages st).2.2.2.1.1,
+    (cpuDCache st).1.1.1, (cpuStages st).2.1.2.2.2.2.2.2.1.extractLsb' 12 20, ())
+
+abbrev CtViewW2 (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+    (coreO : VexCoreOut.interp) (dcComb : DataCache.DCacheWbCombOut.interp)
+    (mmuComb : Mmu.MmuLookupOut.qtype.interp) (icMmu : ICache.ICacheMmuLatch.interp)
+    (icRes : ICache.ICacheLookupOut.interp) (ibusCls : Fetch.IbusRspOut.interp)
+    (stitch : Fetch.RvcStitchOut.interp) (dec : Decode.Rv32Decoded.interp)
+    (icFlush : BitVec 1) (wbOut : RegFile.WbStageOut.interp) : Prop :=
+  icMmu = ((mmuComb.1.2.2.2.2.1, mmuComb.1.2.1, mmuComb.1.1, mmuComb.1.2.2.1,
+            mmuComb.1.2.2.2.1, ()), (cpuFetch st).2.2.1.extractLsb' 0 12, ()) ∧
+  icRes = evalQFns ICache.icacheLookupFn (cpuICache st, 0#1, (cpuFetch st).2.2.1, icMmu,
+    inp.2.2.2.2.2.1.1, inp.2.2.2.2.2.1.2.1, ()) ∧
+  qget(coreO.ibusCmd) = (qget(icRes.memCmdValid), qget(icRes.memCmdAddr),
+    qget(icRes.memCmdSize), ()) ∧
+  ibusCls = (Fetch.ibusRspClass (var := QType.interp) (fn := QType.interpFn)
+    (.var (cpuFetch st).2.2.2.2.1) (.var icRes.2.2.2.2.2.1)
+    (.var icRes.2.2.2.2.2.2.1) (.var icRes.2.2.2.1)
+    (.var icRes.2.2.2.2.1)).interp ∧
+  stitch = (Fetch.rvcStitcher (var := QType.interp) (fn := QType.interpFn)
+    (Decode.rvcDecomp.body QType.interp QType.interpFn).interp (.var (cpuDecomp st))
+    (.var ((cpuFetch st).2.2.2.2.2.1.extractLsb' 1 1)) (.var ibusCls.2.2.2.1)
+    (.var icRes.2.2.1) (.var inp.2.2.2.2.2.2.1.2.2.1.1)
+    (.var inp.2.2.2.2.2.2.1.2.2.1.2.2.1) (.var inp.2.2.2.2.2.2.1.2.2.1.2.1)).interp ∧
+  dec = Decode.rv32Decode.eval stitch.2.2.2.2.2.2.2.1 ∧
+  icFlush = (stitch.2.2.2.2.2.1 &&&
+    (BitVec.ofBool (stitch.2.2.2.2.2.2.2.1.extractLsb' 14 1 == 0#1) &&&
+     (stitch.2.2.2.2.2.2.2.1.extractLsb' 12 1 &&&
+      (BitVec.ofBool (stitch.2.2.2.2.2.2.2.1.extractLsb' 6 1 == 0#1) &&&
+       stitch.2.2.2.2.2.2.2.1.extractLsb' 3 1)))) ∧
+  wbOut = evalQFns RegFile.wbStageCombFn ((cpuStages st).2.2.1.1,
+    (cpuStages st).2.2.1.2.2.1.2.1, (cpuStages st).2.2.1.2.2.2.2.1,
+    (cpuStages st).2.2.1.2.2.2.1.2.1, (cpuAesZkn st).2.1,
+    (cpuStages st).2.2.1.2.2.2.1.2.2.1, (cpuMulDiv st).2.2.1.1,
+    (cpuMulDiv st).2.2.1.2.1, (cpuStages st).2.2.1.2.2.2.1.2.2.2.1,
+    (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.1, (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.2.1,
+    dcComb.1.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.2.2.1,
+    dcComb.1.2.2.2.2.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.2.1,
+    dcComb.1.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, (cpuStages st).2.2.2.1.2.1,
+    dcComb.1.2.2.2.1, (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.2.2.1, ())
+
+abbrev CtViewDp2 (st : CpuAclkState.interp) (csrEarly : CsrTrap.CsrTrapEarlyOut.interp)
+    (srcOut : AluBranchShift.SrcOut.qtype.interp) (exAluOut : BitVec 32)
+    (exBrOut : AluBranchShift.BranchOut.qtype.interp) (exShift1 exStoreData memRfComb : BitVec 32) :
+    Prop :=
+  let ex := StageRegs.ExStageRec.ofQ (cpuStages st).1
+  let mem := StageRegs.MemStageRec.ofQ (cpuStages st).2.1
+  srcOut = evalQFns AluBranchShift.srcPluginFn (ex.isRvc, ex.rs1, ex.rs2, ex.pc,
+    ex.inst.extractLsb' 7 25, ex.ctrl.src1Ctrl, ex.ctrl.src2Ctrl,
+    ex.ctrl.src2ForceZero, ex.ctrl.srcLessUns, ex.ctrl.srcUseSubLess, ()) ∧
+  exAluOut = evalQFns AluBranchShift.intAluFn (ex.ctrl.aluCtrl, ex.ctrl.aluBwCtrl, srcOut, ()) ∧
+  exBrOut = evalQFns AluBranchShift.branchUnitFn (ex.ctrl.branchCtrl,
+    ex.ctrl.predBranched, ex.isRvc, ex.rs1, ex.pc.extractLsb' 1 31,
+    ex.inst.extractLsb' 7 25, srcOut, ()) ∧
+  exShift1 = evalQFns AluBranchShift.shiftStage1Fn
+    (ex.ctrl.mem.shiftCtrl, srcOut.1, srcOut.2.1.extractLsb' 0 5, ()) ∧
+  exStoreData = Lsu.lsuStoreAlignMod.eval (ex.inst.extractLsb' 12 2, ex.rs2, ()) ∧
+  memRfComb = evalQFns AluBranchShift.memResultMuxFn (mem.valid, mem.ctrl.shiftCtrl,
+    mem.ctrl.isDiv, mem.ctrl.isCsr, mem.shiftRight, mem.rfData,
+    (cpuMulDiv st).1.2.2.1, csrEarly.2.2.2.2.1, ())
+
+abbrev CtViewW3 (st : CpuAclkState.interp) (dcComb : DataCache.DCacheWbCombOut.interp)
+    (ibusCls : Fetch.IbusRspOut.interp) (stitch : Fetch.RvcStitchOut.interp)
+    (dec : Decode.Rv32Decoded.interp) (exAluOut memRfComb : BitVec 32)
+    (wbOut : RegFile.WbStageOut.interp) (wbCommit : PipeArb.WbCommit.interp)
+    (rs1Res rs2Res : RegFile.ResolveOperandOut.interp)
+    (arbIn : PipeArb.FourStageArbIn.interp) (arbOut : PipeArb.FourStageArbOut.interp)
+    (jumpIn : PipeArb.JumpArbIn.interp) (jumpOut : PipeArb.JumpArbOut.interp)
+    (pcSel : BitVec 32) : Prop :=
+  let ex := StageRegs.ExStageRec.ofQ (cpuStages st).1
+  let mem := StageRegs.MemStageRec.ofQ (cpuStages st).2.1
+  let wb := StageRegs.WbStageRec.ofQ (cpuStages st).2.2.1
+  wbCommit = PipeArb.wbCommitEval.eval (wb.valid, wb.ctrl.memEn, (cpuStages st).2.2.2.1.2.1,
+    wb.ctrl.rfWe, wb.ctrl.envCtrl, dcComb.1.2.2.2.2.2.2.2.2.2.2.1, dcComb.1.2.2.2.1,
+    dcComb.1.2.2.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, ()) ∧
+  rs1Res = RegFile.resolveOperand.eval (cpuRegFile st, dec.2.1,
+    stitch.2.2.2.2.2.2.2.1.extractLsb' 15 5,
+    (ex.valid, ex.ctrl.mem.wb.rfWe, ex.ctrl.bypEx, ex.inst.extractLsb' 7 5, exAluOut, ()),
+    (mem.valid, mem.ctrl.wb.rfWe, mem.ctrl.bypMem, mem.inst.rd, memRfComb, ()),
+    (wb.valid, wb.ctrl.rfWe, wb.inst.rd, wbOut.1, ()), ()) ∧
+  rs2Res = RegFile.resolveOperand.eval (cpuRegFile st, dec.2.2.1,
+    stitch.2.2.2.2.2.2.2.1.extractLsb' 20 5,
+    (ex.valid, ex.ctrl.mem.wb.rfWe, ex.ctrl.bypEx, ex.inst.extractLsb' 7 5, exAluOut, ()),
+    (mem.valid, mem.ctrl.wb.rfWe, mem.ctrl.bypMem, mem.inst.rd, memRfComb, ()),
+    (wb.valid, wb.ctrl.rfWe, wb.inst.rd, wbOut.1, ()), ()) ∧
+  arbOut = PipeArb.fourStageArb.eval arbIn ∧
+  jumpOut = PipeArb.jumpArb.eval jumpIn ∧
+  pcSel = evalQFns Fetch.nextPcFn ((cpuFetch st).2.2.1, (cpuFetch st).2.1,
+    (cpuFetch st).2.2.2.2.2.1, (cpuDecomp st).2.2.2.2.2.1, ibusCls.2.1,
+    jumpOut.1, jumpOut.2.1, ())
+
+abbrev CtViewArbDet (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+    (dcComb : DataCache.DCacheWbCombOut.interp) (csrEarly : CsrTrap.CsrTrapEarlyOut.interp)
+    (mmuComb : Mmu.MmuLookupOut.qtype.interp) (ibusCls : Fetch.IbusRspOut.interp)
+    (stitch : Fetch.RvcStitchOut.interp) (dec : Decode.Rv32Decoded.interp)
+    (wbCommit : PipeArb.WbCommit.interp) (rs1Res rs2Res : RegFile.ResolveOperandOut.interp)
+    (arbIn : PipeArb.FourStageArbIn.interp) : Prop :=
+  arbIn = (inp.1,
+    (stitch.2.2.2.2.2.1,
+     ((bvNe (cpuMmu st).2.2.1.1 0#3 &&&
+       ((cpuMmu st).2.2.1.2.1.extractLsb' 1 1 &&& (stitch.2.2.2.2.2.1 &&&
+         dec.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1))) |||
+      (bvEq inp.2.2.2.2.2.2.1.2.2.1.1 2#3 |||
+       (mmuComb.2.2.2.1 |||
+        ((stitch.2.2.2.2.2.1 &&& (rs1Res.1 ||| rs2Res.1)) |||
+         ((((cpuStages st).1.1 &&& (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.1) |||
+           ((CsrTrap.csel (var := QType.interp) (fn := QType.interpFn)
+              (.var (cpuCsrTrap st).2.1.2.2.2.1) CsrTrap.CsrId.satp).interp &&&
+            ((cpuStages st).1.1 &&& ((cpuStages st).1.2.2.2.2.1.1.2.2.1 &&&
+             ((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.1 &&&
+              BitVec.ofBool (bvLt csrEarly.1
+                ((cpuStages st).1.2.2.1.extractLsb' 28 2) == 0#1)))))) |||
+          (((cpuCsrTrap st).2.1.1.1 &&&
+            (BitVec.ofBool ((inp.2.2.2.2.2.2.1.1.2.2.2.1 |||
+              inp.2.2.2.2.2.2.1.1.2.2.2.2.1) == 0#1) &&& stitch.2.2.2.2.2.1)) |||
+           (wbCommit.2.2.2.2.1 |||
+            (((cpuStages st).2.1.1 &&&
+              BitVec.ofBool ((cpuStages st).2.1.2.2.2.1.1.1 == EnvCtrl.xret.toQ)) |||
+             ((cpuStages st).1.1 &&&
+              BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.xret.toQ)))))))))),
+     0#1, inp.2.2.2.2.2.2.1.2.2.1.2.1,
+     ((stitch.2.2.2.2.2.1 &&&
+       dec.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) |||
+      ((stitch.2.2.2.2.2.1 &&& BitVec.ofBool (dec.1 == 0#1)) ||| ibusCls.2.2.1)),
+     ((stitch.2.2.2.2.2.1 &&& BitVec.ofBool (dec.1 == 0#1)) ||| ibusCls.2.2.1), ()),
+    ((cpuStages st).1.1,
+     (dcComb.1.1 ||| ((cpuStages st).1.1 &&&
+       (dcComb.1.2.1 ||| ((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.1 |||
+        (((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 &&&
+          BitVec.ofBool (dcComb.1.2.2.2.2.2.2.2.2.2.2.2.1 == 0#1)) |||
+         ((BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.wfi.toQ) &&&
+           BitVec.ofBool ((cpuCsrTrap st).2.1.2.1 == 0#1)) |||
+          (((cpuStages st).1.2.2.2.2.1.1.2.2.1 |||
+            (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.1) &&&
+           ((cpuStages st).2.1.1 ||| (cpuStages st).2.2.1.1)))))))),
+     0#1,
+     ((cpuStages st).1.1 &&& ((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.1 &&&
+       (BitVec.ofBool ((cpuStages st).2.1.1 == 0#1) &&&
+        BitVec.ofBool ((cpuStages st).2.2.1.1 == 0#1)))),
+     ((((cpuStages st).1.1 &&& (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.1) |||
+       ((CsrTrap.csel (var := QType.interp) (fn := QType.interpFn)
+          (.var (cpuCsrTrap st).2.1.2.2.2.1) CsrTrap.CsrId.satp).interp &&&
+        ((cpuStages st).1.1 &&& ((cpuStages st).1.2.2.2.2.1.1.2.2.1 &&&
+         ((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.1 &&&
+          BitVec.ofBool (bvLt csrEarly.1
+            ((cpuStages st).1.2.2.1.extractLsb' 28 2) == 0#1)))))) |||
+      ((cpuStages st).1.1 &&&
+       (((cpuStages st).1.2.2.2.2.1.1.2.2.1 &&&
+         (bvLt csrEarly.1 ((cpuStages st).1.2.2.1.extractLsb' 28 2) |||
+          BitVec.ofBool (((CsrTrap.csrAnyRwHit (var := QType.interp) (fn := QType.interpFn)
+            (.var (cpuCsrTrap st).2.1.2.2.2.1)).interp |||
+            ((CsrTrap.csrAnyRoHit (var := QType.interp) (fn := QType.interpFn)
+              (.var (cpuCsrTrap st).2.1.2.2.2.1)).interp &&&
+             (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.1)) == 0#1))) |||
+        ((BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.xret.toQ) &&&
+          bvLt csrEarly.1 ((cpuStages st).1.2.2.1.extractLsb' 28 2)) |||
+         (BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.ecall.toQ) |||
+          (BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.ebreak.toQ) &&&
+           BitVec.ofBool ((inp.2.2.2.2.2.2.1.1.1 &&&
+             BitVec.ofBool (inp.2.2.2.2.2.2.1.1.2.1 == 0#1)) == 0#1))))))),
+     ((cpuStages st).1.1 &&&
+      (((cpuStages st).1.2.2.2.2.1.1.2.2.1 &&&
+        (bvLt csrEarly.1 ((cpuStages st).1.2.2.1.extractLsb' 28 2) |||
+         BitVec.ofBool (((CsrTrap.csrAnyRwHit (var := QType.interp) (fn := QType.interpFn)
+           (.var (cpuCsrTrap st).2.1.2.2.2.1)).interp |||
+           ((CsrTrap.csrAnyRoHit (var := QType.interp) (fn := QType.interpFn)
+             (.var (cpuCsrTrap st).2.1.2.2.2.1)).interp &&&
+            (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.1)) == 0#1))) |||
+       ((BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.xret.toQ) &&&
+         bvLt csrEarly.1 ((cpuStages st).1.2.2.1.extractLsb' 28 2)) |||
+        (BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.ecall.toQ) |||
+         (BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.ebreak.toQ) &&&
+          BitVec.ofBool ((inp.2.2.2.2.2.2.1.1.1 &&&
+            BitVec.ofBool (inp.2.2.2.2.2.2.1.1.2.1 == 0#1)) == 0#1)))))), ()),
+    ((cpuStages st).2.1.1,
+     ((cpuStages st).2.1.1 &&& ((cpuStages st).2.1.2.2.2.1.2.2.2.1 &&&
+       BitVec.ofBool ((cpuMulDiv st).1.2.2.2.2.1 == 0#1))),
+     0#1, 0#1, ((cpuStages st).2.1.1 &&& (cpuStages st).2.1.2.2.2.2.2.1), 0#1, ()),
+    ((cpuStages st).2.2.1.1, wbCommit.2.2.2.1, 0#1, 0#1,
+     (wbCommit.2.1 ||| (wbCommit.2.2.1 |||
+       (csrEarly.2.2.2.2.2.2.2.1.2.2.1 ||| csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.1))),
+     (wbCommit.2.1 ||| wbCommit.2.2.1), ()), ())
+
+abbrev CtViewJmpDet (st : CpuAclkState.interp) (csrEarly : CsrTrap.CsrTrapEarlyOut.interp)
+    (stitch : Fetch.RvcStitchOut.interp) (dec : Decode.Rv32Decoded.interp)
+    (wbCommit : PipeArb.WbCommit.interp) (jumpIn : PipeArb.JumpArbIn.interp) : Prop :=
+  jumpIn.1 = (wbCommit.2.1, (cpuStages st).2.2.1.2.1, ()) ∧
+  jumpIn.2.1.1 = (csrEarly.2.2.2.2.2.2.2.1.2.2.1 ||| csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.1) ∧
+  jumpIn.2.1.2.1 = (if (csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.2.1 != 0#1) = true then
+      (cpuCsrTrap st).1.2.2.2.2.1.2.2.1
+    else if (csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.2.2.1 != 0#1) = true then
+      (cpuCsrTrap st).1.2.2.2.2.2.1.2.2.1
+    else BitVec.cast (by decide : 30 + 2 = 32)
+      ((if ((if ((cpuCsrTrap st).2.1.2.2.1.2.2.2.1 != 0#1) = true then
+          (BitVec.ofBool ((csrEarly.1 : BitVec 2).extractLsb' 1 1 == 0#1) &&&
+           (CsrTrap.medelegHit (var := QType.interp) (fn := QType.interpFn)
+             (.var (cpuCsrTrap st).1.2.2.2.1) (.var (cpuCsrTrap st).2.1.2.2.1.2.1)).interp)
+        else BitVec.ofBool ((cpuCsrTrap st).2.1.1.2.1 == 0#1)) != 0#1) = true
+       then (cpuCsrTrap st).1.2.2.2.2.2.1.1 else (cpuCsrTrap st).1.2.2.2.2.1.1) ++ 0#2)) ∧
+  jumpIn.2.2.1 = (((cpuStages st).2.1.1 &&& (cpuStages st).2.1.2.2.2.2.2.1),
+    BitVec.cast (by decide : 31 + 1 = 32)
+      ((cpuStages st).2.1.2.2.2.2.2.2.2.2.2.1 ++ 0#1), ()) ∧
+  jumpIn.2.2.2.1 = ((((cpuStages st).1.1 &&& (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.1) |||
+    ((CsrTrap.csel (var := QType.interp) (fn := QType.interpFn)
+       (.var (cpuCsrTrap st).2.1.2.2.2.1) CsrTrap.CsrId.satp).interp &&&
+     ((cpuStages st).1.1 &&& ((cpuStages st).1.2.2.2.2.1.1.2.2.1 &&&
+      ((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.1 &&&
+       BitVec.ofBool (bvLt csrEarly.1 ((cpuStages st).1.2.2.1.extractLsb' 28 2) == 0#1)))))),
+    (cpuDecomp st).1, ()) ∧
+  jumpIn.2.2.2.2.1 =
+    ((stitch.2.2.2.2.2.1 &&& dec.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1),
+     (cpuDecomp st).1 +
+       (if (bvEq dec.2.2.2.1.2.2.1 BranchCtrl.jal.toQ != 0#1) = true
+        then (AluBranchShift.immJ (var := QType.interp) (fn := QType.interpFn)
+                (.var (stitch.2.2.2.2.2.2.2.1.extractLsb' 7 25))).interp
+        else (AluBranchShift.immB (var := QType.interp) (fn := QType.interpFn)
+                (.var (stitch.2.2.2.2.2.2.2.1.extractLsb' 7 25))).interp), ())
+
+abbrev CtViewW4Front (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+    (cpuN : CpuAclkState.interp) (coreO : VexCoreOut.interp)
+    (csrEarly : CsrTrap.CsrTrapEarlyOut.interp) (icMmu : ICache.ICacheMmuLatch.interp)
+    (icRes : ICache.ICacheLookupOut.interp) (ibusCls : Fetch.IbusRspOut.interp)
+    (stitch : Fetch.RvcStitchOut.interp) (icFlush : BitVec 1)
+    (wbCommit : PipeArb.WbCommit.interp) (arbIn : PipeArb.FourStageArbIn.interp)
+    (arbOut : PipeArb.FourStageArbOut.interp) (jumpOut : PipeArb.JumpArbOut.interp)
+    (pcSel : BitVec 32) (fIn : Fetch.FetchStepIn.interp) (dIn : Fetch.DecompStepIn.interp)
+    (icNextIn : ICache.ICacheNextModIn.interp) : Prop :=
+  cpuFetch cpuN = (Fetch.qFetchStep.stepFn (cpuFetch st) (inp.1, inp.2.1, fIn, ())).1 ∧
+  cpuDecomp cpuN = (Fetch.qDecompStep.stepFn (cpuDecomp st) (inp.1, inp.2.1, dIn, ())).1 ∧
+  cpuICache cpuN = (evalQFns ICache.icacheNextFn icNextIn).1 ∧
+  qget(coreO.sramCmd.icacheBanks) = (evalQFns ICache.icacheNextFn icNextIn).2.1 ∧
+  qget(coreO.sramCmd.icacheTags) = (evalQFns ICache.icacheNextFn icNextIn).2.2 ∧
+  fIn = ((icRes.1 ||| icFlush), (cpuDecomp st).2.2.2.2.2.1, arbOut.1.2.2.2.1,
+    arbIn.2.1.2.2.2.2.1, stitch.2.2.2.1, ibusCls.1,
+    (bvNe (cpuMmu st).2.2.1.1 0#3 &&& (cpuMmu st).2.2.1.2.1.extractLsb' 0 1),
+    ((((BitVec.ofBool (wbCommit.2.1 == 0#1) &&&
+         ((cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 3 1 ||| wbCommit.2.2.1)) |||
+       ((BitVec.ofBool ((wbCommit.2.1 ||| (wbCommit.2.2.1 |||
+           (csrEarly.2.2.2.2.2.2.2.1.2.2.1 ||| csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.1))) == 0#1) &&&
+         (cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 2 1) |||
+        ((BitVec.ofBool (arbOut.2.1.1 == 0#1) &&&
+          ((cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 1 1 ||| arbIn.2.2.1.2.2.2.2.2.1)) |||
+         (BitVec.ofBool (arbOut.1.1 == 0#1) &&&
+          ((cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 0 1 ||| arbIn.2.1.2.2.2.2.2.1))))) |||
+      ((csrEarly.2.2.2.2.2.2.2.1.2.2.1 ||| csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.1) |||
+       (arbIn.2.2.1.2.2.2.1 ||| (inp.2.2.2.2.2.2.1.1.2.2.2.1 |||
+        (inp.2.2.2.2.2.2.1.1.2.2.2.2.1 &&&
+         ((cpuFetch st).2.2.2.1 ||| (cpuFetch st).2.2.2.2.1))))))),
+    (arbOut.1.2.1 ||| ((arbIn.2.1.2.2.2.2.1 &&& BitVec.ofBool (arbOut.1.2.2.2.1 == 0#1)) |||
+      ibusCls.2.1)),
+    ibusCls.2.1, jumpOut.1, jumpOut.2.1, ()) ∧
+  dIn = (icRes.2.2.1, arbOut.1.2.2.2.1, arbOut.1.2.1, arbIn.2.1.2.2.2.2.1,
+    arbOut.1.2.2.2.2.2.1, jumpOut.1, jumpOut.2.1, ibusCls.2.2.2.1, stitch.1,
+    stitch.2.1, stitch.2.2.1, stitch.2.2.2.1, stitch.2.2.2.2.1, stitch.2.2.2.2.2.2.1, ()) ∧
+  icNextIn = (inp.1, cpuICache st, icRes.2.2.2.2.2.2.2.2.2.2.2.1, icMmu,
+    (icFlush, BitVec.cast (by decide : 31 + 1 = 32) (pcSel.extractLsb' 1 31 ++ 0#1),
+     (cpuFetch st).2.2.2.1,
+     BitVec.ofBool (((BitVec.ofBool (arbOut.1.2.2.2.1 == 0#1) &&&
+       ((BitVec.ofBool ((cpuFetch st).2.2.2.2.1 == 0#1) |||
+         (arbIn.2.1.2.2.2.2.1 ||| BitVec.ofBool (stitch.2.2.2.1 == 0#1))) &&&
+        BitVec.ofBool (ibusCls.1 == 0#1))) &&&
+       BitVec.ofBool ((bvNe (cpuMmu st).2.2.1.1 0#3 &&&
+         (cpuMmu st).2.2.1.2.1.extractLsb' 0 1) == 0#1)) == 0#1),
+     BitVec.ofBool (((BitVec.ofBool (arbOut.1.2.2.2.1 == 0#1) &&&
+       ((BitVec.ofBool ((cpuFetch st).2.2.2.2.1 == 0#1) |||
+         (arbIn.2.1.2.2.2.2.1 ||| BitVec.ofBool (stitch.2.2.2.1 == 0#1))) &&&
+        BitVec.ofBool (ibusCls.1 == 0#1))) == 0#1)),
+     ((cpuFetch st).2.2.2.2.1 &&& (icRes.2.2.2.1 &&&
+       (BitVec.ofBool (icRes.2.2.2.2.2.1 == 0#1) &&&
+        BitVec.ofBool (icRes.2.2.2.2.2.2.1 == 0#1)))),
+     inp.2.2.2.1.1, inp.2.2.2.1.2.1, inp.2.2.2.1.2.2.1,
+     bvNe inp.2.2.2.1.2.2.2.1 AxiResp.okay.toQ, ()), ())
+
+abbrev CtViewW4Pipe (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+    (cpuN : CpuAclkState.interp) (dcComb : DataCache.DCacheWbCombOut.interp)
+    (mmuComb : Mmu.MmuLookupOut.qtype.interp) (stitch : Fetch.RvcStitchOut.interp)
+    (dec : Decode.Rv32Decoded.interp) (exAluOut : BitVec 32)
+    (exBrOut : AluBranchShift.BranchOut.qtype.interp) (exShift1 exStoreData memRfComb : BitVec 32)
+    (wbOut : RegFile.WbStageOut.interp) (wbCommit : PipeArb.WbCommit.interp)
+    (rs1Res rs2Res : RegFile.ResolveOperandOut.interp)
+    (arbOut : PipeArb.FourStageArbOut.interp) (forceDp ptwShare mmuClr : BitVec 1)
+    (stgArb : StageRegs.StageArbCtrl.interp) (stgDp : StageRegs.StageDatapathIn.interp) : Prop :=
+  cpuStages cpuN = (StageRegs.qStageRegsStep.stepFn (cpuStages st) (inp.1, stgArb, stgDp, ())).1 ∧
+  stgArb = (stitch.2.2.2.2.2.1, arbOut.1.2.2.2.2.1, arbOut.2.1.2.2.2.1, arbOut.2.1.2.2.2.2.1,
+    arbOut.2.1.2.1, arbOut.2.2.1.2.2.2.1, arbOut.2.2.1.2.2.2.2.1, arbOut.2.2.1.2.1,
+    arbOut.2.2.2.1.2.2.2.1, arbOut.2.2.2.1.2.1,
+    (BitVec.ofBool (wbCommit.2.1 == 0#1) &&&
+      ((cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 3 1 ||| wbCommit.2.2.1)), ()) ∧
+  stgDp = ((cpuDecomp st).1, stitch.2.2.2.2.2.2.2.1, stitch.2.2.2.2.2.2.1,
+    (Core.mkDecExCtrl (var := QType.interp) (fn := QType.interpFn) (.const dec.2.2.2.1)
+      (.const (BitVec.ofBool (inp.2.2.2.2.2.2.1.1.2.2.2.1 == 0#1) &&&
+        ((bvEq qget(dec.ctrl.envCtrl) EnvCtrl.ebreak.toQ |||
+          (Debug.anyBpHit (var := QType.interp) (fn := QType.interpFn)
+            (.var inp.2.2.2.2.2.2.1.2.1) (.var (cpuDecomp st).1)).interp) &&&
+         (inp.2.2.2.2.2.2.1.1.1 &&& BitVec.ofBool (inp.2.2.2.2.2.2.1.1.2.1 == 0#1)))))).interp,
+    rs1Res.2.1, rs2Res.2.1, exAluOut, exBrOut.1, exBrOut.2.1, exShift1, exStoreData,
+    memRfComb, forceDp, BitVec.cast (by decide : 30 + 2 = 32) (mmuComb.2.2.1 ++ 0#2),
+    dcComb.1.2.1, mmuClr, ()) ∧
+  (mmuComb.2.2.2.1 = 0#1 → forceDp = 0#1 ∧ ptwShare = 0#1) ∧
+  ((cpuStages st).2.2.2.1.2.1 = 0#1 → mmuClr = 0#1) ∧
+  cpuRegFile cpuN = (RegFile.qRegFileNext.stepFn (cpuRegFile st)
+    (inp.1, (cpuStages st).2.2.1.2.2.1.2.2.1, wbOut.1, wbOut.2.2.2.2.1, ())).1 ∧
+  cpuMulDiv cpuN = (MulDiv.qMulDiv.stepFn (cpuMulDiv st)
+    ((inp.1, arbOut.2.2.2.1.2.2.2.1, (cpuStages st).2.1.1,
+      (cpuStages st).2.1.2.2.2.1.2.2.2.1, (cpuStages st).2.1.2.2.1.2.2.2.1.extractLsb' 1 1,
+      (cpuStages st).1.2.2.2.2.1.1.2.2.2.1, (cpuStages st).1.2.2.1.extractLsb' 13 1,
+      (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.1,
+      (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.1,
+      (cpuStages st).1.2.2.2.2.2.1, (cpuStages st).1.2.2.2.2.2.2.1, ()),
+     arbOut.2.2.1.2.2.2.1, (cpuStages st).1.2.2.1.extractLsb' 12 2,
+     (cpuStages st).2.2.1.2.2.1.2.1.extractLsb' 0 2, ())).1
+
+abbrev CtViewW4PrivMem (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+    (cpuN : CpuAclkState.interp) (coreO : VexCoreOut.interp)
+    (axiOut : DbusAxi.DbusAxiOut.interp) (dcWbValid : BitVec 1)
+    (dcComb : DataCache.DCacheWbCombOut.interp) (csrEarly : CsrTrap.CsrTrapEarlyOut.interp)
+    (mmuComb : Mmu.MmuLookupOut.qtype.interp) (icRes : ICache.ICacheLookupOut.interp)
+    (stitch : Fetch.RvcStitchOut.interp) (dec : Decode.Rv32Decoded.interp)
+    (srcOut : AluBranchShift.SrcOut.qtype.interp) (csrRmw : CsrTrap.CsrRmwOut.interp)
+    (wbCommit : PipeArb.WbCommit.interp) (arbIn : PipeArb.FourStageArbIn.interp)
+    (arbOut : PipeArb.FourStageArbOut.interp) (forceDp ptwShare : BitVec 1)
+    (csrNextIn : CsrTrap.CsrTrapNextIn.interp) (mmuLateIn : Mmu.MmuLateIn.qtype.interp)
+    (dcIn : DataCache.DCacheNextIn.interp) (axiNextIn : DbusAxi.DbusAxiIn.interp) : Prop :=
+  cpuCsrTrap cpuN = CsrTrap.csrTrapNextMod.eval csrNextIn ∧
+  csrNextIn = (inp.1, cpuCsrTrap st, csrEarly, csrRmw,
+    (arbOut.1.2.2.2.1, arbOut.1.1, arbOut.2.1.2.2.2.1, arbOut.2.2.1.2.2.2.1,
+     arbOut.2.2.2.1.2.2.2.1, ((cpuStages st).2.1.1 &&& (cpuStages st).2.1.2.2.2.2.2.1),
+     arbIn.2.2.1.2.2.2.1, ()),
+    inp.2.2.1,
+    (stitch.2.2.2.2.2.2.2.1, stitch.2.2.2.2.2.1,
+     (BitVec.ofBool (stitch.2.2.2.2.2.1 == 0#1) ||| dec.1),
+     (cpuFetch st).2.2.2.2.1, icRes.2.2.2.1, icRes.2.2.2.2.2.1, icRes.2.2.2.2.2.2.1,
+     icRes.2.2.2.2.1, (cpuFetch st).2.2.2.2.2.1.extractLsb' 2 30, ()),
+    ((cpuStages st).1.1, (cpuStages st).1.2.2.2.2.1.1.2.2.1,
+     (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.1, (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.1,
+     (cpuStages st).1.2.2.2.2.1.1.1.1, (cpuStages st).1.2.2.1, ()),
+    ((cpuStages st).2.2.1.1, (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.2.1, (cpuStages st).2.2.1.2.1,
+     (cpuStages st).2.2.1.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, ()),
+    (inp.2.2.2.2.2.2.1.1.1, inp.2.2.2.2.2.2.1.1.2.1, inp.2.2.2.2.2.2.1.1.2.2.1,
+     inp.2.2.2.2.2.2.1.1.2.2.2.1, inp.2.2.2.2.2.2.1.1.2.2.2.2.1, ()), ()) ∧
+  cpuMmu cpuN = Mmu.mmuNext.eval (inp.1, (cpuMmu st, (mmuComb, mmuLateIn))) ∧
+  mmuLateIn.1 = (((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.1 &&&
+    ((cpuStages st).1.1 &&& (BitVec.ofBool (arbOut.2.1.2.2.2.1 == 0#1) &&&
+     BitVec.ofBool (arbOut.2.1.2.1 == 0#1)))) |||
+    (((CsrTrap.csel (var := QType.interp) (fn := QType.interpFn)
+        (.var (cpuCsrTrap st).2.1.2.2.2.1) CsrTrap.CsrId.satp).interp &&&
+      ((cpuStages st).1.1 &&& ((cpuStages st).1.2.2.2.2.1.1.2.2.1 &&&
+       ((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.1 &&&
+        BitVec.ofBool (bvLt csrEarly.1 ((cpuStages st).1.2.2.1.extractLsb' 28 2) == 0#1))))) &&&
+     BitVec.ofBool (arbOut.2.1.2.2.2.1 == 0#1))) ∧
+  mmuLateIn.2.1 = (csrEarly.2.2.2.2.2.2.2.1.2.2.1 ||| csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.1) ∧
+  mmuLateIn.2.2.1 = BitVec.ofBool (((cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 3 1 |||
+    ((cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 2 1 |||
+     (cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 1 1)) == 0#1) ∧
+  mmuLateIn.2.2.2.1 = BitVec.ofBool (arbOut.2.1.2.2.2.1 == 0#1) ∧
+  mmuLateIn.2.2.2.2.1 = (cpuStages st).1.1 ∧
+  mmuLateIn.2.2.2.2.2.1 = (cpuStages st).2.1.1 ∧
+  mmuLateIn.2.2.2.2.2.2.1 = (cpuStages st).2.1.2.2.2.1.1.2.2.2.1 ∧
+  mmuLateIn.2.2.2.2.2.2.2.1 = (cpuStages st).2.2.1.1 ∧
+  mmuLateIn.2.2.2.2.2.2.2.2.1 = dcComb.1.2.1 ∧
+  mmuLateIn.2.2.2.2.2.2.2.2.2.1 = (cpuFetch st).2.2.2.1 ∧
+  mmuLateIn.2.2.2.2.2.2.2.2.2.2.1 = (cpuFetch st).2.2.1.extractLsb' 12 20 ∧
+  ((cpuStages st).2.2.2.1.2.1 = 0#1 → mmuLateIn.2.2.2.2.2.2.2.2.2.2.2.2.1.1 = 0#1) ∧
+  cpuDCache cpuN = (DataCache.dcacheNextMod.eval dcIn).1 ∧
+  qget(coreO.sramCmd.dcache) = (DataCache.dcacheNextMod.eval dcIn).2.1 ∧
+  dcIn.1 = inp.1 ∧ dcIn.2.1 = cpuDCache st ∧ dcIn.2.2.1 = dcComb.2.2.1 ∧
+  (forceDp = 0#1 → ptwShare = 0#1 →
+    dcIn.2.2.2.1 = (((cpuStages st).1.1 &&& (cpuStages st).1.2.2.2.2.1.1.1.2.2.2.1),
+      srcOut.2.2.1.extractLsb' 0 12,
+      ((cpuStages st).1.2.2.2.2.1.1.1.2.2.2.2.2.1, (cpuStages st).1.2.2.1.extractLsb' 12 2,
+       (cpuStages st).1.2.2.2.2.1.1.1.2.2.2.2.1,
+       (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.1,
+       (cpuStages st).1.2.2.1.extractLsb' 27 5 |>.extractLsb' 0 1,
+       (cpuStages st).1.2.2.1.extractLsb' 27 5 |>.extractLsb' 2 3, ()), ())) ∧
+  dcIn.2.2.2.2.1 =
+    ((((cpuStages st).2.1.1 &&& (cpuStages st).2.1.2.2.2.1.1.2.2.2.1) |||
+      (cpuStages st).2.2.2.1.1),
+     arbOut.2.2.1.2.2.2.1, (cpuStages st).2.1.2.2.2.2.2.2.1.extractLsb' 0 12,
+     (BitVec.cast (by decide : 20 + 12 = 32) (mmuComb.2.1.2.2.2.2.2.2.1 ++
+        (cpuStages st).2.1.2.2.2.2.2.2.1.extractLsb' 0 12),
+      mmuComb.2.1.1, mmuComb.2.1.2.1, mmuComb.2.1.2.2.2.1,
+      mmuComb.2.1.2.2.1, mmuComb.2.1.2.2.2.2.1, mmuComb.2.1.2.2.2.2.2.1, ()), ()) ∧
+  dcIn.2.2.2.2.2.1 = (dcWbValid, arbOut.2.2.2.1.2.2.2.1, wbCommit.1,
+    (cpuStages st).2.2.1.2.2.2.2.2.1, ()) ∧
+  dcIn.2.2.2.2.2.2.1 =
+    (((cpuStages st).1.1 &&& (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1),
+     bvNe ((cpuStages st).1.2.2.1.extractLsb' 15 5) 0#5,
+     (cpuStages st).1.2.2.2.2.2.1.extractLsb' 5 7, axiOut.1, axiOut.2.1.1, axiOut.2.1.2.2.1,
+     axiOut.2.1.2.1, ()) ∧
+  dcIn.2.2.2.2.2.2.2.1 = inp.2.2.2.2.2.1.2.2.1 ∧
+  cpuDbusAxi cpuN = DbusAxi.dbusAxiNext.eval (inp.1, (cpuDbusAxi st, axiNextIn)) ∧
+  axiNextIn = (dcComb.2.1.1,
+    (dcComb.2.1.2.1, dcComb.2.1.2.2.2.1, dcComb.2.1.2.2.2.2.1, dcComb.2.1.2.2.2.2.2.1,
+     dcComb.2.1.2.2.2.2.2.2.1, dcComb.2.1.2.2.2.2.2.2.2.1, ()),
+    inp.2.2.2.2.1.1, inp.2.2.2.2.1.2.1, inp.2.2.2.2.1.2.2.1.2.2.2.1, inp.2.2.2.2.1.2.2.2.1,
+    inp.2.2.2.2.1.2.2.2.2.1.2.2.2.2.2.1, inp.2.2.2.2.1.2.2.2.2.1.2.2.1,
+    inp.2.2.2.2.1.2.2.2.2.1.2.1, ())
+
+set_option genSizeOf false in
+set_option genSizeOfSpec false in
+set_option genInjectivity false in
 /-- Complete O(N) DAG-preserving Wave 1–4 witness on live `Core.stepCpuAclk (st, inp)` exposing
 all 11 microarchitectural units' combinational inputs/outputs, next-state updates, SRAM commands,
 and external bus commands. -/
@@ -107,375 +531,22 @@ structure CtStepViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
   icNextIn    : ICache.ICacheNextModIn.interp
   dcIn        : DataCache.DCacheNextIn.interp
   axiNextIn   : DbusAxi.DbusAxiIn.interp
-  hW1         :
-    axiOut = DbusAxi.dbusAxiFullOut.eval (cpuDbusAxi st) ∧
-    qget(coreO.dbusAxi) = axiOut ∧
-    dcWbValid = (((cpuStages st).2.2.1.1 &&& (cpuStages st).2.2.1.2.2.2.1.2.2.2.1) |||
-      (cpuStages st).2.2.2.1.2.1) ∧
-    dcComb = DataCache.dcacheWbCombMod.eval (cpuDCache st, dcWbValid,
-      (cpuStages st).2.2.1.2.2.2.2.2.1, axiOut.1, axiOut.2.1.1, axiOut.2.1.2.2.1,
-      axiOut.2.1.2.1, ()) ∧
-    csrEarly = CsrTrap.csrTrapEarlyMod.eval (cpuCsrTrap st,
-      (inp.2.2.2.2.2.2.1.1.1, inp.2.2.2.2.2.2.1.1.2.1, inp.2.2.2.2.2.2.1.1.2.2.1,
-       inp.2.2.2.2.2.2.1.1.2.2.2.1, inp.2.2.2.2.2.2.1.1.2.2.2.2.1, ()),
-      (cpuStages st).1.1, (cpuStages st).1.2.2.2.2.1.1.1.1,
-      ((cpuStages st).2.2.1.1, (cpuStages st).2.2.1.2.2.2.1.2.2.2.1,
-       dcComb.1.2.2.2.2.2.2.2.2.2.2.1, (cpuStages st).2.2.1.2.2.2.1.1,
-       (cpuStages st).2.2.1.2.2.1.1, dcComb.1.2.2.2.2.2.2.1,
-       dcComb.1.2.2.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, ()), ()) ∧
-    mmuComb = Mmu.mmuLookup.eval (cpuMmu st,
-      (csrEarly.2.1.1.1, csrEarly.2.1.1.2.2.1.extractLsb' 0 20, csrEarly.2.1.2.1,
-       csrEarly.2.1.2.2.1, csrEarly.2.1.2.2.2.1, ()),
-      (cpuCsrTrap st).1.1, (cpuCsrTrap st).1.2.1.1, inp.2.2.2.2.2.2.1.1.2.2.1,
-      (cpuFetch st).2.2.1.extractLsb' 12 20, (cpuStages st).2.2.2.1.1,
-      (cpuDCache st).1.1.1, (cpuStages st).2.1.2.2.2.2.2.2.1.extractLsb' 12 20, ())
-  hW2         :
-    icMmu = ((mmuComb.1.2.2.2.2.1, mmuComb.1.2.1, mmuComb.1.1, mmuComb.1.2.2.1,
-              mmuComb.1.2.2.2.1, ()), (cpuFetch st).2.2.1.extractLsb' 0 12, ()) ∧
-    icRes = evalQFns ICache.icacheLookupFn (cpuICache st, 0#1, (cpuFetch st).2.2.1, icMmu,
-      inp.2.2.2.2.2.1.1, inp.2.2.2.2.2.1.2.1, ()) ∧
-    qget(coreO.ibusCmd) = (qget(icRes.memCmdValid), qget(icRes.memCmdAddr),
-      qget(icRes.memCmdSize), ()) ∧
-    ibusCls = (Fetch.ibusRspClass (var := QType.interp) (fn := QType.interpFn)
-      (.var (cpuFetch st).2.2.2.2.1) (.var icRes.2.2.2.2.2.1)
-      (.var icRes.2.2.2.2.2.2.1) (.var icRes.2.2.2.1)
-      (.var icRes.2.2.2.2.1)).interp ∧
-    stitch = (Fetch.rvcStitcher (var := QType.interp) (fn := QType.interpFn)
-      (Decode.rvcDecomp.body QType.interp QType.interpFn).interp (.var (cpuDecomp st))
-      (.var ((cpuFetch st).2.2.2.2.2.1.extractLsb' 1 1)) (.var ibusCls.2.2.2.1)
-      (.var icRes.2.2.1) (.var inp.2.2.2.2.2.2.1.2.2.1.1)
-      (.var inp.2.2.2.2.2.2.1.2.2.1.2.2.1) (.var inp.2.2.2.2.2.2.1.2.2.1.2.1)).interp ∧
-    dec = Decode.rv32Decode.eval stitch.2.2.2.2.2.2.2.1 ∧
-    icFlush = (stitch.2.2.2.2.2.1 &&&
-      (BitVec.ofBool (stitch.2.2.2.2.2.2.2.1.extractLsb' 14 1 == 0#1) &&&
-       (stitch.2.2.2.2.2.2.2.1.extractLsb' 12 1 &&&
-        (BitVec.ofBool (stitch.2.2.2.2.2.2.2.1.extractLsb' 6 1 == 0#1) &&&
-         stitch.2.2.2.2.2.2.2.1.extractLsb' 3 1)))) ∧
-    wbOut = evalQFns RegFile.wbStageCombFn ((cpuStages st).2.2.1.1,
-      (cpuStages st).2.2.1.2.2.1.2.1, (cpuStages st).2.2.1.2.2.2.2.1,
-      (cpuStages st).2.2.1.2.2.2.1.2.1, (cpuAesZkn st).2.1,
-      (cpuStages st).2.2.1.2.2.2.1.2.2.1, (cpuMulDiv st).2.2.1.1,
-      (cpuMulDiv st).2.2.1.2.1, (cpuStages st).2.2.1.2.2.2.1.2.2.2.1,
-      (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.1, (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.2.1,
-      dcComb.1.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.2.2.1,
-      dcComb.1.2.2.2.2.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.2.1,
-      dcComb.1.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, (cpuStages st).2.2.2.1.2.1,
-      dcComb.1.2.2.2.1, (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.2.2.1, ())
-  hDp2        :
-    let ex := StageRegs.ExStageRec.ofQ (cpuStages st).1
-    let mem := StageRegs.MemStageRec.ofQ (cpuStages st).2.1
-    srcOut = evalQFns AluBranchShift.srcPluginFn (ex.isRvc, ex.rs1, ex.rs2, ex.pc,
-      ex.inst.extractLsb' 7 25, ex.ctrl.src1Ctrl, ex.ctrl.src2Ctrl,
-      ex.ctrl.src2ForceZero, ex.ctrl.srcLessUns, ex.ctrl.srcUseSubLess, ()) ∧
-    exAluOut = evalQFns AluBranchShift.intAluFn
-      (ex.ctrl.aluCtrl, ex.ctrl.aluBwCtrl, srcOut, ()) ∧
-    exBrOut = evalQFns AluBranchShift.branchUnitFn (ex.ctrl.branchCtrl,
-      ex.ctrl.predBranched, ex.isRvc, ex.rs1, ex.pc.extractLsb' 1 31,
-      ex.inst.extractLsb' 7 25, srcOut, ()) ∧
-    exShift1 = evalQFns AluBranchShift.shiftStage1Fn
-      (ex.ctrl.mem.shiftCtrl, srcOut.1, srcOut.2.1.extractLsb' 0 5, ()) ∧
-    exStoreData = Lsu.lsuStoreAlignMod.eval (ex.inst.extractLsb' 12 2, ex.rs2, ()) ∧
-    memRfComb = evalQFns AluBranchShift.memResultMuxFn (mem.valid, mem.ctrl.shiftCtrl,
-      mem.ctrl.isDiv, mem.ctrl.isCsr, mem.shiftRight, mem.rfData,
-      (cpuMulDiv st).1.2.2.1, csrEarly.2.2.2.2.1, ())
-  hW3         :
-    let ex := StageRegs.ExStageRec.ofQ (cpuStages st).1
-    let mem := StageRegs.MemStageRec.ofQ (cpuStages st).2.1
-    let wb := StageRegs.WbStageRec.ofQ (cpuStages st).2.2.1
-    wbCommit = PipeArb.wbCommitEval.eval (wb.valid, wb.ctrl.memEn, (cpuStages st).2.2.2.1.2.1,
-      wb.ctrl.rfWe, wb.ctrl.envCtrl, dcComb.1.2.2.2.2.2.2.2.2.2.2.1, dcComb.1.2.2.2.1,
-      dcComb.1.2.2.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, ()) ∧
-    rs1Res = RegFile.resolveOperand.eval (cpuRegFile st, dec.2.1,
-      stitch.2.2.2.2.2.2.2.1.extractLsb' 15 5,
-      (ex.valid, ex.ctrl.mem.wb.rfWe, ex.ctrl.bypEx, ex.inst.extractLsb' 7 5, exAluOut, ()),
-      (mem.valid, mem.ctrl.wb.rfWe, mem.ctrl.bypMem, mem.inst.rd, memRfComb, ()),
-      (wb.valid, wb.ctrl.rfWe, wb.inst.rd, wbOut.1, ()), ()) ∧
-    rs2Res = RegFile.resolveOperand.eval (cpuRegFile st, dec.2.2.1,
-      stitch.2.2.2.2.2.2.2.1.extractLsb' 20 5,
-      (ex.valid, ex.ctrl.mem.wb.rfWe, ex.ctrl.bypEx, ex.inst.extractLsb' 7 5, exAluOut, ()),
-      (mem.valid, mem.ctrl.wb.rfWe, mem.ctrl.bypMem, mem.inst.rd, memRfComb, ()),
-      (wb.valid, wb.ctrl.rfWe, wb.inst.rd, wbOut.1, ()), ()) ∧
-    arbOut = PipeArb.fourStageArb.eval arbIn ∧
-    jumpOut = PipeArb.jumpArb.eval jumpIn ∧
-    pcSel = evalQFns Fetch.nextPcFn ((cpuFetch st).2.2.1, (cpuFetch st).2.1,
-      (cpuFetch st).2.2.2.2.2.1, (cpuDecomp st).2.2.2.2.2.1, ibusCls.2.1,
-      jumpOut.1, jumpOut.2.1, ())
-  hArbDet     :
-    -- `arbIn`, `jumpIn`, `forceDp`, `ptwShare`, `mmuClr`, `fIn`, `dIn`, `icNextIn` depend ONLY
-    -- on public state & public Wave 1–3 outputs!
-    arbIn = (inp.1,
-      (stitch.2.2.2.2.2.1,
-       ((bvNe (cpuMmu st).2.2.1.1 0#3 &&&
-         ((cpuMmu st).2.2.1.2.1.extractLsb' 1 1 &&& (stitch.2.2.2.2.2.1 &&&
-           dec.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1))) |||
-        (bvEq inp.2.2.2.2.2.2.1.2.2.1.1 2#3 |||
-         (mmuComb.2.2.2.1 |||
-          ((stitch.2.2.2.2.2.1 &&& (rs1Res.1 ||| rs2Res.1)) |||
-           ((((cpuStages st).1.1 &&& (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.1) |||
-             ((CsrTrap.csel (var := QType.interp) (fn := QType.interpFn)
-                (.var (cpuCsrTrap st).2.1.2.2.2.1) CsrTrap.CsrId.satp).interp &&&
-              ((cpuStages st).1.1 &&& ((cpuStages st).1.2.2.2.2.1.1.2.2.1 &&&
-               ((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.1 &&&
-                BitVec.ofBool (bvLt csrEarly.1
-                  ((cpuStages st).1.2.2.1.extractLsb' 28 2) == 0#1)))))) |||
-            (((cpuCsrTrap st).2.1.1.1 &&&
-              (BitVec.ofBool ((inp.2.2.2.2.2.2.1.1.2.2.2.1 |||
-                inp.2.2.2.2.2.2.1.1.2.2.2.2.1) == 0#1) &&& stitch.2.2.2.2.2.1)) |||
-             (wbCommit.2.2.2.2.1 |||
-              (((cpuStages st).2.1.1 &&&
-                BitVec.ofBool ((cpuStages st).2.1.2.2.2.1.1.1 == EnvCtrl.xret.toQ)) |||
-               ((cpuStages st).1.1 &&&
-                BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.xret.toQ)))))))))),
-       0#1, inp.2.2.2.2.2.2.1.2.2.1.2.1,
-       ((stitch.2.2.2.2.2.1 &&&
-         dec.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) |||
-        ((stitch.2.2.2.2.2.1 &&& BitVec.ofBool (dec.1 == 0#1)) ||| ibusCls.2.2.1)),
-       ((stitch.2.2.2.2.2.1 &&& BitVec.ofBool (dec.1 == 0#1)) ||| ibusCls.2.2.1), ()),
-      ((cpuStages st).1.1,
-       (dcComb.1.1 ||| ((cpuStages st).1.1 &&&
-         (dcComb.1.2.1 ||| ((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.1 |||
-          (((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 &&&
-            BitVec.ofBool (dcComb.1.2.2.2.2.2.2.2.2.2.2.2.1 == 0#1)) |||
-           ((BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.wfi.toQ) &&&
-             BitVec.ofBool ((cpuCsrTrap st).2.1.2.1 == 0#1)) |||
-            (((cpuStages st).1.2.2.2.2.1.1.2.2.1 |||
-              (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.1) &&&
-             ((cpuStages st).2.1.1 ||| (cpuStages st).2.2.1.1)))))))),
-       0#1,
-       ((cpuStages st).1.1 &&& ((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.1 &&&
-         (BitVec.ofBool ((cpuStages st).2.1.1 == 0#1) &&&
-          BitVec.ofBool ((cpuStages st).2.2.1.1 == 0#1)))),
-       ((((cpuStages st).1.1 &&& (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.1) |||
-         ((CsrTrap.csel (var := QType.interp) (fn := QType.interpFn)
-            (.var (cpuCsrTrap st).2.1.2.2.2.1) CsrTrap.CsrId.satp).interp &&&
-          ((cpuStages st).1.1 &&& ((cpuStages st).1.2.2.2.2.1.1.2.2.1 &&&
-           ((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.1 &&&
-            BitVec.ofBool (bvLt csrEarly.1
-              ((cpuStages st).1.2.2.1.extractLsb' 28 2) == 0#1)))))) |||
-        ((cpuStages st).1.1 &&&
-         (((cpuStages st).1.2.2.2.2.1.1.2.2.1 &&&
-           (bvLt csrEarly.1 ((cpuStages st).1.2.2.1.extractLsb' 28 2) |||
-            BitVec.ofBool (((CsrTrap.csrAnyRwHit (var := QType.interp) (fn := QType.interpFn)
-              (.var (cpuCsrTrap st).2.1.2.2.2.1)).interp |||
-              ((CsrTrap.csrAnyRoHit (var := QType.interp) (fn := QType.interpFn)
-                (.var (cpuCsrTrap st).2.1.2.2.2.1)).interp &&&
-               (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.1)) == 0#1))) |||
-          ((BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.xret.toQ) &&&
-            bvLt csrEarly.1 ((cpuStages st).1.2.2.1.extractLsb' 28 2)) |||
-           (BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.ecall.toQ) |||
-            (BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.ebreak.toQ) &&&
-             BitVec.ofBool ((inp.2.2.2.2.2.2.1.1.1 &&&
-               BitVec.ofBool (inp.2.2.2.2.2.2.1.1.2.1 == 0#1)) == 0#1))))))),
-       ((cpuStages st).1.1 &&&
-        (((cpuStages st).1.2.2.2.2.1.1.2.2.1 &&&
-          (bvLt csrEarly.1 ((cpuStages st).1.2.2.1.extractLsb' 28 2) |||
-           BitVec.ofBool (((CsrTrap.csrAnyRwHit (var := QType.interp) (fn := QType.interpFn)
-             (.var (cpuCsrTrap st).2.1.2.2.2.1)).interp |||
-             ((CsrTrap.csrAnyRoHit (var := QType.interp) (fn := QType.interpFn)
-               (.var (cpuCsrTrap st).2.1.2.2.2.1)).interp &&&
-              (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.1)) == 0#1))) |||
-         ((BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.xret.toQ) &&&
-           bvLt csrEarly.1 ((cpuStages st).1.2.2.1.extractLsb' 28 2)) |||
-          (BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.ecall.toQ) |||
-           (BitVec.ofBool ((cpuStages st).1.2.2.2.2.1.1.1.1 == EnvCtrl.ebreak.toQ) &&&
-            BitVec.ofBool ((inp.2.2.2.2.2.2.1.1.1 &&&
-              BitVec.ofBool (inp.2.2.2.2.2.2.1.1.2.1 == 0#1)) == 0#1)))))), ()),
-      ((cpuStages st).2.1.1,
-       ((cpuStages st).2.1.1 &&& ((cpuStages st).2.1.2.2.2.1.2.2.2.1 &&&
-         BitVec.ofBool ((cpuMulDiv st).1.2.2.2.2.1 == 0#1))),
-       0#1, 0#1, ((cpuStages st).2.1.1 &&& (cpuStages st).2.1.2.2.2.2.2.1), 0#1, ()),
-      ((cpuStages st).2.2.1.1, wbCommit.2.2.2.1, 0#1, 0#1,
-       (wbCommit.2.1 ||| (wbCommit.2.2.1 |||
-         (csrEarly.2.2.2.2.2.2.2.1.2.2.1 ||| csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.1))),
-       (wbCommit.2.1 ||| wbCommit.2.2.1), ()), ())
-  hJmpDet     :
-    jumpIn.1 = (wbCommit.2.1, (cpuStages st).2.2.1.2.1, ()) ∧
-    jumpIn.2.1.1 =
-      (csrEarly.2.2.2.2.2.2.2.1.2.2.1 ||| csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.1) ∧
-    jumpIn.2.1.2.1 = (if (csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.2.1 != 0#1) = true then
-        (cpuCsrTrap st).1.2.2.2.2.1.2.2.1
-      else if (csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.2.2.1 != 0#1) = true then
-        (cpuCsrTrap st).1.2.2.2.2.2.1.2.2.1
-      else BitVec.cast (by decide : 30 + 2 = 32)
-        ((if ((if ((cpuCsrTrap st).2.1.2.2.1.2.2.2.1 != 0#1) = true then
-            (BitVec.ofBool ((csrEarly.1 : BitVec 2).extractLsb' 1 1 == 0#1) &&&
-             (CsrTrap.medelegHit (var := QType.interp) (fn := QType.interpFn)
-               (.var (cpuCsrTrap st).1.2.2.2.1) (.var (cpuCsrTrap st).2.1.2.2.1.2.1)).interp)
-          else BitVec.ofBool ((cpuCsrTrap st).2.1.1.2.1 == 0#1)) != 0#1) = true
-         then (cpuCsrTrap st).1.2.2.2.2.2.1.1 else (cpuCsrTrap st).1.2.2.2.2.1.1) ++ 0#2)) ∧
-    jumpIn.2.2.1 = (((cpuStages st).2.1.1 &&& (cpuStages st).2.1.2.2.2.2.2.1),
-      BitVec.cast (by decide : 31 + 1 = 32)
-        ((cpuStages st).2.1.2.2.2.2.2.2.2.2.2.1 ++ 0#1), ()) ∧
-    jumpIn.2.2.2.1 = ((((cpuStages st).1.1 &&& (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.1) |||
-      ((CsrTrap.csel (var := QType.interp) (fn := QType.interpFn)
-         (.var (cpuCsrTrap st).2.1.2.2.2.1) CsrTrap.CsrId.satp).interp &&&
-       ((cpuStages st).1.1 &&& ((cpuStages st).1.2.2.2.2.1.1.2.2.1 &&&
-        ((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.1 &&&
-         BitVec.ofBool (bvLt csrEarly.1 ((cpuStages st).1.2.2.1.extractLsb' 28 2) == 0#1)))))),
-      (cpuDecomp st).1, ()) ∧
-    jumpIn.2.2.2.2.1 =
-      ((stitch.2.2.2.2.2.1 &&&
-        dec.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1),
-       (cpuDecomp st).1 +
-         (if (bvEq dec.2.2.2.1.2.2.1 BranchCtrl.jal.toQ != 0#1) = true
-          then (AluBranchShift.immJ (var := QType.interp) (fn := QType.interpFn)
-                  (.var (stitch.2.2.2.2.2.2.2.1.extractLsb' 7 25))).interp
-          else (AluBranchShift.immB (var := QType.interp) (fn := QType.interpFn)
-                  (.var (stitch.2.2.2.2.2.2.2.1.extractLsb' 7 25))).interp), ())
-  hW4Front    :
-    cpuFetch cpuN = (Fetch.qFetchStep.stepFn (cpuFetch st) (inp.1, inp.2.1, fIn, ())).1 ∧
-    cpuDecomp cpuN = (Fetch.qDecompStep.stepFn (cpuDecomp st) (inp.1, inp.2.1, dIn, ())).1 ∧
-    cpuICache cpuN = (evalQFns ICache.icacheNextFn icNextIn).1 ∧
-    qget(coreO.sramCmd.icacheBanks) = (evalQFns ICache.icacheNextFn icNextIn).2.1 ∧
-    qget(coreO.sramCmd.icacheTags) = (evalQFns ICache.icacheNextFn icNextIn).2.2 ∧
-    fIn = ((icRes.1 ||| icFlush), (cpuDecomp st).2.2.2.2.2.1, arbOut.1.2.2.2.1,
-      arbIn.2.1.2.2.2.2.1, stitch.2.2.2.1, ibusCls.1,
-      (bvNe (cpuMmu st).2.2.1.1 0#3 &&& (cpuMmu st).2.2.1.2.1.extractLsb' 0 1),
-      ((((BitVec.ofBool (wbCommit.2.1 == 0#1) &&&
-           ((cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 3 1 ||| wbCommit.2.2.1)) |||
-         ((BitVec.ofBool ((wbCommit.2.1 ||| (wbCommit.2.2.1 |||
-             (csrEarly.2.2.2.2.2.2.2.1.2.2.1 ||| csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.1))) == 0#1) &&&
-           (cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 2 1) |||
-          ((BitVec.ofBool (arbOut.2.1.1 == 0#1) &&&
-            ((cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 1 1 ||| arbIn.2.2.1.2.2.2.2.2.1)) |||
-           (BitVec.ofBool (arbOut.1.1 == 0#1) &&&
-            ((cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 0 1 ||| arbIn.2.1.2.2.2.2.2.1))))) |||
-        ((csrEarly.2.2.2.2.2.2.2.1.2.2.1 ||| csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.1) |||
-         (arbIn.2.2.1.2.2.2.1 ||| (inp.2.2.2.2.2.2.1.1.2.2.2.1 |||
-          (inp.2.2.2.2.2.2.1.1.2.2.2.2.1 &&&
-           ((cpuFetch st).2.2.2.1 ||| (cpuFetch st).2.2.2.2.1))))))),
-      (arbOut.1.2.1 ||| ((arbIn.2.1.2.2.2.2.1 &&& BitVec.ofBool (arbOut.1.2.2.2.1 == 0#1)) |||
-        ibusCls.2.1)),
-      ibusCls.2.1, jumpOut.1, jumpOut.2.1, ()) ∧
-    dIn = (icRes.2.2.1, arbOut.1.2.2.2.1, arbOut.1.2.1, arbIn.2.1.2.2.2.2.1,
-      arbOut.1.2.2.2.2.2.1, jumpOut.1, jumpOut.2.1, ibusCls.2.2.2.1, stitch.1,
-      stitch.2.1, stitch.2.2.1, stitch.2.2.2.1, stitch.2.2.2.2.1,
-      stitch.2.2.2.2.2.2.1, ()) ∧
-    icNextIn = (inp.1, cpuICache st, icRes.2.2.2.2.2.2.2.2.2.2.2.1, icMmu,
-      (icFlush, BitVec.cast (by decide : 31 + 1 = 32) (pcSel.extractLsb' 1 31 ++ 0#1),
-       (cpuFetch st).2.2.2.1,
-       BitVec.ofBool (((BitVec.ofBool (arbOut.1.2.2.2.1 == 0#1) &&&
-         ((BitVec.ofBool ((cpuFetch st).2.2.2.2.1 == 0#1) |||
-           (arbIn.2.1.2.2.2.2.1 ||| BitVec.ofBool (stitch.2.2.2.1 == 0#1))) &&&
-          BitVec.ofBool (ibusCls.1 == 0#1))) &&&
-         BitVec.ofBool ((bvNe (cpuMmu st).2.2.1.1 0#3 &&&
-           (cpuMmu st).2.2.1.2.1.extractLsb' 0 1) == 0#1)) == 0#1),
-       BitVec.ofBool (((BitVec.ofBool (arbOut.1.2.2.2.1 == 0#1) &&&
-         ((BitVec.ofBool ((cpuFetch st).2.2.2.2.1 == 0#1) |||
-           (arbIn.2.1.2.2.2.2.1 ||| BitVec.ofBool (stitch.2.2.2.1 == 0#1))) &&&
-          BitVec.ofBool (ibusCls.1 == 0#1))) == 0#1)),
-       ((cpuFetch st).2.2.2.2.1 &&& (icRes.2.2.2.1 &&&
-         (BitVec.ofBool (icRes.2.2.2.2.2.1 == 0#1) &&&
-          BitVec.ofBool (icRes.2.2.2.2.2.2.1 == 0#1)))),
-       inp.2.2.2.1.1, inp.2.2.2.1.2.1, inp.2.2.2.1.2.2.1,
-       bvNe inp.2.2.2.1.2.2.2.1 AxiResp.okay.toQ, ()), ())
-  hW4Pipe     :
-    cpuStages cpuN = (StageRegs.qStageRegsStep.stepFn (cpuStages st) (inp.1, stgArb, stgDp, ())).1 ∧
-    stgArb = (stitch.2.2.2.2.2.1, arbOut.1.2.2.2.2.1, arbOut.2.1.2.2.2.1, arbOut.2.1.2.2.2.2.1,
-      arbOut.2.1.2.1, arbOut.2.2.1.2.2.2.1, arbOut.2.2.1.2.2.2.2.1, arbOut.2.2.1.2.1,
-      arbOut.2.2.2.1.2.2.2.1, arbOut.2.2.2.1.2.1,
-      (BitVec.ofBool (wbCommit.2.1 == 0#1) &&&
-        ((cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 3 1 ||| wbCommit.2.2.1)), ()) ∧
-    stgDp = ((cpuDecomp st).1, stitch.2.2.2.2.2.2.2.1, stitch.2.2.2.2.2.2.1,
-      (Core.mkDecExCtrl (var := QType.interp) (fn := QType.interpFn) (.const dec.2.2.2.1)
-        (.const (BitVec.ofBool (inp.2.2.2.2.2.2.1.1.2.2.2.1 == 0#1) &&&
-          ((bvEq qget(dec.ctrl.envCtrl) EnvCtrl.ebreak.toQ |||
-            (Debug.anyBpHit (var := QType.interp) (fn := QType.interpFn)
-              (.var inp.2.2.2.2.2.2.1.2.1) (.var (cpuDecomp st).1)).interp) &&&
-           (inp.2.2.2.2.2.2.1.1.1 &&& BitVec.ofBool (inp.2.2.2.2.2.2.1.1.2.1 == 0#1)))))).interp,
-      rs1Res.2.1, rs2Res.2.1, exAluOut, exBrOut.1, exBrOut.2.1, exShift1, exStoreData,
-      memRfComb, forceDp, BitVec.cast (by decide : 30 + 2 = 32) (mmuComb.2.2.1 ++ 0#2),
-      dcComb.1.2.1, mmuClr, ()) ∧
-    (mmuComb.2.2.2.1 = 0#1 → forceDp = 0#1 ∧ ptwShare = 0#1) ∧
-    ((cpuStages st).2.2.2.1.2.1 = 0#1 → mmuClr = 0#1) ∧
-    cpuRegFile cpuN = (RegFile.qRegFileNext.stepFn (cpuRegFile st)
-      (inp.1, (cpuStages st).2.2.1.2.2.1.2.2.1, wbOut.1, wbOut.2.2.2.2.1, ())).1 ∧
-    cpuMulDiv cpuN = (MulDiv.qMulDiv.stepFn (cpuMulDiv st)
-      ((inp.1, arbOut.2.2.2.1.2.2.2.1, (cpuStages st).2.1.1,
-        (cpuStages st).2.1.2.2.2.1.2.2.2.1, (cpuStages st).2.1.2.2.1.2.2.2.1.extractLsb' 1 1,
-        (cpuStages st).1.2.2.2.2.1.1.2.2.2.1, (cpuStages st).1.2.2.1.extractLsb' 13 1,
-        (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.1,
-        (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.1,
-        (cpuStages st).1.2.2.2.2.2.1, (cpuStages st).1.2.2.2.2.2.2.1, ()),
-       arbOut.2.2.1.2.2.2.1, (cpuStages st).1.2.2.1.extractLsb' 12 2,
-       (cpuStages st).2.2.1.2.2.1.2.1.extractLsb' 0 2, ())).1
-  hW4PrivMem  :
-    cpuCsrTrap cpuN = CsrTrap.csrTrapNextMod.eval csrNextIn ∧
-    csrNextIn = (inp.1, cpuCsrTrap st, csrEarly, csrRmw,
-      (arbOut.1.2.2.2.1, arbOut.1.1, arbOut.2.1.2.2.2.1, arbOut.2.2.1.2.2.2.1,
-       arbOut.2.2.2.1.2.2.2.1, ((cpuStages st).2.1.1 &&& (cpuStages st).2.1.2.2.2.2.2.1),
-       arbIn.2.2.1.2.2.2.1, ()),
-      inp.2.2.1,
-      (stitch.2.2.2.2.2.2.2.1, stitch.2.2.2.2.2.1,
-       (BitVec.ofBool (stitch.2.2.2.2.2.1 == 0#1) ||| dec.1),
-       (cpuFetch st).2.2.2.2.1, icRes.2.2.2.1, icRes.2.2.2.2.2.1, icRes.2.2.2.2.2.2.1,
-       icRes.2.2.2.2.1, (cpuFetch st).2.2.2.2.2.1.extractLsb' 2 30, ()),
-      ((cpuStages st).1.1, (cpuStages st).1.2.2.2.2.1.1.2.2.1,
-       (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.1,
-       (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.1,
-       (cpuStages st).1.2.2.2.2.1.1.1.1, (cpuStages st).1.2.2.1, ()),
-      ((cpuStages st).2.2.1.1, (cpuStages st).2.2.1.2.2.2.1.2.2.2.2.2.1, (cpuStages st).2.2.1.2.1,
-       (cpuStages st).2.2.1.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.1, dcComb.1.2.2.2.2.2.2.2.1, ()),
-      (inp.2.2.2.2.2.2.1.1.1, inp.2.2.2.2.2.2.1.1.2.1, inp.2.2.2.2.2.2.1.1.2.2.1,
-       inp.2.2.2.2.2.2.1.1.2.2.2.1, inp.2.2.2.2.2.2.1.1.2.2.2.2.1, ()), ()) ∧
-    cpuMmu cpuN = Mmu.mmuNext.eval (inp.1, (cpuMmu st, (mmuComb, mmuLateIn))) ∧
-    mmuLateIn.1 = (((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.1 &&&
-      ((cpuStages st).1.1 &&& (BitVec.ofBool (arbOut.2.1.2.2.2.1 == 0#1) &&&
-       BitVec.ofBool (arbOut.2.1.2.1 == 0#1)))) |||
-      (((CsrTrap.csel (var := QType.interp) (fn := QType.interpFn)
-          (.var (cpuCsrTrap st).2.1.2.2.2.1) CsrTrap.CsrId.satp).interp &&&
-        ((cpuStages st).1.1 &&& ((cpuStages st).1.2.2.2.2.1.1.2.2.1 &&&
-         ((cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.1 &&&
-          BitVec.ofBool (bvLt csrEarly.1 ((cpuStages st).1.2.2.1.extractLsb' 28 2) == 0#1))))) &&&
-       BitVec.ofBool (arbOut.2.1.2.2.2.1 == 0#1))) ∧
-    mmuLateIn.2.1 =
-      (csrEarly.2.2.2.2.2.2.2.1.2.2.1 ||| csrEarly.2.2.2.2.2.2.2.1.2.2.2.2.2.1) ∧
-    mmuLateIn.2.2.1 = BitVec.ofBool (((cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 3 1 |||
-      ((cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 2 1 |||
-       (cpuCsrTrap st).2.1.2.2.1.1.extractLsb' 1 1)) == 0#1) ∧
-    mmuLateIn.2.2.2.1 = BitVec.ofBool (arbOut.2.1.2.2.2.1 == 0#1) ∧
-    mmuLateIn.2.2.2.2.1 = (cpuStages st).1.1 ∧
-    mmuLateIn.2.2.2.2.2.1 = (cpuStages st).2.1.1 ∧
-    mmuLateIn.2.2.2.2.2.2.1 = (cpuStages st).2.1.2.2.2.1.1.2.2.2.1 ∧
-    mmuLateIn.2.2.2.2.2.2.2.1 = (cpuStages st).2.2.1.1 ∧
-    mmuLateIn.2.2.2.2.2.2.2.2.1 = dcComb.1.2.1 ∧
-    mmuLateIn.2.2.2.2.2.2.2.2.2.1 = (cpuFetch st).2.2.2.1 ∧
-    mmuLateIn.2.2.2.2.2.2.2.2.2.2.1 = (cpuFetch st).2.2.1.extractLsb' 12 20 ∧
-    ((cpuStages st).2.2.2.1.2.1 = 0#1 → mmuLateIn.2.2.2.2.2.2.2.2.2.2.2.2.1.1 = 0#1) ∧
-    cpuDCache cpuN = (DataCache.dcacheNextMod.eval dcIn).1 ∧
-    qget(coreO.sramCmd.dcache) = (DataCache.dcacheNextMod.eval dcIn).2.1 ∧
-    dcIn.1 = inp.1 ∧ dcIn.2.1 = cpuDCache st ∧ dcIn.2.2.1 = dcComb.2.2.1 ∧
-    (forceDp = 0#1 → ptwShare = 0#1 →
-      dcIn.2.2.2.1 = (((cpuStages st).1.1 &&& (cpuStages st).1.2.2.2.2.1.1.1.2.2.2.1),
-        srcOut.2.2.1.extractLsb' 0 12,
-        ((cpuStages st).1.2.2.2.2.1.1.1.2.2.2.2.2.1, (cpuStages st).1.2.2.1.extractLsb' 12 2,
-         (cpuStages st).1.2.2.2.2.1.1.1.2.2.2.2.1,
-         (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.1,
-         (cpuStages st).1.2.2.1.extractLsb' 27 5 |>.extractLsb' 0 1,
-         (cpuStages st).1.2.2.1.extractLsb' 27 5 |>.extractLsb' 2 3, ()), ())) ∧
-    dcIn.2.2.2.2.1 =
-      ((((cpuStages st).2.1.1 &&& (cpuStages st).2.1.2.2.2.1.1.2.2.2.1) |||
-        (cpuStages st).2.2.2.1.1),
-       arbOut.2.2.1.2.2.2.1, (cpuStages st).2.1.2.2.2.2.2.2.1.extractLsb' 0 12,
-       (BitVec.cast (by decide : 20 + 12 = 32) (mmuComb.2.1.2.2.2.2.2.2.1 ++
-          (cpuStages st).2.1.2.2.2.2.2.2.1.extractLsb' 0 12),
-        mmuComb.2.1.1, mmuComb.2.1.2.1, mmuComb.2.1.2.2.2.1,
-        mmuComb.2.1.2.2.1, mmuComb.2.1.2.2.2.2.1, mmuComb.2.1.2.2.2.2.2.1, ()), ()) ∧
-    dcIn.2.2.2.2.2.1 = (dcWbValid, arbOut.2.2.2.1.2.2.2.1, wbCommit.1,
-      (cpuStages st).2.2.1.2.2.2.2.2.1, ()) ∧
-    dcIn.2.2.2.2.2.2.1 =
-      (((cpuStages st).1.1 &&& (cpuStages st).1.2.2.2.2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1),
-       bvNe ((cpuStages st).1.2.2.1.extractLsb' 15 5) 0#5,
-       (cpuStages st).1.2.2.2.2.2.1.extractLsb' 5 7, axiOut.1, axiOut.2.1.1, axiOut.2.1.2.2.1,
-       axiOut.2.1.2.1, ()) ∧
-    dcIn.2.2.2.2.2.2.2.1 = inp.2.2.2.2.2.1.2.2.1 ∧
-    cpuDbusAxi cpuN = DbusAxi.dbusAxiNext.eval (inp.1, (cpuDbusAxi st, axiNextIn)) ∧
-    axiNextIn = (dcComb.2.1.1,
-      (dcComb.2.1.2.1, dcComb.2.1.2.2.2.1, dcComb.2.1.2.2.2.2.1, dcComb.2.1.2.2.2.2.2.1,
-       dcComb.2.1.2.2.2.2.2.2.1, dcComb.2.1.2.2.2.2.2.2.2.1, ()),
-      inp.2.2.2.2.1.1, inp.2.2.2.2.1.2.1, inp.2.2.2.2.1.2.2.1.2.2.2.1, inp.2.2.2.2.1.2.2.2.1,
-      inp.2.2.2.2.1.2.2.2.2.1.2.2.2.2.2.1, inp.2.2.2.2.1.2.2.2.2.1.2.2.1,
-      inp.2.2.2.2.1.2.2.2.2.1.2.1, ())
+  hW1         : CtViewW1 st inp coreO axiOut dcWbValid dcComb csrEarly mmuComb
+  hW2         : CtViewW2 st inp coreO dcComb mmuComb icMmu icRes ibusCls stitch dec icFlush wbOut
+  hDp2        : CtViewDp2 st csrEarly srcOut exAluOut exBrOut exShift1 exStoreData memRfComb
+  hW3         : CtViewW3 st dcComb ibusCls stitch dec exAluOut memRfComb wbOut wbCommit rs1Res
+                  rs2Res arbIn arbOut jumpIn jumpOut pcSel
+  hArbDet     : CtViewArbDet st inp dcComb csrEarly mmuComb ibusCls stitch dec wbCommit rs1Res
+                  rs2Res arbIn
+  hJmpDet     : CtViewJmpDet st csrEarly stitch dec wbCommit jumpIn
+  hW4Front    : CtViewW4Front st inp cpuN coreO csrEarly icMmu icRes ibusCls stitch icFlush
+                  wbCommit arbIn arbOut jumpOut pcSel fIn dIn icNextIn
+  hW4Pipe     : CtViewW4Pipe st inp cpuN dcComb mmuComb stitch dec exAluOut exBrOut exShift1
+                  exStoreData memRfComb wbOut wbCommit rs1Res rs2Res arbOut forceDp ptwShare mmuClr
+                  stgArb stgDp
+  hW4PrivMem  : CtViewW4PrivMem st inp cpuN coreO axiOut dcWbValid dcComb csrEarly mmuComb icRes
+                  stitch dec srcOut csrRmw wbCommit arbIn arbOut forceDp ptwShare csrNextIn
+                  mmuLateIn dcIn axiNextIn
 
 abbrev CtStepView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :=
   CtStepViewAt st inp (cpuAclkStepFn st inp).1 (cpuAclkStepFn st inp).2
@@ -539,7 +610,7 @@ theorem stepCpuAclk_ctView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
 
 /-- Helper: `CoreBareMModeInv` implies `mmuComb.2.2.2.1 = 0#1` (no PTW command) and
 `itlb.refilling = 0#1 ∧ dtlb.refilling = 0#1`. -/
-private theorem bareMMode_mmuLookup_idle
+theorem bareMMode_mmuLookup_idle
     {s : CoreBridge.CoreWithRams} {inp : CpuAclkIn.interp}
     (hBare : CoreBareMModeInv s)
     (hGod0 : inp.2.2.2.2.2.2.1.1.2.2.1 = 0#1)
@@ -574,7 +645,7 @@ private theorem bareMMode_mmuLookup_idle
 
 /-- `PipeArb.wbCommitEval` data-independence: when `wbValid && wbMemEn = 0#1`, `dcWbAccErr`,
 `dcWbMmuExc`, and `dcWbUnalign` are completely masked out. -/
-private theorem wbCommitEval_pubEq
+theorem wbCommitEval_pubEq
     (wbV wbMen ptwW rfWe : BitVec 1) (envC : BitVec 3) (dcRedo dcHalt : BitVec 1)
     (a1 a2 m1 m2 u1 u2 : BitVec 1)
     (hFault : (wbV &&& wbMen) = 1#1 → a1 = a2 ∧ m1 = m2 ∧ u1 = u2) :
@@ -594,7 +665,7 @@ private theorem wbCommitEval_pubEq
     subst h1'; subst h2'; subst h3'; rfl
 
 /-- Helper: `v.wbCommit = coreWbCommit st` directly from `v.hW1` and `v.hW3`. -/
-private theorem ctView_wbCommit_eq_coreWbCommit
+theorem ctView_wbCommit_eq_coreWbCommit
     {st : CpuAclkState.interp} {inp : CpuAclkIn.interp} (v : CtStepView st inp) :
     v.wbCommit = coreWbCommit st := by
   rw [v.hW3.1]
@@ -612,7 +683,7 @@ private theorem ctView_wbCommit_eq_coreWbCommit
 
 /-- Helper: `coreTimingObsOfCoreOut` agrees bit-for-bit whenever `icRes`, public `axiOut`,
 `wbCommit`, and `wb.pc` agree! -/
-private theorem coreTimingObs_eq_of_ctView
+theorem coreTimingObs_eq_of_ctView
     {st₁ st₂ : CpuAclkState.interp} {inp₁ inp₂ : CpuAclkIn.interp}
     (v₁ : CtStepView st₁ inp₁) (v₂ : CtStepView st₂ inp₂)
     (hIb : v₁.icRes = v₂.icRes)
@@ -708,7 +779,7 @@ private theorem coreTimingObs_eq_of_ctView
       hAwEq.1, hAwEq.2.1, hAwEq.2.2, hAwV, hWEq.1, hWEq.2, hWV,
       hArEq.1, hArEq.2.1, hArEq.2.2, hArV, hRr, hBr, hWbCom, hWbPc]
 
-private theorem dcacheWbComb_valid_of_cmd (dc : DataCache.DataCacheState.interp)
+theorem dcacheWbComb_valid_of_cmd (dc : DataCache.DataCacheState.interp)
     (dcWbValid memCmdReady memRspValid memRspError : BitVec 1) (stD rspD : BitVec 32) :
     let o := DataCache.dcacheWbCombMod.eval
       (dc, dcWbValid, stD, memCmdReady, memRspValid, rspD, memRspError, ())
@@ -735,7 +806,7 @@ private theorem dcacheWbComb_valid_of_cmd (dc : DataCache.DataCacheState.interp)
     exact ⟨fun h => by simp at h, fun h => by simp at h⟩
   · exact ⟨fun _ => rfl, fun _ => rfl⟩
 
-private theorem jumpArb_pubEq
+theorem jumpArb_pubEq
     (j₁ j₂ : PipeArb.JumpArbIn.interp)
     (h1 : j₁.1 = j₂.1) (h2 : j₁.2.1 = j₂.2.1)
     (h3v : j₁.2.2.1.1 = j₂.2.2.1.1)
@@ -890,7 +961,7 @@ private theorem busCmdOfCoreOut_axi_eq {o : VexCoreOut.interp} {ax : DbusAxi.Dbu
     c.arId = qget(ax.axiAr.id) ∧ c.rReady = qget(ax.axiRReady) := by
   subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem dcacheNext_pubEq_transport {in₁ in₂ in₁' in₂' : DataCache.DCacheNextIn.interp}
+theorem dcacheNext_pubEq_transport {in₁ in₂ in₁' in₂' : DataCache.DCacheNextIn.interp}
     (h1 : in₁ = in₁') (h2 : in₂ = in₂')
     {P : DataCache.DCacheNextOut.interp → DataCache.DCacheNextOut.interp → Prop}
     (h : P (DataCache.dcacheNextMod.eval in₁) (DataCache.dcacheNextMod.eval in₂)) :

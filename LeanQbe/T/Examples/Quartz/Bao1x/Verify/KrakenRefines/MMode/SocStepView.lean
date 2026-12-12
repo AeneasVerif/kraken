@@ -204,6 +204,7 @@ public section
   (qFdreCosim.stepFn qget(st.fdreCosim)
     (qget(inp.rst), qget(csrOut.coreuserProtectCe), 1#1, ())).1 = fdRun
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Canonical single-peel O(N) view of one step of `qCramAxiSoc` (`5,803` FF), exposing every
 subsystem transition and primary output (`pAxiReq`, `coreuserVex`, `dbus*`, `m2*`, reset/IRQ). -/
 structure SocStepViewAt (st : CramAxiSocState.interp) (inp : CramAxiSocIn.interp)
@@ -423,7 +424,7 @@ public theorem qCramAxiSoc_step_view
     hResetIrq := by rw [hOutEq]; exact ⟨rfl, rfl⟩
     hBusMboxOut := by rw [hOutEq]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
       rfl, rfl⟩ }⟩
-public theorem qCramAxiSoc_step_pAxiReq (st : CramAxiSocState.interp) (inp : CramAxiSocIn.interp) :
+private theorem qCramAxiSoc_step_pAxiReq (st : CramAxiSocState.interp) (inp : CramAxiSocIn.interp) :
     let _out := (qCramAxiSoc.stepFn st inp).2
     qget(_out.pAxiReq.aw) = qget(st.adapter0.wr.mAw) ∧
     qget(_out.pAxiReq.w) = qget(st.adapter0.wr.mW) ∧
@@ -431,11 +432,11 @@ public theorem qCramAxiSoc_step_pAxiReq (st : CramAxiSocState.interp) (inp : Cra
     qget(_out.pAxiReq.ar) = qget(st.adapter0.rd.mAr) ∧
     qget(_out.pAxiReq.rready) = qget(st.adapter0.rd.mRready) :=
   let ⟨v⟩ := qCramAxiSoc_step_view st inp; v.hPAxiReq
-public theorem qCramAxiSoc_step_reset_vector (st : CramAxiSocState.interp)
+private theorem qCramAxiSoc_step_reset_vector (st : CramAxiSocState.interp)
     (inp : CramAxiSocIn.interp) (hTrim : qget(inp.trimmingReset) = 0#8) :
     qget((qCramAxiSoc.stepFn st inp).2 .externalResetVector) = BOOT0_RESET_PC := by
   obtain ⟨v⟩ := qCramAxiSoc_step_view st inp; rw [v.hResetIrq.1, hTrim]; decide
-public theorem qCramAxiSoc_step_aclk_active (st : CramAxiSocState.interp)
+private theorem qCramAxiSoc_step_aclk_active (st : CramAxiSocState.interp)
     (inp : CramAxiSocIn.interp) (hRst : qget(inp.rst) = 0#1)
     (hTk : qget(inp.ticks.tickAclkPos) = 1#1) :
     ∃ v : SocStepView st inp, let res := qCramAxiSoc.stepFn st inp
@@ -453,17 +454,17 @@ public theorem qCramAxiSoc_step_aclk_active (st : CramAxiSocState.interp)
     v.hNextState.2.2.2.2.2.2, v.hCoreUser.1⟩
 
 /-! ## 2. Unified `Boot0SiliconBridge` ↔ `Boot0QuartzInit` `p_axi_*` Pin Equivalence -/
-public theorem boot0_siliconOutPAxiAw_eq (o : BitVec 2319) :
+private theorem boot0_siliconOutPAxiAw_eq (o : BitVec 2319) :
     Boot0.siliconOutPAxiAw o = siliconOutPAxiAw o := rfl
-public theorem boot0_siliconOutPAxiW_eq (o : BitVec 2319) :
+private theorem boot0_siliconOutPAxiW_eq (o : BitVec 2319) :
     Boot0.siliconOutPAxiW o = siliconOutPAxiW o := rfl
-public theorem boot0_siliconOutPAxiBready_eq (o : BitVec 2319) :
+private theorem boot0_siliconOutPAxiBready_eq (o : BitVec 2319) :
     Boot0.siliconOutPAxiBready o = siliconOutPAxiBready o := rfl
-public theorem boot0_siliconOutPAxiAr_eq (o : BitVec 2319) :
+private theorem boot0_siliconOutPAxiAr_eq (o : BitVec 2319) :
     Boot0.siliconOutPAxiAr o = siliconOutPAxiAr o := rfl
-public theorem boot0_siliconOutPAxiRready_eq (o : BitVec 2319) :
+private theorem boot0_siliconOutPAxiRready_eq (o : BitVec 2319) :
     Boot0.siliconOutPAxiRready o = siliconOutPAxiRready o := rfl
-public theorem boot0_siliconOutPAxi_all_eq (o : BitVec 2319) :
+private theorem boot0_siliconOutPAxi_all_eq (o : BitVec 2319) :
     Boot0.siliconOutPAxiAw o = siliconOutPAxiAw o ∧ Boot0.siliconOutPAxiW o = siliconOutPAxiW o ∧
     Boot0.siliconOutPAxiBready o = siliconOutPAxiBready o ∧
     Boot0.siliconOutPAxiAr o = siliconOutPAxiAr o ∧
@@ -513,7 +514,7 @@ public theorem boot0_silicon_pAxi_handshakes_iff {tcbProp : Prop}
     exact ⟨fun ⟨h1, a1, a2, a3, r1, r2, r3, r4⟩ => ⟨h1, ⟨a1, a2, a3⟩, ⟨r1, r2, r3, r4⟩⟩,
            fun ⟨h1, ⟨a1, a2, a3⟩, ⟨r1, r2, r3, r4⟩⟩ => ⟨h1, a1, a2, a3, r1, r2, r3, r4⟩⟩
 /-- Specialization of `boot0_silicon_pAxi_handshakes_iff` to `SiliconBoot0ClosedRun`. -/
-public theorem boot0_siliconBoot0ClosedRun_pAxi_handshakes_iff {tcbProp : Prop}
+private theorem boot0_siliconBoot0ClosedRun_pAxi_handshakes_iff {tcbProp : Prop}
     {siliconStep : BitVec Baochip1xState.size → Baochip1xSiliconWrapIn.interp →
                    BitVec Baochip1xState.size × BitVec 2319}
     {rmap : Fin Baochip1xState.size → Fin Baochip1xState.size}
@@ -568,7 +569,7 @@ public theorem boot0_siliconBoot0ClosedRun_pAxi_handshakes_iff {tcbProp : Prop}
         (hRsp tR).2.2.2.2.2.2.2]
 
 /-! ## 3. Exact `Boot0Header` / `Boot0Specs` ↔ `MMode.Boot0QuartzInit` Alignment -/
-public theorem boot0_hwConstants_eq :
+private theorem boot0_hwConstants_eq :
     M0_RRC_BASE = Boot0.HW_RRC_BASE ∧ M0_CORESUB_SRAMTRM_BASE = Boot0.HW_CORESUB_SRAMTRM_BASE ∧
     M0_SEG_LKEY_MEM = Boot0.HW_SEG_LKEY_MEM ∧ M0_COMBOHASH_BASE = Boot0.HW_COMBOHASH_BASE ∧
     M0_SYSCTRL_BASE = Boot0.HW_SYSCTRL_BASE ∧ M0_DUART_BASE = Boot0.HW_DUART_BASE ∧
@@ -580,7 +581,7 @@ public theorem boot0_hwConstants_eq :
     BOOT0_TIMER0_RELOAD = Boot0.TIMER0_RELOAD_1MS ∧
     BOOT0_IRQARRAY13_BIT = Boot0.IRQARRAY13_IRQ_BIT :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-public theorem inM0Addr_iff_boot0Aperture (pa : BitVec 32) :
+private theorem inM0Addr_iff_boot0Aperture (pa : BitVec 32) :
     InM0Addr pa ↔ Boot0.boot0Aperture pa = .m0 := by
   have hTop : (pa.extractLsb' 28 4).toNat = pa.toNat / 2 ^ 28 := by
     rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
@@ -602,7 +603,7 @@ public theorem inM0Addr_iff_boot0Aperture (pa : BitVec 32) :
       split at hAp
       · cases hAp
       · split at hAp <;> cases hAp
-public theorem boot0Aperture_of_inM1CsrAddr (pa : BitVec 32) (h : InM1CsrAddr pa) :
+private theorem boot0Aperture_of_inM1CsrAddr (pa : BitVec 32) (h : InM1CsrAddr pa) :
     Boot0.boot0Aperture pa = .m1 := by
   have hTop := (m1CsrAperture_extract pa h).1; unfold Boot0.boot0Aperture; rw [hTop]; decide
 public section
@@ -630,7 +631,7 @@ public theorem boot0SceramList_length : boot0SceramList.length = 428 := by
   decide
 @[expose] public def boot0SceramWord (i : Fin 428) : BitVec 32 × BitVec 32 :=
   boot0SceramList[i.val]'(by rw [boot0SceramList_length]; exact i.isLt)
-public theorem boot0SceramWord_spec (i : Fin 428) :
+private theorem boot0SceramWord_spec (i : Fin 428) :
     ∃ t ∈ Boot0.combohashConstTables, ∃ j < t.wordCount,
       boot0SceramWord i = (Boot0.HW_SEG_LKEY_MEM + BitVec.ofNat 32 (t.dstOff + 4 * j),
         Boot0.boot0U32At (t.rodataOff + 4 * j)) := by
@@ -638,7 +639,7 @@ public theorem boot0SceramWord_spec (i : Fin 428) :
   unfold boot0SceramList at hMem; rw [List.mem_flatMap] at hMem
   rcases hMem with ⟨t, ht, hj⟩; rw [List.mem_map] at hj
   rcases hj with ⟨j, hjR, hEq⟩; rw [List.mem_range] at hjR; exact ⟨t, ht, j, hjR, hEq.symm⟩
-public theorem boot0SceramWord_of_hashEngineInit {log : List (MmioEvent 32)}
+private theorem boot0SceramWord_of_hashEngineInit {log : List (MmioEvent 32)}
     (hHash : Boot0.HashEngineInit log) (i : Fin 428) :
     Boot0.HasMmioEvent log (.write (boot0SceramWord i).1 (boot0SceramWord i).2 32) := by
   obtain ⟨t, ht, j, hj, hEq⟩ := boot0SceramWord_spec i; rw [hEq]; exact hHash.1 t ht j hj
@@ -657,12 +658,14 @@ private theorem tablesContig_addrs (ts : List Boot0.HashConstTableDesc) (off : N
   induction ts generalizing off with
   | nil => rfl
   | cons t ts ih =>
-    simp only [tablesContig, Bool.and_eq_true, beq_iff_eq] at h; rcases h with ⟨hOff, hRest⟩
-    simp only [List.flatMap_cons, tablesWords, List.range_add, List.map_append, List.map_map,
+    dsimp only [tablesContig] at h; simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with ⟨hOff, hRest⟩
+    dsimp only [tablesWords]
+    simp only [List.flatMap_cons, List.range_add, List.map_append, List.map_map,
       Function.comp_def, hOff]
     rw [ih (off + 4 * t.wordCount) hRest]; congr 1
     apply List.map_congr_left; intro j _; congr 1; congr 1; omega
-public theorem boot0SceramWord_addr_eq (i : Fin 428) :
+private theorem boot0SceramWord_addr_eq (i : Fin 428) :
     (boot0SceramWord i).1 = M0_SEG_LKEY_MEM + BitVec.ofNat 32 (4 * i.val) := by
   have hAddrs : boot0SceramList.map Prod.fst =
       (List.range 428).map fun j => M0_SEG_LKEY_MEM + BitVec.ofNat 32 (4 * j) := by
@@ -677,15 +680,15 @@ public theorem boot0SceramWord_addr_eq (i : Fin 428) :
       M0_SEG_LKEY_MEM + BitVec.ofNat 32 (4 * j))).length := by simp [i.isLt]
   rw [List.getElem?_eq_getElem hi1, List.getElem?_eq_getElem hi2] at hIdx
   simp only [Option.some.injEq, List.getElem_map, List.getElem_range] at hIdx; exact hIdx
-public theorem boot0SceramWord_inM0 (i : Fin 428) : InM0Addr (boot0SceramWord i).1 := by
+private theorem boot0SceramWord_inM0 (i : Fin 428) : InM0Addr (boot0SceramWord i).1 := by
   rw [boot0SceramWord_addr_eq i]; unfold InM0Addr M0_SEG_LKEY_MEM
   have := i.isLt; rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
-public theorem boot0SceramWord_wordAlign (i : Fin 428) :
+private theorem boot0SceramWord_wordAlign (i : Fin 428) :
     wordAlign32 (boot0SceramWord i).1 = (boot0SceramWord i).1 := by
   rw [boot0SceramWord_addr_eq i]; apply BitVec.eq_of_toNat_eq; rw [wordAlign32_toNat]
   unfold M0_SEG_LKEY_MEM; have := i.isLt
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
-public theorem boot0_writeLists_align (log : List (MmioEvent 32)) :
+private theorem boot0_writeLists_align (log : List (MmioEvent 32)) :
     (Boot0.RrcSecModeInit log ↔
       Boot0.HasMmioEvent log (.write M0_RRC_BASE BOOT0_RRC_SECURITY_MODE 32)) ∧
     (Boot0.ClockInit350Mhz log ↔
@@ -712,6 +715,7 @@ public theorem boot0_writeLists_align (log : List (MmioEvent 32)) :
 
 /-! ### 3a. Chronological M0 Log ↔ Physical `p_axi_*` Pins & `ExtSocPeriphs` Transfer -/
 public section
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 structure EarlyInitM0LogExt (log : List (MmioEvent 32)) : Prop where
   duartInit   : Boot0.HasOrderedMmio log (writesToMmioEvents duart350Writes)
   sramTrimOrd : Boot0.HasOrderedMmio log (writesToMmioEvents sramTrimWrites)
@@ -730,6 +734,7 @@ real `v0.10.0` `bao1x-boot0.img` 8-bit `LBU` M0 reads (including the 256 `LBU` r
       ((bits = 8 ∨ (bits = 16 ∧ a &&& 1#32 = 0#32)) ∨ (bits = 32 ∧ a &&& 3#32 = 0#32)) ∧
       v = (extractLaneBits rd32 a bits).zeroExtend 32
   | _, _ => False
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Pointwise refinement between Kraken's M0 log (`m0EventsOf st.mmioLog`) and the AXI4-Lite M0
 bus log (`ext.m0Log`) under `M0EventRefines`. -/
 inductive M0LogRefines : List (MmioEvent 32) → List (MmioEvent 32) → Prop where
@@ -783,6 +788,7 @@ physical M0 `p_axi_*` handshakes inside `[lo, hi)`. Stepping across complete 9-c
   ∃ pfx sfx, log = pfx ++ .write addr val 32 :: sfx ∧
     ∀ a d w, MmioEvent.write a d w ∈ pfx → InM0Addr a →
       wordAlign32 a = wordAlign32 addr → w = 32 ∧ d = val
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- No-clobber condition on the `17` un-overwritten M0 peripheral registers in `EarlyInitComplete`
 (excluding `udmaCtrl`, `sceramTables`, and `combohashFunc`, which `bao1x-boot0.img` genuinely
 overwrites during SHA-512 KAT and post-KAT UART setup before `0x6000_44b4` and which
@@ -813,21 +819,21 @@ structure M0NoClobberAfterInit (log : List (MmioEvent 32)) : Prop where
 @[expose] def m0EventsOf (log : List (MmioEvent 32)) : List (MmioEvent 32) :=
   log.filter isM0Event
 end
-public theorem M0EventRefines.write_left_iff {a d : BitVec 32} {w : Nat} {busEv : MmioEvent 32} :
+private theorem M0EventRefines.write_left_iff {a d : BitVec 32} {w : Nat} {busEv : MmioEvent 32} :
     M0EventRefines (.write a d w) busEv ↔ busEv = .write a d w := by
   cases busEv with
   | write a' d' w' =>
     exact ⟨fun ⟨h1, h2, h3⟩ => by subst h1; subst h2; subst h3; rfl,
       fun h => by injection h with h1 h2 h3; exact ⟨h1.symm, h2.symm, h3.symm⟩⟩
   | read _ _ _ => exact ⟨False.elim, fun h => by cases h⟩
-public theorem M0EventRefines.write_right_iff {a d : BitVec 32} {w : Nat} {krEv : MmioEvent 32} :
+private theorem M0EventRefines.write_right_iff {a d : BitVec 32} {w : Nat} {krEv : MmioEvent 32} :
     M0EventRefines krEv (.write a d w) ↔ krEv = .write a d w := by
   cases krEv with
   | write a' d' w' =>
     exact ⟨fun ⟨h1, h2, h3⟩ => by subst h1; subst h2; subst h3; rfl,
       fun h => by injection h with h1 h2 h3; exact ⟨h1, h2, h3⟩⟩
   | read _ _ _ => exact ⟨False.elim, fun h => by cases h⟩
-public theorem M0EventRefines.read32_eq {a v : BitVec 32} {busEv : MmioEvent 32}
+private theorem M0EventRefines.read32_eq {a v : BitVec 32} {busEv : MmioEvent 32}
     (h : M0EventRefines (.read a v 32) busEv) : busEv = .read a v 32 := by
   cases busEv with
   | write _ _ _ => exact False.elim h
@@ -841,7 +847,7 @@ public theorem M0EventRefines.read32_eq {a v : BitVec 32} {busEv : MmioEvent 32}
         BitVec.eq_of_toNat_eq (by
           rw [BitVec.zeroExtend, BitVec.toNat_setWidth, Nat.mod_eq_of_lt rd32.isLt])
       rw [hZe] at hV; subst hV; rfl
-public theorem m0WritePinMatches_w32 {addr data busData : BitVec 32} {strb : BitVec 4}
+private theorem m0WritePinMatches_w32 {addr data busData : BitVec 32} {strb : BitVec 4}
     (h : m0WritePinMatches addr data 32 busData strb) :
     strb = 0xF#4 ∧ busData = data ∧ addr &&& 3#32 = 0#32 := by
   rcases h with ⟨hLane, hEv⟩
@@ -849,14 +855,14 @@ public theorem m0WritePinMatches_w32 {addr data busData : BitVec 32} {strb : Bit
   rw [hFull, m0WriteEvent_full] at hEv
   injection hEv with _ hD _
   exact ⟨hFull, hD, hAl⟩
-public theorem m0ReadPinMatches_w32 {addr val rd32 : BitVec 32}
+private theorem m0ReadPinMatches_w32 {addr val rd32 : BitVec 32}
     (h : m0ReadPinMatches addr val 32 rd32) : val = rd32 := by
   rcases h with ⟨_, hEq⟩ | hRef
   · exact hEq
   · have hEq := M0EventRefines.read32_eq hRef; injection hEq with _ hV _; exact hV.symm
-public theorem M0EventRefines.refl_write (a d : BitVec 32) (w : Nat) :
+private theorem M0EventRefines.refl_write (a d : BitVec 32) (w : Nat) :
     M0EventRefines (.write a d w) (.write a d w) := ⟨rfl, rfl, rfl⟩
-public theorem M0EventRefines.refl_read32 {a v : BitVec 32} (hAl : a &&& 3#32 = 0#32) :
+private theorem M0EventRefines.refl_read32 {a v : BitVec 32} (hAl : a &&& 3#32 = 0#32) :
     M0EventRefines (.read a v 32) (.read a v 32) := by
   refine ⟨rfl, rfl, Or.inr ⟨rfl, hAl⟩, ?_⟩
   rw [extractLaneBits_aligned32 v a hAl]
@@ -867,12 +873,12 @@ public theorem M0EventRefines.refl_read32 {a v : BitVec 32} (hAl : a &&& 3#32 = 
 public theorem m0EventRefines_lbu_nonvacuous :
     M0EventRefines (.read 0x5000_0001#32 0xab#32 8) (.read 0x5000_0001#32 0x0000_ab00#32 32) :=
   ⟨rfl, rfl, Or.inl (Or.inl rfl), by decide⟩
-public theorem m0EventRefines_of_extSocRead (addr rd32 : BitVec 32) (bits : Nat)
+private theorem m0EventRefines_of_extSocRead (addr rd32 : BitVec 32) (bits : Nat)
     (hW : (bits = 8 ∨ (bits = 16 ∧ addr &&& 1#32 = 0#32)) ∨ (bits = 32 ∧ addr &&& 3#32 = 0#32)) :
     M0EventRefines (.read addr ((extractLaneBits rd32 addr bits).zeroExtend 32) bits)
       (.read addr rd32 32) :=
   ⟨rfl, rfl, hW, rfl⟩
-public theorem m0LogRefines_self {l : List (MmioEvent 32)}
+private theorem m0LogRefines_self {l : List (MmioEvent 32)}
     (h : l.all (fun e => match e with
       | .write _ _ _ => true
       | .read a _ w => w == 32 && ((a &&& 3#32) == 0#32)) = true) :
@@ -987,7 +993,7 @@ public theorem m0NoClobberAfterInit_iff_of_refines {krLog busLog : List (MmioEve
     , meshKey0 := (latestM0Write_iff_of_refines hRef _ _).mpr h.meshKey0
     , meshKey1 := (latestM0Write_iff_of_refines hRef _ _).mpr h.meshKey1
     , combohashAr := (latestM0Write_iff_of_refines hRef _ _).mpr h.combohashAr }⟩
-public theorem hasOrderedMmio_writes_iff_of_refines {krLog busLog evs : List (MmioEvent 32)}
+private theorem hasOrderedMmio_writes_iff_of_refines {krLog busLog evs : List (MmioEvent 32)}
     (hRef : M0LogRefines krLog busLog)
     (hW : ∀ e ∈ evs, ∃ a d w, e = .write a d w) :
     Boot0.HasOrderedMmio krLog evs ↔ Boot0.HasOrderedMmio busLog evs := by
@@ -1033,8 +1039,9 @@ public theorem m0LogBackedByPins_m0EventsOf {inps : Nat → Baochip1xSiliconWrap
       dsimp only [m0EventsOf, List.filter]
       rw [isM0Event_eq_inM0AddrBool]
       cases hM : inM0AddrBool a
-      · simp only [M0LogBackedByPins, hM, Bool.false_eq_true, ↓reduceIte]; exact ih
-      · simp only [M0LogBackedByPins, hM, ↓reduceIte]
+      · dsimp only; conv => rhs; unfold M0LogBackedByPins
+        simp only [hM, Bool.false_eq_true, ↓reduceIte]; exact ih
+      · unfold M0LogBackedByPins; simp only [hM, ↓reduceIte]
         exact ⟨fun ⟨m, tAw, tW, tB, bD, st, h1, h2, h3, h4, h5, h6, h7⟩ =>
             ⟨m, tAw, tW, tB, bD, st, h1, h2, h3, h4, h5, h6, ih.mp h7⟩,
           fun ⟨m, tAw, tW, tB, bD, st, h1, h2, h3, h4, h5, h6, h7⟩ =>
@@ -1043,13 +1050,14 @@ public theorem m0LogBackedByPins_m0EventsOf {inps : Nat → Baochip1xSiliconWrap
       dsimp only [m0EventsOf, List.filter]
       rw [isM0Event_eq_inM0AddrBool]
       cases hM : inM0AddrBool a
-      · simp only [M0LogBackedByPins, hM, Bool.false_eq_true, ↓reduceIte]; exact ih
-      · simp only [M0LogBackedByPins, hM, ↓reduceIte]
+      · dsimp only; conv => rhs; unfold M0LogBackedByPins
+        simp only [hM, Bool.false_eq_true, ↓reduceIte]; exact ih
+      · unfold M0LogBackedByPins; simp only [hM, ↓reduceIte]
         exact ⟨fun ⟨m, tAr, tR, r32, h1, h2, h3, h4, h5, h6⟩ =>
             ⟨m, tAr, tR, r32, h1, h2, h3, h4, h5, ih.mp h6⟩,
           fun ⟨m, tAr, tR, r32, h1, h2, h3, h4, h5, h6⟩ =>
             ⟨m, tAr, tR, r32, h1, h2, h3, h4, h5, ih.mpr h6⟩⟩
-public theorem applyM0LogWrites_m0EventsOf (regs0 : BitVec 32 → BitVec 32)
+private theorem applyM0LogWrites_m0EventsOf (regs0 : BitVec 32 → BitVec 32)
     (log : List (MmioEvent 32)) :
     applyM0LogWrites regs0 (m0EventsOf log) = applyM0LogWrites regs0 log := by
   induction log with
@@ -1060,8 +1068,9 @@ public theorem applyM0LogWrites_m0EventsOf (regs0 : BitVec 32 → BitVec 32)
       dsimp only [m0EventsOf, List.filter]
       rw [isM0Event_eq_inM0AddrBool]; dsimp only
       cases hM : inM0AddrBool a
-      · simp only [applyM0LogWrites, hM, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; exact ih
-      · simp only [applyM0LogWrites, hM, Bool.and_true]
+      · conv => rhs; unfold applyM0LogWrites
+        simp only [hM, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; exact ih
+      · unfold applyM0LogWrites; simp only [hM, Bool.and_true]
         change (if (w == 32) = true then
             fun x => if x == wordAlign32 a then d else applyM0LogWrites regs0 (m0EventsOf rest) x
           else applyM0LogWrites regs0 (m0EventsOf rest)) = _
@@ -1080,7 +1089,7 @@ public theorem latestM0Write_m0EventsOf {log : List (MmioEvent 32)} {a v : BitVe
     rw [isM0Event_eq_inM0AddrBool]; exact (inM0AddrBool_eq_true_iff a).mpr hM0
   unfold m0EventsOf
   rw [List.filter_append, List.filter_cons, hEv]; rfl
-public theorem m0NoClobberAfterInit_m0EventsOf {log : List (MmioEvent 32)}
+private theorem m0NoClobberAfterInit_m0EventsOf {log : List (MmioEvent 32)}
     (h : M0NoClobberAfterInit log) : M0NoClobberAfterInit (m0EventsOf log) :=
   let f {a v} (hm : inM0AddrBool a = true) (hl : LatestM0Write log a v) :=
     latestM0Write_m0EventsOf ((inM0AddrBool_eq_true_iff a).mp hm) hl
@@ -1093,7 +1102,7 @@ public theorem m0NoClobberAfterInit_m0EventsOf {log : List (MmioEvent 32)}
   , sensorcCtrl := f (by decide) h.sensorcCtrl, sensorcMask := f (by decide) h.sensorcMask
   , meshKey0 := f (by decide) h.meshKey0, meshKey1 := f (by decide) h.meshKey1
   , combohashAr := f (by decide) h.combohashAr }
-public theorem M0LogBackedByPins.le_bounds {inps : Nat → Baochip1xSiliconWrapIn.interp}
+private theorem M0LogBackedByPins.le_bounds {inps : Nat → Baochip1xSiliconWrapIn.interp}
     {outs : Nat → BitVec 2319} {lo hi : Nat} {log : List (MmioEvent 32)}
     (h : M0LogBackedByPins inps outs lo hi log) : lo ≤ hi := by
   induction log generalizing lo hi with
@@ -1199,7 +1208,7 @@ public theorem M0LogBackedByPins.split_append {inps : Nat → Baochip1xSiliconWr
         dsimp only [M0LogBackedByPins]; simp only [hc]; exact hPfx'
 private theorem cond32_of_inM0 {addr : BitVec 32} (hM0 : InM0Addr addr) :
     ((32 == 32) && inM0AddrBool addr) = true := by simp [(inM0AddrBool_eq_true_iff addr).mpr hM0]
-public theorem hasPinWrite_of_m0Log {inps : Nat → Baochip1xSiliconWrapIn.interp}
+private theorem hasPinWrite_of_m0Log {inps : Nat → Baochip1xSiliconWrapIn.interp}
     {outs : Nat → BitVec 2319} {k : Nat} {log : List (MmioEvent 32)} {addr data : BitVec 32}
     (hBack : M0LogBackedByPins inps outs 0 k log)
     (hMem : Boot0.HasMmioEvent log (.write addr data 32)) (hM0 : InM0Addr addr) :
@@ -1212,7 +1221,7 @@ public theorem hasPinWrite_of_m0Log {inps : Nat → Baochip1xSiliconWrapIn.inter
   obtain ⟨rfl, rfl, _⟩ := m0WritePinMatches_w32 hMt
   exact ⟨tAw, tW, tB, Nat.lt_of_le_of_lt hWr.1 (Nat.lt_of_lt_of_le hBM hMidK),
     Nat.lt_of_le_of_lt hWr.2.1 (Nat.lt_of_lt_of_le hBM hMidK), Nat.lt_of_lt_of_le hBM hMidK, hWr⟩
-public theorem hasPinReadWhere_of_m0Log {inps : Nat → Baochip1xSiliconWrapIn.interp}
+private theorem hasPinReadWhere_of_m0Log {inps : Nat → Baochip1xSiliconWrapIn.interp}
     {outs : Nat → BitVec 2319} {k : Nat} {log : List (MmioEvent 32)} {addr val : BitVec 32}
     {pred : BitVec 32 → Prop} (hBack : M0LogBackedByPins inps outs 0 k log)
     (hMem : Boot0.HasMmioEvent log (.read addr val 32)) (hM0 : InM0Addr addr) (hPred : pred val) :
@@ -1225,7 +1234,7 @@ public theorem hasPinReadWhere_of_m0Log {inps : Nat → Baochip1xSiliconWrapIn.i
   have hEq := m0ReadPinMatches_w32 hMt; subst hEq
   exact ⟨tAr, tR, val, Nat.lt_of_le_of_lt hRd.1 (Nat.lt_of_lt_of_le hRM hMidK),
     Nat.lt_of_lt_of_le hRM hMidK, hRd, hPred⟩
-public theorem hasOrderedPinWritesFrom_of_m0Log {inps : Nat → Baochip1xSiliconWrapIn.interp}
+private theorem hasOrderedPinWritesFrom_of_m0Log {inps : Nat → Baochip1xSiliconWrapIn.interp}
     {outs : Nat → BitVec 2319} {lo hi : Nat} {log : List (MmioEvent 32)}
     {ws : List (BitVec 32 × BitVec 32)} (hBack : M0LogBackedByPins inps outs lo hi log)
     (hM0 : ∀ p ∈ ws, InM0Addr p.1) (hOrd : Boot0.HasOrderedMmio log (writesToMmioEvents ws)) :
@@ -1329,7 +1338,7 @@ public theorem m0_write_roundtrip_to_pins_and_log
     · simp only [ha, Bool.false_eq_true, ↓reduceIte]
 /-- Direct M0 write round-trip for ANY valid RISC-V lane (`8`-bit `SB`, `16`-bit `SH`, `32`-bit
 `SW`) → physical pin handshake, `M0LogBackedByPins` extension, and `ExtPeriphsDrained`. -/
-public theorem m0_anyWidth_write_roundtrip_to_pins_and_log
+private theorem m0_anyWidth_write_roundtrip_to_pins_and_log
     (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
     (wr0 : CrossbarWrState.qtype.interp) (ad0 : AdapterWrState.qtype.interp)
     (ext0 : ExtSocPeriphsState) (sAw : AxiSlaveAddrChan.qtype.interp) (sW : AxiWChan.qtype.interp)
@@ -1391,7 +1400,7 @@ public theorem m0_anyWidth_write_roundtrip_to_pins_and_log
   exact ⟨t, t + 4, t + 5, t + 6, qget(sW.payload.data), qget(sW.payload.strb),
     Nat.zero_le t, by omega, by omega, by omega, ⟨hLane, hEv⟩, hWrHs, hBack0⟩
 /-- Direct M0 read round-trip → pin handshake, log extension, & `rValid = 0#1` (`<= std3`). -/
-public theorem m0_read_roundtrip_to_pins_and_log
+private theorem m0_read_roundtrip_to_pins_and_log
     (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
     (rd0 : CrossbarRdState.qtype.interp) (ad0 : AdapterRdState.qtype.interp)
     (ext0 : ExtSocPeriphsState) (sAr : AxiSlaveAddrChan.qtype.interp)
@@ -1442,7 +1451,7 @@ public theorem m0_read_roundtrip_to_pins_and_log
   simp only [(inM0AddrBool_eq_true_iff qget(sAr.addr)).mpr hM0, ↓reduceIte]
   exact ⟨t, t + 4, t + 6, ext0.readResp ext0.regs qget(sAr.addr),
     Nat.zero_le t, by omega, by omega, Or.inl ⟨rfl, rfl⟩, hRdHs, hBack0⟩
-public theorem applyM0LogWrites_of_latest (regs0 : BitVec 32 → BitVec 32)
+private theorem applyM0LogWrites_of_latest (regs0 : BitVec 32 → BitVec 32)
     {log : List (MmioEvent 32)} {addr val : BitVec 32}
     (hM0 : InM0Addr addr) (hLat : LatestM0Write log addr val) :
     applyM0LogWrites regs0 log (wordAlign32 addr) = val := by
@@ -1466,7 +1475,7 @@ public theorem applyM0LogWrites_of_latest (regs0 : BitVec 32 → BitVec 32)
             (beq_iff_eq.mp hEq).symm).2
         · simp only [hEq, Bool.false_eq_true, ↓reduceIte]; exact hTail
       · simp only [hc]; exact hTail
-public theorem mem_of_hasOrderedMmio {log evs : List (MmioEvent 32)} {e : MmioEvent 32}
+private theorem mem_of_hasOrderedMmio {log evs : List (MmioEvent 32)} {e : MmioEvent 32}
     (hOrd : Boot0.HasOrderedMmio log evs) (hIn : e ∈ evs) : e ∈ log := by
   induction evs generalizing log with
   | nil => cases hIn
@@ -1746,7 +1755,7 @@ private theorem witness_head_latest (addr val : BitVec 32) (hAl : addr.toNat % 4
         true →
       latestEqDec l addr val = true → LatestM0Write l addr val := fun l => by
     induction l with
-    | nil => intro _ h; simp [latestEqDec] at h
+    | nil => intro _ h; cases h
     | cons ev rest ih =>
       intro hA h; simp only [List.all_cons, Bool.and_eq_true] at hA
       cases ev with
@@ -2236,6 +2245,7 @@ private theorem cramsocTimer_en0_step (st : CramsocTimerState.qtype.interp)
   simp only [BitVec.and_zero, show ¬(0#1 = 1#1) by decide, ↓reduceIte, quartz_simp]
   exact ⟨trivial, trivial⟩
 public section
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Quiescent active-clock (`aclk = 1, aon = 0`) invariant for `qCsrSubsys` (`4,424` FF). -/
 structure CsrSubsysActiveIdleInv (st : CsrSubsysState.interp) : Prop where
   brIdle  : (CsrBridgeState.ofQ qget(st.bridge)).axiliteState = .idle

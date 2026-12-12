@@ -57,7 +57,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreB
   BitVec.cast (by decide : 27 + 3 + 2 = 32)
     ((pa.extractLsb' 5 27 ++ BitVec.ofNat 3 b) ++ 0#2)
 
-theorem dcLineBase_wordAlign32 (pa : BitVec 32) :
+private theorem dcLineBase_wordAlign32 (pa : BitVec 32) :
     wordAlign32 (dcLineBase pa) = dcLineBase pa := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [wordAlign32, dcLineBase, BitVec.getLsbD_and, BitVec.getLsbD_cast,
@@ -70,7 +70,7 @@ theorem dcLineBase_wordAlign32 (pa : BitVec 32) :
       simpa [show 2 ≤ i by omega] using h32 ⟨i, hi⟩
     simp [hmask]
 
-theorem dcBeatAddr_zero (pa : BitVec 32) : dcBeatAddr pa 0 = dcLineBase pa := by
+private theorem dcBeatAddr_zero (pa : BitVec 32) : dcBeatAddr pa 0 = dcLineBase pa := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [dcBeatAddr, dcLineBase, BitVec.getLsbD_cast, BitVec.getLsbD_append,
     BitVec.getLsbD_extractLsb', BitVec.getLsbD_ofNat]
@@ -100,7 +100,7 @@ private theorem bv_append_toNat_eq {n m : Nat} (a : BitVec n) (b : BitVec m) :
     (a ++ b).toNat = a.toNat * 2 ^ m + b.toNat := by
   rw [BitVec.toNat_append, Nat.shiftLeft_eq]; exact nat_shiftLeft_or_eq_add a.toNat m b.toNat b.isLt
 
-theorem dcBeatAddr_toNat (pa : BitVec 32) {k : Nat} (hk : k < 8) :
+private theorem dcBeatAddr_toNat (pa : BitVec 32) {k : Nat} (hk : k < 8) :
     (dcBeatAddr pa k).toNat = 32 * (pa.toNat / 32) + 4 * k := by
   have hpa := pa.isLt
   simp only [dcBeatAddr, BitVec.toNat_cast, bv_append_toNat_eq, BitVec.extractLsb'_toNat,
@@ -109,13 +109,13 @@ theorem dcBeatAddr_toNat (pa : BitVec 32) {k : Nat} (hk : k < 8) :
     show (0 : Nat) % 4 = 0 by decide, Nat.mod_eq_of_lt hk,
     Nat.mod_eq_of_lt (show pa.toNat / 32 < 2 ^ 27 by omega)]; omega
 
-theorem dcBeatAddr_add4 (pa : BitVec 32) {k : Nat} (hk : k < 7) :
+private theorem dcBeatAddr_add4 (pa : BitVec 32) {k : Nat} (hk : k < 7) :
     dcBeatAddr pa k + 4#32 = dcBeatAddr pa (k + 1) := by
   apply BitVec.eq_of_toNat_eq; have hpa := pa.isLt
   rw [BitVec.toNat_add, dcBeatAddr_toNat pa (by omega), dcBeatAddr_toNat pa (by omega)]
   simp only [BitVec.toNat_ofNat]; omega
 
-theorem dcBeatAddr_eq_tag_set (pa : BitVec 32) (w : BitVec 3) :
+private theorem dcBeatAddr_eq_tag_set (pa : BitVec 32) (w : BitVec 3) :
     BitVec.cast (by decide : 20 + 7 + 3 + 2 = 32)
       (((pa.extractLsb' 12 20 ++ pa.extractLsb' 5 7) ++ w) ++ 0#2) = dcBeatAddr pa w.toNat := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -132,7 +132,7 @@ theorem dcBeatAddr_eq_tag_set (pa : BitVec 32) (w : BitVec 3) :
           show i - 2 - 3 < 27 by omega, show i - 2 - 3 - 7 < 20 by omega,
           show 12 + (i - 2 - 3 - 7) = 5 + (i - 2 - 3) by omega]
 
-theorem dcBeatAddr_inM2 {pa : BitVec 32} (h : InM2Addr pa) {k : Nat} (hk : k < 8) :
+private theorem dcBeatAddr_inM2 {pa : BitVec 32} (h : InM2Addr pa) {k : Nat} (hk : k < 8) :
     InM2Addr (dcBeatAddr pa k) := by
   rcases h with ⟨hLo, hHi⟩; rw [InM2Addr, dcBeatAddr_toNat pa hk]; exact ⟨by omega, by omega⟩
 
@@ -144,11 +144,11 @@ theorem tag_set_word_eq_wordAlign32 (pa : BitVec 32) :
   rw [dcBeatAddr_eq_tag_set, dcBeatAddr_toNat pa (pa.extractLsb' 2 3).isLt, wordAlign32_toNat]
   simp only [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]; omega
 
-theorem tag_set_word_toNat_mod4 (tag : BitVec 20) (set : BitVec 7) (w : BitVec 3) :
+private theorem tag_set_word_toNat_mod4 (tag : BitVec 20) (set : BitVec 7) (w : BitVec 3) :
     (BitVec.cast (by decide : 20 + 7 + 3 + 2 = 32) (((tag ++ set) ++ w) ++ 0#2)).toNat % 4 = 0 := by
   simp only [BitVec.toNat_cast, bv_append_toNat_eq, BitVec.toNat_ofNat]; omega
 
-theorem tag_set_word_parts (tag : BitVec 20) (set : BitVec 7) (w : BitVec 3) :
+private theorem tag_set_word_parts (tag : BitVec 20) (set : BitVec 7) (w : BitVec 3) :
     let a : BitVec 32 := BitVec.cast (by decide : 20 + 7 + 3 + 2 = 32) (((tag ++ set) ++ w) ++ 0#2)
     a.extractLsb' 12 20 = tag ∧ a.extractLsb' 5 7 = set ∧ a.extractLsb' 2 3 = w := by
   refine ⟨?_, ?_, ?_⟩ <;> apply BitVec.eq_of_getLsbD_eq <;> intro i hi <;>
@@ -159,7 +159,7 @@ theorem tag_set_word_parts (tag : BitVec 20) (set : BitVec 7) (w : BitVec 3) :
       show 5 + i - 2 - 3 = i by omega]
   · simp [hi, show ¬(2 + i < 2) by omega, show 2 + i - 2 = i by omega]
 
-theorem readWord32_writeMasked32_fullWord (mem : PhysMem) (a1 a2 val : BitVec 32)
+private theorem readWord32_writeMasked32_fullWord (mem : PhysMem) (a1 a2 val : BitVec 32)
     (h1 : a1.toNat % 4 = 0) (h2 : a2.toNat % 4 = 0) :
     (mem.writeMasked32 a1 val 0xF#4).readWord32 a2 =
       if a2 = a1 then val else mem.readWord32 a2 := by
@@ -187,7 +187,7 @@ theorem readWord32_writeMasked32_fullWord (mem : PhysMem) (a1 a2 val : BitVec 32
     have hn := congrArg BitVec.toNat hEq; have ha1 := a1.isLt; have ha2 := a2.isLt
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hn; omega
 
-theorem isOneHot4_extract_unique {x : BitVec 4} (hOh : isOneHot4 x) {w1 w2 : Fin 4}
+private theorem isOneHot4_extract_unique {x : BitVec 4} (hOh : isOneHot4 x) {w1 w2 : Fin 4}
     (h1 : x.extractLsb' w1.val 1 = 1#1) (h2 : x.extractLsb' w2.val 1 = 1#1) : w1 = w2 := by
   rcases hOh with rfl | rfl | rfl | rfl <;>
     rcases w1 with ⟨i1, hi1⟩ <;> rcases w2 with ⟨i2, hi2⟩ <;>
@@ -199,7 +199,7 @@ theorem isOneHot4_extract_unique {x : BitVec 4} (hOh : isOneHot4 x) {w1 w2 : Fin
 theorem qIntAlu_addSub (bwCtrl : BitVec 2) (srcOut : AluBranchShift.SrcOut.qtype.interp) :
     evalQFns AluBranchShift.intAluFn (AluCtrl.addSub.toQ, bwCtrl, srcOut, ()) = srcOut.2.2.1 := rfl
 
-theorem rv32Decode_memEn_aluCtrl_addSub (inst : BitVec 32)
+private theorem rv32Decode_memEn_aluCtrl_addSub (inst : BitVec 32)
     (hLeg : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).legal = 1#1)
     (hMem : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memEn = 1#1) :
     (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.aluCtrl =
@@ -287,6 +287,9 @@ theorem dcacheData_rdw_sets_collision_of_fullWord
       axi.rsp.error = 0#1 ∧ axi.rsp.data = env.extMem.readWord32 (dcBeatAddr sBPhys 7) ∧
       env.rValid = 0#1)))
 
+set_option genSizeOf false in
+set_option genSizeOfSpec false in
+set_option genInjectivity false in
 /-- **DCache–DBus Coherence & Tag-Uniqueness Invariant (`DCacheBusInv`):**
 Bundles full-word `DCacheMemCoherent ... true`, 4-way DCache tag uniqueness,
 `env.awPending = false`, zero-skid `m2s.valid = 0#1`, `pendingWrites = bValid`, `dcacheTags`
@@ -347,9 +350,12 @@ theorem dcacheBusInv_of_cleanEntry (img : ByteArray) (baseAddr : BitVec 32)
 
 /-! ## 2. O(N) DAG-Preserving `DCacheStepView` on Live `Core.stepCpuAclk` -/
 
+set_option genSizeOf false in
+set_option genSizeOfSpec false in
+set_option genInjectivity false in
 /-- Focused O(N) DAG-preserving witness exposing `DataCache`, `DbusAxi`, `StageRegs`, `Mmu`,
 `FourStageArb`, and `coreOut.sramCmd.dcache` directly on live `Core.stepCpuAclk (st, inp)`. -/
-structure DCacheStepViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
+private structure DCacheStepViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
     (cpuN : CpuAclkState.interp) (coreO : VexCoreOut.interp) where
   axiOut    : DbusAxi.DbusAxiOut.interp
   dcWbValid : BitVec 1
@@ -435,12 +441,12 @@ structure DCacheStepViewAt (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
                  inp.2.2.2.2.1.2.2.2.2.1.2.2.2.2.2.1, inp.2.2.2.2.1.2.2.2.2.1.2.2.1,
                  inp.2.2.2.2.1.2.2.2.2.1.2.1, ())))
 
-abbrev DCacheStepView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :=
+private abbrev DCacheStepView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :=
   DCacheStepViewAt st inp (cpuAclkStepFn st inp).1 (cpuAclkStepFn st inp).2
 
 /-- **O(N) DAG-Preserving `Core.stepCpuAclk` DCache View (`stepCpuAclk_dcacheView`):**
 Projected directly from the canonical shared `CoreCpuStepView.stepCpuAclk_canonView`. -/
-theorem stepCpuAclk_dcacheView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
+private theorem stepCpuAclk_dcacheView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     Nonempty (DCacheStepView st inp) := by
   let ⟨v⟩ := CoreCpuStepView.stepCpuAclk_canonView st inp
   obtain ⟨hAxiOut, hDcWbValid, hDcComb, hCsrEarly, hCsrEIn, hMmuComb, hMmuLIn⟩ := v.hW1

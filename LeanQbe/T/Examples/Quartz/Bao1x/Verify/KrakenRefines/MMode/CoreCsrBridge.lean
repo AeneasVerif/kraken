@@ -60,7 +60,7 @@ public section
 /-! ## 1. WARL Masks, Tracked CSR Table, & `csrsAgree32` Coupling -/
 
 abbrev MSTATUS_WARL_MASK : BitVec 32 := 0x000E_19AA#32
-abbrev MIE_M_WARL_MASK   : BitVec 32 := 0x0000_0888#32
+private abbrev MIE_M_WARL_MASK   : BitVec 32 := 0x0000_0888#32
 abbrev MIE_WARL_MASK     : BitVec 32 := 0x0000_0AAA#32
 abbrev MCAUSE_WARL_MASK  : BitVec 32 := 0x8000_000F#32
 abbrev MTVEC_BASE_MASK   : BitVec 32 := ~~~3#32
@@ -85,7 +85,7 @@ def TrackedCsr.csrId : TrackedCsr → CsrId
   | .mtval    => .mtval    | .mim    => .mExtIrqMask | .mip => .mExtIrqPend
 
 @[expose] def TrackedCsr.oh37 (c : TrackedCsr) : BitVec 37 := 1#37 <<< c.csrId.bitIdx
-def TrackedCsr.isWritable : TrackedCsr → Bool | .mip => false | _ => true
+private def TrackedCsr.isWritable : TrackedCsr → Bool | .mip => false | _ => true
 
 /-- Pack live `CsrTrap.MstatusStateRec` into its 32-bit architectural `mstatus` read image. -/
 @[expose] def hwPackMstatus (ms : MstatusStateRec) : BitVec 32 :=
@@ -113,6 +113,7 @@ def TrackedCsr.isWritable : TrackedCsr → Bool | .mip => false | _ => true
 @[expose] def hwPackMcause (mt : TrapRegsRec) : BitVec 32 :=
   BitVec.cast (by decide) (mt.causeIrq ++ 0#27 ++ mt.causeCode)
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **WARL-Masked CSR Coupling (`csrsAgree32`):** Couples live `CsrTrap.CsrFile` (`590` FF) to
 `Kraken.RISCV.CsrFile 32` across bare M-mode and all 9 implemented CSRs. -/
 structure csrsAgree32 (hw : CsrTrap.CsrFile.interp) (kr : Kraken.RISCV.CsrFile 32) :
@@ -146,6 +147,7 @@ unconditionally WARL-clean. -/
   (csr = 0x304#12 → (wdata &&& ~~~MIE_WARL_MASK) = 0#32) ∧
   (csr = 0x342#12 → (wdata &&& ~~~MCAUSE_WARL_MASK) = 0#32)
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Relaxed Interrupt-Free Invariant (`NoActiveIrq`):** Replaces M3's `mieZero` so Boot0
 enabling `mstatus.mie = 1 ∧ mie[MEIE] = 1 ∧ mim[13] = 1` with quiet IRQs keeps `irqArb = 0`. -/
 structure NoActiveIrq (st : CsrTrapState.interp) : Prop where
@@ -185,7 +187,7 @@ def zicsrClassify? : Operation → Option (ZicsrOpKind × Bool × Reg × BitVec 
   | .CSRRCI rd uimm csr => some (.rc, true,  rd, BitVec.ofNat 5 uimm, csr)
   | _                   => none
 
-theorem TrackedCsr.addr12_eq :
+private theorem TrackedCsr.addr12_eq :
     TrackedCsr.mstatus.addr12 = 0x300#12 ∧ TrackedCsr.mie.addr12 = 0x304#12 ∧
     TrackedCsr.mtvec.addr12 = 0x305#12 ∧ TrackedCsr.mscratch.addr12 = 0x340#12 ∧
     TrackedCsr.mepc.addr12 = 0x341#12 ∧ TrackedCsr.mcause.addr12 = 0x342#12 ∧
@@ -193,7 +195,7 @@ theorem TrackedCsr.addr12_eq :
     TrackedCsr.mip.addr12 = 0xfc0#12 :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem ZicsrOpKind.isWrite_eq (arg5 : BitVec 5) :
+private theorem ZicsrOpKind.isWrite_eq (arg5 : BitVec 5) :
     ZicsrOpKind.rw.isWrite arg5 = true ∧
     ZicsrOpKind.rs.isWrite arg5 = (arg5 != 0#5) ∧
     ZicsrOpKind.rc.isWrite arg5 = (arg5 != 0#5) := ⟨rfl, rfl, rfl⟩
@@ -603,7 +605,7 @@ private theorem csrReadWord_tracked_eq (f : CsrTrap.CsrFile.interp) (c : Tracked
 public section
 
 /-- Every CSR accepted by `Kraken.RISCV.csrImplemented` corresponds to a unique `TrackedCsr`. -/
-theorem csrImplemented_iff_tracked (a : BitVec 12) :
+private theorem csrImplemented_iff_tracked (a : BitVec 12) :
     csrImplemented a = true ↔ ∃ c : TrackedCsr, c.addr12 = a := by
   constructor
   · intro h; unfold csrImplemented at h; simp only [Bool.or_eq_true, beq_iff_eq] at h
@@ -621,7 +623,7 @@ theorem csrImplemented_iff_tracked (a : BitVec 12) :
 
 /-- Under `csrsAgree32`, `Kraken.RISCV.CsrFile.read` equals the exact hardware word on all 9 CSRs.
 -/
-theorem csrsAgree32_read_exact {hw : CsrTrap.CsrFile.interp} {kr : Kraken.RISCV.CsrFile 32}
+private theorem csrsAgree32_read_exact {hw : CsrTrap.CsrFile.interp} {kr : Kraken.RISCV.CsrFile 32}
     (h : csrsAgree32 hw kr) (c : TrackedCsr) :
     kr.read c.addr12 =
       match c with
@@ -713,7 +715,7 @@ theorem irqArb_zero_of_noActiveIrq (st : CsrTrapState.interp) (godmode : BitVec 
 
 /-- **Boot0 Non-Vacuity of `NoActiveIrq`:** Holds even when `mstatus.mie = 1`, `mie[MEIE] = 1`,
 and `mim[13] = 1` (with quiet external IRQs). -/
-theorem noActiveIrq_boot0_enabled (st : CsrTrapState.interp)
+private theorem noActiveIrq_boot0_enabled (st : CsrTrapState.interp)
     (hPriv : (CsrFileRec.ofQ st.1).privilege = Arch.VexRiscv.PrivMode.machine)
     (hPend0 : (CsrMicroRec.ofQ st.2.1).pendingIrq.valid = 0#1)
     (hExt0 : (CsrFileRec.ofQ st.1).irqCsrs.extIrqPending = 0#32)
@@ -1409,7 +1411,7 @@ theorem csrsAgree32_boot0_irq_enabled_startTrap {hw : CsrTrap.CsrFile.interp}
   ⟨h.2.1, h.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 /-- Specialization of `csrsAgree32_boot0_irq_enabled` at POR `mtvec = 0x6000_0000#32`. -/
-theorem csrsAgree32_boot0_irq_enabled_por {hw : CsrTrap.CsrFile.interp}
+private theorem csrsAgree32_boot0_irq_enabled_por {hw : CsrTrap.CsrFile.interp}
     {kr : Kraken.RISCV.CsrFile 32} (hAgree : csrsAgree32 hw kr)
     (hMtvec : kr.mtvec = 0x6000_0000#32)
     (hMieBit : (kr.mstatus &&& 0x8#32) = 0x8#32) (hMeieBit : (kr.mie &&& 0x800#32) = 0x800#32)

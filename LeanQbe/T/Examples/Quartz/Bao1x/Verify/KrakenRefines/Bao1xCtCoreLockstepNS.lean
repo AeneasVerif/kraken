@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Bao1xCtHwObs
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Baochip-1x Speculative-Shadow-Safe Core & 3-Domain VexCore CT Lockstep (100% Kraken-Free)
@@ -17,8 +17,7 @@ meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 **100% Kraken-free** (`0` `Kraken.*` imports, `0` `import all`, `<= std3`, `0` `sorry`,
 `0` `native_decide`, `0` `bv_decide`, `0` warnings) speculative-shadow-safe 1-cycle live-RTL
 constant-time lockstep for `Core.stepCpuAclk` (`CoreBusStep`) and 3-clock-domain
-`Core.qVexRiscvCore` (`VexCoreBusStep`), plus `rv32Decode_bare_ctrl_ok`, `PostRaFetchSafe`,
-`Bao1xCtCorePubInit`, and `Bao1xCtVexPubInit`.
+`Core.qVexRiscvCore` (`VexCoreBusStep`), plus `rv32Decode_bare_mem_ctrl_ok`.
 -/
 
 set_option autoImplicit false
@@ -69,6 +68,7 @@ private theorem qvec4OfFn_congr {α : Type} {f g : Fin 4 → α} (h : ∀ w : Fi
   unfold qvec4OfFn
   rw [h 0, h 1, h 2, h 3]
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Speculative-Shadow-Safe Core Public Microarchitectural Equivalence (`CorePubStateEqNS`):**
 Identical to `CorePubStateEq`, except `dcacheTags` separates `.mem` (always equal across both runs)
 from `.rdReg` (required equal ONLY when `mem.valid = 1#1 ∧ mem.ctrl.wb.memEn = 1#1`, when
@@ -146,211 +146,6 @@ theorem CorePubStateEqNS.absPc_eq {s₁ s₂ : CoreBridge.CoreWithRams} {env₁ 
            qget((qget(s₂.1 .csrTrap)) .micro.excPipe.libPcValids); rw [hCsr]
   rw [hWv, hWp, hMv, hMp, hEv, hEp, hDec, hH, hE, hL]
 
-private theorem bareMMode_mmuLookup_idle_ns
-    {s : CoreBridge.CoreWithRams} {inp : CpuAclkIn.interp}
-    (hBare : CoreBareMModeInv s)
-    (hGod0 : inp.2.2.2.2.2.2.1.1.2.2.1 = 0#1)
-    (v : CtStepView s.1 inp) :
-    v.mmuComb.2.2.2.1 = 0#1 ∧ v.mmuComb.1.2.2.2.1 = 0#1 ∧
-    v.mmuComb.2.1.2.2.2.2.2.1 = 0#1 := by
-  have hSatp0 : qget((cpuCsrTrap s.1) .file.satp.mode) = 0#1 := hBare.satpBare
-  have hPtw0 : qget((cpuMmu s.1) .ptw.state) = 0#3 := hBare.ptwIdle
-  have hSatpE : v.csrEarly.2.1.1.1 = 0#1 := by
-    rw [v.hW1.2.2.2.2.1]
-    dsimp only [QCombModule.eval, CsrTrap.csrTrapEarlyMod, CsrTrap.csrTrapEarlyFn, QFns.interp,
-      CsrTrap.csrTrapEarlyBody, CsrTrap.CsrTrapEarlyIn, CsrTrap.CsrTrapEarlyInRec.qtype,
-      CsrTrap.CsrTrapEarlyOut, CsrTrap.CsrTrapEarlyOutRec.qtype, CsrTrap.CsrTrapState,
-      CsrTrap.CsrTrapStateRec.qtype, CsrTrap.CsrFile, CsrTrap.CsrFileRec.qtype,
-      CsrTrap.SatpState, CsrTrap.SatpStateRec.qtype, MmuCsrView, MmuCsrViewRec.qtype,
-      MmuSatp, MmuSatpRec.qtype, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
-      QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
-    exact hSatp0
-  rw [v.hW1.2.2.2.2.2, hSatpE, hGod0]
-  rcases hM : cpuMmu s.1 with ⟨it, dt, ⟨ps, po, v1, v0, p1, p0, rsp, ⟨⟩⟩, ⟨⟩⟩
-  have hPs0 : ps = 0#3 := by rw [hM] at hPtw0; exact hPtw0
-  subst hPs0
-  dsimp only [QCombModule.eval, Mmu.mmuLookup, Mmu.mmuLookupBody, mkCombE,
-    Mmu.MmuLookupIn.qtype, Mmu.MmuLookupOut.qtype, Mmu.MmuState.qtype, Mmu.PtwStateRec.qtype,
-    Mmu.MmuCsrCtrl.qtype, Mmu.itlbRsp, Mmu.ItlbOut.qtype, Mmu.dtlbRsp, Mmu.DtlbOut.qtype,
-    Mmu.sv32Translate, Mmu.Sv32TransRes.qtype, PtwState.toQ, PrivMode.toQ, QFns.interp,
-    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
-    QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
-  exact ⟨by decide, by simp, by simp⟩
-
-private theorem wbCommitEval_pubEq_ns
-    (wbV wbMen ptwW rfWe : BitVec 1) (envC : BitVec 3) (dcRedo dcHalt : BitVec 1)
-    (a1 a2 m1 m2 u1 u2 : BitVec 1)
-    (hFault : (wbV &&& wbMen) = 1#1 → a1 = a2 ∧ m1 = m2 ∧ u1 = u2) :
-    PipeArb.wbCommitEval.eval (wbV, wbMen, ptwW, rfWe, envC, dcRedo, dcHalt, a1, m1, u1, ()) =
-    PipeArb.wbCommitEval.eval (wbV, wbMen, ptwW, rfWe, envC, dcRedo, dcHalt, a2, m2, u2, ()) := by
-  dsimp only [QCombModule.eval, PipeArb.wbCommitEval, mkCombE, PipeArb.wbCommitBody,
-    PipeArb.WbCommitIn, PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit, PipeArb.WbCommitRec.qtype,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
-  rcases bv1_cases (wbV &&& wbMen) with h0 | h1
-  · rcases bv1_cases wbV with rfl | rfl <;> rcases bv1_cases wbMen with rfl | rfl
-    · simp; rfl
-    · simp; rfl
-    · simp; rfl
-    · exact absurd h0 (by decide)
-  · obtain ⟨h1', h2', h3'⟩ := hFault h1
-    subst h1'; subst h2'; subst h3'; rfl
-
-private theorem ctView_wbCommit_eq_coreWbCommit_ns
-    {st : CpuAclkState.interp} {inp : CpuAclkIn.interp} (v : CtStepView st inp) :
-    v.wbCommit = coreWbCommit st := by
-  rw [v.hW3.1]
-  dsimp only [coreWbCommit, StageRegs.WbStageRec.ofQ, StageRegs.WbCtrlRec.ofQ,
-    QPath.get, QType.structGetAt]
-  have hDc : v.dcComb = DataCache.dcacheWbCombMod.eval
-      (cpuDCache st, ((st.2.2.1.2.2.1.1 &&& st.2.2.1.2.2.1.2.2.2.1.2.2.2.1) |||
-        st.2.2.1.2.2.2.1.2.1), st.2.2.1.2.2.1.2.2.2.2.2.1,
-       (DbusAxi.dbusAxiFullOut.eval (cpuDbusAxi st)).1,
-       (DbusAxi.dbusAxiFullOut.eval (cpuDbusAxi st)).2.1.1,
-       (DbusAxi.dbusAxiFullOut.eval (cpuDbusAxi st)).2.1.2.2.1,
-       (DbusAxi.dbusAxiFullOut.eval (cpuDbusAxi st)).2.1.2.1, ()) := by
-    rw [v.hW1.2.2.2.1, v.hW1.2.2.1, v.hW1.1]; rfl
-  rw [hDc]; rfl
-
-private theorem coreTimingObs_eq_of_ctView_ns
-    {st₁ st₂ : CpuAclkState.interp} {inp₁ inp₂ : CpuAclkIn.interp}
-    (v₁ : CtStepView st₁ inp₁) (v₂ : CtStepView st₂ inp₂)
-    (hIb : v₁.icRes = v₂.icRes)
-    (hAwV : qget(v₁.axiOut.axiAw.valid) = qget(v₂.axiOut.axiAw.valid))
-    (hAwP : qget(v₁.axiOut.axiAw.valid) = 1#1 →
-      qget(v₁.axiOut.axiAw.addr) = qget(v₂.axiOut.axiAw.addr) ∧
-      qget(v₁.axiOut.axiAw.len) = qget(v₂.axiOut.axiAw.len) ∧
-      qget(v₁.axiOut.axiAw.size) = qget(v₂.axiOut.axiAw.size))
-    (hWV : qget(v₁.axiOut.axiW.valid) = qget(v₂.axiOut.axiW.valid))
-    (hWP : qget(v₁.axiOut.axiW.valid) = 1#1 →
-      qget(v₁.axiOut.axiW.payload.strb) = qget(v₂.axiOut.axiW.payload.strb) ∧
-      qget(v₁.axiOut.axiW.payload.last) = qget(v₂.axiOut.axiW.payload.last))
-    (hBr : qget(v₁.axiOut.axiBReady) = qget(v₂.axiOut.axiBReady))
-    (hArV : qget(v₁.axiOut.axiAr.valid) = qget(v₂.axiOut.axiAr.valid))
-    (hArP : qget(v₁.axiOut.axiAr.valid) = 1#1 →
-      qget(v₁.axiOut.axiAr.addr) = qget(v₂.axiOut.axiAr.addr) ∧
-      qget(v₁.axiOut.axiAr.len) = qget(v₂.axiOut.axiAr.len) ∧
-      qget(v₁.axiOut.axiAr.size) = qget(v₂.axiOut.axiAr.size))
-    (hRr : qget(v₁.axiOut.axiRReady) = qget(v₂.axiOut.axiRReady))
-    (hWbCom : v₁.wbCommit = v₂.wbCommit)
-    (hWbPc : (StageRegs.PipeStagesStateRec.ofQ (cpuStages st₁)).wb.pc =
-             (StageRegs.PipeStagesStateRec.ofQ (cpuStages st₂)).wb.pc) :
-    coreTimingObsOfCoreOut st₁ (cpuAclkStepFn st₁ inp₁).2 =
-    coreTimingObsOfCoreOut st₂ (cpuAclkStepFn st₂ inp₂).2 := by
-  have hIbCmd : qget((cpuAclkStepFn st₁ inp₁).2 .ibusCmd) =
-                qget((cpuAclkStepFn st₂ inp₂).2 .ibusCmd) := by
-    rw [v₁.hW2.2.2.1, v₂.hW2.2.2.1, hIb]
-  have hAwEq :
-      (if qget(v₁.axiOut.axiAw.valid) == 1#1 then qget(v₁.axiOut.axiAw.addr) else 0#32) =
-      (if qget(v₂.axiOut.axiAw.valid) == 1#1 then qget(v₂.axiOut.axiAw.addr) else 0#32) ∧
-      (if qget(v₁.axiOut.axiAw.valid) == 1#1 then qget(v₁.axiOut.axiAw.len) else 0#8) =
-      (if qget(v₂.axiOut.axiAw.valid) == 1#1 then qget(v₂.axiOut.axiAw.len) else 0#8) ∧
-      (if qget(v₁.axiOut.axiAw.valid) == 1#1 then qget(v₁.axiOut.axiAw.size) else 0#3) =
-      (if qget(v₂.axiOut.axiAw.valid) == 1#1 then qget(v₂.axiOut.axiAw.size) else 0#3) := by
-    rw [← hAwV]
-    rcases bv1_cases qget(v₁.axiOut.axiAw.valid) with h0 | h1
-    · simp [h0]
-    · obtain ⟨hA, hL, hS⟩ := hAwP h1; simp [h1, hA, hL, hS]
-  have hWEq :
-      (if qget(v₁.axiOut.axiW.valid) == 1#1 then qget(v₁.axiOut.axiW.payload.strb) else 0#4) =
-      (if qget(v₂.axiOut.axiW.valid) == 1#1 then qget(v₂.axiOut.axiW.payload.strb) else 0#4) ∧
-      (if qget(v₁.axiOut.axiW.valid) == 1#1 then qget(v₁.axiOut.axiW.payload.last) else 0#1) =
-      (if qget(v₂.axiOut.axiW.valid) == 1#1 then qget(v₂.axiOut.axiW.payload.last) else 0#1) := by
-    rw [← hWV]
-    rcases bv1_cases qget(v₁.axiOut.axiW.valid) with h0 | h1
-    · simp [h0]
-    · obtain ⟨hSt, hLa⟩ := hWP h1; simp [h1, hSt, hLa]
-  have hArEq :
-      (if qget(v₁.axiOut.axiAr.valid) == 1#1 then qget(v₁.axiOut.axiAr.addr) else 0#32) =
-      (if qget(v₂.axiOut.axiAr.valid) == 1#1 then qget(v₂.axiOut.axiAr.addr) else 0#32) ∧
-      (if qget(v₁.axiOut.axiAr.valid) == 1#1 then qget(v₁.axiOut.axiAr.len) else 0#8) =
-      (if qget(v₂.axiOut.axiAr.valid) == 1#1 then qget(v₂.axiOut.axiAr.len) else 0#8) ∧
-      (if qget(v₁.axiOut.axiAr.valid) == 1#1 then qget(v₁.axiOut.axiAr.size) else 0#3) =
-      (if qget(v₂.axiOut.axiAr.valid) == 1#1 then qget(v₂.axiOut.axiAr.size) else 0#3) := by
-    rw [← hArV]
-    rcases bv1_cases qget(v₁.axiOut.axiAr.valid) with h0 | h1
-    · simp [h0]
-    · obtain ⟨hA, hL, hS⟩ := hArP h1; simp [h1, hA, hL, hS]
-  have hObsEqOf : ∀ (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) (v : CtStepView st inp),
-      coreTimingObsOfCoreOut st (cpuAclkStepFn st inp).2 =
-        { ibusCmdValid := qget((cpuAclkStepFn st inp).2 .ibusCmd).1
-        , ibusCmdAddr  := qget((cpuAclkStepFn st inp).2 .ibusCmd).2.1
-        , ibusCmdSize  := qget((cpuAclkStepFn st inp).2 .ibusCmd).2.2.1
-        , dbusAwValid  := qget(v.axiOut.axiAw.valid)
-        , dbusAwAddr   :=
-            if qget(v.axiOut.axiAw.valid) == 1#1 then qget(v.axiOut.axiAw.addr) else 0#32
-        , dbusAwLen    :=
-            if qget(v.axiOut.axiAw.valid) == 1#1 then qget(v.axiOut.axiAw.len) else 0#8
-        , dbusAwSize   :=
-            if qget(v.axiOut.axiAw.valid) == 1#1 then qget(v.axiOut.axiAw.size) else 0#3
-        , dbusWValid   := qget(v.axiOut.axiW.valid)
-        , dbusWStrb    :=
-            if qget(v.axiOut.axiW.valid) == 1#1 then qget(v.axiOut.axiW.payload.strb) else 0#4
-        , dbusWLast    :=
-            if qget(v.axiOut.axiW.valid) == 1#1 then qget(v.axiOut.axiW.payload.last) else 0#1
-        , dbusArValid  := qget(v.axiOut.axiAr.valid)
-        , dbusArAddr   :=
-            if qget(v.axiOut.axiAr.valid) == 1#1 then qget(v.axiOut.axiAr.addr) else 0#32
-        , dbusArLen    :=
-            if qget(v.axiOut.axiAr.valid) == 1#1 then qget(v.axiOut.axiAr.len) else 0#8
-        , dbusArSize   :=
-            if qget(v.axiOut.axiAr.valid) == 1#1 then qget(v.axiOut.axiAr.size) else 0#3
-        , dbusRReady   := qget(v.axiOut.axiRReady)
-        , dbusBReady   := qget(v.axiOut.axiBReady)
-        , wbFire       := v.wbCommit.1
-        , wbPc         := (StageRegs.PipeStagesStateRec.ofQ (cpuStages st)).wb.pc } :=
-    fun st inp v => by rw [← v.hW1.2.1, ctView_wbCommit_eq_coreWbCommit_ns v]; rfl
-  rw [hObsEqOf st₁ inp₁ v₁, hObsEqOf st₂ inp₂ v₂, hIbCmd,
-      hAwEq.1, hAwEq.2.1, hAwEq.2.2, hAwV, hWEq.1, hWEq.2, hWV,
-      hArEq.1, hArEq.2.1, hArEq.2.2, hArV, hRr, hBr, hWbCom, hWbPc]
-
-private theorem dcacheWbComb_valid_of_cmd_ns (dc : DataCache.DataCacheState.interp)
-    (dcWbValid memCmdReady memRspValid memRspError : BitVec 1) (stD rspD : BitVec 32) :
-    let o := DataCache.dcacheWbCombMod.eval
-      (dc, dcWbValid, stD, memCmdReady, memRspValid, rspD, memRspError, ())
-    (o.2.1.1 = 1#1 → dcWbValid = 1#1) ∧ (o.2.2.1.2.2.1 = 1#1 → dcWbValid = 1#1) := by
-  rcases bv1_cases dcWbValid with rfl | rfl
-  · rcases dc with ⟨sA, sM, ⟨w, rq, te, cl, un, wh, mk, ⟨⟩⟩,
-                    ⟨ar, av, fw, fc, fs, lr, ms, lv, lc, lw, le, lp, ⟨⟩⟩, ⟨⟩⟩
-    dsimp only [DataCache.dcacheWbCombMod, QCombModule.eval, DataCache.dcacheWbCombFn, QFns.interp]
-    generalize (fun y => (Lsu.amoAluBody (var := QType.interp) (fn := QType.interpFn)
-      (QExpr.var y)).interp) = fAmo
-    dsimp only [DataCache.dcacheWbCombBody, Mmu.dtlbFault, DataCache.DataCacheState,
-      DataCache.DataCacheStateRec.qtype, DataCache.DCacheWbCombIn,
-      DataCache.DCacheWbCombInRec.qtype, DataCache.DCacheWbCombOut,
-      DataCache.DCacheWbCombOutRec.qtype, DataCache.DCacheStageB,
-      DataCache.DCacheStageBRec.qtype, DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype,
-      DataCache.DCacheMmuRsp, DataCache.DCacheMmuRspRec.qtype,
-      DataCache.DCacheCpuOut, DataCache.DCacheCpuOutRec.qtype,
-      DataCache.DCacheMemCmdOut, DataCache.DCacheMemCmdOutRec.qtype,
-      DataCache.DCacheWbInternal, DataCache.DCacheWbInternalRec.qtype,
-      Lsu.LsuDcReq, Lsu.LsuDcReqRec.qtype, Lsu.AmoAluIn, Lsu.AmoAluInRec.qtype,
-      Mmu.DtlbFaultOut.qtype, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-      QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QExpr.btrue, QExpr.bfalse, QType.default, QType.defaultStruct]
-    exact ⟨fun h => by simp at h, fun h => by simp at h⟩
-  · exact ⟨fun _ => rfl, fun _ => rfl⟩
-
-private theorem jumpArb_pubEq_ns
-    (j₁ j₂ : PipeArb.JumpArbIn.interp)
-    (h1 : j₁.1 = j₂.1) (h2 : j₁.2.1 = j₂.2.1)
-    (h3v : j₁.2.2.1.1 = j₂.2.2.1.1)
-    (h3p : j₁.2.2.1.1 = 1#1 → j₁.2.2.1.2.1 = j₂.2.2.1.2.1)
-    (h4 : j₁.2.2.2.1 = j₂.2.2.2.1) (h5 : j₁.2.2.2.2.1 = j₂.2.2.2.2.1) :
-    PipeArb.jumpArb.eval j₁ = PipeArb.jumpArb.eval j₂ := by
-  rcases j₁ with ⟨a1, b1, ⟨c1v, c1p, ⟨⟩⟩, d1, e1, ⟨⟩⟩
-  rcases j₂ with ⟨a2, b2, ⟨c2v, c2p, ⟨⟩⟩, d2, e2, ⟨⟩⟩
-  dsimp only at h1 h2 h3v h3p h4 h5
-  subst h1; subst h2; subst h3v; subst h4; subst h5
-  rcases bv1_cases c1v with rfl | rfl
-  · dsimp only [PipeArb.jumpArb, QCombModule.eval, mkCombE, PipeArb.jumpArbBody,
-      PipeArb.qPriorityFlow, PipeArb.JumpArbIn, PipeArb.JumpArbInRec.qtype,
-      PipeArb.JumpArbOut, PipeArb.JumpArbOutRec.qtype, PipeArb.JumpSource,
-      PipeArb.JumpSourceRec.qtype, QPath.get, QType.structGetAt, QFns.interp,
-      QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp]
-    rfl
-  · rw [h3p rfl]
-
 /-- `CorePubStateEqNS` implies exact equality of WriteBack commit fire bit `coreWbCommit.fire`. -/
 theorem CorePubStateEqNS.wbFire_eq {s₁ s₂ : CoreBridge.CoreWithRams} {env₁ env₂ : Bao1xBusEnvState}
     (h : CorePubStateEqNS s₁ env₁ s₂ env₂) (hBare₁ : CoreBareMModeInv s₁) :
@@ -394,11 +189,11 @@ theorem CorePubStateEqNS.wbFire_eq {s₁ s₂ : CoreBridge.CoreWithRams} {env₁
   rw [← hDcWbV] at hDcWbP
   have hWbCom : v₁.wbCommit = v₂.wbCommit := by
     rw [v₁.hW3.1, v₂.hW3.1, hWbVR, hWbCtrlR, hPtwShQ, hDcRedo, hDcWbHalt]
-    exact wbCommitEval_pubEq_ns _ _ _ _ _ _ _ _ _ _ _ _ _ (fun h1 => by
+    exact wbCommitEval_pubEq _ _ _ _ _ _ _ _ _ _ _ _ _ (fun h1 => by
       have hV : v₁.dcWbValid = 1#1 := by rw [hDcWbEq, hWbV, hWbCtrlQ]; exact h1
       have hP := hDcWbP hV
       exact ⟨hP.2.2.2.1, hP.2.1, hP.2.2.1⟩)
-  rw [← ctView_wbCommit_eq_coreWbCommit_ns v₁, ← ctView_wbCommit_eq_coreWbCommit_ns v₂, hWbCom]
+  rw [← ctView_wbCommit_eq_coreWbCommit v₁, ← ctView_wbCommit_eq_coreWbCommit v₂, hWbCom]
 
 private theorem stageRegsPubEq_trans {a b c : StageRegs.PipeStagesState.interp}
     (h1 : StageRegsPubEq a b) (h2 : StageRegsPubEq b c) : StageRegsPubEq a c :=
@@ -517,7 +312,7 @@ private theorem stageRegsNext_exM0_indep
 /-- Non-speculative `StageRegs` lockstep: `hExBr` and `hExAlu` are ONLY required when
 `arb.exMove = 1#1` (so a flushed speculative `ex` behind `mem.branchDo = 1#1` needs ZERO
 data-independence hypothesis!). -/
-theorem stageRegsNext_pubEq_ns
+private theorem stageRegsNext_pubEq_ns
     {st₁ st₂ : StageRegs.PipeStagesState.interp}
     (hPub : StageRegsPubEq st₁ st₂)
     (rst : BitVec 1) (arb : StageRegs.StageArbCtrl.interp)
@@ -556,14 +351,14 @@ theorem stageRegsNext_pubEq_ns
 
 /-- Write-only `RamCmd` agreement (`wr_en`, and `(wr_mask, wr_addr, wr_data)` when `wr_en = 1#1`):
 preserves `(SyncRamState).mem` unconditionally, even when `rd_addr` differs! -/
-def RamCmdWrEq {a d m : Nat} (c₁ c₂ : (Ram1w1rsCmd a d m).interp) : Prop :=
+private def RamCmdWrEq {a d m : Nat} (c₁ c₂ : (Ram1w1rsCmd a d m).interp) : Prop :=
   ramWrEn (ramCmdWr c₁) = ramWrEn (ramCmdWr c₂) ∧
   (ramWrEn (ramCmdWr c₁) = 1#1 →
     ramWrMask (ramCmdWr c₁) = ramWrMask (ramCmdWr c₂) ∧
     ramWrAddr (ramCmdWr c₁) = ramWrAddr (ramCmdWr c₂) ∧
     ramWrData (ramCmdWr c₁) = ramWrData (ramCmdWr c₂))
 
-theorem syncRamStep_mem_eq_of_wrEq {a d m : Nat} {expandMask : BitVec m → BitVec d}
+private theorem syncRamStep_mem_eq_of_wrEq {a d m : Nat} {expandMask : BitVec m → BitVec d}
     {cmd₁ cmd₂ : (Ram1w1rsCmd a d m).interp} {s₁ s₂ s₁' s₂' : SramModel.SyncRamState a d}
     (hMem : s₁.mem = s₂.mem) (hWr : RamCmdWrEq cmd₁ cmd₂)
     (h1 : SyncRamStep expandMask cmd₁ s₁ s₁') (h2 : SyncRamStep expandMask cmd₂ s₂ s₂') :
@@ -576,7 +371,7 @@ theorem syncRamStep_mem_eq_of_wrEq {a d m : Nat} {expandMask : BitVec m → BitV
   · obtain ⟨hMk, hWa, hWd⟩ := hWr.2 h1e
     simp [h1e, hMk, hWa, hWd]
 
-theorem syncRamStep_rdReg_eq_of_cmdPubEq {a d m : Nat} {expandMask : BitVec m → BitVec d}
+private theorem syncRamStep_rdReg_eq_of_cmdPubEq {a d m : Nat} {expandMask : BitVec m → BitVec d}
     {cmd₁ cmd₂ : (Ram1w1rsCmd a d m).interp} {s₁ s₂ s₁' s₂' : SramModel.SyncRamState a d}
     (hMem : s₁.mem = s₂.mem)
     (hRdHold : ramRdEn (ramCmdRd cmd₁) = 0#1 → s₁.rdReg = s₂.rdReg)
@@ -889,7 +684,7 @@ private theorem dcacheNext_sameDc_diff_ex_tWays
       rw [hB exA₁ tWays₁, hB exA₂ tWays₂]
 
 /-- `DataCache.dcacheNextMod` with speculative-shadow tolerance. -/
-theorem dcacheNext_pubEq_ns
+private theorem dcacheNext_pubEq_ns
     {dc₁ dc₂ : DataCache.DataCacheState.interp}
     (hCtrl : DCacheCtrlPubEq (DataCache.DataCacheStateRec.ofQ dc₁).ctrl
                              (DataCache.DataCacheStateRec.ofQ dc₂).ctrl)
@@ -989,7 +784,7 @@ theorem dcacheNext_pubEq_ns
 
 /-- When `mem.flushNext = 1#1` (e.g. `mem.valid = 1#1 ∧ mem.branchDo = 1#1`), `PipeArb.fourStageArb`
 flushes `ex` and `decode` (`ex.isMoving = 0#1`, `dec.isMoving = 0#1`). -/
-theorem fourStageArb_memFlushNext_zero_exMove
+private theorem fourStageArb_memFlushNext_zero_exMove
     (inp : PipeArb.FourStageArbIn.interp)
     (hFl : inp.2.2.2.1.2.2.2.2.1 = 1#1) :
     let o := PipeArb.fourStageArb.eval inp
@@ -1136,13 +931,6 @@ private theorem stageRegsNext_memEn_origin_ns
     · simp only [show (1#1 != 0#1) = true by decide, ↓reduceIte] at h1 h2
       exact Or.inr ⟨rfl,
         (bv1_and_eq_one_iff _ _).mpr ⟨((bv1_and_eq_one_iff _ _).mp h1.symm).2, h2.symm⟩⟩
-
-private theorem dcacheNext_pubEq_transport_ns {in₁ in₂ in₁' in₂' : DataCache.DCacheNextIn.interp}
-    {P : DataCache.DCacheNextOut.interp → DataCache.DCacheNextOut.interp → Prop}
-    (h1 : in₁ = in₁') (h2 : in₂ = in₂')
-    (hp : P (DataCache.dcacheNextMod.eval in₁) (DataCache.dcacheNextMod.eval in₂)) :
-    P (DataCache.dcacheNextMod.eval in₁') (DataCache.dcacheNextMod.eval in₂') := by
-  subst h1; subst h2; exact hp
 
 private theorem projCmds_dcacheTags_eq (o : VexCoreOut.interp) (w : Fin 4) :
     (CoreBridge.projCmdsFromCoreOut o).dcacheTags w = qvec4Get qget(o.sramCmd.dcache).2.1 w := rfl
@@ -1313,7 +1101,7 @@ private theorem coreBusStep_dcacheAndSrams_ns
       rw [hSramDc1, hSramDc2]; exact qvec4OfFn_congr (hDcTagsRd h1 h2))
     ⟨hDcSlv, hDcMcv, hDcCrd,
       fun hSl => by
-        rw [v₁.hW1.2.2.2.1] at hSl; exact (dcacheWbComb_valid_of_cmd_ns _ _ _ _ _ _ _).2 hSl,
+        rw [v₁.hW1.2.2.2.1] at hSl; exact (dcacheWbComb_valid_of_cmd _ _ _ _ _ _ _).2 hSl,
       hDcWbC⟩
     (fun hMv => by
       rw [hPtwShM0, bv1_or_zero_r'] at hMv
@@ -1331,7 +1119,7 @@ private theorem coreBusStep_dcacheAndSrams_ns
     ((cpuStages s₁.1).1.2.2.2.2.2.1.extractLsb' 5 7)
     ((cpuStages s₂.1).1.2.2.2.2.2.1.extractLsb' 5 7)
     (bvNe ((cpuStages s₁.1).1.2.2.1.extractLsb' 15 5) 0#5)
-  have hDcRes' := dcacheNext_pubEq_transport_ns
+  have hDcRes' := dcacheNext_pubEq_transport
     (P := fun r₁ r₂ =>
       DCacheCtrlPubEq (DataCache.DataCacheStateRec.ofQ r₁.1).ctrl
                       (DataCache.DataCacheStateRec.ofQ r₂.1).ctrl ∧
@@ -1807,8 +1595,8 @@ theorem coreBusStep_pubStateEqNS_lockstep
     rw [v₂.hW1.2.2.2.2.2, ← hCsrE, hSatp0, hEffGod0₂, hPub.csrTrapEq, hPub.fetchEq, hPtwShQ]
   rw [← hMmuL1, ← hMmuL2] at hMmuL
   obtain ⟨hItlb, hPtwAddr, hPtwV, hDtlb⟩ := hMmuL
-  have hMmuIdle₁ := bareMMode_mmuLookup_idle_ns hBare₁ hEffGod0₁ v₁
-  have hMmuIdle₂ := bareMMode_mmuLookup_idle_ns hBare₂ hEffGod0₂ v₂
+  have hMmuIdle₁ := bareMMode_mmuLookup_idle hBare₁ hEffGod0₁ v₁
+  have hMmuIdle₂ := bareMMode_mmuLookup_idle hBare₂ hEffGod0₂ v₂
   -- Wave 2
   have hIcMmu : v₁.icMmu = v₂.icMmu := by rw [v₁.hW2.1, v₂.hW2.1, hItlb, hPub.fetchEq]
   have hIcRes : v₁.icRes = v₂.icRes := by
@@ -1839,7 +1627,7 @@ theorem coreBusStep_pubStateEqNS_lockstep
   -- Wave 3
   have hWbCom : v₁.wbCommit = v₂.wbCommit := by
     rw [v₁.hW3.1, v₂.hW3.1, hWbVR, hWbCtrlR, hPtwShQ, hDcRedo, hDcWbHalt]
-    exact wbCommitEval_pubEq_ns _ _ _ _ _ _ _ _ _ _ _ _ _ (fun h1 => by
+    exact wbCommitEval_pubEq _ _ _ _ _ _ _ _ _ _ _ _ _ (fun h1 => by
       have hV : v₁.dcWbValid = 1#1 := by rw [hDcWbEq, hWbV, hWbCtrlQ]; exact h1
       have hP := hDcWbP hV
       exact ⟨hP.2.2.2.1, hP.2.1, hP.2.2.1⟩)
@@ -1868,7 +1656,7 @@ theorem coreBusStep_pubStateEqNS_lockstep
   have hArbOut : v₁.arbOut = v₂.arbOut := by rw [v₁.hW3.2.2.2.1, v₂.hW3.2.2.2.1, hArbIn]
   have hJmpOut : v₁.jumpOut = v₂.jumpOut := by
     rw [v₁.hW3.2.2.2.2.1, v₂.hW3.2.2.2.2.1]
-    refine jumpArb_pubEq_ns v₁.jumpIn v₂.jumpIn ?_ ?_ ?_ ?_ ?_ ?_
+    refine jumpArb_pubEq v₁.jumpIn v₂.jumpIn ?_ ?_ ?_ ?_ ?_ ?_
     · rw [v₁.hJmpDet.1, v₂.hJmpDet.1, hWbCom, hWbPc]
     · rcases h1 : v₁.jumpIn.2.1 with ⟨a1, b1, ⟨⟩⟩
       rcases h2 : v₂.jumpIn.2.1 with ⟨a2, b2, ⟨⟩⟩
@@ -2010,7 +1798,7 @@ theorem coreBusStep_pubStateEqNS_lockstep
     exact dbusAxiNext_pubEq hPub.dbusAxiEq _ _ _ _ _ _ _
       (fun hV => by
         rw [← hDcMemV, v₁.hW1.2.2.2.1] at hV
-        have hW1 := (dcacheWbComb_valid_of_cmd_ns _ _ _ _ _ _ _).1 hV
+        have hW1 := (dcacheWbComb_valid_of_cmd _ _ _ _ _ _ _).1 hV
         have hP := hDcWbP hW1
         exact ⟨hP.2.2.2.2.1, hP.2.2.2.2.2.2.1, hP.2.2.2.2.2.2.2.1,
                hP.2.2.2.2.2.2.2.2.1, hP.2.2.2.2.2.2.2.2.2.1⟩) _ _
@@ -2020,7 +1808,7 @@ theorem coreBusStep_pubStateEqNS_lockstep
     hIcRes hIcBankCmd hIcTagCmd hAwV hAwP hWV hBr hArV hArP hRr
   have hObsEq : coreTimingObsOfCoreOut s₁.1 (cpuAclkStepFn s₁.1 eff₁).2 =
                 coreTimingObsOfCoreOut s₂.1 (cpuAclkStepFn s₂.1 eff₂).2 :=
-    coreTimingObs_eq_of_ctView_ns v₁ v₂ hIcRes hAwV
+    coreTimingObs_eq_of_ctView v₁ v₂ hIcRes hAwV
       (fun h => let p := hAwP h; ⟨p.1, p.2.1, p.2.2.1⟩)
       hWV hWP hBr hArV (fun h => let p := hArP h; ⟨p.1, p.2.1, p.2.2.1⟩)
       hRr hWbCom hWbPc
@@ -2079,42 +1867,6 @@ theorem rv32Decode_bare_mem_ctrl_ok (inst : BitVec 32) (hBare : IsBareMModeRv32i
     (rw [hOp]; simp [Decode.opLoad, Decode.opStore, Decode.opAmo,
       Decode.opJal, Decode.opJalr, Decode.opBranch, Decode.opImm, Decode.opReg, Decode.opSystem];
      exact ⟨rfl, rfl, rfl⟩)
-
-/-- **100% Kraken-Free Post-`ra` Non-Speculative Fetch Safety (`PostRaFetchSafe`):**
-Ensures that no non-speculative `ex` instruction outside `img` before `absPc = ra` can perform a
-memory access or branch/jump: satisfied automatically by EITHER (a) NOP padding at `ra` and
-`ra + 4` (covering fallthrough programs in `img ++ nopPad16`), OR (b) every instruction in `img`
-reaching `ra` via `JALR` (`RET`) or a non-predicted branch (`btfnPredNextPc ≠ ra`). -/
-def PostRaFetchSafe (img : ByteArray) (baseAddr ra : BitVec 32) (codeMem : PhysMem) : Prop :=
-  (codeMem.readWord32 ra = 0x00000013#32 ∧ codeMem.readWord32 (ra + 4#32) = 0x00000013#32) ∨
-  (∀ pc, AddrInRange baseAddr img.size pc → pc.extractLsb' 0 2 = 0#2 →
-    let inst := codeMem.readWord32 pc
-    let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
-    c.branchCtrl = BranchCtrl.jalr ∨ btfnPredNextPc pc inst ≠ ra)
-
-/-- **100% Kraken-Free Public Core Initial-State Bundle (`Bao1xCtCorePubInit`):**
-Packages public microarchitectural agreement (`CorePubStateEq`) and `ptw.rsp.valid = 0#1` across
-two clean core entry states while allowing ARBITRARILY DIFFERENT secret registers, `dcacheData`,
-and `extMem` data bytes. -/
-structure Bao1xCtCorePubInit (s₁ s₂ : CoreBridge.CoreWithRams)
-    (env₁ env₂ : Bao1xBusEnvState) : Prop where
-  pubEq     : CorePubStateEq s₁ env₁ s₂ env₂
-  ptwRsp0   : qget((cpuMmu s₁.1) .ptw.rsp.valid) = 0#1
-
-/-- **100% Kraken-Free Public Core Input-Schedule Agreement (`Bao1xCtCorePubInputsEq`):**
-Packages matching public core inputs (`rst = 0#1`, `resetVec`, `extIrq`, `dbgMoore`) and
-deterministic RDW resolution on the 12 public cache SRAMs across cycles `k < t`. -/
-structure Bao1xCtCorePubInputsEq
-    (s₁ s₂ : Nat → CoreBridge.CoreWithRams)
-    (env₁ env₂ : Nat → Bao1xBusEnvState)
-    (inps₁ inps₂ : Nat → Core.CpuAclkIn.interp) (t : Nat) : Prop where
-  rvEq  : ∀ k < t, (inps₁ k).2.1 = (inps₂ k).2.1
-  irqEq : ∀ k < t, (inps₁ k).2.2.1 = (inps₂ k).2.2.1
-  dbgEq : ∀ k < t, (inps₁ k).2.2.2.2.2.2.1 = (inps₂ k).2.2.2.2.2.2.1
-  rdwEq : ∀ k < t,
-    let out₁ := (cpuAclkStepFn (s₁ k).1 (feedRamsToCpuAclk (s₁ k).2
-      (feedCoreBusEnv (env₁ k) (inps₁ k)))).2
-    PublicSramRdwAgree (s₁ (k + 1)).2 (s₂ (k + 1)).2 (CoreBridge.projCmdsFromCoreOut out₁)
 
 /-! ## 3. Strict Axiom Hygiene Audit (`<= std3`, ZERO `Kraken.*`) -/
 

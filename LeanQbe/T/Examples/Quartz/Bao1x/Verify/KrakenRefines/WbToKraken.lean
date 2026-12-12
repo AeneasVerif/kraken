@@ -69,6 +69,7 @@ and Kraken's `RegFile 32`. -/
 @[expose] def memAgrees32 (hwMem : PhysMem) (krMem : Mem 32) : Prop :=
   ∀ (a : BitVec 32) (b : UInt8), krMem.get? a = some b → hwMem a = b.toBitVec
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Architectural coupling relation between a live Bao1x `(CoreWithRams, Bao1xBusEnvState,
 PipeGhost)` snapshot and a `Kraken.RISCV.MachineState 32`. -/
 structure Bao1xKrakenRel (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
@@ -533,7 +534,7 @@ private theorem addrInRange_of_pcInImage {baseAddr pc : BitVec 32} {sz : Nat}
   rw [int64_ofBitVec_zeroExtend_toNat] at hLo hHi
   exact ⟨hLo, hHi⟩
 
-theorem not_pcInImage_of_raOutside32 {baseAddr ra : BitVec 32} {sz : Nat}
+private theorem not_pcInImage_of_raOutside32 {baseAddr ra : BitVec 32} {sz : Nat}
     (hOut : RaOutside32 baseAddr sz ra) :
     ¬ pcInImage baseAddr sz (Int64.ofBitVec (ra.zeroExtend 64)) := by
   intro hIn

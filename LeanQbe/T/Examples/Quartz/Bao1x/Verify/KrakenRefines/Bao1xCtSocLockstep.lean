@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Bao1xCtCoreLo
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-@[expose] public section
+public section
 
 /-!
 # Baochip-1x `5,803`-FF `cram_axi` SoC CT Data-Independence Lockstep (100% Kraken-Free)
@@ -77,7 +77,7 @@ def AxiAddrSlicePubEq (a₁ a₂ : AxiAddrSliceState.qtype.interp) : Prop :=
 
 /-- Public partition of `AxiWPayload` (`37` FF): `strb` and `last` match (excludes secret 32-bit
 `data`!). -/
-def AxiWPayPubEq (p₁ p₂ : AxiWPayload.qtype.interp) : Prop :=
+@[expose] def AxiWPayPubEq (p₁ p₂ : AxiWPayload.qtype.interp) : Prop :=
   qget(p₁.strb) = qget(p₂.strb) ∧ qget(p₁.last) = qget(p₂.last)
 
 /-- Public partition of `AxiWSkidSliceState` (`77` FF): excludes secret `main.payload.data`,
@@ -115,6 +115,7 @@ def CrossbarWrPubEq (wr₁ wr₂ : CrossbarWrState.qtype.interp) : Prop :=
 def CrossbarPubEq (cb₁ cb₂ : CrossbarState.qtype.interp) : Prop :=
   CrossbarRdPubEq qget(cb₁.rd) qget(cb₂.rd) ∧ CrossbarWrPubEq qget(cb₁.wr) qget(cb₂.wr)
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Public partition of the entire `5,803`-FF `cram_axi` SoC (`CramAxiSocState`): excludes ONLY
 secret write data & stale idle address payloads inside `crossbar`; `adapter0`, `adapter1`,
 `fdreCosim`, `mboxSram0`, `mboxSram1`, and all `4,424` FFs of `csrSubsys` remain bit-exact `=`. -/
@@ -134,6 +135,7 @@ theorem SocPubEq.of_eq {s₁ s₂ : CramAxiSocState.interp} (h : s₁ = s₂) : 
             ⟨rfl, rfl, fun _ => ⟨rfl, rfl⟩, rfl, fun _ => ⟨rfl, rfl⟩⟩⟩⟩⟩,
          rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Whole-chip AXI4 valid-held & M0/M1 write-unused invariant linking `DbusAxiState` to
 `CrossbarState`:
 - `rdCtrlInv`/`wrCtrlInv`: while the crossbar address router holds an active `mAvalid` or
@@ -192,7 +194,7 @@ theorem CrossbarChipInv.of_fabricIdle (axi : DbusAxi.DbusAxiState.interp)
 /-- Whole-chip public agreement on `Bao1xBusEnvState`: strengthens `BusEnvPubEq` with exact
 agreement on `rRem`, `rId`, `bId` (making `env₁.m2WrIn = env₂.m2WrIn` exact `=` and `env₁.m2RdIn`
 identical on every non-`rdata` wire even when `rValid = 0#1`). -/
-def BusEnvChipPubEq (env₁ env₂ : Bao1xBusEnvState) : Prop :=
+@[expose] def BusEnvChipPubEq (env₁ env₂ : Bao1xBusEnvState) : Prop :=
   BusEnvPubEq env₁ env₂ ∧ env₁.rRem = env₂.rRem ∧ env₁.rId = env₂.rId ∧ env₁.bId = env₂.bId
 
 theorem busEnvChipPubEq_step {env₁ env₂ : Bao1xBusEnvState} {c₁ c₂ : Bao1xBusCmd}
@@ -371,7 +373,7 @@ theorem dbusAxiFullOut_chan_props {a₁ a₂ : DbusAxi.DbusAxiState.interp}
     exact ⟨rfl, rfl⟩
 
 /-- `addrRouterEval` data-independence: when `sAvalid = 0#1`, `sAid` and `top4` are masked out. -/
-theorem addrRouterEval_pubEq (rst sAid₁ sAid₂ : BitVec 1) (top4₁ top4₂ : BitVec 4)
+private theorem addrRouterEval_pubEq (rst sAid₁ sAid₂ : BitVec 1) (top4₁ top4₂ : BitVec 4)
     (sAvalid mAready extraHold mRcReady sCplId sCplValid : BitVec 1)
     (st : CrossbarAddrRouterState.qtype.interp)
     (hVal : sAvalid = 1#1 → sAid₁ = sAid₂ ∧ top4₁ = top4₂) :
@@ -391,7 +393,7 @@ theorem addrRouterEval_pubEq (rst sAid₁ sAid₂ : BitVec 1) (top4₁ top4₂ :
 /-- Generic address-router control invariant preservation (`rst = 0#1`): whenever `mAvalid' = 1#1`
 or `mRcValid' = 1#1`, the router has `state' = 1#1`, `sAready' = 0#1`, and the current cycle
 satisfied `ctrl.sAready = 0#1 ∧ P`. -/
-theorem addrRouterEval_ctrlInv {P : Prop}
+private theorem addrRouterEval_ctrlInv {P : Prop}
     (sAid : BitVec 1) (top4 : BitVec 4)
     (sAvalid mAready extraHold mRcReady sCplId sCplValid : BitVec 1)
     (st : CrossbarAddrRouterState.qtype.interp)
@@ -462,7 +464,7 @@ theorem addrRouterEval_ctrlInv {P : Prop}
 write address targets M2 (`decodeCrossbarAperture = (1#1, m2)`), `mAvalid' = 1 → mSelect' = m2`,
 `startTxn = 1 → mSelect' = m2 ∧ mDecerr' = 0`, and held `mWcValid` preserves `mSelect' = m2 ∧
 mDecerr' = 0`. -/
-theorem addrRouterEval_wrM2
+private theorem addrRouterEval_wrM2
     (sAid : BitVec 1) (top4 : BitVec 4)
     (sAvalid mAready extraHold mRcReady sCplId sCplValid : BitVec 1)
     (st : CrossbarAddrRouterState.qtype.interp)
@@ -515,7 +517,7 @@ theorem addrRouterEval_wrM2
       · exact hMAv rfl
 
 /-- `rdMasterEval` preserves `RdMasterPubEq` and emits identical public master outputs. -/
-theorem rdMasterEval_pubEq
+private theorem rdMasterEval_pubEq
     {m₁ m₂ : CrossbarRdMasterState.qtype.interp} (hPub : RdMasterPubEq m₁ m₂)
     (rst : BitVec 1) (sAr₁ sAr₂ : AxiSlaveAddrChan.qtype.interp)
     (intArV intRr mArr mRlast mRval : BitVec 1)
@@ -592,7 +594,7 @@ theorem rdMasterEval_pubEq
 
 /-- `wrMasterEval` preserves `WrMasterPubEq` (excluding secret `W` data words!) and emits identical
 public `intAwready`, `intWready`, valid-gated `mAw`, and valid-gated `mW.{strb, last}`. -/
-theorem wrMasterEval_pubEq
+private theorem wrMasterEval_pubEq
     {m₁ m₂ : CrossbarWrMasterState.qtype.interp} (hPub : WrMasterPubEq m₁ m₂)
     (rst : BitVec 1) (sAw₁ sAw₂ : AxiSlaveAddrChan.qtype.interp)
     (sWpay₁ sWpay₂ : AxiWPayload.qtype.interp)
@@ -825,7 +827,7 @@ theorem wrMasterEval_pubEq
 
 /-- An unused write master port (`intAwvalid = 0#1`, `intWvalid = 0#1`, all slice valids `0#1`)
 keeps all 3 slice valids `0#1`. -/
-theorem wrMasterEval_unused_pres
+private theorem wrMasterEval_unused_pres
     (m : CrossbarWrMasterState.qtype.interp) (rst : BitVec 1)
     (sAw : AxiSlaveAddrChan.qtype.interp) (sWpay : AxiWPayload.qtype.interp)
     (intBr mAwr mWr mBv : BitVec 1)
@@ -859,7 +861,7 @@ theorem wrMasterEval_unused_pres
 /-- `qAxiAxilAdapter.stepFn` data-independence when write channels are idle (`sAw.valid = 0#1 ∧
 sW.valid = 0#1`): if `sAr.valid` agrees and `sAr` agrees when valid, the entire `248`-FF next state
 is **bit-for-bit identical (`=`)** regardless of secret `sW.data` or stale `sAw`/`sAr` payloads! -/
-theorem qAxiAxilAdapter_stepFn_wrIdle_pubEq
+private theorem qAxiAxilAdapter_stepFn_wrIdle_pubEq
     (ad : AxiAxilAdapterState.qtype.interp)
     (inp₁ inp₂ : AxiAxilAdapterIn.qtype.interp)
     (hRst : qget(inp₁.rst) = qget(inp₂.rst))
@@ -958,7 +960,7 @@ private theorem qget_wrSt_s0 (a : CrossbarAddrRouterState.qtype.interp) (w : Bit
 /-- Read-channel crossbar (`259` FF) 1-cycle data-independence (`rst = 0#1`):
 preserves `CrossbarRdPubEq`, emits identical `sArready`, `mRready`, and valid-gated `mAr` ports,
 completely independent of secret `mRd[*].rdata` and stale `sAr` payloads! -/
-theorem stepCrossbarRdFn_pubEq
+private theorem stepCrossbarRdFn_pubEq
     {rd₁ rd₂ : CrossbarRdState.qtype.interp} (hPub : CrossbarRdPubEq rd₁ rd₂)
     {sAr₁ sAr₂ : AxiSlaveAddrChan.qtype.interp} (sRready : BitVec 1)
     {mRd₁ mRd₂ : AxiMasterRdInArray3.qtype.interp}
@@ -1121,7 +1123,7 @@ theorem stepCrossbarRdFn_pubEq
 preserves `CrossbarWrPubEq` and M0/M1 write-unused (`wrM01Unused`), emitting identical `sAwready`,
 `sWready`, `sB`, `mWb.bready`, valid-gated `mAw`, valid-gated `mW.{strb, last}`, and `0#1`
 valids on M0/M1 `mAw`/`mW`! -/
-theorem stepCrossbarWrFn_pubEq
+private theorem stepCrossbarWrFn_pubEq
     {wr₁ wr₂ : CrossbarWrState.qtype.interp} (hPub : CrossbarWrPubEq wr₁ wr₂)
     {sAw₁ sAw₂ : AxiSlaveAddrChan.qtype.interp} {sW₁ sW₂ : AxiWChan.qtype.interp}
     (sBready : BitVec 1) (mWr : AxiMasterWrInArray3.qtype.interp)
@@ -1479,45 +1481,455 @@ private theorem wToAdapter_valid (c : AxiWChan.qtype.interp) :
     qget((wToAdapter (var := QType.interp) (fn := QType.interpFn) (.var c)).interp .valid) =
       qget(c.valid) := rfl
 
-private theorem bindQFns_congr_eq_cl {a b t1 t2 : QType}
-    {f : QFns QType.interp QType.interpFn t1 t2}
-    {body : (t1.interp → t2.interp) → QFns QType.interp QType.interpFn a b}
-    {x : a.interp} {y : b.interp}
-    (h : ∀ g : t1.interp → t2.interp, (body g).interp x = y) :
-    (bindQFns f body).interp x = y := by
-  rw [FastWf.bindQFns_interp]; exact h f.interp
+private theorem qeexpr_bind_elim_soc {α β : QType} {name : String} {P : β.interp → Prop}
+    (e : QEExpr QType.interp QType.interpFn α)
+    (f : α.interp → QEExpr QType.interp QType.interpFn β)
+    (h : ∀ v : α.interp, v = e.interp → P (f v).interp) :
+    P (QEExpr.bind name e f).interp := h e.interp rfl
 
-private theorem bindQFns_pair_elim_cl {a b t1 t2 : QType}
-    {f : QFns QType.interp QType.interpFn t1 t2}
-    {body₁ body₂ : (t1.interp → t2.interp) → QFns QType.interp QType.interpFn a b}
-    {x₁ x₂ : a.interp} {P : b.interp → b.interp → Prop}
-    (h : ∀ g : t1.interp → t2.interp, P ((body₁ g).interp x₁) ((body₂ g).interp x₂)) :
-    P ((bindQFns f body₁).interp x₁) ((bindQFns f body₂).interp x₂) := by
-  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp]; exact h f.interp
+private theorem qvec3_getD_soc {α : Type} (d : α) (v : QVec α 3) :
+    v.getD d (0#2).toNat = qvec3Get v ⟨0, by decide⟩ ∧
+    v.getD d (1#2).toNat = qvec3Get v ⟨1, by decide⟩ ∧
+    v.getD d (2#2).toNat = qvec3Get v ⟨2, by decide⟩ := by
+  match v with | .cons _ (.cons _ (.cons _ .nil)) => exact ⟨rfl, rfl, rfl⟩
 
-private theorem bindQFns_pair_elim_eq_cl {a b t1 t2 : QType}
-    {f : QFns QType.interp QType.interpFn t1 t2}
-    {body₁ body₂ : (t1.interp → t2.interp) → QFns QType.interp QType.interpFn a b}
-    {x₁ x₂ : a.interp} {P : b.interp → b.interp → Prop}
-    (h : ∀ g : t1.interp → t2.interp, g = f.interp →
-      P ((body₁ g).interp x₁) ((body₂ g).interp x₂)) :
-    P ((bindQFns f body₁).interp x₁) ((bindQFns f body₂).interp x₂) := by
-  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp]; exact h f.interp rfl
+private theorem addrToAdapter_eq_var (c : QExpr QType.interp QType.interpFn AxiAddrChan.qtype) :
+    (addrToAdapter (var := QType.interp) (fn := QType.interpFn) c).interp =
+    (addrToAdapter (var := QType.interp) (fn := QType.interpFn) (.var c.interp)).interp := rfl
 
-private theorem bindQFns_const_replace_cl {a b t1 t2 : QType}
-    {f : QFns QType.interp QType.interpFn t1 t2}
-    {body : (t1.interp → t2.interp) → QFns QType.interp QType.interpFn a b}
-    {x₁ x₂ : a.interp} {y₁ y₂ : t2.interp} {P : b.interp → b.interp → Prop}
-    (h1 : (body f.interp).interp x₁ = (body (fun _ => y₁)).interp x₁)
-    (h2 : (body f.interp).interp x₂ = (body (fun _ => y₂)).interp x₂)
-    (hP : P ((body (fun _ => y₁)).interp x₁) ((body (fun _ => y₂)).interp x₂)) :
-    P ((bindQFns f body).interp x₁) ((bindQFns f body).interp x₂) := by
-  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, h1, h2]; exact hP
+private theorem wToAdapter_eq_var (c : QExpr QType.interp QType.interpFn AxiWChan.qtype) :
+    (wToAdapter (var := QType.interp) (fn := QType.interpFn) c).interp =
+    (wToAdapter (var := QType.interp) (fn := QType.interpFn) (.var c.interp)).interp := rfl
 
-set_option maxHeartbeats 800000 in
-/-- Fast O(1) 2-run congruence for the non-crossbar components of `qCramAxiSoc.stepFn`
+private theorem mkMboxRamCmd_eq_var
+    (fifo : QExpr QType.interp QType.interpFn Mailbox.SyncFifoState.qtype)
+    (we re : QExpr QType.interp QType.interpFn .bool)
+    (wdata : QExpr QType.interp QType.interpFn (.bits 32)) :
+    (mkMboxRamCmd (var := QType.interp) (fn := QType.interpFn) fifo we re wdata).interp =
+    (mkMboxRamCmd (var := QType.interp) (fn := QType.interpFn)
+      (.var fifo.interp) (.var we.interp) (.var re.interp) (.var wdata.interp)).interp := rfl
+
+private abbrev NonCbCoreFn : Type :=
+  AxiAxilAdapterState.qtype.interp → AxiAxilAdapterState.qtype.interp →
+  SramWrappers.FdreState.qtype.interp →
+  (SramWrappers.RamObsState SramWrappers.geom1024x32.dataW).interp →
+  (SramWrappers.RamObsState SramWrappers.geom1024x32.dataW).interp →
+  CsrSubsys.CsrSubsysState.interp →
+  SocClockTicks.qtype.interp → BitVec 1 → CramAxiSoc.AxiLiteRsp.qtype.interp →
+  BitVec 1 → BitVec 1 → BitVec 1 → (QType.array (.bits 16) 20).interp →
+  SocExtMboxIn.qtype.interp → SocCoreUserExtIn.qtype.interp → BitVec 8 → BitVec 1 →
+  SocIdleExtIn.qtype.interp → MboxSramExtIn.qtype.interp →
+  BitVec 1 → BitVec 1 → BitVec 1 → BitVec 1 → BitVec 1 →
+  CsrSubsys.CsrSubsysOut.qtype.interp × SramWrappers.FdreState.qtype.interp ×
+  (SramWrappers.RamObsState SramWrappers.geom1024x32.dataW).interp ×
+  (SramWrappers.RamObsState SramWrappers.geom1024x32.dataW).interp ×
+  CsrSubsys.CsrSubsysState.interp × BitVec 32 × BitVec 1 × BitVec 1 × BitVec 32 ×
+  (SramWrappers.RamOut SramWrappers.geom1024x32).interp ×
+  (SramWrappers.RamOut SramWrappers.geom1024x32).interp
+
+private abbrev mkAdInOfCb (i : Fin 3) (cbo : CrossbarOut.qtype.interp)
+    (awr wr : BitVec 1) (b : AxiLiteB.qtype.interp) (arr : BitVec 1) (r : AxiLiteR.qtype.interp) :
+    AxiAxilAdapterIn.qtype.interp :=
+  (0#1,
+   (addrToAdapter (var := QType.interp) (fn := QType.interpFn)
+     (.var (qvec3Get qget(cbo.mAw.ports) i))).interp,
+   (wToAdapter (var := QType.interp) (fn := QType.interpFn)
+     (.var (qvec3Get qget(cbo.mWb.w) i))).interp,
+   qvec3Get qget(cbo.mWb.bready) i,
+   (addrToAdapter (var := QType.interp) (fn := QType.interpFn)
+     (.var (qvec3Get qget(cbo.mAr.ports) i))).interp,
+   qvec3Get qget(cbo.mRready) i, awr, wr, b, arr, r, ())
+
+/-- Single-run O(N) DAG-preserving peel of `qCramAxiSoc.stepFn` under
+`tickAclkPos = 1#1 ∧ rst = 0#1` expressing all non-crossbar next states and public outputs via
+shared non-crossbar inputs + 5 M2 tap bits + M0/M1 crossbar outputs. -/
+private theorem qCramAxiSoc_nonCb_peel :
+    ∃ (fCore : NonCbCoreFn),
+      ∀ (s : CramAxiSocState.interp) (i : CramAxiSocIn.interp) (cbo : CrossbarOut.qtype.interp),
+        qget(i.ticks.tickAclkPos) = 1#1 → qget(i.rst) = 0#1 →
+        (qAxiCrossbar.stepFn qget(s.crossbar) (cbInOfSoc s i)).2 = cbo →
+        let res := qCramAxiSoc.stepFn s i
+        let w := fCore qget(s.adapter0) qget(s.adapter1) qget(s.fdreCosim)
+          qget(s.mboxSram0) qget(s.mboxSram1) qget(s.csrSubsys)
+          qget(i.ticks) qget(i.jtagTrstN) qget(i.pAxiRsp)
+          qget(i.m2WrIn.bvalid) qget(i.m2RdIn.rvalid) qget(i.m2RdIn.rlast)
+          qget(i.irqBanks) qget(i.extMbox) qget(i.coreUserExt) qget(i.trimmingReset)
+          qget(i.debugResetOut) qget(i.idleExt) qget(i.mboxSram)
+          qget((qvec3Get qget(cbo.mAr.ports) ⟨2, by decide⟩) .valid)
+          (qvec3Get qget(cbo.mRready) ⟨2, by decide⟩)
+          qget((qvec3Get qget(cbo.mAw.ports) ⟨2, by decide⟩) .valid)
+          qget((qvec3Get qget(cbo.mWb.w) ⟨2, by decide⟩) .valid)
+          (qvec3Get qget(cbo.mWb.bready) ⟨2, by decide⟩)
+        (qget(res.1 .fdreCosim), qget(res.1 .mboxSram0), qget(res.1 .mboxSram1),
+         qget(res.1 .csrSubsys), qget(res.2 .cpuIrq), qget(res.2 .vexReset),
+         qget(res.2 .vexDebugReset), qget(res.2 .externalResetVector),
+         qget(res.2 .mboxRam0), qget(res.2 .mboxRam1)) = w.2 ∧
+        qget(res.1 .adapter0) = (qAxiAxilAdapter.stepFn qget(s.adapter0)
+          (mkAdInOfCb ⟨0, by decide⟩ cbo qget(i.pAxiRsp.awready) qget(i.pAxiRsp.wready)
+            qget(i.pAxiRsp.b) qget(i.pAxiRsp.arready) qget(i.pAxiRsp.r))).1 ∧
+        qget(res.1 .adapter1) = (qAxiAxilAdapter.stepFn qget(s.adapter1)
+          (mkAdInOfCb ⟨1, by decide⟩ cbo qget(w.1 .csrRsp.awReady) qget(w.1 .csrRsp.wReady)
+            (qget(w.1 .csrRsp.bResp), qget(w.1 .csrRsp.bValid), ()) qget(w.1 .csrRsp.arReady)
+            (qget(w.1 .csrRsp.rData), qget(w.1 .csrRsp.rResp),
+             qget(w.1 .csrRsp.rValid), ()))).1 := by
+  let mkF : NonCbCoreFn :=
+    fun ad0 ad1 fd0 ms0 ms1 csr0 tks jTr pRsp m2Wb m2Rv m2Rl irq eMb cuE trim dbgO
+      idle mbSr ar2V rr2 aw2V w2V br2 =>
+    let ad0Out := (adapterCombOut (var := QType.interp) (fn := QType.interpFn) (.var ad0)).interp
+    let ad1Out := (adapterCombOut (var := QType.interp) (fn := QType.interpFn) (.var ad1)).interp
+    let csrBusIn : CsrBus.CsrBusCore.qtype.interp :=
+      (qget(ad1Out.mAw.valid), qget(ad1Out.mW.valid), qget(ad1Out.mBready),
+       qget(ad1Out.mAr.valid), qget(ad1Out.mRready),
+       qget(ad1Out.mAw.addr).extractLsb' 2 30, qget(ad1Out.mAr.addr).extractLsb' 2 30,
+       qget(ad1Out.mW.strb), qget(ad1Out.mW.data), ())
+    let brPre := (CsrBus.csrBridgeFn QType.interp QType.interpFn).interp
+      (0#1, qget(csr0.bridge), csrBusIn, 0#32, ())
+    let csrTxn := qget(brPre.txn)
+    let mbSt := qget(csr0.mailbox.mailbox); let mcSt := qget(csr0.mailbox.mbClient)
+    let txFifo := qget(mbSt.txFifo); let rxFifo := qget(mbSt.rxFifo)
+    let lb := qget(mbSt.loopback)
+    let mAbInProg := qget(mbSt.endpoint.fsm.abortInProgress)
+    let mWdataRe := qget(mbSt.endpoint.csr.wdata.re)
+    let mcWdataRe := qget(mcSt.endpoint.csr.wdata.re)
+    let txWritable := BitVec.ofBool (BitVec.ofBool (qget(txFifo.level) == 1024#11) == 0#1)
+    let rxWritable := BitVec.ofBool (BitVec.ofBool (qget(rxFifo.level) == 1024#11) == 0#1)
+    let mbRValid := if (lb != 0#1) = true then (mcWdataRe ||| qget(mcSt.wPending))
+      else qget(eMb.wValid)
+    let mbRReady := rxWritable &&& mbRValid
+    let mcRdataWe := (CsrBus.csrHitRe (var := QType.interp) (fn := QType.interpFn) (.var csrTxn)
+      AddrMap.bankMbClient Mailbox.offRdata).interp
+    let mRdataWe := (CsrBus.csrHitRe (var := QType.interp) (fn := QType.interpFn) (.var csrTxn)
+      AddrMap.bankMailbox Mailbox.offRdata).interp
+    let mbWReady := if (lb != 0#1) = true then mcRdataWe else qget(eMb.rReady)
+    let txDoWr := mWdataRe &&& (txWritable &&& BitVec.ofBool (mAbInProg == 0#1))
+    let txDoRd := BitVec.ofBool (BitVec.ofBool (qget(txFifo.level) == 0#11) == 0#1) &&&
+      (BitVec.ofBool (qget(txFifo.readable) == 0#1) ||| mbWReady)
+    let rxDoWr := mbRReady &&& BitVec.ofBool (mAbInProg == 0#1)
+    let rxDoRd := BitVec.ofBool (BitVec.ofBool (qget(rxFifo.level) == 0#11) == 0#1) &&&
+      (BitVec.ofBool (qget(rxFifo.readable) == 0#1) ||| mRdataWe)
+    let rxWData := if (lb != 0#1) = true then qget(mcSt.endpoint.csr.wdata.storage)
+      else qget(eMb.wDat)
+    let txCmd := (mkMboxRamCmd (var := QType.interp) (fn := QType.interpFn) (.var txFifo)
+      (.var txDoWr) (.var txDoRd) (.var qget(mbSt.endpoint.csr.wdata.storage))).interp
+    let rxCmd := (mkMboxRamCmd (var := QType.interp) (fn := QType.interpFn) (.var rxFifo)
+      (.var rxDoWr) (.var rxDoRd) (.var rxWData)).interp
+    let rb0 := qget(mbSr.rbif0); let rb1 := qget(mbSr.rbif1)
+    let ram0In : (SramWrappers.RamIn SramWrappers.geom1024x32).interp :=
+      (qget(tks.tickAclkNeg), 0#1, qget(mbSr.aclk), txCmd, qget(mbSr.sramTrm),
+       (qget(mbSr.rbif0Ramclk), qget(rb0.ramcen), qget(rb0.ramaddr), 0#32, 0#1, 0#32, ()),
+       (qget(mbSr.rbif0Ramclkb), qget(rb0.ramcenb), qget(rb0.ramaddrb), qget(rb0.ramwenb),
+        0#1, qget(rb0.ramwdatab), ()),
+       qget(rb0.ramtrm), qget(mbSr.cmBist), qget(mbSr.cmAtpg), qget(mbSr.bbOutQa0), ())
+    let ram1In : (SramWrappers.RamIn SramWrappers.geom1024x32).interp :=
+      (qget(tks.tickAclkNeg), 0#1, qget(mbSr.aclk), rxCmd, qget(mbSr.sramTrm),
+       (qget(mbSr.rbif0Ramclk), qget(rb1.ramcen), qget(rb1.ramaddr), 0#32, 0#1, 0#32, ()),
+       (qget(mbSr.rbif0Ramclkb), qget(rb1.ramcenb), qget(rb1.ramaddrb), qget(rb1.ramwenb),
+        0#1, qget(rb1.ramwdatab), ()),
+       qget(rb1.ramtrm), qget(mbSr.cmBist), qget(mbSr.cmAtpg), qget(mbSr.bbOutQa1), ())
+    let ram0Pair := SramWrappers.qRam1024x32Unmasked.stepFn ms0 ram0In
+    let ram1Pair := SramWrappers.qRam1024x32Unmasked.stepFn ms1 ram1In
+    let mboxSideIn : Mailbox.MailboxSideIn.qtype.interp :=
+      (qget(eMb.wValid), qget(eMb.wDone), qget(eMb.wAbort), qget(eMb.rReady),
+       qget(ram1Pair.2 .rdData), qget(ram0Pair.2 .rdData), ())
+    let cuSideIn : CoreUser.CoreUserSideIn.qtype.interp :=
+      (qget(fd0.q), qget(cuE.satpAsid), qget(cuE.privilege), qget(cuE.defaultUser),
+       qget(cuE.defaultMm), ())
+    let idleMonIn : CsrSubsys.CsrIdleMonIn.qtype.interp :=
+      (qget(idle.wfiActive),
+       (qget(idle.ibusArValid), qget(idle.ibusRValid), qget(idle.ibusRReady),
+        qget(idle.ibusRLast), ()),
+       (ar2V, m2Rv, rr2, m2Rl, ()),
+       (aw2V, w2V, m2Wb, br2, ()),
+       (qget(ad0Out.mAr.valid), qget(pRsp.r.valid), qget(ad0Out.mRready), ()),
+       (qget(ad0Out.mAw.valid), qget(ad0Out.mW.valid), qget(pRsp.b.valid),
+        qget(ad0Out.mBready), ()), ())
+    let csrIn : CsrSubsys.CsrSubsysIn.qtype.interp :=
+      ((1#1, qget(tks.tickAonPos), ()), 0#1, csrBusIn, irq, mboxSideIn, cuSideIn,
+       trim, dbgO, idleMonIn, ())
+    let csrPair := CsrSubsys.qCsrSubsys.stepFn csr0 csrIn
+    let fdRun := (SramWrappers.qFdreCosim.stepFn fd0
+      (0#1, qget(csrPair.2 .coreuserProtectCe), 1#1, ())).1
+    let ms0Nxt := if (qget(tks.tickAclkNeg) != 0#1) = true then ram0Pair.1 else ms0
+    let ms1Nxt := if (qget(tks.tickAclkNeg) != 0#1) = true then ram1Pair.1 else ms1
+    let cpuIrq := BitVec.cast (Nat.add_comm 1 ((24 + 6) + 1))
+      (0#1 ++ BitVec.cast (Nat.add_comm 1 (24 + 6))
+        (qget(csrPair.2 .extIrq30) ++ BitVec.cast (Nat.add_comm 6 24)
+          (0#6 ++ qget(csrPair.2 .extIrq23_0))))
+    let extRst := BitVec.cast (Nat.add_comm 10 (14 + 8))
+      (0x180#10 ++ BitVec.cast (Nat.add_comm 8 14) (trim ++ 0#14))
+    (csrPair.2, fdRun, ms0Nxt, ms1Nxt, csrPair.1, cpuIrq, qget(csrPair.2 .vexReset),
+     BitVec.ofBool (jTr == 0#1), extRst, ram0Pair.2, ram1Pair.2)
+  refine ⟨mkF, fun s i cbo hP hR hCbo => ?_⟩
+  subst hCbo
+  rcases s with ⟨cb0, ad0, ad1, fd0, ms0, ms1, csr0, ⟨⟩⟩
+  rcases i with ⟨⟨tkPos, tkAon, tkNeg, ⟨⟩⟩, rst0, jTr, dAw, dW, dBr, dAr, dRr, pRsp,
+    m2W, m2R, irq, eMb, cuE, trim, dbgO, idle, mbSr, ⟨⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hP hR; subst hP hR
+  let P : CramAxiSocState.interp × CramAxiSocOut.interp → Prop := fun res =>
+    let s : CramAxiSocState.interp := (cb0, ad0, ad1, fd0, ms0, ms1, csr0, ())
+    let i : CramAxiSocIn.interp :=
+      ((1#1, tkAon, tkNeg, ()), 0#1, jTr, dAw, dW, dBr, dAr, dRr, pRsp,
+       m2W, m2R, irq, eMb, cuE, trim, dbgO, idle, mbSr, ())
+    let cbo := (qAxiCrossbar.stepFn qget(s.crossbar) (cbInOfSoc s i)).2
+    let w := mkF qget(s.adapter0) qget(s.adapter1) qget(s.fdreCosim)
+      qget(s.mboxSram0) qget(s.mboxSram1) qget(s.csrSubsys)
+      qget(i.ticks) qget(i.jtagTrstN) qget(i.pAxiRsp)
+      qget(i.m2WrIn.bvalid) qget(i.m2RdIn.rvalid) qget(i.m2RdIn.rlast)
+      qget(i.irqBanks) qget(i.extMbox) qget(i.coreUserExt) qget(i.trimmingReset)
+      qget(i.debugResetOut) qget(i.idleExt) qget(i.mboxSram)
+      qget((qvec3Get qget(cbo.mAr.ports) ⟨2, by decide⟩) .valid)
+      (qvec3Get qget(cbo.mRready) ⟨2, by decide⟩)
+      qget((qvec3Get qget(cbo.mAw.ports) ⟨2, by decide⟩) .valid)
+      qget((qvec3Get qget(cbo.mWb.w) ⟨2, by decide⟩) .valid)
+      (qvec3Get qget(cbo.mWb.bready) ⟨2, by decide⟩)
+    (qget(res.1 .fdreCosim), qget(res.1 .mboxSram0), qget(res.1 .mboxSram1),
+     qget(res.1 .csrSubsys), qget(res.2 .cpuIrq), qget(res.2 .vexReset),
+     qget(res.2 .vexDebugReset), qget(res.2 .externalResetVector),
+     qget(res.2 .mboxRam0), qget(res.2 .mboxRam1)) = w.2 ∧
+    qget(res.1 .adapter0) = (qAxiAxilAdapter.stepFn qget(s.adapter0)
+      (mkAdInOfCb ⟨0, by decide⟩ cbo qget(i.pAxiRsp.awready) qget(i.pAxiRsp.wready)
+        qget(i.pAxiRsp.b) qget(i.pAxiRsp.arready) qget(i.pAxiRsp.r))).1 ∧
+    qget(res.1 .adapter1) = (qAxiAxilAdapter.stepFn qget(s.adapter1)
+      (mkAdInOfCb ⟨1, by decide⟩ cbo qget(w.1 .csrRsp.awReady) qget(w.1 .csrRsp.wReady)
+        (qget(w.1 .csrRsp.bResp), qget(w.1 .csrRsp.bValid), ()) qget(w.1 .csrRsp.arReady)
+        (qget(w.1 .csrRsp.rData), qget(w.1 .csrRsp.rResp), qget(w.1 .csrRsp.rValid), ()))).1
+  change P (qCramAxiSoc.stepFn _ _)
+  dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
+  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+      FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+      FastWf.bindQFns_interp]; dsimp only [QFns.interp]
+  generalize hCbFn : (qAxiCrossbar.step QType.interp QType.interpFn).interp = cbFn
+  generalize (crossbarAsyncRstFn QType.interp QType.interpFn).interp = cbAsyncFn
+  generalize hAdFn : (qAxiAxilAdapter.step QType.interp QType.interpFn).interp = adFn
+  generalize hFdFn : (SramWrappers.qFdreCosim.step QType.interp QType.interpFn).interp = fdFn
+  generalize hRmFn : (SramWrappers.qRam1024x32Unmasked.step QType.interp QType.interpFn).interp =
+    ramFn
+  generalize hBrFn : (CsrBus.csrBridgeFn QType.interp QType.interpFn).interp = brFn
+  generalize hCsFn : (CsrSubsys.qCsrSubsys.step QType.interp QType.interpFn).interp = csrFn
+  apply qeexpr_bind_elim_soc; intro ad0Out hAd0Out; apply qeexpr_bind_elim_soc; intro ad1Out hAd1Out
+  apply qeexpr_bind_elim_soc; intro m0Wr hM0Wr; apply qeexpr_bind_elim_soc; intro m1Wr hM1Wr
+  apply qeexpr_bind_elim_soc; intro m0Rd hM0Rd; apply qeexpr_bind_elim_soc; intro m1Rd hM1Rd
+  apply qeexpr_bind_elim_soc; intro mWrArr hMWrArr; apply qeexpr_bind_elim_soc; intro mRdArr hMRdArr
+  apply qeexpr_bind_elim_soc; intro cbIn hCbIn; apply qeexpr_bind_elim_soc; intro csrBusIn hCsrBusIn
+  apply qeexpr_bind_elim_soc; intro brPre hBrPre; apply qeexpr_bind_elim_soc; intro txCmd hTxCmd
+  apply qeexpr_bind_elim_soc; intro rxCmd hRxCmd; apply qeexpr_bind_elim_soc; intro ram0In hRam0In
+  apply qeexpr_bind_elim_soc; intro ram1In hRam1In
+  apply qeexpr_bind_elim_soc; intro mboxSideIn hMbSide
+  apply qeexpr_bind_elim_soc; intro cuSideIn hCuSide
+  apply qeexpr_bind_elim_soc; intro idleMonIn hIdleMon
+  apply qeexpr_bind_elim_soc; intro csrIn hCsrIn; apply qeexpr_bind_elim_soc; intro ad0SAw hAd0SAw
+  apply qeexpr_bind_elim_soc; intro ad0SW hAd0SW; apply qeexpr_bind_elim_soc; intro ad0SAr hAd0SAr
+  apply qeexpr_bind_elim_soc; intro ad0In hAd0In; apply qeexpr_bind_elim_soc; intro ad1SAw hAd1SAw
+  apply qeexpr_bind_elim_soc; intro ad1SW hAd1SW; apply qeexpr_bind_elim_soc; intro ad1SAr hAd1SAr
+  apply qeexpr_bind_elim_soc; intro ad1In hAd1In; apply qeexpr_bind_elim_soc; intro fdRes hFdRes
+  apply qeexpr_bind_elim_soc; intro fdNxt hFdNxt; apply qeexpr_bind_elim_soc; intro st' hSt'
+  apply qeexpr_bind_elim_soc; intro pAxiReq _; apply qeexpr_bind_elim_soc; intro out hOut
+  change P (st', out)
+  dsimp only [P, mkF, mkAdInOfCb, QSeqModule.stepFn, cbInOfSoc]
+  rw [hCbFn, hAdFn, hFdFn, hRmFn, hBrFn, hCsFn]
+  have hCbInEq : cbIn = (0#1, dAw, dW, dBr, dAr, dRr,
+      (QVec.cons (adWrIn ad0Out) (QVec.cons (adWrIn ad1Out) (QVec.cons m2W QVec.nil)), ()),
+      (QVec.cons (adRdIn ad0Out) (QVec.cons (adRdIn ad1Out) (QVec.cons m2R QVec.nil)), ()),
+      ()) := by
+    rw [hCbIn, hMWrArr, hMRdArr, hM0Wr, hM1Wr, hM0Rd, hM1Rd]; rfl
+  let cbPair := cbFn (cb0, cbIn)
+  have hCsrBusEq : csrBusIn = (qget(ad1Out.mAw.valid), qget(ad1Out.mW.valid), qget(ad1Out.mBready),
+      qget(ad1Out.mAr.valid), qget(ad1Out.mRready), qget(ad1Out.mAw.addr).extractLsb' 2 30,
+      qget(ad1Out.mAr.addr).extractLsb' 2 30, qget(ad1Out.mW.strb), qget(ad1Out.mW.data), ()) := by
+    rw [hCsrBusIn]; rfl
+  have hBrPreEq : brPre = brFn (0#1, qget(csr0.bridge), csrBusIn, 0#32, ()) := by
+    rw [hBrPre]; rfl
+  have hRam0Eq : ram0In = (tkNeg, 0#1, qget(mbSr.aclk), txCmd, qget(mbSr.sramTrm),
+      (qget(mbSr.rbif0Ramclk), qget(mbSr.rbif0.ramcen), qget(mbSr.rbif0.ramaddr),
+       0#32, 0#1, 0#32, ()),
+      (qget(mbSr.rbif0Ramclkb), qget(mbSr.rbif0.ramcenb), qget(mbSr.rbif0.ramaddrb),
+       qget(mbSr.rbif0.ramwenb), 0#1, qget(mbSr.rbif0.ramwdatab), ()),
+      qget(mbSr.rbif0.ramtrm), qget(mbSr.cmBist), qget(mbSr.cmAtpg), qget(mbSr.bbOutQa0), ()) := by
+    rw [hRam0In]; rfl
+  have hRam1Eq : ram1In = (tkNeg, 0#1, qget(mbSr.aclk), rxCmd, qget(mbSr.sramTrm),
+      (qget(mbSr.rbif0Ramclk), qget(mbSr.rbif1.ramcen), qget(mbSr.rbif1.ramaddr),
+       0#32, 0#1, 0#32, ()),
+      (qget(mbSr.rbif0Ramclkb), qget(mbSr.rbif1.ramcenb), qget(mbSr.rbif1.ramaddrb),
+       qget(mbSr.rbif1.ramwenb), 0#1, qget(mbSr.rbif1.ramwdatab), ()),
+      qget(mbSr.rbif1.ramtrm), qget(mbSr.cmBist), qget(mbSr.cmAtpg), qget(mbSr.bbOutQa1), ()) := by
+    rw [hRam1In]; rfl
+  have hMbSideEq : mboxSideIn = (qget(eMb.wValid), qget(eMb.wDone), qget(eMb.wAbort),
+      qget(eMb.rReady), qget((ramFn (ms1, ram1In)).2 .rdData),
+      qget((ramFn (ms0, ram0In)).2 .rdData), ()) := by
+    rw [hMbSide]; rfl
+  have hCuSideEq : cuSideIn = (qget(fd0.q), qget(cuE.satpAsid), qget(cuE.privilege),
+      qget(cuE.defaultUser), qget(cuE.defaultMm), ()) := by
+    rw [hCuSide]; rfl
+  have hIdleEq : idleMonIn = (qget(idle.wfiActive),
+      (qget(idle.ibusArValid), qget(idle.ibusRValid), qget(idle.ibusRReady),
+       qget(idle.ibusRLast), ()),
+      (qget((qvec3Get qget(cbPair.2 .mAr.ports) ⟨2, by decide⟩) .valid), qget(m2R.rvalid),
+       qvec3Get qget(cbPair.2 .mRready) ⟨2, by decide⟩, qget(m2R.rlast), ()),
+      (qget((qvec3Get qget(cbPair.2 .mAw.ports) ⟨2, by decide⟩) .valid),
+       qget((qvec3Get qget(cbPair.2 .mWb.w) ⟨2, by decide⟩) .valid), qget(m2W.bvalid),
+       qvec3Get qget(cbPair.2 .mWb.bready) ⟨2, by decide⟩, ()),
+      (qget(ad0Out.mAr.valid), qget(pRsp.r.valid), qget(ad0Out.mRready), ()),
+      (qget(ad0Out.mAw.valid), qget(ad0Out.mW.valid), qget(pRsp.b.valid),
+       qget(ad0Out.mBready), ()), ()) := by
+    rw [hIdleMon]
+    dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+      QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
+      QType.default, QType.defaultStruct]
+    rw [(qvec3_getD_soc _ _).2.2, (qvec3_getD_soc _ _).2.2, (qvec3_getD_soc _ _).2.2,
+        (qvec3_getD_soc _ _).2.2, (qvec3_getD_soc _ _).2.2]
+    rfl
+  have hCsrInEq : csrIn = ((1#1, tkAon, ()), 0#1, csrBusIn, irq, mboxSideIn, cuSideIn,
+      trim, dbgO, idleMonIn, ()) := by
+    rw [hCsrIn]; rfl
+  let csrPair := csrFn (csr0, csrIn)
+  have hAd0InEq : ad0In = mkAdInOfCb ⟨0, by decide⟩ cbPair.2
+      qget(pRsp.awready) qget(pRsp.wready) qget(pRsp.b) qget(pRsp.arready) qget(pRsp.r) := by
+    have hA : ad0SAw = (addrToAdapter (var := QType.interp) (fn := QType.interpFn)
+        (.var (qvec3Get qget(cbPair.2 .mAw.ports) ⟨0, by decide⟩))).interp := by
+      rw [hAd0SAw, addrToAdapter_eq_var]
+      dsimp only [QExpr.interp, QPath.get, QType.structGetAt]
+      exact congrArg (fun x =>
+        (addrToAdapter (var := QType.interp) (fn := QType.interpFn) (.var x)).interp)
+        (qvec3_getD_soc _ _).1
+    have hW : ad0SW = (wToAdapter (var := QType.interp) (fn := QType.interpFn)
+        (.var (qvec3Get qget(cbPair.2 .mWb.w) ⟨0, by decide⟩))).interp := by
+      rw [hAd0SW, wToAdapter_eq_var]
+      dsimp only [QExpr.interp, QPath.get, QType.structGetAt]
+      exact congrArg (fun x =>
+        (wToAdapter (var := QType.interp) (fn := QType.interpFn) (.var x)).interp)
+        (qvec3_getD_soc _ _).1
+    have hR : ad0SAr = (addrToAdapter (var := QType.interp) (fn := QType.interpFn)
+        (.var (qvec3Get qget(cbPair.2 .mAr.ports) ⟨0, by decide⟩))).interp := by
+      rw [hAd0SAr, addrToAdapter_eq_var]
+      dsimp only [QExpr.interp, QPath.get, QType.structGetAt]
+      exact congrArg (fun x =>
+        (addrToAdapter (var := QType.interp) (fn := QType.interpFn) (.var x)).interp)
+        (qvec3_getD_soc _ _).1
+    rw [hAd0In, hA, hW, hR]; generalize AxiAxilAdapterIn.qtype.default = d
+    rcases d with ⟨_, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+    dsimp only [mkAdInOfCb, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+      QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
+    rw [(qvec3_getD_soc _ _).1, (qvec3_getD_soc _ _).1]
+  have hAd1InEq : ad1In = mkAdInOfCb ⟨1, by decide⟩ cbPair.2
+      qget(csrPair.2 .csrRsp.awReady) qget(csrPair.2 .csrRsp.wReady)
+      (qget(csrPair.2 .csrRsp.bResp), qget(csrPair.2 .csrRsp.bValid), ())
+      qget(csrPair.2 .csrRsp.arReady)
+      (qget(csrPair.2 .csrRsp.rData), qget(csrPair.2 .csrRsp.rResp),
+       qget(csrPair.2 .csrRsp.rValid), ()) := by
+    have hA : ad1SAw = (addrToAdapter (var := QType.interp) (fn := QType.interpFn)
+        (.var (qvec3Get qget(cbPair.2 .mAw.ports) ⟨1, by decide⟩))).interp := by
+      rw [hAd1SAw, addrToAdapter_eq_var]
+      dsimp only [QExpr.interp, QPath.get, QType.structGetAt]
+      exact congrArg (fun x =>
+        (addrToAdapter (var := QType.interp) (fn := QType.interpFn) (.var x)).interp)
+        (qvec3_getD_soc _ _).2.1
+    have hW : ad1SW = (wToAdapter (var := QType.interp) (fn := QType.interpFn)
+        (.var (qvec3Get qget(cbPair.2 .mWb.w) ⟨1, by decide⟩))).interp := by
+      rw [hAd1SW, wToAdapter_eq_var]
+      dsimp only [QExpr.interp, QPath.get, QType.structGetAt]
+      exact congrArg (fun x =>
+        (wToAdapter (var := QType.interp) (fn := QType.interpFn) (.var x)).interp)
+        (qvec3_getD_soc _ _).2.1
+    have hR : ad1SAr = (addrToAdapter (var := QType.interp) (fn := QType.interpFn)
+        (.var (qvec3Get qget(cbPair.2 .mAr.ports) ⟨1, by decide⟩))).interp := by
+      rw [hAd1SAr, addrToAdapter_eq_var]
+      dsimp only [QExpr.interp, QPath.get, QType.structGetAt]
+      exact congrArg (fun x =>
+        (addrToAdapter (var := QType.interp) (fn := QType.interpFn) (.var x)).interp)
+        (qvec3_getD_soc _ _).2.1
+    rw [hAd1In, hA, hW, hR]; generalize AxiAxilAdapterIn.qtype.default = d
+    rcases d with ⟨_, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+    generalize AxiLiteB.qtype.default = db; rcases db with ⟨_, _, ⟨⟩⟩
+    generalize AxiLiteR.qtype.default = dr; rcases dr with ⟨_, _, _, ⟨⟩⟩
+    dsimp only [mkAdInOfCb, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+      QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
+    rw [(qvec3_getD_soc _ _).2.1, (qvec3_getD_soc _ _).2.1]; rfl
+  have hFdNxtEq : fdNxt = (fdFn (fd0,
+      (0#1, qget(csrPair.2 .coreuserProtectCe), 1#1, ()))).1 := by
+    rw [hFdNxt, hFdRes]; rfl
+  have hSt'Projs :
+      qget(st'.adapter0) = (adFn (ad0, ad0In)).1 ∧
+      qget(st'.adapter1) = (adFn (ad1, ad1In)).1 ∧
+      qget(st'.fdreCosim) = fdNxt ∧
+      qget(st'.mboxSram0) = (if (tkNeg != 0#1) = true then (ramFn (ms0, ram0In)).1 else ms0) ∧
+      qget(st'.mboxSram1) = (if (tkNeg != 0#1) = true then (ramFn (ms1, ram1In)).1 else ms1) ∧
+      qget(st'.csrSubsys) = csrPair.1 := by
+    rw [hSt']
+    generalize CramAxiSocStateRec.qtype.default = d
+    rcases d with ⟨_, _, _, _, _, _, _, ⟨⟩⟩
+    dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+      QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hOutProjs :
+      qget(out.cpuIrq) = BitVec.cast (Nat.add_comm 1 ((24 + 6) + 1))
+        (0#1 ++ BitVec.cast (Nat.add_comm 1 (24 + 6))
+          (qget(csrPair.2 .extIrq30) ++ BitVec.cast (Nat.add_comm 6 24)
+            (0#6 ++ qget(csrPair.2 .extIrq23_0)))) ∧
+      qget(out.vexReset) = qget(csrPair.2 .vexReset) ∧
+      qget(out.vexDebugReset) = BitVec.ofBool (jTr == 0#1) ∧
+      qget(out.externalResetVector) = BitVec.cast (Nat.add_comm 10 (14 + 8))
+        (0x180#10 ++ BitVec.cast (Nat.add_comm 8 14) (trim ++ 0#14)) ∧
+      qget(out.mboxRam0) = (ramFn (ms0, ram0In)).2 ∧
+      qget(out.mboxRam1) = (ramFn (ms1, ram1In)).2 := by
+    rw [hOut]
+    generalize CramAxiSocOutRec.qtype.default = d
+    rcases d with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+    dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+      QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hTxEq : txCmd = (mkMboxRamCmd (var := QType.interp) (fn := QType.interpFn)
+      (.var qget(csr0.mailbox.mailbox.txFifo))
+      (.var (qget(csr0.mailbox.mailbox.endpoint.csr.wdata.re) &&&
+        (BitVec.ofBool (BitVec.ofBool (qget(csr0.mailbox.mailbox.txFifo.level) ==
+          1024#11) == 0#1) &&&
+        BitVec.ofBool (qget(csr0.mailbox.mailbox.endpoint.fsm.abortInProgress) == 0#1))))
+      (.var (BitVec.ofBool (BitVec.ofBool (qget(csr0.mailbox.mailbox.txFifo.level) ==
+          0#11) == 0#1) &&&
+        (BitVec.ofBool (qget(csr0.mailbox.mailbox.txFifo.readable) == 0#1) |||
+          (if (qget(csr0.mailbox.mailbox.loopback) != 0#1) = true then
+            (CsrBus.csrHitRe (var := QType.interp) (fn := QType.interpFn)
+              (.var qget(brPre.txn)) AddrMap.bankMbClient Mailbox.offRdata).interp
+           else qget(eMb.rReady)))))
+      (.var qget(csr0.mailbox.mailbox.endpoint.csr.wdata.storage))).interp := by
+    rw [hTxCmd, mkMboxRamCmd_eq_var]
+    dsimp only [CsrBus.csrHitRe, QExpr.interp, QUnop.interp, QBinop.interp,
+      QPath.get, QPath.plug, QType.structGetAt]; rfl
+  have hRxEq : rxCmd = (mkMboxRamCmd (var := QType.interp) (fn := QType.interpFn)
+      (.var qget(csr0.mailbox.mailbox.rxFifo))
+      (.var ((BitVec.ofBool (BitVec.ofBool (qget(csr0.mailbox.mailbox.rxFifo.level) ==
+          1024#11) == 0#1) &&&
+        (if (qget(csr0.mailbox.mailbox.loopback) != 0#1) = true then
+          (qget(csr0.mailbox.mbClient.endpoint.csr.wdata.re) |||
+            qget(csr0.mailbox.mbClient.wPending))
+         else qget(eMb.wValid))) &&&
+        BitVec.ofBool (qget(csr0.mailbox.mailbox.endpoint.fsm.abortInProgress) == 0#1)))
+      (.var (BitVec.ofBool (BitVec.ofBool (qget(csr0.mailbox.mailbox.rxFifo.level) ==
+          0#11) == 0#1) &&&
+        (BitVec.ofBool (qget(csr0.mailbox.mailbox.rxFifo.readable) == 0#1) |||
+          (CsrBus.csrHitRe (var := QType.interp) (fn := QType.interpFn)
+            (.var qget(brPre.txn)) AddrMap.bankMailbox Mailbox.offRdata).interp)))
+      (.var (if (qget(csr0.mailbox.mailbox.loopback) != 0#1) = true then
+        qget(csr0.mailbox.mbClient.endpoint.csr.wdata.storage)
+        else qget(eMb.wDat)))).interp := by
+    rw [hRxCmd, mkMboxRamCmd_eq_var]
+    dsimp only [CsrBus.csrHitRe, QExpr.interp, QUnop.interp, QBinop.interp,
+      QPath.get, QPath.plug, QType.structGetAt]; rfl
+  have hAd0OutEq : ad0Out =
+      (adapterCombOut (var := QType.interp) (fn := QType.interpFn) (.var ad0)).interp := hAd0Out
+  have hAd1OutEq : ad1Out =
+      (adapterCombOut (var := QType.interp) (fn := QType.interpFn) (.var ad1)).interp := hAd1Out
+  dsimp only [cbPair, csrPair, mkAdInOfCb, QPath.get, QPath.plug, QType.structGetAt]
+    at hIdleEq hAd0InEq hAd1InEq hFdNxtEq hSt'Projs hOutProjs ⊢
+  rw [hSt'Projs.1, hSt'Projs.2.1, hSt'Projs.2.2.1, hSt'Projs.2.2.2.1, hSt'Projs.2.2.2.2.1,
+      hSt'Projs.2.2.2.2.2, hOutProjs.1, hOutProjs.2.1, hOutProjs.2.2.1, hOutProjs.2.2.2.1,
+      hOutProjs.2.2.2.2.1, hOutProjs.2.2.2.2.2, hFdNxtEq, hAd0InEq, hAd1InEq, hCsrInEq,
+      hIdleEq, hCuSideEq, hMbSideEq, hRam0Eq, hRam1Eq, hTxEq, hRxEq,
+      hBrPreEq, hCsrBusEq, hCbInEq, hAd0OutEq, hAd1OutEq]
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- Fast O(N) 2-run congruence for the non-crossbar components of `qCramAxiSoc.stepFn`
 (`adapter0`, `adapter1`, `fdreCosim`, `mboxSram0/1`, `4,424`-FF `csrSubsys`, and public outputs),
-generalizing all 7 child modules so `qCsrSubsys` is never unfolded! -/
+derived directly from the single-run `qCramAxiSoc_nonCb_peel` (`0` `maxHeartbeats`!). -/
 private theorem qCramAxiSoc_step_ct_congr
     (soc₁ soc₂ : CramAxiSocState.interp) (inp₁ inp₂ : CramAxiSocIn.interp)
     (hPos : qget(inp₁.ticks.tickAclkPos) = 1#1) (hRst₁ : qget(inp₁.rst) = 0#1)
@@ -1579,228 +1991,107 @@ private theorem qCramAxiSoc_step_ct_congr
     qget(r₁.2 .externalResetVector) = qget(r₂.2 .externalResetVector) ∧
     qget(r₁.2 .mboxRam0) = qget(r₂.2 .mboxRam0) ∧
     qget(r₁.2 .mboxRam1) = qget(r₂.2 .mboxRam1) := by
-  rcases soc₁ with ⟨cb1, ad0, ad1, fd0, ms0, ms1, csr0, ⟨⟩⟩
-  rcases soc₂ with ⟨cb2, ad0', ad1', fd0', ms0', ms1', csr0', ⟨⟩⟩
-  rcases inp₁ with ⟨⟨tkP, tkA, tkN, ⟨⟩⟩, rst1, jTr, dAw1, dW1, dBr1, dAr1, dRr1, pRsp,
-                    m2W, ⟨m2Ar1, m2Ri1, m2Rd1, m2Rr1, m2Rl, m2Ru1, m2Rv, ⟨⟩⟩,
-                    irq, eMb, cuE, trim, dbgO, idle, mbSr, ⟨⟩⟩
-  rcases inp₂ with ⟨⟨tkP', tkA', tkN', ⟨⟩⟩, rst2, jTr', dAw2, dW2, dBr2, dAr2, dRr2, pRsp',
-                    m2W', ⟨m2Ar2, m2Ri2, m2Rd2, m2Rr2, m2Rl', m2Ru2, m2Rv', ⟨⟩⟩,
-                    irq', eMb', cuE', trim', dbgO', idle', mbSr', ⟨⟩⟩
-  dsimp only [QPath.get, QType.structGetAt] at hPos hRst₁ hAd0 hAd1 hFd hMs0 hMs1 hCsr hTks
-  dsimp only [QPath.get, QType.structGetAt] at hRst₂ hJTr hPRsp hM2W hM2Rv hM2Rl hIrq hEMb hCuE
-  dsimp only [QPath.get, QType.structGetAt] at hTrim hDbgO hIdle hMbSr
-  injection hTks with hTkP hTks; injection hTks with hTkA hTks; injection hTks with hTkN _
-  subst hPos hRst₁ hRst₂ hAd0 hAd1 hFd hMs0 hMs1 hCsr hTkP hTkA hTkN hJTr hPRsp hM2W hM2Rv hM2Rl
-    hIrq hEMb hCuE hTrim hDbgO hIdle hMbSr
+  have hPos₂ : qget(inp₂.ticks.tickAclkPos) = 1#1 :=
+    (congrArg (fun t : SocClockTicks.qtype.interp => qget(t.tickAclkPos)) hTks).symm.trans hPos
+  obtain ⟨fCore, hPeel⟩ := qCramAxiSoc_nonCb_peel
+  dsimp only at hCbTap hM01
+  generalize hC1 : (qAxiCrossbar.stepFn qget(soc₁.crossbar) (cbInOfSoc soc₁ inp₁)).2 = cb1
+    at hCbTap hM01
+  generalize hC2 : (qAxiCrossbar.stepFn qget(soc₂.crossbar) (cbInOfSoc soc₂ inp₂)).2 = cb2
+    at hCbTap hM01
+  obtain ⟨hW1, hAd0_1, hAd1_1⟩ := hPeel soc₁ inp₁ cb1 hPos hRst₁ hC1
+  obtain ⟨hW2, hAd0_2, hAd1_2⟩ := hPeel soc₂ inp₂ cb2 hPos₂ hRst₂ hC2
+  have hM2Wb : qget(inp₁.m2WrIn.bvalid) = qget(inp₂.m2WrIn.bvalid) :=
+    congrArg (fun w : AxiMasterWrIn.qtype.interp => qget(w.bvalid)) hM2W
+  have hWEq :
+      fCore qget(soc₁.adapter0) qget(soc₁.adapter1) qget(soc₁.fdreCosim)
+        qget(soc₁.mboxSram0) qget(soc₁.mboxSram1) qget(soc₁.csrSubsys)
+        qget(inp₁.ticks) qget(inp₁.jtagTrstN) qget(inp₁.pAxiRsp)
+        qget(inp₁.m2WrIn.bvalid) qget(inp₁.m2RdIn.rvalid) qget(inp₁.m2RdIn.rlast)
+        qget(inp₁.irqBanks) qget(inp₁.extMbox) qget(inp₁.coreUserExt) qget(inp₁.trimmingReset)
+        qget(inp₁.debugResetOut) qget(inp₁.idleExt) qget(inp₁.mboxSram)
+        qget((qvec3Get qget(cb1.mAr.ports) ⟨2, by decide⟩) .valid)
+        (qvec3Get qget(cb1.mRready) ⟨2, by decide⟩)
+        qget((qvec3Get qget(cb1.mAw.ports) ⟨2, by decide⟩) .valid)
+        qget((qvec3Get qget(cb1.mWb.w) ⟨2, by decide⟩) .valid)
+        (qvec3Get qget(cb1.mWb.bready) ⟨2, by decide⟩) =
+      fCore qget(soc₂.adapter0) qget(soc₂.adapter1) qget(soc₂.fdreCosim)
+        qget(soc₂.mboxSram0) qget(soc₂.mboxSram1) qget(soc₂.csrSubsys)
+        qget(inp₂.ticks) qget(inp₂.jtagTrstN) qget(inp₂.pAxiRsp)
+        qget(inp₂.m2WrIn.bvalid) qget(inp₂.m2RdIn.rvalid) qget(inp₂.m2RdIn.rlast)
+        qget(inp₂.irqBanks) qget(inp₂.extMbox) qget(inp₂.coreUserExt) qget(inp₂.trimmingReset)
+        qget(inp₂.debugResetOut) qget(inp₂.idleExt) qget(inp₂.mboxSram)
+        qget((qvec3Get qget(cb2.mAr.ports) ⟨2, by decide⟩) .valid)
+        (qvec3Get qget(cb2.mRready) ⟨2, by decide⟩)
+        qget((qvec3Get qget(cb2.mAw.ports) ⟨2, by decide⟩) .valid)
+        qget((qvec3Get qget(cb2.mWb.w) ⟨2, by decide⟩) .valid)
+        (qvec3Get qget(cb2.mWb.bready) ⟨2, by decide⟩) := by
+    rw [hAd0, hAd1, hFd, hMs0, hMs1, hCsr, hTks, hJTr, hPRsp, hM2Wb, hM2Rv, hM2Rl,
+        hIrq, hEMb, hCuE, hTrim, hDbgO, hIdle, hMbSr,
+        hCbTap.1, hCbTap.2.1, hCbTap.2.2.1, hCbTap.2.2.2.1, hCbTap.2.2.2.2]
+  have hTupleEq := hW1.trans ((congrArg Prod.snd hWEq).trans hW2.symm)
+  have hCsrOutEq := congrArg Prod.fst hWEq
   have hP0 := hM01 ⟨0, by decide⟩ (by decide)
   have hP1 := hM01 ⟨1, by decide⟩ (by decide)
-  clear hM01
-  let soc1 : CramAxiSocState.interp := (cb1, ad0, ad1, fd0, ms0, ms1, csr0, ())
-  let soc2 : CramAxiSocState.interp := (cb2, ad0, ad1, fd0, ms0, ms1, csr0, ())
-  let inp1 : CramAxiSocIn.interp :=
-    ((1#1, tkA, tkN, ()), 0#1, jTr, dAw1, dW1, dBr1, dAr1, dRr1, pRsp,
-     m2W, (m2Ar1, m2Ri1, m2Rd1, m2Rr1, m2Rl, m2Ru1, m2Rv, ()),
-     irq, eMb, cuE, trim, dbgO, idle, mbSr, ())
-  let inp2 : CramAxiSocIn.interp :=
-    ((1#1, tkA, tkN, ()), 0#1, jTr, dAw2, dW2, dBr2, dAr2, dRr2, pRsp,
-     m2W, (m2Ar2, m2Ri2, m2Rd2, m2Rr2, m2Rl, m2Ru2, m2Rv, ()),
-     irq, eMb, cuE, trim, dbgO, idle, mbSr, ())
-  have hCbTap' :
-      let cb1' := (qAxiCrossbar.stepFn cb1 (cbInOfSoc soc1 inp1)).2
-      let cb2' := (qAxiCrossbar.stepFn cb2 (cbInOfSoc soc2 inp2)).2
-      qget((qvec3Get qget(cb1'.mAr.ports) ⟨2, by decide⟩) .valid) =
-        qget((qvec3Get qget(cb2'.mAr.ports) ⟨2, by decide⟩) .valid) ∧
-      qvec3Get qget(cb1'.mRready) ⟨2, by decide⟩ = qvec3Get qget(cb2'.mRready) ⟨2, by decide⟩ ∧
-      qget((qvec3Get qget(cb1'.mAw.ports) ⟨2, by decide⟩) .valid) =
-        qget((qvec3Get qget(cb2'.mAw.ports) ⟨2, by decide⟩) .valid) ∧
-      qget((qvec3Get qget(cb1'.mWb.w) ⟨2, by decide⟩) .valid) =
-        qget((qvec3Get qget(cb2'.mWb.w) ⟨2, by decide⟩) .valid) ∧
-      qvec3Get qget(cb1'.mWb.bready) ⟨2, by decide⟩ =
-        qvec3Get qget(cb2'.mWb.bready) ⟨2, by decide⟩ := hCbTap
-  have hP0' :
-      let cb1' := (qAxiCrossbar.stepFn cb1 (cbInOfSoc soc1 inp1)).2
-      let cb2' := (qAxiCrossbar.stepFn cb2 (cbInOfSoc soc2 inp2)).2
-      qget((qvec3Get qget(cb1'.mAw.ports) ⟨0, by decide⟩) .valid) = 0#1 ∧
-      qget((qvec3Get qget(cb2'.mAw.ports) ⟨0, by decide⟩) .valid) = 0#1 ∧
-      qget((qvec3Get qget(cb1'.mWb.w) ⟨0, by decide⟩) .valid) = 0#1 ∧
-      qget((qvec3Get qget(cb2'.mWb.w) ⟨0, by decide⟩) .valid) = 0#1 ∧
-      qvec3Get qget(cb1'.mWb.bready) ⟨0, by decide⟩ =
-        qvec3Get qget(cb2'.mWb.bready) ⟨0, by decide⟩ ∧
-      qget((qvec3Get qget(cb1'.mAr.ports) ⟨0, by decide⟩) .valid) =
-        qget((qvec3Get qget(cb2'.mAr.ports) ⟨0, by decide⟩) .valid) ∧
-      (qget((qvec3Get qget(cb1'.mAr.ports) ⟨0, by decide⟩) .valid) = 1#1 →
-        qvec3Get qget(cb1'.mAr.ports) ⟨0, by decide⟩ =
-          qvec3Get qget(cb2'.mAr.ports) ⟨0, by decide⟩) ∧
-      qvec3Get qget(cb1'.mRready) ⟨0, by decide⟩ =
-        qvec3Get qget(cb2'.mRready) ⟨0, by decide⟩ := hP0
-  have hP1' :
-      let cb1' := (qAxiCrossbar.stepFn cb1 (cbInOfSoc soc1 inp1)).2
-      let cb2' := (qAxiCrossbar.stepFn cb2 (cbInOfSoc soc2 inp2)).2
-      qget((qvec3Get qget(cb1'.mAw.ports) ⟨1, by decide⟩) .valid) = 0#1 ∧
-      qget((qvec3Get qget(cb2'.mAw.ports) ⟨1, by decide⟩) .valid) = 0#1 ∧
-      qget((qvec3Get qget(cb1'.mWb.w) ⟨1, by decide⟩) .valid) = 0#1 ∧
-      qget((qvec3Get qget(cb2'.mWb.w) ⟨1, by decide⟩) .valid) = 0#1 ∧
-      qvec3Get qget(cb1'.mWb.bready) ⟨1, by decide⟩ =
-        qvec3Get qget(cb2'.mWb.bready) ⟨1, by decide⟩ ∧
-      qget((qvec3Get qget(cb1'.mAr.ports) ⟨1, by decide⟩) .valid) =
-        qget((qvec3Get qget(cb2'.mAr.ports) ⟨1, by decide⟩) .valid) ∧
-      (qget((qvec3Get qget(cb1'.mAr.ports) ⟨1, by decide⟩) .valid) = 1#1 →
-        qvec3Get qget(cb1'.mAr.ports) ⟨1, by decide⟩ =
-          qvec3Get qget(cb2'.mAr.ports) ⟨1, by decide⟩) ∧
-      qvec3Get qget(cb1'.mRready) ⟨1, by decide⟩ =
-        qvec3Get qget(cb2'.mRready) ⟨1, by decide⟩ := hP1
-  clear hCbTap hP0 hP1
-  generalize hCb1 : qAxiCrossbar.stepFn cb1 (cbInOfSoc soc1 inp1) = cbRes1 at hCbTap' hP0' hP1'
-  generalize hCb2 : qAxiCrossbar.stepFn cb2 (cbInOfSoc soc2 inp2) = cbRes2 at hCbTap' hP0' hP1'
-  rcases cbRes1 with ⟨cbS1, sAwr1, sWr1, sB1, sArr1, sR1, ⟨aw1, ⟨⟩⟩, ⟨w1, br1, ⟨⟩⟩, ⟨ar1, ⟨⟩⟩,
-    rr1, ⟨⟩⟩
-  rcases cbRes2 with ⟨cbS2, sAwr2, sWr2, sB2, sArr2, sR2, ⟨aw2, ⟨⟩⟩, ⟨w2, br2, ⟨⟩⟩, ⟨ar2, ⟨⟩⟩,
-    rr2, ⟨⟩⟩
-  match aw1, aw2, w1, w2, br1, br2, ar1, ar2, rr1, rr2 with
-  | .cons aw1_0 (.cons aw1_1 (.cons ⟨aw1p, aw1u, aw1v, ⟨⟩⟩ .nil)),
-    .cons aw2_0 (.cons aw2_1 (.cons ⟨aw2p, aw2u, aw2v, ⟨⟩⟩ .nil)),
-    .cons w1_0 (.cons w1_1 (.cons ⟨w1p, w1u, w1v, ⟨⟩⟩ .nil)),
-    .cons w2_0 (.cons w2_1 (.cons ⟨w2p, w2u, w2v, ⟨⟩⟩ .nil)),
-    .cons br1_0 (.cons br1_1 (.cons br1_2 .nil)),
-    .cons br2_0 (.cons br2_1 (.cons br2_2 .nil)),
-    .cons ar1_0 (.cons ar1_1 (.cons ⟨ar1p, ar1u, ar1v, ⟨⟩⟩ .nil)),
-    .cons ar2_0 (.cons ar2_1 (.cons ⟨ar2p, ar2u, ar2v, ⟨⟩⟩ .nil)),
-    .cons rr1_0 (.cons rr1_1 (.cons rr1_2 .nil)),
-    .cons rr2_0 (.cons rr2_1 (.cons rr2_2 .nil)) =>
-  rcases hCbTap' with ⟨hAr2V, hRr2, hAw2V, hW2V, hBr2⟩
-  rcases hP0' with ⟨h0Aw1, h0Aw2, h0W1, h0W2, h0Br, h0ArV, h0ArP, h0Rr⟩
-  rcases hP1' with ⟨h1Aw1, h1Aw2, h1W1, h1W2, h1Br, h1ArV, h1ArP, h1Rr⟩
-  dsimp only [qvec3Get, qvecHead, qvecTail, QPath.get, QType.structGetAt] at hAr2V hRr2
-  dsimp only [qvec3Get, qvecHead, qvecTail, QPath.get, QType.structGetAt] at hAw2V hW2V hBr2
-  dsimp only [qvec3Get, qvecHead, qvecTail, QPath.get, QType.structGetAt] at h0Br h0Rr h1Br h1Rr
-  subst hAr2V hRr2 hAw2V hW2V hBr2 h0Br h0Rr h1Br h1Rr
-  let y1 : CrossbarState.qtype.interp × CrossbarOut.qtype.interp :=
-    (cbS1, (sAwr1, sWr1, sB1, sArr1, sR1,
-      (QVec.cons aw1_0 (QVec.cons aw1_1 (QVec.cons (aw1p, aw1u, aw1v, ()) QVec.nil)), ()),
-      (QVec.cons w1_0 (QVec.cons w1_1 (QVec.cons (w1p, w1u, w1v, ()) QVec.nil)),
-       QVec.cons br1_0 (QVec.cons br1_1 (QVec.cons br1_2 QVec.nil)), ()),
-      (QVec.cons ar1_0 (QVec.cons ar1_1 (QVec.cons (ar1p, ar1u, ar1v, ()) QVec.nil)), ()),
-      QVec.cons rr1_0 (QVec.cons rr1_1 (QVec.cons rr1_2 QVec.nil)), ()))
-  let y2 : CrossbarState.qtype.interp × CrossbarOut.qtype.interp :=
-    (cbS2, (sAwr2, sWr2, sB2, sArr2, sR2,
-      (QVec.cons aw2_0 (QVec.cons aw2_1 (QVec.cons (aw2p, aw2u, aw1v, ()) QVec.nil)), ()),
-      (QVec.cons w2_0 (QVec.cons w2_1 (QVec.cons (w2p, w2u, w1v, ()) QVec.nil)),
-       QVec.cons br1_0 (QVec.cons br1_1 (QVec.cons br1_2 QVec.nil)), ()),
-      (QVec.cons ar2_0 (QVec.cons ar2_1 (QVec.cons (ar2p, ar2u, ar1v, ()) QVec.nil)), ()),
-      QVec.cons rr1_0 (QVec.cons rr1_1 (QVec.cons rr1_2 QVec.nil)), ()))
-  let P : (CramAxiSocState.interp × CramAxiSocOut.interp) →
-          (CramAxiSocState.interp × CramAxiSocOut.interp) → Prop := fun r₁ r₂ =>
-    qget(r₁.1 .adapter0) = qget(r₂.1 .adapter0) ∧
-    qget(r₁.1 .adapter1) = qget(r₂.1 .adapter1) ∧
-    qget(r₁.1 .fdreCosim) = qget(r₂.1 .fdreCosim) ∧
-    qget(r₁.1 .mboxSram0) = qget(r₂.1 .mboxSram0) ∧
-    qget(r₁.1 .mboxSram1) = qget(r₂.1 .mboxSram1) ∧
-    qget(r₁.1 .csrSubsys) = qget(r₂.1 .csrSubsys) ∧
-    qget(r₁.2 .cpuIrq) = qget(r₂.2 .cpuIrq) ∧
-    qget(r₁.2 .vexReset) = qget(r₂.2 .vexReset) ∧
-    qget(r₁.2 .vexDebugReset) = qget(r₂.2 .vexDebugReset) ∧
-    qget(r₁.2 .externalResetVector) = qget(r₂.2 .externalResetVector) ∧
-    qget(r₁.2 .mboxRam0) = qget(r₂.2 .mboxRam0) ∧
-    qget(r₁.2 .mboxRam1) = qget(r₂.2 .mboxRam1)
-  change P ((qCramAxiSoc.step QType.interp QType.interpFn).interp (soc1, inp1))
-           ((qCramAxiSoc.step QType.interp QType.interpFn).interp (soc2, inp2))
-  dsimp only [qCramAxiSoc, mkSeq, cramAxiSocStepFn]
-  apply bindQFns_const_replace_cl (y₁ := y1) (y₂ := y2)
-  · repeat (apply bindQFns_pair_elim_cl (P := Eq); intro _)
-    change _ = _
-    have hc1 : (qAxiCrossbar.step QType.interp QType.interpFn).interp (cb1, cbInOfSoc soc1 inp1) =
-        y1 := hCb1
-    generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = fCb at hc1 ⊢
-    rw [← hc1]; rfl
-  · repeat (apply bindQFns_pair_elim_cl (P := Eq); intro _)
-    change _ = _
-    have hc2 : (qAxiCrossbar.step QType.interp QType.interpFn).interp (cb2, cbInOfSoc soc2 inp2) =
-        y2 := hCb2
-    generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = fCb at hc2 ⊢
-    rw [← hc2]; rfl
-  · apply bindQFns_pair_elim_cl; intro fCbA
-    apply bindQFns_pair_elim_eq_cl; intro fAd hFAd
-    apply bindQFns_pair_elim_cl; intro fFd
-    apply bindQFns_pair_elim_cl; intro fRam
-    apply bindQFns_pair_elim_cl; intro fBr
-    apply bindQFns_pair_elim_cl; intro fCsr
-    have hAdStep : ∀ (ad : AxiAxilAdapterState.qtype.interp)
-        (i₁ i₂ : AxiAxilAdapterIn.qtype.interp),
-        qget(i₁.rst) = qget(i₂.rst) → qget(i₁.sAw.valid) = 0#1 → qget(i₂.sAw.valid) = 0#1 →
-        qget(i₁.sW.valid) = 0#1 → qget(i₂.sW.valid) = 0#1 → qget(i₁.sBready) = qget(i₂.sBready) →
-        qget(i₁.sAr.valid) = qget(i₂.sAr.valid) →
-        (qget(i₁.sAr.valid) = 1#1 → qget(i₁.sAr) = qget(i₂.sAr)) →
-        qget(i₁.sRready) = qget(i₂.sRready) → qget(i₁.mAwready) = qget(i₂.mAwready) →
-        qget(i₁.mWready) = qget(i₂.mWready) → qget(i₁.mB) = qget(i₂.mB) →
-        qget(i₁.mArready) = qget(i₂.mArready) → qget(i₁.mR) = qget(i₂.mR) →
-        (fAd (ad, i₁)).1 = (fAd (ad, i₂)).1 := by
-      rw [hFAd]; exact fun ad i₁ i₂ => qAxiAxilAdapter_stepFn_wrIdle_pubEq ad i₁ i₂
-    dsimp only [P, y1, y2, soc1, soc2, inp1, inp2, QFns.interp, QEExpr.interp, QExpr.interp,
-      QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QExpr.btrue, QExpr.bfalse]
-    generalize CramAxiSocState.default = dSt
-    rcases dSt with ⟨d0, d1, d2, d3, d4, d5, d6, ⟨⟩⟩
-    generalize CramAxiSocOut.default = dOut
-    rcases dOut with ⟨o0, o1, o2, o3, o4, o5, o6, o7, o8, o9, o10, o11, o12, o13, o14, o15,
-      o16, o17, o18, o19, o20, o21, o22, o23, o24, ⟨⟩⟩
-    dsimp only [QType.structGetAt, QType.structUpdAt]
-    have hAdEq : ∀ (ad : AxiAxilAdapterState.qtype.interp) (i₁ i₂ : AxiAxilAdapterIn.qtype.interp),
-        (fAd (ad, i₁)).1 = (fAd (ad, i₂)).1 →
-        (if (0#1 != 0#1) = true then AxiAxilAdapterState.qtype.default
-         else if (1#1 != 0#1) = true then (fAd (ad, i₁)).1 else ad) =
-        (if (0#1 != 0#1) = true then AxiAxilAdapterState.qtype.default
-         else if (1#1 != 0#1) = true then (fAd (ad, i₂)).1 else ad) := fun _ _ _ h => by
-      simp only [show ((0#1 : BitVec 1) != 0#1) = false by decide,
-        show ((1#1 : BitVec 1) != 0#1) = true by decide, Bool.false_eq_true, ↓reduceIte, h]
-    refine ⟨?_, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · apply hAdEq
-      generalize AxiAxilAdapterIn.qtype.default = dAdIn
-      rcases dAdIn with ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, ⟨⟩⟩
-      dsimp only [QType.structGetAt, QType.structUpdAt]
-      apply hAdStep
-      · dsimp only [QPath.get, QType.structGetAt]
-      · dsimp only [QPath.get, QType.structGetAt]; exact (addrToAdapter_valid aw1_0).trans h0Aw1
-      · dsimp only [QPath.get, QType.structGetAt]; exact (addrToAdapter_valid aw2_0).trans h0Aw2
-      · dsimp only [QPath.get, QType.structGetAt]; exact (wToAdapter_valid w1_0).trans h0W1
-      · dsimp only [QPath.get, QType.structGetAt]; exact (wToAdapter_valid w2_0).trans h0W2
-      · dsimp only [QPath.get, QType.structGetAt]
-      · dsimp only [QPath.get, QType.structGetAt]
-        exact (addrToAdapter_valid ar1_0).trans (h0ArV.trans (addrToAdapter_valid ar2_0).symm)
-      · dsimp only [QPath.get, QType.structGetAt]
-        intro hv
-        exact congrArg (fun c =>
-          (addrToAdapter (var := QType.interp) (fn := QType.interpFn) (.var c)).interp)
-          (h0ArP ((addrToAdapter_valid ar1_0).symm.trans hv))
-      · dsimp only [QPath.get, QType.structGetAt]
-      · dsimp only [QPath.get, QType.structGetAt]
-      · dsimp only [QPath.get, QType.structGetAt]
-      · dsimp only [QPath.get, QType.structGetAt]
-      · dsimp only [QPath.get, QType.structGetAt]
-      · dsimp only [QPath.get, QType.structGetAt]
-    · apply hAdEq
-      generalize AxiAxilAdapterIn.qtype.default = dAdIn
-      rcases dAdIn with ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, ⟨⟩⟩
-      dsimp only [QType.structGetAt, QType.structUpdAt]
-      apply hAdStep
-      · dsimp only [QPath.get, QType.structGetAt]
-      · dsimp only [QPath.get, QType.structGetAt]; exact (addrToAdapter_valid aw1_1).trans h1Aw1
-      · dsimp only [QPath.get, QType.structGetAt]; exact (addrToAdapter_valid aw2_1).trans h1Aw2
-      · dsimp only [QPath.get, QType.structGetAt]; exact (wToAdapter_valid w1_1).trans h1W1
-      · dsimp only [QPath.get, QType.structGetAt]; exact (wToAdapter_valid w2_1).trans h1W2
-      · dsimp only [QPath.get, QType.structGetAt]
-      · dsimp only [QPath.get, QType.structGetAt]
-        exact (addrToAdapter_valid ar1_1).trans (h1ArV.trans (addrToAdapter_valid ar2_1).symm)
-      · dsimp only [QPath.get, QType.structGetAt]
-        intro hv
-        exact congrArg (fun c =>
-          (addrToAdapter (var := QType.interp) (fn := QType.interpFn) (.var c)).interp)
-          (h1ArP ((addrToAdapter_valid ar1_1).symm.trans hv))
-      · dsimp only [QPath.get, QType.structGetAt]
-      · dsimp only [QPath.get, QType.structGetAt]; rfl
-      · dsimp only [QPath.get, QType.structGetAt]; rfl
-      · dsimp only [QPath.get, QType.structGetAt]; rfl
-      · dsimp only [QPath.get, QType.structGetAt]; rfl
-      · dsimp only [QPath.get, QType.structGetAt]; rfl
+  have hPAw : qget(inp₁.pAxiRsp.awready) = qget(inp₂.pAxiRsp.awready) :=
+    congrArg (fun x : CramAxiSoc.AxiLiteRsp.qtype.interp => qget(x.awready)) hPRsp
+  have hPW : qget(inp₁.pAxiRsp.wready) = qget(inp₂.pAxiRsp.wready) :=
+    congrArg (fun x : CramAxiSoc.AxiLiteRsp.qtype.interp => qget(x.wready)) hPRsp
+  have hPB : qget(inp₁.pAxiRsp.b) = qget(inp₂.pAxiRsp.b) :=
+    congrArg (fun x : CramAxiSoc.AxiLiteRsp.qtype.interp => qget(x.b)) hPRsp
+  have hPAr : qget(inp₁.pAxiRsp.arready) = qget(inp₂.pAxiRsp.arready) :=
+    congrArg (fun x : CramAxiSoc.AxiLiteRsp.qtype.interp => qget(x.arready)) hPRsp
+  have hPR : qget(inp₁.pAxiRsp.r) = qget(inp₂.pAxiRsp.r) :=
+    congrArg (fun x : CramAxiSoc.AxiLiteRsp.qtype.interp => qget(x.r)) hPRsp
+  have hAdHelper : ∀ (ad : AxiAxilAdapterState.qtype.interp) (i : Fin 3)
+      (awr wr : BitVec 1) (b : AxiLiteB.qtype.interp) (arr : BitVec 1) (r : AxiLiteR.qtype.interp),
+      qget((qvec3Get qget(cb1.mAw.ports) i) .valid) = 0#1 ∧
+      qget((qvec3Get qget(cb2.mAw.ports) i) .valid) = 0#1 ∧
+      qget((qvec3Get qget(cb1.mWb.w) i) .valid) = 0#1 ∧
+      qget((qvec3Get qget(cb2.mWb.w) i) .valid) = 0#1 ∧
+      qvec3Get qget(cb1.mWb.bready) i = qvec3Get qget(cb2.mWb.bready) i ∧
+      qget((qvec3Get qget(cb1.mAr.ports) i) .valid) =
+        qget((qvec3Get qget(cb2.mAr.ports) i) .valid) ∧
+      (qget((qvec3Get qget(cb1.mAr.ports) i) .valid) = 1#1 →
+        qvec3Get qget(cb1.mAr.ports) i = qvec3Get qget(cb2.mAr.ports) i) ∧
+      qvec3Get qget(cb1.mRready) i = qvec3Get qget(cb2.mRready) i →
+      (qAxiAxilAdapter.stepFn ad (mkAdInOfCb i cb1 awr wr b arr r)).1 =
+      (qAxiAxilAdapter.stepFn ad (mkAdInOfCb i cb2 awr wr b arr r)).1 := by
+    intro ad i awr wr b arr r hP
+    let aw1 := qvec3Get qget(cb1.mAw.ports) i; let aw2 := qvec3Get qget(cb2.mAw.ports) i
+    let w1 := qvec3Get qget(cb1.mWb.w) i; let w2 := qvec3Get qget(cb2.mWb.w) i
+    let ar1 := qvec3Get qget(cb1.mAr.ports) i; let ar2 := qvec3Get qget(cb2.mAr.ports) i
+    exact qAxiAxilAdapter_stepFn_wrIdle_pubEq ad
+      (mkAdInOfCb i cb1 awr wr b arr r) (mkAdInOfCb i cb2 awr wr b arr r)
+      (rfl : (0#1 : BitVec 1) = 0#1)
+      ((addrToAdapter_valid aw1).trans hP.1) ((addrToAdapter_valid aw2).trans hP.2.1)
+      ((wToAdapter_valid w1).trans hP.2.2.1) ((wToAdapter_valid w2).trans hP.2.2.2.1)
+      hP.2.2.2.2.1
+      ((addrToAdapter_valid ar1).trans (hP.2.2.2.2.2.1.trans (addrToAdapter_valid ar2).symm))
+      (fun hv => congrArg (fun c =>
+        (addrToAdapter (var := QType.interp) (fn := QType.interpFn) (.var c)).interp)
+        (hP.2.2.2.2.2.2.1 ((addrToAdapter_valid ar1).symm.trans hv)))
+      hP.2.2.2.2.2.2.2
+      (rfl : awr = awr) (rfl : wr = wr) (rfl : b = b) (rfl : arr = arr) (rfl : r = r)
+  have hAd0Eq : qget((qCramAxiSoc.stepFn soc₁ inp₁).1 .adapter0) =
+                qget((qCramAxiSoc.stepFn soc₂ inp₂).1 .adapter0) := by
+    rw [hAd0_1, hAd0_2, hAd0, hPAw, hPW, hPB, hPAr, hPR]
+    exact hAdHelper qget(soc₂.adapter0) ⟨0, by decide⟩ _ _ _ _ _ hP0
+  have hAd1Eq : qget((qCramAxiSoc.stepFn soc₁ inp₁).1 .adapter1) =
+                qget((qCramAxiSoc.stepFn soc₂ inp₂).1 .adapter1) := by
+    rw [hAd1_1, hAd1_2, hCsrOutEq, hAd1]
+    exact hAdHelper qget(soc₂.adapter1) ⟨1, by decide⟩ _ _ _ _ _ hP1
+  exact ⟨hAd0Eq, hAd1Eq,
+    congrArg Prod.fst hTupleEq,
+    congrArg (fun x => x.2.1) hTupleEq,
+    congrArg (fun x => x.2.2.1) hTupleEq,
+    congrArg (fun x => x.2.2.2.1) hTupleEq,
+    congrArg (fun x => x.2.2.2.2.1) hTupleEq,
+    congrArg (fun x => x.2.2.2.2.2.1) hTupleEq,
+    congrArg (fun x => x.2.2.2.2.2.2.1) hTupleEq,
+    congrArg (fun x => x.2.2.2.2.2.2.2.1) hTupleEq,
+    congrArg (fun x => x.2.2.2.2.2.2.2.2.1) hTupleEq,
+    congrArg (fun x => x.2.2.2.2.2.2.2.2.2) hTupleEq⟩
 
 /-- **Whole-SoC (`5,803` FF) 1-Cycle Data-Independence Theorem (`qCramAxiSoc_pubEq_step`):**
 When `tickAclkPos = 1#1 ∧ rst = 0#1`, stepping `qCramAxiSoc` on two `SocPubEq` states preserves

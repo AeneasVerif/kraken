@@ -194,7 +194,7 @@ private abbrev opAllInt64 : Operation → Prop
   | .LB _ m | .LH _ m | .LW _ m | .LBU _ m | .LHU _ m | .SB _ m | .SH _ m | .SW _ m =>
     match m.offset with | .int64 _ => True | _ => False
   | _ => True
-public abbrev isRvcAllowedOp : Operation → Prop
+private abbrev isRvcAllowedOp : Operation → Prop
   | .LR_W .. | .SC_W .. | .AMO_W .. | .CSRRW .. | .CSRRS .. | .CSRRC ..
   | .CSRRWI .. | .CSRRSI .. | .CSRRCI .. | .MRET | .WFI | .CFLUSH_D_L1 => False
   | _ => True
@@ -272,10 +272,11 @@ private theorem decode32_op_spec (w : BitVec 32) :
 @[expose] public def pcAligned2 (pc : BitVec 32) : Prop := pc.extractLsb' 0 1 = 0#1
 public theorem pcAligned2_of_aligned4 {pc : BitVec 32} (h : pc.extractLsb' 0 2 = 0#2) :
     pcAligned2 pc := (bv32_extract01_of_extract02 pc h).1
-public theorem pcAligned2_add2 {pc : BitVec 32} (h : pcAligned2 pc) : pcAligned2 (pc + 2#32) := by
+private theorem pcAligned2_add2 {pc : BitVec 32} (h : pcAligned2 pc) : pcAligned2 (pc + 2#32) := by
   rw [pcAligned2, extract01_eq_zero_iff_even] at h ⊢; simp [BitVec.toNat_add]; omega
-public theorem pcAligned2_add4 {pc : BitVec 32} (h : pcAligned2 pc) : pcAligned2 (pc + 4#32) := by
+private theorem pcAligned2_add4 {pc : BitVec 32} (h : pcAligned2 pc) : pcAligned2 (pc + 4#32) := by
   rw [pcAligned2, extract01_eq_zero_iff_even] at h ⊢; simp [BitVec.toNat_add]; omega
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **RVC Halfword-Stitcher Buffer Invariant:** couples `Fetch.DecompStateRec` + `s2Pc` to `codeMem`
 across aligned, upper-half, and spanning halfword fetch states. -/
 public structure DecompBufInv (codeMem : PhysMem) (s2Pc : BitVec 32)
@@ -289,13 +290,14 @@ public structure DecompBufInv (codeMem : PhysMem) (s2Pc : BitVec 32)
     (dec.decodePc.extractLsb' 1 1 = 1#1 ↔ (dec.throw2Reg ||| s2Pc.extractLsb' 1 1) = 1#1) ∧
     (dec.throw2Reg = 1#1 → (codeMem.readWord32 (wordAlign32 dec.decodePc)).extractLsb' 16 2 ≠ 3#2)
 /-- Clean reset / 2-byte jump-redirect establishment of `DecompBufInv`. -/
-public theorem decompBufInv_of_clean (codeMem : PhysMem) (pc : BitVec 32) (hAl : pcAligned2 pc)
+private theorem decompBufInv_of_clean (codeMem : PhysMem) (pc : BitVec 32) (hAl : pcAligned2 pc)
     (dec : Fetch.DecompStateRec) (hPc : dec.decodePc = pc) (hBuf : dec.bufValid = 0#1)
     (hT2 : dec.throw2Reg = 0#1) : DecompBufInv codeMem pc dec where
   decodePcAligned2 := hPc ▸ hAl
   bufThrow2Mutex   := fun ⟨h1, _⟩ => by rw [hBuf] at h1; cases h1
   bufValidSpec     := fun h1 => by rw [hBuf] at h1; cases h1
   bufEmptySpec     := fun _ => by rw [hPc, hT2]; refine ⟨rfl, by simp, fun h => by cases h⟩
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- **Relaxed 2-Byte-Aligned RVC Pipeline Invariant (`PipeRvcInv`):**
 Extends M3's `CoreBareMModeInv` to 2-byte PC alignment (`pcAligned2`) and `DecompBufInv`. -/
 public structure PipeRvcInv (codeMem : PhysMem) (s : CoreBridge.CoreWithRams) : Prop where
@@ -405,7 +407,7 @@ private theorem decompStepEval_pc (dec : Fetch.DecompStateRec) (rv rsp : BitVec 
   decompNext_decodePc_step_spec rv dec _ rfl rfl hInj0
 /-- **Live RVC Halfword Stitch & `+2` PC Advance:** on any legal 16-bit RV32C halfword under
 `DecompBufInv`, live `rvcStitchEval` outputs `exp32` (`legal = 1#1`) and `decodePc' = pc + 2`. -/
-public theorem bao1x_rvc_stitch_and_pc_step
+private theorem bao1x_rvc_stitch_and_pc_step
     (img : ByteArray) (baseAddr : BitVec 32) (codeMem : PhysMem) (s2Pc : BitVec 32)
     (dec : Fetch.DecompStateRec) (resetVec injectInst exp32 : BitVec 32)
     (hImg : PhysMemHasBytes codeMem baseAddr img) (hM2 : InM2Aperture baseAddr img.size)
@@ -505,7 +507,7 @@ public theorem bao1x_rvc_spanning32_stitch
     hPcStep, hPcStep ▸ pcAligned2_add4 hInv.decodePcAligned2⟩
   dsimp only [sw, rvcStitchEval] at hIsRvc0 ⊢; rw [hDecInst]
   simp only [hIsRvc0, show (0#1 : BitVec 1) ≠ 1#1 by decide, ↓reduceIte, hRawEq]
-public theorem srcPlugin_isRvc_eq_of_ne_pcInc (rs1 rs2 pc : BitVec 32) (instHi : BitVec 25)
+private theorem srcPlugin_isRvc_eq_of_ne_pcInc (rs1 rs2 pc : BitVec 32) (instHi : BitVec 25)
     (s1 : Src1Ctrl) (s2 : Src2Ctrl) (fz lu us : BitVec 1) (hNe : s1 ≠ .pcInc) :
     evalQFns AluBranchShift.srcPluginFn
       (1#1, rs1, rs2, pc, instHi, s1.toQ, s2.toQ, fz, lu, us, ()) =
@@ -516,7 +518,7 @@ public theorem srcPlugin_isRvc_eq_of_ne_pcInc (rs1 rs2 pc : BitVec 32) (instHi :
   | rs1 | imu | urs1 =>
     dsimp only [evalQFns, AluBranchShift.srcPluginFn, AluBranchShift.srcPluginCore, Src1Ctrl.toQ]
     dsimp_qcore; rfl
-public theorem branchUnit_isRvc_eq_of_pred0 (br : BranchCtrl) (rs1 : BitVec 32)
+private theorem branchUnit_isRvc_eq_of_pred0 (br : BranchCtrl) (rs1 : BitVec 32)
     (pcHi : BitVec 31) (instHi : BitVec 25) (src : AluBranchShift.SrcOut.qtype.interp) :
     evalQFns AluBranchShift.branchUnitFn (br.toQ, 0#1, 1#1, rs1, pcHi, instHi, src, ()) =
     evalQFns AluBranchShift.branchUnitFn (br.toQ, 0#1, 0#1, rs1, pcHi, instHi, src, ()) := by
@@ -634,7 +636,7 @@ private theorem rvc_nonJump_op_and_ctrl [Kraken.Labels] (w : BitVec 32) (op : Op
 
 /-- **RVC Datapath Agreement:** for all RV32IM + `FENCE`/`FENCE_I` + `ECALL`/`EBREAK` words (all
 27 RV32C expansions), `bao1xDatapathStepRvc 1#1` matches `Operation.interp .rv32imacM` (`+2`). -/
-public theorem bao1x_rvc_datapath_eq_kraken [Kraken.Labels]
+private theorem bao1x_rvc_datapath_eq_kraken [Kraken.Labels]
     (w : BitVec 32) (ins : Kraken.RISCV.Instr) (pc : BitVec 32) (s : Kraken.RISCV.MachineData 32)
     (next : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
     (jmp32 : BitVec 32 → Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
@@ -873,6 +875,7 @@ public theorem bao1x_rvc_fetch_refines_kraken (img : ByteArray) (baseAddr pc : B
     hDec32 (expandRvc_only_rv32i_or_ebreak _ exp32 ins hExp hDec32) hAl2 hMem).symm
 
 /-! ## 2. `CFLUSH_D_L1` + `FENCE_I` Cache-Flush Stuttering Bridge (`CacheFlushPhase`) -/
+set_option genSizeOf false in set_option genSizeOfSpec false in
 /-- 2-state cache tag-invalidation phase parameterizing `ICacheCodeCoherent ∧ DCacheMemCoherent`. -/
 public inductive CacheFlushPhase where | normal | flushing (cnt : BitVec 8)
   deriving DecidableEq, Repr
@@ -884,7 +887,7 @@ public inductive CacheFlushPhase where | normal | flushing (cnt : BitVec 8)
   if fc.extractLsb' 7 1 = 1#1 then .normal else .flushing fc
 public abbrev TagsClearedBelow (tagRams : Fin 4 → SramModel.SyncRamState 7 22) (n : Nat) : Prop :=
   ∀ (w : Fin 4) (set : BitVec 7), set.toNat < n → tagWordValid ((tagRams w).mem set) = 0#1
-public abbrev ICacheTagsCoh (img : ByteArray) (baseAddr : BitVec 32)
+private abbrev ICacheTagsCoh (img : ByteArray) (baseAddr : BitVec 32)
     (tagRams : Fin 4 → SramModel.SyncRamState 7 22)
     (bankRams : Fin 4 → SramModel.SyncRamState 9 64) : Prop :=
   ∀ (w : Fin 4) (set : BitVec 7) (beat : BitVec 2),
@@ -894,7 +897,7 @@ public abbrev ICacheTagsCoh (img : ByteArray) (baseAddr : BitVec 32)
     tagWordValid tagW = 1#1 → ∀ (j : Fin 8) (i : Nat) (hi : i < img.size),
       addr64 + BitVec.ofNat 32 j.val = baseAddr + BitVec.ofNat 32 i → tagWordError tagW = 0#1 ∧
         ((bankRams w).mem (set ++ beat)).extractLsb' (8 * j.val) 8 = img[i].toBitVec
-public abbrev DCacheTagsCoh (mem : PhysMem) (tagRams : Fin 4 → SramModel.SyncRamState 7 22)
+private abbrev DCacheTagsCoh (mem : PhysMem) (tagRams : Fin 4 → SramModel.SyncRamState 7 22)
     (dataRams : Fin 4 → SramModel.SyncRamState 10 32) : Prop :=
   ∀ (w : Fin 4) (set : BitVec 7) (wordOff : BitVec 3),
     let tagW := (tagRams w).mem set
@@ -983,7 +986,7 @@ private theorem icacheNext_flushing_spec (dec : ICache.ICacheDecodeState.interp)
   · match wv, hw with | 0, _ | 1, _ | 2, _ | 3, _ => exact ⟨rfl, rfl, tagWordValid_mkZero _ _⟩
 /-- **Single-Cycle Live `ICache` Flush Sweep Step:** during `.flushing cnt`, `icacheLookupFn` halts
 prefetch and `icacheNextFn` clears all 4 tag ways at `cnt[6:0]` with zero bank writes. -/
-public theorem icache_flush_step_preserves_coh (img : ByteArray) (baseAddr : BitVec 32)
+private theorem icache_flush_step_preserves_coh (img : ByteArray) (baseAddr : BitVec 32)
     (ic : ICache.ICacheState.interp) (tagRams tagRams' : Fin 4 → SramModel.SyncRamState 7 22)
     (bankRams bankRams' : Fin 4 → SramModel.SyncRamState 9 64) (hit : ICache.ICacheHitOut.interp)
     (mmu : ICache.ICacheMmuLatch.interp) (ctrl : ICache.ICacheNextCtrlInRec)
@@ -1048,7 +1051,7 @@ private theorem dcacheNext_flushing_spec (sA : DataCache.DCacheStageA.interp)
   refine ⟨by dsimp_qcore; simp [hFl], trivial, trivial, fun ⟨wv, hw⟩ => ?_, fun ⟨wv, hw⟩ => ?_⟩
   · match wv, hw with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
   · match wv, hw with | 0, _ | 1, _ | 2, _ | 3, _ => exact ⟨rfl, rfl, tagWordValid_mkZero _ _⟩
-public abbrev dcacheFlushNextEval (dc : DataCache.DataCacheState.interp)
+private abbrev dcacheFlushNextEval (dc : DataCache.DataCacheState.interp)
     (wbCombIn : DataCache.DCacheWbCombInRec) (exIn : DataCache.DCacheExecInRec)
     (memIn : DataCache.DCacheMemInRec) (wbCtrl : DataCache.DCacheWbCtrlInRec)
     (flMem : DataCache.DCacheFlushMemInRec) (sramRd : DataCache.DCacheSramRdInRec) :=
@@ -1056,7 +1059,7 @@ public abbrev dcacheFlushNextEval (dc : DataCache.DataCacheState.interp)
     exIn.toQ, memIn.toQ, wbCtrl.toQ, flMem.toQ, sramRd.toQ, ())
 /-- **Single-Cycle Live `DataCache` Flush Sweep Step:** during `.flushing cnt`, `dcacheWbCombMod`
 halts EX and `dcacheNextMod` clears all 4 tag ways at `cnt[6:0]` preserving `DCacheTagsCoh`. -/
-public theorem dcache_flush_step_preserves_coh
+private theorem dcache_flush_step_preserves_coh
     (mem : PhysMem) (dc : DataCache.DataCacheState.interp)
     (tagRams tagRams' : Fin 4 → SramModel.SyncRamState 7 22)
     (dataRams dataRams' : Fin 4 → SramModel.SyncRamState 10 32)
@@ -1116,7 +1119,7 @@ public theorem dcache_flush_step_preserves_coh
   rw [syncRam_masked_noWr (hDataSteps w) (hDNoWr w) (set ++ wordOff)]
   exact hCoh w set wordOff hVal1 hM2
 /-- Exact live decode certificate for `FENCE_I` (`0x0000100f`) and `CFLUSH_D_L1` (`0x0000500f`). -/
-public theorem bao1x_cacheFlush_decode_exact :
+private theorem bao1x_cacheFlush_decode_exact :
     let dFI := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x0000_100f#32)
     let dCF := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x0000_500f#32)
     Kraken.RISCV.decode32 .RV32 0x0000_100f#32 = some ⟨.FENCE_I⟩ ∧ dFI.legal = 1#1 ∧
@@ -1207,7 +1210,7 @@ public theorem hwIsIoRange_eq_zero_of_inM2 {pa : BitVec 32} (hM2 : InM2Addr pa) 
     · rw [hTop] at hGe; omega
 /-- Exact correspondence between Bao1x `Lsu.{dcReqOfCtrlMod, amoAluMod}` and
 `Kraken.RISCV.AmoOp.eval` across ALL 9 RV32A `AMO*.W` operations. -/
-public theorem amoAlu_eq_kraken_amoOp (w : BitVec 32) (amo : AmoOp) (rd rs1 rs2 : Reg)
+private theorem amoAlu_eq_kraken_amoOp (w : BitVec 32) (amo : AmoOp) (rd rs1 rs2 : Reg)
     (oldVal srcVal : BitVec 32) (hDec : decode32 .RV32 w = some ⟨.AMO_W amo rd rs1 rs2⟩) :
     let req := Lsu.LsuDcReqRec.ofQ
       (Lsu.dcReqOfCtrlMod.eval (1#1, 0#1, 1#1, w.extractLsb' 12 2, w.extractLsb' 27 5, ()))
@@ -1217,10 +1220,10 @@ public theorem amoAlu_eq_kraken_amoOp (w : BitVec 32) (amo : AmoOp) (rd rs1 rs2 
   change rv32aAmoSpec srcVal oldVal ((w.extractLsb' 27 5).extractLsb' 0 1)
     ((w.extractLsb' 27 5).extractLsb' 2 3) = amo.eval oldVal srcVal
   rw [hf5]; cases amo with
-  | swap => rfl | add => simp [rv32aAmoSpec, AmoOp.eval, BitVec.add_comm]
-  | xor => simp [rv32aAmoSpec, AmoOp.eval, BitVec.xor_comm]
-  | and => simp [rv32aAmoSpec, AmoOp.eval, BitVec.and_comm]
-  | or => simp [rv32aAmoSpec, AmoOp.eval, BitVec.or_comm]
+  | swap => rfl | add => exact BitVec.add_comm _ _
+  | xor => exact BitVec.xor_comm _ _
+  | and => exact BitVec.and_comm _ _
+  | or => exact BitVec.or_comm _ _
   | min | max =>
     change (if srcVal.slt oldVal then _ else _) = (if oldVal.slt srcVal then _ else _)
     cases h1 : srcVal.slt oldVal <;> cases h2 : oldVal.slt srcVal <;>
@@ -1234,7 +1237,7 @@ public theorem amoAlu_eq_kraken_amoOp (w : BitVec 32) (amo : AmoOp) (rd rs1 rs2 
       simp only [BitVec.ult, decide_eq_true_eq, decide_eq_false_iff_not] at h1 h2 <;>
       first | rfl | omega | exact BitVec.eq_of_toNat_eq (by omega)
 /-- Exact live decode + address-calculation certificate for every RV32A `AMO_W` word. -/
-public theorem bao1x_amo_decode_and_addr_exact (w pc rs1Val rs2Val : BitVec 32)
+private theorem bao1x_amo_decode_and_addr_exact (w pc rs1Val rs2Val : BitVec 32)
     (amo : AmoOp) (rd rs1 rs2 : Reg) (hDec : decode32 .RV32 w = some ⟨.AMO_W amo rd rs1 rs2⟩) :
     let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w); let c := d.ctrl
     let srcOut := evalQFns AluBranchShift.srcPluginFn (0#1, rs1Val, rs2Val, pc,
@@ -1277,7 +1280,7 @@ public theorem bao1x_amo_decode_and_addr_exact (w pc rs1Val rs2Val : BitVec 32)
     hBr, hEnv, hAes, hMul, hCsr, hMm, hf3, ?_⟩
   rw [hS1, hS2, hFz, hSub]; exact BitVec.add_zero rs1Val
 /-- Build aligned non-IO M2 Stage-B `DataCacheStateRec` & `DCacheWbCombInRec` for an `AMO_W` hit. -/
-@[expose] public def mkAmoM2DCacheState (w addr : BitVec 32) (k : Fin 4)
+private def mkAmoM2DCacheState (w addr : BitVec 32) (k : Fin 4)
     (ways : QVec (BitVec 32) 4) (sA : DataCache.DCacheStageARec)
     (ctrl : DataCache.DCacheCtrlRec) : DataCache.DataCacheStateRec :=
   let req := Lsu.LsuDcReqRec.ofQ
@@ -1289,11 +1292,11 @@ public theorem bao1x_amo_decode_and_addr_exact (w pc rs1Val rs2Val : BitVec 32)
     { ways := ways, req := req, tagErrs := 0#4, collisions := 0#4, unaligned := 0#1,
       waysHits := oneHot4 k, mask := 0xF#4 }
   { stageA := sA, stageBMmu := mmu, stageB := sB, ctrl := ctrl }
-public abbrev mkAmoM2WbIn (w addr srcVal : BitVec 32) (k : Fin 4) (ways : QVec (BitVec 32) 4)
+private abbrev mkAmoM2WbIn (w addr srcVal : BitVec 32) (k : Fin 4) (ways : QVec (BitVec 32) 4)
     (sA : DataCache.DCacheStageARec) (c : DataCache.DCacheCtrlRec) : DataCache.DCacheWbCombInRec :=
   { state := mkAmoM2DCacheState w addr k ways sA c, wbValid := 1#1, wbStoreData := srcVal,
     memCmdReady := 1#1, memRspValid := 0#1, memRspData := 0#32, memRspError := 0#1 }
-public abbrev mkAmoM2WbOut (addr wbAesCalc : BitVec 32) (wbMulLow : BitVec 52)
+private abbrev mkAmoM2WbOut (addr wbAesCalc : BitVec 32) (wbMulLow : BitVec 52)
     (wbMulHh : BitVec 32) (rfWe : BitVec 1) (cpu : DataCache.DCacheCpuOutRec) :
     RegFile.WbStageOutRec :=
   let wbIn : RegFile.WbStageInRec :=
@@ -1307,7 +1310,7 @@ public abbrev mkAmoM2WbOut (addr wbAesCalc : BitVec 32) (wbMulLow : BitVec 52)
     (.const wbIn.toQ)).interp)
 /-- **Live 2-Phase `DataCache` + `wbStageComb` M2 AMO RMW Spec:** Phase 1 computes `amo.eval` while
 halting WB; Phase 2 commits `wbFinal = oldVal` (`wbFire = rfWe`) and issues the M2 store. -/
-public theorem dcache_amo_m2_two_phase_spec (w addr oldVal srcVal : BitVec 32) (amo : AmoOp)
+private theorem dcache_amo_m2_two_phase_spec (w addr oldVal srcVal : BitVec 32) (amo : AmoOp)
     (rd rs1 rs2 : Reg) (k : Fin 4) (ways : QVec (BitVec 32) 4) (sA : DataCache.DCacheStageARec)
     (ctrl0 : DataCache.DCacheCtrlRec) (wbAesCalc : BitVec 32) (wbMulLow : BitVec 52)
     (wbMulHh : BitVec 32) (rfWe : BitVec 1)

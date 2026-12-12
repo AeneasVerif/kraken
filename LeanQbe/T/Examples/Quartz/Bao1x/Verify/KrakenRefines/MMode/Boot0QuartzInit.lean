@@ -318,7 +318,7 @@ public theorem qCoreUser_boot0_yields_0x18
 `coreUserExt.{satpAsid, privilege} = (0#9, PrivMode.machine.toQ)`, stepping `qCramAxiSoc` with
 `rst = 0#1` and `tickAclkPos = 1#1` drives `coreuserVex = 0x18#8` on the current output pin AND
 computes `coreUser'.pipe.coreuserVex = 0x18#8`, `vexMm = 1#1` for the next cycle! -/
-public theorem qCramAxiSoc_boot0Init_coreuserVex_0x18
+private theorem qCramAxiSoc_boot0Init_coreuserVex_0x18
     (soc : CramAxiSocState.interp) (inp : CramAxiSocIn.interp)
     (hRst : qget(inp.rst) = 0#1)
     (hAclk : qget(inp.ticks.tickAclkPos) = 1#1)
@@ -733,6 +733,7 @@ public theorem qBaochip1xSiliconWrap_pAxi_all_pins
   , (M0_COMBOHASH_BASE + 0x00c#32, 0xf#32)
   , (M0_COMBOHASH_BASE + 0x004#32, 0x5a#32) ]
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Complete external M0 `p_axi_*` AXI4-Lite pin-level initialization contract (`ExtHwInitOnPins`)
 parameterized by the `428`-word `SCERAM` round-constant table (`Fin 428 → addr × word`) so
 `MMode/` stays 100% decoupled from `Boot0ImageData`. -/
@@ -790,6 +791,7 @@ public theorem applyStrb32_full (oldVal newVal : BitVec 32) :
         have hadd : 24 + (i - 8 - 8 - 8) = i := by omega
         simp [h8, h1, h2, hlt, hadd]
 
+set_option genSizeOf false in set_option genSizeOfSpec false in
 /-- M0 `p_axi_*` master command bundle projected from `SiliconOut` (`BitVec 2319`). -/
 public structure ExtSocPeriphsCmd where
   awValid : BitVec 1
@@ -815,14 +817,14 @@ public structure ExtSocPeriphsCmd where
   , rReady  := siliconOutPAxiRready out2319 }
 
 /-- Project `ExtSocPeriphsCmd` directly from unprojected `Baochip1xOut`. -/
-@[expose] public def pAxiCmdOfChipOut (out : Baochip1xOut.interp) : ExtSocPeriphsCmd :=
+private def pAxiCmdOfChipOut (out : Baochip1xOut.interp) : ExtSocPeriphsCmd :=
   { awValid := qget(out.pAxiReq.aw.valid), awAddr := qget(out.pAxiReq.aw.addr)
   , wValid  := qget(out.pAxiReq.w.valid),  wData  := qget(out.pAxiReq.w.data)
   , wStrb   := qget(out.pAxiReq.w.strb),   bReady := qget(out.pAxiReq.bready)
   , arValid := qget(out.pAxiReq.ar.valid), arAddr := qget(out.pAxiReq.ar.addr)
   , rReady  := qget(out.pAxiReq.rready) }
 
-public theorem pAxiCmdOfSiliconOut_projSiliconOut (out : Baochip1xOut.interp) :
+private theorem pAxiCmdOfSiliconOut_projSiliconOut (out : Baochip1xOut.interp) :
     pAxiCmdOfSiliconOut (projSiliconOut out) = pAxiCmdOfChipOut out := by
   unfold pAxiCmdOfSiliconOut pAxiCmdOfChipOut
   rw [siliconOutPAxiAw_projSiliconOut, siliconOutPAxiW_projSiliconOut,
@@ -830,6 +832,7 @@ public theorem pAxiCmdOfSiliconOut_projSiliconOut (out : Baochip1xOut.interp) :
       siliconOutPAxiRready_projSiliconOut]
   rfl
 
+set_option genSizeOf false in set_option genSizeOfSpec false in
 /-- Behavioral Moore-automaton model of the external M0 AXI4-Lite SoC peripherals
 (`RRC`, `SYSCTRL`, `AO_SYSCTRL`, `CORESUB_SRAMTRM`, `SCERAM`, `COMBOHASH`, `SENSORC`, `MESH`,
 `GLUECHAIN`, `UDMA_CTRL`, `DUART`, `AORAM`) coupled closed-loop on `p_axi_*`. -/
@@ -959,7 +962,7 @@ public theorem m0WriteEvent_bits32_lane_iff {addr data : BitVec 32} {strb : BitV
 
 /-- Exact byte/halfword/word lane coherence between `applyStrb32` (in `ExtSocPeriphsState.regs`)
 and `m0WriteEvent` (in `ExtSocPeriphsState.m0Log`) for every lane-aligned `SB`/`SH`/`SW` write. -/
-public theorem m0WriteEvent_lane_matches_applyStrb32 (oldVal data addr : BitVec 32)
+private theorem m0WriteEvent_lane_matches_applyStrb32 (oldVal data addr : BitVec 32)
     (strb : BitVec 4) (hLane : ValidRiscvWriteLane addr strb) :
     ∃ v w, m0WriteEvent addr data strb = .write addr v w ∧
       extractLaneBits (applyStrb32 oldVal data strb) addr w = v.setWidth w := by
@@ -1103,6 +1106,7 @@ public theorem ExtSocPeriphsStep.exists_next (cmd : ExtSocPeriphsCmd) (e : ExtSo
     ∃ e', ExtSocPeriphsStep cmd e e' :=
   ⟨e.step cmd, rfl⟩
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- External M0 peripheral state matches `EarlyInitComplete` after `boot0` init:
 the 17 un-overwritten peripheral registers hold their exact initialized values in `e.regs`,
 while the 3 regions subsequently overwritten by SHA-512 KAT and post-KAT UART setup before
