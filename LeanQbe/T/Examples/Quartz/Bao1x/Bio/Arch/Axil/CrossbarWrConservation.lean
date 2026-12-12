@@ -1392,10 +1392,12 @@ theorem qCrossbarWr_single_outstanding_immune (inputs : Nat → CrossbarWrIn)
 
 /-- **Concrete Non-Vacuity Witness for `qCrossbarWr_single_outstanding_immune` (`<= std3`)**:
 Executes a real mapped write (`0x4000_0000` → `m0`, `W = 0xDEADBEEF, strb = 0xF`) from
-`crossbarWrResetState` with **`s.bready = 0#1` on idle cycles (`k = 0` and `k ≥ 6`)**,
+`crossbarWrResetState` with **`s.bready = 0#1` on idle cycles (`k = 0` and `k ≥ 7`)**,
 instantiates ALL 4 hypotheses of `qCrossbarWr_single_outstanding_immune` (including real
-`s.aw.valid = 1 ∧ s.awready = 1` and `s.w.valid = 1 ∧ s.wready = 1` handshakes on cycle `4`),
-and verifies both the B response and all-cycle P0-10/P0-11 immunity. -/
+`s.aw.valid = 1 ∧ s.awready = 1` and `s.w.valid = 1 ∧ s.wready = 1` handshakes on cycle `4`,
+AXI4-Lite §A3.3.1-compliant `m0.b.valid = 1` on cycle `5` alongside `m0.w.valid = 1` after
+`m0.aw.valid = 1` at cycle `4`), and verifies both the B response at cycle `6` and all-cycle
+P0-10/P0-11 immunity. -/
 theorem qCrossbarWr_single_outstanding_immune_nonvacuous :
     let idleIn : CrossbarWrIn :=
       { rst := 0#1
@@ -1409,10 +1411,10 @@ theorem qCrossbarWr_single_outstanding_immune_nonvacuous :
                , w  := { data := 0xDEADBEEF#32, strb := 0xF#4, valid := 1#1 }, bready := 1#1 }
       , m0  := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } }
       , m1  := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } } }
-    let hsRspIn : CrossbarWrIn :=
+    let rspIn : CrossbarWrIn :=
       { rst := 0#1
-      , s   := { aw := { addr := 0x40000000#32, prot := 0#3, valid := 1#1 }
-               , w  := { data := 0xDEADBEEF#32, strb := 0xF#4, valid := 1#1 }, bready := 1#1 }
+      , s   := { aw := { addr := 0#32, prot := 0#3, valid := 0#1 }
+               , w  := { data := 0#32, strb := 0#4, valid := 0#1 }, bready := 1#1 }
       , m0  := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 1#1 } }
       , m1  := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } } }
     let drainIn : CrossbarWrIn :=
@@ -1423,9 +1425,9 @@ theorem qCrossbarWr_single_outstanding_immune_nonvacuous :
       , m1  := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } } }
     let inputs : Nat → CrossbarWrIn := fun k =>
       if k == 0 then idleIn
-      else if k ≤ 3 then reqIn
-      else if k == 4 then hsRspIn
-      else if k == 5 then drainIn
+      else if k ≤ 4 then reqIn
+      else if k == 5 then rspIn
+      else if k == 6 then drainIn
       else idleIn
     let stAt (k : Nat) := CrossbarWrState.ofQ
       (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
@@ -1435,10 +1437,12 @@ theorem qCrossbarWr_single_outstanding_immune_nonvacuous :
     (outAt 4).s.awready = 1#1 ∧
     (inputs 4).s.w.valid = 1#1 ∧
     (outAt 4).s.wready = 1#1 ∧
-    (outAt 5).s.b = { resp := 0#2, valid := 1#1 } ∧
+    (outAt 4).m0.aw.valid = 1#1 ∧
+    (outAt 5).m0.w.valid = 1#1 ∧
+    (outAt 6).s.b = { resp := 0#2, valid := 1#1 } ∧
     ∀ t, wrActiveTxn (stAt t) ≤ 1 ∧ wrDecerrMasterQuiet (stAt t) (inputs t) ∧
       wrWReadySafe (stAt t) := by
-  intro idleIn reqIn hsRspIn drainIn inputs stAt outAt
+  intro idleIn reqIn rspIn drainIn inputs stAt outAt
   have hStEq : ∀ k, stAt k = crossbarWrRun crossbarWrResetState inputs k :=
     fun k => qCrossbarWr_stateAt_eq_run crossbarWrResetState inputs k
   have hOutEq : ∀ k, outAt k =
@@ -1490,9 +1494,12 @@ theorem qCrossbarWr_single_outstanding_immune_nonvacuous :
     | 4 => mkS 0#1 1#1 0#1 0#1 0#1 1#6 1#6 1#1 1#1 1#1 0#1
              (mkM 1#6 0#6 0#1 1#1 0#1 0#1 1#1 0x40000000#32 0#1 0xDEADBEEF#32 0xF#4)
              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#1 0xDEADBEEF#32 0xF#4)
-    | 5 => mkS 0#1 0#1 0#1 0#1 0#1 1#6 1#6 0#1 0#1 0#1 1#1
-             (mkM 1#6 1#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 1#1 0xDEADBEEF#32 0xF#4)
+    | 5 => mkS 0#1 0#1 0#1 0#1 0#1 1#6 1#6 1#1 0#1 1#1 0#1
+             (mkM 1#6 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 1#1 0xDEADBEEF#32 0xF#4)
              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#1 0xDEADBEEF#32 0xF#4)
+    | 6 => mkS 0#1 0#1 0#1 0#1 0#1 1#6 1#6 0#1 0#1 0#1 1#1
+             (mkM 1#6 1#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0#32 0#4)
+             (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0#32 0#4)
     | _ => mkS 0#1 0#1 0#1 0#1 0#1 1#6 1#6 0#1 0#1 1#1 0#1
              (mkM 1#6 1#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0#32 0#4)
              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0#32 0#4)
@@ -1513,30 +1520,30 @@ theorem qCrossbarWr_single_outstanding_immune_nonvacuous :
     | succ m ih =>
       change (crossbarWrStepSpec (crossbarWrRun crossbarWrResetState inputs m) (inputs m)).1 = _
       rw [ih]; clear ih
-      by_cases hm : m < 6
-      · rcases (show m = 0 ∨ m = 1 ∨ m = 2 ∨ m = 3 ∨ m = 4 ∨ m = 5 by omega) with
-          rfl | rfl | rfl | rfl | rfl | rfl <;>
+      by_cases hm : m < 7
+      · rcases (show m = 0 ∨ m = 1 ∨ m = 2 ∨ m = 3 ∨ m = 4 ∨ m = 5 ∨ m = 6 by omega) with
+          rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
         (dsimp only [crossbarWrStepSpec, crossbarWrMasterSpec, crossbarAddrWrSpec,
            slaveRespFifoSpec, masterFifoSpec, arbiter1StepSpec, addrSimpleSliceSpec,
            bSimpleSliceSpec, wSkidSliceSpec, crossbarWrResetState, crossbarWrMasterResetState,
            wrMasterWResetState, slaveRespFifoResetState, masterFifoResetState,
-           exp, inputs, idleIn, reqIn, hsRspIn, drainIn, mkS, mkM];
+           exp, inputs, idleIn, reqIn, rspIn, drainIn, mkS, mkM];
          simp only [hG, hMod0]; rfl)
       · have hIn : inputs m = idleIn := by
-          simp [inputs, show m ≠ 0 by omega, show ¬(m ≤ 3) by omega,
-            show m ≠ 4 by omega, show m ≠ 5 by omega]
+          simp [inputs, show m ≠ 0 by omega, show ¬(m ≤ 4) by omega,
+            show m ≠ 5 by omega, show m ≠ 6 by omega]
         have hExpM : exp m =
             mkS 0#1 0#1 0#1 0#1 0#1 1#6 1#6 0#1 0#1 1#1 0#1
               (mkM 1#6 1#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0#32 0#4)
               (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0#32 0#4) := by
-          obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le (show 6 ≤ m by omega)
+          obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le (show 7 ≤ m by omega)
           rw [Nat.add_comm]; rfl
         have hExpS : exp (m + 1) =
             mkS 0#1 0#1 0#1 0#1 0#1 1#6 1#6 0#1 0#1 1#1 0#1
               (mkM 1#6 1#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0#32 0#4)
               (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0#32 0#4) := by
-          obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le (show 6 ≤ m by omega)
-          rw [show 6 + d + 1 = d + 7 by omega]; rfl
+          obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le (show 7 ≤ m by omega)
+          rw [show 7 + d + 1 = d + 8 by omega]; rfl
         rw [hIn, hExpM, hExpS]
         dsimp only [crossbarWrStepSpec, crossbarWrMasterSpec, crossbarAddrWrSpec,
           slaveRespFifoSpec, masterFifoSpec, arbiter1StepSpec, addrSimpleSliceSpec,
@@ -1551,35 +1558,36 @@ theorem qCrossbarWr_single_outstanding_immune_nonvacuous :
       (stAt k).sAddr.state_reg = 0#1 → (stAt k).sAddr.s_axil_aready_reg = 0#1 →
       (inputs k).s.aw.valid = 0#1 := by
     intro k; rw [hStEq k, hRun k]
-    by_cases hk : k < 6
+    by_cases hk : k < 7
     · match k, hk with
-      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ =>
-        dsimp only [wrActiveTxn, sFifoCount, sRegWrCount, exp, inputs, idleIn, reqIn, hsRspIn,
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ =>
+        dsimp only [wrActiveTxn, sFifoCount, sRegWrCount, exp, inputs, idleIn, reqIn, rspIn,
           drainIn, mkS, mkM, crossbarWrResetState, crossbarWrMasterResetState,
           wrMasterWResetState, slaveRespFifoResetState]
         decide
     · have hIn : inputs k = idleIn := by
-        simp [inputs, show k ≠ 0 by omega, show ¬(k ≤ 3) by omega,
-          show k ≠ 4 by omega, show k ≠ 5 by omega]
+        simp [inputs, show k ≠ 0 by omega, show ¬(k ≤ 4) by omega,
+          show k ≠ 5 by omega, show k ≠ 6 by omega]
       rw [hIn]; intro _ _ _; rfl
   have hNoUnsol0 : ∀ k, (stAt k).m0.fifo.fifo_wr_ptr_reg = (stAt k).m0.fifo.fifo_rd_ptr_reg →
       (inputs k).m0.b.valid = 0#1 := by
     intro k; rw [hStEq k, hRun k]
-    by_cases hk : k < 6
+    by_cases hk : k < 7
     · match k, hk with
-      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ =>
-        dsimp only [exp, inputs, idleIn, reqIn, hsRspIn, drainIn, mkS, mkM, crossbarWrResetState,
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ =>
+        dsimp only [exp, inputs, idleIn, reqIn, rspIn, drainIn, mkS, mkM, crossbarWrResetState,
           crossbarWrMasterResetState, masterFifoResetState]
         decide
     · have hIn : inputs k = idleIn := by
-        simp [inputs, show k ≠ 0 by omega, show ¬(k ≤ 3) by omega,
-          show k ≠ 4 by omega, show k ≠ 5 by omega]
+        simp [inputs, show k ≠ 0 by omega, show ¬(k ≤ 4) by omega,
+          show k ≠ 5 by omega, show k ≠ 6 by omega]
       rw [hIn]; intro _; rfl
   have hNoUnsol1 : ∀ k, (stAt k).m1.fifo.fifo_wr_ptr_reg = (stAt k).m1.fifo.fifo_rd_ptr_reg →
       (inputs k).m1.b.valid = 0#1 := by
     intro k _; dsimp only [inputs]; repeat (first | rfl | split)
   refine ⟨rfl, by rw [hOutEq 4, hRun 4]; rfl, rfl, by rw [hOutEq 4, hRun 4]; rfl,
-          by rw [hOutEq 5, hRun 5]; rfl, fun t => ?_⟩
+          by rw [hOutEq 4, hRun 4]; rfl, by rw [hOutEq 5, hRun 5]; rfl,
+          by rw [hOutEq 6, hRun 6]; rfl, fun t => ?_⟩
   exact qCrossbarWr_single_outstanding_immune inputs hNoRst hSingle hNoUnsol0 hNoUnsol1 t
 
 /-! ## 5. Top-Level `qCrossbar` Combined `P1-5` Conservation Headline (`<= std3`) -/

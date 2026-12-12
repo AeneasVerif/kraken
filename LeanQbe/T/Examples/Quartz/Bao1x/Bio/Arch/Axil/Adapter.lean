@@ -26,8 +26,9 @@ corresponding to standalone netlist instance `/prv_axil`
 
 ## Silicon-Faithful `PIPELINE_AXI_MEM_READY = 1` Quirks (Tracked for Wave-2/3)
 1. **Combinational `mem_rdata` vs registered `mem_ready`**: `mem_rdata` is driven combinationally
-   from `mem_axi_rdata` (`picorv32.v:2876`), while `mem_ready` is registered 1 cycle after
-   `xfer_done` (`rvalid` or `bvalid`). Consumers must sample `mem_rdata` on the cycle `rvalid = 1`
+   from `mem_axi_rdata` (`picorv32.v:2876`), while `mem_ready_reg` (`mem_ready`) is registered 1
+   cycle after `(isWrite && bvalid) || (!isWrite && rvalid)` (and `xfer_done` is registered 1 cycle
+   after `mem_valid && mem_ready_reg`). Consumers must sample `mem_rdata` on the cycle `rvalid = 1`
    or hold `mem_axi_rdata` stable into the `mem_ready = 1` cycle.
 2. **Ungated `mem_ready_reg` next-state**: `mem_ready_reg <= (isWrite && bvalid) || (!isWrite &&
    rvalid)` is not gated by `mem_valid`, while `xfer_done <= mem_valid && mem_ready_reg`
