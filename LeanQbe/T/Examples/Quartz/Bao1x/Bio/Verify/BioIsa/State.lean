@@ -243,9 +243,11 @@ structure BioFifo where
   | x :: xs => (x, { entries := xs, lastRead := x })
   | []      => (f.lastRead, f)
 
-/-- Reset FIFO pointers to empty without wiping `lastRead` (`regfifo.v:138-143`). -/
+/-- Reset FIFO pointers to empty while retaining the front output-register word in `lastRead`
+(`regfifo.v:91-97,122`: once a pushed entry falls through to `storage_dat1`, `reset` clears
+`readable_1`/`level0` without wiping `storage_dat1`). -/
 @[expose] def BioFifo.clear (f : BioFifo) : BioFifo :=
-  { f with entries := [] }
+  { entries := [], lastRead := f.peek }
 
 /-! ## 4. Sparse Word-Addressed Memory (`Imem` & `ExtMem`) -/
 
@@ -413,7 +415,10 @@ structure GpioState where
   if g.snapOut then { g with dir := dir' }
   else { g with dir := dir', dirSnapped := dir' }
 
-/-- Host interrupt mask and edge-mode configuration (`SFR_IRQMASK_0..3`, `SFR_IRQ_EDGE`). -/
+/-- Host interrupt mask and edge-mode configuration (`SFR_IRQMASK_0..3`, `SFR_IRQ_EDGE`).
+Note: `BioSystem.hostIrqAgg` models the combinational level-triggered `irq_agg[3:0]` signal;
+`edge` stores the host-programmed `SFR_IRQ_EDGE` register for Wave-2 `qBioBdma` refinement
+(where the silicon `irq_agg_q[0]` edge-detect erratum E12.2 lives in `Bio/Arch/Glue`). -/
 structure IrqConfig where
   mask0 : BitVec 32 := 0#32
   mask1 : BitVec 32 := 0#32

@@ -293,7 +293,9 @@ when core `cid` is disabled (`!coreEnabled cid`, `bio_bdma.sv:1738`). -/
   if sys.coreEnabled.get cid then none
   else some ((sys.shared.imems.get cid).readWord wordAddr)
 
-/-- Combinational level-triggered IRQ aggregate `irq_agg[3:0]` (`bio_bdma.sv:1051-1056`). -/
+/-- Combinational level-triggered IRQ aggregate `irq_agg[3:0]` (`bio_bdma.sv:1051-1056`).
+Edge-triggered IRQ flop state (including the silicon `irq_agg_q[0]` erratum E12.2,
+controlled by `irqCfg.edge`) is left to the cycle-accurate Wave-2 `qBioBdma` refinement. -/
 @[expose] def hostIrqAgg (sys : BioSystem) : BitVec 4 :=
   let ev := sys.shared.aggregatedEvents
   let cfg := sys.shared.irqCfg

@@ -103,6 +103,19 @@ Tier-3 `isPureRv32eBioInstr` (pure `x0..x15`, errata-free, BIO-supported opcode)
       | some d => isPureRv32eBioInstr d = true
       | none   => False
 
+/-- 4-byte-aligned static image certificate for non-compressed (`Config.rv32im`, `ialign = 4`)
+pure RV32E+Zmmul code images: checks ONLY 4-byte-aligned in-image fetches (`pc.toNat % 4 = 0`),
+never constraining unreachable mid-instruction halfwords (`pc.toNat % 4 = 2`, R95 `P2-13`). -/
+@[expose] def BioImagePureRv32e32 (img : ByteArray) (baseAddr : BitVec 32) : Prop :=
+  ∀ (pc : BitVec 32), pc.toNat % 4 = 0 →
+    pcInImage baseAddr img.size (Int64.ofBitVec (pc.zeroExtend 64)) →
+    let off := pc.toNat - baseAddr.toNat
+    off + 4 ≤ img.size →
+    (decode32 .RV32 (readU32LE img off)).isSome = true →
+    match bioDecode (readU16LE img off) (readU32LE img off) with
+    | some d => isPureRv32eBioInstr d = true
+    | none   => False
+
 /-! ## 2. BitVec, Alignment, and Byte-Fetch Helpers -/
 
 private theorem extractLsb'_toNat {w : Nat} (x : BitVec w) (s len : Nat) :
@@ -1957,6 +1970,101 @@ theorem bioCore_runs_of_kraken_eventually
         exact hstep
       exact ih ks hmid hrel₀
 
+private theorem rv32im_sub_rv32imc : Config.rv32im.SubConfig Config.rv32imc :=
+  ⟨rfl, fun _ => rfl, (fun h => nomatch h), (fun h => nomatch h),
+   (fun h => nomatch h), (fun h => nomatch h), (fun h => nomatch h)⟩
+
+private theorem bioImagePureRv32e32_implies_hbio
+    {cid : CoreId} {img : ByteArray} {baseAddr : BitVec 32}
+    {core : BioCoreState} {shared : BioSharedState}
+    {ks : Kraken.RISCV.MachineState 32} {Q : Kraken.RISCV.MachineState 32 → Prop}
+    (hrel : BioKrakenRel cid img baseAddr core shared ks)
+    (hin : pcInImage baseAddr img.size ks.pc)
+    (hstep : byteStep1 Config.rv32im img baseAddr ks Q)
+    (hpure32 : BioImagePureRv32e32 img baseAddr) :
+    match bioDecode (bioFetchHalf cid shared core.pc)
+                    (bioFetchWord32 cid shared core.pc) with
+    | some d => isPureRv32eBioInstr d = true
+    | none   => False := by
+  obtain ⟨ks', hr, _⟩ := byteStepRel_exists hstep
+  obtain ⟨sz, ins, hfd, _, _⟩ := fetchDecode_some_of_byteStepRel_inImage hin hr
+  have hpcNat : ks.pc.toUInt64.toNat = core.pc.toNat := by
+    rw [hrel.pcEq]; exact int64_toUInt64_toNat_of_zeroExtend core.pc
+  have hle : baseAddr.toNat ≤ core.pc.toNat := by
+    have := hin.2.1; rw [hpcNat] at this; exact this
+  have hin' : pcInImage baseAddr img.size (Int64.ofBitVec (core.pc.zeroExtend 64)) := by
+    rwa [← hrel.pcEq]
+  unfold fetchDecode at hfd
+  dsimp only [Config.ialign, Config.rv32im] at hfd
+  simp only [hin, Bool.false_eq_true, ↓reduceIte, hpcNat] at hfd
+  split at hfd
+  · rename_i hal4
+    split at hfd
+    · rename_i h2
+      split at hfd
+      · split at hfd
+        · rename_i h4
+          cases hd32 : decode32 .RV32 (readU32LE img (core.pc.toNat - baseAddr.toNat)) with
+          | none => rw [hd32] at hfd; cases hfd
+          | some _ =>
+            have his : (decode32 .RV32 (readU32LE img (core.pc.toNat - baseAddr.toNat))).isSome =
+                true := by rw [hd32]; rfl
+            rw [bioFetchHalf_eq_readU16LE hrel.pcEven hrel.codeEq hle h2,
+                bioFetchWord32_eq_readU32LE hrel.pcEven hrel.codeEq hle h4]
+            exact hpure32 core.pc hal4 hin' h4 his
+        · cases hfd
+      · cases hfd
+    · cases hfd
+  · cases hfd
+
+/-- **4-Byte-Aligned `RV32IM` `Eventually` Lift (`bioCore_runs_of_kraken_rv32im_eventually`,
+R95 `P2-13`):** lifts any terminating `Eventually (byteStep1 Config.rv32im img baseAddr)` proof
+into `BioCoreSteps` using ONLY 4-byte-aligned image certificate `BioImagePureRv32e32` (never
+constraining unreachable mid-instruction halfwords at `pc % 4 = 2`). -/
+theorem bioCore_runs_of_kraken_rv32im_eventually
+    {cid : CoreId} {img : ByteArray} {baseAddr : BitVec 32} {ra : Int64}
+    {core₀ : BioCoreState} {shared₀ : BioSharedState}
+    {ks₀ : Kraken.RISCV.MachineState 32} {P : Kraken.RISCV.MachineState 32 → Prop}
+    (hrel₀ : BioKrakenRel cid img baseAddr core₀ shared₀ ks₀)
+    (hpure32 : BioImagePureRv32e32 img baseAddr)
+    (hev : Eventually (byteStep1 Config.rv32im img baseAddr)
+             (fun ks => ks.pc = ra ∧ P ks) ks₀) :
+    ∃ n core' shared' ks',
+      BioCoreSteps cid n core₀ shared₀ core' shared' ∧
+      BioKrakenRel cid img baseAddr core' shared' ks' ∧
+      ks'.pc = ra ∧ P ks' ∧
+      core'.gpioMask = core₀.gpioMask ∧ core'.eventMask = core₀.eventMask ∧
+      shared'.fifos = shared₀.fifos ∧ shared'.gpio = shared₀.gpio ∧
+      shared'.eventBits = shared₀.eventBits ∧ shared'.fifoEvents = shared₀.fifoEvents ∧
+      shared'.filter = shared₀.filter ∧ shared'.irqCfg = shared₀.irqCfg ∧
+      (∀ c' : CoreId, c' ≠ cid → shared'.imems.get c' = shared₀.imems.get c') := by
+  induction hev generalizing core₀ shared₀ with
+  | done ks hp =>
+    exact ⟨0, core₀, shared₀, ks, .zero core₀ shared₀, hrel₀, hp.1, hp.2,
+      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+  | step ks midP hstep _ ih =>
+    by_cases hin : pcInImage baseAddr img.size ks.pc
+    · have hbio := bioImagePureRv32e32_implies_hbio hrel₀ hin hstep hpure32
+      have hstepC : byteStep1 Config.rv32imc img baseAddr ks midP :=
+        byteStep1_mono_config rv32im_sub_rv32imc hstep
+      have hsim := stepCore_simulates_byteStep1 (env := {}) hrel₀ hin hstepC hbio
+      rcases hstep_res : stepCore cid core₀ shared₀ {} with ⟨c1, sh1, st1⟩
+      dsimp only at hsim
+      rw [hstep_res] at hsim
+      rcases hsim with ⟨hst1, hgm, hem, hfif, hgp, hevb, hfev, hflt, hirq, him, ks1, hrel1, hmid1⟩
+      subst hst1
+      obtain ⟨n, core', shared', ks', hsteps, hrel', hpc', hP',
+        hgm', hem', hfif', hgp', hevb', hfev', hflt', hirq', him'⟩ := ih ks1 hmid1 hrel1
+      exact ⟨n + 1, core', shared', ks', .step {} hstep_res hsteps, hrel', hpc', hP',
+        hgm'.trans hgm, hem'.trans hem, hfif'.trans hfif, hgp'.trans hgp,
+        hevb'.trans hevb, hfev'.trans hfev, hflt'.trans hflt, hirq'.trans hirq,
+        fun c' hne => (him' c' hne).trans (him c' hne)⟩
+    · have hmid : midP ks := by
+        unfold byteStep1 stepB at hstep
+        simp only [hin, ↓reduceIte, Kraken.Effects.All] at hstep
+        exact hstep
+      exact ih ks hmid hrel₀
+
 /-! ## 7. Concrete Symbolic Non-Vacuity Witness (`MUL` + `ADDI` + `SW` in Local RAM) -/
 
 /-- 3-instruction pure RV32E+Zmmul compute routine:
@@ -2210,6 +2318,13 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms bioCore_runs_of_kraken_eventually
+
+/--
+info: 'LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioCore_runs_of_kraken_rv32im_eventually'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms bioCore_runs_of_kraken_rv32im_eventually
 
 /--
 info: 'LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bio_mul_add_sw_witness'

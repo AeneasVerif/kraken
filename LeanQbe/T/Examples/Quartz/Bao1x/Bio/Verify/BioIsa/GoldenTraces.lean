@@ -36,7 +36,10 @@ zero `sorry`, strictly `<= std3`):
    gutter redirect, denied peripheral gutter redirect ignoring `disableFilterPeri` (E11),
    and unmapped `0x2000_0000` `DECERR` (reads `0`, writes dropped, no trap).
 8. **Trace 8 (`trace_errata_regressions_E1_E2_E3_E4_E9`):** End-to-end runtime and static
-   regression tests for silicon errata E1, E2, E3, E4, E9.2b plus `bioPrintProgram`.
+   regression tests for silicon errata E1, E2, E3, E4, and E9.2b.
+9. **Trace 9 (`trace_quantumTick_blockedWb_fifo`):** End-to-end R95 `P1-7`
+   regression verifying `mv x20, x16` (pop FIFO 0 + write quantum `x20`) wakes cleanly on
+   direct `BioEvent.quantumTick`, via `PendingWb` after `coreStep`, and stays blocked on empty FIFO.
 -/
 
 set_option autoImplicit false
@@ -770,7 +773,7 @@ theorem trace_bdma_filter_gutter_and_decerr :
   exact ⟨by decide, by decide, by decide, by decide, by decide,
     by decide, by decide, by decide, by decide, by decide⟩
 
-/-! ## Trace 8: Silicon Errata Regression Suite (`E1`, `E2`, `E3`, `E4`, `E9.2b`) & Printer -/
+/-! ## Trace 8: Silicon Errata Regression Suite (`E1`, `E2`, `E3`, `E4`, `E9.2b`) -/
 
 /-- Canonical `FENCE` program (`0x0000_000F`, zero phantom hazards). -/
 @[expose] def progCanonicalFence : Kraken.RISCV.Program := ⸨prog|
@@ -832,7 +835,69 @@ theorem trace_errata_regressions_E1_E2_E3_E4_E9 :
     checkBioWords [wE9] = false :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-! ## Trace 9: R95 `P1-7` Regression — `BioEvent.quantumTick` on `.blockedWriteback .quantum` -/
+
+/-- Core 0 program popping FIFO 0 directly into quantum register `x20` (`mv x20, x16` × 3). -/
+@[expose] def progMvQuantumFifo : Kraken.RISCV.Program := ⸨prog|
+  mv x20, x16
+  mv x20, x16
+  mv x20, x16
+⸩
+
+/-- Trace 9 verifies R95 `P1-7` across all three cases for `mv x20, x16`:
+1. **Direct `quantumTick` (`pendingWb = none`, FIFO 0 readable):** non-quantum `stepCore` returns
+   `.blockedWriteback .quantum`, `isWaitingQuantum = true`, and `BioEvent.quantumTick` pops FIFO 0
+   once (`level: 2 → 1`), advances `pc: 0 → 4`, keeps `pendingWb = none`, and sets `epoch = 1`.
+2. **Stalled via `coreStep` first, then `quantumTick`:** `coreStep 0` pops FIFO 0 (`level: 1 → 0`),
+   latches `pendingWb = some { rd := .x20, wdata := 0x2222, nextPc := 8 }`, and returns
+   `.blockedWriteback .quantum`; subsequent `BioEvent.quantumTick` retires `pendingWb` cleanly
+   (`pc = 8`, `pendingWb = none`, `epoch = 2`, no extra FIFO pop).
+3. **FIFO 0 empty:** `isWaitingQuantum = false` (read-phase `.fifoEmpty 0` takes precedence), so a
+   third `quantumTick` increments `epoch = 3` without advancing `pc` past `8`. -/
+theorem trace_quantumTick_blockedWb_fifo :
+    let words := bioAssembleWords! progMvQuantumFifo
+    let s0 := runTrace BioSystem.init
+      [ .host (.loadImem 0 0#10 words)
+      , .host (.setCoreCtrl 0b0001#4 0b0001#4)
+      , .host (.pushFifo 0 0x1111#32)
+      , .host (.pushFifo 0 0x2222#32) ]
+    -- Scenario A: direct quantumTick while pendingWb = none
+    let wq0 := isWaitingQuantum 0 (s0.cores.get 0) s0.shared
+    let s1 := runTrace s0 [.quantumTick 0b0001#4]
+    -- Scenario B: coreStep latches pendingWb (.blockedWriteback .quantum), then quantumTick wakes
+    let (s2, stBw) := stepSystem s1 (.coreStep 0)
+    let wq2 := isWaitingQuantum 0 (s2.cores.get 0) s2.shared
+    let s3 := runTrace s2 [.quantumTick 0b0001#4]
+    -- Scenario C: FIFO 0 now empty -> not waiting on quantum
+    let wq3 := isWaitingQuantum 0 (s3.cores.get 0) s3.shared
+    let s4 := runTrace s3 [.quantumTick 0b0001#4]
+    checkBioWords words = true ∧
+    wq0 = true ∧
+    (s1.cores.get 0).pc = 4#32 ∧
+    (s1.cores.get 0).pendingWb = none ∧
+    (s1.shared.fifos.get 0).level = 1#4 ∧
+    (s1.shared.fifos.get 0).lastRead = 0x1111#32 ∧
+    s1.quantumEpoch.get 0 = 1 ∧
+    stBw = some (.blockedWriteback .quantum) ∧
+    (s2.shared.fifos.get 0).level = 0#4 ∧
+    (s2.cores.get 0).pendingWb = some { rd := .x20, wdata := 0x2222#32, nextPc := 8#32 } ∧
+    wq2 = true ∧
+    (s3.cores.get 0).pc = 8#32 ∧
+    (s3.cores.get 0).pendingWb = none ∧
+    s3.quantumEpoch.get 0 = 2 ∧
+    wq3 = false ∧
+    (s4.cores.get 0).pc = 8#32 ∧
+    s4.quantumEpoch.get 0 = 3 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-! ## Axiom Hygiene Guards (`<= std3`) -/
+
+/--
+info: 'LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.trace_quantumTick_blockedWb_fifo'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms trace_quantumTick_blockedWb_fifo
 
 /--
 info: 'LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.trace_gpio_quantum_bitbang'
