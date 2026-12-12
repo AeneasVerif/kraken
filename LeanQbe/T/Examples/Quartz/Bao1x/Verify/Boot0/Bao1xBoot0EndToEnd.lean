@@ -26,7 +26,7 @@ import LeanQbe.T.OpsLemmas
 # Baochip-1x `boot0` End-to-End Formal Verification — Public Auditor Entrypoint
 (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd`)
 
-Single top-level public entrypoint composing all `93` verified `Boot0` modules (`92` core +
+Single top-level public entrypoint composing all `89` verified `Boot0` modules (`88` core +
 `Bao1xBoot0EndToEnd`) directly over the exact `93,296`-byte official `v0.10.0` `bao1x-boot0.img`
 binary (commit `5397e1b48`, `baobit` `441559d7e1984623ec0a52f60f90240c740b6c41`, load address
 `0x6000_0000`, SHA-256 `c16498abcbbdd4d5eadc9cfb9bc2db4087b54bdc98bb3d10a29bd1b30f6ab97f`,

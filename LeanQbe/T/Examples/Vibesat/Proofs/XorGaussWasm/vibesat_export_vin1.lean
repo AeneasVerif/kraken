@@ -50,27 +50,30 @@ c0_subexpr! exportLoop3Sub from Part1.vibesat_export_vin1_body at
    letSkip 6, loadSkip 1, letSkip 1, body 0, letSkip 1, jnzF,
    body 0, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, body 0]
 
-private theorem bv64_add_nat (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by wnf_omega
+private theorem export_ooff_4096_lt {pos3 memBytes : BitVec 64}
+    (hhi : pos3.toNat ≤ memBytes.toNat) (hlt32 : memBytes.toNat < 2 ^ 32)
+    (ho_hi : (pos3 + 15#64 &&& ~~~15#64).toNat ≤ pos3.toNat + 15)
+    (hfb : memBytes.ule ((pos3 + 15#64 &&& ~~~15#64) + 4096#64) = false) :
+    (pos3 + 15#64 &&& ~~~15#64).toNat + 4096 < memBytes.toNat := by
+  have hlt : (pos3 + 15#64 &&& ~~~15#64).toNat + 4096 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt
+      (Nat.add_le_add_right (Nat.le_trans ho_hi (Nat.add_le_add_right hhi 15)) 4096)
+      (Nat.lt_of_lt_of_le (Nat.add_lt_add_right (Nat.add_lt_add_right hlt32 15) 4096) (by decide))
+  rw [BitVec.ule, decide_eq_false_iff_not, bv64_add_c _ 4096#64 4096 rfl hlt] at hfb
+  exact Nat.lt_of_not_le hfb
 
-private theorem bv64_add_c (a b : BitVec 64) (n : Nat)
-    (hbn : b.toNat = n := by decide) (h : a.toNat + n < 2 ^ 64 := by omega) :
-    (a + b).toNat = a.toNat + n := by subst hbn; wnf_omega
-
-private theorem bv64_mul2_nat (a : BitVec 64) (h : 2 * a.toNat < 2 ^ 64) :
-    (a * 2).toNat = 2 * a.toNat := by wnf_omega
-
-private theorem bv64_mul4_nat (a : BitVec 64) (h : a.toNat < 2 ^ 61) :
-    (a * 4).toNat = a.toNat * 4 := by wnf_omega
-
-private theorem bv64_mul4_div4 (a : BitVec 64) (h : a.toNat < 2 ^ 61) :
-    (a * 4).toNat / 4 = a.toNat := by wnf_omega
-
-private theorem bv_sw32_nat (a : BitVec 64) (h : a.toNat < 2 ^ 32) :
-    (BitVec.setWidth 32 a).toNat = a.toNat := by wnf_omega
-
-private theorem bv_sw64_nat (a : BitVec 32) :
-    (BitVec.setWidth 64 a).toNat = a.toNat := by wnf_omega
+private theorem export_omax_add_le {pos3 omax0 memBytes : BitVec 64}
+    (hhi : pos3.toNat ≤ memBytes.toNat) (hlt32 : memBytes.toNat < 2 ^ 32)
+    (ho_hi : (pos3 + 15#64 &&& ~~~15#64).toNat ≤ pos3.toNat + 15)
+    (hom_le : (omax0 &&& ~~~15#64).toNat ≤ 4194304)
+    (hfb : memBytes.ult ((pos3 + 15#64 &&& ~~~15#64) + (omax0 &&& ~~~15#64)) = false) :
+    (pos3 + 15#64 &&& ~~~15#64).toNat + (omax0 &&& ~~~15#64).toNat ≤ memBytes.toNat := by
+  have hlt : (pos3 + 15#64 &&& ~~~15#64).toNat + (omax0 &&& ~~~15#64).toNat < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.le_trans ho_hi (Nat.add_le_add_right hhi 15)) hom_le)
+      (Nat.lt_of_lt_of_le (Nat.add_lt_add_right (Nat.add_lt_add_right hlt32 15) 4194304)
+        (by decide))
+  rw [BitVec.ult, decide_eq_false_iff_not, bv64_add_nat _ _ hlt] at hfb
+  exact Nat.not_lt.mp hfb
 
 private theorem export_loop3_epilogue_wp (Γ : Env)
     (hWr32 : Γ.Has "vg_wr32" vgWr32Spec)
@@ -126,6 +129,8 @@ private theorem export_loop3_epilogue_wp (Γ : Env)
   have hv11_lo : 2 * h.cur_vars.toNat ≤ v11.toNat := hv11_b.1
   have hv11_hi : v11.toNat ≤ 2 * h.cur_vars.toNat + 3 := hv11_b.2
   have hv12_eq : v12.toNat = 16416 + v11.toNat := by dsimp only [v12]; wnf_omega
+  have hcur_lt_wcap : 2 * h.cur_vars.toNat < 2 ^ 61 := by omega
+  have hwcap_lt64 : h.wcap.toNat < 2 ^ 61 := by omega
   unfold exportLoop3Sub
   let MemInv := ExportMemInv hp h ext vs memBase memCap R
   let pos3 := pos
@@ -135,6 +140,7 @@ private theorem export_loop3_epilogue_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
+      clear hm2_c
       refine wp_loop_inv (ts := [i64, i64, i64])
         (fun (pos3, n_bins, l0, ()) ml3 =>
           ∃ w3, v12.toNat ≤ pos3.toNat ∧ pos3.toNat ≤ v19.toNat ∧
@@ -142,297 +148,243 @@ private theorem export_loop3_epilogue_wp (Γ : Env)
             MemInv w3 ml3)
         (fun (_, _, l0, ()) _ => 2 * h.cur_vars.toNat - l0.toNat) ?_ ?_
       · intro _ hLoop3
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            exact ⟨w2, hp_lo, hp_hi, Nat.zero_le _, Nat.zero_le _, hw2⟩
+        t_wp_unfold
+        exact hLoop3 (pos3, 0#64, 0#64, ()) ml2
+          ⟨w2, hp_lo, hp_hi, Nat.zero_le _, Nat.zero_le _, hw2⟩
       · rintro _ ⟨pos3, n_bins, l0, ⟨⟩⟩ ml3
           ⟨w3, hp3_lo, hp3_hi, hnb_le, hl0_le, hw3⟩ hLoop3
         peel_blocks
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hl0_lt : l0.toNat < 2 * h.cur_vars.toNat := by
-                have hlt := BitVec.lt_def.mp (by assumption : l0 < h.cur_vars * 2)
-                rw [bv64_mul2_nat h.cur_vars (by omega)] at hlt; exact hlt
-              have hl0_vals : l0.toNat < vs.values.length := by omega
-              refine wp_join_group (ts := [i64, i64])
-                (fun (pos', n_bins', ()) ml4 =>
-                  ∃ w4, v12.toNat ≤ pos'.toNat ∧ pos'.toNat ≤ v19.toNat ∧
-                    n_bins'.toNat ≤ pos'.toNat ∧ MemInv w4 ml4) ?_ ?_
-              · rintro _ ⟨pos', n_bins', ⟨⟩⟩ ml4
-                  ⟨w4, hp4_lo, hp4_hi, hnb4_le, hw4⟩
-                peel_blocks
-                sym =>
-                  fsteps_nogrp
-                  · ftactic => rw [bv64_add_c l0 1 1]; omega
-                  · ftactic =>
-                      exact ⟨w4, hp4_lo, hp4_hi, hnb4_le,
-                        by rw [bv64_add_c l0 1 1]; omega, hw4⟩
-              · intro _ hJoinL0
-                have hm3_c := hw3.2
-                dsimp only [ExportCarvedMem] at hm3_c
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have h2l_lt : 2 * l0.toNat < vs.watch_vec.length := by
-                        omega
-                      have h2l1_lt : 2 * l0.toNat + 1 < vs.watch_vec.length := by
-                        omega
-                      have hl2_0 : (l0 * 2 * 4).toNat / 4 = 2 * l0.toNat := by
-                        rw [bv64_mul4_div4 (l0 * 2) (by
-                          rw [bv64_mul2_nat l0 (by omega)]; omega), bv64_mul2_nat l0 (by omega)]
-                      have hwb := vin1_watch_bounds hl hsp
-                        hl0_lt h2l_lt h2l1_lt
-                      let woff := (vs.watch_vec[2 * l0.toNat]'h2l_lt).toNat
-                      let wsz := (vs.watch_vec[2 * l0.toNat + 1]'h2l1_lt).toNat
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          refine wp_loop_inv (ts := [i64, i64, i64])
-                            (fun (pos_p, nb_p, p, ()) ml_p =>
-                              ∃ wp', v12.toNat ≤ pos_p.toNat ∧
-                                pos_p.toNat ≤ v19.toNat ∧
-                                nb_p.toNat ≤ pos_p.toNat ∧
-                                p.toNat ≤ woff + wsz + 1 ∧ MemInv wp' ml_p)
-                            (fun (_, _, p, ()) _ => woff + wsz + 1 - p.toNat)
-                            ?_ ?_
-                          · intro _ hLoopP
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                have hw0_64 :
-                                    (BitVec.setWidth 64
-                                      (vs.watch_vec[(l0 * 2 * 4).toNat / 4]'(by
-                                        rw [hl2_0]; exact h2l_lt))).toNat = woff := by
-                                  simp only [hl2_0, bv_sw64_nat]; rfl
-                                have hw0_64' :
-                                    (BitVec.setWidth 64
-                                      (vs.watch_vec[(l0 * 2#64 * 4#64).toNat / 4]'(by
-                                        have : (l0 * 2#64 * 4#64).toNat / 4 = 2 * l0.toNat := hl2_0
-                                        rw [this]; exact h2l_lt))).toNat = woff := hw0_64
-                                refine ⟨w3, hp3_lo, hp3_hi, hnb_le, ?_, hw3⟩
-                                first | (rw [hw0_64]; omega) | (rw [hw0_64']; omega)
-                          · rintro _ ⟨pos_p, nb_p, p, ⟨⟩⟩ ml_p
-                              ⟨wp', hpp_lo, hpp_hi, hnbp_le, hp_le, hwp'⟩
-                              hLoopP
-                            peel_blocks
-                            have hmp' := hwp'.2
-                            dsimp only [ExportCarvedMem] at hmp'
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  have hidx0 :
-                                      l0.toNat * (2 % 2 ^ 64) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                          2 ^ 64 / 4 = 2 * l0.toNat := by omega
-                                  have hidx1 :
-                                      (l0.toNat * (2 % 2 ^ 64) + 1) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                          2 ^ 64 / 4 = 2 * l0.toNat + 1 := by omega
-                                  have hlt_raw : p.toNat <
-                                      (vs.watch_vec[l0.toNat * (2 % 2 ^ 64) % 2 ^ 64 *
-                                          (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat +
-                                        vs.watch_vec[(l0.toNat * (2 % 2 ^ 64) + 1) % 2 ^ 64 *
-                                          (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat) % 2 ^ 64 := by
-                                    assumption
-                                  simp only [hidx0, hidx1] at hlt_raw
-                                  rw [Nat.mod_eq_of_lt (by omega)] at hlt_raw
-                                  have hp_lt : p.toNat < woff + wsz := hlt_raw
-                                  have hp_ws : p.toNat < vs.watch_stk.length := by
-                                    omega
-                                  refine wp_join_group (ts := [i64, i64, i64])
-                                    (fun (pos_j, nb_j, p_j, ()) ml_j =>
-                                      ∃ wj, v12.toNat ≤ pos_j.toNat ∧
-                                        pos_j.toNat ≤ v19.toNat ∧
-                                        nb_j.toNat ≤ pos_j.toNat ∧
-                                        p.toNat < p_j.toNat ∧
-                                        p_j.toNat ≤ woff + wsz + 1 ∧
-                                        MemInv wj ml_j) ?_ ?_
-                                  · rintro _ ⟨pos_j, nb_j, p_j, ⟨⟩⟩ ml_j
-                                      ⟨wj, hpj_lo, hpj_hi, hnbj_le, hpj_gt,
-                                        hpj_le, hwj⟩
-                                    peel_blocks
-                                    sym =>
-                                      fsteps_nogrp
-                                      · ftactic => omega
-                                      · ftactic =>
-                                          exact ⟨wj, hpj_lo, hpj_hi,
-                                            hnbj_le, hpj_le, hwj⟩
-                                  · intro _ hJoinP
-                                    sym =>
-                                      fsteps_nogrp
-                                      · ftactic =>
-                                          refine wp_join_group (ts := [i64, i64])
-                                            (fun (pos_b, nb_b, ()) ml_b =>
-                                              ∃ wb, v12.toNat ≤ pos_b.toNat ∧
-                                                pos_b.toNat ≤ v19.toNat ∧
-                                                nb_b.toNat ≤ pos_b.toNat ∧
-                                                MemInv wb ml_b) ?_ ?_
-                                          · rintro _ ⟨pos_b, nb_b, ⟨⟩⟩ ml_b
-                                              ⟨wb, hpb_lo, hpb_hi, hnbb_le, hwb⟩
-                                            peel_blocks
-                                            sym =>
-                                              fsteps_nogrp
-                                              ftactic =>
-                                                have hp1 := bv64_add_c p 1 1
-                                                exact ⟨wb, hpb_lo, hpb_hi, hnbb_le,
-                                                  by omega, by omega, hwb⟩
-                                          · intro _ hJoinB
-                                            sym =>
-                                              fsteps_nogrp
-                                              · ftactic => intro h; cases h
-                                              · ftactic =>
-                                                  exact exportMemInv_to_region hwp'
-                                              · ftactic =>
-                                                  have hnlt : ¬ v19.toNat < (pos_p + 8).toNat := by
-                                                    have hb_nlt : ¬ (16384 + 32 +
-                                                        (h.cur_vars * 2 + 3 &&& ~~~3) +
-                                                        (memBytes - (16384 + 32 +
-                                                          (h.cur_vars * 2 + 3 &&& ~~~3))) / 3 &&&
-                                                        ~~~7 : BitVec 64) < pos_p + 8 := by
-                                                      assumption
-                                                    intro hlt
-                                                    exact hb_nlt (BitVec.lt_def.mpr hlt)
-                                                  have hpp8 : (pos_p + 8).toNat =
-                                                      pos_p.toNat + 8 :=
-                                                    bv64_add_c pos_p 8 8
-                                                  rw [hpp8] at hnlt
-                                                  have hpp4 : (pos_p + 4).toNat + 4 ≤
-                                                      memCap.toNat := by
-                                                    rw [bv64_add_c pos_p 4 4]; omega
-                                                  refine export_vg_wr32 hWr32
-                                                    (by dsimp only; omega) hwp' ?_
-                                                  intro wb1 mb1 hwb1
-                                                  sym =>
-                                                    fsteps_nogrp
-                                                    ftactic =>
-                                                      refine export_vg_wr32 hWr32 hpp4 hwb1 ?_
-                                                      intro wb2 mb2 hwb2
-                                                      sym =>
-                                                        fsteps_nogrp
-                                                        ftactic =>
-                                                          have hnb1 := bv64_add_c nb_p 1 1
-                                                          exact ⟨wb2, by omega, by omega,
-                                                            by omega, hwb2⟩
-                                              · ftactic =>
-                                                  exact ⟨wp', hpp_lo, hpp_hi, hnbp_le, hwp'⟩
-                                              · ftactic =>
-                                                  exact ⟨wp', hpp_lo, hpp_hi, hnbp_le, hwp'⟩
-                                              · ftactic =>
-                                                  exact ⟨wp', hpp_lo, hpp_hi, hnbp_le, hwp'⟩
-                                      · ftactic =>
-                                          have hp2 := bv64_add_c p 2 2
-                                          exact ⟨wp', hpp_lo, hpp_hi, hnbp_le,
-                                            by omega, by omega, hwp'⟩
-                              · ftactic =>
-                                  exact ⟨wp', hpp_lo, hpp_hi, hnbp_le, hwp'⟩
-                  · ftactic =>
-                      exact ⟨w3, hp3_lo, hp3_hi, hnb_le, hw3⟩
-          · ftactic =>
-              refine wp_join0
-                (fun ml_e => ∃ we, v12.toNat ≤ pos3.toNat ∧
-                  pos3.toNat ≤ v19.toNat ∧ MemInv we ml_e) ?_ ?_
-              · intro _ ml_e ⟨we, he_lo, he_hi, hwe⟩
-                peel_blocks
-                have h16_cap : 16384 + 32 ≤ memCap.toNat := by omega
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    refine export_vg_wr32 hWr32
-                      (by dsimp only; exact Nat.le_trans (by decide) h16_cap) hwe ?_
-                    intro w_0 m_0 hw_0; sym => fsteps_nogrp; ftactic =>
-                    refine export_vg_wr16 hWr16
-                      (by dsimp only; exact Nat.le_trans (by decide) h16_cap) hw_0 ?_
-                    intro w_1 m_1 hw_1; sym => fsteps_nogrp; ftactic =>
-                    refine export_vg_wr16 hWr16
-                      (by dsimp only; exact Nat.le_trans (by decide) h16_cap) hw_1 ?_
-                    intro w_2 m_2 hw_2; sym => fsteps_nogrp; ftactic =>
-                    refine export_vg_wr32 hWr32
-                      (by dsimp only; exact Nat.le_trans (by decide) h16_cap) hw_2 ?_
-                    intro w_3 m_3 hw_3; sym => fsteps_nogrp; ftactic =>
-                    refine export_vg_wr32 hWr32
-                      (by dsimp only; exact Nat.le_trans (by decide) h16_cap) hw_3 ?_
-                    intro w_4 m_4 hw_4; sym => fsteps_nogrp; ftactic =>
-                    refine export_vg_wr32 hWr32
-                      (by dsimp only; exact Nat.le_trans (by decide) h16_cap) hw_4 ?_
-                    intro w_5 m_5 hw_5; sym => fsteps_nogrp; ftactic =>
-                    refine export_vg_wr32 hWr32
-                      (by dsimp only; exact Nat.le_trans (by decide) h16_cap) hw_5 ?_
-                    intro w_6 m_6 hw_6; sym => fsteps_nogrp; ftactic =>
-                    refine export_vg_wr32 hWr32
-                      (by dsimp only; exact Nat.le_trans (by decide) h16_cap) hw_6 ?_
-                    intro w_7 m_7 hw_7; sym => fsteps_nogrp; ftactic =>
-                    refine export_vg_wr32 hWr32
-                      (by dsimp only; exact Nat.le_trans (by decide) h16_cap) hw_7 ?_
-                    intro w_8 m_8 hw_8
-                    have ho_b := vin1_v559_bounds pos3.toNat (by omega) (by omega)
-                    rw [BitVec.ofNat_toNat] at ho_b
-                    let ooff : BitVec 64 := pos3 + 15 &&& ~~~15
-                    have ho_lo : 16384 ≤ ooff.toNat := ho_b.1
-                    have ho_hi : ooff.toNat ≤ pos3.toNat + 15 := ho_b.2
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic => intro h; cases h
-                      · ftactic => exact exportMemInv_to_region hw_8
-                      · ftactic =>
-                          have ho4k : ooff.toNat + 4096 < memBytes.toNat := by
-                            have hn := Nat.not_le.mp (fun hle =>
-                              (by assumption : ¬ memBytes ≤ ooff + 4096)
-                                (BitVec.le_def.mpr hle))
-                            rw [bv64_add_c ooff 4096 4096] at hn
-                            exact hn
-                          refine wp_join_group (ts := [i64])
-                            (fun (omax0, ()) ml_o => ml_o = m_8 ∧
-                              omax0.toNat ≤ 4194304) ?_ ?_
-                          · rintro _ ⟨omax0, ⟨⟩⟩ ml_o ⟨rfl, hom_le⟩
-                            peel_blocks
-                            have hom_b := bv64_mask_bounds omax0 15#64 (by
-                              rw [show (15#64 : BitVec 64).toNat = 15 from rfl]; omega)
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic => intro h; cases h
-                              · ftactic => exact exportMemInv_to_region hw_8
-                              · ftactic => intro h; cases h
-                              · ftactic => exact exportMemInv_to_region hw_8
-                              · ftactic =>
-                                  intro _
-                                  have h64 : 64 ≤ (omax0 &&& ~~~15).toNat :=
-                                    Nat.not_lt.mp (fun hlt =>
-                                      (by assumption : ¬ (omax0 &&& ~~~15) < 64)
-                                        (BitVec.lt_def.mpr hlt))
-                                  have hle_mb : ooff.toNat + (omax0 &&& ~~~15).toNat ≤
-                                      memBytes.toNat := by
-                                    have hn := Nat.not_lt.mp (fun hlt =>
-                                      (by assumption : ¬ memBytes < ooff + (omax0 &&& ~~~15))
-                                        (BitVec.lt_def.mpr hlt))
-                                    have hm_le4m : (omax0 &&& ~~~15).toNat ≤ 4194304 :=
-                                      Nat.le_trans hom_b.1 hom_le
-                                    rw [bv64_add_nat ooff (omax0 &&& ~~~15) (by omega)] at hn
-                                    exact hn
-                                  rw [bv_sw32_nat ooff (by omega),
-                                    bv_sw32_nat (omax0 &&& ~~~15)
-                                      (by have := hom_b.1; omega)]
-                                  exact ⟨ho_lo, h64, hle_mb⟩
-                              · ftactic => exact exportMemInv_to_region hw_8
-                          · intro _ hJoinOmax
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  refine ⟨rfl, ?_⟩
-                                  rw [show (4194304 : BitVec 64).toNat = 4194304 from rfl]
-                                  omega
-                              · ftactic =>
-                                  refine ⟨rfl, ?_⟩
-                                  have hnl := Nat.not_lt.mp (fun hlt =>
-                                    (by assumption : ¬ 4194304 < (memBytes - ooff) >>> 2)
-                                      (BitVec.lt_def.mpr hlt))
-                                  exact Nat.le_trans hnl (by decide)
-              · intro _ hJoinEpi
-                sym =>
-                  fsteps_nogrp
-                  · ftactic => intro h; cases h
-                  · ftactic => exact exportMemInv_to_region hw3
-                  · ftactic => exact ⟨w3, hp3_lo, hp3_hi, hw3⟩
-                  · ftactic => exact ⟨w3, hp3_lo, hp3_hi, hw3⟩
+        t_wp_unfold
+        refine ⟨fun hl0_b => ?_, fun _ => ?_⟩
+        · have hl0_lt : l0.toNat < 2 * h.cur_vars.toNat := by
+            have hlt := lt_of_ult_true hl0_b
+            rwa [bv64_mul2_nat h.cur_vars (by omega)] at hlt
+          have hl0_vals : l0.toNat < vs.values.length :=
+            Nat.lt_of_lt_of_le hl0_lt (by rw [hvals_len]; exact Nat.mul_le_mul_left 2 hcv_le_max)
+          have hl01_eq : (l0 + 1#64).toNat = l0.toNat + 1 :=
+            bv64_add_c_le (Nat.lt_trans (Nat.succ_lt_succ hl0_lt) (by omega))
+          refine wp_join_group (ts := [i64, i64])
+            (fun (pos', n_bins', ()) ml4 =>
+              ∃ w4, v12.toNat ≤ pos'.toNat ∧ pos'.toNat ≤ v19.toNat ∧
+                n_bins'.toNat ≤ pos'.toNat ∧ MemInv w4 ml4) ?_ ?_
+          · rintro _ ⟨pos', n_bins', ⟨⟩⟩ ml4 ⟨w4, hp4_lo, hp4_hi, hnb4_le, hw4⟩
+            peel_blocks; t_wp_unfold
+            exact hLoop3 (pos', n_bins', l0 + 1#64, ()) ml4
+              (by dsimp only; rw [hl01_eq]; exact Nat.sub_succ_lt_self _ _ hl0_lt)
+              ⟨w4, hp4_lo, hp4_hi, hnb4_le, by rw [hl01_eq]; exact hl0_lt, hw4⟩
+          · intro _ hJoinL0
+            t_wp_unfold
+            refine export_load_values_step l0.toNat hl0_vals hw3 (by rw [bv64_ofNat_toNat]) ?_
+            refine ⟨fun _ => ?_,
+              fun _ => hJoinL0 (pos3, n_bins, ()) ml3 ⟨w3, hp3_lo, hp3_hi, hnb_le, hw3⟩⟩
+            have h2l_lt : 2 * l0.toNat < vs.watch_vec.length := by
+              rw [hwv_len]
+              exact Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hl0_lt (by decide))
+                (by rw [← Nat.mul_assoc]; exact Nat.mul_le_mul_left 4 hcv_le_max)
+            have h2l1_lt : 2 * l0.toNat + 1 < vs.watch_vec.length := by
+              rw [hwv_len]
+              have h4lt : 2 * l0.toNat + 1 < 4 * h.cur_vars.toNat := by
+                have := hl0_lt; omega
+              exact Nat.lt_of_lt_of_le h4lt (Nat.mul_le_mul_left 4 hcv_le_max)
+            have h2l_fit : 2 * l0.toNat + 1 < 2 ^ 61 :=
+              Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le (by have := hl0_lt; omega)
+                (Nat.mul_le_mul_left 4 hcv_le2m)) (by decide)
+            refine export_load_watch_vec_step (2 * l0.toNat) h2l_lt hw3
+              (bv64_mul2_mul4_addr h.watch_vec l0 h2l_fit) ?_
+            refine export_load_watch_vec_step (2 * l0.toNat + 1) h2l1_lt hw3
+              (bv64_mul2_add1_mul4_addr h.watch_vec l0 h2l_fit) ?_
+            have hwb := vin1_watch_bounds hl hsp hl0_lt h2l_lt h2l1_lt
+            let woff := (vs.watch_vec[2 * l0.toNat]'h2l_lt).toNat
+            let wsz := (vs.watch_vec[2 * l0.toNat + 1]'h2l1_lt).toNat
+            have hw0_64 : (BitVec.setWidth 64 (vs.watch_vec[2 * l0.toNat]'h2l_lt)).toNat = woff :=
+              bv_sw64_nat _
+            have hw1_64 :
+                (BitVec.setWidth 64 (vs.watch_vec[2 * l0.toNat + 1]'h2l1_lt)).toNat = wsz :=
+              bv_sw64_nat _
+            have hwend_eq : (BitVec.setWidth 64 vs.watch_vec[2 * l0.toNat] +
+                BitVec.setWidth 64 vs.watch_vec[2 * l0.toNat + 1]).toNat = woff + wsz := by
+              rw [bv64_add_nat _ _
+                  (by rw [hw0_64, hw1_64]; exact Nat.lt_of_le_of_lt hwb (by omega)),
+                hw0_64, hw1_64]
+            refine wp_loop_inv (ts := [i64, i64, i64])
+              (fun (pos_p, nb_p, p, ()) ml_p =>
+                ∃ wp', v12.toNat ≤ pos_p.toNat ∧ pos_p.toNat ≤ v19.toNat ∧
+                  nb_p.toNat ≤ pos_p.toNat ∧ p.toNat ≤ woff + wsz + 1 ∧ MemInv wp' ml_p)
+              (fun (_, _, p, ()) _ => woff + wsz + 1 - p.toNat) ?_ ?_
+            · intro _ hLoopP
+              t_wp_unfold
+              exact hLoopP (pos3, n_bins, BitVec.setWidth 64 vs.watch_vec[2 * l0.toNat], ()) ml3
+                ⟨w3, hp3_lo, hp3_hi, hnb_le,
+                  by rw [hw0_64]; exact Nat.le_add_right_of_le (Nat.le_add_right _ _), hw3⟩
+            · rintro _ ⟨pos_p, nb_p, p, ⟨⟩⟩ ml_p
+                ⟨wp', hpp_lo, hpp_hi, hnbp_le, hp_le, hwp'⟩ hLoopP
+              peel_blocks; t_wp_unfold
+              refine ⟨fun hp_b => ?_,
+                fun _ => hJoinL0 (pos_p, nb_p, ()) ml_p ⟨wp', hpp_lo, hpp_hi, hnbp_le, hwp'⟩⟩
+              have hp_lt : p.toNat < woff + wsz := by
+                have hlt := lt_of_ult_true hp_b; rwa [hwend_eq] at hlt
+              have hp_ws : p.toNat < vs.watch_stk.length := by
+                rw [hws_len]; exact Nat.lt_of_lt_of_le hp_lt (Nat.le_trans hwb hwlen_le)
+              refine export_load_watch_stk_step p.toNat hp_ws hwp'
+                (bv64_mul4_addr h.watch_stk p) ?_
+              refine wp_join_group (ts := [i64, i64, i64])
+                (fun (pos_j, nb_j, p_j, ()) ml_j =>
+                  ∃ wj, v12.toNat ≤ pos_j.toNat ∧ pos_j.toNat ≤ v19.toNat ∧
+                    nb_j.toNat ≤ pos_j.toNat ∧ p.toNat < p_j.toNat ∧
+                    p_j.toNat ≤ woff + wsz + 1 ∧ MemInv wj ml_j) ?_ ?_
+              · rintro _ ⟨pos_j, nb_j, p_j, ⟨⟩⟩ ml_j
+                  ⟨wj, hpj_lo, hpj_hi, hnbj_le, hpj_gt, hpj_le, hwj⟩
+                peel_blocks; t_wp_unfold
+                exact hLoopP (pos_j, nb_j, p_j, ()) ml_j
+                  (by dsimp only; omega)
+                  ⟨wj, hpj_lo, hpj_hi, hnbj_le, hpj_le, hwj⟩
+              · intro _ hJoinP
+                t_wp_unfold
+                have hp2_eq : (p + 2#64).toNat = p.toNat + 2 :=
+                  bv64_add_c_le (Nat.lt_trans (by omega) (by decide : 2 ^ 30 + 2 < 2 ^ 64))
+                refine ⟨fun _ => ?_, fun _ => hJoinP (pos_p, nb_p, p + 2#64, ()) ml_p
+                  ⟨wp', hpp_lo, hpp_hi, hnbp_le,
+                    by rw [hp2_eq]; exact Nat.lt_add_of_pos_right (by decide),
+                    by rw [hp2_eq]; exact Nat.add_le_add_right hp_lt 1, hwp'⟩⟩
+                have hp1_eq : (p + 1#64).toNat = p.toNat + 1 :=
+                  bv64_add_c_le (Nat.lt_trans (by omega) (by decide : 2 ^ 30 + 1 < 2 ^ 64))
+                refine wp_join_group (ts := [i64, i64])
+                  (fun (pos_b, nb_b, ()) ml_b =>
+                    ∃ wb, v12.toNat ≤ pos_b.toNat ∧ pos_b.toNat ≤ v19.toNat ∧
+                      nb_b.toNat ≤ pos_b.toNat ∧ MemInv wb ml_b) ?_ ?_
+                · rintro _ ⟨pos_b, nb_b, ⟨⟩⟩ ml_b ⟨wb, hpb_lo, hpb_hi, hnbb_le, hwb⟩
+                  peel_blocks; t_wp_unfold
+                  exact hJoinP (pos_b, nb_b, p + 1#64, ()) ml_b
+                    ⟨wb, hpb_lo, hpb_hi, hnbb_le,
+                      by rw [hp1_eq]; exact Nat.lt_succ_self _,
+                      by rw [hp1_eq]; exact Nat.le_succ_of_le hp_lt, hwb⟩
+                · intro _ hJoinB
+                  t_wp_unfold
+                  let l1 := BitVec.setWidth 64 (vs.watch_stk[p.toNat] &&& 0x7fffffff#32)
+                  refine ⟨fun hlt_l01 => ?_,
+                    fun _ => hJoinB (pos_p, nb_p, ()) ml_p ⟨wp', hpp_lo, hpp_hi, hnbp_le, hwp'⟩⟩
+                  refine ⟨fun hlt_l1 => ?_,
+                    fun _ => hJoinB (pos_p, nb_p, ()) ml_p ⟨wp', hpp_lo, hpp_hi, hnbp_le, hwp'⟩⟩
+                  have hl1_lt : l1.toNat < 2 * h.cur_vars.toNat := by
+                    have hlt := lt_of_ult_true hlt_l1
+                    rwa [bv64_mul2_nat h.cur_vars (by omega)] at hlt
+                  have hl1_vals : l1.toNat < vs.values.length :=
+                    Nat.lt_of_lt_of_le hl1_lt
+                      (by rw [hvals_len]; exact Nat.mul_le_mul_left 2 hcv_le_max)
+                  refine export_load_values_step l1.toNat hl1_vals hwp'
+                    (by rw [bv64_ofNat_toNat]; rfl) ?_
+                  refine ⟨fun _ => ?_,
+                    fun _ => hJoinB (pos_p, nb_p, ()) ml_p ⟨wp', hpp_lo, hpp_hi, hnbp_le, hwp'⟩⟩
+                  refine ⟨fun _ => hQ false 0#32 0#32 ml_p (fun h => by cases h)
+                      (exportMemInv_to_region hwp'), fun hnlt_8 => ?_⟩
+                  have hpp8_fit : pos_p.toNat + 8 < 2 ^ 64 :=
+                    Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.le_trans hpp_hi hv19_hi') 8)
+                      (Nat.lt_trans (Nat.add_lt_add_right hLt32 8) (by decide))
+                  have hpp8_eq : (pos_p + 8#64).toNat = pos_p.toNat + 8 := bv64_add_c_le hpp8_fit
+                  have hpp4_eq : (pos_p + 4#64).toNat = pos_p.toNat + 4 :=
+                    bv64_add_c_le (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) hpp8_fit)
+                  have hpp8_le : pos_p.toNat + 8 ≤ v19.toNat := by
+                    have hle : (pos_p + 8#64).toNat ≤ v19.toNat := le_of_ult_false hnlt_8
+                    rwa [hpp8_eq] at hle
+                  have hpp0_cap : pos_p.toNat + 4 ≤ memCap.toNat :=
+                    Nat.le_trans (by have := hpp8_le; omega) (Nat.le_trans hv19_hi' hLe)
+                  have hpp4_cap : (pos_p + 4#64).toNat + 4 ≤ memCap.toNat := by
+                    rw [hpp4_eq]; exact Nat.le_trans hpp8_le (Nat.le_trans hv19_hi' hLe)
+                  refine export_vg_wr32 hWr32 hpp0_cap hwp' ?_
+                  intro wb1 mb1 hwb1; t_wp_unfold
+                  refine export_vg_wr32 hWr32 hpp4_cap hwb1 ?_
+                  clear hwb1
+                  intro wb2 mb2 hwb2; t_wp_unfold
+                  have hnb1_eq : (nb_p + 1#64).toNat = nb_p.toNat + 1 :=
+                    bv64_add_c_le (Nat.lt_of_le_of_lt (Nat.add_le_add hnbp_le (by decide)) hpp8_fit)
+                  exact hJoinB (pos_p + 8#64, nb_p + 1#64, ()) mb2
+                    ⟨wb2, by rw [hpp8_eq]; omega, by rw [hpp8_eq]; exact hpp8_le,
+                      by rw [hpp8_eq, hnb1_eq]; omega, hwb2⟩
+        · refine wp_join0
+            (fun ml_e => ∃ we, v12.toNat ≤ pos3.toNat ∧
+              pos3.toNat ≤ v19.toNat ∧ MemInv we ml_e) ?_ ?_
+          · intro _ ml_e ⟨we, he_lo, he_hi, hwe⟩
+            peel_blocks
+            have h16_cap : 16384 + 32 ≤ memCap.toNat := by omega
+            t_wp_unfold
+            refine export_vg_wr32 hWr32 (Nat.le_trans (by decide) h16_cap) hwe ?_
+            clear hwe
+            intro w_0 m_0 hw_0; t_wp_unfold
+            refine export_vg_wr16 hWr16 (Nat.le_trans (by decide) h16_cap) hw_0 ?_
+            clear hw_0
+            intro w_1 m_1 hw_1; t_wp_unfold
+            refine export_vg_wr16 hWr16 (Nat.le_trans (by decide) h16_cap) hw_1 ?_
+            clear hw_1
+            intro w_2 m_2 hw_2; t_wp_unfold
+            refine export_vg_wr32 hWr32 (Nat.le_trans (by decide) h16_cap) hw_2 ?_
+            clear hw_2
+            intro w_3 m_3 hw_3; t_wp_unfold
+            refine export_vg_wr32 hWr32 (Nat.le_trans (by decide) h16_cap) hw_3 ?_
+            clear hw_3
+            intro w_4 m_4 hw_4; t_wp_unfold
+            refine export_vg_wr32 hWr32 (Nat.le_trans (by decide) h16_cap) hw_4 ?_
+            clear hw_4
+            intro w_5 m_5 hw_5; t_wp_unfold
+            refine export_vg_wr32 hWr32 (Nat.le_trans (by decide) h16_cap) hw_5 ?_
+            clear hw_5
+            intro w_6 m_6 hw_6; t_wp_unfold
+            refine export_vg_wr32 hWr32 (Nat.le_trans (by decide) h16_cap) hw_6 ?_
+            clear hw_6
+            intro w_7 m_7 hw_7; t_wp_unfold
+            refine export_vg_wr32 hWr32 (Nat.le_trans (by decide) h16_cap) hw_7 ?_
+            clear hw_7
+            intro w_8 m_8 hw_8
+            have ho_b := vin1_v559_bounds pos3.toNat (by omega) (by omega)
+            rw [BitVec.ofNat_toNat] at ho_b
+            let ooff : BitVec 64 := pos3 + 15 &&& ~~~15
+            have ho_lo : 16384 ≤ ooff.toNat := ho_b.1
+            have ho_hi : ooff.toNat ≤ pos3.toNat + 15 := ho_b.2
+            t_wp_unfold
+            refine ⟨fun _ => hQ false 0#32 0#32 m_8 (fun h => by cases h)
+                (exportMemInv_to_region hw_8), fun ho4k_b => ?_⟩
+            have ho4k : ooff.toNat + 4096 < memBytes.toNat :=
+              export_ooff_4096_lt (Nat.le_trans he_hi hv19_hi) hLt32 ho_hi ho4k_b
+            refine wp_join_group (ts := [i64])
+              (fun (omax0, ()) ml_o => ml_o = m_8 ∧ omax0.toNat ≤ 4194304) ?_ ?_
+            · rintro _ ⟨omax0, ⟨⟩⟩ ml_o ⟨rfl, hom_le⟩
+              peel_blocks
+              have hom_b := bv64_mask_bounds omax0 15#64 (by
+                rw [show (15#64 : BitVec 64).toNat = 15 from rfl]; omega)
+              t_wp_unfold
+              refine ⟨fun _ => hQ false 0#32 0#32 ml_o (fun h => by cases h)
+                  (exportMemInv_to_region hw_8), fun h64_b => ?_⟩
+              refine ⟨fun _ => hQ false 0#32 0#32 ml_o (fun h => by cases h)
+                  (exportMemInv_to_region hw_8), fun hmb_b => ?_⟩
+              have h64 : 64 ≤ (omax0 &&& ~~~15).toNat := by
+                rw [BitVec.ult, decide_eq_false_iff_not] at h64_b
+                exact Nat.not_lt.mp h64_b
+              have hle_mb : ooff.toNat + (omax0 &&& ~~~15).toNat ≤ memBytes.toNat :=
+                export_omax_add_le (Nat.le_trans he_hi hv19_hi) hLt32 ho_hi
+                  (Nat.le_trans hom_b.1 hom_le) hmb_b
+              refine hQ true (BitVec.setWidth 32 ooff)
+                (BitVec.setWidth 32 (omax0 &&& ~~~15)) ml_o ?_
+                (exportMemInv_to_region hw_8)
+              intro _
+              rw [bv_sw32_nat ooff (Nat.lt_trans
+                  (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide : 0 < 4096))
+                    (Nat.le_of_lt ho4k))
+                  hLt32),
+                bv_sw32_nat (omax0 &&& ~~~15)
+                  (Nat.lt_of_le_of_lt (Nat.le_trans hom_b.1 hom_le) (by decide))]
+              exact ⟨ho_lo, h64, hle_mb⟩
+            · intro _ hJoinOmax
+              t_wp_unfold
+              refine ⟨fun _ => hJoinOmax (4194304, ()) m_8 ⟨rfl, by decide⟩, fun hnl_b => ?_⟩
+              have hnl : ((memBytes - ooff) >>> 2).toNat ≤ 4194304 := by
+                rw [BitVec.ult, decide_eq_false_iff_not] at hnl_b
+                exact Nat.not_lt.mp hnl_b
+              exact hJoinOmax _ m_8 ⟨rfl, hnl⟩
+          · intro _ hJoinEpi
+            t_wp_unfold
+            refine ⟨fun _ => ⟨fun _ => hQ false 0#32 0#32 ml3 (fun h => by cases h)
+                (exportMemInv_to_region hw3), fun _ =>
+                hJoinEpi ml3 ⟨w3, hp3_lo, hp3_hi, hw3⟩⟩,
+              fun _ => hJoinEpi ml3 ⟨w3, hp3_lo, hp3_hi, hw3⟩⟩
 private theorem export_loop2_wp (Γ : Env)
     (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
     (hWr32 : Γ.Has "vg_wr32" vgWr32Spec)
@@ -444,7 +396,7 @@ private theorem export_loop2_wp (Γ : Env)
     (hLe : memBytes.toNat ≤ memCap.toNat) (hLt32 : memBytes.toNat < 2 ^ 32)
     (_hcv_pos : 0 < h.cur_vars.toNat) (hcv_le2m : h.cur_vars.toNat ≤ 2000000)
     (hvals_len : vs.values.length = 2 * h.max_vars.toNat)
-    (_hcv_le_max : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hcv_le_max : h.cur_vars.toNat ≤ h.max_vars.toNat)
     (haren_cap : vs.arena.length = h.arena_cap.toNat)
     (haren_len : h.arena_len.toNat ≤ vs.arena.length)
     (haren_lt : vs.arena.length < 2 ^ 30)
@@ -492,307 +444,202 @@ private theorem export_loop2_wp (Γ : Env)
   have hm1_carved := hw1_m.2
   dsimp only [ExportCarvedMem] at hm1_carved
   unfold exportLoop2Sub
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_loop_inv (ts := [i64, i64, i64])
-        (fun (pos, n_cls, cref, ()) ml2 =>
-          ∃ w2, v12.toNat ≤ pos.toNat ∧ pos.toNat ≤ v19.toNat ∧
-            n_cls.toNat ≤ pos.toNat ∧ cref.toNat ≤ h.arena_len.toNat ∧
-            MemInv w2 ml2)
-        (fun (_, _, cref, ()) _ => h.arena_len.toNat - cref.toNat) ?_ ?_
-      · intro _ hLoop2
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            exact ⟨w1, Nat.le_refl _, hv19_lo, Nat.zero_le _,
-              Nat.zero_le _, hw1_m⟩
-      · rintro _ ⟨pos, n_cls, cref, ⟨⟩⟩ ml2
-          ⟨w2, hpos_lo, hpos_hi, hn_le, hcref_le, hw2⟩ hLoop2
+  t_wp_unfold
+  refine wp_loop_inv (ts := [i64, i64, i64])
+    (fun (pos, n_cls, cref, ()) ml2 =>
+      ∃ w2, v12.toNat ≤ pos.toNat ∧ pos.toNat ≤ v19.toNat ∧
+        n_cls.toNat ≤ pos.toNat ∧ cref.toNat ≤ h.arena_len.toNat ∧
+        MemInv w2 ml2)
+    (fun (_, _, cref, ()) _ => h.arena_len.toNat - cref.toNat) ?_ ?_
+  · intro _ hLoop2
+    t_wp_unfold
+    exact hLoop2 (v12, 0#64, 0#64, ()) ml1
+      ⟨w1, Nat.le_refl _, hv19_lo, Nat.zero_le _, Nat.zero_le _, hw1_m⟩
+  · rintro _ ⟨pos, n_cls, cref, ⟨⟩⟩ ml2
+      ⟨w2, hpos_lo, hpos_hi, hn_le, hcref_le, hw2⟩ hLoop2
+    peel_blocks
+    t_wp_unfold
+    refine ⟨fun hcr_b => ?_,
+      fun _ => hJoinLoop2 (pos, n_cls, cref, ()) ml2 ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩⟩
+    have hcr3_fit : cref.toNat + 3 < 2 ^ 64 :=
+      Nat.lt_trans (Nat.add_lt_add_right (Nat.lt_of_le_of_lt
+        (Nat.le_trans hcref_le haren_len) haren_lt) 3) (by decide)
+    have hcr3 : cref.toNat + 3 ≤ h.arena_len.toNat := by
+      have hle : (cref + 3#64).toNat ≤ h.arena_len.toNat := le_of_ule_true hcr_b
+      rwa [bv64_add_c_le hcr3_fit] at hle
+    have hcr_len : cref.toNat < vs.arena.length := by omega
+    have hcr2_len : cref.toNat + 2 < vs.arena.length := by omega
+    have hcr2_addr : h.arena + (cref + 2#64) * 4#64 =
+        h.arena + BitVec.ofNat 64 (4 * (cref.toNat + 2)) := by
+      rw [bv64_mul4_addr, bv64_add_c_le (by omega)]
+    refine export_load_arena_step cref.toNat hcr_len hw2 (bv64_mul4_addr h.arena cref) ?_
+    refine export_load_arena_step (cref.toNat + 2) hcr2_len hw2 hcr2_addr ?_
+    refine export_arena_next hNext hb hl hw2 ?_
+    t_wp_unfold
+    refine wp_join_group (ts := [i64, i64])
+      (fun (pos', n_cls', ()) ml3 =>
+        ∃ w3, v12.toNat ≤ pos'.toNat ∧ pos'.toNat ≤ v19.toNat ∧
+          n_cls'.toNat ≤ pos'.toNat ∧ MemInv w3 ml3) ?_ ?_
+    · rintro _ ⟨pos', n_cls', ⟨⟩⟩ ml3 ⟨w3, hp_lo, hp_hi, hn'_le, hw3⟩
+      peel_blocks
+      t_wp_unfold
+      have hcr32 := bv_sw32_nat cref (Nat.lt_of_le_of_lt hcref_le
+        (Nat.lt_trans (Nat.lt_of_le_of_lt haren_len haren_lt) (by decide)))
+      have hnxt := vin1_next_off_cast vs.arena h.arena_len.toNat
+        (BitVec.setWidth 32 cref).toNat (by rw [hcr32]; exact hcr3)
+        (Nat.lt_of_le_of_lt haren_len (Nat.lt_trans haren_lt (by decide)))
+      have hnxt64 : (BitVec.setWidth 64 (BitVec.ofNat 32
+          (arenaNextOff vs.arena h.arena_len.toNat (BitVec.setWidth 32 cref).toNat))).toNat =
+          arenaNextOff vs.arena h.arena_len.toNat (BitVec.setWidth 32 cref).toNat := by
+        rw [hnxt.2.2.2, BitVec.toNat_ofNat]
+        exact Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt hnxt.2.2.1
+          (Nat.lt_of_le_of_lt haren_len haren_lt)) (by decide))
+      refine ⟨fun _ => hJoinLoop2 (pos', n_cls', cref, ()) ml3 ⟨w3, hp_lo, hp_hi, hn'_le, hw3⟩,
+        fun _ => hLoop2 (pos', n_cls', _, ()) ml3
+          (by dsimp only; rw [hnxt64, hcr32] at *; omega)
+          ⟨w3, hp_lo, hp_hi, hn'_le, by rw [hnxt64]; exact hnxt.2.2.1, hw3⟩⟩
+    · intro _ hAfterClause
+      t_wp_unfold
+      refine ⟨fun _ => ?_,
+        fun _ => hAfterClause (pos, n_cls, ()) ml2 ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩⟩
+      refine ⟨fun hsz3_b => ?_,
+        fun _ => hAfterClause (pos, n_cls, ()) ml2 ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩⟩
+      refine ⟨fun hsz16_b => ?_,
+        fun _ => hAfterClause (pos, n_cls, ()) ml2 ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩⟩
+      refine ⟨fun hcr_sz_b => ?_,
+        fun _ => hAfterClause (pos, n_cls, ()) ml2 ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩⟩
+      let szv := vs.arena[cref.toNat + 2]
+      have hsz3 : 3 ≤ szv.toNat := by
+        rw [BitVec.ule, decide_eq_true_eq] at hsz3_b; exact hsz3_b
+      have hsz16 : szv.toNat ≤ 16 := by
+        rw [BitVec.ule, decide_eq_true_eq] at hsz16_b; exact hsz16_b
+      have hsz64 := bv_sw64_nat szv
+      have hcr_sz : cref.toNat + 3 + szv.toNat ≤ h.arena_len.toNat := by
+        have hle : (cref + 3#64 + BitVec.setWidth 64 szv).toNat ≤ h.arena_len.toNat :=
+          le_of_ule_true hcr_sz_b
+        have h3s : (cref + 3#64 + BitVec.setWidth 64 szv).toNat =
+            cref.toNat + 3 + szv.toNat := by
+          rw [bv64_add_nat _ _ (by rw [bv64_add_c_le hcr3_fit, hsz64]; omega),
+            bv64_add_c_le hcr3_fit, hsz64]
+        rwa [h3s] at hle
+      refine wp_join_group (ts := [.bool, i64, i64])
+        (fun _ ml_j => ml_j = ml2) ?_ ?_
+      · rintro _ ⟨sat, ucnt, _, ⟨⟩⟩ ml_j rfl
         peel_blocks
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hcref3 : cref.toNat + 3 ≤ h.arena_len.toNat := by
-                have hle := BitVec.le_def.mp (by assumption : cref + 3 ≤ h.arena_len)
-                rw [bv64_add_c cref 3 3] at hle; exact hle
-              have hidx0 := bv64_mul4_div4 cref (by omega)
-              have hidx2 : ((cref + 2) * 4).toNat / 4 = cref.toNat + 2 := by
-                rw [bv64_mul4_div4 (cref + 2) (by rw [bv64_add_c cref 2 2]; omega),
-                  bv64_add_c cref 2 2]
-              have hm2_carved := hw2.2
-              dsimp only [ExportCarvedMem] at hm2_carved
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine export_arena_next hNext hb hl hw2 ?_
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      refine wp_join_group (ts := [i64, i64])
-                        (fun (pos', n_cls', ()) ml3 =>
-                          ∃ w3, v12.toNat ≤ pos'.toNat ∧
-                            pos'.toNat ≤ v19.toNat ∧
-                            n_cls'.toNat ≤ pos'.toNat ∧
-                            MemInv w3 ml3) ?_ ?_
-                      · rintro _ ⟨pos', n_cls', ⟨⟩⟩ ml3
-                          ⟨w3, hp_lo, hp_hi, hn'_le, hw3⟩
-                        peel_blocks
-                        have hcr32 := bv_sw32_nat cref (by omega)
-                        have hnxt := vin1_next_off_cast vs.arena
-                          h.arena_len.toNat
-                          (BitVec.setWidth 32 cref).toNat
-                          (by omega) (by omega)
-                        have hnxt64 :
-                            (BitVec.setWidth 64 (BitVec.ofNat 32
-                              (arenaNextOff vs.arena h.arena_len.toNat
-                                (BitVec.setWidth 32 cref).toNat))).toNat
-                              = arenaNextOff vs.arena h.arena_len.toNat
-                                  (BitVec.setWidth 32 cref).toNat := by
-                          rw [hnxt.2.2.2, BitVec.toNat_ofNat]
-                          exact Nat.mod_eq_of_lt (by omega)
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic => rw [hnxt64]; omega
-                          · ftactic =>
-                              exact ⟨w3, hp_lo, hp_hi, hn'_le,
-                                by omega, hw3⟩
-                      · intro _ hAfterClause
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              have hidx2' :
-                                  (cref.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                    cref.toNat + 2 := by
-                                rw [show (4 % 2 ^ 64 : Nat) = 4 from rfl,
-                                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-                                omega
-                              let szv := vs.arena[cref.toNat + 2]
-                              have hsz3 : 3 ≤ szv.toNat := by
-                                have h3 : (3 : BitVec 32).toNat ≤
-                                    vs.arena[(cref.toNat + 2) % 2 ^ 64 *
-                                      (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat := by
-                                  assumption
-                                simp only [hidx2'] at h3; exact h3
-                              have hsz16 : szv.toNat ≤ 16 := by
-                                have h16 : vs.arena[(cref.toNat + 2) %
-                                      2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 /
-                                      4].toNat ≤ (16 : BitVec 32).toNat := by
-                                  assumption
-                                simp only [hidx2'] at h16; exact h16
-                              have hsz64 := bv_sw64_nat szv
-                              have hcr_sz : cref.toNat + 3 + szv.toNat ≤
-                                  h.arena_len.toNat := by
-                                have hle : (cref.toNat +
-                                    (3 : BitVec 64).toNat +
-                                    vs.arena[(cref.toNat + 2) % 2 ^ 64 *
-                                      (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat) %
-                                    2 ^ 64 ≤ h.arena_len.toNat := by
-                                  assumption
-                                simp only [hidx2'] at hle
-                                rw [show (3 : BitVec 64).toNat = 3
-                                  from rfl, Nat.mod_eq_of_lt (by omega)]
-                                  at hle
-                                exact hle
-                              refine wp_join_group
-                                (ts := [.bool, i64, i64])
-                                (fun _ ml_j => ml_j = ml2) ?_ ?_
-                              · rintro _ ⟨sat, ucnt, _, ⟨⟩⟩ ml_j rfl
-                                peel_blocks
-                                refine wp_join_group (ts := [i64, i64])
-                                  (fun (pos', n_cls', ()) ml_a =>
-                                    ∃ w3, v12.toNat ≤ pos'.toNat ∧
-                                      pos'.toNat ≤ v19.toNat ∧
-                                      n_cls'.toNat ≤ pos'.toNat ∧
-                                      MemInv w3 ml_a) ?_ ?_
-                                · rintro _ ⟨pos', n_cls', ⟨⟩⟩ ml_a h_a
-                                  peel_blocks
-                                  sym => fsteps_nogrp; ftactic => exact h_a
-                                · intro _ hJoinSat
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        exact ⟨w2, hpos_lo, hpos_hi,
-                                          hn_le, hw2⟩
-                                    · ftactic => intro h; cases h
-                                    · ftactic =>
-                                        exact exportMemInv_to_region hw2
-                                    · ftactic =>
-                                        let need : BitVec 64 :=
-                                          (2 + BitVec.setWidth 64 szv) * 4
-                                        have hneed_eq : need.toNat = (2 + szv.toNat) * 4 := by
-                                          dsimp only [need]
-                                          have ha2 : (2 + BitVec.setWidth 64 szv).toNat =
-                                              szv.toNat + 2 := by
-                                            rw [BitVec.add_comm 2 _, bv64_add_c _ 2 2
-                                              (h := by rw [hsz64]; omega), hsz64]
-                                          rw [bv64_mul4_nat _ (by rw [ha2]; omega), ha2]; omega
-                                        have hvin_le :
-                                            pos.toNat +
-                                              (2 + szv.toNat) * 4 ≤
-                                              v19.toNat := by
-                                          have hnlt : ¬ v19.toNat <
-                                              (pos.toNat +
-                                                ((2 : BitVec 64).toNat +
-                                                  vs.arena[(cref.toNat + 2) % 2 ^ 64 *
-                                                        (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat) %
-                                                      2 ^ 64 *
-                                                  (4 : BitVec 64).toNat) % 2 ^ 64 := by
-                                            assumption
-                                          simp only [hidx2'] at hnlt
-                                          rw [show (2 : BitVec 64).toNat = 2 from rfl,
-                                            show (4 : BitVec 64).toNat = 4 from rfl,
-                                            Nat.mod_eq_of_lt (by omega),
-                                            Nat.mod_eq_of_lt (by omega)] at hnlt
-                                          change ¬ v19.toNat <
-                                            pos.toNat + (2 + szv.toNat) * 4
-                                            at hnlt
-                                          omega
-                                        refine export_vg_wr32 hWr32
-                                          (by dsimp only; omega) hw2 ?_
-                                        intro w2a m2a hw2a
-                                        sym =>
-                                          fsteps_nogrp
-                                          ftactic =>
-                                            have hpos4 :
-                                                (pos + 4).toNat + 4 ≤
-                                                  memCap.toNat := by
-                                              rw [bv64_add_c pos 4 4]; omega
-                                            refine export_vg_wr32 hWr32
-                                              hpos4 hw2a ?_
-                                            intro w2b m2b hw2b
-                                            sym =>
-                                              fsteps_nogrp
-                                              ftactic =>
-                                                refine wp_loop_inv
-                                                  (ts := [i64])
-                                                  (fun (k, ()) ml_k =>
-                                                    ∃ wk, k.toNat ≤ szv.toNat ∧
-                                                      MemInv wk ml_k)
-                                                  (fun (k, ()) _ => szv.toNat - k.toNat)
-                                                  ?_ ?_
-                                                · intro _ hLoopK
-                                                  sym =>
-                                                    fsteps_nogrp
-                                                    ftactic =>
-                                                      exact ⟨w2b, Nat.zero_le _, hw2b⟩
-                                                · rintro _ ⟨k, ⟨⟩⟩ ml_k
-                                                    ⟨wk, hk_le, hwk⟩ hLoopK
-                                                  peel_blocks
-                                                  sym =>
-                                                    fsteps_nogrp
-                                                    · ftactic =>
-                                                        have hk_lt : k.toNat < szv.toNat := by
-                                                          have hlt : k.toNat <
-                                                              vs.arena[((cref + 2) *
-                                                                4).toNat / 4].toNat % 2 ^ 64 := by
-                                                            assumption
-                                                          simp only [hidx2] at hlt
-                                                          rw [Nat.mod_eq_of_lt (by omega)] at hlt
-                                                          exact hlt
-                                                        have hk_ar :
-                                                            ((cref + 3 + k) * 4).toNat / 4 =
-                                                              cref.toNat + 3 + k.toNat := by
-                                                          have hc3 := bv64_add_c cref 3 3
-                                                          have hc3k := bv64_add_nat (cref + 3) k
-                                                            (by omega)
-                                                          rw [bv64_mul4_div4 _ (by omega),
-                                                            hc3k, hc3]
-                                                        have hmk := hwk.2
-                                                        dsimp only [ExportCarvedMem] at hmk
-                                                        sym =>
-                                                          fsteps_nogrp
-                                                          ftactic =>
-                                                            have hpos8 := bv64_add_c pos 8 8
-                                                            have hk4 :=
-                                                              bv64_mul4_nat k (by omega)
-                                                            have hoff :
-                                                              (pos + 8 + k * 4).toNat + 4 ≤
-                                                              memCap.toNat := by
-                                                              rw [bv64_add_nat (pos + 8) (k * 4)
-                                                                (by omega), hpos8, hk4]
-                                                              omega
-                                                            refine export_vg_wr32 hWr32 hoff hwk ?_
-                                                            intro wk' mk' hwk'
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              · ftactic =>
-                                                                  rw [bv64_add_c k 1 1]
-                                                                  omega
-                                                              · ftactic =>
-                                                                  refine ⟨wk', ?_, hwk'⟩
-                                                                  rw [bv64_add_c k 1 1]
-                                                                  omega
-                                                    · ftactic =>
-                                                        have hk_nlt : ¬ k.toNat <
-                                                            vs.arena[((cref + 2) *
-                                                              4).toNat / 4].toNat % 2 ^ 64 := by
-                                                          assumption
-                                                        simp only [hidx2] at hk_nlt
-                                                        rw [Nat.mod_eq_of_lt (by omega)] at hk_nlt
-                                                        change ¬ k.toNat < szv.toNat at hk_nlt
-                                                        have hk_eq : k.toNat = szv.toNat := by omega
-                                                        have hpn := bv64_add_nat pos need
-                                                          (by rw [hneed_eq]; omega)
-                                                        rw [hneed_eq] at hpn
-                                                        dsimp only [need, szv] at hpn
-                                                        have hn1 := bv64_add_c n_cls 1 1
-                                                        have hidx2_64 :
-                                                            ((cref + 2#64) * 4#64).toNat / 4 =
-                                                              cref.toNat + 2 := hidx2
-                                                        simp only [hidx2_64]
-                                                        exact ⟨wk, by rw [hpn]; omega,
-                                                          by rw [hpn]; omega,
-                                                          by rw [hpn, hn1]; omega, hwk⟩
-                                    · ftactic => exact ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩
-                                    · ftactic => exact ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩
-                              · intro _ hJoinJ
-                                sym =>
-                                  fsteps_nogrp
-                                  ftactic =>
-                                    refine wp_loop_inv (ts := [i64, i64])
-                                      (fun (_, j, ()) ml_j => ml_j = ml2 ∧ j.toNat ≤ szv.toNat)
-                                      (fun (_, j, ()) _ => szv.toNat - j.toNat) ?_ ?_
-                                    · intro _ hLoopJ
-                                      sym => fsteps_nogrp; ftactic => exact ⟨rfl, Nat.zero_le _⟩
-                                    · rintro _ ⟨ucnt, j, ⟨⟩⟩ ml_j ⟨rfl, hj_le⟩ hLoopJ
-                                      peel_blocks
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic => rfl
-                                        · ftactic => rfl
-                                        · ftactic =>
-                                            have hj_lt : j.toNat < szv.toNat := by
-                                              have hlt : j.toNat <
-                                                  vs.arena[(cref.toNat + 2) % 2 ^ 64 *
-                                                    (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat %
-                                                    2 ^ 64 := by
-                                                assumption
-                                              simp only [hidx2'] at hlt
-                                              rw [Nat.mod_eq_of_lt (by omega)] at hlt
-                                              exact hlt
-                                            refine wp_join_group (ts := [i64])
-                                              (fun _ ml_u => ml_u = ml_j) ?_ ?_
-                                            · rintro _ ⟨uc', ⟨⟩⟩ ml_u rfl
-                                              peel_blocks
-                                              sym =>
-                                                fsteps_nogrp
-                                                · ftactic =>
-                                                    rw [bv64_add_c j 1 1]; omega
-                                                · ftactic =>
-                                                    refine ⟨rfl, ?_⟩
-                                                    rw [bv64_add_c j 1 1]; omega
-                                            · intro _ hJoinU
-                                              sym =>
-                                                fsteps_nogrp
-                                                · ftactic => rfl
-                                                · ftactic => rfl
-                                        · ftactic => rfl
-                          · ftactic => exact ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩
-                          · ftactic => exact ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩
-                          · ftactic => exact ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩
-                          · ftactic => exact ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩
-          · ftactic => exact ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩
+        t_wp_unfold
+        refine wp_join_group (ts := [i64, i64])
+          (fun (pos', n_cls', ()) ml_a =>
+            ∃ w3, v12.toNat ≤ pos'.toNat ∧ pos'.toNat ≤ v19.toNat ∧
+              n_cls'.toNat ≤ pos'.toNat ∧ MemInv w3 ml_a) ?_ ?_
+        · rintro _ ⟨pos', n_cls', ⟨⟩⟩ ml_a h_a
+          peel_blocks; t_wp_unfold; exact hAfterClause _ ml_a h_a
+        · intro _ hJoinSat
+          t_wp_unfold
+          refine ⟨fun _ => hJoinSat (pos, n_cls, ()) ml_j ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩,
+            fun _ => ?_⟩
+          refine ⟨fun _ => ?_,
+            fun _ => hJoinSat (pos, n_cls, ()) ml_j ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩⟩
+          refine ⟨fun _ => ?_,
+            fun _ => hJoinSat (pos, n_cls, ()) ml_j ⟨w2, hpos_lo, hpos_hi, hn_le, hw2⟩⟩
+          let need : BitVec 64 := (2#64 + BitVec.setWidth 64 szv) * 4#64
+          have hneed_eq : need.toNat = (2 + szv.toNat) * 4 := by
+            change ((2#64 + BitVec.setWidth 64 szv) * 4).toNat = (2 + szv.toNat) * 4
+            have ha2 : (2#64 + BitVec.setWidth 64 szv).toNat = szv.toNat + 2 := by
+              rw [BitVec.add_comm 2#64 _, bv64_add_c_le (by rw [hsz64]; omega), hsz64]
+            rw [bv64_mul4_nat _ (by rw [ha2]; omega), ha2]; omega
+          have hpos_fit : pos.toNat + need.toNat < 2 ^ 64 := by
+            have := Nat.le_trans hpos_hi hv19_hi'
+            rw [hneed_eq]; omega
+          refine ⟨fun _ => hQ false 0#32 0#32 ml_j (fun h => by cases h)
+              (exportMemInv_to_region hw2), fun hvin_b => ?_⟩
+          have hvin_le : pos.toNat + (2 + szv.toNat) * 4 ≤ v19.toNat := by
+            have hle : (pos + need).toNat ≤ v19.toNat := le_of_ult_false hvin_b
+            rwa [bv64_add_nat _ _ hpos_fit, hneed_eq] at hle
+          have hpos0_cap : pos.toNat + 4 ≤ memCap.toNat := by
+            have := Nat.le_trans hv19_hi' hLe; omega
+          have hpos4_cap : (pos + 4#64).toNat + 4 ≤ memCap.toNat := by
+            rw [bv64_add_c_le (by omega)]; have := Nat.le_trans hv19_hi' hLe; omega
+          refine export_vg_wr32 hWr32 hpos0_cap hw2 ?_
+          intro w2a m2a hw2a; t_wp_unfold
+          refine export_vg_wr32 hWr32 hpos4_cap hw2a ?_
+          clear hw2a
+          intro w2b m2b hw2b
+          refine wp_loop_inv (ts := [i64])
+            (fun (k, ()) ml_k => ∃ wk, k.toNat ≤ szv.toNat ∧ MemInv wk ml_k)
+            (fun (k, ()) _ => szv.toNat - k.toNat) ?_ ?_
+          · intro _ hLoopK
+            t_wp_unfold
+            exact hLoopK (0#64, ()) m2b ⟨w2b, Nat.zero_le _, hw2b⟩
+          · rintro _ ⟨k, ⟨⟩⟩ ml_k ⟨wk, hk_le, hwk⟩ hLoopK
+            peel_blocks; t_wp_unfold
+            refine ⟨fun hk_b => ?_, fun _ => ?_⟩
+            · have hk_lt : k.toNat < szv.toNat := by
+                have hlt := lt_of_ult_true hk_b; rwa [hsz64] at hlt
+              have hk_ar_lt : cref.toNat + 3 + k.toNat < vs.arena.length := by omega
+              have hk_ar : h.arena + (cref + 3#64 + k) * 4#64 =
+                  h.arena + BitVec.ofNat 64 (4 * (cref.toNat + 3 + k.toNat)) := by
+                rw [bv64_mul4_addr, bv64_add_nat (cref + 3#64) k
+                  (by rw [bv64_add_c_le hcr3_fit]; omega), bv64_add_c_le hcr3_fit]
+              refine export_load_arena_step (cref.toNat + 3 + k.toNat) hk_ar_lt hwk hk_ar ?_
+              have hpos8_eq : (pos + 8#64).toNat = pos.toNat + 8 := bv64_add_c_le (by omega)
+              have hk4_eq : (k * 4#64).toNat = 4 * k.toNat := by
+                change (k * 4).toNat = 4 * k.toNat
+                rw [bv64_mul4_nat k (by omega)]; omega
+              have hoff : (pos + 8#64 + k * 4#64).toNat + 4 ≤ memCap.toNat := by
+                rw [bv64_add_nat (pos + 8#64) (k * 4#64) (by rw [hpos8_eq, hk4_eq]; omega),
+                  hpos8_eq, hk4_eq]
+                have := Nat.le_trans hv19_hi' hLe; omega
+              refine export_vg_wr32 hWr32 hoff hwk ?_
+              intro wk' mk' hwk'; t_wp_unfold
+              have hk1_eq : (k + 1#64).toNat = k.toNat + 1 := bv64_add_c_le (by omega)
+              exact hLoopK (k + 1#64, ()) mk' (by dsimp only; rw [hk1_eq]; omega)
+                ⟨wk', by rw [hk1_eq]; exact hk_lt, hwk'⟩
+            · have hpn := bv64_add_nat pos need hpos_fit
+              rw [hneed_eq] at hpn
+              have hn1 := bv64_add_c_le (Nat.lt_of_le_of_lt
+                (Nat.add_le_add_right (Nat.le_trans hn_le (Nat.le_trans hpos_hi hv19_hi')) 1)
+                (Nat.lt_trans (Nat.add_lt_add_right hLt32 1) (by decide)))
+              exact hJoinSat (pos + need, n_cls + 1#64, ()) ml_k
+                ⟨wk, by rw [hpn]; omega, by rw [hpn]; exact hvin_le,
+                  by rw [hpn, hn1]; omega, hwk⟩
+      · intro _ hJoinJ
+        t_wp_unfold
+        refine wp_loop_inv (ts := [i64, i64])
+          (fun (_, j, ()) ml_j => ml_j = ml2 ∧ j.toNat ≤ szv.toNat)
+          (fun (_, j, ()) _ => szv.toNat - j.toNat) ?_ ?_
+        · intro _ hLoopJ
+          t_wp_unfold; exact hLoopJ (0#64, 0#64, ()) ml2 ⟨rfl, Nat.zero_le _⟩
+        · rintro _ ⟨ucnt, j, ⟨⟩⟩ ml_j ⟨rfl, hj_le⟩ hLoopJ
+          peel_blocks; t_wp_unfold
+          refine ⟨fun hj_b => ?_, fun _ => hJoinJ (false, ucnt, j, ()) ml_j rfl⟩
+          have hj_lt : j.toNat < szv.toNat := by
+            have hlt := lt_of_ult_true hj_b; rwa [hsz64] at hlt
+          have hj_ar_lt : cref.toNat + 3 + j.toNat < vs.arena.length := by omega
+          have hj_ar : h.arena + (cref + 3#64 + j) * 4#64 =
+              h.arena + BitVec.ofNat 64 (4 * (cref.toNat + 3 + j.toNat)) := by
+            rw [bv64_mul4_addr, bv64_add_nat (cref + 3#64) j
+              (by rw [bv64_add_c_le hcr3_fit]; omega), bv64_add_c_le hcr3_fit]
+          refine export_load_arena_step (cref.toNat + 3 + j.toNat) hj_ar_lt hw2 hj_ar ?_
+          refine ⟨fun _ => hJoinJ (true, ucnt, j, ()) ml_j rfl, fun hlit_f => ?_⟩
+          let lit := BitVec.setWidth 64 vs.arena[cref.toNat + 3 + j.toNat]
+          have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := by
+            have hlt := lt_of_ule_false hlit_f
+            rwa [bv64_mul2_nat h.cur_vars (by omega)] at hlt
+          have hlit_vals : lit.toNat < vs.values.length :=
+            Nat.lt_of_lt_of_le hlit_lt (by rw [hvals_len]; exact Nat.mul_le_mul_left 2 hcv_le_max)
+          refine export_load_values_step lit.toNat hlit_vals hw2 (by rw [bv64_ofNat_toNat]) ?_
+          refine ⟨fun _ => hJoinJ (true, ucnt, j, ()) ml_j rfl, fun _ => ?_⟩
+          refine wp_join_group (ts := [i64]) (fun _ ml_u => ml_u = ml_j) ?_ ?_
+          · rintro _ ⟨uc', ⟨⟩⟩ ml_u hml_u
+            subst hml_u
+            peel_blocks; t_wp_unfold
+            have hj1_eq : (j + 1#64).toNat = j.toNat + 1 := bv64_add_c_le (by omega)
+            exact hLoopJ (uc', j + 1#64, ()) ml_u (by dsimp only; rw [hj1_eq]; omega)
+              ⟨rfl, by rw [hj1_eq]; exact hj_lt⟩
+          · intro _ hJoinU
+            t_wp_unfold
+            refine ⟨fun _ => hJoinU (ucnt + 1#64, ()) ml_j rfl,
+              fun _ => hJoinU (ucnt, ()) ml_j rfl⟩
 
 
 /-- WP soundness proof for `vibesat_export_vin1` against `vibesatExportVin1Spec`. -/
@@ -860,84 +707,107 @@ public theorem vibesat_export_vin1_wp (Γ : Env)
           (fun (vi, _) ml => ∃ w, vi.toNat ≤ 2 * h.cur_vars.toNat ∧ MemInv w ml)
           (fun (vi, _) _ => 2 * h.cur_vars.toNat - vi.toNat) ?_ ?_
         · intro _ hLoop1a
-          sym => fsteps_nogrp; ftactic => exact ⟨wmem0, Nat.zero_le _, hw0⟩
+          t_wp_unfold; exact hLoop1a (0#64, ()) m ⟨wmem0, Nat.zero_le _, hw0⟩
         · rintro _ ⟨vi, ⟨⟩⟩ ml ⟨w, hvi_le, hw_m⟩ hLoop1a
           peel_blocks
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hvi_lt : vi.toNat < 2 * h.cur_vars.toNat := by
-                  have : vi < h.cur_vars * 2 := by assumption
-                  wnf_omega
-                have hvi_vals : vi.toNat < vs.values.length := by omega
-                have hvi_mem : (16384#64 + 32#64).toNat + vi.toNat < w.length := by
-                  rw [show (16384#64 + 32#64 : BitVec 64).toNat = 16416 from rfl, hw_m.1]; omega
-                have hm_carved := hw_m.2; have hw_len := hw_m.1
-                dsimp only [ExportCarvedMem] at hm_carved; clear hw_m
-                sym =>
-                  fsteps_nogrp
-                  · ftactic => wnf_omega
-                  · ftactic =>
-                      rename_i m' pk hpk_eq hpk_len hm'
-                      refine ⟨pk, by wnf_omega, hpk_len.trans hw_len, ?_⟩
-                      dsimp only [ExportCarvedMem]; framecalc
-            · ftactic =>
-                have hvi_nlt : ¬ vi < h.cur_vars * 2 := by assumption
-                have hvi_eq : vi.toNat = 2 * h.cur_vars.toNat := by wnf_omega
-                refine wp_loop_inv (ts := [i64])
-                  (fun (vi1, _) ml1 => ∃ w1, vi1.toNat ≤ v11.toNat ∧ MemInv w1 ml1)
-                  (fun (vi1, _) _ => v11.toNat - vi1.toNat) ?_ ?_
-                · intro _ hLoop1b
-                  sym => fsteps_nogrp; ftactic => exact ⟨w, by omega, hw_m⟩
-                · rintro _ ⟨vi1, ⟨⟩⟩ ml1 ⟨w1, hvi1_le, hw1_m⟩ hLoop1b
+          t_wp_unfold
+          refine ⟨fun hvi_b => ?_, fun hvi_nb => ?_⟩
+          · have hvi_lt : vi.toNat < 2 * h.cur_vars.toNat := by
+              have hlt := lt_of_ult_true hvi_b
+              rwa [bv64_mul2_nat h.cur_vars (by omega)] at hlt
+            have hvi_vals : vi.toNat < vs.values.length :=
+              Nat.lt_of_lt_of_le hvi_lt (by rw [hvals_len]; exact Nat.mul_le_mul_left 2 hcv_le_max)
+            have hvi_mem : (16384 + 32 + vi).toNat < w.length := by
+              change (16384#64 + 32#64 + vi).toNat < w.length
+              rw [bv64_add_nat (16384#64 + 32#64) vi (by
+                  rw [show (16384#64 + 32#64 : BitVec 64).toNat = 16416 from rfl]; omega),
+                show (16384#64 + 32#64 : BitVec 64).toNat = 16416 from rfl, hw_m.1]
+              omega
+            refine export_load_values_step vi.toNat hvi_vals hw_m (by rw [bv64_ofNat_toNat]) ?_
+            refine export_store_wmem_u8 (16384 + 32 + vi) vs.values[vi.toNat] hvi_mem hw_m
+              (by rw [BitVec.add_assoc]) ?_
+            intro w' m' hw'
+            have hvi1 : (vi + 1#64).toNat = vi.toNat + 1 := bv64_add_c_le (by omega)
+            exact hLoop1a (vi + 1#64, ()) m' (by dsimp only; rw [hvi1]; omega)
+              ⟨w', by rw [hvi1]; exact hvi_lt, hw'⟩
+          · have hvi_nlt : ¬ vi < h.cur_vars * 2 := fun hlt =>
+              absurd (BitVec.lt_def.mpr hlt) (Nat.not_lt.mpr (le_of_ult_false hvi_nb))
+            have hvi_eq : vi.toNat = 2 * h.cur_vars.toNat :=
+              Nat.le_antisymm hvi_le (by
+                have hle := le_of_ult_false hvi_nb
+                rwa [bv64_mul2_nat h.cur_vars (by omega)] at hle)
+            refine wp_loop_inv (ts := [i64])
+              (fun (vi1, _) ml1 => ∃ w1, vi1.toNat ≤ v11.toNat ∧ MemInv w1 ml1)
+              (fun (vi1, _) _ => v11.toNat - vi1.toNat) ?_ ?_
+            · intro _ hLoop1b
+              t_wp_unfold; exact hLoop1b (vi, ()) ml ⟨w, by omega, hw_m⟩
+            · rintro _ ⟨vi1, ⟨⟩⟩ ml1 ⟨w1, hvi1_le, hw1_m⟩ hLoop1b
+              peel_blocks
+              t_wp_unfold
+              refine ⟨fun hvi1_b => ?_, fun _ => ?_⟩
+              · have hvi1_lt : vi1.toNat < v11.toNat := lt_of_ult_true hvi1_b
+                have hvi1_mem : (16384 + 32 + vi1).toNat < w1.length := by
+                  change (16384#64 + 32#64 + vi1).toNat < w1.length
+                  rw [bv64_add_nat (16384#64 + 32#64) vi1 (by
+                      rw [show (16384#64 + 32#64 : BitVec 64).toNat = 16416 from rfl]; omega),
+                    show (16384#64 + 32#64 : BitVec 64).toNat = 16416 from rfl, hw1_m.1]
+                  omega
+                refine export_store_wmem_u8 (16384 + 32 + vi1) 0#8 hvi1_mem hw1_m
+                  (by rw [BitVec.add_assoc]) ?_
+                intro w1' m1' hw1'
+                have hvi11 : (vi1 + 1#64).toNat = vi1.toNat + 1 := bv64_add_c_le (by omega)
+                exact hLoop1b (vi1 + 1#64, ()) m1' (by dsimp only; rw [hvi11]; omega)
+                  ⟨w1', by rw [hvi11]; exact hvi1_lt, hw1'⟩
+              · have haren_cap : vs.arena.length = h.arena_cap.toNat := hl .arena (by decide)
+                have haren_len : h.arena_len.toNat ≤ vs.arena.length := by
+                  have := hb.dense.arena_len_le; omega
+                have haren_lt : vs.arena.length < 2 ^ 30 := by
+                  have := hb.dense.arena_cap_lt; unfold dimacsBound at this; omega
+                have hwv_len : vs.watch_vec.length = 4 * h.max_vars.toNat :=
+                  hl .watch_vec (by decide)
+                have hws_len : vs.watch_stk.length = h.wcap.toNat :=
+                  hl .watch_stk (by decide)
+                have hwlen_le : h.wlen.toNat ≤ h.wcap.toNat := hb.dense.wlen_le
+                have hwstk_lt : h.wcap.toNat < 2 ^ 30 := by
+                  have := hb.dense.wcap_lt; unfold dimacsBound at this; omega
+                have hl_arena : loadVal (h.At hp) i64 (hp + 112#64) = some h.arena := by
+                  have hwp : wp (rs := [i64]) Γ (fun (v, ()) _ => v = h.arena)
+                      (fun _ _ _ _ => False)
+                      (.load i64 (.imm (hp + 112#64)) (fun v => .ret (.var v, ()))) (h.At hp) := by
+                    have hm' : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
+                    sym => fsteps; ftactic => rfl
+                  rw [wp_load, Arg.val_imm] at hwp
+                  obtain ⟨v, hv, hret⟩ := hwp
+                  rw [wp_ret] at hret
+                  dsimp only [vals, Arg.val] at hret
+                  exact hret ▸ hv
+                have hl_alen : loadVal (h.At hp) i64 (hp + 48#64) = some h.arena_len := by
+                  have hwp : wp (rs := [i64]) Γ (fun (v, ()) _ => v = h.arena_len)
+                      (fun _ _ _ _ => False)
+                      (.load i64 (.imm (hp + 48#64)) (fun v => .ret (.var v, ()))) (h.At hp) := by
+                    have hm' : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
+                    sym => fsteps; ftactic => rfl
+                  rw [wp_load, Arg.val_imm] at hwp
+                  obtain ⟨v, hv, hret⟩ := hwp
+                  rw [wp_ret] at hret
+                  dsimp only [vals, Arg.val] at hret
+                  exact hret ▸ hv
+                have hm1_carved := hw1_m.2; dsimp only [ExportCarvedMem] at hm1_carved
+                simp only [sep_assoc] at hm1_carved
+                refine ⟨h.arena, loadVal_frame hm1_carved hl_arena, ?_⟩
+                refine ⟨h.arena_len, loadVal_frame hm1_carved hl_alen, ?_⟩
+                refine wp_join_group (ts := [i64, i64, i64])
+                  (fun (pos, n_cls, _, ()) ml2 =>
+                    ∃ w2, v12.toNat ≤ pos.toNat ∧ pos.toNat ≤ v19.toNat ∧
+                      n_cls.toNat ≤ pos.toNat ∧ MemInv w2 ml2) ?_ ?_
+                · rintro _ ⟨pos, n_cls, _, ⟨⟩⟩ ml2 ⟨w2, hp_lo, hp_hi, hn_le, hw2⟩
                   peel_blocks
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hvi1_lt : vi1.toNat < v11.toNat := BitVec.lt_def.mp (by assumption)
-                        have hvi1_mem : (16384#64 + 32#64).toNat + vi1.toNat < w1.length := by
-                          rw [show (16384#64 + 32#64 : BitVec 64).toNat = 16416 from rfl, hw1_m.1]
-                          omega
-                        have hm_carved := hw1_m.2; have hw1_len := hw1_m.1
-                        dsimp only [ExportCarvedMem] at hm_carved; clear hw1_m
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic => wnf_omega
-                          · ftactic =>
-                              rename_i m' pk hpk_eq hpk_len hm'
-                              refine ⟨pk, by wnf_omega, hpk_len.trans hw1_len, ?_⟩
-                              dsimp only [ExportCarvedMem]; framecalc
-                    · ftactic =>
-                        have haren_cap : vs.arena.length = h.arena_cap.toNat :=
-                          hl .arena (by decide)
-                        have haren_len : h.arena_len.toNat ≤ vs.arena.length := by
-                          have := hb.dense.arena_len_le; omega
-                        have haren_lt : vs.arena.length < 2 ^ 30 := by
-                          have := hb.dense.arena_cap_lt; unfold dimacsBound at this; omega
-                        have hwv_len : vs.watch_vec.length = 4 * h.max_vars.toNat :=
-                          hl .watch_vec (by decide)
-                        have hws_len : vs.watch_stk.length = h.wcap.toNat :=
-                          hl .watch_stk (by decide)
-                        have hwlen_le : h.wlen.toNat ≤ h.wcap.toNat := hb.dense.wlen_le
-                        have hwstk_lt : h.wcap.toNat < 2 ^ 30 := by
-                          have := hb.dense.wcap_lt; unfold dimacsBound at this; omega
-                        have hm1_carved := hw1_m.2
-                        dsimp only [ExportCarvedMem] at hm1_carved
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            refine wp_join_group (ts := [i64, i64, i64])
-                              (fun (pos, n_cls, _, ()) ml2 =>
-                                ∃ w2, v12.toNat ≤ pos.toNat ∧ pos.toNat ≤ v19.toNat ∧
-                                  n_cls.toNat ≤ pos.toNat ∧ MemInv w2 ml2) ?_ ?_
-                            · rintro _ ⟨pos, n_cls, _, ⟨⟩⟩ ml2 ⟨w2, hp_lo, hp_hi, hn_le, hw2⟩
-                              peel_blocks
-                              exact export_loop3_epilogue_wp Γ hWr32 hWr16 hb hl hsp hMin hLe hLt32
-                                hcv_pos hcv_le2m hcv_le_max hvals_len hwv_len hws_len hwlen_le
-                                hwstk_lt hv12_lt hv19_lo hv19_hi hp_lo hp_hi hn_le hw2 hQ
-                            · intro _ hJoinLoop2
-                              exact export_loop2_wp Γ hNext hWr32 hb hl hLe hLt32 hcv_pos
-                                hcv_le2m hvals_len hcv_le_max haren_cap haren_len haren_lt
-                                hv12_lt hv19_lo hv19_hi hw1_m hQ hJoinLoop2
+                  exact export_loop3_epilogue_wp Γ hWr32 hWr16 hb hl hsp hMin hLe hLt32
+                    hcv_pos hcv_le2m hcv_le_max hvals_len hwv_len hws_len hwlen_le
+                    hwstk_lt hv12_lt hv19_lo hv19_hi hp_lo hp_hi hn_le hw2 hQ
+                · intro _ hJoinLoop2
+                  exact export_loop2_wp Γ hNext hWr32 hb hl hLe hLt32 hcv_pos
+                    hcv_le2m hvals_len hcv_le_max haren_cap haren_len haren_lt
+                    hv12_lt hv19_lo hv19_hi hw1_m hQ hJoinLoop2
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

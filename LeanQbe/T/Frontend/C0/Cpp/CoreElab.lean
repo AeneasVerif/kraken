@@ -276,7 +276,7 @@ meta def elabCpp0ModuleWith
 private meta partial def c0TypeContainsF64 (structs unions : Std.HashMap String (List FieldDecl))
     (typedefs : Std.HashMap String C0Type) (visited : Std.HashSet String) (ty : C0Type)
     (fuel : Nat := 32) : Bool :=
-  if fuel == 0 then false
+  if fuel == 0 then true
   else match ty with
   | .f64 | .v4f64 | .v8f64 => true
   | .array elem _ => c0TypeContainsF64 structs unions typedefs visited elem (fuel - 1)

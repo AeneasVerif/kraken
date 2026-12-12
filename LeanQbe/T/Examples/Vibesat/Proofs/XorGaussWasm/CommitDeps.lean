@@ -30,6 +30,7 @@ and `XgHdrInv`, plus pure BitVec/XOR helpers for `CommitCases` and `vibesat_comm
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
@@ -182,9 +183,9 @@ public theorem xorMaskClause_lits_lt {vs : List Nat} {mask n : Nat}
 /-! ## 2. `SearchPrepMem` Carving, Merging & `XgHdrInv` Maintenance -/
 
 public theorem preprocessArrs_has_tmp_lits : ArrayFieldTag.tmp_lits ∈ preprocessArrs := by decide
-public theorem assignUnitArrs_sub_preprocess : assignUnitArrs ⊆ preprocessArrs := by decide
-public theorem addBinArrs_sub_preprocess : addBinArrs ⊆ preprocessArrs := by decide
-public theorem newClauseArrs_sub_preprocess : newClauseArrs ⊆ preprocessArrs := by decide
+private theorem assignUnitArrs_sub_preprocess : assignUnitArrs ⊆ preprocessArrs := by decide
+private theorem addBinArrs_sub_preprocess : addBinArrs ⊆ preprocessArrs := by decide
+private theorem newClauseArrs_sub_preprocess : newClauseArrs ⊆ preprocessArrs := by decide
 
 /-- Carve out `h.tmp_lits` from `SearchPrepMem` for writing clause literals. -/
 public theorem searchPrepMem_carve_tmp (hp : BitVec 64) (h : FullHdr)

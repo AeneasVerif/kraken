@@ -355,7 +355,7 @@ private theorem cg_restore_bins_call_wp (Γ : Env)
 
 /-! ## 2. Cleanup Loop (`tarjan_mark[0..cv) := 0`, `res_sz := 0`, `ant_sz := 0`) -/
 
-@[expose] public def cg_clr_tmk_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def cg_clr_tmk_expr {V : Ty → Type} {L : List Ty → Type}
     (hp cv pTmk : V i64) (k_ret : Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i64]]) (fun Js => .cons (fun p =>
     .let_ ⟨.cmp .ult i64 .bool rfl, (.var p.1, (.var cv, ()))⟩ fun c =>
@@ -441,7 +441,7 @@ private theorem cg_clr_tmk_wp (Γ : Env)
 
 /-! ## 3. `do_bin_rebuild` Scan (`kissat_congruence_find` loop) -/
 
-@[expose] public def cg_find_rebuild_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def cg_find_rebuild_expr {V : Ty → Type} {L : List Ty → Type}
     (J_out : L [.bool, i64]) (cv pRepr pVals : V i64) : Expr V L [i64] :=
   .group (sig := [[i64]]) (fun Js1 => .cons (fun p =>
     .let_ ⟨.cmp .ult i64 .bool rfl, (.var p.1, (.var cv, ()))⟩ fun c =>
@@ -567,7 +567,7 @@ private theorem cg_find_rebuild_wp (Γ : Env)
 
 /-! ## 4. Buffer Selection + `kissat_cong_save_clear_bins` -/
 
-@[expose] public def cg_save_bins_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def cg_save_bins_expr {V : Ty → Type} {L : List Ty → Type}
     (J_out : L [.bool, i64, i64, i64]) (hp null_p : V i64) (do_br : V .bool) : Expr V L [i64] :=
   let ld64 (off : BitVec 64) (k : V i64 → Expr V L [i64]) : Expr V L [i64] :=
     .let_ ⟨.add i64, (.var hp, (.imm off, ()))⟩ fun a => .load i64 (.var a.1) k
@@ -957,7 +957,7 @@ private theorem cg_save_bins_wp (Γ : Env)
 
 /-! ## 5. Post-Restore `eq_cnt` Loop, Optional `flush_binary_watches`, and Final Return -/
 
-@[expose] public def cg_post_restore_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def cg_post_restore_expr {V : Ty → Type} {L : List Ty → Type}
     (hp cv pRepr pTmk pVals : V i64) (do_br : V .bool) : Expr V L [i64] :=
   .group (sig := [[]]) (fun _Jret => .cons (fun _ =>
     cg_clr_tmk_expr hp cv pTmk
@@ -1147,7 +1147,7 @@ private theorem cg_post_restore_wp (Γ : Env)
 
 /-! ## 6. Complete V2 Tail Expression & WP Proof -/
 
-@[expose] public def cg_tail_v2_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def cg_tail_v2_expr {V : Ty → Type} {L : List Ty → Type}
     (hp tick_lim cv pRepr pTmk pVals : V i64) (early20 : V .bool) : Expr V L [i64] :=
   .jnz (.var early20)
     (cg_clr_tmk_expr hp cv pTmk (.ret (.imm 20, ())))

@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromPhase2C
-public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromMemcpy
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyRawPrepMemcpy
 
 /-!
 # Phase-2B Tier 2D (Final): End-to-End Proof of `InternalSignature::try_from` (`0x6001_1c42`)
@@ -260,6 +260,152 @@ private theorem bv32_ne_of_lt {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) (h
   have h1 := congrArg BitVec.toNat h
   rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at h1
   exact hne h1
+
+private theorem stfRunMcExact (env : MmioEnv 32) (tr : List (BitVec 32 × Nat × Operation))
+    (hChk : boot0CheckTrace tr) {pc0 : BitVec 32} {cr0 : CryptoRegsV2} {m0 : CryptoMemV2}
+    {frame : Mem 32 → Prop} {st0 : MmioState 32}
+    (hPc : st0.mach.pc = pc64 pc0) (hAg : cr0.agrees m0 st0.mach.data.regs)
+    (hM : m0.Matches frame st0.mach.data.dmem)
+    (pc1 : BitVec 32) (m1 : CryptoMemV2)
+    (hRun : (cryptoSymTraceV2 tr ⟨pc0, cr0, m0⟩).map (fun s => (s.pc, s.mem)) = some (pc1, m1)) :
+    ∃ cs1 st1, cryptoSymTraceV2 tr ⟨pc0, cr0, m0⟩ = some cs1 ∧
+      Boot0Steps env tr.length st0 st1 ∧ st1.mmioLog = st0.mmioLog ∧
+      st1.mach.pc = pc64 pc1 ∧ cs1.regs.agrees m1 st1.mach.data.regs ∧
+      m1.Matches frame st1.mach.data.dmem := by
+  cases hT : cryptoSymTraceV2 tr ⟨pc0, cr0, m0⟩ with
+  | none => rw [hT] at hRun; cases hRun
+  | some cs1 =>
+    rw [hT] at hRun; injection hRun with hEq
+    have hP : cs1.pc = pc1 := congrArg Prod.fst hEq
+    have hMe : cs1.mem = m1 := congrArg Prod.snd hEq
+    obtain ⟨st1, hB, hL, hPc1, hR1, hM1⟩ := cryptoSymTraceV2_sound env tr hChk ⟨hPc, hAg, hM⟩ hT
+    rw [hMe] at hR1 hM1
+    exact ⟨cs1, st1, rfl, hB, hL, hPc1.trans (congrArg pc64 hP), hR1, hM1⟩
+
+private theorem stfEvAg {m : CryptoMemV2} {cr : CryptoRegsV2} {rf : RegFile 32}
+    (h : cr.agrees m rf) (r : Reg) {v : BitVec 32} (hEq : (cr.get r).eval = v) :
+    rf.get r = v := (h r).1.trans hEq
+
+private theorem stfC12Ag {m : CryptoMemV2} {cr : CryptoRegsV2} {rf : RegFile 32}
+    (h : cr.agrees m rf) {c : CurveCal12}
+    (hEq : CurveCal12.mk (cr.get .s0).eval (cr.get .s1).eval (cr.get .s2).eval (cr.get .s3).eval
+      (cr.get .s4).eval (cr.get .s5).eval (cr.get .s6).eval (cr.get .s7).eval
+      (cr.get .s8).eval (cr.get .s9).eval (cr.get .s10).eval (cr.get .s11).eval = c) :
+    cal12OfRf rf = c :=
+  (CurveCal12.ext (h .s0).1 (h .s1).1 (h .s2).1 (h .s3).1 (h .s4).1 (h .s5).1
+    (h .s6).1 (h .s7).1 (h .s8).1 (h .s9).1 (h .s10).1 (h .s11).1).trans hEq
+
+private theorem highBit_lt128_eq (b : UInt8) :
+    ((if (b.toBitVec.signExtend 32).slt 0#32 then 1#32 else 0#32) ^^^ 1#32) =
+      if b.toNat < 128 then 1#32 else 0#32 := by
+  rcases b with ⟨v⟩
+  change ((if (v.signExtend 32).slt 0#32 then 1#32 else 0#32) ^^^ 1#32) =
+    if v.toNat < 128 then 1#32 else 0#32
+  revert v; decide
+
+private theorem ct_eq_bv8 (x : BitVec 8) :
+    let d := x.zeroExtend 32
+    ((if (((d ||| (0#32 - d)) <<< 24).sshiftRight 24).slt 0#32 then 1#32 else 0#32) ^^^ 1#32) =
+      if x = 0#8 then 1#32 else 0#32 := by
+  revert x; decide
+
+private theorem ct_eq_byte_eq (b1 b2 : UInt8) :
+    let d := b1.toBitVec.zeroExtend 32 ^^^ b2.toBitVec.zeroExtend 32
+    ((if (((d ||| (0#32 - d)) <<< 24).sshiftRight 24).slt 0#32 then 1#32 else 0#32) ^^^ 1#32) =
+      if b1 = b2 then 1#32 else 0#32 := by
+  intro d
+  have hD : d = (b1.toBitVec ^^^ b2.toBitVec).zeroExtend 32 := by
+    dsimp only [d]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    change ((b1.toBitVec.setWidth 32) ^^^ (b2.toBitVec.setWidth 32)).getLsbD i =
+      ((b1.toBitVec ^^^ b2.toBitVec).setWidth 32).getLsbD i
+    simp only [BitVec.getLsbD_xor, BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+  rw [hD, ct_eq_bv8 (b1.toBitVec ^^^ b2.toBitVec)]
+  by_cases hEq : b1 = b2
+  · subst hEq; simp
+  · have hNe : (b1.toBitVec ^^^ b2.toBitVec) ≠ 0#8 := by
+      intro hz; apply hEq; apply UInt8.eq_of_toBitVec_eq
+      have h1 : b1.toBitVec ^^^ (b1.toBitVec ^^^ b2.toBitVec) = b1.toBitVec ^^^ 0#8 :=
+        congrArg (b1.toBitVec ^^^ ·) hz
+      rw [← BitVec.xor_assoc, BitVec.xor_self, BitVec.zero_xor, BitVec.xor_zero] at h1
+      exact h1.symm
+    simp [hEq, hNe]
+
+private theorem unpack4_eq_bytesWord (b0 b1 b2 b3 : UInt8) :
+    ((((0#32 ||| (b0.toBitVec.zeroExtend 32 <<< 0)) |||
+       (b1.toBitVec.zeroExtend 32 <<< 8)) |||
+      (b2.toBitVec.zeroExtend 32 <<< 16)) |||
+     (b3.toBitVec.zeroExtend 32 <<< 24)) =
+      BitVec.ofInt 32 (Int.ofBytes [b0, b1, b2, b3]) := by
+  have h0z : (0#32 ||| (b0.toBitVec.zeroExtend 32 <<< 0)) = b0.toBitVec.zeroExtend 32 := by simp
+  rw [h0z]
+  let bs : Nat → UInt8 := fun i => match i with | 0 => b0 | 1 => b1 | 2 => b2 | _ => b3
+  change pack4 (bs (4 * 0)) (bs (4 * 0 + 1)) (bs (4 * 0 + 2)) (bs (4 * 0 + 3)) = _
+  rw [← leBytesToWord_eq_pack4 bs 0]; unfold leBytesToWord
+  have hOf : Int.ofBytes [b0, b1, b2, b3] =
+      ((b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216 : Nat) : Int) := by
+    change (((0 * 256 + (b3.toNat : Int)) * 256 + (b2.toNat : Int)) * 256 +
+      (b1.toNat : Int)) * 256 + (b0.toNat : Int) = _
+    omega
+  rw [hOf, BitVec.ofInt_natCast]; rfl
+
+private theorem bytesWord_toNat_eq (bs : Nat → UInt8) (k : Nat) :
+    (stfBytesWord bs k).toNat =
+      (bs (4 * k)).toNat + (bs (4 * k + 1)).toNat * 2 ^ 8 +
+      (bs (4 * k + 2)).toNat * 2 ^ 16 + (bs (4 * k + 3)).toNat * 2 ^ 24 := by
+  unfold stfBytesWord
+  have hOf : Int.ofBytes [bs (4 * k), bs (4 * k + 1), bs (4 * k + 2), bs (4 * k + 3)] =
+      (((bs (4 * k)).toNat + (bs (4 * k + 1)).toNat * 2 ^ 8 +
+        (bs (4 * k + 2)).toNat * 2 ^ 16 + (bs (4 * k + 3)).toNat * 2 ^ 24 : Nat) : Int) := by
+    change (((0 * 256 + ((bs (4 * k + 3)).toNat : Int)) * 256 +
+      ((bs (4 * k + 2)).toNat : Int)) * 256 + ((bs (4 * k + 1)).toNat : Int)) * 256 +
+      ((bs (4 * k)).toNat : Int) = _
+    omega
+  rw [hOf, BitVec.ofInt_natCast, BitVec.toNat_ofNat]
+  have h0 := (bs (4 * k)).toNat_lt; have h1 := (bs (4 * k + 1)).toNat_lt
+  have h2 := (bs (4 * k + 2)).toNat_lt; have h3 := (bs (4 * k + 3)).toNat_lt
+  exact Nat.mod_eq_of_lt (by omega)
+
+private theorem leBytesToNat_32_eq_words8 (bs : Nat → UInt8) :
+    leBytesToNat ((List.range 32).map bs) =
+      (stfBytesWord bs 0).toNat + (stfBytesWord bs 1).toNat * 2 ^ 32 +
+      (stfBytesWord bs 2).toNat * 2 ^ 64 + (stfBytesWord bs 3).toNat * 2 ^ 96 +
+      (stfBytesWord bs 4).toNat * 2 ^ 128 + (stfBytesWord bs 5).toNat * 2 ^ 160 +
+      (stfBytesWord bs 6).toNat * 2 ^ 192 + (stfBytesWord bs 7).toNat * 2 ^ 224 := by
+  have hStep : ∀ (b0 b1 b2 b3 : UInt8) (rest : List UInt8),
+      leBytesToNat (b0 :: b1 :: b2 :: b3 :: rest) =
+        (b0.toNat + b1.toNat * 2 ^ 8 + b2.toNat * 2 ^ 16 + b3.toNat * 2 ^ 24) +
+          leBytesToNat rest * 2 ^ 32 := by
+    intro b0 b1 b2 b3 rest; simp only [leBytesToNat]
+    have h1 : 256 = 2 ^ 8 := rfl
+    omega
+  have hR32 : List.range 32 =
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+       16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] := rfl
+  rw [hR32]
+  simp only [List.map_cons, List.map_nil, hStep]
+  rw [show leBytesToNat [] = 0 from rfl, Nat.zero_mul, Nat.add_zero]
+  have hD : ∀ (a b c : Nat), (a + b * 2 ^ 32) * 2 ^ c = a * 2 ^ c + b * 2 ^ (32 + c) := by
+    intro a b c; rw [Nat.add_mul, Nat.mul_assoc, ← Nat.pow_add]
+  have hD1 (a b : Nat) : (a + b * 2 ^ 32) * 2 ^ 32 = a * 2 ^ 32 + b * 2 ^ 64 := hD a b 32
+  have hD2 (a b : Nat) : (a + b * 2 ^ 32) * 2 ^ 64 = a * 2 ^ 64 + b * 2 ^ 96 := hD a b 64
+  have hD3 (a b : Nat) : (a + b * 2 ^ 32) * 2 ^ 96 = a * 2 ^ 96 + b * 2 ^ 128 := hD a b 96
+  have hD4 (a b : Nat) : (a + b * 2 ^ 32) * 2 ^ 128 = a * 2 ^ 128 + b * 2 ^ 160 := hD a b 128
+  have hD5 (a b : Nat) : (a + b * 2 ^ 32) * 2 ^ 160 = a * 2 ^ 160 + b * 2 ^ 192 := hD a b 160
+  have hD6 (a b : Nat) : (a + b * 2 ^ 32) * 2 ^ 192 = a * 2 ^ 192 + b * 2 ^ 224 := hD a b 192
+  rw [hD1, hD2, hD3, hD4, hD5, hD6]
+  simp only [bytesWord_toNat_eq]
+  ac_rfl
+
+private theorem cryptoMemV2_eq_v1_wbw {b0 b1 b2 : BitVec 32} {n0 n1 n2 : Nat}
+    {w0 : Nat → BitVec 32} {bs1 : Nat → UInt8} {w2 : Nat → BitVec 32}
+    {frame : Mem 32 → Prop} {dmem : Mem 32} :
+    (CryptoMem.mk (.word b0 n0 w0) (.byte b1 n1 bs1) (.word b2 n2 w2)).Matches frame dmem ↔
+      (CryptoMemV2.mk (.word b0 n0 w0) (.byte b1 n1 bs1) (.word b2 n2 w2)
+        .empty .empty .empty).Matches frame dmem := by
+  unfold CryptoMem.Matches CryptoMemV2.Matches CryptoMemV2.asSep
+    CryptoRegion.Valid CryptoRegionV2.Valid CryptoRegion.asSep CryptoRegionV2.asSep
+    CryptoRegion.toBytes CryptoRegionV2.toBytes CryptoRegion.base CryptoRegionV2.base
+  simp only [Std.ExtHashMap.sep_emp, true_and]
 
 /-! ## 2. `8×4` Byte-Unpack Loop (`0x6001_1cc8..0x6001_1cf6`) -/
 

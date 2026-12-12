@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.BioMachine
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Asm
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.ProgCommon
 import Kraken.RISCV.Parser
 import Kraken.RISCV.Regs
 
@@ -102,8 +103,8 @@ theorem eventSyncCore1ImemLoaded_loadWords (im : Imem) :
   | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ => rfl
 
 /-- **Static Well-Formedness (`eventSyncProg_wellFormed`):**
-Both Core 0 and Core 1 assemble cleanly with zero E1–E9 errata (`checkBioWords = true` and
-`checkBioRefinableWords = true`). -/
+Both Core 0 and Core 1 assemble cleanly with zero static E1–E5 / E9.2 errata
+(`checkBioWords = true` and `checkBioRefinableWords = true`). -/
 theorem eventSyncProg_wellFormed :
     (bioAssembleWords eventSyncCore0Prog).isSome = true ∧
     (bioAssembleWords eventSyncCore1Prog).isSome = true ∧
@@ -191,91 +192,6 @@ private theorem eventBits_set_clear_restore (eb : BitVec 24) (e : Fin 24)
     exact hclr.symm
   · simp [heq]
 
-private theorem vec4_set_get_self_ev {α : Type} (v : Vec4 α) (i : Fin 4) :
-    v.set i (v.get i) = v := by
-  rcases i with ⟨n, hn⟩; cases v
-  match n, hn with
-  | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-
-private theorem vec4_set_set_same_ev {α : Type} (v : Vec4 α) (i : Fin 4) (x y : α) :
-    (v.set i x).set i y = v.set i y := by
-  rcases i with ⟨n, hn⟩; cases v
-  match n, hn with
-  | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-
-private theorem bv32_append_halves_ev (w : BitVec 32) :
-    w.extractLsb' 16 16 ++ w.extractLsb' 0 16 = w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [BitVec.getLsbD_append]
-  by_cases h16 : i < 16
-  · simp only [h16, decide_true, Bool.true_and, BitVec.getLsbD_extractLsb',
-      Nat.zero_add, ↓reduceIte]
-  · have hsub : 16 + (i - 16) = i := by omega
-    simp only [h16, ↓reduceIte, BitVec.getLsbD_extractLsb',
-      show i - 16 < 16 by omega, decide_true, Bool.true_and, hsub]
-
-private theorem fetch_local_word_ev (cid : CoreId) (sh : BioSharedState)
-    (idx : Nat) (w : BitVec 32) (hlt : idx < 1024)
-    (hw : (sh.imems.get cid).readWord (BitVec.ofNat 10 idx) = w) :
-    bioFetchHalf cid sh (BitVec.ofNat 32 (4 * idx) &&& ~~~1#32) = w.extractLsb' 0 16 ∧
-    bioFetchWord32 cid sh (BitVec.ofNat 32 (4 * idx) &&& ~~~1#32) = w := by
-  have hpc_even : BitVec.ofNat 32 (4 * idx) &&& ~~~1#32 = BitVec.ofNat 32 (4 * idx) := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_not]
-    by_cases h0 : i = 0
-    · subst h0
-      have hm : (4 * idx) % 2 = 0 := by omega
-      simp only [BitVec.getLsbD_ofNat, Nat.testBit_zero, hm]; decide
-    · have h1 : (1#32).getLsbD i = false := by
-        have hpow : 2 ≤ 2 ^ i := by
-          have := Nat.pow_le_pow_right (by omega : 0 < 2) (by omega : 1 ≤ i); omega
-        have hdiv : 1 / 2 ^ i = 0 := Nat.div_eq_of_lt (by omega)
-        simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-          show 1 % 2 ^ 32 = 1 from rfl, hdiv]; rfl
-      simp only [hi, decide_true, h1, Bool.not_false, Bool.and_true]
-  have hlt0 : (BitVec.ofNat 32 (4 * idx)).toNat < 0x1000 := by
-    simp only [BitVec.toNat_ofNat]; omega
-  have hlt2 : (BitVec.ofNat 32 (4 * idx) + 2#32).toNat < 0x1000 := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  have hidx0 : (BitVec.ofNat 32 (4 * idx)).extractLsb' 2 10 = BitVec.ofNat 10 idx := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]; omega
-  have hidx2 : (BitVec.ofNat 32 (4 * idx) + 2#32).extractLsb' 2 10 = BitVec.ofNat 10 idx := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.extractLsb', BitVec.toNat_add, BitVec.toNat_ofNat,
-      Nat.shiftRight_eq_div_pow]; omega
-  have hb0 : (BitVec.ofNat 32 (4 * idx)).getLsbD 1 = false := by
-    simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-      Nat.pow_one, Nat.one_and_eq_mod_two]
-    have hm : (4 * idx % 2 ^ 32 / 2) % 2 = 0 := by omega
-    simp [hm]
-  have hb2 : (BitVec.ofNat 32 (4 * idx) + 2#32).getLsbD 1 = true := by
-    simp only [BitVec.getLsbD, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.testBit,
-      Nat.shiftRight_eq_div_pow, Nat.pow_one, Nat.one_and_eq_mod_two]
-    have h2 : (4 * idx + 2) % 4294967296 / 2 % 2 = 1 := by omega
-    simpa [show (2 : Nat) ^ 32 = 4294967296 from rfl,
-      show 4 * idx % 4294967296 = 4 * idx by omega] using h2
-  have hr0 : bioReadWord32 cid sh (BitVec.ofNat 32 (4 * idx)) = w := by
-    unfold bioReadWord32; rw [routeAddr_localRam_of_lt_0x1000 _ _ hlt0, hidx0]; exact hw
-  have hr2 : bioReadWord32 cid sh (BitVec.ofNat 32 (4 * idx) + 2#32) = w := by
-    unfold bioReadWord32; rw [routeAddr_localRam_of_lt_0x1000 _ _ hlt2, hidx2]; exact hw
-  rw [hpc_even]; unfold bioFetchHalf bioFetchWord32 bioReadHalf
-  rw [hb0, hb2, hr0, hr2]; dsimp only
-  exact ⟨rfl, bv32_append_halves_ev w⟩
-
-private theorem stepCore_eq_clean_of_word_ev (cid : CoreId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (idx : Nat) (w : BitVec 32) (d : DecodedBioInstr)
-    (hlt : idx < 1024) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
-    (hpc : c.pc = BitVec.ofNat 32 (4 * idx))
-    (hw : (sh.imems.get cid).readWord (BitVec.ofNat 10 idx) = w)
-    (hdec : bioDecode (w.extractLsb' 0 16) w = some d) (hwf : bioWellFormedInstr d = true) :
-    stepCore cid c sh env = stepCoreCleanOp cid c sh env d.instr.op d.size := by
-  have ⟨hfh, hfw⟩ := fetch_local_word_ev cid sh idx w hlt hw
-  have hdec' : bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
-      (bioFetchWord32 cid sh (c.pc &&& ~~~1#32)) = some d := by
-    rw [hpc, hfh, hfw]; exact hdec
-  exact stepCore_eq_clean_of_wellFormed cid c sh env hnt hnp hdec' hwf
-
 private theorem stepCoreCleanOp_addi_x0 (cid : CoreId) (core : BioCoreState)
     (shared : BioSharedState) (env : BioCoreEnv) (rd : Reg) (imm : Int64) (sz : Nat)
     (hrd0 : rd ≠ .x0) (hrd16 : rd.toNat < 16) :
@@ -361,12 +277,6 @@ private theorem stepCoreCleanOp_sll_lt16 (cid : CoreId) (core : BioCoreState)
 private theorem runTrace_cons_ev (s : BioSystem) (ev : BioEvent) (evs : List BioEvent) :
     runTrace s (ev :: evs) = runTrace (stepSystem s ev).1 evs := rfl
 
-private theorem bioSystemSteps_of_runTrace_ev (s : BioSystem) (evs : List BioEvent) :
-    BioSystemSteps evs s (runTrace s evs) := by
-  induction evs generalizing s with
-  | nil => exact .nil s
-  | cons ev rest ih => exact .cons rfl (ih (stepSystem s ev).1)
-
 /-- **Pre-Signal Barrier Blocking Theorem (`eventSyncProg_blocks_before_signal`):**
 Whenever Core 1 is at `pc = 12#32` (`mv a2, x30`) with `eventMask = 1#32 <<< e.val` (`e : Fin 24`)
 and event bit `e` has not yet been set (`eventBits.getLsbD e.val = false`), ANY number `k : Nat`
@@ -386,13 +296,13 @@ theorem eventSyncProg_blocks_before_signal (s : BioSystem) (e : Fin 24) (k : Nat
   have h1 : stepSystem s (.coreStep 1 clk) = (s, some (.blocked .event)) := by
     unfold stepSystem
     simp only [hen1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [stepCore_eq_clean_of_word_ev 1 (s.cores.get 1) s.shared _ 3 _
+    rw [stepCore_eq_clean_of_word 1 (s.cores.get 1) s.shared _ 3 _
       ⟨⟨.ADDI .a2 .x30 (.int64 0)⟩, 4, .x30, .x0, true, false, some .a2⟩
       (by omega) hnt1 hnp1 hpc1 (him1 3 (by decide)) rfl rfl]
     rw [stepCoreCleanOp_eventWait_block 1 _ _ _ .a2 4
       (by rw [hmask]; exact eventMask_ne_zero e)
       (by rw [hmask]; exact eventMask_and_agg_zero s.shared e hclr),
-      vec4_set_get_self_ev]
+      vec4_set_get_self]
   refine ⟨h1, ?_⟩
   induction k with
   | zero => rfl
@@ -468,7 +378,7 @@ theorem eventSyncProg_handshake_spec (s0 : BioSystem) (v : BitVec 32) (e : Fin 2
       (.coreStep 1)).1 (.coreStep 1)).1 = s1
     have h1 : (stepSystem s0 (.coreStep 1)).1 = { s0 with cores := s0.cores.set 1 c1_1 } := by
       unfold stepSystem; simp only [hen1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      rw [stepCore_eq_clean_of_word_ev 1 _ _ _ 0 _
+      rw [stepCore_eq_clean_of_word 1 _ _ _ 0 _
         ⟨⟨.ADDI .t0 .x0 (.int64 1)⟩, 4, .x0, .x1, true, false, some .t0⟩
         (by omega) hnt1 hnp1 hpc1 (him1 0 (by decide)) rfl rfl]
       rw [stepCoreCleanOp_addi_x0 1 _ _ _ .t0 1 4 (by decide) (by decide), hpc1]; rfl
@@ -477,20 +387,20 @@ theorem eventSyncProg_handshake_spec (s0 : BioSystem) (v : BitVec 32) (e : Fin 2
         { s0 with cores := s0.cores.set 1 c1_2 } := by
       unfold stepSystem
       simp only [hen1, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same]
-      rw [stepCore_eq_clean_of_word_ev 1 c1_1 _ _ 1 _
+      rw [stepCore_eq_clean_of_word 1 c1_1 _ _ 1 _
         ⟨⟨.SLL .t0 .t0 .a1⟩, 4, .t0, .a1, true, true, some .t0⟩
         (by omega) hnt1 hnp1 rfl (him1 1 (by decide)) rfl rfl]
       rw [stepCoreCleanOp_sll_lt16 1 c1_1 _ _ .t0 .t0 .a1 4
-        (by decide) (by decide) (by decide) (by decide), vec4_set_set_same_ev]
+        (by decide) (by decide) (by decide) (by decide), vec4_set_set_same]
       dsimp only [c1_1, c1_2, m, BioRegs.get, BioRegs.set]; rw [he1, heMod]; rfl
     rw [h2]
     unfold stepSystem
     simp only [hen1, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same]
-    rw [stepCore_eq_clean_of_word_ev 1 c1_2 _ _ 2 _
+    rw [stepCore_eq_clean_of_word 1 c1_2 _ _ 2 _
       ⟨⟨.ADDI .x27 .t0 (.int64 0)⟩, 4, .t0, .x0, true, false, some .x27⟩
       (by omega) hnt1 hnp1 rfl (him1 2 (by decide)) rfl rfl]
     rw [stepCoreCleanOp_mv_deviceWrite 1 c1_2 _ _ .x27 .t0 4 (by decide) rfl (by decide),
-      vec4_set_set_same_ev]
+      vec4_set_set_same]
     dsimp only [applyDeviceWrite, c1_2, c1_3, s1, BioRegs.get, BioRegs.set]; rfl
   -- Phase 2: `k₁` premature Core 1 polls block with zero state change
   have hp2 : runTrace s1 (List.replicate k₁ (.coreStep 1)) = s1 :=
@@ -519,7 +429,7 @@ theorem eventSyncProg_handshake_spec (s0 : BioSystem) (v : BitVec 32) (e : Fin 2
         { s1 with cores := s1.cores.set 0 c0_1, shared := sh2 } := by
       unfold stepSystem
       simp only [s1, hen0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hs1_c0]
-      rw [stepCore_eq_clean_of_word_ev 0 (s0.cores.get 0) s0.shared _ 0 _
+      rw [stepCore_eq_clean_of_word 0 (s0.cores.get 0) s0.shared _ 0 _
         ⟨⟨.ADDI .x16 .a0 (.int64 0)⟩, 4, .a0, .x0, true, false, some .x16⟩
         (by omega) hnt0 hnp0 hpc0 (him0 0 (by decide)) rfl rfl]
       have hcl : stepCoreCleanOp 0 (s0.cores.get 0) s0.shared {}
@@ -533,20 +443,20 @@ theorem eventSyncProg_handshake_spec (s0 : BioSystem) (v : BitVec 32) (e : Fin 2
         (.coreStep 0)).1 = { s1 with cores := s1.cores.set 0 c0_2, shared := sh2 } := by
       unfold stepSystem
       simp only [s1, hen0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same]
-      rw [stepCore_eq_clean_of_word_ev 0 c0_1 sh2 _ 1 _
+      rw [stepCore_eq_clean_of_word 0 c0_1 sh2 _ 1 _
         ⟨⟨.ADDI .t0 .x0 (.int64 1)⟩, 4, .x0, .x1, true, false, some .t0⟩
         (by omega) hnt0 hnp0 rfl (him0 1 (by decide)) rfl rfl]
       rw [stepCoreCleanOp_addi_x0 0 c0_1 sh2 _ .t0 1 4 (by decide) (by decide),
-        vec4_set_set_same_ev]
+        vec4_set_set_same]
       dsimp only [c0_1, c0_2]; rfl
     rw [h2]
     unfold stepSystem
     simp only [s1, hen0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same]
-    rw [stepCore_eq_clean_of_word_ev 0 c0_2 sh2 _ 2 _
+    rw [stepCore_eq_clean_of_word 0 c0_2 sh2 _ 2 _
       ⟨⟨.SLL .t0 .t0 .a1⟩, 4, .t0, .a1, true, true, some .t0⟩
       (by omega) hnt0 hnp0 rfl (him0 2 (by decide)) rfl rfl]
     rw [stepCoreCleanOp_sll_lt16 0 c0_2 sh2 _ .t0 .t0 .a1 4
-      (by decide) (by decide) (by decide) (by decide), vec4_set_set_same_ev]
+      (by decide) (by decide) (by decide) (by decide), vec4_set_set_same]
     dsimp only [c0_2, c0_1, c0_3, s2, m, BioRegs.get, BioRegs.set]; rw [he0, heMod]; rfl
   -- Phase 4: `k₂` additional Core 1 polls STILL block even after FIFO 0 holds `v`!
   have hs2_c1 : s2.cores.get 1 = c1_3 := by
@@ -563,11 +473,11 @@ theorem eventSyncProg_handshake_spec (s0 : BioSystem) (v : BitVec 32) (e : Fin 2
   have hp5 : (stepSystem s2 (.coreStep 0)).1 = s3 := by
     unfold stepSystem
     simp only [s2, s1, hen0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same]
-    rw [stepCore_eq_clean_of_word_ev 0 c0_3 sh2 _ 3 _
+    rw [stepCore_eq_clean_of_word 0 c0_3 sh2 _ 3 _
       ⟨⟨.ADDI .x28 .t0 (.int64 0)⟩, 4, .t0, .x0, true, false, some .x28⟩
       (by omega) hnt0 hnp0 rfl (him0 3 (by decide)) rfl rfl]
     rw [stepCoreCleanOp_mv_deviceWrite 0 c0_3 sh2 _ .x28 .t0 4 (by decide) rfl (by decide),
-      vec4_set_set_same_ev]
+      vec4_set_set_same]
     dsimp only [applyDeviceWrite, c0_3, c0_4, sh2, sh3, s3, evSet, BioRegs.get, BioRegs.set]; rfl
   -- Phase 6: Core 1 wakes (`x30`), clears bit `e` (`x29`), pops `v` (`x16`)
   have ⟨haggNz, haggBit⟩ := eventMask_and_agg_ne_zero sh2 e
@@ -587,7 +497,7 @@ theorem eventSyncProg_handshake_spec (s0 : BioSystem) (v : BitVec 32) (e : Fin 2
     have h1 : (stepSystem s3 (.coreStep 1)).1 = { s3 with cores := s3.cores.set 1 c1_4 } := by
       unfold stepSystem
       simp only [s3, s2, s1, hen1, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hs3_c1]
-      rw [stepCore_eq_clean_of_word_ev 1 c1_3 sh3 _ 3 _
+      rw [stepCore_eq_clean_of_word 1 c1_3 sh3 _ 3 _
         ⟨⟨.ADDI .a2 .x30 (.int64 0)⟩, 4, .x30, .x0, true, false, some .a2⟩
         (by omega) hnt1 hnp1 rfl (him1 3 (by decide)) rfl rfl]
       rw [stepCoreCleanOp_eventWait_ok 1 c1_3 sh3 _ .a2 4 (by decide) (by decide)
@@ -598,11 +508,11 @@ theorem eventSyncProg_handshake_spec (s0 : BioSystem) (v : BitVec 32) (e : Fin 2
         { s3 with cores := s3.cores.set 1 c1_5, shared := sh4 } := by
       unfold stepSystem
       simp only [s3, s2, s1, hen1, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same]
-      rw [stepCore_eq_clean_of_word_ev 1 c1_4 sh3 _ 4 _
+      rw [stepCore_eq_clean_of_word 1 c1_4 sh3 _ 4 _
         ⟨⟨.ADDI .x29 .t0 (.int64 0)⟩, 4, .t0, .x0, true, false, some .x29⟩
         (by omega) hnt1 hnp1 rfl (him1 4 (by decide)) rfl rfl]
       rw [stepCoreCleanOp_mv_deviceWrite 1 c1_4 sh3 _ .x29 .t0 4 (by decide) rfl (by decide),
-        vec4_set_set_same_ev]
+        vec4_set_set_same]
       dsimp only [applyDeviceWrite, sh3, sh4, sh2, c1_4, c1_5, c1_3, c1_2, BioRegs.get,
         BioRegs.set, evSet]
       rw [eventBits_set_clear_restore s0.shared.eventBits e hclr]; rfl
@@ -611,12 +521,12 @@ theorem eventSyncProg_handshake_spec (s0 : BioSystem) (v : BitVec 32) (e : Fin 2
       unfold BioFifo.readable; simp only [sh4, sh2, Vec4.get_set_same]; rfl
     unfold stepSystem
     simp only [s3, s2, s1, hen1, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same]
-    rw [stepCore_eq_clean_of_word_ev 1 c1_5 sh4 _ 5 _
+    rw [stepCore_eq_clean_of_word 1 c1_5 sh4 _ 5 _
       ⟨⟨.ADDI .a0 .x16 (.int64 0)⟩, 4, .x16, .x0, true, false, some .a0⟩
       (by omega) hnt1 hnp1 rfl (him1 5 (by decide)) rfl rfl]
     have hcl : stepCoreCleanOp 1 c1_5 sh4 {} (.ADDI .a0 .x16 (.int64 0)) 4 = _ :=
       stepCoreCleanOp_mv_popFifo_ok 1 c1_5 sh4 {} 0 .a0 4 (by decide) (by decide) hf0r
-    dsimp only; rw [hcl, vec4_set_set_same_ev]
+    dsimp only; rw [hcl, vec4_set_set_same]
     dsimp only [sh4, sh2, sh5, BioFifo.pop, c1_5, c1_6, s4]
     rw [Vec4.get_set_same]; rfl
   -- Combine all 6 phases
@@ -635,7 +545,7 @@ theorem eventSyncProg_handshake_spec (s0 : BioSystem) (v : BitVec 32) (e : Fin 2
   have hs4_c0 : s4.cores.get 0 = c0_4 := by
     simp only [s4, Vec4.get_set_of_ne _ (by decide : (1 : CoreId) ≠ 0), s3, Vec4.get_set_same]
   have hs4_c1 : s4.cores.get 1 = c1_6 := by simp only [s4, Vec4.get_set_same]
-  refine ⟨bioSystemSteps_of_runTrace_ev s0 _, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨bioSystemSteps_of_runTrace s0 _, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [hrun, hs4_c0]
   · rw [hrun, hs4_c0]; exact hnt0
   · rw [hrun, hs4_c1]

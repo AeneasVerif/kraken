@@ -79,7 +79,7 @@ private theorem fs_flush_set_sz {maxv lit new_sz : Nat} {wvec : List (BitVec 32)
 
 /-! ## 2. Inner Candidate Literal-Check Loop (`fs_sub_dj_wp`) -/
 
-@[expose] public def fs_sub_dj_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_sub_dj_expr {V : Ty → Type} {L : List Ty → Type}
     (pRepr pArena pVals pLitMark : V i64) (dref dsz : V i32)
     (Jdj_ex : L [.bool, i32]) : Expr V L [i64] :=
   let ldVal (lit : V i32) (k : V i8 → Expr V L [i64]) : Expr V L [i64] :=
@@ -249,7 +249,7 @@ public theorem fs_sub_dj_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find" 
 
 /-! ## 3. Candidate Subsumption Loop (`fs_subsumption_wp`) -/
 
-@[expose] public def fs_sub_occ_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_sub_occ_expr {V : Ty → Type} {L : List Ty → Type}
     (pRepr pArena pVals pLitMark : V i64) (dref msz cref : V i32) (cRed dRed : V .bool)
     (dMsz : V i32) (skipWp exTrue : Expr V L [i64]) : Expr V L [i64] :=
   let ld32 (b idx : V i64) (k : V i32 → Expr V L [i64]) : Expr V L [i64] :=
@@ -369,7 +369,7 @@ private theorem fs_sub_occ_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find
               · ftactic => exact hskip vs_nd mnd hst_nd hne_nd hm_nd
               · ftactic => exact rfl)
 
-@[expose] public def fs_sub_wp_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_sub_wp_expr {V : Ty → Type} {L : List Ty → Type}
     (pRepr pArena pVals pLitMark pWstk tl woff wend : V i64)
     (msz cref : V i32) (cRed : V .bool) (tkInit : V i64) (subInit : V .bool)
     (Jwp_ex : L [i64, .bool, i64]) : Expr V L [i64] :=
@@ -539,7 +539,7 @@ private theorem fs_sub_wp_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find"
           fsteps_nogrp
           ftactic => exact hJwp_ex tk_n subInit wp vs_nd mnd htkn_le hst_nd hne_nd hm_nd
 
-@[expose] public def fs_subsumption_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_subsumption_expr {V : Ty → Type} {L : List Ty → Type}
     (pRepr pArena pVals pLitMark _pTmp pW2 pWvec pWstk tl tk2p1 : V i64)
     (msz cref csz : V i32) (cRed : V .bool)
     (kExit : Tup V [i64, i32, i32, i32, .bool] → Expr V L [i64]) : Expr V L [i64] :=
@@ -867,7 +867,7 @@ public theorem fs_subsumption_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_f
 
 /-! ## 4. Temporary Occ-Watch Flush (`fs_flush_wp`) -/
 
-@[expose] public def fs_flush_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_flush_expr {V : Ty → Type} {L : List Ty → Type}
     (h nlits pW2 pWvec pWstk iInit : V i64) (any_pushed : V .bool) : Expr V L [i64] :=
   let ld32 (b idx : V i64) (k : V i32 → Expr V L [i64]) : Expr V L [i64] :=
     .let_ ⟨.mul i64, (.var idx, (.imm 4, ()))⟩ fun a =>

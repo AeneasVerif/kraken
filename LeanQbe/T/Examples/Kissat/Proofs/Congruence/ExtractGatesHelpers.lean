@@ -31,6 +31,7 @@ and callee wrappers (`0` `FullMem`, `0` `Src.*`, `0` `Proof.*`).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
@@ -48,6 +49,10 @@ open LeanQbe.T.Examples.Kissat.Proofs.Arena
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
+
+private theorem eg_arrLensOk_congr_hdr {h h' : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
+    (hc : h.CfgEq h') (hl : ArrLensOk h as vs) : ArrLensOk h' as vs :=
+  fun a ha => (hl a ha).trans (expectedArrLen_congr_hdr hc a).symm
 
 /-! ## 1. Pure `BitVec`, Nodup, Parity, Packing & Hash-Table Arithmetic Helpers -/
 
@@ -179,7 +184,8 @@ public theorem eg_list_getElem_congr {α : Type _} {l : List α} {i j : Nat}
 public theorem eg_p0_gt4_of_ne {u : BitVec 32} (h0 : u ≠ 0#32) (h1 : u ≠ 1#32)
     (h2 : u ≠ 2#32) (h3 : u ≠ 3#32) (h4 : u ≠ 4#32) : 4 < u.toNat := by bv_omega
 
-@[expose] public def egHtEmptyCnt (scr : List (BitVec 32)) (ht_off ht_sz : Nat) : Nat :=
+@[expose] public noncomputable def egHtEmptyCnt (scr : List (BitVec 32)) (ht_off ht_sz : Nat) :
+    Nat :=
   (List.range ht_sz).countP fun idx => scr[ht_off + idx]? == some 0xFFFFFFFF#32
 
 public theorem eg_ht_empty_init {scr : List (BitVec 32)} {ht_off ht_sz : Nat}
@@ -298,7 +304,7 @@ public theorem eg_ht_slot_lt {ht_sz hv : BitVec 64} {p : Nat}
 
 /-! ## 2. CAS-9 Sorting Network & Pass-0 Candidate Helpers -/
 
-@[expose] public def egCas2 (a b : BitVec 32) : BitVec 32 × BitVec 32 :=
+@[expose] public noncomputable def egCas2 (a b : BitVec 32) : BitVec 32 × BitVec 32 :=
   if b < a then (b, a) else (a, b)
 
 public theorem eg_cas2_perm (a b : BitVec 32) :
@@ -315,9 +321,9 @@ public theorem eg_cas2_max_right {a b : BitVec 32} (hb : b = 0xFFFFFFFF#32) :
 
 public theorem eg_cas2_max_both {a b : BitVec 32} (ha : a = 0xFFFFFFFF#32)
     (hb : b = 0xFFFFFFFF#32) : egCas2 a b = (0xFFFFFFFF#32, 0xFFFFFFFF#32) := by
-  subst ha; subst hb; decide
+  subst ha; subst hb; unfold egCas2; simp
 
-@[expose] public def egCas9 (x0 x1 x2 x3 x4 : BitVec 32) :
+@[expose] public noncomputable def egCas9 (x0 x1 x2 x3 x4 : BitVec 32) :
     BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 :=
   let (a0, a1) := egCas2 x0 x1
   let (b3, b4) := egCas2 x3 x4
@@ -1179,7 +1185,7 @@ public theorem eg_call_extractAnd {Γ : Env}
     cg_watchHdrBounds_of_denseHdr (cg_denseHdrBounds_of_same inv.bounds hcfg rfl rfl rfl rfl rfl)
   have hcb : CongCapBounds h_cur := cg_congCapBounds_of_cfgEq inv.caps hcfg
   have hlen_ea : ArrLensOk h_cur congExtractAndArrs vs :=
-    arrLensOk_congr_hdr hcfg (arrLensOk_mono congExtractAndArrs_sub_extractGates inv.arr_lens)
+    eg_arrLensOk_congr_hdr hcfg (arrLensOk_mono congExtractAndArrs_sub_extractGates inv.arr_lens)
   have hm_ea : (Eq (h_cur.At hp) ⋆ ArrSet h_cur congExtractAndArrs vs ⋆
       (ArrSet h (congExtractGatesArrs.filter (· ∉ congExtractAndArrs)) vs ⋆ R)) m := by
     rw [eg_carve_extractAnd] at hm
@@ -1222,7 +1228,7 @@ public theorem eg_call_extractAnd {Γ : Env}
   have hscr' : vs'.scratch_buf = scr' := by
     change vs' .scratch_buf = scr'; rw [heq_sub .scratch_buf (by decide)]; rfl
   have hlen_full : ArrLensOk h congExtractGatesArrs vs' :=
-    arrLensOk_congr_hdr (by cases h; rfl : (h.set_res_sz rsz').CfgEq h)
+    eg_arrLensOk_congr_hdr (by cases h; rfl : (h.set_res_sz rsz').CfgEq h)
       (cgOverlay_arrLensOk (by cases h; rfl) hlen' inv.arr_lens)
   have inv' : EgInv F0 F_cur h vs' :=
     { bounds := inv.bounds
@@ -1294,7 +1300,7 @@ public theorem eg_call_tryXorIte {Γ : Env}
   have hdb : DenseHdrBounds h_cur := cg_denseHdrBounds_of_same inv.bounds hcfg rfl rfl rfl rfl rfl
   have hcb : CongCapBounds h_cur := cg_congCapBounds_of_cfgEq inv.caps hcfg
   have hlen_hk : ArrLensOk h_cur congHasClauseKArrs vs :=
-    arrLensOk_congr_hdr hcfg (arrLensOk_mono congHasClauseKArrs_sub_extractGates inv.arr_lens)
+    eg_arrLensOk_congr_hdr hcfg (arrLensOk_mono congHasClauseKArrs_sub_extractGates inv.arr_lens)
   have hm_hk : (Eq (h_cur.At hp) ⋆ ArrSet h_cur congHasClauseKArrs vs ⋆
       (ArrSet h (congExtractGatesArrs.filter (· ∉ congHasClauseKArrs)) vs ⋆ R)) m := by
     rw [eg_carve_hasClauseK] at hm
@@ -1318,7 +1324,7 @@ public theorem eg_call_tryXorIte {Γ : Env}
       | (change scr'.length = _; exact hscrl')
       | exact hlen_hk _ hx
   have hlen_full : ArrLensOk h congExtractGatesArrs vs' :=
-    arrLensOk_congr_hdr (by cases h; rfl : h_cur.CfgEq h)
+    eg_arrLensOk_congr_hdr (by cases h; rfl : h_cur.CfgEq h)
       (cgOverlay_arrLensOk (by cases h; rfl) hlen_sub inv.arr_lens)
   have har' : vs'.arena = vs.arena := by
     change vs' .arena = vs .arena; rw [heq_sub .arena (by decide)]; rfl
@@ -1412,7 +1418,7 @@ public theorem eg_call_extractXorK {Γ : Env}
   have hdb : DenseHdrBounds h_cur := cg_denseHdrBounds_of_same inv.bounds hcfg rfl rfl rfl rfl rfl
   have hcb : CongCapBounds h_cur := cg_congCapBounds_of_cfgEq inv.caps hcfg
   have hlen_xk : ArrLensOk h_cur congExtractXorKArrs vs :=
-    arrLensOk_congr_hdr hcfg (arrLensOk_mono congExtractXorKArrs_sub_extractGates inv.arr_lens)
+    eg_arrLensOk_congr_hdr hcfg (arrLensOk_mono congExtractXorKArrs_sub_extractGates inv.arr_lens)
   have hm_xk : (Eq (h_cur.At hp) ⋆ ArrSet h_cur congExtractXorKArrs vs ⋆
       (ArrSet h (congExtractGatesArrs.filter (· ∉ congExtractXorKArrs)) vs ⋆ R)) m := by
     rw [eg_carve_extractXorK] at hm
@@ -1436,7 +1442,7 @@ public theorem eg_call_extractXorK {Γ : Env}
       | (change scr'.length = _; exact hscrl')
       | exact hlen_xk _ hx
   have hlen_full : ArrLensOk h congExtractGatesArrs vs' :=
-    arrLensOk_congr_hdr (by cases h; rfl : h_cur.CfgEq h)
+    eg_arrLensOk_congr_hdr (by cases h; rfl : h_cur.CfgEq h)
       (cgOverlay_arrLensOk (by cases h; rfl) hlen_sub inv.arr_lens)
   have har' : vs'.arena = vs.arena := by
     change vs' .arena = vs .arena; rw [heq_sub .arena (by decide)]; rfl

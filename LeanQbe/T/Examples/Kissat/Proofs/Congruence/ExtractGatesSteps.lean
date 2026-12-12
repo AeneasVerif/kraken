@@ -31,6 +31,7 @@ Small-footprint FrameCalc proofs (`0` `FullMem`, `0` `Proof.*`) for Pass 1 and P
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
@@ -102,7 +103,7 @@ private theorem eg_scan_set_rr (h : FullHdr) (vs : ArrVals) (rr : List (BitVec 3
   rw [eg_arrset_rest_set_rr]
   rfl
 
-@[expose] public def egWs2SetExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def egWs2SetExpr {V : Ty → Type} {L : List Ty → Type}
     (base : V i64) (usz l : V i32) (k : Expr V L [i64]) : Expr V L [i64] :=
   egL1 (.zext 32 64) (.var usz) fun u64 =>
   egL2 (.mul i64) (.var u64) (.imm (4 : BitVec 64)) fun uoff =>
@@ -147,14 +148,14 @@ public theorem eg_ws2_set_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
         simpa only [sep_assoc, pk1_h] using hm_pk
       exact hk pk1 m_pk hlen_pk1 hset_eq hm_pk'
 
-@[expose] public def egRrSetExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def egRrSetExpr {V : Ty → Type} {L : List Ty → Type}
     (rr wn p : V i64) (k : Expr V L [i64]) : Expr V L [i64] :=
   egL2 (.mul i64) (.var wn) (.imm (4 : BitVec 64)) fun woff =>
   egL2 (.add i64) (.var rr) (.var woff) fun rptr =>
   egL1 (.trunc 64 32) (.var p) fun p32 =>
   .store (t := i32) (.var p32) (.var rptr) k
 
-public theorem eg_rr_set_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem eg_rr_set_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {hp rsz wn p : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost} {k : Expr Val Cont [i64]}
     (inv : EgInv F0 F_cur h vs) (hwn_lt : wn.toNat < h.red_cap.toNat)
@@ -190,7 +191,7 @@ public theorem eg_rr_set_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
         simpa only [sep_assoc, pk1_h] using hm_pk
       exact hk pk1 m_pk hlen_pk1 hset_eq hm_pk'
 
-@[expose] public def egCallExtAndHdrExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def egCallExtAndHdrExpr {V : Ty → Type} {L : List Ty → Type}
     (hp tk gl g_cap tick_lim : V i64) (usz : V i32)
     (k : Tup V [i64, i64] → Expr V L [i64]) : Expr V L [i64] :=
   egL2 (.add i64) (.var hp) (.imm (1144 : BitVec 64)) fun prs =>
@@ -254,7 +255,7 @@ public theorem eg_call_extAnd_hdr_wp {Γ : Env}
 
 /-! ## 2. Pass-1 Literal Collection (`eg_pass1_collect_wp`) -/
 
-@[expose] public def egPass1CollectExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def egPass1CollectExpr {V : Ty → Type} {L : List Ty → Type}
     (ar base nbc vals cv : V i64) (p : V i64) (sz : V i32)
     (k : Tup V [i32, i32, i32, .bool, i32] → Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i32, i32, i32, .bool, i32]]) (fun (_B1, ()) => .cons k .nil)
@@ -298,7 +299,7 @@ public theorem eg_call_extAnd_hdr_wp {Γ : Env}
   .jump L1 (.imm (0 : BitVec 32), (.imm (0 : BitVec 32), (.imm (4294967295 : BitVec 32),
     (.imm (0 : BitVec 32), ()))))
 
-public theorem eg_pass1_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem eg_pass1_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {hp rsz p : BitVec 64} {sz_bv : BitVec 32}
     {R : Mem 64 → Prop} {mp : Mem 64} {Q : Post [i64]} {X : XPost}
     {k : Tup Val [i32, i32, i32, .bool, i32] → Expr Val Cont [i64]}
@@ -501,7 +502,7 @@ public theorem eg_pass1_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
 
 /-! ## 3. Full Pass-1 Loop (`eg_pass1_wp`) -/
 
-@[expose] public def egPass1NarrowV2Expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def egPass1NarrowV2Expr {V : Ty → Type} {L : List Ty → Type}
     (hp g_cap tick_lim gl tk1 wn : V i64) (usz mx mn : V i32)
     (Jw : L [i64, i64, i64]) : Expr V L [i64] :=
   egL2 (.sub i32) (.var usz) (.imm (1 : BitVec 32)) fun arity =>
@@ -571,7 +572,7 @@ private theorem eg_pass1_narrow_v2_wp {Γ : Env}
     · ftactic => exact hjn_same
     · ftactic => exact hjn_same
 
-@[expose] public def egPass1Expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def egPass1Expr {V : Ty → Type} {L : List Ty → Type}
     (hp g_start g_cap tick_lim ar nbc base rr vals cv rcap tk0 : V i64)
     (k : Tup V [i64, i64, i64] → Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i64, i64, i64, i64]]) (fun (L1, ()) => .cons (fun (p, (gl, (tk, (wn, ())))) =>

@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Asm
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridge
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.ProgCommon
 import Kraken.RISCV.Parser
 import Kraken.RISCV.Regs
 
@@ -139,17 +140,6 @@ theorem fifoPipeline_wellFormed :
 
 /-! ## 2. Local Helpers & Core 0 Compute Kernel via `KrakenBridge` (`MUL` + `ADD`) -/
 
-private theorem bv32_append_halves_fp (w : BitVec 32) :
-    w.extractLsb' 16 16 ++ w.extractLsb' 0 16 = w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [BitVec.getLsbD_append]
-  by_cases h16 : i < 16
-  · simp only [h16, decide_true, Bool.true_and, BitVec.getLsbD_extractLsb',
-      Nat.zero_add, ↓reduceIte]
-  · have hsub : 16 + (i - 16) = i := by omega
-    simp only [h16, ↓reduceIte, BitVec.getLsbD_extractLsb',
-      show i - 16 < 16 by omega, decide_true, Bool.true_and, hsub]
-
 private theorem int64_toUInt64_toNat_zeroExtend_fp (a : BitVec 32) :
     (Int64.ofBitVec (a.zeroExtend 64)).toUInt64.toNat = a.toNat := by
   have ha := a.isLt
@@ -165,25 +155,6 @@ private theorem int64_setWidth32_zeroExtend_fp (a : BitVec 32) :
 private theorem mod_two_zero_of_even_fp {a : BitVec 32} (h : a.getLsbD 0 = false) :
     a.toNat % 2 = 0 := by
   rw [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at h; omega
-
-private theorem vec4_set_get_self_fp {α : Type} (v : Vec4 α) (i : Fin 4) :
-    v.set i (v.get i) = v := by
-  rcases i with ⟨n, hn⟩; cases v
-  match n, hn with
-  | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-
-private theorem vec4_set_set_same_fp {α : Type} (v : Vec4 α) (i : Fin 4) (x y : α) :
-    (v.set i x).set i y = v.set i y := by
-  rcases i with ⟨n, hn⟩; cases v
-  match n, hn with
-  | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-
-private theorem bioSystemSteps_append {evs₁ evs₂ : List BioEvent} {s0 s1 s2 : BioSystem}
-    (h1 : BioSystemSteps evs₁ s0 s1) (h2 : BioSystemSteps evs₂ s1 s2) :
-    BioSystemSteps (evs₁ ++ evs₂) s0 s2 := by
-  induction h1 with
-  | nil _ => exact h2
-  | cons hstep _ ih => exact .cons hstep (ih h2)
 
 private theorem stepCoreCleanOp_mul_add_preserves_shared (cid : CoreId) (c : BioCoreState)
     (sh : BioSharedState) (env : BioCoreEnv) (op : Operation) (sz : Nat)
@@ -373,48 +344,6 @@ theorem fifoPipeCore0_compute_via_kraken (x a b : BitVec 32)
 
 /-! ## 3. Device-Register, `XOR`, and Jump Steps for Core 0 and Core 1 -/
 
-private theorem stepCoreCleanOp_jal_x0_fp (cid : CoreId) (core : BioCoreState)
-    (shared : BioSharedState) (env : BioCoreEnv) (ofs : Int64) (sz : Nat) :
-    let pc32 := core.pc &&& ~~~1#32
-    let tgt32 := (pc32 + ofs.toBitVec.setWidth 32) &&& ~~~1#32
-    stepCoreCleanOp cid core shared env (.JAL .x0 (.int64 ofs)) sz =
-      ({ core with pc := tgt32 }, shared, .stepped) := by
-  unfold stepCoreCleanOp
-  have hrb : checkArchReadBlock core shared (.JAL .x0 (.int64 ofs)) = none := by
-    unfold checkArchReadBlock archFifoRdMask archEventRd; dsimp only [opSrcRegs]; rfl
-  rw [hrb, show archFifoRdMask (.JAL .x0 (.int64 ofs)) = 0#4 from rfl,
-      show popMaskedFifos shared 0#4 = shared from rfl,
-      show opArchRd (.JAL .x0 (.int64 ofs)) = none from rfl]
-  unfold execBioDatapathOp
-  dsimp only [Operation.interp, ConstExpr.interp!, ConstExpr.evalBranchTarget,
-    MachineData.setReg, evalBioEffects]
-  have hadd :
-      (Int64.ofBitVec ((core.pc &&& ~~~1#32).zeroExtend 64) + ofs).toBitVec.setWidth 32 =
-        (core.pc &&& ~~~1#32) + ofs.toBitVec.setWidth 32 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [Int64.toBitVec_add, Int64.toBitVec_ofBitVec, BitVec.zeroExtend,
-      BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
-    have hlo : ∀ (u v : BitVec 64), (u + v).setWidth 32 = u.setWidth 32 + v.setWidth 32 := by
-      intro u v; apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_setWidth, BitVec.toNat_add]
-      have hdiv : (2 ^ 32 : Nat) ∣ 2 ^ 64 := ⟨2 ^ 32, rfl⟩
-      rw [Nat.mod_mod_of_dvd _ hdiv, Nat.add_mod]
-    have hsw := congrArg (fun z => z.getLsbD i)
-      (hlo ((core.pc &&& ~~~1#32).setWidth 64) ofs.toBitVec)
-    simp only [BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and] at hsw
-    rw [hsw]
-    have hsw2 : ((core.pc &&& ~~~1#32).setWidth 64).setWidth 32 = core.pc &&& ~~~1#32 := by
-      apply BitVec.eq_of_getLsbD_eq; intro j hj; simp [hj]
-    rw [hsw2]
-  have hpc :
-      (Int64.ofBitVec ((((Int64.ofBitVec ((core.pc &&& ~~~1#32).zeroExtend 64) +
-        ofs).toBitVec.setWidth 32) &&& ~~~1#32).zeroExtend 64)).toBitVec.setWidth 32 &&& ~~~1#32 =
-      ((core.pc &&& ~~~1#32) + ofs.toBitVec.setWidth 32) &&& ~~~1#32 := by
-    rw [hadd]
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp [Int64.toBitVec_ofBitVec, BitVec.zeroExtend, hi]
-  rw [hpc]
-
 private theorem stepCoreCleanOp_xor_lt16 (cid : CoreId) (core : BioCoreState)
     (shared : BioSharedState) (env : BioCoreEnv) (rd rs1 rs2 : Reg) (sz : Nat)
     (hrd0 : rd ≠ .x0) (hrd16 : rd.toNat < 16) (h1 : rs1.toNat < 16) (h2 : rs2.toNat < 16) :
@@ -458,70 +387,6 @@ private theorem stepCoreCleanOp_xor_lt16 (cid : CoreId) (core : BioCoreState)
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     simp [Int64.toBitVec_ofBitVec, BitVec.zeroExtend, hi]
   rw [hpc]
-
-private theorem fetch_local_word_fp (cid : CoreId) (sh : BioSharedState)
-    (idx : Nat) (w : BitVec 32) (hlt : idx < 1024)
-    (hw : (sh.imems.get cid).readWord (BitVec.ofNat 10 idx) = w) :
-    bioFetchHalf cid sh (BitVec.ofNat 32 (4 * idx) &&& ~~~1#32) = w.extractLsb' 0 16 ∧
-    bioFetchWord32 cid sh (BitVec.ofNat 32 (4 * idx) &&& ~~~1#32) = w := by
-  have hpc_even : BitVec.ofNat 32 (4 * idx) &&& ~~~1#32 = BitVec.ofNat 32 (4 * idx) := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_not]
-    by_cases h0 : i = 0
-    · subst h0
-      have hm : (4 * idx) % 2 = 0 := by omega
-      simp only [BitVec.getLsbD_ofNat, Nat.testBit_zero, hm]; decide
-    · have h1 : (1#32).getLsbD i = false := by
-        have hpow : 2 ≤ 2 ^ i := by
-          have := Nat.pow_le_pow_right (by omega : 0 < 2) (by omega : 1 ≤ i); omega
-        have hdiv : 1 / 2 ^ i = 0 := Nat.div_eq_of_lt (by omega)
-        simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-          show 1 % 2 ^ 32 = 1 from rfl, hdiv]; rfl
-      simp only [hi, decide_true, h1, Bool.not_false, Bool.and_true]
-  have hlt0 : (BitVec.ofNat 32 (4 * idx)).toNat < 0x1000 := by
-    simp only [BitVec.toNat_ofNat]; omega
-  have hlt2 : (BitVec.ofNat 32 (4 * idx) + 2#32).toNat < 0x1000 := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  have hidx0 : (BitVec.ofNat 32 (4 * idx)).extractLsb' 2 10 = BitVec.ofNat 10 idx := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]; omega
-  have hidx2 : (BitVec.ofNat 32 (4 * idx) + 2#32).extractLsb' 2 10 = BitVec.ofNat 10 idx := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.extractLsb', BitVec.toNat_add, BitVec.toNat_ofNat,
-      Nat.shiftRight_eq_div_pow]; omega
-  have hb0 : (BitVec.ofNat 32 (4 * idx)).getLsbD 1 = false := by
-    simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-      Nat.pow_one, Nat.one_and_eq_mod_two]
-    have hm : (4 * idx % 2 ^ 32 / 2) % 2 = 0 := by omega
-    simp [hm]
-  have hb2 : (BitVec.ofNat 32 (4 * idx) + 2#32).getLsbD 1 = true := by
-    simp only [BitVec.getLsbD, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.testBit,
-      Nat.shiftRight_eq_div_pow, Nat.pow_one, Nat.one_and_eq_mod_two]
-    have h2 : (4 * idx + 2) % 4294967296 / 2 % 2 = 1 := by omega
-    simpa [show (2 : Nat) ^ 32 = 4294967296 from rfl,
-      show 4 * idx % 4294967296 = 4 * idx by omega] using h2
-  have hr0 : bioReadWord32 cid sh (BitVec.ofNat 32 (4 * idx)) = w := by
-    unfold bioReadWord32; rw [routeAddr_localRam_of_lt_0x1000 _ _ hlt0, hidx0]; exact hw
-  have hr2 : bioReadWord32 cid sh (BitVec.ofNat 32 (4 * idx) + 2#32) = w := by
-    unfold bioReadWord32; rw [routeAddr_localRam_of_lt_0x1000 _ _ hlt2, hidx2]; exact hw
-  rw [hpc_even]
-  unfold bioFetchHalf bioFetchWord32 bioReadHalf
-  rw [hb0, hb2, hr0, hr2]
-  dsimp only
-  exact ⟨rfl, bv32_append_halves_fp w⟩
-
-private theorem stepCore_eq_clean_of_word (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
-    (env : BioCoreEnv) (idx : Nat) (w : BitVec 32) (d : DecodedBioInstr)
-    (hlt : idx < 1024) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
-    (hpc : c.pc = BitVec.ofNat 32 (4 * idx))
-    (hw : (sh.imems.get cid).readWord (BitVec.ofNat 10 idx) = w)
-    (hdec : bioDecode (w.extractLsb' 0 16) w = some d) (hwf : bioWellFormedInstr d = true) :
-    stepCore cid c sh env = stepCoreCleanOp cid c sh env d.instr.op d.size := by
-  have ⟨hfh, hfw⟩ := fetch_local_word_fp cid sh idx w hlt hw
-  have hdec' : bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
-      (bioFetchWord32 cid sh (c.pc &&& ~~~1#32)) = some d := by
-    rw [hpc, hfh, hfw]; exact hdec
-  exact stepCore_eq_clean_of_wellFormed cid c sh env hnt hnp hdec' hwf
 
 private theorem core0_step_pc0_empty (c : BioCoreState) (sh : BioSharedState) (env : BioCoreEnv)
     (him : fifoPipeCore0ImemLoaded (sh.imems.get 0))
@@ -569,7 +434,7 @@ private theorem core0_step_pc16 (c : BioCoreState) (sh : BioSharedState) (env : 
   rw [stepCore_eq_clean_of_word 0 c sh env 4 _
     ⟨⟨.JAL .x0 (.int64 (-16))⟩, 4, .x31, .x17, false, false, none⟩
     (by omega) hnt hnp hpc (him 4 (by decide)) rfl rfl,
-    stepCoreCleanOp_jal_x0_fp 0 c sh env (-16) 4]
+    stepCoreCleanOp_jal_x0 0 c sh env (-16) 4]
   simp only [hpc]; rfl
 
 private theorem core1_step_pc0_empty (c : BioCoreState) (sh : BioSharedState) (env : BioCoreEnv)
@@ -631,7 +496,7 @@ private theorem core1_step_pc12 (c : BioCoreState) (sh : BioSharedState) (env : 
   rw [stepCore_eq_clean_of_word 1 c sh env 3 _
     ⟨⟨.JAL .x0 (.int64 (-12))⟩, 4, .x31, .x21, false, false, none⟩
     (by omega) hnt hnp hpc (him 3 (by decide)) rfl rfl,
-    stepCoreCleanOp_jal_x0_fp 1 c sh env (-12) 4]
+    stepCoreCleanOp_jal_x0 1 c sh env (-12) 4]
   simp only [hpc]; rfl
 
 /-! ## 4. Single-Word, Bounded-Batch, and Arbitrary-Stream Pipeline Specifications -/
@@ -664,6 +529,22 @@ private theorem FifoPipeFrame.trans {s0 s1 s2 : BioSystem}
    h2.2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.2.1,
    fun c h0 h1' => (h2.2.2.2.2.2.2.2.2.2.2 c h0 h1').trans (h1.2.2.2.2.2.2.2.2.2.2 c h0 h1')⟩
 
+/-- Predicate restricting a trace strictly to Core 0 / Core 1 instruction steps, ruling out
+host FIFO/memory bypasses, quantum ticks, external pin changes, and DMA requests. -/
+@[expose] def Core01OnlyEvents (evs : List BioEvent) : Prop :=
+  ∀ ev ∈ evs, ev = .coreStep 0 ∨ ev = .coreStep 1
+
+private theorem Core01OnlyEvents.nil : Core01OnlyEvents [] := by
+  intro _ h; cases h
+
+private theorem Core01OnlyEvents.append {evs₁ evs₂ : List BioEvent}
+    (h1 : Core01OnlyEvents evs₁) (h2 : Core01OnlyEvents evs₂) :
+    Core01OnlyEvents (evs₁ ++ evs₂) := by
+  intro ev h
+  rcases List.mem_append.mp h with h | h
+  · exact h1 ev h
+  · exact h2 ev h
+
 /-- Pipeline readiness precondition for Core 0 (`a1 = a, a2 = b`) and Core 1 (`a1 = c`). -/
 @[expose] def FifoPipeReady (s : BioSystem) (a b c : BitVec 32) : Prop :=
   s.coreEnabled.get 0 = true ∧ s.coreEnabled.get 1 = true ∧
@@ -681,7 +562,7 @@ private theorem step_core0_one_word {s0 : BioSystem} {a b c x : BitVec 32}
     (hf0 : (s0.shared.fifos.get 0).entries = x :: rest0)
     (hf1w : (s0.shared.fifos.get 1).writable = true) :
     ∃ evs s1,
-      BioSystemSteps evs s0 s1 ∧ FifoPipeReady s1 a b c ∧
+      Core01OnlyEvents evs ∧ BioSystemSteps evs s0 s1 ∧ FifoPipeReady s1 a b c ∧
       (s1.shared.fifos.get 0).entries = rest0 ∧
       (s1.shared.fifos.get 1).entries = (s0.shared.fifos.get 1).entries ++ [a * x + b] ∧
       s1.shared.fifos.get 2 = s0.shared.fifos.get 2 ∧ FifoPipeFrame s0 s1 := by
@@ -703,7 +584,7 @@ private theorem step_core0_one_word {s0 : BioSystem} {a b c x : BitVec 32}
   have hdec4 : bioDecode (bioFetchHalf 0 sh_1 (4#32 &&& ~~~1#32))
       (bioFetchWord32 0 sh_1 (4#32 &&& ~~~1#32)) =
       some ⟨⟨.MUL .a3 .a1 .a0⟩, 4, .a1, .a0, true, true, some .a3⟩ := by
-    have ⟨hfh, hfw⟩ := fetch_local_word_fp 0 sh_1 1 _ (by omega) (him0 1 (by decide))
+    have ⟨hfh, hfw⟩ := fetch_local_word 0 sh_1 1 _ (by omega) (him0 1 (by decide))
     rw [show (4#32 : BitVec 32) = BitVec.ofNat 32 (4 * 1) from rfl, hfh, hfw]; rfl
   have hbio4 : match bioDecode (bioFetchHalf 0 sh_1 c0_1.pc) (bioFetchWord32 0 sh_1 c0_1.pc) with
       | some d => isPureRv32eBioInstr d = true | none => False := by
@@ -724,14 +605,14 @@ private theorem step_core0_one_word {s0 : BioSystem} {a b c x : BitVec 32}
   have hs2 : (stepSystem s1 (.coreStep 0)).1 = s2 := by
     unfold stepSystem
     simp only [s1, hen0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same,
-      hres0, vec4_set_set_same_fp]; rfl
+      hres0, vec4_set_set_same]; rfl
   have hpc2 : c0_2.pc = 8#32 := by
     have h := congrArg (fun z : Int64 => z.toBitVec.setWidth 32) hrel2.pcEq
     rw [int64_setWidth32_zeroExtend_fp] at h; exact h.symm
   have hdec8 : bioDecode (bioFetchHalf 0 sh_1 (c0_2.pc &&& ~~~1#32))
       (bioFetchWord32 0 sh_1 (c0_2.pc &&& ~~~1#32)) =
       some ⟨⟨.ADD .a3 .a3 .a2⟩, 4, .a3, .a2, true, true, some .a3⟩ := by
-    have ⟨hfh, hfw⟩ := fetch_local_word_fp 0 sh_1 2 _ (by omega) (him0 2 (by decide))
+    have ⟨hfh, hfw⟩ := fetch_local_word 0 sh_1 2 _ (by omega) (him0 2 (by decide))
     rw [hpc2, show (8#32 : BitVec 32) = BitVec.ofNat 32 (4 * 2) from rfl, hfh, hfw]; rfl
   have hbio8 : match bioDecode (bioFetchHalf 0 sh_1 c0_2.pc) (bioFetchWord32 0 sh_1 c0_2.pc) with
       | some d => isPureRv32eBioInstr d = true | none => False := by
@@ -750,7 +631,7 @@ private theorem step_core0_one_word {s0 : BioSystem} {a b c x : BitVec 32}
   have hs3 : (stepSystem s2 (.coreStep 0)).1 = s3 := by
     unfold stepSystem
     simp only [s2, hen0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same,
-      hres1, vec4_set_set_same_fp]; rfl
+      hres1, vec4_set_set_same]; rfl
   have hpc3 : c0_3.pc = 12#32 := by
     have h := congrArg (fun z : Int64 => z.toBitVec.setWidth 32) hrel3.pcEq
     rw [int64_setWidth32_zeroExtend_fp] at h; exact h.symm
@@ -777,14 +658,14 @@ private theorem step_core0_one_word {s0 : BioSystem} {a b c x : BitVec 32}
     unfold stepSystem
     simp only [s3, hen0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same]
     rw [core0_step_pc12_ok c0_3 sh_1 _ him0 hrel3.notTrapped hrel3.noPending hpc3 hf1w_1,
-        ha3_3, vec4_set_set_same_fp]
+        ha3_3, vec4_set_set_same]
   let c0_5 : BioCoreState := { c0_3 with pc := 0#32 }
   let s5 : BioSystem := { s0 with cores := s0.cores.set 0 c0_5, shared := sh_4 }
   have hs5 : (stepSystem s4 (.coreStep 0)).1 = s5 := by
     unfold stepSystem
     simp only [s4, hen0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same]
     rw [core0_step_pc16 c0_4 sh_4 _ him0 hrel3.notTrapped hrel3.noPending rfl,
-        vec4_set_set_same_fp]
+        vec4_set_set_same]
   have hoc5 : ∀ c' : CoreId, c' ≠ 0 → s5.cores.get c' = s0.cores.get c' := fun c' hne =>
     Vec4.get_set_of_ne _ hne.symm _
   have hf1_eq :
@@ -793,7 +674,12 @@ private theorem step_core0_one_word {s0 : BioSystem} {a b c x : BitVec 32}
     rw [Vec4.get_set_same]; unfold BioFifo.push; simp only [hf1w_1, ↓reduceIte]
     change ((s0.shared.fifos.set 0 _).get 1).entries ++ [a * x + b] = _
     rw [Vec4.get_set_of_ne _ (by decide : (0 : FifoId) ≠ 1)]
-  refine ⟨_, s5, .cons hs1 (.cons hs2 (.cons hs3 (.cons hs4 (.cons hs5 (.nil s5))))),
+  have hevs0 : Core01OnlyEvents
+      [.coreStep 0, .coreStep 0, .coreStep 0, .coreStep 0, .coreStep 0] := by
+    intro ev h
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl | rfl | rfl | rfl <;> exact Or.inl rfl
+  refine ⟨_, s5, hevs0, .cons hs1 (.cons hs2 (.cons hs3 (.cons hs4 (.cons hs5 (.nil s5))))),
     ?_, ?_, hf1_eq, ?_, ?_⟩
   · refine ⟨hen0, hen1, him0, him1,
       by simp only [s5, Vec4.get_set_same]; exact hrel3.notTrapped,
@@ -823,7 +709,7 @@ private theorem step_core1_one_word {s0 : BioSystem} {a b c y : BitVec 32}
     (hf1 : (s0.shared.fifos.get 1).entries = y :: rest1)
     (hf2w : (s0.shared.fifos.get 2).writable = true) :
     ∃ evs s1,
-      BioSystemSteps evs s0 s1 ∧ FifoPipeReady s1 a b c ∧
+      Core01OnlyEvents evs ∧ BioSystemSteps evs s0 s1 ∧ FifoPipeReady s1 a b c ∧
       s1.shared.fifos.get 0 = s0.shared.fifos.get 0 ∧
       (s1.shared.fifos.get 1).entries = rest1 ∧
       (s1.shared.fifos.get 2).entries = (s0.shared.fifos.get 2).entries ++ [y ^^^ c] ∧
@@ -846,7 +732,7 @@ private theorem step_core1_one_word {s0 : BioSystem} {a b c y : BitVec 32}
   have hs2 : (stepSystem s1 (.coreStep 1)).1 = s2 := by
     unfold stepSystem
     simp only [s1, hen1, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same]
-    rw [core1_step_pc4 c1_1 sh_1 _ him1 hnt1 hnp1 rfl, vec4_set_set_same_fp]
+    rw [core1_step_pc4 c1_1 sh_1 _ him1 hnt1 hnp1 rfl, vec4_set_set_same]
     dsimp only [c1_1, c1_2, s2, BioRegs.set]; rw [hc]
   have hf2w_1 : (sh_1.fifos.get 2).writable = true := by
     simp only [sh_1, Vec4.get_set_of_ne _ (by decide : (1 : FifoId) ≠ 2)]; exact hf2w
@@ -857,14 +743,14 @@ private theorem step_core1_one_word {s0 : BioSystem} {a b c y : BitVec 32}
   have hs3 : (stepSystem s2 (.coreStep 1)).1 = s3 := by
     unfold stepSystem
     simp only [s2, hen1, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same]
-    rw [core1_step_pc8_ok c1_2 sh_1 _ him1 hnt1 hnp1 rfl hf2w_1, vec4_set_set_same_fp]
+    rw [core1_step_pc8_ok c1_2 sh_1 _ him1 hnt1 hnp1 rfl hf2w_1, vec4_set_set_same]
     dsimp only [c1_2, c1_3, sh_3, s3, BioRegs.set]
   let c1_4 : BioCoreState := { c1_2 with pc := 0#32 }
   let s4 : BioSystem := { s0 with cores := s0.cores.set 1 c1_4, shared := sh_3 }
   have hs4 : (stepSystem s3 (.coreStep 1)).1 = s4 := by
     unfold stepSystem
     simp only [s3, hen1, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same]
-    rw [core1_step_pc12 c1_3 sh_3 _ him1 hnt1 hnp1 rfl, vec4_set_set_same_fp]
+    rw [core1_step_pc12 c1_3 sh_3 _ him1 hnt1 hnp1 rfl, vec4_set_set_same]
   have hoc4 : ∀ c' : CoreId, c' ≠ 1 → s4.cores.get c' = s0.cores.get c' := fun c' hne =>
     Vec4.get_set_of_ne _ hne.symm _
   have hf2_eq : (s4.shared.fifos.get 2).entries = (s0.shared.fifos.get 2).entries ++ [y ^^^ c] := by
@@ -872,7 +758,12 @@ private theorem step_core1_one_word {s0 : BioSystem} {a b c y : BitVec 32}
     rw [Vec4.get_set_same]; unfold BioFifo.push; simp only [hf2w_1, ↓reduceIte]
     change ((s0.shared.fifos.set 1 _).get 2).entries ++ [y ^^^ c] = _
     rw [Vec4.get_set_of_ne _ (by decide : (1 : FifoId) ≠ 2)]
-  refine ⟨_, s4, .cons hs1 (.cons hs2 (.cons hs3 (.cons hs4 (.nil s4)))), ?_, ?_, ?_, hf2_eq, ?_⟩
+  have hevs1 : Core01OnlyEvents [.coreStep 1, .coreStep 1, .coreStep 1, .coreStep 1] := by
+    intro ev h
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl | rfl | rfl <;> exact Or.inr rfl
+  refine ⟨_, s4, hevs1, .cons hs1 (.cons hs2 (.cons hs3 (.cons hs4 (.nil s4)))),
+    ?_, ?_, ?_, hf2_eq, ?_⟩
   · refine ⟨hen0, hen1, him0, him1,
       by rw [hoc4 0 (by decide)]; exact hnt0,
       by rw [hoc4 0 (by decide)]; exact hnp0,
@@ -900,10 +791,11 @@ For ANY symbolic word `x` and coefficients `(a, b, c)` (when FIFO 0 holds `x :: 
 is initially empty, and FIFO 2 is writable):
 1. Attempting to step Core 1 before Core 0 pushes returns `.blocked (.fifoEmpty 1)` with zero
    state change.
-2. Core 0 + Core 1 execute a `BioSystemSteps` trace (with Core 0's `MUL`+`ADD` compute kernel
-   lifted through `KrakenBridge`!) transforming `x` into `(a * x + b) ^^^ c`, dequeuing `x`
-   from FIFO 0, leaving FIFO 1 empty, appending `(a * x + b) ^^^ c` to FIFO 2, preserving
-   pipeline readiness, and framing all unrelated BIO state (`FifoPipeFrame`). -/
+2. Core 0 + Core 1 execute a pure core-only (`Core01OnlyEvents evs`, zero host bypass)
+   `BioSystemSteps` trace (with Core 0's `MUL`+`ADD` compute kernel lifted through `KrakenBridge`!)
+   transforming `x` into `(a * x + b) ^^^ c`, dequeuing `x` from FIFO 0, leaving FIFO 1 empty,
+   appending `(a * x + b) ^^^ c` to FIFO 2, preserving pipeline readiness, and framing all
+   unrelated BIO state (`FifoPipeFrame`). -/
 theorem fifoPipeline_single_word_spec (s0 : BioSystem) (a b c x : BitVec 32)
     (rest0 : List (BitVec 32))
     (hrdy : FifoPipeReady s0 a b c)
@@ -912,7 +804,7 @@ theorem fifoPipeline_single_word_spec (s0 : BioSystem) (a b c x : BitVec 32)
     (hf2w : (s0.shared.fifos.get 2).writable = true) :
     stepSystem s0 (.coreStep 1) = (s0, some (.blocked (.fifoEmpty 1))) ∧
     ∃ evs s',
-      BioSystemSteps evs s0 s' ∧ FifoPipeReady s' a b c ∧
+      Core01OnlyEvents evs ∧ BioSystemSteps evs s0 s' ∧ FifoPipeReady s' a b c ∧
       (s'.shared.fifos.get 0).entries = rest0 ∧
       (s'.shared.fifos.get 1).entries = [] ∧
       (s'.shared.fifos.get 2).entries = (s0.shared.fifos.get 2).entries ++ [(a * x + b) ^^^ c] ∧
@@ -923,22 +815,23 @@ theorem fifoPipeline_single_word_spec (s0 : BioSystem) (a b c x : BitVec 32)
     unfold stepSystem
     simp only [hrdy.2.1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rw [core1_step_pc0_empty _ _ _ hrdy.2.2.2.1 hrdy.2.2.2.2.2.2.2.2.2.1
-      hrdy.2.2.2.2.2.2.2.2.2.2.1 hrdy.2.2.2.2.2.2.2.2.2.2.2.1 hempty, vec4_set_get_self_fp]
+      hrdy.2.2.2.2.2.2.2.2.2.2.1 hrdy.2.2.2.2.2.2.2.2.2.2.2.1 hempty, vec4_set_get_self]
   have hf1w : (s0.shared.fifos.get 1).writable = true := by
     unfold BioFifo.writable; rw [hf1]; decide
-  obtain ⟨evs0, s1, hst0, hrdy1, hf0_1, hf1_1, hf2_1, hfr1⟩ :=
+  obtain ⟨evs0, s1, hev0, hst0, hrdy1, hf0_1, hf1_1, hf2_1, hfr1⟩ :=
     step_core0_one_word hrdy hf0 hf1w
   have hf1_1' : (s1.shared.fifos.get 1).entries = [a * x + b] := by rw [hf1_1, hf1]; rfl
-  obtain ⟨evs1, s2, hst1, hrdy2, hf0_2, hf1_2, hf2_2, hfr2⟩ :=
+  obtain ⟨evs1, s2, hev1, hst1, hrdy2, hf0_2, hf1_2, hf2_2, hfr2⟩ :=
     step_core1_one_word hrdy1 hf1_1' (by rw [hf2_1]; exact hf2w)
-  exact ⟨hblk1, evs0 ++ evs1, s2, bioSystemSteps_append hst0 hst1, hrdy2,
+  exact ⟨hblk1, evs0 ++ evs1, s2, hev0.append hev1, bioSystemSteps_append hst0 hst1, hrdy2,
     by rw [hf0_2]; exact hf0_1, hf1_2, by rw [hf2_2, hf2_1], hfr1.trans hfr2⟩
 
 /-- **Bounded-Batch In-FIFO Pipeline Specification (`fifoPipeline_bounded_batch_spec`):**
 For ANY symbolic list `xs : List (BitVec 32)` with `xs.length ≤ bioFifoDepth` (9) queued in
-FIFO 0 (and FIFOs 1, 2 initially empty), Core 0 + Core 1 drain FIFO 0 completely through
-FIFO 1 into FIFO 2 with exact contents `xs.map (fun x => (a * x + b) ^^^ c)`, after which
-both Core 0 and Core 1 cleanly block on their empty input FIFOs. -/
+FIFO 0 (and FIFOs 1, 2 initially empty), Core 0 + Core 1 execute a pure core-only
+(`Core01OnlyEvents evs`) trace draining FIFO 0 completely through FIFO 1 into FIFO 2 with exact
+contents `xs.map (fun x => (a * x + b) ^^^ c)`, after which both Core 0 and Core 1 cleanly block
+on their empty input FIFOs. -/
 theorem fifoPipeline_bounded_batch_spec (s0 : BioSystem) (a b c : BitVec 32)
     (xs : List (BitVec 32))
     (hrdy : FifoPipeReady s0 a b c)
@@ -947,7 +840,7 @@ theorem fifoPipeline_bounded_batch_spec (s0 : BioSystem) (a b c : BitVec 32)
     (hf1 : (s0.shared.fifos.get 1).entries = [])
     (hf2 : (s0.shared.fifos.get 2).entries = []) :
     ∃ evs s',
-      BioSystemSteps evs s0 s' ∧ FifoPipeReady s' a b c ∧
+      Core01OnlyEvents evs ∧ BioSystemSteps evs s0 s' ∧ FifoPipeReady s' a b c ∧
       (s'.shared.fifos.get 0).entries = [] ∧
       (s'.shared.fifos.get 1).entries = [] ∧
       (s'.shared.fifos.get 2).entries = xs.map (fun x => (a * x + b) ^^^ c) ∧
@@ -959,7 +852,7 @@ theorem fifoPipeline_bounded_batch_spec (s0 : BioSystem) (a b c : BitVec 32)
       (s.shared.fifos.get 0).entries = ys → (s.shared.fifos.get 1).entries = [] →
       (s.shared.fifos.get 2).entries = acc →
       ∃ evs s',
-        BioSystemSteps evs s s' ∧ FifoPipeReady s' a b c ∧
+        Core01OnlyEvents evs ∧ BioSystemSteps evs s s' ∧ FifoPipeReady s' a b c ∧
         (s'.shared.fifos.get 0).entries = [] ∧ (s'.shared.fifos.get 1).entries = [] ∧
         (s'.shared.fifos.get 2).entries = acc ++ ys.map (fun x => (a * x + b) ^^^ c) ∧
         FifoPipeFrame s s' := by
@@ -967,24 +860,25 @@ theorem fifoPipeline_bounded_batch_spec (s0 : BioSystem) (a b c : BitVec 32)
     induction ys with
     | nil =>
       intro acc s hr _ hf0' hf1' hf2'
-      exact ⟨[], s, .nil s, hr, hf0', hf1', by rw [hf2']; simp, FifoPipeFrame.refl s⟩
+      exact ⟨[], s, Core01OnlyEvents.nil, .nil s, hr, hf0', hf1', by rw [hf2']; simp,
+        FifoPipeFrame.refl s⟩
     | cons x rest ih =>
       intro acc s hr hlen hf0' hf1' hf2'
       have hf2w : (s.shared.fifos.get 2).writable = true := by
         unfold BioFifo.writable; rw [hf2']
         have : acc.length < bioFifoDepth := by simp only [List.length_cons] at hlen; omega
         exact decide_eq_true this
-      obtain ⟨_, evs1, s1, hst1, hr1, hf0_1, hf1_1, hf2_1, hfr1⟩ :=
+      obtain ⟨_, evs1, s1, hev1, hst1, hr1, hf0_1, hf1_1, hf2_1, hfr1⟩ :=
         fifoPipeline_single_word_spec s a b c x rest hr hf0' hf1' hf2w
       have hf2_1' : (s1.shared.fifos.get 2).entries = acc ++ [(a * x + b) ^^^ c] := by
         rw [hf2_1, hf2']
       have hlen1 : (acc ++ [(a * x + b) ^^^ c]).length + rest.length ≤ bioFifoDepth := by
         simp only [List.length_append, List.length_cons, List.length_nil] at hlen ⊢; omega
-      obtain ⟨evs2, s2, hst2, hr2, hf0_2, hf1_2, hf2_2, hfr2⟩ :=
+      obtain ⟨evs2, s2, hev2, hst2, hr2, hf0_2, hf1_2, hf2_2, hfr2⟩ :=
         ih (acc ++ [(a * x + b) ^^^ c]) s1 hr1 hlen1 hf0_1 hf1_1 hf2_1'
-      exact ⟨evs1 ++ evs2, s2, bioSystemSteps_append hst1 hst2, hr2, hf0_2, hf1_2,
-        by rw [hf2_2, List.append_assoc]; rfl, hfr1.trans hfr2⟩
-  obtain ⟨evs, s', hst, hr', hf0', hf1', hf2', hfr'⟩ :=
+      exact ⟨evs1 ++ evs2, s2, hev1.append hev2, bioSystemSteps_append hst1 hst2, hr2, hf0_2,
+        hf1_2, by rw [hf2_2, List.append_assoc]; rfl, hfr1.trans hfr2⟩
+  obtain ⟨evs, s', hevs, hst, hr', hf0', hf1', hf2', hfr'⟩ :=
     hgen xs [] s0 hrdy (by simpa using hbound) hf0 hf1 hf2
   have hblk0 : stepSystem s' (.coreStep 0) = (s', some (.blocked (.fifoEmpty 0))) := by
     have hempty : (s'.shared.fifos.get 0).readable = false := by
@@ -992,25 +886,27 @@ theorem fifoPipeline_bounded_batch_spec (s0 : BioSystem) (a b c : BitVec 32)
     unfold stepSystem
     simp only [hr'.1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rw [core0_step_pc0_empty _ _ _ hr'.2.2.1 hr'.2.2.2.2.1 hr'.2.2.2.2.2.1
-      hr'.2.2.2.2.2.2.1 hempty, vec4_set_get_self_fp]
+      hr'.2.2.2.2.2.2.1 hempty, vec4_set_get_self]
   have hblk1 : stepSystem s' (.coreStep 1) = (s', some (.blocked (.fifoEmpty 1))) := by
     have hempty : (s'.shared.fifos.get 1).readable = false := by
       unfold BioFifo.readable; rw [hf1']; rfl
     unfold stepSystem
     simp only [hr'.2.1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rw [core1_step_pc0_empty _ _ _ hr'.2.2.2.1 hr'.2.2.2.2.2.2.2.2.2.1
-      hr'.2.2.2.2.2.2.2.2.2.2.1 hr'.2.2.2.2.2.2.2.2.2.2.2.1 hempty, vec4_set_get_self_fp]
-  exact ⟨evs, s', hst, hr', hf0', hf1', by simpa using hf2', hblk0, hblk1, hfr'⟩
+      hr'.2.2.2.2.2.2.2.2.2.2.1 hr'.2.2.2.2.2.2.2.2.2.2.2.1 hempty, vec4_set_get_self]
+  exact ⟨evs, s', hevs, hst, hr', hf0', hf1', by simpa using hf2', hblk0, hblk1, hfr'⟩
 
 /-- Streaming relation capturing an arbitrary-length host-fed stream `xs` through the 2-core
 BIO pipeline: for each input `x ∈ xs`, host pushes `x` to FIFO 0, Core 0 + Core 1 execute a
-`BioSystemSteps` run, and host observes & pops the produced output `y ∈ ys` from FIFO 2. -/
+strictly core-only (`Core01OnlyEvents evs`) `BioSystemSteps` run (ruling out host bypasses),
+and host observes & pops the produced output `y ∈ ys` from FIFO 2. -/
 inductive FifoPipelineStream :
     List (BitVec 32) → List (BitVec 32) → BioSystem → BioSystem → Prop where
   | nil (s : BioSystem) : FifoPipelineStream [] [] s s
   | cons {x y : BitVec 32} {xs ys : List (BitVec 32)} {s0 s1 s2 s3 s4 : BioSystem}
       {evs : List BioEvent} :
       (stepSystem s0 (.host (.pushFifo 0 x))).1 = s1 →
+      Core01OnlyEvents evs →
       BioSystemSteps evs s1 s2 →
       hostPeekFifo s2 2 = y →
       (stepSystem s2 (.host (.popFifo 2))).1 = s3 →
@@ -1049,7 +945,7 @@ private theorem fifoPipeline_stream_aux (a b : BitVec 32) (xs : List (BitVec 32)
       ⟨by simp only [s1, stepSystem, applyHostAction,
             Vec4.get_set_of_ne _ (by decide : (0 : FifoId) ≠ 3)],
        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ _ => rfl⟩
-    obtain ⟨_, evs, s2, hst, hrdy2, hf0_2, hf1_2, hf2_2, hfr12⟩ :=
+    obtain ⟨_, evs, s2, hevs, hst, hrdy2, hf0_2, hf1_2, hf2_2, hfr12⟩ :=
       fifoPipeline_single_word_spec s1 a b 0#32 x [] hrdy hf0_1 hf1_1
         (by unfold BioFifo.writable; rw [hf2_1]; decide)
     have hf2_2' : (s2.shared.fifos.get 2).entries = [a * x + b] := by
@@ -1070,15 +966,16 @@ private theorem fifoPipeline_stream_aux (a b : BitVec 32) (xs : List (BitVec 32)
             Vec4.get_set_of_ne _ (by decide : (2 : FifoId) ≠ 3)],
        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ _ => rfl⟩
     obtain ⟨s', hstr, hrdy', hf0', hf1', hf2', hfr3'⟩ := ih s3 hrdy2 hf0_3 hf1_3 hf2_3
-    exact ⟨s', .cons rfl hst hpeek rfl hstr, hrdy', hf0', hf1', hf2',
+    exact ⟨s', .cons rfl hevs hst hpeek rfl hstr, hrdy', hf0', hf1', hf2',
       (hfr01.trans hfr12).trans (hfr23.trans hfr3')⟩
 
 /-- **Arbitrary-Length Symbolic Stream Specification (`fifoPipeline_stream_spec`):**
 For **ANY** symbolic stream `xs : List (BitVec 32)` (no length limit — arbitrarily longer than
 the 9-word hardware FIFO depth!) and **ANY** coefficients `(a, b)` (with Core 1 forwarding
 `c = 0#32`), Core 0 (`MUL`+`ADD` via `KrakenBridge`) + Core 1 transform every element of `xs`
-into `xs.map (fun x => a * x + b)` with zero dropped or duplicated words, clean FIFO-empty
-blocking at start and end, and full framing (`FifoPipeFrame`)! -/
+into `xs.map (fun x => a * x + b)` via strictly core-only (`Core01OnlyEvents`) inner steps
+with zero dropped or duplicated words, explicit FIFO-empty blocking at both start (`s0`) and
+end (`s'`), and full framing (`FifoPipeFrame`)! -/
 theorem fifoPipeline_stream_spec (s0 : BioSystem) (a b : BitVec 32) (xs : List (BitVec 32))
     (hrdy : FifoPipeReady s0 a b 0#32)
     (hf0 : (s0.shared.fifos.get 0).entries = [])
@@ -1092,29 +989,39 @@ theorem fifoPipeline_stream_spec (s0 : BioSystem) (a b : BitVec 32) (xs : List (
       (s'.shared.fifos.get 0).entries = [] ∧
       (s'.shared.fifos.get 1).entries = [] ∧
       (s'.shared.fifos.get 2).entries = [] ∧
+      stepSystem s' (.coreStep 0) = (s', some (.blocked (.fifoEmpty 0))) ∧
+      stepSystem s' (.coreStep 1) = (s', some (.blocked (.fifoEmpty 1))) ∧
       FifoPipeFrame s0 s' := by
-  have hblk0 : stepSystem s0 (.coreStep 0) = (s0, some (.blocked (.fifoEmpty 0))) := by
-    have hempty : (s0.shared.fifos.get 0).readable = false := by
-      unfold BioFifo.readable; rw [hf0]; rfl
-    unfold stepSystem
-    simp only [hrdy.1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [core0_step_pc0_empty _ _ _ hrdy.2.2.1 hrdy.2.2.2.2.1 hrdy.2.2.2.2.2.1
-      hrdy.2.2.2.2.2.2.1 hempty, vec4_set_get_self_fp]
-  have hblk1 : stepSystem s0 (.coreStep 1) = (s0, some (.blocked (.fifoEmpty 1))) := by
-    have hempty : (s0.shared.fifos.get 1).readable = false := by
-      unfold BioFifo.readable; rw [hf1]; rfl
-    unfold stepSystem
-    simp only [hrdy.2.1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [core1_step_pc0_empty _ _ _ hrdy.2.2.2.1 hrdy.2.2.2.2.2.2.2.2.2.1
-      hrdy.2.2.2.2.2.2.2.2.2.2.1 hrdy.2.2.2.2.2.2.2.2.2.2.2.1 hempty, vec4_set_get_self_fp]
-  exact ⟨hblk0, hblk1, fifoPipeline_stream_aux a b xs s0 hrdy hf0 hf1 hf2⟩
+  have mkBlk : ∀ (s : BioSystem), FifoPipeReady s a b 0#32 →
+      (s.shared.fifos.get 0).entries = [] → (s.shared.fifos.get 1).entries = [] →
+      stepSystem s (.coreStep 0) = (s, some (.blocked (.fifoEmpty 0))) ∧
+      stepSystem s (.coreStep 1) = (s, some (.blocked (.fifoEmpty 1))) := by
+    intro s hr h0 h1
+    refine ⟨?_, ?_⟩
+    · have hempty : (s.shared.fifos.get 0).readable = false := by
+        unfold BioFifo.readable; rw [h0]; rfl
+      unfold stepSystem
+      simp only [hr.1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      rw [core0_step_pc0_empty _ _ _ hr.2.2.1 hr.2.2.2.2.1 hr.2.2.2.2.2.1
+        hr.2.2.2.2.2.2.1 hempty, vec4_set_get_self]
+    · have hempty : (s.shared.fifos.get 1).readable = false := by
+        unfold BioFifo.readable; rw [h1]; rfl
+      unfold stepSystem
+      simp only [hr.2.1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      rw [core1_step_pc0_empty _ _ _ hr.2.2.2.1 hr.2.2.2.2.2.2.2.2.2.1
+        hr.2.2.2.2.2.2.2.2.2.2.1 hr.2.2.2.2.2.2.2.2.2.2.2.1 hempty, vec4_set_get_self]
+  have ⟨hblk0, hblk1⟩ := mkBlk s0 hrdy hf0 hf1
+  obtain ⟨s', hstr, hrdy', hf0', hf1', hf2', hfr'⟩ :=
+    fifoPipeline_stream_aux a b xs s0 hrdy hf0 hf1 hf2
+  have ⟨hblk0', hblk1'⟩ := mkBlk s' hrdy' hf0' hf1'
+  exact ⟨hblk0, hblk1, s', hstr, hrdy', hf0', hf1', hf2', hblk0', hblk1', hfr'⟩
 
 /-! ## 5. Concrete Non-Vacuity Witness -/
 
 /-- **Non-Vacuity Witness (`fifoPipeline_nonvacuous_witness`):**
 Instantiates `fifoPipeline_stream_spec` on a 3-element stream `[2, 5, 10]` with affine map
 `x ↦ 3 * x + 7`, producing the exact stream `[13, 22, 37]` across Core 0 (`MUL`+`ADD` via
-`KrakenBridge`) and Core 1 (`XOR 0`). -/
+`KrakenBridge`) and Core 1 (`XOR 0`) via strictly core-only inner traces. -/
 theorem fifoPipeline_nonvacuous_witness :
     let sInit := runTrace BioSystem.init
       [ .host (.loadImem 0 0#10 fifoPipeCore0Words)
@@ -1146,7 +1053,7 @@ theorem fifoPipeline_nonvacuous_witness :
     ⟨by decide, by decide, fifoPipeCore0ImemLoaded_loadWords _,
      fifoPipeCore1ImemLoaded_loadWords _, by decide, rfl, by decide,
      by decide, by decide, by decide, rfl, by decide, by decide⟩
-  obtain ⟨_, _, s', hstr, _, hf0, hf1, hf2, _⟩ :=
+  obtain ⟨_, _, s', hstr, _, hf0, hf1, hf2, _, _, _⟩ :=
     fifoPipeline_stream_spec s0 3#32 7#32 [2#32, 5#32, 10#32] hrdy rfl rfl rfl
   have hmap : [2#32, 5#32, 10#32].map (fun x => 3#32 * x + 7#32) = [13#32, 22#32, 37#32] := rfl
   rw [hmap] at hstr
@@ -1176,10 +1083,24 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms fifoPipeline_single_word_spec
 
 /--
+info: 'LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.fifoPipeline_bounded_batch_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms fifoPipeline_bounded_batch_spec
+
+/--
 info: 'LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.fifoPipeline_stream_spec'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms fifoPipeline_stream_spec
+
+/--
+info: 'LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.fifoPipeline_nonvacuous_witness'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms fifoPipeline_nonvacuous_witness
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs

@@ -36,6 +36,7 @@ Certifies `Src.Congruence.kissat_congruence_extract_gates` against canonical
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
@@ -115,7 +116,6 @@ public theorem kissat_congruence_extract_gates_wp {Γ : Env}
             dsimp only
             exact eg_pass3_wp hNext hTryXorIte hExtractXorK inv'' ha'' hv'' hwv'' hws''
               hlo2 hhi2 hgcap hht2' hseq2' hm'' hQ
-          refine (congrArg (fun e : Expr Val Cont [i64] => wp Γ Q X e m2) ?_).mpr hpass
-          rfl
+          exact hpass
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence
