@@ -82,6 +82,10 @@ theorem toTBlocks_supportsSource_of_get (target : LegalTarget) {rs : List Ty} (n
     (TFlat.roAddr sym k).supportsSource target = true ↔ k.supportsSource target = true := by
   simp [TFlat.supportsSource]
 
+@[t_step_simp] theorem TFlat.supportsSource_fnAddr {target : LegalTarget} {rs : List Ty}
+    {sym : Sym} {k : TFlat rs} :
+    (TFlat.fnAddr sym k).supportsSource target = false := rfl
+
 @[t_step_simp] theorem TFlat.supportsSource_load {target : LegalTarget} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.load t a k).supportsSource target = true ↔
@@ -106,6 +110,10 @@ theorem toTBlocks_supportsSource_of_get (target : LegalTarget) {rs : List Ty} (n
     {k : TFlat rs} :
     (TFlat.callTable tbl bs idx args k).supportsSource target = false := rfl
 
+@[t_step_simp] theorem TFlat.supportsSource_callInd {target : LegalTarget} {rs : List Ty}
+    {fn : Arg K i64} {as bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs} :
+    (TFlat.callInd fn bs args k).supportsSource target = false := rfl
+
 @[t_step_simp] theorem TFlat.supportsSourceTables_callTable {target : LegalTarget} {rs : List Ty}
     {tbl : CallTable} {as bs : List Ty} {idx : Arg K i32} {args : Tup (Arg K) as}
     {k : TFlat rs} :
@@ -113,6 +121,10 @@ theorem toTBlocks_supportsSource_of_get (target : LegalTarget) {rs : List Ty} (n
       (32 ∈ target.bitWidths ∧ as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
         k.supportsSourceTables target = true := by
   simp [TFlat.supportsSourceTables, Bool.and_assoc, and_assoc]
+
+@[t_step_simp] theorem TFlat.supportsSourceTables_callInd {target : LegalTarget} {rs : List Ty}
+    {fn : Arg K i64} {as bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs} :
+    (TFlat.callInd fn bs args k).supportsSourceTables target = false := rfl
 
 @[t_step_simp] theorem TFlat.supportsSource_stackalloc {target : LegalTarget} {rs : List Ty}
     {size align : Nat} {ts : List Ty} {body k : TFlat rs} :
@@ -171,6 +183,10 @@ theorem toTBlocks_supportsSource_of_get (target : LegalTarget) {rs : List Ty} (n
     (toTFlat (.roAddr sym k) nv nl).supportsSource target = true ↔
       (toTFlat (k nv) (nv + 1) nl).supportsSource target = true :=
   TFlat.supportsSource_roAddr
+
+@[t_step_simp] theorem toTFlat_supportsSource_fnAddr {target : LegalTarget} {rs : List Ty}
+    {sym : Sym} {k : K i64 → Expr K KL rs} {nv nl : Nat} :
+    (toTFlat (.fnAddr sym k) nv nl).supportsSource target = false := rfl
 
 @[t_step_simp] theorem toTFlat_supportsSource_load {target : LegalTarget} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : K t → Expr K KL rs} {nv nl : Nat} :
@@ -231,6 +247,11 @@ theorem toTBlocks_supportsSource_of_get (target : LegalTarget) {rs : List Ty} (n
     {tbl : CallTable} {as bs : List Ty} {idx : Arg K i32} {args : Tup (Arg K) as}
     {k : Tup K bs → Expr K KL rs} {nv nl : Nat} :
     (toTFlat (.callTable tbl (bs := bs) idx args k) nv nl).supportsSource target = false := rfl
+
+@[t_step_simp] theorem toTFlat_supportsSource_callInd {target : LegalTarget} {rs : List Ty}
+    {fn : Arg K i64} {as bs : List Ty} {args : Tup (Arg K) as}
+    {k : Tup K bs → Expr K KL rs} {nv nl : Nat} :
+    (toTFlat (.callInd (bs := bs) fn args k) nv nl).supportsSource target = false := rfl
 
 @[t_step_simp] theorem toTFlat_supportsSource_jump {target : LegalTarget} {rs ts : List Ty}
     {j : KL ts} {args : Tup (Arg K) ts} {nv nl : Nat} :
@@ -305,6 +326,10 @@ theorem toTBlocks_supportsSourceTables_of_get (target : LegalTarget) {rs : List 
     (TFlat.roAddr sym k).supportsSourceTables target = true ↔
       k.supportsSourceTables target = true := by
   simp [TFlat.supportsSourceTables]
+
+@[t_step_simp] theorem TFlat.supportsSourceTables_fnAddr {target : LegalTarget} {rs : List Ty}
+    {sym : Sym} {k : TFlat rs} :
+    (TFlat.fnAddr sym k).supportsSourceTables target = false := rfl
 
 @[t_step_simp] theorem TFlat.supportsSourceTables_load {target : LegalTarget} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : TFlat rs} :
@@ -382,6 +407,15 @@ theorem toTBlocks_supportsSourceTables_of_get (target : LegalTarget) {rs : List 
     (toTFlat (.roAddr sym k) nv nl).supportsSourceTables target = true ↔
       (toTFlat (k nv) (nv + 1) nl).supportsSourceTables target = true :=
   TFlat.supportsSourceTables_roAddr
+
+@[t_step_simp] theorem toTFlat_supportsSourceTables_fnAddr {target : LegalTarget} {rs : List Ty}
+    {sym : Sym} {k : K i64 → Expr K KL rs} {nv nl : Nat} :
+    (toTFlat (.fnAddr sym k) nv nl).supportsSourceTables target = false := rfl
+
+@[t_step_simp] theorem toTFlat_supportsSourceTables_callInd {target : LegalTarget} {rs : List Ty}
+    {fn : Arg K i64} {as bs : List Ty} {args : Tup (Arg K) as}
+    {k : Tup K bs → Expr K KL rs} {nv nl : Nat} :
+    (toTFlat (.callInd (bs := bs) fn args k) nv nl).supportsSourceTables target = false := rfl
 
 @[t_step_simp] theorem toTFlat_supportsSourceTables_load {target : LegalTarget} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : K t → Expr K KL rs} {nv nl : Nat} :
@@ -499,6 +533,11 @@ theorem toTBlocks_supportsSourceWith_get_full (target : LegalTarget) (allowTable
   cases allowTables <;>
     simp [TFlat.supportsSourceWith, toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables]
 
+@[t_step_simp] theorem toTFlat_supportsSourceWith_fnAddr {target : LegalTarget} {allowTables : Bool}
+    {rs : List Ty} {sym : Sym} {k : K i64 → Expr K KL rs} {nv nl : Nat} :
+    TFlat.supportsSourceWith target allowTables (toTFlat (.fnAddr sym k) nv nl) = false := by
+  cases allowTables <;> rfl
+
 @[t_step_simp] theorem toTFlat_supportsSourceWith_load {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} {t : Ty} {a : Arg K i64} {k : K t → Expr K KL rs} {nv nl : Nat} :
     TFlat.supportsSourceWith target allowTables (toTFlat (.load t a k) nv nl) = true ↔
@@ -541,6 +580,13 @@ theorem toTBlocks_supportsSourceWith_get_full (target : LegalTarget) (allowTable
   cases allowTables <;>
     simp [TFlat.supportsSourceWith, toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
       Bool.and_assoc]
+
+@[t_step_simp] theorem toTFlat_supportsSourceWith_callInd {target : LegalTarget}
+    {allowTables : Bool} {rs : List Ty} {fn : Arg K i64} {as bs : List Ty}
+    {args : Tup (Arg K) as} {k : Tup K bs → Expr K KL rs} {nv nl : Nat} :
+    TFlat.supportsSourceWith target allowTables
+        (toTFlat (.callInd (bs := bs) fn args k) nv nl) = false := by
+  cases allowTables <;> rfl
 
 @[t_step_simp] theorem toTFlat_supportsSourceWith_stackalloc {target : LegalTarget}
     {allowTables : Bool} {rs ts : List Ty} {size align : Nat}
@@ -656,6 +702,11 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
       TFlat.supportsSourceWith target allowTables k = true := by
   cases allowTables <;> simp [TFlat.supportsSourceWith, t_step_simp]
 
+@[t_step_simp] theorem TFlat.supportsSourceWith_fnAddr {target : LegalTarget} {allowTables : Bool}
+    {rs : List Ty} {sym : Sym} {k : TFlat rs} :
+    TFlat.supportsSourceWith target allowTables (.fnAddr sym k) = false := by
+  cases allowTables <;> rfl
+
 @[t_step_simp] theorem TFlat.supportsSourceWith_load {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} {t : Ty} {a : Arg K i64} {k : TFlat rs} :
     TFlat.supportsSourceWith target allowTables (.load t a k) = true ↔
@@ -686,6 +737,12 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
         as.all target.supportsTy = true ∧ bs.all target.supportsTy = true ∧
         TFlat.supportsSourceWith target allowTables k = true := by
   cases allowTables <;> simp [TFlat.supportsSourceWith, t_step_simp, and_assoc]
+
+@[t_step_simp] theorem TFlat.supportsSourceWith_callInd {target : LegalTarget}
+    {allowTables : Bool} {rs : List Ty} {fn : Arg K i64} {as bs : List Ty}
+    {args : Tup (Arg K) as} {k : TFlat rs} :
+    TFlat.supportsSourceWith target allowTables (.callInd fn bs args k) = false := by
+  cases allowTables <;> rfl
 
 @[t_step_simp] theorem TFlat.supportsSourceWith_stackalloc {target : LegalTarget}
     {allowTables : Bool} {rs ts : List Ty} {size align : Nat} {body k : TFlat rs} :
@@ -764,6 +821,12 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
       target.isLegalTy i64 = true ∧ k.isLegal target ((i64, .normal) :: Γ) Δ = true := by
   dsimp only [TFlat.isLegal]; exact Bool.and_eq_true_iff
 
+@[t_step_simp ↓] theorem TFlat.isLegal_fnAddr_eq_true {target : LegalTarget}
+    {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty} {sym : Sym} {k : TFlat rs} :
+    (TFlat.fnAddr sym k).isLegal target Γ Δ = true ↔
+      target.isLegalTy i64 = true ∧ k.isLegal target ((i64, .normal) :: Γ) Δ = true := by
+  dsimp only [TFlat.isLegal]; exact Bool.and_eq_true_iff
+
 @[t_step_simp ↓] theorem TFlat.isLegal_load_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : TFlat rs} :
@@ -794,6 +857,15 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     (TFlat.callTable tbl bs idx args k).isLegal target Γ Δ = true ↔
       target.isLegalTy i32 = true ∧ target.isLegalSig as = true ∧ target.isLegalSig bs = true ∧
         checkLegalArg Γ i32 idx = true ∧ checkLegalArgs Γ args = true ∧
+        k.isLegal target (pushNormal bs Γ) Δ = true := by
+  dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
+
+@[t_step_simp ↓] theorem TFlat.isLegal_callInd_eq_true {target : LegalTarget}
+    {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs as : List Ty}
+    {fn : Arg K i64} {bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs} :
+    (TFlat.callInd fn bs args k).isLegal target Γ Δ = true ↔
+      target.isLegalTy i64 = true ∧ target.isLegalSig as = true ∧ target.isLegalSig bs = true ∧
+        checkLegalArg Γ i64 fn = true ∧ checkLegalArgs Γ args = true ∧
         k.isLegal target (pushNormal bs Γ) Δ = true := by
   dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
 
@@ -1100,6 +1172,10 @@ theorem exprSupports_of_wf_toTFlat_with (target : LegalTarget) (allowTables : Bo
     intro nv nl hs
     simp only [t_step_simp] at hs
     exact .roAddr sym k₂ fun p => ih nv p (nv + 1) nl hs
+  | fnAddr _ _ _ =>
+    intro _ _ hs
+    simp only [t_step_simp] at hs
+    cases hs
   | @load G D t a₁ a₂ k₁ k₂ _ _ ih =>
     intro nv nl hs
     simp only [t_step_simp] at hs
@@ -1118,6 +1194,10 @@ theorem exprSupports_of_wf_toTFlat_with (target : LegalTarget) (allowTables : Bo
     simp only [t_step_simp] at hs
     exact .callTable tbl idx₂ args₂ k₂ hs.1 hs.2.1 hs.2.2.1 hs.2.2.2.1 fun xs =>
       ih (Tup.levels bs nv) xs (nv + bs.length) nl hs.2.2.2.2
+  | callInd _ _ _ _ =>
+    intro _ _ hs
+    simp only [t_step_simp] at hs
+    cases hs
   | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
     intro nv nl hs
     simp only [t_step_simp] at hs
@@ -1225,68 +1305,76 @@ theorem envRefines_mono_tgt {target : LegalTarget} {Γsrc Γ₁ Γ₂ : Env}
 
 theorem legalExpr_let (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
     {rs ts : List Ty} (op : Op (LVar target V) ts) (k : Tup (LVar target V) ts →
-      Expr (LVar target V) (LLab target L) rs) (allowTables : Bool := false) :
-    legalExpr target (.let_ op k) allowTables =
-      legalOp target op fun res => legalExpr target (k res) allowTables := rfl
+      Expr (LVar target V) (LLab target L) rs) (allowTables : Bool := false)
+    (allowCallInd : Bool := false) :
+    legalExpr target (.let_ op k) allowTables allowCallInd =
+      legalOp target op fun res => legalExpr target (k res) allowTables allowCallInd := rfl
 
 theorem legalExpr_call (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
     {rs as bs : List Ty} {hint : InlineHint} (f : Sym) (args : Tup (Arg (LVar target V)) as)
     (k : Tup (LVar target V) bs → Expr (LVar target V) (LLab target L) rs)
-    (allowTables : Bool := false) :
-    legalExpr target (.call f (bs := bs) (hint := hint) args k) allowTables =
+    (allowTables : Bool := false) (allowCallInd : Bool := false) :
+    legalExpr target (.call f (bs := bs) (hint := hint) args k) allowTables allowCallInd =
       .call f (as := target.legalSig as) (bs := target.legalSig bs) (hint := hint)
         (joinArgs target args) fun res =>
-          legalExpr target (k (splitParams target bs res)) allowTables := rfl
+          legalExpr target (k (splitParams target bs res)) allowTables allowCallInd := rfl
 
 theorem legalExpr_jnz (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
     {rs : List Ty} (c : Arg (LVar target V) .bool)
-    (t e : Expr (LVar target V) (LLab target L) rs) (allowTables : Bool := false) :
-    legalExpr target (.jnz c t e) allowTables =
-      .jnz (legalArg target c).1 (legalExpr target t allowTables)
-        (legalExpr target e allowTables) := rfl
+    (t e : Expr (LVar target V) (LLab target L) rs) (allowTables : Bool := false)
+    (allowCallInd : Bool := false) :
+    legalExpr target (.jnz c t e) allowTables allowCallInd =
+      .jnz (legalArg target c).1 (legalExpr target t allowTables allowCallInd)
+        (legalExpr target e allowTables allowCallInd) := rfl
 
 theorem legalExpr_jump (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
     {rs ts : List Ty} (j : LLab target L ts) (args : Tup (Arg (LVar target V)) ts)
-    (allowTables : Bool := false) :
-    legalExpr target (.jump (rs := rs) j args) allowTables =
+    (allowTables : Bool := false) (allowCallInd : Bool := false) :
+    legalExpr target (.jump (rs := rs) j args) allowTables allowCallInd =
       .jump j (joinArgs target args) := rfl
 
 theorem legalExpr_ret (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
-    {rs : List Ty} (vs : Tup (Arg (LVar target V)) rs) (allowTables : Bool := false) :
-    legalExpr target (L := L) (.ret vs) allowTables = .ret (joinArgs target vs) := rfl
+    {rs : List Ty} (vs : Tup (Arg (LVar target V)) rs) (allowTables : Bool := false)
+    (allowCallInd : Bool := false) :
+    legalExpr target (L := L) (.ret vs) allowTables allowCallInd =
+      .ret (joinArgs target vs) := rfl
 
 theorem legalExpr_exit (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
     {rs as : List Ty} (f : Sym) (args : Tup (Arg (LVar target V)) as)
-    (allowTables : Bool := false) :
-    legalExpr target (L := L) (.exit (rs := rs) f args) allowTables =
+    (allowTables : Bool := false) (allowCallInd : Bool := false) :
+    legalExpr target (L := L) (.exit (rs := rs) f args) allowTables allowCallInd =
       .exit f (as := target.legalSig as) (joinArgs target args) := rfl
 
 theorem legalExpr_hlt (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
-    {rs : List Ty} (allowTables : Bool := false) :
-    legalExpr target (.hlt : Expr (LVar target V) (LLab target L) rs) allowTables = .hlt := rfl
+    {rs : List Ty} (allowTables : Bool := false) (allowCallInd : Bool := false) :
+    legalExpr target (.hlt : Expr (LVar target V) (LLab target L) rs) allowTables allowCallInd =
+      .hlt := rfl
 
 theorem legalExpr_group (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
     {rs : List Ty} {sig : List (List Ty)}
     (bodies : Tup (LLab target L) sig → Blocks (LVar target V) (LLab target L) rs sig)
     (k : Tup (LLab target L) sig → Expr (LVar target V) (LLab target L) rs)
-    (allowTables : Bool := false) :
-    legalExpr target (.group bodies k) allowTables =
+    (allowTables : Bool := false) (allowCallInd : Bool := false) :
+    legalExpr target (.group bodies k) allowTables allowCallInd =
       .group (sig := sig.map target.legalSig)
-        (fun Js => legalBlocks target (bodies (tupLiftMap target.legalSig L Js)) allowTables)
-        (fun Js => legalExpr target (k (tupLiftMap target.legalSig L Js)) allowTables) := rfl
+        (fun Js =>
+          legalBlocks target (bodies (tupLiftMap target.legalSig L Js)) allowTables allowCallInd)
+        (fun Js =>
+          legalExpr target (k (tupLiftMap target.legalSig L Js)) allowTables allowCallInd) := rfl
 
 theorem legalBlocks_nil (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
-    {rs : List Ty} (allowTables : Bool := false) :
-    legalBlocks target (.nil : Blocks (LVar target V) (LLab target L) rs []) allowTables =
-      .nil := rfl
+    {rs : List Ty} (allowTables : Bool := false) (allowCallInd : Bool := false) :
+    legalBlocks target (.nil : Blocks (LVar target V) (LLab target L) rs [])
+        allowTables allowCallInd = .nil := rfl
 
 theorem legalBlocks_cons (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
     {rs ts : List Ty} {sig : List (List Ty)}
     (b : Tup (LVar target V) ts → Expr (LVar target V) (LLab target L) rs)
-    (bs : Blocks (LVar target V) (LLab target L) rs sig) (allowTables : Bool := false) :
-    legalBlocks target (.cons b bs) allowTables =
-      .cons (fun xs => legalExpr target (b (splitParams target ts xs)) allowTables)
-        (legalBlocks target bs allowTables) := rfl
+    (bs : Blocks (LVar target V) (LLab target L) rs sig) (allowTables : Bool := false)
+    (allowCallInd : Bool := false) :
+    legalBlocks target (.cons b bs) allowTables allowCallInd =
+      .cons (fun xs => legalExpr target (b (splitParams target ts xs)) allowTables allowCallInd)
+        (legalBlocks target bs allowTables allowCallInd) := rfl
 
 end LegalPassKit
 

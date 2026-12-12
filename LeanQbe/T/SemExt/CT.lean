@@ -48,6 +48,7 @@ inductive LeakEvent where
   | branch (taken : Bool)
   | call (callee : Sym)
   | callTable (tbl : Sym) (idx : BitVec 32)
+  | callInd (target : BitVec 64)
   | exit (callee : Sym)
   deriving DecidableEq, Repr
 
@@ -94,6 +95,8 @@ NOT branchless `.select`), calls, and exits. -/
   onJump tr k := k tr
   onCall f tr k := k (tr ++ [.call f])
   onCallTable tbl idx f tr k := k (tr ++ [.callTable tbl.name idx, .call f])
+  onFnAddr _ _ tr k := k tr
+  onCallInd target tr k := k (tr ++ [.callInd target])
   onExit f tr k := k (tr ++ [.exit f])
   onHlt _ := False
 
@@ -105,6 +108,8 @@ theorem ObsSem.ct_mono : ObsSem.ct.Mono where
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
   callTable_mono _ _ _ _ _ _ h hk := h _ hk
+  fnAddr_mono _ _ _ _ _ h hk := h _ hk
+  callInd_mono _ _ _ _ h hk := h _ hk
   stackalloc_mono _ _ _ _ _ _ h hk := h _ hk
   ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
@@ -308,6 +313,93 @@ theorem Func.IsCT_of_callTable {Pub Sec : Type} {as rs as_cal bs_cal : List Ty}
   rw [hidn, hidx_eq]
   simp only [List.append_assoc]
 
+/-! ## Public-Pointer `.callInd` Dispatch (`wpGenRo`, `ObsSem.ct`, & `Func.IsCTRo`) -/
+
+/-- Unified SLRO + indirect-call DOIT constant-time contract over `(ro, Γ, Ψ)`. -/
+def Func.IsCTRo {Pub Sec : Type} {as rs : List Ty} (ro : RoState)
+    (Γ : WpEnvG LeakTrace) (Ψ : CodeSpecEnvG LeakTrace) (f : Func as rs)
+    (mkArgs : Pub → Sec → Tup Val as) (mkMem : Pub → Sec → Mem 64)
+    (valid : Pub → Sec → Prop) (pubLeak : Pub → LeakTrace) : Prop :=
+  ∀ (pub : Pub) (sec : Sec) (tr₀ : LeakTrace), valid pub sec →
+    f.wpGenRo ro ObsSem.ct Γ Ψ (mkArgs pub sec) (mkMem pub sec) tr₀
+      (fun _ _ tr => tr = tr₀ ++ pubLeak pub)
+      (fun _ _ _ _ _ => False)
+
+/-- Per-pointer DOIT constant-time contract table for open-world indirect `.callInd` dispatch:
+every code pointer `p` satisfies `S p` in `Ψ : CodeSpecEnvG LeakTrace`. -/
+def CodeSpecEnvG.HasIndCt (Ψ : CodeSpecEnvG LeakTrace) (as bs : List Ty)
+    (S : BitVec 64 → SpecG LeakTrace as bs) : Prop :=
+  ∀ (p : BitVec 64) xs m tr Q X, S p xs m tr Q X → Ψ p as bs xs m tr Q X
+
+/-- Step `wpGenRo ro ObsSem.ct` through an indirect `.callInd fn args k` using
+`CodeSpecEnvG.HasIndCt`, appending `[.callInd fn.val]` and composing with `calDelta` and `k`. -/
+theorem wpGenRo_ct_callInd {ro : RoState} {Γ : WpEnvG LeakTrace} {Ψ : CodeSpecEnvG LeakTrace}
+    {as bs rs : List Ty} {S : BitVec 64 → SpecG LeakTrace as bs}
+    (hind : CodeSpecEnvG.HasIndCt Ψ as bs S)
+    {fn : Arg Val i64} {args : Tup (Arg Val) as}
+    {k : Tup Val bs → Expr Val (ContG LeakTrace) rs}
+    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr₀ : LeakTrace}
+    {calPost : Tup Val bs → Mem 64 → Prop} {calDelta : LeakTrace}
+    (hs : S fn.val (vals args) m (tr₀ ++ [.callInd fn.val])
+      (fun r m' tr' => calPost r m' ∧ tr' = (tr₀ ++ [.callInd fn.val]) ++ calDelta)
+      (fun _ _ _ _ _ => False))
+    (hk : ∀ r m', calPost r m' →
+      wpGenRo ro ObsSem.ct Γ Ψ Q X (k r) m' (tr₀ ++ ([.callInd fn.val] ++ calDelta))) :
+    wpGenRo ro ObsSem.ct Γ Ψ Q X (.callInd fn args k) m tr₀ := by
+  dsimp only [wpGenRo, ObsSem.ct]
+  refine ⟨_, fun _ _ _ _ _ => False, hind fn.val (vals args) m _ _ _ hs, ?_,
+    fun _ _ _ _ _ h => False.elim h⟩
+  rintro r m' tr' ⟨hpost, rfl⟩
+  rw [List.append_assoc]
+  exact hk r m' hpost
+
+/-- Derive `Func.IsCTRo` for a function `f` executing a public-pointer `.callInd` dispatch,
+mirroring `Func.IsCT_of_callTable`. -/
+theorem Func.IsCTRo_of_callInd {Pub Sec : Type} {as rs as_cal bs_cal : List Ty}
+    {ro : RoState} {Γ : WpEnvG LeakTrace} {Ψ : CodeSpecEnvG LeakTrace} {f : Func as rs}
+    {S : BitVec 64 → SpecG LeakTrace as_cal bs_cal}
+    (hind : CodeSpecEnvG.HasIndCt Ψ as_cal bs_cal S)
+    {mkArgs : Pub → Sec → Tup Val as} {mkMem : Pub → Sec → Mem 64}
+    {valid : Pub → Sec → Prop}
+    (pubPtr : Pub → BitVec 64)
+    (preLeak : Pub → LeakTrace)
+    (fnPtr : Pub → Sec → Arg Val i64)
+    (hfn : ∀ pub sec, valid pub sec → (fnPtr pub sec).val = pubPtr pub)
+    (calArgs : Pub → Sec → Tup (Arg Val) as_cal)
+    (calMem : Pub → Sec → Mem 64)
+    (calPost : Pub → Sec → Tup Val bs_cal → Mem 64 → Prop)
+    (calLeak : BitVec 64 → Pub → LeakTrace)
+    (k : Pub → Sec → Tup Val bs_cal → Expr Val (ContG LeakTrace) rs)
+    (contLeak : Pub → LeakTrace)
+    (hreduce : ∀ pub sec tr₀ Q X, valid pub sec →
+      wpGenRo ro ObsSem.ct Γ Ψ Q X
+        (.callInd (fnPtr pub sec) (calArgs pub sec) (k pub sec))
+        (calMem pub sec) (tr₀ ++ preLeak pub) →
+      f.wpGenRo ro ObsSem.ct Γ Ψ (mkArgs pub sec) (mkMem pub sec) tr₀ Q X)
+    (hcal : ∀ pub sec tr_c, valid pub sec →
+      S (pubPtr pub) (vals (calArgs pub sec)) (calMem pub sec) tr_c
+        (fun r m' tr' => calPost pub sec r m' ∧ tr' = tr_c ++ calLeak (pubPtr pub) pub)
+        (fun _ _ _ _ _ => False))
+    (hk : ∀ pub sec r m' tr_k, valid pub sec → calPost pub sec r m' →
+      wpGenRo ro ObsSem.ct Γ Ψ
+        (fun _ _ tr => tr = tr_k ++ contLeak pub)
+        (fun _ _ _ _ _ => False)
+        (k pub sec r) m' tr_k) :
+    Func.IsCTRo ro Γ Ψ f mkArgs mkMem valid
+      (fun pub => preLeak pub ++ [.callInd (pubPtr pub)] ++
+        calLeak (pubPtr pub) pub ++ contLeak pub) := by
+  intro pub sec tr₀ hv
+  have hfn_eq : (fnPtr pub sec).val = pubPtr pub := hfn pub sec hv
+  refine hreduce pub sec tr₀ _ _ hv ?_
+  refine wpGenRo_ct_callInd hind
+    (calPost := calPost pub sec) (calDelta := calLeak (pubPtr pub) pub)
+    (by rw [hfn_eq]; exact hcal pub sec _ hv)
+    (fun r m' hp => ?_)
+  have hk' := hk pub sec r m'
+    ((tr₀ ++ preLeak pub) ++ ([.callInd (fnPtr pub sec).val] ++ calLeak (pubPtr pub) pub)) hv hp
+  rw [hfn_eq] at hk' ⊢
+  simpa only [List.append_assoc] using hk'
+
 /-! ## Static `tflatIsDoitSafe` Checker & `LegalBase.emitCountMod` Certification -/
 
 mutual
@@ -316,10 +408,12 @@ mutual
 def tflatIsDoitSafe {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => OpCode.isDoitSafe op.code && tflatIsDoitSafe k
   | .roAddr _ k => tflatIsDoitSafe k
+  | .fnAddr _ k => tflatIsDoitSafe k
   | .load _ _ k => tflatIsDoitSafe k
   | .store _ _ k => tflatIsDoitSafe k
   | .call _ _ _ k _ => tflatIsDoitSafe k
   | .callTable _ _ _ _ k => tflatIsDoitSafe k
+  | .callInd _ _ _ k => tflatIsDoitSafe k
   | .stackalloc _ _ _ body k => tflatIsDoitSafe body && tflatIsDoitSafe k
   | .jnz _ t e => tflatIsDoitSafe t && tflatIsDoitSafe e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true

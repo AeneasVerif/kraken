@@ -1,0 +1,519 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Flat
+public import LeanQbe.T.Module
+public import LeanQbe.T.WP
+public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
+public import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
+public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+public import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
+import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Frontend.C0.Elab
+import LeanQbe.T.Frontend.C0.ProjectElab
+import LeanQbe.T.Examples.LeanKernel.Runtime.RuntimeElab
+meta import LeanQbe.T.Frontend.C0.Elab
+meta import LeanQbe.T.Frontend.C0.ProjectElab
+meta import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
+meta import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
+meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+meta import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
+
+/-!
+# Upstream-Faithful Lean `4.37.0` `Name` & Hashing (`Examples/LeanKernel/Core/Name`)
+
+100% LP64 byte-for-byte faithful port of Lean `4.37.0-nightly-2026-11-08` `Name`, `mixHash`,
+`mixHash32`, and `lean_string_hash` (`Init/Prelude.lean:4893-4990`, `Lean/Data/Name.lean:67-115`,
+`lean.h:2393-2410`, `src/util/name.{h,cpp}`, `src/runtime/hash.cpp`):
+- 3 constructors:
+  - `Name.anonymous = box(0) = 1ULL` (hash `1723ULL`)
+  - `Name.str(pre, s)` (`LkCtor`, `tag = 1`, `num_objs = 2`, `scalar_sz = 8`, `cs_sz = 32`,
+    `m_objs[0] = pre`, `m_objs[1] = s`, cached `u64` hash at scalar offset `+16` = `o + 24`)
+  - `Name.num(pre, n)` (`LkCtor`, `tag = 2`, `num_objs = 2`, `scalar_sz = 8`, `cs_sz = 32`,
+    `m_objs[0] = pre`, `m_objs[1] = n`, cached `u64` hash at scalar offset `+16` = `o + 24`)
+- Exact `lean_uint64_mix_hash`, `lean_uint32_mix_hash`, and `lean::hash_str` (MurmurHash64A,
+  seed `11`, `m = 0xc6a4a7935bd1e995ULL`, `r = 47`), plus `Name.num` `< 2^64` / `17ULL` hash rule.
+- Acyclic iterative `lk_name_eq`, `lk_name_quick_cmp`, `lk_name_quick_lt`, `lk_name_cmp`, and
+  `lk_name_lt` (`0` externs, `0` exits, `0` stackalloc, `<= 4` args, UBSan-clean C99).
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.LeanKernel.Core.Name
+
+open LeanQbe.T
+open LeanQbe.T.Frontend.C0
+open LeanQbe.T.Examples.LeanKernel.Runtime
+open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+open LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
+
+public section
+
+c0_header! "lk_name.h" "
+#ifndef LK_NAME_H
+#define LK_NAME_H
+
+#define LK_NAME_ANON          1ULL
+#define LK_NAME_TAG_STR       1u
+#define LK_NAME_TAG_NUM       2u
+#define LK_NAME_HASH_OFF      16u
+#define LK_NAME_ANON_HASH     1723ULL
+#define LK_NAME_BIG_NUM_HASH  17ULL
+
+#define LK_ORD_LT             0u
+#define LK_ORD_EQ             1u
+#define LK_ORD_GT             2u
+#define LK_ORD_OOM            3u
+#define LK_RES_OOM            2u
+
+#endif
+"
+
+lk_c0! lkNameCore "
+#include \"c0_growable_alloc.h\"
+#include \"c0_std_bignum.h\"
+#include \"lk_lean_obj.h\"
+#include \"lk_name.h\"
+
+extern u64 c0_mheap_malloc(C0MultiHeap *mh, u64 sz);
+extern void c0_mheap_free(C0MultiHeap *mh, u64 p);
+extern u64 c0_mheap_realloc(C0MultiHeap *mh, u64 p, u64 new_sz);
+extern u32 lk_obj_tag(u64 o);
+extern u32 lk_dec(LkRuntime *rt, u64 o);
+extern u64 lk_alloc_ctor(LkRuntime *rt, u32 tag, u32 num_objs, u32 scalar_sz);
+extern u64 lk_ctor_get(u64 o, u32 i);
+extern void lk_ctor_set(u64 o, u32 i, u64 v);
+extern u64 lk_ctor_get_uint64(u64 o, u32 off);
+extern void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
+extern u64 lk_string_size(u64 o);
+extern u32 lk_string_byte_at(u64 o, u64 i);
+extern u64 lk_nat_beq(BiPool *pool, u64 a, u64 b);
+extern u64 lk_nat_ble(BiPool *pool, u64 a, u64 b);
+
+u64 lk_mix_hash(u64 h, u64 k) {
+  u64 m = 0xc6a4a7935bd1e995ULL;
+  k = k * m;
+  k = k ^ (k >> 47ULL);
+  k = k ^ m;
+  h = h ^ k;
+  h = h * m;
+  return h;
+}
+
+u32 lk_mix_hash32(u32 h, u32 k) {
+  k = k * 0xcc9e2d51u;
+  k = k ^ (k >> 15u);
+  k = k * 0x1b873593u;
+  h = h ^ k;
+  h = (h << 13u) | (h >> 19u);
+  return h * 5u + 0xe6546b64u;
+}
+
+u64 lk_hash_str_bytes(u8 *data, u64 len, u64 seed) {
+  u64 m = 0xc6a4a7935bd1e995ULL;
+  u64 h = seed ^ (len * m);
+  u64 nblocks = len >> 3ULL;
+  u64 i = 0ULL;
+  while (i < nblocks) {
+    u64 off = i << 3ULL;
+    u64 k = ((u64)data[off]) |
+            (((u64)data[off + 1ULL]) << 8ULL) |
+            (((u64)data[off + 2ULL]) << 16ULL) |
+            (((u64)data[off + 3ULL]) << 24ULL) |
+            (((u64)data[off + 4ULL]) << 32ULL) |
+            (((u64)data[off + 5ULL]) << 40ULL) |
+            (((u64)data[off + 6ULL]) << 48ULL) |
+            (((u64)data[off + 7ULL]) << 56ULL);
+    k = k * m;
+    k = k ^ (k >> 47ULL);
+    k = k * m;
+    h = h ^ k;
+    h = h * m;
+    i = i + 1ULL;
+  }
+  u64 tail_off = nblocks << 3ULL;
+  u64 rem = len & 7ULL;
+  if (rem != 0ULL) {
+    u64 j = rem;
+    while (j > 0ULL) {
+      j = j - 1ULL;
+      h = h ^ (((u64)data[tail_off + j]) << (j << 3ULL));
+    }
+    h = h * m;
+  }
+  h = h ^ (h >> 47ULL);
+  h = h * m;
+  h = h ^ (h >> 47ULL);
+  return h;
+}
+
+u64 lk_string_hash(u64 s) {
+  u64 sz = lk_string_size(s);
+  u64 blen = (sz > 0ULL) ? (sz - 1ULL) : 0ULL;
+  return lk_hash_str_bytes((u8 *)(s + 32ULL), blen, 11ULL);
+}
+
+u32 lk_string_eq(u64 a, u64 b) {
+  if (a == b) {
+    return 1u;
+  }
+  u64 sa = lk_string_size(a);
+  u64 sb = lk_string_size(b);
+  if (sa != sb) {
+    return 0u;
+  }
+  u64 blen = (sa > 0ULL) ? (sa - 1ULL) : 0ULL;
+  u64 i = 0ULL;
+  while (i < blen) {
+    if (lk_string_byte_at(a, i) != lk_string_byte_at(b, i)) {
+      return 0u;
+    }
+    i = i + 1ULL;
+  }
+  return 1u;
+}
+
+u32 lk_string_cmp(u64 a, u64 b) {
+  if (a == b) {
+    return LK_ORD_EQ;
+  }
+  u64 sa = lk_string_size(a);
+  u64 sb = lk_string_size(b);
+  u64 la = (sa > 0ULL) ? (sa - 1ULL) : 0ULL;
+  u64 lb = (sb > 0ULL) ? (sb - 1ULL) : 0ULL;
+  u64 n = (la < lb) ? la : lb;
+  u64 i = 0ULL;
+  while (i < n) {
+    u32 ba = lk_string_byte_at(a, i);
+    u32 bb = lk_string_byte_at(b, i);
+    if (ba < bb) {
+      return LK_ORD_LT;
+    }
+    if (ba > bb) {
+      return LK_ORD_GT;
+    }
+    i = i + 1ULL;
+  }
+  if (la < lb) {
+    return LK_ORD_LT;
+  }
+  if (la > lb) {
+    return LK_ORD_GT;
+  }
+  return LK_ORD_EQ;
+}
+
+u64 lk_nat_hash(u64 n) {
+  if ((n & LK_SCALAR_MASK) != 0ULL) {
+    return n >> 1ULL;
+  }
+  LkMpz *z = (LkMpz *)n;
+  if (z->mp_size == 0) {
+    return 0ULL;
+  }
+  return z->mp_d[0];
+}
+
+u64 lk_name_num_hash_part(u64 n) {
+  if ((n & LK_SCALAR_MASK) != 0ULL) {
+    return n >> 1ULL;
+  }
+  LkMpz *z = (LkMpz *)n;
+  if (z->mp_size == 1) {
+    return z->mp_d[0];
+  }
+  return LK_NAME_BIG_NUM_HASH;
+}
+
+u32 lk_nat_cmp(BiPool *pool, u64 a, u64 b) {
+  if (a == b) {
+    return LK_ORD_EQ;
+  }
+  if (lk_nat_beq(pool, a, b) != 0ULL) {
+    return LK_ORD_EQ;
+  }
+  if (lk_nat_ble(pool, a, b) != 0ULL) {
+    return LK_ORD_LT;
+  }
+  return LK_ORD_GT;
+}
+
+u64 lk_name_anon(void) {
+  return LK_NAME_ANON;
+}
+
+u64 lk_name_hash(u64 n) {
+  if ((n & LK_SCALAR_MASK) != 0ULL) {
+    return LK_NAME_ANON_HASH;
+  }
+  return lk_ctor_get_uint64(n, LK_NAME_HASH_OFF);
+}
+
+u64 lk_name_mk_str(LkRuntime *rt, u64 pre, u64 s) {
+  u64 h = lk_mix_hash(lk_name_hash(pre), lk_string_hash(s));
+  u64 o = lk_alloc_ctor(rt, LK_NAME_TAG_STR, 2u, 8u);
+  if (o == 0ULL) {
+    (void)lk_dec(rt, pre);
+    (void)lk_dec(rt, s);
+    return 0ULL;
+  }
+  lk_ctor_set(o, 0u, pre);
+  lk_ctor_set(o, 1u, s);
+  lk_ctor_set_uint64(o, LK_NAME_HASH_OFF, h);
+  return o;
+}
+
+u64 lk_name_mk_num(LkRuntime *rt, u64 pre, u64 num) {
+  u64 h = lk_mix_hash(lk_name_hash(pre), lk_name_num_hash_part(num));
+  u64 o = lk_alloc_ctor(rt, LK_NAME_TAG_NUM, 2u, 8u);
+  if (o == 0ULL) {
+    (void)lk_dec(rt, pre);
+    (void)lk_dec(rt, num);
+    return 0ULL;
+  }
+  lk_ctor_set(o, 0u, pre);
+  lk_ctor_set(o, 1u, num);
+  lk_ctor_set_uint64(o, LK_NAME_HASH_OFF, h);
+  return o;
+}
+
+u32 lk_name_eq(BiPool *pool, u64 a, u64 b) {
+  while (1) {
+    if (a == b) {
+      return 1u;
+    }
+    if (lk_name_hash(a) != lk_name_hash(b)) {
+      return 0u;
+    }
+    u32 ta = lk_obj_tag(a);
+    u32 tb = lk_obj_tag(b);
+    if (ta != tb) {
+      return 0u;
+    }
+    if (ta == 0u) {
+      return 1u;
+    }
+    if (ta == LK_NAME_TAG_STR) {
+      if (lk_string_eq(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u)) == 0u) {
+        return 0u;
+      }
+    } else {
+      if (lk_nat_beq(pool, lk_ctor_get(a, 1u), lk_ctor_get(b, 1u)) == 0ULL) {
+        return 0u;
+      }
+    }
+    a = lk_ctor_get(a, 0u);
+    b = lk_ctor_get(b, 0u);
+  }
+  return 0u;
+}
+
+u32 lk_name_quick_cmp(BiPool *pool, u64 a, u64 b) {
+  if (a == b) {
+    return LK_ORD_EQ;
+  }
+  u64 ha = lk_name_hash(a);
+  u64 hb = lk_name_hash(b);
+  if (ha < hb) {
+    return LK_ORD_LT;
+  }
+  if (ha > hb) {
+    return LK_ORD_GT;
+  }
+  while (1) {
+    if (a == b) {
+      return LK_ORD_EQ;
+    }
+    u32 sa = ((a & LK_SCALAR_MASK) != 0ULL) ? 1u : 0u;
+    u32 sb = ((b & LK_SCALAR_MASK) != 0ULL) ? 1u : 0u;
+    if (sa != 0u && sb != 0u) {
+      return LK_ORD_EQ;
+    }
+    if (sa != 0u) {
+      return LK_ORD_LT;
+    }
+    if (sb != 0u) {
+      return LK_ORD_GT;
+    }
+    u32 ta = lk_obj_tag(a);
+    u32 tb = lk_obj_tag(b);
+    if (ta != tb) {
+      return (ta == LK_NAME_TAG_NUM) ? LK_ORD_LT : LK_ORD_GT;
+    }
+    u32 ord = LK_ORD_EQ;
+    if (ta == LK_NAME_TAG_STR) {
+      ord = lk_string_cmp(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
+    } else {
+      ord = lk_nat_cmp(pool, lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
+    }
+    if (ord != LK_ORD_EQ) {
+      return ord;
+    }
+    a = lk_ctor_get(a, 0u);
+    b = lk_ctor_get(b, 0u);
+  }
+  return LK_ORD_EQ;
+}
+
+u32 lk_name_quick_lt(BiPool *pool, u64 a, u64 b) {
+  return (lk_name_quick_cmp(pool, a, b) == LK_ORD_LT) ? 1u : 0u;
+}
+
+u32 lk_name_cmp(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
+  if (a == b) {
+    return LK_ORD_EQ;
+  }
+  u32 sa = ((a & LK_SCALAR_MASK) != 0ULL) ? 1u : 0u;
+  u32 sb = ((b & LK_SCALAR_MASK) != 0ULL) ? 1u : 0u;
+  if (sa != 0u && sb != 0u) {
+    return LK_ORD_EQ;
+  }
+  if (sa != 0u) {
+    return LK_ORD_LT;
+  }
+  if (sb != 0u) {
+    return LK_ORD_GT;
+  }
+  if ((lk_ctor_get(a, 0u) & LK_SCALAR_MASK) != 0ULL &&
+      (lk_ctor_get(b, 0u) & LK_SCALAR_MASK) != 0ULL) {
+    u32 ta = lk_obj_tag(a);
+    u32 tb = lk_obj_tag(b);
+    if (ta != tb) {
+      return (ta == LK_NAME_TAG_NUM) ? LK_ORD_LT : LK_ORD_GT;
+    }
+    if (ta == LK_NAME_TAG_STR) {
+      return lk_string_cmp(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
+    }
+    return lk_nat_cmp(pool, lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
+  }
+  u64 la = 0ULL;
+  u64 cur = a;
+  while ((cur & LK_SCALAR_MASK) == 0ULL) {
+    if (la >= 0x0FFFFFFFULL) {
+      return LK_ORD_OOM;
+    }
+    la = la + 1ULL;
+    cur = lk_ctor_get(cur, 0u);
+  }
+  u64 lb = 0ULL;
+  cur = b;
+  while ((cur & LK_SCALAR_MASK) == 0ULL) {
+    if (lb >= 0x0FFFFFFFULL) {
+      return LK_ORD_OOM;
+    }
+    lb = lb + 1ULL;
+    cur = lk_ctor_get(cur, 0u);
+  }
+  u64 tot = la + lb;
+  if (tot > 0x0FFFFFFFULL) {
+    return LK_ORD_OOM;
+  }
+  u64 raw = c0_mheap_malloc(&rt->mh, tot << 3ULL);
+  if (raw == 0ULL) {
+    return LK_ORD_OOM;
+  }
+  u64 *arr = (u64 *)raw;
+  u64 i = la;
+  cur = a;
+  while (i > 0ULL) {
+    i = i - 1ULL;
+    arr[i] = cur;
+    cur = lk_ctor_get(cur, 0u);
+  }
+  i = lb;
+  cur = b;
+  while (i > 0ULL) {
+    i = i - 1ULL;
+    arr[la + i] = cur;
+    cur = lk_ctor_get(cur, 0u);
+  }
+  u64 n = (la < lb) ? la : lb;
+  u32 res = LK_ORD_EQ;
+  u64 k = 0ULL;
+  while (k < n && res == LK_ORD_EQ) {
+    u64 na = arr[k];
+    u64 nb = arr[la + k];
+    if (na != nb) {
+      u32 ta = lk_obj_tag(na);
+      u32 tb = lk_obj_tag(nb);
+      if (ta != tb) {
+        res = (ta == LK_NAME_TAG_NUM) ? LK_ORD_LT : LK_ORD_GT;
+      } else if (ta == LK_NAME_TAG_STR) {
+        res = lk_string_cmp(lk_ctor_get(na, 1u), lk_ctor_get(nb, 1u));
+      } else {
+        res = lk_nat_cmp(pool, lk_ctor_get(na, 1u), lk_ctor_get(nb, 1u));
+      }
+    }
+    k = k + 1ULL;
+  }
+  c0_mheap_free(&rt->mh, raw);
+  if (res != LK_ORD_EQ) {
+    return res;
+  }
+  if (la < lb) {
+    return LK_ORD_LT;
+  }
+  if (la > lb) {
+    return LK_ORD_GT;
+  }
+  return LK_ORD_EQ;
+}
+
+u32 lk_name_lt(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
+  u32 r = lk_name_cmp(rt, pool, a, b);
+  if (r == LK_ORD_OOM) {
+    return LK_RES_OOM;
+  }
+  return (r == LK_ORD_LT) ? 1u : 0u;
+}
+"
+
+/-- All `Name` & upstream hashing C0 functions (`18` functions). -/
+@[expose] def lkName_fns : List Fn :=
+  lkNameCore_fns
+
+/-- Closed acyclic `LeanQbe.T.Module` combining `lkMpzBridgeMod` + `lkName_fns`. -/
+@[expose] def lkNameMod : LeanQbe.T.Module :=
+  { fns := lkMpzBridgeMod.fns ++ lkName_fns, externs := [], exits := [] }
+
+end
+
+#guard lkName_fns.length == 18
+#guard (lkNameMod.fns.map Fn.name).eraseDups.length == lkNameMod.fns.length
+#guard lkNameMod.checkAcyclic == true
+#guard lkName_fns.all (fun f => f.as.length <= 4)
+
+public section
+
+theorem lkNameMod_checkAcyclic : lkNameMod.checkAcyclic = true := by t_kernel_rfl
+
+theorem lkName_fns_wf : ∀ f ∈ lkName_fns, f.Wf := by
+  intro f hf
+  simp only [lkName_fns, lkNameCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact lk_mix_hash_wf
+  · exact lk_mix_hash32_wf
+  · exact lk_hash_str_bytes_wf
+  · exact lk_string_hash_wf
+  · exact lk_string_eq_wf
+  · exact lk_string_cmp_wf
+  · exact lk_nat_hash_wf
+  · exact lk_name_num_hash_part_wf
+  · exact lk_nat_cmp_wf
+  · exact lk_name_anon_wf
+  · exact lk_name_hash_wf
+  · exact lk_name_mk_str_wf
+  · exact lk_name_mk_num_wf
+  · exact lk_name_eq_wf
+  · exact lk_name_quick_cmp_wf
+  · exact lk_name_quick_lt_wf
+  · exact lk_name_cmp_wf
+  · exact lk_name_lt_wf
+
+end
+
+end LeanQbe.T.Examples.LeanKernel.Core.Name

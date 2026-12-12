@@ -462,7 +462,58 @@ theorem spFrame_aligned (ft : FrameTarget M f condReads) :
     ∀ sp ns, ft.spEntry sp → (sp - BitVec.ofNat 64 (f.frameSize ns)).toNat % 16 = 0 :=
   ft.spec.spFrame_aligned
 
+theorem callIndReg_disj (ft : FrameTarget M f condReads) : ∀ {r}, f.callIndReg? = some r →
+    r ∈ f.allocatable ∧ r ∉ f.argRegs ∧ r ∉ f.scratch ∧ r ∉ f.calleeSaved ∧
+    r ∉ f.raRegs ∧ r ≠ f.sp :=
+  ft.spec.callIndReg_disj
+
+theorem callInd_spec (ft : FrameTarget M f condReads) : ∀ {fn h k r s G post},
+    f.callIndReg? = some r → f.callInd? = some fn →
+    (fn r).IsInfixAt (M.prog h) k →
+    (M.mem s =⋆ region (M.getGpr s f.sp - BitVec.ofNat 64 f.raBytes) f.raBytes ⋆ G) →
+    (∀ s', M.getGpr s' f.sp = M.getGpr s f.sp - BitVec.ofNat 64 f.raBytes →
+      M.Frame condReads s s' (f.sp :: f.raRegs ++ f.scratch) [] FlagMask.all →
+      ft.raReg s' (M.addrOf h (k + (fn r).length)) →
+      (M.mem s' =⋆ ft.RetAddr (M.getGpr s' f.sp) (M.addrOf h (k + (fn r).length)) ⋆ G) →
+      Eventually (M.step h) post (M.mkState s' (M.ofBits (M.getGpr s r)))) →
+    M.Run h k s post :=
+  ft.spec.callInd_spec
+
+theorem fnAddr_spec (ft : FrameTarget M f condReads) : ∀ {fn h k rd sym s post},
+    f.fnAddr? = some fn → rd ∉ f.scratch → rd ≠ f.sp →
+    M.FallsTo condReads h k (fn rd sym) (rd :: f.scratch) [] FlagMask.none s
+      (fun s' => M.getGpr s' rd = M.addrBits (M.labelAddr h sym) ∧ M.mem s' = M.mem s) post :=
+  ft.spec.fnAddr_spec
+
 end FrameTarget
+
+theorem Target.FnSpec_iff_FnSpecGen (T : Target) {h : T.mach.Host} {sym : Sym}
+    {as bs : List Ty} {spec : Spec as bs} {n nX : Nat} :
+    T.FnSpec h sym spec n nX ↔ T.FnSpecGen h none (T.mach.labelAddr h sym) spec n nX :=
+  Iff.rfl
+
+theorem Target.FnSpecRo_iff_FnSpecGen (T : Target) {h : T.mach.Host} {ro : RoState} {sym : Sym}
+    {as bs : List Ty} {spec : Spec as bs} {n nX : Nat} :
+    T.FnSpecRo h ro sym spec n nX ↔
+      T.FnSpecGen h (some ro) (T.mach.labelAddr h sym) spec n nX :=
+  Iff.rfl
+
+theorem Target.FnSpecGen.of_spec {T : Target} {h : T.mach.Host} {ro? : Option RoState}
+    {addr : T.mach.Addr} {as bs : List Ty} {spec₁ spec₂ : Spec as bs} {n nX : Nat}
+    (him : ∀ args m Q X, spec₂ args m Q X → spec₁ args m Q X)
+    (hf : T.FnSpecGen h ro? addr spec₁ n nX) :
+    T.FnSpecGen h ro? addr spec₂ n nX := by
+  cases ro? with
+  | none => exact fun args m Q X hs => hf args m Q X (him args m Q X hs)
+  | some _ => exact fun args m Q X hs => hf args m Q X (him args m Q X hs)
+
+theorem Target.CodeAddrOk_empty (T : Target) (h : T.mach.Host) :
+    T.CodeAddrOk h RoState.empty :=
+  fun _ _ hp => by cases hp
+
+theorem Target.CodeSpecOk_empty (T : Target) (h : T.mach.Host) (ro : RoState) (n nX : Nat) :
+    T.CodeSpecOk h ro (fun _ _ _ _ _ _ _ => False) n nX :=
+  fun _ _ _ _ _ _ _ h => False.elim h
 
 theorem Target.TablesOk.mono {T : Target} {h : T.mach.Host} {t₁ t₂ : List CallTable}
     (ht : T.TablesOk h t₂) (hsub : ∀ tbl ∈ t₁, tbl ∈ t₂) : T.TablesOk h t₁ :=

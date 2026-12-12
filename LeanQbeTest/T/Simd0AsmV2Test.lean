@@ -7,6 +7,7 @@ meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.VexSimd0
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbeTest.T.Common.StrUtil
+meta import LeanQbeTest.T.Common.ProcessUtil
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
@@ -114,11 +115,8 @@ private meta def discoverLlvmTools : MetaM LlvmTools := do
     | throwError "Simd0AsmV2Test: llvm-objdump not found in crosstool or PATH"
   pure { clangCmd, objcopyCmd, objdumpCmd }
 
-private meta def runCmd (args : List String) : MetaM String := do
-  let res ← IO.Process.output { cmd := "timeout", args := #["60"] ++ args.toArray }
-  if res.exitCode != 0 then
-    throwError "cmd failed ({res.exitCode}): {args}\nstdout:{res.stdout}\nstderr:{res.stderr}"
-  pure res.stdout
+private meta abbrev runCmd (args : List String) : MetaM String :=
+  LeanQbeTest.T.Common.ProcessUtil.runCmdTimeoutMeta 60 args
 
 private meta def expectOk {α : Type} (tag : String) : Except String α → MetaM α
   | .ok a => pure a
@@ -192,11 +190,7 @@ private meta def checkDisasmClean (tools : LlvmTools) (tag triple : String)
   if strContains dis "<unknown>" || strContains dis "(bad)" || strContains dis ".inst" then
     throwError "{tag}: llvm-objdump reported invalid/unknown instruction:\n{dis}"
 
-run_meta do
-  let ts ← IO.monoMsNow
-  let outDir := System.FilePath.mk s!"/tmp/leanqbe_simd0_asmv2_{ts}"
-  IO.FS.createDirAll outDir
-  try
+run_meta LeanQbeTest.T.Common.ProcessUtil.withTempDir "leanqbe_simd0_asmv2" fun outDir => do
     -- 1. Verbatim Intel XED check on all 30 vector blocks
     let nXedBlocks ← checkVerbatimVecXedBlocks
     if nXedBlocks != 30 then
@@ -252,7 +246,5 @@ run_meta do
       s!"x64Samples={x64Simd0Samples.length} ({x64SamplesClangBin.size}B exact), " ++
       s!"x64Suite={x64Blob.bytes.size}B exact, " ++
       s!"<= std3 PASS"
-  finally
-    try IO.FS.removeDirAll outDir catch _ => pure ()
 
 end LeanQbeTest.T.Simd0AsmV2Test

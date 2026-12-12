@@ -14,7 +14,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Bounds
 
 /-!
-# `NumOptL0` Amd64 Cert Shard `S02` (`[5..6)`: `node_propose`)
+# `NumOptL0` Amd64 Cert Shard `S02` (`[5..7)`: `node_propose`, `half_conj_hi`)
 -/
 
 set_option autoImplicit false

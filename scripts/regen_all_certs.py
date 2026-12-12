@@ -557,7 +557,7 @@ def render_fidelity_obj_master(
             "      assembleX64With rc Full.fullCert.code none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧",
             "      let blob := CodeBlob.mkChecked .x86_64 lm.bytes",
             "      let layout := mkX64V2Layout rc Full.fullCert.code baseAddr",
-            "      let exe := Kraken.Layout.apply layout Full.fullCert.code",
+            "      let exe := layout.apply Full.fullCert.code",
             "      (∃ hsmall : exe.sizeBefore Full.fullCert.code.length < 2 ^ 64,",
             "        @_root_.Host.LabelsUnique (mkX64V2Host Full.fullCert.code layout hsmall)) ∧",
             "      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf",
@@ -574,7 +574,7 @@ def render_fidelity_obj_master(
             "      assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧",
             "      let blob := CodeBlob.mkChecked .x86_64 lm.bytes",
             "      let layout := mkX64V2Layout rc dirsAligned baseAddr",
-            "      let exe := Kraken.Layout.apply layout dirsAligned",
+            "      let exe := layout.apply dirsAligned",
             "      (∃ hsmall : exe.sizeBefore dirsAligned.length < 2 ^ 64,",
             "        @_root_.Host.LabelsUnique (mkX64V2Host dirsAligned layout hsmall)) ∧",
             "      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf",
@@ -653,6 +653,11 @@ def render_fidelity_obj_master(
             "module",
             "",
             f"public import LeanQbe.T.{dir_nm}.AsmV2.ElfLower",
+            *(
+                [f"public import LeanQbe.T.{dir_nm}.AsmV2.ElfLowerSound"]
+                if is_x64
+                else []
+            ),
             f"public import LeanQbe.T.Examples.Kissat.Build.{dir_nm}.FEmitData",
             f"public import LeanQbe.T.Examples.Kissat.Build.{dir_nm}.Full",
             *shard_imps,
@@ -673,8 +678,9 @@ def render_fidelity_obj_master(
             "/-- `FEmitData.hints` is exactly the hint list of `Full.fullCert.chunks`. -/",
             f"theorem fid_{short}_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks := by",
             "  change FEmitData.hints = chunksHints (SegChunks.allChunks Full.allSegChunks)",
-            "  unfold FEmitData.hints Full.allSegChunks",
+            "  unfold FEmitData.hints",
             "  simp only [List.append_assoc]",
+            "  unfold Full.allSegChunks",
             *proof_lines,
             "",
             *tail_thms,

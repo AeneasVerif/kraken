@@ -40,6 +40,10 @@ structure ObsSem (W : Type) where
   /-- World transition before indirect table call `(tbl, idx) ↦ f` (defaults to `onCall f`). -/
   onCallTable : CallTable → BitVec 32 → Sym → W → (W → Prop) → Prop :=
     fun _ _ f w k => onCall f w k
+  /-- World transition on `.fnAddr sym` materializing 64-bit code address `p` (default no-op). -/
+  onFnAddr : Sym → BitVec 64 → W → (W → Prop) → Prop := fun _ _ w k => k w
+  /-- World transition before indirect code-pointer call `.callInd target` (default no-op). -/
+  onCallInd : BitVec 64 → W → (W → Prop) → Prop := fun _ w k => k w
   /-- World transition on `.stackalloc size align` at pointer `p`. -/
   onStackAlloc : Nat → Nat → BitVec 64 → W → (W → Prop) → Prop := fun _ _ _ w k => k w
   /-- World transition upon `.ret vs`. -/
@@ -71,6 +75,10 @@ def ObsSem.prod {W₁ W₂ : Type} (S₁ : ObsSem W₁) (S₂ : ObsSem W₂) : O
   onCall f w k := S₁.onCall f w.1 fun w₁' => S₂.onCall f w.2 fun w₂' => k (w₁', w₂')
   onCallTable tbl idx f w k :=
     S₁.onCallTable tbl idx f w.1 fun w₁' => S₂.onCallTable tbl idx f w.2 fun w₂' => k (w₁', w₂')
+  onFnAddr sym p w k :=
+    S₁.onFnAddr sym p w.1 fun w₁' => S₂.onFnAddr sym p w.2 fun w₂' => k (w₁', w₂')
+  onCallInd target w k :=
+    S₁.onCallInd target w.1 fun w₁' => S₂.onCallInd target w.2 fun w₂' => k (w₁', w₂')
   onStackAlloc sz al p w k :=
     S₁.onStackAlloc sz al p w.1 fun w₁' => S₂.onStackAlloc sz al p w.2 fun w₂' => k (w₁', w₂')
   onRet w k := S₁.onRet w.1 fun w₁' => S₂.onRet w.2 fun w₂' => k (w₁', w₂')
@@ -92,6 +100,17 @@ abbrev SpecG (W : Type) (as bs : List Ty) : Type :=
 
 /-- World-parameterized procedure environment. -/
 abbrev EnvG (W : Type) : Type := Sym → (as bs : List Ty) → SpecG W as bs
+
+/-- World-parameterized indirect code-pointer contract environment. -/
+abbrev CodeSpecEnvG (W : Type) : Type := BitVec 64 → (as bs : List Ty) → SpecG W as bs
+
+/-- Empty `CodeSpecEnvG` rejecting all indirect calls (`False`). -/
+def CodeSpecEnvG.empty {W : Type} : CodeSpecEnvG W :=
+  fun _ _ _ _ _ _ _ _ => False
+
+/-- Pointwise refinement ordering on `CodeSpecEnvG W`. -/
+def CodeSpecEnvG.Refines {W : Type} (Ψ₁ Ψ₂ : CodeSpecEnvG W) : Prop :=
+  ∀ p as bs args m w Q X, Ψ₁ p as bs args m w Q X → Ψ₂ p as bs args m w Q X
 
 /-- Structured world-parameterized verification environment. -/
 structure WpEnvG (W : Type) where
@@ -171,6 +190,19 @@ def Post.liftFrame {W : Type} {rs : List Ty} (R : W → Prop) (Q : Post rs) : Po
 def XPost.liftFrame {W : Type} (R : W → Prop) (X : XPost) : XPostG W :=
   fun f as vs m w => X f as vs m ∧ R w
 
+/-- Lift a standard `CodeSpecEnv` into `CodeSpecEnvG Unit`. -/
+def CodeSpecEnv.toG (Ψ : CodeSpecEnv) : CodeSpecEnvG Unit :=
+  fun p as bs => (Ψ p as bs).toG
+
+/-- Conjunction of two indirect code-pointer environments over `W₁ × W₂`. -/
+def CodeSpecEnvG.Prod {W₁ W₂ : Type} (Ψ₁ : CodeSpecEnvG W₁) (Ψ₂ : CodeSpecEnvG W₂) :
+    CodeSpecEnvG (W₁ × W₂) :=
+  fun p as bs => (Ψ₁ p as bs).Prod (Ψ₂ p as bs)
+
+/-- Frame-lift a `CodeSpecEnv` into world `W` preserving `R : W → Prop`. -/
+def CodeSpecEnv.liftFrame {W : Type} (R : W → Prop) (Ψ : CodeSpecEnv) : CodeSpecEnvG W :=
+  fun p as bs => (Ψ p as bs).liftFrame R
+
 mutual
 
 /-- World-parameterized weakest precondition over `Expr Val (ContG W) rs`. -/
@@ -179,6 +211,7 @@ def wpGen {W : Type} (S : ObsSem W) (Γ : WpEnvG W) {rs : List Ty}
   | .let_ op k, m, w =>
     op.wp (fun r => S.onLet op.code (vals op.args) w fun w' => wpGen S Γ Q X (k r) m w')
   | .roAddr _ _, _, w => S.onHlt w
+  | .fnAddr _ _, _, w => S.onHlt w
   | .load t a k, m, w =>
     ∃ v, loadVal m t a.val = some v ∧ S.onLoad t a.val w fun w' => wpGen S Γ Q X (k v) m w'
   | .store (t := t) v a k, m, w =>
@@ -195,6 +228,7 @@ def wpGen {W : Type} (S : ObsSem W) (Γ : WpEnvG W) {rs : List Ty}
         ∃ (P : PostG W bs) (E : XPostG W), Γ.call f as bs (vals args) m w' P E ∧
           (∀ r m' w'', P r m' w'' → wpGen S Γ Q X (k r) m' w'') ∧
           (∀ g cs xs m' w'', E g cs xs m' w'' → X g cs xs m' w'')
+  | .callInd _ _ _, _, w => S.onHlt w
   | .stackalloc size align (ts := ts) body k, m, w =>
       StackAllocOk size align ∧
       ∀ (p : BitVec 64) (bs : List UInt8),
@@ -243,6 +277,89 @@ abbrev Func.specGen {W : Type} (S : ObsSem W) (Γ : WpEnvG W) {as rs : List Ty}
     (f : Func as rs) : SpecG W as rs :=
   Func.wpGen S Γ f
 
+mutual
+/-- Unified SLRO + indirect-call world-parameterized weakest precondition (`wpGenRo`):
+combines `ro : RoState` (`roLoadMem`, `ro.addr`, `ro.codeAddr`, `P1-12` stackalloc disjointness)
+with `ObsSem W` world hooks (`onFnAddr`, `onCallInd`, etc.) and `Ψ : CodeSpecEnvG W`. -/
+def wpGenRo {W : Type} (ro : RoState) (S : ObsSem W) (Γ : WpEnvG W) (Ψ : CodeSpecEnvG W)
+    {rs : List Ty} (Q : PostG W rs) (X : XPostG W) : Expr Val (ContG W) rs → Mem 64 → W → Prop
+  | .let_ op k, m, w =>
+    op.wp (fun r => S.onLet op.code (vals op.args) w fun w' => wpGenRo ro S Γ Ψ Q X (k r) m w')
+  | .roAddr sym k, m, w =>
+    ∃ p, ro.addr sym = some p ∧ wpGenRo ro S Γ Ψ Q X (k p) m w
+  | .fnAddr sym k, m, w =>
+    ∃ p, ro.codeAddr sym = some p ∧
+      S.onFnAddr sym p w fun w' => wpGenRo ro S Γ Ψ Q X (k p) m w'
+  | .load t a k, m, w =>
+    ∃ v, loadVal (roLoadMem ro.mem m) t a.val = some v ∧
+      S.onLoad t a.val w fun w' => wpGenRo ro S Γ Ψ Q X (k v) m w'
+  | .store (t := t) v a k, m, w =>
+    storeOk m t a.val ∧
+      S.onStore a.val v.val w fun w' => wpGenRo ro S Γ Ψ Q X k (storeMem m t a.val v.val) w'
+  | .call f (as := as) (bs := bs) args k _, m, w =>
+    S.onCall f w fun w' =>
+      ∃ (P : PostG W bs) (E : XPostG W), Γ.call f as bs (vals args) m w' P E ∧
+        (∀ r m' w'', P r m' w'' → wpGenRo ro S Γ Ψ Q X (k r) m' w'') ∧
+        (∀ g cs xs m' w'', E g cs xs m' w'' → X g cs xs m' w'')
+  | .callTable tbl (as := as) (bs := bs) idx args k, m, w =>
+    ∃ (f : Sym), tbl.targets[idx.val.toNat]? = some f ∧
+      S.onCallTable tbl idx.val f w fun w' =>
+        ∃ (P : PostG W bs) (E : XPostG W), Γ.call f as bs (vals args) m w' P E ∧
+          (∀ r m' w'', P r m' w'' → wpGenRo ro S Γ Ψ Q X (k r) m' w'') ∧
+          (∀ g cs xs m' w'', E g cs xs m' w'' → X g cs xs m' w'')
+  | .callInd fn (as := as) (bs := bs) args k, m, w =>
+    S.onCallInd fn.val w fun w' =>
+      ∃ (P : PostG W bs) (E : XPostG W), Ψ fn.val as bs (vals args) m w' P E ∧
+        (∀ r m' w'', P r m' w'' → wpGenRo ro S Γ Ψ Q X (k r) m' w'') ∧
+        (∀ g cs xs m' w'', E g cs xs m' w'' → X g cs xs m' w'')
+  | .stackalloc size align (ts := ts) body k, m, w =>
+      StackAllocOk size align ∧
+      ∀ (p : BitVec 64) (bs : List UInt8),
+        aligned p align →
+        bs.length = size →
+        (bs.At p).inter ro.mem = ∅ →
+        ∀ m_all, (Std.ExtHashMap.sep (Eq m) (bytes p bs)) m_all →
+          S.onStackAlloc size align p w fun w' =>
+            ∀ (done : ContG W ts),
+              (∀ res m_out w'',
+                (∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧
+                  wpGenRo ro S Γ Ψ Q X (k res) m' w'') →
+                done res m_out w'') →
+              wpGenRo ro S Γ Ψ
+                (fun r m_out w'' =>
+                  ∃ m', (Std.ExtHashMap.sep (Eq m') (region p size)) m_out ∧ Q r m' w'')
+                (fun g cs xs m_out w'' =>
+                  (Std.ExtHashMap.sep (fun m' => X g cs xs m' w'') (region p size)) m_out)
+                (body p done) m_all w'
+  | .jnz c t e, m, w =>
+    S.onJnz c.val w fun w' =>
+      (c.val = true → wpGenRo ro S Γ Ψ Q X t m w') ∧ (c.val = false → wpGenRo ro S Γ Ψ Q X e m w')
+  | .jump j args, m, w => S.onJump w fun w' => j (vals args) m w'
+  | .ret vs, m, w => S.onRet w fun w' => Q (vals vs) m w'
+  | .exit f (as := as) args, m, w => S.onExit f w fun w' => X f as (vals args) m w'
+  | .hlt, _, w => S.onHlt w
+  | .group bodies k, m, w =>
+    ∀ Js, ClosedGenRo ro S Γ Ψ Q X (bodies Js) Js → wpGenRo ro S Γ Ψ Q X (k Js) m w
+
+/-- Block-group closure invariant for `wpGenRo`. -/
+def ClosedGenRo {W : Type} (ro : RoState) (S : ObsSem W) (Γ : WpEnvG W) (Ψ : CodeSpecEnvG W)
+    {rs : List Ty} (Q : PostG W rs) (X : XPostG W) :
+    {sig : List (List Ty)} → Blocks Val (ContG W) rs sig → Tup (ContG W) sig → Prop
+  | [], .nil, () => True
+  | _ :: _, .cons b bs, Js =>
+    (∀ xs m w, wpGenRo ro S Γ Ψ Q X (b xs) m w → Js.1 xs m w) ∧ ClosedGenRo ro S Γ Ψ Q X bs Js.2
+end
+
+/-- Unified SLRO + indirect-call world-parameterized specification of a closed `Func`. -/
+def Func.wpGenRo {W : Type} (ro : RoState) (S : ObsSem W) (Γ : WpEnvG W) (Ψ : CodeSpecEnvG W)
+    {as rs : List Ty} (f : Func as rs) : SpecG W as rs :=
+  fun args m w Q X => _root_.LeanQbe.T.wpGenRo ro S Γ Ψ Q X (f Val (ContG W) args) m w
+
+/-- Specification-form alias for `Func.wpGenRo`. -/
+abbrev Func.specGenRo {W : Type} (ro : RoState) (S : ObsSem W) (Γ : WpEnvG W) (Ψ : CodeSpecEnvG W)
+    {as rs : List Ty} (f : Func as rs) : SpecG W as rs :=
+  Func.wpGenRo ro S Γ Ψ f
+
 /-- Pointwise monotonicity of all world hooks of `ObsSem`. -/
 structure ObsSem.Mono {W : Type} (S : ObsSem W) : Prop where
   let_mono : ∀ {sig rs : List Ty} (c : OpCode sig rs) args w (k₁ k₂ : W → Prop),
@@ -259,6 +376,10 @@ structure ObsSem.Mono {W : Type} (S : ObsSem W) : Prop where
     (∀ w', k₁ w' → k₂ w') → S.onCall f w k₁ → S.onCall f w k₂
   callTable_mono : ∀ tbl idx f w (k₁ k₂ : W → Prop),
     (∀ w', k₁ w' → k₂ w') → S.onCallTable tbl idx f w k₁ → S.onCallTable tbl idx f w k₂
+  fnAddr_mono : ∀ sym p w (k₁ k₂ : W → Prop),
+    (∀ w', k₁ w' → k₂ w') → S.onFnAddr sym p w k₁ → S.onFnAddr sym p w k₂
+  callInd_mono : ∀ target w (k₁ k₂ : W → Prop),
+    (∀ w', k₁ w' → k₂ w') → S.onCallInd target w k₁ → S.onCallInd target w k₂
   stackalloc_mono : ∀ sz al p w (k₁ k₂ : W → Prop),
     (∀ w', k₁ w' → k₂ w') → S.onStackAlloc sz al p w k₁ → S.onStackAlloc sz al p w k₂
   ret_mono : ∀ w (k₁ k₂ : W → Prop),
@@ -277,6 +398,8 @@ structure ObsSem.FrameInv {W : Type} (S : ObsSem W) (R : W → Prop) : Prop wher
   jump_frame : ∀ w, R w → S.onJump w R
   call_frame : ∀ f w, R w → S.onCall f w R
   callTable_frame : ∀ tbl idx f w, R w → S.onCallTable tbl idx f w R
+  fnAddr_frame : ∀ sym p w, R w → S.onFnAddr sym p w R
+  callInd_frame : ∀ target w, R w → S.onCallInd target w R
   stackalloc_frame : ∀ sz al p w, R w → S.onStackAlloc sz al p w R
   ret_frame : ∀ w, R w → S.onRet w R
   exit_frame : ∀ f w, R w → S.onExit f w R

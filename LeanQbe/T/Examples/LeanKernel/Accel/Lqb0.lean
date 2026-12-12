@@ -18,7 +18,7 @@ identically by Proven-VM (`CoreVM`) and Proven-JIT (`Option J-A`):
      `n >>> (8 * len) = 1` without unfolding `Nat.log2`, matching `LeanQbe.T.Native.NatBytes`
      bit-for-bit on all buffers `< 2^28` bytes (`256 MiB`).
 2. **64-Bit Word-Aligned `LQB0` Binary Wire Format** (`decodeMod0` / `encodeMod0`):
-   - Word `0`: `magic = 0x3042514C` (`"LQB0"` LE) in bits `0..31`, `numFns` in bits `32..63`.
+   - Word `0`: `magic = 0x4142514C` (`"LQBA"` LE) in bits `0..31`, `numFns` in bits `32..63`.
    - Word `1`: `outLen` in bits `0..31`, `maxDepth` in bits `32..63`.
    - Per function: 64-bit header `(numArgs:8, numRegs:8, reserved:16=0, codeLen:32)` followed by
      `codeLen` 64-bit instruction words `(op:8, dst:8, src1:8, src2:8, imm:32)`.
@@ -46,7 +46,7 @@ namespace LeanQbe.T.Examples.LeanKernel.Accel
 abbrev u64Mod : Nat := 18446744073709551616
 abbrev u64SignBit : Nat := 9223372036854775808
 abbrev u32Mod : Nat := 4294967296
-abbrev lqb0Magic : Nat := 0x3042514C
+abbrev lqb0Magic : Nat := 0x4142514C
 abbrev maxBufLen : Nat := 134217728
 abbrev maxArenaLen : Nat := 268435456
 abbrev maxAllowedDepth : Nat := 256

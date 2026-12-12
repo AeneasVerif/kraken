@@ -132,6 +132,11 @@ public structure ImageWitness where
   entryHints : List Nat
   syms : List Nat
 
+/-- Unpack `n` consecutive little-endian 32-bit unsigned integers from `p` onto `tl`. -/
+@[expose] public def unpackNat32Onto : Nat → Nat → List Nat → List Nat
+  | 0, _, tl => tl
+  | n + 1, p, tl => (p % (2 ^ 32)) :: unpackNat32Onto n (p >>> 32) tl
+
 /-- Label resolver of one instruction: only the label with index `h` resolves. -/
 @[expose] public def hintLookup (t : LabelTree) (nLabels h : Nat) (sym : String) : Option Nat :=
   if h ≤ nLabels then

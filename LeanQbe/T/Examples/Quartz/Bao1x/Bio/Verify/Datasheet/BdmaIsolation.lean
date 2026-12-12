@@ -16,7 +16,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRdConservati
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWrConservation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Cdc
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Filter
-public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCrossbarNoEco13
 
 /-!
 # Baochip-1x BIO Layer L4: End-to-End BDMA Security & Address-Filter Isolation
@@ -77,7 +76,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Cdc
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcRd
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcWr
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Filter
-open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCrossbarNoEco13
 
 public section
 
@@ -461,9 +459,47 @@ theorem bdma_end_to_end_protected_exclusion
   rw [hF.2.2.1, hF.2.2.2]
   exact ⟨hmIso.1, hmIso.2, hpIso.1, hpIso.2, hmExcl.1, hmExcl.2, hpExcl.1, hpExcl.2⟩
 
+private theorem xbarRdOut_rvalid_eq_sReg (inputs : Nat → CrossbarRdIn) (k : Nat) :
+    (CrossbarRdOut.ofQ
+      (qCrossbarRd.outAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k)).s.r.valid =
+    (CrossbarRdState.ofQ
+      (qCrossbarRd.stateAt crossbarRdResetState.toQ
+        (fun i => (inputs i).toQ) k)).sReg.s_axil_rvalid_reg := by
+  have hStep := congrArg Prod.snd
+    (qCrossbarRd_step_eq
+      (CrossbarRdState.ofQ
+        (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k))
+      (inputs k))
+  dsimp only at hStep
+  change (CrossbarRdOut.ofQ
+    (qCrossbarRd.stepFn (qCrossbarRd.stateAt _ _ k) (inputs k).toQ).2).s.r.valid = _
+  rw [← CrossbarRdState.toQ_ofQ (qCrossbarRd.stateAt _ _ k), hStep]
+  rfl
+
+private theorem bdma_noEco_to_rdNoEco13 (s0 : BdmaSysState) (tr : Nat → BdmaSysIn)
+    (hXbar0 : s0.xbar = crossbarResetState) (hTickA : ∀ k, (tr k).tick_aclk = 1#1)
+    (hNoEco : ∀ k, (bdmaSysOutAt s0 tr k).xbarOut.s.r.valid = 1#1 →
+      (xbarInAt s0 tr k).s.rready = 1#1)
+    (k : Nat) :
+    let st := CrossbarRdState.ofQ
+      (qCrossbarRd.stateAt crossbarRdResetState.toQ
+        (fun i => (crossbarInToRd (xbarInAt s0 tr i)).toQ) k)
+    rdNoEco13Backpressure st.sReg (crossbarInToRd (xbarInAt s0 tr k)).s.rready := by
+  dsimp only
+  intro ⟨_, hv, hr0⟩
+  have hOutK := bdmaSysOutAt_xbar s0 tr hXbar0 hTickA k
+  have hValid : (bdmaSysOutAt s0 tr k).xbarOut.s.r.valid = 1#1 := by
+    rw [hOutK, qCrossbar_outAt_decomposes crossbarResetState (xbarInAt s0 tr) k]
+    exact (xbarRdOut_rvalid_eq_sReg (fun i => crossbarInToRd (xbarInAt s0 tr i)) k).trans hv
+  have hr1 := hNoEco k hValid
+  change (xbarInAt s0 tr k).s.rready = 0#1 at hr0
+  rw [hr1] at hr0
+  exact absurd hr0 (by decide)
+
 /-- **Crossbar Window Isolation & Out-of-Window `DECERR` on the Composed BDMA Path (`<= std3`):**
-Composes `qCrossbar_bdma_isolation_trace` and `qCrossbar_unmapped_decerr_trace_noEco13` on the
-`aclk` crossbar input stream `xbarInAt s0 tr` driven by `stepBdmaSys`:
+Composes S6a's `qCrossbar_bdma_isolation_trace`, `qCrossbarWr_unmapped_decerr_trace`, and
+`qCrossbarRd_unmapped_decerr_trace_safe` directly on the `aclk` crossbar input stream
+`xbarInAt s0 tr` driven by `stepBdmaSys`:
 1. **Window isolation:** whenever `xbarInAt s0 tr` is AXI4-Lite-stable, every valid request routed
    to `peri_cdc` (`m0`) lies strictly in `0x4000_0000/29` (`inPeriWindow`) and every valid request
    routed to `mem_cdc` (`m1`) lies strictly in `0x6000_0000/29` (`inMemWindow`).
@@ -499,16 +535,16 @@ theorem bdma_crossbar_window_and_decerr_trace
       out.m0.ar.valid = 0#1 ∧ out.m1.ar.valid = 0#1 ∧
       (out.s.r.valid = 1#1 → out.s.r.resp = axilRespDecerr ∧ out.s.r.data = 0#32)) := by
   have hOut := bdmaSysOutAt_xbar s0 tr hXbar0 hTickA
-  have hDec := qCrossbar_unmapped_decerr_trace_noEco13 (xbarInAt s0 tr)
   refine ⟨?_, ?_, ?_⟩
   · intro hStab t; dsimp only; rw [hOut t]
     exact qCrossbar_bdma_isolation_trace (xbarInAt s0 tr) hStab t
-  · intro hUnmWr t; dsimp only; rw [hOut t]
-    exact hDec.1 hUnmWr t
-  · intro hUnmRd hNoEco t; dsimp only; rw [hOut t]
-    have hNoEco' : noEco13Crossbar (xbarInAt s0 tr) := fun k hv =>
-      hNoEco k (by rw [hOut k]; exact hv)
-    exact hDec.2 hUnmRd hNoEco' t
+  · intro hUnmWr t; dsimp only
+    rw [hOut t, qCrossbar_outAt_decomposes crossbarResetState (xbarInAt s0 tr) t]
+    exact qCrossbarWr_unmapped_decerr_trace (fun i => crossbarInToWr (xbarInAt s0 tr i)) hUnmWr t
+  · intro hUnmRd hNoEco t; dsimp only
+    rw [hOut t, qCrossbar_outAt_decomposes crossbarResetState (xbarInAt s0 tr) t]
+    exact qCrossbarRd_unmapped_decerr_trace_safe (fun i => crossbarInToRd (xbarInAt s0 tr i))
+      hUnmRd (bdma_noEco_to_rdNoEco13 s0 tr hXbar0 hTickA hNoEco) t
 
 /-! ## 3. Silicon Wiring Quirk (`bio_bdma.sv:1478`) & Unmatchable Top Page (`<= std3`) -/
 
@@ -797,90 +833,10 @@ theorem bdma_single_owner_write_txn
   exact ⟨by rw [hEq0]; exact hOwner0,
          fun j' hj' => dmaArb_at_most_one_owner _ j' j hj' (by rw [hEq0]; exact hOwner0)⟩
 
-private theorem qCrossbarWr_single_outstanding_immune_realizable (inputs : Nat → CrossbarWrIn)
-    (hNoRst : ∀ k, (inputs k).rst = 0#1)
-    (hSingle : ∀ k,
-      let st := CrossbarWrState.ofQ
-        (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
-      (wrActiveTxn st > 0 ∨ st.sWCtl.w_select_valid_reg = 1#1 ∨ st.sAddr.m_wc_valid_reg = 1#1 ∨
-       st.sAddr.m_axil_avalid_reg = 1#1 ∨ st.m0.arb.grant_reg = 1#1 ∨ st.m1.arb.grant_reg = 1#1) →
-      st.sAddr.state_reg = 0#1 → st.sAddr.s_axil_aready_reg = 0#1 → (inputs k).s.aw.valid = 0#1)
-    (hNoUnsol0 : ∀ k,
-      let st := CrossbarWrState.ofQ
-        (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
-      st.m0.fifo.fifo_wr_ptr_reg = st.m0.fifo.fifo_rd_ptr_reg → (inputs k).m0.b.valid = 0#1)
-    (hNoUnsol1 : ∀ k,
-      let st := CrossbarWrState.ofQ
-        (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
-      st.m1.fifo.fifo_wr_ptr_reg = st.m1.fifo.fifo_rd_ptr_reg → (inputs k).m1.b.valid = 0#1)
-    (t : Nat) :
-    let st := CrossbarWrState.ofQ
-      (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) t)
-    wrActiveTxn st ≤ 1 ∧ wrDecerrMasterQuiet st (inputs t) ∧ wrWReadySafe st := by
-  let stAt (k : Nat) := CrossbarWrState.ofQ
-    (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
-  let masked (k : Nat) : CrossbarWrIn :=
-    if (stAt k).sAddr.s_axil_aready_reg = 1#1 then
-      { inputs k with s := { (inputs k).s with aw := { (inputs k).s.aw with valid := 0#1 } } }
-    else inputs k
-  have hSameSt : ∀ k,
-      qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (masked i).toQ) k =
-      qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k := by
-    intro k
-    induction k with
-    | zero => rfl
-    | succ m ih =>
-      simp only [QSeqModule.stateAt, ih]
-      have hToQ : (stAt m).toQ =
-          qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) m :=
-        CrossbarWrState.toQ_ofQ _
-      rw [← hToQ]
-      dsimp only [masked]
-      split
-      · rename_i hAr1
-        let mIn : CrossbarWrIn :=
-          { inputs m with s := { (inputs m).s with aw := { (inputs m).s.aw with valid := 0#1 } } }
-        have h1 := congrArg Prod.fst (qCrossbarWr_step_eq (stAt m) mIn)
-        have h2 := congrArg Prod.fst (qCrossbarWr_step_eq (stAt m) (inputs m))
-        dsimp only at h1 h2
-        have hSpec : (crossbarWrStepSpec (stAt m) mIn).1 =
-            (crossbarWrStepSpec (stAt m) (inputs m)).1 := by
-          dsimp only [crossbarWrStepSpec, crossbarWrMasterSpec, crossbarAddrWrSpec, mIn]
-          rw [hNoRst m, hAr1]; simp
-        have hEq : CrossbarWrState.ofQ (qCrossbarWr.stepFn (stAt m).toQ mIn.toQ).1 =
-            CrossbarWrState.ofQ (qCrossbarWr.stepFn (stAt m).toQ (inputs m).toQ).1 := by
-          rw [h1, h2, hSpec]
-        exact (CrossbarWrState.toQ_ofQ _).symm.trans ((congrArg CrossbarWrState.toQ hEq).trans
-          (CrossbarWrState.toQ_ofQ _))
-      · rfl
-  have hM := qCrossbarWr_single_outstanding_immune masked
-    (fun k => by dsimp only [masked]; split <;> exact hNoRst k)
-    (fun k hB hS0 => by
-      dsimp only [masked] at hB hS0 ⊢
-      rw [hSameSt k] at hB hS0
-      split
-      · rfl
-      · rename_i hNe1
-        have hAr0 : (stAt k).sAddr.s_axil_aready_reg = 0#1 := by
-          have hc : ∀ b : BitVec 1, b = 0#1 ∨ b = 1#1 := by decide
-          rcases hc (stAt k).sAddr.s_axil_aready_reg with h | h
-          · exact h
-          · exact absurd h hNe1
-        exact hSingle k hB hS0 hAr0)
-    (fun k hEq => by rw [hSameSt k] at hEq; dsimp only [masked]; split <;> exact hNoUnsol0 k hEq)
-    (fun k hEq => by rw [hSameSt k] at hEq; dsimp only [masked]; split <;> exact hNoUnsol1 k hEq) t
-  dsimp only at hM ⊢
-  rw [hSameSt t] at hM
-  refine ⟨hM.1, ?_, hM.2.2⟩
-  intro hv hd
-  have hDQ := hM.2.1 hv hd
-  dsimp only [masked] at hDQ
-  split at hDQ <;> exact hDQ
-
 /-- **End-to-End 1:1 Request-Response, Master-FIFO, `W`-Channel, Erratum Immunity & CDC
 Conservation on `bdmaSysStateAt` (`<= std3`):**
-Composes `qCrossbar_req_rsp_conservation_trace_noEco13`,
-`qCrossbarRd_single_outstanding_immune_noEco13`, `qCrossbarWr_single_outstanding_immune`,
+Composes S6a's `qCrossbar_req_rsp_conservation_trace_safe`,
+`qCrossbarRd_single_outstanding_immune`, `qCrossbarWr_single_outstanding_immune`,
 `qCrossbar_master_and_w_conservation_trace`, and `cdc_trace_safety` directly on the single
 unified `bdmaSysStateAt s0 tr` trace (under the realizable `noEco13` condition
 `out.s.r.valid = 1#1 → s.rready = 1#1`, NOT the unrealizable `∀ k, s.rready = 1#1`):
@@ -998,8 +954,7 @@ theorem bdma_crossbar_and_cdc_conservation_trace
   have hOutEq := bdmaSysOutAt_xbar s0 tr hXbar0 hTickA
   have hRst0 : ∀ k, (xbarInAt s0 tr k).rst = 0#1 := fun k => by
     dsimp only [xbarInAt]; rw [hNoRst k]; rfl
-  have hNoEco' : noEco13Crossbar (xbarInAt s0 tr) := fun k hv =>
-    hNoEco k (by rw [hOutEq k]; exact hv)
+  have hNoEcoRd := bdma_noEco_to_rdNoEco13 s0 tr hXbar0 hTickA hNoEco
   have hStDec : ∀ k,
       (bdmaSysStateAt s0 tr k).xbar =
       { wr := CrossbarWrState.ofQ (qCrossbarWr.stateAt crossbarWrResetState.toQ
@@ -1009,10 +964,9 @@ theorem bdma_crossbar_and_cdc_conservation_trace
     rw [hStEq k]; exact qCrossbar_stateAt_decomposes crossbarResetState (xbarInAt s0 tr) k
   have hRdImm : ∀ k, rdDecerrMasterQuiet (bdmaSysStateAt s0 tr k).xbar.rd
       (crossbarInToRd (xbarInAt s0 tr k)) := fun k => by
-    have h := (qCrossbarRd_single_outstanding_immune_noEco13
+    have h := (qCrossbarRd_single_outstanding_immune
       (fun i => crossbarInToRd (xbarInAt s0 tr i))
-      (fun i => hRst0 i)
-      (fun i hv => hNoEco' i (by rw [qCrossbar_outAt_decomposes]; exact hv))
+      (fun i => hRst0 i) hNoEcoRd
       (fun i => by have := hSingleRd i; rwa [hStDec i] at this)
       (fun i => by have := hNoUnsolRd0 i; rwa [hStDec i] at this)
       (fun i => by have := hNoUnsolRd1 i; rwa [hStDec i] at this) k).2.2
@@ -1020,14 +974,20 @@ theorem bdma_crossbar_and_cdc_conservation_trace
   have hWrImm : ∀ k,
       wrDecerrMasterQuiet (bdmaSysStateAt s0 tr k).xbar.wr (crossbarInToWr (xbarInAt s0 tr k)) ∧
       wrWReadySafe (bdmaSysStateAt s0 tr k).xbar.wr := fun k => by
-    have h := (qCrossbarWr_single_outstanding_immune_realizable
+    have h := (qCrossbarWr_single_outstanding_immune
       (fun i => crossbarInToWr (xbarInAt s0 tr i))
       (fun i => hRst0 i)
       (fun i => by have := hSingleWr i; rwa [hStDec i] at this)
       (fun i => by have := hNoUnsolWr0 i; rwa [hStDec i] at this)
       (fun i => by have := hNoUnsolWr1 i; rwa [hStDec i] at this) k).2
     rwa [hStDec k]
-  have hx := qCrossbar_req_rsp_conservation_trace_noEco13 (xbarInAt s0 tr) hRst0 hStable hNoEco' t
+  have hNoEcoXb : ∀ k,
+      let st := CrossbarState.ofQ
+        (qCrossbar.stateAt crossbarResetState.toQ (fun i => (xbarInAt s0 tr i).toQ) k)
+      rdNoEco13Backpressure st.rd.sReg (xbarInAt s0 tr k).s.rready := fun k => by
+    dsimp only; rw [qCrossbar_stateAt_decomposes crossbarResetState (xbarInAt s0 tr) k]
+    exact hNoEcoRd k
+  have hx := qCrossbar_req_rsp_conservation_trace_safe (xbarInAt s0 tr) hRst0 hStable hNoEcoXb t
   have hmw := qCrossbar_master_and_w_conservation_trace (xbarInAt s0 tr) hRst0
     (fun k => by rw [← hStEq k]; exact hRdImm k)
     (fun k => by rw [← hStEq k]; exact (hWrImm k).1)

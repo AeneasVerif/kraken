@@ -1,7 +1,9 @@
 module
 
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
+import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Wasm.Decode
+meta import LeanQbe.T.Logic.BvBitsTactics
 import LeanQbe.T.Wasm.Normalize
 import LeanQbe.T.Wasm.Pipeline
 import LeanQbe.T.Wasm.Safety
@@ -392,7 +394,7 @@ theorem gap6_memFill_atomic_on_oof (Γ : Env) (vmCtx memBase memLen memCap : Bit
     (sep_cast hm (by ac_rfl)), ?_⟩
   wasm_wp_lets; rw [wp_jnz_]
   have hBnd : ((0#32 : BitVec 32).setWidth 64 + (4#32 : BitVec 32).setWidth 64).ule memLen =
-      true := by c0_bv_omega
+      true := by c0_bv_bits
   refine ⟨fun _ => ?_, fun hnot => by exfalso; rw [arg_var_val, hBnd] at hnot; cases hnot⟩
   simp only [emitBulkFuelCheck]; wasm_wp_lets; rw [wp_jnz_]
   refine ⟨fun hok => by exfalso; revert hok; decide, fun _ => ?_⟩

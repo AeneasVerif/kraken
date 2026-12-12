@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Arm64.IselPairLemmas
 import LeanQbe.T.Arm64.Regs
-meta import Lean.Elab.Tactic
 
 /-!
 # Multi-Directive Block Soundness (`IselPairLemmas2`)
@@ -24,61 +23,28 @@ namespace LeanQbe.T.Arm64
 open Std
 open LeanQbe.T
 
-section OpInterpNoRealize
-
-open Lean Meta Elab Tactic
-
-private meta def opWhnf (e : Lean.Expr) : MetaM Lean.Expr :=
-  withConfig (fun c => { c with beta := true, zeta := true, iota := true, proj := .yes })
-    (whnfCore e)
-
-private meta def opUnfoldConst? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
-  let fn := e.getAppFn
-  let some nm := fn.constName? | return none
-  let env ← getEnv
-  let some ci := env.find? nm | return none
-  let some val := ci.value? | return none
-  return some ((val.instantiateLevelParams ci.levelParams fn.constLevels!).betaRev e.getAppRevArgs)
-
-private meta def opHasCtorArg (args : Array Lean.Expr) : MetaM Bool := do
-  for a in args do
-    if (← isConstructorApp (← opWhnf a)) then
-      return true
-  return false
-
-private meta def opReduceStep (e : Lean.Expr) : MetaM Lean.TransformStep := do
-  if !(e.isAppOf ``Operation.interp) then return .continue
-  if !(← opHasCtorArg e.getAppArgs) then return .continue
-  let base := (``Operation.interp).toString
-  let mut cur := e
-  for _ in [:8] do
-    let some nm := cur.getAppFn.constName? | break
-    let s := nm.toString
-    if nm == ``Operation.interp || s == base ++ ".match_3" then
-      let some u ← opUnfoldConst? cur | break
-      cur ← opWhnf u
-    else if s.contains "_sparseCasesOn_" then
-      cur ← whnf cur
-    else
-      break
-  return .visit cur
-
-private meta def dsimpOpInterpTac : TacticM Unit := do
-  let g ← getMainGoal
-  g.withContext do
-    let tgt ← instantiateMVars (← g.getType)
-    let tgt' ← Meta.transform (m := MetaM) tgt (pre := opReduceStep)
-    if tgt' != tgt then
-      replaceMainGoal [← g.replaceTargetDefEq tgt']
-
-end OpInterpNoRealize
-
-local syntax "dsimp_op_interp" : tactic
-local elab_rules : tactic
-  | `(tactic| dsimp_op_interp) => dsimpOpInterpTac
-
 private theorem opt_none_ne_some {α : Type} {P : Prop} {x : α} (h : (none : Option α) = some x) :
     P := nomatch h
+
+private theorem op_interp_add_e [Kraken.Labels] {w : RegWidth} {dst src1 src2 p next jmp}
+    {s : MachineData} :
+    Operation.interp (w := w) (.ADD_e dst src1 src2) p s next jmp =
+      s.setRegOrSp dst (s.regs.getRegOrSp src1 + src2.interp s.regs p) next := rfl
+
+private theorem op_interp_add_s [Kraken.Labels] {w : RegWidth} {dst src1 src2 p next jmp}
+    {s : MachineData} :
+    Operation.interp (w := w) (.ADD_s dst src1 src2) p s next jmp =
+      s.setRegOrZr dst (s.regs.getRegOrZr src1 + src2.interp s.regs p) next := rfl
+
+private theorem op_interp_orr_s [Kraken.Labels] {w : RegWidth} {dst src1 src2 p next jmp}
+    {s : MachineData} :
+    Operation.interp (w := w) (.ORR_s dst src1 src2) p s next jmp =
+      s.setRegOrZr dst (s.regs.getRegOrZr src1 ||| src2.interp s.regs p) next := rfl
+
+private theorem op_interp_ubfm [Kraken.Labels] {w : RegWidth} {dst src immr imms p next jmp}
+    {s : MachineData} :
+    Operation.interp (w := w) (.UBFM dst src immr imms) p s next jmp =
+      s.setRegOrZr dst (evalUBFM (s.regs.getRegOrZr src) immr imms) next := rfl
 
 private theorem bool_false_ne_true {P : Prop} (h : false = true) : P := nomatch h
 
@@ -429,7 +395,7 @@ private theorem cand_comm_otherLoad_iff [Kraken.Labels] {w : RegWidth} {r1 : Reg
     · rintro ⟨hsp2, i2, hi2, hsp1, i1, hi1, hp⟩
       exact ⟨hsp1, i1, hi1, hsp2, i2, hi2, by rwa [hcomm]⟩
 
-public theorem dirCommutesWithCand_effects_iff [Kraken.Labels] {c : PairCand} {d : Directive}
+private theorem dirCommutesWithCand_effects_iff [Kraken.Labels] {c : PairCand} {d : Directive}
     (h : dirCommutesWithCand c d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -468,7 +434,7 @@ public theorem dirCommutesWithCand_effects_iff [Kraken.Labels] {c : PairCand} {d
             simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
             exact cand_comm_otherLoad_iff ho h.1.1 h.1.2 h.2 s p next jmp post
 
-public theorem pairCand_comm_list_iff [Kraken.Labels] {c : PairCand} {mid : List Directive}
+private theorem pairCand_comm_list_iff [Kraken.Labels] {c : PairCand} {mid : List Directive}
     (h : ∀ d ∈ mid, dirCommutesWithCand c d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -486,7 +452,7 @@ public theorem pairCand_comm_list_iff [Kraken.Labels] {c : PairCand} {mid : List
     exact isPureDir_all_iff (dirCommutesWithCand_isPureDir hd) s p p _ _ jmp jmp post post
       fun s' => ih hrest s'
 
-public theorem pairGapSplit_effects_iff [Kraken.Labels] {orig : List Directive} {sink : Bool}
+private theorem pairGapSplit_effects_iff [Kraken.Labels] {orig : List Directive} {sink : Bool}
     {dp : Directive} {mid : List Directive} (h : pairGapSplit? orig = some (sink, dp, mid))
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
@@ -554,7 +520,7 @@ public theorem pairGapSplit_effects_iff [Kraken.Labels] {orig : List Directive} 
                 dsimp only [interpList]
                 exact pairStep_effects_iff hs p p p s1 next jmp jmp jmp post
 
-public theorem pairLocalAux_effects_iff [Kraken.Labels] (fuel : Nat) (ds : List Directive)
+private theorem pairLocalAux_effects_iff [Kraken.Labels] (fuel : Nat) (ds : List Directive)
     (hp : ∀ d ∈ ds, isPureDir d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -625,7 +591,7 @@ public theorem pairLocalAux_effects_iff [Kraken.Labels] (fuel : Nat) (ds : List 
                     s1 next
           · rw [ite_eq_right hlen]; exact hrec
 
-public theorem pairLocal_effects_iff [Kraken.Labels] (ds : List Directive)
+private theorem pairLocal_effects_iff [Kraken.Labels] (ds : List Directive)
     (hp : ∀ d ∈ ds, isPureDir d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -633,7 +599,7 @@ public theorem pairLocal_effects_iff [Kraken.Labels] (ds : List Directive)
       (interpList (pairLocal ds) s p next jmp).All post :=
   pairLocalAux_effects_iff ds.length ds hp s p next jmp post
 
-public theorem pairLocal2_effects_iff [Kraken.Labels] (ds : List Directive)
+private theorem pairLocal2_effects_iff [Kraken.Labels] (ds : List Directive)
     (hp : ∀ d ∈ ds, isPureDir d = true) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -643,7 +609,7 @@ public theorem pairLocal2_effects_iff [Kraken.Labels] (ds : List Directive)
     pairLocal_effects_iff (pairLocal ds) (pairLocal_isPureDir ds hp)]
   rfl
 
-public theorem pairWindow_effects_iff [Kraken.Labels] {orig out : List Directive}
+private theorem pairWindow_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairWindow? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
@@ -666,7 +632,7 @@ public theorem pairWindow_effects_iff [Kraken.Labels] {orig out : List Directive
 
 /-! ## 2. Duplicate Indexed-Address CSE (`pairDupAddIdx?`) Soundness -/
 
-public theorem addIdxExpr_all_iff [Kraken.Labels] {d : Directive} {rd rb ri : XReg} {zext : Bool}
+private theorem addIdxExpr_all_iff [Kraken.Labels] {d : Directive} {rd rb ri : XReg} {zext : Bool}
     {amt : MemExtendAmount} (h : addIdxExpr? d = some (rd, rb, ri, zext, amt))
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
@@ -711,7 +677,7 @@ public theorem addIdxExpr_all_iff [Kraken.Labels] {d : Directive} {rd rb ri : XR
       rcases hcases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       all_goals
         dsimp only [_root_.Directive.interp, Instr.interp]
-        dsimp_op_interp
+        dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
         dsimp only [ShiftRegExpr.interp, MachineData.setRegOrZr, idxAddrVal, wr]
         simp only [Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64,
           Kraken.Effects.All, Bool.false_eq_true, ↓reduceIte]
@@ -739,7 +705,7 @@ public theorem addIdxExpr_all_iff [Kraken.Labels] {d : Directive} {rd rb ri : XR
           all_goals
             cases Option.some.inj ha
             dsimp only [_root_.Directive.interp, Instr.interp]
-            dsimp_op_interp
+            dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
             dsimp only [ExtOrImmReg.interp, ExtRegExpr.interp, BitVec.apply_extend,
               MachineData.setRegOrSp, Reg64s.getRegOrZr64, RegOrZr.base, RegWidth.bits,
               MemWidth.bits, idxAddrVal, wr]
@@ -747,19 +713,19 @@ public theorem addIdxExpr_all_iff [Kraken.Labels] {d : Directive} {rd rb ri : XR
               Kraken.Effects.All, ↓reduceIte, hext]
     | _ => first | exact opt_none_ne_some h | (cases ‹RegWidth› <;> exact opt_none_ne_some h)
 
-public theorem mkMov64_all_iff [Kraken.Labels] (rd rs : XReg) (s : MachineData) (p : Std.Rco Int64)
+private theorem mkMov64_all_iff [Kraken.Labels] (rd rs : XReg) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
     ((mkMov64 rd rs).interp s p next jmp).All post ↔
       (next (wr s rd (s.regs.getXReg rs).toBitVec)).All post := by
   dsimp only [mkMov64, _root_.Directive.interp, Instr.interp]
-  dsimp_op_interp
+  dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
   dsimp only [ShiftRegExpr.interp, MachineData.setRegOrZr, wr]
   simp only [Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64, Kraken.Effects.All]
   have hxzr : s.regs.getRegOrZr (.low .XZR .W64) = 0#64 := rfl
   rw [hxzr, show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero, BitVec.zero_or]
 
-public theorem dirNoWriteReg_interp_inv [Kraken.Labels] {d : Directive} {xs : List XReg}
+private theorem dirNoWriteReg_interp_inv [Kraken.Labels] {d : Directive} {xs : List XReg}
     (h : ∀ x ∈ xs, dirNoWriteReg d x = true) (hne : xs ≠ [])
     (s : MachineData) (p : Std.Rco Int64)
     (next1 next2 : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
@@ -883,12 +849,12 @@ private theorem setRegOrZr_setXReg_same_of_conflict {w : RegWidth} (regs : Reg64
     | W64 => exact Reg64s.setXReg_setXReg_same regs r v1 v2
     | W32 => exact Reg64s.setXReg_setXReg_same regs r v1 (v2.zeroExtend 64)
 
-public theorem pairDupAddIdx_effects_iff [Kraken.Labels] {orig out : List Directive}
+private theorem pairDupAddIdx_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairDupAddIdx? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
     (interpList orig s p next jmp).All post ↔ (interpList out s p next jmp).All post := by
-  dsimp only [pairDupAddIdx?] at h
+  delta pairDupAddIdx? at h
   split at h
   · cases orig with
     | nil => simp at h
@@ -1591,12 +1557,12 @@ private theorem shiftAnchorList_sim_self [Kraken.Labels] {xb : XReg} {anchor : I
     exact isPureDir_all_iff hd_p s p p _ _ jmp jmp post post fun s1 =>
       ih (fun x hx => hds x (List.mem_cons_of_mem _ hx)) s1 next
 
-public theorem pairAnchorSelf_effects_iff [Kraken.Labels] {orig out : List Directive}
+private theorem pairAnchorSelf_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairAnchorSelf? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
     (interpList orig s p next jmp).All post ↔ (interpList out s p next jmp).All post := by
-  dsimp only [pairAnchorSelf?] at h
+  delta pairAnchorSelf? at h
   split at h
   · cases orig with
     | nil => simp at h
@@ -1752,7 +1718,7 @@ private theorem pairAnchorKilledAux_effects_iff [Kraken.Labels] {pref : List Dir
     (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
     (interpList (pref ++ [killDir] ++ tail) s p next jmp).All post ↔
       (interpList out s p next jmp).All post := by
-  dsimp only [pairAnchorKilledAux?] at h
+  delta pairAnchorKilledAux? at h
   cases pref with
   | nil => simp at h
   | cons d0 rest =>
@@ -1805,12 +1771,12 @@ private theorem pairAnchorKilledAux_effects_iff [Kraken.Labels] {pref : List Dir
             · cases h
         · cases h
 
-public theorem pairAnchorKilled_effects_iff [Kraken.Labels] {orig out : List Directive}
+private theorem pairAnchorKilled_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairAnchorKilled? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
     (interpList orig s p next jmp).All post ↔ (interpList out s p next jmp).All post := by
-  dsimp only [pairAnchorKilled?] at h
+  delta pairAnchorKilled? at h
   split at h
   · cases hrev : orig.reverse with
     | nil => simp [hrev] at h
@@ -1835,12 +1801,12 @@ public theorem pairAnchorKilled_effects_iff [Kraken.Labels] {orig out : List Dir
       · cases h
   · cases h
 
-public theorem pairAnchorRev_effects_iff [Kraken.Labels] {orig out : List Directive}
+private theorem pairAnchorRev_effects_iff [Kraken.Labels] {orig out : List Directive}
     (h : pairAnchorRev? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
     (interpList orig s p next jmp).All post ↔ (interpList out s p next jmp).All post := by
-  dsimp only [pairAnchorRev?] at h
+  delta pairAnchorRev? at h
   split at h
   · cases orig with
     | nil => simp at h
@@ -1912,7 +1878,7 @@ private theorem ubfm_add_eq_add [Kraken.Labels] (w : RegWidth) (rd1 rn1 rd2 : XR
         s p next jmp).All post := by
   cases w
   · dsimp only [interpList, _root_.Directive.interp, Instr.interp]
-    dsimp_op_interp
+    dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
     dsimp only [ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrZr,
       MachineData.setRegOrSp, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setRegOrSp,
       Reg64s.setRegOrSp64, RegWidth.bits, MemWidth.bits] at heq ⊢
@@ -1925,7 +1891,7 @@ private theorem ubfm_add_eq_add [Kraken.Labels] (w : RegWidth) (rd1 rn1 rd2 : XR
       simp [BitVec.take, hi, show i < 64 by omega]
     rw [hlo]
   · dsimp only [interpList, _root_.Directive.interp, Instr.interp]
-    dsimp_op_interp
+    dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
     dsimp only [ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrZr,
       MachineData.setRegOrSp, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setRegOrSp,
       Reg64s.setRegOrSp64, RegWidth.bits, MemWidth.bits] at heq ⊢
@@ -2092,7 +2058,7 @@ private theorem pairDupUbfmAdd_effects_iff [Kraken.Labels] {orig out : List Dire
     intro k1 k2 hk
     cases w1
     · dsimp only [_root_.Directive.interp, Instr.interp]
-      dsimp_op_interp
+      dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
       dsimp only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64,
         RegWidth.bits, MemWidth.bits]
       simp only [getRegOrZr_reg, Kraken.Effects.All]
@@ -2102,7 +2068,7 @@ private theorem pairDupUbfmAdd_effects_iff [Kraken.Labels] {orig out : List Dire
         UInt64.toBitVec_ofBitVec]
       apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.take, hi, show i < 64 by omega]
     · dsimp only [_root_.Directive.interp, Instr.interp]
-      dsimp_op_interp
+      dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
       dsimp only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64,
         RegWidth.bits, MemWidth.bits]
       simp only [getRegOrZr_reg, Kraken.Effects.All]
@@ -2185,7 +2151,7 @@ public theorem pairBlock_isPureDir {orig out : List Directive} (h : pairBlock? o
   cases h1 : pairAnchorSelf? orig with
   | some q =>
     simp only [h1, Option.some.injEq] at h; subst h
-    dsimp only [pairAnchorSelf?] at h1
+    delta pairAnchorSelf? at h1
     split at h1
     · cases orig with
       | nil => simp at h1
@@ -2253,7 +2219,7 @@ public theorem pairBlock_isPureDir {orig out : List Directive} (h : pairBlock? o
           (∀ d ∈ pref, isPureDir d = true) ∧ isPureDir killDir = true ∧
             (∀ d ∈ out', isPureDir d = true) := by
         intro pref killDir tail out' hka htP
-        dsimp only [pairAnchorKilledAux?] at hka
+        delta pairAnchorKilledAux? at hka
         cases pref with
         | nil => simp at hka
         | cons d0 rest =>
@@ -2293,7 +2259,7 @@ public theorem pairBlock_isPureDir {orig out : List Directive} (h : pairBlock? o
                       · exact htP d ht
                   · cases hka
               · cases hka
-      dsimp only [pairAnchorKilled?] at h2; split at h2
+      delta pairAnchorKilled? at h2; split at h2
       · cases hrev : orig.reverse with
         | nil => simp [hrev] at h2
         | cons dLast pref1Rev =>
@@ -2334,7 +2300,7 @@ public theorem pairBlock_isPureDir {orig out : List Directive} (h : pairBlock? o
       cases h3 : pairAnchorRev? orig with
       | some q =>
         simp only [h3, Option.some.injEq] at h; subst h
-        dsimp only [pairAnchorRev?] at h3; split at h3
+        delta pairAnchorRev? at h3; split at h3
         · cases orig with
           | nil => simp at h3
           | cons d0 tail =>
@@ -2376,7 +2342,7 @@ public theorem pairBlock_isPureDir {orig out : List Directive} (h : pairBlock? o
         cases h4 : pairDupAddIdx? orig with
         | some q =>
           simp only [h4, Option.some.injEq] at h; subst h
-          dsimp only [pairDupAddIdx?] at h4; split at h4
+          delta pairDupAddIdx? at h4; split at h4
           · cases orig with
             | nil => simp at h4
             | cons dAdd1 rest =>

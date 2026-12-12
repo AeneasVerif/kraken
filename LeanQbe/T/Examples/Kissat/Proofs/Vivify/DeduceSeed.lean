@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.ControlComb
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -59,7 +60,8 @@ public theorem dedSubOk_ref {h : FullHdr} {vs : ArrVals} {r : BitVec 32}
 /-! ## 2. `ded_p1b_large_wp` -/
 
 /-- Seeding from falsified large clause `src_cr`. -/
-public abbrev dedP1bLargeExpr (hp pVars pMark pLevel pArena pWs1 : Val i64)
+@[expose] public noncomputable def dedP1bLargeExpr
+    (hp pVars pMark pLevel pArena pWs1 : Val i64)
     (cref _sz src_cr : Val i32) (Jexit : Cont [i64]) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p =>
     Expr.jump Jexit (Arg.var p.fst, ())) Blocks.nil) fun J31 =>

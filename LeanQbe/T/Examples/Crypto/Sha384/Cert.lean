@@ -100,7 +100,7 @@ public theorem sha384Fi_spec6At :
       show (3#64 == 1#64) = false by decide, show (3#64 == 2#64) = false by decide,
       beq_self_eq_true, Bool.false_and, Bool.true_and, Bool.false_or,
       Bool.and_eq_true, decide_eq_true_eq] at hv
-    exact hv.2.1.1.1.1
+    exact hv.2.1.1.1
   have houtLen := fiModeOut384_length hdr.p0.toBitVec hdr.p1.toBitVec in1 bs2 hmode h3le
   have hfitO : (fiModeOut384 hdr.p0.toBitVec hdr.p1.toBitVec in1 bs2).length +
       (List.replicate (fiModeWorkLen384 hdr.p0.toBitVec) (0 : UInt8)).length ≤ 2 ^ 64 := by
@@ -144,7 +144,8 @@ public theorem sha384Fi_spec6At :
 
 /-- Standard exported symbols realized on native x86-64 / AArch64 targets. -/
 @[expose] public def sha384Exports : List Sym :=
-  ["sha384_hash", "hmac_sha384", "hkdf_extract_sha384", "hkdf_expand_sha384"]
+  ["sha384_hash", "hmac_sha384", "hmac_sha384_verify",
+    "hkdf_extract_sha384", "hkdf_expand_sha384"]
 
 /-- C ABI for `sha384_hash(out48, msg, mlen, work960)` -> `rc`:
 `ins = #[msg]`, scratch `#[48, sha384HashWorkBytes]`, read back `48`-byte digest. -/
@@ -158,6 +159,12 @@ public theorem sha384Fi_spec6At :
   NativeAbi.ofArgs #[.scratchPtr 0, .ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 1]
     #[48, hmacSha384WorkBytes] #[(0, 48)]
 
+/-- C ABI for `hmac_sha384_verify(tag48, key, key_len, msg, msg_len, work1200)` -> `rc`:
+`ins = #[tag, key, msg]`, scratch `#[hmacSha384VerifyWorkBytes]`, returns `1` iff valid tag. -/
+@[expose] public def hmacSha384VerifyAbi : NativeAbi :=
+  NativeAbi.ofArgs #[.ptr 0, .ptr 1, .len 1, .ptr 2, .len 2, .scratchPtr 0]
+    #[hmacSha384VerifyWorkBytes] #[]
+
 /-- C ABI for `hkdf_expand_sha384(out_ws, okm_len, prk, prk_len, info, info_len)`:
 `ins = #[prk, info]`, scratch `#[okmLen + hkdfExpandWorkBytes384]`, read back `okmLen` OKM bytes. -/
 @[expose] public def hkdfExpandSha384Abi (okmLen : Nat) : NativeAbi :=
@@ -168,11 +175,16 @@ public theorem sha384Fi_spec6At :
   nativeArenaDom sha384HashAbi maxNativeArenaBytes
 @[expose] public def hmacSha384Dom : NativeDom :=
   nativeArenaDom hmacSha384Abi maxNativeArenaBytes
+@[expose] public def hmacSha384VerifyDom : NativeDom :=
+  hmacSha384VerifyAbi.guardDom fun ins =>
+    decide ((ins.toList.map List.length).sum +
+      hmacSha384VerifyAbi.scratch.toList.sum ≤ maxNativeArenaBytes ∧
+      ins[0]!.length = 48)
 @[expose] public def hkdfExpandSha384Dom (okmLen : Nat) : NativeDom :=
   (hkdfExpandSha384Abi okmLen).guardDom fun ins =>
     decide ((ins.toList.map List.length).sum +
       (hkdfExpandSha384Abi okmLen).scratch.toList.sum ≤ maxNativeArenaBytes ∧
-      okmLen ≤ hkdfMaxOkmBytes384 ∧ 48 ≤ ins[0]!.length)
+      okmLen ≤ hkdfMaxOkmBytes384)
 
 @[expose] public def sha384HashPost : NativePost := fun ins obs =>
   obs.rc = 1#64 ∧ obs.outs.size = 1 ∧ obs.outs[0]!.length = 48 ∧
@@ -183,6 +195,10 @@ public theorem sha384Fi_spec6At :
     ((h : 1 < ins.size) → obs.outs[0]! = fn ins[0] ins[1])
 
 @[expose] public def hmacSha384Post : NativePost := hmacLike384Post hmacSha384
+@[expose] public def hmacSha384VerifyPost : NativePost := fun ins obs =>
+  obs.outs.size = 0 ∧
+  ((h : 2 < ins.size) →
+    obs.rc = if ins[0] = hmacSha384 ins[1] ins[2] then 1#64 else 0#64)
 @[expose] public def hkdfExtractSha384Post : NativePost := hmacLike384Post hkdfExtractSha384
 
 @[expose] public def hkdfExpandSha384Post (okmLen : Nat) : NativePost := fun ins obs =>
@@ -201,6 +217,14 @@ private theorem list_len0_add_len1_le_sum {xs : List (List UInt8)} (h : 2 ≤ xs
   · simp at h
   · simp at h
   · simp
+
+private theorem list_len1_add_len2_le_sum {xs : List (List UInt8)} (h : 3 ≤ xs.length) :
+    xs[1].length + xs[2].length ≤ (xs.map List.length).sum := by
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, rest⟩⟩⟩
+  · simp at h
+  · simp at h
+  · simp at h
+  · simp; omega
 
 private theorem maxArena_lt_maxMsg : maxNativeArenaBytes < maxMsgBytes := by decide
 private theorem maxArena_lt_pow64 : maxNativeArenaBytes < 2 ^ 64 := by decide
@@ -363,6 +387,60 @@ public theorem hmacSha384_callSpec :
     (fun xs m Q X h => (sha384Mod_ok.2 (sha384Mod.fns.take 16) hmacSha384Fn
       (sha384Mod.fns.drop 17) rfl).2.2 xs m Q X (sha384Env_has_hmac xs m Q X h))
 
+/-- Arch-free `QbeCallSpec` for `hmac_sha384_verify`. -/
+public theorem hmacSha384Verify_callSpec :
+    QbeCallSpec sha384Unit "hmac_sha384_verify" hmacSha384VerifyAbi hmacSha384VerifyDom
+      hmacSha384VerifyPost := by
+  refine ⟨hmacSha384VerifyFn.body, by simp [sha384Unit, sha384Mod, sha384Fns, hmacSha384VerifyFn,
+    nativeSig, hmacSha384VerifyAbi, NativeAbi.ofArgs], rfl, fun ins hdom => ?_, ?_⟩
+  · have hwf := NativeAbi.wellFormed_of_guardDom hdom
+    have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
+    simpa [nativeArenaDom, NativeAbi.guardDom, hwf] using hex.1
+  · intro ins hdom inBufs scrBufs hin hscr _ _ m hm
+    have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
+    have hsum : (ins.toList.map List.length).sum + hmacSha384VerifyWorkBytes ≤
+        maxNativeArenaBytes := by
+      simpa [hmacSha384VerifyAbi, NativeAbi.ofArgs] using hex.1
+    have htagLen : ins[0]!.length = 48 := hex.2
+    have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom
+    have hins3 : 3 ≤ ins.size := by
+      simp [NativeAbi.wellFormed, hmacSha384VerifyAbi, NativeAbi.ofArgs] at hwfAbi; omega
+    rcases hin with ⟨hinLen, hinEq⟩; rcases hscr with ⟨hscrLen, hscrEq⟩
+    have hscr1 : scrBufs.length = 1 := by
+      simpa [hmacSha384VerifyAbi, NativeAbi.ofArgs] using hscrLen
+    rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, _ | ⟨⟨p2, b2⟩, inRest⟩⟩⟩
+    · simp at hinLen; omega
+    · simp at hinLen; omega
+    · simp at hinLen; omega
+    · rcases scrBufs with _ | ⟨⟨pWk, bWk⟩, _ | _⟩
+      · simp at hscr1
+      · have hb0 : b0 = ins[0]'(by omega) := hinEq 0 (by omega)
+        have hb1 : b1 = ins[1]'(by omega) := hinEq 1 (by omega)
+        have hb2 : b2 = ins[2]'(by omega) := hinEq 2 (by omega)
+        have hb0Len : b0.length = 48 := by
+          have hi0 : ins[0]! = b0 := by rw [hb0, getElem!_pos ins 0 (by omega)]
+          rwa [hi0] at htagLen
+        have hWk : bWk = List.replicate hmacSha384VerifyWorkBytes 0 := by
+          simpa [hmacSha384VerifyAbi, NativeAbi.ofArgs] using
+            hscrEq 0 (by simp [hmacSha384VerifyAbi, NativeAbi.ofArgs])
+        have h3 := list_len1_add_len2_le_sum (xs := ins.toList) (by rw [Array.length_toList]; omega)
+        obtain ⟨hbv1, hok1⟩ := bv_len_of_le_arena b1 (by
+          rw [hb1]; change (ins.toList[1]'(by rw [Array.length_toList]; omega)).length ≤ _; omega)
+        obtain ⟨hbv2, hok2⟩ := bv_len_of_le_arena b2 (by
+          rw [hb2]; change (ins.toList[2]'(by rw [Array.length_toList]; omega)).length ≤ _; omega)
+        have hm0 : (Eq ((List.replicate hmacSha384VerifyWorkBytes 0).At pWk) ⋆
+            (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m := by
+          dsimp only [arenaMem] at hm; rw [sep_emp, hWk] at hm; exact sep_ac hm
+        have hr1 := sep_eq_rep_to_region hm0
+        dsimp only [sha384Unit, hmacSha384VerifyAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
+          List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+        refine (sha384Mod_ok.2 (sha384Mod.fns.take 17) hmacSha384VerifyFn
+          (sha384Mod.fns.drop 18) rfl).2.2 _ m _ _ (sha384Env_has_verify _ m _ _ ?_)
+        dsimp only [hmacSha384VerifySpec]; rw [ite_eq_left ⟨hok1, hok2⟩]
+        refine ⟨b0, b1, b2, arenaMem inRest, hb0Len, hbv1, hbv2, sep_ac hr1, fun m' _ => ?_⟩
+        exact ⟨#[], ArenaReadsOuts.empty, rfl, fun _ => by simp [hb0, hb1, hb2]⟩
+      · simp at hscr1
+
 /-- Arch-free `QbeCallSpec` for `hkdf_extract_sha384`. -/
 public theorem hkdfExtractSha384_callSpec :
     QbeCallSpec sha384Unit "hkdf_extract_sha384" hmacSha384Abi hmacSha384Dom
@@ -386,8 +464,7 @@ public theorem hkdfExpandSha384_callSpec (okmLen : Nat) :
     have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
     have hsum : (ins.toList.map List.length).sum + (okmLen + hkdfExpandWorkBytes384) ≤
         maxNativeArenaBytes := by simpa [hkdfExpandSha384Abi, NativeAbi.ofArgs] using hex.1
-    have hokmMax : okmLen ≤ hkdfMaxOkmBytes384 := hex.2.1
-    have hprkMin : 48 ≤ ins[0]!.length := hex.2.2
+    have hokmMax : okmLen ≤ hkdfMaxOkmBytes384 := hex.2
     have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom; have hins2 : 2 ≤ ins.size := by
       simp [NativeAbi.wellFormed, hkdfExpandSha384Abi, NativeAbi.ofArgs] at hwfAbi; omega
     rcases hin with ⟨hinLen, hinEq⟩; rcases hscr with ⟨hscrLen, hscrEq⟩
@@ -400,8 +477,6 @@ public theorem hkdfExpandSha384_callSpec (okmLen : Nat) :
       · simp at hscr1
       · have hb0 : b0 = ins[0]'(by omega) := hinEq 0 (by omega)
         have hb1 : b1 = ins[1]'(by omega) := hinEq 1 (by omega)
-        have hi0 : ins[0]! = b0 := by rw [hb0, getElem!_pos ins 0 (by omega)]
-        have hb0Min : 48 ≤ b0.length := by rwa [hi0] at hprkMin
         have hOut : bOut = List.replicate (okmLen + hkdfExpandWorkBytes384) 0 := by
           simpa [hkdfExpandSha384Abi, NativeAbi.ofArgs] using
             hscrEq 0 (by simp [hkdfExpandSha384Abi, NativeAbi.ofArgs])
@@ -416,7 +491,7 @@ public theorem hkdfExpandSha384_callSpec (okmLen : Nat) :
           rw [hb1]; change (ins.toList[1]'(by rw [Array.length_toList]; omega)).length ≤ _; omega)
         have hvExp : hkdfExpandValid384 (UInt64.ofNat okmLen).toBitVec
             (BitVec.ofNat 64 b0.length) (BitVec.ofNat 64 b1.length) :=
-          ⟨hbvL.symm ▸ hokmMax, hbv0.symm ▸ hb0Min, hok0, hok1⟩
+          ⟨hbvL.symm ▸ hokmMax, Nat.zero_le _, hok0, hok1⟩
         have hm0 : (Eq ((List.replicate (okmLen + hkdfExpandWorkBytes384) 0).At pOut) ⋆
             (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m := by
           dsimp only [arenaMem] at hm; rw [sep_emp, hOut] at hm; exact sep_ac hm
@@ -443,6 +518,9 @@ public theorem hkdfExpandSha384_callSpec (okmLen : Nat) :
   ⟨sha384Unit, "sha384_hash", sha384HashAbi, sha384HashDom, sha384HashPost, sha384Hash_callSpec⟩
 @[expose] public def hmacSha384Proc : NativeProc :=
   ⟨sha384Unit, "hmac_sha384", hmacSha384Abi, hmacSha384Dom, hmacSha384Post, hmacSha384_callSpec⟩
+@[expose] public def hmacSha384VerifyProc : NativeProc :=
+  ⟨sha384Unit, "hmac_sha384_verify", hmacSha384VerifyAbi, hmacSha384VerifyDom,
+    hmacSha384VerifyPost, hmacSha384Verify_callSpec⟩
 @[expose] public def hkdfExtractSha384Proc : NativeProc :=
   ⟨sha384Unit, "hkdf_extract_sha384", hmacSha384Abi, hmacSha384Dom, hkdfExtractSha384Post,
     hkdfExtractSha384_callSpec⟩
@@ -466,6 +544,14 @@ public theorem hmacSha384Dom_of_bytes (key msg : List UInt8) (hk : key.length �
   have hscr : hmacSha384Abi.scratch.sum = 48 + hmacSha384WorkBytes := by decide
   simp [hwf, hscr, hmacSha384WorkBytes, maxNativeArenaBytes]; omega
 
+public theorem hmacSha384VerifyDom_of_bytes (tag key msg : List UInt8) (ht : tag.length = 48)
+    (hk : key.length ≤ 2 ^ 30) (hm : msg.length ≤ 2 ^ 30) :
+    hmacSha384VerifyDom #[tag, key, msg] = true := by
+  dsimp only [hmacSha384VerifyDom, NativeAbi.guardDom]
+  have hwf : hmacSha384VerifyAbi.wellFormed 3 = true := by decide
+  have hscr : hmacSha384VerifyAbi.scratch.toList.sum = hmacSha384VerifyWorkBytes := by decide
+  simp [hwf, hscr, hmacSha384VerifyWorkBytes, maxNativeArenaBytes, ht]; omega
+
 public theorem sha384Hash_realized {sem : NativeSem} (R : Realization sem sha384Unit)
     (hfn : "sha384_hash" ∈ R.exports) :
     R.image.Spec sem sha384HashDom "sha384_hash" sha384HashAbi sha384HashPost :=
@@ -475,6 +561,12 @@ public theorem hmacSha384_realized {sem : NativeSem} (R : Realization sem sha384
     (hfn : "hmac_sha384" ∈ R.exports) :
     R.image.Spec sem hmacSha384Dom "hmac_sha384" hmacSha384Abi hmacSha384Post :=
   R.lift hfn hmacSha384_callSpec
+
+public theorem hmacSha384Verify_realized {sem : NativeSem} (R : Realization sem sha384Unit)
+    (hfn : "hmac_sha384_verify" ∈ R.exports) :
+    R.image.Spec sem hmacSha384VerifyDom "hmac_sha384_verify" hmacSha384VerifyAbi
+      hmacSha384VerifyPost :=
+  R.lift hfn hmacSha384Verify_callSpec
 
 public theorem hkdfExtractSha384_realized {sem : NativeSem} (R : Realization sem sha384Unit)
     (hfn : "hkdf_extract_sha384" ∈ R.exports) :
@@ -498,6 +590,13 @@ public theorem hmacSha384_realized_sound {sem : NativeSem} (R : Realization sem 
     {obs : NativeObs} (hrun : R.image.Returns sem "hmac_sha384" hmacSha384Abi ins obs) :
     hmacSha384Post ins obs :=
   CodeImage.post_of_returns (hmacSha384_realized R hfn) hdom hrun
+
+public theorem hmacSha384Verify_realized_sound {sem : NativeSem} (R : Realization sem sha384Unit)
+    (hfn : "hmac_sha384_verify" ∈ R.exports) {ins : NativeInputs}
+    (hdom : hmacSha384VerifyDom ins = true) {obs : NativeObs}
+    (hrun : R.image.Returns sem "hmac_sha384_verify" hmacSha384VerifyAbi ins obs) :
+    hmacSha384VerifyPost ins obs :=
+  CodeImage.post_of_returns (hmacSha384Verify_realized R hfn) hdom hrun
 
 public theorem hkdfExtractSha384_realized_sound {sem : NativeSem} (R : Realization sem sha384Unit)
     (hfn : "hkdf_extract_sha384" ∈ R.exports) {ins : NativeInputs}
@@ -525,6 +624,17 @@ public theorem hmacSha384_exists_returns {sem : NativeSem} (R : Realization sem 
     ∃ obs, R.image.Returns sem "hmac_sha384" hmacSha384Abi #[key, msg] obs ∧
       hmacSha384Proc.Returns #[key, msg] obs ∧ hmacSha384Post #[key, msg] obs :=
   R.exists_returns (P := hmacSha384Proc) hfn (hmacSha384Dom_of_bytes key msg hk hm)
+
+public theorem hmacSha384Verify_exists_returns {sem : NativeSem} (R : Realization sem sha384Unit)
+    (hfn : "hmac_sha384_verify" ∈ R.exports) {tag key msg : List UInt8} (ht : tag.length = 48)
+    (hk : key.length ≤ 2 ^ 30) (hm : msg.length ≤ 2 ^ 30) :
+    ∃ obs, R.image.Returns sem "hmac_sha384_verify" hmacSha384VerifyAbi #[tag, key, msg] obs ∧
+      hmacSha384VerifyProc.Returns #[tag, key, msg] obs ∧
+      hmacSha384VerifyPost #[tag, key, msg] obs := by
+  have hdom : hmacSha384VerifyProc.dom #[tag, key, msg] = true := by
+    dsimp only [hmacSha384VerifyProc]
+    exact hmacSha384VerifyDom_of_bytes tag key msg ht hk hm
+  exact R.exists_returns (P := hmacSha384VerifyProc) hfn hdom
 
 public theorem hkdfExtractSha384_exists_returns {sem : NativeSem}
     (R : Realization sem sha384Unit) (hfn : "hkdf_extract_sha384" ∈ R.exports)
@@ -564,6 +674,33 @@ public theorem realization_hkdf_extract_expand384 {sem₁ sem₂ : NativeSem}
     rw [hpost2.2.2.2 (by simp), ho1]; rfl
   exact ⟨hpost1.1, hpost2.1, ho1, ho2⟩
 
+public theorem realization_hmac384_verify_roundtrip {sem₁ sem₂ : NativeSem}
+    (R₁ : Realization sem₁ sha384Unit) (R₂ : Realization sem₂ sha384Unit)
+    (hExp₁ : "hmac_sha384" ∈ R₁.exports) (hExp₂ : "hmac_sha384_verify" ∈ R₂.exports)
+    {key msg : List UInt8} {obsMac obsVer : NativeObs}
+    (hdomMac : hmacSha384Dom #[key, msg] = true)
+    (hrunMac : R₁.image.Returns sem₁ "hmac_sha384" hmacSha384Abi #[key, msg] obsMac)
+    (hdomVer : hmacSha384VerifyDom #[obsMac.outs[0]!, key, msg] = true)
+    (hrunVer : R₂.image.Returns sem₂ "hmac_sha384_verify" hmacSha384VerifyAbi
+      #[obsMac.outs[0]!, key, msg] obsVer) :
+    obsMac.rc = 1#64 ∧ obsVer.rc = 1#64 := by
+  have hp1 := hmacSha384_realized_sound R₁ hExp₁ hdomMac hrunMac
+  have hp2 := hmacSha384Verify_realized_sound R₂ hExp₂ hdomVer hrunVer
+  have htag : obsMac.outs[0]! = hmacSha384 key msg := hp1.2.2.2 (by simp)
+  have hrc : obsVer.rc = 1#64 := by simpa [htag] using hp2.2 (by simp)
+  exact ⟨hp1.1, hrc⟩
+
+public theorem realization_hmac384_verify_tamper_reject {sem : NativeSem}
+    (R : Realization sem sha384Unit) (hExp : "hmac_sha384_verify" ∈ R.exports)
+    {badTag key msg : List UInt8} {obsVer : NativeObs}
+    (hne : badTag ≠ hmacSha384 key msg)
+    (hdomVer : hmacSha384VerifyDom #[badTag, key, msg] = true)
+    (hrunVer : R.image.Returns sem "hmac_sha384_verify" hmacSha384VerifyAbi
+      #[badTag, key, msg] obsVer) :
+    obsVer.rc = 0#64 := by
+  have hp := hmacSha384Verify_realized_sound R hExp hdomVer hrunVer
+  simpa [hne] using hp.2 (by simp)
+
 #assert_std3 sha384Mod_ok
 #assert_std3 sha384Mod_doitSafe
 #assert_std3 sha384Hash_noninterference
@@ -580,16 +717,22 @@ public theorem realization_hkdf_extract_expand384 {sem₁ sem₂ : NativeSem}
 #assert_std3 sha384Unit
 #assert_std3 sha384Hash_callSpec
 #assert_std3 hmacSha384_callSpec
+#assert_std3 hmacSha384Verify_callSpec
 #assert_std3 hkdfExtractSha384_callSpec
 #assert_std3 hkdfExpandSha384_callSpec
 #assert_std3 sha384HashProc
 #assert_std3 hmacSha384Proc
+#assert_std3 hmacSha384VerifyProc
 #assert_std3 hkdfExtractSha384Proc
 #assert_std3 hkdfExpandSha384Proc
 #assert_std3 sha384Hash_realized_sound
 #assert_std3 hmacSha384_realized_sound
+#assert_std3 hmacSha384Verify_realized_sound
+#assert_std3 hmacSha384Verify_exists_returns
 #assert_std3 hkdfExtractSha384_realized_sound
 #assert_std3 hkdfExpandSha384_realized_sound
 #assert_std3 realization_hkdf_extract_expand384
+#assert_std3 realization_hmac384_verify_roundtrip
+#assert_std3 realization_hmac384_verify_tamper_reject
 
 end LeanQbe.T.Examples.Crypto.Sha384

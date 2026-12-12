@@ -41,33 +41,63 @@ open LeanQbe.T.Examples.Kissat.Src.Collect
 
 fc_unfold RewatchMem
 
+private def RwHdrBox (hp : BitVec 64) (h : FullHdr) (wl wu oom : BitVec 64) : Mem 64 → Prop :=
+  Eq ((((h.set_wlen wl).set_wusable wu).set_oom oom).At hp)
+
+private abbrev RwRankMem (hp : BitVec 64) (h : FullHdr) (wl wu oom : BitVec 64)
+    (ar : List (BitVec 32)) (vals : List (BitVec 8))
+    (lvl wvec wstk wsort : List (BitVec 32)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  RwHdrBox hp h wl wu oom ⋆
+    array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
+    array (t := i32) h.level lvl ⋆ array (t := i32) h.watch_vec wvec ⋆
+    array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆ R
+
+fc_unfold RwRankMem
+
+private theorem rwRankMem_eq (hp : BitVec 64) (h : FullHdr) (wl wu oom : BitVec 64)
+    (ar : List (BitVec 32)) (vals : List (BitVec 8))
+    (lvl wvec wstk wsort : List (BitVec 32)) (R : Mem 64 → Prop) :
+    RwRankMem hp h wl wu oom ar vals lvl wvec wstk wsort R =
+      RewatchMem hp h wl wu oom ar vals lvl wvec wstk wsort R := rfl
+
+private theorem rw_ofNat64 {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+private theorem bv64_add_k_toNat {p k : Nat} (_hk : k < 2 ^ 64) (h : p + k < 2 ^ 64) :
+    (BitVec.ofNat 64 p + BitVec.ofNat 64 k).toNat = p + k := by
+  rw [← BitVec.ofNat_add, rw_ofNat64 h]
+
 private theorem bv64_add1_toNat {p : Nat} (h : p + 1 < 2 ^ 64) :
-    (BitVec.ofNat 64 p + 1).toNat = p + 1 := by bv_omega
+    (BitVec.ofNat 64 p + 1).toNat = p + 1 := bv64_add_k_toNat (by decide) h
 
 private theorem bv64_add2_toNat {p : Nat} (h : p + 2 < 2 ^ 64) :
-    (BitVec.ofNat 64 p + 2).toNat = p + 2 := by bv_omega
+    (BitVec.ofNat 64 p + 2).toNat = p + 2 := bv64_add_k_toNat (by decide) h
 
 private theorem bv64_add3_toNat {p : Nat} (h : p + 3 < 2 ^ 64) :
-    (BitVec.ofNat 64 p + 3).toNat = p + 3 := by bv_omega
+    (BitVec.ofNat 64 p + 3).toNat = p + 3 := bv64_add_k_toNat (by decide) h
 
 private theorem bv64_add4_toNat {p : Nat} (h : p + 4 < 2 ^ 64) :
-    (BitVec.ofNat 64 p + 4).toNat = p + 4 := by bv_omega
+    (BitVec.ofNat 64 p + 4).toNat = p + 4 := bv64_add_k_toNat (by decide) h
 
 private theorem bv64_add3_zext_idx_toNat {p i : Nat} (hi : i < 2 ^ 32)
     (hp : p + 3 + i < 2 ^ 64) :
     (BitVec.ofNat 64 p + 3 + BitVec.setWidth 64 (BitVec.ofNat 32 i)).toNat = p + 3 + i := by
-  have h1 : (BitVec.setWidth 64 (BitVec.ofNat 32 i)).toNat = i := by
+  have hz : BitVec.setWidth 64 (BitVec.ofNat 32 i) = BitVec.ofNat 64 i := by
+    apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi,
-      Nat.mod_eq_of_lt (by omega)]
-  bv_omega
+      Nat.mod_eq_of_lt (by omega), rw_ofNat64 (by omega)]
+  rw [hz]; change (BitVec.ofNat 64 p + BitVec.ofNat 64 3 + BitVec.ofNat 64 i).toNat = p + 3 + i
+  rw [← BitVec.ofNat_add, ← BitVec.ofNat_add, rw_ofNat64 hp]
 
 private theorem bv64_add3_sz_toNat {p : Nat} {sz : BitVec 32} (hp : p + 3 + sz.toNat < 2 ^ 64) :
     (BitVec.ofNat 64 p + 3 + BitVec.setWidth 64 sz).toNat = p + 3 + sz.toNat := by
-  have h1 : (BitVec.setWidth 64 sz).toNat = sz.toNat := rw_bv64_setWidth32_toNat sz
-  bv_omega
+  have hsz : BitVec.ofNat 32 sz.toNat = sz := by
+    apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt sz.isLt]
+  have h := bv64_add3_zext_idx_toNat sz.isLt hp
+  rwa [hsz] at h
 
 private theorem bv64_ofNat_toNat_eq (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x := by
-  apply BitVec.eq_of_toNat_eq; simp
+  apply BitVec.eq_of_toNat_eq; exact rw_ofNat64 x.isLt
 
 private theorem rw_hdr_arena_cap (h : FullHdr) (wl wu oom : BitVec 64) :
     (collectRewatchHdr h wl wu oom).arena_cap = h.arena_cap := by cases h; rfl
@@ -258,128 +288,132 @@ private theorem rw_lit_in_bounds {F_cur : List (List Nat)} {cv alen p sz j h_max
   have hlt := hinv.lits_lt p hp_ref hng lit.toNat hmem
   exact ⟨hlt, by omega, by omega⟩
 
+private noncomputable def rewatchI0LoopAst (h : FullHdr) (p : Nat) (szv : BitVec 32)
+    (r0 : BitVec 64) (afterExpr : Tup Val [i32, i32, i64] → Expr Val Cont [Ty.bool]) :
+    Expr Val Cont [Ty.bool] :=
+  Expr.group (sig := [[i32, i32, i64]])
+    (fun _JsB => Blocks.cons afterExpr Blocks.nil)
+    fun (JsB : Tup Cont [[i32, i32, i64]]) =>
+    Expr.group (sig := [[i32, i32, i64]])
+      (fun JsL =>
+        Blocks.cons
+          (fun (st : Tup Val [i32, i32, i64]) =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
+                args := (Arg.var st.fst, Arg.var szv, PUnit.unit) }
+              fun c =>
+              Expr.jnz (Arg.var c.fst)
+                (Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 3, PUnit.unit) }
+                  fun p1 =>
+                  Expr.let_
+                    { sig := [i32], code := OpCode.zext 32 64,
+                      args := (Arg.var st.fst, PUnit.unit) }
+                    fun p2 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var p1.fst, Arg.var p2.fst, PUnit.unit) }
+                      fun p3 =>
+                      Expr.let_
+                        { sig := [i64, i64], code := OpCode.mul i64,
+                          args := (Arg.var p3.fst, Arg.imm 4, PUnit.unit) }
+                        fun p4 =>
+                        Expr.let_
+                          { sig := [i64, i64], code := OpCode.add i64,
+                            args := (Arg.var h.arena, Arg.var p4.fst, PUnit.unit) }
+                          fun p5 =>
+                          Expr.load i32 (Arg.var p5.fst) fun li =>
+                            Expr.let_
+                              { sig := [i32], code := OpCode.zext 32 64,
+                                args := (Arg.var li, PUnit.unit) }
+                              fun q6 =>
+                              Expr.let_
+                                { sig := [i64, i64], code := OpCode.add i64,
+                                  args := (Arg.var h.values, Arg.var q6.fst, PUnit.unit) }
+                                fun q7 =>
+                                Expr.load i8 (Arg.var q7.fst) fun vl =>
+                                  Expr.let_
+                                    { sig := [i32], code := OpCode.trunc 32 8,
+                                      args := (Arg.imm 0, PUnit.unit) }
+                                    fun z0 =>
+                                    Expr.let_
+                                      { sig := [i8], code := OpCode.sext 8 32,
+                                        args := (Arg.var vl, PUnit.unit) }
+                                      fun s1 =>
+                                      Expr.let_
+                                        { sig := [i8], code := OpCode.sext 8 32,
+                                          args := (Arg.var z0.fst, PUnit.unit) }
+                                        fun s2 =>
+                                        Expr.let_
+                                          { sig := [i32, i32],
+                                            code := OpCode.cmp .eq i32 Ty.bool rfl,
+                                            args := (Arg.var s1.fst, Arg.var s2.fst,
+                                              PUnit.unit) }
+                                          fun c2 =>
+                                          Expr.jnz (Arg.var c2.fst)
+                                            (Expr.jump JsB.fst (Arg.var st.fst,
+                                              Arg.var st.fst, Arg.var st.snd.snd.fst,
+                                              PUnit.unit))
+                                            (Expr.call (as := [i64, i64, i32]) (bs := [i64])
+                                              "kissat_collect_lit_rank"
+                                              (Arg.var h.values, Arg.var h.level, Arg.var li,
+                                                PUnit.unit)
+                                              fun rk =>
+                                              Expr.group (sig := [[i32, i64]])
+                                                (fun _Ju =>
+                                                  Blocks.cons
+                                                    (fun upd : Tup Val [i32, i64] =>
+                                                      Expr.let_
+                                                        { sig := [i32, i32],
+                                                          code := OpCode.add i32,
+                                                          args := (Arg.var st.fst, Arg.imm 1,
+                                                            PUnit.unit) }
+                                                        fun ni =>
+                                                        Expr.jump JsL.fst (Arg.var ni.fst,
+                                                          Arg.var upd.fst,
+                                                          Arg.var upd.snd.fst, PUnit.unit))
+                                                    Blocks.nil)
+                                                fun (Ju : Tup Cont [[i32, i64]]) =>
+                                                Expr.let_
+                                                  { sig := [i64, i64],
+                                                    code := OpCode.cmp .ugt i64 Ty.bool rfl,
+                                                    args := (Arg.var rk.fst,
+                                                      Arg.var st.snd.snd.fst, PUnit.unit) }
+                                                  fun cmp =>
+                                                  Expr.jnz (Arg.var cmp.fst)
+                                                    (Expr.jump Ju.fst (Arg.var st.fst,
+                                                      Arg.var rk.fst, PUnit.unit))
+                                                    (Expr.jump Ju.fst (Arg.var st.snd.fst,
+                                                      Arg.var st.snd.snd.fst, PUnit.unit))))
+                (Expr.jump JsB.fst (Arg.var st.fst, Arg.var st.snd.fst,
+                  Arg.var st.snd.snd.fst, PUnit.unit)))
+          Blocks.nil)
+      fun JsL => Expr.jump JsL.fst (Arg.imm 1, Arg.imm 0, Arg.var r0, PUnit.unit)
+
 private theorem rewatch_i0_loop_wp {Γ : Env}
     (hRank : Γ.Has "kissat_collect_lit_rank" collectLitRankSpec)
-    {hp : BitVec 64} {h : FullHdr} {F_cur : List (List Nat)}
-    {vs : ArrVals} {R : Mem 64 → Prop}
-    {wl wu : BitVec 64} {ar wvec wstk wsort : List (BitVec 32)} {mp : Mem 64}
+    {h : FullHdr} {F_cur : List (List Nat)}
+    {vals : List (BitVec 8)} {ar lvl : List (BitVec 32)} {Rf : Mem 64 → Prop} {mp : Mem 64}
     {p sz : Nat} {szv : BitVec 32} {r0 : BitVec 64}
     (hszv : szv.toNat = sz) (_h3 : 3 ≤ sz)
     (hac : h.arena_cap.toNat < 2 * dimacsBound) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
     (halle : h.arena_len.toNat ≤ h.arena_cap.toNat)
     (har_l : ar.length = h.arena_cap.toNat)
-    (hv_l : vs.values.length = 2 * h.max_vars.toNat)
-    (hlvl_l : vs.level.length = h.max_vars.toNat)
+    (hv_l : vals.length = 2 * h.max_vars.toNat)
+    (hlvl_l : lvl.length = h.max_vars.toNat)
     (hinv : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar)
     (hp_ref : p ∈ arenaClauseRefs ar h.arena_len.toNat)
     (hng : arenaClauseGarb ar p = false)
     (hsz_eq : arenaClauseSize ar p = sz) (hfit : p + 3 + sz ≤ h.arena_len.toNat)
-    (hmp : RewatchMem hp h wl wu h.oom ar vs.values vs.level wvec wstk wsort R mp)
+    (hmp : (array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
+      array (t := i32) h.level lvl ⋆ Rf) mp)
     {Q : Post [Ty.bool]} {X : XPost}
     {afterExpr : Tup Val [i32, i32, i64] → Expr Val Cont [Ty.bool]}
     (hAfter : ∀ (ii i0 : Nat) (rcur : BitVec 64), i0 < sz →
       wp Γ Q X (afterExpr (BitVec.ofNat 32 ii, BitVec.ofNat 32 i0, rcur, PUnit.unit)) mp) :
-    wp Γ Q X
-      (Expr.group (sig := [[i32, i32, i64]])
-        (fun _JsB => Blocks.cons afterExpr Blocks.nil)
-        fun (JsB : Tup Cont [[i32, i32, i64]]) =>
-        Expr.group (sig := [[i32, i32, i64]])
-          (fun JsL =>
-            Blocks.cons
-              (fun (st : Tup Val [i32, i32, i64]) =>
-                Expr.let_
-                  { sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
-                    args := (Arg.var st.fst, Arg.var szv, PUnit.unit) }
-                  fun c =>
-                  Expr.jnz (Arg.var c.fst)
-                    (Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 3, PUnit.unit) }
-                      fun p1 =>
-                      Expr.let_
-                        { sig := [i32], code := OpCode.zext 32 64,
-                          args := (Arg.var st.fst, PUnit.unit) }
-                        fun p2 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var p1.fst, Arg.var p2.fst, PUnit.unit) }
-                          fun p3 =>
-                          Expr.let_
-                            { sig := [i64, i64], code := OpCode.mul i64,
-                              args := (Arg.var p3.fst, Arg.imm 4, PUnit.unit) }
-                            fun p4 =>
-                            Expr.let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var h.arena, Arg.var p4.fst, PUnit.unit) }
-                              fun p5 =>
-                              Expr.load i32 (Arg.var p5.fst) fun li =>
-                                Expr.let_
-                                  { sig := [i32], code := OpCode.zext 32 64,
-                                    args := (Arg.var li, PUnit.unit) }
-                                  fun q6 =>
-                                  Expr.let_
-                                    { sig := [i64, i64], code := OpCode.add i64,
-                                      args := (Arg.var h.values, Arg.var q6.fst, PUnit.unit) }
-                                    fun q7 =>
-                                    Expr.load i8 (Arg.var q7.fst) fun vl =>
-                                      Expr.let_
-                                        { sig := [i32], code := OpCode.trunc 32 8,
-                                          args := (Arg.imm 0, PUnit.unit) }
-                                        fun z0 =>
-                                        Expr.let_
-                                          { sig := [i8], code := OpCode.sext 8 32,
-                                            args := (Arg.var vl, PUnit.unit) }
-                                          fun s1 =>
-                                          Expr.let_
-                                            { sig := [i8], code := OpCode.sext 8 32,
-                                              args := (Arg.var z0.fst, PUnit.unit) }
-                                            fun s2 =>
-                                            Expr.let_
-                                              { sig := [i32, i32],
-                                                code := OpCode.cmp .eq i32 Ty.bool rfl,
-                                                args := (Arg.var s1.fst, Arg.var s2.fst,
-                                                  PUnit.unit) }
-                                              fun c2 =>
-                                              Expr.jnz (Arg.var c2.fst)
-                                                (Expr.jump JsB.fst (Arg.var st.fst,
-                                                  Arg.var st.fst, Arg.var st.snd.snd.fst,
-                                                  PUnit.unit))
-                                                (Expr.call (as := [i64, i64, i32]) (bs := [i64])
-                                                  "kissat_collect_lit_rank"
-                                                  (Arg.var h.values, Arg.var h.level, Arg.var li,
-                                                    PUnit.unit)
-                                                  fun rk =>
-                                                  Expr.group (sig := [[i32, i64]])
-                                                    (fun _Ju =>
-                                                      Blocks.cons
-                                                        (fun upd : Tup Val [i32, i64] =>
-                                                          Expr.let_
-                                                            { sig := [i32, i32],
-                                                              code := OpCode.add i32,
-                                                              args := (Arg.var st.fst, Arg.imm 1,
-                                                                PUnit.unit) }
-                                                            fun ni =>
-                                                            Expr.jump JsL.fst (Arg.var ni.fst,
-                                                              Arg.var upd.fst,
-                                                              Arg.var upd.snd.fst, PUnit.unit))
-                                                        Blocks.nil)
-                                                    fun (Ju : Tup Cont [[i32, i64]]) =>
-                                                    Expr.let_
-                                                      { sig := [i64, i64],
-                                                        code := OpCode.cmp .ugt i64 Ty.bool rfl,
-                                                        args := (Arg.var rk.fst,
-                                                          Arg.var st.snd.snd.fst, PUnit.unit) }
-                                                      fun cmp =>
-                                                      Expr.jnz (Arg.var cmp.fst)
-                                                        (Expr.jump Ju.fst (Arg.var st.fst,
-                                                          Arg.var rk.fst, PUnit.unit))
-                                                        (Expr.jump Ju.fst (Arg.var st.snd.fst,
-                                                          Arg.var st.snd.snd.fst, PUnit.unit))))
-                    (Expr.jump JsB.fst (Arg.var st.fst, Arg.var st.snd.fst,
-                      Arg.var st.snd.snd.fst, PUnit.unit)))
-              Blocks.nil)
-          fun JsL => Expr.jump JsL.fst (Arg.imm 1, Arg.imm 0, Arg.var r0, PUnit.unit))
-      mp := by
+    wp Γ Q X (rewatchI0LoopAst h p szv r0 afterExpr) mp := by
+  unfold rewatchI0LoopAst
   unfold dimacsBound at hac
   refine wp_while_break_state
     (brkTs := [i32, i32, i64]) (lpTs := [i32, i32, i64])
@@ -404,7 +438,7 @@ private theorem rewatch_i0_loop_wp {Γ : Env}
       · ftactic =>
           have hii_to : (BitVec.ofNat 32 ii).toNat = ii := by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          have hii_lt : ii < sz := by rw [← hszv, ← hii_to]; bv_omega
+          have hii_lt : ii < sz := by rw [← hszv, ← hii_to]; first | omega | bv_omega
           have hidx_eq : (BitVec.ofNat 64 p + 3 + BitVec.setWidth 64 (BitVec.ofNat 32 ii)).toNat =
               p + 3 + ii :=
             bv64_add3_zext_idx_toNat (by omega) (by omega)
@@ -420,7 +454,7 @@ private theorem rewatch_i0_loop_wp {Γ : Env}
             · ftactic =>
                 refine LeanQbe.T.wp_call_of_spec _ _ ?_
                 refine hRank (h.values, h.level, ar[p + ii + 3]'(by omega), ()) mp _ X
-                  ⟨vs.values, vs.level, _, ?_, ?_, by framecalc, fun rk => ?_⟩
+                  ⟨vals, lvl, _, ?_, ?_, by framecalc, fun rk => ?_⟩
                 · simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hlit_bd.2.1
                 · simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hlit_bd.2.2
                 · refine wp_join_state_pure (ts := [i32, i64]) (α := Nat × BitVec 64)
@@ -447,6 +481,104 @@ private theorem rewatch_i0_loop_wp {Γ : Env}
       fsteps
       ftactic => exact hL (1, 0, r0) mp ⟨by dsimp only; omega, by dsimp only; omega,
         by dsimp only; omega, rfl⟩
+
+private noncomputable def rewatchPushPairAst (hp : BitVec 64) (h : FullHdr) (p : Nat)
+    (szv : BitVec 32) (nextJ : Cont [i64]) : Expr Val Cont [Ty.bool] :=
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 1, PUnit.unit) }
+    fun p6 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p6.fst, Arg.imm 4, ()) }
+      fun p7 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var h.arena, Arg.var p7.fst, PUnit.unit) }
+        fun p8 =>
+        Expr.store (t := i32) (Arg.imm 2) (Arg.var p8.fst)
+          (Expr.let_
+            { sig := [i64, i64], code := OpCode.add i64,
+              args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 3, PUnit.unit) }
+            fun p9 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.mul i64,
+                args := (Arg.var p9.fst, Arg.imm 4, PUnit.unit) }
+              fun p10 =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var h.arena, Arg.var p10.fst, PUnit.unit) }
+                fun p11 =>
+                Expr.load i32 (Arg.var p11.fst) fun ld1 =>
+                  Expr.let_
+                    { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 4, PUnit.unit) }
+                    fun p12 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.mul i64,
+                        args := (Arg.var p12.fst, Arg.imm 4, PUnit.unit) }
+                      fun p13 =>
+                      Expr.let_
+                        { sig := [i64, i64], code := OpCode.add i64,
+                          args := (Arg.var h.arena, Arg.var p13.fst, PUnit.unit) }
+                        fun p14 =>
+                        Expr.load i32 (Arg.var p14.fst) fun ld2 =>
+                          Expr.group (sig := [[]])
+                            (fun _Js =>
+                              Blocks.cons
+                                (fun _ =>
+                                  Expr.let_
+                                    { sig := [i64, i64], code := OpCode.add i64,
+                                      args := (Arg.var hp, Arg.imm 760, PUnit.unit) }
+                                    fun po =>
+                                    Expr.store (t := i64) (Arg.imm 1) (Arg.var po.fst)
+                                      (Expr.ret (Arg.imm false, PUnit.unit)))
+                                Blocks.nil)
+                            fun (Js : Tup Cont [[]]) =>
+                            Expr.let_
+                              { sig := [i32, i32], code := OpCode.and i32,
+                                args := (Arg.var ld2, Arg.imm 2147483647, PUnit.unit) }
+                              fun w0a =>
+                              Expr.let_
+                                { sig := [i64], code := OpCode.trunc 64 32,
+                                  args := (Arg.var (BitVec.ofNat 64 p), PUnit.unit) }
+                                fun cr1 =>
+                                Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
+                                  "kissat_push_watch_impl"
+                                  (Arg.var hp, Arg.var ld1, Arg.var w0a.fst, Arg.var cr1.fst,
+                                    Arg.imm 2, PUnit.unit)
+                                  fun ok1 =>
+                                  Expr.jnz (Arg.var ok1.fst)
+                                    (Expr.let_
+                                      { sig := [i32, i32], code := OpCode.and i32,
+                                        args := (Arg.var ld1, Arg.imm 2147483647, PUnit.unit) }
+                                      fun w0b =>
+                                      Expr.let_
+                                        { sig := [i64], code := OpCode.trunc 64 32,
+                                          args := (Arg.var (BitVec.ofNat 64 p), PUnit.unit) }
+                                        fun cr2 =>
+                                        Expr.call (as := [i64, i32, i32, i32, i32])
+                                          (bs := [.bool]) "kissat_push_watch_impl"
+                                          (Arg.var hp, Arg.var ld2, Arg.var w0b.fst,
+                                            Arg.var cr2.fst, Arg.imm 2, PUnit.unit)
+                                          fun ok2 =>
+                                          Expr.jnz (Arg.var ok2.fst)
+                                            (Expr.let_
+                                              { sig := [i64, i64], code := OpCode.add i64,
+                                                args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 3,
+                                                  PUnit.unit) }
+                                              fun pn1 =>
+                                              Expr.let_
+                                                { sig := [i32], code := OpCode.zext 32 64,
+                                                  args := (Arg.var szv, PUnit.unit) }
+                                                fun pn2 =>
+                                                Expr.let_
+                                                  { sig := [i64, i64], code := OpCode.add i64,
+                                                    args := (Arg.var pn1.fst, Arg.var pn2.fst,
+                                                      PUnit.unit) }
+                                                  fun pn3 =>
+                                                  Expr.jump nextJ (Arg.var pn3.fst, PUnit.unit))
+                                            (Expr.jump Js.fst PUnit.unit))
+                                    (Expr.jump Js.fst PUnit.unit))
 
 private theorem rewatch_push_pair_wp {Γ : Env}
     (hPush : Γ.Has "kissat_push_watch_impl" pushWatchImplSpec)
@@ -514,103 +646,8 @@ private theorem rewatch_push_pair_wp {Γ : Env}
         (watchOff wvec2 l) (watchSize wvec2 l), pr.2.toNat < p + 3 + sz) →
       RewatchMem hp h wl2 wu2 h.oom ar1 vs.values vs.level wvec2 wstk2 wsort2 R m2 →
       nextJ (BitVec.ofNat 64 (p + 3 + sz), PUnit.unit) m2) :
-    wp Γ Q X
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 1, PUnit.unit) }
-        fun p6 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p6.fst, Arg.imm 4, ()) }
-          fun p7 =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.add i64,
-              args := (Arg.var h.arena, Arg.var p7.fst, PUnit.unit) }
-            fun p8 =>
-            Expr.store (t := i32) (Arg.imm 2) (Arg.var p8.fst)
-              (Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 3, PUnit.unit) }
-                fun p9 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p9.fst, Arg.imm 4, PUnit.unit) }
-                  fun p10 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var h.arena, Arg.var p10.fst, PUnit.unit) }
-                    fun p11 =>
-                    Expr.load i32 (Arg.var p11.fst) fun ld1 =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.add i64,
-                          args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 4, PUnit.unit) }
-                        fun p12 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p12.fst, Arg.imm 4, PUnit.unit) }
-                          fun p13 =>
-                          Expr.let_
-                            { sig := [i64, i64], code := OpCode.add i64,
-                              args := (Arg.var h.arena, Arg.var p13.fst, PUnit.unit) }
-                            fun p14 =>
-                            Expr.load i32 (Arg.var p14.fst) fun ld2 =>
-                              Expr.group (sig := [[]])
-                                (fun _Js =>
-                                  Blocks.cons
-                                    (fun _ =>
-                                      Expr.let_
-                                        { sig := [i64, i64], code := OpCode.add i64,
-                                          args := (Arg.var hp, Arg.imm 760, PUnit.unit) }
-                                        fun po =>
-                                        Expr.store (t := i64) (Arg.imm 1) (Arg.var po.fst)
-                                          (Expr.ret (Arg.imm false, PUnit.unit)))
-                                    Blocks.nil)
-                                fun (Js : Tup Cont [[]]) =>
-                                Expr.let_
-                                  { sig := [i32, i32], code := OpCode.and i32,
-                                    args := (Arg.var ld2, Arg.imm 2147483647, PUnit.unit) }
-                                  fun w0a =>
-                                  Expr.let_
-                                    { sig := [i64], code := OpCode.trunc 64 32,
-                                      args := (Arg.var (BitVec.ofNat 64 p), PUnit.unit) }
-                                    fun cr1 =>
-                                    Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-                                      "kissat_push_watch_impl"
-                                      (Arg.var hp, Arg.var ld1, Arg.var w0a.fst, Arg.var cr1.fst,
-                                        Arg.imm 2, PUnit.unit)
-                                      fun ok1 =>
-                                      Expr.jnz (Arg.var ok1.fst)
-                                        (Expr.let_
-                                          { sig := [i32, i32], code := OpCode.and i32,
-                                            args := (Arg.var ld1, Arg.imm 2147483647, PUnit.unit) }
-                                          fun w0b =>
-                                          Expr.let_
-                                            { sig := [i64], code := OpCode.trunc 64 32,
-                                              args := (Arg.var (BitVec.ofNat 64 p), PUnit.unit) }
-                                            fun cr2 =>
-                                            Expr.call (as := [i64, i32, i32, i32, i32])
-                                              (bs := [.bool]) "kissat_push_watch_impl"
-                                              (Arg.var hp, Arg.var ld2, Arg.var w0b.fst,
-                                                Arg.var cr2.fst, Arg.imm 2, PUnit.unit)
-                                              fun ok2 =>
-                                              Expr.jnz (Arg.var ok2.fst)
-                                                (Expr.let_
-                                                  { sig := [i64, i64], code := OpCode.add i64,
-                                                    args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 3,
-                                                      PUnit.unit) }
-                                                  fun pn1 =>
-                                                  Expr.let_
-                                                    { sig := [i32], code := OpCode.zext 32 64,
-                                                      args := (Arg.var szv, PUnit.unit) }
-                                                    fun pn2 =>
-                                                    Expr.let_
-                                                      { sig := [i64, i64], code := OpCode.add i64,
-                                                        args := (Arg.var pn1.fst, Arg.var pn2.fst,
-                                                          PUnit.unit) }
-                                                      fun pn3 =>
-                                                      Expr.jump nextJ (Arg.var pn3.fst, PUnit.unit))
-                                                (Expr.jump Js.fst PUnit.unit))
-                                        (Expr.jump Js.fst PUnit.unit)))
-      mp := by
+    wp Γ Q X (rewatchPushPairAst hp h p szv nextJ) mp := by
+  unfold rewatchPushPairAst
   have hac : h.arena_cap.toNat < 2 * dimacsBound := by
     rw [← rw_hdr_arena_cap h wl wu h.oom]; exact hbm.arena_cap_lt
   have halle : h.arena_len.toNat ≤ h.arena_cap.toNat := by
@@ -641,6 +678,7 @@ private theorem rewatch_push_pair_wp {Γ : Env}
     hng1 halle har1_l hsz1 h3 hfit
   have hw0a := rw_bv32_large_props l1
   have hw0b := rw_bv32_large_props l0
+  rw [← rwRankMem_eq] at hmp
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -680,13 +718,17 @@ private theorem rewatch_push_pair_wp {Γ : Env}
           rwa [hcv_eq, hmv_eq] at h0
         have hw0a_lt : (l1 &&& 0x7FFFFFFF#32).toNat < 2 * h.cur_vars.toNat := by
           have h1 : l1.toNat < 2 * h.cur_vars.toNat := hlits1.2.1
-          have h31 : l1.toNat < 2147483648 := by omega
-          have heq : (l1 &&& 0x7FFFFFFF#32).toNat = l1.toNat := by grind (instances := 0)
+          have h31 : l1.toNat < 2 ^ 31 := by omega
+          have heq : (l1 &&& 0x7FFFFFFF#32).toNat = l1.toNat := by
+            rw [BitVec.toNat_and, show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 from rfl,
+              Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt h31]
           omega
         have hw0b_lt : (l0 &&& 0x7FFFFFFF#32).toNat < 2 * h.cur_vars.toNat := by
           have h0 : l0.toNat < 2 * h.cur_vars.toNat := hlits1.1
-          have h31 : l0.toNat < 2147483648 := by omega
-          have heq : (l0 &&& 0x7FFFFFFF#32).toNat = l0.toNat := by grind (instances := 0)
+          have h31 : l0.toNat < 2 ^ 31 := by omega
+          have heq : (l0 &&& 0x7FFFFFFF#32).toNat = l0.toNat := by
+            rw [BitVec.toNat_and, show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 from rfl,
+              Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt h31]
           omega
         have htr_p : (BitVec.truncate 32 (BitVec.ofNat 64 p)).toNat = p := hcr.1
         have hlit0_mem :
@@ -724,7 +766,8 @@ private theorem rewatch_push_pair_wp {Γ : Env}
                 fun _ => ⟨hw0a.2, hcr.2.2⟩,
                 ?_,
                 fun ok1 wvec1 wstk1 wsort1 wl1 wu1 m1 hb1 hlen1 hlay1 hoth1 hok1 hfail1 hm1 => ?_⟩
-            · refine rewatchMem_to_push_pre ?_
+            · refine rewatchMem_to_push_pre (?_ : RwRankMem hp h wl wu h.oom ar1 vs.values
+                  vs.level wvec wstk wsort R _)
               have har1_eq : ar.set (BitVec.ofNat 64 p + 1).toNat 2#32 = ar1 := by
                 simp only [ar1, hp1_idx]
               rw [← har1_eq]; framecalc
@@ -734,7 +777,9 @@ private theorem rewatch_push_pair_wp {Γ : Env}
               have := hlen1 .watch_stk (by decide); exact this
             have hws1 : wsort1.length = 2 * h.max_vars.toNat := by
               have := hlen1 .wsort (by decide); exact this
-            have hm1' := rewatchMem_of_push_post hm1
+            have hm1' :
+                RwRankMem hp h wl1 wu1 h.oom ar1 vs.values vs.level wvec1 wstk1 wsort1 R m1 :=
+              rewatchMem_of_push_post hm1
             have hw1' : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wl1.toNat ar1
                 wvec1 wstk1 :=
               rw_pushWatch_preserves_watchesInv hw1 hlay1 hw0a.1 hcr.2.1 hcr_ref hoth1 hok1
@@ -782,7 +827,9 @@ private theorem rewatch_push_pair_wp {Γ : Env}
                     have := hlen2 .watch_stk (by decide); exact this
                   have hws2 : wsort2.length = 2 * h.max_vars.toNat := by
                     have := hlen2 .wsort (by decide); exact this
-                  have hm2' := rewatchMem_of_push_post hm2
+                  have hm2' : RwRankMem hp h wl2 wu2 h.oom ar1 vs.values vs.level wvec2 wstk2
+                      wsort2 R m2 :=
+                    rewatchMem_of_push_post hm2
                   have hw2' : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wl2.toNat ar1
                       wvec2 wstk2 :=
                     rw_pushWatch_preserves_watchesInv hw1' hlay2 hw0b.1 hcr.2.1 hcr_ref hoth2 hok2
@@ -881,138 +928,141 @@ private theorem rewatch_push_pair_wp {Γ : Env}
                         exact hNext ar1 wvec2 wstk2 wsort2 wl2 wu2 m2 hfit hbm2 har1_l hwv2 hwl2
                           hws2 hinv1 hw2' hperm1 hno1 hsrch1 hwok2' hlt2 hm2'
 
+private noncomputable def rewatchI1LoopAst (h : FullHdr) (p : Nat) (szv : BitVec 32)
+    (sie1 : Val .bool) (r1 : BitVec 64) (JsA : Cont [i32, i32]) : Expr Val Cont [Ty.bool] :=
+  Expr.group (sig := [[i32, i32, i64]])
+    (fun _Js2 =>
+      Blocks.cons
+        (fun b => Expr.jump JsA (Arg.var b.fst, Arg.var b.snd.fst, PUnit.unit))
+        Blocks.nil)
+    fun (Js2 : Tup Cont [[i32, i32, i64]]) =>
+    Expr.group (sig := [[i32, i32, i64]])
+      (fun JsL =>
+        Blocks.cons
+          (fun p16 =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
+                args := (Arg.var p16.fst, Arg.var szv, PUnit.unit) }
+              fun c =>
+              Expr.jnz (Arg.var c.fst)
+                (Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 3, PUnit.unit) }
+                  fun q1 =>
+                  Expr.let_
+                    { sig := [i32], code := OpCode.zext 32 64,
+                      args := (Arg.var p16.fst, PUnit.unit) }
+                    fun q2 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var q1.fst, Arg.var q2.fst, PUnit.unit) }
+                      fun q3 =>
+                      Expr.let_
+                        { sig := [i64, i64], code := OpCode.mul i64,
+                          args := (Arg.var q3.fst, Arg.imm 4, PUnit.unit) }
+                        fun q4 =>
+                        Expr.let_
+                          { sig := [i64, i64], code := OpCode.add i64,
+                            args := (Arg.var h.arena, Arg.var q4.fst, PUnit.unit) }
+                          fun q5 =>
+                          Expr.load i32 (Arg.var q5.fst) fun li =>
+                            Expr.group (sig := [[]])
+                              (fun _Jk =>
+                                Blocks.cons
+                                  (fun _ =>
+                                    Expr.call (as := [i64, i64, i32]) (bs := [i64])
+                                      "kissat_collect_lit_rank"
+                                      (Arg.var h.values, Arg.var h.level, Arg.var li,
+                                        PUnit.unit)
+                                      fun rk =>
+                                      Expr.group (sig := [[i32, i64]])
+                                        (fun _Ju =>
+                                          Blocks.cons
+                                            (fun u =>
+                                              Expr.let_
+                                                { sig := [i32, i32], code := OpCode.add i32,
+                                                  args := (Arg.var p16.fst, Arg.imm 1,
+                                                    PUnit.unit) }
+                                                fun ni =>
+                                                Expr.jump JsL.fst
+                                                  (Arg.var ni.fst, Arg.var u.fst,
+                                                    Arg.var u.snd.fst, PUnit.unit))
+                                            Blocks.nil)
+                                        fun (Ju : Tup Cont [[i32, i64]]) =>
+                                        Expr.let_
+                                          { sig := [i64, i64],
+                                            code := OpCode.cmp .ugt i64 Ty.bool rfl,
+                                            args := (Arg.var rk.fst, Arg.var p16.snd.snd.fst,
+                                              PUnit.unit) }
+                                          fun c1 =>
+                                          Expr.jnz (Arg.var c1.fst)
+                                            (Expr.jump Ju.fst (Arg.var p16.fst, Arg.var rk.fst,
+                                              PUnit.unit))
+                                            (Expr.jump Ju.fst (Arg.var p16.snd.fst,
+                                              Arg.var p16.snd.snd.fst, PUnit.unit)))
+                                  Blocks.nil)
+                              fun (Jk : Tup Cont [[]]) =>
+                              Expr.jnz (Arg.var sie1)
+                                (Expr.let_
+                                  { sig := [i32], code := OpCode.zext 32 64,
+                                    args := (Arg.var li, PUnit.unit) }
+                                  fun q6 =>
+                                  Expr.let_
+                                    { sig := [i64, i64], code := OpCode.add i64,
+                                      args := (Arg.var h.values, Arg.var q6.fst, PUnit.unit) }
+                                    fun q7 =>
+                                    Expr.load i8 (Arg.var q7.fst) fun vl =>
+                                      Expr.let_
+                                        { sig := [i32], code := OpCode.trunc 32 8,
+                                          args := (Arg.imm 0, PUnit.unit) }
+                                        fun z0 =>
+                                        Expr.let_
+                                          { sig := [i8], code := OpCode.sext 8 32,
+                                            args := (Arg.var vl, PUnit.unit) }
+                                          fun s1 =>
+                                          Expr.let_
+                                            { sig := [i8], code := OpCode.sext 8 32,
+                                              args := (Arg.var z0.fst, PUnit.unit) }
+                                            fun s2 =>
+                                            Expr.let_
+                                              { sig := [i32, i32],
+                                                code := OpCode.cmp .sge i32 Ty.bool rfl,
+                                                args := (Arg.var s1.fst, Arg.var s2.fst,
+                                                  PUnit.unit) }
+                                              fun c2 =>
+                                              Expr.jnz (Arg.var c2.fst)
+                                                (Expr.jump Js2.fst (Arg.var p16.fst,
+                                                  Arg.var p16.fst, Arg.var p16.snd.snd.fst,
+                                                  PUnit.unit))
+                                                (Expr.jump Jk.fst PUnit.unit))
+                                (Expr.jump Jk.fst PUnit.unit))
+                (Expr.jump Js2.fst (Arg.var p16.fst, Arg.var p16.snd.fst,
+                  Arg.var p16.snd.snd.fst, PUnit.unit)))
+          Blocks.nil)
+      fun (JsL : Tup Cont [[i32, i32, i64]]) =>
+      Expr.jump JsL.fst (Arg.imm 2, Arg.imm 1, Arg.var r1, PUnit.unit)
+
 private theorem rewatch_i1_loop_wp {Γ : Env}
     (hRank : Γ.Has "kissat_collect_lit_rank" collectLitRankSpec)
-    {hp : BitVec 64} {h : FullHdr} {F_cur : List (List Nat)}
-    {vs : ArrVals} {R : Mem 64 → Prop}
-    {wl wu : BitVec 64} {ar0' wvec wstk wsort : List (BitVec 32)} {m0' : Mem 64}
+    {h : FullHdr} {F_cur : List (List Nat)}
+    {vals : List (BitVec 8)} {ar0' lvl : List (BitVec 32)} {Rf : Mem 64 → Prop} {m0' : Mem 64}
     {p sz : Nat} {szv : BitVec 32} {sie1 : Val .bool} {r1 : BitVec 64}
     (hszv : szv.toNat = sz) (_h3 : 3 ≤ sz)
     (hac : h.arena_cap.toNat < 2 * dimacsBound) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
     (halle : h.arena_len.toNat ≤ h.arena_cap.toNat)
     (har0' : ar0'.length = h.arena_cap.toNat)
-    (hv_l : vs.values.length = 2 * h.max_vars.toNat) (hlvl_l : vs.level.length = h.max_vars.toNat)
+    (hv_l : vals.length = 2 * h.max_vars.toNat) (hlvl_l : lvl.length = h.max_vars.toNat)
     (hinv0' : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar0')
     (hp_ref0' : p ∈ arenaClauseRefs ar0' h.arena_len.toNat)
     (hng0' : arenaClauseGarb ar0' p = false)
     (hsz0' : arenaClauseSize ar0' p = sz) (hfit : p + 3 + sz ≤ h.arena_len.toNat)
-    (hm0' : RewatchMem hp h wl wu h.oom ar0' vs.values vs.level wvec wstk wsort R m0')
+    (hm0' : (array (t := i32) h.arena ar0' ⋆ array (t := i8) h.values vals ⋆
+      array (t := i32) h.level lvl ⋆ Rf) m0')
     {Q : Post [Ty.bool]} {X : XPost} {JsA : Cont [i32, i32]}
     (hJafter : ∀ (st : Nat × Nat), 1 ≤ st.2 ∧ st.2 < sz →
       JsA (BitVec.ofNat 32 st.1, BitVec.ofNat 32 st.2, PUnit.unit) m0') :
-    wp Γ Q X
-      (Expr.group (sig := [[i32, i32, i64]])
-        (fun _Js2 =>
-          Blocks.cons
-            (fun b => Expr.jump JsA (Arg.var b.fst, Arg.var b.snd.fst, PUnit.unit))
-            Blocks.nil)
-        fun (Js2 : Tup Cont [[i32, i32, i64]]) =>
-        Expr.group (sig := [[i32, i32, i64]])
-          (fun JsL =>
-            Blocks.cons
-              (fun p16 =>
-                Expr.let_
-                  { sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
-                    args := (Arg.var p16.fst, Arg.var szv, PUnit.unit) }
-                  fun c =>
-                  Expr.jnz (Arg.var c.fst)
-                    (Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 3, PUnit.unit) }
-                      fun q1 =>
-                      Expr.let_
-                        { sig := [i32], code := OpCode.zext 32 64,
-                          args := (Arg.var p16.fst, PUnit.unit) }
-                        fun q2 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var q1.fst, Arg.var q2.fst, PUnit.unit) }
-                          fun q3 =>
-                          Expr.let_
-                            { sig := [i64, i64], code := OpCode.mul i64,
-                              args := (Arg.var q3.fst, Arg.imm 4, PUnit.unit) }
-                            fun q4 =>
-                            Expr.let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var h.arena, Arg.var q4.fst, PUnit.unit) }
-                              fun q5 =>
-                              Expr.load i32 (Arg.var q5.fst) fun li =>
-                                Expr.group (sig := [[]])
-                                  (fun _Jk =>
-                                    Blocks.cons
-                                      (fun _ =>
-                                        Expr.call (as := [i64, i64, i32]) (bs := [i64])
-                                          "kissat_collect_lit_rank"
-                                          (Arg.var h.values, Arg.var h.level, Arg.var li,
-                                            PUnit.unit)
-                                          fun rk =>
-                                          Expr.group (sig := [[i32, i64]])
-                                            (fun _Ju =>
-                                              Blocks.cons
-                                                (fun u =>
-                                                  Expr.let_
-                                                    { sig := [i32, i32], code := OpCode.add i32,
-                                                      args := (Arg.var p16.fst, Arg.imm 1,
-                                                        PUnit.unit) }
-                                                    fun ni =>
-                                                    Expr.jump JsL.fst
-                                                      (Arg.var ni.fst, Arg.var u.fst,
-                                                        Arg.var u.snd.fst, PUnit.unit))
-                                                Blocks.nil)
-                                            fun (Ju : Tup Cont [[i32, i64]]) =>
-                                            Expr.let_
-                                              { sig := [i64, i64],
-                                                code := OpCode.cmp .ugt i64 Ty.bool rfl,
-                                                args := (Arg.var rk.fst, Arg.var p16.snd.snd.fst,
-                                                  PUnit.unit) }
-                                              fun c1 =>
-                                              Expr.jnz (Arg.var c1.fst)
-                                                (Expr.jump Ju.fst (Arg.var p16.fst, Arg.var rk.fst,
-                                                  PUnit.unit))
-                                                (Expr.jump Ju.fst (Arg.var p16.snd.fst,
-                                                  Arg.var p16.snd.snd.fst, PUnit.unit)))
-                                      Blocks.nil)
-                                  fun (Jk : Tup Cont [[]]) =>
-                                  Expr.jnz (Arg.var sie1)
-                                    (Expr.let_
-                                      { sig := [i32], code := OpCode.zext 32 64,
-                                        args := (Arg.var li, PUnit.unit) }
-                                      fun q6 =>
-                                      Expr.let_
-                                        { sig := [i64, i64], code := OpCode.add i64,
-                                          args := (Arg.var h.values, Arg.var q6.fst, PUnit.unit) }
-                                        fun q7 =>
-                                        Expr.load i8 (Arg.var q7.fst) fun vl =>
-                                          Expr.let_
-                                            { sig := [i32], code := OpCode.trunc 32 8,
-                                              args := (Arg.imm 0, PUnit.unit) }
-                                            fun z0 =>
-                                            Expr.let_
-                                              { sig := [i8], code := OpCode.sext 8 32,
-                                                args := (Arg.var vl, PUnit.unit) }
-                                              fun s1 =>
-                                              Expr.let_
-                                                { sig := [i8], code := OpCode.sext 8 32,
-                                                  args := (Arg.var z0.fst, PUnit.unit) }
-                                                fun s2 =>
-                                                Expr.let_
-                                                  { sig := [i32, i32],
-                                                    code := OpCode.cmp .sge i32 Ty.bool rfl,
-                                                    args := (Arg.var s1.fst, Arg.var s2.fst,
-                                                      PUnit.unit) }
-                                                  fun c2 =>
-                                                  Expr.jnz (Arg.var c2.fst)
-                                                    (Expr.jump Js2.fst (Arg.var p16.fst,
-                                                      Arg.var p16.fst, Arg.var p16.snd.snd.fst,
-                                                      PUnit.unit))
-                                                    (Expr.jump Jk.fst PUnit.unit))
-                                    (Expr.jump Jk.fst PUnit.unit))
-                    (Expr.jump Js2.fst (Arg.var p16.fst, Arg.var p16.snd.fst,
-                      Arg.var p16.snd.snd.fst, PUnit.unit)))
-              Blocks.nil)
-          fun (JsL : Tup Cont [[i32, i32, i64]]) =>
-          Expr.jump JsL.fst (Arg.imm 2, Arg.imm 1, Arg.var r1, PUnit.unit))
-      m0' := by
+    wp Γ Q X (rewatchI1LoopAst h p szv sie1 r1 JsA) m0' := by
+  unfold rewatchI1LoopAst
   unfold dimacsBound at hac
   refine wp_while_break_state
     (brkTs := [i32, i32, i64]) (lpTs := [i32, i32, i64])
@@ -1040,7 +1090,7 @@ private theorem rewatch_i1_loop_wp {Γ : Env}
       · ftactic =>
           have hii_to : (BitVec.ofNat 32 ii).toNat = ii := by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          have hii_lt : ii < sz := by rw [← hszv, ← hii_to]; bv_omega
+          have hii_lt : ii < sz := by rw [← hszv, ← hii_to]; first | omega | bv_omega
           have hidx_eq : (BitVec.ofNat 64 p + 3 +
               BitVec.setWidth 64 (BitVec.ofNat 32 ii)).toNat = p + 3 + ii :=
             bv64_add3_zext_idx_toNat (by omega) (by omega)
@@ -1062,7 +1112,7 @@ private theorem rewatch_i1_loop_wp {Γ : Env}
                       congr 1; omega
                     refine LeanQbe.T.wp_call_of_spec _ _ ?_
                     refine hRank (h.values, h.level, ar0'[p + ii + 3]'(by omega), ()) m0' _ X
-                      ⟨vs.values, vs.level, _, by rw [hl_eq]; exact hbd_i.2.1,
+                      ⟨vals, lvl, _, by rw [hl_eq]; exact hbd_i.2.1,
                         by rw [hl_eq]; exact hbd_i.2.2, by framecalc, fun rk => ?_⟩
                     refine wp_join_state_pure (ts := [i32, i64]) (α := Nat × BitVec 64)
                       (fun st => (BitVec.ofNat 32 st.1, st.2, PUnit.unit))
@@ -1095,17 +1145,177 @@ private theorem rewatch_i1_loop_wp {Γ : Env}
       ftactic => exact hL (2, 1, r1) m0' ⟨by dsimp only; omega, by dsimp only; omega,
         by dsimp only; omega, by dsimp only; omega, rfl⟩
 
+private noncomputable def rewatchI1PhaseAst (h : FullHdr) (p : Nat) (szv szv' : BitVec 32)
+    (sie1 : Val .bool) (Js1 : Cont []) : Expr Val Cont [Ty.bool] :=
+  Expr.group (sig := [[i32, i32]])
+    (fun _JsA =>
+      Blocks.cons
+        (fun (p11 : Tup Val [i32, i32]) =>
+          Expr.group (sig := [[]])
+            (fun _Js_sw1 => Blocks.cons (fun _ => Expr.jump Js1 PUnit.unit) Blocks.nil)
+            fun (Js_sw1 : Tup Cont [[]]) =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool rfl,
+                args := (Arg.var p11.snd.fst, Arg.imm 1, PUnit.unit) }
+              fun p12 =>
+              Expr.jnz (Arg.var p12.fst)
+                (Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 4, PUnit.unit) }
+                  fun p13 =>
+                  Expr.let_
+                    { sig := [i64, i64], code := OpCode.mul i64,
+                      args := (Arg.var p13.fst, Arg.imm 4, PUnit.unit) }
+                    fun p14 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var h.arena, Arg.var p14.fst, PUnit.unit) }
+                      fun p15 =>
+                      Expr.load i32 (Arg.var p15.fst) fun ld =>
+                        Expr.let_
+                          { sig := [i64, i64], code := OpCode.add i64,
+                            args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 4, PUnit.unit) }
+                          fun p16 =>
+                          Expr.let_
+                            { sig := [i64, i64], code := OpCode.mul i64,
+                              args := (Arg.var p16.fst, Arg.imm 4, PUnit.unit) }
+                            fun p17 =>
+                            Expr.let_
+                              { sig := [i64, i64], code := OpCode.add i64,
+                                args := (Arg.var h.arena, Arg.var p17.fst, PUnit.unit) }
+                              fun p18 =>
+                              Expr.let_
+                                { sig := [i64, i64], code := OpCode.add i64,
+                                  args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 3, PUnit.unit) }
+                                fun p19 =>
+                                Expr.let_
+                                  { sig := [i32], code := OpCode.zext 32 64,
+                                    args := (Arg.var p11.snd.fst, PUnit.unit) }
+                                  fun p20 =>
+                                  Expr.let_
+                                    { sig := [i64, i64], code := OpCode.add i64,
+                                      args := (Arg.var p19.fst, Arg.var p20.fst, PUnit.unit) }
+                                    fun p21 =>
+                                    Expr.let_
+                                      { sig := [i64, i64], code := OpCode.mul i64,
+                                        args := (Arg.var p21.fst, Arg.imm 4, PUnit.unit) }
+                                      fun p22 =>
+                                      Expr.let_
+                                        { sig := [i64, i64], code := OpCode.add i64,
+                                          args := (Arg.var h.arena, Arg.var p22.fst,
+                                            PUnit.unit) }
+                                        fun p23 =>
+                                        Expr.load i32 (Arg.var p23.fst) fun ld1 =>
+                                          Expr.store (Arg.var ld1) (Arg.var p18.fst)
+                                            (Expr.let_
+                                              { sig := [i64, i64], code := OpCode.add i64,
+                                                args := (Arg.var (BitVec.ofNat 64 p),
+                                                  Arg.imm 3, PUnit.unit) }
+                                              fun p24 =>
+                                              Expr.let_
+                                                { sig := [i32], code := OpCode.zext 32 64,
+                                                  args := (Arg.var p11.snd.fst, PUnit.unit) }
+                                                fun p25 =>
+                                                Expr.let_
+                                                  { sig := [i64, i64], code := OpCode.add i64,
+                                                    args := (Arg.var p24.fst, Arg.var p25.fst,
+                                                      PUnit.unit) }
+                                                  fun p26 =>
+                                                  Expr.let_
+                                                    { sig := [i64, i64], code := OpCode.mul i64,
+                                                      args := (Arg.var p26.fst, Arg.imm 4,
+                                                        PUnit.unit) }
+                                                    fun p27 =>
+                                                    Expr.let_
+                                                      { sig := [i64, i64],
+                                                        code := OpCode.add i64,
+                                                        args := (Arg.var h.arena,
+                                                          Arg.var p27.fst, PUnit.unit) }
+                                                      fun p28 =>
+                                                      Expr.store (Arg.var ld)
+                                                        (Arg.var p28.fst)
+                                                        (Expr.jump Js_sw1.fst PUnit.unit)))
+                (Expr.jump Js_sw1.fst PUnit.unit))
+        Blocks.nil)
+    fun (JsA : Tup Cont [[i32, i32]]) =>
+    Expr.group (sig := [[]])
+      (fun _Js1i =>
+        Blocks.cons
+          (fun _ =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 4, PUnit.unit) }
+              fun p12 =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.mul i64,
+                  args := (Arg.var p12.fst, Arg.imm 4, PUnit.unit) }
+                fun p13 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var h.arena, Arg.var p13.fst, PUnit.unit) }
+                  fun p14 =>
+                  Expr.load i32 (Arg.var p14.fst) fun ld =>
+                    Expr.call (as := [i64, i64, i32]) (bs := [i64])
+                      "kissat_collect_lit_rank"
+                      (Arg.var h.values, Arg.var h.level, Arg.var ld, PUnit.unit)
+                      fun p15 =>
+                      rewatchI1LoopAst h p szv sie1 p15.fst JsA.fst)
+          Blocks.nil)
+      fun (Js1i : Tup Cont [[]]) =>
+      Expr.jnz (Arg.var sie1)
+        (Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 4, PUnit.unit) }
+          fun q1 =>
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.mul i64,
+              args := (Arg.var q1.fst, Arg.imm 4, PUnit.unit) }
+            fun q2 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var h.arena, Arg.var q2.fst, PUnit.unit) }
+              fun q3 =>
+              Expr.load i32 (Arg.var q3.fst) fun ld =>
+                Expr.let_
+                  { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, PUnit.unit) }
+                  fun q4 =>
+                  Expr.let_
+                    { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var h.values, Arg.var q4.fst, PUnit.unit) }
+                    fun q5 =>
+                    Expr.load i8 (Arg.var q5.fst) fun vl =>
+                      Expr.let_
+                        { sig := [i32], code := OpCode.trunc 32 8,
+                          args := (Arg.imm 0, PUnit.unit) }
+                        fun z0 =>
+                        Expr.let_
+                          { sig := [i8], code := OpCode.sext 8 32,
+                            args := (Arg.var vl, PUnit.unit) }
+                          fun s1 =>
+                          Expr.let_
+                            { sig := [i8], code := OpCode.sext 8 32,
+                              args := (Arg.var z0.fst, PUnit.unit) }
+                            fun s2 =>
+                            Expr.let_
+                              { sig := [i32, i32], code := OpCode.cmp .slt i32 Ty.bool rfl,
+                                args := (Arg.var s1.fst, Arg.var s2.fst, PUnit.unit) }
+                              fun c =>
+                              Expr.jnz (Arg.var c.fst)
+                                (Expr.jump Js1i.fst PUnit.unit)
+                                (Expr.jump JsA.fst (Arg.var szv', Arg.imm 1, PUnit.unit)))
+        (Expr.jump Js1i.fst PUnit.unit)
+
 private theorem rewatch_i1_phase_wp {Γ : Env}
     (hRank : Γ.Has "kissat_collect_lit_rank" collectLitRankSpec)
-    {hp : BitVec 64} {h : FullHdr} {F_cur : List (List Nat)}
-    {vs : ArrVals} {R : Mem 64 → Prop}
-    {wl wu : BitVec 64} {ar0 ar0' wvec wstk wsort : List (BitVec 32)} {m0' : Mem 64}
+    {h : FullHdr} {F_cur : List (List Nat)}
+    {vals : List (BitVec 8)} {lvl : List (BitVec 32)} {Rf : Mem 64 → Prop}
+    {wl : BitVec 64} {ar0 ar0' wvec wstk : List (BitVec 32)} {m0' : Mem 64}
     {start p sz : Nat} {szv szv' : BitVec 32} {sie1 : Val .bool}
     (hszv : szv.toNat = sz) (h3 : 3 ≤ sz) (hstart : start ≤ p)
     (hac : h.arena_cap.toNat < 2 * dimacsBound) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
     (halle : h.arena_len.toNat ≤ h.arena_cap.toNat)
     (har0 : ar0.length = h.arena_cap.toNat) (har0' : ar0'.length = h.arena_cap.toNat)
-    (hv_l : vs.values.length = 2 * h.max_vars.toNat) (hlvl_l : vs.level.length = h.max_vars.toNat)
+    (hv_l : vals.length = 2 * h.max_vars.toNat) (hlvl_l : lvl.length = h.max_vars.toNat)
     (hinv0' : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar0')
     (hw0' : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wl.toNat ar0' wvec wstk)
     (hperm0' : ArenaPermEq h.arena_len.toNat ar0 ar0')
@@ -1120,7 +1330,8 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
       (Arena.arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l)))
     (hlt_p : ∀ l < 2 * h.cur_vars.toNat, ∀ pr ∈ Arena.arenaWatchLargePairs wstk
       (watchOff wvec l) (watchSize wvec l), pr.2.toNat < p)
-    (hm0' : RewatchMem hp h wl wu h.oom ar0' vs.values vs.level wvec wstk wsort R m0')
+    (hm0' : (array (t := i32) h.arena ar0' ⋆ array (t := i8) h.values vals ⋆
+      array (t := i32) h.level lvl ⋆ Rf) m0')
     {Q : Post [Ty.bool]} {X : XPost} {Js1 : Cont []}
     (hJs1 : ∀ (arS : List (BitVec 32)) (mS : Mem 64),
       arS.length = h.arena_cap.toNat → p ∈ arenaClauseRefs arS h.arena_len.toNat →
@@ -1135,305 +1346,11 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
       (∀ l < 2 * h.cur_vars.toNat, Arena.arenaWatchLargePairsOk
         (arenaClauseRefs arS h.arena_len.toNat) arS h.oom h.cur_vars.toNat l
         (Arena.arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l))) →
-      RewatchMem hp h wl wu h.oom arS vs.values vs.level wvec wstk wsort R mS →
+      (array (t := i32) h.arena arS ⋆ array (t := i8) h.values vals ⋆
+        array (t := i32) h.level lvl ⋆ Rf) mS →
       Js1 () mS) :
-    wp Γ Q X
-      (Expr.group (sig := [[i32, i32]])
-        (fun _JsA =>
-          Blocks.cons
-            (fun (p11 : Tup Val [i32, i32]) =>
-              Expr.group (sig := [[]])
-                (fun _Js_sw1 => Blocks.cons (fun _ => Expr.jump Js1 PUnit.unit) Blocks.nil)
-                fun (Js_sw1 : Tup Cont [[]]) =>
-                Expr.let_
-                  { sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool rfl,
-                    args := (Arg.var p11.snd.fst, Arg.imm 1, PUnit.unit) }
-                  fun p12 =>
-                  Expr.jnz (Arg.var p12.fst)
-                    (Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 4, PUnit.unit) }
-                      fun p13 =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.mul i64,
-                          args := (Arg.var p13.fst, Arg.imm 4, PUnit.unit) }
-                        fun p14 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var h.arena, Arg.var p14.fst, PUnit.unit) }
-                          fun p15 =>
-                          Expr.load i32 (Arg.var p15.fst) fun ld =>
-                            Expr.let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 4, PUnit.unit) }
-                              fun p16 =>
-                              Expr.let_
-                                { sig := [i64, i64], code := OpCode.mul i64,
-                                  args := (Arg.var p16.fst, Arg.imm 4, PUnit.unit) }
-                                fun p17 =>
-                                Expr.let_
-                                  { sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var h.arena, Arg.var p17.fst, PUnit.unit) }
-                                  fun p18 =>
-                                  Expr.let_
-                                    { sig := [i64, i64], code := OpCode.add i64,
-                                      args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 3, PUnit.unit) }
-                                    fun p19 =>
-                                    Expr.let_
-                                      { sig := [i32], code := OpCode.zext 32 64,
-                                        args := (Arg.var p11.snd.fst, PUnit.unit) }
-                                      fun p20 =>
-                                      Expr.let_
-                                        { sig := [i64, i64], code := OpCode.add i64,
-                                          args := (Arg.var p19.fst, Arg.var p20.fst, PUnit.unit) }
-                                        fun p21 =>
-                                        Expr.let_
-                                          { sig := [i64, i64], code := OpCode.mul i64,
-                                            args := (Arg.var p21.fst, Arg.imm 4, PUnit.unit) }
-                                          fun p22 =>
-                                          Expr.let_
-                                            { sig := [i64, i64], code := OpCode.add i64,
-                                              args := (Arg.var h.arena, Arg.var p22.fst,
-                                                PUnit.unit) }
-                                            fun p23 =>
-                                            Expr.load i32 (Arg.var p23.fst) fun ld1 =>
-                                              Expr.store (Arg.var ld1) (Arg.var p18.fst)
-                                                (Expr.let_
-                                                  { sig := [i64, i64], code := OpCode.add i64,
-                                                    args := (Arg.var (BitVec.ofNat 64 p),
-                                                      Arg.imm 3, PUnit.unit) }
-                                                  fun p24 =>
-                                                  Expr.let_
-                                                    { sig := [i32], code := OpCode.zext 32 64,
-                                                      args := (Arg.var p11.snd.fst, PUnit.unit) }
-                                                    fun p25 =>
-                                                    Expr.let_
-                                                      { sig := [i64, i64], code := OpCode.add i64,
-                                                        args := (Arg.var p24.fst, Arg.var p25.fst,
-                                                          PUnit.unit) }
-                                                      fun p26 =>
-                                                      Expr.let_
-                                                        { sig := [i64, i64], code := OpCode.mul i64,
-                                                          args := (Arg.var p26.fst, Arg.imm 4,
-                                                            PUnit.unit) }
-                                                        fun p27 =>
-                                                        Expr.let_
-                                                          { sig := [i64, i64],
-                                                            code := OpCode.add i64,
-                                                            args := (Arg.var h.arena,
-                                                              Arg.var p27.fst, PUnit.unit) }
-                                                          fun p28 =>
-                                                          Expr.store (Arg.var ld)
-                                                            (Arg.var p28.fst)
-                                                            (Expr.jump Js_sw1.fst PUnit.unit)))
-                    (Expr.jump Js_sw1.fst PUnit.unit))
-            Blocks.nil)
-        fun (JsA : Tup Cont [[i32, i32]]) =>
-        Expr.group (sig := [[]])
-          (fun _Js1i =>
-            Blocks.cons
-              (fun _ =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 4, PUnit.unit) }
-                  fun p12 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p12.fst, Arg.imm 4, PUnit.unit) }
-                    fun p13 =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var h.arena, Arg.var p13.fst, PUnit.unit) }
-                      fun p14 =>
-                      Expr.load i32 (Arg.var p14.fst) fun ld =>
-                        Expr.call (as := [i64, i64, i32]) (bs := [i64])
-                          "kissat_collect_lit_rank"
-                          (Arg.var h.values, Arg.var h.level, Arg.var ld, PUnit.unit)
-                          fun p15 =>
-                          Expr.group (sig := [[i32, i32, i64]])
-                            (fun _Js2 =>
-                              Blocks.cons
-                                (fun b => Expr.jump JsA.fst (Arg.var b.fst, Arg.var b.snd.fst, ()))
-                                Blocks.nil)
-                            fun (Js2 : Tup Cont [[i32, i32, i64]]) =>
-                            Expr.group (sig := [[i32, i32, i64]])
-                              (fun JsL =>
-                                Blocks.cons
-                                  (fun p16 =>
-                                    Expr.let_
-                                      { sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
-                                        args := (Arg.var p16.fst, Arg.var szv, PUnit.unit) }
-                                      fun c =>
-                                      Expr.jnz (Arg.var c.fst)
-                                        (Expr.let_
-                                          { sig := [i64, i64], code := OpCode.add i64,
-                                            args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 3,
-                                              PUnit.unit) }
-                                          fun q1 =>
-                                          Expr.let_
-                                            { sig := [i32], code := OpCode.zext 32 64,
-                                              args := (Arg.var p16.fst, PUnit.unit) }
-                                            fun q2 =>
-                                            Expr.let_
-                                              { sig := [i64, i64], code := OpCode.add i64,
-                                                args := (Arg.var q1.fst, Arg.var q2.fst,
-                                                  PUnit.unit) }
-                                              fun q3 =>
-                                              Expr.let_
-                                                { sig := [i64, i64], code := OpCode.mul i64,
-                                                  args := (Arg.var q3.fst, Arg.imm 4, PUnit.unit) }
-                                                fun q4 =>
-                                                Expr.let_
-                                                  { sig := [i64, i64], code := OpCode.add i64,
-                                                    args := (Arg.var h.arena, Arg.var q4.fst,
-                                                      PUnit.unit) }
-                                                  fun q5 =>
-                                                  Expr.load i32 (Arg.var q5.fst) fun li =>
-                                                    Expr.group (sig := [[]])
-                                                      (fun _Jk =>
-                                                        Blocks.cons
-                                                          (fun _ =>
-                                                            Expr.call
-                                                              (as := [i64, i64, i32]) (bs := [i64])
-                                                              "kissat_collect_lit_rank"
-                                                              (Arg.var h.values, Arg.var h.level,
-                                                                Arg.var li, PUnit.unit)
-                                                              fun rk =>
-                                                              Expr.group (sig := [[i32, i64]])
-                                                                (fun _Ju =>
-                                                                  Blocks.cons
-                                                                    (fun u =>
-                                                                      Expr.let_
-                                                                        { sig := [i32, i32],
-                                                                          code := OpCode.add i32,
-                                                                          args :=
-                                                                            (Arg.var p16.fst,
-                                                                              Arg.imm 1,
-                                                                              PUnit.unit) }
-                                                                        fun ni =>
-                                                                        Expr.jump JsL.fst
-                                                                          (Arg.var ni.fst,
-                                                                            Arg.var u.fst,
-                                                                            Arg.var u.snd.fst,
-                                                                            PUnit.unit))
-                                                                    Blocks.nil)
-                                                                fun (Ju : Tup Cont [[i32, i64]]) =>
-                                                                Expr.let_
-                                                                  { sig := [i64, i64],
-                                                                    code := OpCode.cmp .ugt i64
-                                                                      Ty.bool rfl,
-                                                                    args := (Arg.var rk.fst,
-                                                                      Arg.var p16.snd.snd.fst,
-                                                                      PUnit.unit) }
-                                                                  fun c1 =>
-                                                                  Expr.jnz (Arg.var c1.fst)
-                                                                    (Expr.jump Ju.fst
-                                                                      (Arg.var p16.fst,
-                                                                        Arg.var rk.fst, PUnit.unit))
-                                                                    (Expr.jump Ju.fst
-                                                                      (Arg.var p16.snd.fst,
-                                                                        Arg.var p16.snd.snd.fst,
-                                                                        PUnit.unit)))
-                                                          Blocks.nil)
-                                                      fun (Jk : Tup Cont [[]]) =>
-                                                      Expr.jnz (Arg.var sie1)
-                                                        (Expr.let_
-                                                          { sig := [i32],
-                                                            code := OpCode.zext 32 64,
-                                                            args := (Arg.var li, PUnit.unit) }
-                                                          fun q6 =>
-                                                          Expr.let_
-                                                            { sig := [i64, i64],
-                                                              code := OpCode.add i64,
-                                                              args := (Arg.var h.values,
-                                                                Arg.var q6.fst, PUnit.unit) }
-                                                            fun q7 =>
-                                                            Expr.load i8 (Arg.var q7.fst) fun vl =>
-                                                              Expr.let_
-                                                                { sig := [i32],
-                                                                  code := OpCode.trunc 32 8,
-                                                                  args := (Arg.imm 0, PUnit.unit) }
-                                                                fun z0 =>
-                                                                Expr.let_
-                                                                  { sig := [i8],
-                                                                    code := OpCode.sext 8 32,
-                                                                    args := (Arg.var vl,
-                                                                      PUnit.unit) }
-                                                                  fun s1 =>
-                                                                  Expr.let_
-                                                                    { sig := [i8],
-                                                                      code := OpCode.sext 8 32,
-                                                                      args := (Arg.var z0.fst,
-                                                                        PUnit.unit) }
-                                                                    fun s2 =>
-                                                                    Expr.let_
-                                                                      { sig := [i32, i32],
-                                                                        code := OpCode.cmp .sge i32
-                                                                          Ty.bool rfl,
-                                                                        args := (Arg.var s1.fst,
-                                                                          Arg.var s2.fst,
-                                                                          PUnit.unit) }
-                                                                      fun c2 =>
-                                                                      Expr.jnz (Arg.var c2.fst)
-                                                                        (Expr.jump Js2.fst
-                                                                          (Arg.var p16.fst,
-                                                                            Arg.var p16.fst,
-                                                                            Arg.var p16.snd.snd.fst,
-                                                                            PUnit.unit))
-                                                                        (Expr.jump Jk.fst
-                                                                          PUnit.unit))
-                                                        (Expr.jump Jk.fst PUnit.unit))
-                                        (Expr.jump Js2.fst
-                                          (Arg.var p16.fst, Arg.var p16.snd.fst,
-                                            Arg.var p16.snd.snd.fst, PUnit.unit)))
-                                  Blocks.nil)
-                              fun (JsL : Tup Cont [[i32, i32, i64]]) =>
-                              Expr.jump JsL.fst (Arg.imm 2, Arg.imm 1, Arg.var p15.fst, PUnit.unit))
-              Blocks.nil)
-          fun (Js1i : Tup Cont [[]]) =>
-          Expr.jnz (Arg.var sie1)
-            (Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var (BitVec.ofNat 64 p), Arg.imm 4, PUnit.unit) }
-              fun q1 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var q1.fst, Arg.imm 4, PUnit.unit) }
-                fun q2 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var h.arena, Arg.var q2.fst, PUnit.unit) }
-                  fun q3 =>
-                  Expr.load i32 (Arg.var q3.fst) fun ld =>
-                    Expr.let_
-                      { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, PUnit.unit) }
-                      fun q4 =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.add i64,
-                          args := (Arg.var h.values, Arg.var q4.fst, PUnit.unit) }
-                        fun q5 =>
-                        Expr.load i8 (Arg.var q5.fst) fun vl =>
-                          Expr.let_
-                            { sig := [i32], code := OpCode.trunc 32 8,
-                              args := (Arg.imm 0, PUnit.unit) }
-                            fun z0 =>
-                            Expr.let_
-                              { sig := [i8], code := OpCode.sext 8 32,
-                                args := (Arg.var vl, PUnit.unit) }
-                              fun s1 =>
-                              Expr.let_
-                                { sig := [i8], code := OpCode.sext 8 32,
-                                  args := (Arg.var z0.fst, PUnit.unit) }
-                                fun s2 =>
-                                Expr.let_
-                                  { sig := [i32, i32], code := OpCode.cmp .slt i32 Ty.bool rfl,
-                                    args := (Arg.var s1.fst, Arg.var s2.fst, PUnit.unit) }
-                                  fun c =>
-                                  Expr.jnz (Arg.var c.fst)
-                                    (Expr.jump Js1i.fst PUnit.unit)
-                                    (Expr.jump JsA.fst (Arg.var szv', Arg.imm 1, PUnit.unit)))
-            (Expr.jump Js1i.fst PUnit.unit))
-      m0' := by
+    wp Γ Q X (rewatchI1PhaseAst h p szv szv' sie1 Js1) m0' := by
+  unfold rewatchI1PhaseAst
   unfold dimacsBound at hac
   have hng0' : arenaClauseGarb ar0' p = false := ((hno0' p (hperm0'.1 ▸ hp_ref0')).2.2 hstart).1
   have hp4_idx : (BitVec.ofNat 64 p + 4).toNat = p + 4 := bv64_add4_toNat (by omega)
@@ -1457,7 +1374,8 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
         (∀ l < 2 * h.cur_vars.toNat, Arena.arenaWatchLargePairsOk
           (arenaClauseRefs arS h.arena_len.toNat) arS h.oom h.cur_vars.toNat l
           (Arena.arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l))) ∧
-        RewatchMem hp h wl wu h.oom arS vs.values vs.level wvec wstk wsort R mS) ?_ ?_
+        (array (t := i32) h.arena arS ⋆ array (t := i8) h.values vals ⋆
+          array (t := i32) h.level lvl ⋆ Rf) mS) ?_ ?_
     · intro _ mS ⟨arS, harS, hp_refS, hinvS, hwS, hpermS, hnoS, hszS, hsrchS, hwokS, hmS⟩
       rw [Blocks.get_here]
       sym =>
@@ -1497,7 +1415,7 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
         ftactic =>
           refine LeanQbe.T.wp_call_of_spec _ _ ?_
           refine hRank (h.values, h.level, ar0'[p + 4]'(by omega), ()) m0' _ X
-            ⟨vs.values, vs.level, _, by simpa using hbd_v4.2.1, by simpa using hbd_v4.2.2,
+            ⟨vals, lvl, _, by simpa using hbd_v4.2.1, by simpa using hbd_v4.2.2,
               by framecalc, fun r1 => ?_⟩
           exact rewatch_i1_loop_wp hRank hszv h3 hac hcv halle har0' hv_l hlvl_l hinv0' hp_ref0'
             hng0' hsz0' hfit hm0' hJafter
@@ -1615,11 +1533,12 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
       · intro J ⟨p, ar, wvec, wstk, wsort, wl, wu⟩ mp hInv ih
         obtain ⟨hst_p, hp_le, hp_mem, hbm, har_l, hwv_l, hwl_l, hws_l,
           hinv_p, hw_p, hperm_p, hno_p, hsrch_p, hwok_p, hlt_p, hmp⟩ := hInv
+        rw [← rwRankMem_eq] at hmp
         rw [Blocks.get_here]
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hlt : p < h.arena_len.toNat := by bv_omega
+              have hlt : p < h.arena_len.toNat := by first | omega | bv_omega
               have hp_ref : p ∈ arenaClauseRefs ar h.arena_len.toNat := hp_mem hlt
               have hrw := hinv_p.refs_wf p hp_ref
               have hp2_idx : (BitVec.ofNat 64 p + 2).toNat = p + 2 := bv64_add2_toNat (by omega)
@@ -1652,7 +1571,7 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                         (arenaClauseRefs arS h.arena_len.toNat) arS h.oom h.cur_vars.toNat l
                         (Arena.arenaWatchLargePairs wstk (watchOff wvec l)
                           (watchSize wvec l))) ∧
-                      RewatchMem hp h wl wu h.oom arS vs.values vs.level wvec wstk wsort R mS) ?_ ?_
+                      RwRankMem hp h wl wu h.oom arS vs.values vs.level wvec wstk wsort R mS) ?_ ?_
                   · intro _ mS ⟨arS, harS, hp_refS, hinvS, hwS, hpermS, hnoS, hszS, hsrchS, hwokS,
                         hmS⟩
                     rw [Blocks.get_here]
@@ -1696,7 +1615,7 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                                 (arenaClauseRefs ar0' h.arena_len.toNat) ar0' h.oom
                                 h.cur_vars.toNat l (Arena.arenaWatchLargePairs wstk
                                   (watchOff wvec l) (watchSize wvec l))) ∧
-                              RewatchMem hp h wl wu h.oom ar0' vs.values vs.level wvec wstk
+                              RwRankMem hp h wl wu h.oom ar0' vs.values vs.level wvec wstk
                                 wsort R m0') ?_ ?_
                           · intro _ ⟨_ii, ()⟩ m0' ⟨ar0', har0', hp_ref0', hinv0', hw0', hperm0',
                                 hno0', hsz0', hsrch0', hwok0', hm0'⟩
@@ -1713,13 +1632,18 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                               fsteps_nogrp
                               ftactic =>
                                 dsimp only
-                                exact rewatch_i1_phase_wp hRank hszv h3 hst_p hac hcv halle
+                                refine rewatch_i1_phase_wp hRank hszv h3 hst_p hac hcv halle
                                   har_len har0' hv_len hlvl_len hinv0' hw0' hperm0' hp_ref0'
-                                  hno0'' hsz0' hfit hsrch0' hwok0' hlt_p hm0'
+                                  hno0'' hsz0' hfit hsrch0' hwok0' hlt_p
+                                  (Rf := RwHdrBox hp h wl wu h.oom ⋆
+                                    array (t := i32) h.watch_vec wvec ⋆
+                                    array (t := i32) h.watch_stk wstk ⋆
+                                    array (t := i32) h.wsort wsort ⋆ R)
+                                  (by framecalc using hm0')
                                   (fun arS mS harS hp_refS hinvS hwS hpermS hnoS hszS hsrchS
                                     hwokS hmS =>
                                     hJs1 _ ⟨arS, harS, hp_refS, hinvS, hwS, hpermS, hnoS,
-                                      hszS, hsrchS, hwokS, hmS⟩)
+                                      hszS, hsrchS, hwokS, by framecalc using hmS⟩)
                           · intro Ji0 hJi0
                             sym =>
                               fsteps_nogrp
@@ -1729,7 +1653,12 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                                     ⟨vs.values, vs.level, _, by simpa using hbd0.2.1,
                                       by simpa using hbd0.2.2, by framecalc, fun r0 => ?_⟩
                                   refine rewatch_i0_loop_wp hRank hszv h3 hac hcv halle har_l hv_len
-                                    hlvl_len hinv_p hp_ref hng_p hsz_eq hfit hmp
+                                    hlvl_len hinv_p hp_ref hng_p hsz_eq hfit
+                                    (Rf := RwHdrBox hp h wl wu h.oom ⋆
+                                      array (t := i32) h.watch_vec wvec ⋆
+                                      array (t := i32) h.watch_stk wstk ⋆
+                                      array (t := i32) h.wsort wsort ⋆ R)
+                                    (by framecalc using hmp)
                                     (fun ii i0 _ hi0 => ?_)
                                   refine wp_join0 (fun m0' => ∃ ar0',
                                       ar0'.length = h.arena_cap.toNat ∧
@@ -1747,7 +1676,7 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                                         (arenaClauseRefs ar0' h.arena_len.toNat) ar0' h.oom
                                         h.cur_vars.toNat l (Arena.arenaWatchLargePairs wstk
                                           (watchOff wvec l) (watchSize wvec l))) ∧
-                                      RewatchMem hp h wl wu h.oom ar0' vs.values vs.level wvec wstk
+                                      RwRankMem hp h wl wu h.oom ar0' vs.values vs.level wvec wstk
                                         wsort R m0') ?_ ?_
                                   · intro _ m0' h0'
                                     rw [Blocks.get_here]
@@ -1799,7 +1728,7 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                                   exact ⟨ar, har_l, hp_ref, hinv_p, hw_p, hperm_p,
                                     hno_p, hsz_eq, hsrch_p, hwok_p, hmp⟩
           · ftactic =>
-              have hp_eq : p = h.arena_len.toNat := by bv_omega
+              have hp_eq : p = h.arena_len.toNat := by first | omega | bv_omega
               subst hp_eq
               exact hQ' true ar wvec wstk wsort wl wu h.oom _ hbm
                 (rewatch_arrLensOk_upd hlen har_l hwv_l hwl_l hws_l) hinv_p hw_p hperm_p

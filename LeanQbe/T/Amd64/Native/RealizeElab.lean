@@ -52,114 +52,61 @@ open LeanQbe.T.AsmV2.ImageCheckElabCore
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 open scoped LeanQbe.T.Amd64.AsmV2.ImageCheck
 
-private def x64AutoShardDirThreshold : Nat := 600
-
-/-- Assemble `∀ ds ∈ chunks, predFn ds = true` from per-shard `predFn ds_j = true` proofs. -/
-private def mkForallMemBoolPf (progTy predFnE : Lean.Expr)
-    (dsConsts : Array Lean.Expr) (shardThms : Array Name) : Lean.Expr := Id.run do
-  let boolTy := mkConst ``Bool
-  let predLam := Lean.mkLambda `ds .default progTy
-    (mkApp3 (mkConst ``Eq [.succ .zero]) boolTy (mkApp predFnE (Lean.mkBVar 0))
-      (mkConst ``Bool.true))
-  let mut tailE := mkApp (mkConst ``List.nil [.zero]) progTy
-  let mut pf := mkApp2 (mkConst ``LeanQbe.T.Native.RealizeCommonElab.forall_mem_nil)
-    progTy predLam
-  for revIdx in [:dsConsts.size] do
-    let j := dsConsts.size - 1 - revIdx
-    let dsE := dsConsts[j]!
-    pf := mkAppN (mkConst ``LeanQbe.T.Native.RealizeCommonElab.forall_mem_cons)
-      #[progTy, predLam, dsE, tailE, mkConst shardThms[j]!, pf]
-    tailE := mkApp3 (mkConst ``List.cons [.zero]) progTy dsE tailE
-  return pf
+private def x64AutoShardDirThreshold : Nat := defaultAutoShardDirThreshold
 
 /-- Emit sharded x86-64 `CodeImage` + `abiClean` + `noBareRelLabelProg` proofs for `progE`
-partitioned into `numShards ≥ 2` slices, returning the assembled `abiClean` and
-`noBareRelLabelProg` theorem names. -/
+using chunk-aligned `plan`, resetting heartbeats per shard/phase so 50–500-fn modules realize in
+`O(N)` linear kernel time under default `maxHeartbeats`. -/
 private def emitShardedX64ImageAndChecks (imgNm : Name) (progE exportsE : Lean.Expr)
-    (nDirs numShards : Nat) : MetaM (Name × Name) := do
+    (plan : ProgShardPlan) : CommandElabM (Name × Name) := do
   let shardNs := imgNm ++ `shards
   let rcE := mkConst ``LeanQbe.T.Asm.RelaxChoices.allRel32
   let dirTy := mkConst ``_root_.Directive
   let progTy := mkConst ``_root_.Program
-  let mut slices : Array (Nat × Nat) := Array.mkEmpty numShards
-  let mut pos := 0
-  for j in [:numShards] do
-    let rem := nDirs - pos
-    let remS := numShards - j
-    let cnt := (rem + remS - 1) / remS
-    slices := slices.push (pos, cnt)
-    pos := pos + cnt
-  let mut dsConsts : Array Lean.Expr := Array.mkEmpty numShards
-  for j in [:numShards] do
-    let (st, cnt) := slices[j]!
-    let dsNm := shardNs ++ Name.mkSimple s!"ds{j}"
-    let sliceE := LeanQbe.T.mkSliceExpr dirTy progE st cnt (j + 1 == numShards) .zero
-    addDef dsNm progTy sliceE false
-    dsConsts := dsConsts.push (mkConst dsNm)
-  let chunksListE := mkListExpr progTy dsConsts.toList
-  let mut flatPf : Lean.Expr := default
-  let mut restE := mkApp (mkConst ``List.nil [.zero]) dirTy
-  for revIdx in [:numShards] do
-    let j := numShards - 1 - revIdx
-    let (st, cnt) := slices[j]!
-    flatPf := if revIdx == 0 then
-      mkApp3 (mkConst ``LeanQbe.T.slice_last_eq [.zero]) dirTy progE (lit st)
-    else
-      mkApp6 (mkConst ``LeanQbe.T.slice_cons_eq [.zero])
-        dirTy progE restE (lit st) (lit cnt) flatPf
-    restE := mkApp3 (mkConst ``List.append [.zero]) dirTy dsConsts[j]! restE
-  let codeEqFlatNm := shardNs ++ `code_eq_flatten
-  let flatEqTy := mkApp3 (mkConst ``Eq [.succ .zero]) progTy progE
-    (mkApp2 (mkConst ``List.flatten [.zero]) dirTy chunksListE)
-  addThm codeEqFlatNm flatPf (some flatEqTy)
+  let shards ← liftTermElabM <| emitProgShards shardNs dirTy progTy progE plan
+  let numShards := shards.dsConsts.size
   let mut skConsts : Array Lean.Expr := Array.mkEmpty numShards
   for j in [:numShards] do
     let skNm := shardNs ++ Name.mkSimple s!"sk{j}"
-    emitX64SketchShard skNm rcE dsConsts[j]!
+    liftTermElabM <| emitX64SketchShard skNm rcE shards.dsConsts[j]!
     skConsts := skConsts.push (mkConst skNm)
   let metaNm := shardNs ++ `meta
   let sksE := mkListExpr (mkConst ``X64ChunkSketch) skConsts.toList
-  emitX64ImgMeta metaNm sksE exportsE (sortSlices := numShards)
+  let nLabels ← liftTermElabM do
+    emitX64ImgMeta metaNm sksE exportsE (sortSlices := 1) (emitSorted := false)
+    natOf "qbe_realize" "nLabels" (mkConst (metaNm ++ `nLabels))
+  let sortedNm := shardNs ++ `sorted
+  if nLabels == 0 then
+    liftTermElabM <| emitX64ChainSorted sortedNm metaNm #[]
+  else
+    let nSort := min (max numShards ((nLabels + 199) / 200)) nLabels
+    let mut sortConsts : Array Lean.Expr := Array.mkEmpty nSort
+    for j in [:nSort] do
+      let sNm := shardNs ++ Name.mkSimple s!"sort{j}"
+      liftTermElabM <| emitX64SortedShard sNm metaNm j nSort
+      sortConsts := sortConsts.push (mkConst sNm)
+    liftTermElabM <| emitX64ChainSorted sortedNm metaNm sortConsts
   let mut encNms : Array Name := Array.mkEmpty numShards
   let mut encRawConsts : Array Lean.Expr := Array.mkEmpty numShards
   for j in [:numShards] do
     let encNm := shardNs ++ Name.mkSimple s!"enc{j}"
-    emitX64EncodeShard encNm rcE dsConsts[j]! metaNm j
+    liftTermElabM <| emitX64EncodeShard encNm rcE shards.dsConsts[j]! metaNm j
     encNms := encNms.push encNm
     encRawConsts := encRawConsts.push (mkConst (encNm ++ `rawNat))
   let encsE := mkListExpr (mkConst ``Nat) encRawConsts.toList
-  emitX64ImgLit imgNm metaNm encsE exportsE
+  liftTermElabM <| emitX64ImgLit imgNm metaNm encsE exportsE
   let mut chkConsts : Array Lean.Expr := Array.mkEmpty numShards
   for j in [:numShards] do
     let chkNm := shardNs ++ Name.mkSimple s!"chk{j}"
-    emitX64CheckShard chkNm rcE dsConsts[j]! encNms[j]! imgNm metaNm j
+    liftTermElabM <| emitX64CheckShard chkNm rcE shards.dsConsts[j]! encNms[j]! imgNm metaNm j
     chkConsts := chkConsts.push (mkConst chkNm)
-  emitX64ChainImage imgNm metaNm rcE progE chunksListE chkConsts (mkConst codeEqFlatNm)
-  let abiFnE := mkConst ``LeanQbe.T.Amd64.Native.abiClean
-  let relFnE := mkConst ``LeanQbe.T.Amd64.Native.noBareRelLabelProg
-  let mut abiShards : Array Name := Array.mkEmpty numShards
-  let mut relShards : Array Name := Array.mkEmpty numShards
-  for j in [:numShards] do
-    let aNm := shardNs ++ Name.mkSimple s!"abiClean_{j}"
-    let rNm := shardNs ++ Name.mkSimple s!"noBareRel_{j}"
-    addEqTrue aNm (mkApp abiFnE dsConsts[j]!)
-    addEqTrue rNm (mkApp relFnE dsConsts[j]!)
-    abiShards := abiShards.push aNm
-    relShards := relShards.push rNm
-  let abiAllPf := mkForallMemBoolPf progTy abiFnE dsConsts abiShards
-  let relAllPf := mkForallMemBoolPf progTy relFnE dsConsts relShards
-  let flatE := mkApp2 (mkConst ``List.flatten [.zero]) dirTy chunksListE
-  let abiFlatPf := mkApp2 (mkConst ``LeanQbe.T.Amd64.Native.abiClean_flatten) chunksListE abiAllPf
-  let relFlatPf := mkApp2 (mkConst ``LeanQbe.T.Amd64.Native.noBareRelLabelProg_flatten)
-    chunksListE relAllPf
-  let abiProgNm := shardNs ++ `abiClean_prog
-  let relProgNm := shardNs ++ `noBareRel_prog
-  addThm abiProgNm
-    (mkAppN (mkConst ``LeanQbe.T.Native.RealizeCommonElab.bool_pred_of_eq)
-      #[progTy, abiFnE, progE, flatE, mkConst codeEqFlatNm, abiFlatPf])
-  addThm relProgNm
-    (mkAppN (mkConst ``LeanQbe.T.Native.RealizeCommonElab.bool_pred_of_eq)
-      #[progTy, relFnE, progE, flatE, mkConst codeEqFlatNm, relFlatPf])
+  liftTermElabM <| emitX64ChainImage imgNm metaNm rcE progE shards.chunksListE chkConsts
+    (mkConst shards.codeEqFlatNm) (sortedPf? := some (mkConst sortedNm))
+  let abiProgNm ← liftTermElabM <| emitShardedBoolPred shardNs "abiClean" dirTy progTy progE
+    ``LeanQbe.T.Amd64.Native.abiClean ``LeanQbe.T.Amd64.Native.abiClean_flatten shards
+  let relProgNm ← liftTermElabM <| emitShardedBoolPred shardNs "noBareRel" dirTy progTy progE
+    ``LeanQbe.T.Amd64.Native.noBareRelLabelProg
+    ``LeanQbe.T.Amd64.Native.noBareRelLabelProg_flatten shards
   return (abiProgNm, relProgNm)
 
 private def x64RealizeBackend : RealizeBackend where
@@ -175,18 +122,12 @@ private def x64RealizeBackend : RealizeBackend where
     let imgLoadedId := mkIdentFrom unitId (imgId.getId ++ `loaded)
     let progT ← `(LeanQbe.T.LinkedCert.code $certTerm)
     let exportsT ← `([$gs,*])
-    let (progE, exportsE, nDirs) ← liftTermElabM do
+    let (progE, exportsE, plan) ← liftTermElabM do
       let progE ← elabChecked progT (mkConst ``_root_.Program)
       let exportsE ← elabChecked exportsT (mkListTy (mkConst ``String))
-      let dirs ← exprListOf "qbe_realize" "program" progE
-      return (progE, exportsE, dirs.size)
-    let numShards : Nat := match imageShards? with
-      | some k => if k ≤ 1 || nDirs == 0 then 1 else min k nDirs
-      | none =>
-        if nDirs > x64AutoShardDirThreshold then
-          (nDirs + x64AutoShardDirThreshold - 1) / x64AutoShardDirThreshold
-        else 1
-    if numShards ≤ 1 then
+      let plan ← planProgShards progE imageShards? x64AutoShardDirThreshold
+      return (progE, exportsE, plan)
+    if plan.isUnsharded then
       elabCommand <| ← `(command|
         open scoped LeanQbe.T.Amd64.AsmV2.ImageCheck in
         x64_native_image $imgId := (LeanQbe.T.LinkedCert.code $certTerm) exports [$gs,*])
@@ -205,10 +146,10 @@ private def x64RealizeBackend : RealizeBackend where
           t_kernel_rfl))
     else
       let imgNm := (← getCurrNamespace) ++ imgId.getId
-      let (abiProgNm, relProgNm) ← liftTermElabM <|
-        emitShardedX64ImageAndChecks imgNm progE exportsE nDirs numShards
-      let abiProgId := mkIdentFrom unitId abiProgNm
-      let relProgId := mkIdentFrom unitId relProgNm
+      let (abiProgNm, relProgNm) ←
+        emitShardedX64ImageAndChecks imgNm progE exportsE plan
+      let abiProgId := mkIdentFrom unitId (`_root_ ++ abiProgNm)
+      let relProgId := mkIdentFrom unitId (`_root_ ++ relProgNm)
       emitThm isMod abiId
         (← `(LeanQbe.T.Amd64.Native.abiClean (LeanQbe.T.LinkedCert.code $certTerm) = true))
         (← `(Lean.Parser.Tactic.tacticSeq| exact $abiProgId))

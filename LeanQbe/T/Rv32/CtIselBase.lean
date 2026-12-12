@@ -120,7 +120,11 @@ theorem wpGen_ctAligned_iff_ctDefault_of_noStores (prof : LeanQbe.T.CT.DoitProfi
               forall_congr' fun r => forall_congr' fun m' => forall_congr' fun tr' =>
                 imp_congr_right fun _ =>
                   wpGen_ctAligned_iff_ctDefault_of_noStores prof k (pushTup r vs) ls m' tr' hns
-  | .roAddr _ _, _, _, _, _, _ => by rfl
+  | .roAddr _ _, _, _, _, _, _ | .fnAddr _ _, _, _, _, _, _ => by rfl
+  | .callInd fn _ args _, vs, _, _, _, _ => by
+    dsimp only [denote]
+    cases denoteArg vs fn <;> try rfl
+    cases denoteArgs vs args <;> rfl
   | .jnz c t e, vs, ls, m, tr, hns => by
     dsimp only [noStoresFlat] at hns; simp only [Bool.and_eq_true] at hns
     dsimp only [denote]

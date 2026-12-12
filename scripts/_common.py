@@ -33,6 +33,7 @@ from lean_imports import (  # noqa: E402
     END_SCOPE_RE,
     KISSAT_ARM_PFX,
     KISSAT_X64_PFX,
+    LEANKERNEL_ARM_PFX,
     NS_OPEN_RE,
     SEC_OPEN_RE,
     VIBESAT_ARM_PFX,
@@ -89,13 +90,24 @@ def resolve_lake_cache_dir(
     return Path(out)
 
 
-def systemd_scope_available() -> bool:
-    """Return True if `systemd-run --user --scope` works in this session."""
-    if os.environ.get("CHECK_NO_SCOPE") == "1" or shutil.which("systemd-run") is None:
+def _user_bus_available() -> bool:
+    """Zero-cgroup D-Bus socket check (mirrors `leanqbe_scope_available` in scripts/common.sh)."""
+    if not os.path.isdir("/run/systemd/system") or shutil.which("systemd-run") is None:
         return False
-    return subprocess.run(
-        ["systemd-run", "--user", "--scope", "true"], capture_output=True, check=False
-    ).returncode == 0
+    socks = [f"/run/user/{os.geteuid()}/bus"]
+    if os.environ.get("XDG_RUNTIME_DIR"):
+        socks.append(os.path.join(os.environ["XDG_RUNTIME_DIR"], "bus"))
+    addr = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
+    if addr.startswith("unix:path="):
+        socks.append(addr[len("unix:path="):].split(",", 1)[0])
+    return any(stat.S_ISSOCK(os.stat(x).st_mode) for x in socks if os.path.exists(x))
+
+
+def systemd_scope_available() -> bool:
+    """Return True if a user systemd D-Bus socket exists (no transient memcg probe)."""
+    if os.environ.get("CHECK_NO_SCOPE") == "1":
+        return False
+    return _user_bus_available()
 
 
 def build_cgroup_cmd(
@@ -761,7 +773,7 @@ def check_import_closures(root: Path, tmp_dir: Path, raw_scope: str) -> list[str
                 errors.append(f"{f} is not imported by LeanQbeRv32")
         elif m.startswith((
             "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
-            *VIBESAT_ARM_PFX, *CEC_ARM_PFX,
+            *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX,
         )):
             if scope != "x64" and m not in c_arm_full:
                 errors.append(f"{f} is not imported by LeanQbeArm64.lean")

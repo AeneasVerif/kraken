@@ -26,6 +26,7 @@ mutation). Zero `public section`, zero `Proof.*` imports, zero `FullMem`,
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
@@ -118,7 +119,8 @@ private theorem red_arrLens_set_ar_tmp {h : FullHdr} {vs : ArrVals}
     | exact absurd ha (by decide)
     | (simp only [arrset_simp] at h' ⊢; first | exact har.trans h' | exact htmp.trans h' | exact h')
 
-public abbrev redCopySortAst (h : FullHdr) (hp : BitVec 64) (cr sz : BitVec 32)
+@[expose] public noncomputable def redCopySortAst
+    (h : FullHdr) (hp : BitVec 64) (cr sz : BitVec 32)
     (after : Expr Val Cont []) : Expr Val Cont [] :=
   Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (fun p =>
     qC32 .ult (.var p.1) (.var sz) fun p1 => Expr.jnz (.var p1.1)
@@ -324,7 +326,7 @@ private theorem red_copy_sort_wp {Γ : Env} {Q : Post []} {X : XPost}
                           exact hafter ark tmpS mk2
                             ⟨hlen2, ha2, hnd2, hpe2, hsrch2, hrr2, hmk2⟩
 
-public abbrev redLoop1Ast (h : FullHdr) (hp bn : BitVec 64)
+@[expose] public noncomputable def redLoop1Ast (h : FullHdr) (hp bn : BitVec 64)
     (after : Expr Val Cont []) : Expr Val Cont [] :=
   Expr.group (sig := [[i64]]) (fun Js => Blocks.cons (fun p =>
     qC64 .ult (.var p.1) (.var bn) fun p1 => Expr.jnz (.var p1.1)
@@ -394,6 +396,7 @@ public theorem sift_red_loop1_wp {Γ : Env} {Q : Post []} {X : XPost}
       (Eq (h.At hp) ⋆ RedMem h vs1 ⋆ R) m1 →
       wp Γ Q X after m1) :
     wp Γ Q X (redLoop1Ast h hp bn after) m0 := by
+  unfold redLoop1Ast
   have hrc_bd : h.red_cap.toNat < 2 * dimacsBound := hcb.red_cap_lt
   have hac_bd : h.arena_cap.toNat < 2 * dimacsBound := hdb.arena_cap_lt
   have hrr0_len : vs0.red_refs.length = h.red_cap.toNat := hlen .red_refs (by decide)

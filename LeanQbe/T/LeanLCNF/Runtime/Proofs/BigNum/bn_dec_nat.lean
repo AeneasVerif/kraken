@@ -13,7 +13,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # WP Soundness Proof for `bn_dec_nat` (`Runtime.Proofs.BigNum.bn_dec_nat`)
@@ -27,7 +26,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
-open LeanQbe.T.ProofKit
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt

@@ -3,6 +3,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof0
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Dual-Arch WP Proof for `FactLoop` (`LcnfC0LoopDemoProof1`)
@@ -319,9 +320,7 @@ theorem lcnf_nat_alloc_rem_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
             hidx_cur (sep_ac hm_cur)
           rw [zeroPrefix_set (dst := dst) (hdst_len.symm ▸ hilt)] at hst_mem
           have hi_inc : (i + 1#64).toNat = i.toNat + 1 := by
-            have hsmall : i.toNat < 2 ^ 64 - 1 := by
-              dsimp only [mpzMaxLimbs] at hnmax; omega
-            simp [BitVec.toNat_add]
+            dsimp only [mpzMaxLimbs] at hnmax; bv_omega
           erw [haddr_off]
           refine ⟨hst_ok, ?_⟩
           apply hRec (i + 1#64, ()) _ (by dsimp only; rw [hi_inc]; omega)
@@ -695,10 +694,10 @@ theorem lcnf_nat_mul_arith_wp (xs : Tup Val [i64, i64, i64, i64]) (m : Mem 64)
         (fun hge => absurd hlt63 (Nat.not_lt.mpr hge)) hm2_full
     refine ⟨fun hna0 => hzeroRet (Or.inl (by
       have hc := congrArg BitVec.toNat hna0
-      simpa [hna_bv] using hc)), fun hna_nz => ?_⟩
+      rw [hna_bv] at hc; exact hc)), fun hna_nz => ?_⟩
     refine ⟨fun hnb0 => hzeroRet (Or.inr (by
       have hc := congrArg BitVec.toNat hnb0
-      simpa [hnb_bv] using hc)), fun hnb_nz => ?_⟩
+      rw [hnb_bv] at hc; exact hc)), fun hnb_nz => ?_⟩
     have hna_pos : na ≠ 0 := fun h0 => hna_nz (by dsimp only [na] at h0; rw [h0]; rfl)
     have hnb_pos : nb ≠ 0 := fun h0 => hnb_nz (by dsimp only [nb] at h0; rw [h0]; rfl)
     rw [hoffOut]

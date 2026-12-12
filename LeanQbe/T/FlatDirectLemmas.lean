@@ -166,6 +166,12 @@ theorem denote_toTFlat_eq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty
     refine congrArg (Expr.roAddr sym) (funext fun p => ?_)
     exact ih vs.length p (⟨i64, p⟩ :: vs) ls
       (FlatCtxMatch.cons lookupV_head' (fun _ _ _ _ _ => rfl) hvs i64 p) hls
+  | fnAddr sym _ ih =>
+    intro vs ls hvs hls
+    dsimp only [toTFlat, denote]
+    refine congrArg (Expr.fnAddr sym) (funext fun p => ?_)
+    exact ih vs.length p (⟨i64, p⟩ :: vs) ls
+      (FlatCtxMatch.cons lookupV_head' (fun _ _ _ _ _ => rfl) hvs i64 p) hls
   | load t ha _ ih =>
     intro vs ls hvs hls
     dsimp only [toTFlat, denote]
@@ -194,6 +200,14 @@ theorem denote_toTFlat_eq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty
     rw [denoteArg_idxArg_flat hvs hidx, denoteArgs_idxArgs_flat hvs hargs]
     dsimp only
     refine congrArg (Expr.callTable tbl _ _) (funext fun xs => ?_)
+    have hk := ih (Tup.levels _ vs.length) xs (pushTup xs vs) ls (flatCtxMatch_pushTupV hvs xs) hls
+    rwa [pushTup_length xs vs] at hk
+  | callInd hfn hargs _ ih =>
+    intro vs ls hvs hls
+    dsimp only [toTFlat, denote]
+    rw [denoteArg_idxArg_flat hvs hfn, denoteArgs_idxArgs_flat hvs hargs]
+    dsimp only
+    refine congrArg (Expr.callInd _ _) (funext fun xs => ?_)
     have hk := ih (Tup.levels _ vs.length) xs (pushTup xs vs) ls (flatCtxMatch_pushTupV hvs xs) hls
     rwa [pushTup_length xs vs] at hk
   | @stackalloc _ _ size align ts _ b₂ _ k₂ _ _ ihb ihk =>
@@ -369,6 +383,12 @@ theorem toTFlat_denote_eq {rs : List Ty} :
     have hk := toTFlat_denote_eq k (.cons hΓ) hΔ (hvl.cons i64) hll hwf
     rw [List.length_cons] at hk
     rw [hk]
+  | .fnAddr _ k, Γ, Δ, vs, ls, hΓ, hΔ, hvl, hll, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [denote, toTFlat]
+    have hk := toTFlat_denote_eq k (.cons hΓ) hΔ (hvl.cons i64) hll hwf
+    rw [List.length_cons] at hk
+    rw [hk]
   | .load t a k, Γ, Δ, vs, ls, hΓ, hΔ, hvl, hll, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨a', hda, hidx⟩ := denoteArg_idxArg_inv hΓ hvl a hwf.1
@@ -399,6 +419,15 @@ theorem toTFlat_denote_eq {rs : List Ty} :
       (hvl.pushTup) hll hwf.2
     rw [pushTup_length (Tup.levels bs vs.length) vs] at hk
     rw [hidx_i, hidx_a, hk]
+  | .callInd fn bs args k, Γ, Δ, vs, ls, hΓ, hΔ, hvl, hll, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨fn', hdf, hidx_f⟩ := denoteArg_idxArg_inv hΓ hvl fn hwf.1.1
+    obtain ⟨args', hda, hidx_a⟩ := denoteArgs_idxArgs_inv hΓ hvl args hwf.1.2
+    dsimp only [denote]; rw [hdf, hda]; dsimp only [toTFlat]
+    have hk := toTFlat_denote_eq k (CtxTypes.push (Tup.levels bs vs.length) hΓ) hΔ
+      (hvl.pushTup) hll hwf.2
+    rw [pushTup_length (Tup.levels bs vs.length) vs] at hk
+    rw [hidx_f, hidx_a, hk]
   | .stackalloc size align ts body k, Γ, Δ, vs, ls, hΓ, hΔ, hvl, hll, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [denote, toTFlat]
@@ -627,6 +656,10 @@ theorem exprExtAux_denote_eq {rs : List Ty} :
     dsimp only [TFlat.wfCheck] at hwf
     dsimp only [denote, Expr.extAux, TFlat.extAux]
     exact exprExtAux_denote_eq k (.cons hΓ) hΔ hwf cs xs hsa
+  | .fnAddr _ k, _, _, vs, ls, hΓ, hΔ, hwf, cs, xs, hsa => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [denote, Expr.extAux, TFlat.extAux]
+    exact exprExtAux_denote_eq k (.cons hΓ) hΔ hwf cs xs hsa
   | .load t a k, _, _, vs, ls, hΓ, hΔ, hwf, cs, xs, hsa => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1)
@@ -649,6 +682,12 @@ theorem exprExtAux_denote_eq {rs : List Ty} :
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2)
     dsimp only [denote]; rw [hi, ha]; dsimp only [Expr.extAux, TFlat.extAux]
     exact exprExtAux_denote_eq k (CtxTypes.push (Tup.units bs) hΓ) hΔ hwf.2 _ xs hsa
+  | .callInd fn bs args k, _, _, vs, ls, hΓ, hΔ, hwf, cs, xs, hsa => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨fn', hf⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2)
+    dsimp only [denote]; rw [hf, ha]; dsimp only [Expr.extAux, TFlat.extAux]
+    exact exprExtAux_denote_eq k (CtxTypes.push (Tup.units bs) hΓ) hΔ hwf.2 cs xs hsa
   | .stackalloc _ _ ts body k, _, _, vs, ls, hΓ, hΔ, hwf, cs, xs, _ => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [denote, Expr.extAux, TFlat.extAux]
@@ -709,12 +748,109 @@ theorem blocksExtAux_denoteB_eq {rs : List Ty} :
     exact blocksExtAux_denoteB_eq bs hΓ hΔ hwf.2 _ _ _
 end
 
+mutual
+theorem exprHasCallInd_denote_eq {rs : List Ty} :
+    (tf : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
+    {vs : List ((t : Ty) × (fun _ => Unit) t)} →
+    {ls : List ((ts : List Ty) × (fun _ => Unit) ts)} →
+    CtxTypes Γ vs → CtxTypes Δ ls → tf.wfCheck Γ Δ = true →
+    Expr.hasCallInd (denote (fun _ => Unit) (fun _ => Unit) tf vs ls) = tf.hasCallInd
+  | .let_ op k, _, _, vs, ls, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
+    dsimp only [denote]; rw [ha]; dsimp only [Expr.hasCallInd, TFlat.hasCallInd]
+    exact exprHasCallInd_denote_eq k (CtxTypes.push (Tup.units _) hΓ) hΔ hwf.2
+  | .roAddr _ k, _, _, vs, ls, hΓ, hΔ, hwf | .fnAddr _ k, _, _, vs, ls, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [denote, Expr.hasCallInd, TFlat.hasCallInd]
+    exact exprHasCallInd_denote_eq k (.cons hΓ) hΔ hwf
+  | .load _ a k, _, _, vs, ls, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1)
+    dsimp only [denote]; rw [ha]; dsimp only [Expr.hasCallInd, TFlat.hasCallInd]
+    exact exprHasCallInd_denote_eq k (.cons hΓ) hΔ hwf.2
+  | .store v a k, _, _, vs, ls, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨v', hv⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
+    obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.2)
+    dsimp only [denote]; rw [hv, ha]; dsimp only [Expr.hasCallInd, TFlat.hasCallInd]
+    exact exprHasCallInd_denote_eq k hΓ hΔ hwf.2
+  | .call _ bs args k _, _, _, vs, ls, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
+    dsimp only [denote]; rw [ha]; dsimp only [Expr.hasCallInd, TFlat.hasCallInd]
+    exact exprHasCallInd_denote_eq k (CtxTypes.push (Tup.units bs) hΓ) hΔ hwf.2
+  | .callTable _ bs idx args k, _, _, vs, ls, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨idx', hi⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2)
+    dsimp only [denote]; rw [hi, ha]; dsimp only [Expr.hasCallInd, TFlat.hasCallInd]
+    exact exprHasCallInd_denote_eq k (CtxTypes.push (Tup.units bs) hΓ) hΔ hwf.2
+  | .callInd fn _ args _, _, _, vs, ls, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨fn', hf⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2)
+    dsimp only [denote]; rw [hf, ha]; rfl
+  | .stackalloc _ _ ts body k, _, _, vs, ls, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [denote, Expr.hasCallInd, TFlat.hasCallInd]
+    rw [exprHasCallInd_denote_eq body (.cons (a := i64) (v := ()) hΓ)
+      (.cons (a := ts) (v := ()) .nil) hwf.1,
+      exprHasCallInd_denote_eq k (CtxTypes.push (Tup.units ts) hΓ) hΔ hwf.2]
+  | .jnz c t e, _, _, vs, ls, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    cases c with
+    | imm b =>
+      dsimp only [denote, denoteArg, Expr.hasCallInd, TFlat.hasCallInd]
+      cases b with
+      | true => exact exprHasCallInd_denote_eq t hΓ hΔ hwf.1.2
+      | false => exact exprHasCallInd_denote_eq e hΓ hΔ hwf.2
+    | var i =>
+      dsimp only [denote, denoteArg]
+      rw [lookupV_unit_isSome hΓ hwf.1.1]
+      dsimp only [Expr.hasCallInd, TFlat.hasCallInd]
+      rw [exprHasCallInd_denote_eq e hΓ hΔ hwf.2, exprHasCallInd_denote_eq t hΓ hΔ hwf.1.2]
+  | .jump j args, _, _, vs, ls, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨j', hj⟩ := Option.isSome_iff_exists.1 (lookupL_isSome_of_check hΔ hwf.1)
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.2)
+    dsimp only [denote]; rw [hj, ha]; rfl
+  | .ret vs', _, _, vs, _, hΓ, _, hwf => by
+    obtain ⟨vs'', hv⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf)
+    dsimp only [denote]; rw [hv]; rfl
+  | .exit _ args, _, _, vs, _, hΓ, _, hwf => by
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf)
+    dsimp only [denote]; rw [ha]; rfl
+  | .hlt, _, _, _, _, _, _, _ => rfl
+  | .group (sig := sig) bodies k, Γ, Δ, vs, ls, hΓ, hΔ, hwf => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [denote, Expr.hasCallInd, TFlat.hasCallInd]
+    rw [exprHasCallInd_denote_eq k hΓ (CtxTypes.push (Tup.units sig) hΔ) hwf.2,
+      blocksHasCallInd_denoteB_eq bodies hΓ (CtxTypes.push (Tup.units sig) hΔ) hwf.1]
+
+/-- Block-list companion of `exprHasCallInd_denote_eq`. -/
+theorem blocksHasCallInd_denoteB_eq {rs : List Ty} :
+    {sig : List (List Ty)} → (tb : TBlocks rs sig) →
+    {Γ : List Ty} → {Δ : List (List Ty)} →
+    {vs : List ((t : Ty) × (fun _ => Unit) t)} →
+    {ls : List ((ts : List Ty) × (fun _ => Unit) ts)} →
+    CtxTypes Γ vs → CtxTypes Δ ls → tb.wfCheck Γ Δ = true →
+    Blocks.hasCallInd (denoteB (fun _ => Unit) (fun _ => Unit) tb vs ls) = tb.hasCallInd
+  | _, .nil, _, _, _, _, _, _, _ => rfl
+  | _, .cons (ts := ts) b bs, Γ, Δ, vs, ls, hΓ, hΔ, hwf => by
+    dsimp only [TBlocks.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    dsimp only [denoteB, Blocks.hasCallInd, TBlocks.hasCallInd]
+    rw [exprHasCallInd_denote_eq b (CtxTypes.push (Tup.units ts) hΓ) hΔ hwf.1,
+      blocksHasCallInd_denoteB_eq bs hΓ hΔ hwf.2]
+end
+
 /-- `TFlat.ext f.body` equals `Fn.ext f.toFn` whenever `f.wfCheck = true`. -/
 theorem TFlat.ext_eq_fn_ext (f : TFlatFn) (hwf : f.wfCheck = true) :
     TFlat.ext f.body = Fn.ext f.toFn := by
   dsimp only [TFlat.ext, Fn.ext, TFlatFn.toFn, denoteFunc]
   have h := exprExtAux_denote_eq f.body (CtxTypes.push (Tup.units f.as) .nil) .nil hwf [] [] false
-  rw [h]
+  have hi := exprHasCallInd_denote_eq f.body (CtxTypes.push (Tup.units f.as) .nil) .nil hwf
+  rw [h, hi]
 
 /-- `f.toFn.body.supportsSource lt` equals `f.supportsSource lt` whenever `f.wfCheck = true`. -/
 theorem TFlatFn.supportsSource_eq (lt : LegalTarget) (f : TFlatFn)

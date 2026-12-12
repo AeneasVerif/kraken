@@ -5,7 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Module
+public import LeanQbe.T.Examples.Codecs.Program
 import LeanQbe.T.Frontend.C0.Elab
+meta import LeanQbe.T.Examples.Codecs.Program
 meta import LeanQbe.T.Frontend.C0.Elab
 
 namespace LeanQbe.T.Examples.Codecs
@@ -132,42 +134,7 @@ u64 cbor_decode_head(u64 src, u64 src_len, u64 out_mt_val) {
   return 1 + k;
 }
 
-u64 cbor_utf8_step(u64 state, u64 b) {
-  u64 hi = b >> 4ULL;
-  u64 base = (13133678630146146304ULL >> (hi << 2ULL)) & 15ULL;
-  u64 dC0 = (u64)((b >> 1ULL) == 96ULL) * 7ULL;
-  u64 dE0 = (u64)(b == 224ULL);
-  u64 dED = (u64)(b == 237ULL);
-  u64 dF0 = (u64)(b == 240ULL) * 3ULL;
-  u64 dF1 = (u64)((b - 241ULL) < 3ULL) * 2ULL;
-  u64 dF4 = (u64)(b == 244ULL);
-  u64 cls = base + dC0 - dE0 + dED - dF0 - dF1 - dF4;
-  u64 s0Next = (26896482046224ULL >> (cls << 2ULL)) & 15ULL;
-  u64 isc = (u64)((cls - 1ULL) < 3ULL);
-  u64 cmask = ((1ULL << (cls & 3ULL)) >> 1ULL) * isc;
-  u64 ok = (u64)(((33148864ULL >> (state * 3ULL)) & cmask) != 0ULL);
-  u64 validNext = (13742776336ULL >> (state << 2ULL)) & 3ULL;
-  u64 non0Next = 1ULL ^ (ok * (validNext ^ 1ULL));
-  u64 is0 = (u64)(state == 0ULL);
-  return is0 * s0Next + (1ULL - is0) * non0Next;
-}
-
-u64 cbor_utf8_range(u64 buf, u64 off, u64 len) {
-  u64 state = 0;
-  u64 i = 0;
-  while (i < len) {
-    u64 b = (u64)(((u8 *)buf)[off + i]);
-    state = cbor_utf8_step(state, b);
-    if (state == 1) { return 0; }
-    i = i + 1;
-  }
-  if (state == 0) { return 1; }
-  return 0;
-}
-
-u64 cbor_utf8_ok(u64 buf, u64 len) {
-  return cbor_utf8_range(buf, 0, len);
-}
+extern u64 cbor_utf8_range(u64 buf, u64 off, u64 len);
 
 u64 cbor_encode_bytes(u64 src, u64 src_len, u64 dst, u64 dst_cap, u64 is_text) {
   if (is_text != 0) {
@@ -483,8 +450,22 @@ end
 @[expose] public section
 
 run_cmd
-  LeanQbe.T.Frontend.C0.elabC0Module (some `cbor) cborSrc
-    (forceExpose := true) (emitWf := false) (pruneInline := true)
+  LeanQbe.T.Frontend.C0.elabC0Module none cborSrc
+    (forceExpose := true) (emitModule := false) (emitWf := false) (pruneInline := true)
+
+abbrev cbor_utf8_range_body :
+    LeanQbe.T.Func [LeanQbe.T.i64, LeanQbe.T.i64, LeanQbe.T.i64] [LeanQbe.T.i64] :=
+  utf8_range_body
+
+def cbor_utf8_range : LeanQbe.T.Fn :=
+  { utf8_range with name := "cbor_utf8_range" }
+
+def cbor_fns : List LeanQbe.T.Fn :=
+  [ cbor_utf8_range, cbor_head_len, cbor_head_arg_ok, cbor_ext_len, cbor_ext_min
+  , cbor_encode_head, cbor_read_be, cbor_copy_range, cbor_decode_head, cbor_encode_bytes
+  , cbor_is_bytes_mt, cbor_bytes_copy, cbor_decode_bytes, cbor_f16_ok, cbor_f32_ok, cbor_f64_ok
+  , cbor_float_ok, cbor_u64_min, cbor_lex_lt, cbor_pop_frames, cbor_det_head_valid
+  , cbor_det_head_p1, cbor_det_head_val, cbor_is_scalar_mt, cbor_push_frame, cbor_validate_det ]
 
 /-- QBE module containing the zero-alloc deterministic CBOR codec functions. -/
 def cborModule : LeanQbe.T.Module :=

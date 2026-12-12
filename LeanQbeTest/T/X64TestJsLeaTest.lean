@@ -10,8 +10,10 @@ import LeanQbe.T.MainHints
 import LeanQbe.T.Native.Std3Guard
 import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbeTest.T.Common.StrUtil
+import LeanQbeTest.T.Common.ProcessUtil
 import LeanQbeTest.T.X64DirPreds
 meta import Lean
+meta import LeanQbeTest.T.Common.ProcessUtil
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintAsm0
 meta import LeanQbe.T.Spill
@@ -308,15 +310,9 @@ meta def execHarnessC : String :=
     let binPath := dir / "test_bin"
     IO.FS.writeFile asmPath (asmOf allFns)
     IO.FS.writeFile cPath execHarnessC
-    let compOut ← IO.Process.output {
-      cmd := "timeout"
-      args := #["30", "cc", "-O1", "-o", binPath.toString, cPath.toString, asmPath.toString]
-    }
-    if compOut.exitCode != 0 then
-      throw <| IO.userError s!"cc failed ({compOut.exitCode}): {compOut.stderr}"
-    let runOut ← IO.Process.output { cmd := "timeout", args := #["15", binPath.toString] }
-    if runOut.exitCode != 0 then
-      throw <| IO.userError s!"native x86_64 execution failed ({runOut.exitCode}): {runOut.stderr}"
+    let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdTimeout 30
+      ["cc", "-O1", "-o", binPath.toString, cPath.toString, asmPath.toString]
+    let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdTimeout 15 [binPath.toString]
 
 /-! ## 4. Axiom Audit (`std3`) & Isolation Checks -/
 

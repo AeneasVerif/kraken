@@ -80,6 +80,26 @@ theorem leanObjHdr_withRc_toWord (h : LeanObjHdr) (rc' : BitVec 32) :
     have h2 := BitVec.getLsbD_of_ge rc' i (by omega)
     rw [hm, Bool.and_true, h2, Bool.and_false, Bool.or_false]; simp [LeanObjHdr.toWord, hi, h1, h2]
 
+theorem leanObjHdr_withTag_toWord (h : LeanObjHdr) (tag' : BitVec 8) :
+    (h.toWord &&& 0x00FFFFFFFFFFFFFF#64) ||| (tag'.setWidth 64 <<< (56 : Nat)) =
+      ({ h with tag := tag' } : LeanObjHdr).toWord := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft]
+  by_cases h56 : i < 56
+  · have hm : (0x00FFFFFFFFFFFFFF#64 : BitVec 64).getLsbD i = true := by
+      simpa using (by decide : ∀ k : Fin 56,
+        (0x00FFFFFFFFFFFFFF#64 : BitVec 64).getLsbD k.val = true) ⟨i, h56⟩
+    rw [hm, Bool.and_true]; simp [LeanObjHdr.toWord, hi, h56]
+  · have hm : (0x00FFFFFFFFFFFFFF#64 : BitVec 64).getLsbD i = false := by
+      simpa [show 56 + (i - 56) = i by omega] using (by decide : ∀ k : Fin 8,
+        (0x00FFFFFFFFFFFFFF#64 : BitVec 64).getLsbD (56 + k.val) = false) ⟨i - 56, by omega⟩
+    have h1 := BitVec.getLsbD_of_ge h.rc i (by omega)
+    have h2 := BitVec.getLsbD_of_ge h.csSz (i - 32) (by omega)
+    have h3 := BitVec.getLsbD_of_ge h.other (i - 48) (by omega)
+    rw [hm, Bool.and_false, Bool.false_or]
+    simp [LeanObjHdr.toWord, hi, show ¬ (i < 32) by omega, show ¬ (i < 48) by omega,
+      show ¬ (i < 56) by omega, h1, h2, h3, show i - 56 < 64 by omega]
+
 theorem bv32_setWidth64_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
   have := x.isLt; rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
 
@@ -102,7 +122,7 @@ theorem lkDecRc1_shared_eq (hdr : LeanObjHdr) (hgt : 1 < hdr.rc.toNat)
     lkDecRc1 hdr = { hdr with rc := hdr.rc - 1#32 } ∧ (lkDecRc1 hdr).rc ≠ 0#32 ∧
       (hdr.toWord &&& 0xFFFFFFFF#64) - 1#64 = (hdr.rc - 1#32).setWidth 64 := by
   have hst : lkDecRc1 hdr = { hdr with rc := hdr.rc - 1#32 } := by
-    unfold lkDecRc1; simp [show 1 < hdr.rc.toNat ∧ hdr.rc.toNat < 2 ^ 31 by omega]
+    unfold lkDecRc1; rw [ite_eq_left (show 1 < hdr.rc.toNat ∧ hdr.rc.toNat < 2 ^ 31 by omega)]
   have htn := bv32_setWidth64_toNat hdr.rc
   refine ⟨hst, ?_, ?_⟩
   · rw [hst]; intro hz; have h1 := congrArg BitVec.toNat hz
@@ -113,6 +133,27 @@ theorem lkDecRc1_shared_eq (hdr : LeanObjHdr) (hgt : 1 < hdr.rc.toNat)
       show (1#64 : BitVec 64).toNat = 1 from rfl, bv32_setWidth64_toNat,
       BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 1 ≤ _; omega),
       show (1#32 : BitVec 32).toNat = 1 from rfl]
+
+theorem lkDecRc1_activeMt_eq (hdr : LeanObjHdr) (hgt : lkRcStickyDrop.toNat < hdr.rc.toNat)
+    (hlt : hdr.rc.toNat < 0xFFFFFFFF) :
+    lkDecRc1 hdr = { hdr with rc := hdr.rc + 1#32 } ∧ (lkDecRc1 hdr).rc ≠ 0#32 ∧
+      (hdr.toWord &&& 0xFFFFFFFF#64) + 1#64 = (hdr.rc + 1#32).setWidth 64 := by
+  have hsd : lkRcStickyDrop.toNat = 0xA0000000 := rfl
+  have hmt : lkDecRc1 hdr = { hdr with rc := hdr.rc + 1#32 } := by
+    unfold lkDecRc1
+    rw [ite_eq_right (by omega : ¬ (1 < hdr.rc.toNat ∧ hdr.rc.toNat < 2 ^ 31)),
+      ite_eq_left (by omega : lkRcStickyDrop.toNat < hdr.rc.toNat ∧ hdr.rc.toNat < 0xFFFFFFFF)]
+  have htn := bv32_setWidth64_toNat hdr.rc
+  refine ⟨hmt, ?_, ?_⟩
+  · rw [hmt]; intro hz; have h1 := congrArg BitVec.toNat hz
+    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega : hdr.rc.toNat + 1 < 2 ^ 32)] at h1
+    change hdr.rc.toNat + 1 = 0 at h1; omega
+  · rw [leanObjHdr_toWord_low32]; apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_add, htn, show (1#64 : BitVec 64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega : hdr.rc.toNat + 1 < 2 ^ 64), bv32_setWidth64_toNat,
+      BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega : hdr.rc.toNat + 1 < 2 ^ 32)]
 
 theorem isTaggedScalar_iff_and1_ne (p : BitVec 64) :
     isTaggedScalar p = true ↔ (p &&& 1#64) ≠ 0#64 := by unfold isTaggedScalar; simp [bne_iff_ne]
@@ -223,6 +264,39 @@ theorem cell64_to_region8 {a v : BitVec 64} {m : Mem 64} (h : cell64 a v m) :
 
 theorem cell_to_region_bits {t : Ty} {a : BitVec 64} {v : Val t} {m : Mem 64}
     (h : cell a v m) : region a t.bytes m := by simpa [Int.toBytes_length] using bytes_to_region h
+
+theorem lkCtorTailMem_to_region {p : BitVec 64} {numObjs scalarSz cap : Nat} {m : Mem 64}
+    (hle : lkCtorAlignedSize numObjs scalarSz ≤ cap) (hfit : cap ≤ 2 ^ 64)
+    (hm : lkCtorTailMem p numObjs scalarSz cap m) :
+    region (p + BitVec.ofNat 64 (8 + numObjs * 8)) (cap - (8 + numObjs * 8)) m := by
+  unfold lkCtorTailMem at hm
+  by_cases hgt : lkCtorRawSize numObjs scalarSz < lkCtorAlignedSize numObjs scalarSz
+  · rw [ite_eq_left hgt] at hm
+    have hge_al : 8 + numObjs * 8 + 8 ≤ lkCtorAlignedSize numObjs scalarSz := by
+      unfold lkCtorAlignedSize lkCtorRawSize lkAlign8 at hgt ⊢; omega
+    have hm1 := sep_mono
+      (P' := region (p + BitVec.ofNat 64 (lkCtorAlignedSize numObjs scalarSz - 8)) 8)
+      (fun _ => cell64_to_region8) (sep_cast hm (by ac_rfl) :
+        (cell64 (p + BitVec.ofNat 64 (lkCtorAlignedSize numObjs scalarSz - 8)) 0#64 ⋆
+          (region (p + BitVec.ofNat 64 (8 + numObjs * 8))
+            (lkCtorAlignedSize numObjs scalarSz - 8 - (8 + numObjs * 8)) ⋆
+           region (p + BitVec.ofNat 64 (lkCtorAlignedSize numObjs scalarSz))
+            (cap - lkCtorAlignedSize numObjs scalarSz))) m)
+    have h1 : (region (p + BitVec.ofNat 64 (8 + numObjs * 8))
+        (lkCtorAlignedSize numObjs scalarSz - 8 - (8 + numObjs * 8)) ⋆
+        region (p + BitVec.ofNat 64 (lkCtorAlignedSize numObjs scalarSz - 8)) 8) =
+        region (p + BitVec.ofNat 64 (8 + numObjs * 8))
+          (lkCtorAlignedSize numObjs scalarSz - (8 + numObjs * 8)) :=
+      region_merge_off (by rw [addr_off_add]; congr 2; omega) (by omega) (by omega)
+    have hm2 : ((region (p + BitVec.ofNat 64 (8 + numObjs * 8))
+        (lkCtorAlignedSize numObjs scalarSz - 8 - (8 + numObjs * 8)) ⋆
+        region (p + BitVec.ofNat 64 (lkCtorAlignedSize numObjs scalarSz - 8)) 8) ⋆
+        region (p + BitVec.ofNat 64 (lkCtorAlignedSize numObjs scalarSz))
+          (cap - lkCtorAlignedSize numObjs scalarSz)) m := sep_cast hm1 (by ac_rfl)
+    rw [h1, region_merge_off (n := cap - (8 + numObjs * 8))
+      (by rw [addr_off_add]; congr 2; omega) (by omega) (by omega)] at hm2
+    exact hm2
+  · rwa [ite_eq_right hgt] at hm
 
 private theorem list_take_set_replicate {n i : Nat} {xs : List (BitVec 64)} {v : BitVec 64}
     (hlen : xs.length = n) (hilt : i < n) (htake : xs.take i = List.replicate i v) :
@@ -468,7 +542,7 @@ theorem lk_set_non_heap_header_wp (Γ : Env) :
 
 /-! ## 4. Exact Upstream RC Operations WP Proofs (`lk_inc_n`, `lk_inc`, `lk_dec_ref_inline`) -/
 
-/-- WP soundness proof for `lk_inc_n` against `lkIncNSpec`. -/
+/-- WP soundness proof for `lk_inc_n` against `lkIncNSpec` (all 5 upstream `lean.h` bands). -/
 theorem lk_inc_n_wp (Γ : Env) :
     ∀ xs m Q X, lkIncNSpec xs m Q X → Func.wp Γ lk_inc_n.body xs m Q X := by
   dsimp [lk_inc_n]; rintro ⟨o, n, ⟨⟩⟩ m Q X hspec
@@ -497,24 +571,20 @@ theorem lk_inc_n_wp (Γ : Env) :
       sym => fsteps; tactic => rw [lkIncRcN_persistent_noop hdr n.toNat hrc0]; exact hm
     · have hrc64_ne : hdr.toWord &&& 0xFFFFFFFF#64 ≠ 0#64 := fun hz => by
         rw [hlow] at hz; exact hrc0 ((bv32_setWidth64_eq_zero_iff hdr.rc).mp hz)
-      by_cases hge : 2 ^ 31 ≤ hdr.rc.toNat
-      · have hge' : (2147483648#64 : BitVec 64).toNat ≤
-            (hdr.toWord &&& 0xFFFFFFFF#64).toNat := by rw [hrc_tn]; exact hge
-        sym => fsteps; tactic => rw [lkIncRcN_stuck_frozen hdr n.toNat hge]; exact hm
-      · have hlt' : ¬ ((2147483648#64 : BitVec 64).toNat ≤
-            (hdr.toWord &&& 0xFFFFFFFF#64).toNat) := by rw [hrc_tn]; exact hge
+      have hnot1 : ¬ (n.toNat = 0 ∨ hdr.rc = 0#32) := fun hc => hc.elim (by omega) hrc0
+      by_cases hst : hdr.rc.toNat < 2 ^ 31
+      · have hst' : (hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤ (0x7FFFFFFF#64 : BitVec 64).toNat := by
+          rw [hrc_tn]; change _ ≤ 0x7FFFFFFF; omega
         have hsub : (0x7FFFFFFF#64 - (hdr.toWord &&& 0xFFFFFFFF#64)).toNat =
             2 ^ 31 - 1 - hdr.rc.toNat := by
           rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hrc_tn]; change _ ≤ 0x7FFFFFFF; omega),
             hrc_tn]; change 0x7FFFFFFF - _ = _; omega
-        have hnot1 : ¬ (n.toNat = 0 ∨ hdr.rc = 0#32 ∨ 2 ^ 31 ≤ hdr.rc.toNat) := by
-          rintro (h0 | hz | h31); exact absurd h0 (by omega); exact hrc0 hz; omega
         let rcNew : BitVec 32 :=
           if hdr.rc.toNat + n.toNat < 2 ^ 31 then BitVec.ofNat 32 (hdr.rc.toNat + n.toNat)
           else lkRcStuckSt
         have hstep : lkIncRcN hdr n.toNat = { hdr with rc := rcNew } := by
           unfold lkIncRcN rcNew
-          by_cases hfit : hdr.rc.toNat + n.toNat < 2 ^ 31 <;> simp [hnot1, hfit]
+          by_cases hfit : hdr.rc.toNat + n.toNat < 2 ^ 31 <;> simp [hnot1, hst, hfit]
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -535,15 +605,75 @@ theorem lk_inc_n_wp (Γ : Env) :
                   rw [BitVec.toNat_add, htn, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
                     Nat.mod_eq_of_lt (by omega : hdr.rc.toNat + n.toNat < 2 ^ 32),
                     Nat.mod_eq_of_lt (by omega : hdr.rc.toNat + n.toNat < 2 ^ 64)]
-                exact FC.Head.head_wp_sub rfl rfl (FC.Head.head_wp_cmp_ule rfl rfl
-                  ⟨fun _ => FC.Head.head_wp_add rfl rfl (hJ _ m ⟨hadd, rfl⟩),
-                   fun hf => absurd (hule.symm.trans hf) (by decide)⟩)
+                exact FC.Head.head_wp_zext_lit (by decide) rfl (FC.Head.head_wp_sub rfl rfl
+                  (FC.Head.head_wp_cmp_ule rfl rfl
+                    ⟨fun _ => FC.Head.head_wp_add rfl rfl (hJ _ m ⟨hadd, rfl⟩),
+                     fun hf => absurd (hule.symm.trans hf) (by decide)⟩))
               · have hule : n.ule (0x7FFFFFFF#64 - (hdr.toWord &&& 0xFFFFFFFF#64)) = false := by
                   unfold BitVec.ule; rw [hsub]; simp; omega
-                have hst : (0x80010000#64 : BitVec 64) = rcNew.setWidth 64 := by
+                have hst_bv : (0x80010000#64 : BitVec 64) = rcNew.setWidth 64 := by
                   simp [rcNew, hfit]; rfl
-                exact FC.Head.head_wp_sub rfl rfl (FC.Head.head_wp_cmp_ule rfl rfl
-                  ⟨fun ht => absurd (ht.symm.trans hule) (by decide), fun _ => hJ _ m ⟨hst, rfl⟩⟩)
+                exact FC.Head.head_wp_zext_lit (by decide) rfl (FC.Head.head_wp_sub rfl rfl
+                  (FC.Head.head_wp_cmp_ule rfl rfl
+                    ⟨fun ht => absurd (ht.symm.trans hule) (by decide),
+                     fun _ => hJ _ m ⟨hst_bv, rfl⟩⟩))
+      · have hnotst' : ¬ ((hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤
+            (0x7FFFFFFF#64 : BitVec 64).toNat) := by rw [hrc_tn]; change ¬ (_ ≤ 0x7FFFFFFF); omega
+        by_cases hsf : hdr.rc.toNat ≤ lkRcSticky.toNat
+        · have hsf' : (hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤
+              (0x90000000#64 : BitVec 64).toNat := by
+            rw [hrc_tn]; exact hsf
+          sym => fsteps; tactic => rw [lkIncRcN_sticky_frozen hdr n.toNat (by omega) hsf]; exact hm
+        · have hnsf' : ¬ ((hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤
+              (0x90000000#64 : BitVec 64).toNat) := by rw [hrc_tn]; exact hsf
+          have hsk : lkRcSticky.toNat = 0x90000000 := rfl
+          have hlt32 := hdr.rc.isLt
+          have hsub : ((hdr.toWord &&& 0xFFFFFFFF#64) - 0x90000000#64).toNat =
+              hdr.rc.toNat - lkRcSticky.toNat := by
+            rw [BitVec.toNat_sub_of_le
+              (by rw [BitVec.le_def, hrc_tn]; change 0x90000000 ≤ _; omega), hrc_tn]
+            rfl
+          let rcNew : BitVec 32 :=
+            if n.toNat < hdr.rc.toNat - lkRcSticky.toNat then
+              BitVec.ofNat 32 (hdr.rc.toNat - n.toNat)
+            else lkRcSticky
+          have hstep : lkIncRcN hdr n.toNat = { hdr with rc := rcNew } := by
+            unfold lkIncRcN rcNew
+            by_cases hfit : n.toNat < hdr.rc.toNat - lkRcSticky.toNat <;>
+              simp [hnot1, hst, hsf, hfit]
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_join_state1 (α := BitVec 64) (t := i64) (fun v => v)
+                (fun v m1 => v = rcNew.setWidth 64 ∧ m1 = m) ?_ ?_
+              · intro _J v m1 ⟨hv, rfl⟩; subst hv; dsimp only [Blocks.get]
+                sym =>
+                  fsteps
+                  tactic =>
+                    rename_i hm1; change (cell64 o (lkIncRcN hdr n.toNat).toWord ⋆ R) _
+                    rw [hstep, ← leanObjHdr_withRc_toWord]; framecalc using hm1
+              · intro J hJ
+                by_cases hfit : n.toNat < hdr.rc.toNat - lkRcSticky.toNat
+                · have hult : n.ult ((hdr.toWord &&& 0xFFFFFFFF#64) - 0x90000000#64) = true := by
+                    unfold BitVec.ult; rw [hsub]; simp [hfit]
+                  have hsub2 : (hdr.toWord &&& 0xFFFFFFFF#64) - n = rcNew.setWidth 64 := by
+                    simp only [rcNew, hfit, ↓reduceIte]; rw [hlow]; apply BitVec.eq_of_toNat_eq
+                    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, htn]; omega), htn,
+                      BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+                      Nat.mod_eq_of_lt (by omega : hdr.rc.toNat - n.toNat < 2 ^ 32),
+                      Nat.mod_eq_of_lt (by omega : hdr.rc.toNat - n.toNat < 2 ^ 64)]
+                  exact FC.Head.head_wp_zext_lit (by decide) rfl (FC.Head.head_wp_sub rfl rfl
+                    (FC.Head.head_wp_cmp_ult rfl rfl
+                      ⟨fun _ => FC.Head.head_wp_sub rfl rfl (hJ _ m ⟨hsub2, rfl⟩),
+                       fun hf => absurd (hult.symm.trans hf) (by decide)⟩))
+                · have hult : n.ult ((hdr.toWord &&& 0xFFFFFFFF#64) - 0x90000000#64) = false := by
+                    unfold BitVec.ult; rw [hsub]; simp [hfit]
+                  have hsk_bv : (0x90000000#64 : BitVec 64) = rcNew.setWidth 64 := by
+                    simp [rcNew, hfit]; rfl
+                  exact FC.Head.head_wp_zext_lit (by decide) rfl (FC.Head.head_wp_sub rfl rfl
+                    (FC.Head.head_wp_cmp_ult rfl rfl
+                      ⟨fun ht => absurd (ht.symm.trans hult) (by decide),
+                       fun _ => hJ _ m ⟨hsk_bv, rfl⟩⟩))
 
 /-- WP soundness proof for `lk_inc` against `lkIncSpec`. -/
 theorem lk_inc_wp (Γ : Env) (hIncN : Γ.Has "lk_inc_n" lkIncNSpec) :
@@ -563,7 +693,8 @@ theorem lk_inc_wp (Γ : Env) (hIncN : Γ.Has "lk_inc_n" lkIncNSpec) :
                              exact absurd h (by decide))]
         simpa [show ((1 : BitVec 64) : BitVec 64).toNat = 1 from rfl] using hspec
 
-/-- WP soundness proof for `lk_dec_ref_inline` against `lkDecRefInlineSpec` (`lkDecRc1`). -/
+/-- WP soundness proof for `lk_dec_ref_inline` against `lkDecRefInlineSpec` (`lkDecRc1`,
+forbidding last-ref `1` and `0xFFFFFFFF`!). -/
 theorem lk_dec_ref_inline_wp (Γ : Env) :
     ∀ xs m Q X, lkDecRefInlineSpec xs m Q X → Func.wp Γ lk_dec_ref_inline.body xs m Q X := by
   dsimp [lk_dec_ref_inline]; rintro ⟨o, ⟨⟩⟩ m Q X hspec
@@ -575,29 +706,52 @@ theorem lk_dec_ref_inline_wp (Γ : Env) :
       · sym => fsteps
   · rw [ite_eq_right hskip] at hspec; have ⟨ho0, hsc_ne⟩ := not_or.mp hskip
     have hand0 := (isTaggedScalar_false_iff_and1_eq o).mp (Bool.eq_false_iff.mpr hsc_ne)
-    rcases hspec with ⟨hdr, R, hm, hQ⟩; change (cell64 o hdr.toWord ⋆ R) m at hm
+    rcases hspec with ⟨hdr, R, hnotlast, hm, hQ⟩; change (cell64 o hdr.toWord ⋆ R) m at hm
     have hlow := leanObjHdr_toWord_low32 hdr; have htn := bv32_setWidth64_toNat hdr.rc
     have hrc_tn : (hdr.toWord &&& 0xFFFFFFFF#64).toNat = hdr.rc.toNat := by rw [hlow, htn]
-    by_cases hle1 : hdr.rc.toNat ≤ 1
-    · have hle1' : (hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤ (1#64 : BitVec 64).toNat := by
-        rw [hrc_tn]; exact hle1
-      have hnoop : lkDecRc1 hdr = hdr := by
-        unfold lkDecRc1; simp [show ¬ (1 < hdr.rc.toNat) by omega]
-      sym => fsteps; tactic => rw [hnoop]; exact hm
-    · have hgt1' : ¬ ((hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤ (1#64 : BitVec 64).toNat) := by
-        rw [hrc_tn]; exact hle1
-      by_cases hge : 2 ^ 31 ≤ hdr.rc.toNat
-      · have hge' : (2147483648#64 : BitVec 64).toNat ≤
-            (hdr.toWord &&& 0xFFFFFFFF#64).toNat := by rw [hrc_tn]; exact hge
-        sym => fsteps; tactic => rw [lkDecRc1_stuck_frozen hdr hge]; exact hm
-      · have hlt' : ¬ ((2147483648#64 : BitVec 64).toNat ≤
-            (hdr.toWord &&& 0xFFFFFFFF#64).toNat) := by rw [hrc_tn]; exact hge
-        have ⟨hstep, _, hsub⟩ := lkDecRc1_shared_eq hdr (by omega) (by omega)
+    have ⟨hne1, hneFF⟩ : hdr.rc ≠ 1#32 ∧ hdr.rc ≠ 0xFFFFFFFF#32 := by
+      unfold lkRcIsLastRef lkRcLastMt at hnotlast
+      simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne] at hnotlast; exact hnotlast
+    have hlt32 := hdr.rc.isLt
+    have hneFF_nat : hdr.rc.toNat ≠ 0xFFFFFFFF := fun h => hneFF (BitVec.eq_of_toNat_eq h)
+    by_cases hgt1 : 1 < hdr.rc.toNat
+    · have hgt1' : (1#64 : BitVec 64).toNat < (hdr.toWord &&& 0xFFFFFFFF#64).toNat := by
+        rw [hrc_tn]; exact hgt1
+      by_cases hst : hdr.rc.toNat < 2 ^ 31
+      · have hst' : (hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤ (0x7FFFFFFF#64 : BitVec 64).toNat := by
+          rw [hrc_tn]; change _ ≤ 0x7FFFFFFF; omega
+        have ⟨hstep, _, hsub⟩ := lkDecRc1_shared_eq hdr hgt1 hst
         sym =>
           fsteps
           tactic =>
             rename_i hm1; change (cell64 o (lkDecRc1 hdr).toWord ⋆ R) _
             rw [hstep, ← leanObjHdr_withRc_toWord, ← hsub]; framecalc using hm1
+      · have hnotst' : ¬ ((hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤
+            (0x7FFFFFFF#64 : BitVec 64).toNat) := by rw [hrc_tn]; change ¬ (_ ≤ 0x7FFFFFFF); omega
+        by_cases hmt : lkRcStickyDrop.toNat < hdr.rc.toNat
+        · have hsd : lkRcStickyDrop.toNat = 0xA0000000 := rfl
+          have hmt' : (0xA0000000#64 : BitVec 64).toNat <
+              (hdr.toWord &&& 0xFFFFFFFF#64).toNat := by rw [hrc_tn]; exact hmt
+          have hltFF' : (hdr.toWord &&& 0xFFFFFFFF#64).toNat <
+              (0xFFFFFFFF#64 : BitVec 64).toNat := by rw [hrc_tn]; change _ < 0xFFFFFFFF; omega
+          have ⟨hstep, _, hadd⟩ := lkDecRc1_activeMt_eq hdr hmt (by omega)
+          sym =>
+            fsteps
+            tactic =>
+              rename_i hm1; change (cell64 o (lkDecRc1 hdr).toWord ⋆ R) _
+              rw [hstep, ← leanObjHdr_withRc_toWord, ← hadd]; framecalc using hm1
+        · have hnmt' : ¬ ((0xA0000000#64 : BitVec 64).toNat <
+              (hdr.toWord &&& 0xFFFFFFFF#64).toNat) := by rw [hrc_tn]; exact hmt
+          sym => fsteps; tactic =>
+            rw [lkDecRc1_stickyDrop_frozen hdr (by omega) (by omega)]; exact hm
+    · have hrc0 : hdr.rc = 0#32 := by
+        have hne1_nat : hdr.rc.toNat ≠ 1 := fun h => hne1 (BitVec.eq_of_toNat_eq h)
+        exact BitVec.eq_of_toNat_eq (show hdr.rc.toNat = 0 by omega)
+      have hle1' : ¬ ((1#64 : BitVec 64).toNat < (hdr.toWord &&& 0xFFFFFFFF#64).toNat) := by
+        rw [hrc_tn]; exact hgt1
+      have hnmt' : ¬ ((0xA0000000#64 : BitVec 64).toNat <
+          (hdr.toWord &&& 0xFFFFFFFF#64).toNat) := by rw [hrc_tn, hrc0]; decide
+      sym => fsteps; tactic => rw [lkDecRc1_persistent_noop hdr hrc0]; exact hm
 
 end
 
@@ -698,17 +852,20 @@ theorem lk_alloc_ctor_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapM
             ftactic =>
               refine wp_join_group (fun _ m2 =>
                 (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆
-                region p cap ⋆ lkRtMetaMem rt rm ⋆ R) m2) ?_ ?_
+                region p (8 + numObjs.toNat * 8) ⋆
+                lkCtorTailMem p numObjs.toNat scalarSz.toNat cap ⋆
+                lkRtMetaMem rt rm ⋆ R) m2) ?_ ?_
               · intro _J _ m2 hm2
                 refine wp_join_state1 (α := BitVec 64) (t := i64) (fun v => v)
                   (fun v m3 => v = BitVec.ofNat 64 alNat ∧ m3 = m2) ?_ ?_
                 · intro _J2 v m3 ⟨hv, rfl⟩; subst hv; dsimp only [Blocks.get]
-                  have hcap_ge : 8 + numObjs.toNat * 8 ≤ cap := by
-                    dsimp only [alNat, lkCtorAlignedSize, lkCtorRawSize, lkAlign8] at hal_le'; omega
-                  obtain ⟨w0, xs0, hxs0_len, hm2_arr⟩ := region_to_hdr_array64 hcap_ge (by omega)
-                    (sep_cast hm2 (by ac_rfl) : (region p cap ⋆
+                  obtain ⟨w0, xs0, hxs0_len, hm2_arr⟩ := region_to_hdr_array64
+                    (Nat.le_refl _) (by omega)
+                    (sep_cast hm2 (by ac_rfl) : (region p (8 + numObjs.toNat * 8) ⋆
                       (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆
+                        lkCtorTailMem p numObjs.toNat scalarSz.toNat cap ⋆
                         lkRtMetaMem rt rm ⋆ R)) m3)
+                  rw [Nat.sub_self, region_zero, sep_emp] at hm2_arr
                   clear hm2
                   sym =>
                     fsteps_nogrp
@@ -721,17 +878,18 @@ theorem lk_alloc_ctor_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapM
                           (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆
                            LeanObjHdr.bytesRep.atPtr p
                              (lkMkCtorHdr tag.toNat numObjs.toNat scalarSz.toNat) ⋆
-                           region (p + BitVec.ofNat 64 (8 + numObjs.toNat * 8))
-                             (cap - (8 + numObjs.toNat * 8)) ⋆ lkRtMetaMem rt rm ⋆ R)) m4 := by
+                           lkCtorTailMem p numObjs.toNat scalarSz.toNat cap ⋆
+                           lkRtMetaMem rt rm ⋆ R)) m4 := by
                         change (array64 (p + 8#64) xs0 ⋆ (MultiHeapInv rt regs' _ ⋆
                           cell64 p (lkMkCtorHdr tag.toNat numObjs.toNat scalarSz.toNat).toWord ⋆
-                          region _ _ ⋆ lkRtMetaMem rt rm ⋆ R)) m4
+                          lkCtorTailMem p numObjs.toNat scalarSz.toNat cap ⋆
+                          lkRtMetaMem rt rm ⋆ R)) m4
                         rw [← hhdr_eq]; framecalc using hm4
                       generalize hF_eq : (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆
                           LeanObjHdr.bytesRep.atPtr p
                             (lkMkCtorHdr tag.toNat numObjs.toNat scalarSz.toNat) ⋆
-                          region (p + BitVec.ofNat 64 (8 + numObjs.toNat * 8))
-                            (cap - (8 + numObjs.toNat * 8)) ⋆ lkRtMetaMem rt rm ⋆ R) = F at hm4_hdr
+                          lkCtorTailMem p numObjs.toNat scalarSz.toNat cap ⋆
+                          lkRtMetaMem rt rm ⋆ R) = F at hm4_hdr
                       have hno_tn := bv32_setWidth64_toNat numObjs
                       refine wp_while_record (ts := [i64]) (α := BitVec 64 × List (BitVec 64))
                         (fun s => (s.1, ())) (fun s => numObjs.toNat - s.1.toNat)
@@ -776,11 +934,18 @@ theorem lk_alloc_ctor_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapM
                 by_cases hgt : rawNat < alNat
                 · have hugt : rawBv.ult alBv = true := by
                     unfold BitVec.ult; rw [hraw_toNat, hal_toNat]; simp [hgt]
-                  have hsplit3 : region p cap = (region p (alNat - 8) ⋆
-                      region (p + BitVec.ofNat 64 (alNat - 8)) 8 ⋆
-                      region (p + BitVec.ofNat 64 alNat) (cap - alNat)) := by
+                  have hge_al : 8 + numObjs.toNat * 8 + 8 ≤ alNat := by
+                    dsimp only [rawNat, alNat, lkCtorRawSize, lkCtorAlignedSize, lkAlign8] at hgt ⊢
+                    omega
+                  have hsplit4 : region p cap =
+                      (region p (8 + numObjs.toNat * 8) ⋆
+                       region (p + BitVec.ofNat 64 (8 + numObjs.toNat * 8))
+                         (alNat - 8 - (8 + numObjs.toNat * 8)) ⋆
+                       region (p + BitVec.ofNat 64 (alNat - 8)) 8 ⋆
+                       region (p + BitVec.ofNat 64 alNat) (cap - alNat)) := by
                     rw [region_split_at (a := alNat) hal_le' (by omega),
                       region_split_at (p := p) (a := alNat - 8) (by omega) (by omega),
+                      region_split_at (p := p) (a := 8 + numObjs.toNat * 8) (by omega) (by omega),
                       show alNat - (alNat - 8) = 8 by omega]
                   have htail_addr : p + BitVec.ofNat 64 alNat - 8#64 =
                       p + BitVec.ofNat 64 (alNat - 8) := by
@@ -789,11 +954,14 @@ theorem lk_alloc_ctor_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapM
                     rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hal_tn]; change 8 ≤ _; omega),
                       hal_tn, show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
                       Nat.mod_eq_of_lt (by omega)]
-                  have hm1_sp := hm1; rw [hsplit3, ← htail_addr] at hm1_sp
+                  have hm1_sp := hm1; rw [hsplit4, ← htail_addr] at hm1_sp
                   obtain ⟨wt, hm1_cell⟩ := sep_ex_l.mp (sep_mono
                     (fun _ hx => region_to_cell_bits (b := 8) hx)
                     (sep_cast hm1_sp (by ac_rfl) : (region (p + BitVec.ofNat 64 alNat - 8#64) 8 ⋆
-                      (region p (alNat - 8) ⋆ region (p + BitVec.ofNat 64 alNat) (cap - alNat) ⋆
+                      (region p (8 + numObjs.toNat * 8) ⋆
+                       region (p + BitVec.ofNat 64 (8 + numObjs.toNat * 8))
+                         (alNat - 8 - (8 + numObjs.toNat * 8)) ⋆
+                       region (p + BitVec.ofNat 64 alNat) (cap - alNat) ⋆
                        MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆
                        lkRtMetaMem rt rm ⋆ R)) m1))
                   refine FC.Head.head_wp_cmp_ugt rfl rfl
@@ -803,18 +971,53 @@ theorem lk_alloc_ctor_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapM
                   refine ⟨(congrArg (fun a => storeOk m1 i64 (p + a - 8#64))
                     hal_eq.symm).mp hst.1, ?_⟩
                   have hm2 : (cell64 (p + BitVec.ofNat 64 alNat - 8#64) 0#64 ⋆
-                      (region p (alNat - 8) ⋆ region (p + BitVec.ofNat 64 alNat) (cap - alNat) ⋆
+                      (region p (8 + numObjs.toNat * 8) ⋆
+                       region (p + BitVec.ofNat 64 (8 + numObjs.toNat * 8))
+                         (alNat - 8 - (8 + numObjs.toNat * 8)) ⋆
+                       region (p + BitVec.ofNat 64 alNat) (cap - alNat) ⋆
                        MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆
                        lkRtMetaMem rt rm ⋆ R)) (storeMem m1 i64 (p + alBv - 8#64) 0#64) := by
                     rw [hal_eq]; exact hst.2
-                  have hm2_r8 := sep_mono (P' := region (p + BitVec.ofNat 64 alNat - 8#64) 8)
-                    (fun _ => cell64_to_region8) hm2
-                  rw [htail_addr] at hm2_r8; apply hJ () _; rw [hsplit3]; sep_ac hm2_r8
+                  rw [htail_addr] at hm2; apply hJ () _
+                  unfold lkCtorTailMem; dsimp only; rw [ite_eq_left hgt]; sep_ac hm2
                 · have hugt : rawBv.ult alBv = false := by
                     unfold BitVec.ult; rw [hraw_toNat, hal_toNat]; simp [hgt]
+                  have hcap_ge : 8 + numObjs.toNat * 8 ≤ cap := by
+                    dsimp only [alNat, lkCtorAlignedSize, lkCtorRawSize, lkAlign8] at hal_le'
+                    omega
+                  have hsp2 := region_split_at (p := p) (a := 8 + numObjs.toNat * 8)
+                    hcap_ge (by omega)
                   exact FC.Head.head_wp_cmp_ugt rfl rfl
                     ⟨fun ht => absurd (ht.symm.trans hugt) (by decide),
-                     fun _ => hJ () m1 (sep_cast hm1 (by ac_rfl))⟩
+                     fun _ => hJ () m1 (by
+                       unfold lkCtorTailMem; dsimp only; rw [ite_eq_right hgt]
+                       rw [hsp2] at hm1; sep_ac hm1)⟩
+
+/-- WP soundness proof for `lk_ctor_set_tag` against `lkCtorSetTagSpec`. -/
+theorem lk_ctor_set_tag_wp (Γ : Env) :
+    ∀ xs m Q X, lkCtorSetTagSpec xs m Q X → Func.wp Γ lk_ctor_set_tag.body xs m Q X := by
+  dsimp [lk_ctor_set_tag]; rintro ⟨o, newTag, ⟨⟩⟩ m Q X hspec
+  unfold Func.wp lk_ctor_set_tag_body; dsimp only [lkCtorSetTagSpec] at hspec
+  by_cases hbad : lkMaxCtorTag < newTag.toNat
+  · rw [ite_eq_left hbad] at hspec; unfold lkMaxCtorTag at hbad; sym => fsteps
+  · rw [ite_eq_right hbad] at hspec; unfold lkMaxCtorTag at hbad
+    rcases hspec with ⟨hdr, R, hm, hQ⟩; change (cell64 o hdr.toWord ⋆ R) m at hm
+    have htw : newTag.setWidth 64 = (BitVec.ofNat 8 newTag.toNat).setWidth 64 := by
+      apply BitVec.eq_of_toNat_eq
+      rw [bv32_setWidth64_toNat, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega : newTag.toNat < 2 ^ 8),
+        Nat.mod_eq_of_lt (by omega : newTag.toNat < 2 ^ 64)]
+    have hwr : (hdr.toWord &&& 0x00FFFFFFFFFFFFFF#64) ||| (newTag.setWidth 64 <<< 56#64) =
+        ({ hdr with tag := BitVec.ofNat 8 newTag.toNat } : LeanObjHdr).toWord := by
+      change (hdr.toWord &&& 0x00FFFFFFFFFFFFFF#64) ||| (newTag.setWidth 64 <<< (56 : Nat)) = _
+      rw [htw]; exact leanObjHdr_withTag_toWord hdr (BitVec.ofNat 8 newTag.toNat)
+    sym =>
+      fsteps
+      tactic =>
+        rename_i hm1
+        change (cell64 o ({ hdr with tag := BitVec.ofNat 8 newTag.toNat } : LeanObjHdr).toWord ⋆
+          R) _
+        rw [← hwr]; framecalc using hm1
 
 /-- WP soundness proof for `lk_ctor_get` against `lkCtorGetSpec`. -/
 theorem lk_ctor_get_wp (Γ : Env) :
@@ -867,6 +1070,721 @@ theorem lk_string_len_wp (Γ : Env) :
   dsimp [lk_string_len]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨len, R, hm, hQ⟩
   unfold Func.wp lk_string_len_body; sym => fsteps
 
+/-! ## 5. Growable `del_stack` Buffer Helpers & `lk_del_push` WP Proof -/
+
+/-- Spatial footprint of the growable `del_stack` buffer owned by `LkRuntime`. -/
+@[expose] def lkDelStackMem (rm : LkRtMeta) (Q dsRest : List (BitVec 64))
+    (dsCapBytes : Nat) : Mem 64 → Prop :=
+  if rm.delCap = 0 then emp
+  else array64 rm.delStack (Q ++ dsRest) ⋆
+       region (rm.delStack + BitVec.ofNat 64 (rm.delCap * 8)) (dsCapBytes - rm.delCap * 8)
+
+/-- Specification of `lk_del_push(rt, o)`: fast path (`del_len < del_cap`, zero realloc / zero OOM)
+and full growth path (`del_len = del_cap`, doubling capacity via `c0_mheap_realloc`, failing with
+`ok = 0` only on capacity ceiling `0x08000000 < del_cap` or `MultiMayOom`). -/
+@[expose] def lkDelPushSpec : Spec [i64, i64] [i64] :=
+  fun (rt, o, ()) m Qpost _ =>
+    ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta)
+      (Q dsRest : List (BitVec 64)) (dsCapBytes : Nat) (R : Mem 64 → Prop),
+      rm.delLen = Q.length ∧ rm.delLen ≤ rm.delCap ∧
+      (rm.delCap = 0 → rm.delStack = 0#64 ∧ dsRest = [] ∧ dsCapBytes = 0) ∧
+      (0 < rm.delCap →
+        rm.delStack ≠ 0#64 ∧ live rm.delStack = some dsCapBytes ∧
+        rm.delCap * 8 ≤ dsCapBytes ∧ dsCapBytes ≤ 2 ^ 64 ∧ Q.length + dsRest.length = rm.delCap) ∧
+      (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆
+       lkDelStackMem rm Q dsRest dsCapBytes ⋆ R) m ∧
+      if Q.length < rm.delCap then
+        ∀ m',
+          (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt { rm with delLen := Q.length + 1 } ⋆
+           lkDelStackMem { rm with delLen := Q.length + 1 } (Q ++ [o]) dsRest.tail dsCapBytes ⋆
+           R) m' → Qpost (1#64, ()) m'
+      else
+        ∀ ok m',
+          ((ok = 0#64 ∧
+            (0x08000000 < rm.delCap ∨
+             MultiMayOom regs ((if rm.delCap = 0 then 16 else rm.delCap * 2) * 8)) ∧
+            (MultiHeapInv rt regs live ⋆
+             lkRtMetaMem rt { rm with oomDrops := (BitVec.ofNat 64 rm.oomDrops + 1#64).toNat } ⋆
+             lkDelStackMem rm Q dsRest dsCapBytes ⋆ R) m') ∨
+           (ok = 1#64 ∧
+            ∃ (regs' : List RegionEntry) (np : BitVec 64) (newCap newCapBytes : Nat)
+              (dsRest' : List (BitVec 64)),
+              SameRegionsGeom regs regs' ∧
+              newCap = (if rm.delCap = 0 then 16 else rm.delCap * 2) ∧
+              np ≠ 0#64 ∧ np.toNat % 16 = 0 ∧ newCap * 8 ≤ newCapBytes ∧
+              newCapBytes ≤ 2 ^ 64 ∧ (Q ++ [o]).length + dsRest'.length = newCap ∧
+              let live' :=
+                if rm.delCap = 0 then AllocMap.insert live np newCapBytes
+                else AllocMap.insert (AllocMap.erase live rm.delStack) np newCapBytes
+              let rm' := { rm with delStack := np, delLen := Q.length + 1, delCap := newCap }
+              (MultiHeapInv rt regs' live' ⋆ lkRtMetaMem rt rm' ⋆
+               lkDelStackMem rm' (Q ++ [o]) dsRest' newCapBytes ⋆ R) m')) →
+          Qpost (ok, ()) m'
+
+theorem lkDelPushSpec_xfree : lkDelPushSpec.XFree := by xfree
+
+theorem lkDelStackMem_to_bytes {rm : LkRtMeta} {Q dsRest : List (BitVec 64)}
+    {dsCapBytes : Nat} {m : Mem 64} (hcap : 0 < rm.delCap)
+    (hlen : Q.length + dsRest.length = rm.delCap) (hle : rm.delCap * 8 ≤ dsCapBytes)
+    (hfit : dsCapBytes ≤ 2 ^ 64) (hm : lkDelStackMem rm Q dsRest dsCapBytes m) :
+    ∃ bs : List UInt8, bs.length = dsCapBytes ∧
+      bs.take (8 * (Q ++ dsRest).length) = bytes64 (Q ++ dsRest) ∧
+      bs.take (8 * Q.length) = bytes64 Q ∧ bytes rm.delStack bs m := by
+  unfold lkDelStackMem at hm; rw [ite_eq_right (by omega : rm.delCap ≠ 0)] at hm
+  obtain ⟨m1, m2, rfl, hd, h1, ⟨bsTail, htailLen, rfl⟩⟩ := sep_iff.mp hm
+  have h1_eq : m1 = (bytesOf (t := i64) (Q ++ dsRest)).At rm.delStack := by
+    rw [array64_eq_array] at h1
+    exact array_eq_bytesOf (t := i64) _ _
+      (by show 8 * (Q ++ dsRest).length ≤ 2 ^ 64; simp; omega) h1
+  have hbof : bytesOf (t := i64) (Q ++ dsRest) = bytes64 (Q ++ dsRest) := by
+    induction (Q ++ dsRest) with | nil => rfl | cons _ _ ih =>
+      unfold bytesOf bytes64 at ih ⊢; simp only [List.flatMap_cons]; rw [ih]; rfl
+  rw [hbof] at h1_eq; subst h1_eq
+  have hlen1 : (bytes64 (Q ++ dsRest)).length = rm.delCap * 8 := by
+    rw [bytes64_length, List.length_append]; omega
+  have hjoin :=
+    (congrFun (eq_append_At rm.delStack (bytes64 (Q ++ dsRest)) bsTail (by omega)) _).mpr
+    (by rw [hlen1]; exact sep_iff.mpr ⟨_, _, rfl, hd, rfl, rfl⟩)
+  refine ⟨bytes64 (Q ++ dsRest) ++ bsTail, by simp [hlen1, htailLen]; omega, ?_, ?_, hjoin⟩
+  · exact List.take_left' (bytes64_length (Q ++ dsRest))
+  · rw [show bytes64 (Q ++ dsRest) = bytes64 Q ++ bytes64 dsRest by
+        simp [bytes64, List.flatMap_append],
+      List.append_assoc, List.take_left' (bytes64_length Q)]
+
+theorem bytes_to_lkDelStackMem {np : BitVec 64} {Q : List (BitVec 64)}
+    {newCap newCapBytes : Nat} {bs : List UInt8} {m : Mem 64}
+    (hqle : Q.length ≤ newCap) (hle : newCap * 8 ≤ newCapBytes) (hfit : newCapBytes ≤ 2 ^ 64)
+    (hbs : bs.length = newCapBytes) (hpref : bs.take (8 * Q.length) = bytes64 Q)
+    (hm : bytes np bs m) :
+    ∃ dsRest' : List (BitVec 64), Q.length + dsRest'.length = newCap ∧
+      (array64 np (Q ++ dsRest') ⋆
+       region (np + BitVec.ofNat 64 (newCap * 8)) (newCapBytes - newCap * 8)) m := by
+  have heq : m = bs.At np := hm.symm; subst heq
+  let b1 := bs.take (8 * Q.length)
+  let b2 := (bs.drop (8 * Q.length)).take (8 * (newCap - Q.length))
+  let b3 := bs.drop (newCap * 8)
+  have hb1_len : b1.length = 8 * Q.length := by rw [show b1 = bytes64 Q from hpref, bytes64_length]
+  have hb2_len : b2.length = 8 * (newCap - Q.length) := by simp [b2, List.length_take, hbs]; omega
+  have hb3_len : b3.length = newCapBytes - newCap * 8 := by simp [b3, hbs]
+  have hsplit : bs = b1 ++ (b2 ++ b3) := by
+    have hdrop : bs.drop (8 * Q.length) = b2 ++ b3 := by
+      have := (List.take_append_drop (8 * (newCap - Q.length)) (bs.drop (8 * Q.length))).symm
+      rw [List.drop_drop, show 8 * Q.length + 8 * (newCap - Q.length) = newCap * 8 by omega] at this
+      exact this
+    rw [← hdrop, List.take_append_drop]
+  have hm1 : (Eq (b1.At np) ⋆ Eq ((b2 ++ b3).At (np + BitVec.ofNat 64 b1.length))) (bs.At np) := by
+    have hsp := eq_append_At np b1 (b2 ++ b3) (by simp [hb1_len, hb2_len, hb3_len]; omega)
+    rw [← hsplit] at hsp; exact (congrFun hsp (bs.At np)).mp rfl
+  have hm2 : (Eq (b1.At np) ⋆ Eq (b2.At (np + BitVec.ofNat 64 (8 * Q.length))) ⋆
+      Eq (b3.At (np + BitVec.ofNat 64 (newCap * 8)))) (bs.At np) := by
+    rw [hb1_len] at hm1
+    have hsp2 := eq_append_At (np + BitVec.ofNat 64 (8 * Q.length)) b2 b3
+      (by simp [hb2_len, hb3_len]; omega)
+    rw [show np + BitVec.ofNat 64 (8 * Q.length) + BitVec.ofNat 64 b2.length =
+        np + BitVec.ofNat 64 (newCap * 8) by rw [hb2_len, addr_off_add]; congr 2; omega] at hsp2
+    rw [hsp2] at hm1; exact sep_cast hm1 (by ac_rfl)
+  have harrQ : array64 np Q (b1.At np) := by
+    rw [show b1 = bytes64 Q from hpref]; exact array64_bytes np Q (by omega)
+  obtain ⟨dsRest', hdsLen, hdsArr⟩ := region_to_array64 (newCap - Q.length) (by omega)
+    (⟨b2, hb2_len, rfl⟩ : region (np + BitVec.ofNat 64 (8 * Q.length)) (8 * (newCap - Q.length)) _)
+  refine ⟨dsRest', by omega, ?_⟩; rw [array64_append]
+  exact sep_cast (sep_mono2 (sep_mono2 (fun _ h => h ▸ harrQ) (fun _ h => h ▸ hdsArr))
+    (fun _ h => h ▸ (⟨b3, hb3_len, rfl⟩ : region _ _ _)) _ hm2) (by ac_rfl)
+
+/-- Generalized `c0_mheap_realloc` adapter for growing `rt->del_stack` from `rm.delCap` to any
+`newCap` with `rm.delCap < newCap ≤ 0x10000000`, preserving `Q` and propagating `MultiMayOom`
+and disjointness of the newly allocated buffer. -/
+theorem c0MheapRealloc_delStack {rt : BitVec 64} {regs : List RegionEntry}
+    {live : AllocMap} {rm : LkRtMeta} {Q dsRest : List (BitVec 64)} {dsCapBytes newCap : Nat}
+    {F : Mem 64 → Prop} {m : Mem 64} {Qpost : Post [i64]} {X : XPost}
+    (hQle : Q.length ≤ rm.delCap) (hnc_gt : rm.delCap < newCap) (hnc_le : newCap ≤ 0x10000000)
+    (hcap0 : rm.delCap = 0 → rm.delStack = 0#64 ∧ dsRest = [] ∧ dsCapBytes = 0)
+    (hcapPos : 0 < rm.delCap → rm.delStack ≠ 0#64 ∧ live rm.delStack = some dsCapBytes ∧
+      rm.delCap * 8 ≤ dsCapBytes ∧ dsCapBytes ≤ 2 ^ 64 ∧ Q.length + dsRest.length = rm.delCap)
+    (hm : (MultiHeapInv rt regs live ⋆ lkDelStackMem rm Q dsRest dsCapBytes ⋆ F) m)
+    (hK : ∀ np m2,
+      ((np = 0#64 ∧ MultiMayOom regs (newCap * 8) ∧
+        (MultiHeapInv rt regs live ⋆ lkDelStackMem rm Q dsRest dsCapBytes ⋆ F) m2) ∨
+       (np ≠ 0#64 ∧ ∃ regs' newCapBytes dsR',
+        SameRegionsGeom regs regs' ∧ np.toNat % 16 = 0 ∧
+        newCap * 8 ≤ newCapBytes ∧ newCapBytes ≤ 2 ^ 64 ∧ Q.length + dsR'.length = newCap ∧
+        (if rm.delCap = 0 then live np = none else (AllocMap.erase live rm.delStack) np = none) ∧
+        let live' := if rm.delCap = 0 then AllocMap.insert live np newCapBytes
+                     else AllocMap.insert (AllocMap.erase live rm.delStack) np newCapBytes
+        (MultiHeapInv rt regs' live' ⋆ array64 np (Q ++ dsR') ⋆
+         region (np + BitVec.ofNat 64 (newCap * 8)) (newCapBytes - newCap * 8) ⋆ F) m2)) →
+      Qpost (np, ()) m2) :
+    c0MheapReallocSpec (rt, rm.delStack, BitVec.ofNat 64 newCap <<< (3 : BitVec 64), ())
+      m Qpost X := by
+  have hnc_bytes : (BitVec.ofNat 64 newCap <<< (3 : BitVec 64)).toNat = newCap * 8 := by
+    change (BitVec.ofNat 64 newCap <<< (3 : Nat)).toNat = _
+    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+      Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]
+  dsimp only [c0MheapReallocSpec]
+  by_cases hcz : rm.delCap = 0
+  · have ⟨hds0, _, _⟩ := hcap0 hcz; have hq0 : Q = [] := List.length_eq_zero_iff.mp (by omega)
+    rw [ite_eq_left hds0]; dsimp only [c0MheapMallocSpec]
+    unfold lkDelStackMem at hm; rw [ite_eq_left hcz, sep_emp] at hm
+    refine ⟨regs, live, F, sep_cast hm (by ac_rfl), fun np m2 hres => hK np m2 ?_⟩
+    rcases hres with ⟨rfl, hoom, hm2⟩ |
+        ⟨regs', newCapBytes, hgeom, hnp_ne, hnp_al, hsz_le, _, _, _, hnp_fit, hlive_none, hm2⟩
+    · left
+      have hoom' : MultiMayOom regs (newCap * 8) := by
+        simpa only [show (BitVec.ofNat 64 newCap <<< (3 : BitVec 64)).toNat = newCap * 8 from
+          hnc_bytes] using hoom
+      refine ⟨rfl, hoom', ?_⟩; unfold lkDelStackMem; rw [ite_eq_left hcz, sep_emp]; sep_ac hm2
+    · have hsz_le' : newCap * 8 ≤ newCapBytes :=
+        (congrArg (· ≤ newCapBytes) (by
+          change (BitVec.ofNat 64 newCap <<< (3 : BitVec 64)).toNat = newCap * 8
+          exact hnc_bytes)).mp hsz_le
+      have hsp : region np newCapBytes = (region np (8 * newCap) ⋆
+          region (np + BitVec.ofNat 64 (newCap * 8)) (newCapBytes - newCap * 8)) := by
+        simpa [Nat.mul_comm] using region_split_at (p := np) (a := newCap * 8) hsz_le' (by omega)
+      rw [hsp] at hm2
+      have hm2_a := sep_mono (P' := fun m' => ∃ xs, xs.length = newCap ∧ array64 np xs m')
+        (fun _ hx => region_to_array64 newCap (by omega) hx)
+        (sep_cast hm2 (by ac_rfl) : (region np (8 * newCap) ⋆
+          (region (np + BitVec.ofNat 64 (newCap * 8)) (newCapBytes - newCap * 8) ⋆
+           MultiHeapInv rt regs' (AllocMap.insert live np newCapBytes) ⋆ F)) m2)
+      obtain ⟨xs, hm2_a'⟩ := sep_ex_l.mp hm2_a; obtain ⟨hxs_len, hm2_arr⟩ := sep_pure_l.mp hm2_a'
+      right; refine ⟨hnp_ne, regs', newCapBytes, xs, hgeom, hnp_al, hsz_le', by omega,
+        by simp [hq0, hxs_len], by simp only [hcz, ↓reduceIte]; exact hlive_none, ?_⟩
+      simp only [hcz, ↓reduceIte, hq0, List.nil_append]; sep_ac hm2_arr
+  · have ⟨hds_ne, hds_live, hds_le, hds_fit, hds_sum⟩ := hcapPos (by omega)
+    have hm_b := sep_mono (P' := fun m' => ∃ bs, bs.length = dsCapBytes ∧
+        bs.take (8 * (Q ++ dsRest).length) = bytes64 (Q ++ dsRest) ∧
+        bs.take (8 * Q.length) = bytes64 Q ∧ bytes rm.delStack bs m')
+      (fun _ hx => lkDelStackMem_to_bytes (by omega) hds_sum hds_le hds_fit hx)
+      (sep_cast hm (by ac_rfl) :
+        (lkDelStackMem rm Q dsRest dsCapBytes ⋆ (MultiHeapInv rt regs live ⋆ F)) m)
+    obtain ⟨bs, hm_b1⟩ := sep_ex_l.mp hm_b; obtain ⟨hbs_len, hm_b2⟩ := sep_pure_l.mp hm_b1
+    obtain ⟨hbs_full, hm_b3⟩ := sep_pure_l.mp hm_b2
+    obtain ⟨hbs_pref, hm_bytes⟩ := sep_pure_l.mp hm_b3; rw [ite_eq_right hds_ne]
+    refine ⟨regs, live, F, dsCapBytes, bs, hds_live, hbs_len, sep_cast hm_bytes (by ac_rfl), ?_⟩
+    rw [ite_eq_right (by
+      intro hz
+      have h1 : (BitVec.ofNat 64 newCap <<< (3 : BitVec 64)).toNat = 0 := congrArg BitVec.toNat hz
+      rw [hnc_bytes] at h1; omega)]
+    intro np m2 hres; apply hK np m2
+    rcases hres with ⟨rfl, hoom, hm2⟩ |
+        ⟨regs', newCapBytes, bs', hgeom, hnp_ne, hnp_al, hsz_le, _, _, _,
+          hnp_fit, hlive_none, hbs'_len, hbs'_pref, hm2⟩
+    · have hoom' : MultiMayOom regs (newCap * 8) := by
+        simpa only [show (BitVec.ofNat 64 newCap <<< (3 : BitVec 64)).toNat = newCap * 8 from
+          hnc_bytes] using hoom
+      have hm2_ds := sep_mono
+        (P' := fun m' => ∃ dsR, (Q ++ dsRest).length + dsR.length = rm.delCap ∧
+          (array64 rm.delStack ((Q ++ dsRest) ++ dsR) ⋆
+           region (rm.delStack + BitVec.ofNat 64 (rm.delCap * 8)) (dsCapBytes - rm.delCap * 8)) m')
+        (fun _ hx => bytes_to_lkDelStackMem (Q := Q ++ dsRest) (by simp; omega) hds_le hds_fit
+          hbs_len hbs_full hx)
+        (sep_cast hm2 (by ac_rfl) : (bytes rm.delStack bs ⋆ (MultiHeapInv rt regs live ⋆ F)) m2)
+      obtain ⟨dsR, hm2_ds1⟩ := sep_ex_l.mp hm2_ds
+      obtain ⟨hdsR_len, hm2_arr⟩ := sep_pure_l.mp hm2_ds1
+      have hdsR0 : dsR = [] := List.length_eq_zero_iff.mp (by simp at hdsR_len; omega)
+      subst hdsR0; simp only [List.append_nil] at hm2_arr
+      left; refine ⟨rfl, hoom', ?_⟩; unfold lkDelStackMem; rw [ite_eq_right hcz]; sep_ac hm2_arr
+    · have hsz_le' : newCap * 8 ≤ newCapBytes := (congrArg (· ≤ newCapBytes) hnc_bytes).mp hsz_le
+      have hpref_q : bs'.take (8 * Q.length) = bytes64 Q := by
+        have ht := congrArg (List.take (8 * Q.length)) hbs'_pref
+        rw [List.take_take, List.take_take] at ht
+        have hmin_eq : min (8 * Q.length) (min dsCapBytes
+            (BitVec.ofNat 64 newCap <<< (3 : BitVec 64)).toNat) = 8 * Q.length :=
+          Nat.min_eq_left (by rw [hnc_bytes]; omega)
+        rw [(congrArg (fun k => bs'.take k = bs.take k) hmin_eq).mp ht, hbs_pref]
+      have hm2_ds := sep_mono (P' := fun m' => ∃ dsR', Q.length + dsR'.length = newCap ∧
+          (array64 np (Q ++ dsR') ⋆
+           region (np + BitVec.ofNat 64 (newCap * 8)) (newCapBytes - newCap * 8)) m')
+        (fun _ hx => bytes_to_lkDelStackMem (by omega) hsz_le'
+          (by omega) hbs'_len hpref_q hx)
+        (sep_cast hm2 (by ac_rfl) : (bytes np bs' ⋆
+          (MultiHeapInv rt regs'
+            (AllocMap.insert (AllocMap.erase live rm.delStack) np newCapBytes) ⋆
+           F)) m2)
+      obtain ⟨dsR', hm2_ds1⟩ := sep_ex_l.mp hm2_ds
+      obtain ⟨hdsR'_len, hm2_arr⟩ := sep_pure_l.mp hm2_ds1
+      right; refine ⟨hnp_ne, regs', newCapBytes, dsR', hgeom, hnp_al, hsz_le', by omega,
+        hdsR'_len, by simp only [hcz, ↓reduceIte]; exact hlive_none, ?_⟩
+      simp only [hcz, ↓reduceIte]; sep_ac hm2_arr
+
+/-- WP soundness proof for `lk_del_push` against `lkDelPushSpec`. -/
+theorem lk_del_push_wp (Γ : Env) (hRealloc : Γ.Has "c0_mheap_realloc" c0MheapReallocSpec) :
+    ∀ xs m Qpost X, lkDelPushSpec xs m Qpost X → Func.wp Γ lk_del_push.body xs m Qpost X := by
+  dsimp [lk_del_push]; rintro ⟨rt, o, ⟨⟩⟩ m Qpost X
+    ⟨regs, live, rm, Q, dsRest, dsCapBytes, R, hdelLen, hdelLe, hcap0, hcapPos, hm, hPost⟩
+  have hcap_lt64 : rm.delCap < 2 ^ 64 := by
+    by_cases h0 : rm.delCap = 0; · omega
+    · have ⟨_, _, _, _, _⟩ := hcapPos (by omega); omega
+  have hlen_tn : (BitVec.ofNat 64 rm.delLen).toNat = Q.length := by
+    rw [hdelLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hcap_tn : (BitVec.ofNat 64 rm.delCap).toNat = rm.delCap := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap_lt64]
+  unfold Func.wp lk_del_push_body; unfold lkRtMetaMem at hm
+  sym => fsteps_nogrp; ftactic =>
+    refine wp_join_group (fun _ m1 =>
+      ∃ (regs1 : List RegionEntry) (live1 : AllocMap) (rm1 : LkRtMeta)
+        (dsRest1 : List (BitVec 64)) (dsCapBytes1 : Nat),
+        rm1.delLen = Q.length ∧ Q.length < rm1.delCap ∧ rm1.delCap * 8 ≤ dsCapBytes1 ∧
+        dsCapBytes1 ≤ 2 ^ 64 ∧ Q.length + dsRest1.length = rm1.delCap ∧
+        (MultiHeapInv rt regs1 live1 ⋆ lkRtMetaMem rt rm1 ⋆
+         lkDelStackMem rm1 Q dsRest1 dsCapBytes1 ⋆ R) m1 ∧
+        ∀ m2, (MultiHeapInv rt regs1 live1 ⋆ lkRtMetaMem rt { rm1 with delLen := Q.length + 1 } ⋆
+          lkDelStackMem { rm1 with delLen := Q.length + 1 } (Q ++ [o]) dsRest1.tail
+            dsCapBytes1 ⋆ R) m2 → Qpost (1#64, ()) m2) ?_ ?_
+    · intro _J _ m1 ⟨regs1, live1, rm1, dsRest1, dsCapBytes1, hlen1, hlt1, hle1, hfit1,
+          hsum1, hm1, hQ1⟩
+      cases hds : dsRest1 with
+      | nil => simp [hds] at hsum1; omega
+      | cons d dsTail =>
+          rw [hds] at hm1 hsum1; unfold lkDelStackMem at hm1
+          rw [ite_eq_right (by omega : rm1.delCap ≠ 0)] at hm1; unfold lkRtMetaMem at hm1
+          have hq_idx : Q.length < (Q ++ d :: dsTail).length := by simp
+          have hmul : (BitVec.ofNat 64 rm.delLen * 8#64).toNat / 8 = Q.length := by
+            rw [BitVec.toNat_mul, hlen_tn, show (8#64 : BitVec 64).toNat = 8 from rfl,
+              Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
+          have hq_add1 : BitVec.ofNat 64 rm.delLen + 1#64 = BitVec.ofNat 64 (Q.length + 1) := by
+            rw [hdelLen, BitVec.ofNat_add]
+          sym => fsteps; tactic =>
+            rename_i m2 hm2; unfold lkRtMetaMem lkDelStackMem; dsimp only
+            rw [ite_eq_right (by omega : rm1.delCap ≠ 0), hds, List.tail_cons,
+              ← list_set_append_cons Q d o dsTail, ← hq_add1]
+            have hhm2 : (array64 rm1.delStack ((Q ++ d :: dsTail).set Q.length o) ⋆
+                cell64 (rt + 1560#64) (BitVec.ofNat 64 rm.delLen + 1#64) ⋆
+                cell64 (rt + 1552#64) rm1.delStack ⋆
+                cell64 (rt + 1568#64) (BitVec.ofNat 64 rm1.delCap) ⋆
+                cell64 (rt + 1576#64) (BitVec.ofNat 64 rm1.liveObjs) ⋆
+                cell64 (rt + 1584#64) (BitVec.ofNat 64 rm1.liveMpzLimbs) ⋆
+                cell64 (rt + 1592#64) (BitVec.ofNat 64 rm1.oomDrops) ⋆
+                MultiHeapInv rt regs1 live1 ⋆
+                region (rm1.delStack + BitVec.ofNat 64 (rm1.delCap * 8))
+                  (dsCapBytes1 - rm1.delCap * 8) ⋆ R) m2 := by framecalc using hm2
+            sep_ac hhm2
+    · intro J hJ; by_cases hlt : Q.length < rm.delCap
+      · rw [ite_eq_left hlt] at hPost
+        have hne_bv : BitVec.ofNat 64 rm.delLen ≠ BitVec.ofNat 64 rm.delCap := fun heq => by
+          have := congrArg BitVec.toNat heq; rw [hlen_tn, hcap_tn] at this; omega
+        have ⟨_, _, hle, hfit, hsum⟩ := hcapPos (by omega)
+        sym => fsteps_nogrp; tactic =>
+          exact ⟨regs, live, rm, dsRest, dsCapBytes, hdelLen, hlt, hle, hfit, hsum,
+            by unfold lkRtMetaMem; sep_ac hm, hPost⟩
+      · rw [ite_eq_right hlt] at hPost
+        have heq_len : Q.length = rm.delCap := by omega
+        have heq_bv : BitVec.ofNat 64 rm.delLen = BitVec.ofNat 64 rm.delCap := by
+          rw [hdelLen, heq_len]
+        sym => fsteps_nogrp; ftactic =>
+          let newCapNat := if rm.delCap = 0 then 16 else rm.delCap * 2
+          refine wp_join_state1 (α := BitVec 64) (t := i64) (fun v => v)
+            (fun v m1 => v = BitVec.ofNat 64 newCapNat ∧ m1 = m) ?_ ?_
+          · intro _J2 v m1 ⟨hv, rfl⟩; subst hv
+            refine wp_join_group (fun _ m' => 0x08000000 < rm.delCap ∧ m' = m1) ?_ ?_
+            · intro _J3 _ m' ⟨hbig, hm'⟩; subst hm'; dsimp only [Blocks.get]
+              sym => fsteps; tactic =>
+                rename_i hm2; left; refine ⟨rfl, Or.inl hbig, ?_⟩
+                unfold lkRtMetaMem; dsimp only; rw [BitVec.ofNat_toNat]; sep_ac hm2
+            · intro J3 hJ3; by_cases hbig : 0x08000000 < rm.delCap
+              · have hnc_eq : newCapNat = rm.delCap * 2 := by
+                  simp [newCapNat, show rm.delCap ≠ 0 by omega]
+                have hbad : (BitVec.ofNat 64 newCapNat).ult (BitVec.ofNat 64 rm.delCap) = true ∨
+                    (0x10000000#64 : BitVec 64).ult (BitVec.ofNat 64 newCapNat) = true := by
+                  by_cases hwrap : newCapNat < 2 ^ 64
+                  · right; have htn : (BitVec.ofNat 64 newCapNat).toNat = newCapNat := by
+                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwrap]
+                    unfold BitVec.ult; rw [htn]
+                    simp only [show (0x10000000#64 : BitVec 64).toNat = 0x10000000 from rfl,
+                      decide_eq_true_eq]; omega
+                  · left; unfold BitVec.ult; rw [hcap_tn, BitVec.toNat_ofNat, hnc_eq,
+                      show (rm.delCap * 2) % 2 ^ 64 = rm.delCap * 2 - 2 ^ 64 by omega]
+                    simp only [decide_eq_true_eq]; omega
+                refine FC.Head.head_wp_cmp_ult rfl rfl ?_
+                rcases hbad with h1 | h2
+                · exact ⟨fun _ => hJ3 () m1 ⟨hbig, rfl⟩,
+                    fun hf => absurd (h1.symm.trans hf) (by decide)⟩
+                · by_cases h1 : (BitVec.ofNat 64 newCapNat).ult (BitVec.ofNat 64 rm.delCap) = true
+                  · exact ⟨fun _ => hJ3 () m1 ⟨hbig, rfl⟩,
+                      fun hf => absurd (h1.symm.trans hf) (by decide)⟩
+                  · exact ⟨fun ht => absurd (ht.symm.trans (Bool.eq_false_iff.mpr h1)) (by decide),
+                      fun _ => FC.Head.head_wp_cmp_ugt rfl rfl
+                        ⟨fun _ => hJ3 () m1 ⟨hbig, rfl⟩,
+                         fun hf => absurd (h2.symm.trans hf) (by decide)⟩⟩
+              · have hnc_le : newCapNat ≤ 0x10000000 := by dsimp only [newCapNat]; split <;> omega
+                have hnc_gt : rm.delCap < newCapNat := by dsimp only [newCapNat]; split <;> omega
+                have hnc_tn : (BitVec.ofNat 64 newCapNat).toNat = newCapNat := by
+                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                have hg1 : (BitVec.ofNat 64 newCapNat).ult (BitVec.ofNat 64 rm.delCap) = false := by
+                  unfold BitVec.ult; rw [hnc_tn, hcap_tn]; simp; omega
+                have hg2 : (0x10000000#64 : BitVec 64).ult (BitVec.ofNat 64 newCapNat) = false := by
+                  unfold BitVec.ult; rw [hnc_tn]; simp; omega
+                refine FC.Head.head_wp_cmp_ult rfl rfl
+                  ⟨fun ht => absurd (ht.symm.trans hg1) (by decide), fun _ =>
+                   FC.Head.head_wp_cmp_ugt rfl rfl
+                     ⟨fun ht => absurd (ht.symm.trans hg2) (by decide), fun _ => ?_⟩⟩
+                sym => fsteps_nogrp; ftactic =>
+                  apply wp_call_of_spec; apply hRealloc; dsimp only [vals, Arg.val]
+                  exact c0MheapRealloc_delStack (F := lkRtMetaMem rt rm ⋆ R) (by omega) hnc_gt
+                    hnc_le hcap0 hcapPos (by unfold lkRtMetaMem; sep_ac hm) fun np m2 hres => by
+                    dsimp only; clear hm
+                    rcases hres with ⟨rfl, hoom, hm2⟩ | ⟨hnp_ne, regs', newCapBytes, dsR', hgeom,
+                        hnp_al, hsz_le', hnp_fit, hdsR'_len, _, hm2⟩
+                    · unfold lkRtMetaMem at hm2
+                      sym => fsteps; tactic =>
+                        rename_i hm3; left; refine ⟨rfl, Or.inr hoom, ?_⟩
+                        unfold lkRtMetaMem; dsimp only; rw [BitVec.ofNat_toNat]; sep_ac hm3
+                    · dsimp only at hm2; unfold lkRtMetaMem at hm2
+                      sym => fsteps; tactic =>
+                        rename_i hm3
+                        let live1 := if rm.delCap = 0 then AllocMap.insert live np newCapBytes
+                          else AllocMap.insert (AllocMap.erase live rm.delStack) np newCapBytes
+                        let rm1 := { rm with delStack := np, delCap := newCapNat }
+                        refine ⟨regs', live1, rm1, dsR', newCapBytes, hdelLen,
+                          by dsimp only [rm1, newCapNat]; split <;> omega, hsz_le', hnp_fit,
+                          hdsR'_len, ?_, fun m4 hm4 => ?_⟩
+                        · unfold lkRtMetaMem lkDelStackMem
+                          rw [ite_eq_right (by dsimp only [rm1, newCapNat]; split <;> omega)]
+                          sep_ac hm3
+                        · apply hPost 1#64 m4; right
+                          refine ⟨rfl, regs', np, newCapNat, newCapBytes, dsR'.tail, hgeom,
+                            rfl, hnp_ne, hnp_al, hsz_le', hnp_fit,
+                            by cases dsR' with
+                               | nil => simp at hdsR'_len; dsimp only [newCapNat] at hdsR'_len
+                                        split at hdsR'_len <;> omega
+                               | cons _ _ => simp at hdsR'_len ⊢; omega,
+                            by simpa using hm4⟩
+          · intro J2 hJ2; by_cases hcz : rm.delCap = 0
+            · have hbv0 : BitVec.ofNat 64 rm.delCap = 0#64 := by rw [hcz]
+              have hnc16 : newCapNat = 16 := by simp [newCapNat, hcz]
+              sym => fsteps; tactic => exact ⟨by rw [hnc16]; rfl, rfl⟩
+            · have hbv_ne : BitVec.ofNat 64 rm.delCap ≠ 0#64 := fun hz => by
+                have := congrArg BitVec.toNat hz; rw [hcap_tn] at this; exact hcz this
+              have hnc2 : BitVec.ofNat 64 rm.delCap <<< (1 : BitVec 64) =
+                  BitVec.ofNat 64 newCapNat := by
+                apply BitVec.eq_of_toNat_eq
+                change (BitVec.ofNat 64 rm.delCap <<< (1 : Nat)).toNat = _
+                rw [BitVec.toNat_shiftLeft, hcap_tn, Nat.shiftLeft_eq, BitVec.toNat_ofNat]
+                simp [newCapNat, hcz]
+              sym => fsteps; tactic => exact ⟨hnc2, rfl⟩
+
+/-! ## 6. Shared Heap-Map, Persistent-Zone & Payload-Region Helpers -/
+
+theorem or5_congr {a1 a2 b1 b2 c1 c2 d1 d2 e1 e2 : Prop}
+    (ha : a1 ↔ a2) (hb : b1 ↔ b2) (hc : c1 ↔ c2) (hd : d1 ↔ d2) (he : e1 ↔ e2) :
+    (a1 ∨ b1 ∨ c1 ∨ d1 ∨ e1) ↔ (a2 ∨ b2 ∨ c2 ∨ d2 ∨ e2) :=
+  or_congr ha (or_congr hb (or_congr hc (or_congr hd he)))
+
+theorem or5_congr_ab {a1 b1 a2 b2 c d e1 e2 : Prop}
+    (hab : (a1 ∨ b1) ↔ (a2 ∨ b2)) (he : e1 ↔ e2) :
+    (a1 ∨ b1 ∨ c ∨ d ∨ e1) ↔ (a2 ∨ b2 ∨ c ∨ d ∨ e2) := by
+  have h := or_congr hab (or_congr (Iff.rfl (a := c)) (or_congr (Iff.rfl (a := d)) he))
+  simpa only [or_assoc] using h
+
+theorem lkHeapMap_insert_self (H : LkHeapMap) (p : BitVec 64) (o : LkHeapObj) :
+    (H.insert p o) p = some o := by simp [LkHeapMap.insert]
+
+theorem lkHeapMap_insert_ne (H : LkHeapMap) {p q : BitVec 64} (h : q ≠ p)
+    (o : LkHeapObj) : (H.insert p o) q = H q := by simp [LkHeapMap.insert, h]
+
+theorem lkHeapMap_erase_self (H : LkHeapMap) (p : BitVec 64) :
+    (H.erase p) p = none := by simp [LkHeapMap.erase]
+
+theorem lkHeapMap_erase_ne (H : LkHeapMap) {p q : BitVec 64} (h : q ≠ p) :
+    (H.erase p) q = H q := by simp [LkHeapMap.erase, h]
+
+theorem lkHeapMap_insert_self_eq {H : LkHeapMap} {p : BitVec 64} {o : LkHeapObj}
+    (hp : H p = some o) : H.insert p o = H := by
+  funext q; by_cases hq : q = p <;> simp [LkHeapMap.insert, hq, hp]
+
+theorem ne_of_mem_erase_nodup {α : Type} [BEq α] [LawfulBEq α]
+    {xs : List α} {p q : α} (hnd : xs.Nodup) (hm : q ∈ xs.erase p) : q ≠ p :=
+  fun heq => List.Nodup.not_mem_erase hnd (heq ▸ hm)
+
+theorem nodup_map_inj {α β : Type} {f : α → β} (hinj : ∀ a b, f a = f b → a = b) :
+    ∀ {xs : List α}, xs.Nodup → (xs.map f).Nodup
+  | [], _ => List.nodup_nil
+  | x :: xs, hnd => by
+      rw [List.nodup_cons] at hnd
+      refine List.nodup_cons.mpr ⟨fun hmem => ?_, nodup_map_inj hinj hnd.2⟩
+      obtain ⟨y, hy, heq⟩ := List.mem_map.mp hmem
+      exact hnd.1 (hinj y x heq ▸ hy)
+
+theorem nodup_lt_len : ∀ (n : Nat) (xs : List Nat),
+    xs.Nodup → (∀ x ∈ xs, x < n) → xs.length ≤ n
+  | 0, [], _, _ => Nat.le_refl 0
+  | 0, x :: _, _, h => absurd (h x List.mem_cons_self) (by omega)
+  | n + 1, xs, hnd, hlt => by
+      by_cases hn : n ∈ xs
+      · have ih := nodup_lt_len n (xs.erase n) (List.Nodup.erase n hnd) (fun x hx => by
+          have h1 := hlt x (List.mem_of_mem_erase hx)
+          have h2 := ne_of_mem_erase_nodup hnd hx; omega)
+        rw [List.length_erase_of_mem hn] at ih
+        have := List.length_pos_of_mem hn; omega
+      · have ih := nodup_lt_len n xs hnd (fun x hx => by
+          have h1 := hlt x hx; have h2 : x ≠ n := fun heq => hn (heq ▸ hx); omega)
+        omega
+
+theorem lkHeapObjsMem_congr {H1 H2 : LkHeapMap} :
+    ∀ (ps : List (BitVec 64)), (∀ q ∈ ps, H1 q = H2 q) →
+      lkHeapObjsMem H1 ps = lkHeapObjsMem H2 ps
+  | [], _ => rfl
+  | q :: qs, h => by
+      simp only [lkHeapObjsMem, h q List.mem_cons_self,
+        lkHeapObjsMem_congr qs (fun x hx => h x (List.mem_cons_of_mem _ hx))]
+
+theorem lkHeapObjsMem_split_mem (H : LkHeapMap) {p : BitVec 64} {o : LkHeapObj} :
+    ∀ {ps : List (BitVec 64)}, ps.Nodup → p ∈ ps → H p = some o →
+      lkHeapObjsMem H ps = (o.atPtr p ⋆ lkHeapObjsMem H (ps.erase p))
+  | [], _, hmem, _ => nomatch hmem
+  | q :: qs, hnd, hmem, hH => by
+      rw [List.nodup_cons] at hnd; by_cases hqp : q = p
+      · subst hqp; simp only [lkHeapObjsMem, hH, List.erase_cons_head]
+      · have hpqs := (List.mem_cons.mp hmem).resolve_left (Ne.symm hqp)
+        rw [show (q :: qs).erase p = q :: qs.erase p by simp [beq_false_of_ne hqp]]
+        simp only [lkHeapObjsMem, lkHeapObjsMem_split_mem H hnd.2 hpqs hH]
+        funext m; exact propext ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
+
+theorem lkHeapObjsMem_append_singleton (H : LkHeapMap) (ps : List (BitVec 64))
+    (p : BitVec 64) {o : LkHeapObj} (hp : H p = some o) :
+    lkHeapObjsMem H (ps ++ [p]) = (lkHeapObjsMem H ps ⋆ o.atPtr p) := by
+  induction ps with
+  | nil => simp only [List.nil_append, lkHeapObjsMem, hp]; funext m; rw [sep_emp, emp_sep]
+  | cons q qs ih =>
+      simp only [List.cons_append, lkHeapObjsMem, ih]
+      funext m; exact propext ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
+
+theorem lkPersistObjsMem_split_mem (P : LkPersistMap) {p : BitVec 64} {o : LkPersistObj} :
+    ∀ {ps : List (BitVec 64)}, ps.Nodup → p ∈ ps → P p = some o →
+      lkPersistObjsMem P ps = (o.atPtr p ⋆ lkPersistObjsMem P (ps.erase p))
+  | [], _, hmem, _ => nomatch hmem
+  | q :: qs, hnd, hmem, hP => by
+      rw [List.nodup_cons] at hnd; by_cases hqp : q = p
+      · subst hqp; simp only [lkPersistObjsMem, hP, List.erase_cons_head]
+      · have hpqs := (List.mem_cons.mp hmem).resolve_left (Ne.symm hqp)
+        rw [show (q :: qs).erase p = q :: qs.erase p by simp [beq_false_of_ne hqp]]
+        simp only [lkPersistObjsMem, lkPersistObjsMem_split_mem P hnd.2 hpqs hP]
+        funext m; exact propext ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
+
+theorem lkPersistMem_open {H_persist : LkPersistMap} {p : BitVec 64} {po : LkPersistObj}
+    {F : Mem 64 → Prop} {m : Mem 64} (hPp : H_persist p = some po)
+    (hm : (LkPersistMem H_persist ⋆ F) m) :
+    p ≠ 0#64 ∧ isTaggedScalar p = false ∧ po.hdr.rc = 0#32 ∧
+    ∃ G : Mem 64 → Prop, (LeanObjHdr.bytesRep.atPtr p po.hdr ⋆ G) m ∧
+      ∀ m', (LeanObjHdr.bytesRep.atPtr p po.hdr ⋆ G) m' → (LkPersistMem H_persist ⋆ F) m' := by
+  obtain ⟨mP, mR, hu, hd, ⟨pAddrs, hpnd, hpdom, hpwf, hmP⟩, hR⟩ := sep_iff.mp hm
+  have hp_mem := (hpdom p).mp ⟨po, hPp⟩; have ⟨h1, h2, h3⟩ := hpwf p po hPp
+  rw [lkPersistObjsMem_split_mem H_persist hpnd hp_mem hPp] at hmP; unfold LkPersistObj.atPtr at hmP
+  refine ⟨h1, h2, h3,
+    bytes (p + 8#64) po.payBytes ⋆ lkPersistObjsMem H_persist (pAddrs.erase p) ⋆ F,
+    sep_cast (sep_iff.mpr ⟨mP, mR, hu, hd, hmP, hR⟩) (by ac_rfl), fun m' hm' => ?_⟩
+  obtain ⟨mP', mR', hu', hd', hmP', hR'⟩ :=
+    sep_iff.mp (show (lkPersistObjsMem H_persist pAddrs ⋆ F) m' by
+    rw [lkPersistObjsMem_split_mem H_persist hpnd hp_mem hPp]; unfold LkPersistObj.atPtr
+    exact sep_cast hm' (by ac_rfl))
+  exact sep_iff.mpr ⟨mP', mR', hu', hd', ⟨pAddrs, hpnd, hpdom, hpwf, hmP'⟩, hR'⟩
+
+theorem lkRtMetaMem_load_delCap {rt : BitVec 64} {rm : LkRtMeta} {F : Mem 64 → Prop}
+    {m : Mem 64} (hm : (lkRtMetaMem rt rm ⋆ F) m) :
+    loadVal m i64 (rt + 1568#64) = some (BitVec.ofNat 64 rm.delCap) := by
+  unfold lkRtMetaMem at hm
+  exact loadVal_cell64 (sep_cast hm (by ac_rfl) :
+    (cell64 (rt + 1568#64) (BitVec.ofNat 64 rm.delCap) ⋆ (cell64 (rt + 1552#64) rm.delStack ⋆
+     cell64 (rt + 1560#64) (BitVec.ofNat 64 rm.delLen) ⋆
+     cell64 (rt + 1576#64) (BitVec.ofNat 64 rm.liveObjs) ⋆
+     cell64 (rt + 1584#64) (BitVec.ofNat 64 rm.liveMpzLimbs) ⋆
+     cell64 (rt + 1592#64) (BitVec.ofNat 64 rm.oomDrops) ⋆ F)) m)
+
+theorem allocHeapInv_live_ge16 {h base : BitVec 64} {cap : Nat} {live : AllocMap}
+    {m : Mem 64} {p : BitVec 64} {c : Nat}
+    (hm : AllocHeapInv h base cap live m) (hl : live p = some c) : 16 ≤ c := by
+  rcases hm with ⟨st, hwf, rfl, _⟩; unfold HeapState.liveAt at hl
+  split at hl
+  · dsimp only at hl; split at hl
+    · rename_i pm hpm; have hbwf := hwf.1.2.1.1 _ (List.getElem?_eq_some_iff.mp hpm).1
+      rw [show st.pages.getD ((p.toNat - st.dataBase.toNat) >>> pageShift) default = pm by
+        rw [List.getD_eq_getElem?_getD, hpm]; rfl] at hbwf
+      split at hl
+      · rename_i hlg; simp only [Option.some.injEq] at hl
+        have := (hbwf.2.2.1 hlg.1).1; unfold pageSize at hl; omega
+      · split at hl
+        · rename_i hsl; split at hl
+          · simp only [Option.some.injEq] at hl; rw [← hl]
+            exact (by decide : ∀ k : Fin 23, 16 ≤ slabStride k.val) ⟨_, (hbwf.2.2.2 hsl).1⟩
+          · nomatch hl
+        · nomatch hl
+    · nomatch hl
+  · nomatch hl
+
+theorem regionsMem_multiLive_ge16 :
+    ∀ {regs : List RegionEntry} {m : Mem 64} {p : BitVec 64} {c : Nat},
+      regionsMem regs m → multiLive regs p = some c → 16 ≤ c
+  | [], _, _, _, _, hl => by simp [multiLive, AllocMap.empty] at hl
+  | r :: rs, _, p, c, hm, hl => by
+      rcases sep_iff.mp hm with ⟨_, _, _, _, hm1, hm2⟩; simp only [multiLive] at hl
+      cases hr : r.live p with
+      | some c' =>
+          rw [hr] at hl; simp only [Option.some.injEq] at hl; subst hl
+          exact allocHeapInv_live_ge16 hm1 hr
+      | none => rw [hr] at hl; exact regionsMem_multiLive_ge16 hm2 hl
+
+theorem multiHeapInv_live_ge16 {rt : BitVec 64} {regs : List RegionEntry}
+    {live : AllocMap} {m : Mem 64} {p : BitVec 64} {c : Nat}
+    (hm : MultiHeapInv rt regs live m) (hl : live p = some c) : 16 ≤ c := by
+  rcases hm with ⟨st, _, rfl, rfl, hmem⟩; unfold mheapMem at hmem
+  rcases sep_iff.mp (sep_cast hmem (by ac_rfl) : (regionsMem st.regs ⋆
+      (cell64 rt (BitVec.ofNat 64 st.regs.length) ⋆ cell64 (rt + 8#64) (BitVec.ofNat 64 st.active) ⋆
+       array64 (rt + 16#64) st.heaps ⋆ array64 (rt + 528#64) st.bases ⋆
+       array64 (rt + 1040#64) st.ends)) m) with ⟨_, _, _, _, hm1, _⟩
+  exact regionsMem_multiLive_ge16 hm1 hl
+
+theorem sep_disjoint_mem_ne {P Q : Mem 64 → Prop} {a b : BitVec 64} {m : Mem 64}
+    (h : (P ⋆ Q) m) (ha : ∀ m1, P m1 → a ∈ m1) (hb : ∀ m2, Q m2 → b ∈ m2) : a ≠ b := by
+  rintro rfl; obtain ⟨m1, m2, _, hd, h1, h2⟩ := sep_iff.mp h
+  have hmem : a ∈ m1.inter m2 := by rw [inter_eq, mem_inter_iff]; exact ⟨ha m1 h1, hb m2 h2⟩
+  rw [hd] at hmem; exact absurd hmem (by simp)
+
+theorem sep_mem_of_left {P Q : Mem 64 → Prop} {a : BitVec 64} {m : Mem 64}
+    (h : (P ⋆ Q) m) (ha : ∀ m1, P m1 → a ∈ m1) : a ∈ m := by
+  obtain ⟨m1, _, rfl, _, h1, _⟩ := sep_iff.mp h
+  rw [union_eq, mem_union_iff]; exact Or.inl (ha m1 h1)
+
+theorem bytes_mem_base {a : BitVec 64} {bs : List UInt8} {m : Mem 64}
+    (hpos : 0 < bs.length) (hm : bytes a bs m) : a ∈ m := by
+  rw [hm.symm, mem_At_iff]; exact ⟨0, hpos, by simp⟩
+
+theorem cell64_mem_base {a v : BitVec 64} {m : Mem 64} (hm : cell64 a v m) : a ∈ m :=
+  bytes_mem_base (by simp [Int.toBytes_length]) hm
+
+theorem region_mem_base {a : BitVec 64} {n : Nat} {m : Mem 64}
+    (hpos : 0 < n) (hm : region a n m) : a ∈ m := by
+  obtain ⟨bs, hlen, rfl⟩ := hm; exact bytes_mem_base (by omega) rfl
+
+theorem array64_mem_base {a : BitVec 64} {xs : List (BitVec 64)} {m : Mem 64}
+    (hpos : 0 < xs.length) (hm : array64 a xs m) : a ∈ m := by
+  cases xs with
+  | nil => simp at hpos
+  | cons _ _ => exact sep_mem_of_left hm (fun _ => cell64_mem_base)
+
+theorem lkHeapObj_mem_mpzBuf {p mpD : BitVec 64} {o : LkHeapObj} {lcap : Nat} {m : Mem 64}
+    (hb : o.pay.mpzBuf? = some (mpD, lcap)) (hpos : 0 < lcap) (hm : o.atPtr p m) : mpD ∈ m := by
+  cases hp : o.pay with
+  | mpz mpAlloc mpSize mpD' limbs limbCap =>
+      simp only [hp, LkObjPayload.mpzBuf?] at hb; split at hb; · nomatch hb
+      · rename_i hne; simp only [Option.some.injEq, Prod.mk.injEq] at hb
+        rcases hb with ⟨h1, h2⟩; subst h1; subst h2
+        unfold LkHeapObj.atPtr LkObjPayload.atPtr at hm
+        rw [hp] at hm; dsimp only at hm; rw [ite_eq_right hne] at hm
+        exact sep_mem_of_left (sep_cast hm (by ac_rfl) : ((array64 mpD' limbs ⋆
+            region (mpD' + BitVec.ofNat 64 (limbs.length * 8)) (limbCap - limbs.length * 8)) ⋆
+            (LeanObjHdr.bytesRep.atPtr p o.hdr ⋆ cell (t := i32) (p + 8#64) mpAlloc ⋆
+             cell (t := i32) (p + 12#64) mpSize ⋆ cell64 (p + 16#64) mpD' ⋆
+             region (p + 24#64) (o.cap - 24))) m) fun _ h2 => by
+          by_cases hl : 0 < limbs.length
+          · exact sep_mem_of_left h2 (fun _ => array64_mem_base hl)
+          · have hl0 : limbs.length = 0 := by omega
+            exact sep_mem_of_left (sep_cast h2 (sep_comm _ _)) fun _ hr => by
+              rw [show mpD' + BitVec.ofNat 64 (limbs.length * 8) = mpD' by simp [hl0], hl0] at hr
+              exact region_mem_base (by omega) hr
+  | _ => simp [hp, LkObjPayload.mpzBuf?] at hb
+
+theorem lkHeapObjsMem_mem_of_mem {H : LkHeapMap} {ps : List (BitVec 64)}
+    {p : BitVec 64} {o : LkHeapObj} {m : Mem 64}
+    (hnd : ps.Nodup) (hmem : p ∈ ps) (hH : H p = some o) (hm : lkHeapObjsMem H ps m) : p ∈ m := by
+  rw [lkHeapObjsMem_split_mem H hnd hmem hH] at hm
+  exact sep_mem_of_left hm (fun _ h => sep_mem_of_left h (fun _ => cell64_mem_base))
+
+theorem lkHeapObjsMem_mem_mpzBuf_of_mem {H : LkHeapMap} {ps : List (BitVec 64)}
+    {p mpD : BitVec 64} {o : LkHeapObj} {lcap : Nat} {m : Mem 64}
+    (hnd : ps.Nodup) (hmem : p ∈ ps) (hH : H p = some o)
+    (hb : o.pay.mpzBuf? = some (mpD, lcap)) (hpos : 0 < lcap)
+    (hm : lkHeapObjsMem H ps m) : mpD ∈ m := by
+  rw [lkHeapObjsMem_split_mem H hnd hmem hH] at hm
+  exact sep_mem_of_left hm (fun _ => lkHeapObj_mem_mpzBuf hb hpos)
+
+theorem lkDelStackMem_mem_base {rm : LkRtMeta} {Q dsRest : List (BitVec 64)}
+    {dsCapBytes : Nat} {m : Mem 64} (hcap : 0 < rm.delCap)
+    (hlen : Q.length + dsRest.length = rm.delCap)
+    (hm : lkDelStackMem rm Q dsRest dsCapBytes m) : rm.delStack ∈ m := by
+  unfold lkDelStackMem at hm; rw [ite_eq_right (by omega : rm.delCap ≠ 0)] at hm
+  exact sep_mem_of_left hm (fun _ => array64_mem_base (by simp; omega))
+
+theorem mpz_body_to_region {p mpD : BitVec 64} {mpAlloc mpSize : BitVec 32} {cap : Nat}
+    {m : Mem 64} (hge : 24 ≤ cap) (hfit : cap ≤ 2 ^ 64)
+    (hm : (cell (t := i32) (p + 8#64) mpAlloc ⋆ cell (t := i32) (p + 12#64) mpSize ⋆
+           cell64 (p + 16#64) mpD ⋆ region (p + 24#64) (cap - 24)) m) :
+    region (p + 8#64) (cap - 8) m := by
+  have h1 : (region (p + 8#64) 4 ⋆ region (p + 12#64) 4 ⋆ region (p + 16#64) 8 ⋆
+      region (p + 24#64) (cap - 24)) m :=
+    sep_mono2 (sep_mono2 (sep_mono2 (fun _ => cell_to_region_bits (t := i32))
+      (fun _ => cell_to_region_bits (t := i32))) (fun _ => cell64_to_region8)) (fun _ h => h) m hm
+  rw [region_merge_off (n := 8) (addr_off_add p 8 4) rfl (by decide),
+    region_merge_off (n := 16) (addr_off_add p 8 8) rfl (by decide),
+    region_merge_off (n := cap - 8) (addr_off_add p 8 16) (by omega) (by omega)] at h1; exact h1
+
+theorem lkObjPayload_to_region {p : BitVec 64} {hdr : LeanObjHdr} {cap : Nat}
+    {pay : LkObjPayload} {m : Mem 64} (hwf : pay.Wf hdr cap) (hnoMpz : pay.mpzBuf? = none)
+    (hm : pay.atPtr p cap m) : region (p + 8#64) (cap - 8) m := by
+  cases pay with
+  | ctor objs scalars =>
+      rcases hwf with ⟨_, _, _, hle, hfit⟩; unfold LkObjPayload.atPtr at hm; dsimp only at hm
+      have h1 := sep_mono2 (sep_mono2 (fun _ => array64_to_region (by omega))
+        (fun _ => bytes_to_region)) (fun _ h => h) m hm
+      rw [region_merge_off (n := 8 * objs.length + scalars.length)
+            (by rw [addr_off_add]; congr 2; omega) rfl (by omega),
+          region_merge_off (n := cap - 8) (by rw [addr_off_add]; congr 2; omega)
+            (by omega) (by omega)] at h1; exact h1
+  | closure _ _ _ _ objs =>
+      rcases hwf with ⟨_, _, _, hle, hfit⟩; unfold LkObjPayload.atPtr at hm; dsimp only at hm
+      have h1 := sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2
+        (fun _ => cell64_to_region8) (fun _ => cell_to_region_bits (t := i16)))
+        (fun _ => cell_to_region_bits (t := i16))) (fun _ => cell_to_region_bits (t := i32)))
+        (fun _ => array64_to_region (by omega))) (fun _ h => h) m hm
+      rw [region_merge_off (n := 10) (addr_off_add p 8 8) rfl (by decide),
+          region_merge_off (n := 12) (addr_off_add p 8 10) rfl (by decide),
+          region_merge_off (n := 16) (addr_off_add p 8 12) rfl (by decide),
+          region_merge_off (n := 16 + 8 * objs.length) (addr_off_add p 8 16) rfl (by omega),
+          region_merge_off (n := cap - 8) (by rw [addr_off_add]; congr 2; omega)
+            (by omega) (by omega)] at h1; exact h1
+  | array _ elems =>
+      rcases hwf with ⟨_, _, hle, hfit⟩; unfold LkObjPayload.atPtr at hm; dsimp only at hm
+      have h1 := sep_mono2 (sep_mono2 (sep_mono2 (fun _ => cell64_to_region8)
+        (fun _ => cell64_to_region8)) (fun _ => array64_to_region (by omega))) (fun _ h => h) m hm
+      rw [region_merge_off (n := 16) (addr_off_add p 8 8) rfl (by decide),
+          region_merge_off (n := 16 + 8 * elems.length) (addr_off_add p 8 16) rfl (by omega),
+          region_merge_off (n := cap - 8) (by rw [addr_off_add]; congr 2; omega)
+            (by omega) (by omega)] at h1; exact h1
+  | sarray _ _ data =>
+      rcases hwf with ⟨_, _, _, _, hle, hfit⟩; unfold LkObjPayload.atPtr at hm; dsimp only at hm
+      have h1 := sep_mono2 (sep_mono2 (sep_mono2 (fun _ => cell64_to_region8)
+        (fun _ => cell64_to_region8)) (fun _ => bytes_to_region)) (fun _ h => h) m hm
+      rw [region_merge_off (n := 16) (addr_off_add p 8 8) rfl (by decide),
+          region_merge_off (n := 16 + data.length) (addr_off_add p 8 16) rfl (by omega),
+          region_merge_off (n := cap - 8) (by rw [addr_off_add]; congr 2; omega)
+            (by omega) (by omega)] at h1; exact h1
+  | string _ _ _ data =>
+      rcases hwf with ⟨_, _, _, _, hle, hfit⟩; unfold LkObjPayload.atPtr at hm; dsimp only at hm
+      have h1 := sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2 (fun _ => cell64_to_region8)
+        (fun _ => cell64_to_region8)) (fun _ => cell64_to_region8))
+        (fun _ => bytes_to_region)) (fun _ h => h) m hm
+      rw [region_merge_off (n := 16) (addr_off_add p 8 8) rfl (by decide),
+          region_merge_off (n := 24) (addr_off_add p 8 16) rfl (by decide),
+          region_merge_off (n := 24 + data.length) (addr_off_add p 8 24) rfl (by omega),
+          region_merge_off (n := cap - 8) (by rw [addr_off_add]; congr 2; omega)
+            (by omega) (by omega)] at h1; exact h1
+  | mpz _ _ mpD _ _ =>
+      rcases hwf with ⟨_, hge, hfit, _, _⟩; simp only [LkObjPayload.mpzBuf?] at hnoMpz
+      split at hnoMpz
+      · rename_i h0; unfold LkObjPayload.atPtr at hm; dsimp only at hm
+        rw [ite_eq_left h0, sep_emp] at hm; exact mpz_body_to_region hge hfit hm
+      · nomatch hnoMpz
+  | thunk _ _ | task _ _ | external _ _ =>
+      rcases hwf with ⟨_, hge, hfit⟩; unfold LkObjPayload.atPtr at hm
+      have h1 := sep_mono2 (sep_mono2 (fun _ => cell64_to_region8)
+        (fun _ => cell64_to_region8)) (fun _ h => h) m hm
+      rw [region_merge_off (n := 16) (addr_off_add p 8 8) rfl (by decide),
+          region_merge_off (n := cap - 8) (addr_off_add p 8 16) (by omega) (by omega)] at h1
+      exact h1
+  | ref _ | promise _ =>
+      rcases hwf with ⟨_, hge, hfit⟩; unfold LkObjPayload.atPtr at hm
+      have h1 := sep_mono2 (fun _ => cell64_to_region8) (fun _ h => h) m hm
+      rw [region_merge_off (n := cap - 8) (addr_off_add p 8 8) (by omega) (by omega)] at h1
+      exact h1
 
 end
 

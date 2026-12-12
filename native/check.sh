@@ -57,9 +57,22 @@ scripts_dir = os.path.join(os.fspath(repo_root), "scripts")
 if scripts_dir not in sys.path:
     sys.path.insert(0, scripts_dir)
 from _lean_lexer import (  # noqa: E402
-    BannedTokenScanner as _BannedTokenScanner,
+    ANY_IMPORT_ALL_RE as any_import_all_re,
+    ATTR_OVERRIDE_PRE_RE as _attr_override_pre_re,
+    AXIOM_BYPASS_RE as axiom_bypass_re,
+    AXIOM_DECL_CTOR_RE as axiom_decl_re,
+    AXIOM_DECL_RE as axiom_re,
+    BANNED_ATTR_RE as any_banned_attr_re,
+    BANNED_TOKEN_CORE_WORDS_S as _BANNED_CORE_WORDS_S,
+    DYNAMIC_SET_BOOL_TEST_ALLOWLIST as set_bool_test_allow,
     NATIVE_CFG_RE_S as _NATIVE_CFG_RE_S,
     PROG_OVERRIDE_RE_S as _PROG_OVERRIDE_RE_S,
+    REPO_P03_PRE_RE as repo_p03_pre_re,
+    REPO_P03_TOK_RE as repo_p03_tok_re,
+    SKIP_KERNEL_TC_READONLY_FILES as skip_kernel_tc_readonly_allow,
+    SORRY_AX_NEGATIVE_TEST_ALLOWLIST as sorry_ax_test_allow,
+    BannedTokenScanner as _BannedTokenScanner,
+    _READONLY_GET_RE as _readonly_get_re,
     _SAFE_ADD_DECL_CORE_CALL_RE,
     line_start_states,
     parse_header_imports,
@@ -79,16 +92,7 @@ def _safe_parse_imports(rel_path: str, src: str) -> list[tuple[int, str, bool, b
         return []
 
 
-sorry_ax_test_allow = {
-    "attest/Test/AttestTest.lean",
-    "attest/Test/AttestInterpTest.lean",
-    "attest/Test/AttestCommon.lean",
-}
 sorry_ax_seen: set[str] = set()
-skip_kernel_tc_readonly_allow = {
-    "LeanQbe/T/Native/Std3GuardElab.lean",
-    "attest/LeanQbeAttest.lean",
-}
 skip_kernel_tc_test_allow = {
     "attest/Test/AttestTest.lean",
 }
@@ -105,27 +109,18 @@ prog_override_allow: dict[str, set[str]] = {
     "attest/Test/AttestTest.lean": {"setImplementedBy", "CSimp.add"},
 }
 prog_override_seen: dict[str, set[str]] = {}
-_readonly_get_re = re.compile(r"\.get(?![A-Za-z0-9_'])")
 banned_tok = _BannedTokenScanner(
     re.compile(
-        r"\b(?:sorry|sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
-        r"|evalDecideCore|elabDecideConfig|nativeEqTrue|admit|bv_decide|native_decide"
-        r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|unsafe|skipKernelTC"
-        r"|addDeclCore|addDeclWithoutChecking|setImplementedBy)\b"
+        rf"\b(?:{_BANNED_CORE_WORDS_S}|unsafe)\b"
         rf"|{_PROG_OVERRIDE_RE_S}"
         rf"|{_NATIVE_CFG_RE_S}",
         re.MULTILINE,
     )
 )
-axiom_re = re.compile(r"(?<!«)\baxiom\b")
-imp_by_re = re.compile(r"(?:@|\battribute\s*)\[[^\]]*\bimplemented_by\b", re.DOTALL)
-any_extern_re = re.compile(r"(?:@|\battribute\s*)\[[^\]]*\bextern\b", re.DOTALL)
-any_csimp_re = re.compile(r"(?:@|\battribute\s*)\[[^\]]*\bcsimp\b", re.DOTALL)
-any_banned_attr_re = re.compile(
-    r"(?:@|\battribute\s*)\[[^\]]*\b(?:extern|implemented_by|csimp)\b", re.DOTALL
-)
+imp_by_re = re.compile(r"(?:@|\battribute\s*)\[[^\]]*(?:\b|«)implemented_by(?:\b|»)", re.DOTALL)
+any_extern_re = re.compile(r"(?:@|\battribute\s*)\[[^\]]*(?:\b|«)extern(?:\b|»)", re.DOTALL)
+any_csimp_re = re.compile(r"(?:@|\battribute\s*)\[[^\]]*(?:\b|«)csimp(?:\b|»)", re.DOTALL)
 eval_re = re.compile(r"\beval(?:Expr|Const|Decl)")
-any_import_all_re = re.compile(r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\b")
 
 
 def _is_allowed_tok_match(rel_path: str, text_chunk: str, m, *, record_seen: bool = False) -> bool:
@@ -156,6 +151,8 @@ def _is_allowed_tok_match(rel_path: str, text_chunk: str, m, *, record_seen: boo
             return False
         if record_seen:
             add_decl_core_seen.add(rel_path)
+        return True
+    if tok == ".setBool" and rel_path in set_bool_test_allow:
         return True
     if tok in prog_override_allow.get(rel_path, ()):
         if record_seen:
@@ -300,7 +297,6 @@ axiom_decl_allow = {
     # exposition; not a production hook).
     "examples/collatz_onefile/CollatzOneFile.lean",
 }
-axiom_decl_re = re.compile(r"(?<![A-Za-z0-9_'])axiomDecl(?![A-Za-z0-9_'])")
 axiom_decl_seen: set[str] = set()
 # 3c. Other routes to an axiom that bypass `.axiomDecl` or the kernel (`ConstantInfo.axiomInfo`,
 # `AxiomVal`, `addDeclWithoutChecking`): none anywhere, the hook included. The entries below
@@ -309,28 +305,7 @@ axiom_bypass_allow = {
     "LeanQbeTest/T/CompilerCoverageFixture.lean",
     "bv_decide_qbe/BvDecideQbeTest/UnitTest.lean",
 }
-axiom_bypass_re = re.compile(
-    r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking|elabAxiom)(?![A-Za-z0-9_'])"
-)
 axiom_bypass_seen: set[str] = set()
-repo_p03_pre_re = re.compile(
-    r"\b(?:axiom|sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
-    r"|evalDecideCore|elabDecideConfig|DecideConfig|elabAxiom|native|config|skipKernelTC"
-    r"|addDeclCore|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp"
-    r"|externAttr|implementedByAttr|Attribute)\b|«decide»"
-)
-_attr_override_pre_re = re.compile(r"\b(?:extern|implemented_by|csimp)\b")
-repo_p03_tok_re = _BannedTokenScanner(
-    re.compile(
-        r"(?<!«)\baxiom\b|\b(?:sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide"
-        r"|elabNativeDecideCore|evalDecideCore|elabDecideConfig|elabAxiom|skipKernelTC"
-        r"|addDeclCore|addDeclWithoutChecking|nativeEqTrue|setImplementedBy)\b"
-        rf"|{_PROG_OVERRIDE_RE_S}"
-        r"|@\[[^\]]*\bcsimp\b|\battribute\s*\[[^\]]*\b(?:extern|implemented_by|csimp)\b"
-        rf"|{_NATIVE_CFG_RE_S}",
-        re.MULTILINE,
-    )
-)
 # 3d. B-10 / B-01 permanent seal: arbitrary user-callable `.interp` accelerator hooks
 # (`setInterpHook`, `interpHookRef`, `tryInterpHook`, `InterpHook{,Fn}`, `ExecMechanism.interpHook`,
 # `_interp_hook_obs`) are forbidden across all `.lean` files repo-wide.
@@ -714,10 +689,7 @@ elif std3_guard_mod.is_file():
         errs.append(f"{std3_guard_rel}: {unclosed_std3}")
     std3_banned_tok = _BannedTokenScanner(
         re.compile(
-            r"\b(?:sorry|sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
-            r"|evalDecideCore|elabDecideConfig|nativeEqTrue|admit|bv_decide|native_decide"
-            r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|skipKernelTC|addDeclCore"
-            r"|addDeclWithoutChecking|setImplementedBy)\b"
+            rf"\b(?:{_BANNED_CORE_WORDS_S})\b"
             rf"|{_PROG_OVERRIDE_RE_S}"
             rf"|(?<!\.)\bunsafe\b|{_NATIVE_CFG_RE_S}",
             re.MULTILINE,
@@ -1003,8 +975,12 @@ fi
 
 cd "$NATIVE_DIR"
 
-if [ "${CHECK_NO_SCOPE:-0}" != "1" ] && command -v systemd-run >/dev/null 2>&1 \
-    && systemd-run --user --scope --quiet true >/dev/null 2>&1; then
+if [ -f "$REPO_ROOT/scripts/common.sh" ]; then
+  # shellcheck source=../scripts/common.sh
+  source "$REPO_ROOT/scripts/common.sh"
+fi
+
+if declare -F leanqbe_scope_available >/dev/null 2>&1 && leanqbe_scope_available; then
   RUN_SCOPE=(
     systemd-run --user --scope --quiet
     --slice=leanqbe-builds.slice

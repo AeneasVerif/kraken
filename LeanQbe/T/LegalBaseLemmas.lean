@@ -376,11 +376,11 @@ theorem supportsTy_mask (target : LegalTarget) : ∀ (t : Ty), target.supportsTy
       simp [LegalTarget.supportsTy, supportsTy_mask target a, supportsTy_mask target b]
 
 theorem legalBlocks_get (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    {allowTables : Bool} :
+    {allowTables allowCallInd : Bool} :
     {sig : List (List Ty)} → (bs : Blocks (LVar target V) (LLab target L) rs sig) →
     {ts : List Ty} → (i : Member ts sig) → (xs : Tup V (target.legalSig ts)) →
-    (legalBlocks target bs allowTables).get (Member.map target.legalSig i) xs =
-      legalExpr target (bs.get i (splitParams target ts xs)) allowTables
+    (legalBlocks target bs allowTables allowCallInd).get (Member.map target.legalSig i) xs =
+      legalExpr target (bs.get i (splitParams target ts xs)) allowTables allowCallInd
   | _ :: _, .cons _ _, _, .here, _ => rfl
   | _ :: _, .cons _ bs, _, .there i, xs => legalBlocks_get target bs i xs
 
@@ -391,6 +391,7 @@ theorem TFlat.supportsSourceTables_of_supportsSource (target : LegalTarget) {rs 
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
   | .roAddr _ k, h => k.supportsSourceTables_of_supportsSource target h
+  | .fnAddr _ _, h => by simp [TFlat.supportsSource] at h
   | .load _ _ k, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
@@ -401,6 +402,7 @@ theorem TFlat.supportsSourceTables_of_supportsSource (target : LegalTarget) {rs 
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
   | .callTable _ _ _ _ _, h => by simp [TFlat.supportsSource] at h
+  | .callInd _ _ _ _, h => by simp [TFlat.supportsSource] at h
   | .stackalloc _ _ _ body k, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨⟨h.1.1, body.supportsSourceTables_of_supportsSource target h.1.2⟩,
@@ -431,5 +433,68 @@ theorem Func.supportsSourceTables_of_supportsSource (target : LegalTarget) {as r
     f.supportsSourceTables target = true := by
   simp only [Func.supportsSource, Func.supportsSourceTables, Bool.and_eq_true] at h ⊢
   exact ⟨h.1, TFlat.supportsSourceTables_of_supportsSource target _ h.2⟩
+
+mutual
+theorem TFlat.supportsSourceGen_of_supportsSourceTables (target : LegalTarget)
+    (allowTables allowCallInd : Bool) {rs : List Ty} :
+    ∀ (tf : TFlat rs), tf.supportsSourceTables target = true →
+      (allowTables = true → tf.supportsSourceGen target allowTables allowCallInd = true)
+  | .let_ _ k, h, hat => by
+    simp only [TFlat.supportsSourceTables, TFlat.supportsSourceGen, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, k.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h.2 hat⟩
+  | .roAddr _ k, h, hat =>
+    k.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h hat
+  | .fnAddr _ _, h, _ => by simp [TFlat.supportsSourceTables] at h
+  | .load _ _ k, h, hat => by
+    simp only [TFlat.supportsSourceTables, TFlat.supportsSourceGen, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, k.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h.2 hat⟩
+  | .store _ _ k, h, hat => by
+    simp only [TFlat.supportsSourceTables, TFlat.supportsSourceGen, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, k.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h.2 hat⟩
+  | .call _ _ _ k _, h, hat => by
+    simp only [TFlat.supportsSourceTables, TFlat.supportsSourceGen, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, k.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h.2 hat⟩
+  | .callTable _ _ _ _ k, h, hat => by
+    subst hat
+    simp only [TFlat.supportsSourceTables, TFlat.supportsSourceGen, Bool.true_and,
+      Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, k.supportsSourceGen_of_supportsSourceTables target true allowCallInd h.2 rfl⟩
+  | .callInd _ _ _ _, h, _ => by simp [TFlat.supportsSourceTables] at h
+  | .stackalloc _ _ _ body k, h, hat => by
+    simp only [TFlat.supportsSourceTables, TFlat.supportsSourceGen, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1.1,
+      body.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h.1.2 hat⟩,
+      k.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h.2 hat⟩
+  | .jnz _ t e, h, hat => by
+    simp only [TFlat.supportsSourceTables, TFlat.supportsSourceGen, Bool.and_eq_true] at h ⊢
+    exact ⟨t.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h.1 hat,
+      e.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h.2 hat⟩
+  | .jump _ _, h, _ | .ret _, h, _ | .exit _ _, h, _ => h
+  | .hlt, _, _ => rfl
+  | .group bodies k, h, hat => by
+    simp only [TFlat.supportsSourceTables, TFlat.supportsSourceGen, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1.1,
+      bodies.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h.1.2 hat⟩,
+      k.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h.2 hat⟩
+
+theorem TBlocks.supportsSourceGen_of_supportsSourceTables (target : LegalTarget)
+    (allowTables allowCallInd : Bool) {rs : List Ty} :
+    ∀ {sig : List (List Ty)} (bs : TBlocks rs sig),
+      bs.supportsSourceTables target = true →
+      (allowTables = true → bs.supportsSourceGen target allowTables allowCallInd = true)
+  | _, .nil, _, _ => rfl
+  | _, .cons b bs, h, hat => by
+    simp only [TBlocks.supportsSourceTables, TBlocks.supportsSourceGen, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1.1,
+      b.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h.1.2 hat⟩,
+      bs.supportsSourceGen_of_supportsSourceTables target allowTables allowCallInd h.2 hat⟩
+end
+
+theorem Func.supportsSourceGen_of_supportsSourceTables (target : LegalTarget)
+    (allowCallInd : Bool) {as rs : List Ty} {f : Func as rs}
+    (h : f.supportsSourceTables target = true) :
+    f.supportsSourceGen target true allowCallInd = true := by
+  simp only [Func.supportsSourceTables, Func.supportsSourceGen, Bool.and_eq_true] at h ⊢
+  exact ⟨h.1, TFlat.supportsSourceGen_of_supportsSourceTables target true allowCallInd _ h.2 rfl⟩
 
 end LeanQbe.T

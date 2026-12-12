@@ -27,6 +27,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -51,7 +52,7 @@ public abbrev finMem (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (e : List (Bi
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
   Eq (h.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h vivFullArrs vs ⋆ R
 
-public abbrev FinQ (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64) (h0 : FullHdr)
+private abbrev FinQ (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64) (h0 : FullHdr)
     (vs0 : ArrVals) (e0 : List (BitVec 64)) (R : Mem 64 → Prop) (Q : Post [i64]) : Prop :=
   ∀ (rr : BitVec 64) (e' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
     VivRel F0 F_cur hp h0 vs0 e0 h' vs' e' →
@@ -78,7 +79,7 @@ private theorem bv32_and_mask (x a mk : BitVec 32) (h1 : (a &&& mk) = mk) :
 
 /-! ## 2. Conditional Backtrack & Mark-Garbage Return -/
 
-public abbrev finCondBtExpr (hp : Val i64) (confl : Val .bool) (J : Cont []) :
+private noncomputable def finCondBtExpr (hp : Val i64) (confl : Val .bool) (J : Cont []) :
     Expr Val Cont [i64] :=
   Expr.jnz (Arg.var confl)
     (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 160, ()) fun p =>
@@ -93,7 +94,7 @@ public abbrev finCondBtExpr (hp : Val i64) (confl : Val .bool) (J : Cont []) :
        (Expr.jump J ()))
     (Expr.jump J ())
 
-public theorem fin_cond_bt_wp {Γ : Env}
+private theorem fin_cond_bt_wp {Γ : Env}
     (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {e0 e : List (BitVec 64)} {R : Mem 64 → Prop} {confl : Val .bool}
@@ -112,7 +113,8 @@ public theorem fin_cond_bt_wp {Γ : Env}
           ftactic => exact ⟨h', vs', r', by omega, hm'⟩
     all_goals ftactic => exact ⟨h, vs, r, hcl, hm⟩
 
-public abbrev finMarkBtRet1Expr (hp : Val i64) (cref : Val i32) (confl : Val .bool) :
+private noncomputable def finMarkBtRet1Expr
+    (hp : Val i64) (cref : Val i32) (confl : Val .bool) :
     Expr Val Cont [i64] :=
   dfv (OpCode.add i64) (Arg.var hp, Arg.imm 1056, ()) fun p1 =>
   Expr.load i64 (Arg.var p1.fst) fun ld =>
@@ -125,7 +127,7 @@ public abbrev finMarkBtRet1Expr (hp : Val i64) (cref : Val i32) (confl : Val .bo
        Expr.ret (Arg.imm 1, ())) Blocks.nil) fun J20 =>
      finCondBtExpr hp confl J20.fst)
 
-public theorem fin_mark_bt_ret1_wp {Γ : Env}
+private theorem fin_mark_bt_ret1_wp {Γ : Env}
     (hMark : Γ.Has "kissat_vivify_mark_garbage" vivMarkGarbSpec)
     (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
@@ -165,7 +167,8 @@ public theorem fin_mark_bt_ret1_wp {Γ : Env}
 
 /-! ## 3. Subsumption Promotion Loop -/
 
-public abbrev finPromoLoopExpr (hp pArena pFlags sub_ref : Val i64) (ssz : Val i32)
+private noncomputable def finPromoLoopExpr
+    (hp pArena pFlags sub_ref : Val i64) (ssz : Val i32)
     (Jexit : Cont []) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i32]]) (fun J45 => Blocks.cons (fun p46 =>
     dfv (OpCode.cmp .ult i32 .bool (by decide)) (Arg.var p46.fst, Arg.var ssz, ()) fun p47 =>
@@ -194,7 +197,7 @@ public abbrev finPromoLoopExpr (hp pArena pFlags sub_ref : Val i64) (ssz : Val i
       (Expr.jump Jexit ())) Blocks.nil) fun J45 =>
   Expr.jump J45.fst (Arg.imm 0, ())
 
-public theorem fin_promo_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+private theorem fin_promo_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hMarkAdded : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
     {hp sref : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)}
@@ -207,6 +210,7 @@ public theorem fin_promo_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hJ : ∀ (vs' : ArrVals) (m' : Mem 64),
       VivRel F0 F_cur hp h0 vs0 e0 h vs' e → finMem hp h vs' e R m' → Jexit () m') :
     wp Γ Q X (finPromoLoopExpr hp h0.arena h.flags sref ssz Jexit) m := by
+  unfold finPromoLoopExpr
   have har_ptr : h.arena = h0.arena := congrArg FullHdrCfg.arena r.cfg
   have hfl_len0 : vs.flags.length = h.max_vars.toNat := r.lens .flags (by decide)
   refine wp_loop_inv (ts := [i32])
@@ -312,7 +316,8 @@ private theorem fin_back_set {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitV
   rw [ArrSet.congr_hdr r.cfg] at hf
   exact ⟨h, _, (viv_rel_arena_hdr r href h19 h23).1, hcl, hf⟩
 
-public abbrev finSubGlueExpr (pArena sub_ref : Val i64) (hdr : Val i32) (is_red : Val .bool)
+private noncomputable def finSubGlueExpr
+    (pArena sub_ref : Val i64) (hdr : Val i32) (is_red : Val .bool)
     (ld25 : Val i32) (J26 : Cont []) : Expr Val Cont [i64] :=
   Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
     Expr.jump J26 ()) Blocks.nil) fun J28 =>
@@ -337,7 +342,7 @@ public abbrev finSubGlueExpr (pArena sub_ref : Val i64) (hdr : Val i32) (is_red 
        (Expr.jump J28.fst ()))
     (Expr.jump J28.fst ())
 
-public theorem fin_sub_glue_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem fin_sub_glue_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)}
     {R : Mem 64 → Prop} {sub_ref : Val i64} {hdr : Val i32} {is_red : Val .bool} {m : Mem 64}
     {Q : Post [i64]} {X : XPost} {J26 : Cont []}
@@ -349,6 +354,7 @@ public theorem fin_sub_glue_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat
     (hJ26 : ∀ m', FinInv F0 F_cur hp h0 vs0 e0 e R m' → J26 () m') :
     wp Γ Q X (finSubGlueExpr h0.arena sub_ref hdr is_red (vs.arena[sub_ref.toNat]'hsar) J26)
       m := by
+  unfold finSubGlueExpr
   have hback : FinInv F0 F_cur hp h0 vs0 e0 e R m := fin_back r hcl hm
   have hget := fin_hdr_get hsar
   refine wp_join0 (FinInv F0 F_cur hp h0 vs0 e0 e R)
@@ -375,7 +381,8 @@ public theorem fin_sub_glue_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat
           · ftactic => exact hback
     all_goals ftactic => exact hback
 
-public abbrev finSubFlagsExpr (hp pArena sub_ref : Val i64) (J26 : Cont []) :
+private noncomputable def finSubFlagsExpr
+    (hp pArena sub_ref : Val i64) (J26 : Cont []) :
     Expr Val Cont [i64] :=
   Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
      dfv (OpCode.add i64) (Arg.var hp, Arg.imm 488, ()) fun p35 =>
@@ -401,7 +408,7 @@ public abbrev finSubFlagsExpr (hp pArena sub_ref : Val i64) (J26 : Cont []) :
      Expr.store (Arg.var p40.fst) (Arg.var p41.fst) (Expr.jump J34.fst ()))
     (Expr.jump J34.fst ())
 
-public theorem fin_sub_flags_wp {Γ : Env}
+private theorem fin_sub_flags_wp {Γ : Env}
     (hMarkAdded : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)}
@@ -414,6 +421,7 @@ public theorem fin_sub_flags_wp {Γ : Env}
       (array64 (hp - 2304#64) e ⋆ ArrSet h0 finRestA vs ⋆ R)) m)
     (hJ26 : ∀ m', FinInv F0 F_cur hp h0 vs0 e0 e R m' → J26 () m') :
     wp Γ Q X (finSubFlagsExpr hp h0.arena sub_ref J26) m := by
+  unfold finSubFlagsExpr
   have hdb : DenseHdrBounds h := r.bounds
   obtain ⟨hbd, hlits⟩ := viv_promo_lits r hsin hsng
   have hal_ar : vs.arena.length = h.arena_cap.toNat := r.lens .arena (by decide)
@@ -456,7 +464,8 @@ public theorem fin_sub_flags_wp {Γ : Env}
       · ftactic => exact ⟨h.num_redundant - 1#64, by framecalc⟩
       · ftactic => exact ⟨h.num_redundant, hm⟩
 
-public abbrev finSubBranchExpr (hp pArena sub_ref : Val i64) (cref hdr : Val i32)
+private noncomputable def finSubBranchExpr
+    (hp pArena sub_ref : Val i64) (cref hdr : Val i32)
     (is_red confl : Val .bool) : Expr Val Cont [i64] :=
   Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
     finMarkBtRet1Expr hp cref confl) Blocks.nil) fun J19 =>
@@ -485,7 +494,7 @@ public abbrev finSubBranchExpr (hp pArena sub_ref : Val i64) (cref hdr : Val i32
           (Expr.jump J27.fst ())))
     (Expr.jump J19.fst ())
 
-public theorem fin_sub_branch_wp {Γ : Env}
+private theorem fin_sub_branch_wp {Γ : Env}
     (hMark : Γ.Has "kissat_vivify_mark_garbage" vivMarkGarbSpec)
     (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
     (hMarkAdded : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
@@ -500,6 +509,7 @@ public theorem fin_sub_branch_wp {Γ : Env}
       arenaClauseGarb vs1.arena sub_ref.toNat = false)
     (hm1 : finMem hp h1 vs1 e R m1) :
     wp Γ Q X (finSubBranchExpr hp h0.arena sub_ref cref hdr is_red confl) m1 := by
+  unfold finSubBranchExpr
   have hdb : DenseHdrBounds h1 := r1.bounds
   have hal_ar : vs1.arena.length = h1.arena_cap.toNat := r1.lens .arena (by decide)
   have hmx := hdb.arena_cap_lt; unfold dimacsBound at hmx
@@ -554,7 +564,8 @@ public theorem fin_sub_branch_wp {Γ : Env}
 
 /-! ## 5. Shrinkability Check (Pure) -/
 
-public abbrev finShrinkableExpr (nsz olen : Val i32) (has_ded : Val .bool)
+private noncomputable def finShrinkableExpr
+    (nsz olen : Val i32) (has_ded : Val .bool)
     (Jout : Cont [.bool]) : Expr Val Cont [i64] :=
   Expr.jnz (Arg.var has_ded)
     (dfv (OpCode.cmp .ult i32 .bool (by decide)) (Arg.var olen, Arg.var nsz, ()) fun p15 =>
@@ -562,7 +573,7 @@ public abbrev finShrinkableExpr (nsz olen : Val i32) (has_ded : Val .bool)
        (Expr.jump Jout (Arg.imm false, ())))
     (Expr.jump Jout (Arg.imm false, ()))
 
-public theorem fin_shrinkable_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+private theorem fin_shrinkable_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {nsz olen : Val i32} {has_ded : Val .bool} {m1 : Mem 64}
     {Jout : Cont [.bool]}
     (hJout : ∀ (shr : Bool), (shr = true → has_ded = true ∧ olen.toNat < nsz.toNat) →
@@ -577,7 +588,8 @@ public theorem fin_shrinkable_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 6. Non-Subsumption Branch: Commit, Delete, Instantiate, Re-establish -/
 
-public abbrev finReestRetExpr (hp : Val i64) (cref : Val i32) (rv : Val i64) :
+private noncomputable def finReestRetExpr
+    (hp : Val i64) (cref : Val i32) (rv : Val i64) :
     Expr Val Cont [i64] :=
   Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
     Expr.ret (Arg.var rv, ())) Blocks.nil) fun J =>
@@ -587,7 +599,7 @@ public abbrev finReestRetExpr (hp : Val i64) (cref : Val i32) (rv : Val i64) :
        (Arg.var hp, Arg.var cref, ()) fun _ => Expr.jump J.fst ())
     (Expr.jump J.fst ())
 
-public theorem fin_reest_ret_wp {Γ : Env}
+private theorem fin_reest_ret_wp {Γ : Env}
     (hReest : Γ.Has "kissat_vivify_reestablish" vivReestablishSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {e0 e : List (BitVec 64)} {R : Mem 64 → Prop} {cref : Val i32}
@@ -598,6 +610,7 @@ public theorem fin_reest_ret_wp {Γ : Env}
     (hr : rv = 1#64 ∨ rv = 2#64 ∨ rv = 20#64) (h20 : rv = 20#64 → F0.Unsat)
     (hm : finMem hp h vs e R m) :
     wp Γ Q X (finReestRetExpr hp cref rv) m := by
+  unfold finReestRetExpr
   refine wp_join0 (FinInv F0 F_cur hp h0 vs0 e0 e R)
     (fun _ m' ⟨h', vs', r', hcl', hm'⟩ => by
       rw [Blocks.get_here]
@@ -616,7 +629,8 @@ public theorem fin_reest_ret_wp {Γ : Env}
           ftactic => exact ⟨h', vs', r', Nat.le_trans hcl' hcl, hm'⟩
     · ftactic => exact ⟨h, vs, r, hcl, hm⟩
 
-public abbrev finNonsubTailExpr (hp level_after : Val i64) (cref sz implied : Val i32)
+private noncomputable def finNonsubTailExpr
+    (hp level_after : Val i64) (cref sz implied : Val i32)
     (confl : Val .bool) : Expr Val Cont [i64] :=
   Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
     Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
@@ -662,7 +676,7 @@ public abbrev finNonsubTailExpr (hp level_after : Val i64) (cref sz implied : Va
        (Expr.jump J21.fst ()))
     (Expr.jump J21.fst ())
 
-public theorem fin_tail_wp {Γ : Env}
+private theorem fin_tail_wp {Γ : Env}
     (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
     (hReest : Γ.Has "kissat_vivify_reestablish" vivReestablishSpec)
     (hInst : Γ.Has "kissat_vivify_instantiate" vivInstSpec)
@@ -693,6 +707,7 @@ public theorem fin_tail_wp {Γ : Env}
         p ^^^ 1 ∈ arenaClauseLits vs1.arena cref.toNat)
     (hm1 : finMem hp h1 vs1 e1 R m1) :
     wp Γ Q X (finNonsubTailExpr hp level_after cref sz implied confl) m1 := by
+  unfold finNonsubTailExpr
   refine wp_join0 (fun m2 => ∃ e2, FinInv F0 F_cur hp h0 vs0 e0 e2 R m2)
     (fun _ m2 ⟨e2, h2, vs2, r2, hcl2, hm2⟩ => by
       rw [Blocks.get_here]
@@ -738,7 +753,8 @@ public theorem fin_tail_wp {Γ : Env}
           · ftactic => exact ⟨e2, h2, vs2, r2, hcl2', hm2⟩
     all_goals ftactic => exact ⟨e1, h1, vs1, r1, hcl1, hm1⟩
 
-public abbrev finNonsubBranchExpr (hp level_after : Val i64) (cref sz olen implied : Val i32)
+private noncomputable def finNonsubBranchExpr
+    (hp level_after : Val i64) (cref sz olen implied : Val i32)
     (has_ded used_red is_red confl : Val .bool) : Expr Val Cont [i64] :=
   Expr.group (sig := [[.bool]]) (fun _ => Blocks.cons (fun p15 =>
     Expr.jnz (Arg.var p15.fst)
@@ -774,7 +790,7 @@ public abbrev finNonsubBranchExpr (hp level_after : Val i64) (cref sz olen impli
          (Expr.jump J20.fst ()))) Blocks.nil) fun Jshr =>
   finShrinkableExpr sz olen has_ded Jshr.fst
 
-public theorem fin_nonsub_branch_wp {Γ : Env}
+private theorem fin_nonsub_branch_wp {Γ : Env}
     (hMark : Γ.Has "kissat_vivify_mark_garbage" vivMarkGarbSpec)
     (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
     (hCommit : Γ.Has "kissat_vivify_commit" vivCommitSpec)
@@ -815,6 +831,7 @@ public theorem fin_nonsub_branch_wp {Γ : Env}
     (hm1 : finMem hp h1 vs1 e1 R m1) :
     wp Γ Q X (finNonsubBranchExpr hp level_after cref sz olen implied has_ded used_red is_red confl)
       m1 := by
+  unfold finNonsubBranchExpr
   refine wp_join_group (ts := [.bool])
     (fun (shr, ()) m' => (shr = true → has_ded = true ∧ olen.toNat < sz.toNat) ∧ m' = m1)
     (fun _ (shr, ()) m' ⟨hshr, hm'⟩ => ?_)

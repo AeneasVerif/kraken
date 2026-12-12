@@ -77,6 +77,8 @@ theorem ObsSem.io_mono : ObsSem.io.Mono where
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
   callTable_mono _ _ _ _ _ _ h hk := h _ hk
+  fnAddr_mono _ _ _ _ _ h hk := h _ hk
+  callInd_mono _ _ _ _ h hk := h _ hk
   stackalloc_mono _ _ _ _ _ _ h hk := h _ hk
   ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
@@ -90,6 +92,8 @@ theorem ObsSem.io_frameInv (R : IoTrace → Prop) : ObsSem.io.FrameInv R where
   jump_frame _ h := h
   call_frame _ _ h := h
   callTable_frame _ _ _ _ h := h
+  fnAddr_frame _ _ _ h := h
+  callInd_frame _ _ h := h
   stackalloc_frame _ _ _ _ h := h
   ret_frame _ h := h
   exit_frame _ _ h := h

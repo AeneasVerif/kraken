@@ -211,8 +211,8 @@ def decideGroup (nl : Nat) (sig : List (List Ty))
 mutual
 /-- Single-pass bottom-up planner over `TFlat rs` tracking enclosing label depth `nl`. -/
 def buildPlan {rs : List Ty} (nl : Nat) : TFlat rs → SimpPlan × PlanInfo
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
     let (pk, ik) := buildPlan nl k
     (.node1 pk, ⟨ik.jumps, 1 + ik.size, none, ik.changed⟩)
   | .stackalloc _ _ _ body k =>
@@ -385,8 +385,8 @@ mutual
 targets a dropped (`.dead`) label directly on `TFlat`. -/
 def validatePlanFlat {rs : List Ty} (plan : SimpPlan)
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × BoolL ts)) : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
     match plan with | .node1 pk => validatePlanFlat pk inLD inLE k | _ => false
   | .stackalloc _ _ ts body k =>
     match plan with
@@ -471,6 +471,14 @@ def rewriteExprFlat {rs : List Ty} (plan : SimpPlan)
           (sgpInsertTup (ts := [i64]) inVD inVE (.var outVD, ()))
           inLD inLE (outVD + 1) outLD k)
     | _ => .hlt
+  | .fnAddr sym k =>
+    match plan with
+    | .node1 pk =>
+      .fnAddr sym
+        (rewriteExprFlat pk (inVD + 1)
+          (sgpInsertTup (ts := [i64]) inVD inVE (.var outVD, ()))
+          inLD inLE (outVD + 1) outLD k)
+    | _ => .hlt
   | .load t a k =>
     match plan with
     | .node1 pk =>
@@ -503,6 +511,16 @@ def rewriteExprFlat {rs : List Ty} (plan : SimpPlan)
       let idx' := flattenArg (sgpResolveArg inVD inVE idx)
       let args' := flattenArgs (sgpResolveArgs inVD inVE args)
       .callTable tbl bs (idxArg outVD idx') (idxArgs outVD args')
+        (rewriteExprFlat pk (inVD + bs.length)
+          (sgpInsertTup inVD inVE (toArgTup (Tup.levels bs outVD)))
+          inLD inLE (outVD + bs.length) outLD k)
+    | _ => .hlt
+  | .callInd fn bs args k =>
+    match plan with
+    | .node1 pk =>
+      let fn' := flattenArg (sgpResolveArg inVD inVE fn)
+      let args' := flattenArgs (sgpResolveArgs inVD inVE args)
+      .callInd (idxArg outVD fn') bs (idxArgs outVD args')
         (rewriteExprFlat pk (inVD + bs.length)
           (sgpInsertTup inVD inVE (toArgTup (Tup.levels bs outVD)))
           inLD inLE (outVD + bs.length) outLD k)

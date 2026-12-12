@@ -18,7 +18,9 @@ import LeanQbe.T.FastInterp.Instr
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.PrintC
 import LeanQbeTest.T.Common.StrUtil
+import LeanQbeTest.T.Common.ProcessUtil
 meta import LeanQbe.T.Frontend.Hare.Std.Endian
+meta import LeanQbeTest.T.Common.ProcessUtil
 meta import LeanQbe.T.Frontend.Hare.Std.Ascii
 meta import LeanQbe.T.Frontend.Hare.Std.Hex
 meta import LeanQbe.T.Frontend.Hare.Std.Base64
@@ -661,12 +663,8 @@ private def cDriverCodecs : String := String.intercalate "\n"
       #[ "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror"
        , "-fsanitize=address,undefined", "-fno-sanitize-recover=all"
        , "-ILeanQbe/T/Runtime", s!"-I{dir}", drvPath ] ++ cFiles.toArray ++ #[ "-o", binPath ]
-    let ccOut ← IO.Process.output { cmd := "/usr/bin/gcc", args := ccArgs }
-    if ccOut.exitCode != 0 then
-      throw (IO.userError s!"gcc failed ({ccOut.exitCode}):\n{ccOut.stderr}")
-    let runOut ← IO.Process.output { cmd := binPath, args := #[] }
-    if runOut.exitCode != 0 then
-      throw (IO.userError s!"C99 test binary failed ({runOut.exitCode}):\n{runOut.stderr}")
+    let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdChecked "/usr/bin/gcc" ccArgs
+    let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdChecked binPath #[]
 
 /-! ## 4. `#assert_std3` Exhaustive Audit -/
 

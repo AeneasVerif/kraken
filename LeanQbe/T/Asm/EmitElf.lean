@@ -122,6 +122,64 @@ and a packed `PackedRodata` image. -/
     relocs
     emitTextSectionSym := true }
 
+/-- 64-bit absolute pointer relocation kind for `mach` (`R_X86_64_64` / `R_AARCH64_ABS64`). -/
+@[expose] def abs64RelocKind : ElfMach → RelocKind
+  | .x86_64 => .x86_64Abs64
+  | .aarch64 => .aarch64Abs64
+
+/-- Assemble target-neutral `Elf64Input` routing relocation-free `.rodata` defs to `.rodata`
+and relocatable `.fnPtr`/`.roPtr` defs to `.data.rel.ro` + `.rela.data.rel.ro`
+(`R_X86_64_64` / `R_AARCH64_ABS64`). -/
+@[expose] def mkElf64InputWithRodataAndRelRo (mach : ElfMach) (text : ByteArray) (textAlign : Nat)
+    (codeEnd : Nat) (labels : List ElfLabel) (textRelocs : List ElfReloc)
+    (packedRo packedRelRo : PackedRodata) (mapSyms : List ElfMapSym := [])
+    (exportSyms? : Option (List String) := none) : Elf64Input :=
+  let defFnSyms := collectDefinedSyms labels codeEnd exportSyms?
+  let roSyms : List ElfSymDef :=
+    packedRo.entries.map fun e =>
+      { name := e.name, textOff := e.offset, isGlobal := e.isGlobal, isDefined := true,
+        size := e.size, isFunc := false, isHidden := false, inRodata := true }
+  let relRoSyms : List ElfSymDef :=
+    packedRelRo.entries.map fun e =>
+      { name := e.name, textOff := e.offset, isGlobal := e.isGlobal, isDefined := true,
+        size := e.size, isFunc := false, isHidden := false, inDataRelRo := true }
+  let roBytes : ByteArray :=
+    if !packedRo.entries.isEmpty && packedRo.bytes.isEmpty then ByteArray.mk #[0]
+    else packedRo.bytes
+  let relRoBytes : ByteArray :=
+    if !packedRelRo.entries.isEmpty && packedRelRo.bytes.isEmpty then ByteArray.mk #[0]
+    else packedRelRo.bytes
+  let dataRelRoRelocs : List ElfReloc :=
+    packedRelRo.relocs.map fun r =>
+      { offset := r.offset, sym := r.target, kind := abs64RelocKind mach, addend := r.addend }
+  let defSyms := defFnSyms ++ roSyms ++ relRoSyms
+  let extSyms := collectExternSyms (defSyms.map (·.name)) (textRelocs ++ dataRelRoRelocs)
+  { mach
+    text
+    textAlign
+    rodata := roBytes
+    rodataAlign := packedRo.maxAlign
+    dataRelRo := relRoBytes
+    dataRelRoAlign := max 8 packedRelRo.maxAlign
+    dataRelRoRelocs
+    syms := defSyms ++ extSyms
+    mapSyms
+    relocs := textRelocs
+    emitTextSectionSym := true }
+
+/-- Partition `ds` into relocation-free `.rodata` and relocatable `.data.rel.ro` sections,
+packing each into a `PackedRodata` and assembling `Elf64Input`. -/
+@[expose] def mkElf64InputPartitionedRodata (mach : ElfMach) (text : ByteArray) (textAlign : Nat)
+    (codeEnd : Nat) (labels : List ElfLabel) (textRelocs : List ElfReloc)
+    (ds : List RodataDef) (mapSyms : List ElfMapSym := [])
+    (exportSyms? : Option (List String) := none) : Except String Elf64Input := do
+  let pureDefs := ds.filter (!·.hasRelocs)
+  let relRoDefs := ds.filter (·.hasRelocs)
+  let packedRo ← packRodataImage pureDefs
+  let packedRelRo ← packRodataImage relRoDefs
+  pure (mkElf64InputWithRodataAndRelRo mach text textAlign codeEnd labels textRelocs
+    packedRo packedRelRo mapSyms exportSyms?)
+
 /-- Run a lowering step and serialize the resulting `Elf64Input` to an ELF64 `ET_REL` object. -/
 def emitLoweredElf64 {α : Type} (lower : Except String α) (toInput : α → Elf64Input) :
     Except String ByteArray := do

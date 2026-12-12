@@ -1149,28 +1149,35 @@ private theorem simpPrimAlg_sound {ρ : PValEnv} {ty : LcTy} {f : String} {args 
     {cs : List (Nat × PVal)} (hc : ConstOk cs ρ) {vs : List PVal} {r : PVal}
     (hev : ρ.evalArgs args = some vs) (hr : primP f vs = some r) :
     SimpActionOk ρ ty r (simpPrimAlg ty f args cs) := by
-  unfold primP at hr
   dsimp only [simpPrimAlg]
   cases hsp : splitDot f with
-  | nil => rw [hsp] at hr; cases hr
+  | nil =>
+    have hn : primP f vs = none := by unfold primP; rw [hsp]
+    rw [hn] at hr; exact nomatch hr
   | cons p1 rest1 =>
-    rw [hsp] at hr
     dsimp only
     by_cases hstr : p1 = "String"
-    · subst hstr; simp only [beq_self_eq_true, ↓reduceIte]; exact simpStringPrim_sound hc hev hr
+    · subst hstr; simp only [beq_self_eq_true, ↓reduceIte]
+      have hr' : primStringP rest1 vs = some r := by rw [← hr]; unfold primP; rw [hsp]; rfl
+      exact simpStringPrim_sound hc hev hr'
     · rw [ite_eq_right (by simp [hstr])]
       match rest1 with
       | [op] =>
         dsimp only
         by_cases hnat : p1 = "Nat"
-        · subst hnat; simp only [beq_self_eq_true, ↓reduceIte]; exact simpNatPrim_sound hc hev hr
+        · subst hnat; simp only [beq_self_eq_true, ↓reduceIte]
+          have hr' : primNatP op vs = some r := by rw [← hr]; unfold primP; rw [hsp]; rfl
+          exact simpNatPrim_sound hc hev hr'
         · rw [ite_eq_right (by simp [hnat])]
           by_cases hint : p1 = "Int"
-          · subst hint; simp only [beq_self_eq_true, ↓reduceIte]; exact simpIntPrim_sound hc hev hr
+          · subst hint; simp only [beq_self_eq_true, ↓reduceIte]
+            have hr' : primIntP op vs = some r := by rw [← hr]; unfold primP; rw [hsp]; rfl
+            exact simpIntPrim_sound hc hev hr'
           · rw [ite_eq_right (by simp [hint])]
             by_cases hi64 : p1 = "Int64"
             · subst hi64; simp only [beq_self_eq_true, ↓reduceIte]
-              exact simpInt64Prim_sound hc hev hr
+              have hr' : primInt64P op vs = some r := by rw [← hr]; unfold primP; rw [hsp]; rfl
+              exact simpInt64Prim_sound hc hev hr'
             · rw [ite_eq_right (by simp [hi64])]
               by_cases hfl : p1 = "Float"
               · subst hfl; simp only [beq_self_eq_true, ↓reduceIte]
@@ -1180,8 +1187,10 @@ private theorem simpPrimAlg_sound {ρ : PValEnv} {ty : LcTy} {f : String} {args 
                   rcases args with _ | ⟨_ | y, _ | _⟩ <;> try trivial
                   obtain ⟨vy, hy, rfl⟩ := evalArgs_one hev
                   simp only [Bool.or_eq_true, beq_iff_eq] at hop
+                  have hr' : primFloatP op [vy] = some r := by
+                    rw [← hr]; unfold primP; rw [hsp]; rfl
                   rwa [primFloatP_unary_id
-                    (by rcases hop with ((rfl | rfl) | rfl) | rfl <;> simp) hr]
+                    (by rcases hop with ((rfl | rfl) | rfl) | rfl <;> simp) hr']
                 · rw [ite_eq_right hop]; trivial
               · rw [ite_eq_right (by simp [hfl])]
                 by_cases harr : p1 = "Array"
@@ -1189,7 +1198,10 @@ private theorem simpPrimAlg_sound {ρ : PValEnv} {ty : LcTy} {f : String} {args 
                   by_cases hop : op = "propagateMark"
                   · subst hop; simp only [beq_self_eq_true, ↓reduceIte]
                     rcases args with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_ | y, _ | _⟩⟩⟩⟩ <;> try trivial
-                    obtain ⟨_, _, _, _, hy, rfl⟩ := evalArgs_four hev; cases hr; exact hy
+                    obtain ⟨v1, v2, v3, vy, hy, rfl⟩ := evalArgs_four hev
+                    have hpm : some vy = some r := by
+                      rw [← hr]; unfold primP; rw [hsp]; rfl
+                    injection hpm with hpm'; subst hpm'; exact hy
                   · rw [ite_eq_right (by simp [hop])]; trivial
                 · rw [ite_eq_right (by simp [harr])]
                   by_cases hba : p1 = "ByteArray"
@@ -1197,7 +1209,10 @@ private theorem simpPrimAlg_sound {ρ : PValEnv} {ty : LcTy} {f : String} {args 
                     by_cases hop : op = "propagateMark"
                     · subst hop; simp only [beq_self_eq_true, ↓reduceIte]
                       rcases args with _ | ⟨_, _ | ⟨_ | y, _ | _⟩⟩ <;> try trivial
-                      obtain ⟨_, _, _, hb, rfl⟩ := evalArgs_two hev; cases hr; exact hb
+                      obtain ⟨v1, vy, _, hb, rfl⟩ := evalArgs_two hev
+                      have hpm : some vy = some r := by
+                        rw [← hr]; unfold primP; rw [hsp]; rfl
+                      injection hpm with hpm'; subst hpm'; exact hb
                     · rw [ite_eq_right (by simp [hop])]
                       by_cases heq : (op == "beq" || op == "decEq") = true
                       · rw [ite_eq_left heq]
@@ -1208,7 +1223,9 @@ private theorem simpPrimAlg_sound {ρ : PValEnv} {ty : LcTy} {f : String} {args 
                           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcnd heq
                           obtain ⟨va, vb, ha, hb, rfl⟩ := evalArgs_two hev
                           rcases hcnd with ⟨rfl, hw⟩; rw [ha, Option.some.injEq] at hb; subst hb
-                          rw [primByteArrayP_diag heq hr]; exact foldLit_bool_ok hw true
+                          have hr' : primByteArrayP op [va, va] = some r := by
+                            rw [← hr]; unfold primP; rw [hsp]; rfl
+                          rw [primByteArrayP_diag heq hr']; exact foldLit_bool_ok hw true
                         · rw [ite_eq_right hcnd]; trivial
                       · rw [ite_eq_right heq]; trivial
                   · rw [ite_eq_right (by simp [hba])]
@@ -1216,9 +1233,10 @@ private theorem simpPrimAlg_sound {ρ : PValEnv} {ty : LcTy} {f : String} {args 
                     | none => trivial
                     | some w =>
                       have hr' : primUintP w op vs = some r := by
+                        rw [← hr]; unfold primP; rw [hsp]
                         rcases uintWidth?_cases hu with
                           ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-                          exact hr
+                          rfl
                       exact simpUintPrim_sound hc hev hr'
       | [] | _ :: _ :: _ => trivial
 
@@ -1421,7 +1439,7 @@ private theorem recordLet_sub_eq (env : SEnv) (x : Nat) (ty : LcTy) (v : LcVal) 
   cases v with
   | lit l => cases l <;> rfl
   | ctor ci _ | reuse _ ci _ _ =>
-    dsimp only [recordLet]; by_cases h : ci.isScalar <;> simp [h]
+    dsimp only [recordLet]; cases ci.isScalar <;> rfl
   | fap f as =>
     dsimp only [recordLet]
     by_cases hp : (pIsPrimName f && f != "outOfBounds._redArg") = true

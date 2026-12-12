@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0VerifiedSolverSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
+import LeanQbe.T.Examples.NumOpt.Proofs.Solver.SolveEntryHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -136,6 +137,48 @@ private theorem bytes64_drop_hdr_take_beta {p : Nat} (hdrWs betaWs : List (BitVe
   have h2 : (bytes64 betaWs).length = 8 * p := by
     rw [bytes64_length_eq, hp]
   rw [List.append_assoc, ← h1, List.drop_left, ← h2, List.take_left]
+
+private theorem bwenL0VsolvWorkBytes_ge_168 {n p : Nat}
+    (hn1 : 1 ≤ n) (hnM : n ≤ bwenMaxDim) (hp1 : 1 ≤ p) (hpM : p ≤ l0VsolvMaxP) :
+    168 ≤ bwenL0VsolvWorkBytes n p := by
+  unfold bwenL0VsolvWorkBytes bwenAlign8 bwenOutHdrBytes
+  have hcond : (n == 0 || p == 0 || n > bwenMaxDim || p > l0VsolvMaxP) = false := by
+    simp [show n ≠ 0 by omega, show p ≠ 0 by omega,
+      show ¬(n > bwenMaxDim) by omega, show ¬(p > l0VsolvMaxP) by omega]
+  rw [hcond]; simp only [Bool.false_eq_true, ↓reduceIte]; omega
+
+private theorem hdr_init_word6_zero {wBs' : List UInt8} {ows hdr : List (BitVec 64)}
+    (h6 : hdr.getD 6 0#64 = 0#64)
+    (htake : wBs'.take bwenOutHdrBytes = bytes64 hdr)
+    (hows : bytes64 ows = wBs'.take bwenOutHdrBytes) :
+    ows.getD 6 0#64 = 0#64 := by
+  have heq : ows = hdr := Solver.SolveEntry.bytes64_inj (hows.trans htake)
+  rw [heq]; exact h6
+
+private def AlignCompletePre (probPtr plen cfgPtr clen workPtr wlen : BitVec 64)
+    (pBs cBs : List UInt8) (wLen : Nat) : Prop :=
+  probPtr ≠ 0#64 ∧ cfgPtr ≠ 0#64 ∧ workPtr ≠ 0#64 ∧
+  ((probPtr ||| plen) &&& 7#64) = 0#64 ∧
+  ((cfgPtr ||| clen) &&& 7#64) = 0#64 ∧
+  ((workPtr ||| wlen) &&& 7#64) = 0#64 ∧
+  BwenL0VsolvCompletePre pBs cBs wLen
+
+private theorem bwenL0VsolvCompletePre_dims {pBs cBs : List UInt8} {wLen : Nat}
+    (h : BwenL0VsolvCompletePre pBs cBs wLen) :
+    ∃ (pws cws : List (BitVec 64)) (P : UnifiedProb),
+      bytes64 pws = pBs ∧ bytes64 cws = cBs ∧ decodeProbWords pws = some P ∧
+      1 ≤ P.n ∧ P.n ≤ bwenMaxDim ∧ 1 ≤ P.p ∧ P.p ≤ l0VsolvMaxP ∧
+      (pws.getD 2 0#64).toNat = P.n ∧ (pws.getD 3 0#64).toNat = P.p ∧
+      cws.length = 3 + P.p ∧ cBs.length = 24 + P.p * 8 ∧
+      168 ≤ bwenL0VsolvWorkBytes P.n P.p ∧ bwenL0VsolvWorkBytes P.n P.p ≤ wLen := by
+  rcases h with ⟨pws, cws, P, lam0, _, _, _, _, _, _, _, hpws, hcws, hdec, hL0, _, hcLen, _, _,
+    _, hwLe, _, _, _, _⟩
+  have hd := Solver.SolveEntry.decodeProbWords_some_dims hdec
+  have hcBsL : cBs.length = 24 + P.p * 8 := by
+    rw [← hcws, bytes64_length_eq, hcLen]; omega
+  exact ⟨pws, cws, P, hpws, hcws, hdec, hd.2.2.2.2.1, hd.2.2.2.2.2.1, hd.2.2.2.2.2.2.1,
+    hL0.2.2.1, hd.2.1, hd.2.2.1, hcLen, hcBsL,
+    bwenL0VsolvWorkBytes_ge_168 hd.2.2.2.2.1 hd.2.2.2.2.2.1 hd.2.2.2.2.2.2.1 hL0.2.2.1, hwLe⟩
 
 /-- Carves the full `bwen_l0_vsolv_solve_and_check_bytes` work slab into header, `beta_best`,
 `BwenProb`, `BwenL0VsolvState`, `work_2n`, `beta_cand`, `theta_cand`, `r_cand`, `cur_assign`,
@@ -483,7 +526,7 @@ private c0_subexpr! l0PostSlabSub from bwen_l0_vsolv_solve_and_check_bytes_body 
   [to_jnz 3, jnzF,
    to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
    to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
-   to_jnz 5, jnzF,
+   to_jnz 6, jnzF,
    to_call "bwen_parse_prob_bytes", callSkip 1, to_jnz 1, jnzT,
    to_group 1, body 0, to_group 1, body 0,
    to_call "bwen_l0_vsolv_work_bytes", callSkip 1, to_jnz 3, jnzF,
@@ -573,17 +616,26 @@ private theorem l0_post_val_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         P.BoxFeas β_best ∧ unifiedL0Obj P lam0 β_best ≤ f64ValRat stF.bestPHi ∧
         ∀ β : RVec P.p, P.BoxFeas β →
           unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tol) →
+      (∀ (loVal hiVal : RVec P.p)
+        (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+        (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+        (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+        L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+        2 ^ (P.p + 1) - 1 ≤ maxNodes.toNat →
+        l0LeafFpFloor Rg M_lam0 < f64ValRat tol →
+        l0LeafIterBound Rg M_lam0 (f64ValRat tol) ≤ l0VsolvEffLeafIters flags →
+        okD = true) →
       Q (rc, ()) m') :
     wp Γ Q X (l0PostValSub workPtr tol flags maxNodes lam0Ptr betaBestPtr probPtrW stPtr
       w2nPtr bCandPtr tCandPtr rCandPtr curAssignPtr stackBufPtr) m2 := by
   let stInit : BwenL0VsolvStateStruct :=
     { cert := { D_lo := ivNInfBits, P_hi := ivPInfBits, gap_hi := ivPInfBits,
-                rad_hi := ivPInfBits, tmp_lo := sw4, tmp_hi := sw5, certified := 0#64,
+                rad_hi := ivPInfBits, tmp_lo := 0#64, tmp_hi := 0#64, certified := 0#64,
                 screenedCount := 0#64, errCode := 0#64 }
       pBetaBest := betaBestPtr, pBetaCand := bCandPtr, pThetaCand := tCandPtr,
       pRCand := rCandPtr, pWork2n := w2nPtr, pCurAssign := curAssignPtr,
-      pStackBuf := stackBufPtr, bestPHi := sw16, minDLo := sw17, maxGapHi := sw18,
-      nodesExplored := sw19 }
+      pStackBuf := stackBufPtr, bestPHi := ivPInfBits, minDLo := ivNInfBits,
+      maxGapHi := ivPInfBits, nodesExplored := 0#64 }
   let sbInit : L0VsolvBufs :=
     { betaBestWs := betaW, betaCandWs := bcW, thetaCandWs := tcW, rCandWs := rcW,
       w2nWs := w2nW, curAssignBs := curB, stackBs := stkB }
@@ -613,7 +665,7 @@ private theorem l0_post_val_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                simp only [List.cons_append, List.nil_append]
                dsimp only [stInit, ivNInfBits, ivPInfBits]; framecalc,
             hValP, hL0P, ⟨hbL, hbcL, htcL, hrcL, hw2L, hcurL, hstkL⟩, hlam0L, hlamVal,
-            htolF, htolNN, fun okD stF sbF mF hWfF hPtF hmF hokD => ?_⟩)
+            htolF, htolNN, fun okD stF sbF mF hWfF hPtF hmF hokD hDfsComp => ?_⟩)
       let Rfin : Mem 64 → Prop :=
         ProbMem probPtrW ps2 pb2 ⋆ array64 lam0Ptr lam0Ws ⋆
           array64 betaBestPtr sbF.betaBestWs ⋆ array64 bCandPtr sbF.betaCandWs ⋆
@@ -633,26 +685,34 @@ private theorem l0_post_val_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             BwenL0VsolvStateMem stPtr stF ⋆ OpaqueFrame Rfin) m' →
           Q (if okD then 1#64 else 0#64, ()) m' := by
         intro m' hm'
-        refine hQ okD stF sbF m' hWfF hPtF ?_ hokD
+        refine hQ okD stF sbF m' hWfF hPtF ?_ hokD hDfsComp
         unfold OpaqueFrame at hm'; dsimp only [Rfin] at hm'
         exact sep_cast hm' (by ac_rfl)
       fsplit_wp (l0_epilogue_wp hmFEp hQEp)
 
-set_option maxHeartbeats 400000 in
+set_option maxHeartbeats 500000 in
 private theorem l0_parse2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {probPtr plen workPtr tol flags maxNodes lam0Ptr betaBestPtr probPtrW stPtr w2nPtr
       bCandPtr tCandPtr rCandPtr curAssignPtr stackBufPtr
       hw0 hw1 hw2 hw3 hw4 hw5 hw6 hw7
       sw0 sw1 sw2 sw3 sw4 sw5 sw6 sw7 sw8 sw9 sw10 sw11 sw12 sw13
       sw14 sw15 sw16 sw17 sw18 sw19 : BitVec 64}
-    {n p : Nat} {pBs : List UInt8} {pws1 lam0Ws betaW probW w2nW bcW tcW rcW : List (BitVec 64)}
+    {n p wLen : Nat} {pBs : List UInt8}
+    {pws1 cws lam0Ws betaW probW w2nW bcW tcW rcW : List (BitVec 64)}
     {curB stkB : List (BitVec 8)} {RcfgTail : Mem 64 → Prop} {m0 : Mem 64}
     (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
     (hValL0 : Γ.Has "bwen_l0_vsolv_validate_prob" bwenL0VsolvValidateProbSpec)
     (hDfs : Γ.Has "bwen_l0_vsolv_dfs_core" bwenL0VsolvDfsCoreSpec)
     (hpLen : pBs.length = plen.toNat) (hp60 : pBs.length < 2 ^ 60)
+    (hprobNe0 : probPtr ≠ 0#64) (hprobAlign : ((probPtr ||| plen) &&& 7#64) = 0#64)
+    (hprobPtrWNe0 : probPtrW ≠ 0#64) (hlam0PtrNe0 : lam0Ptr ≠ 0#64)
+    (hpNoWrap : probPtr.toNat + pBs.length < 2 ^ 64)
     (hPws1 : bytes64 pws1 = pBs)
     (hnEq1 : (pws1.getD 2 0#64).toNat = n) (hpEq1 : (pws1.getD 3 0#64).toNat = p)
+    (hTolEq : tol = cws.getD 0 0#64)
+    (hMaxNodesEq : maxNodes.toNat = l0VsolvEffMaxNodes (cws.getD 1 0#64))
+    (hFlagsEq : flags = cws.getD 2 0#64)
+    (hLam0Eq : lam0Ws = cws.drop 3)
     (hlam0L : lam0Ws.length = p) (htolF : f64IsFinite tol = true) (htolNN : 0 ≤ f64ValRat tol)
     (hbL : betaW.length = p) (hpL : probW.length = 13) (hw2L : w2nW.length = 2 * n)
     (hbcL : bcW.length = p) (htcL : tcW.length = n) (hrcL : rcW.length = n)
@@ -689,6 +749,7 @@ private theorem l0_parse2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           P.BoxFeas β_best ∧ unifiedL0Obj P lam0 β_best ≤ f64ValRat pHiBit ∧
           ∀ β : RVec P.p, P.BoxFeas β →
             unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tol) →
+      (BwenL0VsolvCompletePre pBs (bytes64 cws) wLen → rc = 1#64) →
       Q (rc, ()) m1) :
     wp Γ Q X (l0Parse2Sub probPtr plen workPtr tol flags maxNodes lam0Ptr betaBestPtr probPtrW
       stPtr w2nPtr bCandPtr tCandPtr rCandPtr curAssignPtr stackBufPtr) m0 := by
@@ -710,8 +771,9 @@ private theorem l0_parse2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     ftactic =>
       have hJbad : ∀ (prob' : List (BitVec 64)) (m1 : Mem 64),
           prob'.length = 13 →
-          (bytes probPtr pBs ⋆ array64 probPtrW prob' ⋆ OpaqueFrame Rslab) m1 → J () m1 := by
-        intro prob' m1 hp' hm1
+          (bytes probPtr pBs ⋆ array64 probPtrW prob' ⋆ OpaqueFrame Rslab) m1 →
+          ¬BwenL0VsolvCompletePre pBs (bytes64 cws) wLen → J () m1 := by
+        intro prob' m1 hp' hm1 hNoComp
         unfold OpaqueFrame at hm1; dsimp only [Rslab] at hm1
         let Rjb : Mem 64 → Prop :=
           bytes probPtr pBs ⋆ array64 lam0Ptr lam0Ws ⋆ array64 probPtrW prob' ⋆
@@ -730,6 +792,7 @@ private theorem l0_parse2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             let hdrErr : List (BitVec 64) := [hw0, hw1, hw2, hw3, 1#64, hw5, hw6, hw7]
             refine hQ 0#64 hdrErr betaW prob' stW w2nW bcW tcW rcW curB stkB _ (Or.inl rfl)
               rfl hbL hp' rfl hw2L hbcL htcL hrcL hcurL hstkL ?_ (fun h => by cases h)
+              (fun hC => absurd hC hNoComp)
             suffices h1 : (array64 workPtr hdrErr ⋆ OpaqueFrame Rjb) _ by
               unfold OpaqueFrame at h1; dsimp only [Rjb] at h1; exact sep_cast h1 (by ac_rfl)
             dsimp only [hdrErr]; framecalc
@@ -738,11 +801,16 @@ private theorem l0_parse2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (hParse (probPtr, plen, probPtrW, ()) _ _ X
           ⟨pBs, bwenProbStruct_ofWords probW, OpaqueFrame Rslab,
             by unfold BwenProbMem; rw [bwenProbStruct_ofWords_toWords probW hpL]; exact hmSlab,
-            hpLen.symm, hp60, fun okP2 ps2 m2 hm2 _ hokP2 => ?_⟩)
+            hpLen.symm, hp60, fun okP2 ps2 m2 hm2 hokP2Comp hokP2 => ?_⟩)
       cases okP2
       · sym =>
           fsteps_nogrp
-          tactic => unfold BwenProbMem at hm2; exact hJbad ps2.toWords m2 rfl hm2
+          tactic =>
+            unfold BwenProbMem at hm2
+            refine hJbad ps2.toWords m2 rfl hm2 fun hC => ?_
+            obtain ⟨pws, _, P, hpws, _, hdec, _⟩ := bwenL0VsolvCompletePre_dims hC
+            exact Bool.noConfusion
+              (hokP2Comp hprobNe0 hprobPtrWNe0 hprobAlign ⟨pws, P, hpws, hdec⟩)
       obtain ⟨_, _, pws2, pb2, _, hPws2, hLay2, _, _⟩ := hokP2 rfl
       have hpwsEq : pws2 = pws1 := bytes64_inj (hPws2.trans hPws1.symm)
       have hn2Eq : ps2.n.toNat = n := by rw [hLay2.2.2.2.2.1, hpwsEq, hnEq1]
@@ -790,13 +858,30 @@ private theorem l0_parse2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               ⟨ps2, pb2, lam0Ws, OpaqueFrame RvalRest,
                 by unfold OpaqueFrame at hm2Carved ⊢; dsimp only [Rslab, RvalRest] at hm2Carved ⊢
                    exact sep_cast hm2Carved (by ac_rfl),
-                hps2Lens, fun okV hokV => ?_⟩)
+                hps2Lens, fun okV hokVComp hokV => ?_⟩)
           cases okV
           · sym =>
               fsteps_nogrp
               tactic =>
                 have hm2Back := hUnCarveAny hm2Carved
-                unfold BwenProbMem at hm2Back; exact hJbad ps2.toWords m2 rfl hm2Back
+                unfold BwenProbMem at hm2Back
+                refine hJbad ps2.toWords m2 rfl hm2Back fun hC => ?_
+                rcases hC with ⟨pws', cws', P', lam0', _, _, _, _, _, _, _, hpws', hcws', hdec',
+                  hL0', _, _, _, _, hlam', _, _, _, _, _⟩
+                have hpwsEq' : pws' = pws2 := bytes64_inj (hpws'.trans hPws2.symm)
+                have hcwsEq' : cws' = cws := bytes64_inj hcws'
+                subst hpwsEq'; subst hcwsEq'
+                have hVal' : ValidatedProb ps2 pb2 P' :=
+                  Solver.SolveEntry.validatedProb_of_parsed_decode hLay2 hdec'
+                    (by rw [hPws2]; exact hpNoWrap)
+                have hlamW : ∀ j : Fin P'.p,
+                    f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧
+                    f64ValRat (lam0Ws.getD j.val 0#64) = lam0' j := fun j => by
+                  have hget : lam0Ws.getD j.val 0#64 = cws'.getD (3 + j.val) 0#64 := by
+                    rw [hLam0Eq]; simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
+                  rw [hget]; exact hlam' j
+                exact Bool.noConfusion
+                  (hokVComp hprobPtrWNe0 hlam0PtrNe0 ⟨P', lam0', hVal', hL0', hlamW⟩)
           obtain ⟨P, lam0, hValP, hL0P, hlamVal⟩ := hokV rfl
           have hPnEq : P.n = n := by rw [← hValP.1, hn2Eq]
           have hPpEq : P.p = p := by rw [← hValP.2.1, hp2Eq]
@@ -833,8 +918,17 @@ private theorem l0_parse2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 P.BoxFeas β_best ∧ unifiedL0Obj P lam0 β_best ≤ f64ValRat stF.bestPHi ∧
                 ∀ β : RVec P.p, P.BoxFeas β →
                   unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tol) →
+              (∀ (loVal hiVal : RVec P.p)
+                (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+                (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+                (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+                L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+                2 ^ (P.p + 1) - 1 ≤ maxNodes.toNat →
+                l0LeafFpFloor Rg M_lam0 < f64ValRat tol →
+                l0LeafIterBound Rg M_lam0 (f64ValRat tol) ≤ l0VsolvEffLeafIters flags →
+                okD = true) →
               Q (if okD then 1#64 else 0#64, ()) m' := by
-            intro okD stF sbF m' hWfF _ hm' hokD
+            intro okD stF sbF m' hWfF _ hm' hokD hDfsComp
             unfold OpaqueFrame at hm'; dsimp only [Rrest] at hm'
             let hdrOut : List (BitVec 64) :=
               [if okD then 1#64 else 0#64, stF.minDLo, stF.bestPHi, stF.maxGapHi,
@@ -850,14 +944,33 @@ private theorem l0_parse2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             have h2 := hUnCarveAny h1
             unfold BwenProbMem BwenL0VsolvStateMem at h2
             cases okD
-            · exact hQ 0#64 hdrOut sbF.betaBestWs ps2.toWords stF.toWords sbF.w2nWs
+            · refine hQ 0#64 hdrOut sbF.betaBestWs ps2.toWords stF.toWords sbF.w2nWs
                 sbF.betaCandWs sbF.thetaCandWs sbF.rCandWs sbF.curAssignBs sbF.stackBs m'
                 (Or.inl rfl) rfl (by rw [← hPpEq]; exact hWfF.1) rfl rfl
                 (by rw [← hPnEq]; exact hWfF.2.2.2.2.1) (by rw [← hPpEq]; exact hWfF.2.1)
                 (by rw [← hPnEq]; exact hWfF.2.2.1) (by rw [← hPnEq]; exact hWfF.2.2.2.1)
                 (by rw [← hPpEq]; exact hWfF.2.2.2.2.2.1)
                 (by rw [← hPpEq]; exact hWfF.2.2.2.2.2.2)
-                (sep_cast h2 (by ac_rfl)) (fun h => by cases h)
+                (sep_cast h2 (by ac_rfl)) (fun h => by cases h) (fun hC => ?_)
+              rcases hC with ⟨pws', cws', P', lam0', loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0,
+                hpws', hcws', hdec', _, hReg, _, _, _, hlam', _, _, hBud, hFl, hIt⟩
+              have hpwsEq' : pws' = pws2 := bytes64_inj (hpws'.trans hPws2.symm)
+              have hcwsEq' : cws' = cws := bytes64_inj hcws'
+              subst hpwsEq'; subst hcwsEq'
+              have hDecP : decodeProbWords pws' = some P :=
+                Solver.SolveEntry.decodeProbWords_of_parsed_validated_eq hLay2 hValP
+              have hPEq : P' = P := Option.some.inj (hdec'.symm.trans hDecP)
+              subst hPEq
+              have hLamEq : lam0' = lam0 := funext fun j => by
+                have hget : lam0Ws.getD j.val 0#64 = cws'.getD (3 + j.val) 0#64 := by
+                  rw [hLam0Eq]; simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
+                rw [← (hlam' j).2, ← hget, (hlamVal j).2]
+              subst hLamEq
+              rw [← hTolEq] at hFl hIt
+              rw [← hMaxNodesEq] at hBud
+              rw [← hFlagsEq] at hIt
+              exact Bool.noConfusion
+                (hDfsComp loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hBud hFl hIt)
             · obtain ⟨hPHiF, hBetaF, hBox, hObj, hOpt⟩ := hokD rfl
               exact hQ 1#64 hdrOut sbF.betaBestWs ps2.toWords stF.toWords sbF.w2nWs
                 sbF.betaCandWs sbF.thetaCandWs sbF.rCandWs sbF.curAssignBs sbF.stackBs m'
@@ -868,13 +981,11 @@ private theorem l0_parse2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (by rw [← hPpEq]; exact hWfF.2.2.2.2.2.2)
                 (sep_cast h2 (by ac_rfl))
                 (fun _ =>
-                  have hDec : decodeProbWords pws2 = some P := by
-                    obtain ⟨P', hn', hp', hng', hdec, hX, hy, hc, hgp, hgk⟩ :=
-                      decodeProbWords_of_parsed_validated hLay2 hValP
-                    rw [unifiedProb_eq_of_fields hn' hp' hng' hX hy hc hgp hgk] at hdec
-                    exact hdec
+                  have hDec : decodeProbWords pws2 = some P :=
+                    Solver.SolveEntry.decodeProbWords_of_parsed_validated_eq hLay2 hValP
                   ⟨pws2, P, lam0, stF.bestPHi, hPws2, hDec, hL0P, hPpEq, hlamVal,
                     rfl, rfl, hPHiF, hBetaF, hBox, hObj, hOpt⟩)
+                (fun _ => rfl)
           have hCallPost := l0_post_val_wp (X := X) (flags := flags) (maxNodes := maxNodes)
             hDfs hValP hL0P (by rw [hPpEq]; exact hlam0L)
             hlamVal htolF htolNN (by rw [hPpEq]; exact hbL) (by rw [hPnEq]; exact hw2L)
@@ -895,6 +1006,10 @@ private theorem l0_post_slab_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hDfs : Γ.Has "bwen_l0_vsolv_dfs_core" bwenL0VsolvDfsCoreSpec)
     (ha104 : a104 = 104#64) (ha160 : a160 = 160#64)
     (hpLen : pBs.length = plen.toNat) (hp60 : pBs.length < 2 ^ 60)
+    (hprobNe0 : probPtr ≠ 0#64) (hprobAlign : ((probPtr ||| plen) &&& 7#64) = 0#64)
+    (hpNoWrap : probPtr.toNat + pBs.length < 2 ^ 64)
+    (hwNoWrap : workPtr.toNat + wBsCur.length < 2 ^ 64)
+    (hcNoWrap : cfgPtr.toNat + cBs.length < 2 ^ 64)
     (hPws1 : bytes64 pws1 = pBs)
     (hnEq1 : nBV = pws1.getD 2 0#64) (hpEq1 : pBV = pws1.getD 3 0#64)
     (hn1 : 1 ≤ nBV.toNat) (hnM : nBV.toNat ≤ bwenMaxDim)
@@ -903,6 +1018,8 @@ private theorem l0_post_slab_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hwMod8 : wBsCur.length % 8 = 0) (hw60 : wBsCur.length < 2 ^ 60)
     (hcwsB : bytes64 cws = cBs) (hcwsL : cws.length = 3 + pBV.toNat)
     (htolEq : cws.getD 0 0#64 = tol)
+    (hMaxNodesEq : maxNodes.toNat = l0VsolvEffMaxNodes (cws.getD 1 0#64))
+    (hFlagsEq : flags = cws.getD 2 0#64)
     (htolF : f64IsFinite tol = true) (htolNN : 0 ≤ f64ValRat tol)
     (hm0 : (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆ bytes workPtr wBsCur ⋆ R) m0)
     (hQ : ∀ (rc : BitVec 64) (wOut : List UInt8) (m' : Mem 64),
@@ -910,6 +1027,7 @@ private theorem l0_post_slab_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (rc = 0#64 ∨ rc = 1#64) →
       (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆ bytes workPtr wOut ⋆ R) m' →
       (rc = 1#64 → BwenL0VsolvBytesWitness pBs cBs wOut) →
+      (BwenL0VsolvCompletePre pBs cBs wBsCur.length → rc = 1#64) →
       Q (rc, ()) m') :
     wp Γ Q X (l0PostSlabSub probPtr plen cfgPtr workPtr a104 a160
       nBV pBV tol flags maxNodes) m0 := by
@@ -979,13 +1097,14 @@ private theorem l0_post_slab_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           P.BoxFeas β_best ∧ unifiedL0Obj P lam0 β_best ≤ f64ValRat pHiBit ∧
           ∀ β : RVec P.p, P.BoxFeas β →
             unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tol) →
+      (BwenL0VsolvCompletePre pBs cBs wBsCur.length → rc = 1#64) →
       Q (rc, ()) m1 := by
     intro rc hdr' beta' prob' st' w2n' bc' tc' rc' cur' stk' m1 hrc hh' hb' hp' hst' hw2' hbc'
-      htc' hrc' hcur' hstk' hm1 hWit
+      htc' hrc' hcur' hstk' hm1 hWit hComp
     obtain ⟨wBs', hL', hTakeH, hTakeB, hEq'⟩ :=
       hSlabRejoin hdr' beta' prob' st' w2n' bc' tc' rc' cur' stk'
         hh' hb' hp' hst' hw2' hbc' htc' hrc' hcur' hstk'
-    refine hQ rc wBs' m1 hL' hrc ?_ (fun h1 => ?_)
+    refine hQ rc wBs' m1 hL' hrc ?_ (fun h1 => ?_) hComp
     · dsimp only [oBeta, oProb, oSt, oW2n, oBCand, oTCand, oRCand, oCur, oStk, oEnd, stride, n, p]
         at hm1 ⊢
       rw [hEq']; exact sep_cast hm1 (by ac_rfl)
@@ -1078,12 +1197,33 @@ private theorem l0_post_slab_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       lam0Ws, hdrW, stW] at hm0 ⊢
     exact sep_cast hm0 (by ac_rfl)
   clear hm0
-  have hCallP2 := l0_parse2_wp (X := X) (flags := flags) (maxNodes := maxNodes)
-    hParse hValL0 hDfs hpLen hp60 hPws1
-    (by rw [← hnEq1]) (by rw [← hpEq1]) hlam0L htolF htolNN hbL hpL hw2L hbcL htcL hrcL
-    hcurL hstkL hm0Pack
+  have hProbWNe0 : workPtr + BitVec.ofNat 64 oProb ≠ 0#64 := by
+    refine Solver.SolveEntry.ptr_add_ne_zero (len := wBsCur.length) ?_ ?_ hwNoWrap
+    · dsimp only [oProb, oBeta, bwenOutHdrBytes]; omega
+    · have hoEndLe : oEnd ≤ wBsCur.length := by
+        have h1 : oEnd = bwenL0VsolvWorkBytes n p := by
+          dsimp only [oEnd, oStk, oCur, oRCand, oTCand, oBCand, oW2n, oSt, oProb, oBeta, stride]
+          unfold bwenL0VsolvWorkBytes bwenOutHdrBytes bwenAlign8
+          have hcond : (n == 0 || p == 0 || n > bwenMaxDim || p > l0VsolvMaxP) = false := by
+            dsimp only [n, p]
+            simp [show nBV.toNat ≠ 0 by omega, show pBV.toNat ≠ 0 by omega,
+              show ¬(nBV.toNat > bwenMaxDim) by omega, show ¬(pBV.toNat > l0VsolvMaxP) by omega]
+          rw [hcond]; simp only [Bool.false_eq_true, ↓reduceIte]
+        rw [h1]; exact hwGeNeed
+      dsimp only [oEnd, oStk, oCur, oRCand, oTCand, oBCand, oW2n, oSt, oProb, oBeta, stride]
+        at hoEndLe ⊢
+      omega
+  have hLam0Ne0 : cfgPtr + 24#64 ≠ 0#64 := by
+    have hcLen : cBs.length = 24 + p * 8 := by
+      rw [← hcwsB, bytes64_length_eq, hcwsL]; dsimp only [p]; omega
+    exact Solver.SolveEntry.ptr_add_ne_zero (off := 24) (len := cBs.length)
+      (by omega) (by omega) hcNoWrap
+  have hCallP2 := l0_parse2_wp (X := X) (flags := flags) (maxNodes := maxNodes) (cws := cws)
+    (wLen := wBsCur.length) hParse hValL0 hDfs hpLen hp60 hprobNe0 hprobAlign hProbWNe0 hLam0Ne0
+    hpNoWrap hPws1 (by rw [← hnEq1]) (by rw [← hpEq1]) htolEq.symm hMaxNodesEq hFlagsEq rfl
+    hlam0L htolF htolNN hbL hpL hw2L hbcL htcL hrcL hcurL hstkL hm0Pack
     (fun rc hdr' beta' prob' st' w2n' bc' tc' rc' cur' stk' m1 hrc hh' hb' hp' hst'
-        hw2' hbc' htc' hrc' hcur' hstk' hm1 hWit =>
+        hw2' hbc' htc' hrc' hcur' hstk' hm1 hWit hComp =>
       hRetSlab rc hdr' beta' prob' st' w2n' bc' tc' rc' cur' stk' m1 hrc hh' hb' hp'
         hst' hw2' hbc' htc' hrc' hcur' hstk'
         (by unfold OpaqueFrame at hm1; dsimp only [RcfgTail] at hm1
@@ -1097,7 +1237,8 @@ private theorem l0_post_slab_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               have h2 : cws.getD (3 + j.val) 0#64 = lam0Ws.getD j.val 0#64 := by
                 simp [lam0Ws, List.getD_eq_getElem?_getD, List.getElem?_drop]
               rw [h2]; exact h1,
-            h0, h2, hpF, hbF, hBox, hObj, hOpt⟩))
+            h0, h2, hpF, hbF, hBox, hObj, hOpt⟩)
+        (by rw [← hcwsB]; exact hComp))
   unfold l0PostSlabSub
   sym =>
     fsteps_nogrp
@@ -1122,21 +1263,25 @@ private c0_subexpr! l0PostTempParseSub from bwen_l0_vsolv_solve_and_check_bytes_
   [to_jnz 3, jnzF,
    to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
    to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
-   to_jnz 5, jnzF]
+   to_jnz 6, jnzF, to_call "bwen_parse_prob_bytes"]
 
 set_option maxRecDepth 2000 in
 set_option maxHeartbeats 600000 in
 private theorem l0_post_temp_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    {probPtr plen cfgPtr clen workPtr wlen a104 a160 : BitVec 64}
+    {probPtr plen cfgPtr clen workPtr wlen a104 a160 tmpProbPtr : BitVec 64}
     {pBs cBs wBs : List UInt8} {R : Mem 64 → Prop} {m0 : Mem 64}
     (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
     (hWorkBytes : Γ.Has "bwen_l0_vsolv_work_bytes" bwenL0VsolvWorkBytesSpec)
     (hValL0 : Γ.Has "bwen_l0_vsolv_validate_prob" bwenL0VsolvValidateProbSpec)
     (hDfs : Γ.Has "bwen_l0_vsolv_dfs_core" bwenL0VsolvDfsCoreSpec)
-    (ha104 : a104 = 104#64) (ha160 : a160 = 160#64)
+    (ha104 : a104 = 104#64) (ha160 : a160 = 160#64) (htmpPtr : tmpProbPtr = workPtr + 64#64)
     (hpLen : pBs.length = plen.toNat) (hcLen : cBs.length = clen.toNat)
     (hwLen : wBs.length = wlen.toNat)
     (hp60 : pBs.length < 2 ^ 60) (hc60 : cBs.length < 2 ^ 60) (hw60 : wBs.length < 2 ^ 60)
+    (hprobNe0 : probPtr ≠ 0#64) (hprobAlign : ((probPtr ||| plen) &&& 7#64) = 0#64)
+    (hpNoWrap : probPtr.toNat + pBs.length < 2 ^ 64)
+    (hwNoWrap : workPtr.toNat + wBs.length < 2 ^ 64)
+    (hcNoWrap : cfgPtr.toNat + cBs.length < 2 ^ 64)
     (hwMod8 : wBs.length % 8 = 0) (hwGe168 : 168 ≤ wBs.length)
     (hcGe24 : 24 ≤ cBs.length) (hcMod8 : cBs.length % 8 = 0)
     (hm0 : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, bwenErrBadBuf,
@@ -1146,9 +1291,11 @@ private theorem l0_post_temp_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       wOut.length = wBs.length → (rc = 0#64 ∨ rc = 1#64) →
       (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆ bytes workPtr wOut ⋆ R) m' →
       (rc = 1#64 → BwenL0VsolvBytesWitness pBs cBs wOut) →
+      (BwenL0VsolvCompletePre pBs cBs wBs.length → rc = 1#64) →
       Q (rc, ()) m') :
-    wp Γ Q X (l0PostTempParseSub probPtr plen cfgPtr clen workPtr wlen a104 a160) m0 := by
-  subst ha104 ha160
+    wp Γ Q X (l0PostTempParseSub probPtr plen cfgPtr clen workPtr wlen a104 a160
+      tmpProbPtr) m0 := by
+  subst ha104 ha160 htmpPtr
   let initHdr : List (BitVec 64) :=
     [0#64, ivNInfBits, ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, 0#64, 0#64]
   obtain ⟨tmpProb0, htmpL, _, hTmpSplit⟩ :
@@ -1170,13 +1317,15 @@ private theorem l0_post_temp_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆
         array64 workPtr hdr ⋆ array64 (workPtr + 64#64) tmpP ⋆
         bytes (workPtr + 168#64) (wBs.drop 168) ⋆ R) m1 →
+      ¬BwenL0VsolvCompletePre pBs cBs wBs.length →
       Q (0#64, ()) m1 := by
-    intro hdr tmpP m1 hL hTL hm1
+    intro hdr tmpP m1 hL hTL hm1 hNoComp
     let wBs' := bytes64 hdr ++ bytes64 tmpP ++ wBs.drop 168
     have hlen' : wBs'.length = wBs.length := by
       dsimp only [wBs']
       simp only [List.length_append, bytes64_length_eq, hL, hTL, List.length_drop]; omega
     refine hQ 0#64 wBs' m1 hlen' (Or.inl rfl) ?_ (fun h => by cases h)
+      (fun hC => absurd hC hNoComp)
     have h1 : (bytes64 hdr).length = 64 := by rw [bytes64_length_eq, hL]
     have h2 : (bytes64 tmpP).length = 104 := by rw [bytes64_length_eq, hTL]
     rw [bytes_split_at workPtr wBs' 64 (by omega) (by omega)]
@@ -1200,14 +1349,13 @@ private theorem l0_post_temp_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   clear hm0
   unfold l0PostTempParseSub
   sym =>
-    fsteps_nogrp
     ftactic =>
       refine head_wp_call (vs := (probPtr, plen, workPtr + 64#64, ())) rfl
         (hParse (probPtr, plen, workPtr + 64#64, ()) m0 _ X
           ⟨pBs, bwenProbStruct_ofWords tmpProb0, _,
             by unfold BwenProbMem; rw [bwenProbStruct_ofWords_toWords tmpProb0 htmpL]
                exact hmParse1,
-            hpLen.symm, hp60, fun okP1 ps1 m1 hm1 _ hokP1 => ?_⟩)
+            hpLen.symm, hp60, fun okP1 ps1 m1 hm1 hokP1Comp hokP1 => ?_⟩)
       unfold BwenProbMem at hm1
       let Rtp : Mem 64 → Prop :=
         bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆ bytes (workPtr + 168#64) (wBs.drop 168) ⋆ R
@@ -1227,12 +1375,31 @@ private theorem l0_post_temp_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           tactic =>
             let hErr : List (BitVec 64) :=
               [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 1#64, 0#64, 0#64, 0#64]
-            refine hRet0Tmp hErr ps1.toWords _ rfl rfl ?_
-            suffices h1 : (array64 workPtr hErr ⋆ OpaqueFrame Rtp1) _ by
-              unfold OpaqueFrame at h1; dsimp only [Rtp1] at h1
-              unfold OpaqueFrame at h1; dsimp only [Rtp] at h1; exact sep_cast h1 (by ac_rfl)
-            dsimp only [hErr]; framecalc
+            refine hRet0Tmp hErr ps1.toWords _ rfl rfl ?_ fun hC => ?_
+            · suffices h1 : (array64 workPtr hErr ⋆ OpaqueFrame Rtp1) _ by
+                unfold OpaqueFrame at h1; dsimp only [Rtp1] at h1
+                unfold OpaqueFrame at h1; dsimp only [Rtp] at h1; exact sep_cast h1 (by ac_rfl)
+              dsimp only [hErr]; framecalc
+            · obtain ⟨pws, _, P, hpws, _, hdec, _⟩ := bwenL0VsolvCompletePre_dims hC
+              have hw64Ne0 : workPtr + 64#64 ≠ 0#64 :=
+                Solver.SolveEntry.ptr_add_ne_zero (off := 64) (len := wBs.length)
+                  (by omega) (by omega) hwNoWrap
+              exact Bool.noConfusion
+                (hokP1Comp hprobNe0 hw64Ne0 hprobAlign ⟨pws, P, hpws, hdec⟩)
       obtain ⟨_, _, pws1, _, _, hPws1, hLay1, _, _⟩ := hokP1 rfl
+      have hCompDims1 : BwenL0VsolvCompletePre pBs cBs wBs.length →
+          ∃ P : UnifiedProb,
+            ps1.n.toNat = P.n ∧ ps1.p.toNat = P.p ∧
+            1 ≤ P.n ∧ P.n ≤ bwenMaxDim ∧ 1 ≤ P.p ∧ P.p ≤ l0VsolvMaxP ∧
+            cBs.length = 24 + P.p * 8 ∧
+            168 ≤ bwenL0VsolvWorkBytes P.n P.p ∧ bwenL0VsolvWorkBytes P.n P.p ≤ wBs.length := by
+        intro hC
+        obtain ⟨pws, _, P, hpws, _, _, hn1, hnM, hp1, hpM, hn2, hp2, _, hcB, h168, hwL⟩ :=
+          bwenL0VsolvCompletePre_dims hC
+        have hpEq : pws = pws1 := bytes64_inj (hpws.trans hPws1.symm)
+        subst hpEq
+        exact ⟨P, by rw [hLay1.2.2.2.2.1, hn2], by rw [hLay1.2.2.2.2.2.1, hp2],
+          hn1, hnM, hp1, hpM, hcB, h168, hwL⟩
       unfold BwenProbStruct.toWords at hm1Pack
       sym =>
         fsteps
@@ -1241,27 +1408,84 @@ private theorem l0_post_temp_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         · tactic =>
             let hN : List (BitVec 64) :=
               [0#64, ivNInfBits, ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, ps1.n, ps1.p]
-            refine hRet0Tmp hN ps1.toWords _ rfl rfl ?_
-            suffices h1 : (array64 workPtr hN ⋆ array64 (workPtr + 64#64) ps1.toWords ⋆
-                OpaqueFrame Rtp) _ by
-              unfold OpaqueFrame at h1; dsimp only [Rtp] at h1; exact sep_cast h1 (by ac_rfl)
-            dsimp only [hN]; unfold BwenProbStruct.toWords; framecalc
+            refine hRet0Tmp hN ps1.toWords _ rfl rfl ?_ fun hC => ?_
+            · suffices h1 : (array64 workPtr hN ⋆ array64 (workPtr + 64#64) ps1.toWords ⋆
+                  OpaqueFrame Rtp) _ by
+                unfold OpaqueFrame at h1; dsimp only [Rtp] at h1; exact sep_cast h1 (by ac_rfl)
+              dsimp only [hN]; unfold BwenProbStruct.toWords; framecalc
+            · obtain ⟨P, hnE, hpE, _, _, _, hpM, hcB, h168, hwL⟩ := hCompDims1 hC
+              have hLt64 : bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat < 2 ^ 64 :=
+                Nat.lt_trans (bwenL0VsolvWorkBytes_lt_2_50 _ _) (by decide)
+              first
+              | (have h0 : BitVec.ofNat 64 (bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat) =
+                    0#64 := (by assumption)
+                 have h0n := congrArg BitVec.toNat h0
+                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLt64] at h0n
+                 change bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat = 0 at h0n
+                 rw [hnE, hpE] at h0n; omega)
+              | (have hlt : wlen.toNat <
+                    (BitVec.ofNat 64 (bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat)).toNat :=
+                    (by assumption)
+                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLt64, hnE, hpE] at hlt; omega)
+              | (have hne : clen ≠ 24#64 + ps1.p * 8#64 := (by assumption)
+                 apply hne; apply BitVec.eq_of_toNat_eq
+                 unfold l0VsolvMaxP at hpM
+                 simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hpE]
+                 rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega)
         · tactic =>
             let hN : List (BitVec 64) :=
               [0#64, ivNInfBits, ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, ps1.n, ps1.p]
-            refine hRet0Tmp hN ps1.toWords _ rfl rfl ?_
-            suffices h1 : (array64 workPtr hN ⋆ array64 (workPtr + 64#64) ps1.toWords ⋆
-                OpaqueFrame Rtp) _ by
-              unfold OpaqueFrame at h1; dsimp only [Rtp] at h1; exact sep_cast h1 (by ac_rfl)
-            dsimp only [hN]; unfold BwenProbStruct.toWords; framecalc
+            refine hRet0Tmp hN ps1.toWords _ rfl rfl ?_ fun hC => ?_
+            · suffices h1 : (array64 workPtr hN ⋆ array64 (workPtr + 64#64) ps1.toWords ⋆
+                  OpaqueFrame Rtp) _ by
+                unfold OpaqueFrame at h1; dsimp only [Rtp] at h1; exact sep_cast h1 (by ac_rfl)
+              dsimp only [hN]; unfold BwenProbStruct.toWords; framecalc
+            · obtain ⟨P, hnE, hpE, _, _, _, hpM, hcB, h168, hwL⟩ := hCompDims1 hC
+              have hLt64 : bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat < 2 ^ 64 :=
+                Nat.lt_trans (bwenL0VsolvWorkBytes_lt_2_50 _ _) (by decide)
+              first
+              | (have h0 : BitVec.ofNat 64 (bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat) =
+                    0#64 := (by assumption)
+                 have h0n := congrArg BitVec.toNat h0
+                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLt64] at h0n
+                 change bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat = 0 at h0n
+                 rw [hnE, hpE] at h0n; omega)
+              | (have hlt : wlen.toNat <
+                    (BitVec.ofNat 64 (bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat)).toNat :=
+                    (by assumption)
+                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLt64, hnE, hpE] at hlt; omega)
+              | (have hne : clen ≠ 24#64 + ps1.p * 8#64 := (by assumption)
+                 apply hne; apply BitVec.eq_of_toNat_eq
+                 unfold l0VsolvMaxP at hpM
+                 simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hpE]
+                 rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega)
         · tactic =>
             let hN : List (BitVec 64) :=
               [0#64, ivNInfBits, ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, ps1.n, ps1.p]
-            refine hRet0Tmp hN ps1.toWords _ rfl rfl ?_
-            suffices h1 : (array64 workPtr hN ⋆ array64 (workPtr + 64#64) ps1.toWords ⋆
-                OpaqueFrame Rtp) _ by
-              unfold OpaqueFrame at h1; dsimp only [Rtp] at h1; exact sep_cast h1 (by ac_rfl)
-            dsimp only [hN]; unfold BwenProbStruct.toWords; framecalc
+            refine hRet0Tmp hN ps1.toWords _ rfl rfl ?_ fun hC => ?_
+            · suffices h1 : (array64 workPtr hN ⋆ array64 (workPtr + 64#64) ps1.toWords ⋆
+                  OpaqueFrame Rtp) _ by
+                unfold OpaqueFrame at h1; dsimp only [Rtp] at h1; exact sep_cast h1 (by ac_rfl)
+              dsimp only [hN]; unfold BwenProbStruct.toWords; framecalc
+            · obtain ⟨P, hnE, hpE, _, _, _, hpM, hcB, h168, hwL⟩ := hCompDims1 hC
+              have hLt64 : bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat < 2 ^ 64 :=
+                Nat.lt_trans (bwenL0VsolvWorkBytes_lt_2_50 _ _) (by decide)
+              first
+              | (have h0 : BitVec.ofNat 64 (bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat) =
+                    0#64 := (by assumption)
+                 have h0n := congrArg BitVec.toNat h0
+                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLt64] at h0n
+                 change bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat = 0 at h0n
+                 rw [hnE, hpE] at h0n; omega)
+              | (have hlt : wlen.toNat <
+                    (BitVec.ofNat 64 (bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat)).toNat :=
+                    (by assumption)
+                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLt64, hnE, hpE] at hlt; omega)
+              | (have hne : clen ≠ 24#64 + ps1.p * 8#64 := (by assumption)
+                 apply hne; apply BitVec.eq_of_toNat_eq
+                 unfold l0VsolvMaxP at hpM
+                 simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hpE]
+                 rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega)
         · ftactic =>
             have hNeedNe0 : bwenL0VsolvWorkBytes ps1.n.toNat ps1.p.toNat ≠ 0 := by
               intro h0
@@ -1332,7 +1556,8 @@ private theorem l0_post_temp_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               fsteps_nogrp
               fstep
               ftactic =>
-                have hJbadTol : J () mCur := by
+                have hJbadTol : ¬BwenL0VsolvCompletePre pBs cBs wBs.length → J () mCur := by
+                  intro hNoComp
                   let RtolErr : Mem 64 → Prop :=
                     bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆
                       array64 (workPtr + 64#64) ps1.toWords ⋆
@@ -1347,7 +1572,7 @@ private theorem l0_post_temp_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     tactic =>
                       let hErr : List (BitVec 64) :=
                         [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 1#64, 0#64, ps1.n, ps1.p]
-                      refine hRet0Tmp hErr ps1.toWords _ rfl rfl ?_
+                      refine hRet0Tmp hErr ps1.toWords _ rfl rfl ?_ hNoComp
                       suffices h1 : (array64 workPtr hErr ⋆ OpaqueFrame RtolErr) _ by
                         unfold OpaqueFrame at h1; dsimp only [RtolErr] at h1
                         exact sep_cast h1 (by ac_rfl)
@@ -1361,8 +1586,10 @@ private theorem l0_post_temp_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         (f64IsFinite_iff_expMask _).mpr (by assumption)
                       have htolNN : 0 ≤ f64ValRat (cws.getD 0 0#64) :=
                         (fcmpLeaf_ge_zero_iff htolF).mp (by assumption)
-                      have hJmax : ∀ maxNodes : BitVec 64, J (maxNodes, ()) mCur := by
-                        intro maxNodes
+                      have hJmax : ∀ maxNodes : BitVec 64,
+                          maxNodes.toNat = l0VsolvEffMaxNodes (cws.getD 1 0#64) →
+                          J (maxNodes, ()) mCur := by
+                        intro maxNodes hMaxEq
                         apply hJ (maxNodes, ()) mCur
                         let wBsCur : List UInt8 := bytes64 hN ++ bytes64 ps1.toWords ++ wBs.drop 168
                         have hwCurL : wBsCur.length = wBs.length := by
@@ -1399,17 +1626,161 @@ private theorem l0_post_temp_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           rw [hWcurEq, hCfgSplit]; exact sep_cast hmCfg (by ac_rfl)
                         have hCallSlab := l0_post_slab_wp (X := X) (flags := cws.getD 2 0#64)
                           (maxNodes := maxNodes) hParse hValL0 hDfs rfl rfl
-                          hpLen hp60 hPws1 hLay1.2.2.2.2.1 hLay1.2.2.2.2.2.1 hn1 hnM hp1 hpM
+                          hpLen hp60 hprobNe0 hprobAlign hpNoWrap (hwCurL.symm ▸ hwNoWrap) hcNoWrap
+                          hPws1 hLay1.2.2.2.2.1 hLay1.2.2.2.2.2.1 hn1 hnM hp1 hpM
                           (hwCurL.symm ▸ hwLeNeed) (hwCurL.symm ▸ hwMod8) (hwCurL.symm ▸ hw60)
-                          hcwsB hcwsLen3p rfl htolF htolNN hmCur
-                          (fun rc wOut m' hL' hrc hm' hw =>
-                            hQ rc wOut m' (hL'.trans hwCurL) hrc hm' hw)
-                        fsplit_wp hCallSlab
+                          hcwsB hcwsLen3p rfl hMaxEq rfl htolF htolNN hmCur
+                          (fun rc wOut m' hL' hrc hm' hw hComp =>
+                            hQ rc wOut m' (hL'.trans hwCurL) hrc hm' hw (hwCurL ▸ hComp))
+                        exact hCallSlab
                       clear hJ
-                      sym => fsteps_nogrp
+                      sym =>
+                        fsteps_nogrp
+                        · tactic =>
+                            have h0 : cws.getD 1 0#64 = 0#64 := by assumption
+                            unfold l0VsolvEffMaxNodes; rw [ite_eq_left h0]; rfl
+                        · tactic =>
+                            have hne : cws.getD 1 0#64 ≠ 0#64 := by assumption
+                            unfold l0VsolvEffMaxNodes; rw [ite_eq_right hne]
+                  all_goals
+                    tactic =>
+                      intro hC
+                      rcases hC with ⟨_, cws', _, _, _, _, _, _, _, _, _, _, hcws', _, _, _, _,
+                        htolF', htolNN', _, _, _, _, _, _⟩
+                      have hcEq : cws' = cws := bytes64_inj (hcws'.trans hcwsB.symm)
+                      subst hcEq
+                      first
+                      | exact ((f64IsFinite_iff_expMask _).mp htolF') (by assumption)
+                      | exact Bool.noConfusion
+                          (((fcmpLeaf_ge_zero_iff htolF').mpr htolNN').symm.trans
+                            (by assumption) : true = false)
+
+private c0_subexpr! l0PostHdrInitSub from bwen_l0_vsolv_solve_and_check_bytes_body at
+  [to_jnz 3, jnzF,
+   to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
+   to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0]
 
 set_option maxRecDepth 2000 in
-set_option maxHeartbeats 800000 in
+set_option maxHeartbeats 400000 in
+private theorem l0_post_hdr_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {probPtr plen cfgPtr clen workPtr wlen : BitVec 64}
+    {pBs cBs wBs : List UInt8} {R : Mem 64 → Prop} {mInit : Mem 64}
+    (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
+    (hWorkBytes : Γ.Has "bwen_l0_vsolv_work_bytes" bwenL0VsolvWorkBytesSpec)
+    (hValL0 : Γ.Has "bwen_l0_vsolv_validate_prob" bwenL0VsolvValidateProbSpec)
+    (hDfs : Γ.Has "bwen_l0_vsolv_dfs_core" bwenL0VsolvDfsCoreSpec)
+    (hpLen : plen.toNat = pBs.length) (hcLen : clen.toNat = cBs.length)
+    (hwLen : wlen.toNat = wBs.length)
+    (hp60 : pBs.length < 2 ^ 60) (hc60 : cBs.length < 2 ^ 60) (hw60 : wBs.length < 2 ^ 60)
+    (hpNoWrap : probPtr.toNat + pBs.length < 2 ^ 64)
+    (hwNoWrap : workPtr.toNat + wBs.length < 2 ^ 64)
+    (hcNoWrap : cfgPtr.toNat + cBs.length < 2 ^ 64)
+    (hwMod8 : wBs.length % 8 = 0)
+    (hmInit : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, bwenErrBadBuf,
+        0#64, 0#64, 0#64] ⋆
+      OpaqueFrame (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆
+        bytes (workPtr + 64#64) (wBs.drop 64) ⋆ R)) mInit)
+    (hRetInit :
+      ¬AlignCompletePre probPtr plen cfgPtr clen workPtr wlen pBs cBs wBs.length →
+      Q (0#64, ()) mInit)
+    (hQ : ∀ (rc : BitVec 64) (wBs' : List UInt8) (m' : Mem 64),
+      wBs'.length = wBs.length →
+      (rc = 0#64 ∨ rc = 1#64) →
+      (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆ bytes workPtr wBs' ⋆ R) m' →
+      (rc = 1#64 → BwenL0VsolvBytesWitness pBs cBs wBs') →
+      (BwenL0VsolvCompletePre pBs cBs wBs.length → rc = 1#64) →
+      Q (rc, ()) m') :
+    wp Γ Q X (l0PostHdrInitSub probPtr plen cfgPtr clen workPtr wlen) mInit := by
+  unfold l0PostHdrInitSub
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        refine hRetInit fun ⟨hpNe0, hcNe0, _, hpAl, hcAl, _, hC⟩ => ?_
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hcB, h168, hwLe⟩ :=
+          bwenL0VsolvCompletePre_dims hC
+        first
+        | exact hpNe0 (by assumption)
+        | exact hcNe0 (by assumption)
+        | exact (by assumption : ((probPtr ||| plen) &&& 7#64) ≠ 0#64) hpAl
+        | exact (by assumption : ((cfgPtr ||| clen) &&& 7#64) ≠ 0#64) hcAl
+        | (have hlt : clen.toNat < 24 := (by assumption); omega)
+        | (have hlt : wlen.toNat < 168 := (by assumption); omega)
+    · tactic =>
+        refine hRetInit fun ⟨hpNe0, hcNe0, _, hpAl, hcAl, _, hC⟩ => ?_
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hcB, h168, hwLe⟩ :=
+          bwenL0VsolvCompletePre_dims hC
+        first
+        | exact hpNe0 (by assumption)
+        | exact hcNe0 (by assumption)
+        | exact (by assumption : ((probPtr ||| plen) &&& 7#64) ≠ 0#64) hpAl
+        | exact (by assumption : ((cfgPtr ||| clen) &&& 7#64) ≠ 0#64) hcAl
+        | (have hlt : clen.toNat < 24 := (by assumption); omega)
+        | (have hlt : wlen.toNat < 168 := (by assumption); omega)
+    · tactic =>
+        refine hRetInit fun ⟨hpNe0, hcNe0, _, hpAl, hcAl, _, hC⟩ => ?_
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hcB, h168, hwLe⟩ :=
+          bwenL0VsolvCompletePre_dims hC
+        first
+        | exact hpNe0 (by assumption)
+        | exact hcNe0 (by assumption)
+        | exact (by assumption : ((probPtr ||| plen) &&& 7#64) ≠ 0#64) hpAl
+        | exact (by assumption : ((cfgPtr ||| clen) &&& 7#64) ≠ 0#64) hcAl
+        | (have hlt : clen.toNat < 24 := (by assumption); omega)
+        | (have hlt : wlen.toNat < 168 := (by assumption); omega)
+    · tactic =>
+        refine hRetInit fun ⟨hpNe0, hcNe0, _, hpAl, hcAl, _, hC⟩ => ?_
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hcB, h168, hwLe⟩ :=
+          bwenL0VsolvCompletePre_dims hC
+        first
+        | exact hpNe0 (by assumption)
+        | exact hcNe0 (by assumption)
+        | exact (by assumption : ((probPtr ||| plen) &&& 7#64) ≠ 0#64) hpAl
+        | exact (by assumption : ((cfgPtr ||| clen) &&& 7#64) ≠ 0#64) hcAl
+        | (have hlt : clen.toNat < 24 := (by assumption); omega)
+        | (have hlt : wlen.toNat < 168 := (by assumption); omega)
+    · tactic =>
+        refine hRetInit fun ⟨hpNe0, hcNe0, _, hpAl, hcAl, _, hC⟩ => ?_
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hcB, h168, hwLe⟩ :=
+          bwenL0VsolvCompletePre_dims hC
+        first
+        | exact hpNe0 (by assumption)
+        | exact hcNe0 (by assumption)
+        | exact (by assumption : ((probPtr ||| plen) &&& 7#64) ≠ 0#64) hpAl
+        | exact (by assumption : ((cfgPtr ||| clen) &&& 7#64) ≠ 0#64) hcAl
+        | (have hlt : clen.toNat < 24 := (by assumption); omega)
+        | (have hlt : wlen.toNat < 168 := (by assumption); omega)
+    · tactic =>
+        refine hRetInit fun ⟨hpNe0, hcNe0, _, hpAl, hcAl, _, hC⟩ => ?_
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hcB, h168, hwLe⟩ :=
+          bwenL0VsolvCompletePre_dims hC
+        first
+        | exact hpNe0 (by assumption)
+        | exact hcNe0 (by assumption)
+        | exact (by assumption : ((probPtr ||| plen) &&& 7#64) ≠ 0#64) hpAl
+        | exact (by assumption : ((cfgPtr ||| clen) &&& 7#64) ≠ 0#64) hcAl
+        | (have hlt : clen.toNat < 24 := (by assumption); omega)
+        | (have hlt : wlen.toNat < 168 := (by assumption); omega)
+    · ftactic =>
+        have hprobNe0 : probPtr ≠ 0#64 := by assumption
+        have hprobAlign : ((probPtr ||| plen) &&& 7#64) = 0#64 := by assumption
+        have hwGe168 : 168 ≤ wBs.length := by
+          have h1 : 168 ≤ wlen.toNat := by assumption
+          omega
+        have hcGe24 : 24 ≤ cBs.length := by
+          have h1 : ¬(clen.toNat < 24) := by assumption
+          omega
+        have hcMod8 : cBs.length % 8 = 0 := by
+          have h1 := mod8_of_or_and7 cfgPtr clen (by assumption); omega
+        have hmNext : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits,
+            bwenErrBadBuf, 0#64, 0#64, 0#64] ⋆ bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆
+            bytes (workPtr + 64#64) (wBs.drop 64) ⋆ R) mInit := by
+          unfold OpaqueFrame at hmInit; exact sep_cast hmInit (by ac_rfl)
+        exact (l0_post_temp_parse_wp (X := X) hParse hWorkBytes hValL0 hDfs rfl rfl rfl
+          hpLen.symm hcLen.symm hwLen.symm hp60 hc60 hw60 hprobNe0 hprobAlign
+          hpNoWrap hwNoWrap hcNoWrap hwMod8 hwGe168 hcGe24 hcMod8 hmNext hQ)
+
+set_option maxRecDepth 2000 in
+set_option maxHeartbeats 500000 in
 public theorem bwen_l0_vsolv_solve_and_check_bytes_wp (Γ : Env)
     (hParse : Γ.Has "bwen_parse_prob_bytes" bwenParseProbBytesSpec)
     (hWorkBytes : Γ.Has "bwen_l0_vsolv_work_bytes" bwenL0VsolvWorkBytesSpec)
@@ -1418,15 +1789,42 @@ public theorem bwen_l0_vsolv_solve_and_check_bytes_wp (Γ : Env)
     ∀ xs m Q X, bwenL0VsolvSolveAndCheckBytesSpec xs m Q X →
       Func.wp Γ bwen_l0_vsolv_solve_and_check_bytes_body xs m Q X := by
   rintro ⟨probPtr, plen, cfgPtr, clen, workPtr, wlen, ⟨⟩⟩ mem Q X
-    ⟨pBs, cBs, wBs, R, hm, hpLen, hcLen, hwLen, hp60, hc60, hw60, hQ⟩
+    ⟨pBs, cBs, wBs, R, hm, hpLen, hcLen, hwLen, hp60, hc60, hw60,
+      hpNoWrap, hwNoWrap, hcNoWrap, hQ⟩
   unfold Func.wp bwen_l0_vsolv_solve_and_check_bytes_body
-  have hRet0Same : Q (0#64, ()) mem :=
+  have hRet0Same :
+      ¬AlignCompletePre probPtr plen cfgPtr clen workPtr wlen pBs cBs wBs.length →
+      Q (0#64, ()) mem := fun hNoAlign =>
     hQ 0#64 wBs mem rfl (Or.inl rfl) hm (fun h => by cases h)
+      (fun h1 h2 h3 h4 h5 h6 hC => False.elim (hNoAlign ⟨h1, h2, h3, h4, h5, h6, hC⟩))
+      (fun ⟨ows, hows, hne0⟩ hrep _ =>
+        False.elim (hne0 (Solver.SolveEntry.zero_hdr_word6_of_replicate hrep hows)))
   sym =>
     fsteps_nogrp
-    · tactic => exact hRet0Same
-    · tactic => exact hRet0Same
-    · tactic => exact hRet0Same
+    · tactic =>
+        refine hRet0Same fun ⟨_, _, hwNe0, _, _, hwAl, hC⟩ => ?_
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h168, hwLe⟩ :=
+          bwenL0VsolvCompletePre_dims hC
+        first
+        | exact hwNe0 (by assumption)
+        | exact (by assumption : ((workPtr ||| wlen) &&& 7#64) ≠ 0#64) hwAl
+        | (have hlt : wlen.toNat < 64 := (by assumption); omega)
+    · tactic =>
+        refine hRet0Same fun ⟨_, _, hwNe0, _, _, hwAl, hC⟩ => ?_
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h168, hwLe⟩ :=
+          bwenL0VsolvCompletePre_dims hC
+        first
+        | exact hwNe0 (by assumption)
+        | exact (by assumption : ((workPtr ||| wlen) &&& 7#64) ≠ 0#64) hwAl
+        | (have hlt : wlen.toNat < 64 := (by assumption); omega)
+    · tactic =>
+        refine hRet0Same fun ⟨_, _, hwNe0, _, _, hwAl, hC⟩ => ?_
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h168, hwLe⟩ :=
+          bwenL0VsolvCompletePre_dims hC
+        first
+        | exact hwNe0 (by assumption)
+        | exact (by assumption : ((workPtr ||| wlen) &&& 7#64) ≠ 0#64) hwAl
+        | (have hlt : wlen.toNat < 64 := (by assumption); omega)
     · -- `work != NULL`, `wlen >= 64`, 8-byte aligned: write initial 64-byte header
       ftactic =>
         have hwGe64 : 64 ≤ wBs.length := by
@@ -1448,21 +1846,25 @@ public theorem bwen_l0_vsolv_solve_and_check_bytes_wp (Γ : Env)
         let hdr0 : List (BitVec 64) := [h0, h1, h2, h3, h4, h5, h6, h7]
         have hhdr0L : hdr0.length = 8 := rfl
         have hRet0Hdr : ∀ (hdr : List (BitVec 64)) (m0 : Mem 64),
-            hdr.length = 8 →
+            hdr.length = 8 → hdr.getD 6 0#64 = 0#64 →
             (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆
               array64 workPtr hdr ⋆ bytes (workPtr + 64#64) (wBs.drop 64) ⋆ R) m0 →
+            ¬AlignCompletePre probPtr plen cfgPtr clen workPtr wlen pBs cBs wBs.length →
             Q (0#64, ()) m0 := by
-          intro hdr m0 hL hm0
+          intro hdr m0 hL h6 hm0 hNoAlign
           let wBs' := bytes64 hdr ++ wBs.drop 64
           have hlen' : wBs'.length = wBs.length := by
             dsimp only [wBs']; rw [List.length_append, bytes64_length_eq, hL, List.length_drop]
             omega
-          refine hQ 0#64 wBs' m0 hlen' (Or.inl rfl) ?_ (fun h => by cases h)
-          have hsp := bytes_split_at workPtr wBs' 64 (by omega) (by omega)
           have ht : wBs'.take 64 = bytes64 hdr := by
             dsimp only [wBs']
             have h64 : (bytes64 hdr).length = 64 := by rw [bytes64_length_eq, hL]
             rw [← h64, List.take_left]
+          refine hQ 0#64 wBs' m0 hlen' (Or.inl rfl) ?_ (fun h => by cases h)
+            (fun h1 h2 h3 h4 h5 h6 hC => False.elim (hNoAlign ⟨h1, h2, h3, h4, h5, h6, hC⟩))
+            (fun ⟨ows, hows, hne0⟩ _ _ =>
+              False.elim (hne0 (hdr_init_word6_zero h6 ht hows)))
+          have hsp := bytes_split_at workPtr wBs' 64 (by omega) (by omega)
           have hd : wBs'.drop 64 = wBs.drop 64 := by
             dsimp only [wBs']
             have h64 : (bytes64 hdr).length = 64 := by rw [bytes64_length_eq, hL]
@@ -1474,49 +1876,38 @@ public theorem bwen_l0_vsolv_solve_and_check_bytes_wp (Γ : Env)
         have hmH0 : (array64 workPtr hdr0 ⋆ OpaqueFrame Rh0) mem := by
           unfold OpaqueFrame; dsimp only [Rh0]; rw [hHdrSplit] at hm; exact sep_cast hm (by ac_rfl)
         dsimp only [hdr0] at hmH0
-        clear hm
+        clear hm hRet0Same hHdrSplit
         let initHdr : List (BitVec 64) :=
           [0#64, ivNInfBits, ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, 0#64, 0#64]
-        have hRetInit : ∀ m', (array64 workPtr initHdr ⋆ OpaqueFrame Rh0) m' → Q (0#64, ()) m' := by
-          intro m' hm'
-          refine hRet0Hdr initHdr m' rfl ?_
-          unfold OpaqueFrame at hm'; dsimp only [Rh0] at hm'; exact sep_cast hm' (by ac_rfl)
+        have hCont : ∀ mInit, (array64 workPtr initHdr ⋆ OpaqueFrame Rh0) mInit →
+            wp Γ Q X (l0PostHdrInitSub probPtr plen cfgPtr clen workPtr wlen) mInit := by
+          intro mInit hmInit
+          have hRetInit :
+              ¬AlignCompletePre probPtr plen cfgPtr clen workPtr wlen pBs cBs wBs.length →
+              Q (0#64, ()) mInit := fun hNoAlign => by
+            refine hRet0Hdr initHdr mInit rfl rfl ?_ hNoAlign
+            unfold OpaqueFrame at hmInit; dsimp only [Rh0] at hmInit
+            exact sep_cast hmInit (by ac_rfl)
+          exact l0_post_hdr_init_wp hParse hWorkBytes hValL0 hDfs hpLen hcLen hwLen
+            hp60 hc60 hw60 hpNoWrap hwNoWrap hcNoWrap hwMod8 hmInit hRetInit
+            (fun rc wOut m' hL' hrc hm' hWit hComp =>
+              hQ rc wOut m' hL' hrc hm' hWit
+                (fun _ _ _ _ _ _ hC => hComp hC)
+                (fun _ _ hC => hComp hC))
+        clear hParse hWorkBytes hValL0 hDfs hQ hRet0Hdr hpLen hcLen hwLen hp60 hc60 hw60
+          hpNoWrap hwNoWrap hcNoWrap hwGe64 hwMod8 hhdr0L
         sym =>
-          fsteps
-          · tactic =>
-              exact hRetInit _
-                (by dsimp only [initHdr, ivNInfBits, ivPInfBits, bwenErrBadBuf]; framecalc)
-          · tactic =>
-              exact hRetInit _
-                (by dsimp only [initHdr, ivNInfBits, ivPInfBits, bwenErrBadBuf]; framecalc)
-          · tactic =>
-              exact hRetInit _
-                (by dsimp only [initHdr, ivNInfBits, ivPInfBits, bwenErrBadBuf]; framecalc)
-          · tactic =>
-              exact hRetInit _
-                (by dsimp only [initHdr, ivNInfBits, ivPInfBits, bwenErrBadBuf]; framecalc)
-          · tactic =>
-              exact hRetInit _
-                (by dsimp only [initHdr, ivNInfBits, ivPInfBits, bwenErrBadBuf]; framecalc)
-          · ftactic =>
-              have hwGe168 : 168 ≤ wBs.length := by
-                have h1 : 168 ≤ wlen.toNat := by assumption
-                omega
-              have hcGe24 : 24 ≤ cBs.length := by
-                have h1 : ¬(clen.toNat < 24) := by assumption
-                omega
-              have hcMod8 : cBs.length % 8 = 0 := by
-                have h1 := mod8_of_or_and7 cfgPtr clen (by assumption); omega
-              refine wp_with_mem (P := array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits,
-                  bwenErrBadBuf, 0#64, 0#64, 0#64] ⋆ bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆
-                  bytes (workPtr + 64#64) (wBs.drop 64) ⋆ R) ?_ (fun _ hmNext => ?_)
-              · suffices h1 : (array64 workPtr initHdr ⋆ OpaqueFrame Rh0) _ by
-                  unfold OpaqueFrame at h1; dsimp only [Rh0, initHdr] at h1
-                  exact sep_cast h1 (by ac_rfl)
+          fsteps_nogrp; fstep; fsteps_nogrp; fstep; fsteps_nogrp; fstep; fsteps_nogrp; fstep
+          fsteps_nogrp; fstep; fsteps_nogrp; fstep; fsteps_nogrp; fstep; fsteps_nogrp; fstep
+          fsteps_nogrp; fstep; fsteps_nogrp; fstep; fsteps_nogrp; fstep
+          ftactic =>
+            have hJ0 : ∀ mInit, (array64 workPtr initHdr ⋆ OpaqueFrame Rh0) mInit → J () mInit :=
+              fun mInit hmInit => hJ () mInit (hCont mInit hmInit)
+            clear hJ hCont
+            sym =>
+              fsteps_nogrp
+              tactic =>
                 dsimp only [initHdr, ivNInfBits, ivPInfBits, bwenErrBadBuf]; framecalc
-              · fsplit_wp (l0_post_temp_parse_wp hParse hWorkBytes hValL0 hDfs rfl rfl
-                  hpLen.symm hcLen.symm hwLen.symm hp60 hc60 hw60 hwMod8 hwGe168 hcGe24 hcMod8
-                  hmNext hQ)
 
 #assert_std3 bwen_l0_vsolv_solve_and_check_bytes_wp
 

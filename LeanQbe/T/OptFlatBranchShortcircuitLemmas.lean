@@ -79,6 +79,10 @@ private theorem shiftTFlat_unshiftTFlat (d : Nat) {rs : List Ty} :
     dsimp only [hasVarTFlat] at h
     dsimp only [unshiftTFlat]; unfold shiftTFlat
     rw [shiftTFlat_unshiftTFlat (d + 1) k h]
+  | .fnAddr sym k, h => by
+    dsimp only [hasVarTFlat] at h
+    dsimp only [unshiftTFlat]; unfold shiftTFlat
+    rw [shiftTFlat_unshiftTFlat (d + 1) k h]
   | .load t a k, h => by
     dsimp only [hasVarTFlat] at h; simp only [Bool.or_eq_false_iff] at h
     dsimp only [unshiftTFlat]; unfold shiftTFlat
@@ -96,6 +100,11 @@ private theorem shiftTFlat_unshiftTFlat (d : Nat) {rs : List Ty} :
     dsimp only [hasVarTFlat] at h; simp only [Bool.or_eq_false_iff] at h
     dsimp only [unshiftTFlat]; unfold shiftTFlat
     rw [shiftArgAbove_unshiftArg d idx h.1.1, shiftTupAbove_unshiftArgs d args h.1.2,
+      shiftTFlat_unshiftTFlat (d + bs.length) k h.2]
+  | .callInd fn bs args k, h => by
+    dsimp only [hasVarTFlat] at h; simp only [Bool.or_eq_false_iff] at h
+    dsimp only [unshiftTFlat]; unfold shiftTFlat
+    rw [shiftArgAbove_unshiftArg d fn h.1.1, shiftTupAbove_unshiftArgs d args h.1.2,
       shiftTFlat_unshiftTFlat (d + bs.length) k h.2]
   | .jnz c t e, h => by
     dsimp only [hasVarTFlat] at h; simp only [Bool.or_eq_false_iff] at h
@@ -190,10 +199,12 @@ private theorem callsOk_unshiftTFlat {allowed : List SigEntry} {exits : List Sym
     PassFlatKit.callsOkTF allowed exits (unshiftTFlat d tf)
   | .let_ (ts := ts) _ k, h => callsOk_unshiftTFlat (d + ts.length) k h
   | .roAddr _ k, h => callsOk_unshiftTFlat (d + 1) k h
+  | .fnAddr _ k, h => callsOk_unshiftTFlat (d + 1) k h
   | .load _ _ k, h => callsOk_unshiftTFlat (d + 1) k h
   | .store _ _ k, h => callsOk_unshiftTFlat d k h
   | .call _ bs _ k _, h => ⟨h.1, callsOk_unshiftTFlat (d + bs.length) k h.2⟩
   | .callTable _ bs _ _ k, h => ⟨h.1, callsOk_unshiftTFlat (d + bs.length) k h.2⟩
+  | .callInd _ bs _ k, h => callsOk_unshiftTFlat (d + bs.length) k h
   | .jnz _ t e, h => ⟨callsOk_unshiftTFlat d t h.1, callsOk_unshiftTFlat d e h.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
   | .exit _ _, h => h
@@ -287,6 +298,10 @@ private theorem wfCheck_swapVarTFlat {rs : List Ty} (GPre : List Ty) (t₁ t₂ 
     dsimp only [swapVarTFlat, TFlat.wfCheck]
     have ih := wfCheck_swapVarTFlat (i64 :: GPre) t₁ t₂ GPost D k
     rw [List.length_cons] at ih; exact ih
+  | .fnAddr _ k => by
+    dsimp only [swapVarTFlat, TFlat.wfCheck]
+    have ih := wfCheck_swapVarTFlat (i64 :: GPre) t₁ t₂ GPost D k
+    rw [List.length_cons] at ih; exact ih
   | .load t a k => by
     dsimp only [swapVarTFlat]; rw [wfCheck_load_eq, wfCheck_load_eq, checkArg_swapVarArg]
     have ih := wfCheck_swapVarTFlat (t :: GPre) t₁ t₂ GPost D k
@@ -302,6 +317,12 @@ private theorem wfCheck_swapVarTFlat {rs : List Ty} (GPre : List Ty) (t₁ t₂ 
   | .callTable tbl bs idx args k => by
     dsimp only [swapVarTFlat]
     rw [wfCheck_callTable_eq, wfCheck_callTable_eq, checkArg_swapVarArg, checkArgs_swapVarArgs]
+    have ih := wfCheck_swapVarTFlat (pushTypes bs GPre) t₁ t₂ GPost D k
+    rw [pushTypes_length, ← pushTypes_append, ← pushTypes_append] at ih
+    rw [ih]
+  | .callInd fn bs args k => by
+    dsimp only [swapVarTFlat]
+    rw [wfCheck_callInd_eq, wfCheck_callInd_eq, checkArg_swapVarArg, checkArgs_swapVarArgs]
     have ih := wfCheck_swapVarTFlat (pushTypes bs GPre) t₁ t₂ GPost D k
     rw [pushTypes_length, ← pushTypes_append, ← pushTypes_append] at ih
     rw [ih]
@@ -361,6 +382,11 @@ private theorem denote_swapVarTFlat (V : Ty → Type) (L : List Ty → Type) {rs
     congr 1; funext v
     have ih := denote_swapVarTFlat V L v₁ v₂ k (⟨i64, v⟩ :: vsPre) vsPost ls
     rw [List.length_cons] at ih; exact ih
+  | .fnAddr sym k, vsPre, vsPost, ls => by
+    dsimp only [swapVarTFlat, denote]
+    congr 1; funext v
+    have ih := denote_swapVarTFlat V L v₁ v₂ k (⟨i64, v⟩ :: vsPre) vsPost ls
+    rw [List.length_cons] at ih; exact ih
   | .load t a k, vsPre, vsPost, ls => by
     dsimp only [swapVarTFlat]; rw [denote_load_eq, denote_load_eq, denoteArg_swapVarArg]
     cases denoteArg (vsPre ++ ⟨t₁, v₁⟩ :: ⟨t₂, v₂⟩ :: vsPost) a with
@@ -394,6 +420,19 @@ private theorem denote_swapVarTFlat (V : Ty → Type) (L : List Ty → Type) {rs
     cases denoteArg (vsPre ++ ⟨t₁, v₁⟩ :: ⟨t₂, v₂⟩ :: vsPost) idx with
     | none => rfl
     | some idx' =>
+      cases denoteArgs (vsPre ++ ⟨t₁, v₁⟩ :: ⟨t₂, v₂⟩ :: vsPost) args with
+      | none => rfl
+      | some args' =>
+        dsimp only; congr 1; funext res
+        have ih := denote_swapVarTFlat V L v₁ v₂ k (pushTup res vsPre) vsPost ls
+        rw [pushTup_length, ← pushTup_append, ← pushTup_append] at ih
+        exact ih
+  | .callInd fn bs args k, vsPre, vsPost, ls => by
+    dsimp only [swapVarTFlat]
+    rw [denote_callInd_eq, denote_callInd_eq, denoteArg_swapVarArg, denoteArgs_swapVarArgs]
+    cases denoteArg (vsPre ++ ⟨t₁, v₁⟩ :: ⟨t₂, v₂⟩ :: vsPost) fn with
+    | none => rfl
+    | some fn' =>
       cases denoteArgs (vsPre ++ ⟨t₁, v₁⟩ :: ⟨t₂, v₂⟩ :: vsPost) args with
       | none => rfl
       | some args' =>
@@ -454,10 +493,12 @@ private theorem callsOk_swapVarTFlat {allowed : List SigEntry} {exits : List Sym
     PassFlatKit.callsOkTF allowed exits (swapVarTFlat d tf)
   | .let_ (ts := ts) _ k, h => callsOk_swapVarTFlat (d + ts.length) k h
   | .roAddr _ k, h => callsOk_swapVarTFlat (d + 1) k h
+  | .fnAddr _ k, h => callsOk_swapVarTFlat (d + 1) k h
   | .load _ _ k, h => callsOk_swapVarTFlat (d + 1) k h
   | .store _ _ k, h => callsOk_swapVarTFlat d k h
   | .call _ bs _ k _, h => ⟨h.1, callsOk_swapVarTFlat (d + bs.length) k h.2⟩
   | .callTable _ bs _ _ k, h => ⟨h.1, callsOk_swapVarTFlat (d + bs.length) k h.2⟩
+  | .callInd _ bs _ k, h => callsOk_swapVarTFlat (d + bs.length) k h
   | .jnz _ t e, h => ⟨callsOk_swapVarTFlat d t h.1, callsOk_swapVarTFlat d e h.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
   | .exit _ _, h => h
@@ -1319,6 +1360,7 @@ private theorem scWalkTFlat_wfCheck (addSubOnly : Bool) (dupB : Nat) {rs : List 
     dsimp only [scWalkTFlat]
     rw [wfCheck_let_eq, h.1, scWalkTFlat_wfCheck addSubOnly dupB k h.2]; rfl
   | .roAddr _ k, G, D, h => scWalkTFlat_wfCheck addSubOnly dupB k h
+  | .fnAddr _ k, G, D, h => scWalkTFlat_wfCheck addSubOnly dupB k h
   | .load t a k, G, D, h => by
     rw [wfCheck_load_eq, Bool.and_eq_true] at h
     dsimp only [scWalkTFlat]
@@ -1335,6 +1377,10 @@ private theorem scWalkTFlat_wfCheck (addSubOnly : Bool) (dupB : Nat) {rs : List 
     rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at h
     dsimp only [scWalkTFlat]
     rw [wfCheck_callTable_eq, h.1.1, h.1.2, scWalkTFlat_wfCheck addSubOnly dupB k h.2]; rfl
+  | .callInd fn bs args k, G, D, h => by
+    rw [wfCheck_callInd_eq, Bool.and_eq_true, Bool.and_eq_true] at h
+    dsimp only [scWalkTFlat]
+    rw [wfCheck_callInd_eq, h.1.1, h.1.2, scWalkTFlat_wfCheck addSubOnly dupB k h.2]; rfl
   | .jnz c t e, G, D, h => by
     rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h
     dsimp only [scWalkTFlat]
@@ -1380,10 +1426,12 @@ private theorem scWalkTFlat_callsOk {allowed : List SigEntry} {exits : List Sym}
     | some r => exact sinkLet?_callsOk addSubOnly 8 dupB false op _ r hs hk'
   | .let_ (ts := _ :: _ :: _) _ k, h => scWalkTFlat_callsOk addSubOnly dupB k h
   | .roAddr _ k, h => scWalkTFlat_callsOk addSubOnly dupB k h
+  | .fnAddr _ k, h => scWalkTFlat_callsOk addSubOnly dupB k h
   | .load _ _ k, h => scWalkTFlat_callsOk addSubOnly dupB k h
   | .store _ _ k, h => scWalkTFlat_callsOk addSubOnly dupB k h
   | .call _ _ _ k _, h => ⟨h.1, scWalkTFlat_callsOk addSubOnly dupB k h.2⟩
   | .callTable _ _ _ _ k, h => ⟨h.1, scWalkTFlat_callsOk addSubOnly dupB k h.2⟩
+  | .callInd _ _ _ k, h => scWalkTFlat_callsOk addSubOnly dupB k h
   | .jnz _ t e, h =>
     ⟨scWalkTFlat_callsOk addSubOnly dupB t h.1, scWalkTFlat_callsOk addSubOnly dupB e h.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
@@ -1448,6 +1496,7 @@ private theorem scWalkTFlat_wp {Γ_env : Env} {rs : List Ty}
       rw [hargs] at h; dsimp only [wp] at h ⊢
       exact Op.wp_mono (fun r hr => scWalkTFlat_wp addSubOnly dupB k (pushTup r vs) ls m hr) h
   | .roAddr _ _, _, _, _ => fun h => False.elim h
+  | .fnAddr _ _, _, _, _ => fun h => False.elim h
   | .load t a k, vs, ls, m => by
     intro h
     dsimp only [scWalkTFlat]; rw [denote_load_eq] at h ⊢
@@ -1491,6 +1540,11 @@ private theorem scWalkTFlat_wp {Γ_env : Env} {rs : List Ty}
         rcases h with ⟨f, hf, P, E, hcall, hk, hx⟩
         exact ⟨f, hf, P, E, hcall,
           fun r m' hp => scWalkTFlat_wp addSubOnly dupB k (pushTup r vs) ls m' (hk r m' hp), hx⟩
+  | .callInd fn _ args _, vs, ls, _ => by
+    intro h
+    rw [denote_callInd_eq] at h
+    cases hf : denoteArg vs fn <;> cases ha : denoteArgs vs args <;>
+      simp only [hf, ha] at h <;> exact False.elim h
   | .jnz c t e, vs, ls, m => by
     intro h
     dsimp only [scWalkTFlat]; rw [denote_jnz_eq] at h ⊢

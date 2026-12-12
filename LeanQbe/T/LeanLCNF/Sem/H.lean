@@ -3,7 +3,6 @@ public import LeanQbe.T.LeanLCNF.Sem.HBase
 public import LeanQbe.T.LeanLCNF.Sem.HPrim
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-public import LeanQbe.T.Logic.ProofKit
 set_option autoImplicit false
 public section
 namespace LeanQbe.T.LeanLCNF.Sem

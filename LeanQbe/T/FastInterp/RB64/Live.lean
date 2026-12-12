@@ -129,7 +129,7 @@ def CoreOp.forEachUse (fns : Array FnInfo) (caller : FnInfo) (ins : CoreOp)
     p c.toNat && p a.toNat && p b.toNat
   | .addc _ _ a b c | .subb _ _ a b c =>
     p a.toNat && p b.toNat && p c.toNat
-  | .movi _ _ | .stackAddr _ _ | .jmp _ | .trap =>
+  | .movi _ _ | .stackAddr _ _ | .roAddr _ _ | .jmp _ | .trap =>
     true
   | .bcall fnIdx argBase _ =>
     match fns[fnIdx.toNat]? with
@@ -137,6 +137,8 @@ def CoreOp.forEachUse (fns : Array FnInfo) (caller : FnInfo) (ins : CoreOp)
     | some callee => rangeAll argBase.toNat callee.arity.toNat p
   | .bcallt _ idxSlot argBase _ arity _ =>
     p idxSlot.toNat && rangeAll argBase.toNat arity.toNat p
+  | .bcalli ptrSlot argBase _ arity _ =>
+    p ptrSlot.toNat && rangeAll argBase.toNat arity.toNat p
   | .bret resBase =>
     rangeAll resBase.toNat caller.retCount.toNat p
 
@@ -196,7 +198,7 @@ def forEachUse (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) (p : Nat →
     f (f (f init c.toNat) a.toNat) b.toNat
   | .addc _ _ a b c | .subb _ _ a b c =>
     f (f (f init a.toNat) b.toNat) c.toNat
-  | .movi _ _ | .stackAddr _ _ | .jmp _ | .trap =>
+  | .movi _ _ | .stackAddr _ _ | .roAddr _ _ | .jmp _ | .trap =>
     init
   | .bcall fnIdx argBase _ =>
     match fns[fnIdx.toNat]? with
@@ -204,6 +206,8 @@ def forEachUse (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) (p : Nat →
     | some callee => foldRange argBase.toNat callee.arity.toNat init f
   | .bcallt _ idxSlot argBase _ arity _ =>
     foldRange argBase.toNat arity.toNat (f init idxSlot.toNat) f
+  | .bcalli ptrSlot argBase _ arity _ =>
+    foldRange argBase.toNat arity.toNat (f init ptrSlot.toNat) f
   | .bret resBase =>
     foldRange resBase.toNat caller.retCount.toNat init f
 
@@ -250,7 +254,7 @@ def CoreOp.def0? : CoreOp → Option Slot
   | .addzw d .. | .subzw d .. | .mulzw d .. | .sllzw d .. | .srazw d .. | .srlzw d ..
   | .addi d .. | .andi d .. | .ori d .. | .xori d .. | .addizw d ..
   | .sllizw d .. | .sraiw d .. | .slli d .. | .srli d .. | .srai d .. | .rori d ..
-  | .mov d .. | .movi d .. | .stackAddr d .. | .neg d .. | .not d ..
+  | .mov d .. | .movi d .. | .stackAddr d .. | .roAddr d .. | .neg d .. | .not d ..
   | .sextb d .. | .sexth d .. | .sextw d .. | .zextw d ..
   | .clz d .. | .ctz d .. | .cpop d .. | .rev8 d ..
   | .udivt d .. | .uremt d .. | .sdivt d .. | .sremt d .. | .udivz d .. | .sdivz d ..
@@ -259,7 +263,7 @@ def CoreOp.def0? : CoreOp → Option Slot
     some d
   | .sb .. | .sh .. | .sw .. | .sd ..
   | .jmp _ | .beqz .. | .bnez .. | .beq .. | .bne .. | .bltu .. | .bgeu ..
-  | .bcall .. | .bcallt .. | .bret _ | .trap =>
+  | .bcall .. | .bcallt .. | .bcalli .. | .bret _ | .trap =>
     none
 
 /-- Extract the primary destination slot of an `OptOp` (every `OptOp` defines `d`). -/
@@ -337,14 +341,30 @@ def instrCallTableInfo? : Instr → Option (UInt32 × Slot × Slot × Slot × UI
   | .amode _ => none
   | .fbr _ => none
 
-/-- Extract `(argBase, retBase)` from `.core (.bcall ..)` or `.core (.bcallt ..)`, or `(0, 0)`. -/
+/-- Extract `(ptrSlot, argBase, retBase, arity, retCount)` if `CoreOp` is `.bcalli`. -/
+def CoreOp.callIndInfo? : CoreOp → Option (Slot × Slot × Slot × UInt16 × UInt16)
+  | .bcalli ptrSlot argBase retBase arity retCount =>
+    some (ptrSlot, argBase, retBase, arity, retCount)
+  | _ => none
+
+/-- Extract `(ptrSlot, argBase, retBase, arity, retCount)` if `ins` is `.core (.bcalli ..)`. -/
+def instrCallIndInfo? : Instr → Option (Slot × Slot × Slot × UInt16 × UInt16)
+  | .core i => i.callIndInfo?
+  | .opt _ => none
+  | .amode _ => none
+  | .fbr _ => none
+
+/-- Extract `(argBase, retBase)` from `.bcall`/`.bcallt`/`.bcalli`, or `(0, 0)`. -/
 def instrCallBases (ins : Instr) : Slot × Slot :=
   match instrCallInfo? ins with
   | some (_, argBase, retBase) => (argBase, retBase)
   | none =>
     match instrCallTableInfo? ins with
     | some (_, _, argBase, retBase, _, _) => (argBase, retBase)
-    | none => (0, 0)
+    | none =>
+      match instrCallIndInfo? ins with
+      | some (_, argBase, retBase, _, _) => (argBase, retBase)
+      | none => (0, 0)
 
 /-- Extract `resBase` from `.core (.bret ..)`, or `0` otherwise. -/
 def CoreOp.retBase : CoreOp → Slot
@@ -369,10 +389,13 @@ def isDefSlot (fns : Array FnInfo) (ins : Instr) (v : Nat) : Bool :=
     match instrCallTableInfo? ins with
     | some (_, _, _, retBase, _, retCount) => inRange retBase.toNat retCount.toNat v
     | none =>
-      match instrDef1? ins, instrDef0? ins with
-      | some d1, some d0 => v == d0.toNat || v == d1.toNat
-      | none, some d0 => v == d0.toNat
-      | _, _ => false
+      match instrCallIndInfo? ins with
+      | some (_, _, retBase, _, retCount) => inRange retBase.toNat retCount.toNat v
+      | none =>
+        match instrDef1? ins, instrDef0? ins with
+        | some d1, some d0 => v == d0.toNat || v == d1.toNat
+        | none, some d0 => v == d0.toNat
+        | _, _ => false
 
 /-- Collect slot indices written by `ins`. -/
 def instrDefs (fns : Array FnInfo) (ins : Instr) : List Nat :=
@@ -386,10 +409,14 @@ def instrDefs (fns : Array FnInfo) (ins : Instr) : List Nat :=
     | some (_, _, _, retBase, _, retCount) =>
       (List.range retCount.toNat).map (retBase.toNat + ·)
     | none =>
-      match instrDef1? ins, instrDef0? ins with
-      | some d1, some d0 => [d0.toNat, d1.toNat]
-      | none, some d0 => [d0.toNat]
-      | _, _ => []
+      match instrCallIndInfo? ins with
+      | some (_, _, retBase, _, retCount) =>
+        (List.range retCount.toNat).map (retBase.toNat + ·)
+      | none =>
+        match instrDef1? ins, instrDef0? ins with
+        | some d1, some d0 => [d0.toNat, d1.toNat]
+        | none, some d0 => [d0.toNat]
+        | _, _ => []
 
 /-- Local successor offsets `[0, codeLen)` of instruction `ins` at local offset `k`. -/
 def instrSuccs (entry codeLen k : Nat) (ins : Instr) : List Nat :=
@@ -469,10 +496,14 @@ def clearDefWordBits (fns : Array FnInfo) (ins : Instr)
     | some (_, _, _, retBase, _, retCount) =>
       liveBitClearRange row retBase.toNat retCount.toNat
     | none =>
-      match instrDef1? ins, instrDef0? ins with
-      | some d1, some d0 => liveBitClear (liveBitClear row d0.toNat) d1.toNat
-      | none, some d0 => liveBitClear row d0.toNat
-      | _, _ => row
+      match instrCallIndInfo? ins with
+      | some (_, _, retBase, _, retCount) =>
+        liveBitClearRange row retBase.toNat retCount.toNat
+      | none =>
+        match instrDef1? ins, instrDef0? ins with
+        | some d1, some d0 => liveBitClear (liveBitClear row d0.toNat) d1.toNat
+        | none, some d0 => liveBitClear row d0.toNat
+        | _, _ => row
 
 /-- Single backward bitset liveness sweep over `slice`. -/
 def sweepLiveBackBits (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)

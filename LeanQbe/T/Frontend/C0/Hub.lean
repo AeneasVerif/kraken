@@ -34,6 +34,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.MonoState
 public import LeanQbe.T.Frontend.C0.Cpp.MonoTemplates
 public import LeanQbe.T.Frontend.C0.Cpp.MonoTemplatesCore
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSem
+public import LeanQbe.T.Frontend.C0.Cpp.MoveSemAlias
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemCheck
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
 public import LeanQbe.T.Frontend.C0.Cpp.MultiTuMerge
@@ -41,12 +42,14 @@ public import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.MethodStruct
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.ObjLower
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
+public import LeanQbe.T.Frontend.C0.Cpp.OverloadRank
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.ParseBase
 public import LeanQbe.T.Frontend.C0.Cpp.Parser
 public import LeanQbe.T.Frontend.C0.Cpp.ParserStmt
 public import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
+public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepInfer
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepSummary
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypesRaii

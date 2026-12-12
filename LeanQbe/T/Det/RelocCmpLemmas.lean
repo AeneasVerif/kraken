@@ -43,13 +43,14 @@ public theorem checkAddPtrScal_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   have hof : ∀ x : BitVec 64, BitVec.ofNat 64 x.toNat = x := fun x =>
     BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
   cases kb with
-  | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+  | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
     cases ka with
     | ptr _ b => cases b <;> cases hchk
     | _ => cases hchk
   | scal si =>
     cases ka with
-    | scal _ | wrapLimit _ => cases si <;> cases hchk
+    | scal _ | wrapLimit _ | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases si <;> cases hchk
     | optPtr r bnd =>
       have h1 : checkAddPtrScal cfg (.optPtr r bnd) (.scal si) =
           if r < cfg.numRegions then some (.optPtrOff r) else none := by
@@ -373,7 +374,8 @@ public theorem checkAndPtrMask_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
             rw [← hm_eq, ← hmv_eq] at hh1 hh2
             exact ⟨hr, hsl, off - off % 2 ^ k, sub_mod_mono hlo, by omega, hh1, hh2⟩
     · rw [ite_neg_p hr] at hchk; cases hchk
-  | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
+  | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases hchk
 
 /-! ## 3. Pointer-Region Extractors and Comparison Helpers -/
 
@@ -399,7 +401,8 @@ public theorem boundedPtrRegion?_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
   | hdr r' lo hi st =>
     cases h; rcases hv with ⟨hr, off, _, _, _, hsl, rfl, rfl⟩
     exact ⟨hr, off, hsl, rfl, rfl⟩
-  | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases h
+  | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases h
 
 public theorem isInRegKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : RegionId} {k : RKind}
     (h : isInRegKind r k = true) {v₁ v₂ : BitVec 64} (hv : ValRel cfg ρ₁ ρ₂ k i64 v₁ v₂) :
@@ -426,7 +429,8 @@ public theorem isInRegKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r :
       rw [beq_iff_eq] at h; subst h
       rcases hv with ⟨_, off, _, hoff, _, _, rfl, rfl⟩; exact ⟨off, by omega, rfl, rfl⟩
     | succ _ => cases h
-  | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases h
+  | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases h
 
 public theorem ptrLoOff?_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : RegionId} {k : RKind}
     {lo : Nat} (h : ptrLoOff? r k = some lo) {v₁ v₂ : BitVec 64}
@@ -451,7 +455,8 @@ public theorem ptrLoOff?_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : R
       rcases hv with ⟨_, off, hlo, _, _, hsl, rfl, rfl⟩
       exact ⟨off, hsl, hlo, rfl, rfl⟩
     · rw [ite_neg_p heq] at h; cases h
-  | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases h
+  | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases h
 
 public theorem ptrRegion?_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k : RKind} {r : RegionId}
     (h : ptrRegion? k = some r) {v₁ v₂ : BitVec 64} (hv : ValRel cfg ρ₁ ρ₂ k i64 v₁ v₂) :
@@ -463,7 +468,8 @@ public theorem ptrRegion?_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k : 
     cases h
     rcases hv with ⟨hr, off, _, _, _, _, rfl, rfl⟩
     exact ⟨hr, (bv64_shift_add (ρ₁.base r) (ρ₂.base r) (BitVec.ofNat 64 off)).symm⟩
-  | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases h
+  | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases h
 
 public section
 namespace DetGrind
@@ -753,7 +759,7 @@ private theorem optPtr_zero_cmp_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       | some l =>
         simp only [List.mem_singleton] at href; subst href
         obtain ⟨hl_lt, hl1, hl2⟩ := hlp l rfl
-        exact ⟨hl_lt, fun y₁ y₂ hy1 hy2 _ => by
+        exact ⟨hl_lt, hr, fun y₁ y₂ hy1 hy2 _ => by
           obtain ⟨rfl, rfl⟩ := huniq64 hl1 hl2 y₁ y₂ hy1 hy2
           exact hptr_ok⟩
     rcases ho with rfl | rfl
@@ -809,7 +815,7 @@ private theorem optHdr_zero_cmp_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       | some l =>
         simp only [List.mem_singleton] at href; subst href
         obtain ⟨hl_lt, hl1, hl2⟩ := hlp l rfl
-        exact ⟨hl_lt, fun y₁ y₂ hy1 hy2 _ => by
+        exact ⟨hl_lt, hr, fun y₁ y₂ hy1 hy2 _ => by
           obtain ⟨rfl, rfl⟩ := huniq64 hl1 hl2 y₁ y₂ hy1 hy2
           exact hhdr_ok⟩
     rcases ho with rfl | rfl
@@ -884,7 +890,7 @@ private theorem checkCmpBits_ord_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
       | some l =>
         simp only [List.mem_singleton] at href; subst href
         obtain ⟨hl_lt, hl1, hl2⟩ := hlx l rfl
-        exact ⟨hl_lt, fun y₁ y₂ hy1 hy2 _ => by
+        exact ⟨hl_lt, hr, fun y₁ y₂ hy1 hy2 _ => by
           obtain ⟨rfl, rfl⟩ := huniq64 hl1 hl2 y₁ y₂ hy1 hy2
           exact ⟨hr, ox, by omega, rfl, rfl⟩⟩
   have hmk_gelo : ∀ (lx : Option Nat) {ox oy : Nat} {ky : RKind}
@@ -908,7 +914,7 @@ private theorem checkCmpBits_ord_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
         obtain ⟨oy', hoy', hlo_y, heq1, _⟩ := ptrLoOff?_sound hplo hy
         have hoy_eq := hvp.valid₁.add_ofNat_inj hr hoy hoy' heq1
         obtain ⟨hl_lt, hl1, hl2⟩ := hlx l rfl
-        exact ⟨hl_lt, fun y₁ y₂ hy1 hy2 lo' sl hpr => by
+        exact ⟨hl_lt, hr, fun y₁ y₂ hy1 hy2 lo' sl hpr => by
           obtain ⟨rfl, rfl⟩ := huniq64 hl1 hl2 y₁ y₂ hy1 hy2
           rcases hpr with ⟨_, hsl, ox', hlo', hhi', heqx, _⟩
           have hox_eq := hvp.valid₁.add_ofNat_inj hr hox (by omega) heqx
@@ -951,6 +957,265 @@ private theorem checkCmpBits_ord_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
       fun hf => hmk_strict la hb hob (by
         simp only [CmpOp.evalBits, BitVec.ule_eq_decide, decide_eq_false_iff_not] at hf; omega) hla⟩
 
+private theorem eqNe_eval_of_iff {o : CmpOp} (ho : o = .eq ∨ o = .ne)
+    {x₁ x₂ y₁ y₂ : BitVec 64} (hiff : x₁ = y₁ ↔ x₂ = y₂) :
+    o.evalBits x₁ y₁ = o.evalBits x₂ y₂ := by
+  rcases ho with rfl | rfl
+  · simp only [CmpOp.evalBits]; exact decide_eq_decide.mpr hiff
+  · simp only [CmpOp.evalBits]; exact decide_eq_decide.mpr (not_congr hiff)
+
+private theorem code_pair_eqNe {ρ₁ ρ₂ : Placement} {o : CmpOp} (ho : o = .eq ∨ o = .ne)
+    {x₁ x₂ y₁ y₂ : BitVec 64}
+    (hx : (x₁ = 0 ∧ x₂ = 0) ∨ ∃ f, ρ₁.fnAddr f = some x₁ ∧ ρ₂.fnAddr f = some x₂)
+    (hy : (y₁ = 0 ∧ y₂ = 0) ∨ ∃ g, ρ₁.fnAddr g = some y₁ ∧ ρ₂.fnAddr g = some y₂) :
+    o.evalBits x₁ y₁ = o.evalBits x₂ y₂ := by
+  have hiff : x₁ = y₁ ↔ x₂ = y₂ := by
+    rcases hx with ⟨rfl, rfl⟩ | ⟨f, hf1, hf2⟩
+    · rcases hy with ⟨rfl, rfl⟩ | ⟨g, hg1, hg2⟩
+      · exact Iff.rfl
+      · exact ⟨fun h => absurd h.symm (ρ₁.code.fnNonNull g y₁ hg1),
+               fun h => absurd h.symm (ρ₂.code.fnNonNull g y₂ hg2)⟩
+    · rcases hy with ⟨rfl, rfl⟩ | ⟨g, hg1, hg2⟩
+      · exact ⟨fun h => absurd h (ρ₁.code.fnNonNull f x₁ hf1),
+               fun h => absurd h (ρ₂.code.fnNonNull f x₂ hf2)⟩
+      · constructor
+        · intro h; subst h
+          have hfg := ρ₁.code.fnInj f g x₁ hf1 hg1; subst hfg
+          rw [hf2] at hg2; cases hg2; rfl
+        · intro h; subst h
+          have hfg := ρ₂.code.fnInj f g x₂ hf2 hg2; subst hfg
+          rw [hf1] at hg1; cases hg1; rfl
+  exact eqNe_eval_of_iff ho hiff
+
+private theorem optCode_zero_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {nv : Nat} {vs₁ vs₂ : List ((t : Ty) × Val t)}
+    {o : CmpOp} (ho : o = .eq ∨ o = .ne)
+    {as bs : List Ty} {aks rks : List RKind} (lx : Option Nat) {x₁ x₂ : BitVec 64}
+    (hx : ValRel cfg ρ₁ ρ₂ (.optCodePtr as bs aks rks) i64 x₁ x₂)
+    (hlx : ∀ l, lx = some l →
+      l < nv ∧ lookupLvl vs₁ nv i64 l = some x₁ ∧ lookupLvl vs₂ nv i64 l = some x₂) :
+    o.evalBits x₁ 0#64 = o.evalBits x₂ 0#64 ∧
+    (o.evalBits x₁ 0#64 = true →
+      ∀ ref ∈ (if o == .eq then [] else
+        match lx with | some l => [BranchRef.codePtrNonNull l as bs aks rks] | none => []),
+        BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+    (o.evalBits x₁ 0#64 = false →
+      ∀ ref ∈ (if o == .eq then
+        match lx with | some l => [BranchRef.codePtrNonNull l as bs aks rks] | none => []
+        else []),
+        BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) := by
+  have hx_raw : (x₁ = 0 ∧ x₂ = 0) ∨ ∃ f, ρ₁.fnAddr f = some x₁ ∧ ρ₂.fnAddr f = some x₂ :=
+    hx.imp id fun ⟨f, h1, h2, _, _⟩ => ⟨f, h1, h2⟩
+  have heq := code_pair_eqNe ho hx_raw (Or.inl ⟨rfl, rfl⟩)
+  have hmk : x₁ ≠ 0#64 → ∀ ref ∈ (match lx with
+      | some l => [BranchRef.codePtrNonNull l as bs aks rks] | none => []),
+      BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref := by
+    intro hne ref href
+    cases lx with
+    | none => cases href
+    | some l =>
+      simp only [List.mem_singleton] at href; subst href
+      obtain ⟨hl_lt, hl1, _⟩ := hlx l rfl
+      refine ⟨hl_lt, fun v₁ v₂ hv1 _ hvr => ?_⟩
+      rw [hl1] at hv1; cases hv1
+      rcases hvr with ⟨h0, _⟩ | hok
+      · exact absurd h0 hne
+      · exact hok
+  cases lx with
+  | none =>
+    rcases ho with rfl | rfl
+    · refine ⟨heq, fun _ _ h => by simp at h, fun _ _ h => by simp at h⟩
+    · refine ⟨heq, fun _ _ h => by simp at h, fun _ _ h => by simp at h⟩
+  | some l =>
+    rcases ho with rfl | rfl
+    · refine ⟨heq, fun _ _ h => by simp at h, fun hf ref href => ?_⟩
+      simp only [beq_self_eq_true, ↓reduceIte] at href
+      have hne : x₁ ≠ 0#64 := fun h0 => by simp [CmpOp.evalBits, h0] at hf
+      exact hmk hne ref href
+    · refine ⟨heq, fun ht ref href => ?_, fun _ _ h => by simp at h⟩
+      simp only [beq_iff_eq, reduceCtorEq, ↓reduceIte] at href
+      have hne : x₁ ≠ 0#64 := fun h0 => by simp [CmpOp.evalBits, h0] at ht
+      exact hmk hne ref href
+
+private theorem opt_pair_eqNe {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    (hvp : ValidPair cfg ρ₁ ρ₂) {o : CmpOp} (ho : o = .eq ∨ o = .ne)
+    {r : RegionId} (hr : r < cfg.numRegions) {x₁ x₂ y₁ y₂ : BitVec 64}
+    (hx : (x₁ = 0 ∧ x₂ = 0) ∨ ∃ oa ≤ ρ₁.size r + relocSlack,
+      x₁ = ρ₁.base r + BitVec.ofNat 64 oa ∧ x₂ = ρ₂.base r + BitVec.ofNat 64 oa)
+    (hy : (y₁ = 0 ∧ y₂ = 0) ∨ ∃ ob ≤ ρ₁.size r + relocSlack,
+      y₁ = ρ₁.base r + BitVec.ofNat 64 ob ∧ y₂ = ρ₂.base r + BitVec.ofNat 64 ob) :
+    o.evalBits x₁ y₁ = o.evalBits x₂ y₂ := by
+  have hsz := hvp.sameSize r hr
+  rcases hx with ⟨rfl, rfl⟩ | ⟨oa, hoa, rfl, rfl⟩ <;>
+    rcases hy with ⟨rfl, rfl⟩ | ⟨ob, hob, rfl, rfl⟩
+  · rfl
+  · have h1 := hvp.valid₁.add_ofNat_ne_zero hr hob
+    have h2 := hvp.valid₂.add_ofNat_ne_zero hr (by rw [← hsz]; exact hob)
+    exact eqNe_eval_of_iff ho (by simp [Ne.symm h1, Ne.symm h2])
+  · have h1 := hvp.valid₁.add_ofNat_ne_zero hr hoa
+    have h2 := hvp.valid₂.add_ofNat_ne_zero hr (by rw [← hsz]; exact hoa)
+    exact eqNe_eval_of_iff ho (by simp [h1, h2])
+  · exact eqNe_eval_of_iff ho ⟨fun h => by rw [hvp.valid₁.add_ofNat_inj hr hoa hob h],
+      fun h => by rw [hvp.valid₂.add_ofNat_inj hr (by omega) (by omega) h]⟩
+
+private theorem opt_of_valRel {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {k : RKind} {r : RegionId} {x₁ x₂ : BitVec 64}
+    (hv : ValRel cfg ρ₁ ρ₂ k i64 x₁ x₂)
+    (hkind : (∃ bnd, k = .optPtr r bnd) ∨ (∃ off, k = .optHdr r off) ∨
+      boundedPtrRegion? k = some r ∨ (∃ st, k = .scal (.range 0 0 st))) :
+    (x₁ = 0 ∧ x₂ = 0) ∨ ∃ o ≤ ρ₁.size r + relocSlack,
+      x₁ = ρ₁.base r + BitVec.ofNat 64 o ∧ x₂ = ρ₂.base r + BitVec.ofNat 64 o := by
+  rcases hkind with ⟨bnd, rfl⟩ | ⟨off, rfl⟩ | hbd | ⟨_, rfl⟩
+  · rcases hv.2 with h0 | ⟨ox, hox, h1, h2⟩
+    · exact Or.inl h0
+    · exact Or.inr ⟨ox, by cases bnd <;> simp at hox <;> omega, h1, h2⟩
+  · rcases hv.2 with h0 | ⟨hox, h1, h2⟩
+    · exact Or.inl h0
+    · exact Or.inr ⟨off, hox, h1, h2⟩
+  · obtain ⟨_, ox, hox, h1, h2⟩ := boundedPtrRegion?_sound hbd hv
+    exact Or.inr ⟨ox, hox, h1, h2⟩
+  · rcases hv with ⟨rfl, _, hhi0, _⟩
+    have h0 : x₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+    exact Or.inl ⟨h0, h0⟩
+
+private theorem checkCmpBits_eqNe_noRef {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {nv : Nat} {vs₁ vs₂ : List ((t : Ty) × Val t)} {o : CmpOp}
+    {a₁ a₂ b₁ b₂ : BitVec 64} (heq : o.evalBits a₁ b₁ = o.evalBits a₂ b₂) :
+    ValRel cfg ρ₁ ρ₂ (VarInfo.ofKind (.scal .any)).kind .bool
+      (o.evalBits a₁ b₁) (o.evalBits a₂ b₂) ∧
+    (o.evalBits a₁ b₁ = true → ∀ ref ∈ (VarInfo.ofKind (.scal .any)).trueRefs,
+      BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+    (o.evalBits a₁ b₁ = false → ∀ ref ∈ (VarInfo.ofKind (.scal .any)).falseRefs,
+      BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+    (∀ kb', (VarInfo.ofKind (.scal .any)).knownBool = some kb' → o.evalBits a₁ b₁ = kb') :=
+  ⟨⟨heq, trivial⟩, (fun _ _ h => by cases h), (fun _ _ h => by cases h),
+    (fun _ h => by cases h)⟩
+
+private theorem checkCmpBits_eqNe_ptrCatch {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {nv : Nat} {vs₁ vs₂ : List ((t : Ty) × Val t)}
+    {o : CmpOp} (ho : o = .eq ∨ o = .ne) {ka kb : RKind} {vi : VarInfo}
+    {a₁ a₂ b₁ b₂ : BitVec 64}
+    (ha : ValRel cfg ρ₁ ρ₂ ka i64 a₁ a₂) (hb : ValRel cfg ρ₁ ρ₂ kb i64 b₁ b₂)
+    (h0 : (match ptrRegion? ka, ptrRegion? kb with
+     | some r₁, some r₂ =>
+         if r₁ < cfg.numRegions && r₁ == r₂ then some (.ofKind (.scal .any)) else none
+     | _, _ => none) = some vi) :
+    ValRel cfg ρ₁ ρ₂ vi.kind .bool (o.evalBits a₁ b₁) (o.evalBits a₂ b₂) ∧
+      (o.evalBits a₁ b₁ = true →
+        ∀ ref ∈ vi.trueRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+      (o.evalBits a₁ b₁ = false →
+        ∀ ref ∈ vi.falseRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+      (∀ kb', vi.knownBool = some kb' → o.evalBits a₁ b₁ = kb') := by
+  cases hp1 : ptrRegion? ka with
+  | none => rw [hp1] at h0; cases h0
+  | some r₁ =>
+    cases hp2 : ptrRegion? kb with
+    | none => rw [hp1, hp2] at h0; cases h0
+    | some r₂ =>
+      rw [hp1, hp2] at h0; dsimp only at h0
+      by_cases hcond : (r₁ < cfg.numRegions && r₁ == r₂) = true
+      · rw [ite_pos_p hcond] at h0; cases h0
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
+        rcases hcond with ⟨_, rfl⟩
+        have ha2 := (ptrRegion?_sound hp1 ha).2
+        have hb2 := (ptrRegion?_sound hp2 hb).2
+        exact checkCmpBits_eqNe_noRef (eqNe_eval_of_iff ho ⟨fun h => by rw [ha2, hb2, h],
+          fun h => by
+            rw [ha2, hb2] at h
+            simpa [BitVec.add_sub_cancel] using congrArg (· - ρ₁.delta ρ₂ r₁) h⟩)
+      · rw [ite_neg_p hcond] at h0; cases h0
+
+private theorem checkCmpBits_eqNe_codePtr_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {nv : Nat} {vs₁ vs₂ : List ((t : Ty) × Val t)}
+    {o : CmpOp} (ho : o = .eq ∨ o = .ne) {la lb : Option Nat}
+    {as bs : List Ty} {aks rks : List RKind} {kb : RKind} {vi : VarInfo}
+    (hchk : checkCmpBitsEqNe cfg o la lb (.codePtr as bs aks rks) kb = some vi)
+    {a₁ a₂ b₁ b₂ : BitVec 64}
+    (ha : ValRel cfg ρ₁ ρ₂ (.codePtr as bs aks rks) i64 a₁ a₂)
+    (hb : ValRel cfg ρ₁ ρ₂ kb i64 b₁ b₂) :
+    ValRel cfg ρ₁ ρ₂ vi.kind .bool (o.evalBits a₁ b₁) (o.evalBits a₂ b₂) ∧
+      (o.evalBits a₁ b₁ = true → ∀ ref ∈ vi.trueRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+      (o.evalBits a₁ b₁ = false →
+        ∀ ref ∈ vi.falseRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+      (∀ kb', vi.knownBool = some kb' → o.evalBits a₁ b₁ = kb') := by
+  have ha_raw : ∃ f, ρ₁.fnAddr f = some a₁ ∧ ρ₂.fnAddr f = some a₂ :=
+    let ⟨f, h1, h2, _, _⟩ := ha; ⟨f, h1, h2⟩
+  cases kb with
+  | codePtr _ _ _ _ =>
+    have hb_raw : ∃ f, ρ₁.fnAddr f = some b₁ ∧ ρ₂.fnAddr f = some b₂ :=
+      let ⟨f, h1, h2, _, _⟩ := hb; ⟨f, h1, h2⟩
+    cases hchk; exact checkCmpBits_eqNe_noRef (code_pair_eqNe ho (Or.inr ha_raw) (Or.inr hb_raw))
+  | optCodePtr _ _ _ _ =>
+    have hb_raw : (b₁ = 0 ∧ b₂ = 0) ∨ ∃ f, ρ₁.fnAddr f = some b₁ ∧ ρ₂.fnAddr f = some b₂ :=
+      hb.imp id fun ⟨f, h1, h2, _, _⟩ => ⟨f, h1, h2⟩
+    cases hchk; exact checkCmpBits_eqNe_noRef (code_pair_eqNe ho (Or.inr ha_raw) hb_raw)
+  | scal si =>
+    cases si with
+    | range lo hi _ =>
+      cases lo with
+      | succ _ => cases hchk
+      | zero =>
+        cases hi with
+        | succ _ => cases hchk
+        | zero =>
+          cases hchk
+          rcases hb with ⟨rfl, _, hhi0, _⟩
+          obtain rfl : b₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+          exact checkCmpBits_eqNe_noRef (code_pair_eqNe ho (Or.inr ha_raw) (Or.inl ⟨rfl, rfl⟩))
+    | _ => cases hchk
+  | _ => cases hchk
+
+private theorem checkCmpBits_eqNe_optCodePtr_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {nv : Nat} {vs₁ vs₂ : List ((t : Ty) × Val t)}
+    {o : CmpOp} (ho : o = .eq ∨ o = .ne) {la lb : Option Nat}
+    {as bs : List Ty} {aks rks : List RKind} {kb : RKind} {vi : VarInfo}
+    (hchk : checkCmpBitsEqNe cfg o la lb (.optCodePtr as bs aks rks) kb = some vi)
+    {a₁ a₂ b₁ b₂ : BitVec 64}
+    (ha : ValRel cfg ρ₁ ρ₂ (.optCodePtr as bs aks rks) i64 a₁ a₂)
+    (hb : ValRel cfg ρ₁ ρ₂ kb i64 b₁ b₂)
+    (hla : ∀ l, la = some l →
+      l < nv ∧ lookupLvl vs₁ nv i64 l = some a₁ ∧ lookupLvl vs₂ nv i64 l = some a₂) :
+    ValRel cfg ρ₁ ρ₂ vi.kind .bool (o.evalBits a₁ b₁) (o.evalBits a₂ b₂) ∧
+      (o.evalBits a₁ b₁ = true → ∀ ref ∈ vi.trueRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+      (o.evalBits a₁ b₁ = false →
+        ∀ ref ∈ vi.falseRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
+      (∀ kb', vi.knownBool = some kb' → o.evalBits a₁ b₁ = kb') := by
+  have ha_raw : (a₁ = 0 ∧ a₂ = 0) ∨ ∃ f, ρ₁.fnAddr f = some a₁ ∧ ρ₂.fnAddr f = some a₂ :=
+    ha.imp id fun ⟨f, h1, h2, _, _⟩ => ⟨f, h1, h2⟩
+  cases kb with
+  | codePtr _ _ _ _ =>
+    have hb_raw : ∃ f, ρ₁.fnAddr f = some b₁ ∧ ρ₂.fnAddr f = some b₂ :=
+      let ⟨f, h1, h2, _, _⟩ := hb; ⟨f, h1, h2⟩
+    cases hchk; exact checkCmpBits_eqNe_noRef (code_pair_eqNe ho ha_raw (Or.inr hb_raw))
+  | optCodePtr _ _ _ _ =>
+    have hb_raw : (b₁ = 0 ∧ b₂ = 0) ∨ ∃ f, ρ₁.fnAddr f = some b₁ ∧ ρ₂.fnAddr f = some b₂ :=
+      hb.imp id fun ⟨f, h1, h2, _, _⟩ => ⟨f, h1, h2⟩
+    cases hchk; exact checkCmpBits_eqNe_noRef (code_pair_eqNe ho ha_raw hb_raw)
+  | scal si =>
+    cases si with
+    | range lo hi st =>
+      cases lo with
+      | succ _ => cases hchk
+      | zero =>
+        cases hi with
+        | succ _ => cases hchk
+        | zero =>
+          have h0 : checkCmpBitsEqNe cfg o la lb (.optCodePtr as bs aks rks)
+              (.scal (.range 0 0 st)) =
+              let refs := Option.rec [] (fun l => [BranchRef.codePtrNonNull l as bs aks rks]) la
+              some (if o == .eq then ⟨.scal .any, [], refs, none⟩
+                else ⟨.scal .any, refs, [], none⟩) := by cases la <;> rfl
+          rw [h0] at hchk; cases hchk
+          rcases hb with ⟨rfl, _, hhi0, _⟩
+          obtain rfl : b₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+          obtain ⟨heq, htr, hfl⟩ := optCode_zero_eqNe_sound ho la ha hla
+          cases la <;> (
+            by_cases ho_eq : o == .eq <;>
+              simp only [ho_eq, Bool.false_eq_true, ↓reduceIte] at htr hfl ⊢ <;>
+              exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩)
+    | _ => cases hchk
+  | _ => cases hchk
+
 private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair cfg ρ₁ ρ₂) {nv : Nat} {vs₁ vs₂ : List ((t : Ty) × Val t)}
     {o : CmpOp} (ho : o = .eq ∨ o = .ne) {la lb : Option Nat} {ka kb : RKind} {vi : VarInfo}
@@ -966,100 +1231,10 @@ private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
       (o.evalBits a₁ b₁ = false →
         ∀ ref ∈ vi.falseRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
       (∀ kb', vi.knownBool = some kb' → o.evalBits a₁ b₁ = kb') := by
-  have h0sl : 0 ≤ relocSlack := Nat.zero_le _
-  have hbase_iff (r : RegionId) (hr : r < cfg.numRegions) (oa ob : Nat)
-      (hoa : oa ≤ ρ₁.size r + relocSlack) (hob : ob ≤ ρ₁.size r + relocSlack) :
-      (ρ₁.base r + BitVec.ofNat 64 oa = ρ₁.base r + BitVec.ofNat 64 ob) ↔
-        (ρ₂.base r + BitVec.ofNat 64 oa = ρ₂.base r + BitVec.ofNat 64 ob) := by
-    have hsz := hvp.sameSize r hr
-    constructor
-    · intro h; rw [hvp.valid₁.add_ofNat_inj hr hoa hob h]
-    · intro h; rw [hvp.valid₂.add_ofNat_inj hr (by omega) (by omega) h]
-  have heqNe_of_iff : ∀ {x₁ x₂ y₁ y₂ : BitVec 64}, (x₁ = y₁ ↔ x₂ = y₂) →
-      o.evalBits x₁ y₁ = o.evalBits x₂ y₂ := by
-    intro x₁ x₂ y₁ y₂ hiff
-    rcases ho with rfl | rfl
-    · simp only [CmpOp.evalBits]; exact decide_eq_decide.mpr hiff
-    · simp only [CmpOp.evalBits]; exact decide_eq_decide.mpr (not_congr hiff)
-  have hopt_pair : ∀ {r : RegionId} (hr : r < cfg.numRegions) {x₁ x₂ y₁ y₂ : BitVec 64},
-      ((x₁ = 0 ∧ x₂ = 0) ∨ ∃ oa ≤ ρ₁.size r + relocSlack,
-        x₁ = ρ₁.base r + BitVec.ofNat 64 oa ∧ x₂ = ρ₂.base r + BitVec.ofNat 64 oa) →
-      ((y₁ = 0 ∧ y₂ = 0) ∨ ∃ ob ≤ ρ₁.size r + relocSlack,
-        y₁ = ρ₁.base r + BitVec.ofNat 64 ob ∧ y₂ = ρ₂.base r + BitVec.ofNat 64 ob) →
-      o.evalBits x₁ y₁ = o.evalBits x₂ y₂ := by
-    intro r hr x₁ x₂ y₁ y₂ hx hy
-    rcases hx with ⟨rfl, rfl⟩ | ⟨oa, hoa, rfl, rfl⟩ <;>
-      rcases hy with ⟨rfl, rfl⟩ | ⟨ob, hob, rfl, rfl⟩
-    · rfl
-    · have h1 := hvp.valid₁.add_ofNat_ne_zero hr hob
-      have h2 := hvp.valid₂.add_ofNat_ne_zero hr (by rw [← hvp.sameSize r hr]; exact hob)
-      exact heqNe_of_iff (by simp [Ne.symm h1, Ne.symm h2])
-    · have h1 := hvp.valid₁.add_ofNat_ne_zero hr hoa
-      have h2 := hvp.valid₂.add_ofNat_ne_zero hr (by rw [← hvp.sameSize r hr]; exact hoa)
-      exact heqNe_of_iff (by simp [h1, h2])
-    · exact heqNe_of_iff (hbase_iff r hr oa ob hoa hob)
   have hcomm : ∀ x : BitVec 64, o.evalBits 0#64 x = o.evalBits x 0#64 := fun x => by
     rcases ho with rfl | rfl <;> simp only [CmpOp.evalBits]
     · exact decide_eq_decide.mpr eq_comm
     · exact decide_eq_decide.mpr ne_comm
-  have hnoRef : o.evalBits a₁ b₁ = o.evalBits a₂ b₂ →
-      ValRel cfg ρ₁ ρ₂ (VarInfo.ofKind (.scal .any)).kind .bool
-        (o.evalBits a₁ b₁) (o.evalBits a₂ b₂) ∧
-      (o.evalBits a₁ b₁ = true → ∀ ref ∈ (VarInfo.ofKind (.scal .any)).trueRefs,
-        BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
-      (o.evalBits a₁ b₁ = false → ∀ ref ∈ (VarInfo.ofKind (.scal .any)).falseRefs,
-        BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
-      (∀ kb', (VarInfo.ofKind (.scal .any)).knownBool = some kb' → o.evalBits a₁ b₁ = kb') :=
-    fun heq => ⟨⟨heq, trivial⟩, (fun _ _ h => by cases h), (fun _ _ h => by cases h),
-      (fun _ h => by cases h)⟩
-  have hopt_of : ∀ {k : RKind} {r : RegionId} {x₁ x₂ : BitVec 64},
-      ValRel cfg ρ₁ ρ₂ k i64 x₁ x₂ →
-      ((∃ bnd, k = .optPtr r bnd) ∨ (∃ off, k = .optHdr r off) ∨
-        boundedPtrRegion? k = some r ∨ (∃ st, k = .scal (.range 0 0 st))) →
-      (x₁ = 0 ∧ x₂ = 0) ∨ ∃ o ≤ ρ₁.size r + relocSlack,
-        x₁ = ρ₁.base r + BitVec.ofNat 64 o ∧ x₂ = ρ₂.base r + BitVec.ofNat 64 o := by
-    intro k r x₁ x₂ hv hkind
-    rcases hkind with ⟨bnd, rfl⟩ | ⟨off, rfl⟩ | hbd | ⟨_, rfl⟩
-    · rcases hv.2 with h0 | ⟨ox, hox, h1, h2⟩
-      · exact Or.inl h0
-      · exact Or.inr ⟨ox, by cases bnd <;> simp at hox <;> omega, h1, h2⟩
-    · rcases hv.2 with h0 | ⟨hox, h1, h2⟩
-      · exact Or.inl h0
-      · exact Or.inr ⟨off, hox, h1, h2⟩
-    · obtain ⟨_, ox, hox, h1, h2⟩ := boundedPtrRegion?_sound hbd hv
-      exact Or.inr ⟨ox, hox, h1, h2⟩
-    · rcases hv with ⟨rfl, _, hhi0, _⟩
-      have h0 : x₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
-      exact Or.inl ⟨h0, h0⟩
-  have hptr_catch :
-      (match ptrRegion? ka, ptrRegion? kb with
-       | some r₁, some r₂ =>
-           if r₁ < cfg.numRegions && r₁ == r₂ then some (.ofKind (.scal .any)) else none
-       | _, _ => none) = some vi →
-      ValRel cfg ρ₁ ρ₂ vi.kind .bool (o.evalBits a₁ b₁) (o.evalBits a₂ b₂) ∧
-        (o.evalBits a₁ b₁ = true →
-          ∀ ref ∈ vi.trueRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
-        (o.evalBits a₁ b₁ = false →
-          ∀ ref ∈ vi.falseRefs, BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) ∧
-        (∀ kb', vi.knownBool = some kb' → o.evalBits a₁ b₁ = kb') := by
-    intro h0
-    cases hp1 : ptrRegion? ka with
-    | none => rw [hp1] at h0; cases h0
-    | some r₁ =>
-      cases hp2 : ptrRegion? kb with
-      | none => rw [hp1, hp2] at h0; cases h0
-      | some r₂ =>
-        rw [hp1, hp2] at h0; dsimp only at h0
-        by_cases hcond : (r₁ < cfg.numRegions && r₁ == r₂) = true
-        · rw [ite_pos_p hcond] at h0; cases h0
-          simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-          rcases hcond with ⟨hr, rfl⟩
-          have ha2 := (ptrRegion?_sound hp1 ha).2
-          have hb2 := (ptrRegion?_sound hp2 hb).2
-          exact hnoRef (heqNe_of_iff ⟨fun h => by rw [ha2, hb2, h], fun h => by
-            rw [ha2, hb2] at h
-            simpa [BitVec.add_sub_cancel] using congrArg (· - ρ₁.delta ρ₂ r₁) h⟩)
-        · rw [ite_neg_p hcond] at h0; cases h0
   have hbd_kb : ∀ {r : RegionId},
       ((∃ bnd, ka = .optPtr r bnd) ∨ (∃ off, ka = .optHdr r off)) →
       (match boundedPtrRegion? kb with
@@ -1081,9 +1256,10 @@ private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
       · rw [ite_pos_p hc] at h0; cases h0
         simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
         rcases hc with ⟨hr, hreq⟩; subst hreq
-        have hka_opt := hka_kind.elim (fun h => hopt_of ha (Or.inl h))
-          (fun h => hopt_of ha (Or.inr (Or.inl h)))
-        exact hnoRef (hopt_pair hr hka_opt (hopt_of hb (Or.inr (Or.inr (Or.inl hbd)))))
+        have hka_opt := hka_kind.elim (fun h => opt_of_valRel ha (Or.inl h))
+          (fun h => opt_of_valRel ha (Or.inr (Or.inl h)))
+        exact checkCmpBits_eqNe_noRef
+          (opt_pair_eqNe hvp ho hr hka_opt (opt_of_valRel hb (Or.inr (Or.inr (Or.inl hbd)))))
       · rw [ite_neg_p hc] at h0; cases h0
   have hbd_ka : ∀ {r' : RegionId},
       ((∃ bnd, kb = .optPtr r' bnd) ∨ (∃ off, kb = .optHdr r' off)) →
@@ -1106,9 +1282,10 @@ private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
       · rw [ite_pos_p hc] at h0; cases h0
         simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
         rcases hc with ⟨hr, hreq⟩; subst hreq
-        have hkb_opt := hkb_kind.elim (fun h => hopt_of hb (Or.inl h))
-          (fun h => hopt_of hb (Or.inr (Or.inl h)))
-        exact hnoRef (hopt_pair hr (hopt_of ha (Or.inr (Or.inr (Or.inl hbd)))) hkb_opt)
+        have hkb_opt := hkb_kind.elim (fun h => opt_of_valRel hb (Or.inl h))
+          (fun h => opt_of_valRel hb (Or.inr (Or.inl h)))
+        exact checkCmpBits_eqNe_noRef
+          (opt_pair_eqNe hvp ho hr (opt_of_valRel ha (Or.inr (Or.inr (Or.inl hbd)))) hkb_opt)
       · rw [ite_neg_p hc] at h0; cases h0
   have hsame_opt : ∀ {r r' : RegionId},
       ((∃ bnd, ka = .optPtr r bnd) ∨ (∃ off, ka = .optHdr r off)) →
@@ -1125,11 +1302,11 @@ private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
     · rw [ite_pos_p hc] at h0; cases h0
       simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
       rcases hc with ⟨hr, rfl⟩
-      have h1 := hka_k.elim (fun h => hopt_of ha (Or.inl h))
-        (fun h => hopt_of ha (Or.inr (Or.inl h)))
-      have h2 := hkb_k.elim (fun h => hopt_of hb (Or.inl h))
-        (fun h => hopt_of hb (Or.inr (Or.inl h)))
-      exact hnoRef (hopt_pair hr h1 h2)
+      have h1 := hka_k.elim (fun h => opt_of_valRel ha (Or.inl h))
+        (fun h => opt_of_valRel ha (Or.inr (Or.inl h)))
+      have h2 := hkb_k.elim (fun h => opt_of_valRel hb (Or.inl h))
+        (fun h => opt_of_valRel hb (Or.inr (Or.inl h)))
+      exact checkCmpBits_eqNe_noRef (opt_pair_eqNe hvp ho hr h1 h2)
     · rw [ite_neg_p hc] at h0; cases h0
   cases ka with
   | optPtrOff _ | wrapLimit _ =>
@@ -1139,11 +1316,14 @@ private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
       | range lo hi _ => cases lo <;> cases hi <;> cases hchk
       | _ => cases hchk
     | _ => cases hchk
+  | codePtr _ _ _ _ => exact checkCmpBits_eqNe_codePtr_sound ho hchk ha hb
+  | optCodePtr _ _ _ _ => exact checkCmpBits_eqNe_optCodePtr_sound ho hchk ha hb hla
   | optPtr r bnd =>
     cases kb with
     | optPtr r' _ => exact hsame_opt (Or.inl ⟨_, rfl⟩) (Or.inl ⟨_, rfl⟩) hchk
     | optHdr r' _ => exact hsame_opt (Or.inl ⟨_, rfl⟩) (Or.inr ⟨_, rfl⟩) hchk
-    | ptr _ _ | hdr _ _ _ _ | optPtrOff _ | wrapLimit _ => exact hbd_kb (Or.inl ⟨_, rfl⟩) hchk
+    | ptr _ _ | hdr _ _ _ _ | optPtrOff _ | wrapLimit _
+    | codePtr _ _ _ _ | optCodePtr _ _ _ _ => exact hbd_kb (Or.inl ⟨_, rfl⟩) hchk
     | scal si =>
       cases si with
       | range lo hi st =>
@@ -1175,7 +1355,8 @@ private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
     cases kb with
     | optHdr r' _ => exact hsame_opt (Or.inr ⟨_, rfl⟩) (Or.inr ⟨_, rfl⟩) hchk
     | optPtr r' _ => exact hsame_opt (Or.inr ⟨_, rfl⟩) (Or.inl ⟨_, rfl⟩) hchk
-    | ptr _ _ | hdr _ _ _ _ | optPtrOff _ | wrapLimit _ => exact hbd_kb (Or.inr ⟨_, rfl⟩) hchk
+    | ptr _ _ | hdr _ _ _ _ | optPtrOff _ | wrapLimit _
+    | codePtr _ _ _ _ | optCodePtr _ _ _ _ => exact hbd_kb (Or.inr ⟨_, rfl⟩) hchk
     | scal si =>
       cases si with
       | range lo hi st =>
@@ -1264,9 +1445,9 @@ private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
               rw [hbd] at h14; dsimp only at h14
               by_cases hr : r < cfg.numRegions
               · rw [ite_pos_p hr] at h14; cases h14
-                exact hnoRef (hopt_pair hr
-                  (hopt_of ha (Or.inr (Or.inr (Or.inr ⟨st, rfl⟩))))
-                  (hopt_of hb (Or.inr (Or.inr (Or.inl hbd)))))
+                exact checkCmpBits_eqNe_noRef (opt_pair_eqNe hvp ho hr
+                  (opt_of_valRel ha (Or.inr (Or.inr (Or.inr ⟨st, rfl⟩))))
+                  (opt_of_valRel hb (Or.inr (Or.inr (Or.inl hbd)))))
               · rw [ite_neg_p hr] at h14; cases h14
           cases kb with
           | optPtr r bnd =>
@@ -1308,6 +1489,29 @@ private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
                   exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩)
             · rw [ite_neg_p hr] at hchk; cases hchk
           | ptr _ _ | hdr _ _ _ _ | optPtrOff _ | wrapLimit _ => exact h14_arm hchk
+          | codePtr _ _ _ _ =>
+            cases hchk
+            rcases ha with ⟨rfl, _, hhi0, _⟩
+            obtain rfl : a₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+            have hb_raw : ∃ f, ρ₁.fnAddr f = some b₁ ∧ ρ₂.fnAddr f = some b₂ :=
+              let ⟨f, h1, h2, _, _⟩ := hb; ⟨f, h1, h2⟩
+            exact checkCmpBits_eqNe_noRef (code_pair_eqNe ho (Or.inl ⟨rfl, rfl⟩) (Or.inr hb_raw))
+          | optCodePtr as bs aks rks =>
+            have h0 : checkCmpBitsEqNe cfg o la lb (.scal (.range 0 0 st))
+                (.optCodePtr as bs aks rks) =
+                let refs := Option.rec []
+                  (fun l => [BranchRef.codePtrNonNull l as bs aks rks]) lb
+                some (if o == .eq then ⟨.scal .any, [], refs, none⟩
+                  else ⟨.scal .any, refs, [], none⟩) := by cases lb <;> rfl
+            rw [h0] at hchk; cases hchk
+            rcases ha with ⟨rfl, _, hhi0, _⟩
+            obtain rfl : a₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
+            rw [hcomm b₁, hcomm b₂]
+            obtain ⟨heq, htr, hfl⟩ := optCode_zero_eqNe_sound ho lb hb hlb
+            cases lb <;> (
+              by_cases ho_eq : o == .eq <;>
+                simp only [ho_eq, Bool.false_eq_true, ↓reduceIte] at htr hfl ⊢ <;>
+                exact ⟨⟨heq, trivial⟩, htr, hfl, fun _ h => by cases h⟩)
           | scal si2 =>
             cases si2 with
             | range l2 h2 _ => cases l2 <;> cases h2 <;> cases hchk
@@ -1317,15 +1521,16 @@ private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
     cases kb with
     | optPtr r' _ => exact hbd_ka (Or.inl ⟨_, rfl⟩) hchk
     | optHdr r' _ => exact hbd_ka (Or.inr ⟨_, rfl⟩) hchk
-    | ptr _ _ | hdr _ _ _ _ | optPtrOff _ | wrapLimit _ => exact hptr_catch hchk
+    | ptr _ _ | hdr _ _ _ _ | optPtrOff _ | wrapLimit _
+    | codePtr _ _ _ _ | optCodePtr _ _ _ _ => exact checkCmpBits_eqNe_ptrCatch ho ha hb hchk
     | scal si2 =>
       cases si2 with
       | range l2 h2 st2 =>
         cases l2 with
-        | succ _ => exact hptr_catch hchk
+        | succ _ => exact checkCmpBits_eqNe_ptrCatch ho ha hb hchk
         | zero =>
           cases h2 with
-          | succ _ => exact hptr_catch hchk
+          | succ _ => exact checkCmpBits_eqNe_ptrCatch ho ha hb hchk
           | zero =>
             change (match boundedPtrRegion? (.ptr r0 b0) with
               | some r => if r < cfg.numRegions then some (.ofKind (.scal .any)) else none
@@ -1336,34 +1541,35 @@ private theorem checkCmpBits_eqNe_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
               rw [hbd] at hchk; dsimp only at hchk
               by_cases hr : r < cfg.numRegions
               · rw [ite_pos_p hr] at hchk; cases hchk
-                exact hnoRef (hopt_pair hr
-                  (hopt_of ha (Or.inr (Or.inr (Or.inl hbd))))
-                  (hopt_of hb (Or.inr (Or.inr (Or.inr ⟨_, rfl⟩)))))
+                exact checkCmpBits_eqNe_noRef (opt_pair_eqNe hvp ho hr
+                  (opt_of_valRel ha (Or.inr (Or.inr (Or.inl hbd))))
+                  (opt_of_valRel hb (Or.inr (Or.inr (Or.inr ⟨_, rfl⟩)))))
               · rw [ite_neg_p hr] at hchk; cases hchk
-      | _ => exact hptr_catch hchk
+      | _ => exact checkCmpBits_eqNe_ptrCatch ho ha hb hchk
   | hdr r0 l0 h0_h st0 =>
     cases kb with
     | optPtr r' _ => exact hbd_ka (Or.inl ⟨_, rfl⟩) hchk
     | optHdr r' _ => exact hbd_ka (Or.inr ⟨_, rfl⟩) hchk
-    | ptr _ _ | hdr _ _ _ _ | optPtrOff _ | wrapLimit _ => exact hptr_catch hchk
+    | ptr _ _ | hdr _ _ _ _ | optPtrOff _ | wrapLimit _
+    | codePtr _ _ _ _ | optCodePtr _ _ _ _ => exact checkCmpBits_eqNe_ptrCatch ho ha hb hchk
     | scal si2 =>
       cases si2 with
       | range l2 h2 st2 =>
         cases l2 with
-        | succ _ => exact hptr_catch hchk
+        | succ _ => exact checkCmpBits_eqNe_ptrCatch ho ha hb hchk
         | zero =>
           cases h2 with
-          | succ _ => exact hptr_catch hchk
+          | succ _ => exact checkCmpBits_eqNe_ptrCatch ho ha hb hchk
           | zero =>
             change (if r0 < cfg.numRegions then some (.ofKind (.scal .any)) else none) =
               some vi at hchk
             by_cases hr : r0 < cfg.numRegions
             · rw [ite_pos_p hr] at hchk; cases hchk
-              exact hnoRef (hopt_pair hr
-                (hopt_of ha (Or.inr (Or.inr (Or.inl rfl))))
-                (hopt_of hb (Or.inr (Or.inr (Or.inr ⟨_, rfl⟩)))))
+              exact checkCmpBits_eqNe_noRef (opt_pair_eqNe hvp ho hr
+                (opt_of_valRel ha (Or.inr (Or.inr (Or.inl rfl))))
+                (opt_of_valRel hb (Or.inr (Or.inr (Or.inr ⟨_, rfl⟩)))))
             · rw [ite_neg_p hr] at hchk; cases hchk
-      | _ => exact hptr_catch hchk
+      | _ => exact checkCmpBits_eqNe_ptrCatch ho ha hb hchk
 
 private theorem checkCmpBits_eq_nonScal (cfg : RelocCfg) (o : CmpOp)
     (la lb : Option Nat) (ka kb : RKind) (hns : ka.isScal = false ∨ kb.isScal = false) :
@@ -1372,8 +1578,10 @@ private theorem checkCmpBits_eq_nonScal (cfg : RelocCfg) (o : CmpOp)
   | scal _ =>
     cases kb with
     | scal _ => rcases hns with h | h <;> cases h
-    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => rfl
-  | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => rfl
+    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ => rfl
+  | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ => rfl
 
 public theorem checkCmpBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair cfg ρ₁ ρ₂) {nv : Nat} {vs₁ vs₂ : List ((t : Ty) × Val t)}
@@ -1475,7 +1683,8 @@ public theorem checkCmpBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                 exact unsigned_lt_cmp_const hsw_u (by omega) (by omega)
               | _ => cases hw
             | _ => cases hw
-    | scal _ | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ =>
+    | scal _ | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _
+    | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
       cases ks <;> try (rename_i s0; cases s0) <;> cases hw
   have hnonscal : ∀ (hn : n = 64),
       (ka.isScal = false ∨ kb.isScal = false) →

@@ -50,9 +50,10 @@ and the fabricated gate-level netlist (`U178`/`U179`/`U201` for `int_m_axil_rrea
 `U129` for `m_ifaces_0__fifo_rd_ptr_reg` clock-gate enable), `int_axil_rready` is **NOT**
 gated by `!fifo_rd_decerr_reg`. Under pipelined interleaved mapped + unmapped reads, silicon
 spuriously asserts `m{0,1}.rready = 1` on the `DECERR` beat and can pop a pipelined master
-response (`qCrossbarRd_decerr_rready_erratum`). Baochip-1x BIO is immune because `/prv_axil`
-(`picorv32_axi_adapter`) is single-outstanding
-(`CrossbarRdConservation.qCrossbarRd_single_outstanding_immune`).
+response (`qCrossbarRd_decerr_rready_erratum`, reachable from `crossbarRdResetState`).
+Baochip-1x BIO is immune because `/prv_axil` (`picorv32_axi_adapter`) is single-outstanding
+(`CrossbarRdConservation.qCrossbarRd_single_outstanding_immune`, discharged in closed loop by
+`AdapterCrossbarBridge.qAdapterCrossbar_discharges_single_outstanding_immunity`).
 -/
 
 set_option autoImplicit false
@@ -1166,14 +1167,28 @@ theorem qCrossbarRd_no_mem_trace (inputs : Nat → CrossbarRdIn)
   rw [← hToQ, hOut]
   exact hCur.2.2
 
-/-- All-trace unmapped read DECERR safety: if every valid read address lies outside both
-windows (`inAnyWindow addr = false`), then:
+/-- Exact silicon ECO #13 non-backpressure condition on `sReg` (`qAxilRegRdS`):
+the slave never deasserts `s.rready` on a cycle where `sReg` simultaneously holds a valid read
+response (`s_axil_rvalid_reg = 1`) and is ready to accept another beat (`m_axil_rready_reg = 1`).
+Implied immediately by `sr.s_axil_rvalid_reg = 1#1 → sRReady = 1#1` (satisfied by `/prv_axil`
+`picorv32_axi_adapter` on every cycle — including idle and write cycles where `s.rready = 0` —
+as proved in `AdapterCrossbarBridge.qPicoAxilAdapter_satisfies_noEco13Backpressure`) and by
+unconditional `sRReady = 1#1`. -/
+@[expose] def rdNoEco13Backpressure (sr : AxilRSkidSliceState) (sRReady : BitVec 1) : Prop :=
+  ¬(sr.m_axil_rready_reg = 1#1 ∧ sr.s_axil_rvalid_reg = 1#1 ∧ sRReady = 0#1)
+
+/-- All-trace unmapped read DECERR safety (under exact ECO #13 non-backpressure):
+if every valid read address lies outside both windows (`inAnyWindow addr = false`), then:
 1. Neither master EVER sees a valid read (`m0.ar.valid = 0 ∧ m1.ar.valid = 0` for all `t`).
-2. Whenever `s.rready = 1` (preventing the silicon ECO #13 backpressure hazard), EVERY read
-   response returned to the slave carries `rresp = axilRespDecerr` (`2'b11`) and `rdata = 0#32`. -/
-theorem qCrossbarRd_unmapped_decerr_trace (inputs : Nat → CrossbarRdIn)
+2. Whenever `rdNoEco13Backpressure` holds at every cycle (in particular whenever
+   `s_axil_rvalid_reg = 1 → s.rready = 1`, as maintained by `/prv_axil`), EVERY read response
+   returned to the slave carries `rresp = axilRespDecerr` (`2'b11`) and `rdata = 0#32`. -/
+theorem qCrossbarRd_unmapped_decerr_trace_safe (inputs : Nat → CrossbarRdIn)
     (hUnmapped : ∀ k, (inputs k).s.ar.valid = 1#1 → inAnyWindow (inputs k).s.ar.addr = false)
-    (hRReady : ∀ k, (inputs k).s.rready = 1#1)
+    (hNoEco : ∀ k,
+      let st := CrossbarRdState.ofQ
+        (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k)
+      rdNoEco13Backpressure st.sReg (inputs k).s.rready)
     (t : Nat) :
     let out := CrossbarRdOut.ofQ
       (qCrossbarRd.outAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) t)
@@ -1328,31 +1343,58 @@ theorem qCrossbarRd_unmapped_decerr_trace (inputs : Nat → CrossbarRdIn)
             refine hFifoArr (st.sFifo.fifo_rd_ptr_reg.extractLsb' 0 5).toNat
               (st.sFifo.fifo_rd_ptr_reg.extractLsb' 0 5).isLt ⟨0, hPos, by simp⟩
         · intro hv
-          have hRR := hRReady m
-          simp only [crossbarRdStepSpec, rSkidSliceEco13Spec, hRst, hRR, h01, Bool.false_eq_true,
-            beq_self_eq_true, Bool.or_true, Bool.true_or, Bool.and_true, ↓reduceIte,
-            bv1_ofBool_eq_one] at hv ⊢
-          rcases bv1_cases st.sReg.m_axil_rready_reg with hMr | hMr
-          · simp only [hMr, h01, Bool.false_and, Bool.false_or, Bool.not_false, Bool.true_and,
-              Bool.false_eq_true, ↓reduceIte] at hv ⊢
-            have hTv : st.sReg.temp_s_axil_rvalid_reg = 1#1 := by
-              rcases bv1_cases st.sReg.temp_s_axil_rvalid_reg with h | h <;> simp_all
-            exact hTReg hTv
-          · simp only [hMr, beq_self_eq_true, Bool.true_and, Bool.not_true, Bool.false_and,
-              Bool.or_false, ↓reduceIte] at hv ⊢
-            have hRv : st.sFifo.fifo_rd_valid_reg = 1#1 := by
-              rcases bv1_cases st.sFifo.fifo_rd_valid_reg with h | h <;> simp_all
-            have hDec := hRdDec hRv
-            simp [hDec, axilRespDecerr]
+          have hNoE := hNoEco m
+          dsimp only at hNoE
+          rw [hStEq] at hNoE
+          rcases bv1_cases (inputs m).s.rready with hRR | hRR
+          · simp only [crossbarRdStepSpec, rSkidSliceEco13Spec, hRst, hRR, h01,
+              Bool.false_eq_true, Bool.or_false, Bool.false_or, Bool.and_false, Bool.not_false,
+              ↓reduceIte, bv1_ofBool_eq_one] at hv ⊢
+            rcases bv1_cases st.sReg.m_axil_rready_reg with hMr | hMr
+            · simp only [hMr, h01, Bool.false_eq_true, ↓reduceIte] at hv ⊢
+              exact hSReg hv
+            · rcases bv1_cases st.sReg.s_axil_rvalid_reg with hSv | hSv
+              · simp only [hMr, hSv, beq_self_eq_true, h01, Bool.not_false, Bool.true_and,
+                  Bool.false_and, Bool.or_false, ↓reduceIte] at hv ⊢
+                have hRv : st.sFifo.fifo_rd_valid_reg = 1#1 := by
+                  rcases bv1_cases st.sFifo.fifo_rd_valid_reg with h | h <;> simp_all
+                have hDec := hRdDec hRv
+                simp [hDec, axilRespDecerr]
+              · exact absurd ⟨hMr, hSv, hRR⟩ hNoE
+          · simp only [crossbarRdStepSpec, rSkidSliceEco13Spec, hRst, hRR, h01, Bool.false_eq_true,
+              beq_self_eq_true, Bool.or_true, Bool.true_or, Bool.and_true, ↓reduceIte,
+              bv1_ofBool_eq_one] at hv ⊢
+            rcases bv1_cases st.sReg.m_axil_rready_reg with hMr | hMr
+            · simp only [hMr, h01, Bool.false_and, Bool.false_or, Bool.not_false, Bool.true_and,
+                Bool.false_eq_true, ↓reduceIte] at hv ⊢
+              have hTv : st.sReg.temp_s_axil_rvalid_reg = 1#1 := by
+                rcases bv1_cases st.sReg.temp_s_axil_rvalid_reg with h | h <;> simp_all
+              exact hTReg hTv
+            · simp only [hMr, beq_self_eq_true, Bool.true_and, Bool.not_true, Bool.false_and,
+                Bool.or_false, ↓reduceIte] at hv ⊢
+              have hRv : st.sFifo.fifo_rd_valid_reg = 1#1 := by
+                rcases bv1_cases st.sFifo.fifo_rd_valid_reg with h | h <;> simp_all
+              have hDec := hRdDec hRv
+              simp [hDec, axilRespDecerr]
         · intro hv
-          have hRR := hRReady m
-          simp only [crossbarRdStepSpec, rSkidSliceEco13Spec, hRst, hRR, h01, Bool.false_eq_true,
-            beq_self_eq_true, Bool.not_true, Bool.and_false, Bool.false_and, ↓reduceIte] at hv ⊢
-          rcases bv1_cases st.sReg.m_axil_rready_reg with hMr | hMr
-          · simp [hMr] at hv
-          · simp only [hMr, beq_self_eq_true, Bool.not_true, Bool.false_and,
-              Bool.false_eq_true, ↓reduceIte] at hv ⊢
-            exact hTReg hv
+          have hNoE := hNoEco m
+          dsimp only at hNoE
+          rw [hStEq] at hNoE
+          rcases bv1_cases (inputs m).s.rready with hRR | hRR
+          · rcases bv1_cases st.sReg.m_axil_rready_reg with hMr | hMr
+            · simp [crossbarRdStepSpec, rSkidSliceEco13Spec, hRst, hRR, hMr] at hv ⊢
+              exact hTReg hv
+            · rcases bv1_cases st.sReg.s_axil_rvalid_reg with hSv | hSv
+              · simp [crossbarRdStepSpec, rSkidSliceEco13Spec, hRst, hRR, hMr, hSv] at hv ⊢
+                exact hTReg hv
+              · exact absurd ⟨hMr, hSv, hRR⟩ hNoE
+          · simp only [crossbarRdStepSpec, rSkidSliceEco13Spec, hRst, hRR, h01, Bool.false_eq_true,
+              beq_self_eq_true, Bool.not_true, Bool.and_false, Bool.false_and, ↓reduceIte] at hv ⊢
+            rcases bv1_cases st.sReg.m_axil_rready_reg with hMr | hMr
+            · simp [hMr] at hv
+            · simp only [hMr, beq_self_eq_true, Bool.not_true, Bool.false_and,
+                Bool.false_eq_true, ↓reduceIte] at hv ⊢
+              exact hTReg hv
       · refine ⟨?_, ?_, ?_, ?_, ?_⟩
         · intro hv; simp [crossbarRdStepSpec, crossbarAddrRdSpec, hRst] at hv
         · intro i _ ⟨d, hd, _⟩
@@ -1378,6 +1420,20 @@ theorem qCrossbarRd_unmapped_decerr_trace (inputs : Nat → CrossbarRdIn)
   simp only [qseq_outAt_eq]
   rw [← hToQ, hOut]
   exact hCur.2.2.2.1
+
+/-- All-trace unmapped read DECERR safety (specialised to unconditional `s.rready = 1`;
+corollary of `qCrossbarRd_unmapped_decerr_trace_safe`). -/
+theorem qCrossbarRd_unmapped_decerr_trace (inputs : Nat → CrossbarRdIn)
+    (hUnmapped : ∀ k, (inputs k).s.ar.valid = 1#1 → inAnyWindow (inputs k).s.ar.addr = false)
+    (hRReady : ∀ k, (inputs k).s.rready = 1#1)
+    (t : Nat) :
+    let out := CrossbarRdOut.ofQ
+      (qCrossbarRd.outAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) t)
+    out.m0.ar.valid = 0#1 ∧
+    out.m1.ar.valid = 0#1 ∧
+    (out.s.r.valid = 1#1 → out.s.r.resp = axilRespDecerr ∧ out.s.r.data = 0#32) :=
+  qCrossbarRd_unmapped_decerr_trace_safe inputs hUnmapped
+    (fun k h => by have hr := hRReady k; rw [hr] at h; exact absurd h.2.2 (by decide)) t
 
 /-- **1-Request-Yields-1-Response Slave FIFO Accounting (`<= std3`)**:
 When `rst = 0` and the slave FIFO is below wrap-around (`(wr_ptr - rd_ptr).toNat < 32`), the
@@ -1977,33 +2033,39 @@ private theorem preAcceptedRd_step (sa : CrossbarAddrRdState) (sAr : AxilAddr)
       rcases bv1_cases mAreRdy with rfl | rfl <;> rcases bv1_cases mRcRdy with rfl | rfl <;>
       simp [crossbarAddrRdSpec, preAcceptedRd]
 
-private theorem sRegRdCount_step (sr : AxilRSkidSliceState) (rIn : AxilR) (sRReady : BitVec 1)
+/-- Single-step count conservation for the ECO #13 R-channel skid slice (`qAxilRegRdS`) under
+`rdNoEco13Backpressure`. -/
+theorem sRegRdCount_step (sr : AxilRSkidSliceState) (rIn : AxilR) (sRReady : BitVec 1)
     (hInv : skidSliceInv sr.m_axil_rready_reg sr.s_axil_rvalid_reg sr.temp_s_axil_rvalid_reg)
-    (hNoEco : ¬(sr.m_axil_rready_reg = 1#1 ∧ sr.s_axil_rvalid_reg = 1#1 ∧ sRReady = 0#1)) :
+    (hNoEco : rdNoEco13Backpressure sr sRReady) :
     let res := rSkidSliceEco13Spec 0#1 rIn sRReady sr
     skidSliceInv res.1.m_axil_rready_reg res.1.s_axil_rvalid_reg res.1.temp_s_axil_rvalid_reg ∧
     sRegRdCount res.1 + (if sr.s_axil_rvalid_reg = 1#1 ∧ sRReady = 1#1 then 1 else 0) =
       sRegRdCount sr + (if rIn.valid = 1#1 ∧ sr.m_axil_rready_reg = 1#1 then 1 else 0) := by
   rcases sr with ⟨mr, sd, srs, sv, td, tr, tv⟩
   rcases rIn with ⟨rd, rr, mv⟩
-  simp only [skidSliceInv] at hInv
+  simp only [skidSliceInv, rdNoEco13Backpressure] at hInv hNoEco
   rcases bv1_cases mr with rfl | rfl <;> rcases bv1_cases sv with rfl | rfl <;>
     rcases bv1_cases tv with rfl | rfl <;> rcases bv1_cases mv with rfl | rfl <;>
     rcases bv1_cases sRReady with rfl | rfl <;>
     simp_all [rSkidSliceEco13Spec, skidSliceInv, sRegRdCount]
 
-/-- **All-Trace Read 1-Request-Yields-1-Response Conservation (`<= std3`)**:
+/-- **All-Trace Read 1-Request-Yields-1-Response Conservation (under exact ECO #13
+non-backpressure, `<= std3`)**:
 Starting from `crossbarRdResetState`, over ANY AXI4-Lite-stable read sequence with `rst = 0`
-and `s.rready = 1` (preventing the silicon ECO #13 R-slice backpressure hazard, as held by
-`picorv32_axi_adapter`), at EVERY cycle `t : Nat`:
+and `rdNoEco13Backpressure` (satisfied by `/prv_axil` `picorv32_axi_adapter` on every cycle,
+including idle and write cycles where `s.rready = 0`), at EVERY cycle `t : Nat`:
 1. `sFifo` NEVER overflows (`(wr_ptr - rd_ptr).toNat ≤ 17 < 32`, proved purely from the
    registered `fifo_half_full_reg` backpressure).
 2. Exact 1-to-1 conservation holds across the entire read crossbar (`sAddr + sFifo + sReg`):
    `#(accepted s.ar handshakes) + preAcceptedRd = sFifoCount + sRegRdCount + #(delivered s.r)`. -/
-theorem qCrossbarRd_req_rsp_conservation_trace (inputs : Nat → CrossbarRdIn)
+theorem qCrossbarRd_req_rsp_conservation_trace_safe (inputs : Nat → CrossbarRdIn)
     (hNoRst : ∀ k, (inputs k).rst = 0#1)
     (hStable : axilRdAddrStable crossbarRdResetState inputs)
-    (hRReady : ∀ k, (inputs k).s.rready = 1#1)
+    (hNoEco : ∀ k,
+      let st := CrossbarRdState.ofQ
+        (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k)
+      rdNoEco13Backpressure st.sReg (inputs k).s.rready)
     (t : Nat) :
     let st (k : Nat) := CrossbarRdState.ofQ
       (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k)
@@ -2060,7 +2122,7 @@ theorem qCrossbarRd_req_rsp_conservation_trace (inputs : Nat → CrossbarRdIn)
         simp only [qseq_outAt_eq]
         rw [← hToQ]; exact h2
       have hRstM := hNoRst m
-      have hRRM := hRReady m
+      have hNoEM := hNoEco m
       have hWrGate : BitVec.ofBool (((st m).sAddr.m_rc_valid_reg == 1#1) &&
           ((st m).sFifo.fifo_half_full_reg == 0#1)) = 1#1 →
           (st m).sFifo.fifo_half_full_reg = 0#1 := by
@@ -2115,7 +2177,7 @@ theorem qCrossbarRd_req_rsp_conservation_trace (inputs : Nat → CrossbarRdIn)
               else if ((st m).sFifo.fifo_rd_select_reg == 1#1) = true
                    then (inputs m).m1.r.valid == 1#1 else (inputs m).m0.r.valid == 1#1) &&
              ((st m).sFifo.fifo_rd_valid_reg == 1#1)) }
-        (inputs m).s.rready hSkid (by intro h; rw [hRRM] at h; exact absurd h.2.2 (by decide))
+        (inputs m).s.rready hSkid hNoEM
       have hActNext : (st (m + 1)).sAddr.state_reg = 1#1 ∨
           (st (m + 1)).sAddr.s_axil_aready_reg = 1#1 → (inputs (m + 1)).s.ar.valid = 1#1 := by
         intro hN
@@ -2214,39 +2276,167 @@ theorem qCrossbarRd_req_rsp_conservation_trace (inputs : Nat → CrossbarRdIn)
         omega
   exact ⟨(hInv t).2.2.2.1, (hInv t).2.2.2.2.2.2⟩
 
-/-- **Explicit Fabricated Silicon Erratum Witness (R95 P0-10, `axil_crossbar_rd.v:299`)**:
-When `sFifo` holds a synthetic `DECERR` head (`fifo_rd_valid_reg = 1, fifo_rd_decerr_reg = 1,
-fifo_rd_select_reg = 0`) and `sReg.m_axil_rready_reg = 1`, fabricated silicon `qCrossbarRd`
-spuriously asserts `out.m0.rready = 1`, popping `m0.fifo` (`fifo_rd_ptr_reg : 0 → 1`) and
-consuming `m0.r` (`0x22222222`) even as `sReg` latches the synthetic `DECERR` (`rdata = 0`). -/
+/-- **All-Trace Read 1-Request-Yields-1-Response Conservation (`<= std3`)**:
+specialised to unconditional `s.rready = 1` (corollary of
+`qCrossbarRd_req_rsp_conservation_trace_safe`). -/
+theorem qCrossbarRd_req_rsp_conservation_trace (inputs : Nat → CrossbarRdIn)
+    (hNoRst : ∀ k, (inputs k).rst = 0#1)
+    (hStable : axilRdAddrStable crossbarRdResetState inputs)
+    (hRReady : ∀ k, (inputs k).s.rready = 1#1)
+    (t : Nat) :
+    let st (k : Nat) := CrossbarRdState.ofQ
+      (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k)
+    let out (k : Nat) := CrossbarRdOut.ofQ
+      (qCrossbarRd.outAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k)
+    ((st t).sFifo.fifo_wr_ptr_reg - (st t).sFifo.fifo_rd_ptr_reg).toNat ≤ 17 ∧
+    countHandshakes (fun k => (inputs k).s.ar.valid == 1#1 && (out k).s.arready == 1#1) t +
+      preAcceptedRd (st t).sAddr =
+      sFifoCount (st t).sFifo + sRegRdCount (st t).sReg +
+      countHandshakes (fun k => (out k).s.r.valid == 1#1 && (inputs k).s.rready == 1#1) t :=
+  qCrossbarRd_req_rsp_conservation_trace_safe inputs hNoRst hStable
+    (fun k h => by have hr := hRReady k; rw [hr] at h; exact absurd h.2.2 (by decide)) t
+
+/-- **Reachable-From-Reset Fabricated Silicon Erratum Witness (R95 P0-10,
+`axil_crossbar_rd.v:299`, `<= std3`)**:
+Starting directly from `crossbarRdResetState` with `s.rready = 1` on EVERY cycle (zero ECO #13
+backpressure), issuing 3 pipelined reads — mapped `AR1` (`0x4000_0000` → `m0`), unmapped `AR2`
+(`0x2000_0000` → `DECERR`, retaining `m_select_reg = 0`), and mapped `AR3` (`0x4000_0000` →
+`m0`) — reaches cycle `11` with `sFifo` holding `AR2`'s synthetic `DECERR` head
+(`fifo_rd_valid_reg = 1, fifo_rd_decerr_reg = 1, fifo_rd_select_reg = 0`) while `m0.fifo` still
+holds `AR3` (`wr_ptr = 2, rd_ptr = 1`). When `m0` responds to `AR3` (`0x22222222`) on cycle
+`11`, fabricated silicon `qCrossbarRd` spuriously asserts `out.m0.rready = 1`, pops `m0.fifo`
+(`fifo_rd_ptr_reg : 1 → 2`), and drops `0x22222222` while `sReg` latches `AR2`'s synthetic
+`DECERR` (`rdata = 0`). -/
 theorem qCrossbarRd_decerr_rready_erratum :
-    let st : CrossbarRdState :=
-      { crossbarRdResetState with
-        sFifo := { slaveRespFifoResetState with
-                   fifo_rd_valid_reg := 1#1, fifo_rd_decerr_reg := 1#1,
-                   fifo_rd_select_reg := 0#1 }
-      , sReg  := { crossbarRdResetState.sReg with m_axil_rready_reg := 1#1 }
-      , m0    := { crossbarRdMasterResetState with
-                   fifo := { masterFifoResetState with fifo_wr_ptr_reg := 1#6 } } }
-    let inp : CrossbarRdIn :=
+    let mkIn (av : BitVec 1) (addr : BitVec 32) (m0rv : BitVec 1) : CrossbarRdIn :=
       { rst := 0#1
-      , s  := { ar := { addr := 0#32, prot := 0#3, valid := 0#1 }, rready := 1#1 }
-      , m0 := { arready := 1#1, r := { data := 0x22222222#32, resp := 0#2, valid := 1#1 } }
-      , m1 := { arready := 1#1, r := { data := 0#32, resp := 0#2, valid := 0#1 } } }
-    let res := qCrossbarRd.stepFn st.toQ inp.toQ
-    let nxt := CrossbarRdState.ofQ res.1
-    let out := CrossbarRdOut.ofQ res.2
-    out.m0.rready = 1#1 ∧
-    nxt.m0.fifo.fifo_rd_ptr_reg = 1#6 ∧
-    nxt.sReg.s_axil_rvalid_reg = 1#1 ∧
-    nxt.sReg.s_axil_rresp_reg = axilRespDecerr ∧
-    nxt.sReg.s_axil_rdata_reg = 0#32 := by
-  intro st inp res nxt out
-  have hS := qCrossbarRd_step_eq st inp
-  have h1 : nxt = (crossbarRdStepSpec st inp).1 := congrArg Prod.fst hS
-  have h2 : out = (crossbarRdStepSpec st inp).2 := congrArg Prod.snd hS
-  rw [h1, h2]
-  refine ⟨rfl, rfl, rfl, rfl, rfl⟩
+      , s   := { ar := { addr := addr, prot := 0#3, valid := av }, rready := 1#1 }
+      , m0  := { arready := 1#1, r := { data := 0x22222222#32, resp := 0#2, valid := m0rv } }
+      , m1  := { arready := 1#1, r := { data := 0#32, resp := 0#2, valid := 0#1 } } }
+    let inputs : Nat → CrossbarRdIn := fun k =>
+      if k ≤ 3 then mkIn 1#1 0x40000000#32 0#1
+      else if k ≤ 6 then mkIn 1#1 0x20000000#32 0#1
+      else if k ≤ 9 then mkIn 1#1 0x40000000#32 0#1
+      else if k == 10 then mkIn 1#1 0x40000000#32 1#1
+      else if k == 11 then mkIn 0#1 0#32 1#1
+      else mkIn 0#1 0#32 0#1
+    let stAt (k : Nat) := CrossbarRdState.ofQ
+      (qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k)
+    let outAt (k : Nat) := CrossbarRdOut.ofQ
+      (qCrossbarRd.outAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k)
+    (stAt 11).sFifo.fifo_rd_valid_reg = 1#1 ∧
+    (stAt 11).sFifo.fifo_rd_decerr_reg = 1#1 ∧
+    (stAt 11).m0.fifo.fifo_wr_ptr_reg = 2#6 ∧
+    (stAt 11).m0.fifo.fifo_rd_ptr_reg = 1#6 ∧
+    (outAt 11).m0.rready = 1#1 ∧
+    (stAt 12).m0.fifo.fifo_rd_ptr_reg = 2#6 ∧
+    (stAt 12).sReg.s_axil_rvalid_reg = 1#1 ∧
+    (stAt 12).sReg.s_axil_rresp_reg = axilRespDecerr ∧
+    (stAt 12).sReg.s_axil_rdata_reg = 0#32 := by
+  intro mkIn inputs stAt outAt
+  let v0 : QVec (BitVec 1) 32 := QVec.replicate 32 0#1
+  let vD1 := v0.modify 1 (fun _ => 1#1)
+  let mkS (st ardy av dec rcv : BitVec 1)
+      (wr rd : BitVec 6) (rdec rv : BitVec 1) (vd : QVec (BitVec 1) 32)
+      (sv : BitVec 1) (sd : BitVec 32) (sr : BitVec 2)
+      (w0 r0 : BitVec 6) (g0 ar0 av0 : BitVec 1) (a0 a1 : BitVec 32) : CrossbarRdState :=
+    { sAddr := { state_reg := st, s_axil_aready_reg := ardy, m_select_reg := 0#1,
+                 m_axil_avalid_reg := av, m_decerr_reg := dec, m_rc_valid_reg := rcv }
+    , sFifo := { fifo_wr_ptr_reg := wr, fifo_rd_ptr_reg := rd, fifo_select := v0,
+                 fifo_decerr := vd, fifo_rd_select_reg := 0#1, fifo_rd_decerr_reg := rdec,
+                 fifo_rd_valid_reg := rv, fifo_half_full_reg := 0#1 }
+    , sReg  := { m_axil_rready_reg := 1#1, s_axil_rdata_reg := sd, s_axil_rresp_reg := sr,
+                 s_axil_rvalid_reg := sv, temp_s_axil_rdata_reg := 0#32,
+                 temp_s_axil_rresp_reg := 0#2, temp_s_axil_rvalid_reg := 0#1 }
+    , m0    := { fifo := { fifo_wr_ptr_reg := w0, fifo_rd_ptr_reg := r0, fifo_half_full_reg := 0#1 }
+               , arb  := { grant_reg := g0, grant_valid_reg := g0, grant_encoded_reg := 0#1 }
+               , reg  := { s_axil_aready_reg := ar0, m_axil_aaddr_reg := a0,
+                           m_axil_aprot_reg := 0#3, m_axil_avalid_reg := av0 } }
+    , m1    := { fifo := { fifo_wr_ptr_reg := 0#6, fifo_rd_ptr_reg := 0#6,
+                           fifo_half_full_reg := 0#1 }
+               , arb  := { grant_reg := 0#1, grant_valid_reg := 0#1, grant_encoded_reg := 0#1 }
+               , reg  := { s_axil_aready_reg := 1#1, m_axil_aaddr_reg := a1,
+                           m_axil_aprot_reg := 0#3, m_axil_avalid_reg := 0#1 } } }
+  have hG :
+      ((0#6 - 0#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((0#6 - 0#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((1#6 - 0#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((1#6 - 0#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((1#6 - 1#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((1#6 - 1#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((2#6 - 0#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((2#6 - 0#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((2#6 - 1#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((2#6 - 1#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((3#6 - 1#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((3#6 - 1#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((3#6 - 2#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((3#6 - 2#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((0#6 : BitVec 6).extractLsb' 0 5).toNat = 0 ∧
+      ((1#6 : BitVec 6).extractLsb' 0 5).toNat = 1 ∧
+      ((2#6 : BitVec 6).extractLsb' 0 5).toNat = 2 ∧
+      inPeriWindow 0x40000000#32 = true ∧ inMemWindow 0x40000000#32 = false ∧
+      inPeriWindow 0x20000000#32 = false ∧ inMemWindow 0x20000000#32 = false ∧
+      inPeriWindow 0#32 = false ∧ inMemWindow 0#32 = false := by decide
+  have hMod0 : v0.modify 0 (fun _ => 0#1) = v0 := rfl
+  have hMod2 : vD1.modify 2 (fun _ => 0#1) = vD1 := rfl
+  let exp : Nat → CrossbarRdState
+    | 0  => crossbarRdResetState
+    | 1  => mkS 1#1 0#1 1#1 0#1 1#1 0#6 0#6 0#1 0#1 v0 0#1 0#32 0#2
+              0#6 0#6 0#1 1#1 0#1 0#32 0#32
+    | 2  => mkS 1#1 0#1 1#1 0#1 0#1 1#6 0#6 0#1 0#1 v0 0#1 0x22222222#32 0#2
+              0#6 0#6 1#1 1#1 0#1 0x40000000#32 0x40000000#32
+    | 3  => mkS 0#1 1#1 0#1 0#1 0#1 1#6 1#6 0#1 1#1 v0 0#1 0x22222222#32 0#2
+              1#6 0#6 0#1 0#1 1#1 0x40000000#32 0x40000000#32
+    | 4  => mkS 0#1 0#1 0#1 0#1 0#1 1#6 1#6 0#1 1#1 v0 0#1 0x22222222#32 0#2
+              1#6 0#6 0#1 1#1 0#1 0x40000000#32 0x40000000#32
+    | 5  => mkS 1#1 0#1 0#1 1#1 1#1 1#6 1#6 0#1 1#1 v0 0#1 0x22222222#32 0#2
+              1#6 0#6 0#1 1#1 0#1 0x20000000#32 0x20000000#32
+    | 6  => mkS 0#1 1#1 0#1 1#1 0#1 2#6 1#6 0#1 1#1 vD1 0#1 0x22222222#32 0#2
+              1#6 0#6 0#1 1#1 0#1 0x20000000#32 0x20000000#32
+    | 7  => mkS 0#1 0#1 0#1 1#1 0#1 2#6 1#6 0#1 1#1 vD1 0#1 0x22222222#32 0#2
+              1#6 0#6 0#1 1#1 0#1 0x20000000#32 0x20000000#32
+    | 8  => mkS 1#1 0#1 1#1 0#1 1#1 2#6 1#6 0#1 1#1 vD1 0#1 0x22222222#32 0#2
+              1#6 0#6 0#1 1#1 0#1 0x40000000#32 0x40000000#32
+    | 9  => mkS 1#1 0#1 1#1 0#1 0#1 3#6 1#6 0#1 1#1 vD1 0#1 0x22222222#32 0#2
+              1#6 0#6 1#1 1#1 0#1 0x40000000#32 0x40000000#32
+    | 10 => mkS 0#1 1#1 0#1 0#1 0#1 3#6 1#6 0#1 1#1 vD1 0#1 0x22222222#32 0#2
+              2#6 0#6 0#1 0#1 1#1 0x40000000#32 0x40000000#32
+    | 11 => mkS 0#1 0#1 0#1 0#1 0#1 3#6 2#6 1#1 1#1 vD1 1#1 0x22222222#32 0#2
+              2#6 1#6 0#1 1#1 0#1 0x40000000#32 0x40000000#32
+    | _  => mkS 0#1 0#1 0#1 0#1 0#1 3#6 3#6 0#1 1#1 vD1 1#1 0#32 axilRespDecerr
+              2#6 2#6 0#1 1#1 0#1 0#32 0#32
+  have hRun : ∀ k ≤ 12, crossbarRdRun crossbarRdResetState inputs k = exp k := by
+    intro k hk
+    induction k with
+    | zero => rfl
+    | succ m ih =>
+      have hm : m < 12 := Nat.lt_of_succ_le hk
+      change (crossbarRdStepSpec (crossbarRdRun crossbarRdResetState inputs m) (inputs m)).1 = _
+      rw [ih (Nat.le_of_lt hm)]
+      match m, hm with
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _
+      | 6, _ | 7, _ | 8, _ | 9, _ | 10, _ | 11, _ =>
+        dsimp only [crossbarRdStepSpec, crossbarRdMasterSpec, crossbarAddrRdSpec,
+          slaveRespFifoSpec, masterFifoSpec, arbiter1StepSpec, addrSimpleSliceSpec,
+          rSkidSliceEco13Spec, crossbarRdResetState, crossbarRdMasterResetState,
+          slaveRespFifoResetState, masterFifoResetState, exp, inputs, mkIn, mkS]
+        simp only [hG, hMod0, hMod2]; rfl
+  have hSt : ∀ k, stAt k = crossbarRdRun crossbarRdResetState inputs k :=
+    fun k => qCrossbarRd_stateAt_eq_run crossbarRdResetState inputs k
+  have hOut11 : outAt 11 =
+      (crossbarRdStepSpec (crossbarRdRun crossbarRdResetState inputs 11) (inputs 11)).2 := by
+    have hToQ : (crossbarRdRun crossbarRdResetState inputs 11).toQ =
+        qCrossbarRd.stateAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) 11 := by
+      rw [← hSt 11, CrossbarRdState.toQ_ofQ]
+    have hS := congrArg Prod.snd
+      (qCrossbarRd_step_eq (crossbarRdRun crossbarRdResetState inputs 11) (inputs 11))
+    dsimp only at hS
+    change CrossbarRdOut.ofQ (qCrossbarRd.outAt _ _ 11) = _
+    simp only [qseq_outAt_eq]
+    rw [← hToQ, hS]
+  rw [hSt 11, hSt 12, hOut11, hRun 11 (by decide), hRun 12 (by decide)]
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end
 

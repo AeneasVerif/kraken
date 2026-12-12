@@ -4,8 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Sundance.Src.Header
 public import LeanQbe.T.Examples.Sundance.Src.DriverModelEval
 import LeanQbe.T.Frontend.C0.Cpp.Elab
+meta import LeanQbe.T.Examples.Sundance.Src.Header
 meta import LeanQbe.T.Examples.Sundance.Src.DriverModelEval
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 
@@ -26,6 +28,34 @@ open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 @[expose] public section
 
 /-! ## 6. Unified Theory Router & Fail-Closed Self-Certifying `"SUND"` Gate (`drv_router_gate`) -/
+
+cpp0_header! "sundance_driver.hpp" "
+#ifndef SUNDANCE_DRIVER_HPP
+#define SUNDANCE_DRIVER_HPP
+
+#include \"sundance_types.hpp\"
+#include \"sundance_model_eval.hpp\"
+
+extern \"C\" {
+u64 sundance_frontend_query_bytes(const u8 *in_ptr, u64 in_len_and_query,
+                                  u8 *out_ptr, u64 out_cap, u8 *heap_ptr, u64 heap_cap);
+u64 sundance_prop_close_frontend(const u8 *fe_ptr, u64 fe_len_and_fuel,
+                                 u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
+u64 sundance_bv_can_route_prob(const u8 *prob_ptr, u64 prob_len, u8 *work_ptr, u64 work_cap);
+u64 sundance_bv_solve_prob_fueled(const u8 *prob_ptr, u64 prob_len_and_fuel,
+                                  u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
+u64 sundance_cdclt_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_it,
+                                  u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
+u64 sundance_lira_solve_cpcp(u64 in_ptr, u64 in_len_and_query,
+                             u64 out_ptr, u64 out_cap, u64 heap_ptr, u64 heap_cap);
+u64 sundance_nop_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_fuel,
+                                u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
+u64 cpc_check_sundance_core_bytes(u64 prob_ptr, u64 prob_len, u64 cert_ptr, u64 cert_len,
+                                  u64 work_ptr, u64 work_len);
+}
+
+#endif
+"
 
 cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_router_gate "
 #include \"sundance_driver.hpp\"

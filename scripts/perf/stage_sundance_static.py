@@ -896,6 +896,7 @@ SUNDANCE_SRC_LEAN_FILES: list[str] = [
     "LeanQbe/T/Examples/Sundance/Src/Cnf.lean",
     "LeanQbe/T/Examples/Sundance/Src/BvLower.lean",
     "LeanQbe/T/Examples/Sundance/Src/BvPolyEmit.lean",
+    "LeanQbe/T/Examples/Sundance/Src/CdclCore.lean",
     "LeanQbe/T/Examples/Sundance/Src/KissatLrat.lean",
     "LeanQbe/T/Examples/Sundance/Src/KissatBridgeBase.lean",
     "LeanQbe/T/Examples/Sundance/Src/KissatBridge.lean",
@@ -904,6 +905,7 @@ SUNDANCE_SRC_LEAN_FILES: list[str] = [
     "LeanQbe/T/Examples/Sundance/Src/Ematch.lean",
     "LeanQbe/T/Examples/Sundance/Src/DtQuant.lean",
     "LeanQbe/T/Examples/Sundance/Src/ArrayTheory.lean",
+    "LeanQbe/T/Examples/Sundance/Src/DriverModelEval.lean",
     "LeanQbe/T/Examples/Sundance/Src/BvTheoryElim.lean",
     "LeanQbe/T/Examples/Sundance/Src/CdclTBase.lean",
     "LeanQbe/T/Examples/Sundance/Src/CdclT.lean",
@@ -915,6 +917,7 @@ SUNDANCE_SRC_LEAN_FILES: list[str] = [
     "LeanQbe/T/Examples/Sundance/Src/LiraSmt2.lean",
     "LeanQbe/T/Examples/Sundance/Src/NopCombineBase.lean",
     "LeanQbe/T/Examples/Sundance/Src/NopCombine.lean",
+    "LeanQbe/T/Examples/Sundance/Src/DriverRouter.lean",
     "LeanQbe/T/Examples/Sundance/Src/Driver.lean",
 ]
 

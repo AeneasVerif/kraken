@@ -247,7 +247,7 @@ def run_m0_verification(cfg: M0ArchConfig) -> int:
         cmd = [
             "timeout", "180",
             "systemd-run", "--user", "--scope", "--slice=leanqbe-builds.slice",
-            "-p", f"MemoryMax={cfg.memory_max}", "-p", "OOMPolicy=kill",
+            "-p", f"MemoryMax={cfg.memory_max}", "-p", "MemorySwapMax=0", "-p", "OOMPolicy=kill",
             "env", "LEAN_NUM_THREADS=2",
             "lake", "env", "lean", "--run", str(cfg.emit_lean), str(out_dir),
         ]

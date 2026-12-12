@@ -1449,6 +1449,8 @@ def peekFlagsExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       peekFlagsExpr stepFlags fuel (nk + ts.length) (k (dummyFVals ts nk))
   | fuel + 1, nk, .roAddr _ k =>
     peekFlagsExpr stepFlags fuel (nk + 1) (k (dummyFVal nk))
+  | fuel + 1, nk, .fnAddr _ k =>
+    peekFlagsExpr stepFlags fuel (nk + 1) (k (dummyFVal nk))
   | fuel + 1, nk, .load _ _ k =>
     peekFlagsExpr stepFlags fuel (nk + 1) (k (dummyFVal nk))
   | fuel + 1, nk, .store _ _ k =>
@@ -1456,6 +1458,8 @@ def peekFlagsExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | fuel + 1, nk, .call _ (bs := bs) _ k _ =>
     peekFlagsExpr stepFlags fuel (nk + bs.length) (k (dummyFVals bs nk))
   | fuel + 1, nk, .callTable _ (bs := bs) _ _ k =>
+    peekFlagsExpr stepFlags fuel (nk + bs.length) (k (dummyFVals bs nk))
+  | fuel + 1, nk, .callInd (bs := bs) _ _ k =>
     peekFlagsExpr stepFlags fuel (nk + bs.length) (k (dummyFVals bs nk))
   | _, _, _ => 0
 
@@ -1557,6 +1561,8 @@ def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
         .let_ step.op fun xs => fold (next + step.ts'.length) (k (step.wrap xs))
   | .roAddr sym k =>
     .roAddr sym fun p => fold (next + 1) (k (FVal.fresh p next))
+  | .fnAddr sym k =>
+    .fnAddr sym fun p => fold (next + 1) (k (FVal.fresh p next))
   | .load t a k =>
     .load t a.fout fun v => fold (next + 1) (k (FVal.fresh v next))
   | .store v a k =>
@@ -1575,6 +1581,9 @@ def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
     | .var v =>
       .callTable tbl (.var v) (tupMapArg (fun _ => Arg.fout) args) fun xs =>
         fold (next + bs.length) (k (freshFVals bs xs next))
+  | .callInd (bs := bs) fn args k =>
+    .callInd fn.fout (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+      fold (next + bs.length) (k (freshFVals bs xs next))
   | .stackalloc size align (ts := ts) body k =>
     .stackalloc size align
       (fun p d => fold (next + 1) (body (FVal.fresh p next) d))

@@ -574,7 +574,7 @@ private theorem applyIncVar_pwp_iff (ar : PArity) (Δ : PEnv) (J : PJEnv) (ρ : 
       by_cases hv : (v.noRc || v.persistent || !v.isLive) = true
       · simp [hv]
       · simp only [hv, Bool.false_eq_true, ↓reduceIte]
-        rw [PWp.eq_11]
+        dsimp only [PWp]; exact Iff.rfl
 
 private theorem applyDecVar_pwp_iff (ar : PArity) (Δ : PEnv) (J : PJEnv) (ρ : PValEnv)
     (Q : PPost) (X : PXPost) (ctx : RcCtx) (x n : Nat) (k : LcCode) :
@@ -593,8 +593,7 @@ private theorem applyDecVar_pwp_iff (ar : PArity) (Δ : PEnv) (J : PJEnv) (ρ : 
         cases hc : ctx.consumeVar x n with
         | error _ => rfl
         | ok _ =>
-          dsimp only
-          rw [PWp.eq_12]
+          dsimp only [PWp]; exact Iff.rfl
 
 private theorem foldl_wrap_pwp_iff (ar : PArity) (Δ : PEnv) (J : PJEnv) (ρ : PValEnv)
     (Q : PPost) (X : PXPost)
@@ -672,10 +671,10 @@ theorem stripCodeRC_pwp_iff (ar : PArity) (Δ : PEnv) :
     ∀ (c : LcCode) (J : PJEnv) (ρ : PValEnv) (Q : PPost) (X : PXPost),
       PWp ar Δ J ρ Q X (stripCodeRC c) ↔ PWp ar Δ J ρ Q X c
   | .let_ x ty v k, J, ρ, Q, X => by
-    simp only [stripCodeRC, PWp]
+    dsimp only [stripCodeRC, PWp]
     exact pVal_wp_iff_congr fun r => stripCodeRC_pwp_iff ar Δ k J (ρ.set x r) Q X
   | .jp j ps body k, J, ρ, Q, X => by
-    simp only [stripCodeRC, PWp]
+    dsimp only [stripCodeRC, PWp]
     constructor
     · intro h Jj hJj
       refine (stripCodeRC_pwp_iff ar Δ k (J.set j Jj) ρ Q X).mp (h Jj fun as hlen hb => ?_)
@@ -685,7 +684,7 @@ theorem stripCodeRC_pwp_iff (ar : PArity) (Δ : PEnv) :
       exact hJj as hlen ((stripCodeRC_pwp_iff ar Δ body (J.set j Jj) (ρ.bindAll ps as) Q X).mpr hb)
   | .jmp _ _, _, _, _, _ => Iff.rfl
   | .cases x alts, J, ρ, Q, X => by
-    simp only [stripCodeRC, PWp]
+    dsimp only [stripCodeRC, PWp]
     cases (ρ x).bind PVal.tag? with
     | none => exact Iff.rfl
     | some tag =>
@@ -694,31 +693,31 @@ theorem stripCodeRC_pwp_iff (ar : PArity) (Δ : PEnv) :
   | .ret _, _, _, _, _ => Iff.rfl
   | .unreach, _, _, _, _ => Iff.rfl
   | .oset x i y k, J, ρ, Q, X => by
-    simp only [stripCodeRC, PWp]
+    dsimp only [stripCodeRC, PWp]
     cases ρ x <;> cases ρ.evalArg y <;> simp
     rename_i xv yv
     cases xv.setObj i yv <;> simp [stripCodeRC_pwp_iff ar Δ k]
   | .uset x i y k, J, ρ, Q, X => by
-    simp only [stripCodeRC, PWp]
+    dsimp only [stripCodeRC, PWp]
     cases ρ x <;> cases ρ y <;> simp
     rename_i xv yv
     cases xv.setUsize i yv <;> simp [stripCodeRC_pwp_iff ar Δ k]
   | .sset x n off y ty k, J, ρ, Q, X => by
-    simp only [stripCodeRC, PWp]
+    dsimp only [stripCodeRC, PWp]
     cases ρ x <;> cases ρ y <;> simp
     rename_i xv yv
     cases xv.setScalar n off ty yv <;> simp [stripCodeRC_pwp_iff ar Δ k]
   | .setTag x cidx k, J, ρ, Q, X => by
-    simp only [stripCodeRC, PWp]
+    dsimp only [stripCodeRC, PWp]
     cases (ρ x).bind (·.setTag cidx) <;> simp [stripCodeRC_pwp_iff ar Δ k]
   | .inc _ _ _ k, J, ρ, Q, X => by
-    rw [stripCodeRC, PWp.eq_11]
+    dsimp only [stripCodeRC, PWp]
     exact stripCodeRC_pwp_iff ar Δ k J ρ Q X
   | .dec _ _ _ k, J, ρ, Q, X => by
-    rw [stripCodeRC, PWp.eq_12]
+    dsimp only [stripCodeRC, PWp]
     exact stripCodeRC_pwp_iff ar Δ k J ρ Q X
   | .del _ k, J, ρ, Q, X => by
-    simp only [stripCodeRC, PWp]
+    dsimp only [stripCodeRC, PWp]
     exact stripCodeRC_pwp_iff ar Δ k J ρ Q X
 
 theorem stripAltsRC_pwp_iff (ar : PArity) (Δ : PEnv) :
@@ -733,13 +732,13 @@ theorem stripAltsRC_pwp_iff (ar : PArity) (Δ : PEnv) :
     obtain ⟨hd, hc⟩ := stripAltsRC_pwp_iff ar Δ rest J ρ Q X
     constructor
     · cases p with
-      | dflt => simp only [stripAltsRC, PWpDfltAlts]; exact hb
-      | ctor _ _ => simp only [stripAltsRC, PWpDfltAlts]; exact hd
+      | dflt => dsimp only [stripAltsRC, PWpDfltAlts]; exact hb
+      | ctor _ _ => dsimp only [stripAltsRC, PWpDfltAlts]; exact hd
     · intro tag k₁ k₂ hk
       cases p with
-      | dflt => simp only [stripAltsRC, PWpCtorAlts]; exact hc tag k₁ k₂ hk
+      | dflt => dsimp only [stripAltsRC, PWpCtorAlts]; exact hc tag k₁ k₂ hk
       | ctor ci _ =>
-        simp only [stripAltsRC, PWpCtorAlts]
+        dsimp only [stripAltsRC, PWpCtorAlts]
         by_cases hci : ci = tag
         · simp only [hci, ↓reduceIte]; exact hb
         · simp only [hci, ↓reduceIte]; exact hc tag k₁ k₂ hk
@@ -764,14 +763,14 @@ theorem normJpBorrowsCode_pwp_iff (ar : PArity) (Δ : PEnv) :
     ∀ (c : LcCode) (J : PJEnv) (ρ : PValEnv) (Q : PPost) (X : PXPost),
       PWp ar Δ J ρ Q X (normJpBorrowsCode c) ↔ PWp ar Δ J ρ Q X c
   | .let_ x ty v k, J, ρ, Q, X => by
-    simp only [normJpBorrowsCode, PWp]
+    dsimp only [normJpBorrowsCode, PWp]
     exact pVal_wp_iff_congr fun r => normJpBorrowsCode_pwp_iff ar Δ k J (ρ.set x r) Q X
   | .jp j ps body k, J, ρ, Q, X => by
     have hids : (ps.map normJpParam).map (·.id) = ps.map (·.id) := by
       induction ps with
       | nil => rfl
       | cons p rest ih => simp [normJpParam, ih]
-    simp only [normJpBorrowsCode, PWp, List.length_map]
+    dsimp only [normJpBorrowsCode, PWp]; simp only [List.length_map]
     constructor
     · intro h Jj hJj
       refine (normJpBorrowsCode_pwp_iff ar Δ k (J.set j Jj) ρ Q X).mp (h Jj fun as hlen hb => ?_)
@@ -784,7 +783,7 @@ theorem normJpBorrowsCode_pwp_iff (ar : PArity) (Δ : PEnv) :
       exact (normJpBorrowsCode_pwp_iff ar Δ body (J.set j Jj) _ Q X).mpr hb
   | .jmp _ _, _, _, _, _ => Iff.rfl
   | .cases x alts, J, ρ, Q, X => by
-    simp only [normJpBorrowsCode, PWp]
+    dsimp only [normJpBorrowsCode, PWp]
     cases (ρ x).bind PVal.tag? with
     | none => exact Iff.rfl
     | some tag =>
@@ -793,31 +792,31 @@ theorem normJpBorrowsCode_pwp_iff (ar : PArity) (Δ : PEnv) :
   | .ret _, _, _, _, _ => Iff.rfl
   | .unreach, _, _, _, _ => Iff.rfl
   | .oset x i y k, J, ρ, Q, X => by
-    simp only [normJpBorrowsCode, PWp]
+    dsimp only [normJpBorrowsCode, PWp]
     cases ρ x <;> cases ρ.evalArg y <;> simp
     rename_i xv yv
     cases xv.setObj i yv <;> simp [normJpBorrowsCode_pwp_iff ar Δ k]
   | .uset x i y k, J, ρ, Q, X => by
-    simp only [normJpBorrowsCode, PWp]
+    dsimp only [normJpBorrowsCode, PWp]
     cases ρ x <;> cases ρ y <;> simp
     rename_i xv yv
     cases xv.setUsize i yv <;> simp [normJpBorrowsCode_pwp_iff ar Δ k]
   | .sset x n off y ty k, J, ρ, Q, X => by
-    simp only [normJpBorrowsCode, PWp]
+    dsimp only [normJpBorrowsCode, PWp]
     cases ρ x <;> cases ρ y <;> simp
     rename_i xv yv
     cases xv.setScalar n off ty yv <;> simp [normJpBorrowsCode_pwp_iff ar Δ k]
   | .setTag x cidx k, J, ρ, Q, X => by
-    simp only [normJpBorrowsCode, PWp]
+    dsimp only [normJpBorrowsCode, PWp]
     cases (ρ x).bind (·.setTag cidx) <;> simp [normJpBorrowsCode_pwp_iff ar Δ k]
   | .inc _ _ _ k, J, ρ, Q, X => by
-    simp only [normJpBorrowsCode, PWp]
+    dsimp only [normJpBorrowsCode, PWp]
     exact normJpBorrowsCode_pwp_iff ar Δ k J ρ Q X
   | .dec _ _ _ k, J, ρ, Q, X => by
-    simp only [normJpBorrowsCode, PWp]
+    dsimp only [normJpBorrowsCode, PWp]
     exact normJpBorrowsCode_pwp_iff ar Δ k J ρ Q X
   | .del _ k, J, ρ, Q, X => by
-    simp only [normJpBorrowsCode, PWp]
+    dsimp only [normJpBorrowsCode, PWp]
     exact normJpBorrowsCode_pwp_iff ar Δ k J ρ Q X
 
 theorem normJpBorrowsAlts_pwp_iff (ar : PArity) (Δ : PEnv) :
@@ -832,13 +831,13 @@ theorem normJpBorrowsAlts_pwp_iff (ar : PArity) (Δ : PEnv) :
     obtain ⟨hd, hc⟩ := normJpBorrowsAlts_pwp_iff ar Δ rest J ρ Q X
     constructor
     · cases p with
-      | dflt => simp only [normJpBorrowsAlts, PWpDfltAlts]; exact hb
-      | ctor _ _ => simp only [normJpBorrowsAlts, PWpDfltAlts]; exact hd
+      | dflt => dsimp only [normJpBorrowsAlts, PWpDfltAlts]; exact hb
+      | ctor _ _ => dsimp only [normJpBorrowsAlts, PWpDfltAlts]; exact hd
     · intro tag k₁ k₂ hk
       cases p with
-      | dflt => simp only [normJpBorrowsAlts, PWpCtorAlts]; exact hc tag k₁ k₂ hk
+      | dflt => dsimp only [normJpBorrowsAlts, PWpCtorAlts]; exact hc tag k₁ k₂ hk
       | ctor ci _ =>
-        simp only [normJpBorrowsAlts, PWpCtorAlts]
+        dsimp only [normJpBorrowsAlts, PWpCtorAlts]
         by_cases hci : ci = tag
         · simp only [hci, ↓reduceIte]; exact hb
         · simp only [hci, ↓reduceIte]; exact hc tag k₁ k₂ hk
@@ -851,15 +850,13 @@ theorem insertCodeRC_pwp_iff (ar : PArity) (Δ : PEnv) (env : RcModEnv) (retTy :
       (J : PJEnv) (ρ : PValEnv) (Q : PPost) (X : PXPost),
       PWp ar Δ J ρ Q X (insertCodeRC env retTy jps ctx c) ↔ PWp ar Δ J ρ Q X c
   | .let_ x ty v k, jps, ctx, J, ρ, Q, X => by
-    rw [insertCodeRC, prepareStepRC_pwp_iff]
-    simp only [PWp]
+    dsimp only [insertCodeRC]; rw [prepareStepRC_pwp_iff]
+    dsimp only [PWp]
     refine pVal_wp_iff_congr fun r => ?_
     exact (dropDeadOwned_pwp_iff ar Δ J (ρ.set x r) Q X _ _ _ _).trans
       (insertCodeRC_pwp_iff ar Δ env retTy k jps _ J (ρ.set x r) Q X)
   | .jp j ps body k, jps, ctx, J, ρ, Q, X => by
-    rw [insertCodeRC]
-    dsimp only
-    simp only [PWp]
+    dsimp only [insertCodeRC, PWp]
     constructor
     · intro h Jj hJj
       refine (insertCodeRC_pwp_iff ar Δ env retTy k _ ctx (J.set j Jj) ρ Q X).mp
@@ -872,7 +869,7 @@ theorem insertCodeRC_pwp_iff (ar : PArity) (Δ : PEnv) (env : RcModEnv) (retTy :
       exact ((dropDeadOwned_pwp_iff ar Δ (J.set j Jj) (ρ.bindAll ps as) Q X _ _ _ _).trans
         (insertCodeRC_pwp_iff ar Δ env retTy body jps _ (J.set j Jj) (ρ.bindAll ps as) Q X)).mpr hb
   | .jmp j as, jps, ctx, J, ρ, Q, X => by
-    rw [insertCodeRC]
+    dsimp only [insertCodeRC]
     cases jps.find? (·.id == j) with
     | none => exact Iff.rfl
     | some info =>
@@ -880,24 +877,23 @@ theorem insertCodeRC_pwp_iff (ar : PArity) (Δ : PEnv) (env : RcModEnv) (retTy :
       exact (prepareStepRC_pwp_iff ar Δ J ρ Q X _ _ _ _ _ _).trans
         (dropDeadOwned_pwp_iff ar Δ J ρ Q X _ _ _ _)
   | .cases x alts, jps, ctx, J, ρ, Q, X => by
-    rw [insertCodeRC, prepareStepRC_pwp_iff]
+    dsimp only [insertCodeRC]; rw [prepareStepRC_pwp_iff]
     let ctxPre := (prepareStepRC ctx [] [x] (freeVarsAlts jps alts) []).1
     let target? := (ctxPre.sharedPreds.find? (·.1 == x)).map Prod.snd
-    simp only [PWp]
+    dsimp only [PWp]
     cases (ρ x).bind PVal.tag? with
     | none => exact Iff.rfl
     | some tag =>
       obtain ⟨hd, hc⟩ := insertAltsRC_pwp_iff ar Δ env retTy alts jps ctxPre x target? J ρ Q X
       exact hc tag _ _ hd
   | .ret a, jps, ctx, J, ρ, Q, X => by
-    rw [insertCodeRC]
-    dsimp only
+    dsimp only [insertCodeRC]
     exact (prepareStepRC_pwp_iff ar Δ J ρ Q X _ _ _ _ _ _).trans
       (dropDeadOwned_pwp_iff ar Δ J ρ Q X _ _ _ _)
   | .unreach, _, _, _, _, _, _ => Iff.rfl
   | .oset x i y k, jps, ctx, J, ρ, Q, X => by
-    rw [insertCodeRC, prepareStepRC_pwp_iff]
-    simp only [PWp]
+    dsimp only [insertCodeRC]; rw [prepareStepRC_pwp_iff]
+    dsimp only [PWp]
     cases ρ x <;> cases ρ.evalArg y <;> simp
     rename_i xv yv
     cases xv.setObj i yv with
@@ -906,8 +902,8 @@ theorem insertCodeRC_pwp_iff (ar : PArity) (Δ : PEnv) (env : RcModEnv) (retTy :
       exact (dropDeadOwned_pwp_iff ar Δ J (ρ.set x xv') Q X _ _ _ _).trans
         (insertCodeRC_pwp_iff ar Δ env retTy k jps _ J (ρ.set x xv') Q X)
   | .uset x i y k, jps, ctx, J, ρ, Q, X => by
-    rw [insertCodeRC, prepareStepRC_pwp_iff]
-    simp only [PWp]
+    dsimp only [insertCodeRC]; rw [prepareStepRC_pwp_iff]
+    dsimp only [PWp]
     cases ρ x <;> cases ρ y <;> simp
     rename_i xv yv
     cases xv.setUsize i yv with
@@ -916,8 +912,8 @@ theorem insertCodeRC_pwp_iff (ar : PArity) (Δ : PEnv) (env : RcModEnv) (retTy :
       exact (dropDeadOwned_pwp_iff ar Δ J (ρ.set x xv') Q X _ _ _ _).trans
         (insertCodeRC_pwp_iff ar Δ env retTy k jps _ J (ρ.set x xv') Q X)
   | .sset x n off y ty k, jps, ctx, J, ρ, Q, X => by
-    rw [insertCodeRC, prepareStepRC_pwp_iff]
-    simp only [PWp]
+    dsimp only [insertCodeRC]; rw [prepareStepRC_pwp_iff]
+    dsimp only [PWp]
     cases ρ x <;> cases ρ y <;> simp
     rename_i xv yv
     cases xv.setScalar n off ty yv with
@@ -926,23 +922,23 @@ theorem insertCodeRC_pwp_iff (ar : PArity) (Δ : PEnv) (env : RcModEnv) (retTy :
       exact (dropDeadOwned_pwp_iff ar Δ J (ρ.set x xv') Q X _ _ _ _).trans
         (insertCodeRC_pwp_iff ar Δ env retTy k jps _ J (ρ.set x xv') Q X)
   | .setTag x cidx k, jps, ctx, J, ρ, Q, X => by
-    rw [insertCodeRC, prepareStepRC_pwp_iff]
-    simp only [PWp]
+    dsimp only [insertCodeRC]; rw [prepareStepRC_pwp_iff]
+    dsimp only [PWp]
     cases (ρ x).bind (·.setTag cidx) with
     | none => exact Iff.rfl
     | some xv' =>
       exact (dropDeadOwned_pwp_iff ar Δ J (ρ.set x xv') Q X _ _ _ _).trans
         (insertCodeRC_pwp_iff ar Δ env retTy k jps _ J (ρ.set x xv') Q X)
   | .del x k, jps, ctx, J, ρ, Q, X => by
-    rw [insertCodeRC, prepareStepRC_pwp_iff]
-    simp only [PWp]
+    dsimp only [insertCodeRC]; rw [prepareStepRC_pwp_iff]
+    dsimp only [PWp]
     exact (dropDeadOwned_pwp_iff ar Δ J ρ Q X _ _ _ _).trans
       (insertCodeRC_pwp_iff ar Δ env retTy k jps _ J ρ Q X)
   | .inc _ _ _ k, jps, ctx, J, ρ, Q, X => by
-    rw [insertCodeRC, PWp.eq_11]
+    dsimp only [insertCodeRC, PWp]
     exact insertCodeRC_pwp_iff ar Δ env retTy k jps ctx J ρ Q X
   | .dec _ _ _ k, jps, ctx, J, ρ, Q, X => by
-    rw [insertCodeRC, PWp.eq_12]
+    dsimp only [insertCodeRC, PWp]
     exact insertCodeRC_pwp_iff ar Δ env retTy k jps ctx J ρ Q X
 
 theorem insertAltsRC_pwp_iff (ar : PArity) (Δ : PEnv) (env : RcModEnv) (retTy : LcTy) :
@@ -960,15 +956,15 @@ theorem insertAltsRC_pwp_iff (ar : PArity) (Δ : PEnv) (env : RcModEnv) (retTy :
     constructor
     · cases pat with
       | dflt =>
-        simp only [insertAltsRC, PWpDfltAlts]
+        dsimp only [insertAltsRC, PWpDfltAlts]
         exact (dropDeadOwned_pwp_iff ar Δ J ρ Q X _ _ [] _).trans
           (insertCodeRC_pwp_iff ar Δ env retTy body jps _ J ρ Q X)
-      | ctor _ _ => simp only [insertAltsRC, PWpDfltAlts]; exact hd
+      | ctor _ _ => dsimp only [insertAltsRC, PWpDfltAlts]; exact hd
     · intro tag k₁ k₂ hk
       cases pat with
-      | dflt => simp only [insertAltsRC, PWpCtorAlts]; exact hc tag k₁ k₂ hk
+      | dflt => dsimp only [insertAltsRC, PWpCtorAlts]; exact hc tag k₁ k₂ hk
       | ctor ci _ =>
-        simp only [insertAltsRC, PWpCtorAlts]
+        dsimp only [insertAltsRC, PWpCtorAlts]
         by_cases hci : ci = tag
         · simp only [hci, ↓reduceIte]
           exact (dropDeadOwned_pwp_iff ar Δ J ρ Q X _ _ [] _).trans

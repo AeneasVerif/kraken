@@ -11,6 +11,7 @@ import LeanQbe.T.PrintC
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.Native.InterpVM
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.ProcessUtil
 meta import Lean
 meta import LeanQbe.T.Examples.Codecs.CborProgram
 meta import LeanQbe.T.Examples.Codecs.JsonProgram
@@ -21,6 +22,7 @@ meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.CodecsCborJson.CertX64
 meta import LeanQbeTest.T.CodecsCborJson.CertArm64
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.ProcessUtil
 
 /-!
 # Verified RFC 8949 CBOR & RFC 8259 JSON End-to-End Test (`CodecsCborJsonTest`)
@@ -48,76 +50,64 @@ open LeanQbe.T.FastInterp
 open LeanQbe.T.PrintC
 open LeanQbe.T.Examples.Codecs
 open LeanQbeTest.T.CodecsCborJson
+open LeanQbeTest.T.Common.ProcessUtil (runCmdChecked withTempDir findClangAndInc formatHexArray)
 
 /-! ## 1. Closed Dual-Arch (`byteSem`) Realizations & `#assert_std3` Theorems -/
 
 /-- Closed dual-arch certificate pairing x86-64 and AArch64 `byteSem` realizations. -/
 noncomputable def cborJsonDualCert : DualArchCborJsonCert x64ByteSem arm64ByteSem :=
   DualArchCborJsonCert.mk cborX64Real cborArm64Real jsonX64Real jsonArm64Real
-    (by rw [cborX64Real_exports]; exact List.mem_cons_self)
-    (by rw [cborX64Real_exports]; exact List.mem_cons_of_mem _ List.mem_cons_self)
-    (by
-      rw [cborX64Real_exports]
-      exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-    (by rw [cborArm64Real_exports]; exact List.mem_cons_self)
-    (by rw [cborArm64Real_exports]; exact List.mem_cons_of_mem _ List.mem_cons_self)
-    (by
-      rw [cborArm64Real_exports]
-      exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-    (by rw [jsonX64Real_exports]; exact List.mem_cons_self)
-    (by rw [jsonX64Real_exports]; exact List.mem_cons_of_mem _ List.mem_cons_self)
-    (by rw [jsonArm64Real_exports]; exact List.mem_cons_self)
-    (by rw [jsonArm64Real_exports]; exact List.mem_cons_of_mem _ List.mem_cons_self)
+    (cborX64Real_exports ▸ cborExports_mem_encode)
+    (cborX64Real_exports ▸ cborExports_mem_decode)
+    (cborX64Real_exports ▸ cborExports_mem_validateDet)
+    (cborArm64Real_exports ▸ cborExports_mem_encode)
+    (cborArm64Real_exports ▸ cborExports_mem_decode)
+    (cborArm64Real_exports ▸ cborExports_mem_validateDet)
+    (jsonX64Real_exports ▸ jsonExports_mem_validate)
+    (jsonX64Real_exports ▸ jsonExports_mem_scanStats)
+    (jsonArm64Real_exports ▸ jsonExports_mem_validate)
+    (jsonArm64Real_exports ▸ jsonExports_mem_scanStats)
 
 theorem cborEncode_x64_spec (isText : Bool) (dstCap : Nat := defaultCborCap) :
     cborX64Real.image.Spec x64ByteSem (cborEncodeDom isText dstCap) "cbor_encode_bytes"
       (cborEncodeAbi isText dstCap) (CborEncodeNativePost isText dstCap) :=
-  cborX64Real_image ▸ LeanQbeTest.T.CodecsCborJson.cborEncode_x64_spec isText dstCap
-
+  cborEncode_spec_of cborX64Real cborX64Real_exports isText dstCap
 theorem cborEncode_arm64_spec (isText : Bool) (dstCap : Nat := defaultCborCap) :
     cborArm64Real.image.Spec arm64ByteSem (cborEncodeDom isText dstCap) "cbor_encode_bytes"
       (cborEncodeAbi isText dstCap) (CborEncodeNativePost isText dstCap) :=
-  cborArm64Real_image ▸ LeanQbeTest.T.CodecsCborJson.cborEncode_arm64_spec isText dstCap
-
+  cborEncode_spec_of cborArm64Real cborArm64Real_exports isText dstCap
 theorem cborDecode_x64_spec (expectedMt : UInt64) (dstCap : Nat := defaultCborCap) :
     cborX64Real.image.Spec x64ByteSem (cborDecodeDom expectedMt dstCap) "cbor_decode_bytes"
       (cborDecodeAbi expectedMt dstCap) (CborDecodeNativePost expectedMt dstCap) :=
-  cborX64Real_image ▸ LeanQbeTest.T.CodecsCborJson.cborDecode_x64_spec expectedMt dstCap
-
+  cborDecode_spec_of cborX64Real cborX64Real_exports expectedMt dstCap
 theorem cborDecode_arm64_spec (expectedMt : UInt64) (dstCap : Nat := defaultCborCap) :
     cborArm64Real.image.Spec arm64ByteSem (cborDecodeDom expectedMt dstCap) "cbor_decode_bytes"
       (cborDecodeAbi expectedMt dstCap) (CborDecodeNativePost expectedMt dstCap) :=
-  cborArm64Real_image ▸ LeanQbeTest.T.CodecsCborJson.cborDecode_arm64_spec expectedMt dstCap
-
+  cborDecode_spec_of cborArm64Real cborArm64Real_exports expectedMt dstCap
 theorem cborValidateDet_x64_spec (workCap : Nat := cborWorkDetBytes) :
     cborX64Real.image.Spec x64ByteSem (cborValidateDetDom workCap) "cbor_validate_det"
       (cborValidateDetAbi workCap) (CborValidateDetNativePost workCap) :=
-  cborX64Real_image ▸ LeanQbeTest.T.CodecsCborJson.cborValidateDet_x64_spec workCap
-
+  cborValidateDet_spec_of cborX64Real cborX64Real_exports workCap
 theorem cborValidateDet_arm64_spec (workCap : Nat := cborWorkDetBytes) :
     cborArm64Real.image.Spec arm64ByteSem (cborValidateDetDom workCap) "cbor_validate_det"
       (cborValidateDetAbi workCap) (CborValidateDetNativePost workCap) :=
-  cborArm64Real_image ▸ LeanQbeTest.T.CodecsCborJson.cborValidateDet_arm64_spec workCap
-
+  cborValidateDet_spec_of cborArm64Real cborArm64Real_exports workCap
 theorem jsonValidate_x64_spec (workCap : Nat := jsonWorkBytes) :
     jsonX64Real.image.Spec x64ByteSem (jsonValidateDom workCap) "json_validate_bytes"
       (jsonValidateAbi workCap) (JsonValidateNativePost workCap) :=
-  jsonX64Real_image ▸ LeanQbeTest.T.CodecsCborJson.jsonValidate_x64_spec workCap
-
+  jsonValidate_spec_of jsonX64Real jsonX64Real_exports workCap
 theorem jsonValidate_arm64_spec (workCap : Nat := jsonWorkBytes) :
     jsonArm64Real.image.Spec arm64ByteSem (jsonValidateDom workCap) "json_validate_bytes"
       (jsonValidateAbi workCap) (JsonValidateNativePost workCap) :=
-  jsonArm64Real_image ▸ LeanQbeTest.T.CodecsCborJson.jsonValidate_arm64_spec workCap
-
+  jsonValidate_spec_of jsonArm64Real jsonArm64Real_exports workCap
 theorem jsonScanStats_x64_spec (workCap : Nat := jsonWorkBytes) :
     jsonX64Real.image.Spec x64ByteSem (jsonScanStatsDom workCap) "json_scan_stats"
       (jsonScanStatsAbi workCap) (JsonScanStatsNativePost workCap) :=
-  jsonX64Real_image ▸ LeanQbeTest.T.CodecsCborJson.jsonScanStats_x64_spec workCap
-
+  jsonScanStats_spec_of jsonX64Real jsonX64Real_exports workCap
 theorem jsonScanStats_arm64_spec (workCap : Nat := jsonWorkBytes) :
     jsonArm64Real.image.Spec arm64ByteSem (jsonScanStatsDom workCap) "json_scan_stats"
       (jsonScanStatsAbi workCap) (JsonScanStatsNativePost workCap) :=
-  jsonArm64Real_image ▸ LeanQbeTest.T.CodecsCborJson.jsonScanStats_arm64_spec workCap
+  jsonScanStats_spec_of jsonArm64Real jsonArm64Real_exports workCap
 
 theorem dual_cborValidateDet_cross_arch_eq {workCap : Nat} {bs : List UInt8}
     (hlen : bs.length + workCap ≤ maxNativeArenaBytes)
@@ -562,15 +552,6 @@ private def runFlatAndFastChecks : IO (Nat × Nat) := do
           nJson := nJson + 1
     return (nCbor, nJson)
 
-private def formatHexArray (name : String) (bs : ByteArray) : String := Id.run do
-  let mut out := s!"static const uint8_t {name}[{bs.size}] = \{\n  "
-  for i in [:bs.size] do
-    let v := bs[i]!.toNat
-    out := out ++ s!"0x{Nat.digitChar (v / 16)}{Nat.digitChar (v % 16)}"
-    if i + 1 < bs.size then
-      out := out ++ (if (i + 1) % 12 == 0 then ",\n  " else ", ")
-  return out ++ "\n};\n"
-
 private def formatCaseTable (arrName elemPfx : String)
     (cases : Array (String × List UInt8 × Nat × Bool)) : String := Id.run do
   let mut s := ""
@@ -680,13 +661,6 @@ private def getEntryOff (img : CodeImage) (sym : String) : IO Nat :=
   | some off => pure off
   | none => throw <| IO.userError s!"missing CodeImage entry '{sym}'"
 
-private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
-  let res ← IO.Process.output { cmd := cmd, args := args }
-  unless res.exitCode == 0 do
-    throw <| IO.userError
-      s!"{cmd} failed (exit {res.exitCode}):\nstdout:\n{res.stdout}\nstderr:\n{res.stderr}"
-  return res.stdout
-
 private def runNativeAsanChecks (nCbor nJson : Nat) : IO Unit := do
   let cH ← match ppTHeaderPrefixed "c0_" "" cborModule with
     | .ok s => pure s | .error e => throw <| IO.userError s!"ppTHeaderPrefixed cbor: {e}"
@@ -703,13 +677,8 @@ private def runNativeAsanChecks (nCbor nJson : Nat) : IO Unit := do
   let oCV ← getEntryOff cImg "cbor_validate_det"
   let oJV ← getEntryOff jImg "json_validate_bytes"
   let oJS ← getEntryOff jImg "json_scan_stats"
-  let appClang := (← IO.appDir) / "clang"
-  let clangCmd := if (← appClang.pathExists) then appClang.toString else "clang"
-  let gccInc := (← runCmdChecked "cc" #["--print-file-name=include"]).trimAscii.toString
-  let pid ← IO.Process.getPID
-  let tmpDir : System.FilePath := s!"/tmp/leanqbe_cbor_json_test_{pid}"
-  IO.FS.createDirAll tmpDir
-  try
+  let (clangCmd, gccInc) ← findClangAndInc
+  withTempDir "leanqbe_cbor_json_test" fun tmpDir => do
     let (chP, ccP) := (tmpDir / "cbor_c0.h", tmpDir / "cbor_c0.c")
     let (jhP, jcP) := (tmpDir / "json_c0.h", tmpDir / "json_c0.c")
     let mainP := tmpDir / "verify.c"
@@ -733,8 +702,6 @@ private def runNativeAsanChecks (nCbor nJson : Nat) : IO Unit := do
     ]
     let _ ← runCmdChecked binP.toString #[]
     IO.println s!"[CodecsCborJson] cborCases={nCbor} jsonCases={nJson} parity=PASS (ASan+UBSan+x64)"
-  finally
-    IO.FS.removeDirAll tmpDir |>.catchExceptions fun _ => pure ()
 
 /-- Execute full Spec / FlatInterp / FastInterp / PrintC ASan+UBSan / Native x86-64 parity. -/
 def runAll : IO Unit := do

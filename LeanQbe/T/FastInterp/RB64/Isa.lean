@@ -180,8 +180,13 @@ namespace Instr
 @[inline] abbrev bcallt (tblIdx : UInt32) (idxSlot argBase retBase : Slot)
     (arity retCount : UInt16) : Instr :=
   .core (.bcallt tblIdx idxSlot argBase retBase arity retCount)
+@[inline] abbrev bcalli (ptrSlot argBase retBase : Slot)
+    (arity retCount : UInt16) : Instr :=
+  .core (.bcalli ptrSlot argBase retBase arity retCount)
 @[inline] abbrev stackAddr (d : Slot) (off : UInt32) : Instr :=
   .core (.stackAddr d off)
+@[inline] abbrev roAddr (d : Slot) (off : UInt32) : Instr :=
+  .core (.roAddr d off)
 @[inline] abbrev bret (resBase : Slot) : Instr := .core (.bret resBase)
 @[inline] abbrev trap : Instr := .core .trap
 
@@ -197,11 +202,16 @@ structure Prog where
   callTables : Array (Array UInt32) := #[]
   fnStackBytes : Array UInt32 := #[]
   spInit : UInt64 := 0
+  roBase : UInt64 := 0
   deriving BEq, Inhabited
 
 /-- Return `P` with an updated initial guest stack top `spInit`. -/
 @[inline] def Prog.withSp (P : Prog) (spInit : UInt64) : Prog :=
   { P with spInit := spInit }
+
+/-- Return `P` with updated `.rodata` base `roBase` and guest stack top `spInit`. -/
+@[inline] def Prog.withLayout (P : Prog) (roBase spInit : UInt64) : Prog :=
+  { P with roBase := roBase, spInit := spInit }
 
 /-- Whether `P` has active per-function stack-slab metadata. -/
 @[inline] def Prog.stackActive (P : Prog) : Bool :=
@@ -211,12 +221,13 @@ structure Prog where
 @[inline] def Prog.evalSp (P : Prog) (pc : Nat) (stkPcs : List Nat) : UInt64 :=
   evalSpAt P.fns P.fnStackBytes P.spInit pc stkPcs
 
-/-- Copy active stack-slab metadata `(fnStackBytes, spInit)` from `src` onto `dst` when
-`src.stackActive` holds (leaving `dst` with `#[]` / `0` otherwise). -/
+/-- Copy active stack-slab metadata `(fnStackBytes, spInit)` and `roBase` from `src` onto `dst`
+(leaving stack metadata `#[]` / `0` when inactive). -/
 @[inline] def Prog.copyStackMeta (src dst : Prog) : Prog :=
   { dst with
     fnStackBytes := if src.stackActive then src.fnStackBytes else #[]
-    spInit := if src.stackActive then src.spInit else 0 }
+    spInit := if src.stackActive then src.spInit else 0
+    roBase := src.roBase }
 
 /-- Total sum of all per-function stack frame slabs in `P` (static acyclic upper bound). -/
 def Prog.totalStackBytes (P : Prog) : Nat :=

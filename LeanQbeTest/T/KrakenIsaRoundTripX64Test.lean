@@ -2,46 +2,31 @@ module
 
 import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintATTAlign
-import LeanQbe.T.Driver
-import LeanQbe.T.Examples.Programs
 import LeanQbe.T.Notation
 import Kraken.X64.Parser
 import Kraken.X64.PrintATT
+import LeanQbeTest.T.KrakenIsaRoundTripCommon
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
-meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Examples.Programs
 meta import LeanQbe.T.Notation
 meta import Kraken.X64.Parser
 meta import Kraken.X64.PrintATT
+meta import LeanQbeTest.T.KrakenIsaRoundTripCommon
 
-/-!
-# x86-64 Printer/Parser Round-Trip Tests (`KrakenIsaRoundTripX64Test`)
-
-Verifies `Kraken.X64.Parser.Meta.parse (toATT p) == p` and aligned-printer round-trips
-(after dropping `.p2align 4`, `.p2align 5,,12`, and `.p2align 4,,10`) directly on compiled
-`LeanQbe.T` programs: all 17 distinct built-in programs from `LeanQbe.T.programs` plus a
-scalar/bitcnt/carry/SIMD coverage fixture, including base-less SIB memory operands
-(`lea disp(,%idx,scale), %rd` from `LeanQbe.T.Amd64.atIdx`).
--/
+/-! # x86-64 Printer/Parser Round-Trip Tests (`KrakenIsaRoundTripX64Test`) -/
 
 set_option autoImplicit false
 
 section
-
 namespace LeanQbeTest.T.KrakenIsaRoundTripX64Test
 
-open Lean Meta
-open Kraken.X64 Kraken.X64.Parser
-open LeanQbe.T LeanQbe.T.Amd64
+open Kraken.X64 Kraken.X64.Parser LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.KrakenIsaRoundTripCommon
 
 private meta def scalarBitSimdFn : Fn :=
   ⟨"rt_x64_forms", [i8, i16, i32, i64, i64, v4i32, v4i32, v4f32, v4f32], [i64, v4i32, v4f32],
     fun _ _ (a8, a16, a32, a64, ptr, v0, v1, f0, f1, ()) =>
-    .load i8 (.var ptr) fun m8 =>
-    .load i16 (.var ptr) fun m16 =>
-    .store (.var m8) (.var ptr) <|
-    .store (.var m16) (.var ptr) <|
+    .load i8 (.var ptr) fun m8 => .load i16 (.var ptr) fun m16 =>
+    .store (.var m8) (.var ptr) <| .store (.var m16) (.var ptr) <|
     .let_ (op2 (.udiv 16) (.var a16) (.imm 3#16)) fun (u16, ()) =>
     .let_ (op2 (.sdiv 32) (.var a32) (.imm 5#32)) fun (s32, ()) =>
     .let_ (op2 (.urem 64) (.var a64) (.imm 7#64)) fun (r64, ()) =>
@@ -80,40 +65,10 @@ private meta def scalarBitSimdFn : Fn :=
     .let_ (op2 (.fsub v4f32) (.var fa) (.var f0)) fun (fout, ()) =>
     .ret (.var out64, .var vout, .var fout, ())⟩
 
-private meta def stripAlignLines (asm : String) : String :=
-  "\n".intercalate <| (asm.splitOn "\n").filter fun ln =>
-    let t := ln.trimAscii.toString
-    t != loopAlignDirective && t != innerLoopAlignDirective && t != entryAlignDirective
-
-private meta def dedupProgs : List (String × List Fn) → List String → List (String × List Fn)
-  | [], _ => []
-  | (nm, fs) :: rest, seen =>
-    let key := String.intercalate "," (fs.map (·.name))
-    if seen.contains key then dedupProgs rest seen
-    else (nm, fs) :: dedupProgs rest (key :: seen)
-
-private meta def checkOneSuite (name : String) (fs : List Fn) : MetaM Nat := do
-  let inl := (Module.optInline { fns := fs }).fns
-  let ds ← match Driver.compileFns x64Isa x64LegalTarget inl with
-    | .ok d => pure d
-    | .error e => throwError "compile failed for {name}: {e}"
-  if stripAlignLines (toATTAligned ds) != Kraken.X64.toATT ds then
-    throwError "stripAlignLines(toATTAligned) != toATT for {name}"
-  let pPlain ← Meta.parse (Kraken.X64.toATT ds)
-  if pPlain != ds then
-    throwError "x64 plain round-trip mismatch in {name}"
-  let pAligned ← Meta.parse (stripAlignLines (toATTAligned ds))
-  if pAligned != ds then
-    throwError "x64 aligned round-trip mismatch in {name}"
-  return ds.length
-
-run_meta do
-  let suites := dedupProgs LeanQbe.T.programs [] ++ [("rt_x64_forms", [scalarBitSimdFn])]
-  let mut totalDirs := 0
-  for (name, fs) in suites do
-    let okCnt ← checkOneSuite name fs
-    totalDirs := totalDirs + okCnt
-  IO.println (s!"OK (KrakenIsaRoundTripX64Test): {suites.length} suites, " ++
-    s!"{totalDirs} dirs round-tripped")
+run_meta
+  runIsaRoundTripSuites "KrakenIsaRoundTripX64Test" x64Isa x64LegalTarget
+    [loopAlignDirective, innerLoopAlignDirective, entryAlignDirective]
+    Kraken.X64.toATT toATTAligned Meta.parse ("rt_x64_forms", [scalarBitSimdFn])
 
 end LeanQbeTest.T.KrakenIsaRoundTripX64Test
+end

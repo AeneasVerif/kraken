@@ -2,8 +2,6 @@ module
 
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.Logic.ProofKit
-meta import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
 import LeanQbe.T.PrintC

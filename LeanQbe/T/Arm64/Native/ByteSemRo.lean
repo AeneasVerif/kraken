@@ -63,6 +63,26 @@ mandatory 4 KiB page alignment (`baseAddr % 4096 = 0`) and 4-byte PC alignment (
     (fun off => s!"stepBRo: NX fetch violation in .rodata/pool at offset {off}")
     img baseAddr st ret
 
+/-- Open-world 4-way AArch64 NX byte-fetching transition (`stepBRoOpenCore`); reduces
+definitionally to `stepBRo` when `openEnv = OpenCodeEnv.empty`. -/
+@[expose] public def stepBRoOpen (openEnv : OpenCodeEnv MachineData 64)
+    (img : RoCodeImage) (baseAddr : Int64) (st : MachineState)
+    (ret : MachineState → Effects) : Effects :=
+  stepBRoOpenCore execArm64CodeRo
+    (fun off => s!"stepBRo: NX fetch violation in .rodata/pool at offset {off}")
+    openEnv img baseAddr st ret
+
+public theorem stepBRoOpen_empty (img : RoCodeImage) (baseAddr : Int64) (st : MachineState)
+    (ret : MachineState → Effects) :
+    stepBRoOpen OpenCodeEnv.empty img baseAddr st ret = stepBRo img baseAddr st ret := rfl
+
+public theorem stepBRoOpen_nx_fault {openEnv : OpenCodeEnv MachineData 64}
+    {img : RoCodeImage} {baseAddr : Int64} {st : MachineState} {Q : MachineState → Prop}
+    (hge : baseAddr.toUInt64.toNat + img.codeSize ≤ st.pc.toUInt64.toNat)
+    (hlt : st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) :
+    ¬ (stepBRoOpen openEnv img baseAddr st .done).All Q :=
+  stepBRoOpenCore_nx_fault hge hlt
+
 /-- Omnisemantic weakest-precondition step dual to `stepBRo`. -/
 @[expose] public def byteStep1Ro (img : RoCodeImage) (baseAddr : Int64) (st : MachineState)
     (post : MachineState → Prop) : Prop :=
@@ -150,6 +170,25 @@ public theorem Arm64ConformingCallRo.shrink_bound {img : RoCodeImage} {baseAddr 
 
 public theorem byteSemRo_arch : byteSemRo.arch = .aarch64 := rfl
 
+/-- **Host-free AArch64 NX relocated `.data.rel.ro` + `fnAddr` + `callInd` byte-fetching native
+semantics.** Reduces to `byteSemRo` whenever `img.roRelocs = []`. -/
+@[expose] public def byteSemRoRel : RoNativeSem :=
+  mkByteSemRoRel arm64Machine byteStep1Ro byteStepRelRo
+    byteStepRelRo_sound (fun {_ _ _ _} => byteStepRelRo_exists)
+    (fun hcle hra => byteRo_stepRel_stutter_of_ra_outside hcle hra)
+
+public theorem byteSemRoRel_arch : byteSemRoRel.arch = .aarch64 := rfl
+
+public theorem arm64_conformingCallRoRel_of_dom {img : RoCodeImage} {extAddr : CodeAddrEnv}
+    {entry : String} {abi : NativeAbi} {maxBytes : Nat}
+    (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
+    (hsz63 : img.text.size < 2 ^ 63)
+    (hent : ∃ off, img.entry? entry = some off ∧ off < img.codeSize)
+    (hmax : maxBytes ≤ maxNativeArenaBytes) :
+    HostConfExRoRel arm64Machine img extAddr entry abi
+      (nativeArenaDom abi maxBytes) maxNativeStack :=
+  conformingCallRoRel_of_dom_core arm64Machine rfl arm64LowInitOk hcr hrt hsz63 hent hmax
+
 /-- Construct an explicit 4 KiB page-aligned (`baseAddr = 2^63`) AAPCS64 AArch64 NX conforming
 call site for any `nativeArenaDom`-valid input on an image with `< 2^63` bytes. -/
 public theorem arm64_conformingCallRo_of_dom {img : RoCodeImage} {entry : String} {abi : NativeAbi}
@@ -210,6 +249,7 @@ with `.label nm` placed at each entry's exact offset `absOff`. -/
     match lookupLabel ablob.codeLabels g with
     | some off => Except.ok (g, off)
     | none => Except.error s!"assembleArm64RoCodeImage: missing entry symbol '{g}'"
+  let roRelocs := match packRodataImage ds with | .ok p => p.relocs | .error _ => []
   let roImg : RoCodeImage := {
     arch := .aarch64
     text := ablob.bytes
@@ -217,6 +257,7 @@ with `.label nm` placed at each entry's exact offset `absOff`. -/
     rodataOff := ablob.roStart
     entries
     roEntries := ablob.roEntries
+    roRelocs
   }
   if roImg.nxValid globals then .ok (roImg, ablob)
   else .error "assembleArm64RoCodeImage: NX validity check failed"
@@ -577,9 +618,20 @@ public theorem assembleArm64RoCodeImage_spec (globals : List String)
                   | error _ => simp [hent] at hbuild
                   | ok entries =>
                     simp only [hent] at hbuild
-                    split at hbuild
-                    · rename_i hnx
-                      simp only [Except.ok.injEq, Prod.mk.injEq] at hbuild
+                    let roRelocs :=
+                      match packRodataImage ds with | .ok p => p.relocs | .error _ => []
+                    let roImg : RoCodeImage := {
+                      arch := .aarch64
+                      text := b.bytes
+                      codeSize := b.codeEnd
+                      rodataOff := b.roStart
+                      entries
+                      roEntries := b.roEntries
+                      roRelocs
+                    }
+                    by_cases hnx : roImg.nxValid globals = true
+                    · simp only [roImg, roRelocs, hnx, ↓reduceIte, Except.ok.injEq,
+                        Prod.mk.injEq] at hbuild
                       rcases hbuild with ⟨rfl, rfl⟩
                       have hok := RoImageOk.of_nxValid hnx
                       refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hok.code_le_ro, hok.ro_le_size, hsz63,
@@ -603,7 +655,7 @@ public theorem assembleArm64RoCodeImage_spec (globals : List String)
                         have hm := List.all_eq_true.mp halMatch p hp
                         cases hlk : lookupLabel b.codeLabels p.1 <;> rw [hlk] at hm <;>
                           exact beq_iff_eq.mp hm
-                    · cases hbuild
+                    · simp [roImg, roRelocs, Bool.eq_false_iff.mpr hnx] at hbuild
                 · simp [Bool.eq_false_iff.mpr halMatch] at hbuild
               · simp [Bool.eq_false_iff.mpr hclIn] at hbuild
             · simp [Bool.eq_false_iff.mpr hnd] at hbuild
@@ -872,5 +924,59 @@ public theorem arm64RoHostOfBuild_loaded (globals : List String)
       obtain ⟨_, _, _, _, hlab⟩ := hroEntryLabel e (hroEntEq ▸ hmemE)
       exact congrArg Int64.toBitVec hlab
   exact ⟨hprog, hlay, hdo, hcodeEnd, hload, hroOk⟩
+
+/-- Closed host-free AArch64 relocated `.data.rel.ro` + `fnAddr` + `callInd` `RoCodeImage.Spec`
+lifting theorem (`<= std3`). -/
+public theorem spec_byteSemRoRel_of_fnSpecGen
+    {img : RoCodeImage} {entry : String} {abi : NativeAbi} {domOk : NativeDom} {Q : NativePost}
+    {bound nX : Nat} {code tail : _root_.Program}
+    {hostOf : Int64 → _root_.Host}
+    (harch : img.arch = .aarch64)
+    (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
+    (hsz63 : img.text.size < 2 ^ 63)
+    (hbound : bound ≤ maxNativeStack)
+    (hscr : abi.scratchWellFormed = true)
+    (hno : noLitAddrProgRo code = true)
+    (hdata : isDataOnlyArmProg tail = true)
+    (hconfEx : HostConfExRoRel arm64Machine img (fun _ => none) entry abi domOk maxNativeStack)
+    (hspecFn : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat % 4096 = 0 →
+      baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      let h := hostOf baseAddr
+      let ro := img.roStateAtWith baseAddr (fun _ => none)
+      h.prog = code ++ tail ∧
+      h.layout.toSpec = mkArm64V2Layout baseAddr ∧
+      Kraken.Executable.sizeBefore (@Host.exe h) code.length = img.codeSize ∧
+      Arm64V2RoCodeLoaded img baseAddr h ∧
+      ∃ spec : Spec (nativeSig abi.args.toList) [i64],
+        armTarget.FnSpecGen h (some ro) (armTarget.mach.labelAddr h entry) spec bound nX ∧
+        (∀ ins, domOk ins = true → ∀ inBufs scrBufs,
+          ArenaMatchesInputs inBufs ins →
+          ArenaMatchesScratch scrBufs abi.scratch →
+          ArenaNoWrap inBufs →
+          ArenaNoWrap scrBufs →
+          ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m →
+            ro.mem.inter m = ∅ →
+            spec (nativeArgs inBufs scrBufs abi.args.toList) m
+              (fun rets m' => ∃ outs, ArenaReadsOuts m' scrBufs abi.outs outs ∧
+                Q ins ⟨rets.1, outs⟩)
+              (fun _ _ _ _ => False))) :
+    img.Spec byteSemRoRel domOk entry abi Q :=
+  arm64ByteSemRoBridge.spec_byteSemRoRel_of_fnSpecGen (semRel := byteSemRoRel) rfl
+    (fun _ _ _ _ _ => Iff.rfl) (code := code) (tail := tail) (hostOf := hostOf)
+    harch hcr hrt hsz63 hbound hscr hno hdata hconfEx hspecFn
+
+/-- Harvard code-address agreement (`armTarget.CodeAddrOk`) for `arm64RoHostOfBuild`. -/
+public theorem arm64RoHostOfBuild_codeAddrOk (globals : List String)
+    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
+    (hbuild : assembleArm64RoCodeImage globals code ds = .ok (img, ablob))
+    (baseAddr : Int64) (hbase4096 : baseAddr.toUInt64.toNat % 4096 = 0)
+    (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
+    armTarget.CodeAddrOk (arm64RoHostOfBuild globals code ds img ablob hbuild baseAddr)
+      (img.roStateAtWith baseAddr (fun _ => none)) := by
+  obtain ⟨_, _, _, _, hload, _⟩ :=
+    arm64RoHostOfBuild_loaded globals code ds img ablob hbuild baseAddr hbase4096 hfit
+  exact codeAddrOk_of_entries armTarget img baseAddr _ fun e he => by
+    obtain ⟨_, _, _, hlbl⟩ := hload.entry_addr e he
+    exact congrArg Int64.toBitVec hlbl
 
 end LeanQbe.T.Arm64.Native

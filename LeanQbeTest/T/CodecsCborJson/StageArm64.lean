@@ -6,13 +6,14 @@ module
 
 public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.Arm64.TargLemmas
-public import LeanQbe.T.Examples.Codecs.CborJsonCert
+public import LeanQbeTest.T.CodecsCborJson.DualCommon
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Examples.Codecs.CborJsonCert
+meta import LeanQbeTest.T.CodecsCborJson.DualCommon
 meta import LeanQbe.T.MainHints
 
 /-!
@@ -35,12 +36,12 @@ open LeanQbe.T.Examples.Codecs
 
 open scoped LeanQbe.T in
 linked_seg_cert! cborArm64Cert
-  armTarget armLayout armLegalTarget armLabelClean cborUnit.mod
+  armTarget armLayout armLegalTarget armLabelClean cborStageMod
   (hints := live) (chunkSize := 1) (staged := true)
 
 open scoped LeanQbe.T in
 linked_seg_cert! jsonArm64Cert
-  armTarget armLayout armLegalTarget armLabelClean jsonUnit.mod
+  armTarget armLayout armLegalTarget armLabelClean jsonStageMod
   (hints := live) (chunkSize := 1) (staged := true)
 
 end LeanQbeTest.T.CodecsCborJson

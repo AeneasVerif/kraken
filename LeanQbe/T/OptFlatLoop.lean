@@ -11,6 +11,9 @@ public import LeanQbe.T.LoopRotate
 Direct `TFlat rs → TFlat rs` implementations of `Func.licm` (`OptFlatLoop.licmFlat`) and
 re-exports of `TFlat`-canonical `LoopRotate.loopRotateFlat` (`OptFlatLoop.loopRotateFlat`):
 
+* `LoopSweepSpec` / `LoopSweepSpec.run` / `LoopSweepSpec.runB`: unified plan-guided `(W, KL)`
+  forward sweep factoring the shared `TFlat`/`TBlocks` traversal of `licmSweepFlat` and
+  `roSweepFlat`.
 * `OptFlatLoop.licmFlat`: two-stage pure-total LICM (`licmPureFlat`), read-only loop load hoisting
   and forwarding (`roSweepFlat`), and follow-up `licmPureFlat` when loads move.
 * `OptFlatLoop.loopRotateFlat`: delegates directly to `LoopRotate.loopRotateFlat`.
@@ -25,7 +28,122 @@ namespace OptFlatLoop
 
 open OptFlatPlanKit
 
-/-! ## 1. Native `TFlat` Loop-Invariant Code Motion (`licmFlat`) -/
+/-! ## 1. Shared Plan-Guided `TFlat` Loop Sweep (`LoopSweepSpec`) -/
+
+/-- Specification of a plan-guided `(W, KL)` forward sweep over `TFlat`/`TBlocks` that threads
+`(next, env, extra, plan)` through binders and emits optional prefixes before `.group`. -/
+structure LoopSweepSpec (W : Ty → Type) (Plan PlanB Extra : Type) where
+  argOut : {t : Ty} → Arg W t → Arg K t
+  mkOne : Nat → Nat → (t : Ty) → W t
+  mkTup : Nat → Nat → (ts : List Ty) → Tup W ts
+  plan1 : Plan → Plan
+  planLoad : Plan → Plan := plan1
+  plan2 : Plan → Plan × Plan
+  planCons : PlanB → Plan × PlanB
+  onLet : Extra → {ts : List Ty} → Op W ts → Option (Tup W ts)
+  onLoad : VEnv K → Plan → (t : Ty) → Option (W t)
+  onGroup : {rs : List Ty} → Nat → VEnv K → Extra → Plan → Nat →
+    (TFlat rs → TFlat rs) × Nat × VEnv K × Extra × Nat × PlanB × Plan
+
+mutual
+/-- Execute a `LoopSweepSpec` forward sweep over `TFlat rs`. -/
+@[specialize sp] def LoopSweepSpec.run {W : Ty → Type} {Plan PlanB Extra : Type}
+    (sp : LoopSweepSpec W Plan PlanB Extra) {rs : List Ty}
+    (next : Nat) (env : VEnv K) (extra : Extra) (plan : Plan) :
+    TFlat rs → Nat → Trie ((t : Ty) × W t) → Nat → TFlat rs
+  | .let_ (ts := ts) op k, inD, inE, outD =>
+    let argsW := resolveEnvArgs inD inE op.args
+    match sp.onLet extra ⟨op.code, argsW⟩ with
+    | some cached =>
+      sp.run next env extra (sp.plan1 plan) k (inD + ts.length) (insertTupEnv inD inE cached) outD
+    | none =>
+      let xs := Tup.levels ts outD
+      .let_ ⟨op.code, idxArgs outD (mapArgTup sp.argOut argsW)⟩
+        (sp.run (next + ts.length) (envInsertTup env next xs) extra (sp.plan1 plan) k
+          (inD + ts.length) (insertTupEnv inD inE (sp.mkTup next outD ts)) (outD + ts.length))
+  | .roAddr sym k, inD, inE, outD =>
+    .roAddr sym
+      (sp.run (next + 1) (env.insert next ⟨i64, outD⟩) extra (sp.plan1 plan) k
+        (inD + 1) (inE.insert inD ⟨i64, sp.mkOne next outD i64⟩) (outD + 1))
+  | .fnAddr sym k, inD, inE, outD =>
+    .fnAddr sym
+      (sp.run (next + 1) (env.insert next ⟨i64, outD⟩) extra (sp.plan1 plan) k
+        (inD + 1) (inE.insert inD ⟨i64, sp.mkOne next outD i64⟩) (outD + 1))
+  | .load t a k, inD, inE, outD =>
+    let kPlan := sp.planLoad plan
+    match sp.onLoad env plan t with
+    | some w => sp.run next env extra kPlan k (inD + 1) (inE.insert inD ⟨t, w⟩) outD
+    | none =>
+      let a' := sp.argOut (resolveEnvArg inD inE a)
+      .load t (idxArg outD a')
+        (sp.run (next + 1) (env.insert next ⟨t, outD⟩) extra kPlan k
+          (inD + 1) (inE.insert inD ⟨t, sp.mkOne next outD t⟩) (outD + 1))
+  | .store v a k, inD, inE, outD =>
+    let v' := sp.argOut (resolveEnvArg inD inE v)
+    let a' := sp.argOut (resolveEnvArg inD inE a)
+    .store (idxArg outD v') (idxArg outD a') (sp.run next env extra (sp.plan1 plan) k inD inE outD)
+  | .call f bs (hint := h) args k, inD, inE, outD =>
+    let args' := mapArgTup sp.argOut (resolveEnvArgs inD inE args)
+    let xs := Tup.levels bs outD
+    .call f bs (hint := h) (idxArgs outD args')
+      (sp.run (next + bs.length) (envInsertTup env next xs) extra (sp.plan1 plan) k
+        (inD + bs.length) (insertTupEnv inD inE (sp.mkTup next outD bs)) (outD + bs.length))
+  | .callTable ctbl bs idx args k, inD, inE, outD =>
+    let idx' := sp.argOut (resolveEnvArg inD inE idx)
+    let args' := mapArgTup sp.argOut (resolveEnvArgs inD inE args)
+    let xs := Tup.levels bs outD
+    .callTable ctbl bs (idxArg outD idx') (idxArgs outD args')
+      (sp.run (next + bs.length) (envInsertTup env next xs) extra (sp.plan1 plan) k
+        (inD + bs.length) (insertTupEnv inD inE (sp.mkTup next outD bs)) (outD + bs.length))
+  | .callInd fn bs args k, inD, inE, outD =>
+    let fn' := sp.argOut (resolveEnvArg inD inE fn)
+    let args' := mapArgTup sp.argOut (resolveEnvArgs inD inE args)
+    let xs := Tup.levels bs outD
+    .callInd (idxArg outD fn') bs (idxArgs outD args')
+      (sp.run (next + bs.length) (envInsertTup env next xs) extra (sp.plan1 plan) k
+        (inD + bs.length) (insertTupEnv inD inE (sp.mkTup next outD bs)) (outD + bs.length))
+  | .jnz c t e, inD, inE, outD =>
+    let (pt, pe) := sp.plan2 plan
+    let c' := sp.argOut (resolveEnvArg inD inE c)
+    .jnz (idxArg outD c') (sp.run next env extra pt t inD inE outD)
+      (sp.run next env extra pe e inD inE outD)
+  | .jump j args, inD, inE, outD =>
+    .jump j (idxArgs outD (mapArgTup sp.argOut (resolveEnvArgs inD inE args)))
+  | .ret vs, inD, inE, outD =>
+    .ret (idxArgs outD (mapArgTup sp.argOut (resolveEnvArgs inD inE vs)))
+  | .exit f args, inD, inE, outD =>
+    .exit f (idxArgs outD (mapArgTup sp.argOut (resolveEnvArgs inD inE args)))
+  | .hlt, _, _, _ => .hlt
+  | .group bodies k, inD, inE, outD =>
+    let (wrap, next', env', extra', outD', bsPlan, kPlan) := sp.onGroup next env extra plan outD
+    wrap (.group
+      (sp.runB next' env' extra' bsPlan bodies inD inE outD')
+      (sp.run next' env' extra' kPlan k inD inE outD'))
+  | .stackalloc size align ts body k, inD, inE, outD =>
+    let (pb, pk) := sp.plan2 plan
+    let xs := Tup.levels ts outD
+    .stackalloc size align ts
+      (sp.run (next + 1) (env.insert next ⟨i64, outD⟩) extra pb body
+        (inD + 1) (inE.insert inD ⟨i64, sp.mkOne next outD i64⟩) (outD + 1))
+      (sp.run (next + ts.length) (envInsertTup env next xs) extra pk k
+        (inD + ts.length) (insertTupEnv inD inE (sp.mkTup next outD ts)) (outD + ts.length))
+
+/-- Block-list companion of `LoopSweepSpec.run`. -/
+@[specialize sp] def LoopSweepSpec.runB {W : Ty → Type} {Plan PlanB Extra : Type}
+    (sp : LoopSweepSpec W Plan PlanB Extra) {rs : List Ty}
+    (next : Nat) (env : VEnv K) (extra : Extra) (bsPlan : PlanB) :
+    {sig : List (List Ty)} → TBlocks rs sig → Nat → Trie ((t : Ty) × W t) → Nat → TBlocks rs sig
+  | _, .nil, _, _, _ => .nil
+  | _, .cons (ts := ts) b bs, inD, inE, outD =>
+    let (ph, pt) := sp.planCons bsPlan
+    let xs := Tup.levels ts outD
+    .cons
+      (sp.run (next + ts.length) (envInsertTup env next xs) extra ph b
+        (inD + ts.length) (insertTupEnv inD inE (sp.mkTup next outD ts)) (outD + ts.length))
+      (sp.runB next env extra pt bs inD inE outD)
+end
+
+/-! ## 2. Native `TFlat` Loop-Invariant Code Motion (`licmFlat`) -/
 
 /-- Result of emitting a validated prefix of hoisted pure-total `.let_` bindings on `TFlat`. -/
 structure HoistEmitRes (rs : List Ty) where
@@ -48,113 +166,39 @@ def emitHoistsFlat {rs : List Ty} :
         match resolveArgs env h.args with
         | some vArgs =>
           let xs := Tup.levels h.ts outD
-          let gs := freshGVals h.ts xs next
-          let env' := envInsertTup env next xs
-          let tbl' := tbl.insert h.sig h.ts h.code h.args gs
-          let r := emitHoistsFlat rest (next + h.ts.length) env' tbl' (outD + h.ts.length)
+          let r := emitHoistsFlat rest (next + h.ts.length) (envInsertTup env next xs)
+            (tbl.insert h.sig h.ts h.code h.args (freshGVals h.ts xs next)) (outD + h.ts.length)
           ⟨fun tail => .let_ ⟨h.code, idxArgs outD vArgs⟩ (r.wrap tail),
             r.next, r.env, r.tbl, r.outDepth⟩
         | none => emitHoistsFlat rest next env tbl outD
-    else
-      emitHoistsFlat rest next env tbl outD
+    else emitHoistsFlat rest next env tbl outD
 
-mutual
+/-- `LoopSweepSpec` instance for pure-total LICM (`licmSweepFlat`). -/
+def licmSweepSpec : LoopSweepSpec (GVal K) HoistPlan HoistBlocks (GvnTbl K) where
+  argOut := Arg.gout
+  mkOne next outD _ := (outD, next)
+  mkTup next outD ts := freshGVals ts (Tup.levels ts outD) next
+  plan1 := HoistPlan.child1
+  plan2 := HoistPlan.child2
+  planCons := HoistBlocks.uncons
+  onLet tbl {ts} op := tbl.find op.sig ts op.code (tupGKey op.args)
+  onLoad _ _ _ := none
+  onGroup next env tbl plan outD :=
+    let (hoists, bsPlan, kPlan) := plan.groupParts
+    let r := emitHoistsFlat hoists next env tbl outD
+    (r.wrap, r.next, r.env, r.tbl, r.outDepth, bsPlan, kPlan)
+
 /-- Native `TFlat` LICM sweep matching `licmSweep` on `(GVal K, KL)`. -/
 def licmSweepFlat {rs : List Ty} (next : Nat) (env : VEnv K) (tbl : GvnTbl K)
-    (plan : HoistPlan) :
-    TFlat rs → Nat → Trie ((t : Ty) × GVal K t) → Nat → TFlat rs
-  | .let_ (ts := ts) op k, inD, inE, outD =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    let gArgs := resolveEnvArgs inD inE op.args
-    let kArgs := tupGKey gArgs
-    match tbl.find op.sig ts op.code kArgs with
-    | some cached =>
-      licmSweepFlat next env tbl kPlan k (inD + ts.length) (insertTupEnv inD inE cached) outD
-    | none =>
-      let xs := Tup.levels ts outD
-      let gs := freshGVals ts xs next
-      .let_ ⟨op.code, idxArgs outD (tupGOut gArgs)⟩
-        (licmSweepFlat (next + ts.length) (envInsertTup env next xs) tbl kPlan k
-          (inD + ts.length) (insertTupEnv inD inE gs) (outD + ts.length))
-  | .roAddr sym k, inD, inE, outD =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    .roAddr sym
-      (licmSweepFlat (next + 1) (env.insert next ⟨i64, outD⟩) tbl kPlan k
-        (inD + 1) (inE.insert inD ⟨i64, (outD, next)⟩) (outD + 1))
-  | .load t a k, inD, inE, outD =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    let a' := (resolveEnvArg inD inE a).gout
-    .load t (idxArg outD a')
-      (licmSweepFlat (next + 1) (env.insert next ⟨t, outD⟩) tbl kPlan k
-        (inD + 1) (inE.insert inD ⟨t, (outD, next)⟩) (outD + 1))
-  | .store v a k, inD, inE, outD =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    let v' := (resolveEnvArg inD inE v).gout
-    let a' := (resolveEnvArg inD inE a).gout
-    .store (idxArg outD v') (idxArg outD a') (licmSweepFlat next env tbl kPlan k inD inE outD)
-  | .call f bs (hint := h) args k, inD, inE, outD =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    let args' := tupGOut (resolveEnvArgs inD inE args)
-    let xs := Tup.levels bs outD
-    let gs := freshGVals bs xs next
-    .call f bs (hint := h) (idxArgs outD args')
-      (licmSweepFlat (next + bs.length) (envInsertTup env next xs) tbl kPlan k
-        (inD + bs.length) (insertTupEnv inD inE gs) (outD + bs.length))
-  | .callTable ctbl bs idx args k, inD, inE, outD =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    let idx' := (resolveEnvArg inD inE idx).gout
-    let args' := tupGOut (resolveEnvArgs inD inE args)
-    let xs := Tup.levels bs outD
-    let gs := freshGVals bs xs next
-    .callTable ctbl bs (idxArg outD idx') (idxArgs outD args')
-      (licmSweepFlat (next + bs.length) (envInsertTup env next xs) tbl kPlan k
-        (inD + bs.length) (insertTupEnv inD inE gs) (outD + bs.length))
-  | .jnz c t e, inD, inE, outD =>
-    let (pt, pe) := match plan with | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)
-    let c' := (resolveEnvArg inD inE c).gout
-    .jnz (idxArg outD c')
-      (licmSweepFlat next env tbl pt t inD inE outD)
-      (licmSweepFlat next env tbl pe e inD inE outD)
-  | .jump j args, inD, inE, outD =>
-    .jump j (idxArgs outD (tupGOut (resolveEnvArgs inD inE args)))
-  | .ret vs, inD, inE, outD =>
-    .ret (idxArgs outD (tupGOut (resolveEnvArgs inD inE vs)))
-  | .exit f args, inD, inE, outD =>
-    .exit f (idxArgs outD (tupGOut (resolveEnvArgs inD inE args)))
-  | .hlt, _, _, _ => .hlt
-  | .group bodies k, inD, inE, outD =>
-    let (hoists, bsPlan, kPlan) := match plan with
-      | .groupNode hs bsP kP => (hs, bsP, kP)
-      | _ => ([], .nil, .leaf)
-    let r := emitHoistsFlat hoists next env tbl outD
-    r.wrap (.group
-      (licmSweepBFlat r.next r.env r.tbl bsPlan bodies inD inE r.outDepth)
-      (licmSweepFlat r.next r.env r.tbl kPlan k inD inE r.outDepth))
-  | .stackalloc size align ts body k, inD, inE, outD =>
-    let (pb, pk) := match plan with | .node2 pb pk => (pb, pk) | _ => (.leaf, .leaf)
-    let xs := Tup.levels ts outD
-    let gs := freshGVals ts xs next
-    .stackalloc size align ts
-      (licmSweepFlat (next + 1) (env.insert next ⟨i64, outD⟩) tbl pb body
-        (inD + 1) (inE.insert inD ⟨i64, (outD, next)⟩) (outD + 1))
-      (licmSweepFlat (next + ts.length) (envInsertTup env next xs) tbl pk k
-        (inD + ts.length) (insertTupEnv inD inE gs) (outD + ts.length))
+    (plan : HoistPlan) (tf : TFlat rs) (inD : Nat) (inE : Trie ((t : Ty) × GVal K t))
+    (outD : Nat) : TFlat rs :=
+  licmSweepSpec.run next env tbl plan tf inD inE outD
 
 /-- Block-list companion of `licmSweepFlat`. -/
 def licmSweepBFlat {rs : List Ty} (next : Nat) (env : VEnv K) (tbl : GvnTbl K)
-    (bsPlan : HoistBlocks) :
-    {sig : List (List Ty)} → TBlocks rs sig → Nat → Trie ((t : Ty) × GVal K t) → Nat →
-    TBlocks rs sig
-  | _, .nil, _, _, _ => .nil
-  | _, .cons (ts := ts) b bs, inD, inE, outD =>
-    let (ph, pt) := match bsPlan with | .cons ph pt => (ph, pt) | _ => (.leaf, .nil)
-    let xs := Tup.levels ts outD
-    let gs := freshGVals ts xs next
-    .cons
-      (licmSweepFlat (next + ts.length) (envInsertTup env next xs) tbl ph b
-        (inD + ts.length) (insertTupEnv inD inE gs) (outD + ts.length))
-      (licmSweepBFlat next env tbl pt bs inD inE outD)
-end
+    (bsPlan : HoistBlocks) {sig : List (List Ty)} (tb : TBlocks rs sig) (inD : Nat)
+    (inE : Trie ((t : Ty) × GVal K t)) (outD : Nat) : TBlocks rs sig :=
+  licmSweepSpec.runB next env tbl bsPlan tb inD inE outD
 
 /-- Native `TFlat` pure Loop-Invariant Code Motion matching `reifyFunc (Func.licmPure ...)`. -/
 def licmPureFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
@@ -173,8 +217,7 @@ structure RoEmitRes (rs : List Ty) where
   outDepth : Nat
 
 /-- Emit hoisted `.load`s before a clean `.group` on `TFlat`, matching `emitRoHoists`. -/
-def emitRoHoistsFlat {rs : List Ty} :
-    List HoistLoad → Nat → VEnv K → Nat → RoEmitRes rs
+def emitRoHoistsFlat {rs : List Ty} : List HoistLoad → Nat → VEnv K → Nat → RoEmitRes rs
   | [], next, env, outD => ⟨id, next, env, outD⟩
   | h :: rest, next, env, outD =>
     match resolveArg env h.addr with
@@ -183,106 +226,39 @@ def emitRoHoistsFlat {rs : List Ty} :
       ⟨fun tail => .load h.ty (idxArg outD va) (r.wrap tail), r.next, r.env, r.outDepth⟩
     | none => emitRoHoistsFlat rest next env outD
 
-mutual
+/-- `LoopSweepSpec` instance for read-only load hoisting and forwarding (`roSweepFlat`). -/
+def roSweepSpec : LoopSweepSpec K RoPlan RoBlocks Unit where
+  argOut := id
+  mkOne _ outD _ := outD
+  mkTup _ outD ts := Tup.levels ts outD
+  plan1 := RoPlan.child1
+  planLoad := RoPlan.childLoad
+  plan2 := RoPlan.child2
+  planCons := RoBlocks.uncons
+  onLet _ {_} _ := none
+  onLoad env plan t :=
+    match plan with
+    | .fwdLoad lvl _ =>
+      match env.find? lvl with
+      | some ⟨t', v⟩ => if h : t' = t then some (h ▸ v) else none
+      | none => none
+    | _ => none
+  onGroup next env _ plan outD :=
+    let (hoists, bsPlan, kPlan) := plan.groupParts
+    let r := emitRoHoistsFlat hoists next env outD
+    (r.wrap, r.next, r.env, (), r.outDepth, bsPlan, kPlan)
+
 /-- Native `TFlat` read-only loop load hoisting and dominating load forwarding sweep matching
 `roSweep` on `(K, KL)`. -/
-def roSweepFlat {rs : List Ty} (next : Nat) (env : VEnv K) (plan : RoPlan) :
-    TFlat rs → Nat → Trie ((t : Ty) × K t) → Nat → TFlat rs
-  | .let_ (ts := ts) op k, inD, inE, outD =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    let args' := resolveEnvArgs inD inE op.args
-    let xs := Tup.levels ts outD
-    .let_ ⟨op.code, idxArgs outD args'⟩
-      (roSweepFlat (next + ts.length) (envInsertTup env next xs) kPlan k
-        (inD + ts.length) (insertTupEnv inD inE xs) (outD + ts.length))
-  | .roAddr sym k, inD, inE, outD =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    .roAddr sym
-      (roSweepFlat (next + 1) (env.insert next ⟨i64, outD⟩) kPlan k
-        (inD + 1) (inE.insert inD ⟨i64, outD⟩) (outD + 1))
-  | .load t a k, inD, inE, outD =>
-    let a' := resolveEnvArg inD inE a
-    match plan with
-    | .fwdLoad lvl kPlan =>
-      match env.find? lvl with
-      | some ⟨t', v⟩ =>
-        if h : t' = t then
-          roSweepFlat next env kPlan k (inD + 1) (inE.insert inD ⟨t, h ▸ v⟩) outD
-        else
-          .load t (idxArg outD a')
-            (roSweepFlat (next + 1) (env.insert next ⟨t, outD⟩) kPlan k
-              (inD + 1) (inE.insert inD ⟨t, outD⟩) (outD + 1))
-      | none =>
-        .load t (idxArg outD a')
-          (roSweepFlat (next + 1) (env.insert next ⟨t, outD⟩) kPlan k
-            (inD + 1) (inE.insert inD ⟨t, outD⟩) (outD + 1))
-    | _ =>
-      let kPlan := match plan with | .node1 p => p | _ => .leaf
-      .load t (idxArg outD a')
-        (roSweepFlat (next + 1) (env.insert next ⟨t, outD⟩) kPlan k
-          (inD + 1) (inE.insert inD ⟨t, outD⟩) (outD + 1))
-  | .store v a k, inD, inE, outD =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    let v' := resolveEnvArg inD inE v
-    let a' := resolveEnvArg inD inE a
-    .store (idxArg outD v') (idxArg outD a') (roSweepFlat next env kPlan k inD inE outD)
-  | .call f bs (hint := h) args k, inD, inE, outD =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    let args' := resolveEnvArgs inD inE args
-    let xs := Tup.levels bs outD
-    .call f bs (hint := h) (idxArgs outD args')
-      (roSweepFlat (next + bs.length) (envInsertTup env next xs) kPlan k
-        (inD + bs.length) (insertTupEnv inD inE xs) (outD + bs.length))
-  | .callTable ctbl bs idx args k, inD, inE, outD =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    let idx' := resolveEnvArg inD inE idx
-    let args' := resolveEnvArgs inD inE args
-    let xs := Tup.levels bs outD
-    .callTable ctbl bs (idxArg outD idx') (idxArgs outD args')
-      (roSweepFlat (next + bs.length) (envInsertTup env next xs) kPlan k
-        (inD + bs.length) (insertTupEnv inD inE xs) (outD + bs.length))
-  | .jnz c t e, inD, inE, outD =>
-    let (tPlan, ePlan) := match plan with | .node2 tp ep => (tp, ep) | _ => (.leaf, .leaf)
-    let c' := resolveEnvArg inD inE c
-    .jnz (idxArg outD c')
-      (roSweepFlat next env tPlan t inD inE outD)
-      (roSweepFlat next env ePlan e inD inE outD)
-  | .jump j args, inD, inE, outD =>
-    .jump j (idxArgs outD (resolveEnvArgs inD inE args))
-  | .ret vs, inD, inE, outD =>
-    .ret (idxArgs outD (resolveEnvArgs inD inE vs))
-  | .exit f args, inD, inE, outD =>
-    .exit f (idxArgs outD (resolveEnvArgs inD inE args))
-  | .hlt, _, _, _ => .hlt
-  | .group bodies k, inD, inE, outD =>
-    let (hoists, bsPlan, kPlan) := match plan with
-      | .groupNode hs bsP kP => (hs, bsP, kP)
-      | _ => ([], .nil, .leaf)
-    let r := emitRoHoistsFlat hoists next env outD
-    r.wrap (.group
-      (roSweepBFlat r.next r.env bsPlan bodies inD inE r.outDepth)
-      (roSweepFlat r.next r.env kPlan k inD inE r.outDepth))
-  | .stackalloc size align ts body k, inD, inE, outD =>
-    let (pb, pk) := match plan with | .node2 pb pk => (pb, pk) | _ => (.leaf, .leaf)
-    let xs := Tup.levels ts outD
-    .stackalloc size align ts
-      (roSweepFlat (next + 1) (env.insert next ⟨i64, outD⟩) pb body
-        (inD + 1) (inE.insert inD ⟨i64, outD⟩) (outD + 1))
-      (roSweepFlat (next + ts.length) (envInsertTup env next xs) pk k
-        (inD + ts.length) (insertTupEnv inD inE xs) (outD + ts.length))
+def roSweepFlat {rs : List Ty} (next : Nat) (env : VEnv K) (plan : RoPlan)
+    (tf : TFlat rs) (inD : Nat) (inE : Trie ((t : Ty) × K t)) (outD : Nat) : TFlat rs :=
+  roSweepSpec.run next env () plan tf inD inE outD
 
 /-- Block-list companion of `roSweepFlat`. -/
-def roSweepBFlat {rs : List Ty} (next : Nat) (env : VEnv K) (plan : RoBlocks) :
-    {sig : List (List Ty)} → TBlocks rs sig → Nat → Trie ((t : Ty) × K t) → Nat → TBlocks rs sig
-  | _, .nil, _, _, _ => .nil
-  | _, .cons (ts := ts) b bs, inD, inE, outD =>
-    let (hdP, tlP) := match plan with | .cons hd tl => (hd, tl) | _ => (.leaf, .nil)
-    let xs := Tup.levels ts outD
-    .cons
-      (roSweepFlat (next + ts.length) (envInsertTup env next xs) hdP b
-        (inD + ts.length) (insertTupEnv inD inE xs) (outD + ts.length))
-      (roSweepBFlat next env tlP bs inD inE outD)
-end
+def roSweepBFlat {rs : List Ty} (next : Nat) (env : VEnv K) (plan : RoBlocks)
+    {sig : List (List Ty)} (tb : TBlocks rs sig) (inD : Nat)
+    (inE : Trie ((t : Ty) × K t)) (outD : Nat) : TBlocks rs sig :=
+  roSweepSpec.runB next env () plan tb inD inE outD
 
 /-- Direct `TFlat` Loop-Invariant Code Motion matching `reifyFunc (Func.licm (denoteFunc tf))`. -/
 def licmFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
@@ -290,15 +266,14 @@ def licmFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   let plan := Licm.buildRoPlan as.length tf1
   if plan.hasChanges then
     let initE := insertTupEnv 0 .empty (Tup.levels as 0)
-    let tf2 := roSweepFlat as.length initE plan tf1 as.length initE as.length
-    licmPureFlat as tf2
+    licmPureFlat as (roSweepFlat as.length initE plan tf1 as.length initE as.length)
   else tf1
 
 /-- `TFlatFn` wrapper for `licmFlat`. -/
 def licmFlatFn (f : TFlatFn) : TFlatFn :=
   ⟨f.name, f.as, f.rs, licmFlat f.as f.body⟩
 
-/-! ## 2. Native `TFlat` CFG Loop Rotation (`loopRotateFlat`) -/
+/-! ## 3. Native `TFlat` CFG Loop Rotation (`loopRotateFlat`) -/
 
 /-- Native `TFlat` loop rotation delegating directly to `LoopRotate.loopRotateFlat`. -/
 def loopRotateFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)

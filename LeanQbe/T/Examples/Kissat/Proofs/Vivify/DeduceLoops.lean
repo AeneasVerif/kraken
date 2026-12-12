@@ -29,6 +29,7 @@ WP lemmas over the explicit `13`-array deduce footprint `DedMem`:
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -45,7 +46,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Vivify
 /-! ## 1. Expression Abbreviations & Deduce Memory Footprint -/
 
 /-- Local `let`-operation shorthand matching the `kissat_c0!` elaboration. -/
-public abbrev dfv {as bs : List Ty} (c : OpCode as bs) (args : Tup (Arg Val) as)
+public noncomputable abbrev dfv {as bs : List Ty} (c : OpCode as bs) (args : Tup (Arg Val) as)
     {ret : List Ty} (k : Tup Val bs → Expr Val Cont ret) : Expr Val Cont ret :=
   Expr.let_ ⟨c, args⟩ k
 
@@ -56,10 +57,10 @@ public noncomputable abbrev dedHdr (h : FullHdr) (a r : BitVec 64) : FullHdr :=
 public theorem dedHdr_cfg (h : FullHdr) (a r : BitVec 64) : h.CfgEq (dedHdr h a r) := by
   cases h; rfl
 
-public theorem dedHdr_set_ant (h : FullHdr) (a r a' : BitVec 64) :
+private theorem dedHdr_set_ant (h : FullHdr) (a r a' : BitVec 64) :
     (dedHdr h a r).set_ant_sz a' = dedHdr h a' r := by cases h; rfl
 
-public theorem dedHdr_set_res (h : FullHdr) (a r r' : BitVec 64) :
+private theorem dedHdr_set_res (h : FullHdr) (a r r' : BitVec 64) :
     (dedHdr h a r).set_res_sz r' = dedHdr h a r' := by cases h; rfl
 
 /-- Explicit `13`-array deduce footprint (array pointers from the entry header `h`). -/
@@ -75,7 +76,7 @@ public abbrev DedMem (hp : BitVec 64) (h : FullHdr) (a r : BitVec 64) (vs : ArrV
 
 /-- Queue push of variable `ov` when `ov < cur_vars`, `level[ov] > 0`, `mark[ov] = 0`, and
 `qlen < cur_vars`. -/
-public abbrev dedPushExpr (pVars pMark pLevel pWs1 : Val i64)
+@[expose] public noncomputable def dedPushExpr (pVars pMark pLevel pWs1 : Val i64)
     (ov : Val i32) (qlen : Val i64) (J : Cont [i64]) : Expr Val Cont [i32] :=
   dfv (OpCode.zext 32 64) (Arg.var ov, ()) fun p =>
   dfv (OpCode.cmp .ult i64 .bool (by decide)) (Arg.var p.fst, Arg.var pVars, ()) fun p =>
@@ -204,7 +205,7 @@ private structure DedLmSt where
 
 /-- Final clearing loops of `kissat_vivify_deduce`: `mark[ws1[qi]] = 0` for `qi < qlen`,
 `lit_mark[tmp[mk]] = 0` for `mk < sz`, then return `olen` (or `-1` with `ant_sz = -1` on `taut`). -/
-public abbrev dedClearExpr (hp pMark pLitMark pTmp pWs1 : Val i64)
+@[expose] public noncomputable def dedClearExpr (hp pMark pLitMark pTmp pWs1 : Val i64)
     (sz : Val i32) (qlen : Val i64) (olen : Val i32) (taut : Val .bool) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i64]]) (fun Js => Blocks.cons (fun p19 =>
     dfv (OpCode.cmp .ult i64 .bool (by decide)) (Arg.var p19.fst, Arg.var qlen, ()) fun p =>
@@ -413,7 +414,8 @@ public theorem ded_clear_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : ArrV
 /-! ## 4. `ded_bin_push_wp` (queue push of the variable of a binary-conflict literal) -/
 
 /-- Queue push of `lit >> 1` when `level > 0`, `mark = 0`, and the queue has room. -/
-public abbrev dedBinPushExpr (pVars pMark pLevel pWs1 : Val i64) (lit : Val i32)
+@[expose] public noncomputable def dedBinPushExpr
+    (pVars pMark pLevel pWs1 : Val i64) (lit : Val i32)
     (qArg : Arg Val i64) (J : Cont [i64]) : Expr Val Cont [i32] :=
   dfv (OpCode.lshr i32) (Arg.var lit, Arg.imm 1, ()) fun p =>
   dfv (OpCode.zext 32 64) (Arg.var p.fst, ()) fun p =>
@@ -448,7 +450,7 @@ public abbrev dedBinPushExpr (pVars pMark pLevel pWs1 : Val i64) (lit : Val i32)
        (Expr.jump J (qArg, ())))
     (Expr.jump J (qArg, ()))
 
-public theorem ded_bin_push_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
+private theorem ded_bin_push_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {a r : BitVec 64} {ar mclr ws1 ws2 : List (BitVec 32)} {mrk lm : List (BitVec 8)}
     {R : Mem 64 → Prop} {qArg : Arg Val i64} {lit : Val i32} {m : Mem 64}
     {Q : Post [i32]} {X : XPost} {J : Cont [i64]}
@@ -537,7 +539,7 @@ public theorem ded_bin_push_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : A
 /-! ## 5. Callee Footprint Carving from `DedMem` -/
 
 /-- Carve the read-only `kissat_vivify_subsumes_binary` footprint out of `DedMem`. -/
-public theorem ded_mem_subBin {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {a r : BitVec 64}
+private theorem ded_mem_subBin {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {a r : BitVec 64}
     {ar mclr ws1 ws2 : List (BitVec 32)} {mrk lm : List (BitVec 8)} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (DedMem hp h a r vs ar mclr ws1 ws2 mrk lm ⋆ R) m) :
     (Eq ((dedHdr h a r).At hp) ⋆
@@ -608,7 +610,7 @@ public theorem ded_mem_rec_back {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {a
 
 /-- Seeding from a binary conflict `(confl_lit0, confl_lit1)`: binary subsumption check, else
 queue both literal variables. -/
-public abbrev dedP1bBinExpr (hp pVars pMark pLevel pWs1 : Val i64)
+@[expose] public noncomputable def dedP1bBinExpr (hp pVars pMark pLevel pWs1 : Val i64)
     (Jexit : Cont [i64]) : Expr Val Cont [i32] :=
   dfv (OpCode.add i64) (Arg.var hp, Arg.imm 536, ()) fun p =>
   Expr.load i64 (Arg.var p.fst) fun ld =>
@@ -869,7 +871,8 @@ private theorem ha_wf_aux {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
 
 /-- Seeding loop over the literals of source clause `src_cr` (size `csz` already loaded):
 queue each positive-level variable. -/
-public abbrev dedSrcLoopGrp (pVars pMark pLevel pArena pWs1 : Val i64) (src_cr csz_bv : Val i32)
+public noncomputable abbrev dedSrcLoopGrp
+    (pVars pMark pLevel pArena pWs1 : Val i64) (src_cr csz_bv : Val i32)
     (Jexit : Cont [i64]) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i64, i32]]) (fun J47 => Blocks.cons (fun p_i =>
     dfv (OpCode.cmp .ult i32 .bool (by decide))
@@ -891,7 +894,8 @@ public abbrev dedSrcLoopGrp (pVars pMark pLevel pArena pWs1 : Val i64) (src_cr c
     fun J47 => Expr.jump J47.fst (Arg.imm 0, Arg.imm 0, ())
 
 /-- Size load followed by `dedSrcLoopGrp`. -/
-public abbrev dedSrcLoopExpr (pVars pMark pLevel pArena pWs1 : Val i64) (src_cr : Val i32)
+public noncomputable abbrev dedSrcLoopExpr
+    (pVars pMark pLevel pArena pWs1 : Val i64) (src_cr : Val i32)
     (Jexit : Cont [i64]) : Expr Val Cont [i32] :=
   dfv (OpCode.zext 32 64) (Arg.var src_cr, ()) fun p =>
   dfv (OpCode.add i64) (Arg.var p.fst, Arg.imm 2, ()) fun p =>

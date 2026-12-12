@@ -559,8 +559,11 @@ private theorem huint_wp_unerase {ct : CloTab} {rt : BitVec 64} {rf : RcFrame} {
             · simp [hlt]
             · apply Bool.or_eq_true _ _ |>.mpr; right
               apply beq_iff_eq.mpr; apply BitVec.eq_of_toNat_eq
-              simp [BitVec.toNat_ushiftRight, BitVec.toNat_setWidth,
+              have hle := uintWidth?_le64 huw
+              have hltW := Nat.lt_of_lt_of_le av.isLt (Nat.pow_le_pow_right (by decide) hle)
+              rw [BitVec.toNat_ushiftRight, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hltW,
                 Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt hlt63]
+              rfl
           rw [ite_eq_left hfast] at hin ⊢
           exact hK _ hin
       rcases hop with rfl | rfl

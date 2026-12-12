@@ -288,9 +288,10 @@ theorem lowerVal_lookup_congr (env : LEnv) (ty : LcTy) (v : LcVal) {c₁ c₂ : 
     rw [cvar_congr hc (by simp [valUsesVar]),
         mapM_argOwn_congr hc as (fun z hz => by simp [valUsesVar, hz]), hrt]
   | ctor ci as =>
-    unfold lowerVal; dsimp only
-    split; · rfl
+    dsimp only [lowerVal]
+    cases ci.isScalar
     · rw [mapM_argAt_tobj_congr hc as (fun z hz => by simp [valUsesVar, hz]), hrt]
+    · rfl
   | oproj i z | uproj i z | sproj _ _ z | unbox z | isShared z =>
     dsimp only [lowerVal]; rw [cvar_congr hc (by simp [valUsesVar])]
   | reset n z =>
@@ -298,7 +299,7 @@ theorem lowerVal_lookup_congr (env : LEnv) (ty : LcTy) (v : LcVal) {c₁ c₂ : 
     rw [cvar_congr hc (by simp [valUsesVar])]
     congr 1; funext p; exact lowerReset_rt_congr n p.1 hrt k
   | reuse z ci upd as =>
-    unfold lowerVal; dsimp only
+    dsimp only [lowerVal]
     rw [mapM_argAt_tobj_congr hc as (fun z' hz' => by simp [valUsesVar, hz']),
         cvar_congr hc (by simp [valUsesVar])]
     apply congrArg (Bind.bind _); funext vs
@@ -733,14 +734,14 @@ theorem lowerVal_eq_pbToLM (env : LEnv) (c : LCtx) (ty : LcTy) {v : LcVal}
   | lit l =>
     cases l with
     | nat n =>
-      simp only [isSinkablePure, decide_eq_true_eq] at hpure
+      dsimp only [isSinkablePure] at hpure; rw [decide_eq_true_eq] at hpure
       rw [lowerVal_lit_nat']; simp only [hpure, ↓reduceIte]; dsimp only [mkPureVal]; exact hk _
     | scalar n => dsimp only [lowerVal, mkPureVal]; exact hk _
     | str _ => cases hpure
   | erased => dsimp only [lowerVal, mkPureVal]; exact hk _
   | ctor ci _ =>
-    simp only [isSinkablePure] at hpure
-    unfold lowerVal; dsimp only [mkPureVal]; simp only [hpure, ↓reduceIte]; exact hk _
+    dsimp only [isSinkablePure] at hpure
+    dsimp only [lowerVal, mkPureVal]; simp only [hpure, ↓reduceIte]; exact hk _
   | oproj i z | uproj i z =>
     dsimp only [lowerVal, mkPureVal]
     refine pbToLM_var c z _ k _ fun xa _ => ?_
@@ -752,7 +753,7 @@ theorem lowerVal_eq_pbToLM (env : LEnv) (c : LCtx) (ty : LcTy) {v : LcVal}
     dsimp only; conv => lhs; arg 4; ext r; rw [hk r]
     exact pbToLM_loadAt ty.toTTy xa (8 + 8 * n + off) pbPure k
   | box t z =>
-    simp only [isSinkablePure, Bool.not_eq_true'] at hpure
+    dsimp only [isSinkablePure] at hpure; rw [Bool.not_eq_true'] at hpure
     cases t <;> try (simp [isHeapBoxTy] at hpure; done)
     all_goals
       dsimp only [lowerVal, mkPureVal, boxSmall, shl64, or64]
@@ -1006,7 +1007,7 @@ theorem mkPureVal_sim {d : Bool} {P : EnvPred} {n₁ n₂ : Nat} {c₁ c₂ : LC
       PureBuilderSim.loadAt ty.toTTy (8 + 8 * n + off) hza fun _ _ _ _ _ _ _ _ hr =>
         PureBuilderSim.pure hr
   | box t z =>
-    simp only [isSinkablePure, Bool.not_eq_true'] at hpure
+    dsimp only [isSinkablePure] at hpure; rw [Bool.not_eq_true'] at hpure
     cases t <;> try (simp [isHeapBoxTy] at hpure; done)
     all_goals
       dsimp only [mkPureVal]

@@ -216,7 +216,6 @@ theorem FRelG.freshOne {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)} (h
     {t : Ty} (v₁ : V₁ t) (v₂ : V₂ t) (b : Nat) :
     FRelG (⟨t, v₁, v₂⟩ :: G') (⟨t, FVal.fresh v₁ b, FVal.fresh v₂ b⟩ :: G) :=
   fRelKit.relG_freshOne v₁ v₂ b hG
-
 private theorem FRelG.cons_ext {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)} (hG : FRelG G' G)
     {n : Nat} {r₁ : V₁ (.bits n)} {r₂ : V₂ (.bits n)} {b : Nat}
     {e₁ : BitsExt V₁ n} {e₂ : BitsExt V₂ n} (he : BitsExtRel G' e₁ e₂)
@@ -227,7 +226,6 @@ private theorem FRelG.cons_ext {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V
   (hG.weaken (fun _ hp => List.mem_cons_of_mem _ hp)).cons
     ⟨.var List.mem_cons_self, rfl, ExtDefRel.weaken (fun _ hp => List.mem_cons_of_mem _ hp) he,
       trivial, hi.weaken (fun _ hp => List.mem_cons_of_mem _ hp)⟩
-
 private theorem FRelG.cons_inv {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)} (hG : FRelG G' G)
     {t : Ty} {r₁ : V₁ t} {r₂ : V₂ t} {b : Nat} (k : InvKind)
     {s₁ : Arg V₁ t} {s₂ : Arg V₂ t} (hs : ArgRel G' t s₁ s₂) {sk : FKey t} :
@@ -237,7 +235,6 @@ private theorem FRelG.cons_inv {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V
   (hG.weaken (fun _ hp => List.mem_cons_of_mem _ hp)).cons
     ⟨.var List.mem_cons_self, rfl, ExtDefRel.none,
       .mk k (ArgRel.weaken (fun _ hp => List.mem_cons_of_mem _ hp) hs), IdiomDefRel.none⟩
-
 private theorem FRelG.cons_idiom {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)} (hG : FRelG G' G)
     {t : Ty} {r₁ : V₁ t} {r₂ : V₂ t} {b : Nat}
     {i₁ : IdiomDef V₁ t} {i₂ : IdiomDef V₂ t} (hi : IdiomDefRel G' i₁ i₂) :
@@ -246,7 +243,6 @@ private theorem FRelG.cons_idiom {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal
   (hG.weaken (fun _ hp => List.mem_cons_of_mem _ hp)).cons
     ⟨.var List.mem_cons_self, rfl, ExtDefRel.none, trivial,
       hi.weaken (fun _ hp => List.mem_cons_of_mem _ hp)⟩
-
 private theorem FRelG.cons_two_first {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)}
     (hG : FRelG G' G) {t₀ t₁ : Ty} (x₀ : V₁ t₀) (x₁ : V₁ t₁) (y₀ : V₂ t₀) (y₁ : V₂ t₁) {b : Nat}
     {i₁ : IdiomDef V₁ t₀} {i₂ : IdiomDef V₂ t₀}
@@ -255,7 +251,6 @@ private theorem FRelG.cons_two_first {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (
       (⟨t₀, ⟨.var x₀, .var b, .none, none, i₁⟩, ⟨.var y₀, .var b, .none, none, i₂⟩⟩ :: G) :=
   (hG.weaken (fun _ hp => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hp))).cons
     ⟨.var List.mem_cons_self, rfl, ExtDefRel.none, trivial, hi⟩
-
 private theorem FRelG.cons_two_second {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)}
     (hG : FRelG G' G) {t₀ t₁ : Ty} (x₀ : V₁ t₀) (x₁ : V₁ t₁) (y₀ : V₂ t₀) (y₁ : V₂ t₁) {b : Nat}
     {i₁ : IdiomDef V₁ t₁} {i₂ : IdiomDef V₂ t₁}
@@ -267,23 +262,18 @@ private theorem FRelG.cons_two_second {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) 
     ⟨.var (List.mem_cons_of_mem _ List.mem_cons_self), rfl, ExtDefRel.none, trivial, hi⟩
 
 variable {G' : Ctx V₁ V₂} {G : Ctx (FVal V₁) (FVal V₂)}
-
 private theorem trel1 {A B : Ty → Type} {R : (t : Ty) → A t → B t → Prop} {t₀ : Ty}
     {a : Tup A [t₀]} {b : Tup B [t₀]} (h : TRel R a b) : R t₀ a.1 b.1 := TRel.get .here h
-
 private theorem trel2 {A B : Ty → Type} {R : (t : Ty) → A t → B t → Prop} {t₀ t₁ : Ty}
     {a : Tup A [t₀, t₁]} {b : Tup B [t₀, t₁]} (h : TRel R a b) :
     R t₀ a.1 b.1 ∧ R t₁ a.2.1 b.2.1 := ⟨TRel.get .here h, TRel.get (.there .here) h⟩
-
 private theorem trel3 {A B : Ty → Type} {R : (t : Ty) → A t → B t → Prop} {t₀ t₁ t₂ : Ty}
     {a : Tup A [t₀, t₁, t₂]} {b : Tup B [t₀, t₁, t₂]} (h : TRel R a b) :
     R t₀ a.1 b.1 ∧ R t₁ a.2.1 b.2.1 ∧ R t₂ a.2.2.1 b.2.2.1 :=
   ⟨TRel.get .here h, TRel.get (.there .here) h, TRel.get (.there (.there .here)) h⟩
-
 private theorem rel_ite {α₁ α₂ : Type} (R : α₁ → α₂ → Prop) (b : Bool)
     {t₁ e₁ : α₁} {t₂ e₂ : α₂} (ht : R t₁ t₂) (he : R e₁ e₂) :
     R (if b then t₁ else e₁) (if b then t₂ else e₂) := by cases b; exact he; exact ht
-
 private theorem rel_dite {α₁ α₂ : Type} (R : α₁ → α₂ → Prop) (P : Prop) [Decidable P]
     {t₁ : P → α₁} {e₁ : ¬P → α₁} {t₂ : P → α₂} {e₂ : ¬P → α₂}
     (ht : ∀ h, R (t₁ h) (t₂ h)) (he : ∀ h, R (e₁ h) (e₂ h)) :
@@ -320,7 +310,6 @@ inductive NarrowCmpRel (G' : Ctx V₁ V₂) : NarrowCmp V₁ → NarrowCmp V₂ 
       {lk rk : FKey (.bits w)} (hl : ArgRel G' (.bits w) l₁ l₂)
       (hr : ArgRel G' (.bits w) r₁ r₂) :
       NarrowCmpRel G' ⟨w, o, l₁, r₁, lk, rk⟩ ⟨w, o, l₂, r₂, lk, rk⟩
-
 private theorem narrowCmpCore_rel (hG : FRelG G' G) {n : Nat} (o : CmpOp)
     {a₁ b₁ : Arg (FVal V₁) (.bits n)} {a₂ b₂ : Arg (FVal V₂) (.bits n)}
     (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
@@ -371,7 +360,6 @@ theorem TRel.fout (hG : FRelG G' G) {ts : List Ty} {as₁ : Tup (Arg (FVal V₁)
 theorem TRel.imm?_eq {ts : List Ty} {as₁ : Tup (Arg V₁) ts} {as₂ : Tup (Arg V₂) ts}
     (h : TRel (ArgRel G') as₁ as₂) : tupImms? as₁ = tupImms? as₂ :=
   TRel.tupImms?_eq (fun ha => ha.imm?_eq) h
-
 private theorem simpAct_match_eval {sig rs : List Ty} {code : OpCode sig rs}
     {args₁ : Tup (Arg (FVal V₁)) sig} {args₂ : Tup (Arg (FVal V₂)) sig}
     (hG : FRelG G' G) (hargs : TRel (ArgRel G) args₁ args₂)
@@ -381,7 +369,6 @@ private theorem simpAct_match_eval {sig rs : List Ty} {code : OpCode sig rs}
     (match (tupImms? (tupMapArg (fun _ => Arg.fout) args₂)).bind code.eval? with
       | some res => some (simpImms res) | none => r₂) := by
   rw [TRel.imm?_eq (TRel.fout hG hargs), hr]
-
 private theorem simpAct_none {sig rs : List Ty} {code : OpCode sig rs}
     {args₁ : Tup (Arg (FVal V₁)) sig} {args₂ : Tup (Arg (FVal V₂)) sig}
     (hG : FRelG G' G) (hargs : TRel (ArgRel G) args₁ args₂)
@@ -464,12 +451,10 @@ theorem OpRel.simpAct_eq (hG : FRelG G' G) :
     | _ => exact simpAct_none hG hargs rfl rfl
   | prefetch _ | declassify _ => intro _ _ _; rfl
   | _ => intro _ _ hargs; exact simpAct_none hG hargs rfl rfl
-
 private theorem ArgRel.fpair_rel (hG : FRelG G' G) {t : Ty}
     {a₁ : Arg (FVal V₁) t} {a₂ : Arg (FVal V₂) t} :
     ArgRel G t a₁ a₂ → FValRel G' a₁.fpair a₂.fpair
   | .var hmem => hG _ hmem | .imm c => ⟨.imm c, rfl, ExtDefRel.none, trivial, IdiomDefRel.none⟩
-
 private theorem applySimpActRhs_fpair {sig : List Ty} (as₂ : Tup (Arg (FVal V₂)) sig) :
     {rs : List Ty} → (act : SimpAct sig rs) →
     applySimpActRhs fimm (fun i => (as₂.get i).fpair) act = act.apply as₂
@@ -2216,12 +2201,11 @@ private theorem peekFlagsExpr_eq {L₁ L₂ : List Ty → Type} {D : Ctx L₁ L�
       cases hop with | mk _ hargs =>
         dsimp only [peekFlagsExpr]; rw [TRel.fkey_eq_of_keyRel hK hargs,
           peekFlagsExpr_eq stepFlags fuel (nk + _) (hK.dummyTup _ nk) (hwk _ _)]
-    | roAddr _ hwk =>
+    | roAddr _ hwk | fnAddr _ hwk =>
       exact peekFlagsExpr_eq stepFlags fuel (nk + 1) (hK.dummyOne i64 nk) (hwk _ _)
     | load t _ hwk => exact peekFlagsExpr_eq stepFlags fuel (nk + 1) (hK.dummyOne t nk) (hwk _ _)
     | store _ _ hwk => exact peekFlagsExpr_eq stepFlags fuel nk hK hwk
-    | call _ _ hwk => exact peekFlagsExpr_eq stepFlags fuel (nk + _) (hK.dummyTup _ nk) (hwk _ _)
-    | callTable _ _ _ hwk =>
+    | call _ _ hwk | callTable _ _ _ hwk | callInd _ _ hwk =>
       exact peekFlagsExpr_eq stepFlags fuel (nk + _) (hK.dummyTup _ nk) (hwk _ _)
     | _ => rfl
 
@@ -2284,6 +2268,18 @@ private theorem fold_let {V : Ty → Type} {L : List Ty → Type} {ts rs : List 
   delta fold; dsimp only [Expr.brecOn, Expr.rec, fold._f]
   cases op.simpAct <;> cases op.simpProv? <;> rfl
 
+private theorem fold_callTable {V L} {as bs rs : List Ty} (n : Nat) (tbl : CallTable)
+    (idx : Arg (FVal V) i32) (args : Tup (Arg (FVal V)) as)
+    (k : Tup (FVal V) bs → Expr (FVal V) L rs) :
+    fold n (.callTable tbl idx args k) = match idx.fout with
+      | .imm c => match tbl.targets[c.toNat]? with
+        | some f => .call f (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+            fold (n + bs.length) (k (freshFVals bs xs n))
+        | none => .hlt
+      | .var v => .callTable tbl (.var v) (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+          fold (n + bs.length) (k (freshFVals bs xs n)) := by
+  delta fold; dsimp only [Expr.brecOn, Expr.rec, fold._f]
+  cases idx.fout with | var _ => rfl | imm c => cases tbl.targets[c.toNat]? <;> rfl
 private theorem fold_wp_aux {Γ : Env} {rs : List Ty}
     {G : Ctx (FVal Val) Val} {D : Ctx Cont Cont}
     {e₁ : Expr (FVal Val) Cont rs} {e₂ : Expr Val Cont rs} (hwf : Wf G D e₁ e₂) :
@@ -2310,8 +2306,7 @@ private theorem fold_wp_aux {Γ : Env} {rs : List Ty}
             ih _ ys hD (b + _) (fupdTup ρ b xs) hG' m hys)
             (OpRel.foldEmitCore_wp hG hargs
               (({ code := code, args := args₁ } : Op (FVal Val) ts).peekWant2 b k₁) hw)
-  | roAddr _ _ _ =>
-    intro _ _ _ _ _ _ _ hw; exact False.elim hw
+  | roAddr _ _ _ | fnAddr _ _ _ | callInd _ _ _ _ => intro _ _ _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
     intro Q X hD b ρ hG m hw; dsimp only [wp, fold] at hw ⊢; rcases hw with ⟨v, hv, hk⟩
     exact ⟨v, ha.fout_val hG ▸ hv,
@@ -2327,7 +2322,7 @@ private theorem fold_wp_aux {Γ : Env} {rs : List Ty}
   | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ hidx hargs _ ih =>
     intro Q X hD b ρ hG m hw; dsimp only [wp] at hw; rcases hw with ⟨f, hf, P, E, hΓ, hP, hE⟩
     have hidxv := hidx.fout_val hG
-    rw [fold.eq_def]; dsimp only
+    rw [fold_callTable]
     cases hif : idx₁.fout with
     | imm c =>
       rw [hif] at hidxv; change c = idx₂.val at hidxv; dsimp only
@@ -2420,6 +2415,8 @@ theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
         · exact ih _ _ hpr b
   | roAddr sym _ ih =>
     intro _ hG b; exact .roAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
+  | fnAddr sym _ ih =>
+    intro _ hG b; exact .fnAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
   | load t ha _ ih =>
     intro _ hG b; exact .load t (ha.fout hG) fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
   | store hv ha _ ih => intro _ hG b; exact .store (hv.fout hG) (ha.fout hG) (ih hG b)
@@ -2427,7 +2424,7 @@ theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
     intro _ hG b
     exact .call f (TRel.fout hG hargs) fun xs₁ xs₂ => ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
   | @callTable G D tbl as bs idx₁ idx₂ args₁ args₂ k₁ k₂ hidx hargs _ ih =>
-    intro _ hG b; rw [fold.eq_def, fold.eq_def]; dsimp only
+    intro _ hG b; rw [fold_callTable, fold_callTable]
     cases hidx with
     | @var v₁ v₂ h =>
       rcases v₁ with ⟨a₁, κ₁, ex₁, iv₁, id₁⟩; rcases v₂ with ⟨a₂, κ₂, ex₂, iv₂, id₂⟩
@@ -2451,6 +2448,9 @@ theorem fold_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
         exact .call f (TRel.fout hG hargs) fun xs₁ xs₂ =>
           ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
       | none => exact .hlt
+  | callInd hfn hargs _ ih =>
+    intro _ hG b; exact .callInd (hfn.fout hG) (TRel.fout hG hargs) fun xs₁ xs₂ =>
+      ih _ _ (hG.freshFVals xs₁ xs₂ b) (b + _)
   | stackalloc size align _ _ ihb ihk =>
     intro _ hG b; dsimp only [fold]
     exact .stackalloc size align

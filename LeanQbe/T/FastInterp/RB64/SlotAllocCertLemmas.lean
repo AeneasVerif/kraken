@@ -869,12 +869,12 @@ private theorem eval_bin1_aux {fn : FnInfo} {vc : Array (Option UInt64)} {s : AV
 
 private theorem coreOp_evalConst_sound {fns : Array FnInfo} {fn : FnInfo}
     {vc : Array (Option UInt64)} {s : AVM.State} {c : CoreOp} {v : UInt64}
-    {callTables : Array (Array UInt32)} {sp : UInt64}
+    {callTables : Array (Array UInt32)} {sp roBase : UInt64}
     (hwf : c.wf fns fn = true)
     (hvc : ∀ u, u < fn.numSlots.toNat → ∀ x, vc.getD u none = some x → s.frame.getD u 0 = x)
     (heval : c.evalConst (fun sl => vc.getD sl.toNat none) = some v) :
     ∃ sd0, c.def0? = some sd0 ∧ c.def1? = none ∧ c.callInfo? = none ∧
-      execCore fns c s callTables sp =
+      execCore fns c s callTables sp roBase =
         .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame sd0 v } := by
   have hget : ∀ sl : Slot, sl.toNat < fn.numSlots.toNat → ∀ x,
       vc.getD sl.toNat none = some x → AVM.frameGet s.frame sl = x :=
@@ -1159,39 +1159,42 @@ private theorem optOp_evalConst_sound {fn : FnInfo}
 /-- Soundness of `evalConstInstr` against `RB64.execIns`. -/
 public theorem evalConstInstr_sound {fns : Array FnInfo} {fn : FnInfo}
     {vc : Array (Option UInt64)} {s : AVM.State} {ins : Instr} {v : UInt64}
-    {callTables : Array (Array UInt32)} {sp : UInt64}
+    {callTables : Array (Array UInt32)} {sp roBase : UInt64}
     (hwf : ins.wf fns fn = true)
     (hvc : ∀ u, u < fn.numSlots.toNat → ∀ x, vc.getD u none = some x → s.frame.getD u 0 = x)
     (heval : evalConstInstr (fun sl => vc.getD sl.toNat none) ins = some v) :
     ∃ sd0, instrDef0? ins = some sd0 ∧ instrDef1? ins = none ∧
       instrCallInfo? ins = none ∧ instrCallTableInfo? ins = none ∧
+      instrCallIndInfo? ins = none ∧
       isIncjlt? ins = none ∧ ins.isTerminator = false ∧
-      execIns fns ins s callTables sp =
+      execIns fns ins s callTables sp roBase =
         .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame sd0 v } := by
   cases ins with
   | core c =>
     obtain ⟨sd0, hd0, hd1, hcall, hex⟩ :=
-      coreOp_evalConst_sound (callTables := callTables) (sp := sp) hwf hvc heval
+      coreOp_evalConst_sound (callTables := callTables) (sp := sp) (roBase := roBase) hwf hvc heval
     have hnt : c.isTerminator = false := by cases c <;> first | rfl | cases hd0
     have hct : c.callTableInfo? = none := by cases c <;> first | rfl | cases hd0
-    exact ⟨sd0, hd0, hd1, hcall, hct, rfl, hnt, hex⟩
+    have hci : c.callIndInfo? = none := by cases c <;> first | rfl | cases hd0
+    exact ⟨sd0, hd0, hd1, hcall, hct, hci, rfl, hnt, hex⟩
   | opt o =>
     obtain ⟨sd0, hd0, hex⟩ := optOp_evalConst_sound hwf hvc heval
-    exact ⟨sd0, hd0, rfl, rfl, rfl, rfl, rfl, hex⟩
+    exact ⟨sd0, hd0, rfl, rfl, rfl, rfl, rfl, rfl, hex⟩
   | amode _ | fbr _ => cases heval
 
 /-- Soundness of `constBranchDir` against `RB64.execIns`. -/
 public theorem constBranchDir_sound {fns : Array FnInfo} {fn : FnInfo}
     {vc : Array (Option UInt64)} {s : AVM.State} {ins : Instr} {dir : Bool}
-    {callTables : Array (Array UInt32)} {sp : UInt64}
+    {callTables : Array (Array UInt32)} {sp roBase : UInt64}
     (hwf : ins.wf fns fn = true)
     (hvc : ∀ u, u < fn.numSlots.toNat → ∀ x, vc.getD u none = some x → s.frame.getD u 0 = x)
     (hbr : constBranchDir (fun sl => vc.getD sl.toNat none) ins = some dir) :
     ∃ tgt, instrTgt? ins = some tgt ∧ ins.isTerminator = false ∧
       instrDef0? ins = none ∧ instrDef1? ins = none ∧
       instrCallInfo? ins = none ∧ instrCallTableInfo? ins = none ∧
+      instrCallIndInfo? ins = none ∧
       isIncjlt? ins = none ∧ isCopyInstr ins = none ∧
-      execIns fns ins s callTables sp =
+      execIns fns ins s callTables sp roBase =
         .next { s with pc := if dir then tgt.toNat else s.pc + 1 } := by
   have hget : ∀ sl : Slot, sl.toNat < fn.numSlots.toNat → ∀ x,
       vc.getD sl.toNat none = some x → AVM.frameGet s.frame sl = x :=
@@ -1207,7 +1210,7 @@ public theorem constBranchDir_sound {fns : Array FnInfo} {fn : FnInfo}
       | none => rw [h1] at hbr; cases hbr
       | some x =>
         rw [h1] at hbr; cases hbr
-        refine ⟨tgt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+        refine ⟨tgt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
         dsimp only [execIns, execCore]; simp only [hget a hwf.1 x h1]
     | beq a b tgt | bne a b tgt | bltu a b tgt | bgeu a b tgt =>
       dsimp only [Instr.wf, CoreOp.wf] at hwf
@@ -1215,14 +1218,14 @@ public theorem constBranchDir_sound {fns : Array FnInfo} {fn : FnInfo}
       dsimp only [constBranchDir, CoreOp.constBranchDir] at hbr
       by_cases hab : a = b
       · subst hab; simp only [beq_self_eq_true, ↓reduceIte] at hbr; cases hbr
-        refine ⟨tgt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+        refine ⟨tgt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
         dsimp only [execIns, execCore]; simp
       · have hb : (a == b) = false := beq_false_of_ne hab
         simp only [hb, Bool.false_eq_true, ↓reduceIte] at hbr
         cases h1 : vc.getD a.toNat none <;> cases h2 : vc.getD b.toNat none <;>
           rw [h1, h2] at hbr <;> try cases hbr
         rename_i x y
-        refine ⟨tgt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+        refine ⟨tgt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
         dsimp only [execIns, execCore]; simp only [hget a hwf.1.1 x h1, hget b hwf.1.2 y h2]
     | _ => cases hbr
   | fbr f =>
@@ -1234,14 +1237,14 @@ public theorem constBranchDir_sound {fns : Array FnInfo} {fn : FnInfo}
       | none => rw [h1] at hbr; cases hbr
       | some x =>
         rw [h1] at hbr; cases hbr
-        refine ⟨tgt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+        refine ⟨tgt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
         dsimp only [execIns, execFbr]; simp only [hget a hwf.1 x h1]
     | jtst a imm tgt | jntst a imm tgt =>
       dsimp only [Instr.wf, FbrOp.wf] at hwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
       dsimp only [constBranchDir, FbrOp.constBranchDir] at hbr
       by_cases h0 : imm = 0
       · subst h0; simp only [beq_self_eq_true, ↓reduceIte] at hbr; cases hbr
-        refine ⟨tgt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+        refine ⟨tgt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
         dsimp only [execIns, execFbr]; rw [u64_and_zero]; rfl
       · have hb : (imm == 0) = false := beq_false_of_ne h0
         simp only [hb, Bool.false_eq_true, ↓reduceIte] at hbr
@@ -1249,7 +1252,7 @@ public theorem constBranchDir_sound {fns : Array FnInfo} {fn : FnInfo}
         | none => rw [h1] at hbr; cases hbr
         | some x =>
           rw [h1] at hbr; cases hbr
-          refine ⟨tgt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+          refine ⟨tgt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
           dsimp only [execIns, execFbr]; simp only [hget a hwf.1 x h1]
     | jvgt _ _ _ | jvge _ _ _ | incjlt _ _ _ => cases hbr
   | opt _ | amode _ => cases hbr
@@ -1276,7 +1279,9 @@ private inductive OpShape where
   | incjlt (i lim : Slot) (tgt : UInt32)
   | bcall (fnIdx : UInt32) (argBase retBase : Slot)
   | bcallt (tblIdx : UInt32) (idxSlot argBase retBase : Slot) (arity retCount : UInt16)
+  | bcalli (ptrSlot argBase retBase : Slot) (arity retCount : UInt16)
   | stackAddr (d : Slot) (off : UInt32)
+  | roAddr (d : Slot) (off : UInt32)
   | bret (resBase : Slot)
   | trap
 
@@ -1348,7 +1353,9 @@ private def CoreOp.shape : CoreOp → OpShape
   | .umulw d0 d1 a b => .bin2 d0 d1 a b umul64
   | .bcall fn ab rb => .bcall fn ab rb
   | .bcallt ti ix ab rb ar rc => .bcallt ti ix ab rb ar rc
+  | .bcalli ptr ab rb ar rc => .bcalli ptr ab rb ar rc
   | .stackAddr d off => .stackAddr d off
+  | .roAddr d off => .roAddr d off
   | .bret rb => .bret rb
   | .trap => .trap
 
@@ -1389,8 +1396,8 @@ private def Instr.shape : Instr → OpShape
   | .amode i => i.shape
   | .fbr i => i.shape
 
-private def OpShape.exec (fns : Array FnInfo) (callTables : Array (Array UInt32)) (sp : UInt64)
-    (sh : OpShape) (s : AVM.State) : AVM.StepResult :=
+private def OpShape.exec (fns : Array FnInfo) (callTables : Array (Array UInt32))
+    (sp roBase : UInt64) (sh : OpShape) (s : AVM.State) : AVM.StepResult :=
   let get (r : Slot) : UInt64 := AVM.frameGet s.frame r
   let set1 (d : Slot) (v : UInt64) : AVM.StepResult :=
     .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v }
@@ -1472,7 +1479,26 @@ private def OpShape.exec (fns : Array FnInfo) (callTables : Array (Array UInt32)
               }
             else .trap
     else .trap
+  | .bcalli ptrSlot argBase retBase arity retCount =>
+    match decodeFnHandle? (get ptrSlot) with
+    | none => .trap
+    | some fnIdx =>
+      match fns[fnIdx.toNat]? with
+      | none => .trap
+      | some callee =>
+        if callee.arity == arity && callee.retCount == retCount then
+          let args := AVM.readSlice s.frame argBase.toNat callee.arity.toNat
+          let saved : AVM.SavedFrame := ⟨s.pc + 1, s.frame, s.retCount, retBase⟩
+          .next {
+            pc := callee.entry.toNat
+            frame := AVM.initFrame callee.numSlots.toNat args
+            retCount := callee.retCount.toNat
+            mem := s.mem
+            stk := saved :: s.stk
+          }
+        else .trap
   | .stackAddr d off => set1 d (sp + off.toUInt64)
+  | .roAddr d off => set1 d (roBase + off.toUInt64)
   | .bret resBase =>
     let res := AVM.readSlice s.frame resBase.toNat s.retCount
     match s.stk with
@@ -1507,7 +1533,10 @@ private def OpShape.remap (src : Slot → Slot) (d0 d1 argB retB resB : Slot) : 
   | .bcall fnIdx _ _ => .bcall fnIdx argB retB
   | .bcallt tblIdx idxSlot _ _ arity retCount =>
     .bcallt tblIdx (src idxSlot) argB retB arity retCount
+  | .bcalli ptrSlot _ _ arity retCount =>
+    .bcalli (src ptrSlot) argB retB arity retCount
   | .stackAddr _ off => .stackAddr d0 off
+  | .roAddr _ off => .roAddr d0 off
   | .bret _ => .bret resB
   | .trap => .trap
 
@@ -1522,7 +1551,7 @@ private def OpShape.remapTgt (mapTgt : UInt32 → UInt32) : OpShape → OpShape
 private def OpShape.forEachUse (fns : Array FnInfo) (caller : FnInfo) (sh : OpShape)
     (p : Nat → Bool) : Bool :=
   match sh with
-  | .movi _ _ | .stackAddr _ _ | .jmp _ | .trap => true
+  | .movi _ _ | .stackAddr _ _ | .roAddr _ _ | .jmp _ | .trap => true
   | .un1 _ a _ | .ld1 _ a _ _ _ | .br1 a _ _ => p a.toNat
   | .bin1 _ a b _ | .bin1Trap _ a b _ | .bin2 _ _ a b _ | .ldx _ a b _ _ _ _
   | .st1 a b _ _ | .br2 a b _ _ | .brMem a b _ _ | .incjlt a b _ =>
@@ -1535,6 +1564,8 @@ private def OpShape.forEachUse (fns : Array FnInfo) (caller : FnInfo) (sh : OpSh
     | some callee => rangeAll argBase.toNat callee.arity.toNat p
   | .bcallt _ idxSlot argBase _ arity _ =>
     p idxSlot.toNat && rangeAll argBase.toNat arity.toNat p
+  | .bcalli ptrSlot argBase _ arity _ =>
+    p ptrSlot.toNat && rangeAll argBase.toNat arity.toNat p
   | .bret resBase => rangeAll resBase.toNat caller.retCount.toNat p
 
 private def OpShape.slotWf (fns : Array FnInfo) (caller : FnInfo) (sh : OpShape) : Bool :=
@@ -1545,7 +1576,7 @@ private def OpShape.slotWf (fns : Array FnInfo) (caller : FnInfo) (sh : OpShape)
   let ok4 (a b c d : Slot) := ok3 a b c && d.toNat < ns
   let ok5 (a b c d e : Slot) := ok4 a b c d && e.toNat < ns
   match sh with
-  | .movi d _ | .stackAddr d _ | .br1 d _ _ => ok1 d
+  | .movi d _ | .stackAddr d _ | .roAddr d _ | .br1 d _ _ => ok1 d
   | .un1 d a _ | .ld1 d a _ _ _ | .st1 d a _ _ | .br2 d a _ _ | .brMem d a _ _ | .incjlt d a _ =>
     ok2 d a
   | .bin1 d a b _ | .bin1Trap d a b _ | .ldx d a b _ _ _ _ | .stx d a b _ _ _ => ok3 d a b
@@ -1558,12 +1589,14 @@ private def OpShape.slotWf (fns : Array FnInfo) (caller : FnInfo) (sh : OpShape)
       argBase.toNat + callee.arity.toNat ≤ ns && retBase.toNat + callee.retCount.toNat ≤ ns
   | .bcallt _ idxSlot argBase retBase arity retCount =>
     idxSlot.toNat < ns && argBase.toNat + arity.toNat ≤ ns && retBase.toNat + retCount.toNat ≤ ns
+  | .bcalli ptrSlot argBase retBase arity retCount =>
+    ptrSlot.toNat < ns && argBase.toNat + arity.toNat ≤ ns && retBase.toNat + retCount.toNat ≤ ns
   | .bret resBase => resBase.toNat + caller.retCount.toNat ≤ ns
   | .jmp _ | .trap => true
 
 private theorem coreOp_exec_shape (fns : Array FnInfo) (callTables : Array (Array UInt32))
-    (sp : UInt64) (c : CoreOp) (s : AVM.State) :
-    c.shape.exec fns callTables sp s = execCore fns c s callTables sp := by
+    (sp roBase : UInt64) (c : CoreOp) (s : AVM.State) :
+    c.shape.exec fns callTables sp roBase s = execCore fns c s callTables sp roBase := by
   cases c <;> try rfl
   · rename_i d a b
     dsimp only [CoreOp.shape, OpShape.exec, execCore]
@@ -1572,11 +1605,11 @@ private theorem coreOp_exec_shape (fns : Array FnInfo) (callTables : Array (Arra
     dsimp only [CoreOp.shape, OpShape.exec, execCore]
     by_cases hb0 : AVM.frameGet s.frame b = 0 <;> simp [hb0]
 
-private theorem execShape_eq (fns : Array FnInfo) (callTables : Array (Array UInt32)) (sp : UInt64)
-    (ins : Instr) (s : AVM.State) :
-    ins.shape.exec fns callTables sp s = execIns fns ins s callTables sp := by
+private theorem execShape_eq (fns : Array FnInfo) (callTables : Array (Array UInt32))
+    (sp roBase : UInt64) (ins : Instr) (s : AVM.State) :
+    ins.shape.exec fns callTables sp roBase s = execIns fns ins s callTables sp roBase := by
   cases ins with
-  | core c => exact coreOp_exec_shape fns callTables sp c s
+  | core c => exact coreOp_exec_shape fns callTables sp roBase c s
   | opt o => cases o <;> rfl
   | amode a => cases a <;> rfl
   | fbr f => cases f <;> rfl
@@ -1609,11 +1642,11 @@ private theorem shape_forEachUse (fns : Array FnInfo) (caller : FnInfo) (ins : I
   | fbr f => cases f <;> rfl
 
 private def OpShape.def0? : OpShape → Option Slot
-  | .movi d _ | .stackAddr d _ | .un1 d _ _ | .bin1 d _ _ _ | .bin1Trap d _ _ _ | .select d _ _ _
-  | .bin2 d _ _ _ _ | .tern2 d _ _ _ _ _ | .ld1 d _ _ _ _ | .ldx d _ _ _ _ _ _
+  | .movi d _ | .stackAddr d _ | .roAddr d _ | .un1 d _ _ | .bin1 d _ _ _ | .bin1Trap d _ _ _
+  | .select d _ _ _ | .bin2 d _ _ _ _ | .tern2 d _ _ _ _ _ | .ld1 d _ _ _ _ | .ldx d _ _ _ _ _ _
   | .incjlt d _ _ => some d
   | .st1 .. | .stx .. | .jmp _ | .br1 .. | .br2 .. | .brMem ..
-  | .bcall .. | .bcallt .. | .bret _ | .trap => none
+  | .bcall .. | .bcallt .. | .bcalli .. | .bret _ | .trap => none
 
 private def OpShape.def1? : OpShape → Option Slot
   | .bin2 _ d1 _ _ _ | .tern2 _ d1 _ _ _ _ => some d1
@@ -1697,14 +1730,14 @@ public theorem remapTgt_toNat {pcMap : Array Nat} {entry newEntry n preSize : Na
 
 /-- Postcondition shared by `step_remap_noncall_sim` and its per-category helpers. -/
 private abbrev RemapStepPost (fns fns' : Array FnInfo) (callTables : Array (Array UInt32))
-    (sp : UInt64) (pcMap : Array Nat)
+    (sp roBase : UInt64) (pcMap : Array Nat)
     (s s'A : AVM.State) (ins ins' : Instr) (d0 d1 : Slot) (k entry newEntry : Nat) : Prop :=
   let insR := remapInstr pcMap entry newEntry ins'
-  (execIns fns ins s callTables sp = .trap) ∨
+  (execIns fns ins s callTables sp roBase = .trap) ∨
   (∃ f1 f1' m1 nextOff taken,
-    execIns fns ins s callTables sp =
+    execIns fns ins s callTables sp roBase =
       .next { s with pc := entry + nextOff, frame := f1, mem := m1 } ∧
-    execIns fns' insR s'A callTables sp =
+    execIns fns' insR s'A callTables sp roBase =
       .next { s'A with
         pc := if taken then newEntry + pcMap.getD nextOff 0 else s'A.pc + 1
         frame := f1', mem := m1 } ∧
@@ -1722,7 +1755,7 @@ private abbrev RemapStepPost (fns fns' : Array FnInfo) (callTables : Array (Arra
        f1' = AVM.frameSet (AVM.frameSet s'A.frame d0 v0) d1 v1)))
 
 private theorem step_remap_alu_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
-    {callTables : Array (Array UInt32)} {sp : UInt64}
+    {callTables : Array (Array UInt32)} {sp roBase : UInt64}
     {lrow : Array Bool} {row : Array Slot}
     {vc : Array (Option UInt64)} {df : Array Bool}
     {pc : Array (Option UInt64)} {pe : Array (Option Slot)}
@@ -1734,11 +1767,11 @@ private theorem step_remap_alu_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
     (hsh_swf : ins.shape.slotWf fns fn = true)
     (huseL : ins.shape.forEachUse fns fn (fun u => lrow.getD u false) = true)
     (huseM : ins.shape.forEachUse fns fn (fun u => !(df.getD u false)) = true)
-    (hex1 : execIns fns ins s callTables sp = ins.shape.exec fns callTables sp s)
-    (hex2 : execIns fns' (remapInstr pcMap entry newEntry ins') s'A callTables sp =
+    (hex1 : execIns fns ins s callTables sp roBase = ins.shape.exec fns callTables sp roBase s)
+    (hex2 : execIns fns' (remapInstr pcMap entry newEntry ins') s'A callTables sp roBase =
       (ins.shape.remap (fun sl => row.getD sl.toNat 0) d0 d1 argB retB resB |>.remapTgt
         fun tgt => UInt32.ofNat (newEntry + pcMap.getD (tgt.toNat - entry) 0)).exec
-          fns' callTables sp s'A)
+          fns' callTables sp roBase s'A)
     (hd0_s : instrDef0? ins = ins.shape.def0?)
     (hd1_s : instrDef1? ins = ins.shape.def1?)
     (hd0'_s : instrDef0? ins' =
@@ -1747,10 +1780,10 @@ private theorem step_remap_alu_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
       (ins.shape.remap (fun sl => row.getD sl.toNat 0) d0 d1 argB retB resB).def1?)
     (hterm_eq : ins'.isTerminator = ins.shape.isTerm)
     (halu : match ins.shape with
-      | .movi _ _ | .stackAddr _ _ | .un1 .. | .bin1 .. | .bin1Trap .. | .select ..
+      | .movi _ _ | .stackAddr _ _ | .roAddr _ _ | .un1 .. | .bin1 .. | .bin1Trap .. | .select ..
       | .bin2 .. | .tern2 .. => True
       | _ => False) :
-    RemapStepPost fns fns' callTables sp pcMap s s'A ins ins' d0 d1 k entry newEntry := by
+    RemapStepPost fns fns' callTables sp roBase pcMap s s'A ins ins' d0 d1 k entry newEntry := by
   have hsh_use : ∀ (a : Slot), a.toNat < fn.numSlots.toNat →
       lrow.getD a.toNat false = true → (!(df.getD a.toNat false)) = true →
       AVM.frameGet s.frame a = AVM.frameGet s'A.frame (row.getD a.toNat 0) :=
@@ -1785,6 +1818,15 @@ private theorem step_remap_alu_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
       AVM.frameSet s'A.frame d0 (sp + off.toUInt64), s.mem, k + 1, false,
       ?_, ?_, fun _ => ⟨rfl, hterm_eq⟩, (fun h => by cases h),
       Or.inr (Or.inl ⟨d, sp + off.toUInt64, hd0_s, hd1_s, hd0'_s, hd1'_s, rfl, rfl⟩)⟩
+    · rw [hex1, hsh]; dsimp only [OpShape.exec]; rw [hs_pc, Nat.add_assoc]
+    · rw [hex2, hsh]; dsimp only [OpShape.remap, OpShape.remapTgt, OpShape.exec]; rw [hmem]; rfl
+  | roAddr d off =>
+    rw [hsh] at hd0_s hd1_s hd0'_s hd1'_s hterm_eq
+    right
+    refine ⟨AVM.frameSet s.frame d (roBase + off.toUInt64),
+      AVM.frameSet s'A.frame d0 (roBase + off.toUInt64), s.mem, k + 1, false,
+      ?_, ?_, fun _ => ⟨rfl, hterm_eq⟩, (fun h => by cases h),
+      Or.inr (Or.inl ⟨d, roBase + off.toUInt64, hd0_s, hd1_s, hd0'_s, hd1'_s, rfl, rfl⟩)⟩
     · rw [hex1, hsh]; dsimp only [OpShape.exec]; rw [hs_pc, Nat.add_assoc]
     · rw [hex2, hsh]; dsimp only [OpShape.remap, OpShape.remapTgt, OpShape.exec]; rw [hmem]; rfl
   | un1 d a f =>
@@ -1885,7 +1927,7 @@ private theorem step_remap_alu_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
   | _ => rw [hsh] at halu; exact False.elim halu
 
 private theorem step_remap_mem_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
-    {callTables : Array (Array UInt32)} {sp : UInt64}
+    {callTables : Array (Array UInt32)} {sp roBase : UInt64}
     {lrow : Array Bool} {row : Array Slot}
     {vc : Array (Option UInt64)} {df : Array Bool}
     {pc : Array (Option UInt64)} {pe : Array (Option Slot)}
@@ -1896,11 +1938,11 @@ private theorem step_remap_mem_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
     (hsh_swf : ins.shape.slotWf fns fn = true)
     (huseL : ins.shape.forEachUse fns fn (fun u => lrow.getD u false) = true)
     (huseM : ins.shape.forEachUse fns fn (fun u => !(df.getD u false)) = true)
-    (hex1 : execIns fns ins s callTables sp = ins.shape.exec fns callTables sp s)
-    (hex2 : execIns fns' (remapInstr pcMap entry newEntry ins') s'A callTables sp =
+    (hex1 : execIns fns ins s callTables sp roBase = ins.shape.exec fns callTables sp roBase s)
+    (hex2 : execIns fns' (remapInstr pcMap entry newEntry ins') s'A callTables sp roBase =
       (ins.shape.remap (fun sl => row.getD sl.toNat 0) d0 d1 argB retB resB |>.remapTgt
         fun tgt => UInt32.ofNat (newEntry + pcMap.getD (tgt.toNat - entry) 0)).exec
-          fns' callTables sp s'A)
+          fns' callTables sp roBase s'A)
     (hd0_s : instrDef0? ins = ins.shape.def0?)
     (hd1_s : instrDef1? ins = ins.shape.def1?)
     (hd0'_s : instrDef0? ins' =
@@ -1909,7 +1951,7 @@ private theorem step_remap_mem_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
       (ins.shape.remap (fun sl => row.getD sl.toNat 0) d0 d1 argB retB resB).def1?)
     (hterm_eq : ins'.isTerminator = ins.shape.isTerm)
     (hmemOp : match ins.shape with | .ld1 .. | .ldx .. | .st1 .. | .stx .. => True | _ => False) :
-    RemapStepPost fns fns' callTables sp pcMap s s'A ins ins' d0 d1 k entry newEntry := by
+    RemapStepPost fns fns' callTables sp roBase pcMap s s'A ins ins' d0 d1 k entry newEntry := by
   have hsh_use : ∀ (a : Slot), a.toNat < fn.numSlots.toNat →
       lrow.getD a.toNat false = true → (!(df.getD a.toNat false)) = true →
       AVM.frameGet s.frame a = AVM.frameGet s'A.frame (row.getD a.toNat 0) :=
@@ -1986,7 +2028,7 @@ private theorem step_remap_mem_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
   | _ => rw [hsh] at hmemOp; exact False.elim hmemOp
 
 private theorem step_remap_br_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
-    {callTables : Array (Array UInt32)} {sp : UInt64}
+    {callTables : Array (Array UInt32)} {sp roBase : UInt64}
     {lrow : Array Bool} {row : Array Slot}
     {vc : Array (Option UInt64)} {df : Array Bool}
     {pc : Array (Option UInt64)} {pe : Array (Option Slot)}
@@ -2000,11 +2042,11 @@ private theorem step_remap_br_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
     (hfit : newEntry + preSize < 2 ^ 32)
     (htgt : ∀ tgt, ins.tgt? = some tgt →
       entry ≤ tgt.toNat ∧ tgt.toNat - entry < n ∧ pcMap.getD (tgt.toNat - entry) 0 < preSize)
-    (hex1 : execIns fns ins s callTables sp = ins.shape.exec fns callTables sp s)
-    (hex2 : execIns fns' (remapInstr pcMap entry newEntry ins') s'A callTables sp =
+    (hex1 : execIns fns ins s callTables sp roBase = ins.shape.exec fns callTables sp roBase s)
+    (hex2 : execIns fns' (remapInstr pcMap entry newEntry ins') s'A callTables sp roBase =
       (ins.shape.remap (fun sl => row.getD sl.toNat 0) d0 d1 argB retB resB |>.remapTgt
         fun tgt => UInt32.ofNat (newEntry + pcMap.getD (tgt.toNat - entry) 0)).exec
-          fns' callTables sp s'A)
+          fns' callTables sp roBase s'A)
     (hd0_s : instrDef0? ins = ins.shape.def0?)
     (hd1_s : instrDef1? ins = ins.shape.def1?)
     (hd0'_s : instrDef0? ins' =
@@ -2014,7 +2056,7 @@ private theorem step_remap_br_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
     (htgt_s : ins.tgt? = ins.shape.tgt?)
     (hterm_eq : ins'.isTerminator = ins.shape.isTerm)
     (hbrOp : match ins.shape with | .jmp _ | .br1 .. | .br2 .. | .brMem .. => True | _ => False) :
-    RemapStepPost fns fns' callTables sp pcMap s s'A ins ins' d0 d1 k entry newEntry := by
+    RemapStepPost fns fns' callTables sp roBase pcMap s s'A ins ins' d0 d1 k entry newEntry := by
   have hsh_use : ∀ (a : Slot), a.toNat < fn.numSlots.toNat →
       lrow.getD a.toNat false = true → (!(df.getD a.toNat false)) = true →
       AVM.frameGet s.frame a = AVM.frameGet s'A.frame (row.getD a.toNat 0) :=
@@ -2112,7 +2154,7 @@ private theorem step_remap_br_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
   | _ => rw [hsh] at hbrOp; exact False.elim hbrOp
 
 private theorem step_remap_incjlt_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
-    {callTables : Array (Array UInt32)} {sp : UInt64}
+    {callTables : Array (Array UInt32)} {sp roBase : UInt64}
     {lrow : Array Bool} {row : Array Slot}
     {vc : Array (Option UInt64)} {df : Array Bool}
     {pc : Array (Option UInt64)} {pe : Array (Option Slot)}
@@ -2130,7 +2172,7 @@ private theorem step_remap_incjlt_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo
     (hfit : newEntry + preSize < 2 ^ 32)
     (htgt : ∀ tgt', (Instr.fbr (.incjlt i lim tgt)).tgt? = some tgt' →
       entry ≤ tgt'.toNat ∧ tgt'.toNat - entry < n ∧ pcMap.getD (tgt'.toNat - entry) 0 < preSize) :
-    RemapStepPost fns fns' callTables sp pcMap s s'A (.fbr (.incjlt i lim tgt))
+    RemapStepPost fns fns' callTables sp roBase pcMap s s'A (.fbr (.incjlt i lim tgt))
       (remapSlots (fun sl => row.getD sl.toNat 0) d0 d1 argB retB resB (.fbr (.incjlt i lim tgt)))
       d0 d1 k entry newEntry := by
   let ins : Instr := .fbr (.incjlt i lim tgt)
@@ -2195,7 +2237,7 @@ private theorem step_remap_incjlt_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo
 `ins' = remapSlots (row.getD ·.toNat 0) d0 d1 argB retB resB ins` (non-`bcall`, non-`bcallt`,
 non-`bret`) factored cleanly through `OpShape`. -/
 public theorem step_remap_noncall_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo}
-    {callTables : Array (Array UInt32)} {sp : UInt64}
+    {callTables : Array (Array UInt32)} {sp roBase : UInt64}
     {lrow : Array Bool} {row : Array Slot}
     {vc : Array (Option UInt64)} {df : Array Bool}
     {pc : Array (Option UInt64)} {pe : Array (Option Slot)}
@@ -2210,6 +2252,7 @@ public theorem step_remap_noncall_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo
     (hextra : checkExtraOperands fns fn ins row d0 d1 argB resB = true)
     (hnc : instrCallInfo? ins = none)
     (hnct : instrCallTableInfo? ins = none)
+    (hnci : instrCallIndInfo? ins = none)
     (hnr : ∀ rb, ins ≠ .core (.bret rb))
     (hd0_match : d0 = (instrDef0?
       (remapSlots (fun sl => row.getD sl.toNat 0) d0 d1 argB retB resB ins)).getD 0)
@@ -2218,11 +2261,11 @@ public theorem step_remap_noncall_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo
       entry ≤ tgt.toNat ∧ tgt.toNat - entry < n ∧ pcMap.getD (tgt.toNat - entry) 0 < preSize) :
     let ins' := remapSlots (fun sl => row.getD sl.toNat 0) d0 d1 argB retB resB ins
     let insR := remapInstr pcMap entry newEntry ins'
-    (execIns fns ins s callTables sp = .trap) ∨
+    (execIns fns ins s callTables sp roBase = .trap) ∨
     (∃ f1 f1' m1 nextOff taken,
-      execIns fns ins s callTables sp =
+      execIns fns ins s callTables sp roBase =
         .next { s with pc := entry + nextOff, frame := f1, mem := m1 } ∧
-      execIns fns' insR s'A callTables sp =
+      execIns fns' insR s'A callTables sp roBase =
         .next { s'A with
           pc := if taken then newEntry + pcMap.getD nextOff 0 else s'A.pc + 1
           frame := f1', mem := m1 } ∧
@@ -2243,12 +2286,12 @@ public theorem step_remap_noncall_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo
   have huseL_sh := huseL
   have huseM_sh := huseM
   rw [shape_forEachUse] at huseL_sh huseM_sh
-  have hex1 : execIns fns ins s callTables sp = ins.shape.exec fns callTables sp s :=
-    (execShape_eq fns callTables sp ins s).symm
-  have hex2 : execIns fns' (remapInstr pcMap entry newEntry ins') s'A callTables sp =
+  have hex1 : execIns fns ins s callTables sp roBase = ins.shape.exec fns callTables sp roBase s :=
+    (execShape_eq fns callTables sp roBase ins s).symm
+  have hex2 : execIns fns' (remapInstr pcMap entry newEntry ins') s'A callTables sp roBase =
       (ins.shape.remap (fun sl => row.getD sl.toNat 0) d0 d1 argB retB resB |>.remapTgt
         fun tgt => UInt32.ofNat (newEntry + pcMap.getD (tgt.toNat - entry) 0)).exec
-          fns' callTables sp s'A := by
+          fns' callTables sp roBase s'A := by
     rw [← execShape_eq, shape_remapInstr, shape_remapSlots]
   have hd0_s : instrDef0? ins = ins.shape.def0? := (shape_def0? ins).symm
   have hd1_s : instrDef1? ins = ins.shape.def1? := (shape_def1? ins).symm
@@ -2263,8 +2306,8 @@ public theorem step_remap_noncall_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo
     rw [← shape_isTerm ins', shape_remapSlots]
     cases ins.shape <;> rfl
   cases hsh : ins.shape with
-  | movi _ _ | stackAddr _ _ | un1 _ _ _ | bin1 _ _ _ _ | bin1Trap _ _ _ _ | select _ _ _ _
-  | bin2 _ _ _ _ _ | tern2 _ _ _ _ _ _ =>
+  | movi _ _ | stackAddr _ _ | roAddr _ _ | un1 _ _ _ | bin1 _ _ _ _ | bin1Trap _ _ _ _
+  | select _ _ _ _ | bin2 _ _ _ _ _ | tern2 _ _ _ _ _ _ =>
     exact step_remap_alu_sim hs_pc hmem hfr hextra hsh_swf huseL_sh huseM_sh
       hex1 hex2 hd0_s hd1_s hd0'_s hd1'_s hterm_eq (by rw [hsh]; trivial)
   | ld1 _ _ _ _ _ | ldx _ _ _ _ _ _ _ | st1 _ _ _ _ | stx _ _ _ _ _ _ =>
@@ -2293,6 +2336,13 @@ public theorem step_remap_noncall_sim {fns fns' : Array FnInfo} {fn fn' : FnInfo
     exfalso
     cases ins with
     | core c => cases c <;> cases hsh; cases hnct
+    | opt o => cases o <;> cases hsh
+    | amode a => cases a <;> cases hsh
+    | fbr f => cases f <;> cases hsh
+  | bcalli _ _ _ _ _ =>
+    exfalso
+    cases ins with
+    | core c => cases c <;> cases hsh; cases hnci
     | opt o => cases o <;> cases hsh
     | amode a => cases a <;> cases hsh
     | fbr f => cases f <;> cases hsh

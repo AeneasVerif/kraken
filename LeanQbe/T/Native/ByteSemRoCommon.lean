@@ -110,6 +110,91 @@ public theorem byteRo_eventually_sound_at_ra_core {Data : Type} {addrW : Nat}
     (fun hs hr => effectsReach_sound _ hs hr)
     (byteRo_stepRel_stutter_of_ra_outside_core hcle hra) hev hsteps hpc
 
+/-- Open-world external native transition invoked when PC lands at an external code address
+outside `[baseAddr, baseAddr + img.text.size)`. -/
+public abbrev OpenNativeStep (Data : Type) (addrW : Nat) :=
+  Kraken.MachineState Data →
+  (Kraken.MachineState Data → Kraken.Effects Data addrW) →
+  Kraken.Effects Data addrW
+
+/-- Open-world code environment pairing external code symbol addresses `extAddr` with external
+step handlers `extStep` (empty by default). -/
+public structure OpenCodeEnv (Data : Type) (addrW : Nat) where
+  extAddr : Sym → Option (BitVec 64) := fun _ => none
+  extStep : BitVec 64 → Option (OpenNativeStep Data addrW) := fun _ => none
+
+/-- Empty (closed-world) `OpenCodeEnv`. -/
+@[expose] public def OpenCodeEnv.empty {Data : Type} {addrW : Nat} : OpenCodeEnv Data addrW := {}
+
+/-- Open-world 4-way PC dispatch generalizing `stepBRoCore`:
+1. `[baseAddr, baseAddr + img.codeSize)` → `execCode` (internal code & internal `callInd`).
+2. `[baseAddr + img.codeSize, baseAddr + img.text.size)` → `.unimplemented` (strict NX fault).
+3. `openEnv.extStep st.pc.toBitVec = some fn` → invoke external `OpenNativeStep`.
+4. Otherwise (`pc = ra`) → stutter (`ret st`).
+Reduces definitionally to `stepBRoCore` when `openEnv = OpenCodeEnv.empty`. -/
+@[expose] public def stepBRoOpenCore {Data : Type} {addrW : Nat}
+    (execCode : RoCodeImage → Int64 → Kraken.MachineState Data →
+      (Kraken.MachineState Data → Kraken.Effects Data addrW) → Kraken.Effects Data addrW)
+    (nxMsg : Nat → String)
+    (openEnv : OpenCodeEnv Data addrW)
+    (img : RoCodeImage) (baseAddr : Int64) (st : Kraken.MachineState Data)
+    (ret : Kraken.MachineState Data → Kraken.Effects Data addrW) : Kraken.Effects Data addrW :=
+  let pcNat := st.pc.toUInt64.toNat
+  let baseNat := baseAddr.toUInt64.toNat
+  if _ : baseNat ≤ pcNat ∧ pcNat < baseNat + img.codeSize then
+    execCode img baseAddr st ret
+  else if _ : baseNat + img.codeSize ≤ pcNat ∧ pcNat < baseNat + img.text.size then
+    .unimplemented (nxMsg (pcNat - baseNat))
+  else
+    match openEnv.extStep st.pc.toBitVec with
+    | some fn => fn st ret
+    | none => ret st
+
+public theorem stepBRoOpenCore_empty {Data : Type} {addrW : Nat}
+    (execCode : RoCodeImage → Int64 → Kraken.MachineState Data →
+      (Kraken.MachineState Data → Kraken.Effects Data addrW) → Kraken.Effects Data addrW)
+    (nxMsg : Nat → String) (img : RoCodeImage) (baseAddr : Int64)
+    (st : Kraken.MachineState Data)
+    (ret : Kraken.MachineState Data → Kraken.Effects Data addrW) :
+    stepBRoOpenCore execCode nxMsg OpenCodeEnv.empty img baseAddr st ret =
+      stepBRoCore execCode nxMsg img baseAddr st ret := rfl
+
+public theorem stepBRoOpenCore_nx_fault {Data : Type} {addrW : Nat}
+    {execCode : RoCodeImage → Int64 → Kraken.MachineState Data →
+      (Kraken.MachineState Data → Kraken.Effects Data addrW) → Kraken.Effects Data addrW}
+    {nxMsg : Nat → String} {openEnv : OpenCodeEnv Data addrW}
+    {img : RoCodeImage} {baseAddr : Int64} {st : Kraken.MachineState Data}
+    {Q : Kraken.MachineState Data → Prop}
+    (hge : baseAddr.toUInt64.toNat + img.codeSize ≤ st.pc.toUInt64.toNat)
+    (hlt : st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) :
+    ¬ (stepBRoOpenCore execCode nxMsg openEnv img baseAddr st .done).All Q := by
+  unfold stepBRoOpenCore
+  have hnot : ¬ (baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
+      st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.codeSize) := by omega
+  have hnx : baseAddr.toUInt64.toNat + img.codeSize ≤ st.pc.toUInt64.toNat ∧
+      st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size := ⟨hge, hlt⟩
+  simp [hnot, hnx, Kraken.Effects.All]
+
+public theorem stepBRoOpenCore_done_of_ra_outside {Data : Type} {addrW : Nat}
+    {execCode : RoCodeImage → Int64 → Kraken.MachineState Data →
+      (Kraken.MachineState Data → Kraken.Effects Data addrW) → Kraken.Effects Data addrW}
+    {nxMsg : Nat → String} {openEnv : OpenCodeEnv Data addrW}
+    {img : RoCodeImage} {baseAddr ra : Int64}
+    (hcle : img.codeSize ≤ img.text.size)
+    (hra : RaOutsideImage baseAddr img.text.size ra)
+    (hnoExt : openEnv.extStep ra.toBitVec = none)
+    {st : Kraken.MachineState Data} (hpc : st.pc = ra) :
+    stepBRoOpenCore execCode nxMsg openEnv img baseAddr st .done = .done st := by
+  have hnot1 : ¬(baseAddr.toUInt64.toNat ≤ ra.toUInt64.toNat ∧
+      ra.toUInt64.toNat < baseAddr.toUInt64.toNat + img.codeSize) := by
+    rcases hra with hlt | hgt <;> omega
+  have hnot2 : ¬(baseAddr.toUInt64.toNat + img.codeSize ≤ ra.toUInt64.toNat ∧
+      ra.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
+    rcases hra with hlt | hgt <;> omega
+  dsimp only [stepBRoOpenCore]
+  rw [hpc]
+  simp only [hnot1, hnot2, ↓reduceDIte, hnoExt]
+
 /-! ## 2. Generic Page-Aligned SLRO `ConformingCallRo`, `HostConfExRo`, & `mkByteSemRo` -/
 
 /-- Page-aligned (`baseAddr % 4096 = 0`) conforming call over `M : NativeMachine` with immutable
@@ -1087,5 +1172,371 @@ public theorem spec_byteSemRo_of_fnSpecRo {Instr Const : Type} {Eff : Type _}
     (fun _ hr => hr.1) hevHost'
 
 end ByteSemRoBridge
+
+/-! ## 6. Relocated `.data.rel.ro` (`roMemAtWith`) Conforming Call & `mkByteSemRoRel` -/
+
+/-- Page-aligned conforming call with relocated `.rodata`/`.data.rel.ro` memory
+`Eq (img.roMemAtWith baseAddr extAddr)` separated alongside caller frame `R`.
+Reduces to `ConformingCallRo` whenever `img.roRelocs = []`. -/
+@[expose] public def ConformingCallRoRel (M : NativeMachine) (img : RoCodeImage)
+    (extAddr : CodeAddrEnv) (baseAddr : Int64)
+    (abi : NativeAbi) (ins : NativeInputs)
+    (inBufs scrBufs : List (BitVec 64 × List UInt8))
+    (s : M.abi.T.mach.MData) (ra : Int64) (bound : Nat) (R : Mem 64 → Prop) : Prop :=
+  baseAddr.toUInt64.toNat % 4096 = 0 ∧
+  ConformingCall M img.toCodeImage baseAddr abi ins inBufs scrBufs s ra bound
+    (Eq (img.roMemAtWith baseAddr extAddr) ⋆ R)
+
+public theorem ConformingCallRoRel.shrink_bound {M : NativeMachine} {img : RoCodeImage}
+    {extAddr : CodeAddrEnv} {baseAddr : Int64} {abi : NativeAbi} {ins : NativeInputs}
+    {inBufs scrBufs : List (BitVec 64 × List UInt8)} {s : M.abi.T.mach.MData} {ra : Int64}
+    {maxStack bound : Nat} {R : Mem 64 → Prop}
+    (hconf : ConformingCallRoRel M img extAddr baseAddr abi ins inBufs scrBufs s ra maxStack R)
+    (hble : bound ≤ maxStack) (hM : maxStack < 2 ^ 64) :
+    ∃ R', ConformingCallRoRel M img extAddr baseAddr abi ins inBufs scrBufs s ra bound R' := by
+  rcases hconf with ⟨halign, hbase⟩
+  let P_arena := arenaMem inBufs ⋆ arenaMem scrBufs
+  obtain ⟨mf, mR, hu1, hd1, hmf, hmR⟩ := sep_iff.mp hbase.mem_sep
+  obtain ⟨ma, ms, hu2, hd2, hma, hms⟩ := sep_iff.mp hmf
+  obtain ⟨P_lo, hsplit⟩ := M.shrink_entryFrame s (M.toAddr ra) bound maxStack hble hM ms hms
+  obtain ⟨mlo, mhi, hu3, hd3, hmlo, hmhi⟩ := sep_iff.mp hsplit
+  have h1 : (P_arena ⋆ (P_lo ⋆ M.abi.entryFrame s (M.toAddr ra) bound)) mf :=
+    sep_iff.mpr ⟨ma, ms, hu2, hd2, hma, sep_iff.mpr ⟨mlo, mhi, hu3, hd3, hmlo, hmhi⟩⟩
+  have h2 : ((P_arena ⋆ (P_lo ⋆ M.abi.entryFrame s (M.toAddr ra) bound)) ⋆
+      (Eq (img.roMemAtWith baseAddr extAddr) ⋆ R)) (M.abi.T.mach.mem s) :=
+    sep_iff.mpr ⟨mf, mR, hu1, hd1, h1, hmR⟩
+  have h3 : (P_arena ⋆ M.abi.entryFrame s (M.toAddr ra) bound ⋆
+      (Eq (img.roMemAtWith baseAddr extAddr) ⋆ (P_lo ⋆ R))) (M.abi.T.mach.mem s) :=
+    sep_cast h2 (by ac_rfl)
+  exact ⟨P_lo ⋆ R, halign, { hbase with mem_sep := h3 }⟩
+
+/-- Existence of a valid page-aligned relocated NX conforming call site for every `domOk` input. -/
+@[expose] public def HostConfExRoRel (M : NativeMachine) (img : RoCodeImage)
+    (extAddr : CodeAddrEnv) (entry : String) (abi : NativeAbi) (domOk : NativeDom)
+    (maxStack : Nat) : Prop :=
+  ∀ ins, domOk ins = true →
+    ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
+      (s : M.abi.T.mach.MData) (ra : Int64) (R : Mem 64 → Prop),
+      baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+      img.entry? entry = some off ∧ off < img.codeSize ∧
+      ConformingCallRoRel M img extAddr baseAddr abi ins inBufs scrBufs s ra maxStack R
+
+/-- Operational `mayReturn` for closed relocated `.data.rel.ro` NX byte semantics. -/
+public abbrev ByteSemRoRelMayReturnCore (M : NativeMachine)
+    (stepRelRo : RoCodeImage → Int64 → M.abi.T.mach.State → M.abi.T.mach.State → Prop)
+    (img : RoCodeImage) (entry : String) (abi : NativeAbi) (ins : NativeInputs)
+    (obs : NativeObs) : Prop :=
+  ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
+    (s : M.abi.T.mach.MData) (ra : Int64) (R : Mem 64 → Prop) (st' : M.abi.T.mach.State),
+    img.codeSize ≤ img.rodataOff ∧ img.rodataOff ≤ img.text.size ∧ img.text.size < 2 ^ 63 ∧
+    baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+    img.entry? entry = some off ∧ off < img.codeSize ∧
+    ConformingCallRoRel M img (fun _ => none) baseAddr abi ins inBufs scrBufs s ra
+      maxNativeStack R ∧
+    Steps (fun (_ : Unit) => stepRelRo img baseAddr) ()
+      (M.abi.T.mach.mkState s (M.toAddr (baseAddr + Int64.ofNat off))) st' ∧
+    M.abi.T.mach.pc st' = M.toAddr ra ∧
+    M.abi.retGpr (M.abi.T.mach.data st') = obs.rc ∧
+    ArenaReadsOuts (M.abi.T.mach.mem (M.abi.T.mach.data st')) scrBufs abi.outs obs.outs
+
+/-- Omnisemantic `wp` for closed relocated `.data.rel.ro` NX byte semantics. -/
+public abbrev ByteSemRoRelWpCore (M : NativeMachine)
+    (step1Ro : RoCodeImage → Int64 → M.abi.T.mach.State → (M.abi.T.mach.State → Prop) → Prop)
+    (img : RoCodeImage) (entry : String) (abi : NativeAbi) (domOk : NativeDom)
+    (Q : NativePost) : Prop :=
+  img.codeSize ≤ img.rodataOff ∧ img.rodataOff ≤ img.text.size ∧ img.text.size < 2 ^ 63 ∧
+  ∃ bound, bound ≤ maxNativeStack ∧ maxNativeStack < 2 ^ 64 ∧
+    HostConfExRoRel M img (fun _ => none) entry abi domOk maxNativeStack ∧
+    (∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      ∀ off, img.entry? entry = some off → off < img.codeSize →
+        ∀ ins, domOk ins = true → ∀ inBufs scrBufs s ra R,
+          ConformingCallRoRel M img (fun _ => none) baseAddr abi ins inBufs scrBufs s ra bound R →
+          Eventually (step1Ro img baseAddr)
+            (ReturnPost M s ra bound (Eq (img.roMemAtWith baseAddr (fun _ => none)) ⋆ R)
+              scrBufs abi.outs (Q ins))
+            (M.abi.T.mach.mkState s (M.toAddr (baseAddr + Int64.ofNat off))))
+
+/-- Construct a closed relocated `.data.rel.ro` `RoNativeSem` matching `mkByteSemRo` whenever
+`img.roRelocs = []`. -/
+@[expose] public def mkByteSemRoRel (M : NativeMachine)
+    (step1Ro : RoCodeImage → Int64 → M.abi.T.mach.State → (M.abi.T.mach.State → Prop) → Prop)
+    (stepRelRo : RoCodeImage → Int64 → M.abi.T.mach.State → M.abi.T.mach.State → Prop)
+    (hsound : ∀ {img baseAddr s st' P},
+      step1Ro img baseAddr s P → stepRelRo img baseAddr s st' → P st')
+    (hexists : ∀ {img baseAddr s P},
+      step1Ro img baseAddr s P → ∃ st', stepRelRo img baseAddr s st' ∧ P st')
+    (hstutter : ∀ {img : RoCodeImage} {baseAddr ra},
+      img.codeSize ≤ img.text.size → RaOutsideImage baseAddr img.text.size ra →
+      ∀ st st', M.abi.T.mach.pc st = M.toAddr ra → (stepRelRo img baseAddr st st' ↔ st' = st)) :
+    RoNativeSem where
+  arch := M.arch
+  mayReturn := ByteSemRoRelMayReturnCore M stepRelRo
+  wp := ByteSemRoRelWpCore M step1Ro
+  wp_mono := by
+    intro img entry abi domOk P Q himpl ⟨hcr, hrt, hsz, bound, hle, hM, hconfEx, hcall⟩
+    refine ⟨hcr, hrt, hsz, bound, hle, hM, hconfEx,
+      fun baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R hconf => ?_⟩
+    exact eventually_weaken _ _ _ _
+      (fun st ⟨hpc, hcal, hsp, ⟨outs, houts, hp⟩, hmem⟩ =>
+        ⟨hpc, hcal, hsp, ⟨outs, houts, himpl ins _ hdom hp⟩, hmem⟩)
+      (hcall baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R hconf)
+  wp_sound := by
+    intro img entry abi domOk Q ins obs ⟨hcr, hrt, _, bound, hle, hM, _, hcall⟩ hdom hmay
+    rcases hmay with ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st',
+      _, _, _, hfit, hent, hoff, hconfMax, hsteps, hpc, hrc, houtsObs⟩
+    obtain ⟨R', hconf⟩ := hconfMax.shrink_bound hle hM
+    have hev : Eventually (step1Ro img baseAddr)
+        (fun st => M.abi.T.mach.pc st = M.toAddr ra ∧
+          ∃ outs : NativeOutputs,
+            ArenaReadsOuts (M.abi.T.mach.mem (M.abi.T.mach.data st)) scrBufs abi.outs outs ∧
+            Q ins ⟨M.abi.retGpr (M.abi.T.mach.data st), outs⟩)
+        (M.abi.T.mach.mkState s (M.toAddr (baseAddr + Int64.ofNat off))) :=
+      eventually_weaken _ _ _ _ (fun st hr => ⟨hr.1, hr.2.2.2.1⟩)
+        (hcall baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconf)
+    obtain ⟨outs', houts', hq⟩ := eventually_sound_at_ra (e := ())
+      (step1 := fun _ => step1Ro img baseAddr) (stepRel := fun _ => stepRelRo img baseAddr)
+      (pc := M.abi.T.mach.pc) hsound (hstutter (Nat.le_trans hcr hrt) hconfMax.2.ra_outside)
+      hev hsteps hpc
+    have houtsEq : outs' = obs.outs := houts'.unique houtsObs
+    rcases obs with ⟨rc, outs⟩
+    dsimp only at hrc houtsEq; rw [hrc, houtsEq] at hq; exact hq
+  wp_total := by
+    intro img entry abi domOk Q ins ⟨hcr, hrt, hsz, bound, hle, hM, hconfEx, hcall⟩ hdom
+    obtain ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, hfit, hent, hoff, hconfMax⟩ :=
+      hconfEx ins hdom
+    obtain ⟨R', hconf⟩ := hconfMax.shrink_bound hle hM
+    obtain ⟨st', hsteps, hpost⟩ := eventually_exists_steps (e := ())
+      (step1 := fun _ => step1Ro img baseAddr) (stepRel := fun _ => stepRelRo img baseAddr)
+      hexists (hcall baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconf)
+    obtain ⟨hpc, _, _, ⟨outs, houts, _⟩, _⟩ := hpost
+    exact ⟨⟨M.abi.retGpr (M.abi.T.mach.data st'), outs⟩,
+      baseAddr, off, inBufs, scrBufs, s, ra, R, st',
+      hcr, hrt, hsz, hfit, hent, hoff, hconfMax, hsteps, hpc, rfl, houts⟩
+
+/-- Construct an explicit 4 KiB page-aligned (`baseAddr = 2^63`) relocated NX conforming call
+site for any `nativeArenaDom`-valid input on any `NativeMachine` with `LowInitStateOk`. -/
+public theorem conformingCallRoRel_of_dom_core (M : NativeMachine)
+    {L : LowInitStateOps M.abi} (hBaseEq : L.arenaBase = M.arenaBase)
+    (hL : LowInitStateOk M.addrEq L)
+    {img : RoCodeImage} {extAddr : CodeAddrEnv} {entry : String} {abi : NativeAbi} {maxBytes : Nat}
+    (_hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
+    (hsz63 : img.text.size < 2 ^ 63)
+    (hent : ∃ off, img.entry? entry = some off ∧ off < img.codeSize)
+    (hmax : maxBytes ≤ maxNativeArenaBytes) :
+    HostConfExRoRel M img extAddr entry abi (nativeArenaDom abi maxBytes) maxNativeStack := by
+  intro ins hdom
+  obtain ⟨off, hoffEq, hoffLt⟩ := hent
+  have habiWf : abi.wellFormed ins.size = true := NativeAbi.wellFormed_of_guardDom hdom
+  have hsum : (ins.toList.map List.length).sum + abi.scratch.toList.sum ≤ maxBytes := by
+    have hx := NativeAbi.extra_of_guardDom hdom; simpa using hx
+  let inList : List (List UInt8) := ins.toList
+  let scrList : List (List UInt8) := abi.scratch.toList.map fun n => List.replicate n 0
+  let inBufs := layoutBufs M.arenaBase inList
+  let scrPtr0 : BitVec 64 := M.arenaBase + BitVec.ofNat 64 inList.flatten.length
+  let scrBufs := layoutBufs scrPtr0 scrList
+  let payload : List UInt8 := (inList ++ scrList).flatten
+  have hscrFlat : scrList.flatten.length = abi.scratch.toList.sum := by
+    rw [list_flatten_length_eq_sum]; simp [scrList, List.map_map, Function.comp_def]
+  have hinFlat : inList.flatten.length = (ins.toList.map List.length).sum :=
+    list_flatten_length_eq_sum inList
+  have hpayLen : payload.length ≤ maxNativeArenaBytes := by
+    have hfl : payload.length = inList.flatten.length + scrList.flatten.length := by
+      simp [payload, List.flatten_append, List.length_append]
+    omega
+  let argVal (i : Nat) : BitVec 64 :=
+    if h : i < abi.args.size then evalNativeArg inBufs scrBufs abi.args[i] else 0#64
+  let baseAddr : Int64 := Int64.ofNat (2 ^ 63)
+  have hbaseNat : baseAddr.toUInt64.toNat = 2 ^ 63 := by
+    change (Int64.ofNat (2 ^ 63)).toBitVec.toNat = 2 ^ 63
+    rw [Int64.toBitVec_ofNat', BitVec.toNat_ofNat]
+  have hbaseAlign : baseAddr.toUInt64.toNat % 4096 = 0 := by rw [hbaseNat]
+  have hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 := by omega
+  let s0 := L.mkInit payload (argVal 0) (argVal 1) (argVal 2) (argVal 3) (argVal 4) (argVal 5)
+  let roMem := img.roMemAtWith baseAddr extAddr
+  let s := L.setMem s0 ((M.abi.T.mach.mem s0).union roMem)
+  have hroLen : (img.roListAtWith baseAddr extAddr).length = img.text.size - img.rodataOff := by
+    rw [img.roListAtWith_length]
+    simp only [RoCodeImage.rodataList, RoCodeImage.rodataBytes, Array.length_toList]
+    change (img.text.extract img.rodataOff img.text.size).size = img.text.size - img.rodataOff
+    rw [ByteArray.size_extract]; omega
+  have hroAddrNat : (baseAddr.toBitVec + BitVec.ofNat 64 img.rodataOff).toNat =
+      2 ^ 63 + img.rodataOff := by
+    have hb : baseAddr.toBitVec.toNat = 2 ^ 63 := hbaseNat
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hb]; omega
+  have hdisj : (M.abi.T.mach.mem s0).inter roMem = ∅ := by
+    rw [hL.mem_eq]
+    exact mem_at_disj_low_high (hL.mem_below_2pow63 hpayLen) (by omega) (by omega)
+  have hpayMem : (arenaMem inBufs ⋆ arenaMem scrBufs) (payload.At M.arenaBase) := by
+    have h1 := layoutBufs_arenaMem M.arenaBase (inList ++ scrList)
+      (by change payload.length ≤ 2 ^ 64; unfold maxNativeArenaBytes at hpayLen; omega)
+    rwa [layoutBufs_append, arenaMem_append] at h1
+  let R0 : Mem 64 → Prop :=
+    Eq (((stackZeros maxNativeStack).take (maxNativeStack - maxNativeStack)).At L.loAddr)
+  have hsplit0 := hL.mem_split hpayLen (argVal 0) (argVal 1) (argVal 2)
+    (argVal 3) (argVal 4) (argVal 5)
+  rw [hBaseEq] at hsplit0
+  have hs0Mem : ((arenaMem inBufs ⋆ arenaMem scrBufs) ⋆
+      M.abi.entryFrame s (M.toAddr 0x1234) maxNativeStack ⋆ R0) (M.abi.T.mach.mem s0) := by
+    rw [hL.entryFrame_setMem]
+    exact sep_mono (fun _ hL' => sep_mono (fun _ heq => heq ▸ hpayMem) hL') hsplit0
+  have hsMem : ((arenaMem inBufs ⋆ arenaMem scrBufs) ⋆
+      M.abi.entryFrame s (M.toAddr 0x1234) maxNativeStack ⋆
+      (Eq (img.roMemAtWith baseAddr extAddr) ⋆ R0)) (M.abi.T.mach.mem s) := by
+    have hcomb : (((arenaMem inBufs ⋆ arenaMem scrBufs) ⋆
+        M.abi.entryFrame s (M.toAddr 0x1234) maxNativeStack ⋆ R0) ⋆
+        Eq roMem) (M.abi.T.mach.mem s) :=
+      sep_iff.mpr ⟨M.abi.T.mach.mem s0, roMem, (hL.mem_setMem _ _).symm, hdisj, hs0Mem, rfl⟩
+    exact sep_cast hcomb (by ac_rfl)
+  have hscrPtr0 : scrPtr0.toNat = M.arenaBase.toNat + inList.flatten.length := by
+    change (M.arenaBase + BitVec.ofNat 64 inList.flatten.length).toNat = _
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    have hfitA := M.arenaBase_fit.2
+    unfold maxNativeArenaBytes at hmax hfitA; omega
+  have hargs0 := hL.args_eq payload (argVal 0) (argVal 1) (argVal 2)
+    (argVal 3) (argVal 4) (argVal 5)
+  refine ⟨baseAddr, off, inBufs, scrBufs, s, 0x1234, R0, hfit, hoffEq, hoffLt, hbaseAlign, {
+    matches_inputs := ⟨by simp [inBufs, inList, layoutBufs_length], fun i hi => by
+      have h := layoutBufs_getElem_snd M.arenaBase inList i (by simpa [inList] using hi)
+      simpa [inBufs, inList] using h⟩
+    matches_scratch := ⟨by simp [scrBufs, scrList, layoutBufs_length], fun j hj => by
+      have h := layoutBufs_getElem_snd scrPtr0 scrList j (by simpa [scrList] using hj)
+      simpa [scrBufs, scrList] using h⟩
+    no_wrap_in := layoutBufs_noWrap M.arenaBase inList (by
+      have hfitA := M.arenaBase_fit.2
+      unfold maxNativeArenaBytes at hmax hfitA; omega)
+    no_wrap_scr := layoutBufs_noWrap scrPtr0 scrList (by
+      rw [hscrPtr0]
+      have hfitA := M.arenaBase_fit.2
+      unfold maxNativeArenaBytes at hmax hfitA; omega)
+    abi_wf := habiWf
+    ra_outside := Or.inl (by rw [hbaseNat]; decide)
+    args_in := fun i hi h6 => by
+      rw [hL.argAt_setMem]
+      match i, h6 with
+      | 0, _ => exact hargs0.1.trans (dite_eq_left hi)
+      | 1, _ => exact hargs0.2.1.trans (dite_eq_left hi)
+      | 2, _ => exact hargs0.2.2.1.trans (dite_eq_left hi)
+      | 3, _ => exact hargs0.2.2.2.1.trans (dite_eq_left hi)
+      | 4, _ => exact hargs0.2.2.2.2.1.trans (dite_eq_left hi)
+      | 5, _ => exact hargs0.2.2.2.2.2.trans (dite_eq_left hi)
+    stack_pre := by rw [hL.stackPre_setMem]; exact hL.stack_pre _ _ _ _ _ _ _
+    mem_sep := hsMem }⟩
+
+/-- Shared `Target.RoAddrOk` proof for `img.roStateAtWith baseAddr extAddr`. -/
+public theorem roAddrOk_of_roEntries_with (T : Target) (img : RoCodeImage) (baseAddr : Int64)
+    (extAddr : CodeAddrEnv) (h : T.mach.Host)
+    (hlbl : ∀ e ∈ img.roEntries,
+      T.mach.addrBits (T.mach.labelAddr h e.1) = (baseAddr + Int64.ofNat e.2.1).toBitVec) :
+    T.RoAddrOk h (img.roStateAtWith baseAddr extAddr) :=
+  roAddrOk_of_roEntries T img baseAddr h hlbl
+
+/-- Shared `Target.CodeAddrOk` proof for `img.roStateAtWith baseAddr (fun _ => none)` whenever
+every `e ∈ img.entries` resolves in `h` to `baseAddr + Int64.ofNat e.2`. -/
+public theorem codeAddrOk_of_entries (T : Target) (img : RoCodeImage) (baseAddr : Int64)
+    (h : T.mach.Host)
+    (hlbl : ∀ e ∈ img.entries,
+      T.mach.addrBits (T.mach.labelAddr h e.1) = (baseAddr + Int64.ofNat e.2).toBitVec) :
+    T.CodeAddrOk h (img.roStateAtWith baseAddr (fun _ => none)) := by
+  intro sym a haddr
+  unfold RoCodeImage.roStateAtWith RoCodeImage.codeAddrAt at haddr
+  dsimp only at haddr
+  cases hent : img.entry? sym with
+  | none => rw [hent] at haddr; cases haddr
+  | some off =>
+    rw [hent] at haddr; simp only [Option.some.injEq] at haddr
+    have hbits := hlbl (sym, off) (roImage_entry?_mem img hent)
+    rw [hbits, ← haddr]
+    simp [Int64.toBitVec_add, Int64.toBitVec_ofNat']
+
+/-- Closed host-free relocated `.data.rel.ro` `RoCodeImage.Spec` lifting theorem (`<= std3`):
+lifts any per-base `Target.FnSpecGen` (with `some (img.roStateAtWith baseAddr (fun _ => none))`
+and `ArenaNoWrap`) directly to `img.Spec semRel`. -/
+public theorem ByteSemRoBridge.spec_byteSemRoRel_of_fnSpecGen {Instr Const : Type} {Eff : Type _}
+    {O : ByteSemRoOps Instr Const Eff} (B : ByteSemRoBridge O)
+    {semRel : RoNativeSem}
+    (hSemArch : semRel.arch = O.mach.arch)
+    (hSemWp : ∀ img entry abi domOk Q,
+      semRel.wp img entry abi domOk Q ↔
+        ByteSemRoRelWpCore O.mach
+          (fun img baseAddr s P => O.effAll (O.stepBRoDone img baseAddr s) P)
+          img entry abi domOk Q)
+    {img : RoCodeImage} {entry : String} {abi : NativeAbi} {domOk : NativeDom} {Q : NativePost}
+    {bound nX : Nat} {code tail : Kraken.Program Instr Const}
+    {hostOf : Int64 → O.mach.abi.T.mach.Host}
+    (harch : img.arch = O.mach.arch)
+    (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
+    (hsz63 : img.text.size < 2 ^ 63)
+    (hbound : bound ≤ maxNativeStack)
+    (hscr : abi.scratchWellFormed = true)
+    (hno : O.CodeClean code)
+    (hdata : isDataOnlyProgGen tail = true)
+    (hconfEx : HostConfExRoRel O.mach img (fun _ => none) entry abi domOk maxNativeStack)
+    (hspecFn : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat % 4096 = 0 →
+      baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      let h := hostOf baseAddr
+      let ro := img.roStateAtWith baseAddr (fun _ => none)
+      O.progOf h = code ++ tail ∧
+      O.HostExtra baseAddr h ∧
+      Kraken.Executable.sizeBefore (O.exeOf h) code.length = img.codeSize ∧
+      O.RoLoaded img baseAddr h ∧
+      ∃ spec : Spec (nativeSig abi.args.toList) [i64],
+        O.mach.abi.T.FnSpecGen h (some ro) (O.mach.abi.T.mach.labelAddr h entry) spec bound nX ∧
+        (∀ ins, domOk ins = true → ∀ inBufs scrBufs,
+          ArenaMatchesInputs inBufs ins →
+          ArenaMatchesScratch scrBufs abi.scratch →
+          ArenaNoWrap inBufs →
+          ArenaNoWrap scrBufs →
+          ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m →
+            ro.mem.inter m = ∅ →
+            spec (nativeArgs inBufs scrBufs abi.args.toList) m
+              (fun rets m' => ∃ outs, ArenaReadsOuts m' scrBufs abi.outs outs ∧
+                Q ins ⟨rets.1, outs⟩)
+              (fun _ _ _ _ => False))) :
+    img.Spec semRel domOk entry abi Q := by
+  refine ⟨harch.trans hSemArch.symm, (hSemWp img entry abi domOk Q).mpr
+    ⟨hcr, hrt, hsz63, bound, hbound, by unfold maxNativeStack; decide, hconfEx, ?_⟩⟩
+  intro baseAddr hfit off hent _hoff ins hdom inBufs scrBufs s ra R ⟨halign, hconf⟩
+  obtain ⟨hprog, hextra, hcodeEnd, hload, spec, hfn, hcallSpec⟩ := hspecFn baseAddr halign hfit
+  obtain ⟨m, harena, hmEq0⟩ := BenchmarkCertKit.sep_extract_eq hconf.mem_sep
+  have hmemEq : (O.mach.abi.T.mach.mem s =⋆
+      Eq m ⋆ O.mach.abi.T.Entry (O.mach.abi.T.mach.getGpr s O.mach.abi.T.frame.sp)
+        (O.mach.toAddr ra) bound ⋆ (Eq (img.roMemAtWith baseAddr (fun _ => none)) ⋆ R)) :=
+    sep_mono_mid (fun _ he => O.mach.abi.entry_of_entryFrame he) hmEq0
+  have hdisjRoM : (img.roMemAtWith baseAddr (fun _ => none)).inter m = ∅ := by
+    have hrot : ((Eq (img.roMemAtWith baseAddr (fun _ => none)) ⋆ Eq m) ⋆
+        (O.mach.abi.T.Entry (O.mach.abi.T.mach.getGpr s O.mach.abi.T.frame.sp)
+          (O.mach.toAddr ra) bound ⋆ R)) (O.mach.abi.T.mach.mem s) :=
+      sep_cast hmemEq (by ac_rfl)
+    obtain ⟨m1, _, _, _, hm1, _⟩ := sep_iff.mp hrot
+    obtain ⟨_, _, _, hdisj, rfl, rfl⟩ := sep_iff.mp hm1
+    exact hdisj
+  have ⟨hraReg, hspEntry⟩ := O.mach.abi.raReg_spEntry_of_stackPre hconf.stack_pre
+  have hspSpec := hcallSpec ins hdom inBufs scrBufs hconf.matches_inputs hconf.matches_scratch
+    hconf.no_wrap_in hconf.no_wrap_scr m harena hdisjRoM
+  have hevHost := hfn (nativeArgs inBufs scrBufs abi.args.toList) m _ _ hspSpec s
+    (O.mach.toAddr ra) R (hconf.argsIn_nativeArgs hscr) hraReg hspEntry hmemEq
+  have hlbl := B.hEntryLabel hload hent
+  have hevHost' : Eventually (O.mach.abi.T.mach.step (hostOf baseAddr))
+      (ReturnPost O.mach s ra bound (Eq (img.roMemAtWith baseAddr (fun _ => none)) ⋆ R)
+        scrBufs abi.outs (Q ins))
+      (O.mach.abi.T.mach.mkState s (O.mach.toAddr (baseAddr + Int64.ofNat off))) := by
+    rw [← hlbl]
+    refine eventually_weaken _ _ _ _ (fun st hst => ?_) hevHost
+    rcases hst with ⟨hpc, ⟨rv, ⟨⟩⟩, m', ⟨outs, houts, hq⟩, hretsIn, hrest, hmemOut⟩ |
+      ⟨_, _, _, _, hfalse, _⟩
+    · have hrc := O.mach.abi.retGpr_eq_of_retsIn hretsIn
+      have houtsBig : ArenaReadsOuts (O.mach.abi.T.mach.mem (O.mach.abi.T.mach.data st))
+          scrBufs abi.outs outs :=
+        houts.mono_sep (sep_cast hmemOut
+          (sep_assoc (Eq m')
+            (O.mach.abi.T.Exit (O.mach.abi.T.mach.getGpr s O.mach.abi.T.frame.sp) bound)
+            (Eq (img.roStateAtWith baseAddr (fun _ => none)).mem ⋆ R)))
+      exact ⟨hpc, O.mach.abi.calleeSavedOk_of_restored hrest,
+        O.mach.abi.spRestored_of_restored hrest, ⟨outs, houtsBig, hrc ▸ hq⟩,
+        m', sep_mono_mid (fun _ hex => O.mach.abi.exitFrame_of_exit hex) hmemOut⟩
+    · exact False.elim hfalse
+  exact B.eventually_byteStep1Ro_of_host hprog hextra hcodeEnd (Nat.le_trans hcr hrt)
+    (B.hImageOfSz63 hsz63) (B.hBaseOf4096 halign) hload hno hdata hconf.ra_outside
+    (fun _ hr => hr.1) hevHost'
 
 end LeanQbe.T.Native

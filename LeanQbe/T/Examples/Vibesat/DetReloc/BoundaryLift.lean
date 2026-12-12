@@ -169,15 +169,15 @@ private theorem ptrBndRel_vibesat_to_kissat {ρ₁ ρ₂ : Placement} {r : Regio
 private theorem fullM6HdrDesc_slot_lt3 (q : Nat) :
     match fullM6HdrDesc.slotKind q with
     | .ptr r _ | .optPtr r _ | .ptrSlack r _ => r < 3
-    | .scal => True := by
+    | .scal | .codePtr _ _ _ | .optCodePtr _ _ _ => True := by
   by_cases hq : q < 432
   · have hall : (List.range 432).all (fun i =>
         match fullM6HdrDesc.slotKind i with
         | .ptr r _ | .optPtr r _ | .ptrSlack r _ => decide (r < 3)
-        | .scal => true) = true := by t_kernel_rfl
+        | .scal | .codePtr _ _ _ | .optCodePtr _ _ _ => true) = true := by t_kernel_rfl
     have hmem := List.all_eq_true.mp hall q (List.mem_range.mpr hq)
     cases hsk : fullM6HdrDesc.slotKind q with
-    | scal => trivial
+    | scal | codePtr _ _ _ | optCodePtr _ _ _ => trivial
     | ptr r _ | optPtr r _ | ptrSlack r _ =>
       rw [hsk] at hmem; exact decide_eq_true_eq.mp hmem
   · have hscal : fullM6HdrDesc.slotKind q = .scal := by
@@ -244,16 +244,20 @@ theorem memRel_vibesat_project012 {ρ₁ ρ₂ : Placement}
           simp) hl2
       have hv5 := hm.ptrSlots 1 (by decide) fullM6HdrDesc rfl q hq v₁ v₂ hl1' hl2'
       have hvk : ∀ (ck : CellKind),
-          (match ck with | .ptr r _ | .optPtr r _ | .ptrSlack r _ => r < 3 | .scal => True) →
+          (match ck with
+            | .ptr r _ | .optPtr r _ | .ptrSlack r _ => r < 3
+            | .scal | .codePtr _ _ _ | .optCodePtr _ _ _ => True) →
           ValRel vibesatRelocCfg ρ₁ ρ₂ (RKind.ofCellKind ck) i64 v₁ v₂ →
           ValRel kissatRelocCfg ρ₁ ρ₂ (RKind.ofCellKind ck) i64 v₁ v₂ := by
-        rintro (_ | ⟨rr, _ | _⟩ | ⟨rr, sl⟩ | ⟨rr, bnd⟩) hlt' hv <;>
+        rintro (_ | ⟨rr, _ | _⟩ | ⟨rr, sl⟩ | ⟨rr, bnd⟩ | ⟨as, bs, sig⟩ | ⟨as, bs, sig⟩) hlt' hv <;>
           dsimp only [RKind.ofCellKind, ValRel] at hv ⊢
         · exact hv
         · exact ptrBndRel_vibesat_to_kissat hlt' hv
         · exact ptrBndRel_vibesat_to_kissat hlt' hv
         · exact ptrBndRel_vibesat_to_kissat hlt' hv
         · exact ⟨hlt', hv.2⟩
+        · exact hv
+        · exact hv
       exact hvk _ (fullM6HdrDesc_slot_lt3 q) hv5
     fieldRanges₁ := fun r hr sd hsd fr hfr => by
       rcases (show r = 0 ∨ r = 1 ∨ r = 2 by change r < 3 at hr; omega) with rfl | rfl | rfl
@@ -420,13 +424,15 @@ theorem memRel_vibesat_unproject {ρ₁ ρ₂ : Placement}
           have hvk : ∀ (ck : CellKind),
               ValRel kissatRelocCfg ρ₁ ρ₂ (RKind.ofCellKind ck) i64 v₁ v₂ →
               ValRel vibesatRelocCfg ρ₁ ρ₂ (RKind.ofCellKind ck) i64 v₁ v₂ := by
-            rintro (_ | ⟨rr, _ | _⟩ | ⟨rr, sl⟩ | ⟨rr, bnd⟩) hv <;>
+            rintro (_ | ⟨rr, _ | _⟩ | ⟨rr, sl⟩ | ⟨rr, bnd⟩ | ⟨as, bs, sig⟩ | ⟨as, bs, sig⟩) hv <;>
               dsimp only [RKind.ofCellKind, ValRel] at hv ⊢
             · exact hv
             · exact ptrBndRel_kissat_to_vibesat hv
             · exact ptrBndRel_kissat_to_vibesat hv
             · exact ptrBndRel_kissat_to_vibesat hv
             · exact ⟨Nat.lt_of_lt_of_le hv.1 (by decide), hv.2⟩
+            · exact hv
+            · exact hv
           exact hvk _ hv3
         · cases hsd
         · cases hsd

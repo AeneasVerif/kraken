@@ -191,7 +191,7 @@ public theorem inlineJump0_callsOk {allowed : List SigEntry} {exits : List Sym}
   | _, .let_ _ k, hk => by
     dsimp only [inlineJump0, callsOkTF] at hk ⊢
     exact inlineJump0_callsOk body ts0 hb _ k hk
-  | _, .roAddr _ k, hk => inlineJump0_callsOk body ts0 hb _ k hk
+  | _, .roAddr _ k, hk | _, .fnAddr _ k, hk => inlineJump0_callsOk body ts0 hb _ k hk
   | _, .load _ _ k, hk => inlineJump0_callsOk body ts0 hb _ k hk
   | _, .store _ _ k, hk => inlineJump0_callsOk body ts0 hb _ k hk
   | _, .call _ _ _ k _, hk => by
@@ -200,6 +200,9 @@ public theorem inlineJump0_callsOk {allowed : List SigEntry} {exits : List Sym}
   | _, .callTable _ _ _ _ k, hk => by
     dsimp only [inlineJump0, callsOkTF] at hk ⊢
     exact ⟨hk.1, inlineJump0_callsOk body ts0 hb _ k hk.2⟩
+  | _, .callInd _ _ _ k, hk => by
+    dsimp only [inlineJump0, callsOkTF] at hk ⊢
+    exact inlineJump0_callsOk body ts0 hb _ k hk
   | _, .stackalloc _ _ _ _ k, hk => by
     dsimp only [inlineJump0, callsOkTF] at hk ⊢
     exact ⟨hk.1, inlineJump0_callsOk body ts0 hb _ k hk.2⟩
@@ -242,6 +245,7 @@ mutual
     | some args', some k' => some (.let_ ⟨op.code, args'⟩ k')
     | _, _ => none
   | .roAddr sym k => (remapTFlatWith rArg (extra + 1) k).map (.roAddr sym)
+  | .fnAddr sym k => (remapTFlatWith rArg (extra + 1) k).map (.fnAddr sym)
   | .load t a k =>
     match rArg extra a, remapTFlatWith rArg (extra + 1) k with
     | some a', some k' => some (.load t a' k')
@@ -259,6 +263,11 @@ mutual
     match rArg extra idx, remapTupWith rArg extra args,
         remapTFlatWith rArg (extra + bs.length) k with
     | some idx', some args', some k' => some (.callTable tbl bs idx' args' k')
+    | _, _, _ => none
+  | .callInd fn bs args k =>
+    match rArg extra fn, remapTupWith rArg extra args,
+        remapTFlatWith rArg (extra + bs.length) k with
+    | some fn', some args', some k' => some (.callInd fn' bs args' k')
     | _, _, _ => none
   | .stackalloc size align ts b k =>
     match remapTFlatWith rArg (extra + 1) b, remapTFlatWith rArg (extra + ts.length) k with
@@ -349,6 +358,12 @@ public theorem remapTFlatWith_wf
     cases h2 : remapTFlatWith rArg (GExtra.length + 1) k <;> simp [h2] at hr
     subst hr
     exact remapTFlatWith_wf hArg k (i64 :: GExtra) h2 hwf
+  | .fnAddr _ k, GExtra, _, hr => by
+    intro hwf
+    dsimp only [remapTFlatWith] at hr
+    cases h2 : remapTFlatWith rArg (GExtra.length + 1) k <;> simp [h2] at hr
+    subst hr
+    exact remapTFlatWith_wf hArg k (i64 :: GExtra) h2 hwf
   | .load t a k, GExtra, _, hr => by
     intro hwf
     dsimp only [remapTFlatWith] at hr
@@ -384,6 +399,20 @@ public theorem remapTFlatWith_wf
     intro hwf
     dsimp only [remapTFlatWith] at hr
     cases h0 : rArg GExtra.length idx <;> simp [h0] at hr
+    cases h1 : remapTupWith rArg GExtra.length args <;> simp [h1] at hr
+    cases h2 : remapTFlatWith rArg (GExtra.length + bs.length) k <;> simp [h2] at hr
+    subst hr
+    simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
+    rw [PassFlatKit.pushTypes_append] at hwf
+    have hLen : (pushTypes bs GExtra).length = GExtra.length + bs.length := by
+      rw [PassFlatKit.pushTypes_length, Nat.add_comm]
+    have hk := remapTFlatWith_wf hArg k (pushTypes bs GExtra) (by rwa [hLen]) hwf.2
+    exact ⟨⟨hArg GExtra h0 hwf.1.1, remapTupWith_wf hArg h1 hwf.1.2⟩,
+      by simpa only [PassFlatKit.pushTypes_append] using hk⟩
+  | .callInd fn bs args k, GExtra, _, hr => by
+    intro hwf
+    dsimp only [remapTFlatWith] at hr
+    cases h0 : rArg GExtra.length fn <;> simp [h0] at hr
     cases h1 : remapTupWith rArg GExtra.length args <;> simp [h1] at hr
     cases h2 : remapTFlatWith rArg (GExtra.length + bs.length) k <;> simp [h2] at hr
     subst hr
@@ -499,6 +528,11 @@ public theorem zpJumps_remapTFlatWith
     cases h2 : remapTFlatWith rArg (extra + 1) k <;> simp [h2] at hr
     subst hr; dsimp only [zpJumps]
     exact zpJumps_remapTFlatWith rArg k (extra + 1) l h2
+  | .fnAddr _ k, extra, l, _, hr => by
+    dsimp only [remapTFlatWith] at hr
+    cases h2 : remapTFlatWith rArg (extra + 1) k <;> simp [h2] at hr
+    subst hr; dsimp only [zpJumps]
+    exact zpJumps_remapTFlatWith rArg k (extra + 1) l h2
   | .load _ a k, extra, l, _, hr => by
     dsimp only [remapTFlatWith] at hr
     cases h1 : rArg extra a <;> simp [h1] at hr
@@ -521,6 +555,13 @@ public theorem zpJumps_remapTFlatWith
   | .callTable _ bs idx args k, extra, l, _, hr => by
     dsimp only [remapTFlatWith] at hr
     cases h0 : rArg extra idx <;> simp [h0] at hr
+    cases h1 : remapTupWith rArg extra args <;> simp [h1] at hr
+    cases h2 : remapTFlatWith rArg (extra + bs.length) k <;> simp [h2] at hr
+    subst hr; dsimp only [zpJumps]
+    exact zpJumps_remapTFlatWith rArg k (extra + bs.length) l h2
+  | .callInd fn bs args k, extra, l, _, hr => by
+    dsimp only [remapTFlatWith] at hr
+    cases h0 : rArg extra fn <;> simp [h0] at hr
     cases h1 : remapTupWith rArg extra args <;> simp [h1] at hr
     cases h2 : remapTFlatWith rArg (extra + bs.length) k <;> simp [h2] at hr
     subst hr; dsimp only [zpJumps]
@@ -630,6 +671,12 @@ public theorem denote_remapTFlatWith
     subst hr; dsimp only [denote]
     congr 1; funext v
     exact denote_remapTFlatWith V L hArg k (⟨i64, v⟩ :: vsExtra) ls hk
+  | .fnAddr sym k, vsExtra, ls, _, hr => by
+    dsimp only [remapTFlatWith] at hr
+    cases hk : remapTFlatWith rArg (vsExtra.length + 1) k <;> simp [hk] at hr
+    subst hr; dsimp only [denote]
+    congr 1; funext v
+    exact denote_remapTFlatWith V L hArg k (⟨i64, v⟩ :: vsExtra) ls hk
   | .load t a k, vsExtra, ls, _, hr => by
     dsimp only [remapTFlatWith] at hr
     cases ha : rArg vsExtra.length a <;> simp [ha] at hr
@@ -668,6 +715,25 @@ public theorem denote_remapTFlatWith
     cases hk : remapTFlatWith rArg (vsExtra.length + bs.length) k <;> simp [hk] at hr
     subst hr
     rw [denote_callTable_eq, denote_callTable_eq, hArg vsExtra hi,
+      denoteArgs_remapTupWith V hArg ha]
+    cases denoteArg (vsExtra ++ vs2) _ with
+    | none => rfl
+    | some _ =>
+      cases denoteArgs (vsExtra ++ vs2) _ with
+      | none => rfl
+      | some _ =>
+        dsimp only
+        congr 1; funext res
+        have hRec := denote_remapTFlatWith V L hArg k (pushTup res vsExtra) ls
+          (by rwa [length_pushTup_val])
+        simpa only [PassFlatKit.pushTup_append] using hRec
+  | .callInd fn bs args k, vsExtra, ls, _, hr => by
+    dsimp only [remapTFlatWith] at hr
+    cases hf : rArg vsExtra.length fn <;> simp [hf] at hr
+    cases ha : remapTupWith rArg vsExtra.length args <;> simp [ha] at hr
+    cases hk : remapTFlatWith rArg (vsExtra.length + bs.length) k <;> simp [hk] at hr
+    subst hr
+    rw [denote_callInd_eq, denote_callInd_eq, hArg vsExtra hf,
       denoteArgs_remapTupWith V hArg ha]
     cases denoteArg (vsExtra ++ vs2) _ with
     | none => rfl
@@ -768,6 +834,11 @@ public theorem remapTFlatWith_callsOk
     cases h2 : remapTFlatWith rArg (extra + 1) k <;> simp [h2] at hr
     subst hr; dsimp only [callsOkTF] at h ⊢
     exact remapTFlatWith_callsOk k (extra + 1) h2 h
+  | .fnAddr _ k, extra, _, hr, h => by
+    dsimp only [remapTFlatWith] at hr
+    cases h2 : remapTFlatWith rArg (extra + 1) k <;> simp [h2] at hr
+    subst hr; dsimp only [callsOkTF] at h ⊢
+    exact remapTFlatWith_callsOk k (extra + 1) h2 h
   | .load _ a k, extra, _, hr, h => by
     dsimp only [remapTFlatWith] at hr
     cases h1 : rArg extra a <;> simp [h1] at hr
@@ -794,6 +865,13 @@ public theorem remapTFlatWith_callsOk
     cases h2 : remapTFlatWith rArg (extra + bs.length) k <;> simp [h2] at hr
     subst hr; dsimp only [callsOkTF] at h ⊢
     exact ⟨h.1, remapTFlatWith_callsOk k (extra + bs.length) h2 h.2⟩
+  | .callInd fn bs args k, extra, _, hr, h => by
+    dsimp only [remapTFlatWith] at hr
+    cases h0 : rArg extra fn <;> simp [h0] at hr
+    cases h1 : remapTupWith rArg extra args <;> simp [h1] at hr
+    cases h2 : remapTFlatWith rArg (extra + bs.length) k <;> simp [h2] at hr
+    subst hr; dsimp only [callsOkTF] at h ⊢
+    exact remapTFlatWith_callsOk k (extra + bs.length) h2 h
   | .stackalloc _ _ ts b k, extra, _, hr, h => by
     dsimp only [remapTFlatWith] at hr
     cases h1 : remapTFlatWith rArg (extra + 1) b <;> simp [h1] at hr

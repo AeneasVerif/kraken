@@ -246,7 +246,7 @@ private theorem imemRam_idle (st : ImemRamState.qtype.interp)
   change (if flopEn != 0#1 then _ else st_.1, ()) = (q, ())
   rw [hEn0, hSt]; rfl
 
-private theorem mkCoreSliceIn_eq (j : Nat) (inp : CoresAndGlue4In.qtype.interp) :
+theorem mkCoreSliceIn_eq (j : Nat) (inp : CoresAndGlue4In.qtype.interp) :
     (mkCoreSliceIn (var := QType.interp) (fn := QType.interpFn) j (.var inp)).interp =
       (BitVec.ofNat 2 j,
        qget(inp.tick_aclk), qget(inp.tick_aclk_neg), qget(inp.reset_n), qget(inp.cmatpg),
@@ -289,13 +289,14 @@ private theorem stepCoreSliceFn_idle (inp : CoreSliceIn.qtype.interp)
     res.1 = qget(inp.coreSt) ∧ res.2.1 = qget(inp.pcGlueSt) ∧ res.2.2.1 = qget(inp.imemSt))
   intro Q hQ
   refine qLet fun pcSt hPcSt => qLet fun cSt hCSt =>
-    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
     qLet fun coreRstn hCRstn =>
     qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
     qSB fun _ => qSL fun _ => qSL fun _ => qLet fun pcOut _ =>
     qLet fun coreTick hCTk => qLet fun cNext hCNext => qLet fun pcNext hPcNext =>
     qBind fun imemIn hImemIn => qLet fun imTup hImTup =>
-    qFst fun imemNext hImNext => qSL fun _ => qSB fun _ => qBind fun out hOut => ?_
+    qFst fun imemRun hImRun => qSL fun _ => qSL fun _ =>
+    qBind fun imemNext hImNext => qSB fun _ => qBind fun out hOut => ?_
   apply hQ
   have hZ : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
   have hO : ∀ x : BitVec 1,
@@ -315,11 +316,16 @@ private theorem stepCoreSliceFn_idle (inp : CoreSliceIn.qtype.interp)
     have h : pcNext = (if qget(inp.tick_aclk) != 0#1 then _ else pcSt) := hPcNext
     rw [h, hTkA, hPcSt]; rfl
   have hI : imemNext = qget(inp.imemSt) := by
-    rw [hImNext, hImTup]
-    have hImTk : qget(imemIn.tick_clk_neg) = 0#1 := by
-      have h : qget(imemIn.tick_clk_neg) = qget(inp.tick_aclk_neg) := by rw [hImemIn]; rfl
-      exact h.trans hTkAN
-    exact imemRam_idle qget(inp.imemSt) imemIn hImTk
+    have hRun : imemRun = qget(inp.imemSt) := by
+      rw [hImRun, hImTup]
+      have hImTk : qget(imemIn.tick_clk_neg) = 0#1 := by
+        have h : qget(imemIn.tick_clk_neg) = qget(inp.tick_aclk_neg) := by rw [hImemIn]; rfl
+        exact h.trans hTkAN
+      exact imemRam_idle qget(inp.imemSt) imemIn hImTk
+    have hAtpgTk : imemNext =
+        (if (qget(inp.cmatpg) &&& qget(inp.tick_aclk_neg)) != 0#1 then _ else imemRun) := hImNext
+    rw [hAtpgTk, hTkAN, BitVec.and_zero]
+    exact hRun
   dsimp only [QEExpr.interp, QExpr.interp]
   rw [hOut]
   exact ⟨hC, hP, hI⟩
@@ -603,13 +609,14 @@ private theorem stepCoreSliceFn_host_imem_access (inp : CoreSliceIn.qtype.interp
       csCoreSt res = qget(inp.coreSt)))
   intro Q hQ
   refine qLet fun pcSt hPcSt => qLet fun cSt hCSt =>
-    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
     qLet fun coreRstn hCRstn =>
     qBind fun cIn _ => qLet fun cTup hCTup => qSL fun _ => qSnd fun cOut hCOut =>
     qBind fun pcIn hPcIn => qLet fun pcTup hPcTup => qSL fun _ => qSnd fun pcOut hPcOut =>
     qLet fun coreTick hCTk => qLet fun cNext hCNext => qSL fun _ =>
     qBind fun imemIn hImemIn => qLet fun imTup hImTup =>
-    qSL fun _ => qSnd fun imemOut hImOut => qSB fun _ => qBind fun out hOut => ?_
+    qSL fun _ => qSnd fun imemOut hImOut => qSL fun _ => qSB fun _ =>
+    qSB fun _ => qBind fun out hOut => ?_
   apply hQ
   have hPcDis := perCoreGlue_disabled_imem pcSt pcIn (by rw [hPcSt]; exact hEn)
   have hPcOEq : pcOut = (qPerCoreGlue.stepFn pcSt pcIn).2 := by rw [hPcOut, hPcTup]; rfl

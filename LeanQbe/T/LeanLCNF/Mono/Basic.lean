@@ -23,8 +23,10 @@ Key differences from impure `LcCode` (`LeanLCNF/Basic.lean`):
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.LeanLCNF.Mono
 
@@ -48,7 +50,8 @@ structure LcCtorLayout where
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Build an all-object constructor layout from field types. -/
-def LcCtorLayout.allObjects (name : String) (cidx : Nat) (tys : List LcTy) : LcCtorLayout :=
+@[expose] def LcCtorLayout.allObjects (name : String) (cidx : Nat) (tys : List LcTy) :
+    LcCtorLayout :=
   let rec mkFields (i : Nat) : List LcTy → List LcFieldInfo
     | [] => []
     | t :: ts => .object i t :: mkFields (i + 1) ts
@@ -56,11 +59,11 @@ def LcCtorLayout.allObjects (name : String) (cidx : Nat) (tys : List LcTy) : LcC
     fields := mkFields 0 tys }
 
 /-- Canonical `Bool.false` layout (`cidx = 0`, scalar tag). -/
-def boolFalseLayout : LcCtorLayout :=
+@[expose] def boolFalseLayout : LcCtorLayout :=
   { ctor := { name := "Bool.false", cidx := 0, size := 0, usize := 0, ssize := 0 }, fields := [] }
 
 /-- Canonical `Bool.true` layout (`cidx = 1`, scalar tag). -/
-def boolTrueLayout : LcCtorLayout :=
+@[expose] def boolTrueLayout : LcCtorLayout :=
   { ctor := { name := "Bool.true", cidx := 1, size := 0, usize := 0, ssize := 0 }, fields := [] }
 
 /-! ## 2. Monomorphic LCNF AST (`Phase.mono`) -/
@@ -76,7 +79,56 @@ inductive LcMonoVal where
   | fvar (f : Nat) (args : List LcArg)
   | box (ty : LcTy) (x : Nat)
   | unbox (x : Nat)
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, BEq, Inhabited
+
+private inductive LcMonoValField where
+  | lit (l : LcLit)
+  | nat (x : Nat)
+  | layout (l : LcCtorLayout)
+  | args (as : List LcArg)
+  | ctor (c : LcCtor)
+  | field (f : LcFieldInfo)
+  | str (s : String)
+  | ty (t : LcTy)
+  deriving DecidableEq
+
+private def LcMonoVal.encode : LcMonoVal → Nat × List LcMonoValField
+  | .lit l => (0, [.lit l])
+  | .erased => (1, [])
+  | .copy x => (2, [.nat x])
+  | .ctor l as => (3, [.layout l, .args as])
+  | .proj c f x => (4, [.ctor c, .field f, .nat x])
+  | .const f as => (5, [.str f, .args as])
+  | .fvar f as => (6, [.nat f, .args as])
+  | .box t x => (7, [.ty t, .nat x])
+  | .unbox x => (8, [.nat x])
+
+private noncomputable def LcMonoVal.decode : Nat × List LcMonoValField → Option LcMonoVal
+  | (0, [.lit l]) => some (.lit l)
+  | (1, []) => some .erased
+  | (2, [.nat x]) => some (.copy x)
+  | (3, [.layout l, .args as]) => some (.ctor l as)
+  | (4, [.ctor c, .field f, .nat x]) => some (.proj c f x)
+  | (5, [.str f, .args as]) => some (.const f as)
+  | (6, [.nat f, .args as]) => some (.fvar f as)
+  | (7, [.ty t, .nat x]) => some (.box t x)
+  | (8, [.nat x]) => some (.unbox x)
+  | _ => none
+
+private theorem LcMonoVal.decode_encode (v : LcMonoVal) :
+    LcMonoVal.decode (LcMonoVal.encode v) = some v := by
+  cases v <;> rfl
+
+def LcMonoVal.decEq : DecidableEq LcMonoVal := fun a b =>
+  if h : LcMonoVal.encode a = LcMonoVal.encode b then
+    isTrue (by
+      have h' := congrArg LcMonoVal.decode h
+      rw [LcMonoVal.decode_encode, LcMonoVal.decode_encode] at h'
+      exact Option.some.inj h')
+  else
+    isFalse (fun hab => h (congrArg LcMonoVal.encode hab))
+
+instance : DecidableEq LcMonoVal := LcMonoVal.decEq
 
 mutual
 /-- Mirror of `Alt .pure` at `Phase.mono`, binding constructor fields directly on `.alt`. -/
@@ -115,18 +167,21 @@ def LcMonoCode.beq : LcMonoCode → LcMonoCode → Bool
   | .ret a1, .ret a2 => a1 == a2
   | .unreach t1, .unreach t2 => t1 == t2
   | _, _ => false
+termination_by structural x _ => x
 
 /-- Structural boolean equality on `LcMonoAlt`. -/
 def LcMonoAlt.beq : LcMonoAlt → LcMonoAlt → Bool
   | .alt l1 p1 b1, .alt l2 p2 b2 => l1 == l2 && p1 == p2 && LcMonoCode.beq b1 b2
   | .dflt b1, .dflt b2 => LcMonoCode.beq b1 b2
   | _, _ => false
+termination_by structural x _ => x
 
 /-- Structural boolean equality on `List LcMonoAlt`. -/
 def LcMonoAlt.beqList : List LcMonoAlt → List LcMonoAlt → Bool
   | [], [] => true
   | a1 :: as1, a2 :: as2 => LcMonoAlt.beq a1 a2 && LcMonoAlt.beqList as1 as2
   | _, _ => false
+termination_by structural x _ => x
 end
 
 instance : BEq LcMonoCode := ⟨LcMonoCode.beq⟩
@@ -155,6 +210,8 @@ structure LcMonoModule where
   externs : List LcExtern
   snaps   : List LcMonoSnap := []
   deriving Repr, BEq, Inhabited
+
+@[expose] section
 
 /-- Look up the parameter arity of `f` in `m.decls` or `m.externs`. -/
 def LcMonoModule.arityOf (m : LcMonoModule) (f : String) : Option Nat :=
@@ -318,6 +375,8 @@ end
 def LcMonoModule.hasNoLocalFuns (m : LcMonoModule) : Bool :=
   m.decls.all fun d => d.body.hasNoLocalFuns
 
+end
+
 /-! ## 4. Polymorphic Base LCNF AST (`Phase.base`, input to `ToMono`) -/
 
 /-- Mirror of `Arg .pure` at `Phase.base`, retaining `.type` arguments before `ToMono` erasure. -/
@@ -337,7 +396,7 @@ structure LcBaseParam where
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Convert an `LcBaseParam` to its monomorphic `LcParam` (`ty := .erased` if irrelevant). -/
-def LcBaseParam.toMonoParam (p : LcBaseParam) : LcParam :=
+@[expose] def LcBaseParam.toMonoParam (p : LcBaseParam) : LcParam :=
   { id := p.id, ty := if p.isIrrelevant then .erased else p.ty, borrow := p.borrow }
 
 /-- Mirror of `LetValue .pure` at `Phase.base`, explicitly exposing pre-monomorphization forms
@@ -355,7 +414,62 @@ inductive LcBaseVal where
   | proj (ctor : LcCtor) (field : LcFieldInfo) (x : Nat)
   | const (f : String) (erasedMask : List Bool) (args : List LcBaseArg)
   | fvar (f : Nat) (args : List LcBaseArg)
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, BEq, Inhabited
+
+private inductive LcBaseValField where
+  | lit (l : LcLit)
+  | nat (x : Nat)
+  | arg (a : LcBaseArg)
+  | bool (b : Bool)
+  | layout (l : LcCtorLayout)
+  | args (as : List LcBaseArg)
+  | ctor (c : LcCtor)
+  | field (f : LcFieldInfo)
+  | str (s : String)
+  | mask (bs : List Bool)
+  deriving DecidableEq
+
+private def LcBaseVal.encode : LcBaseVal → Nat × List LcBaseValField
+  | .lit l => (0, [.lit l])
+  | .erased => (1, [])
+  | .copy x => (2, [.nat x])
+  | .natZero => (3, [])
+  | .natSucc a => (4, [.arg a])
+  | .decidableCtor v p q => (5, [.bool v, .arg p, .arg q])
+  | .quotMk t r v => (6, [.arg t, .arg r, .arg v])
+  | .ctor l n as => (7, [.layout l, .nat n, .args as])
+  | .proj c f x => (8, [.ctor c, .field f, .nat x])
+  | .const f m as => (9, [.str f, .mask m, .args as])
+  | .fvar f as => (10, [.nat f, .args as])
+
+private noncomputable def LcBaseVal.decode : Nat × List LcBaseValField → Option LcBaseVal
+  | (0, [.lit l]) => some (.lit l)
+  | (1, []) => some .erased
+  | (2, [.nat x]) => some (.copy x)
+  | (3, []) => some .natZero
+  | (4, [.arg a]) => some (.natSucc a)
+  | (5, [.bool v, .arg p, .arg q]) => some (.decidableCtor v p q)
+  | (6, [.arg t, .arg r, .arg v]) => some (.quotMk t r v)
+  | (7, [.layout l, .nat n, .args as]) => some (.ctor l n as)
+  | (8, [.ctor c, .field f, .nat x]) => some (.proj c f x)
+  | (9, [.str f, .mask m, .args as]) => some (.const f m as)
+  | (10, [.nat f, .args as]) => some (.fvar f as)
+  | _ => none
+
+private theorem LcBaseVal.decode_encode (v : LcBaseVal) :
+    LcBaseVal.decode (LcBaseVal.encode v) = some v := by
+  cases v <;> rfl
+
+def LcBaseVal.decEq : DecidableEq LcBaseVal := fun a b =>
+  if h : LcBaseVal.encode a = LcBaseVal.encode b then
+    isTrue (by
+      have h' := congrArg LcBaseVal.decode h
+      rw [LcBaseVal.decode_encode, LcBaseVal.decode_encode] at h'
+      exact Option.some.inj h')
+  else
+    isFalse (fun hab => h (congrArg LcBaseVal.encode hab))
+
+instance : DecidableEq LcBaseVal := LcBaseVal.decEq
 
 mutual
 /-- `cases` alternative at `Phase.base`. -/
@@ -405,6 +519,7 @@ def LcBaseCode.beq : LcBaseCode → LcBaseCode → Bool
   | .ret a1, .ret a2 => a1 == a2
   | .unreach t1, .unreach t2 => t1 == t2
   | _, _ => false
+termination_by structural x _ => x
 
 /-- Structural boolean equality on `LcBaseCases`. -/
 def LcBaseCases.beq : LcBaseCases → LcBaseCases → Bool
@@ -415,18 +530,21 @@ def LcBaseCases.beq : LcBaseCases → LcBaseCases → Bool
     x1 == x2 && r1 == r2 && fp1 == fp2 && tp1 == tp2 &&
       LcBaseCode.beq fb1 fb2 && LcBaseCode.beq tb1 tb2
   | _, _ => false
+termination_by structural x _ => x
 
 /-- Structural boolean equality on `LcBaseAlt`. -/
 def LcBaseAlt.beq : LcBaseAlt → LcBaseAlt → Bool
   | .alt l1 p1 b1, .alt l2 p2 b2 => l1 == l2 && p1 == p2 && LcBaseCode.beq b1 b2
   | .dflt b1, .dflt b2 => LcBaseCode.beq b1 b2
   | _, _ => false
+termination_by structural x _ => x
 
 /-- Structural boolean equality on `List LcBaseAlt`. -/
 def LcBaseAlt.beqList : List LcBaseAlt → List LcBaseAlt → Bool
   | [], [] => true
   | a1 :: as1, a2 :: as2 => LcBaseAlt.beq a1 a2 && LcBaseAlt.beqList as1 as2
   | _, _ => false
+termination_by structural x _ => x
 end
 
 instance : BEq LcBaseCode := ⟨LcBaseCode.beq⟩
@@ -450,6 +568,8 @@ structure LcBaseModule where
   externs : List LcExtern
   snaps   : List LcMonoSnap := []
   deriving Repr, BEq, Inhabited
+
+@[expose] section
 
 /-- Look up the parameter arity of `f` in `m.decls` or `m.externs`. -/
 def LcBaseModule.arityOf (m : LcBaseModule) (f : String) : Option Nat :=
@@ -513,5 +633,7 @@ end
 /-- Maximum ID appearing in an `LcBaseDecl`. -/
 def LcBaseDecl.maxId (d : LcBaseDecl) : Nat :=
   Nat.max (maxBaseParamId d.params) d.body.maxId
+
+end
 
 end LeanQbe.T.LeanLCNF.Mono

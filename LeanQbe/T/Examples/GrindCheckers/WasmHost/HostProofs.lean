@@ -50,12 +50,15 @@ private theorem renameCallsExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
   cases hwf with
   | let_ hop hk => exact .let_ hop (fun x y => renameCallsExpr_wf ren (hk x y))
   | roAddr sym hk => exact .roAddr sym (fun x y => renameCallsExpr_wf ren (hk x y))
+  | fnAddr sym hk => exact .fnAddr (ren sym) (fun x y => renameCallsExpr_wf ren (hk x y))
   | load t ha hk => exact .load t ha (fun x y => renameCallsExpr_wf ren (hk x y))
   | store hv ha hk => exact .store hv ha (renameCallsExpr_wf ren hk)
   | call f ha hk => exact .call (ren f) ha (fun x y => renameCallsExpr_wf ren (hk x y))
   | callTable tbl hidx ha hk =>
     exact .callTable { tbl with targets := tbl.targets.map ren } hidx ha
       (fun x y => renameCallsExpr_wf ren (hk x y))
+  | callInd hfn ha hk =>
+    exact .callInd hfn ha (fun x y => renameCallsExpr_wf ren (hk x y))
   | stackalloc size align hbody hk =>
     exact .stackalloc size align (fun p₁ p₂ d₁ d₂ => renameCallsExpr_wf ren (hbody p₁ p₂ d₁ d₂))
       (fun x y => renameCallsExpr_wf ren (hk x y))
@@ -91,7 +94,7 @@ private theorem renameCallsExpr_callsOk {allowed : List SigEntry} {exits : List 
     e.callsOk allowed exits →
     (renameCallsExpr ren e).callsOk (allowed.map fun s => (ren s.1, s.2.1, s.2.2)) exits
   | .let_ _ k, h => renameCallsExpr_callsOk ren (k (Tup.units _)) h
-  | .roAddr _ k, h => renameCallsExpr_callsOk ren (k ()) h
+  | .roAddr _ k, h | .fnAddr _ k, h => renameCallsExpr_callsOk ren (k ()) h
   | .load _ _ k, h => renameCallsExpr_callsOk ren (k ()) h
   | .store _ _ k, h => renameCallsExpr_callsOk ren k h
   | .call f _ k _, ⟨hm, hk⟩ =>
@@ -101,6 +104,7 @@ private theorem renameCallsExpr_callsOk {allowed : List SigEntry} {exits : List 
       obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hg
       exact List.mem_map.mpr ⟨(f, _, _), hm f hf, rfl⟩,
      renameCallsExpr_callsOk ren (k (Tup.units _)) hk⟩
+  | .callInd _ _ k, h => renameCallsExpr_callsOk ren (k (Tup.units _)) h
   | .stackalloc _ _ body k, ⟨hb, hk⟩ =>
     ⟨renameCallsExpr_callsOk ren (body () ()) hb, renameCallsExpr_callsOk ren (k (Tup.units _)) hk⟩
   | .jnz _ t e, ⟨ht, he⟩ =>
@@ -137,7 +141,7 @@ private theorem renameCallsExpr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       wp Γ Q X (renameCallsExpr ren e) m
   | .let_ _ k, m, h =>
     Op.wp_mono (fun r hr => renameCallsExpr_wp ren (k r) m hr) h
-  | .roAddr _ _, _, h => False.elim h
+  | .roAddr _ _, _, h | .fnAddr _ _, _, h | .callInd _ _ _, _, h => False.elim h
   | .load _ _ k, m, ⟨v, hv, hk⟩ => ⟨v, hv, renameCallsExpr_wp ren (k v) m hk⟩
   | .store _ _ k, _, ⟨hok, hk⟩ => ⟨hok, renameCallsExpr_wp ren k _ hk⟩
   | .call _ _ k _, _, ⟨P, E, hG, hP, hE⟩ =>

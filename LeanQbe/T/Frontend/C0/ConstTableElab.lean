@@ -349,6 +349,10 @@ meta def byteArrayToExpr (bs : ByteArray) : Lean.Expr :=
 meta def rodataItemToExpr : RodataItem → Lean.Expr
   | .bytes bs => mkApp (Lean.mkConst ``LeanQbe.T.RodataItem.bytes) (byteArrayToExpr bs)
   | .zero n => mkApp (Lean.mkConst ``LeanQbe.T.RodataItem.zero) (mkNatLit n)
+  | .fnPtr sym => mkApp (Lean.mkConst ``LeanQbe.T.RodataItem.fnPtr) (mkStrLit sym)
+  | .roPtr sym add =>
+    let addE := mkApp (Lean.mkConst ``Int64.ofInt) (mkIntLit add.toInt)
+    mkApp2 (Lean.mkConst ``LeanQbe.T.RodataItem.roPtr) (mkStrLit sym) addE
 
 /-- Build a kernel-reducible `Lean.Expr` of type `LeanQbe.T.RodataDef`. -/
 meta def rodataDefToExpr (d : RodataDef) : Lean.Expr :=

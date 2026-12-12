@@ -421,8 +421,8 @@ run_meta do
 
   -- 5b. `ExecConfig.maxJobs` and `resolveExecOpts` option resolution.
   let (_, _, defJobs) ← resolveExecOpts {}
-  unless defJobs == 16 do
-    throwError "expected default leanqbe.exec.jobs = 16, got {defJobs}"
+  unless defJobs == 4 do
+    throwError "expected default leanqbe.exec.jobs = 4, got {defJobs}"
   let (_, _, ovJobs) ← resolveExecOpts { maxJobs := some 8 }
   unless ovJobs == 8 do
     throwError "expected overridden maxJobs = 8, got {ovJobs}"

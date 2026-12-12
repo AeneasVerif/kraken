@@ -426,12 +426,12 @@ private theorem evalPatPureOp?_indexed1_aux {d : Dag.DagView} (M : Model d.sig)
     evalPatPureOp? (toTheoryModel M) op
       [d.evalDagNode M cK env, d.evalDagNode M cX env] = some dv := by
   rcases hop with rfl | rfl | rfl | rfl | rfl <;>
-    · unfold Dag.evalDagPureOp? at hev
+    · dsimp only [Dag.evalDagPureOp?, evalPureOpWith?, bind, Option.bind] at hev
       cases hx : d.evalDagNode M cX env with
       | mk sx x =>
         rw [hx] at hev; cases sx with
         | bv wx =>
-          peel1 hev => k hk; simp only [Option.some.injEq] at hev; subst hev
+          peel1 hev => k hk; cases hev
           dsimp only [evalPatPureOp?, toTheoryModel]; rw [(dag_natLitAt?_evalDagNode M hk env).2]
         | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ => cases hev
 
@@ -451,14 +451,15 @@ public theorem evalPatPureOp?_eq_of_evalDagPureOp? {d : Dag.DagView} (M : Model 
     | true =>
       cases op <;> try (cases hidxT; done)
       · rcases cs with _ | ⟨cHi, _ | ⟨cLo, _ | ⟨cX, _ | _⟩⟩⟩ <;>
-          try (unfold Dag.evalDagPureOp? at hev; cases hev; done)
-        dsimp only [List.map] at hev ⊢; unfold Dag.evalDagPureOp? at hev
+          try (unfold Dag.evalDagPureOp? evalPureOpWith? at hev; cases hev; done)
+        dsimp only [List.map, Dag.evalDagPureOp?, evalPureOpWith?, bind, Option.bind] at hev
+        dsimp only [List.map]
         cases hx : d.evalDagNode M cX env with
         | mk sx x =>
           rw [hx] at hev; cases sx with
           | bv wx =>
             peel1 hev => hi hhi; peel1 hev => lo hlo
-            simp only [Option.some.injEq] at hev; subst hev
+            cases hev
             dsimp only [evalPatPureOp?, toTheoryModel]
             rw [(dag_natLitAt?_evalDagNode M hhi env).2, (dag_natLitAt?_evalDagNode M hlo env).2]
           | _ => cases hev
@@ -478,13 +479,14 @@ public theorem evalPatPureOp?_eq_of_evalDagPureOp? {d : Dag.DagView} (M : Model 
           try (unfold Dag.evalDagPureOp? at hev; cases hev; done)
         exact evalPatPureOp?_indexed1_aux M (.inr (.inr (.inr (.inr rfl)))) hev
       · rcases cs with _ | ⟨cW, _ | ⟨cN, _ | _⟩⟩ <;>
-          try (unfold Dag.evalDagPureOp? at hev; cases hev; done)
-        dsimp only [List.map] at hev ⊢; unfold Dag.evalDagPureOp? at hev
+          try (unfold Dag.evalDagPureOp? evalPureOpWith? at hev; cases hev; done)
+        dsimp only [List.map, Dag.evalDagPureOp?, evalPureOpWith?, bind, Option.bind] at hev
+        dsimp only [List.map]
         cases hn : d.evalDagNode M cN env with
         | mk sn n =>
           rw [hn] at hev; cases sn with
           | int =>
-            peel1 hev => w hw; simp only [Option.some.injEq] at hev; subst hev
+            peel1 hev => w hw; cases hev
             dsimp only [evalPatPureOp?, toTheoryModel]
             rw [(dag_natLitAt?_evalDagNode M hw env).2]
           | _ => cases hev

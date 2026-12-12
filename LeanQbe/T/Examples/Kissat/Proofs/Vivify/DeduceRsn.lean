@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.ControlComb
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -39,7 +40,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Vivify
 
 /-- Loop over the literals of large reason `rsn_bv` (size `rsz` already loaded), queueing each
 variable `≠ v_bv`. -/
-public abbrev dedRsnLoopGrp (hp pVars pMark pLevel pArena pWs1 : Val i64)
+public noncomputable abbrev dedRsnLoopGrp
+    (hp pVars pMark pLevel pArena pWs1 : Val i64)
     (rsn_bv v_bv ld_rsz : Val i32) (qlen : Val i64) (Jnext : Cont [i64]) :
     Expr Val Cont [i32] :=
   Expr.group (sig := [[i64, i32]]) (fun J66 => Blocks.cons (fun p_38 =>
@@ -81,7 +83,7 @@ private structure DedRsnSt where
   mrk : List (BitVec 8)
   ws1 : List (BitVec 32)
 
-public theorem ded_rsn_loop_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem ded_rsn_loop_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {a r : BitVec 64}
     {ar mclr ws1 ws2 : List (BitVec 32)} {mrk lm : List (BitVec 8)} {R : Mem 64 → Prop}
     {rsn_bv v_bv rsz : Val i32} {qlen : Val i64} {idx0 : Nat} {m : Mem 64}
@@ -236,7 +238,8 @@ public theorem ded_rsn_loop_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat
 /-! ## 2. Large-Reason Step -/
 
 /-- BFS step on a large reason `rsn_bv` of queued variable `v_bv`. -/
-public abbrev dedLargeRsnExpr (hp pVars pMark pLevel pArena pWs1 : Val i64)
+@[expose] public noncomputable def dedLargeRsnExpr
+    (hp pVars pMark pLevel pArena pWs1 : Val i64)
     (cref _sz rsn_bv v_bv : Val i32) (qlen qi1 : Val i64) (olen : Val i32) (taut : Val .bool)
     (Jexit : Cont [i64, i64, i32, .bool]) (Jnext : Cont [i64]) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p =>

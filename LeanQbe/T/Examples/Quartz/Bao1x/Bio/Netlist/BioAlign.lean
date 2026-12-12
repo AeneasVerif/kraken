@@ -242,6 +242,9 @@ structure BioModuleAlignSpec where
   goldPiConsts : List GoldPiConstRule := []
   /-- Optional Gold PO paths intentionally left unmapped (normally empty for leaf modules). -/
   ignoredGoldPoPaths : List (List String) := []
+  /-- Netlist PO port names explicitly allowed to remain unmapped (e.g. BIST outputs or
+  non-functional hard-macro trim/clock cut pins). Any other unmapped Impl PO fails closed. -/
+  allowedUnmappedImplPoPorts : List String := []
 
 /-- Total kernel-reducible decimal parser on `List Char`. -/
 @[expose] def parseNatChars? (cs : List Char) : Option Nat :=
@@ -464,11 +467,15 @@ def alignModule (In State Out : QType) (spec : BioModuleAlignSpec)
       | .error s!"[{spec.label}] goldPiConsts unknown Gold In ({rule.goldPath}, {rule.bitIdx})"
     constMap := constMap.insert gp rule.val
   let goldPiConsts := (constMap.toList.toArray.qsort (fun a b => a.1 < b.1)).toList
-  -- 3. Build Gold PO → Impl PO map
+  -- 3. Build Gold PO → Impl PO map (fail closed on duplicate or unmapped Impl PO keys)
   let mut poKeyToIdx : Std.HashMap (String × Nat) Nat := {}
   for j in [0:poBitKeysMsb.size] do
-    poKeyToIdx := poKeyToIdx.insert poBitKeysMsb[j]! j
+    let key := poBitKeysMsb[j]!
+    if poKeyToIdx.contains key then
+      .error s!"[{spec.label}] duplicate netlist PO bit key `{key.1}[{key.2}]`"
+    poKeyToIdx := poKeyToIdx.insert key j
   let mut goldPoToImpl : Array (Option Nat) := Array.mkEmpty Out.size
+  let mut mappedImplPos : Std.HashSet Nat := {}
   let mut mappedPos : Nat := 0
   for (gPath, gBit) in outPaths do
     if spec.ignoredGoldPoPaths.contains gPath then
@@ -483,10 +490,17 @@ def alignModule (In State Out : QType) (spec : BioModuleAlignSpec)
       match targetKey.bind (poKeyToIdx.get? ·) with
       | some implIdx =>
         goldPoToImpl := goldPoToImpl.push (some implIdx)
+        mappedImplPos := mappedImplPos.insert implIdx
         mappedPos := mappedPos + 1
       | none =>
         .error s!"[{spec.label}] Gold PO {fmtGoldLeaf gPath gBit} has no matching netlist PO \
 (tried {repr targetKey})"
+  for j in [0:poBitKeysMsb.size] do
+    if !mappedImplPos.contains j then
+      let (pNm, pBit) := poBitKeysMsb[j]!
+      if !spec.allowedUnmappedImplPoPorts.contains pNm then
+        .error s!"[{spec.label}] unmapped netlist PO bit `{pNm}[{pBit}]` (add to \
+allowedUnmappedImplPoPorts if intentionally excluded)"
   -- 4. Build bijective flop permutation via RMapBuilder
   let (perm, _) ← buildPermFromNetlistFlops State flopRegKeys (fun rk => do
     let (gPath, gBit) ← spec.flopMap rk
@@ -585,6 +599,10 @@ control registers (`storage_dat1`, `level0`, `produce`, `consume`, `readable_1`)
     | ["mem", pin] => some (s!"bb_in__{imemRamCutPrefix}__{pin}", gBit)
     | _ => none
   flopMap := defaultLeafFlopMap
+  allowedUnmappedImplPoPorts :=
+    "rbs_ramrdata" ::
+      (["clk", "ema", "emaw", "emas", "ret1n", "wabl", "wablm", "rawl", "rawlm"].map
+        (s!"bb_in__{imemRamCutPrefix}__{·}"))
 
 /-- Alignment specification for `picorv32_regs_bio{0..3}` (`544` FF, single clock `clk↑`) vs
 `Bio.Arch.PicoRegsBio.qPicoRegsBio`.

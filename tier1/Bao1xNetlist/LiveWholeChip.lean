@@ -572,6 +572,8 @@ private structure Phase1State where
   cwBytes : ByteArray
 
 private structure Phase2State where
+  t0               : Nat
+  tSha             : Nat
   e                : FullChipIcgElab
   fullRMap         : RMap
   implPiToGoldPi   : Std.HashMap Nat Nat
@@ -592,7 +594,19 @@ private structure Phase2State where
   tElabAig         : Nat
 
 private structure Phase3State where
-  gGold        : AigerSeq
+  tSha         : Nat
+  tElabAig     : Nat
+  connPoCount  : Nat
+  rmapC        : Lean.Expr
+  bijC         : Lean.Expr
+  rmapFwdC     : Lean.Expr
+  rmapInvC     : Lean.Expr
+  rmapChkC     : Lean.Expr
+  invBitMask   : Nat
+  elabWireBA   : ByteArray
+  hElabPost    : Lean.Expr
+  hVspPost     : Lean.Expr
+  gGoldA       : Nat
   pkgBA        : ByteArray
   mwwBA        : ByteArray
   emapBA       : ByteArray
@@ -610,28 +624,51 @@ private structure Phase3State where
   tPrep        : Nat
 
 private structure Phase4State where
-  hModWordPost : Lean.Expr
-  hEmapPost    : Lean.Expr
-  trimResults  : Array (LeanQbe.Attest.ExecResult × Lean.Expr)
-  hCoverPost   : Lean.Expr
-  cutResults   : Array (LeanQbe.Attest.ExecResult × Lean.Expr)
-  hMulLinkPost : Lean.Expr
-  cecResults   : Array (LeanQbe.Attest.ExecResult × Lean.Expr)
-  arSbs        : Array Lean.Expr
-  arPrfs       : Array Lean.Expr
-  tBound       : Nat
-  tCover       : Nat
-  tCut         : Nat
-  tCec         : Nat
-  tAr          : Nat
+  tSha              : Nat
+  tElabAig          : Nat
+  tGoldMs           : Nat
+  tPrep             : Nat
+  connPoCount       : Nat
+  gGoldA            : Nat
+  rmapC             : Lean.Expr
+  bijC              : Lean.Expr
+  rmapFwdC          : Lean.Expr
+  rmapInvC          : Lean.Expr
+  rmapChkC          : Lean.Expr
+  invBitMask        : Nat
+  hElabPost         : Lean.Expr
+  hVspPost          : Lean.Expr
+  origCec2BA        : ByteArray
+  nOrigOuts         : Nat
+  totalCoverEntries : Nat
+  mwwBA             : ByteArray
+  emapBA            : ByteArray
+  hModWordPost      : Lean.Expr
+  hEmapPost         : Lean.Expr
+  nonMul1Splits     : Array LiveShardSplitData
+  mul1Split         : LiveShardSplitData
+  nonMul1CecPrfs    : Array Lean.Expr
+  hCoverPost        : Lean.Expr
+  hGoldCutPost      : Lean.Expr
+  hImplCutPost      : Lean.Expr
+  hMulLinkPost      : Lean.Expr
+  hMul1ShellCecPost : Lean.Expr
+  mutPosts          : Array (Lean.Name × Lean.Expr)
+  arSbs             : Array Lean.Expr
+  arPrfs            : Array Lean.Expr
+  tBound            : Nat
+  tCover            : Nat
+  tCut              : Nat
+  tCec              : Nat
+  tAr               : Nat
 
 private initialize p1StateRef : IO.Ref (Option Phase1State) ← IO.mkRef none
 private initialize p2StateRef : IO.Ref (Option Phase2State) ← IO.mkRef none
 private initialize p3StateRef : IO.Ref (Option Phase3State) ← IO.mkRef none
 private initialize p4StateRef : IO.Ref (Option Phase4State) ← IO.mkRef none
 
-private def requireState {α : Type} (lbl : String) (ref : IO.Ref (Option α)) : IO α := do
-  let some st ← ref.get
+private def takeState {α : Type} (lbl : String) (ref : IO.Ref (Option α)) : IO α := do
+  let some st ← ref.swap none
     | throw <| IO.userError s!"LiveWholeChip: missing state for {lbl}"
   return st
 
@@ -691,7 +728,7 @@ private def phase1AttestNetlistSha256 : MetaM Unit := do
 
 /-- Phase 2: Elaborate `11,548`-FF netlist + kernel `BijectiveRMap 11548` + `ELAG` + `VSP1`. -/
 private def phase2ElabAndAttestFrontend : MetaM Unit := do
-  let st1 ← requireState "phase2" p1StateRef
+  let st1 ← takeState "phase2" p1StateRef
   let e ← elabFullCramAxiFromBytes st1.nlBytes st1.cwBytes
   let (_, rmBase) ← IO.ofExcept <| buildFull11548RMap e
   let (implPiToGoldPi, goldPiAlias, piConsts) ← IO.ofExcept <| buildFullPiAlignment e
@@ -715,6 +752,7 @@ private def phase2ElabAndAttestFrontend : MetaM Unit := do
     throwError "LiveWholeChip: verilogSpanCheckProc returned rc={vspRes.rc} (expected 1)"
   let tElabAig := (← IO.monoMsNow) - tElab0
   p2StateRef.set (some {
+    t0 := st1.t0, tSha := st1.tSha,
     e, fullRMap, implPiToGoldPi, goldPiAlias, goldPoToImplPo, poNamesForShards, connPoCount,
     rmapC, bijC, rmapFwdC, rmapInvC, rmapChkC, elabWireBA, elagWire, gImplRaw, hElabPost,
     hVspPost, tElabAig
@@ -723,8 +761,7 @@ private def phase2ElabAndAttestFrontend : MetaM Unit := do
 /-- Phase 3: Compile folded Gold AIG + `MWW1` + `origCec2BA` + `EMAP` + `48` shards +
 `MulCut` v2 + `6` mutants. -/
 private def phase3PrepareWitnesses : MetaM Unit := do
-  let st1 ← requireState "phase3.p1" p1StateRef
-  let st2 ← requireState "phase3.p2" p2StateRef
+  let st2 ← takeState "phase3.p2" p2StateRef
   let poIdxs : Array Nat := (Array.range 2319).map siliconOutSrcBit
   let poMap ← buildAlignedPoMap st2.goldPoToImplPo poIdxs
   let pkgBA := encodeModWordPkgBA baochip1xModWordPkg
@@ -768,24 +805,28 @@ private def phase3PrepareWitnesses : MetaM Unit := do
     prepareMul1CutWitnesses st2.e gGold gImpl st2.implPiToGoldPi st2.goldPoToImplPo
       st2.fullRMap mul1Shard
   let mutData ← buildSixMutantCec2s gImpl st2.fullRMap st2.goldPiAlias st2.poNamesForShards
-  let tPrep := (← IO.monoMsNow) - st1.t0
+  let tPrep := (← IO.monoMsNow) - st2.t0
   p3StateRef.set (some {
-    gGold, pkgBA, mwwBA, emapBA, bundle, hSh48, shellTw, goldCutBA, implCutBA,
+    tSha := st2.tSha, tElabAig := st2.tElabAig, connPoCount := st2.connPoCount,
+    rmapC := st2.rmapC, bijC := st2.bijC, rmapFwdC := st2.rmapFwdC,
+    rmapInvC := st2.rmapInvC, rmapChkC := st2.rmapChkC,
+    invBitMask := packInvBitMask st2.fullRMap, elabWireBA := st2.elabWireBA,
+    hElabPost := st2.hElabPost, hVspPost := st2.hVspPost, gGoldA := gGold.A,
+    pkgBA, mwwBA, emapBA, bundle, hSh48, shellTw, goldCutBA, implCutBA,
     cutsAndSubBA, bvpLanesBA, linkWitBA, ariscaBatch, mutData, tGoldMs, tPrep
   })
 
 /-- Phase 4: Dispatch all remaining verified x86-64 JIT images (`MWW1`, `EMAP`, `ShardCover`,
 `MulCut` v2, `CEC`, `Arisca`). -/
 private def phase4RunJitChecks : MetaM Unit := do
-  let st2 ← requireState "phase4.p2" p2StateRef
-  let st3 ← requireState "phase4.p3" p3StateRef
+  let st3 ← takeState "phase4.p3" p3StateRef
   let tBound0 ← IO.monoMsNow
   let (mwRes, hModWordPost) ← LeanQbe.Attest.runExec
     (mkConst ``modWordToMiterCheckProc) #[st3.pkgBA, st3.bundle.origCec2BA, st3.mwwBA] {}
   unless mwRes.rc == 1 do
     throwError "LiveWholeChip: modWordToMiterCheckProc returned rc={mwRes.rc} (expected 1)"
   let (emapRes, hEmapPost) ← LeanQbe.Attest.runExec
-    (mkConst ``elabToMiterCheckProc) #[st2.elabWireBA, st3.bundle.origCec2BA, st3.emapBA] {}
+    (mkConst ``elabToMiterCheckProc) #[st3.elabWireBA, st3.bundle.origCec2BA, st3.emapBA] {}
   unless emapRes.rc == 1 do
     throwError "LiveWholeChip: elabToMiterCheckProc returned rc={emapRes.rc} (expected 1)"
   let tBound := (← IO.monoMsNow) - tBound0
@@ -848,28 +889,39 @@ private def phase4RunJitChecks : MetaM Unit := do
     arSbs := arSbs.push sb
     arPrfs := arPrfs.push (mkAppN (mkConst ``attestedBvp1PairPack_of_ariscaWasmPost)
       #[sb, outsE, hPost])
-  p4StateRef.set (some {
-    hModWordPost, hEmapPost, trimResults, hCoverPost, cutResults, hMulLinkPost, cecResults,
-    arSbs, arPrfs, tBound, tCover, tCut, tCec, tAr
-  })
-
-/-- Phase 5: Declare `Live.baochip1x_silicon_verified` (zero-gap), `6` mutant theorems, and
-`3` turnkey corollaries. -/
-private def phase5DeclareZeroGapCerts : MetaM Unit := do
-  let st1 ← requireState "phase5.p1" p1StateRef
-  let st2 ← requireState "phase5.p2" p2StateRef
-  let st3 ← requireState "phase5.p3" p3StateRef
-  let st4 ← requireState "phase5.p4" p4StateRef
   let mkSplitData (i : Nat) (hi : i < 48) : LiveShardSplitData :=
     let tw := st3.bundle.shards[i]'(Nat.lt_of_lt_of_eq hi st3.hSh48.symm)
     { subCec2BA := tw.subCec2BA
     , origIdxBA := encodeU32ArrayBA tw.origIdx
     , outIdxsBA := encodeU32ArrayBA tw.outIdx
-    , hTrimPost := (st4.trimResults[i]!).2 }
+    , hTrimPost := (trimResults[i]!).2 }
   let nonMul1Splits := Array.ofFn (n := 47) fun i =>
     mkSplitData i.val (Nat.lt_trans i.isLt (by decide))
   let mul1Split := mkSplitData 47 (by decide)
-  let nonMul1CecPrfs := (Array.range 47).map fun i => (st4.cecResults[i]!).2
+  let nonMul1CecPrfs := (Array.range 47).map fun i => (cecResults[i]!).2
+  let mut mutPosts : Array (Lean.Name × Lean.Expr) := Array.mkEmpty 6
+  for i in [0:6] do
+    let (mutNm, _, _, _) := st3.mutData[i]!
+    mutPosts := mutPosts.push (mutNm, (cecResults[48 + i]!).2)
+  p4StateRef.set (some {
+    tSha := st3.tSha, tElabAig := st3.tElabAig, tGoldMs := st3.tGoldMs, tPrep := st3.tPrep,
+    connPoCount := st3.connPoCount, gGoldA := st3.gGoldA,
+    rmapC := st3.rmapC, bijC := st3.bijC, rmapFwdC := st3.rmapFwdC,
+    rmapInvC := st3.rmapInvC, rmapChkC := st3.rmapChkC, invBitMask := st3.invBitMask,
+    hElabPost := st3.hElabPost, hVspPost := st3.hVspPost,
+    origCec2BA := st3.bundle.origCec2BA, nOrigOuts := st3.bundle.nOrigOuts,
+    totalCoverEntries := st3.bundle.totalCoverEntries,
+    mwwBA := st3.mwwBA, emapBA := st3.emapBA,
+    hModWordPost, hEmapPost, nonMul1Splits, mul1Split, nonMul1CecPrfs, hCoverPost,
+    hGoldCutPost := (cutResults[0]!).2, hImplCutPost := (cutResults[1]!).2, hMulLinkPost,
+    hMul1ShellCecPost := (cecResults[47]!).2, mutPosts, arSbs, arPrfs,
+    tBound, tCover, tCut, tCec, tAr
+  })
+
+/-- Phase 5: Declare `Live.baochip1x_silicon_verified` (zero-gap), `6` mutant theorems, and
+`3` turnkey corollaries. -/
+private def phase5DeclareZeroGapCerts : MetaM Unit := do
+  let st4 ← takeState "phase5.p4" p4StateRef
   let vexSbC := mkConst (liveNs ++ `vexRedactedClean_bytes)
   let vexBytesListE := mkApp (mkConst ``SizedBytes.toList) vexSbC
   let hVexShaRawC := mkConst (liveNs ++ `vexRedactedClean_sha256_verified)
@@ -885,33 +937,32 @@ private def phase5DeclareZeroGapCerts : MetaM Unit := do
     , nlSbExpr := vexSbC
     , hVexShaExpr := hVexShaSpecE
     , elabSbExpr := elabSbC
-    , rmapExpr := st2.rmapC
-    , bijPrfExpr := st2.bijC
-    , rmapFwdExpr := st2.rmapFwdC
-    , rmapInvExpr := st2.rmapInvC
-    , rmapChkExpr := st2.rmapChkC
-    , invBitMask := packInvBitMask st2.fullRMap
-    , origCec2BA := st3.bundle.origCec2BA
-    , origOutCount := st3.bundle.nOrigOuts
-    , totalEnt := st3.bundle.totalCoverEntries
-    , nonMul1Shards := nonMul1Splits
-    , mul1Shard := mul1Split
-    , nonMul1CecPrfs := nonMul1CecPrfs
+    , rmapExpr := st4.rmapC
+    , bijPrfExpr := st4.bijC
+    , rmapFwdExpr := st4.rmapFwdC
+    , rmapInvExpr := st4.rmapInvC
+    , rmapChkExpr := st4.rmapChkC
+    , invBitMask := st4.invBitMask
+    , origCec2BA := st4.origCec2BA
+    , origOutCount := st4.nOrigOuts
+    , totalEnt := st4.totalCoverEntries
+    , nonMul1Shards := st4.nonMul1Splits
+    , mul1Shard := st4.mul1Split
+    , nonMul1CecPrfs := st4.nonMul1CecPrfs
     , hCoverPost := st4.hCoverPost
-    , hGoldCutPost := (st4.cutResults[0]!).2
-    , hImplCutPost := (st4.cutResults[1]!).2
+    , hGoldCutPost := st4.hGoldCutPost
+    , hImplCutPost := st4.hImplCutPost
     , hMulLinkPost := st4.hMulLinkPost
-    , hMul1ShellCecPost := (st4.cecResults[47]!).2
+    , hMul1ShellCecPost := st4.hMul1ShellCecPost
     , ariscaSbs := st4.arSbs
     , ariscaPrfs := st4.arPrfs
     , hModWordPost := st4.hModWordPost
-    , hElabPost := st2.hElabPost
+    , hElabPost := st4.hElabPost
     , hEmapPost := st4.hEmapPost
-    , hVspPost := st2.hVspPost
-    , mwwBA := st3.mwwBA
-    , emapBA := st3.emapBA }
-  for i in [0:6] do
-    let (mutNm, _, _, _) := st3.mutData[i]!; let (_, hMutPost) := st4.cecResults[48 + i]!
+    , hVspPost := st4.hVspPost
+    , mwwBA := st4.mwwBA
+    , emapBA := st4.emapBA }
+  for (mutNm, hMutPost) in st4.mutPosts do
     addDecl <| .thmDecl { name := liveNs ++ mutNm, levelParams := []
                         , type := ← inferType hMutPost, value := hMutPost }
   let mainC := mkConst (liveNs ++ `baochip1x_silicon_verified)
@@ -924,15 +975,15 @@ private def phase5DeclareZeroGapCerts : MetaM Unit := do
     (`silicon_runs_sumArray32,
       ``LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.bao1xSilicon_runs_sumArray32_of_cert) ] do
     let corVal := mkApp5 (mkConst fnNm) (mkConst ``Baochip1xTcbRoot)
-      (mkConst (liveNs ++ `siliconStep)) st2.rmapC (mkConst (liveNs ++ `invBit)) certLeft
+      (mkConst (liveNs ++ `siliconStep)) st4.rmapC (mkConst (liveNs ++ `invBit)) certLeft
     addDecl <| .thmDecl
       { name := liveNs ++ corNm, levelParams := [], type := ← inferType corVal, value := corVal }
   let imgs ← LeanQbe.Attest.loadedImages; let fms ← LeanQbe.Attest.loadedFlatModules
-  IO.println <| s!"LiveWholeChip ZERO-GAP OK: 11,548/11,548 FF + {st2.connPoCount} POs " ++
-    s!"(1 sha256 + kernel BijectiveRMap + VSP1 + ELAG + EMAP + MWW1(goldA={st3.gGold.A}) + " ++
+  IO.println <| s!"LiveWholeChip ZERO-GAP OK: 11,548/11,548 FF + {st4.connPoCount} POs " ++
+    s!"(1 sha256 + kernel BijectiveRMap + VSP1 + ELAG + EMAP + MWW1(goldA={st4.gGoldA}) + " ++
     s!"48 trim + 1 cover + 2 mulCut + 1 MCL1 + 48 cecProc rc=20 + 4 arisca rc=20 + 6 mut), " ++
-    s!"imgs={imgs}, flat={fms}, sha={st1.tSha}ms, gold={st3.tGoldMs}ms, " ++
-    s!"elabVsp={st2.tElabAig}ms, prep={st3.tPrep}ms, bound={st4.tBound}ms, " ++
+    s!"imgs={imgs}, flat={fms}, sha={st4.tSha}ms, gold={st4.tGoldMs}ms, " ++
+    s!"elabVsp={st4.tElabAig}ms, prep={st4.tPrep}ms, bound={st4.tBound}ms, " ++
     s!"cover={st4.tCover}ms, mulCut={st4.tCut}ms, cec={st4.tCec}ms, arisca={st4.tAr}ms"
   p1StateRef.set none
   p2StateRef.set none

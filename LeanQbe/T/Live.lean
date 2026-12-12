@@ -149,6 +149,9 @@ def toTreeExpr {rs : List Ty} :
   | .roAddr _ k, nv, nl, ip, tys =>
     let (tk, r) := toTreeExpr (k nv) (nv + 1) nl (ip + 1) (tys.insert nv i64)
     (.let_ [] ip nv [i64] ⟨.popcnt 64, (.imm 0#64, ())⟩ tk, r)
+  | .fnAddr _ k, nv, nl, ip, tys =>
+    let (tk, r) := toTreeExpr (k nv) (nv + 1) nl (ip + 1) (tys.insert nv i64)
+    (.let_ [] ip nv [i64] ⟨.popcnt 64, (.imm 0#64, ())⟩ tk, r)
   | .load t a k, nv, nl, ip, tys =>
     let (tk, r) := toTreeExpr (k nv) (nv + 1) nl (ip + 1) (tys.insert nv t)
     (.load [] ip nv t a tk, r)
@@ -163,6 +166,10 @@ def toTreeExpr {rs : List Ty} :
     let (tk, r) := toTreeExpr (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1)
       (recordTypes (levelTypes nv bs) tys)
     (.call [] ip nv tbl.name (i32 :: as) bs (idx, args) tk, r)
+  | .callInd fn (as := as) (bs := bs) args k, nv, nl, ip, tys =>
+    let (tk, r) := toTreeExpr (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1)
+      (recordTypes (levelTypes nv bs) tys)
+    (.call [] ip nv "__call_ind" (i64 :: as) bs (fn, args) tk, r)
   | .stackalloc _ _ (ts := ts) body k, nv, nl, ip, tys =>
     let exitLbl := nl
     let (tb, nv1, nl1, ip1, tys1) :=

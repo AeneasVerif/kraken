@@ -1,7 +1,8 @@
 module
 
-import LeanQbe.T.Logic.ProofKit
-meta import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
+meta import LeanQbe.T.Logic.BvBitsTactics
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification Suite for `clearexcept` Tactic
@@ -18,7 +19,7 @@ Exercises:
 4. Composition with multiple solvers (`grind`, `omega`, `simp`, `decide`).
 5. Negative/fail-fast behavior (e.g. `fail_if_success (clearexcept [h1]; grind)`).
 6. Transitive dependency closure preservation across transparent `let`s and types.
-7. Compile-time axiom verification (`check_std_axioms!`).
+7. Compile-time axiom verification (`checkAllowedAxioms`).
 -/
 
 set_option autoImplicit false
@@ -27,7 +28,7 @@ set_option linter.unusedVariables false
 namespace LeanQbeTest.T.ClearExceptTest
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
+open LeanQbe.T.BvBits
 
 /-! ## 1. 40+ Distractor Stress Tests: BitVec 64, BitVec 32, UInt32/UInt64, Array/List -/
 
@@ -281,23 +282,24 @@ end
 
 /-! ## 7. Axiom Audit -/
 
-check_std_axioms!
-  stress_40_distractors_bv64
-  stress_40_distractors_bv32
-  stress_40_distractors_uint32_uint64
-  stress_40_distractors_array_list
-  compound_proof_terms_and_conjunctions
-  compound_nested_conjunction_extraction
-  compound_external_lemma_call
-  empty_keep_list_pure_arithmetic
-  empty_keep_list_tautology
-  auto_filter_mode_connected_hyps
-  auto_filter_mode_arithmetic
-  composition_with_omega
-  composition_with_simp
-  transitive_let_dependency_preserved
-  transitive_hypothesis_dependency_preserved
-  fail_fast_missing_hypothesis
-  fail_fast_compound_term_partial
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``stress_40_distractors_bv64,
+  ``stress_40_distractors_bv32,
+  ``stress_40_distractors_uint32_uint64,
+  ``stress_40_distractors_array_list,
+  ``compound_proof_terms_and_conjunctions,
+  ``compound_nested_conjunction_extraction,
+  ``compound_external_lemma_call,
+  ``empty_keep_list_pure_arithmetic,
+  ``empty_keep_list_tautology,
+  ``auto_filter_mode_connected_hyps,
+  ``auto_filter_mode_arithmetic,
+  ``composition_with_omega,
+  ``composition_with_simp,
+  ``transitive_let_dependency_preserved,
+  ``transitive_hypothesis_dependency_preserved,
+  ``fail_fast_missing_hypothesis,
+  ``fail_fast_compound_term_partial
+]
 
 end LeanQbeTest.T.ClearExceptTest

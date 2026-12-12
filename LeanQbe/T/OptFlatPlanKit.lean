@@ -106,6 +106,9 @@ mutual
   | .roAddr sym k, inD, inE, outD, s =>
     .roAddr sym
       (sp.run k (inD + 1) (inE.insert inD ⟨i64, sp.freshLoad outD i64⟩) (outD + 1) s)
+  | .fnAddr sym k, inD, inE, outD, s =>
+    .fnAddr sym
+      (sp.run k (inD + 1) (inE.insert inD ⟨i64, sp.freshLoad outD i64⟩) (outD + 1) s)
   | .load t a k, inD, inE, outD, s =>
     let a' := sp.argOut (resolveEnvArg inD inE a sp.dflt)
     .load t (idxArg outD a')
@@ -123,6 +126,12 @@ mutual
     let idx' := sp.argOut (resolveEnvArg inD inE idx sp.dflt)
     let args' := mapArgTup sp.argOut (resolveEnvArgs inD inE args sp.dflt)
     .callTable tbl bs (idxArg outD idx') (idxArgs outD args')
+      (sp.run k (inD + bs.length) (insertTupEnv inD inE (sp.freshTup bs outD))
+        (outD + bs.length) s)
+  | .callInd fn bs args k, inD, inE, outD, s =>
+    let fn' := sp.argOut (resolveEnvArg inD inE fn sp.dflt)
+    let args' := mapArgTup sp.argOut (resolveEnvArgs inD inE args sp.dflt)
+    .callInd (idxArg outD fn') bs (idxArgs outD args')
       (sp.run k (inD + bs.length) (insertTupEnv inD inE (sp.freshTup bs outD))
         (outD + bs.length) s)
   | .stackalloc size align ts body k, inD, inE, outD, s =>
@@ -209,8 +218,8 @@ mutual
 /-- Generic `O(N)` `TFlat` `BoolL` plan validator matching `validateBoolLPhoas`. -/
 @[expose] def validateBoolLFlat {rs : List Ty} (plan : BoolLPlan GroupBoolSpec)
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × SgpImpl.BoolL ts)) : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
     match plan with | .node1 pk => validateBoolLFlat pk inLD inLE k | _ => false
   | .stackalloc _ _ ts body k => match plan with
     | .node2 pb pk =>
@@ -251,11 +260,14 @@ mutual
   | .let_ (ts := ts) _ k =>
     match plan with | .node1 pk => validateBoolLPhoas pk (k (Tup.units ts)) | _ => false
   | .roAddr _ k => match plan with | .node1 pk => validateBoolLPhoas pk (k ()) | _ => false
+  | .fnAddr _ k => match plan with | .node1 pk => validateBoolLPhoas pk (k ()) | _ => false
   | .load _ _ k => match plan with | .node1 pk => validateBoolLPhoas pk (k ()) | _ => false
   | .store _ _ k => match plan with | .node1 pk => validateBoolLPhoas pk k | _ => false
   | .call _ (bs := bs) _ k _ =>
     match plan with | .node1 pk => validateBoolLPhoas pk (k (Tup.units bs)) | _ => false
   | .callTable _ (bs := bs) _ _ k =>
+    match plan with | .node1 pk => validateBoolLPhoas pk (k (Tup.units bs)) | _ => false
+  | .callInd _ (bs := bs) _ k =>
     match plan with | .node1 pk => validateBoolLPhoas pk (k (Tup.units bs)) | _ => false
   | .stackalloc _ _ (ts := ts) body k => match plan with
     | .node2 pb pk =>

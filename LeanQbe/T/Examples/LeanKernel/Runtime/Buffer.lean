@@ -28,13 +28,14 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 Stack-inline + `C0MultiHeap`-spilling dynamic buffers matching Lean 4 `src/util/buffer.h`:
 - `cpp0_header! "lk_buffer.hpp"`:
   - `LkU64Buf`: flat C0-compatible 8-element inline `u64` buffer with heap spill.
-  - `lean::buffer<T, N>`: non-copyable RAII template with `T m_inline[N]` inline storage,
-    automatic `C0MultiHeap` spill/doubling on `reserve`/`push_back`, OOM rollback, and
-    scope-exit `~buffer()` spill reclamation.
+  - `lean::buffer<T, N>`: non-copyable RAII template for trivially copyable / POD element types
+    `T` with `T m_inline[N]` inline storage, automatic `C0MultiHeap` spill/doubling on
+    `reserve`/`push_back`, OOM rollback, and scope-exit `~buffer()` spill reclamation (use
+    `lean::obj_buffer<N>` for RC-managed `LkObj` handles).
   - `lean::obj_buffer<N>`: non-copyable RC-aware `LkObj` handle buffer backed by `LkRuntime *`,
     managing `lk_inc`/`lk_dec` on `push_back_borrowed`, `push_back_owned` (including OOM drop),
     `pop_back`, `clear`, and `~obj_buffer()` for zero-leak RAII lifecycle.
-- `cpp0_decl! lkBufferSrc`: `extern "C"` flat `LkU64Buf` API (`lk_buf8_*`) plus C++0 template
+- `lk_cpp0! lkBufferSrc`: `extern "C"` flat `LkU64Buf` API (`lk_buf8_*`) plus C++0 template
   verification harnesses (`lk_cpp_buffer_u64_test`, `lk_cpp_buffer_u32_test`,
   `lk_cpp_obj_buffer_raii_test`).
 -/
@@ -79,6 +80,7 @@ _Static_assert(offsetof(LkU64Buf, inline_buf) == 24, \"LkU64Buf.inline_buf\");
 
 namespace lean {
 
+/* Trivially copyable / POD element buffer (use `obj_buffer<N>` for RC `LkObj` handles). */
 template <typename T, u64 N>
 class buffer {
   static_assert(N > 0ULL, \"buffer inline capacity must be positive\");
@@ -123,12 +125,15 @@ public:
     if (want <= m_cap) {
       return true;
     }
+    if (want > 0x10000000ULL) {
+      return false;
+    }
     u64 new_cap = (m_cap == 0ULL) ? 8ULL : (m_cap * 2ULL);
+    if (new_cap < m_cap || new_cap > 0x10000000ULL) {
+      new_cap = 0x10000000ULL;
+    }
     if (new_cap < want) {
       new_cap = want;
-    }
-    if (new_cap < m_cap || new_cap > 0x10000000ULL) {
-      return false;
     }
     u64 bytes = new_cap * sizeof(T);
     u64 raw = c0_mheap_malloc(m_mh, bytes);
@@ -244,12 +249,15 @@ public:
     if (want <= m_cap) {
       return true;
     }
+    if (want > 0x10000000ULL) {
+      return false;
+    }
     u64 new_cap = (m_cap == 0ULL) ? 8ULL : (m_cap * 2ULL);
+    if (new_cap < m_cap || new_cap > 0x10000000ULL) {
+      new_cap = 0x10000000ULL;
+    }
     if (new_cap < want) {
       new_cap = want;
-    }
-    if (new_cap < m_cap || new_cap > 0x10000000ULL) {
-      return false;
     }
     u64 raw = c0_mheap_malloc(&m_rt->mh, new_cap << 3ULL);
     if (raw == 0ULL) {

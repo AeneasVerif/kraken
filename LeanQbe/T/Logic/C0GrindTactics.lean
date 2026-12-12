@@ -19,6 +19,13 @@ public meta section
 
 open Lean Meta Elab Tactic
 
+initialize heavyHeadHookRef : IO.Ref (Name → Bool) ← IO.mkRef fun _ => false
+
+/-- Register an additional predicate recognizing heavy spatial/domain head constants to prune
+in `c0_grind` / `c0_omega` / `c0_bv_bit_grind` / `c0_bv_pack`. -/
+def registerHeavyHead (p : Name → Bool) : IO Unit :=
+  heavyHeadHookRef.modify fun prev n => prev n || p n
+
 private def isSpatialOrAstConst (nm : Name) : Bool :=
   match nm with
   | `Mem | `Std.ExtHashMap | `Std.ExtHashMap.sep | `Std.ExtHashMap.emp
@@ -37,9 +44,9 @@ private def isSpatialOrAstConst (nm : Name) : Bool :=
     (`LeanQbe.T.SepTree).isPrefixOf nm || (`LeanQbe.T.SlabChain).isPrefixOf nm ||
     (`LeanQbe.T.SlabSeg).isPrefixOf nm || (`LeanQbe.T.Frontend.C0).isPrefixOf nm
 
-private def exprHasHeavy (heavy : FVarIdSet) (e : Lean.Expr) : Bool :=
+private def exprHasHeavy (extra : Name → Bool) (heavy : FVarIdSet) (e : Lean.Expr) : Bool :=
   (e.find? fun
-    | .const nm _ => isSpatialOrAstConst nm
+    | .const nm _ => isSpatialOrAstConst nm || extra nm
     | .fvar fid => heavy.contains fid
     | _ => false).isSome
 
@@ -51,13 +58,14 @@ private def isPrimitiveHead (e : Lean.Expr) : Bool :=
     nm == ``And || nm == ``Or || nm == ``Not || nm == ``Iff
   | _ => false
 
-private def isHeavyDecl (heavy : FVarIdSet) (decl : LocalDecl) : MetaM Bool := do
+private def isHeavyDecl (extra : Name → Bool) (heavy : FVarIdSet) (decl : LocalDecl) :
+    MetaM Bool := do
   let ty ← instantiateMVars decl.type
-  if exprHasHeavy heavy ty then return true
+  if exprHasHeavy extra heavy ty then return true
   if !isPrimitiveHead ty then
-    if exprHasHeavy heavy (← whnfR ty) then return true
+    if exprHasHeavy extra heavy (← whnfR ty) then return true
   if decl.isLet then
-    return exprHasHeavy heavy (← instantiateMVars decl.value)
+    return exprHasHeavy extra heavy (← instantiateMVars decl.value)
   return false
 
 private partial def collectFVars (e : Lean.Expr) (acc : FVarIdSet) : FVarIdSet :=
@@ -92,11 +100,12 @@ private def depClosure (lctx : LocalContext) (seeds : FVarIdSet) : FVarIdSet := 
 unreferenced local declarations while keeping all pure `Prop` hypotheses and dependencies. -/
 private def pruneC0Goal (mvar : MVarId) (paramStxs : Array Syntax) : MetaM MVarId :=
   mvar.withContext do
+    let extra ← heavyHeadHookRef.get
     let lctx ← getLCtx
     let mut heavy : FVarIdSet := {}
     for d in lctx do
       if !d.isImplementationDetail then
-        if ← isHeavyDecl heavy d then
+        if ← isHeavyDecl extra heavy d then
           heavy := heavy.insert d.fvarId
     let pNames := paramStxs.foldl (fun s stx => collectSyntaxIdents stx s) {}
     let mut seeds := collectFVars (← instantiateMVars (← mvar.getType)) {}

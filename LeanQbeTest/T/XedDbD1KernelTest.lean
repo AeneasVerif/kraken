@@ -555,10 +555,63 @@ theorem t_kernel_rfl_pi2fd_mem :
           (mkBytes [0x0F, 0x0F, 0x44, 0x24, 0x08, 0x0D]) = some _),
     rfl, rfl⟩
 
+-- ============================================================================
+-- 8. Verbatim `XedSubsetText` Block Lowering & `XedCore` -> `XedDb.Decodes` Bridge
+-- ============================================================================
+
+private def subsetBridgeBlocks : List (String × String) :=
+  [ ("ADD", LeanQbe.T.XedCore.xedJoinLines
+      [ "{"
+      , "ICLASS    : ADD"
+      , "PATTERN   : 0x80 MOD[mm] MOD!=3 REG[0b000] RM[nnn] MODRM() SIMM8() nolock_prefix"
+      , "OPERANDS  : MEM0:rw:b IMM0:r:b:i8"
+      , "IFORM     : ADD_MEMb_IMMb_80r0"
+      , "PATTERN   : 0x80 MOD[0b11] MOD=3 REG[0b000] RM[nnn] SIMM8()"
+      , "OPERANDS  : REG0=GPR8_B():rw IMM0:r:b"
+      , "IFORM     : ADD_GPR8_IMMb_80r0"
+      , "}" ])
+  , ("RET_NEAR", LeanQbe.T.XedCore.xedJoinLines
+      [ "{"
+      , "ICLASS    : RET_NEAR"
+      , "PATTERN   : 0xC3 mode64 DF64() IMMUNE66_LOOP64()"
+      , "OPERANDS  : REG0=XED_REG_STACKPOP:rw:SUPP REG1=rIP():w:SUPP"
+      , "IFORM     : RET_NEAR_64"
+      , "}" ]) ]
+
+private def subsetBridgeDb : LoweredXedDb :=
+  match lowerXedBlockStrings subsetBridgeBlocks with
+  | .ok db => db
+  | .error _ => lowerXedFormsDb []
+
+theorem subsetBridgeDb_wf : XedDb.Wf subsetBridgeDb := checkDbWf_sound (by rfl)
+
+theorem t_kernel_rfl_subset_bridge_add :
+    ∃ inst, XedDb.Decodes subsetBridgeDb .long64 (mkBytes [0x80, 0xC1, 0x2A]) inst ∧
+      inst.iclass = "ADD" ∧ inst.len = 3 ∧
+      inst.ops.map (·.reg?) = [some "CL", none] ∧
+      inst.ops.map (·.imm?) = [none, some 0x2A] :=
+  ⟨_, decodeOne?_sound
+        (rfl : decodeOne? subsetBridgeDb .long64 (mkBytes [0x80, 0xC1, 0x2A]) = some _),
+    rfl, rfl, rfl, rfl⟩
+
+theorem xed_d1_core_bridge_decodes {db : LoweredXedDb} {formId : Nat}
+    {f : LeanQbe.T.XedCore.XedForm} {sp : XedSpace} {mp off₀ len : Nat}
+    {env₁ env₂ : FieldEnv} {bytes : ByteArray}
+    (hmem : lowerXedForm formId f ∈ db.decForms.toList)
+    (hsup : xedFormBridgeSupported f = true)
+    (hsp : evalSpinePrefix .long64 bytes = some (sp, mp, env₁, off₀))
+    (hm : LeanQbe.T.XedCore.matchFormAt f sp mp env₁ bytes off₀ = some (env₂, len)) :
+    ∃ inst : XedDecodedInst,
+      XedDb.Decodes db .long64 bytes inst ∧ inst.len = len ∧ inst.iclass = f.iclass := by
+  obtain ⟨inst, hd, hl, hi, _⟩ := xedDbDecodes_of_coreMatch_long64 hmem hsup hsp hm
+  exact ⟨inst, hd, hl, hi⟩
+
 #assert_std3 xed_d1_op_spec_roundtrip
 #assert_std3 xed_d1_flags_spec_roundtrip
 #assert_std3 checkFormsDisjoint_sound
 #assert_std3 checkDbWf_sound
+#assert_std3 xedDbDecodes_of_coreMatch_long64
+#assert_std3 subsetBridgeDb_wf
 #assert_std3 shard1Db_wf
 #assert_std3 shard2Db_wf
 #assert_std3 shard3Db_wf
@@ -579,6 +632,7 @@ theorem t_kernel_rfl_pi2fd_mem :
   ``t_kernel_rfl_vzeroupper_vex2, ``t_kernel_rfl_norm_slice_cert,
   ``t_kernel_rfl_norm_slice_parse, ``x64SubsetDb_wf, ``t_kernel_rfl_x64_subset_det,
   ``t_kernel_rfl_bswap32, ``t_kernel_rfl_bswap64, ``t_kernel_rfl_bswap_r8,
-  ``t_kernel_rfl_pause, ``t_kernel_rfl_pi2fw_mem, ``t_kernel_rfl_pi2fd_mem]
+  ``t_kernel_rfl_pause, ``t_kernel_rfl_pi2fw_mem, ``t_kernel_rfl_pi2fd_mem,
+  ``subsetBridgeDb_wf, ``t_kernel_rfl_subset_bridge_add, ``xed_d1_core_bridge_decodes]
 
 end LeanQbeTest.T.XedDbD1KernelTest

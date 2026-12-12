@@ -231,7 +231,7 @@ theorem jmp_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     HWp Δh rt retTy Jh rf.envH Qh Xh (.jmp j as) σ := by
   have hrc_iff := rcInvWith_iff.mp hrc
   have hinv_e := rcInv_erased_of_rcInvWith hrc
-  rw [checkCode.eq_3] at hchk
+  dsimp only [checkCode] at hchk
   cases hfd : (jpsOk.map JpEntry.info).find? (fun x => x.id == j) with
   | none => rw [hfd] at hchk; cases hchk
   | some info =>
@@ -246,7 +246,7 @@ theorem jmp_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
         (by rw [← hjumps]; exact List.mem_singleton.mpr rfl) heid.symm
     have hwf_fo : perceusCodeWf (mkRcModEnv m) retTy (jpsOk.map JpEntry.info) rf.ctx sm
         (.jmp j as) = true := hwf
-    rw [perceusCodeWf.eq_4] at hwf_fo
+    dsimp only [perceusCodeWf] at hwf_fo
     simp only [Bool.and_eq_true, hfd, ha1] at hwf_fo
     rcases hwf_fo with ⟨harg_sc, ⟨hmatch, hnoSh⟩, hbext⟩
     have hall_live := applyArgs_var_live hinv_e.2.1 hclean ha1
@@ -256,7 +256,7 @@ theorem jmp_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     obtain ⟨ws, hws, hlen_ws⟩ := evalArgsOwn_some hinv_e hall_live
     have hpvs_eq : ρP.evalArgs as = rf.envP.evalArgs as :=
       evalArgs_of_shadowOk hsh harg_sc hall_live
-    rw [PRWpHo.eq_3, hpvs_eq, hpvs_rf] at hpr
+    dsimp only [PRWpHo] at hpr; rw [hpvs_eq, hpvs_rf] at hpr
     have hpb := hpw_j e he_mem heid pvs_rf (hpvs_eq.trans hpvs_rf)
     obtain ⟨hlen_p, hk_e⟩ := hok.2.2.2.2.2.2.2 pvs_rf rem wr rcr (heid ▸ hpr) hpb
     have hlen3 : as.length = e.info.params.length := hlen_pvs.symm.trans hlen_p
@@ -268,7 +268,8 @@ theorem jmp_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
         hmatch hpvs_rf_e hws hall_live
     have hnoMut : ∀ id ∈ baseCtxLiveIds e.baseCtx, id ∉ e.mutVars := by
       have hj0 := hjlnm e he_mem
-      simp only [jpLiveNoMut.eq_6, heid, beq_self_eq_true, ↓reduceIte] at hj0
+      dsimp only [jpLiveNoMut] at hj0
+      simp only [heid, beq_self_eq_true, ↓reduceIte] at hj0
       intro id hid hin
       have h1 : e.mutVars.any (baseCtxLiveIds e.baseCtx).contains = true :=
         List.any_eq_true.mpr ⟨id, hin, List.contains_iff_mem.mpr hid⟩
@@ -437,7 +438,7 @@ theorem jmp_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
       (handlesInHeap_eraseCloObj_iff.mp hheapB_e) hepB hsbvB hsbpB
       (exclCtorHeap_eraseCloFrame_iff.mp (her_rfB.symm ▸ hexclB_e)) hrs
     change rf.envH.evalArgsOwn as = some ws at hws
-    rw [HWp.eq_3, hws]
+    dsimp only [HWp]; rw [hws]
     exact heid ▸ hJh
 theorem jp_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {Jp : PResJEnv} {Jh : HJEnv} {Qp : PResPost} {Xp : PResXPost}
@@ -486,7 +487,7 @@ theorem jp_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
   obtain ⟨hchk_syn, hwf_syn⟩ := synErase_ok (.jp j ps body k) (jpsOk.map JpEntry.info) rf.ctx sm
     jumps hstatic hscope hchk hwf
   have hchk0 := hchk
-  rw [checkCode.eq_2] at hchk0; dsimp only at hchk0
+  dsimp only [checkCode] at hchk0
   obtain ⟨jumpsK, hckK, hrest⟩ := except_bind_ok hchk0
   obtain ⟨optC, hmg, hrest2⟩ := except_bind_ok hrest
   let baseCtx := optC.getD rf.ctx
@@ -505,7 +506,7 @@ theorem jp_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
       exact ⟨jb, hB, hp.symm⟩)
   obtain ⟨jumpsBody, hckB, hjumps_eq⟩ := hckB_ex
   have hwf0 := hwf
-  rw [perceusHoCodeWf.eq_def] at hwf0; dsimp only at hwf0
+  dsimp only [perceusHoCodeWf] at hwf0
   rw [hbase_eq] at hwf0
   simp only [Bool.and_eq_true] at hwf0
   obtain ⟨⟨⟨⟨⟨⟨hall_ne, hndP_b⟩, hfrB⟩, hall_sc⟩, hjlnm_k⟩, hwfK⟩, hwfB⟩ := hwf0
@@ -540,14 +541,14 @@ theorem jp_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
       (baseCtx.bindParams ps) Jp (ρP.bindAll ps pvs) rem' wr' rcr' Qp Xp body
   have hpr_k : PRWpHo m (mkRcModEnv m) (modCloTab m) retTy Δr
       (jInfo :: jpsOk.map JpEntry.info) rf.ctx (Jp.set j Jp_j) ρP rem wr rcr Qp Xp k := by
-    rw [PRWpHo.eq_2] at hpr; dsimp only at hpr; rw [hbase_eq] at hpr
+    dsimp only [PRWpHo] at hpr; rw [hbase_eq] at hpr
     refine hpr Jp_j fun as rem' wr' rcr' hlen hbody_pr => ⟨hlen, ?_⟩
     refine PRWpHo_jp_congr_of_check body (jpsOk.map JpEntry.info) (baseCtx.bindParams ps)
       (Jp.set j Jp_j) Jp (fun id hid => ?_) jumpsBody hckB _ _ _ _ hbody_pr
     rcases hid with ⟨info, hinfo, rfl⟩
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hinfo
     funext a r' w' rc'; simp [PResJEnv.set, hneJ e he]
-  rw [HWp.eq_2]
+  dsimp only [HWp]
   intro Jh_j hJh_j
   let e_new : JpEntry := {
     info := jInfo, ctxJp := rf.ctx, envPJp := rf.envP, envHJp := rf.envH,
@@ -588,7 +589,7 @@ theorem jp_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     have hjlnm_body : ∀ e ∈ jpsOk_body,
         jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars body = true := by
       intro e he; obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he
-      have h0 := hjlnm e0 he0; rw [jpLiveNoMut.eq_5] at h0
+      have h0 := hjlnm e0 he0; dsimp only [jpLiveNoMut] at h0
       exact (Bool.and_eq_true _ _ |>.mp h0).1
     have hpb_body : ∀ e ∈ jpsOk_body, ∀ pvs, e.PBody pvs := by
       intro e he pvs0; obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he; exact hpb e0 he0 pvs0
@@ -644,7 +645,7 @@ theorem jp_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     intro e he
     rcases List.mem_cons.mp he with rfl | he_tail
     · exact hjlnm_k
-    · have h0 := hjlnm e he_tail; rw [jpLiveNoMut.eq_5] at h0
+    · have h0 := hjlnm e he_tail; dsimp only [jpLiveNoMut] at h0
       exact (Bool.and_eq_true _ _ |>.mp h0).2
   have hpb_k_all : ∀ e ∈ (e_new :: jpsOk), ∀ pvs, e.PBody pvs := by
     intro e he pvs0
@@ -684,8 +685,8 @@ theorem cases_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
   have hrc_iff := rcInvWith_iff.mp hrc
   have hinv_e := rcInv_erased_of_rcInvWith hrc
   obtain ⟨vx, hgx, hlx⟩ := checkLive_facts hchk
-  rw [perceusHoCodeWf.eq_def] at hwf; dsimp only at hwf; rw [hgx] at hwf
-  rw [PRWpHo.eq_4] at hpr; rw [hgx] at hpr
+  dsimp only [perceusHoCodeWf] at hwf; rw [hgx] at hwf
+  dsimp only [PRWpHo] at hpr; rw [hgx] at hpr
   cases hρx : ρP x with
   | none => simp [hρx] at hpr
   | some pv =>
@@ -700,13 +701,13 @@ theorem cases_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
         let env0 : RcModEnv := { (mkRcModEnv m) with scalarCtors := [] }
         have hwf_tag : perceusCodeWf env0 retTy jps rf.ctx sm
             (.cases x [(.ctor tag "_dummy", .unreach)]) = true := by
-          rw [perceusCodeWf.eq_5]; simp only [hgx]
+          dsimp only [perceusCodeWf]; simp only [hgx]
           cases (rf.ctx.sharedPreds.find? (·.1 == x)).map Prod.snd <;> cases tag <;>
-            simp [perceusAltsWf, env0, perceusCodeWf]
+            cases vx.ty <;> rfl
         have hpr_tag : PRWp m env0 retTy PResEnv.bot jps rf.ctx PResJEnv.empty (eraseCloEnvP ρP)
             rem wr rcr (fun _ _ _ _ => False) (fun _ _ _ _ => True)
             (.cases x [(.ctor tag "_dummy", .unreach)]) := by
-          rw [PRWp.eq_4]
+          dsimp only [PRWp]
           have he_x : (eraseCloEnvP ρP) x = some (eraseCloPVal pv) := by
             simp [eraseCloEnvP, hρx]
           have he_t : (eraseCloPVal pv).tag? = some tag :=
@@ -714,7 +715,8 @@ theorem cases_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
           simp only [hgx, he_x, Option.bind_some, he_t]
           refine ⟨hsafe_e, ?_⟩
           cases (rf.ctx.sharedPreds.find? (·.1 == x)).map Prod.snd <;> cases tag <;>
-            simp [PRWpCtorAlts, env0, PRWp]
+            (dsimp only [PRWpCtorAlts, env0, PRWp]; rw [ite_eq_left rfl]
+             exact ⟨(fun h => nomatch h), trivial⟩)
         have hwp_tag := cases_branch_step (Δh := HEnv.bot) (J := HJEnv.empty)
           (rf := eraseCloFrame rf) (rf0 := eraseCloFrame rf)
           (σ := eraseCloState σ) (σ0 := eraseCloState σ)
@@ -728,9 +730,9 @@ theorem cases_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
           (fun hm _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => by
             rcases hm with ⟨_, hm⟩; simp only [List.mem_singleton, Prod.mk.injEq] at hm
             rcases hm with ⟨_, rfl⟩; trivial)
-        rw [HWp.eq_4] at hwp_tag
+        dsimp only [HWp] at hwp_tag
         rcases hwp_tag with ⟨tag', hct_e, hca_e⟩
-        simp only [HWpCtorAlts, HWpDfltAlts, HWp] at hca_e
+        dsimp only [HWpCtorAlts, HWpDfltAlts, HWp] at hca_e
         by_cases hteq : tag = tag'
         · subst hteq
           unfold HState.casesTag at hct_e ⊢; dsimp only [eraseCloFrame] at hct_e
@@ -783,7 +785,7 @@ theorem cases_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
                       exact ⟨o_e, hlty hm_e hoa (Classical.not_not.mp hodd_v), hoa, howf, htg⟩
             | _ => exact False.elim hct_e
         · simp [hteq] at hca_e
-      rw [HWp.eq_4]
+      dsimp only [HWp]
       refine ⟨tag, hctag, ?_⟩
       let tgt? := (rf.ctx.sharedPreds.find? (·.1 == x)).map Prod.snd
       have hwf_a_step : ∀ (t0 : Option Nat) (pat : LcPat) (b : LcCode)
@@ -809,14 +811,14 @@ theorem cases_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
           HWpDfltAlts Δh rt retTy J rf.envH Qh Xh alts1 σ := by
         intro alts1 hsub hwf1 hpr1
         induction alts1 with
-        | nil => rw [PRWpHoDfltAlts.eq_1] at hpr1; exact False.elim hpr1
+        | nil => exact False.elim hpr1
         | cons a rest ih =>
           rcases a with ⟨pat, b⟩
           rw [hwf_a_step tgt? pat b rest, Bool.and_eq_true, Bool.and_eq_true] at hwf1
           cases pat with
           | dflt =>
-            rw [PRWpHoDfltAlts.eq_2] at hpr1
-            rw [HWpDfltAlts.eq_2]
+            dsimp only [PRWpHoDfltAlts] at hpr1
+            dsimp only [HWpDfltAlts]
             have hd_ctx : ∀ t0, casesBranchCtx (mkRcModEnv m) t0 .dflt x rf.ctx = rf.ctx := by
               intro t0; cases t0 <;> rfl
             rw [hd_ctx tgt?] at hwf1
@@ -826,7 +828,7 @@ theorem cases_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
               (hrfe ▸ hrc) hclean hpo hnorc (hrfe ▸ hpcb) (hrfe ▸ hsth) hih (hrfe ▸ hepres)
               hsbv hsbp (hrfe ▸ hexcl) hsw (hrfe ▸ hshd) hrs
           | ctor ci cname =>
-            rw [PRWpHoDfltAlts.eq_3] at hpr1; rw [HWpDfltAlts.eq_3]
+            dsimp only [PRWpHoDfltAlts] at hpr1; dsimp only [HWpDfltAlts]
             exact ih (fun e he => hsub e (List.mem_cons_of_mem _ he)) hwf1.2 hpr1
       have hctor : ∀ alts1, (∀ a ∈ alts1, a ∈ alts) →
           perceusHoAltsWf (mkRcModEnv m) (modCloTab m) retTy jps rf.ctx sm x vx.ty tgt? alts1 =
@@ -837,7 +839,7 @@ theorem cases_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
           HWpCtorAlts Δh rt retTy J rf.envH Qh Xh tag alts1 Fh σ := by
         intro alts1 hsub hwf1 Fp Fh hF hpr1
         induction alts1 with
-        | nil => rw [PRWpHoCtorAlts.eq_1] at hpr1; rw [HWpCtorAlts.eq_1]; exact hF hpr1
+        | nil => dsimp only [HWpCtorAlts]; exact hF hpr1
         | cons a rest ih =>
           rcases a with ⟨pat, b⟩
           rw [hwf_a_step tgt? pat b rest, Bool.and_eq_true, Bool.and_eq_true] at hwf1
@@ -848,7 +850,7 @@ theorem cases_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
                 PRWpHoCtorAlts m (mkRcModEnv m) (modCloTab m) retTy Δr jps rf.ctx
                 x t0 pv Jp ρP tag rem wr rcr Q Xp rest Fp := by
               intro t0; cases t0 <;> rfl
-            rw [hd_pr tgt?] at hpr1; rw [HWpCtorAlts.eq_3]
+            rw [hd_pr tgt?] at hpr1; dsimp only [HWpCtorAlts]
             exact ih (fun e he => hsub e (List.mem_cons_of_mem _ he)) hwf1.2 hpr1
           | ctor ci cname =>
             have hc_pr : ∀ t0, PRWpHoCtorAlts m (mkRcModEnv m) (modCloTab m) retTy Δr jps rf.ctx
@@ -862,20 +864,20 @@ theorem cases_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
                   PRWpHoCtorAlts m (mkRcModEnv m) (modCloTab m) retTy Δr jps rf.ctx
                     x t0 pv Jp ρP tag rem wr rcr Q Xp rest Fp := by
               intro t0; cases ci <;> cases t0 <;> rfl
-            rw [hc_pr tgt?] at hpr1; rw [HWpCtorAlts.eq_2]
+            rw [hc_pr tgt?] at hpr1; dsimp only [HWpCtorAlts]
             by_cases hhit : ci = tag
             · subst hhit; simp only [↓reduceIte] at hpr1 ⊢
               let ctxB := casesBranchCtx (mkRcModEnv m) tgt? (.ctor ci cname) x rf.ctx
               have hwf_1 : perceusCodeWf (mkRcModEnv m) retTy jps rf.ctx sm
                   (.cases x [(.ctor ci cname, .unreach)]) = true := by
-                rw [perceusCodeWf.eq_5]; simp only [hgx]
+                dsimp only [perceusCodeWf]; simp only [hgx]
                 have hpat := hwf1.1.1
                 cases ht0 : (rf.ctx.sharedPreds.find? (·.1 == x)).map Prod.snd <;> cases ci <;>
-                  simpa [perceusAltsWf, perceusCodeWf] using hpat
+                  (dsimp only [perceusAltsWf, perceusCodeWf]; simpa using hpat)
               have hpr_1 : PRWp m (mkRcModEnv m) retTy PResEnv.bot jps rf.ctx PResJEnv.empty
                   (eraseCloEnvP ρP) rem wr rcr (fun _ _ _ _ => False) (fun _ _ _ _ => True)
                   (.cases x [(.ctor ci cname, .unreach)]) := by
-                rw [PRWp.eq_4]
+                dsimp only [PRWp]
                 have he_x : (eraseCloEnvP ρP) x = some (eraseCloPVal pv) := by
                   simp [eraseCloEnvP, hρx]
                 have he_t : (eraseCloPVal pv).tag? = some ci :=
@@ -886,7 +888,8 @@ theorem cases_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
                     isTaggedPVal (eraseCloPVal pv) = true :=
                   fun h => (isTaggedPVal_eraseCloPVal pv).trans (hpr1.1 h)
                 cases (rf.ctx.sharedPreds.find? (·.1 == x)).map Prod.snd <;> cases ci <;>
-                  simpa [PRWpCtorAlts, PRWp] using hsc_e
+                  (dsimp only [PRWpCtorAlts, PRWp]; rw [ite_eq_left rfl]
+                   exact ⟨hsc_e, trivial⟩)
               let P_goal := HWp Δh rt retTy J rf.envH Qh Xh b σ
               have hwp_1 := cases_branch_step (Δh := HEnv.bot) (J := HJEnv.empty)
                 (rf := eraseCloFrame rf) (rf0 := eraseCloFrame rf)
@@ -930,9 +933,9 @@ theorem cases_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
                     (parentChildBacked_eraseClo_iff.mp hpcb_e') hsth'
                     (handlesInHeap_eraseCloObj_iff.mp hhih_e') hep' hsbv' hsbp'
                     (exclCtorHeap_eraseCloFrame_iff.mp hex_e') hsw hsh' hrs)
-              rw [HWp.eq_4] at hwp_1
+              dsimp only [HWp] at hwp_1
               rcases hwp_1 with ⟨tag', _, hca_e'⟩
-              simp only [HWpCtorAlts, HWpDfltAlts, HWp] at hca_e'
+              dsimp only [HWpCtorAlts, HWpDfltAlts, HWp] at hca_e'
               by_cases hteq' : ci = tag'
               · simp only [hteq', ↓reduceIte] at hca_e'; exact hca_e'
               · simp [hteq'] at hca_e'
@@ -968,8 +971,8 @@ theorem dec_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     HWp Δh rt retTy J rf.envH Qh Xh (.dec x n chk k) σ := by
   have hrc_iff := rcInvWith_iff.mp hrc
   have hinv_e := rcInv_erased_of_rcInvWith hrc
-  have hwf0 := hwf; rw [perceusHoCodeWf.eq_def] at hwf0
-  rw [PRWpHo.eq_12] at hpr
+  have hwf0 := hwf; dsimp only [perceusHoCodeWf] at hwf0
+  dsimp only [PRWpHo] at hpr
   cases hgx : rf.ctx.get? x with
   | none => simp [hgx] at hwf0
   | some v0 =>
@@ -996,12 +999,12 @@ theorem dec_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
           · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h6))))
       have hwf_u : perceusCodeWf (mkRcModEnv m) retTy jps rf.ctx sm
           (.dec x n chk .unreach) = true := by
-        rw [perceusCodeWf.eq_16]; simp only [hgx, hcons, Bool.and_eq_true]
-        exact ⟨⟨⟨⟨hwf0.1.1.1.1, hwf0.1.1.1.2⟩, hwf0.1.1.2⟩, hwf0.1.2⟩, rfl⟩
+        dsimp only [perceusCodeWf]; simp only [hgx, hcons, Bool.and_eq_true]
+        exact ⟨⟨⟨⟨hwf0.1.1.1.1, hwf0.1.1.1.2⟩, hwf0.1.1.2⟩, hwf0.1.2⟩, trivial⟩
       have hpr_u : PRWp m (mkRcModEnv m) retTy PResEnv.bot jps rf.ctx PResJEnv.empty
           (eraseCloEnvP ρP) rem wr rcr (fun _ _ _ _ => False) (fun _ _ _ _ => True)
           (.dec x n chk .unreach) := by
-        rw [PRWp.eq_12]; simp [hcons, hsafe_e, PRWp]
+        dsimp only [PRWp]; rw [hcons]; exact ⟨hsafe_e, trivial⟩
       let P_cont : HState → Prop := fun σ'_e =>
         ∀ (σ' : HState),
           σ'_e = eraseCloState σ' →
@@ -1022,7 +1025,7 @@ theorem dec_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
         (shadowOk_eraseClo hshd) (resStateInv_eraseCloState_iff.mpr hres)
         (fun {rf'_e} {σ'_e} _ _ hrc_e' hcl' hpo' hno' hpcb_e' hsth' hhih_e' hep_e'
             hsbv' hsbp' hex_e' _ _ hres_e' hrel => by
-          rw [HWp.eq_6]
+          dsimp only [HWp]
           intro σ' hσ'_eq hwf_σ' hsub hdeq_lift
           subst hσ'_eq
           rcases rf'_e with ⟨ctx', envP_e', envH', extH', ghostH'⟩
@@ -1046,7 +1049,7 @@ theorem dec_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
             (handlesInHeap_eraseCloObj_iff.mp hhih_e') hep' hsbv' hsbp'
             (exclCtorHeap_eraseCloFrame_iff.mp hex_e') hsm hsh'
             (resStateInv_eraseCloState_iff.mp hres_e') ⟨rfl, rfl, rfl, hcons⟩)
-      rw [HWp.eq_12] at hwp_e ⊢
+      dsimp only [HWp] at hwp_e ⊢
       dsimp only [eraseCloFrame] at hwp_e
       cases htbv : rf.envH.getTypedBV64? x with
       | none => simp [htbv] at hwp_e
@@ -1185,8 +1188,7 @@ theorem dec_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
               · exact Or.inl hev
             · exact Or.inl hnr
         exact hdecN_lift_ho hrc_iff.1.2
-          (fun σ1 hwf1 hsub1 hdeq1 h0 => by
-            rw [HWp.eq_6] at h0; exact h0 σ1 rfl hwf1 hsub1 hdeq1)
+          (fun σ1 hwf1 hsub1 hdeq1 h0 => h0 σ1 rfl hwf1 hsub1 hdeq1)
           n σ hrc_iff.1.2 hrc_iff.1.1.2.1
           (fun q hq => ⟨q, hq, objDataEq_refl q (hrc_iff.1.1.2.1 q hq)⟩)
           (fun q hq q' hq' hdeq_e => by
@@ -1225,7 +1227,7 @@ theorem sset_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
       HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
     HWp Δh rt retTy J rf.envH Qh Xh (.sset x n off y ty k) σ := by
   have hinv_e := rcInv_erased_of_rcInvWith hrc
-  rw [perceusHoCodeWf.eq_def] at hwf; rw [PRWpHo.eq_9] at hpr; rw [HWp.eq_9]
+  dsimp only [perceusHoCodeWf] at hwf; dsimp only [PRWpHo] at hpr; dsimp only [HWp]
   obtain ⟨vx, hgx, _, _, _, _, _, _⟩ := checkExcl_facts hchk
   obtain ⟨vy, hgy, hly_live⟩ := checkLive_facts hly
   simp only [Bool.and_eq_true, hgx, hgy, Bool.not_eq_true', beq_iff_eq] at hwf
@@ -1245,9 +1247,9 @@ theorem sset_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
         cases xv with
         | ctor cidx fs pscal =>
           cases hynat : yv.toNat? with
-          | none => simp [PVal.setScalar, hynat] at hset
+          | none => dsimp only [PVal.setScalar] at hset; rw [hynat] at hset; cases hset
           | some yNat =>
-            simp only [PVal.setScalar, hynat] at hset
+            dsimp only [PVal.setScalar] at hset; rw [hynat] at hset; dsimp only at hset
             by_cases hfs_le : fs.length ≤ n
             · simp only [hfs_le, ↓reduceIte] at hset
               by_cases hbd_p : 8 * (n - fs.length) + off + ty.toTTy.bytes ≤ pscal.length
@@ -1257,9 +1259,9 @@ theorem sset_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
                 simp only [hyid, hy_init, ↓reduceIte] at hy_shd
                 have hE_y : rf.envP y = some yv := hy_shd ▸ hρy
                 have hy_nc : noCloRec yv = true := by
-                  cases yv <;> try (simp [PVal.toNat?] at hynat; done)
+                  cases yv <;> try (cases hynat; done)
                   case ctor c0 fs0 sc0 =>
-                    cases fs0 <;> cases sc0 <;> simp [PVal.toNat?] at hynat; rfl
+                    cases fs0 <;> cases sc0 <;> first | rfl | cases hynat
                   all_goals rfl
                 obtain ⟨py0, wy0, hpy0, hwy0, hrep_y, _⟩ := hinv_e.2.2.2.1 vy hvy_m hly_live
                 dsimp only [eraseCloFrame, eraseCloEnvP] at hpy0 hwy0
@@ -1269,13 +1271,16 @@ theorem sset_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
                 have heval_y : (rf.envH.evalArgAt (.var y) ty).bind Word.toNat? = some yNat := by
                   have hty_bits : ∀ {t : LcTy}, t.isScalar = true → t.toTTy = Ty.bits t.width := by
                     intro t ht; cases t <;> simp [LcTy.isScalar, LcTy.toTTy, LcTy.width] at ht ⊢
-                  rcases hrep_y with ⟨bv0, hbv0, rfl⟩ | ⟨c0, h1, _, rfl⟩ | ⟨rfl, rfl⟩
-                  · subst hbv0; simp [HValEnv.evalArgAt, hyid ▸ hwy0, hty_bits hty_sc,
-                      Word.toNat?, PVal.toNat?] at hynat ⊢; exact hynat
-                  · subst h1; simp [HValEnv.evalArgAt, hyid ▸ hwy0, hty_bits hty_sc,
-                      Word.toNat?, PVal.toNat?] at hynat ⊢; exact hynat
-                  · simp [HValEnv.evalArgAt, hyid ▸ hwy0, hty_bits hty_sc,
-                      Word.toNat?, PVal.toNat?] at hynat ⊢; exact hynat
+                  rcases hrep_y with ⟨bv0, hbv0, rfl⟩ | ⟨c0, h1, hlt_c0, rfl⟩ | ⟨rfl, rfl⟩
+                  · subst hbv0; dsimp only [PVal.toNat?] at hynat
+                    simp [HValEnv.evalArgAt, hyid ▸ hwy0, hty_bits hty_sc,
+                      Word.toNat?] at hynat ⊢; exact hynat
+                  · subst h1; dsimp only [PVal.toNat?] at hynat
+                    simp [HValEnv.evalArgAt, hyid ▸ hwy0, hty_bits hty_sc,
+                      Word.toNat?, Nat.mod_eq_of_lt hlt_c0] at hynat ⊢; exact hynat
+                  · dsimp only [PVal.toNat?] at hynat
+                    simp [HValEnv.evalArgAt, hyid ▸ hwy0, hty_bits hty_sc,
+                      Word.toNat?] at hynat ⊢; exact hynat
                 let nbytes := ty.toTTy.bytes
                 let patch := writeNatLE yNat nbytes
                 have hpat_len : patch.length = nbytes := writeNatLE_length _ nbytes
@@ -1301,7 +1306,7 @@ theorem sset_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
                 · simpa [patch, nbytes] using hwp_k
               · simp [hbd_p] at hset
             · simp [hfs_le] at hset
-        | _ => simp [PVal.setScalar] at hset
+        | _ => cases yv.toNat? <;> cases hset
 theorem setTag_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {J : HJEnv} {Jp : PResJEnv} {Q : PResPost} {Xp : PResXPost}
     {Qh : HPost} {Xh : HXPost} {jps : List RcJpInfo} {rf0 rf : RcFrame} {σ0 σ : HState}
@@ -1328,7 +1333,7 @@ theorem setTag_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv
       HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
     HWp Δh rt retTy J rf.envH Qh Xh (.setTag x cidx k) σ := by
   have hrc_iff := rcInvWith_iff.mp hrc
-  rw [perceusHoCodeWf.eq_def] at hwf; rw [PRWpHo.eq_10] at hpr; rw [HWp.eq_10]
+  dsimp only [perceusHoCodeWf] at hwf; dsimp only [PRWpHo] at hpr; dsimp only [HWp]
   obtain ⟨vx, hgx, hno, hpers, hrt, hown1, hex, hlx⟩ := checkExcl_facts hchk
   simp only [Bool.and_eq_true, decide_eq_true_eq, hgx, Bool.not_eq_true'] at hwf
   rcases hwf with ⟨⟨hcidx_le, hvx_ns, hvx_nt_b⟩, hwf_k⟩
@@ -1417,7 +1422,7 @@ theorem oset_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     HWp Δh rt retTy J rf.envH Qh Xh (.oset x i y k) σ := by
   have hrc_iff := rcInvWith_iff.mp hrc
   have hinv_e := rcInv_erased_of_rcInvWith hrc
-  rw [perceusHoCodeWf.eq_def] at hwf; rw [PRWpHo.eq_7] at hpr; rw [HWp.eq_7]
+  dsimp only [perceusHoCodeWf] at hwf; dsimp only [PRWpHo] at hpr; dsimp only [HWp]
   obtain ⟨vx, hgx, hno, hpers, hrt, hown1, hex, hlx⟩ := checkExcl_facts hchk
   cases hcons : rf.ctx.consumeArg y with
   | error _ => simp [hcons] at hwf
@@ -1773,7 +1778,7 @@ theorem perceus_code_sim_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh :
   match c with
   | .unreach =>
     intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hpr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hx
-    rw [PRWpHo.eq_6] at hpr; rw [HWp.eq_6]; exact hx hpr
+    dsimp only [PRWpHo] at hpr; dsimp only [HWp]; exact hx hpr
   | .ret a =>
     intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hcc hwf hpr hrc hcl hpo hno _ _ _ hep _ _ _ _
       hsh hres _ _ _ _ hq _
@@ -1808,7 +1813,7 @@ theorem perceus_code_sim_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh :
     intro _ _ _ _ _ _ jpsOk _ rf _ σ _ _ _ _ _ _ hcc hwf hpr hrc hcl hpo hno hpcb hsth hhih hep
       hsbv hsbp hex hsmwf hsh hres hjsc hjok hjmut hpb hq hx
     have hclv_x : rf.ctx.checkLive x = .ok () := by
-      rw [checkCode.eq_4] at hcc
+      dsimp only [checkCode] at hcc
       cases hclv : rf.ctx.checkLive x with
       | error _ => rw [hclv] at hcc; cases hcc
       | ok _ => rfl
@@ -1827,7 +1832,7 @@ theorem perceus_code_sim_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh :
     have hjmut' : ∀ e ∈ jpsOk,
         jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars b = true :=
       fun e he => by
-        have h0 := hjmut e he; rw [jpLiveNoMut.eq_7] at h0
+        have h0 := hjmut e he; dsimp only [jpLiveNoMut] at h0
         exact jpAltsLiveNoMut_mem h0 hmem
     have hlt_b : sizeOf b < 1 + x + sizeOf alts := by
       have := List.sizeOf_lt_of_mem hmem; simp_all; omega
@@ -1888,7 +1893,7 @@ theorem perceus_code_sim_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh :
     intro _ _ _ _ _ _ jpsOk _ rf _ _ _ _ _ _ _ jumps hcc hwf hpr hrc hcl hpo hno hpcb hsth
       hhih hep hsbv hsbp hex hsmwf hsh hres hjsc hjok hjmut hpb hq hx
     have hnd0 := (rcInvWith_iff.mp hrc).2.1
-    rw [checkCode.eq_12] at hcc
+    dsimp only [checkCode] at hcc
     obtain ⟨ctx0, hcons0, hcc0⟩ := except_bind_ok hcc
     refine dec_step_ho hwf hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsmwf hsh hres ?_
     intro rf' σ' hwf' hpr' hrc' hcl' hpo' hno' hpcb' hsth' hhih' hep' hsbv' hsbp' hex'
@@ -1910,7 +1915,7 @@ theorem perceus_code_sim_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh :
     intro _ _ _ _ _ _ jpsOk _ rf _ _ sm _ _ _ _ jumps hcc hwf hpr hrc hcl hpo hno hpcb hsth
       hhih hep hsbv hsbp hex hsmwf hsh hres hjsc hjok hjmut hpb hq hx
     have hnd0 := (rcInvWith_iff.mp hrc).2.1
-    rw [checkCode.eq_13] at hcc
+    dsimp only [checkCode] at hcc
     obtain ⟨_, hchk, hrest⟩ := except_bind_ok hcc
     obtain ⟨ctx0, hcons0, hcc0⟩ := except_bind_ok hrest
     refine del_step_ho hwf hchk hpr hrc hcl hpo hno hpcb hsth hhih hep hres ?_
@@ -1937,7 +1942,7 @@ theorem perceus_code_sim_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh :
     intro _ _ _ _ _ _ jpsOk _ rf _ _ _ _ _ _ _ jumps hcc hwf hpr hrc hcl hpo hno hpcb hsth
       hhih hep hsbv hsbp hex hsmwf hsh hres hjsc hjok hjmut hpb hq hx
     have hnd0 := (rcInvWith_iff.mp hrc).2.1
-    rw [checkCode.eq_7] at hcc
+    dsimp only [checkCode] at hcc
     obtain ⟨_, hchk, hrest⟩ := except_bind_ok hcc
     obtain ⟨ctx1, hcons1, hcc1⟩ := except_bind_ok hrest
     refine oset_step_ho hwf hchk hpr hrc hcl hpo hno hpcb hsth hhih hep hsbv hex hsmwf hsh hres ?_

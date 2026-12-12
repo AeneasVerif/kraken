@@ -98,7 +98,7 @@ namespace VM
   | .mov d a | .cmpI _ d a _ _ | .zext d a | .sext d a _ _ | .trunc d a _
   | .clz d a _ | .ctz d a _ | .popcnt d a | .bswap d a _ =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a
-  | .movI d _ | .stackAddr d _ =>
+  | .movI d _ | .stackAddr d _ | .roAddr d _ =>
     Frame.SlotOk s.hi d
   | .select d c a b =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi c ∧ Frame.SlotOk s.hi a ∧ Frame.SlotOk s.hi b
@@ -179,6 +179,18 @@ namespace VM
                 callee.arity = arity ∧ callee.retCount = retCount ∧
                   Frame.SliceOk s.hi argBase callee.arity ∧
                   callee.arity.toNat ≤ callee.numSlots.toNat
+  | .callInd ptrSlot argBase _ arity retCount =>
+    Frame.SlotOk s.hi ptrSlot ∧
+      ∀ (hhi : s.hi.size < USize.size) (hptr : Frame.SlotOk s.hi ptrSlot),
+        let vptr := Frame.get s.hi ptrSlot hptr hhi
+        let fnIdx := (vptr >>> 3).toUInt32
+        decodeFnHandle? vptr = some fnIdx ∧
+          fnIdx.toNat < P.fns.size ∧
+          ∀ (hfn : fnIdx.toNat < P.fns.size),
+            let callee := P.fns[fnIdx.toNat]'hfn
+            callee.arity = arity ∧ callee.retCount = retCount ∧
+              Frame.SliceOk s.hi argBase callee.arity ∧
+              callee.arity.toNat ≤ callee.numSlots.toNat
   | .ret resBase =>
     Frame.SliceOk s.hi resBase s.retCount ∧
       match s.stk with

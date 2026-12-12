@@ -65,22 +65,20 @@ private noncomputable def cbsCs0 : List (CompiledChunk x64Target x64LegalTarget 
   , ⟨cbsCbbX64Cert.aux.c4_ext, cbsCbbX64Cert.aux.c4_fns,
       cbsCbbX64Cert.aux.c4_hints, 4096, cbsCbbX64Cert.aux.c4_compiled⟩
   , ⟨cbsCbbX64Cert.aux.c5_ext, cbsCbbX64Cert.aux.c5_fns,
-      cbsCbbX64Cert.aux.c5_hints, 4096, cbsCbbX64Cert.aux.c5_compiled⟩ ]
-
-private noncomputable def cbsCs1 : List (CompiledChunk x64Target x64LegalTarget [] 0) :=
-  [ ⟨cbsCbbX64Cert.aux.c6_ext, cbsCbbX64Cert.aux.c6_fns,
+      cbsCbbX64Cert.aux.c5_hints, 4096, cbsCbbX64Cert.aux.c5_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c6_ext, cbsCbbX64Cert.aux.c6_fns,
       cbsCbbX64Cert.aux.c6_hints, 4096, cbsCbbX64Cert.aux.c6_compiled⟩
   , ⟨cbsCbbX64Cert.aux.c7_ext, cbsCbbX64Cert.aux.c7_fns,
       cbsCbbX64Cert.aux.c7_hints, 4096, cbsCbbX64Cert.aux.c7_compiled⟩
   , ⟨cbsCbbX64Cert.aux.c8_ext, cbsCbbX64Cert.aux.c8_fns,
       cbsCbbX64Cert.aux.c8_hints, 4096, cbsCbbX64Cert.aux.c8_compiled⟩
   , ⟨cbsCbbX64Cert.aux.c9_ext, cbsCbbX64Cert.aux.c9_fns,
-      cbsCbbX64Cert.aux.c9_hints, 4096, cbsCbbX64Cert.aux.c9_compiled⟩
-  , ⟨cbsCbbX64Cert.aux.c10_ext, cbsCbbX64Cert.aux.c10_fns,
-      cbsCbbX64Cert.aux.c10_hints, 4096, cbsCbbX64Cert.aux.c10_compiled⟩ ]
+      cbsCbbX64Cert.aux.c9_hints, 4096, cbsCbbX64Cert.aux.c9_compiled⟩ ]
 
-private noncomputable def cbsCs2 : List (CompiledChunk x64Target x64LegalTarget [] 0) :=
-  [ ⟨cbsCbbX64Cert.aux.c11_ext, cbsCbbX64Cert.aux.c11_fns,
+private noncomputable def cbsCs1 : List (CompiledChunk x64Target x64LegalTarget [] 0) :=
+  [ ⟨cbsCbbX64Cert.aux.c10_ext, cbsCbbX64Cert.aux.c10_fns,
+      cbsCbbX64Cert.aux.c10_hints, 4096, cbsCbbX64Cert.aux.c10_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c11_ext, cbsCbbX64Cert.aux.c11_fns,
       cbsCbbX64Cert.aux.c11_hints, 4096, cbsCbbX64Cert.aux.c11_compiled⟩
   , ⟨cbsCbbX64Cert.aux.c12_ext, cbsCbbX64Cert.aux.c12_fns,
       cbsCbbX64Cert.aux.c12_hints, 4096, cbsCbbX64Cert.aux.c12_compiled⟩
@@ -89,21 +87,57 @@ private noncomputable def cbsCs2 : List (CompiledChunk x64Target x64LegalTarget 
   , ⟨cbsCbbX64Cert.aux.c14_ext, cbsCbbX64Cert.aux.c14_fns,
       cbsCbbX64Cert.aux.c14_hints, 4096, cbsCbbX64Cert.aux.c14_compiled⟩
   , ⟨cbsCbbX64Cert.aux.c15_ext, cbsCbbX64Cert.aux.c15_fns,
-      cbsCbbX64Cert.aux.c15_hints, 4096, cbsCbbX64Cert.aux.c15_compiled⟩ ]
-
-private noncomputable def cbsCs3 : List (CompiledChunk x64Target x64LegalTarget [] 0) :=
-  [ ⟨cbsCbbX64Cert.aux.c16_ext, cbsCbbX64Cert.aux.c16_fns,
+      cbsCbbX64Cert.aux.c15_hints, 4096, cbsCbbX64Cert.aux.c15_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c16_ext, cbsCbbX64Cert.aux.c16_fns,
       cbsCbbX64Cert.aux.c16_hints, 4096, cbsCbbX64Cert.aux.c16_compiled⟩
   , ⟨cbsCbbX64Cert.aux.c17_ext, cbsCbbX64Cert.aux.c17_fns,
       cbsCbbX64Cert.aux.c17_hints, 4096, cbsCbbX64Cert.aux.c17_compiled⟩
   , ⟨cbsCbbX64Cert.aux.c18_ext, cbsCbbX64Cert.aux.c18_fns,
       cbsCbbX64Cert.aux.c18_hints, 4096, cbsCbbX64Cert.aux.c18_compiled⟩
   , ⟨cbsCbbX64Cert.aux.c19_ext, cbsCbbX64Cert.aux.c19_fns,
-      cbsCbbX64Cert.aux.c19_hints, 4096, cbsCbbX64Cert.aux.c19_compiled⟩
-  , ⟨cbsCbbX64Cert.aux.c20_ext, cbsCbbX64Cert.aux.c20_fns,
+      cbsCbbX64Cert.aux.c19_hints, 4096, cbsCbbX64Cert.aux.c19_compiled⟩ ]
+
+private noncomputable def cbsCs2 : List (CompiledChunk x64Target x64LegalTarget [] 0) :=
+  [ ⟨cbsCbbX64Cert.aux.c20_ext, cbsCbbX64Cert.aux.c20_fns,
       cbsCbbX64Cert.aux.c20_hints, 4096, cbsCbbX64Cert.aux.c20_compiled⟩
   , ⟨cbsCbbX64Cert.aux.c21_ext, cbsCbbX64Cert.aux.c21_fns,
-      cbsCbbX64Cert.aux.c21_hints, 4096, cbsCbbX64Cert.aux.c21_compiled⟩ ]
+      cbsCbbX64Cert.aux.c21_hints, 4096, cbsCbbX64Cert.aux.c21_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c22_ext, cbsCbbX64Cert.aux.c22_fns,
+      cbsCbbX64Cert.aux.c22_hints, 4096, cbsCbbX64Cert.aux.c22_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c23_ext, cbsCbbX64Cert.aux.c23_fns,
+      cbsCbbX64Cert.aux.c23_hints, 4096, cbsCbbX64Cert.aux.c23_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c24_ext, cbsCbbX64Cert.aux.c24_fns,
+      cbsCbbX64Cert.aux.c24_hints, 4096, cbsCbbX64Cert.aux.c24_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c25_ext, cbsCbbX64Cert.aux.c25_fns,
+      cbsCbbX64Cert.aux.c25_hints, 4096, cbsCbbX64Cert.aux.c25_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c26_ext, cbsCbbX64Cert.aux.c26_fns,
+      cbsCbbX64Cert.aux.c26_hints, 4096, cbsCbbX64Cert.aux.c26_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c27_ext, cbsCbbX64Cert.aux.c27_fns,
+      cbsCbbX64Cert.aux.c27_hints, 4096, cbsCbbX64Cert.aux.c27_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c28_ext, cbsCbbX64Cert.aux.c28_fns,
+      cbsCbbX64Cert.aux.c28_hints, 4096, cbsCbbX64Cert.aux.c28_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c29_ext, cbsCbbX64Cert.aux.c29_fns,
+      cbsCbbX64Cert.aux.c29_hints, 4096, cbsCbbX64Cert.aux.c29_compiled⟩ ]
+
+private noncomputable def cbsCs3 : List (CompiledChunk x64Target x64LegalTarget [] 0) :=
+  [ ⟨cbsCbbX64Cert.aux.c30_ext, cbsCbbX64Cert.aux.c30_fns,
+      cbsCbbX64Cert.aux.c30_hints, 4096, cbsCbbX64Cert.aux.c30_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c31_ext, cbsCbbX64Cert.aux.c31_fns,
+      cbsCbbX64Cert.aux.c31_hints, 4096, cbsCbbX64Cert.aux.c31_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c32_ext, cbsCbbX64Cert.aux.c32_fns,
+      cbsCbbX64Cert.aux.c32_hints, 4096, cbsCbbX64Cert.aux.c32_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c33_ext, cbsCbbX64Cert.aux.c33_fns,
+      cbsCbbX64Cert.aux.c33_hints, 4096, cbsCbbX64Cert.aux.c33_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c34_ext, cbsCbbX64Cert.aux.c34_fns,
+      cbsCbbX64Cert.aux.c34_hints, 4096, cbsCbbX64Cert.aux.c34_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c35_ext, cbsCbbX64Cert.aux.c35_fns,
+      cbsCbbX64Cert.aux.c35_hints, 4096, cbsCbbX64Cert.aux.c35_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c36_ext, cbsCbbX64Cert.aux.c36_fns,
+      cbsCbbX64Cert.aux.c36_hints, 4096, cbsCbbX64Cert.aux.c36_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c37_ext, cbsCbbX64Cert.aux.c37_fns,
+      cbsCbbX64Cert.aux.c37_hints, 4096, cbsCbbX64Cert.aux.c37_compiled⟩
+  , ⟨cbsCbbX64Cert.aux.c38_ext, cbsCbbX64Cert.aux.c38_fns,
+      cbsCbbX64Cert.aux.c38_hints, 4096, cbsCbbX64Cert.aux.c38_compiled⟩ ]
 
 private noncomputable def cbsDs0 : _root_.Program := chunksCode cbsCs0
 private noncomputable def cbsDs1 : _root_.Program := chunksCode cbsCs1
@@ -149,14 +183,46 @@ x64_chain_image cbsCbbX64Img := cbsCbbX64Cert.code
   using cbsCbbX64Meta
   proof cbsCbbX64Code_eq_flatten
 
-theorem cbsCbbX64_abiClean : abiClean cbsCbbX64Cert.code = true := by t_kernel_rfl
+private theorem abiClean_append (a b : _root_.Program)
+    (ha : abiClean a = true) (hb : abiClean b = true) : abiClean (a ++ b) = true := by
+  rw [abiClean_iff_forall] at ha hb ⊢
+  intro d hd; rcases List.mem_append.mp hd with h | h
+  · exact ha d h
+  · exact hb d h
+
+private theorem noBareRelLabelProg_append (a b : _root_.Program)
+    (ha : noBareRelLabelProg a = true) (hb : noBareRelLabelProg b = true) :
+    noBareRelLabelProg (a ++ b) = true := by
+  unfold noBareRelLabelProg at ha hb ⊢
+  rw [List.all_append, ha, hb]
+  rfl
+
+private theorem cbsDs0_abi : abiClean cbsDs0 = true := by t_kernel_rfl
+private theorem cbsDs1_abi : abiClean cbsDs1 = true := by t_kernel_rfl
+private theorem cbsDs2_abi : abiClean cbsDs2 = true := by t_kernel_rfl
+private theorem cbsDs3_abi : abiClean cbsDs3 = true := by t_kernel_rfl
+
+theorem cbsCbbX64_abiClean : abiClean cbsCbbX64Cert.code = true := by
+  rw [cbsCbbX64Code_eq_flatten]
+  simp only [List.flatten_cons, List.flatten_nil, List.append_nil]
+  exact abiClean_append _ _ cbsDs0_abi
+    (abiClean_append _ _ cbsDs1_abi (abiClean_append _ _ cbsDs2_abi cbsDs3_abi))
+
+private theorem cbsDs0_nbr : noBareRelLabelProg cbsDs0 = true := by t_kernel_rfl
+private theorem cbsDs1_nbr : noBareRelLabelProg cbsDs1 = true := by t_kernel_rfl
+private theorem cbsDs2_nbr : noBareRelLabelProg cbsDs2 = true := by t_kernel_rfl
+private theorem cbsDs3_nbr : noBareRelLabelProg cbsDs3 = true := by t_kernel_rfl
 
 theorem cbsCbbX64_noBareRelLabel :
     ∀ base : Int64, base.toUInt64.toNat + cbsCbbX64Img.text.size < 2 ^ 64 →
       noBareRelLabelProg (cbsCbbX64Img.hostOf base).prog = true := by
   intro _ _
   change noBareRelLabelProg cbsCbbX64Cert.code = true
-  t_kernel_rfl
+  rw [cbsCbbX64Code_eq_flatten]
+  simp only [List.flatten_cons, List.flatten_nil, List.append_nil]
+  exact noBareRelLabelProg_append _ _ cbsDs0_nbr
+    (noBareRelLabelProg_append _ _ cbsDs1_nbr
+      (noBareRelLabelProg_append _ _ cbsDs2_nbr cbsDs3_nbr))
 
 noncomputable def cbsCbbX64Real : Realization byteSem cbsCbbUnit :=
   realizeLinked cbsCbbUnit cbsCbbX64Cert (by decide) cbsCbbX64Img
@@ -195,15 +261,12 @@ theorem cbsCbbX64_consistent {label ctx : List UInt8}
 
 /-! ## 2. Strict `<= std3` Kernel Axiom Audit -/
 
-#assert_std3 cbsCbbX64Cert
-#assert_std3 cbsCbbX64Img.valid
-#assert_std3 cbsCbbX64Img.chain
-#assert_std3 cbsCbbX64Img.loaded
-#assert_std3 cbsCbbX64_abiClean
-#assert_std3 cbsCbbX64_noBareRelLabel
-#assert_std3 cbsCbbX64Real
-#assert_std3 cbsCbbX64_sound
-#assert_std3 cbsCbbX64_exists_returns
-#assert_std3 cbsCbbX64_consistent
+private noncomputable def cbsCbbX64_std3_bundle :=
+  PProd.mk cbsCbbX64Cert <| PProd.mk cbsCbbX64Img.valid <| PProd.mk cbsCbbX64Img.chain <|
+  PProd.mk cbsCbbX64Img.loaded <| PProd.mk cbsCbbX64_abiClean <|
+  PProd.mk cbsCbbX64_noBareRelLabel <| PProd.mk cbsCbbX64Real <|
+  PProd.mk (@cbsCbbX64_sound) <| PProd.mk (@cbsCbbX64_exists_returns) (@cbsCbbX64_consistent)
+
+#assert_std3 cbsCbbX64_std3_bundle
 
 end LeanQbeTest.T.BoringSslTls13CbsX64Test

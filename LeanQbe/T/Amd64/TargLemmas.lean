@@ -93,6 +93,8 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   epilogueVzero _ hvz l := by cases hvz; exact x64VzeroUpper_noLab l
   roAddr fn rd sym hfn l := by cases hfn; exact x64SymAddr_noLab sym rd l
   spOff _ rd off h l := by cases h; exact x64SpOff_noLab rd off l
+  callInd r fn hr hfn l := by cases hr; cases hfn; exact x64CallReg_noLab .rax l
+  fnAddr fn rd sym hfn l := by cases hfn; exact x64SymAddr_noLab sym rd l
   exitJmp := x64ExitJmp_noLab
   ret := x64Ret_noLab
   postPair_label_mem := x64LayoutDirs_label_mem_or_syn
@@ -121,6 +123,30 @@ theorem x64_postPair_lowerFn_tables_correct
     x64Target.FnSpec host f.name (Func.spec Γ f.body) n nX :=
   x64_lowerFn_layout_tables_correct x64LabelClean host hints E tables f Γ n nX bound
     hwf hl hc hu hfr hn hcal hex htables
+
+/-- Generalized SLRO + tables + `.fnAddr`/`.callInd` soundness for `x64Target.toIsa.postPair`. -/
+theorem x64_postPair_lowerFn_gen_correct
+    (host : x64Mach.Host) (hints : x64Target.toIsa.Hints) (E : Rega.Ext)
+    (tables : List CallTable) (ro : RoState) (f : Fn) (Γ : Env) (Ψ : CodeSpecEnv)
+    (n nX indBound : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn x64Target.toIsa hints E f tables = .ok origCode)
+    (hc : (x64Target.toIsa.postPair origCode).IsInfixAt (x64Mach.prog host) k₀)
+    (hu : x64Target.LabelsUnique host) (hfr : Rega.effFrame x64Target.toIsa hints E tables ≤ n)
+    (hn : n + x64Frame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      x64Target.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame x64Target.toIsa hints E tables + x64Frame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → x64Target.Defined host g ∧ nX ≤ n)
+    (htables : x64Target.TablesOk host tables) (hro : x64Target.RoAddrOk host ro)
+    (hca : x64Target.CodeAddrOk host ro)
+    (hcs : E.hasCallInd = true →
+      x64Target.CodeSpecOk host ro Ψ indBound nX ∧
+        Rega.effFrame x64Target.toIsa hints E tables + x64Frame.raBytes + indBound ≤ n) :
+    x64Target.FnSpecGen host (some ro) (x64Mach.labelAddr host f.name)
+      (Func.specRoInd ro Γ Ψ f.body) n nX :=
+  x64_lowerFn_layout_gen_correct x64LabelClean host hints E tables ro f Γ Ψ n nX indBound bound
+    hwf hl hc hu hfr hn hcal hex htables hro hca hcs
 
 /-- Tables + SLRO `.rodata` sibling of `x64PostPairOk.lowerFn_correct` for `x64LayoutDirs`. -/
 theorem x64_postPair_lowerFn_tables_ro_correct

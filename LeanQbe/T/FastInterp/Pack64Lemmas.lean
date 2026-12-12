@@ -182,7 +182,7 @@ private theorem runPackedLoop_refines_runSafeSlow_in (P : Prog) (pp : PackedProg
         have hz : w.size < packWordsLimit := hp.2.2.2.1
         have hf : pcByte.toNat + 8 ≤ w.size := hspec.2.1
         have hOp : pb0 w hf = 70 := hspec.2.2
-        have hcall : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0⟩
+        have hcall : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0, 0⟩
             ⟨pcByte >>> 3, hi, mem, bank.toStack, bank.retCount⟩
             (.call (pimm w pcByte hf hz) (ps1 w pcByte hf hz) (ps2 w pcByte hf hz)) :=
           let ⟨_, hdec, hins⟩ := packLoopInv_decBase inv hOp rfl
@@ -234,7 +234,7 @@ private theorem runPackedLoop_refines_runSafeSlow_in (P : Prog) (pp : PackedProg
         have hz : w.size < packWordsLimit := hp.2.2.2.1
         have hf : pcByte.toNat + 8 ≤ w.size := hspec.2.1
         have hOp : pb0 w hf = 68 := hspec.2.2
-        have hret : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0⟩
+        have hret : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0, 0⟩
             ⟨pcByte >>> 3, hi, mem, bank.toStack, bank.retCount⟩
             (.ret (ps1 w pcByte hf hz)) :=
           let ⟨_, hdec, hins⟩ := packLoopInv_decBase inv hOp rfl
@@ -425,7 +425,7 @@ private theorem runPackedLoop_mem_size_in (P : Prog) (pp : PackedProg)
         have hz : w.size < packWordsLimit := hp.2.2.2.1
         have hf : pcByte.toNat + 8 ≤ w.size := hspec.2.1
         have hOp : pb0 w hf = 70 := hspec.2.2
-        have hcall : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0⟩
+        have hcall : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0, 0⟩
             ⟨pcByte >>> 3, hi, mem, bank.toStack, bank.retCount⟩
             (.call (pimm w pcByte hf hz) (ps1 w pcByte hf hz) (ps2 w pcByte hf hz)) :=
           let ⟨_, hdec, hins⟩ := packLoopInv_decBase inv hOp rfl
@@ -477,7 +477,7 @@ private theorem runPackedLoop_mem_size_in (P : Prog) (pp : PackedProg)
         have hz : w.size < packWordsLimit := hp.2.2.2.1
         have hf : pcByte.toNat + 8 ≤ w.size := hspec.2.1
         have hOp : pb0 w hf = 68 := hspec.2.2
-        have hret : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0⟩
+        have hret : VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0, 0⟩
             ⟨pcByte >>> 3, hi, mem, bank.toStack, bank.retCount⟩
             (.ret (ps1 w pcByte hf hz)) :=
           let ⟨_, hdec, hins⟩ := packLoopInv_decBase inv hOp rfl

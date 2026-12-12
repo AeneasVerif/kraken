@@ -450,7 +450,7 @@ public theorem bwen_vsolv_code_convergence_sound
     (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
     (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
     (R : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv))
-    (hρPos : 0 < R.ρMin) (hcEq : R.cMin = R.ρMin)
+    (hρPos : 0 < R.ρMin) (hρLe : R.ρMin ≤ R.cMin)
     {βstar : RVec P.p} {H0 : Rat}
     (hstar : (P.toBwenProblem loVal hiVal hlo hhi hcurv).BoxFeas βstar)
     (hH0 : (P.toBwenProblem loVal hiVal hlo hhi hcurv).obj
@@ -480,7 +480,7 @@ public theorem bwen_vsolv_code_convergence_sound
   have hcw := hConv ⟨ows, htakeHdr ▸ hows, hne0⟩ hi pws aws P hpBytes hdecP haBytes
   obtain ⟨betaWs, hbl, hbb, htier⟩ := hcw
   have hres := htier hng0 htolFin htolNN hMaxLt loVal hiVal hlo hhi hcurv R βstar H0
-    hstar hH0 hH0nn (Or.inl ⟨hρPos, hcEq, hFloor, hBudget⟩)
+    hstar hH0 hH0nn (Or.inl ⟨hρPos, hρLe, hFloor, hBudget⟩)
   exact ⟨outBs, betaWs, houts, hbl, htakeBeta ▸ hbb, hres⟩
 
 /-- **End-to-End Code-Level Convex (`ρ = 0`, Finite Box) `O(1/K)` Convergence

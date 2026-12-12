@@ -121,6 +121,18 @@ syntax (name := tacFjumps) "fjumps" : tactic
 syntax (name := grindPeelBlocks) "peel_blocks" : grind
 syntax (name := tacPeelBlocks) "peel_blocks" : tactic
 
+syntax (name := grindFjoinBool) "fjoin_bool" ppSpace colGt term : grind
+syntax (name := tacFjoinBool) "fjoin_bool" ppSpace colGt term : tactic
+
+syntax (name := grindFjoinFwd) "fjoin_fwd" : grind
+syntax (name := tacFjoinFwd) "fjoin_fwd" : tactic
+
+syntax (name := tacFjoinElif) "fjoin_elif" : tactic
+
+syntax (name := tacFwhileVars) "fwhile_vars"
+  ppSpace "(" &"μ" " := " term ")" ppSpace "(" &"inv" " := " term ")" : tactic
+syntax (name := tacFjoinVars) "fjoin_vars" ppSpace "(" &"inv" " := " term ")" : tactic
+
 end
 
 meta section
@@ -211,6 +223,26 @@ open Lean.Elab.Tactic.Grind (GrindTactic)
 
 @[grind_tactic grindPeelBlocks] public def evalPeelBlocks : GrindTactic := evalPeelBlocksImpl
 @[tactic tacPeelBlocks] public def evalTacPeelBlocks : Tactic := evalTacPeelBlocksImpl
+
+@[tactic tacFjoinBool] public def evalTacFjoinBool : Tactic := fun stx => do
+  let `(tactic| fjoin_bool $pStx) := stx | throwUnsupportedSyntax
+  evalTacFjoinBoolImpl pStx
+
+@[grind_tactic grindFjoinBool] public def evalGrindFjoinBool : GrindTactic := fun stx => do
+  let `(grind| fjoin_bool $pStx) := stx | throwUnsupportedSyntax
+  evalGrindFjoinBoolImpl pStx
+
+@[tactic tacFjoinFwd] public def evalTacFjoinFwd : Tactic := evalTacFjoinFwdImpl
+@[grind_tactic grindFjoinFwd] public def evalGrindFjoinFwd : GrindTactic := evalGrindFjoinFwdImpl
+@[tactic tacFjoinElif] public def evalTacFjoinElif : Tactic := evalTacFjoinElifImpl
+
+@[tactic tacFwhileVars] public def evalTacFwhileVars : Tactic := fun stx => do
+  let `(tactic| fwhile_vars (μ := $muStx) (inv := $invStx)) := stx | throwUnsupportedSyntax
+  evalTacFwhileVarsImpl muStx invStx
+
+@[tactic tacFjoinVars] public def evalTacFjoinVars : Tactic := fun stx => do
+  let `(tactic| fjoin_vars (inv := $invStx)) := stx | throwUnsupportedSyntax
+  evalTacFjoinVarsImpl invStx
 
 end
 

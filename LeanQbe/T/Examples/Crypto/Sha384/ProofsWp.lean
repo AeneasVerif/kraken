@@ -296,7 +296,8 @@ private theorem collapse_ctx320 {ctx : BitVec 64} {stW : List (BitVec 64)} {blkB
     (by rw [show BitVec.ofNat 64 192 = 192#64 from rfl]; exact sep_ac h3)
 private theorem ctxFinal_finish_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hCompW : Γ.Has "sha512_compress_w" sha512CompressWSpec) (hStoreBe : Γ.Has "sha384_store_be"
-      sha384StoreBeSpec) {out ctx kptr : BitVec 64} {s1 : State512} {pfx sfx : List UInt8}
+      sha384StoreBeSpec) (hZero : Γ.Has "sha384_memzero" sha384MemzeroSpec)
+    {out ctx kptr : BitVec 64} {s1 : State512} {pfx sfx : List UInt8}
     {hi lo : BitVec 64} {acc : List UInt8} {R : Mem 64 → Prop} {m : Mem 64} (hp : pfx.length = 112)
     (hs : sfx.length = 16) (hfin : sha512Compress s1 (Block512.ofBytesBE (pfx ++ u64ToBytesBE hi ++
       u64ToBytesBE lo)) = sha384State acc) (hm : (bytes (ctx + 64) (pfx ++ sfx) ⋆ (array64 ctx
@@ -306,7 +307,8 @@ private theorem ctxFinal_finish_wp {Γ : Env} {Q : Post []} {X : XPost}
     storeOk m i64 (ctx + 64#64 + 112#64) ∧ storeOk m1 i64 (ctx + 64#64 + 120#64) ∧ wp Γ Q X
       (.call (as := [i64, i64, i64, i64]) (bs := []) "sha512_compress_w" (.var ctx, .var (ctx +
         64#64), .var kptr, .var (ctx + 192#64), ()) fun _ => .call (as := [i64, i64]) (bs := [])
-        "sha384_store_be" (.var out, .var ctx, ()) fun _ => .ret ())
+        "sha384_store_be" (.var out, .var ctx, ()) fun _ => .call (as := [i64, i64]) (bs := [])
+        "sha384_memzero" (.var ctx, .imm 320, ()) fun _ => .ret ())
       (storeMem m1 i64 (ctx + 64#64 + 120#64) (bswapBits lo)) := by
   obtain ⟨hok1, hok2, hm3⟩ := store_u64_be_112_120 (buf := ctx + 64#64) hp hs (hi := hi) (lo := lo)
     hm
@@ -320,10 +322,12 @@ private theorem ctxFinal_finish_wp {Γ : Env} {Q : Post []} {X : XPost}
       m5) ⟨sha384State acc, bytes (ctx + 64) blk ⋆ region (ctx + 192) 128 ⋆ array64 kptr
         k512Words ⋆ R, by dsimp only [vals, Arg.val]; exact sep_ac hm4, fun _ h => h⟩
     fun () m5 hm5 => ?_
-  t_wp_unfold
-  exact hQ m5 (sep_ac (collapse_ctx320 (ctx := ctx) (stW := (sha384State acc).toList) (blkBs := blk)
+  have hm5r := collapse_ctx320 (ctx := ctx) (stW := (sha384State acc).toList) (blkBs := blk)
     (state512_toList_length _) hblkLen (R := bytes out (sha384 acc) ⋆ array64 kptr k512Words ⋆ R)
-    (sep_ac hm5)))
+    (sep_ac hm5)
+  refine stepMemzero384_wp hZero (n := 320) rfl hm5r fun m6 hm6 => ?_
+  t_wp_unfold
+  exact hQ m6 (sep_ac (sep_bytes_to_region (a := ctx) (n := 320) List.length_replicate hm6))
 @[expose] public def sha384CtxFinalSpec : Spec [i64, i64, i64, i64] [] :=
   fun (out, ctx, total, kptr, ()) m Q _ =>
     ∃ (acc : List UInt8) (R : Mem 64 → Prop), total.toNat = acc.length ∧ acc.length < 2 ^ 61 ∧
@@ -419,7 +423,7 @@ public theorem sha384CtxFinal_wp {Γ : Env} (hStoreBe : Γ.Has "sha384_store_be"
         (111 - r) 0) ⋆ bytes (ctx + 64 + 112) sfx) := by
       rw [bytes_append_sep (ctx + 64) rawPfx sfx (by simp [hrawP, hsfxLen]), hrawP,
         hpad80 (111 - r) (by omega), show ctx + 64 + BitVec.ofNat 64 112 = ctx + 64 + 112 from rfl]
-    exact ctxFinal_finish_wp hCompW hStoreBe hrawP hsfxLen (by
+    exact ctxFinal_finish_wp hCompW hStoreBe hZero hrawP hsfxLen (by
       have hf := finalizeTail_bytes_short tail (htailLen.symm ▸ hr112) hi lo; dsimp only at hf
       rw [show 111 - tail.length = 111 - r by rw [htailLen]] at hf
       change sha512Compress (sha384Chain acc) (Block512.ofBytesBE (rawPfx ++ u64ToBytesBE hi ++
@@ -482,7 +486,7 @@ public theorem sha384CtxFinal_wp {Γ : Env} (hStoreBe : Γ.Has "sha384_store_be"
         (bytes (ctx + 64) (List.replicate 112 0) ⋆ bytes (ctx + 64 + 112) sfx2) := by
       rw [bytes_append_sep (ctx + 64) (List.replicate 112 0) sfx2 (by simp [hsfx2Len]),
         List.length_replicate]; rfl
-    exact ctxFinal_finish_wp hCompW hStoreBe List.length_replicate hsfx2Len (by
+    exact ctxFinal_finish_wp hCompW hStoreBe hZero List.length_replicate hsfx2Len (by
       have hf1 := finalizeTail_bytes_long tail (htailLen.symm ▸ hrLt)
       have hf2 := lenOnlyBlock_ofBytesBE hi lo; dsimp only at hf1 hf2
       rw [show 127 - tail.length = 127 - r by rw [htailLen]] at hf1
@@ -1147,7 +1151,7 @@ private theorem collapse_work1360 {ws : BitVec 64} {k0 padBs idigBs tbufBs ctrBs
     region (ws + 1216) 48 ⋆ region (ws + 1264) 48 ⋆ region (ws + 1313) 47 ⋆ R) hctr (sep_ac r4)
   rw [split_work1360 ws]; exact sep_ac r5
 @[expose] public def hkdfExpandValid384 (okmLen prkLen infoLen : BitVec 64) : Prop :=
-  okmLen.toNat ≤ hkdfMaxOkmBytes384 ∧ 48 ≤ prkLen.toNat ∧
+  okmLen.toNat ≤ hkdfMaxOkmBytes384 ∧ 0 ≤ prkLen.toNat ∧
     prkLen.toNat < maxMsgBytes ∧ infoLen.toNat < maxMsgBytes
 public instance (okmLen prkLen infoLen : BitVec 64) :
     Decidable (hkdfExpandValid384 okmLen prkLen infoLen) :=
@@ -1183,23 +1187,19 @@ public theorem hkdfExpandSha384_wp {Γ : Env} (hInitK : Γ.Has "sha512_init_k" s
   rintro ⟨outWs, okmLen, prk, prkLen, info, infoLen, ⟨⟩⟩ m Q X hspec
   dsimp only [Func.wp, hkdfExpandSha384Fn]; t_wp_unfold
   rw [show BitVec.ult 12240 okmLen = decide (12240 < okmLen.toNat) by
-    simp [BitVec.ult, BitVec.toNat_ofNat], show BitVec.ult prkLen 48 = decide (prkLen.toNat < 48) by
     simp [BitVec.ult, BitVec.toNat_ofNat]]
-  refine ⟨fun hbad => ?_, fun hokm => ⟨fun hsh => ?_, fun hprk => ⟨fun hpb => ?_, fun hpl =>
-      ⟨fun hib => ?_, fun hil => ?_⟩⟩⟩⟩
+  refine ⟨fun hbad => ?_, fun hokm => ⟨fun hpb => ?_, fun hpl =>
+      ⟨fun hib => ?_, fun hil => ?_⟩⟩⟩
   · rwa [hkdfExpandSha384Spec, ite_eq_right (fun h => absurd h.1 (by
       have := of_decide_eq_true hbad; dsimp [hkdfMaxOkmBytes384]; omega))] at hspec
-  · rwa [hkdfExpandSha384Spec, ite_eq_right (fun h => absurd h.2.1 (by
-      have := of_decide_eq_true hsh; omega))] at hspec
   · rwa [hkdfExpandSha384Spec, ite_eq_right (fun h => (bv64_ule_maxMsg prkLen).1 hpb h.2.2.1)]
       at hspec
   · rwa [hkdfExpandSha384Spec, ite_eq_right (fun h => (bv64_ule_maxMsg infoLen).1 hib h.2.2.2)]
       at hspec
   · have hLle : okmLen.toNat ≤ hkdfMaxOkmBytes384 := by
       have := of_decide_eq_false hokm; dsimp [hkdfMaxOkmBytes384]; omega
-    have h48 : 48 ≤ prkLen.toNat := by have := of_decide_eq_false hprk; omega
     have hvalid : hkdfExpandValid384 okmLen prkLen infoLen :=
-      ⟨hLle, h48, (bv64_ule_maxMsg prkLen).2 hpl, (bv64_ule_maxMsg infoLen).2 hil⟩
+      ⟨hLle, Nat.zero_le _, (bv64_ule_maxMsg prkLen).2 hpl, (bv64_ule_maxMsg infoLen).2 hil⟩
     rw [hkdfExpandSha384Spec, ite_eq_left hvalid] at hspec
     rcases hspec with ⟨pbs, ibs, R, hpbs, hibs, hm, hQ⟩
     by_cases hL0 : okmLen = 0#64
@@ -1548,8 +1548,7 @@ public theorem hkdfExpandSha384_wp {Γ : Env} (hInitK : Γ.Has "sha512_init_k" s
        decide (len2.toNat < maxMsgBytes)) ||
      (mode == 3#64 && decide (param.toNat ≤ hkdfMaxOkmBytes384) &&
        decide (param.toNat + hkdfExpandWorkBytes384 ≤ n.toNat) &&
-       decide (48 ≤ len1.toNat - 16) && decide (len1.toNat - 16 < maxMsgBytes) &&
-       decide (len2.toNat < maxMsgBytes)))
+       decide (len1.toNat - 16 < maxMsgBytes) && decide (len2.toNat < maxMsgBytes)))
 @[expose] public def fiModeOut384 (mode param : BitVec 64) (in1 in2 : List UInt8) : List UInt8 :=
   if mode == 0#64 then sha384 in1
   else if mode == 1#64 then hmacSha384 in1 in2
@@ -1884,6 +1883,9 @@ public theorem sha384Env_has_hash : sha384Env.Has "sha384_hash" sha384HashSpec :
   sat_has0 (sat_tail (sat_tail (sat_tail (sat_drop5 (sat_drop5 sha384Env_sat))))) rfl
 public theorem sha384Env_has_hmac : sha384Env.Has "hmac_sha384" hmacSha384Spec :=
   sat_has0 (sat_tail (sat_drop5 (sat_drop5 (sat_drop5 sha384Env_sat)))) rfl
+public theorem sha384Env_has_verify :
+    sha384Env.Has "hmac_sha384_verify" hmacSha384VerifySpec :=
+  sat_has0 (sat_tail (sat_tail (sat_drop5 (sat_drop5 (sat_drop5 sha384Env_sat))))) rfl
 public theorem sha384Env_has_extract : sha384Env.Has "hkdf_extract_sha384" hkdfExtractSha384Spec :=
   sat_has0 (sat_tail (sat_tail (sat_tail (sat_drop5 (sat_drop5 (sat_drop5 sha384Env_sat)))))) rfl
 public theorem sha384Env_has_expand : sha384Env.Has "hkdf_expand_sha384" hkdfExpandSha384Spec :=

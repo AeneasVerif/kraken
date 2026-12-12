@@ -318,7 +318,8 @@ extern \"C\" u64 inl_driver(u64 x) {
 #guard lookupFnInlineAttr inlMod_fn_attrs "InlBox__slow_get" == .noinline
 
 private def collectTFlatCallHints {rs : List Ty} : TFlat rs → List (Sym × InlineHint)
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
+  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
     collectTFlatCallHints k
   | .call f _ _ k h => (f, h) :: collectTFlatCallHints k
   | .stackalloc _ _ _ b k => collectTFlatCallHints b ++ collectTFlatCallHints k

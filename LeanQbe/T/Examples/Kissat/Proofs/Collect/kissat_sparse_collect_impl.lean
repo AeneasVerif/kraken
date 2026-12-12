@@ -40,6 +40,7 @@ set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
 set_option framecalc.rankHyps true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
@@ -66,7 +67,8 @@ private theorem sc_sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
 private theorem sc_sep_reassoc4 {E A B C : Mem 64 → Prop} {m : Mem 64}
     (hm : (E ⋆ A ⋆ (B ⋆ C)) m) : (E ⋆ (A ⋆ B) ⋆ C) m := by framecalc using hm
 
-private abbrev preSweepClrBody (hp arPtr : Val i64) (Js_clr : Cont [i64]) (p_16 : Val i64) :
+private noncomputable def preSweepClrBody (hp arPtr : Val i64)
+    (Js_clr : Cont [i64]) (p_16 : Val i64) :
     Expr Val Cont [i64] :=
   qIdx (Arg.var arPtr) (Arg.var p_16) fun p_19 => Expr.load i32 (Arg.var p_19.fst) fun ld_9 =>
   qTrunc p_16 fun p_20 =>
@@ -86,7 +88,7 @@ private abbrev preSweepClrBody (hp arPtr : Val i64) (Js_clr : Cont [i64]) (p_16 
      Expr.store (Arg.var p_22.fst) (Arg.var p.fst) (Expr.jump Js.fst ()))
     (Expr.jump Js.fst ())
 
-private abbrev preSweepScanAst (hp arPtr fpVal : Val i64)
+private noncomputable def preSweepScanAst (hp arPtr fpVal : Val i64)
     (Js_outer : Cont [i64, i64, i64, Ty.bool]) (Js_loop : Cont [i64, i64, i64])
     (p_14 : Tup Val [i64, i64, i64]) : Expr Val Cont [i64] :=
   qCmp .ult (Arg.var p_14.fst) (Arg.var fpVal) fun p_15 =>
@@ -142,7 +144,8 @@ private abbrev preSweepScanAst (hp arPtr fpVal : Val i64)
     (Expr.jump Js_outer (Arg.var p_14.fst, Arg.var p_14.snd.fst,
       Arg.var p_14.snd.snd.fst, Arg.imm true, ()))
 
-private abbrev preSweepAst (hp arPtr fpVal : Val i64) (Js_post : Cont [i64, i64, i64]) :
+private noncomputable def preSweepAst (hp arPtr fpVal : Val i64)
+    (Js_post : Cont [i64, i64, i64]) :
     Expr Val Cont [i64] :=
   Expr.group
     (fun (_Js_2 : Tup Cont [[i64, i64, i64, Ty.bool]]) =>
@@ -317,6 +320,7 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
     (hJp : ∀ p mP, PreSweepJoinInv hp F0 F_cur h vs R use_first_red p mP →
       Js_post (BitVec.ofNat 64 p.1, BitVec.ofNat 64 p.2.1, BitVec.ofNat 64 p.2.2, ()) mP) :
     wp Γ Q X (preSweepAst hp h.arena h.first_reducible Js_post) m := by
+  unfold preSweepAst
   have hdb : dimacsBound = 2 ^ 28 := rfl
   let fp := h.first_reducible.toNat
   have hfp_cap : fp ≤ h.arena_cap.toNat := Nat.le_trans (Nat.le_of_lt hfp_lt) hb.arena_len_le
@@ -407,6 +411,7 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
             exact hJs (0, 0, 0) m (preSweep_zero_ok hb hlen hw hnd hrmk0 hm)
   · rintro B L ⟨p, cnt, gw⟩ mL hB hL ⟨hmL, hp_le, hcnt_le, hc_done, hp_mem⟩
     subst mL
+    unfold preSweepScanAst
     sym =>
       fsteps_nogrp
       · ftactic => exact hB (p, cnt, gw, false) m ⟨rfl, hp_le, fun h => absurd h (by decide)⟩
@@ -420,9 +425,15 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
           let sz := vs.arena[p + 2]
           have har_0 : vs.arena[p % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
               rw [har_len]; omega) = hdr := by dsimp [hdr]; congr 1; omega
+          have hp2_m4 : ((BitVec.ofNat 64 p + 2#64) * 4#64).toNat / 4 = p + 2 := by
+            have hp2_tn : (BitVec.ofNat 64 p + 2#64).toNat = p + 2 := by
+              rw [BitVec.toNat_add, hp_tn, BitVec.toNat_ofNat,
+                Nat.mod_eq_of_lt (by decide : 2 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
+            rw [BitVec.toNat_mul, hp2_tn, BitVec.toNat_ofNat,
+              Nat.mod_eq_of_lt (by decide : 4 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
+            omega
           have har_2 : vs.arena[((BitVec.ofNat 64 p + 2#64) * 4#64).toNat / 4]'(by
-              have : ((BitVec.ofNat 64 p + 2#64) * 4#64).toNat / 4 = p + 2 := by bv_omega
-              rw [har_len]; omega) = sz := by dsimp [sz]; congr 1; bv_omega
+              rw [hp2_m4]; exact hp2_lt) = sz := by dsimp [sz]; congr 1
           have hp32 : (BitVec.setWidth 32 (BitVec.ofNat 64 p)).toNat = p := by
             rw [BitVec.toNat_setWidth, hp_tn]; rw [Nat.mod_eq_of_lt (by omega)]
           dsimp only [qIdx, qMul, qAdd, qTrunc, qZext, qAnd32, qCmp32, qCmp]
@@ -545,7 +556,7 @@ private theorem arenaSkipShrk_eq_of_ge {ar₁ ar₂ : List (BitVec 32)} {alen lo
       · rfl
     · rfl
 
-private abbrev sweepLoopClauseRestAst (hp arPtr valsPtr rsnsPtr cv : Val i64)
+private noncomputable def sweepLoopClauseRestAst (hp arPtr valsPtr rsnsPtr cv : Val i64)
     (at_root : Val Ty.bool) (src dst first_red irred redd nsrc : Val i64) (hdr0 : Val i32)
     (has_iar new_unit : Val Ty.bool)
     (Js_1 : Cont [Ty.bool, i64, i64, i64, i64, i64, Ty.bool, Ty.bool])
@@ -565,7 +576,7 @@ private abbrev sweepLoopClauseRestAst (hp arPtr valsPtr rsnsPtr cv : Val i64)
        (postCopyAst arPtr valsPtr rsnsPtr cv src dst first_red irred redd st nsrc hdr0
          has_iar at_root new_unit Js_1))
 
-private abbrev sweepLoopClauseAst (hp arPtr valsPtr rsnsPtr cv : Val i64)
+private noncomputable def sweepLoopClauseAst (hp arPtr valsPtr rsnsPtr cv : Val i64)
     (at_root : Val Ty.bool) (src dst first_red irred redd nsrc : Val i64) (hdr0 : Val i32)
     (has_iar new_unit : Val Ty.bool)
     (Js : Cont [Ty.bool, i64, i64, i64, i64, i64, Ty.bool, Ty.bool, Ty.bool])
@@ -582,7 +593,7 @@ private abbrev sweepLoopClauseAst (hp arPtr valsPtr rsnsPtr cv : Val i64)
        (sweepLoopClauseRestAst hp arPtr valsPtr rsnsPtr cv at_root src dst first_red irred redd
          nsrc hdr0 has_iar new_unit Js_1 st))
 
-private abbrev sweepLoopPostNextAst (hp arPtr valsPtr rsnsPtr cv alen : Val i64)
+private noncomputable def sweepLoopPostNextAst (hp arPtr valsPtr rsnsPtr cv alen : Val i64)
     (at_root : Val Ty.bool) (src dst first_red irred redd nsrc : Val i64)
     (hdr0 old_sz : Val i32) (has_iar new_unit : Val Ty.bool)
     (Js : Cont [Ty.bool, i64, i64, i64, i64, i64, Ty.bool, Ty.bool, Ty.bool])
@@ -609,7 +620,7 @@ private abbrev sweepLoopPostNextAst (hp arPtr valsPtr rsnsPtr cv alen : Val i64)
             sweepLoopClauseAst hp arPtr valsPtr rsnsPtr cv at_root src dst first_red irred redd
               nsrc hdr0 has_iar new_unit Js Js_1 p_29.fst)))
 
-private abbrev sweepLoopAst (hp arPtr valsPtr rsnsPtr cv alen : Val i64)
+private noncomputable def sweepLoopAst (hp arPtr valsPtr rsnsPtr cv alen : Val i64)
     (Js : Cont [Ty.bool, i64, i64, i64, i64, i64, Ty.bool, Ty.bool, Ty.bool])
     (arInit : Arg Val Ty.bool) (srcInit dstInit frInit irredInit reddInit : Arg Val i64)
     (iarInit nuInit : Arg Val Ty.bool) : Expr Val Cont [i64] :=
@@ -1623,8 +1634,7 @@ private theorem sweep_exit_inv {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (Li
     (hsrc_end : h0.arena_len.toNat < srcN + 3) :
     SweepExitInv hp F0 F_cur h0 hPre vs0 vsPre R start dst first_red irred redd pre_garb
       use_first_red at_root has_iar false new_unit mE :=
-  have hL_oom : hL.set_oom h0.oom = hL := by
-    cases hL; dsimp [FullHdr.set_oom]; congr 1; exact hrelL.oom_eq.symm
+  have hL_oom : hL.set_oom h0.oom = hL := by rw [← hrelL.oom_eq]; cases hL; rfl
   ⟨hst_dst, Nat.le_trans hdst_src hsrcN_le, hpg_le, hpg_0, hhas_iar,
     fun hf => absurd hf (by decide), hL, vsL, rwL, hbL, hlenL, hL_oom ▸ hrelL,
     Or.inl hrelL.oom_eq, hcmpD, hcmpS, hlayL, hltL, hwokL, hst_inL, hfrL,
@@ -1678,6 +1688,7 @@ private theorem sweepLoop_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" aren
       (sweepLoopAst hp arPtr valsPtr rsnsPtr cv alen Js (Arg.var arInit) (Arg.var srcInit)
         (Arg.var dstInit) (Arg.var frInit) (Arg.var irInit) (Arg.var rdInit)
         (Arg.var iarInit) (Arg.var nuInit)) m0 := by
+  unfold sweepLoopAst
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hcap_lt : h0.arena_cap.toNat < 2 ^ 29 := by have := hb0.arena_cap_lt; omega
   have hal_lt0 : h0.arena_len.toNat < 2 ^ 29 := by have := hb0.arena_len_le; omega
@@ -1712,7 +1723,7 @@ private theorem sweepLoop_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" aren
       have hc := (cfgEq_fields hrelL.cf.cfg).1.symm
       have hlen_eq : vsL.arena.length = hL.arena_cap.toNat := hlenL .arena (by decide)
       rw [hlen_eq]; exact congrArg BitVec.toNat hc
-    simp only [Blocks.get]; rw [halenPtr]
+    rw [Blocks.get_here, halenPtr]
     dsimp only [qCmp, qAdd]; c0_hstep; c0_hstep_np
     · have hsrc_lt : srcN < h0.arena_len.toNat := by bv_omega
       c0_hstep; c0_hstep; c0_hstep_np

@@ -335,7 +335,7 @@ public theorem prog_toFI_closed {P : Prog} (hcl : P.closed = true) :
 private theorem coreOp_toFI_exec (P : Prog) (caller : FnInfo) (i : CoreOp) (s : AVM.State)
     (hwf : i.wf P.fns caller = true) :
     FastInterp.AVM.dstep P.toFI i.toFI.sem s =
-      execCore P.fns i s P.callTables (P.evalSp s.pc (s.stk.map (·.pc))) := by
+      execCore P.fns i s P.callTables (P.evalSp s.pc (s.stk.map (·.pc))) P.roBase := by
   cases i with
   | add _ _ _ | sub _ _ _ | mul _ _ _ | addi _ _ _ | neg _ _ | not _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
@@ -455,7 +455,7 @@ and `RB64.execIns` for every well-formed instruction across all 4 families. -/
 public theorem toFI_execIns (P : Prog) (caller : FnInfo) (ins : Instr) (s : AVM.State)
     (hwf : ins.wf P.fns caller = true) :
     FastInterp.AVM.dstep P.toFI ins.toFI.sem s =
-      execIns P.fns ins s P.callTables (P.evalSp s.pc (s.stk.map (·.pc))) := by
+      execIns P.fns ins s P.callTables (P.evalSp s.pc (s.stk.map (·.pc))) P.roBase := by
   cases ins with
   | core i => exact coreOp_toFI_exec P caller i s hwf
   | opt i => exact optOp_toFI_exec P i s
@@ -629,6 +629,30 @@ private theorem step_preserves_stateInFns {P : Prog} (hwf : P.wf = true) (hcl : 
                 · exact hstk sf hsf
               · simp only [hsig] at hstep; cases hstep
       · simp only [hlt32, ↓reduceIte] at hstep; cases hstep
+    | bcalli ptrSlot argBase retBase arity retCount =>
+      dsimp only [execCore] at hstep
+      cases hdec : decodeFnHandle? (AVM.frameGet s.frame ptrSlot) with
+      | none => rw [hdec] at hstep; cases hstep
+      | some fnIdx =>
+        rw [hdec] at hstep; dsimp only at hstep
+        cases hcal : P.fns[fnIdx.toNat]? with
+        | none => rw [hcal] at hstep; cases hstep
+        | some callee =>
+          rw [hcal] at hstep; dsimp only at hstep
+          by_cases hsig : (callee.arity == arity && callee.retCount == retCount) = true
+          · simp only [hsig, ↓reduceIte] at hstep
+            injection hstep with hs; subst hs
+            have hcalMem : callee ∈ P.fns.toList := by
+              rw [← Array.getElem?_toList] at hcal
+              exact List.mem_of_getElem? hcal
+            obtain ⟨_, hcalPos, _, _, _⟩ := prog_wf_fn_props hwf hcalMem
+            refine ⟨⟨callee, hcalMem, Nat.le_refl _, by dsimp only; omega⟩, ?_⟩
+            intro sf hsf
+            simp only [List.mem_cons] at hsf
+            rcases hsf with rfl | hsf
+            · exact hnextPc rfl
+            · exact hstk sf hsf
+          · simp only [hsig] at hstep; cases hstep
     | bret resBase =>
       dsimp only [execCore] at hstep
       cases hst : s.stk with

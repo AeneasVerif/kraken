@@ -15,6 +15,7 @@ public import LeanQbe.T.FastInterp.RB64.BlockOpt
 public import LeanQbe.T.FastInterp.RB64.ToFI
 public import LeanQbe.T.FastInterp.RB64.Emit
 public import LeanQbe.T.FastInterp.RB64.Compile
+public import LeanQbe.T.FastInterp.RB64.CompileRo
 public import LeanQbe.T.FastInterp.RB64.VM
 
 /-!
@@ -93,6 +94,25 @@ def compileModuleOptPar (M : Module) (useSlotAlloc : Bool := true) (useBlockOpt 
   | .error e => .error e
   | .ok R => .ok (optRB64Par R useSlotAlloc useBlockOpt truncSt4 workers threshold).toFI
 
+/-- Compile `M` uniformly with SLRO (`.roAddr`), `.fnAddr`, `.callInd`, `.callTable`, `.call`,
+and `.stackalloc` through the full native `RB64S` pipeline
+(`QbeToRB64.compileModuleRo ≫ RB64.slotAlloc ≫ RB64.optProg ≫ Prog.toFI`). -/
+def compileModuleRoOpt (M : Module) (roBase : UInt64 := 0)
+    (spInit : UInt64 := defaultFastStackSp) (useSlotAlloc : Bool := true)
+    (useBlockOpt : Bool := true) (truncSt4 : Bool := true) : Except CompileError FastInterp.Prog :=
+  match QbeToRB64.compileModuleRo M roBase spInit with
+  | .error e => .error e
+  | .ok R => .ok (optRB64 R useSlotAlloc useBlockOpt truncSt4).toFI
+
+/-- Parallel variant of `compileModuleRoOpt`. -/
+def compileModuleRoOptPar (M : Module) (roBase : UInt64 := 0)
+    (spInit : UInt64 := defaultFastStackSp) (useSlotAlloc : Bool := true)
+    (useBlockOpt : Bool := true) (truncSt4 : Bool := true)
+    (workers : Nat := 24) (threshold : Nat := 16) : Except CompileError FastInterp.Prog :=
+  match QbeToRB64.compileModuleRo M roBase spInit with
+  | .error e => .error e
+  | .ok R => .ok (optRB64Par R useSlotAlloc useBlockOpt truncSt4 workers threshold).toFI
+
 /-- Compile `M` end-to-end into a `CompiledProg`
 (RB64 + native `RB64.slotAlloc` + `RB64.optProg` + `Prog.toFI` + Pack64). -/
 def compileModuleToVM (M : Module) : Except PipelineError CompiledProg :=
@@ -134,6 +154,19 @@ def compilePar (M : Module) (workers : Nat := 24) (threshold : Nat := 16) :
 /-- Direct pre-reified `TFlatFn` verified FastInterp compiler (`0` `reifyFunc` calls). -/
 def compileFlat (externs : List Extern) (fns : List TFlatFn) : Except CompileError Prog :=
   match QbeToRB64.compileFlat externs fns with
+  | .error e => .error e
+  | .ok R => .ok (RB64.optRB64 R true true true).toFI
+
+/-- Unified verified FastInterp compiler supporting `.roAddr` (`.rodata`/`.data.rel.ro`),
+`.fnAddr`, `.callInd`, `.callTable`, `.call`, and `.stackalloc` (no `ModuleNoStackAlloc` gate). -/
+def compileRo (M : Module) (roBase : UInt64 := 0)
+    (spInit : UInt64 := defaultFastStackSp) : Except CompileError Prog :=
+  RB64.compileModuleRoOpt M roBase spInit true true true
+
+/-- Direct pre-reified `TFlatFn` unified compiler with SLRO, `fnAddr`, `callInd`, & `stackalloc`. -/
+def compileFlatRo (externs : List Extern) (rodata : List RodataDef) (fns : List TFlatFn)
+    (roBase : UInt64 := 0) (spInit : UInt64 := defaultFastStackSp) : Except CompileError Prog :=
+  match QbeToRB64.compileFlatRo externs rodata fns roBase spInit with
   | .error e => .error e
   | .ok R => .ok (RB64.optRB64 R true true true).toFI
 

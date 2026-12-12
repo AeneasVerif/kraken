@@ -121,6 +121,7 @@ mutual
       TFlat rs → TFlat rs
     | .let_ op k => .let_ op (applyInlineHintsTFlat attrs k)
     | .roAddr sym k => .roAddr sym (applyInlineHintsTFlat attrs k)
+    | .fnAddr sym k => .fnAddr sym (applyInlineHintsTFlat attrs k)
     | .load t a k => .load t a (applyInlineHintsTFlat attrs k)
     | .store v a k => .store v a (applyInlineHintsTFlat attrs k)
     | .call f bs args k h =>
@@ -130,6 +131,8 @@ mutual
       .call f bs args (applyInlineHintsTFlat attrs k) h'
     | .callTable tbl bs idx args k =>
       .callTable tbl bs idx args (applyInlineHintsTFlat attrs k)
+    | .callInd fn bs args k =>
+      .callInd fn bs args (applyInlineHintsTFlat attrs k)
     | .stackalloc sz al ts body k =>
       .stackalloc sz al ts (applyInlineHintsTFlat attrs body) (applyInlineHintsTFlat attrs k)
     | .jnz c t e => .jnz c (applyInlineHintsTFlat attrs t) (applyInlineHintsTFlat attrs e)
@@ -155,6 +158,8 @@ mutual
       simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
     | .roAddr _ k, Γ, Δ => by
       simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
+    | .fnAddr _ k, Γ, Δ => by
+      simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
     | .load _ _ k, Γ, Δ => by
       simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
     | .store _ _ k, Γ, Δ => by
@@ -162,6 +167,8 @@ mutual
     | .call _ _ _ k _, Γ, Δ => by
       simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
     | .callTable _ _ _ _ k, Γ, Δ => by
+      simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
+    | .callInd _ _ _ k, Γ, Δ => by
       simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
     | .stackalloc _ _ _ b k, Γ, Δ => by
       simp only [applyInlineHintsTFlat, TFlat.wfCheck,

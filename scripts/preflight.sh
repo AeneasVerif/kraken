@@ -336,6 +336,12 @@ import sys
 
 root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root / "scripts"))
+from _lean_lexer import (  # noqa: E402
+    ATTR_OVERRIDE_PRE_RE as attr_override_pre_re,
+    AXIOM_BYPASS_RE as axiom_bypass_re,
+    AXIOM_DECL_CTOR_RE as axiom_decl_re,
+    REPO_P03_PRE_RE as p03_pre_re,
+)
 from lean_imports import (  # noqa: E402
     compute_import_closure,
     parse_imports,
@@ -548,19 +554,8 @@ if (
     sys.exit(run_full_static())
 
 # Pre-screen only dirty, untracked, or uncached `.lean` files using exact
-# repo-wide triggers from native/check.sh; any candidate hit delegates to
-# full `native/check.sh --static-only` for exact comment/string stripping & msgs.
-axiom_decl_re = re.compile(r"(?<![A-Za-z0-9_'])axiomDecl(?![A-Za-z0-9_'])")
-axiom_bypass_re = re.compile(
-    r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking|elabAxiom)(?![A-Za-z0-9_'])"
-)
-p03_pre_re = re.compile(
-    r"\b(?:axiom|sorryAx|elabAxiom|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
-    r"|evalDecideCore|elabDecideConfig|DecideConfig|native|config|skipKernelTC|addDeclCore"
-    r"|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp|externAttr"
-    r"|implementedByAttr|Attribute)\b|«decide»"
-)
-attr_override_pre_re = re.compile(r"\b(?:extern|implemented_by|csimp)\b")
+# repo-wide triggers imported from `_lean_lexer` (shared with `native/check.sh`);
+# any candidate hit delegates to full `native/check.sh --static-only`.
 
 
 def _is_protected_native_mod(mod: str) -> bool:
@@ -693,8 +688,13 @@ launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_white
 launch_step "1b" "== preflight: 1b. commit-message #[0-9]+ guard (<1s) ==" step_1b_commit_msgs
 launch_step "1c" "== preflight: 1c. large-file git-history guard (<1s) ==" step_1c_large_files
 if [ -f "$ROOT/scripts/check_bio_netlist_placeholder.sh" ]; then
-  launch_step "1d" "== preflight: 1d. BIO netlist placeholder & confidentiality guard (<1s) ==" \
-    timeout 45 bash "$ROOT/scripts/check_bio_netlist_placeholder.sh" --root "$ROOT" --base "$BASE"
+  if [ "$BASE_SET" -eq 1 ] && [ "$HAS_BASE_COMMIT" -eq 1 ]; then
+    launch_step "1d" "== preflight: 1d. BIO netlist placeholder & confidentiality guard (<1s) ==" \
+      timeout 120 bash "$ROOT/scripts/check_bio_netlist_placeholder.sh" --root "$ROOT" --base "$BASE"
+  else
+    launch_step "1d" "== preflight: 1d. BIO netlist placeholder & confidentiality guard (<1s) ==" \
+      timeout 120 bash "$ROOT/scripts/check_bio_netlist_placeholder.sh" --root "$ROOT"
+  fi
 fi
 launch_step "2a" "== preflight: 2. firewall & strict hub sync (<1s) ==" \
   timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref --modsys

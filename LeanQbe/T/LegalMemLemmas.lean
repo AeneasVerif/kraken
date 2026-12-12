@@ -92,6 +92,10 @@ private theorem exprSupports_of_wf_toTFlat_with (target : LegalTarget) (allowTab
     intro nv nl hs
     simp only [t_step_simp] at hs
     exact .roAddr sym k₂ fun p => ih nv p (nv + 1) nl hs
+  | fnAddr _ _ _ =>
+    intro _ _ hs
+    simp only [t_step_simp] at hs
+    cases hs
   | @load G D t a₁ a₂ k₁ k₂ _ _ ih =>
     intro nv nl hs
     simp only [t_step_simp] at hs
@@ -110,6 +114,10 @@ private theorem exprSupports_of_wf_toTFlat_with (target : LegalTarget) (allowTab
     simp only [t_step_simp] at hs
     exact .callTable tbl idx₂ args₂ k₂ hs.1 hs.2.1 hs.2.2.1 hs.2.2.2.1 fun xs =>
       ih (Tup.levels bs nv) xs (nv + bs.length) nl hs.2.2.2.2
+  | callInd _ _ _ _ =>
+    intro _ _ hs
+    simp only [t_step_simp] at hs
+    cases hs
   | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
     intro nv nl hs
     simp only [t_step_simp] at hs
@@ -209,6 +217,9 @@ private theorem legalExpr_wp (target : LegalTarget) (allowTables : Bool)
   | @roAddr G D sym k₁ k₂ hk ih =>
     intro _ _ _ _ _ _ hwp
     exact False.elim hwp
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ hwp
+    exact False.elim hwp
   | @load G D t a₁ a₂ k₁ k₂ ha hk ih =>
     intro hG hD hSupp Q X m hwp
     rw [wp_load] at hwp
@@ -287,6 +298,9 @@ private theorem legalExpr_wp (target : LegalTarget) (allowTables : Bool)
         (CGoodWp.pushSplit target hG bs xs) hD (hs_k xs) (hPost xs m' hP)
     · rintro g cs' ys m' ⟨cs, hcs, xs, rfl, hE⟩
       exact ⟨cs, hcs, xs, rfl, hExit g cs xs m' hE⟩
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ hwp
+    exact False.elim hwp
   | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
     intro hG hD hSupp Q X m hwp
     cases hSupp with | stackalloc _ _ _ _ _ hs_b hs_k =>

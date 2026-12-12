@@ -777,6 +777,16 @@ structure FrameIsa (Reg Directive : Type) where
   /-- Optional stack-offset address materializer `rd := sp + off` (`FlagMask.none`, for
   `Expr.stackalloc` pointer materialization; `none` = target does not enable `stackalloc`). -/
   spOff? : Option (Reg → Nat → List Directive) := none
+  /-- Optional caller-saved allocatable register carrying the 64-bit target into `callInd`. -/
+  callIndReg? : Option Reg := none
+  /-- Optional indirect call sequence (`call *%r` / `blr r`) jumping to 64-bit target in `r`. -/
+  callInd? : Option (Reg → List Directive) := none
+  /-- Optional materialization of a 64-bit function symbol address (`Expr.fnAddr sym`). -/
+  fnAddr? : Option (Reg → Sym → List Directive) := none
+  /-- Optional incoming stack-argument load hook (`none` = default `slotLd`). -/
+  inArgLd? : Option (Reg → Nat → List Directive) := none
+  /-- Optional outgoing stack-argument store hook (`none` = default `slotSt`). -/
+  outArgSt? : Option (Nat → Reg → List Directive) := none
 
 /-- Pre-call `vzeroupper` directive sequence (`[]` when `!usesYmm` or `preCallVzero? = none`). -/
 @[reducible] def FrameIsa.preCallVzero {Reg Directive : Type}
@@ -885,6 +895,7 @@ mutual
   | .let_ (ts := ts) op k =>
     I.supportsOp op.code op.args && (k (Tup.units ts)).backendOk I
   | .roAddr _ k => I.frame.roAddr?.isSome && I.isLegalTy i64 && (k ()).backendOk I
+  | .fnAddr _ _ | .callInd _ _ _ => false
   | .load t _ k => I.isLegalTy i64 && I.isLegalTy t && (k ()).backendOk I
   | .store (t := t) _ _ k => I.isLegalTy i64 && I.isLegalTy t && k.backendOk I
   | .call _ (as := as) (bs := bs) _ k _ =>
@@ -1893,6 +1904,26 @@ structure FrameSpec {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
   spFrame_aligned : f.spOff?.isSome = true →
     ∀ sp ns, P.spEntry sp → (sp - BitVec.ofNat 64 (f.frameSize ns)).toNat % 16 = 0 :=
     by intros; contradiction
+  callIndReg_disj : ∀ {r}, f.callIndReg? = some r →
+    r ∈ f.allocatable ∧ r ∉ f.argRegs ∧ r ∉ f.scratch ∧ r ∉ f.calleeSaved ∧
+    r ∉ f.raRegs ∧ r ≠ f.sp :=
+    by intros; contradiction
+  callInd_spec : ∀ {fn h k r s G post},
+    f.callIndReg? = some r → f.callInd? = some fn →
+    (fn r).IsInfixAt (M.prog h) k →
+    (M.mem s =⋆ region (M.getGpr s f.sp - BitVec.ofNat 64 f.raBytes) f.raBytes ⋆ G) →
+    (∀ s', M.getGpr s' f.sp = M.getGpr s f.sp - BitVec.ofNat 64 f.raBytes →
+      M.Frame condReads s s' (f.sp :: f.raRegs ++ f.scratch) [] FlagMask.all →
+      P.raReg s' (M.addrOf h (k + (fn r).length)) →
+      (M.mem s' =⋆ P.RetAddr (M.getGpr s' f.sp) (M.addrOf h (k + (fn r).length)) ⋆ G) →
+      Eventually (M.step h) post (M.mkState s' (M.ofBits (M.getGpr s r)))) →
+    M.Run h k s post :=
+    by intros; contradiction
+  fnAddr_spec : ∀ {fn h k rd sym s post},
+    f.fnAddr? = some fn → rd ∉ f.scratch → rd ≠ f.sp →
+    M.FallsTo condReads h k (fn rd sym) (rd :: f.scratch) [] FlagMask.none s
+      (fun s' => M.getGpr s' rd = M.addrBits (M.labelAddr h sym) ∧ M.mem s' = M.mem s) post :=
+    by intros; contradiction
 
 structure FrameTarget {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
     (condReads : C → FlagMask) : Type extends FramePreds M where
@@ -2358,28 +2389,47 @@ variable (T : Target)
   (∀ r ∈ T.frame.calleeSaved, T.mach.getGpr s' r = T.mach.getGpr s r) ∧
     T.mach.getGpr s' T.frame.sp = T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 T.frame.raBytes
 
-@[expose] def FnSpec (h : T.mach.Host) (sym : Sym) {as bs : List Ty} (spec : Spec as bs)
-    (n nX : Nat) : Prop :=
-  ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
-  ∀ (s : T.mach.MData) (ra : T.mach.Addr) (R : Mem 64 → Prop),
-    T.ArgsIn args s → T.frameSpec.raReg s ra → T.frameSpec.spEntry (T.mach.getGpr s T.frame.sp) →
-    (T.mach.mem s =⋆ Eq m ⋆ T.Entry (T.mach.getGpr s T.frame.sp) ra n ⋆ R) →
-    Eventually (T.mach.step h)
-      (fun st =>
-        (T.mach.pc st = ra ∧
-          ∃ (rets : Tup Val bs) (m' : Mem 64),
-            Q rets m' ∧ T.RetsIn rets (T.mach.data st) ∧ T.Restored s (T.mach.data st) ∧
-            (T.mach.mem (T.mach.data st) =⋆
-              Eq m' ⋆ T.Exit (T.mach.getGpr s T.frame.sp) n ⋆ R)) ∨
-        (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64),
-          X sym' cs xs m' ∧ T.Defined h sym' ∧ T.mach.pc st = T.mach.labelAddr h sym' ∧
-          T.ArgsIn xs (T.mach.data st) ∧
-          T.frameSpec.spEntry (T.mach.getGpr (T.mach.data st) T.frame.sp) ∧
-          ∃ (ra' : T.mach.Addr) (n' : Nat) (F : Mem 64 → Prop),
-            nX ≤ n' ∧ n' + T.frame.raBytes ≤ 2 ^ 64 ∧ T.frameSpec.raReg (T.mach.data st) ra' ∧
-            (T.mach.mem (T.mach.data st) =⋆
-              Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n' ⋆ F ⋆ R)))
-      (T.mach.mkState s (T.mach.labelAddr h sym))
+/-- Per-call machine-level step body parameterized by arbitrary entry PC `addr` and fixed frame
+predicate `Fframe` (`R` for `FnSpec`, `Eq ro.mem ⋆ R` for `FnSpecRo`). -/
+@[expose, reducible] def FnSpecAtStep (h : T.mach.Host) (addr : T.mach.Addr)
+    {as bs : List Ty} (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost)
+    (n nX : Nat) (s : T.mach.MData) (ra : T.mach.Addr) (Fframe : Mem 64 → Prop) : Prop :=
+  T.ArgsIn args s → T.frameSpec.raReg s ra → T.frameSpec.spEntry (T.mach.getGpr s T.frame.sp) →
+  (T.mach.mem s =⋆ Eq m ⋆ T.Entry (T.mach.getGpr s T.frame.sp) ra n ⋆ Fframe) →
+  Eventually (T.mach.step h)
+    (fun st =>
+      (T.mach.pc st = ra ∧
+        ∃ (rets : Tup Val bs) (m' : Mem 64),
+          Q rets m' ∧ T.RetsIn rets (T.mach.data st) ∧ T.Restored s (T.mach.data st) ∧
+          (T.mach.mem (T.mach.data st) =⋆
+            Eq m' ⋆ T.Exit (T.mach.getGpr s T.frame.sp) n ⋆ Fframe)) ∨
+      (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64),
+        X sym' cs xs m' ∧ T.Defined h sym' ∧ T.mach.pc st = T.mach.labelAddr h sym' ∧
+        T.ArgsIn xs (T.mach.data st) ∧
+        T.frameSpec.spEntry (T.mach.getGpr (T.mach.data st) T.frame.sp) ∧
+        ∃ (ra' : T.mach.Addr) (n' : Nat) (F : Mem 64 → Prop),
+          nX ≤ n' ∧ n' + T.frame.raBytes ≤ 2 ^ 64 ∧ T.frameSpec.raReg (T.mach.data st) ra' ∧
+          (T.mach.mem (T.mach.data st) =⋆
+            Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n' ⋆ F ⋆ Fframe)))
+    (T.mach.mkState s addr)
+
+/-- Unified machine-level function contract over arbitrary entry PC `addr` and optional SLRO
+frame `ro?`; specializes by `Iff.rfl` to both `FnSpec` (`none`) and `FnSpecRo` (`some ro`). -/
+@[expose] def FnSpecGen (h : T.mach.Host) (ro? : Option RoState) (addr : T.mach.Addr)
+    {as bs : List Ty} (spec : Spec as bs) (n nX : Nat) : Prop :=
+  match ro? with
+  | none =>
+    ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+    ∀ (s : T.mach.MData) (ra : T.mach.Addr) (R : Mem 64 → Prop),
+      T.FnSpecAtStep h addr args m Q X n nX s ra R
+  | some ro =>
+    ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+    ∀ (s : T.mach.MData) (ra : T.mach.Addr) (R : Mem 64 → Prop),
+      T.FnSpecAtStep h addr args m Q X n nX s ra (Eq ro.mem ⋆ R)
+
+@[expose, reducible] def FnSpec (h : T.mach.Host) (sym : Sym) {as bs : List Ty}
+    (spec : Spec as bs) (n nX : Nat) : Prop :=
+  T.FnSpecGen h none (T.mach.labelAddr h sym) spec n nX
 
 /-- Behavioral contract for emitted `.text` trampoline tables (`Ruling Q1`): for every
 `tbl ∈ tables` and entry `tbl.targets[i]? = some f`, jumping to `labelAddr h tbl.name +
@@ -2407,32 +2457,21 @@ resolves to the same 64-bit address as `T.mach.labelAddr h sym`. -/
 theorem RoAddrOk_empty (h : T.mach.Host) : T.RoAddrOk h RoState.empty :=
   fun _ _ hp => by cases hp
 
-/-- SLRO sibling of `Target.FnSpec` fixing immutable `Eq ro.mem` in the caller frame `R`.
-At `ro = RoState.empty`, equivalent to `Target.FnSpec`; any `FnSpec` lifts trivially to
-`FnSpecRo` for any `ro`. -/
-@[expose] def FnSpecRo (h : T.mach.Host) (ro : RoState) (sym : Sym) {as bs : List Ty}
+/-- Host-level Harvard code-address agreement: every symbol mapped by `ro.codeAddr`
+resolves to the same 64-bit address as `T.mach.labelAddr h sym`. -/
+@[expose] def CodeAddrOk (h : T.mach.Host) (ro : RoState) : Prop :=
+  ∀ sym p, ro.codeAddr sym = some p → T.mach.addrBits (T.mach.labelAddr h sym) = p
+
+/-- Host-level open-world indirect-call contract table over raw 64-bit code pointers `p`. -/
+@[expose] def CodeSpecOk (h : T.mach.Host) (ro : RoState) (Ψ : CodeSpecEnv)
+    (indBound nX : Nat) : Prop :=
+  ∀ (p : BitVec 64) (as bs : List Ty),
+    T.FnSpecGen h (some ro) (T.mach.ofBits p) (Ψ p as bs) indBound nX
+
+/-- SLRO sibling of `Target.FnSpec` fixing immutable `Eq ro.mem` in the caller frame `R`. -/
+@[expose, reducible] def FnSpecRo (h : T.mach.Host) (ro : RoState) (sym : Sym) {as bs : List Ty}
     (spec : Spec as bs) (n nX : Nat) : Prop :=
-  ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
-  ∀ (s : T.mach.MData) (ra : T.mach.Addr) (R : Mem 64 → Prop),
-    T.ArgsIn args s → T.frameSpec.raReg s ra → T.frameSpec.spEntry (T.mach.getGpr s T.frame.sp) →
-    (T.mach.mem s =⋆ Eq m ⋆ T.Entry (T.mach.getGpr s T.frame.sp) ra n ⋆ (Eq ro.mem ⋆ R)) →
-    Eventually (T.mach.step h)
-      (fun st =>
-        (T.mach.pc st = ra ∧
-          ∃ (rets : Tup Val bs) (m' : Mem 64),
-            Q rets m' ∧ T.RetsIn rets (T.mach.data st) ∧ T.Restored s (T.mach.data st) ∧
-            (T.mach.mem (T.mach.data st) =⋆
-              Eq m' ⋆ T.Exit (T.mach.getGpr s T.frame.sp) n ⋆ (Eq ro.mem ⋆ R))) ∨
-        (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64),
-          X sym' cs xs m' ∧ T.Defined h sym' ∧ T.mach.pc st = T.mach.labelAddr h sym' ∧
-          T.ArgsIn xs (T.mach.data st) ∧
-          T.frameSpec.spEntry (T.mach.getGpr (T.mach.data st) T.frame.sp) ∧
-          ∃ (ra' : T.mach.Addr) (n' : Nat) (F : Mem 64 → Prop),
-            nX ≤ n' ∧ n' + T.frame.raBytes ≤ 2 ^ 64 ∧ T.frameSpec.raReg (T.mach.data st) ra' ∧
-            (T.mach.mem (T.mach.data st) =⋆
-              Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n' ⋆
-                F ⋆ (Eq ro.mem ⋆ R))))
-      (T.mach.mkState s (T.mach.labelAddr h sym))
+  T.FnSpecGen h (some ro) (T.mach.labelAddr h sym) spec n nX
 
 theorem FnSpecRo.of_fnSpec {h : T.mach.Host} {ro : RoState} {sym : Sym} {as bs : List Ty}
     {spec : Spec as bs} {n nX : Nat} (hf : T.FnSpec h sym spec n nX) :

@@ -1055,10 +1055,11 @@ theorem exit_ok {tables : List CallTable} {ro : RoState}
   · rw [hm3, hsp3, sep_emp]
     exact sep_cast hm2 (by ac_rfl)
 
-/-- Shared callee-execution & post-call state restoration for `.call` and `.callTable`. -/
+/-- Shared callee-execution & post-call state restoration for `.call`, `.callTable`, `.callInd`. -/
 theorem call_post_ok {tables : List CallTable} {ro : RoState} {RfInv : Mem 64 → Prop}
     (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
-    {rs : List Ty} {Q : Post rs} {X : XPost} {G : VCtx} {nv : Nat} {f : Sym} {as bs : List Ty}
+    {rs : List Ty} {Q : Post rs} {X : XPost} {G : VCtx} {nv : Nat} {addr : T.mach.Addr}
+    {as bs : List Ty} {calleeSpec : Spec as bs} {calleeBound : Nat}
     {args₁ : Tup (Arg Val) as} {argLocs : Tup (AbiReg T.Reg T.VReg) as}
     (hal : T.toIsa.assignArgs as = some argLocs)
     {retLocs : Tup (AbiReg T.Reg T.VReg) bs} (hrl : T.toIsa.assignRets bs = some retLocs)
@@ -1066,8 +1067,8 @@ theorem call_post_ok {tables : List CallTable} {ro : RoState} {RfInv : Mem 64 �
     (hb : bindAbiParams T.toIsa retLocs nv (afterCallState T.toIsa hints.saved st) = some st')
     {kRet : Nat} {s s1 s2 : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
     (hzl : isZeroLeaf T.toIsa hints E tables = false)
-    (hf : T.FnSpecRo host ro f (Γ f as bs) (bound f) nX)
-    (hbd : frame T hints + T.frame.raBytes + bound f ≤ n)
+    (hf : T.FnSpecGen host (some ro) addr calleeSpec calleeBound nX)
+    (hbd : frame T hints + T.frame.raBytes + calleeBound ≤ n)
     (hA : Agree T G nv st s σ)
     (hcs1 : ∀ r ∈ T.frame.calleeSaved, T.mach.getGpr s1 r = T.mach.getGpr s r)
     (hI1 : Inv T hints s₀ ra n (Eq ro.mem ⋆ RfInv) m s1 σ false)
@@ -1078,11 +1079,11 @@ theorem call_post_ok {tables : List CallTable} {ro : RoState} {RfInv : Mem 64 �
     (hm2 : T.mach.mem s2 =⋆
       T.frameSpec.RetAddr (T.mach.getGpr s2 T.frame.sp) (T.mach.addrOf host kRet) ⋆
       (Eq m ⋆ region (base T hints s₀ - BitVec.ofNat 64 T.frame.raBytes -
-          BitVec.ofNat 64 (bound f)) (bound f) ⋆
+          BitVec.ofNat 64 calleeBound) calleeBound ⋆
         ((array64 (base T hints s₀) σ ⋆ csSaved T hints s₀ ra ⋆
           region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-            (n - frame T hints - (bound f + T.frame.raBytes))) ⋆ (Eq ro.mem ⋆ RfInv))))
-    {P : Post bs} {X' : XPost} (hspec : Γ f as bs (vals args₁) m P X')
+            (n - frame T hints - (calleeBound + T.frame.raBytes))) ⋆ (Eq ro.mem ⋆ RfInv))))
+    {P : Post bs} {X' : XPost} (hspec : calleeSpec (vals args₁) m P X')
     (hX : ∀ g cs xs m', X' g cs xs m' → ∃ m_fn, X g cs xs m_fn ∧
       ∀ M, (Eq m' ⋆ RfInv) M → (Eq m_fn ⋆ (slabRegion T hints s₀ ⋆ Rf)) M)
     (kont : ∀ (rets : Tup Val bs) (m' : Mem 64) s' σ', P rets m' →
@@ -1090,15 +1091,15 @@ theorem call_post_ok {tables : List CallTable} {ro : RoState} {RfInv : Mem 64 �
       Inv T hints s₀ ra n (Eq ro.mem ⋆ RfInv) m' s' σ' (isZeroLeaf T.toIsa hints E tables) →
       T.mach.Run host kRet s' (FnPost T host s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X)) :
     Eventually (T.mach.step host) (FnPost T host s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X)
-      (T.mach.mkState s2 (T.mach.labelAddr host f)) := by
+      (T.mach.mkState s2 addr) := by
   obtain ⟨hσ, _, hcsI, _, hsub, hnd, -⟩ := hI1
   have hn := hy.stack_bound
   have hentry : T.mach.mem s2 =⋆ Eq m ⋆
-      T.Entry (T.mach.getGpr s2 T.frame.sp) (T.mach.addrOf host kRet) (bound f) ⋆
+      T.Entry (T.mach.getGpr s2 T.frame.sp) (T.mach.addrOf host kRet) calleeBound ⋆
       (Eq ro.mem ⋆
         ((array64 (base T hints s₀) σ ⋆ csSaved T hints s₀ ra ⋆
           region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-            (n - frame T hints - (bound f + T.frame.raBytes))) ⋆ RfInv)) := by
+            (n - frame T hints - (calleeBound + T.frame.raBytes))) ⋆ RfInv)) := by
     unfold Target.Entry; rw [hsp2]; rw [hsp2] at hm2; exact sep_cast hm2 (by ac_rfl)
   have hspE : T.frameSpec.spEntry (T.mach.getGpr s2 T.frame.sp) := by
     rw [hsp2]; exact T.frameSpec.spEntry_call _ _ hy.spE
@@ -1166,13 +1167,13 @@ theorem call_post_ok {tables : List CallTable} {ro : RoState} {RfInv : Mem 64 �
         (T.Entry (T.mach.getGpr (T.mach.data st0) T.frame.sp) ra' n' ⋆
           (F ⋆ (Eq ro.mem ⋆ (array64 (base T hints s₀) σ ⋆ csSaved T hints s₀ ra ⋆
             region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-              (n - frame T hints - (bound f + T.frame.raBytes)))))) :=
+              (n - frame T hints - (calleeBound + T.frame.raBytes)))))) :=
       sep_cast hmx (by ac_rfl)
     have hmx2 := sep_mono hmap hmx1
     exact .done _ (Or.inr ⟨sym', cs, xs, m_fn, hXfn, hdef, hpc, has, hspE', ra', n',
       F ⋆ (array64 (base T hints s₀) σ ⋆ csSaved T hints s₀ ra ⋆
           region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-            (n - frame T hints - (bound f + T.frame.raBytes)) ⋆ slabRegion T hints s₀),
+            (n - frame T hints - (calleeBound + T.frame.raBytes)) ⋆ slabRegion T hints s₀),
       hnX, hb', hra', sep_cast hmx2 (by ac_rfl)⟩)
 
 /-- `call`: ABI argument targets established; returns to `k + code.length` with results bound. -/
@@ -1272,7 +1273,7 @@ theorem fn_entry_ok {tables : List CallTable} {ro : RoState}
   | true =>
     have hzl' := hzl
     simp only [isZeroLeaf, Bool.and_eq_true, Nat.beq_eq] at hzl'
-    obtain ⟨⟨⟨⟨-, htot0⟩, -⟩, -⟩, -⟩ := hzl'
+    obtain ⟨⟨⟨⟨⟨-, htot0⟩, -⟩, -⟩, -⟩, -⟩ := hzl'
     have hnsle := hints_nslots_le_totalSlots hints
     have hns0 : hints.nslots = 0 := by omega
     have hI0 : Inv T hints s₀ ra n (RfTop T hints s₀ true Rf) m s₀ [] true := by

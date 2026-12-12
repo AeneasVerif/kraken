@@ -774,11 +774,35 @@ theorem step_of_codeAt_bcallt {P : Prog} {s : AVM.State} {tblIdx : UInt32}
   dsimp only [step]; rw [h]; dsimp only [execIns, execCore]
   simp only [hlt32, ↓reduceIte, htbl, hent, hf, har, hrc, beq_self_eq_true, Bool.and_self]
 
+theorem step_of_codeAt_bcalli {P : Prog} {s : AVM.State}
+    {ptrSlot argBase retBase : Slot} {arity retCount : UInt16}
+    {fnIdx : UInt32} {callee : FnInfo}
+    (h : P.code[s.pc]? = some (.bcalli ptrSlot argBase retBase arity retCount))
+    (hdec : decodeFnHandle? (AVM.frameGet s.frame ptrSlot) = some fnIdx)
+    (hf : P.fns[fnIdx.toNat]? = some callee)
+    (har : callee.arity = arity) (hrc : callee.retCount = retCount) :
+    step P s = .next {
+      pc := callee.entry.toNat
+      frame := AVM.initFrame callee.numSlots.toNat
+        (AVM.readSlice s.frame argBase.toNat callee.arity.toNat)
+      retCount := callee.retCount.toNat
+      mem := s.mem
+      stk := ⟨s.pc + 1, s.frame, s.retCount, retBase⟩ :: s.stk } := by
+  dsimp only [step]; rw [h]; dsimp only [execIns, execCore]
+  simp only [hdec, hf, har, hrc, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+
 theorem step_of_codeAt_stackAddr {P : Prog} {s : AVM.State} {d : Slot} {off : UInt32}
     (h : P.code[s.pc]? = some (.stackAddr d off)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (P.evalSp s.pc (s.stk.map (·.pc)) + off.toUInt64) } := by
+  dsimp only [step]; rw [h]; rfl
+
+theorem step_of_codeAt_roAddr {P : Prog} {s : AVM.State} {d : Slot} {off : UInt32}
+    (h : P.code[s.pc]? = some (.roAddr d off)) :
+    step P s = .next { s with
+      pc := s.pc + 1
+      frame := AVM.frameSet s.frame d (P.roBase + off.toUInt64) } := by
   dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_bret_nil {P : Prog} {s : AVM.State} {resBase : Slot}

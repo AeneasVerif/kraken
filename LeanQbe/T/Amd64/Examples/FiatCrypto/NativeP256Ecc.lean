@@ -6,6 +6,7 @@ public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 meta import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 import LeanQbe.T.Amd64.Native.Realize
+import LeanQbe.T.Amd64.Native.CtCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 import LeanQbe.T.Amd64.SemExt
@@ -87,6 +88,9 @@ private def isX64RetDir : x64Target.toIsa.Directive → Bool
 private theorem p256Ecc_x64_abiClean_raw : abiClean p256EccCert.code = true := by
   t_kernel_rfl
 
+private theorem p256Ecc_x64_ctOpClean_raw : ctOpCleanProg p256EccCert.code = true := by
+  t_kernel_rfl
+
 private theorem p256Ecc_x64_doit_raw : x64ProgIsDoit p256EccCert.code = true := by
   t_kernel_rfl
 
@@ -116,11 +120,13 @@ fiat_realization_defs! p256EccCodeImage p256EccReal_lift p256EccReal
   x64ByteSem p256EccUnit p256EccImg p256EccRealRaw ["p256_scalarmult_bytes"]
 
 public noncomputable def p256EccX64AbiClean : Bool := abiClean p256EccCert.code
+public noncomputable def p256EccX64CtOpClean : Bool := ctOpCleanProg p256EccCert.code
 public noncomputable def p256EccX64DoitSafe : Bool := x64ProgIsDoit p256EccCert.code
 public noncomputable def p256EccX64FieldBranchless : Bool :=
   x64ProgNoCtl ((chunksCode (p256EccCert.chunks.take 6)).filter (fun d => !isX64RetDir d))
 
 public theorem p256Ecc_x64_abiClean : p256EccX64AbiClean = true := p256Ecc_x64_abiClean_raw
+public theorem p256Ecc_x64_ctOpClean : p256EccX64CtOpClean = true := p256Ecc_x64_ctOpClean_raw
 public theorem p256Ecc_x64_doit_syntactic : p256EccX64DoitSafe = true := p256Ecc_x64_doit_raw
 public theorem p256Ecc_x64_field_branchless : p256EccX64FieldBranchless = true :=
   p256Ecc_x64_field_branchless_raw
@@ -149,6 +155,7 @@ public def emitX64P256EccAsm : Except String String := do
 
 #assert_std3 x64ByteSem
 #assert_std3 p256Ecc_x64_abiClean_raw
+#assert_std3 p256Ecc_x64_ctOpClean_raw
 #assert_std3 p256Ecc_x64_doit_raw
 #assert_std3 p256Ecc_x64_field_branchless_raw
 #assert_std3 p256EccReal

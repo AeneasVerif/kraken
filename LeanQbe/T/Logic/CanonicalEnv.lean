@@ -278,13 +278,14 @@ mutual
 @[expose] def Expr.checkCallsTrie (t : SigTrie) (exits : List Sym) {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ _ k => Expr.checkCallsTrie t exits (k (Tup.units _))
-  | .roAddr _ k => Expr.checkCallsTrie t exits (k ())
+  | .roAddr _ k | .fnAddr _ k => Expr.checkCallsTrie t exits (k ())
   | .load _ _ k => Expr.checkCallsTrie t exits (k ())
   | .store _ _ k => Expr.checkCallsTrie t exits k
   | .call f (as := as) (bs := bs) _ k _ =>
       t.hasSig f as bs && Expr.checkCallsTrie t exits (k (Tup.units bs))
   | .callTable tbl (as := as) (bs := bs) _ _ k =>
       tbl.targets.all (fun f => t.hasSig f as bs) && Expr.checkCallsTrie t exits (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => Expr.checkCallsTrie t exits (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       Expr.checkCallsTrie t exits (body () ()) && Expr.checkCallsTrie t exits (k (Tup.units ts))
   | .jnz _ t' e' => Expr.checkCallsTrie t exits t' && Expr.checkCallsTrie t exits e'
@@ -508,7 +509,7 @@ private theorem Expr.callsOk_of_checkCallsTrie {t : SigTrie} {sigs : List SigEnt
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
     Expr.checkCallsTrie t exits e = true → e.callsOk sigs exits
   | .let_ _ k, h => Expr.callsOk_of_checkCallsTrie hm (k (Tup.units _)) h
-  | .roAddr _ k, h => Expr.callsOk_of_checkCallsTrie hm (k ()) h
+  | .roAddr _ k, h | .fnAddr _ k, h => Expr.callsOk_of_checkCallsTrie hm (k ()) h
   | .load _ _ k, h => Expr.callsOk_of_checkCallsTrie hm (k ()) h
   | .store _ _ k, h => Expr.callsOk_of_checkCallsTrie hm k h
   | .call f (as := as) (bs := bs) _ k _, h => by
@@ -518,6 +519,7 @@ private theorem Expr.callsOk_of_checkCallsTrie {t : SigTrie} {sigs : List SigEnt
     simp only [Expr.checkCallsTrie, Bool.and_eq_true, List.all_eq_true] at h
     exact ⟨fun f hf => SigTrie.hasSig_mem hm (h.1 f hf),
       Expr.callsOk_of_checkCallsTrie hm (k (Tup.units bs)) h.2⟩
+  | .callInd _ (bs := bs) _ k, h => Expr.callsOk_of_checkCallsTrie hm (k (Tup.units bs)) h
   | .stackalloc _ _ (ts := ts) body k, h => by
     simp only [Expr.checkCallsTrie, Bool.and_eq_true] at h
     exact ⟨Expr.callsOk_of_checkCallsTrie hm (body () ()) h.1,

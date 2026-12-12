@@ -81,6 +81,8 @@ inductive Expr (V : Ty → Type) (L : List Ty → Type) (rs : List Ty) : Type
   | let_ {ts : List Ty} (op : Op V ts) (k : Tup V ts → Expr V L rs)
   /-- `%p = roaddr $sym`: materialize the 64-bit address of read-only data symbol `sym`. -/
   | roAddr (sym : Sym) (k : V i64 → Expr V L rs)
+  /-- `%p = fnaddr $sym`: materialize the 64-bit code address of function symbol `sym`. -/
+  | fnAddr (sym : Sym) (k : V i64 → Expr V L rs)
   /-- `%x = load t, a` -/
   | load (t : Ty) (a : Arg V i64) (k : V t → Expr V L rs)
   /-- `store t v, a` -/
@@ -91,6 +93,9 @@ inductive Expr (V : Ty → Type) (L : List Ty → Type) (rs : List Ty) : Type
   /-- `(%r₁, …, %rₖ) = call_table $tbl[%idx](args)` -/
   | callTable (tbl : CallTable) {as bs : List Ty}
       (idx : Arg V i32) (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs)
+  /-- `(%r₁, …, %rₖ) = call_ind %fn(args)`: indirect call through a 64-bit code pointer. -/
+  | callInd (fn : Arg V i64) {as bs : List Ty}
+      (args : Tup (Arg V) as) (k : Tup V bs → Expr V L rs)
   /-- Lexically scoped static stack allocation (`D5` continuation-label form): allocates `size`
   bytes aligned to `align` (`align ∣ 16`) for `body`, binding pointer `p : V i64` and normal
   continuation label `done : L ts`. Reclaims `[p, p + size)` on `.jump done`, `.ret`, and `.exit`.

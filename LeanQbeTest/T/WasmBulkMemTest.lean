@@ -1,7 +1,9 @@
 module
 
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.BytesUnaligned
+meta import LeanQbe.T.Logic.BvBitsTactics
 public import LeanQbe.T.Wasm.Decode
 public import LeanQbe.T.Wasm.Pipeline
 public import LeanQbe.T.Wasm.Safety
@@ -228,12 +230,12 @@ private theorem replicate_drop_set {done : Nat} (hd : done < 8192)
     replicate_snoc, List.append_assoc, List.singleton_append]
 
 private theorem bv64_8_mul_eq_zero {d : Nat} (hle : d ≤ 8192)
-    (h : BitVec.ofNat 64 (8 * (8192 - d)) = 0#64) : d = 8192 := by c0_bv_omega
+    (h : BitVec.ofNat 64 (8 * (8192 - d)) = 0#64) : d = 8192 := by c0_bv_bits
 private theorem bv64_8_mul_ne_zero {d : Nat} (hle : d ≤ 8192)
-    (h : BitVec.ofNat 64 (8 * (8192 - d)) ≠ 0#64) : d < 8192 := by c0_bv_omega
+    (h : BitVec.ofNat 64 (8 * (8192 - d)) ≠ 0#64) : d < 8192 := by c0_bv_bits
 private theorem bv64_8_mul_sub {d : Nat} (_hd : d < 8192) :
     BitVec.ofNat 64 (8 * (8192 - d)) - 8#64 = BitVec.ofNat 64 (8 * (8192 - (d + 1))) := by
-  c0_bv_omega
+  c0_bv_bits
 
 public theorem emitMemZeroPage_zero {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {base : BitVec 64} {ws : List (BitVec 64)} {R' : Mem 64 → Prop} {mem : Mem 64}
@@ -379,29 +381,29 @@ theorem listCopyBwdAux_memmove (dst src n : Nat) (hlt : src < dst) :
   fun d bs hdn => listCopyMemmove_memmove false dst src n hlt d bs (fun _ => hdn)
 
 private theorem bv64_sub_one_nat {a b : Nat} (hlt : b < a) (_ha : a < 2 ^ 64) :
-    BitVec.ofNat 64 (a - b) - 1#64 = BitVec.ofNat 64 (a - (b + 1)) := by c0_bv_omega
+    BitVec.ofNat 64 (a - b) - 1#64 = BitVec.ofNat 64 (a - (b + 1)) := by c0_bv_bits
 
 private theorem bv64_sub_done_eq_zero {n done : Nat} (hle : done ≤ n) (_hn : n < 2 ^ 64)
-    (h : BitVec.ofNat 64 (n - done) = 0#64) : done = n := by c0_bv_omega
+    (h : BitVec.ofNat 64 (n - done) = 0#64) : done = n := by c0_bv_bits
 
 private theorem bv64_sub_done_ne_zero {n done : Nat} (hle : done ≤ n) (_hn : n < 2 ^ 64)
-    (h : BitVec.ofNat 64 (n - done) ≠ 0#64) : done < n := by c0_bv_omega
+    (h : BitVec.ofNat 64 (n - done) ≠ 0#64) : done < n := by c0_bv_bits
 
 private theorem bv64_sub_toNat_le {f n done : Nat} (hle : n ≤ f) (_hf : f < 2 ^ 64)
     (hd : done ≤ n) :
-    (BitVec.ofNat 64 (n - done)).toNat ≤ (BitVec.ofNat 64 (f - done)).toNat := by c0_bv_omega
+    (BitVec.ofNat 64 (n - done)).toNat ≤ (BitVec.ofNat 64 (f - done)).toNat := by c0_bv_bits
 
 private theorem bv64_ptr_succ {base : BitVec 64} {a : Nat} :
-    (base + BitVec.ofNat 64 a) + 1#64 = base + BitVec.ofNat 64 (a + 1) := by c0_bv_omega
+    (base + BitVec.ofNat 64 a) + 1#64 = base + BitVec.ofNat 64 (a + 1) := by c0_bv_bits
 
 /-- Fuel consumed by 8-byte word-chunked + byte-tail bulk memory loops on `n` bytes. -/
 @[expose] public def bulkFuelCost (n : Nat) : Nat := n / 8 + n % 8
 
 private theorem bv64_sub8_nat {a b : Nat} (hle : b + 8 ≤ a) (_ha : a < 2 ^ 64) :
-    BitVec.ofNat 64 (a - b) - 8#64 = BitVec.ofNat 64 (a - (b + 8)) := by c0_bv_omega
+    BitVec.ofNat 64 (a - b) - 8#64 = BitVec.ofNat 64 (a - (b + 8)) := by c0_bv_bits
 
 private theorem bv64_ptr_add8 {base : BitVec 64} {a : Nat} :
-    (base + BitVec.ofNat 64 a) + 8#64 = base + BitVec.ofNat 64 (a + 8) := by c0_bv_omega
+    (base + BitVec.ofNat 64 a) + 8#64 = base + BitVec.ofNat 64 (a + 8) := by c0_bv_bits
 
 private theorem wp_exact_ult_fuel_loop {Γ : Env} {retTys : List WValTy}
     {Q : Post (wasmRetSig retTys)} {X : XPost} {ts : List Ty}
@@ -1497,11 +1499,11 @@ private theorem fnFill_wp_step {Γ : Env} {X : XPost}
 
 private theorem u32Add_ule_true {a b : BitVec 32} {memLen : BitVec 64}
     (h : a.toNat + b.toNat ≤ memLen.toNat) :
-    (a.setWidth 64 + b.setWidth 64).ule memLen = true := by c0_bv_omega
+    (a.setWidth 64 + b.setWidth 64).ule memLen = true := by c0_bv_bits
 private theorem u32_ule_true {a b : BitVec 32} (h : a.toNat ≤ b.toNat) :
-    (a.setWidth 64).ule (b.setWidth 64) = true := by c0_bv_omega
+    (a.setWidth 64).ule (b.setWidth 64) = true := by c0_bv_bits
 private theorem u32_ule_false {a b : BitVec 32} (h : b.toNat < a.toNat) :
-    (a.setWidth 64).ule (b.setWidth 64) = false := by c0_bv_omega
+    (a.setWidth 64).ule (b.setWidth 64) = false := by c0_bv_bits
 
 /-- Concrete `Func.wp` behavioral proof for `memory.fill`: fills `[dst .. dst+n)` with
 `val.setWidth 8`, preserves `R`, and deducts `bulkFuelCost n.toNat` fuel units. -/

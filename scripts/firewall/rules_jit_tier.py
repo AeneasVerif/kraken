@@ -13,8 +13,10 @@ from pathlib import Path
 
 from lean_imports import (
     ImportStmt,
+    _ATTR_BLOCK_RE,
     _map_fork_or_inline,
     is_allowed_banned_match,
+    is_allowed_extern_attr,
     list_lean_file_strs,
     rel_path_to_mod,
     run_git,
@@ -22,6 +24,8 @@ from lean_imports import (
 )
 
 from .allowlists import (
+    J1_ALLOWED_ATTR_EXACT,
+    J1_BANNED_TOKEN_PRE_RE,
     J1_BANNED_TOKEN_RE,
     J1_FORBIDDEN_IN_TIER0_MOD_PREFIXES,
     J1_NATIVE_DECIDE_ALLOWLIST,
@@ -104,14 +108,7 @@ _J1_FORBIDDEN_MOD_RE = re.compile(
 )
 _TEST_MOD_RE = re.compile(r"^(?:LeanQbeTest|LeanQbeBootstrap0Test)(?:\.|$)")
 _WORDLOOP_EXEC_RE = re.compile(r"^WordLoopExec(?:\.|$)")
-_BANNED_PRE_BYTES_RE = re.compile(
-    rb"native_decide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|admit"
-    rb"|\b(?:axiom|native|config|DecideConfig|evalDecideCore|elabDecideConfig"
-    rb"|elabNativeDecideCore|mkLabeledSorry|skipKernelTC|addDeclCore"
-    rb"|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp"
-    rb"|externAttr|implementedByAttr|Attribute|attribute)\b"
-    rb"|elabAxiom|mkSorry|evalNativeDecide|\xc2\xabdecide\xc2\xbb"
-)
+_BANNED_PRE_BYTES_RE = re.compile(J1_BANNED_TOKEN_PRE_RE.pattern.encode("utf-8"))
 _PREWARM_ROOT_PFX = ""
 
 
@@ -262,7 +259,8 @@ def _scan_j1_tokens_one(args: tuple[str, str, AbstractSet[str], bool]) -> list[V
         raw_bytes = fh.read()
     if not _BANNED_PRE_BYTES_RE.search(raw_bytes):
         return []
-    cleaned, unclosed_err = strip_lean_code_checked(raw_bytes.decode("utf-8"))
+    raw_text = raw_bytes.decode("utf-8")
+    cleaned, unclosed_err = strip_lean_code_checked(raw_text)
     if unclosed_err is not None:
         return [
             Violation(
@@ -277,6 +275,8 @@ def _scan_j1_tokens_one(args: tuple[str, str, AbstractSet[str], bool]) -> list[V
     if not J1_BANNED_TOKEN_RE.search(cleaned):
         return []
     cleaned_lines = cleaned.splitlines()
+    exact_attr_ok = J1_ALLOWED_ATTR_EXACT.get(rel.lstrip("./"))
+    raw_lines = raw_text.splitlines() if exact_attr_ok else ()
     viols: list[Violation] = []
     seen_hits: set[tuple[int, str]] = set()
     for match in J1_BANNED_TOKEN_RE.finditer(cleaned):
@@ -290,6 +290,18 @@ def _scan_j1_tokens_one(args: tuple[str, str, AbstractSet[str], bool]) -> list[V
         ):
             continue
         lineno = cleaned.count("\n", 0, match.start()) + 1
+        if tok.startswith("@["):
+            full = _ATTR_BLOCK_RE.match(cleaned, match.start())
+            if full is not None and (
+                is_allowed_extern_attr(rel, full.group(0))
+                or (
+                    exact_attr_ok is not None
+                    and "\n" not in full.group(0)
+                    and 1 <= lineno <= len(raw_lines)
+                    and raw_lines[lineno - 1].strip() in exact_attr_ok
+                )
+            ):
+                continue
         if (lineno, tok) in seen_hits:
             continue
         seen_hits.add((lineno, tok))

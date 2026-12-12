@@ -18,6 +18,18 @@ namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 open Std.ExtHashMap Lean.Grind Lean.Grind.CommRing LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 attribute [local instance] Lean.Grind.Semiring.natCast Lean.Grind.Ring.intCast
+private theorem sep13_to_hptc_e {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
+    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ (A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem sep13_of_hptc_e {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ (A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m) :
+    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
 /-- Targeted 4-array split exposing `hdr`, `pool`, `tmon`, `tcoef` for evaluator steps. -/
 public theorem intWorkMem_split_hptc_eval {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut : List (BitVec 64)}
@@ -37,19 +49,16 @@ public theorem intWorkMem_split_hptc_eval {work unit : BitVec 64}
           Rrest) m' →
         (IntWorkMem work unit.toNat hdr' pool' tmon' tcoef' tmpMon tmpCoef ix ix2
           bnPool bnA bnB bnOut ⋆ R) m' := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, hsep⟩ :=
-    intWorkMem_to_sep hm
-  let tailP : Mem 64 → Prop :=
-    array64 (intPtrTmpMon work unit) tmpMon ⋆ array64 (intPtrTmpCoef work unit) tmpCoef ⋆
-    array64 (intPtrIx work unit) ix ⋆ array64 (intPtrIx2 work unit) ix2 ⋆
-    array64 (intPtrBnPool work unit) bnPool ⋆ array64 (intPtrBnA work unit) bnA ⋆
-    array64 (intPtrBnB work unit) bnB ⋆ array64 (intPtrBnOut work unit) bnOut ⋆ R
-  exact ⟨h1, h2, h3, h4, h9, h13, h14, tailP,
-    by simp only [tailP, sep_assoc] at hsep ⊢; exact hsep,
+  have hs := intWorkMem_to_sep hm
+  exact ⟨hs.1, hs.2.1, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.2.2.2.2.1,
+    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1, _,
+    sep13_to_hptc_e hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
     fun _ _ _ _ _ hh' hp' htm' htc' hm' =>
-      intWorkMem_of_sep hh' hp' htm' htc' h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
-        (by simp only [tailP, sep_assoc] at hm' ⊢; exact hm')⟩
-public theorem intStkList_ext {unit : Nat}
+      intWorkMem_of_sep hh' hp' htm' htc' hs.2.2.2.2.1 hs.2.2.2.2.2.1 hs.2.2.2.2.2.2.1
+        hs.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.1
+        hs.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.1
+        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (sep13_of_hptc_e hm')⟩
+private theorem intStkList_ext {unit : Nat}
     {hdr pool tmon tcoef bnPool hdr' pool' tmon' tcoef' bnPool' : List (BitVec 64)}
     (hwf : IntStateWf unit hdr pool tmon tcoef bnPool)
     (hpL : pool.length = 3 * unit) (hpL' : pool'.length = 3 * unit)
@@ -71,7 +80,7 @@ public theorem intStkList_ext {unit : Nat}
         (by omega) htop.1 htop.2 ctx,
       intStkList_ext hwf hpL hpL' htmL htmL' htcL htcL' hbpL hbpL' hext hwf' ctx k (by omega)
         (fun s hs => hstk s (Nat.lt_succ_of_lt hs))]
-public theorem int_denoteInt56K_eq (w : BitVec 64) :
+private theorem int_denoteInt56K_eq (w : BitVec 64) :
     let sv := w.sshiftRight 8
     (-(2 ^ 55 : Int) ≤ sv.toInt ∧ sv.toInt < 2 ^ 55) ∧
     (∀ {α : Type} [CommRing α],
@@ -113,7 +122,7 @@ public theorem int_denoteInt56K_eq (w : BitVec 64) :
     fun bnPool btop => ?_⟩
   have hsh : (BitVec.ofInt 64 sv.toInt <<< 1) = (sv <<< 1#64) := by rw [BitVec.ofInt_toInt]; rfl
   simpa only [hsh] using coefVal_small_tag bnPool btop sv.toInt (by omega) (by omega)
-public theorem rpnStepK_op_ring {α : Type} [CommRing α] (ctx : Context α) (w : BitVec 64)
+private theorem rpnStepK_op_ring {α : Type} [CommRing α] (ctx : Context α) (w : BitVec 64)
     (stk : List α) :
     let op := (w &&& 255#64).toNat; let arg := (w >>> 8#64).toNat
     (op = 0 → rpnStepK ctx w.toNat stk = ctx.get arg :: stk) ∧
@@ -135,7 +144,7 @@ public theorem rpnStepK_op_ring {α : Type} [CommRing α] (ctx : Context α) (w 
     fun h a t hs => by subst hs; unfold rpnStepK; rw [← hland, h, ← hushr]; rfl⟩
 
 /-! ## 2. Private Helpers & Pure Postcondition Lemmas for `crp_int_eval_step` -/
-public theorem int_set_self_noop (l : List (BitVec 64)) (k : Nat) (hk : k < l.length) :
+private theorem int_set_self_noop (l : List (BitVec 64)) (k : Nat) (hk : k < l.length) :
     l.set k (l.getD k 0#64) = l :=
   hdr_set_noop l k hk
 private theorem int_polySlice_one_set {tm tc : List (BitVec 64)} {k : Nat} {m c : BitVec 64}
@@ -209,7 +218,10 @@ private theorem int_stk_top_update {unit spK : Nat}
       intStkList ctx hdr' pool' tmon' tcoef' bnPool (hdr'.getD 2 0#64).toNat =
         polyDenB ctx pool' bnPool (polySlice tmon' tcoef' base'.toNat len'.toNat) ::
           intStkList ctx hdr pool tmon tcoef bnPool spK) := by
-  have ⟨hm1, _, hp0, hb1, hbU, _, _, hnhLe, hnsLe, _, hstkWf, hhypWf, hstepWf⟩ := hwf
+  have hm1 := hwf.1; have hp0 := hwf.2.2.1; have hb1 := hwf.2.2.2.1
+  have hbU := hwf.2.2.2.2.1; have hnhLe := hwf.2.2.2.2.2.2.2.1
+  have hnsLe := hwf.2.2.2.2.2.2.2.2.1; have hstkWf := hwf.2.2.2.2.2.2.2.2.2.2.1
+  have hhypWf := hwf.2.2.2.2.2.2.2.2.2.2.2.1; have hstepWf := hwf.2.2.2.2.2.2.2.2.2.2.2.2
   have hwf' : IntStateWf unit hdr' pool' tmon' tcoef' bnPool :=
     ⟨Nat.le_trans hm1 hmLe, hmU,
       by rw [list_getD_prefix 0#64 hpPref hm1 (by omega) (by omega)]; exact hp0,
@@ -253,7 +265,7 @@ private theorem int_stk_top_update {unit spK : Nat}
     · exact intStkList_ext hwf hpL hpL' htmL htmL' htcL htcL' hbpL hbpL hext hwf' ctx spK hspK
         fun s hs => ⟨(hstk s hs).1, (hstk s hs).2.1⟩
 
-public theorem int_eval_push_post {unit : Nat}
+private theorem int_eval_push_post {unit : Nat}
     {hdr pool tmon tcoef bnPool pool' tmon' tcoef' hdr' : List (BitVec 64)}
     {mtop' ttop' base' len' id' : BitVec 64} (hhL : hdr.length = 2048)
     (hpL : pool.length = 3 * unit) (hpL' : pool'.length = 3 * unit)

@@ -10,7 +10,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.MulMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -32,7 +33,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
+open LeanQbe.T.BvBits
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref
@@ -74,7 +75,7 @@ public theorem bn_sub_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
           let mn4 := mn4Bv.toNat
           have hmn4Eq : mn4 = nmin - nmin % 4 := by
             dsimp only [mn4, mn4Bv]
-            rw [bv64_and_neg4_toNat, ArrayCursorInv.toNat_ofNat_lt hnminLt64]
+            rw [bv64_and_neg4_toNat, bv_toNat_ofNat_lt hnminLt64]
           have hmn4Dvd : mn4 % 4 = 0 := by omega
           have hmn4Le : mn4 ≤ nmin := by omega
           refine wp_loop_inv
@@ -94,7 +95,7 @@ public theorem bn_sub_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
             hRec
           dsimp only at hiEq; subst hiEq
           have hiLt64 : iNat < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_trans hiLe hmn4Le) hnminLt64
-          have hiToNat : (BitVec.ofNat 64 iNat).toNat = iNat := ArrayCursorInv.toNat_ofNat_lt hiLt64
+          have hiToNat : (BitVec.ofNat 64 iNat).toNat = iNat := bv_toNat_ofNat_lt hiLt64
           step_pure [wp_let_subb_p2]
           by_cases hlt4 : iNat < mn4
           · have hultT : (BitVec.ofNat 64 iNat).ult mn4Bv = true := by
@@ -139,7 +140,7 @@ public theorem bn_sub_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
             dsimp only [Arg.val, vals]
             refine hRec _ m4 ?_ ⟨iNat + 4, _, hi4Le, by omega, rfl, by simp [hlenOut'], ?_, hm4⟩
             · show mn4 - (BitVec.ofNat 64 (iNat + 4)).toNat < mn4 - (BitVec.ofNat 64 iNat).toNat
-              rw [hiToNat, ArrayCursorInv.toNat_ofNat_lt (Nat.lt_of_le_of_lt hi4Nmin hnminLt64)]
+              rw [hiToNat, bv_toNat_ofNat_lt (Nat.lt_of_le_of_lt hi4Nmin hnminLt64)]
               omega
             · rw [limbsVal_set4_take outXs' _ _ _ _ (Nat.succ_le_of_lt ho3),
                 limbsVal_take_add4 aXs (Nat.succ_le_of_lt ha3),

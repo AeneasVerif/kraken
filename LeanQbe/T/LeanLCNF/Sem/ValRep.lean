@@ -4,7 +4,6 @@ public import LeanQbe.T.LeanLCNF.Sem.P
 public import LeanQbe.T.LeanLCNF.Sem.RcCheck
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-public import LeanQbe.T.Logic.ProofKit
 set_option autoImplicit false
 namespace LeanQbe.T.LeanLCNF.Sem
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Runtime.Ref
@@ -1020,10 +1019,14 @@ and caller external handles `extH` + `ghostH`. -/
 theorem hOfPIdx_le {m : LcModule} {Δp : Nat → PEnv}
     (hp : ∀ k, PEnv.le (Δp k) (Δp (k + 1))) (k : Nat) :
     HEnv.le (hOfPIdx m Δp k) (hOfPIdx m Δp (k + 1)) := by
-  intro fn as σ Q X ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-    hd, hnm, hidx, hinv, hhih, hres, hlen, hdp, hdr, hq, hx⟩
+  intro fn as σ Q X h
+  let ⟨rt, h⟩ := h; let ⟨d, h⟩ := h; let ⟨Δr, h⟩ := h; let ⟨pvs, h⟩ := h
+  let ⟨extH, h⟩ := h; let ⟨ghostH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h
+  let ⟨rcr₀, h⟩ := h; let ⟨Qp, h⟩ := h; let ⟨Xp, h⟩ := h; let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
   exact ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-    hd, hnm, hidx, hinv, hhih, hres, hlen, hp k _ _ _ _ hdp, hidx.1 k _ _ _ _ _ _ _ hdr, hq, hx⟩
+    h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
+    hp k _ _ _ _ h.2.2.2.2.2.2.2.1, h.2.2.1.1 k _ _ _ _ _ _ _ h.2.2.2.2.2.2.2.2.1,
+    h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2⟩
 private theorem nonPersistRefs_zero_of_not_in_closed {objs : List LcnfObj}
     (hcl : lcnfHeapClosed objs) {a : BitVec 64} (ha0 : (a &&& 1#64) = 0#64)
     (hnot : ∀ o ∈ objs, o.addr ≠ a) : nonPersistRefs objs a = 0 := by
@@ -2057,23 +2060,29 @@ decreasing_by
   omega
 theorem hApplyResSpec_mono (m : LcModule) (ct : CloTab) (Δr : PResEnv) (n : Nat) :
     (hApplyResSpec m ct Δr n).Mono := by
-  intro allWs σ Q₁ Q₂ X₁ X₂ hQ hX
-    ⟨rt, fn, pvs, fbv, bvs, extH, rem₀, wr₀, rcr₀, Pr, Er,
-      hn1, hnmax, hlp, hlb, hws, hc, hhih, hres, hfn, hargs, hsnd, hpr, hq, hx⟩
+  intro allWs σ Q₁ Q₂ X₁ X₂ hQ hX h
+  let ⟨rt, h⟩ := h; let ⟨fn, h⟩ := h; let ⟨pvs, h⟩ := h; let ⟨fbv, h⟩ := h
+  let ⟨bvs, h⟩ := h; let ⟨extH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h
+  let ⟨rcr₀, h⟩ := h; let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
   exact ⟨rt, fn, pvs, fbv, bvs, extH, rem₀, wr₀, rcr₀, Pr, Er,
-    hn1, hnmax, hlp, hlb, hws, hc, hhih, hres, hfn, hargs, hsnd, hpr,
+    h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
+    h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
+    h.2.2.2.2.2.2.2.2.2.2.2.1,
     fun r rw σ' rem' wr' rcr' a1 a2 a3 a4 a5 a6 =>
-      hQ _ _ (hq r rw σ' rem' wr' rcr' a1 a2 a3 a4 a5 a6),
-    fun c rem' wr' rcr' σ' he => hX _ _ (hx c rem' wr' rcr' σ' he)⟩
+      hQ _ _ (h.2.2.2.2.2.2.2.2.2.2.2.2.1 r rw σ' rem' wr' rcr' a1 a2 a3 a4 a5 a6),
+    fun c rem' wr' rcr' σ' he => hX _ _ (h.2.2.2.2.2.2.2.2.2.2.2.2.2 c rem' wr' rcr' σ' he)⟩
 theorem hApplyResSpec_le {m : LcModule} {ct : CloTab} {Δ₁ Δ₂ : PResEnv}
     (hΔ : PResEnv.le Δ₁ Δ₂) (n : Nat) :
     HSpec.le (hApplyResSpec m ct Δ₁ n) (hApplyResSpec m ct Δ₂ n) := by
-  intro allWs σ Q X
-    ⟨rt, fn, pvs, fbv, bvs, extH, rem₀, wr₀, rcr₀, Pr, Er,
-      hn1, hnmax, hlp, hlb, hws, hc, hhih, hres, hfn, hargs, hsnd, hpr, hq, hx⟩
+  intro allWs σ Q X h
+  let ⟨rt, h⟩ := h; let ⟨fn, h⟩ := h; let ⟨pvs, h⟩ := h; let ⟨fbv, h⟩ := h
+  let ⟨bvs, h⟩ := h; let ⟨extH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h
+  let ⟨rcr₀, h⟩ := h; let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
   exact ⟨rt, fn, pvs, fbv, bvs, extH, rem₀, wr₀, rcr₀, Pr, Er,
-    hn1, hnmax, hlp, hlb, hws, hc, hhih, hres, hfn, hargs, hsnd,
-    PRApply_conseq hΔ fn pvs (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) hpr, hq, hx⟩
+    h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
+    h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
+    PRApply_conseq hΔ fn pvs (fun _ _ _ _ x => x) (fun _ _ _ _ x => x) h.2.2.2.2.2.2.2.2.2.2.2.1,
+    h.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
 /-- Erase closures in `rf.envP` while preserving `ctx`, `envH`, `extH`, and `ghostH`. -/
 @[expose] def eraseCloFrame (rf : RcFrame) : RcFrame := { rf with envP := eraseCloEnvP rf.envP }
 theorem isTaggedPVal_eraseCloPVal (pv : PVal) :
@@ -2368,11 +2377,13 @@ theorem evalObjArgs_sim_ho {ct : CloTab} {rf : RcFrame} {objs : List LcnfObj}
 theorem hOfPRIdx_le {m : LcModule} {Δr : Nat → PResEnv}
     (hmono : ∀ k, (Δr k).le (Δr (k + 1))) :
     ∀ k, (hOfPRIdx m Δr k).le (hOfPRIdx m Δr (k + 1)) := by
-  intro k fn as σ Q X
-    ⟨rt, d, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Pr, Er,
-      hd, hnm, hrc, hhih, hres, hlen, hdr, hq, hx⟩
+  intro k fn as σ Q X h
+  let ⟨rt, h⟩ := h; let ⟨d, h⟩ := h; let ⟨pvs, h⟩ := h; let ⟨extH, h⟩ := h
+  let ⟨ghostH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h; let ⟨rcr₀, h⟩ := h
+  let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
   exact ⟨rt, d, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Pr, Er,
-    hd, hnm, hrc, hhih, hres, hlen, hmono k _ _ _ _ _ _ _ hdr, hq, hx⟩
+    h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
+    hmono k _ _ _ _ _ _ _ h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2⟩
 /-- Conjunction of pure Tier-P contract `Δp` and resource contract `Δr`. -/
 @[expose] def combinedPRes (Δp : PEnv) (Δr : PResEnv) : PResEnv :=
   fun fn as rem wr rcr Q X =>

@@ -1,0 +1,434 @@
+{
+  "kind": "dual_arch_native_sharded",
+  "version": 1,
+  "default_shard_dir_threshold": 6000,
+  "targets": [
+    {
+      "id": "FlintCaCert",
+      "enabled": true,
+      "stem": "flintCaCert",
+      "build_ns": "LeanQbe.T.Examples.Flint.Build.CaCert",
+      "native_name": "NativeFlintCaCert",
+      "src_mod": "LeanQbe.T.Examples.Flint.Src.CaCert",
+      "src_mod_sym": "flintCaCertModule",
+      "unit_mod": "LeanQbe.T.Examples.Flint.Proofs.CaCertModule",
+      "unit_sym": "flintCaCertUnit",
+      "unit_open_ns": [
+        "LeanQbe.T.Examples.Flint.Proofs"
+      ],
+      "fn_count": 45,
+      "est_dirs_x64": 5704,
+      "est_dirs_arm64": 5200,
+      "max_bound": 2048,
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "seg_size": 12,
+      "flat_batch_size": 160,
+      "auto_slice": true,
+      "max_seg_dirs": 550,
+      "heavy_fn_dirs": 200,
+      "staged_fn_dirs": 165,
+      "image_shards": 6,
+      "multi_file_image": true,
+      "sk_files": 2,
+      "enc_files": 2,
+      "chk_files": 4,
+      "x64_sort_shards": 2,
+      "exports": [
+        "flint_ca_cert_exec"
+      ],
+      "lifted_specs": [
+        {
+          "name": "flintCaCert",
+          "fn": "flint_ca_cert_exec",
+          "abi": "(flintCaCertAbi scrLen)",
+          "dom": "(flintCaCertDom scrLen)",
+          "post": "flintCaCertPost",
+          "call_spec": "(flintCaCert_callSpec scrLen)",
+          "params": [
+            "(scrLen : Nat := 131072)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "FlintArf",
+      "enabled": true,
+      "stem": "flintArf",
+      "build_ns": "LeanQbe.T.Examples.Flint.Build.Arf",
+      "native_name": "NativeFlintArf",
+      "src_mod": "LeanQbe.T.Examples.Flint.Src.Arf",
+      "src_mod_sym": "flintArfMod",
+      "unit_mod": "LeanQbe.T.Examples.Flint.Proofs.ArfUnit",
+      "unit_sym": "flintArfUnit",
+      "unit_open_ns": [
+        "LeanQbe.T.Examples.Flint.Proofs",
+        "LeanQbe.T.Std.BigNum"
+      ],
+      "fn_count": 102,
+      "est_dirs_x64": 5731,
+      "est_dirs_arm64": 5057,
+      "max_bound": 2048,
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "seg_size": 16,
+      "flat_batch_size": 160,
+      "slices": [
+        [0, 8],
+        [8, 9],
+        [9, 10],
+        [10, 24],
+        [24, 25],
+        [25, 26],
+        [26, 40],
+        [40, 56],
+        [56, 70],
+        [70, 74],
+        [74, 75],
+        [75, 91],
+        [91, 92],
+        [92, 96],
+        [96, 97],
+        [97, 99],
+        [99, 100],
+        [100, 101],
+        [101, 102]
+      ],
+      "multi_file_image": true,
+      "image_groups": [
+        [0, 1],
+        [2, 3, 4, 5],
+        [6],
+        [7, 8],
+        [9, 10, 11],
+        [12, 13, 14],
+        [15, 16, 17, 18]
+      ],
+      "sk_files": 2,
+      "enc_files": 2,
+      "chk_files": 4,
+      "x64_sort_shards": 2,
+      "staged_segs": [1, 2, 9, 11],
+      "exports": [
+        "arf_is_zero",
+        "arf_is_finite",
+        "arf_is_nan",
+        "arf_set_fmpz",
+        "arf_sgn",
+        "arf_cmp",
+        "arf_add_err",
+        "arf_sub_err",
+        "arf_mul_err",
+        "arf_div_err",
+        "arf_set_fmpq_err",
+        "arf_sqrt_err",
+        "mag_cmp",
+        "mag_isqrt_ceil"
+      ],
+      "lifted_specs": [
+        {
+          "name": "arfIsZero",
+          "fn": "arf_is_zero",
+          "abi": "arf1PtrAbi",
+          "dom": "arfInline1Dom",
+          "post": "arfIsZeroPost",
+          "call_spec": "arfIsZero_callSpec",
+          "params": []
+        },
+        {
+          "name": "arfIsFinite",
+          "fn": "arf_is_finite",
+          "abi": "arf1PtrAbi",
+          "dom": "arfInline1Dom",
+          "post": "arfIsFinitePost",
+          "call_spec": "arfIsFinite_callSpec",
+          "params": []
+        },
+        {
+          "name": "arfIsNan",
+          "fn": "arf_is_nan",
+          "abi": "arf1PtrAbi",
+          "dom": "arfInline1Dom",
+          "post": "arfIsNanPost",
+          "call_spec": "arfIsNan_callSpec",
+          "params": []
+        },
+        {
+          "name": "arfSetFmpz",
+          "fn": "arf_set_fmpz",
+          "abi": "(arfSetFmpzAbi z)",
+          "dom": "(arfSetFmpzDom z)",
+          "post": "(arfSetFmpzPost z)",
+          "call_spec": "(arfSetFmpz_callSpec z hz)",
+          "params": [
+            "(z : Int)",
+            "(hz : isInlineInt z)"
+          ]
+        },
+        {
+          "name": "magCmp",
+          "fn": "mag_cmp",
+          "abi": "mag2PtrAbi",
+          "dom": "mag2Dom",
+          "post": "magCmpPost",
+          "call_spec": "magCmp_callSpec",
+          "params": []
+        },
+        {
+          "name": "magIsqrtCeil",
+          "fn": "mag_isqrt_ceil",
+          "abi": "(magIsqrtAbi u)",
+          "dom": "(magIsqrtDom u)",
+          "post": "(magIsqrtPost u)",
+          "call_spec": "(magIsqrtCeil_callSpec u hlo hhi)",
+          "params": [
+            "(u : UInt64)",
+            "(hlo : 2 ^ 59 ≤ u.toNat)",
+            "(hhi : u.toNat < 2 ^ 61)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "FlintQqbar",
+      "enabled": true,
+      "stem": "flintQqbar",
+      "build_ns": "LeanQbe.T.Examples.Flint.Build.Qqbar",
+      "native_name": "NativeFlintQqbar",
+      "src_mod": "LeanQbe.T.Examples.Flint.Src.Qqbar",
+      "src_mod_sym": "flintQqbarMod",
+      "unit_mod": "LeanQbe.T.Examples.Flint.Proofs.QqbarUnit",
+      "unit_sym": "flintQqbarUnit",
+      "unit_open_ns": [
+        "LeanQbe.T.Examples.Flint.Proofs"
+      ],
+      "fn_count": 289,
+      "est_dirs_x64": 26000,
+      "est_dirs_arm64": 23000,
+      "max_bound": 4096,
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "seg_size": 16,
+      "flat_batch_size": 100,
+      "auto_slice": true,
+      "max_seg_dirs": 550,
+      "heavy_fn_dirs": 200,
+      "staged_fn_dirs": 165,
+      "image_shards": 16,
+      "multi_file_image": "auto",
+      "sk_files": 8,
+      "enc_files": 8,
+      "chk_files": 16,
+      "x64_sort_shards": 8,
+      "exports": [
+        "qqbar_add",
+        "qqbar_sub",
+        "qqbar_mul",
+        "qqbar_div",
+        "qqbar_pow_ui",
+        "qqbar_abs",
+        "qqbar_cmp_re",
+        "qqbar_cmp_im",
+        "qqbar_clamp_prec",
+        "qqbar_u64_gcd",
+        "qqbar_u64_isqrt",
+        "qqbar_degree",
+        "qqbar_is_rational",
+        "qqbar_is_zero",
+        "qqbar_is_one",
+        "acb_is_finite",
+        "acb_is_zero",
+        "acb_is_real"
+      ],
+      "lifted_specs": [
+        {
+          "name": "qqbarClampPrec",
+          "fn": "qqbar_clamp_prec",
+          "abi": "(qqbarClampPrecAbi wp)",
+          "dom": "(qqbarClampPrecDom wp)",
+          "post": "(qqbarClampPrecPost wp)",
+          "call_spec": "(qqbarClampPrec_callSpec realRefSpec wp)",
+          "params": [
+            "(wp : UInt64)"
+          ]
+        },
+        {
+          "name": "qqbarU64Gcd",
+          "fn": "qqbar_u64_gcd",
+          "abi": "(qqbarU64GcdAbi a b)",
+          "dom": "(qqbarU64GcdDom a b)",
+          "post": "(qqbarU64GcdPost a b)",
+          "call_spec": "(qqbarU64Gcd_callSpec realRefSpec a b)",
+          "params": [
+            "(a b : UInt64)"
+          ]
+        },
+        {
+          "name": "qqbarU64Isqrt",
+          "fn": "qqbar_u64_isqrt",
+          "abi": "(qqbarU64IsqrtAbi n)",
+          "dom": "(qqbarU64IsqrtDom n)",
+          "post": "(qqbarU64IsqrtPost n)",
+          "call_spec": "(qqbarU64Isqrt_callSpec realRefSpec n)",
+          "params": [
+            "(n : UInt64)"
+          ]
+        },
+        {
+          "name": "qqbarDegree",
+          "fn": "qqbar_degree",
+          "abi": "qqbar1PtrAbi",
+          "dom": "qqbarHdr1Dom",
+          "post": "qqbarDegreePost",
+          "call_spec": "(qqbarDegree_callSpec realRefSpec)",
+          "params": []
+        },
+        {
+          "name": "qqbarIsRational",
+          "fn": "qqbar_is_rational",
+          "abi": "qqbar1PtrAbi",
+          "dom": "qqbarHdr1Dom",
+          "post": "qqbarIsRationalPost",
+          "call_spec": "(qqbarIsRational_callSpec realRefSpec)",
+          "params": []
+        },
+        {
+          "name": "qqbarIsZero",
+          "fn": "qqbar_is_zero",
+          "abi": "qqbar1PtrAbi",
+          "dom": "qqbarNonRat1Dom",
+          "post": "qqbarIsZeroPost",
+          "call_spec": "(qqbarIsZero_callSpec realRefSpec)",
+          "params": []
+        },
+        {
+          "name": "qqbarIsOne",
+          "fn": "qqbar_is_one",
+          "abi": "qqbar1PtrAbi",
+          "dom": "qqbarNonRat1Dom",
+          "post": "qqbarIsOnePost",
+          "call_spec": "(qqbarIsOne_callSpec realRefSpec)",
+          "params": []
+        },
+        {
+          "name": "acbIsFinite",
+          "fn": "acb_is_finite",
+          "abi": "acb1PtrAbi",
+          "dom": "acbInline1Dom",
+          "post": "acbIsFinitePost",
+          "call_spec": "(acbIsFinite_callSpec realRefSpec)",
+          "params": []
+        },
+        {
+          "name": "acbIsZero",
+          "fn": "acb_is_zero",
+          "abi": "acb1PtrAbi",
+          "dom": "acbInline1Dom",
+          "post": "acbIsZeroPost",
+          "call_spec": "(acbIsZero_callSpec realRefSpec)",
+          "params": []
+        },
+        {
+          "name": "acbIsReal",
+          "fn": "acb_is_real",
+          "abi": "acb1PtrAbi",
+          "dom": "acbInline1Dom",
+          "post": "acbIsRealPost",
+          "call_spec": "(acbIsReal_callSpec realRefSpec)",
+          "params": []
+        }
+      ]
+    },
+    {
+      "id": "FlintQqbarRoots",
+      "enabled": false,
+      "stem": "flintQqbarRoots",
+      "build_ns": "LeanQbe.T.Examples.Flint.Build.QqbarRoots",
+      "native_name": "NativeFlintQqbarRoots",
+      "src_mod": "LeanQbe.T.Examples.Flint.Src.QqbarRoots",
+      "src_mod_sym": "flintQqbarRootsMod",
+      "unit_mod": "LeanQbe.T.Examples.Flint.Proofs.QqbarRootsUnit",
+      "unit_sym": "flintQqbarRootsUnit",
+      "unit_open_ns": [
+        "LeanQbe.T.Examples.Flint.Proofs"
+      ],
+      "fn_count": 326,
+      "est_dirs_x64": 31000,
+      "est_dirs_arm64": 27500,
+      "max_bound": 4096,
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "seg_size": 16,
+      "flat_batch_size": 100,
+      "auto_slice": true,
+      "max_seg_dirs": 550,
+      "heavy_fn_dirs": 200,
+      "staged_fn_dirs": 165,
+      "image_shards": 16,
+      "multi_file_image": "auto",
+      "sk_files": 8,
+      "enc_files": 8,
+      "chk_files": 16,
+      "x64_sort_shards": 8,
+      "exports": [
+        "qqbar_roots_fmpq_poly",
+        "qqbar_roots_fmpq_poly_real_cert",
+        "qqbar_add",
+        "qqbar_mul",
+        "qqbar_cmp_re",
+        "qqbar_cmp_im"
+      ],
+      "lifted_specs": []
+    },
+    {
+      "id": "FlintCalcium",
+      "enabled": false,
+      "stem": "flintCalcium",
+      "build_ns": "LeanQbe.T.Examples.Flint.Build.Calcium",
+      "native_name": "NativeFlintCalcium",
+      "src_mod": "LeanQbe.T.Examples.Flint.Src.CalciumModule",
+      "src_mod_sym": "flintCalciumModule",
+      "unit_mod": "LeanQbe.T.Examples.Flint.Proofs.CalciumUnit",
+      "unit_sym": "flintCalciumUnit",
+      "unit_open_ns": [
+        "LeanQbe.T.Examples.Flint.Proofs"
+      ],
+      "fn_count": 488,
+      "est_dirs_x64": 47939,
+      "est_dirs_arm64": 42500,
+      "max_bound": 4096,
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "seg_size": 16,
+      "flat_batch_size": 100,
+      "auto_slice": true,
+      "max_seg_dirs": 550,
+      "heavy_fn_dirs": 200,
+      "staged_fn_dirs": 165,
+      "image_shards": 24,
+      "multi_file_image": "auto",
+      "sk_files": 12,
+      "enc_files": 12,
+      "chk_files": 24,
+      "x64_sort_shards": 16,
+      "exports": [
+        "ca_add",
+        "ca_sub",
+        "ca_mul",
+        "ca_div",
+        "ca_inv",
+        "ca_sqrt",
+        "ca_exp",
+        "ca_log",
+        "ca_sin",
+        "ca_cos",
+        "ca_atan",
+        "ca_simplify_logs_is_zero",
+        "ca_mat_det",
+        "ca_mat_charpoly",
+        "ca_mat_eigenvalues"
+      ],
+      "lifted_specs": []
+    }
+  ]
+}

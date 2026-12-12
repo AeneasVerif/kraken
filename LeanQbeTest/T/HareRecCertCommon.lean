@@ -198,4 +198,42 @@ theorem u64Budget_pinned_spec {M : NativeMachine} [PostPairOk M.abi.T]
       ArenaReadsOuts.empty, hve⟩
   exact go (M.abi.lt.legalSig [i64]) hlegRs
 
+/-- Self-contained `pinnedSem` specification deriving `WellFormed` directly from `ImageOk` +
+`hloadAll` on `M : NativeMachine`, plus concrete empty-input `Returns` witness projection. -/
+theorem u64Budget_pinned_spec_of_img (M : NativeMachine) [PostPairOk M.abi.T]
+    {CodeLoaded : CodeImage → Int64 → M.abi.T.mach.Host → Prop}
+    (hLoaded : LoadedOk M CodeLoaded) {hostOf : Int64 → M.abi.T.mach.Host}
+    {mod : LeanQbe.T.Module} {nX : Nat}
+    (cert : LinkedCertScc M.abi.T M.abi.L M.abi.lt M.abi.hcl mod [] [] nX 2048 [])
+    (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
+    (hloadAll : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      CodeLoaded img baseAddr (hostOf baseAddr) ∧
+      cert.code.IsInfixAt (M.abi.T.mach.prog (hostOf baseAddr)) 0)
+    (hwfFns : ∀ f ∈ mod.fns, f.Wf)
+    (fnT : Fn) (hfnMem : fnT ∈ mod.fns) (hmemExp : fnT.name ∈ exports)
+    (has : fnT.as = [i64]) (hrs : fnT.rs = [i64]) (hlegRs : M.abi.lt.legalSig [i64] = [i64])
+    (n : UInt64) (expected : BitVec 64)
+    (hsem : ∀ m,
+      cert.sem (fun _ _ _ _ _ _ _ => False) fnT.name [i64] [i64]
+        (n.toBitVec, ()) m
+        (fun rv m' => ∃ v : Val .u64, ValRel .u64 v rv ∧ v = expected ∧ m' = m)
+        (abortToXPost (fun _ _ => False))) :
+    img.Spec (M.hostNativeSem CodeLoaded hLoaded hostOf maxNativeStack) (u64Dom1 n)
+      fnT.name (u64Abi1 n) (fun _ obs => obs.rc = expected) := by
+  have hfit0 : (0x400000 : Int64).toUInt64.toNat + img.text.size < 2 ^ 64 := by
+    have hsz := himg.size_lt; change 0x400000 + img.text.size < 2 ^ 64; omega
+  have hwfImg : img.WellFormed (M.hostNativeSem CodeLoaded hLoaded hostOf maxNativeStack)
+      fnT.name (u64Abi1 n) :=
+    ⟨hLoaded.arch_eq (hloadAll _ hfit0).1, himg.entry_ok fnT.name hmemExp,
+      u64Abi1_scratchWellFormed n⟩
+  exact u64Budget_pinned_spec (hLoaded := hLoaded) cert img exports himg hloadAll hwfFns
+    fnT hfnMem hmemExp has hrs hlegRs n expected hwfImg hsem
+
+theorem u64Budget_returns_of_spec {sem : NativeSem} {img : CodeImage} {fn : Sym}
+    {n : UInt64} {expected : BitVec 64}
+    (hspec : img.Spec sem (u64Dom1 n) fn (u64Abi1 n) (fun _ obs => obs.rc = expected)) :
+    ∃ obs, img.Returns sem fn (u64Abi1 n) #[] obs ∧ obs.rc = expected :=
+  let ⟨obs, hret, hrc⟩ := CodeImage.exists_returns_of_spec hspec (u64Dom1_empty n)
+  ⟨obs, hret, hrc⟩
+
 end LeanQbeTest.T.HareRecCertCommon

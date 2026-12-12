@@ -54,6 +54,10 @@ private theorem analyzeMemFlat_both :
       dsimp only [analyzeMemFlat, denote, analyzeMem]
       have hk := ih (baseOff, immCache)
       rw [List.length_cons] at hk; rw [hk],
+    fun ⟨baseOff, immCache⟩ _ k _ _ _ _ ih => by
+      dsimp only [analyzeMemFlat, denote, analyzeMem]
+      have hk := ih (baseOff, immCache)
+      rw [List.length_cons] at hk; rw [hk],
     fun ⟨baseOff, immCache⟩ t a k hΓ hvl _ hwf ih => by
       obtain ⟨ha, _⟩ := wf_load hwf
       dsimp only [analyzeMemFlat, denote]; rw [denoteArg_eq_some_levelArg hΓ hvl a ha]
@@ -73,6 +77,11 @@ private theorem analyzeMemFlat_both :
       obtain ⟨hi, ha, _⟩ := wf_callTable hwf
       dsimp only [analyzeMemFlat, denote]
       rw [denoteArg_eq_some_levelArg hΓ hvl idx hi, denoteArgs_eq_some_levelArgs hΓ hvl args ha]
+      dsimp only [analyzeMem]; have hk := ih (baseOff, []); rw [pushTup_length] at hk; rw [hk],
+    fun ⟨baseOff, _immCache⟩ fn bs args k hΓ hvl _ hwf ih => by
+      obtain ⟨hf, ha, _⟩ := wf_callInd hwf
+      dsimp only [analyzeMemFlat, denote]
+      rw [denoteArg_eq_some_levelArg hΓ hvl fn hf, denoteArgs_eq_some_levelArgs hΓ hvl args ha]
       dsimp only [analyzeMem]; have hk := ih (baseOff, []); rw [pushTup_length] at hk; rw [hk],
     fun ⟨baseOff, _immCache⟩ _ _ ts body k _ _ _ _ ihb ihk => by
       dsimp only [analyzeMemFlat, denote, analyzeMem]
@@ -169,7 +178,7 @@ private theorem memLoadSweepFlat_both :
     @fun rs ts Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ op k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_let hwf
       obtain ⟨args', hda, harg, houts, hkeys⟩ := resolveMArgs_eq hΓ hm outD op.args ha
-      simp only [memLoadSweepFlat, denote]; rw [hda]; simp only [memLoadSweep, toTFlat]
+      dsimp only [memLoadSweepFlat, denote]; rw [hda]; dsimp only [memLoadSweep, toTFlat]
       have hm' : TrieCtxMatch (inD + ts.length)
           (insertLetMValsFlat inD outD ts op.code (resolveMArgVals inD inE op.args) inE)
           (pushTup (letMVals ts (Tup.levels ts outD) inD op.code
@@ -196,21 +205,58 @@ private theorem memLoadSweepFlat_both :
           (ctxTypes_pushTup_rev _ hΓ) hm' hk),
     @fun rs Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ sym k hΓ _ _ hm hwf ih => by
       have hk := wf_roAddr hwf
-      simp only [memLoadSweepFlat, denote, memLoadSweep, toTFlat]
+      dsimp only [memLoadSweepFlat, denote, memLoadSweep, toTFlat]
       exact congrArg (TFlat.roAddr sym)
+        (ih (baseOff, (applySeed cache mst).1, mstNode1 (applySeed cache mst).2)
+          (.cons hΓ) (trieCtxMatch_singleton hm i64 _) hk),
+    @fun rs Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ sym k hΓ _ _ hm hwf ih => by
+      have hk := wf_fnAddr hwf
+      dsimp only [memLoadSweepFlat, denote, memLoadSweep, toTFlat]
+      exact congrArg (TFlat.fnAddr sym)
         (ih (baseOff, (applySeed cache mst).1, mstNode1 (applySeed cache mst).2)
           (.cons hΓ) (trieCtxMatch_singleton hm i64 _) hk),
     @fun rs Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ t a k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       obtain ⟨a', hda, haout, hakey, _, _⟩ := resolveMVal_eq hΓ hm a ha
-      simp only [memLoadSweepFlat, denote]; rw [hda, ← haout, ← hakey]
-      unfold memLoadSweep; dsimp only
+      dsimp only [denote]; rw [hda]
+      have hL : memLoadSweep inD baseOff cache mst
+          (.load t a' fun v => denote (MVal K) KL k (⟨t, v⟩ :: vs) ls) =
+          let sc := applySeed cache mst
+          let k0 := resolveKey baseOff a'.mkey
+          match lookupCache k0 t sc.1 with
+          | some cached =>
+            memLoadSweep (inD + 1) baseOff sc.1 (mstNode1 sc.2)
+              (denote (MVal K) KL k (⟨t, cached⟩ :: vs) ls)
+          | none =>
+            .load t a'.mout fun v =>
+              memLoadSweep (inD + 1) baseOff
+                (⟨k0, t, .var v, .var inD, none⟩ :: sc.1) (mstNode1 sc.2)
+                (denote (MVal K) KL k (⟨t, MVal.fresh v inD⟩ :: vs) ls) := by
+        delta memLoadSweep; dsimp only [Expr.brecOn, Expr.rec, memLoadSweep._f]
+        cases lookupCache (resolveKey baseOff a'.mkey) t (applySeed cache mst).1 <;> rfl
+      have hR : memLoadSweepFlat inD outD baseOff cache mst (.load t a k) inE =
+          let sc := applySeed cache mst
+          let av := resolveMVal inD inE a
+          let k0 := resolveKey baseOff av.key
+          match lookupCache k0 t sc.1 with
+          | some cached =>
+            memLoadSweepFlat (inD + 1) outD baseOff sc.1 (mstNode1 sc.2) k
+              (inE.insert inD ⟨t, cached⟩)
+          | none =>
+            .load t (idxArg outD av.out)
+              (memLoadSweepFlat (inD + 1) (outD + 1) baseOff
+                (⟨k0, t, .var outD, .var inD, none⟩ :: sc.1) (mstNode1 sc.2) k
+                (inE.insert inD ⟨t, MVal.fresh outD inD⟩)) := by
+        delta memLoadSweepFlat; dsimp only [TFlat.brecOn, TFlat.rec, memLoadSweepFlat._f]
+        cases lookupCache (resolveKey baseOff (resolveMVal inD inE a).key) t
+          (applySeed cache mst).1 <;> rfl
+      rw [hL, hR]; dsimp only; rw [← haout, ← hakey]
       cases hlook : lookupCache (resolveKey baseOff a'.mkey) t (applySeed cache mst).1 with
       | some cached =>
         exact ih (baseOff, (applySeed cache mst).1, mstNode1 (applySeed cache mst).2)
           (.cons hΓ) (trieCtxMatch_singleton hm t cached) hk
       | none =>
-        simp only [toTFlat, idxArg]
+        dsimp only [toTFlat, idxArg]
         exact congrArg (TFlat.load t _)
           (ih (baseOff,
               ⟨resolveKey baseOff a'.mkey, t, .var outD, .var inD, none⟩ :: (applySeed cache mst).1,
@@ -220,7 +266,7 @@ private theorem memLoadSweepFlat_both :
       obtain ⟨hv, ha, hk⟩ := wf_store hwf
       obtain ⟨v', hdv, hvout, hvkey, hvlow, _⟩ := resolveMVal_eq hΓ hm v hv
       obtain ⟨a', hda, haout, hakey, _, _⟩ := resolveMVal_eq hΓ hm a ha
-      simp only [memLoadSweepFlat, denote]; rw [hdv, hda]; simp only [memLoadSweep, toTFlat]
+      dsimp only [memLoadSweepFlat, denote]; rw [hdv, hda]; dsimp only [memLoadSweep, toTFlat]
       rw [← hvout, ← hvkey, ← hvlow, ← haout, ← hakey]
       let sc := applySeed cache mst
       let kbase := filterCacheWrite (resolveKey baseOff a'.mkey) t.bytes sc.1
@@ -234,7 +280,7 @@ private theorem memLoadSweepFlat_both :
     @fun rs as Γ Δ vs ls inD outD inE hint ⟨baseOff, _, mst⟩ f bs args k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
       obtain ⟨args', hda, _, houts, _⟩ := resolveMArgs_eq hΓ hm outD args ha
-      simp only [memLoadSweepFlat, denote]; rw [hda]; simp only [memLoadSweep, toTFlat]
+      dsimp only [memLoadSweepFlat, denote]; rw [hda]; dsimp only [memLoadSweep, toTFlat]
       rw [houts]
       have hm' := trieCtxMatch_insertFreshWith (fun t i o => @MVal.fresh K t o i) hm bs outD
       rw [← tupFreshWith_pair_eq_mkFreshTup (fun {t} x n => @MVal.fresh K t x n)
@@ -246,7 +292,7 @@ private theorem memLoadSweepFlat_both :
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf
       obtain ⟨idx', hdi, hiout, _, _, _⟩ := resolveMVal_eq hΓ hm idx hi
       obtain ⟨args', hda, _, houts, _⟩ := resolveMArgs_eq hΓ hm outD args ha
-      simp only [memLoadSweepFlat, denote]; rw [hdi, hda]; simp only [memLoadSweep, toTFlat]
+      dsimp only [memLoadSweepFlat, denote]; rw [hdi, hda]; dsimp only [memLoadSweep, toTFlat]
       rw [← hiout, houts]
       have hm' := trieCtxMatch_insertFreshWith (fun t i o => @MVal.fresh K t o i) hm bs outD
       rw [← tupFreshWith_pair_eq_mkFreshTup (fun {t} x n => @MVal.fresh K t x n)
@@ -254,10 +300,22 @@ private theorem memLoadSweepFlat_both :
       exact congrArg (TFlat.callTable tbl bs _ _)
         (ih (baseOff, [], mstNode1 (mstBody mst))
           (ctxTypes_pushTup_rev _ hΓ) hm' hk),
+    @fun rs as Γ Δ vs ls inD outD inE ⟨baseOff, _, mst⟩ fn bs args k hΓ _ _ hm hwf ih => by
+      obtain ⟨hf, ha, hk⟩ := wf_callInd hwf
+      obtain ⟨fn', hdf, hfout, _, _, _⟩ := resolveMVal_eq hΓ hm fn hf
+      obtain ⟨args', hda, _, houts, _⟩ := resolveMArgs_eq hΓ hm outD args ha
+      dsimp only [memLoadSweepFlat, denote]; rw [hdf, hda]; dsimp only [memLoadSweep, toTFlat]
+      rw [← hfout, houts]
+      have hm' := trieCtxMatch_insertFreshWith (fun t i o => @MVal.fresh K t o i) hm bs outD
+      rw [← tupFreshWith_pair_eq_mkFreshTup (fun {t} x n => @MVal.fresh K t x n)
+        (fun t i o => @MVal.fresh K t o i) (fun _ _ _ => rfl)] at hm'
+      exact congrArg (TFlat.callInd _ bs _)
+        (ih (baseOff, [], mstNode1 (mstBody mst))
+          (ctxTypes_pushTup_rev _ hΓ) hm' hk),
     @fun rs Γ Δ vs ls inD outD inE ⟨baseOff, _, mst⟩ size align ts body k hΓ _ _ hm hwf
         ihb ihk => by
       obtain ⟨hb, hk⟩ := wf_stackalloc hwf
-      simp only [memLoadSweepFlat, denote, memLoadSweep, toTFlat]
+      dsimp only [memLoadSweepFlat, denote, memLoadSweep, toTFlat]
       have hcl : CtxLevels ([⟨ts, (0 : KL ts)⟩] : List ((ts : List Ty) × KL ts)) :=
         CtxLevels.nil.cons ts
       have hm' := trieCtxMatch_insertFreshWith (fun t i o => @MVal.fresh K t o i) hm ts outD
@@ -271,8 +329,8 @@ private theorem memLoadSweepFlat_both :
     @fun rs Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ c t e hΓ _ _ hm hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       obtain ⟨c', hdc, hcout, _, _, _⟩ := resolveMVal_eq hΓ hm c hc
-      simp only [memLoadSweepFlat, denote]; rw [hdc]
-      simp only [memLoadSweep, toTFlat]; rw [← hcout]
+      dsimp only [memLoadSweepFlat, denote]; rw [hdc]
+      dsimp only [memLoadSweep, toTFlat]; rw [← hcout]
       exact congr
         (congrArg (TFlat.jnz _)
           (iht (baseOff, (applySeed cache mst).1, mstNode2L (applySeed cache mst).2) ht))
@@ -294,7 +352,7 @@ private theorem memLoadSweepFlat_both :
     fun _ _ _ _ _ _ => rfl,
     fun ⟨baseOff, cache, mst⟩ bodies k _ hΔ hll _ hwf ihB ihK => by
       obtain ⟨hb, hk⟩ := wf_group hwf
-      simp only [memLoadSweepFlat, denote, memLoadSweep, toTFlat]
+      dsimp only [memLoadSweepFlat, denote, memLoadSweep, toTFlat]
       have hb' := ihB (baseOff, (applySeed cache mst).1, mstGroupB (applySeed cache mst).2)
         (ctxTypes_pushTup_rev _ hΔ) hll.pushTup hb
       have hk' := ihK (baseOff, (applySeed cache mst).1, mstGroupK (applySeed cache mst).2)
@@ -303,7 +361,7 @@ private theorem memLoadSweepFlat_both :
     fun _ _ _ _ _ _ => rfl,
     @fun rs ts sig Γ Δ vs ls inD outD inE ⟨baseOff, cache, bsMST⟩ b bs hΓ _ _ hm hwf ihb ihbs => by
       obtain ⟨hb, hbs⟩ := wf_cons hwf
-      simp only [memLoadSweepBFlat, denoteB, memLoadSweepB, toTBlocks]
+      dsimp only [memLoadSweepBFlat, denoteB, memLoadSweepB, toTBlocks]
       have hm' := trieCtxMatch_insertFreshWith (fun t i o => @MVal.fresh K t o i) hm ts outD
       rw [← tupFreshWith_pair_eq_mkFreshTup (fun {t} x n => @MVal.fresh K t x n)
         (fun t i o => @MVal.fresh K t o i) (fun _ _ _ => rfl)] at hm'
@@ -351,7 +409,7 @@ private theorem assumeBits_let_eq {V : Ty → Type} {L : List Ty → Type} {ts r
       | .elim res => assumeBits next F (k res)
       | .emit op' wrap =>
         .let_ op' fun xs => assumeBits (next + ts.length) F (k (wrap xs)) := by
-  rw [assumeBits.eq_def]; dsimp only
+  delta assumeBits; dsimp only [Expr.brecOn, Expr.rec, assumeBits._f]
   cases op.abLet F next <;> rfl
 
 private abbrev assumeBitsSpec : SweepSim assumeBitsSweep where
@@ -368,19 +426,21 @@ private abbrev assumeBitsSpec : SweepSim assumeBitsSweep where
   outArgs_eq _ {_} args := by dsimp only [assumeBitsSweep]; exact tupAOut_eq args
   phoasE F d e := assumeBits d F e
   phoasB F d b := assumeBitsB d F b
-  hlt_p _ _ := by rw [assumeBits.eq_def]
-  ret_p _ _ _ := by rw [assumeBits.eq_def]; simp only [assumeBitsSweep, tupAOut_eq]
-  exit_p _ _ _ _ := by rw [assumeBits.eq_def]; simp only [assumeBitsSweep, tupAOut_eq]
-  jump_p _ _ _ _ := by rw [assumeBits.eq_def]; simp only [assumeBitsSweep, tupAOut_eq]
-  store_p _ _ _ _ _ := by rw [assumeBits.eq_def]; rfl
-  roAddr_p _ _ _ _ := by rw [assumeBits.eq_def]
-  load_p _ _ _ _ _ := by rw [assumeBits.eq_def]; rfl
-  call_p _ _ _ _ _ := by rw [assumeBits.eq_def]
-  callTable_p _ _ _ _ _ _ := by rw [assumeBits.eq_def]; rfl
-  stackalloc_p _ _ _ _ _ _ := by rw [assumeBits.eq_def]
-  group_p _ _ _ _ := by rw [assumeBits.eq_def]
-  nil_p _ _ := by rw [assumeBitsB.eq_def]
-  cons_p _ _ _ _ := by rw [assumeBitsB.eq_def]
+  hlt_p _ _ := rfl
+  ret_p _ _ _ := by dsimp only [assumeBits, assumeBitsSweep]; rw [tupAOut_eq]
+  exit_p _ _ _ _ := by dsimp only [assumeBits, assumeBitsSweep]; rw [tupAOut_eq]
+  jump_p _ _ _ _ := by dsimp only [assumeBits, assumeBitsSweep]; rw [tupAOut_eq]
+  store_p _ _ _ _ _ := rfl
+  roAddr_p _ _ _ _ := rfl
+  fnAddr_p _ _ _ _ := rfl
+  load_p _ _ _ _ _ := rfl
+  call_p _ _ _ _ _ := rfl
+  callTable_p _ _ _ _ _ _ := rfl
+  callInd_p _ _ _ _ _ := rfl
+  stackalloc_p _ _ _ _ _ _ := rfl
+  group_p _ _ _ _ := rfl
+  nil_p _ _ := rfl
+  cons_p _ _ _ _ := rfl
 
 private theorem assumeBitsGo_both :
     (∀ {rs : List Ty} (tf : TFlat rs) {Γ Δ vs ls inD outD inE} (F : List BitFact),
@@ -396,7 +456,7 @@ private theorem assumeBitsGo_both :
         assumeBitsSweep.runB tb inD inE outD F) := by
   refine sweepKLSim_mutual assumeBitsSpec ?_ ?_
   · intro rs ts F op k Γ Δ vs ls inD outD inE hΓ _ _ hm hargs hk ih
-    simp only [denote]
+    dsimp only [denote]
     rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm op.args hargs (fun _ => .var ⟨.var 0, {}⟩)]
     dsimp only [SweepKL.run, assumeBitsSweep]
     rw [assumeBits_let_eq]
@@ -407,15 +467,13 @@ private theorem assumeBitsGo_both :
       dsimp only
       exact ih F (ctxTypes_pushTup_rev res hΓ) (trieCtxMatch_insertTupEnv hm res) hk
     | emit op' wrap =>
-      simp only [toTFlat]
+      dsimp only [toTFlat]
       exact congrArg (TFlat.let_ _)
         (ih F (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs F c t e Γ Δ vs ls inD outD inE hΓ _ _ hm hc ht he iht ihe
-    simp only [denote]
+    dsimp only [denote]
     rw [denoteArg_eq_some_resolveEnvArg hΓ hm c hc (fun _ => .var ⟨.var 0, {}⟩)]
-    dsimp only [SweepKL.run, assumeBitsSweep]
-    rw [assumeBits.eq_def]
-    simp only [toTFlat]
+    dsimp only [SweepKL.run, assumeBitsSweep, assumeBits, toTFlat]
     rw [iht _ ht, ihe _ he]; rfl
 
 public section
@@ -529,6 +587,11 @@ private theorem denote_divConst_eq_of_noDivRem {V : Ty → Type} {L : List Ty �
     dsimp only [denote, LeanQbe.T.divConst]
     exact congrArg (Expr.roAddr sym)
       (funext fun v => denote_divConst_eq_of_noDivRem k (.cons hΓ) hΔ hk hdiv)
+  | .fnAddr sym k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
+    have hk := wf_fnAddr hwf
+    dsimp only [denote, LeanQbe.T.divConst]
+    exact congrArg (Expr.fnAddr sym)
+      (funext fun v => denote_divConst_eq_of_noDivRem k (.cons hΓ) hΔ hk hdiv)
   | .load t a k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
     obtain ⟨ha, hk⟩ := wf_load hwf
     obtain ⟨a', h1, h2⟩ := denoteArg_liftEnv hΓ a ha
@@ -558,6 +621,15 @@ private theorem denote_divConst_eq_of_noDivRem {V : Ty → Type} {L : List Ty �
     dsimp only [denote, LeanQbe.T.divConst]; rw [hi1, hi2, h1, h2]; dsimp only [LeanQbe.T.divConst]
     rw [flattenArg_varLift, flattenArgs_varLift]
     refine congrArg (Expr.callTable tbl idx' args') (funext fun xs => ?_)
+    rw [liftEnv_pushTup]
+    exact denote_divConst_eq_of_noDivRem k (ctxTypes_pushTup_rev xs hΓ) hΔ hk hdiv
+  | .callInd fn bs args k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
+    obtain ⟨hf, ha, hk⟩ := wf_callInd hwf
+    obtain ⟨fn', hf1, hf2⟩ := denoteArg_liftEnv hΓ fn hf
+    obtain ⟨args', h1, h2⟩ := denoteArgs_liftEnv hΓ args ha
+    dsimp only [denote, LeanQbe.T.divConst]; rw [hf1, hf2, h1, h2]; dsimp only [LeanQbe.T.divConst]
+    rw [flattenArg_varLift, flattenArgs_varLift]
+    refine congrArg (Expr.callInd fn' args') (funext fun xs => ?_)
     rw [liftEnv_pushTup]
     exact denote_divConst_eq_of_noDivRem k (ctxTypes_pushTup_rev xs hΓ) hΔ hk hdiv
   | .stackalloc size align ts body k, _, _, vs, ls, hΓ, hΔ, hwf, hdiv => by
@@ -814,9 +886,11 @@ private abbrev divConstSpec : SweepSim divConstSweep where
   jump_p _ _ _ _ := by dsimp only [divConstSweep, LeanQbe.T.divConst]; rw [flattenArgs_eq]
   store_p _ _ _ _ _ := rfl
   roAddr_p _ _ _ _ := rfl
+  fnAddr_p _ _ _ _ := rfl
   load_p _ _ _ _ _ := rfl
   call_p _ _ _ _ _ := rfl
   callTable_p _ _ _ _ _ _ := rfl
+  callInd_p _ _ _ _ _ := rfl
   stackalloc_p _ _ _ _ _ _ := rfl
   group_p _ _ _ _ := rfl
   nil_p _ _ := rfl
@@ -836,7 +910,7 @@ private theorem divConstGo_both :
         divConstSweep.runB tb inD inE outD ()) := by
   refine sweepKLSim_mutual divConstSpec ?_ ?_
   · intro rs ts _ op k Γ Δ vs ls inD outD inE hΓ _ _ hm hargs hk ih
-    simp only [denote]
+    dsimp only [denote]
     rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm op.args hargs (fun _ => .var (.var 0))]
     dsimp only [SweepKL.run, divConstSweep, LeanQbe.T.divConst]
     have hop := toTFlat_divConstOp_eq

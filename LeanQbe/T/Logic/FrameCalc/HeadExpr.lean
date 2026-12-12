@@ -146,17 +146,83 @@ partial def reduceHeadExpr (e : Lean.Expr) : Lean.Expr :=
   | some ``LeanQbe.T.Expr.jump | some ``LeanQbe.T.Expr.exit =>
     if args.size == 6 then updArg 5 else e
   | some ``LeanQbe.T.Expr.call => if args.size == 9 then updArg 6 else e
+  | some ``LeanQbe.T.Expr.callTable =>
+    if args.size == 9 then
+      let i' := reduceSmall args[6]!; let a' := reduceSmall args[7]!
+      if i' != args[6]! || a' != args[7]! then
+        Lean.mkAppN fn ((args.set! 6 i').set! 7 a')
+      else e
+    else e
+  | some ``LeanQbe.T.Expr.callInd =>
+    if args.size == 8 then
+      let f' := reduceSmall args[3]!; let a' := reduceSmall args[6]!
+      if f' != args[3]! || a' != args[6]! then
+        Lean.mkAppN fn ((args.set! 3 f').set! 6 a')
+      else e
+    else e
+  | some ``LeanQbe.T.Expr.roAddr | some ``LeanQbe.T.Expr.fnAddr
+  | some ``LeanQbe.T.Expr.stackalloc => e
   | some ``LeanQbe.T.Expr.ret => if args.size == 4 then updArg 3 else e
   | _ => e
 
 /-- Is `e` already headed by an `Expr` constructor? -/
 def isExprHead (e : Lean.Expr) : Bool :=
   match e.getAppFn.consumeMData.constName? with
-  | some ``LeanQbe.T.Expr.let_ | some ``LeanQbe.T.Expr.load | some ``LeanQbe.T.Expr.store
+  | some ``LeanQbe.T.Expr.let_ | some ``LeanQbe.T.Expr.roAddr | some ``LeanQbe.T.Expr.fnAddr
+  | some ``LeanQbe.T.Expr.load | some ``LeanQbe.T.Expr.store
   | some ``LeanQbe.T.Expr.jnz | some ``LeanQbe.T.Expr.jump | some ``LeanQbe.T.Expr.ret
   | some ``LeanQbe.T.Expr.exit | some ``LeanQbe.T.Expr.group | some ``LeanQbe.T.Expr.call
-  | some ``LeanQbe.T.Expr.hlt => true
+  | some ``LeanQbe.T.Expr.callTable | some ``LeanQbe.T.Expr.callInd
+  | some ``LeanQbe.T.Expr.stackalloc | some ``LeanQbe.T.Expr.hlt => true
   | _ => false
+
+/-- Discriminator for the three `WP` goal heads (`wp`, `wpRo`, `wpRoInd`). -/
+inductive WpKind where
+  | wp
+  | wpRo
+  | wpRoInd
+  deriving BEq, DecidableEq
+
+/-- Unified view over `LeanQbe.T.wp` (arity 6), `LeanQbe.T.wpRo` (arity 7), and
+`LeanQbe.T.wpRoInd` (arity 8). -/
+structure WpView where
+  kind : WpKind
+  ro? : Option Lean.Expr
+  Γ : Lean.Expr
+  Ψ? : Option Lean.Expr
+  rs : Lean.Expr
+  Q : Lean.Expr
+  X : Lean.Expr
+  e : Lean.Expr
+  m : Lean.Expr
+  exprIdx : Nat
+
+/-- Parse `ty` as a `wp`, `wpRo`, or `wpRoInd` application. -/
+def wpView? (ty : Lean.Expr) : Option WpView :=
+  let ty := ty.consumeMData.headBeta.consumeMData
+  if ty.isAppOfArity ``LeanQbe.T.wp 6 then
+    let a := ty.getAppArgs
+    some { kind := .wp, ro? := none, Γ := a[0]!, Ψ? := none,
+           rs := a[1]!, Q := a[2]!, X := a[3]!, e := a[4]!, m := a[5]!, exprIdx := 4 }
+  else if ty.isAppOfArity ``LeanQbe.T.wpRo 7 then
+    let a := ty.getAppArgs
+    some { kind := .wpRo, ro? := some a[0]!, Γ := a[1]!, Ψ? := none,
+           rs := a[2]!, Q := a[3]!, X := a[4]!, e := a[5]!, m := a[6]!, exprIdx := 5 }
+  else if ty.isAppOfArity ``LeanQbe.T.wpRoInd 8 then
+    let a := ty.getAppArgs
+    some { kind := .wpRoInd, ro? := some a[0]!, Γ := a[1]!, Ψ? := some a[2]!,
+           rs := a[3]!, Q := a[4]!, X := a[5]!, e := a[6]!, m := a[7]!, exprIdx := 6 }
+  else none
+
+/-- Reconstruct a `wp` / `wpRo` / `wpRoInd` application with updated `(e', m')`. -/
+def WpView.mkApp (v : WpView) (e' m' : Lean.Expr) : Lean.Expr :=
+  match v.kind, v.ro?, v.Ψ? with
+  | .wp, _, _ => Lean.mkAppN (Lean.mkConst ``LeanQbe.T.wp) #[v.Γ, v.rs, v.Q, v.X, e', m']
+  | .wpRo, some ro, _ =>
+    Lean.mkAppN (Lean.mkConst ``LeanQbe.T.wpRo) #[ro, v.Γ, v.rs, v.Q, v.X, e', m']
+  | .wpRoInd, some ro, some Ψ =>
+    Lean.mkAppN (Lean.mkConst ``LeanQbe.T.wpRoInd) #[ro, v.Γ, Ψ, v.rs, v.Q, v.X, e', m']
+  | _, _, _ => Lean.mkAppN (Lean.mkConst ``LeanQbe.T.wp) #[v.Γ, v.rs, v.Q, v.X, e', m']
 
 /-- Expose the head `Expr` constructor in `O(1)`: first runs pure `peelBlocksGet`, and only calls
 `whnfCore` when a tuple pattern-matching lambda (`fun (x, ()) => ...`) sits at the head. -/
@@ -172,11 +238,10 @@ def normStoppedGoal (g : MVarId) : TacticM MVarId :=
   g.withContext do
     let ty0 ← instantiateMVars (← g.getType)
     let ty := ty0.consumeMData.headBeta.consumeMData
-    if ty.isAppOfArity ``LeanQbe.T.wp 6 then
-      let e := ty.getArg! 4
-      let e' ← whnfHeadExpr e
-      if e' != e || ty != ty0 then
-        let ty' := Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 e')
+    if let some v := wpView? ty then
+      let e' ← whnfHeadExpr v.e
+      if e' != v.e || ty != ty0 then
+        let ty' := Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! v.exprIdx e')
         return ← g.change ty' (checkDefEq := false)
     else if ty != ty0 then
       return ← g.change ty (checkDefEq := false)
@@ -280,30 +345,31 @@ def unwrapOuterMData (g : MVarId) : TacticM (MVarId × Lean.Expr) := do
     return (← g.change ty (checkDefEq := false), ty)
   return (g, ty)
 
-/-- Unwrap outer `MData` and any `MData` on the `Expr` argument of `LeanQbe.T.wp` with zero
+/-- Unwrap outer `MData` and any `MData` on the `Expr` argument of `wp`/`wpRo`/`wpRoInd` with zero
 `isDefEq` overhead, leaving goals without `MData` untouched. -/
 def unwrapGoalMData (g : MVarId) : TacticM (MVarId × Lean.Expr) :=
   g.withContext do
     let ty0 ← instantiateMVars (← g.getType)
     let outerMData := ty0.isMData
     let ty1 := if outerMData then ty0.consumeMData.headBeta.consumeMData else ty0.headBeta
-    let innerMData := ty1.isAppOfArity ``LeanQbe.T.wp 6 && (ty1.getArg! 4).headBeta.isMData
-    if !outerMData && !innerMData then
+    let innerIdx? := (wpView? ty1).bind fun v =>
+      if (ty1.getArg! v.exprIdx).headBeta.isMData then some v.exprIdx else none
+    if !outerMData && innerIdx?.isNone then
       return (g, ty0)
     let ty2 :=
-      if innerMData then
-        let e' := (ty1.getArg! 4).consumeMData.headBeta.consumeMData
-        Lean.mkAppN ty1.getAppFn (ty1.getAppArgs.set! 4 e')
+      if let some idx := innerIdx? then
+        let e' := (ty1.getArg! idx).consumeMData.headBeta.consumeMData
+        Lean.mkAppN ty1.getAppFn (ty1.getAppArgs.set! idx e')
       else ty1
     if ty2 != ty0 then
       return (← g.change ty2 (checkDefEq := false), ty2)
     return (g, ty2)
 
-/-- Check if `ty` (with outer `MData` stripped) is `LeanQbe.T.wp` on head expr `headName`. -/
+/-- Check if `ty` (with outer `MData` stripped) is `wp`/`wpRo`/`wpRoInd` on head expr `headName`. -/
 def isWpHeadExpr (ty : Lean.Expr) (headName : Name) : Bool :=
-  let ty := ty.headBeta.consumeMData
-  ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
-    ((ty.getArg! 4).consumeMData.headBeta.consumeMData).isAppOf headName
+  match wpView? ty with
+  | some v => (v.e.consumeMData.headBeta.consumeMData).isAppOf headName
+  | none => false
 
 /-- Split a nested `Std.ExtHashMap.sep` expression into flat clauses. -/
 partial def sepClauses (e : Lean.Expr) : List Lean.Expr :=

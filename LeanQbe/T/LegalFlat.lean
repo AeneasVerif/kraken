@@ -104,38 +104,47 @@ mutual
 /-- Structural `O(N)` check guaranteeing `Func.legal lt ... allowTables` acts as the identity on
 `tf`. -/
 @[expose] def TFlat.isLegalDirect (lt : LegalTarget) {rs : List Ty} (tf : TFlat rs)
-    (allowTables : Bool := false) : Bool :=
+    (allowTables : Bool := false) (allowCallInd : Bool := false) : Bool :=
   match tf with
-  | .let_ op k => isDirectLegalOp lt op.code && k.isLegalDirect lt allowTables
-  | .roAddr _ k => lt.widenWidth 64 == 64 && k.isLegalDirect lt allowTables
-  | .load t _ k => lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt allowTables
+  | .let_ op k => isDirectLegalOp lt op.code && k.isLegalDirect lt allowTables allowCallInd
+  | .roAddr _ k => lt.widenWidth 64 == 64 && k.isLegalDirect lt allowTables allowCallInd
+  | .fnAddr _ k =>
+    allowCallInd && lt.widenWidth 64 == 64 && k.isLegalDirect lt allowTables allowCallInd
+  | .load t _ k =>
+    lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt allowTables allowCallInd
   | .store (t := t) _ _ k =>
-    lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt allowTables
+    lt.widenWidth 64 == 64 && isDirectScalarTy lt t && k.isLegalDirect lt allowTables allowCallInd
   | .call _ (as := as) bs _ k _ =>
-    as.all (isDirectScalarTy lt) && bs.all (isDirectScalarTy lt) && k.isLegalDirect lt allowTables
+    as.all (isDirectScalarTy lt) && bs.all (isDirectScalarTy lt) &&
+      k.isLegalDirect lt allowTables allowCallInd
   | .callTable _ (as := as) bs _ _ k =>
     allowTables && lt.widenWidth 32 == 32 && as.all (isDirectScalarTy lt) &&
-      bs.all (isDirectScalarTy lt) && k.isLegalDirect lt allowTables
+      bs.all (isDirectScalarTy lt) && k.isLegalDirect lt allowTables allowCallInd
+  | .callInd _ (as := as) bs _ k =>
+    allowCallInd && lt.widenWidth 64 == 64 && as.all (isDirectScalarTy lt) &&
+      bs.all (isDirectScalarTy lt) && k.isLegalDirect lt allowTables allowCallInd
   | .stackalloc _ _ ts body k =>
     lt.widenWidth 64 == 64 && ts.all (isDirectScalarTy lt) &&
-      body.isLegalDirect lt allowTables && k.isLegalDirect lt allowTables
-  | .jnz _ t e => t.isLegalDirect lt allowTables && e.isLegalDirect lt allowTables
+      body.isLegalDirect lt allowTables allowCallInd &&
+      k.isLegalDirect lt allowTables allowCallInd
+  | .jnz _ t e =>
+    t.isLegalDirect lt allowTables allowCallInd && e.isLegalDirect lt allowTables allowCallInd
   | .jump (ts := ts) _ _ => ts.all (isDirectScalarTy lt)
   | .ret _ => rs.all (isDirectScalarTy lt)
   | .exit _ (as := as) _ => as.all (isDirectScalarTy lt)
   | .hlt => true
   | .group (sig := sig) bodies k =>
-    sig.all (·.all (isDirectScalarTy lt)) && bodies.isLegalDirect lt allowTables &&
-      k.isLegalDirect lt allowTables
+    sig.all (·.all (isDirectScalarTy lt)) && bodies.isLegalDirect lt allowTables allowCallInd &&
+      k.isLegalDirect lt allowTables allowCallInd
 
 /-- Block-list companion of `TFlat.isLegalDirect`. -/
 @[expose] def TBlocks.isLegalDirect (lt : LegalTarget) {rs : List Ty} {sig : List (List Ty)}
-    (tb : TBlocks rs sig) (allowTables : Bool := false) : Bool :=
+    (tb : TBlocks rs sig) (allowTables : Bool := false) (allowCallInd : Bool := false) : Bool :=
   match tb with
   | .nil => true
   | .cons (ts := ts) b bs =>
-    ts.all (isDirectScalarTy lt) && b.isLegalDirect lt allowTables &&
-      bs.isLegalDirect lt allowTables
+    ts.all (isDirectScalarTy lt) && b.isLegalDirect lt allowTables allowCallInd &&
+      bs.isLegalDirect lt allowTables allowCallInd
 end
 
 mutual
@@ -143,24 +152,34 @@ mutual
 source `Expr (LVar lt K) (LLab lt KL) rs` tree allocation and polymorphic `denoteFunc` closures. -/
 @[expose] def legalTFlatExpr (lt : LegalTarget) {rs : List Ty} (tf : TFlat rs)
     (vs : List ((t : Ty) × LVar lt K t)) (ls : List ((ts : List Ty) × LLab lt KL ts))
-    (allowTables : Bool := false) : Expr K KL (lt.legalSig rs) :=
+    (allowTables : Bool := false) (allowCallInd : Bool := false) : Expr K KL (lt.legalSig rs) :=
   match tf with
   | .let_ op k =>
     match denoteArgs vs op.args with
     | some args' =>
-      legalOp lt ⟨op.code, args'⟩ fun res => legalTFlatExpr lt k (pushTup res vs) ls allowTables
+      legalOp lt ⟨op.code, args'⟩ fun res =>
+        legalTFlatExpr lt k (pushTup res vs) ls allowTables allowCallInd
     | none => .hlt
   | .roAddr sym k =>
     if h64 : lt.widenWidth 64 = 64 then
       .roAddr sym fun p =>
-        legalTFlatExpr lt k (⟨i64, (castArgBits h64.symm (.var p), ())⟩ :: vs) ls allowTables
+        legalTFlatExpr lt k (⟨i64, (castArgBits h64.symm (.var p), ())⟩ :: vs) ls
+          allowTables allowCallInd
+    else .hlt
+  | .fnAddr sym k =>
+    if allowCallInd then
+      if h64 : lt.widenWidth 64 = 64 then
+        .fnAddr sym fun p =>
+          legalTFlatExpr lt k (⟨i64, (castArgBits h64.symm (.var p), ())⟩ :: vs) ls
+            allowTables allowCallInd
+      else .hlt
     else .hlt
   | .load t a k =>
     match denoteArg vs a with
     | some a' =>
       if h64 : lt.widenWidth 64 = 64 then
         legalLoad lt t (castArgBits h64 (legalArg lt a').1) fun res =>
-          legalTFlatExpr lt k (⟨t, res⟩ :: vs) ls allowTables
+          legalTFlatExpr lt k (⟨t, res⟩ :: vs) ls allowTables allowCallInd
       else .hlt
     | none => .hlt
   | .store (t := t) v a k =>
@@ -168,14 +187,15 @@ source `Expr (LVar lt K) (LLab lt KL) rs` tree allocation and polymorphic `denot
     | some v', some a' =>
       if h64 : lt.widenWidth 64 = 64 then
         legalStore lt t (legalArg lt v') (castArgBits h64 (legalArg lt a').1)
-          (legalTFlatExpr lt k vs ls allowTables)
+          (legalTFlatExpr lt k vs ls allowTables allowCallInd)
       else .hlt
     | _, _ => .hlt
   | .call f (as := as) bs (hint := h) args k =>
     match denoteArgs vs args with
     | some args' =>
       .call f (as := lt.legalSig as) (bs := lt.legalSig bs) (hint := h) (joinArgs lt args')
-        fun res => legalTFlatExpr lt k (pushTup (splitParams lt bs res) vs) ls allowTables
+        fun res =>
+          legalTFlatExpr lt k (pushTup (splitParams lt bs res) vs) ls allowTables allowCallInd
     | none => .hlt
   | .callTable tbl (as := as) bs idx args k =>
     match denoteArg vs idx, denoteArgs vs args with
@@ -184,7 +204,18 @@ source `Expr (LVar lt K) (LLab lt KL) rs` tree allocation and polymorphic `denot
         if h32 : lt.widenWidth 32 = 32 then
           .callTable tbl (as := lt.legalSig as) (bs := lt.legalSig bs)
             (castArgBits h32 (legalArg lt idx').1) (joinArgs lt args') fun res =>
-              legalTFlatExpr lt k (pushTup (splitParams lt bs res) vs) ls allowTables
+              legalTFlatExpr lt k (pushTup (splitParams lt bs res) vs) ls allowTables allowCallInd
+        else .hlt
+      else .hlt
+    | _, _ => .hlt
+  | .callInd fn (as := as) bs args k =>
+    match denoteArg vs fn, denoteArgs vs args with
+    | some fn', some args' =>
+      if allowCallInd then
+        if h64 : lt.widenWidth 64 = 64 then
+          .callInd (as := lt.legalSig as) (bs := lt.legalSig bs)
+            (castArgBits h64 (legalArg lt fn').1) (joinArgs lt args') fun res =>
+              legalTFlatExpr lt k (pushTup (splitParams lt bs res) vs) ls allowTables allowCallInd
         else .hlt
       else .hlt
     | _, _ => .hlt
@@ -193,14 +224,15 @@ source `Expr (LVar lt K) (LLab lt KL) rs` tree allocation and polymorphic `denot
       .stackalloc size align (ts := lt.legalSig ts)
         (fun p d =>
           legalTFlatExpr lt body (⟨i64, (castArgBits h64.symm (.var p), ())⟩ :: vs)
-            [⟨ts, d⟩] allowTables)
-        (fun res => legalTFlatExpr lt k (pushTup (splitParams lt ts res) vs) ls allowTables)
+            [⟨ts, d⟩] allowTables allowCallInd)
+        (fun res =>
+          legalTFlatExpr lt k (pushTup (splitParams lt ts res) vs) ls allowTables allowCallInd)
     else .hlt
   | .jnz c t e =>
     match denoteArg vs c with
     | some c' =>
-      .jnz (legalArg lt c').1 (legalTFlatExpr lt t vs ls allowTables)
-        (legalTFlatExpr lt e vs ls allowTables)
+      .jnz (legalArg lt c').1 (legalTFlatExpr lt t vs ls allowTables allowCallInd)
+        (legalTFlatExpr lt e vs ls allowTables allowCallInd)
     | none => .hlt
   | .jump (ts := ts) j args =>
     match lookupL ls ts j, denoteArgs vs args with
@@ -218,28 +250,34 @@ source `Expr (LVar lt K) (LLab lt KL) rs` tree allocation and polymorphic `denot
   | .group (sig := sig) bodies k =>
     .group (sig := sig.map lt.legalSig)
       (fun Js =>
-        legalTFlatBlocks lt bodies vs (pushTup (tupLiftMap lt.legalSig KL Js) ls) allowTables)
+        legalTFlatBlocks lt bodies vs (pushTup (tupLiftMap lt.legalSig KL Js) ls)
+          allowTables allowCallInd)
       (fun Js =>
-        legalTFlatExpr lt k vs (pushTup (tupLiftMap lt.legalSig KL Js) ls) allowTables)
+        legalTFlatExpr lt k vs (pushTup (tupLiftMap lt.legalSig KL Js) ls)
+          allowTables allowCallInd)
 
 /-- Block-list companion of `legalTFlatExpr`. -/
 @[expose] def legalTFlatBlocks (lt : LegalTarget) {rs : List Ty} {sig : List (List Ty)}
     (tb : TBlocks rs sig) (vs : List ((t : Ty) × LVar lt K t))
-    (ls : List ((ts : List Ty) × LLab lt KL ts)) (allowTables : Bool := false) :
+    (ls : List ((ts : List Ty) × LLab lt KL ts)) (allowTables : Bool := false)
+    (allowCallInd : Bool := false) :
     Blocks K KL (lt.legalSig rs) (sig.map lt.legalSig) :=
   match tb with
   | .nil => .nil
   | .cons (ts := ts) b bs =>
-    .cons (fun xs => legalTFlatExpr lt b (pushTup (splitParams lt ts xs) vs) ls allowTables)
-      (legalTFlatBlocks lt bs vs ls allowTables)
+    .cons (fun xs =>
+        legalTFlatExpr lt b (pushTup (splitParams lt ts xs) vs) ls allowTables allowCallInd)
+      (legalTFlatBlocks lt bs vs ls allowTables allowCallInd)
 end
 
 /-- Direct `TFlat` legalization for arbitrary `TFlat` bodies (`0` `denoteFunc` closures, `0`
 intermediate source `Expr` allocation). -/
 @[expose] def legalFlatGeneral (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs)
-    (allowTables : Bool := false) : TFlat (lt.legalSig rs) :=
+    (allowTables : Bool := false) (allowCallInd : Bool := false) : TFlat (lt.legalSig rs) :=
   let as' := lt.legalSig as
-  toTFlat (legalTFlatExpr lt tf (pushTup (splitParams lt as (Tup.levels as' 0)) []) [] allowTables)
+  toTFlat
+    (legalTFlatExpr lt tf (pushTup (splitParams lt as (Tup.levels as' 0)) []) []
+      allowTables allowCallInd)
     as'.length 0
 
 /-- Table-aware target-neutral `TFlat` legalization with an `O(N)` scalar identity fast-path and

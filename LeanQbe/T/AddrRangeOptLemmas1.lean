@@ -147,6 +147,9 @@ private theorem addrRangeSweepFlat_callsOk {a : List SigEntry} {x : List Sym} {r
   | .roAddr _ k, curD, next, plan, inD, inE, outD, sd, hc => by
     dsimp only [addrRangeSweepFlat, PassFlatKit.callsOkTF] at hc ⊢
     exact addrRangeSweepFlat_callsOk k curD _ plan.step1 _ _ _ sd hc
+  | .fnAddr _ k, curD, next, plan, inD, inE, outD, sd, hc => by
+    dsimp only [addrRangeSweepFlat, PassFlatKit.callsOkTF] at hc ⊢
+    exact addrRangeSweepFlat_callsOk k curD _ plan.step1 _ _ _ sd hc
   | .load _ _ k, curD, next, plan, inD, inE, outD, sd, hc => by
     dsimp only [addrRangeSweepFlat, PassFlatKit.callsOkTF] at hc ⊢
     exact addrRangeSweepFlat_callsOk k curD _ plan.step1 _ _ _ sd hc
@@ -159,6 +162,9 @@ private theorem addrRangeSweepFlat_callsOk {a : List SigEntry} {x : List Sym} {r
   | .callTable _ _ _ _ k, curD, next, plan, inD, inE, outD, sd, hc => by
     dsimp only [addrRangeSweepFlat, PassFlatKit.callsOkTF] at hc ⊢
     exact ⟨hc.1, addrRangeSweepFlat_callsOk k curD _ plan.step1 _ _ _ sd hc.2⟩
+  | .callInd _ _ _ k, curD, next, plan, inD, inE, outD, sd, hc => by
+    dsimp only [addrRangeSweepFlat, PassFlatKit.callsOkTF] at hc ⊢
+    exact addrRangeSweepFlat_callsOk k curD _ plan.step1 _ _ _ sd hc
   | .stackalloc _ _ _ body k, curD, next, plan, inD, inE, outD, sd, hc => by
     dsimp only [addrRangeSweepFlat, PassFlatKit.callsOkTF] at hc ⊢
     exact ⟨addrRangeSweepFlat_callsOk body curD _ plan.step2.1 _ _ _ sd hc.1,
@@ -1106,6 +1112,10 @@ private theorem addrRangeSweepFlat_wfCheck {rs : List Ty} :
     dsimp only [TFlat.wfCheck] at hwf
     dsimp only [addrRangeSweepFlat, TFlat.wfCheck]
     exact addrRangeSweepFlat_wfCheck k curD _ plan.step1 (ARVEnvWf_pushTup_fresh [i64] hV) hwf
+  | .fnAddr _ k, curD, next, plan => fun hV hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [addrRangeSweepFlat, TFlat.wfCheck]
+    exact addrRangeSweepFlat_wfCheck k curD _ plan.step1 (ARVEnvWf_pushTup_fresh [i64] hV) hwf
   | .load t a k, curD, next, plan => fun hV hwf => by
     dsimp only [TFlat.wfCheck] at hwf; have ⟨ha, hk⟩ := (Bool.and_eq_true _ _).mp hwf
     have har := argsARWf_resolveEnvArgs hV (ts := [.bits 64]) (args := (a, ()))
@@ -1138,6 +1148,18 @@ private theorem addrRangeSweepFlat_wfCheck {rs : List Ty} :
     exact (Bool.and_eq_true _ _).mpr
       ⟨(Bool.and_eq_true _ _).mpr
         ⟨checkArgOut_arOut ((Bool.and_eq_true _ _).mp hir).1,
+         checkArgs_tupArOut (argsARWf_resolveEnvArgs hV ha)⟩,
+       addrRangeSweepFlat_wfCheck k curD _ plan.step1 (ARVEnvWf_pushTup_fresh bs hV) hk⟩
+  | .callInd fn bs _ k, curD, next, plan => fun hV hwf => by
+    dsimp only [TFlat.wfCheck] at hwf
+    have ⟨hfa, hk⟩ := (Bool.and_eq_true _ _).mp hwf
+    have ⟨hf, ha⟩ := (Bool.and_eq_true _ _).mp hfa
+    have hfr := argsARWf_resolveEnvArgs hV (ts := [i64]) (args := (fn, ()))
+      ((Bool.and_eq_true _ _).mpr ⟨hf, rfl⟩)
+    dsimp only [addrRangeSweepFlat, TFlat.wfCheck]
+    exact (Bool.and_eq_true _ _).mpr
+      ⟨(Bool.and_eq_true _ _).mpr
+        ⟨checkArgOut_arOut ((Bool.and_eq_true _ _).mp hfr).1,
          checkArgs_tupArOut (argsARWf_resolveEnvArgs hV ha)⟩,
        addrRangeSweepFlat_wfCheck k curD _ plan.step1 (ARVEnvWf_pushTup_fresh bs hV) hk⟩
   | .stackalloc _ _ ts body k, curD, next, plan => fun hV hwf => by

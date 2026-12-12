@@ -1644,6 +1644,9 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
   | _, _, .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => by
     rw [denote_roAddr_eq] at hwp
     exact False.elim hwp
+  | _, _, .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => by
+    dsimp only [denote] at hwp
+    exact False.elim hwp
   | cenv, benv, .load t a k, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_load_eq, Bool.and_eq_true] at hwf
@@ -1709,6 +1712,11 @@ private theorem copyWidenTFAux_wp (cfg : CopyWidenConfig) {Γ : Env} {rs : List 
             Q X (pushTup xs vs) ls₁ ls₂ (CtxTypes_pushTup xs hCtxV)
             (ZeroPeel.constEnvMatch_push_nones hC xs) (baseOffEnvMatch_push_nones hB xs)
             hD₁ hD₂ hLe (hP xs m' hx), hE⟩
+  | _, _, .callInd fn _ args _, _, _, _, _, _, _, vs, _, _, _, _, _, _, _, _, _, hwp => by
+    dsimp only [denote] at hwp
+    cases hfn : denoteArg vs fn <;> simp only [hfn] at hwp
+    · exact False.elim hwp
+    · cases hd : denoteArgs vs args <;> simp only [hd] at hwp <;> exact False.elim hwp
   | cenv, benv, .stackalloc size align ts body k, G, D, hBenvWf, hwf, Q, X, vs, ls₁, ls₂,
       hCtxV, hC, hB, hD₁, hD₂, hLe, m, hwp => by
     rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at hwf

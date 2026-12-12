@@ -1,0 +1,713 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import Tier1.Host.NumOptL0CardX64
+public import LeanQbe.T.Examples.NumOpt.L0CardProc
+import LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
+public import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
+public import LeanQbeAttest
+public import Tier1.PostKit
+public import Bench.NumOpt.Cases
+public meta import Lean
+public meta import LeanQbeAttest
+public meta import Tier1.Host.NumOptL0CardX64
+public meta import LeanQbe.T.Examples.NumOpt.L0CardProc
+public meta import Tier1.PostKit
+public meta import Bench.NumOpt.Cases
+
+/-!
+# Native x86-64 W^X JIT `ℓ₀`-Card / Path / Rashomon Showcase (`Examples.NativeNumOptL0CardX64`)
+
+Executes `bwenL0CardSolverImg` (`52` fns, `2` exports: `bwen_l0_card_solve_bytes` &
+`bwen_l0_card_path_bytes`, closed host-free x86-64 `byteSem` `CodeImage`) natively on x86-64 via
+W^X `mmap` (`LeanQbe.Attest.runExec`) on a realistic `20×10` EM Spectral Beer-Lambert Unmixing
+problem (10 Voigt-like Lorentzian+Gaussian chromophore peaks across 20 wavelength channels,
+non-negative concentrations `β ∈ [0, 5]`, pure Best Subset Selection `lam0 = 0`):
+- **Extension 1**: `l0_card_beers_law_bss_atMost3_opt` (`‖β‖₀ ≤ 3`, `lam0 = 0`, `M = 1`) and
+  `l0_card_beers_law_exact3_opt` (`‖β‖₀ = 3`, `lam0 = 0`, `M = 1`).
+- **Extension 2**: `l0_card_beers_law_path_q1_4` (exact cardinality path `q = 1..4` with
+  certified global `tol`-optimality at every `q` AND pairwise `tol`-monotonicity).
+- **Extension 3**: `l0_card_beers_law_top5_rashomon` (single-pass Best-5 pairwise-distinct
+  Rashomon pool at `‖β‖₀ = 3` fed a poisoned untrusted Stage-1 warm-pool containing `NaN`,
+  out-of-box, and wrong-cardinality proposals).
+- **Hostile Rejection & Non-Vacuity Impossibility (`0` obs axioms, `<= std3`)**: `K > p`,
+  `pool_M = 0`, negative `lam0`, `NaN` tolerance, empty `cfg`, and corrupt `BWN1` magic!
+-/
+
+set_option autoImplicit false
+
+namespace Examples.NativeNumOptL0CardX64
+
+open Lean Lean.Meta Lean.Elab Lean.Elab.Tactic
+open LeanQbe.T LeanQbe.T.Native
+open LeanQbe.T.Examples.NumOpt
+open LeanQbe.T.Examples.NumOpt.Spec
+open LeanQbe.T.Examples.NumOpt.Proofs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
+open LeanQbe.T.Examples.GrindCheckers.Common
+open Bench.NumOpt
+
+/-! ## 1. Semantic Certified Predicates & `O(1)` Postcondition Bridges (`<= std3`) -/
+
+@[expose] public section
+
+/-- Certified Extension 1 (`M = 1`) & Extension 3 (Best-`M` Rashomon) optimality + completeness
+for `BWN1` wire problem `probSb` and `L0Card` config `cfgSb` (ALL wire bindings preserved). -/
+def BwenL0CardCertified (probSb cfgSb : SizedBytes) : Prop :=
+  ∃ (wb' : List UInt8) (pws cws ows pHiWs pBetaWs : List (BitVec 64))
+    (P : UnifiedProb) (lam0 : RVec P.p)
+    (tolBit maxNodesBit flagsBit kBit : BitVec 64) (poolLen poolM : Nat),
+    bytes64 pws = probSb.toList ∧
+    bytes64 cws = cfgSb.toList ∧
+    bytes64 ows = wb'.take bwenOutHdrBytes ∧
+    bytes64 pHiWs = (wb'.drop bwenOutHdrBytes).take (8 * poolM) ∧
+    bytes64 pBetaWs = (wb'.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+    decodeProbWords pws = some P ∧
+    L0CardValidProb P lam0 ∧
+    cws.getD 0 0#64 = tolBit ∧ cws.getD 1 0#64 = maxNodesBit ∧
+    cws.getD 2 0#64 = flagsBit ∧ cws.getD 3 0#64 = kBit ∧
+    f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+    (flagsBit &&& 8#64) = 0#64 ∧
+    poolM = ((flagsBit >>> 8) &&& 255#64).toNat ∧
+    1 ≤ poolM ∧ poolM ≤ l0CardMaxM ∧ kBit.toNat ≤ P.p ∧
+    (if (flagsBit &&& 4#64) == 0#64 then
+       cws.length = 4 + P.p
+     else
+       ∃ warmCnt : Nat,
+         cws.getD (4 + P.p) 0#64 = BitVec.ofNat 64 warmCnt ∧
+         warmCnt ≤ poolM ∧ cws.length = 5 + P.p + warmCnt * P.p) ∧
+    (∀ j : Fin P.p,
+      f64IsFinite (cws.getD (4 + j.val) 0#64) = true ∧
+      f64ValRat (cws.getD (4 + j.val) 0#64) = lam0 j) ∧
+    ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧
+    ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧
+    ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+    pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+    poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
+    let mode := decodeCardMode flagsBit kBit.toNat
+    let pool := decodePool P.p pHiWs pBetaWs poolLen
+    UnifiedTopMPoolValid P lam0 mode poolM pool ∧
+    (∀ β : RVec P.p, P.BoxFeas β → CardFeas mode β →
+      (∀ a : Nat, a < pool.len → ¬ suppEq β (pool.beta a)) →
+      pool.len = poolM ∧ 0 < poolM ∧
+        pool.pHi (poolM - 1) - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit ∧
+        unifiedL0Obj P lam0 (pool.beta (poolM - 1)) - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit) ∧
+    (∀ a : Nat, a < pool.len → ∀ β : RVec P.p, P.BoxFeas β → CardFeas mode β →
+      suppEq β (pool.beta a) →
+      pool.pHi a - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit ∧
+        unifiedL0Obj P lam0 (pool.beta a) - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit) ∧
+    (∀ f : Fin poolM → RVec P.p,
+      (∀ i : Fin poolM, P.BoxFeas (f i) ∧ CardFeas mode (f i)) →
+      (∀ i j : Fin poolM, i ≠ j → ¬ suppEq (f i) (f j)) →
+      pool.len = poolM)
+
+/-- Certified Extension 2 Exact Cardinality Path (`q = 1..Q`) global optimality & pairwise
+`tol`-monotonicity for `BWN1` wire problem `probSb` and path config `cfgSb`. -/
+def BwenL0CardPathCertified (probSb cfgSb : SizedBytes) : Prop :=
+  ∃ (wb' : List UInt8) (pws cws ows pHiWs pBetaWs : List (BitVec 64))
+    (P : UnifiedProb) (lam0 : RVec P.p)
+    (tolBit maxNodesBit flagsBit qBit : BitVec 64) (Q : Nat),
+    bytes64 pws = probSb.toList ∧
+    bytes64 cws = cfgSb.toList ∧
+    bytes64 ows = wb'.take bwenOutHdrBytes ∧
+    bytes64 pHiWs = (wb'.drop bwenOutHdrBytes).take (8 * Q) ∧
+    bytes64 pBetaWs = (wb'.drop (bwenOutHdrBytes + 8 * Q)).take (8 * (Q * P.p)) ∧
+    decodeProbWords pws = some P ∧
+    L0CardValidProb P lam0 ∧
+    cws.length = 4 + P.p ∧
+    cws.getD 0 0#64 = tolBit ∧ cws.getD 1 0#64 = maxNodesBit ∧
+    cws.getD 2 0#64 = flagsBit ∧ cws.getD 3 0#64 = qBit ∧
+    f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+    (flagsBit &&& 5#64) = 0#64 ∧ ((flagsBit >>> 8) &&& 255#64) = 1#64 ∧
+    Q = qBit.toNat ∧ 1 ≤ Q ∧ Q ≤ P.p ∧
+    (∀ j : Fin P.p,
+      f64IsFinite (cws.getD (4 + j.val) 0#64) = true ∧
+      f64ValRat (cws.getD (4 + j.val) 0#64) = lam0 j) ∧
+    ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 1 0#64 = qBit ∧
+    ows.getD 6 0#64 = BitVec.ofNat 64 P.n ∧ ows.getD 7 0#64 = BitVec.ofNat 64 P.p ∧
+    pHiWs.length = Q ∧ pBetaWs.length = Q * P.p ∧ PoolWordsFinite P.p Q pHiWs pBetaWs ∧
+    let pathPHi : Nat → Rat := fun q => f64ValRat (pHiWs.getD (q - 1) 0#64)
+    let pathBeta : Nat → RVec P.p := fun q j =>
+      f64ValRat (pBetaWs.getD ((q - 1) * P.p + j.val) 0#64)
+    UnifiedL0CardPathCertified P lam0 Q (f64ValRat tolBit) pathPHi pathBeta ∧
+    (∀ q₁ q₂ : Nat, 1 ≤ q₁ → q₁ ≤ q₂ → q₂ ≤ Q →
+      unifiedL0Obj P lam0 (pathBeta q₂) ≤ unifiedL0Obj P lam0 (pathBeta q₁) + f64ValRat tolBit)
+
+end
+
+public theorem bwenL0CardCertified_of_post_eq {outLen : Nat}
+    {in0 in1 probSb cfgSb outSb : SizedBytes}
+    (h0 : in0 = probSb) (h1 : in1 = cfgSb)
+    (hpost : bwenL0CardSolverPost outLen
+      (sizedInputs #[in0, in1]) ⟨1#64, sizedOutputs #[outSb]⟩) :
+    BwenL0CardCertified probSb cfgSb := by
+  subst h0; subst h1
+  obtain ⟨_, _, wb', _, _, hwit⟩ := hpost
+  obtain ⟨pws, cws, ows, pHiWs, pBetaWs, P, lam0, tolBit, maxNodesBit, flagsBit, kBit,
+    poolLen, poolM, hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hc0, hc1, hc2, hc3,
+    htolF, htolNN, hf8, hMdef, hM1, hMM, hKLe, hWarm, hlam, howsL, hows0, hows6, hows7,
+    hpHiL, hpBetaL, hlenLe, hFin, hInv⟩ := hwit rfl (by simp [sizedInputs])
+  simp only [sizedInputs, List.map_toArray, List.map_cons, List.map_nil,
+    List.getElem_toArray, List.getElem_cons_zero, List.getElem_cons_succ] at hpws hcws
+  have hRash := unifiedL0_topm_stack_empty_rashomon_opt hInv
+  exact ⟨wb', pws, cws, ows, pHiWs, pBetaWs, P, lam0, tolBit, maxNodesBit, flagsBit, kBit,
+    poolLen, poolM, hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hc0, hc1, hc2, hc3,
+    htolF, htolNN, hf8, hMdef, hM1, hMM, hKLe, hWarm, hlam, howsL, hows0, hows6, hows7,
+    hpHiL, hpBetaL, hlenLe, hFin, hRash.1, hRash.2.1, hRash.2.2.1, hRash.2.2.2⟩
+
+public theorem bwenL0CardPathCertified_of_post_eq {outLen : Nat}
+    {in0 in1 probSb cfgSb outSb : SizedBytes}
+    (h0 : in0 = probSb) (h1 : in1 = cfgSb)
+    (hpost : bwenL0CardPathPost outLen
+      (sizedInputs #[in0, in1]) ⟨1#64, sizedOutputs #[outSb]⟩) :
+    BwenL0CardPathCertified probSb cfgSb := by
+  subst h0; subst h1
+  obtain ⟨_, _, wb', _, _, hwit⟩ := hpost
+  obtain ⟨pws, cws, ows, pHiWs, pBetaWs, P, lam0, tolBit, maxNodesBit, flagsBit, qBit, Q,
+    hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hcwsL, hc0, hc1, hc2, hc3,
+    htolF, htolNN, hf5, hfM, hQeq, hQ1, hQle, hlam, howsL, hows0, hows1, hows6, hows7,
+    hpHiL, hpBetaL, hFin, hCert, hMono⟩ := hwit rfl (by simp [sizedInputs])
+  simp only [sizedInputs, List.map_toArray, List.map_cons, List.map_nil,
+    List.getElem_toArray, List.getElem_cons_zero, List.getElem_cons_succ] at hpws hcws
+  exact ⟨wb', pws, cws, ows, pHiWs, pBetaWs, P, lam0, tolBit, maxNodesBit, flagsBit, qBit, Q,
+    hpws, hcws, hows, hpHi, hpBeta, hdec, hl0val, hcwsL, hc0, hc1, hc2, hc3,
+    htolF, htolNN, hf5, hfM, hQeq, hQ1, hQle, hlam, howsL, hows0, hows1, hows6, hows7,
+    hpHiL, hpBetaL, hFin, hCert, hMono⟩
+
+/-! ## 2. Wire Codecs, Real EM Spectral Beer-Lambert Fixture & Attested Runners (`public meta`) -/
+
+public meta section
+
+/-- Exact scratch size in bytes matching `bwen_l0_card_work_bytes` in `bwen_l0_card_solver.h`. -/
+def bwenL0CardWorkBytesHost (n p slots : Nat) : Nat :=
+  let stride := Cases.align8 p
+  64 + slots * 8 + slots * p * 8 + 104 + 192 +
+    2 * n * 8 + p * 8 + n * 8 + n * 8 + p * 8 + p * 8 + stride + (p + 2) * stride
+
+/-- Encode the unified `L0Card` config payload `(tol, maxNodes, flags, K_or_Q, lam0, [warm])`. -/
+def encodeL0CardCfgBytes (tol : Float) (maxNodes flags kOrQ : UInt64)
+    (lam0 : Array Float) (warm : Option (Array (Array Float)) := none) : ByteArray := Id.run do
+  let extra := match warm with | none => 0 | some ws => 8 + ws.size * lam0.size * 8
+  let mut ba := ByteArray.emptyWithCapacity (32 + 8 * lam0.size + extra)
+  ba := Cases.pushF64LE ba tol
+  ba := Cases.pushU64LE ba maxNodes
+  ba := Cases.pushU64LE ba flags
+  ba := Cases.pushU64LE ba kOrQ
+  ba := Cases.pushF64ArrayLE ba lam0
+  match warm with
+  | none => return ba
+  | some ws =>
+    ba := Cases.pushU64LE ba (UInt64.ofNat ws.size)
+    for v in ws do
+      ba := Cases.pushF64ArrayLE ba v
+    return ba
+
+/-- Realistic `20×10` EM Spectral Beer-Lambert Unmixing problem (10 Voigt-like Lorentzian+Gaussian
+chromophore peaks across 20 wavelength channels, 3 true chromophores `#1, #4, #8`, non-negative
+concentrations `β ∈ [0, 5]`, matching `make_beers_law_spectral_prob` in
+`test_l0_card_verified.cpp`). -/
+def demoBeersLawData : Cases.BwenProbData := Id.run do
+  let n := 20
+  let p := 10
+  let centers : Array Float := #[1.5, 3.2, 5.0, 6.8, 8.6, 10.5, 12.2, 14.0, 15.9, 17.8]
+  let widths  : Array Float := #[1.4, 1.5, 1.3, 1.6, 1.4, 1.5, 1.4, 1.6, 1.3, 1.5]
+  let mut X := Array.replicate (n * p) 0.0
+  for j in [0 : p] do
+    for i in [0 : n] do
+      let d := (Float.ofNat i - centers[j]!) / widths[j]!
+      let a := 0.65 / (1.0 + d * d) + 0.35 * Float.exp (-0.5 * d * d)
+      X := X.set! (j * n + i) a
+  let cTrue : Array Float := #[0.0, 1.25, 0.0, 0.0, 0.90, 0.0, 0.0, 0.0, 1.10, 0.0]
+  let mut rng : Cases.SplitMix64 := { state := 20260717 }
+  let mut y := Array.replicate n 0.0
+  for i in [0 : n] do
+    let mut s := 0.0
+    for j in [0 : p] do
+      s := s + X[j * n + i]! * cTrue[j]!
+    let (z, rng') := rng.normal
+    rng := rng'
+    let yi := s + 0.03 * z
+    y := y.set! i (if yi < 0.0 then 0.0 else yi)
+  return {
+    n := n, p := p, X := X, y := y,
+    lamPos := Array.replicate p 0.01,
+    lamNeg := Array.replicate p 0.01,
+    rho := Array.replicate p 0.05,
+    lo := Array.replicate p 0.0,
+    hi := Array.replicate p 5.0
+  }
+
+def demoBeersLawProbBA : ByteArray :=
+  Cases.encodeBwenProbBytes demoBeersLawData
+
+/-- Ext 1: Pure Best Subset Selection (`lam0 = 0`, `‖β‖₀ ≤ 3`, `M = 1`, `leaf_iters = 512`). -/
+def demoBeersBssAtMost3CfgBA : ByteArray :=
+  encodeL0CardCfgBytes 1e-7 200000 (((1 : UInt64) <<< 8) ||| ((512 : UInt64) <<< 16)) 3
+    (Array.replicate 10 0.0)
+
+/-- Ext 1: Exact Cardinality (`lam0 = 0`, `‖β‖₀ = 3`, `M = 1`, `leaf_iters = 512`). -/
+def demoBeersExact3CfgBA : ByteArray :=
+  encodeL0CardCfgBytes 1e-7 200000
+    ((1 : UInt64) ||| ((1 : UInt64) <<< 8) ||| ((512 : UInt64) <<< 16)) 3 (Array.replicate 10 0.0)
+
+/-- Ext 2: Exact Cardinality Path (`q = 1..4`, `lam0 = 0`, `M = 1`, `leaf_iters = 512`). -/
+def demoBeersPathQ4CfgBA : ByteArray :=
+  encodeL0CardCfgBytes 1e-7 200000 (((1 : UInt64) <<< 8) ||| ((512 : UInt64) <<< 16)) 4
+    (Array.replicate 10 0.0)
+
+/-- Ext 3: Best-5 Rashomon Pool (`‖β‖₀ = 3`, `M = 5`, `lam0 = 0`) with a **poisoned** untrusted
+Stage-1 warm-pool (`NaN`, out-of-box `999999.0`, wrong-cardinality dense, 1 feasible seed). -/
+def demoBeersTop5RashomonCfgBA : ByteArray :=
+  let wNan := (Array.replicate 10 0.0).set! 0 Cases.f64QNaN
+  let wOob := (Array.replicate 10 0.0).set! 0 999999.0
+  let wDense := Array.replicate 10 0.1
+  let wSeed := (((Array.replicate 10 0.0).set! 0 0.25).set! 1 0.25).set! 2 0.25
+  encodeL0CardCfgBytes 1e-7 200000
+    ((1 : UInt64) ||| (4 : UInt64) ||| ((5 : UInt64) <<< 8) ||| ((512 : UInt64) <<< 16)) 3
+    (Array.replicate 10 0.0) (some #[wNan, wOob, wDense, wSeed])
+
+/-- Hostile #1: `K = 11 > p = 10` (must be rejected with `rc = 0`). -/
+def demoCardHostileKGtPCfgBA : ByteArray :=
+  encodeL0CardCfgBytes 1e-7 65536 ((1 : UInt64) <<< 8) 11 (Array.replicate 10 0.0)
+
+/-- Hostile #2: `pool_M = 0` (must be rejected with `rc = 0` and provably impossible). -/
+def demoCardHostileM0CfgBA : ByteArray :=
+  encodeL0CardCfgBytes 1e-7 65536 0 3 (Array.replicate 10 0.0)
+
+/-- Hostile #3: negative `lam0[0] = -1.0` (must be rejected with `rc = 0`). -/
+def demoCardHostileNegLam0CfgBA : ByteArray :=
+  encodeL0CardCfgBytes 1e-7 65536 ((1 : UInt64) <<< 8) 3 ((Array.replicate 10 0.0).set! 0 (-1.0))
+
+/-- Hostile #4: `NaN` tolerance (must be rejected with `rc = 0` and provably impossible). -/
+def demoCardHostileNanTolCfgBA : ByteArray :=
+  encodeL0CardCfgBytes Cases.f64QNaN 65536 ((1 : UInt64) <<< 8) 3 (Array.replicate 10 0.0)
+
+/-- Hostile #5: corrupted `BWN1` magic byte (must be rejected with `rc = 0`). -/
+def demoCardHostileCorruptMagicProbBA : ByteArray :=
+  demoBeersLawProbBA.set! 0 0x00
+
+private def natLitOfExpr? (e : Expr) : Option Nat :=
+  match e.consumeMData with
+  | .lit (.natVal n) => some n
+  | .const ``Nat.zero _ => some 0
+  | _ => none
+
+private def evalSizedBytes (e : Expr) : MetaM (SizedBytes × ByteArray) := do
+  let w ← whnf e
+  let (``SizedBytes.mk, #[lenE, nE]) := w.consumeMData.getAppFnArgs
+    | throwError "expected SizedBytes.mk literal, got {w}"
+  let some len := natLitOfExpr? (← whnf lenE)
+    | throwError "expected Nat literal for SizedBytes.len, got {lenE}"
+  let some n := natLitOfExpr? (← whnf nE)
+    | throwError "expected Nat literal for SizedBytes.n, got {nE}"
+  let sb : SizedBytes := ⟨len, n⟩
+  let ba := sb.toByteArray
+  unless ba.size == len && encodeByteArray ba == n do
+    throwError "invalid non-canonical SizedBytes (len={len})"
+  return (sb, ba)
+
+private def parseProbDims (probBA : ByteArray) : Nat × Nat :=
+  if probBA.size < Cases.bwenWireHdrBytes then (1, 1)
+  else
+    let n := (Cases.readU64LE probBA 16).toNat
+    let p := (Cases.readU64LE probBA 24).toNat
+    if n == 0 || p == 0 || n > Cases.bwenMaxDim || p > 4096 then (1, 1)
+    else (n, p)
+
+private def parseCfgSlots (cfgBA : ByteArray) (isPath : Bool) : Nat :=
+  if cfgBA.size < 32 then 1
+  else if isPath then
+    let q := (Cases.readU64LE cfgBA 24).toNat
+    if q == 0 || q > 4096 then 1 else q
+  else
+    let flags := Cases.readU64LE cfgBA 16
+    let m := ((flags >>> 8) &&& 255).toNat
+    if m == 0 || m > 64 then 1 else m
+
+private def mkCardProcExpr (procName : Name) (workLen outLen : Nat) : MetaM Expr := do
+  let hout ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit outLen, mkNatLit workLen])
+  return mkApp3 (mkConst procName) (mkNatLit workLen) (mkNatLit outLen) hout
+
+def closeL0CardGoal (probSbE cfgSbE : Expr) : MetaM Expr := do
+  let (_, probBA) ← evalSizedBytes probSbE
+  let (_, cfgBA) ← evalSizedBytes cfgSbE
+  let (n, p) := parseProbDims probBA
+  let m := parseCfgSlots cfgBA false
+  let workLen := max 512 (bwenL0CardWorkBytesHost n p m)
+  let outLen := Cases.bwenOutHdrBytes + 8 * m + 8 * m * p
+  let procE ← mkCardProcExpr ``bwenL0CardSolverProc workLen outLen
+  let (res, hPost) ← withCurrHeartbeats <| LeanQbe.Attest.runExec procE #[probBA, cfgBA]
+  unless res.rc == 1 && res.outputs.size == 1 do
+    throwError "native_bwen_l0_card: L0Card solver failed to certify (rc={res.rc})"
+  withCurrHeartbeats do
+    let parts ← Tier1.PostKit.destructNativePost hPost 2 (some 1)
+    let h0 := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) parts.inSbs[0]! probSbE
+    let h1 := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) parts.inSbs[1]! cfgSbE
+    mkAppM ``bwenL0CardCertified_of_post_eq #[h0, h1, hPost]
+
+def closeL0CardPathGoal (probSbE cfgSbE : Expr) : MetaM Expr := do
+  let (_, probBA) ← evalSizedBytes probSbE
+  let (_, cfgBA) ← evalSizedBytes cfgSbE
+  let (n, p) := parseProbDims probBA
+  let q := parseCfgSlots cfgBA true
+  let workLen := max 512 (bwenL0CardWorkBytesHost n p q)
+  let outLen := Cases.bwenOutHdrBytes + 8 * q + 8 * q * p
+  let procE ← mkCardProcExpr ``bwenL0CardPathProc workLen outLen
+  let (res, hPost) ← withCurrHeartbeats <| LeanQbe.Attest.runExec procE #[probBA, cfgBA]
+  unless res.rc == 1 && res.outputs.size == 1 do
+    throwError "native_bwen_l0_card_path: L0Card path solver failed to certify (rc={res.rc})"
+  withCurrHeartbeats do
+    let parts ← Tier1.PostKit.destructNativePost hPost 2 (some 1)
+    let h0 := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) parts.inSbs[0]! probSbE
+    let h1 := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) parts.inSbs[1]! cfgSbE
+    mkAppM ``bwenL0CardPathCertified_of_post_eq #[h0, h1, hPost]
+
+end
+
+/-! ## 3. Native x86-64 Attested Tactics & Materialized `SizedBytes` Fixtures -/
+
+public section
+
+syntax "native_bwen_l0_card" : tactic
+syntax "native_bwen_l0_card_path" : tactic
+
+end
+
+public meta section
+
+elab_rules : tactic
+  | `(tactic| native_bwen_l0_card) => withMainContext do
+    let gTy ← instantiateMVars (← getMainTarget)
+    let_expr BwenL0CardCertified probSbE cfgSbE := gTy
+      | throwError "native_bwen_l0_card: expected `BwenL0CardCertified probSb cfgSb`, got {gTy}"
+    let pf ← closeL0CardGoal probSbE cfgSbE
+    withCurrHeartbeats <| closeMainGoal `native_bwen_l0_card pf
+  | `(tactic| native_bwen_l0_card_path) => withMainContext do
+    let gTy ← instantiateMVars (← getMainTarget)
+    let_expr BwenL0CardPathCertified probSbE cfgSbE := gTy
+      | throwError
+          "native_bwen_l0_card_path: expected `BwenL0CardPathCertified probSb cfgSb`, got {gTy}"
+    let pf ← closeL0CardPathGoal probSbE cfgSbE
+    withCurrHeartbeats <| closeMainGoal `native_bwen_l0_card_path pf
+
+end
+
+elab "demo_beers_law_prob_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoBeersLawProbBA
+elab "demo_beers_bss_atMost3_cfg_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoBeersBssAtMost3CfgBA
+elab "demo_beers_exact3_cfg_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoBeersExact3CfgBA
+elab "demo_beers_path_q4_cfg_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoBeersPathQ4CfgBA
+elab "demo_beers_top5_rashomon_cfg_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoBeersTop5RashomonCfgBA
+elab "demo_card_hostile_k_gt_p_cfg_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoCardHostileKGtPCfgBA
+elab "demo_card_hostile_m0_cfg_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoCardHostileM0CfgBA
+elab "demo_card_hostile_neg_lam0_cfg_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoCardHostileNegLam0CfgBA
+elab "demo_card_hostile_nan_tol_cfg_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoCardHostileNanTolCfgBA
+elab "demo_card_hostile_corrupt_magic_prob_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoCardHostileCorruptMagicProbBA
+
+@[expose] public section
+
+def demoBeersLawProbSb : SizedBytes := demo_beers_law_prob_sb%
+def demoBeersBssAtMost3CfgSb : SizedBytes := demo_beers_bss_atMost3_cfg_sb%
+def demoBeersExact3CfgSb : SizedBytes := demo_beers_exact3_cfg_sb%
+def demoBeersPathQ4CfgSb : SizedBytes := demo_beers_path_q4_cfg_sb%
+def demoBeersTop5RashomonCfgSb : SizedBytes := demo_beers_top5_rashomon_cfg_sb%
+def demoCardHostileKGtPCfgSb : SizedBytes := demo_card_hostile_k_gt_p_cfg_sb%
+def demoCardHostileM0CfgSb : SizedBytes := demo_card_hostile_m0_cfg_sb%
+def demoCardHostileNegLam0CfgSb : SizedBytes := demo_card_hostile_neg_lam0_cfg_sb%
+def demoCardHostileNanTolCfgSb : SizedBytes := demo_card_hostile_nan_tol_cfg_sb%
+def demoCardHostileCorruptMagicProbSb : SizedBytes := demo_card_hostile_corrupt_magic_prob_sb%
+
+end
+
+/-! ## 4. Certified Native x86-64 Theorems for All 3 Extensions + Hostile Rejection/Non-Vacuity -/
+
+public section
+
+set_option maxHeartbeats 600000 in
+/-- **Extension 1 (Pure BSS `lam0 = 0`, `‖β‖₀ ≤ 3`):** Real `20×10` EM Spectral Beer-Lambert
+unmixing solved and globally certified natively on x86-64 W^X JIT (`<= std3 + 1 _native_obs`). -/
+public theorem l0_card_beers_law_bss_atMost3_opt :
+    BwenL0CardCertified demoBeersLawProbSb demoBeersBssAtMost3CfgSb := by
+  native_bwen_l0_card
+
+/-- **Extension 1 (Exact Cardinality `‖β‖₀ = 3`, `lam0 = 0`):** Real `20×10` EM Spectral
+Beer-Lambert unmixing certified natively on x86-64 W^X JIT (`<= std3 + 1 _native_obs`). -/
+public theorem l0_card_beers_law_exact3_opt :
+    BwenL0CardCertified demoBeersLawProbSb demoBeersExact3CfgSb := by
+  native_bwen_l0_card
+
+/-- **Extension 2 (Exact Cardinality Path `q = 1..4` + Monotonicity):** Full certified exact
+cardinality path on `20×10` EM Spectral Beer-Lambert unmixing (`<= std3 + 1 _native_obs`). -/
+public theorem l0_card_beers_law_path_q1_4 :
+    BwenL0CardPathCertified demoBeersLawProbSb demoBeersPathQ4CfgSb := by
+  native_bwen_l0_card_path
+
+/-- **Extension 3 (Best-5 Diverse Rashomon Pool with Poisoned Warm-Pool):** Single-pass certified
+Top-5 pairwise-distinct Rashomon pool at `‖β‖₀ = 3` on `20×10` EM Spectral Beer-Lambert unmixing,
+fed poisoned `NaN` / out-of-box / wrong-cardinality untrusted Stage-1 proposals
+(`<= std3 + 1 _native_obs`). -/
+public theorem l0_card_beers_law_top5_rashomon :
+    BwenL0CardCertified demoBeersLawProbSb demoBeersTop5RashomonCfgSb := by
+  native_bwen_l0_card
+
+/-- Negative test #1 (`0` obs axioms, `<= std3`): `K = 11 > p = 10` rejected (`rc = 0`). -/
+public theorem l0_card_hostile_k_gt_p_rejected : True := by
+  fail_if_success
+    have : BwenL0CardCertified demoBeersLawProbSb demoCardHostileKGtPCfgSb := by
+      native_bwen_l0_card
+  trivial
+
+/-- Negative test #2 (`0` obs axioms, `<= std3`): `pool_M = 0` rejected (`rc = 0`). -/
+public theorem l0_card_hostile_m0_rejected : True := by
+  fail_if_success
+    have : BwenL0CardCertified demoBeersLawProbSb demoCardHostileM0CfgSb := by
+      native_bwen_l0_card
+  trivial
+
+/-- Negative test #3 (`0` obs axioms, `<= std3`): negative `lam0` rejected (`rc = 0`). -/
+public theorem l0_card_hostile_neg_lam0_rejected : True := by
+  fail_if_success
+    have : BwenL0CardCertified demoBeersLawProbSb demoCardHostileNegLam0CfgSb := by
+      native_bwen_l0_card
+  trivial
+
+/-- Negative test #4 (`0` obs axioms, `<= std3`): corrupted `BWN1` magic rejected (`rc = 0`). -/
+public theorem l0_card_hostile_corrupt_magic_rejected : True := by
+  fail_if_success
+    have : BwenL0CardCertified demoCardHostileCorruptMagicProbSb demoBeersBssAtMost3CfgSb := by
+      native_bwen_l0_card
+  trivial
+
+private theorem cfg_word_eq_of_bytes64 {cfgSb : SizedBytes} {cws : List (BitVec 64)}
+    (hcws : bytes64 cws = cfgSb.toList) {k : Nat} (hk : k < cws.length) :
+    cws.getD k 0#64 =
+      BitVec.ofNat 64 (Nat.land (Nat.shiftRight cfgSb.n (64 * k)) mask64) := by
+  have hmod := sizedBytes_mod_limbsVal hcws
+  rw [limbsVal_eq_streamOf] at hmod
+  have hget := streamOf_getD_eq cws k hk
+  rw [← hmod] at hget
+  have hdrop := shiftRight_mod_pow_land cfgSb.n (64 * cws.length) (64 * k) 64 (by omega)
+  change Nat.land (Nat.shiftRight (cfgSb.n % 2 ^ (64 * cws.length)) (64 * k)) mask64 =
+    Nat.land (Nat.shiftRight cfgSb.n (64 * k)) mask64 at hdrop
+  rw [hdrop] at hget
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk, Option.getD_some]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [land_mask64]; exact Nat.mod_lt _ (by decide))]
+  exact hget.symm
+
+/-- Non-vacuity (`0` obs axioms, `<= std3`): empty `cfgSb` impossible (`BwenL0CardCertified`). -/
+public theorem l0_card_empty_cfg_impossible (probSb : SizedBytes) :
+    ¬ BwenL0CardCertified probSb ⟨0, 0⟩ := by
+  intro h
+  rcases h with ⟨_, _, cws, _, _, _, P, _, _, _, flagsBit, _, _, _,
+    _, hcws, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hWarm, _⟩
+  have hlen := congrArg List.length hcws
+  rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
+  change 8 * cws.length = 0 at hlen
+  split at hWarm
+  · omega
+  · rcases hWarm with ⟨_, _, _, hcl⟩; omega
+
+/-- Non-vacuity (`0` obs axioms, `<= std3`): `pool_M = 0` impossible under `BwenL0CardCertified`. -/
+public theorem l0_card_hostile_m0_impossible (probSb : SizedBytes) :
+    ¬ BwenL0CardCertified probSb demoCardHostileM0CfgSb := by
+  intro h
+  rcases h with ⟨_, _, cws, _, _, _, _, _, _, _, flagsBit, _, _, poolM,
+    _, hcws, _, _, _, _, _, _, _, hc2, _, _, _, _, hMdef, hM1, _⟩
+  have hlen := congrArg List.length hcws
+  rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
+  have hclen : cws.length = 14 := by
+    have h112 : demoCardHostileM0CfgSb.len = 112 := rfl
+    omega
+  have hw2 : cws.getD 2 0#64 = 0#64 := by
+    rw [cfg_word_eq_of_bytes64 hcws (by omega)]; rfl
+  rw [← hc2, hw2] at hMdef
+  have h0 : ((0#64 >>> 8) &&& 255#64).toNat = 0 := rfl
+  omega
+
+/-- Non-vacuity (`0` obs axioms, `<= std3`): `NaN` tol impossible (`BwenL0CardCertified`). -/
+public theorem l0_card_hostile_nan_tol_impossible (probSb : SizedBytes) :
+    ¬ BwenL0CardCertified probSb demoCardHostileNanTolCfgSb := by
+  intro h
+  rcases h with ⟨_, _, cws, _, _, _, _, _, tolBit, _, _, _, _, _,
+    _, hcws, _, _, _, _, _, hc0, _, _, _, htolF, _⟩
+  have hlen := congrArg List.length hcws
+  rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
+  have hclen : cws.length = 14 := by
+    have h112 : demoCardHostileNanTolCfgSb.len = 112 := rfl
+    omega
+  have hw0 : cws.getD 0 0#64 = 0x7ff8000000000000#64 := by
+    rw [cfg_word_eq_of_bytes64 hcws (by omega)]; rfl
+  rw [← hc0, hw0] at htolF
+  have hnan : f64IsFinite 0x7ff8000000000000#64 = false := rfl
+  rw [hnan] at htolF
+  cases htolF
+
+/-- Non-vacuity (`0` obs axioms, `<= std3`): `K = 11 > p = 10` impossible. -/
+public theorem l0_card_hostile_k_gt_p_impossible (probSb : SizedBytes) :
+    ¬ BwenL0CardCertified probSb demoCardHostileKGtPCfgSb := by
+  intro h
+  rcases h with ⟨_, _, cws, _, _, _, P, _, _, _, flagsBit, kBit, _, _,
+    _, hcws, _, _, _, _, _, _, _, hc2, hc3, _, _, _, _, _, _, hKLe, hWarm, _⟩
+  have hlen := congrArg List.length hcws
+  rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
+  have hclen : cws.length = 14 := by
+    have h112 : demoCardHostileKGtPCfgSb.len = 112 := rfl
+    omega
+  have hw2 : cws.getD 2 0#64 = 256#64 := by
+    rw [cfg_word_eq_of_bytes64 hcws (by omega)]; rfl
+  have hw3 : cws.getD 3 0#64 = 11#64 := by
+    rw [cfg_word_eq_of_bytes64 hcws (by omega)]; rfl
+  rw [← hc2, hw2] at hWarm
+  have hf0 : ((256#64 &&& 4#64) == 0#64) = true := rfl
+  rw [hf0] at hWarm; simp only [↓reduceIte] at hWarm
+  have hk11 : kBit.toNat = 11 := by rw [← hc3, hw3]; rfl
+  omega
+
+/-- Non-vacuity (`0` obs axioms, `<= std3`): negative `lam0[0] = -1.0` impossible. -/
+public theorem l0_card_hostile_neg_lam0_impossible (probSb : SizedBytes) :
+    ¬ BwenL0CardCertified probSb demoCardHostileNegLam0CfgSb := by
+  intro h
+  rcases h with ⟨_, _, cws, _, _, _, P, lam0, _, _, flagsBit, _, _, _,
+    _, hcws, _, _, _, _, hL0Val, _, _, hc2, _, _, _, _, _, _, _, _, hWarm, hlam, _⟩
+  have hlen := congrArg List.length hcws
+  rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
+  have hclen : cws.length = 14 := by
+    have h112 : demoCardHostileNegLam0CfgSb.len = 112 := rfl
+    omega
+  have hw2 : cws.getD 2 0#64 = 256#64 := by
+    rw [cfg_word_eq_of_bytes64 hcws (by omega)]; rfl
+  rw [← hc2, hw2] at hWarm
+  have hf0 : ((256#64 &&& 4#64) == 0#64) = true := rfl
+  rw [hf0] at hWarm; simp only [↓reduceIte] at hWarm
+  have hp : P.p = 10 := by omega
+  have hw4 : cws.getD 4 0#64 = 0xbff0000000000000#64 := by
+    rw [cfg_word_eq_of_bytes64 hcws (by omega)]; rfl
+  have h0 : (0 : Nat) < P.p := by omega
+  have hlam0 := (hlam ⟨0, h0⟩).2
+  have hnn := (hL0Val.2.2.2 ⟨0, h0⟩).2.2
+  rw [show 4 + (⟨0, h0⟩ : Fin P.p).val = 4 from rfl, hw4] at hlam0
+  rw [← hlam0] at hnn
+  have hpos : (0 : Rat) < f64MagRat 0xbff0000000000000#64 := by
+    unfold f64MagRat
+    have he : f64Exp 0xbff0000000000000#64 = 1023 := rfl
+    rw [he]; dsimp only
+    exact Rat.mul_pos (by decide) (pow2Z_pos _)
+  have hval : f64ValRat 0xbff0000000000000#64 = -f64MagRat 0xbff0000000000000#64 := by
+    unfold f64ValRat
+    have hs : f64Sign 0xbff0000000000000#64 = true := rfl
+    rw [hs]; rfl
+  rw [hval] at hnn
+  have hlt : -f64MagRat 0xbff0000000000000#64 < 0 := by
+    have hsum := (Rat.add_lt_add_left (c := -f64MagRat 0xbff0000000000000#64)).mpr hpos
+    simpa [Rat.add_zero, Rat.neg_add_cancel] using hsum
+  exact (Rat.not_le.mpr hlt) hnn
+
+/-- Non-vacuity (`0` obs axioms, `<= std3`): empty path `cfgSb` impossible. -/
+public theorem l0_card_path_empty_cfg_impossible (probSb : SizedBytes) :
+    ¬ BwenL0CardPathCertified probSb ⟨0, 0⟩ := by
+  intro h
+  rcases h with ⟨_, _, cws, _, _, _, P, _, _, _, _, _, _,
+    _, hcws, _, _, _, _, _, hcwsL, _⟩
+  have hlen := congrArg List.length hcws
+  rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
+  change 8 * cws.length = 0 at hlen
+  omega
+
+end
+
+/-! ## 5. Elaboration-Time Mechanism, Non-Trivial Search Tree & Strict Axiom Audit -/
+
+open LeanQbe.T.Native.Std3Guard in
+run_meta do
+  let isNatObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 &&
+    (n.toString.splitOn "_native_obs_unpinned").length == 1
+  let isIntObs (n : Name) : Bool :=
+    (n.toString.splitOn "_interp_obs").length > 1
+
+  -- Probe 1: Top-5 Rashomon with poisoned warm-pool via `bwen_l0_card_solve_bytes`
+  let workTop5 := bwenL0CardWorkBytesHost 20 10 5
+  let outTop5 := Cases.bwenOutHdrBytes + 8 * 5 + 8 * 5 * 10
+  let procTop5 ← mkCardProcExpr ``bwenL0CardSolverProc workTop5 outTop5
+  let rTop5 ← LeanQbe.Attest.probeExec procTop5 #[demoBeersLawProbBA, demoBeersTop5RashomonCfgBA]
+    #[(0, 0, outTop5)]
+  unless rTop5.rc == 1 && rTop5.outputs.size == 1 do
+    throwError "NativeNumOptL0CardX64 audit: Top-5 Rashomon probe failed (rc={rTop5.rc})"
+  let out5 := rTop5.outputs[0]!
+  let nodes5 := Cases.readU64LE out5 40
+  let plen5 := Cases.readU64LE out5 48
+  let best5 := Cases.readF64LE out5 16
+  let worst5 := Cases.readF64LE out5 24
+  unless nodes5 > 1 && plen5 == 5 do
+    throwError
+      "NativeNumOptL0CardX64 audit: expected nodes > 1 & plen == 5, got {nodes5}/{plen5}"
+
+  -- Probe 2: Exact Cardinality Path `q = 1..4` via `bwen_l0_card_path_bytes`
+  let workPath := bwenL0CardWorkBytesHost 20 10 4
+  let outPath := Cases.bwenOutHdrBytes + 8 * 4 + 8 * 4 * 10
+  let procPath ← mkCardProcExpr ``bwenL0CardPathProc workPath outPath
+  let rPath ← LeanQbe.Attest.probeExec procPath #[demoBeersLawProbBA, demoBeersPathQ4CfgBA]
+    #[(0, 0, outPath)]
+  unless rPath.rc == 1 && rPath.outputs.size == 1 do
+    throwError "NativeNumOptL0CardX64 audit: Path q=1..4 probe failed (rc={rPath.rc})"
+  let outP := rPath.outputs[0]!
+  let nodesP := Cases.readU64LE outP 40
+  let qOut := Cases.readU64LE outP 8
+  let pHi1 := Cases.readF64LE outP 16
+  let pHi4 := Cases.readF64LE outP 24
+  unless nodesP > 1 && qOut == 4 do
+    throwError
+      "NativeNumOptL0CardX64 audit: expected path nodes > 1 & Q == 4, got {nodesP}/{qOut}"
+
+  if LeanQbe.Native.hostArch? == some .x86_64 then
+    unless rTop5.mechanism == .native .x86_64 && rPath.mechanism == .native .x86_64 do
+      throwError "expected .native .x86_64, got {repr rTop5.mechanism} / {repr rPath.mechanism}"
+    let imgs ← LeanQbe.Attest.loadedImages
+    unless imgs == 1 do
+      throwError "expected 1 shared W^X image (bwenL0CardSolverImg), got {imgs}"
+
+  let posThms := [``l0_card_beers_law_bss_atMost3_opt, ``l0_card_beers_law_exact3_opt,
+    ``l0_card_beers_law_path_q1_4, ``l0_card_beers_law_top5_rashomon]
+  for thm in posThms do
+    let axs ← collectAxioms thm
+    let natObs := axs.filter isNatObs
+    unless natObs.size == 1 && !axs.any isIntObs do
+      throwError "{thm}: expected exactly 1 _native_obs axiom, got {axs}"
+    for ax in axs do
+      unless isNatObs ax || allowedStd3Axioms.contains ax do
+        throwError "{thm}: unexpected axiom {ax}"
+  let rejThms := [``l0_card_hostile_k_gt_p_rejected, ``l0_card_hostile_m0_rejected,
+    ``l0_card_hostile_neg_lam0_rejected, ``l0_card_hostile_corrupt_magic_rejected,
+    ``l0_card_empty_cfg_impossible, ``l0_card_hostile_m0_impossible,
+    ``l0_card_hostile_nan_tol_impossible, ``l0_card_hostile_k_gt_p_impossible,
+    ``l0_card_hostile_neg_lam0_impossible, ``l0_card_path_empty_cfg_impossible]
+  for thm in rejThms do
+    let axs ← collectAxioms thm
+    for ax in axs do
+      unless allowedStd3Axioms.contains ax do
+        throwError "{thm}: unexpected axiom {ax}"
+
+  IO.println ("NativeNumOptL0CardX64 (mechanism=" ++ s!"{repr rTop5.mechanism}" ++
+    s!", top5_nodes={nodes5}, top5_best={best5}, top5_worst={worst5}" ++
+    s!", path_nodes={nodesP}, q1_pHi={pHi1}, q4_pHi={pHi4}) -> PASS")
+
+#print axioms l0_card_beers_law_bss_atMost3_opt
+#print axioms l0_card_beers_law_exact3_opt
+#print axioms l0_card_beers_law_path_q1_4
+#print axioms l0_card_beers_law_top5_rashomon
+
+end Examples.NativeNumOptL0CardX64

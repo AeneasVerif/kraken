@@ -478,7 +478,7 @@ private theorem rewriteCTInline_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                 (CtxPred.append (P := fun _ => ArgShapeEq) (ArgShapeEq.mem_zip ho) hGs)
                 hDs (OptValCtx.of_toRealArgs? hG hrout) hD m hkw
           | _ => cases hval
-  | roAddr _ _ _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
+  | roAddr _ _ _ | fnAddr _ _ _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
     intro V_s L_s G_s D_s e_chk hwf_s budget p n hval hGs hDs hG hD m ⟨v, hv, hw3⟩
     rcases hwf_s.rhs_load with ⟨_, k_chk, rfl, _, hk_s⟩
@@ -552,6 +552,7 @@ private theorem rewriteCTInline_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
               (CtxPred.append (P := fun _ => ArgShapeEq) (none_toOptArgTup_shape_zip r) hGs)
               hDs (OptValCtx.of_toOptArgTup hG r) hD m' (hP r m' hr), hE⟩
       | _ => cases hval
+  | callInd _ _ _ _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
   | stackalloc _ _ _ _ _ _ =>
     intro _ _ _ _ _ hwf_s budget p _ hval
     rcases hwf_s.rhs_stackalloc with ⟨_, _, rfl, _, _⟩
@@ -947,7 +948,7 @@ private theorem rewriteCTAux_wp_aux {Γ : Env} {rs : List Ty}
               (CtxPred.append (P := fun _ => ArgShapeEq) (ArgShapeEq.mem_zip hok) hGk)
               hDk (OptValCtx.of_toRealArgs? hG hrout) hD m hkw
         | _ => cases hval
-  | roAddr _ _ _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
+  | roAddr _ _ _ | fnAddr _ _ _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
     intro Q X Gk Dk ek hwk plan hval hGk hDk hG hD m ⟨v, hv, hw3⟩
     rcases hwk.rhs_load with ⟨_, k_k, rfl, _, hk_k⟩
@@ -997,6 +998,7 @@ private theorem rewriteCTAux_wp_aux {Γ : Env} {rs : List Ty}
           (CtxPred.append (P := fun _ => ArgShapeEq) (toOptArgTup_shape_zip _ _) hGk) hDk
           (OptValCtx.of_toOptArgTup hG r) hD m' (hP r m' hr), hE⟩
     | _ => cases hval
+  | callInd _ _ _ _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
   | @stackalloc _ _ size align ts _ _ _ k₃ _ _ ihb ihk =>
     intro Q X Gk Dk ek hwk plan hval hGk hDk hG hD m ⟨hok, hw3⟩
     rcases hwk.rhs_stackalloc with ⟨body_k, k_k, rfl, hbody_k, hk_k⟩
@@ -1254,7 +1256,7 @@ private theorem rewriteCTInline_callsOk {allowed : List SigEntry} {exits : List 
           | none => trivial
           | some _ => exact ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc
     | _ => trivial
-  | roAddr _ _ ih =>
+  | roAddr _ _ ih | fnAddr _ _ ih =>
     intro p hD hc; cases p with | node1 pk => exact ih (.var (some ())) () pk hD hc | _ => trivial
   | load _ _ _ ih =>
     intro p hD hc
@@ -1286,6 +1288,14 @@ private theorem rewriteCTInline_callsOk {allowed : List SigEntry} {exits : List 
       dsimp only [rewriteCTInline]
       cases toRealArg? _ <;> cases toRealArgs? _ <;>
         first | trivial | exact ⟨hf, ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc⟩
+    | _ => trivial
+  | callInd _ _ _ ih =>
+    intro p hD hc
+    cases p with
+    | node1 pk =>
+      dsimp only [rewriteCTInline]
+      cases toRealArg? _ <;> cases toRealArgs? _ <;>
+        first | trivial | exact ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc
     | _ => trivial
   | stackalloc _ _ _ _ _ _ | hlt | group _ _ _ _ => intro p _ _; cases p <;> trivial
   | jnz _ _ _ iht ihe =>
@@ -1501,7 +1511,7 @@ private theorem rewriteCTAux_callsOk {allowed : List SigEntry} {exits : List Sym
           | none => trivial
           | some _ => exact ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc
     | _ => trivial
-  | roAddr _ _ ih =>
+  | roAddr _ _ ih | fnAddr _ _ ih =>
     intro p hD hc; cases p with | node1 pk => exact ih (.var (some ())) () pk hD hc | _ => trivial
   | load _ _ _ ih =>
     intro p hD hc
@@ -1533,6 +1543,14 @@ private theorem rewriteCTAux_callsOk {allowed : List SigEntry} {exits : List Sym
       dsimp only [rewriteCTAux]
       cases toRealArg? _ <;> cases toRealArgs? _ <;>
         first | trivial | exact ⟨hf, ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc⟩
+    | _ => trivial
+  | callInd _ _ _ ih =>
+    intro p hD hc
+    cases p with
+    | node1 pk =>
+      dsimp only [rewriteCTAux]
+      cases toRealArg? _ <;> cases toRealArgs? _ <;>
+        first | trivial | exact ih (toOptArgTup (Tup.units _)) (Tup.units _) pk hD hc
     | _ => trivial
   | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>
     intro p hD ⟨hb, hk⟩

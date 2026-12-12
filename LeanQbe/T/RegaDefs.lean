@@ -100,6 +100,7 @@ structure Ext where
   callees : List (Sym × List Ty × List Ty) := []
   exits : List Sym := []
   hasStackAlloc : Bool := false
+  hasCallInd : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 mutual
@@ -108,11 +109,12 @@ sequential `body`/`k`, `jnz` arms, and group blocks). -/
 def exprMaxStackBytes {rs : List Ty} (spCur : Nat) :
     Expr (fun _ => Unit) (fun _ => Unit) rs → Nat
   | .let_ _ k => exprMaxStackBytes spCur (k (Tup.units _))
-  | .roAddr _ k => exprMaxStackBytes spCur (k ())
+  | .roAddr _ k | .fnAddr _ k => exprMaxStackBytes spCur (k ())
   | .load _ _ k => exprMaxStackBytes spCur (k ())
   | .store _ _ k => exprMaxStackBytes spCur k
   | .call _ (bs := bs) _ k _ => exprMaxStackBytes spCur (k (Tup.units bs))
-  | .callTable _ (bs := bs) _ _ k => exprMaxStackBytes spCur (k (Tup.units bs))
+  | .callTable _ (bs := bs) _ _ k | .callInd _ (bs := bs) _ k =>
+    exprMaxStackBytes spCur (k (Tup.units bs))
   | .stackalloc size align (ts := ts) body k =>
     let spNext := stackAlignUp spCur align + size
     max (max spNext (exprMaxStackBytes spNext (body () ())))
@@ -281,12 +283,14 @@ mutual
 def exprUsesYmm {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ (ts := ts) op k =>
     tysHasYmm op.sig || tysHasYmm ts || exprUsesYmm (k (Tup.units ts))
-  | .roAddr _ k => exprUsesYmm (k ())
+  | .roAddr _ k | .fnAddr _ k => exprUsesYmm (k ())
   | .load t _ k => tyIsYmm t || exprUsesYmm (k ())
   | .store (t := t) _ _ k => tyIsYmm t || exprUsesYmm k
   | .call _ (as := as) (bs := bs) _ k _ =>
     tysHasYmm as || tysHasYmm bs || exprUsesYmm (k (Tup.units bs))
   | .callTable _ (as := as) (bs := bs) _ _ k =>
+    tysHasYmm as || tysHasYmm bs || exprUsesYmm (k (Tup.units bs))
+  | .callInd _ (as := as) (bs := bs) _ k =>
     tysHasYmm as || tysHasYmm bs || exprUsesYmm (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
     tysHasYmm ts || exprUsesYmm (body () ()) || exprUsesYmm (k (Tup.units ts))

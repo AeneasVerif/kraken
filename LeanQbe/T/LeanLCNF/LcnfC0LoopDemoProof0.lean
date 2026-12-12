@@ -6,7 +6,6 @@ public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
-public import LeanQbe.T.Logic.ProofKit
 /-!
 # Dual-Arch WP Proof for `FactLoop` (`LcnfC0LoopDemoProof`)
 Verifies the lowered Lean `LCNF` self-tail factorial loop `FactLoop.factAcc` and decimal

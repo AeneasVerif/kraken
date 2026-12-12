@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from collections.abc import Iterable, Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
@@ -86,61 +87,116 @@ def _custom_interp_prefix_kind(
     return 0
 
 
-def _plain_span_code_and_desync(src: str, start: int, end: int) -> tuple[str, bool]:
-    """Scan `src[start:end]` as plain strings/code; return `(exposed_code, desynced)`."""
+def _plain_span_code_and_desync(src: str, start: int, end: int) -> tuple[str, bool, int]:
+    """Scan `src[start:end]` as plain Lean code/strings/comments; return `(code, desynced, block_cmts)`."""
     i = start
     in_s = False
+    depth = 0
+    block_cmts = 0
+    last_str_close = -1
     out: list[str] = []
     search_str = _STRIP_STR_RE.search
     search_norm = _STRIP_NORMAL_RE.search
+    search_cmt = _STRIP_COMMENT_RE.search
     while i < end:
+        if depth > 0:
+            m = search_cmt(src, i, end)
+            if m is None:
+                break
+            p = m.start()
+            depth += 1 if src[p] == "/" else -1
+            i = p + 2
+            if depth == 0:
+                out.append(" ")
+            continue
         if in_s:
             m = search_str(src, i, end)
             if m is None:
-                return "".join(out), True
+                break
             p = m.start()
             if src[p] == "\\":
                 if p + 1 >= end:
-                    return "".join(out), True
+                    break
                 i = p + 2
             else:
                 in_s = False
+                last_str_close = p
                 i = p + 1
-        else:
-            m = search_norm(src, i, end)
-            pos = m.start() if m is not None else end
-            if pos > i:
-                out.append(src[i:pos])
-            if m is None:
-                break
-            ch = src[pos]
-            if ch == '"':
+            continue
+        m = search_norm(src, i, end)
+        pos = m.start() if m is not None else end
+        if m is not None and src[pos] == '"':
+            h = pos
+            while h > i and src[h - 1] == "#":
+                h -= 1
+            if (
+                h > i
+                and src[h - 1] == "r"
+                and (
+                    h - 1 == 0
+                    or (src[h - 2] != "." and not _is_lean_id_cont_before(src, h - 1))
+                )
+            ):
+                r_start = h - 1
+                if r_start > i:
+                    out.append(src[i:r_start])
+                n_hashes = pos - h
+                close_delim = '"' + ("#" * n_hashes)
+                end_raw = src.find(close_delim, pos + 1, end)
+                if end_raw == -1:
+                    in_s = True
+                    break
                 out.append('""')
-                in_s = True
+                last_str_close = end_raw + n_hashes
+                i = end_raw + 1 + n_hashes
+                continue
+        if pos > i:
+            out.append(src[i:pos])
+        if m is None:
+            break
+        ch = src[pos]
+        if ch == '"':
+            out.append('""')
+            in_s = True
+            i = pos + 1
+        elif ch == "-":
+            nl = src.find("\n", pos + 2, end)
+            if nl == -1:
+                break
+            i = nl
+        elif ch == "/":
+            block_cmts += 1
+            depth = 1
+            i = pos + 2
+        elif ch == "«":
+            eg = src.find("»", pos + 1, end)
+            if eg == -1:
+                out.append("«")
                 i = pos + 1
-            elif ch in ("-", "/", "«"):
-                return "".join(out), True
             else:
-                if not _is_lean_id_cont_before(src, pos):
-                    if pos + 3 < end and src[pos + 1] == "\\" and src[pos + 2] != "\n":
-                        k = pos + 3
-                        while k < end and src[k] != "\n" and src[k] != "'" and k - pos < 12:
-                            k += 1
-                        if k < end and src[k] == "'":
-                            out.append("''")
-                            i = k + 1
-                            continue
-                    elif (
-                        pos + 2 < end
-                        and src[pos + 1] not in ("\\", "\n", "'")
-                        and src[pos + 2] == "'"
-                    ):
+                out.append("«" + _GUILLEMET_SANITIZE_RE.sub("_", src[pos + 1 : eg]) + "»")
+                i = eg + 1
+        else:
+            if not _is_lean_id_cont_before(src, pos):
+                if pos + 3 < end and src[pos + 1] == "\\" and src[pos + 2] != "\n":
+                    k = pos + 3
+                    while k < end and src[k] != "\n" and src[k] != "'" and k - pos < 12:
+                        k += 1
+                    if k < end and src[k] == "'":
                         out.append("''")
-                        i = pos + 3
+                        i = k + 1
                         continue
-                out.append("'")
-                i = pos + 1
-    return "".join(out), in_s
+                elif (
+                    pos + 2 < end
+                    and src[pos + 1] not in ("\\", "\n", "'")
+                    and src[pos + 2] == "'"
+                ):
+                    out.append("''")
+                    i = pos + 3
+                    continue
+            out.append("'")
+            i = pos + 1
+    return "".join(out), (in_s or depth > 0 or last_str_close != end - 1), block_cmts
 _IDENT_BOUNDARY_S = (
     r"(?:^|(?<=[^\w'.!?\u2080-\u2089\u2090-\u209c\u1d62-\u1d6a\u2c7c"
     r"\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f]))"
@@ -275,31 +331,103 @@ def iter_decide_config_matches(text: str):
                 break
 
 
+_IDENT_GUILLEMET_RE = re.compile(r"«([A-Za-z_][A-Za-z0-9_']*)»")
+
+
+def _unquote_ident_guillemets(text: str) -> tuple[str, list[int], list[int]]:
+    """Unquote ASCII-ident `«id»` -> `id` (preserving `«axiom»`); return `(norm, pos, deltas)`."""
+    parts: list[str] = []
+    shift_pos: list[int] = []
+    shift_deltas: list[int] = []
+    last = 0
+    norm_len = 0
+    removed = 0
+    for m in _IDENT_GUILLEMET_RE.finditer(text):
+        ident = m.group(1)
+        if ident == "axiom":
+            continue
+        s, e = m.start(), m.end()
+        if s > last:
+            parts.append(text[last:s])
+            norm_len += s - last
+        removed += 1
+        shift_pos.append(norm_len)
+        shift_deltas.append(removed)
+        parts.append(ident)
+        norm_len += len(ident)
+        removed += 1
+        shift_pos.append(norm_len)
+        shift_deltas.append(removed)
+        last = e
+    if not shift_pos:
+        return text, shift_pos, shift_deltas
+    if last < len(text):
+        parts.append(text[last:])
+    return "".join(parts), shift_pos, shift_deltas
+
+
+def _map_unquoted_span(
+    text: str, start: int, end: int, shift_pos: list[int], shift_deltas: list[int]
+) -> _SpanMatch:
+    i_s = bisect_right(shift_pos, start)
+    raw_s = start + (shift_deltas[i_s - 1] if i_s else 0)
+    if raw_s > 0 and text[raw_s - 1] == "«":
+        raw_s -= 1
+    if end > start:
+        i_e = bisect_right(shift_pos, end - 1)
+        raw_e = end + (shift_deltas[i_e - 1] if i_e else 0)
+    else:
+        raw_e = raw_s
+    if raw_e < len(text) and text[raw_e] == "»":
+        raw_e += 1
+    return _SpanMatch(text, raw_s, raw_e)
+
+
 class BannedTokenScanner:
-    """Combines a compiled token regex with O(N) balanced-paren `decide` config scanning."""
+    """Combines a compiled token regex with O(N) balanced-paren `decide` & guillemet scanning."""
 
     def __init__(self, regex: re.Pattern[str]) -> None:
         self._re = regex
-        self.pattern = f"{regex.pattern}|<decide-opt-cfg:v1>"
+        self.pattern = f"{regex.pattern}|<decide-opt-cfg:v2>"
 
     def search(self, text: str) -> re.Match[str] | _SpanMatch | None:
-        m = self._re.search(text)
-        if "decide" not in text:
-            return m
-        dm = next(iter_decide_config_matches(text), None)
-        if m is None:
-            return dm
-        if dm is None:
-            return m
-        return m if m.start() <= dm.start() else dm
+        best: re.Match[str] | _SpanMatch | None = self._re.search(text)
+        if "decide" in text:
+            dm = next(iter_decide_config_matches(text), None)
+            if dm is not None and (best is None or dm.start() < best.start()):
+                best = dm
+        if "«" in text:
+            norm, s_pos, s_del = _unquote_ident_guillemets(text)
+            if s_pos:
+                nm = self._re.search(norm)
+                if nm is not None:
+                    mapped = _map_unquoted_span(text, nm.start(), nm.end(), s_pos, s_del)
+                    if best is None or mapped.start() < best.start():
+                        best = mapped
+        return best
 
     def finditer(self, text: str):
-        if "decide" not in text:
+        has_dec = "decide" in text
+        has_g = "«" in text
+        if not has_dec and not has_g:
             return self._re.finditer(text)
-        dec_hits = list(iter_decide_config_matches(text))
-        if not dec_hits:
-            return self._re.finditer(text)
-        all_hits: list[re.Match[str] | _SpanMatch] = [*self._re.finditer(text), *dec_hits]
+        all_hits: list[re.Match[str] | _SpanMatch] = list(self._re.finditer(text))
+        seen_spans = {(h.start(), h.end()) for h in all_hits}
+        if has_dec:
+            for dm in iter_decide_config_matches(text):
+                sp = (dm.start(), dm.end())
+                if sp not in seen_spans:
+                    seen_spans.add(sp)
+                    all_hits.append(dm)
+        if has_g:
+            norm, s_pos, s_del = _unquote_ident_guillemets(text)
+            if s_pos:
+                for nm in self._re.finditer(norm):
+                    mapped = _map_unquoted_span(text, nm.start(), nm.end(), s_pos, s_del)
+                    sp = (mapped.start(), mapped.end())
+                    if sp not in seen_spans:
+                        seen_spans.add(sp)
+                        all_hits.append(mapped)
         all_hits.sort(key=lambda hit: hit.start())
         return iter(all_hits)
 
@@ -457,6 +585,23 @@ def _find_matching_rcomment(src: str, open_pos: int, cache: dict[int, int]) -> i
     return None
 
 
+_MAX_SPEC_INTERP_DEPTH = 16
+
+
+def _skip_ws_and_cmts_back(src: str, pos: int, cmt_ends: Mapping[int, int]) -> int:
+    k = pos
+    while k > 0:
+        cmt_start = cmt_ends.get(k)
+        if cmt_start is not None:
+            k = cmt_start
+            continue
+        if src[k - 1].isspace():
+            k -= 1
+            continue
+        break
+    return k
+
+
 def _try_spec_interp_str(
     src: str,
     qpos: int,
@@ -466,14 +611,18 @@ def _try_spec_interp_str(
     keep_strings: bool = False,
     allow_nested_str: bool = False,
     allow_multiline_nested_str: bool = False,
-) -> tuple[list[str], int, list[tuple[int, bool]], int, bool] | None:
+    _depth: int = 0,
+) -> tuple[list[str], int, list[tuple[int, bool]], int, bool, int] | None:
     """Speculatively scan `"..."` as `interpolatedStr` if all `{...}` close before `"`."""
+    if _depth >= _MAX_SPEC_INTERP_DEPTH:
+        return None
     n = len(src)
     j = qpos + 1
     segs = ['"' if keep_strings else '""']
     nl_total = 0
     spec_states: list[tuple[int, bool]] = []
     used_nested_str = False
+    spec_block_cmts = 0
     count_nl = src.count
     find_nl = src.find
     search_interp_str = _STRIP_INTERP_STR_RE.search
@@ -512,11 +661,12 @@ def _try_spec_interp_str(
         elif ch_s == '"':
             if keep_strings:
                 segs.append('"')
-            return segs, nl_total, spec_states, p + 1, used_nested_str
+            return segs, nl_total, spec_states, p + 1, used_nested_str, spec_block_cmts
         else:
             segs.append("{" if keep_strings else " {")
             j = p + 1
             b = 1
+            hole_cmt_ends: dict[int, int] = {}
             while j < n and b > 0:
                 mk = search_interp_code(src, j)
                 if mk is None:
@@ -577,19 +727,24 @@ def _try_spec_interp_str(
                     nl_p = find_nl("\n", pk + 2)
                     if nl_p == -1:
                         return None
+                    hole_cmt_ends[nl_p] = pk
                     j = nl_p
                 elif chk == "/":
                     end_c = _find_matching_rcomment(src, pk, comment_cache)
                     if end_c is None:
                         return None
+                    spec_block_cmts += 1
+                    hole_cmt_ends[end_c] = pk
                     if track_states:
                         cdepth = 1
                         cj = pk + 2
+                        had_nl = False
                         while cj < end_c:
                             mc = search_comment(src, cj, end_c)
                             cpos = mc.start() if mc else end_c
                             nl_c = count_nl("\n", cj, cpos)
                             if nl_c:
+                                had_nl = True
                                 segs.append("\n" * nl_c)
                                 nl_total += nl_c
                                 spec_states.extend([(cdepth, True)] * nl_c)
@@ -597,11 +752,15 @@ def _try_spec_interp_str(
                                 break
                             cdepth += 1 if src[cpos] == "/" else -1
                             cj = cpos + 2
+                        if not had_nl:
+                            segs.append(" ")
                     else:
                         nl_c = count_nl("\n", pk + 2, end_c)
                         if nl_c:
                             segs.append("\n" * nl_c)
                             nl_total += nl_c
+                        else:
+                            segs.append(" ")
                     j = end_c
                 elif chk == '"':
                     if not allow_nested_str:
@@ -613,6 +772,32 @@ def _try_spec_interp_str(
                         bk -= 1
                     if bs % 2 == 1:
                         return None
+                    end_ws = _skip_ws_and_cmts_back(src, pk, hole_cmt_ends)
+                    is_direct_interp = (
+                        _has_interp_prefix_tail(src, end_ws, hole_cmt_ends)
+                        or _custom_interp_prefix_kind(src, pk, hole_cmt_ends) == 2
+                    )
+                    if is_direct_interp:
+                        rec = _try_spec_interp_str(
+                            src,
+                            pk,
+                            comment_cache,
+                            track_states,
+                            keep_strings=keep_strings,
+                            allow_nested_str=True,
+                            allow_multiline_nested_str=True,
+                            _depth=_depth + 1,
+                        )
+                        if rec is not None:
+                            r_segs, r_nl, r_states, r_next, _r_used, r_bcmts = rec
+                            segs.extend(r_segs)
+                            nl_total += r_nl
+                            spec_block_cmts += r_bcmts
+                            if track_states and r_states:
+                                spec_states.extend(r_states)
+                            used_nested_str = True
+                            j = r_next
+                            continue
                     sj = pk + 1
                     end_q = -1
                     while sj < n:
@@ -629,6 +814,38 @@ def _try_spec_interp_str(
                             break
                     if end_q == -1:
                         return None
+                    if not is_direct_interp and "{" in src[pk + 1 : end_q]:
+                        rec = _try_spec_interp_str(
+                            src,
+                            pk,
+                            comment_cache,
+                            track_states,
+                            keep_strings=keep_strings,
+                            allow_nested_str=True,
+                            allow_multiline_nested_str=True,
+                            _depth=_depth + 1,
+                        )
+                        if rec is not None:
+                            r_segs, r_nl, r_states, r_next, _r_used, r_bcmts = rec
+                            _, r_desynced, r_plain_bcmts = _plain_span_code_and_desync(
+                                src, pk, r_next
+                            )
+                            if (
+                                r_desynced
+                                or r_plain_bcmts > r_bcmts
+                                or (
+                                    not keep_strings
+                                    and _SPEC_SUSPICIOUS_RE.search("".join(r_segs)) is not None
+                                )
+                            ):
+                                segs.extend(r_segs)
+                                nl_total += r_nl
+                                spec_block_cmts += r_bcmts
+                                if track_states and r_states:
+                                    spec_states.extend(r_states)
+                                used_nested_str = True
+                                j = r_next
+                                continue
                     nl_s = count_nl("\n", pk + 1, end_q)
                     if nl_s and not allow_multiline_nested_str:
                         return None
@@ -713,6 +930,7 @@ def scan_lean(
     comment_cache: dict[int, int] = {}
     cmt_ends: dict[int, int] = {}
     block_cmt_start = -1
+    block_cmt_has_nl = False
     find_nl = src.find
     count_nl = src.count
     search_normal = _STRIP_NORMAL_RE.search
@@ -750,12 +968,16 @@ def scan_lean(
         if depth > 0:
             m = search_comment(src, i)
             pos = m.start() if m else n
+            if not block_cmt_has_nl and "\n" in src[i:pos]:
+                block_cmt_has_nl = True
             _emit_span(i, pos, emit_text=False, in_lit=bool(interp_braces))
             if m is None:
                 break
             depth += 1 if src[pos] == "/" else -1
             i = pos + 2
             if depth == 0:
+                if not block_cmt_has_nl:
+                    out.append(" ")
                 cmt_ends[i] = block_cmt_start
             continue
 
@@ -894,6 +1116,7 @@ def scan_lean(
             if not interp_braces and pos + 2 < n and src[pos + 2] in ("!", "-"):
                 cur_doc = True
             block_cmt_start = pos
+            block_cmt_has_nl = False
             depth = 1
             i = pos + 2
         elif ch == '"':
@@ -918,26 +1141,33 @@ def scan_lean(
                 pfx_kind = (
                     0 if in_extern_attr else _custom_interp_prefix_kind(src, pos, cmt_ends)
                 )
-                if not in_extern_attr and (not keep_strings or pfx_kind >= 1):
+                if not in_extern_attr:
                     spec = _try_spec_interp_str(
                         src,
                         pos,
                         comment_cache,
                         track_states,
                         keep_strings=keep_strings,
-                        allow_nested_str=(pfx_kind >= 1),
-                        allow_multiline_nested_str=(pfx_kind == 2),
+                        allow_nested_str=True,
+                        allow_multiline_nested_str=True,
                     )
                     if spec is not None:
-                        segs, nl_cnt, spec_states, next_i, used_nested = spec
+                        segs, nl_cnt, spec_states, next_i, used_nested, spec_bcmts = spec
                         adopt_spec = True
                         extra_plain = ""
-                        if used_nested and pfx_kind == 1:
-                            plain_code, desynced = _plain_span_code_and_desync(src, pos, next_i)
+                        if pfx_kind <= 1 and (used_nested or (keep_strings and pfx_kind == 0)):
+                            plain_code, desynced, plain_bcmts = _plain_span_code_and_desync(
+                                src, pos, next_i
+                            )
+                            has_desync = desynced or plain_bcmts > spec_bcmts
                             if keep_strings:
-                                adopt_spec = desynced
-                            elif not desynced and plain_code:
-                                extra_plain = " " + plain_code.replace("\n", " ")
+                                adopt_spec = has_desync
+                            else:
+                                adopt_spec = has_desync or bool(
+                                    _SPEC_SUSPICIOUS_RE.search("".join(segs))
+                                )
+                                if adopt_spec and not desynced and plain_code:
+                                    extra_plain = " " + plain_code.replace("\n", " ")
                         if adopt_spec:
                             out.extend(segs)
                             if extra_plain:
@@ -1275,6 +1505,8 @@ def strip_comments_line(raw_line: str, depth: int) -> tuple[str, int, bool]:
                 continue
             if ch == "-" and nxt == "/":
                 depth = max(0, depth - 1)
+                if depth == 0:
+                    out.append(" ")
                 i += 2
                 continue
             i += 1
@@ -1560,28 +1792,63 @@ PROOF_SHARD_PREFIXES: tuple[str, ...] = (
     "LeanQbe/T/Examples/Bitblast/Proof/",
     "LeanQbe/T/Examples/Arisca/Proof/",
 )
+BANNED_TOKEN_CORE_WORDS_S = (
+    r"sorry|sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
+    r"|evalDecideCore|elabDecideConfig|nativeEqTrue|admit|bv_decide|native_decide"
+    r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|skipKernelTC|addDeclCore"
+    r"|addDeclWithoutChecking|setImplementedBy"
+)
+REPO_P03_CORE_WORDS_S = (
+    r"sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
+    r"|evalDecideCore|elabDecideConfig|elabAxiom|skipKernelTC|addDeclCore"
+    r"|addDeclWithoutChecking|nativeEqTrue|setImplementedBy"
+)
 NATIVE_CFG_PRE_RE_S = (
     r"\b(?:native|config|DecideConfig|evalDecideCore|elabDecideConfig"
-    r"|elabNativeDecideCore|mkLabeledSorry|skipKernelTC|addDeclCore"
+    r"|elabNativeDecideCore|mkLabeledSorry|skipKernelTC|addDecl|addDeclCore"
     r"|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp"
-    r"|externAttr|implementedByAttr|Attribute)\b|«decide»"
+    r"|externAttr|implementedByAttr|Attribute|ScopedEnvExtension"
+    r"|SimpleScopedEnvExtension|MapDeclarationExtension|PersistentEnvExtension"
+    r"|declMapExt|KVMap|Options|setBool)\b|«decide»"
 )
 NATIVE_CFG_RE_S = (
     r"\+(?:native\b|«native»)|(?:^[ \t]*|(?:[({,;]|with\b)\s*)«?native»?\s*:="
     r"|«decide»|(?:«DecideConfig»|\bDecideConfig\b)"
 )
 PROG_OVERRIDE_RE_S = (
-    r"\b(?:CSimp(?:\.ext(?:\.ext)?)?\.(?:add(?:LocalEntry|ScopedEntry|Entry|Core)?"
-    r"|modifyState|setState)"
-    r"|(?:externAttr|implementedByAttr)(?:\.ext)?\.(?:setParam|addEntry|modifyState|setState)"
-    r"|Attribute\.add)\b"
+    r"\bCSimp(?:\s*\.\s*ext(?:\s*\.\s*ext)?)?(?:\s*\))*"
+    r"\s*\.\s*(?:add(?:LocalEntry|ScopedEntry|Entry|Core)?|modifyState|setState)\b"
+    r"|\b(?:externAttr|implementedByAttr)(?:\s*\.\s*ext)?(?:\s*\))*"
+    r"\s*\.\s*(?:setParam|addEntry|modifyState|setState)\b"
+    r"|\bAttribute\s*\.\s*add\b"
+    r"|\b(?:Simple)?ScopedEnvExtension\s*\.\s*(?:addLocalEntry|addLocal|addScopedEntry|addEntry|addCore|modifyState|setState)\b"
+    r"|\bMapDeclarationExtension\s*\.\s*insert\b"
+    r"|\bPersistentEnvExtension\s*\.\s*(?:addEntry|setState|modifyState)\b"
+    r"|\b(?:Lean\s*\.\s*)?IR\s*\.\s*(?:addDecl|declMapExt)\b|\bdeclMapExt\b"
+    r"|\bKVMap\s*\.\s*(?:setBool|insert|set)\b|\bOptions\s*\.\s*setBool\b"
+    r"|\.\s*setBool(?=\s+(?!\s|`(?:pp|trace)\.))")
+ATTR_OVERRIDE_PRE_RE = re.compile(r"\b(?:extern|implemented_by|csimp)\b")
+AXIOM_DECL_CTOR_RE = re.compile(r"(?<![A-Za-z0-9_'])axiomDecl(?![A-Za-z0-9_'])")
+AXIOM_BYPASS_RE = re.compile(
+    r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking|elabAxiom)(?![A-Za-z0-9_'])"
+)
+REPO_P03_PRE_RE = re.compile(
+    r"\b(?:axiom|sorryAx|mkSorry|evalNativeDecide|elabAxiom)\b"
+    rf"|{NATIVE_CFG_PRE_RE_S}"
+)
+REPO_P03_TOK_RE = BannedTokenScanner(
+    re.compile(
+        r"(?<!«)\baxiom\b"
+        rf"|\b(?:{REPO_P03_CORE_WORDS_S})\b"
+        rf"|{PROG_OVERRIDE_RE_S}"
+        r"|@\[[^\]]*\bcsimp\b|\battribute\s*\[[^\]]*\b(?:extern|implemented_by|csimp)\b"
+        rf"|{NATIVE_CFG_RE_S}",
+        re.MULTILINE,
+    )
 )
 BANNED_TOKEN_RE = BannedTokenScanner(
     re.compile(
-        r"\b(?:sorry|sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
-        r"|evalDecideCore|elabDecideConfig|nativeEqTrue|admit|bv_decide|native_decide"
-        r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|skipKernelTC|addDeclCore"
-        r"|addDeclWithoutChecking|setImplementedBy)\b"
+        rf"\b(?:{BANNED_TOKEN_CORE_WORDS_S})\b"
         rf"|{PROG_OVERRIDE_RE_S}"
         r"|@\[[^\]]*\bcsimp\b|\battribute\s*\[[^\]]*\b(?:implemented_by|extern|csimp)\b"
         rf"|{NATIVE_CFG_RE_S}",
@@ -1589,7 +1856,7 @@ BANNED_TOKEN_RE = BannedTokenScanner(
     )
 )
 BANNED_ATTR_RE = re.compile(
-    r"(?:@|\battribute\s*)\[[^\]]*\b(?:implemented_by|extern|csimp)\b",
+    r"(?:@|\battribute\s*)\[[^\]]*(?:\b|«)(?:implemented_by|extern|csimp)(?:\b|»)",
     re.DOTALL,
 )
 EXTERN_C_INLINE_POLYFILL_ALLOWLIST: frozenset[str] = frozenset(
@@ -1635,6 +1902,15 @@ SKIP_KERNEL_TC_READONLY_FILES: frozenset[str] = frozenset(
 _READONLY_GET_RE = re.compile(r"\.get(?![A-Za-z0-9_'])")
 _SAFE_ADD_DECL_CORE_CALL_RE = re.compile(
     r"\.addDeclCore\s+\d+\s+\d+\s+[A-Za-z_][A-Za-z0-9_']*\s+none(?=\s*(?:\)|with\b))"
+)
+DYNAMIC_SET_BOOL_TEST_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "LeanQbeTest/T/SoundnessP0TcbGuardTest.lean",
+        "LeanQbeTest/T/Std3GuardTest.lean",
+        "attest/Test/AttestCommon.lean",
+        "attest/Test/AttestInterpTest.lean",
+        "attest/Test/AttestTest.lean",
+    }
 )
 SORRY_AX_NEGATIVE_TEST_ALLOWLIST: frozenset[str] = frozenset(
     {
@@ -1689,7 +1965,14 @@ _AUDIT_BANNED_PRE_RE = re.compile(
     r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|axiom|opaque|extern|implemented_by)\b"
     rf"|{NATIVE_CFG_PRE_RE_S}"
 )
+_SPEC_SUSPICIOUS_RE = re.compile(
+    rf"{_AUDIT_BANNED_PRE_RE.pattern}"
+    r"|\b(?:unsafe|evalExpr|evalConst|evalDecl|addDecl|axiomDecl|axiomInfo|AxiomVal"
+    r"|setInterpHook|interpHookRef|tryInterpHook|InterpHook|interpHook|_interp_hook_obs"
+    r"|runAttestedWith)\b|\bimport\s+all\b|«"
+)
 _MULTILINE_NATIVE_CFG_RE = BannedTokenScanner(re.compile(NATIVE_CFG_RE_S, re.MULTILINE))
+_MULTILINE_PROG_OVERRIDE_RE = BannedTokenScanner(re.compile(PROG_OVERRIDE_RE_S, re.MULTILINE))
 _WEIRD_NEWLINES = ("\r", "\x0b", "\x0c", "\x85", "\u2028", "\u2029")
 UNSAFE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_'.])unsafe(?![A-Za-z0-9_'])")
 
@@ -1727,6 +2010,8 @@ def is_allowed_banned_match(
                 and _SAFE_ADD_DECL_CORE_CALL_RE.match(text, m.start() - 1) is not None
             )
         return True
+    if tok == ".setBool" and norm in DYNAMIC_SET_BOOL_TEST_ALLOWLIST:
+        return True
     if (
         norm in SKIP_KERNEL_TC_READONLY_FILES
         and tok == "skipKernelTC"
@@ -1754,6 +2039,7 @@ def is_allowed_banned_line(rel_path: str, line: str) -> bool:
     norm = rel_path.lstrip("./")
     if (
         norm not in BANNED_TOKEN_ALLOWLIST
+        and norm not in DYNAMIC_SET_BOOL_TEST_ALLOWLIST
         and norm not in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
         and norm not in SKIP_KERNEL_TC_READONLY_FILES
     ):
@@ -1832,8 +2118,14 @@ def audit_lean_source(
                 continue
             lineno = cleaned.count("\n", 0, m.start()) + 1
             banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:120])
-    if "native" in cleaned or "decide" in cleaned:
+    if "native" in cleaned or "decide" in cleaned or "DecideConfig" in cleaned:
         for m in _MULTILINE_NATIVE_CFG_RE.finditer(cleaned):
+            lineno = cleaned.count("\n", 0, m.start()) + 1
+            banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:120])
+    if _AUDIT_BANNED_PRE_RE.search(cleaned):
+        for m in _MULTILINE_PROG_OVERRIDE_RE.finditer(cleaned):
+            if is_allowed_banned_match(rel_path, cleaned, m):
+                continue
             lineno = cleaned.count("\n", 0, m.start()) + 1
             banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:120])
 

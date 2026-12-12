@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent.parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+from _lean_lexer import (  # noqa: E402
+    BANNED_TOKEN_CORE_WORDS_S,
+    SORRY_AX_NEGATIVE_TEST_ALLOWLIST,
+)
 from c0_layout import C0Scope, SCOPES  # noqa: E402
 from lean_imports import (  # noqa: E402
     BannedTokenScanner,
@@ -85,6 +89,7 @@ ARM64_PREFIXES = (
     "LeanQbe.T.Examples.Vibesat.Link.Arm64",
     "LeanQbe.T.Examples.Cec.Build.Arm64.",
     "LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.",
+    "LeanQbe.T.Examples.LeanKernel.Accel.JitA64.",
     "Kraken.AArch64",
 )
 ARCH_PREFIXES = (*AMD64_PREFIXES, *ARM64_PREFIXES)
@@ -298,7 +303,6 @@ M4_PROOF_EXACT_MODS: frozenset[str] = frozenset(
 )
 M4_PROOF_PREFIXES: tuple[str, ...] = (
     "LeanQbe.T.Logic.C0Step",
-    "LeanQbe.T.Logic.ProofKit",
 )
 # Read-only external `import all Kraken.*` exceptions that still fail compilation
 # without `all`; every `(file, target)` pair is strictly scoped and non-public/non-meta.
@@ -448,28 +452,33 @@ J1_TOKEN_SCAN_EXCLUDED_FILES: frozenset[str] = frozenset(
     }
 )
 # Negative soundness tests permitted backtick-quoted ``sorryAx name literals only.
-J1_SORRY_AX_TEST_ALLOWLIST: frozenset[str] = frozenset(
-    {
-        "attest/Test/AttestTest.lean",
-        "attest/Test/AttestInterpTest.lean",
-        "attest/Test/AttestCommon.lean",
-    }
-)
+J1_SORRY_AX_TEST_ALLOWLIST: frozenset[str] = SORRY_AX_NEGATIVE_TEST_ALLOWLIST
+# Narrow exact-line attribute allowlist for non-`extern c inline` legitimate attributes:
+# - `Kraken/RISCV/Parser/Elab.lean`: upstream Kraken assembly parser (`parseMetaImpl`/`parseImpl`)
+# - `tier1/Tier1/Gpu/NumOptGpu.lean`: Tier-1 zero-TCB Vulkan GPU Stage-1 FFI symbols
+J1_ALLOWED_ATTR_EXACT: Mapping[str, frozenset[str]] = {
+    "Kraken/RISCV/Parser/Elab.lean": frozenset(
+        {"@[implemented_by parseMetaImpl]", "@[implemented_by parseImpl]"}
+    ),
+    "tier1/Tier1/Gpu/NumOptGpu.lean": frozenset(
+        {
+            '@[extern "lean_numopt_gpu_probe_available"]',
+            '@[extern "lean_numopt_gpu_solve_stage1"]',
+        }
+    ),
+}
 J1_BANNED_TOKEN_PRE_RE = re.compile(
     r"native_decide|evalNativeDecide|elabNativeDecideCore|ofReduceBool|ofReduceNat"
     r"|trustCompiler|bv_decide|sorry|mkSorry|mkLabeledSorry|admit|\baxiom\b|elabAxiom"
-    r"|\battribute\b"
+    r"|\b(?:attribute|extern|implemented_by)\b"
     rf"|{NATIVE_CFG_PRE_RE_S}"
 )
 J1_BANNED_TOKEN_RE = BannedTokenScanner(
     re.compile(
-        r"\b(?:native_decide|evalNativeDecide|elabNativeDecideCore|evalDecideCore"
-        r"|elabDecideConfig|nativeEqTrue|ofReduceBool|ofReduceNat|trustCompiler"
-        r"|bv_decide|sorry|sorryAx|mkSorry|mkLabeledSorry|admit|elabAxiom"
-        r"|skipKernelTC|addDeclCore|addDeclWithoutChecking|setImplementedBy)\b"
+        rf"\b(?:{BANNED_TOKEN_CORE_WORDS_S})\b"
         r"|(?<!«)\baxiom\b"
         rf"|{PROG_OVERRIDE_RE_S}"
-        r"|@\[[^\]]*\bcsimp\b|\battribute\s*\[[^\]]*\b(?:implemented_by|extern|csimp)\b"
+        r"|(?:@|\battribute\s*)\[[^\]]*(?:\b|«)(?:implemented_by|extern|csimp)(?:\b|»)"
         rf"|{NATIVE_CFG_RE_S}",
         re.MULTILINE,
     )

@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.RegaLemmas4Ccmp
+public import LeanQbe.T.RegaLemmas4CallInd
 
 /-!
 # `RegaLemmas` Part 4: `Wf.induct` Correctness of `lowerExpr`, `lowerBlocks`, and `lowerFn`
@@ -19,7 +20,8 @@ namespace Rega
 
 section Main
 variable {T : Target} {host : T.mach.Host} {hints : T.toIsa.Hints} {E : Ext}
-  {tables : List CallTable} {ro : RoState} {usesYmm : Bool} {Γ : Env} {fn : Sym}
+  {tables : List CallTable} {ro : RoState} {usesYmm : Bool} {Γ : Env} {Ψ : CodeSpecEnv}
+  {fn : Sym}
   {s₀ : T.mach.MData} {ra : T.mach.Addr} {n nX : Nat} {Rf : Mem 64 → Prop} {bound : Sym → Nat}
   {rs : List Ty} {Q : Post rs} {X : XPost}
 
@@ -320,13 +322,13 @@ private theorem lowerExpr_group_ok (hy : Hyps T host hints E Γ s₀ n nX bound 
       WfB G (Tup.zip ls₁ ls₂ ++ D) (b₁ ls₁) (b₂ ls₂))
     (ihb : ∀ (ls₁ : Tup Cont sig) (ls₂ : Tup LNat sig) {ts} (i : Member ts sig)
       (xs₁ : Tup Val ts) (xs₂ : Tup VNat ts),
-      Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X
+      Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X
         (Tup.zip xs₁ xs₂ ++ G) (Tup.zip ls₁ ls₂ ++ D)
         ((b₁ ls₁).get i xs₁) ((b₂ ls₂).get i xs₂) usesYmm)
     (ihk : ∀ (ls₁ : Tup Cont sig) (ls₂ : Tup LNat sig),
-      Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G (Tup.zip ls₁ ls₂ ++ D)
+      Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G (Tup.zip ls₁ ls₂ ++ D)
         (k₁ ls₁) (k₂ ls₂) usesYmm) :
-    Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D (.group (sig := sig) b₁ k₁)
+    Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D (.group (sig := sig) b₁ k₁)
       (.group b₂ k₂) usesYmm := by
   intro nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m hl hc hft hFb hSc
     hRec hD hA hM hI hwp
@@ -451,7 +453,7 @@ private theorem lowerExpr_group_ok (hy : Hyps T host hints E Γ s₀ n nX bound 
     (fun i xs₁ xs₂ => ihb _ (Tup.levels sig nl) i xs₁ xs₂) nl nv1 nl1 ip1 ft
     cb nv' nl' ip' (k + ck.length) hnv1 (hFb'.mono hnl1) (hSc'.mono hnl1) hpb hcb
     (FT_congr (by simp [Nat.add_assoc]) hft)
-  simp only [wpRo] at hwp
+  simp only [wpRoInd] at hwp
   refine ihk _ (Tup.levels sig nl) nv (nl + sig.length) ip st
     (firstNonFwd fwd' (b₂ (Tup.levels sig nl)) nl ft) fwd' tgts' spCur Rest Q_cur X_cur ck nv1 nl1
     ip1 k s σ m hlk hck ?_ hFb' hSc' hRec hD' hA hM hI (hwp _ hClosed)
@@ -654,9 +656,9 @@ private theorem lowerExpr_callTable_ok (hy : Hyps T host hints E Γ s₀ n nX bo
     {k₁ : Tup Val bs → Expr Val Cont rs} {k₂ : Tup VNat bs → Expr VNat LNat rs}
     (hidx : ArgRel G i32 idx₁ idx₂) (hargs : TRel (ArgRel G) args₁ args₂)
     (ih : ∀ (xs₁ : Tup Val bs) (xs₂ : Tup VNat bs),
-      Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X
+      Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X
         (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂) usesYmm) :
-    Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D
+    Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D
       (.callTable tbl (as := as) (bs := bs) idx₁ args₁ k₁)
       (.callTable tbl idx₂ args₂ k₂) usesYmm := by
   intro nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m hl hc hft hFb hSc
@@ -722,7 +724,7 @@ private theorem lowerExpr_callTable_ok (hy : Hyps T host hints E Γ s₀ n nX bo
                   rw [hsplit] at hc1
                   obtain ⟨hmc, hc2⟩ := List.IsInfixAt.append hc1
                   obtain ⟨hsc, hcc⟩ := List.IsInfixAt.append hc2
-                  simp only [wpRo] at hwp
+                  simp only [wpRoInd] at hwp
                   obtain ⟨f, hget, P, X', hspec, hk, hX⟩ := hwp
                   have hcal : calleeAllowed E f as bs = true :=
                     List.all_eq_true.mp hallCal f (List.mem_of_getElem? hget)
@@ -753,12 +755,12 @@ private theorem lowerExpr_stackalloc_ok (hy : Hyps T host hints E Γ s₀ n nX b
     {k₁ : Tup Val ts → Expr Val Cont rs}
     {k₂ : Tup VNat ts → Expr VNat LNat rs}
     (ihb : ∀ (p : Val i64) (x : VNat i64) (d₁ : Cont ts) (d₂ : LNat ts),
-      Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X
+      Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X
         (⟨i64, p, x⟩ :: G) [⟨ts, d₁, d₂⟩] (b₁ p d₁) (b₂ x d₂) usesYmm)
     (ihk : ∀ (xs₁ : Tup Val ts) (xs₂ : Tup VNat ts),
-      Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X
+      Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X
         (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂) usesYmm) :
-    Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D
+    Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D
       (.stackalloc size align (ts := ts) b₁ k₁) (.stackalloc size align b₂ k₂) usesYmm := by
   intro nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m hl hc hft hFb hSc
     hRec hD hA _hM hI hwp
@@ -1018,7 +1020,8 @@ private theorem lowerExpr_stackalloc_ok (hy : Hyps T host hints E Γ s₀ n nX b
                         RfAt T hints s₀ (isZeroLeaf T.toIsa hints E tables) spNext (pad ⋆ Rest))
                       Q X G nl nl
                   have hdone : ∀ res m_out,
-                      (∃ m', (Eq m' ⋆ region p size) m_out ∧ wpRo ro Γ Q_cur X_cur (k₁ res) m') →
+                      (∃ m', (Eq m' ⋆ region p size) m_out ∧
+                        wpRoInd ro Γ Ψ Q_cur X_cur (k₁ res) m') →
                       done res m_out := by
                     rintro res m_out ⟨m', hsp, hwpK⟩
                     refine ⟨k + (mc ++ spOffFn rd ptrOff ++ cb).length, en, hlabExit, hen,
@@ -1066,7 +1069,7 @@ private theorem lowerExpr_stackalloc_ok (hy : Hyps T host hints E Γ s₀ n nX b
                       (k + mc.length + (spOffFn rd ptrOff).length + cb.length) := by
                     intro j hj; cases hj
                     simpa [List.length_append, Nat.add_assoc] using hlabExit
-                  simp only [wpRo] at hwp
+                  simp only [wpRoInd] at hwp
                   have hwp_body := hwp.2 p bs haligned hbs hdisjRo m_all hm_all done hdone
                   refine run_congr (by simp only [Nat.add_assoc, ptrOff, relOff])
                     (ihb p nv done nl (nv + 1) (nl + 1) (ip + 1) stBody (some nl) .empty .empty
@@ -1082,7 +1085,7 @@ private theorem ccmpChain_none {G : VCtx} {D : Ctx Cont LNat}
     (h : ∀ nv nl ip st br targetJ ipEx ft fwd tgts spCur res,
       lowerCcmpChain T.toIsa hints E fn e₂ nv nl ip st br targetJ ipEx ft fwd tgts tables
         usesYmm spCur ≠ .ok res) :
-    CcmpMotive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm :=
+    CcmpMotive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm :=
   fun nv nl ip st br targetJ ipEx ft fwd tgts spCur _ _ _ c nv' nl' ip' _ _ _ _ _ hl =>
     absurd hl (h nv nl ip st br targetJ ipEx ft fwd tgts spCur (c, nv', nl', ip'))
 
@@ -1092,7 +1095,7 @@ private theorem ccmpJnz_none {G : VCtx} {D : Ctx Cont LNat}
         spCur res,
       lowerCcmpJnz T.toIsa hints E fn e₂ nv nl ipJnz st br targetJ ipEx ft fwd tgts reqCx co a b
         tables usesYmm spCur ≠ .ok res) :
-    CcmpJnzMotive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm :=
+    CcmpJnzMotive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm :=
   fun nv nl ipJnz st br targetJ ipEx ft fwd tgts reqCx co _ _ _ a b spCur _ _ _ c nv' nl' ip'
       _ _ _ _ _ hl =>
     absurd hl (h nv nl ipJnz st br targetJ ipEx ft fwd tgts reqCx co a b spCur (c, nv', nl', ip'))
@@ -1100,9 +1103,9 @@ private theorem ccmpJnz_none {G : VCtx} {D : Ctx Cont LNat}
 private theorem lowerExpr_roAddr_step (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
     {G : VCtx} {D : Ctx Cont LNat} {sym : Sym}
     {k₁ : Val i64 → Expr Val Cont rs} {k₂ : VNat i64 → Expr VNat LNat rs}
-    (ih : ∀ x₁ x₂, Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X
+    (ih : ∀ x₁ x₂, Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X
       (⟨i64, x₁, x₂⟩ :: G) D (k₁ x₁) (k₂ x₂) usesYmm) :
-    Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D
+    Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D
       (.roAddr sym k₁) (.roAddr sym k₂) usesYmm := by
   intro nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m hl hc hft hFb hSc
     hRec hD hA hM hI hwp
@@ -1119,7 +1122,7 @@ private theorem lowerExpr_roAddr_step (hy : Hyps T host hints E Γ s₀ n nX bou
       obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl
       obtain ⟨hc1, hck⟩ := List.IsInfixAt.append hc
       obtain ⟨hmc, hco⟩ := List.IsInfixAt.append hc1
-      simp only [wpRo] at hwp
+      simp only [wpRoInd] at hwp
       obtain ⟨p, hpAddr, hwk⟩ := hwp
       have hM1 : MemDefsOk G (roLoadMem ro.mem m) nv st1.memDefs := stepPre_memDefs hp ▸ hM
       refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
@@ -1137,8 +1140,8 @@ private theorem lowerExpr_store_step (hy : Hyps T host hints E Γ s₀ n nX boun
     {v₁ : Arg Val t} {v₂ : Arg VNat t} {a₁ : Arg Val i64} {a₂ : Arg VNat i64}
     {k₁ : Expr Val Cont rs} {k₂ : Expr VNat LNat rs}
     (hv : ArgRel G t v₁ v₂) (ha : ArgRel G i64 a₁ a₂)
-    (ih : Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D k₁ k₂ usesYmm) :
-    Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D
+    (ih : Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D k₁ k₂ usesYmm) :
+    Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D
       (.store v₁ a₁ k₁) (.store v₂ a₂ k₂) usesYmm := by
   intro nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m hl hc hft hFb hSc
     hRec hD hA hM hI hwp
@@ -1155,7 +1158,7 @@ private theorem lowerExpr_store_step (hy : Hyps T host hints E Γ s₀ n nX boun
       obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl
       obtain ⟨hc1, hck⟩ := List.IsInfixAt.append hc
       obtain ⟨hmc, hco⟩ := List.IsInfixAt.append hc1
-      simp only [wpRo] at hwp
+      simp only [wpRoInd] at hwp
       have hM1 : MemDefsOk G (roLoadMem ro.mem m) nv st1.memDefs := stepPre_memDefs hp ▸ hM
       refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
       obtain ⟨hdisj, hI1'⟩ := inv_ro_iff.mp hI1
@@ -1182,7 +1185,7 @@ private theorem lowerExpr_exit_ok
     {G : VCtx} {D : Ctx Cont LNat} {f : Sym} {as : List Ty}
     {args₁ : Tup (Arg Val) as} {args₂ : Tup (Arg VNat) as}
     (hargs : TRel (ArgRel G) args₁ args₂) :
-    Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D
+    Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D
       (.exit f args₁) (.exit f args₂) usesYmm := by
   intro nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m hl hc hft hFb
     hSc hRec hD hA _hM hI hwp
@@ -1212,24 +1215,29 @@ private theorem lowerExpr_exit_ok
           simp only [List.append_assoc] at hc
           obtain ⟨hmc, hc2⟩ := List.IsInfixAt.append hc
           obtain ⟨hsc, hc3⟩ := List.IsInfixAt.append hc2
-          simp only [wpRo] at hwp
+          simp only [wpRoInd] at hwp
           obtain ⟨m_fn, hXfn, hmap⟩ := hRec.reclaimX f as _ m hwp
           refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
           refine shuffle_ok hy.spE hsh hsc hA1 hI1 fun s2 σ2 hok hA2 hI2 => ?_
           exact exit_ok hy hargs hex hal htg (by simpa only [List.append_assoc] using hc3) hok hA2
             (by rw [← rfTop_ro_comm]; exact hI2.reframe (reframe_ro hmap)) hXfn
 
-/-- Main theorem: `Wf.induct` correctness of `lowerExpr` (all thirteen `Expr` forms, SLRO). -/
-theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
+/-- Main theorem: `Wf.induct` correctness of `lowerExpr` (all fifteen `Expr` forms, SLRO +
+indirect calls). -/
+theorem lowerExpr_correct {indBound : Nat} (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
+    (hca : T.CodeAddrOk host ro)
+    (hind : ∀ p as bs args m P X', E.hasCallInd = true → Ψ p as bs args m P X' →
+      T.FnSpecGen host (some ro) (T.mach.ofBits p) (Ψ p as bs) indBound nX ∧
+        effFrame T.toIsa hints E tables + T.frame.raBytes + indBound ≤ n)
     {G : VCtx} {D : Ctx Cont LNat}
     {e₁ : Expr Val Cont rs} {e₂ : Expr VNat LNat rs} (hwf : Wf G D e₁ e₂) :
-    Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm := by
+    Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm := by
   refine (Wf.induct
     (motive := fun G D e₁ e₂ _ =>
-      Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm ∧
-      CcmpMotive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm ∧
-      CcmpJnzMotive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf).1
+      Motive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm ∧
+      CcmpMotive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm ∧
+      CcmpJnzMotive T host hints E tables ro Γ Ψ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf).1
   · -- let_
     intro G D ts op₁ op₂ k₁ k₂ hop _ ih
     refine ⟨?_, ccmpMotive_let hy hop (fun xs₁ xs₂ => (ih xs₁ xs₂).2.2),
@@ -1253,7 +1261,7 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
         obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl
         obtain ⟨hc1, hck⟩ := List.IsInfixAt.append hc
         obtain ⟨hmc, hco⟩ := List.IsInfixAt.append hc1
-        simp only [wpRo] at hwp
+        simp only [wpRoInd] at hwp
         have hM1 : MemDefsOk G (roLoadMem ro.mem m) nv st1.memDefs := stepPre_memDefs hp ▸ hM
         refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
         obtain ⟨hdisj, hI1'⟩ := inv_ro_iff.mp hI1
@@ -1268,6 +1276,10 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
   · -- roAddr
     intro G D sym k₁ k₂ _ ih
     exact ⟨lowerExpr_roAddr_step hy (fun x₁ x₂ => (ih x₁ x₂).1),
+      ccmpChain_none (by simp [lowerCcmpChain]), ccmpJnz_none (by simp [lowerCcmpJnz])⟩
+  · -- fnAddr
+    intro G D sym k₁ k₂ _ ih
+    exact ⟨lowerExpr_fnAddr_step hy hca (fun x₁ x₂ => (ih x₁ x₂).1),
       ccmpChain_none (by simp [lowerCcmpChain]), ccmpJnz_none (by simp [lowerCcmpJnz])⟩
   · -- load
     intro G D t a₁ a₂ k₁ k₂ ha _ ih
@@ -1290,7 +1302,7 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
         obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl
         obtain ⟨hc1, hck⟩ := List.IsInfixAt.append hc
         obtain ⟨hmc, hco⟩ := List.IsInfixAt.append hc1
-        simp only [wpRo] at hwp
+        simp only [wpRoInd] at hwp
         obtain ⟨v, hv, hwk⟩ := hwp
         have hM1 : MemDefsOk G (roLoadMem ro.mem m) nv st1.memDefs := stepPre_memDefs hp ▸ hM
         refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
@@ -1346,7 +1358,7 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
                 simp only [List.append_assoc] at hc1
                 obtain ⟨hmc, hc2⟩ := List.IsInfixAt.append hc1
                 obtain ⟨hsc, hcc⟩ := List.IsInfixAt.append hc2
-                simp only [wpRo] at hwp
+                simp only [wpRoInd] at hwp
                 obtain ⟨P, X', hspec, hk, hX⟩ := hwp
                 have hzl : isZeroLeaf T.toIsa hints E tables = false := by
                   have hmemE : (f, as, bs) ∈ E.callees := by
@@ -1376,6 +1388,11 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
     exact ⟨lowerExpr_callTable_ok hy hidx hargs (fun xs₁ xs₂ => (ih xs₁ xs₂).1),
       ccmpChain_none (by simp [lowerCcmpChain]),
       ccmpJnz_none (by simp [lowerCcmpJnz])⟩
+  · -- callInd
+    intro G D as bs fn₁ fn₂ args₁ args₂ k₁ k₂ hfn hargs _ ih
+    exact ⟨lowerExpr_callInd_ok hy hind hfn hargs (fun xs₁ xs₂ => (ih xs₁ xs₂).1),
+      ccmpChain_none (by simp [lowerCcmpChain]),
+      ccmpJnz_none (by simp [lowerCcmpJnz])⟩
   · -- stackalloc
     intro G D size align ts b₁ b₂ k₁ k₂ _ _ ihb ihk
     exact ⟨lowerExpr_stackalloc_ok hy (fun p x d₁ d₂ => (ihb p x d₁ d₂).1)
@@ -1399,7 +1416,7 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
         simp only [hp] at hl
         obtain ⟨cb, hlb, rfl⟩ := prepend_ok hl
         obtain ⟨hmc, hcb⟩ := List.IsInfixAt.append hc
-        simp only [wpRo, Arg.val] at hwp
+        simp only [wpRoInd, Arg.val] at hwp
         have hM1 : MemDefsOk G (roLoadMem ro.mem m) nv st1.memDefs := stepPre_memDefs hp ▸ hM
         refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
         have hft' : FT T host fn ft (k + mc.length + cb.length) :=
@@ -1427,7 +1444,7 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
             obtain ⟨cR, hr, rfl⟩ := prepend_ok hl
             rw [List.append_assoc] at hc hft
             obtain ⟨hmc, hcR⟩ := List.IsInfixAt.append hc
-            simp only [wpRo, Arg.val] at hwp
+            simp only [wpRoInd, Arg.val] at hwp
             have hM1 : MemDefsOk G (roLoadMem ro.mem m) nv st1.memDefs := stepPre_memDefs hp ▸ hM
             refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
             exact ccmpStart_ok hy ht he iht.2.1 ihe.2.1 hmem hfc hstC hr hcR
@@ -1446,7 +1463,7 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
               rename_i ct nv2 nl2 ip2 hlt
               obtain ⟨cf, hfin, rfl⟩ := prepend_ok hl
               obtain ⟨hmc, hcf⟩ := List.IsInfixAt.append hc
-              simp only [wpRo, Arg.val] at hwp
+              simp only [wpRoInd, Arg.val] at hwp
               have hleE := lowerExpr_nv_le hle
               have hnv1 : nv ≤ nv1 := hleE.1
               have hnl1 : nl + 1 ≤ nl1 := hleE.2
@@ -1564,7 +1581,7 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
             obtain ⟨rfl, -, -, -⟩ := hl
             obtain ⟨⟨kℓ, hlabℓ⟩, G', hGs, hJeq⟩ := hD ts j₁ j₂ hj
             subst hJeq
-            simp only [wpRo] at hwp
+            simp only [wpRoInd] at hwp
             simp only [List.append_assoc] at hc hft
             obtain ⟨hmc, hc2⟩ := List.IsInfixAt.append hc
             obtain ⟨hsc, hc3⟩ := List.IsInfixAt.append hc2
@@ -1621,7 +1638,7 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
             simp only [List.append_assoc] at hc
             obtain ⟨hmc, hc2⟩ := List.IsInfixAt.append hc
             obtain ⟨hsc, hc3⟩ := List.IsInfixAt.append hc2
-            simp only [wpRo] at hwp
+            simp only [wpRoInd] at hwp
             obtain ⟨m_fn, hQfn, hmap⟩ := hRec.reclaimQ _ m hwp
             refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
             refine shuffle_ok hy.spE hsh hsc hA1 hI1 fun s2 σ2 hok hA2 hI2 => ?_
@@ -1635,7 +1652,7 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
   · -- hlt
     intro G D
     refine ⟨fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hwp =>
-        absurd hwp (by simp [wpRo]),
+        absurd hwp (by simp [wpRoInd]),
       ccmpChain_none (by simp [lowerCcmpChain]),
       ccmpJnz_none (by simp [lowerCcmpJnz])⟩
   · -- group
@@ -1649,11 +1666,12 @@ end Main
 
 /-! ## Function-level correctness -/
 
-/-- **Main theorem (with call tables & SLRO `.rodata`):** a successfully lowered well-formed
-function (possibly containing `.roAddr` and `.callTable`) satisfies `Target.FnSpecRo`. -/
-theorem lowerFn_tables_ro_correct (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints)
-    (E : Ext) (tables : List CallTable) (ro : RoState) (f : Fn) (Γ : Env) (n nX : Nat)
-    (bound : Sym → Nat) {code : List T.Directive} {k₀ : Nat}
+/-- **Master generalized function-level theorem (core pointwise indirect-call premise):**
+supports `.roAddr`, `.fnAddr`, `.callTable`, `.callInd`, and `.stackalloc` over `wpRoInd` and
+`Target.FnSpecGen`. -/
+theorem lowerFn_gen_correct_core (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints)
+    (E : Ext) (tables : List CallTable) (ro : RoState) (f : Fn) (Γ : Env) (Ψ : CodeSpecEnv)
+    (n nX indBound : Nat) (bound : Sym → Nat) {code : List T.Directive} {k₀ : Nat}
     (hwf : f.Wf) (hl : lowerFn T.toIsa hints E f tables = .ok code)
     (hc : code.IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
     (hfr : effFrame T.toIsa hints E tables ≤ n) (hn : n + T.frame.raBytes ≤ 2 ^ 64)
@@ -1661,8 +1679,13 @@ theorem lowerFn_tables_ro_correct (T : Target) (host : T.mach.Host) (hints : T.t
       T.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
         effFrame T.toIsa hints E tables + T.frame.raBytes + bound g ≤ n)
     (hex : ∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n)
-    (htables : T.TablesOk host tables) (hro : T.RoAddrOk host ro) :
-    T.FnSpecRo host ro f.name (Func.specRo ro Γ f.body) n nX := by
+    (htables : T.TablesOk host tables) (hro : T.RoAddrOk host ro)
+    (hca : T.CodeAddrOk host ro)
+    (hind : ∀ p as bs args m P X', E.hasCallInd = true → Ψ p as bs args m P X' →
+      T.FnSpecGen host (some ro) (T.mach.ofBits p) (Ψ p as bs) indBound nX ∧
+        effFrame T.toIsa hints E tables + T.frame.raBytes + indBound ≤ n) :
+    T.FnSpecGen host (some ro) (T.mach.labelAddr host f.name)
+      (Func.specRoInd ro Γ Ψ f.body) n nX := by
   unfold lowerFn at hl
   split at hl; · simp at hl
   rename_i hsv
@@ -1720,13 +1743,62 @@ theorem lowerFn_tables_ro_correct (T : Target) (host : T.mach.Host) (hints : T.t
             { reclaimQ := fun _ m_out hQ => ⟨m_out, hQ, fun _ hM => hRfEq ▸ hM⟩
               reclaimX := fun _ _ _ m_out hX => ⟨m_out, hX, fun _ hM => hRfEq ▸ hM⟩ }
           exact lowerExpr_correct (usesYmm := fnUsesYmm hints f)
-            (fn := f.name) (Q := Q) (X := X) (Rf := R) (ra := ra) hy
+            (fn := f.name) (Q := Q) (X := X) (Rf := R) (ra := ra) hy hca hind
             (hwf Val VNat Cont LNat args (Tup.levels f.as 0)) f.as.length 0 0 st0 none
             .empty .empty 0 Rest0 Q X c nv' nl' ip' _ s' σ m hle hbody (FT_none _)
             ⟨fun _ _ h => by simp [Trie.find?] at h, fun _ h => by simp [Trie.find?] at h⟩
             (fun _ _ _ h => nomatch h) hRec0 (fun _ _ _ h => nomatch h) hA
             (hmd0 ▸ MemDefsOk.empty _ _ _) (hRfRoEq ▸ hI) hspec
         · simp at hl
+
+/-- **Master generalized function-level theorem:** a successfully lowered well-formed function
+(possibly containing `.roAddr`, `.fnAddr`, `.callTable`, `.callInd`, and `.stackalloc`) satisfies
+`Target.FnSpecGen` with respect to `Func.specRoInd ro Γ Ψ f.body`. -/
+theorem lowerFn_gen_correct (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints)
+    (E : Ext) (tables : List CallTable) (ro : RoState) (f : Fn) (Γ : Env) (Ψ : CodeSpecEnv)
+    (n nX indBound : Nat) (bound : Sym → Nat) {code : List T.Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : lowerFn T.toIsa hints E f tables = .ok code)
+    (hc : code.IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
+    (hfr : effFrame T.toIsa hints E tables ≤ n) (hn : n + T.frame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ g as bs, (g, as, bs) ∈ E.callees →
+      T.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
+        effFrame T.toIsa hints E tables + T.frame.raBytes + bound g ≤ n)
+    (hex : ∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n)
+    (htables : T.TablesOk host tables) (hro : T.RoAddrOk host ro)
+    (hca : T.CodeAddrOk host ro)
+    (hcs : E.hasCallInd = true →
+      T.CodeSpecOk host ro Ψ indBound nX ∧
+        effFrame T.toIsa hints E tables + T.frame.raBytes + indBound ≤ n) :
+    T.FnSpecGen host (some ro) (T.mach.labelAddr host f.name)
+      (Func.specRoInd ro Γ Ψ f.body) n nX :=
+  lowerFn_gen_correct_core T host hints E tables ro f Γ Ψ n nX indBound bound hwf hl hc hu
+    hfr hn hcal hex htables hro hca
+    fun p as bs _ _ _ _ hci _ => ⟨(hcs hci).1 p as bs, (hcs hci).2⟩
+
+/-- **Main theorem (with call tables & SLRO `.rodata`):** a successfully lowered well-formed
+function (possibly containing `.roAddr` and `.callTable`) satisfies `Target.FnSpecRo`. -/
+theorem lowerFn_tables_ro_correct (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints)
+    (E : Ext) (tables : List CallTable) (ro : RoState) (f : Fn) (Γ : Env) (n nX : Nat)
+    (bound : Sym → Nat) {code : List T.Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : lowerFn T.toIsa hints E f tables = .ok code)
+    (hc : code.IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
+    (hfr : effFrame T.toIsa hints E tables ≤ n) (hn : n + T.frame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ g as bs, (g, as, bs) ∈ E.callees →
+      T.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
+        effFrame T.toIsa hints E tables + T.frame.raBytes + bound g ≤ n)
+    (hex : ∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n)
+    (htables : T.TablesOk host tables) (hro : T.RoAddrOk host ro) :
+    T.FnSpecRo host ro f.name (Func.specRo ro Γ f.body) n nX := by
+  let ro0 : RoState := { addr := ro.addr, mem := ro.mem, codeAddr := fun _ => none }
+  have hgen := lowerFn_gen_correct_core T host hints E tables ro0 f Γ
+    (fun _ _ _ _ _ _ _ => False) n nX 0 bound hwf hl hc hu hfr hn hcal hex htables hro
+    (fun _ _ hp => by cases hp) (fun _ _ _ _ _ _ _ _ h => False.elim h)
+  have hgen' : T.FnSpecGen host (some ro) (T.mach.labelAddr host f.name)
+      (Func.specRoInd ro0 Γ (fun _ _ _ _ _ _ _ => False) f.body) n nX := hgen
+  exact Target.FnSpecGen.of_spec (fun args m Q X hs =>
+    wpRo_to_wpRoInd _ m
+      (wpRo_mono_ro (ro₁ := ro) (ro₂ := ro0) ⟨fun _ _ h => h, fun _ _ h => h⟩
+        (fun _ _ _ _ _ _ _ h => h) _ m hs)) hgen'
 
 /-- **Main theorem (with SLRO `.rodata`, no call tables):** a successfully lowered well-formed
 function satisfies `Target.FnSpecRo`. -/

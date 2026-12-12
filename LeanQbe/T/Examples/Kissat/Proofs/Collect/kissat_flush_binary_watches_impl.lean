@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Collect
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -30,6 +31,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -40,17 +42,42 @@ open LeanQbe.T.Examples.Kissat.Src.Collect
 
 fc_unfold FlushMem
 
+private def FlushHdrBox (hp : BitVec 64) (h : FullHdr) (wu nb : BitVec 64) : Mem 64 → Prop :=
+  Eq (((h.set_wusable wu).set_num_binary nb).At hp)
+
+private abbrev FbImplBox (hp : BitVec 64) (h : FullHdr) (wu nb : BitVec 64)
+    (vals : List (BitVec 8)) (lvl fl wvec wstk wsort : List (BitVec 32))
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  FlushHdrBox hp h wu nb ⋆
+    array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+    array (t := i32) h.flags fl ⋆ array (t := i32) h.watch_vec wvec ⋆
+    array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆ R
+
+fc_unfold FbImplBox
+
+private theorem fbImplBox_eq (hp : BitVec 64) (h : FullHdr) (wu nb : BitVec 64)
+    (vals : List (BitVec 8)) (lvl fl wvec wstk wsort : List (BitVec 32))
+    (R : Mem 64 → Prop) :
+    FbImplBox hp h wu nb vals lvl fl wvec wstk wsort R =
+      FlushMem hp h wu nb vals lvl fl wvec wstk wsort R := rfl
+
 private theorem bv64_shl1_toNat {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
     (x <<< (1 : BitVec 64)).toNat = 2 * x.toNat := by
-  grind (instances := 0)
+  change (x <<< (1 : Nat)).toNat = 2 * x.toNat
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm, Nat.mod_eq_of_lt hx]
 
 private theorem bv64_ofNat_shl1_toNat {l : Nat} (hl : 2 * l < 2 ^ 64) :
     (BitVec.ofNat 64 l <<< 1).toNat = 2 * l := by
-  bv_omega
+  have hl64 : (BitVec.ofNat 64 l).toNat = l := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  change (BitVec.ofNat 64 l <<< (1 : Nat)).toNat = 2 * l
+  rw [BitVec.toNat_shiftLeft, hl64, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
+    Nat.mod_eq_of_lt hl]
 
 private theorem bv64_ofNat_shr1_nat_toNat {l : Nat} (hl : l < 2 ^ 64) :
     (BitVec.ofNat 64 l >>> (1 : Nat)).toNat = l / 2 := by
-  grind (instances := 0)
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hl,
+    Nat.shiftRight_eq_div_pow, Nat.pow_one]
 
 private theorem bv64_setWidth32_toNat (x : BitVec 32) :
     (BitVec.setWidth 64 x).toNat = x.toNat := by
@@ -58,11 +85,15 @@ private theorem bv64_setWidth32_toNat (x : BitVec 32) :
 
 private theorem bv32_shr1_setWidth_toNat (x : BitVec 32) :
     (BitVec.setWidth 64 (x >>> 1#32)).toNat = x.toNat / 2 := by
-  rw [bv64_setWidth32_toNat]; grind (instances := 0)
+  rw [bv64_setWidth32_toNat]
+  change (x >>> (1 : Nat)).toNat = x.toNat / 2
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
 
 private theorem bv64_shl1_add1_toNat {l : Nat} (hl : 2 * l + 1 < 2 ^ 64) :
     (BitVec.ofNat 64 l <<< 1 + 1).toNat = 2 * l + 1 := by
-  bv_omega
+  rw [BitVec.toNat_add, bv64_ofNat_shl1_toNat (by omega)]
+  change (2 * l + 1) % 2 ^ 64 = 2 * l + 1
+  exact Nat.mod_eq_of_lt hl
 
 private theorem bv32_ofNat_sub_setWidth {q off : Nat} {x : BitVec 32}
     (hx : x.toNat = off) (hq : q < 2 ^ 64) (hoq : off ≤ q) (hs : q - off < 2 ^ 32) :
@@ -79,10 +110,18 @@ private theorem bv32_ofNat_sub_setWidth {q off : Nat} {x : BitVec 32}
 
 private theorem bv64_add_sub_cancel_q {off sz q : Nat} {x y : BitVec 32}
     (hx : x.toNat = off) (hy : y.toNat = sz) (_hoq : off ≤ q) (hqp : q ≤ off + sz)
-    (_hs : off + sz < 2 ^ 64) :
+    (hs : off + sz < 2 ^ 64) :
     BitVec.setWidth 64 x + BitVec.setWidth 64 y - BitVec.ofNat 64 q =
       BitVec.ofNat 64 (off + sz - q) := by
-  apply BitVec.eq_of_toNat_eq; bv_omega
+  have hx64 : (BitVec.setWidth 64 x).toNat = off := by rw [bv64_setWidth32_toNat, hx]
+  have hy64 : (BitVec.setWidth 64 y).toNat = sz := by rw [bv64_setWidth32_toNat, hy]
+  have hos : (BitVec.setWidth 64 x + BitVec.setWidth 64 y).toNat = off + sz := by
+    rw [BitVec.toNat_add, hx64, hy64, Nat.mod_eq_of_lt hs]
+  have hq64 : (BitVec.ofNat 64 q).toNat = q := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hos, hq64]; exact hqp)),
+    hos, hq64, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
 private theorem modeWatchSliceOk_relocate {dense : Bool} {F_cur : List (List Nat)}
     {cv al : Nat} {ar wstk wstk' : List (BitVec 32)} {lit p p' rem : Nat}
@@ -133,11 +172,12 @@ private theorem flush_impl_s0_wp {Γ : Env} {Q : Post []} {X : XPost}
             Blocks.nil)
         fun Js => Expr.jump Js.fst (Arg.imm 0, PUnit.unit))
       m0 := by
+  rw [← fbImplBox_eq] at hm0
   refine wp_while_state1 (t := i64) (α := Nat × List (BitVec 32))
     (fun st => BitVec.ofNat 64 st.1) (fun st => 2 * h.cur_vars.toNat - st.1)
     (fun (s0, wsort0) m0' =>
       s0 ≤ 2 * h.cur_vars.toNat ∧ wsort0.length = 2 * h.max_vars.toNat ∧
-      FlushMem hp h h.wusable h.num_binary vs.values vs.level vs.flags vs.watch_vec vs.watch_stk
+      FbImplBox hp h h.wusable h.num_binary vs.values vs.level vs.flags vs.watch_vec vs.watch_stk
         wsort0 R m0') ?_ ?_
   · intro J0 hJ0
     sym =>
@@ -148,7 +188,7 @@ private theorem flush_impl_s0_wp {Γ : Env} {Q : Post []} {X : XPost}
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hs0_lt : s0 < 2 * h.cur_vars.toNat := by grind (instances := 0)
+          have hs0_lt : s0 < 2 * h.cur_vars.toNat := by first | omega | bv_omega
           have hs0_w : s0 < wsort0.length := by omega
           sym =>
             fsteps
@@ -261,6 +301,7 @@ private theorem flush_impl_bin_body_wp {Γ : Env} {Q : Post []} {X : XPost}
                   (Expr.jump Js.fst PUnit.unit)))
       m1 := by
   intro otv
+  rw [← fbImplBox_eq] at hm1
   have hot_ws : (BitVec.setWidth 64 otv).toNat < wsort1.length := by
     rw [bv64_setWidth32_toNat]; dsimp only [otv] at hlt_o ⊢; omega
   refine wp_join_state (ts := [i64])
@@ -272,7 +313,7 @@ private theorem flush_impl_bin_body_wp {Γ : Env} {Q : Post []} {X : XPost}
       wsort'.length = 2 * h.max_vars.toNat ∧
       (∀ idx, idx < off ∨ p + 1 ≤ idx → wstk'[idx]? = wstk[idx]?) ∧
       BinOnlyWatchSliceOk F_cur h.cur_vars.toNat wstk' l off (q' - off) ∧
-      FlushMem hp h wu nb' vals lvl fl' wvec wstk' wsort' R mQ) ?_ ?_
+      FbImplBox hp h wu nb' vals lvl fl' wvec wstk' wsort' R mQ) ?_ ?_
   · intro _ ⟨q', fl', wstk', nb', wsort'⟩ mQ ⟨hoq', hqp', hfl', hlen', hws', hout', hpre', hmQ⟩
     rw [Blocks.get_here]; dsimp only
     sym =>
@@ -289,7 +330,7 @@ private theorem flush_impl_bin_body_wp {Γ : Env} {Q : Post []} {X : XPost}
       fsteps_nogrp
       · ftactic =>
           refine wp_join0 (fun mD => ∃ nb' fl', fl'.length = h.max_vars.toNat ∧
-              FlushMem hp h wu nb' vals lvl fl' wvec wstk1 wsort1 R mD) ?_ ?_
+              FbImplBox hp h wu nb' vals lvl fl' wvec wstk1 wsort1 R mD) ?_ ?_
           · intro _ mD ⟨nb', fl', hfl', hmD⟩
             rw [Blocks.get_here]
             sym =>
@@ -303,7 +344,7 @@ private theorem flush_impl_bin_body_wp {Γ : Env} {Q : Post []} {X : XPost}
       · ftactic =>
           refine wp_join0 (fun mW => ∃ wsort',
               wsort'.length = 2 * h.max_vars.toNat ∧
-              FlushMem hp h wu nb1 vals lvl fl1 wvec wstk1 wsort' R mW) ?_ ?_
+              FbImplBox hp h wu nb1 vals lvl fl1 wvec wstk1 wsort' R mW) ?_ ?_
           · intro _ mW ⟨wsort', hws', hmW⟩
             rw [Blocks.get_here]
             sym =>
@@ -638,6 +679,7 @@ private theorem flush_impl_bin_step_wp {Γ : Env} {Q : Post []} {X : XPost}
               (Expr.jump Js.fst (Arg.imm false, PUnit.unit)))
       m1 := by
   intro otv
+  rw [← fbImplBox_eq] at hm1
   have hot_v : (BitVec.setWidth 64 otv).toNat < vals.length := by
     rw [bv64_setWidth32_toNat]; dsimp only [otv] at hlt_o ⊢; omega
   have hot_lvl : (BitVec.setWidth 64 (otv >>> 1#32)).toNat < lvl.length := by
@@ -722,12 +764,13 @@ private theorem flush_impl_k_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
             Blocks.nil)
         fun Js => Expr.jump Js.fst (Arg.var (BitVec.ofNat 64 q), PUnit.unit))
       m1 := by
+  rw [← fbImplBox_eq] at hm1
   refine wp_while_state1 (t := i64) (α := Nat × List (BitVec 32))
     (fun st => BitVec.ofNat 64 st.1) (fun st => off + sz - st.1)
     (fun (k, wstk2) m2 =>
       q ≤ k ∧ k ≤ off + sz ∧ wstk2.length = h.wcap.toNat ∧
       (∀ idx, idx < q ∨ off + sz ≤ idx → wstk2[idx]? = wstk1[idx]?) ∧
-      FlushMem hp h wu nb1 vals lvl fl1 wvec wstk2 wsort1 R m2) ?_ ?_
+      FbImplBox hp h wu nb1 vals lvl fl1 wvec wstk2 wsort1 R m2) ?_ ?_
   · intro J2 hJ2
     sym =>
       fsteps
@@ -737,7 +780,7 @@ private theorem flush_impl_k_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hk_lt : k < off + sz := by bv_omega
+          have hk_lt : k < off + sz := by first | omega | bv_omega
           have hk_w : k < wstk2.length := by omega
           sym =>
             fsteps
@@ -914,6 +957,7 @@ private theorem flush_impl_l_post_wp {Γ : Env} {Q : Post []} {X : XPost}
         refine hJL wvec' wstk2 (wu + BitVec.ofNat 64 (off + sz - q)) _ hwv' hlen2 hwat' hbin' ?_
         rw [← hwu_bv]; framecalc
   · intro Jw hJw
+    rw [← fbImplBox_eq] at hm2
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -939,7 +983,8 @@ private theorem flush_impl_l_post_wp {Γ : Env} {Q : Post []} {X : XPost}
               (BitVec.ofNat 64 l <<< 1 + 1).toNat 0#32 =
               (wvec.set (2 * l) 0#32).set (2 * l + 1) 0#32 := by
             rw [h2l_idx, h2l1_idx]
-          refine ⟨_, by simp [hwv_l], hcomm ▸ hm2', hcomm ▸ hbin2, ?_⟩
+          refine ⟨_, by simp [hwv_l], hcomm ▸ hm2', hcomm ▸ hbin2,
+            (?_ : FbImplBox hp h wu nb1 vals lvl fl1 _ wstk2 wsort1 R _)⟩
           rw [← hwv_eq]; framecalc
       · ftactic =>
           have hqbv : BitVec.setWidth 32
@@ -948,7 +993,8 @@ private theorem flush_impl_l_post_wp {Γ : Env} {Q : Post []} {X : XPost}
             bv32_ofNat_sub_setWidth hoff_eq.symm (by omega) hoq hsz32
           obtain ⟨hwat', hbin'⟩ := fb_impl_step_keep_post hwat_l hbin_l hl_lt h2l1_lt hoff_w
             hsz_w hoq hqp hsz32 hout1 hout2 hpre1
-          refine ⟨_, by simp [hwv_l], hwat', hbin', ?_⟩
+          refine ⟨_, by simp [hwv_l], hwat', hbin',
+            (?_ : FbImplBox hp h wu nb1 vals lvl fl1 _ wstk2 wsort1 R _)⟩
           have hwv_eq :
               wvec.set (BitVec.ofNat 64 l <<< 1 + 1).toNat
                 (BitVec.setWidth 32 (BitVec.ofNat 64 q - BitVec.setWidth 64 (wvec[2 * l]'h2l_lt))) =
@@ -1116,6 +1162,163 @@ private theorem flush_impl_defrag_wp {Γ : Env}
     · ftactic => rfl
     · ftactic => exact hpost_sL
 
+private c0_subexpr! fbImplLLoopSub from kissat_flush_binary_watches_impl_body at
+  [to_group, body 0, to_jnz, jnzF, to_group]
+private c0_subexpr! fbImplPLoopSub from fbImplLLoopSub at
+  [body 0, to_jnz, jnzT, to_jnz, jnzF, to_group, body 0, to_group, body 0, to_group]
+
+private theorem flush_impl_p_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {hp : BitVec 64} {h : FullHdr} {F_cur : List (List Nat)}
+    {alen : Nat} {ar : List (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop}
+    {l : Nat} {fl wvec wstk : List (BitVec 32)} {wu nb : BitVec 64}
+    {wsort : List (BitVec 32)} {lfix : Bool}
+    {nlitsv : BitVec 64} {ltagv lnegv : BitVec 32} {ml : Mem 64}
+    {JL : Cont [i64]}
+    {h2l_lt : 2 * l < wvec.length} {h2l1_lt : 2 * l + 1 < wvec.length}
+    (hmx : h.max_vars.toNat < 2 * 2 ^ 28) (hwc : h.wcap.toNat < 2 * 2 ^ 28)
+    (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat) (hwle : h.wlen.toNat ≤ h.wcap.toNat)
+    (hnlits : nlitsv.toNat = 2 * h.cur_vars.toNat)
+    (hltag : ltagv = BitVec.truncate 32 (BitVec.ofNat 64 l))
+    (hv : vs.values.length = 2 * h.max_vars.toNat)
+    (hlvl : vs.level.length = h.max_vars.toNat)
+    (hl_lt : l < 2 * h.cur_vars.toNat)
+    (hfl_l : fl.length = h.max_vars.toNat) (hwv_l : wvec.length = 4 * h.max_vars.toNat)
+    (hwl_l : wstk.length = h.wcap.toNat) (hws_l : wsort.length = 2 * h.max_vars.toNat)
+    (hwat_l : ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar wvec wstk)
+    (hbin_l : ∀ j < l, BinOnlyWatchSliceOk F_cur h.cur_vars.toNat wstk j
+      (watchOff wvec j) (watchSize wvec j))
+    (hml : FbImplBox hp h wu nb vs.values vs.level fl wvec wstk wsort R ml)
+    (hNext : ∀ fl1 wvec' wstk' wu' nb1 wsort1 m',
+      fl1.length = h.max_vars.toNat →
+      wvec'.length = 4 * h.max_vars.toNat →
+      wstk'.length = h.wcap.toNat →
+      wsort1.length = 2 * h.max_vars.toNat →
+      ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar wvec' wstk' →
+      (∀ j < l + 1, BinOnlyWatchSliceOk F_cur h.cur_vars.toNat wstk' j
+        (watchOff wvec' j) (watchSize wvec' j)) →
+      FbImplBox hp h wu' nb1 vs.values vs.level fl1 wvec' wstk' wsort1 R m' →
+      JL (BitVec.ofNat 64 (l + 1), PUnit.unit) m') :
+    wp Γ Q X
+      (fbImplPLoopSub hp h.cur_vars nlitsv h.values h.level h.flags h.watch_vec h.watch_stk
+        h.wsort (h.trail_end.ule h.propagated) (JL, ()) (BitVec.ofNat 64 l)
+        (BitVec.setWidth 64 (wvec[2 * l]'h2l_lt)) lfix ltagv lnegv
+        (BitVec.setWidth 64 (wvec[2 * l]'h2l_lt) +
+          BitVec.setWidth 64 (wvec[2 * l + 1]'h2l1_lt))) ml := by
+  unfold fbImplPLoopSub
+  have hlay_l := fb_modeWatchesInv_layout hwat_l
+  have hbd_le : watchOff wvec l + watchSize wvec l ≤ h.wlen.toNat := hlay_l.bounds l hl_lt
+  let off := watchOff wvec l
+  let sz := watchSize wvec l
+  have hoff_eq : off = (wvec[2 * l]'h2l_lt).toNat := by
+    unfold off watchOff; rw [List.getElem?_eq_getElem h2l_lt, Option.getD_some]
+  have hsz_eq : sz = (wvec[2 * l + 1]'h2l1_lt).toNat := by
+    unfold sz watchSize; rw [List.getElem?_eq_getElem h2l1_lt, Option.getD_some]
+  refine wp_while_state (ts := [i64, i64])
+    (α := Nat × Nat × List (BitVec 32) × List (BitVec 32) × BitVec 64 × List (BitVec 32))
+    (fun st => (BitVec.ofNat 64 st.1, BitVec.ofNat 64 st.2.1, PUnit.unit))
+    (fun st => off + sz - st.1)
+    (fun (p, q, fl1, wstk1, nb1, wsort1) m1 =>
+      off ≤ q ∧ q ≤ p ∧ p ≤ off + sz ∧
+      fl1.length = h.max_vars.toNat ∧
+      wstk1.length = h.wcap.toNat ∧
+      wsort1.length = 2 * h.max_vars.toNat ∧
+      (∀ idx, idx < off ∨ p ≤ idx → wstk1[idx]? = wstk[idx]?) ∧
+      ModeWatchSliceOk (decide (h.dense_mode ≠ 0#64)) F_cur
+        h.cur_vars.toNat alen ar wstk1 l p (off + sz - p) ∧
+      BinOnlyWatchSliceOk F_cur h.cur_vars.toNat wstk1 l off (q - off) ∧
+      FbImplBox hp h wu nb1 vs.values vs.level fl1 wvec wstk1 wsort1 R m1) ?_ ?_
+  · intro J1 hJ1
+    sym =>
+      fsteps
+      ftactic =>
+        have hoff_bv : BitVec.setWidth 64 (wvec[2 * l]'h2l_lt) = BitVec.ofNat 64 off := by
+          apply BitVec.eq_of_toNat_eq
+          rw [bv64_setWidth32_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hoff_eq]
+        rw [hoff_bv]
+        exact hJ1 (off, off, fl, wstk, nb, wsort) ml
+          ⟨Nat.le_refl _, Nat.le_refl _, by omega, hfl_l, hwl_l, hws_l,
+            fun _ _ => rfl,
+            by rw [Nat.add_sub_cancel_left]; exact fb_modeWatchesInv_slice hwat_l hl_lt,
+            by rw [Nat.sub_self]; exact .empty, hml⟩
+  · intro J1 ⟨p, q, fl1, wstk1, nb1, wsort1⟩ m1
+        ⟨hoq, hqp, hpe, hfl1, hlen1, hws1, hout1, hrem1, hpre1, hm1⟩ ih1
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hp_lt : p < off + sz := by
+            rw [hoff_eq, hsz_eq] at *; first | omega | bv_omega
+          have hp_w : p < wstk1.length := by omega
+          have hq_w : q < wstk1.length := by omega
+          let w0 := wstk1[p]'hp_w
+          have hw0_at : wstk1[p]? = some w0 := List.getElem?_eq_getElem hp_w
+          have hstep := fb_modeWatchSliceOk_step hrem1 (by omega) hw0_at
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_join_state (ts := [i64, i64])
+                (α := Nat × Nat × List (BitVec 32) × List (BitVec 32) ×
+                  BitVec 64 × List (BitVec 32))
+                (fun st => (BitVec.ofNat 64 st.1, BitVec.ofNat 64 st.2.1, PUnit.unit))
+                (fun (p', q', fl', wstk', nb', wsort') mB =>
+                  p < p' ∧ p' ≤ off + sz ∧ off ≤ q' ∧ q' ≤ p' ∧
+                  fl'.length = h.max_vars.toNat ∧
+                  wstk'.length = h.wcap.toNat ∧
+                  wsort'.length = 2 * h.max_vars.toNat ∧
+                  (∀ idx, idx < off ∨ p' ≤ idx → wstk'[idx]? = wstk[idx]?) ∧
+                  ModeWatchSliceOk (decide (h.dense_mode ≠ 0#64))
+                    F_cur h.cur_vars.toNat alen ar wstk' l p' (off + sz - p') ∧
+                  BinOnlyWatchSliceOk F_cur h.cur_vars.toNat wstk' l off (q' - off) ∧
+                  FbImplBox hp h wu nb' vs.values vs.level fl' wvec wstk' wsort' R mB) ?_ ?_
+              · intro _ ⟨p', q', fl', wstk', nb', wsort'⟩ mB
+                    ⟨hpp', hpe', hoq', hqp', hfl', hlen', hws', hout', hrem', hpre', hmB⟩
+                rw [Blocks.get_here]; dsimp only
+                sym =>
+                  fsteps
+                  ftactic =>
+                    exact ih1 (p', q', fl', wstk', nb', wsort') mB
+                      (by omega) ⟨hoq', hqp', hpe', hfl', hlen', hws', hout', hrem', hpre', hmB⟩
+              · intro JB hJB
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      have hbin : (w0 &&& 0x80000000#32) ≠ 0#32 := by assumption
+                      obtain ⟨hne, hlt_o, hent_o, hrem'⟩ := hstep.1 hbin
+                      exact flush_impl_bin_step_wp hmx hwc hcv hl_lt hnlits hltag hoq hqp hp_lt
+                        hlen1 hws1 hp_w hq_w rfl hbin hne hlt_o hent_o hrem' hout1 hpre1 hv hlvl
+                        hfl1 hm1 hJB
+                  · ftactic =>
+                      have hlg : (w0 &&& 0x80000000#32) = 0#32 := by assumption
+                      obtain ⟨h2rem, _, _, _, _, _, hrem'⟩ := hstep.2 hlg
+                      sym =>
+                        fsteps
+                        ftactic =>
+                          rw [show BitVec.ofNat 64 p + 2 = BitVec.ofNat 64 (p + 2) from
+                            (BitVec.ofNat_add _ _).symm]
+                          refine hJB (p + 2, q, fl1, wstk1, nb1, wsort1)
+                            m1 ⟨by omega, by omega, hoq, by omega, hfl1, hlen1, hws1,
+                              fun i hi => hout1 i (by omega), ?_, hpre1, hm1⟩
+                          rw [show off + sz - (p + 2) = off + sz - p - 2 by omega]
+                          exact hrem'
+      · ftactic =>
+          have hp_eq : p = off + sz := by
+            rw [hoff_eq, hsz_eq] at *; first | omega | bv_omega
+          subst hp_eq
+          have hend_eq :
+              (BitVec.setWidth 64 (wvec[2 * l]'h2l_lt) +
+                BitVec.setWidth 64 (wvec[2 * l + 1]'h2l1_lt)).toNat = off + sz := by
+            rw [BitVec.toNat_add, bv64_setWidth32_toNat, bv64_setWidth32_toNat, ← hoff_eq,
+              ← hsz_eq, Nat.mod_eq_of_lt (by omega)]
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine flush_impl_k_loop_wp hwc hlen1 hbd_le hwle hqp hend_eq hm1 ?_
+              intro wstk2 m2 hlen2 hout2 hm2
+              exact flush_impl_l_post_wp hmx hwc hcv hwv_l hlen2 hws1 hl_lt h2l_lt h2l1_lt
+                hoff_eq hsz_eq hoq hqp hwat_l hbin_l hout1 hout2 hpre1 hm2
+                (fun wvec' wstk' wu' m' hwv' hlen' hwat' hbin' hm' =>
+                  hNext fl1 wvec' wstk' wu' nb1 wsort1 m' hfl1 hwv' hlen' hws1 hwat' hbin' hm')
+
 public theorem kissat_flush_binary_watches_impl_wp (Γ : Env)
     (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec) :
     ∀ xs m Q X, flushBinaryWatchesImplSpec xs m Q X →
@@ -1147,6 +1350,7 @@ public theorem kissat_flush_binary_watches_impl_wp (Γ : Env)
     · ftactic =>
         refine flush_impl_s0_wp hnlits hcv hmx hws hmem0 ?_
         intro wsort0 m0' hws0 hm0'
+        rw [← fbImplBox_eq] at hm0'
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -1162,7 +1366,7 @@ public theorem kissat_flush_binary_watches_impl_wp (Γ : Env)
                   wvec wstk ∧
                 (∀ j < l, BinOnlyWatchSliceOk F_cur h.cur_vars.toNat wstk j
                   (watchOff wvec j) (watchSize wvec j)) ∧
-                FlushMem hp h wu nb vs.values vs.level fl wvec wstk wsort R ml) ?_ ?_
+                FbImplBox hp h wu nb vs.values vs.level fl wvec wstk wsort R ml) ?_ ?_
             · intro JL hJL
               sym =>
                 fsteps
@@ -1176,15 +1380,13 @@ public theorem kissat_flush_binary_watches_impl_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hl_lt : l < 2 * h.cur_vars.toNat := by
-                      have : (BitVec.ofNat 64 l).toNat = l := by bv_omega
-                      bv_omega
+                    have hl_lt : l < 2 * h.cur_vars.toNat := by first | omega | bv_omega
                     have h2l_lt : 2 * l < wvec.length := by omega
                     have h2l1_lt : 2 * l + 1 < wvec.length := by omega
                     have hsz_eq : watchSize wvec l = wvec[2 * l + 1].toNat := by
                       unfold watchSize
                       rw [List.getElem?_eq_getElem h2l1_lt, Option.getD_some]
-                    have hsz0 : watchSize wvec l = 0 := by rw [hsz_eq]; bv_omega
+                    have hsz0 : watchSize wvec l = 0 := by rw [hsz_eq]; first | omega | bv_omega
                     have h2l_idx : (BitVec.ofNat 64 l <<< 1).toNat = 2 * l :=
                       bv64_ofNat_shl1_toNat (by omega)
                     have h2l_lt' : (BitVec.ofNat 64 l <<< 1).toNat < wvec.length := by
@@ -1200,7 +1402,7 @@ public theorem kissat_flush_binary_watches_impl_wp (Γ : Env)
                           ?_⟩
                         rw [← h2l_idx]; framecalc
                 · ftactic =>
-                    have hl_lt : l < 2 * h.cur_vars.toNat := by bv_omega
+                    have hl_lt : l < 2 * h.cur_vars.toNat := by first | omega | bv_omega
                     have h2l_lt : 2 * l < wvec.length := by omega
                     have h2l1_lt : 2 * l + 1 < wvec.length := by omega
                     have hlay_l := fb_modeWatchesInv_layout hwat_l
@@ -1214,7 +1416,7 @@ public theorem kissat_flush_binary_watches_impl_wp (Γ : Env)
                       unfold sz watchSize
                       rw [List.getElem?_eq_getElem h2l1_lt, Option.getD_some]
                     have hbd_le : off + sz ≤ h.wlen.toNat := hbd
-                    have hsz_pos : 0 < sz := by rw [hsz_eq]; bv_omega
+                    have hsz_pos : 0 < sz := by rw [hsz_eq]; first | omega | bv_omega
                     have hl_v : l < vs.values.length := by omega
                     have hl_lvl : (BitVec.ofNat 64 l >>> (1 : Nat)).toNat < vs.level.length := by
                       rw [bv64_ofNat_shr1_nat_toNat (by omega)]; omega
@@ -1229,135 +1431,15 @@ public theorem kissat_flush_binary_watches_impl_wp (Γ : Env)
                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            refine wp_while_state (ts := [i64, i64])
-                              (α := Nat × Nat × List (BitVec 32) × List (BitVec 32) × BitVec 64 ×
-                                List (BitVec 32))
-                              (fun st => (BitVec.ofNat 64 st.1, BitVec.ofNat 64 st.2.1,
-                                PUnit.unit))
-                              (fun st => off + sz - st.1)
-                              (fun (p, q, fl1, wstk1, nb1, wsort1) m1 =>
-                                off ≤ q ∧ q ≤ p ∧ p ≤ off + sz ∧
-                                fl1.length = h.max_vars.toNat ∧
-                                wstk1.length = h.wcap.toNat ∧
-                                wsort1.length = 2 * h.max_vars.toNat ∧
-                                (∀ idx, idx < off ∨ p ≤ idx → wstk1[idx]? = wstk[idx]?) ∧
-                                ModeWatchSliceOk (decide (h.dense_mode ≠ 0#64)) F_cur
-                                  h.cur_vars.toNat alen ar wstk1 l p (off + sz - p) ∧
-                                BinOnlyWatchSliceOk F_cur h.cur_vars.toNat wstk1 l off (q - off) ∧
-                                FlushMem hp h wu nb1 vs.values vs.level fl1 wvec wstk1 wsort1
-                                  R m1) ?_ ?_
-                            · intro J1 hJ1
-                              sym =>
-                                fsteps
-                                ftactic =>
-                                  have hoff_bv : BitVec.setWidth 64 wvec[2 * l] =
-                                      BitVec.ofNat 64 off := by
-                                    apply BitVec.eq_of_toNat_eq
-                                    rw [bv64_setWidth32_toNat, BitVec.toNat_ofNat,
-                                      Nat.mod_eq_of_lt (by omega), hoff_eq]
-                                  rw [hoff_bv]
-                                  exact hJ1 (off, off, fl, wstk, nb, wsort) ml
-                                    ⟨Nat.le_refl _, Nat.le_refl _, by omega, hfl_l, hwl_l, hws_l,
-                                      fun _ _ => rfl,
-                                      by rw [Nat.add_sub_cancel_left]
-                                         exact fb_modeWatchesInv_slice hwat_l hl_lt,
-                                      by rw [Nat.sub_self]; exact .empty, hml⟩
-                            · intro J1 ⟨p, q, fl1, wstk1, nb1, wsort1⟩ m1
-                                  ⟨hoq, hqp, hpe, hfl1, hlen1, hws1, hout1, hrem1, hpre1, hm1⟩ ih1
-                              rw [Blocks.get_here]; dsimp only
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    have hp_lt : p < off + sz := by
-                                      rw [hoff_eq, hsz_eq] at *; bv_omega
-                                    have hp_w : p < wstk1.length := by omega
-                                    have hq_w : q < wstk1.length := by omega
-                                    let w0 := wstk1[p]'hp_w
-                                    have hw0_at : wstk1[p]? = some w0 :=
-                                      List.getElem?_eq_getElem hp_w
-                                    have hstep := fb_modeWatchSliceOk_step hrem1 (by omega) hw0_at
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        refine wp_join_state (ts := [i64, i64])
-                                          (α := Nat × Nat × List (BitVec 32) × List (BitVec 32) ×
-                                            BitVec 64 × List (BitVec 32))
-                                          (fun st => (BitVec.ofNat 64 st.1,
-                                            BitVec.ofNat 64 st.2.1, PUnit.unit))
-                                          (fun (p', q', fl', wstk', nb', wsort') mB =>
-                                            p < p' ∧ p' ≤ off + sz ∧ off ≤ q' ∧ q' ≤ p' ∧
-                                            fl'.length = h.max_vars.toNat ∧
-                                            wstk'.length = h.wcap.toNat ∧
-                                            wsort'.length = 2 * h.max_vars.toNat ∧
-                                            (∀ idx, idx < off ∨ p' ≤ idx →
-                                              wstk'[idx]? = wstk[idx]?) ∧
-                                            ModeWatchSliceOk (decide (h.dense_mode ≠ 0#64))
-                                              F_cur h.cur_vars.toNat alen ar wstk' l p'
-                                              (off + sz - p') ∧
-                                            BinOnlyWatchSliceOk F_cur h.cur_vars.toNat wstk' l off
-                                              (q' - off) ∧
-                                            FlushMem hp h wu nb' vs.values vs.level fl' wvec
-                                              wstk' wsort' R mB) ?_ ?_
-                                        · intro _ ⟨p', q', fl', wstk', nb', wsort'⟩ mB
-                                              ⟨hpp', hpe', hoq', hqp', hfl', hlen', hws', hout',
-                                                hrem', hpre', hmB⟩
-                                          rw [Blocks.get_here]; dsimp only
-                                          sym =>
-                                            fsteps
-                                            ftactic =>
-                                              exact ih1 (p', q', fl', wstk', nb', wsort') mB
-                                                (by omega) ⟨hoq', hqp', hpe', hfl', hlen', hws',
-                                                  hout', hrem', hpre', hmB⟩
-                                        · intro JB hJB
-                                          sym =>
-                                            fsteps_nogrp
-                                            · ftactic =>
-                                                have hbin : (w0 &&& 0x80000000#32) ≠ 0#32 :=
-                                                  by assumption
-                                                obtain ⟨hne, hlt_o, hent_o, hrem'⟩ := hstep.1 hbin
-                                                exact flush_impl_bin_step_wp hmx hwc hcv hl_lt
-                                                  hnlits rfl hoq hqp hp_lt hlen1 hws1 hp_w hq_w rfl
-                                                  hbin hne hlt_o hent_o hrem' hout1 hpre1 hv hlvl
-                                                  hfl1 hm1 hJB
-                                            · ftactic =>
-                                                have hlg : (w0 &&& 0x80000000#32) = 0#32 :=
-                                                  by assumption
-                                                obtain ⟨h2rem, _, _, _, _, _, hrem'⟩ := hstep.2 hlg
-                                                sym =>
-                                                  fsteps
-                                                  ftactic =>
-                                                    rw [show BitVec.ofNat 64 p + 2 =
-                                                        BitVec.ofNat 64 (p + 2) from
-                                                      (BitVec.ofNat_add _ _).symm]
-                                                    refine hJB (p + 2, q, fl1, wstk1, nb1, wsort1)
-                                                      m1 ⟨by omega, by omega, hoq, by omega, hfl1,
-                                                        hlen1, hws1,
-                                                        fun i hi => hout1 i (by omega), ?_,
-                                                        hpre1, hm1⟩
-                                                    rw [show off + sz - (p + 2) =
-                                                        off + sz - p - 2 by omega]
-                                                    exact hrem'
-                                · ftactic =>
-                                    have hp_eq : p = off + sz := by
-                                      rw [hoff_eq, hsz_eq] at *; bv_omega
-                                    subst hp_eq
-                                    have hend_eq :
-                                        (BitVec.setWidth 64 wvec[2 * l] +
-                                          BitVec.setWidth 64 wvec[2 * l + 1]).toNat = off + sz := by
-                                      rw [hoff_eq, hsz_eq]; bv_omega
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        refine flush_impl_k_loop_wp hwc hlen1 hbd_le hwle hqp
-                                          hend_eq hm1 ?_
-                                        intro wstk2 m2 hlen2 hout2 hm2
-                                        exact flush_impl_l_post_wp hmx hwc hcv hwv_l hlen2 hws1
-                                          hl_lt h2l_lt h2l1_lt hoff_eq hsz_eq hoq hqp hwat_l hbin_l
-                                          hout1 hout2 hpre1 hm2
-                                          (fun wvec' wstk' wu' m' hwv' hlen' hwat' hbin' hm' =>
-                                            ihL (l + 1, fl1, wvec', wstk', wu', nb1, wsort1) m'
-                                              (by omega) ⟨by omega, hfl1, hwv', hlen', hws1, hwat',
-                                                hbin', hm'⟩)
+                            exact flush_impl_p_loop_wp hmx hwc hcv hwle
+                              (show (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat from
+                                hnlits)
+                              rfl hv hlvl hl_lt hfl_l hwv_l hwl_l hws_l hwat_l hbin_l hml
+                              (fun fl1 wvec' wstk' wu' nb1 wsort1 m' hfl1 hwv' hlen' hws1 hwat'
+                                  hbin' hm' =>
+                                ihL (l + 1, fl1, wvec', wstk', wu', nb1, wsort1) m'
+                                  (by omega) ⟨by omega, hfl1, hwv', hlen', hws1, hwat', hbin',
+                                    hm'⟩)
                       · intro _ _
                         sym =>
                           fsteps_nogrp

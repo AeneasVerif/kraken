@@ -105,7 +105,7 @@ reachable during `Rega.lowerExpr` traversal (pruning the statically dead arm of 
     Expr (fun _ => Unit) (fun _ => Unit) rs →
     List SigEntry → List Sym → Bool → List SigEntry × List Sym × Bool
   | .let_ (ts := ts) _ k, cs, xs, hsa => Expr.extAux (k (Tup.units ts)) cs xs hsa
-  | .roAddr _ k, cs, xs, hsa => Expr.extAux (k ()) cs xs hsa
+  | .roAddr _ k, cs, xs, hsa | .fnAddr _ k, cs, xs, hsa => Expr.extAux (k ()) cs xs hsa
   | .load _ _ k, cs, xs, hsa => Expr.extAux (k ()) cs xs hsa
   | .store _ _ k, cs, xs, hsa => Expr.extAux k cs xs hsa
   | .call g (as := as) (bs := bs) _ k _, cs, xs, hsa =>
@@ -113,6 +113,7 @@ reachable during `Rega.lowerExpr` traversal (pruning the statically dead arm of 
   | .callTable tbl (as := as) (bs := bs) _ _ k, cs, xs, hsa =>
     let cs₁ := tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs
     Expr.extAux (k (Tup.units bs)) cs₁ xs hsa
+  | .callInd (bs := bs) _ _ k, cs, xs, hsa => Expr.extAux (k (Tup.units bs)) cs xs hsa
   | .stackalloc _ _ (ts := ts) body k, cs, xs, _ =>
     let (cs₁, xs₁, _) := Expr.extAux (body () ()) cs xs true
     Expr.extAux (k (Tup.units ts)) cs₁ xs₁ true
@@ -138,11 +139,38 @@ reachable during `Rega.lowerExpr` traversal (pruning the statically dead arm of 
     Blocks.extAux bs cs₁ xs₁ hsa₁
 end
 
-/-- Extract `Rega.Ext` (callee signatures, exit targets, `hasStackAlloc`) from a typed function. -/
+mutual
+/-- True iff a reachable `.callInd` occurs during `Rega.lowerExpr` traversal (pruning statically
+dead `.jnz (.imm b)` arms identically to `Expr.extAux`). -/
+@[expose] def Expr.hasCallInd {rs : List Ty} :
+    Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
+  | .let_ (ts := ts) _ k => Expr.hasCallInd (k (Tup.units ts))
+  | .roAddr _ k | .fnAddr _ k | .load _ _ k => Expr.hasCallInd (k ())
+  | .store _ _ k => Expr.hasCallInd k
+  | .call (bs := bs) _ _ k _ | .callTable (bs := bs) _ _ _ k => Expr.hasCallInd (k (Tup.units bs))
+  | .callInd _ _ _ => true
+  | .stackalloc _ _ (ts := ts) body k =>
+    Expr.hasCallInd (body () ()) || Expr.hasCallInd (k (Tup.units ts))
+  | .jnz (.imm b) t e => if b then Expr.hasCallInd t else Expr.hasCallInd e
+  | .jnz (.var _) t e => Expr.hasCallInd e || Expr.hasCallInd t
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
+  | .group (sig := sig) bodies k =>
+    let ls := Tup.units sig
+    Expr.hasCallInd (k ls) || Blocks.hasCallInd (bodies ls)
+
+/-- Mutual helper for `Expr.hasCallInd` over `Blocks`. -/
+@[expose] def Blocks.hasCallInd {rs : List Ty} :
+    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Bool
+  | _, .nil => false
+  | _, .cons (ts := ts) b bs => Expr.hasCallInd (b (Tup.units ts)) || Blocks.hasCallInd bs
+end
+
+/-- Extract `Rega.Ext` (callee signatures, exit targets, `hasStackAlloc`, `hasCallInd`) from a
+typed function. -/
 @[expose] def Fn.ext (f : Fn) : Rega.Ext :=
-  let (cs, xs, hsa) :=
-    Expr.extAux (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)) [] [] false
-  ⟨cs.reverse, xs.reverse, hsa⟩
+  let e := f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)
+  let (cs, xs, hsa) := Expr.extAux e [] [] false
+  ⟨cs.reverse, xs.reverse, hsa, e.hasCallInd⟩
 
 /-- Parameterized staged post-`Legal` mid-end accepting optional precomputed `CrossPlan` pairs
 `p12?` and `p34?`. When both are `none`, reduces definitionally to `Fn.midStage lt ef`. -/
@@ -597,12 +625,13 @@ mutual
 @[expose] def Expr.tablesAux {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → List CallTable → List CallTable
   | .let_ (ts := ts) _ k, acc => Expr.tablesAux (k (Tup.units ts)) acc
-  | .roAddr _ k, acc => Expr.tablesAux (k ()) acc
+  | .roAddr _ k, acc | .fnAddr _ k, acc => Expr.tablesAux (k ()) acc
   | .load _ _ k, acc => Expr.tablesAux (k ()) acc
   | .store _ _ k, acc => Expr.tablesAux k acc
   | .call _ (bs := bs) _ k _, acc => Expr.tablesAux (k (Tup.units bs)) acc
   | .callTable tbl (bs := bs) _ _ k, acc =>
     Expr.tablesAux (k (Tup.units bs)) (addCallTable tbl acc)
+  | .callInd (bs := bs) _ _ k, acc => Expr.tablesAux (k (Tup.units bs)) acc
   | .stackalloc _ _ (ts := ts) body k, acc =>
     Expr.tablesAux (k (Tup.units ts)) (Expr.tablesAux (body () ()) acc)
   | .jnz (.imm b) t e, acc =>

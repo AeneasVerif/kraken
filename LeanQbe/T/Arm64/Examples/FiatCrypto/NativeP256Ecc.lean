@@ -6,6 +6,7 @@ public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 meta import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
 import LeanQbe.T.Arm64.Native.Realize
+import LeanQbe.T.Arm64.Native.CtCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 import LeanQbe.T.Arm64.SemExt
@@ -87,6 +88,9 @@ private def isArm64RetDir : armTarget.toIsa.Directive → Bool
 private theorem p256Ecc_arm64_abiClean_raw : abiClean p256EccCert.code = true := by
   t_kernel_rfl
 
+private theorem p256Ecc_arm64_ctOpClean_raw : ctOpCleanProg p256EccCert.code = true := by
+  t_kernel_rfl
+
 private theorem p256Ecc_arm64_doit_raw : armProgIsDoit p256EccCert.code = true := by
   t_kernel_rfl
 
@@ -115,12 +119,15 @@ fiat_realization_defs! p256EccCodeImage p256EccReal_lift p256EccReal
   arm64ByteSem p256EccUnit p256EccImg.image p256EccRealRaw ["p256_scalarmult_bytes"]
 
 public noncomputable def p256EccArm64AbiClean : Bool := abiClean p256EccCert.code
+public noncomputable def p256EccArm64CtOpClean : Bool := ctOpCleanProg p256EccCert.code
 public noncomputable def p256EccArm64DoitSafe : Bool := armProgIsDoit p256EccCert.code
 public noncomputable def p256EccArm64FieldBranchless : Bool :=
   armProgNoCtl ((chunksCode (p256EccCert.chunks.take 6)).filter (fun d => !isArm64RetDir d))
 
 public theorem p256Ecc_arm64_abiClean : p256EccArm64AbiClean = true :=
   p256Ecc_arm64_abiClean_raw
+public theorem p256Ecc_arm64_ctOpClean : p256EccArm64CtOpClean = true :=
+  p256Ecc_arm64_ctOpClean_raw
 public theorem p256Ecc_arm64_doit_syntactic : p256EccArm64DoitSafe = true :=
   p256Ecc_arm64_doit_raw
 public theorem p256Ecc_arm64_field_branchless : p256EccArm64FieldBranchless = true :=
@@ -150,6 +157,7 @@ public def emitArm64P256EccAsm : Except String String := do
 
 #assert_std3 arm64ByteSem
 #assert_std3 p256Ecc_arm64_abiClean_raw
+#assert_std3 p256Ecc_arm64_ctOpClean_raw
 #assert_std3 p256Ecc_arm64_doit_raw
 #assert_std3 p256Ecc_arm64_field_branchless_raw
 #assert_std3 p256EccReal

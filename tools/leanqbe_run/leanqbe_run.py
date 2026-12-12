@@ -33,8 +33,12 @@ import time
 from typing import Any
 
 _THIS_DIR = Path(__file__).resolve().parent
-if str(_THIS_DIR) not in sys.path:
-    sys.path.insert(0, str(_THIS_DIR))
+_SCRIPTS_DIR = _THIS_DIR.parents[1] / "scripts"
+for _p in (_THIS_DIR, _SCRIPTS_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+from _common import systemd_scope_available  # noqa: E402
 
 from lean_drivers import (  # noqa: E402
     DISCOVER_ELAB_SNIPPET,
@@ -276,19 +280,6 @@ def build_lean_env(root: Path) -> dict[str, str]:
     else:
         env.pop("LAKE_CACHE_DIR", None)
     return env
-
-
-def systemd_scope_available() -> bool:
-    """Return True if `systemd-run --user --scope` works in the current environment."""
-    if os.environ.get("CHECK_NO_SCOPE") == "1" or shutil.which("systemd-run") is None:
-        return False
-    probe = subprocess.run(
-        ["systemd-run", "--user", "--scope", "true"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
-    return probe.returncode == 0
 
 
 def wrap_bounded_cmd(cmd: list[str], *, use_scope: bool | None = None) -> list[str]:

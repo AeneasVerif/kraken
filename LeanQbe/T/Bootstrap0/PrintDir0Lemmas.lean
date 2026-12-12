@@ -7,6 +7,7 @@ public import LeanQbe.T.Amd64.PrintAsm0Lemmas
 public import Kraken.X64.PrintATT
 import LeanQbe.T.Logic.ByteArrayDecimal
 import LeanQbe.T.Bootstrap0.Codec0Kit
+meta import LeanQbe.T.Logic.BvBitsTactics
 
 /-!
 # Bit-for-Bit Equivalence Proofs for `PrintDir0` (`PrintDir0Lemmas`)
@@ -29,6 +30,8 @@ zero private-import bypasses.
 set_option autoImplicit false
 
 namespace LeanQbe.T.Bootstrap0
+
+open LeanQbe.T.BvBits
 
 open LeanQbe.T.Amd64
 open Kraken.X64
@@ -192,30 +195,30 @@ private theorem emitSym_eq (symBytes : ByteArray) (symOffs : Array Nat) (symName
     (hm : SymSliceMatch symBytes symOffs symName sym) :
     PrintDir0.emitSym symBytes symOffs sym out = out ++ (symName sym).toUTF8 := by
   rcases hm with ⟨hIdx, hBound, hExt⟩
-  have hIdxVal : (sym.toUInt64 * 2).toNat = 2 * sym.toNat := by c0_bv32_omega
-  have hIdx1Val : (sym.toUInt64 * 2 + 1).toNat = 2 * sym.toNat + 1 := by c0_bv32_omega
+  have hIdxVal : (sym.toUInt64 * 2).toNat = 2 * sym.toNat := by c0_bv_bits
+  have hIdx1Val : (sym.toUInt64 * 2 + 1).toNat = 2 * sym.toNat + 1 := by c0_bv_bits
   have hOffNat : symOffs[2 * sym.toNat]! < 2 ^ 64 := by omega
   have hLenNat : symOffs[2 * sym.toNat + 1]! < 2 ^ 64 := by omega
   have hOffVal : (PrintDir0.arrGetU64 symOffs (sym.toUInt64 * 2)).toNat =
       symOffs[2 * sym.toNat]! := by
-    dsimp only [PrintDir0.arrGetU64]; rw [hIdxVal]; c0_bv32_omega
+    dsimp only [PrintDir0.arrGetU64]; rw [hIdxVal]; c0_bv_bits
   have hLenVal : (PrintDir0.arrGetU64 symOffs (sym.toUInt64 * 2 + 1)).toNat =
       symOffs[2 * sym.toNat + 1]! := by
-    dsimp only [PrintDir0.arrGetU64]; rw [hIdx1Val]; c0_bv32_omega
+    dsimp only [PrintDir0.arrGetU64]; rw [hIdx1Val]; c0_bv_bits
   have hC1 : sym.toUInt64 * 2 < PrintDir0.arrSizeU64 symOffs := by
-    dsimp only [PrintDir0.arrSizeU64]; c0_bv32_omega
+    dsimp only [PrintDir0.arrSizeU64]; c0_bv_bits
   have hC2 : 1 < PrintDir0.arrSizeU64 symOffs - sym.toUInt64 * 2 := by
     dsimp only [PrintDir0.arrSizeU64]
-    rw [UInt64.lt_iff_toNat_lt, Codec0Kit.u64_toNat_sub_of_le_toNat _ _ (by c0_bv32_omega)]
-    c0_bv32_omega
+    rw [UInt64.lt_iff_toNat_lt, Codec0Kit.u64_toNat_sub_of_le_toNat _ _ (by c0_bv_bits)]
+    c0_bv_bits
   have hC3 : PrintDir0.arrGetU64 symOffs (sym.toUInt64 * 2) ≤ PrintDir0.baSizeU64 symBytes := by
-    dsimp only [PrintDir0.baSizeU64]; rw [UInt64.le_iff_toNat_le, hOffVal]; c0_bv32_omega
+    dsimp only [PrintDir0.baSizeU64]; rw [UInt64.le_iff_toNat_le, hOffVal]; c0_bv_bits
   have hC4 : PrintDir0.arrGetU64 symOffs (sym.toUInt64 * 2 + 1) ≤
       PrintDir0.baSizeU64 symBytes - PrintDir0.arrGetU64 symOffs (sym.toUInt64 * 2) := by
     dsimp only [PrintDir0.baSizeU64]
     rw [UInt64.le_iff_toNat_le, Codec0Kit.u64_toNat_sub_of_le_toNat _ _
-      (by rw [hOffVal]; c0_bv32_omega), hOffVal, hLenVal]
-    c0_bv32_omega
+      (by rw [hOffVal]; c0_bv_bits), hOffVal, hLenVal]
+    c0_bv_bits
   have hSumVal : (PrintDir0.arrGetU64 symOffs (sym.toUInt64 * 2) +
       PrintDir0.arrGetU64 symOffs (sym.toUInt64 * 2 + 1)).toNat =
       symOffs[2 * sym.toNat]! + symOffs[2 * sym.toNat + 1]! := by

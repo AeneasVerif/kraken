@@ -11,8 +11,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # WP Soundness Proof for `lcnf_nat_alloc` (`Runtime.Proofs.BigNum.lcnf_nat_alloc`)
@@ -26,7 +26,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
-open LeanQbe.T.ProofKit
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Lib
@@ -77,14 +76,6 @@ private theorem zero_loop_idx_addr (p : BitVec 64) (idx : Nat) :
   congr 1
   congr 1
   rw [show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_mul, Nat.mul_comm]
-
-private theorem outsideSliceAgrees_zeroPrefix (idx : Nat) (limbs : List (BitVec 64)) :
-    OutsideSliceAgrees 0 idx limbs (List.replicate idx 0#64 ++ List.drop idx limbs) := by
-  intro i hi
-  rcases hi with h0 | hle
-  · omega
-  · rw [List.getElem?_append_right (by simp only [List.length_replicate]; exact hle),
-      List.length_replicate, List.getElem?_drop, Nat.add_sub_cancel' hle]
 
 private theorem replicate_append_one (n : Nat) (x : BitVec 64) :
     List.replicate n x ++ [x] = List.replicate (n + 1) x := by
@@ -199,7 +190,9 @@ private theorem alloc_nat_body (Γ : Env)
             Blocks.nil).get
         Member.here (csSzVal, ())) m := by
   have hszNat : (16#64 + 8#64 * capVal).toNat = 16 + 8 * capVal.toNat := by
-    simp [BitVec.toNat_add, BitVec.toNat_mul]
+    rw [BitVec.toNat_add, BitVec.toNat_mul]
+    simp only [BitVec.toNat_ofNat]
+    omega
   have hszAlign : align8 (16#64 + 8#64 * capVal).toNat = 16 + 8 * capVal.toNat := by
     rw [hszNat]; exact align8_of_mul8_add16 capVal.toNat
   sym =>
@@ -219,10 +212,12 @@ private theorem alloc_nat_body (Γ : Env)
               rtC0Inv rt st' ⋆ R) m' := by framecalc
       fsteps
       ftactic =>
-        refine wp_while_mut_cursor64 0 capVal.toNat limbs
-          (fun (_ : Unit) => ())
-          (fun idx xs (_ : Unit) => xs = List.replicate idx 0#64 ++ List.drop idx limbs)
-          (fun _ xs (_ : Unit) => array64 (p + 16#64) xs)
+        refine wp_while_record (α := Nat × List (BitVec 64))
+          (fun q => (BitVec.ofNat 64 q.1, ()))
+          (fun q => capVal.toNat - q.1)
+          (fun q => q.1 ≤ capVal.toNat ∧ q.2.length = limbs.length ∧
+            q.2 = List.replicate q.1 0#64 ++ List.drop q.1 limbs)
+          (fun q => array64 (p + 16#64) q.2)
           (cell64 p ((1#64 ||| (csSzVal <<< (32#32).signExtend 64)) |||
               ((250#64) <<< (56#32).signExtend 64)) ⋆
             cell64 (p + 8#64) (capVal ||| (capVal <<< (32#32).signExtend 64)) ⋆
@@ -231,12 +226,11 @@ private theorem alloc_nat_body (Γ : Env)
           sym =>
             fstep
             ftactic =>
-              apply hJ 0 limbs () _
-              · exact ⟨Nat.le_refl 0, Nat.zero_le _, Nat.le_of_eq hLimbsLen.symm, rfl,
-                  outsideSliceAgrees_zeroPrefix 0 limbs, by simp⟩
+              apply hJ (0, limbs) _
+              · exact ⟨Nat.zero_le _, rfl, by simp⟩
               · framecalc
-        · intro J idx xs _ ml hInv hmLoop hRec
-          rcases hInv with ⟨_, hidxLe, _, hxsLen, _, hInvEq⟩
+        · rintro J ⟨idx, xs⟩ ml ⟨hidxLe, hxsLen, hInvEq⟩ hmLoop hRec
+          dsimp only at hidxLe hxsLen hInvEq hmLoop ⊢
           sym =>
             fsteps_nogrp
             · fsteps
@@ -281,12 +275,10 @@ private theorem alloc_nat_body (Γ : Env)
                 have hidx1 : BitVec.ofNat 64 idx + 1 = BitVec.ofNat 64 (idx + 1) := by
                   rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, ← BitVec.ofNat_add]
                 rw [hidx1]
-                refine hRec (idx + 1)
-                  (List.replicate (idx + 1) 0#64 ++ List.drop (idx + 1) limbs)
-                  () _ (by omega)
-                  ⟨Nat.zero_le _, by omega, Nat.le_of_eq hLimbsLen.symm,
-                    by simp [hLimbsLen]; omega,
-                    outsideSliceAgrees_zeroPrefix (idx + 1) limbs, rfl⟩ ?_
+                refine hRec (idx + 1,
+                    List.replicate (idx + 1) 0#64 ++ List.drop (idx + 1) limbs)
+                  _ (by omega)
+                  ⟨by omega, by simp [hLimbsLen]; omega, rfl⟩ ?_
                 have hjoin := array64_join3 (p + 16#64) (List.replicate idx 0#64) [0#64]
                   (List.drop (idx + 1) limbs) idx 1 (by simp) (by simp)
                 rw [replicate_append_one] at hjoin
@@ -378,7 +370,9 @@ public theorem lcnf_nat_alloc_wp (Γ : Env)
             hnNe (BitVec.eq_of_toNat_eq h)
           have hmaxC : max 1 nlimbs.toNat = nlimbs.toNat := Nat.max_eq_right h1le
           have hszNat : (16#64 + 8#64 * nlimbs).toNat = 16 + 8 * nlimbs.toNat := by
-            simp [BitVec.toNat_add, BitVec.toNat_mul]
+            rw [BitVec.toNat_add, BitVec.toNat_mul]
+            simp only [BitVec.toNat_ofNat]
+            omega
           have h16 : (16#64 : BitVec 64).toNat = 16 := rfl
           have h8 : (8#64 : BitVec 64).toNat = 8 := rfl
           have h65 : (65536#64 : BitVec 64).toNat = 65536 := rfl

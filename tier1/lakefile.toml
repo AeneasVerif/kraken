@@ -86,6 +86,10 @@ roots = ["Tier1.Host.NumOptX64"]
 name = "Tier1HostNumOptL0X64"
 roots = ["Tier1.Host.NumOptL0X64"]
 
+[[lean_lib]]
+name = "Tier1HostNumOptL0CardX64"
+roots = ["Tier1.Host.NumOptL0CardX64"]
+
 # Optional zero-TCB Vulkan GPU Stage-1 proposal backend (`dlopen("libvulkan.so.1")`, zero SDK dep).
 [[lean_lib]]
 name = "Tier1GpuNumOpt"
@@ -208,6 +212,7 @@ roots = [
   "Examples.NativeLimbsX64",
   "Examples.NativeNumOptX64",
   "Examples.NativeNumOptL0X64",
+  "Examples.NativeNumOptL0CardX64",
 ]
 
 [[lean_lib]]
@@ -290,6 +295,10 @@ root = "Bench.NumOpt.NumOptBench"
 name = "numopt_live_bench"
 root = "Bench.NumOpt.NumOptLiveBench"
 
+[[lean_exe]]
+name = "l0_card_bench"
+root = "Bench.NumOpt.L0CardBench"
+
 # Baochip-1x Tier-1 JIT-attested SHA-256, 12-wrapper audit, Layer-4 composition & CEC suite.
 [[lean_lib]]
 name = "Bao1xNetlistCore"
@@ -358,3 +367,26 @@ root = "Bao1xBioNetlist.BioLiveLeafCec"
 [[lean_lib]]
 name = "Bao1xBioLiveLeafThm"
 roots = ["Bao1xBioNetlist.BioLivePioDividerThm"]
+
+# Baochip-1x BIO Wave-3 W3-B ARiSCA multiplier verification: CI-safe synthetic 4x4 test & opt-in
+# live x86-64 JIT closure of all four fabricated 33x33->64 multipliers (NOT in defaultTargets).
+[[lean_exe]]
+name = "bio_mul_arisca_test"
+root = "Bao1xBioNetlist.BioMulAriscaTest"
+
+[[lean_lib]]
+name = "Bao1xBioMulAriscaLive"
+roots = ["Bao1xBioNetlist.BioMulAriscaLive"]
+
+[[lean_exe]]
+name = "bio_mul_arisca_live"
+root = "Bao1xBioNetlist.BioMulAriscaLive"
+
+# Baochip-1x BIO Wave-3 whole-block alignment, W2AG lowering, simulation & sharding probe (opt-in).
+[[lean_exe]]
+name = "bio_whole_block_probe"
+root = "Bao1xBioNetlist.BioWholeBlockProbe"
+
+[[lean_exe]]
+name = "bio_live_batch2_cec"
+root = "Bao1xBioNetlist.BioLiveBatch2Cec"

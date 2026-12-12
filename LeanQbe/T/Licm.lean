@@ -93,6 +93,18 @@ inductive HoistBlocks : Type
   | cons (hd : HoistPlan) (tl : HoistBlocks) : HoistBlocks
 end
 
+@[expose] def HoistPlan.child1 : HoistPlan → HoistPlan
+  | .node1 p => p | _ => .leaf
+
+@[expose] def HoistPlan.child2 : HoistPlan → HoistPlan × HoistPlan
+  | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)
+
+@[expose] def HoistPlan.groupParts : HoistPlan → List HoistOp × HoistBlocks × HoistPlan
+  | .groupNode hs bsP kP => (hs, bsP, kP) | _ => ([], .nil, .leaf)
+
+@[expose] def HoistBlocks.uncons : HoistBlocks → HoistPlan × HoistBlocks
+  | .cons ph pt => (ph, pt) | .nil => (.leaf, .nil)
+
 mutual
 /-- True iff any `.group` in the plan schedules at least one hoisted operation. -/
 @[expose] def HoistPlan.hasHoists : HoistPlan → Bool
@@ -118,16 +130,15 @@ namespace Licm
 mutual
 /-- Collect deduplicated local jump targets in `[shift, shift + m)`, shifted back to `[0, m)`. -/
 @[expose] def collectLocalJumps (shift m : Nat) {rs : List Ty} : TFlat rs → List Nat → List Nat
-  | .let_ _ k, acc | .roAddr _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k _, acc
-  | .callTable _ _ _ _ k, acc | .stackalloc _ _ _ _ k, acc =>
-    collectLocalJumps shift m k acc
+  | .let_ _ k, acc | .roAddr _ k, acc | .fnAddr _ k, acc | .load _ _ k, acc | .store _ _ k, acc
+  | .call _ _ _ k _, acc | .callTable _ _ _ _ k, acc | .callInd _ _ _ k, acc
+  | .stackalloc _ _ _ _ k, acc => collectLocalJumps shift m k acc
   | .jnz _ t e, acc => collectLocalJumps shift m e (collectLocalJumps shift m t acc)
-  | .jump j _, acc =>
-    if shift ≤ j && j < shift + m then addUnique (j - shift) acc else acc
+  | .jump j _, acc => if shift ≤ j && j < shift + m then addUnique (j - shift) acc else acc
   | .ret _, acc | .exit _ _, acc | .hlt, acc => acc
   | .group (sig := sig) bodies k, acc =>
-    let shift' := shift + sig.length
-    collectLocalJumps shift' m k (collectLocalJumpsB shift' m bodies acc)
+    collectLocalJumps (shift + sig.length) m k
+      (collectLocalJumpsB (shift + sig.length) m bodies acc)
 
 /-- Block-list companion of `collectLocalJumps`. -/
 @[expose] def collectLocalJumpsB (shift m : Nat) {rs : List Ty} :
@@ -149,28 +160,34 @@ def computeLoopMask {rs : List Ty} {sig : List (List Ty)} (bodies : TBlocks rs s
   let m := sig.length
   let adj := buildBlockAdj m bodies
   adj.foldl (fun acc (lbl, succs) =>
-    let reach := reachFixpoint forwardReachStep adj m succs
-    if reach.contains lbl then lbl :: acc else acc) []
+    if (reachFixpoint forwardReachStep adj m succs).contains lbl then lbl :: acc else acc) []
 
 mutual
-/-- True iff `tf` contains any `.jump` targeting a label in `mask` (shifted by `shift`). -/
-@[expose] def hasJumpInMask (mask : List Nat) (shift : Nat) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k =>
-    hasJumpInMask mask shift k
-  | .jnz _ t e => hasJumpInMask mask shift t || hasJumpInMask mask shift e
-  | .jump j _ => shift ≤ j && mask.contains (j - shift)
-  | .ret _ | .exit _ _ | .hlt => false
+/-- True iff every `.jump j` at group label depth `d` satisfies `p d j`. -/
+@[expose] def allJumps (p : Nat → Nat → Bool) (d : Nat) {rs : List Ty} : TFlat rs → Bool
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k | .stackalloc _ _ _ _ k => allJumps p d k
+  | .jnz _ t e => allJumps p d t && allJumps p d e
+  | .jump j _ => p d j
+  | .ret _ | .exit _ _ | .hlt => true
   | .group (sig := sig) bodies k =>
-    let shift' := shift + sig.length
-    hasJumpInMaskB mask shift' bodies || hasJumpInMask mask shift' k
+    allJumpsB p (d + sig.length) bodies && allJumps p (d + sig.length) k
+
+/-- Block-list companion of `allJumps`. -/
+@[expose] def allJumpsB (p : Nat → Nat → Bool) (d : Nat) {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → Bool
+  | _, .nil => true
+  | _, .cons b bs => allJumps p d b && allJumpsB p d bs
+end
+
+/-- True iff `tf` contains any `.jump` targeting a label in `mask` (shifted by `shift`). -/
+@[expose] def hasJumpInMask (mask : List Nat) (shift : Nat) {rs : List Ty} (tf : TFlat rs) : Bool :=
+  !allJumps (fun d j => !(shift + d ≤ j && mask.contains (j - (shift + d)))) 0 tf
 
 /-- Block-list companion of `hasJumpInMask`. -/
-@[expose] def hasJumpInMaskB (mask : List Nat) (shift : Nat) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → Bool
-  | _, .nil => false
-  | _, .cons b bs => hasJumpInMask mask shift b || hasJumpInMaskB mask shift bs
-end
+@[expose] def hasJumpInMaskB (mask : List Nat) (shift : Nat) {rs : List Ty}
+    {sig : List (List Ty)} (tb : TBlocks rs sig) : Bool :=
+  !allJumpsB (fun d j => !(shift + d ≤ j && mask.contains (j - (shift + d)))) 0 tb
 
 /-- Collect local block label indices in `bodies` that directly jump to `outerMask`. -/
 @[expose] def directOuterReach (outerMask : List Nat) {rs : List Ty} :
@@ -203,6 +220,11 @@ inductive ReachBlocks : Type
   | cons (hd : ReachTree) (tl : ReachBlocks)
 end
 
+/-- Decompose a `ReachTree` node for straight-line constructors. -/
+@[expose] def roRtStep1 : ReachTree → Bool × ReachTree
+  | .node1 r rk => (r, rk)
+  | _ => (false, .leaf false)
+
 /-- Record outer variable indices (`idx ≥ depth`, normalized by `idx - depth`) in `s`. -/
 @[expose] def addOuterArg (depth : Nat) {t : Ty} : Arg K t → Trie Unit → Trie Unit
   | .var idx, s => if depth ≤ idx then s.insert (idx - depth) () else s
@@ -217,12 +239,14 @@ mutual
 /-- Collect distinct outer variable indices referenced inside `tf` relative to binder `depth`. -/
 @[expose] def collectOuter (depth : Nat) {rs : List Ty} : TFlat rs → Trie Unit → Trie Unit
   | .let_ (ts := ts) op k, s => collectOuter (depth + ts.length) k (addOuterArgs depth op.args s)
-  | .roAddr _ k, s => collectOuter (depth + 1) k s
+  | .roAddr _ k, s | .fnAddr _ k, s => collectOuter (depth + 1) k s
   | .load _ a k, s => collectOuter (depth + 1) k (addOuterArg depth a s)
   | .store v a k, s => collectOuter depth k (addOuterArg depth v (addOuterArg depth a s))
   | .call _ (bs := bs) args k _, s => collectOuter (depth + bs.length) k (addOuterArgs depth args s)
   | .callTable _ (bs := bs) idx args k, s =>
     collectOuter (depth + bs.length) k (addOuterArg depth idx (addOuterArgs depth args s))
+  | .callInd fn (bs := bs) args k, s =>
+    collectOuter (depth + bs.length) k (addOuterArg depth fn (addOuterArgs depth args s))
   | .stackalloc _ _ ts body k, s =>
     collectOuter (depth + ts.length) k (collectOuter (depth + 1) body s)
   | .jnz c t e, s => collectOuter depth e (collectOuter depth t (addOuterArg depth c s))
@@ -260,8 +284,8 @@ suppressing `.let_` hoist flags on cold-branch comparisons (`jnzD ≥ 2`) when `
     let (rkReach, rk) := buildReachWith highPress jnzD mask k
     let skip := highPress && Nat.ble 2 jnzD && isColdSkipOp op.code
     (rkReach, .node1 (rkReach && !skip) rk)
-  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k
-  | .stackalloc _ _ _ _ k =>
+  | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k | .stackalloc _ _ _ _ k =>
     let (rkReach, rk) := buildReachWith highPress jnzD mask k
     (rkReach, .node1 rkReach rk)
   | .jnz _ t e =>
@@ -336,9 +360,8 @@ abbrev PlanTbl := GvnTbl (fun _ => Unit)
   | .imm c => .imm c
 
 /-- Tuple companion of `mapIdxArg`. -/
-@[expose] def mapIdxArgs (env : List Nat) : {ts : List Ty} → Tup (Arg K) ts → Tup (Arg K) ts
-  | [], () => ()
-  | _ :: _, (a, as) => (mapIdxArg env a, mapIdxArgs env as)
+abbrev mapIdxArgs (env : List Nat) {ts : List Ty} : Tup (Arg K) ts → Tup (Arg K) ts :=
+  tupMapArg fun _ => mapIdxArg env
 
 /-- Resolve a de Bruijn index operand to an invariant level (`some`) or fail on loop-variant
 variables. -/
@@ -370,53 +393,36 @@ backedge-reaching paths into `st.hoistsRev` (in reverse topological order). -/
 @[expose] def scanTFlat {rs : List Ty} (senv : List (Option Nat)) (rt : ReachTree) :
     TFlat rs → ScanState → ScanState
   | .let_ (ts := ts) op k, st =>
-    let (reaches, rk) := match rt with | .node1 r rk => (r, rk) | _ => (false, .leaf false)
+    let (reaches, rk) := roRtStep1 rt
     if op.code.isLicmPure then
       match scanIdxArgs senv op.args with
       | some kArgs =>
         match st.tbl.find op.sig ts op.code kArgs with
-        | some cached =>
-          scanTFlat (pushTupSome (planLevels cached) senv) rk k st
+        | some cached => scanTFlat (pushTupSome (planLevels cached) senv) rk k st
         | none =>
           if reaches then
-            let h : HoistOp := ⟨op.sig, ts, op.code, kArgs⟩
-            let pvs := freshPlanVals ts st.next
             let st' : ScanState :=
-              ⟨st.next + ts.length, st.tbl.insert op.sig ts op.code kArgs pvs, h :: st.hoistsRev⟩
+              ⟨st.next + ts.length,
+                st.tbl.insert op.sig ts op.code kArgs (freshPlanVals ts st.next),
+                ⟨op.sig, ts, op.code, kArgs⟩ :: st.hoistsRev⟩
             scanTFlat (pushTupSome (Tup.levels ts st.next) senv) rk k st'
-          else
-            scanTFlat (pushNones ts.length senv) rk k st
+          else scanTFlat (pushNones ts.length senv) rk k st
       | none => scanTFlat (pushNones ts.length senv) rk k st
-    else
-      scanTFlat (pushNones ts.length senv) rk k st
-  | .roAddr _ k, st | .load _ _ k, st =>
-    let rk := match rt with | .node1 _ rk => rk | _ => .leaf false
-    scanTFlat (none :: senv) rk k st
-  | .store _ _ k, st =>
-    let rk := match rt with | .node1 _ rk => rk | _ => .leaf false
-    scanTFlat senv rk k st
-  | .call _ bs _ k _, st =>
-    let rk := match rt with | .node1 _ rk => rk | _ => .leaf false
-    scanTFlat (pushNones bs.length senv) rk k st
-  | .callTable _ bs _ _ k, st =>
-    let rk := match rt with | .node1 _ rk => rk | _ => .leaf false
-    scanTFlat (pushNones bs.length senv) rk k st
-  | .stackalloc _ _ ts _ k, st =>
-    let rk := match rt with | .node1 _ rk => rk | _ => .leaf false
-    scanTFlat (pushNones ts.length senv) rk k st
+    else scanTFlat (pushNones ts.length senv) rk k st
+  | .roAddr _ k, st | .fnAddr _ k, st | .load _ _ k, st =>
+    scanTFlat (none :: senv) (roRtStep1 rt).2 k st
+  | .store _ _ k, st => scanTFlat senv (roRtStep1 rt).2 k st
+  | .call _ bs _ k _, st | .callTable _ bs _ _ k, st | .callInd _ bs _ k, st
+  | .stackalloc _ _ bs _ k, st =>
+    scanTFlat (pushNones bs.length senv) (roRtStep1 rt).2 k st
   | .jnz _ t e, st =>
-    let (rt1, rt2) := match rt with
-      | .node2 _ rt1 rt2 => (rt1, rt2)
-      | _ => (.leaf false, .leaf false)
-    let st1 := scanTFlat senv rt1 t st
-    scanTFlat senv rt2 e st1
+    let (rt1, rt2) :=
+      match rt with | .node2 _ rt1 rt2 => (rt1, rt2) | _ => (.leaf false, .leaf false)
+    scanTFlat senv rt2 e (scanTFlat senv rt1 t st)
   | .jump _ _, st | .ret _, st | .exit _ _, st | .hlt, st => st
   | .group bodies k, st =>
-    let (rbs, rk) := match rt with
-      | .groupNode _ rbs rk => (rbs, rk)
-      | _ => (.nil, .leaf false)
-    let st1 := scanTBlocksAll senv rbs bodies st
-    scanTFlat senv rk k st1
+    let (rbs, rk) := match rt with | .groupNode _ rbs rk => (rbs, rk) | _ => (.nil, .leaf false)
+    scanTFlat senv rk k (scanTBlocksAll senv rbs bodies st)
 
 /-- Scan every block of a nested `.group` inside an enclosing loop body. -/
 @[expose] def scanTBlocksAll {rs : List Ty} (senv : List (Option Nat)) :
@@ -424,8 +430,7 @@ backedge-reaching paths into `st.hoistsRev` (in reverse topological order). -/
   | _, _, .nil, st => st
   | ts :: _, rbs, .cons b bs, st =>
     let (rh, rt) := match rbs with | .cons rh rt => (rh, rt) | _ => (.leaf false, .nil)
-    let st1 := scanTFlat (pushNones ts.length senv) rh b st
-    scanTBlocksAll senv rt bs st1
+    scanTBlocksAll senv rt bs (scanTFlat (pushNones ts.length senv) rh b st)
 end
 
 /-- Scan only the looping blocks (`loopMask`) of the current loop `.group`. -/
@@ -435,9 +440,7 @@ end
   | ts :: sig, rbs, .cons b bs, st =>
     let (rh, rt) := match rbs with | .cons rh rt => (rh, rt) | _ => (.leaf false, .nil)
     let st1 :=
-      if loopMask.contains sig.length then
-        scanTFlat (pushNones ts.length senv) rh b st
-      else st
+      if loopMask.contains sig.length then scanTFlat (pushNones ts.length senv) rh b st else st
     scanLoopBlocks loopMask senv rt bs st1
 
 mutual
@@ -446,17 +449,12 @@ outer-loop hoists propagate cleanly into nested loops. -/
 @[expose] def analyzeTFlat {rs : List Ty} (next : Nat) (env : List Nat) (tbl : PlanTbl) :
     TFlat rs → HoistPlan
   | .let_ (ts := ts) op k =>
-    let kArgs := mapIdxArgs env op.args
-    match tbl.find op.sig ts op.code kArgs with
-    | some cached =>
-      .node1 (analyzeTFlat next (pushTupK (planLevels cached) env) tbl k)
-    | none =>
-      .node1 (analyzeTFlat (next + ts.length) (pushLevels ts.length next env) tbl k)
-  | .roAddr _ k | .load _ _ k => .node1 (analyzeTFlat (next + 1) (next :: env) tbl k)
+    match tbl.find op.sig ts op.code (mapIdxArgs env op.args) with
+    | some cached => .node1 (analyzeTFlat next (pushTupK (planLevels cached) env) tbl k)
+    | none => .node1 (analyzeTFlat (next + ts.length) (pushLevels ts.length next env) tbl k)
+  | .roAddr _ k | .fnAddr _ k | .load _ _ k => .node1 (analyzeTFlat (next + 1) (next :: env) tbl k)
   | .store _ _ k => .node1 (analyzeTFlat next env tbl k)
-  | .call _ bs _ k _ =>
-    .node1 (analyzeTFlat (next + bs.length) (pushLevels bs.length next env) tbl k)
-  | .callTable _ bs _ _ k =>
+  | .call _ bs _ k _ | .callTable _ bs _ _ k | .callInd _ bs _ k =>
     .node1 (analyzeTFlat (next + bs.length) (pushLevels bs.length next env) tbl k)
   | .stackalloc _ _ ts body k =>
     .node2 (analyzeTFlat (next + 1) (next :: env) tbl body)
@@ -470,8 +468,7 @@ outer-loop hoists propagate cleanly into nested loops. -/
     else
       let rbs := (buildReachB loopMask bodies).2
       let st := scanLoopBlocks loopMask (env.map some) rbs bodies ⟨next, tbl, []⟩
-      let hoists := st.hoistsRev.reverse
-      .groupNode hoists (analyzeTBlocks st.next env st.tbl bodies)
+      .groupNode st.hoistsRev.reverse (analyzeTBlocks st.next env st.tbl bodies)
         (analyzeTFlat st.next env st.tbl k)
 
 /-- Block-list companion of `analyzeTFlat`. -/
@@ -502,12 +499,7 @@ abbrev VEnv (V : Ty → Type) := Trie ((t : Ty) × V t)
 /-- Resolve a symbolic operand `Arg K t` against the lexical variable environment `env`. -/
 @[expose] def resolveArg {V : Ty → Type} (env : VEnv V) {t : Ty} : Arg K t → Option (Arg V t)
   | .var lvl =>
-    match env.find? lvl with
-    | some ⟨t', v⟩ =>
-      match castTy t' t v with
-      | some v' => some (.var v')
-      | none => none
-    | none => none
+    match env.find? lvl with | some ⟨t', v⟩ => (castTy t' t v).map Arg.var | none => none
   | .imm c => some (.imm c)
 
 /-- Tuple companion of `resolveArg`. -/
@@ -535,13 +527,10 @@ abbrev VEnv (V : Ty → Type) := Trie ((t : Ty) × V t)
         match resolveArgs env h.args with
         | some vArgs =>
           .let_ ⟨h.code, vArgs⟩ fun xs =>
-            let gs := freshGVals h.ts xs next
-            let env' := envInsertTup env next xs
-            let tbl' := tbl.insert h.sig h.ts h.code h.args gs
-            emitHoists rest (next + h.ts.length) env' tbl' cont
+            emitHoists rest (next + h.ts.length) (envInsertTup env next xs)
+              (tbl.insert h.sig h.ts h.code h.args (freshGVals h.ts xs next)) cont
         | none => emitHoists rest next env tbl cont
-    else
-      emitHoists rest next env tbl cont
+    else emitHoists rest next env tbl cont
 
 mutual
 /-- Verified PHOAS LICM sweep: emits validated `HoistOp` prefixes before `.group` nodes and
@@ -550,56 +539,52 @@ replaces matching pure-total `.let_` bindings inside loops via `tbl`. -/
     (next : Nat) (env : VEnv V) (tbl : GvnTbl V) (plan : HoistPlan) :
     Expr (GVal V) L rs → Expr V L rs
   | .let_ (ts := ts) op k =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    let kArgs := tupGKey op.args
-    match tbl.find op.sig ts op.code kArgs with
+    let kPlan := plan.child1
+    match tbl.find op.sig ts op.code (tupGKey op.args) with
     | some cached => licmSweep next env tbl kPlan (k cached)
     | none =>
       .let_ ⟨op.code, tupGOut op.args⟩ fun xs =>
         licmSweep (next + ts.length) (envInsertTup env next xs) tbl kPlan
           (k (freshGVals ts xs next))
   | .roAddr sym k =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
     .roAddr sym fun p =>
-      licmSweep (next + 1) (env.insert next ⟨i64, p⟩) tbl kPlan (k (p, next))
+      licmSweep (next + 1) (env.insert next ⟨i64, p⟩) tbl plan.child1 (k (p, next))
+  | .fnAddr sym k =>
+    .fnAddr sym fun p =>
+      licmSweep (next + 1) (env.insert next ⟨i64, p⟩) tbl plan.child1 (k (p, next))
   | .load t a k =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
     .load t a.gout fun v =>
-      licmSweep (next + 1) (env.insert next ⟨t, v⟩) tbl kPlan (k (v, next))
-  | .store v a k =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    .store v.gout a.gout (licmSweep next env tbl kPlan k)
+      licmSweep (next + 1) (env.insert next ⟨t, v⟩) tbl plan.child1 (k (v, next))
+  | .store v a k => .store v.gout a.gout (licmSweep next env tbl plan.child1 k)
   | .call f (bs := bs) (hint := h) args k =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
     .call f (hint := h) (tupGOut args) fun xs =>
-      licmSweep (next + bs.length) (envInsertTup env next xs) tbl kPlan
+      licmSweep (next + bs.length) (envInsertTup env next xs) tbl plan.child1
         (k (freshGVals bs xs next))
   | .callTable ctbl (bs := bs) idx args k =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
     .callTable ctbl idx.gout (tupGOut args) fun xs =>
-      licmSweep (next + bs.length) (envInsertTup env next xs) tbl kPlan
+      licmSweep (next + bs.length) (envInsertTup env next xs) tbl plan.child1
+        (k (freshGVals bs xs next))
+  | .callInd (bs := bs) fn args k =>
+    .callInd fn.gout (tupGOut args) fun xs =>
+      licmSweep (next + bs.length) (envInsertTup env next xs) tbl plan.child1
         (k (freshGVals bs xs next))
   | .stackalloc size align (ts := ts) body k =>
-    let (pb, pk) := match plan with | .node2 pb pk => (pb, pk) | _ => (.leaf, .leaf)
+    let (pb, pk) := plan.child2
     .stackalloc size align
       (fun p d => licmSweep (next + 1) (env.insert next ⟨i64, p⟩) tbl pb (body (p, next) d))
-      (fun xs =>
-        licmSweep (next + ts.length) (envInsertTup env next xs) tbl pk
-          (k (freshGVals ts xs next)))
+      (fun xs => licmSweep (next + ts.length) (envInsertTup env next xs) tbl pk
+        (k (freshGVals ts xs next)))
   | .jnz c t e =>
-    let (pt, pe) := match plan with | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)
+    let (pt, pe) := plan.child2
     .jnz c.gout (licmSweep next env tbl pt t) (licmSweep next env tbl pe e)
   | .jump j args => .jump j (tupGOut args)
   | .ret vs => .ret (tupGOut vs)
   | .exit f args => .exit f (tupGOut args)
   | .hlt => .hlt
   | .group bodies k =>
-    let (hoists, bsPlan, kPlan) := match plan with
-      | .groupNode hs bsP kP => (hs, bsP, kP)
-      | _ => ([], .nil, .leaf)
+    let (hoists, bsPlan, kPlan) := plan.groupParts
     emitHoists hoists next env tbl fun next' env' tbl' =>
-      .group
-        (fun Js => licmSweepB next' env' tbl' bsPlan (bodies Js))
+      .group (fun Js => licmSweepB next' env' tbl' bsPlan (bodies Js))
         (fun Js => licmSweep next' env' tbl' kPlan (k Js))
 
 /-- Block-list companion of `licmSweep`. -/
@@ -608,10 +593,9 @@ replaces matching pure-total `.let_` bindings inside loops via `tbl`. -/
     {sig : List (List Ty)} → Blocks (GVal V) L rs sig → Blocks V L rs sig
   | _, .nil => .nil
   | _, .cons (ts := ts) b bs =>
-    let (ph, pt) := match bsPlan with | .cons ph pt => (ph, pt) | _ => (.leaf, .nil)
-    .cons
-      (fun xs => licmSweep (next + ts.length) (envInsertTup env next xs) tbl ph
-        (b (freshGVals ts xs next)))
+    let (ph, pt) := bsPlan.uncons
+    .cons (fun xs => licmSweep (next + ts.length) (envInsertTup env next xs) tbl ph
+      (b (freshGVals ts xs next)))
       (licmSweepB next env tbl pt bs)
 end
 
@@ -637,6 +621,21 @@ inductive RoBlocks : Type
   | cons (hd : RoPlan) (tl : RoBlocks) : RoBlocks
 end
 
+@[expose] def RoPlan.child1 : RoPlan → RoPlan
+  | .node1 p => p | _ => .leaf
+
+@[expose] def RoPlan.childLoad : RoPlan → RoPlan
+  | .fwdLoad _ p | .node1 p => p | _ => .leaf
+
+@[expose] def RoPlan.child2 : RoPlan → RoPlan × RoPlan
+  | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)
+
+@[expose] def RoPlan.groupParts : RoPlan → List HoistLoad × RoBlocks × RoPlan
+  | .groupNode hs bsP kP => (hs, bsP, kP) | _ => ([], .nil, .leaf)
+
+@[expose] def RoBlocks.uncons : RoBlocks → RoPlan × RoBlocks
+  | .cons hd tl => (hd, tl) | .nil => (.leaf, .nil)
+
 mutual
 /-- True iff `p` performs at least one load hoist or forwarded load. -/
 @[expose] def RoPlan.hasChanges : RoPlan → Bool
@@ -657,31 +656,21 @@ namespace Licm
 /-- Maximum outer live-in variables for hoisting guaranteed header loads into preheader. -/
 @[expose] def roLoadPressCap : Nat := 12
 
-mutual
 /-- True iff `tf` contains no `.jump j` with `lo ≤ j ∧ j < hi`. -/
-@[expose] def noJumpInRange (lo hi : Nat) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k =>
-    noJumpInRange lo hi k
-  | .jnz _ t e => noJumpInRange lo hi t && noJumpInRange lo hi e
-  | .jump j _ => !(Nat.ble lo j && Nat.blt j hi)
-  | .ret _ | .exit _ _ | .hlt => true
-  | .group (sig := sig) bodies k =>
-    noJumpInRangeB (lo + sig.length) (hi + sig.length) bodies &&
-    noJumpInRange (lo + sig.length) (hi + sig.length) k
+@[expose] def noJumpInRange (lo hi : Nat) {rs : List Ty} (tf : TFlat rs) : Bool :=
+  allJumps (fun d j => !(Nat.ble (lo + d) j && Nat.blt j (hi + d))) 0 tf
 
 /-- Block-list companion of `noJumpInRange`. -/
-@[expose] def noJumpInRangeB (lo hi : Nat) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → Bool
-  | _, .nil => true
-  | _, .cons b bs => noJumpInRange lo hi b && noJumpInRangeB lo hi bs
-end
+@[expose] def noJumpInRangeB (lo hi : Nat) {rs : List Ty} {sig : List (List Ty)}
+    (tb : TBlocks rs sig) : Bool :=
+  allJumpsB (fun d j => !(Nat.ble (lo + d) j && Nat.blt j (hi + d))) 0 tb
 
 mutual
 /-- True iff no `.store` or `.call` in `tf` can reach a `.jump j` with `lo ≤ j ∧ j < hi`. -/
 @[expose] def memCleanReaches (lo hi : Nat) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k => memCleanReaches lo hi k
-  | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k => memCleanReaches lo hi k
+  | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k | .callInd _ _ _ k
+  | .stackalloc _ _ _ _ k =>
     noJumpInRange lo hi k
   | .jnz _ t e => memCleanReaches lo hi t && memCleanReaches lo hi e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
@@ -704,12 +693,8 @@ end
   | (t', a', v') :: rest => if t' == t && a' == alvl then some v' else lookupLd t alvl rest
 
 /-- Map a `.bits 64` address arg through `senv` (outer levels or `none` for local/variant). -/
-@[expose] def mapRoAddr (senv : List (Option Nat)) : Arg K (.bits 64) → Option (Arg K (.bits 64))
-  | .imm c => some (.imm c)
-  | .var idx =>
-    match listGet? senv idx with
-    | some (some lvl) => some (.var lvl)
-    | _ => none
+abbrev mapRoAddr (senv : List (Option Nat)) : Arg K (.bits 64) → Option (Arg K (.bits 64)) :=
+  scanIdxArg senv
 
 /-- Collect safe invariant loads along a straight-line prefix (`isLicmPure` `.let_` + invariant
 `.load`s), stopping at any branch/mem-op/variant-load or non-pure op, returning
@@ -718,23 +703,19 @@ end
     (ldTbl : List (Ty × Nat × Nat)) {rs : List Ty} :
     TFlat rs → List HoistLoad × List (Ty × Nat × Nat) × Option Nat
   | .let_ (ts := ts) op k =>
-    if op.code.isLicmPure then
-      scanPrefixLoads cap next (pushNones ts.length senv) ldTbl k
+    if op.code.isLicmPure then scanPrefixLoads cap next (pushNones ts.length senv) ldTbl k
     else ([], ldTbl, none)
   | .load t a k =>
     match mapRoAddr senv a with
     | some ka =>
       let already? := match ka with | .var alvl => lookupLd t alvl ldTbl | .imm _ => none
       match already? with
-      | some vlvl =>
-        scanPrefixLoads cap next (some vlvl :: senv) ldTbl k
+      | some vlvl => scanPrefixLoads cap next (some vlvl :: senv) ldTbl k
       | none =>
-        if Nat.ble cap 0 then
-          ([], ldTbl, none)
+        if Nat.ble cap 0 then ([], ldTbl, none)
         else
           let ldTbl' := match ka with | .var alvl => (t, alvl, next) :: ldTbl | .imm _ => ldTbl
-          let (hs, lds, jmp?) :=
-            scanPrefixLoads (cap - 1) (next + 1) (some next :: senv) ldTbl' k
+          let (hs, lds, jmp?) := scanPrefixLoads (cap - 1) (next + 1) (some next :: senv) ldTbl' k
           (⟨t, ka⟩ :: hs, lds, jmp?)
     | none => ([], ldTbl, none)
   | .jump i _ => ([], ldTbl, some i)
@@ -747,10 +728,32 @@ end
   | ts :: _, .cons b _, 0 => some (ts.length, b)
   | _ :: _, .cons _ bs, n + 1 => getBlock? bs n
 
-/-- Decompose a `ReachTree` node for straight-line constructors. -/
-@[expose] def roRtStep1 : ReachTree → Bool × ReachTree
-  | .node1 r rk => (r, rk)
-  | _ => (false, .leaf false)
+/-- Step optional `ReachTree` across a single straight-line constructor. -/
+@[expose] def roStepLoop1 (inLoop : Option ReachTree) : Option ReachTree :=
+  inLoop.map fun rt => (roRtStep1 rt).2
+
+/-- Plan read-only prefix load hoists for a clean loop `.group`, hoisting from entry `k` and
+(when budget remains and `k` jumps directly to a local block) from that target block. -/
+@[expose] def planGroupRoHoists {rs : List Ty} {sig : List (List Ty)}
+    (lowPress : Bool) (budget next : Nat) (env : List Nat) (ldTbl : List (Ty × Nat × Nat))
+    (bodies : TBlocks rs sig) (k : TFlat rs) : List HoistLoad × List (Ty × Nat × Nat) :=
+  if !lowPress then ([], ldTbl)
+  else
+    let senv := env.map some
+    let (hsE, ldE, jmp?) := scanPrefixLoads budget next senv ldTbl k
+    let rem := budget - hsE.length
+    let getBlk := fun j =>
+      if Nat.blt j sig.length then getBlock? bodies (sig.length - 1 - j) else none
+    let (hsB, ldB) :=
+      if Nat.blt 0 rem then
+        match jmp?.bind getBlk with
+        | some (nPars, b) =>
+          let (hs2, ld2, _) :=
+            scanPrefixLoads rem (next + hsE.length) (pushNones nPars senv) ldE b
+          (hs2, ld2)
+        | none => ([], ldE)
+      else ([], ldE)
+    (hsE ++ hsB, ldB)
 
 mutual
 /-- Top-down read-only loop load hoist and dominating load forwarding planner.
@@ -759,11 +762,10 @@ so cold exit paths never extend live ranges across the loop. -/
 @[expose] def analyzeRoTFlat {rs : List Ty} (next : Nat) (env : List Nat)
     (ldTbl : List (Ty × Nat × Nat)) (inLoop : Option ReachTree) : TFlat rs → RoPlan
   | .let_ (ts := ts) _ k =>
-    let inL' := inLoop.map (fun rt => (roRtStep1 rt).2)
-    .node1 (analyzeRoTFlat (next + ts.length) (pushLevels ts.length next env) ldTbl inL' k)
-  | .roAddr _ k =>
-    let inL' := inLoop.map (fun rt => (roRtStep1 rt).2)
-    .node1 (analyzeRoTFlat (next + 1) (next :: env) ldTbl inL' k)
+    .node1 (analyzeRoTFlat (next + ts.length) (pushLevels ts.length next env)
+      ldTbl (roStepLoop1 inLoop) k)
+  | .roAddr _ k | .fnAddr _ k =>
+    .node1 (analyzeRoTFlat (next + 1) (next :: env) ldTbl (roStepLoop1 inLoop) k)
   | .load t a k =>
     let (allowFwd, inL') := match inLoop with
       | none => (true, none)
@@ -774,19 +776,14 @@ so cold exit paths never extend live ranges across the loop. -/
     | none =>
       let ldTbl' := match alvl? with | some alvl => (t, alvl, next) :: ldTbl | none => ldTbl
       .node1 (analyzeRoTFlat (next + 1) (next :: env) ldTbl' inL' k)
-  | .store _ _ k =>
-    let inL' := inLoop.map (fun rt => (roRtStep1 rt).2)
-    .node1 (analyzeRoTFlat next env [] inL' k)
-  | .call _ (bs := bs) _ k _ =>
-    let inL' := inLoop.map (fun rt => (roRtStep1 rt).2)
-    .node1 (analyzeRoTFlat (next + bs.length) (pushLevels bs.length next env) [] inL' k)
-  | .callTable _ (bs := bs) _ _ k =>
-    let inL' := inLoop.map (fun rt => (roRtStep1 rt).2)
-    .node1 (analyzeRoTFlat (next + bs.length) (pushLevels bs.length next env) [] inL' k)
+  | .store _ _ k => .node1 (analyzeRoTFlat next env [] (roStepLoop1 inLoop) k)
+  | .call _ (bs := bs) _ k _ | .callTable _ (bs := bs) _ _ k | .callInd _ (bs := bs) _ k =>
+    .node1 (analyzeRoTFlat (next + bs.length) (pushLevels bs.length next env) []
+      (roStepLoop1 inLoop) k)
   | .stackalloc _ _ ts body k =>
-    let inL' := inLoop.map (fun rt => (roRtStep1 rt).2)
     .node2 (analyzeRoTFlat (next + 1) (next :: env) [] none body)
-      (analyzeRoTFlat (next + ts.length) (pushLevels ts.length next env) [] inL' k)
+      (analyzeRoTFlat (next + ts.length) (pushLevels ts.length next env) []
+        (roStepLoop1 inLoop) k)
   | .jnz _ t e =>
     let (inT, inE) := match inLoop with
       | some (.node2 _ rt re) => (some rt, some re)
@@ -798,42 +795,23 @@ so cold exit paths never extend live ranges across the loop. -/
     let loopMask := computeLoopMask bodies
     let inK := inLoop.map (fun rt => match rt with | .groupNode _ _ rk => rk | _ => .leaf false)
     let cleanGroup :=
-      Nat.blt 0 sig.length &&
-      memCleanReachesB 0 sig.length bodies &&
-      memCleanReaches 0 sig.length k
+      Nat.blt 0 sig.length && memCleanReachesB 0 sig.length bodies && memCleanReaches 0 sig.length k
     if !cleanGroup then
       .groupNode [] (analyzeRoTBlocks next env [] .nil false bodies)
         (analyzeRoTFlat next env ldTbl inK k)
     else if loopMask.isEmpty then
-      let rbsSub := match inLoop with
-        | some (.groupNode _ rbs _) => rbs
-        | _ => .nil
+      let rbsSub := match inLoop with | some (.groupNode _ rbs _) => rbs | _ => .nil
       .groupNode [] (analyzeRoTBlocks next env ldTbl rbsSub inLoop.isSome bodies)
         (analyzeRoTFlat next env ldTbl inK k)
     else
       let outerCard := trieCard (collectOuterB 0 bodies .empty)
       let lowPress := Nat.blt outerCard roLoadPressCap
       let budget := if lowPress then roLoadPressCap - outerCard else 0
-      let senv := env.map some
-      let (hsE, ldE, jmp?) :=
-        if lowPress then scanPrefixLoads budget next senv ldTbl k else ([], ldTbl, none)
-      let nextE := next + hsE.length
-      let rem := budget - hsE.length
-      let (hsB, ldB) :=
-        if Nat.blt 0 rem then
-          let getBlk := fun j =>
-            if Nat.blt j sig.length then getBlock? bodies (sig.length - 1 - j) else none
-          match jmp?.bind getBlk with
-          | some (nPars, b) =>
-            let (hs2, ld2, _) := scanPrefixLoads rem nextE (pushNones nPars senv) ldE b
-            (hs2, ld2)
-          | none => ([], ldE)
-        else ([], ldE)
-      let hoists := hsE ++ hsB
+      let (hoists, ldB) := planGroupRoHoists lowPress budget next env ldTbl bodies k
       let next' := next + hoists.length
       let rbsLoop := (buildReachWithB false 0 loopMask bodies).2
-      let bsLd := if lowPress then ldB else []
-      .groupNode hoists (analyzeRoTBlocks next' env bsLd rbsLoop true bodies)
+      .groupNode hoists
+        (analyzeRoTBlocks next' env (if lowPress then ldB else []) rbsLoop true bodies)
         (analyzeRoTFlat next' env ldB inK k)
 
 /-- Block-list companion of `analyzeRoTFlat`. -/
@@ -843,8 +821,8 @@ so cold exit paths never extend live ranges across the loop. -/
   | _, .nil => .nil
   | ts :: _, .cons b bs =>
     let (rh, rtl) := match rbs with | .cons rh rtl => (rh, rtl) | _ => (.leaf false, .nil)
-    let inB := if gateReach then some rh else none
-    .cons (analyzeRoTFlat (next + ts.length) (pushLevels ts.length next env) ldTbl inB b)
+    .cons (analyzeRoTFlat (next + ts.length) (pushLevels ts.length next env) ldTbl
+        (if gateReach then some rh else none) b)
       (analyzeRoTBlocks next env ldTbl rtl gateReach bs)
 end
 
@@ -871,52 +849,45 @@ mutual
 @[expose] def roSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (env : VEnv V) (plan : RoPlan) : Expr V L rs → Expr V L rs
   | .let_ (ts := ts) op k =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    .let_ op fun xs => roSweep (next + ts.length) (envInsertTup env next xs) kPlan (k xs)
+    .let_ op fun xs => roSweep (next + ts.length) (envInsertTup env next xs) plan.child1 (k xs)
   | .roAddr sym k =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    .roAddr sym fun p => roSweep (next + 1) (env.insert next ⟨i64, p⟩) kPlan (k p)
+    .roAddr sym fun p => roSweep (next + 1) (env.insert next ⟨i64, p⟩) plan.child1 (k p)
+  | .fnAddr sym k =>
+    .fnAddr sym fun p => roSweep (next + 1) (env.insert next ⟨i64, p⟩) plan.child1 (k p)
   | .load t a k =>
+    let emit kPlan := .load t a fun v => roSweep (next + 1) (env.insert next ⟨t, v⟩) kPlan (k v)
     match plan with
     | .fwdLoad lvl kPlan =>
       match env.find? lvl with
-      | some ⟨t', v⟩ =>
-        if h : t' = t then roSweep next env kPlan (k (h ▸ v))
-        else .load t a fun v => roSweep (next + 1) (env.insert next ⟨t, v⟩) kPlan (k v)
-      | none => .load t a fun v => roSweep (next + 1) (env.insert next ⟨t, v⟩) kPlan (k v)
-    | _ =>
-      let kPlan := match plan with | .node1 p => p | _ => .leaf
-      .load t a fun v => roSweep (next + 1) (env.insert next ⟨t, v⟩) kPlan (k v)
-  | .store v a k =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
-    .store v a (roSweep next env kPlan k)
+      | some ⟨t', v⟩ => if h : t' = t then roSweep next env kPlan (k (h ▸ v)) else emit kPlan
+      | none => emit kPlan
+    | _ => emit plan.child1
+  | .store v a k => .store v a (roSweep next env plan.child1 k)
   | .call f (bs := bs) (hint := h) args k =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
     .call f (hint := h) args fun xs =>
-      roSweep (next + bs.length) (envInsertTup env next xs) kPlan (k xs)
+      roSweep (next + bs.length) (envInsertTup env next xs) plan.child1 (k xs)
   | .callTable ctbl (bs := bs) idx args k =>
-    let kPlan := match plan with | .node1 p => p | _ => .leaf
     .callTable ctbl idx args fun xs =>
-      roSweep (next + bs.length) (envInsertTup env next xs) kPlan (k xs)
+      roSweep (next + bs.length) (envInsertTup env next xs) plan.child1 (k xs)
+  | .callInd (bs := bs) fn args k =>
+    .callInd fn args fun xs =>
+      roSweep (next + bs.length) (envInsertTup env next xs) plan.child1 (k xs)
   | .stackalloc size align (ts := ts) body k =>
-    let (pb, pk) := match plan with | .node2 pb pk => (pb, pk) | _ => (.leaf, .leaf)
+    let (pb, pk) := plan.child2
     .stackalloc size align
       (fun p d => roSweep (next + 1) (env.insert next ⟨i64, p⟩) pb (body p d))
       (fun xs => roSweep (next + ts.length) (envInsertTup env next xs) pk (k xs))
   | .jnz c t e =>
-    let (tPlan, ePlan) := match plan with | .node2 tp ep => (tp, ep) | _ => (.leaf, .leaf)
+    let (tPlan, ePlan) := plan.child2
     .jnz c (roSweep next env tPlan t) (roSweep next env ePlan e)
   | .jump lbl args => .jump lbl args
   | .ret vs => .ret vs
   | .exit f args => .exit f args
   | .hlt => .hlt
   | .group bodies k =>
-    let (hoists, bsPlan, kPlan) := match plan with
-      | .groupNode hs bsP kP => (hs, bsP, kP)
-      | _ => ([], .nil, .leaf)
+    let (hoists, bsPlan, kPlan) := plan.groupParts
     emitRoHoists hoists next env fun next' env' =>
-      .group
-        (fun Js => roSweepB next' env' bsPlan (bodies Js))
+      .group (fun Js => roSweepB next' env' bsPlan (bodies Js))
         (fun Js => roSweep next' env' kPlan (k Js))
 
 /-- Block-list companion of `roSweep`. -/
@@ -925,7 +896,7 @@ mutual
     {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
   | _, .nil => .nil
   | ts :: _, .cons b bs =>
-    let (hdP, tlP) := match plan with | .cons hd tl => (hd, tl) | _ => (.leaf, .nil)
+    let (hdP, tlP) := plan.uncons
     .cons (fun xs => roSweep (next + ts.length) (envInsertTup env next xs) hdP (b xs))
       (roSweepB next env tlP bs)
 end

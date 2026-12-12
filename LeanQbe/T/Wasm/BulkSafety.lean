@@ -7,7 +7,8 @@ public import LeanQbe.T.Logic.Arith
 public import LeanQbe.T.LinkLfp
 public import LeanQbe.T.Module
 public import LeanQbe.T.InlineLemmas
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
+meta import LeanQbe.T.Logic.BvBitsTactics
 import LeanQbe.T.Wasm.WasmTactics
 meta import LeanQbe.T.Wasm.WasmTactics
 
@@ -32,7 +33,7 @@ public section
 
 namespace LeanQbe.T.Wasm
 
-open LeanQbe.T LeanQbe.T.LinkScc LeanQbe.T.ProofKit
+open LeanQbe.T LeanQbe.T.LinkScc LeanQbe.T.BvBits
 open scoped LeanQbe.T.FC
 
 /-! ## Equational `wp` & `Closed` Helpers -/
@@ -289,45 +290,46 @@ theorem auxBounds_toNat {idx32 : BitVec 32} {off32 : UInt32} {bytes auxBytes : N
     (hule : ((idx32.setWidth 64 + BitVec.ofNat 64 (off32.toNat + bytes)).ule
       (BitVec.ofNat 64 auxBytes)) = true) :
     idx32.toNat + off32.toNat + bytes ≤ auxBytes := by
+  let _ := haux
   have hoff : off32.toNat < 2 ^ 32 := off32.toBitVec.isLt
-  c0_bv_omega
+  c0_bv_bits
 
-theorem bv32_toNat_setWidth64 (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by c0_bv_omega
+theorem bv32_toNat_setWidth64 (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by c0_bv_bits
 theorem bv32_setWidth64_eq_ofNat (x : BitVec 32) :
-    x.setWidth 64 = BitVec.ofNat 64 x.toNat := by c0_bv_omega
+    x.setWidth 64 = BitVec.ofNat 64 x.toNat := by c0_bv_bits
 theorem bv64_add_noWrap_toNat {a b : BitVec 64} (hle : a.toNat ≤ (a + b).toNat) :
-    (a + b).toNat = a.toNat + b.toNat := by c0_bv_omega
+    (a + b).toNat = a.toNat + b.toNat := by c0_bv_bits
 
 theorem memBounds_end_toNat {idx32 : BitVec 32} {checkEnd : Nat} {memLen : BitVec 64}
     (hEnd : checkEnd ≤ 2 ^ 32 + 8)
     (hule : (idx32.setWidth 64 + BitVec.ofNat 64 checkEnd).ule memLen = true) :
-    idx32.toNat + checkEnd ≤ memLen.toNat := by c0_bv_omega
+    idx32.toNat + checkEnd ≤ memLen.toNat := by c0_bv_bits
 
 theorem u32Add_toNat {a b : BitVec 32} {memLen : BitVec 64}
     (hule : (a.setWidth 64 + b.setWidth 64).ule memLen = true) :
-    a.toNat + b.toNat ≤ memLen.toNat := by c0_bv_omega
+    a.toNat + b.toNat ≤ memLen.toNat := by c0_bv_bits
 
 theorem bv64_sub_ofNat_eq {x : BitVec 64} {k : Nat} (hk : k ≤ x.toNat) (hlt : k < 2 ^ 64) :
-    (x - BitVec.ofNat 64 k).toNat = x.toNat - k := by c0_bv_omega
+    (x - BitVec.ofNat 64 k).toNat = x.toNat - k := by c0_bv_bits
 
 theorem bv64_sub_ofNat_lt {x : BitVec 64} {k : Nat} (hk0 : 0 < k) (hk : k ≤ x.toNat)
-    (hlt : k < 2 ^ 64) : (x - BitVec.ofNat 64 k).toNat < x.toNat := by c0_bv_omega
+    (hlt : k < 2 ^ 64) : (x - BitVec.ofNat 64 k).toNat < x.toNat := by c0_bv_bits
 
-theorem bv64_ult_true {x y : BitVec 64} (h : x.ult y = true) : x.toNat < y.toNat := by c0_bv_omega
-theorem bv64_ult_false {x y : BitVec 64} (h : x.ult y = false) : y.toNat ≤ x.toNat := by c0_bv_omega
+theorem bv64_ult_true {x y : BitVec 64} (h : x.ult y = true) : x.toNat < y.toNat := by c0_bv_bits
+theorem bv64_ult_false {x y : BitVec 64} (h : x.ult y = false) : y.toNat ≤ x.toNat := by c0_bv_bits
 
 theorem bv64_sub_one_eq {x : BitVec 64} (hne : x ≠ 0#64) : (x - 1#64).toNat = x.toNat - 1 := by
-  c0_bv_omega
+  c0_bv_bits
 theorem bv64_sub_one_lt {x : BitVec 64} (hne : x ≠ 0#64) : (x - 1#64).toNat < x.toNat := by
-  c0_bv_omega
+  c0_bv_bits
 theorem vals_wasmAbi (ft : WFuncTy) (vc f : Arg Val T.i64)
     (ca : Tup (Arg Val) (ft.params.map WValTy.toTy)) :
     vals (ts := wasmAbiParams ft) (vc, f, ca) = (vc.val, f.val, vals ca) := rfl
 theorem arg_imm_val {t : Ty} (c : Val t) : (Arg.imm c).val = c := rfl
 theorem arg_var_val {t : Ty} (v : Val t) : (Arg.var v).val = v := rfl
 theorem bv64_ofNat_add_eq {a b : Nat} :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by c0_bv_omega
-theorem bv64_add_sub_cancel (x y : BitVec 64) : (x + y) - y = x := by c0_bv_omega
+    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by c0_bv_bits
+theorem bv64_add_sub_cancel (x y : BitVec 64) : (x + y) - y = x := by c0_bv_bits
 
 theorem bv64_ptr_add {base : BitVec 64} {a k : Nat} :
     (base + BitVec.ofNat 64 a) + BitVec.ofNat 64 k = base + BitVec.ofNat 64 (a + k) := by
@@ -335,7 +337,8 @@ theorem bv64_ptr_add {base : BitVec 64} {a k : Nat} :
 
 theorem bv64_ptr_sub_ofNat {base : BitVec 64} {a k : Nat} (hk : k ≤ a) (hklt : k < 2 ^ 64) :
     (base + BitVec.ofNat 64 a) - BitVec.ofNat 64 k = base + BitVec.ofNat 64 (a - k) := by
-  rw [← show BitVec.ofNat 64 (a - k) + BitVec.ofNat 64 k = BitVec.ofNat 64 a by c0_bv_omega,
+  let _ := hklt
+  rw [← show BitVec.ofNat 64 (a - k) + BitVec.ofNat 64 k = BitVec.ofNat 64 a by c0_bv_bits,
     ← BitVec.add_assoc, bv64_add_sub_cancel]
 
 theorem bv64_ptr_sub_one {base : BitVec 64} {a : Nat} (ha : 0 < a) :
@@ -368,7 +371,7 @@ theorem wp_mkStatusTrapExpr {Γ : Env} {X : XPost} {hasMem : Bool}
   dsimp only [mkStatusTrapExpr]; rw [wp_ret_]; exact ⟨hs, hf, curLen, hlen, hm⟩
 
 theorem bv32_ofNat64_toNat (x : BitVec 32) : (BitVec.ofNat 64 x.toNat).toNat = x.toNat := by
-  c0_bv_omega
+  c0_bv_bits
 
 macro "wasm_wp_let" : tactic => `(tactic| (
   first
@@ -641,7 +644,7 @@ theorem emitAuxBounds_wp {Γ : Env} {X : XPost} {hasMem : Bool}
   refine ⟨fun hin => ?_, fun _ => wp_mkTrapExpr retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm⟩
   wasm_wp_lets
   rw [hab, show auxBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
-    auxBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_omega]
+    auxBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_bits]
   exact hk (auxBounds_toNat hb haux hin)
 
 theorem wp_wasm_aux_load {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {hasMem : Bool}
@@ -673,7 +676,7 @@ theorem emitMemAddrUnchecked_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     wp Γ Q X (emitMemAddrUnchecked mb idx arg k) mem := by
   dsimp only [emitMemAddrUnchecked]; wasm_wp_lets
   rw [hmb, show memBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
-      memBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_omega]
+      memBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_bits]
   exact hk
 
 theorem emitMemBounds_wp {Γ : Env} {X : XPost}
@@ -695,7 +698,7 @@ theorem emitMemBounds_wp {Γ : Env} {X : XPost}
     (fun _ _ m' ⟨hmEq, hLe⟩ => by
       subst hmEq; dsimp only [Blocks.get_here]; wasm_wp_lets
       rw [hmb, show memBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
-          memBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_omega]
+          memBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_bits]
       exact hk hLe)
     (fun jOk hjOk => ?_)
   wasm_wp_let; rw [wp_jnz_]
@@ -717,7 +720,7 @@ theorem emitMemSize_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   refine ⟨curLen, hvc ▸ loadVal_cell64 hm.focus_len, ?_⟩
   wasm_wp_lets; simp only [show ((16#64 : BitVec 64).toNat % 64) = 16 from rfl] at hk ⊢; exact hk
 
-private theorem bv64_pos_of_ne {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat := by c0_bv_omega
+private theorem bv64_pos_of_ne {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat := by c0_bv_bits
 
 theorem emitMemZeroPage_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}

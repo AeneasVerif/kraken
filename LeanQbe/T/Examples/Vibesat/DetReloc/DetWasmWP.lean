@@ -300,7 +300,8 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
   have hpsp : Spec.Parse.ParseSparseInv (shiftDownCnf CNF.empty) h0 vs0 := ⟨F_cur,
     { witness := hw_sp.witness, watch_ok := hw_sp.watch_ok, cur_level_zero := hlvl0
       marks_clear := hw_sp.marks_clear, arena_nodup := hw_sp.arena_nodup
-      last_learned := hw_sp.last_learned, extend_len_le := hw_sp.extend_len_le
+      last_learned := hw_sp.last_learned, first_red_ok := hw_sp.first_red_ok
+      extend_len_le := hw_sp.extend_len_le
       dense_zero := hw_sp.dense_zero }⟩
   have hpre : Spec.Parse.ParseBodyPre hp (cnf_ptr + BitVec.ofNat 64 cnfBytes.length) cnf_ptr
       cnfBytes j h0 ext0 vs0 :=
@@ -447,6 +448,7 @@ private theorem vibesatWasmAfterInit_det_wp {Γ : Env} {ρ₁ : Placement}
               marks_clear := ⟨hmk ▸ hcw.marks_clear.1, hlm ▸ hcw.marks_clear.2⟩
               arena_nodup := har ▸ hcw.arena_nodup
               last_learned := har ▸ hll ▸ hcw.last_learned
+              first_red_ok := har ▸ hcw.first_red_ok
               extend_len_le := hcw.extend_len_le
               dense_zero := hcw.dense_zero
               swp_sched_len_le := by
@@ -834,12 +836,23 @@ private theorem callsOk_filter_of_exprCallsNone' {bad : List Sym} {allowed : Lis
     e.callsOk allowed exits → exprCallsNone bad e = true →
     e.callsOk (allowed.filter fun se => !(bad.any (· == se.1))) exits
   | .let_ _ k, hc, hn => callsOk_filter_of_exprCallsNone' (k (Tup.units _)) hc hn
-  | .load _ _ k, hc, hn => callsOk_filter_of_exprCallsNone' (k ()) hc hn
+  | .roAddr _ k, hc, hn | .fnAddr _ k, hc, hn | .load _ _ k, hc, hn =>
+      callsOk_filter_of_exprCallsNone' (k ()) hc hn
   | .store _ _ k, hc, hn => callsOk_filter_of_exprCallsNone' k hc hn
-  | .call f (as := as) (bs := bs) _ k, hc, hn => by
+  | .call f (as := as) (bs := bs) _ k _, hc, hn => by
       simp only [exprCallsNone, Bool.and_eq_true] at hn
       exact ⟨List.mem_filter.mpr ⟨hc.1, hn.1⟩,
         callsOk_filter_of_exprCallsNone' (k (Tup.units bs)) hc.2 hn.2⟩
+  | .callTable tbl (as := as) (bs := bs) _ _ k, hc, hn => by
+      simp only [exprCallsNone, Bool.and_eq_true, List.all_eq_true] at hn
+      exact ⟨fun f hf => List.mem_filter.mpr ⟨hc.1 f hf, hn.1 f hf⟩,
+        callsOk_filter_of_exprCallsNone' (k (Tup.units bs)) hc.2 hn.2⟩
+  | .callInd _ (bs := bs) _ k, hc, hn =>
+      callsOk_filter_of_exprCallsNone' (k (Tup.units bs)) hc hn
+  | .stackalloc _ _ (ts := ts) body k, hc, hn => by
+      simp only [exprCallsNone, Bool.and_eq_true] at hn
+      exact ⟨callsOk_filter_of_exprCallsNone' (body () ()) hc.1 hn.1,
+        callsOk_filter_of_exprCallsNone' (k (Tup.units ts)) hc.2 hn.2⟩
   | .jnz _ t e, hc, hn => by
       simp only [exprCallsNone, Bool.and_eq_true] at hn
       exact ⟨callsOk_filter_of_exprCallsNone' t hc.1 hn.1,

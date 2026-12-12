@@ -27,6 +27,9 @@ open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 
 local elab "rt_r2b_c0_file!" path:str : command => do
+  if !(getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
+    let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+    Lean.modifyEnv fun env => c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
   let src ← IO.FS.readFile path.getString
   elabC0Module (some `rtR2b) src (exits := ["lcnf_panic"])
     (forceExpose := true) (emitWf := true)

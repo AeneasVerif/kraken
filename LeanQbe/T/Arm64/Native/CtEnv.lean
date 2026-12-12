@@ -653,6 +653,17 @@ public theorem checkStoreAt_sound
           (st₁'.data.regs.getXReg r).toBitVec (st₂'.data.regs.getXReg r).toBitVec) ∧
       (env.flags.isPub = true → st₁'.data.status = st₂'.data.status) ∧
       st₁'.data.dmem = d₁.dmem ∧ st₂'.data.dmem = d₂.dmem)
+    (fun spOff envBefore =>
+      envBefore = env ∧ st₁'.pc = st₂'.pc ∧
+      st₁'.data.regs.SP.toBitVec = sp₀ + spOff.toBitVec ∧
+      st₂'.data.regs.SP.toBitVec = sp₀ + spOff.toBitVec ∧
+      (st₁'.data.regs.getXReg .X30).toBitVec = p.upper.toBitVec ∧
+      (st₂'.data.regs.getXReg .X30).toBitVec = p.upper.toBitVec ∧
+      (∀ r : XReg, r ≠ .X30 →
+        TaintVal sp₀ (scrBufs.map Prod.fst) curRa (env.gpr r)
+          (st₁'.data.regs.getXReg r).toBitVec (st₂'.data.regs.getXReg r).toBitVec) ∧
+      (env.flags.isPub = true → st₁'.data.status = st₂'.data.status) ∧
+      st₁'.data.dmem = d₁.dmem ∧ st₂'.data.dmem = d₂.dmem)
     (fun envAtRet =>
       envAtRet = env ∧ st₁'.pc = curRa ∧ st₂'.pc = curRa ∧
       st₁'.data.regs.SP.toBitVec = sp₀ ∧ st₂'.data.regs.SP.toBitVec = sp₀ ∧

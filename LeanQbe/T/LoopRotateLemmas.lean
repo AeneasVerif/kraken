@@ -257,7 +257,8 @@ private theorem flatExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : 
     exact flatExprFlat_wp Γ₀ Q X k hvk
       ((hnd.sub (TrieSub.addArgKeys _ _)).push_someVars (Tup.levels ts _))
       (hV.push_fresh r) (hL.push_Vout r) hwf.2 m hr
-  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h =>
+  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h
+  | .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h =>
     False.elim h
   | .load t a k, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hval, hnd, hV, hL, hwf, m, h => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
@@ -328,6 +329,10 @@ private theorem flatExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : 
       ((hnd.sub ((TrieSub.addArgKeys _ _).trans (TrieSub.addArgKey _ _))).push_someVars
         (Tup.levels bs _))
       (hV.push_fresh r) (hL.push_Vout r) hwf.2 m' (hP r m' hr)
+  | .callInd fn _ args _, _, _, _, _, _, _, _, _, _, _, _, vs, _, _, _, _, _, _, _, _, _, _, h => by
+    dsimp only [denote] at h
+    cases hf : denoteArg vs fn <;> cases ha : denoteArgs vs args <;>
+      simp only [hf, ha] at h <;> exact False.elim h
   | .stackalloc size align ts body k, Γ, Γ', _, _, inVD, outVD, _, _, inVE, _, _,
       vs, vs', ls, _, _, hval, hnd, hV, hL, hwf, _, h => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
@@ -1884,7 +1889,7 @@ private theorem rewriteRotWithFlat_wp : (allowHdr : Bool) → (plan : RotPlan) �
   | allowHdr, .loadP p, Γ₀, _, Q, X, tf, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
       hval, hnd, hV, hL, hwf, m, h => by
     cases tf with
-    | roAddr _ _ => exact False.elim h
+    | roAddr _ _ | fnAddr _ _ => exact False.elim h
     | load t a k =>
       dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
       dsimp only [validateRotPlanWithFlat] at hval
@@ -1923,7 +1928,7 @@ private theorem rewriteRotWithFlat_wp : (allowHdr : Bool) → (plan : RotPlan) �
       exact ⟨h.1, rewriteRotWithFlat_wp allowHdr p k hvk
         (hnd.sub ((TrieSub.addArgKey _ _).trans (TrieSub.addArgKey _ _))) hV hL hwf.2 _ h.2⟩
     | _ => dsimp only [validateRotPlanWithFlat] at hval; cases hval
-  | allowHdr, .callP p, Γ₀, _, Q, X, tf, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+  | allowHdr, .callP p, Γ₀, _, Q, X, tf, _, _, _, _, _, _, _, _, _, _, _, vs, _, _, _, _,
       hval, hnd, hV, hL, hwf, _, h => by
     cases tf with
     | call _ bs args k _ =>
@@ -1961,6 +1966,10 @@ private theorem rewriteRotWithFlat_wp : (allowHdr : Bool) → (plan : RotPlan) �
         ((hnd.sub ((TrieSub.addArgKeys _ _).trans (TrieSub.addArgKey _ _))).push_someVars
           (Tup.levels bs _))
         (hV.push_fresh r) (hL.push_Vout r) hwf.2 m' (hP r m' hr)
+    | callInd fn _ args _ =>
+      dsimp only [denote] at h
+      cases hf : denoteArg vs fn <;> cases ha : denoteArgs vs args <;>
+        simp only [hf, ha] at h <;> exact False.elim h
     | _ => dsimp only [validateRotPlanWithFlat] at hval; cases hval
   | allowHdr, .jnzP tp ep, Γ₀, rs, Q, X, tf, Γ, Γ', Δ, Δ', inVD, outVD, inLD, outLD,
       inVE, inLEb, inLE, vs, vs', ls, ls', _, hval, hnd, hV, hL, hwf, m, h => by

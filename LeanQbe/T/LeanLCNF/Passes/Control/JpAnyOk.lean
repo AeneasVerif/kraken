@@ -1148,8 +1148,8 @@ public theorem lowerCode_sameTypes_ok (env : LEnv) :
     ∀ (code : LcCode) {c₁ c₂ : LCtx},
       LCtxSameTypes c₁ c₂ → LMAnyOk (lowerCode env c₁ code) (lowerCode env c₂ code)
   | .let_ x ty v k, c₁, c₂, hc => fun h => by
-    conv at h => lhs; arg 1; unfold lowerCode
-    conv => ext n₂; arg 1; ext e₂; arg 1; ext n₂'; lhs; arg 1; unfold lowerCode
+    conv at h => lhs; arg 1; dsimp only [lowerCode]
+    conv => ext n₂; arg 1; ext e₂; arg 1; ext n₂'; lhs; arg 1; dsimp only [lowerCode]
     have hval : LMAnyOk _ _ := lowerVal_anyOk env hc ty v fun r₁ r₂ =>
       lowerCode_sameTypes_ok env k (hc.bind x ty r₁ r₂)
     cases v with
@@ -1166,8 +1166,8 @@ public theorem lowerCode_sameTypes_ok (env : LEnv) :
             (fun _ => pure_anyOk) h
     | _ => dsimp only [selfTailJump?] at h ⊢; exact hval h
   | .jp j ps b k, c₁, c₂, hc => fun h n₂ => by
-    conv at h => lhs; arg 1; unfold lowerCode
-    conv => arg 1; ext e₂; arg 1; ext n₂'; lhs; arg 1; unfold lowerCode
+    conv at h => lhs; arg 1; dsimp only [lowerCode]
+    conv => arg 1; ext e₂; arg 1; ext n₂'; lhs; arg 1; dsimp only [lowerCode]
     let ts := ps.map (·.ty.toTTy)
     have hpvs_eq : (ps.mapM fun p => freshVar p.ty.toTTy) = ts.mapM freshVar := by
       dsimp only [ts]; clear h
@@ -1198,7 +1198,7 @@ public theorem lowerCode_sameTypes_ok (env : LEnv) :
       by rw [hpvs_eq]; exact mapM_freshVar_run ts (n₂ + 1), ?_⟩
     rw [lm_bind_run]; exact ⟨eb₂, q₂, heb₂, by rw [lm_bind_run]; exact ⟨ek₂, r₂, hek₂, rfl⟩⟩
   | .jmp j as, c₁, c₂, hc => fun h n₂ => by
-    unfold lowerCode at h ⊢
+    dsimp only [lowerCode] at h ⊢
     cases hj₁ : c₁.jps.lookup j with
     | none => rw [hj₁] at h; cases h
     | some p =>
@@ -1211,9 +1211,9 @@ public theorem lowerCode_sameTypes_ok (env : LEnv) :
       · cases h
   | .cases x alts, c₁, c₂, hc => lowerCases_anyOk hc x (lowerAlts_sameTypes_ok env alts hc)
   | .ret a, c₁, c₂, hc => fun h n₂ => by
-    unfold lowerCode at h ⊢; rw [hc.2.1] at h
+    dsimp only [lowerCode] at h ⊢; rw [hc.2.1] at h
     exact argAt_anyOk hc a c₂.retTy (fun _ _ => pure_anyOk) h n₂
-  | .unreach, _, _, _ => fun _ n₂ => by unfold lowerCode; exact ⟨_, n₂, rfl⟩
+  | .unreach, _, _, _ => fun _ n₂ => ⟨_, n₂, rfl⟩
   | .oset x i y k, c₁, c₂, hc =>
     cvar_anyOk hc x fun xa₁ xa₂ _ => argAt_anyOk hc y .tobject fun ya₁ ya₂ =>
       CAT0.toAnyOk (storeAt_cat i64 ya₁ xa₁ (8 + 8 * i))

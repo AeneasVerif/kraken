@@ -20,8 +20,10 @@ and strided `scanU32AndNz`), split out of `ScanKernel.lean` to keep every module
 namespace LeanQbe.T.FastInterp
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
-@[expose] public section
+public section
 
 /-! ## 1. Descriptors -/
 
@@ -36,7 +38,15 @@ structure ScanU64AndNzDesc where
   headerOff : Nat
   foundOff : Nat
   exitOff : Nat
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving Repr, BEq, Inhabited
+
+end
+
+@[expose] public section
+deriving instance DecidableEq for ScanU64AndNzDesc
+end
+
+public section
 
 /-- Verified descriptor for a generic ASCII whitespace skip loop (`scanU8SkipWs`). -/
 structure ScanU8WsDesc where
@@ -105,23 +115,23 @@ structure ScanU32ShlEqDesc where
   deriving DecidableEq, Repr, BEq, Inhabited
 
 /-- True iff `d` encodes strided `u32AndNz` mode (`sh` bit 7 set). -/
-@[always_inline] def ScanU32ShlEqDesc.isAndNz (d : ScanU32ShlEqDesc) : Bool :=
+@[expose, always_inline] def ScanU32ShlEqDesc.isAndNz (d : ScanU32ShlEqDesc) : Bool :=
   (d.sh &&& 0x80) != 0
 
 /-- Stride (`1..63`) for `u32AndNz` mode (`sh &&& 0x7f`). -/
-@[always_inline] def ScanU32ShlEqDesc.andNzStride (d : ScanU32ShlEqDesc) : UInt64 :=
+@[expose, always_inline] def ScanU32ShlEqDesc.andNzStride (d : ScanU32ShlEqDesc) : UInt64 :=
   (d.sh &&& 0x7f).toUInt64
 
 /-- 32-bit immediate test mask for `u32AndNz` mode (`maskSh &&& 0xffffffff`). -/
-@[always_inline] def ScanU32ShlEqDesc.andNzMask (d : ScanU32ShlEqDesc) : UInt64 :=
+@[expose, always_inline] def ScanU32ShlEqDesc.andNzMask (d : ScanU32ShlEqDesc) : UInt64 :=
   d.maskSh &&& 0xffffffff
 
 /-- Destination value slot `sVal` of `ld4x` for `u32AndNz` mode (`(maskSh >>> 32).toUInt16`). -/
-@[always_inline] def ScanU32ShlEqDesc.andNzValSlot (d : ScanU32ShlEqDesc) : Slot :=
+@[expose, always_inline] def ScanU32ShlEqDesc.andNzValSlot (d : ScanU32ShlEqDesc) : Slot :=
   (d.maskSh >>> 32).toUInt16
 
 /-- True iff `d` encodes top-tested `u32NeSent` mode (`sh == 0x40`, `sent = maskSh`). -/
-@[always_inline] def ScanU32ShlEqDesc.isNeSent (d : ScanU32ShlEqDesc) : Bool :=
+@[expose, always_inline] def ScanU32ShlEqDesc.isNeSent (d : ScanU32ShlEqDesc) : Bool :=
   d.sh == 0x40
 
 /-- Unified generic `ScanKernel` descriptor for `Pack64` side-table attachment. -/
@@ -135,13 +145,17 @@ inductive ScanKernelDesc where
   deriving DecidableEq, Repr, BEq
 
 /-- Header offset of any `ScanKernelDesc`. -/
-@[always_inline] def ScanKernelDesc.headerOff : ScanKernelDesc → Nat
+@[expose, always_inline] def ScanKernelDesc.headerOff : ScanKernelDesc → Nat
   | .u64AndNz d => d.headerOff
   | .u8Ws d => d.headerOff
   | .u8Dec d => d.headerOff
   | .u8WsRot d => d.headerOff
   | .u32OrEq d => d.headerOff
   | .u32ShlEq d => d.headerOff
+
+end
+
+@[expose] public section
 
 /-! ## 2. Decidable Structural Pattern Recognizers & Validators -/
 
@@ -398,8 +412,8 @@ def checkScanU8WsFormBAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Ar
                   if sPa == sP && sPb == sP then some (st + 7) else none
                 | _ => none
               else none
-            | .jeqI t8' 0 nonWsPc =>
-              if t8' == t8 && e ≤ nonWsPc.toNat && st + 8 < slice.size then
+            | .jeqI t8' imm nonWsPc =>
+              if imm == 0 && t8' == t8 && e ≤ nonWsPc.toNat && st + 8 < slice.size then
                 match slice[st + 7]?, slice[st + 8]? with
                 | some (.addI sPa sPb 1 0xffffffffffffffff), some (.jmp backPc) =>
                   if sPa == sP && sPb == sP && backPc.toNat == e + st then
@@ -1001,14 +1015,16 @@ def checkScanKernelAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array
             | some d => some (.u32ShlEq d)
             | none => none
 
+end
+
 /-- Fast linear filter: functions without `ld1`, `ld4x`, `ld8`, or `ld8x` cannot contain a scan
 kernel. -/
-@[inline] def isScanSeedInstr : Instr → Bool
+@[inline] public def isScanSeedInstr : Instr → Bool
   | .ld1 .. | .ld4x .. | .ld8 .. | .ld8x .. => true
   | _ => false
 
 /-- Discover and validate all generic `ScanKernel` loops in function `fn`. -/
-def recognizeFnScanKernels (P : Prog) (fn : FnInfo) : Array ScanKernelDesc :=
+private def recognizeFnScanKernels (P : Prog) (fn : FnInfo) : Array ScanKernelDesc :=
   let slice := extractSlice P.code fn
   if !slice.any isScanSeedInstr then #[]
   else
@@ -1024,7 +1040,7 @@ def recognizeFnScanKernels (P : Prog) (fn : FnInfo) : Array ScanKernelDesc :=
         return acc
 
 /-- Discover and validate all generic `ScanKernel` loops across program `P`. -/
-def recognizeProgScanKernels (P : Prog) : Array (Nat × ScanKernelDesc) :=
+public def recognizeProgScanKernels (P : Prog) : Array (Nat × ScanKernelDesc) :=
   Id.run do
     let mut acc : Array (Nat × ScanKernelDesc) := #[]
     for fnIdx in [:P.fns.size] do
@@ -1033,8 +1049,6 @@ def recognizeProgScanKernels (P : Prog) : Array (Nat × ScanKernelDesc) :=
       for d in ks do
         acc := acc.push (fnIdx, d)
     return acc
-
-end
 
 /-! ## 3. Syntactic Unpacking Specification for `checkScanU64AndNzAt` -/
 
@@ -1056,11 +1070,14 @@ private theorem skU64_ite_some {c : Bool} {α : Type} {x y : α}
     (h : (if c then some x else none) = some y) : c = true ∧ x = y := by
   cases c with | false => cases h | true => exact ⟨rfl, Option.some.inj h⟩
 
+private theorem sk_none {α : Type} {P : Prop} {x : α} (h : (none : Option α) = some x) : P :=
+  nomatch h
+
 private theorem skU64Ld8x0_eq {o : Option Instr} {d b i : Slot}
     (h : skU64Ld8x0 o = some (d, b, i)) :
     o = some (.ld8x d b i 0 0xffffffffffffffff) := by
-  rcases o with _ | ins; · cases h
-  cases ins <;> try cases h
+  rcases o with _ | ins; · exact sk_none h
+  cases ins <;> try exact sk_none h
   obtain ⟨hc, hq⟩ := skU64_ite_some h
   simp only [Bool.and_eq_true, beq_iff_eq] at hc
   rcases hc with ⟨rfl, rfl⟩; rcases hq with ⟨rfl, rfl, rfl⟩; rfl
@@ -1069,8 +1086,8 @@ private theorem skU64Scale8_eq {o : Option Instr} {d a : Slot}
     (h : skU64Scale8 o = some (d, a)) :
     o = some (.shlI d a 3 0xffffffffffffffff) ∨
       o = some (.mulI d a 8 0xffffffffffffffff) := by
-  rcases o with _ | ins; · cases h
-  cases ins <;> try cases h
+  rcases o with _ | ins; · exact sk_none h
+  cases ins <;> try exact sk_none h
   · obtain ⟨hc, hq⟩ := skU64_ite_some h
     simp only [Bool.and_eq_true, beq_iff_eq] at hc
     rcases hc with ⟨rfl, rfl⟩; rcases hq with ⟨rfl, rfl⟩; exact Or.inr rfl
@@ -1081,32 +1098,33 @@ private theorem skU64Scale8_eq {o : Option Instr} {d a : Slot}
 private theorem skU64AddM64_eq {o : Option Instr} {d a b : Slot}
     (h : skU64AddM64 o = some (d, a, b)) :
     o = some (.addM d a b 0xffffffffffffffff) := by
-  rcases o with _ | ins; · cases h
-  cases ins <;> try cases h
+  rcases o with _ | ins; · exact sk_none h
+  cases ins <;> try exact sk_none h
   obtain ⟨hc, hq⟩ := skU64_ite_some h
   rw [beq_iff_eq] at hc; subst hc; rcases hq with ⟨rfl, rfl, rfl⟩; rfl
 
 private theorem skU64Ld8_eq {o : Option Instr} {d a : Slot}
     (h : skU64Ld8 o = some (d, a)) :
     o = some (.ld8 d a 0xffffffffffffffff) := by
-  rcases o with _ | ins; · cases h
-  cases ins <;> try cases h
+  rcases o with _ | ins; · exact sk_none h
+  cases ins <;> try exact sk_none h
   obtain ⟨hc, hq⟩ := skU64_ite_some h
   rw [beq_iff_eq] at hc; subst hc; rcases hq with ⟨rfl, rfl⟩; rfl
 
 private theorem skU64And_eq {o : Option Instr} {d a b : Slot}
     (h : skU64And o = some (d, a, b)) :
     o = some (.and d a b) := by
-  rcases o with _ | ins; · cases h
-  cases ins <;> cases h; rfl
+  rcases o with _ | ins; · exact sk_none h
+  cases ins <;> try exact sk_none h
+  cases h; rfl
 
 private theorem skU64ZeroBr_eq {o : Option Instr} {c : Slot} {brOnNz : Bool} {tgt : UInt32}
     (h : skU64ZeroBr o = some (c, brOnNz, tgt)) :
     (brOnNz = true ∧ (o = some (.jnz c tgt) ∨ o = some (.jneI c 0 tgt))) ∨
       (brOnNz = false ∧ o = some (.jeqI c 0 tgt)) := by
-  rcases o with _ | ins; · cases h
-  cases ins <;> try cases h
-  · exact Or.inl ⟨rfl, Or.inl rfl⟩
+  rcases o with _ | ins; · exact sk_none h
+  cases ins <;> try exact sk_none h
+  · cases h; exact Or.inl ⟨rfl, Or.inl rfl⟩
   · obtain ⟨hc, hq⟩ := skU64_ite_some h
     rw [beq_iff_eq] at hc; subst hc; rcases hq with ⟨rfl, rfl, rfl⟩
     exact Or.inr ⟨rfl, rfl⟩
@@ -1117,22 +1135,24 @@ private theorem skU64ZeroBr_eq {o : Option Instr} {c : Slot} {brOnNz : Bool} {tg
 private theorem skU64AddI1_eq {o : Option Instr} {d a : Slot} {m : UInt64}
     (h : skU64AddI1 o = some (d, a, m)) :
     o = some (.addI d a 1 m) := by
-  rcases o with _ | ins; · cases h
-  cases ins <;> try cases h
+  rcases o with _ | ins; · exact sk_none h
+  cases ins <;> try exact sk_none h
   obtain ⟨hc, hq⟩ := skU64_ite_some h
   rw [beq_iff_eq] at hc; subst hc; rcases hq with ⟨rfl, rfl, rfl⟩; rfl
 
 private theorem skU64Jult_eq {o : Option Instr} {a b : Slot} {tgt : UInt32}
     (h : skU64Jult o = some (a, b, tgt)) :
     o = some (.jult a b tgt) := by
-  rcases o with _ | ins; · cases h
-  cases ins <;> cases h; rfl
+  rcases o with _ | ins; · exact sk_none h
+  cases ins <;> try exact sk_none h
+  cases h; rfl
 
 private theorem skU64Incjlt_eq {o : Option Instr} {i lim : Slot} {tgt : UInt32}
     (h : skU64Incjlt o = some (i, lim, tgt)) :
     o = some (.incjlt i lim tgt) := by
-  rcases o with _ | ins; · cases h
-  cases ins <;> cases h; rfl
+  rcases o with _ | ins; · exact sk_none h
+  cases ins <;> try exact sk_none h
+  cases h; rfl
 
 private theorem skU64Idx32?_eq {maskIdx : UInt64} {idx32 : Bool}
     (h : skU64Idx32? maskIdx = some idx32) :

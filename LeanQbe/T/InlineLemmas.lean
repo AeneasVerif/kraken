@@ -103,11 +103,13 @@ theorem Expr.callsOk_mono {allowed allowed' : List SigEntry} {exits : List Sym}
   induction e using Expr.induct with
   | let_ _ _ ih => intro h; exact ih (Tup.units _) h
   | roAddr _ _ ih => intro h; exact ih () h
+  | fnAddr _ _ ih => intro h; exact ih () h
   | load _ _ _ ih => intro h; exact ih () h
   | store _ _ _ ih => intro h; exact ih h
   | call _ _ _ ih => intro ⟨hm, hk⟩; exact ⟨hsub _ hm, ih (Tup.units _) hk⟩
   | callTable _ _ _ _ ih =>
       intro ⟨hm, hk⟩; exact ⟨fun f hf => hsub _ (hm f hf), ih (Tup.units _) hk⟩
+  | callInd _ _ _ ih => intro h; exact ih (Tup.units _) h
   | stackalloc _ _ _ _ ihb ihk => intro ⟨hb, hk⟩; exact ⟨ihb () () hb, ihk (Tup.units _) hk⟩
   | jnz _ _ _ iht ihe => intro ⟨ht, he⟩; exact ⟨iht ht, ihe he⟩
   | jump _ _ | ret _ | exit _ _ | hlt => intro h; exact h
@@ -128,12 +130,15 @@ theorem Fn.callsOk_mono {allowed allowed' : List SigEntry} {exits : List Sym}
 inductive ExprNoRet {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} : Expr V L rs → Prop
   | let_ {ts op k} : (∀ xs, ExprNoRet (k xs)) → ExprNoRet (.let_ (ts := ts) op k)
   | roAddr {sym k} : (∀ p, ExprNoRet (k p)) → ExprNoRet (.roAddr sym k)
+  | fnAddr {sym k} : (∀ p, ExprNoRet (k p)) → ExprNoRet (.fnAddr sym k)
   | load {t a k} : (∀ v, ExprNoRet (k v)) → ExprNoRet (.load t a k)
   | store {t v a k} : ExprNoRet k → ExprNoRet (.store (t := t) v a k)
   | call {f as bs hint args k} : (∀ xs, ExprNoRet (k xs)) →
       ExprNoRet (.call f (as := as) (bs := bs) (hint := hint) args k)
   | callTable {tbl as bs idx args k} : (∀ xs, ExprNoRet (k xs)) →
       ExprNoRet (.callTable tbl (as := as) (bs := bs) idx args k)
+  | callInd {as bs fn args k} : (∀ xs, ExprNoRet (k xs)) →
+      ExprNoRet (.callInd fn (as := as) (bs := bs) args k)
   | stackalloc {size align ts body k} :
       (∀ p d, ExprNoRet (body p d)) → (∀ xs, ExprNoRet (k xs)) →
       ExprNoRet (.stackalloc size align (ts := ts) body k)
@@ -151,12 +156,15 @@ inductive StackBodiesNoRet {V : Ty → Type} {L : List Ty → Type} {rs : List T
     Expr V L rs → Prop
   | let_ {ts op k} : (∀ xs, StackBodiesNoRet (k xs)) → StackBodiesNoRet (.let_ (ts := ts) op k)
   | roAddr {sym k} : (∀ p, StackBodiesNoRet (k p)) → StackBodiesNoRet (.roAddr sym k)
+  | fnAddr {sym k} : (∀ p, StackBodiesNoRet (k p)) → StackBodiesNoRet (.fnAddr sym k)
   | load {t a k} : (∀ v, StackBodiesNoRet (k v)) → StackBodiesNoRet (.load t a k)
   | store {t v a k} : StackBodiesNoRet k → StackBodiesNoRet (.store (t := t) v a k)
   | call {f as bs hint args k} : (∀ xs, StackBodiesNoRet (k xs)) →
       StackBodiesNoRet (.call f (as := as) (bs := bs) (hint := hint) args k)
   | callTable {tbl as bs idx args k} : (∀ xs, StackBodiesNoRet (k xs)) →
       StackBodiesNoRet (.callTable tbl (as := as) (bs := bs) idx args k)
+  | callInd {as bs fn args k} : (∀ xs, StackBodiesNoRet (k xs)) →
+      StackBodiesNoRet (.callInd fn (as := as) (bs := bs) args k)
   | stackalloc {size align ts body k} :
       (∀ p d, ExprNoRet (body p d)) → (∀ xs, StackBodiesNoRet (k xs)) →
       StackBodiesNoRet (.stackalloc size align (ts := ts) body k)
@@ -196,10 +204,12 @@ theorem exprNoRet_of_wf {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   induction hwf using Wf.induct with
   | let_ _ _ ih => intro h; exact .let_ fun xs => ih xs (Tup.units _) h
   | roAddr _ _ ih => intro h; exact .roAddr fun p => ih p () h
+  | fnAddr _ _ ih => intro h; exact .fnAddr fun p => ih p () h
   | load _ _ _ ih => intro h; exact .load fun v => ih v () h
   | store _ _ _ ih => intro h; exact .store (ih h)
   | call _ _ _ ih => intro h; exact .call fun xs => ih xs (Tup.units _) h
   | callTable _ _ _ _ ih => intro h; exact .callTable fun xs => ih xs (Tup.units _) h
+  | callInd _ _ _ ih => intro h; exact .callInd fun xs => ih xs (Tup.units _) h
   | stackalloc _ _ _ _ ihb ihk =>
       intro h
       simp only [exprHasRet, Bool.or_eq_false_iff] at h
@@ -226,10 +236,12 @@ theorem stackBodiesNoRet_of_wf {V : Ty → Type} {L : List Ty → Type} {rs : Li
   induction hwf using Wf.induct with
   | let_ _ _ ih => intro h; exact .let_ fun xs => ih xs (Tup.units _) h
   | roAddr _ _ ih => intro h; exact .roAddr fun p => ih p () h
+  | fnAddr _ _ ih => intro h; exact .fnAddr fun p => ih p () h
   | load _ _ _ ih => intro h; exact .load fun v => ih v () h
   | store _ _ _ ih => intro h; exact .store (ih h)
   | call _ _ _ ih => intro h; exact .call fun xs => ih xs (Tup.units _) h
   | callTable _ _ _ _ ih => intro h; exact .callTable fun xs => ih xs (Tup.units _) h
+  | callInd _ _ _ ih => intro h; exact .callInd fun xs => ih xs (Tup.units _) h
   | stackalloc _ _ hb _ _ ihk =>
       intro h
       simp only [exprStackBodiesNoRet, Bool.and_eq_true, Bool.not_eq_true'] at h
@@ -274,6 +286,9 @@ theorem spliceNoRet_wp {Γ : Env} {calleeRs callerRs : List Ty}
   | roAddr _ _ _ =>
       intro _ _ _ _ _ _ _ h
       exact False.elim h
+  | fnAddr _ _ _ =>
+      intro _ _ _ _ _ _ _ h
+      exact False.elim h
   | load t ha _ ih =>
       intro Q₁ Q₂ X hnr hG hD m ⟨v, hv, hk⟩
       cases hnr with | load hnrk =>
@@ -304,6 +319,9 @@ theorem spliceNoRet_wp {Γ : Env} {calleeRs callerRs : List Ty}
         fun r m' hr =>
           ih (toArgTup r) r (hnrk _) (ctx_val_append (toArgTup_zip_val r) hG) hD m' (hP r m' hr),
         hE⟩
+  | callInd _ _ _ _ =>
+      intro _ _ _ _ _ _ _ h
+      exact False.elim h
   | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
       intro Q₁ Q₂ X hnr hG hD m ⟨hok, h⟩
       cases hnr with | stackalloc hnrb hnrk =>
@@ -377,6 +395,7 @@ theorem spliceRet_wp {Γ : Env} {calleeRs callerRs : List Ty}
             (fun r hr =>
               ih (toArgTup r) r (hnrk _) m (ctx_val_append (toArgTup_zip_val r) hG) hD hr) h
   | roAddr _ _ _ => intro _ _ _ _ h; exact False.elim h
+  | fnAddr _ _ _ => intro _ _ _ _ h; exact False.elim h
   | load t ha _ ih =>
       intro hnr m hG hD ⟨v, hv, hk⟩
       cases hnr with | load hnrk =>
@@ -407,6 +426,7 @@ theorem spliceRet_wp {Γ : Env} {calleeRs callerRs : List Ty}
         fun r m' hr =>
           ih (toArgTup r) r (hnrk _) m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr),
         hE⟩
+  | callInd _ _ _ _ => intro _ _ _ _ h; exact False.elim h
   | @stackalloc _ _ size align ts _ _ _ k₂ hb _ _ ihk =>
       intro hnr m hG hD ⟨hok, h⟩
       cases hnr with | stackalloc hnrb hnrk =>
@@ -482,6 +502,10 @@ theorem spliceNoRet_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
       intro G D hG hD
       exact .roAddr sym fun v₁ v₂ =>
         ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂) hD
+  | fnAddr sym _ ih =>
+      intro G D hG hD
+      exact .fnAddr sym fun v₁ v₂ =>
+        ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂) hD
   | load t ha _ ih =>
       intro G D hG hD
       exact .load t (ha.flattenArg hG) fun v₁ v₂ =>
@@ -497,6 +521,11 @@ theorem spliceNoRet_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
   | callTable tbl hidx hargs _ ih =>
       intro G D hG hD
       exact .callTable tbl (hidx.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+        ih (toArgTup xs₁) (toArgTup xs₂)
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD
+  | callInd hfn hargs _ ih =>
+      intro G D hG hD
+      exact .callInd (hfn.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
         ih (toArgTup xs₁) (toArgTup xs₂)
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD
   | stackalloc size align _ _ ihb ihk =>
@@ -554,6 +583,10 @@ theorem spliceRet_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
       intro G D hG hD hjoin
       exact .roAddr sym fun v₁ v₂ =>
         ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂) hD hjoin
+  | fnAddr sym _ ih =>
+      intro G D hG hD hjoin
+      exact .fnAddr sym fun v₁ v₂ =>
+        ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂) hD hjoin
   | load t ha _ ih =>
       intro G D hG hD hjoin
       exact .load t (ha.flattenArg hG) fun v₁ v₂ =>
@@ -569,6 +602,11 @@ theorem spliceRet_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
   | callTable tbl hidx hargs _ ih =>
       intro G D hG hD hjoin
       exact .callTable tbl (hidx.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+        ih (toArgTup xs₁) (toArgTup xs₂)
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD hjoin
+  | callInd hfn hargs _ ih =>
+      intro G D hG hD hjoin
+      exact .callInd (hfn.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
         ih (toArgTup xs₁) (toArgTup xs₂)
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG) hD hjoin
   | stackalloc size align hb _ _ ihk =>
@@ -616,10 +654,12 @@ theorem spliceNoRet_callsOk {allowed : List SigEntry} {exits : List Sym}
   induction hwf using Wf.induct with
   | let_ _ _ ih => exact ih (toArgTup (Tup.units _)) (Tup.units _) hcalls
   | roAddr _ _ ih => exact ih (.var ()) () hcalls
+  | fnAddr _ _ ih => exact ih (.var ()) () hcalls
   | load _ _ _ ih => exact ih (.var ()) () hcalls
   | store _ _ _ ih => exact ih hcalls
   | call _ _ _ ih => exact ⟨hcalls.1, ih (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
   | callTable _ _ _ _ ih => exact ⟨hcalls.1, ih (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
+  | callInd _ _ _ ih => exact ih (toArgTup (Tup.units _)) (Tup.units _) hcalls
   | stackalloc _ _ _ _ ihb ihk =>
       exact ⟨ihb (.var ()) () () () hcalls.1, ihk (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
   | jnz _ _ _ iht ihe => exact ⟨iht hcalls.1, ihe hcalls.2⟩
@@ -644,10 +684,12 @@ theorem spliceRet_callsOk {allowed : List SigEntry} {exits : List Sym}
   induction hwf using Wf.induct with
   | let_ _ _ ih => exact ih (toArgTup (Tup.units _)) (Tup.units _) hcalls
   | roAddr _ _ ih => exact ih (.var ()) () hcalls
+  | fnAddr _ _ ih => exact ih (.var ()) () hcalls
   | load _ _ _ ih => exact ih (.var ()) () hcalls
   | store _ _ _ ih => exact ih hcalls
   | call _ _ _ ih => exact ⟨hcalls.1, ih (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
   | callTable _ _ _ _ ih => exact ⟨hcalls.1, ih (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
+  | callInd _ _ _ ih => exact ih (toArgTup (Tup.units _)) (Tup.units _) hcalls
   | stackalloc _ _ hb _ _ ihk =>
       exact ⟨spliceNoRet_callsOk (hb (.var ()) () () ()) hcalls.1,
         ihk (toArgTup (Tup.units _)) (Tup.units _) hcalls.2⟩
@@ -706,6 +748,7 @@ private theorem inline_wp_aux {Γ : Env} {cands : List Fn} (hcands : CandsWpOk �
       intro Q X m h
       exact Op.wp_mono (fun r => ih r m) h
   | roAddr _ _ _ => intro _ _ _ h; exact False.elim h
+  | fnAddr _ _ _ => intro _ _ _ h; exact False.elim h
   | load t a k ih =>
       intro Q X m ⟨v, hv, h⟩
       exact ⟨v, hv, ih v m h⟩
@@ -737,6 +780,7 @@ private theorem inline_wp_aux {Γ : Env} {cands : List Fn} (hcands : CandsWpOk �
   | callTable tbl idx args k ih =>
       intro Q X m ⟨f, hf, P, E, hΓ, hP, hE⟩
       exact ⟨f, hf, P, E, hΓ, fun r m' hr => ih r m' (hP r m' hr), hE⟩
+  | callInd _ _ _ _ => intro _ _ _ h; exact False.elim h
   | stackalloc size align _ k ihb ihk =>
       intro Q X m ⟨hok, hw⟩
       dsimp only [inlineExpr, wp]
@@ -773,6 +817,7 @@ theorem inline_wf {cands : List Fn} (hcands : CandsWfOk cands)
   induction hwf using Wf.induct with
   | let_ hop _ ih => exact .let_ hop ih
   | roAddr sym _ ih => exact .roAddr sym ih
+  | fnAddr sym _ ih => exact .fnAddr sym ih
   | load t ha _ ih => exact .load t ha ih
   | store hv ha _ ih => exact .store hv ha ih
   | call f hargs _ ih =>
@@ -791,6 +836,7 @@ theorem inline_wf {cands : List Fn} (hcands : CandsWfOk cands)
             exact spliceRet_wf (hcands fn hfn (Arg V₁) (Arg V₂) L₁ L₂ _ _)
               (fun _ hp => mem_zip_argRel hargs _ hp) (fun _ h => nomatch h) List.mem_cons_self
   | callTable tbl hidx hargs _ ih => exact .callTable tbl hidx hargs ih
+  | callInd hfn hargs _ ih => exact .callInd hfn hargs ih
   | stackalloc size align _ _ ihb ihk => exact .stackalloc size align ihb ihk
   | jnz hc _ _ iht ihe => exact .jnz hc iht ihe
   | jump hj hargs => exact .jump hj hargs
@@ -812,6 +858,7 @@ theorem inline_callsOk {allowed : List SigEntry} {exits : List Sym} {cands : Lis
   induction e using Expr.induct with
   | let_ _ _ ih => intro h; exact ih (Tup.units _) h
   | roAddr _ _ ih => intro h; exact ih () h
+  | fnAddr _ _ ih => intro h; exact ih () h
   | load _ _ _ ih => intro h; exact ih () h
   | store _ _ _ ih => intro h; exact ih h
   | call f args k ih =>
@@ -829,6 +876,7 @@ theorem inline_callsOk {allowed : List SigEntry} {exits : List Sym} {cands : Lis
             exact ⟨ih (Tup.units _) hk,
               spliceRet_callsOk (hwf (Arg _) _ _ _ args (Tup.units fn.as)) hcalls⟩
   | callTable _ _ _ _ ih => intro ⟨hmem, hk⟩; exact ⟨hmem, ih (Tup.units _) hk⟩
+  | callInd _ _ _ ih => intro h; exact ih (Tup.units _) h
   | stackalloc _ _ _ _ ihb ihk => intro ⟨hb, hk⟩; exact ⟨ihb () () hb, ihk (Tup.units _) hk⟩
   | jnz _ _ _ iht ihe => intro ⟨ht, he⟩; exact ⟨iht ht, ihe he⟩
   | jump _ _ | ret _ | exit _ _ | hlt => intro h; exact h
@@ -1181,6 +1229,7 @@ theorem Expr.checkCallsOk_of_callsOk {allowed : List SigEntry} {exits : List Sym
   induction e using Expr.induct with
   | let_ _ _ ih => intro h; exact ih (Tup.units _) h
   | roAddr _ _ ih => intro h; exact ih () h
+  | fnAddr _ _ ih => intro h; exact ih () h
   | load _ _ _ ih => intro h; exact ih () h
   | store _ _ _ ih => intro h; exact ih h
   | call f args _ ih =>
@@ -1192,6 +1241,7 @@ theorem Expr.checkCallsOk_of_callsOk {allowed : List SigEntry} {exits : List Sym
       simp only [Expr.checkCallsOk, Bool.and_eq_true, List.all_eq_true, List.any_eq_true,
         SigEntry.beq_iff_eq]
       exact ⟨fun f hf => ⟨(f, _, _), hmem f hf, rfl⟩, ih (Tup.units _) hk⟩
+  | callInd _ _ _ ih => intro h; exact ih (Tup.units _) h
   | stackalloc _ _ _ _ ihb ihk =>
       intro ⟨hb, hk⟩
       simp only [Expr.checkCallsOk, Bool.and_eq_true]

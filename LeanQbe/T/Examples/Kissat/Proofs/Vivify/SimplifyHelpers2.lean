@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 
 /-!
 # Branch Postcondition & Compaction Helpers for `kissat_vivify_simplify`
@@ -733,7 +734,7 @@ public theorem viv_simplify_nsz1_wp {Γ : Env}
     (hun3 : ∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs3.get a = vs0.get a)
     (hgu3 : vs3.glue_used[23]? = vs0.glue_used[23]?)
     (hcref3_lt : cref.toNat + 3 < vs3.arena.length)
-    (hcref3_bd : cref.toNat + 3 < 2 * dimacsBound)
+    (_hcref3_bd : cref.toNat + 3 < 2 * dimacsBound)
     (hlit_lt : (vs3.arena[cref.toNat + 3]'hcref3_lt).toNat < 2 * h3.cur_vars.toNat)
     (hent : (cnfOfClauses F_cur).EntailsClause
       (cnfClause [(vs3.arena[cref.toNat + 3]'hcref3_lt).toNat]))
@@ -779,7 +780,11 @@ public theorem viv_simplify_nsz1_wp {Γ : Env}
       hcw3 hl3 rfl hl3 rfl (fun hinc => hcw3.inconsistent_sound hinc)
       rfl rfl rfl rfl rfl rfl hcw3.arena hmw4 hcw3.srch_ok
     have hidx3 : ((BitVec.setWidth 64 cref + 3#64) * 4#64).toNat / 4 = cref.toNat + 3 := by
-      unfold dimacsBound at *; grind (instances := 0)
+      have hc3 : (BitVec.setWidth 64 cref + 3#64).toNat = cref.toNat + 3 := by
+        rw [Lib.BvIndex.bv64_add_toNat (by
+          rw [Lib.BvIndex.bv32_zext64_toNat]; have := cref.isLt; change cref.toNat + 3 < _; omega),
+          Lib.BvIndex.bv32_zext64_toNat]; rfl
+      rw [Lib.BvIndex.bv64_mul4_div4 (by rw [hc3]; have := cref.isLt; omega), hc3]
     change (Eq (h4.At hp) ⋆ ArrSet h4 vivSimplifyArrs vs3 ⋆ R) m_f at hm_f
     have hm_fc := viv_simplify_carve_mem hm_f
     clear hm_f
@@ -953,7 +958,7 @@ public theorem viv_simplify_nsz2_wp {Γ : Env}
     (hun2 : ∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs2.get a = vs0.get a)
     (hgu2 : vs2.glue_used[23]? = vs0.glue_used[23]?)
     (href2 : cref.toNat ∈ arenaClauseRefs vs2.arena h2.arena_len.toNat)
-    (hcref_lt : cref.toNat < vs2.arena.length) (hcref_bd : cref.toNat < 2 * dimacsBound)
+    (hcref_lt : cref.toNat < vs2.arena.length) (_hcref_bd : cref.toNat < 2 * dimacsBound)
     (hhdr0 : hdr0 = vs2.arena[cref.toNat]'hcref_lt)
     (harL_len : arL.length = vs2.arena.length)
     (houtL : ∀ q, q < cref.toNat + 3 ∨ cref.toNat + 3 + arenaClauseSize vs2.arena cref.toNat ≤ q →
@@ -1033,7 +1038,9 @@ public theorem viv_simplify_nsz2_wp {Γ : Env}
   intro br h3 vs3 m3 hcfg23 hb3 hlen3 hct3 hl3 hdm3 hcv3 hal3 hfr3 hpr3 hfl3
     htl3 hmcl3 hext3 _ hbin3 _ har3 hmw3 hun3 hgu3 hbr hbr20 hbr2 hm3
   have hcref_idx0 : ((BitVec.setWidth 64 cref) * 4#64).toNat / 4 = cref.toNat := by
-    unfold dimacsBound at *; grind (instances := 0)
+    rw [Lib.BvIndex.bv64_mul4_div4 (by
+      rw [Lib.BvIndex.bv32_zext64_toNat]; have := cref.isLt; omega),
+      Lib.BvIndex.bv32_zext64_toNat]
   have har3_lt : cref.toNat < vs3.arena.length := by
     rw [har3]; change cref.toNat < arL.length; rw [harL_len]; exact hcref_lt
   have hhdr_ar3 : vs3.arena[cref.toNat]'har3_lt = hdr0 := by

@@ -305,8 +305,7 @@ private theorem mkCtxs_eq_buildOracleCtxs {rs : List Ty} (inD : Nat)
           (CondThreadOpt.buildCrossPlan.mkCtxs inD inE outD bfs bs).2 bs
   | _, _, .nil => rfl
   | _ :: _, bfs, .cons _ bs' => by
-    unfold CondThreadOpt.buildCrossPlan.mkCtxs
-    dsimp only [buildOracleCtxsFromInl]
+    dsimp only [CondThreadOpt.buildCrossPlan.mkCtxs, buildOracleCtxsFromInl]
     exact congrArg (List.cons _) (mkCtxs_eq_buildOracleCtxs inD inE outD bfs.tail bs')
 
 theorem stagedBuildCrossPlan_eq {as rs : List Ty} {tf tfShared : TFlat rs}
@@ -339,8 +338,7 @@ theorem buildCrossPlan_of_stepCrossSpine {rs : List Ty}
     cases tf with
     | let_ op k =>
       dsimp only [stepCrossSpine] at hstep
-      rw [CondThreadOpt.buildCrossPlan.eq_1]
-      dsimp only [wrapCrossNode1]
+      dsimp only [CondThreadOpt.buildCrossPlan, wrapCrossNode1]
       cases hpc : CondThreadOpt.pcStep
           ⟨op.code, OptFlatPlanKit.resolveEnvArgs inD inE op.args (fun _ => .imm default)⟩
           facts outD with
@@ -352,22 +350,22 @@ theorem buildCrossPlan_of_stepCrossSpine {rs : List Ty}
         exact congrArg CondThreadOpt.CrossPlan.node1 (ih hstep hp')
     | roAddr _ k =>
       dsimp only [stepCrossSpine] at hstep
-      rw [CondThreadOpt.buildCrossPlan.eq_2]
+      dsimp only [CondThreadOpt.buildCrossPlan]
       exact congrArg CondThreadOpt.CrossPlan.node1 (ih hstep hp')
     | load _ _ k =>
       dsimp only [stepCrossSpine] at hstep
-      rw [CondThreadOpt.buildCrossPlan.eq_3]
+      dsimp only [CondThreadOpt.buildCrossPlan]
       exact congrArg CondThreadOpt.CrossPlan.node1 (ih hstep hp')
     | store _ _ k =>
       dsimp only [stepCrossSpine] at hstep
-      rw [CondThreadOpt.buildCrossPlan.eq_4]
+      dsimp only [CondThreadOpt.buildCrossPlan]
       exact congrArg CondThreadOpt.CrossPlan.node1 (ih hstep hp')
     | call _ _ _ k =>
       dsimp only [stepCrossSpine] at hstep
-      rw [CondThreadOpt.buildCrossPlan.eq_5]
+      dsimp only [CondThreadOpt.buildCrossPlan]
       exact congrArg CondThreadOpt.CrossPlan.node1 (ih hstep hp')
-    | callTable _ _ _ _ _ | stackalloc _ _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _
-    | hlt | group _ _ =>
+    | fnAddr _ _ | callTable _ _ _ _ _ | callInd _ _ _ _ | stackalloc _ _ _ _ _
+    | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
       nomatch hstep
 
 theorem buildCrossPlan_group_eq {rs : List Ty} {nl : Nat}
@@ -383,8 +381,7 @@ theorem buildCrossPlan_group_eq {rs : List Ty} {nl : Nat}
     (hk : CondThreadOpt.buildCrossPlan (nl + sig.length) facts k inD inE outD env' = pk) :
     CondThreadOpt.buildCrossPlan nl facts (.group bs k) inD inE outD env =
       .group blkFacts blkInl pbs pk := by
-  rw [CondThreadOpt.buildCrossPlan.eq_12]
-  dsimp only
+  dsimp only [CondThreadOpt.buildCrossPlan]
   dsimp only [stagedCrossGroupHdr] at hhdr
   injection hhdr with hbf hinl
   have hctx := mkCtxs_eq_buildOracleCtxs inD inE outD blkFacts bs
@@ -408,7 +405,7 @@ theorem buildCrossPlan_jnz_eq {rs : List Ty} {nl : Nat}
     (ht : CondThreadOpt.buildCrossPlan nl ft t inD inE outD env = pt)
     (he : CondThreadOpt.buildCrossPlan nl fe e inD inE outD env = pe) :
     CondThreadOpt.buildCrossPlan nl facts (.jnz c t e) inD inE outD env = .node2 pt pe := by
-  rw [CondThreadOpt.buildCrossPlan.eq_7]
+  dsimp only [CondThreadOpt.buildCrossPlan]
   change (let p := stagedCrossJnzFacts facts inD inE c;
     CondThreadOpt.CrossPlan.node2 (CondThreadOpt.buildCrossPlan nl p.1 t inD inE outD env)
       (CondThreadOpt.buildCrossPlan nl p.2 e inD inE outD env)) = .node2 pt pe
@@ -420,7 +417,7 @@ theorem buildCrossPlanB_nil_eq {rs : List Ty} {nl : Nat} {inD : Nat}
     {inE : Trie ((t : Ty) × CondThreadOpt.PVal K t)} {outD : Nat}
     {env : List (Option (CondThreadOpt.OracleBlk rs))} :
     CondThreadOpt.buildCrossPlanB nl [] (TBlocks.nil (rs := rs)) inD inE outD env = .nil :=
-  CondThreadOpt.buildCrossPlanB.eq_1 nl [] inD inE outD env
+  rfl
 
 theorem buildCrossPlanB_cons_eq {rs : List Ty} {nl : Nat}
     {fs : List CondThreadOpt.BoolFact} {bfs : List (List CondThreadOpt.BoolFact)}
@@ -435,7 +432,7 @@ theorem buildCrossPlanB_cons_eq {rs : List Ty} {nl : Nat}
     (hbs : CondThreadOpt.buildCrossPlanB nl bfs bs inD inE outD env = pbs) :
     CondThreadOpt.buildCrossPlanB nl (fs :: bfs) (TBlocks.cons (ts := ts) b bs)
       inD inE outD env = .cons pb pbs := by
-  rw [CondThreadOpt.buildCrossPlanB.eq_2]
+  dsimp only [CondThreadOpt.buildCrossPlanB]
   dsimp only [stagedStepPValBlkEnv] at hinE
   dsimp only [List.headD, List.tail]
   rw [hinE, hb, hbs]
@@ -580,8 +577,8 @@ theorem midStage_m5_short_plans_eq
 
 private theorem hasAnyGroup_of_tflatLoops_pos {rs : List Ty} :
     ∀ (tf : TFlat rs), 0 < tflatLoops tf → hasAnyGroup tf = true
-  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h
-  | .callTable _ _ _ _ k, h =>
+  | .let_ _ k, h | .roAddr _ k, h | .fnAddr _ k, h | .load _ _ k, h | .store _ _ k, h
+  | .call _ _ _ k _, h | .callTable _ _ _ _ k, h | .callInd _ _ _ k, h =>
     hasAnyGroup_of_tflatLoops_pos k h
   | .stackalloc _ _ _ body k, h => by
     dsimp only [tflatLoops] at h
@@ -770,7 +767,7 @@ theorem midStageFlatWith_eq_plans_clean {lt : LegalTarget} {crossData : List Nat
   · exfalso
     rw [List.isEmpty_iff] at hcdEmpty
     subst hcdEmpty
-    simp [CondThreadOpt.decodeCrossPlans] at hdec
+    nomatch hdec
 
 /-- Decompose `midStageFlatWith lt crossData ef` into staged per-pass equalities using decoded
 precomputed `(p1, p2, p34?)` plans (when post-`gvn` `pathCondOptFlatWith` is not triggered). -/
@@ -812,7 +809,7 @@ theorem midStageFlatWith_eq_plans {lt : LegalTarget} {crossData : List Nat} {ef 
   · exfalso
     rw [List.isEmpty_iff] at hcdEmpty
     subst hcdEmpty
-    simp [CondThreadOpt.decodeCrossPlans] at hdec
+    nomatch hdec
 
 /-- Sub-stage `lowerFlatFnPost` into `Rega.lowerFlatFn` and `I.postPair` so Arm64 pair-peephole
 reduction runs in an isolated kernel WHNF arena after `Rega.lowerFlatFn` finishes. -/
@@ -858,11 +855,11 @@ theorem planOrderAndFlips_staged {D C : Type} (ops : LayoutOps D C) (bs : Array 
     (h_flip :
       computeFlipMask bs lmap dom loops.1 loops.2.1 loops.2.2 cold order 0 = flipMask) :
     planOrderAndFlips ops bs = (order, flipMask) := by
-  subst h_flip h_pick h_preds h_merge h_edges h_cold h_loops h_dom h_reach h_cfg h_lmap
-  dsimp only [planOrderAndFlips, planOrderCold, planOrderEdges, planOrderChainMerge,
-    planOrderChainPreds, planOrderPick]
   have hgt : ¬ bs.size ≤ 2 := of_decide_eq_false h_n
-  simp only [hgt, ↓reduceIte]
+  dsimp only [planOrderAndFlips]
+  rw [ite_eq_right_of_eq_false _ _ (eq_false hgt)]
+  subst h_flip h_pick h_preds h_merge h_edges h_cold h_loops h_dom h_reach h_cfg h_lmap
+  rfl
 
 /-- Reconstruct `BlockLayout.layoutDirs` from isolated per-pass kernel equalities covering
 relocatability, label collection, block parsing, validation, staged `planOrderAndFlips`,
@@ -889,10 +886,15 @@ theorem layoutDirs_staged {D C : Type} (ops : LayoutOps D C) (dirs : List D)
     layoutDirs ops dirs = out := by
   have hlt : ¬ dirs.length ≥ 2 ^ 30 := of_decide_eq_false h_len
   have hrbt : ¬ rawBlocks.length ≤ 2 := of_decide_eq_false h_rblen
-  subst h_emit h_bs h_bl h_rb h_def h_head
+  subst h_head
   dsimp only [layoutDirs]
-  simp only [hlt, ↓reduceIte, h_lbl, h_rel, Bool.not_true, Bool.false_eq_true, h_nd, hrbt, h_sf,
-    h_tv, h_ord, h_chk]
+  rw [ite_eq_right_of_eq_false _ _ (eq_false hlt), h_lbl]; dsimp only
+  rw [h_rel, Bool.not_true, ite_eq_right_of_eq_false _ _ (eq_false Bool.false_ne_true)]
+  rw [h_def, h_nd, Bool.not_true, ite_eq_right_of_eq_false _ _ (eq_false Bool.false_ne_true), h_rb]
+  rw [ite_eq_right_of_eq_false _ _ (eq_false hrbt), h_bl, h_sf, Bool.not_true]
+  rw [ite_eq_right_of_eq_false _ _ (eq_false Bool.false_ne_true), h_bs, h_tv, Bool.not_true]
+  rw [ite_eq_right_of_eq_false _ _ (eq_false Bool.false_ne_true), h_ord]; dsimp only
+  rw [h_chk, Bool.not_true, ite_eq_right_of_eq_false _ _ (eq_false Bool.false_ne_true), h_emit]
 
 private theorem parseBlocksAux_step_cons {D C : Type} (ops : LayoutOps D C) (defined : List Sym)
     (curLbls : List Sym) (curBody : List D) (acc : List (RawBlock D C))
@@ -901,26 +903,30 @@ private theorem parseBlocksAux_step_cons {D C : Type} (ops : LayoutOps D C) (def
       let st := parseBlocksStep ops defined curLbls curBody acc d rest
       parseBlocksAux ops defined st.1 st.2.1 st.2.2.1 st.2.2.2 := by
   dsimp only [parseBlocksStep]
-  rw [parseBlocksAux.eq_def ops defined curLbls curBody acc (d :: rest)]
-  dsimp only
-  cases h1 : ops.labelOf? d with
+  conv => lhs; delta parseBlocksAux; dsimp only [List.brecOn, List.rec, parseBlocksAux._f]
+  cases ops.labelOf? d with
   | some l =>
+    dsimp only
     by_cases hcb : curBody.isEmpty <;>
-      simp only [hcb, ↓reduceIte, Bool.false_eq_true] <;> rfl
+      simp only [hcb, ↓reduceIte, Bool.false_eq_true] <;> (delta parseBlocksAux; rfl)
   | none =>
-    cases h2 : localJmpOf? ops defined d with
-    | some tgt => rfl
+    dsimp only
+    cases localJmpOf? ops defined d with
+    | some tgt => delta parseBlocksAux; rfl
     | none =>
-      cases h3 : localCondOf? ops defined d with
+      dsimp only
+      cases localCondOf? ops defined d with
       | none =>
+        dsimp only
         by_cases hnf : ops.isNoFall d <;>
-          simp only [hnf, ↓reduceIte, Bool.false_eq_true] <;> rfl
+          simp only [hnf, ↓reduceIte, Bool.false_eq_true] <;> (delta parseBlocksAux; rfl)
       | some p =>
-        rcases p with ⟨cc, tgt⟩
+        rcases p with ⟨cc, tgt⟩; dsimp only
         cases rest with
-        | nil => rfl
+        | nil => delta parseBlocksAux; rfl
         | cons d2 rest2 =>
-          cases h4 : localJmpOf? ops defined d2 <;> simp only [h4] <;> rfl
+          cases h4 : localJmpOf? ops defined d2 <;> simp only [h4] <;>
+            (delta parseBlocksAux; rfl)
 
 /-- Bridge one bounded `parseBlocksChunk` equality to `BlockLayout.parseBlocksAux`. -/
 theorem parseBlocksAux_of_chunk {D C : Type} (ops : LayoutOps D C) (defined : List Sym)

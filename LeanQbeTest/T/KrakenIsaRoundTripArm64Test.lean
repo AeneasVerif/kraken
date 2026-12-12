@@ -2,44 +2,31 @@ module
 
 import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
-import LeanQbe.T.Driver
-import LeanQbe.T.Examples.Programs
 import LeanQbe.T.Notation
 import Kraken.AArch64.Parser
 import Kraken.AArch64.Print
+import LeanQbeTest.T.KrakenIsaRoundTripCommon
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.PrintAlign
-meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Examples.Programs
 meta import LeanQbe.T.Notation
 meta import Kraken.AArch64.Parser
 meta import Kraken.AArch64.Print
+meta import LeanQbeTest.T.KrakenIsaRoundTripCommon
 
-/-!
-# AArch64 Printer/Parser Round-Trip Tests (`KrakenIsaRoundTripArm64Test`)
-
-Verifies `Kraken.AArch64.Parser.Meta.parse (print p) == p` and aligned-printer round-trips
-(after dropping `.p2align 4`) directly on compiled `LeanQbe.T` programs: all 17 distinct
-built-in programs from `LeanQbe.T.programs` (`Litmus`, `UnionFind`, `LratTrim`, `LratBytes`,
-`Bignum`, `ChaCha`) plus a scalar/bitcnt/ccmp/csneg/div/load-store coverage fixture.
--/
+/-! # AArch64 Printer/Parser Round-Trip Tests (`KrakenIsaRoundTripArm64Test`) -/
 
 set_option autoImplicit false
 
 section
-
 namespace LeanQbeTest.T.KrakenIsaRoundTripArm64Test
 
-open Lean Meta
-open Kraken.AArch64 Kraken.AArch64.Parser
-open LeanQbe.T LeanQbe.T.Arm64
+open Kraken.AArch64 Kraken.AArch64.Parser LeanQbe.T LeanQbe.T.Arm64
+open LeanQbeTest.T.KrakenIsaRoundTripCommon
 
 private meta def scalarBitArmFn : Fn :=
   ⟨"rt_arm64_forms", [i8, i16, i32, i64, i64], [i64],
     fun _ _ (a8, a16, a32, a64, ptr, ()) =>
-    .load i8 (.var ptr) fun m8 =>
-    .load i16 (.var ptr) fun m16 =>
-    .load i32 (.var ptr) fun m32 =>
+    .load i8 (.var ptr) fun m8 => .load i16 (.var ptr) fun m16 => .load i32 (.var ptr) fun m32 =>
     .let_ (op1 (.sext 8 64) (.var m8)) fun (sm8, ()) =>
     .let_ (op1 (.sext 16 64) (.var m16)) fun (sm16, ()) =>
     .let_ (op1 (.sext 32 64) (.var m32)) fun (sm32, ()) =>
@@ -75,40 +62,10 @@ private meta def scalarBitArmFn : Fn :=
     .let_ (op2 (.add i64) (.var t2) (.var s16)) fun (out64, ()) =>
     .jnz (.var cc2) (.ret (.var out64, ())) (.ret (.var selNeg, ()))⟩
 
-private meta def stripAlignLines (asm : String) : String :=
-  "\n".intercalate <| (asm.splitOn "\n").filter fun ln =>
-    ln.trimAscii.toString != loopAlignDirective
-
-private meta def dedupProgs : List (String × List Fn) → List String → List (String × List Fn)
-  | [], _ => []
-  | (nm, fs) :: rest, seen =>
-    let key := String.intercalate "," (fs.map (·.name))
-    if seen.contains key then dedupProgs rest seen
-    else (nm, fs) :: dedupProgs rest (key :: seen)
-
-private meta def checkOneSuite (name : String) (fs : List Fn) : MetaM Nat := do
-  let inl := (Module.optInline { fns := fs }).fns
-  let ds ← match Driver.compileFns armIsa armLegalTarget inl with
-    | .ok d => pure d
-    | .error e => throwError "compile failed for {name}: {e}"
-  let plainAsm := Kraken.AArch64.print ds
-  let alignedAsm := toAsmAligned ds
-  if stripAlignLines alignedAsm != plainAsm then
-    throwError "stripAlignLines(toAsmAligned) != print for {name}"
-  let pPlain ← Meta.parse plainAsm
-  if pPlain != ds then
-    throwError "arm64 plain round-trip mismatch in {name}"
-  let pAligned ← Meta.parse (stripAlignLines alignedAsm)
-  if pAligned != ds then
-    throwError "arm64 aligned round-trip mismatch in {name}"
-  return ds.length
-
-run_meta do
-  let suites := dedupProgs LeanQbe.T.programs [] ++ [("rt_arm64_forms", [scalarBitArmFn])]
-  let mut totalDirs := 0
-  for (name, fs) in suites do
-    totalDirs := totalDirs + (← checkOneSuite name fs)
-  IO.println (s!"OK (KrakenIsaRoundTripArm64Test): {suites.length} suites, " ++
-    s!"{totalDirs} dirs round-tripped")
+run_meta
+  runIsaRoundTripSuites "KrakenIsaRoundTripArm64Test" armIsa armLegalTarget
+    [loopAlignDirective] Kraken.AArch64.print toAsmAligned Meta.parse
+    ("rt_arm64_forms", [scalarBitArmFn])
 
 end LeanQbeTest.T.KrakenIsaRoundTripArm64Test
+end

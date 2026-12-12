@@ -564,6 +564,7 @@ structure ChipZeroGapSpec where
   pkgSb         : SizedBytes
   hPkgParse     : parseModWordPkg pkgSb.toList = some pkg
   pinPred       : In.interp → Prop
+  hPinNonEmpty  : ∃ inp : In.interp, pinPred inp
   projOut       : Out.interp → BitVec nConnPo
   piLitFn       : Nat → UInt32
   hPiLitOk      : ∀ k < In.size,
@@ -580,7 +581,8 @@ structure ChipZeroGapSpec where
 Both `cram_axi` (`baochip1xZeroGapSpec`) and `bio_bdma` (`bioZeroGapSpec`) instantiate
 `ChipZeroGapSpec`. Paired with `LiveMulCutSbBundle` and `MultiCutFullMiterBundle` (`0..N` cuts),
 a single Tier-0 theorem **`chip_zero_gap_live`** (`<= std3`) discharges `ChipZeroGapCert spec`
-(`QSeqSiliconStepEquiv` + `sha256Digest nlBs = spec.netlistSha256` + `ByteSpanNetlistSat`) for
+(`Nonempty (BijectiveRMap spec.State.size rmap)` + `∃ inp, spec.pinPred inp` +
+`QSeqSiliconStepEquiv` + `sha256Digest nlBs = spec.netlistSha256` + `ByteSpanNetlistSat`) for
 **any** chip! Chip-specific correctness layers (`SiliconMiterBao1x` for `ChipRams18`, or
 `SiliconMiterBio` for `BioRams4` + `CM7AAB_DW_640` cut) remain ~50-line wrappers composing
 `ChipZeroGapCert` with the chip's closed-loop RAM theorem.

@@ -190,6 +190,11 @@ private theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     exact .roAddr sym fun v₁ v₂ =>
       denote_wf k
         (.cons List.mem_cons_self (hvs.mono fun _ hp => List.mem_cons_of_mem _ hp)) hls
+  | .fnAddr sym k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+    dsimp only [denote]
+    exact .fnAddr sym fun v₁ v₂ =>
+      denote_wf k
+        (.cons List.mem_cons_self (hvs.mono fun _ hp => List.mem_cons_of_mem _ hp)) hls
   | .load t a k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     have hr := denoteArg_rel hvs a
     dsimp only [denote]
@@ -227,6 +232,18 @@ private theorem denote_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
         dsimp only [ORel] at hr ⊢
       · exact .hlt
       · exact .callTable tbl hidx hr fun xs₁ xs₂ =>
+          denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
+  | .callInd fn _ args k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
+    have hfn := denoteArg_rel hvs fn
+    have hr := denoteArgs_rel hvs args
+    dsimp only [denote]
+    cases e₁ : denoteArg vs₁ fn <;> cases e₂ : denoteArg vs₂ fn <;> rw [e₁, e₂] at hfn <;>
+      dsimp only [ORel] at hfn ⊢
+    · exact .hlt
+    · cases f₁ : denoteArgs vs₁ args <;> cases f₂ : denoteArgs vs₂ args <;> rw [f₁, f₂] at hr <;>
+        dsimp only [ORel] at hr ⊢
+      · exact .hlt
+      · exact .callInd hfn hr fun xs₁ xs₂ =>
           denote_wf k (ctxRel_pushTup xs₁ xs₂ hvs) hls
   | .stackalloc size align _ body k, _, _, vs₁, vs₂, ls₁, ls₂, hvs, hls => by
     dsimp only [denote]
@@ -1051,34 +1068,44 @@ private partial def extractFnListConsts (e : Lean.Expr) (acc : Array Name := #[]
     extractFnListConsts rest (acc.push fnNm)
   | _ => .error s!"expected `List Fn` literal of constants, got {e}"
 
+/-- Configurable theorem names emitted by `elabProjectSrcPostlude` so per-project `HeaderElab`
+shims can keep `ProjectElab` private (`import` + `meta import`, zero `public` re-export). -/
+structure ProjectWfThms where
+  wfOfDenote : Name := ``c0_wf_of_denote
+  fnsWfNil   : Name := ``c0_fns_wf_nil
+  fnsWfSing  : Name := ``c0_fns_wf_singleton
+  fnsWfApp   : Name := ``c0_fns_wf_append
+
 /-- Build a balanced binary `fns_wf` proof tree (`depth ≤ ⌈log₂ N⌉`) over `entries`. -/
 partial def buildFnsWfTree (fnType listFnTy : Lean.Expr)
-    (entries : Array (Name × Name)) (lo hi : Nat) : Lean.Expr × Lean.Expr :=
+    (entries : Array (Name × Name)) (lo hi : Nat)
+    (thms : ProjectWfThms := {}) : Lean.Expr × Lean.Expr :=
   if hi ≤ lo then
-    (mkApp (Lean.mkConst ``List.nil [.one]) fnType, Lean.mkConst ``c0_fns_wf_nil)
+    (mkApp (Lean.mkConst ``List.nil [.one]) fnType, Lean.mkConst thms.fnsWfNil)
   else if lo + 1 == hi then
     let (fnName, wfName) := entries[lo]!
     let fnC := Lean.mkConst fnName
     let nilE := mkApp (Lean.mkConst ``List.nil [.one]) fnType
     let singE := mkApp3 (Lean.mkConst ``List.cons [.one]) fnType fnC nilE
-    let pf := mkApp2 (Lean.mkConst ``c0_fns_wf_singleton) fnC (Lean.mkConst wfName)
+    let pf := mkApp2 (Lean.mkConst thms.fnsWfSing) fnC (Lean.mkConst wfName)
     (singE, pf)
   else
     let mid := (lo + hi) / 2
-    let (xsE, hxPf) := buildFnsWfTree fnType listFnTy entries lo mid
-    let (ysE, hyPf) := buildFnsWfTree fnType listFnTy entries mid hi
+    let (xsE, hxPf) := buildFnsWfTree fnType listFnTy entries lo mid thms
+    let (ysE, hyPf) := buildFnsWfTree fnType listFnTy entries mid hi thms
     let sliceConsts := (entries.extract lo hi).toList.map (fun (fnNm, _) => Lean.mkConst fnNm)
     let zsE := listLit fnType sliceConsts .one
     let eqPf := mkApp2 (Lean.mkConst ``Eq.refl [.succ .one]) listFnTy zsE
-    let pf := mkAppN (Lean.mkConst ``c0_fns_wf_append) #[xsE, ysE, zsE, eqPf, hxPf, hyPf]
+    let pf := mkAppN (Lean.mkConst thms.fnsWfApp) #[xsE, ysE, zsE, eqPf, hxPf, hyPf]
     (zsE, pf)
 
 /-- Emit `@[expose] public def fns` (unless already declared), per-function `public`
-`theorem <fn>_wf : Func.Wf <fn>_body` (via `c0_wf_of_denote` with `0` kernel `toTFlat` reification
+`theorem <fn>_wf : Func.Wf <fn>_body` (via `thms.wfOfDenote` with `0` kernel `toTFlat` reification
 when cached in `c0LFnExt`, falling back to `wfOfReifyName`), and balanced-tree
 `public theorem fns_wf : ∀ f ∈ fns, f.Wf`. -/
 def elabProjectSrcPostlude (pfx : Name) (tag : String := "c0_src_postlude!")
-    (wfOfReifyName : Name := ``c0_wf_of_reify) : CommandElabM Unit := do
+    (wfOfReifyName : Name := ``c0_wf_of_reify)
+    (thms : ProjectWfThms := {}) : CommandElabM Unit := do
   let ns ← getCurrNamespace
   let fnType := Lean.mkConst ``LeanQbe.T.Fn
   let fnsDefName := ns ++ `fns
@@ -1114,7 +1141,7 @@ def elabProjectSrcPostlude (pfx : Name) (tag : String := "c0_src_postlude!")
       let reflPf := mkApp2 (Lean.mkConst ``Eq.refl [u]) funcTy bodyC
       let wfVal := match lfnMap.find? bodyName >>= (lFnToTFlatExpr · |>.toOption) with
         | some tfExpr =>
-          mkAppN (Lean.mkConst ``c0_wf_of_denote) #[asE, rsE, bodyC, tfExpr, reflPf]
+          mkAppN (Lean.mkConst thms.wfOfDenote) #[asE, rsE, bodyC, tfExpr, reflPf]
         | none =>
           mkApp4 (Lean.mkConst wfOfReifyName) asE rsE bodyC reflPf
       let (wfTy, wfVal) ← c0ShareCommon (wfTy, wfVal)
@@ -1128,7 +1155,7 @@ def elabProjectSrcPostlude (pfx : Name) (tag : String := "c0_src_postlude!")
       let memTy ← mkAppM ``Membership.mem #[fnsConst, f]
       let bodyTy := Lean.mkApp (Lean.mkConst ``Fn.Wf) f
       mkForallFVars #[f] (← mkArrow memTy bodyTy)
-    let (_, fnsWfVal) := buildFnsWfTree fnType fnsTy wfEntries 0 wfEntries.size
+    let (_, fnsWfVal) := buildFnsWfTree fnType fnsTy wfEntries 0 wfEntries.size thms
     let (fnsWfTy, fnsWfVal) ← c0ShareCommon (fnsWfTy, fnsWfVal)
     withCurrHeartbeats do
       addDecl <| .thmDecl {
@@ -1145,13 +1172,14 @@ def elabProjectC0 (pfx : Name) (src : String) (postlude : Bool := false)
     (flattenElseIf : Bool := false)
     (balancedSwitch : Bool := true)
     (cyclic : Bool := false)
-    (rodataTables : Bool := false) : CommandElabM Unit := do
+    (rodataTables : Bool := false)
+    (thms : ProjectWfThms := {}) : CommandElabM Unit := do
   elabC0Module (some pfx) src (forceExpose := true) (emitModule := false)
     (pruneInline := pruneInline) (flattenElseIf := flattenElseIf)
     (balancedSwitch := balancedSwitch) (cyclic := cyclic)
     (rodataTables := rodataTables)
   if postlude then
-    elabProjectSrcPostlude pfx tag wfOfReifyName
+    elabProjectSrcPostlude pfx tag wfOfReifyName thms
 
 end
 

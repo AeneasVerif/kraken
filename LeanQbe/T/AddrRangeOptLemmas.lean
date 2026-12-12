@@ -1969,6 +1969,7 @@ private theorem addrRangeSweepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs)
         addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) k curD _ plan.step1 hV' hL hk m hwk)
       hw
   | .roAddr _ _, _, _, _, _, _, _, _, hw => False.elim hw
+  | .fnAddr _ _, _, _, _, _, _, _, _, hw => False.elim hw
   | .load t a k, curD, next, plan, hV, hL, hwf, m, hw => by
     dsimp only [TFlat.wfCheck] at hwf; have ⟨ha, hk⟩ := (Bool.and_eq_true _ _).mp hwf
     have hc : checkArgs (ts := [.bits 64]) Γ (a, ()) = true :=
@@ -2073,6 +2074,13 @@ private theorem addrRangeSweepFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs)
     exact ⟨f, hf, P, E, hG', fun r m' hp =>
       addrRangeSweepFlat_wp Γ₀ Q X (sameDepth := sameDepth) k curD _ plan.step1
         (VEnvAR_pushTup_fresh curD r hV) hL hk m' (hP r m' hp), hE⟩
+  | .callInd fn _ args _, _, _, _, hV, _, hwf, _, hw => by
+    dsimp only [TFlat.wfCheck] at hwf
+    have ⟨hfa, _⟩ := (Bool.and_eq_true _ _).mp hwf
+    have ⟨hf, ha⟩ := (Bool.and_eq_true _ _).mp hfa
+    obtain ⟨_, hdf⟩ := denoteArg_eq_of_checkArg_isSome hV.2.1 hf
+    obtain ⟨_, hda⟩ := denoteArgs_eq_of_checkArgs_isSome hV.2.1 ha
+    dsimp only [denote] at hw; rw [hdf, hda] at hw; exact False.elim hw
   | .stackalloc size align ts body k, curD, next, plan, hV, hL, hwf, m, hw => by
     dsimp only [TFlat.wfCheck] at hwf; have ⟨hb, hk⟩ := (Bool.and_eq_true _ _).mp hwf
     dsimp only [addrRangeSweepFlat, denote, wp] at hw ⊢

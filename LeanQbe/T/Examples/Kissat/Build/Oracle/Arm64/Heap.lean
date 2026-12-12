@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Main
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Heap
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
 
@@ -56,7 +55,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "H2K110L0916130M012C0M0I2A0C0I2M020M4001M00100000000276KFM47JCE3C6G107A00126KFM0220001D",
   "6XmWiZXe50YaXWWW00XYWmWYG0mWaXWW00Zz/zx+//uV000020100"]
 @[expose] def ext_kissat_pop_heap : List (SigEntry × Nat) :=
-  Oracle.Heap.sigs_kissat_pop_heap.zip [0]
+  [(("kissat_bubble_down", [i64, i32], []), 0)]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_bubble_up, hint_kissat_bubble_down,
     hint_kissat_push_heap, hint_kissat_pop_heap]

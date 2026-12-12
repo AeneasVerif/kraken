@@ -31,6 +31,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -48,12 +49,14 @@ open LeanQbe.T.Examples.Kissat.Src.Vivify
 /-! ## 1. Seeding -/
 
 /-- Opaque-to-the-stepper wrapper of `dedP1bBinExpr`. -/
-@[expose] public def dedP1bBinD (hp pVars pMark pLevel pWs1 : Val i64) (Jexit : Cont [i64]) :
+private noncomputable def dedP1bBinD
+    (hp pVars pMark pLevel pWs1 : Val i64) (Jexit : Cont [i64]) :
     Expr Val Cont [i32] :=
   dedP1bBinExpr hp pVars pMark pLevel pWs1 Jexit
 
 /-- Seeding (`J27` entry) and phase-2 BFS (`J27` body). -/
-public abbrev dedP1Expr (hp pMark pLitMark pTmp pLevel pArena pRsns pWs1 pWs2 pVars : Val i64)
+private noncomputable def dedP1Expr
+    (hp pMark pLitMark pTmp pLevel pArena pRsns pWs1 pWs2 pVars : Val i64)
     (cref sz implied : Val i32) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i64, i32]]) (fun _ => Blocks.cons (fun p28 =>
     dedP2BodyExpr hp pMark pLitMark pTmp pLevel pArena pRsns pWs1 pWs2 pVars
@@ -111,7 +114,7 @@ public abbrev dedP1Expr (hp pMark pLitMark pTmp pLevel pArena pRsns pWs1 pWs2 pV
         Expr.jump J29.fst (Arg.var p35.fst, ()))
        (Expr.jump J29.fst (Arg.var cref, ())))
 
-public theorem ded_p1_wp (Γ : Env)
+private theorem ded_p1_wp (Γ : Env)
     (hPromote : Γ.Has "kissat_recompute_and_promote" vivRecomputePromoteSpec)
     (hSubBin : Γ.Has "kissat_vivify_subsumes_binary" vivSubsumesBinSpec)
     (hSubCl : Γ.Has "kissat_vivify_subsumes_clause" vivSubsumesClSpec)
@@ -362,7 +365,7 @@ private theorem ded_core_post {F0 : CNF Nat} {F_cur : List (List Nat)} {h : Full
       let p := har.pres.2 r hr; ⟨p.1, p.2.1, p.2.2.2.2.2.2.2⟩ }
 
 /-- Entry-header memory during the `lit_mark` loop. -/
-public abbrev DedMem0 (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (lm : List (BitVec 8)) :
+private abbrev DedMem0 (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (lm : List (BitVec 8)) :
     Mem 64 → Prop :=
   Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.mark vs.mark ⋆
   array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆

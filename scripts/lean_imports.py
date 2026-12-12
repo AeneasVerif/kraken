@@ -69,6 +69,7 @@ try:
         _IDENT_REST_RE_S,
         _MOD_IDENT_RE_S,
         _MULTILINE_NATIVE_CFG_RE,
+        _MULTILINE_PROG_OVERRIDE_RE,
         _POLYFILL_OPAQUE_RE,
         _STRIP_COMMENT_RE,
         _STRIP_INTERP_CODE_RE,
@@ -157,6 +158,7 @@ except ImportError:
         _IDENT_REST_RE_S,
         _MOD_IDENT_RE_S,
         _MULTILINE_NATIVE_CFG_RE,
+        _MULTILINE_PROG_OVERRIDE_RE,
         _POLYFILL_OPAQUE_RE,
         _STRIP_COMMENT_RE,
         _STRIP_INTERP_CODE_RE,
@@ -443,7 +445,7 @@ SUBSYSTEM_HUBS: tuple[str, ...] = (
     "LeanQbe.T.CoreHub",
     "LeanQbe.T.Wasm.Hub", "LeanQbe.T.Frontend.C0.Hub", "LeanQbe.T.LeanLCNF.Hub",
     "LeanQbe.T.FastInterp.Hub", "LeanQbe.T.Examples.Hub",
-    "LeanQbe.T.Examples.Kissat.BaseHub",
+    "LeanQbe.T.Examples.Flint.Hub", "LeanQbe.T.Examples.Kissat.BaseHub",
 )
 ROOT_LIBS: tuple[str, ...] = (
     "LeanQbe", "LeanQbeAmd64", "LeanQbeArm64", "LeanQbeBootstrap0",
@@ -499,13 +501,16 @@ CEC_ARM_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.Cec.Build.Arm64.",
     "LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.",
 )
+LEANKERNEL_ARM_PFX: tuple[str, ...] = (
+    "LeanQbe.T.Examples.LeanKernel.Accel.JitA64.",
+)
 X64_PFX: tuple[str, ...] = (
     "Kraken.X64", "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX,
     *VIBESAT_X64_PFX, *CEC_X64_PFX,
 )
 ARM_PFX: tuple[str, ...] = (
     "Kraken.AArch64", "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
-    *VIBESAT_ARM_PFX, *CEC_ARM_PFX,
+    *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX,
 )
 EXE_ROOT_TO_TARGET: dict[str, str] = {"Main": "leanqbe", "MainArm64": "leanqbe-arm64"}
 
@@ -533,7 +538,8 @@ ARM64_LEAN_RE = re.compile(
     r"^(?:LeanQbe/T/Arm64/.*"
     r"|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca|Cec)/Build/(?:Oracle/)?Arm64/.*"
     r"|LeanQbe/T/Examples/Vibesat/Link/Arm64(?:/.*)?"
-    r"|LeanQbeTest/T/[^/]*Arm64[^/]*)\.lean$"
+    r"|LeanQbe/T/Examples/LeanKernel/Accel/JitA64/.*"
+    r"|LeanQbeTest/T/[^/]*(?:Arm64|A64)[^/]*)\.lean$"
 )
 _ARCH_NONLEAN_TAIL = r"(?:LeanQbe-)?README\.md|NOTES\.md|DEVELOPER\.md|CONTRIBUTING\.md|docs/.*"
 X64_NONLEAN_RE = re.compile(rf"^(?:{_ARCH_NONLEAN_TAIL}|scripts/headlines\.d/amd64\.txt)$")
@@ -1086,6 +1092,13 @@ def _scan_forbidden_one(args: tuple[str, str]) -> list[str]:
             hit_str = f"{rel_str}:{ln_no}: {m.group(0).replace(chr(10), ' ')}"
             if hit_str not in hits:
                 hits.append(hit_str)
+    if has_tok:
+        for m in _MULTILINE_PROG_OVERRIDE_RE.finditer(cleaned):
+            if is_allowed_banned_match(rel_str, cleaned, m):
+                continue
+            ln_no = cleaned.count(chr(10), 0, m.start()) + 1
+            if not any(h.startswith(f"{rel_str}:{ln_no}:") for h in hits):
+                hits.append(f"{rel_str}:{ln_no}: {' '.join(m.group(0).split())}")
     if (
         has_tok
         and ("@[" in cleaned or "attribute" in cleaned)
@@ -1126,6 +1139,7 @@ def _scan_cache_version() -> str:
         _EXTERN_C_INLINE_ATTR_RE.pattern,
         _POLYFILL_OPAQUE_RE.pattern,
         _MULTILINE_NATIVE_CFG_RE.pattern,
+        _MULTILINE_PROG_OVERRIDE_RE.pattern,
     ):
         h.update(pat.encode("utf-8"))
         h.update(b"\0")

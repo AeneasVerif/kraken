@@ -1104,12 +1104,13 @@ mutual
 @[expose] public def exprCallsNone (bad : List Sym) {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ _ k => exprCallsNone bad (k (Tup.units _))
-  | .roAddr _ k => exprCallsNone bad (k ())
+  | .roAddr _ k | .fnAddr _ k => exprCallsNone bad (k ())
   | .load _ _ k => exprCallsNone bad (k ())
   | .store _ _ k => exprCallsNone bad k
   | .call f (bs := bs) _ k _ => !(bad.any (· == f)) && exprCallsNone bad (k (Tup.units bs))
   | .callTable tbl (bs := bs) _ _ k =>
       tbl.targets.all (fun f => !(bad.any (· == f))) && exprCallsNone bad (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => exprCallsNone bad (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       exprCallsNone bad (body () ()) && exprCallsNone bad (k (Tup.units ts))
   | .jnz _ t e => exprCallsNone bad t && exprCallsNone bad e
@@ -1130,7 +1131,7 @@ private theorem callsOk_filter_of_exprCallsNone {bad : List Sym} {allowed : List
     e.callsOk allowed exits → exprCallsNone bad e = true →
     e.callsOk (allowed.filter fun se => !(bad.any (· == se.1))) exits
   | .let_ _ k, hc, hn => callsOk_filter_of_exprCallsNone (k (Tup.units _)) hc hn
-  | .roAddr _ k, hc, hn => callsOk_filter_of_exprCallsNone (k ()) hc hn
+  | .roAddr _ k, hc, hn | .fnAddr _ k, hc, hn => callsOk_filter_of_exprCallsNone (k ()) hc hn
   | .load _ _ k, hc, hn => callsOk_filter_of_exprCallsNone (k ()) hc hn
   | .store _ _ k, hc, hn => callsOk_filter_of_exprCallsNone k hc hn
   | .call f (as := as) (bs := bs) _ k _, hc, hn => by
@@ -1141,6 +1142,8 @@ private theorem callsOk_filter_of_exprCallsNone {bad : List Sym} {allowed : List
       simp only [exprCallsNone, Bool.and_eq_true, List.all_eq_true] at hn
       exact ⟨fun f hf => List.mem_filter.mpr ⟨hc.1 f hf, hn.1 f hf⟩,
         callsOk_filter_of_exprCallsNone (k (Tup.units bs)) hc.2 hn.2⟩
+  | .callInd _ (bs := bs) _ k, hc, hn =>
+      callsOk_filter_of_exprCallsNone (k (Tup.units bs)) hc hn
   | .stackalloc _ _ (ts := ts) body k, hc, hn => by
       simp only [exprCallsNone, Bool.and_eq_true] at hn
       exact ⟨callsOk_filter_of_exprCallsNone (body () ()) hc.1 hn.1,

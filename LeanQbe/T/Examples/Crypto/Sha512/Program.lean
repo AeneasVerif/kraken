@@ -98,6 +98,11 @@ def hashWorkBytes : Nat := 960
 def hmacWorkBytes : Nat := 1152
 def fiMinOutBytes : Nat := 1216
 def maxMsgBytes : Nat := 2 ^ 56
+def sha512BlockBytes : Nat := 128
+def sha512DigestBytes : Nat := 64
+def sha512CtxBytes : Nat := 320
+def hmacSha512VerifyWorkBytes : Nat := 1216
+def hkdfExpandWorkBytes512 : Nat := 1392
 
 /-! ## 2. PHOAS Code Fragments (`round`, `initK`, `zeroU64`, `xorPad`, `copyBytes`) -/
 
@@ -432,7 +437,216 @@ def sha512HashKFn : Fn :=
     }
   }
 
-/-- `sha512_hash(out, msg, msg_len, work)`: standalone SHA-512 (`work` ≥ 960 bytes). -/
+/-- `sha512_memzero(buf, len)`: zero `len` bytes at `buf` in deterministic length-only order. -/
+def sha512MemzeroFn : Fn :=
+  tqbe $sha512_memzero(%buf:l, %len:l) -> () {
+    %empty:b = ceql %len, 0
+    jnz %empty, { ret }, {
+      loop @lp(%i:l = 0) -> @done() {
+        %p:l = add %buf, %i
+        store (0:i8), %p
+        %i1:l = add %i, 1
+        %more:b = cultl %i1, %len
+        jnz %more, continue @lp(%i1), break @done()
+      }
+      ret
+    }
+  }
+
+/-- `sha512_copy_bytes(dst, src, len)`: copy `len` bytes from `src` to `dst`. -/
+def sha512CopyBytesFn : Fn :=
+  tqbe $sha512_copy_bytes(%dst:l, %src:l, %len:l) -> () {
+    %empty:b = ceql %len, 0
+    jnz %empty, { ret }, {
+      loop @lp(%i:l = 0) -> @done() {
+        %sp:l = add %src, %i
+        %b8:i8 = load %sp
+        %dp:l = add %dst, %i
+        store %b8, %dp
+        %i1:l = add %i, 1
+        %more:b = cultl %i1, %len
+        jnz %more, continue @lp(%i1), break @done()
+      }
+      ret
+    }
+  }
+
+/-- `sha512_xor_pad128(dst, src, pad_word)`: XOR `16` `u64` words (`128` bytes) from `src` with
+64-bit `pad_word` into `dst`. -/
+def sha512XorPad128Fn : Fn :=
+  tqbe $sha512_xor_pad128(%dst:l, %src:l, %pad_word:l) -> () {
+    loop @xlp(%i:l = 0) {
+      %c:b = cultl %i, 16
+      jnz %c, {
+        %off:l = shl %i, 3
+        %sp:l = add %src, %off
+        %v:l = load %sp
+        %xv:l = xor %v, %pad_word
+        %dp:l = add %dst, %off
+        store %xv, %dp
+        %ni:l = add %i, 1
+        continue @xlp(%ni)
+      }, { break }
+    }
+    ret
+  }
+
+/-- `ct_eq64(pa, pb)`: constant-time 64-byte equality check returning `1` if equal, `0` else. -/
+def ctEq64Fn : Fn :=
+  tqbe $ct_eq64(%pa:l, %pb:l) -> l {
+    %a0:l = load %pa
+    %pa1:l = add %pa, 8
+    %a1:l = load %pa1
+    %pa2:l = add %pa, 16
+    %a2:l = load %pa2
+    %pa3:l = add %pa, 24
+    %a3:l = load %pa3
+    %pa4:l = add %pa, 32
+    %a4:l = load %pa4
+    %pa5:l = add %pa, 40
+    %a5:l = load %pa5
+    %pa6:l = add %pa, 48
+    %a6:l = load %pa6
+    %pa7:l = add %pa, 56
+    %a7:l = load %pa7
+    %b0:l = load %pb
+    %pb1:l = add %pb, 8
+    %b1:l = load %pb1
+    %pb2:l = add %pb, 16
+    %b2:l = load %pb2
+    %pb3:l = add %pb, 24
+    %b3:l = load %pb3
+    %pb4:l = add %pb, 32
+    %b4:l = load %pb4
+    %pb5:l = add %pb, 40
+    %b5:l = load %pb5
+    %pb6:l = add %pb, 48
+    %b6:l = load %pb6
+    %pb7:l = add %pb, 56
+    %b7:l = load %pb7
+    %d0:l = xor %a0, %b0
+    %d1:l = xor %a1, %b1
+    %d2:l = xor %a2, %b2
+    %d3:l = xor %a3, %b3
+    %d4:l = xor %a4, %b4
+    %d5:l = xor %a5, %b5
+    %d6:l = xor %a6, %b6
+    %d7:l = xor %a7, %b7
+    %o01:l = or %d0, %d1
+    %o23:l = or %d2, %d3
+    %o45:l = or %d4, %d5
+    %o67:l = or %d6, %d7
+    %o03:l = or %o01, %o23
+    %o47:l = or %o45, %o67
+    %diff:l = or %o03, %o47
+    %eq:b = ceql %diff, 0
+    %res:l = select %eq, 1, 0
+    ret %res
+  }
+
+/-- `sha512_ctx_update(ctx320, total, data, len, kptr)`: streaming SHA-512 update returning
+`total + len` (`ctx320`: `[0..63]` `st`, `[64..191]` `buf128`, `[192..319]` `wptr`). -/
+def sha512CtxUpdateFn : Fn :=
+  tqbe $sha512_ctx_update(%ctx:l, %total:l, %data:l, %len:l, %kptr:l) -> l {
+    %buf:l = add %ctx, 64
+    %wptr:l = add %ctx, 192
+    @aligned(%totA:l, %datA:l, %lenA:l) {
+      %nblk:l = lshr %lenA, 7
+      %rem:l = and %lenA, 127
+      %off:l = shl %nblk, 7
+      call $sha512_compress_blocks(%ctx, %datA, %nblk, %kptr, %wptr)
+      %tail:l = add %datA, %off
+      call $sha512_copy_bytes(%buf, %tail, %rem)
+      %ntotA:l = add %totA, %lenA
+      ret %ntotA
+    }
+    %blen:l = and %total, 127
+    %is_al:b = ceql %blen, 0
+    jnz %is_al, @aligned(%total, %data, %len), {
+      %need:l = sub 128, %blen
+      %can_fill:b = cugel %len, %need
+      jnz %can_fill, {
+        %bdst:l = add %buf, %blen
+        call $sha512_copy_bytes(%bdst, %data, %need)
+        call $sha512_compress_w(%ctx, %buf, %kptr, %wptr)
+        %tot1:l = add %total, %need
+        %dat1:l = add %data, %need
+        %len1:l = sub %len, %need
+        jmp @aligned(%tot1, %dat1, %len1)
+      }, {
+        %bdst2:l = add %buf, %blen
+        call $sha512_copy_bytes(%bdst2, %data, %len)
+        %ntot2:l = add %total, %len
+        ret %ntot2
+      }
+    }
+  }
+
+/-- `sha512_ctx_final(out64, ctx320, total, kptr)`: finalize streaming SHA-512 context in-place
+on `buf128` and write the 64-byte big-endian digest to `out64`. -/
+def sha512CtxFinalFn : Fn :=
+  tqbe $sha512_ctx_final(%out:l, %ctx:l, %total:l, %kptr:l) -> () {
+    %buf:l = add %ctx, 64
+    %wptr:l = add %ctx, 192
+    %blen:l = and %total, 127
+    %p80:l = add %buf, %blen
+    store (128:i8), %p80
+    %hi:l = lshr %total, 61
+    %lo:l = shl %total, 3
+    %hibe:l = bswap %hi
+    %lobe:l = bswap %lo
+    %p112:l = add %buf, 112
+    %p120:l = add %buf, 120
+    %zp:l = add %p80, 1
+    %one_blk:b = cultl %blen, 112
+    jnz %one_blk, {
+      %zlen1:l = sub 111, %blen
+      call $sha512_memzero(%zp, %zlen1)
+      store %hibe, %p112
+      store %lobe, %p120
+      call $sha512_compress_w(%ctx, %buf, %kptr, %wptr)
+      call $sha512_store_be(%out, %ctx)
+      ret
+    }, {
+      %zlen2:l = sub 127, %blen
+      call $sha512_memzero(%zp, %zlen2)
+      call $sha512_compress_w(%ctx, %buf, %kptr, %wptr)
+      call $sha512_memzero(%buf, (112:l))
+      store %hibe, %p112
+      store %lobe, %p120
+      call $sha512_compress_w(%ctx, %buf, %kptr, %wptr)
+      call $sha512_store_be(%out, %ctx)
+      ret
+    }
+  }
+
+/-- `hmac_norm_key512(kblk128, key, klen, kptr, work320)`: RFC 2104 128-byte key normalization. -/
+def hmacNormKey512Fn : Fn :=
+  tqbe $hmac_norm_key512(%kblk:l, %key:l, %klen:l, %kptr:l, %work:l) -> () {
+    call $sha512_memzero(%kblk, (128:l))
+    %long_k:b = cugtl %klen, 128
+    jnz %long_k, {
+      %unused:l = call $sha512_hash_k(%kblk, %key, %klen, %kptr, %work)
+      ret
+    }, {
+      call $sha512_copy_bytes(%kblk, %key, %klen)
+      ret
+    }
+  }
+
+/-- `hmac_outer_hash512(out64, opad128, idig64, kptr, ctx320)`: outer HMAC-SHA512 over
+`opad128 || idig64`. -/
+def hmacOuterHash512Fn : Fn :=
+  tqbe $hmac_outer_hash512(%out:l, %opad:l, %idig:l, %kptr:l, %ctx:l) -> () {
+    call $sha512_init_iv(%ctx)
+    %u1:l = call $sha512_ctx_update(%ctx, (0:l), %opad, (128:l), %kptr)
+    %u2:l = call $sha512_ctx_update(%ctx, %u1, %idig, (64:l), %kptr)
+    call $sha512_ctx_final(%out, %ctx, %u2, %kptr)
+    ret
+  }
+
+/-- `sha512_hash(out, msg, msg_len, work)`: standalone SHA-512 (`work` ≥ 960 bytes) with full
+workspace zeroization (`OPENSSL_cleanse`). -/
 def sha512HashFn : Fn :=
   tqbe $sha512_hash(%out:l, %msg:l, %msg_len:l, %work:l) -> l {
     %tooBig:b = cugel %msg_len, imm ⟨BitVec.ofNat 64 maxMsgBytes⟩
@@ -440,13 +654,15 @@ def sha512HashFn : Fn :=
       call $sha512_init_k(%work)
       %w320:l = add %work, 640
       %r:l = call $sha512_hash_k(%out, %msg, %msg_len, %work, %w320)
+      call $sha512_memzero(%work, (960:l))
       ret %r
     }
   }
 
 /-- `hmac_sha512(out, key, key_len, msg, msg_len, work)`: streaming RFC 2104 HMAC-SHA512
 (`work` ≥ 1152 bytes: `[0..639]` `kptr`, `[640..703]` `st`, `[704..831]` `wptr`,
-`[832..959]` `padBlock`, `[960..1087]` `keyBlock`, `[1088..1151]` `innerDigest`). -/
+`[832..959]` `padBlock`, `[960..1087]` `keyBlock`, `[1088..1151]` `innerDigest`) with full
+workspace zeroization (`OPENSSL_cleanse`). -/
 def hmacSha512Fn : Fn :=
   tqbe $hmac_sha512(%out:l, %key:l, %klen:l, %msg:l, %mlen:l, %work:l) -> l {
     %kBig:b = cugel %klen, imm ⟨BitVec.ofNat 64 maxMsgBytes⟩
@@ -479,6 +695,7 @@ def hmacSha512Fn : Fn :=
           call $sha512_compress_w(%st, %pad, %work, %w256)
           call $sha512_finalize_tail(%st, %idig, 64:l, 192:l, %work, %w256)
           call $sha512_store_be(%out, %st)
+          call $sha512_memzero(%work, (1152:l))
           ret 1
         }
         jnz %longKey, {
@@ -492,11 +709,96 @@ def hmacSha512Fn : Fn :=
     }
   }
 
-/-- `hkdf_extract_sha512(prk, salt, salt_len, ikm, ikm_len, work)`: RFC 5869 §2.2 HKDF-Extract. -/
+/-- `hmac_sha512_verify(tag64, key, key_len, msg, msg_len, work1216)`: constant-time 64-byte
+HMAC-SHA512 verification (`work[0..63]` = `calcTag`, `work[64..1215]` = `hmacWork`) with full
+workspace zeroization. -/
+def hmacSha512VerifyFn : Fn :=
+  tqbe $hmac_sha512_verify(%tag:l, %key:l, %klen:l, %msg:l, %mlen:l, %work:l) -> l {
+    %sub_work:l = add %work, 64
+    %ok:l = call $hmac_sha512(%work, %key, %klen, %msg, %mlen, %sub_work)
+    %bad:b = ceql %ok, 0
+    jnz %bad, { ret 0 }, {
+      %eq:l = call $ct_eq64(%tag, %work)
+      call $sha512_memzero(%work, (64:l))
+      ret %eq
+    }
+  }
+
+/-- `hkdf_extract_sha512(prk, salt, salt_len, ikm, ikm_len, work)`: RFC 5869 §2.2 HKDF-Extract
+(legacy `(salt, ikm)` argument order). -/
 def hkdfExtractSha512Fn : Fn :=
   tqbe $hkdf_extract_sha512(%prk:l, %salt:l, %slen:l, %ikm:l, %ilen:l, %work:l) -> l {
     %r:l = call $hmac_sha512(%prk, %salt, %slen, %ikm, %ilen, %work)
     ret %r
+  }
+
+/-- `hkdf_extract_sha512_bssl(prk, secret, secret_len, salt, salt_len, work)`: BoringSSL
+`HKDF_extract` `(secret, salt)` argument order (`secret` BEFORE `salt`). -/
+def hkdfExtractSha512BsslFn : Fn :=
+  tqbe $hkdf_extract_sha512_bssl(%prk:l, %secret:l, %secret_len:l, %salt:l, %salt_len:l,
+      %work:l) -> l {
+    %r:l = call $hmac_sha512(%prk, %salt, %salt_len, %secret, %secret_len, %work)
+    ret %r
+  }
+
+/-- `hkdf_expand_sha512(out_ws, okm_len, prk, prk_len, info, info_len)`: RFC 5869 §2.3
+HKDF-Expand-SHA512 permitting ANY `0 ≤ prk_len < maxMsgBytes` (including `prk_len < 64`, matching
+BoringSSL `crypto/fipsmodule/hkdf/hkdf.cc.inc:62-114`), with full 1392-byte workspace wipe:
+`[0..639]` `kptr`, `[640..959]` `ctx`, `[960..1087]` `k0`, `[1088..1215]` `pad`,
+`[1216..1279]` `tbuf`, `[1280..1343]` `inner`, `[1344..1391]` `ctr` + padding. -/
+def hkdfExpandSha512Fn : Fn :=
+  tqbe $hkdf_expand_sha512(%out_ws:l, %okm_len:l, %prk:l, %prk_len:l, %info:l, %info_len:l) -> l {
+    %bad_okm:b = cugtl %okm_len, 16320
+    jnz %bad_okm, { ret 0 }, {
+      %big_prk:b = cugel %prk_len, imm ⟨BitVec.ofNat 64 maxMsgBytes⟩
+      jnz %big_prk, { ret 0 }, {
+        %big_info:b = cugel %info_len, imm ⟨BitVec.ofNat 64 maxMsgBytes⟩
+        jnz %big_info, { ret 0 }, {
+          %ws:l = add %out_ws, %okm_len
+          %zero_okm:b = ceql %okm_len, 0
+          jnz %zero_okm, {
+            call $sha512_memzero(%ws, (1392:l))
+            ret 1
+          }, {
+            %ctx:l = add %ws, 640
+            %kblk:l = add %ws, 960
+            %pad:l = add %ws, 1088
+            %tbuf:l = add %ws, 1216
+            %idig:l = add %ws, 1280
+            %cbuf:l = add %ws, 1344
+            %ipad_w:l = copy imm ⟨ipadWord64⟩
+            %opad_w:l = copy imm ⟨opadWord64⟩
+            call $sha512_init_k(%ws)
+            call $hmac_norm_key512(%kblk, %prk, %prk_len, %ws, %ctx)
+            loop @elp(%idx:l = 0, %written:l = 0, %plen:l = 0) -> @edone() {
+              %ctr:l = add %idx, 1
+              %ctr8:i8 = trunc %ctr
+              store %ctr8, %cbuf
+              call $sha512_xor_pad128(%pad, %kblk, %ipad_w)
+              call $sha512_init_iv(%ctx)
+              %t1:l = call $sha512_ctx_update(%ctx, (0:l), %pad, (128:l), %ws)
+              %t2:l = call $sha512_ctx_update(%ctx, %t1, %tbuf, %plen, %ws)
+              %t3:l = call $sha512_ctx_update(%ctx, %t2, %info, %info_len, %ws)
+              %t4:l = call $sha512_ctx_update(%ctx, %t3, %cbuf, (1:l), %ws)
+              call $sha512_ctx_final(%idig, %ctx, %t4, %ws)
+              call $sha512_xor_pad128(%pad, %kblk, %opad_w)
+              call $hmac_outer_hash512(%tbuf, %pad, %idig, %ws, %ctx)
+              %rem_out:l = sub %okm_len, %written
+              %is_part:b = cultl %rem_out, 64
+              %take_l:l = select %is_part, %rem_out, 64
+              %odst:l = add %out_ws, %written
+              call $sha512_copy_bytes(%odst, %tbuf, %take_l)
+              %nidx:l = add %idx, 1
+              %nwritten:l = add %written, %take_l
+              %more:b = cultl %nwritten, %okm_len
+              jnz %more, continue @elp(%nidx, %nwritten, (64:l)), break @edone()
+            }
+            call $sha512_memzero(%ws, (1392:l))
+            ret 1
+          }
+        }
+      }
+    }
   }
 
 /-- Canonical 6-arg `base = 0` `FastInterp` entrypoint dispatching SHA-512 (`mode=0`),
@@ -539,14 +841,25 @@ def sha512Fns : List Fn :=
   [ sha512InitKFn
   , sha512InitIvFn
   , sha512StoreBeFn
+  , sha512MemzeroFn
+  , sha512CopyBytesFn
+  , sha512XorPad128Fn
+  , ctEq64Fn
   , sha512CompressWFn
   , sha512CompressFn
   , sha512CompressBlocksFn
   , sha512FinalizeTailFn
+  , sha512CtxUpdateFn
+  , sha512CtxFinalFn
   , sha512HashKFn
   , sha512HashFn
+  , hmacNormKey512Fn
+  , hmacOuterHash512Fn
   , hmacSha512Fn
+  , hmacSha512VerifyFn
   , hkdfExtractSha512Fn
+  , hkdfExtractSha512BsslFn
+  , hkdfExpandSha512Fn
   , sha512FiExecFn ]
 
 def sha512Mod : Module :=

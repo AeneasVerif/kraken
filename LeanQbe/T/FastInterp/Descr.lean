@@ -42,6 +42,7 @@ inductive Descr where
   | br (cond : Option Slot) (tgt : UInt32)
   | call (fn : UInt32) (argBase retBase : Slot)
   | callTable (tblIdx : UInt32) (idxSlot argBase retBase : Slot) (arity retCount : UInt16)
+  | callInd (ptrSlot argBase retBase : Slot) (arity retCount : UInt16)
   | ret (resBase : Slot)
   | trap
   | ldx (bytes : Nat) (scale : UInt64) (d b i : Slot) (disp mask : UInt64)
@@ -53,6 +54,7 @@ inductive Descr where
   | brv (p : UInt64 → Bool) (b i : Slot) (tgt : UInt32)
   | incbr (i lim : Slot) (tgt : UInt32)
   | stackAddr (d : Slot) (off : UInt32)
+  | roAddr (d : Slot) (off : UInt32)
 
 /-- Map every `Instr` constructor to its proof-level `Descr`. -/
 def Instr.sem : Instr → Descr
@@ -116,6 +118,8 @@ def Instr.sem : Instr → Descr
   | .call fn argBase retBase => .call fn argBase retBase
   | .callTable tblIdx idxSlot argBase retBase arity retCount =>
     .callTable tblIdx idxSlot argBase retBase arity retCount
+  | .callInd ptrSlot argBase retBase arity retCount =>
+    .callInd ptrSlot argBase retBase arity retCount
   | .ret resBase => .ret resBase
   | .trap => .trap
   | .ld4x d b i disp m => .ldx 4 2 d b i disp m
@@ -144,6 +148,7 @@ def Instr.sem : Instr → Descr
   | .jslt8 a tgt => .brcI (fun x _ => isSlt8 x) a 0 tgt
   | .incjlt i lim tgt => .incbr i lim tgt
   | .stackAddr d off => .stackAddr d off
+  | .roAddr d off => .roAddr d off
 
 /-! ## IR Value Encoding / Decoding -/
 
@@ -273,6 +278,24 @@ def dstep (P : Prog) (d : Descr) (s : State) : StepResult :=
               }
             else .trap
     else .trap
+  | .callInd ptrSlot argBase retBase arity retCount =>
+    match decodeFnHandle? (frameGet s.frame ptrSlot) with
+    | none => .trap
+    | some fnIdx =>
+      match P.fns[fnIdx.toNat]? with
+      | none => .trap
+      | some callee =>
+        if callee.arity == arity && callee.retCount == retCount then
+          let args := readSlice s.frame argBase.toNat callee.arity.toNat
+          let saved : SavedFrame := ⟨s.pc + 1, s.frame, s.retCount, retBase⟩
+          .next {
+            pc := callee.entry.toNat
+            frame := initFrame callee.numSlots.toNat args
+            retCount := callee.retCount.toNat
+            mem := s.mem
+            stk := saved :: s.stk
+          }
+        else .trap
   | .ret resBase =>
     let res := readSlice s.frame resBase.toNat s.retCount
     match s.stk with
@@ -329,6 +352,8 @@ def dstep (P : Prog) (d : Descr) (s : State) : StepResult :=
   | .stackAddr dst off =>
     let v := P.evalSp s.pc (s.stk.map (·.pc)) + off.toUInt64
     .next { s with pc := s.pc + 1, frame := frameSet s.frame dst v }
+  | .roAddr dst off =>
+    .next { s with pc := s.pc + 1, frame := frameSet s.frame dst (P.roBase + off.toUInt64) }
 
 /-- Single-step execution of `AVM` via `Instr.sem`. -/
 def step (P : Prog) (s : State) : StepResult :=

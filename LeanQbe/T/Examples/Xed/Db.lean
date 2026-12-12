@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Xed.Db.Types
 public import LeanQbe.T.Examples.Xed.Db.Lower
 public import LeanQbe.T.Examples.Xed.Db.Semantics
+public import LeanQbe.T.Examples.Xed.Db.Bridge
 public import LeanQbe.T.Examples.Xed.Db.NormSlice
 
 /-!

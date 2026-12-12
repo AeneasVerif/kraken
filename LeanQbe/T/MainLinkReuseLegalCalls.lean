@@ -209,6 +209,26 @@ private theorem extractBitsFromWords64_callsOk
     (extractBitsFromWords64 words off w k).callsOk allowed exits := by
   unfold extractBitsFromWords64; solve_legal_cps hk
 
+private theorem emitTernlog_go_step {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (t : Ty) (zeroVal : Val t) (imm : BitVec 8) (k : Arg V t → Expr V L rs)
+    (idx : Nat) (acc : Option (Arg V t)) (a b c na nb nc : Arg V t) :
+    emitTernlog.go t zeroVal imm k idx acc a b c na nb nc =
+      if _ : idx ≥ 8 then
+        match acc with | some res => k res | none => k (.imm zeroVal)
+      else if _ : imm.getLsbD idx then
+        let pa := if _ : idx / 4 % 2 == 1 then a else na
+        let pb := if _ : idx / 2 % 2 == 1 then b else nb
+        let pc := if _ : idx % 2 == 1 then c else nc
+        .let_ (op2 (.and t) pa pb) fun (t1, ()) =>
+        .let_ (op2 (.and t) (.var t1) pc) fun (term, ()) =>
+        match acc with
+        | none => emitTernlog.go t zeroVal imm k (idx + 1) (some (.var term)) a b c na nb nc
+        | some prev =>
+          .let_ (op2 (.or t) prev (.var term)) fun (acc', ()) =>
+          emitTernlog.go t zeroVal imm k (idx + 1) (some (.var acc')) a b c na nb nc
+      else emitTernlog.go t zeroVal imm k (idx + 1) acc a b c na nb nc := by
+  delta emitTernlog.go emitTernlog.go._unary; exact WellFounded.Nat.fix_eq _ _ _
+
 private theorem emitTernlog_go_callsOk (t : Ty) (zeroVal : Val t) (imm : BitVec 8)
     (k : UArg t → UExpr rs) (hk : ∀ r, (k r).callsOk allowed exits)
     (a b c na nb nc : UArg t) :
@@ -216,12 +236,12 @@ private theorem emitTernlog_go_callsOk (t : Ty) (zeroVal : Val t) (imm : BitVec 
       (emitTernlog.go t zeroVal imm k idx acc a b c na nb nc).callsOk allowed exits
   | 0, idx, hd, _ => by
     have hge : idx ≥ 8 := by omega
-    rw [emitTernlog.go.eq_def]; simp only [hge, ↓reduceIte]; split <;> exact hk _
+    rw [emitTernlog_go_step]; simp only [hge, ↓reduceDIte]; split <;> exact hk _
   | d + 1, idx, hd, acc => by
-    rw [emitTernlog.go.eq_def]
+    rw [emitTernlog_go_step]
     by_cases hge : idx ≥ 8
-    · simp only [hge, ↓reduceIte]; split <;> exact hk _
-    · simp only [hge, ↓reduceIte]
+    · simp only [hge, ↓reduceDIte]; split <;> exact hk _
+    · simp only [hge, ↓reduceDIte]
       split
       · dsimp only [Expr.callsOk]
         cases acc <;> exact emitTernlog_go_callsOk t zeroVal imm k hk a b c na nb nc d (idx + 1)
@@ -593,6 +613,20 @@ private theorem scalarShufb128_mux_callsOk (idx : UArg i8) :
   | _ :: _ :: _, j, k, hk =>
     scalarShufb128_mux_callsOk idx _ (j + 1) _ fun _ => by dsimp only [Expr.callsOk]; exact hk _
 
+private theorem scalarShufb128_doBytes_step {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (k : Arg V i32 → Arg V i32 → Arg V i32 → Arg V i32 → Expr V L rs)
+    (abs mbs : List (Arg V i8)) (i : Nat) (acc : List (Arg V i8)) :
+    scalarShufb128.doBytes k abs mbs i acc =
+      if _ : i ≥ 16 then bytes16ToDwords4 acc k
+      else
+        let mb := mbs.getD i (.imm 0#8)
+        .let_ (op2 (.slt i8) mb (.imm 0#8)) fun (neg, ()) =>
+        .let_ (op2 (.and i8) mb (.imm 15#8)) fun (idx, ()) =>
+        scalarShufb128.muxBytes (.var idx) abs 0 fun sel =>
+        .let_ (op3 (.select i8) (.var neg) (.imm 0#8) sel) fun (res, ()) =>
+        scalarShufb128.doBytes k abs mbs (i + 1) (acc ++ [.var res]) := by
+  delta scalarShufb128.doBytes scalarShufb128.doBytes._unary; exact WellFounded.Nat.fix_eq _ _ _
+
 private theorem scalarShufb128_doBytes_callsOk
     (k : UArg i32 → UArg i32 → UArg i32 → UArg i32 → UExpr rs)
     (hk : ∀ r0 r1 r2 r3, (k r0 r1 r2 r3).callsOk allowed exits) (abs mbs : List (UArg i8)) :
@@ -600,13 +634,13 @@ private theorem scalarShufb128_doBytes_callsOk
       (scalarShufb128.doBytes k abs mbs i acc).callsOk allowed exits
   | 0, i, hd, _ => by
     have hge : i ≥ 16 := by omega
-    rw [scalarShufb128.doBytes.eq_def]; simp only [hge, ↓reduceIte]
+    rw [scalarShufb128_doBytes_step]; simp only [hge, ↓reduceDIte]
     exact bytes16ToDwords4_callsOk hk
   | d + 1, i, hd, _ => by
-    rw [scalarShufb128.doBytes.eq_def]
+    rw [scalarShufb128_doBytes_step]
     by_cases hge : i ≥ 16
-    · simp only [hge, ↓reduceIte]; exact bytes16ToDwords4_callsOk hk
-    · simp only [hge, ↓reduceIte, Expr.callsOk]
+    · simp only [hge, ↓reduceDIte]; exact bytes16ToDwords4_callsOk hk
+    · simp only [hge, ↓reduceDIte, Expr.callsOk]
       exact scalarShufb128_mux_callsOk _ abs 0 _ fun _ => by
         dsimp only [Expr.callsOk]
         exact scalarShufb128_doBytes_callsOk k hk abs mbs d (i + 1) (by omega) _
@@ -1611,6 +1645,9 @@ public theorem legalExpr_callsOk (target : LegalTarget) {allowed : List SigEntry
     · dsimp only [Expr.callsOk]
       exact ih _ () hc
     · trivial
+  | fnAddr _ _ _ =>
+    intro _
+    trivial
   | load t _ _ ih =>
     intro hc
     dsimp only [legalExpr]
@@ -1628,6 +1665,9 @@ public theorem legalExpr_callsOk (target : LegalTarget) {allowed : List SigEntry
     dsimp only [legalExpr, Expr.callsOk]
     exact ⟨List.mem_map.mpr ⟨(f, _, _), hmem, rfl⟩, ih _ (Tup.units _) hc⟩
   | callTable _ _ _ _ _ =>
+    intro _
+    trivial
+  | callInd _ _ _ _ =>
     intro _
     trivial
   | stackalloc _ _ _ _ ihb ihk =>

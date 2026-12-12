@@ -39,7 +39,8 @@ non-label branch/call targets. -/
 @[expose] public def ctOpClean {w : RegWidth} (op : Operation w) : Bool :=
   opClean op &&
   match op with
-  | .SDIV .. | .UDIV .. | .BLR .. | .BR .. => false
+  | .SDIV .. | .UDIV .. | .BR .. => false
+  | .BLR .. => true
   | .LDR _ s | .LDRSW _ s =>
       match s with | .addr _ => true | .lit l => match l with | .addr _ => false | .pool _ => true
   | .B t | .B_cond _ t | .BL t | .CBZ _ t | .CBNZ _ t | .TBZ _ _ t | .TBNZ _ _ t =>
@@ -128,6 +129,7 @@ slots preserved; `X0..X30` and `NZCV` taken from `calPost`). -/
 @[expose] public def checkWalk := checkWalkGen arm64CtCheckCfg
 @[expose] public def checkFn := checkFnGen arm64CtCheckCfg
 @[expose] public def ctCheckProg := ctCheckProgGen arm64CtCheckCfg
+@[expose] public def ctCheckProgInd := ctCheckProgIndGen arm64CtCheckCfg
 @[expose] public def mergeLabelEnv := mergeLabelEnvGen CtEnv.join
 @[expose] public def inferWalkAux := inferWalkAuxGen arm64CtCheckCfg
 
@@ -159,7 +161,7 @@ private theorem nonSpLowEq_weaken_same {sp₀ : BitVec 64} {scrBases : List (Bit
   exact ⟨h.1, fun r => (h.2.1 r).mono (hgpr r (mem_allXRegs r)),
     fun hp => h.2.2 (Taint.isPub_of_le hfl hp)⟩
 
-private noncomputable abbrev arm64CtCheckOps :=
+public noncomputable abbrev arm64CtCheckOps :=
   mkKrakenCtCheckOps MachineData.dmem byteStepCT CtLowEq
     (fun sp₀ scrBases curRa postEnv d₁ d₂ =>
       d₁.regs.SP.toBitVec = sp₀ ∧ d₂.regs.SP.toBitVec = sp₀ ∧
@@ -264,6 +266,69 @@ private theorem arm64CtCheckSound : CtCheckSound 0 arm64CtCheckCfg arm64CtCheckO
            (fun sOff _ => by rw [hdm1, hdm2]; exact hlow.2.2.2.2 sOff) hretPres⟩
       exact ⟨hpostLow, by
         rw [← hdm1, ← hdm2]; exact fun k a ha1 ha2 hk => hretPres k a (by omega) ha2 hk⟩
+    | callInd spOff envBefore =>
+      rcases hpost with ⟨rfl, hpcEq, hsp1, hsp2, hlr1, hlr2, hgprCall, hflCall, hdm1, hdm2⟩
+      refine ⟨hpcEq, fun fn calSpec hcallChk hfbEq => ?_⟩
+      subst hfbEq
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.all_eq_true] at hcallChk
+      obtain ⟨⟨⟨⟨⟨⟨⟨hspLe, hfbLe⟩, hspBef⟩, hslotGe⟩, hleCall⟩, hPostIndep⟩, hcalSp⟩,
+        hcalSlots⟩ := hcallChk
+      rw [hnextPc] at hlr1 hlr2
+      let calSp₀ := sp₀ + spOff.toBitVec
+      let calRa := @Host.addrOf h (k + 1)
+      unfold leCallEntry at hleCall
+      simp only [Bool.and_eq_true, List.all_eq_true] at hleCall
+      obtain ⟨hleGpr, hleFl⟩ := hleCall
+      have hcalLow : CtLowEq calSp₀ (scrBufs.map Prod.fst) calRa calSpec.entryEnv
+          st₁'.data st₂'.data := by
+        refine ⟨fun r => ?_, ?_, fun hp => hflCall (Taint.isPub_of_le hleFl hp),
+          by rw [hdm1, hdm2]; exact hlow.2.2.2.1, fun off hp => ?_⟩
+        · have hr := hleGpr r (mem_allXRegs r)
+          by_cases h30 : r = .X30
+          · subst h30; simp only [xreg_beq_self, ↓reduceIte, beq_iff_eq] at hr
+            rw [hr]; exact ⟨hlr1, hlr2⟩
+          · simp only [xreg_beq_false h30, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hr
+            exact ((hgprCall r h30).mono hr.1).frameIndep hr.2
+        · rw [hcalSp]; simp [TaintVal, hsp1, hsp2, calSp₀]
+        · unfold CtEnv.lookupSlot at hp; rw [hcalSlots] at hp; cases hp
+      refine ⟨by omega, hcalLow, fun ret₁ ret₂ hretPost hretPres => ?_⟩
+      rcases hretPost with ⟨hretSp1, hretSp2, hretNr⟩
+      have hpostLow : CtLowEq sp₀ (scrBufs.map Prod.fst) curRa
+          (postCallEnv envBefore calSpec.postEnv) ret₁ ret₂ :=
+        ⟨fun r => (hretNr.2.1 r).frameIndep (hPostIndep r (mem_allXRegs r)),
+         by unfold postCallEnv; dsimp only; rw [hspBef]; exact ⟨hretSp1, hretSp2⟩,
+         hretNr.2.2, hretNr.1,
+         slotEq_of_call_callerStackPres (topHi := 0) hspEq hdepth.2 (fun q hq => by
+           have hge := hslotGe q hq; have hsin := hslotsIn q hq
+           simp only [CtEnv.slotInFrame, decide_eq_true_eq] at hsin; omega)
+           (fun sOff _ => by rw [hdm1, hdm2]; exact hlow.2.2.2.2 sOff) hretPres⟩
+      exact ⟨hpostLow, by
+        rw [← hdm1, ← hdm2]; exact fun k a ha1 ha2 hk => hretPres k a (by omega) ha2 hk⟩
+
+/-- Prefix-generalized AArch64 `byteSem` Constant-Time Theorem with public-target `BLR`. -/
+public theorem arm64_byteSem_constantTime_of_ctCheckInd_prefix
+    {img : CodeImage} {baseAddr ra : Int64} {h : _root_.Host} {code : List Arm64Dir}
+    {scrBufs : List (BitVec 64 × List UInt8)} {fns : List CtFnSpec} {fn : CtFnSpec}
+    {sp₀ : BitVec 64} {off : Nat}
+    (hpref : code <+: h.prog)
+    (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
+    (hsz : img.text.size < 2 ^ 63)
+    (hno : noLitAddrProg h.prog = true)
+    (hraOut : RaOutsideImage baseAddr img.text.size ra)
+    (hdisjScr : StackScrDisjoint sp₀ scrBufs)
+    (hct : ctCheckProgInd (scrBufs.map (fun b => b.2.length)) fns code = true)
+    (hInd : IndTargetsValid arm64CtCheckCfg arm64CtCheckOps img baseAddr h code
+      (scrBufs.map (fun b => b.2.length)) fns)
+    (hfnMem : fn ∈ fns)
+    (hent : img.entry? fn.name = some off)
+    {s₁ s₂ : MachineData} {tr₁ tr₂ : LeakTrace} {st₁' st₂' : MachineState}
+    (hlow : CtLowEq sp₀ (scrBufs.map Prod.fst) ra fn.entryEnv s₁ s₂)
+    (hsteps₁ : ByteStepsCT img baseAddr ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
+    (hsteps₂ : ByteStepsCT img baseAddr ra ⟨s₂, baseAddr + Int64.ofNat off⟩ tr₂ st₂') :
+    tr₁ = tr₂ :=
+  byteSem_constantTime_of_ctCheckInd_prefix_gen arm64CtCheckSound hpref hload ⟨hsz, hno⟩ hraOut
+    hdisjScr hct hInd hfnMem hent hlow hsteps₁ hsteps₂
+#assert_std3 arm64_byteSem_constantTime_of_ctCheckInd_prefix
 
 /-- Prefix-generalized AArch64 `byteSem` Constant-Time Theorem (`code <+: h.prog`, handling
 trailing literal-pool `.byteArray` directives in `h.prog` automatically). -/

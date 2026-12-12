@@ -25,11 +25,17 @@ meta import LeanQbe.T.Examples.LeanKernel.Accel.Cert
 
 Arch-isolated (`0` `Amd64`/`Arm64` imports, `<= std3`) end-to-end verification for `LK-S0`:
 1. **Architecture-isolation guard**: `0` `Kraken.X64`/`Kraken.AArch64`/`Amd64`/`Arm64` imports.
-2. **`EnvPinned` closure purity guard**: walks the entire transitive dependency graph of
-   `evalFuelFree` and `runSafeLqb0`, asserting `0` `String`, `Array`, `ByteArray`, `Quot`,
-   `NativeAbi`, `UInt*`, `BitVec`, `Float`, `Char`, `sorryAx`, or `Classical.choice` constants!
-3. **Full 30-opcode ISA & 6-register ABI tests** (`progCopyXor` + `progAllOps`): `#guard` and
-   kernel `Eq.refl` witnesses for `decodeMod0 (encodeMod0 _)`, `runSafeLqb0`, `evalFuelFree`,
+2. **Offline `.olean.private` `EnvPinned` purity & `0`-axiom audit**: loads `.olean.private` for
+   `EvalFuelFree` (verifying `fuelAcc` resolves as `.thmInfo`), traverses the full closure
+   (`type`, `value? (allowOpaque := true)`, inductive constructors, mutual blocks) of
+   `evalFuelFree`, `runSafeLqb0`, and `fuelAcc`, asserting `0` axioms (`[]`) on `fuelAcc` /
+   `findFuel` / `decodeMod0` / `encodeMod0`, strictly quot-free `⊆ [propext, Classical.choice]`
+   (`<= std3`, `0` non-`Init` axiom/`Classical` refs) on `evalFuelFree` / `runSafeLqb0`, and `0`
+   `String`, `Array`, `ByteArray`, `Quot`, `NativeAbi`, `UInt*`, `BitVec`, `Float`, `Char`, or
+   `sorryAx` constants!
+3. **Full 30-opcode ISA, `"LQBA"` (`0x4142514C`) magic, & 6-register ABI tests** (`progCopyXor` +
+   `progAllOps`): `#guard` and kernel `Eq.refl` witnesses for `decodeMod0 (encodeMod0 _)`,
+   rejection of legacy `"LQB0"` (`0x3042514C`), `runSafeLqb0`, `evalFuelFree`,
    `evalFuelFree_irrel`, and 0-axiom `evalFuelFree_eq_of_runSafe`.
 4. **Adversarial `sfiWrap` OOB / wraparound / depth / malformed trapping tests**: verifies
    `ModuleOk (sfiWrap p)`, idempotence, and `.stuck` under BOTH `runSafeMod0` and `runUnchecked`.
@@ -56,13 +62,52 @@ open LeanQbe.T.Examples.LeanKernel.Accel.Cert
   if !arch.isEmpty then
     throwError "LkS0AccelTest leaked arch imports: {arch.toList}"
 
-/-! ## 2. `EnvPinned` Transitive Closure Purity Guard (Pure `Nat`/`List`/`Bool` ONLY) -/
+/-! ## 2. Offline `.olean.private` `EnvPinned` Purity & `0`-Axiom Audit -/
+
+meta section
+private instance : Lean.MonadEnv (ReaderT Lean.Environment Id) where
+  getEnv := read
+  modifyEnv _ := pure ()
+end
 
 #eval show Lean.CoreM Unit from do
-  let env ← Lean.getEnv
+  if (← Lean.searchPathRef.get).isEmpty then
+    (Lean.findSysroot >>= Lean.initSearchPath : IO Unit)
+  -- Load `.olean.private` for `EvalFuelFree` (and transitive `InterpSpec`, `Lqb0`, `Init`) so
+  -- imported theorem bodies (`fuelAcc`) resolve as full `.thmInfo` terms, never erased stubs.
+  let privEnv ← Lean.importModules
+    #[{ module := `LeanQbe.T.Examples.LeanKernel.Accel.EvalFuelFree, importAll := true }]
+    {} (loadExts := false) (level := .private)
+  let checked := privEnv.checked.get
+  match checked.find? ``LeanQbe.T.Examples.LeanKernel.Accel.fuelAcc with
+  | some (.thmInfo _) => pure ()
+  | _ => throwError "Expected .thmInfo body for Accel.fuelAcc in .olean.private"
+  -- Strictly `0` kernel axioms (`[]`) on `fuelAcc`, `findFuel*`, & wire codec in `.olean.private`:
+  for nm in
+    [ ``LeanQbe.T.Examples.LeanKernel.Accel.fuelAcc
+    , ``LeanQbe.T.Examples.LeanKernel.Accel.findFuelAux
+    , ``LeanQbe.T.Examples.LeanKernel.Accel.findFuel
+    , ``LeanQbe.T.Examples.LeanKernel.Accel.sizedBytesLen?
+    , ``LeanQbe.T.Examples.LeanKernel.Accel.decodeMod0
+    , ``LeanQbe.T.Examples.LeanKernel.Accel.encodeMod0 ] do
+    let axs := (Lean.collectAxioms nm : ReaderT _ Id _).run privEnv |>.run
+    if !axs.isEmpty then
+      throwError "Expected 0 axioms ([]) in .olean.private for {nm}, got {axs.toList}"
+  -- Strictly quot-free (`⊆ [propext, Classical.choice]` via `Init`'s `Nat.bitwise` ONLY) on
+  -- `evalFuelFree` and `runSafeLqb0` in `.olean.private`:
+  let quotFree : List Lean.Name := [``propext, ``Classical.choice]
+  for nm in
+    [ ``LeanQbe.T.Examples.LeanKernel.Accel.evalFuelFree
+    , ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0 ] do
+    let axs := (Lean.collectAxioms nm : ReaderT _ Id _).run privEnv |>.run
+    let extra := axs.filter (fun a => !quotFree.contains a)
+    if !extra.isEmpty then
+      throwError
+        "Expected quot-free axioms ⊆ {quotFree} for {nm} in .olean.private, got {axs.toList}"
   let roots : List Lean.Name :=
     [ ``LeanQbe.T.Examples.LeanKernel.Accel.evalFuelFree
-    , ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0 ]
+    , ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0
+    , ``LeanQbe.T.Examples.LeanKernel.Accel.fuelAcc ]
   let mut visited : Lean.NameSet := {}
   let mut queue : List Lean.Name := roots
   while !queue.isEmpty do
@@ -72,16 +117,48 @@ open LeanQbe.T.Examples.LeanKernel.Accel.Cert
       queue := rest
       if visited.contains nm then continue
       visited := visited.insert nm
-      if let some info := env.find? nm then
-        for c in info.type.getUsedConstants do
-          if !visited.contains c then queue := c :: queue
-        if let some v := info.value? then
-          for c in v.getUsedConstants do
-            if !visited.contains c then queue := c :: queue
+      let some info := checked.find? nm
+        | throwError "EnvPinned .olean.private closure missing constant: {nm}"
+      let modName? := privEnv.getModuleIdxFor? nm |>.bind fun i =>
+        privEnv.header.moduleNames[i.toNat]?
+      let isInit := modName?.any fun m => m == `Init || m.toString.startsWith "Init."
+      if info.isUnsafe then
+        throwError "EnvPinned closure contains unsafe constant: {nm}"
+      if info.isAxiom then
+        -- Only `Init`'s `propext` / `Classical.choice` (via `Nat.bitwise`) may appear as axioms;
+        -- any `Quot.sound`, `sorryAx`, custom axiom, or non-`Init` stub fails loudly.
+        if !isInit || !quotFree.contains nm then
+          throwError "EnvPinned closure contains disallowed axiom/stub constant: {nm}"
+      match info with
+      | .opaqueInfo _ =>
+        throwError "EnvPinned closure contains opaque constant: {nm}"
+      | .defnInfo v =>
+        if v.safety == .partial then
+          throwError "EnvPinned closure contains partial def: {nm}"
+      | _ => pure ()
+      if !isInit && Lean.getOriginalConstKind? privEnv nm == some .opaque then
+        throwError "EnvPinned closure contains non-Init opaque constant: {nm}"
+      let mut used : Array Lean.Name := info.type.getUsedConstants
+      if let some v := info.value? (allowOpaque := true) then
+        used := used ++ v.getUsedConstants
+      for c in used do
+        -- No non-`Init` declaration (e.g. `Accel.*` / `fuelAcc`) may directly reference any axiom
+        -- or `Classical.*` constant!
+        if !isInit && (quotFree.contains c || c.toString.startsWith "Classical.") then
+          throwError "Non-Init EnvPinned decl {nm} directly references {c}"
+        if !visited.contains c then queue := c :: queue
+      let extra : List Lean.Name := match info with
+        | .defnInfo v => v.all
+        | .inductInfo v => v.all ++ v.ctors
+        | .ctorInfo v => [v.induct]
+        | .recInfo v => v.all
+        | _ => []
+      for c in extra do
+        if !visited.contains c then queue := c :: queue
   let forbiddenPrefixes : List String :=
     [ "String", "Array", "ByteArray", "Quot", "NativeAbi", "LeanQbe.T.Native"
     , "UInt8", "UInt16", "UInt32", "UInt64", "USize", "BitVec", "Float", "Char"
-    , "sorryAx", "Classical" ]
+    , "sorryAx" ]
   let pfx := "LeanQbe.T.Examples.LeanKernel.Accel."
   let mut bad : List String := []
   let mut accelTopDecls : List String := []
@@ -91,12 +168,14 @@ open LeanQbe.T.Examples.LeanKernel.Accel.Cert
       let tail := (s.drop pfx.length).toString
       if !tail.contains '.' then
         accelTopDecls := tail :: accelTopDecls
+    if (s == "Classical" || s.startsWith "Classical.") && nm != ``Classical.choice then
+      bad := s :: bad
     for pref in forbiddenPrefixes do
       if s == pref || s.startsWith (pref ++ ".") ||
           (pref == "NativeAbi" && (s.splitOn "NativeAbi").length > 1) then
         bad := s :: bad
   if !bad.isEmpty then
-    throwError "EnvPinned closure for evalFuelFree/runSafeLqb0 contains forbidden decls: {bad}"
+    throwError "EnvPinned closure for evalFuelFree/runSafeLqb0/fuelAcc has forbidden decls: {bad}"
   if accelTopDecls.isEmpty || accelTopDecls.length > 64 then
     throwError "Unexpected EnvPinned top-level Accel decl count: {accelTopDecls.length}"
 
@@ -171,6 +250,8 @@ private theorem hAllOps6 :
     ∃ e, (runSafeLqb0 (encodeMod0 progAllOps) allOpsIn 16 (2 ^ e)).isOk :=
   ⟨6, rfl⟩
 
+#guard lqb0Magic == 0x4142514C
+#guard decodeMod0 (littleEndianWords [0x3042514C, 0] + Nat.shiftLeft 1 128) == none
 #guard decodeMod0 (encodeMod0 progCopyXor) == some progCopyXor
 #guard decodeMod0 (encodeMod0 (sfiWrap progCopyXor)) == some (sfiWrap progCopyXor)
 #guard decodeMod0 (encodeMod0 progAllOps) == some progAllOps
@@ -208,21 +289,44 @@ theorem test_allOps_refl :
       .ok (0x123456F5, allOpsExpectedOut) :=
   ⟨rfl, rfl⟩
 
+/-- Kernel `Eq.refl` witness that `"LQBA"` (`0x4142514C`) is enforced and legacy `"LQB0"`
+(`0x3042514C`) is rejected. -/
+theorem test_lqba_magic_refl :
+    lqb0Magic = 0x4142514C ∧
+    decodeMod0 (littleEndianWords [0x3042514C, 0] + Nat.shiftLeft 1 128) = none :=
+  ⟨rfl, rfl⟩
+
 /-- Concrete `evalFuelFree` agreement witness on `progAllOps`. -/
 theorem test_evalFuelFree_allOps_eq :
     evalFuelFree (encodeMod0 progAllOps) allOpsIn 16 hAllOps6 = (0x123456F5, allOpsExpectedOut) :=
   evalFuelFree_eq_of_runSafe (e := 6) rfl hAllOps6
 
--- Verify core trigger & kernel `Eq.refl` witnesses are strictly quot-free (`⊆ {propext, choice}`).
+-- Verify core triggers, `fuelAcc`, & kernel `Eq.refl` witnesses via `.olean.private`-backed
+-- `Std3Guard.auditDeclStd3` (`<= std3`, full IR/TC/extern/csimp purity) plus strict kernel-term
+-- axiom bounds (`0` axioms `[]` on `fuelAcc`/codec `rfl`, quot-free `⊆ [propext, Classical.choice]`
+-- on `evalFuelFree`/`runSafeLqb0` and execution witnesses).
 #eval show Lean.CoreM Unit from do
-  let allowed : List Lean.Name := [``propext, ``Classical.choice]
-  for nm in [``evalFuelFree, ``runSafeLqb0, ``evalFuelFree_irrel,
-      ``test_codec_refl, ``test_evalFuelFree_irrel_refl, ``test_allOps_refl,
-      ``test_evalFuelFree_copyXor_eq, ``test_evalFuelFree_allOps_eq] do
+  let std3Decls : List Lean.Name :=
+    [ ``evalFuelFree, ``runSafeLqb0, ``fuelAcc, ``evalFuelFree_irrel
+    , ``test_codec_refl, ``test_lqba_magic_refl, ``test_evalFuelFree_irrel_refl
+    , ``test_allOps_refl, ``test_evalFuelFree_copyXor_eq, ``test_evalFuelFree_allOps_eq ]
+  for nm in std3Decls do
+    let rep ← LeanQbe.T.Native.Std3Guard.auditDeclStd3 nm
+    if !rep.isOk then
+      throwError "{rep.formatErrors s!"declaration `{nm}`"}"
+  for nm in [``test_lqba_magic_refl] do
     let axs ← Lean.collectAxioms nm
-    let extra := axs.filter (fun a => !allowed.contains a)
+    if !axs.isEmpty then
+      throwError "Expected 0 axioms ([]) for {nm}, got {axs.toList}"
+  let quotFree : List Lean.Name := [``propext, ``Classical.choice]
+  for nm in
+    [ ``evalFuelFree, ``runSafeLqb0, ``evalFuelFree_irrel
+    , ``test_codec_refl, ``test_evalFuelFree_irrel_refl, ``test_allOps_refl
+    , ``test_evalFuelFree_copyXor_eq, ``test_evalFuelFree_allOps_eq ] do
+    let axs ← Lean.collectAxioms nm
+    let extra := axs.filter (fun a => !quotFree.contains a)
     if !extra.isEmpty then
-      throwError "Expected quot-free axioms ⊆ {allowed} for {nm}, got {axs.toList}"
+      throwError "Expected quot-free axioms ⊆ {quotFree} for {nm}, got {axs.toList}"
 
 /-! ## 4. Adversarial `sfiWrap` OOB / Wraparound / Depth / Malformed Trapping Suite -/
 
@@ -299,7 +403,7 @@ private def mockModeSFuelInterp : SoundFuelInterp where
     match decodeMod0 prog with
     | none => .stuck
     | some m => runUnchecked (sfiWrap m) inBuf scrLen fuel
-  sound prog inBuf scrLen Q hspec fuel out hrun := by
+  reflect prog inBuf scrLen fuel out hrun := by
     cases hd : decodeMod0 prog with
     | none => simp [hd] at hrun
     | some m =>
@@ -308,8 +412,8 @@ private def mockModeSFuelInterp : SoundFuelInterp where
       have horig := sfiWrap_reflects_ok m inBuf scrLen fuel out hrun
       have hlqb : runSafeLqb0 prog inBuf scrLen fuel = .ok out := by
         unfold runSafeLqb0; rw [hd]; exact horig
-      exact runSafeLqb0_sound hspec hlqb
-  total prog inBuf scrLen hsafe := by
+      exact runSafeLqb0_complete hlqb
+  total prog inBuf scrLen hsafe _ := by
     obtain ⟨out, _, fuel0, hok⟩ := runSafeLqb0_total hsafe
     have h0 := hok fuel0 (Nat.le_refl fuel0)
     unfold runSafeLqb0 at h0
@@ -332,8 +436,26 @@ theorem test_modeS_agrees_with_evalFuelFree (prog inBuf scrLen : Nat)
       mockModeSFuelInterp.toInterp.run prog inBuf scrLen hsafe trivial :=
   refInterp_eq_soundInterp mockModeSFuelInterp.toInterp prog inBuf scrLen hsafe trivial
 
+/-- Unconditional fuel-indexed determinism without an external `CallSafe`/`hsingle` witness. -/
+theorem test_modeS_fuel_det {prog inBuf scrLen f₁ f₂ : Nat} {out₁ out₂ : Nat × Nat}
+    (h₁ : refFuelInterp.run prog inBuf scrLen f₁ = .ok out₁)
+    (h₂ : mockModeSFuelInterp.run prog inBuf scrLen f₂ = .ok out₂) :
+    out₁ = out₂ :=
+  soundFuelInterp_det refFuelInterp mockModeSFuelInterp h₁ h₂
+
+/-- No `SoundFuelInterp` can fabricate `.ok` on a trapping OOB program (`progOobLoad`). -/
+theorem test_soundFuelInterp_cannot_ok_trap (I : SoundFuelInterp) (fuel : Nat) (out : Nat × Nat) :
+    I.run (encodeMod0 progOobLoad) (encodeBytesNat [1, 2]) 0 fuel ≠ .ok out := by
+  refine I.not_ok_of_not_safe ?_
+  intro hsafe
+  have hne := runSafeLqb0_ne_stuck hsafe 32
+  exact hne rfl
+
 /-! ## 6. `<= std3` Axiom Hygiene Guards on All Headlines -/
 
+#assert_std3 evalFuelFree
+#assert_std3 runSafeLqb0
+#assert_std3 fuelAcc
 #assert_std3 lkS0FrontDoorCert
 #assert_std3 evalFuelFree_irrel
 #assert_std3 evalFuelFree_eq_of_runSafe
@@ -346,16 +468,23 @@ theorem test_modeS_agrees_with_evalFuelFree (prog inBuf scrLen : Nat)
 #assert_std3 moduleOk_execUnchecked_eq_safe
 #assert_std3 sfiWrap_execUnchecked_eq_safe
 #assert_std3 soundOutcome_det
+#assert_std3 SoundFuelInterp.sound
+#assert_std3 SoundFuelInterp.not_ok_of_not_safe
+#assert_std3 soundFuelInterp_det
+#assert_std3 soundFuelInterp_ok_eq_evalFuelFree
 #assert_std3 refInterp_eq_soundInterp
 #assert_std3 evalFuelFree_eq_soundOutcome
 #assert_std3 decodeMod0_encodeMod0
 #assert_std3 sizedBytesLen?_iff_native
 #assert_std3 test_codec_refl
+#assert_std3 test_lqba_magic_refl
 #assert_std3 test_evalFuelFree_irrel_refl
 #assert_std3 test_evalFuelFree_copyXor_eq
 #assert_std3 test_allOps_refl
 #assert_std3 test_evalFuelFree_allOps_eq
 #assert_std3 test_adversarial_trapping_refl
 #assert_std3 test_modeS_agrees_with_evalFuelFree
+#assert_std3 test_modeS_fuel_det
+#assert_std3 test_soundFuelInterp_cannot_ok_trap
 
 end LeanQbeTest.T.LkS0AccelTest

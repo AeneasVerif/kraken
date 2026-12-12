@@ -19,9 +19,10 @@
 
 #include "bwen_checker.h"
 
-#define L0_VSOLV_MAX_P      4096ULL
-#define L0_VSOLV_CFG_HDR    24ULL
-#define L0_VSOLV_DEF_NODES  65536ULL
+#define L0_VSOLV_MAX_P          4096ULL
+#define L0_VSOLV_CFG_HDR        24ULL
+#define L0_VSOLV_DEF_NODES      65536ULL
+#define L0_VSOLV_DEF_LEAF_ITERS 256ULL
 
 #define L0_VSOLV_UNDEC      0u
 #define L0_VSOLV_FIXED0     1u
@@ -310,9 +311,369 @@ BWEN_FN void bwen_l0_vsolv_node_propose(const BwenProb *prob, const f64 *lam0,
 }
 
 /*
- * 7. Direct verified in-place DFS Branch-and-Bound core:
- *    Maintains explicit open-stack partition invariant in st->stack_buf.
- *    Returns true iff the DFS stack empties (global l0-optimality certified).
+ * 7. Certified outward-rounded & tight 1D half-line Fenchel conjugate on [0, b]
+ *    for rho_j > 0 using only f64_next_up / f64_next_dn (sound and tight).
+ */
+BWEN_FN f64 bwen_l0_vsolv_half_conj_hi(f64 bar_c, f64 rho_j, f64 b) {
+  if (!iv_is_finite(bar_c) || !iv_is_finite(rho_j) || !(rho_j > 0.0) ||
+      !iv_is_finite(b) || !(b >= 0.0)) {
+    return iv_pinf();
+  }
+  if (bar_c <= 0.0 || b == 0.0) {
+    return 0.0;
+  }
+  f64 rb_hi = f64_next_up(rho_j * b);
+  if (iv_is_finite(rb_hi) && bar_c >= rb_hi) {
+    f64 lin_hi = f64_next_up(bar_c * b);
+    f64 b2_lo = f64_next_dn(b * b);
+    f64 rb2_lo = f64_next_dn(rho_j * b2_lo);
+    f64 q_lo = f64_next_dn(0.5 * rb2_lo);
+    return f64_next_up(lin_hi - q_lo);
+  }
+  f64 two_rho_lo = f64_next_dn(2.0 * rho_j);
+  if (!iv_is_finite(two_rho_lo) || !(two_rho_lo > 0.0)) {
+    return iv_pinf();
+  }
+  f64 c2_hi = f64_next_up(bar_c * bar_c);
+  return f64_next_up(c2_hi / two_rho_lo);
+}
+
+/*
+ * 8. Certified outward-rounded & tight primal upper bound P_hi >= P_l0(beta)
+ *    using only f64_next_up / f64_next_dn (both sound and tight under regime).
+ */
+BWEN_FN bool bwen_l0_vsolv_leaf_primal_upper(const BwenProb *prob, const f64 *lam0,
+                                             const f64 *beta, BwenCertOut *out) {
+  u64 n = prob->n;
+  u64 p = prob->p;
+  u64 j = 0ULL;
+  while (j < p) {
+    f64 bj = beta[j];
+    if (!iv_is_finite(bj) || !(prob->lo[j] <= bj && bj <= prob->hi[j])) {
+      out->err_code = BWEN_ERR_PRIMAL_INFEAS;
+      out->P_hi = iv_pinf();
+      return false;
+    }
+    j = j + 1ULL;
+  }
+
+  f64 fit_hi = 0.0;
+  u64 i = 0ULL;
+  while (i < n) {
+    f64 r_lo = prob->y[i];
+    f64 r_hi = r_lo;
+    j = 0ULL;
+    while (j < p) {
+      f64 bj = beta[j];
+      if (bj != 0.0) {
+        f64 pv = prob->X[j * n + i] * bj;
+        f64 p_lo = f64_next_dn(pv);
+        f64 p_hi = f64_next_up(pv);
+        r_lo = f64_next_dn(r_lo - p_hi);
+        r_hi = f64_next_up(r_hi - p_lo);
+        if (!iv_is_finite(p_lo) || !iv_is_finite(p_hi) ||
+            !iv_is_finite(r_lo) || !iv_is_finite(r_hi)) {
+          out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+          out->P_hi = iv_pinf();
+          return false;
+        }
+      }
+      j = j + 1ULL;
+    }
+    f64 a_lo = iv_abs(r_lo);
+    f64 a_hi = iv_abs(r_hi);
+    f64 r_abs = (a_lo > a_hi) ? a_lo : a_hi;
+    f64 r2_i = f64_next_up(r_abs * r_abs);
+    fit_hi = f64_next_up(fit_hi + r2_i);
+    if (!iv_is_finite(r2_i) || !iv_is_finite(fit_hi)) {
+      out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+      out->P_hi = iv_pinf();
+      return false;
+    }
+    i = i + 1ULL;
+  }
+  f64 half_fit_hi = f64_next_up(0.5 * fit_hi);
+  if (!iv_is_finite(half_fit_hi)) {
+    out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+    out->P_hi = iv_pinf();
+    return false;
+  }
+
+  f64 pen_hi = 0.0;
+  j = 0ULL;
+  while (j < p) {
+    f64 bj = beta[j];
+    if (bj != 0.0) {
+      if (bj > 0.0) {
+        f64 l1_j = f64_next_up(prob->lam_pos[j] * bj);
+        pen_hi = f64_next_up(pen_hi + l1_j);
+      } else {
+        f64 l1_j = f64_next_up(prob->lam_neg[j] * (-bj));
+        pen_hi = f64_next_up(pen_hi + l1_j);
+      }
+      f64 b2_hi = f64_next_up(bj * bj);
+      f64 rb2_hi = f64_next_up(prob->rho[j] * b2_hi);
+      f64 q_hi = f64_next_up(0.5 * rb2_hi);
+      pen_hi = f64_next_up(pen_hi + q_hi);
+      pen_hi = f64_next_up(pen_hi + lam0[j]);
+    }
+    if (!iv_is_finite(pen_hi)) {
+      out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+      out->P_hi = iv_pinf();
+      return false;
+    }
+    j = j + 1ULL;
+  }
+
+  f64 p_hi = f64_next_up(half_fit_hi + pen_hi);
+  if (!iv_is_finite(p_hi)) {
+    out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+    out->P_hi = iv_pinf();
+    return false;
+  }
+  out->P_hi = p_hi;
+  return true;
+}
+
+/*
+ * 9. Certified outward-rounded & tight leaf dual lower bound
+ *    D_lo <= D_node(assign, theta) for L0L2 leaves (assign[j] != UNDEC,
+ *    rho[j] > 0, finite box) using only f64_next_up / f64_next_dn.
+ */
+BWEN_FN bool bwen_l0_vsolv_leaf_dual_lower(const BwenProb *prob, const f64 *lam0,
+                                           const u8 *assign, const f64 *theta,
+                                           BwenCertOut *out) {
+  u64 n = prob->n;
+  u64 p = prob->p;
+  f64 yt_lo = 0.0;
+  f64 tt_hi = 0.0;
+  u64 i = 0ULL;
+  while (i < n) {
+    f64 ti = theta[i];
+    if (!iv_is_finite(ti)) {
+      out->err_code = BWEN_ERR_DUAL_NONFIN;
+      out->D_lo = iv_ninf();
+      return false;
+    }
+    f64 p_yt = f64_next_dn(prob->y[i] * ti);
+    f64 p_tt = f64_next_up(ti * ti);
+    yt_lo = f64_next_dn(yt_lo + p_yt);
+    tt_hi = f64_next_up(tt_hi + p_tt);
+    if (!iv_is_finite(p_yt) || !iv_is_finite(p_tt) ||
+        !iv_is_finite(yt_lo) || !iv_is_finite(tt_hi)) {
+      out->err_code = BWEN_ERR_DUAL_NONFIN;
+      out->D_lo = iv_ninf();
+      return false;
+    }
+    i = i + 1ULL;
+  }
+  f64 half_tt_hi = f64_next_up(0.5 * tt_hi);
+  f64 dual_fit_lo = f64_next_dn(yt_lo - half_tt_hi);
+  if (!iv_is_finite(half_tt_hi) || !iv_is_finite(dual_fit_lo)) {
+    out->err_code = BWEN_ERR_DUAL_NONFIN;
+    out->D_lo = iv_ninf();
+    return false;
+  }
+
+  f64 fixed_lam0_lo = 0.0;
+  f64 conj_hi = 0.0;
+  u64 j = 0ULL;
+  while (j < p) {
+    u8 st = assign[j];
+    if (st == L0_VSOLV_FIXED1) {
+      f64 rho_j = prob->rho[j];
+      f64 lo_j = prob->lo[j];
+      f64 hi_j = prob->hi[j];
+      if (!(rho_j > 0.0) || !iv_is_finite(lo_j) || !iv_is_finite(hi_j)) {
+        out->err_code = BWEN_ERR_DUAL_INFEAS;
+        out->D_lo = iv_ninf();
+        return false;
+      }
+      const f64 *xj = prob->X + j * n;
+      f64 v_lo = 0.0;
+      f64 v_hi = 0.0;
+      i = 0ULL;
+      while (i < n) {
+        f64 pv = xj[i] * theta[i];
+        f64 pv_lo = f64_next_dn(pv);
+        f64 pv_hi = f64_next_up(pv);
+        v_lo = f64_next_dn(v_lo + pv_lo);
+        v_hi = f64_next_up(v_hi + pv_hi);
+        if (!iv_is_finite(pv_lo) || !iv_is_finite(pv_hi) ||
+            !iv_is_finite(v_lo) || !iv_is_finite(v_hi)) {
+          out->err_code = BWEN_ERR_DUAL_NONFIN;
+          out->D_lo = iv_ninf();
+          return false;
+        }
+        i = i + 1ULL;
+      }
+      f64 bar_cp = f64_next_up(v_hi - prob->lam_pos[j]);
+      f64 bar_cn = f64_next_up((-v_lo) - prob->lam_neg[j]);
+      f64 psi_p = bwen_l0_vsolv_half_conj_hi(bar_cp, rho_j, hi_j);
+      f64 psi_n = bwen_l0_vsolv_half_conj_hi(bar_cn, rho_j, -lo_j);
+      if (!iv_is_finite(psi_p) || !iv_is_finite(psi_n)) {
+        out->err_code = BWEN_ERR_DUAL_INFEAS;
+        out->D_lo = iv_ninf();
+        return false;
+      }
+      f64 cj = (psi_p > psi_n) ? psi_p : psi_n;
+      fixed_lam0_lo = f64_next_dn(fixed_lam0_lo + lam0[j]);
+      conj_hi = f64_next_up(conj_hi + cj);
+      if (!iv_is_finite(fixed_lam0_lo) || !iv_is_finite(conj_hi)) {
+        out->err_code = BWEN_ERR_DUAL_NONFIN;
+        out->D_lo = iv_ninf();
+        return false;
+      }
+    } else if (st != L0_VSOLV_FIXED0) {
+      out->err_code = BWEN_ERR_DUAL_INFEAS;
+      out->D_lo = iv_ninf();
+      return false;
+    }
+    j = j + 1ULL;
+  }
+
+  f64 base_lo = f64_next_dn(dual_fit_lo + fixed_lam0_lo);
+  f64 D_lo = f64_next_dn(base_lo - conj_hi);
+  if (!iv_is_finite(base_lo) || !iv_is_finite(D_lo)) {
+    out->err_code = BWEN_ERR_DUAL_NONFIN;
+    out->D_lo = iv_ninf();
+    return false;
+  }
+  out->D_lo = D_lo;
+  return true;
+}
+
+/* 10. Exact RN-even row residual refresh: r_out[i] = y[i] - sum_j X[j*n+i]*beta[j] */
+BWEN_FN void bwen_l0_vsolv_refresh_res(const BwenProb *prob, const f64 *beta,
+                                       f64 *r_out) {
+  u64 n = prob->n;
+  u64 p = prob->p;
+  u64 i = 0ULL;
+  while (i < n) {
+    f64 s = prob->y[i];
+    u64 j = 0ULL;
+    while (j < p) {
+      f64 bj = beta[j];
+      if (bj != 0.0) {
+        s = s - prob->X[j * n + i] * bj;
+      }
+      j = j + 1ULL;
+    }
+    r_out[i] = s;
+    i = i + 1ULL;
+  }
+}
+
+/*
+ * 11. Verified strongly-convex leaf CCD solver on fixed support
+ *     S = {j : assign[j] != FIXED0} with per-sweep residual refresh and final
+ *     residual refresh into theta_cand.
+ */
+BWEN_FN void bwen_l0_vsolv_leaf_ccd(const BwenProb *prob, const u8 *assign,
+                                    f64 *beta_cand, f64 *theta_cand,
+                                    f64 *r_cand, u64 max_iters) {
+  u64 n = prob->n;
+  u64 p = prob->p;
+  u64 j = 0ULL;
+  while (j < p) {
+    beta_cand[j] = 0.0;
+    j = j + 1ULL;
+  }
+
+  u64 sw = 0ULL;
+  while (sw < max_iters) {
+    bwen_l0_vsolv_refresh_res(prob, beta_cand, r_cand);
+    j = 0ULL;
+    while (j < p) {
+      if (assign[j] != L0_VSOLV_FIXED0) {
+        const f64 *xj = prob->X + j * n;
+        f64 x2 = 0.0;
+        f64 xr = 0.0;
+        u64 i = 0ULL;
+        while (i < n) {
+          f64 xv = xj[i];
+          x2 = x2 + xv * xv;
+          xr = xr + xv * r_cand[i];
+          i = i + 1ULL;
+        }
+        f64 curv = x2 + prob->rho[j];
+        if (iv_is_finite(curv) && curv > 0.0) {
+          f64 bold = beta_cand[j];
+          f64 g = xr + x2 * bold;
+          f64 lp = prob->lam_pos[j];
+          f64 ln = prob->lam_neg[j];
+          f64 xunc = 0.0;
+          if (g > lp) {
+            xunc = (g - lp) / curv;
+          } else if (g < -ln) {
+            xunc = (g + ln) / curv;
+          }
+          f64 bnew = xunc;
+          if (bnew < prob->lo[j]) { bnew = prob->lo[j]; }
+          if (bnew > prob->hi[j]) { bnew = prob->hi[j]; }
+          if (iv_is_finite(bnew)) {
+            f64 diff = bnew - bold;
+            if (iv_is_finite(diff) && diff != 0.0) {
+              beta_cand[j] = bnew;
+              i = 0ULL;
+              while (i < n) {
+                r_cand[i] = r_cand[i] - diff * xj[i];
+                i = i + 1ULL;
+              }
+            }
+          }
+        }
+      }
+      j = j + 1ULL;
+    }
+    sw = sw + 1ULL;
+  }
+
+  bwen_l0_vsolv_refresh_res(prob, beta_cand, theta_cand);
+}
+
+/*
+ * 12. Verified leaf refinement & certification:
+ *     Runs leaf_iters sweeps of strongly-convex leaf CCD, updates incumbent if
+ *     improved, certifies outward-rounded leaf dual lower bound D_lo, and returns
+ *     true iff gap_hi = f64_next_up(best_P_hi - D_lo) <= tol.
+ */
+BWEN_FN bool bwen_l0_vsolv_leaf_certify(const BwenProb *prob, const f64 *lam0,
+                                        BwenL0VsolvState *st, f64 tol,
+                                        u64 leaf_iters) {
+  u64 p = prob->p;
+  bwen_l0_vsolv_leaf_ccd(prob, st->cur_assign, st->beta_cand,
+                         st->theta_cand, st->r_cand, leaf_iters);
+
+  if (bwen_l0_vsolv_leaf_primal_upper(prob, lam0, st->beta_cand, &st->cert)) {
+    if (st->cert.P_hi < st->best_P_hi) {
+      st->best_P_hi = st->cert.P_hi;
+      u64 j = 0ULL;
+      while (j < p) {
+        st->beta_best[j] = st->beta_cand[j];
+        j = j + 1ULL;
+      }
+    }
+  }
+
+  if (bwen_l0_vsolv_leaf_dual_lower(prob, lam0, st->cur_assign,
+                                    st->theta_cand, &st->cert)) {
+    f64 gap_hi = f64_next_up(st->best_P_hi - st->cert.D_lo);
+    if (iv_is_finite(gap_hi) && gap_hi <= tol) {
+      if (st->cert.D_lo < st->min_D_lo) { st->min_D_lo = st->cert.D_lo; }
+      if (gap_hi > st->max_gap_hi) { st->max_gap_hi = gap_hi; }
+      return true;
+    }
+  }
+  return false;
+}
+
+/*
+ * 13. Direct verified in-place DFS Branch-and-Bound core:
+ *     Maintains explicit open-stack partition invariant in st->stack_buf.
+ *     Returns true iff the DFS stack empties (global l0-optimality certified).
+ *     flags bit 0: enable simultaneous node screening;
+ *     flags >> 16: leaf_max_iters (0 => L0_VSOLV_DEF_LEAF_ITERS).
  */
 BWEN_FN bool bwen_l0_vsolv_dfs_core(const BwenProb *prob, const f64 *lam0,
                                     BwenL0VsolvState *st, f64 tol,
@@ -320,6 +681,8 @@ BWEN_FN bool bwen_l0_vsolv_dfs_core(const BwenProb *prob, const f64 *lam0,
   u64 p = prob->p;
   u64 stride = bwen_align8(p);
   u64 stack_cap = p + 2ULL;
+  u64 leaf_iters = flags >> 16ULL;
+  if (leaf_iters == 0ULL) { leaf_iters = L0_VSOLV_DEF_LEAF_ITERS; }
 
   u64 j = 0ULL;
   while (j < p) {
@@ -328,7 +691,11 @@ BWEN_FN bool bwen_l0_vsolv_dfs_core(const BwenProb *prob, const f64 *lam0,
     j = j + 1ULL;
   }
 
-  if (!bwen_l0_vsolv_primal_upper(prob, lam0, st->beta_best, st->work_2n, &st->cert)) {
+  if (!bwen_l0_vsolv_leaf_primal_upper(prob, lam0, st->beta_best, &st->cert)) {
+    st->best_P_hi = iv_pinf();
+    st->min_D_lo = iv_ninf();
+    st->max_gap_hi = iv_pinf();
+    st->nodes_explored = 0ULL;
     return false;
   }
   st->best_P_hi = st->cert.P_hi;
@@ -390,23 +757,30 @@ BWEN_FN bool bwen_l0_vsolv_dfs_core(const BwenProb *prob, const f64 *lam0,
         j = j + 1ULL;
       }
 
-      if (best_j >= p || sp + 2ULL > stack_cap) {
-        st->cert.err_code = (best_j >= p) ? BWEN_ERR_GAP_ABOVE_TOL : BWEN_ERR_BAD_BUF;
-        return false;
-      }
+      if (best_j >= p) {
+        if (!bwen_l0_vsolv_leaf_certify(prob, lam0, st, tol, leaf_iters)) {
+          st->cert.err_code = BWEN_ERR_GAP_ABOVE_TOL;
+          return false;
+        }
+      } else {
+        if (sp + 2ULL > stack_cap) {
+          st->cert.err_code = BWEN_ERR_BAD_BUF;
+          return false;
+        }
 
-      u8 *child1 = st->stack_buf + sp * stride;
-      u8 *child0 = st->stack_buf + (sp + 1ULL) * stride;
-      j = 0ULL;
-      while (j < p) {
-        u8 v = st->cur_assign[j];
-        child1[j] = v;
-        child0[j] = v;
-        j = j + 1ULL;
+        u8 *child1 = st->stack_buf + sp * stride;
+        u8 *child0 = st->stack_buf + (sp + 1ULL) * stride;
+        j = 0ULL;
+        while (j < p) {
+          u8 v = st->cur_assign[j];
+          child1[j] = v;
+          child0[j] = v;
+          j = j + 1ULL;
+        }
+        child1[best_j] = L0_VSOLV_FIXED1;
+        child0[best_j] = L0_VSOLV_FIXED0;
+        sp = sp + 2ULL;
       }
-      child1[best_j] = L0_VSOLV_FIXED1;
-      child0[best_j] = L0_VSOLV_FIXED0;
-      sp = sp + 2ULL;
     }
   }
 
@@ -420,12 +794,12 @@ BWEN_FN bool bwen_l0_vsolv_dfs_core(const BwenProb *prob, const f64 *lam0,
 }
 
 /*
- * 8. Canonical 6-arg canon3BufAbi direct verified in-place l0 BnB solver:
- *    cfg_buf layout (8-byte aligned):
- *      [0..8)   : tol (f64 >= 0 finite)
- *      [8..16)  : max_nodes (u64; 0 => L0_VSOLV_DEF_NODES)
- *      [16..24) : flags (bit 0: enable simultaneous node screening)
- *      [24..24+8*p) : lam0[p] (f64 >= 0 finite)
+ * 14. Canonical 6-arg canon3BufAbi direct verified in-place l0 BnB solver:
+ *     cfg_buf layout (8-byte aligned):
+ *       [0..8)   : tol (f64 >= 0 finite)
+ *       [8..16)  : max_nodes (u64; 0 => L0_VSOLV_DEF_NODES)
+ *       [16..24) : flags (bit 0: simultaneous screening; bits [16..63]: leaf_max_iters)
+ *       [24..24+8*p) : lam0[p] (f64 >= 0 finite)
  *    work[0..64) output header:
  *      [0] status (1 = globally certified), [8] min_D_lo, [16] best_P_hi,
  *      [24] max_gap_hi, [32] err_code, [40] nodes_explored, [48] n, [56] p
@@ -448,6 +822,7 @@ BWEN_FN u64 bwen_l0_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   bwen_wr_u64(work, 56ULL, 0ULL);
 
   if (prob_buf == NULL || cfg_buf == NULL || clen < L0_VSOLV_CFG_HDR ||
+      (((u64)prob_buf | plen) & 7ULL) != 0ULL ||
       (((u64)cfg_buf | clen) & 7ULL) != 0ULL) {
     return 0ULL;
   }
@@ -511,6 +886,8 @@ BWEN_FN u64 bwen_l0_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   st->cert.P_hi = iv_pinf();
   st->cert.gap_hi = iv_pinf();
   st->cert.rad_hi = iv_pinf();
+  st->cert.tmp_lo = 0.0;
+  st->cert.tmp_hi = 0.0;
   st->cert.certified = 0ULL;
   st->cert.screened_count = 0ULL;
   st->cert.err_code = BWEN_OK;
@@ -521,6 +898,10 @@ BWEN_FN u64 bwen_l0_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   st->work_2n = work_2n;
   st->cur_assign = cur_assign;
   st->stack_buf = stack_buf;
+  st->best_P_hi = iv_pinf();
+  st->min_D_lo = iv_ninf();
+  st->max_gap_hi = iv_pinf();
+  st->nodes_explored = 0ULL;
 
   bool ok = bwen_l0_vsolv_dfs_core(prob, lam0, st, tol, max_nodes, flags);
 

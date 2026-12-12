@@ -517,6 +517,9 @@ def armEmitTable (tbl : CallTable) : List Directive :=
   emitTable := armEmitTable
   roAddr? := some (fun rd sym => armSymAddrReg sym rd)
   spOff? := some armSpOff
+  callIndReg? := some (.reg .X9)
+  callInd? := some armCallReg
+  fnAddr? := some (fun rd sym => armSymAddrReg sym rd)
 
 /-- Large-code-model (`±4 GiB`) AAPCS64 Arm64 `FrameIsa` using `ADRP + ADD :lo12:` for
 indirect jump-table dispatch (`armCallTableLarge`). -/

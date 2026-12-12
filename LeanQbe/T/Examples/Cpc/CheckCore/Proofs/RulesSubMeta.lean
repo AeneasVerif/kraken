@@ -92,122 +92,15 @@ public section
     p.header.nDt = 0 ∧
     ∃ m : BitVec 64, RawCheckCoreRuleOk m p c step premTerms
 
-/-! ## 2. `XFree` Meta-Theorems for All 76 New `Rules` & `SubDispatch` Contracts -/
+/-! ## 2. `XFree` Meta-Theorems for Entry & Replay Contracts -/
 
-theorem cpcNodeIsVarSymSpec_xfree : cpcNodeIsVarSymSpec.XFree := by xfree
-theorem cpcNodePoolBaseSpec_xfree : cpcNodePoolBaseSpec.XFree := by xfree
-theorem cpcUnwrapNotSpec_xfree : cpcUnwrapNotSpec.XFree := by xfree
-theorem cpcMatchNotSpec_xfree : cpcMatchNotSpec.XFree := by xfree
-theorem cpcChildInOpSpec_xfree : cpcChildInOpSpec.XFree := by xfree
-theorem cpcBinChildrenSpec_xfree : cpcBinChildrenSpec.XFree := by xfree
-theorem cpcCheckTseitin2LitSpec_xfree : cpcCheckTseitin2LitSpec.XFree := by xfree
-theorem cpcCheckTseitin3LitSpec_xfree : cpcCheckTseitin3LitSpec.XFree := by xfree
-theorem cpcCheckTseitinNarySpec_xfree : cpcCheckTseitinNarySpec.XFree := by xfree
-theorem cpcCheckTseitinSpec_xfree : cpcCheckTseitinSpec.XFree := by xfree
-theorem cpcDtFindCtorSpec_xfree : cpcDtFindCtorSpec.XFree := by xfree
-theorem cpcDtFindPairSpec_xfree : cpcDtFindPairSpec.XFree := by xfree
-theorem cpcDtTermCtorSpec_xfree : cpcDtTermCtorSpec.XFree := by xfree
-theorem cpcCheckDtSplitSpec_xfree : cpcCheckDtSplitSpec.XFree := by xfree
-theorem cpcCheckDtCoreSpec_xfree : cpcCheckDtCoreSpec.XFree := by xfree
-theorem cpcCheckDtCycleSpec_xfree : cpcCheckDtCycleSpec.XFree := by xfree
-theorem cpcTermIsClosedSpec_xfree : cpcTermIsClosedSpec.XFree := by xfree
-theorem cpcCheckSubstIterSpec_xfree : cpcCheckSubstIterSpec.XFree := by xfree
-theorem cpcCheckDtQuantSpec_xfree : cpcCheckDtQuantSpec.XFree := by xfree
-
-theorem cpcAuxRd32Spec_xfree : cpcAuxRd32Spec.XFree := by xfree
-theorem cpcAuxRd64Spec_xfree : cpcAuxRd64Spec.XFree := by xfree
-theorem cpcCertAuxOffSpec_xfree : cpcCertAuxOffSpec.XFree := by xfree
-theorem cpcNodeLitBaseSpec_xfree : cpcNodeLitBaseSpec.XFree := by xfree
-theorem cpcNodeLitBoundSpec_xfree : cpcNodeLitBoundSpec.XFree := by xfree
-theorem cpcSymAddrSpec_xfree : cpcSymAddrSpec.XFree := by xfree
-theorem cpcEqMatchesSpec_xfree : cpcEqMatchesSpec.XFree := by xfree
-theorem cpcLitJustifiesEqSpec_xfree : cpcLitJustifiesEqSpec.XFree := by xfree
-theorem cpcJustifyEqSpec_xfree : cpcJustifyEqSpec.XFree := by xfree
-theorem cpcCheckSubCcSpec_xfree : cpcCheckSubCcSpec.XFree := by xfree
-theorem cpcLinMulI64Spec_xfree : cpcLinMulI64Spec.XFree := by xfree
-theorem cpcLinReadConstSpec_xfree : cpcLinReadConstSpec.XFree := by xfree
-theorem cpcLinScaleConstSpec_xfree : cpcLinScaleConstSpec.XFree := by xfree
-theorem cpcLinConstDenSpec_xfree : cpcLinConstDenSpec.XFree := by xfree
-theorem cpcLinExprLcmSpec_xfree : cpcLinExprLcmSpec.XFree := by xfree
-theorem cpcLinAccumExprSpec_xfree : cpcLinAccumExprSpec.XFree := by xfree
-theorem cpcMatchLfkAtomSpec_xfree : cpcMatchLfkAtomSpec.XFree := by xfree
-theorem cpcJustifyLfkHypSpec_xfree : cpcJustifyLfkHypSpec.XFree := by xfree
-theorem cpcValidateVmapSpec_xfree : cpcValidateVmapSpec.XFree := by xfree
-theorem cpcCheckOrdEdgesSpec_xfree : cpcCheckOrdEdgesSpec.XFree := by xfree
-theorem cpcCheckSubLfkSpec_xfree : cpcCheckSubLfkSpec.XFree := by xfree
-theorem cpcMatchBbPathBoundSpec_xfree : cpcMatchBbPathBoundSpec.XFree := by xfree
-theorem cpcCheckBbLeafSpec_xfree : cpcCheckBbLeafSpec.XFree := by xfree
-theorem cpcCheckSubLiaBbSpec_xfree : cpcCheckSubLiaBbSpec.XFree := by xfree
-
-theorem cpcBvReadMonomSpec_xfree : cpcBvReadMonomSpec.XFree := by xfree
-theorem cpcBvAccumExprSpec_xfree : cpcBvAccumExprSpec.XFree := by xfree
-theorem cpcBvNegPolyAccSpec_xfree : cpcBvNegPolyAccSpec.XFree := by xfree
-theorem cpcBvCheckPolyMatchSpec_xfree : cpcBvCheckPolyMatchSpec.XFree := by xfree
-theorem cpcBvCheckDiffEqSpec_xfree : cpcBvCheckDiffEqSpec.XFree := by xfree
-theorem cpcBvLitMatchesHypSpec_xfree : cpcBvLitMatchesHypSpec.XFree := by xfree
-theorem cpcBvJustifyHypSpec_xfree : cpcBvJustifyHypSpec.XFree := by xfree
-theorem cpcBvCheckSopSpec_xfree : cpcBvCheckSopSpec.XFree := by xfree
-theorem cpcBvMatchGoalLitSpec_xfree : cpcBvMatchGoalLitSpec.XFree := by xfree
-theorem cpcBvJustifyGoalSpec_xfree : cpcBvJustifyGoalSpec.XFree := by xfree
-theorem cpcCheckSubBvpSpec_xfree : cpcCheckSubBvpSpec.XFree := by xfree
-theorem cpcLratIsWsSpec_xfree : cpcLratIsWsSpec.XFree := by xfree
-theorem cpcLratSkipWsCommentsSpec_xfree : cpcLratSkipWsCommentsSpec.XFree := by xfree
-theorem cpcLratParseNatSpec_xfree : cpcLratParseNatSpec.XFree := by xfree
-theorem cpcLratParseClauseSpec_xfree : cpcLratParseClauseSpec.XFree := by xfree
-theorem cpcLratLitInClauseSpec_xfree : cpcLratLitInClauseSpec.XFree := by xfree
-theorem cpcLratFormulaEntailsClSpec_xfree : cpcLratFormulaEntailsClSpec.XFree := by xfree
-theorem cpcCheckSubLratSpec_xfree : cpcCheckSubLratSpec.XFree := by xfree
-
-theorem cpcBvpNodeOffSpec_xfree : cpcBvpNodeOffSpec.XFree := by xfree
-theorem cpcBvpGetArgSpec_xfree : cpcBvpGetArgSpec.XFree := by xfree
-theorem cpcBvpMatchLSpec_xfree : cpcBvpMatchLSpec.XFree := by xfree
-theorem cpcBvpMatchRSpec_xfree : cpcBvpMatchRSpec.XFree := by xfree
-theorem cpcBvpMatchUnSpec_xfree : cpcBvpMatchUnSpec.XFree := by xfree
-theorem cpcBvpMatchBinSpec_xfree : cpcBvpMatchBinSpec.XFree := by xfree
-theorem cpcBvpCheckU32ConstSpec_xfree : cpcBvpCheckU32ConstSpec.XFree := by xfree
-theorem cpcBvpCheckConstSpecialSpec_xfree : cpcBvpCheckConstSpecialSpec.XFree := by xfree
-theorem cpcArtLimbWord32Spec_xfree : cpcArtLimbWord32Spec.XFree := by xfree
-theorem cpcBvpCheckLimbsConstSpec_xfree : cpcBvpCheckLimbsConstSpec.XFree := by xfree
-theorem cpcBvpCheckNegSpec_xfree : cpcBvpCheckNegSpec.XFree := by xfree
-theorem cpcBvpCheckExtSpec_xfree : cpcBvpCheckExtSpec.XFree := by xfree
-theorem cpcBvpCheckIsZeroSpec_xfree : cpcBvpCheckIsZeroSpec.XFree := by xfree
-theorem cpcBvpCheckFoldSpec_xfree : cpcBvpCheckFoldSpec.XFree := by xfree
-theorem cpcBvpCheckIntProjSpec_xfree : cpcBvpCheckIntProjSpec.XFree := by xfree
-theorem cpcBvpCheckBvSimpleSpec_xfree : cpcBvpCheckBvSimpleSpec.XFree := by xfree
-theorem cpcBvpCheckBvExtSpec_xfree : cpcBvpCheckBvExtSpec.XFree := by xfree
-theorem cpcBvpCheckIntSltSpec_xfree : cpcBvpCheckIntSltSpec.XFree := by xfree
-theorem cpcBvpCheckIntCmpSpec_xfree : cpcBvpCheckIntCmpSpec.XFree := by xfree
-theorem cpcBvpCheckBoolCoreSpec_xfree : cpcBvpCheckBoolCoreSpec.XFree := by xfree
-theorem cpcBvpCheckBvSltNodeSpec_xfree : cpcBvpCheckBvSltNodeSpec.XFree := by xfree
-theorem cpcBvpCheckBvPredSpec_xfree : cpcBvpCheckBvPredSpec.XFree := by xfree
-theorem cpcBvpCheckSdivBranchSpec_xfree : cpcBvpCheckSdivBranchSpec.XFree := by xfree
-theorem cpcBvpCheckSmodBranchSpec_xfree : cpcBvpCheckSmodBranchSpec.XFree := by xfree
-theorem cpcBvpCheckSignedDivConjSpec_xfree : cpcBvpCheckSignedDivConjSpec.XFree := by xfree
-theorem cpcBvpExtractDefZSpec_xfree : cpcBvpExtractDefZSpec.XFree := by xfree
-theorem cpcBvpCheckDefConjSpec_xfree : cpcBvpCheckDefConjSpec.XFree := by xfree
-theorem cpcBvpJustifyConjSpec_xfree : cpcBvpJustifyConjSpec.XFree := by xfree
-theorem cpcBvLowerVerifySpec_xfree : cpcBvLowerVerifySpec.XFree := by xfree
-
-theorem cpcAcOpSortOkSpec_xfree : cpcAcOpSortOkSpec.XFree := by xfree
-theorem cpcAcMatchRpnSpec_xfree : cpcAcMatchRpnSpec.XFree := by xfree
-theorem cpcCheckSubAcSpec_xfree : cpcCheckSubAcSpec.XFree := by xfree
-theorem cpcCrpConstMatchesSpec_xfree : cpcCrpConstMatchesSpec.XFree := by xfree
-theorem cpcCrpMatchRpnSpec_xfree : cpcCrpMatchRpnSpec.XFree := by xfree
-theorem cpcCrpLitMatchesSpec_xfree : cpcCrpLitMatchesSpec.XFree := by xfree
-theorem cpcCrpJustifyItemSpec_xfree : cpcCrpJustifyItemSpec.XFree := by xfree
-theorem cpcCheckSubCrpSpec_xfree : cpcCheckSubCrpSpec.XFree := by xfree
-theorem cpcMatchLiaCutsatAtomSpec_xfree : cpcMatchLiaCutsatAtomSpec.XFree := by xfree
-theorem cpcJustifyLiaCutsatHypSpec_xfree : cpcJustifyLiaCutsatHypSpec.XFree := by xfree
-theorem cpcCheckSubLiaCutsatSpec_xfree : cpcCheckSubLiaCutsatSpec.XFree := by xfree
-theorem cpcCheckSubArtSpec_xfree : cpcCheckSubArtSpec.XFree := by xfree
-theorem cpcCheckSubDispatchSpec_xfree : cpcCheckSubDispatchSpec.XFree := by xfree
-theorem cpcDispatchRuleModeSpec_xfree (R : BitVec 64 → RawStepRulePred) :
+private theorem cpcDispatchRuleModeSpec_xfree (R : BitVec 64 → RawStepRulePred) :
     (cpcDispatchRuleModeSpec R).XFree := by xfree
-theorem cpcReplayOneStepExtSpec_xfree (R : BitVec 64 → RawStepRulePred) :
+private theorem cpcReplayOneStepExtSpec_xfree (R : BitVec 64 → RawStepRulePred) :
     (cpcReplayOneStepExtSpec R).XFree := by xfree
-theorem cpcReplayLoopExtSpec_xfree (R : BitVec 64 → RawStepRulePred) :
+private theorem cpcReplayLoopExtSpec_xfree (R : BitVec 64 → RawStepRulePred) :
     (cpcReplayLoopExtSpec R).XFree := by xfree
-theorem cpcCheckPhase1CoreBytesSpec_xfree (R0 : RawStepRulePred) :
+private theorem cpcCheckPhase1CoreBytesSpec_xfree (R0 : RawStepRulePred) :
     (cpcCheckPhase1CoreBytesSpec R0).XFree := by xfree
 theorem cpcCheckSundanceCoreBytesSpec_xfree (R7 : RawStepRulePred) :
     (cpcCheckSundanceCoreBytesSpec R7).XFree := by xfree
@@ -250,7 +143,7 @@ theorem checkCoreLocalSpecs_sigs :
   rw [extSpecs_sigs]
   rfl
 
-theorem checkCoreLocalSpecs_nodup : (checkCoreLocalSpecs.map SpecEntry.name).Nodup := by
+private theorem checkCoreLocalSpecs_nodup : (checkCoreLocalSpecs.map SpecEntry.name).Nodup := by
   have hlen := congrArg (List.map Prod.fst) checkCoreLocalSpecs_sigs
   simp only [List.map_map] at hlen
   have h1 : (checkCoreLocalSpecs.map (Prod.fst ∘ SpecEntry.sig)) =
@@ -308,592 +201,259 @@ theorem sat_local_checkCoreExtEnv : checkCoreExtEnv.Sat checkCoreLocalSpecs := b
 /-! ## 4. Sub-Table `Env.Sat` Projections & `has_cpc_*` Lookup Extractors -/
 
 theorem sat_ext_of_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) : Γ.Sat extSpecs :=
-  fun e he => h e (by simp [checkCoreLocalSpecs, he])
+  fun e he => h e (by
+    simp only [checkCoreLocalSpecs, List.mem_append]
+    exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl he)))))))))
 
 theorem sat_validate_of_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) : Γ.Sat Validate.specs :=
   sat_validate_of_ext (sat_ext_of_local h)
 
 theorem sat_rules_of_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) : Γ.Sat rulesSpecs :=
-  fun e he => h e (by simp [checkCoreLocalSpecs, he])
+  fun e he => h e (by
+    simp only [checkCoreLocalSpecs, List.mem_append]
+    exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl (.inr he)))))))))
 
 theorem sat_subCcLfk_of_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) : Γ.Sat subCcLfkSpecs :=
-  fun e he => h e (by simp [checkCoreLocalSpecs, he])
+  fun e he => h e (by
+    simp only [checkCoreLocalSpecs, List.mem_append]
+    exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inr he))))))))
 
 theorem sat_rulesArray_of_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) :
     Γ.Sat rulesArraySpecs :=
-  fun e he => h e (by simp [checkCoreLocalSpecs, he])
+  fun e he => h e (by
+    simp only [checkCoreLocalSpecs, List.mem_append]
+    exact .inl (.inl (.inl (.inl (.inl (.inl (.inr he)))))))
 
 theorem sat_subBvpLrat_of_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) :
     Γ.Sat subBvpLratSpecs :=
-  fun e he => h e (by simp [checkCoreLocalSpecs, he])
+  fun e he => h e (by
+    simp only [checkCoreLocalSpecs, List.mem_append]
+    exact .inl (.inl (.inl (.inl (.inl (.inr he))))))
 
 theorem sat_subArt_of_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) :
     Γ.Sat subArtSpecs :=
-  fun e he => h e (by simp [checkCoreLocalSpecs, he])
+  fun e he => h e (by
+    simp only [checkCoreLocalSpecs, List.mem_append]
+    exact .inl (.inl (.inl (.inl (.inr he)))))
 
 theorem sat_subAcCrpLia_of_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) :
     Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk) :=
-  fun e he => h e (by simp [checkCoreLocalSpecs, he])
+  fun e he => h e (by
+    simp only [checkCoreLocalSpecs, List.mem_append]
+    exact .inl (.inl (.inr he)))
 
 -- Rules (19 extractors)
-theorem has_cpc_node_is_var_sym {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_node_is_var_sym" cpcNodeIsVarSymSpec :=
-  h.has (e := ⟨"cpc_node_is_var_sym", [i64, i64, i32], [i64], cpcNodeIsVarSymSpec, true⟩)
-    (by simp [rulesSpecs]) cpcNodeIsVarSymSpec_xfree
-
 theorem has_cpc_node_pool_base {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_node_pool_base" cpcNodePoolBaseSpec :=
-  h.has (e := ⟨"cpc_node_pool_base", [i64, i64, i32], [i64], cpcNodePoolBaseSpec, true⟩)
-    (by simp [rulesSpecs]) cpcNodePoolBaseSpec_xfree
-
+    Γ.Has "cpc_node_pool_base" cpcNodePoolBaseSpec := sat_has_at h 1 rfl (by xfree)
 theorem has_cpc_unwrap_not {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_unwrap_not" cpcUnwrapNotSpec :=
-  h.has (e := ⟨"cpc_unwrap_not", [i64, i64, i32], [i32], cpcUnwrapNotSpec, true⟩)
-    (by simp [rulesSpecs]) cpcUnwrapNotSpec_xfree
-
-theorem has_cpc_match_not {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_match_not" cpcMatchNotSpec :=
-  h.has (e := ⟨"cpc_match_not", [i64, i64, i32, i32], [i64], cpcMatchNotSpec, true⟩)
-    (by simp [rulesSpecs]) cpcMatchNotSpec_xfree
-
-theorem has_cpc_child_in_op {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_child_in_op" cpcChildInOpSpec :=
-  h.has (e := ⟨"cpc_child_in_op", [i64, i64, i32, i32, i32], [i64], cpcChildInOpSpec, true⟩)
-    (by simp [rulesSpecs]) cpcChildInOpSpec_xfree
-
+    Γ.Has "cpc_unwrap_not" cpcUnwrapNotSpec := sat_has_at h 2 rfl (by xfree)
 theorem has_cpc_bin_children {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_bin_children" cpcBinChildrenSpec :=
-  h.has (e := ⟨"cpc_bin_children", [i64, i64, i32, i32], [i64], cpcBinChildrenSpec, true⟩)
-    (by simp [rulesSpecs]) cpcBinChildrenSpec_xfree
-
-theorem has_cpc_check_tseitin_2lit {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_check_tseitin_2lit" cpcCheckTseitin2LitSpec :=
-  h.has (e := ⟨"cpc_check_tseitin_2lit", [i64, i64, i32, i32, i32], [i64],
-    cpcCheckTseitin2LitSpec, true⟩) (by simp [rulesSpecs]) cpcCheckTseitin2LitSpec_xfree
-
-theorem has_cpc_check_tseitin_3lit {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_check_tseitin_3lit" cpcCheckTseitin3LitSpec :=
-  h.has (e := ⟨"cpc_check_tseitin_3lit", [i64, i64, i32, i32, i64], [i64],
-    cpcCheckTseitin3LitSpec, true⟩) (by simp [rulesSpecs]) cpcCheckTseitin3LitSpec_xfree
-
-theorem has_cpc_check_tseitin_nary {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_check_tseitin_nary" cpcCheckTseitinNarySpec :=
-  h.has (e := ⟨"cpc_check_tseitin_nary", [i64, i64, i32, i32], [i64],
-    cpcCheckTseitinNarySpec, true⟩) (by simp [rulesSpecs]) cpcCheckTseitinNarySpec_xfree
-
+    Γ.Has "cpc_bin_children" cpcBinChildrenSpec := sat_has_at h 5 rfl (by xfree)
 theorem has_cpc_check_tseitin {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_check_tseitin" cpcCheckTseitinSpec :=
-  h.has (e := ⟨"cpc_check_tseitin", [i64, i64, i64], [i64], cpcCheckTseitinSpec, true⟩)
-    (by simp [rulesSpecs]) cpcCheckTseitinSpec_xfree
-
-theorem has_cpc_dt_find_ctor {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_dt_find_ctor" cpcDtFindCtorSpec :=
-  h.has (e := ⟨"cpc_dt_find_ctor", [i64, i32, i32], [i64], cpcDtFindCtorSpec, true⟩)
-    (by simp [rulesSpecs]) cpcDtFindCtorSpec_xfree
-
-theorem has_cpc_dt_find_pair {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_dt_find_pair" cpcDtFindPairSpec :=
-  h.has (e := ⟨"cpc_dt_find_pair", [i64, i32, i32, i32], [i64], cpcDtFindPairSpec, true⟩)
-    (by simp [rulesSpecs]) cpcDtFindPairSpec_xfree
-
-theorem has_cpc_dt_term_ctor {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_dt_term_ctor" cpcDtTermCtorSpec :=
-  h.has (e := ⟨"cpc_dt_term_ctor", [i64, i64, i32], [i32], cpcDtTermCtorSpec, true⟩)
-    (by simp [rulesSpecs]) cpcDtTermCtorSpec_xfree
-
-theorem has_cpc_check_dt_split {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_check_dt_split" cpcCheckDtSplitSpec :=
-  h.has (e := ⟨"cpc_check_dt_split", [i64, i64, i32], [i64], cpcCheckDtSplitSpec, true⟩)
-    (by simp [rulesSpecs]) cpcCheckDtSplitSpec_xfree
-
-theorem has_cpc_check_dt_core {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_check_dt_core" cpcCheckDtCoreSpec :=
-  h.has (e := ⟨"cpc_check_dt_core", [i64, i64, i32, i32], [i64], cpcCheckDtCoreSpec, true⟩)
-    (by simp [rulesSpecs]) cpcCheckDtCoreSpec_xfree
-
-theorem has_cpc_check_dt_cycle {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_check_dt_cycle" cpcCheckDtCycleSpec :=
-  h.has (e := ⟨"cpc_check_dt_cycle", [i64, i64, i64, i32], [i64], cpcCheckDtCycleSpec, true⟩)
-    (by simp [rulesSpecs]) cpcCheckDtCycleSpec_xfree
-
-theorem has_cpc_term_is_closed {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_term_is_closed" cpcTermIsClosedSpec :=
-  h.has (e := ⟨"cpc_term_is_closed", [i64, i32], [i64], cpcTermIsClosedSpec, true⟩)
-    (by simp [rulesSpecs]) cpcTermIsClosedSpec_xfree
-
-theorem has_cpc_check_subst_iter {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_check_subst_iter" cpcCheckSubstIterSpec :=
-  h.has (e := ⟨"cpc_check_subst_iter", [i64, i32, i32, i64, i64], [i64],
-    cpcCheckSubstIterSpec, true⟩) (by simp [rulesSpecs]) cpcCheckSubstIterSpec_xfree
-
+    Γ.Has "cpc_check_tseitin" cpcCheckTseitinSpec := sat_has_at h 9 rfl (by xfree)
 theorem has_cpc_check_dt_quant {Γ : Env} (h : Γ.Sat rulesSpecs) :
-    Γ.Has "cpc_check_dt_quant" cpcCheckDtQuantSpec :=
-  h.has (e := ⟨"cpc_check_dt_quant", [i64, i64, i64], [i64], cpcCheckDtQuantSpec, true⟩)
-    (by simp [rulesSpecs]) cpcCheckDtQuantSpec_xfree
+    Γ.Has "cpc_check_dt_quant" cpcCheckDtQuantSpec := sat_has_at h 18 rfl (by xfree)
 
--- SubCcLfk (21 extractors)
+-- SubCcLfk (24 extractors)
 theorem has_cpc_aux_rd32 {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec :=
-  h.has (e := ⟨"cpc_aux_rd32", [i64, i64], [i64], cpcAuxRd32Spec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcAuxRd32Spec_xfree
-
+    Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec := sat_has_at h 0 rfl (by xfree)
 theorem has_cpc_aux_rd64 {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec :=
-  h.has (e := ⟨"cpc_aux_rd64", [i64, i64], [i64], cpcAuxRd64Spec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcAuxRd64Spec_xfree
-
+    Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec := sat_has_at h 1 rfl (by xfree)
 theorem has_cpc_cert_aux_off {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_cert_aux_off" cpcCertAuxOffSpec :=
-  h.has (e := ⟨"cpc_cert_aux_off", [i64], [i64], cpcCertAuxOffSpec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcCertAuxOffSpec_xfree
-
+    Γ.Has "cpc_cert_aux_off" cpcCertAuxOffSpec := sat_has_at h 2 rfl (by xfree)
 theorem has_cpc_node_lit_base {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_node_lit_base" cpcNodeLitBaseSpec :=
-  h.has (e := ⟨"cpc_node_lit_base", [i64, i64, i32], [i64], cpcNodeLitBaseSpec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcNodeLitBaseSpec_xfree
-
+    Γ.Has "cpc_node_lit_base" cpcNodeLitBaseSpec := sat_has_at h 3 rfl (by xfree)
 theorem has_cpc_node_lit_bound {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_node_lit_bound" cpcNodeLitBoundSpec :=
-  h.has (e := ⟨"cpc_node_lit_bound", [i64, i64, i32], [i32], cpcNodeLitBoundSpec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcNodeLitBoundSpec_xfree
-
+    Γ.Has "cpc_node_lit_bound" cpcNodeLitBoundSpec := sat_has_at h 4 rfl (by xfree)
 theorem has_cpc_sym_addr {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_sym_addr" cpcSymAddrSpec :=
-  h.has (e := ⟨"cpc_sym_addr", [i64, i64, i32], [i64], cpcSymAddrSpec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcSymAddrSpec_xfree
-
+    Γ.Has "cpc_sym_addr" cpcSymAddrSpec := sat_has_at h 5 rfl (by xfree)
 theorem has_cpc_eq_matches {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_eq_matches" cpcEqMatchesSpec :=
-  h.has (e := ⟨"cpc_eq_matches", [i64, i64, i32, i32, i32, i32], [i64], cpcEqMatchesSpec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcEqMatchesSpec_xfree
-
+    Γ.Has "cpc_eq_matches" cpcEqMatchesSpec := sat_has_at h 6 rfl (by xfree)
 theorem has_cpc_lit_justifies_eq {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_lit_justifies_eq" cpcLitJustifiesEqSpec :=
-  h.has (e := ⟨"cpc_lit_justifies_eq", [i64, i64, i32, i32, i32, i32], [i64],
-    cpcLitJustifiesEqSpec, true⟩) (by simp [subCcLfkSpecs]) cpcLitJustifiesEqSpec_xfree
-
+    Γ.Has "cpc_lit_justifies_eq" cpcLitJustifiesEqSpec := sat_has_at h 7 rfl (by xfree)
 theorem has_cpc_justify_eq {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_justify_eq" cpcJustifyEqSpec :=
-  h.has (e := ⟨"cpc_justify_eq", [i64, i64, i32, i32, i32], [i64], cpcJustifyEqSpec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcJustifyEqSpec_xfree
-
+    Γ.Has "cpc_justify_eq" cpcJustifyEqSpec := sat_has_at h 8 rfl (by xfree)
 theorem has_cpc_check_sub_cc {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_check_sub_cc" cpcCheckSubCcSpec :=
-  h.has (e := ⟨"cpc_check_sub_cc", [i64, i64], [i64], cpcCheckSubCcSpec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcCheckSubCcSpec_xfree
-
+    Γ.Has "cpc_check_sub_cc" cpcCheckSubCcSpec := sat_has_at h 9 rfl (by xfree)
 theorem has_cpc_lin_mul_i64 {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_lin_mul_i64" cpcLinMulI64Spec :=
-  h.has (e := ⟨"cpc_lin_mul_i64", [i64, i64], [i64], cpcLinMulI64Spec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcLinMulI64Spec_xfree
-
+    Γ.Has "cpc_lin_mul_i64" cpcLinMulI64Spec := sat_has_at h 10 rfl (by xfree)
 theorem has_cpc_lin_read_const {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_lin_read_const" cpcLinReadConstSpec :=
-  h.has (e := ⟨"cpc_lin_read_const", [i64, i64, i32, i64], [i64], cpcLinReadConstSpec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcLinReadConstSpec_xfree
-
+    Γ.Has "cpc_lin_read_const" cpcLinReadConstSpec := sat_has_at h 11 rfl (by xfree)
 theorem has_cpc_lin_scale_const {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_lin_scale_const" cpcLinScaleConstSpec :=
-  h.has (e := ⟨"cpc_lin_scale_const", [i64, i64, i32, i64, i64], [i64],
-    cpcLinScaleConstSpec, true⟩) (by simp [subCcLfkSpecs]) cpcLinScaleConstSpec_xfree
-
+    Γ.Has "cpc_lin_scale_const" cpcLinScaleConstSpec := sat_has_at h 12 rfl (by xfree)
 theorem has_cpc_lin_const_den {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_lin_const_den" cpcLinConstDenSpec :=
-  h.has (e := ⟨"cpc_lin_const_den", [i64, i64, i32], [i64],
-    cpcLinConstDenSpec, true⟩) (by simp [subCcLfkSpecs]) cpcLinConstDenSpec_xfree
-
+    Γ.Has "cpc_lin_const_den" cpcLinConstDenSpec := sat_has_at h 13 rfl (by xfree)
 theorem has_cpc_lin_expr_lcm {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_lin_expr_lcm" cpcLinExprLcmSpec :=
-  h.has (e := ⟨"cpc_lin_expr_lcm", [i64, i32, i64, i64, i64], [i64],
-    cpcLinExprLcmSpec, true⟩) (by simp [subCcLfkSpecs]) cpcLinExprLcmSpec_xfree
-
+    Γ.Has "cpc_lin_expr_lcm" cpcLinExprLcmSpec := sat_has_at h 14 rfl (by xfree)
 theorem has_cpc_lin_accum_expr {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_lin_accum_expr" cpcLinAccumExprSpec :=
-  h.has (e := ⟨"cpc_lin_accum_expr", [i64, i32, i64, i64, i64, i64], [i64],
-    cpcLinAccumExprSpec, true⟩) (by simp [subCcLfkSpecs]) cpcLinAccumExprSpec_xfree
-
+    Γ.Has "cpc_lin_accum_expr" cpcLinAccumExprSpec := sat_has_at h 15 rfl (by xfree)
 theorem has_cpc_match_lfk_atom {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_match_lfk_atom" cpcMatchLfkAtomSpec :=
-  h.has (e := ⟨"cpc_match_lfk_atom", [i64, i32, i64, i64, i64, i64], [i64],
-    cpcMatchLfkAtomSpec, true⟩) (by simp [subCcLfkSpecs]) cpcMatchLfkAtomSpec_xfree
-
+    Γ.Has "cpc_match_lfk_atom" cpcMatchLfkAtomSpec := sat_has_at h 16 rfl (by xfree)
 theorem has_cpc_justify_lfk_hyp {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_justify_lfk_hyp" cpcJustifyLfkHypSpec :=
-  h.has (e := ⟨"cpc_justify_lfk_hyp", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcJustifyLfkHypSpec, true⟩) (by simp [subCcLfkSpecs]) cpcJustifyLfkHypSpec_xfree
-
+    Γ.Has "cpc_justify_lfk_hyp" cpcJustifyLfkHypSpec := sat_has_at h 17 rfl (by xfree)
 theorem has_cpc_validate_vmap {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_validate_vmap" cpcValidateVmapSpec :=
-  h.has (e := ⟨"cpc_validate_vmap", [i64, i64, i64, i64, i64], [i64], cpcValidateVmapSpec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcValidateVmapSpec_xfree
-
+    Γ.Has "cpc_validate_vmap" cpcValidateVmapSpec := sat_has_at h 18 rfl (by xfree)
 theorem has_cpc_check_ord_edges {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_check_ord_edges" cpcCheckOrdEdgesSpec :=
-  h.has (e := ⟨"cpc_check_ord_edges", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcCheckOrdEdgesSpec, true⟩) (by simp [subCcLfkSpecs]) cpcCheckOrdEdgesSpec_xfree
-
+    Γ.Has "cpc_check_ord_edges" cpcCheckOrdEdgesSpec := sat_has_at h 19 rfl (by xfree)
 theorem has_cpc_check_sub_lfk {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_check_sub_lfk" cpcCheckSubLfkSpec :=
-  h.has (e := ⟨"cpc_check_sub_lfk", [i64, i64, i64], [i64], cpcCheckSubLfkSpec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcCheckSubLfkSpec_xfree
-
+    Γ.Has "cpc_check_sub_lfk" cpcCheckSubLfkSpec := sat_has_at h 20 rfl (by xfree)
 theorem has_cpc_match_bb_path_bound {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_match_bb_path_bound" cpcMatchBbPathBoundSpec :=
-  h.has (e := ⟨"cpc_match_bb_path_bound", [i64, i64, i64, i64, i64], [i64],
-    cpcMatchBbPathBoundSpec, true⟩) (by simp [subCcLfkSpecs]) cpcMatchBbPathBoundSpec_xfree
-
+    Γ.Has "cpc_match_bb_path_bound" cpcMatchBbPathBoundSpec := sat_has_at h 21 rfl (by xfree)
 theorem has_cpc_check_bb_leaf {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_check_bb_leaf" cpcCheckBbLeafSpec :=
-  h.has (e := ⟨"cpc_check_bb_leaf", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcCheckBbLeafSpec, true⟩) (by simp [subCcLfkSpecs]) cpcCheckBbLeafSpec_xfree
-
+    Γ.Has "cpc_check_bb_leaf" cpcCheckBbLeafSpec := sat_has_at h 22 rfl (by xfree)
 theorem has_cpc_check_sub_lia_bb {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
-    Γ.Has "cpc_check_sub_lia_bb" cpcCheckSubLiaBbSpec :=
-  h.has (e := ⟨"cpc_check_sub_lia_bb", [i64, i64], [i64], cpcCheckSubLiaBbSpec, true⟩)
-    (by simp [subCcLfkSpecs]) cpcCheckSubLiaBbSpec_xfree
+    Γ.Has "cpc_check_sub_lia_bb" cpcCheckSubLiaBbSpec := sat_has_at h 23 rfl (by xfree)
 
 -- SubBvpLrat (18 extractors)
 theorem has_cpc_bv_read_monom {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_bv_read_monom" cpcBvReadMonomSpec :=
-  h.has (e := ⟨"cpc_bv_read_monom", [i64, i32, i64, i64, i64, i64], [i64],
-    cpcBvReadMonomSpec, true⟩) (by simp [subBvpLratSpecs]) cpcBvReadMonomSpec_xfree
-
+    Γ.Has "cpc_bv_read_monom" cpcBvReadMonomSpec := sat_has_at h 0 rfl (by xfree)
 theorem has_cpc_bv_accum_expr {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_bv_accum_expr" cpcBvAccumExprSpec :=
-  h.has (e := ⟨"cpc_bv_accum_expr", [i64, i32, i64, i64, i64, i64], [i64],
-    cpcBvAccumExprSpec, true⟩) (by simp [subBvpLratSpecs]) cpcBvAccumExprSpec_xfree
-
+    Γ.Has "cpc_bv_accum_expr" cpcBvAccumExprSpec := sat_has_at h 1 rfl (by xfree)
 theorem has_cpc_bv_neg_poly_acc {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_bv_neg_poly_acc" cpcBvNegPolyAccSpec :=
-  h.has (e := ⟨"cpc_bv_neg_poly_acc", [i64, i64, i64, i64], [i64], cpcBvNegPolyAccSpec, true⟩)
-    (by simp [subBvpLratSpecs]) cpcBvNegPolyAccSpec_xfree
-
+    Γ.Has "cpc_bv_neg_poly_acc" cpcBvNegPolyAccSpec := sat_has_at h 2 rfl (by xfree)
 theorem has_cpc_bv_check_poly_match {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_bv_check_poly_match" cpcBvCheckPolyMatchSpec :=
-  h.has (e := ⟨"cpc_bv_check_poly_match", [i64, i32, i64, i64, i64], [i64],
-    cpcBvCheckPolyMatchSpec, true⟩) (by simp [subBvpLratSpecs]) cpcBvCheckPolyMatchSpec_xfree
-
+    Γ.Has "cpc_bv_check_poly_match" cpcBvCheckPolyMatchSpec := sat_has_at h 3 rfl (by xfree)
 theorem has_cpc_bv_check_diff_eq {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_bv_check_diff_eq" cpcBvCheckDiffEqSpec :=
-  h.has (e := ⟨"cpc_bv_check_diff_eq", [i64, i64, i64, i64, i64], [i64],
-    cpcBvCheckDiffEqSpec, true⟩) (by simp [subBvpLratSpecs]) cpcBvCheckDiffEqSpec_xfree
-
+    Γ.Has "cpc_bv_check_diff_eq" cpcBvCheckDiffEqSpec := sat_has_at h 4 rfl (by xfree)
 theorem has_cpc_bv_lit_matches_hyp {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_bv_lit_matches_hyp" cpcBvLitMatchesHypSpec :=
-  h.has (e := ⟨"cpc_bv_lit_matches_hyp", [i64, i32, i32, i64, i64, i64], [i64],
-    cpcBvLitMatchesHypSpec, true⟩) (by simp [subBvpLratSpecs]) cpcBvLitMatchesHypSpec_xfree
-
+    Γ.Has "cpc_bv_lit_matches_hyp" cpcBvLitMatchesHypSpec := sat_has_at h 5 rfl (by xfree)
 theorem has_cpc_bv_justify_hyp {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_bv_justify_hyp" cpcBvJustifyHypSpec :=
-  h.has (e := ⟨"cpc_bv_justify_hyp", [i64, i64, i64, i64, i64], [i64],
-    cpcBvJustifyHypSpec, true⟩) (by simp [subBvpLratSpecs]) cpcBvJustifyHypSpec_xfree
-
+    Γ.Has "cpc_bv_justify_hyp" cpcBvJustifyHypSpec := sat_has_at h 6 rfl (by xfree)
 theorem has_cpc_bv_check_sop {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_bv_check_sop" cpcBvCheckSopSpec :=
-  h.has (e := ⟨"cpc_bv_check_sop", [i64, i32, i64, i64, i64, i64], [i64],
-    cpcBvCheckSopSpec, true⟩) (by simp [subBvpLratSpecs]) cpcBvCheckSopSpec_xfree
-
+    Γ.Has "cpc_bv_check_sop" cpcBvCheckSopSpec := sat_has_at h 7 rfl (by xfree)
 theorem has_cpc_bv_match_goal_lit {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_bv_match_goal_lit" cpcBvMatchGoalLitSpec :=
-  h.has (e := ⟨"cpc_bv_match_goal_lit", [i64, i32, i32, i64, i64, i64], [i64],
-    cpcBvMatchGoalLitSpec, true⟩) (by simp [subBvpLratSpecs]) cpcBvMatchGoalLitSpec_xfree
-
+    Γ.Has "cpc_bv_match_goal_lit" cpcBvMatchGoalLitSpec := sat_has_at h 8 rfl (by xfree)
 theorem has_cpc_bv_justify_goal {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_bv_justify_goal" cpcBvJustifyGoalSpec :=
-  h.has (e := ⟨"cpc_bv_justify_goal", [i64, i64, i64, i64, i64], [i64],
-    cpcBvJustifyGoalSpec, true⟩) (by simp [subBvpLratSpecs]) cpcBvJustifyGoalSpec_xfree
-
+    Γ.Has "cpc_bv_justify_goal" cpcBvJustifyGoalSpec := sat_has_at h 9 rfl (by xfree)
 theorem has_cpc_check_sub_bvp {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_check_sub_bvp" cpcCheckSubBvpSpec :=
-  h.has (e := ⟨"cpc_check_sub_bvp", [i64, i64], [i64], cpcCheckSubBvpSpec, true⟩)
-    (by simp [subBvpLratSpecs]) cpcCheckSubBvpSpec_xfree
-
+    Γ.Has "cpc_check_sub_bvp" cpcCheckSubBvpSpec := sat_has_at h 10 rfl (by xfree)
 theorem has_cpc_lrat_is_ws {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_lrat_is_ws" cpcLratIsWsSpec :=
-  h.has (e := ⟨"cpc_lrat_is_ws", [i64], [i64], cpcLratIsWsSpec, true⟩)
-    (by simp [subBvpLratSpecs]) cpcLratIsWsSpec_xfree
-
+    Γ.Has "cpc_lrat_is_ws" cpcLratIsWsSpec := sat_has_at h 11 rfl (by xfree)
 theorem has_cpc_lrat_skip_ws_comments {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_lrat_skip_ws_comments" cpcLratSkipWsCommentsSpec :=
-  h.has (e := ⟨"cpc_lrat_skip_ws_comments", [i64, i64], [i64],
-    cpcLratSkipWsCommentsSpec, true⟩) (by simp [subBvpLratSpecs]) cpcLratSkipWsCommentsSpec_xfree
-
+    Γ.Has "cpc_lrat_skip_ws_comments" cpcLratSkipWsCommentsSpec := sat_has_at h 12 rfl (by xfree)
 theorem has_cpc_lrat_parse_nat {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_lrat_parse_nat" cpcLratParseNatSpec :=
-  h.has (e := ⟨"cpc_lrat_parse_nat", [i64, i64, i64], [i64], cpcLratParseNatSpec, true⟩)
-    (by simp [subBvpLratSpecs]) cpcLratParseNatSpec_xfree
-
+    Γ.Has "cpc_lrat_parse_nat" cpcLratParseNatSpec := sat_has_at h 13 rfl (by xfree)
 theorem has_cpc_lrat_parse_clause {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_lrat_parse_clause" cpcLratParseClauseSpec :=
-  h.has (e := ⟨"cpc_lrat_parse_clause", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcLratParseClauseSpec, true⟩) (by simp [subBvpLratSpecs]) cpcLratParseClauseSpec_xfree
-
+    Γ.Has "cpc_lrat_parse_clause" cpcLratParseClauseSpec := sat_has_at h 14 rfl (by xfree)
 theorem has_cpc_lrat_lit_in_clause {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_lrat_lit_in_clause" cpcLratLitInClauseSpec :=
-  h.has (e := ⟨"cpc_lrat_lit_in_clause", [i64, i64, i64, i64, i32], [i64],
-    cpcLratLitInClauseSpec, true⟩) (by simp [subBvpLratSpecs]) cpcLratLitInClauseSpec_xfree
-
+    Γ.Has "cpc_lrat_lit_in_clause" cpcLratLitInClauseSpec := sat_has_at h 15 rfl (by xfree)
 theorem has_cpc_lrat_formula_entails_cl {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
     Γ.Has "cpc_lrat_formula_entails_cl" cpcLratFormulaEntailsClSpec :=
-  h.has (e := ⟨"cpc_lrat_formula_entails_cl", [i64, i64, i64, i32], [i64],
-    cpcLratFormulaEntailsClSpec, true⟩)
-    (by simp [subBvpLratSpecs]) cpcLratFormulaEntailsClSpec_xfree
-
+  sat_has_at h 16 rfl (by xfree)
 theorem has_cpc_check_sub_lrat {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :
-    Γ.Has "cpc_check_sub_lrat" cpcCheckSubLratSpec :=
-  h.has (e := ⟨"cpc_check_sub_lrat", [i64, i64], [i64], cpcCheckSubLratSpec, true⟩)
-    (by simp [subBvpLratSpecs]) cpcCheckSubLratSpec_xfree
+    Γ.Has "cpc_check_sub_lrat" cpcCheckSubLratSpec := sat_has_at h 17 rfl (by xfree)
 
--- SubAcCrpLia + Replay (extractors)
-theorem has_cpc_ac_op_sort_ok {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
-    Γ.Has "cpc_ac_op_sort_ok" cpcAcOpSortOkSpec :=
-  h.has (e := ⟨"cpc_ac_op_sort_ok", [i32, i64, i64, i64], [i64], cpcAcOpSortOkSpec, true⟩)
-    (by simp [subAcCrpLiaSpecs]) cpcAcOpSortOkSpec_xfree
-
-theorem has_cpc_ac_match_rpn {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
-    Γ.Has "cpc_ac_match_rpn" cpcAcMatchRpnSpec :=
-  h.has (e := ⟨"cpc_ac_match_rpn", [i64, i64, i64, i64, i64, i32], [i64],
-    cpcAcMatchRpnSpec, true⟩) (by simp [subAcCrpLiaSpecs]) cpcAcMatchRpnSpec_xfree
-
-theorem has_cpc_check_sub_ac {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
-    Γ.Has "cpc_check_sub_ac" cpcCheckSubAcSpec :=
-  h.has (e := ⟨"cpc_check_sub_ac", [i64, i64, i64], [i64], cpcCheckSubAcSpec, true⟩)
-    (by simp [subAcCrpLiaSpecs]) cpcCheckSubAcSpec_xfree
-
-theorem has_cpc_crp_const_matches {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
-    Γ.Has "cpc_crp_const_matches" cpcCrpConstMatchesSpec :=
-  h.has (e := ⟨"cpc_crp_const_matches", [i64, i64, i32, i64, i64], [i64],
-    cpcCrpConstMatchesSpec, true⟩) (by simp [subAcCrpLiaSpecs]) cpcCrpConstMatchesSpec_xfree
-
-theorem has_cpc_crp_match_rpn {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
-    Γ.Has "cpc_crp_match_rpn" cpcCrpMatchRpnSpec :=
-  h.has (e := ⟨"cpc_crp_match_rpn", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcCrpMatchRpnSpec, true⟩) (by simp [subAcCrpLiaSpecs]) cpcCrpMatchRpnSpec_xfree
-
-theorem has_cpc_crp_lit_matches {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
-    Γ.Has "cpc_crp_lit_matches" cpcCrpLitMatchesSpec :=
-  h.has (e := ⟨"cpc_crp_lit_matches", [i64, i32, i32, i64, i64, i64], [i64],
-    cpcCrpLitMatchesSpec, true⟩) (by simp [subAcCrpLiaSpecs]) cpcCrpLitMatchesSpec_xfree
-
-theorem has_cpc_crp_justify_item {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
-    Γ.Has "cpc_crp_justify_item" cpcCrpJustifyItemSpec :=
-  h.has (e := ⟨"cpc_crp_justify_item", [i64, i64, i32, i64, i64, i64], [i64],
-    cpcCrpJustifyItemSpec, true⟩) (by simp [subAcCrpLiaSpecs]) cpcCrpJustifyItemSpec_xfree
-
-theorem has_cpc_check_sub_crp {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
-    Γ.Has "cpc_check_sub_crp" cpcCheckSubCrpSpec :=
-  h.has (e := ⟨"cpc_check_sub_crp", [i64, i64, i64], [i64], cpcCheckSubCrpSpec, true⟩)
-    (by simp [subAcCrpLiaSpecs]) cpcCheckSubCrpSpec_xfree
-
-theorem has_cpc_match_lia_cutsat_atom {Γ : Env}
-    (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
-    Γ.Has "cpc_match_lia_cutsat_atom" cpcMatchLiaCutsatAtomSpec :=
-  h.has (e := ⟨"cpc_match_lia_cutsat_atom", [i64, i32, i64, i64, i64, i64], [i64],
-    cpcMatchLiaCutsatAtomSpec, true⟩) (by simp [subAcCrpLiaSpecs]) cpcMatchLiaCutsatAtomSpec_xfree
-
-theorem has_cpc_justify_lia_cutsat_hyp {Γ : Env}
-    (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
-    Γ.Has "cpc_justify_lia_cutsat_hyp" cpcJustifyLiaCutsatHypSpec :=
-  h.has (e := ⟨"cpc_justify_lia_cutsat_hyp", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcJustifyLiaCutsatHypSpec, true⟩)
-    (by simp [subAcCrpLiaSpecs]) cpcJustifyLiaCutsatHypSpec_xfree
-
-theorem has_cpc_check_sub_lia_cutsat {Γ : Env}
-    (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
-    Γ.Has "cpc_check_sub_lia_cutsat" cpcCheckSubLiaCutsatSpec :=
-  h.has (e := ⟨"cpc_check_sub_lia_cutsat", [i64, i64], [i64], cpcCheckSubLiaCutsatSpec, true⟩)
-    (by simp [subAcCrpLiaSpecs]) cpcCheckSubLiaCutsatSpec_xfree
-
-theorem has_cpc_check_sub_art {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_check_sub_art" cpcCheckSubArtSpec :=
-  h.has (e := ⟨"cpc_check_sub_art", [i64, i64], [i64], cpcCheckSubArtSpec, true⟩)
-    (by simp [subArtSpecs]) cpcCheckSubArtSpec_xfree
-
+-- SubArt (30 extractors)
 theorem has_cpc_bvp_node_off {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_node_off" cpcBvpNodeOffSpec :=
-  h.has (e := ⟨"cpc_bvp_node_off", [i64, i64], [i64], cpcBvpNodeOffSpec, true⟩)
-    (by simp [subArtSpecs]) cpcBvpNodeOffSpec_xfree
-
+    Γ.Has "cpc_bvp_node_off" cpcBvpNodeOffSpec := sat_has_at h 0 rfl (by xfree)
 theorem has_cpc_bvp_get_arg {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_get_arg" cpcBvpGetArgSpec :=
-  h.has (e := ⟨"cpc_bvp_get_arg", [i64, i64, i64, i64, i64], [i64], cpcBvpGetArgSpec, true⟩)
-    (by simp [subArtSpecs]) cpcBvpGetArgSpec_xfree
-
+    Γ.Has "cpc_bvp_get_arg" cpcBvpGetArgSpec := sat_has_at h 1 rfl (by xfree)
 theorem has_cpc_bvp_match_l {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_match_l" cpcBvpMatchLSpec :=
-  h.has (e := ⟨"cpc_bvp_match_l", [i64, i64, i64, i64, i64], [i64], cpcBvpMatchLSpec, true⟩)
-    (by simp [subArtSpecs]) cpcBvpMatchLSpec_xfree
-
+    Γ.Has "cpc_bvp_match_l" cpcBvpMatchLSpec := sat_has_at h 2 rfl (by xfree)
 theorem has_cpc_bvp_match_r {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_match_r" cpcBvpMatchRSpec :=
-  h.has (e := ⟨"cpc_bvp_match_r", [i64, i64, i64, i64, i64], [i64], cpcBvpMatchRSpec, true⟩)
-    (by simp [subArtSpecs]) cpcBvpMatchRSpec_xfree
-
+    Γ.Has "cpc_bvp_match_r" cpcBvpMatchRSpec := sat_has_at h 3 rfl (by xfree)
 theorem has_cpc_bvp_match_un {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_match_un" cpcBvpMatchUnSpec :=
-  h.has (e := ⟨"cpc_bvp_match_un", [i64, i64, i64, i64, i64], [i64], cpcBvpMatchUnSpec, true⟩)
-    (by simp [subArtSpecs]) cpcBvpMatchUnSpec_xfree
-
+    Γ.Has "cpc_bvp_match_un" cpcBvpMatchUnSpec := sat_has_at h 4 rfl (by xfree)
 theorem has_cpc_bvp_match_bin {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_match_bin" cpcBvpMatchBinSpec :=
-  h.has (e := ⟨"cpc_bvp_match_bin", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcBvpMatchBinSpec, true⟩) (by simp [subArtSpecs]) cpcBvpMatchBinSpec_xfree
-
+    Γ.Has "cpc_bvp_match_bin" cpcBvpMatchBinSpec := sat_has_at h 5 rfl (by xfree)
 theorem has_cpc_bvp_check_u32_const {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_u32_const" cpcBvpCheckU32ConstSpec :=
-  h.has (e := ⟨"cpc_bvp_check_u32_const", [i64, i64, i64, i64], [i64],
-    cpcBvpCheckU32ConstSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckU32ConstSpec_xfree
-
+    Γ.Has "cpc_bvp_check_u32_const" cpcBvpCheckU32ConstSpec := sat_has_at h 6 rfl (by xfree)
 theorem has_cpc_bvp_check_const_special {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_const_special" cpcBvpCheckConstSpecialSpec :=
-  h.has (e := ⟨"cpc_bvp_check_const_special", [i64, i64, i64, i64], [i64],
-    cpcBvpCheckConstSpecialSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckConstSpecialSpec_xfree
-
+    Γ.Has "cpc_bvp_check_const_special" cpcBvpCheckConstSpecialSpec := sat_has_at h 7 rfl (by xfree)
 theorem has_cpc_art_limb_word32 {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_art_limb_word32" cpcArtLimbWord32Spec :=
-  h.has (e := ⟨"cpc_art_limb_word32", [i64, i64, i64], [i64], cpcArtLimbWord32Spec, true⟩)
-    (by simp [subArtSpecs]) cpcArtLimbWord32Spec_xfree
-
+    Γ.Has "cpc_art_limb_word32" cpcArtLimbWord32Spec := sat_has_at h 8 rfl (by xfree)
 theorem has_cpc_bvp_check_limbs_const {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_limbs_const" cpcBvpCheckLimbsConstSpec :=
-  h.has (e := ⟨"cpc_bvp_check_limbs_const", [i64, i64, i64, i64, i64], [i64],
-    cpcBvpCheckLimbsConstSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckLimbsConstSpec_xfree
-
+    Γ.Has "cpc_bvp_check_limbs_const" cpcBvpCheckLimbsConstSpec := sat_has_at h 9 rfl (by xfree)
 theorem has_cpc_bvp_check_neg {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_neg" cpcBvpCheckNegSpec :=
-  h.has (e := ⟨"cpc_bvp_check_neg", [i64, i64, i64, i64], [i64], cpcBvpCheckNegSpec, true⟩)
-    (by simp [subArtSpecs]) cpcBvpCheckNegSpec_xfree
-
+    Γ.Has "cpc_bvp_check_neg" cpcBvpCheckNegSpec := sat_has_at h 10 rfl (by xfree)
 theorem has_cpc_bvp_check_ext {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_ext" cpcBvpCheckExtSpec :=
-  h.has (e := ⟨"cpc_bvp_check_ext", [i64, i64, i64, i64, i64], [i64], cpcBvpCheckExtSpec, true⟩)
-    (by simp [subArtSpecs]) cpcBvpCheckExtSpec_xfree
-
+    Γ.Has "cpc_bvp_check_ext" cpcBvpCheckExtSpec := sat_has_at h 11 rfl (by xfree)
 theorem has_cpc_bvp_check_is_zero {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_is_zero" cpcBvpCheckIsZeroSpec :=
-  h.has (e := ⟨"cpc_bvp_check_is_zero", [i64, i64, i64, i64], [i64],
-    cpcBvpCheckIsZeroSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckIsZeroSpec_xfree
-
+    Γ.Has "cpc_bvp_check_is_zero" cpcBvpCheckIsZeroSpec := sat_has_at h 12 rfl (by xfree)
 theorem has_cpc_bvp_check_fold {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_fold" cpcBvpCheckFoldSpec :=
-  h.has (e := ⟨"cpc_bvp_check_fold", [i64, i64, i64, i32, i64, i64], [i64],
-    cpcBvpCheckFoldSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckFoldSpec_xfree
-
+    Γ.Has "cpc_bvp_check_fold" cpcBvpCheckFoldSpec := sat_has_at h 13 rfl (by xfree)
 theorem has_cpc_bvp_check_int_proj {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_int_proj" cpcBvpCheckIntProjSpec :=
-  h.has (e := ⟨"cpc_bvp_check_int_proj", [i64, i64, i64, i32, i64, i64], [i64],
-    cpcBvpCheckIntProjSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckIntProjSpec_xfree
-
+    Γ.Has "cpc_bvp_check_int_proj" cpcBvpCheckIntProjSpec := sat_has_at h 14 rfl (by xfree)
 theorem has_cpc_bvp_check_bv_simple {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_bv_simple" cpcBvpCheckBvSimpleSpec :=
-  h.has (e := ⟨"cpc_bvp_check_bv_simple", [i64, i64, i64, i64, i32, i64], [i64],
-    cpcBvpCheckBvSimpleSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckBvSimpleSpec_xfree
-
+    Γ.Has "cpc_bvp_check_bv_simple" cpcBvpCheckBvSimpleSpec := sat_has_at h 15 rfl (by xfree)
 theorem has_cpc_bvp_check_bv_ext {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_bv_ext" cpcBvpCheckBvExtSpec :=
-  h.has (e := ⟨"cpc_bvp_check_bv_ext", [i64, i64, i64, i32, i64], [i64],
-    cpcBvpCheckBvExtSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckBvExtSpec_xfree
-
+    Γ.Has "cpc_bvp_check_bv_ext" cpcBvpCheckBvExtSpec := sat_has_at h 16 rfl (by xfree)
 theorem has_cpc_bvp_check_int_slt {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_int_slt" cpcBvpCheckIntSltSpec :=
-  h.has (e := ⟨"cpc_bvp_check_int_slt", [i64, i64, i64, i64, i32, i32], [i64],
-    cpcBvpCheckIntSltSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckIntSltSpec_xfree
-
+    Γ.Has "cpc_bvp_check_int_slt" cpcBvpCheckIntSltSpec := sat_has_at h 17 rfl (by xfree)
 theorem has_cpc_bvp_check_int_cmp {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_int_cmp" cpcBvpCheckIntCmpSpec :=
-  h.has (e := ⟨"cpc_bvp_check_int_cmp", [i64, i64, i64, i32, i64], [i64],
-    cpcBvpCheckIntCmpSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckIntCmpSpec_xfree
-
+    Γ.Has "cpc_bvp_check_int_cmp" cpcBvpCheckIntCmpSpec := sat_has_at h 18 rfl (by xfree)
 theorem has_cpc_bvp_check_bool_core {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_bool_core" cpcBvpCheckBoolCoreSpec :=
-  h.has (e := ⟨"cpc_bvp_check_bool_core", [i64, i64, i64, i64, i32, i64], [i64],
-    cpcBvpCheckBoolCoreSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckBoolCoreSpec_xfree
-
+    Γ.Has "cpc_bvp_check_bool_core" cpcBvpCheckBoolCoreSpec := sat_has_at h 19 rfl (by xfree)
 theorem has_cpc_bvp_check_bv_slt_node {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_bv_slt_node" cpcBvpCheckBvSltNodeSpec :=
-  h.has (e := ⟨"cpc_bvp_check_bv_slt_node", [i64, i64, i64, i64, i64], [i64],
-    cpcBvpCheckBvSltNodeSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckBvSltNodeSpec_xfree
-
+    Γ.Has "cpc_bvp_check_bv_slt_node" cpcBvpCheckBvSltNodeSpec := sat_has_at h 20 rfl (by xfree)
 theorem has_cpc_bvp_check_bv_pred {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_bv_pred" cpcBvpCheckBvPredSpec :=
-  h.has (e := ⟨"cpc_bvp_check_bv_pred", [i64, i64, i64, i32, i64], [i64],
-    cpcBvpCheckBvPredSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckBvPredSpec_xfree
-
+    Γ.Has "cpc_bvp_check_bv_pred" cpcBvpCheckBvPredSpec := sat_has_at h 21 rfl (by xfree)
 theorem has_cpc_bvp_check_sdiv_branch {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_sdiv_branch" cpcBvpCheckSdivBranchSpec :=
-  h.has (e := ⟨"cpc_bvp_check_sdiv_branch", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcBvpCheckSdivBranchSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckSdivBranchSpec_xfree
-
+    Γ.Has "cpc_bvp_check_sdiv_branch" cpcBvpCheckSdivBranchSpec := sat_has_at h 22 rfl (by xfree)
 theorem has_cpc_bvp_check_smod_branch {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_smod_branch" cpcBvpCheckSmodBranchSpec :=
-  h.has (e := ⟨"cpc_bvp_check_smod_branch", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcBvpCheckSmodBranchSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckSmodBranchSpec_xfree
-
+    Γ.Has "cpc_bvp_check_smod_branch" cpcBvpCheckSmodBranchSpec := sat_has_at h 23 rfl (by xfree)
 theorem has_cpc_bvp_check_signed_div_conj {Γ : Env} (h : Γ.Sat subArtSpecs) :
     Γ.Has "cpc_bvp_check_signed_div_conj" cpcBvpCheckSignedDivConjSpec :=
-  h.has (e := ⟨"cpc_bvp_check_signed_div_conj", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcBvpCheckSignedDivConjSpec, true⟩)
-    (by simp [subArtSpecs]) cpcBvpCheckSignedDivConjSpec_xfree
-
+  sat_has_at h 24 rfl (by xfree)
 theorem has_cpc_bvp_extract_def_z {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_extract_def_z" cpcBvpExtractDefZSpec :=
-  h.has (e := ⟨"cpc_bvp_extract_def_z", [i64, i64], [i64], cpcBvpExtractDefZSpec, true⟩)
-    (by simp [subArtSpecs]) cpcBvpExtractDefZSpec_xfree
-
+    Γ.Has "cpc_bvp_extract_def_z" cpcBvpExtractDefZSpec := sat_has_at h 25 rfl (by xfree)
 theorem has_cpc_bvp_check_def_conj {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_check_def_conj" cpcBvpCheckDefConjSpec :=
-  h.has (e := ⟨"cpc_bvp_check_def_conj", [i64, i64, i64, i64, i64, i64], [i64],
-    cpcBvpCheckDefConjSpec, true⟩) (by simp [subArtSpecs]) cpcBvpCheckDefConjSpec_xfree
-
+    Γ.Has "cpc_bvp_check_def_conj" cpcBvpCheckDefConjSpec := sat_has_at h 26 rfl (by xfree)
 theorem has_cpc_bvp_justify_conj {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bvp_justify_conj" cpcBvpJustifyConjSpec :=
-  h.has (e := ⟨"cpc_bvp_justify_conj", [i64, i64, i64, i64, i64], [i64],
-    cpcBvpJustifyConjSpec, true⟩) (by simp [subArtSpecs]) cpcBvpJustifyConjSpec_xfree
-
+    Γ.Has "cpc_bvp_justify_conj" cpcBvpJustifyConjSpec := sat_has_at h 27 rfl (by xfree)
 theorem has_cpc_bv_lower_verify {Γ : Env} (h : Γ.Sat subArtSpecs) :
-    Γ.Has "cpc_bv_lower_verify" cpcBvLowerVerifySpec :=
-  h.has (e := ⟨"cpc_bv_lower_verify", [i64, i64, i64, i64], [i64], cpcBvLowerVerifySpec, true⟩)
-    (by simp [subArtSpecs]) cpcBvLowerVerifySpec_xfree
+    Γ.Has "cpc_bv_lower_verify" cpcBvLowerVerifySpec := sat_has_at h 28 rfl (by xfree)
+theorem has_cpc_check_sub_art {Γ : Env} (h : Γ.Sat subArtSpecs) :
+    Γ.Has "cpc_check_sub_art" cpcCheckSubArtSpec := sat_has_at h 29 rfl (by xfree)
 
+-- SubAcCrpLia + Replay (18 extractors)
+theorem has_cpc_ac_op_sort_ok {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
+    Γ.Has "cpc_ac_op_sort_ok" cpcAcOpSortOkSpec := sat_has_at h 0 rfl (by xfree)
+theorem has_cpc_ac_match_rpn {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
+    Γ.Has "cpc_ac_match_rpn" cpcAcMatchRpnSpec := sat_has_at h 1 rfl (by xfree)
+theorem has_cpc_check_sub_ac {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
+    Γ.Has "cpc_check_sub_ac" cpcCheckSubAcSpec := sat_has_at h 2 rfl (by xfree)
+theorem has_cpc_crp_const_matches {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
+    Γ.Has "cpc_crp_const_matches" cpcCrpConstMatchesSpec := sat_has_at h 3 rfl (by xfree)
+theorem has_cpc_crp_match_rpn {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
+    Γ.Has "cpc_crp_match_rpn" cpcCrpMatchRpnSpec := sat_has_at h 4 rfl (by xfree)
+theorem has_cpc_crp_lit_matches {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
+    Γ.Has "cpc_crp_lit_matches" cpcCrpLitMatchesSpec := sat_has_at h 5 rfl (by xfree)
+theorem has_cpc_crp_justify_item {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
+    Γ.Has "cpc_crp_justify_item" cpcCrpJustifyItemSpec := sat_has_at h 6 rfl (by xfree)
+theorem has_cpc_check_sub_crp {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
+    Γ.Has "cpc_check_sub_crp" cpcCheckSubCrpSpec := sat_has_at h 7 rfl (by xfree)
+theorem has_cpc_match_lia_cutsat_atom {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
+    Γ.Has "cpc_match_lia_cutsat_atom" cpcMatchLiaCutsatAtomSpec := sat_has_at h 8 rfl (by xfree)
+theorem has_cpc_justify_lia_cutsat_hyp {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
+    Γ.Has "cpc_justify_lia_cutsat_hyp" cpcJustifyLiaCutsatHypSpec := sat_has_at h 9 rfl (by xfree)
+theorem has_cpc_check_sub_lia_cutsat {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
+    Γ.Has "cpc_check_sub_lia_cutsat" cpcCheckSubLiaCutsatSpec := sat_has_at h 10 rfl (by xfree)
 theorem has_cpc_check_sub_dispatch {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
-    Γ.Has "cpc_check_sub_dispatch" cpcCheckSubDispatchSpec :=
-  h.has (e := ⟨"cpc_check_sub_dispatch", [i64, i64, i64, i64], [i64],
-    cpcCheckSubDispatchSpec, true⟩) (by simp [subAcCrpLiaSpecs]) cpcCheckSubDispatchSpec_xfree
+    Γ.Has "cpc_check_sub_dispatch" cpcCheckSubDispatchSpec := sat_has_at h 11 rfl (by xfree)
 
 theorem has_cpc_dispatch_rule_mode {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
     Γ.Has "cpc_dispatch_rule" (cpcDispatchRuleModeSpec RawCheckCoreRuleOk) :=
-  h.has (e := ⟨"cpc_dispatch_rule", [i64, i64, i64, i32, i64], [i64],
-    cpcDispatchRuleModeSpec RawCheckCoreRuleOk, true⟩)
-    (by simp [subAcCrpLiaSpecs]) (cpcDispatchRuleModeSpec_xfree RawCheckCoreRuleOk)
+  sat_has_at h 12 rfl (cpcDispatchRuleModeSpec_xfree RawCheckCoreRuleOk)
 
 theorem has_cpc_replay_one_step_ext {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
     Γ.Has "cpc_replay_one_step_ext" (cpcReplayOneStepExtSpec RawCheckCoreRuleOk) :=
-  h.has (e := ⟨"cpc_replay_one_step_ext", [i64, i64, i64, i32, i64], [i64],
-    cpcReplayOneStepExtSpec RawCheckCoreRuleOk, true⟩)
-    (by simp [subAcCrpLiaSpecs]) (cpcReplayOneStepExtSpec_xfree RawCheckCoreRuleOk)
+  sat_has_at h 13 rfl (cpcReplayOneStepExtSpec_xfree RawCheckCoreRuleOk)
 
 theorem has_cpc_replay_loop_ext {Γ : Env} (h : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk)) :
     Γ.Has "cpc_replay_loop_ext" (cpcReplayLoopExtSpec RawCheckCoreRuleOk) :=
-  h.has (e := ⟨"cpc_replay_loop_ext", [i64, i64], [i64],
-    cpcReplayLoopExtSpec RawCheckCoreRuleOk, true⟩)
-    (by simp [subAcCrpLiaSpecs]) (cpcReplayLoopExtSpec_xfree RawCheckCoreRuleOk)
+  sat_has_at h 14 rfl (cpcReplayLoopExtSpec_xfree RawCheckCoreRuleOk)
 
 theorem has_cpc_is_false_node_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) :
-    Γ.Has "cpc_is_false_node" cpcIsFalseNodeSpec :=
-  h.has (e := ⟨"cpc_is_false_node", [i64, i64, i32], [i64], cpcIsFalseNodeSpec, true⟩)
-    (by simp [checkCoreLocalSpecs]) cpcIsFalseNodeSpec_xfree
+    Γ.Has "cpc_is_false_node" cpcIsFalseNodeSpec := sat_has_at h 171 rfl cpcIsFalseNodeSpec_xfree
 
 theorem has_cpc_replay_one_step_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) :
     Γ.Has "cpc_replay_one_step" (cpcReplayOneStepSpec RawPhase1CoreRuleOk) :=
-  h.has (e := ⟨"cpc_replay_one_step", [i64, i64, i64, i32, i64], [i64],
-    cpcReplayOneStepSpec RawPhase1CoreRuleOk, true⟩)
-    (by simp [checkCoreLocalSpecs]) (cpcReplayOneStepSpec_xfree RawPhase1CoreRuleOk)
+  sat_has_at h 187 rfl (cpcReplayOneStepSpec_xfree RawPhase1CoreRuleOk)
 
 theorem has_cpc_replay_loop_local {Γ : Env} (h : Γ.Sat checkCoreLocalSpecs) :
     Γ.Has "cpc_replay_loop" (cpcReplayLoopSpec RawPhase1CoreRuleOk) :=
-  h.has (e := ⟨"cpc_replay_loop", [i64, i64], [i64],
-    cpcReplayLoopSpec RawPhase1CoreRuleOk, true⟩)
-    (by simp [checkCoreLocalSpecs]) (cpcReplayLoopSpec_xfree RawPhase1CoreRuleOk)
+  sat_has_at h 188 rfl (cpcReplayLoopSpec_xfree RawPhase1CoreRuleOk)
 
 /-! ## 4. Pure `ParsedBVP1` Extractors & 47-Op `BitVec` Algebraic Lemmas (`<= std3`) -/
 
@@ -907,7 +467,7 @@ open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
-theorem artMkRArrayAux_get {α : Type} (f : Nat → α) :
+private theorem artMkRArrayAux_get {α : Type} (f : Nat → α) :
     ∀ (n lo i : Nat), i < n → (artMkRArrayAux f lo n).get (lo + i) = f (lo + i)
   | 0, _, _, hi => absurd hi (Nat.not_lt_zero _)
   | 1, lo, i, hi => by
@@ -927,7 +487,7 @@ theorem artMkRArrayAux_get {α : Type} (f : Nat → α) :
     rw [show lo + (i + 1) = (lo + 1) + i by omega]
     exact artMkRArrayAux_get f (n + 1) (lo + 1) i (by omega)
 
-theorem mkArtDagAssign_get (d : DagView) (bval : (w : Nat) → Nat → BitVec w)
+private theorem mkArtDagAssign_get (d : DagView) (bval : (w : Nat) → Nat → BitVec w)
     (holds : Nat → Prop) {vmapBs : List UInt8} {nVars v : Nat} (hv : v < nVars) :
     (mkArtDagAssign d bval holds vmapBs nVars).get v =
       artEvalNodePacked d bval holds (auxRd32 vmapBs (4 * v)).toNat := by
@@ -950,7 +510,7 @@ theorem bvpEvalBv_cast {nodes : BinTree ProgNode} {assign : BVExpr.Assignment}
     BvpEvalBv nodes assign nid w2 (hw ▸ v) := by
   subst hw; exact h
 
-theorem bvpEvalBv_var {bs : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
+private theorem bvpEvalBv_var {bs : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
     {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
     (hp : ParsedBVP1 bs vars cwords nodes prog) {nid w slot : Nat}
     (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = opVar)
@@ -961,7 +521,7 @@ theorem bvpEvalBv_var {bs : List UInt8} {vars : BinTree VarEntry} {cwords : BinT
   obtain ⟨nd, hget, hdec, _, _⟩ := hp.nodes_step nid hnid
   change decodeNode vars cwords nodes (bvpNodeField bs nid 0) (bvpNodeField bs nid 1)
     (bvpNodeField bs nid 2) (bvpNodeField bs nid 3) (bvpNodeField bs nid 4) = some nd at hdec
-  rw [hop, hw, ha] at hdec; unfold decodeNode at hdec
+  rw [hop, hw, ha] at hdec; dsimp only [decodeNode] at hdec
   simp only [opVar, Nat.blt, hp.vars_get slot hslot, hvw, Nat.beq_refl, Option.some.injEq] at hdec
   subst hdec
   exact ⟨.var (u32At bs (8 + 2 * slot)), hget, by rw [hidx, BVExpr.eval_var]⟩
@@ -977,7 +537,7 @@ theorem bvpEvalBv_const {bs : List UInt8} {vars : BinTree VarEntry} {cwords : Bi
   obtain ⟨nd, hget, hdec, _, _⟩ := hp.nodes_step nid hnid
   change decodeNode vars cwords nodes (bvpNodeField bs nid 0) (bvpNodeField bs nid 1)
     (bvpNodeField bs nid 2) (bvpNodeField bs nid 3) (bvpNodeField bs nid 4) = some nd at hdec
-  rw [hop, hw, ha] at hdec; unfold decodeNode at hdec
+  rw [hop, hw, ha] at hdec; dsimp only [decodeNode] at hdec
   simp only [opConst, Nat.blt, Nat.beq] at hdec
   cases hrc : readConstNatAux cwords off ((w + 31) / 32) 0 with
   | none => rw [hrc] at hdec; cases hdec
@@ -1009,12 +569,11 @@ theorem bvpEvalBv_bin {bs : List UInt8} {vars : BinTree VarEntry} {cwords : BinT
     (bvpNodeField bs nid 2) (bvpNodeField bs nid 3) (bvpNodeField bs nid 4) = some nd at hdec
   rw [hop, hw, ha, hb] at hdec
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (
-    intro h; subst h; unfold decodeNode at hdec
-    try unfold mkBvBin at hdec
+    intro h; subst h; dsimp only [decodeNode, mkBvBin] at hdec
     simp only [opAnd, opOr, opXor, opAdd, opMul, opUdiv, opUmod, opShl, opUshr, opAshr,
       Nat.blt, Nat.beq, hea, heb, ↓reduceDIte, Option.some.injEq] at hdec
     subst hdec
-    exact ⟨_, hget, by simp [BVExpr.eval_bin, BVBinOp.eval, heva, hevb,
+    exact ⟨_, hget, by simp only [BVExpr.eval_bin, BVBinOp.eval, heva, hevb,
       BVExpr.eval_shiftLeft, BVExpr.eval_shiftRight, BVExpr.eval_arithShiftRight,
       BitVec.shiftLeft_eq', BitVec.ushiftRight_eq', BitVec.sshiftRight']⟩)
 
@@ -1034,10 +593,10 @@ theorem bvpEvalBv_un {bs : List UInt8} {vars : BinTree VarEntry} {cwords : BinTr
     (bvpNodeField bs nid 2) (bvpNodeField bs nid 3) (bvpNodeField bs nid 4) = some nd at hdec
   rw [hop, hw, ha, hb] at hdec
   refine ⟨?_, ?_, ?_⟩ <;> (
-    intro h; subst h; unfold decodeNode mkBvUn at hdec
+    intro h; subst h; dsimp only [decodeNode, mkBvUn] at hdec
     simp only [opNot, opRotL, opRotR, Nat.blt, Nat.beq, hea, ↓reduceDIte, Option.some.injEq] at hdec
     subst hdec
-    exact ⟨_, hget, by simp [BVExpr.eval_un, BVUnOp.eval, heva]⟩)
+    exact ⟨_, hget, by simp only [BVExpr.eval_un, BVUnOp.eval, heva]⟩)
 
 theorem bvpEvalBv_extract {bs : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
     {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
@@ -1051,9 +610,9 @@ theorem bvpEvalBv_extract {bs : List UInt8} {vars : BinTree VarEntry} {cwords : 
   obtain ⟨ea, hea, heva⟩ := hva
   change decodeNode vars cwords nodes (bvpNodeField bs nid 0) (bvpNodeField bs nid 1)
     (bvpNodeField bs nid 2) (bvpNodeField bs nid 3) (bvpNodeField bs nid 4) = some nd at hdec
-  rw [hop, hw, ha, hb] at hdec; unfold decodeNode at hdec
+  rw [hop, hw, ha, hb] at hdec; dsimp only [decodeNode] at hdec
   simp only [opExtract, Nat.blt, Nat.beq, hea, Option.some.injEq] at hdec; subst hdec
-  exact ⟨_, hget, by simp [BVExpr.eval_extract, heva]⟩
+  exact ⟨_, hget, by simp only [BVExpr.eval_extract, heva]⟩
 
 theorem bvpEvalBv_append {bs : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
     {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
@@ -1068,10 +627,10 @@ theorem bvpEvalBv_append {bs : List UInt8} {vars : BinTree VarEntry} {cwords : B
   obtain ⟨ea, hea, heva⟩ := hva; obtain ⟨eb, heb, hevb⟩ := hvb
   change decodeNode vars cwords nodes (bvpNodeField bs nid 0) (bvpNodeField bs nid 1)
     (bvpNodeField bs nid 2) (bvpNodeField bs nid 3) (bvpNodeField bs nid 4) = some nd at hdec
-  rw [hop, hw, ha, hb] at hdec; unfold decodeNode at hdec
+  rw [hop, hw, ha, hb] at hdec; dsimp only [decodeNode] at hdec
   simp only [opAppend, Nat.blt, Nat.beq, hea, heb, hsum, ↓reduceDIte, Option.some.injEq] at hdec
   subst hdec; subst hsum
-  exact ⟨_, hget, by simp [BVExpr.eval_append, heva, hevb]⟩
+  exact ⟨_, hget, by simp only [BVExpr.eval_append, heva, hevb]⟩
 
 theorem bvpEvalBv_replicate {bs : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
     {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
@@ -1079,14 +638,13 @@ theorem bvpEvalBv_replicate {bs : List UInt8} {vars : BinTree VarEntry} {cwords 
     {va : BitVec wa} {assign : BVExpr.Assignment}
     (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = opReplicate)
     (hw : bvpNodeField bs nid 1 = w) (ha : bvpNodeField bs nid 2 = a)
-    (hb : bvpNodeField bs nid 3 = k) (hprod : w = wa * k)
-    (hva : BvpEvalBv nodes assign a wa va) :
+    (hb : bvpNodeField bs nid 3 = k) (hprod : w = wa * k) (hva : BvpEvalBv nodes assign a wa va) :
     BvpEvalBv nodes assign nid w (hprod ▸ BitVec.replicate k va) := by
   obtain ⟨nd, hget, hdec, _, _⟩ := hp.nodes_step nid hnid
   obtain ⟨ea, hea, heva⟩ := hva
   change decodeNode vars cwords nodes (bvpNodeField bs nid 0) (bvpNodeField bs nid 1)
     (bvpNodeField bs nid 2) (bvpNodeField bs nid 3) (bvpNodeField bs nid 4) = some nd at hdec
-  rw [hop, hw, ha, hb] at hdec; unfold decodeNode at hdec
+  rw [hop, hw, ha, hb] at hdec; dsimp only [decodeNode] at hdec
   simp only [opReplicate, Nat.blt, Nat.beq, hea, hprod, ↓reduceDIte, Option.some.injEq] at hdec
   subst hdec; subst hprod
   exact ⟨_, hget, by simp [BVExpr.eval_replicate, heva]⟩
@@ -1128,7 +686,7 @@ theorem bvpEvalBool_getLsbD {bs : List UInt8} {vars : BinTree VarEntry} {cwords 
   obtain ⟨ea, hea, heva⟩ := hva
   change decodeNode vars cwords nodes (bvpNodeField bs nid 0) (bvpNodeField bs nid 1)
     (bvpNodeField bs nid 2) (bvpNodeField bs nid 3) (bvpNodeField bs nid 4) = some nd at hdec
-  rw [hop, hw, ha, hb] at hdec; unfold decodeNode at hdec
+  rw [hop, hw, ha, hb] at hdec; dsimp only [decodeNode] at hdec
   simp only [opGetLsbD, Nat.blt, Nat.beq, hea, Option.some.injEq] at hdec; subst hdec
   exact ⟨_, hget, by simp [BVLogicalExpr.eval, BVPred.eval, heva]⟩
 
@@ -1137,15 +695,14 @@ theorem bvpEvalBool_bconst {bs : List UInt8} {vars : BinTree VarEntry} {cwords :
     (hp : ParsedBVP1 bs vars cwords nodes prog) {nid bit : Nat}
     (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = opBConst)
     (hw : bvpNodeField bs nid 1 = 1) (ha : bvpNodeField bs nid 2 = bit)
-    (assign : BVExpr.Assignment) :
-    (bit = 1 → BvpEvalBool nodes assign nid True) ∧
+    (assign : BVExpr.Assignment) : (bit = 1 → BvpEvalBool nodes assign nid True) ∧
     (bit = 0 → BvpEvalBool nodes assign nid False) := by
   obtain ⟨nd, hget, hdec, _, _⟩ := hp.nodes_step nid hnid
   change decodeNode vars cwords nodes (bvpNodeField bs nid 0) (bvpNodeField bs nid 1)
     (bvpNodeField bs nid 2) (bvpNodeField bs nid 3) (bvpNodeField bs nid 4) = some nd at hdec
   rw [hop, hw, ha] at hdec
   constructor <;> (
-    intro h; subst h; unfold decodeNode at hdec
+    intro h; subst h; dsimp only [decodeNode] at hdec
     simp only [opBConst, Nat.blt, Nat.beq] at hdec
     have h1 : (true && Nat.ble 2 2) = true := rfl
     have h0 : (true && Nat.ble 1 2) = true := rfl
@@ -1157,8 +714,7 @@ theorem bvpEvalBool_bconst {bs : List UInt8} {vars : BinTree VarEntry} {cwords :
 theorem bvpEvalBool_bnot {bs : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
     {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
     (hp : ParsedBVP1 bs vars cwords nodes prog) {nid a : Nat} {P : Prop}
-    {assign : BVExpr.Assignment}
-    (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = opBNot)
+    {assign : BVExpr.Assignment} (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = opBNot)
     (hw : bvpNodeField bs nid 1 = 1) (ha : bvpNodeField bs nid 2 = a)
     (hpa : BvpEvalBool nodes assign a P) :
     BvpEvalBool nodes assign nid (¬ P) := by
@@ -1166,7 +722,7 @@ theorem bvpEvalBool_bnot {bs : List UInt8} {vars : BinTree VarEntry} {cwords : B
   obtain ⟨ea, hea, heva⟩ := hpa
   change decodeNode vars cwords nodes (bvpNodeField bs nid 0) (bvpNodeField bs nid 1)
     (bvpNodeField bs nid 2) (bvpNodeField bs nid 3) (bvpNodeField bs nid 4) = some nd at hdec
-  rw [hop, hw, ha] at hdec; unfold decodeNode at hdec
+  rw [hop, hw, ha] at hdec; dsimp only [decodeNode] at hdec
   simp only [opBNot, Nat.blt, Nat.beq, hea, Option.some.injEq] at hdec; subst hdec
   refine ⟨_, hget, ?_⟩
   simp only [BVLogicalExpr.eval, Bool.not_eq_true']
@@ -1175,8 +731,7 @@ theorem bvpEvalBool_bnot {bs : List UInt8} {vars : BinTree VarEntry} {cwords : B
 theorem bvpEvalBool_gate {bs : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
     {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
     (hp : ParsedBVP1 bs vars cwords nodes prog) {nid a b op : Nat} {P Q : Prop}
-    {assign : BVExpr.Assignment}
-    (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = op)
+    {assign : BVExpr.Assignment} (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = op)
     (hw : bvpNodeField bs nid 1 = 1) (ha : bvpNodeField bs nid 2 = a)
     (hb : bvpNodeField bs nid 3 = b)
     (hpa : BvpEvalBool nodes assign a P) (hpb : BvpEvalBool nodes assign b Q) :
@@ -1218,8 +773,7 @@ theorem bvpEvalBool_gate {bs : List UInt8} {vars : BinTree VarEntry} {cwords : B
 theorem bvpEvalBool_ite {bs : List UInt8} {vars : BinTree VarEntry} {cwords : BinTree Nat}
     {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
     (hp : ParsedBVP1 bs vars cwords nodes prog) {nid a b c : Nat} {C P Q : Prop}
-    {assign : BVExpr.Assignment}
-    (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = opIte)
+    {assign : BVExpr.Assignment} (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = opIte)
     (hw : bvpNodeField bs nid 1 = 1) (ha : bvpNodeField bs nid 2 = a)
     (hb : bvpNodeField bs nid 3 = b) (hc : bvpNodeField bs nid 4 = c)
     (hpc : BvpEvalBool nodes assign a C) (hpt : BvpEvalBool nodes assign b P)
@@ -1229,7 +783,7 @@ theorem bvpEvalBool_ite {bs : List UInt8} {vars : BinTree VarEntry} {cwords : Bi
   obtain ⟨ea, hea, heva⟩ := hpc; obtain ⟨eb, heb, hevb⟩ := hpt; obtain ⟨ec, hec, hevc⟩ := hpe
   change decodeNode vars cwords nodes (bvpNodeField bs nid 0) (bvpNodeField bs nid 1)
     (bvpNodeField bs nid 2) (bvpNodeField bs nid 3) (bvpNodeField bs nid 4) = some nd at hdec
-  rw [hop, hw, ha, hb, hc] at hdec; unfold decodeNode at hdec
+  rw [hop, hw, ha, hb, hc] at hdec; dsimp only [decodeNode] at hdec
   simp only [opIte, Nat.blt, Nat.beq, hea, heb, hec, Option.some.injEq] at hdec; subst hdec
   refine ⟨_, hget, ?_⟩
   simp only [BVLogicalExpr.eval, Core.smtIte]
@@ -1423,7 +977,7 @@ private theorem bv_xor_intMin_eq_add {w : Nat} (hw : 0 < w) (z : BitVec w) :
       simp [show 2 ^ (w - 1) ≤ z.toNat by omega,
         show ¬ (2 ^ (w - 1) ≤ z.toNat - 2 ^ (w - 1)) by omega]
 
-theorem bv_slt_eq_ult_xor_intMin {w : Nat} (hw : 0 < w) (x y : BitVec w) :
+private theorem bv_slt_eq_ult_xor_intMin {w : Nat} (hw : 0 < w) (x y : BitVec w) :
     x.slt y = (x ^^^ BitVec.intMin w).ult (y ^^^ BitVec.intMin w) := by
   have hpow := two_pow_eq_mul_two hw; have hpowI := two_pow_int_eq_two_mul hw
   have hpos : 0 < 2 ^ (w - 1) := Nat.two_pow_pos _
@@ -1760,8 +1314,7 @@ theorem bv_rotateRight_mod {w : Nat} (x : BitVec w) (k : Nat) :
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.getLsbD_rotateRight]
 
 theorem bv_ofInt_toInt_eq {w : Nat} (hw : 0 < w) {n : Int}
-    (hlo : -(2 ^ (w - 1) : Int) ≤ n) (hhi : n < 2 ^ (w - 1)) :
-    (BitVec.ofInt w n).toInt = n := by
+    (hlo : -(2 ^ (w - 1) : Int) ≤ n) (hhi : n < 2 ^ (w - 1)) : (BitVec.ofInt w n).toInt = n := by
   rw [BitVec.toInt_ofInt]; exact bmod_two_pow_eq hw hlo hhi
 
 theorem bv_ofInt_ubvToInt {w xw : Nat} (x : BitVec xw) :
@@ -1826,7 +1379,7 @@ theorem readConstNatAux_cwords_match {cwords : BinTree Nat} {f : Nat → Nat} {b
     nw 0 hc
   exact ⟨val, hrc, fun b hb => hbits b hb h32⟩
 
-theorem bitVec_ofNat_eq_of_words {w : Nat} (v1 v2 : Nat)
+private theorem bitVec_ofNat_eq_of_words {w : Nat} (v1 v2 : Nat)
     (h : ∀ j < (w + 31) / 32,
       (if j + 1 = (w + 31) / 32 ∧ w % 32 ≠ 0 then
         ((v1 / 2 ^ (32 * j)) % 2 ^ 32) % 2 ^ (w % 32) =
@@ -1931,7 +1484,7 @@ theorem bvpEvalBool_root_eval {bs : List UInt8} {vars : BinTree VarEntry} {cword
   rw [hp.root_get] at he; injection he with hpe; injection hpe with hpe'
   subst hpe'; exact hev.mpr trivial
 
-theorem bvp_var_width_of_valid {bs : List UInt8} (hv : ValidBVP1 bs) {nid slot : Nat}
+private theorem bvp_var_width_of_valid {bs : List UInt8} (hv : ValidBVP1 bs) {nid slot : Nat}
     (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = opVar)
     (ha : bvpNodeField bs nid 2 = slot) :
     slot < u32At bs 2 ∧ bvpNodeField bs nid 1 = u32At bs (8 + 2 * slot + 1) := by
@@ -1949,14 +1502,11 @@ theorem bvp_var_width_of_valid {bs : List UInt8} (hv : ValidBVP1 bs) {nid slot :
 
 theorem artVmap_eval_var_bv {d : DagView} {bs vmapBs : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
-    {prog : BVLogicalExpr} {nVars nid slot tid w : Nat}
-    (hp : ParsedBVP1 bs vars cwords nodes prog)
+    {prog : BVLogicalExpr} {nVars nid slot tid w : Nat} (hp : ParsedBVP1 bs vars cwords nodes prog)
     (hvmap : ArtDagVmapValid d bs vmapBs nVars)
     (hnid : nid < u32At bs 3) (hop : bvpNodeField bs nid 0 = opVar)
-    (ha : bvpNodeField bs nid 2 = slot)
-    (hvtid : (auxRd32 vmapBs (4 * slot)).toNat = tid)
-    (hsort : d.nodeSortExt tid = .bv w)
-    (bval : (w : Nat) → Nat → BitVec w) (holds : Nat → Prop) :
+    (ha : bvpNodeField bs nid 2 = slot) (hvtid : (auxRd32 vmapBs (4 * slot)).toNat = tid)
+    (hsort : d.nodeSortExt tid = .bv w) (bval : (w : Nat) → Nat → BitVec w) (holds : Nat → Prop) :
     BvpEvalBv nodes (mkArtDagAssign d bval holds vmapBs nVars) nid w (bval w tid) := by
   obtain ⟨hslot, hwF⟩ := bvp_var_width_of_valid hp.valid hnid hop ha
   have hslotV : slot < nVars := hvmap.1 ▸ hslot
@@ -1974,16 +1524,13 @@ theorem artVmap_eval_var_bv {d : DagView} {bs vmapBs : List UInt8}
 theorem artVmap_eval_bool {d : DagView} {bs vmapBs : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
     {prog : BVLogicalExpr} {nVars bvpNid vn slot tid : Nat}
-    (hp : ParsedBVP1 bs vars cwords nodes prog)
-    (hvmap : ArtDagVmapValid d bs vmapBs nVars)
+    (hp : ParsedBVP1 bs vars cwords nodes prog) (hvmap : ArtDagVmapValid d bs vmapBs nVars)
     (hbn : bvpNid < u32At bs 3) (hbop : bvpNodeField bs bvpNid 0 = opGetLsbD)
     (hbw : bvpNodeField bs bvpNid 1 = 1) (hba : bvpNodeField bs bvpNid 2 = vn)
     (hbb : bvpNodeField bs bvpNid 3 = 0)
     (hvn : vn < u32At bs 3) (hvop : bvpNodeField bs vn 0 = opVar)
-    (hva : bvpNodeField bs vn 2 = slot)
-    (hvtid : (auxRd32 vmapBs (4 * slot)).toNat = tid)
-    (hsort : d.nodeSortExt tid = .bool)
-    (bval : (w : Nat) → Nat → BitVec w) (holds : Nat → Prop) :
+    (hva : bvpNodeField bs vn 2 = slot) (hvtid : (auxRd32 vmapBs (4 * slot)).toNat = tid)
+    (hsort : d.nodeSortExt tid = .bool) (bval : (w : Nat) → Nat → BitVec w) (holds : Nat → Prop) :
     BvpEvalBool nodes (mkArtDagAssign d bval holds vmapBs nVars) bvpNid (holds tid) := by
   obtain ⟨hslot, hwF⟩ := bvp_var_width_of_valid hp.valid hvn hvop hva
   have hslotV : slot < nVars := hvmap.1 ▸ hslot
@@ -2116,8 +1663,7 @@ theorem evalDagBvConcatList_take_succ (d : DagView) (bval : (w : Nat) → Nat �
       rw [hsk]; rfl
 
 theorem bvpEval_bv_slt {nodes : BinTree ProgNode} {assign : BVExpr.Assignment}
-    {cmp w : Nat} {vl vr : BitVec w} (hw : 0 < w)
-    (h : BvpEvalBool nodes assign cmp
+    {cmp w : Nat} {vl vr : BitVec w} (hw : 0 < w) (h : BvpEvalBool nodes assign cmp
       ((vl ^^^ BitVec.intMin w).ult (vr ^^^ BitVec.intMin w) = true)) :
     BvpEvalBool nodes assign cmp (Ops.Bv.bvslt vl vr) :=
   bvpEvalBool_iff_congr h (by unfold Ops.Bv.bvslt; rw [bv_slt_eq_ult_xor_intMin hw])
@@ -2137,8 +1683,7 @@ theorem bvpEval_int_eq_of_bv {nodes : BinTree ProgNode} {assign : BVExpr.Assignm
   bvpEvalBool_iff_congr hev ⟨fun h => by rw [← hx, ← hy, h], fun h => by rw [h]⟩
 
 theorem bvpEval_sdiv_branch_true {nodes : BinTree ProgNode} {assign : BVExpr.Assignment}
-    {br w : Nat} {neg : Bool} {va vb vz : BitVec w}
-    (hbr : BvpEvalBool nodes assign br
+    {br w : Nat} {neg : Bool} {va vb vz : BitVec w} (hbr : BvpEvalBool nodes assign br
       (Core.smtIte (vb = 0#w)
         (vz = if neg then BitVec.ofNat w 1 else BitVec.allOnes w)
         (vz = if neg then -(va / vb) else va / vb)))
@@ -2152,8 +1697,7 @@ theorem bvpEval_sdiv_branch_true {nodes : BinTree ProgNode} {assign : BVExpr.Ass
   · simp [hb0, beq_eq_false_iff_ne.mpr hb0, hvz]
 
 theorem bvpEval_smod_branch_true {nodes : BinTree ProgNode} {assign : BVExpr.Assignment}
-    {br w : Nat} {isSub : Bool} {vu vy vz : BitVec w}
-    (hbr : BvpEvalBool nodes assign br
+    {br w : Nat} {isSub : Bool} {vu vy vz : BitVec w} (hbr : BvpEvalBool nodes assign br
       (Core.smtIte (vu = 0#w) (vz = vu)
         (vz = if isSub then vy + (-vu) else vu + vy)))
     (hvz : vz = if vu == 0#w then 0#w else (if isSub then vy - vu else vu + vy)) :
@@ -2165,8 +1709,7 @@ theorem bvpEval_smod_branch_true {nodes : BinTree ProgNode} {assign : BVExpr.Ass
   · simp [hu0, beq_eq_false_iff_ne.mpr hu0, BitVec.sub_eq_add_neg, hvz]
 
 theorem bvpEval_signed_div_4way_true {nodes : BinTree ProgNode} {assign : BVExpr.Assignment}
-    {cj w : Nat} {vx vy : BitVec w} {PTT PTF PFT PFF : Prop}
-    (_hw : 0 < w)
+    {cj w : Nat} {vx vy : BitVec w} {PTT PTF PFT PFF : Prop} (_hw : 0 < w)
     (hcj : BvpEvalBool nodes assign cj
       (Core.smtIte (vx.getLsbD (w - 1) = true)
         (Core.smtIte (vy.getLsbD (w - 1) = true) PTT PTF)

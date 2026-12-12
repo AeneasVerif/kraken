@@ -89,6 +89,10 @@ theorem checkLegalArgs_triple (Γ : List (Ty × VarKind)) {t₁ t₂ t₃ : Ty}
   (nv nl : Nat) :
     toTFlat (.roAddr sym k) nv nl = .roAddr sym (toTFlat (k nv) (nv + 1) nl) := rfl
 
+@[simp] theorem toTFlat_fnAddr {rs : List Ty} (sym : Sym) (k : K i64 → Expr K KL rs)
+  (nv nl : Nat) :
+    toTFlat (.fnAddr sym k) nv nl = .fnAddr sym (toTFlat (k nv) (nv + 1) nl) := rfl
+
 @[simp] theorem toTFlat_load {rs : List Ty} (t : Ty) (a : Arg K i64) (k : K t → Expr K KL rs)
   (nv nl : Nat) :
     toTFlat (.load t a k) nv nl = .load t (idxArg nv a) (toTFlat (k nv) (nv + 1) nl) := rfl
@@ -107,6 +111,12 @@ theorem checkLegalArgs_triple (Γ : List (Ty × VarKind)) {t₁ t₂ t₃ : Ty}
     (idx : Arg K i32) (args : Tup (Arg K) as) (k : Tup K bs → Expr K KL rs) (nv nl : Nat) :
     toTFlat (.callTable (bs := bs) tbl idx args k) nv nl =
       .callTable tbl bs (idxArg nv idx) (idxArgs nv args)
+        (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl) := rfl
+
+@[simp] theorem toTFlat_callInd {rs : List Ty} {as bs : List Ty}
+    (fn : Arg K i64) (args : Tup (Arg K) as) (k : Tup K bs → Expr K KL rs) (nv nl : Nat) :
+    toTFlat (.callInd (bs := bs) fn args k) nv nl =
+      .callInd (idxArg nv fn) bs (idxArgs nv args)
         (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl) := rfl
 
 @[simp] theorem toTFlat_stackalloc {rs ts : List Ty} (size align : Nat)
@@ -184,6 +194,12 @@ theorem TFlat.isLegal_let_mkpair (target : LegalTarget) (Γ : List (Ty × VarKin
     (TFlat.roAddr sym k).isLegal target Γ Δ =
       (target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ) := rfl
 
+@[simp] theorem TFlat.isLegal_fnAddr (target : LegalTarget) (Γ : List (Ty × VarKind))
+  (Δ : List (List Ty))
+    {rs : List Ty} (sym : Sym) (k : TFlat rs) :
+    (TFlat.fnAddr sym k).isLegal target Γ Δ =
+      (target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ) := rfl
+
 @[simp] theorem TFlat.isLegal_load (target : LegalTarget) (Γ : List (Ty × VarKind))
   (Δ : List (List Ty))
     {rs : List Ty} (t : Ty) (a : Arg K i64) (k : TFlat rs) :
@@ -212,6 +228,15 @@ theorem TFlat.isLegal_let_mkpair (target : LegalTarget) (Γ : List (Ty × VarKin
     (TFlat.callTable tbl bs idx args k).isLegal target Γ Δ =
       (target.isLegalTy i32 && target.isLegalSig as && target.isLegalSig bs &&
         checkLegalArg Γ i32 idx && checkLegalArgs Γ args &&
+        k.isLegal target (pushNormal bs Γ) Δ) := rfl
+
+@[simp] theorem TFlat.isLegal_callInd (target : LegalTarget) (Γ : List (Ty × VarKind))
+    (Δ : List (List Ty))
+    {rs as : List Ty} (fn : Arg K i64) (bs : List Ty)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    (TFlat.callInd fn bs args k).isLegal target Γ Δ =
+      (target.isLegalTy i64 && target.isLegalSig as && target.isLegalSig bs &&
+        checkLegalArg Γ i64 fn && checkLegalArgs Γ args &&
         k.isLegal target (pushNormal bs Γ) Δ) := rfl
 
 @[simp] theorem TFlat.isLegal_stackalloc (target : LegalTarget) (Γ : List (Ty × VarKind))

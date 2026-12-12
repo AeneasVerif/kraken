@@ -5,11 +5,11 @@ import LeanQbe.T.MainCertProof
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.MainSplice
 import LeanQbe.T.MainLinkSplice
-import LeanQbe.T.Logic.ProofKit
 import LeanQbeTest.T.XcapBridgeTest
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import Lean
+meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbe.T.MainHints
 import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
@@ -33,7 +33,7 @@ Exercises `LeanQbe.T.Xcap.Bridge` end-to-end on `armTarget` (`armLegalTarget`, `
    hand-assembled Arm64 `"opaque_inc"` block with compiled `"call_opaque"` in one concrete Kraken
    AArch64 `Host`, feeds `opaqueInc_xcap_cptr` into `compiled_ofTable_cptr_src` and
    `linkedCert_ofTable_cptr_src`, and executes `call_opaque(20) = 41` in `x0`.
-4. `check_std_axioms!` audit (`⊆ [propext, Classical.choice, Quot.sound]`).
+4. `checkAllowedAxioms` audit (`⊆ [propext, Classical.choice, Quot.sound]`).
 -/
 
 set_option autoImplicit false
@@ -43,7 +43,7 @@ section
 namespace LeanQbeTest.T.XcapBridgeArm64Test
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Xcap LeanQbe.T.ProofKit
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Xcap
 open LeanQbeTest.T.XcapBridgeTest
 
 /-! ## 1. `AddrCodec armTarget` & `BitVec 64` / `Int64` Round-Trips -/
@@ -257,14 +257,15 @@ theorem armCaller_run_via_cptr :
     (Q := fun rets _ => rets = (41#64, ())) ?_ (fun _ _ h => h)
   exact Or.inl ⟨⟨rfl, rfl, rfl⟩, rfl⟩
 
-check_std_axioms!
-  LeanQbeTest.T.XcapBridgeArm64Test.armAddrCodec_to_of
-  LeanQbeTest.T.XcapBridgeArm64Test.armAddrCodec_ofNat_roundtrip
-  LeanQbeTest.T.XcapBridgeArm64Test.armSelf_doubleAddTen_cptr
-  LeanQbeTest.T.XcapBridgeArm64Test.armSelf_doubleAddTen_run_via_cptr
-  LeanQbeTest.T.XcapBridgeArm64Test.armOpaqueInc_cptr
-  LeanQbeTest.T.XcapBridgeArm64Test.armCaller_fnSpec_via_xcap
-  LeanQbeTest.T.XcapBridgeArm64Test.armCallerCert_cptr_roundtrip
-  LeanQbeTest.T.XcapBridgeArm64Test.armCaller_run_via_cptr
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbeTest.T.XcapBridgeArm64Test.armAddrCodec_to_of,
+  ``LeanQbeTest.T.XcapBridgeArm64Test.armAddrCodec_ofNat_roundtrip,
+  ``LeanQbeTest.T.XcapBridgeArm64Test.armSelf_doubleAddTen_cptr,
+  ``LeanQbeTest.T.XcapBridgeArm64Test.armSelf_doubleAddTen_run_via_cptr,
+  ``LeanQbeTest.T.XcapBridgeArm64Test.armOpaqueInc_cptr,
+  ``LeanQbeTest.T.XcapBridgeArm64Test.armCaller_fnSpec_via_xcap,
+  ``LeanQbeTest.T.XcapBridgeArm64Test.armCallerCert_cptr_roundtrip,
+  ``LeanQbeTest.T.XcapBridgeArm64Test.armCaller_run_via_cptr
+]
 
 end LeanQbeTest.T.XcapBridgeArm64Test

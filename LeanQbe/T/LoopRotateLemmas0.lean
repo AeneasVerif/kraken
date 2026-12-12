@@ -76,8 +76,9 @@ theorem asSingleJoinGroup_some {rs : List Ty} {b joinBody hdrBody : TFlat rs}
           dsimp only [asSingleJoinGroup] at h
           injection h with h; injection h with h1 h2; injection h2 with h2 h3
           subst h1; subst h2; subst h3; rfl
-  | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ _ | callTable _ _ _ _ _
-  | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | stackalloc _ _ _ _ _ => cases h
+  | let_ _ _ | roAddr _ _ | fnAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ _
+  | callTable _ _ _ _ _ | callInd _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _
+  | hlt | stackalloc _ _ _ _ _ => cases h
 
 abbrev VExtends (Γ₀ Γ₁ : List Ty) : Prop := PassFlatKit.LvlExtends Γ₀ Γ₁
 abbrev VExtendsVal {V : Ty → Type} (vs₀ vs₁ : List ((t : Ty) × V t)) : Prop :=

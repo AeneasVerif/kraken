@@ -106,6 +106,16 @@ structure LkS0FrontDoorCert : Prop where
       (h : ∃ e, (runSafeLqb0 prog inBuf scrLen (2 ^ e)).isOk),
       (∀ Q, CallSpec prog inBuf scrLen Q → Q out) →
       out = evalFuelFree prog inBuf scrLen h
+  soundFuelInterp_det :
+    ∀ (I₁ I₂ : SoundFuelInterp) {prog inBuf scrLen f₁ f₂ : Nat} {out₁ out₂ : Nat × Nat},
+      I₁.run prog inBuf scrLen f₁ = .ok out₁ →
+      I₂.run prog inBuf scrLen f₂ = .ok out₂ →
+      out₁ = out₂
+  soundFuelInterp_ok_eq_evalFuelFree :
+    ∀ (I : SoundFuelInterp) {prog inBuf scrLen fuel : Nat} {out : Nat × Nat},
+      I.run prog inBuf scrLen fuel = .ok out →
+      ∀ (h : ∃ e, (runSafeLqb0 prog inBuf scrLen (2 ^ e)).isOk),
+        out = evalFuelFree prog inBuf scrLen h
 
 /-! ## 2. Concrete Non-Vacuity Programs -/
 
@@ -216,6 +226,9 @@ theorem lkS0FrontDoorCert : LkS0FrontDoorCert where
   soundOutcome_det := fun hs₁ hs₂ hsingle => soundOutcome_det hs₁ hs₂ hsingle
   refInterp_eq_soundInterp := refInterp_eq_soundInterp
   evalFuelFree_eq_soundOutcome := fun h hs => evalFuelFree_eq_soundOutcome h hs
+  soundFuelInterp_det := fun I₁ I₂ => soundFuelInterp_det I₁ I₂
+  soundFuelInterp_ok_eq_evalFuelFree := fun I {_ _ _ _ _} hok h =>
+    soundFuelInterp_ok_eq_evalFuelFree I hok h
 
 /-- Kernel `Eq.refl` non-vacuity witness for wire-encoded `runSafeLqb0` on `progCopyXor`. -/
 theorem nv_progCopyXor_runSafe :
@@ -280,7 +293,10 @@ end
 #assert_std3 sfiWrap_execUnchecked_eq_safe
 #assert_std3 soundOutcome_det
 #assert_std3 soundInterp_det
+#assert_std3 SoundFuelInterp.sound
+#assert_std3 SoundFuelInterp.not_ok_of_not_safe
 #assert_std3 soundFuelInterp_det
+#assert_std3 soundFuelInterp_ok_eq_evalFuelFree
 #assert_std3 refInterp_eq_soundInterp
 #assert_std3 evalFuelFree_eq_soundOutcome
 #assert_std3 decodeMod0_encodeMod0

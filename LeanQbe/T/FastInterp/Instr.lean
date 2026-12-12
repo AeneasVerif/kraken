@@ -140,6 +140,9 @@ inductive Instr where
   /-- Indirect call via `callTables[tblIdx]`, reading 32-bit index from `idxSlot`, passing
   `arity` args at `argBase` and writing `retCount` results at `retBase`. -/
   | callTable (tblIdx : UInt32) (idxSlot argBase retBase : Slot) (arity retCount : UInt16)
+  /-- Indirect call via 64-bit sentinel code handle in `ptrSlot`, passing `arity` args at
+  `argBase` and writing `retCount` results at `retBase`. -/
+  | callInd (ptrSlot argBase retBase : Slot) (arity retCount : UInt16)
   /-- Return `retCount` values starting at `resBase`. -/
   | ret (resBase : Slot)
   /-- Trap (undefined behavior). -/
@@ -196,12 +199,15 @@ inductive Instr where
   | incjlt (i lim : Slot) (tgt : UInt32)
   /-- Compute 64-bit stack slab address `d := sp + off.toUInt64` from active `sp`. -/
   | stackAddr (d : Slot) (off : UInt32)
+  /-- Compute 64-bit `.rodata`/`.data.rel.ro` address `d := P.roBase + off.toUInt64`. -/
+  | roAddr (d : Slot) (off : UInt32)
   deriving DecidableEq, Repr, Inhabited
 
 /-- Compiled bytecode program. `fnNames[i]` holds the symbol name of `fns[i]`.
 `callTables[t]` holds the resolved callee function indices for indirect-call table `t`.
 `fnStackBytes[i]` holds the 16-byte-aligned stack slab size of `fns[i]` (`#[]` when unused),
-and `spInit` holds the initial guest stack top in linear memory (`0` when unused). -/
+`spInit` holds the initial guest stack top in linear memory (`0` when unused), and `roBase` holds
+the linear-memory base address of packed `.rodata`/`.data.rel.ro` (`0` when unused). -/
 structure Prog where
   code : Array Instr
   fns : Array FnInfo
@@ -209,11 +215,16 @@ structure Prog where
   callTables : Array (Array UInt32) := #[]
   fnStackBytes : Array UInt32 := #[]
   spInit : UInt64 := 0
+  roBase : UInt64 := 0
   deriving DecidableEq, Repr, Inhabited
 
 /-- Return `P` with an updated initial guest stack top `spInit` (preserving bytecode verbatim). -/
 @[inline] def Prog.withSp (P : Prog) (spInit : UInt64) : Prog :=
   { P with spInit := spInit }
+
+/-- Return `P` with updated `.rodata` base `roBase` and initial guest stack top `spInit`. -/
+@[inline] def Prog.withLayout (P : Prog) (roBase spInit : UInt64) : Prog :=
+  { P with roBase := roBase, spInit := spInit }
 
 /-- Whether `P` has active per-function stack-slab metadata. -/
 @[inline] def Prog.stackActive (P : Prog) : Bool :=
@@ -223,12 +234,13 @@ structure Prog where
 @[inline] def Prog.evalSp (P : Prog) (pc : Nat) (stkPcs : List Nat) : UInt64 :=
   evalSpAt P.fns P.fnStackBytes P.spInit pc stkPcs
 
-/-- Copy active stack-slab metadata `(fnStackBytes, spInit)` from `src` onto `dst` when
-`src.stackActive` holds (leaving `dst` with `#[]` / `0` otherwise). -/
+/-- Copy active stack-slab metadata `(fnStackBytes, spInit)` and `roBase` from `src` onto `dst`
+(leaving stack metadata `#[]` / `0` when inactive). -/
 @[inline] def Prog.copyStackMeta (src dst : Prog) : Prog :=
   { dst with
     fnStackBytes := if src.stackActive then src.fnStackBytes else #[]
-    spInit := if src.stackActive then src.spInit else 0 }
+    spInit := if src.stackActive then src.spInit else 0
+    roBase := src.roBase }
 
 /-- Find function index by symbol name (used once at initialization, not in the dispatch loop). -/
 def Prog.findFn (P : Prog) (name : String) : Option Nat :=
@@ -263,7 +275,7 @@ def Instr.wf (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : Bool :=
     ok2 d a && amt.toNat + sh.toNat < 64
   | .rotlI d a amt n _ | .rotrI d a amt n _ =>
     ok2 d a && okWidth n && amt.toNat < n.toNat
-  | .movI d _ | .stackAddr d _ =>
+  | .movI d _ | .stackAddr d _ | .roAddr d _ =>
     ok1 d
   | .cmp o d a b sh =>
     ok3 d a b && o.toNat < 10 && sh.toNat < 64
@@ -297,6 +309,10 @@ def Instr.wf (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : Bool :=
         retBase.toNat + callee.retCount.toNat ≤ ns
   | .callTable _ idxSlot argBase retBase arity retCount =>
     ok1 idxSlot &&
+      argBase.toNat + arity.toNat ≤ ns &&
+      retBase.toNat + retCount.toNat ≤ ns
+  | .callInd ptrSlot argBase retBase arity retCount =>
+    ok1 ptrSlot &&
       argBase.toNat + arity.toNat ≤ ns &&
       retBase.toNat + retCount.toNat ≤ ns
   | .ret resBase =>

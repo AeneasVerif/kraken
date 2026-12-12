@@ -111,7 +111,7 @@ open LeanQbe.T.Examples.Native.AriscaCheck
 open BvDecideQbe
 open BvDecideQbe.AriscaRunExecBridge
 open BvDecideQbe.FFIUtil (hasValidBvp1Header)
-open BvDecideQbe.CecFFI (withUnlimitedHeartbeats findAttestObsAxiom)
+open BvDecideQbe.CecFFI (findAttestObsAxiom)
 
 private initialize gAriscaStats : Std.Mutex AriscaStats ← Std.Mutex.new {}
 
@@ -225,7 +225,7 @@ private def buildPackedAriscaUnsatProof (words : Array Nat) (hPost : Expr)
 private def runExecAttested (wmemCap workCap : Nat) (progBA : ByteArray)
     (policy : ExecPolicy) : MetaM (ExecResult × Expr) :=
   let procE := mkApp2 (mkConst ``shippedAriscaProc) (mkNatLit wmemCap) (mkNatLit workCap)
-  withUnlimitedHeartbeats <| LeanQbe.Attest.runExec procE #[progBA] { policy := some policy }
+  Core.withCurrHeartbeats <| LeanQbe.Attest.runExec procE #[progBA] { policy := some policy }
 
 private def mkRunExecWitness (words : Array Nat) (wmemCap workCap : Nat) (progBA : ByteArray)
     (policy : ExecPolicy) : UnsatWitness :=
@@ -302,10 +302,11 @@ def probeAriscaBytesWithStats (progBA : ByteArray)
     let mut attempts : Nat := 0
     let mut lastWork : Nat := 0
     for (wm, wk) in tiers do
+      Core.checkSystem "bv_decide_qbe.arisca"
       attempts := attempts + 1
       lastWork := wk
       let procE := mkApp2 (mkConst ``shippedAriscaProc) (mkNatLit wm) (mkNatLit wk)
-      let res ← withUnlimitedHeartbeats <|
+      let res ← Core.withCurrHeartbeats <|
         LeanQbe.Attest.probeExec procE #[progBA] #[] { policy := some pol }
       if res.rc == 20 then
         return (true, wk, attempts)
@@ -368,9 +369,10 @@ private def runNativeAriscaTiers (pol : ExecPolicy) (words : Array Nat) (progBA 
   let tiers := candidateNativeAriscaTiers maxWorkBytes
   let mut attempts : Nat := 0
   for (wm, wk) in tiers do
+    Core.checkSystem "bv_decide_qbe.arisca"
     attempts := attempts + 1
     let procE := mkApp2 (mkConst ``shippedAriscaProc) (mkNatLit wm) (mkNatLit wk)
-    let res ← withUnlimitedHeartbeats <|
+    let res ← Core.withCurrHeartbeats <|
       LeanQbe.Attest.probeExec procE #[progBA] #[] { policy := some pol }
     if res.rc == 20 then
       return some (mkRunExecWitness words wm wk progBA pol, res.mechanism, wk, attempts)
@@ -459,8 +461,9 @@ def checkAigerAriscaCertCore (words : Array Nat) (aigBA art : ByteArray)
   let mut curLen := initLen
   let mut acceptedMech? : Option ExecMechanism := none
   for _ in [:5] do
+    Core.checkSystem "bv_decide_qbe.arisca"
     let procE := mkApp (mkConst ``ariscaProc) (mkNatLit curLen)
-    let probeRes ← withUnlimitedHeartbeats <|
+    let probeRes ← Core.withCurrHeartbeats <|
       LeanQbe.Attest.probeExec procE #[aigBA, art] #[] cfg
     if probeRes.rc == 20 then
       acceptedMech? := some probeRes.mechanism
@@ -472,7 +475,7 @@ def checkAigerAriscaCertCore (words : Array Nat) (aigBA art : ByteArray)
   let workLen := curLen
   let procE := mkApp (mkConst ``ariscaProc) (mkNatLit workLen)
   let wit := mkAttestedWitness words fun reflectedExpr _ => do
-    let (res, hPost) ← withUnlimitedHeartbeats <|
+    let (res, hPost) ← Core.withCurrHeartbeats <|
       LeanQbe.Attest.runExec procE #[aigBA, art] cfg
     unless res.rc == 20 do
       throwError "arisca_check: runExec returned rc={res.rc} (expected 20)"

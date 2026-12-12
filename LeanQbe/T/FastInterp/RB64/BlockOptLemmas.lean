@@ -61,20 +61,20 @@ private theorem checkEventsEq_props {entryLive : Array UInt64} {stSrc stDst : Sy
   simp only [Array.getD, hi, ↓reduceDIte] at h1
   exact h1.2
 
-private theorem replay_dst_of_events {entryLive : Array UInt64} {f0 f0' : List UInt64} {sp : UInt64}
-    {m0 m1 : Mem 64} {stSrc stDst : SymState} {l1 d1 p1 : Array UInt64}
+private theorem replay_dst_of_events {entryLive : Array UInt64} {f0 f0' : List UInt64}
+    {sp roBase : UInt64} {m0 m1 : Mem 64} {stSrc stDst : SymState} {l1 d1 p1 : Array UInt64}
     (hagree : LiveAgreeBits entryLive f0 f0')
     (hev : checkEventsEq entryLive stSrc stDst = true)
-    (hrep : replayEvents f0 sp m0 #[] #[] #[] stSrc.events.toList = some (m1, l1, d1, p1)) :
-    replayEvents f0' sp m0 #[] #[] #[] stDst.events.toList = some (m1, l1, d1, p1) := by
+    (hrep : replayEvents f0 sp roBase m0 #[] #[] #[] stSrc.events.toList = some (m1, l1, d1, p1)) :
+    replayEvents f0' sp roBase m0 #[] #[] #[] stDst.events.toList = some (m1, l1, d1, p1) := by
   obtain ⟨heq, hlive⟩ := checkEventsEq_props hev
   rw [← heq, ← replayEvents_congr hagree hlive]
   exact hrep
 
-private theorem checkNoStoreEvents_mem_eq {f0 : List UInt64} {sp : UInt64} {m0 m1 : Mem 64}
+private theorem checkNoStoreEvents_mem_eq {f0 : List UInt64} {sp roBase : UInt64} {m0 m1 : Mem 64}
     {stSrc : SymState} {l1 d1 p1 : Array UInt64}
     (hno : checkNoStoreEvents stSrc = true)
-    (hrep : replayEvents f0 sp m0 #[] #[] #[] stSrc.events.toList = some (m1, l1, d1, p1)) :
+    (hrep : replayEvents f0 sp roBase m0 #[] #[] #[] stSrc.events.toList = some (m1, l1, d1, p1)) :
     m1 = m0 := by
   apply replayEvents_noStore_mem_eq _ hrep
   rw [List.all_eq_true]
@@ -95,13 +95,13 @@ private theorem init_env_idsOk_zero (ns v : Nat) :
   · trivial
 
 private theorem checkLiveSlotsEq_zero_agree {ns : Nat} {entryLive exitLive : Array UInt64}
-    {f0 f0' f1 : List UInt64} {sp : UInt64} {m0 m0' m1 : Mem 64}
+    {f0 f0' f1 : List UInt64} {sp roBase roBase' : UInt64} {m0 m0' m1 : Mem 64}
     {stSrc : SymState} {l1 d1 p1 : Array UInt64}
     (hagree : LiveAgreeBits entryLive f0 f0')
     (hchk : checkLiveSlotsEq ns entryLive exitLive stSrc (SymState.init ns) = true)
     (hl1 : f1.length = ns) (hl0' : f0'.length = ns)
-    (hmS : SymMatch f0 sp m0 stSrc f1 m1 l1 d1 p1)
-    (hmD0 : SymMatch f0' sp m0' (SymState.init ns) f0' m0' #[] #[] #[]) :
+    (hmS : SymMatch f0 sp roBase m0 stSrc f1 m1 l1 d1 p1)
+    (hmD0 : SymMatch f0' sp roBase' m0' (SymState.init ns) f0' m0' #[] #[] #[]) :
     LiveAgreeBits exitLive f1 f0' := by
   intro v hv
   by_cases hlt : v < ns
@@ -116,13 +116,13 @@ private theorem checkLiveSlotsEq_zero_agree {ns : Nat} {entryLive exitLive : Arr
     simp [List.getD, List.getElem?_eq_none hge1, List.getElem?_eq_none hge2]
 
 private theorem checkLiveSlotsEq2_zero_agree {ns : Nat} {entryLive exitL1 exitL2 : Array UInt64}
-    {f0 f0' f1 : List UInt64} {sp : UInt64} {m0 m0' m1 : Mem 64}
+    {f0 f0' f1 : List UInt64} {sp roBase roBase' : UInt64} {m0 m0' m1 : Mem 64}
     {stSrc : SymState} {l1 d1 p1 : Array UInt64}
     (hagree : LiveAgreeBits entryLive f0 f0')
     (hchk : checkLiveSlotsEq2 ns entryLive exitL1 exitL2 stSrc (SymState.init ns) = true)
     (hl1 : f1.length = ns) (hl0' : f0'.length = ns)
-    (hmS : SymMatch f0 sp m0 stSrc f1 m1 l1 d1 p1)
-    (hmD0 : SymMatch f0' sp m0' (SymState.init ns) f0' m0' #[] #[] #[]) :
+    (hmS : SymMatch f0 sp roBase m0 stSrc f1 m1 l1 d1 p1)
+    (hmD0 : SymMatch f0' sp roBase' m0' (SymState.init ns) f0' m0' #[] #[] #[]) :
     LiveAgreeBits exitL1 f1 f0' ∧ LiveAgreeBits exitL2 f1 f0' := by
   have mk : ∀ (exitL : Array UInt64),
       (∀ v, liveBitGet exitL v = true →
@@ -142,13 +142,13 @@ private theorem checkLiveSlotsEq2_zero_agree {ns : Nat} {entryLive exitL1 exitL2
   exact ⟨mk exitL1 fun _ h => by simp [h], mk exitL2 fun _ h => by simp [h]⟩
 
 private theorem checkLiveSlotsEq_agree {ns : Nat} {entryLive exitLive : Array UInt64}
-    {f0 f0' f1 f1' : List UInt64} {sp : UInt64} {m0 m1 m1' : Mem 64}
+    {f0 f0' f1 f1' : List UInt64} {sp roBase roBase' : UInt64} {m0 m1 m1' : Mem 64}
     {stSrc stDst : SymState} {l1 d1 p1 l1' d1' p1' : Array UInt64}
     (hagree : LiveAgreeBits entryLive f0 f0')
     (hchk : checkLiveSlotsEq ns entryLive exitLive stSrc stDst = true)
     (hl1 : f1.length = ns) (hl1' : f1'.length = ns)
-    (hmS : SymMatch f0 sp m0 stSrc f1 m1 l1 d1 p1)
-    (hmD : SymMatch f0' sp m0 stDst f1' m1' l1' d1' p1')
+    (hmS : SymMatch f0 sp roBase m0 stSrc f1 m1 l1 d1 p1)
+    (hmD : SymMatch f0' sp roBase' m0 stDst f1' m1' l1' d1' p1')
     (heqL : l1' = l1) (heqD : d1' = d1) (heqP : p1' = p1) :
     LiveAgreeBits exitLive f1 f1' := by
   intro v hv
@@ -164,13 +164,13 @@ private theorem checkLiveSlotsEq_agree {ns : Nat} {entryLive exitLive : Array UI
     simp [List.getD, List.getElem?_eq_none hge1, List.getElem?_eq_none hge2]
 
 private theorem checkLiveSlotsEq2_agree {ns : Nat} {entryLive exitL1 exitL2 : Array UInt64}
-    {f0 f0' f1 f1' : List UInt64} {sp : UInt64} {m0 m1 m1' : Mem 64}
+    {f0 f0' f1 f1' : List UInt64} {sp roBase roBase' : UInt64} {m0 m1 m1' : Mem 64}
     {stSrc stDst : SymState} {l1 d1 p1 l1' d1' p1' : Array UInt64}
     (hagree : LiveAgreeBits entryLive f0 f0')
     (hchk : checkLiveSlotsEq2 ns entryLive exitL1 exitL2 stSrc stDst = true)
     (hl1 : f1.length = ns) (hl1' : f1'.length = ns)
-    (hmS : SymMatch f0 sp m0 stSrc f1 m1 l1 d1 p1)
-    (hmD : SymMatch f0' sp m0 stDst f1' m1' l1' d1' p1')
+    (hmS : SymMatch f0 sp roBase m0 stSrc f1 m1 l1 d1 p1)
+    (hmD : SymMatch f0' sp roBase' m0 stDst f1' m1' l1' d1' p1')
     (heqL : l1' = l1) (heqD : d1' = d1) (heqP : p1' = p1) :
     LiveAgreeBits exitL1 f1 f1' ∧ LiveAgreeBits exitL2 f1 f1' := by
   have mk : ∀ (exitL : Array UInt64),
@@ -192,14 +192,14 @@ private theorem checkLiveSlotsEq2_agree {ns : Nat} {entryLive exitL1 exitL2 : Ar
 
 private theorem checkSliceSlotsEq_readSlice {entryLive : Array UInt64}
     {baseSrc baseDst count ns : Nat}
-    {f0 f0' f1 f1' : List UInt64} {sp : UInt64} {m0 m1 m1' : Mem 64}
+    {f0 f0' f1 f1' : List UInt64} {sp roBase roBase' : UInt64} {m0 m1 m1' : Mem 64}
     {stSrc stDst : SymState} {l1 d1 p1 l1' d1' p1' : Array UInt64}
     (hagree : LiveAgreeBits entryLive f0 f0')
     (hchk : checkSliceSlotsEq entryLive baseSrc baseDst count stSrc stDst = true)
     (hb1 : baseSrc + count ≤ ns) (hb2 : baseDst + count ≤ ns)
     (hl1 : f1.length = ns) (hl1' : f1'.length = ns)
-    (hmS : SymMatch f0 sp m0 stSrc f1 m1 l1 d1 p1)
-    (hmD : SymMatch f0' sp m0 stDst f1' m1' l1' d1' p1')
+    (hmS : SymMatch f0 sp roBase m0 stSrc f1 m1 l1 d1 p1)
+    (hmD : SymMatch f0' sp roBase' m0 stDst f1' m1' l1' d1' p1')
     (heqL : l1' = l1) (heqD : d1' = d1) (heqP : p1' = p1) :
     AVM.readSlice f1 baseSrc count = AVM.readSlice f1' baseDst count := by
   apply readSlice_congr
@@ -213,13 +213,13 @@ private theorem checkSliceSlotsEq_readSlice {entryLive : Array UInt64}
 
 private theorem checkCallSavedEq_agree {ns retBase retCount : Nat}
     {entryLive retLive : Array UInt64}
-    {f0 f0' f1 f1' : List UInt64} {sp : UInt64} {m0 m1 m1' : Mem 64}
+    {f0 f0' f1 f1' : List UInt64} {sp roBase roBase' : UInt64} {m0 m1 m1' : Mem 64}
     {stSrc stDst : SymState} {l1 d1 p1 l1' d1' p1' : Array UInt64}
     (hagree : LiveAgreeBits entryLive f0 f0')
     (hchk : checkCallSavedEq ns entryLive retLive retBase retCount stSrc stDst = true)
     (hl1 : f1.length = ns) (hl1' : f1'.length = ns)
-    (hmS : SymMatch f0 sp m0 stSrc f1 m1 l1 d1 p1)
-    (hmD : SymMatch f0' sp m0 stDst f1' m1' l1' d1' p1')
+    (hmS : SymMatch f0 sp roBase m0 stSrc f1 m1 l1 d1 p1)
+    (hmD : SymMatch f0' sp roBase' m0 stDst f1' m1' l1' d1' p1')
     (heqL : l1' = l1) (heqD : d1' = d1) (heqP : p1' = p1) :
     ∀ v, liveBitGet retLive v = true → inRange retBase retCount v = false →
       f1.getD v 0 = f1'.getD v 0 := by
@@ -252,7 +252,7 @@ private theorem runSymSrcAux_meta {src : Array Instr} {sync : Array (Option Nat)
       runSymSrcAux src sync fuel cur stepped st = some exit →
       match exit with
       | .syncPt _ stEnd | .branch _ stEnd _ _ _ | .call _ stEnd _ _ _
-      | .callTable _ stEnd _ _ _ _ _ _ =>
+      | .callTable _ stEnd _ _ _ _ _ _ | .callInd _ stEnd _ _ _ _ _ =>
         stEnd.env.size = st.env.size
       | .ret kRet stEnd _ => stEnd.env.size = st.env.size ∧ kRet < src.size
       | .trap => True
@@ -294,7 +294,8 @@ private theorem runSymSrcAux_meta {src : Array Instr} {sync : Array (Option Nat)
               by_cases ht : tgt.toNat < src.size
               · simp only [ht, ↓reduceIte] at h; exact runSymSrcAux_meta h
               · simp only [ht, ↓reduceIte] at h; cases h
-            | bcall _ _ _ | bcallt _ _ _ _ _ _ => simp only [Option.some.injEq] at h; subst h; rfl
+            | bcall _ _ _ | bcallt _ _ _ _ _ _ | bcalli _ _ _ _ _ =>
+              simp only [Option.some.injEq] at h; subst h; rfl
             | bret _ => simp only [Option.some.injEq] at h; subst h; exact ⟨rfl, hcur_lt⟩
             | trap => simp only [Option.some.injEq] at h; subst h; trivial
             | _ =>
@@ -307,7 +308,7 @@ private theorem runSymDstAux_meta {dst : Array Instr} {dstLeaders : Array Bool} 
       runSymDstAux dst dstLeaders fuel cur stepped st = some exit →
       match exit with
       | .syncPt _ stEnd | .branch _ stEnd _ _ _ | .call _ stEnd _ _ _
-      | .callTable _ stEnd _ _ _ _ _ _ =>
+      | .callTable _ stEnd _ _ _ _ _ _ | .callInd _ stEnd _ _ _ _ _ =>
         stEnd.env.size = st.env.size
       | .ret kRet stEnd _ => stEnd.env.size = st.env.size ∧ kRet < dst.size
       | .trap => True
@@ -349,7 +350,8 @@ private theorem runSymDstAux_meta {dst : Array Instr} {dstLeaders : Array Bool} 
               by_cases ht : tgt.toNat < dst.size
               · simp only [ht, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
               · simp only [ht, ↓reduceIte] at h; cases h
-            | bcall _ _ _ | bcallt _ _ _ _ _ _ => simp only [Option.some.injEq] at h; subst h; rfl
+            | bcall _ _ _ | bcallt _ _ _ _ _ _ | bcalli _ _ _ _ _ =>
+              simp only [Option.some.injEq] at h; subst h; rfl
             | bret _ => simp only [Option.some.injEq] at h; subst h; exact ⟨rfl, hcur_lt⟩
             | trap => simp only [Option.some.injEq] at h; subst h; trivial
             | _ =>
@@ -372,6 +374,11 @@ private theorem OptCtx.certs_size {P P' : Prog} {certs : Array FnOptCert}
     (ctx : OptCtx P P' certs) : certs.size = P.fns.size := by
   have hc := ctx.hchk; unfold checkProgOpt at hc
   simp only [Bool.and_eq_true, beq_iff_eq] at hc; exact hc.1.2
+
+private theorem OptCtx.roBase_eq {P P' : Prog} {certs : Array FnOptCert}
+    (ctx : OptCtx P P' certs) : P'.roBase = P.roBase := by
+  have hc := ctx.hchk; unfold checkProgOpt at hc
+  simp only [Bool.and_eq_true, beq_iff_eq] at hc; exact hc.1.1.1.1.2
 
 private theorem sameStackMeta_of_check {P P' : Prog} (h : checkSameStackMeta P P' = true) :
     SameStackMeta P P' := by
@@ -397,7 +404,7 @@ private theorem OptCtx.props {P P' : Prog} {certs : Array FnOptCert} (ctx : OptC
   have hc := ctx.hchk
   unfold checkProgOpt at hc
   simp only [Bool.and_eq_true, beq_iff_eq, allBelow_iff] at hc
-  rcases hc with ⟨⟨⟨⟨⟨⟨⟨hwf', hcl'⟩, hnames⟩, hcts⟩, hsm⟩, hfsz⟩, hcsz⟩, hall⟩
+  rcases hc with ⟨⟨⟨⟨⟨⟨⟨⟨hwf', hcl'⟩, hnames⟩, hcts⟩, _hro⟩, hsm⟩, hfsz⟩, hcsz⟩, hall⟩
   refine ⟨hwf', hcl', hnames, hcts, sameStackMeta_of_check hsm, hfsz, hcsz, fun idx h => ?_⟩
   have hi := hall idx h
   rw [Array.getElem?_eq_getElem h, Array.getElem?_eq_getElem (hfsz ▸ h),
@@ -469,10 +476,10 @@ private theorem OptCtx.ret_restore {P P' : Prog} {certs : Array FnOptCert}
         writeSlice_getD_out f' rb.toNat res v hout]
     exact hagree v hv (Bool.eq_false_iff.mpr hin)
 
-private theorem replay_match_eq {f0 : List UInt64} {sp : UInt64} {m0 mS mD : Mem 64}
+private theorem replay_match_eq {f0 : List UInt64} {sp roBase : UInt64} {m0 mS mD : Mem 64}
     {stD : SymState} {lS dS pS lD dD pD : Array UInt64} {fD : List UInt64}
-    (hmD : SymMatch f0 sp m0 stD fD mD lD dD pD)
-    (hrep : replayEvents f0 sp m0 #[] #[] #[] stD.events.toList = some (mS, lS, dS, pS)) :
+    (hmD : SymMatch f0 sp roBase m0 stD fD mD lD dD pD)
+    (hrep : replayEvents f0 sp roBase m0 #[] #[] #[] stD.events.toList = some (mS, lS, dS, pS)) :
     mD = mS ∧ lD = lS ∧ dD = dS ∧ pD = pS := by
   have h1 := Option.some.inj (hmD.replay_ok.symm.trans hrep)
   rcases Prod.mk.inj h1 with ⟨hm, h1⟩
@@ -563,7 +570,7 @@ private theorem OptCtx.step_sim_exit_syncPt {P P' : Prog} {certs : Array FnOptCe
         simp only [Bool.and_eq_true, beq_iff_eq] at hz
         rcases hz with ⟨⟨rfl, hno0⟩, hlive0⟩
         have hlt16 : s'.frame.length < 2 ^ 16 := hlf' ▸ UInt16.toNat_lt fn.numSlots
-        have hmD0 : SymMatch s'.frame sp s'.mem (SymState.init fn.numSlots.toNat)
+        have hmD0 : SymMatch s'.frame sp P'.roBase s'.mem (SymState.init fn.numSlots.toNat)
             s'.frame s'.mem #[] #[] #[] :=
           hlf' ▸ SymMatch.init hlt16
         have hmEq : s1.mem = s.mem := checkNoStoreEvents_mem_eq hno0 hmS.replay_ok
@@ -586,10 +593,10 @@ private theorem OptCtx.step_sim_exit_syncPt {P P' : Prog} {certs : Array FnOptCe
                 j false (SymState.init fn'.numSlots.toNat) = some (.syncPt jEnd stDst) := by
               rw [hns']; exact hdstRun
             have hdstOut := runSymDstAux_sound hwfP'.1 hwfP'.2 hdstRun' hpc'
-              (by rw [hns']; exact hlf') hsp' (by rw [← hmem]; exact hrepD)
+              (by rw [hns']; exact hlf') hsp' (by rw [← hmem, ctx.roBase_eq]; exact hrepD)
             cases hdstOut with
             | syncPt dstSteps s1' l1' d1' p1' hrD hpc1' hrc1' hstk1' hmD =>
-              obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ := replay_match_eq (hmem ▸ hmD) hrepD
+              obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ := replay_match_eq (hmem ▸ ctx.roBase_eq ▸ hmD) hrepD
               have hlen1' : s1'.frame.length = fn.numSlots.toNat := by
                 dsimp only at hdstMeta
                 rw [← hmD.env_size, hdstMeta, hinitSz]
@@ -754,7 +761,7 @@ private theorem OptCtx.step_sim_exit_branch {P P' : Prog} {certs : Array FnOptCe
         | some kF =>
           rw [hchT, hchF] at hch0
           have hlt16 : s'.frame.length < 2 ^ 16 := hlf' ▸ UInt16.toNat_lt fn.numSlots
-          have hmD0 : SymMatch s'.frame sp s'.mem (SymState.init fn.numSlots.toNat)
+          have hmD0 : SymMatch s'.frame sp P'.roBase s'.mem (SymState.init fn.numSlots.toNat)
               s'.frame s'.mem #[] #[] #[] :=
             hlf' ▸ SymMatch.init hlt16
           have hmEq : s'.mem = s1.mem :=
@@ -794,10 +801,11 @@ private theorem OptCtx.step_sim_exit_branch {P P' : Prog} {certs : Array FnOptCe
                   j false (SymState.init fn'.numSlots.toNat) = some (.syncPt jEnd stDst) := by
                 rw [hns']; exact hdstRun
               have hdstOut := runSymDstAux_sound hwfP'.1 hwfP'.2 hdstRun' hpc'
-                (by rw [hns']; exact hlf') hsp' (by rw [← hmem]; exact hrepD)
+                (by rw [hns']; exact hlf') hsp' (by rw [← hmem, ctx.roBase_eq]; exact hrepD)
               cases hdstOut with
               | syncPt dstSteps s1' l1' d1' p1' hrD hpc1' hrc1' hstk1' hmD =>
-                obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ := replay_match_eq (hmem ▸ hmD) hrepD
+                obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ :=
+                  replay_match_eq (hmem ▸ ctx.roBase_eq ▸ hmD) hrepD
                 have hlen1' : s1'.frame.length = fn.numSlots.toNat := by
                   dsimp only at hdstMeta
                   rw [← hmD.env_size, hdstMeta, hinitSz]
@@ -833,10 +841,10 @@ private theorem OptCtx.step_sim_exit_branch {P P' : Prog} {certs : Array FnOptCe
                 some (.branch brOff' stDst condDst jTrue jFalse) := by
               rw [hns']; exact hdstRun
             have hdstOut := runSymDstAux_sound hwfP'.1 hwfP'.2 hdstRun' hpc'
-              (by rw [hns']; exact hlf') hsp' (by rw [← hmem]; exact hrepD)
+              (by rw [hns']; exact hlf') hsp' (by rw [← hmem, ctx.roBase_eq]; exact hrepD)
             cases hdstOut with
             | branch dstSteps s1' l1' d1' p1' hrD hpc1' hrc1' hstk1' hmD =>
-              obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ := replay_match_eq (hmem ▸ hmD) hrepD
+              obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ := replay_match_eq (hmem ▸ ctx.roBase_eq ▸ hmD) hrepD
               have hlen1' : s1'.frame.length = fn.numSlots.toNat := by
                 dsimp only at hdstMeta
                 rw [← hmD.env_size, hdstMeta, hinitSz]
@@ -1013,10 +1021,10 @@ private theorem OptCtx.step_sim_exit_call {P P' : Prog} {certs : Array FnOptCert
               some (.call jCall stDst fnIdx argBase retBase) := by
             rw [hns']; exact hdstRun
           have hdstOut := runSymDstAux_sound hwfP'.1 hwfP'.2 hdstRun' hpc'
-            (by rw [hns']; exact hlf') hsp' (by rw [← hmem]; exact hrepD)
+            (by rw [hns']; exact hlf') hsp' (by rw [← hmem, ctx.roBase_eq]; exact hrepD)
           cases hdstOut with
           | call dstPref s'A lA' dA' pA' hrD hpc'A hcode'A hrc'A hstk'A hmD =>
-            obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ := replay_match_eq (hmem ▸ hmD) hrepD
+            obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ := replay_match_eq (hmem ▸ ctx.roBase_eq ▸ hmD) hrepD
             have hlen'A : s'A.frame.length = fn.numSlots.toNat := by
               dsimp only at hdstMeta
               rw [← hmD.env_size, hdstMeta, hinitSz]
@@ -1169,10 +1177,10 @@ private theorem OptCtx.step_sim_exit_callTable {P P' : Prog} {certs : Array FnOp
             some (.callTable jCall stDst tblIdx idxSlot' argBase retBase arity retCount) := by
           rw [hns']; exact hdstRun
         have hdstOut := runSymDstAux_sound hwfP'.1 hwfP'.2 hdstRun' hpc'
-          (by rw [hns']; exact hlf') hsp' (by rw [← hmem]; exact hrepD)
+          (by rw [hns']; exact hlf') hsp' (by rw [← hmem, ctx.roBase_eq]; exact hrepD)
         cases hdstOut with
         | callTable dstPref s'A lA' dA' pA' hrD hpc'A hcode'A hrc'A hstk'A hmD =>
-          obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ := replay_match_eq (hmem ▸ hmD) hrepD
+          obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ := replay_match_eq (hmem ▸ ctx.roBase_eq ▸ hmD) hrepD
           have hlen'A : s'A.frame.length = fn.numSlots.toNat := by
             dsimp only at hdstMeta
             rw [← hmD.env_size, hdstMeta, hinitSz]
@@ -1210,7 +1218,7 @@ private theorem OptCtx.step_sim_exit_callTable {P P' : Prog} {certs : Array FnOp
           rw [hsub, run] at hrunA
           have hstA_eq : step P sA =
               execCore P.fns (.bcallt tblIdx idxSlot argBase retBase arity retCount) sA
-                P.callTables (P.evalSp sA.pc (sA.stk.map (·.pc))) := by
+                P.callTables (P.evalSp sA.pc (sA.stk.map (·.pc))) P.roBase := by
             dsimp only [step]; rw [hcodeA]; rfl
           rw [hstA_eq] at hrunA
           dsimp only [execCore] at hrunA
@@ -1291,6 +1299,216 @@ private theorem OptCtx.step_sim_exit_callTable {P P' : Prog} {certs : Array FnOp
                 exact ctx.init_ok fnIdx.toNat hcal_lt _
       | _ => cases hchkB
 
+private theorem OptCtx.step_sim_exit_callInd {P P' : Prog} {certs : Array FnOptCert}
+    (ctx : OptCtx P P' certs) (idx : Nat) (hidx : idx < P.fns.size) (k j : Nat)
+    (s s' : AVM.State) (fuel : Nat) (res : List UInt64) (m' : Mem 64) (sp : UInt64)
+    (hpc' : s'.pc = (P'.fns[idx]'(ctx.fns_size ▸ hidx)).entry.toNat + j)
+    (hrc : s.retCount = P.fns[idx].retCount.toNat)
+    (hrc' : s'.retCount = P.fns[idx].retCount.toNat)
+    (hmem : s.mem = s'.mem)
+    (hsp' : ∀ pc, (P'.fns[idx]'(ctx.fns_size ▸ hidx)).entry.toNat ≤ pc →
+      pc < (P'.fns[idx]'(ctx.fns_size ▸ hidx)).entry.toNat +
+        (P'.fns[idx]'(ctx.fns_size ▸ hidx)).codeLen.toNat →
+      P'.evalSp pc (s'.stk.map (·.pc)) = sp)
+    (hlf' : s'.frame.length = P.fns[idx].numSlots.toNat)
+    (hagree : LiveAgreeBits
+      ((certs[idx]'(ctx.certs_size ▸ hidx)).liveBits.getD k #[]) s.frame s'.frame)
+    (hfn : ∀ (i : Nat) (hi : i < P.fns.size),
+      (P'.fns[i]'(ctx.fns_size ▸ hi)).arity = P.fns[i].arity ∧
+      (P'.fns[i]'(ctx.fns_size ▸ hi)).retCount = P.fns[i].retCount ∧
+      (P'.fns[i]'(ctx.fns_size ▸ hi)).numSlots = P.fns[i].numSlots ∧
+      checkFnOpt P.fns P.fns[i]
+        (rebaseSlice0 P.fns[i].entry.toNat P.fns[i].codeLen.toNat (extractSlice P.code P.fns[i]))
+        (rebaseSlice0 (P'.fns[i]'(ctx.fns_size ▸ hi)).entry.toNat
+          (P'.fns[i]'(ctx.fns_size ▸ hi)).codeLen.toNat
+          (extractSlice P'.code (P'.fns[i]'(ctx.fns_size ▸ hi))))
+        (certs[i]'(ctx.certs_size ▸ hi)) = true)
+    (hwfP : P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat ≤ P.code.size ∧
+      wfRange P.code P.fns P.fns[idx] P.fns[idx].entry.toNat P.fns[idx].codeLen.toNat = true)
+    (hwfP' : (P'.fns[idx]'(ctx.fns_size ▸ hidx)).entry.toNat +
+      (P'.fns[idx]'(ctx.fns_size ▸ hidx)).codeLen.toNat ≤ P'.code.size ∧
+      wfRange P'.code P'.fns (P'.fns[idx]'(ctx.fns_size ▸ hidx))
+        (P'.fns[idx]'(ctx.fns_size ▸ hidx)).entry.toNat
+        (P'.fns[idx]'(ctx.fns_size ▸ hidx)).codeLen.toNat = true)
+    (hrun : run P fuel s = .done res m')
+    (kCall : Nat) (stSrc : SymState) (ptrSlot argBase retBase : Slot)
+    (arity retCount : UInt16)
+    (hsrc_sz : (rebaseSlice0 P.fns[idx].entry.toNat P.fns[idx].codeLen.toNat
+      (extractSlice P.code P.fns[idx])).size = P.fns[idx].codeLen.toNat)
+    (hdst_sz : (rebaseSlice0 (P'.fns[idx]'(ctx.fns_size ▸ hidx)).entry.toNat
+      (P'.fns[idx]'(ctx.fns_size ▸ hidx)).codeLen.toNat
+      (extractSlice P'.code (P'.fns[idx]'(ctx.fns_size ▸ hidx)))).size =
+      (P'.fns[idx]'(ctx.fns_size ▸ hidx)).codeLen.toNat)
+    (hsrcMeta : stSrc.env.size = (SymState.init P.fns[idx].numSlots.toNat).env.size)
+    (hinitSz : (SymState.init P.fns[idx].numSlots.toNat).env.size = P.fns[idx].numSlots.toNat)
+    (hsrcOut : SrcRunOutcome P P.fns[idx] s.frame sp s.mem s fuel
+      (.callInd kCall stSrc ptrSlot argBase retBase arity retCount))
+    (hchkB :
+      (let dst0 := rebaseSlice0 (P'.fns[idx]'(ctx.fns_size ▸ hidx)).entry.toNat
+        (P'.fns[idx]'(ctx.fns_size ▸ hidx)).codeLen.toNat
+        (extractSlice P'.code (P'.fns[idx]'(ctx.fns_size ▸ hidx)))
+      let src0 := rebaseSlice0 P.fns[idx].entry.toNat P.fns[idx].codeLen.toNat
+        (extractSlice P.code P.fns[idx])
+      let cert := certs[idx]'(ctx.certs_size ▸ hidx)
+      match runSymDstAux dst0 (computeDstLeaders dst0 cert.sync) (dst0.size + 2) j false
+          (SymState.init P.fns[idx].numSlots.toNat) with
+      | some (.callInd jCall stDst ptrSlot' argBase' retBase' arity' retCount') =>
+        let ePtrS := stSrc.get ptrSlot
+        let ePtrD := stDst.get ptrSlot'
+        argBase == argBase' && retBase == retBase' &&
+        arity == arity' && retCount == retCount' &&
+        kCall + 1 < src0.size && jCall + 1 < dst0.size &&
+        (cert.sync.getD (kCall + 1) none == some (jCall + 1)) &&
+        checkEventsEq (cert.liveBits.getD k #[]) stSrc stDst &&
+        ePtrS == ePtrD && ePtrS.allSlotsLive (cert.liveBits.getD k #[]) &&
+        checkSliceSlotsEq (cert.liveBits.getD k #[]) argBase.toNat argBase'.toNat
+          arity.toNat stSrc stDst &&
+        checkCallSavedEq P.fns[idx].numSlots.toNat (cert.liveBits.getD k #[])
+          (cert.liveBits.getD (kCall + 1) #[]) retBase.toNat retCount.toNat stSrc stDst
+      | _ => false) = true) :
+    StepResult ctx.fns_size (OptLocalInv ctx) (OptSavedInv ctx) idx hidx s s' fuel res m' := by
+  let fn := P.fns[idx]
+  let fn' := P'.fns[idx]'(ctx.fns_size ▸ hidx)
+  let cert := certs[idx]'(ctx.certs_size ▸ hidx)
+  let dst0 := rebaseSlice0 fn'.entry.toNat fn'.codeLen.toNat (extractSlice P'.code fn')
+  have hns' : fn'.numSlots = fn.numSlots := (hfn idx hidx).2.2.1
+  cases hsrcOut with
+  | callInd srcPref hltS sA lA dA pA hrS hpcA hcodeA hrcA hstkA hmS =>
+    have hlenA : sA.frame.length = fn.numSlots.toNat := by
+      rw [← hmS.env_size, hsrcMeta, hinitSz]
+    dsimp only at hchkB
+    cases hdstRun : runSymDstAux dst0 (computeDstLeaders dst0 cert.sync) (dst0.size + 2) j false
+        (SymState.init fn.numSlots.toNat) with
+    | none => rw [hdstRun] at hchkB; cases hchkB
+    | some exitDst =>
+      rw [hdstRun] at hchkB
+      have hdstMeta := runSymDstAux_meta hdstRun
+      cases exitDst with
+      | callInd jCall stDst ptrSlot' argBase' retBase' arity' retCount' =>
+        dsimp only at hchkB
+        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hchkB
+        rcases hchkB with
+          ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, hkC_lt⟩, hjC_lt⟩, hsyncNext⟩, hev⟩,
+            hptrEq⟩, hptrLive⟩, hargs⟩, hsaved⟩
+        have hrepD := replay_dst_of_events hagree hev hmS.replay_ok
+        have hdstRun' : runSymDstAux dst0 (computeDstLeaders dst0 cert.sync) (dst0.size + 2)
+            j false (SymState.init fn'.numSlots.toNat) =
+            some (.callInd jCall stDst ptrSlot' argBase retBase arity retCount) := by
+          rw [hns']; exact hdstRun
+        have hdstOut := runSymDstAux_sound hwfP'.1 hwfP'.2 hdstRun' hpc'
+          (by rw [hns']; exact hlf') hsp' (by rw [← hmem, ctx.roBase_eq]; exact hrepD)
+        cases hdstOut with
+        | callInd dstPref s'A lA' dA' pA' hrD hpc'A hcode'A hrc'A hstk'A hmD =>
+          obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ :=
+            replay_match_eq (hmem ▸ ctx.roBase_eq ▸ hmD) hrepD
+          have hlen'A : s'A.frame.length = fn.numSlots.toNat := by
+            dsimp only at hdstMeta
+            rw [← hmD.env_size, hdstMeta, hinitSz]
+          have hcallWf :
+              (Instr.core (.bcalli ptrSlot argBase retBase arity retCount)).wf P.fns fn = true := by
+            have hkC : kCall < fn.codeLen.toNat := Nat.lt_of_succ_lt (hsrc_sz ▸ hkC_lt)
+            obtain ⟨insW, hcw, hww⟩ :=
+              (wfRange_iff P.code P.fns fn fn.entry.toNat fn.codeLen.toNat).mp hwfP.2 kCall hkC
+            rw [hpcA] at hcodeA; rw [hcodeA] at hcw
+            exact (Option.some.inj hcw) ▸ hww
+          have hcallWf' :
+              (Instr.core (.bcalli ptrSlot' argBase retBase arity retCount)).wf P'.fns fn' =
+                true := by
+            have hjC : jCall < fn'.codeLen.toNat := Nat.lt_of_succ_lt (hdst_sz ▸ hjC_lt)
+            obtain ⟨insW, hcw, hww⟩ :=
+              (wfRange_iff P'.code P'.fns fn' fn'.entry.toNat fn'.codeLen.toNat).mp
+                hwfP'.2 jCall hjC
+            rw [hpc'A] at hcode'A; rw [hcode'A] at hcw
+            exact (Option.some.inj hcw) ▸ hww
+          dsimp only [Instr.wf, CoreOp.wf] at hcallWf hcallWf'
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hcallWf hcallWf'
+          have hptrVal : AVM.frameGet sA.frame ptrSlot = AVM.frameGet s'A.frame ptrSlot' := by
+            rw [hmS.frameGet_eq (hlenA ▸ hcallWf.1.1),
+                hmD.frameGet_eq (by rw [hlen'A, ← hns']; exact hcallWf'.1.1),
+                hlEq, hdEq, hpEq, ← symVal_eq_of_beq hptrEq]
+            exact evalSym_congr hagree hptrLive
+          have hargsEq : AVM.readSlice sA.frame argBase.toNat arity.toNat =
+              AVM.readSlice s'A.frame argBase.toNat arity.toNat :=
+            checkSliceSlotsEq_readSlice hagree hargs hcallWf.1.2 hcallWf.1.2 hlenA hlen'A
+              hmS (hmem ▸ hmD) hlEq hdEq hpEq
+          have hrunA : run P (fuel - srcPref) sA = .done res m' := by
+            rw [← run_eq_of_runSteps hrS (Nat.le_of_lt hltS)]; exact hrun
+          have hsub : fuel - srcPref = (fuel - srcPref - 1) + 1 := by omega
+          rw [hsub, run] at hrunA
+          have hstA_eq : step P sA =
+              execCore P.fns (.bcalli ptrSlot argBase retBase arity retCount) sA
+                P.callTables (P.evalSp sA.pc (sA.stk.map (·.pc))) P.roBase := by
+            dsimp only [step]; rw [hcodeA]; rfl
+          rw [hstA_eq] at hrunA
+          dsimp only [execCore] at hrunA
+          cases hdec : decodeFnHandle? (AVM.frameGet sA.frame ptrSlot) with
+          | none => rw [hdec] at hrunA; cases hrunA
+          | some fnIdx =>
+            rw [hdec] at hrunA; dsimp only at hrunA
+            cases hcal : P.fns[fnIdx.toNat]? with
+            | none => rw [hcal] at hrunA; cases hrunA
+            | some callee =>
+              rw [hcal] at hrunA; dsimp only at hrunA
+              have hsigC : (callee.arity == arity && callee.retCount == retCount) = true := by
+                cases h : (callee.arity == arity && callee.retCount == retCount)
+                · simp only [h, Bool.false_eq_true, ↓reduceIte] at hrunA; cases hrunA
+                · rfl
+              have harC : callee.arity = arity :=
+                beq_iff_eq.mp ((Bool.and_eq_true _ _).mp hsigC).1
+              have hrcC : callee.retCount = retCount :=
+                beq_iff_eq.mp ((Bool.and_eq_true _ _).mp hsigC).2
+              have hcal_lt : fnIdx.toNat < P.fns.size := by
+                rcases Nat.lt_or_ge fnIdx.toNat P.fns.size with h | h
+                · exact h
+                · rw [Array.getElem?_eq_none h] at hcal; cases hcal
+              have hcal_eq : P.fns[fnIdx.toNat] = callee := by
+                rw [Array.getElem?_eq_getElem hcal_lt] at hcal; exact Option.some.inj hcal
+              have hcal'_get : P'.fns[fnIdx.toNat]? =
+                  some (P'.fns[fnIdx.toNat]'(ctx.fns_size ▸ hcal_lt)) :=
+                Array.getElem?_eq_getElem (ctx.fns_size ▸ hcal_lt)
+              obtain ⟨hcalAr', hcalRc', hcalNs', _⟩ := hfn fnIdx.toNat hcal_lt
+              have hcalRcEq : P.fns[fnIdx.toNat].retCount = retCount := by rw [hcal_eq, hrcC]
+              have hstepC : step P sA = .next {
+                  pc := callee.entry.toNat
+                  frame := AVM.initFrame callee.numSlots.toNat
+                    (AVM.readSlice sA.frame argBase.toNat callee.arity.toNat)
+                  retCount := callee.retCount.toNat
+                  mem := sA.mem
+                  stk := ⟨sA.pc + 1, sA.frame, sA.retCount, retBase⟩ :: sA.stk } := by
+                rw [hstA_eq]; dsimp only [execCore]
+                simp only [hdec, hcal, hsigC, ↓reduceIte]
+              have hstepC' : step P' s'A = .next {
+                  pc := (P'.fns[fnIdx.toNat]'(ctx.fns_size ▸ hcal_lt)).entry.toNat
+                  frame := AVM.initFrame
+                    (P'.fns[fnIdx.toNat]'(ctx.fns_size ▸ hcal_lt)).numSlots.toNat
+                    (AVM.readSlice s'A.frame argBase.toNat
+                      (P'.fns[fnIdx.toNat]'(ctx.fns_size ▸ hcal_lt)).arity.toNat)
+                  retCount := (P'.fns[fnIdx.toNat]'(ctx.fns_size ▸ hcal_lt)).retCount.toNat
+                  mem := s'A.mem
+                  stk := ⟨s'A.pc + 1, s'A.frame, s'A.retCount, retBase⟩ :: s'A.stk } := by
+                dsimp only [step]; rw [hcode'A]; dsimp only [execIns, execCore]
+                rw [← hptrVal]
+                simp only [hdec, hcal'_get, hcalAr', hcalRc', hcal_eq, hsigC, ↓reduceIte]
+              refine .callStep (srcPref + 1) (dstPref + 1) (Nat.zero_lt_succ _) (by omega)
+                fnIdx.toNat hcal_lt _ _
+                (runSteps_add hrS (runSteps_one hstepC))
+                (runSteps_add hrD (runSteps_one hstepC'))
+                ⟨sA.pc + 1, sA.frame, sA.retCount, retBase⟩
+                ⟨s'A.pc + 1, s'A.frame, s'A.retCount, retBase⟩
+                (kCall + 1) (jCall + 1) (hsrc_sz ▸ hkC_lt) (hdst_sz ▸ hjC_lt)
+                (by simp [hstkA]) (by simp [hstk'A])
+                (by dsimp only; omega) (by dsimp only; omega)
+                (hrcA.trans hrc) (hrc'A.trans hrc')
+                ⟨hsrc_sz ▸ hkC_lt, hsyncNext, rfl, hcalRcEq.symm ▸ hcallWf.2, hlenA, hlen'A,
+                  hcalRcEq.symm ▸ checkCallSavedEq_agree hagree hsaved hlenA hlen'A
+                    hmS (hmem ▸ hmD) hlEq hdEq hpEq⟩
+                hmEq.symm (by dsimp only; rw [hcal_eq]) rfl
+                (by dsimp only; rw [hcal_eq]) (by dsimp only; rw [hcalRc']) ?_
+              dsimp only
+              rw [hcalAr', hcal_eq, harC, ← hargsEq, ← harC, ← hcal_eq]
+              exact ctx.init_ok fnIdx.toNat hcal_lt _
+      | _ => cases hchkB
+
 private theorem OptCtx.step_sim_exit_ret {P P' : Prog} {certs : Array FnOptCert}
     (ctx : OptCtx P P' certs) (idx : Nat) (hidx : idx < P.fns.size) (k j : Nat)
     (s s' : AVM.State) (fuel : Nat) (res : List UInt64) (m' : Mem 64) (sp : UInt64)
@@ -1366,10 +1584,10 @@ private theorem OptCtx.step_sim_exit_ret {P P' : Prog} {certs : Array FnOptCert}
             j false (SymState.init fn'.numSlots.toNat) = some (.ret kRet' stDst resBase') := by
           rw [hns']; exact hdstRun
         have hdstOut := runSymDstAux_sound hwfP'.1 hwfP'.2 hdstRun' hpc'
-          (by rw [hns']; exact hlf') hsp' (by rw [← hmem]; exact hrepD)
+          (by rw [hns']; exact hlf') hsp' (by rw [← hmem, ctx.roBase_eq]; exact hrepD)
         cases hdstOut with
         | ret dstPref s'A lA' dA' pA' hrD hpc'A hcode'A hrc'A hstk'A hmD =>
-          obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ := replay_match_eq (hmem ▸ hmD) hrepD
+          obtain ⟨hmEq, hlEq, hdEq, hpEq⟩ := replay_match_eq (hmem ▸ ctx.roBase_eq ▸ hmD) hrepD
           have hlen'A : s'A.frame.length = fn.numSlots.toNat := by
             rw [← hmD.env_size, hdstMeta.1, hinitSz]
           have hretWf : resBase.toNat + fn.retCount.toNat ≤ fn.numSlots.toNat := by
@@ -1547,6 +1765,32 @@ private theorem checkBlockAt_callTable {fns : Array FnInfo} {fn : FnInfo}
       | _ => false) = true := by
   unfold checkBlockAt at h; dsimp only at h; rw [hrun] at h; exact h
 
+private theorem checkBlockAt_callInd {fns : Array FnInfo} {fn : FnInfo}
+    {src0 dst0 : Array Instr} {dstLeaders : Array Bool}
+    {sync : Array (Option Nat)} {liveBits : Array (Array UInt64)}
+    {k j kCall : Nat} {stSrc : SymState} {ptrSlot argBase retBase : Slot}
+    {arity retCount : UInt16}
+    (hrun : runSymSrcAux src0 sync (src0.size + 65) k false (SymState.init fn.numSlots.toNat) =
+      some (.callInd kCall stSrc ptrSlot argBase retBase arity retCount))
+    (h : checkBlockAt fns fn src0 dst0 dstLeaders sync liveBits k j = true) :
+    (match runSymDstAux dst0 dstLeaders (dst0.size + 2) j false
+        (SymState.init fn.numSlots.toNat) with
+      | some (.callInd jCall stDst ptrSlot' argBase' retBase' arity' retCount') =>
+        let ePtrS := stSrc.get ptrSlot
+        let ePtrD := stDst.get ptrSlot'
+        argBase == argBase' && retBase == retBase' &&
+        arity == arity' && retCount == retCount' &&
+        kCall + 1 < src0.size && jCall + 1 < dst0.size &&
+        (sync.getD (kCall + 1) none == some (jCall + 1)) &&
+        checkEventsEq (liveBits.getD k #[]) stSrc stDst &&
+        ePtrS == ePtrD && ePtrS.allSlotsLive (liveBits.getD k #[]) &&
+        checkSliceSlotsEq (liveBits.getD k #[]) argBase.toNat argBase'.toNat
+          arity.toNat stSrc stDst &&
+        checkCallSavedEq fn.numSlots.toNat (liveBits.getD k #[])
+          (liveBits.getD (kCall + 1) #[]) retBase.toNat retCount.toNat stSrc stDst
+      | _ => false) = true := by
+  unfold checkBlockAt at h; dsimp only at h; rw [hrun] at h; exact h
+
 private theorem checkBlockAt_ret {fns : Array FnInfo} {fn : FnInfo}
     {src0 dst0 : Array Instr} {dstLeaders : Array Bool}
     {sync : Array (Option Nat)} {liveBits : Array (Array UInt64)}
@@ -1644,6 +1888,11 @@ private theorem OptCtx.step_sim {P P' : Prog} {certs : Array FnOptCert}
         hspDst hlf' hagree hcts hfn ⟨hwfP.2.1, hwfP.2.2.2⟩ ⟨hwfP'.2.1, hwfP'.2.2.2⟩ hrun
         kCall stSrc tblIdx idxSlot argBase retBase arity retCount
         hsrc_sz hdst_sz hsrcMeta hinitSz hsrcOut (checkBlockAt_callTable hsrcRun hchkB)
+    | callInd kCall stSrc ptrSlot argBase retBase arity retCount =>
+      exact OptCtx.step_sim_exit_callInd ctx idx hidx k j s s' fuel res m' sp hpc' hrc hrc' hmem
+        hspDst hlf' hagree hfn ⟨hwfP.2.1, hwfP.2.2.2⟩ ⟨hwfP'.2.1, hwfP'.2.2.2⟩ hrun
+        kCall stSrc ptrSlot argBase retBase arity retCount
+        hsrc_sz hdst_sz hsrcMeta hinitSz hsrcOut (checkBlockAt_callInd hsrcRun hchkB)
     | ret kRet stSrc resBase =>
       exact OptCtx.step_sim_exit_ret ctx idx hidx k j s s' fuel res m' sp hpc' hrc hrc' hmem
         hspDst hlf' hagree hrcF' hns' ⟨hwfP.2.1, hwfP.2.2.2⟩ ⟨hwfP'.2.1, hwfP'.2.2.2⟩ kRet stSrc
@@ -1672,18 +1921,25 @@ public theorem checkProgOpt_wf {P P' : Prog} {certs : Array FnOptCert}
     (h : checkProgOpt P P' certs = true) : P'.wf = true := by
   unfold checkProgOpt at h
   simp only [Bool.and_eq_true] at h
-  exact h.1.1.1.1.1.1.1
+  exact h.1.1.1.1.1.1.1.1
 
 /-- `checkProgOpt P P' certs = true` implies `P'.closed = true`. -/
 public theorem checkProgOpt_closed {P P' : Prog} {certs : Array FnOptCert}
     (h : checkProgOpt P P' certs = true) : P'.closed = true := by
   unfold checkProgOpt at h
   simp only [Bool.and_eq_true] at h
-  exact h.1.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.2
 
 /-- `checkProgOpt P P' certs = true` implies `P'.callTables = P.callTables`. -/
 public theorem checkProgOpt_callTables {P P' : Prog} {certs : Array FnOptCert}
     (h : checkProgOpt P P' certs = true) : P'.callTables = P.callTables := by
+  unfold checkProgOpt at h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  exact h.1.1.1.1.1.2
+
+/-- `checkProgOpt P P' certs = true` implies `P'.roBase = P.roBase`. -/
+public theorem checkProgOpt_roBase {P P' : Prog} {certs : Array FnOptCert}
+    (h : checkProgOpt P P' certs = true) : P'.roBase = P.roBase := by
   unfold checkProgOpt at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
   exact h.1.1.1.1.2
@@ -1708,7 +1964,7 @@ public theorem checkProgOpt_fn_spec {P P' : Prog} {certs : Array FnOptCert}
         rw [h.1.1.2]; exact hi)).retCount = P.fns[idx].retCount := by
   unfold checkProgOpt at h
   simp only [Bool.and_eq_true, beq_iff_eq, allBelow_iff] at h
-  rcases h with ⟨⟨⟨⟨⟨⟨⟨_, _⟩, hnames⟩, _⟩, _⟩, hfsz⟩, hcsz⟩, hall⟩
+  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, hnames⟩, _⟩, _⟩, _⟩, hfsz⟩, hcsz⟩, hall⟩
   refine ⟨hnames, hfsz, fun idx hi => ?_⟩
   have h1 := hall idx hi
   rw [Array.getElem?_eq_getElem hi, Array.getElem?_eq_getElem (hfsz ▸ hi),
@@ -1799,6 +2055,18 @@ public theorem optProg_callTables (P : Prog) (truncSt4 : Bool := false)
   · dsimp only
     split
     · next hchk => exact checkProgOpt_callTables hchk
+    · rfl
+
+/-- `RB64.optProg` preserves `Prog.roBase`. -/
+public theorem optProg_roBase (P : Prog) (truncSt4 : Bool := false)
+    (protFn : Prog → Array (Array Bool) × Array Bool := noKernelProt) :
+    (optProg P truncSt4 protFn).roBase = P.roBase := by
+  unfold optProg
+  split
+  · rfl
+  · dsimp only
+    split
+    · next hchk => exact checkProgOpt_roBase hchk
     · rfl
 
 /-- `RB64.optProg` preserves stack-slab metadata (`SameStackMeta`). -/
@@ -1911,6 +2179,13 @@ public theorem optProgPar_callTables (P : Prog) (truncSt4 : Bool := false)
     (workers : Nat := 24) (threshold : Nat := 16) :
     (optProgPar P truncSt4 protFn workers threshold).callTables = P.callTables := by
   rw [optProgPar_eq P truncSt4 protFn workers threshold]; exact optProg_callTables P truncSt4 protFn
+
+/-- `RB64.optProgPar` preserves `Prog.roBase`. -/
+public theorem optProgPar_roBase (P : Prog) (truncSt4 : Bool := false)
+    (protFn : Prog → Array (Array Bool) × Array Bool := noKernelProt)
+    (workers : Nat := 24) (threshold : Nat := 16) :
+    (optProgPar P truncSt4 protFn workers threshold).roBase = P.roBase := by
+  rw [optProgPar_eq P truncSt4 protFn workers threshold]; exact optProg_roBase P truncSt4 protFn
 
 /-- `RB64.optProgPar` preserves `SameStackMeta`. -/
 public theorem optProgPar_sameStackMeta (P : Prog) (truncSt4 : Bool := false)

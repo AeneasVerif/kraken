@@ -32,12 +32,17 @@ open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
 theorem isDoitSafe_copy (t : Ty) : OpCode.isDoitSafe (.copy t) = !t.hasFloat := rfl
 theorem isDoitSafe_add (t : Ty) : OpCode.isDoitSafe (.add t) = !t.hasFloat := rfl
 theorem isDoitSafe_sub (t : Ty) : OpCode.isDoitSafe (.sub t) = !t.hasFloat := rfl
+theorem isDoitSafe_mul (t : Ty) : OpCode.isDoitSafe (.mul t) = !t.hasFloat := rfl
+theorem isDoitSafe_umulw (n : Nat) : OpCode.isDoitSafe (.umulw n) = true := rfl
+theorem isDoitSafe_addc (n : Nat) : OpCode.isDoitSafe (.addc n) = true := rfl
+theorem isDoitSafe_subb (n : Nat) : OpCode.isDoitSafe (.subb n) = true := rfl
 theorem isDoitSafe_and (t : Ty) : OpCode.isDoitSafe (.and t) = !t.hasFloat := rfl
 theorem isDoitSafe_or (t : Ty) : OpCode.isDoitSafe (.or t) = !t.hasFloat := rfl
 theorem isDoitSafe_xor (t : Ty) : OpCode.isDoitSafe (.xor t) = !t.hasFloat := rfl
 theorem isDoitSafe_not (t : Ty) : OpCode.isDoitSafe (.not t) = !t.hasFloat := rfl
 theorem isDoitSafe_shl (t : Ty) : OpCode.isDoitSafe (.shl t) = !t.hasFloat := rfl
 theorem isDoitSafe_lshr (t : Ty) : OpCode.isDoitSafe (.lshr t) = !t.hasFloat := rfl
+theorem isDoitSafe_rotl (t : Ty) : OpCode.isDoitSafe (.rotl t) = !t.hasFloat := rfl
 theorem isDoitSafe_rotr (t : Ty) : OpCode.isDoitSafe (.rotr t) = !t.hasFloat := rfl
 theorem isDoitSafe_bswap (t : Ty) : OpCode.isDoitSafe (.bswap t) = !t.hasFloat := rfl
 theorem isDoitSafe_cmp (o : CmpOp) (t : Ty) {m : Ty} (h : m = t.mask) :
@@ -97,9 +102,14 @@ macro "t_ct_unfold_with" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic =
     LeanQbe.T.op3, LeanQbe.T.vals, LeanQbe.T.Arg.val, LeanQbe.T.Blocks.get_here,
     LeanQbe.T.Blocks.get_there, LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_copy,
     LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_add, LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_sub,
+    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_mul,
+    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_umulw,
+    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_addc,
+    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_subb,
     LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_and, LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_or,
     LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_xor, LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_not,
     LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_shl, LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_lshr,
+    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_rotl,
     LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_rotr,
     LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_bswap,
     LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_cmp,
@@ -107,9 +117,12 @@ macro "t_ct_unfold_with" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic =
     LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_zext,
     LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_trunc, LeanQbe.T.Ty.hasFloat, LeanQbe.T.Ty.bswapOk,
     Bool.not_false, Bool.not_true, Bool.false_eq_true, ite_false, LeanQbe.T.OpCode.wp_copy,
-    LeanQbe.T.OpCode.wp_add, LeanQbe.T.OpCode.wp_sub, LeanQbe.T.OpCode.wp_and,
+    LeanQbe.T.OpCode.wp_add, LeanQbe.T.OpCode.wp_sub, LeanQbe.T.OpCode.wp_mul,
+    LeanQbe.T.OpCode.wp_umulw, LeanQbe.T.OpCode.wp_addc, LeanQbe.T.OpCode.wp_subb,
+    LeanQbe.T.OpCode.wp_and,
     LeanQbe.T.OpCode.wp_or, LeanQbe.T.OpCode.wp_xor, LeanQbe.T.OpCode.wp_not,
-    LeanQbe.T.OpCode.wp_shl, LeanQbe.T.OpCode.wp_lshr, LeanQbe.T.OpCode.wp_rotr,
+    LeanQbe.T.OpCode.wp_shl, LeanQbe.T.OpCode.wp_lshr, LeanQbe.T.OpCode.wp_rotl,
+    LeanQbe.T.OpCode.wp_rotr,
     LeanQbe.T.OpCode.wp_bswap, LeanQbe.T.OpCode.wp_cmp, LeanQbe.T.OpCode.wp_select,
     LeanQbe.T.OpCode.wp_zext, LeanQbe.T.OpCode.wp_trunc,
     LeanQbe.T.Examples.Crypto.CtKit.le_8_64_iff, LeanQbe.T.Examples.Crypto.CtKit.le_32_64_iff,

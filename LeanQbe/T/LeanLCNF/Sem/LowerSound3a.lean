@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound2c
-public import LeanQbe.T.LeanLCNF.Sem.NoSplitTactic
+import LeanQbe.T.LeanLCNF.Sem.NoSplitTactic
 import LeanQbe.T.Logic.MemLemmas
 
 /-!

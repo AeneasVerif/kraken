@@ -828,11 +828,11 @@ private theorem castDynList?_bin_elim {tm : TheoryModel} {σIn σOut : SmtSort}
   ⟨a, b, (castDynList?_eq_some_iff_map σIn).mp hc, hv.symm⟩
 
 private theorem castDynList?_int_un_iff {tm : TheoryModel}
-    (f : Int → Value tm.R tm.U tm.D .int)
+    (f : Value tm.R tm.U tm.D .int → Value tm.R tm.U tm.D .int)
     {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
-    (match castDynList? .int dvs with
-      | some [a] => some ⟨.int, f a⟩ | _ => none) = some v ↔
+    evalUnaryOp? .int .int f dvs = some v ↔
       ∃ a : Int, dvs = [⟨.int, a⟩] ∧ v = ⟨.int, f a⟩ := by
+  dsimp only [evalUnaryOp?]
   constructor
   · intro h; cases hc : castDynList? .int dvs with
     | none => rw [hc] at h; cases h
@@ -843,11 +843,11 @@ private theorem castDynList?_int_un_iff {tm : TheoryModel}
     simp only [↓reduceDIte]
 
 private theorem castDynList?_int_bin_iff {tm : TheoryModel} {σOut : SmtSort}
-    (f : Int → Int → Value tm.R tm.U tm.D σOut)
+    (f : Value tm.R tm.U tm.D .int → Value tm.R tm.U tm.D .int → Value tm.R tm.U tm.D σOut)
     {dvs : List (DynVal tm.R tm.U tm.D)} {v : DynVal tm.R tm.U tm.D} :
-    (match castDynList? .int dvs with
-      | some [a, b] => some ⟨σOut, f a b⟩ | _ => none) = some v ↔
+    evalBinaryOp? .int σOut f dvs = some v ↔
       ∃ a b : Int, dvs = [⟨.int, a⟩, ⟨.int, b⟩] ∧ v = ⟨σOut, f a b⟩ := by
+  dsimp only [evalBinaryOp?]
   constructor
   · intro h; cases hc : castDynList? .int dvs with
     | none => rw [hc] at h; cases h
@@ -956,7 +956,7 @@ public theorem evalPatPureOp?_not_iff {tm : TheoryModel} {dvs : List (DynVal tm.
     {v : DynVal tm.R tm.U tm.D} :
     evalPatPureOp? tm .not dvs = some v ↔
       ∃ P : Prop, dvs = [⟨.bool, P⟩] ∧ v = ⟨.bool, ¬ P⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?]; constructor
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalUnaryOp?]; constructor
   · intro h; peel1 h => xs hc; rcases xs with _ | ⟨P, _ | _⟩ <;> try (cases h; done)
     exact castDynList?_un_elim (σOut := .bool) Ops.Core.smtNot hc (Option.some.inj h)
   · rintro ⟨P, rfl, rfl⟩
@@ -967,7 +967,7 @@ public theorem evalPatPureOp?_implies_iff {tm : TheoryModel} {dvs : List (DynVal
     {v : DynVal tm.R tm.U tm.D} :
     evalPatPureOp? tm .implies dvs = some v ↔
       ∃ P Q : Prop, dvs = [⟨.bool, P⟩, ⟨.bool, Q⟩] ∧ v = ⟨.bool, P → Q⟩ := by
-  dsimp only [evalPatPureOp?, evalTheoryOp?]; constructor
+  dsimp only [evalPatPureOp?, evalTheoryOp?, evalBinaryOp?]; constructor
   · intro h; peel1 h => xs hc; rcases xs with _ | ⟨P, _ | ⟨Q, _ | _⟩⟩ <;> try (cases h; done)
     exact castDynList?_bin_elim (σOut := .bool) Ops.Core.smtImp hc (Option.some.inj h)
   · rintro ⟨P, Q, rfl, rfl⟩
@@ -1251,7 +1251,8 @@ public theorem evalPatPureOp?_int_un_iff {tm : TheoryModel} {op : NodeOp}
       ∃ a : Int, dvs = [⟨.int, a⟩] ∧ v = ⟨.int, intUnSem op a⟩ := by
   cases op <;> try (cases hop; done)
   all_goals
-    dsimp only [evalPatPureOp?, evalTheoryOp?, intUnSem]; exact castDynList?_int_un_iff _
+    dsimp only [evalPatPureOp?, evalTheoryOp?, intUnSem]
+    exact castDynList?_int_un_iff _
 
 public theorem evalPatPureOp?_int_bin_iff {tm : TheoryModel} {op : NodeOp}
     (hop : isIntBinTotalOp op = true) {dvs : List (DynVal tm.R tm.U tm.D)}

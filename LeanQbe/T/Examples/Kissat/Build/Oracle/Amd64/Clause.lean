@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Main
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Clause
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS01
@@ -38,12 +37,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "4F901B42114000000344FbS9bMDcE004000064FbS9bMDcE0c85cGC146010384FbS9bMDcE0c85cGCcK8cQE1",
   "48010304001023Z62304Z622402bS6a96kWXuWuWgsbmWXZWyzeeWWeWxmZWyfatWZWXgusWWaiZprXWXWmXyW",
   "X+du/ZuWudkcaXe10eWqWWWWWeWWWWWWYWWWWYWWWWWWXWYmWWWWWWWWWWWWWmXWWbWWWWWWWeWWWWWWW00aWg",
-  "WWWXYaaaWWYWWWWXWXWWWWWWWmXeWWWaemmmWWeWWWWmWYmWWWWWWaYWWWWeWK0eWWYWuXXWWieXWWWWWWWXmW",
-  "WWWWXWWWeZWaaWXnWaWWWWWgWWhXibmqXWZcYWaY00d////p/X///yftpt//x////z/y//////+lyd///nc+k/",
+  "WWWXYaaaWWYWWWWXWXWWWWWWWmXeWWWaemmmWWeWWWWmWYmWWWWWWaYWWWWeWK0eWWYWmXXWWieXWWWWWWWXWW",
+  "WWWWXWWWeYWaaWXnWaWWWWWeWWgXebWmXWZcYWaY00d////p/X///yftpt//x////z/y//////+lyd///nc+k/",
   "//l///+l/ul//////tx//+/Xk7000155062700"]
   { h with crossData := CrossOracleS01.cd_x64_kissat_new_clause }
 @[expose] def ext_kissat_new_clause : List (SigEntry × Nat) :=
-  Oracle.Clause.sigs_kissat_new_clause.zip [328, 0]
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 312),
+   (("kissat_mark_added_literal", [i64, i32], []), 0)]
 
 @[expose] def hint_kissat_new_binary_clause_impl : x64Isa.Hints :=
   let h := _decH #[
@@ -52,28 +52,36 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "yWV0004000"]
   { h with crossData := CrossOracleS01.cd_x64_kissat_new_binary_clause_impl }
 @[expose] def ext_kissat_new_binary_clause_impl : List (SigEntry × Nat) :=
-  Oracle.Clause.sigs_kissat_new_binary_clause_impl.zip [328, 0, 216]
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 312),
+   (("kissat_mark_added_literal", [i64, i32], []), 0),
+   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216)]
 
 @[expose] def hint_kissat_new_binary_clause_raw : x64Isa.Hints := _decH #[
   "A440403070B070808040430014001000000000000000206068001053C23090dXXWW1000aG0Y80/////mV00",
   "01350600"]
 @[expose] def ext_kissat_new_binary_clause_raw : List (SigEntry × Nat) :=
-  Oracle.Clause.sigs_kissat_new_binary_clause_raw.zip [328, 0]
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 312),
+   (("kissat_mark_added_literal", [i64, i32], []), 0)]
 
 @[expose] def hint_kissat_new_binary_clause : x64Isa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_new_binary_clause : List (SigEntry × Nat) :=
-  Oracle.Clause.sigs_kissat_new_binary_clause.zip [376]
+  [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 360)]
 
 @[expose] def hint_kissat_assign_unit : x64Isa.Hints := _decH #[
   "74I040427143G0H40014001000000000000000024053022001040010530mdfm30YWWW80XeYW40XWW00Z/yl",
   "x/N000025000"]
 @[expose] def ext_kissat_assign_unit : List (SigEntry × Nat) :=
-  Oracle.Clause.sigs_kissat_assign_unit.zip [232, 216]
+  [(("kissat_backtrack", [i64, i64], []), 200),
+   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_new_clause,
     hint_kissat_new_binary_clause_impl, hint_kissat_new_binary_clause_raw,
     hint_kissat_new_binary_clause, hint_kissat_assign_unit]
 
-@[expose] def ext : List (SigEntry × Nat) := Oracle.Clause.sigs.zip [328, 0, 216, 232]
+@[expose] def ext : List (SigEntry × Nat) :=
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 312),
+   (("kissat_mark_added_literal", [i64, i32], []), 0),
+   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216),
+   (("kissat_backtrack", [i64, i64], []), 200)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Clause

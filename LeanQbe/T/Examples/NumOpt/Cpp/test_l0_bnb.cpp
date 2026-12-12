@@ -31,6 +31,10 @@
 #define HAVE_BWEN_L0_CHECKER 1
 #include "bwen_l0_checker.h"
 #endif
+#if __has_include("bwen_l0_verified_solver.h")
+#define HAVE_BWEN_L0_VERIFIED_SOLVER 1
+#include "bwen_l0_verified_solver.h"
+#endif
 #endif
 
 namespace {
@@ -458,6 +462,91 @@ bool test_hostile_trees() {
     l0bnb::wr_u32(bad.data(), nodes_off + 12ULL, lidx);
     all_ok = expect_reject("Missing branch (left == right)", bad) && all_ok;
   }
+  /* 3b. R95 P2-22: Minimal 2-node branch with left_idx == right_idx */
+  {
+    OwnedProb bop = make_synth(4, 2, 95221ULL, 0.1, 1ULL);
+    bop.lam0.assign(2, 0.5);
+    bop.rho.assign(2, 0.1);
+    std::vector<u8> bpbuf = bop.pack_bwn1();
+    const u64 bn_nodes = 2ULL;
+    const u64 bn_leaves = 1ULL;
+    u64 btlen = L0B1_WIRE_HDR_BYTES + 2ULL * bop.p * 8ULL +
+                bn_nodes * L0B1_NODE_BYTES + bn_leaves * bop.n * 8ULL;
+    std::vector<u8> bbad(btlen, 0u);
+    bwen_wr_u64(bbad.data(), 0ULL, L0B1_WIRE_MAGIC);
+    bwen_wr_u64(bbad.data(), 8ULL, L0B1_WIRE_VERSION);
+    bwen_wr_u64(bbad.data(), 16ULL, bop.n);
+    bwen_wr_u64(bbad.data(), 24ULL, bop.p);
+    bwen_wr_u64(bbad.data(), 32ULL, bn_nodes);
+    bwen_wr_u64(bbad.data(), 40ULL, bn_leaves);
+    bwen_wr_f64(bbad.data(), 48ULL, 1e-6);
+    bwen_wr_u64(bbad.data(), 56ULL, btlen);
+    for (u64 j = 0ULL; j < bop.p; ++j) {
+      bwen_wr_f64(bbad.data(), L0B1_WIRE_HDR_BYTES + j * 8ULL, bop.lam0[j]);
+    }
+    u64 bnoff = L0B1_WIRE_HDR_BYTES + 2ULL * bop.p * 8ULL;
+    l0bnb::wr_u32(bbad.data(), bnoff, L0B1_KIND_BRANCH);
+    l0bnb::wr_u32(bbad.data(), bnoff + 4ULL, 0u);
+    l0bnb::wr_u32(bbad.data(), bnoff + 8ULL, 1u);
+    l0bnb::wr_u32(bbad.data(), bnoff + 12ULL, 1u);
+    l0bnb::wr_u32(bbad.data(), bnoff + L0B1_NODE_BYTES, L0B1_KIND_LEAF);
+    all_ok = expect_reject_prob("R95 P2-22: 2-node branch left==right", bpbuf, bbad) && all_ok;
+  }
+  /* 3c. R95 P2-22: Leaf with non-zero left_idx / right_idx */
+  {
+    std::vector<u8> bad_l = res.l0b1_bytes;
+    std::vector<u8> bad_r = res.l0b1_bytes;
+    bool mutated = false;
+    for (u64 k = 0ULL; k < vout.n_nodes; ++k) {
+      u64 noff = nodes_off + k * L0B1_NODE_BYTES;
+      if (l0bnb::rd_u32(bad_l.data(), noff) == L0B1_KIND_LEAF) {
+        l0bnb::wr_u32(bad_l.data(), noff + 8ULL, 1u);
+        l0bnb::wr_u32(bad_r.data(), noff + 12ULL, 1u);
+        mutated = true;
+        break;
+      }
+    }
+    all_ok = mutated && expect_reject("R95 P2-22: Leaf left_idx != 0", bad_l) && all_ok;
+    all_ok = mutated && expect_reject("R95 P2-22: Leaf right_idx != 0", bad_r) && all_ok;
+  }
+  /* 3d. R95 P2-22: Duplicate leaf var_or_leaf index */
+  {
+    std::vector<u8> bad = res.l0b1_bytes;
+    u32 first_leaf_idx = 0u;
+    int seen_leaves = 0;
+    for (u64 k = 0ULL; k < vout.n_nodes; ++k) {
+      u64 noff = nodes_off + k * L0B1_NODE_BYTES;
+      if (l0bnb::rd_u32(bad.data(), noff) == L0B1_KIND_LEAF) {
+        if (seen_leaves == 0) {
+          first_leaf_idx = l0bnb::rd_u32(bad.data(), noff + 4ULL);
+        } else {
+          l0bnb::wr_u32(bad.data(), noff + 4ULL, first_leaf_idx);
+        }
+        seen_leaves += 1;
+      }
+    }
+    all_ok = (seen_leaves >= 2) &&
+             expect_reject("R95 P2-22: Duplicate leaf index", bad) && all_ok;
+  }
+  /* 3e. R95 P2-22: Unvisited node (visited_cnt != n_nodes) & leaf count mismatch */
+  {
+    std::vector<u8> bad_unv = res.l0b1_bytes;
+    u64 new_nodes = vout.n_nodes + 1ULL;
+    u64 new_thetas_off = nodes_off + new_nodes * L0B1_NODE_BYTES;
+    std::vector<u8> leaf_bytes(bad_unv.begin() + (std::ptrdiff_t)thetas_off, bad_unv.end());
+    bad_unv.resize(new_thetas_off, 0u);
+    l0bnb::wr_u32(bad_unv.data(), nodes_off + vout.n_nodes * L0B1_NODE_BYTES, L0B1_KIND_LEAF);
+    bad_unv.insert(bad_unv.end(), leaf_bytes.begin(), leaf_bytes.end());
+    bwen_wr_u64(bad_unv.data(), 32ULL, new_nodes);
+    bwen_wr_u64(bad_unv.data(), 56ULL, (u64)bad_unv.size());
+    all_ok = expect_reject("R95 P2-22: Unvisited node mismatch", bad_unv) && all_ok;
+
+    std::vector<u8> bad_lc = res.l0b1_bytes;
+    bad_lc.resize(bad_lc.size() + op.n * 8ULL, 0u);
+    bwen_wr_u64(bad_lc.data(), 40ULL, vout.n_leaves + 1ULL);
+    bwen_wr_u64(bad_lc.data(), 56ULL, (u64)bad_lc.size());
+    all_ok = expect_reject("R95 P2-22: Leaf count mismatch", bad_lc) && all_ok;
+  }
   /* 4. Poisoned leaf dual */
   {
     std::vector<u8> bad = res.l0b1_bytes;
@@ -540,6 +629,147 @@ bool test_hostile_trees() {
 
   return all_ok;
 }
+
+#ifdef HAVE_BWEN_L0_VERIFIED_SOLVER
+bool test_r101_p1_3_root_primal_overflow() {
+  std::printf("\n=== Test 3: R101 P1-3 Root leaf_primal_upper Overflow & Init ===\n");
+  bool all_ok = true;
+
+  OwnedProb op;
+  op.n = 1ULL;
+  op.p = 1ULL;
+  op.X = {1.0};
+  op.y = {1e200};
+  op.lam0 = {0.0};
+  op.lam_pos = {0.0};
+  op.lam_neg = {0.0};
+  op.rho = {1.0};
+  op.lo = {-1.0};
+  op.hi = {1.0};
+
+  std::vector<u8> pbuf = op.pack_bwn1();
+  std::vector<u8> cbuf(L0_VSOLV_CFG_HDR + op.p * 8ULL, 0u);
+  bwen_wr_f64(cbuf.data(), 0ULL, 1.0);   /* tol = 1.0 */
+  bwen_wr_u64(cbuf.data(), 8ULL, 0ULL);  /* max_nodes = default */
+  bwen_wr_u64(cbuf.data(), 16ULL, 0ULL); /* flags = 0 */
+  bwen_wr_f64(cbuf.data(), 24ULL, op.lam0[0]);
+
+  u64 wlen = bwen_l0_vsolv_work_bytes(op.n, op.p);
+  if (wlen == 0ULL) {
+    std::printf("  [FAIL] bwen_l0_vsolv_work_bytes returned 0\n");
+    return false;
+  }
+
+  auto check_overflow_hdr = [&](const char *label, const std::vector<u8> &work, u64 rc) -> bool {
+    u64 status = bwen_rd_u64(work.data(), 0ULL);
+    f64 min_D_lo = bwen_rd_f64(work.data(), 8ULL);
+    f64 best_P_hi = bwen_rd_f64(work.data(), 16ULL);
+    f64 max_gap_hi = bwen_rd_f64(work.data(), 24ULL);
+    u64 err_code = bwen_rd_u64(work.data(), 32ULL);
+    u64 nodes_explored = bwen_rd_u64(work.data(), 40ULL);
+    u64 hdr_n = bwen_rd_u64(work.data(), 48ULL);
+    u64 hdr_p = bwen_rd_u64(work.data(), 56ULL);
+    bool ok = (rc == 0ULL) && (status == 0ULL) &&
+              (min_D_lo == iv_ninf()) && (best_P_hi == iv_pinf()) &&
+              (max_gap_hi == iv_pinf()) &&
+              (err_code == BWEN_ERR_PRIMAL_NONFIN) &&
+              (nodes_explored == 0ULL) && (hdr_n == 1ULL) && (hdr_p == 1ULL);
+    std::printf("  %-42s rc=%llu err=%llu D_lo=%g P_hi=%g gap=%g nodes=%llu -> %s\n",
+                label, (unsigned long long)rc, (unsigned long long)err_code,
+                min_D_lo, best_P_hi, max_gap_hi, (unsigned long long)nodes_explored,
+                ok ? "PASS" : "FAIL");
+    return ok;
+  };
+
+  /* 1. Poisoned 0xAA scratch buffer: must not leak garbage into work[8..48). */
+  {
+    std::vector<u8> work(wlen, 0xAAu);
+    u64 rc = bwen_l0_vsolv_solve_and_check_bytes(
+        pbuf.data(), (u64)pbuf.size(), cbuf.data(), (u64)cbuf.size(),
+        work.data(), wlen);
+    all_ok = check_overflow_hdr("Poisoned 0xAA work (root primal overflow)", work, rc) && all_ok;
+  }
+
+  /* 2. Zero-filled work buffer: must preserve (-Inf, +Inf, +Inf), not (0, 0, 0). */
+  {
+    std::vector<u8> work(wlen, 0u);
+    u64 rc = bwen_l0_vsolv_solve_and_check_bytes(
+        pbuf.data(), (u64)pbuf.size(), cbuf.data(), (u64)cbuf.size(),
+        work.data(), wlen);
+    all_ok = check_overflow_hdr("Zero-filled work (root primal overflow)", work, rc) && all_ok;
+  }
+
+  /* 3. Direct bwen_l0_vsolv_dfs_core call with uninitialized output fields (ASan/UBSan). */
+  {
+    BwenProb pr = op.view();
+    BwenL0VsolvState *st = new BwenL0VsolvState;
+    st->cert.D_lo = iv_ninf();
+    st->cert.P_hi = iv_pinf();
+    st->cert.gap_hi = iv_pinf();
+    st->cert.rad_hi = iv_pinf();
+    st->cert.tmp_lo = 0.0;
+    st->cert.tmp_hi = 0.0;
+    st->cert.certified = 0ULL;
+    st->cert.screened_count = 0ULL;
+    st->cert.err_code = BWEN_OK;
+    std::vector<f64> beta_best(op.p, 0.0), beta_cand(op.p, 0.0);
+    std::vector<f64> theta_cand(op.n, 0.0), r_cand(op.n, 0.0), work_2n(2ULL * op.n, 0.0);
+    u64 stride = bwen_align8(op.p);
+    std::vector<u8> cur_assign(stride, 0u), stack_buf((op.p + 2ULL) * stride, 0u);
+    st->beta_best = beta_best.data();
+    st->beta_cand = beta_cand.data();
+    st->theta_cand = theta_cand.data();
+    st->r_cand = r_cand.data();
+    st->work_2n = work_2n.data();
+    st->cur_assign = cur_assign.data();
+    st->stack_buf = stack_buf.data();
+
+    bool ok_dfs = bwen_l0_vsolv_dfs_core(&pr, op.lam0.data(), st, 1.0, 100ULL, 0ULL);
+    bool dfs_ok = (!ok_dfs) && (st->cert.err_code == BWEN_ERR_PRIMAL_NONFIN) &&
+                  (st->min_D_lo == iv_ninf()) && (st->best_P_hi == iv_pinf()) &&
+                  (st->max_gap_hi == iv_pinf()) && (st->nodes_explored == 0ULL);
+    std::printf("  %-42s ok=%d err=%llu D_lo=%g P_hi=%g gap=%g nodes=%llu -> %s\n",
+                "Direct dfs_core (uninit output fields)", (int)ok_dfs,
+                (unsigned long long)st->cert.err_code, st->min_D_lo, st->best_P_hi,
+                st->max_gap_hi, (unsigned long long)st->nodes_explored,
+                dfs_ok ? "PASS" : "FAIL");
+    delete st;
+    all_ok = dfs_ok && all_ok;
+  }
+
+  /* 4. Valid non-overflowing instance still certifies cleanly with poisoned scratch. */
+  {
+    OwnedProb vop = make_synth(8, 3, 777, 0.3, 1ULL);
+    vop.lam0.assign(3, 0.05);
+    vop.rho.assign(3, 0.5);
+    vop.lo.assign(3, -2.0);
+    vop.hi.assign(3, 2.0);
+    std::vector<u8> vpbuf = vop.pack_bwn1();
+    std::vector<u8> vcbuf(L0_VSOLV_CFG_HDR + vop.p * 8ULL, 0u);
+    bwen_wr_f64(vcbuf.data(), 0ULL, 1e-6);
+    bwen_wr_u64(vcbuf.data(), 8ULL, 10000ULL);
+    bwen_wr_u64(vcbuf.data(), 16ULL, 1ULL);
+    for (u64 j = 0ULL; j < vop.p; ++j) {
+      bwen_wr_f64(vcbuf.data(), L0_VSOLV_CFG_HDR + j * 8ULL, vop.lam0[j]);
+    }
+    u64 vwlen = bwen_l0_vsolv_work_bytes(vop.n, vop.p);
+    std::vector<u8> vwork(vwlen, 0xAAu);
+    u64 rc = bwen_l0_vsolv_solve_and_check_bytes(
+        vpbuf.data(), (u64)vpbuf.size(), vcbuf.data(), (u64)vcbuf.size(),
+        vwork.data(), vwlen);
+    u64 err_code = bwen_rd_u64(vwork.data(), 32ULL);
+    f64 max_gap = bwen_rd_f64(vwork.data(), 24ULL);
+    bool vok = (rc == 1ULL) && (err_code == BWEN_OK) && (max_gap <= 1e-6);
+    std::printf("  %-42s rc=%llu err=%llu gap=%.3e -> %s\n",
+                "Valid poisoned-work solve_and_check_bytes",
+                (unsigned long long)rc, (unsigned long long)err_code, max_gap,
+                vok ? "PASS" : "FAIL");
+    all_ok = vok && all_ok;
+  }
+
+  return all_ok;
+}
+#endif
 
 /* ========================================================================= */
 /*  Real Dataset Loader & Head-to-Head Benchmark                             */
@@ -678,6 +908,12 @@ int main(int argc, char **argv) {
     std::printf("\nFAILED: hostile tree tests!\n");
     return 1;
   }
+#ifdef HAVE_BWEN_L0_VERIFIED_SOLVER
+  if (!test_r101_p1_3_root_primal_overflow()) {
+    std::printf("\nFAILED: R101 P1-3 root primal overflow tests!\n");
+    return 1;
+  }
+#endif
   if (!tests_only) {
     run_real_benchmarks();
   }

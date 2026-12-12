@@ -37,10 +37,12 @@ mutual
 def exprSize {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Nat
   | .let_ _ k => 1 + exprSize (k (Tup.units _))
   | .roAddr _ k => 1 + exprSize (k ())
+  | .fnAddr _ k => 1 + exprSize (k ())
   | .load _ _ k => 1 + exprSize (k ())
   | .store _ _ k => 1 + exprSize k
   | .call _ (bs := bs) _ k _ => 1 + exprSize (k (Tup.units bs))
   | .callTable _ (bs := bs) _ _ k => 1 + exprSize (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => 1 + exprSize (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       1 + exprSize (body () ()) + exprSize (k (Tup.units ts))
   | .jnz _ t e => 1 + exprSize t + exprSize e
@@ -73,10 +75,12 @@ mutual
 def exprHasRet {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ _ k => exprHasRet (k (Tup.units _))
   | .roAddr _ k => exprHasRet (k ())
+  | .fnAddr _ k => exprHasRet (k ())
   | .load _ _ k => exprHasRet (k ())
   | .store _ _ k => exprHasRet k
   | .call _ (bs := bs) _ k _ => exprHasRet (k (Tup.units bs))
   | .callTable _ (bs := bs) _ _ k => exprHasRet (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => exprHasRet (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       exprHasRet (body () ()) || exprHasRet (k (Tup.units ts))
   | .jnz _ t e => exprHasRet t || exprHasRet e
@@ -98,10 +102,12 @@ mutual
 def exprStackBodiesNoRet {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ _ k => exprStackBodiesNoRet (k (Tup.units _))
   | .roAddr _ k => exprStackBodiesNoRet (k ())
+  | .fnAddr _ k => exprStackBodiesNoRet (k ())
   | .load _ _ k => exprStackBodiesNoRet (k ())
   | .store _ _ k => exprStackBodiesNoRet k
   | .call _ (bs := bs) _ k _ => exprStackBodiesNoRet (k (Tup.units bs))
   | .callTable _ (bs := bs) _ _ k => exprStackBodiesNoRet (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => exprStackBodiesNoRet (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       !exprHasRet (body () ()) && exprStackBodiesNoRet (k (Tup.units ts))
   | .jnz _ t e => exprStackBodiesNoRet t && exprStackBodiesNoRet e
@@ -128,12 +134,16 @@ def spliceNoRet {V : Ty → Type} {L : List Ty → Type} {calleeRs callerRs : Li
     Expr (Arg V) L calleeRs → Expr V L callerRs
   | .let_ op k => .let_ (flattenOp op) fun xs => spliceNoRet (k (toArgTup xs))
   | .roAddr sym k => .roAddr sym fun p => spliceNoRet (k (.var p))
+  | .fnAddr sym k => .fnAddr sym fun p => spliceNoRet (k (.var p))
   | .load t a k => .load t (flattenArg a) fun v => spliceNoRet (k (.var v))
   | .store v a k => .store (flattenArg v) (flattenArg a) (spliceNoRet k)
   | .call f (hint := h) args k =>
       .call f (hint := h) (flattenArgs args) fun xs => spliceNoRet (k (toArgTup xs))
   | .callTable tbl idx args k =>
       .callTable tbl (flattenArg idx) (flattenArgs args) fun xs =>
+        spliceNoRet (k (toArgTup xs))
+  | .callInd fn args k =>
+      .callInd (flattenArg fn) (flattenArgs args) fun xs =>
         spliceNoRet (k (toArgTup xs))
   | .stackalloc size align body k =>
       .stackalloc size align
@@ -162,12 +172,16 @@ def spliceRet {V : Ty → Type} {L : List Ty → Type} {calleeRs callerRs : List
     (joinLbl : L calleeRs) : Expr (Arg V) L calleeRs → Expr V L callerRs
   | .let_ op k => .let_ (flattenOp op) fun xs => spliceRet joinLbl (k (toArgTup xs))
   | .roAddr sym k => .roAddr sym fun p => spliceRet joinLbl (k (.var p))
+  | .fnAddr sym k => .fnAddr sym fun p => spliceRet joinLbl (k (.var p))
   | .load t a k => .load t (flattenArg a) fun v => spliceRet joinLbl (k (.var v))
   | .store v a k => .store (flattenArg v) (flattenArg a) (spliceRet joinLbl k)
   | .call f (hint := h) args k =>
       .call f (hint := h) (flattenArgs args) fun xs => spliceRet joinLbl (k (toArgTup xs))
   | .callTable tbl idx args k =>
       .callTable tbl (flattenArg idx) (flattenArgs args) fun xs =>
+        spliceRet joinLbl (k (toArgTup xs))
+  | .callInd fn args k =>
+      .callInd (flattenArg fn) (flattenArgs args) fun xs =>
         spliceRet joinLbl (k (toArgTup xs))
   | .stackalloc size align body k =>
       .stackalloc size align
@@ -209,6 +223,7 @@ def inlineExpr (cands : List Fn) {V : Ty → Type} {L : List Ty → Type} {rs : 
     Expr V L rs → Expr V L rs
   | .let_ op k => .let_ op fun xs => inlineExpr cands (k xs)
   | .roAddr sym k => .roAddr sym fun p => inlineExpr cands (k p)
+  | .fnAddr sym k => .fnAddr sym fun p => inlineExpr cands (k p)
   | .load t a k => .load t a fun v => inlineExpr cands (k v)
   | .store v a k => .store v a (inlineExpr cands k)
   | .call f (as := as) (bs := bs) (hint := h) args k =>
@@ -224,6 +239,8 @@ def inlineExpr (cands : List Fn) {V : Ty → Type} {L : List Ty → Type} {rs : 
             .call f (hint := h) args fun xs => inlineExpr cands (k xs)
   | .callTable tbl idx args k =>
       .callTable tbl idx args fun xs => inlineExpr cands (k xs)
+  | .callInd fn args k =>
+      .callInd fn args fun xs => inlineExpr cands (k xs)
   | .stackalloc size align body k =>
       .stackalloc size align
         (fun p d => inlineExpr cands (body p d))
@@ -270,12 +287,14 @@ def exprCallSites {rs : List Ty} (acc : List (Sym × Nat)) :
     Expr (fun _ => Unit) (fun _ => Unit) rs → List (Sym × Nat)
   | .let_ _ k => exprCallSites acc (k (Tup.units _))
   | .roAddr _ k => exprCallSites acc (k ())
+  | .fnAddr _ k => exprCallSites acc (k ())
   | .load _ _ k => exprCallSites acc (k ())
   | .store _ _ k => exprCallSites acc k
   | .call f (bs := bs) _ k _ =>
       exprCallSites (incCallSite acc f) (k (Tup.units bs))
   | .callTable tbl (bs := bs) _ _ k =>
       exprCallSites (tbl.targets.foldl incCallSite acc) (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => exprCallSites acc (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       exprCallSites (exprCallSites acc (body () ())) (k (Tup.units ts))
   | .jnz _ t e => exprCallSites (exprCallSites acc t) e
@@ -303,10 +322,12 @@ mutual
 def exprNumCalls {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Nat
   | .let_ _ k => exprNumCalls (k (Tup.units _))
   | .roAddr _ k => exprNumCalls (k ())
+  | .fnAddr _ k => exprNumCalls (k ())
   | .load _ _ k => exprNumCalls (k ())
   | .store _ _ k => exprNumCalls k
   | .call _ (bs := bs) _ k _ => 1 + exprNumCalls (k (Tup.units bs))
   | .callTable _ (bs := bs) _ _ k => 1 + exprNumCalls (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => 1 + exprNumCalls (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       exprNumCalls (body () ()) + exprNumCalls (k (Tup.units ts))
   | .jnz _ t e => exprNumCalls t + exprNumCalls e
@@ -335,10 +356,12 @@ def exprJumpsTo (target : Nat) {rs : List Ty} (nl : Nat) :
     Expr (fun _ => Unit) (fun _ => Nat) rs → Bool
   | .let_ _ k => exprJumpsTo target nl (k (Tup.units _))
   | .roAddr _ k => exprJumpsTo target nl (k ())
+  | .fnAddr _ k => exprJumpsTo target nl (k ())
   | .load _ _ k => exprJumpsTo target nl (k ())
   | .store _ _ k => exprJumpsTo target nl k
   | .call _ (bs := bs) _ k _ => exprJumpsTo target nl (k (Tup.units bs))
   | .callTable _ (bs := bs) _ _ k => exprJumpsTo target nl (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => exprJumpsTo target nl (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) _ k => exprJumpsTo target nl (k (Tup.units ts))
   | .jnz _ t e => exprJumpsTo target nl t || exprJumpsTo target nl e
   | .jump j _ => j == target
@@ -360,10 +383,12 @@ mutual
 def exprLoopsAux {rs : List Ty} (nl : Nat) : Expr (fun _ => Unit) (fun _ => Nat) rs → Nat
   | .let_ _ k => exprLoopsAux nl (k (Tup.units _))
   | .roAddr _ k => exprLoopsAux nl (k ())
+  | .fnAddr _ k => exprLoopsAux nl (k ())
   | .load _ _ k => exprLoopsAux nl (k ())
   | .store _ _ k => exprLoopsAux nl k
   | .call _ (bs := bs) _ k _ => exprLoopsAux nl (k (Tup.units bs))
   | .callTable _ (bs := bs) _ _ k => exprLoopsAux nl (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => exprLoopsAux nl (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       exprLoopsAux 1 (body () 0) + exprLoopsAux nl (k (Tup.units ts))
   | .jnz _ t e => exprLoopsAux nl t + exprLoopsAux nl e
@@ -394,6 +419,7 @@ def exprLoopSitesAux {rs : List Ty} (nl : Nat) (inLoop : Bool) (acc : List (Sym 
     Expr (fun _ => Unit) (fun _ => Nat) rs → List (Sym × Nat)
   | .let_ _ k => exprLoopSitesAux nl inLoop acc (k (Tup.units _))
   | .roAddr _ k => exprLoopSitesAux nl inLoop acc (k ())
+  | .fnAddr _ k => exprLoopSitesAux nl inLoop acc (k ())
   | .load _ _ k => exprLoopSitesAux nl inLoop acc (k ())
   | .store _ _ k => exprLoopSitesAux nl inLoop acc k
   | .call f (bs := bs) _ k _ =>
@@ -402,6 +428,8 @@ def exprLoopSitesAux {rs : List Ty} (nl : Nat) (inLoop : Bool) (acc : List (Sym 
   | .callTable tbl (bs := bs) _ _ k =>
       let acc' := if inLoop then tbl.targets.foldl incCallSite acc else acc
       exprLoopSitesAux nl inLoop acc' (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k =>
+      exprLoopSitesAux nl inLoop acc (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       let acc1 := exprLoopSitesAux 1 inLoop acc (body () 0)
       exprLoopSitesAux nl inLoop acc1 (k (Tup.units ts))
@@ -534,6 +562,8 @@ def toInlCNode {rs : List Ty} (nv nl : Nat) :
       .step c nv (inlOpVars op) (toInlCNode (nv + ts.length) nl (k (Tup.levels ts nv)))
   | .roAddr _ k =>
       .step 1 nv [] (toInlCNode (nv + 1) nl (k nv))
+  | .fnAddr _ k =>
+      .step 1 nv [] (toInlCNode (nv + 1) nl (k nv))
   | .load _ a k =>
       .step 1 nv (inlArgVars a) (toInlCNode (nv + 1) nl (k nv))
   | .store v a k =>
@@ -543,6 +573,9 @@ def toInlCNode {rs : List Ty} (nv nl : Nat) :
         (toInlCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
   | .callTable _ (bs := bs) idx args k =>
       .step 1 nv (inlNatUnion (inlArgVars idx) (inlTupVars args))
+        (toInlCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
+  | .callInd fn (bs := bs) args k =>
+      .step 1 nv (inlNatUnion (inlArgVars fn) (inlTupVars args))
         (toInlCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
   | .stackalloc _ _ (ts := ts) body k =>
       .stack nv (toInlCNode (nv + 1) 1 (body nv 0))
@@ -1008,11 +1041,13 @@ def exprCallSiteHints {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → List (Sym × InlineHint)
   | .let_ _ k => exprCallSiteHints (k (Tup.units _))
   | .roAddr _ k => exprCallSiteHints (k ())
+  | .fnAddr _ k => exprCallSiteHints (k ())
   | .load _ _ k => exprCallSiteHints (k ())
   | .store _ _ k => exprCallSiteHints k
   | .call f (bs := bs) (hint := h) _ k =>
       (f, h) :: exprCallSiteHints (k (Tup.units bs))
   | .callTable _ (bs := bs) _ _ k => exprCallSiteHints (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => exprCallSiteHints (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       exprCallSiteHints (body () ()) ++ exprCallSiteHints (k (Tup.units ts))
   | .jnz _ t e => exprCallSiteHints t ++ exprCallSiteHints e
@@ -1112,12 +1147,15 @@ def exprTrivGuardCalls {rs : List Ty} (nl : Nat) (inTriv : Bool) :
     Expr (fun _ => Unit) (fun _ => Nat) rs → List (Sym × Bool)
   | .let_ _ k => exprTrivGuardCalls nl inTriv (k (Tup.units _))
   | .roAddr _ k => exprTrivGuardCalls nl inTriv (k ())
+  | .fnAddr _ k => exprTrivGuardCalls nl inTriv (k ())
   | .load _ _ k => exprTrivGuardCalls nl inTriv (k ())
   | .store _ _ k => exprTrivGuardCalls nl inTriv k
   | .call f (bs := bs) _ k _ =>
       (f, inTriv) :: exprTrivGuardCalls nl inTriv (k (Tup.units bs))
   | .callTable tbl (bs := bs) _ _ k =>
       tbl.targets.map (fun f => (f, inTriv)) ++ exprTrivGuardCalls nl inTriv (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k =>
+      exprTrivGuardCalls nl inTriv (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       exprTrivGuardCalls 1 inTriv (body () 0) ++
         exprTrivGuardCalls nl inTriv (k (Tup.units ts))

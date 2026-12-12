@@ -94,15 +94,19 @@ private def isSubExprHead (e : Lean.Expr) : Bool :=
   | some ``LeanQbe.T.Expr.group => true
   | _ => false
 
-private partial def peelHeadExpr (e0 : Lean.Expr) : MetaM Lean.Expr := do
+private def peelHeadExpr (e0 : Lean.Expr) (fuel : Nat := 64) : MetaM Lean.Expr := do
+  Core.checkSystem "c0_subexpr"
   let mut e := FC.Head.peelBlocksGet e0
   if isSubExprHead e then return e
-  if e.isAppOfArity ``LeanQbe.T.loop1 6 then
-    if let some u ← withDefault (unfoldDefinition? e) then return ← peelHeadExpr u
-  e := FC.Head.peelBlocksGet (← whnfCore e)
-  if isSubExprHead e then return e
-  if let some u ← withDefault (unfoldDefinition? e) then return ← peelHeadExpr u
-  return e
+  match fuel with
+  | 0 => return e
+  | fuel + 1 =>
+    if e.isAppOfArity ``LeanQbe.T.loop1 6 then
+      if let some u ← withDefault (unfoldDefinition? e) then return ← peelHeadExpr u fuel
+    e := FC.Head.peelBlocksGet (← whnfCore e)
+    if isSubExprHead e then return e
+    if let some u ← withDefault (unfoldDefinition? e) then return ← peelHeadExpr u fuel
+    return e
 
 private def peelBlocksCons (e0 : Lean.Expr) : MetaM Lean.Expr := do
   let e := e0.consumeMData.headBeta.consumeMData
@@ -170,32 +174,47 @@ private def mkTupValProj (fv : Lean.Expr) (tys : List Lean.Expr) (elemIdx : Nat)
   go fv tys elemIdx
 
 /-- Recursively reduce `Prod.fst` / `Prod.snd` / `.proj ``Prod` applied to explicit `Prod.mk`
-everywhere in `e` (including inside continuation lambdas). Strictly definitional (`rfl`). -/
+everywhere in `e` (including inside continuation lambdas), DAG-memoized to avoid exponential
+blowup on shared subexpressions. Strictly definitional (`rfl`). -/
 private partial def reduceProdProjs (e : Lean.Expr) : Lean.Expr :=
-  match e with
-  | .proj ``Prod 0 r =>
-    let r' := reduceProdProjs r
-    if r'.isAppOfArity ``Prod.mk 4 then reduceProdProjs (r'.getArg! 2) else .proj ``Prod 0 r'
-  | .proj ``Prod 1 r =>
-    let r' := reduceProdProjs r
-    if r'.isAppOfArity ``Prod.mk 4 then reduceProdProjs (r'.getArg! 3) else .proj ``Prod 1 r'
-  | .proj s i r => .proj s i (reduceProdProjs r)
-  | .mdata d b => .mdata d (reduceProdProjs b)
-  | .lam n t b bi => .lam n (reduceProdProjs t) (reduceProdProjs b) bi
-  | .forallE n t b bi => .forallE n (reduceProdProjs t) (reduceProdProjs b) bi
-  | .letE n t v b nd => .letE n (reduceProdProjs t) (reduceProdProjs v) (reduceProdProjs b) nd
-  | .app .. =>
-    let fn := e.getAppFn
-    let args := e.getAppArgs.map reduceProdProjs
-    match fn.consumeMData.constName? with
-    | some ``Prod.fst =>
-      if args.size == 3 && args[2]!.isAppOfArity ``Prod.mk 4 then args[2]!.getArg! 2
-      else mkAppN (reduceProdProjs fn) args
-    | some ``Prod.snd =>
-      if args.size == 3 && args[2]!.isAppOfArity ``Prod.mk 4 then args[2]!.getArg! 3
-      else mkAppN (reduceProdProjs fn) args
-    | _ => mkAppN (reduceProdProjs fn) args
-  | _ => e
+  (go e).run' {}
+where
+  go (e : Lean.Expr) : StateM (Std.HashMap Lean.Expr Lean.Expr) Lean.Expr := do
+    if let some r := (← get)[e]? then
+      return r
+    let res ← match e with
+      | .proj ``Prod 0 r => do
+        let r' ← go r
+        pure <| if r'.isAppOfArity ``Prod.mk 4 then r'.getArg! 2 else e.updateProj! r'
+      | .proj ``Prod 1 r => do
+        let r' ← go r
+        pure <| if r'.isAppOfArity ``Prod.mk 4 then r'.getArg! 3 else e.updateProj! r'
+      | .proj _ _ r => pure (e.updateProj! (← go r))
+      | .mdata _ b => pure (e.updateMData! (← go b))
+      | .lam _ t b _ => pure (e.updateLambdaE! (← go t) (← go b))
+      | .forallE _ t b _ => pure (e.updateForallE! (← go t) (← go b))
+      | .letE _ t v b _ => pure (e.updateLetE! (← go t) (← go v) (← go b))
+      | .app f a => do
+        let fstOrSnd? : Option Bool :=
+          match f with
+          | .app (.app fn _) _ =>
+            match fn.consumeMData.constName? with
+            | some ``Prod.fst => some true
+            | some ``Prod.snd => some false
+            | _ => none
+          | _ => none
+        match fstOrSnd? with
+        | some isFst =>
+          let a' ← go a
+          if a'.isAppOfArity ``Prod.mk 4 then
+            pure (a'.getArg! (if isFst then 2 else 3))
+          else
+            pure (e.updateApp! (← go f) a')
+        | none =>
+          pure (e.updateApp! (← go f) (← go a))
+      | _ => pure e
+    modify fun m => m.insert e res
+    return res
 
 private partial def isProjChainOf (pId : FVarId) : Lean.Expr → Bool
   | .fvar id => id == pId
@@ -1192,7 +1211,8 @@ private def elabC0SubexprCore (id : Ident) (fnTerm : Term)
     let isFn := (← whnf (← inferType e0)).isConstOf ``LeanQbe.T.Fn
     let mut eCur := if isFn then mkApp (mkConst ``LeanQbe.T.Fn.body) e0 else e0
     let eCurTy ← whnf (← inferType eCur)
-    let cond := isFn || eCurTy.isAppOf ``LeanQbe.T.Func || eCurTy.bindingName! == `V
+    let cond := isFn || eCurTy.isAppOf ``LeanQbe.T.Func ||
+      (eCurTy.isForall && eCurTy.bindingName! == `V)
     if eCurTy.isForall && cond then
       eCur := mkApp2 eCur (mkConst ``LeanQbe.T.Val) (mkConst ``LeanQbe.T.Cont)
     openLeadingParams eCur #[] fun initLhs b0 initRawBs => do
@@ -1348,7 +1368,12 @@ private def tryApplyWithSubexprEqCore (mvarId : MVarId) (hTerm : Lean.Expr) :
     let some congrFn := mkWpCongrExpr goalTy (← instantiateMVars e1) (← instantiateMVars e2) eqProof
       | return none
     let gs ← mvarId.apply congrFn
-    return some (← gs.filterM fun m => return !(← m.isAssigned))
+    let mut out ← gs.filterM fun m => return !(← m.isAssigned)
+    for mv in hMvars do
+      let m := mv.mvarId!
+      if !(← m.isAssigned) && !out.contains m then
+        out := out ++ [m]
+    return some out
   let some (hIsRo, _, hExpr) := wpExprView? concl | return none
   unless hIsRo == goalIsRo do return none
   let some headC := hExpr.getAppFn.consumeMData.constName? | return none
@@ -1356,7 +1381,8 @@ private def tryApplyWithSubexprEqCore (mvarId : MVarId) (hTerm : Lean.Expr) :
   let some eqNm ← findSubexprEqThm? headC | return none
   let eqInfo ← getConstInfo eqNm
   let eqConst ← mkConstWithFreshMVarLevels eqNm
-  let (eqMvars, _, eqConcl) ← forallMetaTelescopeReducing eqInfo.type
+  let eqTy := eqInfo.instantiateTypeLevelParams eqConst.constLevels!
+  let (eqMvars, _, eqConcl) ← forallMetaTelescopeReducing eqTy
   unless eqConcl.isAppOfArity ``Eq 3 do return none
   let lhs := eqConcl.getArg! 1
   let rhs := eqConcl.getArg! 2
@@ -1368,10 +1394,17 @@ private def tryApplyWithSubexprEqCore (mvarId : MVarId) (hTerm : Lean.Expr) :
     | return none
   let gs1 ← mvarId.apply congrFn
   let gs1 ← gs1.filterM fun m => return !(← m.isAssigned)
-  match gs1 with
+  let eqMvarIds := eqMvars.toList.map (·.mvarId!)
+  match gs1.filter fun m => !eqMvarIds.contains m with
   | [gWp] =>
     let gs2 ← gWp.apply hTerm
-    return some (← gs2.filterM fun m => return !(← m.isAssigned))
+    let mut out ← gs2.filterM fun m => return !(← m.isAssigned)
+    for m in eqMvarIds do
+      if !(← m.isAssigned) then
+        unless ← isProp (← m.getType) do return none
+        if !out.contains m then
+          out := out ++ [m]
+    return some out
   | _ => return none
 
 private def tryApplyWithSubexprEq (mvarId : MVarId) (hTerm : Lean.Expr) :

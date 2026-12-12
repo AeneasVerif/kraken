@@ -288,6 +288,9 @@ public theorem stripPrefetchFlat_wfCheck {rs : List Ty} :
   | .roAddr _ k, _, _, hwf => by
     simp only [stripPrefetchFlat, TFlat.wfCheck] at hwf ⊢
     exact stripPrefetchFlat_wfCheck k hwf
+  | .fnAddr _ k, _, _, hwf => by
+    simp only [stripPrefetchFlat, TFlat.wfCheck] at hwf ⊢
+    exact stripPrefetchFlat_wfCheck k hwf
   | .load _ _ k, _, _, hwf => by
     simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
@@ -298,6 +301,9 @@ public theorem stripPrefetchFlat_wfCheck {rs : List Ty} :
     simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
   | .callTable _ _ _ _ k, _, _, hwf => by
+    simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
+    exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
+  | .callInd _ _ _ k, _, _, hwf => by
     simp only [stripPrefetchFlat, TFlat.wfCheck, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, stripPrefetchFlat_wfCheck k hwf.2⟩
   | .stackalloc _ _ _ b k, _, _, hwf => by
@@ -335,10 +341,12 @@ private theorem stripPrefetchFlat_callsOkTF {allowed : List SigEntry} {exits : L
     dsimp only [stripPrefetchFlat]
     split <;> exact stripPrefetchFlat_callsOkTF k hc
   | .roAddr _ k, hc => stripPrefetchFlat_callsOkTF k hc
+  | .fnAddr _ k, hc => stripPrefetchFlat_callsOkTF k hc
   | .load _ _ k, hc => stripPrefetchFlat_callsOkTF k hc
   | .store _ _ k, hc => stripPrefetchFlat_callsOkTF k hc
   | .call _ _ _ k _, hc => ⟨hc.1, stripPrefetchFlat_callsOkTF k hc.2⟩
   | .callTable _ _ _ _ k, hc => ⟨hc.1, stripPrefetchFlat_callsOkTF k hc.2⟩
+  | .callInd _ _ _ k, hc => stripPrefetchFlat_callsOkTF k hc
   | .stackalloc _ _ _ b k, hc => ⟨stripPrefetchFlat_callsOkTF b hc.1,
       stripPrefetchFlat_callsOkTF k hc.2⟩
   | .jnz _ t e, hc => ⟨stripPrefetchFlat_callsOkTF t hc.1, stripPrefetchFlat_callsOkTF e hc.2⟩
@@ -382,6 +390,7 @@ private theorem stripPrefetchFlat_wp {Γ_env : Env} {rs : List Ty} :
         fun h => OpCode.wp_mono op.code _ (fun r hr =>
           (stripPrefetchFlat_wp k (CtxTypes.push r hΓ) hΔ hwf.2 m).2 hr) h⟩
   | .roAddr _ _, _, _, _, _, _, _, _, _ => Iff.rfl
+  | .fnAddr _ _, _, _, _, _, _, _, _, _ => Iff.rfl
   | .load t a k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     obtain ⟨a', hda⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1)
@@ -420,6 +429,9 @@ private theorem stripPrefetchFlat_wp {Γ_env : Env} {rs : List Ty} :
         and_congr_right fun _ => and_congr_left fun _ =>
           forall_congr' fun r => forall_congr' fun m' => imp_congr_right fun _ =>
             stripPrefetchFlat_wp k (CtxTypes.push r hΓ) hΔ hwf.2 m'
+  | .callInd fn _ args _, _, _, vs, _, _, _, _, _ => by
+    dsimp only [stripPrefetchFlat, denote]
+    cases denoteArg vs fn <;> cases denoteArgs vs args <;> exact Iff.rfl
   | .stackalloc sz al ts b k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, m => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf
     dsimp only [stripPrefetchFlat, denote, wp]

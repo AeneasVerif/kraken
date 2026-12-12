@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -30,6 +31,7 @@ set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
 set_option framecalc.rankHyps true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
@@ -47,48 +49,72 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
+private def PostJoinTailBox (hp : BitVec 64) (hS : FullHdr) (vsM : ArrVals)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (hS.At hp) ⋆
+    ArrSet hS (sparseCollectArrs.filter (· ∉ ([.last_learned] : List ArrayFieldTag))) vsM ⋆ R
+
+private theorem postJoinTailBox_eq (hp : BitVec 64) (hS : FullHdr) (vsM : ArrVals)
+    (R : Mem 64 → Prop) :
+    PostJoinTailBox hp hS vsM R =
+      (Eq (hS.At hp) ⋆
+        ArrSet hS (sparseCollectArrs.filter (· ∉ ([.last_learned] : List ArrayFieldTag)))
+          vsM ⋆ R) := rfl
+
+private def PostClrTailBox (hp : BitVec 64) (hC1 : FullHdr) (vsC : ArrVals)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (hC1.At hp) ⋆
+    ArrSet hC1 (sparseCollectArrs.filter (· ∉ ([.arena] : List ArrayFieldTag))) vsC ⋆ R
+
+private theorem postClrTailBox_eq (hp : BitVec 64) (hC1 : FullHdr) (vsC : ArrVals)
+    (R : Mem 64 → Prop) :
+    PostClrTailBox hp hC1 vsC R =
+      (Eq (hC1.At hp) ⋆
+        ArrSet hC1 (sparseCollectArrs.filter (· ∉ ([.arena] : List ArrayFieldTag)))
+          vsC ⋆ R) := rfl
+
 /-! ## 0. Compact QBE AST Shorthands -/
 
-public abbrev qAdd (a b : Arg Val i64) (k : Tup Val [i64] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
+public noncomputable abbrev qAdd (a b : Arg Val i64)
+    (k : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (a, b, ()) } k
-public abbrev qMul (a b : Arg Val i64) (k : Tup Val [i64] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
+public noncomputable abbrev qMul (a b : Arg Val i64)
+    (k : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (a, b, ()) } k
-public abbrev qAdd32 (a b : Arg Val i32) (k : Tup Val [i32] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
+public noncomputable abbrev qAdd32 (a b : Arg Val i32)
+    (k : Tup Val [i32] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i32, i32], code := OpCode.add i32, args := (a, b, ()) } k
-public abbrev qAnd32 (a b : Arg Val i32) (k : Tup Val [i32] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
+public noncomputable abbrev qAnd32 (a b : Arg Val i32)
+    (k : Tup Val [i32] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i32, i32], code := OpCode.and i32, args := (a, b, ()) } k
-public abbrev qOr32 (a b : Arg Val i32) (k : Tup Val [i32] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
+public noncomputable abbrev qOr32 (a b : Arg Val i32)
+    (k : Tup Val [i32] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i32, i32], code := OpCode.or i32, args := (a, b, ()) } k
-public abbrev qNot32 (a : Arg Val i32) (k : Tup Val [i32] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
+public noncomputable abbrev qNot32 (a : Arg Val i32)
+    (k : Tup Val [i32] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i32], code := OpCode.not i32, args := (a, ()) } k
-public abbrev qLshr1 (a : Val i32) (k : Tup Val [i32] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
+public noncomputable abbrev qLshr1 (a : Val i32)
+    (k : Tup Val [i32] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i32, i32], code := OpCode.lshr i32, args := (Arg.var a, Arg.imm 1, ()) } k
-public abbrev qCmp (c : CmpOp) (a b : Arg Val i64)
+public noncomputable abbrev qCmp (c : CmpOp) (a b : Arg Val i64)
     (k : Tup Val [Ty.bool] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64, i64], code := OpCode.cmp c i64 Ty.bool rfl, args := (a, b, ()) } k
-public abbrev qCmp32 (c : CmpOp) (a b : Arg Val i32)
+public noncomputable abbrev qCmp32 (c : CmpOp) (a b : Arg Val i32)
     (k : Tup Val [Ty.bool] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i32, i32], code := OpCode.cmp c i32 Ty.bool rfl, args := (a, b, ()) } k
-public abbrev qZext (a : Val i32) (k : Tup Val [i64] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
+public noncomputable abbrev qZext (a : Val i32)
+    (k : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var a, ()) } k
-public abbrev qTrunc (a : Val i64) (k : Tup Val [i32] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
+public noncomputable abbrev qTrunc (a : Val i64)
+    (k : Tup Val [i32] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64], code := OpCode.trunc 64 32, args := (Arg.var a, ()) } k
-public abbrev qIdx (ar off : Arg Val i64) (k : Tup Val [i64] → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
+public noncomputable abbrev qIdx (ar off : Arg Val i64)
+    (k : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   qMul off (Arg.imm 4) fun p => qAdd ar (Arg.var p.fst) k
 
 /-! ## 1. Post-Sweep Invariants & ASTs -/
 
-public theorem set_oom_cfg_eq (h : FullHdr) (x : BitVec 64) : (h.set_oom x).cfg = h.cfg := by
+private theorem set_oom_cfg_eq (h : FullHdr) (x : BitVec 64) : (h.set_oom x).cfg = h.cfg := by
   cases h; rfl
 
 public theorem cfgEq_fields {h1 h2 : FullHdr} (hc : h1.CfgEq h2) :
@@ -107,8 +133,7 @@ public theorem cfgEq_fields {h1 h2 : FullHdr} (hc : h1.CfgEq h2) :
 private theorem sweepHdrRel_of_set_oom {h0 hE : FullHdr} {vs0 vsE : ArrVals}
     (hom : hE.oom = h0.oom) (h : SweepHdrRel h0 (hE.set_oom h0.oom) vs0 vsE) :
     SweepHdrRel h0 hE vs0 vsE := by
-  have heq : hE.set_oom h0.oom = hE := by
-    cases hE; dsimp [FullHdr.set_oom] at hom ⊢; congr 1; exact hom.symm
+  have heq : hE.set_oom h0.oom = hE := by rw [← hom]; cases hE; rfl
   exact heq ▸ h
 
 public abbrev SweepExitInv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
@@ -189,7 +214,8 @@ private abbrev PostMoveInv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List N
     (Eq ((hM.set_first_reducible fredOut).At hp) ⋆
       ArrSet (hM.set_first_reducible fredOut) sparseCollectArrs vsM ⋆ R) mM
 
-public abbrev postSweepClrBody (arPtr dst : Val i64) (Js_exit : Cont []) (Js_loop : Cont [i64])
+@[expose] public noncomputable def postSweepClrBody (arPtr dst : Val i64)
+    (Js_exit : Cont []) (Js_loop : Cont [i64])
     (p : Tup Val [i64]) : Expr Val Cont [i64] :=
   qCmp .ult (Arg.var p.fst) (Arg.var dst) fun p_12 =>
   Expr.jnz (Arg.var p_12.fst)
@@ -205,7 +231,8 @@ public abbrev postSweepClrBody (arPtr dst : Val i64) (Js_exit : Cont []) (Js_loo
         qAdd (Arg.var p.fst) (Arg.var p_22.fst) fun p => Expr.jump Js_loop (Arg.var p.fst, ())))
     (Expr.jump Js_exit ())
 
-public abbrev postMoveJoinAst (hp startVal dst pre_garb irred redd : Val i64)
+@[expose] public noncomputable def postMoveJoinAst
+    (hp startVal dst pre_garb irred redd : Val i64)
     (unsat new_unit : Val Ty.bool) : Expr Val Cont [i64] :=
   qAdd (Arg.var hp) (Arg.imm 48) fun p_12 => Expr.store (Arg.var dst) (Arg.var p_12.fst)
   (qAdd (Arg.var hp) (Arg.imm 472) fun p_13 => Expr.store (Arg.var pre_garb) (Arg.var p_13.fst)
@@ -241,7 +268,8 @@ public abbrev postMoveJoinAst (hp startVal dst pre_garb irred redd : Val i64)
         Blocks.nil)
     fun Js => Expr.jump Js.fst (Arg.imm 0, ())))))
 
-public abbrev postSweepAst (hp arPtr startVal dst first_red pre_garb irred redd : Val i64)
+@[expose] public noncomputable def postSweepAst
+    (hp arPtr startVal dst first_red pre_garb irred redd : Val i64)
     (at_root has_iar unsat new_unit : Val Ty.bool) : Expr Val Cont [i64] :=
   Expr.group
     (fun (_ : Tup Cont [[]]) =>
@@ -287,7 +315,7 @@ public abbrev postSweepAst (hp arPtr startVal dst first_red pre_garb irred redd 
 
 /-! ## 2. Post-Move Join WP (`postMoveJoin_wp`) -/
 
-private abbrev postMoveRewatchAst (hp startVal dst : Val i64)
+private noncomputable def postMoveRewatchAst (hp startVal dst : Val i64)
     (new_unit : Val Ty.bool) : Expr Val Cont [i64] :=
   Expr.call (as := [i64, i64, i64]) (bs := [Ty.bool])
     "kissat_rewatch_clauses_range"
@@ -368,6 +396,7 @@ private theorem postMoveRewatch_wp (Γ : Env)
       (r = 2#64 → F0.Unsat) → (r = 3#64 → h'.oom ≠ 0#64) →
       (Eq (h'.At hp) ⋆ ArrSet h' sparseCollectArrs vs' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (postMoveRewatchAst hp (BitVec.ofNat 64 start) dst new_unit) mL := by
+  unfold postMoveRewatchAst
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hdst_cap : dst.toNat ≤ h0.arena_cap.toNat := Nat.le_trans hdst_al hb0.arena_len_le
   have hst_lt_264 : start < 2 ^ 64 := by
@@ -631,9 +660,7 @@ private theorem postMoveJoin_wp (Γ : Env)
       (BitVec.ofNat 64 pre_garb)).set_num_irred irred).set_num_redundant redd) := by
     dsimp only [hS, hM1, sparseCollectOutHdr]; cases hM; rfl
   have hS_at_ll : ∀ (m' : Mem 64), (Eq (hS.At hp) ⋆ ArrSet hM1 sparseCollectArrs vsM ⋆ R) m' →
-      (Eq (hS.At hp) ⋆ array (t := i32) hS.last_learned vsM.last_learned ⋆
-        ArrSet hS (sparseCollectArrs.filter (· ∉ ([.last_learned] : List ArrayFieldTag))) vsM ⋆ R)
-        m' := by
+      (array (t := i32) hS.last_learned vsM.last_learned ⋆ PostJoinTailBox hp hS vsM R) m' := by
     intro m' hmS
     have hsub : ([.last_learned] : List ArrayFieldTag) ⊆ sparseCollectArrs := by decide
     have hcfg_eq : hM1.CfgEq hS := rfl
@@ -641,13 +668,12 @@ private theorem postMoveJoin_wp (Γ : Env)
       ArrSet.carve [.last_learned] hsub sparseCollectArrs_nodup (by decide),
       ArrSet.cons, ArrSet.nil, arrAtom_eq_array] at hmS
     dsimp only [ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get] at hmS
-    framecalc using hmS
+    rw [postJoinTailBox_eq]; framecalc using hmS
   have hS_pack_ll : ∀ (llL : List (BitVec 32)) (mL : Mem 64),
-      (Eq (hS.At hp) ⋆ array (t := i32) hS.last_learned llL ⋆
-        ArrSet hS (sparseCollectArrs.filter (· ∉ ([.last_learned] : List ArrayFieldTag))) vsM ⋆ R)
-        mL →
+      (array (t := i32) hS.last_learned llL ⋆ PostJoinTailBox hp hS vsM R) mL →
       (Eq (hS.At hp) ⋆ ArrSet hS sparseCollectArrs (vsM.set .last_learned llL) ⋆ R) mL := by
     intro llL mL hmL
+    rw [postJoinTailBox_eq] at hmL
     let llRest := sparseCollectArrs.filter (· ∉ ([.last_learned] : List ArrayFieldTag))
     have hrest_eq : ArrSet hS llRest vsM = ArrSet hS llRest (vsM.set .last_learned llL) :=
       ArrSet.congr_vals fun a ha =>
@@ -663,32 +689,32 @@ private theorem postMoveJoin_wp (Γ : Env)
       ∃ l < 2 * hM.cur_vars.toNat, vsM.values[l]?.getD 0#8 = 1#8 ∧
         (h0.cur_level = 0#64 → vs0.values[l]?.getD 0#8 = 0#8) := fun ht =>
     ⟨hnu_rootM ht, hrootM (hnu_rootM ht) ht⟩
+  unfold postMoveJoinAst
   sym =>
     fsteps_nogrp
     ftactic =>
       refine wp_while_state (fun j : Nat => (BitVec.ofNat 64 j, PUnit.unit)) (fun j => 16 - j)
         (fun j mL => j ≤ 16 ∧ ∃ llL : List (BitVec 32), llL.length = 16 ∧
           (∀ k < j, llL[k]? = some 0xFFFFFFFF#32) ∧
-          (Eq (hS.At hp) ⋆ array (t := i32) hS.last_learned llL ⋆
-            ArrSet hS (sparseCollectArrs.filter (· ∉ ([.last_learned] : List ArrayFieldTag)))
-              vsM ⋆ R) mL) ?_ ?_
+          (array (t := i32) hS.last_learned llL ⋆ PostJoinTailBox hp hS vsM R) mL) ?_ ?_
       · intro JL hLoop
         refine hLoop 0 _ ⟨Nat.zero_le _, vsM.last_learned, hll_len0,
           fun _ hk => absurd hk (Nat.not_lt_zero _), hS_at_ll _ ?_⟩
         rw [hS_rew]; framecalc
       · intro JL j mL ⟨hj_le, llL, hll_l, hll_pre, hmL⟩ hLoop
+        have hjm : (BitVec.ofNat 64 j).toNat = j := by
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hj_lt : j < 16 := by bv_omega
-              have hjm : (BitVec.ofNat 64 j).toNat = j := Nat.mod_eq_of_lt (by omega)
+              have hj_lt : j < 16 := by first | omega | bv_omega
               have h1m : BitVec.toNat (1 : BitVec 64) = 1 := rfl
               rw [hjm, h1m]; omega
           · ftactic =>
-              have hj_lt : j < 16 := by bv_omega
-              have hjm : (BitVec.ofNat 64 j).toNat = j := Nat.mod_eq_of_lt (by omega)
+              have hj_lt : j < 16 := by first | omega | bv_omega
               have h1m : BitVec.toNat (1 : BitVec 64) = 1 := rfl
-              have hidx_eq : ((BitVec.ofNat 64 j) * 4#64).toNat / 4 = j := by bv_omega
+              have hidx_eq : ((BitVec.ofNat 64 j) * 4#64).toNat / 4 = j := by
+                rw [Lib.BvIndex.bv64_mul4_div4 (by rw [hjm]; omega), hjm]
               rw [hjm, h1m]
               refine ⟨by omega, llL.set j 0xFFFFFFFF#32, by rw [List.length_set, hll_l],
                 fun k hk => ?_, ?_⟩
@@ -697,7 +723,7 @@ private theorem postMoveJoin_wp (Γ : Env)
                 · rw [List.getElem?_set_ne (Ne.symm hkj)]; exact hll_pre k (by omega)
               · rw [← hidx_eq]; framecalc
           · ftactic =>
-              have hj_eq : j = 16 := by bv_omega
+              have hj_eq : j = 16 := by first | omega | bv_omega
               subst hj_eq
               have hm_pk := hS_pack_ll llL mL hmL
               have huns_t : unsat = true := by assumption
@@ -706,34 +732,36 @@ private theorem postMoveJoin_wp (Γ : Env)
                 hdst_capM hpg_le hpg_0 hll_l hll_pre hwEnd hwokM _hcmpM.nodup
                 (fun hp0 => (hposM hp0).2) (Or.inl rfl)
                 (fun _ => hunsatM huns_t) (fun h => absurd h (by decide)) hfrM
-              obtain ⟨hscf', hb', hlen', hunw', hr_or, hll', hfrok', hw', hdwl', hnd', hpg', hpg0',
-                hcl', hoom', hpos', hte0', hr1', hvm', hr1v', hr2', hr3'⟩ := hpost
+              obtain ⟨hscf', hb', hlen', hunw', hr_or, hll', hfrok', hw', hdwl', hnd', hpg',
+                hpg0', hcl', hoom', hpos', hte0', hr1', hvm', hr1v', hr2', hr3'⟩ := hpost
               exact hQ 2#64 hS (vsM.set .last_learned llL) mL hscf' hb' hlen' hunw' hr_or hll'
                 hfrok' hw' hdwl' hnd' hpg' hpg0' hcl' hoom' hpos' hte0' hr1' hvm' hr1v' hr2'
                 hr3' hm_pk
           · ftactic =>
-              have hj_eq : j = 16 := by bv_omega
+              have hj_eq : j = 16 := by first | omega | bv_omega
               subst hj_eq
               have hm_pk := hS_pack_ll llL mL hmL
-              have hM_oom : hM.oom ≠ 0#64 := by assumption
-              have hpost := post_unsat_oom_exit (fred' := fredOut) (ni := irred) (nr := redd)
-                (pre_garb := pre_garb) (use_first_red := use_first_red) hbM hlenM hrelM
-                hdst_capM hpg_le hpg_0 hll_l hll_pre hwEnd hwokM _hcmpM.nodup
-                (fun hp0 => (hposM hp0).2) (Or.inr rfl)
-                (fun h => absurd h (by decide)) (fun _ => hM_oom) hfrM
-              obtain ⟨hscf', hb', hlen', hunw', hr_or, hll', hfrok', hw', hdwl', hnd', hpg', hpg0',
-                hcl', hoom', hpos', hte0', hr1', hvm', hr1v', hr2', hr3'⟩ := hpost
-              exact hQ 3#64 hS (vsM.set .last_learned llL) mL hscf' hb' hlen' hunw' hr_or hll'
-                hfrok' hw' hdwl' hnd' hpg' hpg0' hcl' hoom' hpos' hte0' hr1' hvm' hr1v' hr2'
-                hr3' hm_pk
-          · ftactic =>
-              have hj_eq : j = 16 := by bv_omega
-              subst hj_eq
-              have hoom_0 : hM.oom = 0#64 := by assumption
-              exact postMoveRewatch_wp Γ hRewatch hp mL Q X h0 hM F0 F_cur vs0 vsM llL R start
-                dst fredOut irred redd pre_garb use_first_red new_unit hb0 hdm0 hst_dst hdst_al
-                hpg_le hpg_0 hbM hlenM hrelM hoomM hoom_0 hwEnd hwokM hltM _hcmpM hst_inM hunitM
-                hposM hfrM hll_l hll_pre (hS_pack_ll llL mL hmL) hQ
+              clear hmL
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have hM_oom : hM.oom ≠ 0#64 := by assumption
+                    have hpost := post_unsat_oom_exit (fred' := fredOut) (ni := irred) (nr := redd)
+                      (pre_garb := pre_garb) (use_first_red := use_first_red) hbM hlenM hrelM
+                      hdst_capM hpg_le hpg_0 hll_l hll_pre hwEnd hwokM _hcmpM.nodup
+                      (fun hp0 => (hposM hp0).2) (Or.inr rfl)
+                      (fun h => absurd h (by decide)) (fun _ => hM_oom) hfrM
+                    obtain ⟨hscf', hb', hlen', hunw', hr_or, hll', hfrok', hw', hdwl', hnd', hpg',
+                      hpg0', hcl', hoom', hpos', hte0', hr1', hvm', hr1v', hr2', hr3'⟩ := hpost
+                    exact hQ 3#64 hS (vsM.set .last_learned llL) mL hscf' hb' hlen' hunw' hr_or hll'
+                      hfrok' hw' hdwl' hnd' hpg' hpg0' hcl' hoom' hpos' hte0' hr1' hvm' hr1v' hr2'
+                      hr3' hm_pk
+                · ftactic =>
+                    have hoom_0 : hM.oom = 0#64 := by assumption
+                    exact postMoveRewatch_wp Γ hRewatch hp mL Q X h0 hM F0 F_cur vs0 vsM llL R start
+                      dst fredOut irred redd pre_garb use_first_red new_unit hb0 hdm0 hst_dst
+                      hdst_al hpg_le hpg_0 hbM hlenM hrelM hoomM hoom_0 hwEnd hwokM hltM _hcmpM
+                      hst_inM hunitM hposM hfrM hll_l hll_pre hm_pk hQ
 
 /-! ## 3. Post-Sweep Move & Clear WP (`postSweep_wp`) -/
 
@@ -1220,18 +1248,18 @@ private theorem postSweep_clr_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hc1_c : hC1.CfgEq hC := rfl
       have hco_c : (hC.set_oom h0.oom).CfgEq hC := set_oom_cfg_eq hC h0.oom
       exact (cfgEq_fields ((hc1_c.trans hco_c.symm).trans hrelC.cf.cfg.symm)).2.1.trans harPtr.symm
-    have hmC_carve : (Eq (hC1.At hp) ⋆ array (t := i32) arPtr vsC.arena ⋆
-        ArrSet hC1 arenaRest vsC ⋆ R) mC1 := by
+    have hmC_carve : (array (t := i32) arPtr vsC.arena ⋆ PostClrTailBox hp hC1 vsC R) mC1 := by
       have hm := hmC1
       rw [ArrSet.carve [.arena] hsub_ar sparseCollectArrs_nodup hnd_ar1,
         ArrSet.cons, ArrSet.nil, arrAtom_eq_array] at hm
       dsimp only [ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get] at hm
       rw [hC1_ar_eq] at hm
-      framecalc using hm
+      rw [postClrTailBox_eq]; framecalc using hm
     have pack_arC : ∀ (arL : List (BitVec 32)) (mL : Mem 64),
-        (Eq (hC1.At hp) ⋆ array (t := i32) arPtr arL ⋆ ArrSet hC1 arenaRest vsC ⋆ R) mL →
+        (array (t := i32) arPtr arL ⋆ PostClrTailBox hp hC1 vsC R) mL →
         (Eq (hC1.At hp) ⋆ ArrSet hC1 sparseCollectArrs (vsC.set .arena arL) ⋆ R) mL := by
       intro arL mL hmL
+      rw [postClrTailBox_eq] at hmL
       have hrest_eq : ArrSet hC1 arenaRest vsC = ArrSet hC1 arenaRest (vsC.set .arena arL) :=
         ArrSet.congr_vals fun a ha =>
           (ArrVals.get_set_ne vsC (a := .arena) (b := a) (fun e => by
@@ -1257,23 +1285,25 @@ private theorem postSweep_clr_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               vsC.reason arL vsPre.level vsPre.values) ∧
           arenaClauseRefs arL dst.toNat = arenaClauseRefs vsC.arena dst.toNat ∧
           (cp < dst.toNat → cp ∈ arenaClauseRefs arL dst.toNat) ∧
-          (Eq (hC1.At hp) ⋆ array (t := i32) arPtr arL ⋆
-            ArrSet hC1 arenaRest vsC ⋆ R) mL) ?_ ?_
+          (array (t := i32) arPtr arL ⋆ PostClrTailBox hp hC1 vsC R) mL) ?_ ?_
     · intro _ hLoop
       sym =>
         fsteps_nogrp
         ftactic =>
-          have hfr_id : BitVec.ofNat 64 first_red.toNat = first_red := by simp
+          have hfr_id : BitVec.ofNat 64 first_red.toNat = first_red := by
+            apply BitVec.eq_of_toNat_eq
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt first_red.isLt]
           rw [← hfr_id]
           exact hLoop first_red.toNat _ ⟨Nat.le_refl _, Nat.le_of_lt hfr_lt,
             vsC.arena, rwC, harC_l, fun _ _ => rfl, fun _ _ _ => rfl, hmvC,
             hcmpCD, hrmC, rfl, fun _ => hfr_inC, hmC_carve⟩
     · intro _ cp mL ⟨hfr_cp, hcp_le, arL, rwRem, harL_l, hpreL, htailL, hmvRem,
         hcmpL, hrmL, hrefsL, hcp_inL, hmL⟩ hLoop
+      unfold postSweepClrBody
       sym =>
         fsteps_nogrp
         · ftactic =>
-            have hcp_lt : cp < dst.toNat := by bv_omega
+            have hcp_lt : cp < dst.toNat := by first | omega | bv_omega
             have hcp_in' := hcp_inL hcp_lt
             have h3 := moveRangeChain_three_le hmvRem hcp_lt
             have hcp_bd : cp < arL.length := by omega
@@ -1282,22 +1312,21 @@ private theorem postSweep_clr_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               hdst_cap harL_l harC_l hpreL htailL hmvRem hcmpL hrmL hrefsL hcp_in' rfl
             rcases hstep with ⟨h1, h2, h3', h4, h5, ⟨rwR', h6⟩, h7, h8, h9, h10⟩
             have hsz_lt : (arL[cp + 2]'hcp2_bd).toNat < 2 ^ 29 := by omega
+            have h1' : (BitVec.ofNat 64 cp + (3 : BitVec 64)).toNat = cp + 3 := by
+              change (BitVec.ofNat 64 cp + BitVec.ofNat 64 3).toNat = cp + 3
+              rw [← BitVec.ofNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+            have h2' : ((arL[cp + 2]'hcp2_bd).setWidth 64).toNat =
+                (arL[cp + 2]'hcp2_bd).toNat :=
+              Lib.BvIndex.bv32_zext64_toNat _
             sym =>
               fsteps_nogrp
+              · ftactic => rw [h1', h2']; omega
               · ftactic =>
-                  have h1' : (BitVec.ofNat 64 cp + (3 : BitVec 64)).toNat = cp + 3 := by bv_omega
-                  have h2' : ((arL[cp + 2]'hcp2_bd).setWidth 64).toNat =
-                      (arL[cp + 2]'hcp2_bd).toNat := by bv_omega
-                  rw [h1', h2']; omega
-              · ftactic =>
-                  have h1' : (BitVec.ofNat 64 cp + (3 : BitVec 64)).toNat = cp + 3 := by bv_omega
-                  have h2' : ((arL[cp + 2]'hcp2_bd).setWidth 64).toNat =
-                      (arL[cp + 2]'hcp2_bd).toNat := by bv_omega
                   rw [h1', h2']
                   refine ⟨h1, h2, _, rwR', h3', h4, h5, h6, h7, h8, h9, h10, ?_⟩
                   framecalc
         · ftactic =>
-            have hcp_eq : cp = dst.toNat := by bv_omega
+            have hcp_eq : cp = dst.toNat := by first | omega | bv_omega
             subst hcp_eq
             have hstL : start < dst.toNat → start ∈ arenaClauseRefs arL dst.toNat :=
               fun hlt_s => hrefsL.symm ▸ hst_inC hlt_s
@@ -1351,6 +1380,7 @@ public theorem postSweep_wp (Γ : Env)
     wp Γ Q X
       (postSweepAst hp arPtr (BitVec.ofNat 64 start) dst first_red (BitVec.ofNat 64 pre_garb) irred
         redd at_root has_iar unsat new_unit) mE := by
+  unfold postSweepAst
   obtain ⟨hst_dst, hdst_al, hpg_le, hpg_0, hhas_iar, hunsat_F0, hE, vsE, rwE, hbE, hlenE, hrelE,
     hoomE, hcmpD, hcmpS, hlayE, hltE, hwokE, hst_inE, hfrE, hunsat_cl0, hat_rootE, hrootE,
     hnu_rootE, hposE, hmE⟩ := hexit

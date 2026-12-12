@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Mix.RoLink
+public import LeanQbe.T.MainCertGen
 public import LeanQbe.T.Native.RoPortable
 public import LeanQbe.T.Arm64.Native.ByteSemRo
 public import LeanQbe.T.Arm64.Native.AbiClean
@@ -43,6 +44,11 @@ open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 public instance armPostPairOkTablesRo : PostPairOkTablesRo armTarget where
   label_mem := PostPairOk.label_mem (T := armTarget)
   lowerFn_tables_ro_correct := armPostPair_lowerFn_tables_ro_correct
+
+/-- `armTarget` satisfies unified `PostPairOkGen` via `armPostPair_lowerFn_gen_correct`. -/
+public instance armPostPairOkGen : PostPairOkGen armTarget where
+  label_mem := PostPairOk.label_mem (T := armTarget)
+  lowerFn_gen_correct := armPostPair_lowerFn_gen_correct
 
 /-- Discharge `armTarget.TablesOk` on any `arm64RoHostOfBuild` host when `emitTables` is an infix
 of `code`. -/
@@ -236,5 +242,90 @@ external native callees `ext₀` embedded in `code` alongside `cert.code`) to a 
   realizeRoOpen U cert hmax cert.code 0 (Nat.zero_le _) ⟨[], List.append_nil _⟩ exports img ablob
     hbuild hroConf habi hnoLit ⟨(fun _ h => nomatch h), (fun _ h => nomatch h)⟩
     (fun _ _ _ _ h => nomatch h)
+
+/-! ## 4. Unified `DirectCertGen` AArch64 Relocated `.data.rel.ro` + `fnAddr` + `callInd` Builder -/
+
+/-- **Closed AArch64 stratified `RealizationRoAt byteSemRoRel` builder** for a single-pass
+`DirectCertGen` module with `.rodata`/`.data.rel.ro` vtables, `fnAddr`, and `callInd`. -/
+@[expose] public def realizeGenStratified (M : Module) (Γ : RoState → Env)
+    {ctx : CompileCtx} {nX maxBound : Nat}
+    (cert : DirectCertGen armTarget ctx M [] [] nX maxBound)
+    (hmax : maxBound ≤ maxNativeStack)
+    (hindFit : ctx.indBudget + armTarget.frame.raBytes ≤ 2 ^ 64)
+    (hndFns : (M.fns.map Fn.name).Nodup)
+    (exports : List Sym) (img : RoCodeImage) (ablob : Arm64RoBlob)
+    (hbuild : assembleArm64RoCodeImage exports cert.code M.rodata = .ok (img, ablob))
+    (hroConf : RoImgConformsAt img M)
+    (_habi : abiClean cert.code = true)
+    (hnoLit : noLitAddrProgRo cert.code = true)
+    (hfns : ∀ (ro : RoState), RoConformsAt M ro →
+      ∀ pre f post, M.fns = pre ++ f :: post →
+        f.Wf ∧
+        ∀ xs m P E, Γ ro f.name f.as f.rs xs m P E →
+          Func.wpRoInd ro (Γ ro)
+            (codeSpecOfBounds ro (Γ ro) ctx.indBudget
+              (pre.zipWith (fun g b => (g.sig, b))
+                (cert.bounds.take pre.length |>.map Prod.snd)).reverse
+              (fun _ _ _ _ _ _ _ => False))
+            f.body xs m P E)
+    (hfnBody : ∀ {fn : Sym} {as : List Ty} {body : Func as [i64]},
+      (⟨fn, as, [i64], body⟩ : Fn) ∈ M.fns →
+      ∀ (ro : RoState), RoConformsAt M ro →
+        ∀ xs m Q,
+          Func.wpRoInd ro (Γ ro)
+            (codeSpecOfBounds ro (Γ ro) ctx.indBudget
+              (M.fns.zipWith (fun g b => (g.sig, b)) (cert.bounds.map Prod.snd)).reverse
+              (fun _ _ _ _ _ _ _ => False))
+            body xs m Q (fun _ _ _ _ => False) →
+          Γ ro fn as [i64] xs m Q (fun _ _ _ _ => False)) :
+    RealizationRoAt byteSemRoRel M Γ (fun ro =>
+      codeSpecOfBounds ro (Γ ro) ctx.indBudget
+        (M.fns.zipWith (fun g b => (g.sig, b)) (cert.bounds.map Prod.snd)).reverse
+        (fun _ _ _ _ _ _ _ => False)) where
+  image := img
+  exports := exports
+  lift := by
+    intro fn abi dom post hfn hspec
+    obtain ⟨_, harch, _, _, _, _, hcr, hrt, hsz63, _, _, _, _, _, _, _, hnx⟩ :=
+      assembleArm64RoCodeImage_spec exports cert.code M.rodata img ablob hbuild
+    have hok := RoImageOk.of_nxValid hnx
+    have hentEx := hok.entry_ok fn hfn
+    have hconfBase := arm64_conformingCallRoRel_of_dom (extAddr := fun _ => none) (abi := abi)
+      (maxBytes := maxNativeArenaBytes) hcr hrt hsz63 hentEx (Nat.le_refl _)
+    have hconfEx : HostConfExRoRel arm64Machine img (fun _ => none) fn abi dom maxNativeStack :=
+      fun ins hdom => hconfBase ins (hspec.arenaDom_of_dom hdom)
+    have hdo : isDataOnlyArmProg (arm64RoTailDirs ablob) = true := by
+      have hloaded0 := arm64RoHostOfBuild_loaded exports cert.code M.rodata img ablob hbuild 0
+        (by decide) (by change 0 + img.text.size < 2 ^ 64; omega)
+      exact hloaded0.2.2.1
+    obtain ⟨body, hmemFn, hsw, _, hbodySpec⟩ := hspec
+    refine spec_byteSemRoRel_of_fnSpecGen
+      (bound := cert.bound fn) (nX := nX) (code := cert.code) (tail := arm64RoTailDirs ablob)
+      (hostOf := arm64RoHostOfBuild exports cert.code M.rodata img ablob hbuild)
+      harch hcr hrt hsz63 (Nat.le_trans (cert.bound_le_max fn) hmax) hsw hnoLit hdo hconfEx ?_
+    intro baseAddr halign hfit
+    obtain ⟨hprog, hlay, _, hcodeEnd, hload, hroOk⟩ :=
+      arm64RoHostOfBuild_loaded exports cert.code M.rodata img ablob hbuild baseAddr halign hfit
+    let h := arm64RoHostOfBuild exports cert.code M.rodata img ablob hbuild baseAddr
+    let ro := img.roStateAtWith baseAddr (fun _ => none)
+    have hcaOk : armTarget.CodeAddrOk h ro :=
+      arm64RoHostOfBuild_codeAddrOk exports cert.code M.rodata img ablob hbuild baseAddr halign hfit
+    have hinfHost : cert.code.IsInfixAt h.prog 0 :=
+      ⟨arm64RoTailDirs ablob, by simpa using hprog.symm⟩
+    have htablesOk : armTarget.TablesOk h ctx.tables :=
+      arm64_tablesOk_of_roBuild exports cert.code M.rodata img ablob hbuild baseAddr halign hfit
+        (cert.tables_infix (k₀ := 0) ⟨[], List.append_nil _⟩)
+    have hconfRo : RoConformsAt M ro := hroConf baseAddr halign hfit
+    have hfnSpec := (cert.fnSpecGen_of_stratified (ro := ro) (Γ := Γ ro)
+      (Ψ_ext := fun _ _ _ _ _ _ _ => False) hindFit hinfHost hload.labels_unique hndFns
+      (fun _ hx => nomatch hx) htablesOk hroOk hcaOk
+      (fun _ _ _ _ _ _ _ hf => False.elim hf)
+      (fun pre f post hsp => by
+        simpa [List.append_nil] using hfns ro hconfRo pre f post hsp)
+      (fun _ hx => nomatch hx) (fun _ hx => nomatch hx) (fun _ hx => nomatch hx) hmemFn).2
+    refine ⟨hprog, hlay, hcodeEnd, hload, Γ ro fn (nativeSig abi.args.toList) [i64], hfnSpec, ?_⟩
+    intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm hdisj
+    exact hfnBody hmemFn ro hconfRo _ m _
+      (hbodySpec ro hconfRo ins hdom inBufs scrBufs hin hscr hnwi hnws m hm hdisj)
 
 end LeanQbe.T.Arm64.Native

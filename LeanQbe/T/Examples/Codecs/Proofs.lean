@@ -28,6 +28,7 @@ Assembles the four per-kernel separation-logic proof suites (`ProofsCrc`, `Proof
 set_option autoImplicit false
 set_option linter.unusedVariables true
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 
@@ -93,17 +94,17 @@ end
 
 public section
 
-theorem crc32cBitByte_wf : Func.Wf crc32c_bit_byte_body := by t_wf_reify
-theorem crc32cInitSlice8_wf : Func.Wf crc32c_init_slice8_body := by t_wf_reify
-theorem crc32cUpdateSlice8_wf : Func.Wf crc32c_update_slice8_body := by t_wf_reify
-theorem crc32cBytes_wf : Func.Wf crc32c_bytes_body := by t_wf_reify
-theorem lz4WriteExt_wf : Func.Wf lz4_write_ext_body := by t_wf_reify
-theorem lz4EmitFinal_wf : Func.Wf lz4_emit_final_body := by t_wf_reify
-theorem lz4CompressBlock_wf : Func.Wf lz4_compress_block_body := by t_wf_reify
-theorem lz4CopyMatch_wf : Func.Wf lz4_copy_match_body := by t_wf_reify
-theorem lz4DecompressBlock_wf : Func.Wf lz4_decompress_block_body := by t_wf_reify
-theorem utf8ValidateBytes_wf : Func.Wf utf8_validate_bytes_body := by t_wf_reify
-theorem lz4RoundtripProg_wf : Func.Wf lz4RoundtripProg := by t_wf_reify
+private theorem crc32cBitByte_wf : Func.Wf crc32c_bit_byte_body := by t_wf_reify
+private theorem crc32cInitSlice8_wf : Func.Wf crc32c_init_slice8_body := by t_wf_reify
+private theorem crc32cUpdateSlice8_wf : Func.Wf crc32c_update_slice8_body := by t_wf_reify
+private theorem crc32cBytes_wf : Func.Wf crc32c_bytes_body := by t_wf_reify
+private theorem lz4WriteExt_wf : Func.Wf lz4_write_ext_body := by t_wf_reify
+private theorem lz4EmitFinal_wf : Func.Wf lz4_emit_final_body := by t_wf_reify
+private theorem lz4CompressBlock_wf : Func.Wf lz4_compress_block_body := by t_wf_reify
+private theorem lz4CopyMatch_wf : Func.Wf lz4_copy_match_body := by t_wf_reify
+private theorem lz4DecompressBlock_wf : Func.Wf lz4_decompress_block_body := by t_wf_reify
+private theorem utf8ValidateBytes_wf : Func.Wf utf8_validate_bytes_body := by t_wf_reify
+private theorem lz4RoundtripProg_wf : Func.Wf lz4RoundtripProg := by t_wf_reify
 
 theorem codecsModule_acyclic : codecsModule.checkAcyclic = true := by decide
 

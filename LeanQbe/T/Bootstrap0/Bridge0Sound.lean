@@ -347,7 +347,11 @@ private theorem tflatToTFlat0_checkCallsOk0 {tbl : List (Sym × Sym0)}
       exact hk
   | _, .roAddr _ _, _, _, _, _, _, htf, _, _, _, _ => by
     dsimp only [tflatToTFlat0] at htf; cases htf
+  | _, .fnAddr _ _, _, _, _, _, _, htf, _, _, _, _ => by
+    dsimp only [tflatToTFlat0] at htf; cases htf
   | _, .callTable .., _, _, _, _, _, htf, _, _, _, _ => by
+    dsimp only [tflatToTFlat0] at htf; cases htf
+  | _, .callInd .., _, _, _, _, _, htf, _, _, _, _ => by
     dsimp only [tflatToTFlat0] at htf; cases htf
   | _, .stackalloc .., _, _, _, _, _, htf, _, _, _, _ => by
     dsimp only [tflatToTFlat0] at htf; cases htf

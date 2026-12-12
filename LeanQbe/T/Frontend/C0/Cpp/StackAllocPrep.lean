@@ -8,6 +8,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepSummary
+public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepInfer
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
@@ -33,302 +34,6 @@ public section
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
-
-/-! ## 0. Shared `cpp0::function_ref`, Hierarchy & Alias-Scan Helpers -/
-
-def fnRefSigMethName : String := "__fnref_sig"
-def fnRefCtorSentinelPfx : String := "__cpp0_fnref_ctor__:"
-def fnRefCallSentinelPfx : String := "__cpp0_fnref_call__:"
-def fnRefBindNullPfx : String := "__cpp0_fnref_bind_null__:"
-def fnRefBindStaticPfx : String := "__cpp0_fnref_bind_static__:"
-def fnRefBindObjPfx : String := "__cpp0_fnref_bind_obj__:"
-def fnRefBindTempPfx : String := "__cpp0_fnref_bind_temp__:"
-
-def mkFnRefCtorSentinel (cls : String) : String := s!"{fnRefCtorSentinelPfx}{cls}"
-def mkFnRefCallSentinel (cls : String) : String := s!"{fnRefCallSentinelPfx}{cls}"
-def mkFnRefBindNullSentinel (cls : String) : String := s!"{fnRefBindNullPfx}{cls}"
-def mkFnRefBindStaticSentinel (cls tgt : String) : String := s!"{fnRefBindStaticPfx}{cls}:{tgt}"
-def mkFnRefBindObjSentinel (cls callableCls opCallMangled : String) (isConst : Bool) : String :=
-  s!"{fnRefBindObjPfx}{cls}:{callableCls}:{opCallMangled}:{if isConst then "1" else "0"}"
-def mkFnRefBindTempSentinel (cls callableCls opCallMangled : String) : String :=
-  s!"{fnRefBindTempPfx}{cls}:{callableCls}:{opCallMangled}"
-
-/-- Recognize whether `qt` names a synthesized `__cpp0_fnref_*` handle struct. -/
-def isFnRefStructQual (qt : QualType) : Bool :=
-  match qt.stripRef.ty with
-  | .structTag [cls] _ | .named [cls] _ => cls.startsWith fnRefClsPrefix
-  | _ => false
-
-/-- Recognize a synthesized `struct __cpp0_fnref_<sigKey>` type in `sym`, returning
-`(clsName, retTy, paramTys)` from its marker `__fnref_sig` method. -/
-def lookupFnRefSig? (sym : SymbolTable) (qt : QualType) :
-    Option (String × QualType × List QualType) :=
-  match qt.stripRef.ty with
-  | .structTag [cls] _ | .named [cls] _ =>
-    if cls.startsWith fnRefClsPrefix then
-      match sym.classes.get? cls with
-      | some ci =>
-        match ci.methods.get? fnRefSigMethName with
-        | some [mi] => some (cls, mi.retTy, mi.params.map (·.ty))
-        | _ => none
-      | none => none
-    else none
-  | _ => none
-
-/-- Walk `clsCanon` and its single-inheritance ancestors to find `(declCls, declCi, overloads)`
-for member function `meth`. -/
-def lookupMethodsInHierarchyPrep (sym : SymbolTable) (clsCanon meth : String) :
-    Option (String × ClassInfo × List MethodInfo) := do
-  let ci ← sym.classes.get? clsCanon
-  for anc in clsCanon :: ci.ancestors do
-    if let some ancCi := sym.classes.get? anc then
-      let cands := ancCi.methods.getD meth []
-      if !cands.isEmpty then
-        return (anc, ancCi, cands)
-  none
-
-/-- Select and validate the `operator()` (`__op_call`) overload on `callableCls` for binding to
-`cpp0::function_ref<retTy(paramTys...)>`, enforcing member access, `= delete`, pure-virtual
-devirtualization safety, and non-const preference over const twins on non-const objects. -/
-def selectFnRefOpCall (sym : SymbolTable) (enclosingCls? : Option String) (callableCls : String)
-    (srcIsConst srcIsLVal : Bool) (retTy : QualType) (paramTys : List QualType)
-    (ctxDesc : String) : Except String MethodInfo := do
-  let some ci := sym.classes.get? callableCls
-    | throw s!"{ctxDesc}: unknown callable class '{callableCls}' for cpp0::function_ref"
-  let some (declCls, _, callCands) := lookupMethodsInHierarchyPrep sym callableCls "__op_call"
-    | throw (s!"{ctxDesc}: callable '{callableCls}' has no matching 'operator()' " ++
-        "for cpp0::function_ref")
-  let sigHits := callCands.filter fun mi =>
-    fnPtrSigsMatch sym retTy paramTys mi.retTy (mi.params.map (·.ty))
-  let usable := if srcIsConst then sigHits.filter (·.isConst) else sigHits
-  let opMi ← match usable with
-    | [] =>
-      if !sigHits.isEmpty && srcIsConst then
-        throw (s!"{ctxDesc}: cannot bind const callable '{callableCls}' with non-const " ++
-          "'operator()' to cpp0::function_ref")
-      throw (s!"{ctxDesc}: callable '{callableCls}' has no matching 'operator()' " ++
-        "for cpp0::function_ref")
-    | [m] => pure m
-    | [m1, m2] =>
-      if !srcIsConst && m1.isConst != m2.isConst then
-        pure (if !m1.isConst then m1 else m2)
-      else
-        throw (s!"{ctxDesc}: ambiguous 'operator()' overload on '{callableCls}' " ++
-          "for cpp0::function_ref")
-    | _ =>
-      throw (s!"{ctxDesc}: ambiguous 'operator()' overload on '{callableCls}' " ++
-        "for cpp0::function_ref")
-  checkMemberAccess sym enclosingCls? declCls opMi.access s!"method '{declCls}::operator()'"
-  if (sym.fnByMangled.get? opMi.mangledName).map (·.isDeleted) == some true then
-    throw s!"{ctxDesc}: cannot bind deleted 'operator()' of '{declCls}' to cpp0::function_ref"
-  let canVirt :=
-    srcIsLVal && ci.isPolymorphic && opMi.isVirtual && !ci.isFinal && !opMi.isFinal &&
-      opMi.vtableName.isSome
-  if opMi.isPureVirtual && !canVirt then
-    throw s!"{ctxDesc}: cannot bind pure virtual '{declCls}::operator()' to cpp0::function_ref"
-  pure opMi
-
-/-- Compare two parameter lists modulo top-level `const` qualifiers. -/
-def paramDeclsMatchPrep (a b : List ParamDecl) : Bool :=
-  a.length == b.length &&
-  (a.zip b).all fun (pa, pb) =>
-    { pa.ty with isConst := false } == { pb.ty with isConst := false }
-
-private partial def collectLocalNamesStmt (acc : Std.HashSet String)
-    (s : CppStmt) : Std.HashSet String :=
-  let acc1 := match s with
-    | .decl _ nm _ | .autoDecl _ nm _ | .ctorDecl _ nm _
-    | .tryStmt _ nm _ | .rangeFor _ nm _ _ => acc.insert nm
-    | .structBindDecl _ _ vars _ =>
-      vars.foldl (fun a v => if v.isDiscard then a else a.insert v.name) acc
-    | .callStmt tgts _ _ _ =>
-      tgts.foldl (fun a t => match t with | .decl _ nm => a.insert nm | _ => a) acc
-    | _ => acc
-  AstMap.foldStmtChildren (fun a _ => a) (fun a _ => a) collectLocalNamesStmt acc1 s
-
-/-- Collect all parameter and local variable names declared anywhere in `body`. -/
-def collectBodyLocalNames (params : List ParamDecl) (body : List CppStmt) : Std.HashSet String :=
-  let pSet := params.foldl (fun a p => match p.name with | some nm => a.insert nm | none => a) {}
-  body.foldl collectLocalNamesStmt pSet
-
-/-- Collect all data-member names across every class in `sym`. -/
-def allClassFieldNames (sym : SymbolTable) : Std.HashSet String :=
-  sym.classes.toList.foldl (fun acc (_, ci) =>
-    ci.fields.foldl (fun a f => if f.name == "__base" then a else a.insert f.name) acc) {}
-
-private def shortSymNamePrep (nm : String) : String :=
-  (nm.splitOn "__").getLastD nm
-
-private partial def unwrapCastTypedefPrep (sym : SymbolTable) (qt : QualType)
-    (fuel : Nat := 8) : QualType :=
-  if fuel == 0 then qt
-  else match qt.ty with
-  | .named p _ =>
-    let nm := manglePath p
-    match sym.typedefs.get? nm with
-    | some tgt => unwrapCastTypedefPrep sym { tgt with isConst := qt.isConst || tgt.isConst }
-        (fuel - 1)
-    | none =>
-      match p with
-      | [short] =>
-        match sym.typedefs.toList.find? (fun (k, _) => shortSymNamePrep k == short) with
-        | some (_, tgt) =>
-          unwrapCastTypedefPrep sym { tgt with isConst := qt.isConst || tgt.isConst } (fuel - 1)
-        | none => qt
-      | _ => qt
-  | _ => qt
-
-private partial def qualTypeHasMutableFieldInCast (sym : SymbolTable) (qt : QualType)
-    (fuel : Nat := 16) : Bool :=
-  if fuel == 0 then true
-  else if qualTypeHasMutableField sym qt fuel then true
-  else match qt.ty with
-  | .array e _ => qualTypeHasMutableFieldInCast sym e (fuel - 1)
-  | .anonAggregate _ flds =>
-    flds.any fun f => f.isMutable || qualTypeHasMutableFieldInCast sym f.ty (fuel - 1)
-  | .structTag [short] _ | .unionTag [short] _ | .named [short] _ =>
-    if sym.classes.contains short || sym.typedefs.contains short then false
-    else
-      sym.classes.toList.any (fun (k, ci) =>
-        shortSymNamePrep k == short && classHasMutableField sym ci.fields (fuel - 1)) ||
-      sym.typedefs.toList.any (fun (k, tgt) =>
-        shortSymNamePrep k == short && qualTypeHasMutableFieldInCast sym tgt (fuel - 1))
-  | _ => false
-
-private def isMutablePtrCastTarget (sym : SymbolTable) (tgt : QualType) : Bool :=
-  let qt := unwrapCastTypedefPrep sym tgt
-  match qt.ty with
-  | .ptr inner | .ref inner =>
-    !inner.isConst || qualTypeHasMutableFieldInCast sym inner
-  | _ => false
-
-/-- True iff `e` contains a `reinterpret_cast`, `static_cast`, or C-style cast to a non-const
-pointer/reference type or to a pointer/reference to a type with `mutable` fields. -/
-partial def exprHasMutablePtrCast (sym : SymbolTable) : CppExpr → Bool
-  | .reinterpretCast tgt sub | .staticCast tgt sub | .cast tgt sub =>
-    isMutablePtrCastTarget sym tgt || exprHasMutablePtrCast sym sub
-  | e => AstMap.anyExprChildren (exprHasMutablePtrCast sym) e
-
-private def lvalHasMutablePtrCast (sym : SymbolTable) (lv : CppLVal) : Bool :=
-  AstMap.anyLValExprs (exprHasMutablePtrCast sym) lv
-
-/-- True iff `s` contains any cast to a non-const or `mutable`-bearing pointer/reference type. -/
-partial def stmtHasMutablePtrCast (sym : SymbolTable) (s : CppStmt) : Bool :=
-  AstMap.anyStmtChildren (exprHasMutablePtrCast sym) (lvalHasMutablePtrCast sym)
-    (stmtHasMutablePtrCast sym) s
-
-private partial def clsTagsOfQualPrep (qt : QualType) (fuel : Nat := 12) : List String :=
-  if fuel == 0 then []
-  else match qt.stripRef.ty with
-    | .structTag p _ | .unionTag p _ | .named p _ =>
-      let full := manglePath p
-      match p.getLast? with
-      | some last => if last == full then [full] else [full, last]
-      | none => if full.isEmpty then [] else [full]
-    | .array elem _ | .optional elem | .uniquePtr elem | .boringArray elem
-    | .inplaceVector elem _ =>
-      clsTagsOfQualPrep elem (fuel - 1)
-    | .expected ok err =>
-      dedupStr (clsTagsOfQualPrep ok (fuel - 1) ++ clsTagsOfQualPrep err (fuel - 1))
-    | .tuple ts =>
-      dedupStr (ts.flatMap fun t => clsTagsOfQualPrep t (fuel - 1))
-    | .anonAggregate _ flds =>
-      dedupStr (flds.flatMap fun f => clsTagsOfQualPrep f.ty (fuel - 1))
-    | _ => []
-
-private def unaryOpTag? : UnaryOp → List String
-  | .neg => ["#op:op_neg"]
-  | .bitnot => ["#op:op_bitnot"]
-  | .lognot => ["#op:op_lognot", "#op:op_bool"]
-  | .deref => ["#op:op_deref"]
-  | _ => []
-
-private def binOpTag? : BinOp → List String
-  | .add => ["#op:op_add"] | .sub => ["#op:op_sub"] | .mul => ["#op:op_mul"]
-  | .div => ["#op:op_div"] | .mod => ["#op:op_mod"]
-  | .bitand => ["#op:op_bitand"] | .bitor => ["#op:op_bitor"] | .bitxor => ["#op:op_bitxor"]
-  | .shl => ["#op:op_shl"] | .shr => ["#op:op_shr"]
-  | .eq => ["#op:op_eq"] | .ne => ["#op:op_ne"] | .lt => ["#op:op_lt"]
-  | .le => ["#op:op_le"] | .gt => ["#op:op_gt"] | .ge => ["#op:op_ge"]
-  | .logand | .logor => ["#op:op_bool"]
-
-/-- Collect direct, operator (`#op:*`), and indirect/callable (`#indirect`) call stems in `e`. -/
-partial def collectDirectCallStemsExpr (locNms allFlds : Std.HashSet String)
-    (e : CppExpr) : List String :=
-  let own : List String := match e with
-    | .unary op _ => unaryOpTag? op
-    | .binary op _ _ => binOpTag? op
-    | .ternary _ _ _ => ["#op:op_bool"]
-    | .cast ty _ | .staticCast ty _ => if ty.ty == .bool then ["#op:op_bool"] else []
-    | .index _ _ => ["#op:op_index"]
-    | .arrow _ _ => ["#op:op_arrow"]
-    | .callExpr _ _ => ["#op:op_call", "#indirect"]
-    | .call fn _ _ =>
-      let rawTok := match fn.getLast? with | some r => [s!"#raw:{r}"] | none => []
-      let indTok := match fn with
-        | [nm] => if locNms.contains nm then ["#op:op_call", "#indirect"] else []
-        | _ => []
-      [manglePath fn] ++ rawTok ++ indTok
-    | .methodCall _ m _ =>
-      let indTok := if allFlds.contains m then ["#op:op_call", "#indirect"] else []
-      [m, s!"#meth:{m}"] ++ indTok
-    | .arrowMethodCall _ m _ =>
-      let indTok := if allFlds.contains m then ["#op:op_call", "#indirect"] else []
-      ["#op:op_arrow", m, s!"#meth:{m}"] ++ indTok
-    | .ctorCall ty _ =>
-      (clsTagsOfQualPrep ty).flatMap fun c => [s!"#ctor:{c}", s!"#dtor:{c}"]
-    | _ => []
-  AstMap.foldExprChildren
-    (fun acc sub => acc ++ collectDirectCallStemsExpr locNms allFlds sub) own e
-
-private partial def collectDirectCallStemsLVal (locNms allFlds : Std.HashSet String) :
-    CppLVal → List String
-  | .index a i =>
-    ["#op:op_index"] ++ collectDirectCallStemsExpr locNms allFlds a ++
-      collectDirectCallStemsExpr locNms allFlds i
-  | .deref p => ["#op:op_deref"] ++ collectDirectCallStemsExpr locNms allFlds p
-  | .arrow p _ => ["#op:op_deref", "#op:op_arrow"] ++ collectDirectCallStemsExpr locNms allFlds p
-  | .dot b _ => collectDirectCallStemsLVal locNms allFlds b
-  | lv => AstMap.foldLValExprs
-      (fun acc e => acc ++ collectDirectCallStemsExpr locNms allFlds e) [] lv
-
-/-- Collect direct, operator (`#op:*`), and indirect/callable (`#indirect`) call stems in `s`. -/
-partial def collectDirectCallStemsStmt (locNms allFlds : Std.HashSet String)
-    (s : CppStmt) : List String :=
-  let own : List String := match s with
-    | .decl ty _ (.expr _) =>
-      let boolTok := if ty.ty == .bool then ["#op:op_bool"] else []
-      let dtorTok := (clsTagsOfQualPrep ty).map fun c => s!"#dtor:{c}"
-      boolTok ++ dtorTok
-    | .decl ty _ .zeroInit | .decl ty _ (.ctorArgs _) | .ctorDecl ty _ _ =>
-      (clsTagsOfQualPrep ty).flatMap fun c => [s!"#ctor:{c}", s!"#dtor:{c}"]
-    | .rangeFor ty _ _ _ =>
-      (clsTagsOfQualPrep ty).flatMap fun c => [s!"#ctor:{c}", s!"#dtor:{c}"]
-    | .ifStmt _ _ _ | .whileStmt _ _ | .doWhileStmt _ _ | .forStmt _ (some _) _ _
-    | .assumeStmt _ | .checkStmt _ _ | .assertStmt _ _ => ["#op:op_bool"]
-    | .assign _ _ _ => ["#op:op_assign"]
-    | .callStmt _ fn _ _ =>
-      let rawTok := match fn.getLast? with | some r => [s!"#raw:{r}"] | none => []
-      let indTok := match fn with
-        | [nm] => if locNms.contains nm then ["#op:op_call", "#indirect"] else []
-        | _ => []
-      [manglePath fn] ++ rawTok ++ indTok
-    | _ => []
-  AstMap.foldStmtChildren
-    (fun acc e => acc ++ collectDirectCallStemsExpr locNms allFlds e)
-    (fun acc lv => acc ++ collectDirectCallStemsLVal locNms allFlds lv)
-    (fun acc st => acc ++ collectDirectCallStemsStmt locNms allFlds st) own s
-
-/-- True iff `e` lets bare `this` escape (beyond direct `this->field` / `this->meth(...)`). -/
-partial def exprHasBareThisEscape : CppExpr → Bool
-  | .thisExpr => true
-  | .arrow .thisExpr _ => false
-  | .arrowMethodCall .thisExpr _ as => as.any exprHasBareThisEscape
-  | e => AstMap.anyExprChildren exprHasBareThisEscape e
-
-/-- True iff `s` lets bare `this` escape (beyond direct `this->field` / `this->meth(...)`). -/
-partial def stmtHasBareThisEscape (s : CppStmt) : Bool :=
-  AstMap.anyStmtChildren exprHasBareThisEscape (fun _ => false) stmtHasBareThisEscape s
 
 /-! ## 1. Address-Taken & Reference-Bound Local Scanner -/
 
@@ -380,99 +85,6 @@ private def constRefNeedsMemBacking (sym : SymbolTable) : Nat → QualType → B
               | none => true
       | _ => true
 
-private def lookupClassInfoByPath? (sym : SymbolTable) (p : List String) : Option ClassInfo :=
-  let key := manglePath p
-  match sym.classes.get? key with
-  | some ci => some ci
-  | none =>
-    match p.getLast? with
-    | some raw =>
-      match sym.classes.toList.filterMap fun (_, ci) =>
-          if ci.rawName == raw then some ci else none with
-      | [ci] => some ci
-      | _ => none
-    | none => none
-
-private def lookupClassOfQualPrep? (sym : SymbolTable) (qt : QualType) : Option ClassInfo :=
-  match qt.stripRef.ty with
-  | .structTag p _ | .unionTag p _ | .named p _ => lookupClassInfoByPath? sym p
-  | _ => none
-
-private def lookupFieldTyInClass? (sym : SymbolTable) (ci : ClassInfo) (fld : String) :
-    Option QualType :=
-  (ci.canonName :: ci.ancestors).findSome? fun anc =>
-    (sym.classes.get? anc).bind fun aci =>
-      (aci.fields.find? fun f => f.name == fld && f.name != "__base").map (·.ty)
-
-private partial def inferSimpleExprTy? (sym : SymbolTable) (localTys : Std.HashMap String QualType)
-    (e : CppExpr) : Option QualType :=
-  match e with
-  | .intLit v suf isDec => some (QualType.plain (cppTypeOfC0Int (intLitType v suf isDec)))
-  | .floatLit _ => some (QualType.plain .f64)
-  | .boolLit _ => some (QualType.plain .bool)
-  | .nullptr => some (QualType.plain .nullptrTy)
-  | .var nm => localTys.get? nm
-  | .cast ty _ | .staticCast ty _ | .reinterpretCast ty _ => some ty
-  | .sizeofTy _ | .sizeofExpr _ | .alignofTy _ | .offsetof _ _ =>
-    some (QualType.plain CppType.u64)
-  | .stdMove sub => (inferSimpleExprTy? sym localTys sub).map (·.stripRef)
-  | .ctorCall ty _ => some { ty with isConst := false }
-  | .field b fld =>
-    (inferSimpleExprTy? sym localTys b).bind fun bt =>
-      (lookupClassOfQualPrep? sym bt).bind fun ci =>
-        lookupFieldTyInClass? sym ci fld
-  | .arrow p fld =>
-    (inferSimpleExprTy? sym localTys p).bind fun pt =>
-      match pt.stripRef.ty with
-      | .ptr inn | .uniquePtr inn =>
-        (lookupClassOfQualPrep? sym inn).bind fun ci =>
-          lookupFieldTyInClass? sym ci fld
-      | _ => none
-  | .index a _ =>
-    (inferSimpleExprTy? sym localTys a).bind fun aty =>
-      match aty.stripRef.ty with
-      | .ptr el | .array el _ | .span el | .boringArray el | .inplaceVector el _ => some el
-      | _ => none
-  | .unary .deref p =>
-    (inferSimpleExprTy? sym localTys p).bind fun pt =>
-      match pt.stripRef.ty with
-      | .ptr inn | .uniquePtr inn => some inn
-      | _ => none
-  | .unary .addrOf sub =>
-    (inferSimpleExprTy? sym localTys sub).map fun st => QualType.plain (.ptr st.stripRef)
-  | .call fn _ _ =>
-    let stem := manglePath fn
-    if fn.length == 1 && fn.head!.startsWith fnRefCtorSentinelPfx then
-      let cls := (fn.head!.drop fnRefCtorSentinelPfx.length).toString
-      some (QualType.plain (.structTag [cls] false))
-    else if fn.length == 1 && fn.head!.startsWith fnRefCallSentinelPfx then
-      let cls := (fn.head!.drop fnRefCallSentinelPfx.length).toString
-      (lookupFnRefSig? sym (QualType.plain (.structTag [cls] false))).map (·.2.1)
-    else match sym.fnByMangled.get? stem with
-      | some fi => some fi.retTy
-      | none =>
-        match sym.fnOverloads.getD stem [] with
-        | [fi] => some fi.retTy
-        | _ =>
-          match fn.getLast? with
-          | some raw =>
-            match sym.fnOverloads.getD raw [] with
-            | [fi] => some fi.retTy
-            | _ => c0BuiltinRetTy? raw
-          | none => none
-  | .methodCall o meth _ | .arrowMethodCall o meth _ =>
-    let isArr := e matches .arrowMethodCall _ _ _
-    (inferSimpleExprTy? sym localTys o).bind fun ot =>
-      let recv? := if isArr then
-          match ot.stripRef.ty with | .ptr inn | .uniquePtr inn => some inn | _ => none
-        else some ot.stripRef
-      recv?.bind fun rt =>
-        (lookupClassOfQualPrep? sym rt).bind fun ci =>
-          match lookupMethodsInHierarchyPrep sym ci.canonName meth with
-          | some (_, _, [mi]) => some mi.retTy
-          | _ => none
-  | _ => none
-
 private partial def inferSimpleLValTy? (sym : SymbolTable) (localTys : Std.HashMap String QualType)
     (lv : CppLVal) : Option QualType :=
   match lv with
@@ -498,40 +110,6 @@ private partial def inferSimpleLValTy? (sym : SymbolTable) (localTys : Std.HashM
     (inferSimpleExprTy? sym localTys b).bind fun bt =>
       (lookupClassOfQualPrep? sym bt).bind fun ci => lookupFieldTyInClass? sym ci fld
 
-private def deduceSimpleAutoTy? (sym : SymbolTable) (localTys : Std.HashMap String QualType)
-    (declTy : QualType) (initE : CppExpr) : Option QualType :=
-  (inferSimpleExprTy? sym localTys initE).map fun ti =>
-    let iv := ti.stripRef
-    match declTy.ty with
-    | .auto => { ty := iv.ty, isConst := declTy.isConst }
-    | .ref inner =>
-      if inner.ty == .auto then
-        QualType.plain (.ref { ty := iv.ty, isConst := inner.isConst || iv.isConst })
-      else declTy
-    | .ptr inner =>
-      if inner.ty == .auto then
-        match iv.ty with
-        | .ptr pEl | .array pEl _ =>
-          { ty := .ptr { pEl with isConst := inner.isConst || pEl.isConst },
-            isConst := declTy.isConst }
-        | _ => declTy
-      else declTy
-    | _ => declTy
-
-private partial def collectLocalDeclTysStmt (sym : SymbolTable)
-    (acc : Std.HashMap String QualType) (s : CppStmt) : Std.HashMap String QualType :=
-  let acc1 := match s with
-    | .decl ty nm _ | .ctorDecl ty nm _ => acc.insert nm ty
-    | .autoDecl declTy nm initE =>
-      match deduceSimpleAutoTy? sym acc declTy initE with
-      | some dt => acc.insert nm dt
-      | none => acc
-    | .callStmt tgts _ _ _ =>
-      tgts.foldl (fun a t => match t with | .decl dty nm => a.insert nm dty | _ => a) acc
-    | .rangeFor ty nm _ _ => if !ty.hasAuto then acc.insert nm ty else acc
-    | _ => acc
-  AstMap.foldStmtChildren (fun a _ => a) (fun a _ => a) (collectLocalDeclTysStmt sym) acc1 s
-
 private def refDeclNeedsMemBacking (sym : SymbolTable) (localTys : Std.HashMap String QualType)
     (inner : QualType) (initE : CppExpr) : Bool :=
   if !inner.isConst then true
@@ -547,27 +125,93 @@ private partial def exprHasMemBranch : CppExpr → Bool
   | .ternary _ t f => exprHasMemBranch t || exprHasMemBranch f
   | _ => false
 
-private partial def stmtTakesAddrIn (sym : SymbolTable) (localTys : Std.HashMap String QualType)
-    (state : Std.HashSet String × List (String × String))
-    (s : CppStmt) : Std.HashSet String × List (String × String) :=
-  let (acc0, edges0) := state
-  let (acc1, edges1) := match s with
-    | .decl ty refNm (.expr initE) | .autoDecl ty refNm initE =>
-      match ty.ty with
-      | .ref inner =>
-        let roots := rootVarsOfFieldChain initE
-        let forceMemTernary := (initE matches .ternary _ _ _) && exprHasMemBranch initE
-        if forceMemTernary || refDeclNeedsMemBacking sym localTys inner initE then
-          (roots.foldl Std.HashSet.insert acc0, edges0)
-        else
-          (acc0, roots.foldl (fun es nm => (refNm, nm) :: es) edges0)
+private def updateLocalTysForStmt (sym : SymbolTable) (localTys : Std.HashMap String QualType)
+    (s : CppStmt) : Std.HashMap String QualType :=
+  match s with
+  | .decl ty nm _ | .ctorDecl ty nm _ => localTys.insert nm ty
+  | .autoDecl declTy nm initE =>
+    match deduceSimpleAutoTy? sym localTys declTy initE with
+    | some dt => localTys.insert nm dt
+    | none => localTys.erase nm
+  | .structBindDecl _ _ vars initE => bindStructBindLocalTys sym localTys vars initE
+  | .callStmt tgts _ _ _ =>
+    tgts.foldl (fun a t => match t with | .decl dty nm => a.insert nm dty | _ => a) localTys
+  | .tryStmt ty nm _ => if !ty.hasAuto then localTys.insert nm ty else localTys.erase nm
+  | _ => localTys
+
+mutual
+  private partial def stmtTakesAddrScopedList (sym : SymbolTable)
+      (localTys0 : Std.HashMap String QualType)
+      (state0 : Std.HashSet String × List (String × String)) (ss : List CppStmt) :
+      (Std.HashSet String × List (String × String)) × Std.HashMap String QualType :=
+    ss.foldl (fun (st, lt) s => stmtTakesAddrScoped sym lt st s) (state0, localTys0)
+
+  private partial def stmtTakesAddrScoped (sym : SymbolTable)
+      (localTys : Std.HashMap String QualType)
+      (state : Std.HashSet String × List (String × String)) (s : CppStmt) :
+      (Std.HashSet String × List (String × String)) × Std.HashMap String QualType :=
+    let (acc0, edges0) := state
+    let (acc1, edges1) := match s with
+      | .decl ty refNm (.expr initE) | .autoDecl ty refNm initE =>
+        match ty.ty with
+        | .ref inner =>
+          let roots := rootVarsOfFieldChain initE
+          let forceMemTernary := (initE matches .ternary _ _ _) && exprHasMemBranch initE
+          if forceMemTernary || refDeclNeedsMemBacking sym localTys inner initE then
+            (roots.foldl Std.HashSet.insert acc0, edges0)
+          else
+            (acc0, roots.foldl (fun es nm => (refNm, nm) :: es) edges0)
+        | _ => (acc0, edges0)
       | _ => (acc0, edges0)
-    | _ => (acc0, edges0)
-  AstMap.foldStmtChildren
-    (fun (a, es) e => (exprTakesAddrIn a e, es))
-    (fun (a, es) lv => (lvalTakesAddrIn a lv, es))
-    (stmtTakesAddrIn sym localTys)
-    (acc1, edges1) s
+    match s with
+    | .block ss =>
+      let (st', _) := stmtTakesAddrScopedList sym localTys (acc1, edges1) ss
+      (st', localTys)
+    | .ifStmt c t e? | .ifConstexprStmt c t e? =>
+      let st1 := (exprTakesAddrIn acc1 c, edges1)
+      let (st2, _) := stmtTakesAddrScoped sym localTys st1 t
+      let st3 := match e? with
+        | some el => (stmtTakesAddrScoped sym localTys st2 el).1
+        | none => st2
+      (st3, localTys)
+    | .whileStmt c b =>
+      let st1 := (exprTakesAddrIn acc1 c, edges1)
+      let (st2, _) := stmtTakesAddrScoped sym localTys st1 b
+      (st2, localTys)
+    | .doWhileStmt b c =>
+      let (st1, _) := stmtTakesAddrScoped sym localTys (acc1, edges1) b
+      ((exprTakesAddrIn st1.1 c, st1.2), localTys)
+    | .forStmt i? c? st? b =>
+      let (st1, forTys) := match i? with
+        | some (.block ss) => stmtTakesAddrScopedList sym localTys (acc1, edges1) ss
+        | some i => stmtTakesAddrScoped sym localTys (acc1, edges1) i
+        | none => ((acc1, edges1), localTys)
+      let st2 := match c? with | some c => (exprTakesAddrIn st1.1 c, st1.2) | none => st1
+      let st3 := match st? with
+        | some stepS => (stmtTakesAddrScoped sym forTys st2 stepS).1
+        | none => st2
+      let (st4, _) := stmtTakesAddrScoped sym forTys st3 b
+      (st4, localTys)
+    | .rangeFor ty nm rangeE b =>
+      let st1 := (exprTakesAddrIn acc1 rangeE, edges1)
+      let forTys := if !ty.hasAuto then localTys.insert nm ty else localTys.erase nm
+      let (st2, _) := stmtTakesAddrScoped sym forTys st1 b
+      (st2, localTys)
+    | .switchStmt sc arms =>
+      let st0 := (exprTakesAddrIn acc1 sc, edges1)
+      let stEnd := arms.foldl (fun st arm =>
+        let stV := arm.vals.foldl (fun (a, es) v => (exprTakesAddrIn a v, es)) st
+        (stmtTakesAddrScopedList sym localTys stV arm.body).1) st0
+      (stEnd, localTys)
+    | .labelStmt _ inner =>
+      stmtTakesAddrScoped sym localTys (acc1, edges1) inner
+    | _ =>
+      let st' := AstMap.foldStmtChildren
+        (fun (a, es) e => (exprTakesAddrIn a e, es))
+        (fun (a, es) lv => (lvalTakesAddrIn a lv, es))
+        (fun st _ => st) (acc1, edges1) s
+      (st', updateLocalTysForStmt sym localTys s)
+end
 
 private def propagateValRefEdges (edges : List (String × String))
     (acc0 : Std.HashSet String) : Std.HashSet String :=
@@ -644,6 +288,21 @@ private def markCallArgsForCallableTy (sym : SymbolTable) (includeFnRef : Bool)
       | none => acc0
     | none => acc0
 
+private def markCtorRefCallArgs (sym : SymbolTable) (includeFnRef : Bool) (ci : ClassInfo)
+    (forceMemThis : Bool) (acc0 : Std.HashSet String) (args : List CppExpr) :
+    Std.HashSet String :=
+  let useMem := ci.kind == .memOnly || forceMemThis
+  let thisP : ParamDecl :=
+    { ty := QualType.plain (.ptr (QualType.plain (.structTag [ci.canonName] false)))
+      name := some "c0_this" }
+  ci.ctors.foldl (fun a ctor =>
+    let ctorMut := ctorHasMutableReinterpret sym ctor.mangledName
+    let a1 := markRefCallArgs sym includeFnRef ctorMut (QualType.plain .void) a ctor.params args
+    if useMem then
+      markRefCallArgs sym includeFnRef ctorMut (QualType.plain .void) a1
+        (thisP :: ctor.params) (.thisExpr :: args)
+    else a1) acc0
+
 private def scanRefCallCallee (sym : SymbolTable) (localTys : Std.HashMap String QualType)
     (includeFnRef : Bool) (acc0 : Std.HashSet String) (fn : List String)
     (args : List CppExpr) : Std.HashSet String :=
@@ -681,8 +340,11 @@ private def scanRefCallCallee (sym : SymbolTable) (localTys : Std.HashMap String
           else sym.fnByMangled.toList.filterMap fun (_, fi) =>
             if fi.rawName == raw then some fi else none
         | none => []
-  cands.foldl (fun a fi =>
+  let accFns := cands.foldl (fun a fi =>
     markRefCallArgs sym includeFnRef fi.hasMutableReinterpret fi.retTy a fi.params args) accLoc
+  match lookupClassInfoByPath? sym fn with
+  | some ci => markCtorRefCallArgs sym includeFnRef ci false accFns args
+  | none => accFns
 
 private def classHasNonConstArrowOp (sym : SymbolTable) (ci : ClassInfo) : Bool :=
   (ci.canonName :: ci.ancestors).any fun anc =>
@@ -752,10 +414,7 @@ private partial def scanRefCallExpr (sym : SymbolTable) (localTys : Std.HashMap 
         match ty.stripRef.ty with
         | .structTag p _ | .named p _ =>
           match lookupClassInfoByPath? sym p with
-          | some ci =>
-            ci.ctors.foldl (fun a ctor =>
-              markRefCallArgs sym includeFnRef false (QualType.plain .void) a
-                ctor.params args) accF
+          | some ci => markCtorRefCallArgs sym includeFnRef ci false accF args
           | none => accF
         | _ => accF
       | _ => acc0
@@ -770,51 +429,104 @@ private partial def scanRefCallLVal (sym : SymbolTable) (localTys : Std.HashMap 
     scanRefCallExpr sym localTys includeFnRef acc1 obj
   | _ => AstMap.foldLValExprs (scanRefCallExpr sym localTys includeFnRef) acc0 lv
 
-private partial def scanRefCallStmt (sym : SymbolTable) (localTys : Std.HashMap String QualType)
-    (includeFnRef : Bool) (acc0 : Std.HashSet String) (s : CppStmt) : Std.HashSet String :=
-  let acc1 := match s with
-    | .callStmt _ fn _ args => scanRefCallCallee sym localTys includeFnRef acc0 fn args
-    | .ctorDecl ty _ args | .decl ty _ (.ctorArgs args) =>
-      let accF :=
-        if includeFnRef && ((isFnRefType? ty).isSome || isFnRefStructQual ty) then
-          args.foldl (fun a arg =>
-            match rootVarOfFieldChain? arg with | some nm => a.insert nm | none => a) acc0
-        else acc0
-      match ty.stripRef.ty with
-      | .structTag p _ | .named p _ =>
-        match lookupClassInfoByPath? sym p with
-        | some ci =>
-          ci.ctors.foldl (fun a ctor =>
-            markRefCallArgs sym includeFnRef false (QualType.plain .void) a
-              ctor.params args) accF
-        | none => accF
-      | _ => accF
-    | .decl ty _ (.expr initE) =>
-      let isFnRef := includeFnRef && ((isFnRefType? ty).isSome || isFnRefStructQual ty)
-      if isFnRef then
-        match rootVarOfFieldChain? initE with
-        | some nm => acc0.insert nm
-        | none => acc0
-      else acc0
-    | .assign lv none rhs =>
-      let accR := match rhs with
-        | .call [fn] _ args =>
-          if includeFnRef && fn.startsWith "__cpp0_fnref_bind" then
+mutual
+  private partial def scanRefCallScopedList (sym : SymbolTable)
+      (localTys0 : Std.HashMap String QualType) (includeFnRef : Bool)
+      (acc0 : Std.HashSet String) (ss : List CppStmt) :
+      Std.HashSet String × Std.HashMap String QualType :=
+    ss.foldl (fun (acc, lt) s => scanRefCallScoped sym lt includeFnRef acc s) (acc0, localTys0)
+
+  private partial def scanRefCallScoped (sym : SymbolTable)
+      (localTys : Std.HashMap String QualType) (includeFnRef : Bool)
+      (acc0 : Std.HashSet String) (s : CppStmt) :
+      Std.HashSet String × Std.HashMap String QualType :=
+    let acc1 := match s with
+      | .callStmt _ fn _ args => scanRefCallCallee sym localTys includeFnRef acc0 fn args
+      | .ctorDecl ty nm args | .decl ty nm (.ctorArgs args) =>
+        let accF :=
+          if includeFnRef && ((isFnRefType? ty).isSome || isFnRefStructQual ty) then
             args.foldl (fun a arg =>
               match rootVarOfFieldChain? arg with | some nm => a.insert nm | none => a) acc0
           else acc0
-        | _ => acc0
-      let lvIsFnRef := includeFnRef && match inferSimpleLValTy? sym localTys lv with
-        | some lty => (isFnRefType? lty).isSome || isFnRefStructQual lty
-        | none => false
-      if lvIsFnRef then
-        match rootVarOfFieldChain? rhs with
-        | some nm => accR.insert nm
-        | none => accR
-      else accR
-    | _ => acc0
-  AstMap.foldStmtChildren (scanRefCallExpr sym localTys includeFnRef)
-    (scanRefCallLVal sym localTys includeFnRef) (scanRefCallStmt sym localTys includeFnRef) acc1 s
+        match ty.stripRef.ty with
+        | .structTag p _ | .named p _ =>
+          match lookupClassInfoByPath? sym p with
+          | some ci => markCtorRefCallArgs sym includeFnRef ci (acc0.contains nm) accF args
+          | none => accF
+        | _ => accF
+      | .decl ty _ (.expr initE) =>
+        let isFnRef := includeFnRef && ((isFnRefType? ty).isSome || isFnRefStructQual ty)
+        if isFnRef then
+          match rootVarOfFieldChain? initE with
+          | some nm => acc0.insert nm
+          | none => acc0
+        else acc0
+      | .assign lv none rhs =>
+        let accR := match rhs with
+          | .call [fn] _ args =>
+            if includeFnRef && fn.startsWith "__cpp0_fnref_bind" then
+              args.foldl (fun a arg =>
+                match rootVarOfFieldChain? arg with | some nm => a.insert nm | none => a) acc0
+            else acc0
+          | _ => acc0
+        let lvIsFnRef := includeFnRef && match inferSimpleLValTy? sym localTys lv with
+          | some lty => (isFnRefType? lty).isSome || isFnRefStructQual lty
+          | none => false
+        if lvIsFnRef then
+          match rootVarOfFieldChain? rhs with
+          | some nm => accR.insert nm
+          | none => accR
+        else accR
+      | _ => acc0
+    match s with
+    | .block ss =>
+      let (a', _) := scanRefCallScopedList sym localTys includeFnRef acc1 ss
+      (a', localTys)
+    | .ifStmt c t e? | .ifConstexprStmt c t e? =>
+      let a1 := scanRefCallExpr sym localTys includeFnRef acc1 c
+      let (a2, _) := scanRefCallScoped sym localTys includeFnRef a1 t
+      let a3 := match e? with
+        | some el => (scanRefCallScoped sym localTys includeFnRef a2 el).1
+        | none => a2
+      (a3, localTys)
+    | .whileStmt c b =>
+      let a1 := scanRefCallExpr sym localTys includeFnRef acc1 c
+      let (a2, _) := scanRefCallScoped sym localTys includeFnRef a1 b
+      (a2, localTys)
+    | .doWhileStmt b c =>
+      let (a1, _) := scanRefCallScoped sym localTys includeFnRef acc1 b
+      (scanRefCallExpr sym localTys includeFnRef a1 c, localTys)
+    | .forStmt i? c? st? b =>
+      let (a1, forTys) := match i? with
+        | some (.block ss) => scanRefCallScopedList sym localTys includeFnRef acc1 ss
+        | some i => scanRefCallScoped sym localTys includeFnRef acc1 i
+        | none => (acc1, localTys)
+      let a2 := match c? with
+        | some c => scanRefCallExpr sym forTys includeFnRef a1 c
+        | none => a1
+      let a3 := match st? with
+        | some stepS => (scanRefCallScoped sym forTys includeFnRef a2 stepS).1
+        | none => a2
+      let (a4, _) := scanRefCallScoped sym forTys includeFnRef a3 b
+      (a4, localTys)
+    | .rangeFor ty nm rangeE b =>
+      let a1 := scanRefCallExpr sym localTys includeFnRef acc1 rangeE
+      let forTys := if !ty.hasAuto then localTys.insert nm ty else localTys.erase nm
+      let (a2, _) := scanRefCallScoped sym forTys includeFnRef a1 b
+      (a2, localTys)
+    | .switchStmt sc arms =>
+      let a0 := scanRefCallExpr sym localTys includeFnRef acc1 sc
+      let aEnd := arms.foldl (fun a arm =>
+        let aV := arm.vals.foldl (scanRefCallExpr sym localTys includeFnRef) a
+        (scanRefCallScopedList sym localTys includeFnRef aV arm.body).1) a0
+      (aEnd, localTys)
+    | .labelStmt _ inner =>
+      scanRefCallScoped sym localTys includeFnRef acc1 inner
+    | _ =>
+      let a' := AstMap.foldStmtChildren (scanRefCallExpr sym localTys includeFnRef)
+        (scanRefCallLVal sym localTys includeFnRef) (fun a _ => a) acc1 s
+      (a', updateLocalTysForStmt sym localTys s)
+end
 
 /-- Scan statement list `ss` for every variable name whose address is taken (`&x`, `&x.f`) or
 that is bound directly to a memory-backed local reference or passed to a function/method/ctor
@@ -823,9 +535,8 @@ Note: only class/struct/union locals (NOT scalars) are promoted by callers, pres
 `&scalar` fail-closed diagnostics! -/
 def collectAddrTakenInStmts (sym : SymbolTable) (ss : List CppStmt)
     (includeFnRef : Bool := true) : Std.HashSet String :=
-  let localTys := ss.foldl (collectLocalDeclTysStmt sym) {}
-  let (base, valRefEdges) := ss.foldl (stmtTakesAddrIn sym localTys) ({}, [])
-  let withCalls := ss.foldl (scanRefCallStmt sym localTys includeFnRef) base
+  let ((base, valRefEdges), _) := stmtTakesAddrScopedList sym {} ({}, []) ss
+  let (withCalls, _) := scanRefCallScopedList sym {} includeFnRef base ss
   propagateValRefEdges valRefEdges withCalls
 
 /-! ## 2. Scope-Depth & Points-To Escape Checker (`checkNoStackPointerEscape`) -/
@@ -850,12 +561,14 @@ private structure EscapeCtx : Type where
   localRefs : Std.HashSet String := {}
   localArrays : Std.HashSet String := {}
   localInplaceVecs : Std.HashSet String := {}
+  localTys : Std.HashMap String QualType := {}
   taintedDepth : Std.HashMap String Nat := {}
   refAddrDepth : Std.HashMap String Nat := {}
   targetMinDepth : Std.HashMap String Nat := {}
   pointsTo : Std.HashMap String (Std.HashSet String) := {}
   pointsToUnknown : Std.HashSet String := {}
   declaredInScope : Std.HashSet String := {}
+  addrTakenLocals : Std.HashSet String := {}
   anyDerefStackStore : Option Nat := none
   labelStates : Std.HashMap String EscapeLabelState := {}
 
@@ -981,10 +694,18 @@ private partial def rootVarOfExpr? : CppExpr → Option String
   | .reinterpretCast _ b | .stdMove b => rootVarOfExpr? b
   | _ => none
 
-private def fldIsInlineArrInSym (sym : SymbolTable) (fld : String) : Bool :=
-  sym.classes.toList.any fun (_, ci) =>
-    ci.fields.any fun f => f.name == fld &&
-      ((f.ty.ty matches .array _ _) || isInplaceVecQual f.ty)
+private def isInlineArrayExprEsc (ctx : EscapeCtx) (e : CppExpr) : Bool :=
+  match inferSimpleExprTy? ctx.sym ctx.localTys e with
+  | some ty =>
+    !ty.isAnyRef &&
+    match unwrapCastTypedefPrep ctx.sym ty with
+    | some u => (u.ty matches .array _ _) || isInplaceVecQual u
+    | none => false
+  | none =>
+    match e with
+    | .var nm => ctx.localArrays.contains nm || ctx.localInplaceVecs.contains nm
+    | .field _ fld | .arrow _ fld => fldIsInlineArrInSym ctx.sym fld
+    | _ => false
 
 private def resolveMethodFnInfo? (sym : SymbolTable) (meth : String) : Option FnInfo :=
   let realM := stripVDispTag meth
@@ -1015,8 +736,30 @@ mutual
     | .binary .add l r => exprMayCarryNonLocalPtr ctx l || exprMayCarryNonLocalPtr ctx r
     | .binary .sub l r => exprMayCarryNonLocalPtr ctx l || exprMayCarryNonLocalPtr ctx r
     | .ternary _ t f => exprMayCarryNonLocalPtr ctx t || exprMayCarryNonLocalPtr ctx f
-    | .field b _ => exprMayCarryNonLocalPtr ctx b
-    | .arrow _ _ | .unary .deref _ | .index _ _ | .call _ _ _ | .callExpr _ _
+    | .field b fld =>
+      if fldIsCArrayInSym ctx.sym fld then lvalTargetMinDepth ctx b == 0
+      else exprMayCarryNonLocalPtr ctx b
+    | .optSome _ v | .expOk _ _ (some v) | .expErr _ _ v | .spanMake _ v _ =>
+      exprMayCarryNonLocalPtr ctx v
+    | .stdCall fn _ args =>
+      if isPureNonPtrStdCall fn then false
+      else if isPassThrough1StdCall fn || fn == "bssl_make_span" ||
+          fn == "bssl_make_const_span" then
+        (args.head?.map (exprMayCarryNonLocalPtr ctx)).getD false
+      else if isMultiArgValueStdCall fn then
+        (stdCallValueArgs fn args).any (exprMayCarryNonLocalPtr ctx)
+      else true
+    | .ctorCall _ args | .tupleLit args => args.any (exprMayCarryNonLocalPtr ctx)
+    | .call fn _ args =>
+      let fnNm := manglePath fn
+      if (fnNm.splitOn "__ctor").length > 1 then
+        let ps? := lookupCtorParamsPrep? ctx.sym fnNm
+        (List.range args.length).any fun k =>
+          let a := args[k]!
+          let isRefP := (ps?.bind (·[k]?)).map (·.ty.isAnyRef) == some true
+          exprMayCarryNonLocalPtr ctx a || (isRefP && lvalTargetMinDepth ctx a == 0)
+      else true
+    | .arrow _ _ | .unary .deref _ | .index _ _ | .callExpr _ _
     | .methodCall _ _ _ | .arrowMethodCall _ _ _ => true
     | _ => false
 
@@ -1027,10 +770,29 @@ mutual
         (ctx.targetMinDepth.getD nm 0 > 0 && !ctx.nonLocalPtrs.contains nm &&
           !ctx.paramPtrs.contains nm && !ctx.paramRefs.contains nm)
     | .field b fld =>
-      fldIsInlineArrInSym ctx.sym fld && lvalTargetMinDepth ctx b > 0
+      fldIsCArrayInSym ctx.sym fld && lvalTargetMinDepth ctx b > 0
     | .unary .addrOf sub => lvalTargetMinDepth ctx sub > 0
-    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s =>
+    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s
+    | .optSome _ s | .expOk _ _ (some s) | .expErr _ _ s | .spanMake _ s _ =>
       exprIsPureLocalPtr ctx s
+    | .ctorCall _ args | .tupleLit args =>
+      let ptrAs := args.filter fun a =>
+        (exprStackDepth ctx a).isSome || exprMayCarryNonLocalPtr ctx a
+      !ptrAs.isEmpty && ptrAs.all (exprIsPureLocalPtr ctx)
+    | .call fn _ args =>
+      if (manglePath fn |>.splitOn "__ctor").length > 1 then
+        let ptrAs := args.filter fun a =>
+          (exprStackDepth ctx a).isSome || exprMayCarryNonLocalPtr ctx a
+        !ptrAs.isEmpty && ptrAs.all (exprIsPureLocalPtr ctx)
+      else false
+    | .stdCall fn _ args =>
+      if isPassThrough1StdCall fn || fn == "bssl_make_span" ||
+          fn == "bssl_make_const_span" then
+        (args.head?.map (exprIsPureLocalPtr ctx)).getD false
+      else if isMultiArgValueStdCall fn then
+        let vs := stdCallValueArgs fn args
+        !vs.isEmpty && vs.all (exprIsPureLocalPtr ctx)
+      else false
     | .binary .add l r =>
       (exprIsPureLocalPtr ctx l && !exprMayCarryNonLocalPtr ctx r) ||
       (exprIsPureLocalPtr ctx r && !exprMayCarryNonLocalPtr ctx l)
@@ -1049,7 +811,41 @@ mutual
           ctx.paramRefs.contains nm then 0
       else ctx.targetMinDepth.getD nm 0
     | .unary .addrOf sub => lvalTargetMinDepth ctx sub
-    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s => exprTargetMinDepth ctx s
+    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s
+    | .optSome _ s | .expOk _ _ (some s) | .expErr _ _ s | .spanMake _ s _ =>
+      exprTargetMinDepth ctx s
+    | .ctorCall _ args | .tupleLit args =>
+      let ptrAs := args.filter fun a =>
+        (exprStackDepth ctx a).isSome || exprMayCarryNonLocalPtr ctx a
+      match ptrAs with
+      | [] => 0
+      | a0 :: rest =>
+        rest.foldl (fun m a => Nat.min m (exprTargetMinDepth ctx a)) (exprTargetMinDepth ctx a0)
+    | .call fn _ args =>
+      let fnNm := manglePath fn
+      if (fnNm.splitOn "__ctor").length > 1 then
+        let ps? := lookupCtorParamsPrep? ctx.sym fnNm
+        let ds := (List.range args.length).filterMap fun k =>
+          let a := args[k]!
+          let isRefP := (ps?.bind (·[k]?)).map (·.ty.isAnyRef) == some true
+          if isRefP then some (lvalTargetMinDepth ctx a)
+          else if (exprStackDepth ctx a).isSome || exprMayCarryNonLocalPtr ctx a then
+            some (exprTargetMinDepth ctx a)
+          else none
+        match ds with
+        | [] => 0
+        | d0 :: rest => rest.foldl Nat.min d0
+      else 0
+    | .stdCall fn _ args =>
+      if isPassThrough1StdCall fn || fn == "bssl_make_span" ||
+          fn == "bssl_make_const_span" then
+        (args.head?.map (exprTargetMinDepth ctx)).getD 0
+      else if isMultiArgValueStdCall fn then
+        match stdCallValueArgs fn args with
+        | [] => 0
+        | a0 :: rest =>
+          rest.foldl (fun m a => Nat.min m (exprTargetMinDepth ctx a)) (exprTargetMinDepth ctx a0)
+      else 0
     | .binary .add l r =>
       if exprIsPureLocalPtr ctx l && !exprMayCarryNonLocalPtr ctx r then exprTargetMinDepth ctx l
       else if exprIsPureLocalPtr ctx r && !exprMayCarryNonLocalPtr ctx l then
@@ -1060,7 +856,7 @@ mutual
       else exprTargetMinDepth ctx l
     | .ternary _ t f => Nat.min (exprTargetMinDepth ctx t) (exprTargetMinDepth ctx f)
     | .field b fld =>
-      if fldIsInlineArrInSym ctx.sym fld then lvalTargetMinDepth ctx b else 0
+      if fldIsCArrayInSym ctx.sym fld then lvalTargetMinDepth ctx b else 0
     | _ => 0
 
   /-- Covariant MINIMUM scope depth of the storage addressed by lvalue `e` (`0` = non-local).
@@ -1073,22 +869,92 @@ mutual
       else ctx.localDepth.getD nm 0
     | .field b _ => lvalTargetMinDepth ctx b
     | .index arr _ =>
-      match arr with
-      | .var nm =>
-        if ctx.localArrays.contains nm || ctx.localInplaceVecs.contains nm then
-          ctx.localDepth.getD nm 0
-        else exprTargetMinDepth ctx arr
-      | .field b fld =>
-        if fldIsInlineArrInSym ctx.sym fld then lvalTargetMinDepth ctx b
-        else exprTargetMinDepth ctx arr
-      | _ => exprTargetMinDepth ctx arr
+      if isInlineArrayExprEsc ctx arr then lvalTargetMinDepth ctx arr
+      else exprTargetMinDepth ctx arr
     | .unary .deref p | .arrow p _ => exprTargetMinDepth ctx p
+    | .stdCall fn _ (sp :: _) =>
+      if fn == "__cpp_span_idx" || fn == "__cpp_span_at" then exprTargetMinDepth ctx sp else 0
     | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s => lvalTargetMinDepth ctx s
     | .ternary _ t f => Nat.min (lvalTargetMinDepth ctx t) (lvalTargetMinDepth ctx f)
     | _ => 0
 
+  private partial def derefPointsTo (ctx : EscapeCtx) (p : CppExpr) : Std.HashSet String × Bool :=
+    let (pts1, u1) := exprPointsTo ctx p
+    let (pts2, u2) := pts1.toList.foldl (fun (acc, u) nm =>
+      let nu := u || ctx.pointsToUnknown.contains nm || ctx.paramPtrs.contains nm ||
+        ctx.paramRefs.contains nm || ctx.nonLocalPtrs.contains nm
+      (unionSet acc (ctx.pointsTo.getD nm {}), nu)) ({}, u1)
+    (pts2, u2 || pts1.isEmpty)
+
+  private partial def inlineArrElemPointsTo (ctx : EscapeCtx) (e : CppExpr) :
+      Std.HashSet String × Bool :=
+    match e with
+    | .var nm =>
+      if ctx.localArrays.contains nm || ctx.localInplaceVecs.contains nm then
+        (ctx.pointsTo.getD nm {},
+          ctx.pointsToUnknown.contains nm || ctx.nonLocalPtrs.contains nm)
+      else exprPointsTo ctx e
+    | .field b _ => inlineArrElemPointsTo ctx b
+    | .index a _ =>
+      if isInlineArrayExprEsc ctx a then inlineArrElemPointsTo ctx a
+      else exprPointsTo ctx e
+    | _ => exprPointsTo ctx e
+
+  private partial def inlineArrElemStackDepth (ctx : EscapeCtx) (e : CppExpr) : Option Nat :=
+    match e with
+    | .var nm =>
+      if ctx.localArrays.contains nm || ctx.localInplaceVecs.contains nm then
+        ctx.taintedDepth.get? nm
+      else exprStackDepth ctx e
+    | .field b _ => inlineArrElemStackDepth ctx b
+    | .index a _ =>
+      if isInlineArrayExprEsc ctx a then inlineArrElemStackDepth ctx a
+      else exprStackDepth ctx e
+    | _ => exprStackDepth ctx e
+
+  private partial def ctorCallStackDepth (ctx : EscapeCtx) (ty : QualType)
+      (args : List CppExpr) : Option Nat :=
+    if !tyCanCarryPtrOrAddr ctx.sym ty then none
+    else match lookupClassOfQualPrep? ctx.sym ty with
+      | some ci =>
+        let cands := ci.ctors.filter fun c => c.params.length >= args.length
+        if cands.isEmpty then
+          foldMaxOpt (args.map fun a => maxOpt (lvalExprStackDepth ctx a) (exprStackDepth ctx a))
+        else
+          let sums := cands.filterMap fun c =>
+            (lookupSummaryForCall? ctx.sym ctx.fnEffs [c.mangledName]).map (c, ·)
+          if sums.length == cands.length then
+            foldMaxOpt (sums.map fun (c, cs) =>
+              let dDir := cs.paramToRet.map fun idx =>
+                match args[idx]? with
+                | some a =>
+                  let isRefP := (c.params[idx]?).map (·.ty.isAnyRef) == some true
+                  if isRefP then maxOpt (lvalExprStackDepth ctx a) (exprStackDepth ctx a)
+                  else exprStackDepth ctx a
+                | none => none
+              let dDrf := cs.paramDerefToRet.map fun idx =>
+                let isRefP := (c.params[idx]?).map (·.ty.isAnyRef) == some true
+                match args[idx]? with
+                | some a =>
+                  if isRefP then exprStackDepth ctx a
+                  else match a with
+                    | .unary .addrOf sub => exprStackDepth ctx sub
+                    | _ => derefValueStackDepth ctx a
+                | none => none
+              foldMaxOpt (dDir ++ dDrf))
+          else
+            foldMaxOpt ((List.range args.length).map fun k =>
+              let a := args[k]!
+              let anyRef := cands.any fun c => (c.params[k]?).map (·.ty.isAnyRef) == some true
+              if anyRef then maxOpt (lvalExprStackDepth ctx a) (exprStackDepth ctx a)
+              else exprStackDepth ctx a)
+      | none =>
+        foldMaxOpt (args.map fun a => maxOpt (lvalExprStackDepth ctx a) (exprStackDepth ctx a))
+
   private partial def exprPointsTo (ctx : EscapeCtx) (e : CppExpr) : Std.HashSet String × Bool :=
     match e with
+    | .intLit _ _ _ | .floatLit _ | .boolLit _ | .nullptr | .optNone _ | .expOk _ _ none
+    | .sizeofTy _ | .sizeofExpr _ | .alignofTy _ | .offsetof _ _ => ({}, false)
     | .var nm =>
       if ctx.localArrays.contains nm then (({} : Std.HashSet String).insert nm, false)
       else
@@ -1096,14 +962,70 @@ mutual
           ctx.paramRefs.contains nm || ctx.nonLocalPtrs.contains nm
         (ctx.pointsTo.getD nm {}, unk)
     | .unary .addrOf sub => lvalPointsTo ctx sub
-    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s => exprPointsTo ctx s
+    | .unary .deref p | .arrow p _ => derefPointsTo ctx p
+    | .unary .lognot _ => ({}, false)
+    | .unary _ sub =>
+      if exprMayCarryNonLocalPtr ctx sub || (exprStackDepth ctx sub).isSome then
+        exprPointsTo ctx sub
+      else ({}, false)
+    | .field b fld =>
+      if fldIsCArrayInSym ctx.sym fld then lvalPointsTo ctx b else exprPointsTo ctx b
+    | .index arr _ =>
+      if isInlineArrayExprEsc ctx arr then inlineArrElemPointsTo ctx arr
+      else derefPointsTo ctx arr
+    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s
+    | .optSome _ s | .expOk _ _ (some s) | .expErr _ _ s | .spanMake _ s _ =>
+      exprPointsTo ctx s
+    | .ctorCall _ args | .tupleLit args =>
+      let ptrAs := args.filter fun a =>
+        (exprStackDepth ctx a).isSome || exprMayCarryNonLocalPtr ctx a
+      ptrAs.foldl (fun (acc, u) a =>
+        let (ps, ua) := exprPointsTo ctx a
+        (unionSet acc ps, u || ua)) ({}, false)
+    | .call fn _ args =>
+      let fnNm := manglePath fn
+      if (fnNm.splitOn "__ctor").length > 1 then
+        let ps? := lookupCtorParamsPrep? ctx.sym fnNm
+        (List.range args.length).foldl (fun (acc, u) k =>
+          let a := args[k]!
+          let isRefP := (ps?.bind (·[k]?)).map (·.ty.isAnyRef) == some true
+          if isRefP then
+            let (ps2, u2) := lvalPointsTo ctx a
+            (unionSet acc ps2, u || u2)
+          else if (exprStackDepth ctx a).isSome || exprMayCarryNonLocalPtr ctx a then
+            let (ps2, u2) := exprPointsTo ctx a
+            (unionSet acc ps2, u || u2)
+          else (acc, u)) ({}, false)
+      else ({}, true)
+    | .stdCall fn _ args =>
+      if isPureNonPtrStdCall fn then ({}, false)
+      else if fn == "__cpp_span_idx" || fn == "__cpp_span_at" then
+        match args.head? with | some sp => derefPointsTo ctx sp | none => ({}, true)
+      else if isPassThrough1StdCall fn || fn == "bssl_make_span" ||
+          fn == "bssl_make_const_span" then
+        match args.head? with | some a => exprPointsTo ctx a | none => ({}, false)
+      else if isMultiArgValueStdCall fn then
+        (stdCallValueArgs fn args).foldl (fun (acc, u) a =>
+          let (ps, ua) := exprPointsTo ctx a
+          (unionSet acc ps, u || ua)) ({}, false)
+      else ({}, true)
     | .binary .add l r =>
       if exprIsPureLocalPtr ctx l && !exprMayCarryNonLocalPtr ctx r then exprPointsTo ctx l
       else if exprIsPureLocalPtr ctx r && !exprMayCarryNonLocalPtr ctx l then exprPointsTo ctx r
+      else if !exprMayCarryNonLocalPtr ctx l && !exprMayCarryNonLocalPtr ctx r &&
+          (exprStackDepth ctx l).isNone && (exprStackDepth ctx r).isNone then ({}, false)
       else ({}, true)
     | .binary .sub l r =>
       if exprMayCarryNonLocalPtr ctx r || (exprStackDepth ctx r).isSome then ({}, true)
+      else if !exprMayCarryNonLocalPtr ctx l && (exprStackDepth ctx l).isNone then ({}, false)
       else exprPointsTo ctx l
+    | .binary op l r =>
+      match op with
+      | .eq | .ne | .lt | .le | .gt | .ge | .logand | .logor => ({}, false)
+      | _ =>
+        if !exprMayCarryNonLocalPtr ctx l && !exprMayCarryNonLocalPtr ctx r &&
+            (exprStackDepth ctx l).isNone && (exprStackDepth ctx r).isNone then ({}, false)
+        else ({}, true)
     | .ternary _ t f =>
       let (s1, u1) := exprPointsTo ctx t
       let (s2, u2) := exprPointsTo ctx f
@@ -1120,13 +1042,11 @@ mutual
       else ({}, true)
     | .field b _ => lvalPointsTo ctx b
     | .index arr _ =>
-      match arr with
-      | .var nm =>
-        if ctx.localArrays.contains nm || ctx.localInplaceVecs.contains nm then
-          (({} : Std.HashSet String).insert nm, false)
-        else exprPointsTo ctx arr
-      | _ => exprPointsTo ctx arr
+      if isInlineArrayExprEsc ctx arr then lvalPointsTo ctx arr
+      else exprPointsTo ctx arr
     | .unary .deref p | .arrow p _ => exprPointsTo ctx p
+    | .stdCall fn _ (sp :: _) =>
+      if fn == "__cpp_span_idx" || fn == "__cpp_span_at" then exprPointsTo ctx sp else ({}, true)
     | .ternary _ t f =>
       let (s1, u1) := lvalPointsTo ctx t
       let (s2, u2) := lvalPointsTo ctx f
@@ -1140,18 +1060,17 @@ mutual
       else maxOpt (ctx.localDepth.get? nm) (ctx.taintedDepth.get? nm)
     | .field b _ => lvalExprStackDepth ctx b
     | .index arr _ =>
-      match arr with
-      | .var nm =>
-        if ctx.localArrays.contains nm || ctx.localInplaceVecs.contains nm then
-          ctx.localDepth.get? nm
-        else ctx.taintedDepth.get? nm
-      | .field b fld =>
-        if fldIsInlineArrInSym ctx.sym fld then
-          maxOpt (lvalExprStackDepth ctx b) (exprStackDepth ctx arr)
-        else exprStackDepth ctx arr
-      | .index _ _ => maxOpt (lvalExprStackDepth ctx arr) (exprStackDepth ctx arr)
-      | _ => exprStackDepth ctx arr
+      if isInlineArrayExprEsc ctx arr then
+        maxOpt (lvalExprStackDepth ctx arr) (exprStackDepth ctx arr)
+      else exprStackDepth ctx arr
     | .unary .deref p | .arrow p _ => exprStackDepth ctx p
+    | .stdCall fn _ args =>
+      if fn == "__cpp_span_idx" || fn == "__cpp_span_at" then
+        match args.head? with | some sp => exprStackDepth ctx sp | none => none
+      else if isPureNonPtrStdCall fn then none
+      else if isPassThrough1StdCall fn then
+        match args.head? with | some a => lvalExprStackDepth ctx a | none => none
+      else foldMaxOpt (args.map fun a => maxOpt (lvalExprStackDepth ctx a) (exprStackDepth ctx a))
     | .cast _ sub | .staticCast _ sub | .reinterpretCast _ sub | .stdMove sub =>
       lvalExprStackDepth ctx sub
     | .ternary _ t f => maxOpt (lvalExprStackDepth ctx t) (lvalExprStackDepth ctx f)
@@ -1183,17 +1102,20 @@ mutual
         | none =>
           if ctx.localArrays.contains nm then ctx.localDepth.get? nm else none
     | .unary .addrOf sub => lvalExprStackDepth ctx sub
-    | .unary .deref p | .arrow p _ => derefValueStackDepth ctx p
+    | .unary .deref p =>
+      match inferSimpleExprTy? ctx.sym ctx.localTys e with
+      | some ety => if tyCanCarryPtrOrAddr ctx.sym ety then derefValueStackDepth ctx p else none
+      | none => derefValueStackDepth ctx p
+    | .arrow p _ => derefValueStackDepth ctx p
     | .unary .lognot _ => none
     | .unary _ sub => exprStackDepth ctx sub
-    | .field b _ => exprStackDepth ctx b
+    | .field b fld =>
+      if fldIsCArrayInSym ctx.sym fld then
+        maxOpt (lvalExprStackDepth ctx b) (exprStackDepth ctx b)
+      else exprStackDepth ctx b
     | .index arr _ =>
-      match arr with
-      | .var nm =>
-        if ctx.localArrays.contains nm || ctx.localInplaceVecs.contains nm then
-          ctx.taintedDepth.get? nm
-        else derefValueStackDepth ctx arr
-      | _ => derefValueStackDepth ctx arr
+      if isInlineArrayExprEsc ctx arr then inlineArrElemStackDepth ctx arr
+      else derefValueStackDepth ctx arr
     | .cast _ sub | .staticCast _ sub | .reinterpretCast _ sub | .stdMove sub =>
       exprStackDepth ctx sub
     | .binary op l r =>
@@ -1205,19 +1127,23 @@ mutual
     | .optSome _ v | .expOk _ _ (some v) | .expErr _ _ v => exprStackDepth ctx v
     | .spanMake _ p _ => exprStackDepth ctx p
     | .stdCall fn _ args =>
-      if fn == "bssl_make_span" || fn == "bssl_make_const_span" then
+      if isPureNonPtrStdCall fn then none
+      else if fn == "__cpp_span_idx" || fn == "__cpp_span_at" then
+        match args.head? with | some sp => derefValueStackDepth ctx sp | none => none
+      else if fn == "bssl_make_span" || fn == "bssl_make_const_span" then
         foldMaxOpt (args.map fun a =>
           let isVec := match rootVarOfExpr? a with
             | some nm => ctx.localInplaceVecs.contains nm
             | none => false
           if isVec then maxOpt (lvalExprStackDepth ctx a) (exprStackDepth ctx a)
           else exprStackDepth ctx a)
-      else if fn == "cpp0::dyn_cast" || fn == "min" || fn == "max" || fn == "clamp" then
-        foldMaxOpt (args.map (exprStackDepth ctx))
-      else none
+      else if isPassThrough1StdCall fn then
+        match args.head? with | some a => exprStackDepth ctx a | none => none
+      else if isMultiArgValueStdCall fn then
+        foldMaxOpt ((stdCallValueArgs fn args).map (exprStackDepth ctx))
+      else foldMaxOpt (args.map (exprStackDepth ctx))
     | .ctorCall ty args =>
-      if tyCanCarryPtrOrAddr ctx.sym ty then foldMaxOpt (args.map (exprStackDepth ctx))
-      else none
+      ctorCallStackDepth ctx ty args
     | .callExpr callee args =>
       maxOpt (exprStackDepth ctx callee) (foldMaxOpt (args.map (exprStackDepth ctx)))
     | .methodCall obj meth args | .arrowMethodCall obj meth args =>
@@ -1285,26 +1211,17 @@ mutual
       if fn.length == 1 && (fn.head!.startsWith fnRefBindObjPfx ||
           fn.head!.startsWith fnRefCtorSentinelPfx) then
         foldMaxOpt (args.map fun a => maxOpt (lvalExprStackDepth ctx a) (exprStackDepth ctx a))
-      else if (fnNm.splitOn "__ctor").length > 1 then
-        let clsNm := (fnNm.splitOn "__ctor").headD ""
-        let canHold :=
-          if clsNm.isEmpty then true
-          else if clsNm.startsWith fnRefClsPrefix then true
-          else match ctx.sym.classes.get? clsNm with
-            | some _ => tyCanCarryPtrOrAddr ctx.sym (QualType.plain (.structTag [clsNm] false))
-            | none => true
-        if canHold then foldMaxOpt (args.map (exprStackDepth ctx)) else none
       else if let some cs := lookupSummaryForCall? ctx.sym ctx.fnEffs fn then
-        let fi? := ctx.sym.fnByMangled.get? fnNm
+        let ps? := lookupCtorParamsPrep? ctx.sym fnNm
         let dDirect := cs.paramToRet.map fun idx =>
           match args[idx]? with
           | some a =>
-            let isRefP := (fi?.bind (·.params[idx]?)).map (·.ty.isAnyRef) == some true
+            let isRefP := (ps?.bind (·[idx]?)).map (·.ty.isAnyRef) == some true
             if isRefP then maxOpt (lvalExprStackDepth ctx a) (exprStackDepth ctx a)
             else exprStackDepth ctx a
           | none => none
         let dDeref := cs.paramDerefToRet.map fun idx =>
-          let isRefP := (fi?.bind (·.params[idx]?)).map (·.ty.isAnyRef) == some true
+          let isRefP := (ps?.bind (·[idx]?)).map (·.ty.isAnyRef) == some true
           match args[idx]? with
           | some a =>
             if isRefP then exprStackDepth ctx a
@@ -1313,11 +1230,29 @@ mutual
               | _ => derefValueStackDepth ctx a
           | none => none
         foldMaxOpt (dDirect ++ dDeref)
+      else if (fnNm.splitOn "__ctor").length > 1 then
+        let clsNm := (fnNm.splitOn "__ctor").headD ""
+        let canHold :=
+          if clsNm.isEmpty then true
+          else if clsNm.startsWith fnRefClsPrefix then true
+          else match ctx.sym.classes.get? clsNm with
+            | some _ => tyCanCarryPtrOrAddr ctx.sym (QualType.plain (.structTag [clsNm] false))
+            | none => true
+        if canHold then
+          let ps? := lookupCtorParamsPrep? ctx.sym fnNm
+          foldMaxOpt ((List.range args.length).map fun k =>
+            let a := args[k]!
+            let isRefP : Bool := match ps? with
+              | some ps => (ps[k]?).map (·.ty.isAnyRef) == some true
+              | none => true
+            if isRefP then maxOpt (lvalExprStackDepth ctx a) (exprStackDepth ctx a)
+            else exprStackDepth ctx a)
+        else none
       else match ctx.sym.fnByMangled.get? fnNm with
         | some fi =>
           if tyCanCarryPtrOrAddr ctx.sym fi.retTy then
             foldMaxOpt ((fi.params.zip args).map fun (p, a) =>
-              if p.ty.isRef then maxOpt (lvalExprStackDepth ctx a) (exprStackDepth ctx a)
+              if p.ty.isAnyRef then maxOpt (lvalExprStackDepth ctx a) (exprStackDepth ctx a)
               else exprStackDepth ctx a)
           else none
         | none =>
@@ -1333,6 +1268,12 @@ private inductive StoreTargetKind where
   | nonLocalVar
   deriving Inhabited
 
+private partial def inlineArrRootLocalEsc? (ctx : EscapeCtx) : CppExpr → Option String
+  | .var nm => some nm
+  | .field b _ => inlineArrRootLocalEsc? ctx b
+  | .index a _ => if isInlineArrayExprEsc ctx a then inlineArrRootLocalEsc? ctx a else none
+  | _ => none
+
 private partial def classifyLValStore (ctx : EscapeCtx) (lv : CppLVal)
     (isPartial : Bool := false) : StoreTargetKind :=
   match lv with
@@ -1341,23 +1282,18 @@ private partial def classifyLValStore (ctx : EscapeCtx) (lv : CppLVal)
     else if ctx.localRefs.contains nm then .localRef nm
     else if ctx.localDepth.contains nm then .directLocal nm isPartial
     else .nonLocalVar
-  | .deref p | .arrow p _ | .exprDot p _ => .indirectPtr p
+  | .deref p | .arrow p _ => .indirectPtr p
+  | .exprDot p _ => .indirectPtr (.unary .addrOf p)
   | .index arr _ =>
-    match arr with
-    | .var nm =>
-      if ctx.localArrays.contains nm || ctx.localInplaceVecs.contains nm then
-        .directLocal nm true
-      else .indirectPtr arr
-    | .field b fld =>
-      if fldIsInlineArrInSym ctx.sym fld then
-        match rootVarOfFieldChain? b with
-        | some nm =>
-          if ctx.localRefs.contains nm then .localRef nm
-          else if ctx.localDepth.contains nm then .directLocal nm true
-          else .indirectPtr arr
-        | none => .indirectPtr arr
-      else .indirectPtr arr
-    | _ => .indirectPtr arr
+    if isInlineArrayExprEsc ctx arr then
+      match inlineArrRootLocalEsc? ctx arr with
+      | some nm =>
+        if ctx.paramRefs.contains nm then .nonLocalVar
+        else if ctx.localRefs.contains nm then .localRef nm
+        else if ctx.localDepth.contains nm then .directLocal nm true
+        else .indirectPtr (.unary .addrOf arr)
+      | none => .indirectPtr (.unary .addrOf arr)
+    else .indirectPtr arr
   | .dot b _ => classifyLValStore ctx b true
 
 private def updateTargetPtrs (ctx : EscapeCtx) (tgts : Std.HashSet String) (hasUnk : Bool)
@@ -1383,7 +1319,8 @@ private def updateTargetPtrs (ctx : EscapeCtx) (tgts : Std.HashSet String) (hasU
       ptu := ptu.insert tgt
   let anyD := match rhsD with
     | some dSrc =>
-      if hasUnk || tgts.isEmpty then maxOpt ctx.anyDerefStackStore (some dSrc)
+      if hasUnk || tgts.isEmpty || tgts.toList.any ctx.addrTakenLocals.contains then
+        maxOpt ctx.anyDerefStackStore (some dSrc)
       else ctx.anyDerefStackStore
     | none => ctx.anyDerefStackStore
   return {
@@ -1422,6 +1359,8 @@ private def checkStoreDepthIntoLVal (ctx : EscapeCtx) (lv : CppLVal) (rhsD : Opt
     let hasUnk := ctx.pointsToUnknown.contains nm
     return updateTargetPtrs ctx tgts hasUnk rhsD rhsNonLoc rhsTgtMin? rhsPts
   | .directLocal nm isPartial =>
+    if (ctx.localTys.get? nm).any (fun ty => !tyCanCarryPtrOrAddr ctx.sym ty) then
+      return ctx
     if let some dSrc := rhsD then
       let dDst := ctx.localDepth.getD nm 0
       if dSrc > dDst then
@@ -1450,16 +1389,20 @@ private def checkStoreDepthIntoLVal (ctx : EscapeCtx) (lv : CppLVal) (rhsD : Opt
           if rhsPts.2 then ctx.pointsToUnknown.insert nm else ctx.pointsToUnknown
         else
           if rhsPts.2 then ctx.pointsToUnknown.insert nm else ctx.pointsToUnknown.erase nm
+      let newAnyD :=
+        if ctx.addrTakenLocals.contains nm then maxOpt ctx.anyDerefStackStore (some dSrc)
+        else ctx.anyDerefStackStore
       return {
         ctx with
         taintedDepth := ctx.taintedDepth.insert nm newTd
         targetMinDepth := newTmd, pointsTo := newPts, pointsToUnknown := newPtu
-        nonLocalPtrs := newNlp
+        nonLocalPtrs := newNlp, anyDerefStackStore := newAnyD
       }
     else
       if isPartial || isCompound then
         let newNlp := if rhsNonLoc then ctx.nonLocalPtrs.insert nm else ctx.nonLocalPtrs
-        return { ctx with nonLocalPtrs := newNlp }
+        let newPtu := if rhsPts.2 then ctx.pointsToUnknown.insert nm else ctx.pointsToUnknown
+        return { ctx with nonLocalPtrs := newNlp, pointsToUnknown := newPtu }
       else
         let newNlp := if rhsNonLoc then ctx.nonLocalPtrs.insert nm else ctx.nonLocalPtrs.erase nm
         return {
@@ -1509,6 +1452,9 @@ private def checkDeepStoreIntoCallArg (ctx : EscapeCtx) (dstArg : CppExpr) (isBy
   if unk1 || hop1.isEmpty then
     throw "cannot store pointer to local stack storage into non-local output (dangling pointer)"
   let mut cur := ctx
+  let mut visited : Std.HashSet String := {}
+  let mut queue : List String := []
+  let mut deepTargets : Std.HashSet String := {}
   for p1 in hop1.toList do
     if cur.nonLocalPtrs.contains p1 || cur.paramPtrs.contains p1 ||
         cur.paramRefs.contains p1 || cur.pointsToUnknown.contains p1 then
@@ -1519,10 +1465,75 @@ private def checkDeepStoreIntoCallArg (ctx : EscapeCtx) (dstArg : CppExpr) (isBy
     if dSrc > dTgt then
       throw ("cannot store pointer/reference to inner-scope local stack storage through " ++
         "outer-scope pointer (use-after-scope)")
-    let hop2 := cur.pointsTo.getD p1 {}
-    cur := updateTargetPtrs cur hop2 (cur.pointsToUnknown.contains p1) (some dSrc) rhsNonLoc
-      none ({}, false)
+    visited := visited.insert p1
+    for p2 in (cur.pointsTo.getD p1 {}).toList do
+      deepTargets := deepTargets.insert p2
+      if !visited.contains p2 then
+        visited := visited.insert p2
+        queue := p2 :: queue
+  let mut fuel := cur.pointsTo.size + cur.localDepth.size + cur.localRefs.size + 16
+  while !queue.isEmpty && fuel > 0 do
+    fuel := fuel - 1
+    let node := queue.head!
+    queue := queue.tail!
+    if cur.nonLocalPtrs.contains node || cur.paramPtrs.contains node ||
+        cur.paramRefs.contains node || cur.pointsToUnknown.contains node then
+      throw "cannot store pointer to local stack storage into non-local output (dangling pointer)"
+    if cur.localRefs.contains node then
+      let dTgt := cur.targetMinDepth.getD node 0
+      if dTgt == 0 then
+        throw "cannot store pointer to local stack storage into non-local output (dangling pointer)"
+      if dSrc > dTgt then
+        throw ("cannot store pointer/reference to inner-scope local stack storage through " ++
+          "outer-scope pointer (use-after-scope)")
+    else match cur.localDepth.get? node with
+      | some dNode =>
+        if dSrc > dNode then
+          throw ("cannot store pointer/reference to inner-scope local stack storage through " ++
+            "outer-scope pointer (use-after-scope)")
+      | none =>
+        throw "cannot store pointer to local stack storage into non-local output (dangling pointer)"
+    let nexts := cur.pointsTo.getD node {}
+    if !nexts.isEmpty then
+      let dTgt := cur.targetMinDepth.getD node 0
+      if dTgt == 0 then
+        throw "cannot store pointer to local stack storage into non-local output (dangling pointer)"
+      if dSrc > dTgt then
+        throw ("cannot store pointer/reference to inner-scope local stack storage through " ++
+          "outer-scope pointer (use-after-scope)")
+      for nxt in nexts.toList do
+        deepTargets := deepTargets.insert nxt
+        if !visited.contains nxt then
+          visited := visited.insert nxt
+          queue := nxt :: queue
+  if !queue.isEmpty then
+    throw "cannot store pointer to local stack storage into non-local output (dangling pointer)"
+  cur := updateTargetPtrs cur deepTargets false (some dSrc) rhsNonLoc none ({}, false)
   return cur
+
+private def transitiveTaintedDepth (c : EscapeCtx) (seeds : Std.HashSet String)
+    (initUnk : Bool) (srcHasStack : Bool) : Option Nat := Id.run do
+  let mut visited : Std.HashSet String := {}
+  let mut queue : List String := []
+  let mut maxD : Option Nat := none
+  let mut sawUnk := initUnk
+  for s in seeds.toList do
+    if !visited.contains s then
+      visited := visited.insert s
+      queue := s :: queue
+  let mut fuel := c.pointsTo.size + c.localDepth.size + c.localRefs.size + 16
+  while !queue.isEmpty && fuel > 0 do
+    fuel := fuel - 1
+    let cur := queue.head!
+    queue := queue.tail!
+    maxD := maxOpt maxD (c.taintedDepth.get? cur)
+    if c.pointsToUnknown.contains cur then sawUnk := true
+    for nxt in (c.pointsTo.getD cur {}).toList do
+      if !visited.contains nxt then
+        visited := visited.insert nxt
+        queue := nxt :: queue
+  if !queue.isEmpty then sawUnk := true
+  if sawUnk && srcHasStack then maxOpt maxD c.anyDerefStackStore else maxD
 
 private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option String)
     (summary? : Option FnEscapeSummary) (paramTys? : Option (List QualType))
@@ -1542,10 +1553,9 @@ private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option Stri
       | _ => derefValueStackDepth c a
   let argDerefDeepDepth (c : EscapeCtx) (idx : Nat) (a : CppExpr) : Option Nat :=
     let base := argContentDepth c idx a
-    let (h1, _) := if isRefAt idx then lvalPointsTo c a else exprPointsTo c a
-    let h2 := foldMaxOpt (h1.toList.map fun p =>
-      foldMaxOpt ((c.pointsTo.getD p {}).toList.map fun q => c.taintedDepth.get? q))
-    maxOpt base h2
+    let (h1, u1) := if isRefAt idx then lvalPointsTo c a else exprPointsTo c a
+    let hTrans := transitiveTaintedDepth c h1 u1 (argDirectDepth c idx a).isSome
+    maxOpt base hTrans
   let argDeepDepth (c : EscapeCtx) (idx : Nat) (a : CppExpr) : Option Nat :=
     maxOpt (argDirectDepth c idx a) (argDerefDeepDepth c idx a)
   match summary? with
@@ -1565,9 +1575,23 @@ private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option Stri
             (exprMayCarryNonLocalPtr cur sArg) none ({}, true)
     for (si, di) in cs.paramDeepStore do
       if let (some sArg, some dArg) := (allArgs[si]?, allArgs[di]?) then
-        if let some dSrc := argDeepDepth cur si sArg then
-          cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt di) dSrc
+        if si != di then
+          if let some dSrc := argDeepDepth cur si sArg then
+            cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt di) dSrc
+              (exprMayCarryNonLocalPtr cur sArg)
+        else if let some dSelf := argDerefDeepDepth cur si sArg then
+          cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt di) dSelf
             (exprMayCarryNonLocalPtr cur sArg)
+        else if let some dSrc := argDirectDepth cur si sArg then
+          let (hop1, unk1) :=
+            if isRefAt di then lvalPointsTo cur dArg else exprPointsTo cur dArg
+          let hasPtrField := unk1 || hop1.toList.any fun p1 =>
+            cur.nonLocalPtrs.contains p1 || cur.paramPtrs.contains p1 ||
+            cur.paramRefs.contains p1 || cur.pointsToUnknown.contains p1 ||
+            !(cur.pointsTo.getD p1 {}).isEmpty
+          if hasPtrField then
+            cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt di) dSrc
+              (exprMayCarryNonLocalPtr cur sArg)
     for (si, di) in cs.paramDerefDeepStore do
       if let (some sArg, some dArg) := (allArgs[si]?, allArgs[di]?) then
         if let some dSrc := argDerefDeepDepth cur si sArg then
@@ -1575,7 +1599,7 @@ private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option Stri
             (exprMayCarryNonLocalPtr cur sArg)
     for si in cs.paramEscapesGlobal do
       if let some sArg := allArgs[si]? then
-        if (argDirectDepth cur si sArg).isSome then
+        if (argDeepDepth cur si sArg).isSome then
           throw "cannot pass pointer to local stack storage to escaping call (dangling pointer)"
     return cur
   | none =>
@@ -1595,30 +1619,43 @@ private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option Stri
             if dDir?.isSome then (some (exprTargetMinDepth cur sArg), exprPointsTo cur sArg)
             else (none, ({}, true))
           for j in [:allArgs.length] do
-            if j != i then
-              let dArg := allArgs[j]!
-              if dArg == .nullptr then continue
-              let canRecv := match paramTys?.bind (·[j]?) with
-                | some pty => canReceiveStackStore cur.sym pty
-                | none =>
-                  (j == 0 && isMethodValRecv) ||
-                  (dArg matches .unary .addrOf _) ||
-                  exprMayCarryNonLocalPtr cur dArg ||
-                  (exprStackDepth cur dArg).isSome
-              if canRecv then
-                cur ← checkStoreIntoCallArg cur dArg (isRefAt j) (some dSrc) sNonLoc
-                  sTgtMin? sPts
-              let canDeepRecv := match paramTys?.bind (·[j]?) with
-                | some pty => canDeepReceiveStackStore cur.sym pty
-                | none =>
-                  let (hop1, unk1) :=
-                    if isRefAt j then lvalPointsTo cur dArg else exprPointsTo cur dArg
-                  !unk1 && !hop1.isEmpty && hop1.toList.any fun p1 =>
-                    cur.nonLocalPtrs.contains p1 || cur.paramPtrs.contains p1 ||
-                    cur.paramRefs.contains p1 || cur.pointsToUnknown.contains p1 ||
-                    cur.targetMinDepth.contains p1 || !(cur.pointsTo.getD p1 {}).isEmpty
-              if canDeepRecv then
+            let dArg := allArgs[j]!
+            if dArg == .nullptr then continue
+            let dPty? := paramTys?.bind (·[j]?)
+            let isByValDst := dPty?.any isByValAggQual
+            let canRecv := match dPty? with
+              | some pty => canReceiveStackStore cur.sym pty
+              | none =>
+                (j == 0 && isMethodValRecv) ||
+                (dArg matches .unary .addrOf _) ||
+                exprMayCarryNonLocalPtr cur dArg ||
+                (exprStackDepth cur dArg).isSome
+            if canRecv && (j != i || isByValDst) then
+              cur ← checkStoreIntoCallArg cur dArg (isRefAt j) (some dSrc) sNonLoc
+                sTgtMin? sPts
+            let canDeepRecv := match dPty? with
+              | some pty => canDeepReceiveStackStore cur.sym pty
+              | none =>
+                let (hop1, unk1) :=
+                  if isRefAt j then lvalPointsTo cur dArg else exprPointsTo cur dArg
+                !unk1 && !hop1.isEmpty && hop1.toList.any fun p1 =>
+                  cur.nonLocalPtrs.contains p1 || cur.paramPtrs.contains p1 ||
+                  cur.paramRefs.contains p1 || cur.pointsToUnknown.contains p1 ||
+                  cur.targetMinDepth.contains p1 || !(cur.pointsTo.getD p1 {}).isEmpty
+            if canDeepRecv then
+              if j != i then
                 cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt j) dSrc sNonLoc
+              else if let some dSelf := argDerefDeepDepth cur i sArg then
+                cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt j) dSelf sNonLoc
+              else
+                let (hop1, unk1) :=
+                  if isRefAt j then lvalPointsTo cur dArg else exprPointsTo cur dArg
+                let hasPtrField := unk1 || hop1.toList.any fun p1 =>
+                  cur.nonLocalPtrs.contains p1 || cur.paramPtrs.contains p1 ||
+                  cur.paramRefs.contains p1 || cur.pointsToUnknown.contains p1 ||
+                  !(cur.pointsTo.getD p1 {}).isEmpty
+                if hasPtrField then
+                  cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt j) dSrc sNonLoc
     return cur
 
 private partial def checkEscapeCallsInExpr (ctx0 : EscapeCtx) (e : CppExpr) :
@@ -1629,8 +1666,7 @@ private partial def checkEscapeCallsInExpr (ctx0 : EscapeCtx) (e : CppExpr) :
     let mut cur := ctx0
     for a in args do cur ← checkEscapeCallsInExpr cur a
     let fnNm := manglePath fn
-    let fi? := cur.sym.fnByMangled.get? fnNm
-    let pTys? := fi?.map fun fi => fi.params.map (·.ty)
+    let pTys? := (lookupCtorParamsPrep? cur.sym fnNm).map (·.map (·.ty))
     let sum? := lookupSummaryForCall? cur.sym cur.fnEffs fn
     checkCallEscapeEffects cur (some fnNm) sum? pTys? false args
   | .methodCall obj meth args | .arrowMethodCall obj meth args =>
@@ -1648,7 +1684,18 @@ private partial def checkEscapeCallsInExpr (ctx0 : EscapeCtx) (e : CppExpr) :
     let mut cur ← checkEscapeCallsInExpr ctx0 callee
     for a in args do cur ← checkEscapeCallsInExpr cur a
     checkCallEscapeEffects cur none none none false args
-  | .stdCall _ _ args | .ctorCall _ args | .tupleLit args =>
+  | .stdCall fn _ args =>
+    let mut cur := ctx0
+    for a in args do cur ← checkEscapeCallsInExpr cur a
+    if fn == "__cpp_placement_move" then
+      if let [dstE, srcE] := args then
+        let rhsD := exprStackDepth cur srcE
+        let rhsNonLoc := exprMayCarryNonLocalPtr cur srcE
+        let rhsTgtMin := exprTargetMinDepth cur srcE
+        let rhsPts := exprPointsTo cur srcE
+        cur ← checkStoreIntoCallArg cur dstE true rhsD rhsNonLoc (some rhsTgtMin) rhsPts
+    pure cur
+  | .ctorCall _ args | .tupleLit args =>
     let mut cur := ctx0
     for a in args do cur ← checkEscapeCallsInExpr cur a
     pure cur
@@ -1678,14 +1725,12 @@ private def checkEscapeCallsInLVal (ctx0 : EscapeCtx) (lv : CppLVal) : Except St
 private def ctorArgsStackDepth (ctx : EscapeCtx) (ty : QualType) (args : List CppExpr) :
     Option Nat :=
   if !tyCanCarryPtrOrAddr ctx.sym ty then none
-  else
-    foldMaxOpt (args.map fun a =>
-      match a with
-      | .call [fn] _ realArgs =>
-        if (fn.splitOn "__ctor").length > 1 then
-          foldMaxOpt (realArgs.map (exprStackDepth ctx))
-        else exprStackDepth ctx a
-      | _ => exprStackDepth ctx a)
+  else match args with
+    | [.call fn _ realArgs] =>
+      if (manglePath fn |>.splitOn "__ctor").length > 1 then
+        exprStackDepth ctx (.call fn false realArgs)
+      else ctorCallStackDepth ctx ty args
+    | _ => ctorCallStackDepth ctx ty args
 
 private def checkRetValueEscape (ctx : EscapeCtx) (rt : QualType) (v : CppExpr) :
     Except String Unit := do
@@ -1768,6 +1813,16 @@ mutual
           if ty.isRef then some (lvalTargetMinDepth cur e)
           else if canHold then some (exprTargetMinDepth cur e)
           else none
+        | .ctorArgs [.call fn _ rs] =>
+          if canHold && (manglePath fn |>.splitOn "__ctor").length > 1 then
+            some (exprTargetMinDepth cur (.call fn true rs))
+          else if canHold then
+            match ctorPtrArgs [.call fn true rs] with
+            | [] => none
+            | a0 :: rest =>
+              some (rest.foldl (fun acc a => Nat.min acc (exprTargetMinDepth cur a))
+                (exprTargetMinDepth cur a0))
+          else none
         | .ctorArgs args =>
           if canHold then
             match ctorPtrArgs args with
@@ -1782,6 +1837,14 @@ mutual
           if ty.isRef then lvalPointsTo cur e
           else if canHold then exprPointsTo cur e
           else ({}, false)
+        | .ctorArgs [.call fn _ rs] =>
+          if canHold && (manglePath fn |>.splitOn "__ctor").length > 1 then
+            exprPointsTo cur (.call fn true rs)
+          else if canHold then
+            (ctorPtrArgs [.call fn true rs]).foldl (fun (ps, u) a =>
+              let (ps2, u2) := exprPointsTo cur a
+              (unionSet ps ps2, u || u2)) ({}, false)
+          else ({}, false)
         | .ctorArgs args =>
           if canHold then
             (ctorPtrArgs args).foldl (fun (ps, u) a =>
@@ -1791,6 +1854,10 @@ mutual
         | _ => ({}, false)
       let isNonLoc := canHold && match init with
         | .expr e => exprMayCarryNonLocalPtr cur e
+        | .ctorArgs [.call fn _ rs] =>
+          if (manglePath fn |>.splitOn "__ctor").length > 1 then
+            exprMayCarryNonLocalPtr cur (.call fn true rs)
+          else (ctorPtrArgs [.call fn true rs]).any (exprMayCarryNonLocalPtr cur)
         | .ctorArgs args => (ctorPtrArgs args).any (exprMayCarryNonLocalPtr cur)
         | _ => false
       let isNonLocRef := ty.isRef && (tgtMin? == some 0) && refAddrD.isNone
@@ -1807,6 +1874,7 @@ mutual
         localArrays := if isArr then cur.localArrays.insert nm else cur.localArrays.erase nm
         localInplaceVecs :=
           if isVec then cur.localInplaceVecs.insert nm else cur.localInplaceVecs.erase nm
+        localTys := cur.localTys.insert nm ty
         taintedDepth := match taintD with
           | some d => cur.taintedDepth.insert nm d
           | none => cur.taintedDepth.erase nm
@@ -1820,6 +1888,12 @@ mutual
         pointsToUnknown :=
           if ptsUnk then cur.pointsToUnknown.insert nm else cur.pointsToUnknown.erase nm
         declaredInScope := cur.declaredInScope.insert nm
+        anyDerefStackStore :=
+          match taintD with
+          | some d =>
+            if cur.addrTakenLocals.contains nm then maxOpt cur.anyDerefStackStore (some d)
+            else cur.anyDerefStackStore
+          | none => cur.anyDerefStackStore
       }
       pure next
     | .autoDecl ty nm initE =>
@@ -1835,9 +1909,18 @@ mutual
     | .callStmt tgts fn _ args =>
       let mut cur ← checkEscapeCallsInExpr ctx (.call fn false args)
       if let [fnNm] := fn then
-        if fnNm.endsWith "__mem" && (fnNm.splitOn "__ctor").length > 1 then
+        if fnNm.endsWith "__mem" && (fnNm.splitOn "__ctor").length > 1 &&
+            (lookupSummaryForCall? cur.sym cur.fnEffs fn).isNone then
           if let thisArg :: realArgs := args then
-            if let some dSrc := foldMaxOpt (realArgs.map (exprStackDepth cur)) then
+            let ps? := (lookupCtorParamsPrep? cur.sym fnNm).map (·.drop 1)
+            let dSrc? := foldMaxOpt ((List.range realArgs.length).map fun k =>
+              let a := realArgs[k]!
+              let isRefP : Bool := match ps? with
+                | some ps => (ps[k]?).map (·.ty.isAnyRef) == some true
+                | none => true
+              if isRefP then maxOpt (lvalExprStackDepth cur a) (exprStackDepth cur a)
+              else exprStackDepth cur a)
+            if let some dSrc := dSrc? then
               cur ← checkStoreIntoCallArg cur thisArg false (some dSrc) false none ({}, false)
       let retTys : List QualType := match fn with
         | [fnNm] =>
@@ -1872,6 +1955,7 @@ mutual
             localRefs := cur.localRefs.erase nm
             localArrays := cur.localArrays.erase nm
             localInplaceVecs := cur.localInplaceVecs.erase nm
+            localTys := cur.localTys.insert nm dty
             taintedDepth := match td with
               | some d => cur.taintedDepth.insert nm d
               | none => cur.taintedDepth.erase nm
@@ -1881,6 +1965,12 @@ mutual
             pointsToUnknown :=
               if canHold then cur.pointsToUnknown.insert nm else cur.pointsToUnknown.erase nm
             declaredInScope := cur.declaredInScope.insert nm
+            anyDerefStackStore :=
+              match td with
+              | some d =>
+                if cur.addrTakenLocals.contains nm then maxOpt cur.anyDerefStackStore (some d)
+                else cur.anyDerefStackStore
+              | none => cur.anyDerefStackStore
           }
         | .lval lv =>
           if tgtCanHold && argD.isSome then
@@ -1961,8 +2051,10 @@ def checkNoStackPointerEscape (sym : SymbolTable) (retTy : QualType) (params : L
   let mut pRefs : Std.HashSet String := {}
   let mut nlPtrs : Std.HashSet String := {}
   let mut locD : Std.HashMap String Nat := {}
+  let mut locTys : Std.HashMap String QualType := {}
   for p in params do
     if let some nm := p.name then
+      locTys := locTys.insert nm p.ty
       if p.ty.isAnyRef then
         pRefs := pRefs.insert nm
         nlPtrs := nlPtrs.insert nm
@@ -1971,9 +2063,11 @@ def checkNoStackPointerEscape (sym : SymbolTable) (retTy : QualType) (params : L
         if p.ty.isPtr || tyCanContainStackRef sym p.ty then
           pPtrs := pPtrs.insert nm
           nlPtrs := nlPtrs.insert nm
+  let addrTaken := collectBodyImplicitAddrTaken sym retTy.isAnyRef [] body
   let ctx0 : EscapeCtx := {
     sym, fnEffs, curDepth := 1
     paramPtrs := pPtrs, paramRefs := pRefs, nonLocalPtrs := nlPtrs, localDepth := locD
+    localTys := locTys, addrTakenLocals := addrTaken
   }
   if body.any stmtHasGotoOrLabel then
     let totalStmts := body.foldl (fun a s => a + countStmts s) 0

@@ -399,6 +399,374 @@ theorem test_u24_u32_wire_vectors :
     cbsGetU32 [0x12, 0x34, 0x56, 0x78] = some (0x12345678, []) := by
   decide
 
+/-! ## 7. Extended Big-Endian Wire Encoders/Decoders (`u64`, Generic `encodeBE`) -/
+
+/-- Big-endian `k`-byte wire encoding of `v` (least-significant `k` bytes). -/
+def encodeBE : Nat → Nat → List UInt8
+  | 0, _ => []
+  | k + 1, v => encodeBE k (v / 256) ++ [UInt8.ofNat (v % 256)]
+
+theorem encodeBE_length (k v : Nat) : (encodeBE k v).length = k := by
+  induction k generalizing v with
+  | zero => rfl
+  | succ k ih => simp [encodeBE, ih]
+
+theorem encodeBE_cons_step (k v : Nat) :
+    UInt8.ofNat ((v / 256 ^ k) % 256) :: encodeBE k v = encodeBE (k + 1) v := by
+  induction k generalizing v with
+  | zero => simp [encodeBE]
+  | succ k ih =>
+    simp only [encodeBE]
+    rw [← List.cons_append, Nat.pow_succ, Nat.mul_comm (256 ^ k) 256,
+      ← Nat.div_div_eq_div_mul, ih (v / 256)]
+    rfl
+
+theorem encodeBE_1 (v : Nat) : encodeBE 1 v = [UInt8.ofNat (v % 256)] := rfl
+
+theorem encodeBE_2 (v : Nat) : encodeBE 2 v = encodeU16BE v := rfl
+
+theorem encodeBE_3 (v : Nat) : encodeBE 3 v = encodeU24BE v := by
+  simp only [encodeBE, encodeU24BE, List.nil_append, List.cons_append,
+    Nat.div_div_eq_div_mul]
+
+/-- Big-endian 8-byte (`uint64_t`) wire encoding. -/
+def encodeU64BE (v : Nat) : List UInt8 :=
+  [ UInt8.ofNat ((v / 72057594037927936) % 256),
+    UInt8.ofNat ((v / 281474976710656) % 256),
+    UInt8.ofNat ((v / 1099511627776) % 256),
+    UInt8.ofNat ((v / 4294967296) % 256),
+    UInt8.ofNat ((v / 16777216) % 256),
+    UInt8.ofNat ((v / 65536) % 256),
+    UInt8.ofNat ((v / 256) % 256),
+    UInt8.ofNat (v % 256) ]
+
+/-- Big-endian 8-byte (`uint64_t`) wire decoding. -/
+def decodeU64BE (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) : Nat :=
+  b0.toNat * 72057594037927936 + b1.toNat * 281474976710656 +
+  b2.toNat * 1099511627776 + b3.toNat * 4294967296 +
+  b4.toNat * 16777216 + b5.toNat * 65536 + b6.toNat * 256 + b7.toNat
+
+/-! ## 8. Extended `CBS` / `CBB` Functional Specifications -/
+
+/-- Read a big-endian `u64` from `bs`, returning `(val, rest)` on success. -/
+def cbsGetU64 : List UInt8 → Option (Nat × List UInt8)
+  | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest =>
+      some (decodeU64BE b0 b1 b2 b3 b4 b5 b6 b7, rest)
+  | _ => none
+
+/-- Advance `bs` by `n` bytes if `n ≤ bs.length`. -/
+def cbsSkip (bs : List UInt8) (n : Nat) : Option (List UInt8) :=
+  if n ≤ bs.length then some (bs.drop n) else none
+
+/-- Copy `n` bytes from `bs`, returning `(copied, rest)` if `n ≤ bs.length`. -/
+def cbsCopyBytes (bs : List UInt8) (n : Nat) : Option (List UInt8 × List UInt8) :=
+  cbsGetBytes bs n
+
+/-- Read a big-endian `u24`-length-prefixed byte slice from `bs`. -/
+def cbsGetU24LenPrefixed (bs : List UInt8) : Option (List UInt8 × List UInt8) :=
+  match cbsGetU24 bs with
+  | none => none
+  | some (n, rest) => cbsGetBytes rest n
+
+/-- Constant-time-equivalent byte-slice equality check (`CBS_mem_equal`). -/
+def cbsMemEqual (bs expected : List UInt8) : Bool :=
+  bs == expected
+
+/-- Append big-endian `v < 2^32` to `buf` within fixed capacity `cap`. -/
+def cbbAddU32 (buf : List UInt8) (cap v : Nat) : Option (List UInt8) :=
+  if v < 2 ^ 32 ∧ buf.length + 4 ≤ cap then some (buf ++ encodeU32BE v) else none
+
+/-- Append big-endian `v < 2^64` to `buf` within fixed capacity `cap`. -/
+def cbbAddU64 (buf : List UInt8) (cap v : Nat) : Option (List UInt8) :=
+  if v < 2 ^ 64 ∧ buf.length + 8 ≤ cap then some (buf ++ encodeU64BE v) else none
+
+/-- Append big-endian `u24`-length-prefixed `data` (`data.length < 2^24`) within `cap`. -/
+def cbbAddU24LenPrefixed (buf : List UInt8) (cap : Nat) (data : List UInt8) :
+    Option (List UInt8) :=
+  if data.length < 2 ^ 24 ∧ buf.length + 3 + data.length ≤ cap then
+    some (buf ++ encodeU24BE data.length ++ data)
+  else none
+
+/-- Checked RFC 8446 §7.1 `HkdfLabel` encoder validating all wire-format length bounds. -/
+def encodeHkdfLabelChecked (outLen : Nat) (label ctx : List UInt8) : Option (List UInt8) :=
+  if outLen < 65536 ∧ 6 + label.length < 256 ∧ ctx.length < 256 then
+    some (encodeHkdfLabel outLen label ctx)
+  else none
+
+/-! ## 9. Pure Stateful `CBB` Model (`CbbState`: Poison Latching & Child Stack) -/
+
+/-- Pure mathematical model of BoringSSL's `CBB` state:
+- `buf`: bytes written so far;
+- `cap`: current buffer capacity;
+- `canResize`: whether `buf` may dynamically grow (`CBB_init` vs `CBB_init_fixed`);
+- `error`: sticky poison flag latched on any write/flush failure (`cbb.cc:183`);
+- `children`: stack of active pending length-prefixed children `(offset, pendingLenLen)`,
+  innermost child at head. -/
+structure CbbState where
+  buf : List UInt8
+  cap : Nat
+  canResize : Bool
+  error : Bool
+  children : List (Nat × Nat)
+  deriving DecidableEq, Repr
+
+/-- Initialize a fixed-capacity `CbbState` (`CBB_init_fixed`). -/
+def CbbState.initFixed (cap : Nat) : CbbState :=
+  { buf := [], cap, canResize := false, error := false, children := [] }
+
+/-- Initialize a dynamically resizable `CbbState` (`CBB_init`). -/
+def CbbState.initDyn (cap : Nat) : CbbState :=
+  { buf := [], cap, canResize := true, error := false, children := [] }
+
+/-- Latch the sticky `error` poison bit and detach all children (`cbb_on_error`). -/
+def CbbState.poison (st : CbbState) : CbbState :=
+  { st with error := true, children := [] }
+
+/-- Flush the innermost pending child `(offset, pendLen)` into `st.buf`. -/
+def CbbState.flushOne (st : CbbState) : CbbState × Bool :=
+  if st.error then (st, false)
+  else match st.children with
+    | [] => (st, true)
+    | (off, pend) :: rest =>
+      let childStart := off + pend
+      if childStart ≤ st.buf.length then
+        let payloadLen := st.buf.length - childStart
+        if payloadLen < 256 ^ pend then
+          let buf' := st.buf.take off ++ encodeBE pend payloadLen ++ st.buf.drop childStart
+          ({ st with buf := buf', children := rest }, true)
+        else (st.poison, false)
+      else (st.poison, false)
+
+/-- Iteratively flush all pending children bottom-up (`CBB_flush`). -/
+def CbbState.flush (st : CbbState) : CbbState × Bool :=
+  if st.error then (st, false)
+  else go st.children.length st
+where
+  go : Nat → CbbState → CbbState × Bool
+    | 0, s => (s, s.children.isEmpty && !s.error)
+    | k + 1, s =>
+      if s.children.isEmpty then (s, true)
+      else
+        let (s', ok) := s.flushOne
+        if ok then go k s' else (s', false)
+
+/-- Discard the active child and roll back `st.buf` to its start offset (`CBB_discard_child`). -/
+def CbbState.discardChild (st : CbbState) : CbbState :=
+  match st.children with
+  | [] => st
+  | (off, _) :: rest => { st with buf := st.buf.take off, children := rest }
+
+/-- Reserve `n` bytes on the active `CbbState` (doubling capacity if `canResize`, poisoning on
+overflow). -/
+def CbbState.reserve (st : CbbState) (n : Nat) : CbbState × Bool :=
+  if st.error then (st, false)
+  else
+    let newLen := st.buf.length + n
+    if newLen ≤ st.cap then (st, true)
+    else if st.canResize then
+      let newCap := max (st.cap * 2) newLen
+      ({ st with cap := newCap }, true)
+    else (st.poison, false)
+
+/-- Commit `data` written into previously reserved space (`CBB_did_write`). -/
+def CbbState.didWrite (st : CbbState) (data : List UInt8) : CbbState × Bool :=
+  if st.error || st.buf.length + data.length > st.cap then
+    (st, false)
+  else
+    ({ st with buf := st.buf ++ data }, true)
+
+/-- Reserve and append `data` to the active `CbbState` (`CBB_add_bytes`). -/
+def CbbState.addBytes (st : CbbState) (data : List UInt8) : CbbState × Bool :=
+  let (s1, ok) := st.reserve data.length
+  if !ok then (s1, false)
+  else ({ s1 with buf := s1.buf ++ data }, true)
+
+/-- Open a new `lenLen`-byte length-prefixed child (`CBB_add_u{8,16,24}_length_prefixed`). -/
+def CbbState.addLenPrefixed (st : CbbState) (lenLen : Nat) : CbbState × Bool :=
+  let (s1, ok) := st.reserve lenLen
+  if !ok then (s1, false)
+  else
+    let off := s1.buf.length
+    ({ s1 with
+        buf := s1.buf ++ List.replicate lenLen 0
+        children := (off, lenLen) :: s1.children }, true)
+
+/-- Flush and finalize a top-level `CbbState` (`CBB_finish`). -/
+def CbbState.finish (st : CbbState) : CbbState × Option (List UInt8) :=
+  let (s1, ok) := st.flush
+  if ok then (s1, some s1.buf) else (s1, none)
+
+/-! ## 10. Extended Round-Trip & `CbbState` Invariant Theorems -/
+
+private theorem nat_div_add_mod_comm (n d : Nat) : (n / d) * d + n % d = n := by
+  rw [Nat.mul_comm]; exact Nat.div_add_mod n d
+
+theorem cbsGetU64_encodeU64BE {v : Nat} {tail : List UInt8} (hv : v < 2 ^ 64) :
+    cbsGetU64 (encodeU64BE v ++ tail) = some (v, tail) := by
+  have hstep : ∀ (x k : Nat), (x / (k * 256)) * (k * 256) + ((x / k) % 256) * k =
+      (x / k) * k := by
+    intro x k
+    have h := nat_div_add_mod_comm (x / k) 256
+    rw [Nat.div_div_eq_div_mul] at h
+    have hm := congrArg (· * k) h
+    simp only [Nat.add_mul, Nat.mul_assoc] at hm
+    rwa [Nat.mul_comm 256 k] at hm
+  have htopLt : v / 72057594037927936 < 256 := by
+    apply Nat.div_lt_of_lt_mul
+    exact hv
+  have htop : (v / 72057594037927936) % 256 = v / 72057594037927936 :=
+    Nat.mod_eq_of_lt htopLt
+  have hde :
+      ((v / 72057594037927936) % 256) * 72057594037927936 +
+      ((v / 281474976710656) % 256) * 281474976710656 +
+      ((v / 1099511627776) % 256) * 1099511627776 +
+      ((v / 4294967296) % 256) * 4294967296 +
+      ((v / 16777216) % 256) * 16777216 +
+      ((v / 65536) % 256) * 65536 +
+      ((v / 256) % 256) * 256 + v % 256 = v := by
+    rw [htop,
+      hstep v 281474976710656, hstep v 1099511627776, hstep v 4294967296,
+      hstep v 16777216, hstep v 65536, hstep v 256, nat_div_add_mod_comm v 256]
+  simp only [encodeU64BE, List.cons_append, List.nil_append, cbsGetU64, decodeU64BE,
+    UInt8.toNat_ofNat', Nat.mod_mod]
+  exact congrArg (fun x => some (x, tail)) hde
+
+theorem cbsGetU32_cbbAddU32_drop {buf out tail : List UInt8} {cap v : Nat}
+    (h : cbbAddU32 buf cap v = some out) :
+    cbsGetU32 (out.drop buf.length ++ tail) = some (v, tail) := by
+  simp only [cbbAddU32] at h
+  split at h
+  · rename_i hcond
+    cases h
+    rw [drop_append_exact]
+    exact cbsGetU32_encodeU32BE hcond.1
+  · cases h
+
+theorem cbsGetU64_cbbAddU64_drop {buf out tail : List UInt8} {cap v : Nat}
+    (h : cbbAddU64 buf cap v = some out) :
+    cbsGetU64 (out.drop buf.length ++ tail) = some (v, tail) := by
+  simp only [cbbAddU64] at h
+  split at h
+  · rename_i hcond
+    cases h
+    rw [drop_append_exact]
+    exact cbsGetU64_encodeU64BE hcond.1
+  · cases h
+
+theorem cbsGetU24LenPrefixed_cbbAddU24LenPrefixed_drop {buf data out tail : List UInt8} {cap : Nat}
+    (h : cbbAddU24LenPrefixed buf cap data = some out) :
+    cbsGetU24LenPrefixed (out.drop buf.length ++ tail) = some (data, tail) := by
+  simp only [cbbAddU24LenPrefixed] at h
+  split at h
+  · rename_i hcond
+    cases h
+    rw [List.append_assoc, drop_append_exact, List.append_assoc]
+    simp only [cbsGetU24LenPrefixed, cbsGetU24_encodeU24BE hcond.1,
+      cbsGetBytes, List.length_append]
+    rw [ite_eq_left (Nat.le_add_right _ _), take_append_exact, drop_append_exact]
+  · cases h
+
+theorem cbsSkip_append (pfx rest : List UInt8) :
+    cbsSkip (pfx ++ rest) pfx.length = some rest := by
+  simp only [cbsSkip, List.length_append]
+  rw [ite_eq_left (Nat.le_add_right _ _), drop_append_exact]
+
+theorem cbsMemEqual_iff (a b : List UInt8) : cbsMemEqual a b = true ↔ a = b := by
+  simp [cbsMemEqual]
+
+theorem decodeHkdfLabel_encodeHkdfLabelChecked {outLen : Nat} {label ctx out : List UInt8}
+    (h : encodeHkdfLabelChecked outLen label ctx = some out) :
+    decodeHkdfLabel out = some (outLen, label, ctx) := by
+  simp only [encodeHkdfLabelChecked] at h
+  split at h
+  · rename_i hc
+    cases h
+    exact decodeHkdfLabel_encodeHkdfLabel hc.1 hc.2.1 hc.2.2
+  · cases h
+
+theorem CbbState.flush_poisoned (st : CbbState) (he : st.error = true) :
+    st.flush = (st, false) := by
+  simp [CbbState.flush, he]
+
+theorem CbbState.reserve_poisoned (st : CbbState) (n : Nat) (he : st.error = true) :
+    st.reserve n = (st, false) := by
+  simp [CbbState.reserve, he]
+
+theorem CbbState.addBytes_poisoned (st : CbbState) (data : List UInt8) (he : st.error = true) :
+    st.addBytes data = (st, false) := by
+  simp [CbbState.addBytes, CbbState.reserve_poisoned st data.length he]
+
+theorem CbbState.finish_poisoned (st : CbbState) (he : st.error = true) :
+    st.finish = (st, none) := by
+  simp [CbbState.finish, CbbState.flush_poisoned st he]
+
+private theorem CbbState.reserve_ok_preserves {st s1 : CbbState} {n : Nat}
+    (h : st.reserve n = (s1, true)) :
+    s1.buf = st.buf ∧ s1.children = st.children ∧ s1.error = false := by
+  dsimp only [CbbState.reserve] at h
+  by_cases herr : st.error = true
+  · simp [herr] at h
+  · have hf : st.error = false := by cases he : st.error <;> simp_all
+    simp only [hf, Bool.false_eq_true, ↓reduceIte] at h
+    by_cases hle : st.buf.length + n ≤ st.cap
+    · simp only [hle, ↓reduceIte, Prod.mk.injEq, and_true] at h
+      subst h; exact ⟨rfl, rfl, hf⟩
+    · simp only [hle, ↓reduceIte] at h
+      by_cases hcr : st.canResize = true
+      · simp only [hcr, ↓reduceIte, Prod.mk.injEq, and_true] at h
+        subst h; exact ⟨rfl, rfl, rfl⟩
+      · simp [hcr] at h
+
+theorem CbbState.discardChild_after_addBytes {st s1 s2 : CbbState} {lenLen : Nat}
+    {data : List UInt8} (h1 : st.addLenPrefixed lenLen = (s1, true))
+    (h2 : s1.addBytes data = (s2, true)) :
+    s2.discardChild.buf = st.buf ∧ s2.discardChild.children = st.children := by
+  unfold CbbState.addLenPrefixed at h1
+  rcases hr1 : st.reserve lenLen with ⟨r1, ok1⟩
+  rw [hr1] at h1
+  cases ok1 with
+  | false => cases h1
+  | true =>
+    have ⟨hr1Buf, hr1Ch, _⟩ := CbbState.reserve_ok_preserves hr1
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq, and_true] at h1
+    subst h1
+    unfold CbbState.addBytes at h2
+    rcases hr2 : ({
+        r1 with
+        buf := r1.buf ++ List.replicate lenLen 0,
+        children := (r1.buf.length, lenLen) :: r1.children
+      } : CbbState).reserve data.length
+      with ⟨r2, ok2⟩
+    rw [hr2] at h2
+    cases ok2 with
+    | false => cases h2
+    | true =>
+      have ⟨hr2Buf, hr2Ch, _⟩ := CbbState.reserve_ok_preserves hr2
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq, and_true] at h2
+      subst h2
+      simp only [CbbState.discardChild, hr2Ch, hr2Buf, hr1Buf, hr1Ch, List.append_assoc]
+      exact ⟨take_append_exact st.buf _, trivial⟩
+
+/-- Concrete vectors covering `u64`, `u24` length-prefix, `CbbState` poison latching,
+`discardChild`, and nested child `flush`. -/
+theorem test_extended_cbs_cbb_vectors :
+    cbbAddU64 [] 8 0x0102030405060708 = some [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08] ∧
+    cbsGetU64 [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x99] =
+      some (0x0102030405060708, [0x99]) ∧
+    cbbAddU24LenPrefixed [] 8 [0xaa, 0xbb, 0xcc] = some [0x00, 0x00, 0x03, 0xaa, 0xbb, 0xcc] ∧
+    cbsGetU24LenPrefixed [0x00, 0x00, 0x03, 0xaa, 0xbb, 0xcc] = some ([0xaa, 0xbb, 0xcc], []) ∧
+    (let (s1, ok1) := (CbbState.initFixed 2).addBytes [1, 2, 3]
+     let (s2, ok2) := s1.addBytes [4]
+     !ok1 && s1.error && !ok2 && s2.error) = true ∧
+    (let (s1, _) := (CbbState.initFixed 16).addLenPrefixed 2
+     let (s2, _) := s1.addBytes [0xde, 0xad]
+     let (s3, out) := s2.finish
+     !s3.error && out == some [0x00, 0x02, 0xde, 0xad]) = true ∧
+    (let (s1, _) := (CbbState.initFixed 16).addLenPrefixed 1
+     let (s2, _) := s1.addBytes [0x11, 0x22]
+     s2.discardChild.buf == [] && s2.discardChild.children == []) = true := by
+  decide
+
 end
 
 end LeanQbe.T.Examples.Crypto.CbsCbb

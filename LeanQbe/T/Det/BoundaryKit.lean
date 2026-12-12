@@ -466,6 +466,7 @@ theorem expr_checkCallsOk_mono {al₁ al₂ : List SigEntry} {exits : List Sym}
     e.checkCallsOk al₁ exits = true → e.checkCallsOk al₂ exits = true
   | .let_ _ k, h => expr_checkCallsOk_mono hmono (k (Tup.units _)) h
   | .roAddr _ k, h => expr_checkCallsOk_mono hmono (k ()) h
+  | .fnAddr _ k, h => expr_checkCallsOk_mono hmono (k ()) h
   | .load _ _ k, h => expr_checkCallsOk_mono hmono (k ()) h
   | .store _ _ k, h => expr_checkCallsOk_mono hmono k h
   | .call f (as := as) (bs := bs) _ k _, h => by
@@ -478,6 +479,7 @@ theorem expr_checkCallsOk_mono {al₁ al₂ : List SigEntry} {exits : List Sym}
     refine ⟨fun f hf => ?_, expr_checkCallsOk_mono hmono (k (Tup.units bs)) h.2⟩
     rcases h.1 f hf with ⟨s, hs, rfl⟩
     exact ⟨(f, as, bs), hmono _ hs, rfl⟩
+  | .callInd _ (bs := bs) _ k, h => expr_checkCallsOk_mono hmono (k (Tup.units bs)) h
   | .stackalloc _ _ (ts := ts) body k, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
     exact ⟨expr_checkCallsOk_mono hmono (body () ()) h.1,

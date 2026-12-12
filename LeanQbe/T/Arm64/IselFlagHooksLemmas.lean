@@ -46,7 +46,6 @@ theorem armJnzGprInv_spec {fn : Reg → Bool → Sym → List Directive × FlagM
       ((if inv then !b else b) = true → armMach.Run h j s' post) ∧
       ((if inv then !b else b) = false → armMach.Run h (k + (fn r inv l).1.length) s' post)) :
     armMach.Run h k s post := by
-  dsimp only [armGpr] at hfn
   cases hfn
   letI := h
   have hl' : Kraken.Labels.label! l = Host.addrOf j := hl
@@ -116,13 +115,13 @@ theorem armBoolFlagOut_spec {h : Host} {k : Nat} {sig : List Ty}
       (fun s' => (∃ b : Bool, P (b, ()) ∧ armMach.PDstHolds s' .bool pd b ∧
           armMach.evalCond s' cnd = b) ∧
         armMach.mem s' = armMach.mem s) post := by
-  dsimp only [armGpr, armBoolFlagOut, armOp] at hfl hc0
+  change armBoolFlagOut code pas pd = some cnd at hfl
   obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc0
   cases pd with
   | vec v => exact v.elim
-  | flag _ => simp at hfl
+  | flag _ => delta armBoolFlagOut at hfl; cases hfl
   | gpr r => cases r with
-    | SP => simp at hfl
+    | SP => delta armBoolFlagOut at hfl; cases hfl
     | reg d =>
       cases code with
       | copy =>
@@ -132,7 +131,7 @@ theorem armBoolFlagOut_spec {h : Host} {k : Nat} {sig : List Ty}
         | vec v => exact v.elim
         | flag cf =>
           cases hfl
-          dsimp only [armOpIns, armBoolOpIns] at hc
+          delta armOpIns armBoolOpIns at hc; dsimp only at hc
           rcases Option.some.inj hc with ⟨rfl, rfl⟩
           have hcond : cnd.interp s.status = va := (trel1_inv hvs)
           dsimp only [OpCode.wp] at hwp
@@ -141,7 +140,7 @@ theorem armBoolFlagOut_spec {h : Host} {k : Nat} {sig : List Ty}
           refine armWp_mono (armCset64_wp d cnd s) ?_
           rintro s' rfl
           refine ⟨⟨⟨va, hwp, ?_, hcond⟩, rfl⟩, ?_⟩
-          · simp only [Machine.PDstHolds, GprHolds, get_wr_same, hcond]; cases va <;> rfl
+          · delta Machine.PDstHolds GprHolds; dsimp only; rw [get_wr_same, hcond]; cases va <;> rfl
           · exact frame_wr d _ List.mem_cons_self maskNone
       | not =>
         rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
@@ -150,7 +149,7 @@ theorem armBoolFlagOut_spec {h : Host} {k : Nat} {sig : List Ty}
         | vec v => exact v.elim
         | flag cf =>
           cases hfl
-          dsimp only [armOpIns, armBoolOpIns] at hc
+          delta armOpIns armBoolOpIns at hc; dsimp only at hc
           rcases Option.some.inj hc with ⟨rfl, rfl⟩
           have hcond : cf.interp s.status = va := (trel1_inv hvs)
           have hneg : (armNegCond cf).interp s.status = !va := by
@@ -161,7 +160,7 @@ theorem armBoolFlagOut_spec {h : Host} {k : Nat} {sig : List Ty}
           refine armWp_mono (armCset64_wp d (armNegCond cf) s) ?_
           rintro s' rfl
           refine ⟨⟨⟨!va, hwp, ?_, hneg⟩, rfl⟩, ?_⟩
-          · simp only [Machine.PDstHolds, GprHolds, get_wr_same, hneg]; cases va <;> rfl
+          · delta Machine.PDstHolds GprHolds; dsimp only; rw [get_wr_same, hneg]; cases va <;> rfl
           · exact frame_wr d _ List.mem_cons_self maskNone
       | _ => cases hfl
 
@@ -180,16 +179,17 @@ theorem armCmpFlagsOut_spec {h : Host} {k : Nat} {co : CmpOp} {n : Nat}
         FlagCmpOk armMach armGpr s' (if lhsFirst then va else vb) (if lhsFirst then vb else va)
           false ∧
         armMach.mem s' = armMach.mem s) post := by
-  dsimp only [armGpr, armOp] at hfl hc0 ⊢
+  change armCmpFlagsOut co n pa pb pd = some lhsFirst at hfl
   obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc0
-  dsimp only [armOpIns] at hc
+  delta armOpIns at hc; dsimp only at hc
   have hga : ∀ r ∈ pa.gprs, r ∉ armScratch := fun r hr => hargs r (List.mem_append_left _ hr)
   have hgb : ∀ r ∈ pb.gprs, r ∉ armScratch := fun r hr => hargs r (List.mem_append_right _ hr)
   have hdst' : ∀ r ∈ tupDstGprs (ts := [.bool]) (pd, ()), r ∉ armScratch := by
-    simpa [tupDstGprs] using hdst
+    delta tupDstGprs; simpa using hdst
   refine armFallsTo_of_wp (armWp_mono (armCmpOp_wp co pa pb pd hc hga hgb hdst' hpa hpb) ?_)
   rintro s' ⟨hpd, hfc, hdm, hfr⟩
-  rw [show tupDstGprs (ts := [.bool]) (pd, ()) = pd.gprs by simp [tupDstGprs]] at hfr
+  rw [show tupDstGprs (ts := [.bool]) (pd, ()) = pd.gprs by
+    delta tupDstGprs; exact List.append_nil _] at hfr
   exact ⟨⟨hpd, hfc hfl, hdm⟩, hfr⟩
 
 /-- Bit-test flag reuse specification matching `GprTarget.testOp_boolFlag_spec` for `armGpr`. -/
@@ -236,7 +236,7 @@ theorem armTestMem_boolFlag_spec (_ : armGpr.hasTestFlags = true)
 
 /-! ## 2. Flag-Setting ALU (`ADDS`/`SUBS`/`ANDS`) & `armAluZeroOut?` (`op_aluZero_spec`) -/
 
-theorem flagCmpOk_eqNe_of_status_z {s' : MachineData} {n : Nat} {rv : BitVec n}
+private theorem flagCmpOk_eqNe_of_status_z {s' : MachineData} {n : Nat} {rv : BitVec n}
     (hz : s'.status.z = (rv == 0#n)) : FlagCmpOk armMach armGpr s' rv 0#n true := by
   intro co cnd hco hcc
   simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true, beq_iff_eq] at hco
@@ -244,7 +244,7 @@ theorem flagCmpOk_eqNe_of_status_z {s' : MachineData} {n : Nat} {rv : BitVec n}
   · exact hz.trans (by by_cases h : rv = 0#n <;> simp [CmpOp.evalBits, h])
   · exact (congrArg not hz).trans (by by_cases h : rv = 0#n <;> simp [CmpOp.evalBits, h])
 
-theorem armBinDirFlags_wp [Host] (k : ArmBinK) (hk : k = .add ∨ k = .sub ∨ k = .and)
+private theorem armBinDirFlags_wp [Host] (k : ArmBinK) (hk : k = .add ∨ k = .sub ∨ k = .and)
     (w : RegWidth) (d ra rb : XReg) (s : MachineData) :
     let res := armBinEval k
       ((s.regs.getXReg ra).toBitVec.setWidth w.bits)
@@ -261,7 +261,7 @@ theorem armBinDirFlags_wp [Host] (k : ArmBinK) (hk : k = .add ∨ k = .sub ∨ k
          StatusFlags.adds, StatusFlags.subs, StatusFlags.from_result, BitVec.zero];
        exact hkQ _ ⟨rfl, rfl, rfl⟩)
 
-theorem armAddSubImmFlagsI_wp [Host] {n : Nat} (hn : n = 32 ∨ n = 64) (isSub : Bool)
+private theorem armAddSubImmFlagsI_wp [Host] {n : Nat} (hn : n = 32 ∨ n = 64) (isSub : Bool)
     (d rx : XReg) (c : BitVec n) {dir : Instr}
     (h : armAddSubImmFlagsI? isSub (armWidthOf n) d rx c = some dir) (s : MachineData) :
     let vx := (s.regs.getXReg rx).toBitVec.setWidth n
@@ -315,7 +315,7 @@ theorem armAddSubImmFlagsI_wp [Host] {n : Nat} (hn : n = 32 ∨ n = 64) (isSub :
         simpa [Bool.false_eq_true, Bool.not_false, Bool.not_true,
           BitVec.sub_eq_add_neg, BitVec.sub_neg] using And.intro hr (And.intro hdm hz)
 
-theorem armLogicImmFlagsDir_wp [Host] {n : Nat} (hn : n = 32 ∨ n = 64)
+private theorem armLogicImmFlagsDir_wp [Host] {n : Nat} (hn : n = 32 ∨ n = 64)
     (d rx : XReg) (c64 : BitVec 64) {dir : Instr}
     (hdir : armLogicImmFlagsDirI .and (armWidthOf n) d rx (Int64.ofBitVec c64) = some dir)
     (s : MachineData) :
@@ -790,7 +790,7 @@ private theorem armBinOpFlagsScr_wp_core [Host] {scr : List (Reg × BitVec 64)} 
 
 /-- Scratch-aware weakest-precondition specification for `armBinOpFlagsScrIns`, proving `GprHoldsZ`,
 `Frame`, `ScrOk`, `.X16` preservation, and `FlagCmpOk ... true` when `clob ≠ FlagMask.none`. -/
-theorem armBinOpFlagsScr_wp [Host] {scr : List (Reg × BitVec 64)} (k : ArmBinK) {n : Nat}
+private theorem armBinOpFlagsScr_wp [Host] {scr : List (Reg × BitVec 64)} (k : ArmBinK) {n : Nat}
     (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg) (vh : VariantHint)
     {va vb : BitVec n} {c : List Instr} {clob : FlagMask} {scrOut : List (Reg × BitVec 64)}
     {s : MachineData}
@@ -850,75 +850,70 @@ theorem armAluZeroOut_spec {h : Host} {k : Nat} {sig : List Ty} {w : Nat}
           FlagCmpOk armMach armGpr s' rv 0#w eqNe) ∧
         armMach.mem s' = armMach.mem s) post := by
   letI := h
-  dsimp only [armGpr, armAluZeroOut?, armOp] at hfl hc0
-  have hw : (w == 32 || w == 64) = true := by
-    cases hw : (w == 32 || w == 64)
-    · simp only [hw, Bool.not_false, ↓reduceIte] at hfl; cases hfl
-    · rfl
-  simp only [hw, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hfl
-  cases pd with
-  | vec v => exact v.elim
-  | gpr r => cases r with
-    | SP => simp at hfl
-    | reg d =>
-      obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc0
-      have mkBin (bk : ArmBinK) {pa pb : PArg Reg Empty ArmCond (.bits w)} {va vb : BitVec w}
-          (hbi : armBinOpFlagsIns bk w pa pb d vh = some (ci, clob))
-          (hpa : armMach.PArgHolds s (.bits w) pa va) (hpb : armMach.PArgHolds s (.bits w) pb vb)
-          (hga : ∀ r ∈ pa.gprs, r ∉ armScratch) (hgb : ∀ r ∈ pb.gprs, r ∉ armScratch)
-          (hP : P (armBinEval bk va vb, ())) (heq : eqNe = true) :
-          armMach.FallsTo armGpr.condReads h k (emitClean ci)
-            ((@PDst.gpr Reg Empty ArmCond (.bits w) (.reg d)).gprs ++ armScratch) [] clob s
-            (fun s' => (∃ rv : BitVec w, P (rv, ()) ∧
-                armMach.PDstHolds s' (.bits w) (.gpr (.reg d)) rv ∧
-                (∀ rd, w = 32 → (@PDst.gpr Reg Empty ArmCond (.bits w) (.reg d)) = .gpr rd →
-                  armGpr.zeroUpper32Op code pas (.gpr rd, ()) = true →
-                  armMach.getGpr s' rd = rv.setWidth 64) ∧
-                FlagCmpOk armMach armGpr s' rv 0#w eqNe) ∧
-              armMach.mem s' = armMach.mem s) post := by
-        subst heq
-        refine armFallsTo_of_wp (armWp_mono (armBinOpFlags_wp bk pa pb d vh hbi hga hgb hpa hpb)
-          fun s' ⟨hg, hm, hfr, hfc⟩ => ?_)
-        · refine ⟨⟨⟨armBinEval bk va vb, hP, hg.1, fun rd hw32 hrd _ => ?_, hfc hcl⟩, hm⟩, hfr⟩
-          cases hrd; exact hg.2 hw32
-      cases code with
-      | add _ =>
-        rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-        have ⟨hpa, hpb⟩ := trel2_inv hvs
-        have hga : ∀ r ∈ pa.gprs, r ∉ armScratch := fun r hr =>
-          hargs r (by rw [tupArgGprs_cons, List.mem_append]; exact Or.inl hr)
-        have hgb : ∀ r ∈ pb.gprs, r ∉ armScratch := fun r hr =>
-          hargs r (by
-            rw [tupArgGprs_cons, List.mem_append, tupArgGprs_cons, List.mem_append]
-            exact Or.inr (Or.inl hr))
-        simp only [Option.some.injEq] at hfl
-        exact mkBin .add hc hpa hpb hga hgb hwp hfl.symm
-      | sub _ =>
-        rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-        have ⟨hpa, hpb⟩ := trel2_inv hvs
-        have hga : ∀ r ∈ pa.gprs, r ∉ armScratch := fun r hr =>
-          hargs r (by rw [tupArgGprs_cons, List.mem_append]; exact Or.inl hr)
-        have hgb : ∀ r ∈ pb.gprs, r ∉ armScratch := fun r hr =>
-          hargs r (by
-            rw [tupArgGprs_cons, List.mem_append, tupArgGprs_cons, List.mem_append]
-            exact Or.inr (Or.inl hr))
-        simp only [Option.some.injEq] at hfl
-        exact mkBin .sub hc hpa hpb hga hgb hwp hfl.symm
-      | «and» _ =>
-        rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-        have ⟨hpa, hpb⟩ := trel2_inv hvs
-        have hga : ∀ r ∈ pa.gprs, r ∉ armScratch := fun r hr =>
-          hargs r (by rw [tupArgGprs_cons, List.mem_append]; exact Or.inl hr)
-        have hgb : ∀ r ∈ pb.gprs, r ∉ armScratch := fun r hr =>
-          hargs r (by
-            rw [tupArgGprs_cons, List.mem_append, tupArgGprs_cons, List.mem_append]
-            exact Or.inr (Or.inl hr))
-        simp only [Option.some.injEq] at hfl
-        exact mkBin .and hc hpa hpb hga hgb hwp hfl.symm
-      | _ => cases hfl
+  change armAluZeroOut? w code pd = some eqNe at hfl
+  delta armAluZeroOut? at hfl
+  split at hfl
+  · cases hfl
+  · cases pd with
+    | vec v => exact v.elim
+    | gpr r => cases r with
+      | SP => cases hfl
+      | reg d =>
+        obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc0
+        have mkBin (bk : ArmBinK) {pa pb : PArg Reg Empty ArmCond (.bits w)} {va vb : BitVec w}
+            (hbi : armBinOpFlagsIns bk w pa pb d vh = some (ci, clob))
+            (hpa : armMach.PArgHolds s (.bits w) pa va) (hpb : armMach.PArgHolds s (.bits w) pb vb)
+            (hga : ∀ r ∈ pa.gprs, r ∉ armScratch) (hgb : ∀ r ∈ pb.gprs, r ∉ armScratch)
+            (hP : P (armBinEval bk va vb, ())) (heq : eqNe = true) :
+            armMach.FallsTo armGpr.condReads h k (emitClean ci)
+              ((@PDst.gpr Reg Empty ArmCond (.bits w) (.reg d)).gprs ++ armScratch) [] clob s
+              (fun s' => (∃ rv : BitVec w, P (rv, ()) ∧
+                  armMach.PDstHolds s' (.bits w) (.gpr (.reg d)) rv ∧
+                  (∀ rd, w = 32 → (@PDst.gpr Reg Empty ArmCond (.bits w) (.reg d)) = .gpr rd →
+                    armGpr.zeroUpper32Op code pas (.gpr rd, ()) = true →
+                    armMach.getGpr s' rd = rv.setWidth 64) ∧
+                  FlagCmpOk armMach armGpr s' rv 0#w eqNe) ∧
+                armMach.mem s' = armMach.mem s) post := by
+          subst heq
+          refine armFallsTo_of_wp (armWp_mono (armBinOpFlags_wp bk pa pb d vh hbi hga hgb hpa hpb)
+            fun s' ⟨hg, hm, hfr, hfc⟩ => ?_)
+          · refine ⟨⟨⟨armBinEval bk va vb, hP, hg.1, fun rd hw32 hrd _ => ?_, hfc hcl⟩, hm⟩, hfr⟩
+            cases hrd; exact hg.2 hw32
+        cases code with
+        | add _ =>
+          rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
+          have ⟨hpa, hpb⟩ := trel2_inv hvs
+          have hga : ∀ r ∈ pa.gprs, r ∉ armScratch := fun r hr =>
+            hargs r (by rw [tupArgGprs_cons, List.mem_append]; exact Or.inl hr)
+          have hgb : ∀ r ∈ pb.gprs, r ∉ armScratch := fun r hr =>
+            hargs r (by
+              rw [tupArgGprs_cons, List.mem_append, tupArgGprs_cons, List.mem_append]
+              exact Or.inr (Or.inl hr))
+          exact mkBin .add hc hpa hpb hga hgb hwp (Option.some.inj hfl).symm
+        | sub _ =>
+          rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
+          have ⟨hpa, hpb⟩ := trel2_inv hvs
+          have hga : ∀ r ∈ pa.gprs, r ∉ armScratch := fun r hr =>
+            hargs r (by rw [tupArgGprs_cons, List.mem_append]; exact Or.inl hr)
+          have hgb : ∀ r ∈ pb.gprs, r ∉ armScratch := fun r hr =>
+            hargs r (by
+              rw [tupArgGprs_cons, List.mem_append, tupArgGprs_cons, List.mem_append]
+              exact Or.inr (Or.inl hr))
+          exact mkBin .sub hc hpa hpb hga hgb hwp (Option.some.inj hfl).symm
+        | «and» _ =>
+          rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
+          have ⟨hpa, hpb⟩ := trel2_inv hvs
+          have hga : ∀ r ∈ pa.gprs, r ∉ armScratch := fun r hr =>
+            hargs r (by rw [tupArgGprs_cons, List.mem_append]; exact Or.inl hr)
+          have hgb : ∀ r ∈ pb.gprs, r ∉ armScratch := fun r hr =>
+            hargs r (by
+              rw [tupArgGprs_cons, List.mem_append, tupArgGprs_cons, List.mem_append]
+              exact Or.inr (Or.inl hr))
+          exact mkBin .and hc hpa hpb hga hgb hwp (Option.some.inj hfl).symm
+        | _ => cases hfl
 
 
-theorem armOpScr_binFlags_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
+private theorem armOpScr_binFlags_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
     (bk : ArmBinK) {code : OpCode [.bits n, .bits n] [.bits n]}
     {pa pb : PArg Reg Empty ArmCond (.bits n)} (d : XReg) (vh : VariantHint)
     {c : List Directive} {clob : FlagMask} {scrOut : List (Reg × BitVec 64)}
@@ -980,11 +975,14 @@ theorem armOpScr_binFlags_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec
         | «and» _ =>
           by_cases h32 : n = 32
           · exact h32
-          · exfalso; apply hzAnd; refine ⟨rfl, ?_, hz⟩
-            dsimp only [armZeroExtOp] at hz
-            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, beq_false_of_ne h32,
-              Bool.false_or, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hz
-            exact hz.1
+          · by_cases hn8 : n = 8
+            · exact absurd ⟨rfl, .inl hn8, hz⟩ hzAnd
+            · by_cases hn16 : n = 16
+              · exact absurd ⟨rfl, .inr hn16, hz⟩ hzAnd
+              · exfalso
+                change ((n == 32) || ((n == 8 || n == 16) && _)) = true at hz
+                rw [beq_false_of_ne h32, beq_false_of_ne hn8, beq_false_of_ne hn16] at hz
+                cases hz
         | lshr _ => exact absurd rfl hbk.2
         | _ =>
           exact beq_iff_eq.mp hz
@@ -1069,7 +1067,7 @@ private theorem armOpAddrScr_fallback {h : Host} {k : Nat} {scr : List (Reg × B
       code = h1 ▸ h2 ▸ (.cmp co (.bits w) .bool rfl) → False := by
     intro co w h1 h2 he; subst h1; subst h2; subst he
     rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨dst, ⟨⟩⟩
-    dsimp only [armOpAddrScrFast?] at hfast; cases hfast
+    delta armOpAddrScrFast? at hfast; cases hfast
   by_cases hk : armKeepScr code pas = true
   · simp only [hk, ↓reduceIte]
     refine (armOpScr_keep_fallsTo hk hop hdsts hscr hrel hwp).conseq
@@ -1247,7 +1245,7 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
       rcases dsts with ⟨⟨d | _⟩ | vr | _, ⟨⟩⟩
       · have hd := hdsts (.reg d) (by simp [tupDstGprs])
         have ⟨hpa, hpb⟩ := trel2_inv hrel
-        dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
+        replace hfast := Option.some.inj hfast
         exact (armOpAddrScr_binFlags .add (code := .add (.bits n)) d vh hfast hargs hd hscr hsa hpa
           hpb hwp (armAddrScr_pa_ok .add pa pb sa)
           ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq
@@ -1267,7 +1265,7 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
       rcases dsts with ⟨⟨d | _⟩ | vr | _, ⟨⟩⟩
       · have hd := hdsts (.reg d) (by simp [tupDstGprs])
         have ⟨hpa, hpb⟩ := trel2_inv hrel
-        dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
+        replace hfast := Option.some.inj hfast
         exact (armOpAddrScr_binFlags .sub (code := .sub (.bits n)) d vh hfast hargs hd hscr hsa hpa
           hpb hwp (armAddrScr_pa_ok .sub pa pb sa)
           ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq
@@ -1287,7 +1285,7 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
       rcases dsts with ⟨⟨d | _⟩ | vr | _, ⟨⟩⟩
       · have hd := hdsts (.reg d) (by simp [tupDstGprs])
         have ⟨hpa, hpb⟩ := trel2_inv hrel
-        dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
+        replace hfast := Option.some.inj hfast
         exact (armOpAddrScr_binFlags .and (code := .and (.bits n)) d vh hfast hargs hd hscr hsa hpa
           hpb hwp (armAddrScr_pa_ok .and pa pb sa)
           ⟨(fun _ => rfl), (fun h => by cases h)⟩).conseq
@@ -1307,7 +1305,7 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
       rcases dsts with ⟨⟨d | _⟩ | vr | _, ⟨⟩⟩
       · have hd := hdsts (.reg d) (by simp [tupDstGprs])
         have ⟨hpa, hpb⟩ := trel2_inv hrel
-        dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
+        replace hfast := Option.some.inj hfast
         exact (armOpAddrScr_bin .mul (code := .mul (.bits n)) d hfast hargs hd hscr hsa hpa hpb hwp
           (by cases pa with
             | gpr r => cases r with
@@ -1339,7 +1337,7 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
       rcases dsts with ⟨⟨d | _⟩ | vr | _, ⟨⟩⟩
       · have hd := hdsts (.reg d) (by simp [tupDstGprs])
         have ⟨hpa, hpb⟩ := trel2_inv hrel
-        dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
+        replace hfast := Option.some.inj hfast
         exact (armOpAddrScr_bin .or (code := .or (.bits n)) d hfast hargs hd hscr hsa hpa hpb hwp
           (armAddrScr_pa_ok .or pa pb sa)
           ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq
@@ -1359,7 +1357,7 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
       rcases dsts with ⟨⟨d | _⟩ | vr | _, ⟨⟩⟩
       · have hd := hdsts (.reg d) (by simp [tupDstGprs])
         have ⟨hpa, hpb⟩ := trel2_inv hrel
-        dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
+        replace hfast := Option.some.inj hfast
         exact (armOpAddrScr_bin .xor (code := .xor (.bits n)) d hfast hargs hd hscr hsa hpa hpb hwp
           (armAddrScr_pa_ok .xor pa pb sa)
           ⟨(fun h => by cases h), (fun h => by cases h)⟩).conseq
@@ -1377,12 +1375,12 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
     cases t; · cases hfast
     · rename_i n
       rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩; rcases dsts with ⟨dst, ⟨⟩⟩
-      dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
-      obtain ⟨⟨ci, cl', s'⟩, hci, rfl, rfl, rfl, rfl⟩ := Option.map_eq_some_iff.mp hfast
+      replace hfast := Option.some.inj hfast
+      obtain ⟨⟨ci, _, _⟩, hci, rfl, rfl, rfl, rfl⟩ := Option.map_eq_some_iff.mp hfast
       have hmap : (armCmpOpScrIns scr o n pa pb dst).map
           (fun x => ((emitClean x.1 : List Directive), x.2.1, x.2.2)) =
-          some (emitClean ci, cl', s') :=
-        Option.map_eq_some_iff.mpr ⟨(ci, cl', s'), hci, rfl⟩
+          some (emitClean ci, clob, scrOut) :=
+        Option.map_eq_some_iff.mpr ⟨(ci, clob, scrOut), hci, rfl⟩
       refine (armOpScr_cmp_spec o dst hmap hargs hdsts hscr (trel2_inv hrel).1 (trel2_inv hrel).2
         hwp).conseq fun sx ⟨hp, htr, hab, hfc, hm, hs, hx16⟩ hfr => ?_
       refine ⟨⟨((o.evalBits va vb, ()) : Tup Val [.bool]), hp, htr, fun {t0 ht rd} hdr _ => by
@@ -1416,12 +1414,12 @@ private theorem armOpAddrScr_fast_spec {h : Host} {k : Nat} {scr : List (Reg × 
       rcases dsts with ⟨⟨d | _⟩ | vr | _, ⟨⟩⟩
       · have hd := hdsts (.reg d) (by simp [tupDstGprs])
         have ⟨hpc, hpa, hpb⟩ := trel3_inv hrel
-        dsimp only [armOpAddrScrFast?] at hfast; simp only [Option.some.injEq] at hfast
-        obtain ⟨⟨ci, cl', s'⟩, hsi, rfl, rfl, rfl, rfl⟩ := Option.map_eq_some_iff.mp hfast
+        replace hfast := Option.some.inj hfast
+        obtain ⟨⟨ci, _, _⟩, hsi, rfl, rfl, rfl, rfl⟩ := Option.map_eq_some_iff.mp hfast
         have hmap : (armSelectOpScrIns scr n pc pa pb d).map
             (fun x => ((emitClean x.1 : List Directive), x.2.1, x.2.2)) =
-            some (emitClean ci, cl', s') :=
-          Option.map_eq_some_iff.mpr ⟨(ci, cl', s'), hsi, rfl⟩
+            some (emitClean ci, clob, scrOut) :=
+          Option.map_eq_some_iff.mpr ⟨(ci, clob, scrOut), hsi, rfl⟩
         refine (armOpScr_sel_spec d hmap hargs hd hscr hpc hpa hpb hwp).conseq
           fun sx ⟨hp, htr, hz, hm, hs, hx16⟩ hfr => ?_
         refine ⟨⟨((if vc then va else vb, ()) : Tup Val [.bits n]), hp, htr,
@@ -1629,89 +1627,85 @@ theorem armOpAddrScr_aluZero_spec {fn} {h : Host} {k : Nat}
         ScrAddrOk armMach armScratch armGpr.scrAddrReg? (killScrAddr pd.gprs saOut) s') post := by
   letI := h
   cases hf
-  dsimp only [armGpr, armAluZeroOut?] at hfl hc0
-  have hw : (w == 32 || w == 64) = true := by
-    cases hw : (w == 32 || w == 64)
-    · simp only [hw, Bool.not_false, ↓reduceIte] at hfl; cases hfl
-    · rfl
-  simp only [hw, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hfl
-  cases pd with
-  | vec v => exact v.elim
-  | gpr r => cases r with
-    | SP => simp at hfl
-    | reg d =>
-      have hd : XRegOrSp.reg d ∉ armScratch := _hdst (.reg d) (by simp)
-      have mkBin (bk : ArmBinK) {code' : OpCode [.bits w, .bits w] [.bits w]}
-          {pa pb : PArg Reg Empty ArmCond (.bits w)} {va vb : BitVec w} {sa' : Option (ScrAddr Reg)}
-          (hbi : (armBinOpFlagsScrIns scr bk w pa pb d vh).map
-            (fun (ci, cl, s') => (emitClean ci, cl, s', sa')) = some (c, clob, scrOut, saOut))
-          (hpa : armMach.PArgHolds s (.bits w) pa va)
-          (hpb : armMach.PArgHolds s (.bits w) pb vb)
-          (hga : ∀ r ∈ tupArgGprs (ts := [.bits w, .bits w]) (pa, pb, ()), r ∉ armScratch)
-          (hP : P (armBinEval bk va vb, ())) (heq : eqNe = true)
-          (hso : (∃ rx, pa = .gpr (.reg rx) ∧ sa' = sa) ∨
-            (bk = .mul ∧ ∃ rx, pb = .gpr (.reg rx) ∧ sa' = sa) ∨ sa' = none)
-          (hzu32 : w = 32 → armZeroExtOp code' (pa, pb, ()) (.gpr (.reg d), ()) = true)
-          (hbk : (code' = .and (.bits w) → bk = .and) ∧ code' ≠ .lshr (.bits w)) :
-          armMach.FallsTo armGpr.condReads h k c
-              ((@PDst.gpr Reg Empty ArmCond (.bits w) (.reg d)).gprs ++ armScratch) [] clob s
-            (fun s' => (∃ rv : BitVec w, P (rv, ()) ∧
-                armMach.PDstHolds s' (.bits w) (.gpr (.reg d)) rv ∧
-                (∀ rd, w = 32 → (@PDst.gpr Reg Empty ArmCond (.bits w) (.reg d)) = .gpr rd →
-                  armGpr.zeroUpper32Op code' (pa, pb, ()) (.gpr rd, ()) = true →
-                  armMach.getGpr s' rd = rv.setWidth 64) ∧
-                FlagCmpOk armMach armGpr s' rv 0#w eqNe) ∧
-              armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s' ∧
-              ScrAddrOk armMach armScratch (some (.reg .X16))
-                (killScrAddr ((@PDst.gpr Reg Empty ArmCond (.bits w) (.reg d)).gprs) saOut) s')
-            post := by
-        subst heq
-        obtain ⟨⟨ci, cl_i, s_i⟩, hci, rfl, rfl, rfl, rfl⟩ := Option.map_eq_some_iff.mp hbi
-        have hmap : (armBinOpFlagsScrIns scr bk w pa pb d vh).map
-            (fun x => ((emitClean x.1 : List Directive), x.2.1, x.2.2)) =
-            some (emitClean ci, clob, scrOut) :=
-          Option.map_eq_some_iff.mpr ⟨(ci, clob, scrOut), hci, rfl⟩
-        refine (armOpScr_binFlags_spec bk (code := code') d vh hmap hga hd hscr hpa hpb
-          (P := fun rvs => rvs = (armBinEval bk va vb, ())) rfl hbk).conseq
-          fun s' ⟨⟨rvs, hPr, htr, hzb⟩, hm, hsc, hx16, hfc⟩ hfr => ?_
-        cases hPr; rcases htr with _ | ⟨hgh, _⟩
-        refine ⟨⟨armBinEval bk va vb, hP, hgh, fun rd hw32 hrd _ => ?_, ?_⟩, hm, hsc, ?_⟩
-        · cases hrd; have hza := hzb (hzu32 hw32); exact hza.2
-        · exact hfc hcl
-        · rcases hso with ⟨rx, rpa, rfl⟩ | ⟨hbk, rx, rpb, rfl⟩ | rfl
-          · exact scrAddrOk_kill_reg hd hsa (hx16 (.inl ⟨rx, rpa⟩)) fun r hr hnr =>
-              hfr.1 r (by simp [tupDstGprs, hr, hnr])
-          · exact scrAddrOk_kill_reg hd hsa (hx16 (.inr ⟨hbk, rx, rpb⟩)) fun r hr hnr =>
-              hfr.1 r (by simp [tupDstGprs, hr, hnr])
-          · rw [show killScrAddr
-                ((@PDst.gpr Reg Empty ArmCond (.bits w) (.reg d)).gprs) none = none from rfl]
-            trivial
-      cases code with
-      | add _ =>
-        rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-        have ⟨hpa, hpb⟩ := trel2_inv hvs
-        simp only [Option.some.injEq] at hfl
-        dsimp only [armOpAddrScr, armOpAddrScrFast?] at hc0
-        exact mkBin .add (code' := .add (.bits w)) hc0 hpa hpb hargs hwp hfl.symm
-          (armAddrScr_pa_ok .add pa pb sa) (fun hw32 => by subst hw32; rfl)
-          ⟨(fun h => by cases h), (fun h => by cases h)⟩
-      | sub _ =>
-        rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-        have ⟨hpa, hpb⟩ := trel2_inv hvs
-        simp only [Option.some.injEq] at hfl
-        dsimp only [armOpAddrScr, armOpAddrScrFast?] at hc0
-        exact mkBin .sub (code' := .sub (.bits w)) hc0 hpa hpb hargs hwp hfl.symm
-          (armAddrScr_pa_ok .sub pa pb sa) (fun hw32 => by subst hw32; rfl)
-          ⟨(fun h => by cases h), (fun h => by cases h)⟩
-      | «and» _ =>
-        rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
-        have ⟨hpa, hpb⟩ := trel2_inv hvs
-        simp only [Option.some.injEq] at hfl
-        dsimp only [armOpAddrScr, armOpAddrScrFast?] at hc0
-        exact mkBin .and (code' := .and (.bits w)) hc0 hpa hpb hargs hwp hfl.symm
-          (armAddrScr_pa_ok .and pa pb sa) (fun hw32 => by subst hw32; rfl)
-          ⟨(fun _ => rfl), (fun h => by cases h)⟩
-      | _ => cases hfl
+  change armAluZeroOut? w code pd = some eqNe at hfl
+  delta armAluZeroOut? at hfl
+  split at hfl
+  · cases hfl
+  · cases pd with
+    | vec v => exact v.elim
+    | gpr r => cases r with
+      | SP => cases hfl
+      | reg d =>
+        have hd : XRegOrSp.reg d ∉ armScratch := _hdst (.reg d) (by simp)
+        have mkBin (bk : ArmBinK) {code' : OpCode [.bits w, .bits w] [.bits w]}
+            {pa pb : PArg Reg Empty ArmCond (.bits w)} {va vb : BitVec w}
+            {sa' : Option (ScrAddr Reg)}
+            (hbi : (armBinOpFlagsScrIns scr bk w pa pb d vh).map
+              (fun (ci, cl, s') => (emitClean ci, cl, s', sa')) = some (c, clob, scrOut, saOut))
+            (hpa : armMach.PArgHolds s (.bits w) pa va)
+            (hpb : armMach.PArgHolds s (.bits w) pb vb)
+            (hga : ∀ r ∈ tupArgGprs (ts := [.bits w, .bits w]) (pa, pb, ()), r ∉ armScratch)
+            (hP : P (armBinEval bk va vb, ())) (heq : eqNe = true)
+            (hso : (∃ rx, pa = .gpr (.reg rx) ∧ sa' = sa) ∨
+              (bk = .mul ∧ ∃ rx, pb = .gpr (.reg rx) ∧ sa' = sa) ∨ sa' = none)
+            (hzu32 : w = 32 → armZeroExtOp code' (pa, pb, ()) (.gpr (.reg d), ()) = true)
+            (hbk : (code' = .and (.bits w) → bk = .and) ∧ code' ≠ .lshr (.bits w)) :
+            armMach.FallsTo armGpr.condReads h k c
+                ((@PDst.gpr Reg Empty ArmCond (.bits w) (.reg d)).gprs ++ armScratch) [] clob s
+              (fun s' => (∃ rv : BitVec w, P (rv, ()) ∧
+                  armMach.PDstHolds s' (.bits w) (.gpr (.reg d)) rv ∧
+                  (∀ rd, w = 32 → (@PDst.gpr Reg Empty ArmCond (.bits w) (.reg d)) = .gpr rd →
+                    armGpr.zeroUpper32Op code' (pa, pb, ()) (.gpr rd, ()) = true →
+                    armMach.getGpr s' rd = rv.setWidth 64) ∧
+                  FlagCmpOk armMach armGpr s' rv 0#w eqNe) ∧
+                armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s' ∧
+                ScrAddrOk armMach armScratch (some (.reg .X16))
+                  (killScrAddr ((@PDst.gpr Reg Empty ArmCond (.bits w) (.reg d)).gprs) saOut) s')
+              post := by
+          subst heq
+          obtain ⟨⟨ci, cl_i, s_i⟩, hci, rfl, rfl, rfl, rfl⟩ := Option.map_eq_some_iff.mp hbi
+          have hmap : (armBinOpFlagsScrIns scr bk w pa pb d vh).map
+              (fun x => ((emitClean x.1 : List Directive), x.2.1, x.2.2)) =
+              some (emitClean ci, clob, scrOut) :=
+            Option.map_eq_some_iff.mpr ⟨(ci, clob, scrOut), hci, rfl⟩
+          refine (armOpScr_binFlags_spec bk (code := code') d vh hmap hga hd hscr hpa hpb
+            (P := fun rvs => rvs = (armBinEval bk va vb, ())) rfl hbk).conseq
+            fun s' ⟨⟨rvs, hPr, htr, hzb⟩, hm, hsc, hx16, hfc⟩ hfr => ?_
+          cases hPr; rcases htr with _ | ⟨hgh, _⟩
+          refine ⟨⟨armBinEval bk va vb, hP, hgh, fun rd hw32 hrd _ => ?_, ?_⟩, hm, hsc, ?_⟩
+          · cases hrd; have hza := hzb (hzu32 hw32); exact hza.2
+          · exact hfc hcl
+          · rcases hso with ⟨rx, rpa, rfl⟩ | ⟨hbk, rx, rpb, rfl⟩ | rfl
+            · exact scrAddrOk_kill_reg hd hsa (hx16 (.inl ⟨rx, rpa⟩)) fun r hr hnr =>
+                hfr.1 r (by simp [tupDstGprs, hr, hnr])
+            · exact scrAddrOk_kill_reg hd hsa (hx16 (.inr ⟨hbk, rx, rpb⟩)) fun r hr hnr =>
+                hfr.1 r (by simp [tupDstGprs, hr, hnr])
+            · rw [show killScrAddr
+                  ((@PDst.gpr Reg Empty ArmCond (.bits w) (.reg d)).gprs) none = none from rfl]
+              trivial
+        cases code with
+        | add _ =>
+          rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
+          have ⟨hpa, hpb⟩ := trel2_inv hvs
+          exact mkBin .add (code' := .add (.bits w)) hc0 hpa hpb hargs hwp
+            (Option.some.inj hfl).symm
+            (armAddrScr_pa_ok .add pa pb sa) (fun hw32 => by subst hw32; rfl)
+            ⟨(fun h => by cases h), (fun h => by cases h)⟩
+        | sub _ =>
+          rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
+          have ⟨hpa, hpb⟩ := trel2_inv hvs
+          exact mkBin .sub (code' := .sub (.bits w)) hc0 hpa hpb hargs hwp
+            (Option.some.inj hfl).symm
+            (armAddrScr_pa_ok .sub pa pb sa) (fun hw32 => by subst hw32; rfl)
+            ⟨(fun h => by cases h), (fun h => by cases h)⟩
+        | «and» _ =>
+          rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
+          have ⟨hpa, hpb⟩ := trel2_inv hvs
+          exact mkBin .and (code' := .and (.bits w)) hc0 hpa hpb hargs hwp
+            (Option.some.inj hfl).symm
+            (armAddrScr_pa_ok .and pa pb sa) (fun hw32 => by subst hw32; rfl)
+            ⟨(fun _ => rfl), (fun h => by cases h)⟩
+        | _ => cases hfl
 
 /-! ## 4. Narrow `sub` 32-bit Zero-Extension Specs (`OPT-13`) -/
 
@@ -1768,60 +1762,24 @@ theorem armOp_sub_zext32 (_ : armGpr.widenZextCmp = true) {h : Host} {k m : Nat}
   letI := h
   rcases hm with rfl | rfl <;> (
     cases rd with
-    | SP =>
-      dsimp only [armGpr, armOp, emitCleanPair, armOpIns] at hop
-      cases hop
+    | SP => cases hop
     | reg d => cases rx with
       | SP =>
-        dsimp only [armGpr, armOp, emitCleanPair, armOpIns] at hop
-        rw [show armBinOpFlagsIns .sub _ (.gpr .SP) (.imm c) d vh =
-            armBinOpIns .sub _ (.gpr .SP) (.imm c) d from rfl] at hop
-        dsimp only [armBinOpIns, armBinOpScrIns, armArgInScr] at hop
-        cases hop
+        change emitCleanPair (armOpIns (.sub (.bits _)) (.gpr .SP, .imm c, ())
+          (.gpr (.reg d), ()) vh) = some (code, clob) at hop
+        obtain ⟨ci, hop', _⟩ := emitCleanPair_eq_some.mp hop
+        delta armOpIns armBinOpFlagsIns armBinOpFlagsScrIns armBinOpScrIns armArgInScr at hop'
+        dsimp only at hop'; cases hop'
       | reg x =>
         have hei := armSubImm12_eq c hclt
-        dsimp only [armGpr, armOp, emitCleanPair, armOpIns] at hop
-        rw [show armBinOpFlagsIns .sub _ (.gpr (.reg x)) (.imm c) d vh =
-            armBinOpIns .sub _ (.gpr (.reg x)) (.imm c) d from rfl] at hop
-        dsimp only [armBinOpIns, armBinOpScrIns] at hop
-        simp only [armAddSubImmI?, hei] at hop
-        rcases hop with ⟨rfl, rfl⟩
+        change emitCleanPair (armOpIns (.sub (.bits _)) (.gpr (.reg x), .imm c, ())
+          (.gpr (.reg d), ()) vh) = some (code, clob) at hop
+        obtain ⟨ci, hop', rfl⟩ := emitCleanPair_eq_some.mp hop
+        delta armOpIns armBinOpFlagsIns armBinOpFlagsScrIns armBinOpScrIns armAddSubImmI? at hop'
+        dsimp only at hop'; rw [hei] at hop'; dsimp only at hop'
+        rcases Option.some.inj hop' with ⟨rfl, rfl⟩
         exact armFallsTo_of_wp (armWp_mono (armSubImm32_wp (by decide) d x c hclt hrd s hei)
           fun _ ⟨hg, hm, hfr, _⟩ => ⟨⟨hg, hm⟩, hfr⟩))
-
-theorem armOpScr_sub_zext32 (_ : armGpr.widenZextCmp = true) {fn} {h : Host} {k : Nat}
-    {scr : List (Reg × BitVec 64)} {m : Nat} {rx : Reg} {c : BitVec m} {rd : Reg}
-    {vh : VariantHint} {code : List Directive} {clob : FlagMask}
-    {scrOut : List (Reg × BitVec 64)} {vx : BitVec m} {s : MachineData} {post : MachineState → Prop}
-    (hf : armGpr.opScr? = some fn) (hm : m = 8 ∨ m = 16) (hclt : c.toNat < 4096)
-    (_hrx : rx ∉ armScratch) (hrd : rd ∉ armScratch)
-    (hop : fn scr (.sub (.bits m)) (.gpr rx, .imm c, ()) (.gpr rd, ()) vh =
-      some (code, clob, scrOut))
-    (hscr : ScrOk armMach armScratch scr s) (_hvx : GprHolds (armMach.getGpr s rx) (.bits m) vx) :
-    armMach.FallsTo armGpr.condReads h k code (rd :: armScratch) [] clob s
-      (fun s' =>
-        (armMach.getGpr s' rd).setWidth 32 = (armMach.getGpr s rx).setWidth 32 - c.setWidth 32 ∧
-        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s') post := by
-  letI := h; cases hf
-  rcases hm with rfl | rfl <;> (
-    cases rd with
-    | SP =>
-      dsimp only [armGpr, armOpScr, armOpAddrScr, armOpAddrScrFast?, armOp,
-        emitCleanPair, armOpIns] at hop
-      cases hop
-    | reg d => cases rx with
-      | SP =>
-        dsimp only [armGpr, armOpScr, armOpAddrScr, armOpAddrScrFast?, armBinOpFlagsScrIns,
-          armBinOpScrIns, armArgInScr] at hop
-        cases hop
-      | reg x =>
-        have hei := armSubImm12_eq c hclt
-        dsimp only [armGpr, armOpScr, armOpAddrScr, armOpAddrScrFast?, armBinOpFlagsScrIns,
-          armBinOpScrIns] at hop
-        simp only [armAddSubImmI?, hei] at hop
-        rcases hop with ⟨rfl, rfl, rfl⟩
-        exact armFallsTo_of_wp (armWp_mono (armSubImm32_wp (by decide) d x c hclt hrd s hei)
-          fun s' ⟨hg, hm, hfr, hsk⟩ => ⟨⟨hg, hm, scrOk_of_keeps hscr hsk⟩, hfr⟩))
 
 theorem armOpAddrScr_sub_zext32 (_ : armGpr.widenZextCmp = true) {fn} {h : Host} {k : Nat}
     {scr : List (Reg × BitVec 64)} {sa : Option (ScrAddr Reg)} {m : Nat} {rx : Reg}
@@ -1843,26 +1801,42 @@ theorem armOpAddrScr_sub_zext32 (_ : armGpr.widenZextCmp = true) {fn} {h : Host}
   letI := h; cases hf
   rcases hm with rfl | rfl <;> (
     cases rd with
-    | SP =>
-      dsimp only [armGpr, armOpAddrScr, armOpAddrScrFast?, armOp, emitCleanPair, armOpIns] at hop
-      cases hop
+    | SP => cases hop
     | reg d => cases rx with
-      | SP =>
-        dsimp only [armGpr, armOpAddrScr, armOpAddrScrFast?, armBinOpFlagsScrIns,
-          armBinOpScrIns, armArgInScr] at hop
-        cases hop
+      | SP => cases hop
       | reg x =>
         have hei := armSubImm12_eq c hclt
-        dsimp only [armGpr, armOpAddrScr, armOpAddrScrFast?, armBinOpFlagsScrIns,
-          armBinOpScrIns] at hop
-        simp only [armAddSubImmI?, hei] at hop
-        rcases hop with ⟨rfl, rfl, rfl, rfl⟩
+        change (armBinOpFlagsScrIns scr .sub _ (.gpr (.reg x)) (.imm c) d vh).map
+          (fun (ci, cl, s') => (emitClean ci, cl, s', sa)) =
+          some (code, clob, scrOut, saOut) at hop
+        delta armBinOpFlagsScrIns armBinOpScrIns armAddSubImmI? at hop
+        dsimp only at hop; rw [hei] at hop; dsimp only at hop
+        rcases Option.some.inj hop with ⟨rfl, rfl, rfl, rfl⟩
         refine armFallsTo_of_wp (armWp_mono (armSubImm32_wp (by decide) d x c hclt hrd s hei)
           fun s' ⟨hg, hm, hfr, hsk⟩ => ?_)
         have hscr' := scrOk_of_keeps hscr hsk
         have hsa' := scrAddrOk_kill_reg hrd hsa (hsk (.reg .X16) x16_mem_scratch)
           fun r hr hnr => hfr.1 r (by simp [hr, hnr])
         exact ⟨⟨hg, hm, hscr', hsa'⟩, hfr⟩)
+
+theorem armOpScr_sub_zext32 (hw : armGpr.widenZextCmp = true) {fn} {h : Host} {k : Nat}
+    {scr : List (Reg × BitVec 64)} {m : Nat} {rx : Reg} {c : BitVec m} {rd : Reg}
+    {vh : VariantHint} {code : List Directive} {clob : FlagMask}
+    {scrOut : List (Reg × BitVec 64)} {vx : BitVec m} {s : MachineData} {post : MachineState → Prop}
+    (hf : armGpr.opScr? = some fn) (hm : m = 8 ∨ m = 16) (hclt : c.toNat < 4096)
+    (hrx : rx ∉ armScratch) (hrd : rd ∉ armScratch)
+    (hop : fn scr (.sub (.bits m)) (.gpr rx, .imm c, ()) (.gpr rd, ()) vh =
+      some (code, clob, scrOut))
+    (hscr : ScrOk armMach armScratch scr s) (hvx : GprHolds (armMach.getGpr s rx) (.bits m) vx) :
+    armMach.FallsTo armGpr.condReads h k code (rd :: armScratch) [] clob s
+      (fun s' =>
+        (armMach.getGpr s' rd).setWidth 32 = (armMach.getGpr s rx).setWidth 32 - c.setWidth 32 ∧
+        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s') post := by
+  cases hf
+  obtain ⟨⟨c0, cl0, s0, sa0⟩, hop', hmk⟩ := Option.map_eq_some_iff.mp hop
+  rcases Prod.mk.inj hmk with ⟨rfl, hmk'⟩; rcases Prod.mk.inj hmk' with ⟨rfl, rfl⟩
+  exact (armOpAddrScr_sub_zext32 hw rfl hm hclt hrx hrd hop' hscr (sa := none) trivial hvx).conseq
+    fun _ ⟨hg, hm', hs', _⟩ _ => ⟨hg, hm', hs'⟩
 
 /-! ## `NonPair` Bounds for `armJnzGprInv` -/
 

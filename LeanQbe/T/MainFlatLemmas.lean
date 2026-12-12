@@ -1054,7 +1054,8 @@ private theorem exprTablesAux_denote_eq {rs : List Ty} :
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1)
     dsimp only [denote]; rw [ha]; dsimp only [Expr.tablesAux, TFlat.tablesAux]
     exact exprTablesAux_denote_eq k (CtxTypes.push (Tup.units _) hΓ) hΔ hwf.2 acc
-  | .roAddr _ k, _, _, vs, ls, hΓ, hΔ, hwf, acc => by
+  | .roAddr _ k, _, _, vs, ls, hΓ, hΔ, hwf, acc
+  | .fnAddr _ k, _, _, vs, ls, hΓ, hΔ, hwf, acc => by
     dsimp only [TFlat.wfCheck] at hwf
     dsimp only [denote, Expr.tablesAux, TFlat.tablesAux]
     exact exprTablesAux_denote_eq k (.cons hΓ) hΔ hwf acc
@@ -1081,6 +1082,12 @@ private theorem exprTablesAux_denote_eq {rs : List Ty} :
     dsimp only [denote]; rw [hi, ha]; dsimp only [Expr.tablesAux, TFlat.tablesAux]
     exact exprTablesAux_denote_eq k (CtxTypes.push (Tup.units bs) hΓ) hΔ hwf.2
       (addCallTable tbl acc)
+  | .callInd fn bs args k, _, _, vs, ls, hΓ, hΔ, hwf, acc => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    obtain ⟨fn', hf⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hwf.1.1)
+    obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf.1.2)
+    dsimp only [denote]; rw [hf, ha]; dsimp only [Expr.tablesAux, TFlat.tablesAux]
+    exact exprTablesAux_denote_eq k (CtxTypes.push (Tup.units bs) hΓ) hΔ hwf.2 acc
   | .stackalloc _ _ ts body k, _, _, vs, ls, hΓ, hΔ, hwf, acc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [denote, Expr.tablesAux, TFlat.tablesAux]

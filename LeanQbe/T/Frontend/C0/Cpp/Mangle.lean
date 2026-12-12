@@ -741,6 +741,18 @@ partial def resolveTypeInScope (sym : SymbolTable) (curNs : List String) (usings
   if fuel == 0 then
     throw s!"cyclic type alias while resolving {repr qt}"
   let mergeC (c1 : Bool) (t : QualType) : QualType := { t with isConst := c1 || t.isConst }
+  let finishResolved (resolved : QualType) : Except String QualType :=
+    let merged := mergeC qt.isConst resolved
+    match merged.ty with
+    | .structTag [c] false | .unionTag [c] false =>
+      if sym.classes.contains c || merged == qt then pure merged
+      else resolveTypeInScope sym curNs usings merged (fuel - 1)
+    | .enumTag [e] false =>
+      if sym.enums.contains e || merged == qt then pure merged
+      else resolveTypeInScope sym curNs usings merged (fuel - 1)
+    | _ =>
+      if merged == qt then pure merged
+      else resolveTypeInScope sym curNs usings merged (fuel - 1)
   match qt.ty with
   | .void | .bool | .int _ _ | .f64 | .auto | .nullptrTy => pure qt
   | .ptr e =>
@@ -793,40 +805,37 @@ partial def resolveTypeInScope (sym : SymbolTable) (curNs : List String) (usings
       pure { f with ty := ← resolveTypeInScope sym curNs usings f.ty (fuel - 1) }
     pure { ty := .anonAggregate isU flds', isConst := qt.isConst }
   | .named path isG =>
-    if !isG && path.length == 1 && sym.classes.contains path.head! then
-      let ci := sym.classes.get! path.head!
-      let tag := if ci.isUnion then CppType.unionTag [ci.canonName] false
-        else CppType.structTag [ci.canonName] false
-      return { ty := tag, isConst := qt.isConst }
-    if !isG && path.length == 1 && sym.enums.contains path.head! then
-      return { ty := .enumTag path false, isConst := qt.isConst }
     match ← resolveNamedTypeInScope sym curNs usings path isG with
-    | some resolved =>
-      let merged := mergeC qt.isConst resolved
-      if merged == qt then pure merged
-      else resolveTypeInScope sym curNs usings merged (fuel - 1)
+    | some resolved => finishResolved resolved
     | none =>
+      if !isG && path.length == 1 && sym.classes.contains path.head! then
+        let ci := sym.classes.get! path.head!
+        let tag := if ci.isUnion then CppType.unionTag [ci.canonName] false
+          else CppType.structTag [ci.canonName] false
+        return { ty := tag, isConst := qt.isConst }
+      if !isG && path.length == 1 && sym.enums.contains path.head! then
+        return { ty := .enumTag path false, isConst := qt.isConst }
       throw s!"unknown type '{if isG then "::" else ""}{String.intercalate "::" path}'"
   | .structTag path isG =>
-    if !isG && path.length == 1 && sym.classes.contains path.head! then
-      return qt
     match ← resolveNamedTypeInScope sym curNs usings path isG with
-    | some resolved => pure (mergeC qt.isConst resolved)
+    | some resolved => finishResolved resolved
     | none =>
+      if !isG && path.length == 1 && sym.classes.contains path.head! then
+        return qt
       throw s!"unknown struct/class '{String.intercalate "::" path}'"
   | .unionTag path isG =>
-    if !isG && path.length == 1 && sym.classes.contains path.head! then
-      return qt
     match ← resolveNamedTypeInScope sym curNs usings path isG with
-    | some resolved => pure (mergeC qt.isConst resolved)
+    | some resolved => finishResolved resolved
     | none =>
+      if !isG && path.length == 1 && sym.classes.contains path.head! then
+        return qt
       throw s!"unknown union '{String.intercalate "::" path}'"
   | .enumTag path isG =>
-    if !isG && path.length == 1 && sym.enums.contains path.head! then
-      return qt
     match ← resolveNamedTypeInScope sym curNs usings path isG with
-    | some resolved => pure (mergeC qt.isConst resolved)
+    | some resolved => finishResolved resolved
     | none =>
+      if !isG && path.length == 1 && sym.enums.contains path.head! then
+        return qt
       throw s!"unknown enum '{String.intercalate "::" path}'"
 
 /-- Resolve a class/struct canonical name in scope. -/

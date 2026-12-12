@@ -1136,6 +1136,9 @@ private theorem assumeBits_wp_aux {Γ : Env} {rs : List Ty}
   | roAddr _ _ _ =>
     intro _ _ _ _ _ _ _ _ _ hw
     exact False.elim hw
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro Q X hD b ρ F hG hF m hw
     dsimp only [wp, assumeBits] at hw ⊢
@@ -1164,6 +1167,9 @@ private theorem assumeBits_wp_aux {Γ : Env} {rs : List Ty}
     exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
       ih (freshABVals _ r b) r hD (b + _) (ABEnv.updTup ρ b r) F (hG.freshABVals r)
         (hF.updTup r) m' (hP r m' hp), hE⟩
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
     intro Q X hD b ρ F hG hF m ⟨hok, hw⟩
     dsimp only [assumeBits, wp]
@@ -1396,6 +1402,9 @@ theorem assumeBits_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
   | roAddr sym _ ih =>
     intro G' hG b F
     exact .roAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) F
+  | fnAddr sym _ ih =>
+    intro G' hG b F
+    exact .fnAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) F
   | load t ha _ ih =>
     intro G' hG b F
     exact .load t (ha.abRel hG).1 fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) F
@@ -1409,6 +1418,10 @@ theorem assumeBits_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
   | callTable tbl hidx hargs _ ih =>
     intro G' hG b F
     exact .callTable tbl (hidx.abRel hG).1 (TRel.abOut_rel hG hargs) fun xs₁ xs₂ =>
+      ih _ _ (hG.freshABVals xs₁ xs₂ b) (b + _) F
+  | callInd hfn hargs _ ih =>
+    intro G' hG b F
+    exact .callInd (hfn.abRel hG).1 (TRel.abOut_rel hG hargs) fun xs₁ xs₂ =>
       ih _ _ (hG.freshABVals xs₁ xs₂ b) (b + _) F
   | stackalloc size align _ _ ihb ihk =>
     intro G' hG b F
@@ -1471,6 +1484,9 @@ theorem assumeBits_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : Li
   | roAddr _ _ ih =>
     intro b F hc
     exact ih _ () (b + 1) F hc
+  | fnAddr _ _ ih =>
+    intro b F hc
+    exact ih _ () (b + 1) F hc
   | load _ _ _ ih =>
     intro b F hc
     exact ih _ () (b + 1) F hc
@@ -1483,6 +1499,9 @@ theorem assumeBits_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : Li
   | callTable _ _ _ _ ih =>
     intro b F hc
     exact ⟨hc.1, ih _ (Tup.units _) (b + _) F hc.2⟩
+  | callInd _ _ _ ih =>
+    intro b F hc
+    exact ih _ (Tup.units _) (b + _) F hc
   | stackalloc _ _ _ _ ihb ihk =>
     intro b F hc
     exact ⟨ihb _ () () () (b + 1) F hc.1, ihk _ (Tup.units _) (b + _) F hc.2⟩
