@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Audit R104–R112 PoC regression tests for `scripts/_bio_guard.py`.
+"""Audit R104–R113 PoC regression tests for `scripts/_bio_guard.py`.
 
 Covers ALL R104 (`P0-3..5`, `P1-6..7`), R106 (`P0-1`), R107 (`P0-2`), R108 (`P1`),
-R109 (`P1-1`), R110 (`P1-1`), R111 (`P1-2..5`, `P2-4`), AND ALL Audit R112 (`P1-2`) reproducers.
+R109 (`P1-1`), R110 (`P1-1`), R111 (`P1-2..5`, `P2-4`), R112 (`P1-2`), AND ALL R113 (`P1-2`, `P2-1`).
 """
 from __future__ import annotations
 
@@ -529,6 +529,51 @@ class TestCheckBioNetlistPlaceholderR104(unittest.TestCase):
         ]
         for rel, body, expect in cases:
             with self.subTest(r112=rel):
+                self._assert_rejected(rel, body, expect)
+
+    def test_r113_p1_2_backtick_ml_evasion_and_p2_1_wide_columns(self) -> None:
+        secret = b"module bio_bdma_wrap (input CP, output Q); CKLNQDD1 u0 (.CP(CP), .Q(Q)); endmodule\n"
+        xz_net = lzma.compress(secret * 10)
+        b64_xz = base64.b64encode(xz_net)
+        b85_xz = base64.b85encode(xz_net)
+
+        def _wrap(pfx: bytes, data: bytes, w: int = 20, sfx: bytes = b"") -> bytes:
+            return b"\n".join(pfx + data[i : i + w] + sfx for i in range(0, len(data), w)) + b"\n"
+
+        # P1-2 Vector B: JS multi-line template literal with escaped backtick `\`
+        js_esc_bt_b64 = b"const s = `\\`" + _wrap(b"", b64_xz, 22) + b"`;\n"
+        js_esc_bt_b85 = b"const s = `" + _wrap(b"", b85_xz.replace(b"`", b"\\`"), 20) + b"`;\n"
+        js_1l_esc_bt = b"\n".join(
+            b"emit(`" + b85_xz[i : i + 20].replace(b"`", b"\\`") + b"`);" for i in range(0, len(b85_xz), 20)
+        ) + b"\n"
+
+        # P2-1: Column 8 of 11 quoted literals per row (`("a", ..., "h", "<b64>", "j", "k")`)
+        wide_col8_of_11 = b"\n".join(
+            b'("a", "b", "c", "d", "e", "f", "g", "h", "' + b64_xz[i : i + 20] + b'", "j", "k"),'
+            for i in range(0, len(b64_xz), 20)
+        ) + b"\n"
+        wide_col12_of_16 = b"\n".join(
+            b'row("c0","c1","c2","c3","c4","c5","c6","c7","c8","c9","c10","c11","' + b85_xz[i : i + 20] + b'","c13","c14","c15");'
+            for i in range(0, len(b85_xz), 20)
+        ) + b"\n"
+
+        cases: list[tuple[str, bytes, str]] = [
+            # R113 P1-2 Vector A: unpaired inline backtick in Markdown fence before `@"..."` / `r#"..."#`
+            ("docs/r113_fence_unpaired_bt_csharp.md", b'```csharp\n// `unclosed\nstring s = @"' + _wrap(b"", b64_xz, 22) + b'";\n```\n', "forbidden compressed/archive"),
+            ("docs/r113_fence_unpaired_bt_rust.md", b'```rust\n// `unclosed\nlet s = r#"' + _wrap(b"", b64_xz, 22) + b'"#;\n```\n', "forbidden compressed/archive"),
+            # Sibling: paired decoy comment backticks OR `"""` wrapping `@"..."` / `r#"..."#` (depth-1 recursion!)
+            ("docs/r113_fence_paired_bt_decoy.md", b'```csharp\n// `open\nstring s = @"' + _wrap(b"", b64_xz, 22) + b'";\n// `close\n```\n', "forbidden compressed/archive"),
+            ("docs/r113_decoy_triple_q_wrap_rust.rs", b'// """open\nlet s = r#"' + _wrap(b"", b64_xz, 22) + b'"#;\n// """\n', "forbidden compressed/archive"),
+            # R113 P1-2 Vector B: JS multi-line & single-line template literals with escaped `\``
+            ("docs/r113_js_esc_bt_ml_b64.js", js_esc_bt_b64, "forbidden compressed/archive"),
+            ("docs/r113_js_esc_bt_ml_b85.js", js_esc_bt_b85, "forbidden compressed/archive"),
+            ("docs/r113_js_esc_bt_1l_b85.js", js_1l_esc_bt, "forbidden compressed/archive"),
+            # R113 P2-1: 10+ quoted columns (column 8 of 11 and column 12 of 16)
+            ("docs/r113_wide_col8_of_11_b64.py", wide_col8_of_11, "forbidden compressed/archive"),
+            ("docs/r113_wide_col12_of_16_b85.c", wide_col12_of_16, "forbidden compressed/archive"),
+        ]
+        for rel, body, expect in cases:
+            with self.subTest(r113=rel):
                 self._assert_rejected(rel, body, expect)
 
 
