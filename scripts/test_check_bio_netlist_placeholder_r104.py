@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Audit R104, R106, R107, R108 & R109 PoC regression tests for `scripts/_bio_guard.py` and `check_bio_netlist_placeholder.sh`.
+"""Audit R104, R106, R107, R108, R109 & R110 PoC regression tests for `scripts/_bio_guard.py` and `check_bio_netlist_placeholder.sh`.
 
 Covers ALL 14 directly verified R104 `/tmp` reproducers (`P0-3`, `P0-4`, `P0-5`), sibling
 variants (`{- ... -}`, `; c`, `let x0 =`, non-ASCII UTF-8 raw-deflate prefix, ASCII cpio
 after header line, Quoted-Printable, UTF-7), `P1-6`, `P1-7`, ALL 8 Audit R106 `P0-1`
 reproducers + siblings, ALL 16 Audit R107 `P0-2` reproducers + siblings, ALL 5 Audit R108
-`P1` string-wrapper / Rust raw-string reproducers + siblings, AND ALL 6 Audit R109 `P1-1`
-no-space/raw-concat & call/statement wrapper reproducers + siblings.
+`P1` string-wrapper / Rust raw-string reproducers + siblings, ALL 6 Audit R109 `P1-1`
+no-space/raw-concat & call/statement wrapper reproducers + siblings, AND ALL Audit R110
+`P1-1` unspaced-EOL/macro/multi-arg/method/C#/multi-call wrapper reproducers + siblings.
 """
 from __future__ import annotations
 
@@ -381,6 +382,53 @@ class TestCheckBioNetlistPlaceholderR104(unittest.TestCase):
         ]
         for rel, body, expect in cases:
             with self.subTest(r109=rel):
+                self._assert_rejected(rel, body, expect)
+
+    def test_r110_p1_1_unified_line_string_literal_extraction(self) -> None:
+        secret = b"module bio_bdma_wrap (input CP, output Q); CKLNQDD1 u0 (.CP(CP), .Q(Q)); endmodule\n"
+        xz_net = lzma.compress(secret * 10)
+        b64_xz = base64.b64encode(xz_net)
+        b85_s = base64.b85encode(secret)
+        b85_xz = base64.b85encode(xz_net)
+        a85_s = base64.a85encode(secret)
+
+        def _wrap(pfx: bytes, data: bytes, w: int = 20, sfx: bytes = b"") -> bytes:
+            return b"\n".join(pfx + data[i : i + w] + sfx for i in range(0, len(data), w)) + b"\n"
+
+        def _pairs(data: bytes, fmt_pair: tuple[bytes, bytes, bytes], w: int = 12) -> bytes:
+            pre, mid, post = fmt_pair
+            lines = []
+            for i in range(0, len(data), 2 * w):
+                c1 = data[i : i + w]
+                c2 = data[i + w : i + 2 * w]
+                if c2:
+                    lines.append(pre + c1 + mid + c2 + post)
+                else:
+                    lines.append(pre + c1 + post)
+            return b"\n".join(lines) + b"\n"
+
+        cases: list[tuple[str, bytes, str]] = [
+            # All Audit R110 `P1-1` reproduced vectors (items 1, 2, 3):
+            ("docs/r110_emit_b85_unspaced_slash.c", _wrap(b'emit("', b85_s, 20, b'");//c'), "CKLNQDD1"),
+            ("docs/r110_return_b85_unspaced_dash.lean", _wrap(b'return "', b85_s, 20, b'";--c'), "CKLNQDD1"),
+            ("docs/r110_emit_b85_quoted_cmt.c", _wrap(b'emit("', b85_s, 20, b'");--"note"'), "CKLNQDD1"),
+            ("docs/r110_rust_macro_emit.rs", _wrap(b'emit!("', b85_s, 20, b'");'), "CKLNQDD1"),
+            ("docs/r110_rust_macro_concat.rs", _pairs(b85_s, (b'emit!(concat!("', b'", "', b'"));')), "CKLNQDD1"),
+            ("docs/r110_write_trailing_arg_b85.c", _wrap(b'write(fd, "', b85_s, 20, b'", 20);'), "CKLNQDD1"),
+            ("docs/r110_write_trailing_arg_b64.c", _wrap(b'write(fd, "', b64_xz, 24, b'", 24);'), "forbidden compressed/archive"),
+            ("docs/r110_printf_fmt_b85.c", _wrap(b'printf("%s", "', b85_s, 20, b'");'), "CKLNQDD1"),
+            ("docs/r110_println_braces_b85.rs", _wrap(b'println!("{}", "', b85_xz, 20, b'");'), "forbidden compressed/archive"),
+            ("docs/r110_multi_call_b85.c", _pairs(b85_s, (b'emit("', b'"); emit("', b'");')), "CKLNQDD1"),
+            ("docs/r110_multi_call_b64.c", _pairs(b64_xz, (b'emit("', b'"); emit("', b'");')), "forbidden compressed/archive"),
+            ("docs/r110_method_into_b85.rs", _wrap(b'"', b85_s, 20, b'".into(),'), "CKLNQDD1"),
+            ("docs/r110_csharp_verbatim_b85.cs", _wrap(b'@"', b85_s, 20, b'" +'), "CKLNQDD1"),
+            # Structural sibling vectors (keyword arg w/ `=`, JSON dict, if-block, Ascii85):
+            ("docs/r110_py_kwarg_eq_b85.py", _wrap(b'write(fd, "', b85_xz, 20, b'", n = 20 + 1)'), "forbidden compressed/archive"),
+            ("docs/r110_json_kv_b85.json", b"\n".join(f'{{"k{k}": "'.encode() + b85_xz[i : i + 20] + b'"},' for k, i in enumerate(range(0, len(b85_xz), 20))) + b"\n", "forbidden compressed/archive"),
+            ("docs/r110_if_block_emit_a85.c", _wrap(b'if (ok) { emit("', a85_s, 20, b'"); }'), "CKLNQDD1"),
+        ]
+        for rel, body, expect in cases:
+            with self.subTest(r110=rel):
                 self._assert_rejected(rel, body, expect)
 
 
