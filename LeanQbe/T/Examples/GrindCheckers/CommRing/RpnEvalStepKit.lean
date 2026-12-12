@@ -5,17 +5,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.RpnProofKit
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
 
 /-!
 # `GrindCheckers.CommRing.RpnEvalStepKit`: Shared `eval_step` (`op >= 2`) WP & Postcondition Kit
 
 Consolidates the ring-polymorphic `eval_step` arithmetic (`op ∈ 2..6`: `ADD`, `SUB`, `NEG`, `MUL`,
 `POW`) and certificate (`op ∈ 7..9`: `PUSH_HYP`, `PUSH_STEP`, `STORE_STEP`) pure postcondition
-lemmas and FrameCalc WP proofs across Profile A (`BitVec 64`) and Profile B (`[CommRing α]`).
+lemmas and WP proofs across Profile A (`BitVec 64`) and Profile B (`[CommRing α]`).
 
 For `2 ≤ (w &&& 255#64).toNat`, the `op == 0` and `op == 1` branches are dead and the remaining
 PHOAS continuation of `crp_int_eval_step_body` equals `exprRenameCalls bv64ToIntSym` of
@@ -23,15 +20,11 @@ PHOAS continuation of `crp_int_eval_step_body` equals `exprRenameCalls bv64ToInt
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
-set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Examples.GrindCheckers.Common
-open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T LeanQbe.T.FC.Ext
 
 attribute [local instance] Lean.Grind.Semiring.natCast Lean.Grind.Ring.intCast
 
@@ -181,9 +174,7 @@ of `crp_{bv64,int}_op_pow`, parameterized by `powStepSym`. -/
 
 end
 
-public section
-
-theorem rpnStepK_op26_ring {α : Type} [CommRing α] (ctx : Context α) (w : BitVec 64)
+private theorem rpnStepK_op26_ring {α : Type} [CommRing α] (ctx : Context α) (w : BitVec 64)
     (stk : List α) :
     let op := (w &&& 255#64).toNat
     let arg := (w >>> 8#64).toNat
@@ -205,7 +196,7 @@ theorem rpnStepK_op26_ring {α : Type} [CommRing α] (ctx : Context α) (w : Bit
 
 namespace CrpRpnKit
 
-theorem extends_stkDen (K : CrpRpnKit) {unit : Nat}
+private theorem extends_stkDen (K : CrpRpnKit) {unit : Nat}
     {hdr hdr' : List (BitVec 64)} {st st' : K.St}
     (hwf : K.StateWf unit hdr st) (hm0 : K.MemWf unit st) (hm1 : K.MemWf unit st')
     (hext : K.Extends hdr st hdr' st') (hwf' : K.StateWf unit hdr' st')
@@ -218,7 +209,7 @@ theorem extends_stkDen (K : CrpRpnKit) {unit : Nat}
   exact K.extends_sliceDen hwf hm0 hm1 hext hwf'
     (((K.stateWf_stacks hwf).2.2.2.1 s hs).1) i ctx
 
-theorem extends_stepDen (K : CrpRpnKit) {unit : Nat}
+private theorem extends_stepDen (K : CrpRpnKit) {unit : Nat}
     {hdr hdr' : List (BitVec 64)} {st st' : K.St}
     (hwf : K.StateWf unit hdr st) (hm0 : K.MemWf unit st) (hm1 : K.MemWf unit st')
     (hext : K.Extends hdr st hdr' st') (hwf' : K.StateWf unit hdr' st')
@@ -230,7 +221,7 @@ theorem extends_stepDen (K : CrpRpnKit) {unit : Nat}
   unfold stepDen; rw [hbt, hlt]
   exact K.extends_sliceDen hwf hm0 hm1 hext hwf' ((K.stateWf_stacks hwf).2.2.2.2.2 t ht) i ctx
 
-theorem stkList_ext (K : CrpRpnKit) {unit : Nat}
+private theorem stkList_ext (K : CrpRpnKit) {unit : Nat}
     {hdr hdr' : List (BitVec 64)} {st st' : K.St}
     (hwf : K.StateWf unit hdr st) (hm0 : K.MemWf unit st) (hm1 : K.MemWf unit st')
     (hext : K.Extends hdr st hdr' st') (hwf' : K.StateWf unit hdr' st')
@@ -247,7 +238,7 @@ theorem stkList_ext (K : CrpRpnKit) {unit : Nat}
       K.stkList_ext hwf hm0 hm1 hext hwf' i ctx k (by omega)
         (fun s hs => hstk s (Nat.lt_succ_of_lt hs))]
 
-theorem eval_addsub_stk (K : CrpRpnKit) {unit : Nat}
+private theorem eval_addsub_stk (K : CrpRpnKit) {unit : Nat}
     {hdr hdr' : List (BitVec 64)} {st st' : K.St} {w neg_b : BitVec 64}
     (hm0 : K.MemWf unit st) (hm1 : K.MemWf unit st')
     (hwf : K.StateWf unit hdr st) (hwf' : K.StateWf unit hdr' st')
@@ -283,7 +274,7 @@ theorem eval_addsub_stk (K : CrpRpnKit) {unit : Nat}
   · rw [hsp1, (rpnStepK_op26_ring ctx w _).2.1 hop3 _ _ _ hstk0]
     dsimp only [stkList]; rw [htl]; congr 1; simpa using htop i ctx
 
-theorem eval_unop_stk (K : CrpRpnKit) {unit : Nat}
+private theorem eval_unop_stk (K : CrpRpnKit) {unit : Nat}
     {hdr hdr' : List (BitVec 64)} {st st' : K.St} {w : BitVec 64}
     (hm0 : K.MemWf unit st) (hm1 : K.MemWf unit st')
     (hwf : K.StateWf unit hdr st) (hwf' : K.StateWf unit hdr' st')
@@ -312,7 +303,7 @@ theorem eval_unop_stk (K : CrpRpnKit) {unit : Nat}
   · rw [hsp', (rpnStepK_op26_ring ctx w _).2.2.2.2 hop6 _ _ hstk0]
     conv => lhs; rw [hspEq]; dsimp only [stkList]; rw [htop i ctx, htl]
 
-theorem eval_op5_post (K : CrpRpnKit) {unit : Nat}
+private theorem eval_op5_post (K : CrpRpnKit) {unit : Nat}
     {hdr hdr1 hdr' : List (BitVec 64)} {st st1 : K.St} {aid bid : BitVec 64}
     (hh1L : hdr1.length = 2048) (hm0 : K.MemWf unit st) (hm1 : K.MemWf unit st1)
     (hwf : K.StateWf unit hdr st) (hideal : K.IdealSound hdr st)
@@ -401,7 +392,7 @@ theorem eval_op5_post (K : CrpRpnKit) {unit : Nat}
       fun s hs => ⟨(hgStk s hs).1.trans (hstk1 s (by omega)).1,
         (hgStk s hs).2.1.trans (hstk1 s (by omega)).2.1⟩
 
-theorem eval_op78_finish (K : CrpRpnKit) {unit : Nat}
+private theorem eval_op78_finish (K : CrpRpnKit) {unit : Nat}
     {hdr pk4 : List (BitVec 64)} {st : K.St} {b l : BitVec 64}
     (hhL : hdr.length = 2048) (hm0 : K.MemWf unit st)
     (hwf : K.StateWf unit hdr st) (hideal : K.IdealSound hdr st)
@@ -458,7 +449,7 @@ theorem eval_op78_finish (K : CrpRpnKit) {unit : Nat}
     rw [K.extends_stepDen hwf hm0 hm0 hext hwf' ht (hgStp t).1 (hgStp t).2 i ctx]
     exact hb.2 t ht
 
-theorem eval_op9_post (K : CrpRpnKit) {unit : Nat}
+private theorem eval_op9_post (K : CrpRpnKit) {unit : Nat}
     {hdr hdr' : List (BitVec 64)} {st : K.St}
     (hhL : hdr.length = 2048) (hm0 : K.MemWf unit st)
     (hwf : K.StateWf unit hdr st) (hideal : K.IdealSound hdr st)
@@ -515,30 +506,13 @@ theorem eval_op9_post (K : CrpRpnKit) {unit : Nat}
 
 /-! ## 3. Shared WP Proofs for `eval_step` (`op ∈ 2..6` and `op >= 7`) -/
 
-private structure KitEvalCoreCtx (K : CrpRpnKit) (Γ : Env)
-    (work unit w allow_cert : BitVec 64) (hdr : List (BitVec 64)) (st : K.St)
-    (R : Mem 64 → Prop) (mem : Mem 64) (Q : Tup Val [i64] → Mem 64 → Prop) : Prop where
-  hAdd : Γ.Has "crp_bv64_op_addsub" K.opAddSubSpec
-  hNeg : Γ.Has "crp_bv64_op_neg" K.opNegSpec
-  hMul : Γ.Has "crp_bv64_mul_slices" K.mulSlicesSpec
-  hPow : Γ.Has "crp_bv64_op_pow" K.opPowSpec
-  hm : (K.WorkMem work unit.toNat hdr st ⋆ R) mem
-  hm0 : K.MemWf unit.toNat st
-  hwf : K.StateWf unit.toNat hdr st
-  hideal : K.IdealSound hdr st
-  hfail : Q (0#64, ()) mem
-  hQ : ∀ (r : BitVec 64) (hdr' : List (BitVec 64)) (st' : K.St) (mem' : Mem 64),
-    (K.WorkMem work unit.toNat hdr' st' ⋆ R) mem' →
-    (r ≠ 0#64 → K.StateWf unit.toNat hdr' st' ∧ K.IdealSound hdr' st' ∧ K.Extends hdr st hdr' st' ∧
-      (allow_cert = 0#64 → hdr'.getD 4 0#64 = hdr.getD 4 0#64 ∧
-        ∀ (i : K.Idx) (ctx : Context (K.RingOf i)),
-          K.stkList i ctx hdr' st' (hdr'.getD 2 0#64).toNat =
-            rpnStepK ctx w.toNat (K.stkList i ctx hdr st (hdr.getD 2 0#64).toNat))) →
-    Q (r, ()) mem'
-
 private theorem kit_list_len_set {α : Type} {l : List α} {i n : Nat} {v : α}
     (h : l.length = n) : (l.set i v).length = n := by
   rw [List.length_set, h]
+
+private theorem kit_set_len {α : Type} {l : List α} {i k : Nat} {v : α}
+    (h : k < l.length) : k < (l.set i v).length := by
+  rw [List.length_set]; exact h
 
 private theorem kit_hdr_lt {h : List (BitVec 64)} (hl : h.length = 2048) {i : Nat}
     (hi : i < 2048) : i < h.length :=
@@ -547,7 +521,20 @@ private theorem kit_hdr_lt {h : List (BitVec 64)} (hl : h.length = 2048) {i : Na
 private theorem kit_ne_add_lo {a b s : Nat} (h : a < b) : b + s ≠ a :=
   Nat.ne_of_gt (Nat.lt_of_lt_of_le h (Nat.le_add_right b s))
 
-theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
+private theorem op_absurd_lt {P : Prop} {w : BitVec 64} {n k : Nat}
+    (hge : n ≤ (w &&& 255#64).toNat) (hk : k < n) (hk256 : k < 256)
+    (heq : w &&& 255#64 = BitVec.ofNat 64 k) : P := by
+  have h1 : (w &&& 255#64).toNat = k := by
+    rw [heq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hk256 (by decide))]
+  exact absurd (h1 ▸ hge) (Nat.not_le_of_lt hk)
+
+private theorem op_ne_val {w : BitVec 64} {k : Nat} (hk256 : k < 256)
+    (hne : w &&& 255#64 ≠ BitVec.ofNat 64 k) : (w &&& 255#64).toNat ≠ k := by
+  intro h
+  refine hne (BitVec.eq_of_toNat_eq ?_)
+  rw [h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hk256 (by decide))]
+
+public theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
     (hAdd : Γ.Has "crp_bv64_op_addsub" K.opAddSubSpec)
     (hNeg : Γ.Has "crp_bv64_op_neg" K.opNegSpec)
     (hMul : Γ.Has "crp_bv64_mul_slices" K.mulSlicesSpec)
@@ -560,202 +547,219 @@ theorem eval_step_op26_wp (K : CrpRpnKit) (Γ : Env)
   rcases hspec with ⟨hdr, st, R, hm, hwf, hideal, hQ⟩
   have hm0 : K.MemWf unit.toNat st := (K.splitHdr hm).2.1
   have hfail : Q (0#64, ()) mem := hQ 0#64 hdr st mem hm (fun h => absurd rfl h)
-  have hctx : KitEvalCoreCtx K Γ work unit w allow_cert hdr st R mem Q :=
-    ⟨hAdd, hNeg, hMul, hPow, hm, hm0, hwf, hideal, hfail, hQ⟩
-  clear hAdd hNeg hMul hPow hm hm0 hwf hideal hfail hQ
-  unfold Func.wp crp_bv64_eval_step_body; dsimp only
-  sym =>
-    fstep; fstep; fstep; fstep; fstep; fstep
-    fstep; fstep; fstep; fstep; fstep; fstep
-    fstep; fstep; fstep; fstep
-    · -- op == 2 (ADD)
-      tactic =>
-        have hop2 : (w &&& 255#64).toNat = 2 := by
-          rw [show (w &&& 255#64) = (w &&& 255) from rfl, hc]; rfl
-        have hwm := hctx.hm; have hwf := hctx.hwf; have hideal := hctx.hideal
-        have hAdd := hctx.hAdd
-        sym =>
-          fcall hAdd using hwm
-          rename_i r hdr' st' m' hpost
-          fsteps_nogrp
-          tactic =>
-            refine hctx.hQ r hdr' st' m' hm fun hr => ?_
-            obtain ⟨hsp2, hwf', hideal', hext', hsp', hns', hstk', htop⟩ := hpost hr
-            obtain ⟨_, hm1, _, _, _⟩ := K.splitHdr hm
-            exact ⟨hwf', hideal', hext', fun _ => ⟨hns', K.eval_addsub_stk hctx.hm0 hm1
-              hctx.hwf hwf' hext' hsp2 hsp' hstk' htop (Or.inl ⟨rfl, hop2⟩)⟩⟩
-    · fstep; fstep
-      · -- op == 3 (SUB)
-        tactic =>
-          have hop3 : (w &&& 255#64).toNat = 3 := by
-            rw [show (w &&& 255#64) = (w &&& 255) from rfl, hc]; rfl
-          have hwm := hctx.hm; have hwf := hctx.hwf; have hideal := hctx.hideal
-          have hAdd := hctx.hAdd
-          sym =>
-            fcall hAdd using hwm
-            rename_i r hdr' st' m' hpost
-            fsteps_nogrp
-            tactic =>
-              refine hctx.hQ r hdr' st' m' hm fun hr => ?_
-              obtain ⟨hsp2, hwf', hideal', hext', hsp', hns', hstk', htop⟩ := hpost hr
-              obtain ⟨_, hm1, _, _, _⟩ := K.splitHdr hm
-              exact ⟨hwf', hideal', hext', fun _ => ⟨hns', K.eval_addsub_stk hctx.hm0 hm1
-                hctx.hwf hwf' hext' hsp2 hsp' hstk' htop (Or.inr ⟨rfl, hop3⟩)⟩⟩
-      · fstep; fstep
-        · -- op == 4 (NEG)
-          tactic =>
-            have hop4 : (w &&& 255#64).toNat = 4 := by
-              rw [show (w &&& 255#64) = (w &&& 255) from rfl, hc]; rfl
-            have hwm := hctx.hm; have hwf := hctx.hwf; have hideal := hctx.hideal
-            have hNeg := hctx.hNeg
-            sym =>
-              fcall hNeg using hwm
-              rename_i r hdr' st' m' hpost
-              fsteps_nogrp
-              tactic =>
-                refine hctx.hQ r hdr' st' m' hm fun hr => ?_
-                obtain ⟨hsp1, hwf', hideal', hext', hsp', hns', hstk', htop⟩ := hpost hr
-                obtain ⟨_, hm1, _, _, _⟩ := K.splitHdr hm
-                exact ⟨hwf', hideal', hext', fun _ => ⟨hns', K.eval_unop_stk hctx.hm0 hm1
-                  hctx.hwf hwf' hext' hsp1 hsp' hstk' (Or.inl ⟨hop4, htop⟩)⟩⟩
-        · fstep; fstep
-          · -- op == 5 (MUL)
-            tactic =>
-              have hop5 : (w &&& 255#64).toNat = 5 := by
-                rw [show (w &&& 255#64) = (w &&& 255) from rfl, hc]; rfl
-              obtain ⟨hhL, _, Rhdr, hsepH, hreH⟩ := K.splitHdr hctx.hm
-              obtain ⟨hspLe, _, _, hstkWf0, _, _⟩ := K.stateWf_stacks hctx.hwf
-              clear hopGe2 hopLt7 hc
-              sym =>
-                fsteps_nogrp
-                · tactic => exact hctx.hfail
-                · ftactic =>
-                    have hsp2 : 2 ≤ (hdr.getD 2 0#64).toNat := by
-                      rw [bv64_getElem_getD0 hdr (by omega : 2 < hdr.length) rfl] at hc
-                      change ¬(hdr.getD 2 0#64).toNat < 2 at hc; omega
-                    generalize hsV : hdr[2]'(by omega) = sp at ⊢
-                    have hsEq : sp = hdr.getD 2 0#64 :=
-                      hsV.symm.trans (bv64_getElem_getD0 hdr (by omega) rfl)
-                    have hsp2' : 2 ≤ sp.toNat := by rw [hsEq]; exact hsp2
-                    have hspLe' : sp.toNat ≤ 64 := by rw [hsEq]; exact hspLe
-                    clear hc hsV
-                  fsteps_nogrp
-                  ftactic =>
-                    have hwm := hctx.hm; have hwf := hctx.hwf; have hMul := hctx.hMul
-                    have hideal := hctx.hideal
-                    have h62 : sp.toNat + 62 = 64 + ((hdr.getD 2 0#64).toNat - 2) := by
-                      rw [hsEq]; omega
-                    have h126 : sp.toNat + 126 = 128 + ((hdr.getD 2 0#64).toNat - 2) := by
-                      rw [hsEq]; omega
-                    have h190 : sp.toNat + 190 = 192 + ((hdr.getD 2 0#64).toNat - 2) := by
-                      rw [hsEq]; omega
-                    have h63 : sp.toNat + 63 = 64 + ((hdr.getD 2 0#64).toNat - 1) := by
-                      rw [hsEq]; omega
-                    have h127 : sp.toNat + 127 = 128 + ((hdr.getD 2 0#64).toNat - 1) := by
-                      rw [hsEq]; omega
-                    have h191 : sp.toNat + 191 = 192 + ((hdr.getD 2 0#64).toNat - 1) := by
-                      rw [hsEq]; omega
-                    have habnd : (hdr[sp.toNat + 62]'(by omega)).toNat +
-                        (hdr[sp.toNat + 126]'(by omega)).toNat ≤ (hdr.getD 1 0#64).toNat := by
-                      rw [bv64_getElem_getD0 hdr (by omega) h62,
-                        bv64_getElem_getD0 hdr (by omega) h126]
-                      exact (hstkWf0 ((hdr.getD 2 0#64).toNat - 2) (by omega)).1
-                    have hbbnd : (hdr[sp.toNat + 63]'(by omega)).toNat +
-                        (hdr[sp.toNat + 127]'(by omega)).toNat ≤ (hdr.getD 1 0#64).toNat := by
-                      rw [bv64_getElem_getD0 hdr (by omega) h63,
-                        bv64_getElem_getD0 hdr (by omega) h127]
-                      exact (hstkWf0 ((hdr.getD 2 0#64).toNat - 1) (by omega)).1
-                    clear hsepH hreH
-                  fcall hMul using hwm
-                  rename_i r1 hdr1 st1 mem1 hmulP
-                  fsteps
-                  · tactic => exact hctx.hQ 0#64 hdr1 st1 mem1 hm (fun h => absurd rfl h)
-                  · ftactic =>
-                      obtain ⟨hwf1, hideal1, hext1, hsp1, hns1, hstk1, _, h56, hden1⟩ := hmulP hc
-                      obtain ⟨hh1L, hm1, Rh1, hsep1, hre1⟩ := K.splitHdr hm
-                      have hden1' : ∀ (i : K.Idx) (ctx : Context (K.RingOf i)),
-                          K.sliceDen i ctx st1 (hdr1.getD 5 0#64).toNat (hdr1.getD 6 0#64).toNat =
-                            K.stkDen i ctx hdr st ((hdr.getD 2 0#64).toNat - 2) *
-                              K.stkDen i ctx hdr st ((hdr.getD 2 0#64).toNat - 1) :=
-                        fun i ctx => by
-                          have h := hden1 i ctx
-                          rw [bv64_getElem_getD0 hdr (by omega) h62,
-                            bv64_getElem_getD0 hdr (by omega) h126,
-                            bv64_getElem_getD0 hdr (by omega) h63,
-                            bv64_getElem_getD0 hdr (by omega) h127] at h
-                          exact h
-                      clear hm hwm hmulP hden1 hc
-                    fsteps
-                    tactic =>
-                      rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ mF pk4 hpk4 _ hmF
-                      have hpk1' : pk1 = hdr1.set 2 (hdr.getD 2 0#64 - 1#64) := by rw [hpk1, hsEq]
-                      have hpk1L : pk1.length = 2048 := hpk1' ▸ kit_list_len_set hh1L
-                      have hg5_pk1 : pk1[5]'(kit_hdr_lt hpk1L (by decide)) = hdr1.getD 5 0#64 := by
-                        rw [bv64_getElem_getD0 pk1 (kit_hdr_lt hpk1L (by decide)) rfl, hpk1',
-                          bv64_getD_set_ne _ _ _ _ (by decide)]
-                      have hpk2' : pk2 = (hdr1.set 2 (hdr.getD 2 0#64 - 1#64)).set
-                          (64 + ((hdr.getD 2 0#64).toNat - 2)) (hdr1.getD 5 0#64) := by
-                        rw [hpk2, h62, hg5_pk1, hpk1']
-                      have hpk2L : pk2.length = 2048 :=
-                        hpk2' ▸ kit_list_len_set (kit_list_len_set hh1L)
-                      have hg6_pk2 : pk2[6]'(kit_hdr_lt hpk2L (by decide)) = hdr1.getD 6 0#64 := by
-                        rw [bv64_getElem_getD0 pk2 (kit_hdr_lt hpk2L (by decide)) rfl, hpk2',
-                          bv64_getD_set_ne _ _ _ _ (kit_ne_add_lo (by decide)),
-                          bv64_getD_set_ne _ _ _ _ (by decide)]
-                      have hpk3' : pk3 = ((hdr1.set 2 (hdr.getD 2 0#64 - 1#64)).set
-                          (64 + ((hdr.getD 2 0#64).toNat - 2)) (hdr1.getD 5 0#64)).set
-                          (128 + ((hdr.getD 2 0#64).toNat - 2)) (hdr1.getD 6 0#64) := by
-                        rw [hpk3, h126, hg6_pk2, hpk2']
-                      have hpk4' : pk4 = (((hdr1.set 2 (hdr.getD 2 0#64 - 1#64)).set
-                          (64 + ((hdr.getD 2 0#64).toNat - 2)) (hdr1.getD 5 0#64)).set
-                          (128 + ((hdr.getD 2 0#64).toNat - 2)) (hdr1.getD 6 0#64)).set
-                          (192 + ((hdr.getD 2 0#64).toNat - 2))
-                          (hdr.getD (192 + ((hdr.getD 2 0#64).toNat - 2)) 0#64 |||
-                           hdr.getD (192 + ((hdr.getD 2 0#64).toNat - 1)) 0#64) := by
-                        rw [hpk4, hpk3', bv64_getElem_getD0 hdr (by omega) h190,
-                          bv64_getElem_getD0 hdr (by omega) h191, h190]
-                      have hpk4L : pk4.length = 2048 := hpk4' ▸ kit_list_len_set
-                        (kit_list_len_set (kit_list_len_set (kit_list_len_set hh1L)))
-                      have hwmF := hre1 pk4 mF hpk4L hmF
-                      have hpost := K.eval_op5_post hh1L hctx.hm0 hm1 hctx.hwf hctx.hideal hwf1
-                        hideal1 hext1 hsp2 hsp1 hns1 hstk1 h56 rfl rfl hden1' hpk4'
-                      refine hctx.hQ 1#64 pk4 st1 mF hwmF fun _ =>
-                        ⟨hpost.1, hpost.2.1, hpost.2.2.1, fun _ => ⟨hpost.2.2.2.1,
-                          fun i ctx => ?_⟩⟩
-                      have hstk0 : K.stkList i ctx hdr st (hdr.getD 2 0#64).toNat =
-                          K.stkDen i ctx hdr st ((hdr.getD 2 0#64).toNat - 1) ::
-                          K.stkDen i ctx hdr st ((hdr.getD 2 0#64).toNat - 2) ::
-                          K.stkList i ctx hdr st ((hdr.getD 2 0#64).toNat - 2) := by
-                        conv =>
-                          lhs
-                          rw [show (hdr.getD 2 0#64).toNat =
-                            ((hdr.getD 2 0#64).toNat - 2) + 2 by omega]
-                        dsimp only [stkList]
-                        rw [show (hdr.getD 2 0#64).toNat - 2 + 1 =
-                          (hdr.getD 2 0#64).toNat - 1 by omega]
-                      rw [hpost.2.2.2.2 i ctx,
-                        (rpnStepK_op26_ring ctx w _).2.2.2.1 hop5 _ _ _ hstk0]
-          · -- op == 6 (POW)
-            fstep; fstep
-            tactic =>
-              have hop6 : (w &&& 255#64).toNat = 6 := by
-                rw [show (w &&& 255#64) = (w &&& 255) from rfl, hc]; rfl
-              have hwm := hctx.hm; have hwf := hctx.hwf; have hideal := hctx.hideal
-              have hPow := hctx.hPow
-              sym =>
-                fcall hPow using hwm
-                rename_i r hdr' st' m' hpost
-                fsteps_nogrp
-                tactic =>
-                  refine hctx.hQ r hdr' st' m' hm fun hr => ?_
-                  obtain ⟨hsp1, hwf', hideal', hext', hsp', hns', hstk', htop⟩ := hpost hr
-                  obtain ⟨_, hm1, _, _, _⟩ := K.splitHdr hm
-                  exact ⟨hwf', hideal', hext', fun _ => ⟨hns', K.eval_unop_stk hctx.hm0 hm1
-                    hctx.hwf hwf' hext' hsp1 hsp' hstk'
-                    (Or.inr ⟨hop6, fun i ctx => by
-                      simpa [BitVec.ushiftRight_eq'] using htop i ctx⟩)⟩⟩
+  unfold Func.wp crp_bv64_eval_step_body; dsimp only [op1, op2]
+  refine kit_wp_mul_add (kit_wp_step_mul_i64 (kit_wp_mul_add (kit_wp_mul_add
+    (kit_wp_step_mul_i64 (kit_wp_step_and_i64 (kit_wp_step_lshr8_i64 ?_))))))
+  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe2 (k := 0) (by decide) (by decide) h)
+    fun _ => ?_
+  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe2 (k := 1) (by decide) (by decide) h)
+    fun _ => ?_
+  refine kit_wp_jnz_eq (fun hc2 => ?_) fun hne2 => ?_
+  · -- op == 2 (ADD)
+    dsimp only [Arg.val] at hc2
+    have hop2 : (w &&& 255#64).toNat = 2 := by
+      change w &&& 255#64 = 2#64 at hc2; rw [hc2]; rfl
+    refine kit_call_step_ret hAdd (work, unit, 0#64, ())
+      ⟨hdr, st, R, hm, hwf, hideal, fun r hdr' st' m' hm' hpost => ?_⟩
+    refine hQ r hdr' st' m' hm' fun hr => ?_
+    obtain ⟨hsp2, hwf', hideal', hext', hsp', hns', hstk', htop⟩ := hpost hr
+    exact ⟨hwf', hideal', hext', fun _ => ⟨hns', K.eval_addsub_stk hm0 (K.splitHdr hm').2.1
+      hwf hwf' hext' hsp2 hsp' hstk' htop (Or.inl ⟨rfl, hop2⟩)⟩⟩
+  · refine kit_wp_jnz_eq (fun hc3 => ?_) fun hne3 => ?_
+    · -- op == 3 (SUB)
+      dsimp only [Arg.val] at hc3
+      have hop3 : (w &&& 255#64).toNat = 3 := by
+        change w &&& 255#64 = 3#64 at hc3; rw [hc3]; rfl
+      refine kit_call_step_ret hAdd (work, unit, 1#64, ())
+        ⟨hdr, st, R, hm, hwf, hideal, fun r hdr' st' m' hm' hpost => ?_⟩
+      refine hQ r hdr' st' m' hm' fun hr => ?_
+      obtain ⟨hsp2, hwf', hideal', hext', hsp', hns', hstk', htop⟩ := hpost hr
+      exact ⟨hwf', hideal', hext', fun _ => ⟨hns', K.eval_addsub_stk hm0 (K.splitHdr hm').2.1
+        hwf hwf' hext' hsp2 hsp' hstk' htop (Or.inr ⟨rfl, hop3⟩)⟩⟩
+    · refine kit_wp_jnz_eq (fun hc4 => ?_) fun hne4 => ?_
+      · -- op == 4 (NEG)
+        dsimp only [Arg.val] at hc4
+        have hop4 : (w &&& 255#64).toNat = 4 := by
+          change w &&& 255#64 = 4#64 at hc4; rw [hc4]; rfl
+        refine kit_call_step_ret hNeg (work, unit, ())
+          ⟨hdr, st, R, hm, hwf, hideal, fun r hdr' st' m' hm' hpost => ?_⟩
+        refine hQ r hdr' st' m' hm' fun hr => ?_
+        obtain ⟨hsp1, hwf', hideal', hext', hsp', hns', hstk', htop⟩ := hpost hr
+        exact ⟨hwf', hideal', hext', fun _ => ⟨hns', K.eval_unop_stk hm0 (K.splitHdr hm').2.1
+          hwf hwf' hext' hsp1 hsp' hstk' (Or.inl ⟨hop4, htop⟩)⟩⟩
+      · refine kit_wp_jnz_eq (fun hc5 => ?_) fun hne5 => ?_
+        · -- op == 5 (MUL)
+          dsimp only [Arg.val] at hc5
+          have hop5 : (w &&& 255#64).toNat = 5 := by
+            change w &&& 255#64 = 5#64 at hc5; rw [hc5]; rfl
+          obtain ⟨hhL, _, Rhdr, hsepH, _⟩ := K.splitHdr hm
+          obtain ⟨hspLe, _, _, hstkWf0, _, _⟩ := K.stateWf_stacks hwf
+          clear hopGe2 hopLt7 hc5 hne2 hne3 hne4
+          have hh2 := kit_hdr_lt hhL (by decide : 2 < 2048)
+          refine kit_wp_mul_add (wp_load_array64 (i := 2) (kit_addr_mul8_imm work 2) hh2 hsepH ?_)
+          refine kit_wp_jnz_ult (fun _ => by rw [wp_ret]; exact hfail) fun hspGe2 => ?_
+          dsimp only [Arg.val] at hspGe2; clear hfail
+          have hsEq : hdr[2]'hh2 = hdr.getD 2 0#64 := bv64_getElem_getD0 hdr hh2 rfl
+          have hsp2' : 2 ≤ (hdr[2]'hh2).toNat := hspGe2
+          have hsp2 : 2 ≤ (hdr.getD 2 0#64).toNat := hsEq ▸ hsp2'
+          have hspLe' : (hdr[2]'hh2).toNat ≤ 64 := hsEq.symm ▸ hspLe
+          have haB : 64 + ((hdr[2]'hh2).toNat - 2) < hdr.length := by rw [hhL]; omega
+          have haL : 128 + ((hdr[2]'hh2).toNat - 2) < hdr.length := by rw [hhL]; omega
+          have haI : 192 + ((hdr[2]'hh2).toNat - 2) < hdr.length := by rw [hhL]; omega
+          have hbB : 64 + ((hdr[2]'hh2).toNat - 1) < hdr.length := by rw [hhL]; omega
+          have hbL : 128 + ((hdr[2]'hh2).toNat - 1) < hdr.length := by rw [hhL]; omega
+          have hbI : 192 + ((hdr[2]'hh2).toNat - 1) < hdr.length := by rw [hhL]; omega
+          refine kit_wp_add_sub_mul_add (wp_load_array64
+            (kit_addr_slot_sub work 64 2 _ (by decide) (by decide) hsp2' hspLe') haB hsepH ?_)
+          refine kit_wp_add_sub_mul_add (wp_load_array64
+            (kit_addr_slot_sub work 128 2 _ (by decide) (by decide) hsp2' hspLe') haL hsepH ?_)
+          refine kit_wp_add_sub_mul_add (wp_load_array64
+            (kit_addr_slot_sub work 192 2 _ (by decide) (by decide) hsp2' hspLe') haI hsepH ?_)
+          refine kit_wp_add_sub_mul_add (wp_load_array64
+            (kit_addr_slot_sub work 64 1 _ (by decide) (by decide)
+              (Nat.le_trans (by decide) hsp2') hspLe') hbB hsepH ?_)
+          refine kit_wp_add_sub_mul_add (wp_load_array64
+            (kit_addr_slot_sub work 128 1 _ (by decide) (by decide)
+              (Nat.le_trans (by decide) hsp2') hspLe') hbL hsepH ?_)
+          refine kit_wp_add_sub_mul_add (wp_load_array64
+            (kit_addr_slot_sub work 192 1 _ (by decide) (by decide)
+              (Nat.le_trans (by decide) hsp2') hspLe') hbI hsepH ?_)
+          clear hsepH
+          have habnd : (hdr[64 + ((hdr[2]'hh2).toNat - 2)]'haB).toNat +
+              (hdr[128 + ((hdr[2]'hh2).toNat - 2)]'haL).toNat ≤ (hdr.getD 1 0#64).toNat := by
+            rw [bv64_getElem_getD0 hdr haB (by rw [hsEq]),
+              bv64_getElem_getD0 hdr haL (by rw [hsEq])]
+            exact (hstkWf0 ((hdr.getD 2 0#64).toNat - 2) (by omega)).1
+          have hbbnd : (hdr[64 + ((hdr[2]'hh2).toNat - 1)]'hbB).toNat +
+              (hdr[128 + ((hdr[2]'hh2).toNat - 1)]'hbL).toNat ≤ (hdr.getD 1 0#64).toNat := by
+            rw [bv64_getElem_getD0 hdr hbB (by rw [hsEq]),
+              bv64_getElem_getD0 hdr hbL (by rw [hsEq])]
+            exact (hstkWf0 ((hdr.getD 2 0#64).toNat - 1) (by omega)).1
+          refine kit_call_step hMul
+            (work, unit, hdr[64 + ((hdr[2]'hh2).toNat - 2)]'haB,
+             hdr[128 + ((hdr[2]'hh2).toNat - 2)]'haL,
+             hdr[64 + ((hdr[2]'hh2).toNat - 1)]'hbB,
+             hdr[128 + ((hdr[2]'hh2).toNat - 1)]'hbL, ())
+            ⟨hdr, st, R, hm, hwf, hideal, habnd, hbbnd,
+             fun r1 hdr1 st1 mem1 hm1 hmulP => ?_⟩
+          dsimp only
+          refine kit_wp_jnz_eq
+            (fun _ => by rw [wp_ret]; exact hQ 0#64 hdr1 st1 mem1 hm1 (fun h => absurd rfl h))
+            fun hr1Ne => ?_
+          dsimp only [Arg.val] at hr1Ne
+          obtain ⟨hwf1, hideal1, hext1, hsp1, hns1, hstk1, _, h56, hden1⟩ := hmulP hr1Ne
+          obtain ⟨hh1L, hm1Wf, Rh1, hsep1, hre1⟩ := K.splitHdr hm1
+          have hden1' : ∀ (i : K.Idx) (ctx : Context (K.RingOf i)),
+              K.sliceDen i ctx st1 (hdr1.getD 5 0#64).toNat (hdr1.getD 6 0#64).toNat =
+                K.stkDen i ctx hdr st ((hdr.getD 2 0#64).toNat - 2) *
+                  K.stkDen i ctx hdr st ((hdr.getD 2 0#64).toNat - 1) :=
+            fun i ctx => by
+              have h := hden1 i ctx
+              rw [bv64_getElem_getD0 hdr haB (by rw [hsEq]),
+                bv64_getElem_getD0 hdr haL (by rw [hsEq]),
+                bv64_getElem_getD0 hdr hbB (by rw [hsEq]),
+                bv64_getElem_getD0 hdr hbL (by rw [hsEq])] at h
+              exact h
+          clear hm1 hm hmulP hden1 hr1Ne
+          refine kit_wp_mul_add (kit_wp_step_sub_i64
+            (wp_store_array64 (i := 2) (kit_addr_mul8_imm work 2)
+              (kit_hdr_lt hh1L (by decide)) hsep1 fun m1a hm1a => ?_))
+          dsimp only [Arg.val] at hm1a
+          have hpk1_5 : 5 < (hdr1.set 2 (hdr[2]'hh2 - 1)).length :=
+            kit_set_len (kit_hdr_lt hh1L (by decide))
+          have hpk1_aB : 64 + ((hdr[2]'hh2).toNat - 2) <
+              (hdr1.set 2 (hdr[2]'hh2 - 1)).length :=
+            kit_set_len (by rw [hh1L]; omega)
+          refine kit_wp_add_sub_mul_add (kit_wp_mul_add
+            (wp_load_array64 (i := 5) (kit_addr_mul8_imm work 5) hpk1_5 hm1a ?_))
+          refine wp_store_array64
+            (kit_addr_slot_sub work 64 2 _ (by decide) (by decide) hsp2' hspLe') hpk1_aB
+            hm1a fun m1b hm1b => ?_
+          dsimp only [Arg.val] at hm1b
+          have hpk2_6 : 6 < ((hdr1.set 2 (hdr[2]'hh2 - 1)).set
+              (64 + ((hdr[2]'hh2).toNat - 2))
+              ((hdr1.set 2 (hdr[2]'hh2 - 1))[5]'hpk1_5)).length :=
+            kit_set_len (kit_set_len (kit_hdr_lt hh1L (by decide)))
+          have hpk2_aL : 128 + ((hdr[2]'hh2).toNat - 2) <
+              ((hdr1.set 2 (hdr[2]'hh2 - 1)).set (64 + ((hdr[2]'hh2).toNat - 2))
+                ((hdr1.set 2 (hdr[2]'hh2 - 1))[5]'hpk1_5)).length :=
+            kit_set_len (kit_set_len (by rw [hh1L]; omega))
+          refine kit_wp_add_sub_mul_add (kit_wp_mul_add
+            (wp_load_array64 (i := 6) (kit_addr_mul8_imm work 6) hpk2_6 hm1b ?_))
+          refine wp_store_array64
+            (kit_addr_slot_sub work 128 2 _ (by decide) (by decide) hsp2' hspLe') hpk2_aL
+            hm1b fun m1c hm1c => ?_
+          dsimp only [Arg.val] at hm1c
+          refine kit_wp_add_sub_mul_add (kit_wp_step_or_i64
+            (wp_store_array64
+              (kit_addr_slot_sub work 192 2 (hdr[2]'hh2) (by decide) (by decide) hsp2' hspLe')
+              (kit_set_len (kit_set_len (kit_set_len (by rw [hh1L]; omega))))
+              hm1c fun mF hmF => ?_))
+          rw [wp_ret]; dsimp only [Arg.val] at hmF
+          have hg5 : (hdr1.set 2 (hdr[2]'hh2 - 1))[5]'hpk1_5 = hdr1.getD 5 0#64 := by
+            rw [bv64_getElem_getD0 _ hpk1_5 rfl, bv64_getD_set_ne _ _ _ _ (by decide)]
+          have hg6 : ((hdr1.set 2 (hdr[2]'hh2 - 1)).set (64 + ((hdr[2]'hh2).toNat - 2))
+              ((hdr1.set 2 (hdr[2]'hh2 - 1))[5]'hpk1_5))[6]'hpk2_6 = hdr1.getD 6 0#64 := by
+            rw [bv64_getElem_getD0 _ hpk2_6 rfl,
+              bv64_getD_set_ne _ _ _ _ (kit_ne_add_lo (by decide)),
+              bv64_getD_set_ne _ _ _ _ (by decide)]
+          have hpk4Eq :
+              ((((hdr1.set 2 (hdr[2]'hh2 - 1)).set (64 + ((hdr[2]'hh2).toNat - 2))
+                  ((hdr1.set 2 (hdr[2]'hh2 - 1))[5]'hpk1_5)).set
+                (128 + ((hdr[2]'hh2).toNat - 2))
+                (((hdr1.set 2 (hdr[2]'hh2 - 1)).set (64 + ((hdr[2]'hh2).toNat - 2))
+                  ((hdr1.set 2 (hdr[2]'hh2 - 1))[5]'hpk1_5))[6]'hpk2_6)).set
+                (192 + ((hdr[2]'hh2).toNat - 2))
+                (hdr[192 + ((hdr[2]'hh2).toNat - 2)]'haI |||
+                 hdr[192 + ((hdr[2]'hh2).toNat - 1)]'hbI)) =
+              (((hdr1.set 2 (hdr.getD 2 0#64 - 1#64)).set
+                (64 + ((hdr.getD 2 0#64).toNat - 2)) (hdr1.getD 5 0#64)).set
+                (128 + ((hdr.getD 2 0#64).toNat - 2)) (hdr1.getD 6 0#64)).set
+                (192 + ((hdr.getD 2 0#64).toNat - 2))
+                (hdr.getD (192 + ((hdr.getD 2 0#64).toNat - 2)) 0#64 |||
+                 hdr.getD (192 + ((hdr.getD 2 0#64).toNat - 1)) 0#64) := by
+            rw [hg6, hg5, bv64_getElem_getD0 hdr haI (by rw [hsEq]),
+              bv64_getElem_getD0 hdr hbI (by rw [hsEq]), hsEq]; rfl
+          have hwmF := hre1 _ mF
+            (kit_list_len_set (kit_list_len_set (kit_list_len_set (kit_list_len_set hh1L)))) hmF
+          have hpost := K.eval_op5_post hh1L hm0 hm1Wf hwf hideal hwf1 hideal1 hext1
+            hsp2 hsp1 hns1 hstk1 h56 rfl rfl hden1' hpk4Eq
+          refine hQ 1#64 _ st1 mF hwmF fun _ =>
+            ⟨hpost.1, hpost.2.1, hpost.2.2.1, fun _ => ⟨hpost.2.2.2.1, fun i ctx => ?_⟩⟩
+          have hstk0 : K.stkList i ctx hdr st (hdr.getD 2 0#64).toNat =
+              K.stkDen i ctx hdr st ((hdr.getD 2 0#64).toNat - 1) ::
+              K.stkDen i ctx hdr st ((hdr.getD 2 0#64).toNat - 2) ::
+              K.stkList i ctx hdr st ((hdr.getD 2 0#64).toNat - 2) := by
+            conv =>
+              lhs
+              rw [show (hdr.getD 2 0#64).toNat =
+                ((hdr.getD 2 0#64).toNat - 2) + 2 by omega]
+            dsimp only [stkList]
+            rw [show (hdr.getD 2 0#64).toNat - 2 + 1 =
+              (hdr.getD 2 0#64).toNat - 1 by omega]
+          rw [hpost.2.2.2.2 i ctx, (rpnStepK_op26_ring ctx w _).2.2.2.1 hop5 _ _ _ hstk0]
+        · -- op == 6 (POW)
+          refine kit_wp_jnz_eq (fun hc6 => ?_) fun hne6 => ?_
+          · dsimp only [Arg.val] at hc6
+            have hop6 : (w &&& 255#64).toNat = 6 := by
+              change w &&& 255#64 = 6#64 at hc6; rw [hc6]; rfl
+            refine kit_call_step_ret hPow (work, unit, w >>> 8, ())
+              ⟨hdr, st, R, hm, hwf, hideal, fun r hdr' st' m' hm' hpost => ?_⟩
+            refine hQ r hdr' st' m' hm' fun hr => ?_
+            obtain ⟨hsp1, hwf', hideal', hext', hsp', hns', hstk', htop⟩ := hpost hr
+            exact ⟨hwf', hideal', hext', fun _ => ⟨hns', K.eval_unop_stk hm0 (K.splitHdr hm').2.1
+              hwf hwf' hext' hsp1 hsp' hstk'
+              (Or.inr ⟨hop6, fun i ctx => by
+                simpa [BitVec.ushiftRight_eq'] using htop i ctx⟩)⟩⟩
+          · dsimp only [Arg.val] at hne2 hne3 hne4 hne5 hne6
+            have h2 := op_ne_val (k := 2) (by decide) hne2
+            have h3 := op_ne_val (k := 3) (by decide) hne3
+            have h4 := op_ne_val (k := 4) (by decide) hne4
+            have h5 := op_ne_val (k := 5) (by decide) hne5
+            have h6 := op_ne_val (k := 6) (by decide) hne6
+            omega
 
-theorem eval_step_cert_wp (K : CrpRpnKit) (Γ : Env)
+private theorem eval_step_cert_wp (K : CrpRpnKit) (Γ : Env)
     (work unit w allow_cert : BitVec 64) (mem : Mem 64)
     (Q : Tup Val [i64] → Mem 64 → Prop) (X : XPost)
     (hopGe7 : 7 ≤ (w &&& 255#64).toNat)
@@ -766,180 +770,215 @@ theorem eval_step_cert_wp (K : CrpRpnKit) (Γ : Env)
   obtain ⟨hhL, hm0, Rhdr, hsepH, hreH⟩ := K.splitHdr hm
   obtain ⟨hspLe, hnhLe, hnsLe, _, hhypWf, hstepWf⟩ := K.stateWf_stacks hwf
   clear hm
-  unfold Func.wp crp_bv64_eval_step_body; dsimp only
-  sym =>
-    fstep; fstep; fstep; fstep; fstep; fstep
-    fstep; fstep; fstep; fstep; fstep; fstep
-    fstep; fstep; fstep; fstep; fstep; fstep
-    fstep; fstep; fstep; fstep; fstep; fstep
-    fstep; fstep
-    · fsteps_nogrp
-      tactic => exact hfail
-    · tactic =>
-        have hallowNe : allow_cert ≠ 0#64 := hc
-        clear hopGe7 hc
-        sym =>
-          fstep; fstep
-          · -- op == 7 (PUSH_HYP)
-            fsteps_nogrp
-            · tactic => exact hfail
-            · tactic => exact hfail
-            · ftactic =>
-                rename_i _ hcSp; have hcArg := hc
-                have hspLt : (hdr.getD 2 0#64).toNat < 64 := by
-                  rw [bv64_getElem_getD0 hdr (kit_hdr_lt hhL (by decide)) rfl] at hcSp
-                  change ¬64 ≤ (hdr.getD 2 0#64).toNat at hcSp; exact Nat.lt_of_not_le hcSp
-                have hargLt : (w >>> (8 : Nat)).toNat < (hdr.getD 3 0#64).toNat := by
-                  rw [bv64_getElem_getD0 hdr (kit_hdr_lt hhL (by decide)) rfl] at hcArg
-                  change ¬(hdr.getD 3 0#64).toNat ≤ (w >>> (8 : Nat)).toNat at hcArg
-                  exact Nat.lt_of_not_le hcArg
-                generalize hsV : hdr[2]'(kit_hdr_lt hhL (by decide)) = sp at ⊢
-                have hsEq : sp = hdr.getD 2 0#64 :=
-                  hsV.symm.trans (bv64_getElem_getD0 hdr (kit_hdr_lt hhL (by decide)) rfl)
-                have hspLt' : sp.toNat < 64 := by rw [hsEq]; exact hspLt
-                have hw8 : w.toNat / 256 = (w >>> (8 : Nat)).toNat := by
-                  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                clear hcSp hcArg hc hsV
-              fsteps
-              tactic =>
-                rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ mF pk4 hpk4 _ hmF
-                have hpk1' : pk1 = hdr.set (64 + (hdr.getD 2 0#64).toNat)
-                    (hdr.getD (256 + (w >>> (8 : Nat)).toNat) 0#64) := by
-                  rw [hpk1, hsEq, Nat.add_comm _ 64,
-                    bv64_getElem_getD0 hdr (by omega)
-                      (show w.toNat / 256 + 256 = 256 + (w >>> (8 : Nat)).toNat by omega)]
-                have hpk1L : pk1.length = 2048 := hpk1' ▸ kit_list_len_set hhL
-                have hpk2' : pk2 = pk1.set (128 + (hdr.getD 2 0#64).toNat)
-                    (hdr.getD (512 + (w >>> (8 : Nat)).toNat) 0#64) := by
-                  rw [hpk2, hsEq, Nat.add_comm _ 128,
-                    bv64_getElem_getD0 pk1 (by rw [hpk1L]; omega)
-                      (show w.toNat / 256 + 512 = 512 + (w >>> (8 : Nat)).toNat by omega),
-                    hpk1', bv64_getD_set_ne _ _ _ _ (by omega)]
-                have hpk4' : pk4 = (((hdr.set (64 + (hdr.getD 2 0#64).toNat)
-                    (hdr.getD (256 + (w >>> (8 : Nat)).toNat) 0#64)).set
-                    (128 + (hdr.getD 2 0#64).toNat)
-                    (hdr.getD (512 + (w >>> (8 : Nat)).toNat) 0#64)).set
-                    (192 + (hdr.getD 2 0#64).toNat) 1#64).set 2 (hdr.getD 2 0#64 + 1#64) := by
-                  rw [hpk4, hpk3, hsEq, Nat.add_comm _ 192, hpk2', hpk1']
-                have hpk4L : pk4.length = 2048 := hpk4' ▸
-                  kit_list_len_set (kit_list_len_set (kit_list_len_set (kit_list_len_set hhL)))
-                have hwmF := hreH pk4 mF hpk4L hmF
-                have hpost := K.eval_op78_finish hhL hm0 hwf hideal hspLt (hhypWf _ hargLt)
-                  (fun _ _ hhyps => hhyps _ hargLt) hpk4'
-                exact hQ 1#64 pk4 st mF hwmF fun _ =>
-                  ⟨hpost.1, hpost.2.1, hpost.2.2, fun h0 => absurd h0 hallowNe⟩
-          · fstep; fstep
-            · -- op == 8 (PUSH_STEP)
-              fsteps_nogrp
-              · tactic => exact hfail
-              · tactic => exact hfail
-              · ftactic =>
-                  rename_i _ hcSp; have hcArg := hc
-                  have hspLt : (hdr.getD 2 0#64).toNat < 64 := by
-                    rw [bv64_getElem_getD0 hdr (kit_hdr_lt hhL (by decide)) rfl] at hcSp
-                    change ¬64 ≤ (hdr.getD 2 0#64).toNat at hcSp; exact Nat.lt_of_not_le hcSp
-                  have hargLt : (w >>> (8 : Nat)).toNat < (hdr.getD 4 0#64).toNat := by
-                    rw [bv64_getElem_getD0 hdr (kit_hdr_lt hhL (by decide)) rfl] at hcArg
-                    change ¬(hdr.getD 4 0#64).toNat ≤ (w >>> (8 : Nat)).toNat at hcArg
-                    exact Nat.lt_of_not_le hcArg
-                  generalize hsV : hdr[2]'(kit_hdr_lt hhL (by decide)) = sp at ⊢
-                  have hsEq : sp = hdr.getD 2 0#64 :=
-                    hsV.symm.trans (bv64_getElem_getD0 hdr (kit_hdr_lt hhL (by decide)) rfl)
-                  have hspLt' : sp.toNat < 64 := by rw [hsEq]; exact hspLt
-                  have hw8 : w.toNat / 256 = (w >>> (8 : Nat)).toNat := by
-                    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                  clear hcSp hcArg hc hsV
-                fsteps
-                tactic =>
-                  rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ mF pk4 hpk4 _ hmF
-                  have hpk1' : pk1 = hdr.set (64 + (hdr.getD 2 0#64).toNat)
-                      (hdr.getD (768 + (w >>> (8 : Nat)).toNat) 0#64) := by
-                    rw [hpk1, hsEq, Nat.add_comm _ 64,
-                      bv64_getElem_getD0 hdr (by omega)
-                        (show w.toNat / 256 + 768 = 768 + (w >>> (8 : Nat)).toNat by omega)]
-                  have hpk1L : pk1.length = 2048 := hpk1' ▸ kit_list_len_set hhL
-                  have hpk2' : pk2 = pk1.set (128 + (hdr.getD 2 0#64).toNat)
-                      (hdr.getD (1280 + (w >>> (8 : Nat)).toNat) 0#64) := by
-                    rw [hpk2, hsEq, Nat.add_comm _ 128,
-                      bv64_getElem_getD0 pk1 (by rw [hpk1L]; omega)
-                        (show w.toNat / 256 + 1280 = 1280 + (w >>> (8 : Nat)).toNat by omega),
-                      hpk1', bv64_getD_set_ne _ _ _ _ (by omega)]
-                  have hpk4' : pk4 = (((hdr.set (64 + (hdr.getD 2 0#64).toNat)
-                      (hdr.getD (768 + (w >>> (8 : Nat)).toNat) 0#64)).set
-                      (128 + (hdr.getD 2 0#64).toNat)
-                      (hdr.getD (1280 + (w >>> (8 : Nat)).toNat) 0#64)).set
-                      (192 + (hdr.getD 2 0#64).toNat) 1#64).set 2 (hdr.getD 2 0#64 + 1#64) := by
-                    rw [hpk4, hpk3, hsEq, Nat.add_comm _ 192, hpk2', hpk1']
-                  have hpk4L : pk4.length = 2048 := hpk4' ▸
-                    kit_list_len_set (kit_list_len_set (kit_list_len_set (kit_list_len_set hhL)))
-                  have hwmF := hreH pk4 mF hpk4L hmF
-                  have hpost := K.eval_op78_finish hhL hm0 hwf hideal hspLt (hstepWf _ hargLt)
-                    (fun i ctx hhyps => (hideal i ctx hhyps).2 _ hargLt) hpk4'
-                  exact hQ 1#64 pk4 st mF hwmF fun _ =>
-                    ⟨hpost.1, hpost.2.1, hpost.2.2, fun h0 => absurd h0 hallowNe⟩
-            · fstep; fstep
-              · -- op == 9 (STORE_STEP)
-                fsteps_nogrp
-                · tactic => exact hfail
-                · tactic => exact hfail
-                · ftactic =>
-                    rename_i _ hcSp; have hcNs := hc
-                    have hsp1 : 1 ≤ (hdr.getD 2 0#64).toNat := by
-                      rw [bv64_getElem_getD0 hdr (kit_hdr_lt hhL (by decide)) rfl] at hcSp
-                      change ¬(hdr.getD 2 0#64).toNat < 1 at hcSp; exact Nat.le_of_not_lt hcSp
-                    have hnsLt : (hdr.getD 4 0#64).toNat < 512 := by
-                      rw [bv64_getElem_getD0 hdr (kit_hdr_lt hhL (by decide)) rfl] at hcNs
-                      change ¬512 ≤ (hdr.getD 4 0#64).toNat at hcNs; exact Nat.lt_of_not_le hcNs
-                    generalize hsV : hdr[2]'(kit_hdr_lt hhL (by decide)) = sp at ⊢
-                    generalize hnV : hdr[4]'(kit_hdr_lt hhL (by decide)) = ns at ⊢
-                    have hsEq : sp = hdr.getD 2 0#64 :=
-                      hsV.symm.trans (bv64_getElem_getD0 hdr (kit_hdr_lt hhL (by decide)) rfl)
-                    have hnEq : ns = hdr.getD 4 0#64 :=
-                      hnV.symm.trans (bv64_getElem_getD0 hdr (kit_hdr_lt hhL (by decide)) rfl)
-                    have hsp1' : 1 ≤ sp.toNat := by rw [hsEq]; exact hsp1
-                    have hspLe' : sp.toNat ≤ 64 := by rw [hsEq]; exact hspLe
-                    have hnsLt' : ns.toNat < 512 := by rw [hnEq]; exact hnsLt
-                    clear hcSp hcNs hc hsV hnV
-                  fsteps
-                  · tactic => exact hfail
-                  · tactic =>
-                      rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ mF pk4 hpk4 _ hmF
-                      have hid1 : hdr.getD (192 + ((hdr.getD 2 0#64).toNat - 1)) 0#64 = 1#64 := by
-                        rw [← bv64_getElem_getD0 hdr (by omega)
-                          (show sp.toNat + 191 = 192 + ((hdr.getD 2 0#64).toNat - 1) by
-                            rw [hsEq]; omega)]
-                        exact hc
-                      have hpk1' : pk1 = hdr.set (768 + (hdr.getD 4 0#64).toNat)
-                          (hdr.getD (64 + ((hdr.getD 2 0#64).toNat - 1)) 0#64) := by
-                        rw [hpk1, hnEq, Nat.add_comm _ 768,
-                          bv64_getElem_getD0 hdr (by omega)
-                            (show sp.toNat + 63 = 64 + ((hdr.getD 2 0#64).toNat - 1) by
-                              rw [hsEq]; omega)]
-                      have hpk1L : pk1.length = 2048 := hpk1' ▸ kit_list_len_set hhL
-                      have hpk2' : pk2 = pk1.set (1280 + (hdr.getD 4 0#64).toNat)
-                          (hdr.getD (128 + ((hdr.getD 2 0#64).toNat - 1)) 0#64) := by
-                        rw [hpk2, hnEq, Nat.add_comm _ 1280,
-                          bv64_getElem_getD0 pk1 (by rw [hpk1L]; omega)
-                            (show sp.toNat + 127 = 128 + ((hdr.getD 2 0#64).toNat - 1) by
-                              rw [hsEq]; omega),
-                          hpk1', bv64_getD_set_ne _ _ _ _ (by omega)]
-                      have hpk4' : pk4 = (((hdr.set (768 + (hdr.getD 4 0#64).toNat)
-                          (hdr.getD (64 + ((hdr.getD 2 0#64).toNat - 1)) 0#64)).set
-                          (1280 + (hdr.getD 4 0#64).toNat)
-                          (hdr.getD (128 + ((hdr.getD 2 0#64).toNat - 1)) 0#64)).set
-                          4 (hdr.getD 4 0#64 + 1#64)).set 2 (hdr.getD 2 0#64 - 1#64) := by
-                        rw [hpk4, hpk3, hsEq, hnEq, hpk2', hpk1']
-                      have hpk4L : pk4.length = 2048 := hpk4' ▸
-                        kit_list_len_set (kit_list_len_set
-                          (kit_list_len_set (kit_list_len_set hhL)))
-                      have hwmF := hreH pk4 mF hpk4L hmF
-                      have hpost := K.eval_op9_post hhL hm0 hwf hideal hsp1 hnsLt hid1 hpk4'
-                      exact hQ 1#64 pk4 st mF hwmF fun _ =>
-                        ⟨hpost.1, hpost.2.1, hpost.2.2, fun h0 => absurd h0 hallowNe⟩
-              · fsteps_nogrp
-                tactic => exact hfail
+  unfold Func.wp crp_bv64_eval_step_body; dsimp only [op1, op2]
+  refine kit_wp_mul_add (kit_wp_step_mul_i64 (kit_wp_mul_add (kit_wp_mul_add
+    (kit_wp_step_mul_i64 (kit_wp_step_and_i64 (kit_wp_step_lshr8_i64 ?_))))))
+  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 0) (by decide) (by decide) h) fun _ => ?_
+  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 1) (by decide) (by decide) h) fun _ => ?_
+  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 2) (by decide) (by decide) h) fun _ => ?_
+  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 3) (by decide) (by decide) h) fun _ => ?_
+  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 4) (by decide) (by decide) h) fun _ => ?_
+  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 5) (by decide) (by decide) h) fun _ => ?_
+  refine kit_wp_jnz_eq (fun h => op_absurd_lt hopGe7 (k := 6) (by decide) (by decide) h) fun _ => ?_
+  refine kit_wp_jnz_eq (fun _ => by rw [wp_ret]; exact hfail) fun hallowNe => ?_
+  dsimp only [Arg.val] at hallowNe; clear hopGe7
+  have hh2 := kit_hdr_lt hhL (by decide : 2 < 2048)
+  refine kit_wp_jnz_eq (fun _ => ?_) fun _ => ?_
+  · -- op == 7 (PUSH_HYP)
+    have hh3 := kit_hdr_lt hhL (by decide : 3 < 2048)
+    refine kit_wp_mul_add (wp_load_array64 (i := 2) (kit_addr_mul8_imm work 2) hh2 hsepH ?_)
+    refine kit_wp_mul_add (wp_load_array64 (i := 3) (kit_addr_mul8_imm work 3) hh3 hsepH ?_)
+    refine kit_wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hspLt' => ?_
+    refine kit_wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hargLt' => ?_
+    dsimp only [Arg.val] at hspLt' hargLt'; clear hfail
+    have hsEq : hdr[2]'hh2 = hdr.getD 2 0#64 := bv64_getElem_getD0 hdr hh2 rfl
+    have hspLt : (hdr.getD 2 0#64).toNat < 64 := hsEq ▸ hspLt'
+    have hargLt : (w >>> 8).toNat < (hdr.getD 3 0#64).toNat :=
+      (bv64_getElem_getD0 hdr hh3 rfl) ▸ hargLt'
+    have harg1024 : (w >>> 8).toNat < 1024 := Nat.lt_of_lt_of_le hargLt (by omega)
+    have hsp1024 : (hdr[2]'hh2).toNat < 1024 := Nat.lt_trans hspLt' (by decide)
+    have hHB : 256 + (w >>> 8).toNat < hdr.length := by rw [hhL]; omega
+    have hhB : 64 + (hdr[2]'hh2).toNat < hdr.length := by rw [hhL]; omega
+    refine kit_wp_add_mul_add (kit_wp_add_mul_add
+      (wp_load_array64 (kit_addr_add_c_mul8 work 256 (w >>> 8) (by decide) harg1024)
+        hHB hsepH ?_))
+    refine wp_store_array64 (kit_addr_add_c_mul8 work 64 (hdr[2]'hh2) (by decide) hsp1024)
+      hhB hsepH fun m1 hm1 => ?_
+    dsimp only [Arg.val] at hm1
+    have hHL : 512 + (w >>> 8).toNat <
+        (hdr.set (64 + (hdr[2]'hh2).toNat) (hdr[256 + (w >>> 8).toNat]'hHB)).length :=
+      kit_set_len (by rw [hhL]; omega)
+    refine kit_wp_add_mul_add (kit_wp_add_mul_add
+      (wp_load_array64 (kit_addr_add_c_mul8 work 512 (w >>> 8) (by decide) harg1024)
+        hHL hm1 ?_))
+    refine wp_store_array64 (kit_addr_add_c_mul8 work 128 (hdr[2]'hh2) (by decide) hsp1024)
+      (kit_set_len (by rw [hhL]; omega)) hm1 fun m2 hm2 => ?_
+    dsimp only [Arg.val] at hm2
+    refine kit_wp_add_mul_add (wp_store_array64
+      (kit_addr_add_c_mul8 work 192 (hdr[2]'hh2) (by decide) hsp1024)
+      (kit_set_len (kit_set_len (by rw [hhL]; omega))) hm2 fun m3 hm3 => ?_)
+    dsimp only [Arg.val] at hm3
+    refine kit_wp_mul_add (kit_wp_step_add_i64 (wp_store_array64 (i := 2)
+      (kit_addr_mul8_imm work 2)
+      (kit_set_len (kit_set_len (kit_set_len hh2))) hm3 fun mF hmF => ?_))
+    rw [wp_ret]; dsimp only [Arg.val] at hmF
+    have hgHB : hdr[256 + (w >>> 8).toNat]'hHB = hdr.getD (256 + (w >>> 8).toNat) 0#64 :=
+      bv64_getElem_getD0 hdr hHB rfl
+    have hgHL : (hdr.set (64 + (hdr[2]'hh2).toNat) (hdr[256 + (w >>> 8).toNat]'hHB))[512 +
+        (w >>> 8).toNat]'hHL = hdr.getD (512 + (w >>> 8).toNat) 0#64 := by
+      rw [bv64_getElem_getD0 _ hHL rfl, bv64_getD_set_ne _ _ _ _ (by rw [hsEq]; omega)]
+    have hpk4Eq :
+        ((((hdr.set (64 + (hdr[2]'hh2).toNat) (hdr[256 + (w >>> 8).toNat]'hHB)).set
+            (128 + (hdr[2]'hh2).toNat)
+            ((hdr.set (64 + (hdr[2]'hh2).toNat) (hdr[256 + (w >>> 8).toNat]'hHB))[512 +
+              (w >>> 8).toNat]'hHL)).set
+          (192 + (hdr[2]'hh2).toNat) 1).set 2 (hdr[2]'hh2 + 1)) =
+        (((hdr.set (64 + (hdr.getD 2 0#64).toNat)
+            (hdr.getD (256 + (w >>> 8).toNat) 0#64)).set
+          (128 + (hdr.getD 2 0#64).toNat)
+          (hdr.getD (512 + (w >>> 8).toNat) 0#64)).set
+          (192 + (hdr.getD 2 0#64).toNat) 1#64).set 2 (hdr.getD 2 0#64 + 1#64) := by
+      rw [hgHL, hgHB, hsEq]; rfl
+    have hwmF := hreH _ mF
+      (kit_list_len_set (kit_list_len_set (kit_list_len_set (kit_list_len_set hhL)))) hmF
+    have hpost := K.eval_op78_finish hhL hm0 hwf hideal hspLt (hhypWf _ hargLt)
+      (fun _ _ hhyps => hhyps _ hargLt) hpk4Eq
+    exact hQ 1#64 _ st mF hwmF fun _ =>
+      ⟨hpost.1, hpost.2.1, hpost.2.2, fun h0 => absurd h0 hallowNe⟩
+  · refine kit_wp_jnz_eq (fun _ => ?_) fun _ => ?_
+    · -- op == 8 (PUSH_STEP)
+      have hh4 := kit_hdr_lt hhL (by decide : 4 < 2048)
+      refine kit_wp_mul_add (wp_load_array64 (i := 2) (kit_addr_mul8_imm work 2) hh2 hsepH ?_)
+      refine kit_wp_mul_add (wp_load_array64 (i := 4) (kit_addr_mul8_imm work 4) hh4 hsepH ?_)
+      refine kit_wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hspLt' => ?_
+      refine kit_wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hargLt' => ?_
+      dsimp only [Arg.val] at hspLt' hargLt'; clear hfail
+      have hsEq : hdr[2]'hh2 = hdr.getD 2 0#64 := bv64_getElem_getD0 hdr hh2 rfl
+      have hspLt : (hdr.getD 2 0#64).toNat < 64 := hsEq ▸ hspLt'
+      have hargLt : (w >>> 8).toNat < (hdr.getD 4 0#64).toNat :=
+        (bv64_getElem_getD0 hdr hh4 rfl) ▸ hargLt'
+      have harg1024 : (w >>> 8).toNat < 1024 := Nat.lt_of_lt_of_le hargLt (by omega)
+      have hsp1024 : (hdr[2]'hh2).toNat < 1024 := Nat.lt_trans hspLt' (by decide)
+      have hSB : 768 + (w >>> 8).toNat < hdr.length := by rw [hhL]; omega
+      have hhB : 64 + (hdr[2]'hh2).toNat < hdr.length := by rw [hhL]; omega
+      refine kit_wp_add_mul_add (kit_wp_add_mul_add
+        (wp_load_array64 (kit_addr_add_c_mul8 work 768 (w >>> 8) (by decide) harg1024)
+          hSB hsepH ?_))
+      refine wp_store_array64 (kit_addr_add_c_mul8 work 64 (hdr[2]'hh2) (by decide) hsp1024)
+        hhB hsepH fun m1 hm1 => ?_
+      dsimp only [Arg.val] at hm1
+      have hSL : 1280 + (w >>> 8).toNat <
+          (hdr.set (64 + (hdr[2]'hh2).toNat) (hdr[768 + (w >>> 8).toNat]'hSB)).length :=
+        kit_set_len (by rw [hhL]; omega)
+      refine kit_wp_add_mul_add (kit_wp_add_mul_add
+        (wp_load_array64 (kit_addr_add_c_mul8 work 1280 (w >>> 8) (by decide) harg1024)
+          hSL hm1 ?_))
+      refine wp_store_array64 (kit_addr_add_c_mul8 work 128 (hdr[2]'hh2) (by decide) hsp1024)
+        (kit_set_len (by rw [hhL]; omega)) hm1 fun m2 hm2 => ?_
+      dsimp only [Arg.val] at hm2
+      refine kit_wp_add_mul_add (wp_store_array64
+        (kit_addr_add_c_mul8 work 192 (hdr[2]'hh2) (by decide) hsp1024)
+        (kit_set_len (kit_set_len (by rw [hhL]; omega))) hm2 fun m3 hm3 => ?_)
+      dsimp only [Arg.val] at hm3
+      refine kit_wp_mul_add (kit_wp_step_add_i64 (wp_store_array64 (i := 2)
+        (kit_addr_mul8_imm work 2)
+        (kit_set_len (kit_set_len (kit_set_len hh2))) hm3 fun mF hmF => ?_))
+      rw [wp_ret]; dsimp only [Arg.val] at hmF
+      have hgSB : hdr[768 + (w >>> 8).toNat]'hSB = hdr.getD (768 + (w >>> 8).toNat) 0#64 :=
+        bv64_getElem_getD0 hdr hSB rfl
+      have hgSL : (hdr.set (64 + (hdr[2]'hh2).toNat) (hdr[768 + (w >>> 8).toNat]'hSB))[1280 +
+          (w >>> 8).toNat]'hSL = hdr.getD (1280 + (w >>> 8).toNat) 0#64 := by
+        rw [bv64_getElem_getD0 _ hSL rfl, bv64_getD_set_ne _ _ _ _ (by omega)]
+      have hpk4Eq :
+          ((((hdr.set (64 + (hdr[2]'hh2).toNat) (hdr[768 + (w >>> 8).toNat]'hSB)).set
+              (128 + (hdr[2]'hh2).toNat)
+              ((hdr.set (64 + (hdr[2]'hh2).toNat) (hdr[768 + (w >>> 8).toNat]'hSB))[1280 +
+                (w >>> 8).toNat]'hSL)).set
+            (192 + (hdr[2]'hh2).toNat) 1).set 2 (hdr[2]'hh2 + 1)) =
+          (((hdr.set (64 + (hdr.getD 2 0#64).toNat)
+              (hdr.getD (768 + (w >>> 8).toNat) 0#64)).set
+            (128 + (hdr.getD 2 0#64).toNat)
+            (hdr.getD (1280 + (w >>> 8).toNat) 0#64)).set
+            (192 + (hdr.getD 2 0#64).toNat) 1#64).set 2 (hdr.getD 2 0#64 + 1#64) := by
+        rw [hgSL, hgSB, hsEq]; rfl
+      have hwmF := hreH _ mF
+        (kit_list_len_set (kit_list_len_set (kit_list_len_set (kit_list_len_set hhL)))) hmF
+      have hpost := K.eval_op78_finish hhL hm0 hwf hideal hspLt (hstepWf _ hargLt)
+        (fun i ctx hhyps => (hideal i ctx hhyps).2 _ hargLt) hpk4Eq
+      exact hQ 1#64 _ st mF hwmF fun _ =>
+        ⟨hpost.1, hpost.2.1, hpost.2.2, fun h0 => absurd h0 hallowNe⟩
+    · refine kit_wp_jnz_eq (fun _ => ?_) fun _ => by rw [wp_ret]; exact hfail
+      -- op == 9 (STORE_STEP)
+      have hh4 := kit_hdr_lt hhL (by decide : 4 < 2048)
+      refine kit_wp_mul_add (wp_load_array64 (i := 2) (kit_addr_mul8_imm work 2) hh2 hsepH ?_)
+      refine kit_wp_mul_add (wp_load_array64 (i := 4) (kit_addr_mul8_imm work 4) hh4 hsepH ?_)
+      refine kit_wp_jnz_ult (fun _ => by rw [wp_ret]; exact hfail) fun hsp1' => ?_
+      refine kit_wp_jnz_uge (fun _ => by rw [wp_ret]; exact hfail) fun hnsLt' => ?_
+      dsimp only [Arg.val] at hsp1' hnsLt'
+      have hsEq : hdr[2]'hh2 = hdr.getD 2 0#64 := bv64_getElem_getD0 hdr hh2 rfl
+      have hnEq : hdr[4]'hh4 = hdr.getD 4 0#64 := bv64_getElem_getD0 hdr hh4 rfl
+      have hsp1 : 1 ≤ (hdr.getD 2 0#64).toNat := hsEq ▸ hsp1'
+      have hnsLt : (hdr.getD 4 0#64).toNat < 512 := hnEq ▸ hnsLt'
+      have hspLe' : (hdr[2]'hh2).toNat ≤ 64 := hsEq.symm ▸ hspLe
+      have hns1024 : (hdr[4]'hh4).toNat < 1024 := Nat.lt_trans hnsLt' (by decide)
+      have htI : 192 + ((hdr[2]'hh2).toNat - 1) < hdr.length := by rw [hhL]; omega
+      have htB : 64 + ((hdr[2]'hh2).toNat - 1) < hdr.length := by rw [hhL]; omega
+      refine kit_wp_add_sub_mul_add (wp_load_array64
+        (kit_addr_slot_sub work 192 1 _ (by decide) (by decide) hsp1' hspLe') htI hsepH ?_)
+      refine kit_wp_jnz_ne (fun _ => by rw [wp_ret]; exact hfail) fun hid1' => ?_
+      dsimp only [Arg.val] at hid1'; clear hfail
+      have hid1 : hdr.getD (192 + ((hdr.getD 2 0#64).toNat - 1)) 0#64 = 1#64 := by
+        rw [← bv64_getElem_getD0 hdr htI (by rw [hsEq])]; exact hid1'
+      refine kit_wp_add_mul_add (kit_wp_add_sub_mul_add
+        (wp_load_array64 (kit_addr_slot_sub work 64 1 _ (by decide) (by decide) hsp1' hspLe')
+          htB hsepH ?_))
+      refine wp_store_array64 (kit_addr_add_c_mul8 work 768 (hdr[4]'hh4) (by decide) hns1024)
+        (by rw [hhL]; omega) hsepH fun m1 hm1 => ?_
+      dsimp only [Arg.val] at hm1
+      have htL : 128 + ((hdr[2]'hh2).toNat - 1) <
+          (hdr.set (768 + (hdr[4]'hh4).toNat) (hdr[64 + ((hdr[2]'hh2).toNat - 1)]'htB)).length :=
+        kit_set_len (by rw [hhL]; omega)
+      refine kit_wp_add_mul_add (kit_wp_add_sub_mul_add
+        (wp_load_array64 (kit_addr_slot_sub work 128 1 _ (by decide) (by decide) hsp1' hspLe')
+          htL hm1 ?_))
+      refine wp_store_array64 (kit_addr_add_c_mul8 work 1280 (hdr[4]'hh4) (by decide) hns1024)
+        (kit_set_len (by rw [hhL, hnEq]; omega)) hm1 fun m2 hm2 => ?_
+      dsimp only [Arg.val] at hm2
+      refine kit_wp_mul_add (kit_wp_step_add_i64 (wp_store_array64 (i := 4)
+        (kit_addr_mul8_imm work 4) (kit_set_len (kit_set_len hh4)) hm2 fun m3 hm3 => ?_))
+      dsimp only [Arg.val] at hm3
+      refine kit_wp_mul_add (kit_wp_step_sub_i64 (wp_store_array64 (i := 2)
+        (kit_addr_mul8_imm work 2) (kit_set_len (kit_set_len (kit_set_len hh2)))
+        hm3 fun mF hmF => ?_))
+      rw [wp_ret]; dsimp only [Arg.val] at hmF
+      have hgTB : hdr[64 + ((hdr[2]'hh2).toNat - 1)]'htB =
+          hdr.getD (64 + ((hdr.getD 2 0#64).toNat - 1)) 0#64 :=
+        bv64_getElem_getD0 hdr htB (by rw [hsEq])
+      have hgTL : (hdr.set (768 + (hdr[4]'hh4).toNat)
+          (hdr[64 + ((hdr[2]'hh2).toNat - 1)]'htB))[128 + ((hdr[2]'hh2).toNat - 1)]'htL =
+          hdr.getD (128 + ((hdr.getD 2 0#64).toNat - 1)) 0#64 := by
+        rw [bv64_getElem_getD0 _ htL (by rw [hsEq]), bv64_getD_set_ne _ _ _ _ (by omega)]
+      have hpk4Eq :
+          ((((hdr.set (768 + (hdr[4]'hh4).toNat)
+              (hdr[64 + ((hdr[2]'hh2).toNat - 1)]'htB)).set
+            (1280 + (hdr[4]'hh4).toNat)
+            ((hdr.set (768 + (hdr[4]'hh4).toNat)
+              (hdr[64 + ((hdr[2]'hh2).toNat - 1)]'htB))[128 +
+                ((hdr[2]'hh2).toNat - 1)]'htL)).set
+            4 (hdr[4]'hh4 + 1)).set 2 (hdr[2]'hh2 - 1)) =
+          (((hdr.set (768 + (hdr.getD 4 0#64).toNat)
+              (hdr.getD (64 + ((hdr.getD 2 0#64).toNat - 1)) 0#64)).set
+            (1280 + (hdr.getD 4 0#64).toNat)
+            (hdr.getD (128 + ((hdr.getD 2 0#64).toNat - 1)) 0#64)).set
+            4 (hdr.getD 4 0#64 + 1#64)).set 2 (hdr.getD 2 0#64 - 1#64) := by
+        rw [hgTL, hgTB, hsEq, hnEq]; rfl
+      have hwmF := hreH _ mF
+        (kit_list_len_set (kit_list_len_set (kit_list_len_set (kit_list_len_set hhL)))) hmF
+      have hpost := K.eval_op9_post hhL hm0 hwf hideal hsp1 hnsLt hid1 hpk4Eq
+      exact hQ 1#64 _ st mF hwmF fun _ =>
+        ⟨hpost.1, hpost.2.1, hpost.2.2, fun h0 => absurd h0 hallowNe⟩
 
-theorem eval_step_ge2_wp (K : CrpRpnKit) (Γ : Env)
+public theorem eval_step_ge2_wp (K : CrpRpnKit) (Γ : Env)
     (hAdd : Γ.Has "crp_bv64_op_addsub" K.opAddSubSpec)
     (hNeg : Γ.Has "crp_bv64_op_neg" K.opNegSpec)
     (hMul : Γ.Has "crp_bv64_mul_slices" K.mulSlicesSpec)
@@ -955,7 +994,7 @@ theorem eval_step_ge2_wp (K : CrpRpnKit) (Γ : Env)
 
 /-! ## 3b. Shared `op_pow` Pure Postconditions & Loop/Exit WP on `CrpRpnKit` -/
 
-theorem hdr_scratch_pres (K : CrpRpnKit) {unit : Nat}
+public theorem hdr_scratch_pres (K : CrpRpnKit) {unit : Nat}
     {hdr hdr' : List (BitVec 64)} {st : K.St}
     (hm0 : K.MemWf unit st) (hwf : K.StateWf unit hdr st) (hideal : K.IdealSound hdr st)
     (hpres : ∀ u, u < 5 ∨ u = 7 ∨ 64 ≤ u → hdr'.getD u 0#64 = hdr.getD u 0#64) :
@@ -994,7 +1033,7 @@ theorem hdr_scratch_pres (K : CrpRpnKit) {unit : Nat}
       (hpres (1280 + t) (by omega)) i ctx]
     exact hb.2 t ht
 
-theorem mul_slices_zero_post (K : CrpRpnKit) {unit : Nat}
+public theorem mul_slices_zero_post (K : CrpRpnKit) {unit : Nat}
     {hdr pk2 : List (BitVec 64)} {st : K.St} {abase alen bbase blen : BitVec 64}
     (hhL : hdr.length = 2048) (hm0 : K.MemWf unit st)
     (hwf : K.StateWf unit hdr st) (hideal : K.IdealSound hdr st)
@@ -1026,7 +1065,7 @@ theorem mul_slices_zero_post (K : CrpRpnKit) {unit : Nat}
   · rw [show (0#64 : BitVec 64).toNat = 0 from rfl, K.sliceDen_zero, Semiring.zero_mul]
   · rw [show (0#64 : BitVec 64).toNat = 0 from rfl, K.sliceDen_zero, Semiring.mul_zero]
 
-theorem op_pow_finish (K : CrpRpnKit) {unit : Nat}
+private theorem op_pow_finish (K : CrpRpnKit) {unit : Nat}
     {hdr hdr1 hdr' : List (BitVec 64)} {st0 st1 : K.St}
     {rb rl newId : BitVec 64} {exp : Nat}
     (hh1L : hdr1.length = 2048) (hm0 : K.MemWf unit st0) (hm1 : K.MemWf unit st1)
@@ -1111,7 +1150,7 @@ theorem op_pow_finish (K : CrpRpnKit) {unit : Nat}
       (hgStkLt s hs).2.1.trans (hstk1 s (by omega)).2.1,
       (hgStkLt s hs).2.2.trans (hstk1 s (by omega)).2.2⟩, htopDen⟩
 
-theorem op_pow_exp0_finish (K : CrpRpnKit) {unit : Nat}
+public theorem op_pow_exp0_finish (K : CrpRpnKit) {unit : Nat}
     {hdr pkH1 pkH4 : List (BitVec 64)} {st0 st1 : K.St} {exp : BitVec 64}
     (hhL : hdr.length = 2048) (hm0 : K.MemWf unit st0) (hm1 : K.MemWf unit st1)
     (hwf : K.StateWf unit hdr st0) (hideal : K.IdealSound hdr st0)
@@ -1140,7 +1179,7 @@ theorem op_pow_exp0_finish (K : CrpRpnKit) {unit : Nat}
     (by simpa using h1Bnd) (Or.inl rfl)
     (fun i ctx => by rw [hexp0, Semiring.pow_zero]; exact honeDen i ctx) hpkH4
 
-theorem op_pow_loop_wp (K : CrpRpnKit) (powStepSym : Sym) (Γ : Env)
+public theorem op_pow_loop_wp (K : CrpRpnKit) (powStepSym : Sym) (Γ : Env)
     (hStep : Γ.Has powStepSym K.powStepSpec)
     (work unit exp ttop curB curL aid sp : BitVec 64)
     (hdr pkH1 pkH5 : List (BitVec 64)) (st0 st1 : K.St)
@@ -1194,6 +1233,7 @@ theorem op_pow_loop_wp (K : CrpRpnKit) (powStepSym : Sym) (Γ : Env)
     rw [hpkH5, bv64_getD_set_self _ _ _ (by simp [hpkH1, hhL])]
   have hcurBnd : curB.toNat + curL.toNat ≤ (hdr.getD 1 0#64).toNat := by
     rw [hcbEq, hclEq]; exact (hstkWf0 ((hdr.getD 2 0#64).toNat - 1) (by omega)).1
+  unfold opPowLoopExpr; dsimp only [op1, op2]
   refine wp_loop_inv (ts := [i64])
     (fun (e, ()) ml =>
       ∃ (hdrL : List (BitVec 64)) (stL : K.St),
@@ -1208,8 +1248,9 @@ theorem op_pow_loop_wp (K : CrpRpnKit) (powStepSym : Sym) (Γ : Env)
             (K.sliceDen i ctx stL (hdrL.getD 12 0#64).toNat (hdrL.getD 13 0#64).toNat) ^ e.toNat =
           (K.stkDen i ctx hdr st0 ((hdr.getD 2 0#64).toNat - 1)) ^ exp.toNat))
     (fun (e, ()) _ => e.toNat)
-    (fun J hJ => ?_) (fun J ((e : BitVec 64), ()) ml hinv ih => ?_)
-  · refine hJ (exp, ()) m5 ⟨pkH5, st1, hwm5, hwf5, hideal5, hext05,
+    (fun J hJ => ?_) (fun J (e, ()) ml hinv ih => ?_)
+  · rw [wp_jump]; dsimp only [vals, Arg.val]
+    refine hJ (exp, ()) m5 ⟨pkH5, st1, hwm5, hwf5, hideal5, hext05,
       by rw [h5Oth 2 (by omega) (by omega) (by omega) (by omega), hpkH1,
           bv64_getD_set_ne _ _ _ _ (by omega)],
       by rw [h5Oth 4 (by omega) (by omega) (by omega) (by omega), hpkH1,
@@ -1228,74 +1269,111 @@ theorem op_pow_loop_wp (K : CrpRpnKit) (powStepSym : Sym) (Γ : Env)
         honeDen i ctx, Semiring.one_mul,
         K.extends_sliceDen hwf hm0 hm1 hext1 hwf1 hcurBnd i ctx, hcbEq, hclEq]
       rfl
-  · rcases hinv with ⟨hdrL, stL, hwmL, hwfL, hidealL, hextL, hspL, hnsL, hstkL,
+  · dsimp only [Blocks.get_here]
+    rcases hinv with ⟨hdrL, stL, hwmL, hwfL, hidealL, hextL, hspL, hnsL, hstkL,
       hrBndL, hcBndL, hdenL⟩
-    sym =>
-      fstep; fstep
-      · -- loop body: e > 0
-        ftactic =>
-          have hePosL : 0 < e.toNat := by
-            change (0#64 : BitVec 64).toNat < e.toNat at hc; simpa using hc
-        fcall hStep using hwmL
-        rename_i r hdrL2 stL2 memL2 hstepPost
-        fsteps_nogrp
-        · tactic => exact hQ 0#64 hdrL2 stL2 memL2 hm (fun h => absurd rfl h)
-        · tactic =>
-            have hshr : (e >>> (1 : Nat)).toNat = e.toNat / 2 := by
-              rw [BitVec.toNat_ushiftRight]; exact Nat.shiftRight_eq_div_pow e.toNat 1
-            rw [hshr]; omega
-        · tactic =>
-            obtain ⟨hwfL2, hidealL2, hextL2, hspL2, hnsL2, hstkL2, hrBndL2, hcBndL2,
-              hstepDen⟩ := hstepPost hc
-            have hshr : (e >>> (1 : Nat)).toNat = e.toNat / 2 := by
-              rw [BitVec.toNat_ushiftRight]; exact Nat.shiftRight_eq_div_pow e.toNat 1
-            refine ⟨hdrL2, stL2, hm, hwfL2, hidealL2, K.extends_trans hextL hextL2,
-              hspL2.trans hspL, hnsL2.trans hnsL,
-              fun s hs => by
-                have hsL : s < (hdrL.getD 2 0#64).toNat := by rw [hspL]; exact hs
-                exact ⟨(hstkL2 s hsL).1.trans (hstkL s hs).1,
-                  (hstkL2 s hsL).2.1.trans (hstkL s hs).2.1,
-                  (hstkL2 s hsL).2.2.trans (hstkL s hs).2.2⟩,
-              hrBndL2, hcBndL2, fun i ctx => by rw [hshr, hstepDen i ctx, hdenL i ctx]⟩
-      · -- loop exit: e == 0
-        ftactic =>
-          have he0 : e.toNat = 0 := by
-            change ¬(0#64 : BitVec 64).toNat < e.toNat at hc; simp at hc; omega
-          have hden0 : ∀ (i : K.Idx) (ctx : Context (K.RingOf i)),
-              K.sliceDen i ctx stL (hdrL.getD 10 0#64).toNat (hdrL.getD 11 0#64).toNat =
-                (K.stkDen i ctx hdr st0 ((hdr.getD 2 0#64).toNat - 1)) ^ exp.toNat :=
-            fun i ctx => by
-              have hd := hdenL i ctx
-              rw [he0, Semiring.pow_zero, Semiring.mul_one] at hd; exact hd
-          obtain ⟨hhLL, hmL, RhL, hsepHL, hreL⟩ := K.splitHdr hwmL
-          have hspLeL : sp.toNat ≤ 64 := by rw [hspEq]; exact hspLe
-          have hsp1L : 1 ≤ sp.toNat := by rw [hspEq]; exact hsp1
-          clear hwmL hwm5 hStep ih hcBndL hdenL he0 hc hwf5 hideal5 hext15 hext05 h5Oth
-            hwf1 hideal1 hext1 h1Bnd honeDen
-        fsteps_nogrp
-        tactic =>
-          rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ mF pk3 hpk3 _ hmF
-          have h63 : sp.toNat + 63 = 64 + ((hdr.getD 2 0#64).toNat - 1) := by rw [hspEq]; omega
-          have h127 : sp.toNat + 127 = 128 + ((hdr.getD 2 0#64).toNat - 1) := by rw [hspEq]; omega
-          have h191 : sp.toNat + 191 = 192 + ((hdr.getD 2 0#64).toNat - 1) := by rw [hspEq]; omega
-          have hpk1' : pk1 = hdrL.set (64 + ((hdr.getD 2 0#64).toNat - 1))
-              (hdrL.getD 10 0#64) := by
-            rw [hpk1, h63, bv64_getElem_getD0 hdrL (by omega) rfl]
-          have hg11_pk1 : pk1[11]'(by rw [hpk1']; simp [hhLL]) = hdrL.getD 11 0#64 := by
-            rw [bv64_getElem_getD0 pk1 (by rw [hpk1']; simp [hhLL]) rfl, hpk1',
-              bv64_getD_set_ne _ _ _ _ (by omega)]
-          have hpk3' : pk3 = ((hdrL.set (64 + ((hdr.getD 2 0#64).toNat - 1))
-              (hdrL.getD 10 0#64)).set (128 + ((hdr.getD 2 0#64).toNat - 1))
-              (hdrL.getD 11 0#64)).set (192 + ((hdr.getD 2 0#64).toNat - 1)) aid := by
-            rw [hpk3, hpk2, h127, h191, hg11_pk1, hpk1']
-          have hwmF := hreL pk3 mF (by rw [hpk3']; simp [hhLL]) hmF
-          have hpost := K.op_pow_finish hhLL hm0 hmL hwf hideal hwfL hidealL hextL hsp1 hspL
-            hnsL hstkL hrBndL (Or.inr ⟨haidEq, hexpPos⟩) hden0 hpk3'
-          exact hQ 1#64 pk3 stL mF hwmF fun _ => hpost
+    refine kit_wp_jnz_ugt (fun hePosL' => ?_) fun heLe0 => ?_
+    · -- loop body: e > 0
+      dsimp only [Arg.val] at hePosL'
+      have hePosL : 0 < e.toNat := hePosL'
+      refine kit_call_step hStep (work, unit, e, ())
+        ⟨hdrL, stL, R, hwmL, hwfL, hidealL, hePosL, hrBndL, hcBndL,
+         fun r hdrL2 stL2 memL2 hmL2 hstepPost => ?_⟩
+      dsimp only
+      refine kit_wp_jnz_eq
+        (fun _ => by rw [wp_ret]; exact hQ 0#64 hdrL2 stL2 memL2 hmL2 (fun h => absurd rfl h))
+        fun hrNe => ?_
+      dsimp only [Arg.val] at hrNe
+      refine kit_wp_step_lshr1_i64 ?_; rw [wp_jump]; dsimp only [vals, Arg.val]
+      obtain ⟨hwfL2, hidealL2, hextL2, hspL2, hnsL2, hstkL2, hrBndL2, hcBndL2, hstepDen⟩ :=
+        hstepPost hrNe
+      have hshr : (e >>> 1).toNat = e.toNat / 2 := by
+        rw [BitVec.toNat_ushiftRight]; exact Nat.shiftRight_eq_div_pow e.toNat 1
+      refine ih (e >>> 1, ()) memL2 (by dsimp only; rw [hshr]; omega)
+        ⟨hdrL2, stL2, hmL2, hwfL2, hidealL2, K.extends_trans hextL hextL2,
+          hspL2.trans hspL, hnsL2.trans hnsL,
+          fun s hs => by
+            have hsL : s < (hdrL.getD 2 0#64).toNat := by rw [hspL]; exact hs
+            exact ⟨(hstkL2 s hsL).1.trans (hstkL s hs).1,
+              (hstkL2 s hsL).2.1.trans (hstkL s hs).2.1,
+              (hstkL2 s hsL).2.2.trans (hstkL s hs).2.2⟩,
+          hrBndL2, hcBndL2, fun i ctx => by rw [hshr, hstepDen i ctx, hdenL i ctx]⟩
+    · -- loop exit: e == 0
+      dsimp only [Arg.val] at heLe0
+      have he0 : e.toNat = 0 := by
+        change e.toNat ≤ (0#64 : BitVec 64).toNat at heLe0; exact Nat.eq_zero_of_le_zero heLe0
+      have hden0 : ∀ (i : K.Idx) (ctx : Context (K.RingOf i)),
+          K.sliceDen i ctx stL (hdrL.getD 10 0#64).toNat (hdrL.getD 11 0#64).toNat =
+            (K.stkDen i ctx hdr st0 ((hdr.getD 2 0#64).toNat - 1)) ^ exp.toNat :=
+        fun i ctx => by
+          have hd := hdenL i ctx
+          rw [he0, Semiring.pow_zero, Semiring.mul_one] at hd; exact hd
+      obtain ⟨hhLL, hmL, RhL, hsepHL, hreL⟩ := K.splitHdr hwmL
+      have hspLeL : sp.toNat ≤ 64 := hspEq.symm ▸ hspLe
+      have hsp1L : 1 ≤ sp.toNat := hspEq.symm ▸ hsp1
+      clear hwmL hwm5 hStep ih hcBndL hdenL he0 heLe0 hwf5 hideal5 hext15 hext05 h5Oth
+        hwf1 hideal1 hext1 h1Bnd honeDen
+      have hL10 := kit_hdr_lt hhLL (by decide : 10 < 2048)
+      have hB : 64 + (sp.toNat - 1) < hdrL.length := by rw [hhLL]; omega
+      refine kit_wp_add_sub_mul_add (kit_wp_mul_add
+        (wp_load_array64 (i := 10) (kit_addr_mul8_imm work 10) hL10 hsepHL ?_))
+      refine wp_store_array64
+        (kit_addr_slot_sub work 64 1 sp (by decide) (by decide) hsp1L hspLeL)
+        hB hsepHL fun m1 hm1 => ?_
+      dsimp only [Arg.val] at hm1
+      have hpk1_11 : 11 < (hdrL.set (64 + (sp.toNat - 1)) (hdrL[10]'hL10)).length :=
+        kit_set_len (kit_hdr_lt hhLL (by decide))
+      refine kit_wp_add_sub_mul_add (kit_wp_mul_add
+        (wp_load_array64 (i := 11) (kit_addr_mul8_imm work 11) hpk1_11 hm1 ?_))
+      refine wp_store_array64
+        (kit_addr_slot_sub work 128 1 sp (by decide) (by decide) hsp1L hspLeL)
+        (kit_set_len (by rw [hhLL]; omega)) hm1 fun m2 hm2 => ?_
+      dsimp only [Arg.val] at hm2
+      refine kit_wp_add_sub_mul_add (wp_store_array64
+        (kit_addr_slot_sub work 192 1 sp (by decide) (by decide) hsp1L hspLeL)
+        (kit_set_len (kit_set_len (by rw [hhLL]; omega))) hm2 fun mF hmF => ?_)
+      rw [wp_ret]; dsimp only [Arg.val] at hmF
+      have hg10L : hdrL[10]'hL10 = hdrL.getD 10 0#64 := bv64_getElem_getD0 hdrL hL10 rfl
+      have hg11L : (hdrL.set (64 + (sp.toNat - 1)) (hdrL[10]'hL10))[11]'hpk1_11 =
+          hdrL.getD 11 0#64 := by
+        rw [bv64_getElem_getD0 _ hpk1_11 rfl, bv64_getD_set_ne _ _ _ _ (by omega)]
+      have hpk3Eq :
+          (((hdrL.set (64 + (sp.toNat - 1)) (hdrL[10]'hL10)).set (128 + (sp.toNat - 1))
+              ((hdrL.set (64 + (sp.toNat - 1)) (hdrL[10]'hL10))[11]'hpk1_11)).set
+            (192 + (sp.toNat - 1)) aid) =
+          ((hdrL.set (64 + ((hdr.getD 2 0#64).toNat - 1)) (hdrL.getD 10 0#64)).set
+            (128 + ((hdr.getD 2 0#64).toNat - 1)) (hdrL.getD 11 0#64)).set
+            (192 + ((hdr.getD 2 0#64).toNat - 1)) aid := by
+        rw [hg11L, hg10L, hspEq]
+      have hwmF := hreL _ mF
+        (kit_list_len_set (kit_list_len_set (kit_list_len_set hhLL))) hmF
+      have hpost := K.op_pow_finish hhLL hm0 hmL hwf hideal hwfL hidealL hextL hsp1 hspL
+        hnsL hstkL hrBndL (Or.inr ⟨haidEq, hexpPos⟩) hden0 hpk3Eq
+      exact hQ 1#64 _ stL mF hwmF fun _ => hpost
 
 /-! ## 3c. Shared `check_words` Mode 0 / Mode 1 / Mode 2 WP Proofs on `CrpRpnKit` -/
 
-theorem check_words_mode0_wp (K : CrpRpnKit) (ProbValid : Prop)
+private theorem mode_sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : ((A ⋆ B) ⋆ C) m) : (A ⋆ (B ⋆ C)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem mode_sep_rejoin {W P Rt C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (W ⋆ P ⋆ (Rt ⋆ C ⋆ R)) m) : (W ⋆ (Rt ⋆ (P ⋆ C ⋆ R))) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem mode_sep_rejoin_c {W C Rt P R : Mem 64 → Prop} {m : Mem 64}
+    (h : (W ⋆ C ⋆ (Rt ⋆ P ⋆ R)) m) : (W ⋆ (Rt ⋆ (P ⋆ C ⋆ R))) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem mode_sep_out {W P C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (W ⋆ (P ⋆ C ⋆ R)) m) : (P ⋆ C ⋆ W ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem mode_sep_cert {W P Rt C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (W ⋆ P ⋆ (Rt ⋆ C ⋆ R)) m) : (W ⋆ C ⋆ (Rt ⋆ P ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+public theorem check_words_mode0_wp (K : CrpRpnKit) (ProbValid : Prop)
     (diffSym : Sym) (Γ : Env) (hDiff : Γ.Has diffSym K.evalDiffSpec)
     (prob pwords cert work unit : BitVec 64)
     (ps cs : List (BitVec 64)) (wlen : Nat) (hdr0 : List (BitVec 64)) (st0 : K.St)
@@ -1316,38 +1394,41 @@ theorem check_words_mode0_wp (K : CrpRpnKit) (ProbValid : Prop)
       (array64 prob ps ⋆ array64 cert cs ⋆ array64 work ws' ⋆ R) mem' →
       (r = 1#64 → ProbValid) → Q (r, ()) mem') :
     wp Γ Q X (checkWordsMode0Expr diffSym prob pwords work unit) m1 := by
-  sym =>
-    fcall hDiff using hwm0
-    rename_i rD hdr1 st1 m2 hdiffP
-    fsteps_nogrp
-    · tactic =>
-        obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr1 st1 (array64 prob ps ⋆ array64 cert cs ⋆ R) m2
-          (sep_cast hm (by ac_rfl))
-        exact hQ 0#64 ws' m2 hws'L (sep_cast hmF (by ac_rfl)) (fun h => absurd h (by decide))
-    · ftactic =>
-        obtain ⟨_, _, _, _, hdiffDen⟩ := hdiffP hc
-        obtain ⟨hh1L, _, R1, hsep1, hre1⟩ := K.splitHdr (by simpa only [sep_assoc] using hm)
-        clear hm hwm0 hdiffP hc
-      fsteps_nogrp
-      · tactic =>
-          have hlen0 : hdr1.getD 128 0#64 = 0#64 := by
-            rw [← bv64_getElem_getD0 hdr1 (by omega : 128 < hdr1.length) rfl]; exact hc
-          obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr1 st1 (array64 prob ps ⋆ array64 cert cs ⋆ R) m2
-            (sep_cast (hre1 hdr1 m2 hh1L hsep1) (by ac_rfl))
-          refine hQ 1#64 ws' m2 hws'L (sep_cast hmF (by ac_rfl)) fun _ => hValid fun i ctx => ?_
-          have hd := hdiffDen i ctx
-          have hz : K.stkDen i ctx hdr1 st1 0 = 0 := by
-            unfold stkDen
-            simp only [Nat.add_zero, hlen0, show (0#64 : BitVec 64).toNat = 0 from rfl]
-            exact K.sliceDen_zero i ctx st1 _
-          rw [hz, show BitVec.toNat (2 : BitVec 64) = 2 from rfl, ← probBody_wordStream] at hd
-          exact crp_eq_of_sub_eq_zero hd.symm
-      · tactic =>
-          obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr1 st1 (array64 prob ps ⋆ array64 cert cs ⋆ R) m2
-            (sep_cast (hre1 hdr1 m2 hh1L hsep1) (by ac_rfl))
-          exact hQ 0#64 ws' m2 hws'L (sep_cast hmF (by ac_rfl)) (fun h => absurd h (by decide))
+  unfold checkWordsMode0Expr; dsimp only [op1, op2]
+  refine kit_call_step hDiff (prob, pwords, work, unit, 2#64, ())
+    ⟨hdr0, st0, ps, Rtail ⋆ array64 cert cs ⋆ R, hwm0, hpsL, hps58, hsp0, hwf0, hideal0,
+     fun rD hdr1 st1 m2 hm2 hdiffP => ?_⟩
+  dsimp only
+  refine kit_wp_jnz_eq (fun _ => ?_) fun hrDNe => ?_
+  · rw [wp_ret]
+    obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr1 st1 (array64 prob ps ⋆ array64 cert cs ⋆ R) m2
+      (mode_sep_rejoin hm2)
+    exact hQ 0#64 ws' m2 hws'L (mode_sep_out hmF) (fun h => absurd h (by decide))
+  · dsimp only [Arg.val] at hrDNe
+    obtain ⟨_, _, _, _, hdiffDen⟩ := hdiffP hrDNe
+    obtain ⟨hh1L, _, R1, hsep1, _⟩ := K.splitHdr (mode_sep_assoc_r hm2)
+    have h1_128 := kit_hdr_lt hh1L (by decide : 128 < 2048)
+    refine kit_wp_mul_add (wp_load_array64 (i := 128) (kit_addr_mul8_imm work 128) h1_128 hsep1 ?_)
+    refine kit_wp_jnz_eq (fun hcLen0 => ?_) fun _ => ?_
+    · rw [wp_ret]; dsimp only [Arg.val] at hcLen0
+      have hlen0 : hdr1.getD 128 0#64 = 0#64 := by
+        rw [← bv64_getElem_getD0 hdr1 h1_128 rfl]; exact hcLen0
+      obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr1 st1 (array64 prob ps ⋆ array64 cert cs ⋆ R) m2
+        (mode_sep_rejoin hm2)
+      refine hQ 1#64 ws' m2 hws'L (mode_sep_out hmF) fun _ => hValid fun i ctx => ?_
+      have hd := hdiffDen i ctx
+      have hz : K.stkDen i ctx hdr1 st1 0 = 0 := by
+        unfold stkDen
+        simp only [Nat.add_zero, hlen0, show (0#64 : BitVec 64).toNat = 0 from rfl]
+        exact K.sliceDen_zero i ctx st1 _
+      rw [hz, show (2#64 : BitVec 64).toNat = 2 from rfl, ← probBody_wordStream] at hd
+      exact crp_eq_of_sub_eq_zero hd.symm
+    · rw [wp_ret]
+      obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr1 st1 (array64 prob ps ⋆ array64 cert cs ⋆ R) m2
+        (mode_sep_rejoin hm2)
+      exact hQ 0#64 ws' m2 hws'L (mode_sep_out hmF) (fun h => absurd h (by decide))
 
-theorem check_words_mode1_wp (K : CrpRpnKit) (ProbValid : Prop)
+public theorem check_words_mode1_wp (K : CrpRpnKit) (ProbValid : Prop)
     (hypsSym diffSym certEqSym : Sym) (Γ : Env)
     (hHyps : Γ.Has hypsSym K.loadHypsSpec)
     (hDiff : Γ.Has diffSym K.evalDiffSpec)
@@ -1377,53 +1458,50 @@ theorem check_words_mode1_wp (K : CrpRpnKit) (ProbValid : Prop)
       (r = 1#64 → ProbValid) → Q (r, ()) mem') :
     wp Γ Q X (checkWordsMode1Expr hypsSym diffSym certEqSym prob pwords cert cwords work unit m)
       m1 := by
-  sym =>
-    fcall hHyps using hwm0
-    rename_i pos0 hdrH stH mH hhypsP
-    fsteps_nogrp
-    · tactic =>
-        obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdrH stH (array64 prob ps ⋆ array64 cert cs ⋆ R) mH
-          (sep_cast hm (by ac_rfl))
-        exact hQ 0#64 ws' mH hws'L (sep_cast hmF (by ac_rfl)) (fun h => absurd h (by decide))
-    · ftactic =>
-        obtain ⟨_, hwfH, hidealH, hspH, hnhH, hskipH, hhypsDenH⟩ := hhypsP hc
-        have hmH_wf : K.MemWf unit.toNat stH :=
-          (K.splitHdr (by simpa only [sep_assoc] using hm)).2.1
-        have hwmD := hm
-        clear hm hwm0 hhypsP hc
-      fcall hDiff using hwmD
-      rename_i rD hdr1 st1 m2 hdiffP
-      fsteps_nogrp
-      · tactic =>
-          obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr1 st1 (array64 prob ps ⋆ array64 cert cs ⋆ R) m2
-            (sep_cast hm (by ac_rfl))
-          exact hQ 0#64 ws' m2 hws'L (sep_cast hmF (by ac_rfl)) (fun h => absurd h (by decide))
-      · ftactic =>
-          obtain ⟨hwf1, hideal1, hext1, hsp1, hdiffDen⟩ := hdiffP hc
-          have hm1_wf : K.MemWf unit.toNat st1 :=
-            (K.splitHdr (by simpa only [sep_assoc] using hm)).2.1
-          have hwmC : (K.WorkMem work unit.toNat hdr1 st1 ⋆ array64 cert cs ⋆
-              (Rtail ⋆ array64 prob ps ⋆ R)) m2 := sep_cast hm (by ac_rfl)
-          clear hm hwmD hdiffP hc
-        fcall hCertEq using hwmC
-        rename_i rC hdr2 st2 m3 hcertP
-        fsteps_nogrp
-        tactic =>
-          obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr2 st2 (array64 prob ps ⋆ array64 cert cs ⋆ R) m3
-            (sep_cast hm (by ac_rfl))
-          refine hQ rC ws' m3 hws'L (sep_cast hmF (by ac_rfl))
-            fun hrC => hValid fun i ctx hhypsIn => ?_
-          have hnh1 := (K.extends_ttop_nh hext1).2.1
-          have hhyps1 : ∀ h < (hdr1.getD 3 0#64).toNat, K.hypDen i ctx hdr1 st1 h = 0 :=
-            fun h hh => by
-              rw [hnh1, hnhH] at hh
-              rw [K.extends_hypDen hwfH hmH_wf hm1_wf hext1 hwf1 (by rw [hnhH]; exact hh) i ctx]
-              exact hhypsDenH i ctx hhypsIn h hh
-          have hd := hdiffDen i ctx
-          rw [hcertP hrC i ctx hhyps1, ← hskipH] at hd
-          exact crp_eq_of_sub_eq_zero hd.symm
+  unfold checkWordsMode1Expr; dsimp only [op1, op2]
+  refine kit_call_step hHyps (prob, pwords, work, unit, m, ())
+    ⟨hdr0, st0, ps, Rtail ⋆ array64 cert cs ⋆ R, hwm0, hpsL, hps58, hp2, hm256,
+     hsp0, hnh0, hns0, hwf0, hideal0, fun pos0 hdrH stH mH hmH hhypsP => ?_⟩
+  dsimp only
+  refine kit_wp_jnz_eq (fun _ => ?_) fun hposNe => ?_
+  · rw [wp_ret]
+    obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdrH stH (array64 prob ps ⋆ array64 cert cs ⋆ R) mH
+      (mode_sep_rejoin hmH)
+    exact hQ 0#64 ws' mH hws'L (mode_sep_out hmF) (fun h => absurd h (by decide))
+  · dsimp only [Arg.val] at hposNe
+    obtain ⟨_, hwfH, hidealH, hspH, hnhH, hskipH, hhypsDenH⟩ := hhypsP hposNe
+    have hmH_wf : K.MemWf unit.toNat stH := (K.splitHdr (mode_sep_assoc_r hmH)).2.1
+    refine kit_call_step hDiff (prob, pwords, work, unit, pos0, ())
+      ⟨hdrH, stH, ps, Rtail ⋆ array64 cert cs ⋆ R, hmH, hpsL, hps58, hspH, hwfH, hidealH,
+       fun rD hdr1 st1 m2 hm2 hdiffP => ?_⟩
+    dsimp only; clear hmH hwm0 hhypsP hposNe
+    refine kit_wp_jnz_eq (fun _ => ?_) fun hrDNe => ?_
+    · rw [wp_ret]
+      obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr1 st1 (array64 prob ps ⋆ array64 cert cs ⋆ R) m2
+        (mode_sep_rejoin hm2)
+      exact hQ 0#64 ws' m2 hws'L (mode_sep_out hmF) (fun h => absurd h (by decide))
+    · dsimp only [Arg.val] at hrDNe
+      obtain ⟨hwf1, hideal1, hext1, hsp1, hdiffDen⟩ := hdiffP hrDNe
+      have hm1_wf : K.MemWf unit.toNat st1 := (K.splitHdr (mode_sep_assoc_r hm2)).2.1
+      have hwmC := mode_sep_cert hm2; clear hm2 hdiffP hrDNe
+      refine kit_call_step_ret hCertEq (cert, cwords, work, unit, ())
+        ⟨hdr1, st1, cs, Rtail ⋆ array64 prob ps ⋆ R, hwmC, hcsL, hcs58, hsp1, hwf1, hideal1,
+         fun rC hdr2 st2 m3 hm3 hcertP => ?_⟩
+      obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr2 st2 (array64 prob ps ⋆ array64 cert cs ⋆ R) m3
+        (mode_sep_rejoin_c hm3)
+      refine hQ rC ws' m3 hws'L (mode_sep_out hmF)
+        fun hrC => hValid fun i ctx hhypsIn => ?_
+      have hnh1 := (K.extends_ttop_nh hext1).2.1
+      have hhyps1 : ∀ h < (hdr1.getD 3 0#64).toNat, K.hypDen i ctx hdr1 st1 h = 0 :=
+        fun h hh => by
+          rw [hnh1, hnhH] at hh
+          rw [K.extends_hypDen hwfH hmH_wf hm1_wf hext1 hwf1 (by rw [hnhH]; exact hh) i ctx]
+          exact hhypsDenH i ctx hhypsIn h hh
+      have hd := hdiffDen i ctx
+      rw [hcertP hrC i ctx hhyps1, ← hskipH] at hd
+      exact crp_eq_of_sub_eq_zero hd.symm
 
-theorem check_words_mode2_wp (K : CrpRpnKit) (ProbValid : Prop)
+public theorem check_words_mode2_wp (K : CrpRpnKit) (ProbValid : Prop)
     (UnsatGoal : List (BitVec 64) → K.St → Prop)
     (hypsSym certUnsatSym : Sym) (Γ : Env)
     (hHyps : Γ.Has hypsSym K.loadHypsSpec)
@@ -1454,31 +1532,32 @@ theorem check_words_mode2_wp (K : CrpRpnKit) (ProbValid : Prop)
       (r = 1#64 → ProbValid) → Q (r, ()) mem') :
     wp Γ Q X (checkWordsMode2Expr hypsSym certUnsatSym prob pwords cert cwords work unit nExprs)
       m1 := by
-  sym =>
-    fcall hHyps using hwm0
-    rename_i pos0 hdrH stH mH hhypsP
-    fsteps_nogrp
-    · tactic =>
-        obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdrH stH (array64 prob ps ⋆ array64 cert cs ⋆ R) mH
-          (sep_cast hm (by ac_rfl))
-        exact hQ 0#64 ws' mH hws'L (sep_cast hmF (by ac_rfl)) (fun h => absurd h (by decide))
-    · ftactic =>
-        obtain ⟨_, hwfH, hidealH, hspH, hnhH, _, hhypsDenH⟩ := hhypsP hc
-        have hwmC : (K.WorkMem work unit.toNat hdrH stH ⋆ array64 cert cs ⋆
-            (Rtail ⋆ array64 prob ps ⋆ R)) mH := sep_cast hm (by ac_rfl)
-        clear hm hwm0 hhypsP hc
-      fcall hCertUnsat using hwmC
-      rename_i rC hdr1 st1 m2 hunsatP
-      fsteps_nogrp
-      tactic =>
-        obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr1 st1 (array64 prob ps ⋆ array64 cert cs ⋆ R) m2
-          (sep_cast hm (by ac_rfl))
-        exact hQ rC ws' m2 hws'L (sep_cast hmF (by ac_rfl)) fun hrC =>
-          hValid hdrH stH hnhH hhypsDenH (hunsatP hrC)
+  unfold checkWordsMode2Expr; dsimp only [op1, op2]
+  refine kit_call_step hHyps (prob, pwords, work, unit, nExprs, ())
+    ⟨hdr0, st0, ps, Rtail ⋆ array64 cert cs ⋆ R, hwm0, hpsL, hps58, hp2, hm256,
+     hsp0, hnh0, hns0, hwf0, hideal0, fun pos0 hdrH stH mH hmH hhypsP => ?_⟩
+  dsimp only
+  refine kit_wp_jnz_eq (fun _ => ?_) fun hposNe => ?_
+  · rw [wp_ret]
+    obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdrH stH (array64 prob ps ⋆ array64 cert cs ⋆ R) mH
+      (mode_sep_rejoin hmH)
+    exact hQ 0#64 ws' mH hws'L (mode_sep_out hmF) (fun h => absurd h (by decide))
+  · dsimp only [Arg.val] at hposNe
+    obtain ⟨_, hwfH, hidealH, hspH, hnhH, _, hhypsDenH⟩ := hhypsP hposNe
+    have hwmC := mode_sep_cert hmH; clear hmH hwm0 hhypsP hposNe
+    refine kit_call_step_ret hCertUnsat (cert, cwords, work, unit, ())
+      ⟨hdrH, stH, cs, Rtail ⋆ array64 prob ps ⋆ R, hwmC, hcsL, hcs58, hspH, hwfH, hidealH,
+       fun rC hdr1 st1 m2 hm2 hunsatP => ?_⟩
+    obtain ⟨ws', hws'L, hmF⟩ := hRejoin hdr1 st1 (array64 prob ps ⋆ array64 cert cs ⋆ R) m2
+      (mode_sep_rejoin_c hm2)
+    exact hQ rC ws' m2 hws'L (mode_sep_out hmF) fun hrC =>
+      hValid hdrH stH hnhH hhypsDenH (hunsatP hrC)
 
 end CrpRpnKit
 
 /-! ## 4. Profile A (`BitVec 64`) `opNeg` / `opPow` Environment Adapters -/
+
+public section
 
 theorem bv64_has_opNeg {Γ : Env} (hNeg : Γ.Has "crp_bv64_op_neg" bv64OpNegSpec) :
     Γ.Has "crp_bv64_op_neg" bv64RpnKit.opNegSpec := by
