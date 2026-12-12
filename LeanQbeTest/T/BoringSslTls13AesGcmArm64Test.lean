@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Arm64.Native.Realize
+import LeanQbe.T.Arm64.Native.CtCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 import LeanQbe.T.Arm64.Targ
@@ -13,7 +14,12 @@ import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertSegElab
+import LeanQbeTest.T.Common.BsslM2FidShards.FlatAndSigs
+import LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S0
+import LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S1
+import LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S2
+import LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S3
+import LeanQbeTest.T.Common.BsslM2FidShards.AesGcmTailArm64S0
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.Targ
@@ -21,7 +27,6 @@ meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Crypto.AesGcm.Cert
 meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.MainHints
 
 /-!
 # Closed AAPCS64 AArch64 `byteSem` Realization for `AesGcm` (`BoringSslTls13AesGcmArm64Test`)
@@ -44,6 +49,7 @@ open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.Native
 open LeanQbe.T.Examples.Crypto.AesBitsliced
 open LeanQbe.T.Examples.Crypto.AesGcm
+open LeanQbeTest.T.Common.BsslM2FidShards.FlatAndSigs
 
 /-! ## 0. Architecture-Isolation Guard (`0` `Amd64` / `Kraken.X64` Imports) -/
 
@@ -57,62 +63,53 @@ open LeanQbe.T.Examples.Crypto.AesGcm
 
 /-! ## 1. `aesGcmUnit` 6-Shard AAPCS64 Realization, Soundness, Roundtrip, & Tamper Reject -/
 
-open scoped LeanQbe.T in
-linked_seg_cert! aesGcmArm64Cert
-  armTarget armLayout armLegalTarget armLabelClean aesGcmUnit.mod
-  (hints := live) (chunkSize := 1) (maxBound := 4096)
+private theorem ctOpCleanProg_append (a b : List Arm64Dir) :
+    ctOpCleanProg (a ++ b) = (ctOpCleanProg a && ctOpCleanProg b) := by
+  simp [ctOpCleanProg, List.all_append]
+
+private noncomputable def gcmGroups :
+    List (CheckedSegGroup armTarget armLegalTarget [] 0 4096) :=
+  [ LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S0.grp
+  , LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S1.grp
+  , LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S2.grp
+  , LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S3.grp
+  , LeanQbeTest.T.Common.BsslM2FidShards.AesGcmTailArm64S0.grp ]
+
+private theorem aesGcmArm64_chain :
+    CheckedSegGroup.chainedFrom [] gcmGroups := by
+  repeat constructor
+
+private theorem aesGcmArm64_meta :
+    checkLinkMeta armLayout (SegChunks.allChunks (gcmGroups.map (·.seg))) = true := by
+  t_kernel_rfl
+
+private theorem aesGcmArm64_fns_eq :
+    aesGcmUnit.mod.fns = SegChunks.allFns (gcmGroups.map (·.seg)) := by
+  have h20 : aesGcmUnit.mod.fns = aesGcmBsslMod.fns.take 20 := rfl
+  rw [h20, ← aesGcmBsslFlatMod_fns_eq]
+  rfl
+
+private noncomputable def aesGcmArm64Cert :
+    LinkedCert armTarget armLayout armLegalTarget armLabelClean aesGcmUnit.mod [] [] 0 4096 :=
+  LinkedCert.ofCheckedSegGroups gcmGroups aesGcmArm64_fns_eq aesGcmArm64_chain aesGcmArm64_meta
 
 private noncomputable def gcmCs0 : List (CompiledChunk armTarget armLegalTarget [] 0) :=
-  [ ⟨aesGcmArm64Cert.aux.c0_ext, aesGcmArm64Cert.aux.c0_fns,
-      aesGcmArm64Cert.aux.c0_hints, 4096, aesGcmArm64Cert.aux.c0_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c1_ext, aesGcmArm64Cert.aux.c1_fns,
-      aesGcmArm64Cert.aux.c1_hints, 4096, aesGcmArm64Cert.aux.c1_compiled⟩ ]
+  LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S0.grp.seg.chunks
 
 private noncomputable def gcmCs1 : List (CompiledChunk armTarget armLegalTarget [] 0) :=
-  [ ⟨aesGcmArm64Cert.aux.c2_ext, aesGcmArm64Cert.aux.c2_fns,
-      aesGcmArm64Cert.aux.c2_hints, 4096, aesGcmArm64Cert.aux.c2_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c3_ext, aesGcmArm64Cert.aux.c3_fns,
-      aesGcmArm64Cert.aux.c3_hints, 4096, aesGcmArm64Cert.aux.c3_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c4_ext, aesGcmArm64Cert.aux.c4_fns,
-      aesGcmArm64Cert.aux.c4_hints, 4096, aesGcmArm64Cert.aux.c4_compiled⟩ ]
+  LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S1.grp.seg.chunks
 
 private noncomputable def gcmCs2 : List (CompiledChunk armTarget armLegalTarget [] 0) :=
-  [ ⟨aesGcmArm64Cert.aux.c5_ext, aesGcmArm64Cert.aux.c5_fns,
-      aesGcmArm64Cert.aux.c5_hints, 4096, aesGcmArm64Cert.aux.c5_compiled⟩ ]
+  LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S2.grp.seg.chunks
 
 private noncomputable def gcmCs3 : List (CompiledChunk armTarget armLegalTarget [] 0) :=
-  [ ⟨aesGcmArm64Cert.aux.c6_ext, aesGcmArm64Cert.aux.c6_fns,
-      aesGcmArm64Cert.aux.c6_hints, 4096, aesGcmArm64Cert.aux.c6_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c7_ext, aesGcmArm64Cert.aux.c7_fns,
-      aesGcmArm64Cert.aux.c7_hints, 4096, aesGcmArm64Cert.aux.c7_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c8_ext, aesGcmArm64Cert.aux.c8_fns,
-      aesGcmArm64Cert.aux.c8_hints, 4096, aesGcmArm64Cert.aux.c8_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c9_ext, aesGcmArm64Cert.aux.c9_fns,
-      aesGcmArm64Cert.aux.c9_hints, 4096, aesGcmArm64Cert.aux.c9_compiled⟩ ]
+  LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S3.grp.seg.chunks
 
 private noncomputable def gcmCs4 : List (CompiledChunk armTarget armLegalTarget [] 0) :=
-  [ ⟨aesGcmArm64Cert.aux.c10_ext, aesGcmArm64Cert.aux.c10_fns,
-      aesGcmArm64Cert.aux.c10_hints, 4096, aesGcmArm64Cert.aux.c10_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c11_ext, aesGcmArm64Cert.aux.c11_fns,
-      aesGcmArm64Cert.aux.c11_hints, 4096, aesGcmArm64Cert.aux.c11_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c12_ext, aesGcmArm64Cert.aux.c12_fns,
-      aesGcmArm64Cert.aux.c12_hints, 4096, aesGcmArm64Cert.aux.c12_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c13_ext, aesGcmArm64Cert.aux.c13_fns,
-      aesGcmArm64Cert.aux.c13_hints, 4096, aesGcmArm64Cert.aux.c13_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c14_ext, aesGcmArm64Cert.aux.c14_fns,
-      aesGcmArm64Cert.aux.c14_hints, 4096, aesGcmArm64Cert.aux.c14_compiled⟩ ]
+  LeanQbeTest.T.Common.BsslM2FidShards.AesGcmTailArm64S0.grp.seg.chunks.take 6
 
 private noncomputable def gcmCs5 : List (CompiledChunk armTarget armLegalTarget [] 0) :=
-  [ ⟨aesGcmArm64Cert.aux.c15_ext, aesGcmArm64Cert.aux.c15_fns,
-      aesGcmArm64Cert.aux.c15_hints, 4096, aesGcmArm64Cert.aux.c15_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c16_ext, aesGcmArm64Cert.aux.c16_fns,
-      aesGcmArm64Cert.aux.c16_hints, 4096, aesGcmArm64Cert.aux.c16_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c17_ext, aesGcmArm64Cert.aux.c17_fns,
-      aesGcmArm64Cert.aux.c17_hints, 4096, aesGcmArm64Cert.aux.c17_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c18_ext, aesGcmArm64Cert.aux.c18_fns,
-      aesGcmArm64Cert.aux.c18_hints, 4096, aesGcmArm64Cert.aux.c18_compiled⟩
-  , ⟨aesGcmArm64Cert.aux.c19_ext, aesGcmArm64Cert.aux.c19_fns,
-      aesGcmArm64Cert.aux.c19_hints, 4096, aesGcmArm64Cert.aux.c19_compiled⟩ ]
+  LeanQbeTest.T.Common.BsslM2FidShards.AesGcmTailArm64S0.grp.seg.chunks.drop 6
 
 private noncomputable def gcmDs0 : _root_.Program := chunksCode gcmCs0
 private noncomputable def gcmDs1 : _root_.Program := chunksCode gcmCs1
@@ -123,7 +120,11 @@ private noncomputable def gcmDs5 : _root_.Program := chunksCode gcmCs5
 
 private theorem aesGcmArm64Chunks_eq :
     aesGcmArm64Cert.chunks =
-      gcmCs0 ++ (gcmCs1 ++ (gcmCs2 ++ (gcmCs3 ++ (gcmCs4 ++ gcmCs5)))) := rfl
+      gcmCs0 ++ (gcmCs1 ++ (gcmCs2 ++ (gcmCs3 ++ (gcmCs4 ++ gcmCs5)))) := by
+  change SegChunks.allChunks (gcmGroups.map (·.seg)) = _
+  dsimp only [gcmGroups, List.map, SegChunks.allChunks, gcmCs0, gcmCs1, gcmCs2, gcmCs3,
+    gcmCs4, gcmCs5]
+  rw [List.append_nil, List.take_append_drop]
 
 private theorem aesGcmArm64Code_eq_flatten :
     aesGcmArm64Cert.code = [gcmDs0, gcmDs1, gcmDs2, gcmDs3, gcmDs4, gcmDs5].flatten := by
@@ -179,8 +180,19 @@ arm64_chain_image aesGcmArm64Img := aesGcmArm64Cert.code
   unique aesGcmArm64Code_unique
   proof aesGcmArm64Code_eq_flatten
 
-theorem aesGcmArm64_abiClean : abiClean aesGcmArm64Cert.code = true := by
-  t_kernel_rfl
+theorem aesGcmArm64_ctOpClean : ctOpCleanProg aesGcmArm64Cert.code = true := by
+  change ctOpCleanProg (chunksCode (SegChunks.allChunks (gcmGroups.map (·.seg)))) = true
+  dsimp only [gcmGroups, List.map, SegChunks.allChunks]
+  simp only [SegChunks.chunksCode_append, List.append_nil, ctOpCleanProg_append]
+  simp only [Bool.and_eq_true]
+  exact ⟨LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S0.ctOpClean,
+    ⟨LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S1.ctOpClean,
+    ⟨LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S2.ctOpClean,
+    ⟨LeanQbeTest.T.Common.BsslM2FidShards.AesCoreArm64S3.ctOpClean,
+    LeanQbeTest.T.Common.BsslM2FidShards.AesGcmTailArm64S0.ctOpClean⟩⟩⟩⟩
+
+theorem aesGcmArm64_abiClean : abiClean aesGcmArm64Cert.code = true :=
+  ctOpCleanProg_implies_abiClean _ aesGcmArm64_ctOpClean
 
 private theorem aesGcmArm64_noLitAddr :
     ∀ base : Int64, base.toUInt64.toNat + aesGcmArm64Img.image.text.size < 2 ^ 64 →
@@ -285,6 +297,7 @@ theorem aes256Gcm_arm64_tamper_reject
 /-! ## 2. `#assert_std3` Kernel Environment Guards (`<= std3`) -/
 
 #assert_std3 aesGcmArm64_abiClean
+#assert_std3 aesGcmArm64_ctOpClean
 #assert_std3 aesGcmArm64Real
 #assert_std3 aes128GcmSeal_arm64_sound
 #assert_std3 aes128GcmOpen_arm64_sound
