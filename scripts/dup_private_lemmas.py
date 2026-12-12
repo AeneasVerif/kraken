@@ -14,6 +14,7 @@ import collections
 import dataclasses
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -21,12 +22,26 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from lean_imports import strip_lean_code as strip_comments_and_strings  # noqa: E402
+from _lean_lexer import (  # noqa: E402
+    _IDENT_PART_RE_S,
+    normalize_module_ident,
+    strip_comments_and_strings,
+)
 
 DEFAULT_ROOTS: tuple[str, ...] = (
     "LeanQbe/T/Examples/Kissat/Proofs",
     "LeanQbe/T/Examples/Cec/Proofs",
     "LeanQbe/T/Examples/Vibesat/Proofs",
+)
+
+ALL_PROOF_ROOTS: tuple[str, ...] = (
+    *DEFAULT_ROOTS,
+    "LeanQbe/T/Examples/NumOpt",
+    "LeanQbe/T/Examples/Cpc",
+    "LeanQbe/T/Examples/GrindCheckers",
+    "LeanQbe/T/Examples/Flint/Proofs",
+    "LeanQbe/T/Examples/Codecs",
+    "LeanQbe/T/Std",
 )
 
 # Pure global type/constant roots allowed in candidates for `Logic/Arith.lean`.
@@ -114,87 +129,48 @@ class DuplicateCluster:
     occurrences: tuple[LemmaOccurrence, ...]
 
 
-def _is_ident_start(ch: str) -> bool:
-    return ch == "_" or ch.isalpha()
-
-
-def _is_ident_cont(ch: str) -> bool:
-    return ch == "_" or ch == "'" or ch.isalnum() or ch in "₀₁₂₃₄₅₆₇₈₉"
+_MULTI_OPS_RE_S = "|".join(re.escape(op) for op in MULTI_OPS)
+_UNICODE_OPS_RE_S = "|".join(re.escape(op) for op in UNICODE_OP_NORM)
+_LEAN_TOKEN_RE = re.compile(
+    r"(?P<NL>\n)"
+    r"|(?P<WS>[^\S\n]+)"
+    r'|(?P<LIT>""|\'\'|(?:0[xXbBoO][0-9A-Za-z_]+|[0-9][0-9_]*)(?:#[0-9]+)?)'
+    rf"|(?P<IDENT>{_IDENT_PART_RE_S})"
+    rf"|(?P<MULTI>{_MULTI_OPS_RE_S})"
+    rf"|(?P<UNI>{_UNICODE_OPS_RE_S})"
+    r"|(?P<OP>.)"
+)
 
 
 def tokenize_lean(cleaned: str) -> list[Token]:
-    """Tokenize comment/string-stripped Lean source into IDENT, LIT, and OP tokens."""
+    """Tokenize `_lean_lexer`-stripped Lean source into IDENT, LIT, and OP tokens."""
     tokens: list[Token] = []
-    n = len(cleaned)
-    i = 0
     line = 1
     line_start = 0
-    while i < n:
-        ch = cleaned[i]
-        if ch == "\n":
+    for m in _LEAN_TOKEN_RE.finditer(cleaned):
+        kind = m.lastgroup
+        if kind == "NL":
             line += 1
-            i += 1
-            line_start = i
+            line_start = m.end()
             continue
-        if ch.isspace():
-            i += 1
+        if kind == "WS":
             continue
-        col = i - line_start
-        if ch == '"' and i + 1 < n and cleaned[i + 1] == '"':
-            tokens.append(Token("LIT", '""', line, col))
-            i += 2
-            continue
-        if ch == "'" and i + 1 < n and cleaned[i + 1] == "'":
-            tokens.append(Token("LIT", "''", line, col))
-            i += 2
-            continue
-        if ch.isdigit():
-            j = i
-            if cleaned.startswith(("0x", "0X", "0b", "0B", "0o", "0O"), j):
-                j += 2
-                while j < n and (cleaned[j].isalnum() or cleaned[j] == "_"):
-                    j += 1
-            else:
-                while j < n and (cleaned[j].isdigit() or cleaned[j] == "_"):
-                    j += 1
-            if j < n and cleaned[j] == "#":
-                k = j + 1
-                while k < n and cleaned[k].isdigit():
-                    k += 1
-                if k > j + 1:
-                    j = k
-            tokens.append(Token("LIT", cleaned[i:j], line, col))
-            i = j
-            continue
-        if _is_ident_start(ch):
-            # Keep single `_` as OP wildcard if standalone; identifiers start with alpha or `_x`.
-            j = i + 1
-            while j < n and _is_ident_cont(cleaned[j]):
-                j += 1
-            word = cleaned[i:j]
+        col = m.start() - line_start
+        val = m.group()
+        if kind == "LIT":
+            tokens.append(Token("LIT", val, line, col))
+        elif kind == "IDENT":
+            word = normalize_module_ident(val)
             if word == "_":
                 tokens.append(Token("OP", "_", line, col))
             else:
                 norm = UNICODE_OP_NORM.get(word, word)
-                kind = "OP" if norm != word else "IDENT"
-                tokens.append(Token(kind, norm, line, col))
-            i = j
-            continue
-        if ch in UNICODE_OP_NORM:
-            tokens.append(Token("OP", UNICODE_OP_NORM[ch], line, col))
-            i += 1
-            continue
-        matched = None
-        for op in MULTI_OPS:
-            if cleaned.startswith(op, i):
-                matched = op
-                break
-        if matched is not None:
-            tokens.append(Token("OP", matched, line, col))
-            i += len(matched)
-            continue
-        tokens.append(Token("OP", ch, line, col))
-        i += 1
+                tok_kind = "OP" if norm != word else "IDENT"
+                tokens.append(Token(tok_kind, norm, line, col))
+        elif kind == "UNI":
+            tokens.append(Token("OP", UNICODE_OP_NORM[val], line, col))
+        else:
+            tokens.append(Token("OP", val, line, col))
     return tokens
 
 
@@ -841,8 +817,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument(
         "--roots",
         nargs="+",
-        default=list(DEFAULT_ROOTS),
+        default=None,
         help="Relative directories to scan for .lean files",
+    )
+    p.add_argument(
+        "--all-proofs",
+        action="store_true",
+        help="Scan extended proof corpus (Kissat, Cec, Vibesat, NumOpt, Cpc, GrindCheckers, Flint, Codecs, Std)",
     )
     p.add_argument(
         "--min-files", type=int, default=3, help="Minimum distinct files per cluster (default: 3)"
@@ -856,9 +837,14 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
+    rel_roots = (
+        tuple(args.roots)
+        if args.roots is not None
+        else (ALL_PROOF_ROOTS if args.all_proofs else DEFAULT_ROOTS)
+    )
     res = find_duplicate_clusters(
         root=args.root,
-        rel_roots=tuple(args.roots),
+        rel_roots=rel_roots,
         min_files=args.min_files,
     )
     clusters: list[DuplicateCluster] = res["clusters"]  # type: ignore[assignment]

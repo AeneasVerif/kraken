@@ -45,7 +45,7 @@ Arch-free leaf test (`0` Amd64/Arm64/Kraken ISA imports, all private imports per
 verifying `C0MultiHeap`, `LK-2a` `LeanObj` (`lean.h` v4.37.0 faithful RC runtime), and `LeanNat`
 across 3 independent execution backends plus formal certificates:
 1. **Structural, ABI, `PrintC`, & Multi-Target IL Legality** on `c0MultiHeapMod` (`35` fns),
-   `lkLeanObjMod` (`100` fns), and `leanNatMod` (`52` fns).
+   `lkLeanObjMod` (`101` fns), and `leanNatMod` (`52` fns).
 2. **Way 1 — `FlatInterp`**:
    - Base-0 `FastInterp` `pad = 16` safety (`c0_mheap_add_region(mh, 0, 33500)` -> `h = 16 ≠ 0`).
    - Multi-region growth past region 0 OOM, overlapping-region rejection, region 1 addition,
@@ -60,7 +60,7 @@ across 3 independent execution backends plus formal certificates:
      (`> 2^128`) values, `LeanMPZ` LE-limb interop (`ln_from_le_limbs` / `ln_to_le_limbs`), and
      `SizedBytes` round-trips (`0..127` bytes, full `0x00..0xFF` spectrum, invalid sentinels)
      bit-exact against `LeanQbe.T.Native.NatBytes`.
-3. **Way 2 — `Native.InterpVM` Base-0 `ByteArray` VM Parity**: compiles a self-contained 154-fn
+3. **Way 2 — `Native.InterpVM` Base-0 `ByteArray` VM Parity**: compiles a self-contained 155-fn
    C0 driver (`m4aFastCombinedMod`) running directly on base-0 `ByteArray` linear memory
    `[0, 0x5600)` (with region 0 starting at address `0`, `pad = 16 -> h0 = 16 != 0`), proves
    `arenaRefines_base0` (`<= std3`), and verifies bit-exact parity across `FlatInterp` (`Mem 64`)
@@ -117,8 +117,8 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.Cert
 #guard c0MultiHeapMod.exits.isEmpty
 #guard c0MultiHeapMod.fns.all fun f => f.as.length ≤ 4
 
-#guard lkLeanObjMod.fns.length == 100
-#guard (lkLeanObjMod.fns.map Fn.name).eraseDups.length == 100
+#guard lkLeanObjMod.fns.length == 101
+#guard (lkLeanObjMod.fns.map Fn.name).eraseDups.length == 101
 #guard lkLeanObjMod.checkAcyclic == true
 #guard lkLeanObjMod.externs.isEmpty
 #guard lkLeanObjMod.exits.isEmpty
@@ -663,7 +663,7 @@ private def m4aFastCombinedMod : LeanQbe.T.Module :=
     externs := []
     exits := [] }
 
-#guard m4aFastCombinedMod.fns.length == 154
+#guard m4aFastCombinedMod.fns.length == 155
 #guard m4aFastCombinedMod.checkAcyclic == true
 
 private theorem arenaRefines_base0 (mem : ByteArray) (hsz : mem.size < 2 ^ 64) :

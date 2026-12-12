@@ -88,11 +88,21 @@ private theorem fake_nested (x : Nat) : x = x := rfl
 -/ -/
 -- private theorem fake_line (x : Nat) : x = x := rfl
 private def s : String := "private theorem fake_str (x : Nat) : x = x := rfl"
-private theorem real_one (n : Nat) : n + 0 = n := Nat.add_zero n
+private def rs : String := r#"private theorem fake_raw (x : Nat) : x = x := rfl"#
+private def is (k : Nat) : String := s!"private theorem fake_interp {k} : Nat"
+private theorem «real_one?» (n : Nat) : n + 0 = n := Nat.add_zero n
 '''
         raw_cnt, pure = dpl.analyze_source(src, "Comments.lean")
         self.assertEqual(raw_cnt, 1)
-        self.assertEqual([o.name for o in pure], ["real_one"])
+        self.assertEqual([o.name for o in pure], ["real_one?"])
+
+    def test_all_proofs_flag_parsing(self) -> None:
+        args = dpl._parse_args(["--all-proofs"])
+        self.assertTrue(args.all_proofs)
+        self.assertIsNone(args.roots)
+        self.assertIn("LeanQbe/T/Examples/Cpc", dpl.ALL_PROOF_ROOTS)
+        self.assertIn("LeanQbe/T/Examples/GrindCheckers", dpl.ALL_PROOF_ROOTS)
+        self.assertIn("LeanQbe/T/Examples/NumOpt", dpl.ALL_PROOF_ROOTS)
 
     def test_clustering_min_files_threshold_and_missing_root(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
