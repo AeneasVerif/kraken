@@ -384,9 +384,9 @@ def CondCode.interp (cc : CondCode) (s : StatusFlags) : Bool := match cc with
 
 @[kstep] def AvxShiftCount.interp [Labels] [AddressSize]
   (c : AvxShiftCount) (s : MachineData) (p : Std.Rco Int64)
-  (ret : Nat → MachineData → Effects) :=
+  (ret : Nat → MachineData → Effects) (checkAlign : Bool := false) :=
   match c with
-  | .regOrMem rm => rm.interp s p (fun v s => ret (v.take 64).toNat s) -- "128 bits are loaded but the upper 64 bits are ignored"
+  | .regOrMem rm => rm.interp s p (fun v s => ret (v.take 64).toNat s) checkAlign -- "128 bits are loaded but the upper 64 bits are ignored"
   | .imm8 v => ret ((v.interp! p).toBitVec.take 8).toNat s
 
 @[kstep] def RelRegOrMem.interp [Labels] [AddressSize]
@@ -879,6 +879,30 @@ match i with
     src.interp s p (checkAlign := true) (fun m s =>
     dst.interp s p (fun a s =>
       s.setAvxLegacy dst (a.shuffleBytes m) p next))
+  | .pand dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (b &&& a) p next))
+  | .pandn dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (~~~b &&& a) p next))
+  | .por dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (b ||| a) p next))
+  | .pxor dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (b ^^^ a) p next))
+  | .psll n dst count =>
+    count.interp s p (checkAlign := true) (fun c s =>
+    dst.interp s p (fun a s =>
+      s.setAvxLegacy dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x <<< c else 0)) p next))
+  | .psrl n dst count =>
+    count.interp s p (checkAlign := true) (fun c s =>
+    dst.interp s p (fun a s =>
+      s.setAvxLegacy dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
   | .pshufd dst src imm =>
     src.interp s p (checkAlign := true) (fun a s =>
       s.setAvxLegacy dst (a.shuffleDwords ((imm.interp! p).toBitVec.take 8)) p next)
