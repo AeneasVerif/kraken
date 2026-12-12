@@ -112,8 +112,8 @@ structure BioBdmaClosedLoopIn where
 /-- Step all four behavioral `bioram1kx32` macros on a rising functional `aclk` edge
 (`tickAclk = 1#1 ∧ cmatpg = 0#1 ∧ cmbist = 0#1`), leaving all four RAMs unchanged when
 `tickAclk = 0#1`, when `cmatpg = 1#1` (`AN2D U36` gates `rb_clk = 0`), or when `cmbist = 1#1`
-(`rbspmux` disconnects functional `imem_cmd` in favor of external BIST pins;
-`FRONTEND_NOTES.md:116-120, 148-151`). -/
+(`rbspmux` disconnects functional `imem_cmd` in favor of the 306 external BIST pins omitted from
+`BioBdmaClosedLoopIn` and tied `0` under functional mode; `FRONTEND_NOTES.md:116-120, 148-151`). -/
 @[expose] def stepBioRams4 (tickAclk cmatpg cmbist : BitVec 1) (rams : BioRams4)
     (cmds : (QType.array Bioram1kx32Cmd.qtype 4).interp) : BioRams4 :=
   if tickAclk = 1#1 ∧ cmatpg = 0#1 ∧ cmbist = 0#1 then
