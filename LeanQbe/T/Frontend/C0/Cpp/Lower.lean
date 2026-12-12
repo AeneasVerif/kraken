@@ -83,175 +83,6 @@ open LeanQbe.T.Frontend.C0
 
 /-! ## Unified Pass-3 `fullHooks` (Classes + Overloads + Operators + Std Value Templates) -/
 
-/-- Check whether `m`'s parameter list includes any builtin SROA template (`optional`/`expected`/
-`span`) so std-aware coercions (`span<T> → span<const T>`, `std::nullopt`, `const T &`) apply. -/
-private def methodHasStdParam (ps : List ParamDecl) : Bool :=
-  ps.any fun p => isStdSroaQualTy p.ty
-
-private def clsScopeUsingsFull (sym : SymbolTable) (ci : ClassInfo) : ScopeUsings :=
-  (sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
-
-/-- Std-aware candidate scoring for class methods with `optional`/`expected`/`span` parameters. -/
-private def scoreStdMethodParams (sym : SymbolTable) (ci : ClassInfo) (m : MethodInfo)
-    (targs : List TypedExpr) : Option Nat := Id.run do
-  let params := m.params
-  if targs.length > params.length then return none
-  for p in params.drop targs.length do
-    if p.defaultVal.isNone then return none
-  let fullParams :=
-    if m.isStatic then params
-    else
-      let useMem := methodUsesMemThis sym ci m
-      let inner : QualType := { ty := .structTag [ci.canonName] false, isConst := m.isConst }
-      let thisP : ParamDecl :=
-        if useMem then { ty := QualType.plain (.ptr inner), name := some "c0_this" }
-        else { ty := inner, name := some "c0_this" }
-      thisP :: params
-  let mut maxRank : Nat := 0
-  for idx in [:targs.length] do
-    let p := params[idx]!
-    let a := targs[idx]!
-    let fullIdx := if m.isStatic then idx else idx + 1
-    let abi? := match p.ty.ty with
-      | .ref inner =>
-        some (fnParamRefAbiForSig sym m.hasMutableReinterpret m.retTy fullParams fullIdx inner)
-      | _ => none
-    match checkStdOrBaseCompat sym p.ty a "overload check" abi? with
-    | .error _ => return none
-    | .ok _ =>
-      let sVal := a.ty.stripRef
-      let pBase := p.ty.stripRef
-      let isExact :=
-        if isStdSroaQualTy p.ty then
-          !(isNulloptExpr a.expr || isNulloptTy sVal) &&
-          !isSpanConstQualification sym sVal.ty pBase.ty &&
-          canonTypeEq sym sVal.ty pBase.ty
-        else
-          canonTypeEq sym sVal.ty pBase.ty &&
-            (match p.ty.ty with
-             | .ref inner => inner.isConst || !sVal.isConst
-             | _ => true)
-      let r := if isExact then 0 else 1
-      if r > maxRank then maxRank := r
-  return some maxRank
-
-/-- Resolve a class method call whose candidates accept builtin `optional`/`expected`/`span`
-parameters (handling `span<T> → span<const T>`, `std::nullopt`, and `const optional<T> &`). -/
-private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv : TypedExpr)
-    (meth : String) (isArrow : Bool) (targs : List TypedExpr) :
-    Except String (Option TypedExpr) := do
-  let (clsCanon, recvIsConst) ←
-    if isArrow then
-      match recv.ty.stripRef.ty with
-      | .ptr inner =>
-        match classNameOfQualType? ctx.sym inner with
-        | some c => pure (c, inner.isConst)
-        | none => return none
-      | _ => return none
-    else
-      let bVal := recv.ty.stripRef
-      match classNameOfQualType? ctx.sym bVal with
-      | some c => pure (c, bVal.isConst)
-      | none => return none
-  let some recvCi := ctx.sym.classes.get? clsCanon | return none
-  if meth.startsWith "~" || (meth.splitOn "::").length > 1 then
-    return none
-  let some (declCls, declCi, cands) := lookupClassMethodsInHierarchy ctx.sym clsCanon meth
-    | return none
-  if !cands.any (fun m => methodHasStdParam m.params) then
-    return none
-  let filtered := cands.filter fun m =>
-    if recvIsConst then m.isConst || m.isStatic else true
-  if filtered.isEmpty then
-    throw s!"cannot call non-const method '{declCls}::{meth}' on const object"
-  let mut ranked : List (Nat × MethodInfo) := []
-  for m in filtered do
-    if let some r := scoreStdMethodParams ctx.sym declCi m targs then
-      ranked := ranked ++ [(r, m)]
-  if ranked.isEmpty then
-    return none
-  let bestRank := ranked.foldl (fun acc (r, _) => Nat.min acc r) 99
-  let winners := ranked.filter (·.1 == bestRank) |>.map (·.2)
-  let winner ← match winners with
-    | [w] => pure w
-    | [w1, w2] =>
-      if !recvIsConst && w1.isConst != w2.isConst && w1.params.length == w2.params.length then
-        pure (if !w1.isConst then w1 else w2)
-      else
-        throw s!"ambiguous call to overloaded method '{declCls}::{meth}'"
-    | _ => throw s!"ambiguous call to overloaded method '{declCls}::{meth}'"
-  checkMemberAccess ctx.sym ctx.enclosingClass declCls winner.access
-    s!"method '{declCls}::{meth}'"
-  if !isArrow && !winner.isConst && !winner.isStatic then
-    if !recv.isLVal then
-      throw s!"cannot call mutating method '{declCls}::{meth}' on rvalue"
-    ctx.checkNotFrozenExpr recv.expr
-  if isArrow && recv.expr == .thisExpr && !winner.isConst && !winner.isStatic then
-    ctx.checkNotFrozenVar "this"
-  let mut paddedArgs : List TypedExpr := targs
-  for p in winner.params.drop targs.length do
-    let some defE := p.defaultVal | throw "internal error: missing default method argument"
-    let defCtx := {
-      ctx with curNs := declCi.nsPath, curUsings := clsScopeUsingsFull ctx.sym declCi
-    }
-    let td ← chk defCtx defE
-    paddedArgs := paddedArgs ++ [td]
-  let mut finalExprs : List CppExpr := []
-  for idx in [:winner.params.length] do
-    let p := winner.params[idx]!
-    let a := paddedArgs[idx]!
-    let fullIdx := if winner.isStatic then idx else idx + 1
-    let abi? := match p.ty.ty with
-      | .ref inner => some (fnParamRefAbiAt ctx.sym winner.mangledName fullIdx inner)
-      | _ => none
-    let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{declCls}::{meth}'" abi?
-    if !p.ty.isAnyRef then
-      checkValueInitMoveCopy ctx.sym p.ty a s!"argument to '{declCls}::{meth}'"
-      classHooks.checkCopyable ctx p.ty
-    finalExprs := finalExprs ++ [ce]
-  if winner.isStatic then
-    pure (some {
-      expr := .call [winner.mangledName] true finalExprs
-      ty := winner.retTy, isLVal := winner.retTy.isRef, isMemBacked := winner.retTy.isRef
-    })
-  else
-    let isThisCtorDtor := isArrow && recv.expr == .thisExpr && ctx.inCtorOrDtor
-    let canDevirt :=
-      !winner.isVirtual || recvCi.isFinal || winner.isFinal || isThisCtorDtor ||
-        (!isArrow && !recv.ty.isRef)
-    if canDevirt then
-      if winner.isPureVirtual then
-        throw (s!"cannot call pure virtual method '{declCls}::{meth}' statically " ++
-          "(e.g. inside constructor or destructor)")
-      let projRecv : CppExpr :=
-        if clsCanon == declCls || recv.expr == .thisExpr then recv.expr
-        else
-          match baseChainDepth ctx.sym clsCanon declCls with
-          | some (d + 1) =>
-            if isArrow then
-              let b0 := CppExpr.arrow recv.expr "__base"
-              let bk := (List.range d).foldl (fun acc _ => .field acc "__base") b0
-              .unary .addrOf bk
-            else
-              (List.range (d + 1)).foldl (fun acc _ => .field acc "__base") recv.expr
-          | _ => recv.expr
-      let callExpr :=
-        if isArrow then CppExpr.arrowMethodCall projRecv winner.mangledName finalExprs
-        else CppExpr.methodCall projRecv winner.mangledName finalExprs
-      pure (some {
-        expr := callExpr, ty := winner.retTy
-        isLVal := winner.retTy.isRef, isMemBacked := winner.retTy.isRef
-      })
-    else
-      let vtag := mkVirtDispatchTag clsCanon winner.mangledName
-      let callExpr :=
-        if isArrow then CppExpr.arrowMethodCall recv.expr vtag finalExprs
-        else CppExpr.methodCall recv.expr vtag finalExprs
-      pure (some {
-        expr := callExpr, ty := winner.retTy
-        isLVal := winner.retTy.isRef, isMemBacked := winner.retTy.isRef
-      })
-
 /-- Build the unified Pass-3 `ResolveHooks` combining PR-CPP-2 (`classHooks`) and PR-CPP-3
 (`overloadHooks`) with exact precedence:
 * `resolveUnqualIdent`, `resolveCall`: `classHooks` first (class members / `Cls::m` / `Cls(...)`),
@@ -264,10 +95,10 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
 * `resolveBinaryOp`, `resolveUnaryOp`, `resolveIndex`, `resolveCondConv`, `checkFieldAccess`:
   `overloadHooks` + `classHooks`.
 * `checkCopyable`: runs BOTH hooks. -/
-partial def buildFullHooks (extra0 : ResolveHooks := {}) : ResolveHooks :=
+def buildFullHooks (extra0 : ResolveHooks := {}) : ResolveHooks :=
   let extra := ResolveHooks.compose objHooks extra0
   let ov := mkOverloadHooks classHooks
-  let rec selfHooks : ResolveHooks := {
+  {
     resolveUnqualIdent := fun ctx nm => do
       match ← classHooks.resolveUnqualIdent ctx nm with
       | some v => pure (some v)
@@ -296,12 +127,9 @@ partial def buildFullHooks (extra0 : ResolveHooks := {}) : ResolveHooks :=
       match ← ov.resolveMethodCall ctx recv meth isArrow targs with
       | some v => pure (some v)
       | none =>
-        match ← resolveStdArgClassMethod? (checkExpr selfHooks) ctx recv meth isArrow targs with
+        match ← classHooks.resolveMethodCall ctx recv meth isArrow targs with
         | some v => pure (some v)
-        | none =>
-          match ← classHooks.resolveMethodCall ctx recv meth isArrow targs with
-          | some v => pure (some v)
-          | none => extra.resolveMethodCall ctx recv meth isArrow targs
+        | none => extra.resolveMethodCall ctx recv meth isArrow targs
 
     resolveBinaryOp := fun ctx op tl tr => do
       match ← ov.resolveBinaryOp ctx op tl tr with
@@ -364,7 +192,6 @@ partial def buildFullHooks (extra0 : ResolveHooks := {}) : ResolveHooks :=
         | some v => pure (some v)
         | none => extra.resolveSpecialStmt ctx chk s
   }
-  selfHooks
 
 /-- Default unified Pass-3 `ResolveHooks` uniting `classHooks` and `overloadHooks`. -/
 def fullHooks : ResolveHooks := buildFullHooks {}

@@ -553,6 +553,10 @@ private structure SumCtx : Type where
   localPts : Std.HashMap String (List String) := {}
   localPtsUnk : Std.HashSet String := {}
   addrTakenLocals : Std.HashSet String := {}
+  paramDerefDirect : Std.HashMap Nat (List Nat) := {}
+  paramDeepDerefDirect : Std.HashMap Nat (List Nat) := {}
+  paramDerefUnk : Std.HashSet Nat := {}
+  varDerefUnk : Std.HashSet String := {}
   summary : FnEscapeSummary := {}
 
 private def SumCtx.addDirect (c : SumCtx) (nm : String) (ps : List Nat) : SumCtx :=
@@ -578,10 +582,33 @@ private def SumCtx.addLocalPts (c : SumCtx) (nm : String) (tgts : List String) :
 private def SumCtx.markLocalPtsUnk (c : SumCtx) (nm : String) : SumCtx :=
   { c with localPtsUnk := c.localPtsUnk.insert nm }
 
+private def SumCtx.addParamDerefDirect (c : SumCtx) (d : Nat) (ps : List Nat) : SumCtx :=
+  if ps.isEmpty then c
+  else
+    let cur := c.paramDerefDirect.getD d []
+    { c with paramDerefDirect := c.paramDerefDirect.insert d (dedupNat (cur ++ ps)) }
+
+private def SumCtx.addParamDeepDerefDirect (c : SumCtx) (d : Nat) (ps : List Nat) : SumCtx :=
+  if ps.isEmpty then c
+  else
+    let cur := c.paramDeepDerefDirect.getD d []
+    { c with paramDeepDerefDirect := c.paramDeepDerefDirect.insert d (dedupNat (cur ++ ps)) }
+
+private def SumCtx.markParamDerefUnk (c : SumCtx) (d : Nat) : SumCtx :=
+  { c with paramDerefUnk := c.paramDerefUnk.insert d }
+
+private def SumCtx.setVarDerefUnk (c : SumCtx) (nm : String) (isUnk : Bool) : SumCtx :=
+  { c with varDerefUnk := if isUnk then c.varDerefUnk.insert nm else c.varDerefUnk.erase nm }
+
 private def SumCtx.addSummary (c : SumCtx) (s : FnEscapeSummary) : SumCtx :=
   { c with summary := mergeSummary c.summary s }
 
 private def mapNatListChanged (prev next : Std.HashMap String (List Nat)) : Bool :=
+  next.toList.any fun (k, vs) =>
+    let pvs := prev.getD k []
+    vs.any fun v => !pvs.contains v
+
+private def natMapNatListChanged (prev next : Std.HashMap Nat (List Nat)) : Bool :=
   next.toList.any fun (k, vs) =>
     let pvs := prev.getD k []
     vs.any fun v => !pvs.contains v
@@ -596,6 +623,10 @@ private def sumCtxChanged (prev next : SumCtx) : Bool :=
   mapNatListChanged prev.varDirect next.varDirect ||
   mapNatListChanged prev.varDeref next.varDeref ||
   mapNatListChanged prev.varPtrTarget next.varPtrTarget ||
+  natMapNatListChanged prev.paramDerefDirect next.paramDerefDirect ||
+  natMapNatListChanged prev.paramDeepDerefDirect next.paramDeepDerefDirect ||
+  next.paramDerefUnk.toList.any (fun k => !prev.paramDerefUnk.contains k) ||
+  next.varDerefUnk.toList.any (fun k => !prev.varDerefUnk.contains k) ||
   mapStrListChanged prev.localPts next.localPts ||
   next.localPtsUnk.toList.any fun k => !prev.localPtsUnk.contains k
 
@@ -1093,7 +1124,10 @@ mutual
       let (pd, pdr) := sumExprFlow c p
       let (tgts, unk) := sumExprLocalTargets c p
       let (ld, ldr) := sumLocalPtsFlow c tgts unk
-      (ld, dedupNat (pd ++ pdr ++ ldr))
+      let pdd := pd.flatMap (c.paramDerefDirect.getD · [])
+      let pddr := pd.flatMap (c.paramDeepDerefDirect.getD · []) ++
+        pdr.flatMap (fun i => c.paramDerefDirect.getD i [] ++ c.paramDeepDerefDirect.getD i [])
+      (dedupNat (ld ++ pdd), dedupNat (pd ++ pdr ++ ldr ++ pdd ++ pddr))
     | .unary .addrOf sub =>
       let (ad, adr) := sumAddrOfLValExprFlow c sub
       if !ad.isEmpty || !adr.isEmpty then (ad, adr)
@@ -1280,14 +1314,20 @@ private def applyCallSummaryToCtx (c0 : SumCtx) (cs : FnEscapeSummary)
     if let (some sArg, some dArg) := (allArgs[si]?, allArgs[di]?) then
       let (sd, sdr) := srcFlow c si sArg
       let (dd, ddr) := dstFlow c di dArg
+      let (sLocTgts, sLocUnk) :=
+        if isRefAt si then sumAddrOfLValExprTargets c sArg else sumExprLocalTargets c sArg
       for d in dd do
+        c := c.addParamDerefDirect d sd |>.addParamDeepDerefDirect d sdr
+        if sLocUnk && sArg != .nullptr && sd.isEmpty && sdr.isEmpty && sLocTgts.isEmpty then
+          c := c.markParamDerefUnk d
         for s in sd do p2p := (s, d) :: p2p
         for s in sdr do pd2p := (s, d) :: pd2p
       for d in ddr do
+        c := c.addParamDeepDerefDirect d (sd ++ sdr)
+        if sLocUnk && sArg != .nullptr && sd.isEmpty && sdr.isEmpty && sLocTgts.isEmpty then
+          c := c.markParamDerefUnk d
         for s in sd do pdeep := (s, d) :: pdeep
         for s in sdr do pddeep := (s, d) :: pddeep
-      let (sLocTgts, sLocUnk) :=
-        if isRefAt si then sumAddrOfLValExprTargets c sArg else sumExprLocalTargets c sArg
       let (dTgts, dUnk) := dstTargets c di dArg
       for tgt in dTgts do
         c := c.addDirect tgt sd |>.addDeref tgt sdr |>.addLocalPts tgt sLocTgts
@@ -1399,9 +1439,11 @@ private def applyUnknownCallToCtx (c0 : SumCtx) (paramTys? : Option (List QualTy
         else sumExprLocalTargets c dArg
       if doShallow then
         for d in dd do
+          c := c.addParamDerefDirect d sd |>.addParamDeepDerefDirect d sdr
           for s in sd do p2p := (s, d) :: p2p
           for s in sdr do pd2p := (s, d) :: pd2p
         for d in ddr do
+          c := c.addParamDeepDerefDirect d (sd ++ sdr)
           for s in sd do pdeep := (s, d) :: pdeep
           for s in sdr do pddeep := (s, d) :: pddeep
         for tgt in dTgts do
@@ -1426,11 +1468,54 @@ private def applyUnknownCallToCtx (c0 : SumCtx) (paramTys? : Option (List QualTy
     paramDeepStore := pdeep, paramDerefDeepStore := pddeep
   }
 
+private partial def sumExprMayPointNonParam (c : SumCtx) : CppExpr → Bool
+  | .nullptr | .intLit _ _ _ | .floatLit _ | .boolLit _
+  | .sizeofExpr _ | .sizeofTy _ | .alignofTy _ | .offsetof _ _ => false
+  | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s
+  | .optSome _ s | .expOk _ _ (some s) | .expErr _ _ s | .spanMake _ s _ =>
+    sumExprMayPointNonParam c s
+  | .ternary _ t f => sumExprMayPointNonParam c t || sumExprMayPointNonParam c f
+  | .var nm =>
+    !c.localVars.contains nm && !c.paramRefs.contains nm && !c.classFields.contains nm &&
+    !c.varDirect.contains nm && !c.varDeref.contains nm
+  | .qualVar _ _ | .call _ _ _ | .methodCall _ _ _ | .arrowMethodCall _ _ _
+  | .callExpr _ _ => true
+  | _ => false
+
+private partial def sumExprDerefedParamUnk (c : SumCtx) : CppExpr → Bool
+  | .var nm => c.varDerefUnk.contains nm
+  | .field b _ | .cast _ b | .staticCast _ b | .reinterpretCast _ b | .stdMove b
+  | .spanMake _ b _ | .optSome _ b | .expOk _ _ (some b) | .expErr _ _ b =>
+    sumExprDerefedParamUnk c b
+  | .ternary _ t f => sumExprDerefedParamUnk c t || sumExprDerefedParamUnk c f
+  | .unary .deref p | .arrow p _ =>
+    let (pd, pdr) := sumExprFlow c p
+    (pd ++ pdr).any c.paramDerefUnk.contains || sumExprDerefedParamUnk c p
+  | .index a _ =>
+    if isInlineArrayExprSum c a then sumExprDerefedParamUnk c a
+    else
+      let (ad, adr) := sumExprFlow c a
+      (ad ++ adr).any c.paramDerefUnk.contains || sumExprDerefedParamUnk c a
+  | _ => false
+
+private partial def sumDstDerefsParamUnk (c : SumCtx) : CppExpr → Bool
+  | .unary .deref p | .arrow p _ => sumExprDerefedParamUnk c p
+  | .field b _ | .cast _ b | .staticCast _ b | .reinterpretCast _ b | .stdMove b =>
+    sumDstDerefsParamUnk c b
+  | .index a _ =>
+    if isInlineArrayExprSum c a then sumDstDerefsParamUnk c a
+    else sumExprDerefedParamUnk c a
+  | .ternary _ t f => sumDstDerefsParamUnk c t || sumDstDerefsParamUnk c f
+  | _ => false
+
 private def applyDstExprAssignToCtx (c0 : SumCtx) (dstE : CppExpr) (canCarry : Bool)
-    (rd rdr : List Nat) (rhsLocTgts : List String) (rhsLocUnk : Bool) : SumCtx := Id.run do
+    (rd rdr : List Nat) (rhsLocTgts : List String) (rhsLocUnk : Bool)
+    (rhsNonParam : Bool := false) : SumCtx := Id.run do
   let (shallowDsts, deepDsts) := sumAddrOfLValExprFlow c0 dstE
+  let escUnk :=
+    if canCarry && sumDstDerefsParamUnk c0 dstE then dedupNat (rd ++ rdr) else []
   let mut c :=
-    if canCarry && (!shallowDsts.isEmpty || !deepDsts.isEmpty) then
+    if canCarry && (!shallowDsts.isEmpty || !deepDsts.isEmpty || !escUnk.isEmpty) then
       let p2p := shallowDsts.flatMap fun d => rd.map fun s => (s, d)
       let pd2p := shallowDsts.flatMap fun d => rdr.map fun s => (s, d)
       let pdeep := deepDsts.flatMap fun d => rd.map fun s => (s, d)
@@ -1438,8 +1523,18 @@ private def applyDstExprAssignToCtx (c0 : SumCtx) (dstE : CppExpr) (canCarry : B
       c0.addSummary {
         paramToParam := p2p, paramDerefToParam := pd2p
         paramDeepStore := pdeep, paramDerefDeepStore := pddeep
+        paramEscapesGlobal := escUnk
       }
     else c0
+  if canCarry then
+    for d in shallowDsts do
+      c := c.addParamDerefDirect d rd |>.addParamDeepDerefDirect d rdr
+      if (rhsNonParam || rhsLocUnk) && rd.isEmpty && rdr.isEmpty && rhsLocTgts.isEmpty then
+        c := c.markParamDerefUnk d
+    for d in deepDsts do
+      c := c.addParamDeepDerefDirect d (rd ++ rdr)
+      if (rhsNonParam || rhsLocUnk) && rd.isEmpty && rdr.isEmpty && rhsLocTgts.isEmpty then
+        c := c.markParamDerefUnk d
   let (tgts, isUnk) := sumAddrOfLValExprTargets c dstE
   for tgt in tgts do
     c := c.addDirect tgt rd |>.addDeref tgt rdr |>.addLocalPts tgt rhsLocTgts
@@ -1487,11 +1582,12 @@ private def scanSumCallsLVal (c0 : SumCtx) (lv : CppLVal) : SumCtx :=
   AstMap.foldLValExprs scanSumCallsExpr c0 lv
 
 private def applyLValAssignToCtx (c0 : SumCtx) (lv : CppLVal)
-    (rd rdr : List Nat) (rhsLocTgts : List String) (rhsLocUnk : Bool) : SumCtx :=
+    (rd rdr : List Nat) (rhsLocTgts : List String) (rhsLocUnk : Bool)
+    (rhsNonParam : Bool := false) : SumCtx :=
   let lvCanCarry := match sumInferLValTy? c0 lv with
     | some lvTy => tyCanCarryPtrOrAddr c0.sym lvTy
     | none => true
-  applyDstExprAssignToCtx c0 (lvalToExprSum lv) lvCanCarry rd rdr rhsLocTgts rhsLocUnk
+  applyDstExprAssignToCtx c0 (lvalToExprSum lv) lvCanCarry rd rdr rhsLocTgts rhsLocUnk rhsNonParam
 
 private partial def countSumStmts (s : CppStmt) : Nat :=
   AstMap.foldStmtChildren (fun a _ => a) (fun a _ => a) (fun a sub => a + countSumStmts sub) 1 s
@@ -1517,7 +1613,7 @@ private partial def scanSumStmt (c0 : SumCtx) (s : CppStmt) : Except String SumC
     let la' := if isArr then c1.localArrays.insert nm else c1.localArrays.erase nm
     let lv' := c1.localVars.insert nm
     let c2 := {
-      c1.addDirect nm ed |>.addDeref nm edr with
+      (c1.addDirect nm ed |>.addDeref nm edr).setVarDerefUnk nm (sumExprDerefedParamUnk c1 e) with
       varTys := vt', localArrays := la', localVars := lv'
     }
     if ty.isAnyRef then
@@ -1550,7 +1646,11 @@ private partial def scanSumStmt (c0 : SumCtx) (s : CppStmt) : Except String SumC
     let c1 := scanSumCallsExpr (scanSumCallsLVal c0 lv) rhs
     let (rd, rdr) := sumExprFlow c1 rhs
     let (rlt, rlu) := sumExprLocalTargets c1 rhs
-    pure (applyLValAssignToCtx c1 lv rd rdr rlt rlu)
+    let c2 := match lv with
+      | .var nm =>
+        c1.setVarDerefUnk nm (c1.varDerefUnk.contains nm || sumExprDerefedParamUnk c1 rhs)
+      | _ => c1
+    pure (applyLValAssignToCtx c2 lv rd rdr rlt rlu (sumExprMayPointNonParam c2 rhs))
   | .retStmt vals =>
     let mut acc := c0
     for v in vals do
@@ -1579,7 +1679,7 @@ private partial def scanSumStmt (c0 : SumCtx) (s : CppStmt) : Except String SumC
           varTys := acc.varTys.insert nm dty, localArrays := la'
           localVars := acc.localVars.insert nm }
         if tyCanCarryPtrOrAddr acc1.sym dty then acc1.markLocalPtsUnk nm else acc1
-      | .lval lv => applyLValAssignToCtx acc lv rd rdr [] true
+      | .lval lv => applyLValAssignToCtx acc lv rd rdr [] true true
       | .discard => acc) c2)
   | .exprStmt e | .assumeStmt e | .checkStmt e _ | .assertStmt e _ =>
     pure (scanSumCallsExpr c0 e)

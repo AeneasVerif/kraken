@@ -1403,13 +1403,17 @@ private def lowerCopyBody (sym : SymbolTable) (ct : CopyTable)
     (origCopyCtorMap origCopyCtorValMap : Std.HashMap String ClassCopySpec)
     (params : List ParamDecl) (body : List CppStmt)
     (enclosingClass? : Option String) (thisIsConst : Bool) (retTy : QualType)
-    (ctorInits? : Option (Option ClassInfo × List (String × CppExpr) × List MemberInit) := none) :
+    (ctorInits? : Option (Option ClassInfo × List (String × CppExpr) × List MemberInit) := none)
+    (fnName? : Option String := none) :
     Except String (List CppStmt × List MemberInit) := do
   let mut initLocs : Std.HashMap String QualType := {}
   for p in params do
     if let some nm := p.name then
       initLocs := initLocs.insert nm p.ty
-  let addrTaken := collectAddrTakenInStmts sym body
+  let sc : PrepScope := match enclosingClass?.bind sym.classes.get? with
+    | some ci => prepScopeForClass sym ci
+    | none => match fnName? with | some fn => prepScopeForFn sym fn | none => {}
+  let addrTaken := collectAddrTakenInStmts sym body true sc initLocs
   let st0 : CopyLowerState := {
     sym, ct, synthFns, origCopyCtorMap, origCopyCtorValMap
     enclosingClass?, thisIsConst, retTy
@@ -1445,7 +1449,7 @@ def synthesizeAndLowerCopies (sym0 : SymbolTable) (ct : CopyTable) (unit0 : CppU
         | none => pure d
         | some body => do
           let (body', _) ← lowerCopyBody sym ct synthFns origCopyCtorMap origCopyCtorValMap
-            fd.params body none false fd.retTy
+            fd.params body none false fd.retTy none (some fd.name)
           pure (.fnDecl { fd with body := some body' })
     | other => pure other
   let mut loweredDecls : List CppDecl := []
@@ -1458,7 +1462,7 @@ def synthesizeAndLowerCopies (sym0 : SymbolTable) (ct : CopyTable) (unit0 : CppU
         | none => loweredDecls := loweredDecls ++ [d]
         | some body =>
           let (body', _) ← lowerCopyBody sym ct synthFns origCopyCtorMap origCopyCtorValMap
-            fd.params body none false fd.retTy
+            fd.params body none false fd.retTy none (some fd.name)
           loweredDecls := loweredDecls ++ [.fnDecl { fd with body := some body' }]
     | .classDecl cd =>
       if cd.isForwardDecl then

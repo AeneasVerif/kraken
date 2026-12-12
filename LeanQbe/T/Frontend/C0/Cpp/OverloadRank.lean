@@ -336,4 +336,69 @@ def selectOverloadCandidates {α : Type} (sym : SymbolTable) (cands : List α)
     if indexed.any (fun (other, j) => i != j && dom other entry) then none else some entry.1
   (viable, winners, undom)
 
+/-- Human-readable C++0 type description for overload/operator error messages. -/
+partial def ppQualType (qt : QualType) : String :=
+  let base : String := match qt.ty with
+    | .void => "void"
+    | .bool => "bool"
+    | .int false w => s!"u{w}"
+    | .int true w => s!"i{w}"
+    | .f64 => "f64"
+    | .ptr e => s!"{ppQualType e} *"
+    | .ref e => s!"{ppQualType e} &"
+    | .rvalRef e => s!"{ppQualType e} &&"
+    | .array e (some n) => s!"{ppQualType e}[{n}]"
+    | .array e none => s!"{ppQualType e}[]"
+    | .named p _ | .structTag p _ | .unionTag p _ | .enumTag p _ =>
+      String.intercalate "::" p
+    | .anonAggregate isU _ => if isU then "union {...}" else "struct {...}"
+    | .tuple ts => s!"({String.intercalate ", " (ts.map ppQualType)})"
+    | .optional e => s!"optional<{ppQualType e}>"
+    | .expected ok err => s!"expected<{ppQualType ok}, {ppQualType err}>"
+    | .span e => s!"span<{ppQualType e}>"
+    | .uniquePtr e => s!"UniquePtr<{ppQualType e}>"
+    | .boringArray e => s!"Array<{ppQualType e}>"
+    | .inplaceVector e cap => s!"InplaceVector<{ppQualType e}, {cap}>"
+    | .templateApp p _ _ _ => s!"{String.intercalate "::" p}<...>"
+    | .arrayExpr e _ => s!"{ppQualType e}[...]"
+    | .inplaceVectorExpr e _ => s!"InplaceVector<{ppQualType e}, ...>"
+    | .fnPtr ret ps =>
+      s!"{ppQualType ret} (*)({String.intercalate ", " (ps.map ppQualType)})"
+    | .auto => "auto"
+    | .nullptrTy => "nullptr_t"
+  if qt.isConst && !qt.isAnyRef then s!"const {base}" else base
+
+/-- Check std-aware assignment/initialization compatibility (`target := src`), shared across
+both free/overload hooks (`OverloadStd`) and class ctor/method overloads (`ClassRaii`). -/
+partial def checkStdOrBaseCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
+    (ctxDesc : String) (abiOverride? : Option RefAbi := none) : Except String CppExpr := do
+  validateStdTypesInQual sym target
+  let srcVal := src.ty.stripRef
+  -- `const StdTmpl &` uses flattened value-tuple SROA ABI
+  if let .ref inner := target.ty then
+    if isStdTemplateCppTy inner.ty then
+      if !inner.isConst then
+        throw (s!"{ctxDesc}: mutable reference 'T &' to value template is unsupported " ++
+          "(use value or 'const T &')")
+      return ← checkStdOrBaseCompat sym { inner with isConst := false } src ctxDesc
+  match target.ty with
+  | .optional elem =>
+    if isNulloptExpr src.expr || isNulloptTy srcVal then
+      return .optNone (some elem)
+    if canonTypeEq sym target.ty srcVal.ty then
+      return src.expr
+    throw s!"{ctxDesc}: expected '{ppQualType target}', got '{ppQualType src.ty}'"
+  | .expected _ _ =>
+    if canonTypeEq sym target.ty srcVal.ty then
+      return src.expr
+    throw s!"{ctxDesc}: expected '{ppQualType target}', got '{ppQualType src.ty}'"
+  | .span _ =>
+    if canonTypeEq sym target.ty srcVal.ty || isSpanConstQualification sym srcVal.ty target.ty then
+      return src.expr
+    throw s!"{ctxDesc}: expected '{ppQualType target}', got '{ppQualType src.ty}'"
+  | _ =>
+    if isNulloptExpr src.expr || isNulloptTy srcVal then
+      throw s!"{ctxDesc}: cannot convert 'std::nullopt' to non-optional '{ppQualType target}'"
+    coerceAssignCompat sym target src ctxDesc abiOverride?
+
 end LeanQbe.T.Frontend.C0.Cpp

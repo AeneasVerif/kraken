@@ -1796,14 +1796,21 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
         return ← mkPtrDeref (if recvIsConst then "__cat_ptr" else "__at_ptr") [.intLit 0 .ull true]
       | "back", [] => return ← mkPtrDeref (if recvIsConst then "__cback_ptr" else "__back_ptr") []
       | "last", [cnt] =>
+        if recv.fromConstPtrInt || cnt.fromConstPtrInt then
+          throw ("cannot call Array::last with integer or receiver derived from 'const' " ++
+            "pointer (breaks immutable safety)")
         if !isIntScalarTy (unwrapUnscopedEnum ctx.sym cnt.ty.stripRef.ty) then
           throw "Array::last count must be an integer type"
         let lNm := if recvIsConst then "__clast" else "__last"
         let some [lMi] := ci.methods.get? lNm | return none
         let cntCast := CppExpr.cast (QualType.plain CppType.u64) cnt.expr
         return some { expr := mkCall lMi.mangledName [cntCast],
-                      ty := QualType.plain (.span spElem) }
+                      ty := QualType.plain (.span spElem),
+                      fromConstPtrInt := recv.fromConstPtrInt || cnt.fromConstPtrInt }
       | _, _ =>
+        if recv.fromConstPtrInt then
+          throw ("cannot slice Array with receiver derived from 'const' pointer " ++
+            "(breaks immutable safety)")
         let some spTe := mkContainerSpanCall ci recv.expr elem isArrow recvIsConst | return none
         return ← resolveSpanSlice? ctx spElem spTe.expr meth targs true
     | .inplaceVec elem _ =>

@@ -335,7 +335,8 @@ private def resolveCtorCall (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo
       for idx in [:c0.params.length] do
         let p := c0.params[idx]!
         let a := targs[idx]!
-        checkAssignCompat ctx.sym p.ty a s!"constructor '{ci.canonName}'" (abiAt c0 idx p.ty)
+        let _ ← checkStdOrBaseCompat ctx.sym p.ty a s!"constructor '{ci.canonName}'"
+          (abiAt c0 idx p.ty)
     throw (s!"no matching constructor for class '{ci.canonName}' with " ++
       s!"{targs.length} argument(s)")
   let ctor ← match winners with
@@ -363,7 +364,7 @@ private def resolveCtorCall (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo
         some (fnParamRefAbiForSig ctx.sym ctorMut (QualType.plain .void)
           fullCtorParams fullIdx inner)
       | _ => none
-    let ce ← coerceAssignCompat ctx.sym p.ty a s!"argument to constructor '{ci.canonName}'" abi?
+    let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to constructor '{ci.canonName}'" abi?
     if !p.ty.isAnyRef then
       checkValueInitMoveCopy ctx.sym p.ty a s!"argument to constructor '{ci.canonName}'"
       checkClassCopyableImpl ctx p.ty
@@ -418,13 +419,15 @@ private def resolveMethodOverload (chk : CheckExprFn) (ctx : CheckCtx) (ci : Cla
       for idx in [:targs.length] do
         let p := m0.params[idx]!
         let a := targs[idx]!
-        checkAssignCompat ctx.sym p.ty a s!"argument to '{ci.canonName}::{methNm}'"
+        let _ ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{ci.canonName}::{methNm}'"
           (abiAt m0 idx p.ty)
     throw (s!"no matching overload for method '{ci.canonName}::{methNm}' with " ++
       s!"{targs.length} argument(s)")
   let winner ← match winners with
     | [w] => pure w
     | _ => throw s!"ambiguous call to overloaded method '{ci.canonName}::{methNm}'"
+  if (ctx.sym.fnByMangled.get? winner.mangledName).map (·.isDeleted) == some true then
+    throw s!"cannot call deleted method '{ci.canonName}::{methNm}'"
   checkMemberAccess ctx.sym ctx.enclosingClass ci.canonName winner.access
     s!"method '{ci.canonName}::{methNm}'"
   let mut finalArgs : List TypedExpr := targs
@@ -444,7 +447,7 @@ private def resolveMethodOverload (chk : CheckExprFn) (ctx : CheckCtx) (ci : Cla
         some (fnParamRefAbiForSig ctx.sym winner.hasMutableReinterpret winner.retTy
           fullSigParams fullIdx inner)
       | _ => none
-    let ce ← coerceAssignCompat ctx.sym p.ty a s!"argument to '{ci.canonName}::{methNm}'" abi?
+    let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{ci.canonName}::{methNm}'" abi?
     if !p.ty.isAnyRef then
       checkValueInitMoveCopy ctx.sym p.ty a s!"argument to '{ci.canonName}::{methNm}'"
       checkClassCopyableImpl ctx p.ty
@@ -1113,7 +1116,8 @@ def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
               { a.ty with isConst := false } == { b.ty with isConst := false }
           let mi? := (ci.methods.getD m.name []).find? fun mi =>
             mi.isConst == m.isConst && mi.isStatic == m.isStatic && sameP mi.params m.params
-          let addrTaken := collectAddrTakenInStmts sym body
+          let addrTaken := collectAddrTakenInStmts sym body true
+            (prepScopeForClass sym ci) (prepParamTysMap m.params)
           let initLocs ← mkMethodInitLocals sym s!"{cd.name}::{m.name}" m.params m.isStatic
             (mi?.map (ci, ·)) addrTaken
           let ctx : CheckCtx := {
@@ -1140,7 +1144,8 @@ def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
         | none => pure c
         | some body =>
           let ciCtor? := ci.ctors.find? fun ciC => paramTypesEq ciC.params c.params
-          let addrTaken := collectAddrTakenInStmts sym body
+          let addrTaken := collectAddrTakenInStmts sym body true
+            (prepScopeForClass sym ci) (prepParamTysMap c.params)
           let initLocs ← mkMethodInitLocals sym s!"{cd.name}::{cd.name}" c.params false
             none addrTaken (ciCtor?.map (ci, ·))
           let ctx : CheckCtx := {
@@ -1234,7 +1239,7 @@ def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
               sym, curNs := ci.nsPath, curUsings := us
               enclosingClass := some ci.canonName, thisIsConst := false, inCtorOrDtor := true
               retTy := QualType.plain .void, locals := []
-              addrTakenLocals := collectAddrTakenInStmts sym body
+              addrTakenLocals := collectAddrTakenInStmts sym body true (prepScopeForClass sym ci)
             }
             let (body', _) ← checkStmtList hooks ctx body
             pure (some { dt with body := some body' })

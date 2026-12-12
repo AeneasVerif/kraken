@@ -1422,6 +1422,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
       requestHelper (.ctorMem clsCanon ctorMangled)
       return mkExtCtorValWrap hk.fnName clsCanon s!"{ctorMangled}__mem" flatParams
     let fm := collectAddrTakenInStmts sym (cdecl.body.getD []) false
+      (prepScopeForClass sym ci) (prepParamTysMap cdecl.params)
     let ctx : SroaCtx := {
       sym, thisRep := .regThis clsCanon
       locals := ("c0_this", .scalar clsTy false) ::
@@ -1451,6 +1452,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
     let thisVars := flat.map fun (sf, _) => CppExpr.var s!"c0_this__f_{sf}"
     let thisLocals := flat.map fun (sf, t) => (s!"c0_this__f_{sf}", LocalRep.scalar t false)
     let fm := collectAddrTakenInStmts sym (cdecl.body.getD []) false
+      (prepScopeForClass sym ci) (prepParamTysMap cdecl.params)
     let ctx : SroaCtx := {
       sym, thisRep := .sroaThis clsCanon flat
       locals := thisLocals ++ initLocalsFromParams sym (some hk.fnName) cdecl.params 0 fm
@@ -1485,6 +1487,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
         retTy := QualType.plain .void, params := thisParam :: flatParams, body := none
       }
     let fm := collectAddrTakenInStmts sym (cdecl.body.getD []) false
+      (prepScopeForClass sym ci) (prepParamTysMap cdecl.params)
     let ctx : SroaCtx := {
       sym, thisRep := .memThis clsCanon
       locals := ("c0_this", .scalar thisTy false) ::
@@ -1502,7 +1505,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
       retTy := QualType.plain .void, params := thisParam :: flatParams, body := some finalBody
     }
   | .dtorVal clsCanon _ =>
-    let (_, cd) ← getCls clsCanon
+    let (ci, cd) ← getCls clsCanon
     let clsTy := QualType.plain (.structTag [clsCanon] false)
     let thisParam : ParamDecl := { ty := clsTy, name := some "c0_this" }
     if cd.dtor.any fun d => d.body.isNone && !d.isDefaulted then
@@ -1513,7 +1516,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
       sym, thisRep := .regThis clsCanon
       locals := [("c0_this", .scalar clsTy false)]
       retTy := some (QualType.plain .void)
-      forceMemLocals := collectAddrTakenInStmts sym dBody false
+      forceMemLocals := collectAddrTakenInStmts sym dBody false (prepScopeForClass sym ci)
     }
     let (bodyStmts, _) ← lowerSroaStmtList ctx dBody
     let (isInl, inlineAttr) := helperInlineFlags ((cd.dtor.map (·.inlineAttr)).getD .auto)
@@ -1535,7 +1538,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
     let ctx : SroaCtx := {
       sym, thisRep := .sroaThis clsCanon flat, locals := thisLocals
       retTy := some (QualType.plain .void)
-      forceMemLocals := collectAddrTakenInStmts sym dBody false
+      forceMemLocals := collectAddrTakenInStmts sym dBody false (prepScopeForClass sym ci)
     }
     let (bodyStmts, _) ← lowerSroaStmtList ctx dBody
     let (isInl, inlineAttr) := helperInlineFlags ((cd.dtor.map (·.inlineAttr)).getD .auto)
@@ -1545,7 +1548,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
       body := some (ensureFastInlineVoidRet bodyStmts)
     }
   | .dtorMem clsCanon =>
-    let (_, cd) ← getCls clsCanon
+    let (ci, cd) ← getCls clsCanon
     let thisTy := QualType.plain (.ptr (QualType.plain (.structTag [clsCanon] false)))
     let thisParam : ParamDecl := { ty := thisTy, name := some "c0_this" }
     if cd.dtor.any fun d => d.body.isNone && !d.isDefaulted then
@@ -1557,7 +1560,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
     let ctx : SroaCtx := {
       sym, thisRep := .memThis clsCanon, locals := [("c0_this", .scalar thisTy false)]
       retTy := some (QualType.plain .void)
-      forceMemLocals := collectAddrTakenInStmts sym dBody false
+      forceMemLocals := collectAddrTakenInStmts sym dBody false (prepScopeForClass sym ci)
     }
     let (bodyStmts, _) ← lowerSroaStmtList ctx dBody
     let (isInl, inlineAttr) := helperInlineFlags ((cd.dtor.map (·.inlineAttr)).getD .auto)
@@ -1579,6 +1582,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
     if md.body.isNone then
       return mkExtMethodValWrap hk.fnName clsCanon mi.mangledName flatParams retElems retTy
     let fm := collectAddrTakenInStmts sym (md.body.getD []) false
+      (prepScopeForClass sym ci) (prepParamTysMap md.params)
     let ctx : SroaCtx := {
       sym, thisRep := .regThis clsCanon
       locals := ("c0_this", .scalar clsTy false) ::
@@ -1607,6 +1611,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
     if md.body.isNone then
       return mkExtMethodCValWrap hk.fnName clsCanon mi.mangledName flatParams flatRet
     let fm := collectAddrTakenInStmts sym (md.body.getD []) false
+      (prepScopeForClass sym ci) (prepParamTysMap md.params)
     let ctx : SroaCtx := {
       sym, thisRep := .regThis clsCanon
       locals := ("c0_this", .scalar clsTy false) ::
@@ -1642,6 +1647,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
     let thisVars := flat.map fun (sf, _) => CppExpr.var s!"c0_this__f_{sf}"
     let thisLocals := flat.map fun (sf, t) => (s!"c0_this__f_{sf}", LocalRep.scalar t false)
     let fm := collectAddrTakenInStmts sym (md.body.getD []) false
+      (prepScopeForClass sym ci) (prepParamTysMap md.params)
     let ctx : SroaCtx := {
       sym, thisRep := .sroaThis clsCanon flat
       locals := thisLocals ++ initLocalsFromParams sym (some mi.mangledName) md.params 1 fm
@@ -1671,7 +1677,8 @@ private def lowerRegularMethod (sym : SymbolTable) (ci : ClassInfo) (mi : Method
   let flatRet := flattenSroaRetQual sym mi.retTy
   if mi.isStatic then
     let body'? ← md.body.mapM fun b => do
-      let fm := collectAddrTakenInStmts sym b false
+      let fm := collectAddrTakenInStmts sym b false (prepScopeForClass sym ci)
+        (prepParamTysMap md.params)
       let ctx : SroaCtx := {
         sym, thisRep := .none
         locals := initLocalsFromParams sym (some mi.mangledName) md.params 0 fm
@@ -1687,7 +1694,8 @@ private def lowerRegularMethod (sym : SymbolTable) (ci : ClassInfo) (mi : Method
     let thisTy : QualType := { ty := .structTag [ci.canonName] false, isConst := true }
     let thisParam : ParamDecl := { ty := thisTy, name := some "c0_this" }
     let body'? ← md.body.mapM fun b => do
-      let fm := collectAddrTakenInStmts sym b false
+      let fm := collectAddrTakenInStmts sym b false (prepScopeForClass sym ci)
+        (prepParamTysMap md.params)
       let ctx : SroaCtx := {
         sym, thisRep := .regThis ci.canonName
         locals := ("c0_this", .scalar thisTy false) ::
@@ -1705,7 +1713,8 @@ private def lowerRegularMethod (sym : SymbolTable) (ci : ClassInfo) (mi : Method
     let thisTy := QualType.plain (.ptr innerTy)
     let thisParam : ParamDecl := { ty := thisTy, name := some "c0_this" }
     let body'? ← md.body.mapM fun b => do
-      let fm := collectAddrTakenInStmts sym b false
+      let fm := collectAddrTakenInStmts sym b false (prepScopeForClass sym ci)
+        (prepParamTysMap md.params)
       let ctx : SroaCtx := {
         sym, thisRep := .memThis ci.canonName
         locals := ("c0_this", .scalar thisTy false) ::
@@ -1798,6 +1807,7 @@ def lowerClassesAndSroaWithSym (sym : SymbolTable) (unit : CppUnit)
           }]
         | some body =>
           let fm := collectAddrTakenInStmts sym body false
+            (prepScopeForFn sym fd.name) (prepParamTysMap fd.params)
           let ctx : SroaCtx := {
             sym, thisRep := .none
             locals := initLocalsFromParams sym (some fd.name) fd.params 0 fm
