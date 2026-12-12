@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.HeadRules
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -28,7 +29,7 @@ set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open FC.Head
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
@@ -905,82 +906,140 @@ private theorem anaCl_nana_lt_nv {scr scrl : List (BitVec 32)} {mv nv : BitVec 3
 
 /-! ## 3. Main WP Proof (`kissat_def_kitten_analyze_clause_wp`) -/
 
+private c0_subexpr_slice! anaClPrologueSub from kissat_def_kitten_analyze_clause_body at []
+  cut [cont at [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+                to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group]]
+
+private theorem anaCl_prologue_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {hp : BitVec 64} {cid : BitVec 32} {h : FullHdr}
+    {scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    {cont : Val i64 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 →
+      Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Expr Val Cont []}
+    (hok : FidK6BufOk scr)
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m)
+    (hnoop : ((scr[fkhNc]?.getD 0#32).toNat ≤ cid.toNat ∨
+      (scr[fkhMaxV]?.getD 0#32).toNat < (scr[fkhNv]?.getD 0#32).toNat) → Q () m)
+    (hCont : ∀ (mv nv clvl off sz : BitVec 32),
+      4214 < scr.length →
+      scr[fkhMaxV]?.getD 0#32 = mv →
+      scr[fkhNv]?.getD 0#32 = nv →
+      clvl = scr[fkhLvl]?.getD 0#32 →
+      256 ≤ mv.toNat → mv.toNat ≤ 8192 → nv.toNat ≤ mv.toNat →
+      sz.toNat ≤ 65535 →
+      off.toNat + sz.toNat ≤ (scr[fkhAcap]?.getD 0#32).toNat →
+      4224 + 47 * mv.toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤ scr.length →
+      dk6Sz scr cid.toNat = sz.toNat →
+      dk6Off scr cid.toNat = off.toNat →
+      wp Γ Q X (cont h.scratch_buf mv nv (mv <<< 1)
+        (4224 + 6 * mv) (4224 + 7 * mv) (4224 + 8 * mv)
+        (4224 + 43 * mv) (4224 + 47 * mv) clvl off sz) m) :
+    wp Γ Q X (anaClPrologueSub hp cid cont) m := by
+  have hmv_lo := fidK6BufOk_mv_lo hok; have hmv_hi := fidK6BufOk_mv_hi hok
+  have hfit := fidK6BufOk_fit hok; have hnc_le := fidK6BufOk_nc_le hok
+  have h4214 : 4214 < scr.length := by unfold fkhMaxV at *; omega
+  have h4193 : 4193 < scr.length := (by omega); have h4192 : 4192 < scr.length := (by omega)
+  have h4207 : 4207 < scr.length := (by omega); have h4195 : 4195 < scr.length := (by omega)
+  generalize hmv_def : scr[4214]'h4214 = mv
+  generalize hnc_def : scr[4193]'h4193 = nc
+  generalize hnv_def : scr[4192]'h4192 = nv
+  generalize hac_def : scr[4207]'h4207 = acap
+  have hmv_eq : scr[fkhMaxV]?.getD 0#32 = mv := (scr_getElem_getD h4214).symm.trans hmv_def
+  have hnc_eq : scr[fkhNc]?.getD 0#32 = nc := (scr_getElem_getD h4193).symm.trans hnc_def
+  have hnv_eq : scr[fkhNv]?.getD 0#32 = nv := (scr_getElem_getD h4192).symm.trans hnv_def
+  have hac_eq : scr[fkhAcap]?.getD 0#32 = acap := (scr_getElem_getD h4207).symm.trans hac_def
+  rw [hmv_eq] at hmv_lo hmv_hi hfit hnc_le; rw [hnc_eq] at hnc_le
+  have hret_noop : (nc.toNat ≤ cid.toNat ∨ mv.toNat < nv.toNat) → Q () m := by
+    rw [← hnc_eq, ← hmv_eq, ← hnv_eq]; exact hnoop
+  unfold anaClPrologueSub
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have h1 : (scr[16772 / 4]).toNat ≤ cid.toNat := by assumption
+        change (scr[4193]'h4193).toNat ≤ cid.toNat at h1
+        rw [hnc_def] at h1
+        exact hret_noop (Or.inl h1)
+    · ftactic =>
+        have h1 : ((scr[16856 / 4]) <<< 2#32).toNat < (scr[16772 / 4]).toNat := by assumption
+        change ((scr[4214]'h4214) <<< 2#32).toNat < (scr[4193]'h4193).toNat at h1
+        rw [hmv_def, hnc_def, fa1_bv32_shl2 (by omega)] at h1; omega
+    · ftactic =>
+        have h1 : (scr[16856 / 4]).toNat < (scr[16768 / 4]).toNat := by assumption
+        change (scr[4214]'h4214).toNat < (scr[4192]'h4192).toNat at h1
+        rw [hmv_def, hnv_def] at h1
+        exact hret_noop (Or.inr h1)
+    · ftactic =>
+        have hcid_lt : cid.toNat < nc.toNat := by
+          have hnot : ¬ (scr[16772 / 4]).toNat ≤ cid.toNat := by assumption
+          change ¬ (scr[4193]'h4193).toNat ≤ cid.toNat at hnot
+          rw [hnc_def] at hnot; omega
+        have hcl_buf := hok.2.2.2.2.2.2 cid.toNat (by rw [hnc_eq]; exact hcid_lt)
+        dsimp only at hcl_buf; rw [hmv_eq, hac_eq] at hcl_buf
+        have hi29 := scr_reg_lt_ac 29 4 (Nat.lt_of_lt_of_le hcid_lt hnc_le) hfit
+        have hi33 := scr_reg_lt_ac 33 4 (Nat.lt_of_lt_of_le hcid_lt hnc_le) hfit
+        rw [← scr_getElem_getD hi29, ← scr_getElem_getD hi33] at hcl_buf
+        have hgt : (scr[4207]'h4207).toNat <
+            (scr[4224 + 29 * (scr[4214]'h4214).toNat + cid.toNat]'(by
+              simpa only [hmv_def] using hi29) +
+            (scr[4224 + 33 * (scr[4214]'h4214).toNat + cid.toNat]'(by
+              simpa only [hmv_def] using hi33) &&& 65535#32)).toNat := by assumption
+        have hgt' : acap.toNat < (scr[4224 + 29 * mv.toNat + cid.toNat]'hi29 +
+            (scr[4224 + 33 * mv.toNat + cid.toNat]'hi33 &&& 65535#32)).toNat := by
+          simpa only [hmv_def, hac_def] using hgt
+        rw [scr_bv32_add
+          (by have := scr_bv32_and_ffff_le (scr[4224 + 33 * mv.toNat + cid.toNat]'hi33); omega)]
+          at hgt'; omega
+    · ftactic =>
+        have hcid_lt : cid.toNat < nc.toNat := by
+          have hnot : ¬ (scr[16772 / 4]).toNat ≤ cid.toNat := by assumption
+          change ¬ (scr[4193]'h4193).toNat ≤ cid.toNat at hnot
+          rw [hnc_def] at hnot; omega
+        have hnv_le : nv.toNat ≤ mv.toNat := by
+          have hnot : ¬ (scr[16856 / 4]).toNat < (scr[16768 / 4]).toNat := by assumption
+          change ¬ (scr[4214]'h4214).toNat < (scr[4192]'h4192).toNat at hnot
+          rw [hmv_def, hnv_def] at hnot; omega
+        have hcid4 : cid.toNat < 4 * mv.toNat := Nat.lt_of_lt_of_le hcid_lt hnc_le
+        have hi29 := scr_reg_lt_ac 29 4 hcid4 hfit
+        have hi33 := scr_reg_lt_ac 33 4 hcid4 hfit
+        let clvl := scr[4195]'h4195
+        let off := scr[4224 + 29 * mv.toNat + cid.toNat]'hi29
+        let sz : BitVec 32 := (scr[4224 + 33 * mv.toNat + cid.toNat]'hi33) &&& 65535
+        have hsz_le : sz.toNat ≤ 65535 := scr_bv32_and_ffff_le _
+        have hcl_buf := hok.2.2.2.2.2.2 cid.toNat (by rw [hnc_eq]; exact hcid_lt)
+        dsimp only at hcl_buf; rw [hmv_eq] at hcl_buf
+        have hoff_gd : scr[4224 + 29 * mv.toNat + cid.toNat]?.getD 0#32 = off :=
+          scr_getElem_getD hi29 |>.symm
+        have hcm_gd : scr[4224 + 33 * mv.toNat + cid.toNat]?.getD 0#32 =
+            scr[4224 + 33 * mv.toNat + cid.toNat]'hi33 := scr_getElem_getD hi33 |>.symm
+        rw [hoff_gd, hcm_gd] at hcl_buf
+        have hos_le : off.toNat + sz.toNat ≤ (scr[fkhAcap]?.getD 0#32).toNat := hcl_buf.1
+        have hsz_dk : dk6Sz scr cid.toNat = sz.toNat := by
+          dsimp only [dk6Sz, dk6Meta]; rw [hmv_eq, hcm_gd]; rfl
+        have hoff_dk : dk6Off scr cid.toNat = off.toNat := by
+          dsimp only [dk6Off]; rw [hmv_eq, hoff_gd]
+        dsimp only
+        have hc := hCont mv nv clvl off sz h4214 hmv_eq hnv_eq (scr_getElem_getD h4195)
+          hmv_lo hmv_hi hnv_le hsz_le hos_le hfit hsz_dk hoff_dk
+        dsimp only [clvl, off, sz] at hc
+        simpa only [hmv_def, hnv_def] using hc
+
 /-- FrameCalc WP soundness proof of `kissat_def_kitten_analyze_clause` against
 `defKittenAnalyzeClauseSpec`. -/
 public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
     ∀ a m Q X, defKittenAnalyzeClauseSpec a m Q X →
       Func.wp Γ kissat_def_kitten_analyze_clause_body a m Q X := by
   rintro ⟨hp, cid, skip_v, ⟨⟩⟩ m Q X ⟨h, scr, R, hok, hm, hQ⟩
-  have hmv_lo := fidK6BufOk_mv_lo hok; have hmv_hi := fidK6BufOk_mv_hi hok
-  have hfit := fidK6BufOk_fit hok; have hlt30 := fidK6BufOk_len_lt hok
-  have hnc_le := fidK6BufOk_nc_le hok
-  have h4214 : 4214 < scr.length := by unfold fkhMaxV at *; omega
-  have h4193 : 4193 < scr.length := (by omega); have h4192 : 4192 < scr.length := (by omega)
-  have h4207 : 4207 < scr.length := (by omega); have h4195 : 4195 < scr.length := (by omega)
-  let mv := scr[4214]'h4214; let nc := scr[4193]'h4193
-  let nv := scr[4192]'h4192; let acap := scr[4207]'h4207
-  have hmv_eq : scr[fkhMaxV]?.getD 0#32 = mv := scr_getElem_getD h4214 |>.symm
-  have hnc_eq : scr[fkhNc]?.getD 0#32 = nc := scr_getElem_getD h4193 |>.symm
-  have hnv_eq : scr[fkhNv]?.getD 0#32 = nv := scr_getElem_getD h4192 |>.symm
-  have hac_eq : scr[fkhAcap]?.getD 0#32 = acap := scr_getElem_getD h4207 |>.symm
-  rw [hmv_eq] at hmv_lo hmv_hi hfit hnc_le; rw [hac_eq] at hfit; rw [hnc_eq] at hnc_le
-  have hret_noop : (nc.toNat ≤ cid.toNat ∨ mv.toNat < nv.toNat) → Q () m := fun hbad =>
-    hQ scr m rfl (fun _ _ _ _ _ _ _ _ => rfl) (fun idx hana hcid _ => by
-      have hnv_le := hana.1.1; rw [hmv_eq, hnv_eq] at hnv_le; rw [hnc_eq] at hcid
+  have hlt30 := fidK6BufOk_len_lt hok
+  have hnoop : ((scr[fkhNc]?.getD 0#32).toNat ≤ cid.toNat ∨
+      (scr[fkhMaxV]?.getD 0#32).toNat < (scr[fkhNv]?.getD 0#32).toNat) → Q () m := fun hbad =>
+    hQ scr m rfl (fun _ _ _ _ _ _ _ _ => rfl) (fun _ hana hcid _ => by
+      have hnv_le := hana.1.1
       rcases hbad with h1 | h2 <;> omega) hm
-  unfold Func.wp kissat_def_kitten_analyze_clause_body
-  sym =>
-    fsteps_nogrp
-    · ftactic => exact hret_noop (Or.inl (by
-        have h1 : (scr[16772 / 4]).toNat ≤ cid.toNat := by assumption
-        change nc.toNat ≤ cid.toNat at h1; exact h1))
-    · ftactic =>
-        have h1 : (scr[16856 / 4] <<< 2#32).toNat < (scr[16772 / 4]).toNat := by assumption
-        change (mv <<< 2#32).toNat < nc.toNat at h1
-        rw [fa1_bv32_shl2 (by omega)] at h1; omega
-    · ftactic => exact hret_noop (Or.inr (by
-        have h1 : (scr[16856 / 4]).toNat < (scr[16768 / 4]).toNat := by assumption
-        change mv.toNat < nv.toNat at h1; exact h1))
-    · ftactic =>
-        have hcid_lt : cid.toNat < nc.toNat := by
-          have hnot : ¬ scr[16772 / 4].toNat ≤ cid.toNat := by assumption
-          change ¬ nc.toNat ≤ cid.toNat at hnot; omega
-        have hcl_buf := hok.2.2.2.2.2.2 cid.toNat (by rw [hnc_eq]; exact hcid_lt)
-        dsimp only at hcl_buf; rw [hmv_eq, hac_eq] at hcl_buf
-        have hi29 := scr_reg_lt_ac 29 4 (Nat.lt_of_lt_of_le hcid_lt hnc_le) hfit
-        have hi33 := scr_reg_lt_ac 33 4 (Nat.lt_of_lt_of_le hcid_lt hnc_le) hfit
-        rw [← scr_getElem_getD hi29, ← scr_getElem_getD hi33] at hcl_buf
-        have hgt : acap.toNat < (scr[4224 + 29 * mv.toNat + cid.toNat]'hi29 +
-            (scr[4224 + 33 * mv.toNat + cid.toNat]'hi33 &&& 65535#32)).toNat := by assumption
-        rw [scr_bv32_add
-          (by have := scr_bv32_and_ffff_le (scr[4224 + 33 * mv.toNat + cid.toNat]'hi33); omega)]
-          at hgt; omega
-    · ftactic =>
-        have hcid_lt : cid.toNat < nc.toNat := by
-          have hnot : ¬ scr[16772 / 4].toNat ≤ cid.toNat := by assumption
-          change ¬ nc.toNat ≤ cid.toNat at hnot; omega
-        have hnv_le : nv.toNat ≤ mv.toNat := by
-          have hnot : ¬ scr[16856 / 4].toNat < scr[16768 / 4].toNat := by assumption
-          change ¬ mv.toNat < nv.toNat at hnot; omega
-        have hcid4 : cid.toNat < 4 * mv.toNat := Nat.lt_of_lt_of_le hcid_lt hnc_le
-        have hi29 := scr_reg_lt_ac 29 4 hcid4 hfit
-        have hi33 := scr_reg_lt_ac 33 4 hcid4 hfit
-        let clvl := scr[4195]'h4195
-        let off := scr[4224 + 29 * mv.toNat + cid.toNat]'hi29
-        let sz := (scr[4224 + 33 * mv.toNat + cid.toNat]'hi33) &&& 0xFFFF#32
-        have hsz_le : sz.toNat ≤ 65535 := scr_bv32_and_ffff_le _
-        have hcl_buf := hok.2.2.2.2.2.2 cid.toNat (by rw [hnc_eq]; exact hcid_lt)
-        dsimp only at hcl_buf; rw [hmv_eq, hac_eq] at hcl_buf
-        have hoff_gd : scr[4224 + 29 * mv.toNat + cid.toNat]?.getD 0#32 = off :=
-          scr_getElem_getD hi29 |>.symm
-        have hcm_gd : scr[4224 + 33 * mv.toNat + cid.toNat]?.getD 0#32 =
-            scr[4224 + 33 * mv.toNat + cid.toNat]'hi33 := scr_getElem_getD hi33 |>.symm
-        rw [hoff_gd, hcm_gd] at hcl_buf
-        have hos_le : off.toNat + sz.toNat ≤ acap.toNat := hcl_buf.1
-        have hsz_dk : dk6Sz scr cid.toNat = sz.toNat := by
-          dsimp only [dk6Sz, dk6Meta]; rw [hmv_eq, hcm_gd]
-        have hoff_dk : dk6Off scr cid.toNat = off.toNat := by
-          dsimp only [dk6Off]; rw [hmv_eq, hoff_gd]
+  unfold Func.wp
+  rw [anaClPrologueSub_eq]
+  refine anaCl_prologue_wp hok hm hnoop ?_
+  intro mv nv clvl off sz h4214 hmv_eq hnv_eq hcl_eq hmv_lo hmv_hi hnv_le hsz_le hos_le hfit
+    hsz_dk hoff_dk
+  exact (by
         refine wp_join0 (fun m1 => ∃ scr1, AnaClLoopInv scr mv cid skip_v 0 scr1 ∧
             (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr1 ⋆ R) m1)
           (fun _ m1 ⟨scr1, hinv1, hm1⟩ => ?_) (fun J1 hJ1 => ?_)
@@ -1094,7 +1153,6 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
               refine head_wp_cmp_eq rfl rfl <| head_wp_jnz rfl
                 (fun hvl_eq_c => ?_) (fun hvl_ne_c => ?_)
               · have hvl_eq_c : vlvl = clvl := beq_iff_eq.mp hvl_eq_c
-                have hcl_eq : clvl = scr[fkhLvl]?.getD 0#32 := scr_getElem_getD h4195
                 have hi_op : fkhOpen < scra.length := by rw [hla]; unfold fkhOpen; omega
                 refine scr_imm_ptr_wp (n := fkhOpen) rfl <|
                   scr_imm_load_wp (n := fkhOpen) rfl hi_op hma <|
@@ -1132,7 +1190,6 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
                   fun k hk => by
                     rw [List.getElem?_set_ne (by unfold fkhOpen; omega)]; exact hokla k hk⟩
               · have hvl_ne_c : vlvl ≠ clvl := beq_eq_false_iff_ne.mp hvl_ne_c
-                have hcl_eq : clvl = scr[fkhLvl]?.getD 0#32 := scr_getElem_getD h4195
                 have hvne_n :
                     (scrl[4224 + l.toNat / 2]?.getD 0#32).toNat ≠ (scr[fkhLvl]?.getD 0#32).toNat :=
                   fun h => hvl_ne_c (BitVec.eq_of_toNat_eq (by rw [hvl_eq, hcl_eq]; exact h))
@@ -1354,6 +1411,6 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
             exact anaCl_init_push hok hmv_eq (scr_getElem_getD h4210 |>.symm) hnres_lt
           · refine scr_imm_ptr_wp (n := fkhNres) rfl <| head_wp_add rfl rfl <|
               scr_store_at_wp h4210 hm fun m1 hm1 => ?_
-            exact head_wp_jump rfl rfl (hJ1 m1 ⟨_, anaCl_init_overflow hok hmv_eq, hm1⟩)
+            exact head_wp_jump rfl rfl (hJ1 m1 ⟨_, anaCl_init_overflow hok hmv_eq, hm1⟩))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

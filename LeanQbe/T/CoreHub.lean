@@ -599,15 +599,12 @@ public import LeanQbe.T.SpillW62
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapLib
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapOpsProofs
-public import LeanQbe.T.Std.Alloc.Growable.Proofs.RcObjProofs
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_add_region
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_find_region
 public import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_init
 public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-public import LeanQbe.T.Std.Alloc.Growable.Spec.RcObj
 public import LeanQbe.T.Std.Alloc.Growable.Src.Header
 public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-public import LeanQbe.T.Std.Alloc.Growable.Src.RcObj
 public import LeanQbe.T.Std.Alloc.Proofs.AllocCert
 public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_alloc
 public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_free

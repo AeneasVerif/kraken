@@ -544,19 +544,32 @@ mutual
       (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys p).bind fun pt =>
         match pt.stripRef.ty with
         | .ptr inner =>
-          (classNameOfQualType? sym inner).bind fun cls =>
-            (sym.classes.get? cls).bind fun ci =>
-              (ci.fields.find? (·.name == fld)).map fun fi =>
-                let f := stripRValRefKeepConst fi.ty
-                { f with isConst := inner.isConst || f.isConst }
+          match inner.ty with
+          | .anonAggregate _ flds =>
+            (flds.find? (·.name == some fld)).map fun fi =>
+              let f := stripRValRefKeepConst fi.ty
+              { f with isConst := (if fi.isMutable then false else inner.isConst) || f.isConst }
+          | _ =>
+            (classNameOfQualType? sym inner).bind fun cls =>
+              (sym.classes.get? cls).bind fun ci =>
+                (ci.fields.find? (·.name == fld)).map fun fi =>
+                  let f := stripRValRefKeepConst fi.ty
+                  { f with isConst := (if fi.isMutable then false else inner.isConst) || f.isConst }
         | _ => none
     | .field b fld =>
       (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys b).bind fun bt =>
-        (classNameOfQualType? sym bt.stripRef).bind fun cls =>
-          (sym.classes.get? cls).bind fun ci =>
-            (ci.fields.find? (·.name == fld)).map fun fi =>
-              let f := stripRValRefKeepConst fi.ty
-              { f with isConst := bt.stripRef.isConst || f.isConst }
+        match bt.stripRef.ty with
+        | .anonAggregate _ flds =>
+          (flds.find? (·.name == some fld)).map fun fi =>
+            let f := stripRValRefKeepConst fi.ty
+            { f with isConst := (if fi.isMutable then false else bt.stripRef.isConst) || f.isConst }
+        | _ =>
+          (classNameOfQualType? sym bt.stripRef).bind fun cls =>
+            (sym.classes.get? cls).bind fun ci =>
+              (ci.fields.find? (·.name == fld)).map fun fi =>
+                let f := stripRValRefKeepConst fi.ty
+                { f with isConst := (if fi.isMutable then false else bt.stripRef.isConst) ||
+                    f.isConst }
     | .call [fn] _ args =>
       if fn.startsWith fnRefSentinelPfx then
         let rest := (fn.drop fnRefSentinelPfx.length).toString

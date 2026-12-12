@@ -21,6 +21,7 @@ canonical literals, and operator applications. Enforces Ruling 2 invariants on c
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Examples.Cpc.Stage1
 
@@ -30,31 +31,31 @@ public def maxBvWidth : Nat := Wire.maxBvWidth - 1
 namespace Stage1Wire
 
 /-- `CPC1` 16-byte `Sort` record `kind` codes (canonical `Cpc.Wire.SortKind`). -/
-public def sortKindBool : UInt32 := Wire.SortKind.bool.toUInt32
-public def sortKindInt : UInt32 := Wire.SortKind.int.toUInt32
-public def sortKindReal : UInt32 := Wire.SortKind.real.toUInt32
-public def sortKindBv : UInt32 := Wire.SortKind.bv.toUInt32
-public def sortKindArray : UInt32 := Wire.SortKind.array.toUInt32
-public def sortKindUsort : UInt32 := Wire.SortKind.usort.toUInt32
-public def sortKindSeq : UInt32 := Wire.SortKind.seq.toUInt32
-public def sortKindChar : UInt32 := Wire.SortKind.char.toUInt32
-public def sortKindReglan : UInt32 := Wire.SortKind.reglan.toUInt32
-public def sortKindDt : UInt32 := Wire.SortKind.dt.toUInt32
+private def sortKindBool : UInt32 := Wire.SortKind.bool.toUInt32
+private def sortKindInt : UInt32 := Wire.SortKind.int.toUInt32
+private def sortKindReal : UInt32 := Wire.SortKind.real.toUInt32
+private def sortKindBv : UInt32 := Wire.SortKind.bv.toUInt32
+private def sortKindArray : UInt32 := Wire.SortKind.array.toUInt32
+private def sortKindUsort : UInt32 := Wire.SortKind.usort.toUInt32
+private def sortKindSeq : UInt32 := Wire.SortKind.seq.toUInt32
+private def sortKindChar : UInt32 := Wire.SortKind.char.toUInt32
+private def sortKindReglan : UInt32 := Wire.SortKind.reglan.toUInt32
+private def sortKindDt : UInt32 := Wire.SortKind.dt.toUInt32
 
 /-- `CPC1` 16-byte `Symbol` record `kind` codes (canonical `Cpc.Wire.SymKind`). -/
 public def symKindFun : UInt32 := Wire.SymKind.funSym.toUInt8.toUInt32
 public def symKindVar : UInt32 := Wire.SymKind.varSym.toUInt8.toUInt32
-public def symKindCtor : UInt32 := Wire.SymKind.ctorSym.toUInt8.toUInt32
-public def symKindSel : UInt32 := Wire.SymKind.selSym.toUInt8.toUInt32
+private def symKindCtor : UInt32 := Wire.SymKind.ctorSym.toUInt8.toUInt32
+private def symKindSel : UInt32 := Wire.SymKind.selSym.toUInt8.toUInt32
 
 /-- `CPC1` 16-byte `Node` record arity codes (canonical `Cpc.Wire.ArityCode`). -/
-public def arInline0 : UInt32 := Wire.ArityCode.inline0.toUInt16.toUInt32
-public def arInline1 : UInt32 := Wire.ArityCode.inline1.toUInt16.toUInt32
-public def arInline2 : UInt32 := Wire.ArityCode.inline2.toUInt16.toUInt32
-public def arPooled : UInt32 := Wire.ArityCode.pooled.toUInt16.toUInt32
-public def arLiteral : UInt32 := Wire.ArityCode.literal.toUInt16.toUInt32
-public def arSymRef : UInt32 := Wire.ArityCode.symRef.toUInt16.toUInt32
-public def arSymApp : UInt32 := Wire.ArityCode.symApp.toUInt16.toUInt32
+private def arInline0 : UInt32 := Wire.ArityCode.inline0.toUInt16.toUInt32
+private def arInline1 : UInt32 := Wire.ArityCode.inline1.toUInt16.toUInt32
+private def arInline2 : UInt32 := Wire.ArityCode.inline2.toUInt16.toUInt32
+private def arPooled : UInt32 := Wire.ArityCode.pooled.toUInt16.toUInt32
+private def arLiteral : UInt32 := Wire.ArityCode.literal.toUInt16.toUInt32
+private def arSymRef : UInt32 := Wire.ArityCode.symRef.toUInt16.toUInt32
+private def arSymApp : UInt32 := Wire.ArityCode.symApp.toUInt16.toUInt32
 
 end Stage1Wire
 
@@ -70,7 +71,7 @@ public inductive SortDesc where
   | char
   | reglan
   | dt (ordinal : UInt32)
-  deriving BEq, Hashable, Repr, Inhabited
+  deriving BEq, Hashable, Inhabited
 
 namespace SortDesc
 
@@ -88,7 +89,7 @@ public def toWords : SortDesc → UInt32 × UInt32 × UInt32
   | .dt ord => (Stage1Wire.sortKindDt, ord, 0)
 
 /-- Decode `(kind, a, b)` words `(w1, w2, w3)` of a 16-byte `CPC1` `Sort` record. -/
-public def ofWords? (kind a b : UInt32) : Option SortDesc :=
+private def ofWords? (kind a b : UInt32) : Option SortDesc :=
   if kind == Stage1Wire.sortKindBool && a == 0 && b == 0 then some .bool
   else if kind == Stage1Wire.sortKindInt && a == 0 && b == 0 then some .int
   else if kind == Stage1Wire.sortKindReal && a == 0 && b == 0 then some .real
@@ -243,138 +244,91 @@ public inductive NodeOp where
   | forallB
   | existsB
   | lambdaB
-  deriving BEq, Hashable, Repr, Inhabited
+  deriving DecidableEq, BEq, Inhabited
+
+public instance : Hashable NodeOp := ⟨fun op => hash op.ctorIdx⟩
+
+private def nodeOpNamesCsv : String :=
+  "symRef,symApp,boolTrue,boolFalse,intPos,intNeg,ratPos,ratNeg,bvLit,strLit,charLit,not,and," ++
+  "or,xor,implies,eq,distinct,ite,neg,add,sub,mul,intDiv,intMod,intDivTotal,intModTotal," ++
+  "realDiv,realDivTotal,abs,lt,le,gt,ge,toReal,toInt,isInt,intDivisible,intPow2,intLog2," ++
+  "intIsPow2,intDivByZero,intModByZero,atBv,bvSize,bvNot,bvNeg,bvAnd,bvOr,bvXor,bvNand,bvNor," ++
+  "bvXnor,bvAdd,bvSub,bvMul,bvUdiv,bvUrem,bvSdiv,bvSrem,bvSmod,bvShl,bvLshr,bvAshr,bvComp," ++
+  "bvConcat,bvIte,bvUlt,bvUle,bvUgt,bvUge,bvSlt,bvSle,bvSgt,bvSge,bvUaddo,bvSaddo,bvUsubo," ++
+  "bvSsubo,bvUmulo,bvSmulo,bvSdivo,bvNego,bvExtract,bvZeroExt,bvSignExt,bvRepeat," ++
+  "bvRotateLeft,bvRotateRight,intToBv,ubvToInt,sbvToInt,select,store,arrayConst,arrayDeqDiff," ++
+  "seqEmpty,seqUnit,seqLen,seqConcat,seqAt,seqNth,seqExtract,seqReplace,seqReplaceAll," ++
+  "seqIndexof,seqContains,seqPrefixOf,seqSuffixOf,seqRev,seqUpdate,strLt,strLe,strToCode," ++
+  "strFromCode,strToInt,strFromInt,strIsDigit,strToLower,strToUpper,purify,forallB,existsB," ++
+  "lambdaB"
+
+private def nodeOpNamesArr : Array String :=
+  (nodeOpNamesCsv.splitOn ",").toArray
+
+public def NodeOp.reprPrec (op : NodeOp) (_ : Nat) : Std.Format :=
+  Std.Format.text ("LeanQbe.T.Examples.Cpc.Stage1.NodeOp." ++ nodeOpNamesArr.getD op.ctorIdx "")
+
+public instance : Repr NodeOp := ⟨NodeOp.reprPrec⟩
 
 namespace NodeOp
 
 /-- Canonical `Cpc.Wire.NodeOp` wire code (`u16` widened to `UInt32`), disambiguating
 Int vs Real arithmetic operators by `isReal` (eliminating `Stage1` vs `Wire.Opcodes` drift). -/
 public def toWireCode (op : NodeOp) (isReal : Bool := false) : UInt32 :=
-  match op with
-  | .symRef => Wire.NodeOp.symRef.toUInt16.toUInt32
-  | .symApp => Wire.NodeOp.symApp.toUInt16.toUInt32
-  | .boolTrue => Wire.NodeOp.boolTrue.toUInt16.toUInt32
-  | .boolFalse => Wire.NodeOp.boolFalse.toUInt16.toUInt32
-  | .intPos => Wire.NodeOp.intPos.toUInt16.toUInt32
-  | .intNeg => Wire.NodeOp.intNeg.toUInt16.toUInt32
-  | .ratPos | .ratNeg => Wire.NodeOp.realLit.toUInt16.toUInt32
-  | .bvLit => Wire.NodeOp.bvLit.toUInt16.toUInt32
-  | .strLit => Wire.NodeOp.strLit.toUInt16.toUInt32
-  | .not => Wire.NodeOp.not.toUInt16.toUInt32
-  | .and => Wire.NodeOp.and.toUInt16.toUInt32
-  | .or => Wire.NodeOp.or.toUInt16.toUInt32
-  | .xor => Wire.NodeOp.xor.toUInt16.toUInt32
-  | .implies => Wire.NodeOp.implies.toUInt16.toUInt32
-  | .eq => Wire.NodeOp.eq.toUInt16.toUInt32
-  | .distinct => Wire.NodeOp.distinct.toUInt16.toUInt32
-  | .ite => Wire.NodeOp.ite.toUInt16.toUInt32
-  | .neg => (if isReal then Wire.NodeOp.realNegOp else Wire.NodeOp.intNegOp).toUInt16.toUInt32
-  | .abs => (if isReal then Wire.NodeOp.realAbs else Wire.NodeOp.intAbs).toUInt16.toUInt32
-  | .add => (if isReal then Wire.NodeOp.realAdd else Wire.NodeOp.intAdd).toUInt16.toUInt32
-  | .sub => (if isReal then Wire.NodeOp.realSub else Wire.NodeOp.intSub).toUInt16.toUInt32
-  | .mul => (if isReal then Wire.NodeOp.realMul else Wire.NodeOp.intMul).toUInt16.toUInt32
-  | .intDiv => Wire.NodeOp.intDiv.toUInt16.toUInt32
-  | .intMod => Wire.NodeOp.intMod.toUInt16.toUInt32
-  | .intDivTotal => Wire.NodeOp.intDivTotal.toUInt16.toUInt32
-  | .intModTotal => Wire.NodeOp.intModTotal.toUInt16.toUInt32
-  | .realDiv => Wire.NodeOp.realDiv.toUInt16.toUInt32
-  | .realDivTotal => Wire.NodeOp.realDivTotal.toUInt16.toUInt32
-  | .lt => (if isReal then Wire.NodeOp.realLt else Wire.NodeOp.intLt).toUInt16.toUInt32
-  | .le => (if isReal then Wire.NodeOp.realLe else Wire.NodeOp.intLe).toUInt16.toUInt32
-  | .gt => (if isReal then Wire.NodeOp.realGt else Wire.NodeOp.intGt).toUInt16.toUInt32
-  | .ge => (if isReal then Wire.NodeOp.realGe else Wire.NodeOp.intGe).toUInt16.toUInt32
-  | .toReal => Wire.NodeOp.toReal.toUInt16.toUInt32
-  | .toInt => Wire.NodeOp.toInt.toUInt16.toUInt32
-  | .isInt => Wire.NodeOp.isInt.toUInt16.toUInt32
-  | .intPow2 => Wire.NodeOp.intPow2.toUInt16.toUInt32
-  | .intLog2 => Wire.NodeOp.intLog2.toUInt16.toUInt32
-  | .intIsPow2 => Wire.NodeOp.intIsPow2.toUInt16.toUInt32
-  | .intDivByZero => Wire.NodeOp.intDivByZero.toUInt16.toUInt32
-  | .intModByZero => Wire.NodeOp.modByZero.toUInt16.toUInt32
-  | .bvSize => Wire.NodeOp.bvSize.toUInt16.toUInt32
-  | .bvNot => Wire.NodeOp.bvnot.toUInt16.toUInt32
-  | .bvNeg => Wire.NodeOp.bvneg.toUInt16.toUInt32
-  | .bvAnd => Wire.NodeOp.bvand.toUInt16.toUInt32
-  | .bvOr => Wire.NodeOp.bvor.toUInt16.toUInt32
-  | .bvXor => Wire.NodeOp.bvxor.toUInt16.toUInt32
-  | .bvNand => Wire.NodeOp.bvnand.toUInt16.toUInt32
-  | .bvNor => Wire.NodeOp.bvnor.toUInt16.toUInt32
-  | .bvXnor => Wire.NodeOp.bvxnor.toUInt16.toUInt32
-  | .bvAdd => Wire.NodeOp.bvadd.toUInt16.toUInt32
-  | .bvSub => Wire.NodeOp.bvsub.toUInt16.toUInt32
-  | .bvMul => Wire.NodeOp.bvmul.toUInt16.toUInt32
-  | .bvUdiv => Wire.NodeOp.bvudiv.toUInt16.toUInt32
-  | .bvUrem => Wire.NodeOp.bvurem.toUInt16.toUInt32
-  | .bvSdiv => Wire.NodeOp.bvsdiv.toUInt16.toUInt32
-  | .bvSrem => Wire.NodeOp.bvsrem.toUInt16.toUInt32
-  | .bvSmod => Wire.NodeOp.bvsmod.toUInt16.toUInt32
-  | .bvShl => Wire.NodeOp.bvshl.toUInt16.toUInt32
-  | .bvLshr => Wire.NodeOp.bvlshr.toUInt16.toUInt32
-  | .bvAshr => Wire.NodeOp.bvashr.toUInt16.toUInt32
-  | .bvComp => Wire.NodeOp.bvcomp.toUInt16.toUInt32
-  | .bvConcat => Wire.NodeOp.bvconcat.toUInt16.toUInt32
-  | .bvUlt => Wire.NodeOp.bvult.toUInt16.toUInt32
-  | .bvUle => Wire.NodeOp.bvule.toUInt16.toUInt32
-  | .bvUgt => Wire.NodeOp.bvugt.toUInt16.toUInt32
-  | .bvUge => Wire.NodeOp.bvuge.toUInt16.toUInt32
-  | .bvSlt => Wire.NodeOp.bvslt.toUInt16.toUInt32
-  | .bvSle => Wire.NodeOp.bvsle.toUInt16.toUInt32
-  | .bvSgt => Wire.NodeOp.bvsgt.toUInt16.toUInt32
-  | .bvSge => Wire.NodeOp.bvsge.toUInt16.toUInt32
-  | .bvUaddo => Wire.NodeOp.bvuaddo.toUInt16.toUInt32
-  | .bvSaddo => Wire.NodeOp.bvsaddo.toUInt16.toUInt32
-  | .bvUsubo => Wire.NodeOp.bvusubo.toUInt16.toUInt32
-  | .bvSsubo => Wire.NodeOp.bvssubo.toUInt16.toUInt32
-  | .bvUmulo => Wire.NodeOp.bvumulo.toUInt16.toUInt32
-  | .bvSmulo => Wire.NodeOp.bvsmulo.toUInt16.toUInt32
-  | .bvSdivo => Wire.NodeOp.bvsdivo.toUInt16.toUInt32
-  | .bvNego => Wire.NodeOp.bvnego.toUInt16.toUInt32
-  | .bvExtract => Wire.NodeOp.bvextract.toUInt16.toUInt32
-  | .bvZeroExt => Wire.NodeOp.bvZeroExtend.toUInt16.toUInt32
-  | .bvSignExt => Wire.NodeOp.bvSignExtend.toUInt16.toUInt32
-  | .bvRepeat => Wire.NodeOp.bvRepeat.toUInt16.toUInt32
-  | .bvRotateLeft => Wire.NodeOp.bvRotateLeft.toUInt16.toUInt32
-  | .bvRotateRight => Wire.NodeOp.bvRotateRight.toUInt16.toUInt32
-  | .intToBv => Wire.NodeOp.intToBv.toUInt16.toUInt32
-  | .ubvToInt => Wire.NodeOp.ubvToInt.toUInt16.toUInt32
-  | .sbvToInt => Wire.NodeOp.sbvToInt.toUInt16.toUInt32
-  | .select => Wire.NodeOp.arraySelect.toUInt16.toUInt32
-  | .store => Wire.NodeOp.arrayStore.toUInt16.toUInt32
-  | .arrayConst => Wire.NodeOp.arrayConst.toUInt16.toUInt32
-  | .arrayDeqDiff => Wire.NodeOp.arrayDeqDiff.toUInt16.toUInt32
-  | .seqEmpty => Wire.NodeOp.seqEmpty.toUInt16.toUInt32
-  | .seqUnit => Wire.NodeOp.seqUnit.toUInt16.toUInt32
-  | .seqLen => Wire.NodeOp.seqLen.toUInt16.toUInt32
-  | .seqConcat => Wire.NodeOp.seqConcat.toUInt16.toUInt32
-  | .seqAt => Wire.NodeOp.seqAt.toUInt16.toUInt32
-  | .seqNth => Wire.NodeOp.seqNth.toUInt16.toUInt32
-  | .seqExtract => Wire.NodeOp.seqExtract.toUInt16.toUInt32
-  | .seqReplace => Wire.NodeOp.seqReplace.toUInt16.toUInt32
-  | .seqReplaceAll => Wire.NodeOp.seqReplaceAll.toUInt16.toUInt32
-  | .seqIndexof => Wire.NodeOp.seqIndexOf.toUInt16.toUInt32
-  | .seqContains => Wire.NodeOp.seqContains.toUInt16.toUInt32
-  | .seqPrefixOf => Wire.NodeOp.seqPrefixOf.toUInt16.toUInt32
-  | .seqSuffixOf => Wire.NodeOp.seqSuffixOf.toUInt16.toUInt32
-  | .seqRev => Wire.NodeOp.seqRev.toUInt16.toUInt32
-  | .seqUpdate => Wire.NodeOp.seqUpdate.toUInt16.toUInt32
-  | .strLt => Wire.NodeOp.strLt.toUInt16.toUInt32
-  | .strLe => Wire.NodeOp.strLe.toUInt16.toUInt32
-  | .strToCode => Wire.NodeOp.strToCode.toUInt16.toUInt32
-  | .strFromCode => Wire.NodeOp.strFromCode.toUInt16.toUInt32
-  | .strToInt => Wire.NodeOp.strToInt.toUInt16.toUInt32
-  | .strFromInt => Wire.NodeOp.strFromInt.toUInt16.toUInt32
-  | .strIsDigit => Wire.NodeOp.strIsDigit.toUInt16.toUInt32
-  | .strToLower => Wire.NodeOp.strToLower.toUInt16.toUInt32
-  | .strToUpper => Wire.NodeOp.strToUpper.toUInt16.toUInt32
-  | .purify => Wire.NodeOp.purify.toUInt16.toUInt32
-  | .forallB => Wire.NodeOp.forallOp.toUInt16.toUInt32
-  | .existsB => Wire.NodeOp.existsOp.toUInt16.toUInt32
-  | .lambdaB => Wire.NodeOp.lambdaOp.toUInt16.toUInt32
-  -- Stage-1 surface-only ops outside Phase-0 `Wire.NodeOp` (non-colliding high block)
-  | .charLit => 0x00F0
-  | .intDivisible => 0x00F1
-  | .atBv => 0x00F2
-  | .bvIte => 0x00F3
+  (NodeOp.casesOn (motive := fun _ => UInt16) op
+    Wire.NodeOp.symRef.toUInt16 Wire.NodeOp.symApp.toUInt16 Wire.NodeOp.boolTrue.toUInt16
+    Wire.NodeOp.boolFalse.toUInt16 Wire.NodeOp.intPos.toUInt16 Wire.NodeOp.intNeg.toUInt16
+    Wire.NodeOp.realLit.toUInt16 Wire.NodeOp.realLit.toUInt16 Wire.NodeOp.bvLit.toUInt16
+    Wire.NodeOp.strLit.toUInt16 (0x00F0 : UInt16) Wire.NodeOp.not.toUInt16
+    Wire.NodeOp.and.toUInt16 Wire.NodeOp.or.toUInt16 Wire.NodeOp.xor.toUInt16
+    Wire.NodeOp.implies.toUInt16 Wire.NodeOp.eq.toUInt16 Wire.NodeOp.distinct.toUInt16
+    Wire.NodeOp.ite.toUInt16
+    (if isReal then Wire.NodeOp.realNegOp else Wire.NodeOp.intNegOp).toUInt16
+    (if isReal then Wire.NodeOp.realAdd else Wire.NodeOp.intAdd).toUInt16
+    (if isReal then Wire.NodeOp.realSub else Wire.NodeOp.intSub).toUInt16
+    (if isReal then Wire.NodeOp.realMul else Wire.NodeOp.intMul).toUInt16
+    Wire.NodeOp.intDiv.toUInt16 Wire.NodeOp.intMod.toUInt16 Wire.NodeOp.intDivTotal.toUInt16
+    Wire.NodeOp.intModTotal.toUInt16 Wire.NodeOp.realDiv.toUInt16
+    Wire.NodeOp.realDivTotal.toUInt16
+    (if isReal then Wire.NodeOp.realAbs else Wire.NodeOp.intAbs).toUInt16
+    (if isReal then Wire.NodeOp.realLt else Wire.NodeOp.intLt).toUInt16
+    (if isReal then Wire.NodeOp.realLe else Wire.NodeOp.intLe).toUInt16
+    (if isReal then Wire.NodeOp.realGt else Wire.NodeOp.intGt).toUInt16
+    (if isReal then Wire.NodeOp.realGe else Wire.NodeOp.intGe).toUInt16
+    Wire.NodeOp.toReal.toUInt16 Wire.NodeOp.toInt.toUInt16 Wire.NodeOp.isInt.toUInt16
+    (0x00F1 : UInt16) Wire.NodeOp.intPow2.toUInt16 Wire.NodeOp.intLog2.toUInt16
+    Wire.NodeOp.intIsPow2.toUInt16 Wire.NodeOp.intDivByZero.toUInt16
+    Wire.NodeOp.modByZero.toUInt16 (0x00F2 : UInt16) Wire.NodeOp.bvSize.toUInt16
+    Wire.NodeOp.bvnot.toUInt16 Wire.NodeOp.bvneg.toUInt16 Wire.NodeOp.bvand.toUInt16
+    Wire.NodeOp.bvor.toUInt16 Wire.NodeOp.bvxor.toUInt16 Wire.NodeOp.bvnand.toUInt16
+    Wire.NodeOp.bvnor.toUInt16 Wire.NodeOp.bvxnor.toUInt16 Wire.NodeOp.bvadd.toUInt16
+    Wire.NodeOp.bvsub.toUInt16 Wire.NodeOp.bvmul.toUInt16 Wire.NodeOp.bvudiv.toUInt16
+    Wire.NodeOp.bvurem.toUInt16 Wire.NodeOp.bvsdiv.toUInt16 Wire.NodeOp.bvsrem.toUInt16
+    Wire.NodeOp.bvsmod.toUInt16 Wire.NodeOp.bvshl.toUInt16 Wire.NodeOp.bvlshr.toUInt16
+    Wire.NodeOp.bvashr.toUInt16 Wire.NodeOp.bvcomp.toUInt16 Wire.NodeOp.bvconcat.toUInt16
+    (0x00F3 : UInt16) Wire.NodeOp.bvult.toUInt16 Wire.NodeOp.bvule.toUInt16
+    Wire.NodeOp.bvugt.toUInt16 Wire.NodeOp.bvuge.toUInt16 Wire.NodeOp.bvslt.toUInt16
+    Wire.NodeOp.bvsle.toUInt16 Wire.NodeOp.bvsgt.toUInt16 Wire.NodeOp.bvsge.toUInt16
+    Wire.NodeOp.bvuaddo.toUInt16 Wire.NodeOp.bvsaddo.toUInt16 Wire.NodeOp.bvusubo.toUInt16
+    Wire.NodeOp.bvssubo.toUInt16 Wire.NodeOp.bvumulo.toUInt16 Wire.NodeOp.bvsmulo.toUInt16
+    Wire.NodeOp.bvsdivo.toUInt16 Wire.NodeOp.bvnego.toUInt16 Wire.NodeOp.bvextract.toUInt16
+    Wire.NodeOp.bvZeroExtend.toUInt16 Wire.NodeOp.bvSignExtend.toUInt16
+    Wire.NodeOp.bvRepeat.toUInt16 Wire.NodeOp.bvRotateLeft.toUInt16
+    Wire.NodeOp.bvRotateRight.toUInt16 Wire.NodeOp.intToBv.toUInt16 Wire.NodeOp.ubvToInt.toUInt16
+    Wire.NodeOp.sbvToInt.toUInt16 Wire.NodeOp.arraySelect.toUInt16
+    Wire.NodeOp.arrayStore.toUInt16 Wire.NodeOp.arrayConst.toUInt16
+    Wire.NodeOp.arrayDeqDiff.toUInt16 Wire.NodeOp.seqEmpty.toUInt16 Wire.NodeOp.seqUnit.toUInt16
+    Wire.NodeOp.seqLen.toUInt16 Wire.NodeOp.seqConcat.toUInt16 Wire.NodeOp.seqAt.toUInt16
+    Wire.NodeOp.seqNth.toUInt16 Wire.NodeOp.seqExtract.toUInt16 Wire.NodeOp.seqReplace.toUInt16
+    Wire.NodeOp.seqReplaceAll.toUInt16 Wire.NodeOp.seqIndexOf.toUInt16
+    Wire.NodeOp.seqContains.toUInt16 Wire.NodeOp.seqPrefixOf.toUInt16
+    Wire.NodeOp.seqSuffixOf.toUInt16 Wire.NodeOp.seqRev.toUInt16 Wire.NodeOp.seqUpdate.toUInt16
+    Wire.NodeOp.strLt.toUInt16 Wire.NodeOp.strLe.toUInt16 Wire.NodeOp.strToCode.toUInt16
+    Wire.NodeOp.strFromCode.toUInt16 Wire.NodeOp.strToInt.toUInt16
+    Wire.NodeOp.strFromInt.toUInt16 Wire.NodeOp.strIsDigit.toUInt16
+    Wire.NodeOp.strToLower.toUInt16 Wire.NodeOp.strToUpper.toUInt16 Wire.NodeOp.purify.toUInt16
+    Wire.NodeOp.forallOp.toUInt16 Wire.NodeOp.existsOp.toUInt16
+    Wire.NodeOp.lambdaOp.toUInt16).toUInt32
 
 /-- Canonical wire opcode (`< 0x10000`) for `NodeOp` (defaults to Int for polymorphic arith). -/
 public def toCode (op : NodeOp) : UInt32 :=
@@ -389,7 +343,7 @@ public structure RawSymRec where
   argSorts : Array UInt32
   resSort : UInt32
   inProbDecl : Bool := false
-  deriving BEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Structural payload of a DAG node prior to `PROB`/`CERT` pool & limb layout. -/
 public inductive NodePayload where
@@ -400,7 +354,7 @@ public inductive NodePayload where
   | literal (limbs : Array UInt64)
   | symRef (symId : UInt32)
   | symApp (symId : UInt32) (args : Array UInt32)
-  deriving BEq, Hashable, Repr, Inhabited
+  deriving BEq, Hashable, Inhabited
 
 namespace NodePayload
 
@@ -429,7 +383,7 @@ public structure NodeKey where
   op : NodeOp
   sortId : UInt32
   payload : NodePayload
-  deriving BEq, Hashable, Repr, Inhabited
+  deriving BEq, Hashable, Inhabited
 
 /-- Convert a non-negative `Nat` magnitude to canonical little-endian `u64` limbs (`0` -> `#[]`,
 `n > 0` -> limbs with nonzero top limb). -/
@@ -496,15 +450,25 @@ public def nodeSort? (a : DagArena) (tid : UInt32) : Option UInt32 :=
 /-- Extract the non-negative `Nat` value of an `INT_POS` literal node, if `tid` is one. -/
 public def nonNegIntLit? (a : DagArena) (tid : UInt32) : Option Nat :=
   match a.nodes[tid.toNat]? with
-  | some { op := .intPos, payload := .literal limbs, .. } => some (limbsLEToNat limbs)
-  | _ => none
+  | some n =>
+    if n.op == .intPos then
+      match n.payload with
+      | .literal limbs => some (limbsLEToNat limbs)
+      | _ => none
+    else none
+  | none => none
 
 /-- Extract the `Bool` constant value of `boolTrue` / `boolFalse`, if `tid` is one. -/
 public def boolLit? (a : DagArena) (tid : UInt32) : Option Bool :=
   match a.nodes[tid.toNat]? with
-  | some { op := .boolTrue, payload := .inline0, .. } => some true
-  | some { op := .boolFalse, payload := .inline0, .. } => some false
-  | _ => none
+  | some n =>
+    match n.payload with
+    | .inline0 =>
+      if n.op == .boolTrue then some true
+      else if n.op == .boolFalse then some false
+      else none
+    | _ => none
+  | none => none
 
 /-- Append a declared or bound symbol (`FUN` or `VAR`), returning its raw `SymId`. -/
 public def addSym (a : DagArena) (rec : RawSymRec) : DagArena × UInt32 :=
@@ -512,7 +476,7 @@ public def addSym (a : DagArena) (rec : RawSymRec) : DagArena × UInt32 :=
   ({ a with syms := a.syms.push rec }, symId)
 
 /-- Intern an arbitrary pre-validated `NodeKey` in `O(1)` amortized time. -/
-public def internKey (a : DagArena) (k : NodeKey) : DagArena × UInt32 :=
+private def internKey (a : DagArena) (k : NodeKey) : DagArena × UInt32 :=
   match a.nodeMap[k]? with
   | some tid => (a, tid)
   | none =>
@@ -604,7 +568,7 @@ public def internSymApp (a : DagArena) (symId : UInt32) (args : Array UInt32) :
 end DagArena
 
 /-- Build the inline/pooled `NodePayload` from a flat array of child `TermId`s. -/
-public def mkOpPayload (children : Array UInt32) : NodePayload :=
+private def mkOpPayload (children : Array UInt32) : NodePayload :=
   if children.size == 0 then
     .inline0
   else if children.size == 1 then
@@ -652,96 +616,95 @@ private def inferCoreAndArithSort (a : DagArena) (op : NodeOp)
   let (a, boolSid) := a.internSort .bool
   let (a, intSid) := a.internSort .int
   let (a, realSid) := a.internSort .real
-  match op with
-  | .not =>
+  if op == .not then
     expectArity children 1 "not"
     if childSids[0]! != boolSid then throw "'not' expects Bool"
     return some (a, boolSid)
-  | .and | .or | .xor =>
+  else if op == .and || op == .or || op == .xor then
     expectMinArity children 2 "bool-nary"
     let s ← expectAllSameSort childSids "bool-nary"
     if s != boolSid then throw "boolean connective expects Bool arguments"
     return some (a, boolSid)
-  | .implies =>
+  else if op == .implies then
     expectArity children 2 "=>"
     if childSids[0]! != boolSid || childSids[1]! != boolSid then
       throw "'=>' expects two Bool arguments"
     return some (a, boolSid)
-  | .eq | .distinct =>
+  else if op == .eq || op == .distinct then
     expectMinArity children 2 "eq/distinct"
     let _ ← expectAllSameSort childSids "eq/distinct"
     return some (a, boolSid)
-  | .ite =>
+  else if op == .ite then
     expectArity children 3 "ite"
     if childSids[0]! != boolSid then throw "'ite' condition must be Bool"
     if childSids[1]! != childSids[2]! then throw "'ite' branch sorts differ"
     return some (a, childSids[1]!)
-  | .neg | .abs =>
+  else if op == .neg || op == .abs then
     expectArity children 1 "neg/abs"
     let s := childSids[0]!
     if s != intSid && s != realSid then throw "unary arithmetic expects Int or Real"
     return some (a, s)
-  | .add | .mul =>
+  else if op == .add || op == .mul then
     expectMinArity children 2 "add/mul"
     let s ← expectAllSameSort childSids "add/mul"
     if s != intSid && s != realSid then throw "'+'/'*' expects Int or Real"
     return some (a, s)
-  | .sub =>
+  else if op == .sub then
     expectArity children 2 "-"
     let s ← expectAllSameSort childSids "-"
     if s != intSid && s != realSid then throw "'-' expects Int or Real"
     return some (a, s)
-  | .intDiv | .intMod | .intDivTotal | .intModTotal =>
+  else if op == .intDiv || op == .intMod || op == .intDivTotal || op == .intModTotal then
     expectArity children 2 "div/mod"
     if childSids[0]! != intSid || childSids[1]! != intSid then
       throw "integer div/mod expects Int arguments"
     return some (a, intSid)
-  | .realDiv | .realDivTotal =>
+  else if op == .realDiv || op == .realDivTotal then
     expectArity children 2 "/"
     if childSids[0]! != realSid || childSids[1]! != realSid then
       throw "real '/' expects Real arguments"
     return some (a, realSid)
-  | .lt | .le | .gt | .ge =>
+  else if op == .lt || op == .le || op == .gt || op == .ge then
     expectArity children 2 "arith-cmp"
     let s ← expectAllSameSort childSids "arith-cmp"
     if s != intSid && s != realSid then throw "arithmetic comparison expects Int or Real"
     return some (a, boolSid)
-  | .toReal =>
+  else if op == .toReal then
     expectArity children 1 "to_real"
     if childSids[0]! != intSid then throw "'to_real' expects Int"
     return some (a, realSid)
-  | .toInt =>
+  else if op == .toInt then
     expectArity children 1 "to_int"
     if childSids[0]! != realSid then throw "'to_int' expects Real"
     return some (a, intSid)
-  | .isInt =>
+  else if op == .isInt then
     expectArity children 1 "is_int"
     if childSids[0]! != realSid then throw "'is_int' expects Real"
     return some (a, boolSid)
-  | .intDivisible =>
+  else if op == .intDivisible then
     expectArity children 2 "divisible"
     let some n := a.nonNegIntLit? children[0]!
       | throw "'divisible' expects a positive numeral index"
     if n == 0 || childSids[1]! != intSid then
       throw "'divisible' requires positive divisor and Int argument"
     return some (a, boolSid)
-  | .intPow2 | .intLog2 | .intDivByZero | .intModByZero =>
+  else if op == .intPow2 || op == .intLog2 || op == .intDivByZero || op == .intModByZero then
     expectArity children 1 "int-unop"
     if childSids[0]! != intSid then throw "integer unary operator expects Int"
     return some (a, intSid)
-  | .intIsPow2 =>
+  else if op == .intIsPow2 then
     expectArity children 1 "int.ispow2"
     if childSids[0]! != intSid then throw "'int.ispow2' expects Int"
     return some (a, boolSid)
-  | _ => return none
+  else
+    return none
 
 private def inferBvSort (a : DagArena) (op : NodeOp)
     (children : Array UInt32) (childSids : Array UInt32) :
     Except String (Option (DagArena × UInt32)) := do
   let (a, boolSid) := a.internSort .bool
   let (a, intSid) := a.internSort .int
-  match op with
-  | .atBv =>
+  if op == .atBv then
     expectArity children 2 "@bv"
     if childSids[0]! != intSid then throw "'@bv' value must have Int sort"
     let some w := a.nonNegIntLit? children[1]!
@@ -749,37 +712,37 @@ private def inferBvSort (a : DagArena) (op : NodeOp)
     if w == 0 || w > maxBvWidth then throw s!"'@bv' width out of range: {w}"
     let (a, bvSid) := a.internSort (.bv w.toUInt32)
     return some (a, bvSid)
-  | .bvSize | .ubvToInt | .sbvToInt =>
+  else if op == .bvSize || op == .ubvToInt || op == .sbvToInt then
     expectArity children 1 "bv->int"
     let _ ← expectBvSort a childSids[0]! "bv->int"
     return some (a, intSid)
-  | .bvNot | .bvNeg =>
+  else if op == .bvNot || op == .bvNeg then
     expectArity children 1 "bvnot/bvneg"
     let _ ← expectBvSort a childSids[0]! "bvnot/bvneg"
     return some (a, childSids[0]!)
-  | .bvNego =>
+  else if op == .bvNego then
     expectArity children 1 "bvnego"
     let _ ← expectBvSort a childSids[0]! "bvnego"
     return some (a, boolSid)
-  | .bvAnd | .bvOr | .bvXor | .bvAdd | .bvMul =>
+  else if op == .bvAnd || op == .bvOr || op == .bvXor || op == .bvAdd || op == .bvMul then
     expectMinArity children 2 "bv-nary"
     let s ← expectAllSameSort childSids "bv-nary"
     let _ ← expectBvSort a s "bv-nary"
     return some (a, s)
-  | .bvNand | .bvNor | .bvXnor | .bvSub
-  | .bvUdiv | .bvUrem | .bvSdiv | .bvSrem | .bvSmod
-  | .bvShl | .bvLshr | .bvAshr =>
+  else if op == .bvNand || op == .bvNor || op == .bvXnor || op == .bvSub ||
+      op == .bvUdiv || op == .bvUrem || op == .bvSdiv || op == .bvSrem || op == .bvSmod ||
+      op == .bvShl || op == .bvLshr || op == .bvAshr then
     expectArity children 2 "bv-binop"
     let s ← expectAllSameSort childSids "bv-binop"
     let _ ← expectBvSort a s "bv-binop"
     return some (a, s)
-  | .bvComp =>
+  else if op == .bvComp then
     expectArity children 2 "bvcomp"
     let s ← expectAllSameSort childSids "bvcomp"
     let _ ← expectBvSort a s "bvcomp"
     let (a, bv1Sid) := a.internSort (.bv 1)
     return some (a, bv1Sid)
-  | .bvConcat =>
+  else if op == .bvConcat then
     expectMinArity children 2 "concat"
     let mut totalW : Nat := 0
     for sid in childSids do
@@ -789,19 +752,21 @@ private def inferBvSort (a : DagArena) (op : NodeOp)
       throw s!"'concat' result width out of range: {totalW}"
     let (a, resSid) := a.internSort (.bv totalW.toUInt32)
     return some (a, resSid)
-  | .bvIte =>
+  else if op == .bvIte then
     expectArity children 3 "bvite"
     let cw ← expectBvSort a childSids[0]! "bvite"
     if cw != 1 then throw "'bvite' condition must have sort (_ BitVec 1)"
     if childSids[1]! != childSids[2]! then throw "'bvite' branch sorts differ"
     return some (a, childSids[1]!)
-  | .bvUlt | .bvUle | .bvUgt | .bvUge | .bvSlt | .bvSle | .bvSgt | .bvSge
-  | .bvUaddo | .bvSaddo | .bvUsubo | .bvSsubo | .bvUmulo | .bvSmulo | .bvSdivo =>
+  else if op == .bvUlt || op == .bvUle || op == .bvUgt || op == .bvUge ||
+      op == .bvSlt || op == .bvSle || op == .bvSgt || op == .bvSge ||
+      op == .bvUaddo || op == .bvSaddo || op == .bvUsubo || op == .bvSsubo ||
+      op == .bvUmulo || op == .bvSmulo || op == .bvSdivo then
     expectArity children 2 "bv-pred"
     let s ← expectAllSameSort childSids "bv-pred"
     let _ ← expectBvSort a s "bv-pred"
     return some (a, boolSid)
-  | .bvExtract =>
+  else if op == .bvExtract then
     expectArity children 3 "extract"
     let some hi := a.nonNegIntLit? children[0]! | throw "'extract' high index must be numeral"
     let some lo := a.nonNegIntLit? children[1]! | throw "'extract' low index must be numeral"
@@ -810,33 +775,34 @@ private def inferBvSort (a : DagArena) (op : NodeOp)
       throw s!"invalid 'extract {hi} {lo}' on BitVec of width {w}"
     let (a, resSid) := a.internSort (.bv (hi - lo + 1).toUInt32)
     return some (a, resSid)
-  | .bvZeroExt | .bvSignExt =>
+  else if op == .bvZeroExt || op == .bvSignExt then
     expectArity children 2 "zero/sign_extend"
     let some k := a.nonNegIntLit? children[0]! | throw "extend count must be numeral"
     let w ← expectBvSort a childSids[1]! "zero/sign_extend"
     if w + k > maxBvWidth then throw "extended BitVec width exceeds maxBvWidth"
     let (a, resSid) := a.internSort (.bv (w + k).toUInt32)
     return some (a, resSid)
-  | .bvRepeat =>
+  else if op == .bvRepeat then
     expectArity children 2 "repeat"
     let some k := a.nonNegIntLit? children[0]! | throw "'repeat' count must be numeral"
     let w ← expectBvSort a childSids[1]! "repeat"
     if k == 0 || k * w > maxBvWidth then throw s!"invalid 'repeat {k}' at width {w}"
     let (a, resSid) := a.internSort (.bv (k * w).toUInt32)
     return some (a, resSid)
-  | .bvRotateLeft | .bvRotateRight =>
+  else if op == .bvRotateLeft || op == .bvRotateRight then
     expectArity children 2 "rotate"
     let some _ := a.nonNegIntLit? children[0]! | throw "rotate count must be numeral"
     let _ ← expectBvSort a childSids[1]! "rotate"
     return some (a, childSids[1]!)
-  | .intToBv =>
+  else if op == .intToBv then
     expectArity children 2 "int_to_bv"
     let some w := a.nonNegIntLit? children[0]! | throw "'int_to_bv' width must be numeral"
     if w == 0 || w > maxBvWidth then throw s!"'int_to_bv' width out of range: {w}"
     if childSids[1]! != intSid then throw "'int_to_bv' argument must have Int sort"
     let (a, resSid) := a.internSort (.bv w.toUInt32)
     return some (a, resSid)
-  | _ => return none
+  else
+    return none
 
 private def inferArraySeqBinderSort (a : DagArena) (op : NodeOp) (hintSort? : Option UInt32)
     (children : Array UInt32) (childSids : Array UInt32) :
@@ -845,15 +811,14 @@ private def inferArraySeqBinderSort (a : DagArena) (op : NodeOp) (hintSort? : Op
   let (a, intSid) := a.internSort .int
   let (a, charSid) := a.internSort .char
   let (a, strSid) := a.internSort (.seq charSid)
-  match op with
-  | .select =>
+  if op == .select then
     expectArity children 2 "select"
     match a.sortDesc? childSids[0]! with
     | some (.array idxSid elemSid) =>
       if childSids[1]! != idxSid then throw "'select' index sort mismatch"
       return (a, elemSid)
     | _ => throw "'select' first argument must have Array sort"
-  | .store =>
+  else if op == .store then
     expectArity children 3 "store"
     match a.sortDesc? childSids[0]! with
     | some (.array idxSid elemSid) =>
@@ -861,7 +826,7 @@ private def inferArraySeqBinderSort (a : DagArena) (op : NodeOp) (hintSort? : Op
         throw "'store' index/value sort mismatch"
       return (a, childSids[0]!)
     | _ => throw "'store' first argument must have Array sort"
-  | .arrayConst =>
+  else if op == .arrayConst then
     expectArity children 1 "as const Array"
     let some arrSid := hintSort? | throw "'as const' requires explicit target Array sort"
     match a.sortDesc? arrSid with
@@ -869,119 +834,124 @@ private def inferArraySeqBinderSort (a : DagArena) (op : NodeOp) (hintSort? : Op
       if childSids[0]! != elemSid then throw "'as const' value sort mismatch"
       return (a, arrSid)
     | _ => throw "'as const' target sort must be an Array sort"
-  | .arrayDeqDiff =>
+  else if op == .arrayDeqDiff then
     expectArity children 2 "@array_deq_diff"
     if childSids[0]! != childSids[1]! then throw "'@array_deq_diff' array sorts differ"
     match a.sortDesc? childSids[0]! with
     | some (.array idxSid _) => return (a, idxSid)
     | _ => throw "'@array_deq_diff' expects Array arguments"
-  | .seqEmpty =>
+  else if op == .seqEmpty then
     expectArity children 0 "seq.empty"
     let targetSid := hintSort?.getD strSid
     let _ ← expectSeqElemSort a targetSid "seq.empty"
     return (a, targetSid)
-  | .seqUnit =>
+  else if op == .seqUnit then
     expectArity children 1 "seq.unit"
     let (a, seqSid) := a.internSort (.seq childSids[0]!)
     return (a, seqSid)
-  | .seqLen =>
+  else if op == .seqLen then
     expectArity children 1 "str.len/seq.len"
     let _ ← expectSeqElemSort a childSids[0]! "seq.len"
     return (a, intSid)
-  | .seqRev =>
+  else if op == .seqRev then
     expectArity children 1 "str.rev/seq.rev"
     let _ ← expectSeqElemSort a childSids[0]! "seq.rev"
     return (a, childSids[0]!)
-  | .seqConcat =>
+  else if op == .seqConcat then
     expectMinArity children 2 "str.++/seq.++"
     let s ← expectAllSameSort childSids "seq.++"
     let _ ← expectSeqElemSort a s "seq.++"
     return (a, s)
-  | .seqAt =>
+  else if op == .seqAt then
     expectArity children 2 "str.at/seq.at"
     let _ ← expectSeqElemSort a childSids[0]! "seq.at"
     if childSids[1]! != intSid then throw "'seq.at' index must be Int"
     return (a, childSids[0]!)
-  | .seqNth =>
+  else if op == .seqNth then
     expectArity children 2 "seq.nth"
     let elemSid ← expectSeqElemSort a childSids[0]! "seq.nth"
     if childSids[1]! != intSid then throw "'seq.nth' index must be Int"
     return (a, elemSid)
-  | .seqExtract =>
+  else if op == .seqExtract then
     expectArity children 3 "str.substr/seq.extract"
     let _ ← expectSeqElemSort a childSids[0]! "seq.extract"
     if childSids[1]! != intSid || childSids[2]! != intSid then
       throw "'seq.extract' offset/length must be Int"
     return (a, childSids[0]!)
-  | .seqReplace | .seqReplaceAll =>
+  else if op == .seqReplace || op == .seqReplaceAll then
     expectArity children 3 "str.replace"
     let s ← expectAllSameSort childSids "str.replace"
     let _ ← expectSeqElemSort a s "str.replace"
     return (a, s)
-  | .seqIndexof =>
+  else if op == .seqIndexof then
     expectArity children 3 "str.indexof"
     let _ ← expectSeqElemSort a childSids[0]! "str.indexof"
     if childSids[0]! != childSids[1]! || childSids[2]! != intSid then
       throw "'str.indexof' sort mismatch"
     return (a, intSid)
-  | .seqContains | .seqPrefixOf | .seqSuffixOf =>
+  else if op == .seqContains || op == .seqPrefixOf || op == .seqSuffixOf then
     expectArity children 2 "seq-pred2"
     let s ← expectAllSameSort childSids "seq-pred2"
     let _ ← expectSeqElemSort a s "seq-pred2"
     return (a, boolSid)
-  | .seqUpdate =>
+  else if op == .seqUpdate then
     expectArity children 3 "seq.update"
     let elemSid ← expectSeqElemSort a childSids[0]! "seq.update"
     if childSids[1]! != intSid then throw "'seq.update' index must be Int"
     if childSids[2]! != childSids[0]! && childSids[2]! != elemSid then
       throw "'seq.update' replacement sort mismatch"
     return (a, childSids[0]!)
-  | .strLt | .strLe =>
+  else if op == .strLt || op == .strLe then
     expectArity children 2 "str.</str.<="
     if childSids[0]! != strSid || childSids[1]! != strSid then
       throw "'str.<'/'str.<=' expects two String arguments"
     return (a, boolSid)
-  | .strToCode | .strToInt =>
+  else if op == .strToCode || op == .strToInt then
     expectArity children 1 "str.to_code/to_int"
     if childSids[0]! != strSid then throw "'str.to_code'/'str.to_int' expects String"
     return (a, intSid)
-  | .strFromCode | .strFromInt =>
+  else if op == .strFromCode || op == .strFromInt then
     expectArity children 1 "str.from_code/from_int"
     if childSids[0]! != intSid then throw "'str.from_code'/'str.from_int' expects Int"
     return (a, strSid)
-  | .strIsDigit =>
+  else if op == .strIsDigit then
     expectArity children 1 "str.is_digit"
     if childSids[0]! != strSid then throw "'str.is_digit' expects String"
     return (a, boolSid)
-  | .strToLower | .strToUpper =>
+  else if op == .strToLower || op == .strToUpper then
     expectArity children 1 "str.to_lower/to_upper"
     if childSids[0]! != strSid then throw "string case conversion expects String"
     return (a, strSid)
-  | .purify =>
+  else if op == .purify then
     expectArity children 1 "@purify"
     return (a, childSids[0]!)
-  | .forallB | .existsB =>
+  else if op == .forallB || op == .existsB then
     expectMinArity children 2 "forall/exists"
     for i in [0:children.size - 1] do
       match a.nodes[children[i]!.toNat]? with
-      | some { op := .symRef, payload := .symRef symId, .. } =>
-        match a.syms[symId.toNat]? with
-        | some sym =>
-          if sym.kind != Stage1Wire.symKindVar then
-            throw "quantifier binder variable must have VAR symbol kind"
-        | none => throw "invalid binder symbol id"
-      | _ => throw "quantifier binder child must be a VAR symbol reference"
+      | some n =>
+        if n.op == .symRef then
+          match n.payload with
+          | .symRef symId =>
+            match a.syms[symId.toNat]? with
+            | some sym =>
+              if sym.kind != Stage1Wire.symKindVar then
+                throw "quantifier binder variable must have VAR symbol kind"
+            | none => throw "invalid binder symbol id"
+          | _ => throw "quantifier binder child must be a VAR symbol reference"
+        else throw "quantifier binder child must be a VAR symbol reference"
+      | none => throw "quantifier binder child must be a VAR symbol reference"
     if childSids[children.size - 1]! != boolSid then
       throw "quantifier body must have Bool sort"
     return (a, boolSid)
-  | .lambdaB =>
+  else if op == .lambdaB then
     expectMinArity children 2 "lambda"
     return (a, childSids[children.size - 1]!)
-  | _ =>
+  else
     throw s!"internal: unexpected literal/symbol NodeOp in operator typing ({repr op})"
 
 /-- Infer and validate the result `SortId` of applying `op` to `children`. -/
-public def inferOpSort (a : DagArena) (op : NodeOp) (children : Array UInt32)
+private def inferOpSort (a : DagArena) (op : NodeOp) (children : Array UInt32)
     (hintSort? : Option UInt32 := none) : Except String (DagArena × UInt32) := do
   let mut childSids : Array UInt32 := Array.emptyWithCapacity children.size
   for c in children do
@@ -999,9 +969,8 @@ public def DagArena.internOp (a : DagArena) (op : NodeOp) (children : Array UInt
     (hintSort? : Option UInt32 := none) : Except String (DagArena × UInt32) := do
   let (a, resSid) ← inferOpSort a op children hintSort?
   let payload : NodePayload :=
-    match op with
-    | .forallB | .existsB | .lambdaB => .pooled children
-    | _ => mkOpPayload children
+    if op == .forallB || op == .existsB || op == .lambdaB then .pooled children
+    else mkOpPayload children
   return a.internKey { op, sortId := resSid, payload }
 
 end LeanQbe.T.Examples.Cpc.Stage1

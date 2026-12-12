@@ -76,21 +76,25 @@ mutual
   methods observe writes. -/
   partial def classHasMutableField (sym : SymbolTable) (fields : List FieldInfo)
       (fuel : Nat := 16) : Bool :=
-    if fuel == 0 then false
+    if fuel == 0 then true
     else fields.any fun f =>
       f.isMutable || qualTypeHasMutableField sym f.ty (fuel - 1)
 
   /-- Recursively check whether `qt` contains any `mutable` data member across structs, unions,
-  arrays, and anonymous aggregates. -/
+  arrays, and anonymous aggregates (failing closed on fuel exhaustion). -/
   partial def qualTypeHasMutableField (sym : SymbolTable) (qt : QualType)
       (fuel : Nat := 16) : Bool :=
-    if fuel == 0 then false
+    if fuel == 0 then true
     else match qt.ty with
     | .array e _ => qualTypeHasMutableField sym e (fuel - 1)
-    | .structTag [subNm] _ | .unionTag [subNm] _ | .named [subNm] _ =>
+    | .structTag p _ | .unionTag p _ | .named p _ =>
+      let subNm := manglePath p
       match sym.classes.get? subNm with
       | some subCi => classHasMutableField sym subCi.fields (fuel - 1)
-      | none => false
+      | none =>
+        match sym.typedefs.get? subNm with
+        | some tgt => qualTypeHasMutableField sym tgt (fuel - 1)
+        | none => false
     | .anonAggregate _ flds =>
       flds.any fun f => f.isMutable || qualTypeHasMutableField sym f.ty (fuel - 1)
     | _ => false

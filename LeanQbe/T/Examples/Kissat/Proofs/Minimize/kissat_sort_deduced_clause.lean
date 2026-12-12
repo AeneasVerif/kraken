@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Minimize
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.SortPerm
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.SortMerge
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 /-!
@@ -18,6 +19,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
@@ -26,15 +28,28 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.FC.Ext
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
 open LeanQbe.T.Examples.Kissat.Src.Minimize
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex hiding
+  bv64_add_toNat bv64_add1_toNat bv64_mul4_div4 bv64_sub1_toNat bv64_lshr1_toNat
+  bv32_lshr1_toNat bv32_zext64_toNat bv64_shl1_toNat bv64_shl1_add1_toNat
+  bv32_add1_toNat bv32_sub1_toNat bv32_shl1_toNat
 
+private c0_subexpr_slice! sortInsPackSub from kissat_sort_deduced_clause_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzT, to_group]
+  cut [raw kAfter at [body 0, to_jnz, jnzF]]
 private c0_subexpr! sortInsAfterPackSub from kissat_sort_deduced_clause_body at
   [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzT, to_group, body 0, to_jnz, jnzF]
+private c0_subexpr! sortInsInnerSub from sortInsAfterPackSub at
+  [to_group, body 0, to_jnz, jnzT, to_group]
 private c0_subexpr! sortInsUnpackSub from sortInsAfterPackSub at
   [to_group, body 0, to_jnz, jnzF]
+private c0_subexpr_slice! sortCopySub from kissat_sort_deduced_clause_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group]
+  cut [raw kTail at [body 0, to_jnz, jnzF]]
 
 private theorem sort_bv32_lshr1_mul4 (x : BitVec 32) :
     (BitVec.setWidth 64 x >>> (1 : Nat) * 4#64).toNat / 4 = x.toNat / 2 :=
@@ -44,6 +59,20 @@ private theorem sort_bv32_lshr1_mul4_nat2 (x : BitVec 32) :
     (BitVec.setWidth 64 x >>> (1 : Nat)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
       x.toNat / 2 :=
   Common.bv32_zext64_lshr1_mul4_nat_div4 x
+
+private theorem nat_mul8_mod_div8 {n : Nat} (h : 8 * n < 2 ^ 64) :
+    n * (8 % 2 ^ 64) % 2 ^ 64 / 8 = n := by
+  change n * 8 % 2 ^ 64 / 8 = n
+  rw [Nat.mul_comm, Nat.mod_eq_of_lt h]
+  exact Nat.mul_div_right n (by decide : 0 < 8)
+
+private theorem nat_sub1_mul8_mod_div8 {j : Nat} (hj1 : 0 < j) (hj8 : 8 * j < 2 ^ 64) :
+    (2 ^ 64 - 1 % 2 ^ 64 + j) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = j - 1 := by
+  have hsub : (2 ^ 64 - 1 % 2 ^ 64 + j) % 2 ^ 64 = j - 1 := by
+    have h1 : 2 ^ 64 - 1 % 2 ^ 64 + j = 2 ^ 64 + (j - 1) := by omega
+    rw [h1, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+  rw [hsub]
+  exact nat_mul8_mod_div8 (by omega)
 
 private theorem sort_lvl_get_bv {xs lvl : List (BitVec 32)} {k : Nat}
     {hk : k < xs.length} {hl : _ < lvl.length} :
@@ -101,8 +130,7 @@ private theorem sort_lvl_idx_norm {xs lvl : List (BitVec 32)} {k k' : Nat}
       (lvl[(xs[k']'hk2).toNat / 2]?.getD 0#32).toNat := by
   subst hk
   have hi : (BitVec.setWidth 64 (xs[k]'hk1) >>> (1 : Nat)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-      (xs[k]'hk2).toNat / 2 := by
-    bv_omega
+      (xs[k]'hk2).toNat / 2 := sort_bv32_lshr1_mul4_nat2 (xs[k]'hk1)
   rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
   congr 1; simp only [hi]
 
@@ -124,7 +152,9 @@ private theorem sort_perm_lshr_lt {tmp xs lvl : List (BitVec 32)} {tlen mv k : N
     (hk1 : 1 ≤ k) (hk2 : k < tlen) :
     (BitVec.setWidth 64 (xs[k]'(by omega)) >>> (1 : Nat)).toNat < lvl.length := by
   have hlt := sort_perm_elem_lt htl htm hxl hlits hperm hk1 hk2
-  bv_omega
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one,
+    Lib.BvIndex.bv32_zext64_toNat]
+  omega
 
 private theorem sort_perm_set_ne_lt {tmp xs lvl : List (BitVec 32)} {tlen mv k p : Nat}
     {x : BitVec 32}
@@ -137,11 +167,13 @@ private theorem sort_perm_set_ne_lt {tmp xs lvl : List (BitVec 32)} {tlen mv k p
   have hp_len : (xs.set p x).length = tmp.length := by simp [hxl]
   have hlt := sort_perm_elem_lt htl htm hp_len hlits hperm hk1 hk2
   rw [List.getElem_set_ne (Ne.symm hne)] at hlt
-  bv_omega
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one,
+    Lib.BvIndex.bv32_zext64_toNat]
+  omega
 
 /-! ## Packed 64-Bit `(lvl, lit)` Insertion-Sort Fast Path (`tlen <= 32`) -/
 
-private def loList (xs : List (BitVec 64)) : List (BitVec 32) :=
+private noncomputable def loList (xs : List (BitVec 64)) : List (BitVec 32) :=
   xs.map (fun w => w.setWidth 32)
 
 private def PackedEntry (lvl : List (BitVec 32)) (w : BitVec 64) : Prop :=
@@ -239,74 +271,75 @@ private theorem sort_ins_unpack_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
   have hm0 : (array (t := i32) h.tmp_lits tmp ⋆ array (t := i64) h.wsort shS ⋆ R0) mI := by
     dsimp [R0]; framecalc
   generalize hR0_eq : R0 = R1 at hm0
-  dsimp only [sortInsUnpackSub]
-  sym =>
-    floop_inv
-      (inv := fun (k, ()) mU =>
-        ∃ tmpU, Unpack64Inv tmp shS h.tmp_len.toNat k.toNat tmpU ∧
-          (array (t := i32) h.tmp_lits tmpU ⋆ array (t := i64) h.wsort shS ⋆ R1) mU)
-      (μ := fun (k, ()) => h.tmp_len.toNat - k.toNat)
-    · fsteps
-      ftactic =>
-        exact ⟨tmp, ⟨rfl, by bv_omega, by bv_omega, rfl, fun _ _ => rfl,
-          fun _ h1 h2 => by bv_omega⟩, hm0⟩
-    · ftactic =>
-        rename_i mU _ tmpU hU hmU
-        have hU_len := hU.len
-        have hU_k1 := hU.k_ge1
-        have hU_kle := hU.k_le
+  unfold sortInsUnpackSub
+  floop_inv
+    (inv := fun (k, ()) mU =>
+      ∃ tmpU, Unpack64Inv tmp shS h.tmp_len.toNat k.toNat tmpU ∧
+        (array (t := i32) h.tmp_lits tmpU ⋆ array (t := i64) h.wsort shS ⋆ R1) mU)
+    (μ := fun (k, ()) => h.tmp_len.toNat - k.toNat)
+  · fjump
+    exact ⟨tmp, ⟨rfl, by decide, by pruned_omega, rfl, fun _ _ => rfl,
+      fun _ h1 h2 => by pruned_omega⟩, hm0⟩
+  · rename_i mU _ tmpU hU hmU
+    have hU_len := hU.len
+    have hU_k1 := hU.k_ge1
+    have hU_kle := hU.k_le
+    sym =>
       fsteps_nogrp
-      · tactic => bv_omega
+      · tactic =>
+          have hk1 : (k + 1).toNat = k.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+          pruned_omega
       · ftactic =>
           have hlt : k.toNat < h.tmp_len.toNat := ‹k.toNat < h.tmp_len.toNat›
-          have hk8 : (k * 8#64).toNat / 8 = k.toNat := by bv_omega
-          have hk4 : (k * 4#64).toNat / 4 = k.toNat := by bv_omega
-          have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
-          have hget8 : shS[(k * 8#64).toNat / 8]'(by rw [hk8]; omega) =
-              shS[k.toNat]'(by omega) := by congr 1
-          refine ⟨tmpU.set k.toNat ((shS[k.toNat]'(by omega)).setWidth 32),
-            ⟨by simp [hU_len], by omega, by omega,
-              by rw [List.getElem?_set_ne (by omega)]; exact hU.head,
-              fun q hq => by rw [List.getElem?_set_ne (by omega)]; exact hU.rest q (by omega),
+          have hk8 : (k * 8#64).toNat / 8 = k.toNat := Lib.BvIndex.bv64_mul8_div8 (by pruned_omega)
+          have hk4 : (k * 4#64).toNat / 4 = k.toNat := Lib.BvIndex.bv64_mul4_div4 (by pruned_omega)
+          have hk1 : (k + 1).toNat = k.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+          have hget8 : shS[(k * 8#64).toNat / 8]'(by rw [hk8]; pruned_omega) =
+              shS[k.toNat]'(by pruned_omega) := by congr 1
+          refine ⟨tmpU.set k.toNat ((shS[k.toNat]'(by pruned_omega)).setWidth 32),
+            ⟨by simp [hU_len], by pruned_omega, by pruned_omega,
+              by rw [List.getElem?_set_ne (by pruned_omega)]; exact hU.head,
+              fun q hq => by
+                rw [List.getElem?_set_ne (by pruned_omega)]; exact hU.rest q (by pruned_omega),
               fun q hq1 hq2 => by
                 by_cases hqk : q = k.toNat
                 · subst hqk
-                  rw [List.getElem?_set_self (by omega),
+                  rw [List.getElem?_set_self (by pruned_omega),
                     List.getElem?_eq_getElem (by simp [hsh_len, hlt]), loList_getElem]
                 · rw [List.getElem?_set_ne (Ne.symm hqk)]
-                  exact hU.copied q hq1 (by omega)⟩, ?_⟩
+                  exact hU.copied q hq1 (by pruned_omega)⟩, ?_⟩
           have hset_eq : tmpU.set ((k * 4#64).toNat / 4)
-              ((shS[(k * 8#64).toNat / 8]'(by rw [hk8]; omega)).setWidth 32) =
-              tmpU.set k.toNat ((shS[k.toNat]'(by omega)).setWidth 32) := by
+              ((shS[(k * 8#64).toNat / 8]'(by rw [hk8]; pruned_omega)).setWidth 32) =
+              tmpU.set k.toNat ((shS[k.toNat]'(by pruned_omega)).setWidth 32) := by
             rw [hget8]; congr 1
           rw [← hset_eq]; framecalc
       · fsteps_nogrp
         ftactic =>
-          have hk_eq : k.toNat = h.tmp_len.toNat := by omega
+          have hk_eq : k.toNat = h.tmp_len.toNat := by pruned_omega
           have hslice_eq : m7Slice tmpU 1 h.tmp_len.toNat =
               m7Slice (loList shS) 1 h.tmp_len.toNat := by
             apply List.ext_getElem
             · rw [m7Slice_length, m7Slice_length]
               simp only [loList_length, hsh_len]
-              omega
+              pruned_omega
             · intro p hp1 hp2
               rw [m7Slice_getElem, m7Slice_getElem]
               rw [m7Slice_length] at hp1
-              have hc := hU.copied (1 + p) (by omega) (by omega)
-              rw [List.getElem?_eq_getElem (by omega),
-                List.getElem?_eq_getElem (by simp [hsh_len]; omega)] at hc
+              have hc := hU.copied (1 + p) (by pruned_omega) (by pruned_omega)
+              rw [List.getElem?_eq_getElem (by pruned_omega),
+                List.getElem?_eq_getElem (by simp [hsh_len]; pruned_omega)] at hc
               exact Option.some.inj hc
           have hlvl_eq : ∀ q, 1 ≤ q → q < h.tmp_len.toNat →
               sortLvlAt lvl tmpU q = sortLvlAt lvl (loList shS) q := fun q hq1 hq2 => by
             dsimp only [sortLvlAt]
-            rw [hU.copied q hq1 (by omega)]
+            rw [hU.copied q hq1 (by pruned_omega)]
           let wsort' := unpackU64ToU32 shS ++ wsort.drop (2 * h.tmp_len.toNat)
           have hw_len' : wsort'.length = wsort.length := by
             dsimp only [wsort']
-            rw [List.length_append, unpackU64ToU32_length, hsh_len, List.length_drop]; omega
+            rw [List.length_append, unpackU64ToU32_length, hsh_len, List.length_drop]; pruned_omega
           refine hQ tmpU wsort' mU
-            (sortDeducedPost_of_slice hpre (by omega) hU_len hw_len' hU.head
-              (fun q hq => hU.rest q (by omega))
+            (sortDeducedPost_of_slice hpre (by pruned_omega) hU_len hw_len' hU.head
+              (fun q hq => hU.rest q (by pruned_omega))
               (by rw [hslice_eq]; exact hperm)
               (fun a b ha hab hb => by
                 rw [hlvl_eq a ha (Nat.lt_of_le_of_lt hab hb), hlvl_eq b (Nat.le_trans ha hab) hb]
@@ -315,6 +348,178 @@ private theorem sort_ins_unpack_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
           dsimp only [R0, wsort'] at hmU ⊢
           rw [← array32_unpack64_prefix_replace h.wsort wsort shS h.tmp_len.toNat hsh_len]
           framecalc
+
+private theorem sort_ins_inner_wp {Γ : Env} {Q : Post []} {X : XPost} {J_out : Cont [i64]}
+    {h : FullHdr} {tmp lvl : List (BitVec 32)} {shI : List (BitVec 64)}
+    {R1 : Mem 64 → Prop} {mI : Mem 64}
+    {i x64 x64_raw kx_raw : BitVec 64}
+    (hle32 : h.tmp_len.toNat ≤ 32) (hlt : i.toNat < h.tmp_len.toNat)
+    (hI : Ins64OuterInv tmp lvl shI h.tmp_len.toNat i.toNat)
+    (hx_pack : PackedEntry lvl x64)
+    (hx_self : (loList shI).set i.toNat (x64.setWidth 32) = loList shI)
+    (hmI : (array (t := i64) h.wsort shI ⋆ R1) mI)
+    (hOut : ∀ (ys : Tup Val [i64]) (m' : Mem 64),
+      h.tmp_len.toNat - ys.1.toNat < h.tmp_len.toNat - i.toNat →
+      (∃ sh', Ins64OuterInv tmp lvl sh' h.tmp_len.toNat ys.1.toNat ∧
+        (array (t := i64) h.wsort sh' ⋆ R1) m') →
+      J_out ys m')
+    (hx_raw : x64_raw = x64) (hkx_raw : kx_raw = x64 >>> 32#64) :
+    wp Γ Q X (sortInsInnerSub h.wsort (J_out, ()) i x64_raw kx_raw) mI := by
+  subst x64_raw; subst kx_raw
+  have hi_len := hI.len
+  have hi2 := hI.i_ge2
+  unfold sortInsInnerSub
+  floop_inv
+    (inv := fun (j, ()) mJ =>
+      ∃ shJ, Ins64InnerInv tmp lvl shJ x64 h.tmp_len.toNat i.toNat j.toNat ∧
+        (array (t := i64) h.wsort shJ ⋆ R1) mJ)
+    (μ := fun (j, ()) => j.toNat)
+  · fjump
+    exact ⟨shI, ⟨hi_len, by pruned_omega, Nat.le_refl _,
+      by rw [hx_self]; exact hI.perm,
+      fun q hq1 hq2 _ => hI.packed q hq1 hq2,
+      fun a b ha hab hb _ hbj => hI.sorted a b ha hab (by pruned_omega),
+      fun _ hk1 hk2 => by pruned_omega⟩, hmI⟩
+  · rename_i mJ hIn shJ hJ hmJ
+    have hj_len := hJ.len
+    have hj1 := hJ.j_ge1
+    have hj_le := hJ.j_le
+    fjoin0 (fun mJ' =>
+      ∃ shF, Ins64FinInv tmp lvl shF x64 h.tmp_len.toNat i.toNat j.toNat ∧
+        (array (t := i64) h.wsort shF ⋆ R1) mJ')
+    · rename_i _ mJ' shF hF hmF
+      have hfJ := hF.inner
+      have hf_len := hfJ.len
+      have hj8 : (j * 8#64).toNat / 8 = j.toNat := Lib.BvIndex.bv64_mul8_div8 (by pruned_omega)
+      have hi1 : (i + 1).toNat = i.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+      sym =>
+        fsteps_nogrp
+        · tactic =>
+            pruned_omega
+        · ftactic =>
+            refine ⟨shF.set j.toNat x64,
+              ⟨by simp [hf_len], by pruned_omega, by pruned_omega,
+                by rw [loList_set]; exact hfJ.perm,
+                fun q hq1 hq2 => by
+                  by_cases hqj : q = j.toNat
+                  · subst hqj
+                    rw [List.getElem?_set_self (by pruned_omega), Option.getD_some]
+                    exact hx_pack
+                  · rw [List.getElem?_set_ne (Ne.symm hqj)]
+                    exact hfJ.packed q hq1 hq2 hqj,
+                fun a b ha hab hb => by
+                  rw [loList_set]
+                  exact m7_ins_place_sorted hfJ.j_ge1 hfJ.j_le
+                    (by simp [hf_len]; pruned_omega)
+                    hfJ.hole_sorted hF.prev_le hfJ.hi_ge a b ha hab (by pruned_omega)⟩, ?_⟩
+            have hset_eq : shF.set ((j * 8#64).toNat / 8) x64 = shF.set j.toNat x64 := by congr 1
+            rw [← hset_eq]; framecalc
+    · rename_i Js_1 hJs_1
+      sym =>
+        fsteps_nogrp
+        · tactic =>
+            have hj1_nat : (j - 1).toNat = j.toNat - 1 :=
+              Lib.BvIndex.bv64_sub1_toNat (by pruned_omega)
+            pruned_omega
+        · ftactic =>
+            have hjgt : 1 < j.toNat := by
+              have : (1 : BitVec 64).toNat < j.toNat := by assumption
+              exact this
+            have hj1_nat : (j - 1).toNat = j.toNat - 1 :=
+              Lib.BvIndex.bv64_sub1_toNat (by pruned_omega)
+            have hj1_nat' : (j - 1#64).toNat = j.toNat - 1 := hj1_nat
+            have hj1_8 : ((j - 1#64) * 8#64).toNat / 8 = j.toNat - 1 := by
+              rw [Lib.BvIndex.bv64_mul8_div8 (by rw [hj1_nat']; pruned_omega), hj1_nat']
+            have hj8 : (j * 8#64).toNat / 8 = j.toNat :=
+              Lib.BvIndex.bv64_mul8_div8 (by pruned_omega)
+            have hj1_n8 :
+                (2 ^ 64 - 1 % 2 ^ 64 + j.toNat) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 =
+                  j.toNat - 1 :=
+              nat_sub1_mul8_mod_div8 (by pruned_omega) (by pruned_omega)
+            have hj_shJ : j.toNat < shJ.length := by pruned_omega
+            have hj1_shJ : j.toNat - 1 < shJ.length := by pruned_omega
+            have hp_j1 : PackedEntry lvl (shJ[j.toNat - 1]?.getD 0#64) :=
+              hJ.packed (j.toNat - 1) (by pruned_omega) (by pruned_omega) (by pruned_omega)
+            have hlt_prev :
+                (lvl[(x64.setWidth 32).toNat / 2]?.getD 0#32).toNat <
+                  sortLvlAt lvl (loList shJ) (j.toNat - 1) := by
+              have hcmp :
+                  (x64 >>> 32#64).toNat <
+                    ((shJ[(2 ^ 64 - 1 % 2 ^ 64 + j.toNat) % 2 ^ 64 *
+                          (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hj1_n8]; exact hj1_shJ)) >>>
+                      (32 : BitVec 64)).toNat := by
+                assumption
+              have hgj :
+                  shJ[(2 ^ 64 - 1 % 2 ^ 64 + j.toNat) % 2 ^ 64 *
+                      (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hj1_n8]; exact hj1_shJ) =
+                    shJ[j.toNat - 1]'hj1_shJ := by congr 1
+              rw [hgj] at hcmp
+              have hs1 : (x64 >>> 32#64).toNat = (x64 >>> 32).toNat := rfl
+              have hs2 :
+                  ((shJ[j.toNat - 1]'hj1_shJ) >>> (32 : BitVec 64)).toNat =
+                    ((shJ[j.toNat - 1]'hj1_shJ) >>> 32).toNat := rfl
+              rw [hs1, hs2, hx_pack, packedEntry_sortLvlAt hj1_shJ hp_j1] at hcmp
+              exact hcmp
+            have hstep := m7_ins_shift_inv (xs := loList shJ) hjgt hj_le
+              (by simp [hj_len]; pruned_omega) hJ.hole_sorted hJ.hi_ge hlt_prev
+            dsimp only at hstep
+            have hlo_get : (loList shJ)[j.toNat - 1]?.getD 0#32 =
+                (shJ[j.toNat - 1]'hj1_shJ).setWidth 32 := by
+              rw [List.getElem?_eq_getElem (by rw [loList_length]; exact hj1_shJ),
+                Option.getD_some, loList_getElem]
+            rw [hlo_get] at hstep
+            refine ⟨shJ.set j.toNat (shJ[j.toNat - 1]'hj1_shJ), ?_, ?_⟩
+            · rw [hj1_nat]
+              refine ⟨by simp [hj_len], by pruned_omega, by pruned_omega, ?_, ?_,
+                by rw [loList_set]; exact hstep.1,
+                by rw [loList_set]; exact hstep.2⟩
+              · rw [loList_set, ← loList_getElem shJ hj1_shJ]
+                exact (m7_shift_slice_perm (x64.setWidth 32) (by pruned_omega)
+                  (by pruned_omega) (by pruned_omega) (by simp [hj_len])).trans hJ.perm
+              · intro q hq1 hq2 _
+                by_cases hqj : q = j.toNat
+                · subst hqj
+                  rw [List.getElem?_set_self hj_shJ, Option.getD_some]
+                  rwa [List.getElem?_eq_getElem hj1_shJ, Option.getD_some] at hp_j1
+                · rw [List.getElem?_set_ne (Ne.symm hqj)]
+                  exact hJ.packed q hq1 hq2 hqj
+            · have hget_j1 : shJ[((j - 1#64) * 8#64).toNat / 8]'(by rw [hj1_8]; exact hj1_shJ) =
+                  shJ[j.toNat - 1]'hj1_shJ := by congr 1
+              have hset_eq : shJ.set ((j * 8#64).toNat / 8)
+                  (shJ[((j - 1#64) * 8#64).toNat / 8]'(by rw [hj1_8]; exact hj1_shJ)) =
+                  shJ.set j.toNat (shJ[j.toNat - 1]'hj1_shJ) := by
+                rw [hget_j1]; congr 1
+              rw [← hset_eq]; framecalc
+        · ftactic =>
+            have hjgt : 1 < j.toNat := by
+              have : (1 : BitVec 64).toNat < j.toNat := by assumption
+              exact this
+            have hj1_n8 :
+                (2 ^ 64 - 1 % 2 ^ 64 + j.toNat) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 =
+                  j.toNat - 1 :=
+              nat_sub1_mul8_mod_div8 (by pruned_omega) (by pruned_omega)
+            have hj1_shJ : j.toNat - 1 < shJ.length := by pruned_omega
+            have hp_j1 : PackedEntry lvl (shJ[j.toNat - 1]?.getD 0#64) :=
+              hJ.packed (j.toNat - 1) (by pruned_omega) (by pruned_omega) (by pruned_omega)
+            have hnc :
+                ¬ ((x64 >>> 32#64).toNat <
+                    ((shJ[(2 ^ 64 - 1 % 2 ^ 64 + j.toNat) % 2 ^ 64 *
+                          (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hj1_n8]; exact hj1_shJ)) >>>
+                      (32 : BitVec 64)).toNat) := by
+              assumption
+            have hgj :
+                shJ[(2 ^ 64 - 1 % 2 ^ 64 + j.toNat) % 2 ^ 64 *
+                    (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hj1_n8]; exact hj1_shJ) =
+                  shJ[j.toNat - 1]'hj1_shJ := by congr 1
+            rw [hgj] at hnc
+            have hs1 : (x64 >>> 32#64).toNat = (x64 >>> 32).toNat := rfl
+            have hs2 :
+                ((shJ[j.toNat - 1]'hj1_shJ) >>> (32 : BitVec 64)).toNat =
+                  ((shJ[j.toNat - 1]'hj1_shJ) >>> 32).toNat := rfl
+            rw [hs1, hs2, hx_pack, packedEntry_sortLvlAt hj1_shJ hp_j1] at hnc
+            exact ⟨shJ, Ins64FinInv.mk hJ (fun _ => Nat.le_of_not_lt hnc), hmJ⟩
+        · ftactic =>
+            exact ⟨shJ, Ins64FinInv.mk hJ (fun hgt => absurd hgt (by pruned_omega)), hmJ⟩
 
 private theorem sort_ins_after_pack_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
     (tmp lvl wsort : List (BitVec 32)) (sh1 : List (BitVec 64))
@@ -341,198 +546,186 @@ private theorem sort_ins_after_pack_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
         (wsort.drop (2 * h.tmp_len.toNat)) ⋆ R)
   have hm0 : (array (t := i64) h.wsort sh1 ⋆ R0) mK := by dsimp [R0]; framecalc
   generalize hR0_eq : R0 = R1 at hm0
-  dsimp only [sortInsAfterPackSub]
-  sym =>
-    floop_inv
-      (inv := fun (i, ()) mI =>
-        ∃ shI, Ins64OuterInv tmp lvl shI h.tmp_len.toNat i.toNat ∧
-          (array (t := i64) h.wsort shI ⋆ R1) mI)
-      (μ := fun (i, ()) => h.tmp_len.toNat - i.toNat)
-    · fsteps
-      ftactic =>
-        refine ⟨sh1, ⟨hsh1_len, by bv_omega, by bv_omega, List.Perm.of_eq hsh1_slice,
-          hsh1_pack, fun a b ha hab hb => by
-            have heq : a = b := by bv_omega
-            subst heq; exact Nat.le_refl _⟩, hm0⟩
-    · ftactic =>
-        rename_i mI _ shI hI hmI
-        have hi_len := hI.len
-        have hi2 := hI.i_ge2
-        have hi_le := hI.i_le
+  unfold sortInsAfterPackSub
+  floop_inv
+    (inv := fun (i, ()) mI =>
+      ∃ shI, Ins64OuterInv tmp lvl shI h.tmp_len.toNat i.toNat ∧
+        (array (t := i64) h.wsort shI ⋆ R1) mI)
+    (μ := fun (i, ()) => h.tmp_len.toNat - i.toNat)
+  · fjump
+    exact ⟨sh1, ⟨hsh1_len, by decide, by pruned_omega, List.Perm.of_eq hsh1_slice,
+      hsh1_pack, fun a b ha hab hb => by
+        have heq : a = b := by pruned_omega
+        subst heq; exact Nat.le_refl _⟩, hm0⟩
+  · rename_i J_out mI hOut shI hI hmI
+    have hi_len := hI.len
+    have hi2 := hI.i_ge2
+    have hi_le := hI.i_le
+    sym =>
       fsteps_nogrp
       · ftactic =>
           have hlt : i.toNat < h.tmp_len.toNat := ‹i.toNat < h.tmp_len.toNat›
-          have hi8 : (i * 8#64).toNat / 8 = i.toNat := by bv_omega
-        fsteps_nogrp
-        ftactic =>
-          let x64 := shI[i.toNat]'(by omega)
-          have hx_pack : PackedEntry lvl x64 := by
-            have hp := hI.packed i.toNat (by omega) hlt
-            rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at hp
-        floop_inv
-          (inv := fun (j, ()) mJ =>
-            ∃ shJ, Ins64InnerInv tmp lvl shJ x64 h.tmp_len.toNat i.toNat j.toNat ∧
-              (array (t := i64) h.wsort shJ ⋆ R1) mJ)
-          (μ := fun (j, ()) => j.toNat)
-        · fsteps
-          ftactic =>
-            refine ⟨shI, ⟨hi_len, by omega, Nat.le_refl _,
-              by
-                have hself : (loList shI).set i.toNat (x64.setWidth 32) = loList shI := by
-                  dsimp only [x64]; rw [← loList_getElem shI (by omega), List.set_getElem_self]
-                rw [hself]; exact hI.perm,
-              fun q hq1 hq2 _ => hI.packed q hq1 hq2,
-              fun a b ha hab hb _ hbj => hI.sorted a b ha hab (by omega),
-              fun k hk1 hk2 => by omega⟩, hmI⟩
-        · ftactic =>
-            rename_i mJ _ shJ hJ hmJ
-            have hj_len := hJ.len
-            have hj1 := hJ.j_ge1
-            have hj_le := hJ.j_le
-          fsteps_nogrp
-          fjoin0 (fun mJ' =>
-            ∃ shF, Ins64FinInv tmp lvl shF x64 h.tmp_len.toNat i.toNat j.toNat ∧
-              (array (t := i64) h.wsort shF ⋆ R1) mJ')
-          · ftactic =>
-              rename_i _ mJ' shF hF hmF
-              have hfJ := hF.inner
-              have hf_len := hfJ.len
-            fsteps
-            · tactic => bv_omega
-            · ftactic =>
-                have hj8 : (j * 8#64).toNat / 8 = j.toNat := by bv_omega
-                have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                refine ⟨shF.set j.toNat x64,
-                  ⟨by simp [hf_len], by bv_omega, by bv_omega,
-                    by rw [loList_set]; exact hfJ.perm,
-                    fun q hq1 hq2 => by
-                      by_cases hqj : q = j.toNat
-                      · subst hqj
-                        rw [List.getElem?_set_self (by omega), Option.getD_some]
-                        exact hx_pack
-                      · rw [List.getElem?_set_ne (Ne.symm hqj)]
-                        exact hfJ.packed q hq1 hq2 hqj,
-                    fun a b ha hab hb => by
-                      rw [loList_set]
-                      exact m7_ins_place_sorted hfJ.j_ge1 hfJ.j_le (by simp [hf_len]; omega)
-                        hfJ.hole_sorted hF.prev_le hfJ.hi_ge a b ha hab (by bv_omega)⟩, ?_⟩
-                have hx64_eq : shI[(i * 8#64).toNat / 8]'(by rw [hi8]; omega) = x64 := by
-                  dsimp only [x64]; congr 1
-                have hset_eq : shF.set ((j * 8#64).toNat / 8)
-                    (shI[(i * 8#64).toNat / 8]'(by rw [hi8]; omega)) =
-                    shF.set j.toNat x64 := by
-                  rw [hx64_eq]; congr 1
-                rw [← hset_eq]; framecalc
-          · ftactic => rename_i Js_1 hJs_1
+          have hi8 : (i * 8#64).toNat / 8 = i.toNat := Lib.BvIndex.bv64_mul8_div8 (by pruned_omega)
+          sym =>
             fsteps_nogrp
-            · tactic => bv_omega
-            · ftactic =>
-                have hjgt : 1 < j.toNat := by
-                  have : (1 : BitVec 64).toNat < j.toNat := by assumption
-                  exact this
-                have hj1_nat : (j - 1).toNat = j.toNat - 1 := by bv_omega
-                have hj1_8 : ((j - 1#64) * 8#64).toNat / 8 = j.toNat - 1 := by bv_omega
-                have hj8 : (j * 8#64).toNat / 8 = j.toNat := by bv_omega
-                have hi_n8 : i.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = i.toNat := by omega
-                have hj1_n8 :
-                    (2 ^ 64 - 1 % 2 ^ 64 + j.toNat) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 =
-                      j.toNat - 1 := by omega
-                have hp_j1 : PackedEntry lvl (shJ[j.toNat - 1]?.getD 0#64) :=
-                  hJ.packed (j.toNat - 1) (by omega) (by omega) (by omega)
-                have hlt_prev :
-                    (lvl[(x64.setWidth 32).toNat / 2]?.getD 0#32).toNat <
-                      sortLvlAt lvl (loList shJ) (j.toNat - 1) := by
-                  have hcmp :
-                      ((shI[i.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hi_n8]; omega)) >>>
-                          (32 : BitVec 64)).toNat <
-                        ((shJ[(2 ^ 64 - 1 % 2 ^ 64 + j.toNat) % 2 ^ 64 *
-                              (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hj1_n8]; omega)) >>>
-                          (32 : BitVec 64)).toNat := by
-                    assumption
-                  have hgi :
-                      shI[i.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hi_n8]; omega) = x64 := by
-                    dsimp only [x64]; congr 1
-                  have hgj :
-                      shJ[(2 ^ 64 - 1 % 2 ^ 64 + j.toNat) % 2 ^ 64 *
-                          (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hj1_n8]; omega) =
-                        shJ[j.toNat - 1]'(by omega) := by
-                    congr 1
-                  rw [hgi, hgj] at hcmp
-                  have hs1 : (x64 >>> (32 : BitVec 64)).toNat = (x64 >>> 32).toNat := rfl
-                  have hs2 :
-                      ((shJ[j.toNat - 1]'(by omega)) >>> (32 : BitVec 64)).toNat =
-                        ((shJ[j.toNat - 1]'(by omega)) >>> 32).toNat := rfl
-                  rw [hs1, hs2, hx_pack, packedEntry_sortLvlAt (by omega) hp_j1] at hcmp
-                  exact hcmp
-                have hstep := m7_ins_shift_inv (xs := loList shJ) hjgt hj_le
-                  (by simp [hj_len]; omega) hJ.hole_sorted hJ.hi_ge hlt_prev
-                dsimp only at hstep
-                have hlo_get : (loList shJ)[j.toNat - 1]?.getD 0#32 =
-                    (shJ[j.toNat - 1]'(by omega)).setWidth 32 := by
-                  rw [List.getElem?_eq_getElem (by simp [hj_len]; omega), Option.getD_some,
-                    loList_getElem]
-                rw [hlo_get] at hstep
-                refine ⟨shJ.set j.toNat (shJ[j.toNat - 1]'(by omega)),
-                  ⟨by simp [hj_len], by bv_omega, by bv_omega, ?_, ?_,
-                    by rw [loList_set, hj1_nat]; exact hstep.1,
-                    by rw [loList_set, hj1_nat]; exact hstep.2⟩, ?_⟩
-                · rw [loList_set, hj1_nat, ← loList_getElem shJ (by omega)]
-                  exact (m7_shift_slice_perm (x64.setWidth 32) (by omega)
-                    (by omega) (by omega) (by simp [hj_len])).trans hJ.perm
-                · intro q hq1 hq2 _
-                  by_cases hqj : q = j.toNat
-                  · subst hqj
-                    rw [List.getElem?_set_self (by omega), Option.getD_some]
-                    rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at hp_j1
-                  · rw [List.getElem?_set_ne (Ne.symm hqj)]
-                    exact hJ.packed q hq1 hq2 hqj
-                · have hget_j1 : shJ[((j - 1#64) * 8#64).toNat / 8]'(by rw [hj1_8]; omega) =
-                      shJ[j.toNat - 1]'(by omega) := by congr 1
-                  have hset_eq : shJ.set ((j * 8#64).toNat / 8)
-                      (shJ[((j - 1#64) * 8#64).toNat / 8]'(by rw [hj1_8]; omega)) =
-                      shJ.set j.toNat (shJ[j.toNat - 1]'(by omega)) := by
-                    rw [hget_j1]; congr 1
-                  rw [← hset_eq]; framecalc
-            · ftactic =>
-                have hjgt : 1 < j.toNat := by
-                  have : (1 : BitVec 64).toNat < j.toNat := by assumption
-                  exact this
-                have hi_n8 : i.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = i.toNat := by omega
-                have hj1_n8 :
-                    (2 ^ 64 - 1 % 2 ^ 64 + j.toNat) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 =
-                      j.toNat - 1 := by omega
-                have hp_j1 : PackedEntry lvl (shJ[j.toNat - 1]?.getD 0#64) :=
-                  hJ.packed (j.toNat - 1) (by omega) (by omega) (by omega)
-                have hnc :
-                    ¬ (((shI[i.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hi_n8]; omega)) >>>
-                          (32 : BitVec 64)).toNat <
-                        ((shJ[(2 ^ 64 - 1 % 2 ^ 64 + j.toNat) % 2 ^ 64 *
-                              (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hj1_n8]; omega)) >>>
-                          (32 : BitVec 64)).toNat) := by
-                  assumption
-                have hgi :
-                    shI[i.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hi_n8]; omega) = x64 := by
-                  dsimp only [x64]; congr 1
-                have hgj :
-                    shJ[(2 ^ 64 - 1 % 2 ^ 64 + j.toNat) % 2 ^ 64 *
-                        (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by rw [hj1_n8]; omega) =
-                      shJ[j.toNat - 1]'(by omega) := by
-                  congr 1
-                rw [hgi, hgj] at hnc
-                have hs1 : (x64 >>> (32 : BitVec 64)).toNat = (x64 >>> 32).toNat := rfl
-                have hs2 :
-                    ((shJ[j.toNat - 1]'(by omega)) >>> (32 : BitVec 64)).toNat =
-                      ((shJ[j.toNat - 1]'(by omega)) >>> 32).toNat := rfl
-                rw [hs1, hs2, hx_pack, packedEntry_sortLvlAt (by omega) hp_j1] at hnc
-                exact ⟨shJ, Ins64FinInv.mk hJ (fun _ => by omega), hmJ⟩
-            · ftactic =>
-                exact ⟨shJ, Ins64FinInv.mk hJ (fun hgt => absurd hgt (by bv_omega)), hmJ⟩
+            ftactic =>
+              let x64 := shI[i.toNat]'(by pruned_omega)
+              have hx_pack : PackedEntry lvl x64 := by
+                have hp := hI.packed i.toNat (by pruned_omega) hlt
+                rwa [List.getElem?_eq_getElem (by pruned_omega), Option.getD_some] at hp
+              have hx_self : (loList shI).set i.toNat (x64.setWidth 32) = loList shI := by
+                dsimp only [x64]
+                rw [← loList_getElem shI (by pruned_omega), List.set_getElem_self]
+              have hx_raw : shI[(i * 8#64).toNat / 8]'(by rw [hi8]; pruned_omega) = x64 := by
+                dsimp only [x64]; congr 1
+              have hkx_raw :
+                  shI[(i * 8#64).toNat / 8]'(by rw [hi8]; pruned_omega) >>>
+                    BitVec.signExtend 64 32#32 = x64 >>> 32#64 := by
+                rw [hx_raw]; rfl
+              exact sort_ins_inner_wp hle32 hlt hI hx_pack hx_self hmI hOut hx_raw hkx_raw
       · ftactic =>
-          have hi_eq : i.toNat = h.tmp_len.toNat := by omega
+          have hi_eq : i.toNat = h.tmp_len.toNat := by pruned_omega
           rw [← hR0_eq] at hmI
           dsimp only [R0] at hmI
           exact sort_ins_unpack_wp Γ hp h tmp lvl wsort shI R mI Q X hpre hgt2 hle32 hi_len
             hI.perm (by rw [← hi_eq]; exact hI.sorted) (by framecalc) hQ
+
+set_option framecalc.foldPk false in
+private theorem sort_ins_pack_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
+    (tmp lvl wsort : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64)
+    (Q : Post []) (X : XPost) (kAfter : Expr Val Cont [])
+    (hpre : SortDeducedPre h tmp lvl wsort)
+    (hgt2 : ¬ h.tmp_len.toNat ≤ 2) (hle32 : h.tmp_len.toNat ≤ 32)
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆
+      array (t := i32) h.level lvl ⋆ array (t := i32) h.wsort wsort ⋆ R) m)
+    (hkAfter : ∀ (shK : List (BitVec 64)) (mK : Mem 64),
+      shK.length = h.tmp_len.toNat →
+      m7Slice (loList shK) 1 h.tmp_len.toNat = m7Slice tmp 1 h.tmp_len.toNat →
+      (∀ q, 1 ≤ q → q < h.tmp_len.toNat → PackedEntry lvl (shK[q]?.getD 0#64)) →
+      (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
+        array (t := i64) h.wsort shK ⋆
+        (Eq (h.At hp) ⋆
+          array (t := i32) (h.wsort + BitVec.ofNat 64 (4 * (2 * h.tmp_len.toNat)))
+            (wsort.drop (2 * h.tmp_len.toNat)) ⋆ R)) mK →
+      wp Γ Q X kAfter mK) :
+    wp Γ Q X (sortInsPackSub h.tmp_len h.tmp_lits h.level h.wsort kAfter) m := by
+  have hpre0 := hpre
+  obtain ⟨hmv, htlen_le, htmp_len, hlvl_len, hwsort_len, hlits_lt⟩ := hpre0
+  have hw_ge : 2 * h.tmp_len.toNat ≤ wsort.length := by omega
+  let sh0 := packU32ToU64 (wsort.take (2 * h.tmp_len.toNat))
+  have hsh0_len : sh0.length = h.tmp_len.toNat := by
+    dsimp only [sh0]; rw [packU32ToU64_length, List.length_take_of_le hw_ge]; omega
+  let R0 : Mem 64 → Prop := Eq (h.At hp) ⋆
+    array (t := i32) (h.wsort + BitVec.ofNat 64 (4 * (2 * h.tmp_len.toNat)))
+      (wsort.drop (2 * h.tmp_len.toNat)) ⋆ R
+  have hm0 : (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
+      array (t := i64) h.wsort sh0 ⋆ R0) m := by
+    dsimp only [R0, sh0]
+    rw [array32_pack64_prefix_focus h.wsort wsort h.tmp_len.toNat hw_ge] at hm
+    framecalc
+  generalize hR0_eq : R0 = R1 at hm0
+  unfold sortInsPackSub
+  floop_inv
+    (inv := fun (k, ()) mK =>
+      ∃ shK, Pack64Inv tmp lvl h.tmp_len.toNat k.toNat shK ∧
+        (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
+          array (t := i64) h.wsort shK ⋆ R1) mK)
+    (μ := fun (k, ()) => h.tmp_len.toNat - k.toNat)
+  · fjump
+    exact ⟨sh0, ⟨hsh0_len, by decide, by pruned_omega,
+      by
+        show m7Slice (loList sh0) 1 1 = m7Slice tmp 1 1
+        rw [m7Slice_nil _ (Nat.le_refl 1), m7Slice_nil _ (Nat.le_refl 1)],
+      fun _ h1 h2 => by pruned_omega⟩, hm0⟩
+  · rename_i mK _ shK hK hmK
+    have hK_len := hK.len
+    have hK_k1 := hK.k_ge1
+    have hK_kle := hK.k_le
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hlt : k.toNat < h.tmp_len.toNat := ‹k.toNat < h.tmp_len.toNat›
+          have hk4 : (k * 4#64).toNat / 4 = k.toNat :=
+            Lib.BvIndex.bv64_mul4_div4 (by pruned_omega)
+          have hk8 : (k * 8#64).toNat / 8 = k.toNat :=
+            Lib.BvIndex.bv64_mul8_div8 (by pruned_omega)
+          have hget_x : tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; pruned_omega) =
+              tmp[k.toNat]'(by pruned_omega) := by congr 1
+          have hlvl_k :
+              (BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; pruned_omega)) >>>
+                (1 : Nat)).toNat < lvl.length := by
+            rw [hget_x]
+            exact sort_perm_lshr_lt htlen_le htmp_len rfl hlvl_len hlits_lt (List.Perm.refl _)
+              hK_k1 hlt
+        fsteps_nogrp
+        · tactic =>
+            have hk1 : (k + 1).toNat = k.toNat + 1 :=
+              Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+            pruned_omega
+        · ftactic =>
+            have hk1 : (k + 1).toNat = k.toNat + 1 :=
+              Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+            let x := tmp[k.toNat]'(by pruned_omega)
+            have hx_div : x.toNat / 2 < lvl.length := by
+              dsimp only [x]
+              have := hlits_lt k.toNat hK_k1 hlt
+              rw [List.getElem?_eq_getElem (by pruned_omega), Option.getD_some] at this
+              pruned_omega
+            let lx := lvl[x.toNat / 2]'hx_div
+            have hlx_eq :
+                lvl[((BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by
+                  rw [hk4]; pruned_omega)) >>>
+                  (1 : Nat)) * 4#64).toNat / 4]'(by
+                    rw [sort_bv32_lshr1_mul4]; exact hlvl_k) = lx := by
+              dsimp only [lx, x]
+              congr 1
+              rw [hget_x, sort_bv32_lshr1_mul4]
+            have hpack_val :
+                ((BitVec.setWidth 64
+                    (lvl[((BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by
+                      rw [hk4]; pruned_omega)) >>>
+                      (1 : Nat)) * 4#64).toNat / 4]'(by
+                        rw [sort_bv32_lshr1_mul4]; exact hlvl_k))) <<<
+                  BitVec.signExtend 64 32#32) |||
+                  BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; pruned_omega)) =
+                u32PairToU64 x lx := by
+              rw [hlx_eq, hget_x]; rfl
+            have hpack_lo : (u32PairToU64 x lx).setWidth 32 = x :=
+              u64ToU32Lo_u32PairToU64 x lx
+            have hp_new : PackedEntry lvl (u32PairToU64 x lx) := by
+              dsimp only [PackedEntry]
+              rw [u32PairToU64_hi_toNat, hpack_lo, List.getElem?_eq_getElem hx_div,
+                Option.getD_some]
+            refine ⟨shK.set k.toNat (u32PairToU64 x lx),
+              ⟨by simp [hK_len], by pruned_omega, by pruned_omega, ?_, ?_⟩, ?_⟩
+            · rw [hk1, loList_set, hpack_lo,
+                m7Slice_set_end _ _ hK_k1 (by simp [hK_len]; pruned_omega),
+                m7Slice_append_succ tmp hK_k1 (by pruned_omega), hK.slice_eq]
+            · intro q hq1 hq2
+              by_cases hqk : q = k.toNat
+              · subst hqk
+                rw [List.getElem?_set_self (by pruned_omega), Option.getD_some]
+                exact hp_new
+              · rw [List.getElem?_set_ne (Ne.symm hqk)]
+                exact hK.packed q hq1 (by pruned_omega)
+            · have hset_eq :
+                  shK.set ((k * 8#64).toNat / 8)
+                    (((BitVec.setWidth 64
+                        (lvl[((BitVec.setWidth 64
+                            (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; pruned_omega)) >>>
+                          (1 : Nat)) * 4#64).toNat / 4]'(by
+                            rw [sort_bv32_lshr1_mul4]; exact hlvl_k))) <<<
+                      BitVec.signExtend 64 32#32) |||
+                      BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; pruned_omega))) =
+                  shK.set k.toNat (u32PairToU64 x lx) := by
+                rw [hpack_val]; congr 1
+              rw [← hset_eq]; framecalc
+      · ftactic =>
+          have hk_eq : k.toNat = h.tmp_len.toNat := by pruned_omega
+          rw [← hR0_eq] at hmK
+          dsimp only [R0] at hmK
+          exact hkAfter shK mK hK_len (by rw [← hk_eq]; exact hK.slice_eq)
+            (fun q hq1 hq2 => hK.packed q hq1 (by omega)) (by framecalc)
 
 private theorem sort_ins_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
     (tmp lvl wsort : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64)
@@ -547,120 +740,14 @@ private theorem sort_ins_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
        array (t := i32) h.level lvl ⋆ array (t := i32) h.wsort wsort' ⋆ R) m' →
       Q () m') :
     Func.wp Γ kissat_sort_deduced_clause_body (hp, ()) m Q X := by
-  have hpre0 := hpre
-  obtain ⟨hmv, htlen_le, htmp_len, hlvl_len, hwsort_len, hlits_lt⟩ := hpre0
-  have hw_ge : 2 * h.tmp_len.toNat ≤ wsort.length := by omega
-  let sh0 := packU32ToU64 (wsort.take (2 * h.tmp_len.toNat))
-  have hsh0_len : sh0.length = h.tmp_len.toNat := by
-    dsimp only [sh0]; rw [packU32ToU64_length, List.length_take_of_le hw_ge]; omega
-  let R0 : Mem 64 → Prop := Eq (h.At hp) ⋆
-    array (t := i32) (h.wsort + BitVec.ofNat 64 (4 * (2 * h.tmp_len.toNat)))
-      (wsort.drop (2 * h.tmp_len.toNat)) ⋆ R
+  have htlen_le := hpre.tlen_le
   sym =>
     fsteps_nogrp
     ftactic =>
-      have hm0 : (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
-          array (t := i64) h.wsort sh0 ⋆ R0) m := by
-        dsimp only [R0, sh0]
-        rw [array32_pack64_prefix_focus h.wsort wsort h.tmp_len.toNat hw_ge] at hm
-        framecalc
-      generalize hR0_eq : R0 = R1 at hm0
-    floop_inv
-      (inv := fun (k, ()) mK =>
-        ∃ shK, Pack64Inv tmp lvl h.tmp_len.toNat k.toNat shK ∧
-          (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
-            array (t := i64) h.wsort shK ⋆ R1) mK)
-      (μ := fun (k, ()) => h.tmp_len.toNat - k.toNat)
-    · fsteps
-      ftactic =>
-        exact ⟨sh0, ⟨hsh0_len, by bv_omega, by bv_omega,
-          by
-            show m7Slice (loList sh0) 1 1 = m7Slice tmp 1 1
-            rw [m7Slice_nil _ (Nat.le_refl 1), m7Slice_nil _ (Nat.le_refl 1)],
-          fun _ h1 h2 => by bv_omega⟩, hm0⟩
-    · ftactic =>
-        rename_i mK _ shK hK hmK
-        have hK_len := hK.len
-        have hK_k1 := hK.k_ge1
-        have hK_kle := hK.k_le
-      fsteps_nogrp
-      · ftactic =>
-          have hlt : k.toNat < h.tmp_len.toNat := ‹k.toNat < h.tmp_len.toNat›
-          have hk4 : (k * 4#64).toNat / 4 = k.toNat := by bv_omega
-          have hk8 : (k * 8#64).toNat / 8 = k.toNat := by bv_omega
-          have hget_x : tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; omega) =
-              tmp[k.toNat]'(by omega) := by congr 1
-          have hlvl_k :
-              (BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; omega)) >>>
-                (1 : Nat)).toNat < lvl.length := by
-            rw [hget_x]
-            exact sort_perm_lshr_lt htlen_le htmp_len rfl hlvl_len hlits_lt (List.Perm.refl _)
-              hK_k1 hlt
-        fsteps_nogrp
-        · tactic => bv_omega
-        · ftactic =>
-            have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
-            let x := tmp[k.toNat]'(by omega)
-            have hx_div : x.toNat / 2 < lvl.length := by
-              dsimp only [x]
-              have := hlits_lt k.toNat hK_k1 hlt
-              rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at this
-              omega
-            let lx := lvl[x.toNat / 2]'hx_div
-            have hlx_eq :
-                lvl[((BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; omega)) >>>
-                  (1 : Nat)) * 4#64).toNat / 4]'(by
-                    rw [sort_bv32_lshr1_mul4]; exact hlvl_k) = lx := by
-              dsimp only [lx, x]
-              congr 1
-              rw [hget_x, sort_bv32_lshr1_mul4]
-            have hpack_val :
-                ((BitVec.setWidth 64
-                    (lvl[((BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; omega)) >>>
-                      (1 : Nat)) * 4#64).toNat / 4]'(by
-                        rw [sort_bv32_lshr1_mul4]; exact hlvl_k))) <<<
-                  BitVec.signExtend 64 32#32) |||
-                  BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; omega)) =
-                u32PairToU64 x lx := by
-              rw [hlx_eq, hget_x]; rfl
-            have hpack_lo : (u32PairToU64 x lx).setWidth 32 = x :=
-              u64ToU32Lo_u32PairToU64 x lx
-            have hp_new : PackedEntry lvl (u32PairToU64 x lx) := by
-              dsimp only [PackedEntry]
-              rw [u32PairToU64_hi_toNat, hpack_lo, List.getElem?_eq_getElem hx_div,
-                Option.getD_some]
-            refine ⟨shK.set k.toNat (u32PairToU64 x lx),
-              ⟨by simp [hK_len], by omega, by omega, ?_, ?_⟩, ?_⟩
-            · rw [hk1, loList_set, hpack_lo,
-                m7Slice_set_end _ _ hK_k1 (by simp [hK_len]; omega),
-                m7Slice_append_succ tmp hK_k1 (by omega), hK.slice_eq]
-            · intro q hq1 hq2
-              by_cases hqk : q = k.toNat
-              · subst hqk
-                rw [List.getElem?_set_self (by omega), Option.getD_some]
-                exact hp_new
-              · rw [List.getElem?_set_ne (Ne.symm hqk)]
-                exact hK.packed q hq1 (by omega)
-            · have hset_eq :
-                  shK.set ((k * 8#64).toNat / 8)
-                    (((BitVec.setWidth 64
-                        (lvl[((BitVec.setWidth 64
-                            (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; omega)) >>>
-                          (1 : Nat)) * 4#64).toNat / 4]'(by
-                            rw [sort_bv32_lshr1_mul4]; exact hlvl_k))) <<<
-                      BitVec.signExtend 64 32#32) |||
-                      BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; omega))) =
-                  shK.set k.toNat (u32PairToU64 x lx) := by
-                rw [hpack_val]; congr 1
-              rw [← hset_eq]; framecalc
-      · ftactic =>
-          have hk_eq : k.toNat = h.tmp_len.toNat := by omega
-          rw [← hR0_eq] at hmK
-          dsimp only [R0] at hmK
-          exact sort_ins_after_pack_wp Γ hp h tmp lvl wsort shK R mK Q X hpre hgt2 hle32 hK_len
-            (by rw [← hk_eq]; exact hK.slice_eq)
-            (fun q hq1 hq2 => hK.packed q hq1 (by omega))
-            (by framecalc) hQ
+      exact sort_ins_pack_wp Γ hp h tmp lvl wsort R m Q X _ hpre hgt2 hle32 hm
+        fun shK mK hlen hsl hpk hmK =>
+          sort_ins_after_pack_wp Γ hp h tmp lvl wsort shK R mK Q X hpre hgt2 hle32 hlen hsl hpk
+            hmK hQ
 
 private theorem minLvlRange_step {lvl tmp : List (BitVec 32)} {k : Nat} (hk : 2 ≤ k) :
     minLvlRange lvl tmp (k + 1) = min (minLvlRange lvl tmp k) (sortLvlAt lvl tmp k) := by
@@ -687,7 +774,7 @@ private theorem copyInv_step {tmp lvl wsort sh : List (BitVec 32)} {tlen : Nat} 
     (hmax' : maxL'.toNat = max maxL.toNat (sortLvlAt lvl tmp k.toNat)) :
     CopyInv tmp lvl wsort (sh.set k.toNat (tmp[k.toNat]'(by omega))) tlen (k + 1).toNat
       minL' maxL' := by
-  have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+  have hk1 : (k + 1).toNat = k.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by omega)
   have hk2 := hC.k_ge2
   refine ⟨by simp [hC.len], by omega, by omega, ?_, ?_, ?_⟩
   · rw [hk1, m7Slice_set_end _ _ (by omega) (by omega), m7Slice_append_succ _ (by omega) (by omega),
@@ -699,7 +786,7 @@ private theorem copyInv_step {tmp lvl wsort sh : List (BitVec 32)} {tlen : Nat} 
     Mem 64 → Prop :=
   Eq (h.At hp) ⋆ R
 
-private abbrev sortZeroExpr {Val : Ty → Type} {Cont : List Ty → Type}
+private noncomputable abbrev sortZeroExpr {Val : Ty → Type} {Cont : List Ty → Type}
     (mv64 span pWsort : Val i64) (kNext : Expr Val Cont []) : Expr Val Cont [] :=
   .group (sig := [[i64]]) (fun J48 =>
     .cons (fun x50 =>
@@ -715,7 +802,7 @@ private abbrev sortZeroExpr {Val : Ty → Type} {Cont : List Ty → Type}
     .nil)
     (fun J49 => .jump J49.1 (Arg.imm 0, ()))
 
-private abbrev sortHistExpr {Val : Ty → Type} {Cont : List Ty → Type}
+private noncomputable abbrev sortHistExpr {Val : Ty → Type} {Cont : List Ty → Type}
     (mv64 n64 pLvl pWsort : Val i64) (minL : Val i32)
     (kNext : Expr Val Cont []) : Expr Val Cont [] :=
   .group (sig := [[i64]]) (fun J55 =>
@@ -749,7 +836,7 @@ private abbrev sortHistExpr {Val : Ty → Type} {Cont : List Ty → Type}
     .nil)
     (fun J56 => .jump J56.1 (Arg.imm 1, ()))
 
-private abbrev sortPrefExpr {Val : Ty → Type} {Cont : List Ty → Type}
+private noncomputable abbrev sortPrefExpr {Val : Ty → Type} {Cont : List Ty → Type}
     (mv64 span pWsort : Val i64) (kNext : Expr Val Cont []) : Expr Val Cont [] :=
   .group (sig := [[i64, i64]]) (fun J78 =>
     .cons (fun x80 =>
@@ -772,7 +859,7 @@ private abbrev sortPrefExpr {Val : Ty → Type} {Cont : List Ty → Type}
     .nil)
     (fun J79 => .jump J79.1 (Arg.imm 0, Arg.imm 1, ()))
 
-private abbrev sortScatExpr {Val : Ty → Type} {Cont : List Ty → Type}
+private noncomputable abbrev sortScatExpr {Val : Ty → Type} {Cont : List Ty → Type}
     (mv64 n64 pTmp pLvl pWsort : Val i64) (minL : Val i32)
     (kNext : Expr Val Cont []) : Expr Val Cont [] :=
   .group (sig := [[i64]]) (fun J91 =>
@@ -811,7 +898,7 @@ private abbrev sortScatExpr {Val : Ty → Type} {Cont : List Ty → Type}
     .nil)
     (fun J92 => .jump J92.1 (Arg.imm 1, ()))
 
-private abbrev sortTailExpr {Val : Ty → Type} {Cont : List Ty → Type}
+private noncomputable abbrev sortTailExpr {Val : Ty → Type} {Cont : List Ty → Type}
     (n64 mv64 pTmp pLvl pWsort : Val i64) (minL maxL : Val i32) : Expr Val Cont [] :=
   .let_ (Op.mk (.zext 32 64) (Arg.var maxL, ())) fun t1 =>
   .let_ (Op.mk (.zext 32 64) (Arg.var minL, ())) fun t2 =>
@@ -839,6 +926,98 @@ private abbrev sortTailExpr {Val : Ty → Type} {Cont : List Ty → Type}
 @[irreducible] private def sortTailCont (Γ : Env) (Q : Post []) (X : XPost) (h : FullHdr)
     (minL maxL : BitVec 32) (mC : Mem 64) : Prop :=
   wp Γ Q X (sortTailExpr h.tmp_len h.max_vars h.tmp_lits h.level h.wsort minL maxL) mC
+
+private theorem sort_copy_loop_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
+    (tmp lvl wsort : List (BitVec 32)) (R : Mem 64 → Prop) (m0 : Mem 64)
+    (Q : Post []) (X : XPost) (l1 : BitVec 32)
+    (kTail : Tup Val [i32, i32, i64] → Expr Val Cont [])
+    (hpre : SortDeducedPre h tmp lvl wsort)
+    (hgt32 : ¬ h.tmp_len.toNat ≤ 32)
+    (hl1_nat : l1.toNat = sortLvlAt lvl tmp 1)
+    (hm0 : (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
+      array (t := i32) h.wsort (wsort.set 1 (tmp[1]'(by
+        have := hpre.tlen_le; have := hpre.tmp_len; omega))) ⋆ hdrR h hp R) m0)
+    (hkTail : ∀ minL maxL k sh mC,
+      sh.length = wsort.length →
+      m7Slice sh 1 h.tmp_len.toNat = m7Slice tmp 1 h.tmp_len.toNat →
+      minL.toNat = minLvlRange lvl tmp h.tmp_len.toNat →
+      maxL.toNat = maxLvlRange lvl tmp h.tmp_len.toNat →
+      (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
+        array (t := i32) h.wsort sh ⋆ hdrR h hp R) mC →
+      wp Γ Q X (kTail (minL, maxL, k, ())) mC) :
+    wp Γ Q X (sortCopySub h.tmp_len h.tmp_lits h.level h.wsort l1 kTail) m0 := by
+  have hpre0 := hpre
+  obtain ⟨hmv, htlen_le, htmp_len, hlvl_len, hwsort_len, hlits_lt⟩ := hpre0
+  unfold sortCopySub
+  floop_inv
+    (inv := fun (minL, maxL, k, ()) mC =>
+      ∃ sh, CopyInv tmp lvl wsort sh h.tmp_len.toNat k.toNat minL maxL ∧
+        (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
+          array (t := i32) h.wsort sh ⋆ hdrR h hp R) mC)
+    (μ := fun (_, _, k, ()) => h.tmp_len.toNat - k.toNat)
+  · fjump
+    refine ⟨wsort.set 1 (tmp[1]'(by pruned_omega)),
+      ⟨by simp, by decide, by pruned_omega, ?_, hl1_nat, hl1_nat⟩, hm0⟩
+    rw [show BitVec.toNat 2 = 1 + 1 from rfl,
+      m7Slice_set_end _ _ (by decide) (by pruned_omega),
+      m7Slice_nil _ (by decide), m7Slice_append_succ _ (by decide) (by pruned_omega),
+      m7Slice_nil _ (by decide)]
+  · rename_i mC _ sh hC hmC
+    have hlenC := hC.len
+    have hk2 := hC.k_ge2
+    have hk_le := hC.k_le
+    sym =>
+      fstep
+      fstep
+      · fsteps_nogrp
+        · ftactic =>
+            have hlt : k.toNat < h.tmp_len.toNat := ‹k.toNat < h.tmp_len.toNat›
+            have hk4 : (k * 4#64).toNat / 4 = k.toNat :=
+              Lib.BvIndex.bv64_mul4_div4 (by pruned_omega)
+            have hlvl_k : (BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by
+                rw [hk4]; pruned_omega)) >>>
+                (1 : Nat)).toNat < lvl.length := by
+              have hget : tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; pruned_omega) =
+                  tmp[k.toNat]'(by pruned_omega) := by
+                congr 1
+              rw [hget]
+              exact sort_perm_lshr_lt htlen_le htmp_len rfl hlvl_len hlits_lt (List.Perm.refl _)
+                (by pruned_omega) hlt
+          fsteps
+          all_goals
+            tactic =>
+              have hlt : k.toNat < h.tmp_len.toNat := ‹k.toNat < h.tmp_len.toNat›
+              have hk1 : (k + 1).toNat = k.toNat + 1 :=
+                Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+              first
+              | pruned_omega
+              | ( have hk_lt : (tmp[k.toNat]'(by pruned_omega)).toNat < 2 * lvl.length := by
+                    have := hlits_lt k.toNat (by pruned_omega) hlt
+                    rw [List.getElem?_eq_getElem (by pruned_omega), Option.getD_some] at this
+                    pruned_omega
+                  have hk4 : (k * 4#64).toNat / 4 = k.toNat :=
+                    Lib.BvIndex.bv64_mul4_div4 (by pruned_omega)
+                  have hk4n : k.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = k.toNat := by
+                    have h4 : 4 % 2 ^ 64 = 4 := rfl
+                    rw [h4, Nat.mul_comm, Nat.mod_eq_of_lt (by pruned_omega)]
+                    exact Nat.mul_div_right _ (by decide : 0 < 4)
+                  try simp only [hk4, hk4n] at *
+                  try simp only [sort_lvl_get_nat] at *
+                  have hsh_eq : sh.set ((k * 4#64).toNat / 4)
+                      (tmp[(k * 4#64).toNat / 4]'(by pruned_omega)) =
+                      sh.set k.toNat (tmp[k.toNat]'(by pruned_omega)) := by
+                    congr 1; congr 1
+                  refine ⟨_, hsh_eq ▸ copyInv_step hC hlt h.tmp_len.isLt
+                      (by pruned_omega) (by pruned_omega)
+                      (by (try simp only [sort_lvl_get_bv]);
+                          (try rw [sort_lvl_get_bv_eq (k := k.toNat) hk4]); pruned_omega)
+                      (by (try simp only [sort_lvl_get_bv]);
+                          (try rw [sort_lvl_get_bv_eq (k := k.toNat) hk4]); pruned_omega), ?_⟩
+                  framecalc )
+      · ftactic =>
+          have hk_eq : k.toNat = h.tmp_len.toNat := by pruned_omega
+          exact hkTail minL maxL k sh mC hlenC (hk_eq ▸ hC.slice_eq) (hk_eq ▸ hC.min_eq)
+            (hk_eq ▸ hC.max_eq) hmC
 
 private theorem sort_copy_to_tail_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
     (tmp lvl wsort : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64)
@@ -871,77 +1050,15 @@ private theorem sort_copy_to_tail_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
           array (t := i32) h.wsort (wsort.set 1 (tmp[1]'(by omega))) ⋆ hdrR h hp R)
           (Mem.storeInt m (h.wsort + 4#64) 4 (BitVec.toInt (tmp[1]'(by omega)))) := by
         unfold hdrR; framecalc
-    floop_inv
-      (inv := fun (minL, maxL, k, ()) mC =>
-        ∃ sh, CopyInv tmp lvl wsort sh h.tmp_len.toNat k.toNat minL maxL ∧
-          (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
-            array (t := i32) h.wsort sh ⋆ hdrR h hp R) mC)
-      (μ := fun (_, _, k, ()) => h.tmp_len.toNat - k.toNat)
-    · fsteps
-      ftactic =>
-        have h1lt : (tmp[1]'(by omega)).toNat < 2 * lvl.length := by
-          have := hlits_lt 1 (by omega) (by omega)
-          rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at this
-          omega
-        refine ⟨wsort.set 1 (tmp[1]'(by omega)),
-          ⟨by simp, by bv_omega, by bv_omega, ?_, ?_, ?_⟩, hm0⟩
-        · rw [show BitVec.toNat 2 = 1 + 1 from rfl, m7Slice_set_end _ _ (by omega) (by omega),
-            m7Slice_nil _ (by omega), m7Slice_append_succ _ (by omega) (by omega),
-            m7Slice_nil _ (by omega)]
-        · dsimp [minLvlRange, sortLvlAt]
-          rw [sort_lvl_get_any (k' := 1) (bv32_zext64_lshr1_mul4_nat_div4 _),
-            List.getElem?_eq_getElem (by omega : 1 < tmp.length), Option.getD_some]
-        · dsimp [maxLvlRange, sortLvlAt]
-          rw [sort_lvl_get_any (k' := 1) (bv32_zext64_lshr1_mul4_nat_div4 _),
-            List.getElem?_eq_getElem (by omega : 1 < tmp.length), Option.getD_some]
-    · ftactic =>
-        rename_i mC _ sh hC hmC
-        have hlenC := hC.len
-        have hk2 := hC.k_ge2
-        have hk_le := hC.k_le
-      fstep
-      fstep
-      · fsteps_nogrp
-        · ftactic =>
-            have hlt : k.toNat < h.tmp_len.toNat := ‹k.toNat < h.tmp_len.toNat›
-            have hk4 : (k * 4#64).toNat / 4 = k.toNat := by bv_omega
-            have hlvl_k : (BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by omega)) >>>
-                (1 : Nat)).toNat < lvl.length := by
-              have hget : tmp[(k * 4#64).toNat / 4]'(by omega) = tmp[k.toNat]'(by omega) := by
-                congr 1
-              rw [hget]
-              exact sort_perm_lshr_lt htlen_le htmp_len rfl hlvl_len hlits_lt (List.Perm.refl _)
-                (by omega) hlt
-          fsteps
-          all_goals
-            tactic =>
-              first
-              | bv_omega
-              | ( have hlt : k.toNat < h.tmp_len.toNat := ‹k.toNat < h.tmp_len.toNat›
-                  have hk_lt : (tmp[k.toNat]'(by omega)).toNat < 2 * lvl.length := by
-                    have := hlits_lt k.toNat (by omega) hlt
-                    rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at this
-                    omega
-                  have hk4 : (k * 4#64).toNat / 4 = k.toNat := by bv_omega
-                  have hk4n : k.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = k.toNat := by bv_omega
-                  try simp only [hk4, hk4n] at *
-                  try simp only [sort_lvl_get_nat] at *
-                  have hsh_eq : sh.set ((k * 4#64).toNat / 4)
-                      (tmp[(k * 4#64).toNat / 4]'(by omega)) =
-                      sh.set k.toNat (tmp[k.toNat]'(by omega)) := by
-                    congr 1; congr 1
-                  refine ⟨_, hsh_eq ▸ copyInv_step hC hlt h.tmp_len.isLt (by omega) (by omega)
-                      (by (try simp only [sort_lvl_get_bv]);
-                          (try rw [sort_lvl_get_bv_eq (k := k.toNat) hk4]); omega)
-                      (by (try simp only [sort_lvl_get_bv]);
-                          (try rw [sort_lvl_get_bv_eq (k := k.toNat) hk4]); omega), ?_⟩
-                  framecalc )
-      · ftactic =>
-          have hk_eq : k.toNat = h.tmp_len.toNat := by omega
-          have hres := hTail minL maxL sh mC hlenC (hk_eq ▸ hC.slice_eq) (hk_eq ▸ hC.min_eq)
-            (hk_eq ▸ hC.max_eq) hmC
-          unfold sortTailCont at hres
-          exact hres
+      have hl1_nat :
+          (lvl[(BitVec.setWidth 64 (tmp[4 / 4]'(by omega)) >>> (1 : Nat) * 4#64).toNat / 4]'(by
+            rw [sort_bv32_lshr1_mul4]; exact hl1_lt)).toNat = sortLvlAt lvl tmp 1 :=
+        sort_lvl_get_bv_eq (hk := by omega) rfl
+      refine sort_copy_loop_wp Γ hp h tmp lvl wsort R _ Q X _ _ hpre hgt32 hl1_nat hm0 ?_
+      intro minL maxL _ sh mC hlenC hsl hmin_eq hmax_eq hmC
+      have hres := hTail minL maxL sh mC hlenC hsl hmin_eq hmax_eq hmC
+      unfold sortTailCont at hres
+      exact hres
 
 private theorem sort_span1_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
     (tmp lvl wsort : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64)
@@ -963,12 +1080,22 @@ private theorem sort_span1_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
   have h1 := min_le_maxLvlRange lvl tmp h.tmp_len.toNat
   have h2 := maxLvlRange_lt_pow32 lvl tmp h.tmp_len.toNat
   dsimp [sortLvlSpan] at hspan1
-  have hsp1 : (maxL.setWidth 64 - minL.setWidth 64 + 1#64) = 1#64 := by bv_omega
+  have hsp1 : (maxL.setWidth 64 - minL.setWidth 64 + 1#64) = 1#64 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [Lib.BvIndex.bv64_add1_toNat (by
+        rw [Lib.BvIndex.bv64_sub_toNat (by
+            rw [Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat]; omega),
+          Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat]; omega),
+      Lib.BvIndex.bv64_sub_toNat (by
+        rw [Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat]; omega),
+      Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat]
+    change maxL.toNat - minL.toNat + 1 = 1
+    omega
   dsimp only [sortTailExpr]
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine hQ tmp sh mC (sortDeducedPost_of_slice hpre (by bv_omega) rfl hlenC
+      refine hQ tmp sh mC (sortDeducedPost_of_slice hpre (by pruned_omega) rfl hlenC
         rfl (fun _ _ => rfl) (List.Perm.refl _)
         (sortLvlSpan_eq1_sorted (by omega) hspan1)) ?_
       unfold hdrR at hmC; framecalc
@@ -1025,7 +1152,8 @@ private theorem countHistInv_step {tmp lvl wsort sh : List (BitVec 32)}
     · subst hbb
       rw [List.getElem?_set_self hsh_len, Option.getD_some, ← hH.hist b hb,
         List.getElem?_eq_getElem hsh_len, Option.getD_some]
-      simp [m7BktCnt, ← hb0_eq]; grind
+      rw [Lib.BvIndex.bv32_add1_toNat hv_lt]
+      simp [m7BktCnt, ← hb0_eq]
     · rw [List.getElem?_set_ne (by omega : mv + b0 ≠ mv + b), hH.hist b hb]
       have h0 : m7BktCnt lvl minL [tmp[k]'(by omega)] b = 0 := by
         simp [m7BktCnt, ← hb0_eq, Ne.symm hbb]
@@ -1097,14 +1225,18 @@ private theorem sort_bkt_bv_toNat {tmp lvl sh : List (BitVec 32)} {k k' minL0 : 
     rw [List.getElem?_eq_getElem hk', Option.getD_some] at hlv
     exact heq.trans hlv
   dsimp only [m7Bkt]
-  bv_omega
+  rw [Lib.BvIndex.bv64_sub_toNat (by
+      rw [Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat]; omega),
+    Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat, hlv', hmin]
 
 private theorem sort_bkt_idx_eq (mv : BitVec 64) {lvlVal minL : BitVec 32} {b0 span0 : Nat}
     (hb : (BitVec.setWidth 64 lvlVal - BitVec.setWidth 64 minL).toNat = b0)
     (hmv : mv.toNat < 2 ^ 32) (hsmv : span0 ≤ mv.toNat) (hb_lt : b0 < span0) :
     ((mv + (BitVec.setWidth 64 lvlVal - BitVec.setWidth 64 minL)) * 4#64).toNat / 4 =
       mv.toNat + b0 := by
-  bv_omega
+  have hadd := Lib.BvIndex.bv64_add_toNat
+    (a := mv) (b := BitVec.setWidth 64 lvlVal - BitVec.setWidth 64 minL) (by omega)
+  rw [Lib.BvIndex.bv64_mul4_div4 (by rw [hadd]; omega), hadd, hb]
 
 private theorem sort_bkt_idx_lt (mv : BitVec 64) {lvlVal minL : BitVec 32}
     {b0 span0 shLen : Nat}
@@ -1130,37 +1262,42 @@ private theorem sort_zero_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
       wp Γ Q X kNext mZ) :
     wp Γ Q X (sortZeroExpr h.max_vars sp h.wsort kNext) mC := by
   dsimp only [sortZeroExpr]
-  sym =>
-    floop_inv
-      (inv := fun (b, ()) mZ => ∃ shZ, CountZeroInv tmp wsort shZ h.tmp_len.toNat h.max_vars.toNat
-        sp.toNat b.toNat ∧ (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
-          array (t := i32) h.wsort shZ ⋆ hdrR h hp R) mZ)
-      (μ := fun (b, ()) => sp.toNat - b.toNat)
-    · fsteps
-      ftactic => exact ⟨sh, ⟨hsh_len, hslice, by bv_omega, fun _ hq => by bv_omega⟩, hmC⟩
-    · ftactic =>
-        rename_i mZ _ shZ hZ hmZ
-        have hZ_len := hZ.len
-        have hZ_b := hZ.b_le
+  floop_inv
+    (inv := fun (b, ()) mZ => ∃ shZ, CountZeroInv tmp wsort shZ h.tmp_len.toNat h.max_vars.toNat
+      sp.toNat b.toNat ∧ (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
+        array (t := i32) h.wsort shZ ⋆ hdrR h hp R) mZ)
+    (μ := fun (b, ()) => sp.toNat - b.toNat)
+  · fjump
+    exact ⟨sh, ⟨hsh_len, hslice, Nat.zero_le _,
+      fun _ hq => absurd hq (Nat.not_lt_zero _)⟩, hmC⟩
+  · rename_i mZ _ shZ hZ hmZ
+    have hZ_len := hZ.len
+    have hZ_b := hZ.b_le
+    sym =>
       fsteps_nogrp
-      · tactic => bv_omega
+      · tactic =>
+          have hb1 : (b + 1).toNat = b.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+          pruned_omega
       · ftactic =>
-          have hlt_b : b.toNat < sp.toNat := by bv_omega
+          have hlt_b : b.toNat < sp.toNat := ‹b.toNat < sp.toNat›
+          have hb1 : (b + 1).toNat = b.toNat + 1 := Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+          have hadd_mb : (h.max_vars + b).toNat = h.max_vars.toNat + b.toNat :=
+            Lib.BvIndex.bv64_add_toNat (by pruned_omega)
           have hbi : ((h.max_vars + b) * 4#64).toNat / 4 = h.max_vars.toNat + b.toNat := by
-            bv_omega
+            rw [Lib.BvIndex.bv64_mul4_div4 (by rw [hadd_mb]; pruned_omega), hadd_mb]
           refine ⟨shZ.set (h.max_vars.toNat + b.toNat) 0#32,
-            ⟨by simp [hZ_len], ?_, by bv_omega, ?_⟩, ?_⟩
-          · rw [m7Slice_set_outside _ _ (Or.inr (by omega)), hZ.slice]
+            ⟨by simp [hZ_len], ?_, by pruned_omega, ?_⟩, ?_⟩
+          · rw [m7Slice_set_outside _ _ (Or.inr (by pruned_omega)), hZ.slice]
           · intro q hq
             by_cases hqb : q = b.toNat
-            · subst hqb; rw [List.getElem?_set_self (by omega)]
-            · rw [List.getElem?_set_ne (by omega), hZ.zeroed q (by bv_omega)]
+            · subst hqb; rw [List.getElem?_set_self (by pruned_omega)]
+            · rw [List.getElem?_set_ne (by pruned_omega), hZ.zeroed q (by pruned_omega)]
           · have hset_eq : shZ.set (((h.max_vars + b) * 4#64).toNat / 4)
                 (BitVec.ofInt 32 (0#32).toInt) = shZ.set (h.max_vars.toNat + b.toNat) 0#32 := by
               rw [hbi]; rfl
             rw [← hset_eq]; framecalc
       · ftactic =>
-          have hb_eq : b.toNat = sp.toNat := by bv_omega
+          have hb_eq : b.toNat = sp.toNat := by pruned_omega
           exact hkNext shZ mZ (hb_eq ▸ hZ) hmZ
 
 private theorem set_add1_congr {xs : List (BitVec 32)} {i j : Nat}
@@ -1168,6 +1305,7 @@ private theorem set_add1_congr {xs : List (BitVec 32)} {i j : Nat}
     xs.set i (xs[i]'hi + 1#32) = xs.set j (xs[j]'hj + 1#32) := by
   subst hij; rfl
 
+set_option framecalc.foldPk false in
 private theorem sort_hist_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
     (tmp lvl wsort shZ : List (BitVec 32)) (R : Mem 64 → Prop) (mZ : Mem 64)
     (Q : Post []) (X : XPost) (minL : BitVec 32) (kNext : Expr Val Cont [])
@@ -1191,60 +1329,64 @@ private theorem sort_hist_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
   rw [hspan0_eq] at hspan_mv hZ
   rw [hminL0_eq] at hmin_eq
   dsimp only [sortHistExpr]
-  sym =>
-    floop_inv
-      (inv := fun (kH, ()) mH => ∃ shH, CountHistInv tmp lvl wsort shH h.tmp_len.toNat
-        h.max_vars.toNat minL0 span0 kH.toNat ∧
-        (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
-          array (t := i32) h.wsort shH ⋆ hdrR h hp R) mH)
-      (μ := fun (kH, ()) => h.tmp_len.toNat - kH.toNat)
-    · fsteps
-      ftactic =>
-        exact ⟨shZ, ⟨hZ.len, hZ.slice, by bv_omega, by bv_omega, fun q hq => by
-          rw [hZ.zeroed q hq, Option.getD_some, show BitVec.toNat 1 = 1 from rfl,
-            m7Slice_nil _ (Nat.le_refl 1), m7BktCnt_nil]; rfl⟩, hmZ⟩
-    · ftactic =>
-        rename_i mH _ shH hH hmH
-        have hH_len := hH.len
-        have hH_k1 := hH.k_ge1
-        have hH_kle := hH.k_le
+  floop_inv
+    (inv := fun (kH, ()) mH => ∃ shH, CountHistInv tmp lvl wsort shH h.tmp_len.toNat
+      h.max_vars.toNat minL0 span0 kH.toNat ∧
+      (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
+        array (t := i32) h.wsort shH ⋆ hdrR h hp R) mH)
+    (μ := fun (kH, ()) => h.tmp_len.toNat - kH.toNat)
+  · fjump
+    exact ⟨shZ, ⟨hZ.len, hZ.slice, by decide, by pruned_omega, fun q hq => by
+      rw [hZ.zeroed q hq, Option.getD_some, show BitVec.toNat 1 = 1 from rfl,
+        m7Slice_nil _ (Nat.le_refl 1), m7BktCnt_nil]; rfl⟩, hmZ⟩
+  · rename_i mH _ shH hH hmH
+    have hH_len := hH.len
+    have hH_k1 := hH.k_ge1
+    have hH_kle := hH.k_le
+    sym =>
       fsteps_nogrp
       · ftactic =>
-          have hlt : kH.toNat < h.tmp_len.toNat := by bv_omega
-          have hk4 : (kH * 4#64).toNat / 4 = kH.toNat := by bv_omega
-          have hsh_eq_k : shH[(kH * 4#64).toNat / 4]'(by rw [hk4]; omega) =
-              tmp[kH.toNat]'(by omega) := by
-            rw [← m7Slice_eq_getElem hH.slice hH_k1 hlt (by omega) (by omega)]; congr 1
+          have hlt : kH.toNat < h.tmp_len.toNat := ‹kH.toNat < h.tmp_len.toNat›
+          have hk4 : (kH * 4#64).toNat / 4 = kH.toNat :=
+            Lib.BvIndex.bv64_mul4_div4 (by pruned_omega)
+          have hsh_eq_k : shH[(kH * 4#64).toNat / 4]'(by rw [hk4]; pruned_omega) =
+              tmp[kH.toNat]'(by pruned_omega) := by
+            rw [← m7Slice_eq_getElem hH.slice hH_k1 hlt (by pruned_omega) (by pruned_omega)]
+            congr 1
           have hlvl_lt_H : (BitVec.setWidth 64
-              (shH[(kH * 4#64).toNat / 4]'(by rw [hk4]; omega)) >>> (1 : Nat)).toNat <
+              (shH[(kH * 4#64).toNat / 4]'(by rw [hk4]; pruned_omega)) >>> (1 : Nat)).toNat <
               lvl.length := by
             rw [hsh_eq_k]
             exact sort_perm_lshr_lt htlen_le htmp_len rfl hlvl_len hlits_lt (List.Perm.refl _)
               hH_k1 hlt
         fsteps_nogrp
         ftactic =>
-          have hmm := m7Bkt_lt_span (lvl := lvl) (by bv_omega) hH_k1 hlt
+          have hmm := m7Bkt_lt_span (lvl := lvl) hgt2 hH_k1 hlt
             (Nat.le_trans htlen_le htmp_len)
           rw [hminL0_eq, hspan0_eq] at hmm
           have hbi_eq := sort_bkt_bv_toNat hsh_eq_k hmin_eq hmm.1
             (hl := by rw [sort_bv32_lshr1_mul4]; exact hlvl_lt_H)
-          let b0 := m7Bkt lvl minL0 (tmp[kH.toNat]'(by omega))
+          let b0 := m7Bkt lvl minL0 (tmp[kH.toNat]'(by pruned_omega))
           have hb0_lt : b0 < span0 := hmm.2
           have hidx_eq := sort_bkt_idx_eq h.max_vars hbi_eq hmv hspan_mv hb0_lt
           have hidx_lt := sort_bkt_idx_lt h.max_vars hbi_eq hmv hspan_mv hb0_lt
-            (by omega : 2 * h.max_vars.toNat ≤ shH.length)
+            (by pruned_omega : 2 * h.max_vars.toNat ≤ shH.length)
         fsteps_nogrp
-        · tactic => bv_omega
+        · tactic =>
+            have hstep_eq : (kH + 1).toNat = kH.toNat + 1 :=
+              Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+            pruned_omega
         · ftactic =>
-            have hstep_eq : (kH + 1#64).toNat = kH.toNat + 1 := by bv_omega
+            have hstep_eq : (kH + 1#64).toNat = kH.toNat + 1 :=
+              Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
             refine ⟨shH.set (h.max_vars.toNat + b0)
-              (shH[h.max_vars.toNat + b0]'(by omega) + 1#32),
-              hstep_eq ▸ countHistInv_step hH hlt (by omega) (by omega) hspan_mv
+              (shH[h.max_vars.toNat + b0]'(by pruned_omega) + 1#32),
+              hstep_eq ▸ countHistInv_step hH hlt htlen_le htmp_len hspan_mv
                 hwsort_len hmv rfl hb0_lt, ?_⟩
-            have hset_eq := set_add1_congr hidx_lt (by omega) hidx_eq
+            have hset_eq := set_add1_congr hidx_lt (by pruned_omega) hidx_eq
             rw [← hset_eq]; framecalc
       · ftactic =>
-          have hkH_eq : kH.toNat = h.tmp_len.toNat := by omega
+          have hkH_eq : kH.toNat = h.tmp_len.toNat := by pruned_omega
           refine hkNext shH mH ⟨hH.len, hH.slice, by omega, Nat.le_refl _, fun b hb => ?_⟩ hmH
           rw [hminL0_eq, ← hkH_eq]
           exact hH.hist b (hspan0_eq.symm ▸ hb)
@@ -1275,37 +1417,42 @@ private theorem sort_pref_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
   rw [hspan0_eq] at hsp_eq hspan_mv hH
   rw [hminL0_eq] at hH
   dsimp only [sortPrefExpr]
-  sym =>
-    floop_inv
-      (inv := fun (bP, pos, ()) mP => ∃ shP, CountPrefInv tmp lvl wsort shP h.tmp_len.toNat
-        h.max_vars.toNat minL0 span0 bP.toNat pos.toNat ∧
-        (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
-          array (t := i32) h.wsort shP ⋆ hdrR h hp R) mP)
-      (μ := fun (bP, _, ()) => span0 - bP.toNat)
-    · fsteps
-      ftactic =>
-        exact ⟨shH, ⟨hH.len, hH.slice, by bv_omega, by simp [m7PrefixStart_zero],
-          fun _ hq => by bv_omega, fun q _ hq => by exact hH.hist q hq⟩, hmH⟩
-    · ftactic =>
-        rename_i mP _ shP hP hmP
-        have hP_len := hP.len
-        have hP_b := hP.b_le
+  floop_inv
+    (inv := fun (bP, pos, ()) mP => ∃ shP, CountPrefInv tmp lvl wsort shP h.tmp_len.toNat
+      h.max_vars.toNat minL0 span0 bP.toNat pos.toNat ∧
+      (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.level lvl ⋆
+        array (t := i32) h.wsort shP ⋆ hdrR h hp R) mP)
+    (μ := fun (bP, _, ()) => span0 - bP.toNat)
+  · fjump
+    exact ⟨shH, ⟨hH.len, hH.slice, Nat.zero_le _, by simp [m7PrefixStart_zero],
+      fun _ hq => absurd hq (Nat.not_lt_zero _), fun q _ hq => hH.hist q hq⟩, hmH⟩
+  · rename_i mP _ shP hP hmP
+    have hP_len := hP.len
+    have hP_b := hP.b_le
+    sym =>
       fsteps_nogrp
-      · tactic => bv_omega
+      · tactic =>
+          have hb1 : (bP + 1).toNat = bP.toNat + 1 :=
+            Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+          pruned_omega
       · ftactic =>
-          have hlt_P : bP.toNat < span0 := by bv_omega
+          have hlt_P : bP.toNat < span0 := by rw [← hspan0_eq]; assumption
+          have hadd_mbp : (h.max_vars + bP).toNat = h.max_vars.toNat + bP.toNat :=
+            Lib.BvIndex.bv64_add_toNat (by pruned_omega)
           have hbp_idx : ((h.max_vars + bP) * 4#64).toNat / 4 =
-              h.max_vars.toNat + bP.toNat := by bv_omega
+              h.max_vars.toNat + bP.toNat := by
+            rw [Lib.BvIndex.bv64_mul4_div4 (by rw [hadd_mbp]; pruned_omega), hadd_mbp]
           have hst := countPrefInv_step (hminL0_eq ▸ hP) hlt_P hgt2 htlen_le htmp_len
             hspan_mv hwsort_len hmv hsp_eq
-          have hc_eq : (shP[h.max_vars.toNat + bP.toNat]'(by omega)).toNat = tot bP.toNat := by
+          have hc_eq :
+              (shP[h.max_vars.toNat + bP.toNat]'(by pruned_omega)).toNat = tot bP.toNat := by
             rw [← htot_eq, ← hP.suf bP.toNat (Nat.le_refl _) hlt_P,
-              List.getElem?_eq_getElem (by omega), Option.getD_some]
+              List.getElem?_eq_getElem (by pruned_omega), Option.getD_some]
           have hc_lt : tot bP.toNat ≤ h.tmp_len.toNat := by
             rw [← htot_eq]
             have := m7BktCnt_le lvl minL0 (m7Slice tmp 1 h.tmp_len.toNat) bP.toNat
             have hl := m7Slice_length tmp 1 h.tmp_len.toNat
-            omega
+            pruned_omega
           have hpos_le : pos.toNat ≤ h.tmp_len.toNat := by
             have hs_end : m7PrefixStart tot (sortLvlSpan lvl tmp h.tmp_len.toNat) =
                 h.tmp_len.toNat := by
@@ -1315,16 +1462,21 @@ private theorem sort_pref_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
             have hpos_eq' := hP.pos_eq
             rw [htot_eq] at hpos_eq'
             rw [← hpos_eq', hsp_eq] at hm
-            omega
+            pruned_omega
           refine ⟨shP.set (h.max_vars.toNat + bP.toNat) (BitVec.ofNat 32 pos.toNat), ?_, ?_⟩
-          · have hb1 : (bP + 1).toNat = bP.toNat + 1 := by bv_omega
-            have hget_bp : shP[((h.max_vars + bP) * 4#64).toNat / 4]'(by rw [hbp_idx]; omega) =
-                shP[h.max_vars.toNat + bP.toNat]'(by omega) := by
+          · have hb1 : (bP + 1).toNat = bP.toNat + 1 :=
+              Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+            have hget_bp :
+                shP[((h.max_vars + bP) * 4#64).toNat / 4]'(by rw [hbp_idx]; pruned_omega) =
+                shP[h.max_vars.toNat + bP.toNat]'(by pruned_omega) := by
               congr 1
             have hp1 : (pos + BitVec.setWidth 64
-                (shP[((h.max_vars + bP) * 4#64).toNat / 4]'(by rw [hbp_idx]; omega))).toNat =
-                pos.toNat + (shP[h.max_vars.toNat + bP.toNat]'(by omega)).toNat := by
-              rw [hget_bp]; bv_omega
+                (shP[((h.max_vars + bP) * 4#64).toNat / 4]'(by
+                  rw [hbp_idx]; pruned_omega))).toNat =
+                pos.toNat + (shP[h.max_vars.toNat + bP.toNat]'(by pruned_omega)).toNat := by
+              rw [hget_bp, Lib.BvIndex.bv64_add_toNat
+                (by rw [Lib.BvIndex.bv32_zext64_toNat, hc_eq]; pruned_omega),
+                Lib.BvIndex.bv32_zext64_toNat]
             rw [hb1, hp1, ← hminL0_eq]; exact hst
           · have hset_eq : shP.set (((h.max_vars + bP) * 4#64).toNat / 4)
                 (BitVec.setWidth 32 pos) =
@@ -1332,7 +1484,7 @@ private theorem sort_pref_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
               congr 1
             rw [← hset_eq]; framecalc
       · ftactic =>
-          have hbP_eq : bP.toNat = span0 := by bv_omega
+          have hbP_eq : bP.toNat = span0 := by pruned_omega
           have hpr : ∀ q < sp.toNat, (shP[h.max_vars.toNat + q]?.getD 0#32).toNat =
               m7PrefixStart (m7BktCnt lvl (minLvlRange lvl tmp h.tmp_len.toNat)
                 (m7Slice tmp 1 h.tmp_len.toNat)) q := fun q hq => by
@@ -1341,6 +1493,7 @@ private theorem sort_pref_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
           exact hkNext shP mP ⟨hP.len, hP.slice, Nat.le_refl _, rfl, hpr,
             fun _ hq1 hq2 => absurd hq1 (Nat.not_le.mpr hq2)⟩ hmP
 
+set_option framecalc.foldPk false in
 private theorem sort_scat_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
     (tmp lvl wsort shP : List (BitVec 32)) (R : Mem 64 → Prop) (mP : Mem 64)
     (Q : Post []) (X : XPost) (minL : BitVec 32)
@@ -1374,89 +1527,108 @@ private theorem sort_scat_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
   rw [hspan0_eq] at hspan_mv hP_pref
   rw [hminL0_eq] at hmin_eq hP_pref
   dsimp only [sortScatExpr]
-  sym =>
-    floop_inv
-      (inv := fun (kS, ()) mS => ∃ tmpS shS, CountScatInv tmp lvl wsort tmpS shS h.tmp_len.toNat
-        h.max_vars.toNat minL0 span0 kS.toNat ∧
-        (array (t := i32) h.tmp_lits tmpS ⋆ array (t := i32) h.level lvl ⋆
-          array (t := i32) h.wsort shS ⋆ hdrR h hp R) mS)
-      (μ := fun (kS, ()) => h.tmp_len.toNat - kS.toNat)
-    · fsteps
-      ftactic =>
-        have hinit : CountScatInv tmp lvl wsort tmp shP h.tmp_len.toNat h.max_vars.toNat
-            minL0 span0 1 := by
-          rw [← hminL0_eq]
-          exact countScatInv_init hP_len hP_slice (by bv_omega) (by omega) fun q hq => by
-            rw [hminL0_eq]; exact hP_pref q hq
-        exact ⟨tmp, shP, hinit, hmP⟩
-    · ftactic =>
-        rename_i mS _ tmpS shS hS hmS
-        have hS_len := hS.tmp_len
-        have hS_shlen := hS.sh_len
-        have hS_k1 := hS.k_ge1
-        have hS_kle := hS.k_le
+  floop_inv
+    (inv := fun (kS, ()) mS => ∃ tmpS shS, CountScatInv tmp lvl wsort tmpS shS h.tmp_len.toNat
+      h.max_vars.toNat minL0 span0 kS.toNat ∧
+      (array (t := i32) h.tmp_lits tmpS ⋆ array (t := i32) h.level lvl ⋆
+        array (t := i32) h.wsort shS ⋆ hdrR h hp R) mS)
+    (μ := fun (kS, ()) => h.tmp_len.toNat - kS.toNat)
+  · fjump
+    have hinit : CountScatInv tmp lvl wsort tmp shP h.tmp_len.toNat h.max_vars.toNat
+        minL0 span0 1 := by
+      rw [← hminL0_eq]
+      exact countScatInv_init hP_len hP_slice (by pruned_omega) (by pruned_omega) fun q hq => by
+        rw [hminL0_eq]; exact hP_pref q hq
+    exact ⟨tmp, shP, hinit, hmP⟩
+  · rename_i mS _ tmpS shS hS hmS
+    have hS_len := hS.tmp_len
+    have hS_shlen := hS.sh_len
+    have hS_k1 := hS.k_ge1
+    have hS_kle := hS.k_le
+    sym =>
       fsteps_nogrp
       · ftactic =>
-          have hltS : kS.toNat < h.tmp_len.toNat := by omega
-          have hk4 : (kS * 4#64).toNat / 4 = kS.toNat := by bv_omega
-          have hsh_eq_k : shS[(kS * 4#64).toNat / 4]'(by rw [hk4]; omega) =
-              tmp[kS.toNat]'(by omega) := by
-            rw [← m7Slice_eq_getElem hS.sh_slice hS_k1 hltS (by omega) (by omega)]; congr 1
+          have hltS : kS.toNat < h.tmp_len.toNat := ‹kS.toNat < h.tmp_len.toNat›
+          have hgt2 : 2 ≤ h.tmp_len.toNat := by pruned_omega
+          have htlen_tmp : h.tmp_len.toNat ≤ tmp.length := Nat.le_trans htlen_le htmp_len
+          have h2mv_sh : 2 * h.max_vars.toNat ≤ shS.length := hS_shlen.symm ▸ hwsort_len
+          have htlen_sh : h.tmp_len.toNat ≤ shS.length :=
+            Nat.le_trans htlen_le
+              (Nat.le_trans (Nat.le_mul_of_pos_left _ (by decide : 0 < 2)) h2mv_sh)
+          have hk_tmp : kS.toNat < tmp.length := Nat.lt_of_lt_of_le hltS htlen_tmp
+          have hk_sh : kS.toNat < shS.length := Nat.lt_of_lt_of_le hltS htlen_sh
+          have hk4 : (kS * 4#64).toNat / 4 = kS.toNat :=
+            Lib.BvIndex.bv64_mul4_div4 (by pruned_omega)
+          have hsh_eq_k : shS[(kS * 4#64).toNat / 4]'(by rw [hk4]; exact hk_sh) =
+              tmp[kS.toNat]'hk_tmp := by
+            rw [← m7Slice_eq_getElem hS.sh_slice hS_k1 hltS htlen_sh htlen_tmp]
+            congr 1
           have hlvl_lt_S : (BitVec.setWidth 64
-              (shS[(kS * 4#64).toNat / 4]'(by rw [hk4]; omega)) >>> (1 : Nat)).toNat <
+              (shS[(kS * 4#64).toNat / 4]'(by rw [hk4]; exact hk_sh)) >>> (1 : Nat)).toNat <
               lvl.length := by
             rw [hsh_eq_k]
             exact sort_perm_lshr_lt htlen_le htmp_len rfl hlvl_len hlits_lt (List.Perm.refl _)
               hS_k1 hltS
         fsteps_nogrp
         ftactic =>
-          have hmm := m7Bkt_lt_span (lvl := lvl) (by omega) hS_k1 hltS
-            (Nat.le_trans htlen_le htmp_len)
+          have hmm := m7Bkt_lt_span (lvl := lvl) hgt2 hS_k1 hltS htlen_tmp
           rw [hminL0_eq, hspan0_eq] at hmm
           have hbi_eq := sort_bkt_bv_toNat hsh_eq_k hmin_eq hmm.1
             (hl := by rw [sort_bv32_lshr1_mul4]; exact hlvl_lt_S)
-          let b0 := m7Bkt lvl minL0 (tmp[kS.toNat]'(by omega))
+          let b0 := m7Bkt lvl minL0 (tmp[kS.toNat]'hk_tmp)
           have hb0_lt : b0 < span0 := hmm.2
+          have hb0_sh : h.max_vars.toNat + b0 < shS.length :=
+            Nat.lt_of_lt_of_le (Nat.add_lt_add_left (Nat.lt_of_lt_of_le hb0_lt hspan_mv) _)
+              (by rw [Nat.two_mul] at h2mv_sh; exact h2mv_sh)
           have hsh_b0 := hS.sh_bkt b0 hb0_lt
-          have hs_end := m7PrefixStart_bkt_span (lvl := lvl) (by omega)
-            (Nat.le_trans htlen_le htmp_len)
+          have hs_end := m7PrefixStart_bkt_span (lvl := lvl) hgt2 htlen_tmp
           rw [hminL0_eq, hspan0_eq, htot_eq] at hs_end
           have hstep := m7BktCnt_lt_succ (lvl := lvl) (tmp := tmp) (minL := minL0)
-            hS_k1 hltS (by omega) rfl
+            hS_k1 hltS htlen_tmp rfl
           rw [htot_eq] at hstep
-          have hm_mono := m7PrefixStart_mono (tot := tot) (by omega : b0 + 1 ≤ span0)
+          have hm_mono := m7PrefixStart_mono (tot := tot) (Nat.succ_le_of_lt hb0_lt)
           rw [m7PrefixStart_succ] at hm_mono
-          have hdst_lt : (shS[h.max_vars.toNat + b0]'(by omega)).toNat <
+          have hdst_lt : (shS[h.max_vars.toNat + b0]'hb0_sh).toNat <
               h.tmp_len.toNat := by
-            dsimp only [b0] at *
-            rw [List.getElem?_eq_getElem (by omega), Option.getD_some, htot_eq] at hsh_b0
-            omega
+            have hsh_b0' := hsh_b0
+            rw [List.getElem?_eq_getElem hb0_sh, Option.getD_some, htot_eq] at hsh_b0'
+            exact Nat.lt_of_lt_of_le (by rw [hsh_b0']; exact Nat.add_lt_add_left hstep _)
+              (hs_end ▸ hm_mono)
           have hidx_eq := sort_bkt_idx_eq h.max_vars hbi_eq hmv hspan_mv hb0_lt
-          have hidx_lt := sort_bkt_idx_lt h.max_vars hbi_eq hmv hspan_mv hb0_lt
-            (by omega : 2 * h.max_vars.toNat ≤ shS.length)
+          have hidx_lt := sort_bkt_idx_lt h.max_vars hbi_eq hmv hspan_mv hb0_lt h2mv_sh
         fsteps_nogrp
-        · tactic => bv_omega
+        · tactic =>
+            have hk1S : (kS + 1).toNat = kS.toNat + 1 :=
+              Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+            pruned_omega
         · ftactic =>
-            have hk1S : (kS + 1#64).toNat = kS.toNat + 1 := by bv_omega
-            have hcs0 := countScatInv_step (hminL0_eq ▸ hS) hspan0_eq.symm hltS (by bv_omega)
+            have hk1S : (kS + 1#64).toNat = kS.toNat + 1 :=
+              Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
+            have hcs0 := countScatInv_step (hminL0_eq ▸ hS) hspan0_eq.symm hltS hgt2
               htlen_le htmp_len hmv hspan_mv hwsort_len
             dsimp only at hcs0
             rw [hminL0_eq, htot_eq] at hcs0
             refine ⟨tmpS.set (m7PrefixStart tot b0 +
                   m7BktCnt lvl minL0 (m7Slice tmp 1 kS.toNat) b0)
-                (tmp[kS.toNat]'(by omega)),
+                (tmp[kS.toNat]'hk_tmp),
               shS.set (h.max_vars.toNat + b0) (BitVec.ofNat 32 (m7PrefixStart tot b0 +
                 m7BktCnt lvl minL0 (m7Slice tmp 1 kS.toNat) b0 + 1)),
               hk1S ▸ hcs0, ?_⟩
-            have hk4_sh : (kS * 4#64).toNat / 4 < shS.length := by rw [hk4]; omega
+            have hk4_sh : (kS * 4#64).toNat / 4 < shS.length := by rw [hk4]; exact hk_sh
             have hlvl_kS : ((BitVec.setWidth 64 (shS[(kS * 4#64).toNat / 4]'hk4_sh) >>>
                 (1 : Nat)) * 4#64).toNat / 4 < lvl.length := by
               rw [sort_bv32_lshr1_mul4]; exact hlvl_lt_S
             have hget_sh : shS[((h.max_vars + (BitVec.setWidth 64 (lvl[((BitVec.setWidth 64
                 (shS[(kS * 4#64).toNat / 4]'hk4_sh) >>> (1 : Nat)) * 4#64).toNat / 4]'hlvl_kS)
                 - BitVec.setWidth 64 minL)) * 4#64).toNat / 4]'hidx_lt =
-                shS[h.max_vars.toNat + b0]'(by omega) := by
+                shS[h.max_vars.toNat + b0]'hb0_sh := by
               congr 1
+            let dstV := shS[h.max_vars.toNat + b0]'hb0_sh
+            have hdstV_eq : dstV.toNat =
+                m7PrefixStart tot b0 + m7BktCnt lvl minL0 (m7Slice tmp 1 kS.toNat) b0 := by
+              dsimp only [dstV]
+              rw [List.getElem?_eq_getElem hb0_sh, Option.getD_some, htot_eq] at hsh_b0
+              exact hsh_b0
             have hset_eq1 : shS.set (((h.max_vars + (BitVec.setWidth 64
                 (lvl[((BitVec.setWidth 64 (shS[(kS * 4#64).toNat / 4]'hk4_sh) >>>
                   (1 : Nat)) * 4#64).toNat / 4]'hlvl_kS) -
@@ -1469,8 +1641,12 @@ private theorem sort_scat_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
                   m7BktCnt lvl minL0 (m7Slice tmp 1 kS.toNat) b0 + 1)) := by
               congr 1
               · rw [hget_sh]
-                rw [List.getElem?_eq_getElem (by omega), Option.getD_some, htot_eq] at hsh_b0
-                apply BitVec.eq_of_toNat_eq; bv_omega
+                change BitVec.setWidth 32 (BitVec.setWidth 64 dstV + 1#64) = _
+                apply BitVec.eq_of_toNat_eq
+                rw [BitVec.toNat_setWidth,
+                  Lib.BvIndex.bv64_add1_toNat
+                    (by rw [Lib.BvIndex.bv32_zext64_toNat]; pruned_omega),
+                  Lib.BvIndex.bv32_zext64_toNat, BitVec.toNat_ofNat, hdstV_eq]
             have hset_eq2 : tmpS.set ((BitVec.setWidth 64 (shS[((h.max_vars +
                 (BitVec.setWidth 64 (lvl[((BitVec.setWidth 64
                   (shS[(kS * 4#64).toNat / 4]'hk4_sh) >>>
@@ -1478,18 +1654,22 @@ private theorem sort_scat_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
                 BitVec.setWidth 64 minL)) * 4#64).toNat / 4]'hidx_lt) * 4#64).toNat / 4)
                 (shS[(kS * 4#64).toNat / 4]'hk4_sh) =
                 tmpS.set (m7PrefixStart tot b0 + m7BktCnt lvl minL0 (m7Slice tmp 1 kS.toNat) b0)
-                  (tmp[kS.toNat]'(by omega)) := by
+                  (tmp[kS.toNat]'hk_tmp) := by
               congr 1
               rw [hget_sh]
-              rw [List.getElem?_eq_getElem (by omega), Option.getD_some, htot_eq] at hsh_b0
-              bv_omega
+              change (BitVec.setWidth 64 dstV * 4#64).toNat / 4 = _
+              rw [Lib.BvIndex.bv64_mul4_div4
+                  (by rw [Lib.BvIndex.bv32_zext64_toNat]; pruned_omega),
+                Lib.BvIndex.bv32_zext64_toNat, hdstV_eq]
             rw [← hset_eq1, ← hset_eq2]; framecalc
       · fsteps_nogrp
         ftactic =>
-          have hkS_eq : kS.toNat = h.tmp_len.toNat := by omega
+          have hkS_eq : kS.toNat = h.tmp_len.toNat := by pruned_omega
+          have hgt2 : 2 ≤ h.tmp_len.toNat := by pruned_omega
           have hfin := countScatInv_final (hminL0_eq ▸ (hkS_eq ▸ hS)) hspan0_eq.symm
-            (by omega) (Nat.le_trans htlen_le htmp_len)
-          refine hQ tmpS shS mS (sortDeducedPost_of_slice hpre (by omega) hS.tmp_len
+            hgt2 (Nat.le_trans htlen_le htmp_len)
+          refine hQ tmpS shS mS (sortDeducedPost_of_slice hpre
+            (Nat.lt_of_lt_of_le (by decide : 0 < 2) hgt2) hS.tmp_len
             hS.sh_len hS.head hS.tail hfin.1 hfin.2) ?_
           unfold hdrR at hmS; framecalc
 
@@ -1517,12 +1697,27 @@ private theorem sort_count_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
   have h1 := min_le_maxLvlRange lvl tmp h.tmp_len.toNat
   have h2 := maxLvlRange_lt_pow32 lvl tmp h.tmp_len.toNat
   have hsp_val : (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1).toNat =
-      sortLvlSpan lvl tmp h.tmp_len.toNat := by dsimp [sortLvlSpan]; grind
-  have hsp_mv : (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1) ≤ h.max_vars := by
-    dsimp [sortLvlSpan] at hspan_mv; grind
-  have hshl2 : ((h.tmp_len - 1#64) <<< 2).toNat = 4 * (h.tmp_len.toNat - 1) := by grind
+      sortLvlSpan lvl tmp h.tmp_len.toNat := by
+    dsimp only [sortLvlSpan]
+    change (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1#64).toNat = _
+    rw [Lib.BvIndex.bv64_add1_toNat (by
+        rw [Lib.BvIndex.bv64_sub_toNat (by
+            rw [Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat]; omega),
+          Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat]; omega),
+      Lib.BvIndex.bv64_sub_toNat (by
+        rw [Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat]; omega),
+      Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat, hmin_eq, hmax_eq]
+  have hsp_mv : (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1) ≤ h.max_vars :=
+    BitVec.le_def.mpr (by rw [hsp_val]; exact hspan_mv)
+  have hshl2 : ((h.tmp_len - 1#64) <<< 2).toNat = 4 * (h.tmp_len.toNat - 1) := by
+    have hs1 := Lib.BvIndex.bv64_sub1_toNat (a := h.tmp_len) (by omega)
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hs1, Nat.mod_eq_of_lt (by omega)]
+    omega
   have hsp_4n : (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1) ≤
-      (h.tmp_len - 1#64) <<< 2 := by grind
+      (h.tmp_len - 1#64) <<< 2 := by
+    rw [BitVec.le_def]
+    change (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1).toNat ≤ _
+    rw [hsp_val, hshl2]; exact hspan_4n
   dsimp only [sortTailExpr]
   sym =>
     fsteps_nogrp
@@ -1564,9 +1759,19 @@ private theorem sort_merge_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
   have h2 := maxLvlRange_lt_pow32 lvl tmp h.tmp_len.toNat
   have hsp_val : (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1).toNat =
       sortLvlSpan lvl tmp h.tmp_len.toNat := by
-    dsimp [sortLvlSpan]; bv_omega
+    dsimp only [sortLvlSpan]
+    change (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1#64).toNat = _
+    rw [Lib.BvIndex.bv64_add1_toNat (by
+        rw [Lib.BvIndex.bv64_sub_toNat (by
+            rw [Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat]; omega),
+          Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat]; omega),
+      Lib.BvIndex.bv64_sub_toNat (by
+        rw [Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat]; omega),
+      Lib.BvIndex.bv32_zext64_toNat, Lib.BvIndex.bv32_zext64_toNat, hmin_eq, hmax_eq]
   have hshl2 : ((h.tmp_len - 1#64) <<< 2).toNat = 4 * (h.tmp_len.toNat - 1) := by
-    rw [BitVec.toNat_shiftLeft]; simp only [Nat.shiftLeft_eq]; bv_omega
+    have hs1 := Lib.BvIndex.bv64_sub1_toNat (a := h.tmp_len) (by omega)
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hs1, Nat.mod_eq_of_lt (by omega)]
+    omega
   have hsp_ne1_nat : (BitVec.setWidth 64 maxL - BitVec.setWidth 64 minL + 1).toNat ≠ 1 := by
     rw [hsp_val]; omega
   dsimp only [sortTailExpr]
@@ -1594,7 +1799,7 @@ public theorem kissat_sort_deduced_clause_wp (Γ : Env) :
           fun _ _ => rfl, fun j hj1 hj2 => ⟨j, hj1, hj2, rfl⟩,
           fun i hi1 hi2 => ⟨i, hi1, hi2, rfl⟩,
           fun i j hi1 hij hj => by
-            have hij_eq : i = j := by bv_omega
+            have hij_eq : i = j := by pruned_omega
             subst hij_eq; exact Nat.le_refl _⟩ hm
   · by_cases hle32 : h.tmp_len.toNat ≤ 32
     · exact sort_ins_wp Γ hp h tmp lvl wsort R m Q X hpre hgt2 hle32 hm hQ

@@ -620,6 +620,17 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
 private def minRequiredParams (params : List ParamDecl) : Nat :=
   (params.filter (·.defaultVal.isNone)).length
 
+private def rankParamAt (sym : SymbolTable) (fi : FnInfo) (idx : Nat) (a : TypedExpr) :
+    Option Nat :=
+  match fi.params[idx]? with
+  | none => none
+  | some p =>
+    let abi? := match p.ty.ty with
+      | .ref inner =>
+        some (fnParamRefAbiForSig sym fi.hasMutableReinterpret fi.retTy fi.params idx inner)
+      | _ => none
+    rankParamArg sym p.ty a abi?
+
 private def rankCandidate (sym : SymbolTable) (fi : FnInfo) (targs : List TypedExpr) :
     Option Nat := do
   let nArgs := targs.length
@@ -628,25 +639,10 @@ private def rankCandidate (sym : SymbolTable) (fi : FnInfo) (targs : List TypedE
   else
     let mut maxRank : Nat := 0
     for idx in [:nArgs] do
-      let p := fi.params[idx]!
       let a := targs[idx]!
-      let abi? := match p.ty.ty with
-        | .ref inner =>
-          some (fnParamRefAbiForSig sym fi.hasMutableReinterpret fi.retTy fi.params idx inner)
-        | _ => none
-      let r ← rankParamArg sym p.ty a abi?
+      let r ← rankParamAt sym fi idx a
       if r > maxRank then maxRank := r
     some maxRank
-
-private def dominatesRValOverConstRef (psA psB : List ParamDecl) (targs : List TypedExpr) : Bool :=
-  let pairs := (psA.take targs.length).zip ((psB.take targs.length).zip targs)
-  let noWorse := pairs.all fun (pa, (pb, a)) =>
-    if !a.isLVal then
-      !(pb.ty.isRValRef && pa.ty.isRef)
-    else true
-  let strictlyBetter := pairs.any fun (pa, (pb, a)) =>
-    !a.isLVal && pa.ty.isRValRef && pb.ty.isRef && pb.ty.stripRef.isConst
-  noWorse && strictlyBetter
 
 private def baseParamClass? (sym : SymbolTable) (qt : QualType) : Option String :=
   match qt.ty with
@@ -657,16 +653,54 @@ private def baseParamClass? (sym : SymbolTable) (qt : QualType) : Option String 
     | _ => none
   | _ => none
 
-private def dominatesMoreSpecificBase (sym : SymbolTable) (psA psB : List ParamDecl)
+private def dominatesRValOverConstRef (sym : SymbolTable) (fiA fiB : FnInfo)
     (targs : List TypedExpr) : Bool :=
-  let pairs := (psA.take targs.length).zip (psB.take targs.length)
-  let noWorse := pairs.all fun (pa, pb) =>
-    match baseParamClass? sym pa.ty, baseParamClass? sym pb.ty with
-    | some ca, some cb => !isStrictDerivedOf sym cb ca
-    | _, _ => true
-  let strictlyBetter := pairs.any fun (pa, pb) =>
-    match baseParamClass? sym pa.ty, baseParamClass? sym pb.ty with
-    | some ca, some cb => isStrictDerivedOf sym ca cb
+  let idxs := List.range targs.length
+  let noWorse := idxs.all fun idx =>
+    match fiA.params[idx]?, fiB.params[idx]?, targs[idx]? with
+    | some pa, some pb, some a =>
+      let baseOk := match baseParamClass? sym pa.ty, baseParamClass? sym pb.ty with
+        | some ca, some cb => !isStrictDerivedOf sym cb ca
+        | _, _ => true
+      let rvalOk := if !a.isLVal then !(pb.ty.isRValRef && pa.ty.isRef) else true
+      let rankOk := match rankParamAt sym fiA idx a, rankParamAt sym fiB idx a with
+        | some ra, some rb => ra ≤ rb
+        | _, _ => false
+      baseOk && rvalOk && rankOk
+    | _, _, _ => false
+  let strictlyBetter := idxs.any fun idx =>
+    match fiA.params[idx]?, fiB.params[idx]?, targs[idx]? with
+    | some pa, some pb, some a =>
+      !a.isLVal && pa.ty.isRValRef && pb.ty.isRef && pb.ty.stripRef.isConst
+    | _, _, _ => false
+  noWorse && strictlyBetter
+
+private def dominatesMoreSpecificBase (sym : SymbolTable) (fiA fiB : FnInfo)
+    (targs : List TypedExpr) : Bool :=
+  let idxs := List.range targs.length
+  let noWorse := idxs.all fun idx =>
+    match fiA.params[idx]?, fiB.params[idx]?, targs[idx]? with
+    | some pa, some pb, some a =>
+      let rvalOk := if !a.isLVal then !(pb.ty.isRValRef && pa.ty.isRef) else true
+      let classOrRankOk := match baseParamClass? sym pa.ty, baseParamClass? sym pb.ty with
+        | some ca, some cb =>
+          if isStrictDerivedOf sym ca cb then true
+          else if isStrictDerivedOf sym cb ca then false
+          else match rankParamAt sym fiA idx a, rankParamAt sym fiB idx a with
+            | some ra, some rb => ra ≤ rb
+            | _, _ => false
+        | _, _ =>
+          match rankParamAt sym fiA idx a, rankParamAt sym fiB idx a with
+          | some ra, some rb => ra ≤ rb
+          | _, _ => false
+      rvalOk && classOrRankOk
+    | _, _, _ => false
+  let strictlyBetter := idxs.any fun idx =>
+    match fiA.params[idx]?, fiB.params[idx]? with
+    | some pa, some pb =>
+      match baseParamClass? sym pa.ty, baseParamClass? sym pb.ty with
+      | some ca, some cb => isStrictDerivedOf sym ca cb
+      | _, _ => false
     | _, _ => false
   noWorse && strictlyBetter
 
@@ -681,7 +715,7 @@ def pickOverloadWinner (sym : SymbolTable) (callLabel : String) (cands : List Fn
     | some _ => rank1 := rank1 ++ [fi]
     | none => pure ()
   let rank0' := rank0.filter fun cand =>
-    !rank0.any fun other => dominatesRValOverConstRef other.params cand.params targs
+    !rank0.any fun other => dominatesRValOverConstRef sym other cand targs
   match rank0' with
   | [winner] =>
     if winner.isDeleted then
@@ -693,8 +727,8 @@ def pickOverloadWinner (sym : SymbolTable) (callLabel : String) (cands : List Fn
   | [] =>
     let rank1' := rank1.filter fun cand =>
       !rank1.any fun other =>
-        dominatesRValOverConstRef other.params cand.params targs ||
-        dominatesMoreSpecificBase sym other.params cand.params targs
+        dominatesRValOverConstRef sym other cand targs ||
+        dominatesMoreSpecificBase sym other cand targs
     match rank1' with
     | [winner] =>
       if winner.isDeleted then

@@ -73,7 +73,8 @@ public theorem min_bv64_shl1_add1_toNat {x : BitVec 64} (hx : 2 * x.toNat + 1 < 
 
 /-! ## 2. Frame Coverage & Stack Invariant (`DfsFrameCov`, `DfsMinStkInv`) -/
 
-public abbrev dfsRsnLit (ar : List (BitVec 32)) (rsn : BitVec 32) (pos : Nat) : Nat :=
+public noncomputable abbrev dfsRsnLit (ar : List (BitVec 32)) (rsn : BitVec 32)
+    (pos : Nat) : Nat :=
   if (rsn &&& 0x80000000#32) ≠ 0#32 then (rsn &&& 0x7FFFFFFF#32).toNat
   else (ar[rsn.toNat + 3 + pos]?.getD 0#32).toNat
 
@@ -671,7 +672,7 @@ public structure DfsScratch where
 public noncomputable abbrev DfsScratch.hdr (d : DfsScratch) (h : FullHdr) : FullHdr :=
   minDfsHdrUpd h d.mcl d.mcf d.ticks
 
-public abbrev DfsScratch.ofHdr (h : FullHdr) (mrk : List (BitVec 8))
+public noncomputable abbrev DfsScratch.ofHdr (h : FullHdr) (mrk : List (BitVec 8))
     (wsort mclr : List (BitVec 32)) : DfsScratch :=
   ⟨mrk, wsort, mclr, h.min_clr_len, h.min_clr_full, h.search_ticks⟩
 

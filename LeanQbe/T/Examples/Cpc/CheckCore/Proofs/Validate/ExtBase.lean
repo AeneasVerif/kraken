@@ -142,40 +142,27 @@ private theorem wp_load_hdr64_u32_0 {rs : List Ty} {Γ : Env} {Q : Post rs} {X :
   refine wp_load_bytes_zero rfl (by decide) hm ha (by rw [hlen]; decide) (by rw [hlen]; decide)
     (by change bs.take 4 = Int.toBytes 4 v.toInt; exact hslice) hk
 
-local macro "step_prob_hdr_ext" ph:ident hm:term : tactic =>
-  `(tactic| first
-    | refine wp_load_hdr64_u32_0 $hm rfl (CpcProbHdr.toBytes_length $ph)
-        (CpcProbHdr.slice_magic $ph) ?_
-    | refine wp_load_hdr64_u32 4 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_version $ph) ?_
-    | refine wp_load_hdr64_u32 8 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_sorts $ph) ?_
-    | refine wp_load_hdr64_u32 12 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_syms $ph) ?_
-    | refine wp_load_hdr64_u32 16 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_nodes $ph) ?_
-    | refine wp_load_hdr64_u32 20 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_pool $ph) ?_
-    | refine wp_load_hdr64_u32 24 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_lit $ph) ?_
-    | refine wp_load_hdr64_u32 28 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_asserts $ph) ?_
-    | refine wp_load_hdr64_u32 32 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_lemmas $ph) ?_
-    | refine wp_load_hdr64_u32 36 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_dt $ph) ?_
-    | refine wp_load_hdr64_u32 40 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_prob_bytes $ph) ?_
-    | refine wp_load_hdr64_u32 44 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_rom_bytes $ph) ?_
-    | refine wp_load_hdr64_u32 48 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_reserved0 $ph) ?_
-    | refine wp_load_hdr64_u32 52 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_reserved1 $ph) ?_
-    | refine wp_load_hdr64_u32 56 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_reserved2 $ph) ?_
-    | refine wp_load_hdr64_u32 60 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_reserved3 $ph) ?_)
+private theorem ld_ph_0 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} (ph : CpcProbHdr) {R : Mem 64 → Prop} {a : Arg Val i64}
+    {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ph.toBytes ⋆ R) m)
+    (hk : wp Γ Q X (k ph.magic) m) (ha : a.val = base := by rfl) : wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32_0 hm ha ph.toBytes_length ph.slice_magic hk
+
+private theorem ld_ph_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} {ph : CpcProbHdr} {R : Mem 64 → Prop} {a : Arg Val i64} (off : Nat)
+    {v : BitVec 32} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ph.toBytes ⋆ R) m)
+    (hs : (ph.toBytes.drop off).take 4 = Int.toBytes 4 v.toInt) (hk : wp Γ Q X (k v) m)
+    (ha : a.val = base + BitVec.ofNat 64 off := by rfl) (hb : off + 4 ≤ 64 := by decide) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 off hm ha ph.toBytes_length hb hs hk
+
+private theorem ld_ch_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} {ch : CpcCertHdr} {R : Mem 64 → Prop} {a : Arg Val i64} (off : Nat)
+    {v : BitVec 32} {k : Val i32 → Expr Val Cont rs} (hm : (bytes base ch.toBytes ⋆ R) m)
+    (hs : (ch.toBytes.drop off).take 4 = Int.toBytes 4 v.toInt) (hk : wp Γ Q X (k v) m)
+    (ha : a.val = base + BitVec.ofNat 64 off := by rfl) (hb : off + 4 ≤ 64 := by decide) :
+    wp Γ Q X (.load i32 a k) m :=
+  wp_load_hdr64_u32 off hm ha ch.toBytes_length hb hs hk
 
 private theorem probHdr_all_offs_mode (ph : CpcProbHdr) :
     let w := ph.toWire
@@ -280,7 +267,21 @@ public theorem cpc_prob_dt_off_wp (Γ : Env) :
   let ph := probHdrAt in0
   have hoffs := probHdr_all_offs_mode ph
   unfold Func.wp cpc_prob_dt_off_body
-  iterate 7 ((try c0_hstraight); step_prob_hdr_ext ph hmPh)
+  iterate 7 (
+    (try c0_hstraight)
+    (first
+      | refine ld_ph_0 ph hmPh ?_ | refine ld_ph_off 4 hmPh ph.slice_version ?_
+      | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
+      | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
+      | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
+      | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_
+      | refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_ | refine ld_ph_off 36 hmPh ph.slice_n_dt ?_
+      | refine ld_ph_off 40 hmPh ph.slice_prob_bytes ?_
+      | refine ld_ph_off 44 hmPh ph.slice_rom_bytes ?_
+      | refine ld_ph_off 48 hmPh ph.slice_reserved0 ?_
+      | refine ld_ph_off 52 hmPh ph.slice_reserved1 ?_
+      | refine ld_ph_off 56 hmPh ph.slice_reserved2 ?_
+      | refine ld_ph_off 60 hmPh ph.slice_reserved3 ?_))
   c0_hfast_nogrp_nobound
   dsimp only [Val, i64, i32]
   simp only [show (OfNat.ofNat 7 : BitVec 64) = 7#64 from rfl,
@@ -338,37 +339,6 @@ private theorem secOff_div4_mul4 {secOff : Nat} (hm8 : secOff % 8 = 0) :
     4 * (secOff / 4) = secOff := by
   omega
 
-/-- Helper tactic for each of the 4 odd-padding checks in `cpc_prob_hdr_ok_mode_wp`. -/
-local macro "solve_pad_entry" hRd32:ident ph:ident hmPh:ident hhm:ident herr0:ident
-    in0Ptr:ident in0:ident R:ident hfit:ident hmod8:ident hle:ident htot:ident
-    hJ:ident : tactic =>
-  `(tactic| (
-    c0_hstraight
-    step_prob_hdr_ext $ph $hmPh
-    c0_hstraight
-    refine wp_jnz_split' (fun hoddB => ?_) (fun hevenB => ?_)
-    · have hodd := bv32_odd_of_and1
-        (of_decide_eq_true (by dsimp [Arg.val] at hoddB; exact hoddB))
-      c0_hstraight
-      step_prob_hdr_ext $ph $hmPh
-      c0_hstraight
-      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply $hRd32
-      refine ⟨$in0Ptr, $in0, _ / 4, $R, by rw [secOff_div4_mul4 $hmod8], $hfit,
-        pad_u32_in_bounds $hmod8 $hle $htot hodd, ($hhm).elim, ?_⟩
-      c0_hstraight
-      refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $herr0) (fun hzB => ?_)
-      c0_hfast_nogrp_nobound
-      exact $hJ fun _ => by
-        have heq : BitVec.ofNat 32 (u32AtBytes $in0 (_ / 4 + _)) = 0#32 :=
-          bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hzB; exact hzB)
-        have hnat := congrArg BitVec.toNat heq
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt _ _)] at hnat
-        exact hnat
-    · have heven := bv32_even_of_and1
-        (bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hevenB; exact hevenB))
-      c0_hfast_nogrp_nobound
-      exact $hJ fun hodd => by omega))
-
 public theorem cpc_prob_hdr_ok_mode_wp (Γ : Env)
     (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec) :
     ∀ xs m Q X, cpcProbHdrOkModeSpec xs m Q X →
@@ -397,11 +367,11 @@ public theorem cpc_prob_hdr_ok_mode_wp (Γ : Env)
     (r = 1#64 → in0Ptr.toNat + in0.length < 2 ^ 64 ∧ RawProbFramedMode mode in0) →
     Q (r, ()) m) := hQ
   clear hm hQ
-  (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+  (try c0_hstraight); refine ld_ph_0 ph hmPh ?_; c0_hstraight
   refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hmagicB => ?_)
   have hmagic : ph.magic = 0x31435043#32 :=
     bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hmagicB; exact hmagicB)
-  (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+  (try c0_hstraight); refine ld_ph_off 4 hmPh ph.slice_version ?_; c0_hstraight
   refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hverB => ?_)
   have hver : ph.version = 1#32 :=
     bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hverB; exact hverB)
@@ -415,37 +385,54 @@ public theorem cpc_prob_hdr_ok_mode_wp (Γ : Env)
     refine wp_join0_same (modeAllowDtQuant mode = false → ph.toWire.nDt = 0)
       (fun _ hnoDt => ?_) (fun _ hJ2 => ?_)
     · -- reserved0..3 & n_sorts/n_syms/n_nodes < CPC_NONE_ID
-      (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+      (try c0_hstraight); refine ld_ph_off 48 hmPh ph.slice_reserved0 ?_; c0_hstraight
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hr0B => ?_)
       have hr0 : ph.reserved0 = 0#32 :=
         bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hr0B; exact hr0B)
-      (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+      (try c0_hstraight); refine ld_ph_off 52 hmPh ph.slice_reserved1 ?_; c0_hstraight
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hr1B => ?_)
       have hr1 : ph.reserved1 = 0#32 :=
         bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hr1B; exact hr1B)
-      (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+      (try c0_hstraight); refine ld_ph_off 56 hmPh ph.slice_reserved2 ?_; c0_hstraight
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hr2B => ?_)
       have hr2 : ph.reserved2 = 0#32 :=
         bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hr2B; exact hr2B)
-      (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+      (try c0_hstraight); refine ld_ph_off 60 hmPh ph.slice_reserved3 ?_; c0_hstraight
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hr3B => ?_)
       have hr3 : ph.reserved3 = 0#32 :=
         bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hr3B; exact hr3B)
-      (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+      (try c0_hstraight); refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_; c0_hstraight
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hnsB => ?_)
       have hnsLt : ph.n_sorts.toNat < noneId.toNat := by
         dsimp [Arg.val] at hnsB; simpa [BitVec.ule, noneId] using hnsB
-      (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+      (try c0_hstraight); refine ld_ph_off 12 hmPh ph.slice_n_syms ?_; c0_hstraight
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hnyB => ?_)
       have hnyLt : ph.n_syms.toNat < noneId.toNat := by
         dsimp [Arg.val] at hnyB; simpa [BitVec.ule, noneId] using hnyB
-      (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+      (try c0_hstraight); refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_; c0_hstraight
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hnnB => ?_)
       have hnnLt : ph.n_nodes.toNat < noneId.toNat := by
         dsimp [Arg.val] at hnnB; simpa [BitVec.ule, noneId] using hnnB
       clear hr0B hr1B hr2B hr3B hnsB hnyB hnnB
       -- Load 8 count fields + prob_bytes
-      iterate 9 ((try c0_hstraight); step_prob_hdr_ext ph hmPh)
+      iterate 9 (
+        (try c0_hstraight)
+        (first
+          | refine ld_ph_0 ph hmPh ?_ | refine ld_ph_off 4 hmPh ph.slice_version ?_
+          | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_
+          | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
+          | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_
+          | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
+          | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
+          | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_
+          | refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_
+          | refine ld_ph_off 36 hmPh ph.slice_n_dt ?_
+          | refine ld_ph_off 40 hmPh ph.slice_prob_bytes ?_
+          | refine ld_ph_off 44 hmPh ph.slice_rom_bytes ?_
+          | refine ld_ph_off 48 hmPh ph.slice_reserved0 ?_
+          | refine ld_ph_off 52 hmPh ph.slice_reserved1 ?_
+          | refine ld_ph_off 56 hmPh ph.slice_reserved2 ?_
+          | refine ld_ph_off 60 hmPh ph.slice_reserved3 ?_))
       c0_hstraight
       have hoffs := probHdr_all_offs_mode ph
       have hsecB := probHdr_section_bounds_mode ph
@@ -464,7 +451,7 @@ public theorem cpc_prob_hdr_ok_mode_wp (Γ : Env)
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hpbB => ?_)
       have hpbEq : BitVec.ofNat 64 lay.totalBytes = BitVec.setWidth 64 ph.prob_bytes :=
         bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hpbB; exact hpbB)
-      (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+      (try c0_hstraight); refine ld_ph_off 44 hmPh ph.slice_rom_bytes ?_; c0_hstraight
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun htotB => ?_)
       have htotEq : BitVec.ofNat 64 lay.totalBytes +
           BitVec.setWidth 64 ph.rom_bytes = in0Len :=
@@ -510,13 +497,89 @@ public theorem cpc_prob_hdr_ok_mode_wp (Γ : Env)
                     hpadP, hpadA, hpadL⟩
                 · rw [hphEq]; exact hnoRom
                 · rw [hphEq]; exact hnoDt)
-            · solve_pad_entry hRd32 ph hmPh hhm herr0 in0Ptr in0 R hfit hdm8 hdLe htotLeIn0 hJd
-          · solve_pad_entry hRd32 ph hmPh hhm herr0 in0Ptr in0 R hfit hlm8 hlmLe htotLeIn0 hJl
-        · solve_pad_entry hRd32 ph hmPh hhm herr0 in0Ptr in0 R hfit ham8 haLe htotLeIn0 hJa
-      · solve_pad_entry hRd32 ph hmPh hhm herr0 in0Ptr in0 R hfit hpm8 hpLe htotLeIn0 hJp
+            · (try c0_hstraight); refine ld_ph_off 36 hmPh ph.slice_n_dt ?_; c0_hstraight
+              refine wp_jnz_split' (fun hoddB => ?_) (fun hevenB => ?_)
+              · have hodd := bv32_odd_of_and1
+                  (of_decide_eq_true (by dsimp [Arg.val] at hoddB; exact hoddB))
+                (try c0_hstraight); refine ld_ph_off 36 hmPh ph.slice_n_dt ?_; c0_hstraight
+                apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
+                refine ⟨in0Ptr, in0, _ / 4, R, by rw [secOff_div4_mul4 hdm8], hfit,
+                  pad_u32_in_bounds hdm8 hdLe htotLeIn0 hodd, hhm.elim, ?_⟩
+                c0_hstraight
+                refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0)
+                  (fun hzB => ?_)
+                c0_hfast_nogrp_nobound; exact hJd fun _ => by
+                  have heq : BitVec.ofNat 32 (u32AtBytes in0 (_ / 4 + _)) = 0#32 :=
+                    bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hzB; exact hzB)
+                  have hnat := congrArg BitVec.toNat heq
+                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt _ _)] at hnat
+                  exact hnat
+              · have heven := bv32_even_of_and1
+                  (bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hevenB; exact hevenB))
+                c0_hfast_nogrp_nobound; exact hJd fun hodd => by omega
+          · (try c0_hstraight); refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_; c0_hstraight
+            refine wp_jnz_split' (fun hoddB => ?_) (fun hevenB => ?_)
+            · have hodd := bv32_odd_of_and1
+                (of_decide_eq_true (by dsimp [Arg.val] at hoddB; exact hoddB))
+              (try c0_hstraight); refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_; c0_hstraight
+              apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
+              refine ⟨in0Ptr, in0, _ / 4, R, by rw [secOff_div4_mul4 hlm8], hfit,
+                pad_u32_in_bounds hlm8 hlmLe htotLeIn0 hodd, hhm.elim, ?_⟩
+              c0_hstraight
+              refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0)
+                (fun hzB => ?_)
+              c0_hfast_nogrp_nobound; exact hJl fun _ => by
+                have heq : BitVec.ofNat 32 (u32AtBytes in0 (_ / 4 + _)) = 0#32 :=
+                  bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hzB; exact hzB)
+                have hnat := congrArg BitVec.toNat heq
+                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt _ _)] at hnat
+                exact hnat
+            · have heven := bv32_even_of_and1
+                (bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hevenB; exact hevenB))
+              c0_hfast_nogrp_nobound; exact hJl fun hodd => by omega
+        · (try c0_hstraight); refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_; c0_hstraight
+          refine wp_jnz_split' (fun hoddB => ?_) (fun hevenB => ?_)
+          · have hodd := bv32_odd_of_and1
+              (of_decide_eq_true (by dsimp [Arg.val] at hoddB; exact hoddB))
+            (try c0_hstraight); refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_; c0_hstraight
+            apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
+            refine ⟨in0Ptr, in0, _ / 4, R, by rw [secOff_div4_mul4 ham8], hfit,
+              pad_u32_in_bounds ham8 haLe htotLeIn0 hodd, hhm.elim, ?_⟩
+            c0_hstraight
+            refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0)
+              (fun hzB => ?_)
+            c0_hfast_nogrp_nobound; exact hJa fun _ => by
+              have heq : BitVec.ofNat 32 (u32AtBytes in0 (_ / 4 + _)) = 0#32 :=
+                bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hzB; exact hzB)
+              have hnat := congrArg BitVec.toNat heq
+              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt _ _)] at hnat
+              exact hnat
+          · have heven := bv32_even_of_and1
+              (bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hevenB; exact hevenB))
+            c0_hfast_nogrp_nobound; exact hJa fun hodd => by omega
+      · (try c0_hstraight); refine ld_ph_off 20 hmPh ph.slice_n_pool ?_; c0_hstraight
+        refine wp_jnz_split' (fun hoddB => ?_) (fun hevenB => ?_)
+        · have hodd := bv32_odd_of_and1
+            (of_decide_eq_true (by dsimp [Arg.val] at hoddB; exact hoddB))
+          (try c0_hstraight); refine ld_ph_off 20 hmPh ph.slice_n_pool ?_; c0_hstraight
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
+          refine ⟨in0Ptr, in0, _ / 4, R, by rw [secOff_div4_mul4 hpm8], hfit,
+            pad_u32_in_bounds hpm8 hpLe htotLeIn0 hodd, hhm.elim, ?_⟩
+          c0_hstraight
+          refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0)
+            (fun hzB => ?_)
+          c0_hfast_nogrp_nobound; exact hJp fun _ => by
+            have heq : BitVec.ofNat 32 (u32AtBytes in0 (_ / 4 + _)) = 0#32 :=
+              bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hzB; exact hzB)
+            have hnat := congrArg BitVec.toNat heq
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt _ _)] at hnat
+            exact hnat
+        · have heven := bv32_even_of_and1
+            (bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hevenB; exact hevenB))
+          c0_hfast_nogrp_nobound; exact hJp fun hodd => by omega
     · -- Entry of Join 2 (`ALLOW_DT_QUANT`)
       refine wp_jnz_split' (fun hnoDtB => ?_) (fun hallowDtB => ?_)
-      · (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+      · (try c0_hstraight); refine ld_ph_off 36 hmPh ph.slice_n_dt ?_; c0_hstraight
         refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hdt0B => ?_)
         c0_hfast_nogrp_nobound
         exact hJ2 fun _ =>
@@ -531,7 +594,7 @@ public theorem cpc_prob_hdr_ok_mode_wp (Γ : Env)
         exact hJ2 fun hf => absurd hallow (by rw [hf]; decide)
   · -- Entry of Join 1 (`REQUIRE_NO_ROM`)
     refine wp_jnz_split' (fun hreqRomB => ?_) (fun hallowRomB => ?_)
-    · (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+    · (try c0_hstraight); refine ld_ph_off 44 hmPh ph.slice_rom_bytes ?_; c0_hstraight
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrom0B => ?_)
       c0_hfast_nogrp_nobound
       exact hJ1 fun _ =>
@@ -682,7 +745,21 @@ public theorem cpc_check_sym_table_mode_wp (Γ : Env)
   let ph := probHdrAt in0
   have hmPh := bytes_focus_probHdr hpf.1 (by omega) (cpcBufs_in0 hm)
   unfold Func.wp cpc_check_sym_table_mode_body
-  iterate 3 ((try c0_hstraight); step_prob_hdr_ext ph hmPh)
+  iterate 3 (
+    (try c0_hstraight)
+    (first
+      | refine ld_ph_0 ph hmPh ?_ | refine ld_ph_off 4 hmPh ph.slice_version ?_
+      | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
+      | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
+      | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
+      | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_
+      | refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_ | refine ld_ph_off 36 hmPh ph.slice_n_dt ?_
+      | refine ld_ph_off 40 hmPh ph.slice_prob_bytes ?_
+      | refine ld_ph_off 44 hmPh ph.slice_rom_bytes ?_
+      | refine ld_ph_off 48 hmPh ph.slice_reserved0 ?_
+      | refine ld_ph_off 52 hmPh ph.slice_reserved1 ?_
+      | refine ld_ph_off 56 hmPh ph.slice_reserved2 ?_
+      | refine ld_ph_off 60 hmPh ph.slice_reserved3 ?_))
   try c0_hstraight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPoolBase
   have hisCertBne : (isCertW != 0#32) = decide (isCertW ≠ 0#32) := by
@@ -695,7 +772,12 @@ public theorem cpc_check_sym_table_mode_wp (Γ : Env)
       simp [hne]
   refine ⟨isCertW != 0#32, in0, cert, R, by rw [hisCertBne]; exact hdagm.1,
     by rw [hisCertBne]; simp, by rw [hisCertBne]; exact hm, ?_⟩
-  (try c0_hstraight); step_prob_hdr_ext ph hmPh; c0_hstraight
+  (try c0_hstraight)
+  (first
+    | refine ld_ph_0 ph hmPh ?_ | refine ld_ph_off 4 hmPh ph.slice_version ?_
+    | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
+    | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_)
+  c0_hstraight
   -- Branch on `is_cert != 0` via `wp_join_state` into the unified loop
   let isCert : Bool := decide (isCertW ≠ 0#32)
   have hisCertEq : (isCertW ≠ 0#32) ↔ isCert = true := by simp [isCert]
@@ -882,7 +964,11 @@ public theorem cpc_check_sym_table_mode_wp (Γ : Env)
              (by decide) (CpcCertHdr.slice_n_syms_x ch) ?_
          | refine wp_load_hdr64_u32 20 hmCh (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length ch)
              (by decide) (CpcCertHdr.slice_n_pool_x ch) ?_
-         | step_prob_hdr_ext ph hmPh)
+         | refine ld_ph_0 ph hmPh ?_
+         | refine ld_ph_off 4 hmPh ph.slice_version ?_
+         | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_
+         | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
+         | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_)
       c0_hfast_nogrp_nobound
       have hsymAddr : certPtr + 64#64 + (BitVec.setWidth 64 ch.n_sorts_x <<< (4 : Nat)) =
           basePtr + BitVec.ofNat 64 symOff := by

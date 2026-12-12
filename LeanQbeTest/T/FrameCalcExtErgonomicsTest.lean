@@ -470,6 +470,20 @@ private theorem focus_slice_struct_set_reduce_test (Γ : Env) (X : XPost) (p0 p1
       unfocus_slice at hm'
       exact ⟨rfl, hm'⟩
 
+private def UnrelatedWrap.set (_a _b : Nat) (s : StructSt) : StructSt := s
+
+/-- Audit R97 `P1-8`: `extractSetLensSet?` must return `none` cleanly (no uncaught `mkAppOptM`
+type-mismatch crash) when encountering an unrelated `*.set` term with `≥ 3` arguments. -/
+private theorem focus_slice_unrelated_dot_set_no_crash_test (Γ : Env) (X : XPost)
+    (p0 p1 : BitVec 64) (s : StructSt) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (Ws.At (structLens p0 p1).toStateLens (UnrelatedWrap.set 1 2 s) ⋆ R) m) :
+    wp Γ (rs := [i64]) (fun r m' => r.1 = 0#64 ∧
+      (Ws.At (structLens p0 p1).toStateLens (UnrelatedWrap.set 1 2 s) ⋆ R) m') X
+      (.ret (Arg.imm (0#64 : Val i64), ())) m := by
+  focus_slice [.f0] at hm
+  unfocus_slice at hm
+  exact ⟨rfl, hm⟩
+
 /-- SLRO `SetLens.updateSlice1_wpRo` combinator on `ErgoWs`. -/
 private theorem setlens_updateSlice1_wpRo_test (ro : RoState) (Γ : Env) (X : XPost)
     (p0 p1 p2 p3 : BitVec 64) (s : ErgoWs) (R : Mem 64 → Prop) (m : Mem 64)
@@ -637,6 +651,7 @@ end ScopedGrindPack
   ``slice_congr_rest_from_pointwise_test, ``ws_congr_sub_untouched_test,
   ``slice_congr_list_array_spatial_test, ``slice_congr_in_sym_test,
   ``spatial_reassemble_slice_test, ``focus_slice_struct_set_reduce_test,
+  ``focus_slice_unrelated_dot_set_no_crash_test,
   ``setlens_updateSlice1_wpRo_test, ``grind_list_set_getD_pack_test,
   ``grind_list_take_drop_append_replicate_pack_test,
   ``grind_list_getElem?_some_implications_test, ``grind_array_extract_toList_pack_test,

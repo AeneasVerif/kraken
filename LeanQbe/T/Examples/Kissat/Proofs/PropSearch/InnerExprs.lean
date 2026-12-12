@@ -26,7 +26,8 @@ open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 
 /-- Binary-watch inner step matching `prop_named.txt` lines `835-970` (`ignore`),
 `2469-2640` (`search`), and `4036-4110` (`beyond`). -/
-@[expose] public def innerBinStepExpr (dynProb stopOnConfl : Bool) (ctx : PropStaticCtx)
+@[expose] public noncomputable def innerBinStepExpr (dynProb stopOnConfl : Bool) (ctx
+    : PropStaticCtx)
     (wstkPtr : BitVec 64) (notLit32 w0 nl_lvl : BitVec 32) (st : PropInnerState)
     (jLp : Cont [i64, i64, i64, i64, i64, i64, i64])
     (kConfl : BitVec 32 → BitVec 64 → BitVec 64 → Expr Val Cont [i64]) :
@@ -75,7 +76,7 @@ open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 
 /-- Scans `arena[cbase3 + r]` for `r` in `[rInit, limit)` looking for a non-falsified
 replacement literal (`sext values[lit] >=s 0`). -/
-@[expose] public def innerScanSubExpr (rInit : Arg Val i64) (limit : BitVec 64)
+@[expose] public noncomputable def innerScanSubExpr (rInit : Arg Val i64) (limit : BitVec 64)
     (defLit : Arg Val i32) (defOk : Arg Val Ty.bool) (ctx : PropStaticCtx) (cbase3 : BitVec 64)
     (kBreak : Arg Val i64 → Arg Val i32 → Arg Val Ty.bool → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
@@ -108,7 +109,8 @@ replacement literal (`sext values[lit] >=s 0`). -/
     fun Jlp => Expr.jump Jlp.1 (rInit, ())
 
 /-- Two-pass wraparound scan `[pos64, csz64)` then `[2, pos64)` matching `Src.PropSearch`. -/
-@[expose] public def innerScanWrapExpr (ctx : PropStaticCtx) (cbase3 csz64 pos64 : BitVec 64)
+@[expose] public noncomputable def innerScanWrapExpr (ctx : PropStaticCtx) (cbase3 csz64 pos64
+    : BitVec 64)
     (kFound : BitVec 64 → BitVec 32 → Expr Val Cont [i64])
     (kNotFound : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64, i32, Ty.bool]])
@@ -145,7 +147,8 @@ replacement literal (`sext values[lit] >=s 0`). -/
       Expr.jump J1.1 (r, l, f, ())
 
 /-- Stores `(lit, cref)` at `watch_stk[q..q+1]` and continues `jLp` with `(tk', p2, q + 2)`. -/
-@[expose] public def innerStorePairContExpr (wstkPtr : BitVec 64) (lit cref : BitVec 32)
+@[expose] public noncomputable def innerStorePairContExpr (wstkPtr : BitVec 64) (lit cref
+    : BitVec 32)
     (st : PropInnerState) (tk' p2 : BitVec 64)
     (jLp : Cont [i64, i64, i64, i64, i64, i64, i64]) : Expr Val Cont [i64] :=
   cLet (OpCode.mul i64) (Arg.var st.q, Arg.imm 4, ()) fun qoff0 =>
@@ -163,7 +166,7 @@ replacement literal (`sext values[lit] >=s 0`). -/
 
 /-- Exact `Src.PropSearch` max-level calculation when `cbase = cref64 + 3` and
 `csz64 = zext csz32` are already in SSA registers before entering `if (nl_lvl < cur_lvl)`. -/
-@[expose] public def maxLvlExactExpr (arenaPtr lvlPtr : BitVec 64)
+@[expose] public noncomputable def maxLvlExactExpr (arenaPtr lvlPtr : BitVec 64)
     (nl_lvl cur_lvl other : BitVec 32) (cbase csz64 : BitVec 64)
     (kAlvl : BitVec 32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i32]])
@@ -223,7 +226,7 @@ replacement literal (`sext values[lit] >=s 0`). -/
 `di < dlim`; if in bounds, swaps `[0]/[1]/[ri]` in `arena` (`other, repl, notLit32`),
 pushes `(repl, other, cref)` to `delayed[di..di+2]`, and passes `di + 3` to `kAfterDi`;
 otherwise branches to `kOvf`. -/
-@[expose] public def innerReplDelOvfExpr (arenaPtr delPtr dlim : BitVec 64)
+@[expose] public noncomputable def innerReplDelOvfExpr (arenaPtr delPtr dlim : BitVec 64)
     (other repl notLit32 cref : BitVec 32) (cbase3 ri di : BitVec 64)
     (kAfterDi : BitVec 64 → Expr Val Cont [i64]) (kOvf : Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
@@ -264,7 +267,7 @@ otherwise branches to `kOvf`. -/
 /-- Full watch-replacement dispatch (`hasReplSelf = true` wraps `innerReplDelOvfExpr` in
 the `repl == notLit32` check + `J160` 7-arg join; `hasReplSelf = false` calls
 `innerReplDelOvfExpr` directly). -/
-@[expose] public def innerReplDelExpr (hasReplSelf : Bool) (ctx : PropStaticCtx)
+@[expose] public noncomputable def innerReplDelExpr (hasReplSelf : Bool) (ctx : PropStaticCtx)
     (wstkPtr : BitVec 64) (other repl notLit32 cref : BitVec 32)
     (cbase3 ri : BitVec 64) (st : PropInnerState) (tk2 p2 : BitVec 64)
     (jLp : Cont [i64, i64, i64, i64, i64, i64, i64])
@@ -320,7 +323,8 @@ the `repl == notLit32` check + `J160` 7-arg join; `hasReplSelf = false` calls
 /-- Inner large-clause no-replacement body: if `ov < 0`, records type-2 conflict (or skips
 to `jLp` when `stopOnConfl = false`); otherwise computes max level (`maxLvlExactExpr`)
 and assigns `other` with reason `cref` via `assignCoreExpr`. -/
-@[expose] public def innerNoReplBodyExpr (dynProb stopOnConfl : Bool) (ctx : PropStaticCtx)
+@[expose] public noncomputable def innerNoReplBodyExpr (dynProb stopOnConfl : Bool) (ctx
+    : PropStaticCtx)
     (ov : BitVec 8) (other notLit32 cref : BitVec 32) (cbase3 csz64 : BitVec 64)
     (nl_lvl : BitVec 32) (st : PropInnerState) (p2 q2 : BitVec 64)
     (jLp : Cont [i64, i64, i64, i64, i64, i64, i64])
@@ -353,7 +357,7 @@ and assigns `other` with reason `cref` via `assignCoreExpr`. -/
 
 /-- Keeps `(w0, cref)` on `watch_stk[q..q+1]`, optionally checks `cref == ignoreArg`,
 and otherwise dispatches to `innerNoReplBodyExpr`. -/
-@[expose] public def innerNoReplExpr (dynProb hasIgnoreCheck stopOnConfl : Bool)
+@[expose] public noncomputable def innerNoReplExpr (dynProb hasIgnoreCheck stopOnConfl : Bool)
     (ignoreArg : Arg Val i64) (ctx : PropStaticCtx) (wstkPtr : BitVec 64)
     (ov : BitVec 8) (w0 other notLit32 cref : BitVec 32)
     (cbase3 csz64 : BitVec 64) (nl_lvl : BitVec 32)
@@ -386,7 +390,8 @@ and otherwise dispatches to `innerNoReplBodyExpr`. -/
 
 /-- Loads `csz`/`pos` for a large clause whose second watch is not satisfied, scans for a
 replacement literal, and dispatches to `innerReplDelExpr` or `innerNoReplExpr`. -/
-@[expose] public def innerLargeScanExpr (dynProb hasReplSelf hasIgnoreCheck stopOnConfl : Bool)
+@[expose] public noncomputable def innerLargeScanExpr
+    (dynProb hasReplSelf hasIgnoreCheck stopOnConfl : Bool)
     (ignoreArg : Arg Val i64) (ctx : PropStaticCtx) (wstkPtr : BitVec 64)
     (ov : BitVec 8) (w0 other notLit32 cref nl_lvl : BitVec 32)
     (cbase3 p2 tk1 : BitVec 64) (st : PropInnerState)
@@ -426,7 +431,8 @@ replacement literal, and dispatches to `innerReplDelExpr` or `innerNoReplExpr`. 
                               { st with ticks := tk1 } p2 jLp kConflLarge)
 
 /-- Post-`cgarb` dispatch on `l0, l1, other, ov` for non-garbage large watched clauses. -/
-@[expose] public def innerLargeNonGarbExpr (dynProb hasReplSelf hasIgnoreCheck stopOnConfl : Bool)
+@[expose] public noncomputable def innerLargeNonGarbExpr
+    (dynProb hasReplSelf hasIgnoreCheck stopOnConfl : Bool)
     (ignoreArg : Arg Val i64) (ctx : PropStaticCtx) (wstkPtr : BitVec 64)
     (notLit32 w0 cref nl_lvl : BitVec 32) (p2 tk1 : BitVec 64) (st : PropInnerState)
     (jLp : Cont [i64, i64, i64, i64, i64, i64, i64])
@@ -460,7 +466,8 @@ replacement literal, and dispatches to `innerReplDelExpr` or `innerNoReplExpr`. 
                                           cref nl_lvl cbase3.1 p2 tk1 st jLp kConflLarge kOvf)
 
 /-- Large-watch step inside `J4` matching `Src.PropSearch` across all `3` loop variants. -/
-@[expose] public def innerLargeStepExpr (dynProb hasReplSelf hasIgnoreCheck stopOnConfl : Bool)
+@[expose] public noncomputable def innerLargeStepExpr
+    (dynProb hasReplSelf hasIgnoreCheck stopOnConfl : Bool)
     (ignoreArg : Arg Val i64) (ctx : PropStaticCtx) (wstkPtr : BitVec 64)
     (notLit32 w0 nl_lvl : BitVec 32) (st : PropInnerState)
     (jLp : Cont [i64, i64, i64, i64, i64, i64, i64])
@@ -500,7 +507,8 @@ replacement literal, and dispatches to `innerReplDelExpr` or `innerNoReplExpr`. 
          wstkPtr notLit32 w0 cref nl_lvl p2.1 tk1.1 st jLp kConflLarge kOvf))
 
 /-- Full `J4` inner watch-list scan loop over `[st0.p, end_v)`. -/
-@[expose] public def innerLoopExpr (dynProb hasReplSelf hasIgnoreCheck stopOnConfl : Bool)
+@[expose] public noncomputable def innerLoopExpr (dynProb hasReplSelf hasIgnoreCheck stopOnConfl
+    : Bool)
     (ignoreArg : Arg Val i64) (ctx : PropStaticCtx) (wstkPtr end_v : BitVec 64)
     (notLit32 nl_lvl : BitVec 32) (st0 : PropInnerState)
     (kEnd : PropInnerState → Expr Val Cont [i64])

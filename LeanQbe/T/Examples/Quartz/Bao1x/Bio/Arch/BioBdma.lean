@@ -180,6 +180,8 @@ modules. Binds all `16` child kernels via `use` (no child body inlining). -/
       let aggEvents :=
         st.sharedAclkGlue.event.aggregated_events_hi ++
         st.sharedAclkGlue.event.event_aggregator.q
+      -- Phase 1 Moore projections for `/prv_axil` (`qPicoAxilAdapter_mem_out_eq`) and
+      -- `/axil_demux` (`qCrossbar_out_eq_moore`), breaking the DMA cycle boundary cleanly.
       let cbMoore  := fCbMoore(st.axilDemux)
       let dmaReady := st.prvAxil.mem_ready_reg
       let dmaRdata := cbMoore.s.r.data
@@ -480,7 +482,9 @@ modules. Binds all `16` child kernels via `use` (no child body inlining). -/
       (stNext, out))
 
 /-- Multi-clock sequential Quartz module for `bio_bdma` (`11,849` FF exact), parameterized by the
-S6a core-side adapter and crossbar modules. -/
+S6a core-side adapter and crossbar modules. Phase 1 uses the Moore projections
+`st.prvAxil.mem_ready_reg` and `crossbarMooreOutFn(st.axilDemux)`, proven zero-gap for concrete
+`qBioBdma` by `qPicoAxilAdapter_mem_out_eq` and `qCrossbar_out_eq_moore`. -/
 @[expose] def qBioBdmaOf
     (adapterMod : QSeqModule PicoAxilAdapterIn.qtype PicoAxilAdapterState.qtype
       PicoAxilAdapterOut.qtype)
@@ -756,6 +760,28 @@ theorem qCrossbar_out_eq_moore
     Axil.Register.bSimpleSliceSpec, Axil.Register.rSkidSliceEco13Spec]
   rw [bv1_moore_wready, bv1_moore_rdy0, bv1_moore_rdy1, bv1_moore_rdy0, bv1_moore_rdy1]
   rfl
+
+/-- **Zero-Gap Boundary Consistency for `/prv_axil` (`qPicoAxilAdapter_mem_out_eq`, `<= std3`):**
+For EVERY adapter state `st` and EVERY input `inp`, S6a's `qPicoAxilAdapter` drives
+`out.mem.mem_ready = st.mem_ready_reg` (pure Moore) and `out.mem.mem_rdata = inp.mem_axi_rdata`
+(pure feedthrough from `/axil_demux` `cbMoore.s.r.data`), proving Phase 1's `dmaReady`/`dmaRdata`
+pre-wires introduce zero behavioral discrepancy for concrete `qBioBdma`. -/
+theorem qPicoAxilAdapter_mem_out_eq
+    (st : PicoAxilAdapterState.qtype.interp) (inp : PicoAxilAdapterIn.qtype.interp) :
+    let mOut := (qPicoAxilAdapter.stepFn st inp).2.2.1
+    mOut.1 = st.2.2.2.2.1 ∧ mOut.2.1 = inp.2.2.2.2.2.2.1 := by
+  have hSt : (PicoAxilAdapterState.ofQ st).toQ = st := PicoAxilAdapterState.toQ_ofQ st
+  have hIn : (PicoAxilAdapterIn.ofQ inp).toQ = inp := PicoAxilAdapterIn.toQ_ofQ inp
+  rw [← hSt, ← hIn]
+  generalize PicoAxilAdapterState.ofQ st = s
+  generalize PicoAxilAdapterIn.ofQ inp = i
+  have hStep := congrArg Prod.snd (Axil.Adapter.qPicoAxilAdapter_step_eq s i)
+  dsimp only at hStep
+  have hOut :
+      (qPicoAxilAdapter.stepFn s.toQ i.toQ).2 = (Axil.Adapter.adapterStepSpec s i).2.toQ := by
+    rw [← hStep, PicoAxilAdapterOut.toQ_ofQ]
+  rw [hOut]
+  exact ⟨rfl, rfl⟩
 
 /-- **Exact Async-Reset Overlay Consistency for `/axil_demux`
 (`crossbarAsyncRstFn_eq_crossbarAsyncRst`, `<= std3`):**

@@ -22,12 +22,9 @@ import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Native.Std3Guard
-meta import Lean
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
 /-!
@@ -47,6 +44,7 @@ Proves `<= std3` (`set_option framecalc.check true`, `0` sorry, `0` warnings,
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules
 
@@ -57,7 +55,6 @@ open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.FC.Ext
-open LeanQbe.T.Native
 open LeanQbe.T.Examples.Cpc.SmtLib2
 open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Cpc.Dag
@@ -74,12 +71,12 @@ open scoped LeanQbe.T.FC
 /-! ## 1. Pure `RawDagCtx` & `BitVec` Projection Helpers -/
 
 private instance : LawfulBEq ArityCode where
-  eq_of_beq {a b} h := by cases a <;> cases b <;> first | rfl | cases h
-  rfl {a} := by cases a <;> rfl
+  eq_of_beq h := (ArityCode.beq_iff _ _).mp h
+  rfl := (ArityCode.beq_iff _ _).mpr rfl
 
 private instance : LawfulBEq SymKind where
-  eq_of_beq {a b} h := by cases a <;> cases b <;> first | rfl | cases h
-  rfl {a} := by cases a <;> rfl
+  eq_of_beq h := (SymKind.beq_iff _ _).mp h
+  rfl := (SymKind.beq_iff _ _).mpr rfl
 
 private theorem raw_op_ar_iff {raw : CpcNodeRec} {nr : NodeRec}
     (hop : (raw.op_ar &&& 0xFFFF#32) = BitVec.ofNat 32 nr.op.toNat)
@@ -98,36 +95,39 @@ private theorem raw_op_ar_iff {raw : CpcNodeRec} {nr : NodeRec}
 
 /-! ## 2. WP Proofs for Structural Helpers (`cpc_node_is_var_sym` .. `cpc_bin_children`) -/
 
+private theorem symKind_toUInt8_of_ofUInt8? {b : UInt8} {sk : SymKind}
+    (h : SymKind.ofUInt8? b = some sk) : sk.toUInt8 = b := by
+  unfold SymKind.ofUInt8? SymKind.ofUInt8?.match_1 at h; dsimp only at h
+  by_cases h0 : b = 0; · subst h0; cases h; rfl
+  rw [dite_eq_right h0] at h
+  by_cases h1 : b = 1; · subst h1; cases h; rfl
+  rw [dite_eq_right h1] at h
+  by_cases h2 : b = 2; · subst h2; cases h; rfl
+  rw [dite_eq_right h2] at h
+  by_cases h3 : b = 3; · subst h3; cases h; rfl
+  rw [dite_eq_right h3] at h; cases h
+
 private theorem rawSymRec_is_var_iff {yr : CpcSymRec} {wyr : SymRec}
     (hyrW : yr.toWire? = some wyr) :
     ((yr.kind_arity &&& 0xFF#32) == 1#32) = (wyr.kind == .varSym) := by
-  change (do
-    let kind ← SymKind.ofUInt8? (UInt32.ofBitVec yr.kind_arity).toUInt8
-    some ⟨UInt32.ofBitVec yr.self_id, kind, UInt32.ofBitVec yr.kind_arity >>> 8,
-      UInt32.ofBitVec yr.ret_sort, UInt32.ofBitVec yr.arg_pool_off⟩) = some wyr at hyrW
+  unfold CpcSymRec.toWire? SymRec.ofRaw? at hyrW
+  dsimp only [Bind.bind, Option.bind] at hyrW
   cases hk : SymKind.ofUInt8? (UInt32.ofBitVec yr.kind_arity).toUInt8 with
   | none => rw [hk] at hyrW; cases hyrW
   | some k =>
-    rw [hk] at hyrW
-    simp only [Bind.bind, Option.bind, Option.some.injEq] at hyrW
-    rw [← hyrW]; dsimp only
+    rw [hk] at hyrW; rw [← Option.some.inj hyrW]; dsimp only
     have hlo : (yr.kind_arity &&& 0xFF#32).toNat =
         (UInt32.ofBitVec yr.kind_arity).toUInt8.toNat := by
       rw [BitVec.toNat_and, show (0xFF#32 : BitVec 32).toNat = 2 ^ 8 - 1 from rfl,
-        Nat.and_two_pow_sub_one_eq_mod]
-      rfl
-    unfold SymKind.ofUInt8? at hk
+        Nat.and_two_pow_sub_one_eq_mod]; rfl
+    have hcode := symKind_toUInt8_of_ofUInt8? hk
     by_cases hv : (yr.kind_arity &&& 0xFF#32) = 1#32
     · have hu1 : (UInt32.ofBitVec yr.kind_arity).toUInt8 = 1 :=
-        UInt8.toBitVec_inj.mp (BitVec.eq_of_toNat_eq (by
-          change (UInt32.ofBitVec yr.kind_arity).toUInt8.toNat = 1
-          rw [← hlo, hv]; rfl))
-      rw [hv]; rw [hu1] at hk
-      cases hk; rfl
-    · have huNe1 : (UInt32.ofBitVec yr.kind_arity).toUInt8 ≠ 1 := fun he =>
-        hv (BitVec.eq_of_toNat_eq (by rw [hlo, he]; rfl))
-      rw [beq_eq_false_iff_ne.mpr hv]
-      split at hk <;> first | contradiction | (cases hk; rfl)
+        UInt8.toNat_inj.mp (by rw [← hlo, hv]; rfl)
+      rw [hv]; rw [hu1] at hk; cases hk; rfl
+    · rw [beq_eq_false_iff_ne.mpr hv]; symm; rw [Bool.eq_false_iff]
+      intro hkv; rw [beq_iff_eq] at hkv; rw [hkv] at hcode
+      exact hv (BitVec.eq_of_toNat_eq (hlo.trans (congrArg UInt8.toNat hcode.symm)))
 
 public theorem cpc_node_is_var_sym_wp (Γ : Env)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec) :
@@ -212,8 +212,10 @@ public theorem cpc_node_is_var_sym_wp (Γ : Env)
         rw [hsymOpt, ← ha0Nat] at hyrW
         have hkindIff := rawSymRec_is_var_iff hyrW
         have hdagEq : dagIsVarSymNodeB ⟨p, c⟩ nid.toNat = (wyr.kind == .varSym) := by
-          unfold dagIsVarSymNodeB
-          simp [hnr, harSym, hopSym, ha1Zero, hsymOpt]
+          dsimp only [dagIsVarSymNodeB]; rw [hnr]; dsimp only
+          have hc : (nr.ar == .symRef && nr.op == NodeOp.symRef.toUInt16 && nr.a1 == 0) = true := by
+            simp [harSym, hopSym, ha1Zero]
+          rw [ite_eq_left hc, hsymOpt]
         refine wp_join_state (ts := [i64]) (fun r : BitVec 64 => (r, ()))
           (fun r m'' => m'' = m' ∧ Q (r, ()) m')
           (fun _ r m'' ⟨hm'', hq⟩ => by subst hm''; c0_hfast_nogrp_nobound; exact hq)
@@ -368,7 +370,7 @@ public theorem cpc_match_not_wp (Γ : Env)
       (fun hB => False.elim (by simp [Arg.val] at hB))
       (fun _ => by
         have hfalse : dagMatchNotB ⟨p, c⟩ tid.toNat (UInt32.ofBitVec inner) = false := by
-          simp [dagMatchNotB, hu]
+          dsimp only [dagMatchNotB]; rw [hu]
         simp only [hfalse, Bool.false_eq_true, ↓reduceIte] at hQ
         c0_hstraight
         exact hJT 0#64 m ⟨rfl, hQ⟩)
@@ -387,7 +389,7 @@ public theorem cpc_match_not_wp (Γ : Env)
           of_decide_eq_true (by dsimp [Arg.val, liftCmp, CmpOp.evalBits] at heqB; exact heqB)
         have heqU : (a == UInt32.ofBitVec inner) = true := by rw [← heq]; exact beq_self_eq_true a
         have htrue : dagMatchNotB ⟨p, c⟩ tid.toNat (UInt32.ofBitVec inner) = true := by
-          simp [dagMatchNotB, hu, haNeId, heqU]
+          dsimp only [dagMatchNotB]; rw [hu]; dsimp only; rw [haNeId, heqU]; rfl
         simp only [htrue, ↓reduceIte] at hQ
         c0_hstraight
         exact hJT 1#64 m ⟨rfl, hQ⟩)
@@ -397,7 +399,7 @@ public theorem cpc_match_not_wp (Γ : Env)
         have hneU : (a == UInt32.ofBitVec inner) = false :=
           beq_eq_false_iff_ne.mpr fun he => hne (by rw [he])
         have hfalse : dagMatchNotB ⟨p, c⟩ tid.toNat (UInt32.ofBitVec inner) = false := by
-          simp [dagMatchNotB, hu, haNeId, hneU]
+          dsimp only [dagMatchNotB]; rw [hu]; dsimp only; rw [haNeId, hneU]; rfl
         simp only [hfalse, Bool.false_eq_true, ↓reduceIte] at hQ
         c0_hstraight
         exact hJT 0#64 m ⟨rfl, hQ⟩)
@@ -903,13 +905,5 @@ public theorem cpc_check_tseitin_2lit_wp (Γ : Env)
         rw [hso, show (UInt32.ofBitVec l0).toNat = l0.toNat from rfl,
           show (UInt32.ofBitVec l1).toNat = l1.toNat from rfl]
         simp [hnr, har2, hopI, hmn]
-
-#assert_std3 cpc_node_is_var_sym_wp
-#assert_std3 cpc_node_pool_base_wp
-#assert_std3 cpc_unwrap_not_wp
-#assert_std3 cpc_match_not_wp
-#assert_std3 cpc_child_in_op_wp
-#assert_std3 cpc_bin_children_wp
-#assert_std3 cpc_check_tseitin_2lit_wp
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules

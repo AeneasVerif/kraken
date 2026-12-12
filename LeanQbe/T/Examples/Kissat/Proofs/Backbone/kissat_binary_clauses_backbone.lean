@@ -403,9 +403,23 @@ private theorem bb_top_comp_bound (wm4 : BitVec 64) :
     let comp := ((wm4 >>> 2#64) &&& 0xFFFF#64) + 1#64
     comp.toNat ≤ 65536 ∧
     (¬ 10#64 ≤ comp → (100#64 * comp).toNat ≤ 1000) := by
-  intro comp; grind
+  intro comp
+  have hm : ((wm4 >>> 2#64) &&& 0xFFFF#64).toNat < 65536 := by
+    rw [BitVec.toNat_and, show (0xFFFF#64 : BitVec 64).toNat = 2 ^ 16 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+    exact Nat.mod_lt _ (by decide)
+  have hc : comp.toNat = ((wm4 >>> 2#64) &&& 0xFFFF#64).toNat + 1 := by
+    dsimp only [comp]
+    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+  refine ⟨by omega, fun hlt => ?_⟩
+  have h10 : comp.toNat < 10 := by
+    have : ¬ (10#64).toNat ≤ comp.toNat := fun hle => hlt (BitVec.le_def.mpr hle)
+    change ¬ 10 ≤ comp.toNat at this; omega
+  rw [BitVec.toNat_mul, show (100#64 : BitVec 64).toNat = 100 from rfl,
+    Nat.mod_eq_of_lt (by omega)]
+  omega
 
-@[reducible] private def bbTopMergeEd (vs_ed vs_keep : ArrVals) : ArrVals :=
+@[reducible] private noncomputable def bbTopMergeEd (vs_ed vs_keep : ArrVals) : ArrVals :=
   { vs_ed with
     mark := vs_keep.mark
     work_stk1 := vs_keep.work_stk1
@@ -541,7 +555,9 @@ private structure BbAssignSt where
   vs : ArrVals
 
 private theorem bb_top_idx4 (i : BitVec 64) (hi : 4 * i.toNat < 2 ^ 64) :
-    (i * 4#64).toNat / 4 = i.toNat := by grind
+    (i * 4#64).toNat / 4 = i.toNat := by
+  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mul_comm,
+    Nat.mod_eq_of_lt hi, Nat.mul_div_right _ (by decide : 0 < 4)]
 
 private theorem bb_top_spec_backtrack {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -671,7 +687,7 @@ private theorem bb_top_spec_sched {HFr : FullHdr → FullHdr → Prop}
       witness := { st.witness with } }
   exact hK cand_n0 fl4 ws1_4 m4 hst4 hcn0_le hlt0 (by framecalc)
 
-@[reducible] private def bbTopMergeRound (vs_out vs_in : ArrVals) : ArrVals :=
+@[reducible] private noncomputable def bbTopMergeRound (vs_out vs_in : ArrVals) : ArrVals :=
   { vs_out with
     arena := vs_in.arena
     trail_pos := vs_in.trail_pos
@@ -803,7 +819,9 @@ private theorem bb_top_ui_lit_ok {HFr : FullHdr → FullHdr → Prop}
     hst_a.arrs_ok .work_stk2 (by decide)
   rw [hcv_n, ← hcv_a] at huc_le
   have hui_len : ui.toNat < ast_vs.work_stk2.length := by rw [hws2_len]; omega
-  have hidx4 : ui.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ui.toNat := by grind
+  have hidx4 : ui.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ui.toNat := by
+    change ui.toNat * 4 % 2 ^ 64 / 4 = ui.toNat
+    rw [Nat.mul_comm, Nat.mod_eq_of_lt (by omega), Nat.mul_div_right _ (by decide : 0 < 4)]
   refine ⟨hui_len, hidx4, fun hui_len' hidx4' => ?_⟩
   intro lit
   have hlit_ok := hpost_n.ucnt_ok ui.toNat hui_lt
@@ -828,7 +846,8 @@ private theorem bb_top_ui_delayed_step {HFr : FullHdr → FullHdr → Prop}
     hst_a.arrs_ok .work_stk2 (by decide)
   have hst_d := bb_top_hdrUpdate hOps hst_a rfl rfl rfl rfl rfl rfl rfl rfl
     rfl rfl rfl rfl rfl rfl rfl rfl rfl (h' := h_d)
-  have hui1 : (ui + 1#64).toNat = ui.toNat + 1 := by grind
+  have hui1 : (ui + 1#64).toNat = ui.toNat + 1 := by
+    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
   exact ⟨hst_d, hui1⟩
 
 private theorem bb_top_ui_delayed_mem {hp : BitVec 64} {h_a : FullHdr}
@@ -1341,7 +1360,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                           obtain ⟨hst_n, hcv_n, hm_n'⟩ :=
                                             bb_top_roundPost_to_state (F := F) (R := R)
                                               (mn := mn) hOps hExt hst_s hm6_n hextr_n hpost_n
-                                              (by simpa only [Arg.val] using hm_n)
+                                              hm_n
                                           clear hm_n
                                           sym =>
                                               fsteps_nogrp
@@ -1359,7 +1378,11 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                                           vs_u⟩ m_u hBrk_u
                                                     · ftactic =>
                                                         have hrnd1 : (st.rnd + 1#64).toNat =
-                                                            st.rnd.toNat + 1 := by grind
+                                                            st.rnd.toNat + 1 := by
+                                                          rw [BitVec.toNat_add,
+                                                            show (1#64 : BitVec 64).toNat = 1
+                                                              from rfl,
+                                                            Nat.mod_eq_of_lt (by omega)]
                                                         refine hL ⟨keep_n, res_n, st.rnd + 1#64,
                                                           h_u, ext_u, vs_u⟩ m_u (by dsimp; omega)
                                                           ⟨by rw [hrnd1]; omega, hBrk_u⟩

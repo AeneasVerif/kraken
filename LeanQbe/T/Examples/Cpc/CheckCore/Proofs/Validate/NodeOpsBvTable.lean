@@ -58,9 +58,6 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
 
-local macro "c0_eq_hyp" : tactic =>
-  `(tactic| first | assumption | (symm; assumption))
-
 /-! ## 1. Width-Product & Offset Arithmetic Helpers -/
 
 private theorem bv64_mul_toNat_of_lt {w k : BitVec 64}
@@ -278,7 +275,8 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
                           have hdEq :
                               declSp =
                                 (3#64 <<< 32) ||| BitVec.ofNat 64 (hi.toNat - lo.toNat + 1) := by
-                            rw [← houtEq]; c0_eq_hyp
+                            rw [← houtEq]
+                            first | assumption | (symm; assumption)
                           exact hQ' 1#64 (Or.inr rfl) fun _ =>
                             Or.inl ⟨hExt, cHi, cLo, cBv,
                               rawOpChildren_cnt3 t.1 (t.2.1 / 4) nr hc3,
@@ -339,7 +337,8 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
                             have hkMax : k.toNat < maxBvWidth :=
                               Nat.lt_of_not_le (by assumption)
                             have hdEq : declSp = (3#64 <<< 32) ||| BitVec.ofNat 64 k.toNat := by
-                              rw [bv64_ofNat_toNat_self k]; c0_eq_hyp
+                              rw [bv64_ofNat_toNat_self k]
+                              first | assumption | (symm; assumption)
                             exact hQ' 1#64 (Or.inr rfl) fun _ =>
                               Or.inr (Or.inl ⟨hI2B, nr.a0.toNat, nr.a1.toNat, hch2,
                                 hsp0, hsp1I, hk1, hkMax, hdEq⟩)
@@ -376,7 +375,8 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
                                 rwa [hwkEq] at h1
                               have hdEq :
                                   declSp = (3#64 <<< 32) ||| BitVec.ofNat 64 (w + k.toNat) := by
-                                rw [← hwkEq, bv64_ofNat_toNat_self]; c0_eq_hyp
+                                rw [← hwkEq, bv64_ofNat_toNat_self]
+                                first | assumption | (symm; assumption)
                               exact hQ' 1#64 (Or.inr rfl) fun _ =>
                                 Or.inr (Or.inr (Or.inl ⟨hExtZS, nr.a0.toNat, nr.a1.toNat,
                                   hch2, hsp0, hsp1Bv, hkMax, hwkMax, hdEq⟩))
@@ -407,7 +407,8 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
                                   rwa [hwkEq] at h1
                                 have hdEq :
                                     declSp = (3#64 <<< 32) ||| BitVec.ofNat 64 (w * k.toNat) := by
-                                  rw [← hwkEq, bv64_ofNat_toNat_self]; c0_eq_hyp
+                                  rw [← hwkEq, bv64_ofNat_toNat_self]
+                                  first | assumption | (symm; assumption)
                                 exact hQ' 1#64 (Or.inr rfl) fun _ =>
                                   Or.inr (Or.inr (Or.inr (Or.inl ⟨hRep, nr.a0.toNat, nr.a1.toNat,
                                     hch2, hsp0, hsp1Bv, hk1, hkMax, hwkMax, hdEq⟩)))
@@ -419,13 +420,15 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
                                   exact hQ' 1#64 (Or.inr rfl) fun _ =>
                                     Or.inr (Or.inr (Or.inr (Or.inr ⟨hRot, nr.a0.toNat, nr.a1.toNat,
                                       hch2, hsp0, hsp1Bv,
-                                      by dsimp only [k, nr]; bv_omega, by c0_eq_hyp⟩)))
+                                      by dsimp only [k, nr]; bv_omega,
+                                      by first | assumption | (symm; assumption)⟩)))
                                 · have hRot : op = 0x005A#32 ∨ op = 0x005B#32 :=
                                     Or.inr (by bv_omega)
                                   exact hQ' 1#64 (Or.inr rfl) fun _ =>
                                     Or.inr (Or.inr (Or.inr (Or.inr ⟨hRot, nr.a0.toNat, nr.a1.toNat,
                                       hch2, hsp0, hsp1Bv,
-                                      by dsimp only [k, nr]; bv_omega, by c0_eq_hyp⟩)))
+                                      by dsimp only [k, nr]; bv_omega,
+                                      by first | assumption | (symm; assumption)⟩)))
           · sym =>
               fsteps
               · tactic => exact rawOpCnt_of_shiftr16_eq3 (by assumption)

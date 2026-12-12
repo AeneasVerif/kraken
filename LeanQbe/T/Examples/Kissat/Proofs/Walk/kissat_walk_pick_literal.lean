@@ -39,6 +39,36 @@ open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Walk
 open LeanQbe.T.Examples.Kissat.Src.Walk
 
+private def PMBox (h : FullHdr) (hp : BitVec 64) (vs : ArrVals) (R : Mem 64 → Prop)
+    (wk1 : List (BitVec 32)) (wk2_64 : List (BitVec 64)) (scr : List (BitVec 32))
+    (m : Mem 64) : Prop :=
+  PickMem h hp vs R wk1 wk2_64 scr m
+
+private def PMLoopRest (h : FullHdr) (hp : BitVec 64) (vs : ArrVals) (R : Mem 64 → Prop)
+    (scr : List (BitVec 32)) : Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
+    array (t := i32) h.scratch_buf scr ⋆ R
+
+private theorem pmBox_to_loop {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
+    {R : Mem 64 → Prop} {wk1 : List (BitVec 32)} {wk2_64 : List (BitVec 64)}
+    {scr : List (BitVec 32)} {m : Mem 64}
+    (hm : PMBox h hp vs R wk1 wk2_64 scr m) :
+    (array (t := i8) h.values vs.values ⋆ array (t := i32) h.arena vs.arena ⋆
+      array (t := i32) h.work_stk1 wk1 ⋆ array64 h.work_stk2 wk2_64 ⋆
+      array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
+      PMLoopRest h hp vs R scr) m := by
+  unfold PMBox PickMem at hm; unfold PMLoopRest; exact by framecalc using hm
+
+private theorem pmBox_of_loop {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
+    {R : Mem 64 → Prop} {wk1 : List (BitVec 32)} {wk2_64 : List (BitVec 64)}
+    {scr : List (BitVec 32)} {m : Mem 64}
+    (hm : (array (t := i8) h.values vs.values ⋆ array (t := i32) h.arena vs.arena ⋆
+      array (t := i32) h.work_stk1 wk1 ⋆ array64 h.work_stk2 wk2_64 ⋆
+      array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
+      PMLoopRest h hp vs R scr) m) :
+    PMBox h hp vs R wk1 wk2_64 scr m := by
+  unfold PMBox PickMem; unfold PMLoopRest at hm; exact by framecalc using hm
+
 public theorem kissat_walk_pick_literal_wp (Γ : Env)
     (hAdd : Γ.Has "f64u_add" f64uAddSpec) (hMul : Γ.Has "f64u_mul" f64uMulSpec)
     (hFrom : Γ.Has "f64u_from_u64" f64uFromU64Spec)
@@ -141,13 +171,13 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                 fun ⟨ok1, ⟨⟩⟩ hok1 => ?_
               refine wp_join0 (fun m1 => m1 = m ∧ (ok0 = true ∨ ok1 = true)) ?_ ?_
               · intro _ m1 ⟨hm1, hdisj⟩
-                rw [hm1]; simp only [Blocks.get]
+                rw [hm1, Blocks.get_here]
                 refine wp_join0 (fun m2 => m2 = m ∧ ok1 = true) ?_ ?_
                 · intro _ m2 ⟨hm2, hok1t⟩
-                  rw [hm2]; simp only [Blocks.get]
+                  rw [hm2, Blocks.get_here]
                   refine wp_join0 (fun m3 => m3 = m ∧ ok0 = true ∧ ok1 = true) ?_ ?_
                   · intro _ m3 ⟨hm3, hok0t, hok1t'⟩
-                    rw [hm3]; simp only [Blocks.get]
+                    rw [hm3, Blocks.get_here]
                     have hl0 : (((vs.scratch_buf.drop 2200)[2 * cl_id.toNat] &&&
                         2147483647#32)).toNat < 2 * h.cur_vars.toNat := hok0 hok0t
                     have hl1 : ((vs.scratch_buf.drop 2200)[2 * cl_id.toNat + 1]).toNat <
@@ -209,7 +239,7 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                     j.toNat ≤ csz.toNat ∧ cnt.toNat ≤ j.toNat ∧
                     (last_lit ≠ 4294967295#32 → last_lit.toNat < 2 * h.cur_vars.toNat) ∧
                     (tail_i.toNat < csz.toNat → last_lit.toNat < 2 * h.cur_vars.toNat) ∧
-                    PickMem h hp vs R wk1 wk2_64 scr mL)
+                    PMBox h hp vs R wk1 wk2_64 scr mL)
                 (μ := fun (_, _, _, _, _, _, j, ()) _ => csz.toNat - j.toNat) ?_ ?_
               · intro _ _
                 sym =>
@@ -221,8 +251,9 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
               · intro _ ⟨sum, stored, cnt, psteps, tail_i, last_lit, j, ⟨⟩⟩ mL
                   ⟨wk1, wk2_64, scr, hwk1L, hwk2L, hscrL, hexpsL, hstored, htail, hj_le, hcnt_le,
                     hlast, htail_lit, hmL⟩ ihL
-                simp only [Blocks.get]
-                have hmL_box : Unit → PickMem h hp vs R wk1 wk2_64 scr mL := fun () => hmL
+                clear hm0
+                rw [Blocks.get_here]
+                have hmL_box : Unit → PMBox h hp vs R wk1 wk2_64 scr mL := fun () => hmL
                 clear hmL
                 sym =>
                   fsteps_nogrp
@@ -250,9 +281,11 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                           repeat rw [Nat.mod_eq_of_lt (by omega)]
                         rw [BitVec.toNat_mul, ha1]; simp only [BitVec.toNat_ofNat]
                         rw [Nat.mod_eq_of_lt (by omega)]; omega
+                      have hmL_lp := pmBox_to_loop hmL
                       sym =>
                         fsteps_nogrp
                         ftactic =>
+                          clear hmL_lp
                           refine wp_join_group (ts := [i64, i64, i64, i64, i32, i32])
                             (fun (st : Tup Val [i64, i64, i64, i64, i32, i32]) mC =>
                               ∃ wk1' wk2' scr',
@@ -266,11 +299,12 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                                   st.snd.snd.snd.snd.snd.fst.toNat < 2 * h.cur_vars.toNat) ∧
                                 (st.snd.snd.snd.snd.fst.toNat < csz.toNat →
                                   st.snd.snd.snd.snd.snd.fst.toNat < 2 * h.cur_vars.toNat) ∧
-                                PickMem h hp vs R wk1' wk2' scr' mC) ?_ ?_
+                                PMBox h hp vs R wk1' wk2' scr' mC) ?_ ?_
                           · intro _ ⟨s', st', c', ps', ti', ll', ⟨⟩⟩ mC
                               ⟨wk1', wk2', scr', hwk1', hwk2', hscr', hexps', hst', hti', hcnt',
                                 hll', htil', hmC⟩
-                            simp only [Blocks.get]
+                            clear hmL
+                            rw [Blocks.get_here]
                             sym =>
                               fsteps_nogrp
                               · ftactic => rw [hj1_eq]; omega
@@ -280,9 +314,11 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                                     hll', htil', hmC⟩
                           · intro _ hJs
                             let lit := vs.arena[j.toNat + w0.toNat + 3]'har_get
+                            have hmL_v := pmBox_to_loop hmL
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
+                                  clear hmL_v
                                   have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := by
                                     have hlw := lit.isLt
                                     have h64 : (lit.setWidth 64).toNat = lit.toNat := by
@@ -290,9 +326,12 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                                     dsimp only [lit, w0]
                                     omega
                                   refine pick_call_break_wp hBreak hmx hsc htmk_len htrc_len
-                                    hscr_len hscrL hmL fun _b m1 hm1 => ?_
+                                    hscr_len hscrL (by unfold PMBox at hmL; exact hmL)
+                                    fun _b m1 hm1_raw => ?_
                                   refine pick_score_grp_wp (b := _b) hscrL hcap2200 hexps_eq
-                                    hm1 fun _sc => ?_
+                                    hm1_raw fun _sc => ?_
+                                  have hm1 : PMBox h hp vs R wk1 wk2_64 scr m1 := hm1_raw
+                                  clear hmL hm1_raw
                                   sym =>
                                     fsteps_nogrp
                                     fcall! hAdd
@@ -302,6 +341,7 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                                         have hnot := xor1_lt_twice_bv hlit_lt
                                         omega
                                       dsimp only [lit, w0] at hti_lit
+                                      have hm1_lp := pmBox_to_loop hm1
                                       sym =>
                                         fsteps_nogrp
                                         ftactic =>
@@ -309,6 +349,7 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                                           sym =>
                                             fsteps_nogrp
                                             ftactic =>
+                                              clear hm1_lp
                                               refine wp_join_group (ts := [i64, i32])
                                                 (fun (p2 : Tup Val [i64, i32]) m2 =>
                                                   ∃ wk1' wk2',
@@ -318,10 +359,11 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                                                     p2.snd.fst.toNat ≤ csz.toNat ∧
                                                     (p2.snd.fst.toNat < csz.toNat →
                                                       lit.toNat < 2 * h.cur_vars.toNat) ∧
-                                                    PickMem h hp vs R wk1' wk2' scr m2) ?_ ?_
+                                                    PMBox h hp vs R wk1' wk2' scr m2) ?_ ?_
                                               · intro _ ⟨st2, ti2, ⟨⟩⟩ m2
                                                   ⟨wk1', wk2', hwk1', hwk2', hst2, hti2, htl2, hm2⟩
-                                                simp only [Blocks.get]
+                                                clear hm1
+                                                rw [Blocks.get_here]
                                                 have hcnt1 : (cnt + 1).toNat = cnt.toNat + 1 := by
                                                   have := csz.isLt
                                                   rw [BitVec.toNat_add,
@@ -362,6 +404,8 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                                                         rw [BitVec.toNat_mul]
                                                         simp only [BitVec.toNat_ofNat]
                                                         rw [Nat.mod_eq_of_lt (by omega)]; omega
+                                                      have hm1_st := pmBox_to_loop hm1
+                                                      clear hm1
                                                       sym =>
                                                         fsteps_nogrp
                                                         ftactic =>
@@ -380,7 +424,8 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                                                               hwk1_idx hwk2_idx
                                                             rename_i pk1 hpk1 _ _ _ pk2 hpk2 _ hmN
                                                             rw [← hpk1, ← hpk2]
-                                                            exact by framecalc using hmN
+                                                            exact pmBox_of_loop
+                                                              (by framecalc using hmN)
                                                   · ftactic =>
                                                       refine wp_join_group (ts := [i32])
                                                         (fun (p3 : Tup Val [i32]) m3 =>
@@ -388,7 +433,7 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                                                           (p3.fst.toNat < csz.toNat →
                                                             lit.toNat < 2 * h.cur_vars.toNat)) ?_ ?_
                                                       · intro _ ⟨ti3, ⟨⟩⟩ m3 ⟨hm3, hti3, htl3⟩
-                                                        rw [hm3]; simp only [Blocks.get]
+                                                        rw [hm3, Blocks.get_here]
                                                         sym =>
                                                           fsteps_nogrp
                                                           ftactic =>
@@ -403,9 +448,11 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                                                           · ftactic =>
                                                               exact ⟨rfl, htail, fun _ => hlit_lt⟩
                               · ftactic =>
+                                  clear hmL_v
                                   exact ⟨wk1, wk2_64, scr, hwk1L, hwk2L, hscrL, hexpsL,
                                     hstored, htail, by omega, hlast, htail_lit, hmL⟩
                               · ftactic =>
+                                  clear hmL_v
                                   exact ⟨wk1, wk2_64, scr, hwk1L, hwk2L, hscrL, hexpsL,
                                     hstored, htail, by omega, hlast, htail_lit, hmL⟩
                   · ftactic =>

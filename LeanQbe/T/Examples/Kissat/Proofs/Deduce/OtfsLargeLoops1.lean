@@ -69,39 +69,43 @@ public theorem otfs_lvl_ushr1_get {lv : List (BitVec 32)} {a b : BitVec 32}
 
 /-! ## 2. QBE AST Shorthands & Loop 1 / MaxLvl / WstackEnsure2 WPs -/
 
-public abbrev e32 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+public noncomputable abbrev e32 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (op : OpCode [i32, i32] [i32]) (a b : Arg V i32) (k : V i32 → Expr V L rs) : Expr V L rs :=
   Expr.let_ { sig := [i32, i32], code := op, args := (a, b, ()) } fun p => k p.fst
-public abbrev e64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+public noncomputable abbrev e64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (op : OpCode [i64, i64] [i64]) (a b : Arg V i64) (k : V i64 → Expr V L rs) : Expr V L rs :=
   Expr.let_ { sig := [i64, i64], code := op, args := (a, b, ()) } fun p => k p.fst
-public abbrev eCmp32 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (c : CmpOp)
+public noncomputable abbrev eCmp32 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (c : CmpOp)
     (a b : Arg V i32) (k : V .bool → Expr V L rs) : Expr V L rs :=
   Expr.let_ { sig := [i32, i32], code := OpCode.cmp c i32 Ty.bool rfl, args := (a, b, ()) }
     fun p => k p.fst
-public abbrev eCmp64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (c : CmpOp)
+public noncomputable abbrev eCmp64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (c : CmpOp)
     (a b : Arg V i64) (k : V .bool → Expr V L rs) : Expr V L rs :=
   Expr.let_ { sig := [i64, i64], code := OpCode.cmp c i64 Ty.bool rfl, args := (a, b, ()) }
     fun p => k p.fst
-public abbrev eZext {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (x : Arg V i32)
+public noncomputable abbrev eZext {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (x
+    : Arg V i32)
     (k : V i64 → Expr V L rs) : Expr V L rs :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (x, ()) } fun p => k p.fst
-public abbrev eArr4 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (pArr idx64 : V i64)
+public noncomputable abbrev eArr4 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (pArr idx64
+    : V i64)
     (k : V i64 → Expr V L rs) : Expr V L rs :=
   e64 (OpCode.mul i64) (Arg.var idx64) (Arg.imm 4) fun p1 =>
   e64 (OpCode.add i64) (Arg.var pArr) (Arg.var p1) k
-public abbrev eIdxBase {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (pArr base64 : V i64)
+public noncomputable abbrev eIdxBase {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (pArr base64 : V i64)
     (idx : V i32) (k : V i64 → Expr V L rs) : Expr V L rs :=
   eZext (Arg.var idx) fun p0 => e64 (OpCode.add i64) (Arg.var base64) (Arg.var p0) fun p1 =>
   eArr4 pArr p1 k
-public abbrev eLitArr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (pArr : V i64)
+public noncomputable abbrev eLitArr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (pArr
+    : V i64)
     (lit : V i32) (k : V i64 → Expr V L rs) : Expr V L rs :=
   e32 (OpCode.lshr i32) (Arg.var lit) (Arg.imm 1) fun p0 => eZext (Arg.var p0) fun p1 =>
   eArr4 pArr p1 k
-public abbrev eFld {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (hp : V i64)
+public noncomputable abbrev eFld {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (hp : V i64)
     (off : BitVec 64) (k : V i64 → Expr V L rs) : Expr V L rs :=
   e64 (OpCode.add i64) (Arg.var hp) (Arg.imm off) fun p => Expr.load i64 (Arg.var p) k
-@[expose] public def otfsLoop1Ast {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def otfsLoop1Ast {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (pArena pLevel cr3 : V i64) (old_sz : V i32) (cont : Tup V [i32, i32] → Expr V L rs) :
     Expr V L rs :=
   Expr.group (sig := [[i32, i32]]) (fun _ => Blocks.cons (fun p_15 => cont p_15) Blocks.nil)
@@ -225,7 +229,7 @@ public theorem otfs_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     fs { have hm' := hL 2 m ⟨⟨Nat.le_refl _, by omega, by rw [hact2]; omega⟩, rfl⟩
          simpa only [proj, hact2, Nat.add_zero, show (2#32 : BitVec 32) = 2 from rfl,
            show (1#32 : BitVec 32) = 1 from rfl] using hm' }
-@[expose] public def otfsMaxlvlAst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def otfsMaxlvlAst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (pArena pLevel cr3 : V i64) (old_sz uip : V i32)
     (cont : Tup V [i32, i32, i32] → Expr V L rs) : Expr V L rs :=
   Expr.group (sig := [[i32, i32, i32]]) (fun Js => Blocks.cons (fun p_17 =>
@@ -372,7 +376,7 @@ public theorem otfs_maxlvl_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     · exact hle' }
     · have hi_eq : i_nat = old_sz := by omega
       fsa { rw [hi_eq] at hmaxinv; exact hcont _ _ l1_v hl1_lt hl1_ne hmaxinv }
-@[expose] public def otfsWstackEnsure2Ast {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def otfsWstackEnsure2Ast {V : Ty → Type} {L : List Ty → Type}
     (hp : V i64) (cont : Expr V L [.bool]) : Expr V L [.bool] :=
   Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => cont) Blocks.nil) fun Js =>
   eFld hp 40 fun ld => eFld hp 56 fun ld_5 => e64 (OpCode.sub i64) (Arg.var ld) (Arg.var ld_5)
@@ -492,7 +496,7 @@ public theorem otfs_wstack_ensure2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
 
 /-! ## 3. Loop 2 (In-Place Compaction & Best Position) -/
 
-@[expose] public def otfsLoop2Ast {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def otfsLoop2Ast {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (pArena pLevel cr3 : V i64) (old_sz : V i32)
     (cont : Tup V [i32, i32, i32, i32] → Expr V L rs) : Expr V L rs :=
   Expr.group (sig := [[i32, i32, i32, i32]]) (fun Js => Blocks.cons (fun p_28 =>

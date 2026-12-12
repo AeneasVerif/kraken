@@ -1,0 +1,28 @@
+# One per line: <module to import> <fully qualified constant>.
+# Chip-agnostic Tier-0 zero-gap pipeline generic theorems (<= std3; shared by Baochip-1x and BIO).
+
+# Multi-cut full-miter composition (0..N multiplier cuts)
+LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge.MulCutShardBundle.miterEquiv
+LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge.miterEquiv_of_multiCut_bundle
+LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge.qSeqSiliconStepEquiv_of_multiCut_posts
+
+# Chip-agnostic SizedBytes slicing, framing, fast concat, and parameterized MWW1/EMAP bridges
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.exists_parseCecProb_of_modWordRawOk
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.exists_parseElabToMiterMap_of_check
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.elabToMiter_dims_eq
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.packFramedBytes_eq_sbConcatList
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.fastPow2Aux_eq
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.modWordPkgSb_eq_of_fnLits
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.sbWord32_eq_rdU32At
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.checkSbWords_sound
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.maskCoverPost_of_sbList
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.mwwRootInPi_of_slice_gen
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.mwwRootInSt_of_slice_gen
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.mwwPoIdx_of_slice_gen
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.mwwRmap_of_slice_gen
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.emapPiBnd_of_slice_gen
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice.emapFlop_of_slice_gen
+
+# Generic ChipZeroGapSpec master live composition (0..N multiplier cuts)
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapGeneric LeanQbe.T.Examples.Cec.Netlist.ZeroGapGeneric.chipZeroGapCert_of_posts
+LeanQbe.T.Examples.Cec.Netlist.ZeroGapGeneric LeanQbe.T.Examples.Cec.Netlist.ZeroGapGeneric.chip_zero_gap_live

@@ -33,6 +33,25 @@ Purely additive C0 runtime module targeting `LeanQbe.T` cleanly without modifyin
   5. `lcnf_clo_under(rt, f, k) -> u64`: allocates extended closure (`nfix + k` slots), copies
      captured fields, and either frees exclusive `f` via `lcnf_free_obj` or increments positive
      captured objects and decrements `f`.
+
+## Architecture Boundary: LcnfC0Rt vs. Examples/LeanKernel/Runtime
+
+LeanQbe maintains two intentionally distinct C0 `lean_object` runtimes separated by a serialized
+byte boundary rather than a shared in-memory heap ABI:
+
+1. **`LeanLCNF/LcnfC0Rt` (closed `LeanLCNF` arena runtime)**: uses a fixed `33,672`-byte header +
+   contiguous bump/freelist slab, explicit `lcnf_panic` exit (`exits = ["lcnf_panic"]`),
+   inline-limb `MPZ` cells (`tag = 250`), and `tag <= 244` constructor dispatch matching
+   `test/lcnf/lcnf_rt.{h,c}`. It serves closed first- and higher-order `LeanLCNF` programs and
+   crosses into `LK-8` solely across the serialized `SizedBytes` (`runVerifiedFlatNat`) boundary,
+   requiring no shared in-memory `lean_object*` pointer representation.
+2. **`Examples/LeanKernel/Runtime/LeanObj` (canonical `lean.h`-faithful runtime)**: built over the
+   growable multi-region `C0MultiHeap` allocator with `0` exits (`exits = []`), LP64 24-byte
+   external-limb `LkMpz` (`mp_alloc`, `mp_size`, `mp_d`), upstream `lean.h` v4.37.0 tag ceiling
+   `LK_MAX_CTOR_TAG = 243` (`244 = LeanPromise`), `LK_RC_STUCK_ST = 0x80010000u` single-threaded
+   overflow freeze (never wrapping `m_rc` to `0`), and the two-zone `H_heap ∪ H_persist`
+   separation-logic invariant. Any future zero-copy `Std` RC or cross-subsystem `lean_object*`
+   interop targets `Examples/LeanKernel/Runtime/LeanObj`.
 -/
 
 set_option autoImplicit false

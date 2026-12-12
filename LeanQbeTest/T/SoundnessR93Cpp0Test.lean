@@ -7,7 +7,7 @@ module
 import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.Logic.Rep.RcOwned
-import LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
+import LeanQbe.T.Examples.LeanKernel.Runtime.Cert
 import LeanQbe.T.PrintC
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.FlatInterp
@@ -44,9 +44,11 @@ open _root_.Std
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Rep
-open LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
-open LeanQbe.T.Std.Alloc.Growable.Spec.RcObj
-open LeanQbe.T.Std.Alloc.Growable.Src.RcObj
+open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsContainers
+open LeanQbe.T.Examples.LeanKernel.Runtime.Cert
 
 private def strHas (hay needle : String) : Bool :=
   (hay.splitOn needle).length > 1
@@ -1050,7 +1052,7 @@ theorem r93_p1_5_alloc_intro {β : Type} (R : BytesRep β)
     {p : BitVec 64} {e : RcObjEntry β} {F : Mem 64 → Prop} {m : Mem 64}
     (hp0 : p ≠ 0#64) (hSc : isTaggedScalar p = false) (hExcl : e.hdr.isExcl = true)
     (hm : (RcObjCellAt R p e ⋆ F) m) :
-    (RcObjCellAt R p e ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
+    (RcTrackedCellAt R p e 1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
   rcObjRefArgPred_alloc R hp0 hSc hExcl hm
 
 theorem r93_p1_5_persistent_intro {β : Type} (R : BytesRep β)
@@ -1061,12 +1063,14 @@ theorem r93_p1_5_persistent_intro {β : Type} (R : BytesRep β)
   rcObjRefArgPred_persistent R hp0 hSc hPers hm
 
 theorem r93_p1_5_share_dup {β : Type} (R : BytesRep β)
-    {p : BitVec 64} {e e' : RcObjEntry β} {F : Mem 64 → Prop} {m : Mem 64}
+    {p : BitVec 64} {e e' : RcObjEntry β} {issued : Nat} {F : Mem 64 → Prop} {m : Mem 64}
     (hInc : e'.hdr = e.hdr.incRc) (hNonPers : e.hdr.rc ≠ 0#32)
     (hNoOv : e.hdr.rc.toNat + 1 < 2 ^ 31)
-    (hm : (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m) :
-    (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
-  rcObjRefArgPred_share_dup R hInc hNonPers hNoOv hm
+    (hBudget : issued ≤ e.hdr.rc.toNat)
+    (hm : (RcTrackedCellAt R p e' issued ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m) :
+    (RcTrackedCellAt R p e' (issued + 1) ⋆
+      rcObjRefArgPred (p, ()) p ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
+  rcObjRefArgPred_share_dup R hInc hNonPers hNoOv hBudget hm
 
 theorem r93_p1_5_single_inc_dec_nonvacuous (v : BitVec 64) {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (RcObjCellAt BytesRep.u64 16#64
@@ -1085,14 +1089,31 @@ theorem r93_p1_5_single_inc_dec_nonvacuous (v : BitVec 64) {F : Mem 64 → Prop}
    rcObjRefOwnedRep_decValSpec_nonvacuous_alloc BytesRep.u64 16#64 16#16 0#8 0#8 v
       (by decide) (by decide) hm X⟩
 
-theorem r93_p1_5_multiRcOwnedRep_inc_scalar_nonvacuous {β : Type} (R : BytesRep β)
-    (mh : BitVec 64) (H : RcObjHeap β) (n : BitVec 63) {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (MultiRcHeapInv R mh H ⋆ F) m) (X : XPost) :
+theorem r93_p1_5_rcObjRefOwnedRep_inc_scalar_nonvacuous {β : Type}
+    (heapInv : RcObjHeap β → Mem 64 → Prop) (H : RcObjHeap β) (n : BitVec 63)
+    {F : Mem 64 → Prop} {m : Mem 64} (hm : (heapInv H ⋆ F) m) (X : XPost) :
     let p := mkTaggedScalar n
-    Func.wp c0GrowableEnv c0_rc_inc.body (p, ()) m
-      (fun () m' => (MultiRcHeapInv R mh H ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m') X :=
-  c0_rc_inc_ownedRep_sound R mh (mkTaggedScalar n, ()) m _ X
-    (rcObjRefOwnedRep_incValSpec_nonvacuous_scalar (MultiRcHeapInv R mh) H n hm X)
+    (rcObjRefOwnedRep heapInv).incValSpec (p, ()) m
+      (fun () m' => (heapInv H ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m') X :=
+  rcObjRefOwnedRep_incValSpec_nonvacuous_scalar heapInv H n hm X
+
+theorem r93_p1_5_lkTwoZoneOwnedRep_inc_scalar_nonvacuous
+    (rt : BitVec 64) (H_heap : LkHeapMap) (H_persist : LkPersistMap) (n : BitVec 63)
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (LkTwoZoneInv rt H_heap H_persist ⋆ F) m) (X : XPost) :
+    let p := mkTaggedScalar n
+    (lkTwoZoneOwnedRep rt H_persist).shareRel H_heap p H_heap ∧
+    (lkTwoZoneOwnedRep rt H_persist).dropRel H_heap p H_heap ∧
+    Func.wp lkRuntimeCertEnv lk_inc.body (p, ()) m
+      (fun () m' => (LkTwoZoneInv rt H_heap H_persist ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m') X := by
+  dsimp only
+  have hsc : isTaggedScalar (mkTaggedScalar n) = true := isTaggedScalar_mkTaggedScalar n
+  refine ⟨(lkTwoZoneOwnedRep_scalar_noop rt H_persist H_heap hsc).1,
+    (lkTwoZoneOwnedRep_scalar_noop rt H_persist H_heap hsc).2, ?_⟩
+  apply lk_inc_sound
+  dsimp only [lkIncSpec]
+  rw [ite_eq_left (Or.inr hsc)]
+  exact sep_cast (rcObjRefArgPred_scalar hsc hm) (by ac_rfl)
 
 /-! ## 6. Fail-Closed Compile-Time Negative Guards -/
 
@@ -1262,6 +1283,7 @@ theorem r93_soundness_wf_std3 :
 #assert_std3 r93_p1_5_persistent_intro
 #assert_std3 r93_p1_5_share_dup
 #assert_std3 r93_p1_5_single_inc_dec_nonvacuous
-#assert_std3 r93_p1_5_multiRcOwnedRep_inc_scalar_nonvacuous
+#assert_std3 r93_p1_5_rcObjRefOwnedRep_inc_scalar_nonvacuous
+#assert_std3 r93_p1_5_lkTwoZoneOwnedRep_inc_scalar_nonvacuous
 
 end LeanQbeTest.T.SoundnessR93Cpp0Test

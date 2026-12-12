@@ -21,6 +21,7 @@ imports, `0` `public section`, `set_option framecalc.check true`).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
@@ -30,57 +31,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 
-/-! ## 1. `K6BufOk` Accessor & Preservation Helpers -/
-
-public theorem k6BufOk_base_ge {slab : List (BitVec 32)} (h : K6BufOk slab) :
-    2912 ≤ slab.length := by
-  have := h.1; omega
-
-public theorem k6BufOk_len_lt {slab : List (BitVec 32)} (h : K6BufOk slab) :
-    slab.length < 2 ^ 28 :=
-  h.2.1
-
-public theorem k6BufOk_nc_le {slab : List (BitVec 32)} (h : K6BufOk slab) :
-    (slab[khNc]?.getD 0#32).toNat ≤ 256 :=
-  h.2.2.1
-
-public theorem k6BufOk_alen_le {slab : List (BitVec 32)} (h : K6BufOk slab) :
-    (slab[khAlen]?.getD 0#32).toNat ≤ (slab[khAcap]?.getD 0#32).toNat :=
-  h.2.2.2.1
-
-public theorem k6BufOk_acap_fit {slab : List (BitVec 32)} (h : K6BufOk slab) :
-    2912 + (slab[khAcap]?.getD 0#32).toNat ≤ slab.length :=
-  h.1
-
-public theorem k6BufOk_of_pres {slab slab' : List (BitVec 32)} (h : K6BufOk slab)
-    (hlen : slab'.length = slab.length)
-    (hnc : slab'[khNc]? = slab[khNc]?)
-    (halen : slab'[khAlen]? = slab[khAlen]?)
-    (hacap : slab'[khAcap]? = slab[khAcap]?)
-    (hcl : ∀ cid < (slab[khNc]?.getD 0#32).toNat,
-      slab'[1888 + cid]? = slab[1888 + cid]? ∧
-      (slab'[2144 + cid]?.getD 0#32 &&& 0xFFFF#32) =
-        (slab[2144 + cid]?.getD 0#32 &&& 0xFFFF#32) ∧
-      (slab'[2144 + cid]?.getD 0#32 &&& 0x40000000#32) =
-        (slab[2144 + cid]?.getD 0#32 &&& 0x40000000#32) ∧
-      slab'[2400 + cid]? = slab[2400 + cid]?) :
-    K6BufOk slab' := by
-  rcases h with ⟨hfit, hlt, hnc_le, halen_le, hcl0⟩
-  refine ⟨by rw [hlen, hacap]; exact hfit, by rw [hlen]; exact hlt,
-    by rw [hnc]; exact hnc_le, by rw [halen, hacap]; exact halen_le, ?_⟩
-  intro cid hcid
-  rw [hnc] at hcid
-  obtain ⟨hoff, hsz, hlrn, haux⟩ := hcl cid hcid
-  obtain ⟨h1, h2⟩ := hcl0 cid hcid
-  dsimp only at h1 h2 ⊢
-  rw [hoff, hsz, hlrn, haux, hacap]
-  exact ⟨h1, h2⟩
-
-/-! ## 2. `fidK6MaxV` & `FidK6BufOk` Accessor & Preservation Helpers -/
-
-public theorem fidK6MaxV_eq_zero_of_lt {cap : Nat} (h : cap < 16384) :
-    fidK6MaxV cap = 0 := by
-  unfold fidK6MaxV; simp [h]
+/-! ## 1. `fidK6MaxV` & `FidK6BufOk` Accessor & Preservation Helpers -/
 
 public theorem fidK6MaxV_le_8192 (cap : Nat) : fidK6MaxV cap ≤ 8192 := by
   unfold fidK6MaxV
@@ -165,43 +116,7 @@ public theorem fidK6BufOk_of_pres {scr scr' : List (BitVec 32)} (h : FidK6BufOk 
   rw [hmv, hoff, hsz, hlrn, haux, hacap]
   exact ⟨h1, h2⟩
 
-public theorem fidK6BufOk_set_ticks {scr : List (BitVec 32)} (h : FidK6BufOk scr)
-    (tk' : BitVec 32) : FidK6BufOk (scr.set fkhTicks tk') := by
-  refine fidK6BufOk_of_pres h List.length_set
-    (List.getElem?_set_ne (by decide))
-    (List.getElem?_set_ne (by decide))
-    (List.getElem?_set_ne (by decide))
-    (List.getElem?_set_ne (by decide)) ?_
-  intro cid _
-  have hlo := h.1
-  have h1 : fkhTicks ≠ 4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + cid := by
-    unfold fkhTicks; omega
-  have h2 : fkhTicks ≠ 4224 + 33 * (scr[fkhMaxV]?.getD 0#32).toNat + cid := by
-    unfold fkhTicks; omega
-  have h3 : fkhTicks ≠ 4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + cid := by
-    unfold fkhTicks; omega
-  refine ⟨List.getElem?_set_ne h1, by rw [List.getElem?_set_ne h2],
-    by rw [List.getElem?_set_ne h2], List.getElem?_set_ne h3⟩
-
-/-! ## 3. `TmkZeroArr` Helpers -/
-
-public theorem tmkZeroArr_congr {tmk tmk' : List (BitVec 32)} {nv : Nat}
-    (h : TmkZeroArr tmk nv) (heq : ∀ v < nv, tmk'[v]? = tmk[v]?) :
-    TmkZeroArr tmk' nv := by
-  intro v hv; rw [heq v hv]; exact h v hv
-
-public theorem tmkZeroArr_set_zero {tmk : List (BitVec 32)} {nv idx : Nat}
-    (h : TmkZeroArr tmk nv) :
-    TmkZeroArr (tmk.set idx 0#32) nv := by
-  intro v hv
-  by_cases hvi : v = idx
-  · subst hvi
-    by_cases hlt : v < tmk.length
-    · rw [List.getElem?_set_self hlt]; rfl
-    · rw [List.getElem?_eq_none (by simp; omega)]; rfl
-  · rw [List.getElem?_set_ne (Ne.symm hvi)]; exact h v hv
-
-/-! ## 4. Array Footprint `Nodup` / Subset & `DefUnitExt` Helpers -/
+/-! ## 2. Array Footprint `Nodup` / Subset & `DefUnitExt` Helpers -/
 
 public theorem defExtractArrs_nodup : defExtractArrs.Nodup := by decide
 public theorem defAssignArrs_nodup : defAssignArrs.Nodup := by decide
@@ -214,10 +129,8 @@ public theorem bveElimClauseArrs_nodup : Spec.Gates.bveElimClauseArrs.Nodup := b
 
 public theorem defExtractArrs_sub_unit : defExtractArrs ⊆ defUnitArrs := by decide
 public theorem defAssignArrs_sub_unit : defAssignArrs ⊆ defUnitArrs := by decide
-public theorem defUnitArrs_sub_gates : defUnitArrs ⊆ defGatesArrs := by decide
 public theorem defGateCallArrs_sub_gates : defGateCallArrs ⊆ defGatesArrs := by decide
 public theorem defUnitArrs_sub_gatesM8 : defUnitArrs ⊆ defGatesM8Arrs := by decide
-public theorem defGatesArrs_sub_gatesM8 : defGatesArrs ⊆ defGatesM8Arrs := by decide
 public theorem defGateCallArrs_sub_gatesM8 : defGateCallArrs ⊆ defGatesM8Arrs := by decide
 public theorem bveGateM8Arrs_sub_gatesM8 :
     Spec.Gates.bveGateM8Arrs ⊆ defGatesM8Arrs := by decide
@@ -262,13 +175,7 @@ public theorem defUnitStep_mono_lm {F : List (List Nat)} {st1 st2 : FullHdr × A
     exact DefUnitStep.workScr fuel' tmp' ws' tmk' gu' scr' hfuel htmp hws htmk hgu hscr hgu23
   | litMarkScr _ _ hallow => exact Bool.noConfusion hallow
 
-public theorem defUnitExt_mono_lm {F : List (List Nat)} {st1 st2 : FullHdr × ArrVals}
-    (h : DefUnitExt F false st1 st2) : DefUnitExt F true st1 st2 := by
-  induction h with
-  | refl => exact DefUnitExt.refl _
-  | tail _ hstep ih => exact DefUnitExt.tail ih (defUnitStep_mono_lm hstep)
-
-public theorem defUnitStep_pres_core {F : List (List Nat)} {allowLm : Bool}
+private theorem defUnitStep_pres_core {F : List (List Nat)} {allowLm : Bool}
     {h h' : FullHdr} {vs vs' : ArrVals}
     (hstep : DefUnitStep F allowLm (h, vs) (h', vs')) :
     h.CfgEq h' ∧ h'.cur_vars = h.cur_vars ∧ h'.arena_len = h.arena_len ∧
@@ -382,7 +289,7 @@ public theorem defNonBinDisjoint_of_garb {scr0 ar0 ar1 : List (BitVec 32)} {np n
   rw [har2]
   exact ⟨h2, hk⟩
 
-public theorem defArenaClauseLits_eq_of_pres {ar0 ar1 : List (BitVec 32)} {cr : Nat}
+private theorem defArenaClauseLits_eq_of_pres {ar0 ar1 : List (BitVec 32)} {cr : Nat}
     (_hlen : ar1.length = ar0.length) (h2 : ar1[cr + 2]? = ar0[cr + 2]?)
     (hlits : ∀ k < (ar0[cr + 2]?.getD 0#32).toNat, ar1[cr + 3 + k]? = ar0[cr + 3 + k]?) :
     defArenaClauseLits ar1 cr = defArenaClauseLits ar0 cr := by

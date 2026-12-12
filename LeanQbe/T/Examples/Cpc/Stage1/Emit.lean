@@ -26,6 +26,7 @@ and serializes exact 16-byte canonical `Cpc.Wire.Opcodes` records matching Rulin
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Examples.Cpc.Stage1
 
@@ -57,11 +58,11 @@ public def totalNodes (c : CompiledCpc1) : Nat :=
   c.nNodesProb + c.nNodesCert
 
 /-- Total unique sorts (`PROB.n_sorts + CERT.n_sorts_x`). -/
-public def totalSorts (c : CompiledCpc1) : Nat :=
+private def totalSorts (c : CompiledCpc1) : Nat :=
   c.nSortsProb + c.nSortsCert
 
 /-- Total symbols (`PROB.n_syms + CERT.n_syms_x`). -/
-public def totalSyms (c : CompiledCpc1) : Nat :=
+private def totalSyms (c : CompiledCpc1) : Nat :=
   c.nSymsProb + c.nSymsCert
 
 end CompiledCpc1
@@ -274,7 +275,7 @@ private def encodeSideRecords (arena : DagArena)
   return { sortWords, symWords, nodeWords, pool, lits }
 
 /-- Serialize a `LoweredProof` to exact Ruling 2 `CPC1` (`PROB`, `in0`, `CERT`) binary buffers. -/
-public def emitCpc1 (lp : LoweredProof) (nCommands : Nat := 0)
+private def emitCpc1 (lp : LoweredProof) (nCommands : Nat := 0)
     (rom : ByteArray := ByteArray.empty) : Except String CompiledCpc1 := do
   let closure := computeProbClosure lp
   let (sortRemap, probSorts, certSorts) := buildPartitionMap closure.inProbSort
@@ -444,7 +445,7 @@ public structure ValidatedCpc1 where
   nSteps : Nat
   maxDepth : Nat
   endsInFalse : Bool
-  deriving BEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Validate raw `in0 = PROB ‖ ROM` and `cert = CERT` byte arrays directly via canonical
 `Cpc.Ref.Validate.validateStructuralBytes` + `Cpc.Wire.Codec` (zero duplicate validator). -/

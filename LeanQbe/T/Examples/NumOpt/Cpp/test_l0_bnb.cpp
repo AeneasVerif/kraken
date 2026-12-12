@@ -458,6 +458,91 @@ bool test_hostile_trees() {
     l0bnb::wr_u32(bad.data(), nodes_off + 12ULL, lidx);
     all_ok = expect_reject("Missing branch (left == right)", bad) && all_ok;
   }
+  /* 3b. R95 P2-22: Minimal 2-node branch with left_idx == right_idx */
+  {
+    OwnedProb bop = make_synth(4, 2, 95221ULL, 0.1, 1ULL);
+    bop.lam0.assign(2, 0.5);
+    bop.rho.assign(2, 0.1);
+    std::vector<u8> bpbuf = bop.pack_bwn1();
+    const u64 bn_nodes = 2ULL;
+    const u64 bn_leaves = 1ULL;
+    u64 btlen = L0B1_WIRE_HDR_BYTES + 2ULL * bop.p * 8ULL +
+                bn_nodes * L0B1_NODE_BYTES + bn_leaves * bop.n * 8ULL;
+    std::vector<u8> bbad(btlen, 0u);
+    bwen_wr_u64(bbad.data(), 0ULL, L0B1_WIRE_MAGIC);
+    bwen_wr_u64(bbad.data(), 8ULL, L0B1_WIRE_VERSION);
+    bwen_wr_u64(bbad.data(), 16ULL, bop.n);
+    bwen_wr_u64(bbad.data(), 24ULL, bop.p);
+    bwen_wr_u64(bbad.data(), 32ULL, bn_nodes);
+    bwen_wr_u64(bbad.data(), 40ULL, bn_leaves);
+    bwen_wr_f64(bbad.data(), 48ULL, 1e-6);
+    bwen_wr_u64(bbad.data(), 56ULL, btlen);
+    for (u64 j = 0ULL; j < bop.p; ++j) {
+      bwen_wr_f64(bbad.data(), L0B1_WIRE_HDR_BYTES + j * 8ULL, bop.lam0[j]);
+    }
+    u64 bnoff = L0B1_WIRE_HDR_BYTES + 2ULL * bop.p * 8ULL;
+    l0bnb::wr_u32(bbad.data(), bnoff, L0B1_KIND_BRANCH);
+    l0bnb::wr_u32(bbad.data(), bnoff + 4ULL, 0u);
+    l0bnb::wr_u32(bbad.data(), bnoff + 8ULL, 1u);
+    l0bnb::wr_u32(bbad.data(), bnoff + 12ULL, 1u);
+    l0bnb::wr_u32(bbad.data(), bnoff + L0B1_NODE_BYTES, L0B1_KIND_LEAF);
+    all_ok = expect_reject_prob("R95 P2-22: 2-node branch left==right", bpbuf, bbad) && all_ok;
+  }
+  /* 3c. R95 P2-22: Leaf with non-zero left_idx / right_idx */
+  {
+    std::vector<u8> bad_l = res.l0b1_bytes;
+    std::vector<u8> bad_r = res.l0b1_bytes;
+    bool mutated = false;
+    for (u64 k = 0ULL; k < vout.n_nodes; ++k) {
+      u64 noff = nodes_off + k * L0B1_NODE_BYTES;
+      if (l0bnb::rd_u32(bad_l.data(), noff) == L0B1_KIND_LEAF) {
+        l0bnb::wr_u32(bad_l.data(), noff + 8ULL, 1u);
+        l0bnb::wr_u32(bad_r.data(), noff + 12ULL, 1u);
+        mutated = true;
+        break;
+      }
+    }
+    all_ok = mutated && expect_reject("R95 P2-22: Leaf left_idx != 0", bad_l) && all_ok;
+    all_ok = mutated && expect_reject("R95 P2-22: Leaf right_idx != 0", bad_r) && all_ok;
+  }
+  /* 3d. R95 P2-22: Duplicate leaf var_or_leaf index */
+  {
+    std::vector<u8> bad = res.l0b1_bytes;
+    u32 first_leaf_idx = 0u;
+    int seen_leaves = 0;
+    for (u64 k = 0ULL; k < vout.n_nodes; ++k) {
+      u64 noff = nodes_off + k * L0B1_NODE_BYTES;
+      if (l0bnb::rd_u32(bad.data(), noff) == L0B1_KIND_LEAF) {
+        if (seen_leaves == 0) {
+          first_leaf_idx = l0bnb::rd_u32(bad.data(), noff + 4ULL);
+        } else {
+          l0bnb::wr_u32(bad.data(), noff + 4ULL, first_leaf_idx);
+        }
+        seen_leaves += 1;
+      }
+    }
+    all_ok = (seen_leaves >= 2) &&
+             expect_reject("R95 P2-22: Duplicate leaf index", bad) && all_ok;
+  }
+  /* 3e. R95 P2-22: Unvisited node (visited_cnt != n_nodes) & leaf count mismatch */
+  {
+    std::vector<u8> bad_unv = res.l0b1_bytes;
+    u64 new_nodes = vout.n_nodes + 1ULL;
+    u64 new_thetas_off = nodes_off + new_nodes * L0B1_NODE_BYTES;
+    std::vector<u8> leaf_bytes(bad_unv.begin() + (std::ptrdiff_t)thetas_off, bad_unv.end());
+    bad_unv.resize(new_thetas_off, 0u);
+    l0bnb::wr_u32(bad_unv.data(), nodes_off + vout.n_nodes * L0B1_NODE_BYTES, L0B1_KIND_LEAF);
+    bad_unv.insert(bad_unv.end(), leaf_bytes.begin(), leaf_bytes.end());
+    bwen_wr_u64(bad_unv.data(), 32ULL, new_nodes);
+    bwen_wr_u64(bad_unv.data(), 56ULL, (u64)bad_unv.size());
+    all_ok = expect_reject("R95 P2-22: Unvisited node mismatch", bad_unv) && all_ok;
+
+    std::vector<u8> bad_lc = res.l0b1_bytes;
+    bad_lc.resize(bad_lc.size() + op.n * 8ULL, 0u);
+    bwen_wr_u64(bad_lc.data(), 40ULL, vout.n_leaves + 1ULL);
+    bwen_wr_u64(bad_lc.data(), 56ULL, (u64)bad_lc.size());
+    all_ok = expect_reject("R95 P2-22: Leaf count mismatch", bad_lc) && all_ok;
+  }
   /* 4. Poisoned leaf dual */
   {
     std::vector<u8> bad = res.l0b1_bytes;

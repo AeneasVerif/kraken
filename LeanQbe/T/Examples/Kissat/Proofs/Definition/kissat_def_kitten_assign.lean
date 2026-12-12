@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Definition.KittenScrOff
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -31,7 +32,7 @@ set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Definition
@@ -71,7 +72,8 @@ private structure AssignMid (scr0 : List (BitVec 32)) (mv lit rsn0 rsn' : BitVec
         idx ≠ 4224 + 9 * mv.toNat + (lit.toNat ^^^ 1) →
         scr[idx]? = scr_cl[idx]?
 
-private def assignRestore (scr0 scr : List (BitVec 32)) (mv lit : BitVec 32) : List (BitVec 32) :=
+private noncomputable def assignRestore (scr0 scr : List (BitVec 32)) (mv lit : BitVec 32) :
+    List (BitVec 32) :=
   ((scr.set (4224 + lit.toNat / 2) (scr0[4224 + lit.toNat / 2]?.getD 0#32)).set
     (4224 + 9 * mv.toNat + lit.toNat) (scr0[4224 + 9 * mv.toNat + lit.toNat]?.getD 0#32)).set
     (4224 + 9 * mv.toNat + (lit.toNat ^^^ 1))
@@ -774,7 +776,7 @@ private theorem bit2_or1 (x : BitVec 32) : ((x ||| 1#32) &&& 2#32) = (x &&& 2#32
 private theorem bit2_andnot1 (x : BitVec 32) : ((x &&& ~~~1#32) &&& 2#32) = (x &&& 2#32) := by
   rw [BitVec.and_assoc, show (~~~1#32 : BitVec 32) &&& 2#32 = 2#32 from rfl]
 
-@[reducible] private def assignD7bScr7 (scrb : List (BitVec 32))
+@[reducible] private noncomputable def assignD7bScr7 (scrb : List (BitVec 32))
     (mv lit rsn_cid off nc nant tk' : BitVec 32) : List (BitVec 32) :=
   (((((((scrb.set fkhTicks tk').set (4224 + 47 * mv.toNat + off.toNat) lit).set
     (4224 + 47 * mv.toNat + off.toNat + 1) rsn_cid).set fkhAlen (off + 1#32 + nant)).set
@@ -1022,62 +1024,69 @@ private theorem assign_pkc_ok {scrm pka pkb pkc : List (BitVec 32)} {mv lit rsn'
     rw [hpkc, List.getElem?_set_self
       (by rw [hpkb, hpka, List.length_set, List.length_set]; omega), Option.getD_some]
 
-/-- FrameCalc WP soundness proof of `kissat_def_kitten_assign` against `defKittenAssignSpec`. -/
-public theorem kissat_def_kitten_assign_wp (Γ : Env)
-    (hTicks : Γ.Has "kissat_def_kitten_add_ticks" defKittenAddTicksSpec) :
-    ∀ a m Q X, defKittenAssignSpec a m Q X →
-      Func.wp Γ kissat_def_kitten_assign_body a m Q X := by
-  rintro ⟨hp, lit, rsn_cid, ⟨⟩⟩ m Q X ⟨h, scr, R, hok, hm, hQ⟩
+private c0_subexpr_slice! assignPrologueSub from kissat_def_kitten_assign_body at []
+  cut [cont at [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group]]
+
+private theorem assign_prologue_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {hp : BitVec 64} {lit : BitVec 32} {h : FullHdr}
+    {scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    {cont : Val i64 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 →
+      Val i32 → Expr Val Cont []}
+    (hok : FidK6BufOk scr)
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m)
+    (hnoop : (2 * (scr[fkhMaxV]?.getD 0#32).toNat ≤ lit.toNat ∨
+      (scr[fkhMaxV]?.getD 0#32).toNat ≤ (scr[fkhTrlEnd]?.getD 0#32).toNat) → Q () m)
+    (hCont : ∀ (mv te clvl : BitVec 32) (pk3 : List (BitVec 32)) (m3 : Mem 64),
+      scr[fkhMaxV]?.getD 0#32 = mv →
+      scr[fkhTrlEnd]?.getD 0#32 = te →
+      scr[fkhLvl]?.getD 0#32 = clvl →
+      256 ≤ mv.toNat → mv.toNat ≤ 8192 →
+      lit.toNat < 2 * mv.toNat → te.toNat < mv.toNat →
+      4224 + 47 * mv.toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤ scr.length →
+      pk3.length = scr.length →
+      AssignPreKeep scr mv lit te pk3 →
+      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf pk3 ⋆ R) m3 →
+      wp Γ Q X (cont h.scratch_buf mv te (lit >>> 1) (4224 + mv) (4224 + 5 * mv)
+        (4224 + 6 * mv) clvl) m3) :
+    wp Γ Q X (assignPrologueSub hp lit cont) m := by
   have hmv_lo := fidK6BufOk_mv_lo hok; have hmv_hi := fidK6BufOk_mv_hi hok
-  have hfit := fidK6BufOk_fit hok; have hlen_lt := fidK6BufOk_len_lt hok
-  have hnc_le := hok.2.2.2.2.1; have hal_le := hok.2.2.2.2.2.1
+  have hfit := fidK6BufOk_fit hok
   have h4214 : 4214 < scr.length := by unfold fkhMaxV at *; omega
   have h4197 : 4197 < scr.length := by omega
-  let mv := scr[4214]'h4214; let te := scr[4197]'h4197
+  generalize hmv_def : scr[4214]'h4214 = mv
+  generalize hte_def : scr[4197]'h4197 = te
   have hmv_eq : scr[fkhMaxV]?.getD 0#32 = mv := by
-    unfold fkhMaxV; rw [List.getElem?_eq_getElem h4214, Option.getD_some]
+    unfold fkhMaxV; rw [List.getElem?_eq_getElem h4214, Option.getD_some, hmv_def]
   have hte_eq : scr[fkhTrlEnd]?.getD 0#32 = te := by
-    unfold fkhTrlEnd; rw [List.getElem?_eq_getElem h4197, Option.getD_some]
-  rw [hmv_eq] at hmv_lo hmv_hi hfit hnc_le
-  have hret_noop : (2 * mv.toNat ≤ lit.toNat ∨ mv.toNat ≤ te.toNat) → Q () m := fun hbad =>
-    hQ scr m hok
-      ⟨rfl, fun _ _ _ _ _ _ _ _ => rfl, Nat.le_refl _, Nat.le_refl _,
-       fun _ _ _ _ => rfl, fun _ _ _ _ => rfl, fun _ _ _ _ => rfl, fun _ _ _ _ => rfl,
-       fun _ _ => ⟨rfl, rfl, rfl⟩, fun _ _ => rfl⟩
-      (Nat.le_refl _)
-      (fun hpre => by
-        have hnv_le := hpre.1.1; rw [hmv_eq] at hnv_le
-        have hlt := hpre.2.2.2.2.2.1
-        have hte_lt_nv := dk6_te_lt_nv_of_unass hpre.2.2.2.2.1 hlt hpre.2.2.2.2.2.2.1
-        rw [hte_eq] at hte_lt_nv
-        rcases hbad with h1 | h2 <;> omega) hm
-  unfold Func.wp kissat_def_kitten_assign_body
+    unfold fkhTrlEnd; rw [List.getElem?_eq_getElem h4197, Option.getD_some, hte_def]
+  rw [hmv_eq] at hmv_lo hmv_hi hfit
+  have hret_noop : (2 * mv.toNat ≤ lit.toNat ∨ mv.toNat ≤ te.toNat) → Q () m := by
+    rw [← hmv_eq, ← hte_eq]; exact hnoop
+  unfold assignPrologueSub
   sym =>
     fsteps_nogrp
     · ftactic =>
         have h2 : (mv <<< 1#32).toNat = 2 * mv.toNat := fa1_bv32_shl1 (by omega)
-        have hge : (scr[4214] <<< 1#32).toNat ≤ lit.toNat := by assumption
-        change (mv <<< 1#32).toNat ≤ lit.toNat at hge
+        have hge : ((scr[4214]'h4214) <<< 1#32).toNat ≤ lit.toNat := by assumption
+        rw [hmv_def] at hge
         exact hret_noop (Or.inl (by omega))
     · ftactic =>
-        have hge : mv.toNat ≤ te.toNat := by assumption
+        have hge : (scr[4214]'h4214).toNat ≤ (scr[4197]'h4197).toNat := by assumption
+        rw [hmv_def, hte_def] at hge
         exact hret_noop (Or.inr hge)
     · ftactic =>
         have hlit_lt : lit.toNat < 2 * mv.toNat := by
           have h2 : (mv <<< 1#32).toNat = 2 * mv.toNat := fa1_bv32_shl1 (by omega)
-          have hnot : ¬ (scr[4214] <<< 1#32).toNat ≤ lit.toNat := by assumption
-          change ¬ (mv <<< 1#32).toNat ≤ lit.toNat at hnot; omega
+          have hnot : ¬ ((scr[4214]'h4214) <<< 1#32).toNat ≤ lit.toNat := by assumption
+          rw [hmv_def] at hnot; omega
         have hte_lt : te.toNat < mv.toNat := by
-          have hnot : ¬ mv.toNat ≤ te.toNat := by assumption
-          omega
-        let v := lit >>> 1#32
-        have hv_n : v.toNat = lit.toNat / 2 := fa1_bv32_lshr1 lit
+          have hnot : ¬ (scr[4214]'h4214).toNat ≤ (scr[4197]'h4197).toNat := by assumption
+          rw [hmv_def, hte_def] at hnot; omega
+        generalize hv_def : (lit >>> (1 : Nat)) = v
+        have hv_def32 : lit >>> 1#32 = v := hv_def
+        have hv_n : v.toNat = lit.toNat / 2 := by rw [← hv_def32]; exact fa1_bv32_lshr1 lit
         have hv_lt : v.toNat < mv.toNat := by omega
         have hln_lt : (lit ^^^ 1#32).toNat < 2 * mv.toNat := fa1_bv32_xor1_lt lit hlit_lt
-        have hxor_eq : (lit ^^^ 1#32).toNat = lit.toNat ^^^ 1 := by
-          rw [fa1_bv32_xor1_toNat, fa1_nat_xor1_eq]
-        have hxor_lt : lit.toNat ^^^ 1 < 2 * mv.toNat := fa1_nat_xor1_lt hlit_lt
-        have hne_lx : lit.toNat ≠ lit.toNat ^^^ 1 := by have := fa1_nat_xor1_eq lit.toNat; omega
         have hv0_n : (4224#32 + 9#32 * mv + lit).toNat = 4224 + 9 * mv.toNat + lit.toNat :=
           fa1_k6_off_add mv lit (k := 9) hmv_hi (by decide) (by omega)
         have hv1_n : (4224#32 + 9#32 * mv + (lit ^^^ 1#32)).toNat =
@@ -1085,23 +1094,79 @@ public theorem kissat_def_kitten_assign_wp (Γ : Env)
           fa1_k6_off_add mv (lit ^^^ 1#32) (k := 9) hmv_hi (by decide) (by omega)
         have hlv_n : (4224#32 + v).toNat = 4224 + v.toNat := by
           have := fa1_k6_off_add mv v (k := 0) hmv_hi (by decide) (by omega); simpa using this
-        have hv0_lt : (4224#32 + 9#32 * mv + lit).toNat < scr.length := by rw [hv0_n]; omega
-        have hv1_lt : (4224#32 + 9#32 * mv + (lit ^^^ 1#32)).toNat < scr.length := by
-          rw [hv1_n]; omega
-        have hlv_lt : (4224#32 + v).toNat < scr.length := by rw [hlv_n]; omega
+        have hv0_lt : (4224#32 + 9#32 * (scr[4214]'h4214) + lit).toNat < scr.length := by
+          rw [hmv_def, hv0_n]; omega
+        have hv1_lt : (4224#32 + 9#32 * (scr[4214]'h4214) + (lit ^^^ 1#32)).toNat < scr.length := by
+          rw [hmv_def, hv1_n]; omega
+        have hlv_lt : (4224#32 + (lit >>> (1 : Nat))).toNat < scr.length := by
+          rw [hv_def, hlv_n]; omega
         sym =>
           fsteps_nogrp
           ftactic =>
             rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ m3 pk3 hpk3 _ _
-            change pk1 = scr.set (4224 + 9 * mv.toNat + lit.toNat) 1#32 at hpk1
-            change pk2 = pk1.set (4224 + 9 * mv.toNat + (lit ^^^ 1#32).toNat) 2#32 at hpk2
-            have hpk1_len : pk1.length = scr.length := by rw [hpk1, List.length_set]
-            have hpk2_len : pk2.length = scr.length := by rw [hpk2, List.length_set, hpk1_len]
+            have hpk1' : pk1 = scr.set (4224 + 9 * mv.toNat + lit.toNat) 1#32 := by
+              simpa only [hmv_def] using hpk1
+            have hpk2' : pk2 = pk1.set (4224 + 9 * mv.toNat + (lit ^^^ 1#32).toNat) 2#32 := by
+              simpa only [hmv_def] using hpk2
+            have hpk1_len : pk1.length = scr.length := by rw [hpk1', List.length_set]
+            have hpk2_len : pk2.length = scr.length := by rw [hpk2', List.length_set, hpk1_len]
             have hpk3_len : pk3.length = scr.length := by rw [hpk3, List.length_set, hpk2_len]
-            have ⟨hpk2_4195, hpre3⟩ := assign_pre3_ok (te := te) hmv_lo hlit_lt hfit hpk1 hpk2 hpk3
-            have hmid_skip : ∀ (scra : List (BitVec 32)), AssignPreKeep scr mv lit te scra →
-                AssignMid scr mv lit rsn_cid rsn_cid scra :=
-              fun scra hka => assignMid_of_preKeep hmv_eq hok hlit_lt hka
+            have h4195_pk2 : 4195 < pk2.length := by rw [hpk2_len]; omega
+            have hpk3' : pk3 = pk2.set (4224 + lit.toNat / 2) (pk2[4195]'h4195_pk2) := by
+              have hidx_v : (4224 + (lit >>> (1 : Nat)).toNat) % 2 ^ 32 = 4224 + lit.toNat / 2 := by
+                rw [hv_def, hv_n]; omega
+              have hidx_v2 : 4224 + v.toNat = 4224 + lit.toNat / 2 := by rw [hv_n]
+              simpa only [hidx_v, hidx_v2, ← hpk2'] using hpk3
+            have ⟨hpk2_4195, hpre3⟩ :=
+              assign_pre3_ok (te := te) hmv_lo hlit_lt hfit hpk1' hpk2' hpk3'
+            have hm3 : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf pk3 ⋆ R) m3 := by framecalc
+            dsimp only
+            have hget_4195 :
+                (pk1.set (4224 + 9 * (scr[4214]'h4214).toNat + (lit ^^^ 1#32).toNat) 2#32)[4195]'(by
+                  rw [List.length_set, hpk1_len]; omega) = pk2[4195]'h4195_pk2 := by
+              congr 1; exact hpk2.symm
+            rw [hget_4195]
+            have hc := hCont mv te (pk2[4195]'h4195_pk2) pk3 m3
+              hmv_eq hte_eq hpk2_4195.symm hmv_lo hmv_hi hlit_lt hte_lt hfit
+              hpk3_len hpre3 hm3
+            rw [← hmv_def, ← hte_def, hv_def] at hc
+            exact hc
+
+/-- FrameCalc WP soundness proof of `kissat_def_kitten_assign` against `defKittenAssignSpec`. -/
+public theorem kissat_def_kitten_assign_wp (Γ : Env)
+    (hTicks : Γ.Has "kissat_def_kitten_add_ticks" defKittenAddTicksSpec) :
+    ∀ a m Q X, defKittenAssignSpec a m Q X →
+      Func.wp Γ kissat_def_kitten_assign_body a m Q X := by
+  rintro ⟨hp, lit, rsn_cid, ⟨⟩⟩ m Q X ⟨h, scr, R, hok, hm, hQ⟩
+  have hlen_lt := fidK6BufOk_len_lt hok
+  have hnoop : (2 * (scr[fkhMaxV]?.getD 0#32).toNat ≤ lit.toNat ∨
+      (scr[fkhMaxV]?.getD 0#32).toNat ≤ (scr[fkhTrlEnd]?.getD 0#32).toNat) → Q () m := fun hbad =>
+    hQ scr m hok
+      ⟨rfl, fun _ _ _ _ _ _ _ _ => rfl, Nat.le_refl _, Nat.le_refl _,
+       fun _ _ _ _ => rfl, fun _ _ _ _ => rfl, fun _ _ _ _ => rfl, fun _ _ _ _ => rfl,
+       fun _ _ => ⟨rfl, rfl, rfl⟩, fun _ _ => rfl⟩
+      (Nat.le_refl _)
+      (fun hpre => by
+        have hnv_le := hpre.1.1
+        have hlt := hpre.2.2.2.2.2.1
+        have hte_lt_nv := dk6_te_lt_nv_of_unass hpre.2.2.2.2.1 hlt hpre.2.2.2.2.2.2.1
+        rcases hbad with h1 | h2 <;> omega) hm
+  unfold Func.wp
+  rw [assignPrologueSub_eq]
+  refine assign_prologue_wp hok hm hnoop ?_
+  intro mv te clvl pk3 m3 hmv_eq hte_eq hclvl_eq hmv_lo hmv_hi hlit_lt hte_lt hfit
+    hpk3_len hpre3 hm3
+  let v := lit >>> 1#32
+  have hv_n : v.toNat = lit.toNat / 2 := fa1_bv32_lshr1 lit
+  have hv_lt : v.toNat < mv.toNat := by omega
+  have hln_lt : (lit ^^^ 1#32).toNat < 2 * mv.toNat := fa1_bv32_xor1_lt lit hlit_lt
+  have hxor_lt : lit.toNat ^^^ 1 < 2 * mv.toNat := fa1_nat_xor1_lt hlit_lt
+  have hnc_le := hok.2.2.2.2.1; have hal_le := hok.2.2.2.2.2.1
+  rw [hmv_eq] at hnc_le
+  have hmid_skip : ∀ (scra : List (BitVec 32)), AssignPreKeep scr mv lit te scra →
+      AssignMid scr mv lit rsn_cid rsn_cid scra :=
+    fun scra hka => assignMid_of_preKeep hmv_eq hok hlit_lt hka
+  exact (by
             refine wp_join_state1 (t := i32) (α := BitVec 32 × List (BitVec 32)) (fun st => st.1)
               (fun st mj => AssignMid scr mv lit rsn_cid st.1 st.2 ∧
                 (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf st.2 ⋆ R) mj) ?_ ?_
@@ -1209,16 +1274,10 @@ public theorem kissat_def_kitten_assign_wp (Γ : Env)
                 fun scra ma hka hma => hJd (rsn_cid, scra) ma ⟨hmid_skip scra hka, hma⟩
               open FC.Head in
               refine scr_jnz_eq_imm (fun hlvl0 => ?_)
-                (fun _ => head_wp_jump rfl rfl (hJd_skip pk3 _ hpre3 (by framecalc)))
+                (fun _ => head_wp_jump rfl rfl (hJd_skip pk3 m3 hpre3 hm3))
               refine scr_jnz_ne (fun hrsn_ne => ?_)
-                (fun _ => head_wp_jump rfl rfl (hJd_skip pk3 _ hpre3 (by framecalc)))
-              have hlvl0_s : scr[fkhLvl]?.getD 0#32 = 0#32 := by
-                have h1 : pk2[4195]'(by rw [hpk2_len]; omega) = 0#32 := by
-                  have h2 : (pk1.set (4224 + 9 * mv.toNat + (lit ^^^ 1#32).toNat) 2#32)[4195]'(by
-                      rw [List.length_set, hpk1_len]; omega) = 0#32 := hlvl0
-                  simpa only [← hpk2] using h2
-                rw [← hpk2_4195]; exact h1
-              have hm3 : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf pk3 ⋆ R) m3 := by framecalc
+                (fun _ => head_wp_jump rfl rfl (hJd_skip pk3 m3 hpre3 hm3))
+              have hlvl0_s : scr[fkhLvl]?.getD 0#32 = 0#32 := hclvl_eq.trans hlvl0
               refine head_wp_shl_imm rfl rfl ?_
               refine scr_imm_load_wp (n := 4193) rfl (by rw [hpk3_len]; omega) hm3 ?_
               refine assign_mid_inv_fwd Jd
@@ -1463,6 +1522,6 @@ public theorem kissat_def_kitten_assign_wp (Γ : Env)
                 exact head_wp_jump rfl rfl (hLt rsz.toNat (1#32, 0#32, ()) _
                   ⟨pk3, ⟨hpre3, Nat.le_refl _, by change 1 ≤ rsz.toNat; omega, Nat.zero_le _,
                     fun _ h1 h2 => by change _ < 1 at h2; omega,
-                    fun _ _ k h => by change k < 0 at h; omega⟩, by simp, hm3⟩)
+                    fun _ _ k h => by change k < 0 at h; omega⟩, by simp, hm3⟩))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

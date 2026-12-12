@@ -25,6 +25,7 @@ Linear-time (`O(n)`) control and step lowering from `ParsedScript` to `LoweredPr
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Examples.Cpc.Stage1
 
@@ -133,21 +134,6 @@ private def expectBoolPolBit (arena : DagArena) (tid : UInt32) (ruleLabel : Stri
     | throw s!"'{ruleLabel}' polarity argument must be 'true' or 'false'"
   return if b then 1 else 0
 
-private def eqChildren? (arena : DagArena) (tid : UInt32) : Option (UInt32 × UInt32) :=
-  match arena.nodes[tid.toNat]? with
-  | some { op := .eq, payload := .inline2 lhs rhs, .. } => some (lhs, rhs)
-  | _ => none
-
-private def unaryOpChild? (arena : DagArena) (op : NodeOp) (tid : UInt32) : Option UInt32 :=
-  match arena.nodes[tid.toNat]? with
-  | some n =>
-    if n.op == op then
-      match n.payload with
-      | .inline1 a => some a
-      | _ => none
-    else none
-  | none => none
-
 private def binaryOpChildren? (arena : DagArena) (op : NodeOp) (tid : UInt32) :
     Option (UInt32 × UInt32) :=
   match arena.nodes[tid.toNat]? with
@@ -155,6 +141,19 @@ private def binaryOpChildren? (arena : DagArena) (op : NodeOp) (tid : UInt32) :
     if n.op == op then
       match n.payload with
       | .inline2 a b => some (a, b)
+      | _ => none
+    else none
+  | none => none
+
+private def eqChildren? (arena : DagArena) (tid : UInt32) : Option (UInt32 × UInt32) :=
+  binaryOpChildren? arena .eq tid
+
+private def unaryOpChild? (arena : DagArena) (op : NodeOp) (tid : UInt32) : Option UInt32 :=
+  match arena.nodes[tid.toNat]? with
+  | some n =>
+    if n.op == op then
+      match n.payload with
+      | .inline1 a => some a
       | _ => none
     else none
   | none => none
@@ -320,20 +319,20 @@ private partial def toAciNormKey (arena : DagArena) (tid : UInt32) : AciKey :=
   match arena.nodes[tid.toNat]? with
   | none => .leaf tid
   | some n =>
-    match n.op with
-    | .and =>
+    let op := n.op
+    if op == .and then
       let cs := (collectSame .and tid).filter fun k =>
         match k with | .leaf t => arena.boolLit? t != some true | _ => true
       let cs' := aciSortDedup cs true
       if cs'.isEmpty then .opNode .and #[]
       else if cs'.size == 1 then cs'[0]! else .opNode .and cs'
-    | .or =>
+    else if op == .or then
       let cs := (collectSame .or tid).filter fun k =>
         match k with | .leaf t => arena.boolLit? t != some false | _ => true
       let cs' := aciSortDedup cs true
       if cs'.isEmpty then .opNode .or #[]
       else if cs'.size == 1 then cs'[0]! else .opNode .or cs'
-    | .bvAnd =>
+    else if op == .bvAnd then
       let wOpt := match arena.nodeSort? tid >>= arena.sortDesc? with
         | some (.bv w) => some w.toNat
         | _ => none
@@ -347,7 +346,7 @@ private partial def toAciNormKey (arena : DagArena) (tid : UInt32) : AciKey :=
       let cs' := aciSortDedup cs true
       if cs'.isEmpty then .opNode .bvAnd #[]
       else if cs'.size == 1 then cs'[0]! else .opNode .bvAnd cs'
-    | .bvOr =>
+    else if op == .bvOr then
       let cs := (collectSame .bvOr tid).filter fun k =>
         match k with
         | .leaf t => match decodeLitVal? arena t with | some (.bv _ 0) => false | _ => true
@@ -355,7 +354,7 @@ private partial def toAciNormKey (arena : DagArena) (tid : UInt32) : AciKey :=
       let cs' := aciSortDedup cs true
       if cs'.isEmpty then .opNode .bvOr #[]
       else if cs'.size == 1 then cs'[0]! else .opNode .bvOr cs'
-    | .bvXor =>
+    else if op == .bvXor then
       let cs := (collectSame .bvXor tid).filter fun k =>
         match k with
         | .leaf t => match decodeLitVal? arena t with | some (.bv _ 0) => false | _ => true
@@ -363,26 +362,26 @@ private partial def toAciNormKey (arena : DagArena) (tid : UInt32) : AciKey :=
       let cs' := aciSortDedup cs false
       if cs'.isEmpty then .opNode .bvXor #[]
       else if cs'.size == 1 then cs'[0]! else .opNode .bvXor cs'
-    | .bvConcat | .seqConcat =>
-      .opNode n.op (collectSame n.op tid)
-    | _ => .leaf tid
+    else if op == .bvConcat || op == .seqConcat then
+      .opNode op (collectSame op tid)
+    else .leaf tid
 
 private def checkIsAbsorb (arena : DagArena) (lhsTid zeroTid : UInt32) : Bool :=
   match arena.nodes[lhsTid.toNat]? with
   | none => false
   | some node =>
-    match node.op with
-    | .and =>
+    let op := node.op
+    if op == .and then
       arena.boolLit? zeroTid == some false &&
         (collectFlatChildren arena .and lhsTid).contains zeroTid
-    | .or =>
+    else if op == .or then
       arena.boolLit? zeroTid == some true &&
         (collectFlatChildren arena .or lhsTid).contains zeroTid
-    | .bvAnd =>
+    else if op == .bvAnd then
       match decodeLitVal? arena zeroTid with
       | some (.bv _ 0) => (collectFlatChildren arena .bvAnd lhsTid).contains zeroTid
       | _ => false
-    | .bvOr =>
+    else if op == .bvOr then
       match decodeLitVal? arena zeroTid with
       | some (.bv w v) =>
         let allOnes := if w ≤ 64 then v == ((1 <<< w) - 1) else
@@ -394,7 +393,7 @@ private def checkIsAbsorb (arena : DagArena) (lhsTid zeroTid : UInt32) : Bool :=
           | none => false
         allOnes && (collectFlatChildren arena .bvOr lhsTid).contains zeroTid
       | _ => false
-    | _ => false
+    else false
 
 private def checkSubMultiset (need avail : Array UInt32) : Bool :=
   need.all fun x =>
@@ -1382,49 +1381,55 @@ private def normalizeCongAndCheck (st : LowerState) (canonRule stepLabel : Strin
 step layouts, validating exact arity and argument shape for Family A/B constructors. -/
 private def lowerStepArgs (arena : DagArena) (opc : StepOpc) (nPrem : Nat)
     (args : Array ArgItem) : Except String (Array StepArg) := do
-  match opc with
-  | .symm | .trans | .eqResolve | .trueIntro | .trueElim | .falseIntro | .falseElim
-  | .andIntro | .impliesElim | .modusPonens | .contra
-  | .notNotElim | .notAnd | .notImpliesElim1 | .notImpliesElim2
-  | .equivElim1 | .equivElim2 | .notEquivElim1 | .notEquivElim2
-  | .xorElim1 | .xorElim2 | .notXorElim1 | .notXorElim2
-  | .iteElim1 | .iteElim2 | .notIteElim1 | .notIteElim2 | .factoring =>
+  if opc == .symm || opc == .trans || opc == .eqResolve || opc == .trueIntro ||
+      opc == .trueElim || opc == .falseIntro || opc == .falseElim ||
+      opc == .andIntro || opc == .impliesElim || opc == .modusPonens || opc == .contra ||
+      opc == .notNotElim || opc == .notAnd || opc == .notImpliesElim1 || opc == .notImpliesElim2 ||
+      opc == .equivElim1 || opc == .equivElim2 || opc == .notEquivElim1 || opc == .notEquivElim2 ||
+      opc == .xorElim1 || opc == .xorElim2 || opc == .notXorElim1 || opc == .notXorElim2 ||
+      opc == .iteElim1 || opc == .iteElim2 || opc == .notIteElim1 || opc == .notIteElim2 ||
+      opc == .factoring then
     if !args.isEmpty then
       throw s!"'{repr opc}' expects 0 arguments, got {args.size}"
     return #[]
-  | .refl | .eqRefl | .cong | .naryCong | .split | .processScope | .iteEq
-  | .boolDoubleNotElim | .boolImplFalse1 | .boolImplTrue2
-  | .cnfAndNeg | .cnfOrPos | .cnfImpliesPos | .cnfImpliesNeg1 | .cnfImpliesNeg2
-  | .cnfEquivPos1 | .cnfEquivPos2 | .cnfEquivNeg1 | .cnfEquivNeg2
-  | .cnfXorPos1 | .cnfXorPos2 | .cnfXorNeg1 | .cnfXorNeg2
-  | .cnfItePos1 | .cnfItePos2 | .cnfItePos3 | .cnfIteNeg1 | .cnfIteNeg2 | .cnfIteNeg3
-  | .reordering | .eval1 | .distinctCardConflict | .absorb | .subAc =>
+  else if opc == .refl || opc == .eqRefl || opc == .cong || opc == .naryCong ||
+      opc == .split || opc == .processScope || opc == .iteEq ||
+      opc == .boolDoubleNotElim || opc == .boolImplFalse1 || opc == .boolImplTrue2 ||
+      opc == .cnfAndNeg || opc == .cnfOrPos || opc == .cnfImpliesPos ||
+      opc == .cnfImpliesNeg1 || opc == .cnfImpliesNeg2 ||
+      opc == .cnfEquivPos1 || opc == .cnfEquivPos2 ||
+      opc == .cnfEquivNeg1 || opc == .cnfEquivNeg2 ||
+      opc == .cnfXorPos1 || opc == .cnfXorPos2 || opc == .cnfXorNeg1 || opc == .cnfXorNeg2 ||
+      opc == .cnfItePos1 || opc == .cnfItePos2 || opc == .cnfItePos3 ||
+      opc == .cnfIteNeg1 || opc == .cnfIteNeg2 || opc == .cnfIteNeg3 ||
+      opc == .reordering || opc == .eval1 || opc == .distinctCardConflict ||
+      opc == .absorb || opc == .subAc then
     if args.size != 1 then
       throw s!"'{repr opc}' expects 1 term argument, got {args.size}"
     let t ← expectTermArg args[0]! (reprStr opc)
     return #[.termId t]
-  | .iteElseFalse | .distinctValues =>
+  else if opc == .iteElseFalse || opc == .distinctValues then
     if args.size != 2 then
       throw s!"'{repr opc}' expects 2 term arguments, got {args.size}"
     let a ← expectTermArg args[0]! (reprStr opc)
     let b ← expectTermArg args[1]! (reprStr opc)
     return #[.termId a, .termId b]
-  | .andElim | .notOrElim =>
+  else if opc == .andElim || opc == .notOrElim then
     if args.size != 1 then throw s!"'{repr opc}' expects 1 index argument, got {args.size}"
     let idx ← expectU32LitArg arena args[0]! "and_elim/not_or_elim"
     return #[.rawWord idx]
-  | .cnfAndPos | .cnfOrNeg =>
+  else if opc == .cnfAndPos || opc == .cnfOrNeg then
     if args.size != 2 then throw s!"'{repr opc}' expects (term, index) arguments"
     let t ← expectTermArg args[0]! "cnf_and_pos/cnf_or_neg"
     let idx ← expectU32LitArg arena args[1]! "cnf_and_pos/cnf_or_neg"
     return #[.termId t, .rawWord idx]
-  | .resolution =>
+  else if opc == .resolution then
     if args.size != 2 then throw "'resolution' expects (polarity, pivot) arguments"
     let polTid ← expectTermArg args[0]! "resolution"
     let polBit ← expectBoolPolBit arena polTid "resolution"
     let pivTid ← expectTermArg args[1]! "resolution"
     return #[.rawWord polBit, .termId pivTid]
-  | .chainResolution =>
+  else if opc == .chainResolution then
     if args.size != 2 then
       throw "'chain_resolution' expects ((@list pol...), (@list piv...)) arguments"
     let polTids ← expectListArg args[0]! "chain_resolution"
@@ -1437,7 +1442,7 @@ private def lowerStepArgs (arena : DagArena) (opc : StepOpc) (nPrem : Nat)
       out := out.push (.rawWord polBit)
       out := out.push (.termId pivTids[i]!)
     return out
-  | .chainMResolution =>
+  else if opc == .chainMResolution then
     if args.size != 3 then
       throw "'chain_m_resolution' expects (concl, (@list pol...), (@list piv...)) arguments"
     let polTids ← expectListArg args[1]! "chain_m_resolution"
@@ -1450,7 +1455,7 @@ private def lowerStepArgs (arena : DagArena) (opc : StepOpc) (nPrem : Nat)
       out := out.push (.rawWord polBit)
       out := out.push (.termId pivTids[i]!)
     return out
-  | _ =>
+  else
     let mut out : Array StepArg := Array.emptyWithCapacity args.size
     for a in args do
       match a with
@@ -1463,16 +1468,20 @@ private def lowerStepArgs (arena : DagArena) (opc : StepOpc) (nPrem : Nat)
 
 private def normalizePremOrder (arena : DagArena) (opc : StepOpc)
     (premPairs : Array (UInt32 × UInt32)) : Array UInt32 :=
-  match opc, premPairs with
-  | .eqResolve, #[p0, p1] =>
+  if premPairs.size == 2 && opc == .eqResolve then
+    let p0 := premPairs[0]!
+    let p1 := premPairs[1]!
     match eqChildren? arena p1.2 with
     | some (l, _) => if l == p0.2 then #[p0.1, p1.1] else #[p1.1, p0.1]
     | none => #[p1.1, p0.1]
-  | .modusPonens, #[p0, p1] =>
+  else if premPairs.size == 2 && opc == .modusPonens then
+    let p0 := premPairs[0]!
+    let p1 := premPairs[1]!
     match binaryOpChildren? arena .implies p1.2 with
     | some (f, _) => if f == p0.2 then #[p0.1, p1.1] else #[p1.1, p0.1]
     | none => #[p1.1, p0.1]
-  | _, _ => premPairs.map (·.1)
+  else
+    premPairs.map (·.1)
 
 private def internRareRuleId (st : LowerState) (canonName : String) : LowerState × UInt32 :=
   match st.rareRuleMap[canonName]? with

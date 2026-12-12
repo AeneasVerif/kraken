@@ -18,6 +18,7 @@ telemetry (`HolesStats`).
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Examples.Cpc.Stage1
 
@@ -157,72 +158,62 @@ public inductive StepOpc where
   | stringLengthNonEmpty
   | stringCodeInj
   | stringSeqUnitInj
-  deriving BEq, Hashable, Repr, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
-private def allStepOpcs : Array (StepOpc × UInt32) :=
-  #[ (.assume, 0x01), (.lemma, 0x02), (.push, 0x03), (.pop, 0x04)
-   , (.refl, 0x10), (.symm, 0x11), (.trans, 0x12), (.cong, 0x13), (.naryCong, 0x14)
-   , (.eqResolve, 0x15), (.trueIntro, 0x16), (.trueElim, 0x17)
-   , (.falseIntro, 0x18), (.falseElim, 0x19), (.eqRefl, 0x1A)
-   , (.andIntro, 0x20), (.andElim, 0x21), (.impliesElim, 0x22), (.modusPonens, 0x23)
-   , (.contra, 0x24), (.split, 0x25)
-   , (.notNotElim, 0x26), (.notAnd, 0x27), (.notOrElim, 0x28)
-   , (.notImpliesElim1, 0x29), (.notImpliesElim2, 0x2A)
-   , (.equivElim1, 0x2B), (.equivElim2, 0x2C)
-   , (.notEquivElim1, 0x2D), (.notEquivElim2, 0x2E)
-   , (.xorElim1, 0x2F), (.xorElim2, 0x30)
-   , (.notXorElim1, 0x31), (.notXorElim2, 0x32)
-   , (.iteElim1, 0x33), (.iteElim2, 0x34)
-   , (.notIteElim1, 0x35), (.notIteElim2, 0x36)
-   , (.processScope, 0x37), (.iteEq, 0x38)
-   , (.boolDoubleNotElim, 0x39), (.boolImplFalse1, 0x3A)
-   , (.boolImplTrue2, 0x3B), (.iteElseFalse, 0x3C)
-   , (.cnfAndPos, 0x40), (.cnfAndNeg, 0x41), (.cnfOrPos, 0x42), (.cnfOrNeg, 0x43)
-   , (.cnfImpliesPos, 0x44), (.cnfImpliesNeg1, 0x45), (.cnfImpliesNeg2, 0x46)
-   , (.cnfEquivPos1, 0x47), (.cnfEquivPos2, 0x48), (.cnfEquivNeg1, 0x49), (.cnfEquivNeg2, 0x4A)
-   , (.cnfXorPos1, 0x4B), (.cnfXorPos2, 0x4C), (.cnfXorNeg1, 0x4D), (.cnfXorNeg2, 0x4E)
-   , (.cnfItePos1, 0x4F), (.cnfItePos2, 0x50), (.cnfItePos3, 0x51)
-   , (.cnfIteNeg1, 0x52), (.cnfIteNeg2, 0x53), (.cnfIteNeg3, 0x54)
-   , (.resolution, 0x60), (.chainResolution, 0x61), (.chainMResolution, 0x62)
-   , (.factoring, 0x63), (.reordering, 0x64)
-   , (.eval1, 0x70), (.distinctValues, 0x71)
-   , (.distinctCardConflict, 0x72), (.absorb, 0x73)
-   , (.rare, Wire.StepOp.rare.toUInt16.toUInt32)
-   , (.subAc, Wire.StepOp.subAc.toUInt16.toUInt32)
-   , (.subCc, Wire.StepOp.subCc.toUInt16.toUInt32)
-   , (.subLrat, Wire.StepOp.subLrat.toUInt16.toUInt32)
-   , (.subLfk, Wire.StepOp.subLfk.toUInt16.toUInt32)
-   , (.subBvp, Wire.StepOp.subBvp.toUInt16.toUInt32)
-   , (.subArt, Wire.StepOp.subArt.toUInt16.toUInt32)
-   , (.arithSumUb, 0x90), (.arithMultPos, 0x91), (.arithMultNeg, 0x92)
-   , (.intTightUb, 0x93), (.intTightLb, 0x94), (.arithTrichotomy, 0x95)
-   , (.arithMultSign, 0x96), (.arithMultTangent, 0x97), (.arithMultAbsComparison, 0x98)
-   , (.bvRepeatElim, 0xA0), (.bvBitwiseSlicing, 0xA1)
-   , (.bvUmuloElim, 0xA2), (.bvSmuloElim, 0xA3), (.bvConcatMergeConst, 0xA4)
-   , (.ubvToIntElim, 0xA5), (.intToBvElim, 0xA6)
-   , (.ufInt2BvBv2Nat, 0xA7), (.ufBv2NatGeqElim, 0xA8), (.ufSbvToIntElim, 0xA9)
-   , (.arraysReadOverWrite, 0xB0), (.arraysReadOverWriteContra, 0xB1)
-   , (.arraysReadOverWrite1, 0xB2), (.arraysExt, 0xB3)
-   , (.instantiate, 0xC0), (.skolemize, 0xC1), (.skolemIntro, 0xC2)
-   , (.alphaEquiv, 0xC3), (.betaReduce, 0xC4), (.existsElim, 0xC5), (.gen, 0xC6)
-   , (.stringLengthPos, 0xE0), (.stringLengthNonEmpty, 0xE1)
-   , (.stringCodeInj, 0xE2), (.stringSeqUnitInj, 0xE3)
-   , (.arithReduction, 0xF0), (.arithElimLt, 0xF1), (.arithElimLeq, 0xF2)
-   , (.arithLeqNorm, 0xF3), (.arithGeqNorm2, 0xF4)
-   , (.arithPolyNorm, 0xF5), (.arithPolyNormRel, 0xF6)
-   , (.bvPolyNorm, 0xF7), (.bvPolyNormEq, 0xF8) ]
+public instance : Hashable StepOpc := ⟨fun opc => hash opc.ctorIdx⟩
 
-private def stepOpcToCodeMap : Std.HashMap StepOpc UInt32 :=
-  allStepOpcs.foldl (init := {}) fun m (opc, code) => m.insert opc code
+private def stepOpcNamesCsv : String :=
+  "assume,lemma,push,pop,refl,symm,trans,cong,naryCong,eqResolve,trueIntro,trueElim," ++
+  "falseIntro,falseElim,eqRefl,andIntro,andElim,impliesElim,modusPonens,contra,split," ++
+  "processScope,iteEq,notNotElim,notImpliesElim1,notImpliesElim2,notOrElim,notAnd," ++
+  "notEquivElim1,notEquivElim2,notXorElim1,notXorElim2,notIteElim1,notIteElim2,xorElim1," ++
+  "xorElim2,iteElim1,iteElim2,equivElim1,equivElim2,cnfAndPos,cnfAndNeg,cnfOrPos,cnfOrNeg," ++
+  "cnfImpliesPos,cnfImpliesNeg1,cnfImpliesNeg2,cnfXorPos1,cnfXorPos2,cnfXorNeg1,cnfXorNeg2," ++
+  "cnfItePos1,cnfItePos2,cnfItePos3,cnfIteNeg1,cnfIteNeg2,cnfIteNeg3,cnfEquivPos1," ++
+  "cnfEquivPos2,cnfEquivNeg1,cnfEquivNeg2,boolImplFalse1,boolImplTrue2,boolDoubleNotElim," ++
+  "iteElseFalse,resolution,chainResolution,chainMResolution,factoring,reordering,eval1," ++
+  "distinctValues,distinctCardConflict,absorb,rare,subAc,subCc,subLrat,subLfk,subBvp,subArt," ++
+  "arithSumUb,arithMultPos,arithMultNeg,intTightUb,intTightLb,arithTrichotomy,arithMultSign," ++
+  "arithMultTangent,arithMultAbsComparison,arithReduction,arithElimLt,arithElimLeq," ++
+  "arithLeqNorm,arithGeqNorm2,arithPolyNorm,arithPolyNormRel,bvPolyNorm,bvPolyNormEq," ++
+  "bvRepeatElim,bvBitwiseSlicing,bvUmuloElim,bvSmuloElim,bvConcatMergeConst,ubvToIntElim," ++
+  "intToBvElim,ufInt2BvBv2Nat,ufBv2NatGeqElim,ufSbvToIntElim,arraysReadOverWrite," ++
+  "arraysReadOverWriteContra,arraysReadOverWrite1,arraysExt,instantiate,skolemize," ++
+  "skolemIntro,alphaEquiv,betaReduce,existsElim,gen,stringLengthPos,stringLengthNonEmpty," ++
+  "stringCodeInj,stringSeqUnitInj"
 
-private def codeToStepOpcMap : Std.HashMap UInt32 StepOpc :=
-  allStepOpcs.foldl (init := {}) fun m (opc, code) => m.insert code opc
+private def stepOpcNamesArr : Array String :=
+  (stepOpcNamesCsv.splitOn ",").toArray
+
+public def StepOpc.reprPrec (opc : StepOpc) (_ : Nat) : Std.Format :=
+  Std.Format.text ("LeanQbe.T.Examples.Cpc.Stage1.StepOpc." ++ stepOpcNamesArr.getD opc.ctorIdx "")
+
+public instance : Repr StepOpc := ⟨StepOpc.reprPrec⟩
+
+private def stepOpcCodes : Array UInt16 :=
+  #[ 0x01, 0x02, 0x03, 0x04, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A,
+     0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x37, 0x38, 0x26, 0x29, 0x2A, 0x28, 0x27, 0x2D, 0x2E,
+     0x31, 0x32, 0x35, 0x36, 0x2F, 0x30, 0x33, 0x34, 0x2B, 0x2C, 0x40, 0x41, 0x42, 0x43, 0x44,
+     0x45, 0x46, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x50, 0x51, 0x52, 0x53, 0x54, 0x47, 0x48, 0x49,
+     0x4A, 0x3A, 0x3B, 0x39, 0x3C, 0x60, 0x61, 0x62, 0x63, 0x64, 0x70, 0x71, 0x72, 0x73,
+     Wire.StepOp.rare.toUInt16, Wire.StepOp.subAc.toUInt16, Wire.StepOp.subCc.toUInt16,
+     Wire.StepOp.subLrat.toUInt16, Wire.StepOp.subLfk.toUInt16, Wire.StepOp.subBvp.toUInt16,
+     Wire.StepOp.subArt.toUInt16, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0xF0,
+     0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6,
+     0xA7, 0xA8, 0xA9, 0xB0, 0xB1, 0xB2, 0xB3, 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xE0,
+     0xE1, 0xE2, 0xE3 ]
+
+private def codeToStepOpcMap : Std.HashMap UInt32 StepOpc := Id.run do
+  let mut m : Std.HashMap UInt32 StepOpc := {}
+  for i in [0:stepOpcCodes.size] do
+    m := m.insert stepOpcCodes[i]!.toUInt32 (StepOpc.ofNat i)
+  return m
 
 namespace StepOpc
 
 /-- Wire step opcode (`< 0x10000`) for `StepOpc`. -/
 public def toCode (opc : StepOpc) : UInt32 :=
-  stepOpcToCodeMap.getD opc 0
+  (stepOpcCodes.getD opc.ctorIdx 0).toUInt32
 
 /-- Decode a 16-bit wire opcode to `StepOpc`. -/
 public def ofCode? (code : UInt32) : Option StepOpc :=
@@ -239,7 +230,7 @@ permutes into final topological `(PROB, CERT)` `TermId`s. -/
 public inductive StepArg where
   | rawWord (w : UInt32)
   | termId (tid : UInt32)
-  deriving BEq, Repr, Inhabited
+  deriving BEq, Inhabited
 
 /-- Lowered `CPC1` step record prior to final `TermId` topological remapping. -/
 public structure LoweredStep where
@@ -248,7 +239,7 @@ public structure LoweredStep where
   concl : UInt32
   premises : Array UInt32 := #[]
   args : Array StepArg := #[]
-  deriving BEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Canonicalize a CPC rule name by replacing `-` with `_` in one byte pass. -/
 public def canonRuleName (raw : String) : String := Id.run do
@@ -266,14 +257,13 @@ public def canonRuleName (raw : String) : String := Id.run do
   return (String.fromUTF8? out).getD raw
 
 /-- Phase/family classification of a canonicalized CPC rule name. -/
-public inductive RuleClass where
+private inductive RuleClass where
   | scope
   | phase1 (opc : StepOpc)
   | phase2 (opc : StepOpc)
   | phase3 (opc : StepOpc)
   | rare (canonName : String)
   | trust
-  deriving BEq, Repr, Inhabited
 
 private def phase1RuleMap : Std.HashMap String StepOpc :=
   Std.HashMap.ofList
@@ -348,7 +338,7 @@ private def phase3RuleMap : Std.HashMap String StepOpc :=
     , ("string_code_inj", .stringCodeInj), ("string_seq_unit_inj", .stringSeqUnitInj) ]
 
 /-- Classify a raw CPC `:rule` name into its `RuleClass`. -/
-public def classifyRule (rawName : String) : RuleClass :=
+private def classifyRule (rawName : String) : RuleClass :=
   let c := canonRuleName rawName
   if c == "scope" then .scope
   else if c == "trust" then .trust
@@ -378,7 +368,7 @@ public inductive HolesMode where
   | allOpcodesHoles
   /-- Strict full mode: Phases 1–3 + RARE opcodes native; `trust` fails closed. -/
   | strictNoHoles
-  deriving BEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Decision returned by `resolveRulePolicy` for a non-`scope` `step` rule. -/
 public inductive RuleDecision where
@@ -386,7 +376,7 @@ public inductive RuleDecision where
   | rareCall (canonName : String)
   | holeLemma
   | reject (reason : String)
-  deriving BEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Determine whether `rawRule` lowers to a native opcode, RARE call, `LEMMA` hole, or
 fail-closed error under `mode`. -/

@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder
 public import LeanQbe.T.Examples.Kissat.Src.Reorder
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
@@ -54,7 +53,7 @@ public theorem kissat_reorder_wp_framed (Γ : Env) (F : ReorderExtraFrame)
     ∀ a m Q X, reorderSpecWith F L a m Q X → Func.wp Γ kissat_reorder_body a m Q X := by
   rintro ⟨hp, _budget, ⟨⟩⟩ m Q X ⟨h, vs, R, hok, hL, hm, hQ⟩
   have hm' : (Eq (h.At hp) ⋆ (ArrSet h reorderArrs vs ⋆ F hp h ⋆ R)) m := by
-    dsimp only [ReorderMem] at hm; framecalc using hm
+    simpa only [ReorderMem, Std.ExtHashMap.sep_assoc] using hm
   exact kissat_reorder_wp_spec Γ (reorderImplSpecWith F L) hImpl hm'
     (fun _ => hQ 0#64 h vs m (reorderHdrPres_refl h) (reorderArrsPres_refl vs)
       (fun _ => ⟨rfl, rfl, rfl⟩) hm)

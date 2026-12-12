@@ -4,7 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCrossbarNoEco13
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaDecerrWitness
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet
 
@@ -46,7 +48,9 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Types
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCrossbarNoEco13
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaDecerrWitness
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet
 
@@ -85,23 +89,19 @@ theorem bio_datasheet_nonvacuous :
      oBit6.peri_axil.aw.addr = 0x5FFFFFFC#32 ∧
      oBit7.axim.ar.addr = 0x60010000#32 ∧
      oBit7.peri_axil.aw.addr = 0x40010000#32) ∧
-    -- 2. Crossbar unmapped DECERR witness
-    (let idleIn : CrossbarRdIn :=
-       { rst := 0#1
-       , s  := { ar := { addr := 0#32, prot := 0#3, valid := 0#1 }, rready := 1#1 }
-       , m0 := { arready := 1#1, r := { data := 0#32, resp := 0#2, valid := 0#1 } }
-       , m1 := { arready := 1#1, r := { data := 0#32, resp := 0#2, valid := 0#1 } } }
-     let reqIn : CrossbarRdIn :=
-       { rst := 0#1
-       , s  := { ar := { addr := 0x20000000#32, prot := 0#3, valid := 1#1 }, rready := 1#1 }
-       , m0 := { arready := 1#1, r := { data := 0#32, resp := 0#2, valid := 0#1 } }
-       , m1 := { arready := 1#1, r := { data := 0#32, resp := 0#2, valid := 0#1 } } }
-     let inputs : Nat → CrossbarRdIn := fun k =>
-       if k == 0 then idleIn else if k ≤ 2 then reqIn else idleIn
-     let outAt (k : Nat) := CrossbarRdOut.ofQ
-       (qCrossbarRd.outAt crossbarRdResetState.toQ (fun i => (inputs i).toQ) k)
-     (∀ k, (outAt k).m0.ar.valid = 0#1 ∧ (outAt k).m1.ar.valid = 0#1) ∧
-     (outAt 5).s.r = { data := 0#32, resp := axilRespDecerr, valid := 1#1 }) ∧
+    -- 2. End-to-end BDMA `bdmaSysStateAt` unmapped read & write DECERR + conservation witnesses
+    ((bdmaSysOutAt bdmaDecerrInit bdmaDecerrRdTr 5).xbarOut.s.r =
+       { data := 0#32, resp := axilRespDecerr, valid := 1#1 } ∧
+     (xbarInAt bdmaDecerrInit bdmaDecerrRdTr 7).s.rready = 0#1 ∧
+     (bdmaSysOutAt bdmaDecerrInit bdmaDecerrWrTr 5).xbarOut.s.b =
+       { resp := axilRespDecerr, valid := 1#1 } ∧
+     (∀ k, (xbarInAt bdmaDecerrInit bdmaDecerrWrTr k).s.rready = 0#1) ∧
+     countHandshakes (fun k =>
+       (xbarInAt bdmaDecerrInit bdmaDecerrRdTr k).s.ar.valid == 1#1 &&
+       (bdmaSysOutAt bdmaDecerrInit bdmaDecerrRdTr k).xbarOut.s.arready == 1#1) 6 = 1 ∧
+     countHandshakes (fun k =>
+       (bdmaSysOutAt bdmaDecerrInit bdmaDecerrWrTr k).xbarOut.s.b.valid == 1#1 &&
+       (xbarInAt bdmaDecerrInit bdmaDecerrWrTr k).s.bready == 1#1) 6 = 1) ∧
     -- 3. IMEM disabled-core program load & readback witness
     (let s0 : CoreImemSysState :=
        { glue := defaultGlueState
@@ -156,10 +156,13 @@ theorem bio_datasheet_nonvacuous :
        (inp1.mach_regfifo_rd &&& ~~~inp1.regfifo_readable) = 0#4 ∧
        (inp1.mach_regfifo_wr &&& ~~~inp1.regfifo_writable) = 0#4 ∧
        inp1.stalling_for_event = 0#1 ∧ inp1.cmatpg = 0#1) := by
+  have hDec := bdma_unmapped_decerr_witness
+  have hCons := bdma_conservation_nonvacuous_witness
   have hFifo := qRegFifo_push_from_empty_two_cycle (QVec.replicate 8 0#32) 0#32 0xcafebabe#32
   have hDiv := qPioDivider_concrete_witnesses
   exact ⟨bdma_end_to_end_nonvacuous_witness,
-         bdma_unmapped_decerr_witness,
+         ⟨hDec.2.2.2.1, hDec.2.2.2.2.2.2.1, hDec.2.2.2.2.2.2.2.2.2.2.1,
+          hDec.2.2.2.2.2.2.2.2.1, hCons.1, hCons.2.2.2.2.2⟩,
          imem_disabled_program_load_witness,
          ⟨hFifo.2.2.1, hFifo.2.2.2.1, hFifo.2.2.2.2⟩,
          bio_irq_silicon_bug_ch1_suppressed_witness,

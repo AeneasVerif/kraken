@@ -21,6 +21,7 @@ Provides:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Analyze
 
@@ -59,6 +60,40 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
       (cnfOfClauses F_cur).EntailsClause (cnfClause (flLits vs3.mark vs.trail t'))) ∧
     (FlFocusMem hp h h3 ext vs3 ⋆ F hp h3 ⋆ R) m3
 
+private def FlRsnBox (hp : BitVec 64) (h h1 : FullHdr) (ext : List (BitVec 64))
+    (vs1 : ArrVals) (F : BitVec 64 → FullHdr → Mem 64 → Prop) (R : Mem 64 → Prop)
+    (m : Mem 64) : Prop :=
+  (FlFocusMem hp h h1 ext vs1 ⋆ F hp h1 ⋆ R) m
+
+private def FlRsnPushTail (hp : BitVec 64) (h h1 : FullHdr) (ext : List (BitVec 64))
+    (vs1 : ArrVals) (F : BitVec 64 → FullHdr → Mem 64 → Prop) (R : Mem 64 → Prop) :
+    Mem 64 → Prop :=
+  array64 (hp - 2304#64) ext ⋆ array (t := i8) h.values vs1.values ⋆
+    array (t := i32) h.reason vs1.reason ⋆ array (t := i32) h.trail vs1.trail ⋆
+    array (t := i32) h.tmp_lits vs1.tmp_lits ⋆ array (t := i32) h.frame_dec vs1.frame_dec ⋆
+    ArrSet h failedLitRestTags vs1 ⋆ F hp h1 ⋆ R
+
+private def FlRsnScanTail (hp : BitVec 64) (h h1 : FullHdr) (ext : List (BitVec 64))
+    (vs1 : ArrVals) (F : BitVec 64 → FullHdr → Mem 64 → Prop) (R : Mem 64 → Prop) :
+    Mem 64 → Prop :=
+  Eq (h1.At hp) ⋆ array (t := i32) h.work_stk1 vs1.work_stk1 ⋆
+    FlRsnPushTail hp h h1 ext vs1 F R
+
+private theorem flRsnBox_to_push {hp : BitVec 64} {h h1 : FullHdr} {ext : List (BitVec 64)}
+    {vs1 : ArrVals} {F : BitVec 64 → FullHdr → Mem 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : FlRsnBox hp h h1 ext vs1 F R m) :
+    (Eq (h1.At hp) ⋆ array (t := i8) h.mark vs1.mark ⋆ array (t := i32) h.level vs1.level ⋆
+      array (t := i32) h.work_stk1 vs1.work_stk1 ⋆
+      (array (t := i32) h.arena vs1.arena ⋆ FlRsnPushTail hp h h1 ext vs1 F R)) m := by
+  unfold FlRsnBox FlFocusMem at hm; unfold FlRsnPushTail; exact by framecalc using hm
+
+private theorem flRsnBox_to_aml {hp : BitVec 64} {h h1 : FullHdr} {ext : List (BitVec 64)}
+    {vs1 : ArrVals} {F : BitVec 64 → FullHdr → Mem 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : FlRsnBox hp h h1 ext vs1 F R m) :
+    (array (t := i32) h.arena vs1.arena ⋆ array (t := i32) h.level vs1.level ⋆
+      array (t := i8) h.mark vs1.mark ⋆ FlRsnScanTail hp h h1 ext vs1 F R) m := by
+  unfold FlRsnBox FlFocusMem at hm; unfold FlRsnScanTail FlRsnPushTail; exact by framecalc using hm
+
 private theorem fl_rsn_lit_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut t' : Nat}
     {hp : BitVec 64} {h h1 : FullHdr} {ext : List (BitVec 64)} {vs vs1 : ArrVals}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} {R : Mem 64 → Prop} {q : BitVec 32} {m : Mem 64}
@@ -71,14 +106,11 @@ private theorem fl_rsn_lit_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut t'
     (hlvl_pos : 0 < (vs.level[q.toNat / 2]?.getD 0#32).toNat)
     (hq_t : ∃ mt < t', (vs.trail[mt]?.getD 0#32).toNat = q.toNat ^^^ 1)
     (hq_c : ∃ mc < cut, (vs.trail[mc]?.getD 0#32).toNat = q.toNat ^^^ 1)
-    (hm : (Eq ((h1.set_min_clr_len (h1.min_clr_len + 1)).At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-      array (t := i8) h.values vs1.values ⋆
+    (hm : (Eq ((h1.set_min_clr_len (h1.min_clr_len + 1)).At hp) ⋆
       array (t := i8) h.mark (vs1.mark.set (q.toNat / 2) 1#8) ⋆
-      array (t := i32) h.level vs1.level ⋆ array (t := i32) h.reason vs1.reason ⋆
-      array (t := i32) h.trail vs1.trail ⋆ array (t := i32) h.tmp_lits vs1.tmp_lits ⋆
-      array (t := i32) h.frame_dec vs1.frame_dec ⋆ array (t := i32) h.arena vs1.arena ⋆
+      array (t := i32) h.level vs1.level ⋆
       array (t := i32) h.work_stk1 (vs1.work_stk1.set h1.min_clr_len.toNat (q >>> 1)) ⋆
-      ArrSet h failedLitRestTags vs1 ⋆ F hp h1 ⋆ R) m) :
+      (array (t := i32) h.arena vs1.arena ⋆ FlRsnPushTail hp h h1 ext vs1 F R)) m) :
     let h2 := h1.set_min_clr_len (h1.min_clr_len + 1#64)
     let vs2 : ArrVals :=
       { vs1 with mark := vs1.mark.set (q.toNat / 2) 1#8,
@@ -88,18 +120,22 @@ private theorem fl_rsn_lit_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut t'
     (∀ l ∈ flLits vs1.mark vs.trail t', l ∈ flLits vs2.mark vs.trail t') ∧
     ((cnfOfClauses F_cur).EntailsClause (cnfClause [q.toNat ^^^ 1]) ∨
       q.toNat ∈ flLits vs2.mark vs.trail t') ∧
-    (FlFocusMem hp h h2 ext vs2 ⋆ F hp h2 ⋆ R) m := by
+    FlRsnBox hp h h2 ext vs2 F R m := by
   intro h2 vs2
   obtain ⟨_, hok2, hlen2, hpres2, hin2⟩ :=
     fl_push_step hw hcl1 hok ht'_le hq_lt hmrk0 hlvl_pos hq_t hq_c
   have hF12 : F hp h1 = F hp h2 := hF hp h1 h2 rfl rfl rfl
   refine ⟨hok2, hlen2, hpres2, hin2, ?_⟩
-  rw [← hF12]; dsimp only [FlFocusMem, vs2, h2]
-  rw [flRest_set_mark_ws1]; exact hm
+  unfold FlRsnPushTail at hm
+  rw [hF12] at hm
+  unfold FlRsnBox FlFocusMem
+  dsimp only [vs2, h2]
+  rw [flRest_set_mark_ws1]
+  exact by framecalc using hm
 
 /-! ## 2. Trail Scan Helper (`flFindLitExpr`, `fl_find_lit_wp`) -/
 
-@[expose] public def flFindLitExpr (pMark pTrail cv t : BitVec 64) (err : Bool)
+@[expose] public noncomputable def flFindLitExpr (pMark pTrail cv t : BitVec 64) (err : Bool)
     (Jfind : Cont [i64, .bool, i32]) : Expr Val Cont [i64] :=
   let op64 (co : OpCode [i64, i64] [i64]) (a b : Arg Val i64) := Op.mk co (a, b, ())
   .group (sig := [[i64]]) (fun J64 => .cons (fun tc =>
@@ -150,6 +186,10 @@ public theorem fl_find_lit_wp {Γ Q X}
   have hcv_le := hpre.lengths.cur_vars_le; have hte_le := hpre.lengths.trail_end_le
   have hmv_lp : h_lp.max_vars = h.max_vars := by rw [hok_lp.hdr]; rfl
   have htrl_lp : vs_lp.trail = vs.trail := by rw [hok_lp.vals]
+  obtain ⟨R_find, hm_find⟩ : ∃ R_find : Mem 64 → Prop,
+      (array (t := i32) h.trail vs_lp.trail ⋆ array (t := i8) h.mark vs_lp.mark ⋆ R_find) m1 :=
+    ⟨_, by dsimp only [FlFocusMem] at hm1; exact by framecalc using hm1⟩
+  clear hm1
   dsimp only [flFindLitExpr]
   refine wp_loop_inv (ts := [i64])
     (fun (tc, ()) m_w => tc.toNat ≤ t.toNat ∧
@@ -164,7 +204,6 @@ public theorem fl_find_lit_wp {Γ Q X}
       rintro _ ⟨tc, ⟨⟩⟩ m_w ⟨htc_le, hfl_eq, hm_eq⟩ _
       rw [Blocks.get_here]
       subst m_w
-      dsimp only [FlFocusMem] at hm1
       sym =>
         fsteps_nogrp
         · ftactic => rfl
@@ -240,7 +279,7 @@ public theorem fl_find_lit_wp {Γ Q X}
 
 /-! ## 3. Binary Reason Branch (`flRsnBinExpr`, `fl_rsn_bin_wp`) -/
 
-@[expose] public def flRsnBinExpr (hp pMark pLevel pWs1 cv unres ucnt t' : BitVec 64)
+@[expose] public noncomputable def flRsnBinExpr (hp pMark pLevel pWs1 cv unres ucnt t' : BitVec 64)
     (done brk : Bool) (nf unit' rsn : BitVec 32)
     (Jexit : Cont [i64, i64, .bool, i64, i32, .bool])
     (Jrsn : Cont [i64, .bool, .bool]) : Expr Val Cont [i64] :=
@@ -351,11 +390,13 @@ public theorem fl_rsn_bin_wp {Γ Q X}
   have hov_lvl : ot32.toNat / 2 < vs1.level.length := by omega
   have hov_mrk : ot32.toNat / 2 < vs1.mark.length := by omega
   have hov_addr := fl_bv32_zext64_mul4 (ot32 >>> (1 : BitVec 32))
-  dsimp only [flRsnBinExpr, FlFocusMem] at hm2 ⊢
+  have hm2_b : FlRsnBox hp h h1 ext vs1 F R m2 := hm2
+  clear hm2
+  dsimp only [flRsnBinExpr]
   sym =>
     fsteps_nogrp
     · ftactic =>
-        exact ⟨h1, vs1, hok1, by omega, hucnt'_le, htmp_ok', fun _ hd => by simp at hd, hm2⟩
+        exact ⟨h1, vs1, hok1, by omega, hucnt'_le, htmp_ok', fun _ hd => by simp at hd, hm2_b⟩
     · ftactic =>
         refine wp_join_group (ts := [i64])
           (fun (unres_b, ()) m3 => ∃ h_b vs_b, FailedStateOk h h_b vs vs_b cut ∧
@@ -364,8 +405,9 @@ public theorem fl_rsn_bin_wp {Γ Q X}
             (∀ l ∈ flLits vs1.mark vs.trail t'.toNat, l ∈ flLits vs_b.mark vs.trail t'.toNat) ∧
             ((cnfOfClauses F_cur).EntailsClause (cnfClause [ot32.toNat ^^^ 1]) ∨
               ot32.toNat ∈ flLits vs_b.mark vs.trail t'.toNat) ∧
-            (FlFocusMem hp h h_b ext vs_b ⋆ F hp h_b ⋆ R) m3)
+            FlRsnBox hp h h_b ext vs_b F R m3)
           (fun _ (unres_b, ()) m3 ⟨h_b, vs_b, hok_b, htmp_b, hunres_b, hpres_b, hot_in, hm3⟩ => by
+            clear hm2_b
             rw [Blocks.get_here]
             have hent_b : (cnfOfClauses F_cur).EntailsClause
                 (cnfClause (flLits vs_b.mark vs.trail t'.toNat)) := by
@@ -380,10 +422,12 @@ public theorem fl_rsn_bin_wp {Γ Q X}
               ftactic =>
                 exact ⟨h_b, vs_b, hok_b, htmp_b, fun _ _ => ⟨hunres_b, hent_b⟩, hm3⟩)
           (fun _ _ => by
+            have hm2_p := flRsnBox_to_push hm2_b
             rw [h7f]; change wp _ _ _ _ _
             sym =>
               fsteps_nogrp
               · ftactic =>
+                  clear hm2_b
                   rename_i pk_m hpm _ _
                   have hlvl_pos : 0 < (vs.level[ot32.toNat / 2]?.getD 0#32).toNat := by
                     have h1' : 0 < (vs1.level[(ot32 >>> (1 : BitVec 32)).toNat]'(by
@@ -413,7 +457,7 @@ public theorem fl_rsn_bin_wp {Γ Q X}
                         l ∈ flLits vs_b.mark vs.trail t'.toNat) ∧
                       ((cnfOfClauses F_cur).EntailsClause (cnfClause [ot32.toNat ^^^ 1]) ∨
                         ot32.toNat ∈ flLits vs_b.mark vs.trail t'.toNat) ∧
-                      (FlFocusMem hp h h_b ext vs_b ⋆ F hp h_b ⋆ R) m3)
+                      FlRsnBox hp h h_b ext vs_b F R m3)
                     (fun _ ⟨⟩ m3 hst => by
                       rw [Blocks.get_here]
                       sym =>
@@ -451,7 +495,7 @@ public theorem fl_rsn_bin_wp {Γ Q X}
                       let ⟨m_ot, hm_ot_lt, hm_ot_eq⟩ :=
                         hot_src.elim (fun h => absurd h.1 (Nat.ne_of_gt hlpos)) id
                       ⟨hmrk_nz, m_ot, hm_ot_lt, hm_ot_eq⟩)
-                  exact ⟨h1, vs1, hok1, rfl, hunres_t'_s, fun _ hl => hl, hot_in, hm2⟩
+                  exact ⟨h1, vs1, hok1, rfl, hunres_t'_s, fun _ hl => hl, hot_in, hm2_b⟩
               · ftactic =>
                   have hlvl0 : (vs.level[ot32.toNat / 2]?.getD 0#32).toNat = 0 := by
                     have h1' : ¬ 0 < (vs1.level[(ot32 >>> (1 : BitVec 32)).toNat]'(by
@@ -460,11 +504,12 @@ public theorem fl_rsn_bin_wp {Γ Q X}
                     simp only [hov_to] at h1'; omega
                   have hot_in := fl_mark_lit_skip (mrk := vs1.mark) (t := t'.toNat)
                     (q := ot32.toNat) hw0 hcl1 (by omega) hot_lt hot_zero (fun hp => by omega)
-                  exact ⟨h1, vs1, hok1, rfl, hunres_t'_s, fun _ hl => hl, hot_in, hm2⟩)
+                  exact ⟨h1, vs1, hok1, rfl, hunres_t'_s, fun _ hl => hl, hot_in, hm2_b⟩)
 
 /-! ## 4. Large-Clause Reason Branch (`flRsnLargeExpr`, `fl_rsn_large_wp`) -/
 
-@[expose] public def flRsnLargeExpr (hp pMark pLevel pArena pWs1 cv unres ucnt t' : BitVec 64)
+@[expose] public noncomputable def flRsnLargeExpr (hp pMark pLevel pArena pWs1 cv unres ucnt t'
+    : BitVec 64)
     (done brk : Bool) (nf lit' unit' rsn : BitVec 32)
     (Jexit : Cont [i64, i64, .bool, i64, i32, .bool])
     (Jrsn : Cont [i64, .bool, .bool]) : Expr Val Cont [i64] :=
@@ -634,7 +679,10 @@ public theorem fl_rsn_large_wp {Γ Q X}
   have hrsz_ge3 : 3 ≤ rsz.toNat := by dsimp only [rsz]; rw [hrsz_eq]; exact hwf.2.1
   have hrsz_le : rsn32.toNat + 3 + rsz.toNat ≤ h.arena_len.toNat := by
     dsimp only [rsz]; rw [hrsz_eq, hrsn_eq]; have := hwf.2.2.1; have := hwf.2.2.2.1; omega
-  dsimp only [flRsnLargeExpr, FlFocusMem] at hm2 ⊢
+  have hm2_b : FlRsnBox hp h h1 ext vs1 F R m2 := hm2
+  clear hm2
+  have hm2_p := flRsnBox_to_push hm2_b
+  dsimp only [flRsnLargeExpr]
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -647,6 +695,7 @@ public theorem fl_rsn_large_wp {Γ Q X}
         have : BitVec.toNat (3 : BitVec 64) = 3 := rfl
         rw [hal1] at hc; omega
     · ftactic =>
+        clear hm2_p
         refine wp_join_group (ts := [i64, .bool, .bool, i32])
           (fun (u', d', e', _, ()) m3 =>
             FlRsnPost F_cur cut t'.toNat hp h ext vs vs1.tmp_lits F R u' d' e' m3)
@@ -665,7 +714,7 @@ public theorem fl_rsn_large_wp {Γ Q X}
                 (∀ q ∈ (arenaClauseLits vs.arena rsn32.toNat).take j.toNat,
                   q = lit'.toNat ∨ (cnfOfClauses F_cur).EntailsClause (cnfClause [q ^^^ 1]) ∨
                   q ∈ flLits vsj.mark vs.trail t'.toNat) ∧
-                (FlFocusMem hp h hj ext vsj ⋆ F hp hj ⋆ R) m3)
+                FlRsnBox hp h hj ext vsj F R m3)
               (fun (_, j, ()) _ => rsz.toNat - j.toNat)
               (by
                 intro _ _
@@ -673,9 +722,10 @@ public theorem fl_rsn_large_wp {Γ Q X}
                   fsteps_nogrp
                   ftactic =>
                     exact ⟨h1, vs1, Nat.zero_le _, hok1, rfl, hunres_t'_s,
-                      fun _ hl => hl, fun _ hq => by simp at hq, hm2⟩)
+                      fun _ hl => hl, fun _ hq => by simp at hq, hm2_b⟩)
               (by
                 rintro _ ⟨uj, j, ⟨⟩⟩ m3 ⟨hj, vsj, hj_le, hokj, htmpj, huj_eq, hpresj, hcovj, hm3⟩ _
+                clear hm2_b
                 rw [Blocks.get_here]
                 have har_j : vsj.arena = vs.arena := by rw [hokj.vals]
                 have hmv_j : hj.max_vars = h.max_vars := by rw [hokj.hdr]; rfl
@@ -687,7 +737,7 @@ public theorem fl_rsn_large_wp {Γ Q X}
                 have huj_bd : uj.toNat ≤ h.cur_vars.toNat + 1 := by
                   rw [huj_eq]
                   exact Nat.le_trans (Nat.succ_le_succ (flIdxs_length_le _ _ _)) (by omega)
-                dsimp only [FlFocusMem] at hm3
+                have hm3_aml := flRsnBox_to_aml hm3
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
@@ -741,9 +791,10 @@ public theorem fl_rsn_large_wp {Γ Q X}
                                 q = lit'.toNat ∨
                                 (cnfOfClauses F_cur).EntailsClause (cnfClause [q ^^^ 1]) ∨
                                 q ∈ flLits vsj'.mark vs.trail t'.toNat) ∧
-                              (FlFocusMem hp h hj' ext vsj' ⋆ F hp hj' ⋆ R) m4)
+                              FlRsnBox hp h hj' ext vsj' F R m4)
                             (fun _ (uj', _, _, ()) m4 ⟨hj', vsj', hokj', htmpj', hpresj', huj',
                                 hcovj1, hm4⟩ => by
+                              clear hm3 hm3_aml
                               rw [Blocks.get_here]
                               sym =>
                                 fsteps_nogrp
@@ -795,16 +846,20 @@ public theorem fl_rsn_large_wp {Γ Q X}
                                           q = lit'.toNat ∨
                                           (cnfOfClauses F_cur).EntailsClause (cnfClause [q ^^^ 1]) ∨
                                           q ∈ flLits vsj'.mark vs.trail t'.toNat) ∧
-                                        (FlFocusMem hp h hj' ext vsj' ⋆ F hp hj' ⋆ R) m4)
+                                        FlRsnBox hp h hj' ext vsj' F R m4)
                                       (fun _ (uj', ()) m4 hst => by
+                                        clear hm3 hm3_aml
                                         rw [Blocks.get_here]
                                         sym =>
                                           fsteps_nogrp
                                           ftactic => exact hst)
                                       (fun _ _ => by
+                                        clear hm3_aml
+                                        have hm3_p := flRsnBox_to_push hm3
                                         sym =>
                                           fsteps_nogrp
                                           · ftactic =>
+                                              clear hm3
                                               rename_i hclv _ pk_m hpm _ _
                                               have hlvl_pos :
                                                   0 < (vs.level[ot32.toNat / 2]?.getD 0#32).toNat :=
@@ -865,8 +920,7 @@ public theorem fl_rsn_large_wp {Γ Q X}
                                                     (cnfOfClauses F_cur).EntailsClause
                                                       (cnfClause [q ^^^ 1]) ∨
                                                     q ∈ flLits vsj'.mark vs.trail t'.toNat) ∧
-                                                  (FlFocusMem hp h hj' ext vsj' ⋆ F hp hj' ⋆
-                                                    R) m4)
+                                                  FlRsnBox hp h hj' ext vsj' F R m4)
                                                 (fun _ ⟨⟩ m4 hst => by
                                                   rw [Blocks.get_here]
                                                   sym =>
