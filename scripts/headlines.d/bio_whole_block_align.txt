@@ -15,6 +15,7 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards LeanQbe.T.Exampl
 # Packed-permutation RMap, 47-shard Wave-3 cover/disjointness & accounting (BioWholeBlockAlign)
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.rmapOfPackedPerm_entries
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.rmapOfPackedPerm_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.sortRanges_perm
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.checkExactIntervalPartition_sound
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.bioWave3_ff_shards_exact_partition
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.bioWave3_ff_shards_cover_and_disjoint
