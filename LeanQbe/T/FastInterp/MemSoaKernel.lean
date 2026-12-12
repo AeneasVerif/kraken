@@ -25,6 +25,7 @@ namespace LeanQbe.T.FastInterp
 
 set_option autoImplicit false
 set_option genSizeOf false
+set_option genSizeOfSpec false
 
 /-! ## 1. Descriptors (`SoaStreamDesc`, `MemSoaDesc`) -/
 
@@ -1866,10 +1867,12 @@ public theorem validateMemSoaState_props {fn : FnInfo} {liveIn : Array (Array Bo
     | some dstIdx =>
       simp only [hunp, hdi] at hv
       cases hnx : st.slots.getD sIdx.toNat .unk with
+      | unk | init _ | const _ | offIdx _ _ _ | byteOff _ _ _ _ | ptrAddr _ _ _ | loaded _ _ _ =>
+        rw [hnx] at hv; cases hv
       | nextIdx si b32 =>
-        simp only [hnx] at hv
-        by_cases hsi : (si == sIdx) = true; rotate_left; · simp [hsi] at hv
-        simp only [hsi, ↓reduceIte] at hv; cases beq_iff_eq.mp hsi
+        rw [hnx] at hv; dsimp only at hv
+        by_cases hsi : (si == sIdx) = true; rotate_left; · rw [ite_eq_right hsi] at hv; cases hv
+        rw [ite_eq_left hsi] at hv; dsimp only at hv; cases beq_iff_eq.mp hsi
         cases hsd : (if dstIdx == sIdx then (some none : Option (Option Slot))
             else if st.slots.getD dstIdx.toNat .unk == .nextIdx dstIdx b32 &&
                 dstIdx.toNat < fn.numSlots.toNat then
@@ -1948,6 +1951,5 @@ public theorem validateMemSoaState_props {fn : FnInfo} {liveIn : Array (Array Bo
             | none => simp [hsd2] at h3
             | some sO => rw [hsd2] at h3; exact ⟨sO, rfl, beq_iff_eq.mp h3⟩
           · exact Or.inr (Or.inr (Or.inr h4))
-      | _ => simp [hnx] at hv
 
 end LeanQbe.T.FastInterp

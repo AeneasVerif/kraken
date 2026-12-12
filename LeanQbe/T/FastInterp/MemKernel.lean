@@ -27,6 +27,7 @@ namespace LeanQbe.T.FastInterp
 
 set_option autoImplicit false
 set_option genSizeOf false
+set_option genSizeOfSpec false
 
 /-! ## 1. Kernel Descriptor & Classification -/
 /-- Element byte width supported by `MemKernel` (`1`, `4`, or `8` bytes). -/
@@ -719,39 +720,40 @@ private theorem checkAddrRangeU64_core {memSize : Nat} {w : MemWidth}
       rwa [u64_shr_width_toNat, hremNat] at this
     exact ⟨heEnd, by omega, hbdNat,
       Nat.le_trans (Nat.mul_le_mul_right w.bytes heEndLe) (Nat.div_mul_le_self _ w.bytes), h6.symm⟩
+  have hite {P : Prop} [Decidable P] {α : Type} {t : Option α} {y : α}
+      (h : (if P then t else none) = some y) : P ∧ t = some y := by
+    by_cases hp : P
+    · rw [ite_eq_left hp] at h; exact ⟨hp, h⟩
+    · rw [ite_eq_right hp] at h; cases h
   unfold checkAddrRangeU64 at hok; dsimp only at hok
-  cases hho : hasOff with
+  cases hasOff with
   | false =>
-    simp only [hho, Bool.false_eq_true, ↓reduceIte] at hok ⊢
-    by_cases h2 : nU64 ≤ 0xffffffffffffffff - idx0; rotate_left; simp [h2] at hok
-    simp only [h2, ↓reduceIte] at hok
-    by_cases h4 : (base ≤ memSize.toUInt64 && disp ≤ memSize.toUInt64 - base) = true
-    rotate_left; simp [h4] at hok
-    simp only [h4, ↓reduceIte] at hok
-    by_cases h5 : idx0 + nU64 ≤ (memSize.toUInt64 - (base + disp)) >>> w.shift.toUInt64
-    rotate_left; simp [h5] at hok
-    simp only [h5, ↓reduceIte, Option.some.injEq] at hok
-    exact ⟨(fun h => by cases h), htail idx0 h2 h4 h5 hok⟩
+    rw [ite_eq_right Bool.false_ne_true] at hok ⊢
+    by_cases h2 : nU64 ≤ 0xffffffffffffffff - idx0
+    · rw [ite_eq_left h2] at hok; dsimp only at hok
+      obtain ⟨h4, hok⟩ := hite hok
+      obtain ⟨h5, hok⟩ := hite hok
+      exact ⟨(fun h => by cases h), htail idx0 h2 h4 h5 (Option.some.inj hok)⟩
+    · rw [ite_eq_right h2] at hok; cases hok
   | true =>
-    simp only [hho, ↓reduceIte] at hok ⊢
-    by_cases h1 : off ≤ 0xffffffffffffffff - idx0; rotate_left; simp [h1] at hok
-    simp only [h1, ↓reduceIte] at hok
-    by_cases h2 : nU64 ≤ 0xffffffffffffffff - (off + idx0); rotate_left; simp [h2] at hok
-    simp only [h2, ↓reduceIte] at hok
-    by_cases h3 : (!off32 || off + idx0 + nU64 ≤ 0x100000000) = true; rotate_left; simp [h3] at hok
-    simp only [h3, ↓reduceIte] at hok
-    by_cases h4 : (base ≤ memSize.toUInt64 && disp ≤ memSize.toUInt64 - base) = true
-    rotate_left; simp [h4] at hok
-    simp only [h4, ↓reduceIte] at hok
-    by_cases h5 : off + idx0 + nU64 ≤ (memSize.toUInt64 - (base + disp)) >>> w.shift.toUInt64
-    rotate_left; simp [h5] at hok
-    simp only [h5, ↓reduceIte, Option.some.injEq] at hok
-    have hle1 : off.toNat ≤ 2 ^ 64 - 1 - idx0.toNat := by rw [← hsubMax]; exact h1
-    have he0 : (off + idx0).toNat = off.toNat + idx0.toNat := by
-      rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by have := idx0.toNat_lt; omega)]
-    exact ⟨fun _ => ⟨he0, fun ho32 => by
-      rw [ho32] at h3; simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq] at h3
-      rw [← h232Nat]; exact h3⟩, htail (off + idx0) h2 h4 h5 hok⟩
+    rw [ite_eq_left rfl] at hok ⊢
+    by_cases h1 : off ≤ 0xffffffffffffffff - idx0
+    · rw [ite_eq_left h1] at hok
+      by_cases h2 : nU64 ≤ 0xffffffffffffffff - (off + idx0)
+      · rw [ite_eq_left h2] at hok
+        by_cases h3 : (!off32 || off + idx0 + nU64 ≤ 0x100000000) = true
+        · rw [ite_eq_left h3] at hok; dsimp only at hok
+          obtain ⟨h4, hok⟩ := hite hok
+          obtain ⟨h5, hok⟩ := hite hok
+          have hle1 : off.toNat ≤ 2 ^ 64 - 1 - idx0.toNat := by rw [← hsubMax]; exact h1
+          have he0 : (off + idx0).toNat = off.toNat + idx0.toNat := by
+            rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by have := idx0.toNat_lt; omega)]
+          exact ⟨fun _ => ⟨he0, fun ho32 => by
+            rw [ho32] at h3; simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq] at h3
+            rw [← h232Nat]; exact h3⟩, htail (off + idx0) h2 h4 h5 (Option.some.inj hok)⟩
+        · rw [ite_eq_right h3] at hok; cases hok
+      · rw [ite_eq_right h2] at hok; cases hok
+    · rw [ite_eq_right h1] at hok; cases hok
 /-- Proof helper converting `checkAddrRangeU64` to the exact `ByteArray` range bound. -/
 public theorem checkAddrRangeU64_fit {memSize : Nat} {w : MemWidth}
     {idx0 nU64 base off disp startAddr : UInt64} {hasOff off32 : Bool}

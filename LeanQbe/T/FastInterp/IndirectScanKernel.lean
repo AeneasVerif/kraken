@@ -14,19 +14,20 @@ public import LeanQbe.T.FastInterp.IndirectScanKernelExt
 Standalone M1-clean generic stdlib indirect-indexed scan kernels (`subop = 6`). -/
 namespace LeanQbe.T.FastInterp
 set_option autoImplicit false
-@[expose] public section
+set_option genSizeOf false
+set_option genSizeOfSpec false
+public section
 
 /-! ## 1. Descriptors & Arithmetic Helpers -/
 /-- Mode A: `u32` array -> `u8`/`i8` table lookup scan (`cmpKind`: 0..3). -/
 structure IndU32U8Desc where
-  (sIdx sLim sArr sTbl sCand : Slot) (sOff? sVal? : Option Slot)
-  (cmpKind : UInt8) (imm : UInt64) (idx32 : Bool) (headerOff foundOff exitOff : Nat)
+  (sIdx sLim sArr sTbl sCand : Slot) (sOff? sVal? : Option Slot) (cmpKind : UInt8)
+  (imm : UInt64) (idx32 : Bool) (headerOff foundOff exitOff : Nat)
   deriving DecidableEq, Repr, BEq, Inhabited
 /-- Mode B3 (`watchSkip`): blocker-satisfied binary & large watch compactor. -/
 structure IndWatchSkipDesc where
-  (sP sQ sEnd sWstk sVals sW0 sCref sBlk sVptr sBv : Slot)
-  (binMask litMask : UInt64) (headerOff largeUnsatOff binUnsatOff endOff : Nat)
-  deriving DecidableEq, Repr, BEq, Inhabited
+  (sP sQ sEnd sWstk sVals sW0 sCref sBlk sVptr sBv : Slot) (binMask litMask : UInt64)
+  (headerOff largeUnsatOff binUnsatOff endOff : Nat) deriving DecidableEq, Repr, BEq, Inhabited
 /-- Mode C2 (`watchCount`): stride-1/2 tagged watch counter. -/
 structure IndWatchCountDesc where
   (sIdx sLim sBase sCnt : Slot) (maskBit maskCnt : UInt64) (headerOff exitOff : Nat)
@@ -36,7 +37,7 @@ structure IndI32AbsScanDesc where
   (sP sVb sLit32 sLit sSign sIdx sVal sValOut : Slot) (sUnit? : Option Slot)
   (headerOff nonNegOff zeroOff failOff : Nat) (watchSkip? : Option IndWatchSkipDesc := none)
   deriving DecidableEq, Repr, BEq, Inhabited
-def IndI32AbsScanDesc.ofWatchSkip (ws : IndWatchSkipDesc) : IndI32AbsScanDesc :=
+@[expose] def IndI32AbsScanDesc.ofWatchSkip (ws : IndWatchSkipDesc) : IndI32AbsScanDesc :=
   { sP := 0, sVb := 0, sLit32 := 0, sLit := 0, sSign := 0, sIdx := 0, sVal := 0, sValOut := 0,
     sUnit? := some 0, headerOff := ws.headerOff, nonNegOff := ws.largeUnsatOff,
     zeroOff := ws.binUnsatOff, failOff := ws.endOff, watchSkip? := some ws }
@@ -44,17 +45,17 @@ def IndI32AbsScanDesc.ofWatchSkip (ws : IndWatchSkipDesc) : IndI32AbsScanDesc :=
 structure IndI32AbsClearDesc where
   (sP sEnd sVb : Slot) (headerOff exitOff : Nat) (ext? : Option IndExtDesc := none)
   deriving DecidableEq, Repr, BEq, Inhabited
-def IndI32AbsClearDesc.ofExt (e : IndExtDesc) : IndI32AbsClearDesc :=
+@[expose] def IndI32AbsClearDesc.ofExt (e : IndExtDesc) : IndI32AbsClearDesc :=
   { sP := 0, sEnd := 0, sVb := 0, headerOff := e.headerOff, exitOff := e.exitOff, ext? := some e }
 /-- Mode C: `u32` array -> guarded `u32` table equality count (`kissat_walk_break_value`). -/
 structure IndU32U32CountDesc where
   (sIdx sLim sBase1 sOff1 sBound sBase2 sOff2 sAcc : Slot) (imm maskAcc : UInt64)
   (headerOff exitSkipOff exitHitOff : Nat) (watchCount? : Option IndWatchCountDesc := none)
   deriving DecidableEq, Repr, BEq, Inhabited
-def IndU32U32CountDesc.ofWatchCount (wc : IndWatchCountDesc) : IndU32U32CountDesc :=
-  { sIdx := 0, sLim := 0, sBase1 := 0, sOff1 := 0, sBound := 0, sBase2 := 0, sOff2 := 0,
-    sAcc := 0, imm := 0, maskAcc := 0, headerOff := wc.headerOff,
-    exitSkipOff := wc.exitOff, exitHitOff := wc.exitOff, watchCount? := some wc }
+@[expose] def IndU32U32CountDesc.ofWatchCount (wc : IndWatchCountDesc) : IndU32U32CountDesc :=
+  { sIdx := 0, sLim := 0, sBase1 := 0, sOff1 := 0, sBound := 0, sBase2 := 0, sOff2 := 0, sAcc := 0,
+    imm := 0, maskAcc := 0, headerOff := wc.headerOff, exitSkipOff := wc.exitOff,
+    exitHitOff := wc.exitOff, watchCount? := some wc }
 /-- Mode D: linked-list `u32` pair -> masked `u8` table skip. -/
 structure IndLink32U8Desc where
   (sW sPrev sVis sLink sTbl sNxt sWb sP0 sP1 : Slot) (sBv? sPv? sBvv? sSkip? : Option Slot)
@@ -64,8 +65,9 @@ structure IndLink32U8Desc where
 inductive IndirectScanDesc where
   | u32U8 (d : IndU32U8Desc) | i32AbsScan (d : IndI32AbsScanDesc)
   | i32AbsClear (d : IndI32AbsClearDesc) | u32U32Count (d : IndU32U32CountDesc)
-  | link32U8 (d : IndLink32U8Desc)
-  deriving DecidableEq, Repr, BEq
+  | link32U8 (d : IndLink32U8Desc) deriving DecidableEq, Repr, BEq
+end
+@[expose] public section
 /-- Header offset of any `IndirectScanDesc`. -/
 @[inline] def IndirectScanDesc.headerOff : IndirectScanDesc → Nat
   | .u32U8 d => d.headerOff
@@ -84,29 +86,15 @@ inductive IndirectScanDesc where
   | .u32U32Count d => match d.watchCount? with
     | some wc => [wc.exitOff] | none => [d.exitSkipOff, d.exitHitOff]
   | .link32U8 d => [d.breakOff, d.endOff]
-/-- Sign-extend low 32 bits to 64 bits (matches `VM.vmEvalSext 32 ~0`). -/
 @[inline] def indSext32 (x : UInt64) : UInt64 := (((x <<< 32).toInt64) >>> 32).toUInt64
-/-- Arithmetic right shift by 63 (matches `VM.vmEvalAshrI 63 0 ~0`). -/
 @[inline] def indAshr63 (x : UInt64) : UInt64 :=
   ((x <<< 0).toInt64 >>> (0 + 63 : UInt64).toInt64).toUInt64
-/-- Sign-extend low 8 bits to 64 bits (matches `VM.vmEvalSext 56 ~0`). -/
 @[inline] def indSext8 (x : UInt64) : UInt64 := (((x <<< 56).toInt64) >>> 56).toUInt64
-/-- Signed 64-bit `< 0` predicate (matches `VM.vmEvalCmp 6 0 x 0 != 0`). -/
 @[inline] def indIsNeg64 (x : UInt64) : Bool := decide (x.toInt64 < 0)
-/-- Test whether byte `v` triggers the Mode A stop condition. -/
 @[inline] def indU8Hit (cmpKind : UInt8) (imm v : UInt64) : Bool :=
   if cmpKind == 0 then v != imm else if cmpKind == 1 then v == imm
   else if cmpKind == 2 then (v &&& 0x80) == 0 else v - 1 < 0x7f
-
 /-! ## 2. Pure-Lean Zero-Trap Executors (`execIndirectScanHi`) -/
-/-- Helper: optionally write slot `s?` in `hi` preserving `out.size = sz`. -/
-@[inline] def indSetOptSz (sz : Nat) (hlim : sz < USize.size) (hi : ByteArray)
-    (hsz : hi.size = sz) (s? : Option Slot) (v : UInt64) :
-    Option { out : ByteArray // out.size = sz } :=
-  match s? with
-  | none => some ⟨hi, hsz⟩
-  | some s => if hs : s.toNat * 8 + 7 < sz then some (indSetSz sz hlim hi hsz s v hs) else none
-/-- Mode A core loop (`u32_u8_scan`), rotated (always runs iteration `i` first). -/
 def indU32U8Core (idx32 hasOff : Bool) (cmpKind : UInt8) (arr tbl off lim imm : UInt64)
     (mem : @& ByteArray) (hsz : mem.size < USize.size) (i : UInt64) :
     Option (Bool × UInt64 × UInt64 × UInt64) :=
@@ -165,8 +153,10 @@ decreasing_by
     else .fallback hi mem else .fallback hi mem else .fallback hi mem
     else .fallback hi mem else .fallback hi mem
   else .fallback hi mem
+end
 /-- Exit reason for Mode B1 (`i32_abs_i8_scan`). -/
-inductive IndAbsExit where | nonNeg | zero | fail deriving DecidableEq, Repr, BEq, Inhabited
+public inductive IndAbsExit where | nonNeg | zero | fail deriving DecidableEq, Repr, BEq, Inhabited
+@[expose] public section
 /-- Mode B1 core loop (`i32_abs_i8_scan`), fuel-bounded. -/
 def indI32AbsScanCore (vb : UInt64) (unit? : @& Option UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) : Nat → UInt64 → UInt64 →
@@ -261,12 +251,10 @@ def indAbsClearSafe (pEnd vb q : UInt64) (mem : ByteArray) : Prop :=
     indAbsClearCheck p0 pEnd vb mem0 hsz0 hend0 q hmod0 = true ∧
     ∀ k (hk : k < mem.size) (hk0 : k < mem0.size), q.toNat ≤ k → k < pEnd.toNat →
       mem[k]'hk = mem0[k]'hk0
-theorem indAbsClearLd4Eq {pEnd q : UInt64} {mem mem0 : ByteArray}
-    (hsz : mem.size < USize.size) (hsz0 : mem0.size < USize.size)
-    (hend0 : pEnd.toNat ≤ mem0.size) (hszEq : mem.size = mem0.size)
-    (hlt : q < pEnd) (hmod : (pEnd.toNat - q.toNat) % 4 = 0)
-    (hq4 : q.toUSize.toNat + 3 < mem.size)
-    (hagree : ∀ k (hk : k < mem.size) (hk0 : k < mem0.size),
+private theorem indAbsClearLd4Eq {pEnd q : UInt64} {mem mem0 : ByteArray}
+    (hsz : mem.size < USize.size) (hsz0 : mem0.size < USize.size) (_hend0 : pEnd.toNat ≤ mem0.size)
+    (hszEq : mem.size = mem0.size) (hlt : q < pEnd) (hmod : (pEnd.toNat - q.toNat) % 4 = 0)
+    (hq4 : q.toUSize.toNat + 3 < mem.size) (hagree : ∀ k (hk : k < mem.size) (hk0 : k < mem0.size),
       q.toNat ≤ k → k < pEnd.toNat → mem[k]'hk = mem0[k]'hk0) :
     ld4 mem q.toUSize hq4 hsz = ld4 mem0 q.toUSize (hszEq ▸ hq4) hsz0 := by
   have hltN : q.toNat < pEnd.toNat := hlt
@@ -274,30 +262,25 @@ theorem indAbsClearLd4Eq {pEnd q : UInt64} {mem mem0 : ByteArray}
   have hqUsz : q.toUSize.toNat = q.toNat := by
     rw [UInt64.toNat_toUSize]; exact Nat.mod_eq_of_lt (by omega)
   have hq3 : q.toNat + 3 < pEnd.toNat := by omega
-  have hb : ∀ (j : Nat) (hj : j < 4),
-      mem[q.toUSize.toNat + j]'(by rw [hqUsz]; omega) =
-        mem0[q.toUSize.toNat + j]'(by rw [hqUsz, ← hszEq]; omega) := fun j hj =>
+  have hb (j : Nat) (hj : j < 4) : mem[q.toUSize.toNat + j]'(by rw [hqUsz]; omega) =
+      mem0[q.toUSize.toNat + j]'(by rw [hqUsz, ← hszEq]; omega) :=
     hagree (q.toUSize.toNat + j) (by rw [hqUsz]; omega) (by rw [hqUsz, ← hszEq]; omega)
       (by rw [hqUsz]; omega) (by rw [hqUsz]; omega)
   have hb0 : mem[q.toUSize.toNat]'(by rw [hqUsz]; omega) =
       mem0[q.toUSize.toNat]'(by rw [hqUsz, ← hszEq]; omega) := by simpa using hb 0 (by decide)
-  dsimp only [ld4]; congr 1
-  rw [ByteArray.ugetUInt32LE_eq_bytes, ByteArray.ugetUInt32LE_eq_bytes,
+  dsimp only [ld4]; congr 1; rw [ByteArray.ugetUInt32LE_eq_bytes, ByteArray.ugetUInt32LE_eq_bytes,
     hb0, hb 1 (by decide), hb 2 (by decide), hb 3 (by decide)]
-theorem indAbsClearSafe_init (p0 pEnd vb : UInt64) (mem : ByteArray)
-    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
-    (hmod : (pEnd.toNat - p0.toNat) % 4 = 0)
+theorem indAbsClearSafe_init (p0 pEnd vb : UInt64) (mem : ByteArray) (hsz : mem.size < USize.size)
+    (hend : pEnd.toNat ≤ mem.size) (hmod : (pEnd.toNat - p0.toNat) % 4 = 0)
     (hchk : indAbsClearCheck p0 pEnd vb mem hsz hend p0 hmod = true) :
     indAbsClearSafe pEnd vb p0 mem :=
   ⟨p0, mem, hsz, hend, hmod, UInt64.le_refl p0, rfl, hchk, fun _ _ _ _ _ => rfl⟩
-theorem indAbsClearSafe_ok {pEnd vb q : UInt64} {mem : ByteArray}
-    (hsz : mem.size < USize.size) (_hend : pEnd.toNat ≤ mem.size)
-    (hlt : q < pEnd) (hmod : (pEnd.toNat - q.toNat) % 4 = 0)
+theorem indAbsClearSafe_ok {pEnd vb q : UInt64} {mem : ByteArray} (hsz : mem.size < USize.size)
+    (_hend : pEnd.toNat ≤ mem.size) (hlt : q < pEnd) (hmod : (pEnd.toNat - q.toNat) % 4 = 0)
     (hq4 : q.toUSize.toNat + 3 < mem.size) (hsafe : indAbsClearSafe pEnd vb q mem) :
-    indAddr1Ok mem.size.toUInt64
-      (vb + ((indSext32 (ld4 mem q.toUSize hq4 hsz) ^^^
-        indAshr63 (indSext32 (ld4 mem q.toUSize hq4 hsz))) -
-        indAshr63 (indSext32 (ld4 mem q.toUSize hq4 hsz)))) = true := by
+    indAddr1Ok mem.size.toUInt64 (vb + ((indSext32 (ld4 mem q.toUSize hq4 hsz) ^^^
+      indAshr63 (indSext32 (ld4 mem q.toUSize hq4 hsz))) -
+      indAshr63 (indSext32 (ld4 mem q.toUSize hq4 hsz)))) = true := by
   rcases hsafe with ⟨p0, mem0, hsz0, hend0, hmod0, _, hszEq, hchk, hagree⟩
   have hld := indAbsClearLd4Eq hsz hsz0 hend0 hszEq hlt hmod hq4 hagree
   unfold indAbsClearCheck at hchk; simp only [hlt, ↓reduceDIte] at hchk; split at hchk
@@ -344,12 +327,10 @@ theorem indAbsClearSafe_step {pEnd vb q : UInt64} {mem : ByteArray}
   refine ⟨p0, mem0, hsz0, hend0, by omega, UInt64.le_iff_toNat_le.mpr (by omega),
     hsz1.trans hszEq, hchk', fun k hk hk0 hklo hkhi => ?_⟩
   have hkm : k < mem.size := hsz1 ▸ hk
-  have hget : mem1[k]'hk = mem[k]'hkm := by
-    dsimp only [mem1, st1]
-    change (mem.data.set pa.toUSize.toNat 0 hpaLt)[k]'(by simp only [Array.size_set]; exact hkm) =
-      mem.data[k]'hkm
-    exact Array.getElem_set_ne hpaLt hkm (by omega)
-  exact hget.trans (hagree k hkm hk0 (by omega) hkhi)
+  refine (?_ : mem1[k]'hk = mem[k]'hkm).trans (hagree k hkm hk0 (by omega) hkhi)
+  dsimp only [mem1, st1]
+  change (mem.data.set pa.toUSize.toNat 0 hpaLt)[k]'(by simp only [Array.size_set]; exact hkm) =
+    mem.data[k]'hkm; exact Array.getElem_set_ne hpaLt hkm (by omega)
 /-- Mode B2 Pass 2: clear `mem8[vb + |sext32(ld4 q)|] := 0` for `q ∈ [p, pEnd)` step 4. -/
 def indAbsClearExec (pEnd vb : UInt64) (q : UInt64) (mem : ByteArray)
     (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
@@ -462,11 +443,13 @@ decreasing_by
     else .fallback hi mem else .fallback hi mem else .fallback hi mem else .fallback hi mem
     else .fallback hi mem else .fallback hi mem else .fallback hi mem else .fallback hi mem
   else .fallback hi mem
+end
 /-- Result of Mode D (`link32_u8_skip`) loop. -/
-structure IndLinkRes where
+public structure IndLinkRes where
   isEnd : Bool
   (w prev vis nxt wb p0 p1 bv pv bvv : UInt64)
   deriving DecidableEq, Repr, BEq
+@[expose] public section
 /-- Mode D core loop (`link32_u8_skip`), fuel-bounded (`65536`). -/
 def indLink32U8Core (isTopTested : Bool) (link tbl mask imm sent : UInt64)
     (skip? : @& Option UInt64) (mem : @& ByteArray) (hsz : mem.size < USize.size) :
@@ -571,8 +554,7 @@ public theorem ind_usize_toUInt64 {mem : ByteArray} (hsz : mem.size < USize.size
   have h64 : USize.size ≤ 2 ^ 64 := USize.size_le
   apply UInt64.toNat.inj; show mem.usize.toUInt64.toNat = mem.size.toUInt64.toNat
   rw [USize.toNat_toUInt64, h1, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-public theorem indWatchRange4_fit {memSize : Nat} {base lim : UInt64}
-    (hsz : memSize < USize.size)
+public theorem indWatchRange4_fit {memSize : Nat} {base lim : UInt64} (hsz : memSize < USize.size)
     (h : (base ≤ memSize.toUInt64 && lim ≤ ((memSize.toUInt64 - base) >>> 2)) = true) :
     base.toNat + lim.toNat * 4 ≤ memSize := by
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
@@ -580,23 +562,20 @@ public theorem indWatchRange4_fit {memSize : Nat} {base lim : UInt64}
   have hszN : memSize.toUInt64.toNat = memSize := by
     rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
   have hb : base.toNat ≤ memSize := by have : base.toNat ≤ memSize.toUInt64.toNat := h.1; omega
-  have hsub : (memSize.toUInt64 - base).toNat = memSize - base.toNat := by
-    rw [UInt64.toNat_sub_of_le _ _ h.1, hszN]
   have hshr : ((memSize.toUInt64 - base) >>> 2).toNat = (memSize - base.toNat) / 4 := by
     rw [UInt64.toNat_shiftRight, show (2 : UInt64).toNat % 64 = 2 from rfl,
-      Nat.shiftRight_eq_div_pow, hsub]
+      Nat.shiftRight_eq_div_pow, UInt64.toNat_sub_of_le _ _ h.1, hszN]
   have : lim.toNat ≤ ((memSize.toUInt64 - base) >>> 2).toNat := h.2; omega
 public theorem indWatchAddr4_ok {memSize : Nat} {base lim i : UInt64}
     (hfit : base.toNat + lim.toNat * 4 ≤ memSize) (hsz : memSize < USize.size) (hlt : i < lim) :
     (indU32Addr base i).toUSize.toNat + 3 < memSize := by
   have husz : USize.size ≤ 2 ^ 64 := USize.size_le; have hltN : i.toNat < lim.toNat := hlt
+  have : memSize < 2 ^ System.Platform.numBits := hsz
   have hshl : (i <<< 2).toNat = i.toNat * 4 := by
     rw [UInt64.toNat_shiftLeft, show (2 : UInt64).toNat % 64 = 2 from rfl, Nat.shiftLeft_eq]
     exact Nat.mod_eq_of_lt (by omega)
-  have hadd : (indU32Addr base i).toNat = base.toNat + i.toNat * 4 := by
-    unfold indU32Addr; rw [UInt64.toNat_add, hshl]; exact Nat.mod_eq_of_lt (by omega)
-  have : memSize < 2 ^ System.Platform.numBits := hsz
-  rw [UInt64.toNat_toUSize, hadd, Nat.mod_eq_of_lt (by omega)]; omega
+  unfold indU32Addr; rw [UInt64.toNat_toUSize, UInt64.toNat_add, hshl,
+    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
 public theorem indWatchCopy_fits {memSize : Nat} {wstk p0 q0 pEnd endV : UInt64}
     (hsz : memSize < USize.size) (hfit : wstk.toNat + endV.toNat * 4 ≤ memSize)
     (hq : q0 ≤ p0) (hp : p0 ≤ pEnd) (he : pEnd ≤ endV) :
@@ -606,17 +585,15 @@ public theorem indWatchCopy_fits {memSize : Nat} {wstk p0 q0 pEnd endV : UInt64}
   have hsz2 : memSize < 2 ^ System.Platform.numBits := hsz
   have hqN : q0.toNat ≤ p0.toNat := hq; have hpN : p0.toNat ≤ pEnd.toNat := hp
   have heN : pEnd.toNat ≤ endV.toNat := he
-  have hsub : (pEnd - p0).toNat = pEnd.toNat - p0.toNat := UInt64.toNat_sub_of_le _ _ hp
   have hsubU : (pEnd - p0).toUSize.toNat = pEnd.toNat - p0.toNat := by
-    rw [UInt64.toNat_toUSize, hsub]; exact Nat.mod_eq_of_lt (by omega)
-  have haddr : ∀ x : UInt64, x.toNat ≤ endV.toNat →
-      (indU32Addr wstk x).toUSize.toNat = wstk.toNat + x.toNat * 4 := fun x hx => by
+    rw [UInt64.toNat_toUSize, UInt64.toNat_sub_of_le _ _ hp]; exact Nat.mod_eq_of_lt (by omega)
+  have haddr (x : UInt64) (hx : x.toNat ≤ endV.toNat) :
+      (indU32Addr wstk x).toUSize.toNat = wstk.toNat + x.toNat * 4 := by
     have hshl : (x <<< 2).toNat = x.toNat * 4 := by
       rw [UInt64.toNat_shiftLeft, show (2 : UInt64).toNat % 64 = 2 from rfl, Nat.shiftLeft_eq]
       exact Nat.mod_eq_of_lt (by omega)
-    have hadd : (indU32Addr wstk x).toNat = wstk.toNat + x.toNat * 4 := by
-      unfold indU32Addr; rw [UInt64.toNat_add, hshl]; exact Nat.mod_eq_of_lt (by omega)
-    rw [UInt64.toNat_toUSize, hadd]; exact Nat.mod_eq_of_lt (by omega)
+    unfold indU32Addr; rw [UInt64.toNat_toUSize, UInt64.toNat_add, hshl,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   rw [hsubU, haddr q0 (by omega), haddr p0 (by omega)]; constructor <;> omega
 @[expose] public section
 /-- Zero-allocation stride-1/2 watch counter loop (`watchCount`). -/
@@ -859,103 +836,135 @@ public theorem indWatchKl_bounds {wstk p0 q0 endV : UInt64} {mem : ByteArray}
     | some wc => execIndWatchCountHi wc hi mem hhi | none => execIndU32U32CountHi d hi mem hhi
   | .link32U8 d => execIndLink32U8Hi d hi mem hhi
 end
+private theorem ind_ite_ok_ne_fb {p : Prop} [Decidable p] {hi0 mem0 hi1 mem1 hi' mem' : ByteArray}
+    {ex : Nat} {e : KernelLinOut Nat}
+    (h : (if p then KernelLinOut.ok ex hi1 mem1 else e) = .fallback hi' mem')
+    (he : ¬ p → e = .fallback hi' mem' → hi' = hi0 ∧ mem' = mem0) : hi' = hi0 ∧ mem' = mem0 := by
+  by_cases hp : p; · rw [ite_eq_left hp] at h; cases h
+  · rw [ite_eq_right hp] at h; exact he hp h
+private theorem ind_dite_fb {p : Prop} [Decidable p] {hi0 mem0 hi' mem' : ByteArray}
+    {t : p → KernelLinOut Nat} {e : ¬ p → KernelLinOut Nat} (h : dite p t e = .fallback hi' mem')
+    (ht : ∀ hp, t hp = .fallback hi' mem' → hi' = hi0 ∧ mem' = mem0)
+    (he : ∀ hp, e hp = .fallback hi' mem' → hi' = hi0 ∧ mem' = mem0) : hi' = hi0 ∧ mem' = mem0 := by
+  by_cases hp : p; · rw [dite_eq_left hp] at h; exact ht hp h
+  · rw [dite_eq_right hp] at h; exact he hp h
+private theorem ind_ite_fb {p : Prop} [Decidable p] {hi0 mem0 hi' mem' : ByteArray}
+    {t e : KernelLinOut Nat} (h : (if p then t else e) = .fallback hi' mem')
+    (ht : t = .fallback hi' mem' → hi' = hi0 ∧ mem' = mem0)
+    (he : e = .fallback hi' mem' → hi' = hi0 ∧ mem' = mem0) : hi' = hi0 ∧ mem' = mem0 := by
+  by_cases hp : p; · rw [ite_eq_left hp] at h; exact ht h
+  · rw [ite_eq_right hp] at h; exact he h
+
 public theorem execIndirectScanHi_fallback_eq {desc : IndirectScanDesc}
     {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
     (h : execIndirectScanHi desc hi mem hhi = .fallback hi' mem') : hi' = hi ∧ mem' = mem := by
-  unfold execIndirectScanHi at h
-  cases desc with
+  unfold execIndirectScanHi at h; cases desc with
   | u32U8 d =>
-    dsimp only at h; unfold execIndU32U8Hi at h
-    refine execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h => ?_
-    cases hs : d.sOff? with
-    | none =>
-      rw [hs] at h; dsimp only at h; split at h; · cases h; exact ⟨rfl, rfl⟩
-      split at h; · cases h
-      exact execInd_fallback_ite h fun _ h => by cases h
-    | some s =>
-      rw [hs] at h; dsimp only at h
-      by_cases hO : s.toNat * 8 + 7 < hi.size
-      · simp only [hO, ↓reduceDIte] at h; split at h; · cases h; exact ⟨rfl, rfl⟩
-        split at h; · cases h
-        exact execInd_fallback_ite h fun _ h => by cases h
-      · simp only [hO, ↓reduceDIte] at h; cases h; exact ⟨rfl, rfl⟩
+    dsimp (config := { zeta := false }) only at h; unfold execIndU32U8Hi at h
+    refine execInd_fallback_ite h fun hsM h => execInd_fallback_ite h fun hsI h =>
+      execInd_fallback_ite h fun hsL h => execInd_fallback_ite h fun hsA h =>
+      execInd_fallback_ite h fun hsT h => execInd_fallback_ite h fun _ h => ?_
+    cases ho : (match d.sOff? with
+      | none => some 0
+      | some sO => if hO : sO.toNat * 8 + 7 < hi.size then some (Frame.get hi sO hO hhi)
+                   else none) with
+    | none => dsimp only at h; rw [ho] at h; cases h; exact ⟨rfl, rfl⟩
+    | some off =>
+      dsimp only at h; rw [ho] at h; dsimp (config := { zeta := false }) only at h
+      cases hc : indU32U8Core d.idx32 d.sOff?.isSome d.cmpKind (Frame.get hi d.sArr hsA hhi)
+          (Frame.get hi d.sTbl hsT hhi) off (Frame.get hi d.sLim hsL hhi) d.imm mem hsM
+          (Frame.get hi d.sIdx hsI hhi) with
+      | none => rw [hc] at h; cases h; exact ⟨rfl, rfl⟩
+      | some p =>
+        rcases p with ⟨_, _, _, _⟩; rw [hc] at h; dsimp (config := { zeta := false }) only at h
+        cases hv : d.sVal? with
+        | none => rw [hv] at h; cases h
+        | some _ => rw [hv] at h; exact execInd_fallback_ite h fun _ h => by cases h
   | i32AbsScan d =>
     dsimp only at h; cases hw : d.watchSkip? with
     | some ws =>
-      rw [hw] at h; dsimp only at h; unfold execIndWatchSkipHi at h
+      rw [hw] at h; dsimp (config := { zeta := false }) only at h; unfold execIndWatchSkipHi at h
       refine execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
         execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
         execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
         execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
         execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
         execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h => ?_
-      dsimp only at h; split at h
-      · split at h
-        · split at h <;> exact execInd_fallback_ite h fun _ h => by cases h
-        · split at h; · cases h
-          cases h; exact ⟨rfl, rfl⟩
-      · cases h
+      exact ind_dite_fb h (fun _ h => ind_dite_fb h
+        (fun _ h => ind_ite_fb h (fun h => execInd_fallback_ite h fun _ h => by cases h)
+          (fun h => execInd_fallback_ite h fun _ h => by cases h))
+        (fun _ h => ind_ite_ok_ne_fb h fun _ h => by cases h; exact ⟨rfl, rfl⟩))
+        (fun _ h => by cases h)
     | none =>
-      rw [hw] at h; dsimp only at h; unfold execIndI32AbsScanHi at h
-      refine execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-        execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
+      rw [hw] at h; dsimp (config := { zeta := false }) only at h; unfold execIndI32AbsScanHi at h
+      refine execInd_fallback_ite h fun hsM h => execInd_fallback_ite h fun hsP h =>
+        execInd_fallback_ite h fun hsV h => execInd_fallback_ite h fun hsL32 h =>
         execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
         execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h => ?_
-      cases hs : d.sUnit? with
-      | none =>
-        rw [hs] at h; dsimp only at h; split at h; · cases h; exact ⟨rfl, rfl⟩
-        split at h <;> cases h
-      | some s =>
-        rw [hs] at h; dsimp only at h
-        by_cases hU : s.toNat * 8 + 7 < hi.size
-        · simp only [hU, ↓reduceDIte] at h; split at h; · cases h; exact ⟨rfl, rfl⟩
-          split at h <;> cases h
-        · simp only [hU, ↓reduceDIte] at h; cases h; exact ⟨rfl, rfl⟩
+      cases huo : (match d.sUnit? with
+        | none => some none
+        | some sU => if hU : sU.toNat * 8 + 7 < hi.size then some (some (Frame.get hi sU hU hhi))
+                     else none) with
+      | none => dsimp only at h; rw [huo] at h; cases h; exact ⟨rfl, rfl⟩
+      | some unit? =>
+        dsimp only at h; rw [huo] at h; dsimp (config := { zeta := false }) only at h
+        cases hc : indI32AbsScanCore (Frame.get hi d.sVb hsV hhi) unit? mem hsM 65536
+            (Frame.get hi d.sP hsP hhi) (Frame.get hi d.sLit32 hsL32 hhi) with
+        | none => rw [hc] at h; cases h; exact ⟨rfl, rfl⟩
+        | some p =>
+          rcases p with ⟨ex, _, _, _, _, _, _⟩; rw [hc] at h
+          dsimp (config := { zeta := false }) only at h; cases ex <;> cases h
   | i32AbsClear d =>
     dsimp only at h; cases he : d.ext? with
     | some e => rw [he] at h; exact execIndExtHi_fallback_eq h
     | none =>
-      rw [he] at h; dsimp only at h; unfold execIndI32AbsClearHi at h
+      rw [he] at h; dsimp (config := { zeta := false }) only at h; unfold execIndI32AbsClearHi at h
       exact execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
         execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
         execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h => by cases h
   | u32U32Count d =>
     dsimp only at h; cases hw : d.watchCount? with
-    | some wc =>
-      rw [hw] at h; dsimp only at h; unfold execIndWatchCountHi at h
+    | some _ =>
+      rw [hw] at h; dsimp (config := { zeta := false }) only at h; unfold execIndWatchCountHi at h
       exact execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
         execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
         execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h => by cases h
     | none =>
-      rw [hw] at h; dsimp only at h; unfold execIndU32U32CountHi at h
-      refine execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-        execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-        execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-        execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-        execInd_fallback_ite h fun _ h => ?_
-      dsimp only at h; split at h; · cases h; exact ⟨rfl, rfl⟩
-      cases h
+      rw [hw] at h; dsimp (config := { zeta := false }) only at h; unfold execIndU32U32CountHi at h
+      refine execInd_fallback_ite h fun hsM h => execInd_fallback_ite h fun hsI h =>
+        execInd_fallback_ite h fun hsL h => execInd_fallback_ite h fun hsB1 h =>
+        execInd_fallback_ite h fun hsO1 h => execInd_fallback_ite h fun hsBd h =>
+        execInd_fallback_ite h fun hsB2 h => execInd_fallback_ite h fun hsO2 h =>
+        execInd_fallback_ite h fun hsAc h => ?_
+      dsimp only at h
+      cases hc : indU32U32CountCore (Frame.get hi d.sBase1 hsB1 hhi) (Frame.get hi d.sOff1 hsO1 hhi)
+          (Frame.get hi d.sBound hsBd hhi) (Frame.get hi d.sBase2 hsB2 hhi)
+          (Frame.get hi d.sOff2 hsO2 hhi) d.imm d.maskAcc (Frame.get hi d.sLim hsL hhi) mem hsM
+          (Frame.get hi d.sIdx hsI hhi) (Frame.get hi d.sAcc hsAc hhi) with
+      | none => rw [hc] at h; cases h; exact ⟨rfl, rfl⟩
+      | some p => rcases p with ⟨_, _, _⟩; rw [hc] at h; cases h
   | link32U8 d =>
-    dsimp only at h; unfold execIndLink32U8Hi at h
-    refine execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
+    dsimp (config := { zeta := false }) only at h; unfold execIndLink32U8Hi at h
+    refine execInd_fallback_ite h fun hsM h => execInd_fallback_ite h fun hsW h =>
+      execInd_fallback_ite h fun hsPr h => execInd_fallback_ite h fun hsVi h =>
+      execInd_fallback_ite h fun hsLk h => execInd_fallback_ite h fun hsTb h =>
       execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
       execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h => ?_
-    cases hs : d.sSkip? with
-    | none =>
-      rw [hs] at h; dsimp only at h; split at h; · cases h; exact ⟨rfl, rfl⟩
-      split at h; · cases h
-      exact execInd_fallback_ite h fun _ h => by cases h
-    | some s =>
-      rw [hs] at h; dsimp only at h
-      by_cases hSk : s.toNat * 8 + 7 < hi.size
-      · simp only [hSk, ↓reduceDIte] at h; split at h; · cases h; exact ⟨rfl, rfl⟩
-        split at h; · cases h
-        exact execInd_fallback_ite h fun _ h => by cases h
-      · simp only [hSk, ↓reduceDIte] at h; cases h; exact ⟨rfl, rfl⟩
+    cases hso : (match d.sSkip? with
+      | none => some none
+      | some sSk => if hSk : sSk.toNat * 8 + 7 < hi.size then some (some (Frame.get hi sSk hSk hhi))
+                    else none) with
+    | none => dsimp only at h; rw [hso] at h; cases h; exact ⟨rfl, rfl⟩
+    | some skip? =>
+      dsimp only at h; rw [hso] at h; dsimp (config := { zeta := false }) only at h
+      cases hc : indLink32U8Core d.isTopTested (Frame.get hi d.sLink hsLk hhi)
+          (Frame.get hi d.sTbl hsTb hhi) d.mask d.imm d.sent skip? mem hsM 65536
+          (Frame.get hi d.sW hsW hhi) (Frame.get hi d.sPrev hsPr hhi)
+          (Frame.get hi d.sVis hsVi hhi) with
+      | none => rw [hc] at h; cases h; exact ⟨rfl, rfl⟩
+      | some p =>
+        rcases p with ⟨_, _, _, _, _, _, _, _, _, _, _⟩; rw [hc] at h
+        exact ind_ite_ok_ne_fb h fun _ h => execInd_fallback_ite h fun _ h => by cases h
 
 /-! ## 3. Decidable Structural Pattern Recognizers -/
 @[expose] public section
@@ -999,13 +1008,38 @@ private theorem ind_ite_some {c : Bool} {α : Type} {x y : α}
 private theorem ind_ite_none {c : Bool} {α : Type} {e : Option α} {y : α}
     (h : (if c then none else e) = some y) : c = false ∧ e = some y := by
   cases c with | true => cases h | false => exact ⟨rfl, h⟩
-private theorem ind_dite_bind {Q : Prop} [Decidable Q] {α : Type} {t : Q → Option α} {y : α}
-    (h : dite Q t (fun _ => none) = some y) : ∃ hq : Q, t hq = some y := by
-  by_cases hq : Q
-  · exact ⟨hq, by rwa [dite_eq_left hq] at h⟩
+private theorem indB1 {α β : Type} {x : Option α} {f : α → Option β} {y : β} {R : Prop}
+    (h : (x >>= f) = some y) (k : ∀ a, x = some a → f a = some y → R) : R := by
+  cases x with | none => cases h | some a => exact k a rfl h
+private theorem indB2 {α₁ α₂ β : Type} {x : Option (α₁ × α₂)} {f : α₁ × α₂ → Option β}
+    {y : β} {R : Prop} (h : (x >>= f) = some y)
+    (k : ∀ a₁ a₂, x = some (a₁, a₂) → f (a₁, a₂) = some y → R) : R := by
+  cases x with | none => cases h | some p => rcases p with ⟨a₁, a₂⟩; exact k a₁ a₂ rfl h
+private theorem indB3 {α₁ α₂ α₃ β : Type} {x : Option (α₁ × α₂ × α₃)}
+    {f : α₁ × α₂ × α₃ → Option β} {y : β} {R : Prop} (h : (x >>= f) = some y)
+    (k : ∀ a₁ a₂ a₃, x = some (a₁, a₂, a₃) → f (a₁, a₂, a₃) = some y → R) : R := by
+  cases x with | none => cases h | some p => rcases p with ⟨a₁, a₂, a₃⟩; exact k a₁ a₂ a₃ rfl h
+private theorem indB4 {α₁ α₂ α₃ α₄ β : Type} {x : Option (α₁ × α₂ × α₃ × α₄)}
+    {f : α₁ × α₂ × α₃ × α₄ → Option β} {y : β} {R : Prop} (h : (x >>= f) = some y)
+    (k : ∀ a₁ a₂ a₃ a₄, x = some (a₁, a₂, a₃, a₄) → f (a₁, a₂, a₃, a₄) = some y → R) : R := by
+  cases x with
+  | none => cases h | some p => rcases p with ⟨a₁, a₂, a₃, a₄⟩; exact k a₁ a₂ a₃ a₄ rfl h
+private theorem ind_dite_elim {Q : Prop} [Decidable Q] {α : Type} {t : Q → Option α}
+    {y : α} {R : Prop} (h : dite Q t (fun _ => none) = some y)
+    (k : ∀ hq : Q, t hq = some y → R) : R := by
+  by_cases hq : Q; · rw [dite_eq_left hq] at h; exact k hq h
   · rw [dite_eq_right hq] at h; cases h
-private theorem indB {α β : Type} {x : Option α} {f : α → Option β} {y : β}
-    (h : (x >>= f) = some y) : ∃ a, x = some a ∧ f a = some y := Option.bind_eq_some_iff.mp h
+private theorem iband_l {a b : Bool} (h : (a && b) = true) : a = true :=
+  (Bool.and_eq_true a b).mp h |>.1
+private theorem iband_r {a b : Bool} (h : (a && b) = true) : b = true :=
+  (Bool.and_eq_true a b).mp h |>.2
+private theorem ibeq_r {α : Type} [BEq α] [LawfulBEq α] {x : Bool} {a b : α}
+    (h : (x && (a == b)) = true) : a = b := beq_iff_eq.mp (iband_r h)
+private theorem ibeq_0 {α : Type} [BEq α] [LawfulBEq α] {a b : α} (h : (a == b) = true) : a = b :=
+  beq_iff_eq.mp h
+private theorem idec_r {p : Prop} [Decidable p] {x : Bool} (h : (x && decide p) = true) : p :=
+  of_decide_eq_true (iband_r h)
+private theorem idec_0 {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
 private abbrev OIns := Option Instr
 private def indM_ld4x (disp : UInt64) : OIns → Option (Slot × Slot × Slot)
   | some (.ld4x d b i d' m) => if d' == disp && m == 0xffffffff then some (d, b, i) else none
@@ -1042,8 +1076,7 @@ private def indM_sext (sh : UInt8) : OIns → Option (Slot × Slot)
   | _ => none
 private def indM_ashrI63 : OIns → Option (Slot × Slot)
   | some (.ashrI d a sh lsh m) =>
-    if sh == 63 && lsh == 0 && m == 0xffffffffffffffff then some (d, a) else none
-  | _ => none
+    if sh == 63 && lsh == 0 && m == 0xffffffffffffffff then some (d, a) else none | _ => none
 private def indM_mov : OIns → Option (Slot × Slot) | some (.mov d a) => some (d, a) | _ => none
 private def indM_movI0 : OIns → Option Slot
   | some (.movI d imm) => if imm == 0 then some d else none | _ => none
@@ -1077,45 +1110,38 @@ private def indM_u8Br1 : OIns → Option (UInt8 × Slot × UInt64 × UInt32)
 private def indM_u8Br2 : OIns → Option (UInt8 × Slot × Slot × UInt32)
   | some (.jvge sTbl c fp) => some (2, sTbl, c, fp)
   | some (.jvgt sTbl c fp) => some (3, sTbl, c, fp) | _ => none
+private theorem inone {α : Type} {P : Prop} {x : α} (h : (none : Option α) = some x) : P :=
+  nomatch h
 private theorem indM_ld4x_eq {o : OIns} {disp : UInt64} {d b i : Slot}
     (h : indM_ld4x disp o = some (d, b, i)) : o = some (.ld4x d b i disp 0xffffffff) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_ld4x] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
-    injection he with h1 h2; injection h2 with h2 h3; rw [h1, h2, h3, hc.1, hc.2]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 (iband_l hc), ibeq_r hc]
 private theorem indM_ld1x0_eq {o : OIns} {d b i : Slot}
     (h : indM_ld1x0 o = some (d, b, i)) : o = some (.ld1x d b i 0 255) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_ld1x0] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
-    injection he with h1 h2; injection h2 with h2 h3; rw [h1, h2, h3, hc.1, hc.2]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 (iband_l hc), ibeq_r hc]
 private theorem indM_ld4_eq {o : OIns} {d a : Slot} (h : indM_ld4 o = some (d, a)) :
     o = some (.ld4 d a 0xffffffff) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_ld4] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; injection he with h1 h2; rw [h1, h2, beq_iff_eq.mp hc]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]
 private theorem indM_ld1_eq {o : OIns} {d a : Slot} (h : indM_ld1 o = some (d, a)) :
     o = some (.ld1 d a 255) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_ld1] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; injection he with h1 h2; rw [h1, h2, beq_iff_eq.mp hc]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]
 private theorem indM_st1_eq {o : OIns} {v a : Slot} (h : indM_st1 o = some (v, a)) :
-    o = some (.st1 v a) := by cases o with | none => cases h | some i => cases i <;> cases h; rfl
+    o = some (.st1 v a) := by
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
 private theorem indM_st4x_eq {o : OIns} {disp : UInt64} {v b i : Slot}
     (h : indM_st4x disp o = some (v, b, i)) : o = some (.st4x v b i disp) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_st4x] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; injection he with h1 h2; injection h2 with h2 h3
-    rw [h1, h2, h3, beq_iff_eq.mp hc]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]
 private theorem indM_andI_eq {o : OIns} {d a : Slot} {m : UInt64}
     (h : indM_andI o = some (d, a, m)) : o = some (.andI d a m) := by
-  cases o with | none => cases h | some i => cases i <;> cases h; rfl
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
 private theorem indM_addIM_eq {o : OIns} {imm mask : UInt64} {d a : Slot}
     (h : indM_addIM imm mask o = some (d, a)) : o = some (.addI d a imm mask) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_addIM] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
-    injection he with h1 h2; rw [h1, h2, hc.1, hc.2]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 (iband_l hc), ibeq_r hc]
 private theorem indM_addI64_eq {o : OIns} {imm : UInt64} {d a : Slot}
     (h : indM_addI64 imm o = some (d, a)) : o = some (.addI d a imm 0xffffffffffffffff) :=
   indM_addIM_eq h
@@ -1123,94 +1149,83 @@ private theorem indM_addI32_eq {o : OIns} {imm : UInt64} {d a : Slot}
     (h : indM_addI32 imm o = some (d, a)) : o = some (.addI d a imm 0xffffffff) := indM_addIM_eq h
 private theorem indM_addI1_eq {o : OIns} {d a : Slot} {m : UInt64}
     (h : indM_addI1 o = some (d, a, m)) : o = some (.addI d a 1 m) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_addI1] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; injection he with h1 h2; injection h2 with h2 h3
-    rw [h1, h2, h3, beq_iff_eq.mp hc]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]
 private theorem indM_addM_eq {o : OIns} {d a b : Slot} (h : indM_addM o = some (d, a, b)) :
     o = some (.addM d a b 0xffffffffffffffff) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_addM] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; injection he with h1 h2; injection h2 with h2 h3
-    rw [h1, h2, h3, beq_iff_eq.mp hc]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]
 private theorem indM_subM_eq {o : OIns} {d a b : Slot} (h : indM_subM o = some (d, a, b)) :
     o = some (.subM d a b 0xffffffffffffffff) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_subM] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; injection he with h1 h2; injection h2 with h2 h3
-    rw [h1, h2, h3, beq_iff_eq.mp hc]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]
 private theorem indM_negM_eq {o : OIns} {d a : Slot} (h : indM_negM o = some (d, a)) :
     o = some (.negM d a 0xffffffffffffffff) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_negM] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; injection he with h1 h2; rw [h1, h2, beq_iff_eq.mp hc]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]
 private theorem indM_xor_eq {o : OIns} {d a b : Slot} (h : indM_xor o = some (d, a, b)) :
-    o = some (.xor d a b) := by cases o with | none => cases h | some i => cases i <;> cases h; rfl
+    o = some (.xor d a b) := by
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
 private theorem indM_shlI_eq {o : OIns} {sh : UInt8} {mask : UInt64} {d a : Slot}
     (h : indM_shlI sh mask o = some (d, a)) : o = some (.shlI d a sh mask) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_shlI] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
-    injection he with h1 h2; rw [h1, h2, hc.1, hc.2]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 (iband_l hc), ibeq_r hc]
 private theorem indM_sext_eq {o : OIns} {sh : UInt8} {d a : Slot}
     (h : indM_sext sh o = some (d, a)) : o = some (.sext d a sh 0xffffffffffffffff) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_sext] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
-    injection he with h1 h2; rw [h1, h2, hc.1, hc.2]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 (iband_l hc), ibeq_r hc]
 private theorem indM_ashrI63_eq {o : OIns} {d a : Slot}
     (h : indM_ashrI63 o = some (d, a)) : o = some (.ashrI d a 63 0 0xffffffffffffffff) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_ashrI63] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
-    injection he with h1 h2; rw [h1, h2, hc.1.1, hc.1.2, hc.2]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h
+  rw [ibeq_0 (iband_l (iband_l hc)), ibeq_r (iband_l hc), ibeq_r hc]
 private theorem indM_mov_eq {o : OIns} {d a : Slot} (h : indM_mov o = some (d, a)) :
-    o = some (.mov d a) := by cases o with | none => cases h | some i => cases i <;> cases h; rfl
+    o = some (.mov d a) := by
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
 private theorem indM_movI0_eq {o : OIns} {d : Slot} (h : indM_movI0 o = some d) :
     o = some (.movI d 0) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_movI0] at h <;> try cases h
-    obtain ⟨hc, rfl⟩ := ind_ite_some h; rw [beq_iff_eq.mp hc]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, rfl⟩ := ind_ite_some h; rw [ibeq_0 hc]
 private theorem indM_select_eq {o : OIns} {d c a b : Slot} (h : indM_select o = some (d, c, a, b)) :
     o = some (.select d c a b) := by
-  cases o with | none => cases h | some i => cases i <;> cases h; rfl
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
 private theorem indM_cmpI_eq {o : OIns} {op : UInt8} {d a : Slot} {imm : UInt64} {sh : UInt8}
     (h : indM_cmpI op o = some (d, a, imm, sh)) : o = some (.cmpI op d a imm sh) := by
-  cases o with | none => cases h | some ins =>
-    cases ins <;> dsimp only [indM_cmpI] at h <;> try cases h
-    obtain ⟨hc, he⟩ := ind_ite_some h; simp only [Prod.mk.injEq] at he
-    rcases he with ⟨rfl, rfl, rfl, rfl⟩; rw [beq_iff_eq.mp hc]
+  rcases o with _ | ins; (· cases h); cases ins <;> try exact inone h
+  obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]
 private theorem indM_jult_eq {o : OIns} {a b : Slot} {t : UInt32}
     (h : indM_jult o = some (a, b, t)) : o = some (.jult a b t) := by
-  cases o with | none => cases h | some i => cases i <;> cases h; rfl
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
 private theorem indM_incjlt_eq {o : OIns} {i lim : Slot} {t : UInt32}
     (h : indM_incjlt o = some (i, lim, t)) : o = some (.incjlt i lim t) := by
-  cases o with | none => cases h | some k => cases k <;> cases h; rfl
+  rcases o with _ | k; (· cases h); cases k <;> first | (cases h; rfl) | exact inone h
 private theorem indM_jtst_eq {o : OIns} {a : Slot} {m : UInt64} {t : UInt32}
     (h : indM_jtst o = some (a, m, t)) : o = some (.jtst a m t) := by
-  cases o with | none => cases h | some i => cases i <;> cases h; rfl
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
 private theorem indM_jvgt_eq {o : OIns} {b i : Slot} {t : UInt32}
     (h : indM_jvgt o = some (b, i, t)) : o = some (.jvgt b i t) := by
-  cases o with | none => cases h | some k => cases k <;> cases h; rfl
+  rcases o with _ | k; (· cases h); cases k <;> first | (cases h; rfl) | exact inone h
 private theorem indM_jsgt8_eq {o : OIns} {a : Slot} {t : UInt32}
     (h : indM_jsgt8 o = some (a, t)) : o = some (.jsgt8 a t) := by
-  cases o with | none => cases h | some i => cases i <;> cases h; rfl
-private theorem indM_jnz_eq {o : OIns} {c : Slot} {t : UInt32} (h : indM_jnz o = some (c, t)) :
-    o = some (.jnz c t) := by cases o with | none => cases h | some i => cases i <;> cases h; rfl
-private theorem indM_jmp_eq {o : OIns} {t : UInt32} (h : indM_jmp o = some t) :
-    o = some (.jmp t) := by cases o with | none => cases h | some i => cases i <;> cases h; rfl
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
+private theorem indM_jnz_eq {o : OIns} {c : Slot} {t : UInt32}
+    (h : indM_jnz o = some (c, t)) : o = some (.jnz c t) := by
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
+private theorem indM_jmp_eq {o : OIns} {t : UInt32}
+    (h : indM_jmp o = some t) : o = some (.jmp t) := by
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
 private theorem indM_jeq_eq {o : OIns} {a b : Slot} {t : UInt32}
     (h : indM_jeq o = some (a, b, t)) : o = some (.jeq a b t) := by
-  cases o with | none => cases h | some i => cases i <;> cases h; rfl
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
 private theorem indM_jne_eq {o : OIns} {a b : Slot} {t : UInt32}
     (h : indM_jne o = some (a, b, t)) : o = some (.jne a b t) := by
-  cases o with | none => cases h | some i => cases i <;> cases h; rfl
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
 private theorem indM_jeqI_eq {o : OIns} {a : Slot} {imm : UInt64} {t : UInt32}
     (h : indM_jeqI o = some (a, imm, t)) : o = some (.jeqI a imm t) := by
-  cases o with | none => cases h | some i => cases i <;> cases h; rfl
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
 private theorem indM_jneI_eq {o : OIns} {a : Slot} {imm : UInt64} {t : UInt32}
     (h : indM_jneI o = some (a, imm, t)) : o = some (.jneI a imm t) := by
-  cases o with | none => cases h | some i => cases i <;> cases h; rfl
+  rcases o with _ | i; (· cases h); cases i <;> first | (cases h; rfl) | exact inone h
 private theorem indM_u8Br1_eq {o : Option Instr} {k : UInt8} {v : Slot} {imm : UInt64}
     {fp : UInt32} (h : indM_u8Br1 o = some (k, v, imm, fp)) :
     (k = 0 ∧ o = some (.jneI v imm fp)) ∨ (k = 1 ∧ o = some (.jeqI v imm fp)) := by
@@ -1336,31 +1351,26 @@ public theorem checkIndU32U8At_spec {fn : FnInfo} {slice : Array Instr}
   cases hf1 : checkIndU32U8FormA1 fn slice liveIn st with
   | some d1 =>
     rw [hf1] at h; injection h with hd1; unfold checkIndU32U8FormA1 at hf1
-    obtain ⟨hst5, hf1⟩ := ind_dite_bind hf1
-    obtain ⟨⟨sCand, sArr, sIdx⟩, h0, hf1⟩ := indB hf1
-    obtain ⟨⟨sVal, sTbl, sCand1⟩, h1, hf1⟩ := indB hf1
-    obtain ⟨⟨cmpKind, v2, imm, foundPc⟩, h2, hf1⟩ := indB hf1
-    obtain ⟨⟨sIdx3d, sIdx3s, maskIdx⟩, h3, hf1⟩ := indB hf1
-    obtain ⟨⟨sIdx4, sLim, backPc⟩, h4, hf1⟩ := indB hf1; obtain ⟨idx32, hidx32, hf1⟩ := indB hf1
-    obtain ⟨hFndLe, hf1⟩ := ind_dite_bind hf1; obtain ⟨hok, hdEq⟩ := ind_ite_some hf1
-    obtain ⟨hRegs, hcond⟩ := Bool.and_eq_true .. |>.mp hok
-    simp only [Bool.and_eq_true, beq_iff_eq] at hRegs
-    rcases hRegs with ⟨⟨⟨⟨heC1, heV2⟩, he3d⟩, he3s⟩, he4⟩
-    have hs1 := indM_ld1x0_eq h1; rw [heC1] at hs1; have hbr := indM_u8Br1_eq h2; rw [heV2] at hbr
-    have hs3 := indM_addI1_eq h3; rw [he3d, he3s] at hs3
-    have hs4 := indM_jult_eq h4; rw [he4] at hs4
+    refine ind_dite_elim hf1 fun hst5 hf1 => indB3 hf1 fun sCand sArr sIdx h0 hf1 =>
+      indB3 hf1 fun sVal sTbl sCand1 h1 hf1 => indB4 hf1 fun cmpKind v2 imm foundPc h2 hf1 =>
+      indB3 hf1 fun sIdx3d sIdx3s maskIdx h3 hf1 => indB3 hf1 fun sIdx4 sLim backPc h4 hf1 =>
+      indB1 hf1 fun idx32 hidx32 hf1 => ind_dite_elim hf1 fun hFndLe hf1 => ?_
+    obtain ⟨hok, hdEq⟩ := ind_ite_some hf1; let hRegs := iband_l hok; let hcond := iband_r hok
+    let r3 := iband_l hRegs; let r2 := iband_l r3; let r1 := iband_l r2
+    have hs1 := indM_ld1x0_eq h1; rw [ibeq_0 (iband_l r1)] at hs1
+    have hbr := indM_u8Br1_eq h2; rw [ibeq_r r1] at hbr
+    have hs3 := indM_addI1_eq h3; rw [ibeq_r r2, ibeq_r r3] at hs3
+    have hs4 := indM_jult_eq h4; rw [ibeq_r hRegs] at hs4
     exact kA1 sIdx sLim sArr sTbl sCand sVal cmpKind imm maskIdx foundPc backPc idx32
       hst5 hFndLe (indM_ld4x_eq h0) hs1 hbr hs3 hs4 hidx32 hcond (hd1.symm.trans hdEq.symm)
   | none =>
-    rw [hf1] at h; unfold checkIndU32U8FormA2 at h; obtain ⟨hst4, h⟩ := ind_dite_bind h
-    obtain ⟨⟨tTmp, a0, b0⟩, h0, h⟩ := indB h; obtain ⟨⟨sCand, sArr, tTmp1⟩, h1, h⟩ := indB h
-    obtain ⟨⟨cmpKind, sTbl, c2, foundPc⟩, h2, h⟩ := indB h
-    obtain ⟨⟨sIdx, sLim, backPc⟩, h3, h⟩ := indB h; obtain ⟨sOff, hmOff, h⟩ := indB h
-    obtain ⟨hFndLe, h⟩ := ind_dite_bind h; obtain ⟨hok, hdEq⟩ := ind_ite_some h
-    obtain ⟨hRegs, hcond⟩ := Bool.and_eq_true .. |>.mp hok
-    simp only [Bool.and_eq_true, beq_iff_eq] at hRegs
-    have hs1 := indM_ld4x_eq h1; rw [hRegs.1] at hs1
-    have hbr := indM_u8Br2_eq h2; rw [hRegs.2] at hbr
+    rw [hf1] at h; unfold checkIndU32U8FormA2 at h; refine ind_dite_elim h fun hst4 h =>
+      indB3 h fun tTmp a0 b0 h0 h => indB3 h fun sCand sArr tTmp1 h1 h =>
+      indB4 h fun cmpKind sTbl c2 foundPc h2 h => indB3 h fun sIdx sLim backPc h3 h =>
+      indB1 h fun sOff hmOff h => ind_dite_elim h fun hFndLe h => ?_
+    obtain ⟨hok, hdEq⟩ := ind_ite_some h; let hRegs := iband_l hok; let hcond := iband_r hok
+    have hs1 := indM_ld4x_eq h1; rw [ibeq_0 (iband_l hRegs)] at hs1
+    have hbr := indM_u8Br2_eq h2; rw [ibeq_r hRegs] at hbr
     exact kA2 sIdx sLim sArr sTbl sCand sOff tTmp a0 b0 cmpKind foundPc backPc
       hst4 hFndLe (indM_addM_eq h0) hs1 hbr (indM_incjlt_eq h3) hmOff hcond hdEq.symm
 public abbrev indAbsScanCond (ns sliceSz nonNegOff zeroOff failOff : Nat)
@@ -1426,30 +1436,28 @@ private theorem matchIndAbsCont_spec {slice : Array Instr} {e st cOff : Nat}
   cases hfu : matchIndAbsContU slice e st cOff sP sLit32 sLit with
   | some r =>
     rw [hfu] at h; injection h with hr; rw [hr] at hfu; unfold matchIndAbsContU at hfu
-    obtain ⟨hc4, hfu⟩ := ind_dite_bind hfu
-    obtain ⟨⟨sL32n, sLitN⟩, h0, hfu⟩ := indB hfu; obtain ⟨⟨aU, bU, failPc⟩, h1, hfu⟩ := indB hfu
-    obtain ⟨⟨sL32l, sPl⟩, h2, hfu⟩ := indB hfu; obtain ⟨⟨sL32j, imm3, backPc⟩, h3, hfu⟩ := indB hfu
-    obtain ⟨sUnit, hmU, hfu⟩ := indB hfu; obtain ⟨hc, he⟩ := ind_ite_some hfu
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Prod.mk.injEq] at hc he
-    rcases hc with ⟨⟨⟨⟨⟨⟨⟨hi3, he0⟩, heN⟩, he2⟩, heP⟩, he3⟩, hbk⟩, hfl⟩
-    have hs0 := indM_negM_eq h0; rw [he0, heN] at hs0
-    have hs2 := indM_ld4_eq h2; rw [he2, heP] at hs2
-    have hs3 := indM_jneI_eq h3; rw [he3, hi3] at hs3; rw [he0] at hmU
-    refine ⟨fun sU hsU => ?_, fun hN => ?_⟩
-    · rw [← he.1] at hsU; injection hsU with hsU; rw [hsU] at hmU
-      exact ⟨hc4, he.2.1.symm, aU, bU, failPc, backPc, hs0, indM_jeq_eq h1, hs2, hs3,
-        hmU, hbk, hfl, he.2.2.symm⟩
-    · rw [← he.1] at hN; cases hN
+    refine ind_dite_elim hfu fun hc4 hfu => indB2 hfu fun sL32n sLitN h0 hfu =>
+      indB3 hfu fun aU bU failPc h1 hfu => indB2 hfu fun sL32l sPl h2 hfu =>
+      indB3 hfu fun sL32j imm3 backPc h3 hfu => indB1 hfu fun sUnit hmU hfu => ?_
+    obtain ⟨hc, he⟩ := ind_ite_some hfu
+    injection he with hU hp; injection hp with hz hf; subst hU hz hf
+    let r6 := iband_l hc; let r5 := iband_l r6; let r4 := iband_l r5; let r3 := iband_l r4
+    let r2 := iband_l r3; let r1 := iband_l r2
+    have hs0 := indM_negM_eq h0; rw [ibeq_r r1, ibeq_r r2] at hs0
+    have hs2 := indM_ld4_eq h2; rw [ibeq_r r3, ibeq_r r4] at hs2
+    have hs3 := indM_jneI_eq h3; rw [ibeq_r r5, ibeq_0 (iband_l r1)] at hs3; rw [ibeq_r r1] at hmU
+    refine ⟨fun sU hsU => ?_, fun hN => nomatch hN⟩
+    cases hsU; exact ⟨hc4, rfl, aU, bU, failPc, backPc, hs0, indM_jeq_eq h1, hs2, hs3,
+      hmU, ibeq_r r6, idec_r hc, rfl⟩
   | none =>
-    rw [hfu] at h; unfold matchIndAbsContN at h; obtain ⟨hc2, h⟩ := ind_dite_bind h
-    obtain ⟨⟨sL32l, sPl⟩, h0, h⟩ := indB h; obtain ⟨⟨sL32j, imm1, backPc⟩, h1, h⟩ := indB h
-    obtain ⟨hc, he⟩ := ind_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
-    injection he with he1 he2; injection he2 with he2 _
-    rcases hc with ⟨⟨⟨⟨hi1, he0⟩, heP⟩, he1'⟩, hbk⟩
-    have hs0 := indM_ld4_eq h0; rw [he0, heP] at hs0
-    have hs1 := indM_jneI_eq h1; rw [he1', hi1] at hs1
-    exact ⟨fun _ hsU => (by rw [← he1] at hsU; cases hsU),
-      fun _ => ⟨hc2, he2.symm, backPc, hs0, hs1, hbk⟩⟩
+    rw [hfu] at h; unfold matchIndAbsContN at h; refine ind_dite_elim h fun hc2 h =>
+      indB2 h fun sL32l sPl h0 h => indB3 h fun sL32j imm1 backPc h1 h => ?_
+    obtain ⟨hc, he⟩ := ind_ite_some h
+    injection he with hU hp; injection hp with hz hf; subst hU hz hf
+    let r3 := iband_l hc; let r2 := iband_l r3; let r1 := iband_l r2
+    have hs0 := indM_ld4_eq h0; rw [ibeq_r r1, ibeq_r r2] at hs0
+    have hs1 := indM_jneI_eq h1; rw [ibeq_r r3, ibeq_0 (iband_l r1)] at hs1
+    exact ⟨(fun _ hsU => nomatch hsU), fun _ => ⟨hc2, rfl, backPc, hs0, hs1, ibeq_r hc⟩⟩
 /-- Recognize Mode B1 (`i32_abs_i8_scan`): LRAT `lb_rup_check` / `lb_rat_check`. -/
 def checkIndI32AbsScanAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option IndI32AbsScanDesc :=
@@ -1524,32 +1532,41 @@ public theorem checkIndI32AbsScanAt_spec {fn : FnInfo} {slice : Array Instr}
       d = { sP, sVb, sLit32, sLit, sSign, sIdx, sVal, sValOut, sUnit?,
             headerOff := st, nonNegOff := st + 12, zeroOff, failOff } → R) : R := by
   unfold checkIndI32AbsScanAt at h; obtain ⟨hpreF, h⟩ := ind_ite_none h
-  have hst12 : st + 12 < slice.size := by
-    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-  obtain ⟨⟨sLit, sLit32⟩, h0, h⟩ := indB h; obtain ⟨⟨sSign, sLit1⟩, h1, h⟩ := indB h
-  obtain ⟨⟨sIdx, a2, b2⟩, h2, h⟩ := indB h; obtain ⟨⟨sIdx3d, sIdx3a, sSign3⟩, h3, h⟩ := indB h
-  obtain ⟨⟨sIdx4d, a4, b4⟩, h4, h⟩ := indB h; obtain ⟨⟨sVal, sIdx5⟩, h5, h⟩ := indB h
-  obtain ⟨⟨sVal6d, sVal6s⟩, h6, h⟩ := indB h; obtain ⟨⟨sVal7d, a7, b7⟩, h7, h⟩ := indB h
-  obtain ⟨⟨sValOut, sVal8s, sSign8⟩, h8, h⟩ := indB h; obtain ⟨⟨sP, sP9⟩, h9, h⟩ := indB h
-  obtain ⟨⟨sCmp, sValOut10, imm10, sh10⟩, h10, h⟩ := indB h
-  obtain ⟨⟨sCmp11, contPc⟩, h11, h⟩ := indB h; obtain ⟨sVb, hmVb, h⟩ := indB h
-  obtain ⟨hRegs, h⟩ := ind_dite_bind h; obtain ⟨⟨sUnit?, zeroOff, failOff⟩, hCont, h⟩ := indB h
+  have hst12 : st + 12 < slice.size :=
+    Nat.lt_of_not_ge (of_decide_eq_false (Bool.or_eq_false_iff.mp hpreF).2)
+  refine indB2 h fun sLit sLit32 h0 h => indB2 h fun sSign sLit1 h1 h =>
+    indB3 h fun sIdx a2 b2 h2 h => indB3 h fun sIdx3d sIdx3a sSign3 h3 h =>
+    indB3 h fun sIdx4d a4 b4 h4 h => indB2 h fun sVal sIdx5 h5 h =>
+    indB2 h fun sVal6d sVal6s h6 h => indB3 h fun sVal7d a7 b7 h7 h =>
+    indB3 h fun sValOut sVal8s sSign8 h8 h => indB2 h fun sP sP9 h9 h =>
+    indB4 h fun sCmp sValOut10 imm10 sh10 h10 h => indB2 h fun sCmp11 contPc h11 h =>
+    indB1 h fun sVb hmVb h => ind_dite_elim h fun hRegs h =>
+    indB3 h fun sUnit? zeroOff failOff hCont h => ?_
   obtain ⟨hcond, hdEq⟩ := ind_ite_some h
-  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hRegs
-  rcases hRegs with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨heL1, hXor2⟩, heI3d⟩, heI3a⟩, heS3⟩, heI4d⟩, heI5⟩,
-    heV6d⟩, heV6s⟩, heV7d⟩, hXor7⟩, heV8s⟩, heS8⟩, heP9⟩, heVO10⟩, hi10⟩, hsh10⟩, heC11⟩, hContLe⟩
-  have hs1 := indM_ashrI63_eq h1; rw [heL1] at hs1
-  have hs3 := indM_subM_eq h3; rw [heI3d, heI3a, heS3] at hs3
-  have hs4 := indM_addM_eq h4; rw [heI4d] at hs4; have hs5 := indM_ld1_eq h5; rw [heI5] at hs5
-  have hs6 := indM_sext_eq h6; rw [heV6d, heV6s] at hs6
-  have hs7 := indM_xor_eq h7; rw [heV7d] at hs7
-  have hs8 := indM_subM_eq h8; rw [heV8s, heS8] at hs8
-  have hs9 := indM_addI64_eq h9; rw [heP9] at hs9
-  have hs10 := indM_cmpI_eq h10; rw [heVO10, hi10, hsh10] at hs10
-  have hs11 := indM_jnz_eq h11; rw [heC11] at hs11
+  have jor : ∀ {x y u v : Slot}, ((x == u && y == v) || (x == v && y == u)) = true →
+      (x = u ∧ y = v) ∨ (x = v ∧ y = u) := fun ho => by
+    rcases (Bool.or_eq_true _ _).mp ho with h1 | h2
+    · exact Or.inl ⟨ibeq_0 (iband_l h1), ibeq_r h1⟩
+    · exact Or.inr ⟨ibeq_0 (iband_l h2), ibeq_r h2⟩
+  let r17 := iband_l hRegs; let r16 := iband_l r17; let r15 := iband_l r16
+  let r14 := iband_l r15; let r13 := iband_l r14; let r12 := iband_l r13
+  let r11 := iband_l r12; let r10 := iband_l r11; let r9 := iband_l r10
+  let r8 := iband_l r9; let r7 := iband_l r8; let r6 := iband_l r7; let r5 := iband_l r6
+  let r4 := iband_l r5; let r3 := iband_l r4; let r2 := iband_l r3; let r1 := iband_l r2
+  have hs1 := indM_ashrI63_eq h1; rw [ibeq_0 (iband_l r1)] at hs1
+  have hs3 := indM_subM_eq h3; rw [ibeq_r r2, ibeq_r r3, ibeq_r r4] at hs3
+  have hs4 := indM_addM_eq h4; rw [ibeq_r r5] at hs4
+  have hs5 := indM_ld1_eq h5; rw [ibeq_r r6] at hs5
+  have hs6 := indM_sext_eq h6; rw [ibeq_r r7, ibeq_r r8] at hs6
+  have hs7 := indM_xor_eq h7; rw [ibeq_r r9] at hs7
+  have hs8 := indM_subM_eq h8; rw [ibeq_r r11, ibeq_r r12] at hs8
+  have hs9 := indM_addI64_eq h9; rw [ibeq_r r13] at hs9
+  have hs10 := indM_cmpI_eq h10; rw [ibeq_r r14, ibeq_r r15, ibeq_r r16] at hs10
+  have hs11 := indM_jnz_eq h11; rw [ibeq_r r17] at hs11
   exact k sP sVb sLit32 sLit sSign sIdx sVal sValOut sCmp a2 b2 a4 b4 a7 b7 contPc
-    sUnit? zeroOff failOff hst12 hContLe (indM_sext_eq h0) hs1 (indM_xor_eq h2) hs3 hs4 hs5
-    hs6 hs7 hs8 hs9 hs10 hs11 hmVb hXor2 hXor7 (matchIndAbsCont_spec hCont) hcond hdEq.symm
+    sUnit? zeroOff failOff hst12 (idec_r hRegs) (indM_sext_eq h0) hs1 (indM_xor_eq h2) hs3 hs4 hs5
+    hs6 hs7 hs8 hs9 hs10 hs11 hmVb (jor (iband_r r1)) (jor (iband_r r10))
+    (matchIndAbsCont_spec hCont) hcond hdEq.symm
 public abbrev indAbsClearCond (ns st : Nat) (eLive : Array Bool)
     (backPc : UInt32) (e : Nat) (sP sEnd sVb t0 t1 t2 t3 t4 t5 tZ : Slot) : Bool :=
   let core : List Slot := [sP, sEnd, sVb]; let temps : List Slot := [t0, t1, t2, t3, t4, t5, tZ]
@@ -1599,21 +1616,25 @@ public theorem checkIndI32AbsClearAt_spec {fn : FnInfo} {slice : Array Instr}
         sP sEnd sVb t0 t1 t2 t3 t4 t5 tZ = true →
       d = { sP, sEnd, sVb, headerOff := st, exitOff := st + 10 } → R) : R := by
   unfold checkIndI32AbsClearAt at h; obtain ⟨hpreF, h⟩ := ind_ite_none h
-  have hst10 : st + 10 < slice.size := by
-    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-  obtain ⟨⟨t0, sP⟩, h0, h⟩ := indB h; obtain ⟨⟨t1, t0'⟩, h1, h⟩ := indB h
-  obtain ⟨⟨t2, t1'⟩, h2, h⟩ := indB h; obtain ⟨⟨t3, a3, b3⟩, h3, h⟩ := indB h
-  obtain ⟨⟨t4, t3', t2'⟩, h4, h⟩ := indB h; obtain ⟨⟨t5, a5, b5⟩, h5, h⟩ := indB h
-  obtain ⟨tZ, h6, h⟩ := indB h; obtain ⟨⟨tZ', t5'⟩, h7, h⟩ := indB h
-  obtain ⟨⟨sP8d, sP8s⟩, h8, h⟩ := indB h; obtain ⟨⟨a9, b9, backPc⟩, h9, h⟩ := indB h
-  obtain ⟨sVb, hmVb, h⟩ := indB h; obtain ⟨sEnd, hmEnd, h⟩ := indB h
-  obtain ⟨hok, hdEq⟩ := ind_ite_some h; obtain ⟨hRegs, hcond⟩ := Bool.and_eq_true .. |>.mp hok
-  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hRegs
-  rcases hRegs with ⟨⟨⟨⟨⟨⟨⟨⟨he0, he1⟩, hXor3⟩, he3⟩, he2⟩, heZ⟩, he5⟩, he8d⟩, he8s⟩
-  have hs1 := indM_sext_eq h1; rw [he0] at hs1; have hs2 := indM_ashrI63_eq h2; rw [he1] at hs2
-  have hs4 := indM_subM_eq h4; rw [he3, he2] at hs4
-  have hs7 := indM_st1_eq h7; rw [heZ, he5] at hs7
-  have hs8 := indM_addI64_eq h8; rw [he8d, he8s] at hs8
+  have hst10 : st + 10 < slice.size :=
+    Nat.lt_of_not_ge (of_decide_eq_false (Bool.or_eq_false_iff.mp hpreF).2)
+  refine indB2 h fun t0 sP h0 h => indB2 h fun t1 t0' h1 h => indB2 h fun t2 t1' h2 h =>
+    indB3 h fun t3 a3 b3 h3 h => indB3 h fun t4 t3' t2' h4 h => indB3 h fun t5 a5 b5 h5 h =>
+    indB1 h fun tZ h6 h => indB2 h fun tZ' t5' h7 h => indB2 h fun sP8d sP8s h8 h =>
+    indB3 h fun a9 b9 backPc h9 h => indB1 h fun sVb hmVb h => indB1 h fun sEnd hmEnd h => ?_
+  dsimp only at h; obtain ⟨hok, hdEq⟩ := ind_ite_some h
+  let hRegs := iband_l hok; let hcond := iband_r hok
+  let r7 := iband_l hRegs; let r6 := iband_l r7; let r5 := iband_l r6; let r4 := iband_l r5
+  let r3 := iband_l r4; let r2 := iband_l r3; let r1 := iband_l r2
+  have hs1 := indM_sext_eq h1; rw [ibeq_0 (iband_l r1)] at hs1
+  have hs2 := indM_ashrI63_eq h2; rw [ibeq_r r1] at hs2
+  have hs4 := indM_subM_eq h4; rw [ibeq_r r3, ibeq_r r4] at hs4
+  have hs7 := indM_st1_eq h7; rw [ibeq_r r5, ibeq_r r6] at hs7
+  have hs8 := indM_addI64_eq h8; rw [ibeq_r r7, ibeq_r hRegs] at hs8
+  have hXor3 : (a3 = t1 ∧ b3 = t2) ∨ (a3 = t2 ∧ b3 = t1) := by
+    rcases (Bool.or_eq_true _ _).mp (iband_r r2) with h1 | h2
+    · exact Or.inl ⟨ibeq_0 (iband_l h1), ibeq_r h1⟩
+    · exact Or.inr ⟨ibeq_0 (iband_l h2), ibeq_r h2⟩
   exact k sP sEnd sVb t0 t1 t2 t3 t4 t5 tZ a3 b3 a5 b5 a9 b9 backPc hst10
     (indM_ld4_eq h0) hs1 hs2 (indM_xor_eq h3) hs4 (indM_addM_eq h5) (indM_movI0_eq h6)
     hs7 hs8 (indM_jne_eq h9) hmVb hmEnd hXor3 hcond hdEq.symm
@@ -1690,27 +1711,28 @@ public theorem checkIndU32U32CountAt_spec {fn : FnInfo} {slice : Array Instr}
             headerOff := st, exitSkipOff := st + 4,
             exitHitOff := hitPc.toNat - fn.entry.toNat + 6 } → R) : R := by
   unfold checkIndU32U32CountAt at h; obtain ⟨hpreF, h⟩ := ind_ite_none h
-  have hst4 : st + 4 < slice.size := by
-    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-  obtain ⟨⟨t0, a0, b0⟩, hs0, h⟩ := indB h; obtain ⟨⟨t1, sBase1, t0'⟩, hs1, h⟩ := indB h
-  obtain ⟨⟨t1', sBound, hitPc⟩, hs2, h⟩ := indB h; obtain ⟨⟨sIdx, sLim, backPc1⟩, hs3, h⟩ := indB h
-  obtain ⟨sOff1, hmO1, h⟩ := indB h; obtain ⟨hHdrC, h⟩ := ind_dite_bind h
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hHdrC
-  rcases hHdrC with ⟨⟨⟨he0, he1⟩, hBk1⟩, hHitLe⟩; obtain ⟨hHit6, h⟩ := ind_dite_bind h
-  obtain ⟨⟨t2, a2, b2⟩, hh0, h⟩ := indB h; obtain ⟨⟨t3, sBase2, t2'⟩, hh1, h⟩ := indB h
-  obtain ⟨⟨t4, t3', imm, sh4⟩, hh2, h⟩ := indB h; obtain ⟨⟨t5, sAcc5, maskAcc⟩, hh3, h⟩ := indB h
-  obtain ⟨⟨sAcc, t4', t5', sAcc6⟩, hh4, h⟩ := indB h
-  obtain ⟨⟨sIdx2, sLim2, backPc2⟩, hh5, h⟩ := indB h; obtain ⟨sOff2, hmO2, h⟩ := indB h
-  obtain ⟨hok, hdEq⟩ := ind_ite_some h; obtain ⟨hRegs, hcond⟩ := Bool.and_eq_true .. |>.mp hok
-  simp only [Bool.and_eq_true, beq_iff_eq] at hRegs
-  rcases hRegs with ⟨⟨⟨⟨⟨⟨⟨he2, he3⟩, he4⟩, he5⟩, heA5⟩, heA6⟩, heI2⟩, heL2⟩
-  have is1 := indM_ld4x_eq hs1; rw [he0] at is1; have is2 := indM_jult_eq hs2; rw [he1] at is2
-  have ih1 := indM_ld4x_eq hh1; rw [he2] at ih1; have ih2 := indM_cmpI_eq hh2; rw [he3] at ih2
-  have ih3 := indM_addI1_eq hh3; rw [heA5] at ih3
-  have ih4 := indM_select_eq hh4; rw [he4, he5, heA6] at ih4
-  have ih5 := indM_incjlt_eq hh5; rw [heI2, heL2] at ih5
+  have hst4 : st + 4 < slice.size :=
+    Nat.lt_of_not_ge (of_decide_eq_false (Bool.or_eq_false_iff.mp hpreF).2)
+  refine indB3 h fun t0 a0 b0 hs0 h => indB3 h fun t1 sBase1 t0' hs1 h =>
+    indB3 h fun t1' sBound hitPc hs2 h => indB3 h fun sIdx sLim backPc1 hs3 h =>
+    indB1 h fun sOff1 hmO1 h => ind_dite_elim h fun hHdrC h =>
+    ind_dite_elim h fun hHit6 h => indB3 h fun t2 a2 b2 hh0 h =>
+    indB3 h fun t3 sBase2 t2' hh1 h => indB4 h fun t4 t3' imm sh4 hh2 h =>
+    indB3 h fun t5 sAcc5 maskAcc hh3 h => indB4 h fun sAcc t4' t5' sAcc6 hh4 h =>
+    indB3 h fun sIdx2 sLim2 backPc2 hh5 h => indB1 h fun sOff2 hmO2 h => ?_
+  dsimp only at h; obtain ⟨hok, hdEq⟩ := ind_ite_some h
+  let hRegs := iband_l hok; let hcond := iband_r hok
+  let r6 := iband_l hRegs; let r5 := iband_l r6; let r4 := iband_l r5
+  let r3 := iband_l r4; let r2 := iband_l r3; let r1 := iband_l r2
+  have is1 := indM_ld4x_eq hs1; rw [ibeq_0 (iband_l (iband_l (iband_l hHdrC)))] at is1
+  have is2 := indM_jult_eq hs2; rw [ibeq_r (iband_l (iband_l hHdrC))] at is2
+  have ih1 := indM_ld4x_eq hh1; rw [ibeq_0 (iband_l r1)] at ih1
+  have ih2 := indM_cmpI_eq hh2; rw [ibeq_r r1] at ih2
+  have ih3 := indM_addI1_eq hh3; rw [ibeq_r r4] at ih3
+  have ih4 := indM_select_eq hh4; rw [ibeq_r r2, ibeq_r r3, ibeq_r r5] at ih4
+  have ih5 := indM_incjlt_eq hh5; rw [ibeq_r r6, ibeq_r hRegs] at ih5
   exact k sIdx sLim sBase1 sOff1 sBound sBase2 sOff2 sAcc t0 t1 t2 t3 t4 t5 a0 b0 a2 b2
-    sh4 imm maskAcc hitPc backPc1 backPc2 hst4 hHitLe hHit6 hBk1
+    sh4 imm maskAcc hitPc backPc1 backPc2 hst4 (idec_r hHdrC) hHit6 (ibeq_r (iband_l hHdrC))
     (indM_addM_eq hs0) is1 is2 (indM_incjlt_eq hs3) (indM_addM_eq hh0) ih1 ih2 ih3 ih4 ih5
     hmO1 hmO2 hcond hdEq.symm
 /-- Helper: match the shared 10-op linked-list node load prefix at `bodyOff`. -/
@@ -1750,27 +1772,23 @@ public theorem matchIndLinkPrefix_spec {slice : Array Instr} {bOff : Nat}
       slice[bOff + 8]? = some (.addI sVis sVis 1 0xffffffffffffffff) →
       slice[bOff + 9]? = some (.andI sBv sWb mask) →
       indCommArg? a2 b2 tA0 = some sLink → indCommArg? a6 b6 tA1 = some sLink → R) : R := by
-  unfold matchIndLinkPrefix at h; obtain ⟨_, h⟩ := ind_dite_bind h
-  obtain ⟨⟨tWp', sW'⟩, h0, h⟩ := indB h; obtain ⟨⟨tA0', tWp1⟩, h1, h⟩ := indB h
-  obtain ⟨⟨sP0', a2, b2⟩, h2, h⟩ := indB h; obtain ⟨⟨sNxt', sP0''⟩, h3, h⟩ := indB h
-  obtain ⟨⟨tWp4d, tWp4s⟩, h4, h⟩ := indB h; obtain ⟨⟨tA1', tWp5⟩, h5, h⟩ := indB h
-  obtain ⟨⟨sP1', a6, b6⟩, h6, h⟩ := indB h; obtain ⟨⟨sWb', sP1''⟩, h7, h⟩ := indB h
-  obtain ⟨⟨sVis', sVis8⟩, h8, h⟩ := indB h; obtain ⟨⟨sBv', sWb9, mask'⟩, h9, h⟩ := indB h
-  obtain ⟨sLink0, hm0, h⟩ := indB h; obtain ⟨sLink1, hm1, h⟩ := indB h
-  obtain ⟨hEqs, he⟩ := ind_ite_some h
-  simp only [Bool.and_eq_true, beq_iff_eq, Prod.mk.injEq] at hEqs he
-  rcases he with ⟨eW, eVi, eL0, eN, eWb, eP0, eP1, eBv, eWp, eM, eA0, eA1, _⟩
-  rcases hEqs with ⟨⟨⟨⟨⟨⟨⟨⟨htWp1, p0⟩, htWp4d⟩, htWp4s⟩, htWp5⟩, hsL1⟩, p1⟩, hsVis8⟩, hsWb9⟩
-  have is0 := indM_shlI_eq h0; rw [eWp, eW] at is0
-  have is1 := indM_shlI_eq h1; rw [eA0, htWp1, eWp] at is1
-  have i2 := indM_addM_eq h2; rw [eP0] at i2; have i3 := indM_ld4_eq h3; rw [eN, p0, eP0] at i3
-  have is4 := indM_addI32_eq h4; rw [htWp4d, htWp4s, eWp] at is4
-  have is5 := indM_shlI_eq h5; rw [eA1, htWp5, eWp] at is5
-  have i6 := indM_addM_eq h6; rw [eP1] at i6; have i7 := indM_ld4_eq h7; rw [eWb, p1, eP1] at i7
-  have is8 := indM_addI64_eq h8; rw [eVi, hsVis8, eVi] at is8
-  have is9 := indM_andI_eq h9; rw [eBv, hsWb9, eWb, eM] at is9
-  rw [eA0, eL0] at hm0; rw [eA1, hsL1, eL0] at hm1
-  exact k a2 b2 a6 b6 is0 is1 i2 i3 is4 is5 i6 i7 is8 is9 hm0 hm1
+  unfold matchIndLinkPrefix at h; refine ind_dite_elim h fun _ h =>
+    indB2 h fun tWp' sW' h0 h => indB2 h fun tA0' tWp1 h1 h => indB3 h fun sP0' a2 b2 h2 h =>
+    indB2 h fun sNxt' sP0'' h3 h => indB2 h fun tWp4d tWp4s h4 h => indB2 h fun tA1' tWp5 h5 h =>
+    indB3 h fun sP1' a6 b6 h6 h => indB2 h fun sWb' sP1'' h7 h => indB2 h fun sVis' sVis8 h8 h =>
+    indB3 h fun sBv' sWb9 mask' h9 h => indB1 h fun sLink0 hm0 h => indB1 h fun sLink1 hm1 h => ?_
+  obtain ⟨hEqs, he⟩ := ind_ite_some h; rcases he with ⟨⟩
+  let r7 := iband_l hEqs; let r6 := iband_l r7; let r5 := iband_l r6; let r4 := iband_l r5
+  let r3 := iband_l r4; let r2 := iband_l r3; let r1 := iband_l r2
+  have is1 := indM_shlI_eq h1; rw [ibeq_0 (iband_l r1)] at is1
+  have i3 := indM_ld4_eq h3; rw [ibeq_r r1] at i3
+  have is4 := indM_addI32_eq h4; rw [ibeq_r r2, ibeq_r r3] at is4
+  have is5 := indM_shlI_eq h5; rw [ibeq_r r4] at is5
+  have i7 := indM_ld4_eq h7; rw [ibeq_r r6] at i7
+  have is8 := indM_addI64_eq h8; rw [ibeq_r r7] at is8
+  have is9 := indM_andI_eq h9; rw [ibeq_r hEqs] at is9; rw [ibeq_r r5] at hm1
+  exact k a2 b2 a6 b6 (indM_shlI_eq h0) is1 (indM_addM_eq h2) i3 is4 is5 (indM_addM_eq h6) i7 is8
+    is9 hm0 hm1
 public abbrev indLinkD1Cond (ns sliceSz endOff : Nat) (bLive eLive : Array Bool)
     (sW sPrev sVis sLink sTbl sNxt sWb sP0 sP1 sBv sPv sBvv tWp tA0 tA1 : Slot) : Bool :=
   let outs : List Slot := [sW, sPrev, sVis, sNxt, sWb, sP0, sP1, sBv, sPv, sBvv]
@@ -1850,27 +1868,25 @@ public theorem checkIndLink32U8D1At_spec {fn : FnInfo} {slice : Array Instr}
             sBv? := some sBv, sPv? := some sPv, sBvv? := some sBvv, sSkip? := none,
             mask, imm, sent, isTopTested := false, headerOff := st, breakOff := st + 13,
             endOff := endPc.toNat - fn.entry.toNat } → R) : R := by
-  unfold checkIndLink32U8D1At at h; obtain ⟨hst13, h⟩ := ind_dite_bind h
-  obtain ⟨⟨sW, sVis, sLink, sNxt, sWb, sP0, sP1, sBv, tWp, mask, tA0, tA1, tWp2⟩, hpref, h⟩ :=
-    indB h
-  obtain ⟨⟨sPv, a10, b10⟩, hs10, h⟩ := indB h; obtain ⟨⟨sBvv, sPv'⟩, hs11, h⟩ := indB h
-  obtain ⟨⟨sBvv', imm, contPc⟩, hs12, h⟩ := indB h
-  obtain ⟨sTbl, hmTbl, h⟩ := indB h; obtain ⟨hTailC, h⟩ := ind_dite_bind h
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hTailC
-  rcases hTailC with ⟨⟨hePv, heBvv⟩, hContLe⟩; obtain ⟨hCont3, h⟩ := ind_dite_bind h
-  obtain ⟨⟨sNxtC, sent, endPc⟩, hc0, h⟩ := indB h; obtain ⟨⟨sPrev, sWm1⟩, hc1, h⟩ := indB h
-  obtain ⟨⟨sWm2, sNxtM⟩, hc2, h⟩ := indB h; obtain ⟨backPc, hc3, h⟩ := indB h
-  obtain ⟨hContR, h⟩ := ind_dite_bind h
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hContR
-  rcases hContR with ⟨⟨⟨⟨⟨heNxtC, heWm1⟩, heWm2⟩, heNxtM⟩, hBkEq⟩, hEndLe⟩
+  unfold checkIndLink32U8D1At at h; refine ind_dite_elim h fun hst13 h =>
+    indB1 h fun pref hpref h => ?_
+  rcases pref with ⟨sW, sVis, sLink, sNxt, sWb, sP0, sP1, sBv, tWp, mask, tA0, tA1, tWp2⟩
+  refine indB3 h fun sPv a10 b10 hs10 h => indB2 h fun sBvv sPv' hs11 h =>
+    indB3 h fun sBvv' imm contPc hs12 h => indB1 h fun sTbl hmTbl h =>
+    ind_dite_elim h fun hTailC h => ind_dite_elim h fun hCont3 h =>
+    indB3 h fun sNxtC sent endPc hc0 h => indB2 h fun sPrev sWm1 hc1 h =>
+    indB2 h fun sWm2 sNxtM hc2 h => indB1 h fun backPc hc3 h =>
+    ind_dite_elim h fun hContR h => ?_
   obtain ⟨hcond, hdEq⟩ := ind_ite_some h
-  have is11 := indM_ld1_eq hs11; rw [hePv] at is11
-  have is12 := indM_jeqI_eq hs12; rw [heBvv] at is12
-  have ic0 := indM_jeqI_eq hc0; rw [heNxtC] at ic0; have ic1 := indM_mov_eq hc1; rw [heWm1] at ic1
-  have ic2 := indM_mov_eq hc2; rw [heWm2, heNxtM] at ic2
+  let r4 := iband_l hContR; let r3 := iband_l r4; let r2 := iband_l r3; let r1 := iband_l r2
+  have is11 := indM_ld1_eq hs11; rw [ibeq_0 (iband_l (iband_l hTailC))] at is11
+  have is12 := indM_jeqI_eq hs12; rw [ibeq_r (iband_l hTailC)] at is12
+  have ic0 := indM_jeqI_eq hc0; rw [ibeq_0 (iband_l r1)] at ic0
+  have ic1 := indM_mov_eq hc1; rw [ibeq_r r1] at ic1
+  have ic2 := indM_mov_eq hc2; rw [ibeq_r r2, ibeq_r r3] at ic2
   exact k sW sPrev sVis sLink sTbl sNxt sWb sP0 sP1 sBv sPv sBvv tWp tA0 tA1 tWp2 a10 b10
-    mask imm sent contPc endPc backPc hst13 hContLe hCont3 hBkEq hEndLe hpref
-    (indM_addM_eq hs10) is11 is12 hmTbl ic0 ic1 ic2 (indM_jmp_eq hc3) hcond hdEq.symm
+    mask imm sent contPc endPc backPc hst13 (idec_r hTailC) hCont3 (ibeq_r r4) (idec_r hContR)
+    hpref (indM_addM_eq hs10) is11 is12 hmTbl ic0 ic1 ic2 (indM_jmp_eq hc3) hcond hdEq.symm
 public abbrev indLinkD2Cond (ns sliceSz breakOff : Nat) (bLive eLive : Array Bool)
     (sW sPrev sVis sLink sTbl sSkip sNxt sWb sP0 sP1 tWp tA0 tA1 tBv tBvv : Slot) : Bool :=
   let outs : List Slot := [sW, sPrev, sVis, sNxt, sWb, sP0, sP1]
@@ -1949,33 +1965,31 @@ public theorem checkIndLink32U8D2At_spec {fn : FnInfo} {slice : Array Instr}
             sBv? := none, sPv? := none, sBvv? := none, sSkip? := some sSkip,
             mask, imm, sent, isTopTested := true, headerOff := st,
             breakOff := breakPc1.toNat - fn.entry.toNat, endOff := st + 1 } → R) : R := by
-  unfold checkIndLink32U8D2At at h; obtain ⟨hst1, h⟩ := ind_dite_bind h
-  obtain ⟨⟨sWh, sent, bodyPc⟩, hsHdr, h⟩ := indB h
-  obtain ⟨hBodyLe, h⟩ := ind_dite_bind h; obtain ⟨hBt15, h⟩ := ind_dite_bind h
-  obtain ⟨⟨sW, sVis, sLink, sNxt, sWb, sP0, sP1, tBv, tWp, mask, tA0, tA1, tWp2⟩, hpref, h⟩ :=
-    indB h
-  obtain ⟨⟨a10, b10, breakPc1⟩, hb10, h⟩ := indB h; obtain ⟨⟨tBvv, sTbl, tBv11⟩, hb11, h⟩ := indB h
-  obtain ⟨⟨tBvv', imm, breakPc2⟩, hb12, h⟩ := indB h; obtain ⟨⟨sPrev, sWm1⟩, hb13, h⟩ := indB h
-  obtain ⟨⟨sWm2, sNxtM⟩, hb14, h⟩ := indB h; obtain ⟨backPc, hb15, h⟩ := indB h
-  obtain ⟨sSkip, hmSkip, h⟩ := indB h; obtain ⟨hRegs, h⟩ := ind_dite_bind h
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hRegs
-  rcases hRegs with ⟨⟨⟨⟨⟨⟨⟨⟨heWh, heBv11⟩, heBvv'⟩, heBrk2⟩, heWm1⟩, heWm2⟩, heNxtM⟩,
-    hBkEq⟩, hBrkLe⟩
+  unfold checkIndLink32U8D2At at h; refine ind_dite_elim h fun hst1 h =>
+    indB3 h fun sWh sent bodyPc hsHdr h => ind_dite_elim h fun hBodyLe h =>
+    ind_dite_elim h fun hBt15 h => indB1 h fun pref hpref h => ?_
+  rcases pref with ⟨sW, sVis, sLink, sNxt, sWb, sP0, sP1, tBv, tWp, mask, tA0, tA1, tWp2⟩
+  refine indB3 h fun a10 b10 breakPc1 hb10 h => indB3 h fun tBvv sTbl tBv11 hb11 h =>
+    indB3 h fun tBvv' imm breakPc2 hb12 h => indB2 h fun sPrev sWm1 hb13 h =>
+    indB2 h fun sWm2 sNxtM hb14 h => indB1 h fun backPc hb15 h =>
+    indB1 h fun sSkip hmSkip h => ind_dite_elim h fun hRegs h => ?_
   obtain ⟨hcond, hdEq⟩ := ind_ite_some h
-  have isHdr := indM_jneI_eq hsHdr; rw [heWh] at isHdr
-  have ib11 := indM_ld1x0_eq hb11; rw [heBv11] at ib11
-  have ib12 := indM_jneI_eq hb12; rw [heBvv', heBrk2] at ib12
-  have ib13 := indM_mov_eq hb13; rw [heWm1] at ib13; have ib14 := indM_mov_eq hb14
-  rw [heWm2, heNxtM] at ib14
+  let r7 := iband_l hRegs; let r6 := iband_l r7; let r5 := iband_l r6; let r4 := iband_l r5
+  let r3 := iband_l r4; let r2 := iband_l r3; let r1 := iband_l r2
+  have isHdr := indM_jneI_eq hsHdr; rw [ibeq_0 (iband_l r1)] at isHdr
+  have ib11 := indM_ld1x0_eq hb11; rw [ibeq_r r1] at ib11
+  have ib12 := indM_jneI_eq hb12; rw [ibeq_r r2, ibeq_r r3] at ib12
+  have ib13 := indM_mov_eq hb13; rw [ibeq_r r4] at ib13
+  have ib14 := indM_mov_eq hb14; rw [ibeq_r r5, ibeq_r r6] at ib14
   exact k sW sPrev sVis sLink sTbl sSkip sNxt sWb sP0 sP1 tWp tA0 tA1 tWp2 tBv tBvv a10 b10
-    mask imm sent bodyPc breakPc1 backPc hst1 hBodyLe hBt15 hBkEq hBrkLe isHdr hpref
+    mask imm sent bodyPc breakPc1 backPc hst1 hBodyLe hBt15 (ibeq_r r7) (idec_r hRegs) isHdr hpref
     (indM_jeq_eq hb10) ib11 ib12 ib13 ib14 (indM_jmp_eq hb15) hmSkip hcond hdEq.symm
-public abbrev indWatchCountDisj (sIdx sLim sBase sCnt t0 t1 t2 t3 t4 : Slot) : Bool :=
+private abbrev indWatchCountDisj (sIdx sLim sBase sCnt t0 t1 t2 t3 t4 : Slot) : Bool :=
   let core := [sIdx, sLim, sBase, sCnt]
   sIdx != sLim && sIdx != sBase && sIdx != sCnt && sLim != sBase && sLim != sCnt && sBase != sCnt &&
   indSlotNotIn t0 core && indSlotNotIn t1 core && indSlotNotIn t2 core && indSlotNotIn t3 core &&
   t3 != t2 && t4 != t2 && t4 != t3 && t4 != sLim && t4 != sBase && t4 != sCnt
-public abbrev indWatchCountDead (eLive : Array Bool) (sIdx t0 t1 t2 t3 t4 : Slot) : Bool :=
+private abbrev indWatchCountDead (eLive : Array Bool) (sIdx t0 t1 t2 t3 t4 : Slot) : Bool :=
   !(eLive.getD t0.toNat false) && !(eLive.getD t1.toNat false) &&
   !(eLive.getD t2.toNat false) && !(eLive.getD t3.toNat false) &&
   (t4 == sIdx || !(eLive.getD t4.toNat false))
@@ -2034,25 +2048,28 @@ public theorem checkIndWatchCountAt_spec {fn : FnInfo} {slice : Array Instr}
        !(liveIn.getD (st + 8) #[]).getD t3.toNat false &&
        (t4 == wc.sIdx || !(liveIn.getD (st + 8) #[]).getD t4.toNat false)) = true := by
   unfold checkIndWatchCountAt at h; obtain ⟨hpreF, h⟩ := ind_ite_none h
-  have hst8 : st + 8 < slice.size := by
-    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-  obtain ⟨⟨t0, sBase, sIdx⟩, h0, h⟩ := indB h; obtain ⟨⟨t1, t0', maskBit⟩, h1, h⟩ := indB h
-  obtain ⟨⟨t2, t1', imm2, sh⟩, h2, h⟩ := indB h; obtain ⟨⟨t3, sIdx3⟩, h3, h⟩ := indB h
-  obtain ⟨⟨t4, sIdx4⟩, h4, h⟩ := indB h; obtain ⟨⟨sIdx5, t2', t3', t4'⟩, h5, h⟩ := indB h
-  obtain ⟨⟨sCnt, sCnt6, maskCnt⟩, h6, h⟩ := indB h
-  obtain ⟨⟨sIdx7, sLim, backPc⟩, h7, hcond⟩ := indB h; obtain ⟨hok, hwcEq⟩ := ind_ite_some hcond
-  have hC := Bool.and_eq_true .. |>.mp hok; have hC1 := Bool.and_eq_true .. |>.mp hC.1
-  have hC2 := Bool.and_eq_true .. |>.mp hC1.1; have hRegs := hC2.1
-  simp only [Bool.and_eq_true, beq_iff_eq] at hRegs
-  rcases hRegs with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨et0, et1⟩, hi2⟩, et2⟩, et3⟩, et4⟩, ei3⟩, ei4⟩, ei5⟩, ei7⟩,
-    ec6⟩, _⟩, hBackEq⟩, hExSz⟩
-  have is1 := indM_andI_eq h1; rw [et0] at is1; have is2 := indM_cmpI_eq h2; rw [et1, hi2] at is2
-  have is3 := indM_addI64_eq h3; rw [ei3] at is3; have is4 := indM_addI64_eq h4; rw [ei4] at is4
-  have is5 := indM_select_eq h5; rw [ei5, et2, et3, et4] at is5
-  have is6 := indM_addI1_eq h6; rw [ec6] at is6; have is7 := indM_jult_eq h7; rw [ei7] at is7
-  rw [← hwcEq]; exact ⟨t0, t1, t2, t3, t4, sh, backPc, rfl, rfl, hst8, hBackEq, hExSz,
-    indM_ld4x_eq h0, is1, is2, is3, is4, is5, is6, is7, hC2.2, hC1.2, hC.2⟩
-public abbrev indWatchSkipDead (lLive bLive eLive : Array Bool)
+  have hst8 : st + 8 < slice.size :=
+    Nat.lt_of_not_ge (of_decide_eq_false (Bool.or_eq_false_iff.mp hpreF).2)
+  refine indB3 h fun t0 sBase sIdx h0 h => indB3 h fun t1 t0' maskBit h1 h =>
+    indB4 h fun t2 t1' imm2 sh h2 h => indB2 h fun t3 sIdx3 h3 h =>
+    indB2 h fun t4 sIdx4 h4 h => indB4 h fun sIdx5 t2' t3' t4' h5 h =>
+    indB3 h fun sCnt sCnt6 maskCnt h6 h => indB3 h fun sIdx7 sLim backPc h7 hcond => ?_
+  dsimp only at hcond; obtain ⟨hok, hwcEq⟩ := ind_ite_some hcond; subst hwcEq
+  let cDead := iband_l hok; let cDisj := iband_l cDead; let r13 := iband_l cDisj
+  let r12 := iband_l r13; let r11 := iband_l r12; let r10 := iband_l r11
+  let r9 := iband_l r10; let r8 := iband_l r9; let r7 := iband_l r8; let r6 := iband_l r7
+  let r5 := iband_l r6; let r4 := iband_l r5; let r3 := iband_l r4; let r2 := iband_l r3
+  let r1 := iband_l r2; let r0 := iband_l r1
+  have is1 := indM_andI_eq h1; rw [ibeq_0 r0] at is1
+  have is2 := indM_cmpI_eq h2; rw [ibeq_r r1, ibeq_r r2] at is2
+  have is3 := indM_addI64_eq h3; rw [ibeq_r r6] at is3
+  have is4 := indM_addI64_eq h4; rw [ibeq_r r7] at is4
+  have is5 := indM_select_eq h5; rw [ibeq_r r8, ibeq_r r3, ibeq_r r4, ibeq_r r5] at is5
+  have is6 := indM_addI1_eq h6; rw [ibeq_r r10] at is6
+  have is7 := indM_jult_eq h7; rw [ibeq_r r9] at is7
+  exact ⟨t0, t1, t2, t3, t4, sh, backPc, rfl, rfl, hst8, ibeq_r r12, ibeq_r r13,
+    indM_ld4x_eq h0, is1, is2, is3, is4, is5, is6, is7, iband_r cDisj, iband_r cDead, iband_r hok⟩
+private abbrev indWatchSkipDead (lLive bLive eLive : Array Bool)
     (sW0 sCref sBlk sVptr sBv : Slot) : Bool :=
   !(lLive.getD sBlk.toNat false) && !(lLive.getD sVptr.toNat false) &&
   !(lLive.getD sBv.toNat false) && !(bLive.getD sW0.toNat false) &&
@@ -2162,53 +2179,62 @@ public theorem checkIndWatchSkipAt_spec {fn : FnInfo} {slice : Array Instr}
        !(liveIn.getD ws.endOff #[]).getD ws.sVptr.toNat false &&
        !(liveIn.getD ws.endOff #[]).getD ws.sBv.toNat false) = true := by
   unfold checkIndWatchSkipAt at h; obtain ⟨hpreF, h⟩ := ind_ite_none h
-  have hkl4 : kl + 4 < slice.size := by
-    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-  obtain ⟨⟨sW0k, sWstkk, sQ⟩, hk0, h⟩ := indB h; obtain ⟨⟨sCrefk, sWstkk2, sQk2⟩, hk1, h⟩ := indB h
-  obtain ⟨⟨sQkd, sQks⟩, hk2, h⟩ := indB h; obtain ⟨⟨sPk, sEnd, backPcK⟩, hk3, h⟩ := indB h
-  obtain ⟨endPcK, hk4, h⟩ := indB h; obtain ⟨hStC, h⟩ := ind_dite_bind h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hStC
-  rcases hStC with ⟨⟨⟨hBackLe, hEndLe⟩, hStLt⟩, _⟩
-  obtain ⟨⟨sW0, sWstk, sP⟩, hs0, h⟩ := indB h; obtain ⟨⟨sW0_1, binMask, binPc⟩, hs1, h⟩ := indB h
-  obtain ⟨⟨sCref, sWstk2, sP2⟩, hs2, h⟩ := indB h; obtain ⟨⟨sP3d, sP3s⟩, hs3, h⟩ := indB h
-  obtain ⟨⟨sVals, sW0_4, klPc⟩, hs4, h⟩ := indB h; obtain ⟨hBinC, h⟩ := ind_dite_bind h
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hBinC
-  rcases hBinC with ⟨⟨hBinLe, hKlEq⟩, hBinLt⟩
-  obtain ⟨⟨sPbd, sPbs⟩, hb0, h⟩ := indB h; obtain ⟨⟨sBlk, sW0b, litMask⟩, hb1, h⟩ := indB h
-  obtain ⟨⟨sVptr, a2, b2⟩, hb2, h⟩ := indB h; obtain ⟨⟨sBv, sVptr3⟩, hb3, h⟩ := indB h
-  obtain ⟨⟨sW0b4, sWstkb, sQb⟩, hb4, h⟩ := indB h; obtain ⟨⟨sQbd, sQbs⟩, hb5, h⟩ := indB h
-  obtain ⟨⟨sBv6, blPc⟩, hb6, h⟩ := indB h; obtain ⟨sValsB, hcomm, h⟩ := indB h
-  obtain ⟨hBlC, h⟩ := ind_dite_bind h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hBlC; rcases hBlC with ⟨hBlLe, hBlLt⟩
-  obtain ⟨⟨sPbl, sEndBl, backPcBl⟩, hbl0, h⟩ := indB h; obtain ⟨endPcBl, hbl1, hcond⟩ := indB h
-  obtain ⟨hok, hwsEq⟩ := ind_ite_some hcond
-  have hC := Bool.and_eq_true .. |>.mp hok; have hC1 := Bool.and_eq_true .. |>.mp hC.1
-  have hRegs := hC1.1; have hBD := Bool.and_eq_true .. |>.mp hC1.2
-  simp only [Bool.and_eq_true, beq_iff_eq] at hRegs
-  rcases hRegs with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨eKl, eSt⟩, eBin⟩, eW0k⟩, eWstkk⟩, eCrk⟩, ePk⟩, ePbd⟩,
-    eW0b⟩, eValsB⟩, eWstkb⟩, eQb⟩, ePbl⟩, eEndBl⟩, eBkBl⟩, eEndPcBl⟩, hLSz⟩, hBSz⟩, hESz⟩
-  rcases eKl with ⟨⟨⟨eWstkk2, eQk2⟩, q2⟩, q3⟩
-  rcases eSt with ⟨⟨⟨⟨⟨eW01, w2⟩, eP2⟩, p3⟩, p4⟩, eW04⟩
-  rcases eBin with ⟨⟨⟨⟨⟨b0, eVp3⟩, eW0b4⟩, eQbd⟩, eQbs⟩, eBv6⟩
-  have s1 := indM_jtst_eq hs1; rw [eW01] at s1; have s2 := indM_ld4x_eq hs2; rw [w2, eP2] at s2
-  have s3 := indM_addI64_eq hs3; rw [p3, p4] at s3; have s4 := indM_jvgt_eq hs4; rw [eW04] at s4
-  have ik0 := indM_st4x_eq hk0; rw [eW0k, eWstkk] at ik0
-  have ik1 := indM_st4x_eq hk1; rw [eCrk, eWstkk2, eWstkk, eQk2] at ik1
-  have k2 := indM_addI64_eq hk2; rw [q2, q3] at k2; have k3 := indM_jult_eq hk3; rw [ePk] at k3
-  have u0 := indM_addI64_eq hb0; rw [b0, ePbd] at u0; have u1 := indM_andI_eq hb1; rw [eW0b] at u1
-  have ib3 := indM_ld1_eq hb3; rw [eVp3] at ib3
-  have ib4 := indM_st4x_eq hb4; rw [eW0b4, eW0b, eWstkb, eQb] at ib4
-  have ib5 := indM_addI64_eq hb5; rw [eQbd, eQbs, eQb] at ib5
-  have ib6 := indM_jsgt8_eq hb6; rw [eBv6] at ib6; rw [eValsB] at hcomm
-  have ibl0 := indM_jult_eq hbl0; rw [ePbl, eEndBl] at ibl0
-  have ibl1 := indM_jmp_eq hbl1; rw [eEndPcBl] at ibl1; rw [← hwsEq]
+  have hkl4 : kl + 4 < slice.size :=
+    Nat.lt_of_not_ge (of_decide_eq_false (Bool.or_eq_false_iff.mp hpreF).2)
+  refine indB3 h fun sW0k sWstkk sQ hk0 h => indB3 h fun sCrefk sWstkk2 sQk2 hk1 h =>
+    indB2 h fun sQkd sQks hk2 h => indB3 h fun sPk sEnd backPcK hk3 h =>
+    indB1 h fun endPcK hk4 h => ind_dite_elim h fun hStC h => ?_
+  have hBackLe := idec_0 (iband_l (iband_l (iband_l hStC)))
+  have hEndLe := idec_r (iband_l (iband_l hStC))
+  have hStLt := idec_r (iband_l hStC)
+  refine indB3 h fun sW0 sWstk sP hs0 h => indB3 h fun sW0_1 binMask binPc hs1 h =>
+    indB3 h fun sCref sWstk2 sP2 hs2 h => indB2 h fun sP3d sP3s hs3 h =>
+    indB3 h fun sVals sW0_4 klPc hs4 h => ind_dite_elim h fun hBinC h => ?_
+  have hBinLe := idec_0 (iband_l (iband_l hBinC))
+  have hKlEq := ibeq_r (iband_l hBinC); have hBinLt := idec_r hBinC
+  refine indB2 h fun sPbd sPbs hb0 h => indB3 h fun sBlk sW0b litMask hb1 h =>
+    indB3 h fun sVptr a2 b2 hb2 h => indB2 h fun sBv sVptr3 hb3 h =>
+    indB3 h fun sW0b4 sWstkb sQb hb4 h => indB2 h fun sQbd sQbs hb5 h =>
+    indB2 h fun sBv6 blPc hb6 h => indB1 h fun sValsB hcomm h =>
+    ind_dite_elim h fun hBlC h => ?_
+  have hBlLe := idec_0 (iband_l hBlC); have hBlLt := idec_r hBlC
+  refine indB3 h fun sPbl sEndBl backPcBl hbl0 h => indB1 h fun endPcBl hbl1 hcond => ?_
+  dsimp only at hcond; obtain ⟨hok, hwsEq⟩ := ind_ite_some hcond; subst hwsEq
+  let cBD := iband_l hok; let hRegs := iband_l cBD; let hBD := iband_r cBD
+  let g17 := iband_l hRegs; let g16 := iband_l g17; let g15 := iband_l g16
+  let g14 := iband_l g15; let g13 := iband_l g14; let g12 := iband_l g13
+  let g11 := iband_l g12; let g10 := iband_l g11; let g9 := iband_l g10
+  let g8 := iband_l g9; let g7 := iband_l g8; let g6 := iband_l g7
+  let g5 := iband_l g6; let g4 := iband_l g5; let g3 := iband_l g4
+  let g2 := iband_l g3; let g1 := iband_l g2; let eKl := iband_l g1
+  let eSt := iband_r g1; let eBin := iband_r g2
+  let k2a := iband_l eKl; let k1a := iband_l k2a
+  let t4 := iband_l eSt; let t3 := iband_l t4; let t2 := iband_l t3; let t1 := iband_l t2
+  let bn4 := iband_l eBin; let bn3 := iband_l bn4; let bn2 := iband_l bn3; let bn1 := iband_l bn2
+  have s1 := indM_jtst_eq hs1; rw [ibeq_0 (iband_l t1)] at s1
+  have s2 := indM_ld4x_eq hs2; rw [ibeq_r t1, ibeq_r t2] at s2
+  have s3 := indM_addI64_eq hs3; rw [ibeq_r t3, ibeq_r t4] at s3
+  have s4 := indM_jvgt_eq hs4; rw [ibeq_r eSt] at s4
+  have ik0 := indM_st4x_eq hk0; rw [ibeq_r g3, ibeq_r g4] at ik0
+  have ik1 := indM_st4x_eq hk1; rw [ibeq_r g5, ibeq_0 (iband_l k1a), ibeq_r g4, ibeq_r k1a] at ik1
+  have k2 := indM_addI64_eq hk2; rw [ibeq_r k2a, ibeq_r eKl] at k2
+  have k3 := indM_jult_eq hk3; rw [ibeq_r g6] at k3
+  have u0 := indM_addI64_eq hb0; rw [ibeq_0 (iband_l bn1), ibeq_r g7] at u0
+  have u1 := indM_andI_eq hb1; rw [ibeq_r g8] at u1
+  have ib3 := indM_ld1_eq hb3; rw [ibeq_r bn1] at ib3
+  have ib4 := indM_st4x_eq hb4; rw [ibeq_r bn2, ibeq_r g8, ibeq_r g10, ibeq_r g11] at ib4
+  have ib5 := indM_addI64_eq hb5; rw [ibeq_r bn3, ibeq_r bn4, ibeq_r g11] at ib5
+  have ib6 := indM_jsgt8_eq hb6; rw [ibeq_r eBin] at ib6; rw [ibeq_r g9] at hcomm
+  have ibl0 := indM_jult_eq hbl0; rw [ibeq_r g12, ibeq_r g13] at ibl0
+  have ibl1 := indM_jmp_eq hbl1; rw [ibeq_r g15] at ibl1
   exact ⟨_, _, _, binPc, klPc, blPc, backPcK, endPcK, backPcBl, a2, b2, rfl, rfl, rfl,
     hStLt, hkl4, hBinLt, hBlLt, (Nat.add_sub_of_le hBinLe).symm, hKlEq,
     (Nat.add_sub_of_le hBlLe).symm, (Nat.add_sub_of_le hBackLe).symm,
-    (congrArg UInt32.toNat eBkBl).trans (Nat.add_sub_of_le hBackLe).symm,
+    (congrArg UInt32.toNat (ibeq_r g14)).trans (Nat.add_sub_of_le hBackLe).symm,
     (Nat.add_sub_of_le hEndLe).symm, indM_ld4x_eq hs0, s1, s2, s3, s4, ik0, ik1, k2, k3,
     indM_jmp_eq hk4, u0, u1, indM_addM_eq hb2, ib3, ib4, ib5, ib6, ibl0, ibl1,
-    hcomm, hBD.1, hBD.2, hLSz, hBSz, hESz, hC.2⟩
+    hcomm, iband_l hBD, iband_r hBD, ibeq_r g16, ibeq_r g17,
+    ibeq_r hRegs, iband_r hok⟩
 end
 @[expose] public section
 /-- Recognize Mode D (`link32_u8_skip`): D1 (`kitten_propagate`) & D2 (`kitten_flip_literal`). -/
@@ -2240,33 +2266,31 @@ def checkIndirectScanAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arr
                 | none => match checkIndExtAt fn slice liveIn st with
                   | some e => some (.i32AbsClear (IndI32AbsClearDesc.ofExt e))
                   | none => none
+end
 /-- Fast linear filter for functions that can contain an `IndirectScanKernel`. -/
-@[inline] def isIndirectScanSeedInstr : Instr → Bool | .ld4 .. | .ld4x .. => true | _ => false
+@[inline] public def isIndirectScanSeedInstr : Instr → Bool
+  | .ld4 .. | .ld4x .. => true | _ => false
+@[expose] public section
 /-! ## 5. Zero-Allocation Pure-`USize` CPS `IndirectScanKernel` Helpers -/
 @[inline] def indSlotByteOkU (hiSz sU : USize) : Bool := sU * 8 + 7 < hiSz
 public theorem indSlotByteOkU_iff {hi : ByteArray} {s : Slot} (hhi : hi.size < USize.size) :
     indSlotByteOkU hi.usize s.toUSize = true ↔ s.toNat * 8 + 7 < hi.size := by
-  have hsLt : s.toNat < 65536 := s.toNat_lt; have husz : 2 ^ 32 ≤ USize.size := USize.le_size
+  unfold indSlotByteOkU
+  have hsLt := s.toNat_lt; have husz : 2 ^ 32 ≤ USize.size := USize.le_size
   have hsU : s.toUSize.toNat = s.toNat := by simp
-  have h8 : (8 : USize).toNat = 8 := by
-    change (USize.ofNat 8).toNat = 8
-    rw [USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
-  have h7 : (7 : USize).toNat = 7 := by
-    change (USize.ofNat 7).toNat = 7
-    rw [USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
-  have hmul : (s.toUSize * 8).toNat = s.toNat * 8 := by
-    rw [USize.toNat_mul, h8, hsU, ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
   have hadd : (s.toUSize * 8 + 7).toNat = s.toNat * 8 + 7 := by
-    rw [USize.toNat_add, h7, hmul, ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+    have h8 : (8 : USize).toNat = 8 := by
+      change (USize.ofNat 8).toNat = 8; rw [USize.toNat_ofNat', ← USize.size_eq_two_pow]
+      exact Nat.mod_eq_of_lt (by omega)
+    have h7 : (7 : USize).toNat = 7 := by
+      change (USize.ofNat 7).toNat = 7; rw [USize.toNat_ofNat', ← USize.size_eq_two_pow]
+      exact Nat.mod_eq_of_lt (by omega)
+    have hm : (s.toUSize * 8).toNat = s.toNat * 8 := by
+      rw [USize.toNat_mul, h8, hsU, ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+    rw [USize.toNat_add, h7, hm, ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
   have hhiU : hi.usize.toNat = hi.size := by
     rw [ByteArray.usize, USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt hhi]
-  unfold indSlotByteOkU; rw [decide_eq_true_iff, USize.lt_iff_toNat_lt, hadd, hhiU]
-@[inline] def indSlotOptOkU (hiSz : USize) (s? : @& Option Slot) : Bool :=
-  match s? with | none => true | some s => indSlotByteOkU hiSz s.toUSize
-public theorem indSlotOptOkU_iff {hi : ByteArray} {s? : Option Slot} (hhi : hi.size < USize.size) :
-    indSlotOptOkU hi.usize s? = true ↔ indSlotOptOk hi.size s? = true := by
-  cases s? with | none => simp [indSlotOptOkU, indSlotOptOk] | some s =>
-    simp only [indSlotOptOkU, indSlotOptOk, decide_eq_true_iff]; exact indSlotByteOkU_iff hhi
+  rw [decide_eq_true_iff, USize.lt_iff_toNat_lt, hadd, hhiU]
 def indLinOutDispatch {α : Type} (o : KernelLinOut Nat)
     (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
       (∃ ex, exitOffU = USize.ofNat ex ∧ o = .ok ex hi' mem') → α)
@@ -2305,40 +2329,13 @@ public theorem ind_u32_sub1_eq {f : UInt32} (h0 : ¬ (f == 0) = true) :
   have hpos : 0 < f.toNat := Nat.pos_of_ne_zero fun hz => hne (UInt32.toNat.inj hz)
   rw [UInt32.toNat_sub_of_le _ _ (UInt32.le_iff_toNat_le.mpr (by change 1 ≤ f.toNat; omega))]
   change f.toNat = f.toNat - 1 + 1; omega
-public theorem ind_slotGet_set_self {hi : ByteArray} {s : Slot} {v : UInt64}
-    (hs : Frame.SlotOk hi s) (hhi : hi.size < USize.size)
-    (hs' : Frame.SlotOk (Frame.set hi s v hs hhi) s)
-    (hhi' : (Frame.set hi s v hs hhi).size < USize.size) :
-    Frame.get (Frame.set hi s v hs hhi) s hs' hhi' = v := by
-  unfold Frame.get Frame.set Frame.slotGet Frame.slotSet ld8 st8
-  exact ByteArray.ugetUInt64LE_usetUInt64LE_self hi (Frame.slotOff s) v _
-public theorem ind_slotGet_set_other {hi : ByteArray} {s1 s2 : Slot} {v : UInt64}
-    (hne : s1 ≠ s2) (hs1 : Frame.SlotOk hi s1) (hs2 : Frame.SlotOk hi s2)
-    (hhi : hi.size < USize.size)
-    (hs2' : Frame.SlotOk (Frame.set hi s1 v hs1 hhi) s2)
-    (hhi' : (Frame.set hi s1 v hs1 hhi).size < USize.size) :
-    Frame.get (Frame.set hi s1 v hs1 hhi) s2 hs2' hhi' = Frame.get hi s2 hs2 hhi := by
-  unfold Frame.SlotOk at hs1 hs2; unfold Frame.get Frame.set Frame.slotGet Frame.slotSet ld8 st8
-  rw [ByteArray.ugetUInt64LE_eq_bytes, ByteArray.ugetUInt64LE_eq_bytes]
-  have h1 := Frame.slotOff_toNat s1; have h2 := Frame.slotOff_toNat s2
-  have hneN : s1.toNat ≠ s2.toNat := fun h => hne (UInt16.toNat.inj h)
-  have hst : (Frame.slotOff s1).toNat + 8 ≤ hi.size := by omega
-  have hbyte : ∀ (k : Nat) (hk : k < 8) (h' : (Frame.slotOff s2).toNat + k < _),
-      (hi.usetUInt64LE (Frame.slotOff s1) v hst)[(Frame.slotOff s2).toNat + k]'h' =
-        hi[(Frame.slotOff s2).toNat + k]'(by omega) := fun k hk h' => by
-    rw [ByteArray.getElem_usetUInt64LE]; split; omega; rfl
-  have h0 : ∀ (h' : (Frame.slotOff s2).toNat < _),
-      (hi.usetUInt64LE (Frame.slotOff s1) v hst)[(Frame.slotOff s2).toNat]'h' =
-        hi[(Frame.slotOff s2).toNat]'(by omega) := fun h' => by
-    rw [ByteArray.getElem_usetUInt64LE]; split; omega; rfl
-  rw [h0, hbyte 1 (by omega), hbyte 2 (by omega), hbyte 3 (by omega),
-    hbyte 4 (by omega), hbyte 5 (by omega), hbyte 6 (by omega), hbyte 7 (by omega)]
 public theorem indSetSz_get_self {sz : Nat} {hlim : sz < USize.size} {hi : ByteArray}
     {hsz : hi.size = sz} {s : Slot} {v : UInt64} {hs : s.toNat * 8 + 7 < sz}
     {hs' : Frame.SlotOk (indSetSz sz hlim hi hsz s v hs).1 s}
     {hlim' : (indSetSz sz hlim hi hsz s v hs).1.size < USize.size} :
     Frame.get (indSetSz sz hlim hi hsz s v hs).1 s hs' hlim' = v := by
-  dsimp only [indSetSz]; exact ind_slotGet_set_self ..
+  dsimp only [indSetSz]; unfold Frame.get Frame.set Frame.slotGet Frame.slotSet ld8 st8
+  exact ByteArray.ugetUInt64LE_usetUInt64LE_self hi (Frame.slotOff s) v _
 public theorem indSetSz_get_other {sz : Nat} {hlim : sz < USize.size} {hi : ByteArray}
     {hsz : hi.size = sz} {s1 s2 : Slot} {v : UInt64} (hne : s1 ≠ s2)
     {hs1 : s1.toNat * 8 + 7 < sz} {hs2 : s2.toNat * 8 + 7 < sz}
@@ -2346,8 +2343,21 @@ public theorem indSetSz_get_other {sz : Nat} {hlim : sz < USize.size} {hi : Byte
     {hlim' : (indSetSz sz hlim hi hsz s1 v hs1).1.size < USize.size} :
     Frame.get (indSetSz sz hlim hi hsz s1 v hs1).1 s2 hs2' hlim' =
       Frame.get hi s2 (by unfold Frame.SlotOk; rw [hsz]; exact hs2) (by rw [hsz]; exact hlim) := by
-  dsimp only [indSetSz]
-  exact ind_slotGet_set_other hne _ (by unfold Frame.SlotOk; rw [hsz]; exact hs2) _ hs2' hlim'
+  dsimp only [indSetSz]; unfold Frame.get Frame.set Frame.slotGet Frame.slotSet ld8 st8
+  rw [ByteArray.ugetUInt64LE_eq_bytes, ByteArray.ugetUInt64LE_eq_bytes]
+  have h1 := Frame.slotOff_toNat s1; have h2 := Frame.slotOff_toNat s2
+  have hneN : s1.toNat ≠ s2.toNat := fun h => hne (UInt16.toNat.inj h)
+  have hst : (Frame.slotOff s1).toNat + 8 ≤ hi.size := by omega
+  have hb (k : Nat) (hk : k < 8) (h' : (Frame.slotOff s2).toNat + k < _) :
+      (hi.usetUInt64LE (Frame.slotOff s1) v hst)[(Frame.slotOff s2).toNat + k]'h' =
+        hi[(Frame.slotOff s2).toNat + k]'(by omega) := by
+    rw [ByteArray.getElem_usetUInt64LE]; split; omega; rfl
+  have h0 (h' : (Frame.slotOff s2).toNat < _) :
+      (hi.usetUInt64LE (Frame.slotOff s1) v hst)[(Frame.slotOff s2).toNat]'h' =
+        hi[(Frame.slotOff s2).toNat]'(by omega) := by
+    rw [ByteArray.getElem_usetUInt64LE]; split; omega; rfl
+  rw [h0, hb 1 (by omega), hb 2 (by omega), hb 3 (by omega), hb 4 (by omega), hb 5 (by omega),
+    hb 6 (by omega), hb 7 (by omega)]
 public theorem ind_vis_add_ne {vis0 : UInt64} {k : Nat} (hk1 : 1 ≤ k) (hk2 : k ≤ 65536) :
     vis0 + UInt64.ofNat k ≠ vis0 := by
   intro heq; have h := congrArg UInt64.toNat heq
@@ -2364,6 +2374,8 @@ public theorem ind_u64_add1_dec {i lim : UInt64} (hnw : i < 0xffffffffffffffff)
   have hstep : (i + 1).toNat = i.toNat + 1 := by
     rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl]; exact Nat.mod_eq_of_lt (by omega)
   have hltN : (i + 1).toNat < lim.toNat := hlt; omega
+end
+public section
 def indU32U8IdxFast (idx32 hasOff : Bool) (cmpKind : UInt8)
     (arr tbl off lim imm sz : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64) (i : UInt64) : UInt64 :=
@@ -2388,7 +2400,7 @@ decreasing_by
   have _ : (i + 1).toNat = i.toNat + 1 := by rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
   have _ : (i + 1).toNat < lim.toNat := by assumption
   omega
-def IndU32U8IdxSpec (idx32 hasOff : Bool) (cmpKind : UInt8)
+@[expose] def IndU32U8IdxSpec (idx32 hasOff : Bool) (cmpKind : UInt8)
     (arr tbl off lim imm sz : UInt64) (mem : ByteArray)
     (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64) (i iF : UInt64) : Prop :=
   let aF := indU32Addr arr (if hasOff then off + iF else iF)
@@ -2422,72 +2434,65 @@ public theorem indU32U8IdxFast_spec (idx32 hasOff : Bool) (cmpKind : UInt8)
   have hmaxNe : (0xffffffffffffffff : UInt64) ≠ lim := fun h => by
     have := congrArg UInt64.toNat h
     have : lim.toNat < (0xffffffffffffffff : UInt64).toNat := hlimMax; omega
-  have mkFail : indU32U8Core idx32 hasOff cmpKind arr tbl off lim imm mem hsz i = none →
+  have mkFail (hN : indU32U8Core idx32 hasOff cmpKind arr tbl off lim imm mem hsz i = none) :
       IndU32U8IdxSpec idx32 hasOff cmpKind arr tbl off lim imm sz mem hsz hszEq i
-        0xffffffffffffffff := fun hN =>
+        0xffffffffffffffff :=
     ⟨fun h => absurd h hmaxNotLt, fun h => absurd h hmaxNotLt, fun h => absurd h hmaxNotLt,
      fun h => absurd h hmaxNe, fun h => absurd h hmaxNe, fun h => absurd h hmaxNe, fun _ _ => hN⟩
   rw [indU32U8IdxFast]; dsimp only
-  by_cases h4 : indAddr4Ok sz (indU32Addr arr (if hasOff then off + i else i)) = true
-  · rw [dite_eq_left h4]
-    by_cases h1 : indAddr1Ok sz (tbl + ld4 mem
-        (indU32Addr arr (if hasOff then off + i else i)).toUSize
-        (indAddr4Ok_lt hsz (hszEq ▸ h4)) hsz) = true
-    · rw [dite_eq_left h1]
-      by_cases hhit : indU8Hit cmpKind imm (ld1 mem
-          (tbl + ld4 mem (indU32Addr arr (if hasOff then off + i else i)).toUSize
-            (indAddr4Ok_lt hsz (hszEq ▸ h4)) hsz).toUSize
-          (indAddr1Ok_lt hsz (hszEq ▸ h1))) = true
-      · rw [ite_eq_left hhit]
-        have hiNe : i ≠ lim := fun h => by
-          have : i.toNat < lim.toNat := hlti; rw [h] at this; omega
-        refine ⟨fun _ => h4, fun _ _ => h1, fun _ _ _ => ?_,
-          fun h => absurd h hiNe, fun h => absurd h hiNe, fun h => absurd h hiNe,
-          fun h => absurd hlti h⟩
-        rw [indU32U8Core, dite_eq_left (hszEq ▸ h4), dite_eq_left (hszEq ▸ h1), ite_eq_left hhit]
-      · rw [ite_eq_right hhit]
-        by_cases hnw : (if idx32 then i < 0xffffffff else i < 0xffffffffffffffff)
-        · rw [dite_eq_left hnw]
-          have hno : i.toNat + 1 < 2 ^ 64 := by
-            have : i.toNat < lim.toNat := hlti
-            have : lim.toNat < 0xffffffffffffffff := hlimMax; omega
-          have hstep : (i + 1).toNat = i.toNat + 1 := by
-            rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
-          by_cases hlt : i + 1 < lim
-          · rw [ite_eq_left hlt]
-            have hrec := indU32U8IdxFast_spec idx32 hasOff cmpKind arr tbl off lim imm sz mem
-              hsz hszEq (i + 1) hlt hlimMax
-            have hcore : indU32U8Core idx32 hasOff cmpKind arr tbl off lim imm mem hsz i =
-                indU32U8Core idx32 hasOff cmpKind arr tbl off lim imm mem hsz (i + 1) := by
-              conv => lhs; rw [indU32U8Core]
-              rw [dite_eq_left (hszEq ▸ h4), dite_eq_left (hszEq ▸ h1), ite_eq_right hhit,
-                dite_eq_left hnw, dite_eq_left hlt]
-            unfold IndU32U8IdxSpec at hrec ⊢; rw [hcore]; exact hrec
-          · rw [ite_eq_right hlt]
-            have h1' : i.toNat < lim.toNat := hlti; have h2' : ¬ (i + 1).toNat < lim.toNat := hlt
-            have hi1Eq : i + 1 = lim := UInt64.toNat.inj (by omega)
-            have hsub : lim - 1 = i := UInt64.toNat.inj (by
-              rw [UInt64.toNat_sub_of_le lim 1 (UInt64.le_iff_toNat_le.mpr (by
-                change 1 ≤ lim.toNat; omega))]
-              change lim.toNat - 1 = i.toNat; omega)
-            rw [hi1Eq]; have hnotLt : ¬ (lim < lim) := Nat.lt_irrefl _
-            refine ⟨fun h => absurd h hnotLt, fun h => absurd h hnotLt, fun h => absurd h hnotLt,
-              fun _ => hsub ▸ h4, fun _ _ => hsub ▸ h1, fun _ _ _ => ?_,
-              fun _ hne => absurd rfl hne⟩
-            rw [indU32U8Core, dite_eq_left (hszEq ▸ h4), dite_eq_left (hszEq ▸ h1),
-              ite_eq_right hhit, dite_eq_left hnw, dite_eq_right hlt, hi1Eq]; simp only [hsub]
-        · rw [dite_eq_right hnw]
-          exact mkFail (by rw [indU32U8Core, dite_eq_left (hszEq ▸ h4), dite_eq_left (hszEq ▸ h1),
-            ite_eq_right hhit, dite_eq_right hnw])
-    · rw [dite_eq_right h1]
-      exact mkFail (by rw [indU32U8Core, dite_eq_left (hszEq ▸ h4), dite_eq_right (hszEq ▸ h1)])
+  by_cases h4 : indAddr4Ok sz (indU32Addr arr (if hasOff then off + i else i)) = true; rotate_left
   · rw [dite_eq_right h4]; exact mkFail (by rw [indU32U8Core, dite_eq_right (hszEq ▸ h4)])
+  rw [dite_eq_left h4]
+  by_cases h1 : indAddr1Ok sz (tbl + ld4 mem (indU32Addr arr
+      (if hasOff then off + i else i)).toUSize
+      (indAddr4Ok_lt hsz (hszEq ▸ h4)) hsz) = true; rotate_left
+  · rw [dite_eq_right h1]
+    exact mkFail (by rw [indU32U8Core, dite_eq_left (hszEq ▸ h4), dite_eq_right (hszEq ▸ h1)])
+  rw [dite_eq_left h1]
+  by_cases hhit : indU8Hit cmpKind imm (ld1 mem (tbl + ld4 mem
+      (indU32Addr arr (if hasOff then off + i else i)).toUSize
+      (indAddr4Ok_lt hsz (hszEq ▸ h4)) hsz).toUSize (indAddr1Ok_lt hsz (hszEq ▸ h1))) = true
+  · rw [ite_eq_left hhit]
+    have hiNe : i ≠ lim := fun h => by have : i.toNat < lim.toNat := hlti; rw [h] at this; omega
+    refine ⟨fun _ => h4, fun _ _ => h1, fun _ _ _ => ?_, fun h => absurd h hiNe,
+      fun h => absurd h hiNe, fun h => absurd h hiNe, fun h => absurd hlti h⟩
+    rw [indU32U8Core, dite_eq_left (hszEq ▸ h4), dite_eq_left (hszEq ▸ h1), ite_eq_left hhit]
+  rw [ite_eq_right hhit]
+  by_cases hnw : (if idx32 then i < 0xffffffff else i < 0xffffffffffffffff); rotate_left
+  · rw [dite_eq_right hnw]
+    exact mkFail (by rw [indU32U8Core, dite_eq_left (hszEq ▸ h4), dite_eq_left (hszEq ▸ h1),
+      ite_eq_right hhit, dite_eq_right hnw])
+  rw [dite_eq_left hnw]
+  have hno : i.toNat + 1 < 2 ^ 64 := by
+    have : i.toNat < lim.toNat := hlti; have : lim.toNat < 0xffffffffffffffff := hlimMax; omega
+  have hstep : (i + 1).toNat = i.toNat + 1 := by rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
+  by_cases hlt : i + 1 < lim
+  · rw [ite_eq_left hlt]
+    have hrec := indU32U8IdxFast_spec idx32 hasOff cmpKind arr tbl off lim imm sz mem hsz hszEq
+      (i + 1) hlt hlimMax
+    have hcore : indU32U8Core idx32 hasOff cmpKind arr tbl off lim imm mem hsz i =
+        indU32U8Core idx32 hasOff cmpKind arr tbl off lim imm mem hsz (i + 1) := by
+      conv => lhs; rw [indU32U8Core]
+      rw [dite_eq_left (hszEq ▸ h4), dite_eq_left (hszEq ▸ h1), ite_eq_right hhit,
+        dite_eq_left hnw, dite_eq_left hlt]
+    unfold IndU32U8IdxSpec at hrec ⊢; rw [hcore]; exact hrec
+  · rw [ite_eq_right hlt]
+    have h1' : i.toNat < lim.toNat := hlti; have h2' : ¬ (i + 1).toNat < lim.toNat := hlt
+    have hi1Eq : i + 1 = lim := UInt64.toNat.inj (by omega)
+    have hsub : lim - 1 = i := UInt64.toNat.inj (by
+      rw [UInt64.toNat_sub_of_le lim 1 (UInt64.le_iff_toNat_le.mpr (by
+        change 1 ≤ lim.toNat; omega))]; change lim.toNat - 1 = i.toNat; omega)
+    rw [hi1Eq]; have hnotLt : ¬ (lim < lim) := Nat.lt_irrefl _
+    refine ⟨fun h => absurd h hnotLt, fun h => absurd h hnotLt, fun h => absurd h hnotLt,
+      fun _ => hsub ▸ h4, fun _ _ => hsub ▸ h1, fun _ _ _ => ?_, fun _ hne => absurd rfl hne⟩
+    rw [indU32U8Core, dite_eq_left (hszEq ▸ h4), dite_eq_left (hszEq ▸ h1),
+      ite_eq_right hhit, dite_eq_left hnw, dite_eq_right hlt, hi1Eq]; simp only [hsub]
 termination_by lim.toNat - i.toNat
 decreasing_by
-  have _ : i.toNat < lim.toNat := hlti
+  have _ : i.toNat < lim.toNat := hlti; have _ : (i + 1).toNat < lim.toNat := hlt
   have _ : lim.toNat < (0xffffffffffffffff : UInt64).toNat := hlimMax
   have _ : (i + 1).toNat = i.toNat + 1 := by
     rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl]; exact Nat.mod_eq_of_lt (by omega)
-  have _ : (i + 1).toNat < lim.toNat := hlt; omega
+  omega
 end
 end LeanQbe.T.FastInterp

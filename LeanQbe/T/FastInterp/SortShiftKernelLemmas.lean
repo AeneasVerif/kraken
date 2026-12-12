@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.FastInterp.SortShiftKernel
 public import LeanQbe.T.FastInterp.KernelProofBase
-import LeanQbe.T.FastInterp.KernelMatchKit
 
 /-!
 # Soundness & Refinement Proofs for `SortShiftKernel` (`LeanQbe.T.FastInterp.SortShiftKernelLemmas`)
@@ -21,6 +20,9 @@ namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T LeanQbe.T.Native
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 private theorem ss_and_all1 (x : UInt64) : x &&& 0xffffffffffffffff = x :=
   UInt64.toNat.inj (by
@@ -54,22 +56,6 @@ private theorem ss_add_mask_eq_sub1 (x m : UInt64)
       rw [hmask]
       change (x.toNat + (2 ^ 64 - 1)) % 2 ^ 64 = x.toNat - 1
       omega
-
-private theorem sortDec1?_eq {i : Instr} {d a : Slot} {m : UInt64}
-    (h : sortDec1? i = some (d, a, m)) :
-    i = .subI d a 1 m ∨ (i = .addI d a m m ∧ (m = 0xffffffff ∨ m = 0xffffffffffffffff)) := by
-  induction i <;> try exact km_none_elim h
-  · rename_i d' a' imm' m'
-    dsimp only [sortDec1?] at h
-    obtain ⟨hc, hq⟩ := km_ite_some h
-    cases hq
-    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
-    exact Or.inr ⟨by rw [hc.1], hc.2⟩
-  · rename_i d' a' k' m'
-    dsimp only [sortDec1?] at h
-    obtain ⟨rfl, hq⟩ := km_eq1 h
-    cases hq
-    exact Or.inl rfl
 
 private theorem sortCommArg?_spec {a b key out : Slot}
     (h : sortCommArg? a b key = some out) :
@@ -456,21 +442,21 @@ private theorem step_st4x0 {P : Prog} {fn : FnInfo} {slice : Array Instr}
   exact st4_off_congr (congrArg UInt64.toUSize hAddr) hfit' hfit
 
 /-- Extracted single-iteration contract for a validated insertion-sort `SortShiftDesc`. -/
-private structure SortShiftContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
-    (desc : SortShiftDesc) : Prop where
-  heapNone : desc.heapSiftUp? = none
-  exitLiveSz : (liveIn.getD desc.exitOff #[]).size = fn.numSlots.toNat
-  sJLt : desc.sJ.toNat < fn.numSlots.toNat
-  sBaseLt : desc.sBase.toNat < fn.numSlots.toNat
-  sValLt : desc.sVal.toNat < fn.numSlots.toNat
-  sKeyLt : desc.sKey.toNat < fn.numSlots.toNat
-  sJNeBase : desc.sJ ≠ desc.sBase
-  sJNeVal : desc.sJ ≠ desc.sVal
-  sJNeKey : desc.sJ ≠ desc.sKey
-  sBaseNeVal : desc.sBase ≠ desc.sVal
-  sBaseNeKey : desc.sBase ≠ desc.sKey
-  sValNeKey : desc.sVal ≠ desc.sKey
-  iter : ∀ (pc : USize) (hi mem : ByteArray) (lim : UInt64)
+private def SortShiftContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
+    (desc : SortShiftDesc) : Prop :=
+  desc.heapSiftUp? = none ∧
+  (liveIn.getD desc.exitOff #[]).size = fn.numSlots.toNat ∧
+  desc.sJ.toNat < fn.numSlots.toNat ∧
+  desc.sBase.toNat < fn.numSlots.toNat ∧
+  desc.sVal.toNat < fn.numSlots.toNat ∧
+  desc.sKey.toNat < fn.numSlots.toNat ∧
+  desc.sJ ≠ desc.sBase ∧
+  desc.sJ ≠ desc.sVal ∧
+  desc.sJ ≠ desc.sKey ∧
+  desc.sBase ≠ desc.sVal ∧
+  desc.sBase ≠ desc.sKey ∧
+  desc.sVal ≠ desc.sKey ∧
+  (∀ (pc : USize) (hi mem : ByteArray) (lim : UInt64)
       (hsz : mem.size < USize.size) (_hhi : hi.size < USize.size)
       (_hns : fn.numSlots.toNat * 8 ≤ hi.size)
       (_hpc : pc.toNat = fn.entry.toNat + desc.headerOff)
@@ -529,10 +515,8 @@ private structure SortShiftContract (P : Prog) (fn : FnInfo) (liveIn : Array (Ar
             getSlotD hiE desc.sJ = j1 ∧
             (∀ u : Slot, u.toNat < fn.numSlots.toNat → u ≠ desc.sJ →
               (liveIn.getD desc.exitOff #[]).getD u.toNat false = true →
-              getSlotD hiE u = getSlotD hi u)
+              getSlotD hiE u = getSlotD hi u))
 
-
-set_option smartUnfolding false in
 private theorem checkSortShiftInsAt_contract {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {desc : SortShiftDesc}
     (hwf : Prog.wf P = true)
@@ -540,50 +524,15 @@ private theorem checkSortShiftInsAt_contract {P : Prog} {fn : FnInfo} {slice : A
       P.code[fn.entry.toNat + k]? = slice[k]?)
     (hchk : checkSortShiftInsAt fn slice liveIn st = some desc) :
     SortShiftContract P fn liveIn desc := by
-  unfold checkSortShiftInsAt at hchk
+  refine checkSortShiftInsAt_unpack hchk fun sJ0 sBase1 sVal3 sKey10 tA0 tA1 a1 b1
+      tV5 tV6d tV7d a7 b7 tK9 sh exitPc backPc hst11 heLe
+      hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hs8 hs9 hs10 hm1 hm7 hcond hdEq => ?_
+  rw [hdEq]
   focus
-    obtain ⟨hpreF, hchk⟩ := km_ite_none hchk
-    have hst11 : st + 11 < slice.size := by
-      simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-    revert hchk
-    km_pg slice[st]?, kmShlI3, kmShlI3_eq => ⟨tA0, sJ0⟩, hs0
-    km_pg slice[st + 1]?, kmAddM64, kmAddM64_eq => ⟨tA1, a1, b1⟩, hs1
-    km_pg slice[st + 2]?, kmAny, kmAny_eq => ins2, hs2Raw
-    km_pg slice[st + 3]?, kmSt8, kmSt8_eq => ⟨sVal3, tA3⟩, hs3
-    km_pg slice[st + 4]?, kmJeqI0, kmJeqI0_eq => ⟨sJ4, exitPc⟩, hs4
-    km_pg slice[st + 5]?, kmAny, kmAny_eq => ins5, hs5Raw
-    km_pg slice[st + 6]?, kmShlI3, kmShlI3_eq => ⟨tV6d, tV6s⟩, hs6
-    km_pg slice[st + 7]?, kmAddM64, kmAddM64_eq => ⟨tV7d, a7, b7⟩, hs7
-    km_pg slice[st + 8]?, kmLd8_64, kmLd8_64_eq => ⟨sVal8, tV8⟩, hs8
-    km_pg slice[st + 9]?, kmLshrI, kmLshrI_eq => ⟨tK9, sVal9, sh⟩, hs9
-    km_pg slice[st + 10]?, kmJult, kmJult_eq => ⟨sKey10, tK10, backPc⟩, hs10
-    intro hchk
-    obtain ⟨⟨sJ2d, sJ2s, m2⟩, hd2, hchk⟩ := km_opt_bind hchk
-    obtain ⟨⟨tV5, sJ5, m5⟩, hd5, hchk⟩ := km_opt_bind hchk
-    obtain ⟨sBase1, hm1, hchk⟩ := km_opt_bind hchk
-    obtain ⟨sBase7, hm7, hchk⟩ := km_opt_bind hchk
-    obtain ⟨hmLe, hchk⟩ := km_ite_bind hchk
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hmLe
-    rcases hmLe with ⟨⟨rfl, rfl⟩, heLe⟩
-    have hs2 : slice[st + 2]? = some (.subI sJ2d sJ2s 1 0xffffffffffffffff) ∨
-        slice[st + 2]? = some (.addI sJ2d sJ2s 0xffffffffffffffff 0xffffffffffffffff) := by
-      rcases sortDec1?_eq hd2 with rfl | ⟨rfl, _⟩
-      · exact Or.inl hs2Raw
-      · exact Or.inr hs2Raw
-    have hs5 : slice[st + 5]? = some (.subI tV5 sJ5 1 0xffffffffffffffff) ∨
-        slice[st + 5]? = some (.addI tV5 sJ5 0xffffffffffffffff 0xffffffffffffffff) := by
-      rcases sortDec1?_eq hd5 with rfl | ⟨rfl, _⟩
-      · exact Or.inl hs5Raw
-      · exact Or.inr hs5Raw
-    obtain ⟨hcond, hchkEq⟩ := km_ite_some hchk; rw [← hchkEq]
     simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
       List.all_cons, List.all_nil, Bool.and_true, Bool.not_eq_true'] at hcond
-    rcases hcond with ⟨⟨⟨⟨⟨hPcs, hRegs⟩, hBds⟩, hCoreD⟩, hTmpD⟩, hDead⟩
+    rcases hcond with ⟨⟨⟨⟨hPcs, hBds⟩, hCoreD⟩, hTmpD⟩, hDead⟩
     rcases hPcs with ⟨⟨⟨hFall, hExLt⟩, hBackPc⟩, hExSz⟩
-    rcases hRegs with
-      ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hJ2d, hJ2s⟩, hJ4⟩, hJ5⟩, hA3⟩, hB7⟩, hV6s⟩, hV8⟩, hV8v⟩, hV9⟩, hK10⟩, _hShLt⟩
-    subst sJ2d; subst sJ2s; subst sJ4; subst sJ5; subst tA3; subst sBase7
-    subst tV6s; subst tV8; subst sVal8; subst sVal9; subst tK10
     rcases hBds with ⟨hJLt, hBLt, hVLt, hKLt, htA0Lt, htA1Lt, htV5Lt, htV6Lt, htV7Lt, htK9Lt⟩
     rcases hCoreD with ⟨⟨⟨⟨⟨hJB, hJV⟩, hJK⟩, hBV⟩, hBK⟩, hVK⟩
     rcases hTmpD with
@@ -824,22 +773,12 @@ private theorem checkSortShiftInsAt_contract {P : Prog} {fn : FnInfo} {slice : A
       · rename_i hlt
         have hlt' : ¬ getSlotD hi9 sKey10 < getSlotD hi9 tK9 := by rw [hKey9, hK9_9]; exact hlt
         simp only [hlt', ↓reduceIte] at st10 hpc11
-        unfold sortShiftFallOk at hFall
-        rw [Bool.or_eq_true, beq_iff_eq] at hFall
-        rcases hFall with hEq11 | hJmp11
+        rcases sortShiftFallOk_spec hFall with hEq11 | hj11
         · refine ⟨_, hi9, by rw [hpc11, ← hEq11], h09.trans st10, hsz9, hJ9,
             fun u _ huJ hlv => hPres9 u huJ hlv⟩
-        · cases hj11 : slice[st + 11]? with
-          | none => rw [hj11] at hJmp11; cases hJmp11
-          | some ins11 =>
-            rw [hj11] at hJmp11
-            cases ins11 with
-            | jmp ex2 =>
-              have hJmpEq : ex2 = exitPc := beq_iff_eq.mp hJmp11; subst hJmpEq
-              obtain ⟨st11, hpc12⟩ := step_jmp hcode hj11 hpc11 (hmem1Sz ▸ hsz) hhi9
-              refine ⟨ex2.toUSize, hi9, by rw [hpc12, Nat.add_sub_of_le heLe],
-                (h09.trans st10).trans st11, hsz9, hJ9, fun u _ huJ hlv => hPres9 u huJ hlv⟩
-            | _ => cases hJmp11
+        · obtain ⟨st11, hpc12⟩ := step_jmp hcode hj11 hpc11 (hmem1Sz ▸ hsz) hhi9
+          refine ⟨exitPc.toUSize, hi9, by rw [hpc12, Nat.add_sub_of_le heLe],
+            (h09.trans st10).trans st11, hsz9, hJ9, fun u _ huJ hlv => hPres9 u huJ hlv⟩
 
 private theorem sortShiftCore_steps {P : Prog} {fn : FnInfo} {liveIn : Array (Array Bool)}
     {desc : SortShiftDesc} (hc : SortShiftContract P fn liveIn desc)
@@ -866,7 +805,8 @@ private theorem sortShiftCore_steps {P : Prog} {fn : FnInfo} {liveIn : Array (Ar
   | zero => intro _ _ _ _ _ _ _ _ hjPos _ hfuel; omega
   | succ m ih =>
     intro pc hi mem hsz hhi hns hpc hfit hjPos hjLt hfuel
-    have hstep := hc.iter pc hi mem lim hsz hhi hns hpc hfit hjPos hjLt
+    have hstep :=
+      hc.2.2.2.2.2.2.2.2.2.2.2.2 pc hi mem lim hsz hhi hns hpc hfit hjPos hjLt
     dsimp only at hstep
     unfold sortShiftCore
     split at hstep
@@ -924,10 +864,10 @@ private theorem sortShiftCore_steps {P : Prog} {fn : FnInfo} {liveIn : Array (Ar
 /-! ## Binary Max-Heap Sift-Up Soundness (`checkHeapSiftUpAt_sound`) -/
 
 /-- Extracted single-iteration contract for a validated `HeapSiftUpDesc`. -/
-private structure HeapSiftUpContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
-    (d : HeapSiftUpDesc) : Prop where
-  exitLiveSz : (liveIn.getD d.exitOff #[]).size = fn.numSlots.toNat
-  iter : ∀ (pc : USize) (hi mem : ByteArray) (hpLim : UInt64)
+private def HeapSiftUpContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
+    (d : HeapSiftUpDesc) : Prop :=
+  (liveIn.getD d.exitOff #[]).size = fn.numSlots.toNat ∧
+  (∀ (pc : USize) (hi mem : ByteArray) (hpLim : UInt64)
       (hsz : mem.size < USize.size) (_hhi : hi.size < USize.size)
       (_hns : fn.numSlots.toNat * 8 ≤ hi.size)
       (_hpc : pc.toNat = fn.entry.toNat + d.headerOff)
@@ -1012,14 +952,8 @@ private structure HeapSiftUpContract (P : Prog) (fn : FnInfo) (liveIn : Array (A
               getSlotD hiN d.sVsc = vsc ∧
               (∀ u : Slot, u.toNat < fn.numSlots.toNat → u ≠ d.sPp →
                 (liveIn.getD d.exitOff #[]).getD u.toNat false = true →
-                getSlotD hiN u = getSlotD hi u)
+                getSlotD hiN u = getSlotD hi u))
 
-private theorem sort_opt_bind {α β : Type} {o : Option α} {f : α → Option β} {d : β}
-    (h : (match o with | some v => f v | none => none) = some d) :
-    ∃ v, o = some v ∧ f v = some d := by
-  cases o with | none => cases h | some v => exact ⟨v, rfl, h⟩
-
-set_option smartUnfolding false in
 private theorem checkHeapSiftUpAt_contract {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {d : HeapSiftUpDesc}
     (hwf : Prog.wf P = true)
@@ -1027,50 +961,15 @@ private theorem checkHeapSiftUpAt_contract {P : Prog} {fn : FnInfo} {slice : Arr
       P.code[fn.entry.toNat + k]? = slice[k]?)
     (hchk : checkHeapSiftUpAt fn slice liveIn st = some d) :
     HeapSiftUpContract P fn liveIn d := by
-  unfold checkHeapSiftUpAt at hchk
+  refine checkHeapSiftUpAt_unpack hchk fun sP2 sPp4 sPv0 sHp2 sPs3 sSc0 sNvars8 sVsc1
+      tSc0 tSub5 tNext6 subMask restorePc exitPc backPc hst11 heRest heExit
+      hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hs8 hs9 hs10 hs11 hsRest hcond hdEq => ?_
+  rw [hdEq]
   focus
-    obtain ⟨hpreF, hchk⟩ := km_ite_none hchk
-    have hst11 : st + 11 < slice.size := by
-      simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-    revert hchk
-    km_pg slice[st]?, kmLd8x0, kmLd8x0_eq => ⟨tSc0, sSc0, sPv0⟩, hs0
-    km_pg slice[st + 1]?, kmJuge, kmJuge_eq => ⟨tSc1, sVsc1, restorePc⟩, hs1
-    km_pg slice[st + 2]?, kmSt4x0, kmSt4x0_eq => ⟨sPv2, sHp2, sP2⟩, hs2
-    km_pg slice[st + 3]?, kmSt4x0, kmSt4x0_eq => ⟨sP3, sPs3, sPv3⟩, hs3
-    km_pg slice[st + 4]?, kmJeqI0, kmJeqI0_eq => ⟨sPp4, exitPc⟩, hs4
-    km_pg slice[st + 5]?, kmAny, kmAny_eq => ins5, hs5Raw
-    km_pg slice[st + 6]?, kmLshrI1, kmLshrI1_eq => ⟨tNext6, tSub6⟩, hs6
-    km_pg slice[st + 7]?, kmLd4x0, kmLd4x0_eq => ⟨sPv7, sHp7, tNext7⟩, hs7
-    km_pg slice[st + 8]?, kmJuge, kmJuge_eq => ⟨sPv8, sNvars8, exitPc2⟩, hs8
-    km_pg slice[st + 9]?, kmMov, kmMov_eq => ⟨sP9, sPp9⟩, hs9
-    km_pg slice[st + 10]?, kmMov, kmMov_eq => ⟨sPp10, tNext10⟩, hs10
-    km_pg slice[st + 11]?, kmJmp, kmJmp_eq => backPc, hs11
-    intro hchk
-    obtain ⟨⟨tSub5, sPp5, subMask⟩, hd5, hchk⟩ := sort_opt_bind hchk
-    have hs5 : slice[st + 5]? = some (.subI tSub5 sPp5 1 subMask) ∨
-        (slice[st + 5]? = some (.addI tSub5 sPp5 subMask subMask) ∧
-          (subMask = 0xffffffff ∨ subMask = 0xffffffffffffffff)) := by
-      rcases sortDec1?_eq hd5 with rfl | ⟨rfl, hm⟩
-      · exact Or.inl hs5Raw
-      · exact Or.inr ⟨hs5Raw, hm⟩
-    obtain ⟨heLe, hchk⟩ := km_ite_bind hchk
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at heLe
-    rcases heLe with ⟨heRest, heExit⟩
-    revert hchk
-    km_pg slice[restorePc.toNat - fn.entry.toNat]?, kmMov, kmMov_eq => ⟨sPpR, sPR⟩, hsRest
-    intro hchk
-    obtain ⟨hcond, hchkEq⟩ := km_ite_some hchk; rw [← hchkEq]
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
       List.all_cons, List.all_nil, Bool.and_true, Bool.not_eq_true'] at hcond
-    rcases hcond with ⟨⟨⟨⟨⟨⟨hPcs, hMask⟩, hRegs⟩, hBds⟩, hRoD⟩, hCoreD⟩, hDead⟩
-    rcases hPcs with ⟨⟨⟨⟨⟨hExPc2, hBackPc⟩, hRestLt⟩, hExLt⟩, hRestFall⟩, hExSz⟩
-    rcases hRegs with
-      ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hSc1, hPv2⟩, hPv3⟩, hPv7⟩, hPv8⟩, hP3⟩, hP9⟩, hPR⟩, hHp7⟩,
-        hPp5⟩, hPp9⟩, hPp10⟩, hPpR⟩, hSub6⟩, hNext7⟩, hNext10⟩
-    subst exitPc2; subst tSc1; subst sPv2; subst sPv3; subst sPv7; subst sPv8
-    subst sP3; subst sP9; subst sPR; subst sHp7
-    subst sPp5; subst sPp9; subst sPp10; subst sPpR
-    subst tSub6; subst tNext7; subst tNext10
+    rcases hcond with ⟨⟨⟨⟨⟨hPcs, hMask⟩, hBds⟩, hRoD⟩, hCoreD⟩, hDead⟩
+    rcases hPcs with ⟨⟨⟨⟨hBackPc, hRestLt⟩, hExLt⟩, hRestFall⟩, hExSz⟩
     rcases hBds with
       ⟨hPLt, hPpLt, hPvLt, hHpLt, hPsLt, hScLt, hNvLt, hVscLt, htScLt, htSubLt, htNextLt⟩
     rcases hRoD with
@@ -1129,13 +1028,9 @@ private theorem checkHeapSiftUpAt_contract {P : Prog} {fn : FnInfo} {slice : Arr
           restorePc.toUSize.toNat = fn.entry.toNat + (restorePc.toNat - fn.entry.toNat) := by
         rw [hpc2, Nat.add_sub_of_le heRest]
       have hRest1Lt : restorePc.toNat - fn.entry.toNat + 1 < slice.size := by
-        unfold heapRestoreFallOk at hRestFall
-        rw [Bool.or_eq_true, beq_iff_eq] at hRestFall
-        rcases hRestFall with hEq | hJmp
+        rcases heapRestoreFallOk_spec hRestFall with hEq | hj
         · omega
-        · cases hj : slice[restorePc.toNat - fn.entry.toNat + 1]? with
-          | none => rw [hj] at hJmp; cases hJmp
-          | some _ => exact Nat.lt_of_not_ge fun h => by simp [Array.getElem?_eq_none h] at hj
+        · exact (Array.getElem?_eq_some_iff.mp hj).1
       have oksPp_1 : Frame.SlotOk hi1 sPp4 := slotOk_of_lt hns1 hPpLt
       have oksP_1 : Frame.SlotOk hi1 sP2 := slotOk_of_lt hns1 hPLt
       have hP1 : getSlotD hi1 sP2 = p := getSlotD_set_ne oktSc_0 hhi htScP.symm
@@ -1151,22 +1046,12 @@ private theorem checkHeapSiftUpAt_contract {P : Prog} {fn : FnInfo} {slice : Arr
           (liveIn.getD (exitPc.toNat - fn.entry.toNat) #[]).getD u.toNat false = true →
           getSlotD hiR u = getSlotD hi u := fun u _ huPp hlv => by
         rw [getSlotD_set_ne oksPp_1 hhi1 huPp]; exact hPres1 u hlv
-      unfold heapRestoreFallOk at hRestFall
-      rw [Bool.or_eq_true, beq_iff_eq] at hRestFall
-      rcases hRestFall with hEq | hJmp
+      rcases heapRestoreFallOk_spec hRestFall with hEq | hj
       · refine ⟨restorePc.toUSize + 1, hiR, by rw [hpcR1, ← hEq],
           (st0.trans st1).trans hstR', hszR, hPpR_val, hPresR⟩
-      · cases hj : slice[restorePc.toNat - fn.entry.toNat + 1]? with
-        | none => rw [hj] at hJmp; cases hJmp
-        | some insJ =>
-          rw [hj] at hJmp
-          cases insJ with
-          | jmp ex2 =>
-            have hJmpEq : ex2 = exitPc := beq_iff_eq.mp hJmp; subst hJmpEq
-            obtain ⟨stJ, hpcJ⟩ := step_jmp hcode hj hpcR1 hsz hhiR
-            refine ⟨ex2.toUSize, hiR, by rw [hpcJ, Nat.add_sub_of_le heExit],
-              ((st0.trans st1).trans hstR').trans stJ, hszR, hPpR_val, hPresR⟩
-          | _ => cases hJmp
+      · obtain ⟨stJ, hpcJ⟩ := step_jmp hcode hj hpcR1 hsz hhiR
+        refine ⟨exitPc.toUSize, hiR, by rw [hpcJ, Nat.add_sub_of_le heExit],
+          ((st0.trans st1).trans hstR').trans stJ, hszR, hPpR_val, hPresR⟩
     · -- Branch 2: psc < vsc
       rename_i hltSc
       have hlt1 : ¬ getSlotD hi1 sVsc1 ≤ getSlotD hi1 tSc0 := by
@@ -1445,7 +1330,7 @@ private theorem heapSiftUpCore_steps {P : Prog} {fn : FnInfo} {liveIn : Array (A
     have hppZ : getSlotD hi d.sPp = 0 := UInt64.toNat.inj (by change _ = 0; omega)
     have hppBeq : (getSlotD hi d.sPp == 0) = true := beq_iff_eq.mpr hppZ
     have hstep :=
-      hc.iter pc hi mem hpLim hsz hhi hns hpc hHpFit hPsFit hScFit hpLt hppLt hpp32 hpvLt
+      hc.2 pc hi mem hpLim hsz hhi hns hpc hHpFit hPsFit hScFit hpLt hppLt hpp32 hpvLt
     dsimp only at hstep
     unfold heapSiftUpCore
     split at hstep
@@ -1458,7 +1343,7 @@ private theorem heapSiftUpCore_steps {P : Prog} {fn : FnInfo} {liveIn : Array (A
   | succ m ih =>
     intro pc hi mem hsz hhi hns hpc hHpFit hPsFit hScFit hpLt hppLt hpp32 hpvLt hfuel
     have hstep :=
-      hc.iter pc hi mem hpLim hsz hhi hns hpc hHpFit hPsFit hScFit hpLt hppLt hpp32 hpvLt
+      hc.2 pc hi mem hpLim hsz hhi hns hpc hHpFit hPsFit hScFit hpLt hppLt hpp32 hpvLt
     dsimp only at hstep
     unfold heapSiftUpCore
     split at hstep
@@ -1636,7 +1521,7 @@ private theorem checkHeapSiftUpAt_sound {P : Prog} {fn : FnInfo} {slice : Array 
         rw [hszSet]; exact hns
       have hhiSet : (Frame.set hi d.sPp ppFinal hs.2.1 hhi).size < USize.size := by
         rw [hszSet]; exact hhi
-      refine ⟨hc.exitLiveSz, hszE ▸ hns, hszE ▸ hhi, hnsSet, hhiSet, ?_⟩
+      refine ⟨hc.1, hszE ▸ hns, hszE ▸ hhi, hnsSet, hhiSet, ?_⟩
       intro s hsLt hlv hA hB hszA hszB
       rw [← getSlotD_eq hA hszA, ← getSlotD_eq hB hszB]
       by_cases heq : s = d.sPp
@@ -1680,12 +1565,13 @@ public theorem checkSortShiftAt_sound {P : Prog} {fn : FnInfo} {slice : Array In
     rw [hIns] at hchk
     injection hchk with hdEq; subst dIns
     have hc := checkSortShiftInsAt_contract hwf hcode hIns
+    rcases hc with ⟨hHeapNone, hExLiveSz, hJLt, hBLt, hVLt, hKLt, hRest⟩
     unfold execSortShiftHi at hexec
-    simp only [hc.heapNone] at hexec
-    have okJ : desc.sJ.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hc.sJLt
-    have okB : desc.sBase.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hc.sBaseLt
-    have okV : desc.sVal.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hc.sValLt
-    have okK : desc.sKey.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hc.sKeyLt
+    simp only [hHeapNone] at hexec
+    have okJ : desc.sJ.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hJLt
+    have okB : desc.sBase.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hBLt
+    have okV : desc.sVal.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hVLt
+    have okK : desc.sKey.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hKLt
     simp only [okJ, okB, okV, okK, ↓reduceDIte] at hexec
     split at hexec
     · rename_i hok
@@ -1706,7 +1592,8 @@ public theorem checkSortShiftAt_sound {P : Prog} {fn : FnInfo} {slice : Array In
       have hfit : (getSlotD hi desc.sBase).toNat +
           (Frame.get hi desc.sJ okJ hhi + 1).toNat * 8 ≤ mem.size := by
         rw [hEqB, hlimN]; exact hp.2.2.2
-      obtain ⟨pcE, hiE, hpcE, hsteps, hszE, hJE, hPres⟩ := sortShiftCore_steps hc
+      obtain ⟨pcE, hiE, hpcE, hsteps, hszE, hJE, hPres⟩ :=
+        sortShiftCore_steps ⟨hHeapNone, hExLiveSz, hJLt, hBLt, hVLt, hKLt, hRest⟩
         (Frame.get hi desc.sJ okJ hhi + 1) (getSlotD hi desc.sJ).toNat pc hi mem
         hmem hhi hns hpc hfit (hEqJ ▸ hp.2.1) (by rw [hEqJ, hlimN]; omega) (Nat.le_refl _)
       have hcoreEq :
@@ -1724,7 +1611,7 @@ public theorem checkSortShiftAt_sound {P : Prog} {fn : FnInfo} {slice : Array In
         rw [hszSet]; exact hns
       have hhiSet : (Frame.set hi desc.sJ jFinal okJ hhi).size < USize.size := by
         rw [hszSet]; exact hhi
-      refine ⟨hc.exitLiveSz, hszE ▸ hns, hszE ▸ hhi, hnsSet, hhiSet, ?_⟩
+      refine ⟨hExLiveSz, hszE ▸ hns, hszE ▸ hhi, hnsSet, hhiSet, ?_⟩
       intro s hs hlv hA hB hszA hszB
       rw [← getSlotD_eq hA hszA, ← getSlotD_eq hB hszB]
       by_cases heq : s = desc.sJ
