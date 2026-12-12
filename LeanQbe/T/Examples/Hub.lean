@@ -1636,6 +1636,15 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.SharedAclkGlue
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoFastMul
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRegsBio
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo
