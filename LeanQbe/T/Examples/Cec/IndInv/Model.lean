@@ -658,12 +658,43 @@ private theorem curClauseLit_lsr_lt {I L nd : Nat} {l : UInt32} (hl : (l >>> 1).
     Nat.mod_eq_of_lt (by omega)]
   omega
 
+private def GatesWfFrom (nd : Nat) (gs : List (UInt32 × UInt32)) : Prop :=
+  ∀ j (_hj : j < gs.length),
+    (gs[j].1 >>> 1).toNat < nd + j ∧ (gs[j].2 >>> 1).toNat < nd + j
+
+private theorem gatesWfFrom_append {nd : Nat} {xs ys : List (UInt32 × UInt32)}
+    (hX : GatesWfFrom nd xs) (hY : GatesWfFrom (nd + xs.length) ys) :
+    GatesWfFrom nd (xs ++ ys) := by
+  intro j hj
+  by_cases hlt : j < xs.length
+  · rw [List.getElem_append_left hlt]; exact hX j hlt
+  · rw [List.getElem_append_right (Nat.le_of_not_lt hlt)]
+    have hjY : j - xs.length < ys.length := by
+      rw [List.length_append] at hj; omega
+    have hR := hY (j - xs.length) hjY
+    rw [show nd + xs.length + (j - xs.length) = nd + j by omega] at hR
+    exact hR
+
+private theorem gatesWfFrom_cons {nd : Nat} {g : UInt32 × UInt32} {gs : List (UInt32 × UInt32)}
+    (h1 : (g.1 >>> 1).toNat < nd) (h2 : (g.2 >>> 1).toNat < nd)
+    (hGs : GatesWfFrom (nd + 1) gs) :
+    GatesWfFrom nd (g :: gs) := by
+  intro j hj
+  cases j with
+  | zero => exact ⟨h1, h2⟩
+  | succ j =>
+    have hj' : j < gs.length := Nat.lt_of_succ_lt_succ hj
+    have hR := hGs j hj'
+    simpa only [List.getElem_cons_succ, Nat.add_assoc, Nat.add_comm 1 j] using hR
+
+private theorem gatesWfFrom_congr {nd1 nd2 : Nat} {gs : List (UInt32 × UInt32)}
+    (hEq : nd1 = nd2) (h : GatesWfFrom nd1 gs) : GatesWfFrom nd2 gs :=
+  hEq ▸ h
+
 private theorem curClauseGates_wf {I L nd : Nat} {cl : List UInt32}
     (hWf : ∀ l ∈ cl, (l >>> 1).toNat < L) (hnd : I + L + 1 ≤ nd)
     (h32 : 2 * (nd + cl.length) < 2 ^ 32) :
-    ∀ j (hj : j < (curClauseGates I nd cl).length),
-      ((curClauseGates I nd cl)[j].1 >>> 1).toNat < nd + j ∧
-      ((curClauseGates I nd cl)[j].2 >>> 1).toNat < nd + j := by
+    GatesWfFrom nd (curClauseGates I nd cl) := by
   intro j hj
   simp only [curClauseGates_length] at hj
   simp only [curClauseGates, List.getElem_map, List.getElem_range]
@@ -671,7 +702,8 @@ private theorem curClauseGates_wf {I L nd : Nat} {cl : List UInt32}
     simp only [List.getD, List.getElem?_eq_getElem hj, Option.getD_some]
     exact List.getElem_mem hj
   exact ⟨curClauseEnd_lsr_lt (by omega) (by omega),
-    Nat.lt_of_lt_of_le (curClauseLit_lsr_lt (hWf _ hlMem) hnd (by omega)) (Nat.le_add_right _ _)⟩
+    Nat.lt_of_lt_of_le (curClauseLit_lsr_lt (hWf _ hlMem) hnd (by omega))
+      (Nat.le_add_right _ _)⟩
 
 private theorem curInvAux_wf {I L : Nat} :
     ∀ (cls : List (List UInt32)) (nd : Nat) (inv : UInt32),
@@ -679,9 +711,7 @@ private theorem curInvAux_wf {I L : Nat} :
       I + L + 1 ≤ nd →
       (inv >>> 1).toNat < nd →
       2 * (nd + cls.length + totalLitsList cls) < 2 ^ 32 →
-      (∀ j (hj : j < (curInvAux I nd inv cls).1.length),
-        ((curInvAux I nd inv cls).1[j].1 >>> 1).toNat < nd + j ∧
-        ((curInvAux I nd inv cls).1[j].2 >>> 1).toNat < nd + j) ∧
+      GatesWfFrom nd (curInvAux I nd inv cls).1 ∧
       ((curInvAux I nd inv cls).2.1 >>> 1).toNat < (curInvAux I nd inv cls).2.2 := by
   intro cls
   induction cls with
@@ -696,46 +726,17 @@ private theorem curInvAux_wf {I L : Nat} :
     have hLenS : (cl :: cls).length + totalLitsList (cl :: cls) =
         cl.length + 1 + cls.length + totalLitsList cls := by
       simp [totalLitsList]; omega
-    have hnd1 : nd + cl.length + 1 ≤ nd + cl.length + 1 := Nat.le_refl _
     have hInv' : (UInt32.ofNat (2 * (nd + cl.length)) >>> 1).toNat < nd + cl.length + 1 := by
       rw [u32_lsr1_toNat_local, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; omega
     obtain ⟨hRestWf, hRestInv⟩ := ih (nd + cl.length + 1) (UInt32.ofNat (2 * (nd + cl.length)))
       hClsWf (by omega) hInv' (by omega)
-    refine ⟨fun j hj => ?_, hRestInv⟩
-    unfold curInvAux at hj ⊢
-    dsimp only at hj ⊢
-    by_cases hj1 : j < cl.length
-    · rw [List.getElem_append_left (by rw [curClauseGates_length]; exact hj1)]
-      exact curClauseGates_wf hClWf hnd (by omega) j (by rw [curClauseGates_length]; exact hj1)
-    · rw [List.getElem_append_right (by rw [curClauseGates_length]; omega)]
-      simp only [curClauseGates_length]
-      by_cases hj2 : j = cl.length
-      · subst hj2
-        simp only [Nat.sub_self, List.getElem_cons_zero]
-        refine ⟨by omega, ?_⟩
-        rw [u32_xor1_lsr1]
-        exact curClauseEnd_lsr_lt (by omega) (by omega)
-      · have hSub : j - cl.length - 1 <
-            (curInvAux I (nd + cl.length + 1)
-              (UInt32.ofNat (2 * (nd + cl.length))) cls).1.length := by
-          simp only [List.length_append, curClauseGates_length, List.length_cons] at hj; omega
-        have hEqG : ((inv, curClauseEnd nd cl.length ^^^ 1) ::
-            (curInvAux I (nd + cl.length + 1)
-              (UInt32.ofNat (2 * (nd + cl.length))) cls).1)[j - cl.length]'(by
-              simp only [List.length_append, curClauseGates_length] at hj; omega) =
-            (curInvAux I (nd + cl.length + 1)
-              (UInt32.ofNat (2 * (nd + cl.length))) cls).1[j - cl.length - 1]'hSub := by
-          have hStep : j - cl.length = (j - cl.length - 1) + 1 := by omega
-          apply Option.some.inj
-          rw [← List.getElem?_eq_getElem, ← List.getElem?_eq_getElem hSub]
-          have hS := List.getElem?_cons_succ (a := (inv, curClauseEnd nd cl.length ^^^ 1))
-            (l := (curInvAux I (nd + cl.length + 1) (UInt32.ofNat (2 * (nd + cl.length))) cls).1)
-            (i := j - cl.length - 1)
-          rwa [← hStep] at hS
-        rw [hEqG]
-        have hR := hRestWf (j - cl.length - 1) hSub
-        have hNdEq : nd + cl.length + 1 + (j - cl.length - 1) = nd + j := by omega
-        rwa [hNdEq] at hR
+    refine ⟨?_, hRestInv⟩
+    unfold curInvAux; dsimp only
+    have h1 := curClauseGates_wf hClWf hnd (by omega)
+    refine gatesWfFrom_append h1 ?_
+    rw [curClauseGates_length]
+    exact gatesWfFrom_cons (Nat.lt_of_lt_of_le hInv (Nat.le_add_right _ _))
+      (by rw [u32_xor1_lsr1]; exact curClauseEnd_lsr_lt (by omega) (by omega)) hRestWf
 
 private theorem consChainEnd_lsr_lt {nd k : Nat} {invCur : UInt32}
     (hInv : (invCur >>> 1).toNat < nd) (h32 : 2 * (nd + k) < 2 ^ 32) :
@@ -767,9 +768,7 @@ private theorem nxtInvAux_wf {g : Aiger19} (hwf : g.Wf) :
       g.base.M + 1 ≤ nd →
       (guard >>> 1).toNat < nd →
       2 * (nd + totalLitsList cls) < 2 ^ 32 →
-      (∀ j (hj : j < (nxtInvAux g.base.latchNext nd guard cls).1.length),
-        ((nxtInvAux g.base.latchNext nd guard cls).1[j].1 >>> 1).toNat < nd + j ∧
-        ((nxtInvAux g.base.latchNext nd guard cls).1[j].2 >>> 1).toNat < nd + j) ∧
+      GatesWfFrom nd (nxtInvAux g.base.latchNext nd guard cls).1 ∧
       (∀ p ∈ (nxtInvAux g.base.latchNext nd guard cls).2,
         (p.1 >>> 1).toNat < nd + totalLitsList cls ∧
         (p.2 >>> 1).toNat < nd + totalLitsList cls) := by
@@ -782,24 +781,15 @@ private theorem nxtInvAux_wf {g : Aiger19} (hwf : g.Wf) :
     intro nd guard hnd hGuard h32
     have hTot : totalLitsList (cl :: cls) = cl.length + totalLitsList cls := rfl
     obtain ⟨hRWf, hROut⟩ := ih (nd + cl.length) guard (by omega) (by omega) (by omega)
-    refine ⟨fun j hj => ?_, fun p hp => ?_⟩
-    · unfold nxtInvAux at hj ⊢
-      dsimp only at hj ⊢
-      by_cases hj1 : j < cl.length
-      · rw [List.getElem_append_left (by rw [nxtClauseGates_length]; exact hj1)]
+    refine ⟨?_, fun p hp => ?_⟩
+    · unfold nxtInvAux; dsimp only
+      refine gatesWfFrom_append (fun j hj => ?_) ?_
+      · rw [nxtClauseGates_length] at hj
         simp only [nxtClauseGates, List.getElem_map, List.getElem_range]
         exact ⟨nxtClauseEnd_lsr_lt hGuard (by omega),
           Nat.lt_of_lt_of_le (nxtClauseLit_lsr_lt hwf hnd) (Nat.le_add_right _ _)⟩
-      · rw [List.getElem_append_right (by rw [nxtClauseGates_length]; omega)]
-        simp only [nxtClauseGates_length]
-        have hSub : j - cl.length <
-            (nxtInvAux g.base.latchNext (nd + cl.length) guard cls).1.length := by
-          simp only [List.length_append, nxtClauseGates_length] at hj; omega
-        have hR := hRWf (j - cl.length) hSub
-        have hNdEq : nd + cl.length + (j - cl.length) = nd + j := by omega
-        rwa [hNdEq] at hR
-    · unfold nxtInvAux at hp
-      dsimp only at hp
+      · rw [nxtClauseGates_length]; exact hRWf
+    · unfold nxtInvAux at hp; dsimp only at hp
       rcases List.mem_cons.mp hp with rfl | hrest
       · refine ⟨?_, ?_⟩
         · have hLe := nxtClauseEnd_lsr_lt (len := cl.length) hGuard (by rw [hTot] at h32; omega)
@@ -808,164 +798,137 @@ private theorem nxtInvAux_wf {g : Aiger19} (hwf : g.Wf) :
       · have hR := hROut p hrest
         have h1 : (p.1 >>> 1).toNat < nd + cl.length + totalLitsList cls := hR.1
         have h2 : (p.2 >>> 1).toNat < nd + cl.length + totalLitsList cls := hR.2
-        rw [hTot]
-        exact ⟨by omega, by omega⟩
+        rw [hTot]; exact ⟨by omega, by omega⟩
 
-private theorem getElem?_append5 {α : Type} (l1 l2 l3 l4 l5 : List α) (j : Nat) :
-    (l1 ++ l2 ++ l3 ++ l4 ++ l5)[j]? =
-      if j < l1.length then l1[j]?
-      else if j < l1.length + l2.length then l2[j - l1.length]?
-      else if j < l1.length + l2.length + l3.length then l3[j - (l1.length + l2.length)]?
-      else if j < l1.length + l2.length + l3.length + l4.length then
-        l4[j - (l1.length + l2.length + l3.length)]?
-      else l5[j - (l1.length + l2.length + l3.length + l4.length)]? := by
-  by_cases h1 : j < l1.length
-  · simp only [h1, ↓reduceIte]
-    rw [List.getElem?_append_left (by simp [List.length_append]; omega),
-      List.getElem?_append_left (by simp [List.length_append]; omega),
-      List.getElem?_append_left (by simp [List.length_append]; omega),
-      List.getElem?_append_left h1]
-  · by_cases h2 : j < l1.length + l2.length
-    · simp only [h1, h2, ↓reduceIte]
-      rw [List.getElem?_append_left (by simp [List.length_append]; omega),
-        List.getElem?_append_left (by simp [List.length_append]; omega),
-        List.getElem?_append_left (by simp [List.length_append]; omega),
-        List.getElem?_append_right (by omega)]
-    · by_cases h3 : j < l1.length + l2.length + l3.length
-      · simp only [h1, h2, h3, ↓reduceIte]
-        rw [List.getElem?_append_left (by simp [List.length_append]; omega),
-          List.getElem?_append_left (by simp [List.length_append]; omega),
-          List.getElem?_append_right (by simp [List.length_append]; omega)]
-        simp only [List.length_append]
-      · by_cases h4 : j < l1.length + l2.length + l3.length + l4.length
-        · simp only [h1, h2, h3, h4, ↓reduceIte]
-          rw [List.getElem?_append_left (by simp [List.length_append]; omega),
-            List.getElem?_append_right (by simp [List.length_append]; omega)]
-          simp only [List.length_append]
-        · simp only [h1, h2, h3, h4, ↓reduceIte]
-          rw [List.getElem?_append_right (by simp [List.length_append]; omega)]
-          simp only [List.length_append]
+private theorem getElem?_append_right_offset {α : Type} {xs ys : List α} {k j : Nat}
+    (hk : k = xs.length) :
+    (xs ++ ys)[k + j]? = ys[j]? := by
+  subst hk
+  rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+
+private theorem gates_wf_from_ok {g : Aiger19} {inv : IndInv}
+    (hwf : g.Wf) (hInvWf : inv.Wf g.base.L)
+    (hNodesLt : nPi g + 1 + nGates g inv < cecMaxNodes) :
+    GatesWfFrom (nPi g + 1) (gates g inv) ∧
+    (∀ p ∈ (nxtInvAux g.base.latchNext
+        ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size + 1)
+        (consChainEnd (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+          (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons.size)
+        inv.clauses).2,
+      (p.1 >>> 1).toNat < nPi g + 1 + nGates g inv ∧
+      (p.2 >>> 1).toNat < nPi g + 1 + nGates g inv) ∧
+    2 * ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size) < 2 ^ 32 ∧
+    ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size <
+      nPi g + 1 + nGates g inv) := by
+  have hNodesLt' : g.base.I + g.base.L + 1 + (g.base.A + g.cons.size + 1 + inv.clauses.length +
+      2 * totalLitsList inv.clauses) < 0x04000000 := by
+    simpa only [nPi, nGates, totalLits, cecMaxNodes] using hNodesLt
+  have hM : g.base.M = g.base.I + g.base.L + g.base.A := rfl
+  have hA := hwf.base_wf.ands_sz
+  have hCurM := curInvAux_meta g.base.I inv.clauses (nPi g + 1 + g.base.A) 1
+  have hCurWf := curInvAux_wf (I := g.base.I) inv.clauses (nPi g + 1 + g.base.A) 1 hInvWf
+    (by change g.base.I + g.base.L + 1 ≤ nPi g + 1 + g.base.A; unfold nPi; omega)
+    (by show ((1 : UInt32) >>> 1).toNat < _; rw [u32_lsr1_toNat_local]; simp; unfold nPi; omega)
+    (by unfold nPi; omega)
+  have hGuardLt : (consChainEnd (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+      (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons.size >>> 1).toNat <
+      (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size + 1 :=
+    Nat.lt_succ_of_lt (consChainEnd_lsr_lt (k := g.cons.size) hCurWf.2
+      (by rw [hCurM.2]; unfold nPi; omega))
+  have hNxtWf := nxtInvAux_wf hwf inv.clauses
+    ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size + 1)
+    (consChainEnd (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+      (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons.size)
+    (by rw [hCurM.2]; unfold nPi; omega)
+    hGuardLt (by rw [hCurM.2]; unfold nPi; omega)
+  have hBaseWf : GatesWfFrom (nPi g + 1) g.base.ands.toList := by
+    intro j hj
+    have hw := hwf.base_wf.ands_wf j hj
+    exact ⟨hw.1, hw.2.1⟩
+  have hConsWf : GatesWfFrom ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2)
+      (consGates (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+        (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons) := by
+    intro j hj
+    simp only [consGates, List.length_map, List.length_range] at hj
+    simp only [consGates, List.getElem_map, List.getElem_range]
+    refine ⟨consChainEnd_lsr_lt hCurWf.2 (by rw [hCurM.2]; unfold nPi; omega), ?_⟩
+    have hbd := Bmc.cons_getD_bd hwf j
+    rw [u32_lsr1_toNat_local, hCurM.2]; unfold nPi; omega
+  have hBadWf : GatesWfFrom ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 +
+      g.cons.size) [badGate (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+      (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons
+      (g.badLits.getD inv.prop 0)] := by
+    refine gatesWfFrom_cons (consChainEnd_lsr_lt hCurWf.2
+      (by rw [hCurM.2]; unfold nPi; omega)) ?_ (fun j hj => by cases hj)
+    have hbd := Bmc.badLits_getD_bd hwf inv.prop
+    dsimp only [badGate]; rw [u32_lsr1_toNat_local, hCurM.2]; unfold nPi; omega
+  have hLBase : nPi g + 1 + g.base.ands.toList.length = nPi g + 1 + g.base.A := by
+    simp only [Array.length_toList, hA]
+  have hLCur : nPi g + 1 + g.base.A +
+      (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).1.length =
+      (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 := by
+    rw [hCurM.1, hCurM.2]; omega
+  have hLCons : (consGates (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+      (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons).length =
+      g.cons.size := by
+    simp only [consGates, List.length_map, List.length_range]
+  have hNdEnd : (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size + 1 +
+      totalLitsList inv.clauses = nPi g + 1 + nGates g inv := by
+    rw [hCurM.2]; unfold nGates totalLits; omega
+  refine ⟨?_, ?_, by rw [hCurM.2]; unfold nPi; omega,
+    by rw [hCurM.2]; unfold nGates totalLits nPi; omega⟩
+  · unfold gates miterParts; dsimp only
+    have h12 := gatesWfFrom_append hBaseWf (gatesWfFrom_congr hLBase.symm hCurWf.1)
+    have hL12 : nPi g + 1 + (g.base.ands.toList ++
+        (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).1).length =
+        (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 := by
+      rw [List.length_append, ← Nat.add_assoc, hLBase, hLCur]
+    have h123 := gatesWfFrom_append h12 (gatesWfFrom_congr hL12.symm hConsWf)
+    have hL123 : nPi g + 1 + (g.base.ands.toList ++
+        (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).1 ++
+        consGates (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+          (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons).length =
+        (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size := by
+      rw [List.length_append, ← Nat.add_assoc, hL12, hLCons]
+    have h1234 := gatesWfFrom_append h123 (gatesWfFrom_congr hL123.symm hBadWf)
+    have hL1234 : nPi g + 1 + (g.base.ands.toList ++
+        (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).1 ++
+        consGates (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+          (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons ++
+        [badGate (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+          (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons
+          (g.badLits.getD inv.prop 0)]).length =
+        (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size + 1 := by
+      rw [List.length_append, ← Nat.add_assoc, hL123, List.length_singleton]
+    exact gatesWfFrom_append h1234 (gatesWfFrom_congr hL1234.symm hNxtWf.1)
+  · intro p hp
+    have hR := hNxtWf.2 p hp
+    rwa [hNdEnd] at hR
 
 /-- Every `indInvProb g inv = some p` satisfies `ProbWf p` (topological AIG, caps, outputs). -/
 public theorem indInvProb_wf {g : Aiger19} {inv : IndInv} {p : CecProb}
     (hwf : g.Wf) (hInvWf : inv.Wf g.base.L) (hp : indInvProb g inv = some p) : ProbWf p := by
   obtain ⟨hok, rfl⟩ := indInvProb_eq hp
-  obtain ⟨hProp, hOutLe, hNodesLt, _⟩ := ok_iff.mp hok
+  obtain ⟨_, hOutLe, hNodesLt, _⟩ := ok_iff.mp hok
   have hGL := gates_length hwf inv
   have hOL := outs_length g inv
-  have hA := hwf.base_wf.ands_sz
-  have hM : g.base.M = nPi g + g.base.A := rfl
-  let nd0 := nPi g + 1 + g.base.A
-  let cur := curInvAux g.base.I nd0 1 inv.clauses
-  let curGs := cur.1
-  let invCur := cur.2.1
-  let nd1 := cur.2.2
-  have hCurM := curInvAux_meta g.base.I inv.clauses nd0 1
-  have hCurL : curGs.length = inv.clauses.length + totalLitsList inv.clauses := hCurM.1
-  have hNd1 : nd1 = nd0 + inv.clauses.length + totalLitsList inv.clauses := hCurM.2
-  have hNodesLt' : nPi g + 1 + (g.base.A + g.cons.size + 1 + inv.clauses.length +
-      2 * totalLitsList inv.clauses) < 0x04000000 := by
-    simpa [nGates, totalLits, cecMaxNodes] using hNodesLt
-  have hCurWf := curInvAux_wf inv.clauses nd0 1 hInvWf
-    (by change g.base.I + g.base.L + 1 ≤ nPi g + 1 + g.base.A; unfold nPi; omega)
-    (by show ((1 : UInt32) >>> 1).toNat < _; rw [u32_lsr1_toNat_local]; simp; unfold nd0; omega)
-    (by change 2 * (nPi g + 1 + g.base.A + inv.clauses.length + totalLitsList inv.clauses) < 2 ^ 32
-        omega)
-  let cGs := consGates nd1 invCur g.cons
-  let bG := badGate nd1 invCur g.cons (g.badLits.getD inv.prop 0)
-  let guard := consChainEnd nd1 invCur g.cons.size
-  let nd2 := nd1 + g.cons.size + 1
-  have hNd1E : nd1 = nPi g + 1 + g.base.A + inv.clauses.length + totalLitsList inv.clauses := hNd1
-  have hNd2E : nd2 = nd1 + g.cons.size + 1 := rfl
-  have hGuardLt : (guard >>> 1).toNat < nd2 := by
-    have hG := consChainEnd_lsr_lt (k := g.cons.size) hCurWf.2 (by omega)
-    change (guard >>> 1).toNat < nd1 + g.cons.size at hG
-    omega
-  have hNxtWf := nxtInvAux_wf hwf inv.clauses nd2 guard (by omega) hGuardLt (by omega)
-  have hNdEnd : nd2 + totalLitsList inv.clauses = nPi g + 1 + nGates g inv := by
-    unfold nGates totalLits; omega
+  obtain ⟨hGatesWf, hNxtOutBd, hMod, hBadBd⟩ := gates_wf_from_ok hwf hInvWf hNodesLt
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · -- `orig.Wf`
-    intro j hj
-    dsimp only [aig] at hj ⊢
-    have hjG : j < (gates g inv).length := by simpa using hj
-    have hEqQ : (gates g inv).toArray[j]'hj = (gates g inv)[j]'hjG := rfl
-    rw [hEqQ]
-    have hSome : (gates g inv)[j]? = some ((gates g inv)[j]'hjG) := List.getElem?_eq_getElem hjG
-    have hSplit : (gates g inv)[j]? =
-        (g.base.ands.toList ++ curGs ++ cGs ++ [bG] ++
-          (nxtInvAux g.base.latchNext nd2 guard inv.clauses).1)[j]? := rfl
-    rw [hSplit, getElem?_append5] at hSome
-    have hAndL : g.base.ands.toList.length = g.base.A := by simp [hA]
-    have hcGsL : cGs.length = g.cons.size := by simp [cGs, consGates]
-    have hNxtM := nxtInvAux_meta g.base.latchNext inv.clauses nd2 guard
-    simp only [hAndL, hcGsL, List.length_singleton] at hSome
-    by_cases h1 : j < g.base.A
-    · simp only [h1, ↓reduceIte, Array.getElem?_toList,
-        Array.getElem?_eq_getElem (by omega : j < g.base.ands.size), Option.some.injEq] at hSome
-      rw [← hSome]
-      have hw := hwf.base_wf.ands_wf j (by omega)
-      exact ⟨hw.1, hw.2.1⟩
-    · by_cases h2 : j < g.base.A + curGs.length
-      · simp only [h1, h2, ↓reduceIte,
-          List.getElem?_eq_getElem (by omega : j - g.base.A < curGs.length),
-          Option.some.injEq] at hSome
-        rw [← hSome]
-        have hC := hCurWf.1 (j - g.base.A) (by omega)
-        have hEq : nd0 + (j - g.base.A) = nPi g + 1 + j := by unfold nd0; omega
-        rwa [hEq] at hC
-      · by_cases h3 : j < g.base.A + curGs.length + g.cons.size
-        · simp only [h1, h2, h3, ↓reduceIte] at hSome
-          have hjc : j - (g.base.A + curGs.length) < g.cons.size := by omega
-          simp only [cGs, consGates, List.getElem?_map, List.getElem?_range hjc, Option.map_some,
-            Option.some.injEq] at hSome
-          rw [← hSome]
-          have hEq : nd1 + (j - (g.base.A + curGs.length)) = nPi g + 1 + j := by omega
-          refine ⟨?_, ?_⟩
-          · rw [← hEq]
-            exact consChainEnd_lsr_lt hCurWf.2 (by omega)
-          · have hbd := Bmc.cons_getD_bd hwf (j - (g.base.A + curGs.length))
-            dsimp only; rw [u32_lsr1_toNat_local]; omega
-        · by_cases h4 : j < g.base.A + curGs.length + g.cons.size + 1
-          · simp only [h1, h2, h3, h4, ↓reduceIte] at hSome
-            have hZero : j - (g.base.A + curGs.length + g.cons.size) = 0 := by omega
-            simp only [hZero, List.getElem?_cons_zero, Option.some.injEq] at hSome
-            rw [← hSome]
-            have hEq : nd1 + g.cons.size = nPi g + 1 + j := by omega
-            refine ⟨?_, ?_⟩
-            · rw [← hEq]
-              exact consChainEnd_lsr_lt hCurWf.2 (by omega)
-            · have hbd := Bmc.badLits_getD_bd hwf inv.prop
-              dsimp only [bG, badGate]; rw [u32_lsr1_toNat_local]; omega
-          · simp only [h1, h2, h3, h4, ↓reduceIte] at hSome
-            have hjn : j - (g.base.A + curGs.length + g.cons.size + 1) <
-                (nxtInvAux g.base.latchNext nd2 guard inv.clauses).1.length := by
-              rw [hNxtM.1]; unfold nGates totalLits at hGL; omega
-            rw [List.getElem?_eq_getElem hjn, Option.some.injEq] at hSome
-            rw [← hSome]
-            have hN := hNxtWf.1 (j - (g.base.A + curGs.length + g.cons.size + 1)) hjn
-            have hEq : nd2 + (j - (g.base.A + curGs.length + g.cons.size + 1)) = nPi g + 1 + j := by
-              omega
-            rwa [hEq] at hN
-  · -- `orig_bd`
-    simpa [aig, List.size_toArray, hGL] using hNodesLt
-  · -- `outs_ne`
-    rw [hOL, nOut]; omega
-  · -- `outs_le`
-    rw [hOL]; exact hOutLe
-  · -- `outs_bd`
-    intro q hq
+  · intro j hj
+    exact hGatesWf j (by simpa only [aig, List.size_toArray] using hj)
+  · simpa only [aig, List.size_toArray, hGL] using hNodesLt
+  · rw [hOL, nOut]; omega
+  · rw [hOL]; exact hOutLe
+  · intro q hq
     simp only [aig, List.size_toArray, hGL]
-    unfold outs miterParts at hq
+    unfold outs miterParts at hq; dsimp only at hq
     rcases List.mem_cons.mp hq with rfl | hrest
     · refine ⟨?_, ?_⟩
-      · have hMod : 2 * (nd1 + g.cons.size) < 2 ^ 32 := by omega
-        change (UInt32.ofNat (2 * (nd1 + g.cons.size)) >>> 1).toNat < nPi g + 1 + nGates g inv
-        rw [u32_lsr1_toNat_local, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hMod]
-        unfold nGates totalLits; omega
+      · rw [u32_lsr1_toNat_local, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hMod,
+          Nat.mul_div_cancel_left _ (by decide : 0 < 2)]
+        exact hBadBd
       · show ((0 : UInt32) >>> 1).toNat < _; rw [u32_lsr1_toNat_local]; simp; omega
-    · have hR := hNxtWf.2 q hrest
-      rwa [hNdEnd] at hR
+    · exact hNxtOutBd q hrest
 
 /-- `CEC2` wire round-trip of `indInvEnc g inv`. -/
 public theorem parseCecProb_indInvEnc {g : Aiger19} {inv : IndInv} {bs : List UInt8}
@@ -1258,6 +1221,129 @@ private theorem eval_nxtInvAux {P : Aig} (hwf : P.Wf) {g : Aiger19} (hGwf : g.Wf
       hClsWf hRestG hRestO hGuard
     simp [hOut0, hRec]
 
+private theorem aig_base_extend {g : Aiger19} (hwf : g.Wf) (inv : IndInv) :
+    g.base.toAig ≤ aig g inv := by
+  have hA := hwf.base_wf.ands_sz
+  refine ⟨rfl, ?_, fun i hi => ?_⟩
+  · simp only [aig, List.size_toArray, gates_length hwf inv, nGates, AigerSeq.toAig, hA]; omega
+  · have hiA : i < g.base.A := by simpa only [AigerSeq.toAig, hA] using hi
+    change (gates g inv).toArray[i]? = _
+    rw [List.getElem?_toArray]
+    unfold gates miterParts; dsimp only
+    rw [List.append_assoc, List.append_assoc, List.append_assoc,
+      List.getElem?_append_left (by simp only [Array.length_toList, hA]; exact hiA)]
+    exact List.getElem?_eq_getElem (by simpa only [Array.length_toList, hA] using hiA)
+
+private theorem aig_base_eval {g : Aiger19} (hwf : g.Wf) (inv : IndInv)
+    (inp : Bits g.base.I) (s : Bits g.base.L) (l : UInt32)
+    (hl : (l >>> 1).toNat ≤ g.base.M) :
+    (aig g inv).evalLit (AigerSeq.aigEnv inp s) l = g.base.evalLit inp s l := by
+  have hlt : (l >>> 1).toNat < g.base.toAig.A + 1 + g.base.toAig.nodes.size := by
+    simp only [AigerSeq.toAig, hwf.base_wf.ands_sz]; unfold AigerSeq.M at hl; omega
+  have hlt2 : l.toNat < 2 * (g.base.toAig.A + 1 + g.base.toAig.nodes.size) := by
+    rw [u32_lsr1_toNat_local] at hlt; omega
+  exact Aig.evalLit_extend (ρ := AigerSeq.aigEnv inp s) (aig_base_extend hwf inv) hlt2
+
+private theorem aig_atoms_eval (g : Aiger19) (inv : IndInv)
+    (inp : Bits g.base.I) (s : Bits g.base.L) (j : Fin g.base.L) :
+    (aig g inv).evalNode (AigerSeq.aigEnv inp s) (g.base.I + 1 + j.val) = s j := by
+  have hLePi : g.base.I + 1 + j.val ≤ (aig g inv).A := by
+    change g.base.I + 1 + j.val ≤ g.base.I + g.base.L; omega
+  rw [Aig.evalNode_atom (aig g inv) (AigerSeq.aigEnv inp s) (by omega) hLePi]
+  unfold AigerSeq.aigEnv
+  have h1 : ¬ (1 ≤ g.base.I + 1 + j.val ∧ g.base.I + 1 + j.val ≤ g.base.I) := by omega
+  have h2 : g.base.I + 1 ≤ g.base.I + 1 + j.val ∧ g.base.I + 1 + j.val ≤ g.base.I + g.base.L := by
+    omega
+  rw [dite_eq_right_of_eq_false (eq_false h1), dite_eq_left_of_eq_true (eq_true h2)]
+  congr 1; apply Fin.ext; dsimp only; omega
+
+private theorem aig_cur_gate {g : Aiger19} (hwf : g.Wf) (inv : IndInv)
+    (j : Nat) (hj : j < (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).1.length) :
+    (aig g inv).nodes[(nPi g + 1 + g.base.A) - ((aig g inv).A + 1) + j]? =
+      some ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).1[j]'hj) := by
+  change (gates g inv).toArray[(nPi g + 1 + g.base.A) - (nPi g + 1) + j]? = _
+  rw [Nat.add_sub_cancel_left, List.getElem?_toArray]
+  unfold gates miterParts; dsimp only
+  rw [List.append_assoc, List.append_assoc,
+    List.getElem?_append_left (by
+      simp only [List.length_append, Array.length_toList, hwf.base_wf.ands_sz]; omega),
+    getElem?_append_right_offset (by simp only [Array.length_toList, hwf.base_wf.ands_sz])]
+  exact List.getElem?_eq_getElem hj
+
+private theorem aig_cons_gate {g : Aiger19} (hwf : g.Wf) (inv : IndInv)
+    (j : Nat) (hj : j < g.cons.size) :
+    (aig g inv).nodes[(curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 -
+        ((aig g inv).A + 1) + j]? =
+      some (consChainEnd (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+        (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 j, g.cons.getD j 0) := by
+  have hCurM := curInvAux_meta g.base.I inv.clauses (nPi g + 1 + g.base.A) 1
+  change (gates g inv).toArray[_ - (nPi g + 1) + j]? = _
+  rw [List.getElem?_toArray]
+  have hIdx : (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 -
+      (nPi g + 1) + j = g.base.A +
+      (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).1.length + j := by
+    rw [hCurM.1, hCurM.2]; omega
+  rw [hIdx]
+  unfold gates miterParts; dsimp only
+  rw [List.append_assoc, List.getElem?_append_left (by
+    simp only [List.length_append, Array.length_toList, hwf.base_wf.ands_sz,
+      consGates, List.length_map, List.length_range]; omega),
+    getElem?_append_right_offset (by simp only [List.length_append, Array.length_toList,
+      hwf.base_wf.ands_sz])]
+  simp only [consGates, List.getElem?_map, List.getElem?_range hj, Option.map_some]
+
+private theorem aig_bad_gate {g : Aiger19} (hwf : g.Wf) (inv : IndInv) :
+    (aig g inv).nodes[(curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 -
+        ((aig g inv).A + 1) + g.cons.size]? =
+      some (badGate (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+        (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons
+        (g.badLits.getD inv.prop 0)) := by
+  have hCurM := curInvAux_meta g.base.I inv.clauses (nPi g + 1 + g.base.A) 1
+  change (gates g inv).toArray[_ - (nPi g + 1) + g.cons.size]? = _
+  rw [List.getElem?_toArray]
+  have hIdx : (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 -
+      (nPi g + 1) + g.cons.size = (g.base.A +
+      (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).1.length + g.cons.size) + 0 := by
+    rw [hCurM.1, hCurM.2]; omega
+  rw [hIdx]
+  unfold gates miterParts; dsimp only
+  rw [List.getElem?_append_left (by
+    simp only [List.length_append, Array.length_toList, hwf.base_wf.ands_sz,
+      consGates, List.length_map, List.length_range, List.length_singleton]; omega),
+    getElem?_append_right_offset (by
+      simp only [List.length_append, Array.length_toList, hwf.base_wf.ands_sz,
+        consGates, List.length_map, List.length_range])]
+  simp only [List.getElem?_cons_zero]
+
+private theorem aig_nxt_gate {g : Aiger19} (hwf : g.Wf) (inv : IndInv)
+    (j : Nat)
+    (hj : j < (nxtInvAux g.base.latchNext
+        ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size + 1)
+        (consChainEnd (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+          (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons.size)
+        inv.clauses).1.length) :
+    (aig g inv).nodes[((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 +
+        g.cons.size + 1) - ((aig g inv).A + 1) + j]? =
+      some ((nxtInvAux g.base.latchNext
+        ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size + 1)
+        (consChainEnd (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+          (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons.size)
+        inv.clauses).1[j]'hj) := by
+  have hCurM := curInvAux_meta g.base.I inv.clauses (nPi g + 1 + g.base.A) 1
+  change (gates g inv).toArray[_ - (nPi g + 1) + j]? = _
+  rw [List.getElem?_toArray]
+  have hIdx : (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 +
+      g.cons.size + 1 - (nPi g + 1) + j =
+      (g.base.A + (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).1.length +
+        g.cons.size + 1) + j := by
+    rw [hCurM.1, hCurM.2]; omega
+  rw [hIdx]
+  unfold gates miterParts; dsimp only
+  rw [getElem?_append_right_offset (by
+    simp only [List.length_append, Array.length_toList, hwf.base_wf.ands_sz,
+      consGates, List.length_map, List.length_range, List.length_singleton])]
+  exact List.getElem?_eq_getElem hj
+
 /-- Main `CEC2` soundness bridge: `MiterEquiv` on `indInvProb g inv = some p` implies
 Initiation, Consecution, Safety, and therefore unbounded safety `g.Safe inv.prop`! -/
 public theorem indInvProb_miterEquiv_implies_all {g : Aiger19} {inv : IndInv} {p : CecProb}
@@ -1268,159 +1354,80 @@ public theorem indInvProb_miterEquiv_implies_all {g : Aiger19} {inv : IndInv} {p
   obtain ⟨hok, rfl⟩ := indInvProb_eq hp
   obtain ⟨hProp, _, hNodesLt, hChkInit⟩ := ok_iff.mp hok
   have hInit : IndInvInit g inv := checkInit_sound hInvWf hChkInit
-  have hA := hwf.base_wf.ands_sz
-  have hMaxN : cecMaxNodes = 0x04000000 := rfl
-  let P := aig g inv
-  have hPorigWf : P.Wf := hPwf.orig_wf
-  let nd0 := nPi g + 1 + g.base.A
-  let cur := curInvAux g.base.I nd0 1 inv.clauses
-  let curGs := cur.1
-  let invCur := cur.2.1
-  let nd1 := cur.2.2
-  have hCurM := curInvAux_meta g.base.I inv.clauses nd0 1
-  have hCurL : curGs.length = inv.clauses.length + inv.totalLits := hCurM.1
-  have hNd1 : nd1 = nd0 + inv.clauses.length + inv.totalLits := hCurM.2
-  let cGs := consGates nd1 invCur g.cons
-  let bG := badGate nd1 invCur g.cons (g.badLits.getD inv.prop 0)
-  let guard := consChainEnd nd1 invCur g.cons.size
-  let nd2 := nd1 + g.cons.size + 1
-  have hNodesLt' : nPi g + 1 + (g.base.A + g.cons.size + 1 + inv.clauses.length +
+  have hNodesLt' : g.base.I + g.base.L + 1 + (g.base.A + g.cons.size + 1 + inv.clauses.length +
       2 * totalLitsList inv.clauses) < 0x04000000 := by
-    simpa [nGates, totalLits, cecMaxNodes] using hNodesLt
-  have hAndL : g.base.ands.toList.length = g.base.A := by simp [hA]
-  have hcGsL : cGs.length = g.cons.size := by simp [cGs, consGates]
-  have hPnodesEq : ∀ idx, P.nodes[idx]? =
-      (g.base.ands.toList ++ curGs ++ cGs ++ [bG] ++
-        (nxtInvAux g.base.latchNext nd2 guard inv.clauses).1)[idx]? := fun idx =>
-    List.getElem?_toArray (xs := gates g inv) (i := idx)
-  have hExt : g.base.toAig ≤ P := by
-    refine ⟨rfl, ?_, fun i hi => ?_⟩
-    · simp only [P, aig, List.size_toArray, gates_length hwf inv, nGates, AigerSeq.toAig, hA]
-      omega
-    · have hiA : i < g.base.A := by simpa [AigerSeq.toAig, hA] using hi
-      rw [hPnodesEq, getElem?_append5]
-      simp only [hAndL, hiA, ↓reduceIte, Array.getElem?_toList, AigerSeq.toAig]
-      exact Array.getElem?_eq_getElem (by omega)
-  have hBaseEval : ∀ (inp : Bits g.base.I) (s : Bits g.base.L) (l : UInt32),
-      (l >>> 1).toNat ≤ g.base.M →
-      P.evalLit (AigerSeq.aigEnv inp s) l = g.base.evalLit inp s l := by
-    intro inp s l hl
-    have hlt : (l >>> 1).toNat < g.base.toAig.A + 1 + g.base.toAig.nodes.size := by
-      simp only [AigerSeq.toAig, hA]; unfold AigerSeq.M at hl; omega
-    have hlt2 : l.toNat < 2 * (g.base.toAig.A + 1 + g.base.toAig.nodes.size) := by
-      rw [u32_lsr1_toNat_local] at hlt; omega
-    exact Aig.evalLit_extend (ρ := AigerSeq.aigEnv inp s) hExt hlt2
-  have hAtoms : ∀ (inp : Bits g.base.I) (s : Bits g.base.L) (j : Fin g.base.L),
-      P.evalNode (AigerSeq.aigEnv inp s) (g.base.I + 1 + j.val) = s j := by
-    intro inp s j
-    have hLePi : g.base.I + 1 + j.val ≤ P.A := by
-      change g.base.I + 1 + j.val ≤ g.base.I + g.base.L; omega
-    rw [Aig.evalNode_atom P (AigerSeq.aigEnv inp s) (by omega) hLePi]
-    unfold AigerSeq.aigEnv
-    have h1 : ¬ (1 ≤ g.base.I + 1 + j.val ∧ g.base.I + 1 + j.val ≤ g.base.I) := by omega
-    have h2 : g.base.I + 1 ≤ g.base.I + 1 + j.val ∧ g.base.I + 1 + j.val ≤ g.base.I + g.base.L := by
-      omega
-    rw [dite_eq_right_of_eq_false (eq_false h1), dite_eq_left_of_eq_true (eq_true h2)]
-    congr 1; apply Fin.ext; dsimp only; omega
-  have hCurGates : ∀ j (hj : j < curGs.length),
-      P.nodes[nd0 - (P.A + 1) + j]? = some (curGs[j]'hj) := by
-    intro j hj
-    have hIdx : nd0 - (P.A + 1) + j = g.base.A + j := by
-      change nPi g + 1 + g.base.A - (nPi g + 1) + j = _; omega
-    rw [hIdx, hPnodesEq, getElem?_append5]
-    have h1 : ¬ (g.base.A + j < g.base.A) := by omega
-    have h2 : g.base.A + j < g.base.A + curGs.length := by omega
-    simp only [hAndL, h1, h2, ↓reduceIte, Nat.add_sub_cancel_left]
-    exact List.getElem?_eq_getElem hj
-  have hNd1Eq : nd1 = nPi g + 1 + g.base.A + curGs.length := by
-    have : inv.totalLits = totalLitsList inv.clauses := rfl
-    unfold nd0 at hNd1; omega
-  have hConsGates : ∀ j (hj : j < g.cons.size),
-      P.nodes[nd1 - (P.A + 1) + j]? = some (consChainEnd nd1 invCur j, g.cons.getD j 0) := by
-    intro j hj
-    have hIdx : nd1 - (P.A + 1) + j = g.base.A + curGs.length + j := by
-      change nd1 - (nPi g + 1) + j = _; omega
-    rw [hIdx, hPnodesEq, getElem?_append5]
-    have h1 : ¬ (g.base.A + curGs.length + j < g.base.A) := by omega
-    have h2 : ¬ (g.base.A + curGs.length + j < g.base.A + curGs.length) := by omega
-    have h3 : g.base.A + curGs.length + j < g.base.A + curGs.length + g.cons.size := by omega
-    simp only [hAndL, hcGsL, h1, h2, h3, ↓reduceIte, Nat.add_sub_cancel_left]
-    simp only [cGs, consGates, List.getElem?_map, List.getElem?_range hj, Option.map_some]
-  have hBadGate : P.nodes[nd1 - (P.A + 1) + g.cons.size]? = some bG := by
-    have hIdx : nd1 - (P.A + 1) + g.cons.size = g.base.A + curGs.length + g.cons.size := by
-      change nd1 - (nPi g + 1) + g.cons.size = _; omega
-    rw [hIdx, hPnodesEq, getElem?_append5]
-    have h1 : ¬ (g.base.A + curGs.length + g.cons.size < g.base.A) := by omega
-    have h2 : ¬ (g.base.A + curGs.length + g.cons.size < g.base.A + curGs.length) := by omega
-    have h3 : ¬ (g.base.A + curGs.length + g.cons.size <
-        g.base.A + curGs.length + g.cons.size) := by omega
-    have h4 : g.base.A + curGs.length + g.cons.size <
-        g.base.A + curGs.length + g.cons.size + 1 := by omega
-    simp only [hAndL, hcGsL, List.length_singleton, h1, h2, h3, h4, ↓reduceIte, Nat.sub_self,
-      List.getElem?_cons_zero]
-  have hNxtGates : ∀ j (hj : j < (nxtInvAux g.base.latchNext nd2 guard inv.clauses).1.length),
-      P.nodes[nd2 - (P.A + 1) + j]? =
-        some ((nxtInvAux g.base.latchNext nd2 guard inv.clauses).1[j]'hj) := by
-    intro j hj
-    have hIdx : nd2 - (P.A + 1) + j = g.base.A + curGs.length + g.cons.size + 1 + j := by
-      change nd2 - (nPi g + 1) + j = _; unfold nd2; omega
-    rw [hIdx, hPnodesEq, getElem?_append5]
-    have h1 : ¬ (g.base.A + curGs.length + g.cons.size + 1 + j < g.base.A) := by omega
-    have h2 : ¬ (g.base.A + curGs.length + g.cons.size + 1 + j < g.base.A + curGs.length) := by
-      omega
-    have h3 : ¬ (g.base.A + curGs.length + g.cons.size + 1 + j <
-        g.base.A + curGs.length + g.cons.size) := by omega
-    have h4 : ¬ (g.base.A + curGs.length + g.cons.size + 1 + j <
-        g.base.A + curGs.length + g.cons.size + 1) := by omega
-    simp only [hAndL, hcGsL, List.length_singleton, h1, h2, h3, h4, ↓reduceIte,
-      Nat.add_sub_cancel_left]
-    exact List.getElem?_eq_getElem hj
+    simpa only [nPi, nGates, totalLits, cecMaxNodes] using hNodesLt
+  have hM : g.base.M = g.base.I + g.base.L + g.base.A := rfl
+  have hCurM := curInvAux_meta g.base.I inv.clauses (nPi g + 1 + g.base.A) 1
+  have hCurNd1 : (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 =
+      g.base.I + g.base.L + 1 + g.base.A + inv.clauses.length + totalLitsList inv.clauses := by
+    simpa only [nPi] using hCurM.2
   have hGuardEval : ∀ (inp : Bits g.base.I) (s : Bits g.base.L),
-      P.evalLit (AigerSeq.aigEnv inp s) guard = (evalInv s inv && g.consOk inp s) := by
+      (aig g inv).evalLit (AigerSeq.aigEnv inp s)
+        (consChainEnd (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+          (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons.size) =
+        (evalInv s inv && g.consOk inp s) := by
     intro inp s
-    have hC1 := eval_curInvAux hPorigWf inp s rfl (hAtoms inp s) inv.clauses nd0 1
-      (by change nPi g + 1 ≤ nd0; unfold nd0; omega)
-      (by unfold nd0; omega) hInvWf hCurGates
+    have hC1 := eval_curInvAux hPwf.orig_wf inp s rfl (aig_atoms_eval g inv inp s)
+      inv.clauses (nPi g + 1 + g.base.A) 1
+      (by change nPi g + 1 ≤ _; omega) (by unfold nPi; omega) hInvWf (aig_cur_gate hwf inv)
     rw [Aig.evalLit_one, Bool.true_and] at hC1
-    have hC2 := eval_consChain hPorigWf inp s (nd := nd1) (invCur := invCur)
-      (by change nPi g + 1 ≤ nd1; unfold nd0 at hNd1; omega)
-      (by have : nd1 = nPi g + 1 + g.base.A + inv.clauses.length + totalLitsList inv.clauses := hNd1
-          omega)
-      (hBaseEval inp s) hwf hConsGates
+    have hC2 := eval_consChain hPwf.orig_wf inp s
+      (nd := (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2)
+      (invCur := (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1)
+      (by change nPi g + 1 ≤ _; rw [hCurNd1]; unfold nPi; omega) (by rw [hCurNd1]; omega)
+      (aig_base_eval hwf inv inp s) hwf (aig_cons_gate hwf inv)
     rw [hC2, hC1]; rfl
   have hConsec : IndInvConsec g inv := by
     intro inp s hInvS hConsS
-    have hGTrue : P.evalLit (AigerSeq.aigEnv inp s) guard = true := by
+    have hGTrue : (aig g inv).evalLit (AigerSeq.aigEnv inp s)
+        (consChainEnd (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+          (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons.size) =
+        true := by
       rw [hGuardEval inp s, hInvS, hConsS]; rfl
-    have hNxtOuts : ∀ q ∈ (nxtInvAux g.base.latchNext nd2 guard inv.clauses).2,
-        P.evalLit (AigerSeq.aigEnv inp s) q.1 = P.evalLit (AigerSeq.aigEnv inp s) q.2 := by
+    have hNxtOuts : ∀ q ∈ (nxtInvAux g.base.latchNext
+        ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size + 1)
+        (consChainEnd (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+          (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons.size)
+        inv.clauses).2,
+        (aig g inv).evalLit (AigerSeq.aigEnv inp s) q.1 =
+        (aig g inv).evalLit (AigerSeq.aigEnv inp s) q.2 := by
       intro q hq
       exact hmeq (AigerSeq.aigEnv inp s) q (by
         change q ∈ outs g inv; unfold outs miterParts; exact List.mem_cons_of_mem _ hq)
-    exact eval_nxtInvAux hPorigWf hwf inp s (hBaseEval inp s) inv.clauses nd2 guard
-      (by change nPi g + 1 ≤ nd2; unfold nd2 nd0 at *; omega)
-      (by have : nd1 = nPi g + 1 + g.base.A + inv.clauses.length + totalLitsList inv.clauses := hNd1
-          unfold nd2; omega) hInvWf hNxtGates hNxtOuts hGTrue
+    exact eval_nxtInvAux hPwf.orig_wf hwf inp s (aig_base_eval hwf inv inp s) inv.clauses
+      ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size + 1)
+      (consChainEnd (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+        (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons.size)
+      (by change nPi g + 1 ≤ _; rw [hCurNd1]; unfold nPi; omega) (by rw [hCurNd1]; omega)
+      hInvWf (aig_nxt_gate hwf inv) hNxtOuts hGTrue
   have hSafe : IndInvSafety g inv := by
     intro hP inp s hInvS hConsS
-    have hGTrue : P.evalLit (AigerSeq.aigEnv inp s) guard = true := by
+    have hGTrue : (aig g inv).evalLit (AigerSeq.aigEnv inp s)
+        (consChainEnd (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2
+          (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.1 g.cons.size) =
+        true := by
       rw [hGuardEval inp s, hInvS, hConsS]; rfl
-    have hOut0 := hmeq (AigerSeq.aigEnv inp s) (UInt32.ofNat (2 * (nd1 + g.cons.size)), 0)
+    have hOut0 := hmeq (AigerSeq.aigEnv inp s) (UInt32.ofNat
+        (2 * ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size)), 0)
       (by change _ ∈ outs g inv; unfold outs miterParts; exact List.mem_cons_self)
-    change P.evalLit (AigerSeq.aigEnv inp s) (UInt32.ofNat (2 * (nd1 + g.cons.size))) =
-      P.evalLit (AigerSeq.aigEnv inp s) 0 at hOut0
-    have hNd1Eq : nd1 = nPi g + 1 + g.base.A + inv.clauses.length +
-        totalLitsList inv.clauses := hNd1
-    rw [Aig.evalLit_zero, evalLit_ofNat_two_mul_local P _ (by omega)] at hOut0
-    have hNode := evalNode_of_getElem_local hPorigWf (AigerSeq.aigEnv inp s) hBadGate
-    rw [show P.A + 1 + (nd1 - (P.A + 1) + g.cons.size) = nd1 + g.cons.size by
-      change nPi g + 1 + (nd1 - (nPi g + 1) + g.cons.size) = _; omega] at hNode
+    change (aig g inv).evalLit (AigerSeq.aigEnv inp s) _ =
+      (aig g inv).evalLit (AigerSeq.aigEnv inp s) 0 at hOut0
+    rw [Aig.evalLit_zero,
+      evalLit_ofNat_two_mul_local (aig g inv) _ (by rw [hCurNd1]; omega)] at hOut0
+    have hNode := evalNode_of_getElem_local hPwf.orig_wf (AigerSeq.aigEnv inp s)
+      (aig_bad_gate hwf inv)
+    rw [show (aig g inv).A + 1 +
+        ((curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 - ((aig g inv).A + 1) +
+          g.cons.size) =
+        (curInvAux g.base.I (nPi g + 1 + g.base.A) 1 inv.clauses).2.2 + g.cons.size by
+      change nPi g + 1 + (_ - (nPi g + 1) + g.cons.size) = _; rw [hCurNd1]; omega] at hNode
     rw [hNode] at hOut0
     have hbd : (g.badLits.getD inv.prop 0 >>> 1).toNat ≤ g.base.M := by
       have := Bmc.badLits_getD_bd hwf inv.prop; rw [u32_lsr1_toNat_local]; omega
-    change (P.evalLit (AigerSeq.aigEnv inp s) guard &&
-      P.evalLit (AigerSeq.aigEnv inp s) (g.badLits.getD inv.prop 0)) = false at hOut0
-    rw [hGTrue, Bool.true_and, hBaseEval inp s _ hbd] at hOut0
+    change ((aig g inv).evalLit (AigerSeq.aigEnv inp s) _ &&
+      (aig g inv).evalLit (AigerSeq.aigEnv inp s) (g.badLits.getD inv.prop 0)) = false at hOut0
+    rw [hGTrue, Bool.true_and, aig_base_eval hwf inv inp s _ hbd] at hOut0
     simpa [Array.getD, hP] using hOut0
   exact ⟨hInit, hConsec, hSafe, indInv_implies_safe hInit hConsec hSafe⟩
 
