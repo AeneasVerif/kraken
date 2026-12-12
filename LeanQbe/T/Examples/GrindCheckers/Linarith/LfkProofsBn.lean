@@ -4,12 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsI128
+public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
+import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsCommon
+import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsI128
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.Linarith.LfkProofsBn`: `LcnfC0BigNum` Helper WP Proofs for `LFK1`
@@ -24,18 +23,14 @@ Proves:
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
-set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.Examples.GrindCheckers.Common
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 
 /-! ## 1. Pure Multi-Limb, Slot & Pointer Helpers -/
 
@@ -48,7 +43,7 @@ private theorem bn_work_lt_2p58 {nv cap : Nat} (hnv : nv ≤ 0x100000) (hcap : c
       (Nat.mul_le_mul_left 2 hnv)) 2) (Nat.mul_le_mul_left 2 hcap)
   exact Nat.lt_of_le_of_lt h2 (by decide)
 
-public theorem eq_of_cmpResult64_zero {x y : Nat} (h : cmpResult64 x y = 0#64) : x = y := by
+private theorem eq_of_cmpResult64_zero {x y : Nat} (h : cmpResult64 x y = 0#64) : x = y := by
   unfold cmpResult64 at h
   rcases Nat.lt_trichotomy x y with hlt | rfl | hgt
   · simp only [hlt, ↓reduceIte] at h; exact absurd h (by decide)
@@ -91,7 +86,7 @@ public theorem limbsVal_pos_of_trimLenLoop_ne_zero (xs : List (BitVec 64)) :
       rw [h1]
       exact Nat.lt_of_lt_of_le (Nat.mul_pos hpow hpos) (Nat.le_add_left _ _)
 
-public theorem limbSlot_splice (arr : List (BitVec 64)) (v accCap : Nat)
+private theorem limbSlot_splice (arr : List (BitVec 64)) (v accCap : Nat)
     (slot' : List (BitVec 64)) (hslot : slot'.length = accCap)
     (hlen : (v + 1) * accCap ≤ arr.length) (u : Nat) :
     limbSlot (arr.take (v * accCap) ++ slot' ++ arr.drop ((v + 1) * accCap)) u accCap =
@@ -777,24 +772,23 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
   rintro ⟨termsPtr, nt, wptr, wdesc, workPtr, metaWord, ⟨⟩⟩ mem Q X
     ⟨ts, wWs, posWs, negWs, plenWs, nlenWs, coeffWs, prodWs, sumWs, R,
      hm, htsl, htfit, hwl, hwcap, hposl, hnegl, hplenl, hnlenl, hcoeffl, hprodl, hsuml,
-     hnvPos, hnvLe, hcapGe, hcapLe, hlenOk, hQ⟩
+     _hnvPos, hnvLe, _hcapGe, hcapLe, hlenOk, hQ⟩
   let nVars := metaWord.toNat % 2 ^ 32
   let accCap := metaWord.toNat / 2 ^ 32
   let wneg := wdesc &&& 1#64
   let wlimbs := wdesc.toNat / 2
   let nvCap := nVars * accCap
-  let terms := decodeTerms ts 0 nt.toNat
-  have htmLen : terms.length = nt.toNat := decodeTerms_length ts 0 nt.toNat
   let negPtr := workPtr + BitVec.ofNat 64 (8 * nvCap)
   let plenPtr := workPtr + BitVec.ofNat 64 (8 * (2 * nvCap))
   let nlenPtr := workPtr + BitVec.ofNat 64 (8 * (2 * nvCap + nVars))
   let coeffPtr := workPtr + BitVec.ofNat 64 (8 * (2 * nvCap + 2 * nVars))
   let prodPtr := workPtr + BitVec.ofNat 64 (8 * (2 * nvCap + 2 * nVars + 2))
   let sumPtr := workPtr + BitVec.ofNat 64 (8 * (2 * nvCap + 2 * nVars + 2 + accCap))
+  let terms := decodeTerms ts 0 nt.toNat
+  have htmLen : terms.length = nt.toNat := decodeTerms_length ts 0 nt.toNat
   obtain ⟨hnvBv, hcapBv, hwneg_eq, hwlimbsBv, hnvCap_le, ha_neg, ha_plen, ha_nlen,
     ha_coeff, ha_prod, ha_sum⟩ :=
-    lfk_bn_hyp_meta_ptrs workPtr metaWord wdesc (nVars := nVars) (accCap := accCap)
-      (wneg := wneg) (wlimbs := wlimbs) rfl rfl rfl rfl hnvLe hcapLe
+    lfk_bn_hyp_meta_ptrs workPtr metaWord wdesc rfl rfl rfl rfl hnvLe hcapLe
   unfold Func.wp lfk_accum_hyp_bn_body
   wp_unfold
   refine wp_loop_inv (ts := [i64])
@@ -827,21 +821,27 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
     · obtain ⟨ht_lt_nt, ht1, hld_v, hld_c, htm_eq⟩ :=
         lfk_term_hdr_loads htsl htfit hlt (sep10_head hml)
       have ht_lt : t.toNat < terms.length := htmLen ▸ ht_lt_nt
-      let vW := ts[2 * t.toNat]'(by omega)
-      let cW := ts[2 * t.toNat + 1]'(by omega)
+      let vW := ts[2 * t.toNat]'(Nat.lt_of_lt_of_le
+        (Nat.mul_lt_mul_of_pos_left ht_lt_nt Nat.two_pos) (Nat.le_of_eq htsl.symm))
+      let cW := ts[2 * t.toNat + 1]'(by
+        have := Nat.mul_le_mul_left 2 (Nat.succ_le_of_lt ht_lt_nt)
+        exact Nat.lt_of_lt_of_le (Nat.succ_le_of_lt (Nat.lt_of_succ_le this))
+          (Nat.le_of_eq htsl.symm))
       refine ⟨vW, hld_v, cW, hld_c,
         fun _ => hQ 0#64 posWs' negWs' plenWs' nlenWs' coeffWs' prodWs' sumWs' ml
           hposl' hnegl' hplenl' hnlenl' hcoeffl' hprodl' hsuml' hml (fun h => absurd rfl h),
         fun hv_ok => ?_⟩
-      have hv_lt : vW.toNat < nVars := hnvBv ▸ lt_of_ule_false hv_ok
+      have hv_lt : vW.toNat < nVars := by
+        change vW.toNat < metaWord.toNat % 2 ^ 32
+        rw [← hnvBv]; exact lt_of_ule_false hv_ok
       refine wp_join_group (ts := []) (fun _ m' =>
         ∃ posWs1 negWs1 plenWs1 nlenWs1 coeffWs1 prodWs1 sumWs1 : List (BitVec 64),
           posWs1.length = nvCap ∧ negWs1.length = nvCap ∧
           plenWs1.length = nVars ∧ nlenWs1.length = nVars ∧
           coeffWs1.length = 1 ∧ prodWs1.length = accCap ∧ sumWs1.length = accCap ∧
-          (array64 termsPtr ts ⋆ array64 wptr wWs ⋆ array64 workPtr posWs1 ⋆ array64 negPtr negWs1 ⋆
-           array64 plenPtr plenWs1 ⋆ array64 nlenPtr nlenWs1 ⋆ array64 coeffPtr coeffWs1 ⋆
-           array64 prodPtr prodWs1 ⋆ array64 sumPtr sumWs1 ⋆ R) m' ∧
+          (array64 termsPtr ts ⋆ array64 wptr wWs ⋆ array64 workPtr posWs1 ⋆
+           array64 negPtr negWs1 ⋆ array64 plenPtr plenWs1 ⋆ array64 nlenPtr nlenWs1 ⋆
+           array64 coeffPtr coeffWs1 ⋆ array64 prodPtr prodWs1 ⋆ array64 sumPtr sumWs1 ⋆ R) m' ∧
           (∀ u < nVars,
             (plenWs1.getD u 0#64).toNat ≤ accCap ∧ (nlenWs1.getD u 0#64).toNat ≤ accCap ∧
             accValBn posWs1 negWs1 plenWs1 nlenWs1 u accCap =
@@ -878,7 +878,9 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
             simp only [hcw', BitVec.toInt_zero, Int.mul_zero])⟩,
           fun hwl_z => hskip (by
             have h0 : wdesc >>> (1 : BitVec 64) = 0#64 := hwl_z
-            have hw0 : wlimbs = 0 := by rw [← hwlimbsBv, h0]; rfl
+            have hw0 : wlimbs = 0 := by
+              change wdesc.toNat / 2 = 0
+              rw [← hwlimbsBv, h0]; rfl
             simp only [hw0, List.take_zero, limbsVal, Int.ofNat_zero, signedMag, Int.neg_zero,
               ite_self, Int.zero_mul])⟩
         let cneg := cW >>> (63 : BitVec 64)
@@ -965,6 +967,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
               (fun Jp hJp => ?_)
             wp_unfold
             have hpsign_eq : (wneg ^^^ cneg = 0#64 ↔ wneg = cneg) := by
+              dsimp only [wneg, cneg] at hwneg_eq hcneg ⊢
               rcases hwneg_eq with hw | hw <;> rcases hcneg with hc | hc <;>
                 rw [hw, hc] <;> decide
             have hvc_lt64 : vW.toNat * accCap < 2 ^ 64 :=
@@ -987,9 +990,10 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
                   if true then ((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int)
                   else -((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int) := by
                 rw [hsgn_all]; simp only [eq_true (hpsign_eq.mp hps0), ↓reduceIte]
-              exact lfk_bn_accum_side_step hAddAcc hv_lt hcapBv hcapLe hnvCap_le hposl'
-                hplenl' hpr1l hsuml' (hacc vW.toNat hv_lt).1 hplen_le hprod_val hptr_v hpl_ptr
-                hptr_pr hptr_sm (RF := array64 termsPtr ts ⋆ array64 wptr wWs ⋆
+              exact lfk_bn_accum_side_step hAddAcc hv_lt hcapBv hcapLe hnvCap_le
+                hposl' hplenl' hpr1l hsuml' (hacc vW.toNat hv_lt).1
+                hplen_le hprod_val
+                hptr_v hpl_ptr hptr_pr hptr_sm (RF := array64 termsPtr ts ⋆ array64 wptr wWs ⋆
                   array64 negPtr negWs' ⋆ array64 nlenPtr nlenWs' ⋆ array64 coeffPtr coeffWs1 ⋆ R)
                 (sep_cast hm_mul (by ac_rfl))
                 (fun pos1 sm1 m1 hp1 hsm1 hm1 =>
@@ -998,7 +1002,8 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
                     (fun h => absurd rfl h))
                 (fun pos1 pl1 sm1 m2 hp1 hpl1 hsm1 hm2 ⟨hvl_le, hlen_ne, hslot_eq, hslot_ne⟩ =>
                   hJp () m2 (hJskip () m2 ⟨pos1, negWs', pl1, nlenWs', coeffWs1, prodWs1, sm1,
-                    hp1, hnegl', hpl1, hnlenl', hcf1_len, hpr1l, hsm1, sep10_pos_out hm2,
+                    hp1, hnegl', hpl1, hnlenl', hcf1_len, hpr1l, hsm1,
+                    sep10_pos_out hm2,
                     accValBn_upd_side true pos1 negWs' pl1 nlenWs' posWs' negWs' plenWs' nlenWs'
                       vW.toNat nVars accCap (limbsVal (wWs.take wlimbs) * cmag.toNat) _ hsgn
                       (fun u hu => ⟨rfl, rfl,
@@ -1022,9 +1027,10 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
                   if false then ((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int)
                   else -((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int) := by
                 rw [hsgn_all]; simp only [eq_false hwne, Bool.false_eq_true, ↓reduceIte]
-              exact lfk_bn_accum_side_step hAddAcc hv_lt hcapBv hcapLe hnvCap_le hnegl'
-                hnlenl' hpr1l hsuml' (hacc vW.toNat hv_lt).2.1 hplen_le hprod_val hptr_v hnl_ptr
-                hptr_pr hptr_sm (RF := array64 termsPtr ts ⋆ array64 wptr wWs ⋆
+              exact lfk_bn_accum_side_step hAddAcc hv_lt hcapBv hcapLe hnvCap_le
+                hnegl' hnlenl' hpr1l hsuml' (hacc vW.toNat hv_lt).2.1
+                hplen_le hprod_val
+                hptr_v hnl_ptr hptr_pr hptr_sm (RF := array64 termsPtr ts ⋆ array64 wptr wWs ⋆
                   array64 workPtr posWs' ⋆ array64 plenPtr plenWs' ⋆ array64 coeffPtr coeffWs1 ⋆ R)
                 (sep_cast hm_mul (by ac_rfl))
                 (fun neg1 sm1 m1 hn1 hsm1 hm1 =>
@@ -1033,7 +1039,8 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
                     (fun h => absurd rfl h))
                 (fun neg1 nl1 sm1 m2 hn1 hnl1 hsm1 hm2 ⟨hvl_le, hlen_ne, hslot_eq, hslot_ne⟩ =>
                   hJp () m2 (hJskip () m2 ⟨posWs', neg1, plenWs', nl1, coeffWs1, prodWs1, sm1,
-                    hposl', hn1, hplenl', hnl1, hcf1_len, hpr1l, hsm1, sep10_neg_out hm2,
+                    hposl', hn1, hplenl', hnl1, hcf1_len, hpr1l, hsm1,
+                    sep10_neg_out hm2,
                     accValBn_upd_side false posWs' neg1 plenWs' nl1 posWs' negWs' plenWs' nlenWs'
                       vW.toNat nVars accCap (limbsVal (wWs.take wlimbs) * cmag.toNat) _ hsgn
                       (fun u hu => ⟨rfl, rfl, (hacc u hu).1,

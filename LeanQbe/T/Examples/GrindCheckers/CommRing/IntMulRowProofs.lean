@@ -18,11 +18,20 @@ Defines `intMulRowSpec15` (incorporating `crp_int_mul`'s scratch slot `15` allow
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T LeanQbe.T.FC
+
+private theorem mr_sep_pull2 {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ R) m) : (B ⋆ (A ⋆ C ⋆ D ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem mr_sep_pull2_inv {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (A ⋆ (C ⋆ (D ⋆ R)))) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m :=
+  sep_cast h (by ac_rfl)
 open scoped LeanQbe.T.FC
 
 /-- Contract for `crp_int_mul_row(work, unit, ma, ca, bbase, blen)` allowing scratch slot `15`. -/
@@ -177,7 +186,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
     hreH hQ
   unfold Func.wp crp_int_mul_row_body; dsimp only
   sym =>
-    fsteps_nogrp
+    fsteps
     ftactic =>
       generalize hmtopV : hdr[0]'(by omega) = mtop0 at *
       generalize httopV : hdr[1]'(by omega) = ttop at *
@@ -209,7 +218,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
         (fun J hJ => ?_)
         (fun J ((mtop : BitVec 64), (cnt : BitVec 64), (j : BitVec 64), ()) ml hinv ih => ?_)
       · sym =>
-          fsteps_nogrp
+          fsteps
           tactic =>
             refine ⟨hdr, pool, tmon, tcoef, bnPool, bnA, bnB, bnOut, hwm0, Nat.zero_le _,
               ⟨fun _ _ _ _ _ _ => rfl, Nat.le_refl _, by rw [hmtopEq]; exact hctx.hmtopLe,
@@ -231,7 +240,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
                 have := hctx.hfit0; rw [← httopEq, ← hcntEq] at this; omega
               rw [intPtrTmon_eq_c0, intPtrTcoef_eq_c0] at hsepTC
               clear hwm1
-            fsteps_nogrp
+            fsteps
             ftactic =>
               rw [← intPtrTcoef_eq_c0, ← intPtrTmon_eq_c0] at hsepTC
               have hwm1' := hreTC tm1 tc1 ml htm1L htc1L hsepTC
@@ -257,7 +266,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
               clear hsepTC hreTC hcbV0
             fcall hIntMul using hwm1'
             rename_i c hdr2 bnPool2 bnA2 bnB2 bnOut2 m2 hh2Oth hbLe2 hbU2 hbp2Pref hmulP
-            fsteps_nogrp
+            fsteps
             · tactic =>
                 exact hctx.hQ 0#64 hdr2 pool1 tm1 tc1 bnPool2 bnA2 bnB2 bnOut2 m2 hm
                   (fun h => absurd rfl h)
@@ -323,7 +332,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
                 rw [intPtrPool_eq_c0, intPtrTmon_eq_c0, intPtrTcoef_eq_c0] at hsep
                 clear hm hh2Oth hbLe2 hbU2 hbp2Pref hmulP hcV hcVal hwm1' hsrcC hsrcLtC hb1Ge1 hb1U
                   hcaV1 hcbV1 hcnz hcn1 hc
-              fsteps_nogrp
+              fsteps
               ftactic =>
                 have hsrcM : tm1[bbase.toNat + j.toNat]'hsrcLtM =
                     tmon.getD (bbase.toNat + j.toNat) 0#64 := by
@@ -348,17 +357,17 @@ public theorem crp_int_mul_row_wp (Γ : Env)
                 have hsepM : (array64 (work + 16384#64) pool1 ⋆
                     (array64 work hdr2 ⋆ array64 (work + 16384#64 + 3#64 * unit * 8#64) tm1 ⋆
                      array64 (work + 16384#64 + 3#64 * unit * 8#64 + unit * 8#64) tc1 ⋆ Rrest))
-                    m2 := by framecalc using hsep
+                    m2 := mr_sep_pull2 hsep
                 have hp1Lt59 : pool1.length < 2 ^ 59 := by omega
                 clear hsep hmbV0
               fcall hMonMul using hsepM
               rename_i nm pool2 m3 hp2L hp2Pref hnmPost
               ftactic => clear hsepM hmcapLe hmtopLeC hmaV1 hmbV1 hp1Lt59
-              fsteps_nogrp
+              fsteps
               · tactic =>
                   rw [← intPtrTcoef_eq_c0, ← intPtrTmon_eq_c0, ← intPtrPool_eq_c0] at hm
                   have hwm3 := hre hdr2 pool2 tm1 tc1 m3 hh2L (hp2L.trans hp1L) htm1L' htc1L'
-                    (by framecalc using hm)
+                    (mr_sep_pull2_inv hm)
                   exact hctx.hQ 0#64 hdr2 pool2 tm1 tc1 bnPool2 bnA2 bnB2 bnOut2 m3 hwm3
                     (fun h => absurd rfl h)
               · tactic => exact bv64_dec_measure hjlt
@@ -377,7 +386,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
                   rw [← intPtrTcoef_eq_c0, ← intPtrTmon_eq_c0, ← intPtrPool_eq_c0] at hm4
                   have hwm4 := hre hdr2 pool2 pk1 pk2 m4 hh2L hp2L'
                     (by rw [hpk1']; simp [htm1L']) (by rw [hpk2']; simp [htc1L'])
-                    (by framecalc using hm4)
+                    (mr_sep_pull2_inv hm4)
                   refine ⟨hdr2, pool2, pk1, pk2, bnPool2, bnA2, bnB2, bnOut2, hwm4, by omega,
                     ⟨fun u h7 h8 h9 h14 h15 => (hpmctx.hh2Oth u h7 h8 h9 h14 h15).trans
                       (hictx.hh1Oth u h7 h8 h9 h14 h15),
@@ -421,7 +430,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
             ftactic =>
               obtain ⟨hh1L, _, _, _, _, _, _, Rhdr1, hsepH1, hreH1⟩ := intWorkMem_split_hdr hwm1
               clear hwm1
-            fsteps_nogrp
+            fsteps
             tactic =>
               rename_i _ pk1 hpk1 _ _ m2 pk2 hpk2 _ hm2
               have hjeq : j.toNat = blen.toNat := by omega

@@ -21,6 +21,8 @@ meta import Lean
 meta import LeanQbeTest.T.RodataDualArchRo2Common
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Rega
+import LeanQbe.T.RegaFlat
+import LeanQbe.T.RegaFlatLemmas
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.AsmV2.ElfLower
 meta import LeanQbe.T.Amd64.Native.ByteSemRo
@@ -54,9 +56,6 @@ private def x64Code : List _root_.Directive :=
 
 private theorem x64_lower_ok :
     Rega.lowerFn Amd64.x64Isa x64Hints {} lookupAndMixFn [] = .ok x64OrigCode := rfl
-
-private def lookupAndMixFlatFn : TFlatFn :=
-  ⟨lookupAndMixFn.name, lookupAndMixFn.as, lookupAndMixFn.rs, reifyFunc lookupAndMixFn.body⟩
 
 /-- `Rega.lowerFlatFn` produces the exact same x86-64 directives as `Rega.lowerFn`. -/
 private theorem x64_flat_parity :
@@ -156,29 +155,9 @@ private theorem x64RoImg_nx_fault {img : RoCodeImage} (hbuilt : x64Built img)
     ¬ Amd64.Native.byteStep1Ro img baseAddr
         ⟨s, baseAddr + Int64.ofNat img.rodataOff⟩ Q := by
   rcases hbuilt with ⟨hbuild, hbytes, _, _⟩
-  obtain ⟨_, _, _, _, _, _, hcr, hrt, _, _, _, _, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, hcr, _, _, _, _, _⟩ :=
     Amd64.Native.assembleX64RoCodeImage_spec {} ["lookup_and_mix"] x64Code roDefs img hbuild
-  have hroLt : img.rodataOff < img.text.size := by
-    have hlen : img.rodataList.length = 32 := by rw [hbytes]; decide
-    simp only [RoCodeImage.rodataList, RoCodeImage.rodataBytes, Array.length_toList] at hlen
-    change (img.text.extract img.rodataOff img.text.size).size = 32 at hlen
-    rw [ByteArray.size_extract] at hlen
-    omega
-  have h1 : (baseAddr + Int64.ofNat img.rodataOff).toBitVec.toNat =
-      baseAddr.toUInt64.toNat + img.rodataOff := by
-    have hb : baseAddr.toBitVec.toNat = baseAddr.toUInt64.toNat := rfl
-    rw [Int64.toBitVec_add, Int64.toBitVec_ofNat', BitVec.toNat_add, BitVec.toNat_ofNat, hb]
-    omega
-  have hge : baseAddr.toUInt64.toNat + img.codeSize ≤
-      (baseAddr + Int64.ofNat img.rodataOff).toUInt64.toNat := by
-    change baseAddr.toUInt64.toNat + img.codeSize ≤
-      (baseAddr + Int64.ofNat img.rodataOff).toBitVec.toNat
-    omega
-  have hlt : (baseAddr + Int64.ofNat img.rodataOff).toUInt64.toNat <
-      baseAddr.toUInt64.toNat + img.text.size := by
-    change (baseAddr + Int64.ofNat img.rodataOff).toBitVec.toNat <
-      baseAddr.toUInt64.toNat + img.text.size
-    omega
+  obtain ⟨hge, hlt⟩ := roImg_nx_bounds hbytes hcr baseAddr hfit
   exact Amd64.Native.stepBRo_nx_fault hge hlt
 
 public def x64ElfInput : Asm.Elf64Input :=
@@ -186,17 +165,14 @@ public def x64ElfInput : Asm.Elf64Input :=
   | .ok packed, .ok lm => Amd64.AsmV2.toElf64InputRo lm packed
   | _, _ => default
 
-public def x64ElfBytes : ByteArray :=
-  match Asm.serializeElf64 x64ElfInput with
-  | .ok bs => bs
-  | .error _ => ByteArray.empty
+public def x64ElfBytes : ByteArray := roElfBytesOf x64ElfInput
 
 #guard (Asm.serializeElf64 x64ElfInput).isOk
 
 public theorem x64Elf_sound {bs : ByteArray}
     (hser : Asm.serializeElf64 x64ElfInput = .ok bs) :
     Nonempty (AsmV2.Elf64Sound.Elf64SoundWitness x64ElfInput bs) :=
-  AsmV2.Elf64Sound.serializeElf64_sound x64ElfInput bs hser
+  roElf_sound_of x64ElfInput hser
 
 #assert_std3 LeanQbeTest.T.RodataDualArchRo2.X64.x64_flat_parity
 #assert_std3 LeanQbeTest.T.RodataDualArchRo2.X64.x64RoImg_byteSemRo_spec

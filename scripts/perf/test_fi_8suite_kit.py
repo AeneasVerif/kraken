@@ -223,6 +223,20 @@ class TestStageFi8SuiteKit(unittest.TestCase):
             self.assertIn(f"| {idx} => some (.{cname}", dec_fn)
 
         self.assertEqual(stg_fi.VM_ENGINE_CHOICES, ("raw",))
+        self.assertEqual(stg_fi.VM_IR_CHOICES, ("rb64",))
+        emit_src = stg_fi.render_stage_emit_p64_lean(
+            enc_fn, dec_fn, ["Collatz"], pathlib.Path("/tmp/bc"), pathlib.Path("/tmp/meta.json"),
+        )
+        self.assertIn("import LeanQbe.T.FastInterp.RB64", emit_src)
+        self.assertIn("LeanQbe.T.FastInterp.QbeToRB64.compileModulePar", emit_src)
+        self.assertIn("LeanQbe.T.FastInterp.RB64.slotAllocPar", emit_src)
+        self.assertIn("LeanQbe.T.FastInterp.RB64.optProgPar", emit_src)
+        self.assertNotIn("fusePar", emit_src)
+        with self.assertRaises(ValueError):
+            stg_fi.render_stage_emit_p64_lean(
+                enc_fn, dec_fn, ["Collatz"], pathlib.Path("/tmp/bc"),
+                pathlib.Path("/tmp/meta.json"), vm_ir="fi",
+            )
         self.assertEqual(stg_fi.resolve_vm_opt_mode("x86_64", "raw"), "raw")
         self.assertEqual(stg_fi.resolve_vm_opt_mode("aarch64", "raw"), "raw")
         with self.assertRaises(ValueError):

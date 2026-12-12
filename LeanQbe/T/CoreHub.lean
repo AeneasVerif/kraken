@@ -482,6 +482,7 @@ public import LeanQbe.T.Native.RealizeCommonElab
 public import LeanQbe.T.Native.RoPortable
 public import LeanQbe.T.Native.RoSpec
 public import LeanQbe.T.Native.Spec
+public import LeanQbe.T.Native.StackAbi
 public import LeanQbe.T.Native.Std3Guard
 public import LeanQbe.T.Native.Std3GuardElab
 public import LeanQbe.T.Native.Std3GuardSyntax
@@ -570,6 +571,8 @@ public import LeanQbe.T.RegaLemmasRemat
 public import LeanQbe.T.RegaLemmasZero
 public import LeanQbe.T.RegaRemat
 public import LeanQbe.T.RegaShuffle
+public import LeanQbe.T.RegaStack
+public import LeanQbe.T.RegaStackLemmas
 public import LeanQbe.T.RegaW62
 public import LeanQbe.T.RegaW62Lemmas
 public import LeanQbe.T.RegaW62Lemmas2
@@ -592,6 +595,18 @@ public import LeanQbe.T.SpillFast
 public import LeanQbe.T.SpillFlags
 public import LeanQbe.T.SpillRemat
 public import LeanQbe.T.SpillW62
+public import LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
+public import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapLib
+public import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapOpsProofs
+public import LeanQbe.T.Std.Alloc.Growable.Proofs.RcObjProofs
+public import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_add_region
+public import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_find_region
+public import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_init
+public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+public import LeanQbe.T.Std.Alloc.Growable.Spec.RcObj
+public import LeanQbe.T.Std.Alloc.Growable.Src.Header
+public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
+public import LeanQbe.T.Std.Alloc.Growable.Src.RcObj
 public import LeanQbe.T.Std.Alloc.Proofs.AllocCert
 public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_alloc
 public import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_buddy_free
@@ -624,6 +639,12 @@ public import LeanQbe.T.Std.Alloc.Src.Header
 public import LeanQbe.T.Std.Alloc.Src.HeaderElab
 public import LeanQbe.T.Std.Alloc.Src.PageBuddy
 public import LeanQbe.T.Std.Alloc.Src.Slab
+public import LeanQbe.T.Std.BigNum.LeanNat.Proofs.ArithProofs
+public import LeanQbe.T.Std.BigNum.LeanNat.Proofs.BitwiseShiftProofs
+public import LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert
+public import LeanQbe.T.Std.BigNum.LeanNat.Proofs.SizedBytesProofs
+public import LeanQbe.T.Std.BigNum.LeanNat.Spec
+public import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
 public import LeanQbe.T.Std.BigNum.Proofs.BigIntAddMul
 public import LeanQbe.T.Std.BigNum.Proofs.BigIntBase
 public import LeanQbe.T.Std.BigNum.Proofs.BigIntBase2
@@ -677,6 +698,7 @@ public import LeanQbe.T.TailDupLemmas4
 public import LeanQbe.T.Target
 public import LeanQbe.T.TargetAlong
 public import LeanQbe.T.TargetLemmas
+public import LeanQbe.T.TargetStack
 public import LeanQbe.T.TopoSort
 public import LeanQbe.T.Trie
 public import LeanQbe.T.Ty

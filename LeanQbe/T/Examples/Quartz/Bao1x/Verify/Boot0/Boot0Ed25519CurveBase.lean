@@ -15,16 +15,13 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519MulProof
 (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CurveBase`)
 
 Strictly `<= std3` (`[propext, Classical.choice, Quot.sound]`), zero-`sorry`, zero-`native_decide`,
-zero-`bv_decide` RV32IMAC machine-code proofs directly over `Boot0Steps` on `bao1x-boot0.img`,
-parameterized over `CurveBaseContracts` / `SmallOrderContracts` (instantiated with zero
-assumptions in `Boot0Ed25519CurveClosed.lean`):
+zero-`bv_decide` shared Curve25519 algebra, point regions, `.rodata` bridges, callee contract
+records (`CurveBaseContracts` / `SmallOrderContracts`, instantiated with zero assumptions in
+`Boot0Ed25519CurveClosed.lean`), and wide `< 2^63` reduction:
 
-1. `bao1xBoot0_fe2625_reduce63_mod_p25519` (`0x6000_f326`, 178 insns): wide `< 2^63` reduction.
-2. `bao1xBoot0_ed_as_projective_niels_correct` (`0x6001_1180`, 61 insns): `(Y+X, Y-X, Z, 2dT)`.
-3. `bao1xBoot0_proj_double_correct` (`0x6001_0e04`, 120 insns): `square_internal` + `reduce63`.
-4. `bao1xBoot0_ed_is_small_order_correct` (`0x6001_1ad8`, 113 insns): `a0 = 1#32 ↔ edIsSmallOrder`.
-5. `bao1xBoot0_ed_add_niels_correct` (`0x6001_0c24`, 136 insns) &
-   `bao1xBoot0_ed_sub_niels_correct` (`0x6001_16ee`, 135 insns): unified Edwards add / sub.
+- `bao1xBoot0_fe2625_reduce63_mod_p25519` (`0x6000_f326`, 178 insns): wide `< 2^63` reduction.
+- The 5 Curve25519 group operations (`as_projective_niels`, `double`, `is_small_order`,
+  `add_niels`, `sub_niels`) live in `Boot0Ed25519CurveOps.lean` and `Boot0Ed25519CurveProof.lean`.
 -/
 
 set_option autoImplicit false

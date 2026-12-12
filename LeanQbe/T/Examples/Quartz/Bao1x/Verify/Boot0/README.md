@@ -33,7 +33,7 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 
 ---
 
-## Module Inventory (`79` Core Modules + Public Entrypoint)
+## Module Inventory (`92` Core Modules + Public Entrypoint)
 
 | Layer | Module | Role & Headline Theorems |
 | :--- | :--- | :--- |
@@ -83,10 +83,13 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
 | | `Boot0Ed25519Scalar{SubL,Phase1,Phase2A,Phase2B,Proof}.lean` | Zero-assumption `Scalar29` machine-code proofs: `Scalar29::sub_l` (`bao1xBoot0_scalar29_sub_l_correct`) and `Scalar29::montgomery_mul` mod `edL` (`dalekScalarMontMulSpec_mod_L`, `bao1xBoot0_scalar29_montgomery_mul_mod_L`) |
 | | `Boot0Ed25519SigTryFrom{Phase1,Phase2A,Phase2B,Phase2C,Memcpy,Proof}.lean` | Zero-assumption `InternalSignature::try_from` machine-code proofs: canonical `< edL` scalar rejection (`canonical_bytes_iff_lt_edL`), unaligned 64-byte `memcpy(dst+1, src, 64)` (`bao1xBoot0_memcpy_unaligned_64_to1`), and full `InternalSignature::try_from` (`bao1xBoot0_internalSignature_tryFrom_correct`, `internalSigTryFromCallSpec`) |
 | | `Boot0Ed25519Unaligned64.lean` | Zero-assumption unaligned 64-byte `memcpy` machine-code proof (`bao1xBoot0_memcpy_unaligned_64_from1`) for `InternalSignature` extraction |
-| | `Boot0Ed25519{OuterBase,VerifyPrehashedProof,VerifyStrictBase,OuterWrappers}.lean` | Machine-code verification of `VerifyingKey::verify_prehashed` (`0x6000_6c72`, 47 insns) & `VerifyingKey::verify_strict` (`0x6001_3816`, 60 insns, zero-assumption `sigTryFromContract_concrete` + `decompress` + `is_small_order` + `memcmp`), bridged directly to RFC 8032 `ed25519phVerifySpec` & `ed25519VerifyStrictSpec` (`bao1xBoot0_verify_{prehashed,strict}_implies_rfc8032`) |
-| | `Boot0Ed25519Combohash{Base,Drivers,Proof}.lean` | Hardware `COMBOHASH` MMIO SHA-256/SHA-512 machine-code proofs (`bao1xBoot0_combohash_sha256_compress_block_correct`, `bao1xBoot0_combohash_sha512_compress_blocks_correct`, `bao1xBoot0_sha512_finalize_correct`, `bao1xBoot0_combohash_drivers_nonvacuous`) verifying FIPS 180-4 SHA-512 padding, final block streaming, and digest readback over `Boot0Steps` |
-| | `Boot0CryptoEd25519.lean` | Clean umbrella re-exporting all Ed25519 / Curve25519 verification modules (`Spec`, `CryptoSym{,V2}`, `CodeProof`, `GatesProof`, `SqProof`, `MulProof`, `Tier1Proof`, `CurveProof`, `CurveClosed`, `NafProof`, `FieldPrime`, `VerifyMath`, `DecompressProof`, `StrausProof`, `ScalarProof`, `SigTryFromProof`, `OuterWrappers`, `CombohashProof`) |
-| **Public Auditor Entrypoint** | `Bao1xBoot0EndToEnd.lean` | Unified top-level theorem `bao1xBoot0_v0100_verified_endToEnd` (pinning both official `v0.10.0` `baobit` SHA-512 digests + all silicon/early-init/security/crypto/non-vacuity guarantees), plus `bao1xBoot0_silicon_reset_caveats_and_earlyInit`, `bao1xBoot0_noncrypto_boot_security_endToEnd`, `bao1xBoot0_crypto_kat_ed25519_and_boot1_abi`, `bao1xBoot0_endToEnd_nonvacuity_witness` |
+| | `Boot0Ed25519{OuterBase,VerifyPrehashedProof,VerifyStrictBase,OuterWrappers}.lean` | Machine-code verification of `VerifyingKey::verify_prehashed` (`0x6000_6c72`, 47 insns) & `VerifyingKey::verify_strict` (`0x6001_3816`, 60 insns, zero-assumption `InternalSignature::try_from` + `Sha512::finalize` + `decompress` + `is_small_order` + `memcmp` + read-only `MsgPreservingFrame`, trace-scoped `COMBOHASH` contracts + `outerWrapperContracts_nonvacuous`), bridged directly to RFC 8032 `ed25519phVerifySpec` & `ed25519VerifyStrictSpec` (`bao1xBoot0_verify_{prehashed,strict}_implies_rfc8032`) |
+| | `Boot0Ed25519Combohash{Base,Drivers,Proof}.lean` | Hardware `COMBOHASH` MMIO SHA-256/SHA-512 machine-code proofs (`bao1xBoot0_combohash_sha256_compress_block_correct`, `bao1xBoot0_combohash_sha512_compress_blocks_correct`, `bao1xBoot0_sha512_finalize_correct`, `bao1xBoot0_sha512_finalize_framed`, `bao1xBoot0_combohash_drivers_nonvacuous`) verifying FIPS 180-4 SHA-512 padding, final block streaming, and digest readback over `Boot0Steps` |
+| | `Boot0Ed25519Rfc8032Bridge.lean` | End-to-end `SigCheckRunContract` bridge (`bao1xBoot0_rfc8032_obligation1_decompress` zero-assumption; `bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw` assembling `SigCheckRunContract env rfc8032Ed25519phOracle hRun` parameterized solely over trace-scoped `VerifyRawContract`) |
+| | `Boot0Ed25519VerifyRawPrep{Math,MemBase,MemcpyBase,Memcpy,Scalar,Naf,SegA1,SegA2,SegA3a,SegA3,}.lean` | Complete 11-module machine-code proof of all 576 RV32IMAC instructions in `VerifyingKey::verify_raw`'s top half (`0x6001_2cfe..0x6001_3490`): domain prefix + `R \|\| pk \|\| msg` `COMBOHASH` SHA-512 streaming/padding/digest readout, 512-bit `Scalar::from_bytes_mod_order_wide` (`Scalar29` Montgomery reduction mod `edL`), width-5 NAF encoding, and `NafLookupTable5` construction (`bao1xBoot0_verify_raw_prep_correct`, `bao1xBoot0_verify_raw_prep_digest_eq`) |
+| | `Boot0Ed25519Finale.lean` | Zero-cryptographic-assumption RFC 8032 closure directly over official `v0.10.0` `bao1x-boot0.img`: `sha512CompressBlocksContract_concrete`, full 837-insn `bao1xBoot0_verify_raw_correct` (`0x6001_2cfe..0x6001_3802`, zero unproved callees), `verifyRawContract_concrete` (`stackWords = 1856 ≤ 3992`), `outerWrapperContracts_concrete_nonvacuous`, `bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump`, and crown-jewel `bao1xBoot0_rustEntry_rfc8032_endToEnd` |
+| | `Boot0CryptoEd25519.lean` | Clean umbrella re-exporting all Ed25519 / Curve25519 verification modules (`Spec`, `CryptoSym{,V2}`, `CodeProof`, `GatesProof`, `SqProof`, `MulProof`, `Tier1Proof`, `CurveProof`, `CurveClosed`, `NafProof`, `FieldPrime`, `VerifyMath`, `DecompressProof`, `StrausProof`, `ScalarProof`, `SigTryFromProof`, `OuterWrappers`, `CombohashProof`, `Rfc8032Bridge`, `VerifyRawPrep`, `Finale`) |
+| **Public Auditor Entrypoint** | `Bao1xBoot0EndToEnd.lean` | Unified top-level theorem `bao1xBoot0_v0100_verified_endToEnd` (pinning both official `v0.10.0` `baobit` SHA-512 digests + all silicon/early-init/security/crypto/COMBOHASH/zero-cryptographic-assumption RFC 8032 `rust_entry`/non-vacuity guarantees), plus `bao1xBoot0_silicon_reset_caveats_and_earlyInit`, `bao1xBoot0_noncrypto_boot_security_endToEnd`, `bao1xBoot0_crypto_kat_ed25519_and_boot1_abi`, `bao1xBoot0_endToEnd_nonvacuity_witness` |
 
 ---
 
@@ -117,11 +120,29 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
    `Boot0Ed25519GatesProof`) discharge the FIPS 180-4 constants/KAT, hardware `COMBOHASH` MMIO
    driver, burned-in Curve25519 point validity, `curve25519-dalek` fixed-step-count / branchless
    field/scalar primitives (functional & fixed-step-count correctness, not relational CT
-   non-interference), zero-assumption Curve25519 group/NAF routines, pure RFC 8032 Straus finale
-   algebra (`Boot0Ed25519FieldPrime`, `Boot0Ed25519VerifyMath`), and `verify_prehashed` /
-   `verify_strict` / `is_small_order` machine-code gates.
-   Full end-to-end machine-code discharge of the outer Ed25519 scalar-multiplication loop remains
-   the Phase-2B follow-on (no axioms assumed).
+   non-interference), zero-assumption Curve25519
+   group/NAF/decompression/Straus+compress/Scalar29/`InternalSignature::try_from` machine-code
+   proofs (`Boot0Ed25519{Mul,Tier1*,Curve*,Naf*,Decompress*,Straus*,Scalar*,SigTryFrom*}`), pure
+   RFC 8032 Straus finale algebra (`Boot0Ed25519FieldPrime`, `Boot0Ed25519VerifyMath`), and
+   `verify_prehashed` / `verify_strict` / `is_small_order` machine-code gates, and ALL 837 RV32IMAC
+   instructions of `VerifyingKey::verify_raw` (`0x6001_2cfe..0x6001_3802`, zero unproved callees)
+   in `Boot0Ed25519VerifyRawPrep*` & `Boot0Ed25519Finale` (`bao1xBoot0_verify_raw_correct`,
+   `verifyRawContract_concrete`, `outerWrapperContracts_concrete_nonvacuous`,
+   `bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump`, `bao1xBoot0_rustEntry_rfc8032_endToEnd`).
+   **Explicit Non-Cryptographic Premises of the End-to-End RFC 8032 Closure:** cryptographic
+   signature verification has **zero** remaining cryptographic assumptions or unproved callees.
+   `bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump` and `bao1xBoot0_rustEntry_rfc8032_endToEnd`
+   explicitly state their exact remaining non-cryptographic boundary conditions:
+   - External M0 hardware `COMBOHASH` poll liveness (`CombohashDriver.CombohashDoneLiveness env`)
+     and hardware SHA-512 digest-readback fidelity (`CombohashPrehashedConsistent` /
+     `CombohashStrictConsistent` inside `ValidateImageRun`, verified against the exact ordered
+     `COMBOHASH` DMA write stream),
+   - Caller SRAM frame validity (`InSramSpan spVal 1352`) and strict-arm message address non-wrap
+     (`hdr.aadLen ≠ 0#32 → a1 + a2 < 2^32`), and
+   - Three multi-call-safe `mmioLog`/`sp`-scoped `FirstReturnSteps` premises (`hFromFirstRet`,
+     `hPhFirstRet`, `hStFirstRet`, scoped by `sp = spVal` and `CombohashOnlyReads` so they remain
+     valid across multi-call `boot0` traces `self_check 1/2` + `boot1` + `paranoid_recheck` where
+     every `validate_image` invocation executes 10 OWC reads at `0x4004_0xxx`).
 3. **External Peripheral Liveness & Indirect-Call Discipline:**
    `Boot0EarlyInitProof` assumes explicit external MMIO readiness predicates (`DuartReadyLiveness`,
    `PllLockLiveness`, `HashDoneLiveness`) for external M0 polls; `Boot0CfgNonEscape` assumes

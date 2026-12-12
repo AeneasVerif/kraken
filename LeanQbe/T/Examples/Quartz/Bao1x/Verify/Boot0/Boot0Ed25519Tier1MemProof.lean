@@ -19,7 +19,7 @@ proofs directly over `Boot0Steps` on the exact `93,296`-byte `bao1x-boot0.img` b
 1. `bao1xBoot0_memset_aligned_correct` (`0x6001_3dfc`, aligned word-fill fast path)
 2. `bao1xBoot0_memcpy_aligned_correct` (`0x6001_3df4`, aligned word-copy fast path)
 3. `bao1xBoot0_fe2625_to_bytes_correct` (`0x6000_f124`, 180 insns → canonical 32B LE mod `p25519`)
-4. `bao1xBoot0_fe2625_ct_eq_correct` (`0x6000_f0ac`, 43 insns → constant-time field equality)
+4. `bao1xBoot0_fe2625_ct_eq_correct` (`0x6000_f0ac`, 43 insns → fixed-step-count / branchless eq)
 5. `bao1xBoot0_completedPoint_as_projective_correct` (`0x6001_0db8`, 27 insns, via `FeMulContract`)
 6. `bao1xBoot0_completedPoint_as_extended_correct` (`0x6001_0f6a`, 37 insns, via `FeMulContract`)
 7. `bao1xBoot0_fe2625_pow2k_correct` (`0x6001_0578`, 34 insns, `k ≥ 2`, via `FeSqInternalContract`)

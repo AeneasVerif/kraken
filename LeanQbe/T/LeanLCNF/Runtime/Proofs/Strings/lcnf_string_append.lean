@@ -47,9 +47,52 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 local macro "l4b_lets" : tactic => `(tactic| repeat (
   rw [wp_let]
-  dsimp only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, Ty.bool, vals,
-    Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
+  dsimp (config := { zeta := false }) only [Op.wp, OpCode.wp, Ty.hasFloat, List.any, i64, Ty.bool,
+    vals, Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
   try rw [ite_eq_right (by decide)]))
+
+private theorem append_sep_alloc_pre (A B C : Mem 64 → Prop) {m : Mem 64}
+    (hm : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem append_sep_expose (A B C : Mem 64 → Prop) {m : Mem 64}
+    (hm : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem append_sep_rot312 (A B C D : Mem 64 → Prop) {m : Mem 64}
+    (hm : (A ⋆ (B ⋆ C ⋆ D)) m) : (C ⋆ (A ⋆ B) ⋆ D) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem append_sep_rot231 (A B C D : Mem 64 → Prop) {m : Mem 64}
+    (hm : (A ⋆ (B ⋆ C ⋆ D)) m) : (B ⋆ C ⋆ A ⋆ D) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem append_sep_dec_pre (A B C D : Mem 64 → Prop) {m : Mem 64}
+    (hm : (A ⋆ B ⋆ C ⋆ D) m) : (A ⋆ B ⋆ (C ⋆ D)) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem append_sep_dec_post (A B C D : Mem 64 → Prop) {m : Mem 64}
+    (hm : (A ⋆ B ⋆ (C ⋆ D)) m) : (A ⋆ (C ⋆ B) ⋆ D) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem append_sep_merge_pre (C0 C1 C2 C3 B0 B1 Reg H RT R : Mem 64 → Prop) {m : Mem 64}
+    (hm : (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ B0 ⋆ B1 ⋆ Reg ⋆ (H ⋆ RT ⋆ R)) m) :
+    (B1 ⋆ Reg ⋆ (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ B0 ⋆ H ⋆ RT ⋆ R)) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem append_str_mem_fold {addr : BitVec 64} {cap len : Nat} {pay : List UInt8}
+    {Rest : Mem 64 → Prop} {m : Mem 64}
+    (hcap : pay.length + 1 ≤ cap) (hmax : cap ≤ strMaxCap)
+    (hm : (cell64 addr strHeaderWord ⋆
+      cell64 (addr + 8#64) (BitVec.ofNat 64 (pay.length + 1)) ⋆
+      cell64 (addr + 16#64) (BitVec.ofNat 64 cap) ⋆
+      cell64 (addr + 24#64) (BitVec.ofNat 64 len) ⋆
+      bytes (addr + 32#64) pay ⋆
+      bytes (addr + 32#64 + BitVec.ofNat 64 pay.length) [(0 : UInt8)] ⋆
+      region (addr + 32#64 + BitVec.ofNat 64 pay.length + 1#64)
+        (strAllocBytes cap - (32 + pay.length + 1)) ⋆ Rest) m) :
+    (lcnfObjMem (mkStrObj addr 1#32 cap pay len) ⋆ Rest) m := by
+  framecalc [← fc_mkStrObj, -FC.cell64_eq_bytes, -FC.region_open]
 
 private theorem append_copy2_wp (Γ : Env)
     (hr2_mem_copy_bytes : Γ.Has "r2_mem_copy_bytes" r2MemCopyBytesSpec)
@@ -242,7 +285,7 @@ private theorem append_inplace_wp (Γ : Env)
         cell64 (s1Obj.addr + 24#64) (BitVec.ofNat 64 s1Obj.strLen) ⋆
         bytes (s1Obj.addr + 32#64) p1 ⋆
         lcnfHeap (objs.eraseIdx k1) ⋆ rtC0Inv rt st ⋆ R)) m :=
-    bytes1_merge_region hregFit (sep_cast hmElim (by ac_rfl))
+    bytes1_merge_region hregFit (append_sep_merge_pre _ _ _ _ _ _ _ _ _ _ hmElim)
   have hremEq : 1 + (strAllocBytes s1Obj.cap - (32 + p1.length + 1)) =
       strAllocBytes s1Obj.cap - (32 + p1.length) := by
     have h1 := strAllocBytes_ge s1Obj.cap
@@ -317,14 +360,14 @@ private theorem append_inplace_wp (Γ : Env)
             bytes (s1 + 32#64 + BitVec.ofNat 64 newPay.length) [(0 : UInt8)] ⋆
             region (s1 + 32#64 + BitVec.ofNat 64 newPay.length + 1#64)
               (strAllocBytes s1Obj.cap - (32 + newPay.length + 1)) ⋆
-            lcnfHeap (objs.eraseIdx k1) ⋆ rtC0Inv rt st ⋆ R) m5 := by
+            (lcnfHeap (objs.eraseIdx k1) ⋆ rtC0Inv rt st ⋆ R)) m5 := by
           rw [hlenApp, hApp]
           exact sep_cast hm5 (by ac_rfl)
         have hrep : lcnfHeap objs' = lcnfObjMem rObj ⋆ lcnfHeap (objs.eraseIdx k1) := by
           dsimp only [objs']; rw [← hs1Addr]; exact lcnfObjMem_mkStr_replace hk1 hobj1 hnd
         rw [hrep]
-        framecalc [← fc_mkStrObj, -FC.cell64_eq_bytes, -FC.region_open]
-        all_goals first | exact hc1.2.2.2.2.2.2.2.2.1 | (rw [hlenApp]; exact hcapOk)
+        exact append_sep_rot312 _ _ _ _ (append_str_mem_fold
+          (by rw [hlenApp]; exact hcapOk) hc1.2.2.2.2.2.2.2.2.1 hparts)
       exact hpostK s1 st objs' m5 (hs1Addr ▸ hc1.1) (hs1Addr ▸ hc1.2.1)
         (RtC0State.PreservesMeta.refl st) (Nat.le_refl _) (fun _ => ⟨rfl, rfl, rfl⟩) hm5Heap
 
@@ -443,18 +486,19 @@ private theorem append_slow_wp (Γ : Env)
                 bytes (dst + 32#64 + BitVec.ofNat 64 newPay.length) [(0 : UInt8)] ⋆
                 region (dst + 32#64 + BitVec.ofNat 64 newPay.length + 1#64)
                   (strAllocBytes newCap - (32 + newPay.length + 1)) ⋆
-                rtC0Inv rt st1 ⋆ lcnfHeap objs ⋆ R) m3 := by
+                (rtC0Inv rt st1 ⋆ lcnfHeap objs ⋆ R)) m3 := by
               rw [hnewLen, hApp]
               exact sep_cast hm3 (by ac_rfl)
-            framecalc [← fc_mkStrObj, -FC.cell64_eq_bytes, -FC.region_open]
-            all_goals first | exact hcapBnd.2 | (rw [hnewLen, ← hnewCapEq]; exact hcapBnd.1)
+            exact append_sep_rot231 _ _ _ _ (append_str_mem_fold (cap := newCap)
+              (by rw [hnewLen, ← hnewCapEq, hnewLen]; exact hcapBnd.1)
+              (by rw [← hnewCapEq, hnewLen]; exact hcapBnd.2) hparts)
           refine LeanQbe.T.wp_call_of_spec _ _ (hr2_dec_obj _ _ _ _ ?_)
           dsimp only [r2DecObjSpec, vals, Tup.map, Arg.val]
           have hnotNull : ¬ (s1 = 0#64 ∨ (s1 &&& 1#64) ≠ 0#64) := by
             simp [hs1Addr ▸ hc1.1, hs1Addr ▸ bv64_and1_zero_of_mod8 hc1.2.1]
           rw [ite_eq_right hnotNull]
           refine ⟨st1, objs, lcnfObjMem rObj ⋆ R, ⟨s1Obj, hs1Mem, hs1Addr, fun hrc1 => ?_⟩,
-            hwfObjs, sep_cast hmR (by ac_rfl), fun st2 objs1 m4 hpr2 hrem2 hdec hm4 => ?_⟩
+            hwfObjs, append_sep_dec_pre _ _ _ _ hmR, fun st2 objs1 m4 hpr2 hrem2 hdec hm4 => ?_⟩
           · rw [workCap_eq_of_preservesMeta hpr1]; exact hrc1Ok hrc1
           · sym =>
               fsteps
@@ -462,7 +506,7 @@ private theorem append_slow_wp (Γ : Env)
                 refine hk dst st2 (rObj :: objs1) m4 hdst0 hdst8 (hpr1.trans hpr2) (by omega)
                   ⟨objs1, hdec, rfl⟩ ?_
                 simp only [lcnfHeap]
-                exact sep_cast hm4 (by ac_rfl)
+                exact append_sep_dec_post _ _ _ _ hm4
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_string_append` against `lcnfStringAppendSpec`. -/
 public theorem lcnf_string_append_wp (Γ : Env)
@@ -692,7 +736,7 @@ public theorem lcnf_string_append_wp (Γ : Env)
                         rw [hnewTo, hnewCapTo, ite_eq_left hvalid]
                         refine ⟨st, lcnfHeap objs ⋆ R,
                           (by dsimp only [newCap]; rw [← hlenApp]; exact hav),
-                          sep_cast hm (by ac_rfl),
+                          append_sep_alloc_pre _ _ _ hm,
                           fun dst st1 m1 hdst0 hdst8 hpr1 hrem1 _ hm1 => ?_⟩
                         have hnewCapEq : newCap =
                             strGrowCap s1Obj.rc s1Obj.cap
@@ -707,6 +751,8 @@ public theorem lcnf_string_append_wp (Γ : Env)
                               (fun _ => hneg))
                           dst st1 m1 hdst0 hdst8 hpr1 hrem1 (sep_cast hm1 (by ac_rfl))
                       · intro Jcap hJcap
+                        clear hm hnd hwfObjs hloadSz1 hloadCap1 hloadLen1 hloadHdr1 hloadSz2
+                          hloadLen2 hpostK hav hrc1Ok
                         by_cases hrc1 : s1Obj.rc = 1#32
                         · have hmask1 : (s1Obj.header &&& 4294967295#64) = 1#64 := by
                             rw [hrc1Eq, hrc1]; rfl
@@ -749,6 +795,8 @@ public theorem lcnf_string_append_wp (Γ : Env)
                               rw [ite_eq_right hrc1]
                               bv_omega
                     · intro J hJ
+                      clear hm hnd hwfObjs hloadSz1 hloadCap1 hloadLen1 hloadHdr1 hloadSz2
+                        hloadLen2 hpostK hav hrc1Ok
                       by_cases hrc1 : s1Obj.rc = 1#32
                       · have hnotLe : ¬ newSz + 1 ≤ s1Obj.cap := fun hle => hinp ⟨hrc1, hle⟩
                         have hmask1 : (s1Obj.header &&& 4294967295#64) = 1#64 := by

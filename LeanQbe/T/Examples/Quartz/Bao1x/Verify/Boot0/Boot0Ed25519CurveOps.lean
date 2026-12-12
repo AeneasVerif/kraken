@@ -826,7 +826,7 @@ theorem bao1xBoot0_ed_as_projective_niels_correct (env : MmioEnv 32)
   dsimp only [rC, rPad, rS, rO, rI, rD2, rSv] at hMemF ⊢
   refine Eq.mp (congrFun ?_ _) hMemF; ac_rfl
 
-/-! ## 4. `ProjectivePoint::double` (`0x6001_0e04`, 120 insns, ZERO-assumption `sq` + `reduce63`) -/
+/-! ## 4. `ProjectivePoint::double` (`0x6001_0e04`, 120 insns, via `CurveBaseContracts`) -/
 
 private theorem chk_dbl_all :
     boot0CheckTrace tr_dbl_0 ∧ boot0CheckTrace tr_dbl_1 ∧ boot0CheckTrace tr_dbl_2 ∧

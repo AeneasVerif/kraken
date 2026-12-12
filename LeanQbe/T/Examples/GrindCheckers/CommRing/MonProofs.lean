@@ -49,6 +49,10 @@ private theorem bv64_add1_add_toNat (a i : BitVec 64) (h : a.toNat + 1 + i.toNat
   simpa [show (1#64 : BitVec 64).toNat = 1 from rfl] using
     bv64_add3_toNat a 1#64 i (by simpa [show (1#64 : BitVec 64).toNat = 1 from rfl] using h)
 
+private theorem mon_sep_assoc_l5 {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
 /-! ## 1. `crp_min_wp` -/
 
 /-- `crp_min` satisfies `minSpec`. -/
@@ -73,7 +77,7 @@ public theorem crp_mon_cmp_wp (Γ : Env) :
   rcases hvb with ⟨hbTop, _, hbEnd⟩
   unfold Func.wp crp_mon_cmp_body
   sym =>
-    fsteps_nogrp
+    fsteps
     · tactic => intro h; exact absurd h (by decide)
     · tactic => intro h; exact absurd h (by decide)
     · ftactic =>
@@ -377,7 +381,7 @@ public theorem crp_mon_mul_wp (Γ : Env) :
     fun ps' ml hl hml hp => hQ 0#64 ps' ml hl hml hp (fun h => absurd rfl h)
   unfold Func.wp crp_mon_mul_body
   sym =>
-    fsteps_nogrp
+    fsteps
     · tactic => exact herr0 ps mem rfl hm rfl
     · tactic => exact herr0 ps mem rfl hm rfl
     · tactic => exact herr0 ps mem rfl hm rfl
@@ -782,7 +786,7 @@ private theorem mergeInner_loop_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" monCm
           exact bv64_dec_measure ho_lt
       · tactic =>
           rename_i ho_lt _ pk hpkeq hpklen hmem'
-          exact mergeInner_step_p hlen1 hpklen (by framecalc) hpref1 hhi_i hhi_i2 hfit_lo
+          exact mergeInner_step_p hlen1 hpklen (mon_sep_assoc_l5 hmem') hpref1 hhi_i hhi_i2 hfit_lo
             hlo_p (by omega) hmid_q hq_hi ho_eq hpkeq hperm1
       · -- p >= mid: take q
         tactic =>
@@ -790,7 +794,7 @@ private theorem mergeInner_loop_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" monCm
           exact bv64_dec_measure ho_lt
       · tactic =>
           rename_i ho_lt hq_lt _ pk hpkeq hpklen hmem'
-          exact mergeInner_step_q hlen1 hpklen (by framecalc) hpref1 hhi_i hhi_i2 hfit_lo
+          exact mergeInner_step_q hlen1 hpklen (mon_sep_assoc_l5 hmem') hpref1 hhi_i hhi_i2 hfit_lo
             hlo_p hp_mid hmid_q (Nat.lt_of_not_le hq_lt) ho_eq hpkeq hperm1
       · -- Both p < mid and q < hi: bounds for tmon[ip], tmon[iq], then fcall hCmp
         ftactic =>
@@ -815,14 +819,14 @@ private theorem mergeInner_loop_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" monCm
           tactic => exact bv64_dec_measure ho_lt
         · tactic =>
             rename_i _ pk hpkeq hpklen hmem'
-            exact mergeInner_step_p hlen1 hpklen (by framecalc) hpref1 hhi_i hhi_i2 hfit_lo
-              hlo_p hp_lt' hmid_q hq_hi ho_eq hpkeq hperm1
+            exact mergeInner_step_p hlen1 hpklen (mon_sep_assoc_l5 hmem') hpref1 hhi_i hhi_i2
+              hfit_lo hlo_p hp_lt' hmid_q hq_hi ho_eq hpkeq hperm1
         · -- cmp > 0: take iq
           tactic => exact bv64_dec_measure ho_lt
         · tactic =>
             rename_i _ pk hpkeq hpklen hmem'
-            exact mergeInner_step_q hlen1 hpklen (by framecalc) hpref1 hhi_i hhi_i2 hfit_lo
-              hlo_p hp_mid hmid_q hq_lt' ho_eq hpkeq hperm1
+            exact mergeInner_step_q hlen1 hpklen (mon_sep_assoc_l5 hmem') hpref1 hhi_i hhi_i2
+              hfit_lo hlo_p hp_mid hmid_q hq_lt' ho_eq hpkeq hperm1
       · -- Exit inner loop (o == hi)
         tactic =>
           have ho_hi : o.toNat = hi.toNat := Nat.le_antisymm (by omega) (Nat.not_lt.mp hc)
@@ -841,7 +845,7 @@ public theorem crp_merge_pass_wp (Γ : Env) (hMin : Γ.Has "crp_min" minSpec)
       hixBnd, hmonV, hQ⟩
   unfold Func.wp crp_merge_pass_body
   sym =>
-    fsteps_nogrp
+    fsteps
     ftactic =>
       refine wp_loop_inv (ts := [i64])
         (fun (lo, ()) ml =>
@@ -949,7 +953,7 @@ private theorem sortIx_copy_loop_wp {Γ : Env} {pool tmon ix ix2 n w : BitVec 64
     (fun Jc hJc => ?_) (fun Jc (j, ()) mlc hj ihc => ?_)
   · sym =>
       fsteps
-      tactic => exact ⟨ixs2, hlen2, by framecalc, Nat.zero_le _, by
+      tactic => exact ⟨ixs2, hlen2, mon_sep_assoc_l5 hm, Nat.zero_le _, by
         rw [show (0 : BitVec 64).toNat = 0 from rfl, List.take_zero]; rfl⟩
   · rcases hj with ⟨ixs3, hlen3a, hmlc, hjle, htakec⟩
     sym =>
@@ -959,7 +963,7 @@ private theorem sortIx_copy_loop_wp {Γ : Env} {pool tmon ix ix2 n w : BitVec 64
           rename_i _ pk hpkeq hpklen hmem'
           have hj_lt : j.toNat < n.toNat := hc
           have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
-          refine ⟨pk, hpklen.trans hlen3a, by framecalc, by omega, ?_⟩
+          refine ⟨pk, hpklen.trans hlen3a, mon_sep_assoc_l5 hmem', by omega, ?_⟩
           rw [hj1, hpkeq, take_set_succ ixs3 j.toNat _ (by omega), htakec]
           exact (List.take_succ_eq_append_getElem (by omega)).symm
       · tactic =>
@@ -974,7 +978,7 @@ public theorem crp_sort_ix_wp (Γ : Env) (hPass : Γ.Has "crp_merge_pass" mergeP
     ⟨ps, tms, ixs, ix2s, top, R, hm, hpf, htf, hif, hi2f, hnt, hni, hni2, hmonV, hQ⟩
   unfold Func.wp crp_sort_ix_body
   sym =>
-    fsteps_nogrp
+    fsteps
     ftactic =>
       refine wp_loop_inv (ts := [i64])
         (fun (i, ()) ml =>
@@ -998,7 +1002,7 @@ public theorem crp_sort_ix_wp (Γ : Env) (hPass : Γ.Has "crp_merge_pass" mergeP
               rename_i _ pk hpkeq hpklen hmem'
               have hi_lt : i.toNat < n.toNat := hc
               have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
-              refine ⟨pk, hpklen.trans hlen1, by framecalc, by omega, ?_⟩
+              refine ⟨pk, hpklen.trans hlen1, mon_sep_assoc_l5 hmem', by omega, ?_⟩
               rw [hi1, hpkeq, take_set_succ ixs1 i.toNat i (by omega), htake1,
                 range_map_succ (BitVec.ofNat 64), BitVec.ofNat_toNat]
               rfl

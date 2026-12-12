@@ -7,9 +7,6 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.Linarith.OrderProofs`: WP Proofs for Direct C0 Bellman-Ford Solver
@@ -19,15 +16,12 @@ and `orderModule_ok : ModuleOk orderEnv ordC0_module` (`<= std3`, zero `sorry`).
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
-set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.GrindCheckers
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open scoped LeanQbe.T.C0Grind
 
 /-! ## 1. Pure Arithmetic & `decodeEdges` Helpers -/
 
@@ -226,154 +220,200 @@ private theorem order_relax_keep_inv {edges : List OrdEdge} {ds ds' : List (BitV
 
 /-! ## 2. WP Proofs (`order_zero`, `order_relax_pass`, `order_check_words`, `order_check_unsat`) -/
 
+private theorem ord_load64 {m : Mem 64} {p a : BitVec 64} {i : Nat}
+    {xs : List (BitVec 64)} {R : Mem 64 → Prop} {P : BitVec 64 → Prop}
+    (hi : i < xs.length) (hm : (array64 a xs ⋆ R) m)
+    (heq : p = a + BitVec.ofNat 64 (8 * i)) (hk : P xs[i]) :
+    ∃ v, loadVal m i64 p = some v ∧ P v :=
+  ⟨xs[i], heq ▸ loadVal_array64 hi hm, hk⟩
+
+private theorem ord_store64 {m : Mem 64} {p a : BitVec 64} {i : Nat}
+    {xs : List (BitVec 64)} (v : BitVec 64) {R : Mem 64 → Prop} {P : Prop}
+    (hi : i < xs.length) (hm : (array64 a xs ⋆ R) m)
+    (heq : p = a + BitVec.ofNat 64 (8 * i))
+    (hk : (array64 a (xs.set i v) ⋆ R) (storeMem m i64 p v) → P) :
+    storeOk m i64 p ∧ P := by
+  obtain ⟨h1, h2⟩ := store_array64 v hi hm
+  rw [← heq] at h1 h2
+  exact ⟨h1, hk h2⟩
+
+private theorem ord_addr_mul2_add (p e : BitVec 64) (d : Nat)
+    (h2e : 2 * e.toNat + d < 2 ^ 58) :
+    (p + (2 * e + BitVec.ofNat 64 d) * 8) =
+      p + BitVec.ofNat 64 (8 * (2 * e.toNat + d)) := by
+  have h2lt : 2 * e.toNat < 2 ^ 64 :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_right _ d) h2e) (by decide)
+  have h2eq : (2 * e).toNat = 2 * e.toNat := by
+    rw [BitVec.toNat_mul, show (2 : BitVec 64).toNat = 2 from rfl, Nat.mod_eq_of_lt h2lt]
+  have hdeq : (2 * e + BitVec.ofNat 64 d).toNat = 2 * e.toNat + d := by
+    rw [BitVec.toNat_add, h2eq,
+      Common.toNat_ofNat_lt64
+        (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_left d _) h2e) (by decide)),
+      Nat.mod_eq_of_lt (Nat.lt_trans h2e (by decide))]
+  exact Common.addr_mul8 p (2 * e + BitVec.ofNat 64 d) (2 * e.toNat + d) hdeq
+
+private theorem ord_sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := sep_cast h (by ac_rfl)
+
+private theorem ord_sep_swap {A B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ R) m) : (B ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem ord_sep_unswap {A B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ R) m := sep_cast h (by ac_rfl)
+
 /-- `order_zero` satisfies `orderZeroSpec`. -/
-public theorem order_zero_wp (Γ : Env) :
+theorem order_zero_wp (Γ : Env) :
     ∀ xs m Q X, orderZeroSpec xs m Q X → Func.wp Γ order_zero_body xs m Q X := by
   rintro ⟨dist, n, ⟨⟩⟩ mem Q X ⟨ds, R, hm, hlen, hfit, hQ⟩
   unfold Func.wp order_zero_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_loop_inv (ts := [i64])
-        (fun (i, ()) ml => ∃ ds' : List (BitVec 64),
-          ds'.length = ds.length ∧ i.toNat ≤ n.toNat ∧
-          (∀ j < i.toNat, ds'.getD j 0#64 = 0#64) ∧
-          (array64 dist ds' ⋆ R) ml)
-        (fun (i, ()) _ => n.toNat - i.toNat) (fun J hJ => ?_) (fun J (i, ()) ml hi ih => ?_)
-      · sym =>
-          fsteps
-          tactic => exact ⟨ds, rfl, Nat.zero_le _, fun _ hj => absurd hj (Nat.not_lt_zero _), hm⟩
-      · rcases hi with ⟨ds', hdl, hil, hzero, hml⟩
-        sym =>
-          fsteps
-          · tactic =>
-              have hi1 : (i + 1).toNat = i.toNat + 1 :=
-                Common.bv64_add1_toNat i (Nat.lt_of_le_of_lt hc (Nat.lt_trans
-                  (Nat.lt_of_le_of_lt hlen hfit) (by decide : 2 ^ 60 < 2 ^ 64)))
-              exact order_sub_succ_lt hc hi1
-          · tactic =>
-              rename_i pk pk_h hpk hm'
-              have hi1 : (i + 1).toNat = i.toNat + 1 :=
-                Common.bv64_add1_toNat i (Nat.lt_of_le_of_lt hc (Nat.lt_trans
-                  (Nat.lt_of_le_of_lt hlen hfit) (by decide : 2 ^ 60 < 2 ^ 64)))
-              have hlt : i.toNat < ds'.length := hdl ▸ Nat.lt_of_lt_of_le hc hlen
-              refine ⟨pk, hpk.trans hdl, hi1 ▸ hc, fun j hj => ?_, hm'⟩
-              rw [pk_h]
-              rw [hi1] at hj
-              by_cases heq : j = i.toNat
-              · subst heq; exact Common.getD_set_self ds' i.toNat 0#64 0#64 hlt
-              · rw [Common.getD_set_ne ds' i.toNat j 0#64 0#64 heq]
-                exact hzero j (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hj) heq)
-          · tactic =>
-              have hge : n.toNat ≤ i.toNat := Nat.le_of_not_lt hc
-              exact hQ ds' ml hdl (fun j hj => hzero j (Nat.lt_of_lt_of_le hj hge)) hml
+  wp_unfold
+  refine wp_loop_inv (ts := [i64])
+    (fun (i, ()) ml => ∃ ds' : List (BitVec 64),
+      ds'.length = ds.length ∧ i.toNat ≤ n.toNat ∧
+      (∀ j < i.toNat, ds'.getD j 0#64 = 0#64) ∧
+      (array64 dist ds' ⋆ R) ml)
+    (fun (i, ()) _ => n.toNat - i.toNat) (fun J hJ => ?_) (fun J (i, ()) ml hi ih => ?_)
+  · wp_unfold
+    exact hJ (0#64, ()) mem ⟨ds, rfl, Nat.zero_le _, fun _ hj => absurd hj (Nat.not_lt_zero _), hm⟩
+  · rcases hi with ⟨ds', hdl, hil, hzero, hml⟩
+    dsimp only [Blocks.get_here]; wp_unfold
+    refine ⟨fun hc => ?_, fun hge => ?_⟩
+    · have hlt_i : i.toNat < n.toNat := BitVec.ult_iff_toNat_lt.mp hc
+      have hi1 : (i + 1).toNat = i.toNat + 1 :=
+        Common.bv64_add1_toNat i (Nat.lt_of_le_of_lt hlt_i (Nat.lt_trans
+          (Nat.lt_of_le_of_lt hlen hfit) (by decide : 2 ^ 60 < 2 ^ 64)))
+      have hlt : i.toNat < ds'.length := hdl ▸ Nat.lt_of_lt_of_le hlt_i hlen
+      refine ord_store64 0#64 hlt hml (Common.addr_mul8 dist i i.toNat rfl) fun hm' => ?_
+      refine ih (i + 1, ()) _ (order_sub_succ_lt hlt_i hi1)
+        ⟨ds'.set i.toNat 0#64, (List.length_set ..).trans hdl, hi1 ▸ hlt_i, fun j hj => ?_, hm'⟩
+      rw [hi1] at hj
+      by_cases heq : j = i.toNat
+      · subst heq; exact Common.getD_set_self ds' i.toNat 0#64 0#64 hlt
+      · rw [Common.getD_set_ne ds' i.toNat j 0#64 0#64 heq]
+        exact hzero j (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hj) heq)
+    · have hge' : n.toNat ≤ i.toNat := Nat.le_of_not_lt fun h =>
+        Bool.false_ne_true (hge.symm.trans (BitVec.ult_iff_toNat_lt.mpr h))
+      exact hQ ds' ml hdl (fun j hj => hzero j (Nat.lt_of_lt_of_le hj hge')) hml
 
 /-- `order_relax_pass` satisfies `orderRelaxPassSpec`. -/
-public theorem order_relax_pass_wp (Γ : Env) :
+theorem order_relax_pass_wp (Γ : Env) :
     ∀ xs m Q X, orderRelaxPassSpec xs m Q X → Func.wp Γ order_relax_pass_body xs m Q X := by
   rintro ⟨edgesPtr, nVars, nEdges, distPtr, ⟨⟩⟩ mem Q X
-    ⟨es, ds, R, hm, hesl, hnv, hefit, hdfit, hnv32, hall, hQ⟩
+    ⟨es, ds, R, hm, hesl, hnv, hefit, _hdfit, _hnv32, hall, hQ⟩
   let edges := decodeEdges es 0 nEdges.toNat
   have hedLen : edges.length = nEdges.toNat := decodeEdges_length es 0 nEdges.toNat
   unfold Func.wp order_relax_pass_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_loop_inv (ts := [i64, i64])
-        (fun (changed, e, ()) ml => ∃ ds' : List (BitVec 64),
-          ds'.length = ds.length ∧ e.toNat ≤ nEdges.toNat ∧
-          (array64 edgesPtr es ⋆ array64 distPtr ds' ⋆ R) ml ∧
-          (∀ ed ∈ edges.take e.toNat, ed.u < nVars.toNat ∧ ed.v < nVars.toNat) ∧
-          AllWalks edges nVars.toNat ds' ∧
-          (∀ u < nVars.toNat, distI ds' u ≤ distI ds u) ∧
-          (∀ ed ∈ edges.take e.toNat, distI ds' ed.u ≤ distI ds ed.v + ed.k) ∧
-          (changed = 0#64 ∨ changed = 1#64) ∧
-          (changed = 1#64 → ∃ ed ∈ edges.take e.toNat, ∃ t len dv du,
+  wp_unfold
+  refine wp_loop_inv (ts := [i64, i64])
+    (fun (changed, e, ()) ml => ∃ ds' : List (BitVec 64),
+      ds'.length = ds.length ∧ e.toNat ≤ nEdges.toNat ∧
+      (array64 edgesPtr es ⋆ array64 distPtr ds' ⋆ R) ml ∧
+      (∀ ed ∈ edges.take e.toNat, ed.u < nVars.toNat ∧ ed.v < nVars.toNat) ∧
+      AllWalks edges nVars.toNat ds' ∧
+      (∀ u < nVars.toNat, distI ds' u ≤ distI ds u) ∧
+      (∀ ed ∈ edges.take e.toNat, distI ds' ed.u ≤ distI ds ed.v + ed.k) ∧
+      (changed = 0#64 ∨ changed = 1#64) ∧
+      (changed = 1#64 → ∃ ed ∈ edges.take e.toNat, ∃ t len dv du,
+        Nonempty (Walk edges ed.v t len dv) ∧ du ≤ distI ds ed.u ∧ dv + ed.k < du))
+    (fun (_, e, ()) _ => nEdges.toNat - e.toNat) (fun J hJ => ?_)
+    (fun J (changed, e, ()) ml hi ih => ?_)
+  · wp_unfold
+    exact hJ (0#64, 0#64, ()) mem
+      ⟨ds, rfl, Nat.zero_le _, hm,
+        fun _ h => by
+          rw [show (0#64 : BitVec 64).toNat = 0 from rfl, List.take_zero] at h
+          exact absurd h List.not_mem_nil,
+        hall, fun _ _ => Int.le_refl _,
+        fun _ h => by
+          rw [show (0#64 : BitVec 64).toNat = 0 from rfl, List.take_zero] at h
+          exact absurd h List.not_mem_nil,
+        Or.inl rfl, fun h => absurd h (by decide)⟩
+  · rcases hi with ⟨ds', hdl, hel, hml, hval, hall', hmono, hrel, hch, hch1⟩
+    have hfail2 : Q (2#64, ()) ml := hQ 2#64 ds' ml hdl hml (fun h => absurd h (by decide))
+    dsimp only [Blocks.get_here]; wp_unfold
+    refine ⟨fun hlt => ?_, fun hge => ?_⟩
+    · have hlt_e : e.toNat < nEdges.toNat := BitVec.ult_iff_toNat_lt.mp hlt
+      obtain ⟨he1, hel1, h2e, h2e1⟩ := order_edge_bounds hesl hefit hlt_e
+      have he_lt : e.toNat < edges.length := hedLen ▸ hlt_e
+      have h2e_58 : 2 * e.toNat + 0 < 2 ^ 58 := Nat.lt_trans h2e hefit
+      have h2e1_58 : 2 * e.toNat + 1 < 2 ^ 58 := Nat.lt_trans h2e1 hefit
+      refine ord_load64 h2e (ord_sep_assoc_r hml)
+        (by
+          have h0 := ord_addr_mul2_add edgesPtr e 0 h2e_58
+          rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, Nat.add_zero] at h0
+          exact h0) ?_
+      refine ⟨fun _ => hfail2, fun hc_u => ⟨fun _ => hfail2, fun hc_v => ?_⟩⟩
+      have hc_u' : ¬ nVars.toNat ≤ (es[2 * e.toNat]'h2e &&& 4294967295#64).toNat := by
+        simpa [BitVec.ule] using hc_u
+      have hc_v' : ¬ nVars.toNat ≤ (es[2 * e.toNat]'h2e >>> (32 : BitVec 64)).toNat := by
+        simpa [BitVec.ule] using hc_v
+      obtain ⟨hu_lt, hv_lt, hu_ds', hv_ds', hed_eq⟩ :=
+        order_relax_edge_info hnv hdl hlt_e h2e h2e1 hc_u' hc_v'
+      let uvW := es[2 * e.toNat]'h2e
+      let kW := es[2 * e.toNat + 1]'h2e1
+      let u := uvW.toNat % 2 ^ 32
+      let v := uvW.toNat / 2 ^ 32
+      have huv_u : (uvW &&& 4294967295#64).toNat = u := bv_and_mask32 uvW
+      have huv_v : (uvW >>> (32 : BitVec 64)).toNat = v := bv_shr32 uvW
+      refine ord_load64 h2e1 (ord_sep_assoc_r hml) (ord_addr_mul2_add edgesPtr e 1 h2e1_58) ?_
+      refine ord_load64 hv_ds' (ord_sep_swap hml)
+        (Common.addr_mul8 distPtr (uvW >>> (32 : BitVec 64)) v huv_v) ?_
+      refine ord_load64 hu_ds' (ord_sep_swap hml)
+        (Common.addr_mul8 distPtr (uvW &&& 4294967295#64) u huv_u) ?_
+      refine ⟨fun _ => hfail2, fun hnov => ?_⟩
+      let s := ds'[v]'hv_ds' + kW
+      have hnov' : (((ds'[v]'hv_ds' ^^^ s) &&& (kW ^^^ s)) >>> (63 : BitVec 64)) = 0#64 := by
+        simpa [s] using hnov
+      have hs_toInt : s.toInt = distI ds' v + kW.toInt := by
+        rw [distI, ← getElem_getD0 ds' v hv_ds']
+        exact toInt_add_of_no_ov (ds'[v]'hv_ds') kW hnov'
+      refine Common.gc_wp_join_tup (ts := [i64]) _ _
+        (fun (ch', ()) m' => ∃ ds'' : List (BitVec 64),
+          ds''.length = ds.length ∧
+          (array64 edgesPtr es ⋆ array64 distPtr ds'' ⋆ R) m' ∧
+          (∀ ed ∈ edges.take (e + 1).toNat, ed.u < nVars.toNat ∧ ed.v < nVars.toNat) ∧
+          AllWalks edges nVars.toNat ds'' ∧
+          (∀ u < nVars.toNat, distI ds'' u ≤ distI ds u) ∧
+          (∀ ed ∈ edges.take (e + 1).toNat, distI ds'' ed.u ≤ distI ds ed.v + ed.k) ∧
+          (ch' = 0#64 ∨ ch' = 1#64) ∧
+          (ch' = 1#64 → ∃ ed ∈ edges.take (e + 1).toNat, ∃ t len dv du,
             Nonempty (Walk edges ed.v t len dv) ∧ du ≤ distI ds ed.u ∧ dv + ed.k < du))
-        (fun (_, e, ()) _ => nEdges.toNat - e.toNat) (fun J hJ => ?_)
-        (fun J (changed, e, ()) ml hi ih => ?_)
-      · sym =>
-          fsteps
-          tactic =>
-            exact ⟨ds, rfl, Nat.zero_le _, hm,
-              fun _ h => by
-                rw [show (0 : BitVec 64).toNat = 0 from rfl, List.take_zero] at h
-                exact absurd h List.not_mem_nil,
-              hall, fun _ _ => Int.le_refl _,
-              fun _ h => by
-                rw [show (0 : BitVec 64).toNat = 0 from rfl, List.take_zero] at h
-                exact absurd h List.not_mem_nil,
-              Or.inl rfl, fun h => absurd h (by decide)⟩
-      · rcases hi with ⟨ds', hdl, hel, hml, hval, hall', hmono, hrel, hch, hch1⟩
-        have hfail2 : Q (2#64, ()) ml := hQ 2#64 ds' ml hdl hml (fun h => absurd h (by decide))
-        sym =>
-          fsteps
-          · tactic => exact hfail2
-          · tactic => exact hfail2
-          · tactic => exact hfail2
-          · tactic =>
-              obtain ⟨he1, _⟩ := order_edge_bounds hesl hefit (by assumption)
-              exact order_sub_succ_lt (by assumption) he1
-          · tactic =>
-              rename_i pk pk_h hpk hm'
-              have hlt_e : e.toNat < nEdges.toNat := by assumption
-              obtain ⟨he1, hel1, h2e, h2e1⟩ := order_edge_bounds hesl hefit hlt_e
-              have he_lt : e.toNat < edges.length := hedLen ▸ hlt_e
-              let uvW := es[2 * e.toNat]'h2e
-              let kW := es[2 * e.toNat + 1]'h2e1
-              let u := uvW.toNat % 2 ^ 32
-              let v := uvW.toNat / 2 ^ 32
-              obtain ⟨hu_lt, hv_lt, hu_ds', hv_ds', hed_eq⟩ :=
-                order_relax_edge_info hnv hdl hlt_e h2e h2e1 (by assumption) (by assumption)
-              let s := ds'[v]'hv_ds' + kW
-              have hs_toInt : s.toInt = distI ds' v + kW.toInt := by
-                rw [distI, ← getElem_getD0 ds' v hv_ds']
-                exact toInt_add_of_no_ov (ds'[v]'hv_ds') kW (by assumption)
-              have hs_lt : s.toInt < distI ds' u := by
-                have hcmp : s.slt (ds'[u]'hu_ds') = true := by assumption
-                rw [BitVec.slt, decide_eq_true_eq] at hcmp
-                rwa [distI, ← getElem_getD0 ds' u hu_ds']
-              obtain ⟨hval', hall'', hmono', hrel', hch1'⟩ :=
-                order_relax_upd_inv he_lt hu_lt hv_lt hu_ds' hed_eq hs_toInt hs_lt
-                  hval hall' hmono hrel
-              refine ⟨pk, hpk.trans hdl, he1 ▸ hel1, sep_cast hm' (by ac_rfl), ?_⟩
-              rw [pk_h, he1]
-              exact ⟨hval', hall'', hmono', hrel', Or.inr rfl, fun _ => hch1'⟩
-          · tactic =>
-              obtain ⟨he1, _⟩ := order_edge_bounds hesl hefit (by assumption)
-              exact order_sub_succ_lt (by assumption) he1
-          · tactic =>
-              have hlt_e : e.toNat < nEdges.toNat := by assumption
-              obtain ⟨he1, hel1, h2e, h2e1⟩ := order_edge_bounds hesl hefit hlt_e
-              have he_lt : e.toNat < edges.length := hedLen ▸ hlt_e
-              let uvW := es[2 * e.toNat]'h2e
-              let kW := es[2 * e.toNat + 1]'h2e1
-              let u := uvW.toNat % 2 ^ 32
-              let v := uvW.toNat / 2 ^ 32
-              obtain ⟨hu_lt, hv_lt, hu_ds', hv_ds', hed_eq⟩ :=
-                order_relax_edge_info hnv hdl hlt_e h2e h2e1 (by assumption) (by assumption)
-              let s := ds'[v]'hv_ds' + kW
-              have hs_toInt : s.toInt = distI ds' v + kW.toInt := by
-                rw [distI, ← getElem_getD0 ds' v hv_ds']
-                exact toInt_add_of_no_ov (ds'[v]'hv_ds') kW (by assumption)
-              have hs_ge : distI ds' u ≤ s.toInt := by
-                have hcmp : s.slt (ds'[u]'hu_ds') = false := by assumption
-                rw [BitVec.slt, decide_eq_false_iff_not] at hcmp
-                rw [distI, ← getElem_getD0 ds' u hu_ds']
-                exact Int.not_lt.mp hcmp
-              obtain ⟨hval', hrel', hch1'⟩ :=
-                order_relax_keep_inv he_lt hu_lt hv_lt hed_eq hs_toInt hs_ge
-                  hval hmono hrel hch1
-              refine ⟨ds', hdl, he1 ▸ hel1, hml, ?_⟩
-              rw [he1]
-              exact ⟨hval', hall', hmono, hrel', hch, hch1'⟩
-          · tactic =>
-              have he_eq : e.toNat = nEdges.toNat :=
-                Nat.le_antisymm hel (Nat.le_of_not_lt (by assumption))
-              have htake : edges.take e.toNat = edges := by
-                rw [he_eq, ← hedLen, List.take_length]
-              rw [htake] at hval hrel hch1
-              exact hQ changed ds' ml hdl hml fun h1 => ⟨hval, hall', hmono, hrel, hch1 h1⟩
+        (fun (ch', ()) m' ⟨ds'', hdl'', hm'', hval'', hall'', hmono'', hrel'', hch'', hch1''⟩ => by
+          wp_unfold
+          exact ih (ch', e + 1, ()) m' (order_sub_succ_lt hlt_e he1)
+            ⟨ds'', hdl'', he1 ▸ hel1, hm'', hval'', hall'', hmono'', hrel'', hch'', hch1''⟩)
+        (fun Js hJs => ?_)
+      wp_unfold
+      refine ⟨fun hcmp => ?_, fun hcmp => ?_⟩
+      · have hs_lt : s.toInt < distI ds' u := by
+          have hcmp' : s.slt (ds'[u]'hu_ds') = true := by simpa [s] using hcmp
+          rw [BitVec.slt, decide_eq_true_eq] at hcmp'
+          rwa [distI, ← getElem_getD0 ds' u hu_ds']
+        refine ord_store64 s hu_ds' (ord_sep_swap hml)
+          (Common.addr_mul8 distPtr (uvW &&& 4294967295#64) u huv_u) fun hm' => ?_
+        obtain ⟨hval', hall'', hmono', hrel', hch1'⟩ :=
+          order_relax_upd_inv he_lt hu_lt hv_lt hu_ds' hed_eq hs_toInt hs_lt
+            hval hall' hmono hrel
+        exact hJs (1#64, ()) _
+          ⟨ds'.set u s, (List.length_set ..).trans hdl, ord_sep_unswap hm',
+            he1 ▸ hval', hall'', hmono', he1 ▸ hrel', Or.inr rfl, fun _ => he1 ▸ hch1'⟩
+      · have hs_ge : distI ds' u ≤ s.toInt := by
+          have hcmp' : s.slt (ds'[u]'hu_ds') = false := by simpa [s] using hcmp
+          rw [BitVec.slt, decide_eq_false_iff_not] at hcmp'
+          rw [distI, ← getElem_getD0 ds' u hu_ds']
+          exact Int.not_lt.mp hcmp'
+        obtain ⟨hval', hrel', hch1'⟩ :=
+          order_relax_keep_inv he_lt hu_lt hv_lt hed_eq hs_toInt hs_ge
+            hval hmono hrel hch1
+        exact hJs (changed, ()) ml
+          ⟨ds', hdl, hml, he1 ▸ hval', hall', hmono, he1 ▸ hrel', hch, he1 ▸ hch1'⟩
+    · have he_eq : e.toNat = nEdges.toNat :=
+        Nat.le_antisymm hel (Nat.le_of_not_lt fun h =>
+          Bool.false_ne_true (hge.symm.trans (BitVec.ult_iff_toNat_lt.mpr h)))
+      have htake : edges.take e.toNat = edges := by
+        rw [he_eq, ← hedLen, List.take_length]
+      rw [htake] at hval hrel hch1
+      exact hQ changed ds' ml hdl hml fun h1 => ⟨hval, hall', hmono, hrel, hch1 h1⟩
 
 private theorem walk_bound_step {edges : List OrdEdge} {nVars r : Nat}
     {ds ds' : List (BitVec 64)}
@@ -522,7 +562,7 @@ private theorem order_relax_call {Γ : Env}
       fun h1 => hed_drop ▸ hrc h1⟩⟩
 
 /-- `order_check_words` satisfies `orderCheckWordsSpec`. -/
-public theorem order_check_words_wp (Γ : Env)
+theorem order_check_words_wp (Γ : Env)
     (hZero : Γ.Has "order_zero" orderZeroSpec)
     (hRelax : Γ.Has "order_relax_pass" orderRelaxPassSpec) :
     ∀ xs m Q X, orderCheckWordsSpec xs m Q X → Func.wp Γ order_check_words_body xs m Q X := by

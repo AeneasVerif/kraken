@@ -1358,6 +1358,9 @@ noncomputable def completedAsExtWide_concrete (env : MmioEnv 32) :
       fe2625TightBound_to_bnd26 htx, fe2625TightBound_to_bnd26 hty,
       fe2625TightBound_to_bnd26 htz, fe2625TightBound_to_bnd26 htt⟩
 
+theorem completedAsExtWide_concrete_stackWords (env : MmioEnv 32) :
+    (completedAsExtWide_concrete env).stackWords = 232 := by rfl
+
 /-- **ZERO-ASSUMPTION RV32IMAC Machine-Code Proof of
 `NafLookupTable5::<ProjectiveNielsPoint>::from` (`0x6001_19ba..0x6001_1ad8`):**
 Directly over `Boot0Steps` on `bao1x-boot0.img` with single `808`-word (`3,232`-byte) stack and

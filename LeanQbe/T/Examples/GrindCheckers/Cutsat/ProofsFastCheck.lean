@@ -4,23 +4,22 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastLoad
+public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Spec
+import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsCommon
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 0 Top-Level WP Proof: `lia_check_fast` (`GrindCheckers.Cutsat.ProofsFastCheck`)
 
 Complete FrameCalc WP soundness proof (`<= std3`, zero `sorry`, `set_option framecalc.check true`)
 for `lia_check_fast(prob, pwords, cert, cwords, work, wwords)`, composing all Mode 0 step specs
-into `liaCheckWordsSpec`.
+into `liaCheckWordsSpec` via `RuleSemantics` (`GrindScalarCoeff.i64`).
 -/
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
@@ -30,6 +29,57 @@ open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC
+
+private theorem fch_sep_cmfba_cmfab {C M F B A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m) : (C ⋆ M ⋆ F ⋆ A ⋆ (B ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_cmfab_cmfba {C M F B A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ A ⋆ (B ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_cmfba_cmf_ba {C M F B A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m) : (C ⋆ M ⋆ F ⋆ (B ⋆ A ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_cmf_ba_cmfba {C M F B A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ (B ⋆ A ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_cmfba_cmfb_a {C M F B A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m) : (C ⋆ M ⋆ F ⋆ B ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_cmfb_a_cmfba {C M F B A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ M ⋆ F ⋆ B ⋆ (A ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_r6 {C M F B A R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (M ⋆ (F ⋆ (B ⋆ (A ⋆ R))))) m) : (C ⋆ M ⋆ F ⋆ B ⋆ A ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_join_sp {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m) :
+    ((W ⋆ F ⋆ B ⋆ A ⋆ T) ⋆ (P ⋆ C ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_join_re {P C W R : Mem 64 → Prop} {m : Mem 64}
+    (h : (W ⋆ (P ⋆ C ⋆ R)) m) : (P ⋆ C ⋆ W ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_sp_in {P C W R : Mem 64 → Prop} {m : Mem 64}
+    (h : (P ⋆ C ⋆ W ⋆ R) m) : (W ⋆ (P ⋆ C ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_sp_out {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
+    (h : ((W ⋆ F ⋆ B ⋆ A ⋆ T) ⋆ (P ⋆ C ⋆ R)) m) :
+    (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_ld_in {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (P ⋆ (C ⋆ (W ⋆ (F ⋆ (B ⋆ (A ⋆ (T ⋆ R))))))) m) :
+    (P ⋆ W ⋆ F ⋆ (C ⋆ B ⋆ A ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_ld_out {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (P ⋆ W ⋆ F ⋆ (C ⋆ B ⋆ A ⋆ T ⋆ R)) m) :
+    (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_lp_in {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m) :
+    (C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ (P ⋆ T ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fch_sep_lp_out {P C W F B A T R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ (P ⋆ T ⋆ R)) m) :
+    (P ⋆ C ⋆ W ⋆ F ⋆ B ⋆ A ⋆ T ⋆ R) m := sep_cast h (by ac_rfl)
 
 /-! ## 1. Pure Helpers for Workspace Splitting & `FastSemInv` Preservation -/
 
@@ -47,24 +97,10 @@ private theorem fast_sem_inv_append (ctx : Context) (ms ms' fs fs' bs : List (Bi
         (ms.getD 1 0#64).toNat).holds ctx)
     (hinv : FastSemInv ctx ms fs bs) :
     FastSemInv ctx ms' fs' bs := by
-  unfold FastSemInv at hinv ⊢
-  dsimp only at hinv ⊢
+  rw [GrindScalarCoeff.fastSemInv_iff] at hinv ⊢
   rw [hcfg.2.1, hcfg.2.2.1, hcfg.2.2.2.1, hcfg.2.2.2.2, hsp, hnf']
-  refine stackInv_append_derived ctx
-    (decodeFastFacts fs (ms.getD 0 0#64).toNat (ms.getD 5 0#64).toNat (ms.getD 2 0#64).toNat)
-    (decodeFastFacts fs' (ms.getD 0 0#64).toNat (ms.getD 5 0#64).toNat (ms.getD 2 0#64).toNat)
-    (ms.getD 1 0#64).toNat
-    (decodeFastBStack bs (ms.getD 0 0#64).toNat (ms.getD 5 0#64).toNat (ms.getD 4 0#64).toNat)
-    (ms.getD 3 0#64).toNat
-    (decodeFastFact fs' (ms.getD 0 0#64).toNat (ms.getD 5 0#64).toNat (ms.getD 1 0#64).toNat)
-    hinv.1 hinv.2
-    (fun i hi => by
-      rw [decodeFastFacts_getD _ _ _ _ i (by omega), decodeFastFacts_getD _ _ _ _ i (by omega)]
-      exact hpre i hi)
-    (decodeFastFacts_getD _ _ _ _ (ms.getD 1 0#64).toNat (by omega))
-    (fun hAll => hsound fun i hi => by
-      have := hAll i hi
-      rwa [decodeFastFacts_getD _ _ _ _ i (by omega)] at this)
+  exact (GrindScalarCoeff.i64 _ _ _ _).semInv_append_fact ctx fs fs' bs _ _ hmax hpre
+    (fun _ _ => trivial) hsound hinv
 
 /-! ## 2. Step-Dispatch Helper for `lia_check_fast` -/
 
@@ -129,10 +165,10 @@ private theorem lia_check_fast_acc_call {Γ : Env} {Q : Post [i64]} {X : XPost}
     hcw, hcsLt, hml, by rw [hm0]; exact hnvLe, by rw [hm2]; exact hmfLe,
     by rw [hm2]; exact hmfPos, by rw [hm2]; exact hnf,
     by rw [hm5, hm0]; exact hstrBv, by rw [hfl, hm2, hm5, hstrBv],
-    by rw [hal, hm0], by omega, by framecalc, ?_⟩
+    by rw [hal, hm0], by omega, fch_sep_cmfba_cmfab hm1, ?_⟩
   intro ret ms' fs' as' m' hret hml' hfl' hal' hm' hok
   refine hJ (ret, ()) m' ⟨ms', fs', bsW, as', hret, hml', by omega, hbl, by omega,
-    by framecalc, fun hr1 => ?_⟩
+    fch_sep_cmfab_cmfba hm', fun hr1 => ?_⟩
   have ⟨hcfg', hsp', hnf', hmax', hoff1, hoff2, hpre', hsnd'⟩ := hok hr1
   refine ⟨by rw [hcfg'.2.1, hm0], by rw [hcfg'.2.2.1, hm2],
     by rw [hcfg'.2.2.2.1, hm4], by rw [hcfg'.2.2.2.2, hm5],
@@ -270,10 +306,10 @@ private theorem lia_check_fast_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                 hcw, hcsLt, hml, by rw [hm0]; exact hnvLe, by rw [hm2]; exact hmfLe,
                 by rw [hm2]; exact hmfPos, by rw [hm2]; exact hnf,
                 by rw [hm5, hm0]; exact hstrBv, by rw [hfl, hm2, hm5, hstrBv],
-                by omega, by framecalc, ?_⟩
+                by omega, fch_sep_cmfba_cmf_ba hm1, ?_⟩
               intro ret ms' fs' m' hret hml' hfl' hm' hok
               refine hJ2 (ret, ()) m' ⟨ms', fs', bsW, asW, hret, hml', by omega, hbl, hal,
-                by framecalc, fun hr1 => ?_⟩
+                fch_sep_cmf_ba_cmfba hm', fun hr1 => ?_⟩
               have ⟨hcfg', hsp', hnf', hmax', hoff1, hoff2, hpre', hsnd'⟩ := hok hr1
               refine ⟨by rw [hcfg'.2.1, hm0], by rw [hcfg'.2.2.1, hm2],
                 by rw [hcfg'.2.2.2.1, hm4], by rw [hcfg'.2.2.2.2, hm5],
@@ -316,10 +352,10 @@ private theorem lia_check_fast_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   by rw [hm5, hm0]; exact hstrBv,
                                   by rw [hfl, hm2, hm5, hstrBv],
                                   by rw [hbl, hm4, hm5, hstrBv],
-                                  by omega, by framecalc, ?_⟩
+                                  by omega, fch_sep_cmfba_cmfb_a hm1, ?_⟩
                                 intro ret ms' fs' bs' m' hret hml' hfl' hbl' hm' hok
                                 refine hJ5 (ret, ()) m' ⟨ms', fs', bs', asW, hret, hml',
-                                  by omega, by omega, hal, by framecalc, fun hr1 => ?_⟩
+                                  by omega, by omega, hal, fch_sep_cmfb_a_cmfba hm', fun hr1 => ?_⟩
                                 have ⟨hcfg', hnf', hmax', hsp', hmd', hoff1, hoff2, hBs', hInv'⟩ :=
                                   hok hr1
                                 refine ⟨by rw [hcfg'.2.1, hm0], by rw [hcfg'.2.2.1, hm2],
@@ -349,13 +385,13 @@ private theorem lia_check_fast_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   by rw [hbl, hm4, hm5, hstrBv],
                                   by omega,
                                   fun j hj => by rw [hm2, hm5, hstrBv]; exact hBs j hj,
-                                  by framecalc, ?_⟩
+                                  fch_sep_cmfba_cmfb_a hm1, ?_⟩
                                 intro ret ms' fs' m' hret hml' hfl' hm' hpop hroot
                                 sym =>
                                   fsteps_nogrp
                                   · tactic =>
                                       have hr2 : ret = 2#64 := by assumption
-                                      exact hWin ms' fs' m' hml' hfl' (by framecalc)
+                                      exact hWin ms' fs' m' hml' hfl' (fch_sep_cmfb_a_cmfba hm')
                                         (fun ctx hh => hroot hr2 ctx (hInv ctx hh))
                                   · tactic =>
                                       have hne2 : ret ≠ 2#64 := by assumption
@@ -366,7 +402,7 @@ private theorem lia_check_fast_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                                         · exact absurd rfl hne2
                                       refine hJ5 (ret, ()) m' ⟨ms', fs', bsW, asW,
                                         hret01, hml', by omega, hbl, hal,
-                                        by framecalc, fun hr1 => ?_⟩
+                                        fch_sep_cmfb_a_cmfba hm', fun hr1 => ?_⟩
                                       have ⟨hcfg', hnf', hsp', hoff1, hoff2, hInv'⟩ := hpop hr1
                                       refine ⟨by rw [hcfg'.2.1, hm0],
                                         by rw [hcfg'.2.2.1, hm2],
@@ -612,8 +648,8 @@ private theorem lia_check_fast_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
           exact lia_check_fast_dispatch hFarkas hCeil hDvdComb hDvdTight hBranch hUnsat
             hcw hcsLt hnvLe hmfLe hmdLe hmfPos hmdPos hmp1Len (by omega) (by omega) (by omega)
             hmp1_0 hmp1_2 hmp1_4 hmp1_5 (by rw [hmp1_1]; exact hnfW) (by rw [hmp1_3]; exact hspW)
-            hmp1_6 (by omega) (by rw [hmp1_3]; exact hBsW) hmp1Inv (by framecalc)
-            (hFail mp1' fsW bsW asW m1' hmp1Len hflW hblW halW (by framecalc))
+            hmp1_6 (by omega) (by rw [hmp1_3]; exact hBsW) hmp1Inv (fch_sep_r6 hm1')
+            (hFail mp1' fsW bsW asW m1' hmp1Len hflW hblW halW (fch_sep_r6 hm1'))
             (fun ms' fs' m' hml' hfl' hm' hUns =>
               hWin ms' fs' bsW asW m' hml' (by omega) hblW halW hm' hUns)
             hJst
@@ -739,11 +775,9 @@ public theorem lia_check_fast_wp (Γ : Env)
               (array64 prob ps ⋆ array64 cert cs ⋆ array64 work ws' ⋆ R) m' := by
           intro ms' fs' bs' as' m' hml hfl hbl hal hm'
           refine ⟨ms' ++ fs' ++ bs' ++ as' ++ tailL, by simp [tailL, hml, hfl, hbl, hal]; omega, ?_⟩
-          have h1 : ((array64 work ms' ⋆ array64 factsP fs' ⋆ array64 bstackP bs' ⋆
-              array64 accP as' ⋆ array64 tailP tailL) ⋆
-              (array64 prob ps ⋆ array64 cert cs ⋆ R)) m' := by framecalc
+          have h1 := fch_sep_join_sp hm'
           rw [array64_join5 work ms' fs' bs' as' tailL hml hfl hbl hal] at h1
-          clear hm'; framecalc
+          clear hm'; exact fch_sep_join_re h1
         have hFail5 : ∀ (ms' fs' bs' as' : List (BitVec 64)) (m' : Mem 64),
             ms'.length = 8 → fs'.length = fWords → bs'.length = bWords → as'.length = aWords →
             (array64 prob ps ⋆ array64 cert cs ⋆ array64 work ms' ⋆ array64 factsP fs' ⋆
@@ -757,9 +791,9 @@ public theorem lia_check_fast_wp (Γ : Env)
             array64 bstackP ((ws.drop (8 + fWords)).take bWords) ⋆
             array64 accP ((ws.drop (8 + fWords + bWords)).take aWords) ⋆
             array64 tailP tailL ⋆ R) m := by
-          have h1 : (array64 work ws ⋆ (array64 prob ps ⋆ array64 cert cs ⋆ R)) m := by framecalc
+          have h1 := fch_sep_sp_in hm
           rw [array64_split5 work ws 8 fWords bWords aWords htotLe] at h1
-          clear hm; framecalc
+          clear hm; exact fch_sep_sp_out h1
         have hm0Len : (ws.take 8).length = 8 := List.length_take_of_le (by omega)
         have hf0Len : ((ws.drop 8).take fWords).length = fWords := by simp; omega
         have hb0Len : ((ws.drop (8 + fWords)).take bWords).length = bWords := by simp; omega
@@ -792,12 +826,7 @@ public theorem lia_check_fast_wp (Γ : Env)
                   array64 accP ((ws.drop (8 + fWords + bWords)).take aWords) ⋆
                   array64 tailP tailL ⋆ R,
                 hpw, hps2, hpsLt, ?_, ?_, ?_, by rw [hmp8Eq]; rfl, ?_, ?_, ?_, ?_, ?_,
-                by simpa only [← hfpEq] using (by framecalc :
-                  (array64 prob ps ⋆ array64 work mp8 ⋆
-                    array64 factsP ((ws.drop 8).take fWords) ⋆
-                    (array64 cert cs ⋆ array64 bstackP ((ws.drop (8 + fWords)).take bWords) ⋆
-                      array64 accP ((ws.drop (8 + fWords + bWords)).take aWords) ⋆
-                      array64 tailP tailL ⋆ R)) m8), ?_⟩
+                by simpa only [← hfpEq] using fch_sep_ld_in hm8, ?_⟩
               · simp [List.getD_eq_getElem?_getD, show 0 < ps.length by omega, pw0, hmagic]
               · simp [hmp8Eq, List.getD_eq_getElem?_getD, show 0 < ps.length by omega, pw0, hnvDiv]
               · simp [hmp8Eq, List.getD_eq_getElem?_getD, show 1 < ps.length by omega, nHypsBv]
@@ -811,7 +840,7 @@ public theorem lia_check_fast_wp (Γ : Env)
                   array64 factsP fsL ⋆ array64 bstackP ((ws.drop (8 + fWords)).take bWords) ⋆
                   array64 accP ((ws.drop (8 + fWords + bWords)).take aWords) ⋆
                   array64 tailP tailL ⋆ R) mL := by
-                rw [hfpEq] at hmL; framecalc
+                rw [hfpEq] at hmL; exact fch_sep_ld_out hmL
               clear hmL
               sym =>
                 fsteps_nogrp
@@ -839,24 +868,25 @@ public theorem lia_check_fast_wp (Γ : Env)
                       (by simp [hmp8Eq, hnhMf]) (by simp [hmp8Eq]) (by simp [hmp8Eq, hcs4])
                       (fun _ hj => by simp [hmp8Eq] at hj)
                       (fun ctx hHyps => by
-                        unfold FastSemInv; dsimp only
+                        rw [GrindScalarCoeff.fastSemInv_iff]
                         simp only [hmp8Eq, List.getD_eq_getElem?_getD,
-                          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-                        refine ⟨⟨by rw [decodeFastBStack_length]; exact Nat.zero_le _,
-                          fun _ hj => by simp at hj, fun _ _ _ hj => by simp at hj⟩, Or.inl ?_⟩
-                        intro i hi
-                        rw [decodeFastFacts_getD _ _ _ _ i (by omega)]
-                        have h1 := hInitHolds ctx hHyps i (by simpa [hmp8Eq] using hi)
-                        simpa [hmp8Eq] using h1)
+                          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+                          BitVec.toNat_ofNat, Nat.zero_mod]
+                        exact (GrindScalarCoeff.i64 _ _ _ _).check_init_semInv ctx fsL _ _ hnhMf
+                          (fun _ _ => trivial) fun i hi => by
+                            have h1 := hInitHolds ctx hHyps i (by simpa [hmp8Eq] using hi)
+                            simpa [hmp8Eq, GrindScalarCoeff.i64] using h1)
                       ?_ ?_ ?_
-                    · dsimp only [R_loop]; rw [hbpEq, hapEq]; framecalc
+                    · dsimp only [R_loop]; rw [hbpEq, hapEq]; exact fch_sep_lp_in hmL'
                     · intro ms' fs' bs' as' m' hml' hfl' hbl' hal' hm'
                       exact hFail5 ms' fs' bs' as' m' hml' (by omega) (by omega) (by omega)
-                        (by dsimp only [R_loop] at hm'; rw [hbpEq, hapEq] at hm'; framecalc)
+                        (by dsimp only [R_loop] at hm'; rw [hbpEq, hapEq] at hm';
+                            exact fch_sep_lp_out hm')
                     · intro ms' fs' bs' as' m' hml' hfl' hbl' hal' hm' hUns
                       have ⟨ws', hwl', hmw'⟩ := hRejoin ms' fs' bs' as' m' hml'
                         (by omega) (by omega) (by omega)
-                        (by dsimp only [R_loop] at hm'; rw [hbpEq, hapEq] at hm'; framecalc)
+                        (by dsimp only [R_loop] at hm'; rw [hbpEq, hapEq] at hm';
+                            exact fch_sep_lp_out hm')
                       exact hQ 1#64 ws' m' (Or.inr rfl) hwl' hmw'
                         (fun _ => ⟨nVarsBv.toNat, hyps, hParse', hUns⟩)
 

@@ -28,8 +28,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-public section
-
 /-! ### Step helpers -/
 
 private structure LetStepInv (rt : BitVec 64) (rf0 : RcFrame) (σ0 : HState)
@@ -895,7 +893,7 @@ private theorem ctor_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
             (rw := Word.i64 p) hK rfl rfl rfl rfl h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
             (shadowSmWf_ctorBindMask hsmwf x ci) h12 h13 hjsc' hjok' rfl
 
-theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
+public theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState} {sm : List (Nat × Nat × List Bool)}
     {ρP : PValEnv} {rem wr rcr x : Nat} {ty : LcTy} {v : LcVal}
     {jpsOk : List JpEntry} {Jp : PResJEnv} {Jh : HJEnv} {jumps : List (Nat × RcCtx)}
@@ -1086,7 +1084,7 @@ theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
     exact False.elim (Bool.false_ne_true (Bool.and_eq_true _ _ |>.mp hpvwf).2)
 
 
-theorem let_step {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
+public theorem let_step {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {Jh : HJEnv} {Jp : PResJEnv} {Qp : PResPost} {Xp : PResXPost}
     {Qh : HPost} {Xh : HXPost} {jpsOk : List JpEntry} {rf0 rf : RcFrame} {σ0 σ : HState}
     {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv} {rem wr rcr x : Nat}
@@ -1180,7 +1178,7 @@ theorem let_step {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     subst hctx1; subst hrho1; subst hjmap
     exact hk hcc hpw_k hK h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 hjsc' hjok' hjmut' hpb'
 
-theorem lift_rcInvWith_mono {ct : CloTab} {rt : BitVec 64} {rf rf' : RcFrame}
+private theorem lift_rcInvWith_mono {ct : CloTab} {rt : BitVec 64} {rf rf' : RcFrame}
     {σ σ' : HState} {x : Nat} {ty : LcTy} {pv_h : PVal} {rw : Word}
     (hrc : RcInvWith ct rt rf σ) (hcln' : HeapClean rt σ')
     (hpres : ∀ o ∈ σ.objs, o.Wf → ∃ o' ∈ σ'.objs, ObjDataEq o o')
@@ -1215,7 +1213,7 @@ theorem lift_rcInvWith_mono {ct : CloTab} {rt : BitVec 64} {rf rf' : RcFrame}
           (fun _ _ _ _ _ _ _ => trivial) (hty_eq ▸ hvru) (fun _ _ _ _ => trivial)
       exact ⟨pu, wu, (henv_ne u.id hux).1.trans hPu,
         (henv_ne u.id hux).2.trans (hty_eq ▸ hHu), hvru'⟩
-theorem shadowOk_filter_set_same {sm : List (Nat × Nat × List Bool)} {ctx ctx' : RcCtx}
+public theorem shadowOk_filter_set_same {sm : List (Nat × Nat × List Bool)} {ctx ctx' : RcCtx}
     {ρP envP : PValEnv} {x : Nat} {pv : PVal} (hnd' : (ctx'.vars.map RcVar.id).Nodup)
     (hsh : ShadowOk sm ctx ρP envP) (hstep_ctx : ∀ z, z ≠ x →
       ((ctx'.get? z).map RcVar.isLive = some true → (ctx.get? z).map RcVar.isLive = some true)) :
@@ -1241,7 +1239,7 @@ theorem shadowOk_filter_set_same {sm : List (Nat × Nat × List Bool)} {ctx ctx'
       · simp only [hisu, ↓reduceIte] at h0 ⊢; exact h0
       · simp only [hisu, Bool.false_eq_true, ↓reduceIte] at h0 ⊢
         rw [find?_filter_ne sm hux]; exact h0
-theorem checkVal_nondecl_binds_x {env : RcModEnv} {ctx ctx' : RcCtx} {x : Nat}
+public theorem checkVal_nondecl_binds_x {env : RcModEnv} {ctx ctx' : RcCtx} {x : Nat}
     {ty : LcTy} {v : LcVal} (hnd : (ctx.vars.map RcVar.id).Nodup)
     (hpvwf : perceusValWf env ctx x ty v = true) (hcv : checkVal env ctx x ty v = .ok ctx') :
     ∃ vx ∈ ctx'.vars, vx.id = x ∧ vx.ty = ty ∧ vx.isLive = true := by
@@ -1381,7 +1379,7 @@ theorem checkVal_nondecl_binds_x {env : RcModEnv} {ctx ctx' : RcCtx} {x : Nat}
                   simp [pure, Except.pure] at hcv; subst hcv; exact hbor_live c1 p? pers hnd1
   | pap _ _ | ap _ _ | reset _ _ | reuse _ _ _ _ =>
     exact False.elim (Bool.false_ne_true (Bool.and_eq_true _ _ |>.mp hpvwf).2)
-theorem unerase_let_frame {ct : CloTab} {rt : BitVec 64} {rf0 rf rf'_e : RcFrame}
+public theorem unerase_let_frame {ct : CloTab} {rt : BitVec 64} {rf0 rf rf'_e : RcFrame}
     {σ0 σ σ' : HState} {sm' : List (Nat × Nat × List Bool)} {ρP : PValEnv}
     {x : Nat} {ty : LcTy} {pv pv_h : PVal} {rw : Word} {rem' wr' rcr' : Nat}
     (hrc : RcInvWith ct rt rf σ) (hep : EntryPres rf0 σ0 rf σ)
@@ -1507,7 +1505,30 @@ theorem unerase_let_frame {ct : CloTab} {rt : BitVec 64} {rf0 rf rf'_e : RcFrame
     hsth_e', handlesInHeap_eraseCloObj_iff.mp hhih_e',
     entryPres_trans hrc_iff.1.1.2.1 hrc_iff.1.2 hep hep_step,
     hex', hsh', resStateInv_eraseCloState_iff.mp hres_e'⟩
-theorem prValWp_nondecl_eraseClo {env : RcModEnv} {Δr : PResEnv} {ctx : RcCtx}
+private theorem eraseCloPVal_box_scalar {t : LcTy} (htsc : t.isScalar = true) (yv : PVal) :
+    (eraseCloPVal yv).box t = yv.box t ∧ ∀ r, yv.box t = some r → noCloRec r = true := by
+  cases yv with
+  | nat _ | bits _ _ =>
+    cases t <;> try (cases htsc; done)
+    all_goals simp [eraseCloPVal, PVal.box, noCloRec]
+  | ctor _ fs sc =>
+    cases fs with
+    | nil =>
+      cases sc with
+      | nil =>
+        cases t <;> try (cases htsc; done)
+        all_goals simp [eraseCloPVal, eraseCloPVals, PVal.box, noCloRec]
+      | cons _ _ =>
+        cases t <;> try (cases htsc; done)
+        all_goals simp [eraseCloPVal, eraseCloPVals, PVal.box]
+    | cons _ _ =>
+      cases t <;> try (cases htsc; done)
+      all_goals simp [eraseCloPVal, eraseCloPVals, PVal.box]
+  | erased | str _ | arr _ | barr _ | int _ | clo _ _ _ =>
+    cases t <;> try (cases htsc; done)
+    all_goals simp [eraseCloPVal, PVal.box, noCloRec]
+
+public theorem prValWp_nondecl_eraseClo {env : RcModEnv} {Δr : PResEnv} {ctx : RcCtx}
     {ρP : PValEnv} {x : Nat} {ty : LcTy} {v : LcVal} {rem wr rcr : Nat}
     {K : PResPost} {Xp : PResXPost} (hpvwf : perceusValWf env ctx x ty v = true)
     (hnondecl : ∀ f as, v = .fap f as →
@@ -1541,8 +1562,10 @@ theorem prValWp_nondecl_eraseClo {env : RcModEnv} {Δr : PResEnv} {ctx : RcCtx}
       by_cases hsc : ci.isScalar = true
       · simp only [PVal.mkCtor, hsc, ↓reduceIte] at hpr ⊢
         by_cases hts : ty.isScalar = true <;> simp only [hts, ↓reduceIte] at hpr ⊢
-        · exact ⟨_, rfl, hpr, by simp [nondeclValTag, hsc, noCloRec]⟩
-        · exact ⟨_, rfl, hpr, by simp [nondeclValTag, hsc, noCloRec]⟩
+        · exact ⟨_, rfl, hpr, by
+            dsimp only [nondeclValTag]; rw [ite_eq_left hsc]; rfl⟩
+        · exact ⟨_, rfl, hpr, by
+            dsimp only [nondeclValTag]; rw [ite_eq_left hsc]; rfl⟩
       · simp only [PVal.mkCtor, hsc, Bool.false_eq_true, ↓reduceIte, List.length_map] at hpr ⊢
         by_cases hsz : (pvs.length == ci.size) = true
         · simp only [hsz, ↓reduceIte] at hpr ⊢
@@ -1598,16 +1621,7 @@ theorem prValWp_nondecl_eraseClo {env : RcModEnv} {Δr : PResEnv} {ctx : RcCtx}
     | none => simp [hy] at hpr
     | some yv =>
       simp only [hy, Option.map_some, Option.bind_some] at hpr ⊢
-      have hbox_eq : (eraseCloPVal yv).box t = yv.box t ∧
-          ∀ r, yv.box t = some r → noCloRec r = true := by
-        cases t <;> try (cases htsc; done)
-        all_goals (
-          cases yv with
-          | ctor c fs sc =>
-            cases fs with
-            | nil => cases sc <;> simp [eraseCloPVal, eraseCloPVals, PVal.box, noCloRec]
-            | cons _ _ => simp [eraseCloPVal, eraseCloPVals, PVal.box]
-          | _ => simp [eraseCloPVal, PVal.box, noCloRec])
+      have hbox_eq := eraseCloPVal_box_scalar htsc yv
       rw [hbox_eq.1]
       cases hb : yv.box t with
       | none => simp [hb] at hpr
@@ -1702,9 +1716,9 @@ theorem prValWp_nondecl_eraseClo {env : RcModEnv} {Δr : PResEnv} {ctx : RcCtx}
             exact hnc (fun heq => h1 (beq_iff_eq.mpr heq)) h2f
   | pap _ _ | ap _ _ | reset _ _ | reuse _ _ _ _ =>
     exact False.elim (Bool.false_ne_true (Bool.and_eq_true _ _ |>.mp hpvwf).2)
-@[simp] private theorem lcTy_beq_eq {t1 t2 : LcTy} : (t1 == t2) = true ↔ t1 = t2 := by
-  cases t1 <;> cases t2 <;> decide
-theorem hval_wp_fap_prim_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {Δh : HEnv}
+@[simp] private theorem lcTy_beq_eq {t1 t2 : LcTy} : (t1 == t2) = true ↔ t1 = t2 :=
+  lcTy_beq_iff t1 t2
+private theorem hval_wp_fap_prim_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {rf : RcFrame} {σ : HState} {sm : List (Nat × Nat × List Bool)}
     {ρP : PValEnv} {rem wr rcr x : Nat} {ty : LcTy} {f : String} {as : List LcArg} {ctx' : RcCtx}
     {K : PResPost} {Xp : PResXPost} {Kh_e Kh : HPost} {Xh : HXPost}
@@ -1955,6 +1969,19 @@ theorem hval_wp_fap_prim_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {�
                 Bool.eq_false_iff.mpr hf_get
               have hpm_all := hf_pm
               simp only [Bool.or_eq_true, beq_iff_eq] at hpm_all
+              have hpm_step : ∀ {ai : LcArg} {pi : PVal} {wi : Word},
+                  ai ∈ as → as.getLast? = some ai → pvs.getLast? = some pi →
+                  rf.envP.evalArg ai = some pi → rf.envH.evalArgOwn ai = some wi →
+                  Kh_e wi (eraseCloState σ) → Kh wi σ :=
+                fun {ai pi wi} hm has_last hlst hep hew hwp_k => by
+                refine hKe _ _ hwp_k σ rfl (fun _ h => h) (fun _ h => Or.inl h) ?_
+                intro pv _ htag; right
+                simp only [nondeclValTag, hf_get_f, hf_pm, Bool.false_eq_true, ↓reduceIte] at htag
+                rcases htag with ⟨pvs', hevp', hlast_p⟩
+                rw [hevp] at hevp'; injection hevp' with hp_eq; subst hp_eq
+                rw [hlst] at hlast_p; injection hlast_p with hpv; subst hpv
+                exact ⟨pi, hpm_vr hm has_last hep hew,
+                  shadowOk_filter_set_same hnd_ctx' hsh (fun z hz => (hstep_ag.1 z hz).2)⟩
               rcases hpm_all with (rfl | rfl) | rfl
               · rcases as with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
                   try (cases hpw; done)
@@ -1963,17 +1990,7 @@ theorem hval_wp_fap_prim_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {�
                 obtain ⟨_, _, hep3, hew3⟩ := evalArgs_getElem_pair hevp_rf hws (i := 3) (by simp)
                 simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hep3 hew3
                 rcases hwp with hwp_a | hwp_ext
-                · left
-                  refine ⟨hwp_a.1, hKe _ _ hwp_a.2 σ rfl (fun _ h => h) (fun _ h => Or.inl h) ?_⟩
-                  intro pv _ htag; right
-                  simp only [nondeclValTag, hf_get_f, hf_pm, Bool.false_eq_true, ↓reduceIte] at htag
-                  rcases htag with ⟨pvs', hevp', hlast_p⟩
-                  rw [hevp] at hevp'; injection hevp' with hp_eq; subst hp_eq
-                  simp only [List.getLast?_cons_cons, List.getLast?_singleton,
-                    Option.some.injEq] at hlast_p
-                  subst hlast_p
-                  exact ⟨p3, hpm_vr (by simp) rfl hep3 hew3,
-                    shadowOk_filter_set_same hnd_ctx' hsh (fun z hz => (hstep_ag.1 z hz).2)⟩
+                · exact Or.inl ⟨hwp_a.1, hpm_step (by simp) rfl rfl hep3 hew3 hwp_a.2⟩
                 · exact False.elim hwp_ext
               · rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> try (cases hpw; done)
                 rcases pvs with _ | ⟨p0, _ | ⟨p1, _ | _⟩⟩ <;> simp at hlen_p
@@ -1981,17 +1998,7 @@ theorem hval_wp_fap_prim_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {�
                 obtain ⟨_, _, hep1, hew1⟩ := evalArgs_getElem_pair hevp_rf hws (i := 1) (by simp)
                 simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hep1 hew1
                 rcases hwp with hwp_a | hwp_ext
-                · left
-                  refine ⟨hwp_a.1, hKe _ _ hwp_a.2 σ rfl (fun _ h => h) (fun _ h => Or.inl h) ?_⟩
-                  intro pv _ htag; right
-                  simp only [nondeclValTag, hf_get_f, hf_pm, Bool.false_eq_true, ↓reduceIte] at htag
-                  rcases htag with ⟨pvs', hevp', hlast_p⟩
-                  rw [hevp] at hevp'; injection hevp' with hp_eq; subst hp_eq
-                  simp only [List.getLast?_cons_cons, List.getLast?_singleton,
-                    Option.some.injEq] at hlast_p
-                  subst hlast_p
-                  exact ⟨p1, hpm_vr (by simp) rfl hep1 hew1,
-                    shadowOk_filter_set_same hnd_ctx' hsh (fun z hz => (hstep_ag.1 z hz).2)⟩
+                · exact Or.inl ⟨hwp_a.1, hpm_step (by simp) rfl rfl hep1 hew1 hwp_a.2⟩
                 · exact False.elim hwp_ext
               · rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> try (cases hpw; done)
                 rcases pvs with _ | ⟨p0, _ | ⟨p1, _ | _⟩⟩ <;> simp at hlen_p
@@ -1999,17 +2006,7 @@ theorem hval_wp_fap_prim_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {�
                 obtain ⟨_, _, hep1, hew1⟩ := evalArgs_getElem_pair hevp_rf hws (i := 1) (by simp)
                 simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hep1 hew1
                 rcases hwp with hwp_a | hwp_ext
-                · left
-                  refine ⟨hwp_a.1, hKe _ _ hwp_a.2 σ rfl (fun _ h => h) (fun _ h => Or.inl h) ?_⟩
-                  intro pv _ htag; right
-                  simp only [nondeclValTag, hf_get_f, hf_pm, Bool.false_eq_true, ↓reduceIte] at htag
-                  rcases htag with ⟨pvs', hevp', hlast_p⟩
-                  rw [hevp] at hevp'; injection hevp' with hp_eq; subst hp_eq
-                  simp only [List.getLast?_cons_cons, List.getLast?_singleton,
-                    Option.some.injEq] at hlast_p
-                  subst hlast_p
-                  exact ⟨p1, hpm_vr (by simp) rfl hep1 hew1,
-                    shadowOk_filter_set_same hnd_ctx' hsh (fun z hz => (hstep_ag.1 z hz).2)⟩
+                · exact Or.inl ⟨hwp_a.1, hpm_step (by simp) rfl rfl hep1 hew1 hwp_a.2⟩
                 · exact False.elim hwp_ext
             · have hf_get_f : (f == "Array.get!InternalBorrowed") = false :=
                 Bool.eq_false_iff.mpr hf_get
@@ -2020,7 +2017,7 @@ theorem hval_wp_fap_prim_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {�
                   fun pv _ htag => Or.inl ⟨by
                     simpa [nondeclValTag, hf_get_f, hf_pm_f] using htag,
                     fun _ _ h => nomatch h⟩) hwp
-theorem hval_wp_nondecl_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {Δh : HEnv}
+public theorem hval_wp_nondecl_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {rf : RcFrame} {σ : HState} {sm : List (Nat × Nat × List Bool)}
     {ρP : PValEnv} {rem wr rcr x : Nat} {ty : LcTy} {v : LcVal} {ctx' : RcCtx}
     {K : PResPost} {Xp : PResXPost} {Kh_e Kh : HPost} {Xh : HXPost}
@@ -2044,11 +2041,13 @@ theorem hval_wp_nondecl_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {Δ
   have hstep_ag := checkVal_step_agree hrc_iff.2.1 hcv hpvwf
   have hnd_ctx' : (ctx'.vars.map RcVar.id).Nodup :=
     (checkVal_static_invs (ctxStaticInv_of hrc_iff.2.1 hcl hno hsbp) hpvwf hcv).1.1
+  have hKe_same : ∀ {rw : Word}, (∀ pv, nondeclValTag ρP ty v pv → noCloRec pv = true) →
+      (∀ ci as, v ≠ .ctor ci as) → Kh_e rw (eraseCloState σ) → Kh rw σ :=
+    fun hnc hnot_c hk_e => hKe _ _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h)
+      fun _ _ htag => Or.inl ⟨hnc _ htag, fun ci as hc => absurd hc (hnot_c ci as)⟩
   cases v with
   | lit l => exact hval_wp_lit_unerase hrc hKe hwp
-  | erased =>
-    exact hKe _ _ hwp σ rfl (fun _ h => h) (fun _ h => Or.inl h)
-      fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩
+  | erased => exact hKe_same (fun _ h => h) (fun _ _ h => nomatch h) hwp
   | ctor ci as =>
     dsimp only [HVal.wp] at hwp ⊢
     by_cases hsc : ci.isScalar = true
@@ -2228,7 +2227,7 @@ theorem hval_wp_nondecl_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {Δ
                 shadowOk_filter_set_same hnd_ctx' hsh (fun z hz => (hstep_ag.1 z hz).2)⟩
               rw [valRepWith_iff]; dsimp only [LcTy.isScalar, ↓reduceIte]
               exact ⟨_, rfl, hrep_i, (fun h => by cases h), (fun h => by cases h)⟩
-  | uproj i y =>
+  | uproj i y | sproj i _ y =>
     dsimp only [HVal.wp] at hwp ⊢
     cases hgy : rf.envH.getBV64? y with
     | none => simp [hgy] at hwp
@@ -2237,19 +2236,7 @@ theorem hval_wp_nondecl_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {Δ
       rcases hwp with ⟨o_e, hm_e, hoa, howf, hotle, hfl, hsc, hk_e⟩
       exact ⟨o_e, eraseCloObj_mem_of_tag_ne_array hm_e (by unfold arrayTag; omega),
         hoa, howf, hotle, hfl, hsc,
-        hKe _ _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h)
-          fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩⟩
-  | sproj n off y =>
-    dsimp only [HVal.wp] at hwp ⊢
-    cases hgy : rf.envH.getBV64? y with
-    | none => simp [hgy] at hwp
-    | some addr =>
-      simp only [hgy] at hwp ⊢
-      rcases hwp with ⟨o_e, hm_e, hoa, howf, hotle, hfl, hsc, hk_e⟩
-      exact ⟨o_e, eraseCloObj_mem_of_tag_ne_array hm_e (by unfold arrayTag; omega),
-        hoa, howf, hotle, hfl, hsc,
-        hKe _ _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h)
-          fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩⟩
+        hKe_same (fun _ h => h) (fun _ _ h => nomatch h) hk_e⟩
   | box t y =>
     dsimp only [HVal.wp] at hwp ⊢
     cases hy : rf.envH.evalArgAt (.var y) t with
@@ -2316,28 +2303,24 @@ theorem hval_wp_nondecl_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {Δ
             | none => simp [h64] at hwp
             | some x64 =>
               simp only [h64] at hwp ⊢
-              exact hKe _ _ hwp σ rfl (fun _ h => h) (fun _ h => Or.inl h)
-                fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩)
+              exact hKe_same (fun _ h => h) (fun _ _ h => nomatch h) hwp)
         · cases t <;> try (exfalso; simp at hbig hsm; done)
           all_goals (
             dsimp only at hwp ⊢
-            exact hKe _ _ hwp σ rfl (fun _ h => h) (fun _ h => Or.inl h)
-              fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩)
+            exact hKe_same (fun _ h => h) (fun _ _ h => nomatch h) hwp)
   | unbox y =>
     dsimp only [HVal.wp] at hwp ⊢
     cases hgy : rf.envH.getBV64? y with
     | none => simp [hgy] at hwp
     | some addr =>
       simp only [hgy] at hwp ⊢
-      cases ty <;> dsimp only at hwp ⊢ <;> try (
-        exact hKe _ _ hwp σ rfl (fun _ h => h) (fun _ h => Or.inl h)
-          fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩)
+      cases ty <;> dsimp only at hwp ⊢ <;>
+        try (exact hKe_same (fun _ h => h) (fun _ _ h => nomatch h) hwp)
       all_goals (
         rcases hwp with ⟨o_e, hm_e, hoa, howf, htag0, hfl0, hsc0, hk_e⟩
         exact ⟨o_e, eraseCloObj_mem_of_tag_ne_array hm_e (by rw [htag0]; decide),
           hoa, howf, htag0, hfl0, hsc0,
-          hKe _ _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h)
-            fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩⟩)
+          hKe_same (fun _ h => h) (fun _ _ h => nomatch h) hk_e⟩)
   | isShared y =>
     dsimp only [HVal.wp] at hwp ⊢
     cases hgy : rf.envH.getBV64? y with
@@ -2347,8 +2330,7 @@ theorem hval_wp_nondecl_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {Δ
       rcases hwp with ⟨o_e, hm_e, hoa, hk_e⟩
       obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hm_e
       rw [eraseCloObj_addr] at hoa; rw [eraseCloObj_rc] at hk_e
-      exact ⟨o, ho, hoa, hKe _ _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h)
-        fun _ _ htag => Or.inl ⟨htag, fun _ _ h => nomatch h⟩⟩
+      exact ⟨o, ho, hoa, hKe_same (fun _ h => h) (fun _ _ h => nomatch h) hk_e⟩
   | fap f as =>
     exact hval_wp_fap_prim_unerase (hnondecl f as rfl).1 (hnondecl f as rfl).2 hpvwf hsv hcv hpr
       hrc hcl hno hsbp hsh hKe hwp
