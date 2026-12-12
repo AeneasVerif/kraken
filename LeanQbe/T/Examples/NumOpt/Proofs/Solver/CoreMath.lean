@@ -367,7 +367,7 @@ Regime A `ρMin > 0` geometric contraction AND Regime B `ρ = 0` reciprocal trap
     0 ≤ H0 →
     (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
     B.BoxFeas β ∧
-    (0 < R.ρMin → R.cMin = R.ρMin →
+    (0 < R.ρMin → R.ρMin ≤ R.cMin →
       B.obj β - B.obj βstar ≤
         ratPow (bwenCycleFactorQ P.p R.ρMin R.L) k * H0 +
           R.E_cyc / (1 - bwenCycleFactorQ P.p R.ρMin R.L)) ∧
@@ -431,9 +431,11 @@ public theorem tier1LoopInv_step {P : UnifiedProb} {tolBits : BitVec 64} {maxIte
   obtain ⟨hfin1, hbox1, hProg⟩ :=
     hStep hng0 loVal hiVal hlo hhi hcurv R hCn2B hfin0 hbox0
   obtain ⟨hStepA, hStepB⟩ := hProg βstar hstar
-  refine ⟨hfin1, hbox1, fun hρPos hcMin => ?_, fun hDbox hL hH0p htolP hEw hEfl => ?_⟩
-  · have ⟨hq0, hq1⟩ := bwenCycleFactorQ_bounds P.p (L := R.L) hρPos
-    exact contractive_floor_step hq0 hq1 (hRegA0 hρPos hcMin) (hStepA hρPos hcMin)
+  refine ⟨hfin1, hbox1, fun hρPos hρLe => ?_, fun hDbox hL hH0p htolP hEw hEfl => ?_⟩
+  · have ⟨hq'0, hq'Le, hq1⟩ :=
+      BwenBoxRegime.bwenCycleFactorQCurv_le (L := R.L) P.p hρPos hρLe
+    exact contractive_floor_step_of_le_q hq'0 hq'Le hq1 hH0nn
+      (R.E_cyc_curv_floor_eq hρPos) (hRegA0 hρPos hρLe) (hStepA hρPos hρLe)
   · have haPos : 0 < R.a_ccd := R.a_ccd_pos hDbox hL
     have hbH0 : (if 1 / H0 ≤ (5 / 32) * R.a_ccd then 1 / H0 else (5 / 32) * R.a_ccd) ≤ 1 / H0 := by
       split

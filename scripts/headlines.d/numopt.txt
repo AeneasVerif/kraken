@@ -101,6 +101,17 @@ LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_stack_empty_rashomon_opt
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_nondeg_exact_card
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_nondeg_min_effect
+LeanQbe.T.Examples.NumOpt.Spec.DualGapTermination LeanQbe.T.Examples.NumOpt.Spec.BwenProblem.dualGap_le_of_primal_err_rho
+LeanQbe.T.Examples.NumOpt.Spec.DualGapTermination LeanQbe.T.Examples.NumOpt.Spec.BwenProblem.dualGap_le_of_primal_err_box
+LeanQbe.T.Examples.NumOpt.Spec.DualGapTermination LeanQbe.T.Examples.NumOpt.Spec.BwenBoxRegime.dual_gap_cert_of_primal_err_rho
+LeanQbe.T.Examples.NumOpt.Spec.DualGapTermination LeanQbe.T.Examples.NumOpt.Spec.BwenBoxRegime.dual_gap_cert_of_primal_err_box
+LeanQbe.T.Examples.NumOpt.DualGapProc LeanQbe.T.Examples.NumOpt.bwenDualGap_callSpec
+LeanQbe.T.Examples.NumOpt.DualGapProc LeanQbe.T.Examples.NumOpt.bwen_vsolv_dual_gap_termination_sound
+LeanQbe.T.Examples.NumOpt.DualGapProc LeanQbe.T.Examples.NumOpt.bwen_vsolv_dual_gap_termination_rho
+LeanQbe.T.Examples.NumOpt.DualGapProc LeanQbe.T.Examples.NumOpt.bwen_vsolv_dual_gap_termination_box
+LeanQbe.T.Amd64.Examples.NativeNumOptDualGap LeanQbe.T.Amd64.Examples.NativeNumOptDualGap.bwenDualGapX64Real
+LeanQbe.T.Amd64.Examples.NativeNumOptDualGap LeanQbe.T.Amd64.Examples.NativeNumOptDualGap.bwenVerifiedSolverX64_dual_gap_spec
+LeanQbe.T.Amd64.Examples.NativeNumOptDualGap LeanQbe.T.Amd64.Examples.NativeNumOptDualGap.bwenVerifiedSolverX64_dual_gap_termination
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_init
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_insert_distinct
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_update_same_supp

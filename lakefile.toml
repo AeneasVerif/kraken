@@ -55,6 +55,7 @@ globs = [
   "LeanQbe.T.Amd64.Examples.NativeNumOptCsc.+",
   "LeanQbe.T.Amd64.Examples.NativeNumOptCscChecker",
   "LeanQbe.T.Amd64.Examples.NativeNumOptCscCheckerImg",
+  "LeanQbe.T.Amd64.Examples.NativeNumOptDualGap",
   "LeanQbe.T.Amd64.Examples.NativeNumOptL0.+",
   "LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver",
   "LeanQbe.T.Amd64.Examples.NativeNumOptL0SolverImg",

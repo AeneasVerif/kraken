@@ -1511,6 +1511,7 @@ public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
 public import LeanQbe.T.Examples.NumOpt.CoerciveProc
 public import LeanQbe.T.Examples.NumOpt.CscProc
+public import LeanQbe.T.Examples.NumOpt.DualGapProc
 public import LeanQbe.T.Examples.NumOpt.L0Proc
 public import LeanQbe.T.Examples.NumOpt.Proc
 public import LeanQbe.T.Examples.NumOpt.Proofs.Checker
@@ -1538,6 +1539,20 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.Validate
 public import LeanQbe.T.Examples.NumOpt.Proofs.CscChecker
 public import LeanQbe.T.Examples.NumOpt.Proofs.CscHelpers
 public import LeanQbe.T.Examples.NumOpt.Proofs.CscSpecs
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.DualHalfCoordComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.DualLowerComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.DualLowerCompMath
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.DualRescaleCertComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64DotComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64DotNormComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64ScalarComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.PrimalComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.PrimalCompMath
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.PrimalFitComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.PrimalFitMath
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.PrimalRegComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.SolverComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Specs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Iv64
 public import LeanQbe.T.Examples.NumOpt.Proofs.Iv64Norm
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.CoreHelpers
@@ -1587,6 +1602,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.VecF64LoopKit
 public import LeanQbe.T.Examples.NumOpt.Spec.BwenConvergence
 public import LeanQbe.T.Examples.NumOpt.Spec.BwenDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.CoerciveSublevel
+public import LeanQbe.T.Examples.NumOpt.Spec.DualGapTermination
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge1
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge2
