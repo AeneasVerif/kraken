@@ -190,6 +190,7 @@ private theorem vr_seg_a2_rem_blocks (env : MmioEnv 32) (cc : Sha512CompressBloc
         (if remBlocks = 0 then []
          else vrCombohashPrefixWrites ((challenge.drop 128).take (128 * remBlocks))) ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfxM → a = 0x4002_b00c#32) ∧
+      MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ∉ pfxM ∧
       sM.mach.pc = pc64 0x60012ec6#32 ∧ sM.mach.data.regs.get .sp = spF ∧
       sM.mach.data.regs.get .s0 = BitVec.ofNat 32 rem ∧
       sM.mach.data.regs.get .s1 =
@@ -220,7 +221,8 @@ private theorem vr_seg_a2_rem_blocks (env : MmioEnv 32) (cc : Sha512CompressBloc
   · have hRb0' : (msg.length - (if prehashed then 30 else 64)) / 128 = 0 := hRb0
     simp only [hRb0', ↓reduceIte] at hP8
     refine ⟨0, s8, cal6W, [], .refl _, rfl, (by simp [hRb0]; exact hasOrderedMmio_nil_vr _),
-      (fun _ _ _ h => nomatch h), hP8, hSp8, hS0_8, hS1_8, hS2_8, hS3_8, hS5_8, hS7_8, hLy8, ?_⟩
+      (fun _ _ _ h => nomatch h), (fun h => nomatch h), hP8, hSp8, hS0_8, hS1_8, hS2_8, hS3_8,
+      hS5_8, hS7_8, hLy8, ?_⟩
     rw [hBlkGe, hRb0]; exact hM8
   · have hRbPos : 0 < remBlocks := Nat.pos_of_ne_zero hRb0
     have hRb0' : ¬((msg.length - (if prehashed then 30 else 64)) / 128 = 0) := hRb0
@@ -314,7 +316,8 @@ private theorem vr_seg_a2_rem_blocks (env : MmioEnv 32) (cc : Sha512CompressBloc
       (CryptoRegionV2.byte
         ((msgPtr + BitVec.ofNat 32 space) + BitVec.ofNat 32 (128 * remBlocks)) rem
         (fun i => msg.getD (space + 128 * remBlocks + i) 0)).asSep ⋆ frame
-    obtain ⟨k10, s10, cal10W, pfx2, hB10, hL10, hOrd2, hRds2, hP10, hSp10, hCal10f, hLy10, hM10⟩ :=
+    obtain ⟨k10, s10, cal10W, pfx2, hB10, hL10, hOrd2, hRds2, hNoO2, hP10, hSp10, hCal10f, hLy10,
+      hM10⟩ :=
       cc.run s9 frCC2 (spF + (-64#32)) (msgPtr + BitVec.ofNat 32 space) 0x60012ec6#32 remBlocks
         cal6W midL hLy9 hLive hP9
         (by rw [hSp9, BitVec.add_assoc spF 8#32 (-8#32), BitVec.add_assoc spF (-64#32) 64#32]
@@ -329,7 +332,7 @@ private theorem vr_seg_a2_rem_blocks (env : MmioEnv 32) (cc : Sha512CompressBloc
     have hCal10 : rfCalleeRegs s10.mach.data.regs = rfCalleeRegs rf8 :=
       (calleeRegs_of_forall hCal10f).trans hCal9
     refine ⟨_, s10, cal10W, pfx2, hB9.trans hB10, by rw [hL10, hL9],
-      by simp [hRb0]; exact hOrd2, hRds2, hP10, hSp10.trans hCal16Sp,
+      by simp [hRb0]; exact hOrd2, hRds2, hNoO2, hP10, hSp10.trans hCal16Sp,
       (calS0' hCal10).trans hS0_8, (calS1' hCal10).trans hS1_8,
       (calS2' hCal10).trans hS2_8, (calS3' hCal10).trans hS3_8,
       (calS5' hCal10).trans hS5_8, (calS7' hCal10).trans hS7_8, hLy10, ?_⟩
@@ -389,6 +392,7 @@ private theorem vr_seg_a2_ge_branch (env : MmioEnv 32) (cc : Sha512CompressBlock
       Boot0Steps env k st sT ∧ sT.mmioLog = pfx ++ st.mmioLog ∧
       HasOrderedMmio pfx (vrSha512UpdWrites prehashed R pk msg) ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfx → a = 0x4002_b00c#32) ∧
+      MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ∉ pfx ∧
       sT.mach.pc = pc64 0x60012ed4#32 ∧ sT.mach.data.regs.get .sp = spF ∧
       sT.mach.data.regs.get .s0 = BitVec.ofNat 32 posF ∧
       sT.mach.data.regs.get .s2 = pOut ∧ sT.mach.data.regs.get .s3 = spF + 2448#32 ∧
@@ -585,7 +589,7 @@ private theorem vr_seg_a2_ge_branch (env : MmioEnv 32) (cc : Sha512CompressBlock
     (CryptoRegionV2.byte (spF + 168#32) 1 (fun _ => UInt8.ofNat pos0)).asSep ⋆
     (CryptoRegionV2.byte (spF + 169#32) 7 tail7).asSep ⋆
     (CryptoRegionV2.byte msgPtr msg.length (fun i => msg.getD i 0)).asSep ⋆ frame
-  obtain ⟨k6, s6, cal6W, pfx1, hB6, hL6, hOrd1, hRds1, hP6, hSp6, hCal6f, hLy6, hM6⟩ :=
+  obtain ⟨k6, s6, cal6W, pfx1, hB6, hL6, hOrd1, hRds1, hNoO1, hP6, hSp6, hCal6f, hLy6, hM6⟩ :=
     cc.run s5 frCC1 (spF + (-64#32)) (spF + 40#32) 0x60012e7e#32 1 cal5W blk0L hLy5 hLive hP5
       (by rw [hSp5, BitVec.add_assoc spF 8#32 (-8#32), BitVec.add_assoc spF (-64#32) 64#32]; simp)
       hA0_5 (by rw [hA1_5]; change 0#32 + rf5a.get .s5 = _; rw [BitVec.zero_add]
@@ -642,8 +646,8 @@ private theorem vr_seg_a2_ge_branch (env : MmioEnv 32) (cc : Sha512CompressBlock
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : remBlocks < 2 ^ 32)] at hN
         exact hRb0 hN
       simp only [hBr, hRb0, Bool.false_eq_true, ↓reduceIte] at hP8 ⊢; exact hP8.trans (by decide)
-  obtain ⟨kM, sM, calM, pfxM, hBM, hLM, hOrdM, hRdsM, hPM, hSpM, hS0M, hS1M, hS2M, hS3M, hS5M, hS7M,
-    hLyM, hMM⟩ :=
+  obtain ⟨kM, sM, calM, pfxM, hBM, hLM, hOrdM, hRdsM, hNoOM, hPM, hSpM, hS0M, hS1M, hS2M, hS3M,
+    hS5M, hS7M, hLyM, hMM⟩ :=
     vr_seg_a2_rem_blocks env cc (frame := frame) (pad7 := pad7) (cal6W := cal6W) (tail7 := tail7)
       (R := R) (pk := pk) (msg := msg) (blk0L := blk0L) (hD8 ▸ hD7 ▸ hLy6) hLive hRLen hPkLen
       hMsgLt hMsgNW hGe hRemAl hP8' hSp8 (get_eq_of_rf hR8 hA2_7') (get_eq_of_rf hR8 hS0_7)
@@ -737,6 +741,7 @@ private theorem vr_seg_a2_ge_branch (env : MmioEnv 32) (cc : Sha512CompressBlock
       (boot0Steps_one hS8)).trans (hBM.trans (hBT0.trans hBT)),
     by rw [hLT, hLT0, hLM, hL8, hL7, hL6, hL5, hL4, hL3, hL2c, List.append_assoc],
     hOrdAll, fun a v w hm => (List.mem_append.mp hm).elim (hRdsM a v w) (hRds1 a v w),
+    fun hm => (List.mem_append.mp hm).elim hNoOM hNoO1,
     hPT, hSpT'.trans hCal4Sp, by rw [(calS0' hCalT').trans hS0M, hPosGe],
     (calS2' hCalT').trans hS2M, (calS3' hCalT').trans hS3M, (calS7' hCalT').trans hS7M, hLyT,
     fun i hi => by
@@ -806,6 +811,7 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
       Boot0Steps env k st s1 ∧ s1.mmioLog = pfx ++ st.mmioLog ∧
       HasOrderedMmio pfx (vrSha512UpdWrites prehashed R pk msg) ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfx → a = 0x4002_b00c#32) ∧
+      MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ∉ pfx ∧
       s1.mach.pc = pc64 0x60012eee#32 ∧ s1.mach.data.regs.get .sp = spF ∧
       s1.mach.data.regs.get .s2 = pOut ∧ s1.mach.data.regs.get .s3 = spF + 2448#32 ∧
       s1.mach.data.regs.get .s7 = spF + 2416#32 ∧
@@ -897,6 +903,7 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
       sJ.mmioLog = pfxJ ++ st.mmioLog ∧
       HasOrderedMmio pfxJ (vrSha512UpdWrites prehashed R pk msg) ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfxJ → a = 0x4002_b00c#32) ∧
+      MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ∉ pfxJ ∧
       sJ.mach.pc = pc64 0x60012ed4#32 ∧ sJ.mach.data.regs.get .sp = spF ∧
       sJ.mach.data.regs.get .s0 = BitVec.ofNat 32 posF ∧
       sJ.mach.data.regs.get .s2 = pOut ∧ sJ.mach.data.regs.get .s3 = spF + 2448#32 ∧
@@ -1004,7 +1011,8 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
       obtain ⟨calJ, hCJ⟩ := cal16_merge_vr spF cal16W cal4'
       refine ⟨_, s5, calJ, bufF, [], (hB3.trans hB4).trans hB5,
         by rw [hL5, hL4, hL3, hL2, hL1]; rfl,
-        (by rw [hUpdNil]; exact hasOrderedMmio_nil_vr _), (fun _ _ _ h => nomatch h), hP5,
+        (by rw [hUpdNil]; exact hasOrderedMmio_nil_vr _), (fun _ _ _ h => nomatch h),
+        (fun h => nomatch h), hP5,
         hSp5.trans (hSp4.trans hCal4Sp),
         by rw [calS0' hCal5]; change rf4.get .s0 + rf4.get .s6 = _
            rw [(calS0' hCal4).trans (get_eq_of_rf hR2 hS0_1),
@@ -1040,19 +1048,19 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
       rw [hCJ, hGlueB] at hM4'; exact hM4'
     · simp only [hUltSp, decide_eq_false hLt, Bool.not_false, ↓reduceIte] at hP2
       let frGe := vrSha512StateSep (spF + 2416#32) 0 pad7 buf0 pos0 tail7 ⋆ frame
-      obtain ⟨kJ, sJ, calJ, bufJ, pfxJ, hBJ, hLJ, hOrdJ, hRdsJ, hPJ, hSpJ, hS0J, hS2J, hS3J, hS7J,
-        hLyJ, hBufJ, hMJ⟩ :=
+      obtain ⟨kJ, sJ, calJ, bufJ, pfxJ, hBJ, hLJ, hOrdJ, hRdsJ, hNoOJ, hPJ, hSpJ, hS0J, hS2J, hS3J,
+        hS7J, hLyJ, hBufJ, hMJ⟩ :=
         vr_seg_a2_ge_branch env cc (frame := frGe) (hD2 ▸ hLy1) hLive hRLen hPkLen hMsgLt hMsgNW
           (Nat.le_of_not_lt hLt) hRemAl hP2 (get_eq_of_rf hR2 hSp1') (get_eq_of_rf hR2 hA2_1')
           (get_eq_of_rf hR2 hS0_1) (get_eq_of_rf hR2 hS2_1) (get_eq_of_rf hR2 hS3_1)
           (get_eq_of_rf hR2 hS4_1) (get_eq_of_rf hR2 hS5_1) (get_eq_of_rf hR2 hS6_1)
           (get_eq_of_rf hR2 hS7_1) hSpAl hSpSr hCalAl hCalSr
           (by rw [hD2]; exact sep_rw (by dsimp only [frU0, frGe]; ac_rfl) hM1)
-      exact ⟨kJ, sJ, calJ, bufJ, pfxJ, hBJ, by rw [hLJ, hL2, hL1], hOrdJ, hRdsJ, hPJ, hSpJ, hS0J,
-        hS2J, hS3J, hS7J, hLyJ, hBufJ, sep_rw (by dsimp only [frGe]; ac_rfl) hMJ⟩
+      exact ⟨kJ, sJ, calJ, bufJ, pfxJ, hBJ, by rw [hLJ, hL2, hL1], hOrdJ, hRdsJ, hNoOJ, hPJ, hSpJ,
+        hS0J, hS2J, hS3J, hS7J, hLyJ, hBufJ, sep_rw (by dsimp only [frGe]; ac_rfl) hMJ⟩
   -- Join point `0x6001_2ed4`: `SB s0, 168(sp)` + `memcpy(spF + 2416, spF + 8, 168)`
-  obtain ⟨kJ, sJ, calJ, bufJ, pfxJ, hBJ, hLJ, hOrdJ, hRdsJ, hPJ, hSpJ, hS0J, hS2J, hS3J, hS7J, hLyJ,
-    hBufJ, hMJ⟩ := hAtJoin
+  obtain ⟨kJ, sJ, calJ, bufJ, pfxJ, hBJ, hLJ, hOrdJ, hRdsJ, hNoOJ, hPJ, hSpJ, hS0J, hS2J, hS3J,
+    hS7J, hLyJ, hBufJ, hMJ⟩ := hAtJoin
   let rfJ := sJ.mach.data.regs
   let rJ := mkCryptoRegsV2 rfJ [(.sp, .ptr 0 (spF + 168#32) (-168#32))]
   have hAgJ : rJ.agrees ⟨.byte (spF + 168#32) 1 (fun _ => UInt8.ofNat pos0), .empty, .empty,
@@ -1114,7 +1122,7 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
   have hCalL := (calleeRegs_of_forall hCalLf).trans hCalK
   refine ⟨_, sL, calE, bufJ, pfxJ,
     (((hB1.trans (boot0Steps_one hS2b)).trans hBJ).trans hBK).trans hBL,
-    by rw [hLL, hLK, hLJ], hOrdJ, hRdsJ, hPL, hSpL.trans hCal4Sp,
+    by rw [hLL, hLK, hLJ], hOrdJ, hRdsJ, hNoOJ, hPL, hSpL.trans hCal4Sp,
     (calS2' hCalL).trans hS2J, (calS3' hCalL).trans hS3J, (calS7' hCalL).trans hS7J, hLyL, hBufJ,
     ?_⟩
   rw [← vrSha512StateSep_eq_byte168, ← vrSha512StateSep_eq_byte168] at hML

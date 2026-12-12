@@ -200,7 +200,8 @@ private theorem st_phase1_decompress_tail (env : MmioEnv 32) (ow : OuterWrapperC
     let decR := dalekDecompressSpec sigB
     ∃ (k : Nat) (stF : MmioState 32) (calW' frmW' : Nat → BitVec 32),
       Boot0Steps env k st4 stF ∧
-      (∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧ CombohashOnlyReads pfx) ∧
+      (∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) ∧
       stF.mach.pc = pc64 ra ∧
       stF.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 104)) ∧
       stF.mach.data.regs.get .s0 = s0Init ∧ stF.mach.data.regs.get .s1 = s1Init ∧
@@ -457,7 +458,7 @@ private theorem st_phase1_decompress_tail (env : MmioEnv 32) (ow : OuterWrapperC
     refine ⟨_, stF, calW8, frmWF,
       ((hB5.trans hBM1).trans (hB7.trans hBDec)).trans ((hB9.trans (boot0Steps_one hS10)).trans
         hBRej),
-      ⟨[], by rw [hLRej, hL10, hL9, hLDec, hL7, hLM1, hL5, hLPre4]; rfl, combohashOnlyReads_nil⟩,
+      ⟨[], by rw [hLRej, hL10, hL9, hLDec, hL7, hLM1, hL5, hLPre4]; rfl, Or.inl rfl⟩,
       hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, hS2F, ?_, Or.inr hA0F,
       fun _ h0 => absurd (hA0F.symm.trans h0) (by decide), fun _ h => Bool.noConfusion h⟩
     have hMF' : stF.mach.data.dmem =⋆
@@ -573,7 +574,8 @@ theorem bao1xBoot0_verify_strict_correct (env : MmioEnv 32) (ow : OuterWrapperCo
     let decR := dalekDecompressSpec sigB
     ∃ (k : Nat) (st' : MmioState 32) (calW' frmW' : Nat → BitVec 32),
       Boot0Steps env k st st' ∧
-      (∃ pfx, st'.mmioLog = pfx ++ st.mmioLog ∧ CombohashOnlyReads pfx) ∧
+      (∃ pfx, st'.mmioLog = pfx ++ st.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) ∧
       st'.mach.pc = pc64 ra ∧
       st'.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 104)) ∧
       st'.mach.data.regs.get .s0 = st.mach.data.regs.get .s0 ∧
@@ -844,7 +846,7 @@ theorem bao1xBoot0_verify_strict_correct (env : MmioEnv 32) (ow : OuterWrapperCo
       (fun i => frmW (19 + i)) scrW2 svW1
     refine ⟨_, stF, calW2, frmWF,
       (((hB1.trans hBTF).trans hB3).trans (boot0Steps_one hS4)).trans hBRej,
-      ⟨[], by rw [hLRej, hL4, hL3, hLTF, hL1]; rfl, combohashOnlyReads_nil⟩,
+      ⟨[], by rw [hLRej, hL4, hL3, hLTF, hL1]; rfl, Or.inl rfl⟩,
       hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, hS2F, ?_, Or.inr hA0F,
       fun _ h0 => absurd (hA0F.symm.trans h0) (by decide), fun _ h => absurd h hSLt⟩
     have hMF' : stF.mach.data.dmem =⋆
@@ -911,7 +913,8 @@ theorem bao1xBoot0_verify_strict_sound (env : MmioEnv 32) (ow : OuterWrapperCont
     (hFirst : FirstReturnSteps env n retPc stCall stObs)
     (hUniqueRet : ∀ k st', Boot0Steps env k stCall st' → st'.mach.pc = pc64 retPc →
       st'.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 104)) →
-      (∃ pfx, st'.mmioLog = pfx ++ stCall.mmioLog ∧ CombohashOnlyReads pfx) →
+      (∃ pfx, st'.mmioLog = pfx ++ stCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) →
       FirstReturnSteps env k retPc stCall st')
     (hCh : StrictMmioConsistent stCall stObs
       ((List.range 32).map sigB ++ (List.range 32).map pkB ++ msg))
@@ -1033,7 +1036,8 @@ theorem bao1xBoot0_verify_prehashed_implies_rfc8032 (env : MmioEnv 32)
     (hFirst : FirstReturnSteps env n retPc stCall stObs)
     (hUniqueRet : ∀ k st', Boot0Steps env k stCall st' → st'.mach.pc = pc64 retPc →
       st'.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 80)) →
-      (∃ pfx, st'.mmioLog = pfx ++ stCall.mmioLog ∧ CombohashOnlyReads pfx) →
+      (∃ pfx, st'.mmioLog = pfx ++ stCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 32))) →
       FirstReturnSteps env k retPc stCall st')
     (hCh : PrehashedMmioConsistent stCall stObs payload
       (ed25519phDom2 1 [] ++ (List.range 32).map sigB ++ (List.range 32).map pkB ++ sha512 payload))
@@ -1110,7 +1114,8 @@ theorem bao1xBoot0_verify_strict_implies_rfc8032 (env : MmioEnv 32)
     (hFirst : FirstReturnSteps env n retPc stCall stObs)
     (hUniqueRet : ∀ k st', Boot0Steps env k stCall st' → st'.mach.pc = pc64 retPc →
       st'.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 104)) →
-      (∃ pfx, st'.mmioLog = pfx ++ stCall.mmioLog ∧ CombohashOnlyReads pfx) →
+      (∃ pfx, st'.mmioLog = pfx ++ stCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) →
       FirstReturnSteps env k retPc stCall st')
     (hCh : StrictMmioConsistent stCall stObs
       ((List.range 32).map sigB ++ (List.range 32).map pkB ++ msg))
@@ -1144,13 +1149,18 @@ theorem bao1xBoot0_verify_strict_implies_rfc8032 (env : MmioEnv 32)
   · rw [range64_take32, range64_drop32]; simpa using hStraus
   · rw [range64_take32]; exact hEnc
 
-/-- **Zero-Hypothesis Concrete Non-Vacuity Witness for `Sha512FinalizeContract` & Trace-Scoped
-MMIO Predicates (`outerWrapperContracts_nonvacuous`, closing Audit R92 `P0-2` & R94 `P2-1`):**
+/-- **Zero-Hypothesis Concrete Non-Vacuity Witness for `Sha512FinalizeContract`, Trace-Scoped
+MMIO Predicates, & Multi-Call Event-Count Separation (`outerWrapperContracts_nonvacuous`,
+closing Audit R92 `P0-2`, R94 `P2-1`, & R96 `P0-1`/`P2-2`):**
 1. Concretely inhabits `CombohashDoneLiveness env` and `Sha512FinalizeContract env` (via
    `sha512FinalizeContract_concrete`),
 2. Concretely inhabits BOTH `PrehashedMmioConsistent` and `StrictMmioConsistent` on log-level
-   states, and
-3. Directly refutes the write-blind `MmioEnv` contradiction on `[0x00]` vs `[0x01]`.
+   states, directly refuting write-blind `MmioEnv` vacuity on `[0x00]` vs `[0x01]`, and
+3. Certifies universal multi-call `OPT2 := 4` / digest-read count separation
+   (`multiCall_countOpt2_separation`): appending `validate_image`'s mandatory `OPT2 := 4` reset
+   (`0x6000_af70` / `0x6000_b1d4`) strictly excludes Visit #2 from the single-call `(1, 32)` /
+   `(1, 16)` predicates across all 4 multi-call scenarios (paranoid recheck, `self_check 1 → 2`,
+   `boot_order` fallback, and intra-`validate_image` 4-key loop).
 *(For full concrete inhabitation of `OuterWrapperContracts env` including `VerifyRawContract env`,
 see `Boot0Ed25519Finale.outerWrapperContracts_concrete_nonvacuous`!)* -/
 theorem outerWrapperContracts_nonvacuous :
@@ -1162,7 +1172,17 @@ theorem outerWrapperContracts_nonvacuous :
       (∃ stCall stObs : MmioState 32,
         StrictMmioConsistent stCall stObs [0x00]) ∧
       (∃ stCall stObs : MmioState 32,
-        StrictMmioConsistent stCall stObs [0x01]) := by
+        StrictMmioConsistent stCall stObs [0x01]) ∧
+      (∀ pfxAfter pfx1 : List (MmioEvent 32),
+        let pfx2 := pfxAfter ++ [MmioEvent.write CombohashDriver.COMBOHASH_SFR_OPT2 4#32 32] ++ pfx1
+        ((1 ≤ countOpt2Ifstart pfx1 ∨ 1 ≤ countOpt2Ifstart pfxAfter) →
+          2 ≤ countOpt2Ifstart pfx2 ∧
+          ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 32)) ∧
+          ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 16))) ∧
+        ((countDigestReads pfx1 = 0 ∧
+          (countDigestReads pfxAfter = 0 ∨ countDigestReads pfxAfter = 8)) →
+          ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 32)) ∧
+          ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 16)))) := by
   let env : MmioEnv 32 :=
     { mmioRead := fun _ addr w =>
         if addr == CombohashDriver.COMBOHASH_SFR_FR then BitVec.ofNat w 1 else BitVec.ofNat w 0
@@ -1193,7 +1213,10 @@ theorem outerWrapperContracts_nonvacuous :
       mkRd [0x00], mkRd [0x01], rfl, hMemMk [0x00] 14 (by decide), hMatchMk [0x00],
       hMemMk [0x01] 0 (by decide), hMemMk [0x01] 14 (by decide), hMatchMk [0x01]⟩,
     ⟨st0, { st0 with mmioLog := mkRd [0x00] }, mkRd [0x00], rfl, hMatchMk [0x00]⟩,
-    ⟨st0, { st0 with mmioLog := mkRd [0x01] }, mkRd [0x01], rfl, hMatchMk [0x01]⟩⟩
+    ⟨st0, { st0 with mmioLog := mkRd [0x01] }, mkRd [0x01], rfl, hMatchMk [0x01]⟩,
+    fun pfxAfter pfx1 =>
+      let h := multiCall_countOpt2_separation pfxAfter pfx1
+      ⟨h.2.2.2.1, h.2.2.2.2⟩⟩
 
 end
 

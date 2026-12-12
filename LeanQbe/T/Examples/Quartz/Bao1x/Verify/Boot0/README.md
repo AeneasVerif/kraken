@@ -139,10 +139,15 @@ Burned-in Ed25519 root public keys (`0x6000_00bc`, `4 × 36` B):
      `COMBOHASH` DMA write stream),
    - Caller SRAM frame validity (`InSramSpan spVal 1352`) and strict-arm message address non-wrap
      (`hdr.aadLen ≠ 0#32 → a1 + a2 < 2^32`), and
-   - Three multi-call-safe `mmioLog`/`sp`-scoped `FirstReturnSteps` premises (`hFromFirstRet`,
-     `hPhFirstRet`, `hStFirstRet`, scoped by `sp = spVal` and `CombohashOnlyReads` so they remain
-     valid across multi-call `boot0` traces `self_check 1/2` + `boot1` + `paranoid_recheck` where
-     every `validate_image` invocation executes 10 OWC reads at `0x4004_0xxx`).
+   - Three multi-call-safe event-count/`sp`-scoped `FirstReturnSteps` premises (`hFromFirstRet`
+     guarded by `hRun.disc ≠ 0#32`, `hPhFirstRet` scoped by
+     `pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 32)`, and `hStFirstRet` scoped
+     by `pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16)`): strictly separating
+     Visit #1 from Visit #2 across paranoid recheck, `self_check 1 → 2`, `boot_order` fallback, and
+     the intra-`validate_image` 4-key loop via `validate_image`'s mandatory `OPT2 := 4` reset at
+     `0x6000_af70` / `0x6000_b1d4` (certified universally in
+     `Boot0Ed25519OuterBase.multiCall_countOpt2_separation`; a future Stage-2 `Boot0StepsInCrypto`
+     upgrade can eliminate these 3 premises altogether).
 3. **External Peripheral Liveness & Indirect-Call Discipline:**
    `Boot0EarlyInitProof` assumes explicit external MMIO readiness predicates (`DuartReadyLiveness`,
    `PllLockLiveness`, `HashDoneLiveness`) for external M0 polls; `Boot0CfgNonEscape` assumes

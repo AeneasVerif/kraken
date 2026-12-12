@@ -139,6 +139,8 @@ private theorem vr_seg_a3_two_block (env : MmioEnv 32) (cc : Sha512CompressBlock
       HasOrderedMmio pfx2 (vrCombohashPrefixWrites pad2) ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfx1 → a = 0x4002_b00c#32) ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfx2 → a = 0x4002_b00c#32) ∧
+      MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ∉ pfx1 ∧
+      MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ∉ pfx2 ∧
       sE.mach.pc = pc64 0x600130ca#32 ∧ sE.mach.data.regs.get .sp = spF ∧
       sE.mach.data.regs.get .s2 = pOut ∧ sE.mach.data.regs.get .s7 = spF + 2416#32 ∧
       Bao1xMmioMemLayout sE.mach.data.dmem ∧
@@ -188,7 +190,7 @@ private theorem vr_seg_a3_two_block (env : MmioEnv 32) (cc : Sha512CompressBlock
     (CryptoRegionV2.byte (spF + 2576#32) 1 (fun _ => UInt8.ofNat posF)).asSep ⋆
     (CryptoRegionV2.byte (spF + 2577#32) 7 tail7).asSep ⋆
     (CryptoRegionV2.byte (spF + 1136#32) 128 s1136B).asSep ⋆ frKeep
-  obtain ⟨kB, sB, cal16B, pfx1, hBB, hLB, hOrd1, hRds1, hPB, hSpB, hCalBf, hLyB, hMB⟩ :=
+  obtain ⟨kB, sB, cal16B, pfx1, hBB, hLB, hOrd1, hRds1, hNoO1, hPB, hSpB, hCalBf, hLyB, hMB⟩ :=
     cc.run sA frCC1 (spF + (-64#32)) (spF + 2448#32) 0x6001301e#32 1 cal16W pad1 hLyA hLive hPA
       (by rw [hSpA]; change rfZ.get .sp = _; rw [hSpZ, hCal16Sp]) (by rw [hA0A, BitVec.zero_add])
       (by rw [hA1A]; change 0#32 + rfZ.get .s3 = _; rw [BitVec.zero_add]; exact hS3Z)
@@ -384,7 +386,7 @@ private theorem vr_seg_a3_two_block (env : MmioEnv 32) (cc : Sha512CompressBlock
     (CryptoRegionV2.word (spF + 2416#32) 8 (vrSha512HdrW blocks pad7)).asSep ⋆
     (CryptoRegionV2.byte (spF + 2576#32) 1 (fun _ => UInt8.ofNat posF)).asSep ⋆
     (CryptoRegionV2.byte (spF + 2577#32) 7 tail7).asSep ⋆ frKeep
-  obtain ⟨kE, sE, cal16E, pfx2, hBE, hLE, hOrd2, hRds2, hPE, hSpE', hCalEf, hLyE, hME⟩ :=
+  obtain ⟨kE, sE, cal16E, pfx2, hBE, hLE, hOrd2, hRds2, hNoO2, hPE, hSpE', hCalEf, hLyE, hME⟩ :=
     cc.run sE0 frCC2 (spF + (-64#32)) (spF + 1136#32) 0x600130ca#32 1 cal16B pad2 hLyE0 hLive hPE0
       (by rw [hSpE]; change rfD1.get .sp = _
           rw [hSpD1, BitVec.add_assoc spF 1248#32 (-1248#32),
@@ -408,7 +410,7 @@ private theorem vr_seg_a3_two_block (env : MmioEnv 32) (cc : Sha512CompressBlock
     (((((hBA.trans hBB).trans (hBC0.trans hBC)).trans hBD0).trans (hBD1a.trans hBD1b)).trans
       hBE0).trans hBE,
     by rw [hLE, hLE0, hLD1b, hLD1a, hLD0, hLC, hLC0, hLB, hLA, List.append_assoc],
-    hOrd1, hOrd2, hRds1, hRds2, hPE, hSpE'.trans hCal16Sp,
+    hOrd1, hOrd2, hRds1, hRds2, hNoO1, hNoO2, hPE, hSpE'.trans hCal16Sp,
     (calS2' hCalE).trans ((calS2' hCalC).trans hS2Z),
     by rw [(calS7' hCalE).trans (calS7' hCalC), BitVec.add_zero], hLyE, ?_⟩
   have hAt2 : Eq (pad2.At (spF + 1136#32)) =
@@ -451,6 +453,7 @@ theorem vr_seg_a3_finalize (env : MmioEnv 32) (cc : Sha512CompressBlocksContract
       Boot0Steps env k st s1 ∧ s1.mmioLog = pfx ++ st.mmioLog ∧
       HasOrderedMmio pfx (vrSha512FinWrites prehashed R pk msg) ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfx → a = 0x4002_b00c#32) ∧
+      MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ∉ pfx ∧
       s1.mach.pc = pc64 0x600130ca#32 ∧ s1.mach.data.regs.get .sp = spF ∧
       s1.mach.data.regs.get .s2 = pOut ∧ s1.mach.data.regs.get .s7 = spF + 2416#32 ∧
       Bao1xMmioMemLayout s1.mach.data.dmem ∧
@@ -639,7 +642,7 @@ theorem vr_seg_a3_finalize (env : MmioEnv 32) (cc : Sha512CompressBlocksContract
       (CryptoRegionV2.byte (spF + 2576#32) 1 (fun _ => UInt8.ofNat posF)).asSep ⋆
       (CryptoRegionV2.byte (spF + 2577#32) 7 tail7).asSep ⋆
       (CryptoRegionV2.byte (spF + 1136#32) 128 s1136B).asSep ⋆ frKeep
-    obtain ⟨kD, sD, cal16', pfx, hBD, hLD, hOrd, hRds, hPD, hSpD, hCalDf, hLyD, hMD⟩ :=
+    obtain ⟨kD, sD, cal16', pfx, hBD, hLD, hOrd, hRds, hNoO, hPD, hSpD, hCalDf, hLyD, hMD⟩ :=
       cc.run sC frCC (spF + (-64#32)) (spF + 2448#32) 0x600130ca#32 1 cal16W padTail hLyC hLive hPC
         (by rw [hSpC]; change rfB.get .sp = _; rw [hSpB]; change rfA.get .sp = _
             rw [hSpA]; change rfZ.get .sp = _; rw [hSpZ, hCal16Sp])
@@ -663,7 +666,7 @@ theorem vr_seg_a3_finalize (env : MmioEnv 32) (cc : Sha512CompressBlocksContract
       by unfold vrSha512FinWrites; dsimp only
          simp only [show (vrSha512Challenge prehashed R pk msg).length % 128 < 112 from hLt112,
            ↓reduceIte]
-         exact hOrd, hRds,
+         exact hOrd, hRds, hNoO,
       hPD, hSpD.trans hCal16Sp,
       (calS2' hCalD).trans ((calS2' hCalA).trans hS2Z),
       by rw [calS7' hCalD, BitVec.add_assoc]; simp, hLyD, ?_⟩
@@ -700,8 +703,8 @@ theorem vr_seg_a3_finalize (env : MmioEnv 32) (cc : Sha512CompressBlocksContract
         · simp only [h1, h2, ↓reduceIte]
           rw [List.getElem?_append_right (by rw [hT1Len]; omega), hT1Len,
               List.getElem?_replicate]; simp [show i - (posF + 1) < 127 - posF by omega]
-    obtain ⟨kE, sE, cal16E, pfx1, pfx2, hBE, hLE, hOrd1, hOrd2, hRds1, hRds2, hPE, hSpE, hS2E,
-      hS7E, hLyE, hME⟩ :=
+    obtain ⟨kE, sE, cal16E, pfx1, pfx2, hBE, hLE, hOrd1, hOrd2, hRds1, hRds2, hNoO1, hNoO2, hPE,
+      hSpE, hS2E, hS7E, hLyE, hME⟩ :=
       vr_seg_a3_two_block env cc (frKeep := frKeep) (s1136B := s1136B) (pad1 := pad1)
         (pad2 := pad2) (len16 := len16) hLyZ hLive hPZ hSpZ hS0Z hS2Z hS3Z hS4Z hS6Z hS7Z hS8Z
         hSpAl hSpSr hCalAl hCalSr hLen16Eq hP1Len hP2Len rfl hBufPadEq
@@ -714,6 +717,7 @@ theorem vr_seg_a3_finalize (env : MmioEnv 32) (cc : Sha512CompressBlocksContract
            ↓reduceIte]
          rw [hTakeP, hDropP]; exact hasOrderedMmio_join_vr hOrd1 hOrd2,
       fun a v w hm => (List.mem_append.mp hm).elim (hRds2 a v w) (hRds1 a v w),
+      fun hm => (List.mem_append.mp hm).elim hNoO2 hNoO1,
       hPE, hSpE, hS2E, hS7E, hLyE, sep_rw (by dsimp only [frKeep]; ac_rfl) hME⟩
 
 /-! ## 4. Segment A4 (`0x6001_30ca..0x6001_311a`) & Complete Segment A -/
@@ -1086,8 +1090,8 @@ theorem bao1xBoot0_verify_raw_seg_a_correct (env : MmioEnv 32)
     ExtPointRegion (vkPtr + 32#32) axW ayW azW atW ⋆
     (CryptoRegionV2.byte sigPtr 64 sigB).asSep ⋆
     (CryptoRegionV2.rodata RODATA_ED25519PH_DOM_OFF 32).asSep ⋆ frame
-  obtain ⟨k2, s2, cal16_2, bufF, pfxU, hB2, hL2, hOrdU, hRdsU, hP2, hSp2, hS2_2, hS3_2, hS7_2, hLy2,
-    hBufF, hM2⟩ :=
+  obtain ⟨k2, s2, cal16_2, bufF, pfxU, hB2, hL2, hOrdU, hRdsU, _, hP2, hSp2, hS2_2, hS3_2, hS7_2,
+    hLy2, hBufF, hM2⟩ :=
     vr_seg_a2_update env cc (frame := frA2) (R := RL) (pk := pkL) (msg := msg)
       hLy1 hLive (by simp [RL]) (by simp [pkL]) hMsgLt hMsgNW hRemAl hP1 hSp1 hS2_1 hS3_1 hS4_1
       hS6_1 hS7_1 hSpAl hSpSr hCalAl hCalSr
@@ -1121,7 +1125,7 @@ theorem bao1xBoot0_verify_raw_seg_a_correct (env : MmioEnv 32)
     (CryptoRegionV2.byte sigPtr 64 sigB).asSep ⋆
     (CryptoRegionV2.byte msgPtr msg.length (fun i => msg.getD i 0)).asSep ⋆
     (CryptoRegionV2.rodata RODATA_ED25519PH_DOM_OFF 32).asSep ⋆ frame
-  obtain ⟨k3, s3, cal16_3, buf1, s1136', pfxF, hB3, hL3, hOrdF, hRdsF, hP3, hSp3, hS2_3, hS7_3,
+  obtain ⟨k3, s3, cal16_3, buf1, s1136', pfxF, hB3, hL3, hOrdF, hRdsF, _, hP3, hSp3, hS2_3, hS7_3,
     hLy3, hM3⟩ :=
     vr_seg_a3_finalize env cc (frame := frA3) (R := RL) (pk := pkL) (msg := msg)
       hLy2 hLive (by simp [RL]) (by simp [pkL]) hMsgLt hP2 hSp2 hS2_2 hS3_2 hS7_2 hSpAl hSpSr
