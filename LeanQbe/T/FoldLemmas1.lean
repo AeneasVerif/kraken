@@ -47,18 +47,17 @@ private theorem simpProvCarryCmp_sound {G : Ctx (FVal Val) Val} {ρ : FEnv} {b :
     | addcSum x y xk yk cout coutk =>
       dsimp only [BitsIdiomGood] at hai; dsimp only at hp
       rcases hai with ⟨hva, hcout, hxk, hyk, hck⟩
-      split at hp <;> cases hp
-      next hcond =>
-        have hbk := hb.argKeyGood hG
-        have hb_eq := hb.fout_val hG
-        have hev : (a₂.val.ult b₂.val) = cout.val := by
-          rcases Bool.or_eq_true_iff.mp hcond with hbx | hby
-          · have hbx' : b₂.val = x.val := hb_eq.symm.trans (hbk.eq_of_beq hxk hbx)
-            rw [hva, hbx', ult_add_left_eq_carry, hcout]
-          · have hby' : b₂.val = y.val := hb_eq.symm.trans (hbk.eq_of_beq hyk hby)
-            rw [hva, hby', ult_add_right_eq_carry, hcout]
-        exact ⟨hev.symm, hck.1.trans hev.symm, hck.2, ExtDefGood.none, trivial,
-          ⟨hev.trans hcout, hxk, hyk⟩⟩
+      cases hcond : (b₁.fkey == xk || b₁.fkey == yk) <;> simp only [hcond] at hp <;> cases hp
+      have hbk := hb.argKeyGood hG
+      have hb_eq := hb.fout_val hG
+      have hev : (a₂.val.ult b₂.val) = cout.val := by
+        rcases Bool.or_eq_true_iff.mp hcond with hbx | hby
+        · have hbx' : b₂.val = x.val := hb_eq.symm.trans (hbk.eq_of_beq hxk hbx)
+          rw [hva, hbx', ult_add_left_eq_carry, hcout]
+        · have hby' : b₂.val = y.val := hb_eq.symm.trans (hbk.eq_of_beq hyk hby)
+          rw [hva, hby', ult_add_right_eq_carry, hcout]
+      exact ⟨hev.symm, hck.1.trans hev.symm, hck.2, ExtDefGood.none, trivial,
+        ⟨hev.trans hcout, hxk, hyk⟩⟩
     | _ => cases hp
   | ugt =>
     have hbi : BitsIdiomGood ρ b b₁.fidiom b₂.val := hb.fidiom_good hG
@@ -67,20 +66,19 @@ private theorem simpProvCarryCmp_sound {G : Ctx (FVal Val) Val} {ρ : FEnv} {b :
     | addcSum x y xk yk cout coutk =>
       dsimp only [BitsIdiomGood] at hbi; dsimp only at hp
       rcases hbi with ⟨hvb, hcout, hxk, hyk, hck⟩
-      split at hp <;> cases hp
-      next hcond =>
-        have hak := ha.argKeyGood hG
-        have ha_eq := ha.fout_val hG
-        have hugt : CmpOp.ugt.evalBits a₂.val b₂.val = b₂.val.ult a₂.val := rfl
-        have hev : CmpOp.ugt.evalBits a₂.val b₂.val = cout.val := by
-          rw [hugt]
-          rcases Bool.or_eq_true_iff.mp hcond with hax | hay
-          · have hax' : a₂.val = x.val := ha_eq.symm.trans (hak.eq_of_beq hxk hax)
-            rw [hvb, hax', ult_add_left_eq_carry, hcout]
-          · have hay' : a₂.val = y.val := ha_eq.symm.trans (hak.eq_of_beq hyk hay)
-            rw [hvb, hay', ult_add_right_eq_carry, hcout]
-        exact ⟨hev.symm, hck.1.trans hev.symm, hck.2, ExtDefGood.none, trivial,
-          ⟨hev.trans hcout, hxk, hyk⟩⟩
+      cases hcond : (a₁.fkey == xk || a₁.fkey == yk) <;> simp only [hcond] at hp <;> cases hp
+      have hak := ha.argKeyGood hG
+      have ha_eq := ha.fout_val hG
+      have hugt : CmpOp.ugt.evalBits a₂.val b₂.val = b₂.val.ult a₂.val := rfl
+      have hev : CmpOp.ugt.evalBits a₂.val b₂.val = cout.val := by
+        rw [hugt]
+        rcases Bool.or_eq_true_iff.mp hcond with hax | hay
+        · have hax' : a₂.val = x.val := ha_eq.symm.trans (hak.eq_of_beq hxk hax)
+          rw [hvb, hax', ult_add_left_eq_carry, hcout]
+        · have hay' : a₂.val = y.val := ha_eq.symm.trans (hak.eq_of_beq hyk hay)
+          rw [hvb, hay', ult_add_right_eq_carry, hcout]
+      exact ⟨hev.symm, hck.1.trans hev.symm, hck.2, ExtDefGood.none, trivial,
+        ⟨hev.trans hcout, hxk, hyk⟩⟩
     | _ => cases hp
   | eq =>
     dsimp only at hp
@@ -95,18 +93,17 @@ private theorem simpProvCarryCmp_sound {G : Ctx (FVal Val) Val} {ρ : FEnv} {b :
         | addcSum x y xk yk cout coutk =>
           dsimp only [BitsIdiomGood] at hai; dsimp only at hp
           rcases hai with ⟨hva, hcout, hxk, hyk, hck⟩
-          split at hp <;> cases hp
-          next h1 =>
-            have hev : CmpOp.eq.evalBits a₂.val b₂.val = cout.val := by
-              change (a₂.val == b₂.val) = cout.val
-              rw [hva, hb0, hcout]
-              rcases Bool.or_eq_true_iff.mp h1 with hy1 | hx1
-              · have hyval : y.val = 1#n := hyk.1.symm.trans (by rw [eq_of_beq hy1]; rfl)
-                rw [hyval, beq_add_one_zero_eq_carry hpos]
-              · have hxval : x.val = 1#n := hxk.1.symm.trans (by rw [eq_of_beq hx1]; rfl)
-                rw [hxval, BitVec.add_comm, beq_add_one_zero_eq_carry hpos, Nat.add_comm]
-            exact ⟨hev.symm, hck.1.trans hev.symm, hck.2, ExtDefGood.none, trivial,
-              ⟨hev.trans hcout, hxk, hyk⟩⟩
+          cases h1 : (yk == .imm 1#n || xk == .imm 1#n) <;> simp only [h1] at hp <;> cases hp
+          have hev : CmpOp.eq.evalBits a₂.val b₂.val = cout.val := by
+            change (a₂.val == b₂.val) = cout.val
+            rw [hva, hb0, hcout]
+            rcases Bool.or_eq_true_iff.mp h1 with hy1 | hx1
+            · have hyval : y.val = 1#n := hyk.1.symm.trans (by rw [eq_of_beq hy1]; rfl)
+              rw [hyval, beq_add_one_zero_eq_carry hpos]
+            · have hxval : x.val = 1#n := hxk.1.symm.trans (by rw [eq_of_beq hx1]; rfl)
+              rw [hxval, BitVec.add_comm, beq_add_one_zero_eq_carry hpos, Nat.add_comm]
+          exact ⟨hev.symm, hck.1.trans hev.symm, hck.2, ExtDefGood.none, trivial,
+            ⟨hev.trans hcout, hxk, hyk⟩⟩
         | _ => cases hp
       · split at hp
         · next haz =>
@@ -117,19 +114,18 @@ private theorem simpProvCarryCmp_sound {G : Ctx (FVal Val) Val} {ρ : FEnv} {b :
           | addcSum x y xk yk cout coutk =>
             dsimp only [BitsIdiomGood] at hbi; dsimp only at hp
             rcases hbi with ⟨hvb, hcout, hxk, hyk, hck⟩
-            split at hp <;> cases hp
-            next h1 =>
-              have hev : CmpOp.eq.evalBits a₂.val b₂.val = cout.val := by
-                change (a₂.val == b₂.val) = cout.val
-                rw [ha0, hvb, Bool.beq_comm, show ((x.val + y.val) == 0#n) = _ from rfl]
-                rw [hcout]
-                rcases Bool.or_eq_true_iff.mp h1 with hy1 | hx1
-                · have hyval : y.val = 1#n := hyk.1.symm.trans (by rw [eq_of_beq hy1]; rfl)
-                  rw [hyval, beq_add_one_zero_eq_carry hpos]
-                · have hxval : x.val = 1#n := hxk.1.symm.trans (by rw [eq_of_beq hx1]; rfl)
-                  rw [hxval, BitVec.add_comm, beq_add_one_zero_eq_carry hpos, Nat.add_comm]
-              exact ⟨hev.symm, hck.1.trans hev.symm, hck.2, ExtDefGood.none, trivial,
-                ⟨hev.trans hcout, hxk, hyk⟩⟩
+            cases h1 : (yk == .imm 1#n || xk == .imm 1#n) <;> simp only [h1] at hp <;> cases hp
+            have hev : CmpOp.eq.evalBits a₂.val b₂.val = cout.val := by
+              change (a₂.val == b₂.val) = cout.val
+              rw [ha0, hvb, Bool.beq_comm, show ((x.val + y.val) == 0#n) = _ from rfl]
+              rw [hcout]
+              rcases Bool.or_eq_true_iff.mp h1 with hy1 | hx1
+              · have hyval : y.val = 1#n := hyk.1.symm.trans (by rw [eq_of_beq hy1]; rfl)
+                rw [hyval, beq_add_one_zero_eq_carry hpos]
+              · have hxval : x.val = 1#n := hxk.1.symm.trans (by rw [eq_of_beq hx1]; rfl)
+                rw [hxval, BitVec.add_comm, beq_add_one_zero_eq_carry hpos, Nat.add_comm]
+            exact ⟨hev.symm, hck.1.trans hev.symm, hck.2, ExtDefGood.none, trivial,
+              ⟨hev.trans hcout, hxk, hyk⟩⟩
           | _ => cases hp
         · cases hp
     · cases hp
@@ -404,7 +400,7 @@ private theorem zextIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (h
     BitsIdiomGood ρ b (zextIdiom m n a₁) (a₂.val.setWidth n) := by
   by_cases hmn : m = 32 ∧ n = 64
   · obtain ⟨rfl, rfl⟩ := hmn
-    rw [zextIdiom.eq_1]
+    delta zextIdiom zextIdiom.match_4; dsimp only
     have hai : BitsIdiomGood ρ b a₁.fidiom a₂.val := ha.fidiom_good hG
     generalize a₁.fidiom = fa at hai ⊢
     cases fa with
@@ -412,9 +408,13 @@ private theorem zextIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (h
       rcases hai with ⟨hva, hsrc⟩
       exact ⟨by rw [hva, setWidth_32_64_eq_mask32], hsrc⟩
     | _ => exact True.intro
-  · rw [zextIdiom.eq_def]; split
-    · exact False.elim (hmn ⟨rfl, rfl⟩)
-    · trivial
+  · have hz : zextIdiom m n a₁ = .none := by
+      delta zextIdiom zextIdiom.match_4
+      by_cases hm : m = 32
+      · subst hm; rw [dite_eq_left_of_eq_true (eq_true rfl)]
+        exact dite_eq_right_of_eq_false (eq_false fun hn => hmn ⟨rfl, hn⟩)
+      · exact dite_eq_right_of_eq_false (eq_false hm)
+    rw [hz]; trivial
 
 private theorem truncIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (hG : FGood ρ b G)
     {m n : Nat} {a₁ : Arg (FVal Val) (.bits m)} {a₂ : Arg Val (.bits m)}
@@ -423,9 +423,13 @@ private theorem truncIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (
   by_cases hmn : m = 64 ∧ n = 32
   · obtain ⟨rfl, rfl⟩ := hmn
     exact ⟨by rw [ha.fout_val hG], ha.argKeyGood hG⟩
-  · rw [truncIdiom.eq_def]; split
-    · exact False.elim (hmn ⟨rfl, rfl⟩)
-    · trivial
+  · have ht : truncIdiom m n a₁ = .none := by
+      delta truncIdiom truncIdiom.match_1
+      by_cases hm : m = 64
+      · subst hm; rw [dite_eq_left_of_eq_true (eq_true rfl)]
+        exact dite_eq_right_of_eq_false (eq_false fun hn => hmn ⟨rfl, hn⟩)
+      · exact dite_eq_right_of_eq_false (eq_false hm)
+    rw [ht]; trivial
 
 private theorem and64MaskIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (hG : FGood ρ b G)
     {x₁ : Arg (FVal Val) i64} {x₂ : Arg Val i64} (hx : ArgRel G i64 x₁ x₂) :
@@ -751,54 +755,58 @@ private theorem andBitsIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
     (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
     BitsIdiomGood ρ b (andBitsIdiom n a₁ b₁) (a₂.val &&& b₂.val) := by
   by_cases hn : n = 64
-  · subst hn; rw [andBitsIdiom.eq_1]; exact and64Idiom_good hG ha hb
-  · rw [andBitsIdiom.eq_def]; split
-    · exact False.elim (hn rfl)
-    · exact True.intro
+  · subst hn; exact and64Idiom_good hG ha hb
+  · have h0 : andBitsIdiom n a₁ b₁ = .none := by
+      delta andBitsIdiom andBitsIdiom.match_1
+      exact dite_eq_right_of_eq_false (eq_false hn)
+    rw [h0]; exact True.intro
 
 private theorem lshrBitsIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (hG : FGood ρ b G)
     {n : Nat} {a₁ b₁ : Arg (FVal Val) (.bits n)} {a₂ b₂ : Arg Val (.bits n)}
     (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
     BitsIdiomGood ρ b (lshrBitsIdiom n a₁ b₁) (a₂.val >>> (b₂.val.toNat % n)) := by
   by_cases hn : n = 64
-  · subst hn; rw [lshrBitsIdiom.eq_1]; exact lshr64Idiom_good hG ha hb
-  · rw [lshrBitsIdiom.eq_def]; split
-    · exact False.elim (hn rfl)
-    · exact True.intro
+  · subst hn; exact lshr64Idiom_good hG ha hb
+  · have h0 : lshrBitsIdiom n a₁ b₁ = .none := by
+      delta lshrBitsIdiom andBitsIdiom.match_1
+      exact dite_eq_right_of_eq_false (eq_false hn)
+    rw [h0]; exact True.intro
 
 private theorem shlBitsIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (hG : FGood ρ b G)
     {n : Nat} {a₁ b₁ : Arg (FVal Val) (.bits n)} {a₂ b₂ : Arg Val (.bits n)}
     (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
     BitsIdiomGood ρ b (shlBitsIdiom n a₁ b₁) (a₂.val <<< (b₂.val.toNat % n)) := by
   by_cases hn : n = 64
-  · subst hn; rw [shlBitsIdiom.eq_1]; exact shl64Idiom_good hG ha hb
-  · rw [shlBitsIdiom.eq_def]; split
-    · exact False.elim (hn rfl)
-    · exact True.intro
+  · subst hn; exact shl64Idiom_good hG ha hb
+  · have h0 : shlBitsIdiom n a₁ b₁ = .none := by
+      delta shlBitsIdiom andBitsIdiom.match_1
+      exact dite_eq_right_of_eq_false (eq_false hn)
+    rw [h0]; exact True.intro
 
 private theorem mulBitsIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (hG : FGood ρ b G)
     {n : Nat} {a₁ b₁ : Arg (FVal Val) (.bits n)} {a₂ b₂ : Arg Val (.bits n)}
     (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
     BitsIdiomGood ρ b (mulBitsIdiom n a₁ b₁) (a₂.val * b₂.val) := by
   by_cases hn : n = 64
-  · subst hn; rw [mulBitsIdiom.eq_1]; exact mul64Idiom_good hG ha hb
-  · rw [mulBitsIdiom.eq_def]; split
-    · exact False.elim (hn rfl)
-    · exact True.intro
+  · subst hn; exact mul64Idiom_good hG ha hb
+  · have h0 : mulBitsIdiom n a₁ b₁ = .none := by
+      delta mulBitsIdiom andBitsIdiom.match_1
+      exact dite_eq_right_of_eq_false (eq_false hn)
+    rw [h0]; exact True.intro
 
 private theorem addBitsIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (hG : FGood ρ b G)
     {n : Nat} {a₁ b₁ : Arg (FVal Val) (.bits n)} {a₂ b₂ : Arg Val (.bits n)}
     (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂) :
     BitsIdiomGood ρ b (addBitsIdiom n a₁ b₁) (a₂.val + b₂.val) := by
   by_cases hn : n = 64
-  · subst hn
-    rw [addBitsIdiom.eq_1]
+  · subst hn; delta addBitsIdiom andBitsIdiom.match_1; dsimp only
     cases hm : add64MulIdiom? a₁ b₁ with
     | some idm => exact add64MulIdiom_good hG ha hb hm
     | none => exact addCarryBaseIdiom_good hG ha hb
-  · rw [addBitsIdiom.eq_def]; split
-    · exact False.elim (hn rfl)
-    · exact addCarryBaseIdiom_good hG ha hb
+  · have h0 : addBitsIdiom n a₁ b₁ = addCarryBaseIdiom n a₁ b₁ := by
+      delta addBitsIdiom andBitsIdiom.match_1
+      exact dite_eq_right_of_eq_false (eq_false hn)
+    rw [h0]; exact addCarryBaseIdiom_good hG ha hb
 
 private theorem subBitsIdiom_good {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat} (hG : FGood ρ b G)
     {n : Nat} {a₁ b₁ : Arg (FVal Val) (.bits n)} {a₂ b₂ : Arg Val (.bits n)}
@@ -1583,7 +1591,7 @@ private theorem idiomEmit?_wp {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
       dsimp only [Op.idiomEmit?] at hidm
       by_cases hw64 : w = 64
-      · subst hw64; rw [matchMul128LoOrStep?.eq_1] at hidm
+      · subst hw64; delta matchMul128LoOrStep? andBitsIdiom.match_1 at hidm; dsimp only at hidm
         cases hm : matchMul128LoOr? a₁ b₁ with
         | none => rw [hm] at hidm; cases hidm
         | some uw =>
@@ -1595,9 +1603,10 @@ private theorem idiomEmit?_wp {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
             FGood.cons_two_first hG i64 i64 (u.val * w.val)
               (BitVec.ofNat 64 (u.val.toNat * w.val.toNat / 2 ^ 64)) hlo
               (idm := IdiomDef.none) trivial⟩
-      · rw [matchMul128LoOrStep?.eq_def] at hidm; split at hidm
-        · exact False.elim (hw64 rfl)
-        · cases hidm
+      · have h0 : matchMul128LoOrStep? b w a₁ b₁ = none := by
+          delta matchMul128LoOrStep? andBitsIdiom.match_1
+          exact dite_eq_right_of_eq_false (eq_false hw64)
+        rw [h0] at hidm; cases hidm
     | bool =>
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
@@ -1628,7 +1637,7 @@ private theorem idiomEmit?_wp {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
         rw [hms] at hidm; cases hidm
         by_cases hn64 : n = 64
         · subst hn64
-          rw [matchMul128AddStep?.eq_1] at hms
+          delta matchMul128AddStep? andBitsIdiom.match_1 at hms; dsimp only at hms
           cases hm : matchMul128Add? a₁ b₁ with
           | none => rw [hm] at hms; cases hms
           | some r =>
@@ -1644,9 +1653,10 @@ private theorem idiomEmit?_wp {G : Ctx (FVal Val) Val} {ρ : FEnv} {b : Nat}
                 FGood.cons_two_second hG i64 i64 (u.val * w.val)
                   (BitVec.ofNat 64 (u.val.toNat * w.val.toNat / 2 ^ 64)) hsnd (idm := IdiomDef.none)
                   trivial⟩
-        · rw [matchMul128AddStep?.eq_def] at hms; split at hms
-          · exact False.elim (hn64 rfl)
-          · cases hms
+        · have h0 : matchMul128AddStep? b n a₁ b₁ = none := by
+            delta matchMul128AddStep? andBitsIdiom.match_1
+            exact dite_eq_right_of_eq_false (eq_false hn64)
+          rw [h0] at hms; cases hms
       | none =>
         rw [hms] at hidm; dsimp only at hidm
         split at hidm <;> try cases hidm

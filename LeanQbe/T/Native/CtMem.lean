@@ -1237,7 +1237,39 @@ public theorem ctCheckWalk_sound_gen
     | ind rem ihRem =>
       intro fn k env sp₀ depthOff curRa st₁ st₂ st₁' st₂' tr₁ tr₂
         hrem hfnMem hwalk hpc₁ hpc₂ hspEq hdepth hslotsIn hlow hsteps₁ hsteps₂
-      rw [checkWalkGen.eq_def] at hwalk
+      have hwalkStep : checkWalkGen cfg (scrBufs.map (fun b => b.2.length)) fns fn code k env =
+          if hk : k < code.length then
+            match code[k] with
+            | .byteArray _ | .word _ _ => false
+            | .label lbl =>
+              match fn.lookupInv lbl with
+              | some invEnv => cfg.le env invEnv
+              | none =>
+                checkWalkGen cfg (scrBufs.map (fun b => b.2.length)) fns fn code (k + 1) env
+            | .instr ins =>
+              match cfg.checkInstr (scrBufs.map (fun b => b.2.length)) fn.frameBound env ins with
+              | none => false
+              | some (.fall env') =>
+                checkWalkGen cfg (scrBufs.map (fun b => b.2.length)) fns fn code (k + 1) env'
+              | some (.jump tgt env') =>
+                match fn.lookupInv tgt with | some invEnv => cfg.le env' invEnv | none => false
+              | some (.branch tgt envT envF) =>
+                match fn.lookupInv tgt with
+                | some invEnv =>
+                  cfg.le envT invEnv &&
+                  checkWalkGen cfg (scrBufs.map (fun b => b.2.length)) fns fn code (k + 1) envF
+                | none => false
+              | some (.call callee spOff envBefore) =>
+                match fns.find? (fun f => f.name == callee) with
+                | none => false
+                | some calSpec =>
+                  cfg.checkCall fn calSpec spOff envBefore &&
+                  checkWalkGen cfg (scrBufs.map (fun b => b.2.length)) fns fn code (k + 1)
+                    (cfg.postCallEnv envBefore calSpec.postEnv)
+              | some (.ret envAtRet) => cfg.leRegsOnly envAtRet fn.postEnv
+          else false := by
+        delta checkWalkGen checkWalkGen._unary; exact WellFounded.Nat.fix_eq _ _ _
+      rw [hwalkStep] at hwalk
       by_cases hklt : k < code.length
       · simp only [hklt, ↓reduceDIte] at hwalk
         cases hdk : code[k] with

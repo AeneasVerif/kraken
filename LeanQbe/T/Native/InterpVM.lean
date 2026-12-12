@@ -109,6 +109,28 @@ termination_by fns.size - i
   else none
 termination_by fns.size - i
 
+private theorem lookupFnIdxLinear_step (fns : Array FlatFn) (i : Nat) (f : Sym) :
+    lookupFnIdxLinear fns i f =
+      if h : i < fns.size then
+        if _ : fns[i].name == f then some i else lookupFnIdxLinear fns (i + 1) f
+      else none := by
+  delta lookupFnIdxLinear lookupFnIdxLinear._unary; exact WellFounded.Nat.fix_eq _ _ _
+
+private theorem lookupFnLinearLoop_step (fns : Array FlatFn) (i : Nat) (f : Sym)
+    (as bs : List Ty) :
+    lookupFnLinearLoop fns i f as bs =
+      if h : i < fns.size then
+        let fn := fns[i]
+        if _ : fn.name == f then
+          if Ty.listBeq fn.as as && Ty.listBeq fn.rs bs then
+            match listTyDecEq fn.rs bs with
+            | isTrue hrs => some (hrs ▸ fn.body)
+            | isFalse _ => none
+          else none
+        else lookupFnLinearLoop fns (i + 1) f as bs
+      else none := by
+  delta lookupFnLinearLoop lookupFnLinearLoop._unary; exact WellFounded.Nat.fix_eq _ _ _
+
 private theorem buildFnIndexLoop_spec (fns : Array FlatFn) (k : Nat) (hk : k ≤ fns.size)
     (m : Std.HashMap Sym Nat) (hm : ∀ s : Sym, m[s]? = lookupFnIdxLinear fns k s) :
     ∀ s : Sym, (buildFnIndexLoop fns k m)[s]? = lookupFnIdxLinear fns 0 s := by
@@ -123,18 +145,18 @@ private theorem buildFnIndexLoop_spec (fns : Array FlatFn) (k : Nat) (hk : k ≤
     rw [getElem!_pos fns k hlt, Std.HashMap.getElem?_insert, hm s]
     by_cases hnm : fns[k].name == s
     · rw [ite_true_of hnm]
-      conv => rhs; rw [lookupFnIdxLinear.eq_def]
-      simp only [hlt, ↓reduceDIte, hnm, ↓reduceIte]
+      conv => rhs; rw [lookupFnIdxLinear_step]
+      simp only [hlt, ↓reduceDIte, hnm]
     · rw [ite_false_of hnm]
-      conv => rhs; rw [lookupFnIdxLinear.eq_def]
+      conv => rhs; rw [lookupFnIdxLinear_step]
       simp only [hlt, ↓reduceDIte]
-      rw [ite_false_of hnm]
+      simp only [hnm, Bool.false_eq_true, ↓reduceDIte]
 
 public theorem buildFnIndex_eq (fns : Array FlatFn) (f : Sym) :
     (buildFnIndex fns)[f]? = lookupFnIdxLinear fns 0 f := by
   apply buildFnIndexLoop_spec fns fns.size (Nat.le_refl _)
   intro s
-  rw [Std.HashMap.getElem?_emptyWithCapacity, lookupFnIdxLinear.eq_def]
+  rw [Std.HashMap.getElem?_emptyWithCapacity, lookupFnIdxLinear_step]
   simp
 
 private theorem lookupFnIdxLinear_spec (fns : Array FlatFn) (i : Nat) (f : Sym)
@@ -154,13 +176,13 @@ private theorem lookupFnIdxLinear_spec (fns : Array FlatFn) (i : Nat) (f : Sym)
         | none => none
       | none => none := by
   by_cases hi : i < fns.size
-  · rw [lookupFnLinearLoop.eq_def, lookupFnIdxLinear.eq_def]
+  · rw [lookupFnLinearLoop_step, lookupFnIdxLinear_step]
     simp only [hi, ↓reduceDIte]
     by_cases hnm : fns[i].name == f
     · simp [hnm, Array.getElem?_eq_getElem hi]
-    · simp only [hnm, Bool.false_eq_true, ↓reduceIte]
+    · simp only [hnm, Bool.false_eq_true, ↓reduceDIte]
       exact lookupFnIdxLinear_spec fns (i + 1) f as bs
-  · rw [lookupFnLinearLoop.eq_def, lookupFnIdxLinear.eq_def]
+  · rw [lookupFnLinearLoop_step, lookupFnIdxLinear_step]
     simp [hi]
 termination_by fns.size - i
 
@@ -191,7 +213,7 @@ private theorem lookupFnLinearLoop_find?_eq (fns : List Fn) (i : Nat) (arr : Arr
       list_getElem_eq_of_eq harr i _ _
     have hget : arr[i] = FlatFn.ofFn fns[i] := by
       rw [← Array.getElem_toList hi_arr, h2, h1]
-    rw [lookupFnLinearLoop.eq_def]
+    rw [lookupFnLinearLoop_step]
     simp only [hi_arr, ↓reduceDIte, hdrop]
     suffices H : ∀ x : FlatFn, x = FlatFn.ofFn fns[i] →
         (if x.name == f then
@@ -244,7 +266,7 @@ private theorem lookupFnLinearLoop_find?_eq (fns : List Fn) (i : Nat) (arr : Arr
       exact lookupFnLinearLoop_find?_eq fns (i + 1) arr harr (by omega) hnd.2 f as bs
   · have heq : i = fns.length := by omega
     subst heq
-    rw [lookupFnLinearLoop.eq_def]
+    rw [lookupFnLinearLoop_step]
     have hi_arr : ¬ fns.length < arr.size := by omega
     simp only [hi_arr, ↓reduceDIte, List.drop_length, List.find?, Option.map_none]
     rfl
@@ -714,18 +736,18 @@ private theorem castTy_eq_tyDecEq {V : Ty → Type} : ∀ (a b : Ty) (v : V a),
       | isFalse _ => none
   | .bool, .bool, _ => rfl
   | .bits m, .bits n, v => by
-    unfold castTy tyDecEq
+    dsimp only [castTy, tyDecEq]
     by_cases h : m = n
     · subst h; simp
     · simp [h]
   | .float f, .float g, v => by
-    unfold castTy tyDecEq
+    dsimp only [castTy, tyDecEq]
     by_cases h : f = g
     · subst h; simp
     · simp [h]
   | .pair a1 b1, .pair a2 b2, v => by
     dsimp only [castTy]
-    conv => rhs; unfold tyDecEq; dsimp only
+    conv => rhs; dsimp only [tyDecEq]
     cases h1 : tyDecEq a1 a2 with
     | isFalse _ => simp
     | isTrue ha =>

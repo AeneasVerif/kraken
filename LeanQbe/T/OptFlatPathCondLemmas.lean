@@ -598,7 +598,7 @@ private theorem validateCrossTailFlat_both {W : Ty → Type} {L : List Ty → Ty
       exact ih (outVD' := _ + bs.length) (outLD' := 0) facts
         (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hlr hk,
     fun _ _ _ _ _ _ _ _ _ _ _ _ _ => by
-      rw [validateCrossTailFlat.eq_def, denote.eq_def, validateCrossTail.eq_def],
+      rfl,
     fun facts c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       rw [denote_jnz_some (denoteArg_eq_some_resolveEnvArg hΓ hmV c hc)]
@@ -813,7 +813,7 @@ private theorem rewriteCrossTailFlat_both {rs : List Ty} :
             (ih (outVD' := _ + bs.length) facts (ctxTypes_pushTup_rev _ hΓ)
               (trieCtxMatch_insertTupEnv hmV _) hlr hk),
     fun _ _ _ _ _ _ _ _ _ _ _ _ _ => by
-      rw [rewriteCrossTail.eq_def, denote.eq_def, rewriteCrossTailFlat.eq_def]; rfl,
+      rfl,
     fun facts c t e hΓ _ hmV _ hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
       rw [denote_jnz_some (denoteArg_eq_some_resolveEnvArg hΓ hmV c hc)]

@@ -430,18 +430,50 @@ private theorem layoutStrided_props (cursor : Nat) (bas : List ByteArray)
         have hlb := ih_low k' (Nat.lt_of_succ_lt_succ hk)
         exact Nat.le_trans (by omega) hlb
 
+private theorem arenaEndInputsLoop_step (inputs : Array ByteArray) (i cursor : Nat) :
+    arenaEndInputsLoop inputs i cursor =
+      if h : i < inputs.size then
+        arenaEndInputsLoop inputs (i + 1) (cursor + arenaStride inputs[i].size)
+      else cursor := by
+  delta arenaEndInputsLoop arenaEndInputsLoop._unary; exact WellFounded.Nat.fix_eq _ _ _
+
+private theorem arenaEndScratchLoop_step (scratch : ScratchSpec) (j cursor : Nat) :
+    arenaEndScratchLoop scratch j cursor =
+      if h : j < scratch.size then
+        arenaEndScratchLoop scratch (j + 1) (cursor + arenaStride scratch[j])
+      else cursor := by
+  delta arenaEndScratchLoop arenaEndScratchLoop._unary; exact WellFounded.Nat.fix_eq _ _ _
+
+private theorem initInputsLoop_step (inputs : Array ByteArray) (i cursor : Nat)
+    (acc : Array (UInt64 × ByteArray)) :
+    initInputsLoop inputs i cursor acc =
+      if h : i < inputs.size then
+        initInputsLoop inputs (i + 1) (cursor + arenaStride inputs[i].size)
+          (acc.push (UInt64.ofNat cursor, inputs[i]))
+      else (cursor, acc) := by
+  delta initInputsLoop initInputsLoop._unary; exact WellFounded.Nat.fix_eq _ _ _
+
+private theorem initScratchLoop_step (scratch : ScratchSpec) (j cursor : Nat)
+    (acc : Array (UInt64 × ByteArray)) :
+    initScratchLoop scratch j cursor acc =
+      if h : j < scratch.size then
+        initScratchLoop scratch (j + 1) (cursor + arenaStride scratch[j])
+          (acc.push (UInt64.ofNat cursor, ⟨Array.replicate scratch[j] 0⟩))
+      else (cursor, acc) := by
+  delta initScratchLoop initScratchLoop._unary; exact WellFounded.Nat.fix_eq _ _ _
+
 private theorem arenaEndInputsLoop_eq_strided (inputs : Array ByteArray) (i : Nat)
     (hi : i ≤ inputs.size) (cursor : Nat) :
     arenaEndInputsLoop inputs i cursor = endStrided cursor (inputs.toList.drop i) := by
   by_cases hilt : i < inputs.size
-  · rw [arenaEndInputsLoop.eq_def, dite_true_of hilt]
+  · rw [arenaEndInputsLoop_step, dite_true_of hilt]
     have hdrop : inputs.toList.drop i = inputs[i] :: inputs.toList.drop (i + 1) := by
       rw [← Array.getElem_toList hilt]; exact List.drop_eq_getElem_cons (by simpa using hilt)
     rw [hdrop, endStrided]
     exact arenaEndInputsLoop_eq_strided inputs (i + 1) (by omega) _
   · have heq : i = inputs.size := by omega
     subst heq
-    rw [arenaEndInputsLoop.eq_def, dite_false_of hilt, ← Array.length_toList, List.drop_length,
+    rw [arenaEndInputsLoop_step, dite_false_of hilt, ← Array.length_toList, List.drop_length,
       endStrided]
 termination_by inputs.size - i
 
@@ -451,7 +483,7 @@ private theorem arenaEndScratchLoop_eq_strided (scratch : ScratchSpec) (j : Nat)
       endStrided cursor
         ((scratch.toList.map fun sz => (⟨Array.replicate sz 0⟩ : ByteArray)).drop j) := by
   by_cases hjlt : j < scratch.size
-  · rw [arenaEndScratchLoop.eq_def, dite_true_of hjlt]
+  · rw [arenaEndScratchLoop_step, dite_true_of hjlt]
     let scrB := scratch.toList.map fun sz => (⟨Array.replicate sz 0⟩ : ByteArray)
     have hjlt' : j < scrB.length := by simp [scrB]; exact hjlt
     have hdrop : scrB.drop j = ⟨Array.replicate scratch[j] 0⟩ :: scrB.drop (j + 1) := by
@@ -464,7 +496,7 @@ private theorem arenaEndScratchLoop_eq_strided (scratch : ScratchSpec) (j : Nat)
     exact arenaEndScratchLoop_eq_strided scratch (j + 1) (by omega) _
   · have heq : j = scratch.size := by omega
     subst heq
-    rw [arenaEndScratchLoop.eq_def, dite_false_of hjlt]
+    rw [arenaEndScratchLoop_step, dite_false_of hjlt]
     have hlen : (scratch.toList.map fun sz => (⟨Array.replicate sz 0⟩ : ByteArray)).length =
         scratch.size := by simp
     rw [← hlen, List.drop_length, endStrided]
@@ -476,7 +508,7 @@ private theorem initInputsLoop_eq_strided (inputs : Array ByteArray) (i : Nat)
     (initInputsLoop inputs i cursor acc).2.toList =
       acc.toList ++ layoutStrided cursor (inputs.toList.drop i) := by
   by_cases hilt : i < inputs.size
-  · rw [initInputsLoop.eq_def, dite_true_of hilt]
+  · rw [initInputsLoop_step, dite_true_of hilt]
     have hdrop : inputs.toList.drop i = inputs[i] :: inputs.toList.drop (i + 1) := by
       rw [← Array.getElem_toList hilt]; exact List.drop_eq_getElem_cons (by simpa using hilt)
     have ih := initInputsLoop_eq_strided inputs (i + 1) (by omega)
@@ -485,7 +517,7 @@ private theorem initInputsLoop_eq_strided (inputs : Array ByteArray) (i : Nat)
     simpa [Array.toList_push, List.append_assoc] using ih
   · have heq : i = inputs.size := by omega
     subst heq
-    rw [initInputsLoop.eq_def, dite_false_of hilt, ← Array.length_toList, List.drop_length,
+    rw [initInputsLoop_step, dite_false_of hilt, ← Array.length_toList, List.drop_length,
       endStrided, layoutStrided, List.append_nil]
     exact ⟨rfl, rfl⟩
 termination_by inputs.size - i
@@ -498,7 +530,7 @@ private theorem initScratchLoop_eq_strided (scratch : ScratchSpec) (j : Nat)
       acc.toList ++ layoutStrided cursor (scrB.drop j) := by
   intro scrB
   by_cases hjlt : j < scratch.size
-  · rw [initScratchLoop.eq_def, dite_true_of hjlt]
+  · rw [initScratchLoop_step, dite_true_of hjlt]
     have hjlt' : j < scrB.length := by simp [scrB]; exact hjlt
     have hdrop : scrB.drop j = ⟨Array.replicate scratch[j] 0⟩ :: scrB.drop (j + 1) := by
       have h1 := List.drop_eq_getElem_cons hjlt'
@@ -512,7 +544,7 @@ private theorem initScratchLoop_eq_strided (scratch : ScratchSpec) (j : Nat)
     simpa [Array.toList_push, List.append_assoc] using ih
   · have heq : j = scratch.size := by omega
     subst heq
-    rw [initScratchLoop.eq_def, dite_false_of hjlt]
+    rw [initScratchLoop_step, dite_false_of hjlt]
     have hlen : scrB.length = scratch.size := by simp [scrB]
     rw [← hlen, List.drop_length, endStrided, layoutStrided, List.append_nil]
     exact ⟨rfl, rfl⟩
@@ -545,7 +577,7 @@ private theorem arenaEndInputsLoop_eq_list (ins : List (List UInt8)) (i : Nat) (
     arenaEndInputsLoop (inputsToByteArrays ⟨ins⟩) i cursor =
       arenaEndInputsList (ins.drop i) cursor := by
   by_cases hilt : i < ins.length
-  · rw [arenaEndInputsLoop.eq_def]
+  · rw [arenaEndInputsLoop_step]
     simp only [inputsToByteArrays, Array.size_map, List.size_toArray, hilt, ↓reduceDIte,
       Array.getElem_map, List.getElem_toArray]
     have hdrop : ins.drop i = ins[i] :: ins.drop (i + 1) := List.drop_eq_getElem_cons hilt
@@ -553,7 +585,7 @@ private theorem arenaEndInputsLoop_eq_list (ins : List (List UInt8)) (i : Nat) (
     exact arenaEndInputsLoop_eq_list ins (i + 1) (by omega) _
   · have hieq : i = ins.length := by omega
     subst hieq
-    rw [arenaEndInputsLoop.eq_def]
+    rw [arenaEndInputsLoop_step]
     simp [inputsToByteArrays, hilt, arenaEndInputsList]
 termination_by ins.length - i
 
@@ -561,14 +593,14 @@ private theorem arenaEndScratchLoop_eq_list (scr : List Nat) (j : Nat) (hj : j �
     (cursor : Nat) :
     arenaEndScratchLoop ⟨scr⟩ j cursor = arenaEndScratchList (scr.drop j) cursor := by
   by_cases hjlt : j < scr.length
-  · rw [arenaEndScratchLoop.eq_def]
+  · rw [arenaEndScratchLoop_step]
     simp only [List.size_toArray, hjlt, ↓reduceDIte, List.getElem_toArray]
     have hdrop : scr.drop j = scr[j] :: scr.drop (j + 1) := List.drop_eq_getElem_cons hjlt
     rw [hdrop, arenaEndScratchList]
     exact arenaEndScratchLoop_eq_list scr (j + 1) (by omega) _
   · have hjeq : j = scr.length := by omega
     subst hjeq
-    rw [arenaEndScratchLoop.eq_def]
+    rw [arenaEndScratchLoop_step]
     simp [hjlt, arenaEndScratchList]
 termination_by scr.length - j
 
@@ -859,6 +891,22 @@ private theorem not_mem_of_not_in_regions {arena : ArenaMem} {m : Mem 64}
 
 /-! ### 4.4 Binary Search Verification -/
 
+private theorem findRegionAux_step (regions : Array (UInt64 × ByteArray))
+    (addr : UInt64) (lo hi : Nat) (hhi : hi ≤ regions.size) :
+    findRegionAux regions addr lo hi hhi =
+      if _ : lo < hi then
+        let mid := (lo + hi) / 2
+        have _ : mid < regions.size := by omega
+        let p := regions[mid]
+        if _ : addr < p.1 then
+          findRegionAux regions addr lo mid (by omega)
+        else
+          let off := (addr - p.1).toNat
+          if _ : off < p.2.size then some (mid, off)
+          else findRegionAux regions addr (mid + 1) hi hhi
+      else none := by
+  delta findRegionAux findRegionAux._unary; exact WellFounded.Nat.fix_eq _ _ _
+
 private theorem findRegionAux_none {regions : Array (UInt64 × ByteArray)}
     (hgap : ∀ (i j : Nat) (hi : i < regions.size) (hj : j < regions.size),
       i < j → regions[i].1.toNat + regions[i].2.size < regions[j].1.toNat)
@@ -873,7 +921,7 @@ private theorem findRegionAux_none {regions : Array (UInt64 × ByteArray)}
     ∀ (k : Nat) (hk : k < regions.size),
       ¬ (regions[k].1.toNat ≤ addr.toNat ∧
         addr.toNat < regions[k].1.toNat + regions[k].2.size) := by
-  rw [findRegionAux.eq_def] at hres
+  rw [findRegionAux_step] at hres
   split at hres
   · dsimp only at hres
     split at hres
@@ -919,7 +967,7 @@ private theorem findRegionAux_some {regions : Array (UInt64 × ByteArray)}
       regions[idx].1 ≤ addr ∧
       off = (addr - regions[idx].1).toNat ∧
       off < regions[idx].2.size := by
-  rw [findRegionAux.eq_def] at hres
+  rw [findRegionAux_step] at hres
   split at hres
   · dsimp only at hres
     split at hres
@@ -1326,6 +1374,21 @@ private theorem byteArray_extract_0_data_toList (ba : ByteArray) (len : Nat) :
   rw [hcopy, h0, h1, Array.empty_append, Array.append_empty, Nat.sub_zero, Nat.zero_add,
     Array.toList_extract, List.extract_eq_take_drop, List.drop_zero, Nat.sub_zero]
 
+private theorem readOutsLoop_step (arena : ArenaMem) (numInputs : Nat)
+    (outsSpec : Array (Nat × Nat)) (i : Nat) (acc : NativeOutputs) :
+    readOutsLoop arena numInputs outsSpec i acc =
+      if h : i < outsSpec.size then
+        let (j, len) := outsSpec[i]
+        match arena.regions[numInputs + j]? with
+        | none => none
+        | some (_, ba) =>
+          if _ : len ≤ ba.size then
+            let bs := if len == 0 then [] else (ba.extract 0 len).data.toList
+            readOutsLoop arena numInputs outsSpec (i + 1) (acc.push bs)
+          else none
+      else some acc := by
+  delta readOutsLoop readOutsLoop._unary; exact WellFounded.Nat.fix_eq _ _ _
+
 private theorem readOutsLoop_spec (arena : ArenaMem) (numInputs : Nat)
     (outsSpec : Array (Nat × Nat)) (i : Nat) (acc outs : NativeOutputs)
     (hacc : acc.size = i) (hi_le : i ≤ outsSpec.size)
@@ -1338,14 +1401,14 @@ private theorem readOutsLoop_spec (arena : ArenaMem) (numInputs : Nat)
           outs[k]'(by omega) = arena.regions[idx].2.data.toList.take outsSpec[k].2) := by
   by_cases hi : i < outsSpec.size
   · have hstep := hres
-    rw [readOutsLoop.eq_def, dite_true_of hi] at hstep
+    rw [readOutsLoop_step, dite_true_of hi] at hstep
     cases hreg : arena.regions[numInputs + outsSpec[i].1]? with
     | none => simp [hreg] at hstep
     | some p =>
       rcases p with ⟨ptr, ba⟩
       simp only [hreg] at hstep
       by_cases hlen_ba : outsSpec[i].2 ≤ ba.size
-      · simp only [hlen_ba, ↓reduceIte] at hstep
+      · simp only [hlen_ba, ↓reduceDIte] at hstep
         have ⟨hidx, hget⟩ := Array.getElem?_eq_some_iff.mp hreg
         let bs := if outsSpec[i].2 == 0 then [] else (ba.extract 0 outsSpec[i].2).data.toList
         have hbs_eq : bs = ba.data.toList.take outsSpec[i].2 := by
@@ -1365,9 +1428,9 @@ private theorem readOutsLoop_spec (arena : ArenaMem) (numInputs : Nat)
             rw [hpref k (Nat.lt_succ_self k), hget, hbs_eq, Array.getElem_push]
             exact dite_false_of (by omega)
           · exact hsuff k hk (by omega)
-      · simp only [hlen_ba, ↓reduceIte] at hstep; cases hstep
+      · simp only [hlen_ba, ↓reduceDIte] at hstep; cases hstep
   · have hstep := hres
-    rw [readOutsLoop.eq_def, dite_false_of hi, Option.some.injEq] at hstep
+    rw [readOutsLoop_step, dite_false_of hi, Option.some.injEq] at hstep
     subst hstep
     have heq : i = outsSpec.size := by omega
     refine ⟨hacc.trans heq, (fun _ _ => rfl), (fun _ _ _ => by omega)⟩
@@ -1404,7 +1467,7 @@ private theorem readOutsLoop_some_of_wf (arena : ArenaMem) (inputs : Array ByteA
     (acc : NativeOutputs) :
     (readOutsLoop arena inputs.size abi.outs i acc).isSome = true := by
   by_cases hilt : i < abi.outs.size
-  · rw [readOutsLoop.eq_def, dite_true_of hilt]
+  · rw [readOutsLoop_step, dite_true_of hilt]
     dsimp only
     obtain ⟨hj, hcap⟩ := NativeAbi.outsWellFormed_bound hwf hilt
     have hidx : inputs.size + abi.outs[i].1 < arena.regions.size := by
@@ -1413,9 +1476,9 @@ private theorem readOutsLoop_some_of_wf (arena : ArenaMem) (inputs : Array ByteA
     dsimp only
     have hsz := hsizes.scr_size abi.outs[i].1 hj
     have hle : abi.outs[i].2 ≤ arena.regions[inputs.size + abi.outs[i].1].2.size := by omega
-    simp only [hle, ↓reduceIte]
+    simp only [hle, ↓reduceDIte]
     exact readOutsLoop_some_of_wf arena inputs abi hsizes hwf (i + 1) (by omega) _
-  · rw [readOutsLoop.eq_def, dite_false_of hilt]; rfl
+  · rw [readOutsLoop_step, dite_false_of hilt]; rfl
 termination_by abi.outs.size - i
 public theorem arenaReadOuts_some_of_wf (arena : ArenaMem) (inputs : Array ByteArray)
     (abi : NativeAbi) (hsizes : ArenaHasSizes arena inputs abi.scratch)
@@ -1466,18 +1529,22 @@ public theorem arenaEvalNativeArg_eq (arena : ArenaMem) (numInputs : Nat)
   cases arg with
   | imm v => rfl
   | ptr i =>
-    simp only [ArenaMem.evalNativeArg, evalNativeArg, inBufs_getD_eq arena numInputs i hnum]
+    dsimp only [ArenaMem.evalNativeArg, evalNativeArg]
+    simp only [inBufs_getD_eq arena numInputs i hnum]
     split <;> first | (cases arena.regions[i]? <;> rfl) | rfl
   | len i =>
-    simp only [ArenaMem.evalNativeArg, evalNativeArg, inBufs_getD_eq arena numInputs i hnum]
+    dsimp only [ArenaMem.evalNativeArg, evalNativeArg]
+    simp only [inBufs_getD_eq arena numInputs i hnum]
     split
     · cases arena.regions[i]? <;> first | rfl | (dsimp only; rw [Array.length_toList]; rfl)
     · rfl
   | scratchPtr j =>
-    simp only [ArenaMem.evalNativeArg, evalNativeArg, scrBufs_getD_eq arena numInputs j]
+    dsimp only [ArenaMem.evalNativeArg, evalNativeArg]
+    simp only [scrBufs_getD_eq arena numInputs j]
     cases arena.regions[numInputs + j]? <;> rfl
   | scratchLen j =>
-    simp only [ArenaMem.evalNativeArg, evalNativeArg, scrBufs_getD_eq arena numInputs j]
+    dsimp only [ArenaMem.evalNativeArg, evalNativeArg]
+    simp only [scrBufs_getD_eq arena numInputs j]
     cases arena.regions[numInputs + j]? <;>
       first | rfl | (dsimp only; rw [Array.length_toList]; rfl)
 end LeanQbe.T.Native

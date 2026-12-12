@@ -111,6 +111,75 @@ theorem findBlock_of_prefixLen {α β : Type} (f : α → List β) :
 
 /-! ## 2. Non-Empty Original Blocks & `collectTerms` / `checkPermAux` Properties -/
 
+private theorem parseBlocksAux_nil {D C : Type} (ops : LayoutOps D C) (defined : List Sym)
+    (curLbls : List Sym) (curBody : List D) (acc : List (RawBlock D C)) :
+    parseBlocksAux ops defined curLbls curBody acc [] =
+      if curLbls.isEmpty && curBody.isEmpty then acc.reverse
+      else
+        let nf := match curBody with | d :: _ => ops.isNoFall d | [] => false
+        ({ lbls := curLbls.reverse, synLbl? := none, body := curBody.reverse,
+           term := .fallthrough nf } :: acc).reverse := rfl
+
+private theorem parseBlocksAux_cons {D C : Type} (ops : LayoutOps D C) (defined : List Sym)
+    (curLbls : List Sym) (curBody : List D) (acc : List (RawBlock D C)) (d : D) (rest : List D) :
+    parseBlocksAux ops defined curLbls curBody acc (d :: rest) =
+      match ops.labelOf? d with
+      | some l =>
+        if curBody.isEmpty then parseBlocksAux ops defined (l :: curLbls) [] acc rest
+        else
+          let blk : RawBlock D C :=
+            { lbls := curLbls.reverse, synLbl? := none, body := curBody.reverse,
+              term := .fallthrough false }
+          parseBlocksAux ops defined [l] [] (blk :: acc) rest
+      | none =>
+        match localJmpOf? ops defined d with
+        | some tgt =>
+          let blk : RawBlock D C :=
+            { lbls := curLbls.reverse, synLbl? := none, body := curBody.reverse, term := .jmp tgt }
+          parseBlocksAux ops defined [] [] (blk :: acc) rest
+        | none =>
+          match localCondOf? ops defined d with
+          | some (cc, tgt) =>
+            match rest with
+            | d2 :: rest2 =>
+              match localJmpOf? ops defined d2 with
+              | some fall =>
+                let blk : RawBlock D C :=
+                  { lbls := curLbls.reverse, synLbl? := none, body := curBody.reverse,
+                    term := .condJmp cc tgt fall }
+                parseBlocksAux ops defined [] [] (blk :: acc) rest2
+              | none =>
+                let blk : RawBlock D C :=
+                  { lbls := curLbls.reverse, synLbl? := none, body := curBody.reverse,
+                    term := .condFall cc tgt }
+                parseBlocksAux ops defined [] [] (blk :: acc) (d2 :: rest2)
+            | [] =>
+              let blk : RawBlock D C :=
+                { lbls := curLbls.reverse, synLbl? := none, body := curBody.reverse,
+                  term := .condFall cc tgt }
+              parseBlocksAux ops defined [] [] (blk :: acc) []
+          | none =>
+            if ops.isNoFall d then
+              let blk : RawBlock D C :=
+                { lbls := curLbls.reverse, synLbl? := none, body := (d :: curBody).reverse,
+                  term := .fallthrough true }
+              parseBlocksAux ops defined [] [] (blk :: acc) rest
+            else parseBlocksAux ops defined curLbls (d :: curBody) acc rest := by
+  delta parseBlocksAux; dsimp only [List.brecOn, List.rec, parseBlocksAux._f]
+  cases ops.labelOf? d with
+  | some _ => rfl
+  | none =>
+    cases localJmpOf? ops defined d with
+    | some _ => rfl
+    | none =>
+      cases localCondOf? ops defined d with
+      | none => rfl
+      | some p =>
+        rcases p with ⟨_, _⟩
+        cases rest with
+        | nil => rfl
+        | cons d2 _ => cases localJmpOf? ops defined d2 <;> rfl
+
 theorem parseBlocksAux_origDirs_pos {D C : Type} {ops : LayoutOps D C} (defined : List Sym) :
     ∀ (n : Nat) (xs : List D), xs.length ≤ n →
       ∀ (curLbls : List Sym) (curBody : List D) (acc : List (RawBlock D C)),
@@ -123,7 +192,7 @@ theorem parseBlocksAux_origDirs_pos {D C : Type} {ops : LayoutOps D C} (defined 
     cases xs with
     | cons _ _ => simp at hlen
     | nil =>
-      rw [parseBlocksAux.eq_def] at hb
+      rw [parseBlocksAux_nil] at hb
       simp only at hb
       by_cases hemp : (curLbls.isEmpty && curBody.isEmpty) = true
       · simp only [hemp, ↓reduceIte] at hb
@@ -140,7 +209,7 @@ theorem parseBlocksAux_origDirs_pos {D C : Type} {ops : LayoutOps D C} (defined 
     | nil => exact ih [] (by simp) curLbls curBody acc hacc b hb
     | cons d rest =>
       have hrest : rest.length ≤ m := by simp only [List.length_cons] at hlen; omega
-      rw [parseBlocksAux.eq_def] at hb
+      rw [parseBlocksAux_cons] at hb
       simp only at hb
       cases hl : ops.labelOf? d with
       | some l =>

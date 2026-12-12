@@ -96,18 +96,31 @@ private theorem scalarShufb128_doBytes_wp {Γ : Env} {rs : List Ty} {Q : Post rs
         wp Γ Q X (scalarShufb128.doBytes k abs mbs i acc) mem by
     exact h (16 - i) i rfl
   intro n
+  have hDoGe : ∀ (i : Nat), i ≥ 16 → ∀ acc,
+      scalarShufb128.doBytes k abs mbs i acc = bytes16ToDwords4 acc k := fun i hge acc => by
+    delta scalarShufb128.doBytes scalarShufb128.doBytes._unary
+    rw [WellFounded.Nat.fix_eq]; dsimp only
+    exact dite_eq_left_of_eq_true (eq_true hge)
+  have hDoLt : ∀ (i : Nat), ¬(i ≥ 16) → ∀ acc,
+      scalarShufb128.doBytes k abs mbs i acc =
+        let mb := mbs.getD i (.imm 0#8)
+        .let_ (op2 (.slt i8) mb (.imm 0#8)) fun (neg, ()) =>
+        .let_ (op2 (.and i8) mb (.imm 15#8)) fun (idx, ()) =>
+        scalarShufb128.muxBytes (.var idx) abs 0 fun sel =>
+        .let_ (op3 (.select i8) (.var neg) (.imm 0#8) sel) fun (res, ()) =>
+        scalarShufb128.doBytes k abs mbs (i + 1) (acc ++ [.var res]) := fun i hlt acc => by
+    delta scalarShufb128.doBytes scalarShufb128.doBytes._unary
+    conv => lhs; rw [WellFounded.Nat.fix_eq]
+    dsimp only; exact dite_eq_right_of_eq_false (eq_false hlt)
   induction n with
   | zero =>
     intro i hi acc mem hLen hAcc hk
-    rw [scalarShufb128.doBytes.eq_def]
-    have hi16 : i ≥ 16 := by omega
-    simp only [hi16, ↓reduceIte]
+    rw [hDoGe i (by omega) acc]
     apply bytes16ToDwords4_wp (fun p hp => hAcc p (by omega)) hk
   | succ n ih =>
     intro i hi acc mem hLen hAcc hk
-    rw [scalarShufb128.doBytes.eq_def]
     have hiLt : i < 16 := by omega
-    simp only [show ¬(i ≥ 16) by omega, ↓reduceIte]
+    rw [hDoLt i (by omega) acc]
     dsimp only [wp, Op.wp, op2, vals]
     rw [OpCode.wp_cmp]
     simp only [liftCmp, CmpOp.evalBits, Arg.val_imm,
@@ -123,7 +136,7 @@ private theorem scalarShufb128_doBytes_wp {Γ : Env} {rs : List Ty} {Q : Post rs
       have hLaneEq : bvLane 8 i (shuffleBytes a m128) =
           let index := bvLane 8 i m128
           if index.msb then 0#8 else bvLane 8 (index.toNat % 16) a := by
-        unfold shuffleBytes
+        dsimp only [shuffleBytes]
         apply BitVec.eq_of_getLsbD_eq; intro bit hbit8
         rw [getLsbD_bvLane, getLsbD_bvOfLanes (by omega) _ (by omega)]
         have hdiv : (8 * i + bit) / 8 = i := by omega
@@ -178,7 +191,7 @@ private theorem scalarShufb128_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       r3.val = bvLane 32 3 (shuffleBytes a m128) →
       wp Γ Q X (k r0 r1 r2 r3) mem) :
     wp Γ Q X (scalarShufb128 a0 a1 a2 a3 m0 m1 m2 m3 k) mem := by
-  unfold scalarShufb128
+  dsimp only [scalarShufb128]
   apply dwords4ToBytes16_wp ha0 ha1 ha2 ha3; intro abs hAbsLen hAbs
   apply dwords4ToBytes16_wp hm0 hm1 hm2 hm3; intro mbs _ hMbs
   exact scalarShufb128_doBytes_wp hAbsLen hAbs hMbs k 0 [] mem rfl (fun _ h => absurd h (by omega))
@@ -189,7 +202,7 @@ private theorem emitRotr32_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     {k : Arg Val i32 → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r : Arg Val i32, r.val = x.val.rotateRight n → wp Γ Q X (k r) m) :
     wp Γ Q X (emitRotr32 x n k) m := by
-  unfold emitRotr32
+  dsimp only [emitRotr32]
   dsimp only [wp, Op.wp, op2, vals]
   rw [OpCode.wp_rotr]
   dsimp only [lift2, Arg.val_imm, Arg.val_var]
@@ -203,7 +216,7 @@ private theorem emitLshr32_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     {k : Arg Val i32 → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r : Arg Val i32, r.val = x.val >>> n → wp Γ Q X (k r) m) :
     wp Γ Q X (emitLshr32 x n k) m := by
-  unfold emitLshr32
+  dsimp only [emitLshr32]
   dsimp only [wp, Op.wp, op2, vals]
   rw [OpCode.wp_lshr]
   dsimp only [lift2, Arg.val_imm, Arg.val_var]
@@ -216,27 +229,27 @@ private theorem emitShaSig0_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     (x : Arg Val i32) {k : Arg Val i32 → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r : Arg Val i32, r.val = Sha256.σ₀ x.val → wp Γ Q X (k r) m) :
     wp Γ Q X (emitShaSig0 x k) m := by
-  simp only [emitShaSig0, emitShaMix3, ↓reduceIte, emitXor32]
+  dsimp only [emitShaSig0, emitShaMix3, emitXor32]; simp only [↓reduceIte]
   apply emitRotr32_wp x 7 (by omega); intro r7 hr7
   apply emitRotr32_wp x 18 (by omega); intro r18 hr18
   apply emitLshr32_wp x 3 (by omega); intro s3 hs3
   dsimp only [wp, Op.wp, op2, vals]
   rw [OpCode.wp_xor]; dsimp only [lift2]
   rw [OpCode.wp_xor]; dsimp only [lift2, Arg.val_var]
-  exact hk (.var _) (by simp [Sha256.σ₀, hr7, hr18, hs3])
+  exact hk (.var _) (by dsimp only [Sha256.σ₀]; simp [hr7, hr18, hs3])
 
 private theorem emitShaSig1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (x : Arg Val i32) {k : Arg Val i32 → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r : Arg Val i32, r.val = Sha256.σ₁ x.val → wp Γ Q X (k r) m) :
     wp Γ Q X (emitShaSig1 x k) m := by
-  simp only [emitShaSig1, emitShaMix3, ↓reduceIte, emitXor32]
+  dsimp only [emitShaSig1, emitShaMix3, emitXor32]; simp only [↓reduceIte]
   apply emitRotr32_wp x 17 (by omega); intro r17 hr17
   apply emitRotr32_wp x 19 (by omega); intro r19 hr19
   apply emitLshr32_wp x 10 (by omega); intro s10 hs10
   dsimp only [wp, Op.wp, op2, vals]
   rw [OpCode.wp_xor]; dsimp only [lift2]
   rw [OpCode.wp_xor]; dsimp only [lift2, Arg.val_var]
-  exact hk (.var _) (by simp [Sha256.σ₁, hr17, hr19, hs10])
+  exact hk (.var _) (by dsimp only [Sha256.σ₁]; simp [hr17, hr19, hs10])
 
 private theorem emitShaRound_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (a b c d e f g h wk : Arg Val i32)
@@ -262,8 +275,9 @@ private theorem emitShaRound_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                                      e := e.val, f := f.val, g := g.val, h := h.val } wk.val).h →
       wp Γ Q X (k a' b' c' d' e' f' g' h') m) :
     wp Γ Q X (emitShaRound a b c d e f g h wk k) m := by
-  simp only [emitShaRound, emitShaCh, emitShaMaj, emitShaSigma0, emitShaSigma1, emitShaMix3,
-    Bool.false_eq_true, ↓reduceIte, emitAnd32, emitNot32, emitXor32, emitAdd32]
+  dsimp only [emitShaRound, emitShaCh, emitShaMaj, emitShaSigma0, emitShaSigma1, emitShaMix3,
+    emitAnd32, emitNot32, emitXor32, emitAdd32]
+  simp only [Bool.false_eq_true, ↓reduceIte]
   dsimp only [wp, Op.wp, op1, op2, vals]
   rw [OpCode.wp_and, OpCode.wp_not, OpCode.wp_and, OpCode.wp_xor];
     dsimp only [lift1, lift2, Arg.val_var]
@@ -284,8 +298,8 @@ private theorem emitShaRound_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   rw [OpCode.wp_add, OpCode.wp_add, OpCode.wp_add]
   simp only [lift2]
   apply hk
-  simp [Sha256.State.round, Sha256.ch, Sha256.maj, Sha256.«Σ₀», Sha256.«Σ₁»,
-    hr6, hr11, hr25, hr2, hr13, hr22]
+  dsimp only [Sha256.State.round, Sha256.ch, Sha256.maj, Sha256.«Σ₀», Sha256.«Σ₁»]
+  simp [hr6, hr11, hr25, hr2, hr13, hr22]
 
 theorem scalarSha256rnds2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {cd0 cd1 cd2 cd3 ab0 ab1 ab2 ab3 wk0 wk1 wk2 wk3 : Arg Val i32}
@@ -303,7 +317,7 @@ theorem scalarSha256rnds2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       r3.val = bvLane 32 3 (Sha256.rounds2 cdgh abef wk) →
       wp Γ Q X (k r0 r1 r2 r3) m) :
     wp Γ Q X (scalarSha256rnds2 cd0 cd1 cd2 cd3 ab0 ab1 ab2 ab3 wk0 wk1 wk2 wk3 k) m := by
-  unfold scalarSha256rnds2
+  dsimp only [scalarSha256rnds2]
   apply emitShaRound_wp; intro a1 b1 c1 d1 e1 f1 g1 h1 hSt1
   apply emitShaRound_wp; intro a2 b2 c2 d2 e2 f2 g2 h2 hSt2
   rcases hSt1 with ⟨ha1, hb1, hc1, hd1, he1, hf1, hg1, hh1⟩
@@ -316,8 +330,7 @@ theorem scalarSha256rnds2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         let s2 := s1.round wk1.val
         if idx = 0 then s1.e else if idx = 1 then s2.e else if idx = 2 then s1.a else s2.a := by
     intro idx hIdx
-    unfold Sha256.rounds2
-    dsimp only
+    dsimp only [Sha256.rounds2]
     rw [hab0, hab1, hab2, hab3, hcd0, hcd1, hcd2, hcd3, hwk0, hwk1]
     apply BitVec.eq_of_getLsbD_eq; intro bit hbit32
     rw [getLsbD_bvLane, getLsbD_bvOfLanes (by omega) _ (by omega)]
@@ -345,7 +358,7 @@ theorem scalarSha256msg1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       r3.val = bvLane 32 3 (Sha256.msg1 w0123 w4) →
       wp Γ Q X (k r0 r1 r2 r3) m) :
     wp Γ Q X (scalarSha256msg1 a0 a1 a2 a3 b0 b1 b2 b3 k) m := by
-  unfold scalarSha256msg1 emitAdd32
+  dsimp only [scalarSha256msg1, emitAdd32]
   apply emitShaSig0_wp a1; intro s0 hs0
   dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]
   simp only [lift2]
@@ -363,7 +376,7 @@ theorem scalarSha256msg1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         bvLane 32 idx w0123 + Sha256.σ₀
           (if idx < 3 then bvLane 32 (idx + 1) w0123 else bvLane 32 0 w4) := by
     intro idx hIdx
-    unfold Sha256.msg1
+    dsimp only [Sha256.msg1]
     apply BitVec.eq_of_getLsbD_eq; intro bit hbit32
     rw [getLsbD_bvLane, getLsbD_bvOfLanes (by omega) _ (by omega)]
     have hdiv : (32 * idx + bit) / 32 = idx := by omega
@@ -389,7 +402,7 @@ theorem scalarSha256msg2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       r3.val = bvLane 32 3 (Sha256.msg2 sums w) →
       wp Γ Q X (k r0 r1 r2 r3) m) :
     wp Γ Q X (scalarSha256msg2 s0 s1 s2 s3 w0 w1 w2 w3 k) m := by
-  unfold scalarSha256msg2 emitAdd32
+  dsimp only [scalarSha256msg2, emitAdd32]
   apply emitShaSig1_wp w2; intro sig2 hsig2
   dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]
   simp only [lift2]
@@ -410,7 +423,7 @@ theorem scalarSha256msg2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         let w19 := bvLane 32 3 sums + Sha256.σ₁ w17
         if idx = 0 then w16 else if idx = 1 then w17 else if idx = 2 then w18 else w19 := by
     intro idx hIdx
-    unfold Sha256.msg2
+    dsimp only [Sha256.msg2]
     apply BitVec.eq_of_getLsbD_eq; intro bit hbit32
     rw [getLsbD_bvLane, getLsbD_bvOfLanes (by omega) _ (by omega)]
     have hdiv : (32 * idx + bit) / 32 = idx := by omega
@@ -461,11 +474,10 @@ private theorem legalSimdScalar128_goWords_wp (target : LegalTarget) (hv : targe
           wp Γ Q X (k res) m) →
         wp Γ Q X (legalSimdScalar128.goWords target on128 t k rx ry acc) m
   | 0, q, hq, rx, ry, acc, k, m, hrxLen, hryLen, haccLen, _, _, hAcc, hk => by
-    rw [legalSimdScalar128.goWords.eq_def]
     have hrxNil : rx = [] := List.eq_nil_of_length_eq_zero (by omega)
     have hryNil : ry = [] := List.eq_nil_of_length_eq_zero (by omega)
     subst hrxNil hryNil
-    dsimp only
+    dsimp only [legalSimdScalar128.goWords]
     apply unpackWords64ToLeaves_wp target hv t ht (words := acc) (off := 0) (v := ofBits t specFull)
     · intro i hi
       rw [Nat.zero_add, toBits_ofBits]
@@ -473,14 +485,13 @@ private theorem legalSimdScalar128_goWords_wp (target : LegalTarget) (hv : targe
     · intro fres hFres
       exact packLeavesToLegal_wp target t ht fres (ofBits t specFull) hFres hk
   | rem + 1, q, hq, rx, ry, acc, k, m, hrxLen, hryLen, haccLen, hRx, hRy, hAcc, hk => by
-    rw [legalSimdScalar128.goWords.eq_def]
     rcases rx with _ | ⟨x0, _ | ⟨x1, rxs⟩⟩
     · simp at hrxLen
     · simp only [List.length_cons, List.length_nil] at hrxLen; omega
     · rcases ry with _ | ⟨y0, _ | ⟨y1, rys⟩⟩
       · simp at hryLen
       · simp only [List.length_cons, List.length_nil] at hryLen; omega
-      · dsimp only
+      · dsimp only [legalSimdScalar128.goWords]
         have hx0 : x0.val = BitVec.extractLsb' 0 64 (BitVec.extractLsb' (128 * q) 128 xBits) := by
           apply BitVec.eq_of_getLsbD_eq; intro j hj64
           rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb']
@@ -588,7 +599,7 @@ private theorem legalSimdScalar128_wp (target : LegalTarget) (hv : target.valid 
     (hk : ∀ res : Tup (Arg Val) (target.legalTys t),
       valsTup res = encodeVal target t (ofBits t specFull) → wp Γ Q X (k res) m) :
     wp Γ Q X (legalSimdScalar128 target on128 t xs ys k) m := by
-  unfold legalSimdScalar128
+  dsimp only [legalSimdScalar128]
   apply splitLegalToLeaves_wp target t ht xs x hx; intro fx hFx
   apply splitLegalToLeaves_wp target t ht ys y hy; intro fy hFy
   apply packLeavesToWords64_wp target hv t ht hFx; intro wx hWx _ hWxDiv
@@ -610,7 +621,7 @@ private theorem extractLsb_128_shuffleDwords {w : Nat} (hw : w % 128 = 0)
       (shuffleDwords v imm).getLsbD (128 * q + j) =
         (shuffleDwords (BitVec.extractLsb' (128 * q) 128 v) imm).getLsbD j := by
   intro j hj
-  unfold shuffleDwords
+  dsimp only [shuffleDwords]
   have hLt : 128 * q + j < w := by omega
   rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
   have hW : w / 32 = 4 * (w / 128) := by omega
@@ -639,7 +650,7 @@ private theorem extractLsb_128_blendWords {w : Nat} (hw : w % 128 = 0)
         (blendWords (BitVec.extractLsb' (128 * q) 128 a) (BitVec.extractLsb' (128 * q) 128 b)
           imm).getLsbD j := by
   intro j hj
-  unfold blendWords
+  dsimp only [blendWords]
   have hLt : 128 * q + j < w := by omega
   rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
   have hdiv1 : (128 * q + j) / 16 = 8 * q + j / 16 := by omega
@@ -664,7 +675,7 @@ private theorem extractLsb_128_alignBytes {w : Nat} (hw : w % 128 = 0)
         (alignBytes (BitVec.extractLsb' (128 * q) 128 hi) (BitVec.extractLsb' (128 * q) 128 lo)
           imm).getLsbD j := by
   intro j hj
-  unfold alignBytes
+  dsimp only [alignBytes]
   have hLt : 128 * q + j < w := by omega
   rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
   have hdiv1 : (128 * q + j) / 8 = 16 * q + j / 8 := by omega
@@ -701,7 +712,7 @@ private theorem extractLsb_128_shuffleBytes {w : Nat} (hw : w % 128 = 0)
         (shuffleBytes (BitVec.extractLsb' (128 * q) 128 a)
           (BitVec.extractLsb' (128 * q) 128 m)).getLsbD j := by
   intro j hj
-  unfold shuffleBytes
+  dsimp only [shuffleBytes]
   have hLt : 128 * q + j < w := by omega
   rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
   have hdiv1 : (128 * q + j) / 8 = 16 * q + j / 8 := by omega
@@ -745,7 +756,7 @@ private theorem simdPair_split_shuffleDwords (a b : Ty) (ha : a.size ≠ 0 ∧ a
   · congr 1
     apply BitVec.eq_of_getLsbD_eq; intro j hj
     rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and, Nat.zero_add]
-    unfold shuffleDwords
+    dsimp only [shuffleDwords]
     have hLt : j < (a.pair b).size := by simp [Ty.size]; omega
     rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
     have hc1 : j / 32 < (a.pair b).size / 32 := by simp [Ty.size]; omega
@@ -763,7 +774,7 @@ private theorem simdPair_split_shuffleDwords (a b : Ty) (ha : a.size ≠ 0 ∧ a
   · congr 1
     apply BitVec.eq_of_getLsbD_eq; intro j hj
     rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and]
-    unfold shuffleDwords
+    dsimp only [shuffleDwords]
     have hLt : a.size + j < (a.pair b).size := by simp [Ty.size]; omega
     rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
     have hc1 : (a.size + j) / 32 < (a.pair b).size / 32 := by simp [Ty.size]; omega
@@ -796,7 +807,7 @@ private theorem simdPair_split_blendWords (a b : Ty) (ha : a.size ≠ 0 ∧ a.si
   · congr 1
     apply BitVec.eq_of_getLsbD_eq; intro j hj
     rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and, Nat.zero_add]
-    unfold blendWords
+    dsimp only [blendWords]
     have hLt : j < (a.pair b).size := by simp [Ty.size]; omega
     rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
     have hc1 : j / 16 < (a.pair b).size / 16 := by simp [Ty.size]; omega
@@ -811,7 +822,7 @@ private theorem simdPair_split_blendWords (a b : Ty) (ha : a.size ≠ 0 ∧ a.si
   · congr 1
     apply BitVec.eq_of_getLsbD_eq; intro j hj
     rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and]
-    unfold blendWords
+    dsimp only [blendWords]
     have hLt : a.size + j < (a.pair b).size := by simp [Ty.size]; omega
     rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
     have hc1 : (a.size + j) / 16 < (a.pair b).size / 16 := by simp [Ty.size]; omega
@@ -839,7 +850,7 @@ private theorem simdPair_split_alignBytes (a b : Ty) (ha : a.size ≠ 0 ∧ a.si
   · congr 1
     apply BitVec.eq_of_getLsbD_eq; intro j hj
     rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and, Nat.zero_add]
-    unfold alignBytes
+    dsimp only [alignBytes]
     have hLt : j < (a.pair b).size := by simp [Ty.size]; omega
     rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
     have hc1 : j / 8 < (a.pair b).size / 8 := by simp [Ty.size]; omega
@@ -861,7 +872,7 @@ private theorem simdPair_split_alignBytes (a b : Ty) (ha : a.size ≠ 0 ∧ a.si
   · congr 1
     apply BitVec.eq_of_getLsbD_eq; intro j hj
     rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and]
-    unfold alignBytes
+    dsimp only [alignBytes]
     have hLt : a.size + j < (a.pair b).size := by simp [Ty.size]; omega
     rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
     have hc1 : (a.size + j) / 8 < (a.pair b).size / 8 := by simp [Ty.size]; omega
@@ -904,7 +915,7 @@ private theorem simdPair_split_shuffleBytes (a b : Ty) (ha : a.size ≠ 0 ∧ a.
   · congr 1
     apply BitVec.eq_of_getLsbD_eq; intro j hj
     rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and, Nat.zero_add]
-    unfold shuffleBytes
+    dsimp only [shuffleBytes]
     have hLt : j < (a.pair b).size := by simp [Ty.size]; omega
     rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
     have hc1 : j / 8 < (a.pair b).size / 8 := by simp [Ty.size]; omega
@@ -931,7 +942,7 @@ private theorem simdPair_split_shuffleBytes (a b : Ty) (ha : a.size ≠ 0 ∧ a.
   · congr 1
     apply BitVec.eq_of_getLsbD_eq; intro j hj
     rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and]
-    unfold shuffleBytes
+    dsimp only [shuffleBytes]
     have hLt : a.size + j < (a.pair b).size := by simp [Ty.size]; omega
     rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
     have hc1 : (a.size + j) / 8 < (a.pair b).size / 8 := by simp [Ty.size]; omega
@@ -1060,9 +1071,8 @@ theorem legalShufd_wp (target : LegalTarget) (hv : target.valid = true)
                 extractLsb_128_shuffleDwords hMod (toBits (.pair a b) x) q hq imm j hj)
               k m hk
     · have hokf : simd128Ok t = false := Bool.eq_false_iff.mpr hok
-      rw [legalShufd.eq_def]
-      simp only [hokf, Bool.not_false, Bool.false_eq_true, ↓reduceIte] at hk ⊢
-      exact hk xs hx
+      simp only [hokf, Bool.false_eq_true, ↓reduceIte] at hk
+      cases t <;> (dsimp only [legalShufd]; rw [hokf]; exact hk xs hx)
 
 private theorem legalSimdBin_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
