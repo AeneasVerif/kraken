@@ -33,21 +33,6 @@ open LeanQbe.T.Examples.Arisca.Proofs.Poly
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-local macro "c0_omega" : tactic =>
-  `(tactic| c0_grind [FC.C0Stepper.normIdx_toNat_OfNat])
-
-private theorem gate_wp_jnz_true {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
-    (hc : c.val = true) (ht : wp Γ Q X t m) :
-    wp Γ Q X (.jnz c t f) m :=
-  ⟨fun _ => ht, fun hf => (by cases hc.symm.trans hf)⟩
-
-private theorem gate_wp_jnz_false {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
-    (hc : c.val = false) (hf : wp Γ Q X f m) :
-    wp Γ Q X (.jnz c t f) m :=
-  ⟨fun ht => (by cases hc.symm.trans ht), fun _ => hf⟩
-
 private def gateEvalTup (p : Tup Val [i64, i64, i32, i32, i32, i32, i32]) :
     Expr Val Cont [.bool] :=
   gateEvalExpr p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2.1 p.2.2.2.2.2.1 p.2.2.2.2.2.2.1
@@ -762,7 +747,7 @@ private theorem gate_install_out_wp {Γ : LeanQbe.T.Env}
     framecalc using hm1
   clear hm1 hmI
   cases hokI_b : okI
-  · apply gate_wp_jnz_false rfl
+  · apply ar_wp_jnz_false rfl
     exact failQ s1 rO1 rN1 gY1 gL1 gH1 rM1 rL1 rH1 rP1 m1
       (by rw [hsO_eq] at hsn1; exact hsn1)
       (by rw [hsO_eq] at hspt1; exact hspt1)
@@ -770,7 +755,7 @@ private theorem gate_install_out_wp {Γ : LeanQbe.T.Env}
       hgY1_l hgL1_l hgH1_l
       (hrM1.trans hrM_l) (hrL1.trans hrL_l) (hrH1.trans hrH_l)
       (hrP1.trans hrP_l) hm1'
-  · apply gate_wp_jnz_true rfl
+  · apply ar_wp_jnz_true rfl
     obtain ⟨hTot1, hSy1, hSl1, hRsSorted1, hRep1⟩ := hokI hokI_b
     have hGsyBound : ∀ ii < n.toNat, ∀ x ∈ symListAt gY1 (5 * ii),
         x / 2 < s.n_nets.toNat := by

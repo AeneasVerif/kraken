@@ -382,7 +382,7 @@ public theorem ac_confl_to_cut {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 /-! ## 2. Factored `dst == 1` Branch (Shrink/Minimize + Glue + Learn + Bump/Reset) -/
 
-@[expose] public def acPostDeduce1Expr (hp : BitVec 64) : Expr Val Cont [i64] :=
+@[expose] public noncomputable def acPostDeduce1Expr (hp : BitVec 64) : Expr Val Cont [i64] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64) := Op.mk c (a, b, ())
   let cmp64 (c : CmpOp) (a b : Arg Val i64) := Op.mk (.cmp c i64 .bool rfl) (a, b, ())
   .call (as := [i64]) (bs := [i64]) "kissat_shrink_and_minimize_impl" (.var hp, ()) fun p =>
@@ -645,7 +645,7 @@ public theorem ac_post_deduce1_wp (Γ : Env)
 
 /-! ## 3. Factored `dst == 2` Branch (OTFS Retry Probing Setup) -/
 
-@[expose] public def acPostDeduce2Expr (hp pTmp pAr : BitVec 64) (J : Cont []) :
+@[expose] public noncomputable def acPostDeduce2Expr (hp pTmp pAr : BitVec 64) (J : Cont []) :
     Expr Val Cont [i64] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64) := Op.mk c (a, b, ())
   let cmp64 (c : CmpOp) (a b : Arg Val i64) := Op.mk (.cmp c i64 .bool rfl) (a, b, ())

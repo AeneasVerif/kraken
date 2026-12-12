@@ -1,0 +1,9 @@
+# Baochip-1x BIO S0 artifact-pin & placeholder-predicate sanity theorems (<= std3).
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.placeholderLine_byteSize
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.isPlaceholderString_placeholderLine
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.isPlaceholderBytes_placeholderLine
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.isPlaceholderString_yosysHeader_false
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.isPlaceholderBytes_yosysHeader_false
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.isPlaceholderBytes_empty_false
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.allBioArtifactPins_wellFormed
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.lookupBioCompanionPin_valid

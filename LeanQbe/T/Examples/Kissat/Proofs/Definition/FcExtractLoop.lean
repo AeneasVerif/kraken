@@ -29,6 +29,7 @@ Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public secti
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
@@ -42,7 +43,46 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 
 /-! ## 1. C0 Expression Abbreviations -/
 
-public abbrev fcCopyClauseExpr (tmpPtr scrPtr : BitVec 64)
+@[expose] public noncomputable def fcCopyClauseFinishExpr (scrPtr : BitVec 64)
+    (o_cl_off o_cl_meta o_cl_aux o_cl_units : BitVec 32)
+    (nc alen n_units triv_unit eid csz : BitVec 32) (ab : Bool)
+    (K506 : Cont [i32, i32, i32, i32, i32, Ty.bool]) (nv' : BitVec 32) : Expr Val Cont [i64] :=
+  Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_off, Arg.var nc, ())) fun p_18 =>
+  Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_18.fst, ())) fun p_19 =>
+  Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_19.fst, Arg.imm 4, ())) fun p_20 =>
+  Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_20.fst, ())) fun p_21 =>
+  Expr.store (t := i32) (Arg.var alen) (Arg.var p_21.fst)
+    (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_meta, Arg.var nc, ())) fun p_22 =>
+    Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_22.fst, ())) fun p_23 =>
+    Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_23.fst, Arg.imm 4, ())) fun p_24 =>
+    Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_24.fst, ())) fun p_25 =>
+    Expr.store (t := i32) (Arg.var csz) (Arg.var p_25.fst)
+      (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_aux, Arg.var nc, ())) fun p_26 =>
+      Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_26.fst, ())) fun p_27 =>
+      Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_27.fst, Arg.imm 4, ())) fun p_28 =>
+      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_28.fst, ())) fun p_29 =>
+      Expr.store (t := i32) (Arg.var eid) (Arg.var p_29.fst)
+        (Expr.group (fun _ : Tup Cont [[i32]] =>
+          Blocks.cons (fun pu : Tup Val [i32] =>
+            Expr.let_ (Op.mk (OpCode.add i32) (Arg.var nc, Arg.imm 1, ())) fun p_30 =>
+            Expr.let_ (Op.mk (OpCode.add i32) (Arg.var alen, Arg.var csz, ())) fun p_31 =>
+            Expr.jump K506 (Arg.var nv', Arg.var p_30.fst, Arg.var p_31.fst, Arg.var pu.fst,
+              Arg.var triv_unit, Arg.var ab, ())) Blocks.nil)
+        fun Js_1 =>
+        Expr.let_ (Op.mk (OpCode.cmp .eq i32 .bool rfl) (Arg.var csz, Arg.imm 1, ()))
+          fun p_30 =>
+        Expr.jnz (Arg.var p_30.fst)
+          (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_units, Arg.var n_units, ()))
+            fun p_31 =>
+          Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_31.fst, ())) fun p_32 =>
+          Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_32.fst, Arg.imm 4, ())) fun p_33 =>
+          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_33.fst, ())) fun p_34 =>
+          Expr.store (t := i32) (Arg.var nc) (Arg.var p_34.fst)
+            (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var n_units, Arg.imm 1, ())) fun p_35 =>
+            Expr.jump Js_1.fst (Arg.var p_35.fst, ())))
+          (Expr.jump Js_1.fst (Arg.var n_units, ())))))
+
+@[expose] public noncomputable def fcCopyClauseExpr (tmpPtr scrPtr : BitVec 64)
     (o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena : BitVec 32)
     (nc alen n_units triv_unit eid csz : BitVec 32) (ab : Bool)
     (K506 : Cont [i32, i32, i32, i32, i32, Ty.bool]) (nv' : BitVec 32) : Expr Val Cont [i64] :=
@@ -61,43 +101,11 @@ public abbrev fcCopyClauseExpr (tmpPtr scrPtr : BitVec 64)
       Expr.store (Arg.var ld_1) (Arg.var p_22.fst)
         (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var p.fst, Arg.imm 1, ())) fun p_26 =>
         Expr.jump Js.fst (Arg.var p_26.fst, ())))
-      (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_off, Arg.var nc, ())) fun p_18 =>
-      Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_18.fst, ())) fun p_19 =>
-      Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_19.fst, Arg.imm 4, ())) fun p_20 =>
-      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_20.fst, ())) fun p_21 =>
-      Expr.store (t := i32) (Arg.var alen) (Arg.var p_21.fst)
-        (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_meta, Arg.var nc, ())) fun p_22 =>
-        Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_22.fst, ())) fun p_23 =>
-        Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_23.fst, Arg.imm 4, ())) fun p_24 =>
-        Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_24.fst, ())) fun p_25 =>
-        Expr.store (t := i32) (Arg.var csz) (Arg.var p_25.fst)
-          (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_aux, Arg.var nc, ())) fun p_26 =>
-          Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_26.fst, ())) fun p_27 =>
-          Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_27.fst, Arg.imm 4, ())) fun p_28 =>
-          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_28.fst, ())) fun p_29 =>
-          Expr.store (t := i32) (Arg.var eid) (Arg.var p_29.fst)
-            (Expr.group (fun _ : Tup Cont [[i32]] =>
-              Blocks.cons (fun pu : Tup Val [i32] =>
-                Expr.let_ (Op.mk (OpCode.add i32) (Arg.var nc, Arg.imm 1, ())) fun p_30 =>
-                Expr.let_ (Op.mk (OpCode.add i32) (Arg.var alen, Arg.var csz, ())) fun p_31 =>
-                Expr.jump K506 (Arg.var nv', Arg.var p_30.fst, Arg.var p_31.fst, Arg.var pu.fst,
-                  Arg.var triv_unit, Arg.var ab, ())) Blocks.nil)
-            fun Js_1 =>
-            Expr.let_ (Op.mk (OpCode.cmp .eq i32 .bool rfl) (Arg.var csz, Arg.imm 1, ()))
-              fun p_30 =>
-            Expr.jnz (Arg.var p_30.fst)
-              (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_units, Arg.var n_units, ()))
-                fun p_31 =>
-              Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_31.fst, ())) fun p_32 =>
-              Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_32.fst, Arg.imm 4, ())) fun p_33 =>
-              Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_33.fst, ())) fun p_34 =>
-              Expr.store (t := i32) (Arg.var nc) (Arg.var p_34.fst)
-                (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var n_units, Arg.imm 1, ())) fun p_35 =>
-                Expr.jump Js_1.fst (Arg.var p_35.fst, ())))
-              (Expr.jump Js_1.fst (Arg.var n_units, ()))))))) Blocks.nil)
+      (fcCopyClauseFinishExpr scrPtr o_cl_off o_cl_meta o_cl_aux o_cl_units
+        nc alen n_units triv_unit eid csz ab K506 nv')) Blocks.nil)
   fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
-public abbrev fcScanLargeExpr (hp tmpPtr arPtr expPtr tmkPtr : BitVec 64)
+@[expose] public noncomputable def fcScanLargeExpr (hp tmpPtr arPtr expPtr tmkPtr : BitVec 64)
     (mv_s max_csz nv lit_cur w lsz : BitVec 32) (abort_in : Bool)
     (Js_713 : Cont [i32, Ty.bool, i32, i32]) : Expr Val Cont [i64] :=
   Expr.group (fun Js : Tup Cont [[i32, i32, i32]] =>
@@ -157,7 +165,8 @@ public abbrev fcScanLargeExpr (hp tmpPtr arPtr expPtr tmkPtr : BitVec 64)
         Arg.var pl.snd.fst, Arg.var pl.snd.snd.fst, ()))) Blocks.nil)
   fun Js => Expr.jump Js.fst (Arg.var nv, Arg.imm 0, Arg.imm 0, ())
 
-public abbrev fcLargeBranchExpr (hp tmpPtr arPtr expPtr tmkPtr scrPtr : BitVec 64)
+@[expose] public noncomputable def fcLargeBranchExpr
+    (hp tmpPtr arPtr expPtr tmkPtr scrPtr : BitVec 64)
     (mv_s mv2 acap_s max_csz o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena : BitVec 32)
     (nv nc alen n_units triv_unit : BitVec 32) (abort_in : Bool)
     (lit_cur eid j1 w : BitVec 32)
@@ -197,7 +206,8 @@ public abbrev fcLargeBranchExpr (hp tmpPtr arPtr expPtr tmkPtr scrPtr : BitVec 6
   fcScanLargeExpr hp tmpPtr arPtr expPtr tmkPtr mv_s max_csz nv lit_cur w lsz abort_in
     Js_713.fst
 
-public abbrev fcInnerLoopExpr (hp tmpPtr arPtr expPtr tmkPtr scrPtr : BitVec 64)
+@[expose] public noncomputable def fcInnerLoopExpr
+    (hp tmpPtr arPtr expPtr tmkPtr scrPtr : BitVec 64)
     (mv_s mv2 acap_s max_csz o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena : BitVec 32)
     (nv nc alen n_units triv_unit : BitVec 32) (abort_in : Bool)
     (side cnt off mask_off lit : BitVec 32) (second_pass : Bool)
@@ -539,45 +549,6 @@ private theorem fc_copy_clause_sem_nonunit {ar tmp exp scr scr1 scr0 : List (Bit
       rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
         List.getElem?_set_ne (by omega)])
 
-private abbrev fcCopyClauseFinishExpr (scrPtr : BitVec 64)
-    (o_cl_off o_cl_meta o_cl_aux o_cl_units : BitVec 32)
-    (nc alen n_units triv_unit eid csz : BitVec 32) (ab : Bool)
-    (K506 : Cont [i32, i32, i32, i32, i32, Ty.bool]) (nv' : BitVec 32) : Expr Val Cont [i64] :=
-  Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_off, Arg.var nc, ())) fun p_18 =>
-  Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_18.fst, ())) fun p_19 =>
-  Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_19.fst, Arg.imm 4, ())) fun p_20 =>
-  Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_20.fst, ())) fun p_21 =>
-  Expr.store (t := i32) (Arg.var alen) (Arg.var p_21.fst)
-    (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_meta, Arg.var nc, ())) fun p_22 =>
-    Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_22.fst, ())) fun p_23 =>
-    Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_23.fst, Arg.imm 4, ())) fun p_24 =>
-    Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_24.fst, ())) fun p_25 =>
-    Expr.store (t := i32) (Arg.var csz) (Arg.var p_25.fst)
-      (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_aux, Arg.var nc, ())) fun p_26 =>
-      Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_26.fst, ())) fun p_27 =>
-      Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_27.fst, Arg.imm 4, ())) fun p_28 =>
-      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_28.fst, ())) fun p_29 =>
-      Expr.store (t := i32) (Arg.var eid) (Arg.var p_29.fst)
-        (Expr.group (fun _ : Tup Cont [[i32]] =>
-          Blocks.cons (fun pu : Tup Val [i32] =>
-            Expr.let_ (Op.mk (OpCode.add i32) (Arg.var nc, Arg.imm 1, ())) fun p_30 =>
-            Expr.let_ (Op.mk (OpCode.add i32) (Arg.var alen, Arg.var csz, ())) fun p_31 =>
-            Expr.jump K506 (Arg.var nv', Arg.var p_30.fst, Arg.var p_31.fst, Arg.var pu.fst,
-              Arg.var triv_unit, Arg.var ab, ())) Blocks.nil)
-        fun Js_1 =>
-        Expr.let_ (Op.mk (OpCode.cmp .eq i32 .bool rfl) (Arg.var csz, Arg.imm 1, ()))
-          fun p_30 =>
-        Expr.jnz (Arg.var p_30.fst)
-          (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_units, Arg.var n_units, ()))
-            fun p_31 =>
-          Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_31.fst, ())) fun p_32 =>
-          Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_32.fst, Arg.imm 4, ())) fun p_33 =>
-          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_33.fst, ())) fun p_34 =>
-          Expr.store (t := i32) (Arg.var nc) (Arg.var p_34.fst)
-            (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var n_units, Arg.imm 1, ())) fun p_35 =>
-            Expr.jump Js_1.fst (Arg.var p_35.fst, ())))
-          (Expr.jump Js_1.fst (Arg.var n_units, ())))))
-
 private theorem fc_copy_clause_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {K506 : Cont [i32, i32, i32, i32, i32, Ty.bool]} {nv' : BitVec 32}
     {tmpPtr scrPtr : BitVec 64} {ar tmp exp scr scr1 scr0 : List (BitVec 32)}
@@ -640,6 +611,7 @@ private theorem fc_copy_clause_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       K506 (nv', nc + 1#32, alen + csz, pu, triv_unit, ab, ()) m') :
     wp Γ Q X (fcCopyClauseFinishExpr scrPtr o_cl_off o_cl_meta o_cl_aux o_cl_units
       nc alen n_units triv_unit eid csz ab K506 nv') m1 := by
+  unfold fcCopyClauseFinishExpr
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -747,6 +719,7 @@ private theorem fc_copy_clause_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       K506 (nv', nc + 1#32, alen + csz, pu, triv_unit, ab, ()) m') :
     wp Γ Q X (fcCopyClauseExpr tmpPtr scrPtr o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena
       nc alen n_units triv_unit eid csz ab K506 nv') m := by
+  unfold fcCopyClauseExpr
   have h29 : o_cl_off.toNat = 4224 + 29 * mv_s.toNat := by
     rw [hoff_off]; exact fc_off_mul hmv_hi (by decide)
   have h33 : o_cl_meta.toNat = 4224 + 33 * mv_s.toNat := by
@@ -898,6 +871,7 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       Js_713 (nv', ab', csz', j', ()) m') :
     wp Γ Q X (fcScanLargeExpr hp h.tmp_lits h.arena h.wsort h.tarjan_mark
       mv_s max_csz nv lit_cur w lsz abort_in Js_713) m := by
+  unfold fcScanLargeExpr
   have hcur_le := hb.cur_vars_le
   have hmv_lt := hb.max_vars_lt
   have har_lt := hb.arena_cap_lt
@@ -1117,7 +1091,7 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           rw [← hlsz, ← hmeq] at hi
           have := hmp1 i hi; rw [hget] at this; exact this
 
-public theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+private theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {K284 : Cont [i32, i32, i32, i32, i32, Ty.bool, i32]}
     {K506 : Cont [i32, i32, i32, i32, i32, Ty.bool]}
     {hp : BitVec 64} {h : FullHdr}
@@ -1193,6 +1167,7 @@ public theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (fcLargeBranchExpr hp h.tmp_lits h.arena h.wsort h.tarjan_mark h.scratch_buf
       mv_s mv2 acap_s max_csz o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena
       nv nc alen n_units triv_unit abort_in lit_cur eid j1 w K284 K506) m := by
+  unfold fcLargeBranchExpr
   have hmv_lt := hb.max_vars_lt
   have har_lt := hb.arena_cap_lt
   have hsc_lt := hb.scratch_cap_lt
@@ -1380,6 +1355,7 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (fcInnerLoopExpr hp h.tmp_lits h.arena h.wsort h.tarjan_mark h.scratch_buf
       mv_s mv2 acap_s max_csz o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena
       nv nc alen n_units triv_unit abort_in side cnt off mask_off lit second_pass K284) m := by
+  unfold fcInnerLoopExpr
   have hsc_lt := hb.scratch_cap_lt
   have hdb : Ref.dimacsBound = 2 ^ 28 := rfl
   have hmbase : mask_off = 4002#32 ∨ mask_off = 4066#32 := by
@@ -1575,7 +1551,7 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                     2048 = side.toNat := by
                                   rcases hside with rfl | rfl
                                   · have h0 : ((0#32 <<< (11 : BitVec 32)) ||| p493.fst).toNat =
-                                        p493.fst.toNat := by grind
+                                        p493.fst.toNat := by simp
                                     rw [h0, show (0#32 : BitVec 32).toNat = 0 from rfl]
                                     unfold m8NegOff at hcnt; omega
                                   · have h1 : ((1#32 <<< (11 : BitVec 32)) ||| p493.fst).toNat =

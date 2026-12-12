@@ -98,29 +98,6 @@ structure X64RegSlot where
   pending : Option PartialWrite := none
   deriving Inhabited
 
-/-- Symbolic boolean flag expression tracked lazily until a consumer reads it. -/
-inductive FlagVal where
-  | const (b : Bool)
-  | var (lvl : Nat)
-  | not (f : FlagVal)
-  | cmp {w : Nat} (o : CmpOp) (a b : SsaVal w)
-  | addOf {w : Nat} (a b res : SsaVal w)
-  | subOf {w : Nat} (a b res : SsaVal w)
-
-/-- Negate a symbolic `FlagVal` without double-negation bloat. -/
-def FlagVal.neg : FlagVal → FlagVal
-  | .const b => .const (!b)
-  | .not f => f
-  | .cmp o a b => .cmp o.neg a b
-  | f => .not f
-
-/-- Last comparison / arithmetic flag producer for direct relational condition fusion. -/
-inductive CmpInfo where
-  | none
-  | sub {w : Nat} (a b : SsaVal w)
-  | test {w : Nat} (a b : SsaVal w)
-  | val {w : Nat} (v : SsaVal w)
-
 /-- Independent x86-64 condition flag state (`CF`, `OF`, `ZF`, `SF`, `cmpInfo`). -/
 structure X64Flags where
   cf : FlagVal := .const false
@@ -149,27 +126,6 @@ def evalConstExpr? : ConstExpr → Option Int64
   | .sub a b => do pure ((← evalConstExpr? a) - (← evalConstExpr? b))
   | _ => none
 
-/-- Materialize a `FlagVal` into an SSA `SsaBool` (`Arg K .bool`). -/
-def evalFlagVal (b : BlockBuilder) : FlagVal → BlockBuilder × SsaBool
-  | .const v => (b, .imm v)
-  | .var lvl => (b, .var lvl)
-  | .not f =>
-    let (b, v) := evalFlagVal b f
-    b.mkBoolNot v
-  | .cmp o a bArg => b.mkCmp o a bArg
-  | .addOf (w := w) x y res =>
-    -- Signed overflow of `x + y = res`: `((x ^ res) & (y ^ res)) <s 0`.
-    let (b, xr) := b.mkXor x res
-    let (b, yr) := b.mkXor y res
-    let (b, both) := b.mkAnd xr yr
-    b.mkCmp .slt both (.imm 0#w)
-  | .subOf (w := w) x y res =>
-    -- Signed overflow of `x - y = res`: `((x ^ y) & (x ^ res)) <s 0`.
-    let (b, xy) := b.mkXor x y
-    let (b, xr) := b.mkXor x res
-    let (b, both) := b.mkAnd xy xr
-    b.mkCmp .slt both (.imm 0#w)
-
 /-- Materialize a `CondCode` from lazy `X64Flags` with direct `cmp`/`test` fusion. -/
 def evalCondCode (b : BlockBuilder) (fl : X64Flags) (cc : CondCode) :
     Except String (BlockBuilder × SsaBool) :=
@@ -178,93 +134,23 @@ def evalCondCode (b : BlockBuilder) (fl : X64Flags) (cc : CondCode) :
   | .nc => .ok (evalFlagVal b fl.cf.neg)
   | .o  => .ok (evalFlagVal b fl.of)
   | .no => .ok (evalFlagVal b fl.of.neg)
-  | .z  =>
-    match fl.cmpInfo with
-    | .sub x y => .ok (b.mkCmp .eq x y)
-    | .test (w := w) x y =>
-      if x == y then .ok (b.mkCmp .eq x (.imm 0#w))
-      else
-        let (b, t) := b.mkAnd x y
-        .ok (b.mkCmp .eq t (.imm 0#w))
-    | .val (w := w) v => .ok (b.mkCmp .eq v (.imm 0#w))
-    | .none => .ok (evalFlagVal b fl.zf)
-  | .nz =>
-    match fl.cmpInfo with
-    | .sub x y => .ok (b.mkCmp .ne x y)
-    | .test (w := w) x y =>
-      if x == y then .ok (b.mkCmp .ne x (.imm 0#w))
-      else
-        let (b, t) := b.mkAnd x y
-        .ok (b.mkCmp .ne t (.imm 0#w))
-    | .val (w := w) v => .ok (b.mkCmp .ne v (.imm 0#w))
-    | .none => .ok (evalFlagVal b fl.zf.neg)
-  | .be =>
-    match fl.cmpInfo with
-    | .sub x y => .ok (b.mkCmp .ule x y)
-    | _ =>
+  | .z  => .ok (evalCondZero b fl.cmpInfo fl.zf false)
+  | .nz => .ok (evalCondZero b fl.cmpInfo fl.zf true)
+  | .be => .ok (evalCondUnsignedOrder b fl.cmpInfo .ule fun b =>
       let (b, c) := evalFlagVal b fl.cf
       let (b, z) := evalFlagVal b fl.zf
-      .ok (b.mkBoolOr c z)
-  | .a =>
-    match fl.cmpInfo with
-    | .sub x y => .ok (b.mkCmp .ugt x y)
-    | _ =>
+      b.mkBoolOr c z)
+  | .a  => .ok (evalCondUnsignedOrder b fl.cmpInfo .ugt fun b =>
       let (b, c) := evalFlagVal b fl.cf
       let (b, z) := evalFlagVal b fl.zf
       let (b, cz) := b.mkBoolOr c z
-      .ok (b.mkBoolNot cz)
-  | .s =>
-    match fl.cmpInfo with
-    | .test (w := w) x y =>
-      if x == y then .ok (b.mkCmp .slt x (.imm 0#w))
-      else
-        let (b, t) := b.mkAnd x y
-        .ok (b.mkCmp .slt t (.imm 0#w))
-    | .val (w := w) v => .ok (b.mkCmp .slt v (.imm 0#w))
-    | _ => .ok (evalFlagVal b fl.sf)
-  | .ns =>
-    match fl.cmpInfo with
-    | .test (w := w) x y =>
-      if x == y then .ok (b.mkCmp .sge x (.imm 0#w))
-      else
-        let (b, t) := b.mkAnd x y
-        .ok (b.mkCmp .sge t (.imm 0#w))
-    | .val (w := w) v => .ok (b.mkCmp .sge v (.imm 0#w))
-    | _ => .ok (evalFlagVal b fl.sf.neg)
-  | .l =>
-    match fl.cmpInfo with
-    | .sub x y => .ok (b.mkCmp .slt x y)
-    | _ =>
-      let (b, s) := evalFlagVal b fl.sf
-      let (b, o) := evalFlagVal b fl.of
-      .ok (b.mkBoolXor s o)
-  | .ge =>
-    match fl.cmpInfo with
-    | .sub x y => .ok (b.mkCmp .sge x y)
-    | _ =>
-      let (b, s) := evalFlagVal b fl.sf
-      let (b, o) := evalFlagVal b fl.of
-      let (b, x) := b.mkBoolXor s o
-      .ok (b.mkBoolNot x)
-  | .le =>
-    match fl.cmpInfo with
-    | .sub x y => .ok (b.mkCmp .sle x y)
-    | _ =>
-      let (b, z) := evalFlagVal b fl.zf
-      let (b, s) := evalFlagVal b fl.sf
-      let (b, o) := evalFlagVal b fl.of
-      let (b, x) := b.mkBoolXor s o
-      .ok (b.mkBoolOr z x)
-  | .g =>
-    match fl.cmpInfo with
-    | .sub x y => .ok (b.mkCmp .sgt x y)
-    | _ =>
-      let (b, z) := evalFlagVal b fl.zf
-      let (b, s) := evalFlagVal b fl.sf
-      let (b, o) := evalFlagVal b fl.of
-      let (b, x) := b.mkBoolXor s o
-      let (b, zo) := b.mkBoolOr z x
-      .ok (b.mkBoolNot zo)
+      b.mkBoolNot cz)
+  | .s  => .ok (evalCondSign b fl.cmpInfo fl.sf false)
+  | .ns => .ok (evalCondSign b fl.cmpInfo fl.sf true)
+  | .l  => .ok (evalCondSigned b fl.cmpInfo fl.zf fl.sf fl.of .slt)
+  | .ge => .ok (evalCondSigned b fl.cmpInfo fl.zf fl.sf fl.of .sge)
+  | .le => .ok (evalCondSigned b fl.cmpInfo fl.zf fl.sf fl.of .sle)
+  | .g  => .ok (evalCondSigned b fl.cmpInfo fl.zf fl.sf fl.of .sgt)
   | .p | .np => .error "unsupported x86-64 parity condition code (p/np)"
 
 /-- Materialize the full 64-bit SSA value of register `r`, flushing any pending partial write. -/
@@ -509,16 +395,7 @@ def itemCfInfo : X64Item → Bool × Bool
 
 /-- Compute `cfLiveAfter[i]` (whether `CF` may be read after item `i` in a basic block). -/
 def computeCfLiveAfter (items : Array X64Item) (cfLiveOut : Bool := false) : Array Bool :=
-  Id.run do
-    let n := items.size
-    let mut out := Array.replicate n false
-    let mut live := cfLiveOut
-    for k in [0:n] do
-      let idx := n - 1 - k
-      out := out.set! idx live
-      let (rd, wr) := itemCfInfo items[idx]!
-      live := rd || (live && !wr)
-    return out
+  computeLiveAfter itemCfInfo items cfLiveOut
 
 /-- Emit width-safe carry addition: `.addc 32|64` directly, or exact 32-bit widening for `8|16`. -/
 def emitAddcW (b : BlockBuilder) (w : Width) (a bArg : SsaVal w.bits) (cin : SsaBool)
@@ -987,12 +864,7 @@ def liftStepItem (st : X64State) (cfLiveAfter : Bool) (item : X64Item) :
 /-! ## Basic-Block Splitting & Simple CFG Lifting -/
 
 /-- A basic block extracted from a linear sequence of `X64Item`s. -/
-structure X64Block where
-  label : String
-  body : Array X64Item := #[]
-  term : Option (Operation .W64) := none
-  fallthrough? : Option Nat := none
-  deriving Inhabited
+abbrev X64Block := BasicBlock X64Item (Operation .W64)
 
 /-- Check whether an `X64Item` is a control-flow terminator. -/
 def asX64Term? : X64Item → Option (Operation .W64)
@@ -1003,44 +875,12 @@ def asX64Term? : X64Item → Option (Operation .W64)
 
 /-- Split a function's `X64Item` list into basic blocks (handling labels, `jcc`, `jmp`, `ret`). -/
 def splitX64Blocks (fnName : String) (items : List X64Item) : List X64Block :=
-  Id.run do
-    let mut blocks : Array X64Block := #[]
-    let mut curLbl : String := fnName
-    let mut curBody : Array X64Item := #[]
-    let mut started : Bool := false
-    for it in items do
-      match it with
-      | .kraken (.label lbl) =>
-        if !started && curBody.isEmpty then
-          curLbl := lbl
-          started := true
-        else
-          blocks := blocks.push { label := curLbl, body := curBody, term := none }
-          curLbl := lbl
-          curBody := #[]
-          started := true
-      | _ =>
-        started := true
-        match asX64Term? it with
-        | some termOp =>
-          blocks := blocks.push { label := curLbl, body := curBody, term := some termOp }
-          curLbl := s!"__fall_{blocks.size}"
-          curBody := #[]
-        | none =>
-          curBody := curBody.push it
-    if !curBody.isEmpty || blocks.isEmpty then
-      blocks := blocks.push { label := curLbl, body := curBody, term := none }
-    -- Wire sequential fallthrough edges for non-`jmp`/non-`ret` blocks.
-    let n := blocks.size
-    let mut wired : Array X64Block := #[]
-    for i in [0:n] do
-      let blk : X64Block := blocks[i]!
-      let ft :=
-        match blk.term with
-        | some Operation.ret | some (Operation.jmp _) => none
-        | _ => if i + 1 < n then some (i + 1) else none
-      wired := wired.push { blk with fallthrough? := ft }
-    return wired.toList
+  splitBasicBlocks fnName
+    (fun | .kraken (.label lbl) => some lbl | _ => none)
+    asX64Term?
+    some
+    (fun | .ret | .jmp _ => true | _ => false)
+    items
 
 /-- Compute `(usedBeforeFullDef, fullDefined)` across a sequence of `X64Item`s. -/
 def scanX64UseDef (items : List X64Item) : Array Bool × Array Bool :=
@@ -1160,40 +1000,19 @@ def scanX64UseDef (items : List X64Item) : Array Bool × Array Bool :=
 
 /-- Infer read-before-written SysV argument registers and whether `rax` is written. -/
 def inferX64Abi (fnName : String) (items : List X64Item) : AbiSpec :=
-  Id.run do
-    let (liveIn, written) := scanX64UseDef items
-    -- Determine highest used SysV arg position (`0..5`) so positional C ABI matches.
-    let mut argCount : Nat := 0
-    for (r, idx) in sysvArgRegs.zipIdx do
-      if liveIn[reg64Idx r]! then argCount := idx + 1
-    let usedArgs := sysvArgRegs.take argCount
-    let retTys := if written[reg64Idx .rax]! then [i64] else []
-    { fnName := fnName
-      argRegs := usedArgs.map reg64Idx
-      argTys := usedArgs.map (fun _ => i64)
-      retReg? := if retTys.isEmpty then none else some (reg64Idx .rax)
-      retTys := retTys }
+  let (liveIn, written) := scanX64UseDef items
+  inferPositionalAbi fnName (sysvArgRegs.map reg64Idx) (reg64Idx .rax) liveIn
+    written[reg64Idx .rax]!
 
 /-- Build an explicit positional SysV integer `AbiSpec` (`nArgs <= 6`, optional `rax` return). -/
 def mkX64PositionalAbi (fnName : String) (nArgs : Nat) (hasRet : Bool) : AbiSpec :=
-  let usedArgs := sysvArgRegs.take nArgs
-  { fnName := fnName
-    argRegs := usedArgs.map reg64Idx
-    argTys := usedArgs.map (fun _ => i64)
-    retReg? := if hasRet then some (reg64Idx .rax) else none
-    retTys := if hasRet then [i64] else [] }
+  mkPositionalAbi fnName (sysvArgRegs.map reg64Idx) (reg64Idx .rax) nArgs hasRet
 
 /-- Initialize `X64State` for block entry with `argRegs` bound at levels `nv0 .. nv0 + k - 1`. -/
 def initX64EntryState (argRegs : List Nat) (nv0 : Nat := 0) : X64State :=
-  Id.run do
-    let mut regs : Array X64RegSlot := Array.replicate 16 {}
-    let mut lvl := nv0
-    let mut regHints : Array (Nat × String) := #[]
-    for rIdx in argRegs do
-      regs := regs.set! rIdx { val64 := .var lvl, pending := none }
-      regHints := regHints.push (lvl, reg64Name (idxToReg64 rIdx))
-      lvl := lvl + 1
-    return { b := { nv := lvl, origRegs := regHints }, regs := regs }
+  let (b, regs) := initEntryRegSlots 16 ({} : X64RegSlot)
+    (fun v => { val64 := v, pending := none }) (fun i => reg64Name (idxToReg64 i)) argRegs nv0
+  { b := b, regs := regs }
 
 /-- Count active non-label instructions in `items`. -/
 def countX64Insns (items : List X64Item) : Nat :=
@@ -1204,37 +1023,21 @@ def countX64Insns (items : List X64Item) : Nat :=
 
 /-- Build return terminator for `rs` (`[]` or `[i64]`). -/
 def mkX64RetTerm (st : X64State) (rs : List Ty) : X64State × LvlTerm rs :=
-  match rs with
-  | [] => (st, .ret ())
-  | [t] =>
-    if h : t = i64 then
-      let (st, rv) := readReg64 st .rax
-      (st, h ▸ LvlTerm.ret (rv, ()))
-    else (st, .hlt)
-  | _ => (st, .hlt)
+  mkI64RetTerm (fun s => readReg64 s .rax) st rs
+
+private def liftX64Body (st0 : X64State) (body : Array X64Item) : Except String X64State := do
+  let cfLive := computeCfLiveAfter body false
+  let mut st := st0
+  for i in [0:body.size] do
+    st ← liftStepItem st cfLive[i]! body[i]!
+  .ok st
 
 /-- Lift a single straight-line `X64Block` (no internal branches). -/
 def liftStraightLineX64 (abi : AbiSpec) (blk : X64Block) (inInsns : Nat) :
-    Except String LiftResult := do
-  let cfLive := computeCfLiveAfter blk.body false
-  let mut st := initX64EntryState abi.argRegs 0
-  for i in [0:blk.body.size] do
-    st ← liftStepItem st cfLive[i]! blk.body[i]!
-  let (stEnd, term) := mkX64RetTerm st abi.retTys
-  let body := stmtsToTFlat abi.argTys.length 0 stEnd.b.stmts.toList term
-  let peakRegs := stEnd.touchedRegs.foldl (fun acc b => if b then acc + 1 else acc) 0
-  let hints : LiftHintsRaw :=
-    { origRegs := stEnd.b.origRegs.toList
-      origFlags := stEnd.b.origFlags.toList
-      origOrder := List.range stEnd.liftedCount
-      origBlockOrder := [blk.label]
-      peakLiveRegs := peakRegs
-      stackSlotsPromoted := stEnd.stackPromoted }
-  let res := mkStraightLineResult abi.fnName abi.argTys abi.retTys body hints inInsns
-    (stEnd.liftedCount + if blk.term.isSome then 1 else 0) stEnd.warnings
-  if !res.wfOk then .error s!"{abi.fnName}: lifted TFlat failed wfCheck"
-  else if !res.noHltOk then .error s!"{abi.fnName}: lifted TFlat contains .hlt"
-  else .ok res
+    Except String LiftResult :=
+  liftStraightLineCommon (fun r nv => initX64EntryState r nv) liftX64Body mkX64RetTerm
+    (·.b) (·.liftedCount) (·.touchedRegs) (·.stackPromoted) (·.warnings)
+    abi blk inInsns ""
 
 /-- Canonical ordered list of non-RSP GPRs eligible as CFG block parameters. -/
 def cfgCarriedRegs : List Reg64 :=
@@ -1242,9 +1045,7 @@ def cfgCarriedRegs : List Reg64 :=
 
 /-- Materialize a chosen ordered list of `Reg64`s as `List (SsaVal 64)` for a `TFlat.jump` edge. -/
 def snapshotRegsX64 (st : X64State) (regs : List Reg64) : X64State × List (SsaVal 64) :=
-  regs.foldr (fun r (st, acc) =>
-    let (st, v) := readReg64 st r
-    (st, v :: acc)) (st, [])
+  snapshotRegList readReg64 st regs
 
 /-- Extract static target label from `RelRegOrMem` (`jmp lbl` parses as `lbl - after_cur_insn`). -/
 def extractRelLabel? : RelRegOrMem → Option String
@@ -1257,136 +1058,66 @@ def extractRelLabel? : RelRegOrMem → Option String
 dataflow so loop headers and join points carry ONLY genuinely live physical registers! -/
 def computeCfgLiveInX64 (blocks : List X64Block) (lblMap : List (String × Nat))
     (hasRet : Bool) : Array (List Reg64) :=
-  Id.run do
-    let blkArr := blocks.toArray
-    let n := blkArr.size
-    let mut uses : Array (Array Bool) := Array.replicate n (Array.replicate 16 false)
-    let mut defs : Array (Array Bool) := Array.replicate n (Array.replicate 16 false)
-    let mut succs : Array (List Nat) := Array.replicate n []
-    for i in [0:n] do
-      let blk : X64Block := blkArr[i]!
-      let (u0, d0) := scanX64UseDef blk.body.toList
-      let markRet (uArr : Array Bool) : Array Bool :=
-        if hasRet && !d0[reg64Idx .rax]! then uArr.set! (reg64Idx .rax) true else uArr
-      let (u, sc) : Array Bool × List Nat :=
-        match blk.term with
-        | some Operation.ret => (markRet u0, [])
-        | some (Operation.jmp relTgt) =>
-          match (extractRelLabel? relTgt).bind (fun lbl => lblMap.lookup lbl) with
-          | some tIdx => (u0, [tIdx])
-          | none => (u0, [])
-        | some (Operation.jcc _ tgt) =>
-          let tList := match lblMap.lookup tgt with | some tIdx => [tIdx] | none => []
-          match blk.fallthrough? with
-          | some fIdx => (u0, tList ++ [fIdx])
-          | none => (markRet u0, tList)
-        | none =>
-          match blk.fallthrough? with
-          | some fIdx => (u0, [fIdx])
-          | none => (markRet u0, [])
-        | some _ => (u0, [])
-      uses := uses.set! i u
-      defs := defs.set! i d0
-      succs := succs.set! i sc
-    let mut liveIn : Array (Array Bool) := uses
-    for _ in [0 : n + 1] do
-      for k in [0:n] do
-        let i := n - 1 - k
-        let mut cur := uses[i]!
-        let d := defs[i]!
-        for sIdx in succs[i]! do
-          let sLive := liveIn[sIdx]!
-          for r in cfgCarriedRegs do
-            let ri := reg64Idx r
-            if sLive[ri]! && !d[ri]! then
-              cur := cur.set! ri true
-        liveIn := liveIn.set! i cur
-    let mut out : Array (List Reg64) := #[]
-    for i in [0:n] do
-      let li := liveIn[i]!
-      out := out.push (cfgCarriedRegs.filter fun r => li[reg64Idx r]!)
-    return out
+  let blkInfo (blk : X64Block) : Array Bool × Array Bool × List Nat :=
+    let (u0, d0) := scanX64UseDef blk.body.toList
+    let markRet (uArr : Array Bool) : Array Bool :=
+      if hasRet && !d0[reg64Idx .rax]! then uArr.set! (reg64Idx .rax) true else uArr
+    let (u, sc) : Array Bool × List Nat :=
+      match blk.term? with
+      | some Operation.ret => (markRet u0, [])
+      | some (Operation.jmp relTgt) =>
+        match (extractRelLabel? relTgt).bind (fun lbl => lblMap.lookup lbl) with
+        | some tIdx => (u0, [tIdx])
+        | none => (u0, [])
+      | some (Operation.jcc _ tgt) =>
+        let tList := match lblMap.lookup tgt with | some tIdx => [tIdx] | none => []
+        match blk.fallthrough? with
+        | some fIdx => (u0, tList ++ [fIdx])
+        | none => (markRet u0, tList)
+      | none =>
+        match blk.fallthrough? with
+        | some fIdx => (u0, [fIdx])
+        | none => (markRet u0, [])
+      | some _ => (u0, [])
+    (u, d0, sc)
+  (computeCfgLiveIn 16 (cfgCarriedRegs.map reg64Idx) blkInfo blocks).map (·.map idxToReg64)
 
 /-- Lift a multi-block x86-64 CFG (`N >= 2` blocks with `jcc`/`jmp`/`ret`) into `TFlat.group`. -/
 def liftCfgX64 (abi : AbiSpec) (blocks : List X64Block) (inInsns : Nat) :
     Except String LiftResult := do
-  let lblMap : List (String × Nat) :=
-    blocks.zipIdx.map fun (blk, idx) => (blk.label, idx)
-  let nBlocks := blocks.length
-  let liveRegsPerBlk := computeCfgLiveInX64 blocks lblMap (!abi.retTys.isEmpty)
+  let lblMap : List (String × Nat) := blocks.zipIdx.map fun (blk, idx) => (blk.label, idx)
+  let liveRegsPerBlk :=
+    (computeCfgLiveInX64 blocks lblMap (!abi.retTys.isEmpty)).map (·.map reg64Idx)
   let resolveTarget (lbl : String) : Except String Nat :=
     match lblMap.lookup lbl with
     | some idx => .ok idx
     | none => .error s!"unknown x86-64 branch target label '{lbl}'"
-  let liftOneBlock (blk : X64Block) (initRegs : List Nat) (nvBase : Nat) :
-      Except String (TFlat abi.retTys × Nat × Nat × List (Nat × String) × List (Nat × String)) := do
-    let cfLive := computeCfLiveAfter blk.body false
-    let mut st := initX64EntryState initRegs nvBase
-    for i in [0:blk.body.size] do
-      st ← liftStepItem st cfLive[i]! blk.body[i]!
-    let (stEnd, term) ← match blk.term with
-      | some .ret => .ok (mkX64RetTerm st abi.retTys)
-      | some (.jmp relTgt) => do
-        match extractRelLabel? relTgt with
-        | some tgt =>
-          let tIdx ← resolveTarget tgt
-          let (stSnap, snap) := snapshotRegsX64 st liveRegsPerBlk[tIdx]!
-          .ok (stSnap, LvlTerm.jump tIdx (mkI64Tup snap))
-        | none => .error "unsupported opcode: indirect-jmp"
-      | some (.jcc cc tgt) => do
+  let readByIdx (st : X64State) (ri : Nat) := readReg64 st (idxToReg64 ri)
+  let liftTerm (blk : X64Block) (st : X64State) :
+      Except String (X64State × LvlTerm abi.retTys) :=
+    match blk.term? with
+    | some .ret => .ok (mkX64RetTerm st abi.retTys)
+    | some (.jmp relTgt) => do
+      match extractRelLabel? relTgt with
+      | some tgt =>
         let tIdx ← resolveTarget tgt
-        let (b, cond) ← evalCondCode st.b st.flags cc
-        let st1 := { st with b := b }
-        let (st2, takenSnap) := snapshotRegsX64 st1 liveRegsPerBlk[tIdx]!
-        let takenTerm : LvlTerm abi.retTys := LvlTerm.jump tIdx (mkI64Tup takenSnap)
-        let (stSnap, fallTerm) ← match blk.fallthrough? with
-          | some fIdx =>
-            let (st3, fallSnap) := snapshotRegsX64 st2 liveRegsPerBlk[fIdx]!
-            .ok (st3, LvlTerm.jump fIdx (mkI64Tup fallSnap))
-          | none => .ok (mkX64RetTerm st2 abi.retTys)
-        .ok (stSnap, LvlTerm.jnz cond takenTerm fallTerm)
-      | none =>
-        match blk.fallthrough? with
-        | some fIdx =>
-          let (stSnap, snap) := snapshotRegsX64 st liveRegsPerBlk[fIdx]!
-          .ok (stSnap, LvlTerm.jump fIdx (mkI64Tup snap))
-        | none => .ok (mkX64RetTerm st abi.retTys)
-      | some _ => .error "unsupported terminator in x86-64 CFG lifter"
-    let tf := stmtsToTFlat (nvBase + initRegs.length) nBlocks stEnd.b.stmts.toList term
-    .ok (tf, stEnd.liftedCount + if blk.term.isSome then 1 else 0, stEnd.stackPromoted,
-      stEnd.b.origRegs.toList, stEnd.b.origFlags.toList)
-  -- Entry jumps into block 0 passing ONLY block 0's live-in GPRs!
-  let initEntry := initX64EntryState abi.argRegs 0
-  let (initEntry, entrySnap) := snapshotRegsX64 initEntry liveRegsPerBlk[0]!
-  let entryTerm : LvlTerm abi.retTys := LvlTerm.jump 0 (mkI64Tup entrySnap)
-  let entryBody := stmtsToTFlat abi.argTys.length nBlocks initEntry.b.stmts.toList entryTerm
-  let mut blockDefs : List (Nat × TFlat abi.retTys) := []
-  let mut totalLifted : Nat := 0
-  let mut totalStack : Nat := 0
-  let mut maxLive : Nat := abi.argRegs.length
-  let mut allRegs : List (Nat × String) := []
-  let mut allFlags : List (Nat × String) := []
-  for (blk, bIdx) in blocks.zipIdx do
-    let blkLive := liveRegsPerBlk[bIdx]!
-    if blkLive.length > maxLive then maxLive := blkLive.length
-    let (tf, cnt, sp, rh, fh) ← liftOneBlock blk (blkLive.map reg64Idx) abi.argTys.length
-    blockDefs := blockDefs ++ [(blkLive.length, tf)]
-    totalLifted := totalLifted + cnt
-    totalStack := totalStack + sp
-    allRegs := allRegs ++ rh
-    allFlags := allFlags ++ fh
-  let hints : LiftHintsRaw :=
-    { origRegs := allRegs
-      origFlags := allFlags
-      origOrder := List.range totalLifted
-      origBlockOrder := blocks.map (·.label)
-      peakLiveRegs := maxLive
-      stackSlotsPromoted := totalStack }
-  let res := mkCfgResult abi.fnName abi.argTys abi.retTys blockDefs entryBody hints
-    inInsns totalLifted
-  if !res.wfOk then .error s!"{abi.fnName}: lifted CFG TFlat failed wfCheck"
-  else if !res.noHltOk then .error s!"{abi.fnName}: lifted CFG TFlat contains .hlt"
-  else .ok res
+        let (stSnap, snap) := snapshotRegList readByIdx st liveRegsPerBlk[tIdx]!
+        .ok (stSnap, LvlTerm.jump tIdx (mkI64Tup snap))
+      | none => .error "unsupported opcode: indirect-jmp"
+    | some (.jcc cc tgt) => do
+      let tIdx ← resolveTarget tgt
+      let (b, cond) ← evalCondCode st.b st.flags cc
+      .ok (mkCondJumpTerm readByIdx mkX64RetTerm liveRegsPerBlk
+        { st with b := b } cond tIdx blk.fallthrough?)
+    | none =>
+      match blk.fallthrough? with
+      | some fIdx =>
+        let (stSnap, snap) := snapshotRegList readByIdx st liveRegsPerBlk[fIdx]!
+        .ok (stSnap, LvlTerm.jump fIdx (mkI64Tup snap))
+      | none => .ok (mkX64RetTerm st abi.retTys)
+    | some _ => .error "unsupported terminator in x86-64 CFG lifter"
+  liftCfgCommon abi (fun r nv => initX64EntryState r nv) readByIdx liftX64Body liftTerm
+    (·.b) (·.liftedCount) (·.stackPromoted) liveRegsPerBlk blocks inInsns ""
 
 /-- Lift a sequence of `X64Item`s into a verified-`wfCheck` `TFlatFn` + `LiftHintsRaw`. -/
 def liftX64Items (fnName : String) (items : List X64Item) (abi? : Option AbiSpec := none) :
@@ -1394,13 +1125,10 @@ def liftX64Items (fnName : String) (items : List X64Item) (abi? : Option AbiSpec
   let abi := abi?.getD (inferX64Abi fnName items)
   let blocks := splitX64Blocks fnName items
   let inInsns := countX64Insns items
-  match blocks with
-  | [] => .error s!"{fnName}: empty assembly function"
-  | [blk] =>
-    match blk.term with
-    | none | some .ret => liftStraightLineX64 abi blk inInsns
-    | some _ => liftCfgX64 abi blocks inInsns
-  | _ => liftCfgX64 abi blocks inInsns
+  dispatchLiftBlocks blocks (fun | .ret => true | _ => false)
+    (fun blk => liftStraightLineX64 abi blk inInsns)
+    (fun bs => liftCfgX64 abi bs inInsns)
+    s!"{fnName}: empty assembly function"
 
 /-- Lift a pure `Kraken.X64.Program` into a verified-`wfCheck` `TFlatFn` + `LiftHintsRaw`. -/
 def liftX64Program (fnName : String) (prog : Program) (abi? : Option AbiSpec := none) :

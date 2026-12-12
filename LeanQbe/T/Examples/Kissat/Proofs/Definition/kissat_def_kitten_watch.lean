@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -25,7 +26,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Definition
@@ -325,104 +326,153 @@ private theorem dk6_watch_bufOk_keep {scr scr1 : List (BitVec 32)} {mv : BitVec 
         (scr[4224 + 29 * mv.toNat + c]?.getD 0#32).toNat + k < scr.length := by omega
     exact congrArg (fun o => (o.getD 0#32).toNat) (hk.2 _ hlt_ar (Or.inr (Or.inr (by omega))))
 
+private def WatchJoinInv0 (h : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop)
+    (scr : List (BitVec 32)) (mv cid l0 l1 sz w0 : BitVec 32) : Mem 64 → Prop :=
+  fun mj => ∃ scrj : List (BitVec 32),
+    WatchKeep scr mv.toNat scrj ∧
+    (∀ chains, DefK6WatchesOkWith scr chains →
+      (scr[fkhNv]?.getD 0#32).toNat ≤ mv.toNat →
+      cid.toNat < (scr[fkhNc]?.getD 0#32).toNat →
+      l0.toNat < 2 * (scr[fkhNv]?.getD 0#32).toNat →
+      l1.toNat < 2 * (scr[fkhNv]?.getD 0#32).toNat →
+      2 ≤ dk6Sz scr cid.toNat → sz.toNat = dk6Sz scr cid.toNat →
+      l0.toNat = dk6Lit scr cid.toNat 0 → l1.toNat = dk6Lit scr cid.toNat 1 →
+      2 * cid.toNat ∉ chains.flatten → 2 * cid.toNat + 1 ∉ chains.flatten →
+      DefK6WatchesOkWith (scrj.set (4224 + 45 * mv.toNat + l0.toNat) w0)
+        (chains.set l0.toNat (chains[l0.toNat]?.getD [] ++ [2 * cid.toNat]))) ∧
+    (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrj ⋆ R) mj
+
+private def WatchJoinInv1 (h : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop)
+    (scr : List (BitVec 32)) (mv cid l0 l1 sz w1 : BitVec 32) : Mem 64 → Prop :=
+  fun mj => ∃ scrj : List (BitVec 32),
+    WatchKeep scr mv.toNat scrj ∧
+    DefK6WatchPost scr cid l0 l1 sz (scrj.set (4224 + 45 * mv.toNat + l1.toNat) w1) ∧
+    (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrj ⋆ R) mj
+
+private c0_subexpr_slice! watchPrologueSub from kissat_def_kitten_watch_body at []
+  cut [cont at [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group]]
+
+private theorem watch_prologue_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {hp : BitVec 64} {cid l0 l1 : BitVec 32} {h : FullHdr}
+    {scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    {cont : Val i64 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Expr Val Cont []}
+    (hok : FidK6BufOk scr)
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m)
+    (hnoop : (cid.toNat ≥ 4 * (scr[fkhMaxV]?.getD 0#32).toNat ∨
+      l0.toNat ≥ 2 * (scr[fkhMaxV]?.getD 0#32).toNat ∨
+      l1.toNat ≥ 2 * (scr[fkhMaxV]?.getD 0#32).toNat) → Q () m)
+    (hCont : ∀ (mv : BitVec 32),
+      scr[fkhMaxV]?.getD 0#32 = mv →
+      256 ≤ mv.toNat → mv.toNat ≤ 8192 →
+      cid.toNat < 4 * mv.toNat → l0.toNat < 2 * mv.toNat → l1.toNat < 2 * mv.toNat →
+      4224 + 47 * mv.toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤ scr.length →
+      wp Γ Q X (cont h.scratch_buf (mv <<< 2)
+        (4224 + 11 * mv) (4224 + 13 * mv)
+        (4224 + 21 * mv) (4224 + 45 * mv)) m) :
+    wp Γ Q X (watchPrologueSub hp cid l0 l1 cont) m := by
+  have hmv_lo : 256 ≤ (scr[fkhMaxV]?.getD 0#32).toNat := fidK6BufOk_mv_lo hok
+  have hmv_hi : (scr[fkhMaxV]?.getD 0#32).toNat ≤ 8192 := fidK6BufOk_mv_hi hok
+  have hfit := fidK6BufOk_fit hok
+  have h4214 : 4214 < scr.length := by unfold fkhMaxV at *; omega
+  generalize hmv_def : scr[4214]'h4214 = mv
+  have hmv_eq : scr[fkhMaxV]?.getD 0#32 = mv := by
+    unfold fkhMaxV; rw [List.getElem?_eq_getElem h4214, Option.getD_some, hmv_def]
+  rw [hmv_eq] at hmv_lo hmv_hi hfit
+  have hret_noop :
+      (cid.toNat ≥ 4 * mv.toNat ∨ l0.toNat ≥ 2 * mv.toNat ∨ l1.toNat ≥ 2 * mv.toNat) →
+      Q () m := by
+    rw [← hmv_eq]; exact hnoop
+  unfold watchPrologueSub
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hmc : (mv <<< 2#32).toNat = 4 * mv.toNat := fa1_bv32_shl2 (by omega)
+        have hge : ((scr[16856 / 4]) <<< 2#32).toNat ≤ cid.toNat := by assumption
+        change ((scr[4214]'h4214) <<< 2#32).toNat ≤ cid.toNat at hge
+        rw [hmv_def] at hge
+        exact hret_noop (Or.inl (by omega))
+    · ftactic =>
+        have h2 : (mv <<< 1#32).toNat = 2 * mv.toNat := fa1_bv32_shl1 (by omega)
+        have hge : ((scr[16856 / 4]) <<< 1#32).toNat ≤ l0.toNat := by assumption
+        change ((scr[4214]'h4214) <<< 1#32).toNat ≤ l0.toNat at hge
+        rw [hmv_def] at hge
+        exact hret_noop (Or.inr (Or.inl (by omega)))
+    · ftactic =>
+        have h2 : (mv <<< 1#32).toNat = 2 * mv.toNat := fa1_bv32_shl1 (by omega)
+        have hge : ((scr[16856 / 4]) <<< 1#32).toNat ≤ l1.toNat := by assumption
+        change ((scr[4214]'h4214) <<< 1#32).toNat ≤ l1.toNat at hge
+        rw [hmv_def] at hge
+        exact hret_noop (Or.inr (Or.inr (by omega)))
+    · ftactic =>
+        have hcid_lt : cid.toNat < 4 * mv.toNat := by
+          have hmc : (mv <<< 2#32).toNat = 4 * mv.toNat := fa1_bv32_shl2 (by omega)
+          have hnot : ¬ ((scr[16856 / 4]) <<< 2#32).toNat ≤ cid.toNat := by assumption
+          change ¬ ((scr[4214]'h4214) <<< 2#32).toNat ≤ cid.toNat at hnot
+          rw [hmv_def] at hnot; omega
+        have hl0_lt : l0.toNat < 2 * mv.toNat := by
+          have h2 : (mv <<< 1#32).toNat = 2 * mv.toNat := fa1_bv32_shl1 (by omega)
+          have hnot : ¬ ((scr[16856 / 4]) <<< 1#32).toNat ≤ l0.toNat := by assumption
+          change ¬ ((scr[4214]'h4214) <<< 1#32).toNat ≤ l0.toNat at hnot
+          rw [hmv_def] at hnot; omega
+        have hl1_lt : l1.toNat < 2 * mv.toNat := by
+          have h2 : (mv <<< 1#32).toNat = 2 * mv.toNat := fa1_bv32_shl1 (by omega)
+          have hnot : ¬ ((scr[16856 / 4]) <<< 1#32).toNat ≤ l1.toNat := by assumption
+          change ¬ ((scr[4214]'h4214) <<< 1#32).toNat ≤ l1.toNat at hnot
+          rw [hmv_def] at hnot; omega
+        dsimp only
+        have hc := hCont mv hmv_eq hmv_lo hmv_hi hcid_lt hl0_lt hl1_lt hfit
+        rw [← hmv_def] at hc; exact hc
+
 /-- FrameCalc WP soundness proof of `kissat_def_kitten_watch` against `defKittenWatchSpec`. -/
 public theorem kissat_def_kitten_watch_wp (Γ : Env) :
     ∀ a m Q X, defKittenWatchSpec a m Q X →
       Func.wp Γ kissat_def_kitten_watch_body a m Q X := by
   rintro ⟨hp, cid, l0, l1, sz, ⟨⟩⟩ m Q X ⟨h, scr, R, hok, hm, hQ⟩
-  have hmv_lo : 256 ≤ (scr[fkhMaxV]?.getD 0#32).toNat := fidK6BufOk_mv_lo hok
-  have hmv_hi : (scr[fkhMaxV]?.getD 0#32).toNat ≤ 8192 := fidK6BufOk_mv_hi hok
-  have hfit : 4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤
-      scr.length := fidK6BufOk_fit hok
   have hnc_le : (scr[fkhNc]?.getD 0#32).toNat ≤ 4 * (scr[fkhMaxV]?.getD 0#32).toNat :=
     hok.2.2.2.2.1
-  have h4214 : 4214 < scr.length := by unfold fkhMaxV at *; omega
-  let mv := scr[4214]'h4214
-  have hmv_eq : (scr[fkhMaxV]?.getD 0#32) = mv := by
-    unfold fkhMaxV; rw [List.getElem?_eq_getElem h4214, Option.getD_some]
-  rw [hmv_eq] at hmv_lo hmv_hi hfit hnc_le
-  have hret_noop : (cid.toNat ≥ 4 * mv.toNat ∨ l0.toNat ≥ 2 * mv.toNat ∨ l1.toNat ≥ 2 * mv.toNat) →
-      Q () m := fun hbad =>
+  have hnoop : (cid.toNat ≥ 4 * (scr[fkhMaxV]?.getD 0#32).toNat ∨
+      l0.toNat ≥ 2 * (scr[fkhMaxV]?.getD 0#32).toNat ∨
+      l1.toNat ≥ 2 * (scr[fkhMaxV]?.getD 0#32).toNat) → Q () m := fun hbad =>
     hQ scr m rfl (fun _ _ _ => rfl)
-      (fun _ _ hnv_le hcid hl0 hl1 _ _ _ _ _ _ => by
-        rw [hmv_eq] at hnv_le
+      (fun _ _ hnv_le _ _ _ _ _ _ _ _ _ => by
         rcases hbad with h1 | h2 | h3 <;> omega) hm
-  unfold Func.wp kissat_def_kitten_watch_body
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        have hmc : (mv <<< 2#32).toNat = 4 * mv.toNat := fa1_bv32_shl2 (by omega)
-        have hge : (scr[16856 / 4] <<< 2#32).toNat ≤ cid.toNat := by assumption
-        change (mv <<< 2#32).toNat ≤ cid.toNat at hge
-        exact hret_noop (Or.inl (by omega))
-    · ftactic =>
-        have h2 : (mv <<< 1#32).toNat = 2 * mv.toNat := fa1_bv32_shl1 (by omega)
-        have hge : (scr[16856 / 4] <<< 1#32).toNat ≤ l0.toNat := by assumption
-        change (mv <<< 1#32).toNat ≤ l0.toNat at hge
-        exact hret_noop (Or.inr (Or.inl (by omega)))
-    · ftactic =>
-        have h2 : (mv <<< 1#32).toNat = 2 * mv.toNat := fa1_bv32_shl1 (by omega)
-        have hge : (scr[16856 / 4] <<< 1#32).toNat ≤ l1.toNat := by assumption
-        change (mv <<< 1#32).toNat ≤ l1.toNat at hge
-        exact hret_noop (Or.inr (Or.inr (by omega)))
-    · ftactic =>
-        have hcid_lt : cid.toNat < 4 * mv.toNat := by
-          have hmc : (mv <<< 2#32).toNat = 4 * mv.toNat := fa1_bv32_shl2 (by omega)
-          have hnot : ¬ (scr[16856 / 4] <<< 2#32).toNat ≤ cid.toNat := by assumption
-          change ¬ (mv <<< 2#32).toNat ≤ cid.toNat at hnot; omega
-        have hl0_lt : l0.toNat < 2 * mv.toNat := by
-          have h2 : (mv <<< 1#32).toNat = 2 * mv.toNat := fa1_bv32_shl1 (by omega)
-          have hnot : ¬ (scr[16856 / 4] <<< 1#32).toNat ≤ l0.toNat := by assumption
-          change ¬ (mv <<< 1#32).toNat ≤ l0.toNat at hnot; omega
-        have hl1_lt : l1.toNat < 2 * mv.toNat := by
-          have h2 : (mv <<< 1#32).toNat = 2 * mv.toNat := fa1_bv32_shl1 (by omega)
-          have hnot : ¬ (scr[16856 / 4] <<< 1#32).toNat ≤ l1.toNat := by assumption
-          change ¬ (mv <<< 1#32).toNat ≤ l1.toNat at hnot; omega
-        have hmc8 : ((mv <<< 2#32) <<< 1#32).toNat = 8 * mv.toNat := by
-          rw [fa1_bv32_shl1 (by rw [fa1_bv32_shl2 (by omega)]; omega), fa1_bv32_shl2 (by omega)]
-          omega
-        let w0 : BitVec 32 := cid <<< (1 : Nat)
-        let w1 : BitVec 32 := w0 ||| 1#32
-        have hw0_n : w0.toNat = 2 * cid.toNat := by
-          dsimp only [w0]; rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm,
-            Nat.mod_eq_of_lt (by omega)]
-        have hw1_n : w1.toNat = 2 * cid.toNat + 1 := by
-          have : w1 = (cid <<< 1#32) ||| 1#32 := by rfl
-          rw [this]; exact fa1_bv32_shl1_or1 (by omega)
-        have hw0_lt : w0.toNat < 8 * mv.toNat := by rw [hw0_n]; omega
-        have hw1_lt : w1.toNat < 8 * mv.toNat := by rw [hw1_n]; omega
-        have hidx_eq : ∀ (k : Nat) (x : BitVec 32), k ≤ 47 → x.toNat < 8 * mv.toNat →
-            (4224#32 + BitVec.ofNat 32 k * mv + x).toNat = 4224 + k * mv.toNat + x.toNat :=
-          fun k x hk hx => fa1_k6_off_add mv x hmv_hi hk (by omega)
-        have hwb0 : (4224#32 + 21#32 * mv + w0).toNat < scr.length := by
-          rw [hidx_eq 21 _ (by decide) hw0_lt, hw0_n]; omega
-        have hwn0 : (4224#32 + 13#32 * mv + w0).toNat < scr.length := by
-          rw [hidx_eq 13 _ (by decide) hw0_lt, hw0_n]; omega
-        have hwt0 : (4224#32 + 45#32 * mv + l0).toNat < scr.length := by
-          rw [hidx_eq 45 _ (by decide) (by omega)]; omega
-        have hwh0 : (4224#32 + 11#32 * mv + l0).toNat < scr.length := by
-          rw [hidx_eq 11 _ (by decide) (by omega)]; omega
+  unfold Func.wp
+  rw [watchPrologueSub_eq]
+  refine watch_prologue_wp hok hm hnoop ?_
+  intro mv hmv_eq hmv_lo hmv_hi hcid_lt hl0_lt hl1_lt hfit
+  have hmc8 : ((mv <<< 2#32) <<< 1#32).toNat = 8 * mv.toNat := by
+    rw [fa1_bv32_shl1 (by rw [fa1_bv32_shl2 (by omega)]; omega), fa1_bv32_shl2 (by omega)]
+    omega
+  let w0 : BitVec 32 := cid <<< (1 : Nat)
+  let w1 : BitVec 32 := w0 ||| 1#32
+  have hw0_n : w0.toNat = 2 * cid.toNat := by
+    dsimp only [w0]; rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm,
+      Nat.mod_eq_of_lt (by omega)]
+  have hw1_n : w1.toNat = 2 * cid.toNat + 1 := by
+    have : w1 = (cid <<< 1#32) ||| 1#32 := by rfl
+    rw [this]; exact fa1_bv32_shl1_or1 (by omega)
+  have hw0_lt : w0.toNat < 8 * mv.toNat := by rw [hw0_n]; omega
+  have hw1_lt : w1.toNat < 8 * mv.toNat := by rw [hw1_n]; omega
+  have hidx_eq : ∀ (k : Nat) (x : BitVec 32), k ≤ 47 → x.toNat < 8 * mv.toNat →
+      (4224#32 + BitVec.ofNat 32 k * mv + x).toNat = 4224 + k * mv.toNat + x.toNat :=
+    fun k x hk hx => fa1_k6_off_add mv x hmv_hi hk (by omega)
+  have hwb0 : (4224#32 + 21#32 * mv + w0).toNat < scr.length := by
+    rw [hidx_eq 21 _ (by decide) hw0_lt, hw0_n]; omega
+  have hwn0 : (4224#32 + 13#32 * mv + w0).toNat < scr.length := by
+    rw [hidx_eq 13 _ (by decide) hw0_lt, hw0_n]; omega
+  have hwt0 : (4224#32 + 45#32 * mv + l0).toNat < scr.length := by
+    rw [hidx_eq 45 _ (by decide) (by omega)]; omega
+  have hwh0 : (4224#32 + 11#32 * mv + l0).toNat < scr.length := by
+    rw [hidx_eq 11 _ (by decide) (by omega)]; omega
+  exact (by
         refine wp_join_state_pure (ts := [i32]) (α := BitVec 32)
           (fun bf => (bf, ())) (fun bf => bf = if sz = 2#32 then 0x80000000#32 else 0#32)
           (fun _ bf hbf => by
-            let wInv0 : Mem 64 → Prop := fun mj => ∃ scrj : List (BitVec 32),
-              WatchKeep scr mv.toNat scrj ∧
-              (∀ chains, DefK6WatchesOkWith scr chains →
-                (scr[fkhNv]?.getD 0#32).toNat ≤ mv.toNat →
-                cid.toNat < (scr[fkhNc]?.getD 0#32).toNat →
-                l0.toNat < 2 * (scr[fkhNv]?.getD 0#32).toNat →
-                l1.toNat < 2 * (scr[fkhNv]?.getD 0#32).toNat →
-                2 ≤ dk6Sz scr cid.toNat → sz.toNat = dk6Sz scr cid.toNat →
-                l0.toNat = dk6Lit scr cid.toNat 0 → l1.toNat = dk6Lit scr cid.toNat 1 →
-                2 * cid.toNat ∉ chains.flatten → 2 * cid.toNat + 1 ∉ chains.flatten →
-                DefK6WatchesOkWith (scrj.set (4224 + 45 * mv.toNat + l0.toNat) w0)
-                  (chains.set l0.toNat (chains[l0.toNat]?.getD [] ++ [2 * cid.toNat]))) ∧
-              (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrj ⋆ R) mj
             sym =>
               fsteps_nogrp
               ftactic =>
                 rename_i _ pk01 hpk01 _ _ _ pk02 hpk02 _ _
-                refine wp_join0 wInv0 ?_ ?_
+                refine wp_join0 (WatchJoinInv0 h hp R scr mv cid l0 l1 sz w0) ?_ ?_
                 · rintro _ m1 ⟨scr1, hk1, hwp1, hm1⟩
                   have hl1_len : scr1.length = scr.length := hk1.1
                   have hwb1 : (4224#32 + 21#32 * mv + w1).toNat < scr1.length := by
@@ -433,16 +483,11 @@ public theorem kissat_def_kitten_watch_wp (Γ : Env) :
                     rw [hl1_len, hidx_eq 45 _ (by decide) (by omega)]; omega
                   have hwh1 : (4224#32 + 11#32 * mv + l1).toNat < scr1.length := by
                     rw [hl1_len, hidx_eq 11 _ (by decide) (by omega)]; omega
-                  let wInv1 : Mem 64 → Prop := fun mj => ∃ scrj : List (BitVec 32),
-                    WatchKeep scr mv.toNat scrj ∧
-                    DefK6WatchPost scr cid l0 l1 sz
-                      (scrj.set (4224 + 45 * mv.toNat + l1.toNat) w1) ∧
-                    (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrj ⋆ R) mj
                   sym =>
                     fsteps_nogrp
                     ftactic =>
                       rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _
-                      refine wp_join0 wInv1 ?_ ?_
+                      refine wp_join0 (WatchJoinInv1 h hp R scr mv cid l0 l1 sz w1) ?_ ?_
                       · rintro _ m2 ⟨scr2, hk2, hwp2, hm2⟩
                         have hl2_len : scr2.length = scr.length := hk2.1
                         sym =>
@@ -460,14 +505,16 @@ public theorem kissat_def_kitten_watch_wp (Γ : Env) :
                         change pk1 = scr1.set (4224#32 + 45#32 * mv + l0).toNat w0 at hpk1
                         change pk2 = pk1.set (4224#32 + 21#32 * mv + w1).toNat (l0 ||| bf) at hpk2
                         change pk3 = pk2.set (4224#32 + 13#32 * mv + w1).toNat 0xFFFFFFFF#32 at hpk3
-                        let scr1' := scr1.set (4224 + 45 * mv.toNat + l0.toNat) w0
+                        generalize hscr1'_def :
+                          scr1.set (4224 + 45 * mv.toNat + l0.toNat) w0 = scr1'
                         have hk1' : WatchKeep scr mv.toNat scr1' :=
-                          watchKeep_set 45 (by rw [hidx_eq 45 l0 (by decide) (by omega)]) hmv_hi
+                          hscr1'_def ▸ watchKeep_set 45
+                            (by rw [hidx_eq 45 l0 (by decide) (by omega)]) hmv_hi
                             (Or.inr (Or.inr (Or.inr rfl))) (by omega) (fun _ => hl0_lt) hk1
                         obtain ⟨hok1', hmv1'_eq, hnv1'_eq, hnc1'_eq, hcl1'_sz, hcl1'_lit⟩ :=
                           dk6_watch_bufOk_keep hmv_eq hok hk1'
                         have hpk1_eq : pk1 = scr1' := by
-                          rw [hpk1, hidx_eq 45 l0 (by decide) (by omega)]
+                          rw [hpk1, hidx_eq 45 l0 (by decide) (by omega), hscr1'_def]
                         have hpk3_len : pk3.length = scr.length := by
                           rw [hpk3, hpk2, hpk1_eq, List.length_set, List.length_set, hk1'.1]
                         have hpk3_wt_opt : pk3[4224 + 45 * mv.toNat + l1.toNat]? =
@@ -507,7 +554,8 @@ public theorem kissat_def_kitten_watch_wp (Γ : Env) :
                           intro chains hw0 hnv_le hcid hl0 hl1 hsz2 hsz_eq hl0_e hl1_e hf0 hf1
                           rw [hmv_eq] at hnv_le
                           have hres := dk6_watch_one_side hmv1'_eq hok1'
-                            (hwp1 chains hw0 hnv_le hcid hl0 hl1 hsz2 hsz_eq hl0_e hl1_e hf0 hf1)
+                            (hscr1'_def ▸
+                              hwp1 chains hw0 hnv_le hcid hl0 hl1 hsz2 hsz_eq hl0_e hl1_e hf0 hf1)
                             (by rw [hnv1'_eq]; exact hnv_le) (by rw [hnv1'_eq]; exact hl1)
                             (by rw [hnc1'_eq, hw1_n]; omega)
                             (by rw [hw1_n]; exact dk6_watch_fresh1 hf1)
@@ -544,7 +592,7 @@ public theorem kissat_def_kitten_watch_wp (Γ : Env) :
                                     ⟨chains[l']'hl'_ch, List.getElem_mem hl'_ch, hu⟩)
                                   (hnot_old u hdiv))
                             hkp2 hstep
-                          simpa only [dk6WatchChains, hw1_n] using hres
+                          simpa only [dk6WatchChains, hw1_n, ← hscr1'_def] using hres
                         sym =>
                           fsteps
                           · ftactic =>
@@ -757,6 +805,6 @@ public theorem kissat_def_kitten_watch_wp (Γ : Env) :
                   simp [heq]
               · ftactic =>
                   have hne : sz ≠ 2#32 := by assumption
-                  simp [hne])
+                  simp [hne]))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

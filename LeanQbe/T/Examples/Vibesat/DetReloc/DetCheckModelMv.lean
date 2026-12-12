@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.Bytes
 
 /-!
 # Model-Checker `mv` Bound Adapter (`Vibesat.DetReloc.DetCheckModelMv`)
@@ -26,6 +27,7 @@ upstream `Kissat` file. Zero `Kissat.Proof.*` imports (`module`, `<= std3`).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
@@ -65,52 +67,59 @@ private theorem loadVal_dimacs_cur (d : KissatDimacs) (d_ptr : BitVec 64)
   obtain ⟨F, hF⟩ := hcell
   exact loadVal_cell64 hF
 
-private theorem vals_load_eq {valsBytes : List UInt8} {l mv : Nat}
-    (hl1 : l < 2 * mv) (hmv : mv < dimacsBound) (hvl : 2 * mv ≤ valsBytes.length) :
-    BitVec.ofInt 8 (Int.ofBytes (List.take 1
-      (List.drop (BitVec.ofNat 64 l >>> (1 : Nat) <<< (1 : Nat)).toNat valsBytes))) =
-    (valsBytes.getD (2 * litVar l) 0).toBitVec := by
-  have hl2 : l < 2 * dimacsBound := by omega
-  have hvlt : 2 * litVar l < valsBytes.length := by
-    have : 2 * litVar l ≤ l := by unfold litVar; omega
-    omega
-  have h2lt : 2 * litVar l < 2 ^ 64 := by
-    unfold dimacsBound at hmv; unfold litVar; omega
-  rw [bv_lit_var_addr hl2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h2lt,
-    ofInt_ofBytes_take1 valsBytes (2 * litVar l) hvlt]
-  simp only [List.getD, List.getElem?_eq_getElem hvlt, Option.getD_some]
+private theorem loadVal_dimacs_val (d : KissatDimacs) (d_ptr : BitVec 64)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (Eq (d.At d_ptr) ⋆ R) m) :
+    loadVal m i64 (d_ptr + 24#64) = some d.val := by
+  have hcell : ∃ F : Mem 64 → Prop, (cell64 (d_ptr + 24#64) d.val ⋆ F) m := by
+    framecalc using hm
+  obtain ⟨F, hF⟩ := hcell
+  exact loadVal_cell64 hF
 
 private theorem evalLitVals_eq_sgt (valsBytes : List UInt8) {l mv : Nat}
     (hl1 : l < 2 * mv) (hmv : mv < dimacsBound) (hvl : 2 * mv ≤ valsBytes.length)
     (hsign : BitVec.ofNat 64 l &&& 1#64 = 0#64) :
+    let hvlt : 2 * litVar l < valsBytes.length := by
+      have : 2 * litVar l ≤ l := by unfold litVar; omega
+      omega
     evalLitVals valsBytes l =
-      (0#32).slt ((BitVec.ofInt 8 (Int.ofBytes (List.take 1
-        (List.drop (BitVec.ofNat 64 l >>> (1 : Nat) <<< (1 : Nat)).toNat
-          valsBytes)))).signExtend 32) := by
+      (0#32).slt ((BitVec.ofNat 8 (valsBytes[2 * litVar l]'hvlt).toNat).signExtend 32) := by
+  intro hvlt
+  let b : UInt8 := valsBytes[2 * litVar l]'hvlt
   have hl2 : l < 2 * dimacsBound := by omega
   have hls : litSign l = false := (bv_lit_sign_zero_iff hl2).mp hsign
+  have hgd : valsBytes.getD (2 * litVar l) 0 = b := by
+    simp only [List.getD, List.getElem?_eq_getElem hvlt, Option.getD_some, b]
+  have hbv : b.toBitVec = BitVec.ofNat 8 b.toNat := BitVec.eq_of_toNat_eq (by simp)
   unfold evalLitVals
-  simp only [hls, Bool.false_eq_true, ↓reduceIte, vals_load_eq hl1 hmv hvl, i8_sext32_sgt_zero]
+  rw [ite_eq_right (by simp [hls]), hgd, ← i8_sext32_sgt_zero, hbv]
 
 private theorem evalLitVals_eq_slt (valsBytes : List UInt8) {l mv : Nat}
     (hl1 : l < 2 * mv) (hmv : mv < dimacsBound) (hvl : 2 * mv ≤ valsBytes.length)
     (hsign : ¬BitVec.ofNat 64 l &&& 1#64 = 0#64) :
+    let hvlt : 2 * litVar l < valsBytes.length := by
+      have : 2 * litVar l ≤ l := by unfold litVar; omega
+      omega
     evalLitVals valsBytes l =
-      ((BitVec.ofInt 8 (Int.ofBytes (List.take 1
-        (List.drop (BitVec.ofNat 64 l >>> (1 : Nat) <<< (1 : Nat)).toNat
-          valsBytes)))).signExtend 32).slt 0#32 := by
+      ((BitVec.ofNat 8 (valsBytes[2 * litVar l]'hvlt).toNat).signExtend 32).slt 0#32 := by
+  intro hvlt
+  let b : UInt8 := valsBytes[2 * litVar l]'hvlt
   have hl2 : l < 2 * dimacsBound := by omega
   have hls : litSign l = true := Bool.eq_true_of_ne_false fun h =>
     hsign ((bv_lit_sign_zero_iff hl2).mpr h)
+  have hgd : valsBytes.getD (2 * litVar l) 0 = b := by
+    simp only [List.getD, List.getElem?_eq_getElem hvlt, Option.getD_some, b]
+  have hbv : b.toBitVec = BitVec.ofNat 8 b.toNat := BitVec.eq_of_toNat_eq (by simp)
   unfold evalLitVals
-  simp only [hls, ↓reduceIte, vals_load_eq hl1 hmv hvl, i8_sext32_slt_zero]
+  rw [ite_eq_left hls, hgd, ← i8_sext32_slt_zero, hbv]
 
 private theorem sat_or_sgt (valsBytes : List UInt8) {l mv : Nat} (sat b : Bool)
     (hl1 : l < 2 * mv) (hmv : mv < dimacsBound) (hvl : 2 * mv ≤ valsBytes.length)
     (hsign : BitVec.ofNat 64 l &&& 1#64 = 0#64) (ld : BitVec 8)
     (hc : (BitVec.ofNat (OfNat.ofNat 32) (OfNat.ofNat 0)).slt (BitVec.signExtend 32 ld) = b)
-    (hld : ld = BitVec.ofInt 8 (Int.ofBytes (List.take 1
-      (List.drop (BitVec.ofNat 64 l >>> (1 : Nat) <<< (1 : Nat)).toNat valsBytes)))) :
+    (hld : ld = BitVec.ofNat 8 (valsBytes[2 * litVar l]'(by
+      have : 2 * litVar l ≤ l := by unfold litVar; omega
+      omega)).toNat) :
     (sat || b) = (sat || evalLitVals valsBytes l) := by
   subst hld
   rw [evalLitVals_eq_sgt valsBytes hl1 hmv hvl hsign]
@@ -121,8 +130,9 @@ private theorem sat_or_slt (valsBytes : List UInt8) {l mv : Nat} (sat b : Bool)
     (hl1 : l < 2 * mv) (hmv : mv < dimacsBound) (hvl : 2 * mv ≤ valsBytes.length)
     (hsign : ¬BitVec.ofNat 64 l &&& 1#64 = 0#64) (ld : BitVec 8)
     (hc : (BitVec.signExtend 32 ld).slt (BitVec.ofNat (OfNat.ofNat 32) (OfNat.ofNat 0)) = b)
-    (hld : ld = BitVec.ofInt 8 (Int.ofBytes (List.take 1
-      (List.drop (BitVec.ofNat 64 l >>> (1 : Nat) <<< (1 : Nat)).toNat valsBytes)))) :
+    (hld : ld = BitVec.ofNat 8 (valsBytes[2 * litVar l]'(by
+      have : 2 * litVar l ≤ l := by unfold litVar; omega
+      omega)).toNat) :
     (sat || b) = (sat || evalLitVals valsBytes l) := by
   subst hld
   rw [evalLitVals_eq_slt valsBytes hl1 hmv hvl hsign]
@@ -140,71 +150,68 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
       Func.wp Γ kissat_check_model_body xs m Q X := by
   rintro ⟨cnf_ptr, cend, d_ptr, vals_ptr, mv_max_v, ⟨⟩⟩ m Q X
     ⟨d, bs, valsBytes, R, _, rfl, hbound, hmval, hvals_len, hm, hQ⟩
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      c0_hcall hHdr
-      · refine ⟨d, bs, bytes vals_ptr valsBytes ⋆ R, rfl, hbound, by framecalc, ?_⟩
-        cases hph : parseHeader bs with
-        | none =>
-          rw [show runKissatCheckModel bs valsBytes mv_max_v.toNat = false from by
-            simp [runKissatCheckModel, hph]] at hQ
-          intro d' m' hm'
-          dsimp only
-          sym =>
-            fsteps
-            ftactic =>
-              refine hQ 0#64 d' m' rfl (fun h => absurd h (by decide)) ?_
-              framecalc using hm'
-        | some p =>
-          rcases p with ⟨mv, nc, rest⟩
-          intro j0 m0 hmv_b hnc_b hj0l hdrop0 hm0
-          dsimp only
-          let d0 : KissatDimacs :=
-            { mv := BitVec.ofNat 64 mv, nc := BitVec.ofNat 64 nc,
-              cur := cnf_ptr + BitVec.ofNat 64 j0, val := BitVec.ofNat 64 nc }
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hgt : mv_max_v.toNat < mv := by
-                  unfold dimacsBound at hmv_b; grind (instances := 0)
-                rw [show runKissatCheckModel bs valsBytes mv_max_v.toNat = false from by
-                  simp [runKissatCheckModel, hph, hgt]] at hQ
-                refine hQ 0#64 d0 m0 rfl (fun h => absurd h (by decide)) ?_
-                framecalc using hm0
-            · ftactic =>
-                have hle : mv ≤ mv_max_v.toNat := by
-                  unfold dimacsBound at hmv_b; grind (instances := 0)
-                have hrun :
-                    runKissatCheckModel bs valsBytes mv_max_v.toNat =
-                      checkClausesVals mv valsBytes nc (bs.drop j0) := by
-                  simp [runKissatCheckModel, hph, Nat.not_lt_of_ge hle, hdrop0]
-                rw [hrun] at hQ
-                refine wp_loop_inv (ts := [i64])
-                  (fun (i_bv, ()) mL =>
-                    ∃ (k j : Nat) (curVal : BitVec 64),
-                      k ≤ nc ∧ j ≤ bs.length ∧ i_bv = BitVec.ofNat 64 k ∧
-                      checkClausesVals mv valsBytes nc (bs.drop j0) =
-                        checkClausesVals mv valsBytes (nc - k) (bs.drop j) ∧
-                      (bytes cnf_ptr bs ⋆
-                        Eq ({ d0 with cur := cnf_ptr + BitVec.ofNat 64 j, val := curVal }.At
-                          d_ptr) ⋆ bytes vals_ptr valsBytes ⋆ R) mL)
-                  (fun (i_bv, ()) _ => nc - i_bv.toNat)
-                  (fun Jouter hOuter => ?_)
-                  (fun Jouter (i_bv, ()) mL ⟨k, j, curVal, hk_le, hjl, hi_eq, hchk, hmL⟩ hOuter =>
-                    ?_)
-                · sym =>
-                    fsteps
-                    ftactic =>
-                      refine ⟨0, j0, d0.val, Nat.zero_le _, hj0l, rfl, by simp, ?_⟩
-                      framecalc using hm0
-                · subst hi_eq
+  unfold Func.wp kissat_check_model_body
+  t_wp_unfold
+  c0_hcall hHdr
+  · refine ⟨d, bs, bytes vals_ptr valsBytes ⋆ R, rfl, hbound, by framecalc, ?_⟩
+    cases hph : parseHeader bs with
+    | none =>
+      rw [show runKissatCheckModel bs valsBytes mv_max_v.toNat = false from by
+        simp [runKissatCheckModel, hph]] at hQ
+      intro d' m' hm'
+      t_wp_unfold
+      refine hQ 0#64 d' m' rfl (fun h => absurd h (by decide)) ?_
+      framecalc using hm'
+    | some p =>
+      rcases p with ⟨mv, nc, rest⟩
+      intro j0 m0 hmv_b hnc_b hj0l hdrop0 hm0
+      dsimp only
+      let d0 : KissatDimacs :=
+        { mv := BitVec.ofNat 64 mv, nc := BitVec.ofNat 64 nc,
+          cur := cnf_ptr + BitVec.ofNat 64 j0, val := BitVec.ofNat 64 nc }
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            have hgt : mv_max_v.toNat < mv := by
+              unfold dimacsBound at hmv_b; grind (instances := 0)
+            rw [show runKissatCheckModel bs valsBytes mv_max_v.toNat = false from by
+              simp [runKissatCheckModel, hph, hgt]] at hQ
+            refine hQ 0#64 d0 m0 rfl (fun h => absurd h (by decide)) ?_
+            framecalc using hm0
+        · ftactic =>
+            have hle : mv ≤ mv_max_v.toNat := by
+              unfold dimacsBound at hmv_b; grind (instances := 0)
+            have hrun :
+                runKissatCheckModel bs valsBytes mv_max_v.toNat =
+                  checkClausesVals mv valsBytes nc (bs.drop j0) := by
+              simp [runKissatCheckModel, hph, Nat.not_lt_of_ge hle, hdrop0]
+            rw [hrun] at hQ
+            refine wp_loop_inv (ts := [i64])
+              (fun (i_bv, ()) mL =>
+                ∃ (k j : Nat) (curVal : BitVec 64),
+                  k ≤ nc ∧ j ≤ bs.length ∧ i_bv = BitVec.ofNat 64 k ∧
+                  checkClausesVals mv valsBytes nc (bs.drop j0) =
+                    checkClausesVals mv valsBytes (nc - k) (bs.drop j) ∧
+                  (bytes cnf_ptr bs ⋆
+                    Eq ({ d0 with cur := cnf_ptr + BitVec.ofNat 64 j, val := curVal }.At
+                      d_ptr) ⋆ bytes vals_ptr valsBytes ⋆ R) mL)
+              (fun (i_bv, ()) _ => nc - i_bv.toNat)
+              (fun Jouter hOuter => ?_)
+              (fun Jouter (i_bv, ()) mL ⟨k, j, curVal, hk_le, hjl, hi_eq, hchk, hmL⟩ hOuter =>
+                ?_)
+            · t_wp_unfold
+              exact hOuter (0#64, ()) m0 ⟨0, j0, d0.val, Nat.zero_le _, hj0l, rfl, by simp,
+                by framecalc using hm0⟩
+            ·
+                  subst hi_eq
                   rw [Blocks.get_here]; dsimp only
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
                         have hk_lt : k < nc := by
-                          unfold dimacsBound at hnc_b; dsimp only [d0] at *; grind (instances := 0)
+                          unfold dimacsBound at hnc_b
+                          have hhc : k % 2 ^ 64 < nc % 2 ^ 64 := by assumption
+                          omega
                         have hstep_chk :
                             checkClausesVals mv valsBytes nc (bs.drop j0) =
                               match checkClauseValsAux ((bs.drop j).length + 1)
@@ -271,9 +278,8 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
                             (fun Jinner hInner => ?_)
                             (fun Jinner (sat, ()) mI ⟨j', curVal', hjj', hj'l, hic, hmI⟩ hInner =>
                               ?_)
-                          · sym =>
-                              fsteps
-                              ftactic => exact ⟨j, curVal, Nat.le_refl _, hjl, rfl, hmL⟩
+                          · t_wp_unfold
+                            exact hInner (false, ()) mL ⟨j, curVal, Nat.le_refl _, hjl, rfl, hmL⟩
                           · rw [Blocks.get_here]; dsimp only
                             have hload_j' :
                                 (loadVal mI i64 (d_ptr + 16#64)).getD 0#64 =
@@ -307,7 +313,7 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
                                     rfl
                                   have hmv_eq : d0.mv.toNat = mv := by
                                     unfold dimacsBound at hmv_b; dsimp only [d0]
-                                    grind (instances := 0)
+                                    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
                                   rw [hmv_eq]
                                   cases hn : nextLitPure mv (bs.drop j') with
                                   | err =>
@@ -315,127 +321,152 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
                                     rw [hic] at hstep_chk
                                     rw [hstep_chk] at hQ
                                     intro cur' val' m' hm'
-                                    dsimp only
-                                    sym =>
-                                      fsteps
-                                      ftactic =>
-                                        refine hQ 0#64
-                                          { d0 with cur := cur', val := val' } m' rfl
-                                          (fun h => absurd h (by decide)) ?_
-                                        framecalc using hm'
+                                    t_wp_unfold
+                                    refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+                                    refine hQ 0#64
+                                      { d0 with cur := cur', val := val' } m' rfl
+                                      (fun h => absurd h (by decide)) ?_
+                                    framecalc using hm'
                                   | endClause rest' =>
                                     rw [hcva, hn] at hic; dsimp only at hic
                                     rw [hic] at hstep_chk
                                     intro j'' m'' hjj'' hj''l hdrop'' hm''
-                                    dsimp only
-                                    sym =>
-                                      fsteps
-                                      ftactic =>
-                                        refine ⟨j'', 0#64, hj''l, ?_, ?_⟩
-                                        · cases sat <;> simp [hstep_chk, hdrop'']
-                                        · framecalc using hm''
+                                    t_wp_unfold
+                                    refine ⟨fun h => absurd h (by decide), fun _ =>
+                                      ⟨fun _ => hBreak (sat, ()) m'' ⟨j'', 0#64, hj''l,
+                                        by cases sat <;> simp [hstep_chk, hdrop''],
+                                        by framecalc using hm''⟩, fun h => absurd rfl h⟩⟩
                                   | lit l rest' =>
                                     rw [hcva, hn] at hic; dsimp only at hic
                                     intro j'' m'' hl1 hl2 hjj'' hj''l hdrop'' hm''
-                                    dsimp only
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        refine wp_join_group (ts := [Ty.bool])
+                                    t_wp_unfold
+                                    refine ⟨fun h => absurd h (by decide), fun _ =>
+                                      ⟨fun h => absurd h (by decide), fun _ => ?_⟩⟩
+                                    have hl2 : l < 2 * dimacsBound := by
+                                      unfold dimacsBound at hmv_b; omega
+                                    have hlv : 2 * litVar l ≤ l := by unfold litVar; omega
+                                    have hvlt : 2 * litVar l < valsBytes.length := by omega
+                                    have hm_d'' : (Eq ({ d0 with
+                                        cur := cnf_ptr + BitVec.ofNat 64 j'',
+                                        val := BitVec.ofNat 64 l }.At d_ptr) ⋆
+                                        (bytes cnf_ptr bs ⋆ bytes vals_ptr valsBytes ⋆ R)) m'' := by
+                                      framecalc using hm''
+                                    have hm_v'' : (Eq (valsBytes.At vals_ptr) ⋆
+                                        (bytes cnf_ptr bs ⋆
+                                          Eq ({ d0 with
+                                            cur := cnf_ptr + BitVec.ofNat 64 j'',
+                                            val := BitVec.ofNat 64 l }.At d_ptr) ⋆ R)) m'' := by
+                                      change (bytes vals_ptr valsBytes ⋆ _) m''
+                                      framecalc using hm''
+                                    have hsh1 :
+                                        ((BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64) = 1 :=
+                                      rfl
+                                    refine ⟨BitVec.ofNat 64 l,
+                                      loadVal_dimacs_val _ _ _ m'' hm_d'', ?_⟩
+                                    refine ⟨BitVec.ofNat 8 (valsBytes[2 * litVar l]'hvlt).toNat,
+                                      ?_, ?_⟩
+                                    · rw [hsh1, bv_lit_var_addr hl2]
+                                      exact loadu8_At hvlt hvals_len hm_v''
+                                    refine wp_join_group (ts := [Ty.bool])
+                                      (fun (sat', ()) m_g =>
+                                        sat' = (sat || evalLitVals valsBytes l) ∧ m_g = m'')
+                                      ?_ ?_
+                                    · rintro _ ⟨sat', ⟨⟩⟩ m_g ⟨rfl, rfl⟩
+                                      rw [Blocks.get_here]
+                                      t_wp_unfold
+                                      refine hInner (sat || evalLitVals valsBytes l, ()) m_g ?_ ?_
+                                      · let d'' : KissatDimacs :=
+                                          { d0 with
+                                            cur := cnf_ptr + BitVec.ofNat 64 j'',
+                                            val := BitVec.ofNat 64 l }
+                                        have hload_j'' :
+                                            (loadVal m_g i64 (d_ptr + 16#64)).getD 0#64 =
+                                              cnf_ptr + BitVec.ofNat 64 j'' := by
+                                          have hl := loadVal_dimacs_cur d'' d_ptr
+                                            (bytes cnf_ptr bs ⋆
+                                              bytes vals_ptr valsBytes ⋆ R)
+                                            m_g (by framecalc using hm'')
+                                          rw [hl]; rfl
+                                        rw [hload_j', hload_j'']
+                                        have hadd_nat : ∀ x, x ≤ bs.length →
+                                            (cnf_ptr + BitVec.ofNat 64 x).toNat =
+                                              cnf_ptr.toNat + x := fun x hx => by
+                                          rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+                                            Nat.mod_eq_of_lt (by omega),
+                                            Nat.mod_eq_of_lt (by omega)]
+                                        have hle_j'' : cnf_ptr + BitVec.ofNat 64 j'' ≤
+                                            cnf_ptr + BitVec.ofNat 64 bs.length := by
+                                          rw [BitVec.le_def, hadd_nat j'' (by omega),
+                                            hadd_nat bs.length (Nat.le_refl _)]
+                                          omega
+                                        have hle_j' : cnf_ptr + BitVec.ofNat 64 j' ≤
+                                            cnf_ptr + BitVec.ofNat 64 bs.length := by
+                                          rw [BitVec.le_def, hadd_nat j' hj'l,
+                                            hadd_nat bs.length (Nat.le_refl _)]
+                                          omega
+                                        rw [BitVec.toNat_sub_of_le hle_j'',
+                                          BitVec.toNat_sub_of_le hle_j',
+                                          hadd_nat j'' (by omega), hadd_nat j' hj'l,
+                                          hadd_nat bs.length (Nat.le_refl _)]
+                                        omega
+                                      · have hic' :
+                                            checkClauseValsAux ((bs.drop j).length + 1)
+                                              mv valsBytes false (bs.drop j) =
+                                              checkClauseValsAux ((bs.drop j'').length + 1)
+                                                mv valsBytes
+                                                (sat || evalLitVals valsBytes l)
+                                                (bs.drop j'') := by
+                                          rw [hic, ← hdrop'']
+                                          exact checkClauseValsAux_fuel_irrel
+                                            (by simp only [List.length_drop]; omega)
+                                            (by simp only [List.length_drop]; omega)
+                                        refine ⟨j'', BitVec.ofNat 64 l, by omega, hj''l,
+                                          hic', ?_⟩
+                                        framecalc using hm''
+                                    · intro Js hJs
+                                      t_wp_unfold
+                                      refine ⟨fun hsign => ?_, fun hsign => ?_⟩
+                                      · refine wp_join_group (ts := [Ty.bool])
                                           (fun (sat', ()) m_g =>
-                                            sat' = (sat || evalLitVals valsBytes l) ∧ m_g = m'')
+                                            sat' = (sat || evalLitVals valsBytes l) ∧
+                                            m_g = m'')
                                           ?_ ?_
                                         · rintro _ ⟨sat', ⟨⟩⟩ m_g ⟨rfl, rfl⟩
-                                          rw [Blocks.get_here]; dsimp only
-                                          sym =>
-                                            fsteps
-                                            · ftactic =>
-                                                let d'' : KissatDimacs :=
-                                                  { d0 with
-                                                    cur := cnf_ptr + BitVec.ofNat 64 j'',
-                                                    val := BitVec.ofNat 64 l }
-                                                have hload_j'' :
-                                                    (loadVal m_g i64 (d_ptr + 16#64)).getD 0#64 =
-                                                      cnf_ptr + BitVec.ofNat 64 j'' := by
-                                                  have hl := loadVal_dimacs_cur d'' d_ptr
-                                                    (bytes cnf_ptr bs ⋆
-                                                      bytes vals_ptr valsBytes ⋆ R)
-                                                    m_g (by framecalc using hm'')
-                                                  rw [hl]; rfl
-                                                rw [hload_j', hload_j'']; grind (instances := 0)
-                                            · ftactic =>
-                                                have hic' :
-                                                    checkClauseValsAux ((bs.drop j).length + 1)
-                                                      mv valsBytes false (bs.drop j) =
-                                                      checkClauseValsAux ((bs.drop j'').length + 1)
-                                                        mv valsBytes
-                                                        (sat || evalLitVals valsBytes l)
-                                                        (bs.drop j'') := by
-                                                  rw [hic, ← hdrop'']
-                                                  exact checkClauseValsAux_fuel_irrel
-                                                    (by simp only [List.length_drop]; omega)
-                                                    (by simp only [List.length_drop]; omega)
-                                                refine ⟨j'', BitVec.ofNat 64 l, by omega, hj''l,
-                                                  hic', ?_⟩
-                                                framecalc using hm''
-                                        · intro Js hJs
-                                          sym =>
-                                            fsteps_nogrp
-                                            · ftactic =>
-                                                have hsign : BitVec.ofNat 64 l &&& 1#64 = 0#64 := by
-                                                  assumption
-                                                refine wp_join_group (ts := [Ty.bool])
-                                                  (fun (sat', ()) m_g =>
-                                                    sat' = (sat || evalLitVals valsBytes l) ∧
-                                                    m_g = m'')
-                                                  ?_ ?_
-                                                · rintro _ ⟨sat', ⟨⟩⟩ m_g ⟨rfl, rfl⟩
-                                                  rw [Blocks.get_here]; dsimp only
-                                                  exact hJs _ _ ⟨rfl, rfl⟩
-                                                · intro Js2 hJs2
-                                                  sym =>
-                                                    fsteps_nogrp
-                                                    · ftactic =>
-                                                        exact
-                                                          ⟨(Bool.or_true sat).symm.trans
-                                                            (sat_or_sgt valsBytes sat true hl1
-                                                              hmv_b (by omega) hsign _
-                                                              (by assumption) rfl), rfl⟩
-                                                    · ftactic =>
-                                                        exact
-                                                          ⟨(Bool.or_false sat).symm.trans
-                                                            (sat_or_sgt valsBytes sat false hl1
-                                                              hmv_b (by omega) hsign _
-                                                              (by assumption) rfl), rfl⟩
-                                            · ftactic =>
-                                                have hsign : ¬BitVec.ofNat 64 l &&& 1#64 = 0#64 :=
-                                                  by assumption
-                                                refine wp_join_group (ts := [Ty.bool])
-                                                  (fun (sat', ()) m_g =>
-                                                    sat' = (sat || evalLitVals valsBytes l) ∧
-                                                    m_g = m'')
-                                                  ?_ ?_
-                                                · rintro _ ⟨sat', ⟨⟩⟩ m_g ⟨rfl, rfl⟩
-                                                  rw [Blocks.get_here]; dsimp only
-                                                  exact hJs _ _ ⟨rfl, rfl⟩
-                                                · intro Js2 hJs2
-                                                  sym =>
-                                                    fsteps_nogrp
-                                                    · ftactic =>
-                                                        exact
-                                                          ⟨(Bool.or_true sat).symm.trans
-                                                            (sat_or_slt valsBytes sat true hl1
-                                                              hmv_b (by omega) hsign _
-                                                              (by assumption) rfl), rfl⟩
-                                                    · ftactic =>
-                                                        exact
-                                                          ⟨(Bool.or_false sat).symm.trans
-                                                            (sat_or_slt valsBytes sat false hl1
-                                                              hmv_b (by omega) hsign _
-                                                              (by assumption) rfl), rfl⟩
+                                          rw [Blocks.get_here]
+                                          exact hJs _ _ ⟨rfl, rfl⟩
+                                        · intro Js2 hJs2
+                                          t_wp_unfold
+                                          refine ⟨fun hlt => hJs2 (true, ()) m''
+                                              ⟨(Bool.or_true sat).symm.trans
+                                                (sat_or_sgt valsBytes sat true hl1
+                                                  hmv_b (by omega) hsign _ hlt rfl), rfl⟩,
+                                            fun hlt => hJs2 (sat, ()) m''
+                                              ⟨(Bool.or_false sat).symm.trans
+                                                (sat_or_sgt valsBytes sat false hl1
+                                                  hmv_b (by omega) hsign _ hlt rfl), rfl⟩⟩
+                                      · refine wp_join_group (ts := [Ty.bool])
+                                          (fun (sat', ()) m_g =>
+                                            sat' = (sat || evalLitVals valsBytes l) ∧
+                                            m_g = m'')
+                                          ?_ ?_
+                                        · rintro _ ⟨sat', ⟨⟩⟩ m_g ⟨rfl, rfl⟩
+                                          rw [Blocks.get_here]
+                                          exact hJs _ _ ⟨rfl, rfl⟩
+                                        · intro Js2 hJs2
+                                          t_wp_unfold
+                                          refine ⟨fun hlt => hJs2 (true, ()) m''
+                                              ⟨(Bool.or_true sat).symm.trans
+                                                (sat_or_slt valsBytes sat true hl1
+                                                  hmv_b (by omega) hsign _ hlt rfl), rfl⟩,
+                                            fun hlt => hJs2 (sat, ()) m''
+                                              ⟨(Bool.or_false sat).symm.trans
+                                                (sat_or_slt valsBytes sat false hl1
+                                                  hmv_b (by omega) hsign _ hlt rfl), rfl⟩⟩
                     · ftactic =>
                         have hk_eq : k = nc := by
-                          unfold dimacsBound at hnc_b; dsimp only [d0] at *; grind (instances := 0)
+                          unfold dimacsBound at hnc_b
+                          have hhc : ¬ k % 2 ^ 64 < nc % 2 ^ 64 := by assumption
+                          omega
                         subst hk_eq
                         rw [Nat.sub_self, checkClausesVals] at hchk
                         c0_hcall hSwc
@@ -463,7 +494,18 @@ public theorem detVibesatCheckModel_wp (Γ : Env) (ρ₁ : Placement)
                                     val := curVal } _ rfl (fun h => absurd h (by decide)) ?_
                                 framecalc
                             · ftactic =>
-                                have heq : j_end = bs.length := by grind (instances := 0)
+                                have heq : j_end = bs.length := by
+                                  have heqbv :
+                                      cnf_ptr + BitVec.ofNat 64 j_end =
+                                        cnf_ptr + BitVec.ofNat 64 bs.length := by assumption
+                                  have hn := congrArg BitVec.toNat heqbv
+                                  simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
+                                    Nat.mod_eq_of_lt (by omega : j_end < 2 ^ 64),
+                                    Nat.mod_eq_of_lt (by omega : bs.length < 2 ^ 64),
+                                    Nat.mod_eq_of_lt (by omega : cnf_ptr.toNat + j_end < 2 ^ 64),
+                                    Nat.mod_eq_of_lt
+                                      (by omega : cnf_ptr.toNat + bs.length < 2 ^ 64)] at hn
+                                  omega
                                 have hemp : (skipWsComments (bs.drop j)).isEmpty = true := by
                                   rw [← hdrop', heq, List.drop_length]; rfl
                                 rw [hemp] at hchk; rw [hchk] at hQ

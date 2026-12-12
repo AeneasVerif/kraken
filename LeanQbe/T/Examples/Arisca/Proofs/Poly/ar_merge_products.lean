@@ -24,7 +24,7 @@ meta import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyPhases
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk false
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
@@ -40,9 +40,9 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Src.Poly
 
-c0_subexpr! mergeProdHdrExpr from ar_merge_products_body at [callSkip]
+private c0_subexpr! mergeProdHdrExpr from ar_merge_products_body at [callSkip]
 
-c0_subexpr! mergeProdOuterExpr from ar_merge_products_body at
+private c0_subexpr! mergeProdOuterExpr from ar_merge_products_body at
   [callSkip, letSkip, loadSkip, letSkip, loadSkip,
    letSkip 5, loadSkip,
    letSkip 4, loadSkip, letSkip 4, loadSkip, letSkip 4, loadSkip,
@@ -51,7 +51,7 @@ c0_subexpr! mergeProdOuterExpr from ar_merge_products_body at
    letSkip 2, loadSkip, letSkip 3, loadSkip,
    letSkip, loadSkip, letSkip, loadSkip]
 
-c0_subexpr! mergeProdCurLoopExpr from ar_merge_products_body at
+private c0_subexpr! mergeProdCurLoopExpr from ar_merge_products_body at
   [callSkip, letSkip, loadSkip, letSkip, loadSkip,
    letSkip 5, loadSkip,
    letSkip 4, loadSkip, letSkip 4, loadSkip, letSkip 4, loadSkip,
@@ -61,7 +61,7 @@ c0_subexpr! mergeProdCurLoopExpr from ar_merge_products_body at
    letSkip, loadSkip, letSkip, loadSkip,
    entry, body 0, letSkip, jnzT, body 0]
 
-c0_subexpr! mergeProdQStepExpr from ar_merge_products_body at
+private c0_subexpr! mergeProdQStepExpr from ar_merge_products_body at
   [callSkip, letSkip, loadSkip, letSkip, loadSkip,
    letSkip 5, loadSkip,
    letSkip 4, loadSkip, letSkip 4, loadSkip, letSkip 4, loadSkip,
@@ -78,48 +78,11 @@ attribute [semireducible]
   mergeProdHdrExpr mergeProdOuterExpr mergeProdCurLoopExpr mergeProdQStepExpr
 end
 
-meta section
-private def isHeavyForOmega (ty : Lean.Expr) : Bool :=
-  let t := ty.consumeMData
-  (t.isForall && t.bindingBody!.hasLooseBVars) ||
-  Option.isSome (t.find? fun e =>
-    match e with
-    | .const nm _ =>
-      nm == ``Mem || nm == ``arCtxMem || nm == ``ArCtxState ||
-      nm == ``ArCtxLengthsOk || nm == ``array || nm == ``array64 ||
-      nm == ``MergeProdInv || nm == ``SigOk || nm == ``MasksOk ||
-      nm == ``strictIncBelow || nm == ``LeanQbe.T.wp || nm == ``LeanQbe.T.Func.wp
-    | _ => false)
-end
-
-local elab "fast_omega" : tactic => open Lean Meta Elab Tactic in withMainContext do
-  let mut g1 ← getMainGoal
-  let ty ← instantiateMVars (← g1.getType)
-  let lctx ← getLCtx
-  for d in lctx.decls.toList.reverse do
-    if let some d := d then
-      if !d.isImplementationDetail then
-        if (d.isLet && !ty.containsFVar d.fvarId) ||
-            ((← isProp d.type) && isHeavyForOmega d.type) then
-          if let some g2 ← observing? (g1.clear d.fvarId) then
-            g1 := g2
-  Lean.Elab.Tactic.replaceMainGoal [g1]
-  evalTactic (← `(tactic| omega))
-
-private theorem bv64_sw_mul4_eq (x : BitVec 32) :
-    BitVec.setWidth 64 x * 4 = BitVec.ofNat 64 (4 * x.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-    show (4 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide)), Nat.mul_comm,
-    Nat.mod_eq_of_lt (by have := x.isLt; omega)]
-
 private theorem arCtxState_with_tc_pc (s : ArCtxState) {tcV pcV : BitVec 32}
     (htc : s.tc = tcV) (hpc : s.pc = pcV) :
     s = { s with tc := tcV, pc := pcV } := by
   cases s; dsimp only at htc hpc; subst htc hpc; rfl
 
-set_option framecalc.foldPk true in
 private theorem merge_prod_load_hdr_wp (Γ : T.Env) {Q : Post []} {X : XPost}
     {cx : BitVec 64} {nb k : BitVec 32} {sSort : ArCtxState} {Rext : Mem 64 → Prop}
     {mS : Mem 64}

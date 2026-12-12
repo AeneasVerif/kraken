@@ -44,7 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 
 /-! ## 1. `tarjan_mark` Clear Loop -/
 
-public abbrev fbTmkClearExpr (wsortPtr tmkPtr : BitVec 64) (nv : BitVec 32)
+public noncomputable abbrev fbTmkClearExpr (wsortPtr tmkPtr : BitVec 64) (nv : BitVec 32)
     (K_after : Expr Val Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
   Expr.group (fun L : Tup Cont [[i32]] =>
     Blocks.cons (fun p : Tup Val [i32] =>
@@ -143,7 +143,7 @@ public theorem fb_tmk_clear_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
 
 /-! ## 2. Unit Commit Tail (`vals[unit]` → `set_inconsistent` or `kissat_assign_at_level`) -/
 
-public abbrev fbUnitCommitExpr (hp valsPtr : BitVec 64) (unit : BitVec 32) :
+public noncomputable abbrev fbUnitCommitExpr (hp valsPtr : BitVec 64) (unit : BitVec 32) :
     Expr Val Cont [Ty.bool] :=
   Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var unit, ())) fun p_1 =>
   Expr.let_ (Op.mk (OpCode.add i64) (Arg.var valsPtr, Arg.var p_1.fst, ())) fun p_2 =>
@@ -298,7 +298,7 @@ public theorem fb_unit_commit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
 
 /-! ## 3. Phase 1 Large Clause Loop (`@L853`) -/
 
-@[expose] public def fbPhase1LargeExpr (hp valsPtr arPtr wsortPtr tmkPtr : BitVec 64)
+@[expose] public noncomputable def fbPhase1LargeExpr (hp valsPtr arPtr wsortPtr tmkPtr : BitVec 64)
     (mv_s unit nv_in : BitVec 32) (ab_in : Bool) (w sz : BitVec 32)
     (L653 : Cont [i32, Ty.bool, Ty.bool, i32, i32]) : Expr Val Cont [Ty.bool] :=
   Expr.group (fun L853 : Tup Cont [[i32, i32, i32]] =>
@@ -400,7 +400,7 @@ public theorem fb_unit_commit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       Blocks.nil)
     fun L853 => Expr.jump L853.fst (Arg.var nv_in, Arg.imm 0, Arg.imm 0, ())
 
-public theorem fb_phase1_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+private theorem fb_phase1_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {L653 : Cont [i32, Ty.bool, Ty.bool, i32, i32]}
     {hp : BitVec 64} {h : FullHdr} {Fg : List (List Nat)}
     {vals : List (BitVec 8)} {ar wsort tmk : List (BitVec 32)}
@@ -674,7 +674,7 @@ public theorem fb_phase1_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
 
 /-! ## 4. Phase 1 Binary Entry Helper & Outer Scan Loop (`@L225`) -/
 
-@[expose] public def fbPhase1BinExpr (hp valsPtr wsortPtr tmkPtr : BitVec 64)
+@[expose] public noncomputable def fbPhase1BinExpr (hp valsPtr wsortPtr tmkPtr : BitVec 64)
     (mv_s nv_in j_in w : BitVec 32) (ab_in : Bool)
     (L25 : Cont [i32, Ty.bool, Ty.bool, i32]) (Js_446 : Cont [i32, Ty.bool, Ty.bool]) :
     Expr Val Cont [Ty.bool] :=
@@ -875,7 +875,7 @@ private theorem fb_phase1_bin_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 · ftactic => exact ⟨wsort, tmk, hws, htm, hnv_mv, hnv_cv, htreg, hm⟩
           · ftactic => exact ⟨wsort, tmk, hws, htm, hnv_mv, hnv_cv, htreg, hm⟩
 
-@[expose] public def fbPhase1LargeBranchExpr
+@[expose] public noncomputable def fbPhase1LargeBranchExpr
     (hp valsPtr arPtr wsortPtr tmkPtr : BitVec 64)
     (mv_s unit v24 nv_in j_in w : BitVec 32) (ab_in : Bool)
     (L25 : Cont [i32, Ty.bool, Ty.bool, i32]) (Js_446 : Cont [i32, Ty.bool, Ty.bool]) :
@@ -1025,7 +1025,8 @@ private theorem fb_phase1_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
           hL653 nv' u' k' ab' sat' ws' tm' m' hws' htm' hn1 hn2 hr'
             (fun ha hs hu q hq => hcov' ha hs hu q (by rw [hsz_eq]; exact hq)) hm')
 
-@[expose] public def fbPhase1Expr (hp valsPtr arPtr wsortPtr tmkPtr scrPtr : BitVec 64)
+@[expose] public noncomputable def fbPhase1Expr
+    (hp valsPtr arPtr wsortPtr tmkPtr scrPtr : BitVec 64)
     (mv_s unit side_off side_cnt side_mask v24 : BitVec 32)
     (L25 : Cont [i32, Ty.bool, Ty.bool, i32]) : Expr Val Cont [Ty.bool] :=
   Expr.group (fun L225 : Tup Cont [[i32, Ty.bool, i32]] =>

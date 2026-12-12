@@ -30,9 +30,6 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-local macro "c0_omega" : tactic =>
-  `(tactic| c0_grind [FC.C0Stepper.normIdx_toNat_OfNat])
-
 /-! ## 1. Truth-Table Bitmask & Framing Helpers -/
 
 private theorem litVal_cond_mask (g : Aig) (ρ : Nat → Bool) (lit : BitVec 32)

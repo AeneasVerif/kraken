@@ -656,7 +656,7 @@ private theorem ev_pack_tmp_vals {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
           ArrVals.get_set_ne (a := .tmp_lits) (b := a) vs (fun h' => ha (by subst h'; simp)) t]
   rwa [heq] at hm2
 
-private def evTag0DedupAst {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def evTag0DedupAst {V : Ty → Type} {L : List Ty → Type}
     (h g ctrl_off ld1 ld3 : V i64) (next_ep p16_0 p233_0 ld8 p543_2 : V i32)
     (p543_1 : V .bool) (J645 : L [i32, .bool, .bool, .bool]) : Expr V L [i64] :=
   .group (sig := [[.bool, i32, i32]])

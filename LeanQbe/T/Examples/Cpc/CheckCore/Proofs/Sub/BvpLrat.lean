@@ -30,10 +30,8 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
-public section
-
 /-- All 18 functions of `cpc_sub_bvp_lrat_fns` satisfy `subBvpLratSpecs` (`<= std3`). -/
-theorem cpcSubBvpLrat_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
+public theorem cpcSubBvpLrat_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
     (hV : Γ.Sat specs) (hR : Γ.Sat rulesSpecs) (hC : Γ.Sat subCcLfkSpecs)
     (hB : Γ.Sat subBvpLratSpecs) :
     TableImpl Γ cpc_sub_bvp_lrat_fns subBvpLratSpecs :=
@@ -86,7 +84,5 @@ theorem cpcSubBvpLrat_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
 #assert_std3 cpcSubBvpLrat_tableImpl
 #assert_std3 cpc_check_sub_bvp_wp
 #assert_std3 cpc_check_sub_lrat_wp
-
-end
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub

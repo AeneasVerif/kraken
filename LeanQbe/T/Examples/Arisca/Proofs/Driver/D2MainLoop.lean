@@ -437,19 +437,6 @@ private c0_subexpr! mainOddSub from Src.Driver.arisca_check_aig_body at
    to_jnz, jnzT, to_jnz, jnzF, entry, to_jnz, jnzF,
    letSkip 1, loadSkip 1, letSkip 2]
 
-local elab "subst_set_eqs" : tactic => open Lean Meta Elab Tactic in do
-  let mut progress := true
-  while progress do
-    progress := ← (← getMainGoal).withContext do
-      for d in (← getLCtx) do
-        if !d.isImplementationDetail then
-          if let some (_, lhs, rhs) := (← instantiateMVars d.type).eq? then
-            if lhs.isFVar && rhs.isAppOf ``List.set then
-              if let some g' ← observing? (Lean.Meta.subst (← getMainGoal) d.fvarId) then
-                replaceMainGoal [g']
-                return true
-      return false
-
 private theorem main_odd_flip_branch (Γ : LeanQbe.T.Env)
     (hApply : ∀ xs m Q X, arApplySpec xs m Q X → Γ "ar_apply" [i64, i32] [.bool] xs m Q X)
     (hCneg : ∀ xs m Q X, arCnegSpec xs m Q X →

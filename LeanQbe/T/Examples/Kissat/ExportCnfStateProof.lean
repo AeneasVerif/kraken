@@ -37,14 +37,11 @@ import Kraken.Separation
 
 Proves (`0` `import all`, `0` `@[expose]` on theorems/lemmas, `<= std3`,
 `0` legacy `Proof.*` imports):
-1. Pure clause extraction from `(h : FullHdr, vs : ArrVals)` (`exportTrailUnitClauses`,
+1. Re-exports from `ExportCnfStatePure.lean` the pure clause extraction (`exportTrailUnitClauses`,
    `exportBinSliceClauses`, `exportBinClauses`, `exportArenaClauses`, `exportStateClauses`,
    `exportStateBytes`), exact size/byte-length bounds (`< 2^31` clauses, `< 2^36` bytes — zero
-   64-bit overflow), and semantic soundness:
-   - `exportStateBytes_sound`: under `CoreWitnessInv F0 F_cur h vs` at level 0,
-     `parseDimacs (exportStateBytes h vs) = some cnfOut` and `cnfOut.Unsat → F0.Unsat`.
-   - `exportStateBytes_sound_dimacs`: 1-based input `cnfIn` corollary
-     (`cnfOut.Unsat → cnfIn.Unsat`).
+   64-bit overflow), and semantic soundness (`exportStateBytes_sound`,
+   `exportStateBytes_sound_dimacs`).
 2. `XPost`-polymorphic parametric `(Γ : Env)` WP proofs for all five C0 functions:
    - `kissat_export_arena_next_wp`
    - `kissat_export_trail_units_wp`

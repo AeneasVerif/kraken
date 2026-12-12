@@ -58,6 +58,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Clause
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 
+
 /-! ## 1. Pure & Heap Helpers -/
 
 private theorem ev_carve_scr_tl {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
@@ -431,7 +432,7 @@ private theorem ev_finish_join_wp (Γ : Env)
 
 /-! ## 3. Raw-Extraction Mode (`is_raw_ext`, `ev_raw_ext_wp`) -/
 
-private abbrev evRawExtTag0Expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev evRawExtTag0Expr {V : Ty → Type} {L : List Ty → Type}
     (g scrPtr tmpPtr : V i64) (raw_lhs eff_a : V i32)
     (J336 : L [i32, .bool, .bool]) : Expr V L [i64] :=
   .group (sig := [[]]) (fun (_J338, ()) => .cons (fun () =>
@@ -672,7 +673,7 @@ private theorem ev_raw_ext_tag0_wp (Γ : Env)
           fsteps_nogrp
           ftactic => exact ⟨tmps, htl_s', hperm', hlt_s, hms⟩
 
-private abbrev evRawExtTag2BodyExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev evRawExtTag2BodyExpr {V : Ty → Type} {L : List Ty → Type}
     (hp g ctrl64 scrPtr tmpPtr : V i64) (next_ep raw_lhs ld344 : V i32)
     (J338 : L [i32, .bool, .bool]) : Expr V L [i64] :=
   evLdK32 tmpPtr 1 fun ld348 =>
@@ -740,7 +741,7 @@ private abbrev evRawExtTag2BodyExpr {V : Ty → Type} {L : List Ty → Type}
       .jump J358 (.var v361, (.var ld352, (.var ld348, ()))) ) (
       .jump J358 (.var ld344, (.var ld348, (.var ld352, ()))) ) ) )
 
-private abbrev evRawExtTag2Expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev evRawExtTag2Expr {V : Ty → Type} {L : List Ty → Type}
     (hp g ctrl64 scrPtr tmpPtr : V i64) (next_ep raw_lhs : V i32)
     (J338 : L [i32, .bool, .bool]) : Expr V L [i64] :=
   evLdK32 tmpPtr 0 fun ld344 =>
@@ -1034,7 +1035,7 @@ private theorem ev_ht_remove_pre_wp (Γ : Env)
         intro idx hi; change scr'[idx]? = vs.scratch_buf[idx]?; exact hfr idx (Or.inl hi)
       exact hk _ m' htmp_eq hsc_pre hok' hm_pack
 
-private abbrev evHtRemoveGarbExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev evHtRemoveGarbExpr {V : Ty → Type} {L : List Ty → Type}
     (hp g ht64 sz64 scrPtr : V i64) (mword gtype eff_a : V i32) : Expr V L [i64] :=
   .let_ ⟨.zext 32 64, (.var gtype, ())⟩ fun (v1, ()) =>
   .let_ ⟨.sext 32 64, (.imm 32, ())⟩ fun (v2, ()) =>
@@ -1132,7 +1133,7 @@ private theorem ev_ht_remove_garb_ret0 (Γ : Env)
       exact ev_ht_remove_garb_call_wp Γ hHtRemove hht_o hht_s hg_ht
         ((ev_tag_arity_lo gtype eff_a) ▸ heff_mv) hmw hok hm0 hQ_all
 
-private abbrev evScanLoopExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev evScanLoopExpr {V : Ty → Type} {L : List Ty → Type}
     (tmpPtr valPtr : V i64) (eff_a : V i32) (J436 : L []) : Expr V L [i64] :=
   .group (sig := [[.bool, i32]]) (fun (_J437, ()) => .cons (fun (p0, (_p1, ())) =>
     .jnz (.var p0) (.jump J436 ()) (.ret (.imm 4, ()))) .nil) fun (J437, ()) =>
@@ -1191,7 +1192,7 @@ private theorem ev_scan_loop_wp (Γ : Env)
                   exact ⟨by rw [show (k + 1 : BitVec 32).toNat = k.toNat + 1 from hk1]; omega, rfl⟩
         · ftactic => rfl)
 
-private abbrev evScanModeExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev evScanModeExpr {V : Ty → Type} {L : List Ty → Type}
     (tmpPtr : V i64) (eff_a mode : V i32) (J436 : L []) : Expr V L [i64] :=
   .group (sig := [[.bool, i32]]) (fun (_J537, ()) => .cons (fun (p0, (_p1, ())) =>
     .jnz (.var p0) (.jump J436 ()) (.ret (.imm 4, ()))) .nil) fun (J537, ()) =>
@@ -1239,7 +1240,7 @@ private theorem ev_scan_mode_wp (Γ : Env)
         · ftactic => exact ⟨by bv_omega, rfl⟩
         · ftactic => rfl)
 
-private abbrev evNormalDispatchExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev evNormalDispatchExpr {V : Ty → Type} {L : List Ty → Type}
     (hp g ht64 sz64 ctrl64 scrPtr tmpPtr valPtr : V i64)
     (next_ep arity gtype eff_a raw_lhs mode dst_lit : V i32) (is_simp : V .bool)
     (J335 : L [i32, i32, i32, .bool, .bool, .bool]) : Expr V L [i64] :=

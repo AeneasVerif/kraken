@@ -76,7 +76,7 @@ private abbrev fbLargeJoinInv (h : FullHdr) (vals : List (BitVec 8))
 
 /-! ## 1. Phase 2 Large Clause Loop (`@L1068`) -/
 
-@[expose] public def fbPhase2LargeExpr (valsPtr arPtr tmkPtr tmpPtr : BitVec 64)
+@[expose] public noncomputable def fbPhase2LargeExpr (valsPtr arPtr tmkPtr tmpPtr : BitVec 64)
     (nv unit v24 w sz : BitVec 32) (all_ok : Bool)
     (L868 : Cont [Ty.bool, Ty.bool, i32, i32]) : Expr Val Cont [Ty.bool] :=
   Expr.group (fun L1068 : Tup Cont [[i32, i32]] =>
@@ -204,7 +204,7 @@ private theorem fb_large_push_meta {h : FullHdr} {vals : List (BitVec 8)}
     · refine Or.inr (Or.inr ⟨u1.toNat, by rw [hu1_toNat]; omega, ?_⟩)
       rw [hpk, List.getElem?_set_self (by omega), Option.getD_some, hlit_get]; exact hmap.2
 
-public theorem fb_phase2_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+private theorem fb_phase2_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {L868 : Cont [Ty.bool, Ty.bool, i32, i32]}
     {h : FullHdr} {Fg : List (List Nat)}
     {vals : List (BitVec 8)} {ar wsort tmk tmp : List (BitVec 32)}
@@ -392,7 +392,7 @@ private abbrev fbPhase2State (hp : BitVec 64) (F : BitVec 64 → FullHdr → Mem
 
 /-! ## 2. Phase 2 Binary & Large Branch Helpers -/
 
-@[expose] public def fbPhase2BinExpr (hp valsPtr tmkPtr tmpPtr : BitVec 64)
+@[expose] public noncomputable def fbPhase2BinExpr (hp valsPtr tmkPtr tmpPtr : BitVec 64)
     (nv j w : BitVec 32) (all_ok : Bool)
     (L241 : Cont [i32, Ty.bool]) (Js_3 : Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
   Expr.let_ (Op.mk (OpCode.and i32) (Arg.var w, Arg.imm 2147483647, ())) fun p39 =>
@@ -600,7 +600,8 @@ private theorem fb_phase2_bin_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                   hJs_4 (true, ()) m' ⟨rfl, tmp', gu', scr', hs', hm'⟩)
           · ftactic => exact ⟨rfl, tmp1, gu1, scr1, hs, hm⟩
 
-@[expose] public def fbPhase2LargeBranchExpr (hp valsPtr arPtr tmkPtr tmpPtr : BitVec 64)
+@[expose] public noncomputable def fbPhase2LargeBranchExpr
+    (hp valsPtr arPtr tmkPtr tmpPtr : BitVec 64)
     (nv unit v24 j w : BitVec 32) (all_ok : Bool)
     (L241 : Cont [i32, Ty.bool]) (Js_3 : Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
   Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var w, ())) fun p39 =>
@@ -745,7 +746,8 @@ private theorem fb_phase2_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
 
 /-! ## 3. Phase 2 Outer Scan Loop (`@L441`) -/
 
-@[expose] public def fbPhase2Expr (hp valsPtr arPtr tmkPtr tmpPtr scrPtr : BitVec 64)
+@[expose] public noncomputable def fbPhase2Expr
+    (hp valsPtr arPtr tmkPtr tmpPtr scrPtr : BitVec 64)
     (nv unit side_off side_cnt side_mask v24 : BitVec 32)
     (L241 : Cont [i32, Ty.bool]) : Expr Val Cont [Ty.bool] :=
   Expr.group (fun L441 : Tup Cont [[i32, Ty.bool]] =>
@@ -960,7 +962,7 @@ public theorem fb_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
 
 /-! ## 4. Solve & Clear Tail (`@L241`) -/
 
-@[expose] public def fbTailExpr (hp valsPtr wsortPtr tmkPtr : BitVec 64)
+@[expose] public noncomputable def fbTailExpr (hp valsPtr wsortPtr tmkPtr : BitVec 64)
     (nv unit : BitVec 32) (all_ok : Bool) : Expr Val Cont [Ty.bool] :=
   fbTmkClearExpr wsortPtr tmkPtr nv
     (Expr.jnz (Arg.imm all_ok)

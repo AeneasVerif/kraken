@@ -482,6 +482,12 @@ public theorem kissat_has_ternary_wp (Γ : Env) :
                                   simpa only [Nat.add_sub_cancel_left] using
                                     hwat.slices scan.toNat hsc_lt⟩
                           · intro Js_1 p ⟨hp_ge, hp_le, hsl⟩ ih
+                            obtain ⟨R_ht, hm_ht⟩ : ∃ R_ht : Mem 64 → Prop,
+                                (array (t := i8) h.values vs.values ⋆
+                                  array (t := i32) h.arena vs.arena ⋆
+                                  array (t := i32) h.watch_stk vs.watch_stk ⋆ R_ht) m0 :=
+                              ⟨_, by framecalc using hmem0⟩
+                            clear hmem0
                             rw [Blocks.get_here]; dsimp only
                             have hlt_w : p < vs.watch_stk.length ∨ p = off + mnN := by omega
                             have hp1_n : (BitVec.ofNat 64 p).toNat + BitVec.toNat (1 : BitVec 64) =

@@ -25,6 +25,7 @@ Shared `bbCoreModule` membership, byte/header conversion helpers, `Env.ofModule`
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
@@ -49,14 +50,12 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Driver
 
 /-! ## 1. `bbCoreModule` Membership, Byte/Header Helpers, & `Env.ofModule` Bridges -/
 
-public section
-
 /-- Read a little-endian `u64` word from byte list `bs` at byte offset `off`. -/
-@[expose] def loadWord64LE (bs : List UInt8) (off : Nat) : BitVec 64 :=
+@[expose] public def loadWord64LE (bs : List UInt8) (off : Nat) : BitVec 64 :=
   BitVec.ofInt 64 (Int.ofBytes ((bs.drop off).take 8))
 
-theorem bbCoreModule_externs : bbCoreModule.externs = [] := rfl
-theorem bbCoreModule_exits : bbCoreModule.exits = [] := rfl
+private theorem bbCoreModule_externs : bbCoreModule.externs = [] := rfl
+private theorem bbCoreModule_exits : bbCoreModule.exits = [] := rfl
 
 private theorem bbCoreFns_decomp :
     bbCoreModule.fns = Validate.fns ++ Aig.fns ++ Tseitin.fns ++ OpsCore.fns ++
@@ -68,10 +67,10 @@ private theorem bbCoreFns_decomp :
     rw [List.dropLast_eq_take]; rfl
   rw [ht]
 
-theorem mem_bbCore_validate : Validate.fns[3] ∈ bbCoreModule.fns := by
+public theorem mem_bbCore_validate : Validate.fns[3] ∈ bbCoreModule.fns := by
   rw [bbCoreFns_decomp]; simp [List.mem_append]
 
-theorem mem_bbCore_initWorkspace : Driver.fns[5] ∈ bbCoreModule.fns := by
+public theorem mem_bbCore_initWorkspace : Driver.fns[5] ∈ bbCoreModule.fns := by
   rw [bbCoreFns_decomp]
   refine List.mem_append_right _ ?_
   have hd : Driver.fns.take 6 =
@@ -79,7 +78,7 @@ theorem mem_bbCore_initWorkspace : Driver.fns[5] ∈ bbCoreModule.fns := by
        Driver.fns[4], Driver.fns[5]] := rfl
   rw [hd]; simp
 
-theorem mem_bbCore_evalProgram : Driver.fns[4] ∈ bbCoreModule.fns := by
+public theorem mem_bbCore_evalProgram : Driver.fns[4] ∈ bbCoreModule.fns := by
   rw [bbCoreFns_decomp]
   refine List.mem_append_right _ ?_
   have hd : Driver.fns.take 6 =
@@ -87,13 +86,13 @@ theorem mem_bbCore_evalProgram : Driver.fns[4] ∈ bbCoreModule.fns := by
        Driver.fns[4], Driver.fns[5]] := rfl
   rw [hd]; simp
 
-theorem mem_bbCore_coiMark : Tseitin.fns[0] ∈ bbCoreModule.fns := by
+public theorem mem_bbCore_coiMark : Tseitin.fns[0] ∈ bbCoreModule.fns := by
   rw [bbCoreFns_decomp]; simp [List.mem_append]
 
-theorem mem_bbCore_dimacsWrite : Tseitin.fns[7] ∈ bbCoreModule.fns := by
+public theorem mem_bbCore_dimacsWrite : Tseitin.fns[7] ∈ bbCoreModule.fns := by
   rw [bbCoreFns_decomp]; simp [List.mem_append]
 
-theorem bvSolveBytesFn_eq :
+public theorem bvSolveBytesFn_eq :
     bvSolveBytesFn = ⟨"bv_solve_bytes", [i64, i64, i64, i64, i64], [i64],
       Driver.bv_solve_bytes_body⟩ := by
   have hne : Driver.fns ≠ [] := by intro h; simp [Driver.fns, Driver.driver_fns] at h
@@ -108,16 +107,16 @@ theorem bvSolveBytesFn_eq :
     exact haux bitblastFns bitblastFns_ne_nil (by unfold bitblastFns; simp only)
   rw [h1]; rfl
 
-theorem bv64_add_ofNat_toNat_local {a : BitVec 64} {n : Nat} (h : a.toNat + n < 2 ^ 64) :
+public theorem bv64_add_ofNat_toNat_local {a : BitVec 64} {n : Nat} (h : a.toNat + n < 2 ^ 64) :
     (a + BitVec.ofNat 64 n).toNat = a.toNat + n := by
   rw [BitVec.toNat_add, BitVec.toNat_ofNat]
   rw [Nat.mod_eq_of_lt (by omega : n < 2 ^ 64), Nat.mod_eq_of_lt h]
 
-theorem bv64_sub_toNat_local {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
+private theorem bv64_sub_toNat_local {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat :=
   BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
 
-theorem bv64_sub_max_contra (w c : BitVec 64)
+public theorem bv64_sub_max_contra (w c : BitVec 64)
     (h : ((18446744073709551615 - w).ult c) = true) (hlt : w.toNat + c.toNat < 2 ^ 64) :
     False := by
   have hw := w.isLt
@@ -128,7 +127,7 @@ theorem bv64_sub_max_contra (w c : BitVec 64)
   simp only [BitVec.ult, decide_eq_true_eq, hsub] at h
   omega
 
-theorem bv64_pad_zero_of_dvd {w : BitVec 64} (hdvd : 64 ∣ w.toNat) :
+public theorem bv64_pad_zero_of_dvd {w : BitVec 64} (hdvd : 64 ∣ w.toNat) :
     ((8 : BitVec 64) - (w &&& (7 : BitVec 64))) &&& (7 : BitVec 64) = 0#64 := by
   have hm : (w &&& (7 : BitVec 64)).toNat = w.toNat % 8 := by
     rw [BitVec.toNat_and, show (7 : BitVec 64).toNat = 7 from rfl]
@@ -137,7 +136,7 @@ theorem bv64_pad_zero_of_dvd {w : BitVec 64} (hdvd : 64 ∣ w.toNat) :
   have hzero : w &&& (7 : BitVec 64) = 0#64 := BitVec.eq_of_toNat_eq (by rw [hm, h8]; rfl)
   rw [hzero, BitVec.sub_zero]; decide
 
-theorem toBytes8_ofInt_ofBytes {bs : List UInt8} (h8 : bs.length = 8) :
+public theorem toBytes8_ofInt_ofBytes {bs : List UInt8} (h8 : bs.length = 8) :
     Int.toBytes 8 (BitVec.ofInt 64 (Int.ofBytes bs)).toInt = bs := by
   have hmod : (Int.ofBytes bs).bmod (2 ^ 64) % (2 ^ 64 : Nat) =
       Int.ofBytes bs % (2 ^ 64 : Nat) := Int.bmod_emod
@@ -147,7 +146,7 @@ theorem toBytes8_ofInt_ofBytes {bs : List UInt8} (h8 : bs.length = 8) :
     ← show (2 : Int) ^ (8 * 8) = ((2 ^ 64 : Nat) : Int) from by decide,
     ← Int.take, Int.toBytes_emod, ← h8, Int.toBytes_ofBytes_all]
 
-theorem store_bytes_u64_head {a v : BitVec 64} {bs : List UInt8}
+public theorem store_bytes_u64_head {a v : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (h8 : 8 ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64)
     (hm : (bytes a bs ⋆ R) m) :
     storeOk m i64 a ∧
@@ -171,7 +170,7 @@ theorem store_bytes_u64_head {a v : BitVec 64} {bs : List UInt8}
         show (toBits i64 w0 : BitVec 64) = w0 from rfl, BitVec.setWidth_eq]
     rw [h1, htb]
   have hm_cell : (cell64 a w0 ⋆ (bytes (a + 8#64) (bs.drop 8) ⋆ R)) m := by
-    rw [hsp] at hm; rw [← hcell0]; framecalc using hm
+    rw [hsp] at hm; rw [← hcell0]; exact sep_cast hm (by ac_rfl)
   obtain ⟨hok, hm'⟩ := store_cell64 v hm_cell
   refine ⟨hok, ?_⟩
   have he2 := Mem.At_append_sep (Int.toBytes 8 v.toInt) (bs.drop 8) a
@@ -188,13 +187,13 @@ theorem store_bytes_u64_head {a v : BitVec 64} {bs : List UInt8}
     rw [h1]
   rw [hc_at] at hm'
   have hm_j : ((bytes a (Int.toBytes 8 v.toInt) ⋆ bytes (a + 8#64) (bs.drop 8)) ⋆ R)
-      (storeMem m i64 a v) := by framecalc using hm'
+      (storeMem m i64 a v) := sep_cast hm' (by ac_rfl)
   change ((Eq ((Int.toBytes 8 v.toInt).At a) ⋆ Eq ((bs.drop 8).At (a + 8#64))) ⋆ R)
     (storeMem m i64 a v) at hm_j
   rw [← he2] at hm_j
   exact hm_j
 
-theorem bvHdrBytes_take8 (s : BVHdrState) :
+public theorem bvHdrBytes_take8 (s : BVHdrState) :
     (bvHdrBytes s).take 8 = Int.toBytes 8 s.work_base.toInt := by
   unfold bvHdrBytes BVHdrState.u64s bytesOf
   simp only [List.flatMap_cons, toBits, Ty.bytes, Ty.size]
@@ -203,40 +202,40 @@ theorem bvHdrBytes_take8 (s : BVHdrState) :
   rw [hsw, List.append_assoc, List.append_assoc]
   exact List.take_left' (Int.toBytes_length 8 _)
 
-theorem bytes_append_join {a : BitVec 64} {xs ys : List UInt8}
+public theorem bytes_append_join {a : BitVec 64} {xs ys : List UInt8}
     (hfit : xs.length + ys.length ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys ⋆ R) m) :
     (bytes a (xs ++ ys) ⋆ R) m := by
   have he := Mem.At_append_sep xs ys a hfit
-  have hm' : ((bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys) ⋆ R) m := by
-    framecalc using hm
+  have hm' : ((bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys) ⋆ R) m :=
+    sep_cast hm (by ac_rfl)
   change ((Eq (xs.At a) ⋆ Eq (ys.At (a + BitVec.ofNat 64 xs.length))) ⋆ R) m at hm'
   rw [← he] at hm'
   exact hm'
 
-theorem mem_sep_assoc_3 {A B C : Mem 64 → Prop} {m a b c : Mem 64}
+public theorem mem_sep_assoc_3 {A B C : Mem 64 → Prop} {m a b c : Mem 64}
     (hu : m = a.union (b.union c)) (h0 : a.inter (b.union c) = ∅) (h12 : b.inter c = ∅)
-    (ha : A a) (hb : B b) (hc : C c) : (A ⋆ B ⋆ C) m := by
-  have h : (A ⋆ (B ⋆ C)) m :=
+    (ha : A a) (hb : B b) (hc : C c) : (A ⋆ B ⋆ C) m :=
+  let h : (A ⋆ (B ⋆ C)) m :=
     sep_iff.mpr ⟨a, b.union c, hu.symm, h0, ha, sep_iff.mpr ⟨b, c, rfl, h12, hb, hc⟩⟩
-  framecalc using h
+  sep_cast h (by ac_rfl)
 
-theorem eq_sep_eq_unique {a b m m' : Mem 64}
+public theorem eq_sep_eq_unique {a b m m' : Mem 64}
     (h1 : (Eq a ⋆ Eq b) m) (h2 : (Eq a ⋆ Eq b) m') : m' = m := by
   obtain ⟨_, _, hu1, _, rfl, rfl⟩ := sep_iff.mp h1
   obtain ⟨_, _, hu2, _, rfl, rfl⟩ := sep_iff.mp h2
   rw [← hu1, ← hu2]
 
-theorem eq_frame_extract {m_sub : Mem 64} {P F : Mem 64 → Prop} {m : Mem 64}
+public theorem eq_frame_extract {m_sub : Mem 64} {P F : Mem 64 → Prop} {m : Mem 64}
     (hP : P m_sub) (hF : (Eq m_sub ⋆ F) m) : (P ⋆ F) m :=
   sep_mono (fun _ h => h ▸ hP) hF
 
-theorem sep_split_sub {P Q R : Mem 64 → Prop} {m : Mem 64} (hm : ((P ⋆ Q) ⋆ R) m) :
+public theorem sep_split_sub {P Q R : Mem 64 → Prop} {m : Mem 64} (hm : ((P ⋆ Q) ⋆ R) m) :
     ∃ m_sub m_rest, (Eq m_sub ⋆ Eq m_rest) m ∧ (P ⋆ Q) m_sub ∧ R m_rest := by
   obtain ⟨a, b, hu, hd, hpq, hr⟩ := sep_iff.mp hm
   exact ⟨a, b, sep_iff.mpr ⟨a, b, hu, hd, rfl, rfl⟩, hpq, hr⟩
 
-theorem env_ofModule_bbCore_interpFn {fn : Fn} (hfn : fn ∈ bbCoreModule.fns)
+public theorem env_ofModule_bbCore_interpFn {fn : Fn} (hfn : fn ∈ bbCoreModule.fns)
     {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs}
     (hwp : Func.wp (Env.ofModule bbCoreModule bbCoreAtEnv) fn.body xs m Q
       (fun _ _ _ _ => False)) :
@@ -255,7 +254,7 @@ private theorem bbCoreSpecTable_sigs_eq :
   rw [bbCoreFns_decomp]
   simp only [bbCoreSpecTable, List.map_append, List.append_assoc, hV, hA, hT, hC, hS, hD, hR]
 
-theorem env_ofModule_bbCore_has_row {e : SpecEntry}
+public theorem env_ofModule_bbCore_has_row {e : SpecEntry}
     (he : e ∈ bbCoreSpecTable) (hx : e.spec.XFree) :
     (Env.ofModule bbCoreModule bbCoreAtEnv).Has e.name e.spec := by
   intro xs m Q X h
@@ -265,7 +264,7 @@ theorem env_ofModule_bbCore_has_row {e : SpecEntry}
     exact List.mem_map_of_mem he
   exact ⟨hsig, Env.ofTable_of_mem he bbCoreSpecTable_nodup (hx xs m Q X _ h)⟩
 
-theorem bvBlastMemAt_to_region_bytes {hp : BitVec 64} {cfg : BVWorkspaceCfg}
+public theorem bvBlastMemAt_to_region_bytes {hp : BitVec 64} {cfg : BVWorkspaceCfg}
     {hdr : BVHdrState} {ab so : List (BitVec 32)} {aw : List (BitVec 64)}
     {ht lp : List (BitVec 32)} {m : Mem 64}
     (hok : BVWorkspaceOkGen false cfg hdr ab so aw ht lp)
@@ -289,7 +288,7 @@ theorem bvBlastMemAt_to_region_bytes {hp : BitVec 64} {cfg : BVWorkspaceCfg}
       (array (t := i32) cfg.lits_ptr lp ⋆
       region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
         (cfg.lits_bytes - 4 * cfg.lits_cap))))))))) m := by
-    unfold bvBlastMemAt at hm; framecalc using hm
+    unfold bvBlastMemAt at hm; exact sep_cast hm (by ac_rfl)
   have r1 : ∀ f, (array (t := i32) cfg.lits_ptr lp ⋆
       region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
         (cfg.lits_bytes - 4 * cfg.lits_cap)) f →
@@ -384,7 +383,7 @@ theorem bvBlastMemAt_to_region_bytes {hp : BitVec 64} {cfg : BVWorkspaceCfg}
   obtain ⟨dataBs, hlen, hm_b⟩ := region_sep_elim h5
   exact ⟨dataBs, hlen, by framecalc using hm_b⟩
 
-theorem bvCoiMemDataAt_to_region_bytes {hp dataBase aigPtr marksPtr : BitVec 64}
+private theorem bvCoiMemDataAt_to_region_bytes {hp dataBase aigPtr marksPtr : BitVec 64}
     {dataAvail : Nat} {hdr : BVHdrState} {aigUsed : List (BitVec 64)} {marks : List UInt8}
     {m : Mem 64}
     (hfit : dataBase.toNat + dataAvail < 2 ^ 64)
@@ -407,7 +406,7 @@ theorem bvCoiMemDataAt_to_region_bytes {hp dataBase aigPtr marksPtr : BitVec 64}
         (bytes marksPtr marks ⋆
          region (marksPtr + BitVec.ofNat 64 marks.length)
            (dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length)))))) m := by
-    unfold bvCoiMemDataAt at hm; framecalc using hm
+    unfold bvCoiMemDataAt at hm; exact sep_cast hm (by ac_rfl)
   have r1 : ∀ f, (bytes marksPtr marks ⋆
       region (marksPtr + BitVec.ofNat 64 marks.length)
         (dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length))) f →
@@ -435,11 +434,11 @@ theorem bvCoiMemDataAt_to_region_bytes {hp dataBase aigPtr marksPtr : BitVec 64}
   have h1 := sep_mono_r (fun _ h => sep_mono_r (fun _ h => sep_mono_r r1 h) h) hm1
   have h2 := sep_mono_r (fun _ h => sep_mono_r r2 h) h1
   have h3 := sep_mono_r r3 h2
-  have h4 : (region dataBase dataAvail ⋆ bvHdrMem hp hdr) m := by framecalc using h3
+  have h4 : (region dataBase dataAvail ⋆ bvHdrMem hp hdr) m := sep_cast h3 (by ac_rfl)
   obtain ⟨dataBs, hlen, hm_b⟩ := region_sep_elim h4
   exact ⟨dataBs, hlen, by framecalc using hm_b⟩
 
-theorem memRel_bvBlastMemAt_transfer {mc : CellKind}
+public theorem memRel_bvBlastMemAt_transfer {mc : CellKind}
     (hmc : mc = .optPtr 2 true ∨ mc = .ptr 2 true)
     {ρ₁ ρ₂ : Placement} (hvp : ValidPair (mkBvRelocCfg mc) ρ₁ ρ₂) (hsz1 : ρ₁.size 1 = 128)
     {m₁ m₂ : Mem 64} (hm : MemRel (mkBvRelocCfg mc) ρ₁ ρ₂ m₁ m₂)
@@ -515,7 +514,7 @@ theorem memRel_bvBlastMemAt_transfer {mc : CellKind}
     (array (t := i32) c.lits_ptr lp ⋆
     region (c.lits_ptr + BitVec.ofNat 64 (4 * c.lits_cap)) (c.lits_bytes - 4 * c.lits_cap)))))))
   have hm1_d : (bytes (ρ₁.base 0) progBytes ⋆ bvHdrMem (ρ₁.base 1) hdr₁ ⋆ D cfg₁) m₁ := by
-    unfold bvBlastMemAt at hm1; dsimp only [D]; framecalc using hm1
+    unfold bvBlastMemAt at hm1; dsimp only [D]; exact sep_cast hm1 (by ac_rfl)
   have htr : (bytes (ρ₂.base 0) progBytes ⋆ bvHdrMem (ρ₂.base 1) hdr₂ ⋆ D cfg₂) m₂ := by
     have hbytes32 : i32.bytes = 4 := rfl
     have hfit1_0 := hvp.valid₁.fits 0 (by rw [hN]; omega)
@@ -602,7 +601,7 @@ theorem memRel_bvBlastMemAt_transfer {mc : CellKind}
       (fun _ _ h hb => by
         simpa [Placement.base_add_delta] using h.bytes_shift (by omega) hb)
       hD_sh hm1_d
-  unfold bvBlastMemAt; dsimp only [D] at htr; framecalc using htr
+  unfold bvBlastMemAt; dsimp only [D] at htr; exact sep_cast htr (by ac_rfl)
 
 /-! ## 2. `bv_init_workspace` Carve Relocation (`bv_init_workspace_carve_reloc`) -/
 
@@ -631,7 +630,7 @@ private theorem bvInitOutDataBytes_length {progBytes initBytes : List UInt8} {av
   rw [ha, hs, hac, hlb] at htot
   omega
 
-theorem bv_init_workspace_sub_bytes {progPtr workBase dataBase : BitVec 64}
+public theorem bv_init_workspace_sub_bytes {progPtr workBase dataBase : BitVec 64}
     {avail : Nat} {progBytes workInit : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
     {prog : BVLogicalExpr} {m : Mem 64}
@@ -676,7 +675,7 @@ theorem bv_init_workspace_sub_bytes {progPtr workBase dataBase : BitVec 64}
   have hav_bv : (BitVec.ofNat 64 avail).toNat = avail := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hav_lt64]
   have hm' : (bytes progPtr progBytes ⋆ bytes workBase workInit ⋆ emp) m := by
-    framecalc using hm
+    rw [sep_emp]; exact hm
   have hwp : Func.wp (Env.ofModule bbCoreModule bbCoreAtEnv) Driver.bv_init_workspace_body
       ⟨workBase, workBase, BitVec.ofNat 64 avail, progPtr, ()⟩ m
       (fun r m' =>
@@ -714,8 +713,8 @@ theorem bv_init_workspace_sub_bytes {progPtr workBase dataBase : BitVec 64}
         have : bvBlastMem cfg hdr ab so aw ht lp =
             bvBlastMemAt cfg.work_base cfg hdr ab so aw ht lp := rfl
         rw [this, hwb] at hm_b
-        framecalc using hm_b
-      · rw [← hdb_eq]; framecalc using hm_out
+        rw [sep_emp] at hm_b; exact hm_b
+      · rw [hdb_eq, sep_emp] at hm_out; exact hm_out
     · intro hnf
       rw [hav_bv] at hnf
       exact ⟨⟨(fun h => by cases h), fun hf => absurd hf hnf⟩, fun _ => rfl, (fun h => by cases h)⟩
@@ -878,7 +877,7 @@ Given `ParsedBVP1 progBytes`, identical logical inputs `(progBytes, workInit)` a
 placements `ρ₁, ρ₂` (`ρ_i.size 1 = 128`, `ρ_i.base 1 + 128#64 = ρ_i.base 2`), `bv_init_workspace`
 either returns `false` on both runs without modifying memory, OR returns `true` on both runs
 producing `MemRel bvPreMarkCfg ρ₁ ρ₂ m₁' m₂'` with relocated `hdr₂` and `cfg₂`. -/
-theorem bv_init_workspace_carve_reloc {ρ₁ ρ₂ : Placement}
+public theorem bv_init_workspace_carve_reloc {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair bvPreMarkCfg ρ₁ ρ₂) (hsz1 : ρ₁.size 1 = 128)
     (hwb1 : ρ₁.base 1 + 128#64 = ρ₁.base 2) (hwb2 : ρ₂.base 1 + 128#64 = ρ₂.base 2)
     {progBytes workInit : List UInt8}
@@ -996,7 +995,5 @@ theorem bv_init_workspace_carve_reloc {ρ₁ ρ₂ : Placement}
     refine ⟨hmem_rel, cfg₁, hdr₁, ab₁, so₁, aw₁, ht₁, lp₁, hc1_wb, hc1_av,
       hoom1, ?_, hc1_av, hoom1, hinv1, hinv2_tr, hbl1, hbl2_tr⟩
     rw [← hcfg_eq]; exact hc2_wb
-
-end
 
 end LeanQbe.T.Examples.Bitblast.DetReloc

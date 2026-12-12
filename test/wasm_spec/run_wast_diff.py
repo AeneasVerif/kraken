@@ -43,6 +43,30 @@ from wast_compiler import (  # noqa: E402
 DEFAULT_FUEL = 1_000_000
 
 
+def _run_cmd(
+    cmd: list[str],
+    *,
+    timeout_s: int | None = None,
+    cwd: Path | None = None,
+    input_text: str | None = None,
+    err_label: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    full_cmd = ["timeout", str(timeout_s), *cmd] if timeout_s is not None else cmd
+    proc = subprocess.run(
+        full_cmd,
+        cwd=str(cwd) if cwd is not None else None,
+        input=input_text,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        if err_label:
+            raise RuntimeError(f"{err_label} failed ({proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
+        raise subprocess.CalledProcessError(proc.returncode, full_cmd, proc.stdout, proc.stderr)
+    return proc
+
+
 def _systemd_available() -> bool:
     return (
         shutil.which("systemd-run") is not None
@@ -166,19 +190,18 @@ class HostRunnerProc:
             raise RuntimeError(f"READ_MEM failed: {resp}")
         return bytes.fromhex(parts[1]) if len(parts) > 1 else b""
 
-    def write_mem(self, offset: int, data: bytes) -> None:
+    def _write_chunked(self, cmd_name: str, offset: int, data: bytes) -> None:
         for i in range(0, len(data), 4096):
             chunk = data[i : i + 4096]
-            resp = self._cmd(f"WRITE_MEM {offset + i} {chunk.hex()}")
+            resp = self._cmd(f"{cmd_name} {offset + i} {chunk.hex()}")
             if resp != "OK":
-                raise RuntimeError(f"WRITE_MEM failed: {resp}")
+                raise RuntimeError(f"{cmd_name} failed: {resp}")
+
+    def write_mem(self, offset: int, data: bytes) -> None:
+        self._write_chunked("WRITE_MEM", offset, data)
 
     def write_aux(self, offset: int, data: bytes) -> None:
-        for i in range(0, len(data), 4096):
-            chunk = data[i : i + 4096]
-            resp = self._cmd(f"WRITE_AUX {offset + i} {chunk.hex()}")
-            if resp != "OK":
-                raise RuntimeError(f"WRITE_AUX failed: {resp}")
+        self._write_chunked("WRITE_AUX", offset, data)
 
     def free(self) -> None:
         self._cmd("FREE")
@@ -290,12 +313,10 @@ def run_v8_oracle(plans: list[ModuleRunPlan]) -> dict[str, dict[str, Any]]:
             "wasm_b64": base64.b64encode(pl.wasm_bytes).decode("ascii"),
             "actions": acts,
         })
-    proc = subprocess.run(
-        ["timeout", "60", "node", str(ORACLE_MJS)],
-        input=json.dumps({"modules": req_mods}),
-        text=True,
-        capture_output=True,
-        check=True,
+    proc = _run_cmd(
+        ["node", str(ORACLE_MJS)],
+        timeout_s=60,
+        input_text=json.dumps({"modules": req_mods}),
     )
     out = json.loads(proc.stdout)
     return {r["id"]: r for r in out["results"]}
@@ -333,8 +354,6 @@ def run_lean_bridge(
     manifest_p.write_text("\n".join(manifest_lines) + "\n", encoding="utf-8")
 
     cmd = [
-        "timeout",
-        "180",
         *_lean_cmd_prefix(use_scope),
         "lake",
         "env",
@@ -344,31 +363,15 @@ def run_lean_bridge(
         str(manifest_p),
         str(out_json_p),
     ]
-    proc = subprocess.run(cmd, cwd=str(REPO_ROOT), text=True, capture_output=True)
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"wasm_lean_bridge failed ({proc.returncode}):\n{proc.stdout}\n{proc.stderr}"
-        )
+    _run_cmd(cmd, timeout_s=180, cwd=REPO_ROOT, err_label="wasm_lean_bridge")
     data = json.loads(out_json_p.read_text(encoding="utf-8"))
     return {r["id"]: r for r in data["results"]}
 
 
 def compile_so(asm_path: Path, so_path: Path) -> None:
-    subprocess.run(
-        [
-            "timeout",
-            "30",
-            "cc",
-            "-shared",
-            "-fPIC",
-            "-Wl,-z,noexecstack",
-            str(asm_path),
-            "-o",
-            str(so_path),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
+    _run_cmd(
+        ["cc", "-shared", "-fPIC", "-Wl,-z,noexecstack", str(asm_path), "-o", str(so_path)],
+        timeout_s=30,
     )
 
 
@@ -437,6 +440,19 @@ def init_instance_state(runner: HostRunnerProc, so_path: Path, pipe_res: dict[st
         runner.write_aux(off, raw)
 
 
+def _pipe_ok(pipe: str, pipe_res: dict[str, Any], *, require_asm: bool = False) -> bool:
+    base = (
+        bool(pipe_res.get("decode_ok") and pipe_res.get("validate_ok"))
+        if pipe == "decode"
+        else bool(
+            pipe_res.get("raw_decode_ok")
+            and pipe_res.get("norm_ok")
+            and pipe_res.get("validate_ok")
+        )
+    )
+    return base and (not require_asm or bool(pipe_res.get("asm_ok")))
+
+
 def eval_negative_plan(
     pl: ModuleRunPlan,
     pipe: str,
@@ -446,14 +462,7 @@ def eval_negative_plan(
     xfails: dict[tuple[str, str], dict[str, str]],
 ) -> None:
     tid = pl.test_id or pl.mod_id
-    if pipe == "decode":
-        accepted = bool(pipe_res.get("decode_ok") and pipe_res.get("validate_ok"))
-    else:
-        accepted = bool(
-            pipe_res.get("raw_decode_ok")
-            and pipe_res.get("norm_ok")
-            and pipe_res.get("validate_ok")
-        )
+    accepted = _pipe_ok(pipe, pipe_res, require_asm=False)
 
     if pl.expect_kind == "assert_malformed":
         if oracle_res is not None:
@@ -502,16 +511,7 @@ def eval_runnable_plan(
     if oracle_res is not None and (not oracle_res["valid"] or not oracle_res["instantiate_ok"]):
         raise RuntimeError(f"V8 oracle failed runnable module {pl.suite}:{pl.mod_id}: {oracle_res}")
 
-    ok_pipe = (
-        bool(pipe_res.get("decode_ok") and pipe_res.get("validate_ok") and pipe_res.get("asm_ok"))
-        if pipe == "decode"
-        else bool(
-            pipe_res.get("raw_decode_ok")
-            and pipe_res.get("norm_ok")
-            and pipe_res.get("validate_ok")
-            and pipe_res.get("asm_ok")
-        )
-    )
+    ok_pipe = _pipe_ok(pipe, pipe_res, require_asm=True)
 
     if not ok_pipe:
         err_msg = (
@@ -773,10 +773,8 @@ def main() -> int:
         so_dir = tmp_dir / "so"
         so_dir.mkdir(parents=True, exist_ok=True)
         runner_bin = tmp_dir / "wasm_host_runner"
-        subprocess.run(
+        _run_cmd(
             [
-                "timeout",
-                "30",
                 "cc",
                 "-O2",
                 "-Wall",
@@ -788,9 +786,7 @@ def main() -> int:
                 "-o",
                 str(runner_bin),
             ],
-            check=True,
-            capture_output=True,
-            text=True,
+            timeout_s=30,
         )
 
         lean_res = run_lean_bridge(plans, tmp_dir, use_scope=use_scope)

@@ -1,8 +1,9 @@
 # One per line: <module to import> <fully qualified constant>.
 # RB64-PR4 verified kernel-template parity headlines (0 @[extern], <= std3).
-# Note: stepPackFloat64_refines, stepPackNatGcd_refines, and KernelCheckPackedCompat
-# Pack64/ByteArrayLE bridges are additionally #guard_msgs in #print axioms guarded in
-# LeanQbeTest.T.FastInterp.RB64KernelParityTest.
+# Note: stepPackFloat64_refines and the KernelCheckPackedCompat Pack64 bridges
+# (`compiledProg_kernelCheckPackedCompat`, `kernelCheckPackedCompat_verifySuperDead`,
+# `kernelCheckPackedCompat_float64_exact`) are additionally `#guard_msgs` `#print axioms`
+# guarded in LeanQbeTest.T.FastInterp.RB64KernelParityTest.
 LeanQbe.T.FastInterp.Pack64Float64RB64 LeanQbe.T.FastInterp.checkF64uAddCanonRB64_sound
 LeanQbe.T.FastInterp.Pack64Float64RB64 LeanQbe.T.FastInterp.checkF64uMulCanonRB64_sound
 LeanQbe.T.FastInterp.Pack64Float64 LeanQbe.T.FastInterp.checkFloat64Canon_cases

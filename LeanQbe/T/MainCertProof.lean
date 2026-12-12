@@ -824,4 +824,81 @@ end ConcreteInit
 
 end LinkedCertTables
 
+/-! ## `LinkedCertTablesStack` Soundness Lifts (`IC-5`) -/
+
+namespace LinkedCertTablesStack
+
+variable {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+  {hcl : Rega.LabelClean T.toIsa} {mod : Module} {tables : List CallTable}
+  {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
+
+/-- Lift `LinkedCertTablesStack` onto any `Host` containing `cert.code` with unique labels and
+`TablesOk`, producing `Target.FnSpecRoStack` for arbitrary `.rodata` state `ro`. -/
+theorem fnSpecRoStack (cert : LinkedCertTablesStack T L lt hcl mod tables ext₀ exits nX maxBound)
+    (hfs : FrameStackOk T) (h : T.mach.Host) (ro : RoState) (Γ : Env) (k₀ : Nat)
+    (hc : cert.code.IsInfixAt (T.mach.prog h) k₀) (hu : T.LabelsUnique h)
+    (hacyc : mod.checkAcyclic = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
+    (hwp : ∀ f ∈ mod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X)
+    (hext : ∀ p ∈ ext₀,
+      T.FnSpecRoStack h RoState.empty p.1.1
+        (legalEnv lt (Env.ofModule mod Γ) p.1.1 p.1.2.1 p.1.2.2) p.2 nX)
+    (hext_uniq : (∀ p ∈ ext₀, ∀ q ∈ ext₀, p.1.1 = q.1.1 → p.2 = q.2) ∧
+      (∀ p ∈ ext₀, p.1.1 ∉ mod.fns.map Fn.name))
+    (hexits : ∀ g ∈ exits, T.Defined h g) (htables : T.TablesOk h tables)
+    {f : Fn} (hf : f ∈ mod.fns) :
+    T.Defined h f.name ∧ T.FnSpecRoStack h ro f.name
+      (legalEnv lt (Env.ofModule mod Γ) f.name (lt.legalSig f.as) (lt.legalSig f.rs))
+      (cert.bound f.name) nX := by
+  have hall := compileModuleTablesStack_sound T hfs h ro lt mod Γ ext₀ exits nX tables
+    cert.hints cert.code cert.bounds k₀ cert.compile_eq hc hu hacyc hwf cert.supportsAll hwp
+    hext hext_uniq hexits htables
+  obtain ⟨g, hg, hnm, hdef, hspec⟩ := hall (f.name, cert.bound f.name) (cert.bound_mem_of_mem hf)
+  have hMod := (Module.moduleOk_of_checkAcyclic hacyc hwf hwp).ofModule
+  have hnd : (mod.fns.map Fn.name).Nodup := (List.nodup_append.mp hMod.nodup).1
+  have hfg : g = f := by
+    obtain ⟨i, hi, hgi⟩ := List.getElem_of_mem hg
+    obtain ⟨j, hj, hfj⟩ := List.getElem_of_mem hf
+    have h1 : (mod.fns.map Fn.name)[i]? = some f.name := by
+      rw [List.getElem?_map, List.getElem?_eq_getElem hi, hgi]; exact congrArg some hnm.symm
+    have h2 : (mod.fns.map Fn.name)[j]? = some f.name := by
+      rw [List.getElem?_map, List.getElem?_eq_getElem hj, hfj]; rfl
+    have hij : i = j := nodup_getElem?_inj hnd h1 h2
+    subst hij; rw [← hgi, hfj]
+  subst hfg
+  exact ⟨hdef, hspec⟩
+
+/-- Source-signature (`lt.legalSig = id`, non-exiting) lift of `LinkedCertTablesStack` onto any
+`Host` containing `cert.code` with unique labels and `TablesOk`. -/
+theorem fnSpecRoStack_noExit_id
+    (cert : LinkedCertTablesStack T L lt hcl mod tables [] [] nX maxBound)
+    (hfs : FrameStackOk T) (h : T.mach.Host) (ro : RoState) (Γ : Env) (k₀ : Nat)
+    (hc : cert.code.IsInfixAt (T.mach.prog h) k₀) (hu : T.LabelsUnique h)
+    (hacyc : mod.checkAcyclic = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
+    (hwp : ∀ f ∈ mod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X)
+    (htables : T.TablesOk h tables) {f : Fn} (hf : f ∈ mod.fns)
+    (has : lt.legalSig f.as = f.as) (hrs : lt.legalSig f.rs = f.rs)
+    (hnoex : ∀ args m Q X X', Γ f.name f.as f.rs args m Q X → Γ f.name f.as f.rs args m Q X') :
+    T.Defined h f.name ∧ T.FnSpecRoStack h ro f.name (Γ f.name f.as f.rs)
+      (cert.bound f.name) nX := by
+  obtain ⟨hdef, hspec⟩ := cert.fnSpecRoStack hfs h ro Γ k₀ hc hu hacyc hwf hwp
+    (fun _ h => nomatch h) ⟨(fun _ h => nomatch h), (fun _ h => nomatch h)⟩
+    (fun _ h => nomatch h) htables hf
+  exact ⟨hdef, fnSpecRoStack_of_legalEnv_legalSig_eq_noExit has hrs
+    (List.mem_append_left _ (List.mem_map_of_mem hf)) hnoex hspec⟩
+
+/-- Closed `cert.host` lift of `LinkedCertTablesStack` with `LegalSigAll`. -/
+theorem fnSpecRoStack_host_of_legalSigAll
+    (cert : LinkedCertTablesStack T L lt hcl mod tables [] [] nX maxBound)
+    (hfs : FrameStackOk T) (ro : RoState) (Γ : Env)
+    (hacyc : mod.checkAcyclic = true) (hwf : ∀ f ∈ mod.fns, f.Wf) (hleg : LegalSigAll lt mod.fns)
+    (hwp : ∀ f ∈ mod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X)
+    (htables : T.TablesOk cert.host tables) {f : Fn} (hf : f ∈ mod.fns)
+    (hnoex : ∀ args m Q X X', Γ f.name f.as f.rs args m Q X → Γ f.name f.as f.rs args m Q X') :
+    T.Defined cert.host f.name ∧ T.FnSpecRoStack cert.host ro f.name (Γ f.name f.as f.rs)
+      (cert.bound f.name) nX :=
+  cert.fnSpecRoStack_noExit_id hfs cert.host ro Γ 0 cert.code_infix_host cert.labelsUnique
+    hacyc hwf hwp htables hf (hleg f hf).1 (hleg f hf).2 hnoex
+
+end LinkedCertTablesStack
+
 end LeanQbe.T

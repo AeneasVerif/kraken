@@ -132,60 +132,42 @@ def _build_prod_emitter_lean_source(arch: str = "x86_64", checker: str = "checkc
     _normalize_checker(checker)
     if arch == "aarch64":
         isa_imp = "import LeanQbe.T.Arm64.Isa\nimport LeanQbe.T.Arm64.PrintAlign"
-        compile_one = """private def fastMegaCfg : OptConfig :=
-  { enableEarly := false, enableLate := true, dceP := false, dcePRounds := 0,
-    ifOpt := false, simplifyGroup := true, peel := false, zeroPeel := false,
-    divConst := false, memLoad := false, loadGather := false, assumeBits := false,
-    assumeElim := false, deadLoadElim := false, copyWiden := false, addrRange := false,
-    gvn := false, licm := false, loopRotate := false, pathCond := false,
-    condThread := false, tailDup := false, mergeRets := false }
-private def rawArmIsa : Isa := { Arm64.armIsa with postPair? := none }
-private def compileOneAsm (f : Fn) : Except String String :=
-  let cLen := (PrintC.ppFn (fun s => s) f).utf8ByteSize
-  let res := if cLen > 25000 then
-    let ff := Driver.toFlatFn f
-    let mf := midStageFlatWithCfg fastMegaCfg Arm64.armLegalTarget [] (earlyOptFlatWith fastMegaCfg ff)
-    let h := Spill.hints rawArmIsa mf.toFn [] Spill.Cfg.legacy
-    Rega.lowerFlatFn rawArmIsa h (TFlat.ext mf.body) mf
-  else
-    Driver.compileFnFlatWith {} Arm64.armIsa Arm64.armLegalTarget f
-  match res with
-  | .ok code =>
-    let body := if cLen > 25000 then
-      ".p2align 2\\n" ++ Arm64.toAsmWithAlign none code (some Arm64.entryAlignDirective)
-    else
-      ".p2align 2\\n" ++ Arm64.toAsmAligned code
-    .ok (".globl " ++ f.name ++ "\\n" ++ body ++ "\\n")
-  | .error e => .error s!"{f.name}: {e}" """
-        arch_tag = "aarch64"
+        isa_mod, isa_val, legal_val = "Arm64", "Arm64.armIsa", "Arm64.armLegalTarget"
+        raw_name, arch_tag = "rawArmIsa", "aarch64"
+        with_align_call = '".p2align 2\\n" ++ Arm64.toAsmWithAlign none code (some Arm64.entryAlignDirective)'
+        aligned_call = '".p2align 2\\n" ++ Arm64.toAsmAligned code'
     else:
         isa_imp = "import LeanQbe.T.Amd64.Isa\nimport LeanQbe.T.Amd64.PrintATTAlign"
-        compile_one = """private def fastMegaCfg : OptConfig :=
-  { enableEarly := false, enableLate := true, dceP := false, dcePRounds := 0,
+        isa_mod, isa_val, legal_val = "Amd64", "Amd64.x64Isa", "Amd64.x64LegalTarget"
+        raw_name, arch_tag = "rawX64Isa", "x86_64"
+        with_align_call = f"{isa_mod}.toATTWithAlign none code (some {isa_mod}.entryAlignDirective) none"
+        aligned_call = f"{isa_mod}.toATTAligned code"
+
+    compile_one = f"""private def fastMegaCfg : OptConfig :=
+  {{ enableEarly := false, enableLate := true, dceP := false, dcePRounds := 0,
     ifOpt := false, simplifyGroup := true, peel := false, zeroPeel := false,
     divConst := false, memLoad := false, loadGather := false, assumeBits := false,
     assumeElim := false, deadLoadElim := false, copyWiden := false, addrRange := false,
     gvn := false, licm := false, loopRotate := false, pathCond := false,
-    condThread := false, tailDup := false, mergeRets := false }
-private def rawX64Isa : Isa := { Amd64.x64Isa with postPair? := none }
+    condThread := false, tailDup := false, mergeRets := false }}
+private def {raw_name} : Isa := {{ {isa_val} with postPair? := none }}
 private def compileOneAsm (f : Fn) : Except String String :=
   let cLen := (PrintC.ppFn (fun s => s) f).utf8ByteSize
   let res := if cLen > 25000 then
     let ff := Driver.toFlatFn f
-    let mf := midStageFlatWithCfg fastMegaCfg Amd64.x64LegalTarget [] (earlyOptFlatWith fastMegaCfg ff)
-    let h := Spill.hints rawX64Isa mf.toFn [] Spill.Cfg.legacy
-    Rega.lowerFlatFn rawX64Isa h (TFlat.ext mf.body) mf
+    let mf := midStageFlatWithCfg fastMegaCfg {legal_val} [] (earlyOptFlatWith fastMegaCfg ff)
+    let h := Spill.hints {raw_name} mf.toFn [] Spill.Cfg.legacy
+    Rega.lowerFlatFn {raw_name} h (TFlat.ext mf.body) mf
   else
-    Driver.compileFnFlatWith {} Amd64.x64Isa Amd64.x64LegalTarget f
+    Driver.compileFnFlatWith {{}} {isa_val} {legal_val} f
   match res with
   | .ok code =>
     let body := if cLen > 25000 then
-      Amd64.toATTWithAlign none code (some Amd64.entryAlignDirective) none
+      {with_align_call}
     else
-      Amd64.toATTAligned code
+      {aligned_call}
     .ok (".globl " ++ f.name ++ "\\n" ++ body ++ "\\n")
-  | .error e => .error s!"{f.name}: {e}" """
-        arch_tag = "x86_64"
+  | .error e => .error s!"{{f.name}}: {{e}}" """
 
     pinned_roots = (
         "sundance_solve_smt2_bytes",
@@ -575,47 +557,78 @@ static int can_route_cdclt(uint32_t tmask, const uint8_t *prob_p, uint64_t plen)
          !prob_has_arith_preds_or_div(prob_p, plen);
 }
 
-/* Stage 1: Raw solver without proof emission or certificate checking (`solve_only_ms`). */
-static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
-                                      size_t out_cap, uint8_t *work_ptr, size_t work_cap,
-                                      uint32_t fuel32) {
+typedef struct {
+  uint8_t *fe_buf;
+  uint8_t *aux_buf;
+  uint8_t *eng_work;
+  uint64_t fe_cap;
+  uint64_t scpr_cap;
+  uint64_t eng_wcap;
+  uint32_t tmask;
+  uint64_t poff;
+  uint64_t plen;
+  uint64_t doff;
+  uint64_t dlen;
+  uint32_t triv;
+  uint32_t ncl;
+  uint32_t aoff;
+} StageArena;
+
+static int setup_and_query_fe(const uint8_t *in_ptr, size_t in_len, size_t out_cap,
+                              uint8_t *work_ptr, size_t work_cap, StageArena *sa) {
   uint64_t waddr = ((uint64_t)(uintptr_t)work_ptr + 7ULL) & ~7ULL;
   uint64_t pad = waddr - (uint64_t)(uintptr_t)work_ptr;
-  if (work_cap <= pad + 524288ULL) return 0ULL;
+  if (work_cap <= pad + 524288ULL) return 0;
   uint8_t *pool_base = (uint8_t *)(uintptr_t)waddr + 32ULL;
   uint64_t avail = (uint64_t)work_cap - pad - 32ULL;
   uint64_t fe_cap = align8(avail >> 3);
   uint64_t want_scpr = align8((uint64_t)out_cap + 64ULL);
   uint64_t qtr_avail = align8(avail >> 2);
   uint64_t scpr_cap = (want_scpr < qtr_avail) ? ((want_scpr < 65536ULL) ? 65536ULL : want_scpr) : qtr_avail;
-  if (fe_cap < 32768ULL || avail <= fe_cap + scpr_cap + 327680ULL) return 0ULL;
+  if (fe_cap < 32768ULL || avail <= fe_cap + scpr_cap + 327680ULL) return 0;
 
-  uint8_t *fe_buf = pool_base;
-  uint8_t *aux_buf = pool_base + fe_cap;
-  uint8_t *eng_work = aux_buf + scpr_cap;
-  uint64_t eng_wcap = avail - fe_cap - scpr_cap;
-  uint64_t eff_fuel = (fuel32 == 0u) ? DEFAULT_FUEL : (uint64_t)fuel32;
+  sa->fe_buf = pool_base;
+  sa->aux_buf = pool_base + fe_cap;
+  sa->eng_work = sa->aux_buf + scpr_cap;
+  sa->fe_cap = fe_cap;
+  sa->scpr_cap = scpr_cap;
+  sa->eng_wcap = avail - fe_cap - scpr_cap;
 
   uint64_t fe_query = (uint64_t)in_len | ((uint64_t)CPC_NONE_ID << 32);
   if (sundance_frontend_query_bytes((uint64_t)(uintptr_t)in_ptr, fe_query,
-                                    (uint64_t)(uintptr_t)fe_buf, fe_cap,
-                                    (uint64_t)(uintptr_t)eng_work, eng_wcap) != 1ULL ||
-      rd32(fe_buf, 0u) != 1u) {
-    return 0ULL;
+                                    (uint64_t)(uintptr_t)sa->fe_buf, fe_cap,
+                                    (uint64_t)(uintptr_t)sa->eng_work, sa->eng_wcap) != 1ULL ||
+      rd32(sa->fe_buf, 0u) != 1u) {
+    return 0;
   }
-  uint32_t tmask = rd32(fe_buf, 40u);
-  uint64_t poff = (uint64_t)rd32(fe_buf, 48u);
-  uint64_t plen = (uint64_t)rd32(fe_buf, 52u);
-  uint64_t doff = (uint64_t)rd32(fe_buf, 64u);
-  uint64_t dlen = (uint64_t)rd32(fe_buf, 68u);
-  uint32_t triv = rd32(fe_buf, 76u);
-  uint32_t ncl = rd32(fe_buf, 32u);
-  uint32_t unsup = rd32(fe_buf, 84u);
-  uint32_t n_cs = rd32(fe_buf, 96u);
-  uint32_t aoff = rd32(fe_buf, 100u);
-  if (plen == 0ULL || poff + plen > fe_cap || (unsup & ~UNSUP_ARRAY) != 0u || n_cs > 1u) {
-    return 0ULL;
+  sa->tmask = rd32(sa->fe_buf, 40u);
+  sa->poff = (uint64_t)rd32(sa->fe_buf, 48u);
+  sa->plen = (uint64_t)rd32(sa->fe_buf, 52u);
+  sa->doff = (uint64_t)rd32(sa->fe_buf, 64u);
+  sa->dlen = (uint64_t)rd32(sa->fe_buf, 68u);
+  sa->triv = rd32(sa->fe_buf, 76u);
+  sa->ncl = rd32(sa->fe_buf, 32u);
+  uint32_t unsup = rd32(sa->fe_buf, 84u);
+  uint32_t n_cs = rd32(sa->fe_buf, 96u);
+  sa->aoff = rd32(sa->fe_buf, 100u);
+  if (sa->plen == 0ULL || sa->poff + sa->plen > fe_cap ||
+      (unsup & ~UNSUP_ARRAY) != 0u || n_cs > 1u) {
+    return 0;
   }
+  return 1;
+}
+
+/* Stage 1: Raw solver without proof emission or certificate checking (`solve_only_ms`). */
+static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
+                                      size_t out_cap, uint8_t *work_ptr, size_t work_cap,
+                                      uint32_t fuel32) {
+  StageArena sa;
+  if (!setup_and_query_fe(in_ptr, in_len, out_cap, work_ptr, work_cap, &sa)) return 0ULL;
+  uint8_t *fe_buf = sa.fe_buf, *aux_buf = sa.aux_buf, *eng_work = sa.eng_work;
+  uint64_t fe_cap = sa.fe_cap, scpr_cap = sa.scpr_cap, eng_wcap = sa.eng_wcap;
+  uint32_t tmask = sa.tmask, triv = sa.triv, ncl = sa.ncl, aoff = sa.aoff;
+  uint64_t poff = sa.poff, plen = sa.plen, doff = sa.doff, dlen = sa.dlen;
+  uint64_t eff_fuel = (fuel32 == 0u) ? DEFAULT_FUEL : (uint64_t)fuel32;
 
   if (tmask == 0u) {
     if (triv != 0u) return 20ULL;
@@ -693,38 +706,13 @@ static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
 static uint64_t run_stage2_solve_emit(const uint8_t *in_ptr, size_t in_len,
                                       size_t out_cap, uint8_t *work_ptr, size_t work_cap,
                                       uint32_t fuel32) {
-  uint64_t waddr = ((uint64_t)(uintptr_t)work_ptr + 7ULL) & ~7ULL;
-  uint64_t pad = waddr - (uint64_t)(uintptr_t)work_ptr;
-  if (work_cap <= pad + 524288ULL) return 0ULL;
-  uint8_t *pool_base = (uint8_t *)(uintptr_t)waddr + 32ULL;
-  uint64_t avail = (uint64_t)work_cap - pad - 32ULL;
-  uint64_t fe_cap = align8(avail >> 3);
-  uint64_t want_scpr = align8((uint64_t)out_cap + 64ULL);
-  uint64_t qtr_avail = align8(avail >> 2);
-  uint64_t scpr_cap = (want_scpr < qtr_avail) ? ((want_scpr < 65536ULL) ? 65536ULL : want_scpr) : qtr_avail;
-  if (fe_cap < 32768ULL || avail <= fe_cap + scpr_cap + 327680ULL) return 0ULL;
-
-  uint8_t *fe_buf = pool_base;
-  uint8_t *scpr_buf = pool_base + fe_cap;
-  uint8_t *eng_work = scpr_buf + scpr_cap;
-  uint64_t eng_wcap = avail - fe_cap - scpr_cap;
+  StageArena sa;
+  if (!setup_and_query_fe(in_ptr, in_len, out_cap, work_ptr, work_cap, &sa)) return 0ULL;
+  uint8_t *fe_buf = sa.fe_buf, *scpr_buf = sa.aux_buf, *eng_work = sa.eng_work;
+  uint64_t fe_cap = sa.fe_cap, scpr_cap = sa.scpr_cap, eng_wcap = sa.eng_wcap;
+  uint32_t tmask = sa.tmask;
+  uint64_t poff = sa.poff, plen = sa.plen;
   uint64_t fuel_hi = (uint64_t)fuel32 << 32;
-
-  uint64_t fe_query = (uint64_t)in_len | ((uint64_t)CPC_NONE_ID << 32);
-  if (sundance_frontend_query_bytes((uint64_t)(uintptr_t)in_ptr, fe_query,
-                                    (uint64_t)(uintptr_t)fe_buf, fe_cap,
-                                    (uint64_t)(uintptr_t)eng_work, eng_wcap) != 1ULL ||
-      rd32(fe_buf, 0u) != 1u) {
-    return 0ULL;
-  }
-  uint32_t tmask = rd32(fe_buf, 40u);
-  uint64_t poff = (uint64_t)rd32(fe_buf, 48u);
-  uint64_t plen = (uint64_t)rd32(fe_buf, 52u);
-  uint32_t unsup = rd32(fe_buf, 84u);
-  uint32_t n_cs = rd32(fe_buf, 96u);
-  if (plen == 0ULL || poff + plen > fe_cap || (unsup & ~UNSUP_ARRAY) != 0u || n_cs > 1u) {
-    return 0ULL;
-  }
   uint64_t pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
   if (tmask == 0u) {
     return sundance_prop_close_frontend((uint64_t)(uintptr_t)fe_buf, pk_fe,
@@ -1182,53 +1170,31 @@ def prepare_benchmark_binaries(
     if any(l in lanes for l in ("sun_chk_qbe", "sun_chk_c0")) and (force_rebuild or not c_cli_o.is_file()):
         obj_tasks.append([cc, "-std=c99", "-O3", chk_entry_def, "-c", str(chk_cli_c), "-o", str(c_cli_o)])
 
-    if "sun_qbe_x64" in lanes:
-        exe = bin_dir / "sun_qbe_x64"
-        bins["sun_qbe_x64"] = exe
+    lane_specs = (
+        ("sun_qbe_x64", False, "sundance_solver_x86_64", "sol_qbe_x64", s_cli_o),
+        ("sun_c0_x64", True, "sundance_solver", "sol_c0_x64", s_cli_o),
+        ("sun_chk_qbe", False, "sundance_chk_x86_64", "chk_qbe_x64", c_cli_o),
+        ("sun_chk_c0", True, "sundance_chk", "chk_c0_x64", c_cli_o),
+    )
+    c0_shard_flags = [
+        cc, "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing",
+        "-Wno-unused-variable", "-Wno-unused-parameter", "-Wno-unused-label",
+        rt_inc, bdir_inc,
+    ]
+    for lane_name, is_c0, src_pfx, obj_pfx, cli_o in lane_specs:
+        if lane_name not in lanes:
+            continue
+        exe = bin_dir / lane_name
+        bins[lane_name] = exe
         if force_rebuild or not exe.is_file():
-            objs = [obj_dir / f"sol_qbe_x64_{si}.o" for si in range(NUM_SHARDS)]
+            ext = "c" if is_c0 else "s"
+            objs = [obj_dir / f"{obj_pfx}_{si}.o" for si in range(NUM_SHARDS)]
             for si, o_p in enumerate(objs):
                 if force_rebuild or not o_p.is_file():
-                    obj_tasks.append([cc, "-c", str(bdir / f"sundance_solver_x86_64_{si}.s"), "-o", str(o_p)])
-            link_tasks.append([cc, *[str(o) for o in objs], str(s_cli_o), "-lm", "-o", str(exe)])
-
-    if "sun_c0_x64" in lanes:
-        exe = bin_dir / "sun_c0_x64"
-        bins["sun_c0_x64"] = exe
-        if force_rebuild or not exe.is_file():
-            objs = [obj_dir / f"sol_c0_x64_{si}.o" for si in range(NUM_SHARDS)]
-            for si, o_p in enumerate(objs):
-                if force_rebuild or not o_p.is_file():
-                    obj_tasks.append([
-                        cc, "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing",
-                        "-Wno-unused-variable", "-Wno-unused-parameter", "-Wno-unused-label",
-                        rt_inc, bdir_inc, "-c", str(bdir / f"sundance_solver_{si}.c"), "-o", str(o_p),
-                    ])
-            link_tasks.append([cc, *[str(o) for o in objs], str(s_cli_o), "-lm", "-o", str(exe)])
-
-    if "sun_chk_qbe" in lanes:
-        exe = bin_dir / "sun_chk_qbe"
-        bins["sun_chk_qbe"] = exe
-        if force_rebuild or not exe.is_file():
-            objs = [obj_dir / f"chk_qbe_x64_{si}.o" for si in range(NUM_SHARDS)]
-            for si, o_p in enumerate(objs):
-                if force_rebuild or not o_p.is_file():
-                    obj_tasks.append([cc, "-c", str(bdir / f"sundance_chk_x86_64_{si}.s"), "-o", str(o_p)])
-            link_tasks.append([cc, *[str(o) for o in objs], str(c_cli_o), "-lm", "-o", str(exe)])
-
-    if "sun_chk_c0" in lanes:
-        exe = bin_dir / "sun_chk_c0"
-        bins["sun_chk_c0"] = exe
-        if force_rebuild or not exe.is_file():
-            objs = [obj_dir / f"chk_c0_x64_{si}.o" for si in range(NUM_SHARDS)]
-            for si, o_p in enumerate(objs):
-                if force_rebuild or not o_p.is_file():
-                    obj_tasks.append([
-                        cc, "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing",
-                        "-Wno-unused-variable", "-Wno-unused-parameter", "-Wno-unused-label",
-                        rt_inc, bdir_inc, "-c", str(bdir / f"sundance_chk_{si}.c"), "-o", str(o_p),
-                    ])
-            link_tasks.append([cc, *[str(o) for o in objs], str(c_cli_o), "-lm", "-o", str(exe)])
+                    src_f = str(bdir / f"{src_pfx}_{si}.{ext}")
+                    cmd = [*c0_shard_flags, "-c", src_f, "-o", str(o_p)] if is_c0 else [cc, "-c", src_f, "-o", str(o_p)]
+                    obj_tasks.append(cmd)
+            link_tasks.append([cc, *[str(o) for o in objs], str(cli_o), "-lm", "-o", str(exe)])
 
     if obj_tasks:
         with ThreadPoolExecutor(max_workers=min(len(obj_tasks), max(1, jobs))) as ex:
@@ -1670,14 +1636,35 @@ def run_benchmark_suite(
             )
 
         # Assemble canonical `sundance_bench_v1` JSONL records!
+        def _base_record(ent: dict[str, Any], lane: str, proof_mode: str, rep_i: int) -> dict[str, Any]:
+            raw_logic = ent["theory"]
+            cid = ent["id"]
+            return {
+                "schema": "sundance_bench_v1",
+                "run_id": run_id,
+                "git_sha": git_sha,
+                "arch": arch,
+                "cpu_model": cpu_model,
+                "suite_tier": tier,
+                "theory": asb.canonicalize_theory(raw_logic),
+                "raw_logic": raw_logic,
+                "instance": ent.get("rel_path") or cid,
+                "instance_id": cid,
+                "instance_sha256": ent.get("smt2_sha256", ""),
+                "expected_status": ent.get("expected_status"),
+                "lane": lane,
+                "proof_mode": proof_mode,
+                "rep": rep_i,
+                "timeout_s": timeout_s,
+                "mem_limit_mb": work_mb * 64,
+            }
+
         records: list[dict[str, Any]] = []
         for rep_i in range(1, reps + 1):
             for s_lane in solver_lanes:
                 for ent in entries:
                     cid = ent["id"]
                     res = raw_solver_results[(s_lane, rep_i, cid)]
-                    raw_logic = ent["theory"]
-                    canon_th = asb.canonicalize_theory(raw_logic)
 
                     chk_qbe_ms = checker_results.get("sun_chk_qbe", {}).get(cid, (0, None))[1]  # type: ignore[arg-type]
                     chk_c0_ms = checker_results.get("sun_chk_c0", {}).get(cid, (0, None))[1]  # type: ignore[arg-type]
@@ -1701,24 +1688,8 @@ def run_benchmark_suite(
                         else None
                     )
 
-                    records.append({
-                        "schema": "sundance_bench_v1",
-                        "run_id": run_id,
-                        "git_sha": git_sha,
-                        "arch": arch,
-                        "cpu_model": cpu_model,
-                        "suite_tier": tier,
-                        "theory": canon_th,
-                        "raw_logic": raw_logic,
-                        "instance": ent.get("rel_path") or cid,
-                        "instance_id": cid,
-                        "instance_sha256": ent.get("smt2_sha256", ""),
-                        "expected_status": ent.get("expected_status"),
-                        "lane": s_lane,
-                        "proof_mode": "cpcp_checked" if s_lane.startswith("sun_") else "none",
-                        "rep": rep_i,
-                        "timeout_s": timeout_s,
-                        "mem_limit_mb": work_mb * 64,
+                    rec = _base_record(ent, s_lane, "cpcp_checked" if s_lane.startswith("sun_") else "none", rep_i)
+                    rec.update({
                         "verdict": res["verdict"],
                         "solve_ms": res["solve_ms"],
                         "solve_only_ms": res.get("solve_only_ms"),
@@ -1743,6 +1714,7 @@ def run_benchmark_suite(
                         "telem_hash": res.get("telem_hash"),
                         "error_tag": res.get("error_tag"),
                     })
+                    records.append(rec)
 
         # Also emit explicit standalone checker-lane JSONL records (`sun_chk_qbe`, `sun_chk_c0`, `sun_chk_fi`)
         for chk_ln in checker_lanes:
@@ -1750,26 +1722,9 @@ def run_benchmark_suite(
             fld = asb.CHECKER_LANE_FIELD_MAP.get(chk_ln, "check_ms")
             for cid, (crc, cms) in cmap.items():
                 meta = cert_meta[cid]
-                ent = meta["ent"]
-                raw_logic = ent["theory"]
-                records.append({
-                    "schema": "sundance_bench_v1",
-                    "run_id": run_id,
-                    "git_sha": git_sha,
-                    "arch": arch,
-                    "cpu_model": cpu_model,
-                    "suite_tier": tier,
-                    "theory": asb.canonicalize_theory(raw_logic),
-                    "raw_logic": raw_logic,
-                    "instance": ent.get("rel_path") or cid,
-                    "instance_id": cid,
-                    "instance_sha256": ent.get("smt2_sha256", ""),
+                rec = _base_record(meta["ent"], chk_ln, "standalone_check", 1)
+                rec.update({
                     "expected_status": "unsat",
-                    "lane": chk_ln,
-                    "proof_mode": "standalone_check",
-                    "rep": 1,
-                    "timeout_s": timeout_s,
-                    "mem_limit_mb": work_mb * 64,
                     "verdict": "unsat" if crc == 1 else "unknown",
                     "solve_ms": round(cms, 6),
                     "solve_only_ms": None,
@@ -1794,6 +1749,7 @@ def run_benchmark_suite(
                     "telem_hash": None,
                     "error_tag": None if crc == 1 else "CERT_REJECT",
                 })
+                records.append(rec)
 
         jsonl_path = out_dir / "results.jsonl"
         jsonl_path.write_text(

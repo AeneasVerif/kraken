@@ -31,6 +31,7 @@ Combines `bv_init_workspace_carve_reloc`, `bv_eval_program_reloc`, `bv_coi_mark_
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
@@ -55,8 +56,6 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Proofs.Driver
 open LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-public section
-
 /-- Abstract Kissat overlay hypothesis matching the contract of
 `kissat_solve_bytes_reloc_indep_of_ext0`: for any call
 `kissat_solve_bytes(dstart_i, dlen, workPtr_i, kcap, fuel)` where both work buffers
@@ -65,7 +64,8 @@ public section
 `bytes dstart_i dbs ⋆ bytes progPtr_i progBytes ⋆ R_i`, yield `0#64` cleanly when
 `kcap.toNat < 3456`, and on `rK = 10#64` agree on `[0, 2304)`, `[2304, 2312)`, `[3456, kcap)`,
 and the relative `vals` pointer offset `loadWord64LE kworkOut_i 2368 - workPtr_i`. -/
-@[expose] def BvKissatOverlayHyp (M : Module) (progPtr₁ progPtr₂ workPtr₁ workPtr₂ : BitVec 64)
+@[expose] public def BvKissatOverlayHyp
+    (M : Module) (progPtr₁ progPtr₂ workPtr₁ workPtr₂ : BitVec 64)
     (progBytes workInit : List UInt8) (fuel : BitVec 64)
     (R₁ R₂ : Mem 64 → Prop) : Prop :=
   ∀ (dstart₁ dstart₂ dlen kcap : BitVec 64) (dbs kwork₁ kwork₂ : List UInt8)
@@ -103,7 +103,7 @@ and the relative `vals` pointer offset `loadWord64LE kworkOut_i 2368 - workPtr_i
 
 /-- Joint post-state invariant established by `bv_solve_bytes_reloc_of_overlay` across two
 relocated valid buffer placements `(progPtr₁, workPtr₁)` and `(progPtr₂, workPtr₂)`. -/
-@[expose] def BvRelocPost (progPtr₁ progPtr₂ workPtr₁ workPtr₂ : BitVec 64)
+@[expose] public def BvRelocPost (progPtr₁ progPtr₂ workPtr₁ workPtr₂ : BitVec 64)
     (progBytes workInit : List UInt8) (fuel : BitVec 64) (R₁ R₂ : Mem 64 → Prop)
     (rOut : BitVec 64) (m₁' m₂' : Mem 64) : Prop :=
   ∃ workOut₁ workOut₂ : List UInt8,
@@ -126,8 +126,6 @@ relocated valid buffer placements `(progPtr₁, workPtr₁)` and `(progPtr₂, w
          3456 ≤ (loadWord64LE workOut₁ 2368 - workPtr₁).toNat ∧
          loadWord64LE workOut₁ 2368 - workPtr₁ = loadWord64LE workOut₂ 2368 - workPtr₂))
 
-end
-
 /-! ### Private Helpers: Framing, Byte Conversion, and Workspace Transitions -/
 
 private theorem envTerminates_runEnv (M : Module) : EnvTerminates M (runEnv M) :=
@@ -147,7 +145,7 @@ private theorem bv_solve_bytes_of_wp_aux {M : Module}
   dsimp only [Func.wp, Func.renorm, denoteFunc] at hren
   obtain ⟨fuel, res, hrun, hne, hok⟩ :=
     wp_terminates_flat (envTerminates_runEnv M) Q (fun _ _ _ _ => False)
-      (reifyFunc Driver.bv_solve_bytes_body) [] [] (pushTup args []) m .nil hren
+      (reifyFunc Driver.bv_solve_bytes_body) (by t_kernel_rfl) [] [] (pushTup args []) m .nil hren
   cases res with
   | outOfFuel => exact False.elim (hne rfl)
   | ub => exact False.elim hok
@@ -196,7 +194,7 @@ public theorem aigWordsMatch_take_local {g : Aig} {aigWords : List (BitVec 64)} 
       rw [List.getElem_take]
       exact hw.gate_eq i hi }
 
-public theorem bvBlastMemAt_to_workBytes {workPtr : BitVec 64} {P R : Mem 64 → Prop}
+private theorem bvBlastMemAt_to_workBytes {workPtr : BitVec 64} {P R : Mem 64 → Prop}
     {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {ab so : List (BitVec 32)} {aw : List (BitVec 64)} {ht lp : List (BitVec 32)} {m : Mem 64}
     (hc_wb : cfg.work_base = workPtr) (h128 : 128 ≤ cfg.avail) (hfit : cfg.avail ≤ 2 ^ 64)
@@ -204,14 +202,15 @@ public theorem bvBlastMemAt_to_workBytes {workPtr : BitVec 64} {P R : Mem 64 →
     (hm : (P ⋆ bvBlastMemAt workPtr cfg hdr ab so aw ht lp ⋆ R) m) :
     ∃ bs : List UInt8, bs.length = cfg.avail ∧ bs.take 8 = Int.toBytes 8 hdr.work_base.toInt ∧
       (P ⋆ bytes workPtr bs ⋆ R) m := by
-  have hm_b : (bvBlastMemAt workPtr cfg hdr ab so aw ht lp ⋆ (P ⋆ R)) m := by framecalc using hm
+  have hm_b : (bvBlastMemAt workPtr cfg hdr ab so aw ht lp ⋆ (P ⋆ R)) m :=
+    sep_cast hm (by ac_rfl)
   obtain ⟨m_b, m_pr, hu, hd, hb, hpr⟩ := sep_iff.mp hm_b
   obtain ⟨dataBs, hlen, hd_m⟩ := bvBlastMemAt_to_region_bytes hok hb
   have hm_j : (bvHdrMem workPtr hdr ⋆ (bytes (workPtr + 128#64) dataBs ⋆ (P ⋆ R))) m := by
     rw [hc_wb] at hd_m
     have h_full : (bvHdrMem workPtr hdr ⋆ bytes (workPtr + 128#64) dataBs ⋆ (P ⋆ R)) m :=
       sep_iff.mpr ⟨m_b, m_pr, hu, hd, hd_m, hpr⟩
-    framecalc using h_full
+    exact sep_cast h_full (by ac_rfl)
   have hm_hb : (bytes workPtr (bvHdrBytes hdr) ⋆
       bytes (workPtr + BitVec.ofNat 64 (bvHdrBytes hdr).length) dataBs ⋆ (P ⋆ R)) m := by
     rw [bvHdrBytes_length, show BitVec.ofNat 64 128 = 128#64 from rfl]
@@ -221,7 +220,7 @@ public theorem bvBlastMemAt_to_workBytes {workPtr : BitVec 64} {P R : Mem 64 →
   have hjoined := bytes_append_join (a := workPtr) (xs := bvHdrBytes hdr) (ys := dataBs)
     (by rw [bvHdrBytes_length]; omega) hm_hb
   refine ⟨bvHdrBytes hdr ++ dataBs, by rw [List.length_append, bvHdrBytes_length]; omega, ?_,
-    by framecalc using hjoined⟩
+    sep_cast hjoined (by ac_rfl)⟩
   rw [List.take_append_of_le_length (by rw [bvHdrBytes_length]; omega), bvHdrBytes_take8]
 
 private theorem bvHdr_region_to_workBytes {workPtr : BitVec 64} {avail : Nat}
@@ -229,8 +228,8 @@ private theorem bvHdr_region_to_workBytes {workPtr : BitVec 64} {avail : Nat}
     (h128 : 128 ≤ avail) (hfit : avail ≤ 2 ^ 64)
     (hm : (P ⋆ bvHdrMem workPtr hdr ⋆ region (workPtr + 128#64) (avail - 128) ⋆ R) m) :
     ∃ bs : List UInt8, bs.length = avail ∧ (P ⋆ bytes workPtr bs ⋆ R) m := by
-  have hm_r : (region (workPtr + 128#64) (avail - 128) ⋆ (P ⋆ bvHdrMem workPtr hdr ⋆ R)) m := by
-    framecalc using hm
+  have hm_r : (region (workPtr + 128#64) (avail - 128) ⋆ (P ⋆ bvHdrMem workPtr hdr ⋆ R)) m :=
+    sep_cast hm (by ac_rfl)
   obtain ⟨dataBs, hlen, hm_d⟩ := region_sep_elim hm_r
   have hm_d' : (bvHdrMem workPtr hdr ⋆ (bytes (workPtr + 128#64) dataBs ⋆ (P ⋆ R))) m := by
     framecalc using hm_d
@@ -243,7 +242,7 @@ private theorem bvHdr_region_to_workBytes {workPtr : BitVec 64} {avail : Nat}
   have hjoined := bytes_append_join (a := workPtr) (xs := bvHdrBytes hdr) (ys := dataBs)
     (by rw [bvHdrBytes_length]; omega) hm_hb
   exact ⟨bvHdrBytes hdr ++ dataBs, by rw [List.length_append, bvHdrBytes_length]; omega,
-    by framecalc using hjoined⟩
+    sep_cast hjoined (by ac_rfl)⟩
 
 public theorem bvBlastMemAt_to_coiMemDataAt {ρ₁ : Placement} {cfg : BVWorkspaceCfg}
     {hdr : BVHdrState} {ab so : List (BitVec 32)} {aw : List (BitVec 64)}
@@ -282,7 +281,7 @@ public theorem bvBlastMemAt_to_coiMemDataAt {ρ₁ : Placement} {cfg : BVWorkspa
          (cfg.lits_bytes - 4 * cfg.lits_cap))) m := by
     unfold bvBlastMemAt at hm
     rw [← List.take_append_drop aigLen aw, array64_append, htake] at hm
-    framecalc using hm
+    exact sep_cast hm (by ac_rfl)
   let marksPtr := cfg.aig_ptr + BitVec.ofNat 64 (8 * aigLen)
   have haig_p2 : cfg.aig_ptr = ρ₁.base 2 + BitVec.ofNat 64 (cfg.atom_bytes + cfg.slice_bytes) := by
     rw [hok.aig_ptr_eq, hc_wb, ← hwb2,
@@ -333,7 +332,7 @@ public theorem bvBlastMemAt_to_coiMemDataAt {ρ₁ : Placement} {cfg : BVWorkspa
           ρ₁.base 2 + BitVec.ofNat 64 cfg.atom_bytes + BitVec.ofNat 64 (4 * cfg.n_nodes) from by
           rw [← hwb2, BitVec.add_assoc, BitVec.add_assoc, ← BitVec.ofNat_add, ← BitVec.ofNat_add,
             Nat.add_assoc]] at hf
-      framecalc using hf
+      exact sep_cast hf (by ac_rfl)
     have hsep := sep_mono2 r_ab r_so _ hf'
     rw [region_merge_eq (n := cfg.atom_bytes + cfg.slice_bytes) (by omega) (by omega)] at hsep
     have heq : cfg.aig_ptr.toNat - (ρ₁.base 2).toNat = cfg.atom_bytes + cfg.slice_bytes := by omega
@@ -379,8 +378,8 @@ public theorem bvBlastMemAt_to_coiMemDataAt {ρ₁ : Placement} {cfg : BVWorkspa
     have hf0 : (array64 marksPtr (aw.drop aigLen) ⋆ (array (t := i32) cfg.ht_ptr ht ⋆
         (array (t := i32) cfg.lits_ptr lp ⋆
          region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
-           (cfg.lits_bytes - 4 * cfg.lits_cap)))) f := by
-      framecalc using hf
+           (cfg.lits_bytes - 4 * cfg.lits_cap)))) f :=
+      sep_cast hf (by ac_rfl)
     have h1 := sep_mono_r (fun _ h => sep_mono_r r1 h) hf0
     have h2 := sep_mono_r r2 h1
     have h3 := r3 _ h2
@@ -414,7 +413,7 @@ public theorem bvBlastMemAt_to_coiMemDataAt {ρ₁ : Placement} {cfg : BVWorkspa
         array64 cfg.aig_ptr (aw.take aigLen)) ⋆
        region (marksPtr + BitVec.ofNat 64 aigLen)
         ((ρ₁.base 2).toNat + ρ₁.size 2 - (marksPtr.toNat + aigLen)))) m := by
-    rw [hright_sp] at hm_m; framecalc using hm_m
+    rw [hright_sp] at hm_m; exact sep_cast hm_m (by ac_rfl)
   obtain ⟨marks0, hlen0, hm_b⟩ := region_sep_elim hm_r2
   refine ⟨marks0, hlen0, ?_⟩
   unfold bvCoiMemDataAt
@@ -528,8 +527,8 @@ public theorem bv_solve_bytes_exec_early {M : Module} (hnd : M.namesNodup)
             have hVal := env_ofModule_bbCore_has_row
               (e := ⟨"bv_validate", [i64, i64], [.bool], bvValidateSpec, true⟩)
               (by simp [bbCoreSpecTable, Spec.Validate.specs]) bvValidateSpec_xfree
-            have hm_full : (bytes progPtr progBytes ⋆ (bytes workPtr workInit ⋆ R)) m := by
-              framecalc using hm
+            have hm_full : (bytes progPtr progBytes ⋆ (bytes workPtr workInit ⋆ R)) m :=
+              sep_cast hm (by ac_rfl)
             obtain ⟨m_vp, m_vw, hF_val, hm_vp, _⟩ := sep_split_2 hm_full
             have hspec_val : bbCoreAtEnv "bv_validate" [i64, i64] [.bool]
                 (progPtr, BitVec.ofNat 64 progBytes.length, ()) m_vp
@@ -540,7 +539,7 @@ public theorem bv_solve_bytes_exec_early {M : Module} (hnd : M.namesNodup)
               (hVal (progPtr, BitVec.ofNat 64 progBytes.length, ()) m_vp _ _
                 ⟨progBytes, emp, by
                   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : progBytes.length < 2 ^ 64)],
-                 by framecalc using hm_vp, fun r hr => ⟨rfl, hr⟩⟩).2
+                 sep_cast hm_vp (by ac_rfl), fun r hr => ⟨rfl, hr⟩⟩).2
             refine ⟨fun r m' => m' = m ∧
                 (r.1 = true ↔ progPtr ≠ 0#64 ∧ progPtr.toNat + progBytes.length < 2 ^ 64 ∧
                   ValidBVP1 progBytes),
@@ -550,7 +549,7 @@ public theorem bv_solve_bytes_exec_early {M : Module} (hnd : M.namesNodup)
                   ⟨by subst hm_e; exact eq_sep_eq_unique hF_val hFm', hr_iff⟩),
               fun ⟨b_val, ⟨⟩⟩ m_v ⟨hm_v, hvb_iff⟩ => ?_, fun _ _ _ _ hx => hx⟩
             have hm_reassoc : ((bytes progPtr progBytes ⋆ bytes workPtr workInit) ⋆ R) m_v := by
-              rw [hm_v]; framecalc using hm
+              rw [hm_v]; exact hm
             obtain ⟨m_sub2, m_rest2, hF2, hm_sub2, _⟩ := sep_split_sub hm_reassoc
             subst hm_v
             c0_hsplit
@@ -581,8 +580,8 @@ public theorem bv_solve_bytes_exec_early {M : Module} (hnd : M.namesNodup)
               c0_hsplit
               · cases hc
               · clear hc
-                have hm_st : (bytes workPtr workInit ⋆ (bytes progPtr progBytes ⋆ R)) m' := by
-                  framecalc using hm
+                have hm_st : (bytes workPtr workInit ⋆ (bytes progPtr progBytes ⋆ R)) m' :=
+                  sep_cast hm (by ac_rfl)
                 obtain ⟨hok, hm_fin⟩ := store_bytes_u64_head (v := 0#64) (by omega) (by omega) hm_st
                 refine FC.Head.head_wp_store
                   (P := bytes workPtr (Int.toBytes 8 (0#64 : BitVec 64).toInt ++ workInit.drop 8))
@@ -592,10 +591,10 @@ public theorem bv_solve_bytes_exec_early {M : Module} (hnd : M.namesNodup)
                   by simp [Int.toBytes_length, List.length_drop]; omega,
                   fun h0 => absurd h0 hfuel,
                   fun _ => by rw [List.take_left' (Int.toBytes_length 8 _)]; rfl,
-                  by framecalc using hm_end⟩
+                  sep_cast hm_end (by ac_rfl)⟩
             · clear hc hvb_iff
-              have hm_st : (bytes workPtr workInit ⋆ (bytes progPtr progBytes ⋆ R)) m_v := by
-                framecalc using hm
+              have hm_st : (bytes workPtr workInit ⋆ (bytes progPtr progBytes ⋆ R)) m_v :=
+                sep_cast hm (by ac_rfl)
               obtain ⟨hok, hm_fin⟩ := store_bytes_u64_head (v := 0#64) (by omega) (by omega) hm_st
               refine FC.Head.head_wp_store
                 (P := bytes workPtr (Int.toBytes 8 (0#64 : BitVec 64).toInt ++ workInit.drop 8))
@@ -605,7 +604,7 @@ public theorem bv_solve_bytes_exec_early {M : Module} (hnd : M.namesNodup)
                 by simp [Int.toBytes_length, List.length_drop]; omega,
                 fun h0 => absurd h0 hfuel,
                 fun _ => by rw [List.take_left' (Int.toBytes_length 8 _)]; rfl,
-                by framecalc using hm_end⟩
+                sep_cast hm_end (by ac_rfl)⟩
   rcases r with ⟨r0, ⟨⟩⟩; dsimp only at hr0; subst hr0
   exact ⟨fuel_run, workOut, m', hrun, hwo_len, hwo_0, hwo_ne, hwo_m⟩
 
@@ -746,10 +745,10 @@ private theorem bv_solve_bytes_store_val_blast {progPtr workPtr v : BitVec 64}
   have hm_f : (bytes progPtr progBytes ⋆ bvBlastMemAt workPtr cfg hdr ab so aw ht lp ⋆
       Eq m_rest) m := eq_frame_extract hm_sub hF
   obtain ⟨bs, hlen, _, hm_bs⟩ := bvBlastMemAt_to_workBytes hc_wb h128 hfit hok hm_f
-  have hm_st : (bytes workPtr bs ⋆ (bytes progPtr progBytes ⋆ Eq m_rest)) m := by
-    framecalc using hm_bs
+  have hm_st : (bytes workPtr bs ⋆ (bytes progPtr progBytes ⋆ Eq m_rest)) m :=
+    sep_cast hm_bs (by ac_rfl)
   obtain ⟨hst, hm_fin⟩ := store_bytes_u64_head (v := v) (by omega) (by omega) hm_st
-  exact ⟨bs, hlen, hst, by framecalc using hm_fin⟩
+  exact ⟨bs, hlen, hst, sep_cast hm_fin (by ac_rfl)⟩
 
 private theorem env_ofModule_evalProgram_frame {M : Module} (hnd : M.namesNodup)
     (hCore : ∀ fn ∈ bbCoreModule.fns, fn ∈ M.fns)
@@ -784,19 +783,7 @@ private theorem load_slice_off_root {h : BitVec 64} {s : BVHdrState}
     change ((s.root_node.setWidth 64).toNat * 4) % 2 ^ 64 = (4 * s.root_node.toNat) % 2 ^ 64
     rw [BitVec.toNat_setWidth]; omega
   rw [heq, ← list_getD_eq_getElem so 0#32 hlt]
-  exact loadVal_array (t := i32) (by decide) hlt (by framecalc using hm)
-
-local macro "step_hdr_load" lem:term : tactic =>
-  `(tactic| (
-    (try c0_hstraight)
-    refine head_wp_load rfl $lem ?_
-    (try c0_hstraight)))
-
-local macro "step_root_lit" hm:ident hlt:ident : tactic =>
-  `(tactic| (
-    step_hdr_load (load_hdr_slice_off_ptr $hm)
-    step_hdr_load (load_hdr_root_node $hm)
-    step_hdr_load (load_slice_off_root $hlt $hm)))
+  exact loadVal_array (t := i32) (by decide) hlt (R := bvHdrMem h s ⋆ R) (sep_cast hm (by ac_rfl))
 
 public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
     (hCore : ∀ fn ∈ bbCoreModule.fns, fn ∈ M.fns) (_hSolveMem : bvSolveBytesFn ∈ M.fns)
@@ -842,8 +829,8 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
           have hVal := env_ofModule_bbCore_has_row
             (e := ⟨"bv_validate", [i64, i64], [.bool], bvValidateSpec, true⟩)
             (by simp [bbCoreSpecTable, Spec.Validate.specs]) bvValidateSpec_xfree
-          have hm_full : (bytes progPtr progBytes ⋆ (bytes workPtr workInit ⋆ Eq m_rest)) m := by
-            have := eq_frame_extract hm_sub hF; framecalc using this
+          have hm_full : (bytes progPtr progBytes ⋆ (bytes workPtr workInit ⋆ Eq m_rest)) m :=
+            sep_cast (eq_frame_extract hm_sub hF) (by ac_rfl)
           obtain ⟨m_vp, m_vw, hF_val, hm_vp, _⟩ := sep_split_2 hm_full
           have hspec_val : bbCoreAtEnv "bv_validate" [i64, i64] [.bool]
               (progPtr, BitVec.ofNat 64 progBytes.length, ()) m_vp
@@ -854,7 +841,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
             (hVal (progPtr, BitVec.ofNat 64 progBytes.length, ()) m_vp _ _
               ⟨progBytes, emp, by
                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : progBytes.length < 2 ^ 64)],
-               by framecalc using hm_vp, fun r hr => ⟨rfl, hr⟩⟩).2
+               sep_cast hm_vp (by ac_rfl), fun r hr => ⟨rfl, hr⟩⟩).2
           refine ⟨fun r m' => m' = m ∧
               (r.1 = true ↔ progPtr ≠ 0#64 ∧ progPtr.toNat + progBytes.length < 2 ^ 64 ∧
                 ValidBVP1 progBytes),
@@ -912,7 +899,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
               unfold bvBlastMemAt at hm_f
               rw [hc_wb] at hm_f
               rw [hok.hdr_so, hc_wb]
-              framecalc using hm_f
+              exact sep_cast hm_f (by ac_rfl)
             rcases br with
               ⟨f_init, f_ev, m_init_sub, m_ev_sub, cfg, hdr_ev, ab, so', aw', ht', lp',
                 hinit, heval, hc_wb, hc_av, hok_ev, hm_ev, hQ_br⟩ |
@@ -947,7 +934,12 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                 subst hr_e; c0_hsplit
                 · clear hc
                   have hm2_load := hload_root hc_wb hok_ev hso_lt hm_ev hF2
-                  step_root_lit hm2_load hso_lt
+                  refine head_wp_load rfl (load_hdr_slice_off_ptr hm2_load) ?_
+                  c0_hstraight
+                  refine head_wp_load rfl (load_hdr_root_node hm2_load) ?_
+                  c0_hstraight
+                  refine head_wp_load rfl (load_slice_off_root hso_lt hm2_load) ?_
+                  c0_hstraight
                   c0_hsplit
                   · clear hc; c0_hstraight
                     have hm_f : (bytes progPtr progBytes ⋆
@@ -967,7 +959,12 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                 subst hr_e; c0_hsplit
                 · clear hc
                   have hm2_load := hload_root hc_wb hok_ev hso_lt hm_ev hF2
-                  step_root_lit hm2_load hso_lt
+                  refine head_wp_load rfl (load_hdr_slice_off_ptr hm2_load) ?_
+                  c0_hstraight
+                  refine head_wp_load rfl (load_hdr_root_node hm2_load) ?_
+                  c0_hstraight
+                  refine head_wp_load rfl (load_slice_off_root hso_lt hm2_load) ?_
+                  c0_hstraight
                   c0_hsplit
                   · rw [hroot1] at hc
                     exact absurd hc (by decide)
@@ -993,7 +990,12 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                 subst hr_e; c0_hsplit
                 · clear hc
                   have hm2_load := hload_root hc_wb hok_ev hso_lt hm_ev hF2
-                  step_root_lit hm2_load hso_lt
+                  refine head_wp_load rfl (load_hdr_slice_off_ptr hm2_load) ?_
+                  c0_hstraight
+                  refine head_wp_load rfl (load_hdr_root_node hm2_load) ?_
+                  c0_hstraight
+                  refine head_wp_load rfl (load_slice_off_root hso_lt hm2_load) ?_
+                  c0_hstraight
                   c0_hsplit
                   · exact absurd hc hne0
                   · clear hc; c0_hstraight
@@ -1019,10 +1021,11 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                            array (t := i32) cfg.lits_ptr lp' ⋆
                            region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
                              (cfg.lits_bytes - 4 * cfg.lits_cap))) m_ev_sub := by
-                        unfold bvBlastMemAt at hm_ev; framecalc using hm_ev
+                        unfold bvBlastMemAt at hm_ev; exact sep_cast hm_ev (by ac_rfl)
                       obtain ⟨hok_mp_sub, hm_mp_sub⟩ := store_hdr_marks_ptr marksPtr hm_ev_hdr
-                      step_hdr_load (load_hdr_aig_ptr hm2_load)
-                      step_hdr_load (load_hdr_aig_len hm2_load)
+                      c0_hstraight; refine head_wp_load rfl (load_hdr_aig_ptr hm2_load) ?_
+                      c0_hstraight; refine head_wp_load rfl (load_hdr_aig_len hm2_load) ?_
+                      c0_hstraight
                       rw [hmptr_bv]
                       refine FC.Head.head_wp_store (P := Eq (storeMem m_ev_sub i64 (workPtr + 64#64)
                           marksPtr)) (R := Eq m_rest) rfl rfl
@@ -1032,7 +1035,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                       have hm_mp_blast : (bytes progPtr progBytes ⋆
                           bvBlastMemAt workPtr cfg hdr_mp ab so' aw' ht' lp')
                           (storeMem m_ev_sub i64 (workPtr + 64#64) marksPtr) := by
-                        unfold bvBlastMemAt; framecalc using hm_mp_sub
+                        unfold bvBlastMemAt; exact sep_cast hm_mp_sub (by ac_rfl)
                       have hok_mp : BVWorkspaceOkGen false cfg hdr_mp ab so' aw' ht' lp' :=
                         { hok_ev with }
                       refine wp_join_group (ts := []) (fun _ ml =>
@@ -1065,15 +1068,17 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                       · intro Js hJs
                         have hm_hdr_mp := eq_frame_extract hm_mp_sub hF_mp
                         rw [sep_assoc] at hm_hdr_mp
-                        step_hdr_load (load_hdr_marks_ptr hm_hdr_mp)
-                        step_hdr_load (load_hdr_work_end hm_hdr_mp)
+                        c0_hstraight; refine head_wp_load rfl (load_hdr_marks_ptr hm_hdr_mp) ?_
+                        c0_hstraight; refine head_wp_load rfl (load_hdr_work_end hm_hdr_mp) ?_
+                        c0_hstraight
                         c0_hsplit
                         · exact hJs () _ ⟨Or.inl hc, hF_mp⟩
                         · have hle1 : marksPtr.toNat ≤ hdr_ev.work_end.toNat := by omega
                           clear hc
-                          step_hdr_load (load_hdr_aig_len hm_hdr_mp)
-                          step_hdr_load (load_hdr_work_end hm_hdr_mp)
-                          step_hdr_load (load_hdr_marks_ptr hm_hdr_mp)
+                          refine head_wp_load rfl (load_hdr_aig_len hm_hdr_mp) ?_
+                          c0_hstraight; refine head_wp_load rfl (load_hdr_work_end hm_hdr_mp) ?_
+                          c0_hstraight; refine head_wp_load rfl (load_hdr_marks_ptr hm_hdr_mp) ?_
+                          c0_hstraight
                           c0_hsplit
                           · have hc' : hdr_ev.work_end.toNat - marksPtr.toNat <
                                 hdr_ev.aig_len.toNat := by
@@ -1123,13 +1128,13 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                                 have hm_dim_f :
                                     (bytes progPtr progBytes ⋆ bvHdrMem workPtr hdr_dim ⋆
                                     region (workPtr + 128#64) (workInit.length - 128) ⋆
-                                    Eq m_rest) m4 := by
-                                  have := eq_frame_extract hm_dim hF4; framecalc using this
+                                    Eq m_rest) m4 :=
+                                  sep_cast (eq_frame_extract hm_dim hF4) (by ac_rfl)
                                 obtain ⟨bs, hbs_len, hm_bs⟩ := bvHdr_region_to_workBytes h128
                                   (by omega) hm_dim_f
                                 have hm_st : (bytes workPtr bs ⋆
-                                    (bytes progPtr progBytes ⋆ Eq m_rest)) m4 := by
-                                  framecalc using hm_bs
+                                    (bytes progPtr progBytes ⋆ Eq m_rest)) m4 :=
+                                  sep_cast hm_bs (by ac_rfl)
                                 obtain ⟨hst, hm_fin⟩ := store_bytes_u64_head (v := 0#64)
                                   (by omega) (by omega) hm_st
                                 refine FC.Head.head_wp_store
@@ -1143,7 +1148,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                                   (by rw [List.length_append, Int.toBytes_length,
                                         List.length_drop, hbs_len]; omega)
                                   (by rw [List.take_left' (Int.toBytes_length 8 _)]; rfl)
-                                  (by framecalc using hm_end)
+                                  (sep_cast hm_end (by ac_rfl))
                             · have hstep_coi : Env.ofModule M ((runEnv M).orRun M) "bv_coi_mark"
                                   [i64, i32] [] (workPtr, so'.getD hdr_ev.root_node.toNat 0#32, ())
                                   m_mp (fun _ m' => (Eq m_coi_sub ⋆ Eq m_rest) m')
@@ -1164,15 +1169,18 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                               · clear hc
                                 have hm_dim_f : (bvHdrMem workPtr hdr_dim ⋆
                                     (bytes progPtr progBytes ⋆ bytes (workPtr + 128#64) preData ⋆
-                                     bytes dstart dbs ⋆ Eq m_rest)) m4 := by
-                                  have := eq_frame_extract hm_dim hF4; framecalc using this
+                                     bytes dstart dbs ⋆ Eq m_rest)) m4 :=
+                                  sep_cast (eq_frame_extract hm_dim hF4) (by ac_rfl)
                                 have hm_dim_sub_hdr : (bvHdrMem workPtr hdr_dim ⋆
                                     (bytes progPtr progBytes ⋆ bytes (workPtr + 128#64) preData ⋆
-                                     bytes dstart dbs)) m_dim_sub := by
-                                  framecalc using hm_dim
+                                     bytes dstart dbs)) m_dim_sub :=
+                                  sep_cast hm_dim (by ac_rfl)
                                 obtain ⟨hok_sub_w, _⟩ := store_hdr_work_base 0#64 hm_dim_sub_hdr
-                                step_hdr_load (load_hdr_dimacs_start hm_dim_f)
-                                step_hdr_load (load_hdr_dimacs_len hm_dim_f)
+                                c0_hstraight
+                                refine head_wp_load rfl (load_hdr_dimacs_start hm_dim_f) ?_
+                                c0_hstraight
+                                refine head_wp_load rfl (load_hdr_dimacs_len hm_dim_f) ?_
+                                c0_hstraight
                                 refine FC.Head.head_wp_store
                                     (P := Eq (storeMem m_dim_sub i64 workPtr 0#64))
                                     (R := Eq m_rest) rfl rfl

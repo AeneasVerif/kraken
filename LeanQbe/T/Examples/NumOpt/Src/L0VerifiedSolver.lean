@@ -16,6 +16,7 @@ Elaborates the dual-compiled C0++/C++17 direct verified in-place `ℓ₀` Branch
 (`bwen_l0_verified_solver.h` v2, 8 functions on top of `bwen_checker.h` and `iv64.h`, 47 functions
 total) directly from disk into kernel `LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free
 module `bwenL0VerifiedSolverMod` (`<= std3`, zero `*Lemmas*` imports).
+Header digest: `iv64.h@4a867aa4ae84`, `bwen_checker.h@f8fd47e4c7d2`.
 -/
 
 set_option autoImplicit false

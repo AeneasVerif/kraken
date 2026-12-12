@@ -18,7 +18,7 @@ Zero `sorry`, zero `bv_decide`, zero `native_decide`, zero `maxHeartbeats`. Conn
 2. `CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf`.
 3. `x64AsmArch : AsmArch _root_.Instr ConstExpr`.
 4. `assembleX64Aligned` / `assembleX64Aligned_refines`.
-(`linkedCert_codeBlob_sound` / `linkedCertScc_codeBlob_sound` live in `CodeImageBridge`.)
+(`linkedCert_codeBlob_sound` / `linkedCertScc_codeBlob_sound` live in `CodeBlobCertBridge`.)
 -/
 
 set_option autoImplicit false

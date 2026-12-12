@@ -2035,6 +2035,72 @@ static inline f64 bwen_unit_coord(f64 x, f64 norm) {
   return u;
 }
 
+/* Overflow/cancellation-safe SGL candidate group L2 norm over active slice [a, b) */
+static inline f64 bwen_sgl_cand_norm(const BwenProb *prob, const BwenSolveState *st,
+                                     const u64 *f_idx, const f64 *cand,
+                                     u64 a, u64 b) {
+  u64 lo = 0ULL;
+  u64 hi = bwen_eff_n_groups(prob);
+  u64 j0 = f_idx[a];
+  while (lo + 1ULL < hi) {
+    u64 mid = lo + (hi - lo) / 2ULL;
+    if ((u64)prob->group_ptr[mid] <= j0) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  f64 s_old = st->beta_tmp[lo];
+  f64 s2_old = s_old * s_old;
+  f64 sq_new = s2_old;
+  u64 k = a;
+  while (k < b) {
+    f64 ck = cand[k];
+    f64 ob = st->beta[f_idx[k]];
+    sq_new = sq_new + (ck * ck - ob * ob);
+    k = k + 1ULL;
+  }
+  if (iv_is_finite(s2_old) && s2_old > 0.0 &&
+      iv_is_finite(sq_new) && sq_new > 1e-4 * s2_old) {
+    return c0_f64_sqrt(sq_new);
+  }
+  u64 g0 = bwen_grp_start(prob, lo);
+  u64 g1 = bwen_grp_end(prob, lo);
+  f64 mx = 0.0;
+  u64 j = g0;
+  k = a;
+  while (j < g1) {
+    f64 xj = (k < b && f_idx[k] == j) ? cand[k] : st->beta[j];
+    if (k < b && f_idx[k] == j) {
+      k = k + 1ULL;
+    }
+    if (!iv_is_finite(xj)) {
+      return iv_pinf();
+    }
+    f64 aj = iv_abs(xj);
+    if (aj > mx) {
+      mx = aj;
+    }
+    j = j + 1ULL;
+  }
+  if (!(mx > 0.0)) {
+    return 0.0;
+  }
+  f64 sq = 0.0;
+  j = g0;
+  k = a;
+  while (j < g1) {
+    f64 xj = (k < b && f_idx[k] == j) ? cand[k] : st->beta[j];
+    if (k < b && f_idx[k] == j) {
+      k = k + 1ULL;
+    }
+    f64 t = xj / mx;
+    sq = sq + t * t;
+    j = j + 1ULL;
+  }
+  return mx * c0_f64_sqrt(sq);
+}
+
 /* Matrix-free Active-Face Preconditioned Conjugate Gradient (Tier 1 & Elitist) */
 BWEN_FN bool bwen_active_face_pcg_res(const BwenProb *prob, BwenSolveState *st) {
   u64 n = prob->n;
@@ -2488,14 +2554,11 @@ BWEN_FN bool bwen_active_face_pcg_res(const BwenProb *prob, BwenSolveState *st) 
           f64 gw = bwen_grp_weight(prob, ga);
           f64 s_old = st->beta_tmp[ga];
           if (bwen_grp_kind(prob, ga) == BWEN_KIND_GROUP_SGL) {
-            f64 sq_new = s_old * s_old;
             u64 b = a;
             while (b < m && f_grp[b] == ga) {
-              f64 ob_b = st->beta[f_idx[b]];
-              sq_new = sq_new + (z_cg[b] * z_cg[b] - ob_b * ob_b);
               b = b + 1ULL;
             }
-            f64 n_new = (sq_new > 0.0) ? c0_f64_sqrt(sq_new) : 0.0;
+            f64 n_new = bwen_sgl_cand_norm(prob, st, f_idx, z_cg, a, b);
             pen_diff = pen_diff + gw * (n_new - s_old);
             a = b;
           } else {
@@ -2786,14 +2849,11 @@ BWEN_FN bool bwen_active_face_polish_res(const BwenProb *prob, BwenSolveState *s
             f64 gw = bwen_grp_weight(prob, ga);
             f64 s_old = st->beta_tmp[ga];
             if (bwen_grp_kind(prob, ga) == BWEN_KIND_GROUP_SGL) {
-              f64 sq_new = s_old * s_old;
               u64 b = a;
               while (b < m && f_grp[b] == ga) {
-                f64 ob_b = st->beta[f_idx[b]];
-                sq_new = sq_new + (rhs[b] * rhs[b] - ob_b * ob_b);
                 b = b + 1ULL;
               }
-              f64 n_new = (sq_new > 0.0) ? c0_f64_sqrt(sq_new) : 0.0;
+              f64 n_new = bwen_sgl_cand_norm(prob, st, f_idx, rhs, a, b);
               pen_diff = pen_diff + gw * (n_new - s_old);
               a = b;
             } else {
@@ -2826,14 +2886,11 @@ BWEN_FN bool bwen_active_face_polish_res(const BwenProb *prob, BwenSolveState *s
               } else {
                 f64 s_old = st->beta_tmp[ga];
                 if (bwen_grp_kind(prob, ga) == BWEN_KIND_GROUP_SGL) {
-                  f64 sq_new = s_old * s_old;
                   u64 b = a;
                   while (b < m && f_grp[b] == ga) {
-                    f64 ob_b = st->beta[f_idx[b]];
-                    sq_new = sq_new + (rhs[b] * rhs[b] - ob_b * ob_b);
                     b = b + 1ULL;
                   }
-                  st->beta_tmp[ga] = (sq_new > 0.0) ? c0_f64_sqrt(sq_new) : 0.0;
+                  st->beta_tmp[ga] = bwen_sgl_cand_norm(prob, st, f_idx, rhs, a, b);
                   a = b;
                 } else {
                   f64 s_new = s_old;
@@ -2938,25 +2995,35 @@ static inline f64 bwen_safe_pzc_alpha(const BwenProb *prob,
         if (prob->rho[j] == 0.0) {
           f64 vj = v[j];
           f64 err_c = k_err * st->col_norm_hi[j] * tau;
-          if (!iv_is_finite(err_c)) {
+          if (!iv_is_finite(vj) || !iv_is_finite(err_c)) {
             return 0.0;
           }
-          if (!iv_is_finite(prob->hi[j]) && vj > 0.0 &&
-              a_safe * (vj + err_c) + eta_f > prob->lam_pos[j]) {
-            f64 aj = (prob->lam_pos[j] > eta_f)
-                         ? f64_next_dn((prob->lam_pos[j] - eta_f) / (vj + err_c))
-                         : 0.0;
-            if (aj < a_safe) {
-              a_safe = (aj > 0.0) ? aj : 0.0;
+          if (!iv_is_finite(prob->hi[j]) && vj >= 0.0) {
+            f64 denom_p = vj + err_c;
+            if (!iv_is_finite(denom_p) || a_safe * denom_p + eta_f > prob->lam_pos[j]) {
+              f64 aj = (prob->lam_pos[j] > eta_f && denom_p > 0.0)
+                           ? f64_next_dn((prob->lam_pos[j] - eta_f) / denom_p)
+                           : 0.0;
+              if (!iv_is_finite(aj)) {
+                return 0.0;
+              }
+              if (aj < a_safe) {
+                a_safe = (aj > 0.0) ? aj : 0.0;
+              }
             }
           }
-          if (!iv_is_finite(prob->lo[j]) && vj < 0.0 &&
-              a_safe * ((-vj) + err_c) + eta_f > prob->lam_neg[j]) {
-            f64 aj = (prob->lam_neg[j] > eta_f)
-                         ? f64_next_dn((prob->lam_neg[j] - eta_f) / ((-vj) + err_c))
-                         : 0.0;
-            if (aj < a_safe) {
-              a_safe = (aj > 0.0) ? aj : 0.0;
+          if (!iv_is_finite(prob->lo[j]) && vj <= 0.0) {
+            f64 denom_n = (-vj) + err_c;
+            if (!iv_is_finite(denom_n) || a_safe * denom_n + eta_f > prob->lam_neg[j]) {
+              f64 aj = (prob->lam_neg[j] > eta_f && denom_n > 0.0)
+                           ? f64_next_dn((prob->lam_neg[j] - eta_f) / denom_n)
+                           : 0.0;
+              if (!iv_is_finite(aj)) {
+                return 0.0;
+              }
+              if (aj < a_safe) {
+                a_safe = (aj > 0.0) ? aj : 0.0;
+              }
             }
           }
         }

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesSubMeta
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.CheckSound
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.LratParse
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -23,6 +24,7 @@ import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
@@ -36,6 +38,7 @@ Re-exports `Sub.LratParse`; verifies `cpc_lrat_formula_entails_cl_wp` & `cpc_che
 -/
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 open Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext LeanQbe.T.Examples.Cpc.SmtLib2
@@ -44,12 +47,7 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src LeanQbe.T.Examples.Cpc.CheckCore.Src.S
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
-open scoped LeanQbe.T.FC
-local macro "c0fg" : tactic => `(tactic| c0_hfast_nogrp_nobound)
-local macro "jzr_ " r:term:max : tactic =>
-  `(tactic| refine wp_jnz_split' (fun _ => by c0fg; exact $r) fun _ => ?_)
-local macro "jzr " r:term:max "," h:ident : tactic =>
-  `(tactic| refine wp_jnz_split' (fun _ => by c0fg; exact $r) fun $h => ?_)
+open scoped LeanQbe.T.FC CpcWpKit
 /-! ## 5. `cpc_lrat_formula_entails_cl_wp` -/
 private theorem u16_eq_of_bv32_ofNat {u want : UInt16} {v : BitVec 32} (h : BitVec.ofNat 32 u.toNat
     = v) (hw : v.toNat = want.toNat) : u = want := by
@@ -534,13 +532,16 @@ private theorem wp_lrat_litmap_v2t_loop {Γ : Env} {Q : Post [i64]} {X : XPost} 
         let hfail := hret0 v2tWs ml hwsL hml
         try c0_hstraight
         apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAux32
-        refine ⟨certPtr, cert, auxOff + lmOff, _, hlmPtrEq, hcertFit,
-          by rw [hiShl3]; omega, by framecalc using hml, ?_⟩
-        dsimp only; try c0_hstraight
-        apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAux32
-        refine ⟨certPtr, cert, auxOff + lmOff, _, hlmPtrEq, hcertFit,
-          by rw [hiShl3_4]; omega, by framecalc using hml, ?_⟩
-        dsimp only; c0_hstraight
+        refine ⟨certPtr, cert, auxOff + lmOff,
+          array (t := i32) v2tPtr v2tWs ⋆ bytes in0Ptr in0 ⋆ R, hlmPtrEq, hcertFit,
+          by rw [hiShl3]; omega, sep_cast hml (by ac_rfl), ?_⟩
+        dsimp (config := { zeta := false }) only; try c0_hstraight
+        apply wp_call_of_spec
+        dsimp (config := { zeta := false }) only [vals, Arg.val]; apply hAux32
+        refine ⟨certPtr, cert, auxOff + lmOff,
+          array (t := i32) v2tPtr v2tWs ⋆ bytes in0Ptr in0 ⋆ R, hlmPtrEq, hcertFit,
+          by rw [hiShl3_4]; omega, sep_cast hml (by ac_rfl), ?_⟩
+        dsimp (config := { zeta := false }) only; c0_hstraight
         refine wp_jnz_split' (fun _ => by c0fg; exact hfail) fun hvPosB => ?_
         c0_hstraight; refine wp_jnz_split' (fun _ => by c0fg; exact hfail) fun hvLeB => ?_
         c0_hstraight; refine wp_jnz_split' (fun _ => by c0fg; exact hfail) fun htidLtB => ?_
@@ -553,10 +554,12 @@ private theorem wp_lrat_litmap_v2t_loop {Γ : Env} {Q : Post [i64]} {X : XPost} 
         have htidSwNat : (BitVec.setWidth 32 tRaw).toNat = tRaw.toNat := by
           rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (auxRd32_lt _ _)]
         try c0_hstraight
-        apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSpack
-        refine ⟨true, in0, cert, _, hdag, by rw [hnodeBoundEq, htidSwNat]; exact htidLt,
+        apply wp_call_of_spec
+        dsimp (config := { zeta := false }) only [vals, Arg.val]; apply hSpack
+        refine ⟨true, in0, cert,
+          array (t := i32) v2tPtr v2tWs ⋆ R, hdag, by rw [hnodeBoundEq, htidSwNat]; exact htidLt,
           by rw [htidSwNat]; exact (hnodePack tRaw.toNat (by rw [haNodesSz]; exact htidLt)).1,
-          by unfold cpcBufs; simp only [↓reduceIte]; framecalc using hml, ?_⟩
+          by unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hml (by ac_rfl), ?_⟩
         dsimp only; c0_hstraight
         refine wp_jnz_split' (fun _ => by c0fg; exact hfail) fun hspBoolB => ?_
         have hspBool : d.nodeSortExt tRaw.toNat = .bool := by
@@ -2263,7 +2266,7 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
           (8 * ((mv + 2) / 2))) markWs0 ⋆ array (t := i64) (scr + 128#64 + BitVec.ofNat 64
           (8 * ((mv + 2) / 2)) + BitVec.ofNat 64 (8 * d.nNodes)) clWs0 ⋆ region (scr +
           BitVec.ofNat 64 swBv.toNat) (remScr - swBv.toNat) ⋆ array (t := i64) scr hdrWs ⋆
-        bytes certPtr cert ⋆ Rfix)) mH := sep_cast hmCarv0 (by framecalc)
+        bytes certPtr cert ⋆ Rfix)) mH := sep_cast hmCarv0 (by ac_rfl)
     try c0_hstraight
     refine wp_lrat_init_v2t_loop hmvB (by omega) hmInit0 fun v2tWs1 m1 hv2t1L hv2tZero hm1 => ?_
     let markPtr := scr + 128#64 + BitVec.ofNat 64 (8 * ((mv + 2) / 2))
@@ -2278,7 +2281,7 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
       fun v2tWs' markWs' outWs' clWs' m' hvL hmL hoL hcL hm' => by
         have hmRe := lrat_uncarve_mark_scratch (Rfix := Rfix) hm' hswLeRem hswGe256 hscrFit
           (by simp [hdrWs]) (by omega) (by omega) (by omega) (by omega) (by omega) hdiv8 rfl rfl
-        rw [hscrSplit] at hmRe; exact hret0 m' (uncarve80 m' (sep_cast hmRe (by framecalc)))
+        rw [hscrSplit] at hmRe; exact hret0 m' (uncarve80 m' (sep_cast hmRe (by ac_rfl)))
     obtain ⟨litMap, hdecLm, hlmSz, hlmGet⟩ := lrat_decodeLitMap?_of_bound (aux := c.aux)
       (off := a0.toNat) (n := a1.toNat) (by rw [hauxLen]; omega)
     let lmPtr := certPtr + BitVec.ofNat 64 c.header.layout.auxOff + BitVec.setWidth 64 a0.toBitVec
@@ -2293,7 +2296,7 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
       hlmGet hm1Lm (fun v2tWs' m' hvL hm' => by
         change (array (t := i32) (scr + 128#64) _ ⋆ _) m' at hm'
         exact hret0Carv v2tWs' markWs0 outWs0 clWs0 m' (hvL.trans hv2t1L) rfl rfl rfl
-          (sep_cast hm' (by dsimp only [Rfix]; framecalc)))
+          (sep_cast hm' (by dsimp only [Rfix, markPtr, clBuf]; ac_rfl)))
       fun v2tWs2 m2 hv2t2L hv2tOk hm2 => ?_
     change (array (t := i32) (scr + 128#64) _ ⋆ _) m2 at hm2
     have hmarkPtrEq : scr + 128#64 + ((BitVec.ofNat 64 mv + 2#64) >>> (OfNat.ofNat 1 : Nat) <<<
@@ -2462,11 +2465,11 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
         omega
       rw [hciEqNc, Nat.sub_self] at hpcInv
       have hmRe := lrat_uncarve_mark_scratch (Rfix := Rfix) (sep_cast hmL
-        (by dsimp only [markPtr, clBuf]; framecalc)) hswLeRem hswGe256 hscrFit rfl houtL
+        (by dsimp only [markPtr, clBuf]; ac_rfl)) hswLeRem hswGe256 hscrFit rfl houtL
         (hv2t2L.trans (hv2t1L.trans hv2t0L)) hmarkL (by rw [hclL, hcl0L]) (by omega) hdiv8 rfl rfl
       have hmWorkL : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
           CpcWork.At workPtr wl remScr ws ⋆ F) mL := by
-        rw [hscrSplit] at hmRe; exact uncarve80 mL (sep_cast hmRe (by framecalc))
+        rw [hscrSplit] at hmRe; exact uncarve80 mL (sep_cast hmRe (by ac_rfl))
       have hmSkip : (bytes dimPtr dimBytes ⋆ (RdimRest ⋆ region scr remScr ⋆ Rfix)) mL := by
         rw [hcertDimEq] at hmRe; exact sep_cast hmRe (by ac_rfl)
       have hdimLenBv : BitVec.setWidth 64 a3.toBitVec = BitVec.ofNat 64 dimBytes.length := by

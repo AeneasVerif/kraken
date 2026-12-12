@@ -423,7 +423,7 @@ public theorem dfu_mark_garb_step {F0 : CNF Nat} {F_cur : List (List Nat)}
   rw [hrest]
   simpa only [hhdr, h1, vs1, ar1] using hm1
 
-public abbrev dfuMarkElimAst (_hp flPtr arenaPtr valsPtr cvPtr : BitVec 64)
+public noncomputable abbrev dfuMarkElimAst (_hp flPtr arenaPtr valsPtr cvPtr : BitVec 64)
     (unit32 cr sz : BitVec 32) (Jdone : Cont []) : Expr Val Cont [.bool] :=
   Expr.group
     (fun (Js_2 : Tup Cont [[i32]]) =>
@@ -687,7 +687,7 @@ public theorem dfu_mark_elim_wp (Γ : Env) (Q : Post [.bool]) (X : XPost) (hp : 
           exact hDone vsS ml htr_eq hwv_eq hws_eq har_eq hfrS hlenS hwS
             (by rw [har_eq]; exact hndD) hmS
 
-public abbrev dfuMarkGarbBodyAst (hp arenaPtr : BitVec 64) (cr hdr0 sz : BitVec 32)
+public noncomputable abbrev dfuMarkGarbBodyAst (hp arenaPtr : BitVec 64) (cr hdr0 sz : BitVec 32)
     (Jdone : Cont []) : Expr Val Cont [.bool] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cr, ()) } fun p_58 =>
   Expr.let_

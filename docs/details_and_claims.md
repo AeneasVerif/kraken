@@ -530,16 +530,16 @@ variant described above).*
     address-mode folding (including 2-level affine chains), narrow-store truncation elimination
     (`trunc32 → st4*`, `trunc8 → st1*`), and signed-byte branch normalization (`jsgt8`/`jslt8`) via
     native `RB64S` ([RB64/BlockOpt.lean](../LeanQbe/T/FastInterp/RB64/BlockOpt.lean) /
-    [RB64/BlockOptLemmas.lean](../LeanQbe/T/FastInterp/RB64/BlockOptLemmas.lean)), `45` verified CFG-safe
+    [RB64/BlockOptLemmas.lean](../LeanQbe/T/FastInterp/RB64/BlockOptLemmas.lean)), `62` verified CFG-safe
     superinstructions ([SuperOpSpec.lean](../LeanQbe/T/FastInterp/SuperOpSpec.lean),
     [SuperOpLemmas.lean](../LeanQbe/T/FastInterp/SuperOpLemmas.lean),
-    [Pack64SuperChainLemmas2.lean](../LeanQbe/T/FastInterp/Pack64SuperChainLemmas2.lean): `32` base
-    + `13` solver-hot opcodes `143..155` spanning `6` families and branchless comparisons), `9`
+    [Pack64SuperChainLemmas2.lean](../LeanQbe/T/FastInterp/Pack64SuperChainLemmas2.lean): `31` base
+    + `31` extended opcodes `143..173` spanning `6` families and branchless comparisons), `10`
     active verified pure-Lean stdlib kernel families dispatched via opcode `130`
     ([Pack64StdKernel.lean](../LeanQbe/T/FastInterp/Pack64StdKernel.lean), including 4×-unrolled
-    `LimbAddKernel` carry chains, Kissat-hot `ScanKernel`/`MemKernel` scans and copies, and zero-RC
+    `LimbAddKernel` carry chains, Kissat-hot `ScanKernel`/`MemKernel`/`MemSoaKernel` scans and copies, and zero-RC
     `IndirectScanKernel` handlers, after retiring dead `op128`/`op129` legacy kernels;
-    `FastInterp.Hub` tracks `166` direct modules), verified `CheckCoreFiPrepass` /
+    `FastInterp.Hub` tracks `143` direct modules), verified `CheckCoreFiPrepass` /
     `SundanceFiPrepass` static inlining plans, and the `[A7]`-isolated `RB64` register-based 64-bit
     IR compiler with symbolic block optimization
     ([BlockOptLemmas.lean](../LeanQbe/T/FastInterp/RB64/BlockOptLemmas.lean), `checkBlockOpt` +

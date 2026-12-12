@@ -1413,6 +1413,82 @@ void test_r88_p1_18_sgl_tiny_norm_hessian() {
   }
 }
 
+void test_r93_p1_17_path_scale_overflow() {
+  /* R93 P1-17: base_lp=[1e300], sc=1e100 under BWEN_FLAG_PROPOSAL_ONLY must fail closed */
+  TestProb tp;
+  tp.init_basic(8, 4, 9317ULL);
+  tp.lam_pos.assign(tp.p, 1e300);
+  tp.lam_neg.assign(tp.p, 1e300);
+  std::vector<u8> pbuf = tp.pack_bytes();
+
+  std::vector<u8> path_buf(40ULL, 0u);
+  bwen_wr_f64(path_buf.data(), 0ULL, 1e-8);
+  bwen_wr_u64(path_buf.data(), 8ULL, 100ULL);
+  bwen_wr_u64(path_buf.data(), 16ULL, 5ULL | BWEN_FLAG_PROPOSAL_ONLY);
+  bwen_wr_u64(path_buf.data(), 24ULL, 1ULL);
+  bwen_wr_f64(path_buf.data(), 32ULL, 1e100);
+
+  u64 pwlen = bwen_path_work_bytes(tp.n, tp.p, tp.n_groups, 5u, 1ULL);
+  EXPECT(pwlen > 0ULL, "P1-17: bwen_path_work_bytes > 0");
+  std::vector<u8> work(pwlen, 0u);
+  u64 rc = bwen_solve_path_bytes(pbuf.data(), pbuf.size(),
+                                 path_buf.data(), path_buf.size(),
+                                 work.data(), work.size());
+  u64 status = bwen_rd_u64(work.data(), 0ULL);
+  f64 gap_hi = bwen_rd_f64(work.data(), 24ULL);
+  EXPECT(rc == 0ULL, "R93 P1-17: scaled penalty overflow returns rc == 0");
+  EXPECT(status == 0ULL && !iv_is_finite(gap_hi) && gap_hi > 0.0,
+         "R93 P1-17: scaled penalty overflow writes status=0, gap_hi=+Inf");
+}
+
+void test_r93_p2_16_19_pzc_and_sgl_norm() {
+  /* R93 P2-16: bwen_safe_pzc_alpha checks v[j]==0.0 (tiny lambda) & NaN v[j] */
+  const u64 n = 4ULL;
+  const u64 p = 2ULL;
+  TestProb tp;
+  tp.init_basic(n, p, 9316ULL);
+  tp.lam_pos.assign(p, iv_eta());
+  tp.lam_neg.assign(p, iv_eta());
+  BwenProb prob = {n, p, 0ULL, tp.X.data(), tp.y.data(),
+                   tp.lam_pos.data(), tp.lam_neg.data(), tp.rho.data(),
+                   tp.lo.data(), tp.hi.data(), NULL, NULL, NULL};
+  u64 wlen = bwen_solver_work_bytes(n, p, 0ULL, 5u);
+  std::vector<u8> work(wlen, 0u);
+  u64 hdr_and_out = BWEN_OUT_HDR_BYTES + p * 8ULL + n * 8ULL + bwen_align8(p);
+  BwenSolveState *st = (BwenSolveState *)(work.data() + hdr_and_out +
+                                          bwen_align8(sizeof(BwenProb)) +
+                                          bwen_align8(sizeof(BwenSolveCfg)));
+  EXPECT(bwen_solve_init_state(&prob, work.data(), wlen, 5u, st), "P2-16: init ok");
+  for (u64 j = 0ULL; j < p; ++j) { st->col_norm_hi[j] = 1.0; }
+  f64 v_zero[2] = {0.0, 0.0};
+  f64 a_zero = bwen_safe_pzc_alpha(&prob, st, v_zero, 1.0, 1.0);
+  EXPECT(a_zero == 0.0, "R93 P2-16: orthogonal col with lam < eta_f caps alpha=0");
+  f64 v_nan[2] = {iv_qnan(), 0.0};
+  f64 a_nan = bwen_safe_pzc_alpha(&prob, st, v_nan, 1.0, 1.0);
+  EXPECT(a_nan == 0.0, "R93 P2-16: NaN v[j] fails closed to alpha=0");
+
+  /* R93 P2-19: bwen_sgl_cand_norm handles overflow & catastrophic cancellation */
+  TestProb gp;
+  gp.init_basic(n, p, 9319ULL);
+  gp.n_groups = 1ULL;
+  gp.group_ptr = {0u, 2u};
+  gp.group_kind = {BWEN_KIND_GROUP_SGL};
+  gp.group_w = {1.0};
+  BwenProb gprob = {n, p, 1ULL, gp.X.data(), gp.y.data(),
+                    gp.lam_pos.data(), gp.lam_neg.data(), gp.rho.data(),
+                    gp.lo.data(), gp.hi.data(), gp.group_ptr.data(),
+                    gp.group_kind.data(), gp.group_w.data()};
+  EXPECT(bwen_solve_init_state(&gprob, work.data(), wlen, 5u, st), "P2-19: init ok");
+  st->beta[0ULL] = 1e200;
+  st->beta[1ULL] = 1e-10;
+  st->beta_tmp[0ULL] = bwen_group_l2_norm(&gprob, st->beta, 0ULL);
+  u64 f_idx[1] = {0ULL};
+  f64 cand_cancel[1] = {0.0};
+  f64 n_cancel = bwen_sgl_cand_norm(&gprob, st, f_idx, cand_cancel, 0ULL, 1ULL);
+  EXPECT(iv_is_finite(n_cancel) && iv_abs(n_cancel - 1e-10) <= 1e-24,
+         "R93 P2-19: overflow/cancellation fallback recovers exact residual norm 1e-10");
+}
+
 }  // namespace
 
 int main() {
@@ -1440,6 +1516,8 @@ int main() {
   RUN_TEST(test_r88_p0_13_path_u64_overflow);
   RUN_TEST(test_r88_p1_15_16_17_tiny_tight_inf_proposal);
   RUN_TEST(test_r88_p1_18_sgl_tiny_norm_hessian);
+  RUN_TEST(test_r93_p1_17_path_scale_overflow);
+  RUN_TEST(test_r93_p2_16_19_pzc_and_sgl_norm);
 
   std::printf("\nSummary: %d passed, %d failed\n", g_pass, g_fail);
   return (g_fail == 0) ? 0 : 1;

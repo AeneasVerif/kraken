@@ -24,7 +24,7 @@ invariants (`CombineRAllInv`, `CombineRJInv`), and FrameCalc WP soundness theore
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk false
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
@@ -69,9 +69,6 @@ open LeanQbe.T.Examples.Arisca.Src.Poly
       | _ => .ret (Arg.imm false, ())
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
-
-public theorem bv64_zext32 (x : BitVec 32) : (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (lt_trans x.isLt (by decide : 2 ^ 32 < 2 ^ 64))]
 
 public theorem wp_load_arr32_idx0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}

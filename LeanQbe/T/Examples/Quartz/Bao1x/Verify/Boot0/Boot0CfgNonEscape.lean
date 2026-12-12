@@ -104,7 +104,9 @@ theorem bao1xBoot0_rodata_tables_and_mtvec_exact :
 
 /-- Well-formed runtime discipline ONLY on genuine dynamic indirect control transfers
 (`112` function returns `c.jr ra`, `4` `.rodata` jump-table dispatches, `73` Rust `core::fmt`
-vtable calls/tail-calls, and the `1` `MRET` at `0x6000_2368`).
+vtable calls/tail-calls, and the `1` in-M-mode `MRET` at `0x6000_2368`; note that M-mode
+`Boot0Step` only steps `MRET` when `mstatus.MPP = 3` matching `boot0`'s M-mode trap handler,
+and is stuck (`none`) on out-of-model U-mode drops `MPP ≠ 3`).
 All `798` `AUIPC+JALR` direct pairs, all `3,005` direct jumps/branches, both `mtvec` writes,
 and all synchronous traps are **100% discharged unconditionally** without any hypothesis! -/
 @[expose] def Boot0IndirectDiscipline (st : MmioState 32) : Prop :=
@@ -119,6 +121,7 @@ and all synchronous traps are **100% discharged unconditionally** without any hy
     boot0FetchDecode pc = some (2, ⟨.JALR rd rs1 (.int64 0)⟩) →
     inBoot0EntryPc (st.mach.data.regs.get rs1 &&& ~~~1#32) = true) ∧
   (pc = PC_UNIQUE_MRET →
+    st.mach.data.csrs.mstatus.extractLsb' 11 2 = 3#2 ∧
     inBoot0EntryPc (st.mach.data.csrs.mepc &&& ~~~1#32) = true)
 
 /-- **Whole-Binary CFG Closure Invariant (`Boot0CfgInv`):**
@@ -842,7 +845,7 @@ private theorem boot0CfgInv_step_insn32 {env : MmioEnv 32} {s s' : MmioState 32}
       show Nat.beq 0x73 0x73 = true from rfl, show Nat.beq 0 0 = true from rfl,
       show Nat.beq 0x30200073 0x30200073 = true from rfl] at hSlow
     have hPcMret : pc = PC_UNIQUE_MRET := hPcOfOff 0x2368 (Nat.eq_of_beq_eq_true hSlow)
-    exact boot0CfgInv_of_entry hPcCanon' (hNextPc.symm ▸ hDisc.2.2.2 (hPcDef ▸ hPcMret))
+    exact boot0CfgInv_of_entry hPcCanon' (hNextPc.symm ▸ (hDisc.2.2.2 (hPcDef ▸ hPcMret)).2)
       (hNextMt.symm ▸ hMtvec)
   · exact False.elim hOp
 

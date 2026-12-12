@@ -126,12 +126,12 @@ private theorem buildR_pass1_bounds
     rw [hbw_eq]; omega
   have hshl_nat : (BitVec.setWidth 64 fF).toNat % 64 = fF.toNat := by
     have har : arRMaxF = 24 := rfl
-    rw [bv64_zext32, Nat.mod_eq_of_lt (by omega : fF.toNat < 64)]
+    rw [bv64_zext32_toNat, Nat.mod_eq_of_lt (by omega : fF.toNat < 64)]
   have hshl_eq : (1#64 : BitVec 64) <<< ((BitVec.setWidth 64 fF).toNat % 64) =
       1#64 <<< BitVec.setWidth 64 fF := by
     rw [hshl_nat]; apply BitVec.eq_of_toNat_eq
     change (1#64 <<< fF.toNat).toNat = (1#64 <<< (BitVec.setWidth 64 fF).toNat).toNat
-    rw [bv64_zext32]
+    rw [bv64_zext32_toNat]
   exact ⟨hbt_lt64, hbw_lt64, hshl_eq⟩
 
 private theorem buildR_pass1_full_handoff (Γ : T.Env)
@@ -322,8 +322,8 @@ private theorem buildR_pass1_f_loop_wp (Γ : T.Env)
               refine wp_load_arr32_add (base := s.rs_pool)
                 (off64 := BitVec.setWidth 64 mOffBv) (idx := jF) (xs := rsPool)
                 (R := arCtxMem cx s ⋆ array (t := i8) s.flipped flippedArr ⋆ Rf)
-                rfl (by rw [bv64_zext32]; exact hmF_lt) (by framecalc using hm_f) ?_
-              simp only [bv64_zext32]
+                rfl (by rw [bv64_zext32_toNat]; exact hmF_lt) (by framecalc using hm_f) ?_
+              simp only [bv64_zext32_toNat]
               refine wp_join_group (fun (vfF : Tup Val [i32]) mF' =>
                   mF' = m ∧ vfF.1.toNat = flipCount flippedArr
                     ((symListAt rsPool mOffBv.toNat).take jF.toNat)) ?_ ?_

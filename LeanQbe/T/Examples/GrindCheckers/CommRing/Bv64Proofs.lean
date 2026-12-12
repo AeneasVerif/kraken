@@ -48,6 +48,35 @@ public theorem bv64_getElem_getD0 (l : List (BitVec 64)) {i j : Nat}
     (hi : i < l.length) (hij : i = j) : l[i] = l.getD j 0#64 :=
   Common.getElem_eq_getD l 0#64 hi hij
 
+private theorem bv64_sep_assoc_l5 {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem bv64_sep_assoc_l9 {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F ⋆ (G ⋆ (H ⋆ R)))))))) m) :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem bv64_sep_combine_split {A B C1 C2 D E F G H R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ (C1 ⋆ C2) ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m) :
+    (B ⋆ C2 ⋆ G ⋆ H ⋆ (A ⋆ C1 ⋆ D ⋆ E ⋆ F ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem bv64_sep_combine_unsplit {A B C1 C2 D E F G H R : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (C2 ⋆ (G ⋆ (H ⋆ (A ⋆ (C1 ⋆ (D ⋆ (E ⋆ (F ⋆ R))))))))) m) :
+    (A ⋆ B ⋆ (C1 ⋆ C2) ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem bv64_sep_combine_copy {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ R) m) :
+    (C ⋆ D ⋆ E ⋆ F ⋆ (A ⋆ B ⋆ G ⋆ H ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem bv64_sep_combine_exit {A B C D E F G H R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (D ⋆ (E ⋆ (F ⋆ (A ⋆ (B ⋆ (G ⋆ (H ⋆ R)))))))) m) :
+    (C ⋆ D ⋆ E ⋆ F ⋆ (A ⋆ B ⋆ G ⋆ H ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
 public theorem bv64_take_set_ge (l : List (BitVec 64)) (n i : Nat) (v : BitVec 64) (h : n ≤ i) :
     (l.set i v).take n = l.take n :=
   Common.take_set_ge l n i v h
@@ -510,8 +539,8 @@ public theorem crp_bv64_copy_terms_wp (Γ : Env) :
           rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ hmem2
           have hst := bv64_copy_terms_step htm'L htc'L htm59 hbktm hbktc hktmp hktmpc hc
             htmpref htcpref htmcopy htccopy hpk1 hpk2
-          exact ⟨pk1, pk2, hst.1, hst.2.1, by framecalc, hst.2.2.1, hst.2.2.2.1,
-            hst.2.2.2.2.1, hst.2.2.2.2.2.1, hst.2.2.2.2.2.2⟩
+          exact ⟨pk1, pk2, hst.1, hst.2.1, bv64_sep_assoc_l5 (by assumption),
+            hst.2.2.1, hst.2.2.2.1, hst.2.2.2.2.1, hst.2.2.2.2.2.1, hst.2.2.2.2.2.2⟩
       · tactic =>
           have hteq : t.toNat = k.toNat := Nat.le_antisymm htle (Nat.not_lt.mp hc)
           rw [hteq] at htmcopy htccopy
@@ -629,7 +658,7 @@ public theorem crp_bv64_scan_group_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" mo
           tactic =>
             rename_i _ pk1 hpk1 _ _ m2 pk2 hpk2 _ _
             exact bv64_scan_group_exit hptrs hhL hpL htmL htcL htmpML htmpCL hixL hix2L hu64 hu58
-              (by framecalc) hpk1 hpk2 hij hjn hm0V hgrp hQ
+              (bv64_sep_assoc_l9 (by assumption)) hpk1 hpk2 hij hjn hm0V hgrp hQ
       · refine wp_loop_inv (ts := [i64, i64])
           (fun (sum, j, ()) mlj =>
             mlj = mem ∧ i.toNat < j.toNat ∧ j.toNat ≤ n.toNat ∧
@@ -819,7 +848,7 @@ public theorem crp_bv64_combine_wp (Γ : Env)
   unfold Func.wp crp_bv64_combine_body
   dsimp only
   sym =>
-    fsteps_nogrp
+    fsteps
     · tactic =>
         have hn0 : n.toNat = 0 := bv64_toNat_eq_zero_of_eq hc
         refine hQ 0#64 hdr tmon tcoef tmpMon tmpCoef ix ix2 mem hm (fun _ _ _ => rfl)
@@ -850,7 +879,7 @@ public theorem crp_bv64_combine_wp (Γ : Env)
               array64 pTC tcoef ⋆
               array64 pTmpM tmpMon ⋆
               array64 pTmpC tmpCoef ⋆ R)) mem := by
-          rw [hbase_tmon] at hsep; framecalc
+          rw [hbase_tmon] at hsep; exact bv64_sep_combine_split hsep
         have hdropV : ∀ k < n.toNat,
             MonValid pool mtop ((tmon.drop base.toNat).getD k 0#64).toNat := fun k hk => by
           have hbk_tm := bv64_idx_lt hbn hk htmL
@@ -869,7 +898,7 @@ public theorem crp_bv64_combine_wp (Γ : Env)
         have hwm1 : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix' ix2' ⋆
             R) mem1 :=
           bv64WorkMem_of_ptrs hptrs hhL hpL htmL htcL htmpML htmpCL hix'u hix2'u hu64 hu58
-            (by rw [hbase_tmon]; framecalc)
+            (by rw [hbase_tmon]; exact bv64_sep_combine_unsplit (by assumption))
         have hinitDen : CombineOutInvA pool tmon tcoef tmpMon tmpCoef ix' base.toNat n.toNat 0 0 :=
             by
           intro ctx
@@ -924,8 +953,8 @@ public theorem crp_bv64_combine_wp (Γ : Env)
               · tactic =>
                   rename_i _ pk1 hpk1 _ _ m3 pk2 hpk2 _ _
                   exact bv64_combine_emit_step hptrs hh2L hpL htmL htcL htm'L htc'L hix'L'
-                    hix2'L' hu64 hu58 (by framecalc) hhdrAll hij hjn hnu hki htmV hm0V houtDen
-                    hgrpInv hpk1 hpk2
+                    hix2'L' hu64 hu58 (bv64_sep_assoc_l9 (by assumption)) hhdrAll hij hjn hnu hki
+                    htmV hm0V houtDen hgrpInv hpk1 hpk2
             · ftactic =>
                 have hieq : i.toNat = n.toNat := Nat.le_antisymm hile (Nat.not_lt.mp hc)
                 obtain ⟨hh'L, _, _, _, htm'L, htc'L, hix'L', hix2'L', _, _, hsepEnd⟩ :=
@@ -933,14 +962,14 @@ public theorem crp_bv64_combine_wp (Γ : Env)
                 have hcopySep :
                     (array64 pTM tmon ⋆ array64 pTC tcoef ⋆ array64 pTmpM tm' ⋆ array64 pTmpC tc' ⋆
                      (array64 work hdr' ⋆ array64 pP pool ⋆ array64 pIx ix' ⋆
-                      array64 pIx2 ix2' ⋆ R)) ml := by framecalc
+                      array64 pIx2 ix2' ⋆ R)) ml := bv64_sep_combine_copy hsepEnd
               fcall hCopy using hcopySep
               rename_i tmon' tcoef' mem3 htm1L htc1L htmpref htcpref htmcopy htccopy
               fsteps
               tactic =>
                 exact bv64_combine_exit_post hptrs hh'L hpL (htm1L.trans htmL) (htc1L.trans htcL)
-                  htm'L htc'L hix'L' hix2'L' hu64 hu58 (by framecalc) hhdrEq hieq hki hbn htmV
-                  houtDen htmpref htcpref htmcopy htccopy hQ
+                  htm'L htc'L hix'L' hix2'L' hu64 hu58 (bv64_sep_combine_exit (by assumption))
+                  hhdrEq hieq hki hbn htmV houtDen htmpref htcpref htmcopy htccopy hQ
 
 /-! ## 4. `crp_bv64_op_neg_wp` & `crp_bv64_op_addsub_wp` -/
 
@@ -1149,7 +1178,7 @@ public theorem crp_bv64_op_neg_wp (Γ : Env) :
   unfold Func.wp crp_bv64_op_neg_body
   dsimp only
   sym =>
-    fsteps_nogrp
+    fsteps
     · tactic => exact hQ 0#64 hdr tmon tcoef mem hm (fun h => absurd rfl h)
     · tactic => exact hQ 0#64 hdr tmon tcoef mem hm (fun h => absurd rfl h)
     · tactic =>
@@ -1230,8 +1259,8 @@ public theorem crp_bv64_op_neg_wp (Γ : Env) :
                 rename_i _ pk1 hpk1 _ _ m2 pk2 hpk2 _ _
                 have hst := bv64_op_neg_step htmL htcL htm'L htc'L hu58 hfit0 habnd hc
                   htmpref htcpref hneg hpk1 hpk2
-                exact ⟨pk1, pk2, hst.1, hst.2.1, by framecalc, hst.2.2.1, hst.2.2.2.1,
-                  hst.2.2.2.2.1, hst.2.2.2.2.2⟩
+                exact ⟨pk1, pk2, hst.1, hst.2.1, bv64_sep_assoc_l9 (by assumption), hst.2.2.1,
+                  hst.2.2.2.1, hst.2.2.2.2.1, hst.2.2.2.2.2⟩
             · tactic =>
                 rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ m3 pk3 hpk3 _ _
                 have hieq : i.toNat = alen.toNat := Nat.le_antisymm hile (Nat.not_lt.mp hc)
@@ -1245,7 +1274,7 @@ public theorem crp_bv64_op_neg_wp (Γ : Env) :
                 have hwm3 : (Bv64WorkMem work unit.toNat pk3 pool tm' tc' tmpMon tmpCoef ix ix2 ⋆
                     R) m3 :=
                   bv64WorkMem_of_ptrs hptrs hpk3L hpL htm'L htc'L htmpML htmpCL hixL hix2L hu64 hu58
-                    (by framecalc)
+                    (bv64_sep_assoc_l9 (by assumption))
                 have hpost := bv64_op_neg_post hhL hpL htmL htm'L htcL htc'L hwf hideal hsp1
                   habEq halEq httEq hfit0 hu58 htmpref htcpref hneg
                 rw [← hpk3'] at hpost
@@ -1776,7 +1805,7 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
   unfold Func.wp crp_bv64_op_addsub_body
   dsimp only
   sym =>
-    fsteps_nogrp
+    fsteps
     · tactic => exact hQ 0#64 hdr tmon tcoef tmpMon tmpCoef ix ix2 mem hm (fun h => absurd rfl h)
     · tactic => exact hQ 0#64 hdr tmon tcoef tmpMon tmpCoef ix ix2 mem hm (fun h => absurd rfl h)
     · tactic => exact hQ 0#64 hdr tmon tcoef tmpMon tmpCoef ix ix2 mem hm (fun h => absurd rfl h)
@@ -1888,13 +1917,13 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
         · rcases hi_inv with ⟨tm1, tc1, htm1L, htc1L, hml, hile, htmpref1, htcpref1, hcopyA⟩
           clear hsep
           sym =>
-            fsteps_nogrp
+            fsteps
             · tactic => exact bv64_dec_measure hc
             · tactic =>
                 rename_i _ pk1 hpk1 _ _ m2 pk2 hpk2 _ _
                 have hst := bv64_addsub_loop1_step htmL htcL htm1L htc1L hu58 hfit0 habnd
                   hc htmpref1 htcpref1 hcopyA hpk1 hpk2
-                exact ⟨pk1, pk2, hst.1, hst.2.1, by framecalc, hst.2.2.1,
+                exact ⟨pk1, pk2, hst.1, hst.2.1, bv64_sep_assoc_l9 (by assumption), hst.2.2.1,
                   hst.2.2.2.1, hst.2.2.2.2.1, hst.2.2.2.2.2⟩
             · -- Loop 1 done -> Loop 2: copy ±B into [ttop + alen .. ttop + alen + blen)
               tactic =>
@@ -1948,8 +1977,8 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
                           have hst := bv64_addsub_loop2_step htmL htcL htm2L htc2L hu58 hfit0 hbbnd
                             hjlt htmpref1 htmpref2 htcpref2 hcopyB hcv hpk1
                             (hpk2.trans (by rw [hsrcC]))
-                          exact ⟨pk1, pk2, hst.1, hst.2.1, by framecalc, hst.2.2.1,
-                            hst.2.2.2.1, hst.2.2.2.2.1, hst.2.2.2.2.2⟩
+                          exact ⟨pk1, pk2, hst.1, hst.2.1, bv64_sep_assoc_l9 (by assumption),
+                            hst.2.2.1, hst.2.2.2.1, hst.2.2.2.2.1, hst.2.2.2.2.2⟩
                       · tactic => exact bv64_dec_measure hjlt
                       · tactic =>
                           rename_i _ pk1 hpk1 _ _ m2 pk2 hpk2 _ _
@@ -1963,9 +1992,9 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
                           have hst := bv64_addsub_loop2_step htmL htcL htm2L htc2L hu58 hfit0 hbbnd
                             hjlt htmpref1 htmpref2 htcpref2 hcopyB hcv hpk1
                             (hpk2.trans (by rw [hsrcC]))
-                          exact ⟨pk1, pk2, hst.1, hst.2.1, by framecalc, hst.2.2.1,
-                            hst.2.2.2.1, hst.2.2.2.2.1, hst.2.2.2.2.2⟩
-                    · fsteps_nogrp
+                          exact ⟨pk1, pk2, hst.1, hst.2.1, bv64_sep_assoc_l9 (by assumption),
+                            hst.2.2.1, hst.2.2.2.1, hst.2.2.2.2.1, hst.2.2.2.2.2⟩
+                    · fsteps
                       ftactic =>
                         have hjeq : j.toNat = blen.toNat := Nat.le_antisymm hjle (Nat.not_lt.mp hc)
                         rw [hjeq] at hcopyB
@@ -1993,7 +2022,8 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
                         rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ pk4 hpk4 _ _
                           m4 pk5 hpk5 _ _
                         exact bv64_addsub_finish hptrs hh'L hpL htmL htm1L htm2L htm'L htcL htc1L
-                          htc2L htc'L htmpM'L htmpC'L hix'L hix2'L hu64 hu58 (by framecalc) hwf
+                          htc2L htc'L htmpM'L htmpC'L hix'L hix2'L hu64 hu58
+                          (bv64_sep_assoc_l9 (by assumption)) hwf
                           hideal hsp2 hspEq h62 h126 h190 habEq halEq haiEq hbbEq hblEq hbiEq httEq
                           hfit0 hhdr'Eq hkLe htm2p htc2p htmpref3 htcpref3 htmpref2 htcpref2
                           hcopyA hcopyB hmonV3 hcombDen hpk1 hpk2 hpk3 hpk4 hpk5 hQ

@@ -13,8 +13,18 @@ import LeanQbe.T.Logic.MemLemmas
 
 Pure, arch-isolated (`0` x86-64, `0` legacy `Arm64/Asm/*`, `0` `@[extern]`/`unsafe`, `<= std3`)
 bridge instantiating `LeanQbe.T.Native.Machine` and `LeanQbe.T.AsmV2.NativeBridgeCommon` with
-Kraken AArch64 (`ArmXmlSpec` `148` official Arm `ISA_A64_xml` rows, `Arm64V2CodeLoaded`,
+Kraken AArch64 (`ArmXmlSpec` `148` official Arm `ISA_A64_xml` rows, `Arm64V2AlignedCodeLoaded`,
 `arm64BenchAbi`).
+
+## Alignment & Claims-Compatibility Note
+
+Section 3's unaligned `arm64V2HostNativeSem`, `arm64V2NativeSem`, and
+`arm64V2_linkedCert{,Scc}_native_spec` (when instantiated with unaligned `ArmXmlKrakenDecodeRel`)
+are retained strictly as internal lifting layers and for `LeanQbe/Claims/Arm64/AsmV2.lean`
+compatibility. External callers should use Section 4's 4-byte-aligned
+`arm64V2AlignedHostNativeSem` / `arm64V2AlignedNativeSem` (with `ArmXmlKrakenNoPageDecodeRel`,
+enforcing `baseAddr % 4 = 0` per Arm ARM §D1.10.2), or `Arm64V2RoCodeLoaded` /
+`Arm64.Native.byteSem`.
 -/
 
 set_option autoImplicit false
@@ -167,7 +177,13 @@ public theorem arm64LoadedOk (DecodeRel : Arm64V2DecodeRel) :
   entry_label_eq h hent := h.entry_label_eq hent
   stutter_of_ra_outside h hra := arm64_stepRel_stutter_of_ra_outside h hra
 
-/-! ## 3. Backwards-Compatible Aliases & Thin Lifting Wrappers -/
+/-! ## 3. Internal / Claims-Compatibility Aliases & Thin Lifting Wrappers
+
+The unaligned `arm64V2HostNativeSem` / `arm64V2NativeSem` entry points below (when instantiated
+with `ArmXmlKrakenDecodeRel`) are retained strictly for internal lifting into `Arm64.Native.byteSem`
+and `LeanQbe/Claims/Arm64/AsmV2.lean` compatibility; external callers should prefer Section 4's
+4-byte-aligned `arm64V2AlignedHostNativeSem` / `arm64V2AlignedNativeSem` or `Arm64V2RoCodeLoaded`.
+-/
 
 public abbrev Arm64ConformingCall := ConformingCall arm64Machine
 
@@ -184,12 +200,22 @@ public abbrev Arm64V2HostConfEx := HostConfEx arm64Machine
 public abbrev Arm64V2NativeConfEx (DecodeRel : Arm64V2DecodeRel) :=
   UniversalConfEx arm64Machine (Arm64V2CodeLoaded DecodeRel)
 
+/-- **Internal / Claims-compatibility-only** host-pinned AAPCS64 `NativeSem` backed by
+`Arm64V2CodeLoaded DecodeRel`. When instantiated with unaligned `ArmXmlKrakenDecodeRel`, this does
+not enforce `baseAddr % 4 = 0` and is retained strictly for internal lifting and
+`LeanQbe/Claims/Arm64/AsmV2.lean` compatibility; external callers should use
+`arm64V2AlignedHostNativeSem ArmXmlKrakenNoPageDecodeRel` (or `Arm64V2AlignedCodeLoaded` /
+`Arm64V2RoCodeLoaded` / `Arm64.Native.byteSem`). -/
 @[expose] public def arm64V2HostNativeSem
     (DecodeRel : Arm64V2DecodeRel)
     (hostOf : Int64 → _root_.Host) (maxStack : Nat := maxNativeStack) : NativeSem :=
   arm64Machine.hostNativeSem (Arm64V2CodeLoaded DecodeRel) (arm64LoadedOk DecodeRel)
     hostOf maxStack
 
+/-- **Internal / Claims-compatibility-only** host-independent AAPCS64 `NativeSem` backed by
+`Arm64V2CodeLoaded DecodeRel`. External callers should prefer
+`arm64V2AlignedNativeSem ArmXmlKrakenNoPageDecodeRel` (enforcing `baseAddr % 4 = 0`) or
+`Arm64.Native.byteSem`. -/
 @[expose] public def arm64V2NativeSem
     (DecodeRel : Arm64V2DecodeRel) (maxStack : Nat := maxNativeStack) : NativeSem :=
   arm64Machine.universalNativeSem (Arm64V2CodeLoaded DecodeRel) (arm64LoadedOk DecodeRel)
@@ -295,6 +321,10 @@ private theorem arm64V2_build_loaded_infix {globals : List String}
     dsimp only [arm64Machine, arm64BenchAbi, armTarget]
     rw [hprog, arm64AssembledProg, expandArm64Nops_default, List.drop_zero]⟩⟩
 
+/-- **Internal / Claims-compatibility-only** `LinkedCert` lifting onto legacy unaligned
+`arm64V2HostNativeSem ArmXmlKrakenDecodeRel`. Lift to 4-byte-aligned
+`arm64V2AlignedHostNativeSem ArmXmlKrakenNoPageDecodeRel` via
+`arm64V2AlignedHostNativeSem_of_hostNativeSem`, or to host-free `Arm64.Native.byteSem`. -/
 public theorem arm64V2_linkedCert_native_spec
     {mod : Module} {nX maxBound : Nat}
     (cert : LinkedCert armTarget armLayout armLegalTarget armLabelClean mod [] [] nX maxBound)
@@ -326,6 +356,10 @@ public theorem arm64V2_linkedCert_native_spec
   exact arm64Machine.linkedCert_native_spec cert hloadInfix Γ hacyc hwfFns hwp hf hbound hM
     ⟨harch, hcov f.name hg, hscrWf⟩ hdomAbi hconfEx hleg hpre
 
+/-- **Internal / Claims-compatibility-only** `LinkedCertScc` lifting onto legacy unaligned
+`arm64V2HostNativeSem ArmXmlKrakenDecodeRel`. Lift to 4-byte-aligned
+`arm64V2AlignedHostNativeSem ArmXmlKrakenNoPageDecodeRel` via
+`arm64V2AlignedHostNativeSem_of_hostNativeSem`, or to host-free `Arm64.Native.byteSem`. -/
 public theorem arm64V2_linkedCertScc_native_spec
     {mod : Module} {nX maxBound : Nat}
     (cert : LinkedCertScc armTarget armLayout armLegalTarget armLabelClean mod [] [] nX maxBound [])
@@ -356,5 +390,215 @@ public theorem arm64V2_linkedCertScc_native_spec
   obtain ⟨harch, hcov, hloadInfix⟩ := arm64V2_build_loaded_infix hbuild
   exact arm64Machine.linkedCertScc_native_spec cert hloadInfix hwfFns hf hbound hM
     ⟨harch, hcov f.name hg, hscrWf⟩ hdomAbi hconfEx hleg hpre
+
+/-! ## 4. Mandatory AArch64 4-Byte-Aligned (`baseAddr % 4 = 0`) Native Semantics (`P1-9`) -/
+
+/-- `LoadedOk arm64Machine (Arm64V2AlignedCodeLoaded DecodeRel)`. -/
+public theorem arm64AlignedLoadedOk (DecodeRel : Arm64V2DecodeRel) :
+    LoadedOk arm64Machine (Arm64V2AlignedCodeLoaded DecodeRel) where
+  arch_eq h := h.loaded.arch_eq
+  labels_unique h i j l hi hj := h.labels_unique i j l hi hj
+  entry_label_eq h hent := h.entry_label_eq hent
+  stutter_of_ra_outside h hra := arm64_stepRel_stutter_of_ra_outside h.loaded hra
+
+/-- 4-byte-aligned host-pinned conforming call-site existence predicate (`baseAddr % 4 = 0`). -/
+@[expose] public def Arm64V2AlignedHostConfEx (img : CodeImage) (entry : String)
+    (abi : NativeAbi) (domOk : NativeDom) (maxStack : Nat) : Prop :=
+  ∀ ins, domOk ins = true →
+    ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
+      (s : MachineData) (ra : Int64) (R : Mem 64 → Prop),
+      baseAddr.toUInt64.toNat % 4 = 0 ∧
+      baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+      img.entry? entry = some off ∧ off < img.text.size ∧
+      Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxStack R
+
+public abbrev Arm64V2AlignedNativeConfEx (DecodeRel : Arm64V2DecodeRel) :=
+  UniversalConfEx arm64Machine (Arm64V2AlignedCodeLoaded DecodeRel)
+
+/-- 4-byte-aligned host-pinned AAPCS64 operational `NativeSem`, enforcing mandatory AArch64
+4-byte image-base alignment (`baseAddr % 4 = 0`, Arm ARM §D1.10.2) in both `mayReturn` (via
+`Arm64V2AlignedCodeLoaded`) and `wp` (matching `Arm64/Native/ByteSem.lean`). -/
+@[expose] public def arm64V2AlignedHostNativeSem
+    (DecodeRel : Arm64V2DecodeRel)
+    (hostOf : Int64 → _root_.Host) (maxStack : Nat := maxNativeStack) : NativeSem where
+  arch := .aarch64
+  mayReturn := fun img entry abi ins obs =>
+    ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
+      (s : MachineData) (ra : Int64) (R : Mem 64 → Prop) (st' : MachineState),
+      baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+      Arm64V2AlignedCodeLoaded DecodeRel img baseAddr (hostOf baseAddr) ∧
+      img.entry? entry = some off ∧ off < img.text.size ∧
+      Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxStack R ∧
+      Arm64Steps (hostOf baseAddr) ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
+      st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = obs.rc ∧
+      ArenaReadsOuts st'.data.dmem scrBufs abi.outs obs.outs
+  wp := fun img entry abi domOk Q =>
+    ∃ bound, bound ≤ maxStack ∧ maxStack < 2 ^ 64 ∧
+      Arm64V2AlignedHostConfEx img entry abi domOk maxStack ∧
+      (∀ baseAddr : Int64, baseAddr.toUInt64.toNat % 4 = 0 →
+        baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
+        Arm64V2AlignedCodeLoaded DecodeRel img baseAddr (hostOf baseAddr) ∧
+        ∀ off, img.entry? entry = some off → off < img.text.size →
+          ∀ ins, domOk ins = true → ∀ inBufs scrBufs s ra R,
+            Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra bound R →
+            Eventually (step1 (@Host.exe (hostOf baseAddr)))
+              (Arm64ReturnPost s ra bound R scrBufs abi.outs (Q ins))
+              ⟨s, baseAddr + Int64.ofNat off⟩)
+  wp_mono := by
+    intro img entry abi domOk P Q himpl ⟨bound, hle, hM, hconfEx, hwp⟩
+    refine ⟨bound, hle, hM, hconfEx, fun baseAddr hbase4 hfit => ?_⟩
+    obtain ⟨hload, hcall⟩ := hwp baseAddr hbase4 hfit
+    refine ⟨hload, fun off hent hoff ins hdom inBufs scrBufs s ra R hconf => ?_⟩
+    exact eventually_weaken _ _ _ _
+      (fun st ⟨hpc, hcal, hsp, ⟨outs, houts, hp⟩, hmem⟩ =>
+        ⟨hpc, hcal, hsp, ⟨outs, houts, himpl ins _ hdom hp⟩, hmem⟩)
+      (hcall off hent hoff ins hdom inBufs scrBufs s ra R hconf)
+  wp_sound := by
+    intro img entry abi domOk Q ins obs ⟨bound, hle, hM, _, hwp⟩ hdom hmay
+    rcases hmay with ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st',
+      hfit, hload, hent, hoff, hconfMax, hsteps, hpc, hrc, houtsObs⟩
+    obtain ⟨_, hcall⟩ := hwp baseAddr hload.base_aligned_4 hfit
+    obtain ⟨R', hconf⟩ := hconfMax.shrink_bound hle hM
+    have hev : Eventually (step1 (@Host.exe (hostOf baseAddr)))
+        (fun st => st.pc = ra ∧
+          ∃ outs : NativeOutputs,
+            ArenaReadsOuts st.data.dmem scrBufs abi.outs outs ∧
+            Q ins ⟨(st.data.regs.getXReg .X0).toBitVec, outs⟩)
+        ⟨s, baseAddr + Int64.ofNat off⟩ :=
+      eventually_weaken _ _ _ _ (fun st hr => ⟨hr.1, hr.2.2.2.1⟩)
+        (hcall off hent hoff ins hdom inBufs scrBufs s ra R' hconf)
+    have hstutter := arm64_stepRel_stutter_of_ra_outside hload.loaded hconfMax.ra_outside
+    obtain ⟨outs', houts', hq⟩ :=
+      eventually_sound_at_ra (step1 := fun h => step1 (@Host.exe h))
+        (stepRel := fun h => arm64StepRel (@Host.exe h)) (pc := Kraken.MachineState.pc)
+        (fun hs hr => arm64StepRel_sound hs hr) hstutter hev hsteps hpc
+    have houtsEq : outs' = obs.outs := houts'.unique houtsObs
+    rcases obs with ⟨rc, outs⟩
+    dsimp only at hrc houtsEq
+    rw [hrc, houtsEq] at hq
+    exact hq
+  wp_total := by
+    intro img entry abi domOk Q ins ⟨bound, hle, hM, hconfEx, hwp⟩ hdom
+    obtain ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, hbase4, hfit, hent, hoff, hconfMax⟩ :=
+      hconfEx ins hdom
+    obtain ⟨hload, hcall⟩ := hwp baseAddr hbase4 hfit
+    obtain ⟨R', hconf⟩ := hconfMax.shrink_bound hle hM
+    obtain ⟨st', hsteps, hpost⟩ := eventually_exists_steps
+      (step1 := fun h => step1 (@Host.exe h)) (stepRel := fun h => arm64StepRel (@Host.exe h))
+      (fun hs => arm64StepRel_exists hs)
+      (hcall off hent hoff ins hdom inBufs scrBufs s ra R' hconf)
+    obtain ⟨hpc, _, _, ⟨outs, houts, _⟩, _⟩ := hpost
+    exact ⟨⟨(st'.data.regs.getXReg .X0).toBitVec, outs⟩,
+      baseAddr, off, inBufs, scrBufs, s, ra, R, st',
+      hfit, hload, hent, hoff, hconfMax, hsteps, hpc, rfl, houts⟩
+
+/-- 4-byte-aligned host-independent AAPCS64 operational `NativeSem`, universal over all
+`Arm64V2AlignedCodeLoaded DecodeRel` hosts (`baseAddr % 4 = 0`). -/
+@[expose] public def arm64V2AlignedNativeSem
+    (DecodeRel : Arm64V2DecodeRel) (maxStack : Nat := maxNativeStack) : NativeSem :=
+  arm64Machine.universalNativeSem (Arm64V2AlignedCodeLoaded DecodeRel)
+    (arm64AlignedLoadedOk DecodeRel) maxStack
+
+/-- Every operational `mayReturn` witness of `arm64V2AlignedHostNativeSem` uses a 4-byte-aligned
+`baseAddr` (`baseAddr % 4 = 0`). -/
+public theorem arm64V2AlignedHostNativeSem_mayReturn_aligned4
+    {DecodeRel : Arm64V2DecodeRel} {hostOf : Int64 → _root_.Host}
+    {maxStack : Nat} {img : CodeImage} {entry : String} {abi : NativeAbi}
+    {ins : NativeInputs} {obs : NativeObs}
+    (hret : (arm64V2AlignedHostNativeSem DecodeRel hostOf maxStack).mayReturn
+      img entry abi ins obs) :
+    ∃ baseAddr : Int64,
+      baseAddr.toUInt64.toNat % 4 = 0 ∧
+      Arm64V2AlignedCodeLoaded DecodeRel img baseAddr (hostOf baseAddr) := by
+  rcases hret with ⟨baseAddr, _, _, _, _, _, _, _, _, hload, _⟩
+  exact ⟨baseAddr, hload.base_aligned_4, hload⟩
+
+/-- Every operational `mayReturn` witness of `arm64V2AlignedNativeSem` uses a 4-byte-aligned
+`baseAddr` (`baseAddr % 4 = 0`). -/
+public theorem arm64V2AlignedNativeSem_mayReturn_aligned4
+    {DecodeRel : Arm64V2DecodeRel} {maxStack : Nat} {img : CodeImage}
+    {entry : String} {abi : NativeAbi} {ins : NativeInputs} {obs : NativeObs}
+    (hret : (arm64V2AlignedNativeSem DecodeRel maxStack).mayReturn img entry abi ins obs) :
+    ∃ (baseAddr : Int64) (h : _root_.Host),
+      baseAddr.toUInt64.toNat % 4 = 0 ∧
+      Arm64V2AlignedCodeLoaded DecodeRel img baseAddr h := by
+  rcases hret with ⟨baseAddr, h, _, _, _, _, _, _, _, _, hload, _⟩
+  exact ⟨baseAddr, h, hload.base_aligned_4, hload⟩
+
+/-- 4-byte-aligned conforming call builder for any `nativeArenaDom` input (`baseAddr = 0x400000`
+or via `exists_aligned_baseAddr_4`). -/
+public theorem arm64_conformingCall_of_dom_aligned4
+    {img : CodeImage} {entry : String} {abi : NativeAbi} {maxBytes : Nat}
+    (hsz63 : img.text.size < 2 ^ 63)
+    (hent : ∃ off, img.entry? entry = some off ∧ off < img.text.size)
+    (hmax : maxBytes ≤ maxNativeArenaBytes)
+    {ins : NativeInputs} (hdom : nativeArenaDom abi maxBytes ins = true) :
+    ∃ (baseAddr : Int64) (off : Nat) (inBufs scrBufs : List (BitVec 64 × List UInt8))
+      (s : MachineData) (ra : Int64) (R : Mem 64 → Prop),
+      baseAddr.toUInt64.toNat % 4 = 0 ∧
+      baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+      img.entry? entry = some off ∧ off < img.text.size ∧
+      Arm64ConformingCall img baseAddr abi ins inBufs scrBufs s ra maxNativeStack R := by
+  obtain ⟨_, off, inBufs, scrBufs, s, ra, R, _, hoffEq, hoffLt, hconf⟩ :=
+    arm64_conformingCall_of_dom hsz63 hent hmax hdom
+  obtain ⟨baseAddr', hbase4, hfit', houtside'⟩ :=
+    exists_aligned_baseAddr_4 (img := img) (ra := ra) hsz63
+  exact ⟨baseAddr', off, inBufs, scrBufs, s, ra, R, hbase4, hfit', hoffEq, hoffLt,
+    { hconf with ra_outside := houtside' }⟩
+
+public theorem arm64V2AlignedHostNativeSem_returns_to_alignedNativeSem
+    {DecodeRel : Arm64V2DecodeRel} {hostOf : Int64 → _root_.Host}
+    {maxStack : Nat} {img : CodeImage} {entry : String} {abi : NativeAbi}
+    {ins : NativeInputs} {obs : NativeObs}
+    (hret : img.Returns (arm64V2AlignedHostNativeSem DecodeRel hostOf maxStack) entry abi ins obs) :
+    img.Returns (arm64V2AlignedNativeSem DecodeRel maxStack) entry abi ins obs := by
+  rcases hret with ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, st', hfit, hload, hent, hoff,
+    hconf, hsteps, hpc, hrc, houts⟩
+  exact ⟨baseAddr, hostOf baseAddr, off, inBufs, scrBufs, s, ra, R, st',
+    hfit, hload, hent, hoff, hconf, hsteps, hpc, hrc, houts⟩
+
+public theorem arm64V2AlignedNativeSem_refines_alignedHostNativeSem
+    {DecodeRel : Arm64V2DecodeRel} {hostOf : Int64 → _root_.Host}
+    {maxStack : Nat} {img : CodeImage} {domOk : NativeDom} {entry : String}
+    {abi : NativeAbi} {Q : NativePost}
+    (hloadAll : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat % 4 = 0 →
+      baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
+      Arm64V2AlignedCodeLoaded DecodeRel img baseAddr (hostOf baseAddr))
+    (hspec : img.Spec (arm64V2AlignedNativeSem DecodeRel maxStack) domOk entry abi Q) :
+    img.Spec (arm64V2AlignedHostNativeSem DecodeRel hostOf maxStack) domOk entry abi Q := by
+  refine CodeImage.Spec.mono_sem
+    (sem₁ := arm64V2AlignedNativeSem DecodeRel maxStack)
+    (sem₂ := arm64V2AlignedHostNativeSem DecodeRel hostOf maxStack) rfl ?_ hspec
+  intro P ⟨bound, hle, hM, hconfEx, hwp⟩
+  refine ⟨bound, hle, hM, fun ins hdom => ?_, fun baseAddr hbase4 hfit =>
+    ⟨hloadAll baseAddr hbase4 hfit,
+      hwp baseAddr (hostOf baseAddr) hfit (hloadAll baseAddr hbase4 hfit)⟩⟩
+  obtain ⟨baseAddr, _, off, inBufs, scrBufs, s, ra, R, hfit, hload, hent, hoff, hconf⟩ :=
+    hconfEx ins hdom
+  exact ⟨baseAddr, off, inBufs, scrBufs, s, ra, R, hload.base_aligned_4, hfit, hent, hoff, hconf⟩
+
+/-- Lift any unaligned `arm64V2HostNativeSem ArmXmlKrakenDecodeRel` specification on an image
+with `< 2^63` text bytes directly to 4-byte-aligned
+`arm64V2AlignedHostNativeSem ArmXmlKrakenNoPageDecodeRel`. -/
+public theorem arm64V2AlignedHostNativeSem_of_hostNativeSem
+    {hostOf : Int64 → _root_.Host} {maxStack : Nat} {img : CodeImage}
+    {domOk : NativeDom} {entry : String} {abi : NativeAbi} {Q : NativePost}
+    (hsz63 : img.text.size < 2 ^ 63)
+    (hspec : img.Spec (arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf maxStack)
+      domOk entry abi Q) :
+    img.Spec (arm64V2AlignedHostNativeSem ArmXmlKrakenNoPageDecodeRel hostOf maxStack)
+      domOk entry abi Q := by
+  refine CodeImage.Spec.mono_sem
+    (sem₁ := arm64V2HostNativeSem ArmXmlKrakenDecodeRel hostOf maxStack)
+    (sem₂ := arm64V2AlignedHostNativeSem ArmXmlKrakenNoPageDecodeRel hostOf maxStack) rfl ?_ hspec
+  intro P ⟨bound, hle, hM, hconfEx, hwp⟩
+  refine ⟨bound, hle, hM, fun ins hdom => ?_, fun baseAddr hbase4 hfit => ?_⟩
+  · obtain ⟨_, off, inBufs, scrBufs, s, ra, R, _, hent, hoff, hconf⟩ := hconfEx ins hdom
+    obtain ⟨baseAddr', hbase4, hfit', houtside'⟩ :=
+      exists_aligned_baseAddr_4 (img := img) (ra := ra) hsz63
+    exact ⟨baseAddr', off, inBufs, scrBufs, s, ra, R, hbase4, hfit', hent, hoff,
+      { hconf with ra_outside := houtside' }⟩
+  · obtain ⟨hload, hcall⟩ := hwp baseAddr hfit
+    exact ⟨hload.toAligned hbase4, hcall⟩
 
 end LeanQbe.T.Arm64.AsmV2.NativeBridge

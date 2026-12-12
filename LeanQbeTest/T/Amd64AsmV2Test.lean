@@ -2,6 +2,7 @@ module
 
 import LeanQbe.T.Amd64.AsmV2.Sound
 import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
+import LeanQbe.T.Amd64.AsmV2.CodeBlobCertBridge
 import LeanQbe.T.Amd64.AsmV2.InstrSound6
 import LeanQbe.T.Asm.Elf64
 import LeanQbeTest.T.Common.Fixtures
@@ -15,6 +16,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Amd64.AsmV2.Sound
 meta import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
+meta import LeanQbe.T.Amd64.AsmV2.CodeBlobCertBridge
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Examples.Bitblast.Src.Split
@@ -326,6 +328,16 @@ private meta def runTool (cmd : String) (args : Array String) : IO String := do
     throw <| IO.userError s!"{cmd} {args.toList} failed (exit {out.exitCode}): {out.stderr}"
   pure out.stdout
 
+private meta def resolveLlvmObjdump : IO String := do
+  let llvmBin :=
+    "/google/src/head/depot/google3/third_party/crosstool/v18/stable/installs/llvm/bin/"
+  for c in ["llvm-objdump", llvmBin ++ "llvm-objdump"] do
+    try
+      let res ← IO.Process.output { cmd := c, args := #["--version"] }
+      if res.exitCode == 0 then return c
+    catch _ => pure ()
+  throw <| IO.userError "Amd64AsmV2Test: llvm-objdump not found in PATH or crosstool"
+
 private meta def isHexChar (c : Char) : Bool :=
   ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')
 
@@ -371,7 +383,8 @@ private meta def checkObjdumpParity (tag : String) (prog : _root_.Program)
       if !containsSubstr rels "There are no relocations in this file." then
         throw <| IO.userError s!"expected 0 relocations, got:\n{rels}"
     let objOut ← runTool "objdump" #["-d", "-M", "intel", tmpPath.toString]
-    let llvmOut ← runTool "llvm-objdump" #["-d", "--x86-asm-syntax=intel", tmpPath.toString]
+    let llvmCmd ← resolveLlvmObjdump
+    let llvmOut ← runTool llvmCmd #["-d", "--x86-asm-syntax=intel", tmpPath.toString]
     for (tool, txt) in [("objdump", objOut), ("llvm-objdump", llvmOut)] do
       if containsSubstr txt "(bad)" || containsSubstr txt "<unknown>" then
         throw <| IO.userError s!"{tag}: {tool} reported bad instruction:\n{txt}"
@@ -429,6 +442,9 @@ private theorem xedChunk15_ic : chunkBlocksIclassOk xedBlocksMisc2RawChunk1 = tr
 private theorem xedChunk16_ic : chunkBlocksIclassOk xedBlocksMisc2RawChunk2 = true := by decide
 private theorem xedChunk17_ic : chunkBlocksIclassOk xedBlocksMisc2RawChunk3 = true := by decide
 private theorem xedChunk18_ic : chunkBlocksIclassOk xedBlocksVecF64Raw = true := by decide
+private theorem xedChunk19_ic : chunkBlocksIclassOk xedBlocksVecAvx2BitRaw = true := by decide
+private theorem xedChunk20_ic : chunkBlocksIclassOk xedBlocksVecAvx2PdRaw = true := by decide
+private theorem xedChunk21_ic : chunkBlocksIclassOk xedBlocksVecEvexRaw = true := by decide
 
 private theorem xedSubsetRawChunks_ic_ok :
     xedSubsetRawChunks.all chunkBlocksIclassOk = true := by
@@ -436,7 +452,7 @@ private theorem xedSubsetRawChunks_ic_ok :
   exact ⟨xedChunk0_ic, xedChunk1_ic, xedChunk2_ic, xedChunk3_ic, xedChunk4_ic, xedChunk5_ic,
     xedChunk6_ic, xedChunk7_ic, xedChunk8_ic, xedChunk9_ic, xedChunk10_ic, xedChunk11_ic,
     xedChunk12_ic, xedChunk13_ic, xedChunk14_ic, xedChunk15_ic, xedChunk16_ic, xedChunk17_ic,
-    xedChunk18_ic⟩
+    xedChunk18_ic, xedChunk19_ic, xedChunk20_ic, xedChunk21_ic⟩
 
 private theorem xedSubsetBlocks_rawEntry {bi : Nat} (hlt : bi < xedSubsetBlocks.size) :
     ∃ (chunk : List (String × List String)) (ic : String) (a : String) (rest : List String),

@@ -81,12 +81,12 @@ public theorem bv64_eq_lt_max {a b : Nat} (ha : a < rtMaxObjBytes) (hb : b < rtM
 
 /-! ## 2. Small Freelist Helpers -/
 
-public theorem smallPoolSlot_hd_eq {cls : Nat} {hd : BitVec 64} {nodes : List (BitVec 64)}
+private theorem smallPoolSlot_hd_eq {cls : Nat} {hd : BitVec 64} {nodes : List (BitVec 64)}
     {m : Mem 64} (h2 : 2 ≤ cls) (h : smallPoolSlot cls hd nodes m) : hd = listHeadPtr nodes := by
   simp only [smallPoolSlot, h2, ↓reduceIte] at h
   cases nodes <;> exact h.1
 
-public theorem smallPoolSlot_pop {cls : Nat} {hd : BitVec 64} {nodes : List (BitVec 64)}
+private theorem smallPoolSlot_pop {cls : Nat} {hd : BitVec 64} {nodes : List (BitVec 64)}
     {m : Mem 64} (h2 : 2 ≤ cls) (hne : hd ≠ 0#64) (h : smallPoolSlot cls hd nodes m) :
     ∃ rest, nodes = hd :: rest ∧ hd.toNat % 8 = 0 ∧
       ((region hd 8 ⋆ cell64 (hd + 8#64) (listHeadPtr rest) ⋆
@@ -99,7 +99,7 @@ public theorem smallPoolSlot_pop {cls : Nat} {hd : BitVec 64} {nodes : List (Bit
     rcases h with ⟨rfl, _, halign, hmem⟩
     exact ⟨rest, rfl, halign, hmem⟩
 
-public theorem smallPoolSlot_nil_of_zero {cls : Nat} {nodes : List (BitVec 64)}
+private theorem smallPoolSlot_nil_of_zero {cls : Nat} {nodes : List (BitVec 64)}
     {m : Mem 64} (h2 : 2 ≤ cls) (h : smallPoolSlot cls 0#64 nodes m) : nodes = [] := by
   simp only [smallPoolSlot, h2, ↓reduceIte] at h
   cases nodes with
@@ -214,21 +214,21 @@ public theorem hdr_clear_rc {o : LcnfObj} (hwf : o.Wf) :
     o.header &&& 18446744069414584320#64 = (o.withRc 0#32).header :=
   LcnfObj.header_clear_rc o hwf.2.2.2.1 hwf.2.2.2.2.1 hwf.2.2.2.2.2.1
 
-public theorem hdr_tag {o : LcnfObj} (hwf : o.Wf) :
+private theorem hdr_tag {o : LcnfObj} (hwf : o.Wf) :
     o.header >>> 56 = BitVec.ofNat 64 o.tag :=
   LcnfObj.header_tag o hwf.2.2.2.1 hwf.2.2.2.2.1 hwf.2.2.2.2.2.1
 
-public theorem hdr_tag_toNat {o : LcnfObj} (hwf : o.Wf) :
+private theorem hdr_tag_toNat {o : LcnfObj} (hwf : o.Wf) :
     (o.header >>> 56).toNat = o.tag := by
   rw [hdr_tag hwf, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := hwf.2.2.2.2.2.1; omega)]
 
-public theorem hdr_other {o : LcnfObj} (hwf : o.Wf) :
+private theorem hdr_other {o : LcnfObj} (hwf : o.Wf) :
     o.header >>> 48 &&& 255#64 = BitVec.ofNat 64 o.other :=
   LcnfObj.header_other o hwf.2.2.2.1 hwf.2.2.2.2.1 hwf.2.2.2.2.2.1
 
-public theorem sext_56 : BitVec.signExtend 64 56#32 = 56#64 := rfl
-public theorem sext_48 : BitVec.signExtend 64 48#32 = 48#64 := rfl
-public theorem sext_16 : BitVec.signExtend 64 16#32 = 16#64 := rfl
+private theorem sext_56 : BitVec.signExtend 64 56#32 = 56#64 := rfl
+private theorem sext_48 : BitVec.signExtend 64 48#32 = 48#64 := rfl
+private theorem sext_16 : BitVec.signExtend 64 16#32 = 16#64 := rfl
 
 public theorem hm_heap_left {A B C : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C) m) :
     (B ⋆ (A ⋆ C)) m := by
@@ -240,7 +240,7 @@ public theorem hm_heap_unleft {A B C : Mem 64 → Prop} {m : Mem 64} (h : (B ⋆
   rw [← sep_assoc, sep_comm B A] at h
   exact h
 
-public theorem bv64_ugt_zero_iff (n : Nat) (hn : n < 2 ^ 64) :
+private theorem bv64_ugt_zero_iff (n : Nat) (hn : n < 2 ^ 64) :
     BitVec.ult 0#64 (BitVec.ofNat 64 n) = true ↔ 0 < n := by
   simp [BitVec.ult, Nat.mod_eq_of_lt hn]
 
@@ -286,7 +286,7 @@ public theorem rc32_toNat_eq_zero_iff (rc : BitVec 32) : rc.toNat = 0 ↔ rc = 0
 public theorem rc32_toNat_eq_one_iff (rc : BitVec 32) : rc.toNat = 1 ↔ rc = 1#32 :=
   ⟨fun h => BitVec.eq_of_toNat_eq (by simpa using h), fun h => h ▸ rfl⟩
 
-public theorem rc32_bv64_iff (rc : BitVec 32) (k : Nat) (hk : k < 2 ^ 32) :
+private theorem rc32_bv64_iff (rc : BitVec 32) (k : Nat) (hk : k < 2 ^ 32) :
     BitVec.ofNat 64 rc.toNat = BitVec.ofNat 64 k ↔ rc = BitVec.ofNat 32 k := by
   constructor <;> intro h <;> have := rc.isLt <;> bv_omega
 

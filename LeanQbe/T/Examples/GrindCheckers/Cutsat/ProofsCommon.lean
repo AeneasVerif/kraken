@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.GrindCheckers.Cutsat.Spec
+public import LeanQbe.T.Examples.GrindCheckers.Cutsat.RuleSemantics
 public import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 
 /-!
@@ -134,7 +134,9 @@ public theorem bv64_add_k_mul8_div8 (a : BitVec 64) (k : Nat) (h : a.toNat + k <
   rwa [hk] at h1
 
 public theorem nat_add_k_mul8_div8 (a k : Nat) (h : a + k < 2 ^ 60) :
-    (a + k) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = a + k := by omega
+    (a + k) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = a + k := by
+  rw [Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
+  exact nat_mul8_div8 (a + k) h
 
 public theorem bv_mul8_div8 {x : BitVec 64} {n : Nat} (hx : x.toNat = n) (hlt : n < 2 ^ 58) :
     (x * 8#64).toNat / 8 = n ∧ x.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = n ∧
@@ -154,8 +156,8 @@ public theorem bv64_step_sub_lt {x n : BitVec 64} (hlt : x.toNat < n.toNat)
     (hn : n.toNat < 2 ^ 60) : n.toNat - (x + 1#64).toNat < n.toNat - x.toNat := by
   change n.toNat - (x + 1).toNat < n.toNat - x.toNat; rw [bv64_add1_toNat x (by omega)]; omega
 
-public theorem mul_step_le {a b k : Nat} (h : a < b) : a * k + k ≤ b * k := by
-  have := Nat.mul_le_mul_right k (show a + 1 ≤ b by omega); rwa [Nat.add_mul, Nat.one_mul] at this
+public theorem mul_step_le {a b k : Nat} (h : a < b) : a * k + k ≤ b * k :=
+  Nat.succ_mul a k ▸ Nat.mul_le_mul_right k h
 
 public theorem dvd_of_emod_zero {a g : Int} (h : a.emod g = 0) : g ∣ a :=
   Int.dvd_iff_emod_eq_zero.mpr h
@@ -204,8 +206,10 @@ public theorem list_set12_eq (xs : List (BitVec 64))
 
 private theorem evalTermsList_add_c (ctx : Context) :
     ∀ (c : Int) (ts : List (Nat × Int)), evalTermsList ctx c ts = c + evalTermsList ctx 0 ts
-  | _, [] => by simp [evalTermsList]
-  | c, (_, _) :: rest => by simp only [evalTermsList, evalTermsList_add_c ctx c rest]; omega
+  | c, [] => (Int.add_zero c).symm
+  | c, (_, _) :: rest => by
+    simp only [evalTermsList, evalTermsList_add_c ctx c rest]
+    exact Int.add_left_comm _ c _
 
 public theorem fact_holds_of_hyp (ctx : Context) (f : Fact) (h : LiaHyp)
     (hkind : f.kind = h.kind) (hkindLe : h.kind ≤ 2) (hdivPos : h.kind = 2 → 0 < h.div)
@@ -241,9 +245,9 @@ public theorem prob_magic_div (w0 : BitVec 64)
   have h1 : w0.toNat % 2 ^ 32 = LIA_PROB_MAGIC := by
     have ha := congrArg BitVec.toNat hlo
     rw [BitVec.toNat_and] at ha
-    have hmask : (0xFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 32 - 1 := by decide
+    have hmask : (0xFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 32 - 1 := rfl
     have hnat := Nat.and_two_pow_sub_one_eq_mod w0.toNat 32
-    rw [hmask, hnat] at ha; simpa [LIA_PROB_MAGIC] using ha
+    rwa [hmask, hnat] at ha
   have h2 : (w0 >>> 32#64).toNat = w0.toNat / 2 ^ 32 := by
     change (w0 >>> (32 : Nat)).toNat = w0.toNat / 2 ^ 32
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
@@ -257,7 +261,8 @@ public theorem fast_meta_idx (ms : List (BitVec 64)) (h : ms.length = 8) :
     ms[56 / 8]'(by omega) = ms.getD 7 0#64 :=
   have g : ∀ k (hk : k < 8), ms[k]'(by omega) = ms.getD k 0#64 := fun k hk =>
     (getD0_eq_getElem ms k (by omega)).symm
-  ⟨g 0 (by decide), g 0 (by decide), g 1 (by decide), g 2 (by decide), g 3 (by decide),
+  let g0 := g 0 (by decide)
+  ⟨g0, g0, g 1 (by decide), g 2 (by decide), g 3 (by decide),
    g 4 (by decide), g 5 (by decide), g 6 (by decide), g 7 (by decide)⟩
 
 public theorem fast_meta_set16_post (ms ms' : List (BitVec 64)) (offNew : BitVec 64)
@@ -274,13 +279,13 @@ public theorem fast_meta_set16_post (ms ms' : List (BitVec 64)) (offNew : BitVec
     (ms'.getD 6 0#64).toNat ≤ csLen := by
   have h1g : (ms.set 1 (ms[1]'(by omega) + 1#64)).length = 8 := by rw [List.length_set, hmsLen]
   have h1e : ms[1]'(by omega) = ms.getD 1 0#64 := (getD0_eq_getElem ms 1 (by omega)).symm
+  have hk : ∀ k, k ≠ 6 → k ≠ 1 →
+      ((ms.set 1 (ms[1]'(by omega) + 1#64)).set 6 offNew).getD k 0#64 = ms.getD k 0#64 :=
+    fun k h6 h1 => by rw [getD0_set_ne _ _ _ _ h6, getD0_set_ne _ _ _ _ h1]
   rw [hms'Eq]
-  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
-  · rw [getD0_set_ne _ _ _ _ (by decide), getD0_set_ne _ _ _ _ (by decide)]
-  · rw [getD0_set_ne _ _ _ _ (by decide), getD0_set_ne _ _ _ _ (by decide)]
-  · rw [getD0_set_ne _ _ _ _ (by decide), getD0_set_ne _ _ _ _ (by decide)]
-  · rw [getD0_set_ne _ _ _ _ (by decide), getD0_set_ne _ _ _ _ (by decide)]
-  · rw [getD0_set_ne _ _ _ _ (by decide), getD0_set_ne _ _ _ _ (by decide)]
+  refine ⟨⟨hk 0 (by decide) (by decide), hk 2 (by decide) (by decide),
+      hk 4 (by decide) (by decide), hk 5 (by decide) (by decide)⟩,
+    hk 3 (by decide) (by decide), ?_, ?_, ?_⟩
   · rw [getD0_set_ne _ _ _ _ (by decide), getD0_set_self _ _ _ (by omega), h1e]
     change (ms.getD 1 0#64 + 1).toNat = nFacts + 1
     rw [bv64_add1_toNat _ (by omega), hnf]
@@ -340,5 +345,130 @@ public theorem wp_ugt_imm_jnz {Γ : Env} {Q : Post [i64]} {X : XPost} {a b : Bit
     wp Γ Q X (Expr.let_ (opCmp .ugt (.var a) (.imm b)) fun c => Expr.jnz (.var c.fst) t e) m :=
   ⟨fun h => ht (of_decide_eq_true (by exact h)),
    fun h => hf (Nat.le_of_not_lt (of_decide_eq_false (by exact h)))⟩
+
+/-! ## 3. Mode 0 `FastLayout` Bound Lemmas & `signedInt` Bridge -/
+
+/-- Pre-validated Mode 0 (`I64`) dimension & stride bundle eliminating inline `omega` chains. -/
+public structure FastLayout where
+  nVars : Nat
+  nFacts : Nat
+  maxFacts : Nat
+  sp : Nat
+  maxDepth : Nat
+  stride : Nat
+  hnvLe : nVars ≤ 65536
+  hmfLe : maxFacts ≤ 65536
+  hmdLe : maxDepth ≤ 4096
+  hmf1 : 1 ≤ maxFacts
+  hnfLe : nFacts ≤ maxFacts
+  hspLe : sp ≤ maxDepth
+  hstrEq : stride = nVars + 3
+
+@[expose] public def FastLayout.coeff (L : FastLayout) : GrindScalarCoeff :=
+  .i64 L.nVars L.maxFacts L.maxDepth L.stride
+
+public theorem FastLayout.stride_le (L : FastLayout) : L.stride ≤ 65539 := by
+  have := L.hnvLe; have := L.hstrEq; omega
+
+public theorem FastLayout.maxFacts_stride_lt (L : FastLayout) :
+    L.maxFacts * L.stride < 2 ^ 35 := by
+  have := Nat.mul_le_mul L.hmfLe L.stride_le; omega
+
+public theorem FastLayout.fact_base_bounds (L : FastLayout) (idxBv stBv : BitVec 64)
+    (fsLen : Nat) (hidxLt : idxBv.toNat < L.maxFacts) (hstBv : stBv.toNat = L.stride)
+    (hfsLen : fsLen = L.maxFacts * L.stride) :
+    (idxBv * stBv).toNat = idxBv.toNat * L.stride ∧
+    idxBv.toNat * L.stride + L.stride ≤ fsLen ∧
+    idxBv.toNat * L.stride < 2 ^ 40 ∧
+    ((idxBv * stBv) * 8#64).toNat / 8 = idxBv.toNat * L.stride ∧
+    ((idxBv * stBv + 1#64) * 8#64).toNat / 8 = idxBv.toNat * L.stride + 1 ∧
+    ((idxBv * stBv + 2#64) * 8#64).toNat / 8 = idxBv.toNat * L.stride + 2 := by
+  have ⟨hmul, hbnd, h0, h1, h2⟩ := fast_slot_mul_props idxBv stBv L.nVars idxBv.toNat
+    L.maxFacts L.stride fsLen L.hnvLe L.hmfLe L.hstrEq hidxLt hfsLen rfl hstBv
+  have hlt := L.maxFacts_stride_lt
+  exact ⟨hmul, hbnd, by omega, h0, h1, h2⟩
+
+public theorem FastLayout.bstack_base_bounds (L : FastLayout) (jBv stBv : BitVec 64)
+    (bsLen : Nat) (hjLt : jBv.toNat < L.maxDepth) (hstBv : stBv.toNat = L.stride)
+    (hbsLen : bsLen = L.maxDepth * (L.stride + 1)) :
+    (stBv + 1#64).toNat = L.stride + 1 ∧
+    (jBv * (stBv + 1#64)).toNat = jBv.toNat * (L.stride + 1) ∧
+    jBv.toNat * (L.stride + 1) + (L.stride + 1) ≤ bsLen ∧
+    jBv.toNat * (L.stride + 1) < 2 ^ 40 := by
+  have hstrLe := L.stride_le; have hmdLe := L.hmdLe
+  have hbstr : (stBv + 1#64).toNat = L.stride + 1 :=
+    (bv64_add1_toNat stBv (by omega)).trans (congrArg (· + 1) hstBv)
+  have hbd : L.maxDepth * (L.stride + 1) < 2 ^ 35 := by
+    have := Nat.mul_le_mul hmdLe (show L.stride + 1 ≤ 65540 by omega); omega
+  have hm := mul_step_le (k := L.stride + 1) hjLt
+  have hmul : (jBv * (stBv + 1#64)).toNat = jBv.toNat * (L.stride + 1) := by
+    rw [bv64_mul_toNat _ _ (by rw [hbstr]; omega), hbstr]
+  exact ⟨hbstr, hmul, by omega, by omega⟩
+
+public theorem bv64_toSignedInt (x : BitVec 64) (hneMin : x ≠ 0x8000000000000000#64) :
+    let neg := decide ((x >>> 63#64) ≠ 0#64)
+    let mag := if (x >>> 63#64) ≠ 0#64 then 0#64 - x else x
+    mag.toNat < 2 ^ 63 ∧ x.toInt = signedInt neg mag.toNat := by
+  have ⟨h01, hmagLt, hint⟩ := bv64_signed_mag x hneMin
+  refine ⟨hmagLt, ?_⟩
+  rw [hint]
+  rcases h01 with h0 | h1
+  · simp [signedInt, h0]
+  · have h10 : (1#64 : BitVec 64) ≠ 0#64 := by decide
+    simp [signedInt, h1, h10]
+
+public theorem bv64_pos_of_ne0 {c : BitVec 64} (hne0 : c ≠ 0#64) : 0 < c.toNat :=
+  Nat.pos_of_ne_zero fun h0 => hne0 (BitVec.eq_of_toNat_eq h0)
+
+public theorem bv64_sub1_toNat {x : BitVec 64} (hpos : 0 < x.toNat) :
+    (x - 1#64).toNat = x.toNat - 1 := by
+  have hlt := x.isLt; rw [BitVec.toNat_sub]; change (2 ^ 64 - 1 + x.toNat) % 2 ^ 64 = _; omega
+
+public theorem decodeFastFact_set_ge (fs : List (BitVec 64))
+    (nVars stride lim off : Nat) (v : BitVec 64) (hstr : stride = nVars + 3)
+    (hge : lim * stride ≤ off) :
+    ∀ idx, idx < lim →
+      decodeFastFact (fs.set off v) nVars stride idx = decodeFastFact fs nVars stride idx := by
+  intro idx hidx
+  refine decodeFastFact_eq_of_region _ _ _ _ _ (fun k hk => ?_) hstr
+  have hle : (idx + 1) * stride ≤ lim * stride := Nat.mul_le_mul_right stride hidx
+  rw [Nat.succ_mul] at hle
+  exact getD0_set_ne fs off (idx * stride + k) v (by omega)
+
+public theorem decodeFastFrame_set_ge (bs : List (BitVec 64))
+    (nVars stride lim off : Nat) (v : BitVec 64) (hstr : stride = nVars + 3)
+    (hge : lim * (stride + 1) ≤ off) :
+    ∀ j, j < lim →
+      decodeFastFrame (bs.set off v) nVars stride j = decodeFastFrame bs nVars stride j := by
+  intro j hj
+  have hle : (j + 1) * (stride + 1) ≤ lim * (stride + 1) := Nat.mul_le_mul_right _ hj
+  rw [Nat.succ_mul] at hle
+  have hget : ∀ k, k < stride + 1 →
+      (bs.set off v).getD (j * (stride + 1) + k) 0#64 = bs.getD (j * (stride + 1) + k) 0#64 :=
+    fun k hk => getD0_set_ne bs off _ v (by omega)
+  unfold decodeFastFrame; dsimp only
+  have h0 := hget 0 (by omega); simp only [Nat.add_zero] at h0
+  rw [h0, hget 1 (by omega), hget 2 (by omega), hget 3 (by omega)]; congr 2
+  refine List.map_congr_left fun u hu => ?_
+  have huN : u < nVars := List.mem_range.mp hu
+  exact congrArg BitVec.toInt (Nat.add_assoc (j * (stride + 1)) 4 u ▸ hget (4 + u) (by omega))
+
+/-! ## 4. Shared `BitVec`, `List`, Slice & Separation-Logic Reassociation Helpers -/
+
+public theorem bv01_of_toNat {x : BitVec 64} (h : x.toNat = 0 ∨ x.toNat = 1) :
+    x = 0#64 ∨ x = 1#64 :=
+  h.imp BitVec.eq_of_toNat_eq BitVec.eq_of_toNat_eq
+
+public theorem sep_rot2 {A B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ R) m) : (B ⋆ A ⋆ R) m := by
+  rwa [sep_comm A B] at h
+
+public theorem sep_assoc_l3 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
+  rwa [← sep_assoc] at h
+
+public theorem sep_assoc_r3 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
+  rwa [sep_assoc] at h
 
 end LeanQbe.T.Examples.GrindCheckers.Cutsat

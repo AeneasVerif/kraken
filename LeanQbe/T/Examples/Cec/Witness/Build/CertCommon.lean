@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.ArchClaimBundle
+public import LeanQbe.T.Examples.ExampleCertCommonKit
 public import LeanQbe.T.Examples.Cec.WitnessLinkedBridge
 
 /-!
@@ -21,6 +21,7 @@ namespace LeanQbe.T.Examples.Cec.Witness.Build.CertCommon
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.ArchClaimBundle
+open LeanQbe.T.Examples.ExampleCertCommonKit
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Witness.Src.Module
 open LeanQbe.T.Examples.Cec.Witness.Spec
@@ -29,18 +30,16 @@ open LeanQbe.T.Examples.Cec.Witness.Proofs.Full
 open LeanQbe.T.Examples.Cec.WitnessLinkedBridge
 open LeanQbe.T.Examples.Cec.Witness.Proofs.FullNv
 
-public section
-
 /-- `compileModule` emission identity for any `aigWitnessModule` `LinkedCert`. -/
-theorem wit_emit_eq_of_target (τ : ArchClaimTarget) {maxB : Nat}
+public theorem wit_emit_eq_of_target (τ : ArchClaimTarget) {maxB : Nat}
     (cert : LinkedCert τ.abi.T τ.abi.L τ.abi.lt τ.abi.hcl aigWitnessModule [] [] 0 maxB) :
     compileModule τ.abi.T.toIsa τ.abi.lt τ.abi.T.frame.raBytes [] [] 0
         aigWitnessModule.fns (chunksHints cert.chunks) =
       Except.ok (cert.code, cert.bounds) :=
-  emit_eq_of_linkedCert cert
+  target_emit_eq τ cert
 
 /-- Arch-parametric `aig_check_witness` `Defined` + `FnSpec` over `ArchClaimTarget`. -/
-theorem wit_fnSpec_of_target (τ : ArchClaimTarget) {maxB : Nat}
+public theorem wit_fnSpec_of_target (τ : ArchClaimTarget) {maxB : Nat}
     (cert : LinkedCert τ.abi.T τ.abi.L τ.abi.lt τ.abi.hcl aigWitnessModule [] [] 0 maxB)
     (hh : τ.abi.T.mach.Host) (k₀ : Nat)
     (hc : cert.code.IsInfixAt (τ.abi.T.mach.prog hh) k₀)
@@ -53,7 +52,7 @@ theorem wit_fnSpec_of_target (τ : ArchClaimTarget) {maxB : Nat}
   wit_fnSpec_of_linked_cert τ.abi cert hh k₀ hc hu
 
 /-- Arch-parametric soundness of `aig_check_witness` over `ArchClaimTarget`. -/
-theorem wit_sound_of_target (τ : ArchClaimTarget) {maxB : Nat}
+public theorem wit_sound_of_target (τ : ArchClaimTarget) {maxB : Nat}
     (cert : LinkedCert τ.abi.T τ.abi.L τ.abi.lt τ.abi.hcl aigWitnessModule [] [] 0 maxB)
     (hh : τ.abi.T.mach.Host) (k₀ : Nat)
     (hc : cert.code.IsInfixAt (τ.abi.T.mach.prog hh) k₀)
@@ -89,7 +88,7 @@ theorem wit_sound_of_target (τ : ArchClaimTarget) {maxB : Nat}
     h0 hsp hnonzero haig hwit hwork hm
 
 /-- Arch-parametric `NV-1` valid witness run (`10#64` + `BadReachableAt`). -/
-theorem wit_nv_valid_run_of_target (τ : ArchClaimTarget) {maxB : Nat}
+public theorem wit_nv_valid_run_of_target (τ : ArchClaimTarget) {maxB : Nat}
     (cert : LinkedCert τ.abi.T τ.abi.L τ.abi.lt τ.abi.hcl aigWitnessModule [] [] 0 maxB)
     (hbound : cert.bound "aig_check_witness" ≤ τ.abi.maxStack) :
     Eventually (τ.abi.T.mach.step cert.host)
@@ -109,7 +108,7 @@ theorem wit_nv_valid_run_of_target (τ : ArchClaimTarget) {maxB : Nat}
   wit_nv_valid_run_of_linked_cert τ.abi cert hbound
 
 /-- Arch-parametric `NV-1` rejecting witness run (`0#64`). -/
-theorem wit_nv_reject_run_of_target (τ : ArchClaimTarget) {maxB : Nat}
+public theorem wit_nv_reject_run_of_target (τ : ArchClaimTarget) {maxB : Nat}
     (cert : LinkedCert τ.abi.T τ.abi.L τ.abi.lt τ.abi.hcl aigWitnessModule [] [] 0 maxB)
     (hbound : cert.bound "aig_check_witness" ≤ τ.abi.maxStack) :
     Eventually (τ.abi.T.mach.step cert.host)
@@ -122,7 +121,5 @@ theorem wit_nv_reject_run_of_target (τ : ArchClaimTarget) {maxB : Nat}
         (τ.abi.T.mach.labelAddr cert.host "aig_check_witness")) :=
   letI := τ.postPairOk
   wit_nv_reject_run_of_linked_cert τ.abi cert hbound
-
-end
 
 end LeanQbe.T.Examples.Cec.Witness.Build.CertCommon

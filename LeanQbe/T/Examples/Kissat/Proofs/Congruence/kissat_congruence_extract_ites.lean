@@ -59,7 +59,8 @@ open LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase3
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase4
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
-private abbrev phase0Ast (hp : BitVec 64) (g_len g_cap : BitVec 32) (tick_lim : BitVec 64)
+private noncomputable abbrev phase0Ast (hp : BitVec 64) (g_len g_cap : BitVec 32)
+    (tick_lim : BitVec 64)
     (cont0 : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
       BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
       BitVec 64 → BitVec 64 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
@@ -213,7 +214,7 @@ private theorem phase12_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     exact hCont tk' i' wl' wu' om' vs' scr1 m' hdb' hcb' hlen' hdw'
       (e1.trans hfl1) (e2.trans hva1) (e3.trans har1) (e4.trans hsc1) hpref hseq hm'
 
-private def phase34Ast (hp flPtr valPtr trPtr wvPtr wsortPtr wk1Ptr wk2Ptr
+private noncomputable def phase34Ast (hp flPtr valPtr trPtr wvPtr wsortPtr wk1Ptr wk2Ptr
     mv tick_lim cv nlits tk' : BitVec 64) (g_cap g_len : BitVec 32) : Expr Val Cont [i32] :=
   phase3Ast
     (fun p => phase4Ast hp trPtr wvPtr nlits p.2.2.1)

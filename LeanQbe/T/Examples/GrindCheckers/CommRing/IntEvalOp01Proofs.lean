@@ -17,12 +17,17 @@ Proves `eval_step_op01_wp` (`op ∈ {0, 1}`) (`<= std3`, `0` sorry).
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
+
+private theorem op01_sep_assoc_l5 {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m :=
+  sep_cast h (by ac_rfl)
 
 public abbrev IntEvalStepQ (work unit w allow_cert : BitVec 64)
     (hdr pool tmon tcoef bnPool : List (BitVec 64)) (R : Mem 64 → Prop)
@@ -92,7 +97,7 @@ public theorem eval_step_op01_wp (Γ : Env) (work unit w allow_cert : BitVec 64)
           rw [show (w &&& 255#64) = (w &&& 255) from rfl, hc]; rfl
         clear hopLt2 hc
         sym =>
-          fsteps_nogrp
+          fsteps
           · tactic => exact hctx.hfail
           · tactic => exact hctx.hfail
           · tactic => exact hctx.hfail
@@ -155,7 +160,7 @@ public theorem eval_step_op01_wp (Γ : Env) (work unit w allow_cert : BitVec 64)
               rw [← intPtrTcoef_eq_c0, ← intPtrTmon_eq_c0, ← intPtrPool_eq_c0] at hmF
               have hwmF := hctx.hre pkH6 pkP2 pkM pkC mF (by rw [hpkH6']; simp [hhL])
                 (by rw [hpkP2']; simp [hctx.hpL]) (by rw [hpkM']; simp [hctx.htmL])
-                (by rw [hpkC']; simp [hctx.htcL]) (by framecalc using hmF)
+                (by rw [hpkC']; simp [hctx.htcL]) (op01_sep_assoc_l5 hmF)
               have hpost := int_eval_op0_finish hhL hctx.hpL hctx.htmL hctx.htcL hctx.hbpL
                 hctx.hwf hctx.hideal hctx.hu58 hop0 hargLt hspLt hmtopFit httLt hmEq htEq
                 hpkP2' hpkM' hpkC' hpkH6'
@@ -172,7 +177,7 @@ public theorem eval_step_op01_wp (Γ : Env) (work unit w allow_cert : BitVec 64)
         sym =>
           fstep; fstep
           · -- op == 1
-            fsteps_nogrp
+            fsteps
             · tactic => exact hctx.hfail
             · tactic => exact hctx.hfail
             · -- sv == 0
@@ -193,7 +198,7 @@ public theorem eval_step_op01_wp (Γ : Env) (work unit w allow_cert : BitVec 64)
                     Nat.add_comm _ 64, Nat.add_comm _ 128, Nat.add_comm _ 192]
                 rw [← intPtrTcoef_eq_c0, ← intPtrTmon_eq_c0, ← intPtrPool_eq_c0] at hmF
                 have hwmF := hctx.hre pkH4 pool tmon tcoef mF (by rw [hpkH4']; simp [hhL])
-                  hctx.hpL hctx.htmL hctx.htcL (by framecalc using hmF)
+                  hctx.hpL hctx.htmL hctx.htcL (op01_sep_assoc_l5 hmF)
                 have hpost := int_eval_op1z_finish hhL hctx.hpL hctx.htmL hctx.htcL hctx.hbpL
                   hctx.hwf hctx.hideal hop1 hc hspLt rfl hpkH4'
                 exact hctx.hQ 1#64 pkH4 pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB
@@ -215,7 +220,7 @@ public theorem eval_step_op01_wp (Γ : Env) (work unit w allow_cert : BitVec 64)
                 have httLt' : (hdr[1]'(by omega)).toNat < unit.toNat := by rw [htEq]; exact httLt
                 have hspLt' : (hdr[2]'(by omega)).toNat < 64 := by rw [hsEq]; exact hspLt
                 clear hcSp hcT hc
-              fsteps_nogrp
+              fsteps
               tactic =>
                 rename_i _ pkM hpkM _ _ _ pkC hpkC _ _ _ pkH1 hpkH1 _ _
                   _ pkH2 hpkH2 _ _ _ pkH3 hpkH3 _ _ _ pkH4 hpkH4 _ _ mF pkH5 hpkH5 _ hmF
@@ -233,7 +238,7 @@ public theorem eval_step_op01_wp (Γ : Env) (work unit w allow_cert : BitVec 64)
                 rw [← intPtrTcoef_eq_c0, ← intPtrTmon_eq_c0, ← intPtrPool_eq_c0] at hmF
                 have hwmF := hctx.hre pkH5 pool pkM pkC mF (by rw [hpkH5']; simp [hhL]) hctx.hpL
                   (by rw [hpkM']; simp [hctx.htmL]) (by rw [hpkC']; simp [hctx.htcL])
-                  (by framecalc using hmF)
+                  (op01_sep_assoc_l5 hmF)
                 have hpost := int_eval_op1nz_finish hhL hctx.hpL hctx.htmL hctx.htcL hctx.hbpL
                   hctx.hwf hctx.hideal hctx.hu58 hop1 hspLt httLt rfl hpkM' hpkC' hpkH5'
                 exact hctx.hQ 1#64 pkH5 pool pkM pkC tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut

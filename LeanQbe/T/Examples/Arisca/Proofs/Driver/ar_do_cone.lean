@@ -141,14 +141,14 @@ public theorem ar_do_cone_wp (Γ : LeanQbe.T.Env)
     fun ok1 root s1 m1 hif1 hm1 => ?_⟩
   cases hok1 : ok1
   · rw [hok1] at hif1
-    apply cone_wp_jnz_false rfl
+    apply ar_wp_jnz_false rfl
     have hs1_eq : s1 = s := by
       by_cases hlt : s.pos.toNat < s.nw.toNat <;> simp only [hlt, ↓reduceIte] at hif1
       · cases hif1.1
       · exact hif1.2.2
     exact hFailPos s1 m1 (by rw [hs1_eq]) (fun h => by rw [hs1_eq]; exact h) hm1
   · rw [hok1] at hif1
-    apply cone_wp_jnz_true rfl
+    apply ar_wp_jnz_true rfl
     have hpos_lt1 : s.pos.toNat < s.nw.toNat := by
       by_cases hlt : s.pos.toNat < s.nw.toNat <;> simp only [hlt, ↓reduceIte] at hif1
       · exact hlt
@@ -169,7 +169,7 @@ public theorem ar_do_cone_wp (Γ : LeanQbe.T.Env)
       fun ok2 k s2 m2 hif2 hm2 => ?_⟩
     cases hok2 : ok2
     · rw [hok2] at hif2
-      apply cone_wp_jnz_false rfl
+      apply ar_wp_jnz_false rfl
       have hs2_eq : s2 = s1 := by
         by_cases hlt : s1.pos.toNat < s1.nw.toNat <;> simp only [hlt, ↓reduceIte] at hif2
         · cases hif2.1
@@ -177,7 +177,7 @@ public theorem ar_do_cone_wp (Γ : LeanQbe.T.Env)
       rw [hs1_art] at hm2
       exact hFailPos s2 m2 (by rw [hs2_eq, hs1_eq]) (fun _ => by rw [hs2_eq]; exact hs1_pos) hm2
     · rw [hok2] at hif2
-      apply cone_wp_jnz_true rfl
+      apply ar_wp_jnz_true rfl
       have hpos_lt2 : s1.pos.toNat < s1.nw.toNat := by
         by_cases hlt : s1.pos.toNat < s1.nw.toNat <;> simp only [hlt, ↓reduceIte] at hif2
         · exact hlt
@@ -283,7 +283,7 @@ public theorem ar_do_cone_wp (Γ : LeanQbe.T.Env)
                 ← show s3.art = s.art by rw [hs3_s]] at hm3
               exact sep_cast hm3 (by ac_rfl)
             cases hokL_b : okL
-            · apply cone_wp_jnz_false rfl
+            · apply ar_wp_jnz_false rfl
               let a3 : ConeArrs := ⟨tm0_3, tm1_3, ts0_3, tl0_3, th0_3, ts1_3, tl1_3, th1_3,
                 pool0_3, pool1_3, qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip⟩
               have hlen3 : ConeArrs.LenEq a3 a0 :=
@@ -294,7 +294,7 @@ public theorem ar_do_cone_wp (Γ : LeanQbe.T.Env)
                 (by rw [hs3_s]; exact hrsn_le) (by rw [hs3_s]; exact hrspt_le)
                 (fun _ => by rw [hs3_s]; exact hs2_pos) (by rw [hs3_s]) rfl rfl rfl rfl rfl rfl
                 hlen3 (Or.inl ⟨by rw [hs3_s], by rw [hs3_s]⟩) (fun h => by cases h) hm3_norm
-            · apply cone_wp_jnz_true rfl
+            · apply ar_wp_jnz_true rfl
               have hokL' := hokL hokL_b
               have hSl3 := hokL'.1; have hSorted3 := hokL'.2.1; have hSig3 := hokL'.2.2.1
               have hTot3 := hokL'.2.2.2.1; have hSy3 := hokL'.2.2.2.2.1

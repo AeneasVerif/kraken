@@ -24,6 +24,7 @@ Verifies `Part1.vg_check_bin_evs_body` against `Spec.XorGaussWasm.vgCheckBinEvsS
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
@@ -143,13 +144,50 @@ private theorem vg_bin_ev_sound {curVars : Nat} {vals : List (BitVec 8)}
   exact got_mask_sound_set hb0 hBaseBnd hGmBnd hkLe5 hSound (Or.inl hknd2)
     (by rw [hk2]; omega) hpop hEnt'
 
-private theorem bv64_add_nat (x : BitVec 64) (k : Nat) (hk : x.toNat + k < 2 ^ 64) :
-    (x + BitVec.ofNat 64 k).toNat = x.toNat + k := by wnf_omega
+private theorem bin_load_u32_step {hp memBase addr : BitVec 64} {h : FullHdr}
+    {ext : List (BitVec 64)} {vs : ArrVals} {wmem : List UInt8} {off : Nat}
+    {R : Mem 64 → Prop} {m : Mem 64} {P : BitVec 32 → Prop}
+    (hoff : off + 4 ≤ wmem.length) (hw64 : wmem.length < 2 ^ 64)
+    (haddr : addr = memBase + BitVec.ofNat 64 off)
+    (hm : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem ⋆ R) m)
+    (hk : P (rdU32At wmem off)) :
+    ∃ v, loadVal m i32 addr = some v ∧ P v := by
+  have hm' : (wasmMemBytes memBase wmem ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m :=
+    sep_cast hm (by ac_rfl)
+  exact ⟨_, load_wmem_u32_at hoff hw64 haddr hm', hk⟩
 
-private theorem bv64_ofNat_add (n : Nat) (b : BitVec 64) (k : Nat)
-    (hbk : b.toNat = k := by decide) :
-    BitVec.ofNat 64 n + b = BitVec.ofNat 64 (n + k) := by
-  subst hbk; wnf_omega
+private theorem bin_store_u32_step {hp memBase addr : BitVec 64} {h : FullHdr}
+    {ext : List (BitVec 64)} {vs : ArrVals} {bs : List UInt8} {off : Nat}
+    (v : BitVec 32) {R : Mem 64 → Prop} {m : Mem 64} {P : Prop}
+    (hlen : off + 4 ≤ bs.length) (hcap : bs.length ≤ 2 ^ 64)
+    (haddr : addr = memBase + BitVec.ofNat 64 off)
+    (hm : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase bs ⋆ R) m)
+    (hk : let bs' := wrU32Bytes bs off v
+      (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase bs' ⋆ R) (storeMem m i32 addr v) → P) :
+    storeOk m i32 addr ∧ P := by
+  subst haddr
+  have hm1 : (wasmMemBytes memBase bs ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m :=
+    sep_cast hm (by ac_rfl)
+  obtain ⟨hok, hm'⟩ := store_bytes_u32 (base := memBase) (bs := bs) (off := off) v hlen hcap hm1
+  have hwr : List.take off bs ++
+      [UInt8.ofBitVec (BitVec.setWidth 8 v), UInt8.ofBitVec (BitVec.setWidth 8 (v >>> 8)),
+       UInt8.ofBitVec (BitVec.setWidth 8 (v >>> 16)),
+       UInt8.ofBitVec (BitVec.setWidth 8 (v >>> 24))] ++
+      List.drop (off + 4) bs = wrU32Bytes bs off v := rfl
+  rw [hwr] at hm'
+  exact ⟨hok, hk (sep_cast hm' (by ac_rfl))⟩
+
+private theorem bin_lt_of_ult_true {w : Nat} {a b : BitVec w} (h : BitVec.ult a b = true) :
+    a.toNat < b.toNat := by
+  simpa only [BitVec.ult, decide_eq_true_eq] using h
+
+private theorem bin_le_of_ult_false {w : Nat} {a b : BitVec w} (h : BitVec.ult a b = false) :
+    b.toNat ≤ a.toNat := by
+  simpa only [BitVec.ult, decide_eq_false_iff_not, Nat.not_lt] using h
+
+private theorem bin_lt_of_ule_false {w : Nat} {a b : BitVec w} (h : BitVec.ule b a = false) :
+    a.toNat < b.toNat := by
+  simpa only [BitVec.ule, decide_eq_false_iff_not, Nat.not_le] using h
 
 private theorem bv64_recAddr_eq (outOff : BitVec 64) (b : BitVec 32)
     (_hb : outOff.toNat + 32 + 32 * b.toNat < 2 ^ 64) :
@@ -312,115 +350,80 @@ private theorem vg_bin_ev_rec_wp {Γ : Env}
   have hrec16 : (BitVec.ofNat 64 recOffN + 16#64).toNat = recOffN + 16 := by wnf_omega
   unfold vgBinEvRecExpr
   refine prep_vg_rd8 hRd8 (by rw [hrec_nat]; omega) hw64' hm' ?_
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      rw [Nat.mod_eq_of_lt (by omega : outOff.toNat + 32 + 32 * bBv.toNat < 2 ^ 64)] at hc
-      have hknd2 : baseRecKind wmem (outOff.toNat + 32) bBv.toNat = 2 := by
-        have hm1 : BitVec.ofNat 32 (rdU8 wmem recOffN).toNat = 2#32 := hc
-        simpa [baseRecKind, recOffN] using congrArg BitVec.toNat hm1
-      refine prep_vg_rd8 hRd8 (by rw [hrec2]; omega) hw64' hm' ?_
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          refine wasm_vg_popcnt32 hPop ?_
-          dsimp only
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              have hpopEq : (swarPopcnt32 (BitVec.ofNat 32 maskBv.toNat) &&& 1#32).toNat =
-                  (baseRecRhs wmem (outOff.toNat + 32) bBv.toNat).toNat ^^^ 1 := by
-                have hmb : BitVec.ofNat 32 maskBv.toNat = maskBv := by simp
-                rw [hmb]
-                have h1lt : (rdU8 wmem (recOffN + 2)).toNat < 2 ^ 32 :=
-                  Nat.lt_trans (rdU8 _ _).toBitVec.isLt (by decide)
-                have hm1 : swarPopcnt32 maskBv &&& 1#32 =
-                    BitVec.ofNat 32 (rdU8 wmem ((recOffN + 2) % 2 ^ 64)).toNat ^^^ 1#32 := by
-                  assumption
-                rw [Nat.mod_eq_of_lt (by omega : recOffN + 2 < 2 ^ 64)] at hm1
-                simpa [baseRecRhs, recOffN, BitVec.toNat_xor, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt h1lt] using congrArg BitVec.toNat hm1
-              have hgmAddr : gotMaskAddr + BitVec.setWidth 64 bBv * 4 =
-                  memBase + BitVec.ofNat 64 (gmOff + 4 * bBv.toNat) := by
-                rw [hGm]; exact bv64_gmAddr_eq memBase bBv gmOff
-              have hldGm : loadVal ml i32 (gotMaskAddr + BitVec.setWidth 64 bBv * 4) =
-                  some (rdU32At wmem (gmOff + 4 * bBv.toNat)) := by
-                rw [hgmAddr]
-                exact load_wmem_u32_at (R := SearchPrepMem hp h ext vs ⋆ R)
-                  hgm4W hw64' rfl (by framecalc)
-              rw [wp_load]
-              refine ⟨rdU32At wmem (gmOff + 4 * bBv.toNat), hldGm, ?_⟩
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine prep_vg_rd32 hRd32 (by rw [hrec12]; omega) hw64' hm' ?_
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      refine prep_vg_rd32 hRd32 (by rw [hrec16]; omega) hw64' hm' ?_
-                      rw [hrec12, hrec16]
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          have hl0Eq : l0 =
-                              (rdU32At wmem (outOff.toNat + 32 + 32 * bBv.toNat + 12) <<<
-                                1) ||| (BitVec.ofNat 32 maskBv.toNat &&& 1#32) := by
-                            simpa [recOffN] using (by assumption : l0 = _)
-                          have hl1Eq : l1 =
-                              (rdU32At wmem (outOff.toNat + 32 + 32 * bBv.toNat + 16) <<<
-                                1) ||| ((BitVec.ofNat 32 maskBv.toNat >>> 1) &&& 1#32) := by
-                            simpa [recOffN] using (by assumption : l1 = _)
-                          have hm_prep : (SearchPrepMem hp h ext vs ⋆
-                              (wasmMemBytes memBase wmem ⋆ R)) ml := by framecalc
-                          refine ⟨_, _,
-                            prep_hasBinary_call hBin hx (a := l0) (b := l1) hm_prep,
-                            ?_, fun _ _ _ _ hf => False.elim hf⟩
-                          rintro ⟨ok_bin, ⟨⟩⟩ m' ⟨hbin, hmEq⟩
-                          subst m'
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              have ⟨_, _, _, _, hent⟩ := hbin (by assumption)
-                              have hSound'' := vg_bin_ev_sound
-                                (baseOff := outOff.toNat + 32) (gmOff := gmOff)
-                                (nBase := nBase) (b0 := bBv.toNat) (mask := maskBv.toNat)
-                                (l0 := l0) (l1 := l1)
-                                hBaseBnd hGmBndW hpre hWf hSound' hnB hmask4
-                                hknd2 hpopEq hl0Eq hl1Eq hcurVars_lt hent
-                              rw [wp_load]
-                              refine ⟨rdU32At wmem (gmOff + 4 * bBv.toNat), hldGm, ?_⟩
-                              sym =>
-                                fsteps_nogrp
-                                ftactic =>
-                                  rw [wp_store]
-                                  have hst := store_bytes_u32 (m := ml)
-                                    (base := memBase) (bs := wmem)
-                                    (off := gmOff + 4 * bBv.toNat)
-                                    (rdU32At wmem (gmOff + 4 * bBv.toNat) |||
-                                      (1#32 <<< maskBv))
-                                    (R := SearchPrepMem hp h ext vs ⋆ R)
-                                    hgm4W (Nat.le_of_lt hw64')
-                                    (by unfold wasmMemBytes at hm'; framecalc)
-                                  rw [← hgmAddr] at hst
-                                  refine ⟨hst.1, ?_⟩
-                                  have hshlEq : (1#32 <<< maskBv) =
-                                      (1#32 <<< BitVec.ofNat 32 maskBv.toNat) := by simp
-                                  let valW := rdU32At wmem (gmOff + 4 * bBv.toNat) |||
-                                    (1#32 <<< BitVec.ofNat 32 maskBv.toNat)
-                                  let wmem' := wrU32Bytes wmem (gmOff + 4 * bBv.toNat) valW
-                                  have hlen' : wmem'.length = wmem0.length := by
-                                    rw [wrU32Bytes_length hgm4W, hwlen']
-                                  have hpre' : ∀ i < gmOff, wmem'[i]? = wmem0[i]? := by
-                                    intro i hi
-                                    rw [wrU32Bytes_getElem?_ne hgm4W (Or.inl (by omega))]
-                                    exact hpre i hi
-                                  exact hAfter _ hlen' hpre' hSound'' (by
-                                    dsimp only [wmem', valW, wrU32Bytes, wasmMemBytes, Arg.val]
-                                    rw [Nat.mod_eq_of_lt (by omega : maskBv.toNat < 32),
-                                      show (1#32 <<< maskBv.toNat) = (1#32 <<< maskBv) from rfl]
-                                    have h2 := hst.2
-                                    simp only [List.append_assoc, ← hshlEq] at h2 ⊢
-                                    framecalc)
+  t_wp_unfold
+  refine ⟨fun _ => hFail, fun hkind => ?_⟩
+  rw [hrec_nat] at hkind
+  have hknd2 : baseRecKind wmem (outOff.toNat + 32) bBv.toNat = 2 := by
+    have hm1 : BitVec.ofNat 32 (rdU8 wmem recOffN).toNat = 2#32 := by simpa [bne_iff_ne] using hkind
+    simpa [baseRecKind, recOffN] using congrArg BitVec.toNat hm1
+  refine prep_vg_rd8 hRd8 (by rw [hrec2]; omega) hw64' hm' ?_
+  refine wasm_vg_popcnt32 hPop ?_
+  t_wp_unfold
+  refine ⟨fun _ => hFail, fun hpop_eq => ?_⟩
+  have hpopEq : (swarPopcnt32 (BitVec.ofNat 32 maskBv.toNat) &&& 1#32).toNat =
+      (baseRecRhs wmem (outOff.toNat + 32) bBv.toNat).toNat ^^^ 1 := by
+    have hmb : BitVec.ofNat 32 maskBv.toNat = maskBv := by simp
+    rw [hmb]
+    have h1lt : (rdU8 wmem (recOffN + 2)).toNat < 2 ^ 32 :=
+      Nat.lt_trans (rdU8 _ _).toBitVec.isLt (by decide)
+    have hm1 : swarPopcnt32 maskBv &&& 1#32 =
+        BitVec.ofNat 32 (rdU8 wmem ((recOffN + 2) % 2 ^ 64)).toNat ^^^ 1#32 := by
+      simpa [bne_iff_ne] using hpop_eq
+    rw [Nat.mod_eq_of_lt (by omega : recOffN + 2 < 2 ^ 64)] at hm1
+    simpa [baseRecRhs, recOffN, BitVec.toNat_xor, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt h1lt] using congrArg BitVec.toNat hm1
+  have hgmAddr : gotMaskAddr + BitVec.setWidth 64 bBv * 4 =
+      memBase + BitVec.ofNat 64 (gmOff + 4 * bBv.toNat) := by
+    rw [hGm]; exact bv64_gmAddr_eq memBase bBv gmOff
+  refine bin_load_u32_step hgm4W hw64' hgmAddr hm' ?_
+  refine ⟨fun _ => hFail, fun _ => ?_⟩
+  refine prep_vg_rd32 hRd32 (by rw [hrec12]; omega) hw64' hm' ?_
+  t_wp_unfold
+  refine prep_vg_rd32 hRd32 (by rw [hrec16]; omega) hw64' hm' ?_
+  rw [hrec12, hrec16]
+  t_wp_unfold
+  refine ⟨fun _ => hFail, fun hl0Eq_c => ?_⟩
+  refine ⟨fun _ => hFail, fun hl1Eq_c => ?_⟩
+  have hl0Eq : l0 =
+      (rdU32At wmem (outOff.toNat + 32 + 32 * bBv.toNat + 12) <<< 1) |||
+        (BitVec.ofNat 32 maskBv.toNat &&& 1#32) := by
+    have h0 : l0 = (rdU32At wmem (recOffN + 12) <<< 1#32) ||| (maskBv &&& 1#32) := by
+      simpa [bne_iff_ne] using hl0Eq_c
+    simpa [recOffN] using h0
+  have hl1Eq : l1 =
+      (rdU32At wmem (outOff.toNat + 32 + 32 * bBv.toNat + 16) <<< 1) |||
+        ((BitVec.ofNat 32 maskBv.toNat >>> 1) &&& 1#32) := by
+    have h1 : l1 = (rdU32At wmem (recOffN + 16) <<< 1#32) ||| ((maskBv >>> 1#32) &&& 1#32) := by
+      simpa [bne_iff_ne] using hl1Eq_c
+    simpa [recOffN] using h1
+  have hm_prep : (SearchPrepMem hp h ext vs ⋆ (wasmMemBytes memBase wmem ⋆ R)) ml :=
+    sep_cast hm' (by ac_rfl)
+  refine ⟨_, _, prep_hasBinary_call hBin hx (a := l0) (b := l1) hm_prep,
+    ?_, fun _ _ _ _ hf => False.elim hf⟩
+  rintro ⟨ok_bin, ⟨⟩⟩ m' ⟨hbin, hmEq⟩
+  subst m'
+  t_wp_unfold
+  refine ⟨fun hok_true => ?_, fun _ => hFail⟩
+  have ⟨_, _, _, _, hent⟩ := hbin hok_true
+  have hSound'' := vg_bin_ev_sound (baseOff := outOff.toNat + 32) (gmOff := gmOff)
+    (nBase := nBase) (b0 := bBv.toNat) (mask := maskBv.toNat) (l0 := l0) (l1 := l1)
+    hBaseBnd hGmBndW hpre hWf hSound' hnB hmask4 hknd2 hpopEq hl0Eq hl1Eq hcurVars_lt hent
+  refine bin_load_u32_step hgm4W hw64' hgmAddr hm' ?_
+  have hshlEq : (1#32 <<< (maskBv.toNat % 32)) = 1#32 <<< BitVec.ofNat 32 maskBv.toNat := by
+    rcases (by omega : maskBv.toNat = 0 ∨ maskBv.toNat = 1 ∨ maskBv.toNat = 2 ∨ maskBv.toNat = 3)
+        with hm0 | hm1' | hm2 | hm3
+    · rw [hm0]; decide
+    · rw [hm1']; decide
+    · rw [hm2]; decide
+    · rw [hm3]; decide
+  let valW := rdU32At wmem (gmOff + 4 * bBv.toNat) ||| (1#32 <<< BitVec.ofNat 32 maskBv.toNat)
+  let wmem' := wrU32Bytes wmem (gmOff + 4 * bBv.toNat) valW
+  have hlen' : wmem'.length = wmem0.length := by rw [wrU32Bytes_length hgm4W, hwlen']
+  have hpre' : ∀ i < gmOff, wmem'[i]? = wmem0[i]? := fun i hi => by
+    rw [wrU32Bytes_getElem?_ne hgm4W (Or.inl (by omega))]; exact hpre i hi
+  rw [hshlEq]
+  refine bin_store_u32_step valW hgm4W (Nat.le_of_lt hw64') hgmAddr hm' fun hm'' => ?_
+  exact hAfter _ hlen' hpre' hSound'' hm''
 
 /-- WP soundness proof for `vg_check_bin_evs` against `vgCheckBinEvsSpec`. -/
 public theorem vg_check_bin_evs_wp (Γ : Env)
@@ -453,155 +456,99 @@ public theorem vg_check_bin_evs_wp (Γ : Env)
     dsimp only [nBaseBv, nCevBv, nBevBv]; omega
   have hGmLen : gmOff ≤ wmem0.length := by omega
   have hnBev64Lt : nBevBv.toNat < 2 ^ 64 := Nat.lt_trans nBevBv.isLt (by decide)
-  have ho8 : (outOff + 8).toNat = outOff.toNat + 8 := bv64_add_nat outOff 8 (by omega)
-  have ho12 : (outOff + 12).toNat = outOff.toNat + 12 := bv64_add_nat outOff 12 (by omega)
-  have ho16 : (outOff + 16).toNat = outOff.toNat + 16 := bv64_add_nat outOff 16 (by omega)
+  have ho8 : (outOff + 8).toNat = outOff.toNat + 8 := bv64_add_nat_k outOff 8 (by omega)
+  have ho12 : (outOff + 12).toNat = outOff.toNat + 12 := bv64_add_nat_k outOff 12 (by omega)
+  have ho16 : (outOff + 16).toNat = outOff.toNat + 16 := bv64_add_nat_k outOff 16 (by omega)
   unfold Func.wp Part1.vg_check_bin_evs_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine prep_vg_rd32 hRd32 (by rw [ho8]; omega) hw64 hMem ?_
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          refine prep_vg_rd32 hRd32 (by rw [ho12]; omega) hw64 hMem ?_
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine prep_vg_rd32 hRd32 (by rw [ho16]; omega) hw64 hMem ?_
-              rw [ho8, ho12, ho16]
-              sym =>
-                fsteps_nogrp
-                fwhile (proj := fun st : Nat × List UInt8 => (BitVec.ofNat 64 st.1, ()))
-                  (μ := fun st => nBevBv.toNat - st.1)
-                  (inv := fun st =>
-                    st.1 ≤ nBevBv.toNat ∧
-                    st.2.length = wmem0.length ∧
-                    (∀ i < gmOff, st.2[i]? = wmem0[i]?) ∧
-                    (∀ i, gmOff + 4 * nBaseBv.toNat ≤ i → i < memCap → st.2[i]? = wmem0[i]?) ∧
-                    GotMaskSound st.2 (outOff.toNat + 32) gmOff nBaseBv.toNat F_cur)
-                  (mem := fun st => SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase st.2)
-                  (R := R)
-                · fsteps_nogrp
-                  fjump (st := (0, wmem0))
-                  · ftactic =>
-                      exact ⟨Nat.zero_le _, rfl, fun _ _ => rfl, fun _ _ _ => rfl, hSound⟩
-                  · ftactic => exact hMem
-                · tactic =>
-                    rename Nat × List UInt8 => st
-                    rename Mem 64 => ml
-                    have he_le : st.1 ≤ nBevBv.toNat := by assumption
-                    have hwlen' : st.2.length = wmem0.length := by assumption
-                    have hpre : ∀ i < gmOff, st.2[i]? = wmem0[i]? := by assumption
-                    have hpostR : ∀ i, gmOff + 4 * nBaseBv.toNat ≤ i → i < memCap →
-                        st.2[i]? = wmem0[i]? := by assumption
-                    have hSound' : GotMaskSound st.2 (outOff.toNat + 32) gmOff nBaseBv.toNat
-                        F_cur := by assumption
-                    have hm' : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase st.2 ⋆ R) ml := by
-                      framecalc
-                    rcases st with ⟨e, wmem⟩
-                    dsimp only at he_le hwlen' hpre hpostR hSound' hm' ⊢
-                    have hw64' : wmem.length < 2 ^ 64 := hwlen' ▸ hw64
-                    have he_lt64 : e < 2 ^ 64 := by
-                      have := nBevBv.isLt; omega
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          have he : e < nBevBv.toNat := by
-                            dsimp only [nBevBv] at hnBev64Lt ⊢
-                            have h1 := hc; wnf_omega
-                          have hbevE : outOff.toNat + 32 + 32 * nBaseBv.toNat + 12 * nCevBv.toNat +
-                              16 * (e + 1) ≤ gmOff := by
-                            exact Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_left 16 he) _)
-                              hBevBnd'
-                          have hGmLen' : gmOff ≤ wmem.length := hwlen'.symm ▸ hGmLen
-                          have hGmBndW : gmOff + 4 * nBaseBv.toNat ≤ wmem.length :=
-                            hwlen'.symm ▸ hGmBnd'
-                          have ⟨hbevBnd', hbevW, _, hbev_eq, hbev4W, hbev4_2W, hbev8W, hbev12W,
-                              hbev_nat, hbev4_nat, hbev8_nat, hbev12_nat⟩ :=
-                            vg_bin_bev_addrs outOff nBaseBv nCevBv e gmOff wmem.length
-                              hbevE hGmLen' hw64'
-                          let bevOffN := outOff.toNat + 32 + 32 * nBaseBv.toNat +
-                            12 * nCevBv.toNat + 16 * e
-                          refine prep_vg_rd32 hRd32 hbev4W hw64' hm' ?_
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              refine prep_vg_rd16 hRd16 hbev4_2W hw64' hm' ?_
-                              sym =>
-                                fsteps_nogrp
-                                ftactic =>
-                                  refine prep_vg_rd32 hRd32 hbev8W hw64' hm' ?_
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic =>
-                                      refine prep_vg_rd32 hRd32 hbev12W hw64' hm' ?_
-                                      rw [show ((outOff + 32 + BitVec.setWidth 64 nBaseBv * 32) +
-                                          BitVec.setWidth 64 nCevBv * 12) +
-                                            BitVec.ofNat 64 e * 16 =
-                                          BitVec.ofNat 64 bevOffN from hbev_eq]
-                                      rw [bv64_ofNat_add bevOffN 4 4, bv64_ofNat_add bevOffN 8 8,
-                                        bv64_ofNat_add bevOffN 12 12]
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic =>
-                                            exact hPost false wmem ml hwlen' hpre hpostR
-                                              (fun h => by cases h) hm'
-                                        · ftactic =>
-                                            exact hPost false wmem ml hwlen' hpre hpostR
-                                              (fun h => by cases h) hm'
-                                        · ftactic =>
-                                            have hbev_lt64 : bevOffN < 2 ^ 64 := by omega
-                                            have hbev4_lt64 : bevOffN + 4 < 2 ^ 64 := by omega
-                                            rw [Nat.mod_eq_of_lt hbev4_lt64] at hc
-                                            let bBv := rdU32At wmem bevOffN
-                                            let maskBv := rdU16At wmem (bevOffN + 4)
-                                            have hb : bBv.toNat < nBaseBv.toNat := by
-                                              rename_i hc1
-                                              rw [Nat.mod_eq_of_lt hbev_lt64] at hc1
-                                              dsimp only [bBv, nBaseBv] at *; wnf_omega
-                                            have hmask4 : maskBv.toNat < 4 := by
-                                              change ¬ (4#32 : BitVec 32).toNat ≤ maskBv.toNat
-                                                at hc
-                                              wnf_omega
-                                            let recOffN := outOff.toNat + 32 + 32 * bBv.toNat
-                                            have ⟨_, hgm4W, _, _, hrecOff_eq, _, _, _, _,
-                                                _, _, _, _⟩ :=
-                                              vg_bin_rec_addrs outOff bBv nBaseBv gmOff wmem.length
-                                                hb hBaseBnd' hGmBndW hw64'
-                                            rw [hbev_nat, hbev4_nat, hbev8_nat, hbev12_nat]
-                                            rw [show outOff + 32 +
-                                                BitVec.setWidth 64 (rdU32At wmem bevOffN) * 32 =
-                                                BitVec.ofNat 64 recOffN from hrecOff_eq]
-                                            refine vg_bin_ev_rec_wp hRd32 hRd8 hPop hBin
-                                              hx hcurVars_lt hwlen' hw64' hGm hBaseBnd' hGmBndW
-                                              hpre hWf hSound' hb hmask4 hm'
-                                              (hPost false wmem ml hwlen' hpre hpostR
-                                                (fun h => by cases h) hm')
-                                              ?_
-                                            dsimp only
-                                            intro m'' hlen'' hpre' hSound'' hm''
-                                            have hpostR' : ∀ i, gmOff + 4 * nBaseBv.toNat ≤ i →
-                                                i < memCap →
-                                                (wrU32Bytes wmem (gmOff + 4 * bBv.toNat)
-                                                  (rdU32At wmem (gmOff + 4 * bBv.toNat) |||
-                                                    (1#32 <<< BitVec.ofNat 32 maskBv.toNat)))[i]? =
-                                                  wmem0[i]? := by
-                                              intro i hi1 hi2
-                                              rw [wrU32Bytes_getElem?_ne hgm4W (Or.inr (by omega))]
-                                              exact hpostR i hi1 hi2
-                                            sym =>
-                                              fsteps_nogrp
-                                              ftactic => rw [bv64_ofNat_add e 1 1]
-                                              fjump (st := (e + 1, wrU32Bytes wmem
-                                                (gmOff + 4 * bBv.toNat)
-                                                (rdU32At wmem (gmOff + 4 * bBv.toNat) |||
-                                                  (1#32 <<< BitVec.ofNat 32 maskBv.toNat))))
-                                              · ftactic => omega
-                                              · ftactic =>
-                                                  exact ⟨he, hlen'', hpre', hpostR', hSound''⟩
-                                              · ftactic => framecalc
-                      · ftactic =>
-                          exact hPost true wmem ml hwlen' hpre hpostR (fun _ => hSound') hm'
+  t_wp_unfold
+  refine prep_vg_rd32 hRd32 (by rw [ho8]; omega) hw64 hMem ?_
+  t_wp_unfold
+  refine prep_vg_rd32 hRd32 (by rw [ho12]; omega) hw64 hMem ?_
+  t_wp_unfold
+  refine prep_vg_rd32 hRd32 (by rw [ho16]; omega) hw64 hMem ?_
+  rw [ho8, ho12, ho16]
+  t_wp_unfold
+  let Inv : Tup Val [i64] → Mem 64 → Prop := fun (e64, ()) ml =>
+    ∃ (e : Nat) (wmem : List UInt8),
+      e64 = BitVec.ofNat 64 e ∧ e ≤ nBevBv.toNat ∧ wmem.length = wmem0.length ∧
+      (∀ i < gmOff, wmem[i]? = wmem0[i]?) ∧
+      (∀ i, gmOff + 4 * nBaseBv.toNat ≤ i → i < memCap → wmem[i]? = wmem0[i]?) ∧
+      GotMaskSound wmem (outOff.toNat + 32) gmOff nBaseBv.toNat F_cur ∧
+      (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem ⋆ R) ml
+  refine wp_loop_inv Inv (fun (e64, ()) _ => nBevBv.toNat - e64.toNat) ?_ ?_
+  · intro _ hJ
+    t_wp_unfold
+    exact hJ (0#64, ()) m ⟨0, wmem0, rfl, Nat.zero_le _, rfl, fun _ _ => rfl,
+      fun _ _ _ => rfl, hSound, hMem⟩
+  · rintro _ ⟨e64, ⟨⟩⟩ ml ⟨e, wmem, rfl, he_le, hwlen', hpre, hpostR, hSound', hm'⟩ ih
+    have hw64' : wmem.length < 2 ^ 64 := hwlen' ▸ hw64
+    have he_lt64 : e < 2 ^ 64 := by have := nBevBv.isLt; omega
+    have he_bv : (BitVec.ofNat 64 e).toNat = e := Nat.mod_eq_of_lt he_lt64
+    peel_blocks
+    t_wp_unfold
+    refine ⟨fun he_lt => ?_, fun _ => hPost true wmem ml hwlen' hpre hpostR (fun _ => hSound') hm'⟩
+    have he : e < nBevBv.toNat := by
+      have h1 := bin_lt_of_ult_true he_lt
+      rw [he_bv, BitVec.toNat_setWidth,
+        Nat.mod_eq_of_lt (Nat.lt_trans nBevBv.isLt (by decide))] at h1
+      exact h1
+    have hbevE : outOff.toNat + 32 + 32 * nBaseBv.toNat + 12 * nCevBv.toNat +
+        16 * (e + 1) ≤ gmOff :=
+      Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_left 16 he) _) hBevBnd'
+    have hGmLen' : gmOff ≤ wmem.length := hwlen'.symm ▸ hGmLen
+    have hGmBndW : gmOff + 4 * nBaseBv.toNat ≤ wmem.length := hwlen'.symm ▸ hGmBnd'
+    have ⟨_, _, _, hbev_eq, hbev4W, hbev4_2W, hbev8W, hbev12W,
+        hbev_nat, hbev4_nat, hbev8_nat, hbev12_nat⟩ :=
+      vg_bin_bev_addrs outOff nBaseBv nCevBv e gmOff wmem.length hbevE hGmLen' hw64'
+    let bevOffN := outOff.toNat + 32 + 32 * nBaseBv.toNat + 12 * nCevBv.toNat + 16 * e
+    refine prep_vg_rd32 hRd32 hbev4W hw64' hm' ?_
+    t_wp_unfold
+    refine prep_vg_rd16 hRd16 hbev4_2W hw64' hm' ?_
+    t_wp_unfold
+    refine prep_vg_rd32 hRd32 hbev8W hw64' hm' ?_
+    t_wp_unfold
+    refine prep_vg_rd32 hRd32 hbev12W hw64' hm' ?_
+    rw [show ((outOff + 32 + BitVec.setWidth 64 nBaseBv * 32) +
+        BitVec.setWidth 64 nCevBv * 12) + BitVec.ofNat 64 e * 16 =
+      BitVec.ofNat 64 bevOffN from hbev_eq]
+    rw [bv64_ofNat_add bevOffN 4 4, bv64_ofNat_add bevOffN 8 8, bv64_ofNat_add bevOffN 12 12]
+    t_wp_unfold
+    refine ⟨fun _ => hPost false wmem ml hwlen' hpre hpostR (fun h => by cases h) hm',
+      fun hb_false => ?_⟩
+    refine ⟨fun _ => hPost false wmem ml hwlen' hpre hpostR (fun h => by cases h) hm',
+      fun hmask_false => ?_⟩
+    rw [hbev4_nat] at hmask_false
+    rw [hbev_nat] at hb_false
+    let bBv := rdU32At wmem bevOffN
+    let maskBv := rdU16At wmem (bevOffN + 4)
+    have hb : bBv.toNat < nBaseBv.toNat := by
+      have h1 := bin_lt_of_ule_false hb_false
+      dsimp only [bBv, nBaseBv]; exact h1
+    have hmask4 : maskBv.toNat < 4 := by
+      have h1 := bin_lt_of_ule_false hmask_false
+      rw [show (4 : BitVec 32).toNat = 4 from rfl] at h1
+      exact h1
+    let recOffN := outOff.toNat + 32 + 32 * bBv.toNat
+    have ⟨_, hgm4W, _, _, hrecOff_eq, _, _, _, _, _, _, _, _⟩ :=
+      vg_bin_rec_addrs outOff bBv nBaseBv gmOff wmem.length hb hBaseBnd' hGmBndW hw64'
+    rw [hbev_nat, hbev4_nat, hbev8_nat, hbev12_nat]
+    rw [show outOff + 32 + BitVec.setWidth 64 (rdU32At wmem bevOffN) * 32 =
+      BitVec.ofNat 64 recOffN from hrecOff_eq]
+    refine vg_bin_ev_rec_wp hRd32 hRd8 hPop hBin hx hcurVars_lt hwlen' hw64' hGm hBaseBnd' hGmBndW
+      hpre hWf hSound' hb hmask4 hm'
+      (hPost false wmem ml hwlen' hpre hpostR (fun h => by cases h) hm')
+      ?_
+    dsimp only
+    intro m'' hlen'' hpre' hSound'' hm''
+    have hpostR' : ∀ i, gmOff + 4 * nBaseBv.toNat ≤ i → i < memCap →
+        (wrU32Bytes wmem (gmOff + 4 * bBv.toNat)
+          (rdU32At wmem (gmOff + 4 * bBv.toNat) |||
+            (1#32 <<< BitVec.ofNat 32 maskBv.toNat)))[i]? = wmem0[i]? := fun i hi1 hi2 => by
+      rw [wrU32Bytes_getElem?_ne hgm4W (Or.inr (by omega))]; exact hpostR i hi1 hi2
+    t_wp_unfold
+    rw [bv64_ofNat_add e 1 1]
+    exact ih (BitVec.ofNat 64 (e + 1), ()) m''
+      (by dsimp only; rw [he_bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
+      ⟨e + 1, _, rfl, he, hlen'', hpre', hpostR', hSound'', hm''⟩
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

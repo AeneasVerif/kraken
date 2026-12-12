@@ -24,6 +24,7 @@ Proves `Func.wp` (`set_option framecalc.check true`, `<= std3`) for:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.PropSls
 
@@ -41,9 +42,7 @@ open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Rewrite
 open LeanQbe.T.Examples.Bitblast.PropSls.Host
 
-public section
-
-@[expose] def evCopyBytesSpec : Spec [i64, i64, i64] [] :=
+@[expose] public def evCopyBytesSpec : Spec [i64, i64, i64] [] :=
   fun ⟨dst, src, n, ⟨⟩⟩ mem Q _ =>
     ∃ (ds ss : List UInt8) (R : Mem 64 → Prop),
       (bytes dst ds ⋆ bytes src ss ⋆ R) mem ∧
@@ -51,8 +50,6 @@ public section
       n.toNat = ss.length ∧
       n.toNat < 2 ^ 60 ∧
       ∀ mem', (bytes dst ss ⋆ bytes src ss ⋆ R) mem' → Q () mem'
-
-end
 
 /-! ## 1. Helper Lemmas -/
 
@@ -143,6 +140,10 @@ private theorem bvm1_set_masked {progBs : List UInt8} {vs' : List (BitVec 64)}
   · have hlt : j < k := by omega
     simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega : k ≠ j)]
     exact hprev j hlt
+
+private theorem sep_swap2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (B ⋆ A ⋆ C) m :=
+  sep_cast h (by ac_rfl)
 
 /-! ## 2. WP Proof for `ev_copy_bytes` -/
 
@@ -403,28 +404,28 @@ public theorem ev_load_bvm1_wp (Γ : Env)
       have hge16 : 16 ≤ modelBs.length := by bv_omega
       refine wp_call_of_spec _ _ (hRd (modelPtr, 0, ()) mem _ X
         ⟨modelBs, bytes progPtr progBs ⋆ array (t := i64) varValsPtr vs0 ⋆ R,
-          by framecalc, by change 4 * 0 + 4 ≤ _; omega, by omega, ?_⟩)
+          sep_cast hm (by ac_rfl), by change 4 * 0 + 4 ≤ _; omega, by omega, ?_⟩)
       sym =>
         fsteps_nogrp
         · ftactic => exact hfalse vs0 mem rfl hm
         · ftactic =>
           refine wp_call_of_spec _ _ (hRd (modelPtr, 1, ()) mem _ X
             ⟨modelBs, bytes progPtr progBs ⋆ array (t := i64) varValsPtr vs0 ⋆ R,
-              by framecalc, by change 4 * 1 + 4 ≤ _; omega, by omega, ?_⟩)
+              sep_cast hm (by ac_rfl), by change 4 * 1 + 4 ≤ _; omega, by omega, ?_⟩)
           sym =>
             fsteps_nogrp
             · ftactic => exact hfalse vs0 mem rfl hm
             · ftactic =>
               refine wp_call_of_spec _ _ (hRd (modelPtr, 2, ()) mem _ X
                 ⟨modelBs, bytes progPtr progBs ⋆ array (t := i64) varValsPtr vs0 ⋆ R,
-                  by framecalc, by change 4 * 2 + 4 ≤ _; omega, by omega, ?_⟩)
+                  sep_cast hm (by ac_rfl), by change 4 * 2 + 4 ≤ _; omega, by omega, ?_⟩)
               sym =>
                 fsteps_nogrp
                 · ftactic => exact hfalse vs0 mem rfl hm
                 · ftactic =>
                   refine wp_call_of_spec _ _ (hRd (modelPtr, 3, ()) mem _ X
                     ⟨modelBs, bytes progPtr progBs ⋆ array (t := i64) varValsPtr vs0 ⋆ R,
-                      by framecalc, by change 4 * 3 + 4 ≤ _; omega, by omega, ?_⟩)
+                      sep_cast hm (by ac_rfl), by change 4 * 3 + 4 ≤ _; omega, by omega, ?_⟩)
                   have h3m : (3 : BitVec 64).toNat = 3 := rfl
                   simp only [h3m]
                   let tw := u32At modelBs 3
@@ -464,7 +465,7 @@ public theorem ev_load_bvm1_wp (Γ : Env)
                             refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) ml _ X
                               ⟨progBs, bytes modelPtr modelBs ⋆
                                 array (t := i64) varValsPtr vs' ⋆ R,
-                                by framecalc, by
+                                sep_cast hml (by ac_rfl), by
                                   change 4 * (8 + (BitVec.setWidth 64 k <<< (1 : Nat)) + 1 :
                                     BitVec 64).toNat + 4 ≤ _
                                   rw [hvw_idx]; omega, by omega, ?_⟩)
@@ -502,7 +503,8 @@ public theorem ev_load_bvm1_wp (Γ : Env)
                                         ((8 : BitVec 64) +
                                           (BitVec.setWidth 64 k <<< OfNat.ofNat 1) + 1).toNat),
                                         ()) ml _ X ?_)
-                                    dsimp only [evMask64Spec]; rw [hvw_idx']
+                                    dsimp (config := { zeta := false }) only [evMask64Spec]
+                                    rw [hvw_idx']
                                     sym =>
                                       fsteps
                                       · tactic =>
@@ -533,7 +535,8 @@ public theorem ev_load_bvm1_wp (Γ : Env)
                                           (hRd (modelPtr, pos + 1, ()) ml _ X
                                           ⟨modelBs, bytes progPtr progBs ⋆
                                             array (t := i64) varValsPtr vs' ⋆ R,
-                                            by framecalc, by rw [hpos1]; omega, by omega, ?_⟩)
+                                            sep_cast hml (by ac_rfl),
+                                              by rw [hpos1]; omega, by omega, ?_⟩)
                                         sym => fsteps; tactic => rfl
                                       · ftactic => sym => fsteps; tactic => rfl
                                 · intro J1 hJ1
@@ -546,7 +549,7 @@ public theorem ev_load_bvm1_wp (Γ : Env)
                                       refine wp_call_of_spec _ _ (hRd (modelPtr, pos, ()) ml _ X
                                         ⟨modelBs, bytes progPtr progBs ⋆
                                           array (t := i64) varValsPtr vs' ⋆ R,
-                                          by framecalc, by omega, by omega, ?_⟩)
+                                          sep_cast hml (by ac_rfl), by omega, by omega, ?_⟩)
                                       sym => fsteps; tactic => rfl
                                     · ftactic => sym => fsteps; tactic => rfl
                           · ftactic => exact hfalse vs' ml hvsl hml
@@ -576,7 +579,7 @@ public theorem ev_load_bvm1_wp (Γ : Env)
                                   refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) ml _ X
                                     ⟨progBs, bytes modelPtr modelBs ⋆
                                       array (t := i64) varValsPtr vs' ⋆ R,
-                                      by framecalc, by
+                                      sep_cast hml (by ac_rfl), by
                                         change 4 * ((8 : BitVec 64) +
                                           (BitVec.setWidth 64 i <<< (1 : Nat))).toNat + 4 ≤ _
                                         rw [hbi_idx]; omega, by omega, ?_⟩)
@@ -584,7 +587,7 @@ public theorem ev_load_bvm1_wp (Γ : Env)
                                   refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) ml _ X
                                     ⟨progBs, bytes modelPtr modelBs ⋆
                                       array (t := i64) varValsPtr vs' ⋆ R,
-                                      by framecalc, by
+                                      sep_cast hml (by ac_rfl), by
                                         change 4 * ((8 : BitVec 64) +
                                           (BitVec.setWidth 64 i <<< (1 : Nat)) + 1).toNat + 4 ≤ _
                                         rw [hwi_idx]; omega, by omega, ?_⟩)
@@ -627,7 +630,7 @@ public theorem ev_load_bvm1_wp (Γ : Env)
                                         refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) ml _ X
                                           ⟨progBs, bytes modelPtr modelBs ⋆
                                             array (t := i64) varValsPtr vs' ⋆ R,
-                                            by framecalc, by
+                                            sep_cast hml (by ac_rfl), by
                                               change 4 * ((8 : BitVec 64) +
                                                 (BitVec.setWidth 64 j <<< (1 : Nat))).toNat + 4 ≤ _
                                               rw [hbj_idx]; omega, by omega, ?_⟩)

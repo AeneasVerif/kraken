@@ -692,6 +692,10 @@ step_3h_olean_bloat() {
 launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_whitespace
 launch_step "1b" "== preflight: 1b. commit-message #[0-9]+ guard (<1s) ==" step_1b_commit_msgs
 launch_step "1c" "== preflight: 1c. large-file git-history guard (<1s) ==" step_1c_large_files
+if [ -f "$ROOT/scripts/check_bio_netlist_placeholder.sh" ]; then
+  launch_step "1d" "== preflight: 1d. BIO netlist placeholder & confidentiality guard (<1s) ==" \
+    timeout 45 bash "$ROOT/scripts/check_bio_netlist_placeholder.sh" --root "$ROOT" --base "$BASE"
+fi
 launch_step "2a" "== preflight: 2. firewall & strict hub sync (<1s) ==" \
   timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref --modsys
 launch_step "2b" "" \

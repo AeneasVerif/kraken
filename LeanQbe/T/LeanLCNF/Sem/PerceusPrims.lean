@@ -26,28 +26,37 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
+private theorem evalArgs_len_three {envP : PValEnv} {envH : HValEnv} {a b c : LcArg}
+    {pvs : List PVal} {ws : List Word}
+    (hp : envP.evalArgs [a, b, c] = some pvs) (hw : envH.evalArgsOwn [a, b, c] = some ws) :
+    ∃ pa pb pc wa wb wc, pvs = [pa, pb, pc] ∧ ws = [wa, wb, wc] ∧
+      envP.evalArg a = some pa ∧ envP.evalArg b = some pb ∧ envP.evalArg c = some pc ∧
+      envH.evalArgOwn a = some wa ∧ envH.evalArgOwn b = some wb ∧ envH.evalArgOwn c = some wc := by
+  rcases evalArg_cons_p hp with ⟨pa, rp1, rfl, h1p, hp1⟩
+  rcases evalArg_cons_h hw with ⟨wa, rw1, rfl, h1h, hw1⟩
+  rcases evalArgs_len_two hp1 hw1 with ⟨pb, pc, wb, wc, hp2, hw2, h2p, h3p, h2h, h3h⟩
+  exact ⟨pa, pb, pc, wa, wb, wc, congrArg (pa :: ·) hp2, congrArg (wa :: ·) hw2,
+    h1p, h2p, h3p, h1h, h2h, h3h⟩
+
+private theorem evalArgs_len_four {envP : PValEnv} {envH : HValEnv} {a b c d : LcArg}
+    {pvs : List PVal} {ws : List Word}
+    (hp : envP.evalArgs [a, b, c, d] = some pvs)
+    (hw : envH.evalArgsOwn [a, b, c, d] = some ws) :
+    ∃ pa pb pc pd wa wb wc wd, pvs = [pa, pb, pc, pd] ∧ ws = [wa, wb, wc, wd] ∧
+      envP.evalArg a = some pa ∧ envP.evalArg b = some pb ∧
+      envP.evalArg c = some pc ∧ envP.evalArg d = some pd ∧
+      envH.evalArgOwn a = some wa ∧ envH.evalArgOwn b = some wb ∧
+      envH.evalArgOwn c = some wc ∧ envH.evalArgOwn d = some wd := by
+  rcases evalArg_cons_p hp with ⟨pa, rp1, rfl, h1p, hp1⟩
+  rcases evalArg_cons_h hw with ⟨wa, rw1, rfl, h1h, hw1⟩
+  rcases evalArgs_len_three hp1 hw1 with
+    ⟨pb, pc, pd, wb, wc, wd, hp2, hw2, h2p, h3p, h4p, h2h, h3h, h4h⟩
+  exact ⟨pa, pb, pc, pd, wa, wb, wc, wd, congrArg (pa :: ·) hp2, congrArg (wa :: ·) hw2,
+    h1p, h2p, h3p, h4p, h1h, h2h, h3h, h4h⟩
+
 private def argNonScFlag (ctx : RcCtx) : LcArg → Bool
   | .erased => true
   | .var x => match ctx.get? x with | some v => !v.ty.isScalar | none => false
-
-private theorem dite_opt_some' {α : Type} {c : Prop} [Decidable c]
-    {t : c → Option α} {e : ¬c → Option α} {v : α} {P : Prop}
-    (ht : ∀ hc : c, t hc = some v → P) (he : ∀ hnc : ¬c, e hnc = some v → P)
-    (h : dite c t e = some v) : P := by
-  by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ht hc h
-  · rw [dite_eq_right hc] at h; exact he hc h
-
-private theorem dite_bool_true' {c : Prop} [Decidable c] {t : c → Bool} {e : ¬c → Bool}
-    {P : Prop} (ht : ∀ hc : c, t hc = true → P) (he : ∀ hnc : ¬c, e hnc = true → P)
-    (h : dite c t e = true) : P := by
-  by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ht hc h
-  · rw [dite_eq_right hc] at h; exact he hc h
-
-private theorem dite_eq_nat' {n k : Nat} {t : n = k → Bool}
-    (h : dite (n = k) t (fun _ => false) = true) : n = k :=
-  dite_bool_true' (fun hn _ => hn) (fun _ hf => by cases hf) h
 
 private theorem dite_ne_step {op s : String} {t : op = s → Bool} {e : ¬op = s → Bool}
     (hne : op ≠ s) (h : dite (op = s) t e = true) : e hne = true := by
@@ -84,21 +93,6 @@ private theorem perceusPrimWf_repr_false {n : Nat}
   have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
   have h := dite_ne_step (by decide) h; have h := dite_ne_step (by decide) h
   cases h
-
-private theorem uintWidth_cases {s : String} {w : Nat} (hw : uintWidth? s = some w) :
-    (s = "UInt8" ∧ w = 8) ∨ (s = "UInt16" ∧ w = 16) ∨ (s = "UInt32" ∧ w = 32) ∨
-    (s = "UInt64" ∧ w = 64) ∨ (s = "USize" ∧ w = 64) := by
-  unfold uintWidth? uintWidth?.match_1 at hw
-  revert hw
-  exact dite_opt_some' (fun h hw => by subst h; cases hw; exact Or.inl ⟨rfl, rfl⟩) (fun _ =>
-    dite_opt_some' (fun h hw => by subst h; cases hw; exact Or.inr (Or.inl ⟨rfl, rfl⟩)) (fun _ =>
-    dite_opt_some' (fun h hw => by
-      subst h; cases hw; exact Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))) (fun _ =>
-    dite_opt_some' (fun h hw => by
-      subst h; cases hw; exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩)))) (fun _ =>
-    dite_opt_some' (fun h hw => by
-      subst h; cases hw; exact Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl⟩))))
-      (fun _ hw => by cases hw)))))
 
 private theorem propagateMark_valRep {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
@@ -588,170 +582,37 @@ private theorem perceusPrimWf_readOnly_cases {name : String} {n : Nat}
        (rest = ["utf8ByteSize"] ∧ n = 1) ∨ (rest = ["propagateMark"] ∧ n = 2))) ∨
     splitDot name = ["System", "Platform", "getNumBits"] ∨
     splitDot name = ["getObjTagNat"] := by
-  have h1 := hnot_nat_uint.1
-  have h2 := hnot_nat_uint.2
-  have huint_none : ∀ {ty : String} {k : Nat → Bool},
-      uintWidth? ty = none →
-      perceusPrimWf.match_13 (fun _ => Bool) (uintWidth? ty) k (fun _ => false) = true →
-      False := fun hu h => by have := perceusPrimWf_args_none hu h; cases this
-  have hw := hwf; unfold perceusPrimWf perceusPrimWf.match_15 at hw
-  cases hsp : splitDot name with
-  | nil => rw [hsp] at hw; cases hw
-  | cons s0 rs0 =>
-    rw [hsp] at hw
-    revert hw
-    exact dite_bool_true' (fun h => by
-      subst h
-      cases rs0 with
-      | nil => intro hw; cases hw
-      | cons op tl =>
-        cases tl with
-        | nil => intro _; exact absurd hsp (h1 op)
-        | cons _ _ => intro hw; cases hw) (fun _ =>
-      dite_bool_true' (fun h => by
-        subst h
-        cases rs0 with
-        | nil => intro hw; cases hw
-        | cons op tl =>
-          cases tl with
-          | nil =>
-            intro hw
-            unfold perceusPrimWf.match_3 at hw
-            revert hw
-            exact dite_bool_true' (fun ho h' => by
-              subst ho; exact Or.inl ⟨"size", rfl, Or.inl ⟨rfl, dite_eq_nat' h'⟩⟩) (fun _ =>
-              dite_bool_true' (fun ho h' => by
-                subst ho; exact Or.inl ⟨"usize", rfl, Or.inr (Or.inl ⟨rfl, dite_eq_nat' h'⟩)⟩)
-                (fun _ =>
-              dite_bool_true' (fun ho h' => by
-                subst ho
-                exact Or.inl ⟨"get!InternalBorrowed", rfl,
-                  Or.inr (Or.inr (Or.inl ⟨rfl, dite_eq_nat' h'⟩))⟩) (fun _ =>
-              dite_bool_true' (fun ho h' => by
-                subst ho
-                exact Or.inl ⟨"propagateMark", rfl,
-                  Or.inr (Or.inr (Or.inr ⟨rfl, dite_eq_nat' h'⟩))⟩)
-                (fun _ hf => by cases hf))))
-          | cons _ _ => intro hw; cases hw) (fun _ =>
-      dite_bool_true' (fun h => by
-        subst h
-        cases rs0 with
-        | nil => intro hw; cases hw
-        | cons op tl =>
-          cases tl with
-          | nil =>
-            intro hw
-            unfold perceusPrimWf.match_5 at hw
-            revert hw
-            exact dite_bool_true' (fun ho h' => by
-              subst ho; exact Or.inr (Or.inl ⟨"size", rfl, Or.inl ⟨rfl, dite_eq_nat' h'⟩⟩))
-              (fun _ =>
-              dite_bool_true' (fun ho h' => by
-                subst ho
-                exact Or.inr (Or.inl ⟨"usize", rfl, Or.inr (Or.inl ⟨rfl, dite_eq_nat' h'⟩)⟩))
-                (fun _ =>
-              dite_bool_true' (fun ho h' => by
-                subst ho
-                exact Or.inr (Or.inl ⟨"get!", rfl,
-                  Or.inr (Or.inr (Or.inl ⟨rfl, dite_eq_nat' h'⟩))⟩))
-                (fun _ =>
-              dite_bool_true' (fun ho h' => by
-                subst ho
-                exact Or.inr (Or.inl ⟨"get", rfl,
-                  Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, dite_eq_nat' h'⟩)))⟩)) (fun _ =>
-              dite_bool_true' (fun ho h' => by
-                subst ho
-                exact Or.inr (Or.inl ⟨"propagateMark", rfl,
-                  Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, dite_eq_nat' h'⟩)))⟩))
-                (fun _ hf => by cases hf)))))
-          | cons _ _ => intro hw; cases hw) (fun _ =>
-      dite_bool_true' (fun h => by
-        subst h; intro hw
-        unfold perceusPrimWf.match_7 at hw
-        cases rs0 with
-        | nil => cases hw
-        | cons r0 rs1 =>
-          revert hw
-          exact dite_bool_true' (fun hr hw => by
-            subst hr; cases rs1 with
-            | nil =>
-              exact Or.inr (Or.inr (Or.inl ⟨["length"], rfl, Or.inl ⟨rfl, dite_eq_nat' hw⟩⟩))
-            | cons _ _ => cases hw) (fun _ =>
-            dite_bool_true' (fun hr hw => by
-              subst hr; cases rs1 with
-              | nil => cases hw
-              | cons r1 rs2 =>
-                revert hw
-                exact dite_bool_true' (fun hr1 hw => by
-                  subst hr1; cases rs2 with
-                  | nil =>
-                    exact Or.inr (Or.inr (Or.inl ⟨["Internal", "length"], rfl,
-                      Or.inr (Or.inl ⟨rfl, dite_eq_nat' hw⟩)⟩))
-                  | cons _ _ => cases hw) (fun _ hf => by cases hf)) (fun _ =>
-            dite_bool_true' (fun hr hw => by
-              subst hr; cases rs1 with
-              | nil =>
-                exact Or.inr (Or.inr (Or.inl ⟨["utf8ByteSize"], rfl,
-                  Or.inr (Or.inr (Or.inl ⟨rfl, dite_eq_nat' hw⟩))⟩))
-              | cons _ _ => cases hw) (fun _ =>
-            dite_bool_true' (fun hr hw => by
-              subst hr; cases rs1 with
-              | nil =>
-                exact Or.inr (Or.inr (Or.inl ⟨["propagateMark"], rfl,
-                  Or.inr (Or.inr (Or.inr ⟨rfl, dite_eq_nat' hw⟩))⟩))
-              | cons _ _ => cases hw) (fun _ hf => by cases hf))))) (fun _ =>
-      dite_bool_true' (fun h => by
-        subst h
-        cases rs0 with
-        | nil => intro hw; cases hw
-        | cons r1 rs1 =>
-          intro hw; revert hw
-          exact dite_bool_true' (fun hr1 hw => by
-            subst hr1; cases rs1 with
-            | nil => cases hw
-            | cons r2 rs2 =>
-              revert hw
-              exact dite_bool_true' (fun hr2 hw => by
-                subst hr2; cases rs2 with
-                | nil => exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
-                | cons _ _ => cases hw) (fun _ hf => by cases hf))
-            (fun _ hw => by
-              cases rs1 with
-              | nil => cases hw
-              | cons _ _ => cases hw)) (fun _ =>
-      dite_bool_true' (fun h => by
-        subst h
-        cases rs0 with
-        | nil => intro _; exact Or.inr (Or.inr (Or.inr (Or.inr rfl)))
-        | cons r1 rs1 =>
-          cases rs1 with
-          | nil => intro hw; cases hw
-          | cons _ _ => intro hw; cases hw) (fun _ =>
-      dite_bool_true' (fun h => by
-        subst h
-        cases rs0 with
-        | nil => intro hw; cases hw
-        | cons r1 rs1 =>
-          intro hw; revert hw
-          exact dite_bool_true' (fun hr1 hw => by
-            subst hr1; cases rs1 with
-            | nil =>
-              have hn : name = "outOfBounds._redArg" := splitDot_inj hsp
-              subst hn; cases hprim
-            | cons _ _ => cases hw)
-            (fun _ hw => by
-              cases rs1 with
-              | nil => cases hw
-              | cons _ _ => cases hw))
-        (fun _ hw => by
-          cases rs0 with
-          | nil => cases hw
-          | cons r1 rs1 =>
-            cases rs1 with
-            | nil => exact False.elim (huint_none (h2 s0 r1 hsp) hw)
-            | cons _ _ => cases hw)))))))
+  rcases perceusPrimWf_all_cases hwf with
+    ⟨op, _, hsp, _, _⟩ | ⟨hname, _⟩ | ⟨ty, op, w, hsp, huw, _⟩ |
+    ⟨hname, hn⟩ | ⟨hname, hn⟩ | ⟨hname, hn⟩ | ⟨hname, hn⟩ |
+    ⟨hname, hn⟩ | ⟨hname, hn⟩ | ⟨hname, hn⟩ | ⟨hname, hn⟩ | ⟨hname, hn⟩ |
+    ⟨hname, hn⟩ | ⟨hname, hn⟩ | ⟨hname, hn⟩ | ⟨hname, hn⟩ |
+    ⟨hname, _⟩ | ⟨hname, _⟩ | ⟨hname, _⟩
+  · exact absurd hsp (hnot_nat_uint.1 op)
+  · subst hname; exact absurd rfl (hnot_nat_uint.1 "pred")
+  · exact absurd huw (by rw [hnot_nat_uint.2 ty op hsp]; simp)
+  · subst hname; exact Or.inl ⟨"size", rfl, Or.inl ⟨rfl, hn⟩⟩
+  · subst hname; exact Or.inl ⟨"usize", rfl, Or.inr (Or.inl ⟨rfl, hn⟩)⟩
+  · subst hname; exact Or.inl ⟨"get!InternalBorrowed", rfl, Or.inr (Or.inr (Or.inl ⟨rfl, hn⟩))⟩
+  · subst hname; exact Or.inl ⟨"propagateMark", rfl, Or.inr (Or.inr (Or.inr ⟨rfl, hn⟩))⟩
+  · subst hname; exact Or.inr (Or.inl ⟨"size", rfl, Or.inl ⟨rfl, hn⟩⟩)
+  · subst hname; exact Or.inr (Or.inl ⟨"usize", rfl, Or.inr (Or.inl ⟨rfl, hn⟩)⟩)
+  · subst hname; exact Or.inr (Or.inl ⟨"get!", rfl, Or.inr (Or.inr (Or.inl ⟨rfl, hn⟩))⟩)
+  · subst hname; exact Or.inr (Or.inl ⟨"get", rfl, Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, hn⟩)))⟩)
+  · subst hname; exact Or.inr (Or.inl ⟨"propagateMark", rfl,
+      Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, hn⟩)))⟩)
+  · subst hname; exact Or.inr (Or.inr (Or.inl ⟨["length"], rfl, Or.inl ⟨rfl, hn⟩⟩))
+  · subst hname; exact Or.inr (Or.inr (Or.inl
+      ⟨["Internal", "length"], rfl, Or.inr (Or.inl ⟨rfl, hn⟩)⟩))
+  · subst hname; exact Or.inr (Or.inr (Or.inl
+      ⟨["utf8ByteSize"], rfl, Or.inr (Or.inr (Or.inl ⟨rfl, hn⟩))⟩))
+  · subst hname; exact Or.inr (Or.inr (Or.inl
+      ⟨["propagateMark"], rfl, Or.inr (Or.inr (Or.inr ⟨rfl, hn⟩))⟩))
+  · subst hname; exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+  · subst hname; exact Or.inr (Or.inr (Or.inr (Or.inr rfl)))
+  · subst hname; cases hprim
 
-public theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
+private theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
     (hwf_objs : ∀ o ∈ σ.objs, o.Wf)
     {name : String} {as : List LcArg} {pvs : List PVal} {ws : List Word} {retTy : LcTy}
@@ -1107,7 +968,7 @@ public theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
               rcases h with (rfl | rfl) | rfl <;> simp [splitDot, splitDot.go] at hsp)
         · cases hw : uintWidth? s0 with
           | some w =>
-            have hs0_cases := uintWidth_cases hw
+            have hs0_cases := perceusUintWidth?_cases hw
             have hprim_u : primUintP w r1 pvs = some pv_res := by
               have hp := hprim; unfold primP at hp; rw [hsp] at hp
               rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩

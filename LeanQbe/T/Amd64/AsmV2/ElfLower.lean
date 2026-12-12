@@ -6,6 +6,7 @@ public import LeanQbe.T.Asm.Elf64
 public import LeanQbe.T.Asm.EmitElf
 import Std.Data.HashMap
 import Std.Data.HashSet
+import Std.Data.HashSet.Lemmas
 
 /-!
 # x86-64 `Amd64/AsmV2` ELF64 Relocatable Object Lowering & Emitter (`ElfLower`)
@@ -105,6 +106,10 @@ tracking the exact byte offset `pc` and branch counter `brIdx`. -/
   | .regOrMem rm => ripAddrOfRm rm
   | .imm _ => none
 
+@[expose] public def ripAddrOfAvxRm {w : AvxWidth} : AvxRegOrMem w → Option AddrExpr
+  | .mem a => if a.base == some .rip then some a else none
+  | .avx _ => none
+
 @[expose] public def ripAddrOfInstr? : Instr → Option AddrExpr
   | .regular .W64 _ op =>
     match op with
@@ -118,9 +123,33 @@ tracking the exact byte offset `pc` and branch counter `brIdx`. -/
     | .adcx _ d | .adox _ d | .setcc _ d | .cmovcc _ _ d | .rorx _ d _ | .mulx _ _ d =>
       ripAddrOfRm d
     | .movsx _ d | .movzx _ d => ripAddrOfRm d
-    | .lea _ a => if a.base == some .rip then some a else none
+    | .lea _ a | .prefetch _ a => if a.base == some .rip then some a else none
     | .jmp (.mem a) | .call (.mem a) => if a.base == some .rip then some a else none
     | _ => none
+  | .avx .W64 _ op =>
+    match op with
+    | .movups d s | .vmovups d s | .movaps d s | .vmovaps d s | .vmovdqa d s
+    | .subps d s | .addps d s | .movdqu d s | .movdqa d s | .paddd d s | .pshufb d s
+    | .pshufd d s _ | .palignr d s _ | .pblendw d s _ | .vmovdqu d s
+    | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s
+    | .vmovdqu32 d s | .vmovdqa32 d s | .vprord d s _ | .vpsrld d s _
+    | .vmovupd d s => ripAddrOfAvxRm d <|> ripAddrOfAvxRm s
+    | .vmovIn _ _ s => ripAddrOfRm s
+    | .vmovOut _ d _ => ripAddrOfRm d
+    | .vpaddd d s1 s2 | .vpternlogd d s1 s2 _ | .vpshufb d s1 s2 | .vshufps d s1 s2 _
+    | .vpermi2q d s1 s2 | .vpermi2d d s1 s2 =>
+      ripAddrOfAvxRm d <|> ripAddrOfAvxRm s1 <|> ripAddrOfAvxRm s2
+    | .vinserti64x4 d s1 s2 _ =>
+      ripAddrOfAvxRm d <|> ripAddrOfAvxRm s1 <|> ripAddrOfAvxRm s2
+    | .vaddsd _ _ s | .vsubsd _ _ s | .vmulsd _ _ s | .vdivsd _ _ s | .vsqrtsd _ _ s
+    | .vfmadd231sd _ _ s | .vucomisd _ s | .vcvttsd2si _ _ s
+    | .vpand _ _ s | .vpxor _ _ s | .vpcmpeqd _ _ s
+    | .vaddpd _ _ s | .vsubpd _ _ s | .vmulpd _ _ s | .vfmadd231pd _ _ s
+    | .vbroadcastsd _ s | .vunpcklpd _ _ s | .vunpckhpd _ _ s | .vinsertf128 _ _ s _
+    | .vpandq _ _ s | .vpxorq _ _ s | .vinsertf64x4 _ _ s _ => ripAddrOfAvxRm s
+    | .vcvtsi2sd _ _ _ s => ripAddrOfRm s
+    | .vextractf128 d _ _ | .vextractf64x4 d _ _ => ripAddrOfAvxRm d
+    | .vmovq _ _ | .vzeroupper | .vpsrlq _ _ _ | .vpsllq _ _ _ => none
   | _ => none
 
 /-- Intermediate item produced during Pass 1 before branch relaxation. -/
@@ -211,17 +240,18 @@ branches, and all 8-byte trampoline-table `[jmp rel32 f; nop 3]` slots as non-re
     Array Bool :=
   (computeInitNearList dirs items).toArray
 
+private def scanDefinedLabelsAux (defined : Std.HashSet String) :
+    List Directive → Except String (Std.HashSet String)
+  | [] => .ok defined
+  | .label l :: rest =>
+    if l.isEmpty then .error "ElfLower: empty label name"
+    else if defined.contains l then .error s!"duplicate label '{l}'"
+    else scanDefinedLabelsAux (defined.insert l) rest
+  | _ :: rest => scanDefinedLabelsAux defined rest
+
 public def scanDefinedLabels (dirs : List Directive) :
-    Except String (Std.HashSet String) := do
-  let mut defined : Std.HashSet String := {}
-  for d in dirs do
-    match d with
-    | .label l =>
-      if l.isEmpty then throw "ElfLower: empty label name"
-      if defined.contains l then throw s!"duplicate label '{l}'"
-      defined := defined.insert l
-    | _ => pure ()
-  pure defined
+    Except String (Std.HashSet String) :=
+  scanDefinedLabelsAux {} dirs
 
 public def buildGlobalSet (globals : List String)
     (definedLabels : Std.HashSet String) : Except String (Std.HashSet String) := do
@@ -232,6 +262,13 @@ public def buildGlobalSet (globals : List String)
     if !definedLabels.contains g then throw s!"global symbol '{g}' not defined in directives"
     gset := gset.insert g
   pure gset
+
+/-- RIP-relative placeholder resolver accepting only `extractRelLabel? disp == some sym`
+and returning `0#32`. -/
+@[expose] public def resRipZeroFor (sym : String) :
+    Nat → ConstExpr → Except String (BitVec 32) := fun _ disp =>
+  if extractRelLabel? disp == some sym then .ok 0#32
+  else .error "ElfLower: RIP-relative target mismatch"
 
 @[expose] public def directiveToItem (isExtSym : String → Bool) :
     Directive → Except String LowerAsmItem
@@ -255,19 +292,28 @@ public def buildGlobalSet (globals : List String)
         match tgt with
         | .inl sym => .ok (.callSym sym (isExtSym sym))
         | .inr delta => .ok (.callImm delta)
-      | none => do
-        let pkt ← encodeNonBranchPacket (fun _ _ => .ok 0#32) ins
-        match pkt.modrm? with
-        | some (_, .mem (.ripRel _)) =>
-          match ripAddrOfInstr? ins with
-          | none => .error "ElfLower: missing RIP-relative address in instruction"
-          | some a =>
-            match extractRelLabel? a.disp with
-            | some sym =>
-              if sym.isEmpty then .error "rip-relative: empty target symbol"
-              else .ok (.ripInstr ins (encodePacket pkt).length (some sym) (isExtSym sym) pkt)
-            | none => .ok (.ripInstr ins (encodePacket pkt).length none false pkt)
-        | _ => .ok (.fixed (encodePacket pkt))
+      | none =>
+        match ripAddrOfInstr? ins with
+        | none => do
+          let pkt ← encodeNonBranchPacket
+            (fun _ _ => .error "ElfLower: unexpected RIP-relative address in instruction") ins
+          .ok (.fixed (encodePacket pkt))
+        | some a =>
+          match extractRelLabel? a.disp with
+          | some sym =>
+            if sym.isEmpty then .error "rip-relative: empty target symbol"
+            else do
+              let pkt ← encodeNonBranchPacket (resRipZeroFor sym) ins
+              match pkt.modrm? with
+              | some (_, .mem (.ripRel _)) =>
+                .ok (.ripInstr ins (encodePacket pkt).length (some sym) (isExtSym sym) pkt)
+              | _ => .error "ElfLower: RIP-relative instruction did not encode as ripRel"
+          | none => do
+            let pkt ← encodeNonBranchPacket (fun _ _ => .ok 0#32) ins
+            match pkt.modrm? with
+            | some (_, .mem (.ripRel _)) =>
+              .ok (.ripInstr ins (encodePacket pkt).length none false pkt)
+            | _ => .error "ElfLower: RIP-relative instruction did not encode as ripRel"
 
 @[expose] public def buildItemsAux (isExtSym : String → Bool) (acc : List LowerAsmItem) :
     List Directive → Except String (List LowerAsmItem)
@@ -477,12 +523,15 @@ public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet Str
       let pad := alignPadForLabel isLoopHdr l buf.size isSmallInner
       let nopBytes := encodeNop pad
       let buf' := pushBytes buf nopBytes
-      let lbl : ElfLabel := {
-        name := l, offset := buf'.size, isGlobal := isGlobal l,
-        isLocalBlock := !isGlobal l && LeanQbe.T.PrintAlignCommon.isLocalLabel l
-      }
-      lowerItemsAux isLoopHdr isGlobal labelsMap codeEnd buf' (lbl :: lblAcc) relAcc rest
-        isSmallInner
+      if labelsMap.get? l != some buf'.size then
+        .error s!"internal error: Pass 1 / Pass 2 label offset mismatch for '{l}'"
+      else
+        let lbl : ElfLabel := {
+          name := l, offset := buf'.size, isGlobal := isGlobal l,
+          isLocalBlock := !isGlobal l && LeanQbe.T.PrintAlignCommon.isLocalLabel l
+        }
+        lowerItemsAux isLoopHdr isGlobal labelsMap codeEnd buf' (lbl :: lblAcc) relAcc rest
+          isSmallInner
     | _ =>
       let (bs, rel?) ← lowerNonLabelItem labelsMap buf.size it near
       let buf' := pushBytes buf bs
@@ -552,15 +601,21 @@ public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet Str
   if !hasExt then
     let rc : RelaxChoices := { shortBranches, alignLoopHeaders := false }
     if !loopAlign then
+      let (lbls, _) ← pass1Layout rc dirs
       let blob ← assembleX64With rc dirs none
-      let labels ← collectLabelsFromDirs isGlobal labelsMap dirs
+      if blob.bytes.size != codeEnd then
+        throw "ElfLower: internal codeEnd mismatch"
+      let labels ← collectLabelsFromDirs isGlobal lbls dirs
       pure { bytes := blob.bytes, labels, relocs := [], globals, loopAlign := false }
     else
       let isLoopHdr : String → Bool :=
         fun l => !LeanQbe.T.PrintAlignCommon.isLocalLabel l || loopHdrs.contains l
       let dirsAligned ← insertAlignPads rc isLoopHdr 0 0 dirs isSmallInner
+      let (lbls, _) ← pass1Layout rc dirsAligned
       let blob ← assembleX64With rc dirsAligned none
-      let labels ← collectLabelsFromDirs isGlobal labelsMap dirs
+      if blob.bytes.size != codeEnd then
+        throw "ElfLower: internal codeEnd mismatch"
+      let labels ← collectLabelsFromDirs isGlobal lbls dirsAligned
       pure { bytes := blob.bytes, labels, relocs := [], globals, loopAlign := true }
   else
     let isLoopHdr : String → Bool :=
@@ -707,25 +762,27 @@ private theorem lowerItemsAux_relocs_wf
     cases it with
     | label l =>
       simp only [lowerItemsAux] at h
-      let pad := alignPadForLabel isLoopHdr l buf.size isSmallInner
-      let nopBytes := encodeNop pad
-      let buf' := pushBytes buf nopBytes
-      have hsz' : buf'.size = buf.size + nopBytes.length := pushBytes_size buf nopBytes
-      have hlist' : buf'.data.toList = buf.data.toList ++ nopBytes :=
-        pushBytes_data_toList buf nopBytes
-      have hlen_buf : buf.data.toList.length = buf.size := Array.length_toList
-      have hacc' : ∀ r ∈ relAcc, r.offset + 4 ≤ buf'.size ∧
-          (buf'.data.toList.drop r.offset).take 4 = [0, 0, 0, 0] := by
-        intro r hr
-        have ⟨hle, htk⟩ := hacc r hr
-        refine ⟨by omega, ?_⟩
-        rw [hlist', List.drop_append_of_le_length (by omega),
-          List.take_append_of_le_length (by rw [List.length_drop]; omega)]
-        exact htk
-      have ⟨⟨hle_rest, tail, htail⟩, hrel⟩ :=
-        ih buf' _ relAcc outBuf outLbls outRelocs hacc' h
-      refine ⟨⟨by omega, ⟨nopBytes ++ tail, ?_⟩⟩, hrel⟩
-      rw [htail, hlist', List.append_assoc]
+      split at h
+      · contradiction
+      · let pad := alignPadForLabel isLoopHdr l buf.size isSmallInner
+        let nopBytes := encodeNop pad
+        let buf' := pushBytes buf nopBytes
+        have hsz' : buf'.size = buf.size + nopBytes.length := pushBytes_size buf nopBytes
+        have hlist' : buf'.data.toList = buf.data.toList ++ nopBytes :=
+          pushBytes_data_toList buf nopBytes
+        have hlen_buf : buf.data.toList.length = buf.size := Array.length_toList
+        have hacc' : ∀ r ∈ relAcc, r.offset + 4 ≤ buf'.size ∧
+            (buf'.data.toList.drop r.offset).take 4 = [0, 0, 0, 0] := by
+          intro r hr
+          have ⟨hle, htk⟩ := hacc r hr
+          refine ⟨by omega, ?_⟩
+          rw [hlist', List.drop_append_of_le_length (by omega),
+            List.take_append_of_le_length (by rw [List.length_drop]; omega)]
+          exact htk
+        have ⟨⟨hle_rest, tail, htail⟩, hrel⟩ :=
+          ih buf' _ relAcc outBuf outLbls outRelocs hacc' h
+        refine ⟨⟨by omega, ⟨nopBytes ++ tail, ?_⟩⟩, hrel⟩
+        rw [htail, hlist', List.append_assoc]
     | _ =>
       simp only [lowerItemsAux, bind, Except.bind] at h
       split at h
@@ -793,12 +850,14 @@ private theorem lowerItemsAux_hasExt_nonempty
     cases it with
     | label l =>
       simp only [lowerItemsAux] at h
-      refine ih _ _ relAcc outBuf outLbls outRelocs ?_ h
-      rcases hne with hne | ⟨q, hq, hqe⟩
-      · exact Or.inl hne
-      · rcases List.mem_cons.mp hq with rfl | hqr
-        · simp [LowerAsmItem.isExtReloc] at hqe
-        · exact Or.inr ⟨q, hqr, hqe⟩
+      split at h
+      · contradiction
+      · refine ih _ _ relAcc outBuf outLbls outRelocs ?_ h
+        rcases hne with hne | ⟨q, hq, hqe⟩
+        · exact Or.inl hne
+        · rcases List.mem_cons.mp hq with rfl | hqr
+          · simp [LowerAsmItem.isExtReloc] at hqe
+          · exact Or.inr ⟨q, hqr, hqe⟩
     | fixed bs =>
       simp only [lowerItemsAux, lowerNonLabelItem, bind, Except.bind] at h
       refine ih _ _ relAcc outBuf outLbls outRelocs ?_ h
@@ -1003,7 +1062,9 @@ public theorem lowerDirectives_sound (globals : List String) (dirs : List Direct
   · split at h
     · rename_i hnoAlign
       split at h; · contradiction
+      split at h; · contradiction
       rename_i blob ha
+      split at h; · contradiction
       split at h; · contradiction
       simp only [Except.ok.injEq] at h
       subst h
@@ -1014,6 +1075,8 @@ public theorem lowerDirectives_sound (globals : List String) (dirs : List Direct
       refine ⟨fun _ _ => ⟨{ shortBranches, alignLoopHeaders := false }, heq ▸ ha⟩,
         hloop.symm, fun _ hm => nomatch hm⟩
     · rename_i hAlign
+      split at h; · contradiction
+      split at h; · contradiction
       split at h; · contradiction
       split at h; · contradiction
       split at h; · contradiction
@@ -1063,7 +1126,9 @@ public theorem lowerDirectives_aligned_assemble (globals : List String) (dirs : 
     · split at h; · contradiction
       rename_i dirsAligned hins
       split at h; · contradiction
+      split at h; · contradiction
       rename_i blob ha
+      split at h; · contradiction
       split at h; · contradiction
       simp only [Except.ok.injEq] at h
       subst h
@@ -1197,7 +1262,7 @@ private theorem buildItemsAux_map_acc (isExtSym : String → Bool) :
         buildItemsAux_map_acc isExtSym rest [it]]
       cases buildItemsAux isExtSym [] rest <;> simp [Except.map, List.append_assoc]
 
-private theorem buildItemsAux_cons_inv {isExtSym : String → Bool} {d : Directive}
+public theorem buildItemsAux_cons_inv {isExtSym : String → Bool} {d : Directive}
     {rest : List Directive} {its : List LowerAsmItem}
     (h : buildItemsAux isExtSym [] (d :: rest) = .ok its) :
     ∃ it its', directiveToItem isExtSym d = .ok it ∧
@@ -1279,37 +1344,55 @@ private theorem directiveToItem_isRelBranchItem {isExtSym : String → Bool} {d 
           cases tgt <;> simp only [Except.ok.injEq] at h <;> subst h <;> rfl
       | none =>
         rw [hrc] at h; dsimp only [bind, Except.bind] at h
-        cases hpk : encodeNonBranchPacket (fun _ _ => .ok 0#32) ins with
-        | error _ => rw [hpk] at h; cases h
-        | ok pkt =>
-          rw [hpk] at h; dsimp only at h
-          cases hmod : pkt.modrm? with
+        cases hrip : ripAddrOfInstr? ins with
+        | none =>
+          rw [hrip] at h; dsimp only at h
+          cases hpk : encodeNonBranchPacket
+              (fun _ _ => .error "ElfLower: unexpected RIP-relative address in instruction")
+              ins with
+          | error _ => rw [hpk] at h; cases h
+          | ok pkt =>
+            rw [hpk] at h; simp only [Except.ok.injEq] at h; subst h; rfl
+        | some a =>
+          rw [hrip] at h; dsimp only at h
+          cases hrl : extractRelLabel? a.disp with
           | none =>
-            rw [hmod] at h; simp only [Except.ok.injEq] at h; subst h; rfl
-          | some p =>
-            rcases p with ⟨r3, rm⟩
-            cases rm with
-            | reg _ =>
-              rw [hmod] at h; simp only [Except.ok.injEq] at h; subst h; rfl
-            | mem ma =>
-              cases ma with
-              | baseDisp _ _ | sib _ _ _ _ | idxOnly _ _ _ =>
-                rw [hmod] at h; simp only [Except.ok.injEq] at h; subst h; rfl
-              | ripRel _ =>
-                rw [hmod] at h; dsimp only at h
-                cases hrip : ripAddrOfInstr? ins with
-                | none => rw [hrip] at h; cases h
-                | some a =>
-                  rw [hrip] at h; dsimp only at h
-                  cases hrl : extractRelLabel? a.disp with
-                  | none =>
-                    rw [hrl] at h; simp only [Except.ok.injEq] at h; subst h; rfl
-                  | some sym =>
-                    rw [hrl] at h; dsimp only at h
-                    by_cases hem : sym.isEmpty = true
-                    · simp [hem] at h
-                    · simp only [hem, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at h
-                      subst h; rfl
+            rw [hrl] at h; dsimp only at h
+            cases hpk : encodeNonBranchPacket (fun _ _ => .ok 0#32) ins with
+            | error _ => rw [hpk] at h; cases h
+            | ok pkt =>
+              rw [hpk] at h; dsimp only at h
+              cases hmod : pkt.modrm? with
+              | none => rw [hmod] at h; cases h
+              | some p =>
+                rcases p with ⟨r3, rm⟩
+                cases rm with
+                | reg _ => rw [hmod] at h; cases h
+                | mem ma =>
+                  cases ma with
+                  | baseDisp _ _ | sib _ _ _ _ | idxOnly _ _ _ => rw [hmod] at h; cases h
+                  | ripRel _ =>
+                    rw [hmod] at h; simp only [Except.ok.injEq] at h; subst h; rfl
+          | some sym =>
+            rw [hrl] at h; dsimp only at h
+            by_cases hem : sym.isEmpty = true
+            · simp [hem] at h
+            · simp only [hem, Bool.false_eq_true, ↓reduceIte] at h
+              cases hpk : encodeNonBranchPacket (resRipZeroFor sym) ins with
+              | error _ => rw [hpk] at h; cases h
+              | ok pkt =>
+                rw [hpk] at h; dsimp only at h
+                cases hmod : pkt.modrm? with
+                | none => rw [hmod] at h; cases h
+                | some p =>
+                  rcases p with ⟨r3, rm⟩
+                  cases rm with
+                  | reg _ => rw [hmod] at h; cases h
+                  | mem ma =>
+                    cases ma with
+                    | baseDisp _ _ | sib _ _ _ _ | idxOnly _ _ _ => rw [hmod] at h; cases h
+                    | ripRel _ =>
+                      rw [hmod] at h; simp only [Except.ok.injEq] at h; subst h; rfl
 
 private theorem collectBranchItemIdxsList_getElem? (isExtSym : String → Bool) :
     ∀ (k : Nat) (ds : List Directive) (its : List LowerAsmItem),
@@ -1438,7 +1521,9 @@ public theorem lowerDirectives_pinned_sound (globals : List String) (dirs : List
   split at h
   · split at h
     · split at h; · contradiction
+      split at h; · contradiction
       rename_i blob ha
+      split at h; · contradiction
       split at h; · contradiction
       simp only [Except.ok.injEq] at h
       subst h
@@ -1487,7 +1572,9 @@ public theorem lowerDirectives_aligned_pinned_assemble (globals : List String)
     · split at h; · contradiction
       rename_i dirsAligned hins
       split at h; · contradiction
+      split at h; · contradiction
       rename_i blob ha
+      split at h; · contradiction
       split at h; · contradiction
       simp only [Except.ok.injEq] at h
       subst h
@@ -1505,5 +1592,356 @@ public theorem lowerDirectives_aligned_pinned_assemble (globals : List String)
     have hAny : itemsList.any LowerAsmItem.isExtReloc = true := by
       cases ha : itemsList.any LowerAsmItem.isExtReloc <;> simp [ha] at hfast ⊢
     exact False.elim (hasExt_relocs_nonempty_absurd hAny hsz hl hno)
+
+/-! ## `.rodata` Input Well-Formedness & Full Lowering Decomposition (`P1-10`, `P1-11`) -/
+
+private theorem hashSet_contains_foldl_names_x64 (ns : List String) (s0 : Std.HashSet String)
+    (nm : String) (h : s0.contains nm = true ∨ nm ∈ ns) :
+    (ns.foldl (fun s x => s.insert x) s0).contains nm = true := by
+  induction ns generalizing s0 with
+  | nil => rcases h with h0 | hm; exact h0; cases hm
+  | cons x rest ih =>
+    apply ih
+    rcases h with h0 | hm
+    · exact Or.inl (by simp [Std.HashSet.contains_insert, h0])
+    · rcases List.mem_cons.mp hm with rfl | hrest
+      · exact Or.inl (by simp [Std.HashSet.contains_insert])
+      · exact Or.inr hrest
+
+private theorem collectExternSymsAux_not_mem_seen_x64 (seen : Std.HashSet String)
+    (acc : List ElfSymDef) (rs : List ElfReloc) (nm : String)
+    (hseen : seen.contains nm = true) (hacc : ∀ a ∈ acc, a.name ≠ nm) :
+    ∀ s ∈ collectExternSymsAux seen acc rs, s.name ≠ nm := by
+  induction rs generalizing seen acc with
+  | nil => intro s hs; exact hacc s (List.mem_reverse.mp hs)
+  | cons r rest ih =>
+    intro s hs
+    change s ∈ (if seen.contains r.sym then collectExternSymsAux seen acc rest
+      else collectExternSymsAux (seen.insert r.sym)
+        ({ name := r.sym, textOff := 0, isGlobal := true, isDefined := false } :: acc) rest) at hs
+    cases hct : seen.contains r.sym
+    · simp only [hct, Bool.false_eq_true, ↓reduceIte] at hs
+      have hne : r.sym ≠ nm := by
+        intro heq; subst heq; rw [hseen] at hct; cases hct
+      exact ih (seen.insert r.sym)
+        ({ name := r.sym, textOff := 0, isGlobal := true, isDefined := false } :: acc)
+        (by simp [Std.HashSet.contains_insert, hseen])
+        (fun a ha => by
+          rcases List.mem_cons.mp ha with rfl | ha'
+          · exact hne
+          · exact hacc a ha') s hs
+    · simp only [hct, ↓reduceIte] at hs
+      exact ih seen acc hseen hacc s hs
+
+/-- ELF64 `.rodata` input well-formedness for `toElf64InputRo lm packed exportSyms?` (`P1-10`,
+`P2-7`): sets `.text` alignment (`32` when `loopAlign = true`, else `16`, both powers of 2 `≤ 64`),
+guarantees every relocation lies strictly within `.text` over a 4-byte zero placeholder slot, and
+preserves every `.rodata` definition (including 0-byte definitions) as a defined `STT_OBJECT` in
+`.rodata` (never dropped into spurious `SHN_UNDEF`). -/
+public theorem toElf64InputRo_wf (globals : List String) (dirs : List Directive)
+    (loopAlign : Bool) (bindLocal : Bool) (lm : ElfLoweredModule)
+    (h : lowerDirectives globals dirs loopAlign bindLocal = .ok lm)
+    (packed : LeanQbe.T.PackedRodata)
+    (exportSyms? : Option (List String) := none) :
+    let inp := toElf64InputRo lm packed exportSyms?
+    inp.mach = .x86_64 ∧ inp.text = lm.bytes ∧
+    inp.textAlign = (if loopAlign then 32 else 16) ∧
+    (isPow2Nat inp.textAlign = true ∧ inp.textAlign ≤ 64) ∧
+    (∀ r ∈ inp.relocs, r.offset + 4 ≤ inp.text.size ∧
+      (inp.text.data.toList.drop r.offset).take 4 = [0, 0, 0, 0]) ∧
+    inp.rodata =
+      (if !packed.entries.isEmpty && packed.bytes.isEmpty
+       then ByteArray.mk #[0] else packed.bytes) ∧
+    inp.rodataAlign = packed.maxAlign ∧
+    (∀ e ∈ packed.entries,
+      (∃ s ∈ inp.syms,
+        s.name = e.name ∧ s.textOff = e.offset ∧ s.size = e.size ∧
+        s.isGlobal = e.isGlobal ∧ s.isDefined = true ∧ s.isFunc = false ∧ s.inRodata = true) ∧
+      (∀ s ∈ inp.syms, s.name = e.name → s.isDefined = true)) := by
+  have hs := lowerDirectives_sound globals dirs loopAlign bindLocal lm h
+  dsimp only [toElf64InputRo, mkElf64InputWithRodata]
+  have hloop : lm.loopAlign = loopAlign := hs.2.1
+  refine ⟨rfl, rfl, by simp [hloop],
+    by cases loopAlign <;> simp [hloop] <;> decide,
+    hs.2.2, rfl, rfl, ?_⟩
+  intro e he
+  let defFnSyms := collectDefinedSyms lm.labels lm.bytes.size exportSyms?
+  let roSyms : List ElfSymDef := packed.entries.map fun e =>
+    { name := e.name, textOff := e.offset, isGlobal := e.isGlobal, isDefined := true,
+      size := e.size, isFunc := false, isHidden := false, inRodata := true }
+  let sE : ElfSymDef :=
+    { name := e.name, textOff := e.offset, isGlobal := e.isGlobal, isDefined := true,
+      size := e.size, isFunc := false, isHidden := false, inRodata := true }
+  have hsE_ro : sE ∈ roSyms := List.mem_map.mpr ⟨e, he, rfl⟩
+  have hsE_def : sE ∈ defFnSyms ++ roSyms := List.mem_append_right _ hsE_ro
+  have hnmIn : e.name ∈ (defFnSyms ++ roSyms).map (·.name) :=
+    List.mem_map.mpr ⟨sE, hsE_def, rfl⟩
+  refine ⟨⟨sE, List.mem_append_left _ hsE_def, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
+  intro s hsMem hnm
+  rcases List.mem_append.mp hsMem with hDef | hExt
+  · rcases List.mem_append.mp hDef with hFn | hRo
+    · dsimp only [defFnSyms, collectDefinedSyms] at hFn
+      suffices hAux : ∀ (isH : String → Bool) (ls : List ElfLabel),
+          s ∈ computeDefinedSymsAux lm.bytes.size isH ls → s.isDefined = true from
+        hAux _ _ hFn
+      intro isH ls hM
+      induction ls with
+      | nil => cases hM
+      | cons _ _ ih =>
+        rcases List.mem_cons.mp hM with rfl | hrest
+        · rfl
+        · exact ih hrest
+    · obtain ⟨e', _, rfl⟩ := List.mem_map.mp hRo
+      rfl
+  · exfalso
+    dsimp only [collectExternSyms] at hExt
+    have hseen := hashSet_contains_foldl_names_x64 _ {} e.name (Or.inr hnmIn)
+    exact collectExternSymsAux_not_mem_seen_x64 _ [] lm.relocs e.name hseen
+      (fun _ hm => nomatch hm) s hExt hnm
+
+/-- Label names defined by `.label _` directives in `dirs`, in stream order. -/
+@[expose] public def dirDefinedLabels : List Directive → List String
+  | [] => []
+  | .label l :: rest => l :: dirDefinedLabels rest
+  | _ :: rest => dirDefinedLabels rest
+
+private theorem scanDefinedLabelsAux_nodup :
+    ∀ (dirs : List Directive) (seen out : Std.HashSet String),
+      scanDefinedLabelsAux seen dirs = .ok out →
+      (dirDefinedLabels dirs).Nodup ∧
+      (∀ l ∈ dirDefinedLabels dirs, seen.contains l = false)
+  | [], _, _, _ => ⟨List.nodup_nil, fun _ hm => nomatch hm⟩
+  | .label l :: rest, seen, out, h => by
+    unfold scanDefinedLabelsAux at h
+    by_cases hem : l.isEmpty = true
+    · simp [hem] at h
+    · by_cases hdup : seen.contains l = true
+      · simp [hem, hdup] at h
+      · simp only [hem, hdup, Bool.false_eq_true, ↓reduceIte] at h
+        obtain ⟨hnd, hnot⟩ := scanDefinedLabelsAux_nodup rest (seen.insert l) out h
+        have hnotIn : l ∉ dirDefinedLabels rest := by
+          intro hmem
+          have hf := hnot l hmem
+          simp [Std.HashSet.contains_insert] at hf
+        refine ⟨by simpa [dirDefinedLabels] using List.nodup_cons.mpr ⟨hnotIn, hnd⟩,
+          fun x hx => ?_⟩
+        simp only [dirDefinedLabels, List.mem_cons] at hx
+        rcases hx with rfl | hx'
+        · exact Bool.eq_false_iff.mpr hdup
+        · have hf := hnot x hx'
+          by_cases hcx : seen.contains x = true
+          · simp [Std.HashSet.contains_insert, hcx] at hf
+          · exact Bool.eq_false_iff.mpr hcx
+  | .byteArray _ :: rest, seen, out, h | .word _ _ :: rest, seen, out, h
+  | .instr _ :: rest, seen, out, h => by
+    unfold scanDefinedLabelsAux at h
+    exact scanDefinedLabelsAux_nodup rest seen out h
+
+public theorem scanDefinedLabels_nodup {dirs : List Directive} {out : Std.HashSet String}
+    (h : scanDefinedLabels dirs = .ok out) : (dirDefinedLabels dirs).Nodup :=
+  (scanDefinedLabelsAux_nodup dirs {} out h).1
+
+/-- Complete case decomposition of `lowerDirectives` for `ElfLowerSound`: exposes either the
+closed-module (`loopAlign = false` / `true`) `pass1Layout` + `assembleX64With` +
+`collectLabelsFromDirs` witnesses or the relocated-module `buildItemsAux` + `lowerItemsAux`
+witness with `definedLabels.Nodup`. -/
+public theorem lowerDirectives_cases (globals : List String) (dirs : List Directive)
+    (loopAlign : Bool) (bindLocal : Bool) (lm : ElfLoweredModule)
+    (h : lowerDirectives globals dirs loopAlign bindLocal = .ok lm) :
+    (loopAlign = false ∧ lm.relocs = [] ∧ lm.loopAlign = false ∧
+      ∃ (rc : RelaxChoices) (lbls : Std.HashMap String Nat) (totalSz : Nat)
+        (isGlobal : String → Bool),
+        pass1Layout rc dirs = .ok (lbls, totalSz) ∧
+        assembleX64With rc dirs none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
+        collectLabelsFromDirs isGlobal lbls dirs = .ok lm.labels) ∨
+    (loopAlign = true ∧ lm.relocs = [] ∧ lm.loopAlign = true ∧
+      ∃ (rc : RelaxChoices) (dirsAligned : List Directive)
+        (lbls : Std.HashMap String Nat) (totalSz : Nat) (isGlobal : String → Bool),
+        DirsNopPadded dirs dirsAligned ∧
+        pass1Layout rc dirsAligned = .ok (lbls, totalSz) ∧
+        assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
+        collectLabelsFromDirs isGlobal lbls dirsAligned = .ok lm.labels) ∨
+    (lm.loopAlign = loopAlign ∧ lm.relocs ≠ [] ∧
+      ∃ (isExtSym : String → Bool) (itemsList : List LowerAsmItem) (isNear : Array Bool)
+        (isLoopHdr isGlobal isSmallInner : String → Bool)
+        (labelsMap : Std.HashMap String Nat) (codeEnd : Nat),
+        (dirDefinedLabels dirs).Nodup ∧
+        buildItemsAux isExtSym [] dirs = .ok itemsList ∧
+        isNear.size = itemsList.length ∧
+        lowerItemsAux isLoopHdr isGlobal labelsMap codeEnd
+          (ByteArray.emptyWithCapacity codeEnd) [] [] (itemsList.zip isNear.toList) isSmallInner =
+          .ok (lm.bytes, lm.labels, lm.relocs)) := by
+  unfold lowerDirectives at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  split at h; · contradiction
+  rename_i defLbls hscan
+  split at h; · contradiction
+  split at h; · contradiction
+  rename_i itemsList hbuild
+  split at h; · contradiction
+  rename_i rres _
+  rcases rres with ⟨isNear, shortBranches, labelsMap, codeEnd⟩
+  split at h; · contradiction
+  rename_i hsz
+  split at h
+  · split at h
+    · rename_i hnoAlign
+      split at h; · contradiction
+      rename_i p1 hp1
+      rcases p1 with ⟨lbls, totalSz⟩
+      split at h; · contradiction
+      rename_i blob ha
+      split at h; · contradiction
+      split at h; · contradiction
+      rename_i lblsOut hcol
+      simp only [Except.ok.injEq] at h
+      subst h
+      have hloop : loopAlign = false := by cases loopAlign <;> simp at hnoAlign ⊢
+      have heq : CodeBlob.mkChecked .x86_64 blob.bytes = blob :=
+        (assembleX64With_mkChecked ha).2.2
+      exact Or.inl ⟨hloop, rfl, rfl, { shortBranches, alignLoopHeaders := false },
+        lbls, totalSz, _, hp1, heq ▸ ha, hcol⟩
+    · rename_i hAlign
+      split at h; · contradiction
+      rename_i dirsAligned hins
+      split at h; · contradiction
+      rename_i p1 hp1
+      rcases p1 with ⟨lbls, totalSz⟩
+      split at h; · contradiction
+      rename_i blob ha
+      split at h; · contradiction
+      split at h; · contradiction
+      rename_i lblsOut hcol
+      simp only [Except.ok.injEq] at h
+      subst h
+      have hloop : loopAlign = true := by cases loopAlign <;> simp at hAlign ⊢
+      have hpad := insertAlignPads_dirsNopPadded _ _ _ _ _ _ _ hins
+      have heq : CodeBlob.mkChecked .x86_64 blob.bytes = blob :=
+        (assembleX64With_mkChecked ha).2.2
+      exact Or.inr (Or.inl ⟨hloop, rfl, rfl, { shortBranches, alignLoopHeaders := false },
+        dirsAligned, lbls, totalSz, _, hpad, hp1, heq ▸ ha, hcol⟩)
+  · rename_i hfast
+    split at h; · contradiction
+    rename_i lres hl
+    rcases lres with ⟨bytes, lbls, rels⟩
+    simp only [Except.ok.injEq] at h
+    subst h
+    have hAny : itemsList.any LowerAsmItem.isExtReloc = true := by
+      cases ha : itemsList.any LowerAsmItem.isExtReloc <;> simp [ha] at hfast ⊢
+    have hne : rels ≠ [] := fun hno => hasExt_relocs_nonempty_absurd hAny hsz hl hno
+    have hszEq : isNear.size = itemsList.length := by
+      simpa [bne_iff_ne] using Bool.eq_false_iff.mpr hsz
+    exact Or.inr (Or.inr ⟨rfl, hne, _, itemsList, isNear, _, _, _, labelsMap, codeEnd,
+      scanDefinedLabels_nodup hscan, hbuild, hszEq, hl⟩)
+
+private theorem option_regOrRip_beq_rip {o : Option RegOrRip}
+    (h : (o == some .rip) = true) : o = some .rip := by
+  cases o with
+  | none => cases h
+  | some r => cases r with | reg _ => cases h | rip => rfl
+
+private theorem ripAddrOfRm_base_rip {w : Width} {rm : RegOrMem w} {a : AddrExpr}
+    (h : ripAddrOfRm rm = some a) : a.base = some .rip := by
+  cases rm with
+  | reg _ => cases h
+  | mem a0 =>
+    simp only [ripAddrOfRm] at h
+    by_cases hb : (a0.base == some .rip) = true
+    · simp only [hb, ↓reduceIte, Option.some.injEq] at h; subst h; exact option_regOrRip_beq_rip hb
+    · simp [hb] at h
+
+private theorem ripAddrOfOpd_base_rip {w : Width} {opd : Operand w} {a : AddrExpr}
+    (h : ripAddrOfOpd opd = some a) : a.base = some .rip := by
+  cases opd with
+  | imm _ => cases h
+  | regOrMem rm => exact ripAddrOfRm_base_rip h
+
+private theorem ripAddrOfAvxRm_base_rip {w : AvxWidth} {rm : AvxRegOrMem w} {a : AddrExpr}
+    (h : ripAddrOfAvxRm rm = some a) : a.base = some .rip := by
+  cases rm with
+  | avx _ => cases h
+  | mem a0 =>
+    simp only [ripAddrOfAvxRm] at h
+    by_cases hb : (a0.base == some .rip) = true
+    · simp only [hb, ↓reduceIte, Option.some.injEq] at h; subst h; exact option_regOrRip_beq_rip hb
+    · simp [hb] at h
+
+private theorem orElse_some_elim {α : Type} {x y : Option α} {a : α}
+    (h : (x <|> y) = some a) : x = some a ∨ y = some a := by
+  cases x with
+  | none => exact Or.inr h
+  | some b => exact Or.inl h
+
+public theorem ripAddrOfInstr?_base_rip {ins : Instr} {a : AddrExpr}
+    (h : ripAddrOfInstr? ins = some a) : a.base = some .rip := by
+  cases ins with
+  | regular aw w op =>
+    cases aw with
+    | W8 | W16 | W32 => cases h
+    | W64 =>
+      dsimp only [ripAddrOfInstr?] at h
+      cases op with
+      | add d s | or d s | adc d s | sbb d s | and d s | sub d s | xor d s | cmp d s
+      | mov d s | test d s =>
+        rcases orElse_some_elim h with h1 | h2
+        · exact ripAddrOfRm_base_rip h1
+        · exact ripAddrOfOpd_base_rip h2
+      | imul opt r s =>
+        cases opt with
+        | some _ => cases h
+        | none =>
+          cases r with
+          | mem _ => cases h
+          | reg _ => exact ripAddrOfOpd_base_rip h
+      | not d | neg d | mul d | imul1 d | div d | idiv d | inc d | dec d
+      | rol d _ | ror d _ | shl d _ | shr d _ | sar d _ | shld d _ _ | shrd d _ _
+      | shlx _ d _ | sarx _ d _ | shrx _ d _ | popcnt _ d | tzcnt _ d | lzcnt _ d
+      | adcx _ d | adox _ d | setcc _ d | cmovcc _ _ d | rorx _ d _ | mulx _ _ d
+      | movsx _ d | movzx _ d => exact ripAddrOfRm_base_rip h
+      | lea _ a0 | prefetch _ a0 =>
+        by_cases hb : (a0.base == some .rip) = true
+        · simp only [hb, ↓reduceIte, Option.some.injEq] at h
+          subst h; exact option_regOrRip_beq_rip hb
+        · simp [hb] at h
+      | jmp tgt | call tgt =>
+        cases tgt with
+        | mem a0 =>
+          by_cases hb : (a0.base == some .rip) = true
+          · simp only [hb, ↓reduceIte, Option.some.injEq] at h
+            subst h; exact option_regOrRip_beq_rip hb
+          · simp [hb] at h
+        | _ => cases h
+      | _ => cases h
+  | avx aw w op =>
+    cases aw with
+    | W8 | W16 | W32 => cases h
+    | W64 =>
+      dsimp only [ripAddrOfInstr?] at h
+      cases op with
+      | movups d s | vmovups d s | movaps d s | vmovaps d s | vmovdqa d s
+      | subps d s | addps d s | movdqu d s | movdqa d s | paddd d s | pshufb d s
+      | pshufd d s _ | palignr d s _ | pblendw d s _ | vmovdqu d s
+      | sha256rnds2 d s | sha256msg1 d s | sha256msg2 d s
+      | vmovdqu32 d s | vmovdqa32 d s | vprord d s _ | vpsrld d s _ | vmovupd d s =>
+        rcases orElse_some_elim h with h1 | h2
+        · exact ripAddrOfAvxRm_base_rip h1
+        · exact ripAddrOfAvxRm_base_rip h2
+      | vmovIn _ _ s | vcvtsi2sd _ _ _ s => exact ripAddrOfRm_base_rip h
+      | vmovOut _ d _ => exact ripAddrOfRm_base_rip h
+      | vpaddd d s1 s2 | vpternlogd d s1 s2 _ | vpshufb d s1 s2 | vshufps d s1 s2 _
+      | vpermi2q d s1 s2 | vpermi2d d s1 s2 | vinserti64x4 d s1 s2 _ =>
+        rcases orElse_some_elim h with h1 | h23
+        · exact ripAddrOfAvxRm_base_rip h1
+        · rcases orElse_some_elim h23 with h2 | h3
+          · exact ripAddrOfAvxRm_base_rip h2
+          · exact ripAddrOfAvxRm_base_rip h3
+      | vaddsd _ _ s | vsubsd _ _ s | vmulsd _ _ s | vdivsd _ _ s | vsqrtsd _ _ s
+      | vfmadd231sd _ _ s | vucomisd _ s | vcvttsd2si _ _ s
+      | vpand _ _ s | vpxor _ _ s | vpcmpeqd _ _ s
+      | vaddpd _ _ s | vsubpd _ _ s | vmulpd _ _ s | vfmadd231pd _ _ s
+      | vbroadcastsd _ s | vunpcklpd _ _ s | vunpckhpd _ _ s | vinsertf128 _ _ s _
+      | vpandq _ _ s | vpxorq _ _ s | vinsertf64x4 _ _ s _ => exact ripAddrOfAvxRm_base_rip h
+      | vextractf128 d _ _ | vextractf64x4 d _ _ => exact ripAddrOfAvxRm_base_rip h
+      | vmovq _ _ | vzeroupper | vpsrlq _ _ _ | vpsllq _ _ _ => cases h
 
 end LeanQbe.T.Amd64.AsmV2

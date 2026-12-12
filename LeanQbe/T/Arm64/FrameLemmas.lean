@@ -28,6 +28,11 @@ public theorem armFrameSize_slots (ns : Nat) : 8 * ns ≤ armFrameSize ns :=
   Nat.le_trans (Nat.le_add_right _ 8) (armFrameSize_ge ns)
 public theorem armFrameSize_mod (ns : Nat) : armFrameSize ns % 16 = 0 := by
   dsimp [armFrameSize]; omega
+public theorem armFrameSize_dvd8 (ns : Nat) : 8 ∣ armFrameSize ns := by
+  have h := armFrameSize_mod ns
+  exact ⟨armFrameSize ns / 8, by omega⟩
+public theorem armFrameSize_add0_dvd8 (ns : Nat) : 8 ∣ (armFrameSize ns + 0) :=
+  armFrameSize_dvd8 ns
 public theorem armSpFrame_aligned (sp : BitVec 64) (ns : Nat) (h : armFramePreds.spEntry sp) :
     (sp - BitVec.ofNat 64 (armFrameSize ns)).toNat % 16 = 0 :=
   aligned16_sub h (armFrameSize_mod ns)

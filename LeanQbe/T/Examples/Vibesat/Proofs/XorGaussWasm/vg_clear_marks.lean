@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
@@ -29,68 +30,57 @@ open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public theorem vg_clear_marks_wp (Γ : Env) :
     ∀ a m Q X, vgClearMarksSpec a m Q X → Func.wp Γ Part1.vg_clear_marks_body a m Q X := by
   rintro ⟨mrkPtr, tqPtr, cnt, ⟨⟩⟩ m Q X ⟨mrk, tq, R, hcnt, htq, hmrk, hlt, hm, hQ⟩
-  let Inv : BitVec 64 × List (BitVec 8) → Prop := fun (i, mrkCur) =>
-    i.toNat ≤ cnt.toNat ∧ mrkCur.length = mrk.length ∧
-    (∀ j < i.toNat, mrkCur[(tq[j]?.getD 0#32).toNat]? = some 0#8) ∧
-    (∀ v < mrk.length, (∀ j < i.toNat, (tq[j]?.getD 0#32).toNat ≠ v) → mrkCur[v]? = mrk[v]?)
+  let Inv : Tup Val [i64] → Mem 64 → Prop := fun (i, ()) ml =>
+    ∃ mrkCur, i.toNat ≤ cnt.toNat ∧ mrkCur.length = mrk.length ∧
+      (∀ j < i.toNat, mrkCur[(tq[j]?.getD 0#32).toNat]? = some 0#8) ∧
+      (∀ v < mrk.length, (∀ j < i.toNat, (tq[j]?.getD 0#32).toNat ≠ v) → mrkCur[v]? = mrk[v]?) ∧
+      (array (t := i8) mrkPtr mrkCur ⋆ array (t := i32) tqPtr tq ⋆ R) ml
   unfold Func.wp Part1.vg_clear_marks_body
-  sym =>
-    fsteps_nogrp
-    fwhile (proj := fun st : BitVec 64 × List (BitVec 8) => (st.1, ()))
-      (μ := fun st => cnt.toNat - st.1.toNat)
-      (inv := Inv)
-      (mem := fun st => array (t := i8) mrkPtr st.2 ⋆ array (t := i32) tqPtr tq)
-      (R := R)
-    · fsteps_nogrp
-      fjump (st := (0#64, mrk))
-      · ftactic => exact ⟨Nat.zero_le _, rfl, (fun _ h => by cases h), fun _ _ _ => rfl⟩
-      · ftactic => exact hm
-    · tactic =>
-        rename BitVec 64 × List (BitVec 8) => st
-        rename Mem 64 => ml
-        have hi : st.1.toNat ≤ cnt.toNat := by assumption
-        have hlen : st.2.length = mrk.length := by assumption
-        have hclr : ∀ j < st.1.toNat, st.2[(tq[j]?.getD 0#32).toNat]? = some 0#8 := by assumption
-        have hpres : ∀ v < mrk.length,
-            (∀ j < st.1.toNat, (tq[j]?.getD 0#32).toNat ≠ v) → st.2[v]? = mrk[v]? := by
-          assumption
-        rcases st with ⟨i, mrkCur⟩
-        dsimp only at hi hlen hclr hpres ⊢
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hi_lt : i.toNat < cnt.toNat := by assumption
-              have htq_i : i.toNat < tq.length := by omega
-              have hidx4 : (i * 4#64).toNat / 4 = i.toNat := by wnf_omega
-              have hv_lt : (tq[i.toNat]'htq_i).toNat < mrkCur.length := by
-                have h0 := hlt i.toNat hi_lt; flist at h0; omega
-              have hidx_mrk : ((tq[i.toNat]'htq_i).setWidth 64).toNat =
-                  (tq[i.toNat]'htq_i).toNat := by wnf_omega
-              sym =>
-                fsteps_nogrp
-                fjump (st := (i + 1#64, mrkCur.set (tq[i.toNat]'htq_i).toNat 0#8))
-                · ftactic => wnf_omega
-                · ftactic =>
-                    refine ⟨by wnf_omega, by simp [hlen], ?_, ?_⟩
-                    · intro j hj
-                      have hi_inc : (i + 1#64).toNat = i.toNat + 1 := by wnf_omega
-                      have hltj : j < i.toNat ∨ j = i.toNat := by omega
-                      rcases hltj with hj' | rfl <;> flist <;> grind
-                    · intro v hv hne
-                      have hi_inc : (i + 1#64).toNat = i.toNat + 1 := by wnf_omega
-                      have hne_cur : (tq[i.toNat]'htq_i).toNat ≠ v := by
-                        have h1 := hne i.toNat (by omega); flist at h1; exact h1
-                      flist; grind
-                · ftactic =>
-                    rename_i m' pk hpk_eq _ hm'
-                    have h_tq_eq : tq[(i * 4#64).toNat / 4] = tq[i.toNat]'htq_i := by
-                      simp only [hidx4]
-                    rw [hpk_eq, h_tq_eq] at hm'
-                    framecalc
-          · ftactic =>
-              have hi_ge : ¬ i.toNat < cnt.toNat := by assumption
-              have hi_eq : i.toNat = cnt.toNat := by omega
-              rw [← hi_eq] at hQ
-              exact hQ mrkCur ml hlen hclr hpres (by assumption)
+  refine wp_loop_inv Inv (fun (i, ()) _ => cnt.toNat - i.toNat) ?_ ?_
+  · intro _ hJ
+    t_wp_unfold
+    exact hJ (0#64, ()) m ⟨mrk, Nat.zero_le _, rfl, (fun _ h => by cases h),
+      (fun _ _ _ => rfl), hm⟩
+  · rintro Js ⟨i, ⟨⟩⟩ ml ⟨mrkCur, hi, hlen, hclr, hpres, hml⟩ ih
+    peel_blocks
+    t_wp_unfold
+    refine ⟨fun hlt_i => ?_, fun hge_i => ?_⟩
+    · have hi_lt : i.toNat < cnt.toNat := by
+        simpa only [BitVec.ult, decide_eq_true_eq] using hlt_i
+      have htq_i : i.toNat < tq.length := by omega
+      have hv_lt : (tq[i.toNat]'htq_i).toNat < mrkCur.length := by
+        have h0 := hlt i.toNat hi_lt; flist at h0; omega
+      have hidx4 : (i * (4 : BitVec 64)).toNat = 4 * i.toNat := by wnf_omega
+      have hml_tq : (array (t := i32) tqPtr tq ⋆ (array (t := i8) mrkPtr mrkCur ⋆ R)) ml :=
+        sep_cast hml (by ac_rfl)
+      have hld_tq : loadVal ml i32 (tqPtr + i * 4) = some (tq[i.toNat]'htq_i) := by
+        rw [show i * (4 : BitVec 64) = BitVec.ofNat 64 (i32.bytes * i.toNat) from by
+          apply BitVec.eq_of_toNat_eq; dsimp only [Ty.bytes, Ty.size]; rw [BitVec.toNat_ofNat,
+            Nat.mod_eq_of_lt (by omega : 4 * i.toNat < 2 ^ 64), hidx4]]
+        exact loadVal_array (by decide) htq_i hml_tq
+      refine ⟨tq[i.toNat]'htq_i, hld_tq, ?_⟩
+      have hidx_mrk : ((tq[i.toNat]'htq_i).setWidth 64).toNat =
+          (tq[i.toNat]'htq_i).toNat := by wnf_omega
+      refine store_array_step (t := i8) mrkPtr (tq[i.toNat]'htq_i).toNat 0#8 (by decide) hv_lt
+        (sep_cast hml (by ac_rfl) :
+          (array (t := i8) mrkPtr mrkCur ⋆ (array (t := i32) tqPtr tq ⋆ R)) ml)
+        (by congr 1; apply BitVec.eq_of_toNat_eq; dsimp only [Ty.bytes]; wnf_omega)
+        fun mNext hmNext => ?_
+      have hi_inc : (i + 1#64).toNat = i.toNat + 1 := by wnf_omega
+      refine ih (i + 1#64, ()) mNext (by dsimp only; omega)
+        ⟨mrkCur.set (tq[i.toNat]'htq_i).toNat 0#8, by omega, by simp [hlen], ?_, ?_, ?_⟩
+      · intro j hj
+        have hltj : j < i.toNat ∨ j = i.toNat := by omega
+        rcases hltj with hj' | rfl <;> flist <;> grind
+      · intro v hv hne
+        have hne_cur : (tq[i.toNat]'htq_i).toNat ≠ v := by
+          have h1 := hne i.toNat (by omega); flist at h1; exact h1
+        flist; grind
+      · exact sep_cast hmNext (by ac_rfl)
+    · have hi_ge : ¬ i.toNat < cnt.toNat := by
+        simpa only [BitVec.ult, decide_eq_false_iff_not] using hge_i
+      have hi_eq : i.toNat = cnt.toNat := by omega
+      rw [← hi_eq] at hQ
+      exact hQ mrkCur ml hlen hclr hpres hml
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

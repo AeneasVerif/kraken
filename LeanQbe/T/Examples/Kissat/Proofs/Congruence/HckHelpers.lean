@@ -96,7 +96,7 @@ public theorem hckMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
 
 /-! ## 2. Pure Arena, Binary Subsumption & CAS Helpers -/
 
-public theorem hck_arena_entails_false_step {F_cur : List (List Nat)} {cv alen : Nat}
+private theorem hck_arena_entails_false_step {F_cur : List (List Nat)} {cv alen : Nat}
     {ar : List (BitVec 32)} {vals : List (BitVec 8)}
     (har : ArenaClausesInv F_cur cv alen ar)
     (hvf : ∀ l < 2 * cv, vals[l]?.getD 0#8 = 0xFF#8 →
@@ -133,7 +133,7 @@ public theorem hck_arena_entails_false_step {F_cur : List (List Nat)} {cv alen :
     rw [hl_t] at hf; cases hf
   · rw [hcl_eq] at hin; exact ⟨bv.toNat, hin, hl_t⟩
 
-public theorem hck_bin_subsumes_false_unass {F_cur : List (List Nat)} {cv : Nat}
+private theorem hck_bin_subsumes_false_unass {F_cur : List (List Nat)} {cv : Nat}
     {vals : List (BitVec 8)}
     (hvf : ∀ l < 2 * cv, vals[l]?.getD 0#8 = 0xFF#8 →
       (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]))
@@ -155,7 +155,7 @@ public theorem hck_bin_subsumes_false_unass {F_cur : List (List Nat)} {cv : Nat}
       rw [hb_t] at hf; cases hf
     · exact ⟨b, hb_in, hb_t⟩
 
-public theorem hck_match_arena_false_entails {max_vars : Nat} {F_cur : List (List Nat)}
+private theorem hck_match_arena_false_entails {max_vars : Nat} {F_cur : List (List Nat)}
     {cv alen : Nat} {ar : List (BitVec 32)} {vals : List (BitVec 8)}
     {tmp : List (BitVec 32)} (har : ArenaClausesInv F_cur cv alen ar)
     (hvf : ∀ l < 2 * cv, vals[l]?.getD 0#8 = 0xFF#8 →
@@ -214,7 +214,7 @@ public theorem hck_match_arena_false_entails {max_vars : Nat} {F_cur : List (Lis
     · exact absurd hbad hcr_ne
     · rwa [hcl]
 
-public theorem hck_cl_elem_bounds {F_cur : List (List Nat)} {cv mv alen : Nat}
+private theorem hck_cl_elem_bounds {F_cur : List (List Nat)} {cv mv alen : Nat}
     {ar : List (BitVec 32)} {vals : List (BitVec 8)}
     (har : ArenaClausesInv F_cur cv alen ar) (hcv : cv ≤ mv) (hvl : vals.length = 2 * mv)
     {cr sz j : BitVec 32} (hcr : cr.toNat ∈ arenaClauseRefs ar alen)
@@ -238,7 +238,7 @@ public theorem hck_cl_elem_bounds {F_cur : List (List Nat)} {cv mv alen : Nat}
   have hcl_mv : cl.toNat < 2 * mv := Nat.lt_of_lt_of_le hcl_lt (by omega)
   exact ⟨hlt_a, hcl_lt, hvl ▸ hcl_mv⟩
 
-public theorem hck_tuple5_set_step_val {cv : Nat}
+private theorem hck_tuple5_set_step_val {cv : Nat}
     {c0 c1 c2 c3 c4 c0' c1' c2' c3' c4' cl : BitVec 32} {cn : Nat}
     (htup : (c0', c1', c2', c3', c4') = match cn with
       | 0 => (cl, c1, c2, c3, c4) | 1 => (c0, cl, c2, c3, c4)
@@ -281,40 +281,40 @@ public abbrev hckCas9 (x0 x1 x2 x3 x4 : BitVec 32) :
 
 /-! ## 3. Extracted Loop ASTs -/
 
-public abbrev hckL1 {V : Ty → Type} {L : List Ty → Type} {t1 t2 : Ty}
+public noncomputable abbrev hckL1 {V : Ty → Type} {L : List Ty → Type} {t1 t2 : Ty}
     (op : OpCode [t1] [t2]) (x : Arg V t1) (k : V t2 → Expr V L [.bool]) :
     Expr V L [.bool] :=
   .let_ ⟨op, (x, ())⟩ fun (z, ()) => k z
 
-public abbrev hckL2 {V : Ty → Type} {L : List Ty → Type} {t1 t2 t3 : Ty}
+public noncomputable abbrev hckL2 {V : Ty → Type} {L : List Ty → Type} {t1 t2 t3 : Ty}
     (op : OpCode [t1, t2] [t3]) (x : Arg V t1) (y : Arg V t2)
     (k : V t3 → Expr V L [.bool]) : Expr V L [.bool] :=
   .let_ ⟨op, (x, (y, ()))⟩ fun (z, ()) => k z
 
-public abbrev hckCmp32 {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev hckCmp32 {V : Ty → Type} {L : List Ty → Type}
     (op : CmpOp) (x y : Arg V i32) (k : V .bool → Expr V L [.bool]) : Expr V L [.bool] :=
   .let_ ⟨.cmp op i32 .bool rfl, (x, (y, ()))⟩ fun (z, ()) => k z
 
-public abbrev hckCmp64 {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev hckCmp64 {V : Ty → Type} {L : List Ty → Type}
     (op : CmpOp) (x y : Arg V i64) (k : V .bool → Expr V L [.bool]) : Expr V L [.bool] :=
   .let_ ⟨.cmp op i64 .bool rfl, (x, (y, ()))⟩ fun (z, ()) => k z
 
-public abbrev hckLd32Idx {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev hckLd32Idx {V : Ty → Type} {L : List Ty → Type}
     (arr idx : V i64) (k : V i32 → Expr V L [.bool]) : Expr V L [.bool] :=
   hckL2 (.mul i64) (.var idx) (.imm (4 : BitVec 64)) fun b =>
   hckL2 (.add i64) (.var arr) (.var b) fun c => .load i32 (.var c) k
 
-public abbrev hckLd32 {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev hckLd32 {V : Ty → Type} {L : List Ty → Type}
     (arr : V i64) (idx : V i32) (k : V i32 → Expr V L [.bool]) : Expr V L [.bool] :=
   hckL1 (.zext 32 64) (.var idx) fun a => hckLd32Idx arr a k
 
-public abbrev hckLd32Off {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev hckLd32Off {V : Ty → Type} {L : List Ty → Type}
     (arr : V i64) (idx : V i32) (off : BitVec 64)
     (k : V i32 → Expr V L [.bool]) : Expr V L [.bool] :=
   hckL1 (.zext 32 64) (.var idx) fun a =>
   hckL2 (.add i64) (.var a) (.imm off) fun b => hckLd32Idx arr b k
 
-public abbrev hckLdWvec {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev hckLdWvec {V : Ty → Type} {L : List Ty → Type}
     (wvec : V i64) (sl : V i32) (isLen : Bool)
     (k : V i64 → Expr V L [.bool]) : Expr V L [.bool] :=
   hckL1 (.zext 32 64) (.var sl) fun a =>
@@ -323,33 +323,33 @@ public abbrev hckLdWvec {V : Ty → Type} {L : List Ty → Type}
   let go := fun d => hckLd32Idx wvec d fun ld => hckL1 (.zext 32 64) (.var ld) k
   if isLen then hckL2 (.add i64) (.var c) (.imm (1 : BitVec 64)) go else go c
 
-public abbrev hckLd8 {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev hckLd8 {V : Ty → Type} {L : List Ty → Type}
     (arr : V i64) (idx : V i32) (k : V i8 → Expr V L [.bool]) : Expr V L [.bool] :=
   hckL1 (.zext 32 64) (.var idx) fun a =>
   hckL2 (.add i64) (.var arr) (.var a) fun b => .load i8 (.var b) k
 
-public abbrev hckSgn0 {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev hckSgn0 {V : Ty → Type} {L : List Ty → Type}
     (op : CmpOp) (x : V i8) (k : V .bool → Expr V L [.bool]) : Expr V L [.bool] :=
   hckL1 (.trunc 32 8) (.imm (0 : BitVec 32)) fun a =>
   hckL1 (.sext 8 32) (.var x) fun b =>
   hckL1 (.sext 8 32) (.var a) fun c =>
   hckCmp32 op (.var b) (.var c) k
 
-public abbrev hckLmNe0 {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev hckLmNe0 {V : Ty → Type} {L : List Ty → Type}
     (lm : V i64) (idx : V i32) (k : V .bool → Expr V L [.bool]) : Expr V L [.bool] :=
   hckLd8 lm idx fun x =>
   hckL1 (.trunc 32 8) (.imm (0 : BitVec 32)) fun a =>
   hckL1 (.zext 8 32) (.var x) fun b =>
   hckL1 (.zext 8 32) (.var a) fun c => hckCmp32 .ne (.var b) (.var c) k
 
-@[expose] public def hckCasHead {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def hckCasHead {V : Ty → Type} {L : List Ty → Type}
     (sw x y : V i32) (k : V i32 → V i32 → V i32 → Expr V L [.bool]) : Expr V L [.bool] :=
   .group (sig := [[i32, i32, i32]]) (fun (_J, ()) =>
     .cons (fun (sw', (x', (y', ()))) => k sw' x' y') .nil) fun (J, ()) =>
   hckCmp32 .ugt (.var x) (.var y) fun c => .jnz (.var c)
     (.jump J (.var x, (.var y, (.var x, ())))) (.jump J (.var sw, (.var x, (.var y, ()))))
 
-@[expose] public def hckCasSortHead {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def hckCasSortHead {V : Ty → Type} {L : List Ty → Type}
     (sw0 x0 x1 x2 x3 x4 : V i32)
     (k : V i32 → V i32 → V i32 → V i32 → V i32 → V i32 → Expr V L [.bool]) :
     Expr V L [.bool] :=
@@ -363,7 +363,7 @@ public abbrev hckLmNe0 {V : Ty → Type} {L : List Ty → Type}
   hckCasHead sw7 e1 f3 fun sw8 h1 h3 =>
   hckCasHead sw8 h1 g2 fun sw9 i1 i2 => k sw9 g0 i1 i2 h3 e4
 
-public abbrev hckCasTail {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev hckCasTail {V : Ty → Type} {L : List Ty → Type}
     (sw : Arg V i32) (x y : V i32)
     (k : V i32 → V i32 → V i32 → Expr V L [.bool]) : Expr V L [.bool] :=
   .group (sig := [[i32, i32, i32]]) (fun (_J, ()) =>
@@ -371,7 +371,7 @@ public abbrev hckCasTail {V : Ty → Type} {L : List Ty → Type}
   hckCmp32 .ugt (.var x) (.var y) fun c => .jnz (.var c)
     (.jump J (.var y, (.var x, (.var x, ())))) (.jump J (.var x, (.var y, (sw, ()))))
 
-public abbrev hckCasSortTail {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev hckCasSortTail {V : Ty → Type} {L : List Ty → Type}
     (sw0 : Arg V i32) (x0 x1 x2 x3 x4 : V i32)
     (k : V i32 → V i32 → V i32 → V i32 → V i32 → V i32 → Expr V L [.bool]) :
     Expr V L [.bool] :=
@@ -385,7 +385,7 @@ public abbrev hckCasSortTail {V : Ty → Type} {L : List Ty → Type}
   hckCasTail (.var sw7) e1 f3 fun h1 h3 sw8 =>
   hckCasTail (.var sw8) h1 g2 fun i1 i2 sw9 => k sw9 g0 i1 i2 h3 e4
 
-@[expose] public def hckHtPushLit {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def hckHtPushLit {V : Ty → Type} {L : List Ty → Type}
     (c0 c1 c2 c3 c4 cn : V i32) (cl : V i32)
     (J : L [i32, i32, i32, i32, i32, i32, .bool]) : Expr V L [.bool] :=
   .group (sig := [[i32, i32, i32, i32, i32]]) (fun (_Jp5, ()) =>
@@ -416,7 +416,7 @@ public abbrev hckCasSortTail {V : Ty → Type} {L : List Ty → Type}
     (.jump Jp2 (.var cl, (.var c4, ())))
     (.jump Jp2 (.var c3, (.var cl, ()))))))
 
-@[expose] public def hckHtMatchExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def hckHtMatchExpr {V : Ty → Type} {L : List Ty → Type}
     (sw_a c0 c1 c2 c3 c4 cn k s0 s1 s2 s3 s4 : V i32) (ok : V .bool)
     (J19 : L [i32]) : Expr V L [.bool] :=
   .group (sig := [[i32, i32, i32, i32, i32, i32]]) (fun (_J21, ()) =>
@@ -444,7 +444,7 @@ public abbrev hckCasSortTail {V : Ty → Type} {L : List Ty → Type}
     ) (.jump J21 (.var sw_a, (.var c0, (.var c1, (.var c2, (.var c3, (.var c4, ())))))))
   ) (.jump J21 (.var sw_a, (.var c0, (.var c1, (.var c2, (.var c3, (.var c4, ())))))))
 
-@[expose] public def hckHtCollectExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def hckHtCollectExpr {V : Ty → Type} {L : List Ty → Type}
     (ar vals : V i64) (cr csz k : V i32)
     (J20 : L [i32, i32, i32, i32, i32, i32, .bool, i32]) : Expr V L [.bool] :=
   .group (sig := [[i32, i32, i32, i32, i32, i32, i32]]) (fun (J21, ()) =>
@@ -477,7 +477,7 @@ public abbrev hckCasSortTail {V : Ty → Type} {L : List Ty → Type}
     (.imm (4294967295 : BitVec 32), (.imm (4294967295 : BitVec 32),
     (.imm (4294967295 : BitVec 32), (.imm (0 : BitVec 32), (.imm (0 : BitVec 32), ())))))))
 
-@[expose] public def hck_htProbeLoopExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def hck_htProbeLoopExpr {V : Ty → Type} {L : List Ty → Type}
     (ht_off ht_sz : V i64) (k s4 s0 s3 s1 s2 sw0 : V i32) (slot0 ar vals scr : V i64) :
     Expr V L [.bool] :=
   .group (sig := [[i32, i64]]) (fun (_J17, ()) =>
@@ -508,7 +508,7 @@ public abbrev hckCasSortTail {V : Ty → Type} {L : List Ty → Type}
     ) (.jump J17 (.var sw_a, (.var slot, ())))) .nil) fun (J18, ()) =>
   .jump J18 (.var sw0, (.var slot0, ()))
 
-@[expose] public def hck_watchScanExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def hck_watchScanExpr {V : Ty → Type} {L : List Ty → Type}
     (i : V i32) (res : V .bool) (nlits tmp lm wvec wstk vals : V i64)
     (J3 : L [.bool]) : Expr V L [.bool] :=
   hckLd32 tmp i fun sl =>
@@ -588,7 +588,7 @@ private theorem hck_cas9_head_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 → 
   subst ha0 ha1 hb3 hb4 hc2 hc4 hd2 hd3 he1 he4 hf0 hf3 hg0 hg2 hh1 hh3 hi1 hi2
   exact hk sw9 _ _ _ _ _ rfl rfl rfl rfl rfl
 
-public theorem hck_cas_tail_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 → Prop} {X : XPost}
+private theorem hck_cas_tail_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 → Prop} {X : XPost}
     {sw : Arg Val i32} {x y : BitVec 32} {mj : Mem 64}
     {k : Val i32 → Val i32 → Val i32 → Expr Val Cont [.bool]}
     (hk : ∀ x' y' sw', x' = (hckCas2 x y).1 → y' = (hckCas2 x y).2 →
@@ -608,7 +608,7 @@ public theorem hck_cas_tail_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 → Pr
             have hnlt : ¬ y < x := fun h => absurd (BitVec.lt_def.mp h) ‹_›
             exact ⟨rfl, by simp [hckCas2, hnlt], by simp [hckCas2, hnlt]⟩)
 
-public theorem hck_cas9_tail_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 → Prop} {X : XPost}
+private theorem hck_cas9_tail_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 → Prop} {X : XPost}
     {sw0 : Arg Val i32} {x0 x1 x2 x3 x4 : BitVec 32} {mj : Mem 64}
     {k : Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Expr Val Cont [.bool]}
     (hk : ∀ sw9 g0 i1 i2 h3 e4,
@@ -1080,7 +1080,7 @@ public theorem hck_ht_probe_loop_wp {Γ : Env} {F_cur : List (List Nat)}
   · intro _ Lp _ hLp
     exact hLp _ (sw0, slot0, ()) mj ⟨rfl, rfl, hslot0⟩
 
-public theorem hck_watch_scan_wp {Γ : Env} {F_cur : List (List Nat)}
+private theorem hck_watch_scan_wp {Γ : Env} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {lm : List (BitVec 8)} {R : Mem 64 → Prop}
     {k i : BitVec 32} {nlits : BitVec 64} {res : Bool} {mj : Mem 64} {J3 : Cont [.bool]}
     {Q : Tup Val [.bool] → Mem 64 → Prop} {X : XPost}

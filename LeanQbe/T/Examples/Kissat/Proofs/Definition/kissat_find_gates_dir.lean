@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
 
 /-!
 # FrameCalc WP Proof of `kissat_find_gates_dir` (`Proofs.Definition.kissat_find_gates_dir`)
@@ -30,6 +31,7 @@ Zero `Proof.*` imports, zero `FullMem`, zero `public section`, `set_option frame
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
@@ -37,6 +39,7 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -87,12 +90,10 @@ private theorem defUnitStep_pres_gatesM8NonUnit {F : List (List Nat)}
   intro a ha
   cases hstep with
   | assignL0 =>
-    dsimp only
-    cases a <;> first | rfl | exact absurd ha (by decide)
+    dsimp only; cases a <;> first | rfl | exact absurd ha (by decide)
   | setInconsistent => rfl
   | workScr =>
-    dsimp only
-    cases a <;> first | rfl | exact absurd ha (by decide)
+    dsimp only; cases a <;> first | rfl | exact absurd ha (by decide)
   | litMarkScr _ _ hallow => exact Bool.noConfusion hallow
 
 private theorem defUnitExt_pres_gatesM8NonUnit {F : List (List Nat)}
@@ -236,8 +237,7 @@ private theorem fgd_step_bveAnd_wp {Γ : Env} {Q : Post []} {X : XPost}
         cases a <;> first | rfl | exact hv'.symm | exact hwv'.symm | exact hws'.symm |
           exact hqs'.symm | exact hsc'.symm | exact absurd ha (by decide)
     have ha2 : ArrSet h' gatesM8NonBveAndArrs vs_n = ArrSet h gatesM8NonBveAndArrs vs := by
-      rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]
-      exact ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+      rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]; arr_congr
     rw [arrSet_carve_gatesM8_bveAnd, ha1, ha2]
     unfold defGatesEmpFrame at hm'
     framecalc using hm'
@@ -337,8 +337,7 @@ private theorem fgd_step_bveIte_wp {Γ : Env} {Q : Post []} {X : XPost}
         cases a <;> first | rfl | exact hv'.symm | exact hwv'.symm | exact hws'.symm |
           exact hqs'.symm | exact hsc'.symm | exact absurd ha (by decide)
     have ha2 : ArrSet h' gatesM8NonBveIteArrs vs_n = ArrSet h gatesM8NonBveIteArrs vs := by
-      rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]
-      exact ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+      rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]; arr_congr
     rw [arrSet_carve_gatesM8_bveIte, ha1, ha2]
     unfold defGatesEmpFrame at hm'
     framecalc using hm'
@@ -477,8 +476,7 @@ private theorem fgd_mk_inv1 {Fg : List (List Nat)} {hp : BitVec 64} {v np nn : B
   have hrel1 : DefGatesM8Ext Fg np.toNat nn.toNat vs.scratch_buf (h, vs) (h, vs1) :=
     defGatesM8Ext_single (DefGatesM8Step.unit (defUnitStep_mono_lm
       (defUnitStep_scr_only (defArrLensOk_sub defUnitArrs_sub_gatesM8 hlen) hscr_len)))
-  have hrest1 : ArrSet h gatesM8NonScrArrs vs1 = ArrSet h gatesM8NonScrArrs vs :=
-    ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+  have hrest1 : ArrSet h gatesM8NonScrArrs vs1 = ArrSet h gatesM8NonScrArrs vs := by arr_congr
   have hm1 : (Eq (h.At hp) ⋆ ArrSet h defGatesM8Arrs vs1 ⋆ R) m := by
     rw [arrSet_carve_gatesM8_scr, hrest1]; framecalc using hm
   have hhi1 : (vs1.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat := by
@@ -618,9 +616,7 @@ public theorem kissat_find_gates_dir_wp (Γ : Env)
                 exact hneg j hj
               have hm_e' : (Eq (h.At hp) ⋆ ArrSet h defGatesM8Arrs vs_e ⋆ R) m1 := by
                 have hrest_e : ArrSet h gatesM8NonCallArrs vs_e =
-                    ArrSet h gatesM8NonCallArrs vs1 :=
-                  ArrSet.congr_vals fun a ha => by
-                    cases a <;> first | rfl | exact absurd ha (by decide)
+                    ArrSet h gatesM8NonCallArrs vs1 := by arr_congr
                 rw [arrSet_carve_gatesM8_call, hrest_e]
                 unfold defGatesEmpFrame at hm_e; framecalc using hm_e
               let inv_e : FgdInv Fg hp v np nn h vs R h vs_e m1 :=

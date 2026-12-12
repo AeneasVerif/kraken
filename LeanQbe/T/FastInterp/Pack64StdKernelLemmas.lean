@@ -5,16 +5,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Pack64VMStep
-public import LeanQbe.T.FastInterp.Pack64KernelBridge
-public import LeanQbe.T.FastInterp.MemKernelLemmas
-public import LeanQbe.T.FastInterp.LimbAddKernelLemmas
-public import LeanQbe.T.FastInterp.ScanKernelLemmas
-public import LeanQbe.T.FastInterp.Leb128KernelLemmas
-public import LeanQbe.T.FastInterp.MemBitKernelLemmas
-public import LeanQbe.T.FastInterp.IndirectScanKernelLemmas
-public import LeanQbe.T.FastInterp.SortShiftKernelLemmas
-public import LeanQbe.T.FastInterp.AddMulKernelLemmas
-public import LeanQbe.T.FastInterp.MemSoaKernelLemmas
+import LeanQbe.T.FastInterp.Pack64KernelBridge
+import LeanQbe.T.FastInterp.MemKernelLemmas
+import LeanQbe.T.FastInterp.LimbAddKernelLemmas
+import LeanQbe.T.FastInterp.ScanKernelLemmas
+import LeanQbe.T.FastInterp.Leb128KernelLemmas
+import LeanQbe.T.FastInterp.MemBitKernelLemmas
+import LeanQbe.T.FastInterp.IndirectScanKernelLemmas
+import LeanQbe.T.FastInterp.SortShiftKernelLemmas
+import LeanQbe.T.FastInterp.AddMulKernelLemmas
+import LeanQbe.T.FastInterp.MemSoaKernelLemmas
 
 /-!
 # Soundness of Unified Stdlib Kernel Dispatch (`LeanQbe.T.FastInterp.Pack64StdKernelLemmas`)
@@ -343,9 +343,12 @@ private theorem limbAddHi_refines_frame_live {ns : UInt16} {hdrRow exitRow : Arr
         (AVM.frameGet af desc.sBbase) ((desc.sBlen?.map (AVM.frameGet af)).getD 0)
         (AVM.frameGet af desc.sObase) mem = true ∧
       FrameLiveRel ns exitRow f' hi' := by
-  simp only [limbAddSlotsInBounds, Bool.and_eq_true, decide_eq_true_eq] at hb
+  dsimp (config := { zeta := false }) only [limbAddSlotsInBounds] at hb
+  repeat rw [Bool.and_eq_true] at hb
+  repeat rw [decide_eq_true_eq] at hb
   rcases hb with ⟨⟨⟨⟨⟨⟨⟨hbI, hbL⟩, hbA⟩, hbB⟩, hbO⟩, hbC⟩, hbAl⟩, hbBl⟩
-  simp only [limbAddSlotsLive, Bool.and_eq_true] at hlive
+  dsimp (config := { zeta := false }) only [limbAddSlotsLive] at hlive
+  repeat rw [Bool.and_eq_true] at hlive
   rcases hlive with ⟨⟨⟨⟨⟨⟨⟨hlI, hlL⟩, hlA⟩, hlB⟩, hlO⟩, hlC⟩, hlAl⟩, hlBl⟩
   unfold execLimbAddHi at hrun
   dsimp only at hrun
@@ -667,11 +670,14 @@ private theorem execScanU8WsHi_refines_frame {ns : UInt16} {liveIn : Array (Arra
       checkScanU8WsBounds (AVM.frameGet af desc.sP) (AVM.frameGet af desc.sEnd) mem = true ∧
       (exitOff = desc.eofOff ∨ exitOff = desc.nonWsOff) ∧
       FrameLiveRel ns (liveIn.getD exitOff #[]) f' hi' := by
-  simp only [scanSlotsInBounds, Bool.and_eq_true, decide_eq_true_eq] at hb
+  dsimp (config := { zeta := false }) only [scanSlotsInBounds] at hb
+  repeat rw [Bool.and_eq_true] at hb
+  repeat rw [decide_eq_true_eq] at hb
   rcases hb with ⟨⟨⟨hbP, hbE⟩, hbC⟩, hbP1⟩
   simp only [scanSlotsLive, Bool.and_eq_true] at hlive
   rcases hlive with ⟨hlP, hlE⟩
-  simp only [scanExitLiveSubHdr, Bool.and_eq_true] at hsub
+  dsimp (config := { zeta := false }) only [scanExitLiveSubHdr] at hsub
+  repeat rw [Bool.and_eq_true] at hsub
   rcases hsub with ⟨hsubEof, hsubNw⟩
   unfold execScanU8WsHi at hrun
   dsimp only at hrun
@@ -909,11 +915,14 @@ private theorem execScanU8DecHi_refines_frame {ns : UInt16} {liveIn : Array (Arr
         (AVM.frameGet af desc.sEnd) mem = true ∧
       (exitOff = desc.nonDigOff ∨ exitOff = desc.ovfOff ∨ exitOff = desc.eofOff) ∧
       FrameLiveRel ns (liveIn.getD exitOff #[]) f' hi' := by
-  simp only [scanSlotsInBounds, Bool.and_eq_true, decide_eq_true_eq] at hb
+  dsimp (config := { zeta := false }) only [scanSlotsInBounds] at hb
+  repeat rw [Bool.and_eq_true] at hb
+  repeat rw [decide_eq_true_eq] at hb
   rcases hb with ⟨⟨⟨⟨hbP, hbE⟩, hbV⟩, hbC⟩, hbD⟩
   simp only [scanSlotsLive, Bool.and_eq_true] at hlive
   rcases hlive with ⟨⟨hlP, hlE⟩, hlV⟩
-  simp only [scanExitLiveSubHdr, Bool.and_eq_true] at hsub
+  dsimp (config := { zeta := false }) only [scanExitLiveSubHdr] at hsub
+  repeat rw [Bool.and_eq_true] at hsub
   rcases hsub with ⟨⟨hsubNd, hsubOv⟩, hsubEo⟩
   unfold execScanU8DecHi at hrun
   dsimp only at hrun
@@ -1314,9 +1323,9 @@ private theorem stepPackScan_sound {P : Prog} {pp : PackedProg} (hchk : checkPac
   cases d with
   | u64AndNz d64 =>
     dsimp only [execScanKernelHi] at hrun; dsimp only [ScanKernelDesc.headerOff] at hchkU
-    have hexFound := checkStdExits_mem hexits (ex :=
-      d64.foundOff) (by simp [StdKernelDesc.exitOffs])
-    have hexExit := checkStdExits_mem hexits (ex := d64.exitOff) (by simp [StdKernelDesc.exitOffs])
+    have hexFound := checkStdExits_mem hexits (ex := d64.foundOff) List.mem_cons_self
+    have hexExit := checkStdExits_mem hexits (ex := d64.exitOff)
+      (List.mem_cons_of_mem _ List.mem_cons_self)
     have hmemEx := execScanU64Hi_exit_mem hrun
     have hexFn : exitOff < (P.fns[fnIdx]'hfn').codeLen.toNat := by
       rcases hmemEx with rfl | rfl; exact hexFound.1; exact hexExit.1
@@ -1326,11 +1335,14 @@ private theorem stepPackScan_sound {P : Prog} {pp : PackedProg} (hchk : checkPac
       hg.row_sz hfn' hexFn
     refine packStepSpec_of_avm_liveRel hchk hp h64Eq hwf hfn' hpcHdr hexFn hexCode
       huniqHdr rfl fun a0 ha0Pc hflr0 href0 htot0 => ?_
-    simp only [scanSlotsInBounds, Bool.and_eq_true, decide_eq_true_eq] at hbS
+    dsimp (config := { zeta := false }) only [scanSlotsInBounds] at hbS
+    repeat rw [Bool.and_eq_true] at hbS
+    repeat rw [decide_eq_true_eq] at hbS
     rcases hbS with ⟨⟨⟨⟨hbI, hbL⟩, hbB⟩, hbM⟩, hbV⟩
     simp only [scanSlotsLive, Bool.and_eq_true] at hlS
     rcases hlS with ⟨⟨⟨hlI, hlL⟩, hlB⟩, hlM⟩
-    simp only [scanExitLiveSubHdr, Bool.and_eq_true] at hsubS
+    dsimp (config := { zeta := false }) only [scanExitLiveSubHdr] at hsubS
+    repeat rw [Bool.and_eq_true] at hsubS
     unfold execScanU64Hi at hrun
     split at hrun; rotate_left; cases hrun; next hsI =>
     split at hrun; rotate_left; cases hrun; next hsL =>
@@ -1376,7 +1388,8 @@ private theorem stepPackScan_sound {P : Prog} {pp : PackedProg} (hchk : checkPac
             rcases ha with (h1' | h2') | hh
             · exact absurd h1' hni
             · exact absurd h2' hnv
-            · simpa [fnLiveRow, hliveTab, ScanKernelDesc.headerOff] using hh
+            · dsimp (config := { zeta := false }) only [ScanKernelDesc.headerOff]
+              simpa [fnLiveRow, hliveTab] using hh
           · simp only [↓reduceIte] at hlv
             have ha := (allBelow_iff _ _).mp hsubS.1 u hu
             have hl' : ((computeLiveHintsBits P.fns (P.fns[fnIdx]'hfn')
@@ -1387,15 +1400,17 @@ private theorem stepPackScan_sound {P : Prog} {pp : PackedProg} (hchk : checkPac
             rcases ha with (h1' | h2') | hh
             · exact absurd h1' hni
             · exact absurd h2' hnv
-            · simpa [fnLiveRow, hliveTab, ScanKernelDesc.headerOff] using hh
+            · dsimp (config := { zeta := false }) only [ScanKernelDesc.headerOff]
+              simpa [fnLiveRow, hliveTab] using hh
       rw [hfEq] at hflr'
       exact ⟨k, s', hkPos, hrunK, hexEq ▸ hpcS', hstkS', hrcS', hmemS'.symm ▸ href0,
         hflr'.of_af_agree hag2.2.1
           (by rw [hexEq]; simpa [fnLiveRow, hliveTab] using hag2.2.2.2)⟩
   | u8Ws dWs =>
     dsimp only [execScanKernelHi] at hrun; dsimp only [ScanKernelDesc.headerOff] at hchkU
-    have hexEof := checkStdExits_mem hexits (ex := dWs.eofOff) (by simp [StdKernelDesc.exitOffs])
-    have hexNw := checkStdExits_mem hexits (ex := dWs.nonWsOff) (by simp [StdKernelDesc.exitOffs])
+    have hexEof := checkStdExits_mem hexits (ex := dWs.eofOff) List.mem_cons_self
+    have hexNw := checkStdExits_mem hexits (ex := dWs.nonWsOff)
+      (List.mem_cons_of_mem _ List.mem_cons_self)
     have hEofSz : (fnLiveRow P fnIdx dWs.eofOff).size = (P.fns[fnIdx]'hfn').numSlots.toNat :=
       hg.row_sz hfn' hexEof.1
     have hNwSz : (fnLiveRow P fnIdx dWs.nonWsOff).size = (P.fns[fnIdx]'hfn').numSlots.toNat :=
@@ -1448,15 +1463,19 @@ private theorem stepPackScan_sound {P : Prog} {pp : PackedProg} (hchk : checkPac
         hs.hmem hs.hhi hns hs.hbank hpcHdr hrun
     have hmemEx := execScanU8WsRotHi_exit_mem hrun
     have hexMem : exitOff ∈ (StdKernelDesc.scan (.u8WsRot dWs)).exitOffs := by
-      rcases hmemEx with rfl | rfl <;> simp [StdKernelDesc.exitOffs]
+      rcases hmemEx with rfl | rfl
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ List.mem_cons_self
     obtain ⟨hexFn, hexCode, huniqExit⟩ := checkStdExits_mem hexits hexMem
     exact packStepSpec_of_packedStepRel_liveAgree hchk hfn' hexFn hexCode huniqExit
       hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
   | u8Dec dDec =>
     dsimp only [execScanKernelHi] at hrun; dsimp only [ScanKernelDesc.headerOff] at hchkU
-    have hexNd := checkStdExits_mem hexits (ex := dDec.nonDigOff) (by simp [StdKernelDesc.exitOffs])
-    have hexOv := checkStdExits_mem hexits (ex := dDec.ovfOff) (by simp [StdKernelDesc.exitOffs])
-    have hexEo := checkStdExits_mem hexits (ex := dDec.eofOff) (by simp [StdKernelDesc.exitOffs])
+    have hexNd := checkStdExits_mem hexits (ex := dDec.nonDigOff) List.mem_cons_self
+    have hexOv := checkStdExits_mem hexits (ex := dDec.ovfOff)
+      (List.mem_cons_of_mem _ List.mem_cons_self)
+    have hexEo := checkStdExits_mem hexits (ex := dDec.eofOff)
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
     have hNdSz : (fnLiveRow P fnIdx dDec.nonDigOff).size = (P.fns[fnIdx]'hfn').numSlots.toNat :=
       hg.row_sz hfn' hexNd.1
     have hOvSz : (fnLiveRow P fnIdx dDec.ovfOff).size = (P.fns[fnIdx]'hfn').numSlots.toNat :=
@@ -1512,7 +1531,7 @@ private theorem stepPackScan_sound {P : Prog} {pp : PackedProg} (hchk : checkPac
         hs.hmem hs.hhi hns hs.hbank hpcHdr hrun
     have hmemEx := execScanU32OrEqHi_exit_mem hrun
     have hexMem : exitOff ∈ (StdKernelDesc.scan (.u32OrEq dOr)).exitOffs := by
-      rw [hmemEx]; simp [StdKernelDesc.exitOffs]
+      rw [hmemEx]; exact List.mem_cons_self
     obtain ⟨hexFn, hexCode, huniqExit⟩ := checkStdExits_mem hexits hexMem
     exact packStepSpec_of_packedStepRel_liveAgree hchk hfn' hexFn hexCode huniqExit
       hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
@@ -1524,7 +1543,9 @@ private theorem stepPackScan_sound {P : Prog} {pp : PackedProg} (hchk : checkPac
         hs.hmem hs.hhi hns hs.hbank hpcHdr hrun
     have hmemEx := execScanU32ShlEqHi_exit_mem hrun
     have hexMem : exitOff ∈ (StdKernelDesc.scan (.u32ShlEq dSh)).exitOffs := by
-      rcases hmemEx with rfl | rfl <;> simp [StdKernelDesc.exitOffs]
+      rcases hmemEx with rfl | rfl
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ List.mem_cons_self
     obtain ⟨hexFn, hexCode, huniqExit⟩ := checkStdExits_mem hexits hexMem
     exact packStepSpec_of_packedStepRel_liveAgree hchk hfn' hexFn hexCode huniqExit
       hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
@@ -1632,7 +1653,9 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
           checkLeb128KernelAt_packedStepRel_sound (c := ⟨pcByte >>> 3, hi, mem0, bank⟩)
             hwf (prog_fn_bound hwf hfn') rfl hchkL hpcHdr hns hs.hbank hsub
         have hexMem : d.exitOff ex ∈ [d.doneOff, d.failOff] := by
-          cases ex <;> simp [Leb128KernelDesc.exitOff]
+          cases ex
+          · exact List.mem_cons_self
+          · exact List.mem_cons_of_mem _ List.mem_cons_self
         obtain ⟨hexFn, hexCode, huniqExit⟩ := checkStdExits_mem hexits hexMem
         exact packStepSpec_of_packedStepRel_liveAgree hchk hfn' hexFn hexCode huniqExit
           hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
@@ -1650,8 +1673,10 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
           checkMemBitKernelAt_packedStepRel_sound (c := ⟨pcByte >>> 3, hi, mem, bank⟩)
             hwf (prog_fn_bound hwf hfn') rfl hchkB hpcHdr hns hs.hbank hsub
         have hexMem : d.targetOff ex ∈ (StdKernelDesc.memBit d).exitOffs := by
-          cases ex <;> cases hop : d.op <;>
-            simp [MemBitKernelDesc.targetOff, StdKernelDesc.exitOffs, hop]
+          dsimp (config := { zeta := false }) only [MemBitKernelDesc.targetOff,
+            StdKernelDesc.exitOffs]
+          cases ex <;> cases d.op <;>
+            first | exact List.mem_cons_self | exact List.mem_cons_of_mem _ List.mem_cons_self
         obtain ⟨hexFn, hexCode, huniqExit⟩ := checkStdExits_mem hexits hexMem
         exact packStepSpec_of_packedStepRel_liveAgree hchk hfn' hexFn hexCode huniqExit
           hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)

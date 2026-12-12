@@ -22,11 +22,13 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 meta import Lean
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import Init.Omega
 /-!
 # Shared BV Polynomial (`StepOp.subBvp` `0x0085`) WP Proofs Part 1 (`Cpc.CheckCore.Proofs.Sub.Bvp1`)
@@ -38,6 +40,7 @@ FrameCalc WP soundness for the first 3 BvPoly C0 functions in `Cpc.CheckCore.Src
 -/
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native LeanQbe.T.FC.RegionBytes
   LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext LeanQbe.T.Examples.Cpc.SmtLib2
@@ -47,17 +50,7 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native LeanQbe.T.FC.Reg
   LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
   LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch LeanQbe.T.Examples.Cpc.CheckCore.Proofs
   LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
-open scoped LeanQbe.T.FC
-local macro "rlen" : term => `(by rw [CpcNodeRec.toBytes_length]; decide)
-local macro "c0s" : tactic => `(tactic| (try c0_hstraight))
-local macro "c0f" : tactic => `(tactic| c0_hfast_nobound)
-local macro "c0fg" : tactic => `(tactic| c0_hfast_nogrp_nobound)
-local macro "c0call " h:ident : tactic =>
-  `(tactic| ((try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply $h))
-local macro "wjz0 " e:term:max k:term:max : tactic =>
-  `(tactic| refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $e) $k)
-local macro "wjz0f " e:term:max k:term:max : tactic =>
-  `(tactic| refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact $e) $k)
+open scoped LeanQbe.T.FC CpcWpKit
 private theorem wp_ld64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64} (base :
     BitVec 64) (i : Nat) {xs : List (BitVec 64)} {R : Mem 64 → Prop} {a : Arg Val i64} {k : Val i64
     → Expr Val Cont rs} (hi : i < xs.length) (hm : (array (t := i64) base xs ⋆ R) m) (ha : a.val =
@@ -1156,7 +1149,7 @@ private theorem acc_hm_st0 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {s
     (bytes wP st.toBytes ⋆ (array (t := i64) sp0 stk ⋆ region (sp0 + 512#64) 256 ⋆ bytes iP in0 ⋆
       bytes cP cert ⋆ array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆ array (t := i64)
       (sp0 + 800#64) [q0, q1, q2] ⋆ region (sp0 + 824#64) 200 ⋆
-      array (t := i64) (sp0 + 1024#64) soa ⋆ F)) m := by framecalc using hm
+      array (t := i64) (sp0 + 1024#64) soa ⋆ F)) m := sep_cast hm (by ac_rfl)
 private theorem acc_hm_tmp0 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes wP st.toBytes ⋆ (array (t := i64) sp0 stk ⋆ region (sp0 + 512#64) 256 ⋆
@@ -1166,7 +1159,7 @@ private theorem acc_hm_tmp0 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {
     (array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆ (array (t := i64) sp0 stk ⋆ array (t := i64)
       (sp0 + 800#64) [q0, q1, q2] ⋆ array (t := i64) (sp0 + 1024#64) soa ⋆
       accRbase sp0 iP cP wP in0 cert st F)) m := by
-  dsimp only [accRbase]; framecalc using hm
+  dsimp only [accRbase]; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_stk0 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆ (array (t := i64) sp0 stk ⋆ array
@@ -1182,7 +1175,7 @@ private theorem acc_hm_fullmem {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8
       (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆ array (t := i64) (sp0 + 1024#64) soa ⋆
       accRbase sp0 iP cP wP in0 cert st F)) m) :
     accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m := by
-  dsimp only [accFullMem]; dsimp only [accRbase] at hm; framecalc using hm
+  dsimp only [accFullMem]; dsimp only [accRbase] at hm; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_st_m0 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8}
     {st : CpcState} {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64}
     {F : Mem 64 → Prop} {m : Mem 64}
@@ -1193,7 +1186,7 @@ private theorem acc_hm_st_m0 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8}
       bytes cP cert ⋆ array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆ array (t := i64)
       (sp0 + 800#64) [q0, q1, q2] ⋆ region (sp0 + 824#64) 200 ⋆
       array (t := i64) (sp0 + 1024#64) soa ⋆ F)) m := by
-  dsimp only [accRbase] at hm; framecalc using hm
+  dsimp only [accRbase] at hm; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_cl {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m) :
@@ -1201,7 +1194,7 @@ private theorem acc_hm_cl {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st
       bytes wP st.toBytes ⋆ array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆ array (t := i64)
       (sp0 + 800#64) [q0, q1, q2] ⋆ region (sp0 + 824#64) 200 ⋆
       array (t := i64) (sp0 + 1024#64) soa ⋆ F)) m := by
-  dsimp only [accFullMem] at hm; framecalc using hm
+  dsimp only [accFullMem] at hm; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_bl {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m) :
@@ -1209,7 +1202,8 @@ private theorem acc_hm_bl {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st
       bytes wP st.toBytes ⋆ array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆ array (t := i64)
       (sp0 + 800#64) [q0, q1, q2] ⋆ region (sp0 + 824#64) 200 ⋆
       array (t := i64) (sp0 + 1024#64) soa ⋆ F)) m := by
-  dsimp only [accFullMem] at hm; unfold cpcBufs; simp only [↓reduceIte]; framecalc using hm
+  dsimp only [accFullMem] at hm; unfold cpcBufs; simp only [↓reduceIte]
+  exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_mon1 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m) :
@@ -1217,7 +1211,8 @@ private theorem acc_hm_mon1 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {
       array (t := i64) (sp0 + 768#64) [a, b, c0] ⋆ (array (t := i64) (sp0 + 768#64 + 24#64) [d0]
       ⋆ array (t := i64) sp0 stk ⋆ array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆
       region (sp0 + 824#64) 200 ⋆ array (t := i64) (sp0 + 1024#64) soa ⋆ F)) m := by
-  dsimp only [accFullMem] at hm; rw [tmp4_eq (sp0 + 768#64) a b c0 d0] at hm; framecalc using hm
+  dsimp only [accFullMem] at hm; rw [tmp4_eq (sp0 + 768#64) a b c0 d0] at hm
+  exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_of_mon1 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8}
     {st : CpcState} {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64}
     {F : Mem 64 → Prop} {m : Mem 64}
@@ -1226,7 +1221,7 @@ private theorem acc_hm_of_mon1 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8
       ⋆ array (t := i64) sp0 stk ⋆ array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆
       region (sp0 + 824#64) 200 ⋆ array (t := i64) (sp0 + 1024#64) soa ⋆ F)) m) :
     accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m := by
-  dsimp only [accFullMem]; rw [tmp4_eq (sp0 + 768#64) a b c0 d0]; framecalc using hm
+  dsimp only [accFullMem]; rw [tmp4_eq (sp0 + 768#64) a b c0 d0]; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_mon2 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m) :
@@ -1234,7 +1229,7 @@ private theorem acc_hm_mon2 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {
       array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆ (array (t := i64) sp0 stk ⋆ array (t := i64)
       (sp0 + 768#64) [a, b, c0, d0] ⋆ region (sp0 + 824#64) 200 ⋆
       array (t := i64) (sp0 + 1024#64) soa ⋆ F)) m := by
-  dsimp only [accFullMem] at hm; framecalc using hm
+  dsimp only [accFullMem] at hm; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_of_mon2 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8}
     {st : CpcState} {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64}
     {F : Mem 64 → Prop} {m : Mem 64}
@@ -1243,7 +1238,7 @@ private theorem acc_hm_of_mon2 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8
       (sp0 + 768#64) [a, b, c0, d0] ⋆ region (sp0 + 824#64) 200 ⋆
       array (t := i64) (sp0 + 1024#64) soa ⋆ F)) m) :
     accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m := by
-  dsimp only [accFullMem]; framecalc using hm
+  dsimp only [accFullMem]; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_full_soa {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8}
     {st : CpcState} {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64}
     {F : Mem 64 → Prop} {m : Mem 64}
@@ -1251,7 +1246,7 @@ private theorem acc_hm_full_soa {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt
       array (t := i64) sp0 stk ⋆ array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆
       accRbase sp0 iP cP wP in0 cert st F)) m) :
     accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m := by
-  dsimp only [accFullMem]; dsimp only [accRbase] at hm; framecalc using hm
+  dsimp only [accFullMem]; dsimp only [accRbase] at hm; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_full_soa2 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8}
     {st : CpcState} {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64}
     {F : Mem 64 → Prop} {m : Mem 64}
@@ -1259,49 +1254,49 @@ private theorem acc_hm_full_soa2 {sp0 iP cP wP : BitVec 64} {in0 cert : List UIn
       array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆ array (t := i64) sp0 stk ⋆
       accRbase sp0 iP cP wP in0 cert st F)) m) :
     accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m := by
-  dsimp only [accFullMem]; dsimp only [accRbase] at hm; framecalc using hm
+  dsimp only [accFullMem]; dsimp only [accRbase] at hm; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_tmp1 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m) :
     (array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆ (array (t := i64) (sp0 + 1024#64) soa ⋆
       array (t := i64) sp0 stk ⋆ array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆
       accRbase sp0 iP cP wP in0 cert st F)) m := by
-  dsimp only [accFullMem, accRbase] at hm ⊢; framecalc using hm
+  dsimp only [accFullMem, accRbase] at hm ⊢; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_soa1 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m) :
     (array (t := i64) (sp0 + 1024#64) soa ⋆ (array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆
       array (t := i64) sp0 stk ⋆ array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆
       accRbase sp0 iP cP wP in0 cert st F)) m := by
-  dsimp only [accFullMem, accRbase] at hm ⊢; framecalc using hm
+  dsimp only [accFullMem, accRbase] at hm ⊢; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_tmp2 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m) :
     (array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆ (array (t := i64) (sp0 + 800#64) [q0, q1,
       q2] ⋆ array (t := i64) (sp0 + 1024#64) soa ⋆ array (t := i64) sp0 stk ⋆
       accRbase sp0 iP cP wP in0 cert st F)) m := by
-  dsimp only [accFullMem, accRbase] at hm ⊢; framecalc using hm
+  dsimp only [accFullMem, accRbase] at hm ⊢; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_tmp2b {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m) :
     (array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆ (array (t := i64) (sp0 + 768#64) [a, b, c0,
       d0] ⋆ array (t := i64) (sp0 + 1024#64) soa ⋆ array (t := i64) sp0 stk ⋆
       accRbase sp0 iP cP wP in0 cert st F)) m := by
-  dsimp only [accFullMem, accRbase] at hm ⊢; framecalc using hm
+  dsimp only [accFullMem, accRbase] at hm ⊢; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_soa2 {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m) :
     (array (t := i64) (sp0 + 1024#64) soa ⋆ (array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆
       array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆ array (t := i64) sp0 stk ⋆
       accRbase sp0 iP cP wP in0 cert st F)) m := by
-  dsimp only [accFullMem, accRbase] at hm ⊢; framecalc using hm
+  dsimp only [accFullMem, accRbase] at hm ⊢; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_stkl {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : accFullMem sp0 iP cP wP in0 cert st F stk a b c0 d0 q0 q1 q2 soa m) :
     (array (t := i64) sp0 stk ⋆ (array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆
       array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆ array (t := i64) (sp0 + 1024#64) soa ⋆
       accRbase sp0 iP cP wP in0 cert st F)) m := by
-  dsimp only [accFullMem, accRbase] at hm ⊢; framecalc using hm
+  dsimp only [accFullMem, accRbase] at hm ⊢; exact sep_cast hm (by ac_rfl)
 private theorem acc_hm_end {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {stk soa : List (BitVec 64)} {a b c0 d0 q0 q1 q2 : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆ (array (t := i64) (sp0 + 1024#64) soa ⋆
@@ -1311,17 +1306,15 @@ private theorem acc_hm_end {sp0 iP cP wP : BitVec 64} {in0 cert : List UInt8} {s
       bytes wP st.toBytes ⋆ array (t := i64) (sp0 + 768#64) [a, b, c0, d0] ⋆
       array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆ region (sp0 + 824#64) 200 ⋆
       array (t := i64) (sp0 + 1024#64) soa ⋆ F) m := by
-  dsimp only [accRbase] at hm; framecalc using hm
+  dsimp only [accRbase] at hm; exact sep_cast hm (by ac_rfl)
 
 private theorem acc_not_ule {x y : BitVec 64}
-    (h : (Arg.var (t := .bool) (y.ule x, ()).fst).val = false) : x.toNat < y.toNat := by
-  have h1 : ¬ y.toNat ≤ x.toNat := by dsimp [Arg.val] at h; simpa [BitVec.ule] using h
-  omega
+    (h : (Arg.var (t := .bool) (y.ule x, ()).fst).val = false) : x.toNat < y.toNat :=
+  cpc_arg_ule_false h
 
 private theorem acc_not_ult {x y : BitVec 64}
-    (h : (Arg.var (t := .bool) (BitVec.ult y x, ()).fst).val = false) : x.toNat ≤ y.toNat := by
-  have h1 : ¬ y.toNat < x.toNat := by dsimp [Arg.val] at h; simpa [BitVec.ult] using h
-  omega
+    (h : (Arg.var (t := .bool) (BitVec.ult y x, ()).fst).val = false) : x.toNat ≤ y.toNat :=
+  cpc_arg_ult_false h
 
 private def mkVarLoop (nvB vmP : Val i64) (tid : Val i32)
     (k : Tup Val [i32, i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
