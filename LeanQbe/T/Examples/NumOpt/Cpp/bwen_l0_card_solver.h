@@ -4,8 +4,8 @@
 /*
  * bwen_l0_card_solver.h - Unified verified in-place C0 Branch-and-Bound solver
  * for cardinality-constrained l0-BWEN (||beta||_0 <= K and exact ||beta||_0 = K),
- * exact cardinality paths (q = 1..Q), and single-pass Rashomon Top-M diverse
- * solution pools (M in [1, 64]) with optional untrusted Stage-1 warm-pool seed.
+ * globally-optimal cardinality-capped paths (||beta||_0 <= q, q = 1..Q), and single-pass
+ * Rashomon Top-M diverse solution pools (M in [1, 64]) with optional untrusted Stage-1 seed.
  *
  * Reuses all 39 verified functions of iv64.h + bwen_checker.h verbatim via
  * #include, and adds 13 clean BWEN_FN functions:
@@ -489,10 +489,13 @@ BWEN_FN u64 bwen_l0_card_screen_node(const f64 *lam0, u8 *assign,
 
 /* 10. Untrusted bounded-fuel node/leaf proposal helper (memory-safety only) */
 BWEN_FN void bwen_l0_card_node_propose(const BwenProb *prob, const f64 *lam0,
-                                       BwenL0CardState *st, u64 u, u64 sweeps) {
+                                       BwenL0CardState *st, u64 u,
+                                       u64 sweeps_flags, f64 tol) {
   u64 n = prob->n;
   u64 p = prob->p;
   u64 K = st->card_K;
+  bool exact_card = ((sweeps_flags & 65536ULL) != 0ULL);
+  u64 sweeps = sweeps_flags & 65535ULL;
   u64 j = 0ULL;
   while (j < p) {
     st->beta_cand[j] = 0.0;
@@ -605,26 +608,66 @@ BWEN_FN void bwen_l0_card_node_propose(const BwenProb *prob, const f64 *lam0,
     phase = phase + 1ULL;
   }
 
-  /* Save dual residual BEFORE any leaf-support nudge */
+  /* Refresh r_cand = y - X * beta_cand (eliminating CCD drift) BEFORE any leaf nudge */
   i = 0ULL;
   while (i < n) {
-    st->theta_cand[i] = st->r_cand[i];
+    f64 ri = prob->y[i];
+    j = 0ULL;
+    while (j < p) {
+      f64 bj = st->beta_cand[j];
+      if (bj != 0.0) {
+        ri = ri - prob->X[j * n + i] * bj;
+      }
+      j = j + 1ULL;
+    }
+    st->r_cand[i] = ri;
+    st->theta_cand[i] = ri;
     i = i + 1ULL;
   }
 
-  /* At complete leaves, nudge zero FIXED1 coords inside [lo, hi] for consistent support */
-  if (u == 0ULL) {
+  /* At complete leaves needing exact-support closure (exact_card or Top-M M > 1),
+   * nudge zero FIXED1 coords inside [lo, hi] by min(1e-12, tol / (4 * (p + 1) * L_j)),
+   * floored at 2^-900. Skipped for M == 1 atMost-K (avoids spurious +lam0). */
+  if (u == 0ULL && (exact_card || st->pool_M > 1ULL)) {
+    f64 min_e = c0_bits_to_f64(0x07B0000000000000ULL);
+    f64 denom_p = 4.0 * (f64)(p + 1ULL);
     j = 0ULL;
     while (j < p) {
       if (st->cur_assign[j] == L0_CARD_FIXED1 && st->beta_cand[j] == 0.0) {
+        const f64 *xj = prob->X + j * n;
+        f64 x2 = 0.0;
+        f64 xr = 0.0;
+        i = 0ULL;
+        while (i < n) {
+          f64 xv = xj[i];
+          x2 = x2 + xv * xv;
+          xr = xr + xv * st->r_cand[i];
+          i = i + 1ULL;
+        }
+        f64 lp = prob->lam_pos[j];
+        f64 ln = prob->lam_neg[j];
+        f64 lam_m = (lp > ln) ? lp : ln;
+        f64 L_j = 1.0 + iv_abs(xr) + lam_m + x2 + prob->rho[j];
+        f64 e = 1e-12;
+        if (iv_is_finite(tol) && tol > 0.0 && iv_is_finite(L_j) && L_j > 0.0) {
+          f64 den = denom_p * L_j;
+          if (iv_is_finite(den) && den > 0.0) {
+            f64 scaled = tol / den;
+            if (iv_is_finite(scaled) && scaled < e) { e = scaled; }
+          } else {
+            e = min_e;
+          }
+        } else {
+          e = min_e;
+        }
+        if (!iv_is_finite(e) || e < min_e) { e = min_e; }
         if (prob->hi[j] > 0.0) {
-          f64 e = 1e-12;
           if (e > prob->hi[j]) { e = prob->hi[j]; }
           st->beta_cand[j] = e;
         } else if (prob->lo[j] < 0.0) {
-          f64 e = -1e-12;
-          if (e < prob->lo[j]) { e = prob->lo[j]; }
-          st->beta_cand[j] = e;
+          f64 ne = -e;
+          if (ne < prob->lo[j]) { ne = prob->lo[j]; }
+          st->beta_cand[j] = ne;
         }
       }
       j = j + 1ULL;
@@ -652,6 +695,7 @@ BWEN_FN bool bwen_l0_card_dfs_core(const BwenProb *prob, const f64 *lam0,
   u64 leaf_iters = (flags >> 16ULL) & 65535ULL;
   if (leaf_iters == 0ULL) { leaf_iters = L0_CARD_DEF_LEAF_IT; }
   if (leaf_iters > L0_CARD_MAX_LEAF_IT) { leaf_iters = L0_CARD_MAX_LEAF_IT; }
+  if (exact_card) { leaf_iters = leaf_iters | 65536ULL; }
 
   /* Seed zero vector when pool is empty and mode is atMost K (0 is always feasible) */
   if (!exact_card && st->pool_len == 0ULL) {
@@ -736,7 +780,7 @@ BWEN_FN bool bwen_l0_card_dfs_core(const BwenProb *prob, const f64 *lam0,
 
     /* Step C: Propose candidate & update verified Top-M pool */
     if (!pruned) {
-      bwen_l0_card_node_propose(prob, lam0, st, u, leaf_iters);
+      bwen_l0_card_node_propose(prob, lam0, st, u, leaf_iters, tol);
       if (bwen_l0_card_primal_upper(prob, lam0, st->beta_cand, st->work_2n, &st->cert)) {
         u64 supp = 0ULL;
         j = 0ULL;
@@ -857,11 +901,12 @@ BWEN_FN bool bwen_l0_card_dfs_core(const BwenProb *prob, const f64 *lam0,
     }
   }
 
-  if (sp == 0ULL) {
+  if (sp == 0ULL && st->pool_len > 0ULL && iv_is_finite(st->min_D_lo)) {
     st->cert.certified = 1ULL;
     st->cert.err_code = BWEN_OK;
     return true;
   }
+  st->cert.certified = 0ULL;
   st->cert.err_code = BWEN_ERR_GAP_ABOVE_TOL;
   return false;
 }
@@ -1051,11 +1096,13 @@ BWEN_FN u64 bwen_l0_card_solve_bytes(const u8 *prob_buf, u64 plen,
 }
 
 /*
- * 13. Canonical 6-arg buf2Out entry for Extension 2 (exact cardinality path q = 1..Q):
+ * 13. Canonical 6-arg buf2Out entry for Extension 2
+ *     (globally-optimal cardinality-capped path ||beta||_0 <= q, q = 1..Q):
  *     cfg_buf layout (8-byte aligned, length 32 + 8*p):
  *       [0]       : tol (f64, finite >= 0)
  *       [8]       : max_nodes (per-step budget; 0 => L0_CARD_DEF_NODES)
- *       [16]      : flags (bit 0 = 0, bit 2 = 0, bits 8..15 = 1, bits 16..31 = leaf_iters)
+ *       [16]      : flags (bit 0 = 0, bit 2 = 0, bit 3 = 1 PATH_MODE,
+ *                          bits 8..15 = 1, bits 16..31 = leaf_iters)
  *       [24]      : Q (u64, must satisfy 1 <= Q <= p)
  *       [32..32+8p) : lam0[p] (f64, finite >= 0)
  *     work output layout:
@@ -1106,7 +1153,8 @@ BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
   u64 pool_M = (flags >> 8ULL) & 255ULL;
 
   if (!iv_is_finite(tol) || !(tol >= 0.0) ||
-      (flags & (L0_CARD_FLAG_EXACT | L0_CARD_FLAG_WARM_POOL)) != 0ULL ||
+      (flags & (L0_CARD_FLAG_EXACT | L0_CARD_FLAG_WARM_POOL |
+                L0_CARD_FLAG_PATH_MODE)) != L0_CARD_FLAG_PATH_MODE ||
       pool_M != 1ULL || Q == 0ULL || Q > p ||
       clen != L0_CARD_CFG_HDR + p * 8ULL) {
     bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_PROB);

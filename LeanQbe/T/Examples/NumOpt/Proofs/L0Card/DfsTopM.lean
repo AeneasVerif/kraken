@@ -637,6 +637,8 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
         L0CardStateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
+        1 ≤ st'.poolLen.toNat ∧
+        f64IsFinite st'.minDLo = true ∧
         UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) M
           (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat)
           (f64ValRat tol) []) →
@@ -674,22 +676,38 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           clear hJ
           sym =>
             fsteps_nogrp
-            · tactic =>
-                have hsp0 : sp.toNat = 0 := by rw [show sp = 0#64 from by assumption]; rfl
-                rw [hsp0] at hStkInv
-                let stOk : BwenL0CardStateStruct :=
-                  { stL with cert := { stL.cert with certified := 1#64, errCode := 0#64 } }
-                exact hQ true stOk sbL _ hWfL hPtL hPoolLeL hPoolFinL
-                  ((cardDfsFullMem_iff_expMem stOk hPtL sbL _).mpr
-                    (by unfold CardDfsExpMem; dsimp only [stOk]; framecalc))
-                  (fun _ => hStkInv)
-            · tactic =>
-                let stFail : BwenL0CardStateStruct :=
-                  { stL with cert := { stL.cert with errCode := 6#64 } }
-                exact hQ false stFail sbL _ hWfL hPtL hPoolLeL hPoolFinL
-                  ((cardDfsFullMem_iff_expMem stFail hPtL sbL _).mpr
-                    (by unfold CardDfsExpMem; dsimp only [stFail]; framecalc))
-                  (fun h => nomatch h)
+            fstep
+            ftactic =>
+              have hExitFail : J () mD := by
+                refine hJ () mD ?_
+                clear hJ
+                sym =>
+                  fsteps_nogrp
+                  tactic =>
+                    let stFail : BwenL0CardStateStruct :=
+                      { stL with cert := { stL.cert with certified := 0#64, errCode := 6#64 } }
+                    exact hQ false stFail sbL _ hWfL hPtL hPoolLeL hPoolFinL
+                      ((cardDfsFullMem_iff_expMem stFail hPtL sbL _).mpr
+                        (by unfold CardDfsExpMem; dsimp only [stFail]; framecalc))
+                      (fun h => nomatch h)
+              clear hJ
+              sym =>
+                fsteps_nogrp
+                · tactic =>
+                    have hsp0 : sp.toNat = 0 := by rw [show sp = 0#64 from by assumption]; rfl
+                    have hplPos : 1 ≤ stL.poolLen.toNat := by
+                      have hlt : (0 : BitVec 64).toNat < stL.poolLen.toNat := by assumption
+                      exact hlt
+                    have hminDF : f64IsFinite stL.minDLo = true :=
+                      (f64IsFinite_iff_expMask stL.minDLo).mpr (by assumption)
+                    rw [hsp0] at hStkInv
+                    let stOk : BwenL0CardStateStruct :=
+                      { stL with cert := { stL.cert with certified := 1#64, errCode := 0#64 } }
+                    exact hQ true stOk sbL _ hWfL hPtL hPoolLeL hPoolFinL
+                      ((cardDfsFullMem_iff_expMem stOk hPtL sbL _).mpr
+                        (by unfold CardDfsExpMem; dsimp only [stOk]; framecalc))
+                      (fun _ => ⟨hplPos, hminDF, hStkInv⟩)
+                all_goals (tactic => exact hExitFail)
         clear hJ
         sym =>
           fsteps_nogrp
@@ -776,6 +794,8 @@ private theorem dfs_root_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
         L0CardStateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
+        1 ≤ st'.poolLen.toNat ∧
+        f64IsFinite st'.minDLo = true ∧
         UnifiedL0TopMPoolInv P lam0 (decodeCardMode flags st0.cardK.toNat) M
           (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat)
           (f64ValRat tol) []) →
@@ -882,20 +902,22 @@ public theorem bwen_l0_card_dfs_core_wp (Γ : Env)
   unfold CardDfsExpMem at hm0
   sym =>
     fsteps_nogrp
-    fstep
     ftactic =>
-      have hJli1 : ∀ (li1 : BitVec 64), J (li1, ()) mem := by
-        intro li1
-        refine hJ (li1, ()) mem ?_
-        clear hJ
-        sym =>
-          fsteps_nogrp
-          fstep
-          ftactic =>
-            have hJli2 : ∀ (li2 : BitVec 64), J (li2, ()) mem := by
-              intro li2
-              refine hJ (li2, ()) mem ?_
-              clear hJ
+      refine wp_join_same_uncond (ts := [i64]) (fun _ (_li1, ()) => ?_) ?_
+      rotate_left 1
+      · intro J1 hJ1; sym => fsteps_nogrp
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          refine wp_join_same_uncond (ts := [i64]) (fun _ (_li2, ()) => ?_) ?_
+          rotate_left 1
+          · intro J2 hJ2; sym => fsteps_nogrp
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_join_same_uncond (ts := [i64]) (fun _ (_li3, ()) => ?_) ?_
+              rotate_left 1
+              · intro J3 hJ3; sym => fsteps_nogrp
               sym =>
                 fstep
                 ftactic =>
@@ -1132,10 +1154,6 @@ public theorem bwen_l0_card_dfs_core_wp (Γ : Env)
                                           unfold L0CardStateMem
                                           exact sep_cast hm2 (by ac_rfl)
                     all_goals (tactic => exact hSkipSeed)
-            clear hJ
-            sym => fsteps_nogrp
-      clear hJ
-      sym => fsteps_nogrp
 
 #assert_std3 bwen_l0_card_dfs_core_wp
 

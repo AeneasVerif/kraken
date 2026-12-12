@@ -578,45 +578,51 @@ public theorem l0_bnb_subtree_opt {m p n_nodes n_leaves : Nat}
     · exact ihR β hβ (consistent_setAssign_fixed1 hcons h0)
 
 /-- **Exhaustive BnB Proof-Tree Global `ℓ₀`-Optimality (`<= std3`):**
-If `P_hi ≥ primalL0Obj P β_best` and node `0` is certified under `fun _ => .undec`, then for
-**EVERY** box-feasible `β ∈ [lo, hi]^p`, `primalL0Obj P β_best - primalL0Obj P β ≤ tol`! -/
+If `β_best` is box-feasible, `P_hi ≥ primalL0Obj P β_best`, and node `0` is certified under
+`fun _ => .undec`, then `β_best` is box-feasible and for **EVERY** box-feasible `β ∈ [lo, hi]^p`,
+`primalL0Obj P β_best - primalL0Obj P β ≤ tol`! -/
 public theorem l0_bnb_tree_global_opt {m p n_nodes n_leaves : Nat}
     (P : L0BwenProb m p) (T : L0ProofTree m p n_nodes n_leaves)
     (β_best : RVec p) (P_hi tol : Rat) (hpos : 0 < n_nodes)
+    (hfeas : P.BoxFeas β_best)
     (hP : P.primalL0Obj β_best ≤ P_hi)
     (hroot : L0CertAt P T P_hi tol ⟨0, hpos⟩ (fun _ => .undec)) :
-    ∀ β : RVec p, P.BoxFeas β → P.primalL0Obj β_best - P.primalL0Obj β ≤ tol := by
-  intro β hβ
+    P.BoxFeas β_best ∧
+      ∀ β : RVec p, P.BoxFeas β → P.primalL0Obj β_best - P.primalL0Obj β ≤ tol := by
+  refine ⟨hfeas, fun β hβ => ?_⟩
   have hsub := l0_bnb_subtree_opt hroot β hβ (consistent_all_undec β)
   grind
 
 /-! ## 3. In-Place DFS Open-Stack Partition Invariant & Leaf Completeness -/
 
 /-- In-place DFS open-stack partition invariant for a direct verified `ℓ₀` BnB solver:
+- `β_best` is box-feasible (`P.BoxFeas β_best`);
 - `P_hi` is a valid upper bound on the incumbent `β_best`;
 - Every box-feasible `β` either lies in some open node on `stack`, or is already certified
   within `tol` of `P_hi` (`P_hi - primalL0Obj P β ≤ tol`). -/
 @[expose] public def OpenStackInv {m p : Nat} (P : L0BwenProb m p)
     (β_best : RVec p) (P_hi tol : Rat) (stack : List (Fin p → NodeState)) : Prop :=
-  P.primalL0Obj β_best ≤ P_hi ∧
+  P.BoxFeas β_best ∧ P.primalL0Obj β_best ≤ P_hi ∧
     ∀ β : RVec p, P.BoxFeas β →
       (∃ a ∈ stack, Consistent a β) ∨ P_hi - P.primalL0Obj β ≤ tol
 
 /-- Initial stack `[fun _ => .undec]` satisfies `OpenStackInv`. -/
 public theorem l0_dfs_stack_init {m p : Nat} (P : L0BwenProb m p)
-    (β_best : RVec p) (P_hi tol : Rat) (hP : P.primalL0Obj β_best ≤ P_hi) :
+    (β_best : RVec p) (P_hi tol : Rat)
+    (hfeas : P.BoxFeas β_best) (hP : P.primalL0Obj β_best ≤ P_hi) :
     OpenStackInv P β_best P_hi tol [fun _ => .undec] := by
-  refine ⟨hP, fun β _ => Or.inl ⟨fun _ => .undec, by simp, consistent_all_undec β⟩⟩
+  refine ⟨hfeas, hP, fun β _ => Or.inl ⟨fun _ => .undec, by simp, consistent_all_undec β⟩⟩
 
-/-- Tightening the incumbent (`P_hi_new ≤ P_hi` with `primalL0Obj P β_new ≤ P_hi_new`)
-preserves `OpenStackInv`. -/
+/-- Tightening the incumbent to a box-feasible `β_new` (`P_hi_new ≤ P_hi` with
+`primalL0Obj P β_new ≤ P_hi_new`) preserves `OpenStackInv`. -/
 public theorem l0_dfs_stack_incumbent_update {m p : Nat} {P : L0BwenProb m p}
     {β_best β_new : RVec p} {P_hi P_hi_new tol : Rat} {stack : List (Fin p → NodeState)}
     (hinv : OpenStackInv P β_best P_hi tol stack)
+    (hfeas : P.BoxFeas β_new)
     (hPnew : P.primalL0Obj β_new ≤ P_hi_new) (hle : P_hi_new ≤ P_hi) :
     OpenStackInv P β_new P_hi_new tol stack := by
-  refine ⟨hPnew, fun β hβ => ?_⟩
-  rcases hinv.2 β hβ with hopen | hcert
+  refine ⟨hfeas, hPnew, fun β hβ => ?_⟩
+  rcases hinv.2.2 β hβ with hopen | hcert
   · exact Or.inl hopen
   · exact Or.inr (by grind)
 
@@ -627,8 +633,8 @@ public theorem l0_dfs_stack_prune {m p : Nat} {P : L0BwenProb m p}
     (hinv : OpenStackInv P β_best P_hi tol (a :: rest))
     (θ : RVec m) (hprune : P_hi - P.nodeDualObj a θ ≤ tol) :
     OpenStackInv P β_best P_hi tol rest := by
-  refine ⟨hinv.1, fun β hβ => ?_⟩
-  rcases hinv.2 β hβ with ⟨b, hb, hcons⟩ | hcert
+  refine ⟨hinv.1, hinv.2.1, fun β hβ => ?_⟩
+  rcases hinv.2.2 β hβ with ⟨b, hb, hcons⟩ | hcert
   · simp only [List.mem_cons] at hb
     rcases hb with rfl | hrest
     · have hw := P.l0_node_weak_duality hβ hcons θ
@@ -644,8 +650,8 @@ public theorem l0_dfs_stack_screen {m p : Nat} {P : L0BwenProb m p}
     (hinv : OpenStackInv P β_best P_hi tol (a :: rest))
     (htol : 0 ≤ tol) (θ : RVec m) (hG : P_hi - P.nodeDualObj a θ ≤ G) :
     OpenStackInv P β_best P_hi tol (P.screenAssign a θ G :: rest) := by
-  refine ⟨hinv.1, fun β hβ => ?_⟩
-  rcases hinv.2 β hβ with ⟨b, hb, hcons⟩ | hcert
+  refine ⟨hinv.1, hinv.2.1, fun β hβ => ?_⟩
+  rcases hinv.2.2 β hβ with ⟨b, hb, hcons⟩ | hcert
   · simp only [List.mem_cons] at hb
     rcases hb with rfl | hrest
     · by_cases hU : P.primalL0Obj β ≤ P_hi
@@ -667,8 +673,8 @@ public theorem l0_dfs_stack_screen_partial {m p : Nat} {P : L0BwenProb m p}
       (a j = .undec ∧ a' j = .fixed0 ∧ P.conjCoord j (P.xtVec θ j) + G < P.lam0 j) ∨
       (a j = .undec ∧ a' j = .fixed1 ∧ P.lam0 j + G < P.conjCoord j (P.xtVec θ j))) :
     OpenStackInv P β_best P_hi tol (a' :: rest) := by
-  refine ⟨hinv.1, fun β hβ => ?_⟩
-  rcases hinv.2 β hβ with ⟨b, hb, hcons⟩ | hcert
+  refine ⟨hinv.1, hinv.2.1, fun β hβ => ?_⟩
+  rcases hinv.2.2 β hβ with ⟨b, hb, hcons⟩ | hcert
   · simp only [List.mem_cons] at hb
     rcases hb with rfl | hrest
     · by_cases hU : P.primalL0Obj β ≤ P_hi
@@ -693,8 +699,8 @@ public theorem l0_dfs_stack_branch {m p : Nat} {P : L0BwenProb m p}
     (hinv : OpenStackInv P β_best P_hi tol (a :: rest)) (j : Fin p) :
     OpenStackInv P β_best P_hi tol
       (setAssign a j .fixed0 :: setAssign a j .fixed1 :: rest) := by
-  refine ⟨hinv.1, fun β hβ => ?_⟩
-  rcases hinv.2 β hβ with ⟨b, hb, hcons⟩ | hcert
+  refine ⟨hinv.1, hinv.2.1, fun β hβ => ?_⟩
+  rcases hinv.2.2 β hβ with ⟨b, hb, hcons⟩ | hcert
   · simp only [List.mem_cons] at hb
     rcases hb with rfl | hrest
     · by_cases h0 : β j = 0
@@ -703,15 +709,17 @@ public theorem l0_dfs_stack_branch {m p : Nat} {P : L0BwenProb m p}
     · exact Or.inl ⟨b, by simp [hrest], hcons⟩
   · exact Or.inr hcert
 
-/-- When the DFS open stack becomes empty, `β_best` is globally `tol`-optimal over the box! -/
+/-- When the DFS open stack becomes empty, `β_best` is box-feasible and globally `tol`-optimal
+over the box! -/
 public theorem l0_dfs_stack_empty_global_opt {m p : Nat} {P : L0BwenProb m p}
     {β_best : RVec p} {P_hi tol : Rat}
     (hinv : OpenStackInv P β_best P_hi tol []) :
-    ∀ β : RVec p, P.BoxFeas β → P.primalL0Obj β_best - P.primalL0Obj β ≤ tol := by
-  intro β hβ
-  rcases hinv.2 β hβ with ⟨_, hmem, _⟩ | hcert
+    P.BoxFeas β_best ∧
+      ∀ β : RVec p, P.BoxFeas β → P.primalL0Obj β_best - P.primalL0Obj β ≤ tol := by
+  refine ⟨hinv.1, fun β hβ => ?_⟩
+  rcases hinv.2.2 β hβ with ⟨_, hmem, _⟩ | hcert
   · simp at hmem
-  · have hP := hinv.1; grind
+  · have hP := hinv.2.1; grind
 
 /-- Leaf `BWEN` subproblem induced by a complete assignment (`assign j ≠ .undec` for all `j`):
 `fixed0` coordinates are pinned to `[0, 0]`, `fixed1` coordinates retain `[lo j, hi j]`. -/

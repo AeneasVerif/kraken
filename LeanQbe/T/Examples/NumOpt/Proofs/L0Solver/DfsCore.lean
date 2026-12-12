@@ -373,16 +373,31 @@ private theorem stackBytesValid_push2 {p stride sp : Nat}
       subst hk3; rw [hc0s j]; exact hc0V j
 
 private theorem dfs_leaf_iters_eq (flags : BitVec 64) :
-    (if (flags >>> 16#64) = 0#64 then 256#64 else flags >>> 16#64).toNat =
+    let li1 : BitVec 64 := if (flags >>> 16#64) = 0#64 then 256#64 else flags >>> 16#64
+    (if (4096#64 : BitVec 64).ult li1 then 4096#64 else li1).toNat =
       l0VsolvEffLeafIters flags := by
-  unfold l0VsolvEffLeafIters l0VsolvDefLeafIters
+  unfold l0VsolvEffLeafIters l0VsolvDefLeafIters l0VsolvMaxLeafIters
   have hsh : (flags >>> 16#64) = (flags >>> 16) := rfl
-  rw [hsh]; split <;> rfl
+  dsimp only
+  rw [hsh]
+  by_cases h0 : (flags >>> 16) = 0#64
+  · simp [h0]
+  · simp only [h0, ↓reduceIte]
+    by_cases hgt : (4096#64 : BitVec 64).ult (flags >>> 16)
+    · simp only [hgt, ↓reduceIte]
+      have hlt : 4096 < (flags >>> 16).toNat := by simpa [BitVec.ult] using hgt
+      change 4096 = min (flags >>> 16).toNat 4096
+      omega
+    · simp only [hgt, Bool.false_eq_true, ↓reduceIte]
+      have hle : (flags >>> 16).toNat ≤ 4096 := by
+        have : ¬(4096 < (flags >>> 16).toNat) := by simpa [BitVec.ult] using hgt
+        omega
+      omega
 
 /-! ## 2. Structural Sub-ASTs (`c0_subexpr!`) for the DFS Phases -/
 
 private c0_subexpr! dfsLoopSub from bwen_l0_vsolv_dfs_core_body at
-  [to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzF,
+  [to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzF,
    to_call "bwen_l0_vsolv_leaf_primal_upper", callSkip 1, to_jnz 1, jnzT]
 
 private c0_subexpr! dfsIncSub from dfsLoopSub at
@@ -1991,7 +2006,44 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       refine wp_join_same (ts := [i64])
+        (fun (li1, ()) => li1 = if (flags >>> 16#64) = 0#64 then 256#64 else flags >>> 16#64)
+        ?_ ?_
+      rotate_left 1
+      · intro Jli1 hJli1
+        sym =>
+          fsteps_nogrp
+          · tactic =>
+              have h0 : (flags >>> 16#64) = 0#64 := by assumption
+              simp [h0]
+          · tactic =>
+              have hne : (flags >>> 16#64) ≠ 0#64 := by assumption
+              change flags >>> 16#64 = _
+              rw [ite_eq_right hne]
+      rintro Jli1 ⟨li1, ⟨⟩⟩ hLi1Eq
+      refine wp_join_same (ts := [i64])
         (fun (leafIters, ()) => leafIters.toNat = l0VsolvEffLeafIters flags) ?_ ?_
+      rotate_left 1
+      · intro Jli hJli
+        sym =>
+          fsteps_nogrp
+          · tactic =>
+              have hgt : (4096#64 : BitVec 64).ult li1 = true := by
+                have hlt : 4096 < li1.toNat := by assumption
+                simpa [BitVec.ult] using hlt
+              have h := dfs_leaf_iters_eq flags
+              dsimp only at h
+              rw [← hLi1Eq, hgt] at h
+              simpa using h
+          · tactic =>
+              have hng : (4096#64 : BitVec 64).ult li1 = false := by
+                have hle : ¬(4096 < li1.toNat) := by assumption
+                cases h : (4096#64 : BitVec 64).ult li1
+                · rfl
+                · exfalso; exact hle (by simpa [BitVec.ult] using h)
+              have h := dfs_leaf_iters_eq flags
+              dsimp only at h
+              rw [← hLi1Eq, hng] at h
+              simpa using h
       · rintro Jli ⟨leafIters, ⟨⟩⟩ hLeafItersEq
         refine wp_loop_inv (ts := [i64])
           (fun (j, ()) m1 =>
@@ -2121,7 +2173,7 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
                     2 ^ (P.p + 1) - 1 := by
                   rw [decodeStack_root sb1.stackBs hRootAll, stackPotential_root]; omega
                 sym =>
-                  fsteps_nogrp
+                  fstep
                   ftactic =>
                     exact (dfs_loop_wp (X := X) (flags := flags) (jInit := j) (st1 := st1)
                       hSubHi hPrimalL0 hDualL0 hScreenL0 hPropose
@@ -2132,15 +2184,6 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
                           (fun loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hBud hFl hIt =>
                             hComp ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, hBud, hFl,
                               hLeafItersEq.symm ▸ hIt⟩)))
-      · intro Jli hJli
-        sym =>
-          fsteps_nogrp
-          · tactic =>
-              have h0 : (flags >>> 16#64) = 0#64 := by assumption
-              have h := dfs_leaf_iters_eq flags; rw [ite_eq_left h0] at h; exact h
-          · tactic =>
-              have hne : (flags >>> 16#64) ≠ 0#64 := by assumption
-              have h := dfs_leaf_iters_eq flags; rw [ite_eq_right hne] at h; exact h
 
 #assert_std3 bwen_l0_vsolv_dfs_core_wp
 

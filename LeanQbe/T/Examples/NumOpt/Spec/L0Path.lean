@@ -9,7 +9,7 @@ import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# `NumOpt.Spec.L0Path`: Exact Cardinality & Regularization Paths (`q = 1, ..., Q`)
+# `NumOpt.Spec.L0Path`: Globally-Optimal Cardinality-Capped (`‖β‖₀ ≤ q`) & Regularization Paths
 
 Pure Tier-0 (`Init`-only, `0` Mathlib, `<= std3`) exact theory for cardinality and `λ₀`
 regularization paths over `L0BwenProb`:

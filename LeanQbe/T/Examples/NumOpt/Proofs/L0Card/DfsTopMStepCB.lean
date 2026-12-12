@@ -633,8 +633,8 @@ private theorem dfs_stepCD_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               unfold L0CardStateMem at hmNFull
               exact sep_cast hmNFull (by ac_rfl)
             refine head_wp_call
-              (vs := (probPtr, lam0Ptr, stPtr, uVal, leafIters, ())) rfl
-              (hPropose (probPtr, lam0Ptr, stPtr, uVal, leafIters, ()) mN _ X
+              (vs := (probPtr, lam0Ptr, stPtr, uVal, leafIters, tol, ())) rfl
+              (hPropose (probPtr, lam0Ptr, stPtr, uVal, leafIters, tol, ()) mN _ X
                 ⟨ps, pb, P, lam0, lam0Ws, sbN.betaCandWs, sbN.thetaCandWs, sbN.rCandWs,
                   sbN.curAssignBs, stN, _, hmPropCall, hVal, hL0Val, hlamLen,
                   hWfN.2.2.1, hWfN.2.2.2.1, hWfN.2.2.2.2.1,

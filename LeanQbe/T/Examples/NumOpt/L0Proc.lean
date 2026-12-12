@@ -27,12 +27,14 @@ compatible with both `InterpVM` and closed x86-64 `byteSem` JIT (`LeanQbe.Attest
 - `bwenL0VerifiedSolver_callSpec` & `bwenL0VerifiedSolver_complete_callSpec`
 - `bwenL0VerifiedSolverProc : NativeProc ...`
 - **`l0_vsolv_global_opt_sound`** (`#assert_std3`): returning `1#64` directly proves that the
-  returned `beta_best` in `work[64..64+8*p)` is box-feasible and **globally `tol`-optimal** over
-  EVERY `β ∈ [lo, hi]^p` (`unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ tol`)!
+  returned `beta_best` in `outBs[64..64+8*p)` (`obs.outs = #[outBs]`, under `64 + 8 * P.p ≤ outLen`)
+  is box-feasible and **globally `tol`-optimal** over EVERY `β ∈ [lo, hi]^p`
+  (`unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ tol`)!
 - **`l0_vsolv_global_opt_complete`** (`#assert_std3`): for any strongly-convex `L0L2` instance
-  under `L0CompleteRegime` with `maxNodes ≥ 2^(p+1) - 1`, `tol > l0LeafFpFloor`, and
-  `leafIters ≥ l0LeafIterBound`, **`obs.rc = 1#64` IS GUARANTEED** together with the full global
-  `ℓ₀`-optimality witness!
+  under `L0CompleteRegime` with `2^(P.p + 1) - 1 ≤ l0VsolvEffMaxNodes cws[1]` (hence `P.p ≤ 63` for
+  64-bit `maxNodes`, and `P.p ≤ 15` under default `maxNodes = 0#64`), `tol > l0LeafFpFloor`, and
+  `l0LeafIterBound ≤ l0VsolvEffLeafIters cws[2] ≤ 4096`, **`obs.rc = 1#64` IS GUARANTEED**
+  together with the full global `ℓ₀`-optimality witness bound directly to `outBs`!
 -/
 
 set_option autoImplicit false
@@ -221,24 +223,31 @@ public theorem bwenL0VerifiedSolver_callSpec (workLen outLen : Nat) (hout : outL
   post := bwenL0VerifiedSolverPost outLen
   spec := bwenL0VerifiedSolver_callSpec workLen outLen hout
 
+private theorem bytes64_inj {xs ys : List (BitVec 64)} (h : bytes64 xs = bytes64 ys) :
+    xs = ys :=
+  bytesOf64_inj ((bytesOf_i64_eq_bytes64 xs).trans (h.trans (bytesOf_i64_eq_bytes64 ys).symm))
+
 /-- **Master Direct Verified `ℓ₀` BnB Global Optimality Soundness Theorem (`<= std3`):**
-Whenever `(bwenL0VerifiedSolverProc workLen outLen hout).Returns ins obs` with `obs.rc = 1#64`,
-the decoded `cfg` words `cws` bind `tolBit = cws[0]` and `lam0 j = cws[3 + j]`, the certified
-output header `ows` binds `ows[0] = 1#64` and `pHiBit = ows[2]`, and the returned `beta_best` in
-`work[64..64+8*p)` is box-feasible and **globally `tol`-optimal** over EVERY box-feasible
-`β ∈ [lo, hi]^p`:
+Whenever `(bwenL0VerifiedSolverProc workLen outLen hout).Returns ins obs` with `obs.rc = 1#64` and
+`bwenOutHdrBytes + 8 * P.p ≤ outLen`, the decoded `cfg` words `cws` bind `tolBit = cws[0]` and
+`lam0 j = cws[3 + j]`, the certified output header `ows` (`outBs.take 64`) binds `ows[0] = 1#64`
+and `pHiBit = ows[2]`, and the returned `beta_best` in `outBs[64..64+8*p)` (`obs.outs = #[outBs]`)
+is box-feasible and **globally `tol`-optimal** over EVERY box-feasible `β ∈ [lo, hi]^p`:
 `unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit`! -/
 public theorem l0_vsolv_global_opt_sound (workLen outLen : Nat) (hout : outLen ≤ workLen)
     {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
     (hret : (bwenL0VerifiedSolverProc workLen outLen hout).Returns ins obs)
     (hrc : obs.rc = 1#64) :
-    ∃ (outBs wb' : List UInt8) (pws cws ows betaWs : List (BitVec 64))
-      (P : UnifiedProb) (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
-      obs.outs = #[outBs] ∧ outBs = wb'.take outLen ∧
-      bytes64 pws = ins[0] ∧ bytes64 cws = ins[1] ∧
-      bytes64 ows = wb'.take bwenOutHdrBytes ∧
-      bytes64 betaWs = (wb'.drop bwenOutHdrBytes).take (8 * P.p) ∧
-      decodeProbWords pws = some P ∧ L0ValidProb P lam0 ∧
+    ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      L0ValidProb P lam0 ∧
       cws.length = 3 + P.p ∧
       cws.getD 0 0#64 = tolBit ∧
       f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
@@ -259,36 +268,49 @@ public theorem l0_vsolv_global_opt_sound (workLen outLen : Nat) (hout : outLen �
   have hpost : bwenL0VerifiedSolverPost outLen ins obs :=
     hret.2 _ (bwenL0VerifiedSolver_callSpec workLen outLen hout)
   obtain ⟨_, outBs, wb', houts, htake, hwit⟩ := hpost
-  obtain ⟨pws, cws, ows, betaWs, P, lam0, tolBit, pHiBit,
+  obtain ⟨pws', cws, ows, betaWs, P', lam0, tolBit, pHiBit,
     hpws, hcws, hows, hbeta, hdec, hl0val, hcwsLen, htolEq, htolF, htolNN,
     hlam0Eq, howsLen, hows0, hows2, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩ := hwit hrc hi
-  exact ⟨outBs, wb', pws, cws, ows, betaWs, P, lam0, tolBit, pHiBit,
-    houts, htake, hpws, hcws, hows, hbeta, hdec, hl0val, hcwsLen, htolEq, htolF, htolNN,
+  have hpEq : pws' = pws := bytes64_inj (hpws.trans hpBytes.symm)
+  rw [hpEq, hdecP, Option.some.injEq] at hdec
+  subst hdec
+  have htakeHdr : outBs.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
+    rw [htake, List.take_take, Nat.min_eq_left (by omega)]
+  have htakeBeta : (outBs.drop bwenOutHdrBytes).take (8 * P.p) =
+      (wb'.drop bwenOutHdrBytes).take (8 * P.p) := by
+    rw [htake, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  exact ⟨outBs, cws, ows, betaWs, lam0, tolBit, pHiBit,
+    houts, hcws, htakeHdr ▸ hows, htakeBeta ▸ hbeta, hl0val, hcwsLen, htolEq, htolF, htolNN,
     hlam0Eq, howsLen, hows0, hows2, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩
 
 /-- **Master Direct Verified `ℓ₀` BnB Code-Level Global MIP Completeness Theorem (`<= std3`):**
 For any strongly-convex `L0L2` instance under `L0CompleteRegime` with sufficient work slab
 (`bwenL0VsolvWorkBytes P.n P.p ≤ workLen`, `workLen % 8 = 0`), node budget
-`2^(P.p + 1) - 1 ≤ l0VsolvEffMaxNodes cws[1]`, tolerance `l0LeafFpFloor R M_lam0 < tol`, and leaf
-CCD sweep cap `l0LeafIterBound R M_lam0 tol ≤ l0VsolvEffLeafIters cws[2]`, whenever
-`(bwenL0VerifiedSolverProc workLen outLen hout).Returns ins obs` with `bwenOutHdrBytes ≤ outLen`
-and the solver header witness `hRun` (ruling out host buffer misalignment), **`obs.rc = 1#64` IS
-GUARANTEED** together with the full global `ℓ₀`-optimality witness over all `2^p` supports! -/
+`2^(P.p + 1) - 1 ≤ l0VsolvEffMaxNodes cws[1]` (note: requires `P.p ≤ 63` for 64-bit `maxNodes`,
+and `P.p ≤ 15` under default `maxNodes = 0#64`, i.e., `65536` nodes), tolerance
+`l0LeafFpFloor R M_lam0 < tol`, and leaf CCD sweep cap
+`l0LeafIterBound R M_lam0 tol ≤ l0VsolvEffLeafIters cws[2] ≤ 4096`, whenever
+`(bwenL0VerifiedSolverProc workLen outLen hout).Returns ins obs` with
+`bwenOutHdrBytes + 8 * P.p ≤ outLen` and the solver header witness `hRun` (ruling out host buffer
+misalignment), **`obs.rc = 1#64` IS GUARANTEED** together with the full global `ℓ₀`-optimality
+witness bound directly to `outBs` (`obs.outs = #[outBs]`) over all `2^p` supports! -/
 public theorem l0_vsolv_global_opt_complete (workLen outLen : Nat) (hout : outLen ≤ workLen)
     {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
     (hret : (bwenL0VerifiedSolverProc workLen outLen hout).Returns ins obs)
-    (houtHdr : bwenOutHdrBytes ≤ outLen)
     (hRun : ∀ outBs, obs.outs = #[outBs] →
       ∃ ows : List (BitVec 64), bytes64 ows = outBs.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64)
     (hPre : BwenL0VsolvCompletePre ins[0] ins[1] workLen) :
     obs.rc = 1#64 ∧
-    ∃ (outBs wb' : List UInt8) (pws cws ows betaWs : List (BitVec 64))
-      (P : UnifiedProb) (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
-      obs.outs = #[outBs] ∧ outBs = wb'.take outLen ∧
-      bytes64 pws = ins[0] ∧ bytes64 cws = ins[1] ∧
-      bytes64 ows = wb'.take bwenOutHdrBytes ∧
-      bytes64 betaWs = (wb'.drop bwenOutHdrBytes).take (8 * P.p) ∧
-      decodeProbWords pws = some P ∧ L0ValidProb P lam0 ∧
+    ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      L0ValidProb P lam0 ∧
       cws.length = 3 + P.p ∧
       cws.getD 0 0#64 = tolBit ∧
       f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
@@ -310,10 +332,10 @@ public theorem l0_vsolv_global_opt_complete (workLen outLen : Nat) (hout : outLe
     hret.2 _ (bwenL0VerifiedSolver_complete_callSpec workLen outLen hout)
   obtain ⟨_, outBs, wb', houts, houtEq, _, hComp⟩ := hpost
   have htakeHdr : outBs.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
-    rw [houtEq, List.take_take, Nat.min_eq_left houtHdr]
+    rw [houtEq, List.take_take, Nat.min_eq_left (by omega)]
   obtain ⟨ows, hows, hne0⟩ := hRun outBs houts
   have hrc : obs.rc = 1#64 := hComp ⟨ows, htakeHdr ▸ hows, hne0⟩ hi hPre
-  exact ⟨hrc, l0_vsolv_global_opt_sound workLen outLen hout hi hret hrc⟩
+  exact ⟨hrc, l0_vsolv_global_opt_sound workLen outLen hout hi hpBytes hdecP houtFit hret hrc⟩
 
 #assert_std3 bwenL0VerifiedSolver_complete_callSpec
 #assert_std3 bwenL0VerifiedSolver_callSpec

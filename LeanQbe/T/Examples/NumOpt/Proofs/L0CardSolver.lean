@@ -19,8 +19,8 @@ meta import LeanQbe.T.Native.Std3Guard
 # `NumOpt.Proofs.L0CardSolver`: Closed 52-Function `ModuleOk` for `bwenL0CardSolverMod`
 
 Reuses `bwenCheckerTableImpl` verbatim for the 39-function Checker prefix (`iv64.h` +
-`bwen_checker.h`) and stitches all 13 unified verified `ℓ₀`-Card / Exact-Path / Rashomon Top-`M`
-solver functions from `Proofs/L0Card/*` into:
+`bwen_checker.h`) and stitches all 13 unified verified `ℓ₀`-Card / Cardinality-Capped Path /
+Rashomon Top-`M` solver functions from `Proofs/L0Card/*` into:
 - `l0CardSolverCert : SegCert bwenCheckerSpecs l0CardSolverFns l0CardSolverSpecs`
 - `bwenL0CardSolverTableImpl`
 - `bwenL0CardSolverModule_ok : ModuleOk bwenL0CardSolverEnv bwenL0CardSolverMod`
@@ -133,7 +133,7 @@ public theorem l0CardSolverCert :
       hSat (by simp [l0CardSolverSpecs]) (by xfree)
   have hProp : Γ.Has "bwen_l0_card_node_propose" bwenL0CardNodeProposeSpec :=
     Env.Sat.has
-      (e := ⟨"bwen_l0_card_node_propose", [i64, i64, i64, i64, i64], [],
+      (e := ⟨"bwen_l0_card_node_propose", [i64, i64, i64, i64, i64, f64], [],
         bwenL0CardNodeProposeSpec, true⟩)
       hSat (by simp [l0CardSolverSpecs]) (by xfree)
   have hDfs : Γ.Has "bwen_l0_card_dfs_core" bwenL0CardDfsCoreSpec :=

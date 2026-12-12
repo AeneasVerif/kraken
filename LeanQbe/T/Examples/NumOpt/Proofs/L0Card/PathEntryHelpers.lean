@@ -1085,12 +1085,12 @@ public theorem pool_valid_of_insert_case {P : UnifiedProb} {lam0 : RVec P.p} {mo
       ⟨fun j => f64ValRat (wbWs.getD j.val 0#64), f64ValRat pHiBit⟩ hBox hCard hObj
       (fun a ha => hdist a (by rw [decodePool_len] at ha; exact ha))
 
-public theorem decodeCardMode_path_step {flags : BitVec 64} (h5 : (flags &&& 5#64) = 0#64)
+public theorem decodeCardMode_path_step {flags : BitVec 64} (h13 : (flags &&& 13#64) = 8#64)
     (q : Nat) : decodeCardMode (flags &&& ~~~8#64) q = .atMost q := by
   unfold decodeCardMode
   have h1 : ((flags &&& ~~~8#64) &&& 1#64) = 0#64 := by
-    rw [BitVec.and_assoc, show (~~~8#64 &&& 1#64 : BitVec 64) = 5#64 &&& 1#64 by decide,
-      ← BitVec.and_assoc, h5]
+    rw [BitVec.and_assoc, show (~~~8#64 &&& 1#64 : BitVec 64) = 13#64 &&& 1#64 by decide,
+      ← BitVec.and_assoc, h13]
     rfl
   rw [h1]; rfl
 

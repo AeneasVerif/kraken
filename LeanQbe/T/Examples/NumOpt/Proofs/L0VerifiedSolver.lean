@@ -176,7 +176,8 @@ public theorem l0VerifiedSolverCert :
     SpecEntry.Impl.of (bwen_l0_vsolv_leaf_dual_lower_wp Γ hUp hDn hHalfConj),
     SpecEntry.Impl.of (bwen_l0_vsolv_refresh_res_wp Γ),
     SpecEntry.Impl.of (bwen_l0_vsolv_leaf_ccd_wp Γ hRefr),
-    SpecEntry.Impl.of (bwen_l0_vsolv_leaf_certify_wp Γ hUp hLeafCcd hLeafPrim hLeafDual),
+    SpecEntry.Impl.of (bwen_l0_vsolv_leaf_certify_wp Γ hUp hPrimL0 hDualL0
+      hLeafCcd hLeafPrim hLeafDual),
     SpecEntry.Impl.of (bwen_l0_vsolv_dfs_core_wp Γ hSubHi hPrimL0 hDualL0 hScreenL0 hProp
       hLeafPrim hLeafCert),
     SpecEntry.Impl.of (bwen_l0_vsolv_solve_and_check_bytes_wp Γ hParse hWorkBytes hValL0 hDfs),

@@ -289,18 +289,21 @@ def BwenL0CardBytesWitness (probBytes cfgBytes workOut : List UInt8) : Prop :=
       f64ValRat (cws.getD (4 + j.val) 0#64) = lam0 j) ∧
     ows.length = 8 ∧
     ows.getD 0 0#64 = 1#64 ∧
+    f64IsFinite (ows.getD 1 0#64) = true ∧
+    f64IsFinite (ows.getD 2 0#64) = true ∧
+    f64IsFinite (ows.getD 3 0#64) = true ∧
     ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧
     ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
     pHiWs.length = poolM ∧
     pBetaWs.length = poolM * P.p ∧
-    poolLen ≤ poolM ∧
+    1 ≤ poolLen ∧ poolLen ≤ poolM ∧
     PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
     let mode := decodeCardMode flagsBit kBit.toNat
     let pool := decodePool P.p pHiWs pBetaWs poolLen
     UnifiedL0TopMPoolInv P lam0 mode poolM pool (f64ValRat tolBit) []
 
-/-- Byte-level certified Exact Cardinality Path (`q = 1..Q`) witness for
-`bwen_l0_card_path_bytes` (Extension 2, ALL wire bindings explicitly preserved!). -/
+/-- Byte-level certified Globally-Optimal Cardinality-Capped Path (`‖β‖₀ ≤ q`, `q = 1..Q`) witness
+for `bwen_l0_card_path_bytes` (Extension 2, ALL wire bindings explicitly preserved!). -/
 def BwenL0CardPathBytesWitness (probBytes cfgBytes workOut : List UInt8) : Prop :=
   ∃ (pws cws ows pHiWs pBetaWs : List (BitVec 64)) (P : UnifiedProb) (lam0 : RVec P.p)
     (tolBit maxNodesBit flagsBit qBit : BitVec 64) (Q : Nat),
@@ -317,7 +320,7 @@ def BwenL0CardPathBytesWitness (probBytes cfgBytes workOut : List UInt8) : Prop 
     cws.getD 2 0#64 = flagsBit ∧
     cws.getD 3 0#64 = qBit ∧
     f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
-    (flagsBit &&& 5#64) = 0#64 ∧
+    (flagsBit &&& 13#64) = 8#64 ∧
     ((flagsBit >>> 8) &&& 255#64) = 1#64 ∧
     Q = qBit.toNat ∧ 1 ≤ Q ∧ Q ≤ P.p ∧
     (∀ j : Fin P.p,
@@ -563,8 +566,8 @@ def bwenL0CardScreenNodeSpec : Spec [i64, i64, i64, i64, f64, f64] [i64] :=
         Q (cnt, ()) m'
 
 /-- Pure memory-safety WP spec for the untrusted node/leaf proposal helper. -/
-def bwenL0CardNodeProposeSpec : Spec [i64, i64, i64, i64, i64] [] :=
-  fun (probPtr, lam0Ptr, stPtr, _uBV, _sweepsBV, ()) m Q _ =>
+def bwenL0CardNodeProposeSpec : Spec [i64, i64, i64, i64, i64, f64] [] :=
+  fun (probPtr, lam0Ptr, stPtr, _uBV, _sweepsBV, _tolBV, ()) m Q _ =>
     ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb) (lam0 : RVec P.p)
       (lam0Ws betaCandWs thetaCandWs rCandWs : List (BitVec 64)) (curBs : List (BitVec 8))
       (st0 : BwenL0CardStateStruct) (R : Mem 64 → Prop),
@@ -615,6 +618,8 @@ def bwenL0CardDfsCoreSpec : Spec [i64, i64, i64, f64, i64, i64] [.bool] :=
         PoolWordsFinite P.p st'.poolLen.toNat sb'.poolPHiWs sb'.poolBetaWs →
         (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆ L0CardStateMem stPtr st' sb' ⋆ R) m' →
         (ok = true →
+          1 ≤ st'.poolLen.toNat ∧
+          f64IsFinite st'.minDLo = true ∧
           UnifiedL0TopMPoolInv P lam0 (decodeCardMode flagsBit st0.cardK.toNat) M
             (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat)
             (f64ValRat tolBit) []) →
@@ -676,7 +681,7 @@ def l0CardSolverSpecs : List SpecEntry :=
      bwenL0CardNodeDualLowerSpec, true⟩,
    ⟨"bwen_l0_card_screen_node", [i64, i64, i64, i64, f64, f64], [i64],
      bwenL0CardScreenNodeSpec, true⟩,
-   ⟨"bwen_l0_card_node_propose", [i64, i64, i64, i64, i64], [],
+   ⟨"bwen_l0_card_node_propose", [i64, i64, i64, i64, i64, f64], [],
      bwenL0CardNodeProposeSpec, true⟩,
    ⟨"bwen_l0_card_dfs_core", [i64, i64, i64, f64, i64, i64], [.bool],
      bwenL0CardDfsCoreSpec, true⟩,
