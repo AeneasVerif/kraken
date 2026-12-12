@@ -4,7 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsBn
+public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
+import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsCommon
+import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsI128
+import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsBn
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
@@ -16,9 +19,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_cmp
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_add
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_mul
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.Linarith.LfkProofs`: Top-Level WP Proofs & `lfkModule_ok` for `LFK1`
@@ -31,18 +31,14 @@ Proves:
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
-set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.GrindCheckers
 
 /-! ## 1. Bit-Packing, Arithmetic & Workspace Helpers -/
@@ -1068,7 +1064,7 @@ private theorem lfk_accum_bn_init_inv {probPtr certPtr workPtr : BitVec 64}
 /-! ## 2. `lfk_accum_bn_wp` -/
 
 /-- `lfk_accum_bn` satisfies `lfkAccumBnSpec`. -/
-public theorem lfk_accum_bn_wp (Γ : Env)
+private theorem lfk_accum_bn_wp (Γ : Env)
     (hZero : Γ.Has "bn_zero" bnZeroSpec)
     (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     (hHyp : Γ.Has "lfk_accum_hyp_bn" lfkAccumHypBnSpec)
@@ -1350,7 +1346,7 @@ private theorem lfk_check_words_bn_step {Γ : Env}
     wp_unfold; exact hQ rc wws' m' hwl' hm' hrc
 
 /-- `lfk_check_words` satisfies `lfkCheckWordsSpec`. -/
-public theorem lfk_check_words_wp (Γ : Env)
+private theorem lfk_check_words_wp (Γ : Env)
     (hI128 : Γ.Has "lfk_accum_i128" lfkAccumI128Spec)
     (hBn : Γ.Has "lfk_accum_bn" lfkAccumBnSpec) :
     ∀ xs m Q X, lfkCheckWordsSpec xs m Q X → Func.wp Γ lfk_check_words_body xs m Q X := by
@@ -1450,7 +1446,8 @@ public theorem lfk_check_bytes_wp (Γ : Env)
     rw [array64_eq_bytes probPtr pws (mul8_le_2p64 hpws_lt58),
       array64_eq_bytes certPtr cws (mul8_le_2p64 hcws_lt58),
       array64_eq_bytes workPtr wws (mul8_le_2p64 hwws_lt58), hpbEq, hcbEq, hwbEq]
-    exact sep_cast hm_sp (by ac_rfl)
+    rw [sep_assoc, sep_assoc (bytes workPtr (List.take (8 * wn) wb)), ← sep_assoc] at hm_sp
+    exact hm_sp
   have hdiv8 : ∀ (bv : BitVec 64) (n : Nat),
       bv.toNat = n → (bv >>> (3 : BitVec 64)).toNat = n / 8 :=
     fun bv n h => by
@@ -1486,7 +1483,8 @@ public theorem lfk_check_bytes_wp (Γ : Env)
       rw [array64_eq_bytes probPtr pws (mul8_le_2p64 hpws_lt58),
         array64_eq_bytes certPtr cws (mul8_le_2p64 hcws_lt58),
         array64_eq_bytes workPtr wws' (mul8_le_2p64 hwws'_lt58), hpbEq, hcbEq] at hm_out
-      exact sep_cast hm_out (by ac_rfl)
+      rw [sep_assoc, ← sep_assoc (bytes workPtr (bytes64 wws')), ← sep_assoc] at hm_out
+      exact hm_out
     exact hQ rc wb' m' hwb'len hm_fin fun h1 => ⟨pws, hpbEq, hrc h1⟩
 
 /-! ## 4. Verified Self-Contained Module (`lfkModule_ok`) -/
