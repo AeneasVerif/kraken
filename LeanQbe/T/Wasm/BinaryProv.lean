@@ -169,10 +169,12 @@ private theorem reader_zero_toList (xs : List UInt8) :
 private theorem takeDrop_append :
     ∀ (pre acc suf : List UInt8),
       takeDrop pre.length acc (pre ++ suf) = .ok (acc.reverse ++ pre, suf)
-  | [], acc, suf => by simp [takeDrop]
+  | [], acc, suf => by
+    dsimp only [List.length_nil, List.nil_append, takeDrop]; rw [List.append_nil]
   | b :: pre, acc, suf => by
-    simpa [takeDrop, List.reverse_cons, List.append_assoc] using
-      takeDrop_append pre (b :: acc) suf
+    dsimp only [List.length_cons, List.cons_append, takeDrop]
+    rw [takeDrop_append pre (b :: acc) suf, List.reverse_cons, List.append_assoc,
+      List.singleton_append]
 
 private theorem takeDrop_exact (pre suf : List UInt8) :
     takeDrop pre.length [] (pre ++ suf) = .ok (pre, suf) :=
@@ -280,23 +282,14 @@ private theorem decodeLeafInstrL_toRaw {opByte : UInt8} {xs rest : List UInt8} {
       | some t => rcases t with ⟨_, _⟩; rw [hs] at h; exact map_isLeaf (fun _ => rfl) h
       | none =>
         rw [hs] at h; dsimp only at h
-        refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h
-        refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h
-        refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h
-        refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h
-        refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h
-        refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h
-        refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h
-        refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h
+        repeat (refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h)
         refine ite_isLeaf ?_ ?_ h
         · intro h
           obtain ⟨_, _, h⟩ := except_bind_ok h; obtain ⟨_, _, h⟩ := except_bind_ok h
           obtain ⟨_, _, h⟩ := except_bind_ok h
           rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, _⟩; rfl
         · intro h
-          refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h
-          refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h
-          refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h
+          repeat (refine ite_isLeaf (map_isLeaf fun _ => rfl) ?_ h; intro h)
           refine ite_isLeaf ?_ (fun h => by cases h) h; intro h
           obtain ⟨_, _, h⟩ := except_bind_ok h
           refine ite_isLeaf ?_ (ite_isLeaf (map_isLeaf fun _ => rfl) (fun h => by cases h)) h
@@ -588,33 +581,33 @@ private theorem decodeSectionsLoopLG_sections5 {ι φ : Type} (allowExt : Bool) 
   have s1 (f rest) : decodeSectionsLoopLG allowExt ops mkFn (f + 1)
       (frameSection 1 l1 p1 ++ rest) {} = decodeSectionsLoopLG allowExt ops mkFn f rest a1 := by
     dsimp only [frameSection, List.cons_append, decodeSectionsLoopLG]
-    refine peel_sec_header hl1 hp1Lt ?_
-    change Except.bind (Except.map _ (decodeTypeSectionL p1)) _ = _; rw [hsec1]; rfl
+    exact peel_sec_header hl1 hp1Lt
+      (by change Except.bind (Except.map _ (decodeTypeSectionL p1)) _ = _; rw [hsec1]; rfl)
   have s3 (f rest) : decodeSectionsLoopLG allowExt ops mkFn (f + 1)
       (frameSection 3 l3 p3 ++ rest) a1 = decodeSectionsLoopLG allowExt ops mkFn f rest a3 := by
     dsimp only [frameSection, List.cons_append, decodeSectionsLoopLG]
-    refine peel_sec_header hl3 hp3Lt ?_
-    change Except.bind (Except.map _ (decodeFuncSectionL p3)) _ = _; rw [hsec3]; rfl
+    exact peel_sec_header hl3 hp3Lt
+      (by change Except.bind (Except.map _ (decodeFuncSectionL p3)) _ = _; rw [hsec3]; rfl)
   have s5 (f rest) : decodeSectionsLoopLG allowExt ops mkFn (f + 1)
       (frameSection 5 l5 p5 ++ rest) a3 = decodeSectionsLoopLG allowExt ops mkFn f rest a5 := by
     dsimp only [frameSection, List.cons_append, decodeSectionsLoopLG]
-    refine peel_sec_header hl5 hp5Lt ?_
-    change Except.bind (Except.map _ (decodeMemorySectionL p5)) _ = _; rw [hsec5]; rfl
+    exact peel_sec_header hl5 hp5Lt
+      (by change Except.bind (Except.map _ (decodeMemorySectionL p5)) _ = _; rw [hsec5]; rfl)
   have s7 (f rest) : decodeSectionsLoopLG allowExt ops mkFn (f + 1)
       (frameSection 7 l7 p7 ++ rest) a5 = decodeSectionsLoopLG allowExt ops mkFn f rest a7 := by
     dsimp only [frameSection, List.cons_append, decodeSectionsLoopLG]
-    refine peel_sec_header hl7 hp7Lt ?_
-    change Except.bind (Except.map _
-      (decodeExportSectionL tis.length 0 (if memory.isSome then 1 else 0) 0 p7)) _ = _
-    rw [hsec7]; rfl
+    exact peel_sec_header hl7 hp7Lt (by
+      change Except.bind (Except.map _
+        (decodeExportSectionL tis.length 0 (if memory.isSome then 1 else 0) 0 p7)) _ = _
+      rw [hsec7]; rfl)
   have s10 (f rest) : decodeSectionsLoopLG allowExt ops mkFn (f + 1)
       (frameSection 10 l10 p10 ++ rest) a7 =
       decodeSectionsLoopLG allowExt ops mkFn f rest a10 := by
     dsimp only [frameSection, List.cons_append, decodeSectionsLoopLG]
-    refine peel_sec_header hl10 hp10Lt ?_
-    change Except.bind (Except.map _
-      (decodeCodeSectionLG ops mkFn tis.length types tis exps p10)) _ = _
-    rw [hsec10]; rfl
+    exact peel_sec_header hl10 hp10Lt (by
+      change Except.bind (Except.map _
+        (decodeCodeSectionLG ops mkFn tis.length types tis exps p10)) _ = _
+      rw [hsec10]; rfl)
   rw [s1, s3, s5, s7, s10]
   cases fuel <;> (
     dsimp only [decodeSectionsLoopLG, a10, Bool.not]
@@ -688,14 +681,11 @@ private theorem scanRawInstr_of_coreClean (fnParams : Array (List WValTy))
     ∃ called', scanRawInstr #[] fnParams maxWasmParams i.toRaw emptyFnNormStats called =
       .ok (emptyFnNormStats, called') := by
   cases i with
-  | block bt body => cases bt with
+  | block bt body | loop bt body => cases bt with
     | func _ => cases hclean
     | empty | val _ | inline _ =>
-      rw [toRaw_block]; exact scanRawSeq_of_coreClean fnParams hAllLe body called hclean
-  | loop bt body => cases bt with
-    | func _ => cases hclean
-    | empty | val _ | inline _ =>
-      rw [toRaw_loop]; exact scanRawSeq_of_coreClean fnParams hAllLe body called hclean
+      first | rw [toRaw_block] | rw [toRaw_loop]
+      exact scanRawSeq_of_coreClean fnParams hAllLe body called hclean
   | if_ bt tb eb => cases bt with
     | func _ => cases hclean
     | empty | val _ | inline _ =>
@@ -743,17 +733,11 @@ private theorem rewriteRawInstr_of_coreClean (maxP : Nat) (spSlot : UInt32)
     rewriteRawInstr maxP spSlot rawTypes fnParams #[] 0 spT i64T i32B i64B none 0
       i.toRaw acc typesArr = .ok (acc.push i, typesArr) := by
   cases i with
-  | block bt body => cases bt with
+  | block bt body | loop bt body => cases bt with
     | func _ => cases hclean
     | empty | val _ | inline _ =>
-      rw [toRaw_block]; dsimp only [rewriteRawInstr, remapBlockTy, Bind.bind, Except.bind]
-      rw [rewriteRawSeq_of_coreClean maxP spSlot rawTypes fnParams spT i64T i32B i64B hAllLe
-        body #[] typesArr hclean]
-      dsimp only [Except.bind]; rw [Array.empty_append, List.toList_toArray]
-  | loop bt body => cases bt with
-    | func _ => cases hclean
-    | empty | val _ | inline _ =>
-      rw [toRaw_loop]; dsimp only [rewriteRawInstr, remapBlockTy, Bind.bind, Except.bind]
+      first | rw [toRaw_block] | rw [toRaw_loop]
+      dsimp only [rewriteRawInstr, remapBlockTy, Bind.bind, Except.bind]
       rw [rewriteRawSeq_of_coreClean maxP spSlot rawTypes fnParams spT i64T i32B i64B hAllLe
         body #[] typesArr hclean]
       dsimp only [Except.bind]; rw [Array.empty_append, List.toList_toArray]

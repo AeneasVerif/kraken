@@ -15,8 +15,6 @@ Proves `Wf` preservation across all scalar, control, memory, and function emitte
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Wasm
 
 /-! ## Well-Formedness (`Wf`) Preservation -/
@@ -51,9 +49,10 @@ theorem emitPopcnt_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
     Wf G D (emitPopcnt w x₁ k₁) (emitPopcnt w x₂ k₂) := by
   cases w <;> exact emitPopcntCore_wf _ _ _ _ _ _ hx hk
 
-theorem emitUnOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
-    (retTys : List WValTy) {f₁ : Arg V₁ T.i64} {f₂ : Arg V₂ T.i64} (hf : ArgRel G T.i64 f₁ f₂)
-    (w : WValTy) (op : WUnOp) {x₁ : Arg V₁ w.toTy} {x₂ : Arg V₂ w.toTy} (hx : ArgRel G w.toTy x₁ x₂)
+public theorem emitUnOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+    {D : Ctx L₁ L₂} (retTys : List WValTy) {f₁ : Arg V₁ T.i64} {f₂ : Arg V₂ T.i64}
+    (hf : ArgRel G T.i64 f₁ f₂) (w : WValTy) (op : WUnOp)
+    {x₁ : Arg V₁ w.toTy} {x₂ : Arg V₂ w.toTy} (hx : ArgRel G w.toTy x₁ x₂)
     {k₁ : Arg V₁ w.toTy → Expr V₁ L₁ (wasmRetSig retTys)}
     {k₂ : Arg V₂ w.toTy → Expr V₂ L₂ (wasmRetSig retTys)}
     (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂, ArgRel G' w.toTy y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) :
@@ -75,9 +74,10 @@ theorem emitDivRemCore_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
   cases signed <;> cases trapOvf <;>
     dsimp only [emitDivRemCore] <;> wasm_wf! <;> try wasm_ret hk
 
-theorem emitBinOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
-    (retTys : List WValTy) {f₁ : Arg V₁ T.i64} {f₂ : Arg V₂ T.i64} (hf : ArgRel G T.i64 f₁ f₂)
-    (w : WValTy) (op : WBinOp) {a₁ b₁ : Arg V₁ w.toTy} {a₂ b₂ : Arg V₂ w.toTy}
+public theorem emitBinOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+    {D : Ctx L₁ L₂} (retTys : List WValTy) {f₁ : Arg V₁ T.i64} {f₂ : Arg V₂ T.i64}
+    (hf : ArgRel G T.i64 f₁ f₂) (w : WValTy) (op : WBinOp)
+    {a₁ b₁ : Arg V₁ w.toTy} {a₂ b₂ : Arg V₂ w.toTy}
     (ha : ArgRel G w.toTy a₁ a₂) (hb : ArgRel G w.toTy b₁ b₂)
     {k₁ : Arg V₁ w.toTy → Expr V₁ L₁ (wasmRetSig retTys)}
     {k₂ : Arg V₂ w.toTy → Expr V₂ L₂ (wasmRetSig retTys)}
@@ -154,7 +154,7 @@ theorem emitSelectFlag_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂, SValRel G' y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) :
     Wf G D (emitSelectFlag t₁ c₁ v₁₁ v₂₁ k₁) (emitSelectFlag t₂ c₂ v₁₂ v₂₂ k₂) := by
   cases v₁₁ <;> cases v₁₂ <;> cases v₂₁ <;> cases v₂₂ <;>
-    simp only [SValRel, emitSelectFlag] at hv₁ hv₂ ⊢ <;>
+    dsimp only [SValRel, emitSelectFlag] at hv₁ hv₂ ⊢ <;>
     first
     | contradiction | exact ht
     | exact wf_let3 (.select T.i32) hc hv₁.2 hv₂.2 fun h _ _ hr => hk h _ _ ⟨rfl, hr⟩
@@ -224,8 +224,8 @@ theorem orCmpFlag_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
   | eqz w =>
     rcases popAny_rel hstk with ⟨rfl, rfl⟩ | ⟨x₁, x₂, _, _, rfl, rfl, hv, hrest⟩
     · cases w <;> exact ht
-    · cases w <;> cases x₁ <;> cases x₂ <;> dsimp only [orCmpFlag] <;>
-        simp only [SValRel] at hv ⊢ <;> first
+    · cases w <;> cases x₁ <;> cases x₂ <;>
+        dsimp only [orCmpFlag, SValRel] at hv ⊢ <;> first
       | exact ht
       | exact emitEqzFlag_wf _ hv.2 fun h _ _ b => hk h _ _ _ _ b (StkRel.mono h hrest)
       | exact emitEqzFlag_wf _ hv fun h _ _ b => hk h _ _ _ _ b (StkRel.mono h hrest)
@@ -389,7 +389,7 @@ theorem lowerSimpleInstr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
   case eqz w =>
     rcases popAny_rel hstk with ⟨rfl, rfl⟩ | ⟨x₁, x₂, _, _, rfl, rfl, hv, hrest⟩
     · cases w <;> exact htrap
-    · cases w <;> cases x₁ <;> cases x₂ <;> simp only [SValRel] at hv ⊢ <;> first
+    · cases w <;> cases x₁ <;> cases x₂ <;> dsimp only [SValRel] at hv ⊢ <;> first
         | exact htrap
         | exact emitEqz_wf _ hv.2 (wf_cont_push hk hf hlocs .i32)
         | exact emitEqz_wf _ hv (wf_cont_push hk hf hlocs .i32)
@@ -667,7 +667,7 @@ private theorem lowerFuncBodyCore_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List
         have htrap := mkTrapExpr_wf (L₁ := _) (L₂ := _) (D := D') ctx.retTys 1#32 hfe
         wasm_pop_all; exact .ret (.cons (.imm _) (.cons hfe ‹_›))
 
-theorem lowerFuncBody_wf (m : WModule) (f : WFunc) (ft : WFuncTy) :
+public theorem lowerFuncBody_wf (m : WModule) (f : WFunc) (ft : WFuncTy) :
     (lowerFuncBody m f ft).Wf := fun _ _ _ _ ⟨vc₁, f₁, ps₁⟩ ⟨vc₂, f₂, ps₂⟩ => by
   dsimp only [lowerFuncBody]
   have hlocs : TRel (ArgRel (Tup.zip (as := wasmAbiParams ft) (vc₁, f₁, ps₁) (vc₂, f₂, ps₂)))
@@ -676,8 +676,9 @@ theorem lowerFuncBody_wf (m : WModule) (f : WFunc) (ft : WFuncTy) :
     appendZeroLocals_rel ft.params f.locals
       (TRel_ArgRel_mono (by wasm_sub) (varsTup_rel_nil (xs₁ := ps₁) (xs₂ := ps₂)))
   refine withAuxBase_wf _ (ArgRel.var (by wasm_mem)) fun hA _ _ hab => by
-    split
-    · refine wf_load T.i64 (ArgRel.mono hA (ArgRel.var (by wasm_mem))) fun h1 _ _ hmb =>
+    cases m.memory with
+    | some _ =>
+      refine wf_load T.i64 (ArgRel.mono hA (ArgRel.var (by wasm_mem))) fun h1 _ _ hmb =>
         emitLoadMemLen_wf (ArgRel.mono h1 (ArgRel.mono hA (ArgRel.var (by wasm_mem))))
           fun h2 _ _ hml =>
             have h12 := fun q hq => h2 q (h1 q hq)
@@ -685,15 +686,16 @@ theorem lowerFuncBody_wf (m : WModule) (f : WFunc) (ft : WFuncTy) :
             lowerFuncBodyCore_wf _ f.body (ArgRel.mono hA12 (ArgRel.var (by wasm_mem)))
               (ArgRel.mono h2 hmb) hml (ArgRel.mono h12 hab)
               (ArgRel.mono hA12 (ArgRel.var (by wasm_mem))) (TRel_ArgRel_mono hA12 hlocs)
-    · exact lowerFuncBodyCore_wf _ f.body (ArgRel.mono hA (ArgRel.var (by wasm_mem))) (.imm _)
+    | none =>
+      exact lowerFuncBodyCore_wf _ f.body (ArgRel.mono hA (ArgRel.var (by wasm_mem))) (.imm _)
         (.imm _) hab (ArgRel.mono hA (ArgRel.var (by wasm_mem))) (TRel_ArgRel_mono hA hlocs)
 
 /-- Universal well-formedness: every lowered function in `lowerModule m` satisfies `Fn.Wf`. -/
-theorem lowerModule_wf (m : WModule) : ∀ fn ∈ (lowerModule m).fns, fn.Wf := fun _ hmem => by
+public theorem lowerModule_wf (m : WModule) : ∀ fn ∈ (lowerModule m).fns, fn.Wf := fun _ hmem => by
   rcases List.mem_map.mp hmem with ⟨f, _, rfl⟩; exact lowerFuncBody_wf m f _
 
 /-- Lowered function names are pairwise distinct whenever `validateModule m = true`. -/
-theorem lowerModule_namesNodup {m : WModule} (hv : validateModule m = true) :
+public theorem lowerModule_namesNodup {m : WModule} (hv : validateModule m = true) :
     (lowerModule m).namesNodup := by
   rw [Module.namesNodup, Module.names]; dsimp only [lowerModule]
   rw [List.map_nil, List.append_nil, List.map_map]; exact (validateModule_elim hv).1
