@@ -20,7 +20,7 @@ Opt-in executable (NOT in `defaultTargets` of `tier1/lakefile.toml`, so CI witho
 netlist remains unaffected). Reads `$BAOCHIP_BIO_NETLIST_DIR/bio_netlist_redacted.v` via S0's
 fail-closed SHA-256-verifying `BioNetlistLocate`, lowers each target BIO leaf module via S1's
 `BioElab`, aligns it via Tier-0 `BioAlign`, and certifies equivalence (`rc = 20` UNSAT) through
-LeanQbe's kernel-verified x86-64 `cecRealX64` (`cec_check_bytes`) JIT image:
+LeanQbe's kernel-verified `520`-function QBE-IR `cecInterpRealization` (`cec_check_bytes`):
 
 1. `pio_divider0..3` (`4 × 26` FF) vs `Bio.Arch.PioDivider.qPioDivider`
 2. `cdc_blinded` (`9` FF, dual-clock `clk_a`/`clk_b`) vs `Bio.Arch.CdcBlinded.qCdcBlinded`
@@ -48,8 +48,8 @@ open Bao1xBioNetlist.BioModuleCec
 
 public section
 
-/-- Negative-control mutant of `qPioDivider`: drops the `divint_1` XOR on `penable` (real silicon
-bug) to confirm the live JIT CEC harness fails closed with `rc = 10` (SAT). -/
+/-- Negative-control mutant of `qPioDivider`: inverts `penable` (`penable := !out.penable`) to
+confirm the live CEC harness fails closed with `rc = 10` (SAT). -/
 private def qPioDividerMut :
     QSeqModule PioDividerIn.qtype PioDividerState.qtype PioDividerOut.qtype :=
   mkSeq "pio_divider_mut" (quartz|
