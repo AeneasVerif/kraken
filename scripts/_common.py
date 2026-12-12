@@ -89,13 +89,24 @@ def resolve_lake_cache_dir(
     return Path(out)
 
 
-def systemd_scope_available() -> bool:
-    """Return True if `systemd-run --user --scope` works in this session."""
-    if os.environ.get("CHECK_NO_SCOPE") == "1" or shutil.which("systemd-run") is None:
+def _user_bus_available() -> bool:
+    """Zero-cgroup D-Bus socket check (mirrors `leanqbe_scope_available` in scripts/common.sh)."""
+    if not os.path.isdir("/run/systemd/system") or shutil.which("systemd-run") is None:
         return False
-    return subprocess.run(
-        ["systemd-run", "--user", "--scope", "true"], capture_output=True, check=False
-    ).returncode == 0
+    socks = [f"/run/user/{os.geteuid()}/bus"]
+    if os.environ.get("XDG_RUNTIME_DIR"):
+        socks.append(os.path.join(os.environ["XDG_RUNTIME_DIR"], "bus"))
+    addr = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
+    if addr.startswith("unix:path="):
+        socks.append(addr[len("unix:path="):].split(",", 1)[0])
+    return any(stat.S_ISSOCK(os.stat(x).st_mode) for x in socks if os.path.exists(x))
+
+
+def systemd_scope_available() -> bool:
+    """Return True if a user systemd D-Bus socket exists (no transient memcg probe)."""
+    if os.environ.get("CHECK_NO_SCOPE") == "1":
+        return False
+    return _user_bus_available()
 
 
 def build_cgroup_cmd(
