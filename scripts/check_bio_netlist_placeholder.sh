@@ -1,47 +1,23 @@
 #!/usr/bin/env bash
-# Fast fail-closed confidentiality guard for the Baochip-1x BIO netlist placeholder.
+# Fail-closed confidentiality guard for the Baochip-1x BIO netlist placeholder.
+# Enforces across HEAD, index, commit/tag/tree history, and --all-refs:
+#   1. Canonical 293 B placeholder (mode 100644, exact SHA-256) at PLACEHOLDER_REL.
+#   2. History range (`P0-4`): explicit `--base` ALWAYS unions with discovered branch base
+#      (`andreser/experimental/lqbewip`, `origin/...`, `@{upstream}`, or `HEAD~20`/`HEAD`);
+#      default mode also scans `refs/notes/*`, `refs/stash`, & `refs/tags/*` incl. tree-refs (`P1-15`).
+#   3. Typed contexts (`kind in {"path","pathless_blob","commit","tag"}`, `P0-9`) eliminate
+#      sentinel path spoofing; commits (`<= 64 KiB`) and tags are scanned fail-closed.
+#   4. Allowlist-only `Bio/Netlist/`, whitespace/control path ban under `Bio/` (`P1-17`),
+#      forbidden EDA/archive exts, 5-stem ban, 120000/160000 mode ban, and 1 MiB Bio cap.
+#   5. Default-deny non-UTF-8/NUL/control binary SHA-256 allowlist (`ALLOWED_BINARY_BLOBS`;
+#      never permitted under `Bio/`), ASCII `ar` ban, and full Layer-2 archive/compression scan.
+#   6. Recursive encoded-payload decoder (`P0-7`/`P1-14`: base64, hex, decimal arrays, base32,
+#      Ascii85/Base85, `\x`/`\u`/`\OOO`/`%HH`, UTF-16/32 all parities, fail-closed depth cap).
+#   7. Verilog `(macro)module` & full BIO/Bao1x stdcell gate scan (`P0-8`) + strict self-script
+#      guards (`P0-10`, zero `<512 B` exemption) + FIFO-safe `O_NOFOLLOW|O_NONBLOCK` cache (`P2-14`).
 #
-# Enforces (fail-closed across HEAD, index, commit/tag/tree history, and --all-refs):
-#   1. Both HEAD and index (stage 0) — plus any historical commit touching it — hold the
-#      exact canonical placeholder at
-#      LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/bio_netlist_redacted.v
-#      (git mode 100644, exact size 293 bytes, SHA-256 855a0010...faf54ad).
-#   2. History range (`P0-3`): even when `--base <ref>` is passed (e.g. `HEAD~1` or `HEAD`),
-#      unions `<base>..HEAD` with the branch base (`andreser/experimental/lqbewip`,
-#      `origin/andreser/experimental/lqbewip`, `@{upstream}`) and never narrows a 2-commit
-#      leak-then-revert away; also checks `refs/notes/*` & `refs/stash` if present, and
-#      under `--all-refs` checks `tag -> blob`, `tag -> tree` modes, and annotated tags.
-#   3. Scans commit objects (`otype == "commit"`, `P0-8`) and annotated tag objects
-#      (`otype == "tag"`) for confidential SHA-256 digests, archives, encoded payloads,
-#      Verilog module/gate dumps, and > 64 KiB commit messages.
-#   4. Allowlist-only under Bio/Netlist/ (only exact PLACEHOLDER_REL + non-hidden .lean/.md);
-#      expanded Verilog/EDA/archive extensions banned under Bio/ and tier1/Bao1xBioNetlist/;
-#      case-insensitive 5-stem ban (incl. hidden dotfiles) repo-wide; 120000 symlink, 160000
-#      gitlink, and > 1 MiB cap under Bio paths (case-insensitive) in HEAD, index, history,
-#      and `tag -> tree` objects (`P1-15`).
-#   5. Fail-closed repo-wide archive/compression ban (offset-0 AND embedded/offset-padded):
-#      xz, gzip, zstd, bzip2, zip, 7z, lz4, rar, ar, cpio, lzip, lzop, cab, squashfs, xar,
-#      tar (POSIX/GNU ustar & v7), all RFC 1950 zlib (`wbits=8..15` across full blob, past
-#      decoys), raw deflate, LZMA-alone, and strict PNG chunk/CRC/IEND/IDAT/zTXt validation
-#      (`P0-4`, `P0-5`). Never exempts `.lean`/`.md` or guard self-scripts.
-#   6. Encoded-payload recursive decoding (`P0-6`): base64 (pure, indented, fenced, commented,
-#      blockquoted, PEM, single/double-quoted, JSON arrays, data URIs, URL-safe, unpadded,
-#      short `-w 12`, per-line retry, `=` flush, nested up to depth 8 fail-closed), hex (dense,
-#      space-separated, 64-char chunked, `\xHH`, `0xHH` byte arrays), base32/base85, UTF-16,
-#      UTF-32 (beyond offset 64, resilient to surrogates), and cross-encoding chains.
-#   7. Verilog netlist/stdcell scanning (`P0-7`): unanchored module headers (without requiring
-#      `endmodule`, supporting `//` & multiline `/* */` comments and `\escaped` identifiers) and
-#      unanchored gate instantiations (arbitrary whitespace, drive-strength/infix suffixes,
-#      IEEE 1364 `\u_reg[0]` escaped instance names, positional ports; `>= 1` in `.md`,
-#      `>= 40` in `.lean`). Guard self-scripts are strictly bounded & scanned (`P1-16`).
-#   8. TOCTOU-free `O_NOFOLLOW`+`fstat` cache with `0o700` dir / `0o600` `O_EXCL` atomic write
-#      (`P1-13`), deadlock-free pipe teardown, and `ProcessPoolExecutor` SIGKILL detection (`P1-14`).
-#   9. Prints a non-fatal warning on stderr if the working-tree copy of PLACEHOLDER_REL differs
-#      from the index (or is a symlink / missing).
-#
-# Usage:
-#   scripts/check_bio_netlist_placeholder.sh [--root <repo_root>] [--base <ref>]
-#     [--all-refs] [--extra-forbidden-digest <bytes>:<sha256hex>]
+# Usage: scripts/check_bio_netlist_placeholder.sh [--root <dir>] [--base <ref>] [--all-refs]
+#        [--extra-forbidden-digest <bytes>:<sha256hex>]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -51,80 +27,31 @@ EXTRA_DIGESTS=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --root)
-      [ $# -ge 2 ] && [ -n "$2" ] || { echo "ERROR: --root requires a non-empty directory" >&2; exit 2; }
-      ROOT="$2"
-      shift 2
-      ;;
-    --root=*)
-      ROOT="${1#--root=}"
-      [ -n "$ROOT" ] || { echo "ERROR: --root requires a non-empty directory" >&2; exit 2; }
-      shift
-      ;;
-    --base)
-      [ $# -ge 2 ] && [ -n "$2" ] || { echo "ERROR: --base requires a non-empty git ref" >&2; exit 2; }
-      BASE_REF="$2"
-      shift 2
-      ;;
-    --base=*)
-      BASE_REF="${1#--base=}"
-      [ -n "$BASE_REF" ] || { echo "ERROR: --base requires a non-empty git ref" >&2; exit 2; }
-      shift
-      ;;
-    --all-refs)
-      ALL_REFS=1
-      shift
-      ;;
+    --root) [ $# -ge 2 ] && [ -n "$2" ] || { echo "ERROR: --root requires a directory" >&2; exit 2; }; ROOT="$2"; shift 2 ;;
+    --root=*) ROOT="${1#--root=}"; [ -n "$ROOT" ] || { echo "ERROR: --root requires a directory" >&2; exit 2; }; shift ;;
+    --base) [ $# -ge 2 ] && [ -n "$2" ] || { echo "ERROR: --base requires a git ref" >&2; exit 2; }; BASE_REF="$2"; shift 2 ;;
+    --base=*) BASE_REF="${1#--base=}"; [ -n "$BASE_REF" ] || { echo "ERROR: --base requires a git ref" >&2; exit 2; }; shift ;;
+    --all-refs) ALL_REFS=1; shift ;;
     --extra-forbidden-digest)
-      [ $# -ge 2 ] && [ -n "$2" ] || {
-        echo "ERROR: --extra-forbidden-digest requires <bytes>:<sha256hex>" >&2
-        exit 2
-      }
-      EXTRA_DIGESTS+=("$2")
-      shift 2
-      ;;
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "ERROR: --extra-forbidden-digest requires <bytes>:<sha256hex>" >&2; exit 2; }
+      EXTRA_DIGESTS+=("$2"); shift 2 ;;
     --extra-forbidden-digest=*)
       val="${1#--extra-forbidden-digest=}"
-      [ -n "$val" ] || {
-        echo "ERROR: --extra-forbidden-digest requires <bytes>:<sha256hex>" >&2
-        exit 2
-      }
-      EXTRA_DIGESTS+=("$val")
-      shift
-      ;;
-    -h|--help)
-      sed -n '2,43p' "${BASH_SOURCE[0]}"
-      exit 0
-      ;;
-    *)
-      echo "ERROR: unexpected argument: $1" >&2
-      exit 2
-      ;;
+      [ -n "$val" ] || { echo "ERROR: --extra-forbidden-digest requires <bytes>:<sha256hex>" >&2; exit 2; }
+      EXTRA_DIGESTS+=("$val"); shift ;;
+    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) echo "ERROR: unexpected argument: $1" >&2; exit 2 ;;
   esac
 done
 
 export GIT_OPTIONAL_LOCKS=0
-
 SCRIPT_SELF="${BASH_SOURCE[0]}"
 exec python3 -B - "$ROOT" "$BASE_REF" "$ALL_REFS" "$SCRIPT_SELF" ${EXTRA_DIGESTS[@]+"${EXTRA_DIGESTS[@]}"} <<'PY'
 from __future__ import annotations
 
-import base64
+import base64, hashlib, json, lzma, multiprocessing, os, posixpath, re, secrets, stat
+import struct, subprocess, sys, threading, urllib.parse, zlib
 from concurrent.futures import ProcessPoolExecutor
-import hashlib
-import json
-import lzma
-import multiprocessing
-import os
-import posixpath
-import re
-import secrets
-import stat
-import struct
-import subprocess
-import sys
-import threading
-import zlib
 from pathlib import Path
 
 root = Path(sys.argv[1]).resolve()
@@ -133,41 +60,29 @@ all_refs = sys.argv[3] == "1"
 script_self = Path(sys.argv[4]).resolve()
 extra_digest_args = sys.argv[5:]
 
+# Typed object context: `(kind, scope, rel)` where `kind in {"path","pathless_blob","commit","tag"}`.
+Context = tuple[str, str, str]
+
 PLACEHOLDER_REL = "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/bio_netlist_redacted.v"
 PATHLESS_BLOB_LABEL = "<pathless-ref-blob>"
 PLACEHOLDER_PREFIX = b"PLACEHOLDER_REPLACE_ME"
 PLACEHOLDER_EXACT_BYTES = 293
-PLACEHOLDER_CANONICAL_SHA256 = (
-    "855a0010c096f1bccb28728499fd2ad19fcf001d0ed1b17b00c9ab306faf54ad"
-)
-BIO_MAX_TRACKED_BYTES = 1024 * 1024  # 1 MiB
-COMMIT_MSG_MAX_BYTES = 64 * 1024     # 64 KiB cap on commit object size (`P0-8`)
-GUARD_SCRIPT_MAX_BYTES = 96 * 1024   # < 100 KiB cap on guard self-scripts (`P1-16`)
+PLACEHOLDER_CANONICAL_SHA256 = "855a0010c096f1bccb28728499fd2ad19fcf001d0ed1b17b00c9ab306faf54ad"
+BIO_MAX_TRACKED_BYTES = 1024 * 1024
+COMMIT_MSG_MAX_BYTES = 64 * 1024
+GUARD_SCRIPT_MAX_BYTES = 96 * 1024
+CACHE_MAX_BYTES = 32 * 1024 * 1024
 REGULAR_FILE_MODES = frozenset({"100644", "100755"})
 
-FORBIDDEN_STEMS = frozenset(
-    {
-        "bio_netlist_redacted",
-        "stdcells_rtl",
-        "mbdff",
-        "oss_replacements",
-        "bio_bdma_netlist_wrapper",
-    }
-)
 FORBIDDEN_SUBSTR_STEMS = (
-    "bio_netlist_redacted",
-    "stdcells_rtl",
-    "mbdff",
-    "oss_replacements",
-    "bio_bdma_netlist_wrapper",
+    "bio_netlist_redacted", "stdcells_rtl", "mbdff", "oss_replacements", "bio_bdma_netlist_wrapper",
 )
-FORBIDDEN_BIO_TREE_EXTS = frozenset(
-    {
-        "v", "sv", "vh", "svh", "vg", "vp", "vlg", "verilog",
-        "lib", "sdf", "sdc", "edif", "aig", "il", "rtlil", "blif",
-        "gz", "xz", "zst", "bz2", "zip", "tar", "7z", "lz4", "b64",
-    }
-)
+FORBIDDEN_STEMS = frozenset(FORBIDDEN_SUBSTR_STEMS)
+FORBIDDEN_BIO_TREE_EXTS = frozenset({
+    "v", "sv", "vh", "svh", "vg", "vp", "vlg", "verilog",
+    "lib", "sdf", "sdc", "edif", "aig", "il", "rtlil", "blif",
+    "gz", "xz", "zst", "bz2", "zip", "tar", "7z", "lz4", "b64",
+})
 BIO_NETLIST_ALLOWLIST_EXTS = frozenset({"lean", "md"})
 BIO_NETLIST_DIR_PREFIX_LOWER = "leanqbe/t/examples/quartz/bao1x/bio/netlist/"
 
@@ -176,208 +91,197 @@ GUARD_TEST_SCRIPT = "scripts/test_check_bio_netlist_placeholder.py"
 GUARD_SELF_SCRIPTS = frozenset({GUARD_CHECK_SCRIPT, GUARD_TEST_SCRIPT})
 GUARD_TEXT_REGEX_ALLOWLIST = GUARD_SELF_SCRIPTS | {PLACEHOLDER_REL}
 
-# Public main-chip Bao1x wrapper files (SHA-256 pinned in CellLibAudit.lean / Sha256Attest.lean,
-# including their pre-move historical path under Bao1x/Silicon/Cells/). Exempt ONLY when both
-# path AND exact SHA-256 match so overwriting them with BIO netlist bytes is still caught.
+# Exact `(size, sha256)` allowlist for the ONLY 5 legitimate binary blobs in full repo history
+# (audited SerDes doc PNGs under `tools/sg13g2_serdes_io/docs/img/`). Every other non-UTF-8 /
+# NUL / control-byte blob is REJECTED repo-wide, and ALL binary blobs are forbidden under Bio/
+# and tier1/Bao1xBioNetlist/ even if allowlisted (`P0-5`, `P0-6`, `P1-13`).
+ALLOWED_BINARY_BLOBS: dict[tuple[int, str], str] = {
+    (74267, "8cc638c6a947b218730ec9c855cc6fb348114b1768aaf116c375e0732af53c39"): "fig1_multistandard_eyes.png",
+    (87591, "06b6d6a64677ec71e6622ebf44689a3856b207215e3b0f9847c360106d4a19d1"): "fig2_tapeout_risk_dashboard.png",
+    (47434, "c90db1ec515550f04130476ab479221e07f36da7b09ab7c6c90dc1bec20150c2"): "fig4_gssg_100um_padring.png",
+    (55921, "f95d58ff1d9be8e785048bd52ced376833f0077abf2151443fcaad8e36eed529"): "fig5_tt_2x2_canary_floorplan.png",
+    (74395, "9fb530d7cd3a3d419577bad88f37c5fbcd9ecd3be18adc5fa88aaf512da25396"): "fig6_eval_board_architecture.png",
+}
+ALLOWED_BINARY_SIZES = frozenset(sz for sz, _ in ALLOWED_BINARY_BLOBS)
+
+_BIN_CTRL_RE = re.compile(rb"[\x00-\x08\x0e-\x1f\x7f]")
+_PATH_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_ASCII_AR_MAGIC = b"!<ar" + b"ch>\n"
+
 PINNED_PUBLIC_WRAPPER_SHA256: dict[str, str] = {
-    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers.v": (
-        "7c61b69aec448544e062cc0621c55b6819072ec5312855985d6e69a7ce08e157"
-    ),
-    "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers.v": (
-        "7c61b69aec448544e062cc0621c55b6819072ec5312855985d6e69a7ce08e157"
-    ),
-    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers_vendor_sync.v": (
-        "3d3c02931891ef1fc501455935ad40f2ab39cf51d2c5ba00d06c63f6deb93e8f"
-    ),
-    "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v": (
-        "3d3c02931891ef1fc501455935ad40f2ab39cf51d2c5ba00d06c63f6deb93e8f"
-    ),
+    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers.v": "7c61b69aec448544e062cc0621c55b6819072ec5312855985d6e69a7ce08e157",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers.v": "7c61b69aec448544e062cc0621c55b6819072ec5312855985d6e69a7ce08e157",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers_vendor_sync.v": "3d3c02931891ef1fc501455935ad40f2ab39cf51d2c5ba00d06c63f6deb93e8f",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v": "3d3c02931891ef1fc501455935ad40f2ab39cf51d2c5ba00d06c63f6deb93e8f",
 }
 
-# Explicit SHA-256 allowlist for legitimate tracked archives (0 exist across all 61k+ blobs).
-PINNED_PUBLIC_ARCHIVE_SHA256: dict[str, str] = {}
-
-# Verilog whitespace/comment separator supporting `//...\n` and multiline `/*...*/` (`P0-7`).
-_VERILOG_WS_CMT = rb"(?:\s+|//[^\r\n]*(?:\r?\n|$)|/\*(?:[^*]|\*(?!/))*\*/)"
-_MOD_SEP = _VERILOG_WS_CMT + rb"+\\?"
-_MOD_PUNCT = _VERILOG_WS_CMT + rb"*(?:\(|#\s*\(|;)"
-# IEEE 1364 §3.7.1 escaped identifier (`\u_reg[0]`, `\u_core.g0`) OR regular identifier (`P0-7`).
+# Zero-backtracking Verilog separators supporting `\s` (`\f`/`\v`), `//`, `/* */`, `(* attr *)`,
+# `#(...)`, `#1`, escaped idents `\u_reg[0]`, and instance arrays `u0[0:0]` (`P0-8`).
+_V_WS = rb"(?:\s|//[^\r\n]*(?:\r?\n|$)|/\*(?:[^*]|\*(?!/))*\*/|\(\*(?:[^*]|\*(?!\)))*\*\))"
+_V_WS_P, _V_WS_S = _V_WS + rb"+", _V_WS + rb"*"
+_V_PARAM = rb"#" + _V_WS_S + rb"(?:\((?:[^()]|\([^()]*\)){0,64}\)|[A-Za-z0-9_.$]+)"
+_V_INST_SEP = rb"(?:" + _V_WS_S + _V_PARAM + _V_WS_P + rb"|" + _V_WS_P + rb")"
 _VERILOG_IDENT = rb"(?:\\[\x21-\x7e]+|[A-Za-z_][A-Za-z0-9_$]*)"
+_VERILOG_IDENT_ARR = _VERILOG_IDENT + rb"(?:\s*\[[^\]\r\n]{1,32}\])?"
+_MOD_SEP = _V_WS_P + rb"(?:(?:automatic|static)" + _V_WS_P + rb")?\\?"
+_MOD_PUNCT = _V_WS_S + rb"(?:\(|#|;|import\b)"
 
-_BIO_AND_STDCELL_MOD_NAMES = (
-    rb"(?:bio_bdma[A-Za-z0-9_]*|MB[24]SRLSDF[A-Za-z0-9_]*|CKLNQD[A-Za-z0-9_]*"
-    rb"|CM7AAB_DW_640[A-Za-z0-9_]*|SNPS_CLOCK_GATE_HIGH_[A-Za-z0-9_]*"
+# Single shared BIO + Bao1x stdcell & macro vocabulary (incl. all 21 R100 P0-8 additions).
+_STDCELL_COMMON = (
+    rb"bioram[0-9A-Za-z_]*|MB[24]SRLSDF[A-Za-z0-9_]*|CKLNQD[A-Za-z0-9_]*"
+    rb"|SDF[A-Z0-9_]*D[0-9]*|DF[A-Z0-9_]*D[0-9]*|LNQ[A-Z0-9_]*D[0-9]*|LHQ[A-Z0-9_]*D[0-9]*"
+    rb"|AN[234][A-Z0-9_]*D[0-9]*|OR[234][A-Z0-9_]*D[0-9]*|INVD[0-9]*|INV|BUFFD[0-9]*|BUFF"
+    rb"|DCCK[A-Z0-9_]*D[0-9]*|CKMUX[0-9A-Z_]*D[0-9]*|CKBD[0-9]*|CKND[0-9]*|DEL[0-9A-Z_]*D[0-9]*"
+    rb"|ND[234][A-Z0-9_]*D[0-9]*|ND[23]|NR[234][A-Z0-9_]*D[0-9]*|NR[23]"
+    rb"|AOI[0-9A-Z_]*D[0-9]*|AOI2[12]|OAI[0-9A-Z_]*D[0-9]*|OAI2[12]"
+    rb"|AO[0-9]{2,}[A-Z0-9_]*D[0-9]*|OA[0-9]{2,}[A-Z0-9_]*D[0-9]*|IAO[0-9A-Z_]*D[0-9]*|IOA[0-9A-Z_]*D[0-9]*"
+    rb"|MUX[234][A-Z0-9_]*D[0-9]*|INR[234][A-Z0-9_]*D[0-9]*|IND[234][A-Z0-9_]*D[0-9]*"
+    rb"|XOR[234][A-Z0-9_]*D[0-9]*|XNR[234][A-Z0-9_]*D[0-9]*|FA1[A-Z0-9_]*D[0-9]*|HA1[A-Z0-9_]*D[0-9]*"
+    rb"|MAOI[0-9A-Z_]*D[0-9]*|MOAI[0-9A-Z_]*D[0-9]*|TIE[HL][0-9]*"
+)
+_BIO_MOD_ONLY = (
+    rb"bio_bdma[A-Za-z0-9_]*|CM7AAB_DW_640[A-Za-z0-9_]*|SNPS_CLOCK_GATE_HIGH_[A-Za-z0-9_]*"
     rb"|picorv32_0_[A-Za-z0-9_]*|picorv32_regs_bio[0-9]+|picorv32_pcpi_fast_mul[0-9]+"
     rb"|apb_sfr2_[0-9A-Za-z_]+|axil_crossbar_[0-9A-Za-z_]+|axil_cdc_[0-9A-Za-z_]+"
     rb"|axil_register_[0-9A-Za-z_]+|regfifo[0-3]|pio_divider[0-3]|Ram_1rw_s_[0-9A-Za-z_]+"
     rb"|rbspmux_[0-9A-Za-z_]+|scc_ff_[0-9A-Za-z_]+"
-    rb"|SDF[A-Z0-9_]*D[0-9]*|DF[A-Z0-9_]*D[0-9]*|LNQ[A-Z0-9_]*D[0-9]*"
-    rb"|AN[234][A-Z0-9_]*D[0-9]*|OR[234][A-Z0-9_]*D[0-9]*|INVD[0-9]*|BUFFD[0-9]*"
-    rb"|DCCKB[A-Z0-9_]*D[0-9]*|CKBD[0-9]*|CKND[0-9]*|ND[234][A-Z0-9_]*D[0-9]*|NR[234][A-Z0-9_]*D[0-9]*"
-    rb"|AOI[0-9A-Z_]*D[0-9]*|OAI[0-9A-Z_]*D[0-9]*|AO[0-9]{2,}[A-Z0-9_]*D[0-9]*|OA[0-9]{2,}[A-Z0-9_]*D[0-9]*"
-    rb"|MUX[24][A-Z0-9_]*D[0-9]*|INR[234][A-Z0-9_]*D[0-9]*|IND[234][A-Z0-9_]*D[0-9]*"
-    rb"|XOR[234][A-Z0-9_]*D[0-9]*|XNR[234][A-Z0-9_]*D[0-9]*|FA1D[0-9]*|HA1D[0-9]*"
-    rb"|MAOI[0-9A-Z_]*D[0-9]*|MOAI[0-9A-Z_]*D[0-9]*|TIE[HL][0-9]*)"
 )
-# Expanded gate cell families incl. infix (`AN2XD`) & drive-strength suffixes (`MB4SRLSDFCNQD1`, `P0-7`/`P2-12`).
-_GATE_CELL_NAMES = (
-    rb"(?:MB[24]SRLSDF[A-Za-z0-9_]*|CKLNQD[A-Za-z0-9_]*|SDF[A-Z0-9_]*D[0-9]*|DF[A-Z0-9_]*D[0-9]*"
-    rb"|LNQ[A-Z0-9_]*D[0-9]*|AOI[0-9A-Z_]+D[0-9]*|OAI[0-9A-Z_]+D[0-9]*"
-    rb"|AO[0-9]{2,}[A-Z0-9_]*D[0-9]*|OA[0-9]{2,}[A-Z0-9_]*D[0-9]*"
-    rb"|MAOI[0-9A-Z_]+D[0-9]*|MOAI[0-9A-Z_]+D[0-9]*|INR[234][A-Z0-9_]*D[0-9]*|IND[234][A-Z0-9_]*D[0-9]*"
-    rb"|MUX[24][A-Z0-9_]*D[0-9]*|XOR[234][A-Z0-9_]*D[0-9]*|XNR[234][A-Z0-9_]*D[0-9]*"
-    rb"|FA1D[0-9]*|HA1D[0-9]*|BUFFD[0-9]*|DCCKB[A-Z0-9_]*D[0-9]*|CKBD[0-9]*|CKND[0-9]*|INVD[0-9]*"
-    rb"|AN[234][A-Z0-9_]*D[0-9]*|OR[234][A-Z0-9_]*D[0-9]*|ND[234][A-Z0-9_]*D[0-9]*|NR[234][A-Z0-9_]*D[0-9]*"
-    rb"|TIE[HL][0-9]*)"
-)
+_BIO_AND_STDCELL_MOD_NAMES = rb"(?:" + _BIO_MOD_ONLY + rb"|" + _STDCELL_COMMON + rb")"
+_GATE_CELL_NAMES = rb"(?:" + _STDCELL_COMMON + rb")"
 
 CONFIDENTIAL_DIRECT_RE = re.compile(
     rb"\b(?:bio_bdma_I_rbif[A-Za-z0-9_]*|CM7AAB_DW_640[A-Za-z0-9_]*"
     rb"|SNPS_CLOCK_GATE_HIGH_[A-Za-z0-9_]*|MB[24]SRLSDF[A-Za-z0-9_]*|CKLNQD[A-Za-z0-9_]*)\b"
     rb"|/\*\s*Generated by Yosys\b"
 )
-CONFIDENTIAL_MOD_RE = re.compile(
-    rb"\bmodule" + _MOD_SEP + _BIO_AND_STDCELL_MOD_NAMES + rb"\b"
-)
-# Unanchored module header for `.lean`/`.md` & commits (NO `endmodule` prerequisite — `P0-7`).
-LEAN_MD_MODULE_HDR_RE = re.compile(
-    rb"\bmodule" + _MOD_SEP + _BIO_AND_STDCELL_MOD_NAMES + rb"\b" + _MOD_PUNCT
-)
-# Unanchored gate-level cell instantiation supporting arbitrary whitespace, drive-strength suffixes,
-# IEEE 1364 `\u_reg[0]` escaped instance names, and positional/named ports (`P0-7`).
-LEAN_MD_GATE_INST_RE = re.compile(
-    rb"\b" + _GATE_CELL_NAMES + rb"\s+" + _VERILOG_IDENT + rb"\s*\("
-)
-# Lossless prefilter matching ANY `D[0-9]*` or `TIE[HL][0-9]*` followed by whitespace + ident + `(`
-# (fixes 2-space, newline-before-ident, newline-before-`(`, drive-strength, & `\u_reg[0]` — `P0-7`).
-LEAN_MD_GATE_D_PRE_RE = re.compile(
-    rb"D[0-9]*[ \t\r\n]+" + _VERILOG_IDENT + rb"[ \t\r\n]*\("
-)
+CONFIDENTIAL_MOD_RE = re.compile(rb"\b(?:macro)?module" + _MOD_SEP + _BIO_AND_STDCELL_MOD_NAMES + rb"\b")
+LEAN_MD_MODULE_HDR_RE = re.compile(rb"\b(?:macro)?module" + _MOD_SEP + _BIO_AND_STDCELL_MOD_NAMES + rb"\b" + _MOD_PUNCT)
+ANY_VERILOG_MOD_HDR_RE = re.compile(rb"\b(?:macro)?module" + _MOD_SEP + _VERILOG_IDENT + _MOD_PUNCT)
+LEAN_MD_GATE_INST_RE = re.compile(rb"\b" + _GATE_CELL_NAMES + _V_INST_SEP + _VERILOG_IDENT_ARR + _V_WS_S + rb"\(")
+# Literal-prefixed C-fast prefilters (`memchr('D')` without leading lookbehind + C `memmem`).
+_GATE_D_PRE_RE = re.compile(rb"D[0-9]*[\s#/(]")
+_GATE_NOND_LITS = (b"TIEH", b"TIEL", b"AOI21", b"AOI22", b"OAI21", b"OAI22", b"BUFF", b"INV", b"ND2", b"ND3", b"NR2", b"NR3", b"bioram")
+
 MD_MAX_GATE_INSTS = 1
 LEAN_MAX_GATE_INSTS = 40
-GUARD_TEST_MAX_MOD_HDRS = 30
-GUARD_TEST_MAX_GATE_INSTS = 40
-# Reject any multi-line behavioral Verilog module block (module header followed by >= 4 Verilog
-# declaration/statement lines) inside guard self-scripts so none of the 4 confidential companions
-# can hide in test fixtures (`P1-16`).
+GUARD_TEST_MAX_MOD_HDRS = 44
+GUARD_TEST_MAX_GATE_INSTS = 36
+GUARD_TEST_MAX_VERILOG_DECL_LINES = 25
+# Exact `(size, sha256)` of the single pre-R100 R98 test blob (`b1c159ec6d0d`) that carried a
+# 6-line quoted `behav` self-test fixture. Allowed ONLY in historical commits (`scope.startswith("history(")`),
+# NEVER in HEAD or index!
+PINNED_HISTORICAL_GUARD_TEST_SHA256: frozenset[tuple[int, str]] = frozenset({
+    (73954, "44ee0fb196eac8bf51daa2e51fbc401c4a398a15ccc69c75226359ee79c844eb"),
+})
+
 GUARD_BIG_VERILOG_BLOCK_RE = re.compile(
-    rb"(?m)^[ \t]*module[ \t]+(?:\\[\x21-\x7e]+|[A-Za-z_][A-Za-z0-9_$]*)[ \t]*\([^\n]*\n"
-    rb"(?:[ \t]*(?:input|output|inout|wire|reg|assign|always|initial|parameter|localparam|"
+    rb"(?m)^[ \t]*(?:macro)?module[ \t]+" + _VERILOG_IDENT + rb"[ \t]*[\(#;][^\n]*\n"
+    rb"(?:(?:[ \t]*\n){0,2}[ \t]*(?:input|output|inout|wire|reg|assign|always|initial|parameter|localparam|"
     rb"specify|endspecify|buf|not|and|or|xor|nand|nor|xnor|if|else|begin|end|case|endcase|"
-    rb"//|/\*|\)|;|\.|[ \t]*$)[^\n]*\n){4,}"
+    rb"//|/\*|\)|;|\.)[^\n]*\n){4,}"
+)
+GUARD_VERILOG_DECL_LINE_RE = re.compile(
+    rb"(?m)^[ \t]*(?:(?:input|output|inout|wire|reg|assign|always|initial|parameter|localparam|"
+    rb"specify|endspecify)[ \t]+|endmodule\b)"
 )
 
-# Base64 / Hex / Base32 / Base85 / UTF-16 / UTF-32 extraction constants (`P0-6`).
+# Encoded-payload extraction constants (`P0-7`, `P1-14`).
 _B64_CHARS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/_-="
 _HEX_CHARS = b"0123456789abcdefABCDEF"
-_HEX_WS = _HEX_CHARS + b"\r\n\t "
-_B32_CHARS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567="
-# NOTE: NEVER include `/`, `+`, `-`, `_`, or `=` in _LINE_TRIM (they are valid base64 chars!).
-_LINE_TRIM = b" \t\r\"'`,;()[]{}"
-MIN_B64_LINE_LEN = 12
-MIN_B64_BLOCK_LEN = 40
-MIN_HEX_BLOCK_LEN = 48
-MAX_ENCODING_DEPTH = 8
+_B32_CHARS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz234567="
+_A85_CHARS = bytes(range(0x21, 0x76))
+_PLAIN_ALPHA_UNDER = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"
+_LINE_TRIM = b" \t\r\"'`,;()[]{}"  # NEVER include `/`, `+`, `-`, `_`, `=`!
+MIN_B64_LINE_LEN, MIN_B64_BLOCK_LEN, MIN_HEX_BLOCK_LEN = 8, 36, 48
+MAX_ENCODING_DEPTH, MAX_CROSS_ENCODING_DEPTH = 8, 4
 
-_DQ_B64_RE = re.compile(rb'"([A-Za-z0-9+/_-]{24,}={0,2})"')
-_SQ_B64_RE = re.compile(rb"'([A-Za-z0-9+/_-]{24,}={0,2})'")
-_DATA_URI_B64_RE = re.compile(rb"base64,([A-Za-z0-9+/_-]{24,}={0,2})")
-_SPACED_HEX_RE = re.compile(
-    rb"(?:^|[\n\r:\[\"'`])[ \t]*((?:[0-9A-Fa-f]{2}[ \t]+){11,}[0-9A-Fa-f]{2})\b"
+_NONWS_36_RE = re.compile(rb"[\x21-\x7e]{36,}")
+_INLINE_TOK_RE = re.compile(rb"[A-Za-z0-9+/_-]{36,}={0,6}")
+_DATA_URI_B64_RE = re.compile(rb"base64,([A-Za-z0-9+/_-]{20,}={0,2})")
+_QUOTED_CHUNK_RE = re.compile(rb'(["\'`])([A-Za-z0-9+/_=-]{6,})\1')
+_ADJ_QUOTED_PRE_RE = re.compile(
+    rb'(["\'`])[A-Za-z0-9+/_=-]{6,}\1(?:\s|[,+\\\[\]]|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/){0,64}(["\'`])[A-Za-z0-9+/_=-]{6,}\2'
 )
+_QGAP_ALLOWED_RE = re.compile(rb"^(?:\s|[,+\\\[\]]|//[^\n]*|#[^\n]*|/\*(?:[^*]|\*(?!/))*\*/)*$")
+_YAML_KEY_PREFIX_RE = re.compile(rb"^[A-Za-z0-9_.-]{1,64}[ \t]*[:=][ \t]*")
+_EOL_CMT_RE = re.compile(rb"[ \t]+(?:#|//|--)[ \t].*$")
+_SPACED_B64_LINE_RE = re.compile(rb"^(?:[A-Za-z0-9+/_-]{2,16}[ \t]+){3,}[A-Za-z0-9+/_-]{2,16}={0,6}$")
+_SPACED_HEX_LINE_RE = re.compile(rb"^(?:[0-9A-Fa-f]{2}[ \t]+){3,}[0-9A-Fa-f]{2}$")
+_ML_LINE_PAT = (
+    rb"[ \t]*(?:(?:[>#]|//|--)[ \t]*)*[\"'`,;()\[\]{}]*"
+    rb"[A-Za-z0-9+/_-]{8,}={0,6}[\"'`,;()\[\]{} \t\r]*(?:(?:#|//|--)[^\n]*)?"
+)
+_ML_WRAP_PRE_RE = re.compile(rb"\n" + _ML_LINE_PAT + rb"\n" + _ML_LINE_PAT + rb"\n" + _ML_LINE_PAT + rb"(?:\n|$)")
+_SPACED_B64_PRE_RE = re.compile(rb"\n[ \t]*(?:[A-Za-z0-9+/_-]{4}[ \t]+){3,}[A-Za-z0-9+/_-]{2,4}={0,2}[ \t\r]*(?:\n|$)")
+_SPACED_HEX_PRE_RE = re.compile(rb"[ \t][0-9A-Fa-f]{2}[ \t][0-9A-Fa-f]{2}[ \t][0-9A-Fa-f]{2}(?:[ \t\r\n\"'`\]\)]|$)")
 _BSX_HEX_RE = re.compile(rb"(?:\\x[0-9A-Fa-f]{2}){12,}")
 _ZEROX_ARR_RE = re.compile(rb"(?:0[xX][0-9A-Fa-f]{1,2}\s*,\s*){15,}0[xX][0-9A-Fa-f]{1,2}")
-_A85_BLOCK_RE = re.compile(rb"<~([\x21-\x75\s]{24,})~>")
-# Single-pass `\n`-anchored C precheck (3x faster than 3 separate newline scans): matches
-# >=40B line OR >=2 consecutive >=28B/20B lines OR >=3 consecutive >=12B lines (`-w 12`),
-# allowing arbitrary leading indent/comment/blockquote markers and trailing whitespace.
-_ENC_PRE_ANY_RE = re.compile(
-    rb"\n[ \t>#/*-]{0,8}(?:"
-    rb"[A-Za-z0-9+/_-]{40,}={0,6}[ \t\r]*(?:\n|$)"
-    rb"|[A-Za-z0-9+/_-]{28,}={0,6}[ \t\r]*\n[ \t>#/*-]{0,8}[A-Za-z0-9+/_-]{20,}={0,6}[ \t\r]*(?:\n|$)"
-    rb"|[A-Za-z0-9+/_-]{12,}={0,6}[ \t\r]*\n[ \t>#/*-]{0,8}[A-Za-z0-9+/_-]{12,}={0,6}[ \t\r]*\n[ \t>#/*-]{0,8}[A-Za-z0-9+/_-]{12,}={0,6}[ \t\r]*(?:\n|$)"
-    rb")"
-)
+_LONG_0X_HEX_RE = re.compile(rb"\b0[xX]([0-9A-Fa-f]{48,})\b")
+_DEC_ARR_PRE_RE = re.compile(rb",[ \t\r\n]*[0-9]{1,3}[ \t]*,[ \t\r\n]*[0-9]{1,3}[ \t]*,")
+_DEC_ARR_RE = re.compile(rb"(?:\b[0-9]{1,3}\s*,\s*){15,}[0-9]{1,3}\b")
+_UNI_ESC_RE = re.compile(rb"(?:\\u[0-9A-Fa-f]{4}){12,}")
+_OCT_ESC_RE = re.compile(rb"(?:\\[0-3][0-7]{2}){12,}")
+_PCT_ESC_RE = re.compile(rb"(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9_.~+-]){24,}")
+_A85_BLOCK_RE = re.compile(rb"<~([\x21-\x75\s]{20,})~>")
+_B85_BARE_RE = re.compile(rb"[0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]{36,}")
+_A85_BARE_RE = re.compile(rb"[\x21-\x75]{36,}")
+_B85_PUNCT_RE = re.compile(rb"[!#$%&*+;<=>?@^`{|}~]")
+_A85_PUNCT_RE = re.compile(rb"[!#$%&*+;<=>?@^`\"'/\\]")
+_ASCII_RUN16_RE = re.compile(rb"[\x20-\x7e\r\n\t]{16,}")
+_UTF16_HINT_RE = re.compile(rb"(?:[\x20-\x7e]\x00){6}|(?:\x00[\x20-\x7e]){6}")
+_UTF32_HINT_RE = re.compile(rb"(?:[\x20-\x7e]\x00\x00\x00){4}|(?:\x00\x00\x00[\x20-\x7e]){4}")
 _V7_TAR_CHK_RE = re.compile(rb"^[0-7 ]{5,7}[\x00 ]+$")
+_V7_TAR_CHK_EMB_RE = re.compile(rb"[0-7]{5,7}[\x00 ]")
 
-# Offset-0 archive/compression magic signatures (split literals so this script never embeds
-# raw magic sequences in its own source blob).
-OFFSET0_ARCHIVE_MAGICS: tuple[tuple[bytes, str], ...] = (
-    (b"\xfd" + b"7zXZ\x00", "xz"),
-    (b"\x1f" + b"\x8b", "gzip"),
-    (b"\x28" + b"\xb5\x2f\xfd", "zstd"),
-    (b"BZ" + b"h", "bzip2"),
-    (b"PK" + b"\x03\x04", "zip"),
-    (b"7z" + b"\xbc\xaf\x27\x1c", "7z"),
-    (b"\x04" + b"\x22\x4d\x18", "lz4"),
-    (b"Rar" + b"!\x1a\x07", "rar"),
-    (b"!<ar" + b"ch>\n", "ar"),
-    (b"070" + b"701", "cpio"),
-    (b"070" + b"702", "cpio"),
-    (b"070" + b"707", "cpio"),
-    (b"LZ" + b"IP", "lzip"),
-    (b"\x89LZ" + b"O\x00\r\n\x1a\n", "lzop"),
-    (b"MS" + b"CF\x00\x00\x00\x00", "cab"),
-    (b"hs" + b"qs", "squashfs"),
-    (b"xa" + b"r!", "xar"),
-)
-# Unambiguous embedded archive/compression signatures anywhere in a blob (`P0-4`, `P0-5`).
-# NOTE: `_ZIP_LFH` is NEVER included here so a 5-byte `XPK\x03\x04` decoy can NEVER mask
-# subsequent archive signatures (`P0-4`).
-EMBEDDED_UNAMBIG_MAGICS: tuple[tuple[bytes, str], ...] = (
+# Layer-2 decoded-payload archive/compression signatures (shared table; offset-0 + embedded).
+_SHARED_EMB_MAGICS: tuple[tuple[bytes, str], ...] = (
+    (b"\x89P" + b"NG\r\n\x1a\n", "png"),
     (b"\xfd" + b"7zXZ\x00", "xz"),
     (b"7z" + b"\xbc\xaf\x27\x1c", "7z"),
     (b"\x28" + b"\xb5\x2f\xfd", "zstd"),
     (b"\x04" + b"\x22\x4d\x18", "lz4"),
+    (b"\x02" + b"\x21\x4c\x18", "lz4-legacy"),
     (b"Rar" + b"!\x1a\x07", "rar"),
     (b"\x89LZ" + b"O\x00\r\n\x1a\n", "lzop"),
     (b"!<ar" + b"ch>\n", "ar"),
-    (b"ust" + b"ar\x0000", "tar"),
-    (b"ust" + b"ar  \x00", "tar"),
-    (b"LZ" + b"IP\x01", "lzip"),
     (b"MS" + b"CF\x00\x00\x00\x00", "cab"),
     (b"hs" + b"qs", "squashfs"),
-    (b"xa" + b"r!\x00\x1c", "xar"),
+    (b"sq" + b"sh", "squashfs-be"),
 )
-_EMB_ARCHIVE_UNAMBIG_RE = re.compile(
-    b"|".join(re.escape(m) for m, _k in EMBEDDED_UNAMBIG_MAGICS)
-    + rb"|\x1f" + rb"\x8b\x08"
-    + rb"|BZh[1-9]1AY" + rb"&SY"
+_DEC_OFFSET0_MAGICS = _SHARED_EMB_MAGICS + (
+    (b"\x1f" + b"\x8b", "gzip"), (b"BZ" + b"h", "bzip2"),
+    (b"PK" + b"\x03\x04", "zip"), (b"070" + b"701", "cpio"), (b"070" + b"702", "cpio"),
+    (b"070" + b"707", "cpio"), (b"LZ" + b"IP", "lzip"), (b"xa" + b"r!", "xar"),
+)
+_DEC_EMB_MAGICS = _SHARED_EMB_MAGICS + (
+    (b"ust" + b"ar\x0000", "tar"), (b"ust" + b"ar  \x00", "tar"),
+    (b"LZ" + b"IP\x01", "lzip"), (b"xa" + b"r!\x00\x1c", "xar"),
+)
+_DEC_EMB_RE = re.compile(
+    b"|".join(re.escape(m) for m, _k in _DEC_EMB_MAGICS) + rb"|\x1f" + rb"\x8b\x08|BZh[1-9]1AY" + rb"&SY"
 )
 _EMB_CPIO_RE = re.compile(rb"070" + rb"70[12][0-9A-Fa-f]{104}|070" + rb"707[0-7]{70}")
-_TAR_USTAR0 = b"ust" + b"ar\x00"
-_TAR_USTARSP = b"ust" + b"ar "
-_ZIP_LFH = b"PK" + b"\x03\x04"
-_ZIP_EOCD = b"PK" + b"\x05\x06"
-_GZIP_DEFLATE = b"\x1f" + b"\x8b\x08"
-_PNG_MAGIC = b"\x89P" + b"NG\r\n\x1a\n"
+_TAR_USTAR0, _TAR_USTARSP = b"ust" + b"ar\x00", b"ust" + b"ar "
+_ZIP_LFH, _ZIP_EOCD, _GZIP_DEFLATE = b"PK" + b"\x03\x04", b"PK" + b"\x05\x06", b"\x1f" + b"\x8b\x08"
 
-# All valid RFC 1950 zlib `(cmf, flg)` headers (`wbits = 8..15`, `FDICT = 0`, `P0-5`).
-_ZLIB_VALID_HDRS = [
-    bytes([cmf, flg])
-    for cmf in (0x08, 0x18, 0x28, 0x38, 0x48, 0x58, 0x68, 0x78)
-    for flg in range(256)
-    if (flg & 0x20) == 0 and (cmf * 256 + flg) % 31 == 0
-]
-_ZLIB_HDR_RE = re.compile(b"|".join(re.escape(p) for p in _ZLIB_VALID_HDRS))
+_ZLIB_HDR_RE = re.compile(
+    b"|".join(
+        re.escape(bytes([cmf, flg]))
+        for cmf in (0x08, 0x18, 0x28, 0x38, 0x48, 0x58, 0x68, 0x78)
+        for flg in range(256)
+        if (cmf * 256 + flg) % 31 == 0
+    )
+)
+_LZMA_HDR_RE = re.compile(
+    rb"[\x00-\xe0](?:" + b"|".join(re.escape(struct.pack("<I", 1 << k)) for k in range(12, 29)) + rb")"
+)
 
-# Pinned confidential external BIO artifacts from BioArtifacts.lean: byte_size -> {sha256: name}.
 CONFIDENTIAL_DIGESTS: dict[int, dict[str, str]] = {
-    9992158: {
-        "1e56326254cdbbb3218a21307ce172ca7f48705a3fd8f6a84440d6435004c7ef": "bio_netlist_redacted.v"
-    },
-    78181: {
-        "652d02b7e98376548dd9667f84f8e8db67ab172d66d1fbc15d7187b990458531": "stdcells_rtl.v"
-    },
-    4658: {
-        "a112c50daf1200892447ef9d132be9ebb1ec6acab0b13642d13575e97b4c4cff": "mbdff.v"
-    },
-    11019: {
-        "215393d6693735afe1697259da5d76aeb09ba663c430835f46ebcfb2725c9699": "oss_replacements.v"
-    },
-    78377: {
-        "b93c4155473c00a7a78b31e61a575518deaf2e1d20aae5fd09ab40cb76bde28c": "bio_bdma_netlist_wrapper.v"
-    },
+    9992158: {"1e56326254cdbbb3218a21307ce172ca7f48705a3fd8f6a84440d6435004c7ef": "bio_netlist_redacted.v"},
+    78181: {"652d02b7e98376548dd9667f84f8e8db67ab172d66d1fbc15d7187b990458531": "stdcells_rtl.v"},
+    4658: {"a112c50daf1200892447ef9d132be9ebb1ec6acab0b13642d13575e97b4c4cff": "mbdff.v"},
+    11019: {"215393d6693735afe1697259da5d76aeb09ba663c430835f46ebcfb2725c9699": "oss_replacements.v"},
+    78377: {"b93c4155473c00a7a78b31e61a575518deaf2e1d20aae5fd09ab40cb76bde28c": "bio_bdma_netlist_wrapper.v"},
 }
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -385,22 +289,13 @@ for spec in extra_digest_args:
     sz_s, sep, digest = spec.partition(":")
     digest_low = digest.lower()
     if not sep or not sz_s.isdigit() or int(sz_s) <= 0 or not _HEX64_RE.match(digest_low):
-        print(
-            f"ERROR: invalid --extra-forbidden-digest `{spec}` "
-            "(expected `<positive_bytes>:<64_hex_chars>`)",
-            file=sys.stderr,
-        )
+        print(f"ERROR: invalid --extra-forbidden-digest `{spec}` (expected `<positive_bytes>:<64_hex_chars>`)", file=sys.stderr)
         sys.exit(2)
     CONFIDENTIAL_DIGESTS.setdefault(int(sz_s), {})[digest_low] = f"extra-pin({digest_low[:12]})"
 
 
 def run_git(*args: str, stdin_bytes: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
-        ["git", "-C", str(root), *args],
-        input=stdin_bytes,
-        capture_output=True,
-        check=False,
-    )
+    return subprocess.run(["git", "-C", str(root), *args], input=stdin_bytes, capture_output=True, check=False)
 
 
 def is_bio_guarded_path(rel: str) -> bool:
@@ -415,22 +310,19 @@ def is_bio_guarded_path(rel: str) -> bool:
 
 def is_bio_netlist_dir_path(rel: str) -> bool:
     low = rel.lower()
-    return (
-        low.startswith(BIO_NETLIST_DIR_PREFIX_LOWER)
-        or low.startswith("bio/netlist/")
-        or "/bio/netlist/" in low
-    )
+    return low.startswith(BIO_NETLIST_DIR_PREFIX_LOWER) or low.startswith("bio/netlist/") or "/bio/netlist/" in low
 
 
 def _basename_parts(rel: str) -> tuple[str, str, list[str]]:
     base_low = posixpath.basename(rel).lower()
-    stripped = base_low.lstrip(".")
-    parts = stripped.split(".") if stripped else [""]
+    cleaned = re.sub(r"[\x00-\x20\x7f]+$", "", base_low).lstrip(".")
+    parts = [re.sub(r"[\x00-\x20\x7f]+", "", p) for p in cleaned.split(".")] if cleaned else [""]
     return base_low, parts[0], parts[1:]
 
 
 def check_forbidden_path(scope: str, rel: str) -> list[str]:
-    if rel in (PLACEHOLDER_REL, PATHLESS_BLOB_LABEL) or rel.startswith(("<annotated-tag:", "<commit:")):
+    """Validate a REAL git tree/index/history path (`kind == "path"` ONLY — `P0-9`, `P1-17`)."""
+    if rel == PLACEHOLDER_REL:
         return []
     errs: list[str] = []
     base_low, stem, exts = _basename_parts(rel)
@@ -439,6 +331,8 @@ def check_forbidden_path(scope: str, rel: str) -> list[str]:
             f"{scope}: forbidden BIO netlist/companion stem in tracked path `{rel}` "
             "(keep confidential files outside the repo and use BAOCHIP_BIO_NETLIST_DIR)"
         )
+    if is_bio_guarded_path(rel) and (_PATH_CTRL_RE.search(rel) or any(seg != seg.strip() for seg in rel.split("/"))):
+        errs.append(f"{scope}: `{rel}` has forbidden leading/trailing whitespace or control characters under Bio/")
     if is_bio_netlist_dir_path(rel):
         final_ext = exts[-1] if exts else ""
         embedded_bad = [e for e in exts if e in FORBIDDEN_BIO_TREE_EXTS or e == "json"]
@@ -465,19 +359,8 @@ def check_bio_mode(scope: str, mode: str, rel: str) -> list[str]:
     if mode == "160000":
         return [f"{scope}: forbidden gitlink/submodule (mode 160000) under Bio path `{rel}`"]
     if mode not in REGULAR_FILE_MODES:
-        return [
-            f"{scope}: forbidden non-regular git mode `{mode}` under Bio path `{rel}` "
-            "(only 100644/100755 allowed)"
-        ]
+        return [f"{scope}: forbidden non-regular git mode `{mode}` under Bio path `{rel}` (only 100644/100755 allowed)"]
     return []
-
-
-def read_blob_bytes(scope: str, sha: str, rel: str) -> tuple[bytes | None, list[str]]:
-    res = run_git("cat-file", "blob", sha)
-    if res.returncode != 0:
-        msg = res.stderr.decode("utf-8", errors="replace").strip()
-        return None, [f"{scope}: failed to read blob `{sha}` for `{rel}`: {msg}"]
-    return res.stdout, []
 
 
 def validate_canonical_placeholder(
@@ -493,10 +376,11 @@ def validate_canonical_placeholder(
             return None, errs
     data = blob_cache.get(sha)
     if data is None:
-        data, r_errs = read_blob_bytes(scope, sha, PLACEHOLDER_REL)
-        if r_errs or data is None:
-            errs.extend(r_errs)
+        res = run_git("cat-file", "blob", sha)
+        if res.returncode != 0:
+            errs.append(f"{scope}: failed to read blob `{sha}` for `{PLACEHOLDER_REL}`: {res.stderr.decode('utf-8', 'replace').strip()}")
             return None, errs
+        data = res.stdout
         blob_cache[sha] = data
     digest = hashlib.sha256(data).hexdigest()
     if len(data) != PLACEHOLDER_EXACT_BYTES or digest != PLACEHOLDER_CANONICAL_SHA256:
@@ -510,24 +394,16 @@ def validate_canonical_placeholder(
     return data, errs
 
 
-def batch_object_info(
-    shas: list[str],
-    cache: dict[str, tuple[str, int]],
-) -> list[str]:
-    """Populate `cache[sha] = (objtype, size)` fail-closed for all requested SHAs."""
+def batch_object_info(shas: list[str], cache: dict[str, tuple[str, int]]) -> list[str]:
     missing = sorted({s for s in shas if s not in cache})
     if not missing:
         return []
-    payload = ("\n".join(missing) + "\n").encode("ascii")
-    res = run_git("cat-file", "--batch-check=%(objecttype) %(objectsize)", stdin_bytes=payload)
+    res = run_git("cat-file", "--batch-check=%(objecttype) %(objectsize)", stdin_bytes=("\n".join(missing) + "\n").encode("ascii"))
     if res.returncode != 0:
-        msg = res.stderr.decode("utf-8", errors="replace").strip()
-        return [f"git cat-file --batch-check failed (rc={res.returncode}): {msg}"]
+        return [f"git cat-file --batch-check failed (rc={res.returncode}): {res.stderr.decode('utf-8', 'replace').strip()}"]
     lines = res.stdout.decode("ascii", errors="replace").splitlines()
     if len(lines) != len(missing):
-        return [
-            f"git cat-file --batch-check returned {len(lines)} lines for {len(missing)} objects"
-        ]
+        return [f"git cat-file --batch-check returned {len(lines)} lines for {len(missing)} objects"]
     errs: list[str] = []
     for sha, line in zip(missing, lines):
         parts = line.rsplit(" ", 1)
@@ -539,91 +415,65 @@ def batch_object_info(
 
 
 def collect_index_entries() -> tuple[list[tuple[str, str, str, str]], list[str]]:
-    """Return `(mode, sha, stage, rel_path)` for all entries in the index."""
     res = run_git("-c", "core.quotepath=false", "ls-files", "-s", "-z")
     if res.returncode != 0:
-        msg = res.stderr.decode("utf-8", errors="replace").strip()
-        return [], [f"git ls-files -s failed: {msg}"]
+        return [], [f"git ls-files -s failed: {res.stderr.decode('utf-8', 'replace').strip()}"]
     entries: list[tuple[str, str, str, str]] = []
     for raw in res.stdout.split(b"\0"):
         if not raw:
             continue
         meta, sep, path_b = raw.partition(b"\t")
-        if not sep:
-            return [], [f"git ls-files -s malformed entry: {raw!r}"]
-        parts = meta.decode("ascii", errors="replace").split()
+        parts = meta.decode("ascii", errors="replace").split() if sep else []
         if len(parts) < 3:
-            return [], [f"git ls-files -s malformed metadata: {meta!r}"]
-        mode, sha, stage = parts[0], parts[1], parts[2]
-        rel = path_b.decode("utf-8", errors="surrogateescape")
-        entries.append((mode, sha, stage, rel))
+            return [], [f"git ls-files -s malformed entry: {raw!r}"]
+        entries.append((parts[0], parts[1], parts[2], path_b.decode("utf-8", errors="surrogateescape")))
     return entries, []
 
 
 def collect_tree_entries(tree_spec: str) -> tuple[list[tuple[str, str, str, int | None, str]], list[str]]:
-    """Return `(mode, objtype, sha, size_or_none, rel_path)` for ALL entries in `tree_spec`
-    (including blobs, symlinks `120000`, and gitlinks `160000`)."""
     res = run_git("-c", "core.quotepath=false", "ls-tree", "-r", "-l", "-z", tree_spec)
     if res.returncode != 0:
-        msg = res.stderr.decode("utf-8", errors="replace").strip()
-        return [], [f"git ls-tree {tree_spec} failed: {msg}"]
+        return [], [f"git ls-tree {tree_spec} failed: {res.stderr.decode('utf-8', 'replace').strip()}"]
     entries: list[tuple[str, str, str, int | None, str]] = []
     for raw in res.stdout.split(b"\0"):
         if not raw:
             continue
         meta, sep, path_b = raw.partition(b"\t")
-        if not sep:
-            return [], [f"git ls-tree {tree_spec} malformed entry: {raw!r}"]
-        parts = meta.decode("ascii", errors="replace").split()
+        parts = meta.decode("ascii", errors="replace").split() if sep else []
         if len(parts) < 4:
-            return [], [f"git ls-tree {tree_spec} malformed metadata: {meta!r}"]
+            return [], [f"git ls-tree {tree_spec} malformed entry: {raw!r}"]
         mode, objtype, sha, sz_tok = parts[0], parts[1], parts[2], parts[3]
-        size: int | None
         if objtype == "blob":
             if not sz_tok.isdigit():
-                return [], [f"git ls-tree {tree_spec} non-numeric blob size `{sz_tok}` for `{path_b!r}`"]
-            size = int(sz_tok)
+                return [], [f"git ls-tree {tree_spec} non-numeric blob size `{sz_tok}`"]
+            size: int | None = int(sz_tok)
         else:
             size = None
-        rel = path_b.decode("utf-8", errors="surrogateescape")
-        entries.append((mode, objtype, sha, size, rel))
+        entries.append((mode, objtype, sha, size, path_b.decode("utf-8", errors="surrogateescape")))
     return entries, []
 
 
 def _discover_branch_base(head_sha: str) -> tuple[str | None, str | None]:
-    for cand in (
-        "andreser/experimental/lqbewip",
-        "origin/andreser/experimental/lqbewip",
-        "@{upstream}",
-    ):
+    for cand in ("andreser/experimental/lqbewip", "origin/andreser/experimental/lqbewip", "@{upstream}"):
         cand_res = run_git("rev-parse", "--verify", f"{cand}^{{commit}}")
         if cand_res.returncode == 0:
             cand_sha = cand_res.stdout.decode("ascii", errors="replace").strip()
-            if cand_sha != head_sha:
-                anc = run_git("merge-base", "--is-ancestor", head_sha, cand_sha)
-                if anc.returncode != 0:
-                    return cand_sha, cand
+            if cand_sha != head_sha and run_git("merge-base", "--is-ancestor", head_sha, cand_sha).returncode != 0:
+                return cand_sha, cand
     return None, None
 
 
-def _wider_base(sha_a: str, lbl_a: str, sha_b: str, lbl_b: str) -> tuple[str, str]:
-    """Return a commit whose `..HEAD` range covers `(sha_a..HEAD) ∪ (sha_b..HEAD)` (`P0-3`)."""
-    if sha_a == sha_b:
-        return sha_a, lbl_a
-    if run_git("merge-base", "--is-ancestor", sha_a, sha_b).returncode == 0:
+def _wider_base(sha_a: str, lbl_a: str, sha_b: str, lbl_b: str) -> tuple[str | None, str]:
+    if sha_a == sha_b or run_git("merge-base", "--is-ancestor", sha_a, sha_b).returncode == 0:
         return sha_a, lbl_a
     if run_git("merge-base", "--is-ancestor", sha_b, sha_a).returncode == 0:
         return sha_b, lbl_b
     mb = run_git("merge-base", sha_a, sha_b)
-    if mb.returncode == 0:
-        mb_sha = mb.stdout.decode("ascii", errors="replace").strip()
-        if mb_sha:
-            return mb_sha, f"merge-base({lbl_a},{lbl_b})"
-    return sha_b, lbl_b
+    mb_sha = mb.stdout.decode("ascii", errors="replace").strip() if mb.returncode == 0 else ""
+    return (mb_sha, f"merge-base({lbl_a},{lbl_b})") if mb_sha else (None, f"disjoint({lbl_a},{lbl_b})")
 
 
 def resolve_history_range() -> tuple[list[str] | None, str, list[str]]:
-    """Return `(rev_args_or_none, description, errors)` for history scanning (`P0-3`/`P1-2`/`P1-4`)."""
     head_res = run_git("rev-parse", "--verify", "HEAD^{commit}")
     if head_res.returncode != 0:
         return None, "no-head", ["HEAD does not resolve to a valid commit"]
@@ -633,181 +483,54 @@ def resolve_history_range() -> tuple[list[str] | None, str, list[str]]:
         if explicit_base:
             base_res = run_git("rev-parse", "--verify", f"{explicit_base}^{{commit}}")
             if base_res.returncode != 0:
-                return None, f"bad-base({explicit_base})", [
-                    f"--base ref `{explicit_base}` does not resolve to a valid commit"
-                ]
-            base_sha = base_res.stdout.decode("ascii", errors="replace").strip()
-            return ["--all", f"^{base_sha}"], f"--all ^({explicit_base})", []
+                return None, f"bad-base({explicit_base})", [f"--base ref `{explicit_base}` does not resolve to a valid commit"]
+            return ["--all", f"^{base_res.stdout.decode('ascii', 'replace').strip()}"], f"--all ^({explicit_base})", []
         return ["--all"], "--all", []
 
     disc_sha, disc_lbl = _discover_branch_base(head_sha)
-
     if explicit_base:
         base_res = run_git("rev-parse", "--verify", f"{explicit_base}^{{commit}}")
         if base_res.returncode != 0:
-            return None, f"bad-base({explicit_base})", [
-                f"--base ref `{explicit_base}` does not resolve to a valid commit"
-            ]
+            return None, f"bad-base({explicit_base})", [f"--base ref `{explicit_base}` does not resolve to a valid commit"]
         base_sha = base_res.stdout.decode("ascii", errors="replace").strip()
-        # `P0-3`: never let `--base HEAD~1` or `--base HEAD` narrow away an older branch base!
-        cnt_res = run_git("rev-list", "--count", f"{base_sha}..HEAD")
-        exp_cnt = int(cnt_res.stdout.strip()) if (cnt_res.returncode == 0 and cnt_res.stdout.strip().isdigit()) else 0
+        # `P0-4`: ALWAYS union explicit `--base` with discovered branch base (or `HEAD~20` / `HEAD`).
         if disc_sha is not None and disc_lbl is not None:
-            # Union explicit `--base` with local branch base (and when explicit `--base` covers
-            # <= 1 commit like HEAD/HEAD~1, also union with origin/upstream!).
-            if disc_lbl == "andreser/experimental/lqbewip" or exp_cnt <= 1:
-                chosen_sha, chosen_lbl = _wider_base(base_sha, explicit_base, disc_sha, disc_lbl)
-                return [f"{chosen_sha}..HEAD"], f"{chosen_lbl}..HEAD", []
-        if exp_cnt <= 1:
-            # Explicit `--base HEAD` or `--base HEAD~1` with no older branch ref: fall back to
-            # `HEAD~20..HEAD` (or full `HEAD` on short/shallow repos) so 2-commit reverts are caught!
-            h20 = run_git("rev-parse", "--verify", "HEAD~20^{commit}")
-            if h20.returncode == 0:
-                return ["HEAD~20..HEAD"], f"HEAD~20..HEAD(widened-from:{explicit_base})", []
-            return ["HEAD"], f"HEAD(widened-from:{explicit_base})", []
-        return [f"{base_sha}..HEAD"], f"{explicit_base}..HEAD", []
+            chosen_sha, chosen_lbl = _wider_base(base_sha, explicit_base, disc_sha, disc_lbl)
+            return ([f"{chosen_sha}..HEAD"], f"{chosen_lbl}..HEAD", []) if chosen_sha else (["HEAD"], f"HEAD({chosen_lbl})", [])
+        h20 = run_git("rev-parse", "--verify", "HEAD~20^{commit}")
+        if h20.returncode == 0:
+            chosen_sha, chosen_lbl = _wider_base(base_sha, explicit_base, h20.stdout.decode("ascii", "replace").strip(), "HEAD~20")
+            return ([f"{chosen_sha}..HEAD"], f"{chosen_lbl}..HEAD", []) if chosen_sha else (["HEAD"], f"HEAD({chosen_lbl})", [])
+        return ["HEAD"], f"HEAD(widened-from:{explicit_base})", []
 
     if disc_sha is not None and disc_lbl is not None:
         return [f"{disc_sha}..HEAD"], f"{disc_lbl}..HEAD", []
-
-    h20 = run_git("rev-parse", "--verify", "HEAD~20^{commit}")
-    if h20.returncode == 0:
+    if run_git("rev-parse", "--verify", "HEAD~20^{commit}").returncode == 0:
         return ["HEAD~20..HEAD"], "HEAD~20..HEAD", []
-
     return ["HEAD"], "HEAD(all reachable)", []
 
 
-def _is_v7_tar_header(buf: bytes) -> bool:
-    if len(buf) < 512:
-        return False
-    chk = buf[148:156]
-    if not _V7_TAR_CHK_RE.match(chk):
-        return False
-    try:
-        stored = int(chk.rstrip(b"\x00 ").strip(), 8)
-    except ValueError:
-        return False
-    if stored == 0:
-        return False
-    computed = sum(buf[:148]) + 8 * 32 + sum(buf[156:512])
-    return computed == stored
-
-
-def _validate_png_strict(data: bytes) -> tuple[bool, list[bytes], str]:
-    """Strictly validate PNG structure (IHDR, per-chunk CRC32, IEND with 0 trailing bytes,
-    valid IDAT zlib with 0 unused tail) and extract any tEXt/zTXt/iTXt payloads (`P0-5`)."""
-    pos = 8
-    seen_ihdr = False
-    seen_iend = False
-    idat_parts: list[bytes] = []
-    text_payloads: list[bytes] = []
-    while pos + 12 <= len(data):
-        length = struct.unpack(">I", data[pos : pos + 4])[0]
-        ctype = data[pos + 4 : pos + 8]
-        cend = pos + 8 + length
-        if cend + 4 > len(data):
-            return False, [], f"truncated PNG chunk `{ctype!r}`"
-        cdata = data[pos + 8 : cend]
-        crc = struct.unpack(">I", data[cend : cend + 4])[0]
-        if (zlib.crc32(ctype + cdata) & 0xFFFFFFFF) != crc:
-            return False, [], f"bad PNG CRC32 on chunk `{ctype!r}`"
-        pos = cend + 4
-        if not seen_ihdr:
-            if ctype != b"IHDR" or length != 13:
-                return False, [], "PNG first chunk is not valid IHDR"
-            seen_ihdr = True
-        if ctype == b"IDAT":
-            idat_parts.append(cdata)
-        elif ctype == b"tEXt":
-            text_payloads.append(cdata)
-        elif ctype == b"zTXt":
-            nul = cdata.find(b"\x00")
-            if nul < 0 or nul + 2 > len(cdata):
-                return False, [], "malformed PNG zTXt chunk"
-            try:
-                text_payloads.append(zlib.decompress(cdata[nul + 2 :]))
-            except Exception:
-                return False, [], "corrupt PNG zTXt zlib stream"
-        elif ctype == b"iTXt":
-            # Scan both raw iTXt metadata and any compressed payload (compression_flag == 1).
-            text_payloads.append(cdata)
-            nul = cdata.find(b"\x00")
-            if nul >= 0 and nul + 3 <= len(cdata) and cdata[nul + 1] == 1:
-                rest = cdata[nul + 3 :]
-                n1 = rest.find(b"\x00")
-                if n1 >= 0:
-                    rest2 = rest[n1 + 1 :]
-                    n2 = rest2.find(b"\x00")
-                    if n2 >= 0:
-                        try:
-                            text_payloads.append(zlib.decompress(rest2[n2 + 1 :]))
-                        except Exception:
-                            return False, [], "corrupt PNG iTXt zlib stream"
-        elif ctype == b"IEND":
-            seen_iend = True
-            if length != 0 or pos != len(data):
-                return False, [], f"trailing bytes after PNG IEND ({len(data) - pos} B)"
-            break
-    if not seen_ihdr or not seen_iend:
-        return False, [], "PNG missing IHDR or IEND"
-    if idat_parts:
-        raw_idat = b"".join(idat_parts)
-        try:
-            d = zlib.decompressobj()
-            _ = d.decompress(raw_idat, 64 * 1024 * 1024)
-            if not d.eof or d.unused_data:
-                return False, [], "PNG IDAT zlib stream has trailing/incomplete data"
-        except Exception as exc:
-            return False, [], f"corrupt PNG IDAT zlib stream ({exc})"
-    return True, text_payloads, "ok"
-
-
-def _detect_zlib_anywhere(data: bytes) -> str | None:
-    """Detect any valid RFC 1950 zlib stream (`wbits = 8..15`) at ANY offset past decoys (`P0-5`)."""
-    if len(data) < 6:
-        return None
-    # Offset-0 check (even if compressed output looks ASCII).
-    if data[0] in (0x08, 0x18, 0x28, 0x38, 0x48, 0x58, 0x68, 0x78) and (data[1] & 0x20) == 0:
-        if (data[0] * 256 + data[1]) % 31 == 0:
-            try:
-                d = zlib.decompressobj()
-                out = d.decompress(data, 2 * 1024 * 1024)
-                if (d.eof and len(out) >= 4) or (len(out) == 2 * 1024 * 1024):
-                    return "zlib"
-            except Exception:
-                pass
-    if data.isascii():
-        return None
-    # Valid UTF-8 text files (e.g. Lean proofs with `∀`/`→`/`≤`) cannot contain compressed binary
-    # zlib streams; checking `decode("utf-8")` in C skips 99.9% of `.lean` files in ~50 ms.
+def _check_plain_text_utf8(data: bytes) -> str | None:
     try:
         data.decode("utf-8")
-        return None
     except UnicodeDecodeError:
-        pass
-    # Embedded zlib at any offset across full blob (requiring Adler-32 EOF verification or
-    # >= 2 MiB compressed Huffman stream so random Unicode/Lean bytes never false-positive).
-    for m in _ZLIB_HDR_RE.finditer(data):
-        pos = m.start()
-        if pos == 0 or pos + 6 > len(data):
-            continue
-        if data[pos : pos + 16].isascii():
-            continue
-        try:
-            d = zlib.decompressobj()
-            out = d.decompress(data[pos:], 2 * 1024 * 1024)
-            if (d.eof and len(out) >= 8) or (
-                len(out) == 2 * 1024 * 1024 and (data[pos + 2] & 0x06) in (2, 4)
-            ):
-                return "zlib(embedded)"
-        except Exception:
-            pass
+        return "non-utf8 binary"
+    if _BIN_CTRL_RE.search(data) is not None:
+        return "nul-byte binary" if b"\x00" in data else "control-byte binary"
     return None
 
 
+def _is_v7_tar_header(buf: bytes) -> bool:
+    if len(buf) < 512 or not _V7_TAR_CHK_RE.match(buf[148:156]):
+        return False
+    try:
+        stored = int(buf[148:156].rstrip(b"\x00 ").strip(), 8)
+    except ValueError:
+        return False
+    return stored != 0 and (sum(buf[:148]) + 8 * 32 + sum(buf[156:512])) == stored
+
+
 def _is_valid_lzma_alone_stream(buf: bytes) -> bool:
-    """Strictly verify a headerless `lzma.FORMAT_ALONE` stream (valid power-of-2 dict size,
-    sane uncompressed length, and clean decompression without false positives on random code)."""
     if len(buf) < 18 or buf[0] >= 225:
         return False
     dict_sz = struct.unpack("<I", buf[1:5])[0]
@@ -819,100 +542,152 @@ def _is_valid_lzma_alone_stream(buf: bytes) -> bool:
     try:
         dec = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE)
         out = dec.decompress(buf, max_length=256 * 1024)
-        if dec.eof and len(dec.unused_data) == 0 and len(out) >= 8:
-            return True
-        if len(out) >= 256 * 1024:
-            return True
+        return len(out) >= 256 * 1024 or (
+            dec.eof
+            and (
+                (len(dec.unused_data) == 0 and len(out) >= 8)
+                or len(out) >= 32
+                or _match_confidential_content(out) is not None
+            )
+        )
     except Exception:
         return False
-    return False
 
 
-def _detect_archive_magic(data: bytes) -> tuple[str | None, list[bytes]]:
-    """Detect offset-0 AND offset-padded/embedded archive/compression payloads (`P0-4`, `P0-5`).
-    Returns `(archive_kind_or_none, extra_extracted_texts_from_valid_png)`."""
+def _is_valid_bin_cpio(buf: bytes) -> bool:
+    if len(buf) < 28 or buf[:2] not in (b"\xc7" + b"\x71", b"\x71" + b"\xc7"):
+        return False
+    nsz = struct.unpack("<H" if buf[0] == 0xC7 else ">H", buf[20:22])[0]
+    return 2 <= nsz <= 4096 and 26 + nsz <= len(buf) and buf[26 + nsz - 1] == 0 and all(32 <= b < 127 for b in buf[26 : 26 + nsz - 1])
+
+
+def _is_valid_lzw_z(buf: bytes) -> bool:
+    if len(buf) < 6 or not buf.startswith(b"\x1f" + b"\x9d"):
+        return False
+    flags = buf[2]
+    maxbits = flags & 0x1F
+    if (flags & 0x60) != 0 or not (9 <= maxbits <= 16):
+        return False
+    block_mode = bool(flags & 0x80)
+    bits, bitpos, nbits, next_code = 9, 0, (len(buf) - 3) * 8, 257 if block_mode else 256
+    data_i = int.from_bytes(buf[3 : min(len(buf), 128)], "little")
+    decoded = 0
+    while bitpos + bits <= min(nbits, (min(len(buf), 128) - 3) * 8) and decoded < 32:
+        code = (data_i >> bitpos) & ((1 << bits) - 1)
+        bitpos += bits
+        if block_mode and code == 256:
+            bits, next_code = 9, 257
+            continue
+        if code > next_code:
+            return False
+        if decoded > 0 and next_code < (1 << maxbits):
+            next_code += 1
+            if next_code > (1 << bits) and bits < maxbits:
+                bits += 1
+        decoded += 1
+    return decoded >= 6
+
+
+def _detect_decoded_archive(data: bytes) -> str | None:
+    """Layer-2 archive/compression/PNG detector for decoded payloads inside UTF-8 text files."""
     if not data:
-        return None, []
-
-    # Valid PNGs legitimately contain an IDAT zlib stream; strictly verify chunk CRCs/IEND/IDAT
-    # so forged `\x89PNG\r\n\x1a\n + zlib` fails closed, and return text chunks for content scan.
-    is_valid_png = False
-    png_texts: list[bytes] = []
-    if data.startswith(_PNG_MAGIC):
-        ok_png, png_texts, png_reason = _validate_png_strict(data)
-        if not ok_png:
-            return f"forged-png({png_reason})", []
-        is_valid_png = True
-
-    for magic, kind in OFFSET0_ARCHIVE_MAGICS:
+        return None
+    for magic, kind in _DEC_OFFSET0_MAGICS:
         if data.startswith(magic):
-            return kind, []
+            return kind
+    if _is_valid_bin_cpio(data):
+        return "cpio-bin"
+    if _is_valid_lzw_z(data):
+        return "lzw-compress"
     if len(data) >= 265 and data[257:263] in (_TAR_USTAR0, _TAR_USTARSP):
-        return "tar", []
+        return "tar"
     if _is_v7_tar_header(data):
-        return "tar-v7", []
+        return "tar-v7"
+    if len(data) >= 513 and b"\x00" in data[: min(len(data), 4096)]:
+        lim = min(len(data), 4096 + 156)
+        for mt in _V7_TAR_CHK_EMB_RE.finditer(data, 149, lim):
+            for off in range(max(1, mt.start() - 151), min(mt.start() - 147, len(data) - 511)):
+                if _is_v7_tar_header(data[off : off + 512]):
+                    return "tar-v7(embedded)"
 
-    # Offset-padded legacy v7 tar within first 512 bytes (e.g. `b"\n" + v7_tar`, `P0-5`).
-    if len(data) >= 513 and b"\x00" in data[:512]:
-        for off in range(1, min(64, len(data) - 511)):
-            if _is_v7_tar_header(data[off : off + 512]):
-                return "tar-v7(embedded)", []
-
-    # Unambiguous embedded archive signatures (ZIP excluded so `XPK\x03\x04` decoy can NEVER
-    # short-circuit detection of any other archive format — `P0-4`).
-    for m_emb in _EMB_ARCHIVE_UNAMBIG_RE.finditer(data):
+    for m_emb in _DEC_EMB_RE.finditer(data):
         hit = m_emb.group(0)
-        for magic, kind in EMBEDDED_UNAMBIG_MAGICS:
+        for magic, kind in _DEC_EMB_MAGICS:
             if hit == magic:
-                return f"{kind}(embedded)", []
-        if hit == _GZIP_DEFLATE:
-            return "gzip(embedded)", []
-        return "bzip2(embedded)", []
+                return f"{kind}(embedded)"
+        return "gzip(embedded)" if hit == _GZIP_DEFLATE else "bzip2(embedded)"
 
-    # Independent embedded ZIP check (`P0-4`).
     if _ZIP_LFH in data and _ZIP_EOCD in data:
-        return "zip(embedded)", []
-
-    # Embedded CPIO with strict NUL-terminated filename check (`P0-5`).
+        return "zip(embedded)"
     if b"07070" in data:
         for m_c in _EMB_CPIO_RE.finditer(data):
-            hdr = m_c.group(0)
-            end = m_c.end()
+            hdr, end = m_c.group(0), m_c.end()
             nsz = int(hdr[59:65], 8) if hdr.startswith(b"070707") else int(hdr[94:102], 16)
             if 1 <= nsz <= 4096 and end + nsz <= len(data) and data[end + nsz - 1] == 0:
-                return "cpio(embedded)", []
+                return "cpio(embedded)"
 
-    if not is_valid_png:
-        # All RFC 1950 zlib streams (`wbits=8..15`) at any offset (`P0-5`).
-        z_kind = _detect_zlib_anywhere(data)
-        if z_kind is not None:
-            return z_kind, []
-
-        # Strict raw deflate (`wbits=-15`): require compressed Huffman block (`BTYPE` 01 or 10)
-        # consuming 100% of the blob cleanly (`eof` and `0` unused trailing bytes) with >= 64 B
-        # output (or confidential content match) so 30-byte random Lean identifier decodes across
-        # 68k+ history objects never false-positive (`P0-5`).
-        if len(data) >= 16 and not data[:64].isascii():
-            if (data[0] & 0x06) in (2, 4):
+    if len(data) >= 6:
+        for mz in _ZLIB_HDR_RE.finditer(data):
+            pos = mz.start()
+            if pos + 6 > len(data):
+                continue
+            if (data[pos + 1] & 0x20) == 0:
                 try:
-                    d_raw = zlib.decompressobj(-15)
-                    o_raw = d_raw.decompress(data, 2 * 1024 * 1024)
-                    if (
-                        d_raw.eof
-                        and not d_raw.unused_data
-                        and (len(o_raw) >= 64 or _match_confidential_content(o_raw) is not None)
-                    ) or len(o_raw) == 2 * 1024 * 1024:
-                        return "raw-deflate", []
+                    d = zlib.decompressobj()
+                    out = d.decompress(data[pos:], 2 * 1024 * 1024)
+                    if (d.eof and len(out) >= (4 if pos == 0 else 8)) or len(out) == 2 * 1024 * 1024:
+                        return "zlib" if pos == 0 else "zlib(embedded)"
                 except Exception:
                     pass
-            if _is_valid_lzma_alone_stream(data):
-                return "lzma-alone", []
-            # Offset-padded LZMA-alone (`0x5d` default lc=3,lp=0,pb=2 followed by power-of-2 dict).
-            pos_lz = data.find(b"\x5d\x00\x00", 1, min(len(data), 1024))
-            if pos_lz > 0 and _is_valid_lzma_alone_stream(data[pos_lz:]):
-                return "lzma-alone(embedded)", []
+            elif pos + 10 <= len(data):
+                try:
+                    d_raw = zlib.decompressobj(-15)
+                    out = d_raw.decompress(data[pos + 6 :], 2 * 1024 * 1024)
+                    if len(out) == 2 * 1024 * 1024 or (
+                        d_raw.eof and (_match_confidential_content(out) is not None or (len(out) >= 64 and _check_plain_text_utf8(out) is None))
+                    ):
+                        return "zlib-fdict" if pos == 0 else "zlib-fdict(embedded)"
+                except zlib.error as zerr:
+                    # Dynamic-Huffman preset-dict stream validates full Huffman trees before hitting dict back-ref.
+                    if pos == 0 and len(data) >= 32 and (data[pos + 6] & 0x06) == 4 and "distance too far back" in str(zerr):
+                        return "zlib-fdict"
+                except Exception:
+                    pass
 
-    return None, png_texts
+    if len(data) >= 12:
+        max_off = min(64, len(data) - 11) if len(data) >= 24 else 1
+        for off in range(0, max_off):
+            btype = data[off] & 0x06
+            if btype == 6:
+                continue
+            if btype == 0:
+                if off + 5 > len(data) or (data[off + 1] ^ data[off + 3]) != 0xFF or (data[off + 2] ^ data[off + 4]) != 0xFF:
+                    continue
+            try:
+                d_raw = zlib.decompressobj(-15)
+                o_raw = d_raw.decompress(data[off:], 2 * 1024 * 1024)
+                if len(o_raw) == 2 * 1024 * 1024 or (
+                    d_raw.eof
+                    and (
+                        _match_confidential_content(o_raw) is not None
+                        or (
+                            len(o_raw) >= (64 if off == 0 else 128)
+                            and len(d_raw.unused_data) <= (8 if off == 0 else 0)
+                            and (off == 0 or btype == 4)
+                            and len(set(o_raw)) >= 16
+                            and _check_plain_text_utf8(o_raw) is None
+                        )
+                    )
+                ):
+                    return "raw-deflate" if off == 0 else "raw-deflate(embedded)"
+            except Exception:
+                pass
+
+    if len(data) >= 18:
+        for m_lz in _LZMA_HDR_RE.finditer(data):
+            if _is_valid_lzma_alone_stream(data[m_lz.start() :]):
+                return "lzma-alone" if m_lz.start() == 0 else "lzma-alone(embedded)"
+    return None
 
 
 def _decode_b64_chunk(raw: bytes, min_len: int = MIN_B64_BLOCK_LEN) -> bytes | None:
@@ -929,290 +704,361 @@ def _decode_b64_chunk(raw: bytes, min_len: int = MIN_B64_BLOCK_LEN) -> bytes | N
 
 
 def _strip_comment_prefix(ln: bytes) -> bytes:
-    """Strip optional leading comment/blockquote prefixes (`#`, `//`, `--`, `>`) without touching
-    `/` when it begins a base64 token (e.g. `/Td6WFo...`)."""
     s = ln.lstrip(b" \t")
     while True:
-        if s.startswith(b"//"):
-            s = s[2:].lstrip(b" \t")
-        elif s.startswith(b"--"):
+        if s.startswith((b"//", b"--")):
             s = s[2:].lstrip(b" \t")
         elif s.startswith((b"#", b">")):
             s = s[1:].lstrip(b" \t")
         else:
-            break
-    return s
+            return s
+
+
+def _is_plain_ident_token(tok: bytes) -> bool:
+    return (not tok.translate(None, _PLAIN_ALPHA_UNDER)) and (tok.islower() or tok.isupper())
 
 
 def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], bool]:
-    """Extract decoded payloads from UTF-16/UTF-32, base64 (pure, indented, commented, fenced,
-    blockquoted, PEM, single/double-quoted, JSON string arrays, data URIs, URL-safe, unpadded,
-    short `-w 12`, per-line retry on glued runs, nested up to depth 8), hex (pure, space-separated,
-    64-char chunked, `\\xHH`, `0xHH` byte arrays), and base32/ascii85 (`P0-6`).
-    Returns `(decoded_list, depth_exceeded)`."""
     out: list[tuple[str, bytes]] = []
     depth_exceeded = False
     if len(data) < 16:
         return out, False
 
-    # 1. UTF-16 / UTF-32 anywhere in blob (past offset 64, resilient to surrogates/newlines, `P0-6`).
-    if data.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
-        out.append(("utf-32", data.decode("utf-32", errors="ignore").encode("utf-8")))
-    elif data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        out.append(("utf-16", data.decode("utf-16", errors="ignore").encode("utf-8")))
-    elif b"\x00" in data and data.count(b"\x00") >= 16:
-        # Check embedded UTF-32/UTF-16 BOMs or NUL-dense ASCII text anywhere in the blob.
-        for bom, enc in (
-            (b"\xff\xfe\x00\x00", "utf-32"),
-            (b"\x00\x00\xfe\xff", "utf-32"),
-            (b"\xff\xfe", "utf-16"),
-            (b"\xfe\xff", "utf-16"),
-        ):
-            bpos = data.find(bom)
-            if bpos >= 0:
-                out.append((enc, data[bpos:].decode(enc, errors="ignore").encode("utf-8")))
-        nul_cnt = data.count(b"\x00")
-        if nul_cnt * 4 >= len(data) or nul_cnt >= 32:
-            # Try UTF-32 if >= 60% NULs, else UTF-16 at both parities (0 and 1).
-            if nul_cnt * 5 >= len(data) * 3:
-                for off in range(4):
-                    if off < len(data):
-                        for enc in ("utf-32-le", "utf-32-be"):
-                            chunk = data[off : off + ((len(data) - off) // 4) * 4]
-                            if chunk:
-                                txt = chunk.decode(enc, errors="ignore")
-                                if txt:
-                                    out.append((enc, txt.encode("utf-8")))
-            else:
-                for off in (0, 1):
-                    if off < len(data):
-                        chunk = data[off : off + ((len(data) - off) // 2) * 2]
-                        for enc in ("utf-16-le", "utf-16-be"):
-                            txt = chunk.decode(enc, errors="ignore")
-                            if txt:
-                                out.append((enc, txt.encode("utf-8")))
+    # 1. UTF-16 & UTF-32 across ALL parities regardless of BOM/NUL ratio (`P0-7`), gated separately
+    #    for UTF-16 vs UTF-32 so x86-64 zero-padded words don't trigger unnecessary UTF-32 decodes!
+    has_utf_bom = any(b in data for b in (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff", b"\xff\xfe", b"\xfe\xff"))
+    has_nul = b"\x00" in data
+    do_u16 = has_utf_bom or (has_nul and _UTF16_HINT_RE.search(data) is not None)
+    do_u32 = has_utf_bom or (has_nul and _UTF32_HINT_RE.search(data) is not None)
+    if do_u16 or do_u32:
+        seen_utf: set[bytes] = set()
+        for cond, stride, encs in ((do_u16, 2, ("utf-16-le", "utf-16-be")), (do_u32, 4, ("utf-32-le", "utf-32-be"))):
+            if not cond:
+                continue
+            for off in range(stride):
+                chunk = data[off : off + ((len(data) - off) // stride) * stride]
+                if len(chunk) >= 16:
+                    for enc in encs:
+                        txt = chunk.decode(enc, errors="ignore").replace("\x00", "").encode("utf-8")
+                        if txt and txt not in seen_utf:
+                            seen_utf.add(txt)
+                            out.append((enc, txt))
 
-    # 2. `\xHH` escape runs and `0xHH, 0xHH, ...` byte-array literals (Lean/C/Python, `P0-6`).
-    if b"\\x" in data and data.count(b"\\x") >= 12:
-        for m_x in _BSX_HEX_RE.finditer(data):
-            hex_s = m_x.group(0).replace(b"\\x", b"")
+    # Skip all ASCII/text encoding scanners on pure binary buffers lacking any 16 B ASCII run.
+    if _ASCII_RUN16_RE.search(data) is None:
+        return out, False
+
+    # 2. `\xHH`, `\uXXXX`, `\OOO`, `0x`/`0X` arrays & long `0x` literals, decimal arrays, `%HH` (`P1-14`).
+    if b"\\" in data:
+        if b"\\x" in data and data.count(b"\\x") >= 12:
+            for m in _BSX_HEX_RE.finditer(data):
+                try:
+                    out.append(("hex-escape", bytes.fromhex(m.group(0).replace(b"\\x", b"").decode("ascii"))))
+                except ValueError:
+                    pass
+        if b"\\u" in data and data.count(b"\\u") >= 12:
+            for m in _UNI_ESC_RE.finditer(data):
+                try:
+                    out.append(("unicode-esc", m.group(0).decode("unicode_escape").encode("utf-8")))
+                except Exception:
+                    pass
+        for m in _OCT_ESC_RE.finditer(data):
             try:
-                out.append(("hex-escape", bytes.fromhex(hex_s.decode("ascii"))))
-            except ValueError:
-                pass
-    if b"0x" in data and data.count(b"0x") >= 16:
-        for m_arr in _ZEROX_ARR_RE.finditer(data):
-            try:
-                bs = bytes(int(tok.strip(), 16) for tok in m_arr.group(0).split(b","))
-                out.append(("hex-array", bs))
+                bs = bytes(int(tok, 8) for tok in m.group(0).split(b"\\")[1:] if int(tok, 8) <= 255)
+                if bs:
+                    out.append(("octal-esc", bs))
             except ValueError:
                 pass
 
-    # 3. Ascii85 `<~...~>` blocks (`P0-6`).
+    if b"0x" in data or b"0X" in data:
+        if data.count(b"0x") + data.count(b"0X") >= 16:
+            for m in _ZEROX_ARR_RE.finditer(data):
+                try:
+                    out.append(("hex-array", bytes(int(t.strip(), 16) for t in m.group(0).split(b","))))
+                except ValueError:
+                    pass
+        for m in _LONG_0X_HEX_RE.finditer(data):
+            h = m.group(1)
+            try:
+                out.append(("hex-literal", bytes.fromhex((b"0" + h if len(h) % 2 else h).decode("ascii"))))
+            except ValueError:
+                pass
+
+    if data.count(b",") >= 15 and _DEC_ARR_PRE_RE.search(data) is not None:
+        for m in _DEC_ARR_RE.finditer(data):
+            try:
+                vals = [int(t.strip()) for t in m.group(0).split(b",")]
+                if all(0 <= v <= 255 for v in vals):
+                    out.append(("dec-array", bytes(vals)))
+            except ValueError:
+                pass
+
+    if b"%" in data and data.count(b"%") >= 12:
+        for m in _PCT_ESC_RE.finditer(data):
+            if m.group(0).count(b"%") >= 12:
+                try:
+                    out.append(("url-pct", urllib.parse.unquote_to_bytes(m.group(0))))
+                except Exception:
+                    pass
+
+    # 3. Framed Ascii85 `<~...~>` (`P1-14`).
     if b"<~" in data and b"~>" in data:
-        for m_a85 in _A85_BLOCK_RE.finditer(data):
+        for m in _A85_BLOCK_RE.finditer(data):
             try:
-                out.append(("ascii85", base64.a85decode(m_a85.group(1))))
+                out.append(("ascii85", base64.a85decode(m.group(1))))
             except Exception:
                 pass
 
-    # 4. Space-separated hex pairs anywhere in file (even after `# dump\n` header, `P0-6`).
-    if len(data) >= 35 and b" " in data:
-        for m_sh in _SPACED_HEX_RE.finditer(data):
-            compact = b"".join(m_sh.group(1).split())
-            if len(compact) % 2 == 0:
-                try:
-                    out.append(("spaced-hex", bytes.fromhex(compact.decode("ascii"))))
-                except ValueError:
-                    pass
+    b64_groups: list[list[bytes]] = []
+    hex_groups: list[list[bytes]] = []
+    b32_groups: list[list[bytes]] = []
 
-    if len(data) < MIN_B64_BLOCK_LEN:
-        return out, False
+    def _add_quoted_group(grp: list[bytes]) -> None:
+        if len(grp) < 2:
+            return
+        j = b"".join(grp)
+        if len(j) >= MIN_B64_BLOCK_LEN:
+            b64_groups.append(list(grp))
+        if len(j) >= MIN_HEX_BLOCK_LEN and not j.translate(None, _HEX_CHARS):
+            hex_groups.append(list(grp))
+        if len(j) >= 40 and not j.translate(None, _B32_CHARS):
+            b32_groups.append(list(grp))
 
-    # 5. Fast candidate gate for line/quoted/URI base64 & hex runs (`P0-6`: covers 1/2/4-space
-    #    indent, tabs, trailing spaces, `>`, `#  `, `'...'`, `"..."`, `base64,`, and `-w 12`).
-    head_probe = b"\n" + data[:512]
-    has_dq = b'"' in data and _DQ_B64_RE.search(data) is not None
-    has_sq = b"'" in data and _SQ_B64_RE.search(data) is not None
-    has_uri = b"base64," in data and _DATA_URI_B64_RE.search(data) is not None
-    has_line_cand = (
-        (not data[:64].translate(None, _HEX_WS))
-        or (_ENC_PRE_ANY_RE.search(head_probe) is not None)
-        or (_ENC_PRE_ANY_RE.search(data) is not None)
-    )
-    if not (has_dq or has_sq or has_uri or has_line_cand):
-        return out, False
-
-    # Collect base64 runs as list-of-lines (enabling per-line & suffix retry on glued runs, `P0-6`).
-    b64_line_groups: list[list[bytes]] = []
-    hex_runs: list[bytes] = []
-    b32_runs: list[bytes] = []
-
-    if has_uri:
-        for m_u in _DATA_URI_B64_RE.finditer(data):
-            b64_line_groups.append([m_u.group(1)])
-
-    # Quoted strings (`"..."` and `'...'`), PLUS joining consecutive quoted chunks (JSON arrays!).
-    for has_q, qre in ((has_dq, _DQ_B64_RE), (has_sq, _SQ_B64_RE)):
-        if not has_q:
-            continue
-        q_matches = list(qre.finditer(data))
+    # Collect quoted groups FIRST so large uniform base64 arrays (e.g. Stage1ImgData, Oracle _decH
+    # with 86/92-char wrapped chunks) aren't redundantly re-decoded per-line by `_NONWS_36_RE`/`need_lines`.
+    covered_toks: set[bytes] = set()
+    if (b'"' in data or b"'" in data or b"`" in data) and _ADJ_QUOTED_PRE_RE.search(data) is not None:
         cur_q: list[bytes] = []
         last_end = -1
-        for mq in q_matches:
-            qpart = mq.group(1)
-            if last_end >= 0 and (mq.start() - last_end) <= 8 and data[last_end : mq.start()].strip(b" \t\r\n,+") == b"":
-                cur_q.append(qpart)
+        for mq in _QUOTED_CHUNK_RE.finditer(data):
+            if last_end >= 0 and (mq.start() - last_end) <= 64 and _QGAP_ALLOWED_RE.match(data[last_end : mq.start()]):
+                cur_q.append(mq.group(2))
             else:
-                if cur_q:
-                    b64_line_groups.append(cur_q)
-                cur_q = [qpart]
+                if len(cur_q) >= 2 and b"=" not in b"".join(cur_q[:-1]):
+                    L0 = len(cur_q[0])
+                    if all(len(p) % 4 == 0 for p in cur_q[:-1]) or (len(cur_q) > 4 and L0 >= 40 and all(len(p) == L0 for p in cur_q[:-1])):
+                        covered_toks.update(cur_q)
+                _add_quoted_group(cur_q)
+                cur_q = [mq.group(2)]
             last_end = mq.end()
-            if len(qpart) >= MIN_HEX_BLOCK_LEN and len(qpart) % 2 == 0 and not qpart.translate(None, _HEX_CHARS):
-                hex_runs.append(qpart)
-        if cur_q:
-            b64_line_groups.append(cur_q)
+        if len(cur_q) >= 2 and b"=" not in b"".join(cur_q[:-1]):
+            L0 = len(cur_q[0])
+            if all(len(p) % 4 == 0 for p in cur_q[:-1]) or (len(cur_q) > 4 and L0 >= 40 and all(len(p) == L0 for p in cur_q[:-1])):
+                covered_toks.update(cur_q)
+        _add_quoted_group(cur_q)
 
-    if has_line_cand:
+    if b"base64," in data:
+        for m in _DATA_URI_B64_RE.finditer(data):
+            b64_groups.append([m.group(1)])
+
+    # Single-pass non-whitespace >=36-char token scan handling inline base64/hex/base32 AND bare
+    # RFC 1924 base85 / bare ascii85 together (strips surrounding quote/comma delimiters first so
+    # aligned quoted arrays like Oracle `_decH` / `Stage1ImgData` never false-trigger bare a85!).
+    seen_85: set[bytes] = set()
+    for m_nw in _NONWS_36_RE.finditer(data):
+        raw_tok = m_nw.group(0)
+        if raw_tok.strip(b"\"'`,;()[]{}") in covered_toks:
+            continue
+        for m in _INLINE_TOK_RE.finditer(raw_tok):
+            tok = m.group(0)
+            if tok in covered_toks:
+                continue
+            if not _is_plain_ident_token(tok):
+                b64_groups.append([tok])
+            if len(tok) >= MIN_HEX_BLOCK_LEN and not tok.translate(None, _HEX_CHARS):
+                hex_groups.append([tok])
+            if len(tok) >= 40 and not tok.translate(None, _B32_CHARS):
+                b32_groups.append([tok])
+        trimmed_tok = raw_tok.rstrip(b",;").strip(b"\"'")
+        if (
+            len(trimmed_tok) >= 36
+            and b"://" not in trimmed_tok
+            and trimmed_tok.translate(None, _B64_CHARS)
+            and (_B85_PUNCT_RE.search(trimmed_tok) is not None or _A85_PUNCT_RE.search(trimmed_tok) is not None)
+        ):
+            for rx, try_b85 in ((_B85_BARE_RE, True), (_A85_BARE_RE, False)):
+                for m in rx.finditer(trimmed_tok):
+                    tok = m.group(0)
+                    if tok in seen_85 or tok in covered_toks or not tok.translate(None, _B64_CHARS):
+                        continue
+                    if try_b85:
+                        if not _B85_PUNCT_RE.search(tok):
+                            continue
+                    elif len(set(_A85_PUNCT_RE.findall(tok))) < 2:
+                        continue
+                    seen_85.add(tok)
+                    if try_b85:
+                        try:
+                            d85 = base64.b85decode(tok)
+                            if len(d85) >= 16:
+                                out.append(("base85", d85))
+                        except Exception:
+                            pass
+                    if not tok.translate(None, _A85_CHARS):
+                        try:
+                            da = base64.a85decode(tok)
+                            if len(da) >= 16:
+                                out.append(("ascii85-bare", da))
+                        except Exception:
+                            pass
+
+    head_probe = b"\n" + data[:512]
+    need_lines = (
+        (_ML_WRAP_PRE_RE.search(head_probe) is not None)
+        or (_ML_WRAP_PRE_RE.search(data) is not None)
+        or (b" " in data and (
+            _SPACED_B64_PRE_RE.search(head_probe) is not None
+            or _SPACED_B64_PRE_RE.search(data) is not None
+            or _SPACED_HEX_PRE_RE.search(head_probe) is not None
+            or _SPACED_HEX_PRE_RE.search(data) is not None
+        ))
+    )
+    if need_lines:
         cur_b64: list[bytes] = []
         cur_hex: list[bytes] = []
         cur_b32: list[bytes] = []
+        cur_shex: list[bytes] = []
         blank_hex_gap = 0
 
-        def _flush_b64() -> None:
-            if cur_b64:
-                tot = sum(len(x) for x in cur_b64)
-                if tot >= MIN_B64_BLOCK_LEN:
-                    b64_line_groups.append(list(cur_b64))
+        def _flush(which: str = "all") -> None:
+            nonlocal blank_hex_gap
+            if which in ("all", "b64") and cur_b64:
+                if sum(len(x) for x in cur_b64) >= MIN_B64_BLOCK_LEN:
+                    b64_groups.append(list(cur_b64))
                 cur_b64.clear()
-
-        def _flush_hex() -> None:
-            if cur_hex:
-                joined = b"".join(cur_hex)
-                if len(joined) >= MIN_HEX_BLOCK_LEN and len(joined) % 2 == 0:
-                    hex_runs.append(joined)
+            if which in ("all", "hex") and cur_hex:
+                if sum(len(x) for x in cur_hex) >= MIN_HEX_BLOCK_LEN:
+                    hex_groups.append(list(cur_hex))
                 cur_hex.clear()
-
-        def _flush_b32() -> None:
-            if cur_b32:
-                joined = b"".join(cur_b32)
-                if len(joined) >= 64:
-                    b32_runs.append(joined)
+                blank_hex_gap = 0
+            if which in ("all", "b32") and cur_b32:
+                if sum(len(x) for x in cur_b32) >= 40:
+                    b32_groups.append(list(cur_b32))
                 cur_b32.clear()
+            if which in ("all", "shex") and cur_shex:
+                j = b"".join(cur_shex)
+                if len(j) >= 24 and len(j) % 2 == 0:
+                    try:
+                        out.append(("spaced-hex", bytes.fromhex(j.decode("ascii"))))
+                    except ValueError:
+                        pass
+                cur_shex.clear()
 
         for ln in data.splitlines():
             s_raw = ln.strip()
             if not s_raw:
-                _flush_b64()
-                _flush_b32()
-                # Allow 1 blank line between consecutive 64-hex-char chunks (`P0-6`).
+                _flush("b64"); _flush("b32"); _flush("shex")
                 if cur_hex and blank_hex_gap == 0:
                     blank_hex_gap = 1
                 else:
-                    _flush_hex()
-                    blank_hex_gap = 0
+                    _flush("hex")
                 continue
-
             cand = _strip_comment_prefix(s_raw)
             if cand.startswith((b"-----", b"```")):
-                _flush_b64()
-                _flush_hex()
-                _flush_b32()
-                blank_hex_gap = 0
+                _flush(); continue
+            if b":" in cand or b"=" in cand:
+                cand = _YAML_KEY_PREFIX_RE.sub(b"", cand)
+            if b"#" in cand or b"//" in cand or b"--" in cand:
+                cand = _EOL_CMT_RE.sub(b"", cand)
+            sc = cand.strip().strip(_LINE_TRIM)
+            if sc in covered_toks:
+                _flush(); continue
+            if _SPACED_HEX_LINE_RE.match(sc):
+                cur_shex.append(b"".join(sc.split()))
+                _flush("b64"); _flush("hex"); _flush("b32")
                 continue
-
-            sc = cand.strip(_LINE_TRIM)
-            if not sc or b" " in sc:
-                _flush_b64()
-                _flush_hex()
-                _flush_b32()
-                blank_hex_gap = 0
-                continue
-
-            if not sc.translate(None, _B64_CHARS):
-                if len(sc) >= MIN_B64_LINE_LEN or cur_b64:
-                    cur_b64.append(sc)
-                    # Flush immediately on `=` padding so adjacent padded lines never glue (`P0-6`).
-                    if sc.endswith(b"="):
-                        _flush_b64()
-                if len(sc) >= MIN_B64_LINE_LEN and not sc.translate(None, _HEX_CHARS):
-                    cur_hex.append(sc)
-                    blank_hex_gap = 0
+            _flush("shex")
+            if b" " in sc or b"\t" in sc:
+                if _SPACED_B64_LINE_RE.match(sc):
+                    sc = b"".join(sc.split())
                 else:
-                    _flush_hex()
-                    blank_hex_gap = 0
-                if len(sc) >= MIN_B64_LINE_LEN and not sc.translate(None, _B32_CHARS):
-                    cur_b32.append(sc)
-                    if sc.endswith(b"="):
-                        _flush_b32()
-                else:
-                    _flush_b32()
+                    _flush(); continue
+            if not sc or sc.translate(None, _B64_CHARS):
+                _flush(); continue
+            if len(sc) >= MIN_B64_LINE_LEN or cur_b64:
+                cur_b64.append(sc)
+                if sc.endswith(b"="):
+                    _flush("b64")
+            if len(sc) >= MIN_B64_LINE_LEN and not sc.translate(None, _HEX_CHARS):
+                cur_hex.append(sc); blank_hex_gap = 0
             else:
-                _flush_b64()
-                _flush_hex()
-                _flush_b32()
-                blank_hex_gap = 0
+                _flush("hex")
+            if len(sc) >= MIN_B64_LINE_LEN and not sc.translate(None, _B32_CHARS):
+                cur_b32.append(sc)
+                if sc.endswith(b"="):
+                    _flush("b32")
+            else:
+                _flush("b32")
+        _flush()
 
-        _flush_b64()
-        _flush_hex()
-        _flush_b32()
+    def _group_variants(group: list[bytes], min_single: int, align: int = 4) -> list[bytes]:
+        joined = b"".join(group)
+        n = len(group)
+        if n <= 1:
+            return [joined]
+        # Large uniform wrapped arrays (e.g. 400-line Stage1ImgData or 86-char Oracle `_decH`):
+        # cover ALL distinct `mod align` phase residues with O(1) variants instead of O(n) dup decodes!
+        if n > 4 and b"=" not in b"".join(group[:-1]) and len(joined) % align != 1:
+            if all(len(p) % align == 0 for p in group[:-1]):
+                return [joined]
+            L0 = len(group[0])
+            if L0 >= 40 and all(len(p) == L0 for p in group[:-1]):
+                # Period of `k * L0 mod align`: e.g. L0=86 mod 4 == 2 -> period 2 (`group[0:]`, `group[1:]`).
+                step = L0 % align
+                period = align // (2 if (align == 4 and step == 2) else (4 if (align == 8 and step == 4) else (2 if (align == 8 and step in (2, 6)) else 1)))
+                return [b"".join(group[k:]) for k in range(min(period, n))]
+        vs = [joined]
+        for l_drop in range(0, min(4, n)):
+            for r_drop in range(0, min(3, n - l_drop)):
+                if l_drop or r_drop:
+                    sub = group[l_drop : n - r_drop if r_drop else n]
+                    if sub:
+                        vs.append(b"".join(sub))
+        vs.extend(p for p in group if len(p) >= min_single)
+        return vs
 
-    # Decode base64 runs (with per-line & suffix retry on glued runs + depth-8 nesting, `P0-6`).
-    seen_runs: set[bytes] = set()
-    for group in b64_line_groups:
-        candidates: list[bytes] = [b"".join(group)]
-        if len(group) >= 2:
-            # Retry suffix without first line (defeats `DataSectionStart1\n<b64>` gluing, `P0-6`).
-            candidates.append(b"".join(group[1:]))
-            for ln_part in group:
-                if len(ln_part) >= MIN_B64_BLOCK_LEN:
-                    candidates.append(ln_part)
-        for run in candidates:
-            if len(run) < MIN_B64_BLOCK_LEN or run in seen_runs:
+    seen_b64: set[bytes] = set()
+    for grp in b64_groups:
+        for run in _group_variants(grp, MIN_B64_BLOCK_LEN):
+            if len(run) < MIN_B64_BLOCK_LEN or run in seen_b64 or _is_plain_ident_token(run) or not run.translate(None, _HEX_CHARS):
                 continue
-            if run.islower() or run.isupper():
-                continue
-            # Pure hex runs are decoded in the hex loop below (never mis-decoded as base64).
-            if not run.translate(None, _HEX_CHARS):
-                continue
-            seen_runs.add(run)
+            seen_b64.add(run)
             cur = run
             for depth in range(1, MAX_ENCODING_DEPTH + 1):
                 dec = _decode_b64_chunk(cur, MIN_B64_BLOCK_LEN)
                 if dec is None:
                     break
-                lbl = "base64" if depth == 1 else f"base64(depth={depth})"
-                out.append((lbl, dec))
+                out.append(("base64" if depth == 1 else f"base64(depth={depth})", dec))
                 nxt = b"".join(dec.split())
-                if (
-                    len(nxt) >= MIN_B64_BLOCK_LEN
-                    and not (nxt.islower() or nxt.isupper())
-                    and not nxt.translate(None, _B64_CHARS)
-                ):
+                if len(nxt) >= MIN_B64_BLOCK_LEN and not _is_plain_ident_token(nxt) and not nxt.translate(None, _B64_CHARS):
                     if depth == MAX_ENCODING_DEPTH:
                         depth_exceeded = True
                     cur = nxt
                 else:
                     break
 
-    # Decode hex runs (including 64-char hex chunks — never blindly skip 64-char hex, `P0-6`).
     seen_hex: set[bytes] = set()
-    for hrun in hex_runs:
-        if hrun in seen_hex or len(hrun) % 2 != 0:
-            continue
-        seen_hex.add(hrun)
-        try:
-            out.append(("hex", bytes.fromhex(hrun.decode("ascii"))))
-        except ValueError:
-            pass
+    for grp in hex_groups:
+        for hrun in _group_variants(grp, MIN_HEX_BLOCK_LEN, align=2):
+            if len(hrun) < MIN_HEX_BLOCK_LEN or len(hrun) % 2 != 0 or hrun in seen_hex:
+                continue
+            seen_hex.add(hrun)
+            try:
+                out.append(("hex", bytes.fromhex(hrun.decode("ascii"))))
+            except ValueError:
+                pass
 
-    # Decode base32 runs (`P0-6`).
-    for b32 in b32_runs:
-        pad = (-len(b32)) % 8
-        try:
-            out.append(("base32", base64.b32decode(b32 + (b"=" * pad))))
-        except Exception:
-            pass
+    seen_b32: set[bytes] = set()
+    for grp in b32_groups:
+        for b32 in _group_variants(grp, 40, align=8):
+            if len(b32) < 40 or b32 in seen_b32:
+                continue
+            seen_b32.add(b32)
+            up = b32.upper()
+            try:
+                out.append(("base32", base64.b32decode(up + (b"=" * ((-len(up)) % 8)))))
+            except Exception:
+                pass
 
     return out, depth_exceeded
 
@@ -1220,15 +1066,15 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
 def _has_gate_inst_candidate(data: bytes) -> bool:
     if b"(" not in data:
         return False
-    return (
-        LEAN_MD_GATE_D_PRE_RE.search(data) is not None
-        or b"TIEH" in data
-        or b"TIEL" in data
-    )
+    if b"D" in data:
+        for m in _GATE_D_PRE_RE.finditer(data):
+            pos = m.start()
+            if pos > 0 and (48 <= data[pos - 1] <= 57 or 65 <= data[pos - 1] <= 90):
+                return True
+    return any(tok in data for tok in _GATE_NOND_LITS)
 
 
 def _match_confidential_content(data: bytes) -> bytes | None:
-    """Fast 3-stage matcher for confidential BIO netlist/cell markers (`P0-7`)."""
     m = CONFIDENTIAL_DIRECT_RE.search(data)
     if m is not None:
         return m.group(0)
@@ -1243,306 +1089,241 @@ def _match_confidential_content(data: bytes) -> bytes | None:
     return None
 
 
-def _scan_decoded_payload(
-    enc_label: str,
-    dec: bytes,
-    sha: str,
-    contexts: list[tuple[str, str]],
-    rec_depth: int = 0,
-) -> list[str]:
+def _emit(errs: list[str], contexts: list[Context], sha: str, msg: str) -> None:
+    for _k, scope, rel in contexts:
+        errs.append(f"{scope}: `{rel}` (blob `{sha[:12]}`) {msg}")
+
+
+def _scan_decoded_payload(enc_label: str, dec: bytes, sha: str, contexts: list[Context], rec_depth: int = 0) -> list[str]:
     errs: list[str] = []
     if not dec:
         return errs
-    dec_arch, dec_png_texts = _detect_archive_magic(dec)
+    is_utf_text = enc_label.endswith(("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"))
+    if is_utf_text:
+        dec_arch = "ar" if _ASCII_AR_MAGIC in dec else None
+    else:
+        dec_arch = _detect_decoded_archive(dec)
     if dec_arch is not None:
-        for scope, rel in contexts:
-            errs.append(
-                f"{scope}: `{rel}` (blob `{sha[:12]}`) {enc_label}-decodes to forbidden "
-                f"compressed/archive payload ({dec_arch})"
-            )
-    for ptxt in dec_png_texts:
-        errs.extend(_scan_decoded_payload(f"{enc_label}->png-text", ptxt, sha, contexts, rec_depth + 1))
+        _emit(errs, contexts, sha, f"{enc_label}-decodes to forbidden compressed/archive payload ({dec_arch})")
     dec_targets = CONFIDENTIAL_DIGESTS.get(len(dec))
     if dec_targets:
         dec_sha = hashlib.sha256(dec).hexdigest()
         dec_match = dec_targets.get(dec_sha)
         if dec_match is not None:
-            for scope, rel in contexts:
-                errs.append(
-                    f"{scope}: `{rel}` (blob `{sha[:12]}`) {enc_label}-decodes to pinned "
-                    f"confidential BIO artifact `{dec_match}` (sha256={dec_sha})"
-                )
+            _emit(errs, contexts, sha, f"{enc_label}-decodes to pinned confidential BIO artifact `{dec_match}` (sha256={dec_sha})")
     m_dec = _match_confidential_content(dec)
     if m_dec is not None:
-        tok = m_dec.decode("ascii", errors="replace")
-        for scope, rel in contexts:
-            errs.append(
-                f"{scope}: `{rel}` (blob `{sha[:12]}`) {enc_label}-decodes to confidential BIO "
-                f"netlist/cell marker `{tok}`"
-            )
-    # Cross-encoding recursion (`hex(b64(secret))`, `b64(hex(secret))`, `b64(utf16(secret))`, `P0-6`).
-    if not errs and rec_depth < 3 and len(dec) >= 16:
+        _emit(errs, contexts, sha, f"{enc_label}-decodes to confidential BIO netlist/cell marker `{m_dec.decode('ascii', 'replace')}`")
+
+    # Cross-encoding recursion (`P0-7`): skip random non-UTF-8 binary lacking UTF-16/32 hints
+    # or any 16 B ASCII run, and FAIL CLOSED at MAX_CROSS_ENCODING_DEPTH!
+    if not errs and len(dec) >= 16 and (
+        any(b in dec for b in (b"\xff\xfe", b"\xfe\xff"))
+        or (b"\x00" in dec and (_UTF16_HINT_RE.search(dec) is not None or _UTF32_HINT_RE.search(dec) is not None))
+        or _ASCII_RUN16_RE.search(dec) is not None
+    ):
         sub_encs, sub_over = _extract_encoded_payloads(dec)
         if sub_over:
-            for scope, rel in contexts:
-                errs.append(
-                    f"{scope}: `{rel}` (blob `{sha[:12]}`) exceeds maximum nested encoding depth "
-                    f"({MAX_ENCODING_DEPTH}; fail-closed)"
-                )
-        for sub_lbl, sub_dec in sub_encs:
-            if sub_dec != dec:
-                errs.extend(
-                    _scan_decoded_payload(
-                        f"{enc_label}->{sub_lbl}", sub_dec, sha, contexts, rec_depth + 1
-                    )
-                )
+            _emit(errs, contexts, sha, f"exceeds maximum nested encoding depth ({MAX_ENCODING_DEPTH}; fail-closed)")
+        next_encs = [(lbl, sd) for lbl, sd in sub_encs if sd != dec]
+        if next_encs:
+            if rec_depth + 1 >= MAX_CROSS_ENCODING_DEPTH:
+                _emit(errs, contexts, sha, f"exceeds maximum cross-encoding recursion depth ({MAX_CROSS_ENCODING_DEPTH}; fail-closed via `{enc_label}`)")
+            else:
+                for sub_lbl, sub_dec in next_encs:
+                    errs.extend(_scan_decoded_payload(f"{enc_label}->{sub_lbl}", sub_dec, sha, contexts, rec_depth + 1))
     return errs
 
 
-def _scan_blob_data(
-    sha: str,
-    size: int,
-    data: bytes,
-    contexts: list[tuple[str, str]],
-) -> list[str]:
-    """Scan one loaded blob/tag/commit fail-closed across ALL contexts."""
+def _normalize_guard_verilog_lines(data: bytes) -> bytes:
+    expanded = data.replace(b"\\n", b"\n").replace(b"\\r", b"")
+    norm: list[bytes] = []
+    for ln in expanded.splitlines():
+        s = ln.lstrip(b" \t")
+        while s.startswith((b'b"', b"b'", b'r"', b"r'", b'f"', b"f'", b'"', b"'", b"(", b"[", b",")):
+            s = s[2 if s[:2] in (b'b"', b"b'", b'r"', b"r'", b'f"', b"f'") else 1 :].lstrip(b" \t")
+        norm.append(s.rstrip(b" \t\"',;)]\\+"))
+    return b"\n".join(norm) + b"\n"
+
+
+def _scan_blob_data(sha: str, size: int, data: bytes, contexts: list[Context]) -> list[str]:
     errs: list[str] = []
     if size == 0:
         return errs
 
-    arch_kind, png_texts = _detect_archive_magic(data)
-    digest_hex: str | None = None
+    bin_reason = _check_plain_text_utf8(data)
     need_sha = (
         (size in CONFIDENTIAL_DIGESTS)
-        or (arch_kind is not None)
-        or any(rel in PINNED_PUBLIC_WRAPPER_SHA256 for _sc, rel in contexts)
+        or (bin_reason is not None)
+        or any(
+            k == "path" and (r in PINNED_PUBLIC_WRAPPER_SHA256 or (r == GUARD_TEST_SCRIPT and sc.startswith("history(")))
+            for k, sc, r in contexts
+        )
     )
-    if need_sha:
-        digest_hex = hashlib.sha256(data).hexdigest()
+    digest_hex = hashlib.sha256(data).hexdigest() if need_sha else None
 
-    # 1. Exact confidential SHA-256 pin check (all contexts, never exempted).
     targets = CONFIDENTIAL_DIGESTS.get(size)
     if targets and digest_hex is not None:
         matched_name = targets.get(digest_hex)
         if matched_name is not None:
-            for scope, rel in contexts:
+            for _k, scope, rel in contexts:
                 errs.append(
-                    f"{scope}: blob `{sha[:12]}` at `{rel}` matches pinned confidential BIO "
-                    f"artifact `{matched_name}` ({size} B, sha256={digest_hex}); NEVER commit "
-                    "confidential netlist or companion bytes under any filename"
+                    f"{scope}: blob `{sha[:12]}` at `{rel}` matches pinned confidential BIO artifact "
+                    f"`{matched_name}` ({size} B, sha256={digest_hex}); NEVER commit confidential netlist or companion bytes under any filename"
                 )
 
-    # 2. Repo-wide fail-closed archive-magic ban (offset-0 AND embedded/offset-padded;
-    #    never exempt `.lean`/`.md`/guard scripts).
-    active_contexts = contexts
-    if arch_kind is not None:
-        kept: list[tuple[str, str]] = []
-        for scope, rel in contexts:
-            pinned_arch = PINNED_PUBLIC_ARCHIVE_SHA256.get(rel)
-            if pinned_arch is not None and digest_hex == pinned_arch:
-                kept.append((scope, rel))
-            else:
-                errs.append(
-                    f"{scope}: `{rel}` (blob `{sha[:12]}`) contains forbidden compressed/archive "
-                    f"payload ({arch_kind}, {size} B); non-allowlisted archives are forbidden repo-wide"
-                )
-        active_contexts = kept
-        if not active_contexts:
-            return errs
+    # Default-deny non-UTF-8 / NUL / control-byte binary allowlist (`P0-5`, `P0-6`, `P1-13`).
+    if bin_reason is not None:
+        assert digest_hex is not None
+        allow_name = ALLOWED_BINARY_BLOBS.get((size, digest_hex))
+        for kind, scope, rel in contexts:
+            if allow_name is not None and kind == "path":
+                if is_bio_guarded_path(rel):
+                    errs.append(
+                        f"{scope}: `{rel}` (blob `{sha[:12]}`) is a forbidden binary blob under Bio/ "
+                        f"({size} B); binary blobs are never permitted under Bio/ even if SHA-256-allowlisted"
+                    )
+                continue
+            errs.append(
+                f"{scope}: `{rel}` (blob `{sha[:12]}`) contains forbidden compressed/archive/binary "
+                f"payload ({bin_reason}, {size} B); non-UTF-8/control-byte blobs are forbidden repo-wide unless SHA-256-allowlisted"
+            )
+        return errs
 
-    # Scan any text chunks extracted from validated PNG files (`P0-5`).
-    if png_texts:
-        for ptxt in png_texts:
-            errs.extend(_scan_decoded_payload("png-text", ptxt, sha, active_contexts, 0))
+    if _ASCII_AR_MAGIC in data or data.startswith((b"070" + b"701", b"070" + b"702", b"070" + b"707")):
+        akind = "ar" if _ASCII_AR_MAGIC in data else "cpio"
+        _emit(errs, contexts, sha, f"contains forbidden compressed/archive payload ({akind}, {size} B); non-allowlisted archives are forbidden repo-wide")
+        return errs
 
-    # 3. Encoded-payload inspection (runs on ALL contexts EXCEPT PLACEHOLDER_REL; includes guard
-    #    self-scripts so base64/hex companions cannot hide in test_check_bio_netlist_placeholder.py,
-    #    closing `P1-16`!).
-    enc_contexts = [(sc, r) for sc, r in active_contexts if r != PLACEHOLDER_REL]
+    # Encoded-payload inspection across ALL non-placeholder contexts (ZERO `<512 B` exemption on test script — `P0-10`).
+    enc_contexts = [c for c in contexts if not (c[0] == "path" and c[2] == PLACEHOLDER_REL)]
     if enc_contexts:
-        # Guard self-scripts contain deliberate synthetic test fixtures (`test_check_...py`),
-        # so exempt ONLY `test_check_bio_netlist_placeholder.py` from base64 of tiny synthetic
-        # test lines while STILL scanning it for large (>1 KiB) encoded payloads & archives!
         encs, depth_exceeded = _extract_encoded_payloads(data)
         if depth_exceeded:
-            for scope, rel in enc_contexts:
-                errs.append(
-                    f"{scope}: `{rel}` (blob `{sha[:12]}`) exceeds maximum nested encoding depth "
-                    f"({MAX_ENCODING_DEPTH}; fail-closed)"
-                )
+            _emit(errs, enc_contexts, sha, f"exceeds maximum nested encoding depth ({MAX_ENCODING_DEPTH}; fail-closed)")
         for enc_lbl, dec in encs:
-            target_ctxs = [
-                (sc, r)
-                for sc, r in enc_contexts
-                if r != GUARD_TEST_SCRIPT or len(dec) >= 512 or _detect_archive_magic(dec)[0] is not None
-            ]
-            if target_ctxs:
-                errs.extend(_scan_decoded_payload(enc_lbl, dec, sha, target_ctxs, 0))
+            errs.extend(_scan_decoded_payload(enc_lbl, dec, sha, enc_contexts, 0))
 
-    # Partition contexts into guard self-scripts, commits, `.md`, `.lean`, and non-`.lean`/`.md`.
-    guard_contexts: list[tuple[str, str]] = []
-    commit_contexts: list[tuple[str, str]] = []
-    md_contexts: list[tuple[str, str]] = []
-    lean_contexts: list[tuple[str, str]] = []
-    other_contexts: list[tuple[str, str]] = []
-    for scope, rel in active_contexts:
-        if rel == PLACEHOLDER_REL:
+    # Partition by explicit `kind` (`P0-9` — never inspects sentinel prefixes on `rel`!).
+    guard_ctxs: list[Context] = []
+    commit_ctxs: list[Context] = []
+    md_ctxs: list[Context] = []
+    lean_ctxs: list[Context] = []
+    other_ctxs: list[Context] = []
+    for ctx in contexts:
+        kind, _sc, rel = ctx
+        if kind == "commit":
+            commit_ctxs.append(ctx)
+        elif kind in ("tag", "pathless_blob"):
+            other_ctxs.append(ctx)
+        elif rel == PLACEHOLDER_REL:
             continue
-        if rel in GUARD_SELF_SCRIPTS:
-            guard_contexts.append((scope, rel))
+        elif rel in GUARD_SELF_SCRIPTS:
+            guard_ctxs.append(ctx)
+        elif PINNED_PUBLIC_WRAPPER_SHA256.get(rel) == digest_hex and digest_hex is not None:
             continue
-        if rel.startswith("<commit:"):
-            commit_contexts.append((scope, rel))
-            continue
-        pinned_pub = PINNED_PUBLIC_WRAPPER_SHA256.get(rel)
-        if pinned_pub is not None and digest_hex == pinned_pub:
-            continue
-        low = rel.lower()
-        if low.endswith(".md"):
-            md_contexts.append((scope, rel))
-        elif low.endswith(".lean"):
-            lean_contexts.append((scope, rel))
+        elif rel.lower().endswith(".md"):
+            md_ctxs.append(ctx)
+        elif rel.lower().endswith(".lean"):
+            lean_ctxs.append(ctx)
         else:
-            other_contexts.append((scope, rel))
+            other_ctxs.append(ctx)
 
-    # 3b. Guard self-scripts: tight 64 KiB cap + module-header & gate-inst caps (`P1-16`).
-    if guard_contexts:
+    if guard_ctxs:
         if size > GUARD_SCRIPT_MAX_BYTES:
-            for scope, rel in guard_contexts:
-                errs.append(
-                    f"{scope}: `{rel}` is {size} B (> {GUARD_SCRIPT_MAX_BYTES} B guard-script cap)"
-                )
+            for _k, scope, rel in guard_ctxs:
+                errs.append(f"{scope}: `{rel}` is {size} B (> {GUARD_SCRIPT_MAX_BYTES} B guard-script cap)")
         mod_cnt = len(LEAN_MD_MODULE_HDR_RE.findall(data)) if b"module" in data else 0
         g_cnt = len(LEAN_MD_GATE_INST_RE.findall(data)) if _has_gate_inst_candidate(data) else 0
-        big_vblk = (
-            GUARD_BIG_VERILOG_BLOCK_RE.search(data) is not None
-            if (b"module" in data and b"endmodule" in data)
-            else False
-        )
-        for scope, rel in guard_contexts:
+        norm_data = _normalize_guard_verilog_lines(data) if b"module" in data else b""
+        big_vblk = bool(b"module" in data and (GUARD_BIG_VERILOG_BLOCK_RE.search(data) or GUARD_BIG_VERILOG_BLOCK_RE.search(norm_data)))
+        vdecl_cnt = len(GUARD_VERILOG_DECL_LINE_RE.findall(norm_data)) if norm_data else 0
+        for _k, scope, rel in guard_ctxs:
+            if (
+                rel == GUARD_TEST_SCRIPT
+                and scope.startswith("history(")
+                and digest_hex is not None
+                and (size, digest_hex) in PINNED_HISTORICAL_GUARD_TEST_SHA256
+            ):
+                continue
             max_m = 0 if rel == GUARD_CHECK_SCRIPT else GUARD_TEST_MAX_MOD_HDRS
             max_g = 0 if rel == GUARD_CHECK_SCRIPT else GUARD_TEST_MAX_GATE_INSTS
+            max_d = 0 if rel == GUARD_CHECK_SCRIPT else GUARD_TEST_MAX_VERILOG_DECL_LINES
             if big_vblk:
-                errs.append(
-                    f"{scope}: `{rel}` (blob `{sha[:12]}`) contains a >300 B `module ... endmodule` "
-                    "Verilog block (guard self-scripts may only carry short synthetic snippets)"
-                )
+                errs.append(f"{scope}: `{rel}` (blob `{sha[:12]}`) contains a multi-line behavioral Verilog block (>= 4 declaration/statement lines)")
             if mod_cnt > max_m:
-                errs.append(
-                    f"{scope}: `{rel}` (blob `{sha[:12]}`) contains {mod_cnt} Verilog module "
-                    f"headers (> {max_m} guard-script cap)"
-                )
+                errs.append(f"{scope}: `{rel}` (blob `{sha[:12]}`) contains {mod_cnt} Verilog module headers (> {max_m} guard-script cap)")
             if g_cnt > max_g:
-                errs.append(
-                    f"{scope}: `{rel}` (blob `{sha[:12]}`) contains {g_cnt} gate-level stdcell "
-                    f"instantiations (> {max_g} guard-script cap)"
-                )
+                errs.append(f"{scope}: `{rel}` (blob `{sha[:12]}`) contains {g_cnt} gate-level stdcell instantiations (> {max_g} guard-script cap)")
+            if vdecl_cnt > max_d:
+                errs.append(f"{scope}: `{rel}` (blob `{sha[:12]}`) contains {vdecl_cnt} Verilog declaration/statement lines (> {max_d} guard-script cap)")
 
-    # 3c. Commit objects (`P0-8`): reject > 64 KiB messages, confidential body digests, Yosys
-    #     banners, Verilog module headers, and gate-level cell instantiations (allowing benign
-    #     prose subjects that merely mention cell names like `CKLNQD` or `BioCells`).
-    if commit_contexts:
+    if commit_ctxs:
         if size > COMMIT_MSG_MAX_BYTES:
-            for scope, rel in commit_contexts:
-                errs.append(
-                    f"{scope}: `{rel}` commit object is {size} B (> {COMMIT_MSG_MAX_BYTES} B limit)"
-                )
-        _hdr, _sep, body = data.partition(b"\n\n")
-        if body:
-            body_targets = CONFIDENTIAL_DIGESTS.get(len(body))
-            if body_targets:
-                bsha = hashlib.sha256(body).hexdigest()
-                bmatch = body_targets.get(bsha)
-                if bmatch is not None:
-                    for scope, rel in commit_contexts:
-                        errs.append(
-                            f"{scope}: `{rel}` commit message matches pinned confidential BIO "
-                            f"artifact `{bmatch}` (sha256={bsha})"
-                        )
+            for _k, scope, rel in commit_ctxs:
+                errs.append(f"{scope}: `{rel}` commit object is {size} B (> {COMMIT_MSG_MAX_BYTES} B limit)")
+        _, _, body = data.partition(b"\n\n")
+        if body and len(body) in CONFIDENTIAL_DIGESTS:
+            bsha = hashlib.sha256(body).hexdigest()
+            bmatch = CONFIDENTIAL_DIGESTS[len(body)].get(bsha)
+            if bmatch is not None:
+                for _k, scope, rel in commit_ctxs:
+                    errs.append(f"{scope}: `{rel}` commit message matches pinned confidential BIO artifact `{bmatch}` (sha256={bsha})")
         c_reason: str | None = None
         if b"Generated by Yosys" in data:
             c_reason = "contains `Generated by Yosys` banner"
         elif b"module" in data:
             m_ch = LEAN_MD_MODULE_HDR_RE.search(data)
             if m_ch is not None:
-                tok = m_ch.group(0).strip().decode("ascii", errors="replace")
-                c_reason = f"contains Verilog module header (`{tok}`)"
+                c_reason = f"contains Verilog module header (`{m_ch.group(0).strip().decode('ascii', 'replace')}`)"
         if c_reason is None and _has_gate_inst_candidate(data):
             m_cg = LEAN_MD_GATE_INST_RE.search(data)
             if m_cg is not None:
-                tok = m_cg.group(0).strip().decode("ascii", errors="replace")
-                c_reason = f"contains gate-level stdcell instantiation (`{tok}`)"
+                c_reason = f"contains gate-level stdcell instantiation (`{m_cg.group(0).strip().decode('ascii', 'replace')}`)"
         if c_reason is not None:
-            for scope, rel in commit_contexts:
+            for _k, scope, rel in commit_ctxs:
                 errs.append(f"{scope}: `{rel}` {c_reason}")
 
-    # 4. Full plaintext confidential BIO netlist/cell marker scan for non-`.lean`/non-`.md` blobs.
-    if other_contexts:
+    if other_ctxs:
         m_txt = _match_confidential_content(data)
         if m_txt is not None:
-            tok = m_txt.decode("ascii", errors="replace")
-            for scope, rel in other_contexts:
-                errs.append(
-                    f"{scope}: `{rel}` (blob `{sha[:12]}`) matches confidential BIO netlist/cell "
-                    f"marker `{tok}`"
-                )
+            _emit(errs, other_ctxs, sha, f"matches confidential BIO netlist/cell marker `{m_txt.decode('ascii', 'replace')}`")
 
-    # 5. Unanchored Verilog module-header & gate-dump scan for `.md` and `.lean` blobs (`P0-7`).
-    #    Note: NO `endmodule` prerequisite — catches behavioral dumps with omitted/macro-ized endmodule!
-    if md_contexts or lean_contexts:
+    if md_ctxs or lean_ctxs:
         mod_reason: str | None = None
         if b"module" in data:
             m_hdr = LEAN_MD_MODULE_HDR_RE.search(data)
             if m_hdr is not None:
-                tok = m_hdr.group(0).strip().decode("ascii", errors="replace")
-                mod_reason = f"contains Verilog module declaration (`{tok}`)"
-            elif b"endmodule" in data and b"Generated by Yosys" in data:
-                mod_reason = "contains Yosys-generated Verilog dump (`Generated by Yosys` .. `endmodule`)"
-        gate_count = 0
-        if mod_reason is None and _has_gate_inst_candidate(data):
-            gate_count = len(LEAN_MD_GATE_INST_RE.findall(data))
-
-        for scope, rel in md_contexts:
+                mod_reason = f"contains Verilog module declaration (`{m_hdr.group(0).strip().decode('ascii', 'replace')}`)"
+            elif b"Generated by Yosys" in data and ANY_VERILOG_MOD_HDR_RE.search(data) is not None:
+                mod_reason = "contains Yosys-generated Verilog dump (`Generated by Yosys` + module)"
+        md_yosys_only = mod_reason is None and bool(md_ctxs) and re.search(rb"/\*\s*Generated by Yosys\b", data) is not None
+        gate_count = len(LEAN_MD_GATE_INST_RE.findall(data)) if (mod_reason is None and _has_gate_inst_candidate(data)) else 0
+        for _k, scope, rel in md_ctxs:
             if mod_reason is not None:
                 errs.append(f"{scope}: `{rel}` (blob `{sha[:12]}`) {mod_reason}")
+            elif md_yosys_only:
+                errs.append(f"{scope}: `{rel}` (blob `{sha[:12]}`) contains `/* Generated by Yosys` banner in Markdown")
             elif gate_count >= MD_MAX_GATE_INSTS:
-                errs.append(
-                    f"{scope}: `{rel}` (blob `{sha[:12]}`) contains {gate_count} gate-level "
-                    f"stdcell instantiation(s) in Markdown (>= {MD_MAX_GATE_INSTS} threshold)"
-                )
-        for scope, rel in lean_contexts:
+                errs.append(f"{scope}: `{rel}` (blob `{sha[:12]}`) contains {gate_count} gate-level stdcell instantiation(s) in Markdown (>= {MD_MAX_GATE_INSTS} threshold)")
+        for _k, scope, rel in lean_ctxs:
             if mod_reason is not None:
                 errs.append(f"{scope}: `{rel}` (blob `{sha[:12]}`) {mod_reason}")
             elif gate_count >= LEAN_MAX_GATE_INSTS:
-                errs.append(
-                    f"{scope}: `{rel}` (blob `{sha[:12]}`) contains {gate_count} gate-level "
-                    f"stdcell instantiations in Lean (>= {LEAN_MAX_GATE_INSTS} threshold)"
-                )
-
+                errs.append(f"{scope}: `{rel}` (blob `{sha[:12]}`) contains {gate_count} gate-level stdcell instantiations in Lean (>= {LEAN_MAX_GATE_INSTS} threshold)")
     return errs
 
 
-def _blob_cache_key(sha: str, contexts: list[tuple[str, str]]) -> str | None:
-    """Content-addressed cache key for clean immutable blobs (never caches special allowlisted
-    paths, commits/tags, confidential sizes, or extra-digest runs; separates md/lean/other)."""
-    if extra_digest_args:
+def _blob_cache_key(sha: str, size: int, contexts: list[Context]) -> str | None:
+    if extra_digest_args or size in ALLOWED_BINARY_SIZES:
         return None
     modes: set[str] = set()
-    for _scope, rel in contexts:
-        if rel in GUARD_TEXT_REGEX_ALLOWLIST or rel in PINNED_PUBLIC_WRAPPER_SHA256:
-            return None
-        if rel in PINNED_PUBLIC_ARCHIVE_SHA256 or rel.startswith(("<commit:", "<annotated-tag:")):
+    for kind, _sc, rel in contexts:
+        if kind != "path" or rel in GUARD_TEXT_REGEX_ALLOWLIST or rel in PINNED_PUBLIC_WRAPPER_SHA256:
             return None
         low = rel.lower()
-        if low.endswith(".md"):
-            modes.add("md")
-        elif low.endswith(".lean"):
-            modes.add("lean")
-        else:
-            modes.add("other")
-    if not modes:
-        return None
-    return "+".join(sorted(modes)) + ":" + sha
+        modes.add("md" if low.endswith(".md") else ("lean" if low.endswith(".lean") else "other"))
+    return ("+".join(sorted(modes)) + ":" + sha) if modes else None
 
 
 def _dir_is_safe_owned(d: Path) -> bool:
@@ -1554,34 +1335,32 @@ def _dir_is_safe_owned(d: Path) -> bool:
 
 
 def _load_clean_blob_cache(script_key: str) -> tuple[Path | None, set[str]]:
-    """TOCTOU-free (`O_NOFOLLOW` + `fstat`), dir-permission-checked, UTF-8-resilient cache load (`P1-13`)."""
     if os.environ.get("LEANQBE_NO_SCAN_CACHE") == "1" or extra_digest_args:
         return None, set()
     cache_home = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
     cache_dir = cache_home / "lean-qbe"
-    cache_path = cache_dir / "bio_guard_scan_v3.json"
-    if cache_home.is_symlink() or cache_dir.is_symlink():
-        return None, set()
-    if cache_dir.exists() and not _dir_is_safe_owned(cache_dir):
+    cache_path = cache_dir / "bio_guard_scan_v4.json"
+    if cache_home.is_symlink() or cache_dir.is_symlink() or (cache_dir.exists() and not _dir_is_safe_owned(cache_dir)):
         return None, set()
     if not cache_path.exists() and not cache_path.is_symlink():
         return cache_path, set()
     try:
-        fd = os.open(str(cache_path), os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(str(cache_path), os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
     except OSError:
         return None, set()
     try:
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or (st.st_mode & 0o022) != 0:
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or (st.st_mode & 0o022) != 0 or st.st_size > CACHE_MAX_BYTES:
             return None, set()
         with os.fdopen(fd, "r", encoding="utf-8") as fh:
             fd = -1
-            loaded = json.loads(fh.read())
-        if isinstance(loaded, dict) and loaded.get("script_key") == script_key:
-            items = loaded.get("clean_blobs", [])
-            if isinstance(items, list):
-                return cache_path, {x for x in items if isinstance(x, str)}
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+            raw_txt = fh.read(CACHE_MAX_BYTES + 1)
+        if len(raw_txt) > CACHE_MAX_BYTES:
+            return cache_path, set()
+        loaded = json.loads(raw_txt)
+        if isinstance(loaded, dict) and loaded.get("script_key") == script_key and isinstance(loaded.get("clean_blobs"), list):
+            return cache_path, {x for x in loaded["clean_blobs"] if isinstance(x, str)}
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError):
         return cache_path, set()
     finally:
         if fd >= 0:
@@ -1590,11 +1369,10 @@ def _load_clean_blob_cache(script_key: str) -> tuple[Path | None, set[str]]:
 
 
 def _save_clean_blob_cache(cache_path: Path | None, script_key: str, clean: set[str]) -> None:
-    """Create `0o700` dir and atomically write `0o600` `O_EXCL|O_NOFOLLOW` tmp file (`P1-13`, `P2-12`)."""
     if cache_path is None:
         return
     cache_dir = cache_path.parent
-    tmp: Path | None = None
+    created_tmp: Path | None = None
     try:
         if cache_dir.is_symlink() or cache_dir.parent.is_symlink():
             return
@@ -1602,69 +1380,49 @@ def _save_clean_blob_cache(cache_path: Path | None, script_key: str, clean: set[
             cache_dir.parent.mkdir(parents=True, exist_ok=True)
             os.mkdir(cache_dir, 0o700)
             os.chmod(cache_dir, 0o700)
-        if not _dir_is_safe_owned(cache_dir):
+        if not _dir_is_safe_owned(cache_dir) or cache_path.is_symlink():
             return
-        if cache_path.is_symlink():
-            return
-        items = sorted(clean)
-        if len(items) > 100000:
-            items = items[-100000:]
-        tmp = cache_path.with_name(f"{cache_path.name}.tmp.{os.getpid()}.{secrets.token_hex(4)}")
-        fd = os.open(
-            str(tmp),
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-            0o600,
-        )
+        items = sorted(clean)[-100000:]
+        cand_tmp = cache_path.with_name(f"{cache_path.name}.tmp.{os.getpid()}.{secrets.token_hex(4)}")
+        fd = os.open(str(cand_tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        created_tmp = cand_tmp
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fd = -1
-                fh.write(
-                    json.dumps({"script_key": script_key, "clean_blobs": items}, separators=(",", ":"))
-                )
+                fh.write(json.dumps({"script_key": script_key, "clean_blobs": items}, separators=(",", ":")))
         finally:
             if fd >= 0:
                 os.close(fd)
-        os.replace(tmp, cache_path)
-        tmp = None
+        os.replace(created_tmp, cache_path)
+        created_tmp = None
     except OSError:
         pass
     finally:
-        if tmp is not None:
+        if created_tmp is not None:
             try:
-                tmp.unlink(missing_ok=True)
+                created_tmp.unlink(missing_ok=True)
             except OSError:
                 pass
 
 
 def _scan_shard_items(
-    items: list[tuple[str, str | None, str, int, list[tuple[str, str]]]],
+    items: list[tuple[str, str | None, str, int, list[Context]]],
 ) -> tuple[list[str], list[str]]:
-    """Stream one shard of objects (`blob`/`commit`/`tag`) through `git cat-file --batch`
-    fail-closed with deadlock-free teardown (`P1-14`) and exact SHA header verification (`P2-12`)."""
     if not items:
         return [], []
-    shas = [sha for sha, _ckey, _otype, _sz, _ctx in items]
-    payload = ("\n".join(shas) + "\n").encode("ascii")
-    proc = subprocess.Popen(
-        ["git", "-C", str(root), "cat-file", "--batch"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    payload = ("\n".join(sha for sha, *_ in items) + "\n").encode("ascii")
+    proc = subprocess.Popen(["git", "-C", str(root), "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
-
     write_err: list[str] = []
 
     def _writer() -> None:
         try:
-            proc.stdin.write(payload)
-            proc.stdin.close()
+            proc.stdin.write(payload); proc.stdin.close()
         except OSError as exc:
             write_err.append(str(exc))
 
     wt = threading.Thread(target=_writer, daemon=True)
     wt.start()
-
     errs: list[str] = []
     newly_clean: list[str] = []
     early_abort = False
@@ -1673,30 +1431,20 @@ def _scan_shard_items(
             hdr = proc.stdout.readline()
             if not hdr:
                 errs.append(f"git cat-file --batch truncated stream before {want_otype} `{sha}`")
-                early_abort = True
-                break
+                early_abort = True; break
             hdr_s = hdr.decode("ascii", errors="replace").strip()
             parts = hdr_s.split()
             if len(parts) != 3 or parts[0] != sha or parts[1] != want_otype or not parts[2].isdigit():
-                errs.append(
-                    f"git cat-file --batch invalid/missing {want_otype} `{sha}`: `{hdr_s}`"
-                )
-                early_abort = True
-                break
+                errs.append(f"git cat-file --batch invalid/missing {want_otype} `{sha}`: `{hdr_s}`")
+                early_abort = True; break
             obj_sz = int(parts[2])
             data = proc.stdout.read(obj_sz)
             nl = proc.stdout.read(1)
             if len(data) != obj_sz or nl != b"\n":
-                errs.append(
-                    f"git cat-file --batch short read on {want_otype} `{sha}` ({len(data)}/{obj_sz})"
-                )
-                early_abort = True
-                break
+                errs.append(f"git cat-file --batch short read on {want_otype} `{sha}` ({len(data)}/{obj_sz})")
+                early_abort = True; break
             if expected_sz >= 0 and obj_sz != expected_sz:
-                errs.append(
-                    f"git cat-file --batch size mismatch for {want_otype} `{sha}` "
-                    f"(got {obj_sz} B, expected {expected_sz} B)"
-                )
+                errs.append(f"git cat-file --batch size mismatch for {want_otype} `{sha}` (got {obj_sz} B, expected {expected_sz} B)")
                 continue
             obj_errs = _scan_blob_data(sha, obj_sz, data, contexts)
             if obj_errs:
@@ -1704,16 +1452,12 @@ def _scan_shard_items(
             elif ckey is not None:
                 newly_clean.append(ckey)
     finally:
-        # Deadlock-free teardown (`P1-14`): if we broke early, terminate git before draining/joining.
         if early_abort:
-            try:
-                proc.terminate()
-            except OSError:
-                pass
-            try:
-                proc.stdout.close()
-            except OSError:
-                pass
+            for fn in (proc.terminate, proc.stdout.close):
+                try:
+                    fn()
+                except OSError:
+                    pass
         wt.join(timeout=5)
         if wt.is_alive():
             try:
@@ -1725,62 +1469,53 @@ def _scan_shard_items(
         try:
             rc = proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
-            proc.kill()
-            rc = proc.wait()
+            proc.kill(); rc = proc.wait()
 
     if not early_abort:
         if write_err:
             errs.append(f"git cat-file --batch stdin error: {write_err[0]}")
         if rc != 0:
-            msg = stderr_b.decode("utf-8", errors="replace").strip()
-            errs.append(f"git cat-file --batch failed (rc={rc}): {msg}")
+            errs.append(f"git cat-file --batch failed (rc={rc}): {stderr_b.decode('utf-8', 'replace').strip()}")
     return errs, newly_clean
 
 
-def batch_scan_queued_objects(
-    scan_queue: dict[str, tuple[str, int, list[tuple[str, str]]]],
-) -> tuple[list[str], int]:
-    """Stream all uncached queued objects via `git cat-file --batch` (fail-closed, 4-way
-    `ProcessPoolExecutor` with `fork` context for >= 2,000-object cold sweeps — raises
-    `BrokenProcessPool` instead of hanging on worker SIGKILL, `P1-14`)."""
+def batch_scan_queued_objects(scan_queue: dict[str, tuple[str, int, list[Context]]]) -> tuple[list[str], int]:
+    """Stream uncached queued objects via `git cat-file --batch` (`min(8, cpu_count)` forked shards for >= 2,000 objects)."""
     if not scan_queue:
         return [], 0
-    if script_self.is_file() and (root / "scripts" / "check_bio_netlist_placeholder.sh").is_file():
-        script_key = hashlib.sha256(script_self.read_bytes()).hexdigest()
-    else:
-        script_key = ""
+    script_key = (
+        hashlib.sha256(script_self.read_bytes()).hexdigest()
+        if script_self.is_file() and (root / "scripts" / "check_bio_netlist_placeholder.sh").is_file()
+        else ""
+    )
     cache_path, clean_cache = _load_clean_blob_cache(script_key) if script_key else (None, set())
-
-    to_scan: list[tuple[str, str | None, str, int, list[tuple[str, str]]]] = []
+    to_scan: list[tuple[str, str | None, str, int, list[Context]]] = []
     for sha, (otype, sz, contexts) in scan_queue.items():
         if otype != "blob" or sz in CONFIDENTIAL_DIGESTS:
             to_scan.append((sha, None, otype, sz, contexts))
             continue
-        ckey = _blob_cache_key(sha, contexts)
+        ckey = _blob_cache_key(sha, sz, contexts)
         if ckey is not None and ckey in clean_cache:
             continue
         to_scan.append((sha, ckey, otype, sz, contexts))
-
     if not to_scan:
         return [], 0
 
     errs: list[str] = []
     newly_clean: list[str] = []
-    if len(to_scan) >= 2000 and hasattr(os, "fork"):
-        n_workers = min(6, os.cpu_count() or 1)
-        if n_workers > 1:
-            chunk_sz = (len(to_scan) + n_workers - 1) // n_workers
-            shards = [to_scan[k : k + chunk_sz] for k in range(0, len(to_scan), chunk_sz)]
-            ctx = multiprocessing.get_context("fork")
-            try:
-                with ProcessPoolExecutor(max_workers=len(shards), mp_context=ctx) as pool:
-                    for s_errs, s_clean in pool.map(_scan_shard_items, shards):
-                        errs.extend(s_errs)
-                        newly_clean.extend(s_clean)
-            except Exception as exc:
-                errs.append(f"parallel blob-scan worker failed (fail-closed): {exc}")
-        else:
-            errs, newly_clean = _scan_shard_items(to_scan)
+    n_workers = min(8, os.cpu_count() or 1) if (len(to_scan) >= 2000 and hasattr(os, "fork")) else 1
+    if n_workers > 1:
+        # Sort by descending byte size before round-robin sharding so large xed/Oracle/Stage1Img
+        # files spread evenly across all workers!
+        to_scan.sort(key=lambda x: -x[3])
+        shards = [to_scan[k::n_workers] for k in range(n_workers)]
+        shards = [s for s in shards if s]
+        try:
+            with ProcessPoolExecutor(max_workers=len(shards), mp_context=multiprocessing.get_context("fork")) as pool:
+                for s_errs, s_clean in pool.map(_scan_shard_items, shards):
+                    errs.extend(s_errs); newly_clean.extend(s_clean)
+        except Exception as exc:
+            errs.append(f"parallel blob-scan worker failed (fail-closed): {exc}")
     else:
         errs, newly_clean = _scan_shard_items(to_scan)
 
@@ -1793,294 +1528,211 @@ def batch_scan_queued_objects(
 errors: list[str] = []
 obj_info: dict[str, tuple[str, int]] = {}
 blob_cache: dict[str, bytes] = {}
-# sha -> (otype, size, [(scope, rel), ...])
-scan_queue: dict[str, tuple[str, int, list[tuple[str, str]]]] = {}
+scan_queue: dict[str, tuple[str, int, list[Context]]] = {}
 
 
-def queue_obj_scan(scope: str, rel: str, sha: str, otype: str, size: int) -> None:
+def queue_obj_scan(kind: str, scope: str, rel: str, sha: str, otype: str, size: int) -> None:
     entry = scan_queue.get(sha)
     if entry is None:
-        scan_queue[sha] = (otype, size, [(scope, rel)])
+        scan_queue[sha] = (otype, size, [(kind, scope, rel)])
     else:
-        entry[2].append((scope, rel))
+        entry[2].append((kind, scope, rel))
+
+
+def _record_path_blob(scope: str, rel: str, mode: str | None, sha: str, size: int | None, hist_note: bool = False) -> None:
+    errors.extend(check_forbidden_path(scope, rel))
+    if mode is not None:
+        errors.extend(check_bio_mode(scope, mode, rel))
+        if rel == PLACEHOLDER_REL:
+            _, ph_errs = validate_canonical_placeholder(scope, mode, sha, blob_cache)
+            errors.extend(ph_errs)
+    elif rel == PLACEHOLDER_REL:
+        _, ph_errs = validate_canonical_placeholder(scope, "100644", sha, blob_cache)
+        errors.extend(ph_errs)
+    if mode == "160000" or size is None:
+        return
+    if is_bio_guarded_path(rel) and size > BIO_MAX_TRACKED_BYTES:
+        tail = "; commit-then-revert leak blocked" if hist_note else " under Bio/ or tier1/Bao1xBioNetlist/"
+        errors.append(f"{scope}: blob `{sha[:12]}` at `{rel}` is {size} B (> {BIO_MAX_TRACKED_BYTES} B 1 MiB limit{tail})")
+    queue_obj_scan("path", scope, rel, sha, "blob", size)
 
 
 head_entries, head_ls_errs = collect_tree_entries("HEAD")
 errors.extend(head_ls_errs)
-
 idx_entries, idx_ls_errs = collect_index_entries()
 errors.extend(idx_ls_errs)
-
-for mode, objtype, sha, size, rel in head_entries:
+for _m, objtype, sha, size, _rel in head_entries:
     if objtype == "blob" and size is not None:
         obj_info[sha] = ("blob", size)
+errors.extend(batch_object_info([sha for mode, sha, _st, _r in idx_entries if mode != "160000"], obj_info))
 
-idx_blob_shas = [sha for mode, sha, _stage, _rel in idx_entries if mode != "160000"]
-errors.extend(batch_object_info(idx_blob_shas, obj_info))
-
-# 1. Validate canonical placeholder (mode 100644 + exact SHA-256) in HEAD and index.
+# 1. Validate canonical placeholder in HEAD and index.
 head_ph = [(m, ot, s) for m, ot, s, _sz, r in head_entries if r == PLACEHOLDER_REL]
 if len(head_ph) != 1:
     errors.append(f"HEAD: missing or non-unique placeholder at `{PLACEHOLDER_REL}` (found {len(head_ph)})")
+elif head_ph[0][1] != "blob":
+    errors.append(f"HEAD: `{PLACEHOLDER_REL}` has object type `{head_ph[0][1]}` (expected `blob`)")
 else:
-    h_mode, h_ot, h_sha = head_ph[0]
-    if h_ot != "blob":
-        errors.append(f"HEAD: `{PLACEHOLDER_REL}` has object type `{h_ot}` (expected `blob`)")
-    else:
-        _, ph_errs = validate_canonical_placeholder("HEAD", h_mode, h_sha, blob_cache)
-        errors.extend(ph_errs)
+    errors.extend(validate_canonical_placeholder("HEAD", head_ph[0][0], head_ph[0][2], blob_cache)[1])
 
 idx_blob: bytes | None = None
 idx_ph = [(m, s, stg) for m, s, stg, r in idx_entries if r == PLACEHOLDER_REL]
 if len(idx_ph) != 1:
-    errors.append(
-        f"index: missing or conflicted placeholder at `{PLACEHOLDER_REL}` (found {len(idx_ph)} entries)"
-    )
+    errors.append(f"index: missing or conflicted placeholder at `{PLACEHOLDER_REL}` (found {len(idx_ph)} entries)")
 else:
-    i_mode, i_sha, i_stage = idx_ph[0]
-    if i_stage != "0":
-        errors.append(f"index: `{PLACEHOLDER_REL}` is in unmerged conflict stage `{i_stage}`")
-    idx_blob, ph_errs = validate_canonical_placeholder("index", i_mode, i_sha, blob_cache)
+    if idx_ph[0][2] != "0":
+        errors.append(f"index: `{PLACEHOLDER_REL}` is in unmerged conflict stage `{idx_ph[0][2]}`")
+    idx_blob, ph_errs = validate_canonical_placeholder("index", idx_ph[0][0], idx_ph[0][1], blob_cache)
     errors.extend(ph_errs)
 
 # 2. Validate ALL HEAD entries.
 for mode, objtype, sha, size, rel in head_entries:
-    errors.extend(check_forbidden_path("HEAD", rel))
-    errors.extend(check_bio_mode("HEAD", mode, rel))
-    if is_bio_guarded_path(rel) and objtype == "blob":
-        if size is None:
-            errors.append(f"HEAD: missing blob size for Bio path `{rel}` (fail-closed)")
-        elif size > BIO_MAX_TRACKED_BYTES:
-            errors.append(
-                f"HEAD: tracked file `{rel}` is {size} B (> {BIO_MAX_TRACKED_BYTES} B 1 MiB limit "
-                "under Bio/ or tier1/Bao1xBioNetlist/)"
-            )
-    if objtype == "blob" and size is not None:
-        queue_obj_scan("HEAD", rel, sha, "blob", size)
+    if is_bio_guarded_path(rel) and objtype == "blob" and size is None:
+        errors.append(f"HEAD: missing blob size for Bio path `{rel}` (fail-closed)")
+    _record_path_blob("HEAD", rel, mode, sha, size if objtype == "blob" else None)
 
 # 3. Validate ALL index entries.
 bio_idx_count = 0
 for mode, sha, _stage, rel in idx_entries:
-    errors.extend(check_forbidden_path("index", rel))
-    errors.extend(check_bio_mode("index", mode, rel))
     if mode == "160000":
+        _record_path_blob("index", rel, mode, sha, None)
         continue
     info = obj_info.get(sha)
     if info is None or info[0] != "blob":
-        errors.append(
-            f"index: fail-closed missing or non-blob object `{sha}` for `{rel}` (got {info!r})"
-        )
+        errors.extend(check_forbidden_path("index", rel))
+        errors.extend(check_bio_mode("index", mode, rel))
+        errors.append(f"index: fail-closed missing or non-blob object `{sha}` for `{rel}` (got {info!r})")
         continue
-    _, sz = info
     if is_bio_guarded_path(rel):
         bio_idx_count += 1
-        if sz > BIO_MAX_TRACKED_BYTES:
-            errors.append(
-                f"index: tracked file `{rel}` is {sz} B (> {BIO_MAX_TRACKED_BYTES} B 1 MiB limit "
-                "under Bio/ or tier1/Bao1xBioNetlist/)"
-            )
-    queue_obj_scan("index", rel, sha, "blob", sz)
+    _record_path_blob("index", rel, mode, sha, info[1])
 
-# 4. Scan commit/tag/tree/blob history (`P0-3`/`P0-8`/`P1-15`).
+# 4. Scan commit/tag/tree/blob history (`P0-4`, `P0-9`, `P1-15`).
 hist_args, hist_desc, range_errs = resolve_history_range()
 errors.extend(range_errs)
 hist_blobs_checked = 0
 if hist_args is not None:
     scope_h = f"history({hist_desc})"
-
-    # Also include `refs/notes/*` and `refs/stash` when present in default mode (`P1-15`).
-    extra_ref_args: list[str] = []
+    extra_revlist_refs: list[str] = []
+    extra_log_refs: list[str] = []
+    tree_refs_to_inspect: list[tuple[str, str]] = []
+    fer_cmd = ["for-each-ref", "--format=%(objecttype)\t%(objectname)\t%(*objecttype)\t%(*objectname)\t%(refname)"]
     if not all_refs:
-        ns_res = run_git("for-each-ref", "--format=%(refname)", "refs/notes", "refs/stash")
-        if ns_res.returncode == 0:
-            for rln in ns_res.stdout.decode("utf-8", errors="replace").splitlines():
-                if rln.strip():
-                    extra_ref_args.append(rln.strip())
-
-    # 4a. Object-graph scan (`git rev-list --objects`), INCLUDING pathless blobs, annotated
-    #     tags, and commit objects (`P0-8`, `P1-11`).
-    rl_res = run_git("rev-list", "--objects", *hist_args, *extra_ref_args)
-    if rl_res.returncode != 0:
-        msg = rl_res.stderr.decode("utf-8", errors="replace").strip()
-        errors.append(f"{scope_h}: git rev-list --objects failed: {msg}")
+        fer_cmd.extend(["refs/notes", "refs/stash", "refs/tags"])
+    fer_res = run_git(*fer_cmd)
+    if fer_res.returncode != 0:
+        errors.append(f"{scope_h}: git for-each-ref failed: {fer_res.stderr.decode('utf-8', 'replace').strip()}")
     else:
-        hist_objs: list[tuple[str, str]] = []
+        for rln in fer_res.stdout.decode("utf-8", errors="surrogateescape").splitlines():
+            parts = rln.split("\t")
+            if len(parts) < 5 or not parts[4]:
+                continue
+            r_ot, r_sha, p_ot, p_sha, refname = parts[:5]
+            tree_sha = r_sha if r_ot == "tree" else (p_sha if p_ot == "tree" else "")
+            if tree_sha:
+                tree_refs_to_inspect.append((refname, tree_sha))
+            if not all_refs:
+                extra_revlist_refs.append(refname)
+                if r_ot == "commit" or p_ot == "commit":
+                    extra_log_refs.append(refname)
+
+    # 4a. Object-graph scan (`git rev-list --objects`), typed `kind` (`P0-9`).
+    rl_res = run_git("rev-list", "--objects", *hist_args, *extra_revlist_refs)
+    if rl_res.returncode != 0:
+        errors.append(f"{scope_h}: git rev-list --objects failed: {rl_res.stderr.decode('utf-8', 'replace').strip()}")
+    else:
+        hist_objs: list[tuple[str, str, bool]] = []
         for raw_ln in rl_res.stdout.split(b"\n"):
             if not raw_ln:
                 continue
             sha_b, sep, path_b = raw_ln.partition(b" ")
             sha = sha_b.decode("ascii", errors="replace")
-            if not sha:
-                continue
-            rel = (
-                path_b.decode("utf-8", errors="surrogateescape")
-                if (sep and path_b)
-                else PATHLESS_BLOB_LABEL
-            )
-            hist_objs.append((sha, rel))
-        errors.extend(batch_object_info([sha for sha, _ in hist_objs], obj_info))
-        for sha, rel in hist_objs:
+            if sha:
+                has_path = bool(sep and path_b)
+                hist_objs.append((sha, path_b.decode("utf-8", errors="surrogateescape") if has_path else PATHLESS_BLOB_LABEL, has_path))
+        errors.extend(batch_object_info([s for s, _, _ in hist_objs], obj_info))
+        for sha, rel, has_path in hist_objs:
             info = obj_info.get(sha)
             if info is None:
                 errors.append(f"{scope_h}: fail-closed missing object info for `{sha}` (`{rel}`)")
                 continue
             otype, sz = info
             if otype == "tag":
-                queue_obj_scan(scope_h, f"<annotated-tag:{rel}>", sha, "tag", sz)
-                continue
-            if otype == "commit":
-                queue_obj_scan(scope_h, f"<commit:{sha[:12]}>", sha, "commit", sz)
-                continue
-            if otype != "blob":
-                continue
-            hist_blobs_checked += 1
-            errors.extend(check_forbidden_path(scope_h, rel))
-            if rel == PLACEHOLDER_REL:
-                _, ph_errs = validate_canonical_placeholder(scope_h, "100644", sha, blob_cache)
-                errors.extend(ph_errs)
-            if is_bio_guarded_path(rel) and sz > BIO_MAX_TRACKED_BYTES:
-                errors.append(
-                    f"{scope_h}: historical blob `{sha[:12]}` at `{rel}` is {sz} B "
-                    f"(> {BIO_MAX_TRACKED_BYTES} B 1 MiB limit; commit-then-revert leak blocked)"
-                )
-            queue_obj_scan(scope_h, rel, sha, "blob", sz)
+                queue_obj_scan("tag", scope_h, f"<annotated-tag:{rel}>", sha, "tag", sz)
+            elif otype == "commit":
+                queue_obj_scan("commit", scope_h, f"<commit:{sha[:12]}>", sha, "commit", sz)
+            elif otype == "blob":
+                hist_blobs_checked += 1
+                if has_path:
+                    _record_path_blob(scope_h, rel, None, sha, sz, hist_note=True)
+                else:
+                    queue_obj_scan("pathless_blob", scope_h, PATHLESS_BLOB_LABEL, sha, "blob", sz)
 
-    # 4b. Mode & per-path delta scan (`git log -m --root --raw -z`, `P1-7`).
-    raw_res = run_git(
-        "-c", "core.quotepath=false",
-        "log", "-m", "--root", "--format=", "--raw", "-z", "--no-abbrev", "--no-renames",
-        *hist_args, *extra_ref_args,
-    )
+    # 4b. Mode & per-path delta scan (`git log -m --root --raw -z`).
+    raw_res = run_git("-c", "core.quotepath=false", "log", "-m", "--root", "--format=", "--raw", "-z", "--no-abbrev", "--no-renames", *hist_args, *extra_log_refs)
     if raw_res.returncode != 0:
-        msg = raw_res.stderr.decode("utf-8", errors="replace").strip()
-        errors.append(f"{scope_h}: git log --raw failed: {msg}")
+        errors.append(f"{scope_h}: git log --raw failed: {raw_res.stderr.decode('utf-8', 'replace').strip()}")
     else:
         toks = raw_res.stdout.split(b"\0")
-        i = 0
-        raw_entries: list[tuple[str, str, str]] = []
-        seen_raw: set[tuple[str, str, str]] = set()
+        i, raw_entries, seen_raw = 0, [], set()
         while i < len(toks):
-            tok = toks[i]
-            i += 1
+            tok = toks[i]; i += 1
             if not tok:
                 continue
             tok_s = tok.lstrip(b"\n").decode("ascii", errors="replace")
             if not tok_s.startswith(":"):
                 continue
             if i >= len(toks):
-                errors.append(f"{scope_h}: malformed git log --raw trailing header")
-                break
-            rel = toks[i].decode("utf-8", errors="surrogateescape")
-            i += 1
+                errors.append(f"{scope_h}: malformed git log --raw trailing header"); break
+            rel = toks[i].decode("utf-8", errors="surrogateescape"); i += 1
             parts = tok_s[1:].split()
             if len(parts) < 5:
-                errors.append(f"{scope_h}: malformed git log --raw header `{tok_s}`")
-                continue
-            _old_mode, new_mode, _old_sha, new_sha, status = (
-                parts[0], parts[1], parts[2], parts[3], parts[4]
-            )
+                errors.append(f"{scope_h}: malformed git log --raw header `{tok_s}`"); continue
+            new_mode, new_sha, status = parts[1], parts[3], parts[4]
             if status == "D" or new_mode == "000000":
                 continue
             key = (new_mode, new_sha, rel)
-            if key in seen_raw:
-                continue
-            seen_raw.add(key)
-            raw_entries.append(key)
-
-        raw_blob_shas = [sha for mode, sha, _ in raw_entries if mode != "160000"]
-        errors.extend(batch_object_info(raw_blob_shas, obj_info))
+            if key not in seen_raw:
+                seen_raw.add(key); raw_entries.append(key)
+        errors.extend(batch_object_info([s for m, s, _ in raw_entries if m != "160000"], obj_info))
         for new_mode, new_sha, rel in raw_entries:
-            errors.extend(check_forbidden_path(scope_h, rel))
-            errors.extend(check_bio_mode(scope_h, new_mode, rel))
-            if rel == PLACEHOLDER_REL:
-                _, ph_errs = validate_canonical_placeholder(scope_h, new_mode, new_sha, blob_cache)
-                errors.extend(ph_errs)
             if new_mode == "160000":
+                _record_path_blob(scope_h, rel, new_mode, new_sha, None, hist_note=True)
                 continue
             info = obj_info.get(new_sha)
             if info is None or info[0] != "blob":
-                errors.append(
-                    f"{scope_h}: fail-closed missing or non-blob object `{new_sha}` for `{rel}` "
-                    f"(got {info!r})"
-                )
+                errors.extend(check_forbidden_path(scope_h, rel))
+                errors.extend(check_bio_mode(scope_h, new_mode, rel))
+                errors.append(f"{scope_h}: fail-closed missing or non-blob object `{new_sha}` for `{rel}` (got {info!r})")
                 continue
-            _, sz = info
-            if is_bio_guarded_path(rel) and sz > BIO_MAX_TRACKED_BYTES:
-                errors.append(
-                    f"{scope_h}: historical blob `{new_sha[:12]}` at `{rel}` is {sz} B "
-                    f"(> {BIO_MAX_TRACKED_BYTES} B 1 MiB limit; commit-then-revert leak blocked)"
-                )
-            queue_obj_scan(scope_h, rel, new_sha, "blob", sz)
+            _record_path_blob(scope_h, rel, new_mode, new_sha, info[1], hist_note=True)
 
-    # 4c. Under `--all-refs`, also inspect modes of `tag -> tree` (lightweight or annotated)
-    #     so `120000` symlinks / `160000` gitlinks in non-commit trees cannot slip past `4b` (`P1-15`).
-    if all_refs:
-        fer_res = run_git(
-            "for-each-ref",
-            "--format=%(objecttype)\t%(objectname)\t%(*objecttype)\t%(*objectname)\t%(refname)",
-        )
-        if fer_res.returncode != 0:
-            msg = fer_res.stderr.decode("utf-8", errors="replace").strip()
-            errors.append(f"{scope_h}: git for-each-ref failed: {msg}")
-        else:
-            for rln in fer_res.stdout.decode("utf-8", errors="surrogateescape").splitlines():
-                parts = rln.split("\t")
-                if len(parts) < 5:
-                    continue
-                otype, osha, ptype, psha, refname = parts[0], parts[1], parts[2], parts[3], parts[4]
-                tree_sha = osha if otype == "tree" else (psha if ptype == "tree" else "")
-                if not tree_sha:
-                    continue
-                t_entries, t_errs = collect_tree_entries(tree_sha)
-                errors.extend(t_errs)
-                t_scope = f"{scope_h}:tree-ref({refname})"
-                for t_mode, t_ot, t_sha, t_sz, t_rel in t_entries:
-                    errors.extend(check_forbidden_path(t_scope, t_rel))
-                    errors.extend(check_bio_mode(t_scope, t_mode, t_rel))
-                    if t_rel == PLACEHOLDER_REL:
-                        _, ph_errs = validate_canonical_placeholder(t_scope, t_mode, t_sha, blob_cache)
-                        errors.extend(ph_errs)
-                    if is_bio_guarded_path(t_rel) and t_ot == "blob" and t_sz is not None:
-                        if t_sz > BIO_MAX_TRACKED_BYTES:
-                            errors.append(
-                                f"{t_scope}: tree blob `{t_sha[:12]}` at `{t_rel}` is {t_sz} B "
-                                f"(> {BIO_MAX_TRACKED_BYTES} B 1 MiB limit)"
-                            )
-                    if t_ot == "blob" and t_sz is not None:
-                        queue_obj_scan(t_scope, t_rel, t_sha, "blob", t_sz)
+    # 4c. Inspect tree-peeling refs (`tag -> tree`, `refs/notes/* -> tree`) in BOTH default & `--all-refs` (`P1-15`).
+    for refname, tree_sha in tree_refs_to_inspect:
+        t_entries, t_errs = collect_tree_entries(tree_sha)
+        errors.extend(t_errs)
+        t_scope = f"{scope_h}:tree-ref({refname})"
+        for t_mode, t_ot, t_sha, t_sz, t_rel in t_entries:
+            _record_path_blob(t_scope, t_rel, t_mode, t_sha, t_sz if t_ot == "blob" else None)
 
-# 5. Execute all queued SHA-256 pin, archive-magic, encoded-payload & content-marker scans.
 scan_errs, scanned_live = batch_scan_queued_objects(scan_queue)
 errors.extend(scan_errs)
 
 if errors:
     deduped = list(dict.fromkeys(errors))
-    print(
-        "FAIL: BIO netlist placeholder & confidentiality guard rejected repository state:",
-        file=sys.stderr,
-    )
+    print("FAIL: BIO netlist placeholder & confidentiality guard rejected repository state:", file=sys.stderr)
     for err in deduped[:40]:
         print(f"  {err}", file=sys.stderr)
     if len(deduped) > 40:
         print(f"  ... ({len(deduped) - 40} more errors omitted)", file=sys.stderr)
     sys.exit(1)
 
-# Non-fatal warning if working-tree placeholder copy differs from the index.
 wt_path = root / PLACEHOLDER_REL
 if idx_blob is not None:
     if wt_path.is_symlink():
-        print(
-            f"WARNING: working-tree `{PLACEHOLDER_REL}` is a symlink (index has canonical "
-            f"{len(idx_blob)} B placeholder). Do NOT stage symlinks; prefer "
-            "`export BAOCHIP_BIO_NETLIST_DIR=<dir>`.",
-            file=sys.stderr,
-        )
+        print(f"WARNING: working-tree `{PLACEHOLDER_REL}` is a symlink (index has canonical {len(idx_blob)} B placeholder). Do NOT stage symlinks; prefer `export BAOCHIP_BIO_NETLIST_DIR=<dir>`.", file=sys.stderr)
     elif not wt_path.is_file():
-        print(
-            f"WARNING: working-tree `{PLACEHOLDER_REL}` is missing (index has {len(idx_blob)} B placeholder). "
-            "Do NOT stage deletions or a real netlist; prefer `export BAOCHIP_BIO_NETLIST_DIR=<dir>`.",
-            file=sys.stderr,
-        )
+        print(f"WARNING: working-tree `{PLACEHOLDER_REL}` is missing (index has {len(idx_blob)} B placeholder). Do NOT stage deletions or a real netlist; prefer `export BAOCHIP_BIO_NETLIST_DIR=<dir>`.", file=sys.stderr)
     else:
         try:
             wt_bytes = wt_path.read_bytes()
@@ -2092,8 +1744,7 @@ if idx_blob is not None:
                     f"WARNING: working-tree `{PLACEHOLDER_REL}` differs from the index placeholder "
                     f"(working tree: {len(wt_bytes)} B, index: {len(idx_blob)} B).\n"
                     "  Do NOT stage or commit it (never run `git add` on the real netlist).\n"
-                    "  Prefer `export BAOCHIP_BIO_NETLIST_DIR=<dir>` and restore the placeholder with "
-                    f"`git checkout -- {PLACEHOLDER_REL}`.",
+                    f"  Prefer `export BAOCHIP_BIO_NETLIST_DIR=<dir>` and restore the placeholder with `git checkout -- {PLACEHOLDER_REL}`.",
                     file=sys.stderr,
                 )
 
