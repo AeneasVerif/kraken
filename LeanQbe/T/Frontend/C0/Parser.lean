@@ -1406,11 +1406,9 @@ where
     if name.startsWith callTableCalleePrefix then
       failAt s!"reserved identifier prefix '{name}'"
     if (← peekTok).kind == .sym "[" then
-      let arrConst := if sawPtr then ptrConst || isConst else isConst
+      let arrConst := if sawPtr then ptrConst else isConst
       return ← parseConstTableTail isExtern isInline isStatic arrConst retTy name
-    let isTopConst := match retTy with
-      | .fnPtr _ _ | .array (.fnPtr _ _) _ => isConst || ptrConst
-      | _ => if sawPtr then ptrConst else isConst
+    let isTopConst := if sawPtr then ptrConst else isConst
     let nextKind := (← peekTok).kind
     if nextKind == .sym "=" && isTopConst && !isExtern && !isInline then
       let _ ← nextTok

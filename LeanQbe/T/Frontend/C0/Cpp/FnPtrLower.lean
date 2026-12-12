@@ -317,9 +317,6 @@ private def checkFnPtrTableAbi (sym : SymbolTable) (retTy : QualType)
       "the 7-register ABI ceiling")
 
 private structure FnPtrRewriteMap : Type where
-  realFnPtr : Bool := false
-  tagBySigTarget : Std.HashMap (String × String) Nat := {}
-  tblBySig : Std.HashMap String String := {}
   indCalleeBySig : Std.HashMap String String := {}
 
 mutual
@@ -328,26 +325,17 @@ mutual
     match e with
     | .call [fn] isG args =>
       if fn == fnNullSentinelName then
-        return if rm.realFnPtr then .nullptr else .intLit 0 .u true
-      if let some (sigKey, tgt) := parseFnRefSentinel? fn then
-        if rm.realFnPtr then
-          return .unary .addrOf (.var tgt)
-        let some tag := rm.tagBySigTarget.get? (sigKey, tgt)
-          | throw s!"internal error: missing function-pointer tag for '{tgt}'"
-        return .intLit (Int.ofNat tag) .u true
+        return .nullptr
+      if let some (_, tgt) := parseFnRefSentinel? fn then
+        return .unary .addrOf (.var tgt)
       if let some sigKey := parseFnCallSentinel? fn then
         let callee :: callArgs := args
           | throw "internal error: malformed function-pointer call sentinel"
         let callee' ← rewriteFnPtrExpr rm callee
         let callArgs' ← callArgs.mapM (rewriteFnPtrExpr rm)
-        if rm.realFnPtr then
-          let some indNm := rm.indCalleeBySig.get? sigKey
-            | throw s!"internal error: missing indirect callee for '{sigKey}'"
-          return .call [indNm] true (callee' :: callArgs')
-        let some tblNm := rm.tblBySig.get? sigKey
-          | throw s!"internal error: missing function-pointer call_table for '{sigKey}'"
-        let idxE := CppExpr.binary .sub callee' (.intLit 1 .u true)
-        return .call [mkCallTableCallee tblNm] true (idxE :: callArgs')
+        let some indNm := rm.indCalleeBySig.get? sigKey
+          | throw s!"internal error: missing indirect callee for '{sigKey}'"
+        return .call [indNm] true (callee' :: callArgs')
       pure (.call [fn] isG (← args.mapM (rewriteFnPtrExpr rm)))
     | other => AstMap.mapExprChildrenM (rewriteFnPtrExpr rm) other
 
@@ -365,27 +353,14 @@ mutual
           | throw "internal error: malformed function-pointer callStmt sentinel"
         let callee' ← rewriteFnPtrExpr rm callee
         let callArgs' ← callArgs.mapM (rewriteFnPtrExpr rm)
-        if rm.realFnPtr then
-          let some indNm := rm.indCalleeBySig.get? sigKey
-            | throw s!"internal error: missing indirect callee for '{sigKey}'"
-          return .callStmt tgts' [indNm] true (callee' :: callArgs')
-        let some tblNm := rm.tblBySig.get? sigKey
-          | throw s!"internal error: missing function-pointer call_table for '{sigKey}'"
-        let idxE := CppExpr.binary .sub callee' (.intLit 1 .u true)
-        return .callStmt tgts' [mkCallTableCallee tblNm] true (idxE :: callArgs')
+        let some indNm := rm.indCalleeBySig.get? sigKey
+          | throw s!"internal error: missing indirect callee for '{sigKey}'"
+        return .callStmt tgts' [indNm] true (callee' :: callArgs')
       pure (.callStmt tgts' [fn] isG (← args.mapM (rewriteFnPtrExpr rm)))
     | other =>
       AstMap.mapStmtChildrenM (rewriteFnPtrExpr rm) (rewriteFnPtrLVal rm)
         (rewriteFnPtrStmt rm) other
 end
-
-/-- Cross-TU unified function-pointer dispatch plan built across all TUs before Pass 3.5a when
-linking multiple translation units. -/
-structure GlobalFnPtrPlan : Type where
-  targetsBySig : Std.HashMap String (List String) := {}
-  tagBySigGlobalTarget : Std.HashMap (String × String) Nat := {}
-  tuPrivStatics : Array (Std.HashSet String) := #[]
-  deriving Inhabited
 
 private def scanFnPtrUnit (sym0 : SymbolTable) (unit0 : CppUnit) :
     FnPtrScan × Std.HashMap String (QualType × List QualType) := Id.run do
@@ -461,95 +436,35 @@ private def scanFnPtrUnit (sym0 : SymbolTable) (unit0 : CppUnit) :
           sigMap := sigMap.insert sigKey (nRet, nPs)
   (scan, sigMap)
 
-/-- Build a unified cross-TU function-pointer dispatch plan assigning consistent 1-based tags and
-global target lists across all TUs (prefixing TU-private `static` targets with `__tu{i}__`). -/
-def buildGlobalFnPtrPlan (tus : Array (SymbolTable × CppUnit))
-    (tuPrivStatics : Array (Std.HashSet String)) : GlobalFnPtrPlan := Id.run do
-  let effPriv := augmentPreMultiTuPrivStatics tus tuPrivStatics
-  let mut targetsBySig : Std.HashMap String (List String) := {}
-  let mut tagMap : Std.HashMap (String × String) Nat := {}
-  for i in [:tus.size] do
-    let (sym_i, unit_i) := tus[i]!
-    let (scan, _) := scanFnPtrUnit sym_i unit_i
-    let priv := effPriv[i]?.getD {}
-    for sigKey in scan.sigOrder do
-      for tgt in scan.targetsBySig.getD sigKey [] do
-        let gTgt := if priv.contains tgt then s!"__tu{i}__{tgt}" else tgt
-        let prev := targetsBySig.getD sigKey []
-        if !prev.contains gTgt then
-          let nextIdx := prev.length + 1
-          targetsBySig := targetsBySig.insert sigKey (prev ++ [gTgt])
-          tagMap := tagMap.insert (sigKey, gTgt) nextIdx
-  { targetsBySig, tagBySigGlobalTarget := tagMap, tuPrivStatics := effPriv }
-
-/-- Pass 3.5 entry point: lowers function-pointer references, `nullptr` function pointers, and
-indirect function-pointer calls into 1-based `u32` tags + `PendingVTable` `call_table`s.
-Returns `(unit', sym', fnTables, addrTakenInlineFns)`. When `globalPlan?` is `some plan` (multi-TU
-mode), uses globally unified tags and `__cpp0_fntbl_{sigKey}` tables; when `none` (single-TU mode),
-preserves `__cpp0_fntbl_tu{tuIdx}_{sigKey}` naming. -/
-def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
-    (globalPlan? : Option GlobalFnPtrPlan := none) :
-    Except String (CppUnit × SymbolTable × List PendingVTable × Std.HashSet String) := do
+/-- Pass 3.5a entry point: validates function-pointer ABI limits, lowers function-pointer
+references, `nullptr` function pointers, and indirect function-pointer calls into real 8-byte
+address-of (`&fn`), `.nullptr`, and `Expr.callInd` / `Stmt.callIndStmt` indirect calls, and
+retains address-taken `static inline` target functions across `prune_inline := true`. -/
+def resolveFnPtrTables (sym0 : SymbolTable) (unit0 : CppUnit) :
+    Except String (CppUnit × SymbolTable × Std.HashSet String) := do
+  if !sym0.realFnPtr then
+    throw "realFnPtr := false (closed-world u32 function-pointer lowering) is retired in Phase FN-4"
   -- 1. Scan all function-pointer sentinels and collect `(retTy, paramTys)` per `sigKey`
   let (scan, sigMap) := scanFnPtrUnit sym0 unit0
   -- Fast path: still rewrite any standalone `__cpp0_fnnull__` even if `sigOrder` is empty
   let mut sym := sym0
-  let mut rm : FnPtrRewriteMap := { realFnPtr := sym0.realFnPtr }
-  let mut fnTables : List PendingVTable := []
-  let idxParam : ParamDecl := { ty := QualType.plain CppType.u32, name := some "__fidx" }
-  let tuPriv := match globalPlan? with
-    | some gp => gp.tuPrivStatics[tuIdx]?.getD {}
-    | none => {}
+  let mut rm : FnPtrRewriteMap := {}
   for sigKey in scan.sigOrder do
     let some (retTy, paramTys) := sigMap.get? sigKey
       | throw s!"internal error: unknown function-pointer signature key '{sigKey}'"
     checkFnPtrTableAbi sym retTy paramTys
-    if sym0.realFnPtr then
-      if scan.calledSigs.contains sigKey then
-        let indNm := mkIndCallCallee s!"fn_{sigKey}"
-        rm := { rm with indCalleeBySig := rm.indCalleeBySig.insert sigKey indNm }
-        let fpParam : ParamDecl :=
-          { ty := QualType.plain (.fnPtr retTy paramTys), name := some "__fp" }
-        let namedPs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
-          { ty := pt, name := some s!"__fp_{k}" }
-        let fi : FnInfo := {
-          mangledName := indNm, stem := indNm, rawName := indNm
-          retTy, params := fpParam :: namedPs, hasDef := true
-        }
-        sym := { sym with fnByMangled := sym.fnByMangled.insert indNm fi }
-    else
-      let localTargets := scan.targetsBySig.getD sigKey []
-      let tableTargets : List String ← match globalPlan? with
-        | some gp =>
-          for tgt in localTargets do
-            let gTgt := if tuPriv.contains tgt then s!"__tu{tuIdx}__{tgt}" else tgt
-            let some tag := gp.tagBySigGlobalTarget.get? (sigKey, gTgt)
-              | throw s!"internal error: missing global function-pointer tag for '{gTgt}'"
-            rm := { rm with tagBySigTarget := rm.tagBySigTarget.insert (sigKey, tgt) tag }
-          pure (gp.targetsBySig.getD sigKey [])
-        | none =>
-          for j in [:localTargets.length] do
-            rm := {
-              rm with
-              tagBySigTarget := rm.tagBySigTarget.insert (sigKey, localTargets[j]!) (j + 1)
-            }
-          pure localTargets
-      if scan.calledSigs.contains sigKey then
-        let tblNm := match globalPlan? with
-          | some _ => s!"__cpp0_fntbl_{sigKey}"
-          | none => s!"__cpp0_fntbl_tu{tuIdx}_{sigKey}"
-        rm := { rm with tblBySig := rm.tblBySig.insert sigKey tblNm }
-        let namedPs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
-          { ty := pt, name := some s!"__fp_{k}" }
-        let calleeNm := mkCallTableCallee tblNm
-        let fi : FnInfo := {
-          mangledName := calleeNm, stem := calleeNm, rawName := tblNm
-          retTy, params := idxParam :: namedPs, hasDef := true
-        }
-        sym := { sym with fnByMangled := sym.fnByMangled.insert calleeNm fi }
-        fnTables := fnTables ++ [{
-          name := tblNm, thisParam? := none, params := namedPs, retTy, targets := tableTargets
-        }]
+    if scan.calledSigs.contains sigKey then
+      let indNm := mkIndCallCallee s!"fn_{sigKey}"
+      rm := { rm with indCalleeBySig := rm.indCalleeBySig.insert sigKey indNm }
+      let fpParam : ParamDecl :=
+        { ty := QualType.plain (.fnPtr retTy paramTys), name := some "__fp" }
+      let namedPs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
+        { ty := pt, name := some s!"__fp_{k}" }
+      let fi : FnInfo := {
+        mangledName := indNm, stem := indNm, rawName := indNm
+        retTy, params := fpParam :: namedPs, hasDef := true
+      }
+      sym := { sym with fnByMangled := sym.fnByMangled.insert indNm fi }
   -- Clear `isInline` on any `static inline` function or static class method whose address enters a
   -- dispatch table so `prune_inline := true` retains all indirect call targets, while recording
   -- originally-inline targets in `addrTakenInlineFns` so multi-TU linking can still deduplicate!
@@ -627,6 +542,6 @@ def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
         (.constTable { td with init := ← td.init.mapM (rewriteFnPtrExpr rm) })
     | other =>
       declsOut := declsOut.push other
-  pure ({ decls := declsOut.toList }, sym, fnTables, addrTakenInlineFns)
+  pure ({ decls := declsOut.toList }, sym, addrTakenInlineFns)
 
 end LeanQbe.T.Frontend.C0.Cpp

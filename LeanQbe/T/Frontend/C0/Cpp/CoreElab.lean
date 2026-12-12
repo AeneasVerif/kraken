@@ -408,7 +408,11 @@ meta def parseCpp0OptsCfg (opts? : Option Syntax) : CommandElabM Cpp0DeclOptsCfg
     | `balancedSwitch => pure { cfg with balancedSwitch := b }
     | `cyclic => pure { cfg with cyclic := b }
     | `compact => pure { cfg with forceCompact := b }
-    | `real_fnptr => pure { cfg with realFnPtr := b }
+    | `real_fnptr =>
+      if !b then
+        throwErrorAt k ("cpp0 option 'real_fnptr := false' is retired in Phase FN-4; " ++
+          "real 8-byte function pointers are always enabled")
+      else pure { cfg with realFnPtr := true }
     | _ => throwErrorAt k s!"unknown cpp0 option '{k.getId}'"
 
 meta def parseCpp0DeclOpts (opts? : Option (TSyntax ``cpp0CoreOpts)) :

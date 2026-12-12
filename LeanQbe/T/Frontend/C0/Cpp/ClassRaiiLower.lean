@@ -828,7 +828,7 @@ private partial def emitSroaToLVals (ctx : SroaCtx) (clsCanon : String)
     (rhs : CppExpr) : SroaM (List CppStmt) := do
   match rhs with
   | .call [fn] isG args =>
-    if isRefReturningCallFn ctx.sym fn then
+    if isRefReturningCallFn ctx.sym fn || fn.startsWith "__cpp0_sh_" then
       let clsQt := QualType.plain (.structTag [clsCanon] false)
       let (h, vals) ← lowerSroaExprList ctx [rhs] (some [clsQt])
       let stmts := (dstLVals.zip vals).map fun (lv, v) => CppStmt.assign lv none v
@@ -1134,7 +1134,7 @@ where
     | .ctorArgs [.call [ctorMangled] _ args] =>
       emitCtorCall ctorMangled args
     | .expr (.call [fn] isG args) =>
-      if isRefReturningCallFn ctx.sym fn then
+      if isRefReturningCallFn ctx.sym fn || fn.startsWith "__cpp0_sh_" then
         let decls := flat.map fun (sf, t) => CppStmt.decl t s!"{nm}__f_{sf}" .zeroInit
         let dstLVals := flat.map fun (sf, _) => CppLVal.var s!"{nm}__f_{sf}"
         let stmts ← emitSroaToLVals ctx clsCanon flat dstLVals (.call [fn] isG args)

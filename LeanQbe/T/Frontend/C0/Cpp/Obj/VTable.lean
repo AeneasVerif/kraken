@@ -44,7 +44,7 @@ namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
-/-- Unlowered `CallTable` specification emitted by `registerVirtualTables` or `resolveFnPtrTables`
+/-- Unlowered `CallTable` specification emitted by `registerVirtualTables` or `resolveFnRefTables`
 and lowered to `C0.CallTableDecl` after `StdTypes` + `ConstRef` signature flattening. -/
 structure PendingVTable : Type where
   name : String

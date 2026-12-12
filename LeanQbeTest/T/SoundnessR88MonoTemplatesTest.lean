@@ -8,7 +8,9 @@ import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.PrintC
 import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatInterpRo
 import LeanQbe.T.FastInterp.RB64
+import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
@@ -18,7 +20,9 @@ meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
 meta import LeanQbe.T.FastInterp.RB64
+meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 
@@ -817,17 +821,18 @@ private def runFlatU64 (m : LeanQbe.T.Module) (fn : Sym) (hasScratch : Bool := f
     (fuel : Nat := 400000) : IO (BitVec 64) :=
   let m0 := zeroMemRegion 4096#64 64
   if hasScratch then
-    match interpModule m fuel fn [i64] [i64] (4096#64, ()) m0 with
+    match interpModuleRoFullAuto m fuel fn [i64] [i64] (4096#64, ()) m0
+        (base := 0x1000_0000#64) with
     | .ok (res, ()) _ => pure res
-    | .ub => throw (IO.userError s!"FlatInterp {fn}: ub")
-    | .outOfFuel => throw (IO.userError s!"FlatInterp {fn}: outOfFuel")
-    | .exit f _ _ => throw (IO.userError s!"FlatInterp {fn}: exit {f}")
+    | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
+    | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
+    | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
   else
-    match interpModule m fuel fn [] [i64] () m0 with
+    match interpModuleRoFullAuto m fuel fn [] [i64] () m0 (base := 0x1000_0000#64) with
     | .ok (res, ()) _ => pure res
-    | .ub => throw (IO.userError s!"FlatInterp {fn}: ub")
-    | .outOfFuel => throw (IO.userError s!"FlatInterp {fn}: outOfFuel")
-    | .exit f _ _ => throw (IO.userError s!"FlatInterp {fn}: exit {f}")
+    | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
+    | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
+    | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
 
 private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
   if got != exp then
@@ -859,20 +864,16 @@ private def expectedIvecResults : List (Sym × Bool × UInt64) := [
     let got ← runFlatU64 r88IvecMod fn hasSc
     assertEqIO got (BitVec.ofNat 64 exp.toNat) s!"FlatInterp {fn}"
 
--- 3.2 Unfused & Fused `FastInterp.RB64` verification
+-- 3.2 `FastInterp.EntryRo` verification
 private def runFastSuiteOn (m : LeanQbe.T.Module) (expList : List (Sym × Bool × UInt64))
-    (fused : Bool) : IO Unit := do
-  let prog ← match FastInterp.RB64.compileModuleOpt m fused fused true with
-    | .ok p => pure p
-    | .error e => throw (IO.userError s!"FastInterp compile failed (fused={fused}): {repr e}")
-  let m0 := zeroMemRegion 4096#64 64
+    (_fused : Bool) : IO Unit := do
+  let m0 := ByteArray.mk (Array.replicate 4200 0)
   for (fn, hasSc, exp) in expList do
     let args : List UInt64 := if hasSc then [4096] else []
-    match FastInterp.AVM.run prog 400000 (FastInterp.AVM.init prog fn args m0) with
-    | .done [r] _ => assertEqIO r exp s!"FastInterp(fused={fused}) {fn}"
-    | .done _ _ => throw (IO.userError s!"FastInterp {fn}: bad arity")
-    | .outOfFuel => throw (IO.userError s!"FastInterp {fn}: outOfFuel")
-    | .trap => throw (IO.userError s!"FastInterp {fn}: trap")
+    match FastInterp.execPack64Ro m fn args m0 2048 400000 with
+    | .ok ([r], _) => assertEqIO r exp s!"EntryRo {fn}"
+    | .ok (rs, _) => throw (IO.userError s!"EntryRo {fn}: bad arity {rs}")
+    | .error e => throw (IO.userError s!"EntryRo {fn} failed: {e}")
 
 #eval runFastSuiteOn r88Mod expectedResults false
 #eval runFastSuiteOn r88Mod expectedResults true

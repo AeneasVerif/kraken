@@ -1243,7 +1243,7 @@ private structure ConstEvalCtx where
   unions : Std.HashSet String
   fns : Std.HashMap String (C0Type × List C0Type) := {}
   roSyms : Std.HashMap String (String × Nat) := {}
-  realFnPtr : Bool := false
+  realFnPtr : Bool := true
   strSymPrefix : String := "__cpp0_ro"
 
 private structure PackRelocState where
@@ -1254,6 +1254,9 @@ private structure PackRelocState where
   addrTakenFns : Std.HashSet String := {}
 
 private abbrev PackM := StateT PackRelocState (Except String)
+
+private def replaceScopeOp (s : String) : String :=
+  String.intercalate "__" (s.splitOn "::")
 
 private def stripOuterParensStr (s : String) : String := Id.run do
   let mut cur := s.trimAscii.toString
@@ -1273,6 +1276,103 @@ private def stripOuterParensStr (s : String) : String := Id.run do
     cur := ((cur.drop 1).dropEnd 1).toString.trimAscii.toString
   return cur
 
+private def resolveCastPtrElemSize? (ctx : ConstEvalCtx) (castInner : String) : Option Nat :=
+  let t := castInner.trimAscii.toString
+  if !t.endsWith "*" then none
+  else
+    let baseRaw := (t.dropEnd 1).toString.trimAscii.toString
+    let words := (baseRaw.splitOn " ").filter fun w =>
+      !w.isEmpty && w != "const" && w != "volatile" && w != "struct" && w != "union"
+    let base := replaceScopeOp (String.intercalate " " words)
+    if base.endsWith "*" then some 8
+    else if base == "void" || base == "char" || base == "signed char" ||
+        base == "unsigned char" || base == "uint8_t" || base == "int8_t" ||
+        base == "u8" || base == "i8" || base == "bool" then some 1
+    else if base == "short" || base == "unsigned short" || base == "uint16_t" ||
+        base == "int16_t" || base == "u16" || base == "i16" then some 2
+    else if base == "int" || base == "unsigned" || base == "unsigned int" ||
+        base == "uint32_t" || base == "int32_t" || base == "u32" || base == "i32" then some 4
+    else if base == "long" || base == "unsigned long" || base == "long long" ||
+        base == "unsigned long long" || base == "size_t" || base == "uintptr_t" ||
+        base == "intptr_t" || base == "ptrdiff_t" || base == "uint64_t" ||
+        base == "int64_t" || base == "u64" || base == "i64" ||
+        base == "double" || base == "f64" then some 8
+    else
+      let cand :=
+        if ctx.structs.contains base then some (C0Type.structRef base)
+        else if ctx.unions.contains base then some (C0Type.unionRef base)
+        else if ctx.typedefs.contains base then some (C0Type.typedefRef base)
+        else none
+      match cand.bind (fun cty => (typeSizeAlign ctx.layout cty).toOption) with
+      | some (sz, _) => some (max 1 sz)
+      | none => none
+
+private def stripCxxCastHead? (kw : String) (t : String) : Option (String × String) :=
+  if !t.startsWith kw then none
+  else
+    let afterKw := (t.drop kw.length).toString.trimAsciiStart.toString
+    if !afterKw.startsWith "<" then none
+    else Id.run do
+      let cs := afterKw.toList.toArray
+      let mut angleDepth : Nat := 0
+      let mut angleEnd : Option Nat := none
+      for i in [:cs.size] do
+        let c := cs[i]!
+        if c == '<' then angleDepth := angleDepth + 1
+        else if c == '>' then
+          if angleDepth > 0 then angleDepth := angleDepth - 1
+          if angleDepth == 0 then angleEnd := some i; break
+      match angleEnd with
+      | some ae =>
+        let inner := (sliceChars cs 1 ae).trimAscii.toString
+        let afterAng := (sliceChars cs (ae + 1) cs.size).trimAsciiStart.toString
+        if !afterAng.startsWith "(" then none
+        else
+          let acs := afterAng.toList.toArray
+          let mut pDepth : Nat := 0
+          let mut pEnd : Option Nat := none
+          for j in [:acs.size] do
+            let c := acs[j]!
+            if c == '(' then pDepth := pDepth + 1
+            else if c == ')' then
+              if pDepth > 0 then pDepth := pDepth - 1
+              if pDepth == 0 then pEnd := some j; break
+          match pEnd with
+          | some pe =>
+            if pe + 1 != acs.size then none
+            else
+              let argStr := (sliceChars acs 1 pe).trimAscii.toString
+              some (inner, argStr)
+          | none => none
+      | none => none
+
+private def extractLeadingCastPtrStep? (ctx : ConstEvalCtx) (s : String) :
+    Option Nat × String :=
+  let t := s.trimAscii.toString
+  if let some (inner, argStr) :=
+      stripCxxCastHead? "reinterpret_cast" t <|>
+      stripCxxCastHead? "static_cast" t <|>
+      stripCxxCastHead? "const_cast" t then
+    (resolveCastPtrElemSize? ctx inner, argStr)
+  else if !t.startsWith "(" then (none, t)
+  else Id.run do
+    let cs := t.toList.toArray
+    let mut depth : Nat := 0
+    let mut closeIdx : Option Nat := none
+    for i in [:cs.size] do
+      if cs[i]! == '(' then depth := depth + 1
+      else if cs[i]! == ')' then
+        depth := depth - 1
+        if depth == 0 then closeIdx := some i; break
+    match closeIdx with
+    | some ci =>
+      let rest := (sliceChars cs (ci + 1) cs.size).trimAscii.toString
+      if rest.isEmpty then (none, t)
+      else
+        let inner := (sliceChars cs 1 ci).trimAscii.toString
+        (resolveCastPtrElemSize? ctx inner, rest)
+    | none => (none, t)
+
 private def stripLeadingSimpleCast (s : String) : String :=
   let t := s.trimAscii.toString
   if !t.startsWith "(" then t
@@ -1291,14 +1391,12 @@ private def stripLeadingSimpleCast (s : String) : String :=
       if rest.isEmpty then t else rest
     | none => t
 
-private def replaceScopeOp (s : String) : String :=
-  String.intercalate "__" (s.splitOn "::")
-
 private def resolveFnPtrTargetStr (ctx : ConstEvalCtx) (retTy : C0Type) (paramTys : List C0Type)
     (valStr : String) : Except String (Option String) := do
-  let t0 := stripOuterParensStr (stripLeadingSimpleCast valStr)
-  if t0 == "0" || t0 == "nullptr" || t0 == "NULL" || t0 == "0U" || t0 == "0u" ||
-      t0 == "0ULL" || t0 == "0ull" then
+  let t0 := stripOuterParensStr valStr
+  let tNull := stripOuterParensStr (stripLeadingSimpleCast valStr)
+  if tNull == "0" || tNull == "nullptr" || tNull == "NULL" || tNull == "0U" || tNull == "0u" ||
+      tNull == "0ULL" || tNull == "0ull" then
     return none
   let t1 :=
     if t0.startsWith "&" then stripOuterParensStr (t0.drop 1).toString
@@ -1422,15 +1520,15 @@ mutual
           addrTakenFns := st.addrTakenFns.insert fnSym
         }
         pure buf
-    | .ptr elemTy =>
+    | .ptr _ =>
       if !ctx.realFnPtr then
         throw "pointer field in static const struct requires real_fnptr := true"
-      let t0 := stripOuterParensStr (stripLeadingSimpleCast trimmed)
-      if t0 == "0" || t0 == "nullptr" || t0 == "NULL" || t0 == "0U" || t0 == "0u" ||
-          t0 == "0ULL" || t0 == "0ull" then
+      let tNull := stripOuterParensStr (stripLeadingSimpleCast trimmed)
+      if tNull == "0" || tNull == "nullptr" || tNull == "NULL" || tNull == "0U" || tNull == "0u" ||
+          tNull == "0ULL" || tNull == "0ull" then
         return buf
-      if t0.startsWith "\"" then
-        let bytes ← MonadExcept.ofExcept (parseAdjStringBytes t0)
+      if tNull.startsWith "\"" then
+        let bytes ← MonadExcept.ofExcept (parseAdjStringBytes tNull)
         let st ← get
         let strSym ← match st.strMap.get? bytes with
           | some s => pure s
@@ -1446,7 +1544,28 @@ mutual
         modify fun s =>
           { s with relocs := s.relocs.push { off, sym := strSym, isCode := false } }
         return buf
-      let (basePart, addPart?) := splitSymAddendStr t0
+      let peelCasts (e0 : String) : Option Nat × String := Id.run do
+        let mut lastStep? : Option Nat := none
+        let mut cur := stripOuterParensStr e0
+        for _ in [:8] do
+          let (st?, nxt) := extractLeadingCastPtrStep? ctx cur
+          if st?.isSome || nxt != cur then
+            lastStep? := st? <|> lastStep?
+            cur := stripOuterParensStr nxt
+          else break
+        (lastStep?, cur)
+      let (_, topUnwrapped) := peelCasts trimmed
+      let (basePart0, addPart0?) := splitSymAddendStr (stripOuterParensStr topUnwrapped)
+      let (castStep?, basePart, addPart?) :=
+        if addPart0?.isSome then
+          let (cStep?, strippedBase) := peelCasts basePart0
+          (cStep?, stripOuterParensStr strippedBase, addPart0?)
+        else
+          let (outerStep?, innerNoCast) :=
+            extractLeadingCastPtrStep? ctx (stripOuterParensStr trimmed)
+          let (bp, ap?) := splitSymAddendStr (stripOuterParensStr innerNoCast)
+          let (innerStep?, strippedBp) := peelCasts bp
+          (innerStep? <|> outerStep?, stripOuterParensStr strippedBp, ap?)
       let base1 :=
         if basePart.startsWith "&" then stripOuterParensStr (basePart.drop 1).toString
         else stripOuterParensStr basePart
@@ -1463,13 +1582,7 @@ mutual
         | none => pure idxBytes
         | some (sgn, rhs) =>
           let n ← MonadExcept.ofExcept (evalCppConstExprStr ctx rhs)
-          let step ← match resolveType ctx.layout elemTy with
-            | .ok .void => pure 1
-            | .ok rt =>
-              match typeSizeAlign ctx.layout rt with
-              | .ok (sz, _) => pure (max 1 sz)
-              | .error _ => pure elemStep
-            | .error _ => pure elemStep
+          let step := castStep?.getD elemStep
           pure (idxBytes + sgn * n * Int.ofNat step)
       let rel : RoRelocEntry :=
         { off, sym := roSym, isCode := false, addend := Int64.ofInt addBytes }
@@ -1551,7 +1664,7 @@ private def resolveStructCandType (layout : LayoutEnv) (cand : StructConstCand) 
     | _ => pure none
   | .error _ => throw s!"unknown struct type '{nm}' in static const declaration"
 
-private def collectC0ConstsAndNames (tu : TranslationUnit) :
+private def collectC0ConstsAndNames (layout : LayoutEnv) (tu : TranslationUnit) :
     Std.HashMap String Int × Std.HashSet String × Std.HashSet String × Std.HashSet String ×
       Std.HashMap String (C0Type × List C0Type) × Std.HashMap String (String × Nat) :=
   Id.run do
@@ -1575,7 +1688,10 @@ private def collectC0ConstsAndNames (tu : TranslationUnit) :
         if !fns.contains sig.name then
           fns := fns.insert sig.name (sig.retTy, sig.params.map (·.1))
       | .constTable td =>
-        roSyms := roSyms.insert td.name (td.name, 1)
+        let elemStep := match typeSizeAlign layout td.elemTy with
+          | .ok (sz, _) => max 1 sz
+          | .error _ => 1
+        roSyms := roSyms.insert td.name (td.name, elemStep)
       | _ => pure ()
     return (consts, typedefs, structs, unions, fns, roSyms)
 
@@ -1588,7 +1704,7 @@ private structure StructPreprocessOut where
 
 private def preprocessStructConsts (src : String) (hdrMap : Std.HashMap String String)
     (stripStrings : String → Except String String)
-    (realFnPtr : Bool := false) (strSymPrefix : String := "__cpp0_ro") :
+    (realFnPtr : Bool := true) (strSymPrefix : String := "__cpp0_ro") :
     Except String StructPreprocessOut := do
   let cs := src.toList.toArray
   let toks := scanRawToks cs
@@ -1616,7 +1732,8 @@ private def preprocessStructConsts (src : String) (hdrMap : Std.HashMap String S
   let probeLayout ← C0.buildLayoutEnv probeTu (allowRodata := true)
   let encProbe ← encodeScopeOp probeSrc
   let lexOut ← C0.tokenizeWithMacros encProbe hdrMap
-  let (consts, typedefs, structs, unions, fns, roSyms0) := collectC0ConstsAndNames probeTu
+  let (consts, typedefs, structs, unions, fns, roSyms0) :=
+    collectC0ConstsAndNames probeLayout probeTu
   let mut roSyms := roSyms0
   for c in cands do
     let sym := c.varName ++ "__ro_bytes"
@@ -1856,7 +1973,7 @@ private def preprocessStringLiterals (src : String) (startIdx : Nat := 0)
 singletons/tables (Pass B) and interns expression-position string literals (Pass A). -/
 def preprocessCpp0Rodata (src : String) (hdrMap : Std.HashMap String String := {})
     (startStrIdx : Nat := 0) (strSymPrefix : String := "__cpp0_ro")
-    (realFnPtr : Bool := false) :
+    (realFnPtr : Bool := true) :
     Except String RodataPreprocessResult := do
   let stOut ← preprocessStructConsts src hdrMap
     (fun s => do let (s', _) ← preprocessStringLiterals s 0 strSymPrefix; pure s')
@@ -1940,7 +2057,7 @@ private meta def elabAlignedConstTableDecl (ns : Name) (tbl : ResolvedConstTable
 private meta def elabCpp0RodataLModPrelude (tu0 : TranslationUnit)
     (preRes : RodataPreprocessResult) (exits : List Sym := [])
     (forceExpose pruneInline flattenElseIf balancedSwitch cyclic : Bool := false)
-    (realFnPtr : Bool := false) :
+    (realFnPtr : Bool := true) :
     CommandElabM LModule := do
   let tu : TranslationUnit :=
     if preRes.addrTakenFns.isEmpty then tu0
@@ -2064,7 +2181,7 @@ meta def elabCpp0RodataTU (modPrefix? : Option Name) (tu : TranslationUnit)
     (forceExpose : Bool := false) (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) (realFnPtr : Bool := false) : CommandElabM Unit := do
+    (cyclic : Bool := false) (realFnPtr : Bool := true) : CommandElabM Unit := do
   let lmod ← elabCpp0RodataLModPrelude tu preRes exits forceExpose
     pruneInline flattenElseIf balancedSwitch cyclic realFnPtr
   let env ← getEnv
@@ -2139,7 +2256,7 @@ private meta def hex8OfUInt64 (h : UInt64) : String :=
   String.ofList digits
 
 private meta def compilePreprocessedCpp0 (src : String) (modPrefix? : Option Name := none)
-    (realFnPtr : Bool := false) :
+    (realFnPtr : Bool := true) :
     CommandElabM (RodataPreprocessResult × TranslationUnit) := do
   let env ← getEnv
   let ns ← getCurrNamespace
@@ -2167,7 +2284,7 @@ meta def elabCpp0RodataModule (modPrefix? : Option Name) (src : String)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) (realFnPtr : Bool := false) : CommandElabM Unit := do
+    (cyclic : Bool := false) (realFnPtr : Bool := true) : CommandElabM Unit := do
   let (preRes, tu) ← compilePreprocessedCpp0 src modPrefix? (realFnPtr := realFnPtr)
   elabCpp0RodataTU modPrefix? tu preRes exits forceExpose registerShapes emitModule
     emitWf pruneInline flattenElseIf balancedSwitch cyclic (realFnPtr := realFnPtr)
@@ -2180,7 +2297,7 @@ meta def elabCpp0RodataAndRecordBytes (modPrefix? : Option Name)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) (realFnPtr : Bool := false) : CommandElabM Unit := do
+    (cyclic : Bool := false) (realFnPtr : Bool := true) : CommandElabM Unit := do
   let (preRes, tu) ← compilePreprocessedCpp0 src modPrefix? (realFnPtr := realFnPtr)
   let structsSrc := emitC0StructsOnly tu
   elabC0RecordBytes filter? structsSrc

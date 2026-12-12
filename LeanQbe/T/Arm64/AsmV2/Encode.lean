@@ -604,10 +604,13 @@ structure Arm64RoBlob where
 def Arm64RoBlob.bytes (b : Arm64RoBlob) : ByteArray := b.core.bytes
 
 /-- Minimal 2-pass AArch64 assembler with contiguous `.rodata` tail (`ADRP + ADD :lo12:` resolved
-against `baseAddr % 4096 = 0`). -/
-def assembleArm64Ro (dirs : List Directive) (rodata : List LeanQbe.T.RodataDef)
-    (choices : RelaxChoices := {}) : Except String Arm64RoBlob := do
-  let packed ← LeanQbe.T.packRodataImageNoRelocs rodata
+against `baseAddr % 4096 = 0`). When `allowRelocs = false`, rejects `.fnPtr`/`.roPtr` entries. -/
+def assembleArm64RoCore (allowRelocs : Bool) (dirs : List Directive)
+    (rodata : List LeanQbe.T.RodataDef) (choices : RelaxChoices := {}) :
+    Except String Arm64RoBlob := do
+  let packed ←
+    if allowRelocs then LeanQbe.T.packRodataImage rodata
+    else LeanQbe.T.packRodataImageNoRelocs rodata
   let st ← pass1Aux choices dirs {}
   let codeEnd := st.pc
   let hasPool := !st.poolVals.isEmpty
@@ -662,11 +665,23 @@ def assembleArm64Ro (dirs : List Directive) (rodata : List LeanQbe.T.RodataDef)
     allLabels
   }
 
+/-- Minimal 2-pass AArch64 assembler with contiguous relocation-free `.rodata` tail
+(`ADRP + ADD :lo12:` resolved against `baseAddr % 4096 = 0`). Fails closed on relocations. -/
+def assembleArm64Ro (dirs : List Directive) (rodata : List LeanQbe.T.RodataDef)
+    (choices : RelaxChoices := {}) : Except String Arm64RoBlob :=
+  assembleArm64RoCore false dirs rodata choices
+
+/-- Minimal 2-pass AArch64 assembler with contiguous `.rodata`/`.data.rel.ro` tail
+(`ADRP + ADD :lo12:` resolved against `baseAddr % 4096 = 0`). -/
+def assembleArm64RoReloc (dirs : List Directive) (rodata : List LeanQbe.T.RodataDef)
+    (choices : RelaxChoices := {}) : Except String Arm64RoBlob :=
+  assembleArm64RoCore true dirs rodata choices
+
 theorem assembleArm64Ro_rejects_relocs (dirs : List Directive)
     (rodata : List LeanQbe.T.RodataDef) (choices : RelaxChoices := {})
     (h : rodata.any LeanQbe.T.RodataDef.hasRelocs = true) :
     (assembleArm64Ro dirs rodata choices).isOk = false := by
-  unfold assembleArm64Ro LeanQbe.T.packRodataImageNoRelocs
+  unfold assembleArm64Ro assembleArm64RoCore LeanQbe.T.packRodataImageNoRelocs
   simp only [h, ↓reduceIte, bind, Except.bind]; rfl
 
 end

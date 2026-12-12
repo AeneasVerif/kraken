@@ -12,7 +12,9 @@ import LeanQbe.T.Std.Alloc.Src.Slab
 import LeanQbe.T.PrintC
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatInterpRo
 import LeanQbe.T.FastInterp.RB64
+import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
@@ -26,7 +28,9 @@ meta import LeanQbe.T.Std.Alloc.Src.Slab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
 meta import LeanQbe.T.FastInterp.RB64
+meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 
@@ -100,11 +104,11 @@ private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
 private def runFlatOn (m : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
     (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 1200000) :
     IO (Tup Val retTys × Mem 64) :=
-  match interpModuleStack m fuel fn argTys retTys args m0 with
+  match interpModuleRoFullAuto m fuel fn argTys retTys args m0 (base := 0x1000_0000#64) with
   | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterp {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterp {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterp {fn}: exit {f}")
+  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
+  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
+  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
 
 private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
   if got != exp then
@@ -709,21 +713,17 @@ private def runFastMod (m : LeanQbe.T.Module) (fused : Bool)
     (calls : List (Sym × List UInt64 × UInt32)) : IO Unit := do
   let sub := filterNoStackAllocMod m
   let keptNames := sub.fns.map (·.name)
-  let prog ← match FastInterp.RB64.compileModuleOpt sub fused fused true with
-    | .ok p => pure p
-    | .error e => throw (IO.userError s!"RB64 compile failed (fused={fused}): {repr e}")
-  let mut mem := zeroMemRegion 0#64 2048
+  let mut mem := ByteArray.mk (Array.replicate 2048 0)
   let mut ran := 0
   for (fn, args, exp) in calls do
     if keptNames.contains fn then
-      match FastInterp.AVM.run prog 1200000 (FastInterp.AVM.init prog fn args mem) with
-      | .done [r] m' =>
-        assertEqIO r.toUInt32 exp s!"RB64(fused={fused}) {fn}"
-        mem := m'
+      match FastInterp.execPack64Ro sub fn args mem 2048 1200000 with
+      | .ok ([r], m') =>
+        assertEqIO r.toUInt32 exp s!"EntryRo(fused={fused}) {fn}"
+        mem := m'.extract 0 2048
         ran := ran + 1
-      | .done _ _ => throw (IO.userError s!"RB64 {fn}: bad arity")
-      | .outOfFuel => throw (IO.userError s!"RB64 {fn}: outOfFuel")
-      | .trap => throw (IO.userError s!"RB64 {fn}: trap")
+      | .ok (rs, _) => throw (IO.userError s!"EntryRo {fn}: bad arity {rs}")
+      | .error e => throw (IO.userError s!"EntryRo(fused={fused}) {fn} failed: {e}")
     else
       throw (IO.userError s!"RB64(fused={fused}): {fn} unexpectedly uses stackalloc")
   if ran == 0 then

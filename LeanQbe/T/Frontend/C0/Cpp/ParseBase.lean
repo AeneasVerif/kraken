@@ -42,7 +42,7 @@ structure ParseState : Type where
   pendingPragmas : List C0Pragma := []
   earlyConsts : Std.HashMap String Int := {}
   earlyConstexprFns : Std.HashMap String ConstEvalFn := {}
-  realFnPtr : Bool := false
+  realFnPtr : Bool := true
 
 abbrev ParserM := StateT ParseState (Except String)
 

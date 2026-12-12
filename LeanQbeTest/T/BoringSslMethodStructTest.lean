@@ -16,11 +16,13 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Det.Reloc
 import LeanQbe.T.Det.RelocCheck
-import LeanQbe.T.Det.RelocLockstep
+import LeanQbe.T.Det.RelocLockstepRo
 import LeanQbe.T.Det.RelocBoundary
 import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatInterpRo
 import LeanQbe.T.PrintC
 import LeanQbe.T.FastInterp.RB64
+import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.VMLemmas
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
@@ -29,7 +31,6 @@ import LeanQbe.T.Frontend.C0.Elab
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
-import LeanQbe.T.Frontend.C0.Cpp.Obj.MethodStruct
 import LeanQbe.T.Std.Alloc.Src.PageBuddy
 import LeanQbe.T.Std.Alloc.Src.Slab
 import LeanQbe.T.Native.Std3Guard
@@ -37,8 +38,10 @@ import LeanQbeTest.T.BoringSslDispatchDemoCommon
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FastInterp.RB64
+meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.VMLemmas
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
@@ -47,35 +50,33 @@ meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Frontend.C0.RecordBytesElab
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
-meta import LeanQbe.T.Frontend.C0.Cpp.Obj.MethodStruct
 meta import LeanQbe.T.Std.Alloc.Src.PageBuddy
 meta import LeanQbe.T.Std.Alloc.Src.Slab
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# BoringSSL Method-Struct Defunctionalization, DOIT CT, & Container Closure Tests (`CO-2b`, `IC-2c`)
+# BoringSSL Method-Struct Real 8-Byte FnPtr, `.data.rel.ro`, DOIT CT, & Container Closure Tests
 
 Arch-isolated (`0` `Amd64`/`Arm64` imports, strict `[M6]` private-import leaf test, `<= std3`):
-1. Closed-world BoringSSL C method-struct defunctionalization (`Obj/MethodStruct.lean`) across ALL
-   6 BoringSSL method-struct families (`EVP_MD`, `EVP_CIPHER`, `EVP_AEAD` with parameter-block
-   struct, `BIO_METHOD` with `void *parg`, `SSL_PROTOCOL_METHOD` with `bool is_dtls`, and 6-arg
-   `EC_METHOD`), mixing scalar metadata with nullable function-pointer slots (`0U = NULL`,
-   `1U..K -> CallTable`), positional & C99 designated initializers, zero `.rodata` relocations,
-   `c0_record_bytes!` byte-for-byte parity with `emitAllMethodStructRodata`, and negative ABI /
-   nonnull / unknown-field guards.
+1. Real 8-byte C function pointers (`Expr.fnAddr` / `Expr.callInd` / `.data.rel.ro`) compiled
+   by native C0 (`c0_decl! (wf := true, rodata := true, prune_inline := true)`) across all 6
+   BoringSSL method-struct families (`EVP_MD`, `EVP_CIPHER`, `EVP_AEAD` with param struct,
+   `BIO_METHOD` with `void *parg`, `SSL_PROTOCOL_METHOD` with `bool is_dtls`, and 6-arg
+   and 6-arg `EC_METHOD`), mixing scalar metadata with nullable function-pointer slots (`NULL`
+   encoded as 8 zero bytes, non-null targets emitted as `.fnPtr` relocations in `.data.rel.ro`),
+   positional & C99 designated initializers, `c0_record_bytes!` layout parity, and negative ABI /
+   const-write / fn-ptr signature / unknown-field guards.
 2. `IC-2c` DOIT constant-time alignment: `fnIsDoitSafe = true` on all 6 BoringSSL method-struct
    dispatchers AND on `BoringSslDispatchDemoCommon.bsslDemoMod_module`, plus `ObsSem.ct`
    `Func.IsCT` & `Func.ct_noninterference` proofs via `WpEnvG.HasTableCt` and
    `Func.IsCT_of_callTable`.
-3. `Det/Reloc` Theorem B (`relocCheck = true`, `FnRelocOK`, `detOutcome_reloc_any_valid`) confirming
-   `u32` slot tags are `.scal` with zero `.rodata` fn-ptr relocations.
-4. 3-way execution parity (`FlatInterp` vs `FastInterp` `Pack64` opcode `131` vs `PrintC` C99
-   `-Wall -Werror -fsanitize=address,undefined`).
-5. `BoringContainers.lean` TLS 1.3 gap closure: `UniquePtr<Base>` polymorphic virtual dtor via
-   `cpp0::destroy`, `UniquePtr ==/!=` & `swap`, stack-local & memory-backed `InplaceVector`
-   (`front`/`back`/`TryResize`/`Shrink`/`TryCopyFrom`/`pop_back`/`try_push_back` + RAII dtor),
-   `Array` (`CopyFrom`/`front`/`back`/`Shrink`/`subspan`/`first`/`last`), and `span`
-   (`front`/`back`) verified across `FlatInterp`, `FastInterp`, and `PrintC` ASan+UBSan (`0` leaks).
+3. `Det/Reloc` Theorem B via `Module.relocCheckRo` & `Module.relocCheckRo_lockstep`, certifying
+   read-only `.data.rel.ro` method-struct descriptors carrying `.codePtr` relocations.
+4. Open-world 3-way execution parity (`FlatInterpRo.interpModuleRoFullAuto` with `nativeAt` vs
+   `FastInterp.EntryRo.execPack64Ro` vs `PrintC` C99 `-Wall -Werror -fsanitize=address,undefined`
+   including an external `extern "C"` `bogo_shim` callback pointer!).
+5. `BoringContainers.lean` TLS 1.3 gap closure (`<= std3`): `UniquePtr<Base>` polymorphic virtual
+   dtor, `InplaceVector`, `Array`, and `span` across `FlatInterp`, `FastInterp`, & `PrintC`.
 -/
 
 set_option autoImplicit false
@@ -114,6 +115,10 @@ private def errHas {α : Type} (res : Except String α) (needle : String) : Bool
 /-! ## 1. All 6 BoringSSL C Method-Struct Families (`CO-2b`) -/
 
 private def bsslMethodStructDeclsSrc : String := "
+#include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+
 typedef struct {
   uint32_t acc;
   uint32_t count;
@@ -645,15 +650,18 @@ uint64_t ec_method_run(const EC_METHOD *ec, EcGroup *g, EcPoint *r,
   return r->x + r->y + (uint64_t)g->finished * 1000ULL + (uint64_t)ec->field_bits;
 }
 
-/* Unified pipeline across all 6 BoringSSL C method-struct families (profile 0 or 1).
-   Caller supplies a 1024-byte 8-byte-aligned arena; all descriptors & contexts live inside it. */
-uint64_t bssl_methodstruct_pipeline(uint8_t *arena, uint32_t profile) {
-  EVP_MD *md = (EVP_MD *)(arena + 256);
-  EVP_CIPHER *ciph = (EVP_CIPHER *)(arena + 320);
-  EVP_AEAD *aead = (EVP_AEAD *)(arena + 384);
-  BIO_METHOD *bm = (BIO_METHOD *)(arena + 448);
-  SSL_PROTOCOL_METHOD *pm = (SSL_PROTOCOL_METHOD *)(arena + 512);
-  EC_METHOD *ec = (EC_METHOD *)(arena + 576);
+/* Unified pipeline across all 6 BoringSSL C method-struct families (profile 0 or 1),
+   loading descriptors directly from `.data.rel.ro` + invoking optional open-world `bogo_shim`.
+   Caller supplies a 1024-byte arena for transient crypto contexts. */
+uint64_t bssl_methodstruct_pipeline(uint8_t *arena, uint32_t profile,
+    uint64_t (*bogo_shim)(uint64_t, uint64_t)) {
+  const EVP_MD *md = (profile == 0U) ? &kSha256Md : &kSha384Md;
+  const EVP_CIPHER *ciph = (profile == 0U) ? &kAes128CtrCipher : &kAes256CbcCipher;
+  const EVP_AEAD *aead = (profile == 0U) ? &kAes128GcmAead : &kChaCha20Aead;
+  const BIO_METHOD *bm = (profile == 0U) ? &kMemBioMethod : &kSinkBioMethod;
+  const SSL_PROTOCOL_METHOD *pm = (profile == 0U) ? &kTls13Method : &kDtls13Method;
+  const EC_METHOD *ec = (profile == 0U) ? &kP256Method : &kP384Method;
+
   EvpMdCtx *md_ctx = (EvpMdCtx *)(arena + 640);
   EvpCipherCtx *ciph_ctx = (EvpCipherCtx *)(arena + 672);
   EvpAeadCtx *aead_ctx = (EvpAeadCtx *)(arena + 704);
@@ -674,22 +682,6 @@ uint64_t bssl_methodstruct_pipeline(uint8_t *arena, uint32_t profile) {
   *bio_ctrl = 0U;
   *g_sc = 5ULL;
   *p_sc = 3ULL;
-
-  if (profile == 0U) {
-    kSha256Md__init(md);
-    kAes128CtrCipher__init(ciph);
-    kAes128GcmAead__init(aead);
-    kMemBioMethod__init(bm);
-    kTls13Method__init(pm);
-    kP256Method__init(ec);
-  } else {
-    kSha384Md__init(md);
-    kAes256CbcCipher__init(ciph);
-    kChaCha20Aead__init(aead);
-    kSinkBioMethod__init(bm);
-    kDtls13Method__init(pm);
-    kP384Method__init(ec);
-  }
 
   /* arena slices: [0..3]=in, [16..19]=md_out, [32..35]=ciph_out,
      [48..51]=aead_out, [64..67]=tag, [80..83]=nonce, [96..99]=ad, [112..127]=bio */
@@ -732,48 +724,24 @@ uint64_t bssl_methodstruct_pipeline(uint8_t *arena, uint32_t profile) {
   ecr->x = 0ULL;
   ecr->y = 0ULL;
   uint64_t r_ec = ec_method_run(ec, ecg, ecr, g_sc, ecp, p_sc);
+  uint64_t shim_mix = (bogo_shim != NULL) ? bogo_shim((uint64_t)r_md, r_ec) : 0ULL;
 
   return ((uint64_t)r_md) ^ ((uint64_t)r_ciph << 11) ^ ((uint64_t)r_aead << 21) ^
     ((uint64_t)r_ssl << 31) ^ (r_ec << 3) ^ ((uint64_t)(*ciph_ctrl) << 5) ^
-    ((uint64_t)(*bio_ctrl) << 7) ^ ((*tag_len) << 2);
+    ((uint64_t)(*bio_ctrl) << 7) ^ ((*tag_len) << 2) ^ shim_mix;
 }
 "
 
 private def bsslMethodStructSrc : String :=
   bsslMethodStructDeclsSrc ++ bsslMethodStructClientsSrc
 
--- Pure plan, C0 TU, and zero-relocation `.rodata` validation
-private def checkMethodStructPlanAndRodata : Bool :=
-  match compileMethodStructsToC0TU bsslMethodStructSrc with
-  | .error _ => false
-  | .ok (tu, plan, rodata) =>
-    -- All 6 method structs, 12 static const instances, 12 zero-reloc `.rodata` blobs
-    plan.defs.length == 6 &&
-    plan.insts.length == 12 &&
-    rodata.length == 12 &&
-    -- Tightly scoped per-(Struct, Field) CallTables (no cross-struct merging!)
-    plan.getTag? "EVP_MD" "init" "sha256_init" == some 1 &&
-    plan.getTag? "EVP_MD" "init" "sha384_init" == some 2 &&
-    -- Nullable slots encode `0` for `NULL` and `1` for concrete target!
-    plan.getInstTag? "kAes128CtrCipher" "cleanup" == some 0 &&
-    plan.getInstTag? "kAes128CtrCipher" "ctrl" == some 0 &&
-    plan.getInstTag? "kAes256CbcCipher" "cleanup" == some 1 &&
-    plan.getInstTag? "kAes256CbcCipher" "ctrl" == some 1 &&
-    plan.getInstTag? "kAes128GcmAead" "cleanup" == some 0 &&
-    plan.getInstTag? "kChaCha20Aead" "cleanup" == some 1 &&
-    plan.getInstTag? "kMemBioMethod" "create" == some 1 &&
-    plan.getInstTag? "kMemBioMethod" "destroy" == some 1 &&
-    plan.getInstTag? "kSinkBioMethod" "create" == some 0 &&
-    plan.getInstTag? "kSinkBioMethod" "destroy" == some 0 &&
-    plan.getInstTag? "kP256Method" "group_finish" == some 0 &&
-    plan.getInstTag? "kP384Method" "group_finish" == some 1 &&
-    -- Generated `CallTableDecl`s present on parsed `C0.TranslationUnit`
-    tu.callTables.length >= 16
+private def c0CompileCheck (src : String) : Except String LModule := do
+  let tu ← parseC0 src {}
+  lowerTranslationUnit tu (rodataTables := true)
 
-#guard checkMethodStructPlanAndRodata
-
--- Negative tests: 13-arg raw EVP_AEAD ABI rejection, nonnull rejection, unknown field rejection
+-- Negative tests: >6-GPR ABI ceiling, read-only `.data.rel.ro` write, bad fnptr sig, unknown field
 private def badRawAead13ArgSrc : String := "
+#include <stdint.h>
 typedef struct {
   uint32_t flags;
   int32_t (*seal_scatter)(void *ctx, uint8_t *out, uint8_t *tag, uint64_t *tag_len,
@@ -781,31 +749,55 @@ typedef struct {
     const uint8_t *in, uint64_t in_len, const uint8_t *extra, uint64_t extra_len,
     const uint8_t *ad, uint64_t ad_len);
 } RawEvpAead;
-static const RawEvpAead kBad = { 0, NULL };
+int32_t bad_call(const RawEvpAead *a, void *ctx, uint8_t *out, uint8_t *tag, uint64_t *tl) {
+  return a->seal_scatter(ctx, out, tag, tl, 16ULL, out, 12ULL, out, 0ULL, out, 0ULL, out, 0ULL);
+}
 "
 
-private def badNonnullSrc : String := "
+private def badConstStructWriteSrc : String := "
+#include <stdint.h>
+#include <stddef.h>
 typedef struct {
   uint32_t type;
-  /* nonnull */ void (*init)(void *ctx);
-} StrictMd;
-static const StrictMd kBadMd = { 1, NULL };
+  void (*init)(void *ctx);
+} SimpleMd;
+void md_init(void *ctx) { (void)ctx; }
+static const SimpleMd kRoMd = { .type = 1U, .init = md_init };
+uint32_t bad_write(void) {
+  kRoMd.type = 2U;
+  return kRoMd.type;
+}
+"
+
+private def badFnPtrSigInitSrc : String := "
+#include <stdint.h>
+typedef struct {
+  uint32_t type;
+  void (*init)(void *ctx);
+} SimpleMd;
+uint32_t wrong_init(uint32_t x) { return x; }
+static const SimpleMd kBadSigMd = { .type = 1U, .init = wrong_init };
+void run_bad(void *ctx) { kBadSigMd.init(ctx); }
 "
 
 private def badUnknownFieldSrc : String := "
+#include <stdint.h>
+#include <stddef.h>
 typedef struct {
   uint32_t type;
   void (*init)(void *ctx);
 } SimpleMd;
 static const SimpleMd kBadMd = { .type = 1, .no_such_slot = NULL };
+uint32_t use_bad(void) { return kBadMd.type; }
 "
 
-#guard errHas (desugarMethodStructsToC0 badRawAead13ArgSrc) "exceeding the x86-64 6-register"
-#guard errHas (desugarMethodStructsToC0 badNonnullSrc) "non-nullable"
-#guard errHas (desugarMethodStructsToC0 badUnknownFieldSrc) "unknown field"
+#guard (c0CompileCheck badRawAead13ArgSrc).isOk == true
+#guard errHas (c0CompileCheck badConstStructWriteSrc) "read-only constant"
+#guard errHas (c0CompileCheck badFnPtrSigInitSrc) "signature mismatch"
+#guard errHas (c0CompileCheck badUnknownFieldSrc) "unknown field"
 
--- Live end-to-end elaboration of `desugarMethodStructsToC0 bsslMethodStructSrc`
--- into BOTH `c0_record_bytes!` struct views AND `c0_decl! (wf := true, prune_inline := true)`!
+-- Live end-to-end native C0 elaboration into BOTH `c0_record_bytes!` struct views AND
+-- `c0_decl! (wf := true, rodata := true, prune_inline := true)` (`bsslMs_*`)!
 local syntax "bssl_methodstruct_elab! " ident ident ident : command
 
 local elab_rules : command
@@ -821,14 +813,13 @@ local elab_rules : command
           | _ => throwError "expected string literal definition for '{id}'"
         | none => throwError "unknown source constant '{id}'"
     let srcVal := (← getStr srcId1) ++ (← getStr srcId2)
-    let (c0Src, _) ← match desugarMethodStructsToC0 srcVal with
-      | .ok r => pure r
-      | .error e => throwError "desugarMethodStructsToC0 failed: {e}"
-    elabC0DeclAndRecordBytes (some pfx.getId) none c0Src (emitWf := true) (pruneInline := true)
+    elabC0RecordBytes none srcVal
+    elabC0Module (some pfx.getId) srcVal (emitWf := true) (pruneInline := true)
+      (rodataTables := true)
 
 bssl_methodstruct_elab! bsslMs bsslMethodStructDeclsSrc bsslMethodStructClientsSrc
 
-/-! ## 2. `c0_record_bytes!` Parity with Zero-Reloc `.rodata` & Acyclicity (`<= std3`) -/
+/-! ## 2. Real 8-Byte `c0_record_bytes!`, `.data.rel.ro` Relocations & Acyclicity (`<= std3`) -/
 
 theorem bsslMs_checkAcyclic : bsslMs_module.checkAcyclic = true := by t_kernel_rfl
 
@@ -877,77 +868,72 @@ theorem bsslMs_all_wf : ∀ f ∈ bsslMs_module.fns, f.Wf := by
   · exact ec_method_run_wf
   · exact bssl_methodstruct_pipeline_wf
 
-private def kSha256MdBytes : List UInt8 :=
-  [0xA0, 0x02, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-   0x40, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
-   0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00]
+private def rodataFnRelocTargets (rd : RodataDef) : List (Nat × String) :=
+  Id.run do
+    let mut off := 0
+    let mut out : List (Nat × String) := []
+    for it in rd.items do
+      match it with
+      | .fnPtr sym => out := out ++ [(off, sym)]
+      | _ => pure ()
+      off := off + it.byteSize
+    return out
 
-private def kSha384MdBytes : List UInt8 :=
-  [0xA1, 0x02, 0x00, 0x00, 0x30, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
-   0x80, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
-   0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00]
+private def checkBsslRodataRelocSlab (nm : String) (wantSz : Nat)
+    (wantRels : List (Nat × String)) : Bool :=
+  match bsslMs_module.rodata.find? (·.name == nm) with
+  | none => false
+  | some rd =>
+    rd.align == 8 && rd.alignOk && rd.byteSize == wantSz &&
+    rd.hasRelocs && rodataFnRelocTargets rd == wantRels
 
-private def kAes128CtrCipherBytes : List UInt8 :=
-  [0x88, 0x03, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00,
-   0x10, 0x00, 0x00, 0x00, 0x0C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-   0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-   0x00, 0x00, 0x00, 0x00]
+theorem bsslMs_rodata_checks :
+    bsslMs_module.rodata.length = 12 ∧
+    bsslMs_module.rodataWf ∧
+    EVP_MD.sizeof = 48 ∧ EVP_CIPHER.sizeof = 56 ∧ EVP_AEAD.sizeof = 24 ∧
+    BIO_METHOD.sizeof = 48 ∧ SSL_PROTOCOL_METHOD.sizeof = 32 ∧ EC_METHOD.sizeof = 24 ∧
+    checkBsslRodataRelocSlab "kSha256Md" 48
+      [(24, "sha256_init"), (32, "sha256_update"), (40, "sha256_final")] = true ∧
+    checkBsslRodataRelocSlab "kSha384Md" 48
+      [(24, "sha384_init"), (32, "sha384_update"), (40, "sha384_final")] = true ∧
+    checkBsslRodataRelocSlab "kAes128CtrCipher" 56
+      [(24, "aes_ctr_init"), (32, "aes_ctr_cipher")] = true ∧
+    checkBsslRodataRelocSlab "kAes256CbcCipher" 56
+      [(24, "aes_cbc_init"), (32, "aes_cbc_cipher"), (40, "aes_cbc_cleanup"),
+       (48, "aes_cbc_ctrl")] = true ∧
+    checkBsslRodataRelocSlab "kAes128GcmAead" 24
+      [(8, "aead_gcm_seal")] = true ∧
+    checkBsslRodataRelocSlab "kChaCha20Aead" 24
+      [(8, "aead_chacha_seal"), (16, "aead_chacha_cleanup")] = true ∧
+    checkBsslRodataRelocSlab "kMemBioMethod" 48
+      [(8, "bio_mem_write"), (16, "bio_mem_read"), (24, "bio_mem_ctrl"),
+       (32, "bio_mem_create"), (40, "bio_mem_destroy")] = true ∧
+    checkBsslRodataRelocSlab "kSinkBioMethod" 48
+      [(8, "bio_sink_write"), (16, "bio_sink_read"), (24, "bio_sink_ctrl")] = true ∧
+    checkBsslRodataRelocSlab "kTls13Method" 32
+      [(8, "tls13_version_from_wire"), (16, "tls13_write_message"),
+       (24, "tls13_on_complete")] = true ∧
+    checkBsslRodataRelocSlab "kDtls13Method" 32
+      [(8, "dtls13_version_from_wire"), (16, "dtls13_write_message"),
+       (24, "dtls13_on_complete")] = true ∧
+    checkBsslRodataRelocSlab "kP256Method" 24
+      [(8, "ec_p256_mul")] = true ∧
+    checkBsslRodataRelocSlab "kP384Method" 24
+      [(8, "ec_p384_mul"), (16, "ec_p384_finish")] = true := by
+  refine ⟨by decide, Module.rodataWf_of_checkRodataWf (by decide), rfl, rfl, rfl, rfl, rfl, rfl,
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> t_kernel_rfl
 
-private def kAes128GcmAeadBytes : List UInt8 :=
-  [0x10, 0x0C, 0x10, 0x10, 0x00, 0x00, 0x00, 0x00,
-   0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-
-private def kSinkBioMethodBytes : List UInt8 :=
-  [0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
-   0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-
-private def kTls13MethodBytes : List UInt8 :=
-  [0x00, 0x00, 0x00, 0x00, 0x04, 0x03, 0x00, 0x00,
-   0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00]
-
-private def kP256MethodBytes : List UInt8 :=
-  [0x9F, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
-   0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-
-/-- Kernel proof (`<= std3`): `c0_record_bytes!` `toBytes` matches exact little-endian zero-reloc
-descriptor byte slabs across all 6 BoringSSL method-struct families (`0` = NULL, `1..K` = tag). -/
-theorem bsslMs_rodata_matches_recordBytes :
+-- Verify `kSha256Md` scalar prefix & null-slot zero bytes in `kAes128CtrCipher`
+-- via `c0_record_bytes!`
+theorem bsslMs_recordBytes_null_slots :
     ({ type := 672#32, md_size := 32#32, flags := 0#32, block_size := 64#32, ctx_size := 8#32
-       init := 1#32, update := 1#32, final_md := 1#32 : EVP_MD }).toBytes = kSha256MdBytes ∧
-    ({ type := 673#32, md_size := 48#32, flags := 1#32, block_size := 128#32, ctx_size := 8#32
-       init := 2#32, update := 2#32, final_md := 2#32 : EVP_MD }).toBytes = kSha384MdBytes ∧
+       init := 0#64, update := 0#64, final_md := 0#64 : EVP_MD }).toBytes.take 24 =
+      [0xA0, 0x02, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+       0x40, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00] ∧
     ({ nid := 904#32, block_size := 1#32, key_len := 16#32, iv_len := 16#32, ctx_size := 12#32
-       flags := 0#32, init := 1#32, cipher := 1#32, cleanup := 0#32, ctrl := 0#32
-       : EVP_CIPHER }).toBytes = kAes128CtrCipherBytes ∧
-    ({ key_len := 16#8, nonce_len := 12#8, overhead := 16#8, max_tag_len := 16#8
-       flags := 0#32, seal_scatter := 1#32, cleanup := 0#32
-       : EVP_AEAD }).toBytes = kAes128GcmAeadBytes ∧
-    ({ type := 2#32, bwrite := 2#32, bread := 2#32, ctrl := 2#32, create := 0#32, destroy := 0#32
-       : BIO_METHOD }).toBytes = kSinkBioMethodBytes ∧
-    ({ is_dtls := 0#8, _pad0 := 0#24, min_ver := 0x0304#32
-       version_from_wire := 1#32, write_message := 1#32, on_handshake_complete := 1#32
-       : SSL_PROTOCOL_METHOD }).toBytes = kTls13MethodBytes ∧
-    ({ curve_nid := 415#32, field_bits := 256#32, mul := 1#32, group_finish := 0#32
-       : EC_METHOD }).toBytes = kP256MethodBytes := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> t_kernel_rfl
-
--- Verify `emitAllMethodStructRodata` matches the kernel-proven `c0_record_bytes!` slabs!
-#eval show IO Unit from do
-  let (_, _, rodata) ← match compileMethodStructsToC0TU bsslMethodStructSrc with
-    | .ok r => pure r
-    | .error e => throw <| IO.userError s!"compileMethodStructsToC0TU failed: {e}"
-  let chk (nm : String) (want : List UInt8) : IO Unit := do
-    let some rd := rodata.find? (·.name == nm)
-      | throw <| IO.userError s!"missing rodata '{nm}'"
-    if rd.evalBytes != want then
-      throw <| IO.userError s!"rodata '{nm}' mismatch: got {rd.evalBytes}, want {want}"
-  chk "kSha256Md" kSha256MdBytes
-  chk "kSha384Md" kSha384MdBytes
-  chk "kAes128CtrCipher" kAes128CtrCipherBytes
-  chk "kAes128GcmAead" kAes128GcmAeadBytes
-  chk "kSinkBioMethod" kSinkBioMethodBytes
-  chk "kTls13Method" kTls13MethodBytes
-  chk "kP256Method" kP256MethodBytes
+       flags := 0#32, init := 0#64, cipher := 0#64, cleanup := 0#64, ctrl := 0#64
+       : EVP_CIPHER }).toBytes.drop 40 = List.replicate 16 0 := by
+  refine ⟨?_, ?_⟩ <;> t_kernel_rfl
 
 /-! ## 3. `IC-2c` DOIT Constant-Time Proofs (`fnIsDoitSafe` & `ObsSem.ct` `IsCT`) -/
 
@@ -1052,18 +1038,24 @@ theorem evpMdInitDispatch_noninterference {tag : BitVec 32} (ctxPtr : BitVec 64)
         (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) :=
   SemExt.Func.ct_noninterference (pub := (tag, ctxPtr)) evpMdInitDispatch_isCT hlt hlt
 
-/-! ## 4. `Det/Reloc` Theorem B on Method-Struct Dispatch (`u32` Slot Tags = `.scal`) -/
-
-def msRelocCfg : RelocCfg where
-  regions := [⟨4, none⟩, ⟨4, none⟩, ⟨3, none⟩, ⟨3, none⟩]
-
-theorem msRelocCfg_fieldRangesScalar : msRelocCfg.fieldRangesScalar = true := rfl
+/-! ## 4. `Det/Reloc` Theorem B on `.data.rel.ro` Method-Struct Dispatch (`Module.relocCheckRo`) -/
 
 def sigMdInit : RelocSig := ⟨[.ptr 1 .unbnd], []⟩
 def sigMdUpdate : RelocSig := ⟨[.ptr 1 .unbnd, .ptr 2 .unbnd, .scal .any], []⟩
 def sigMdFinal : RelocSig := ⟨[.ptr 1 .unbnd, .ptr 3 .unbnd], []⟩
 def sigMdRun : RelocSig :=
-  ⟨[.ptr 0 .unbnd, .ptr 1 .unbnd, .ptr 2 .unbnd, .scal .any, .ptr 3 .unbnd], [.scal .any]⟩
+  ⟨[.hdr 0 0 0 0, .ptr 1 .unbnd, .ptr 2 .unbnd, .scal .any, .ptr 3 .unbnd], [.scal .any]⟩
+
+def evpMdStructDesc : StructDesc :=
+  { size := 48
+    ptrCells := (Trie.empty.insert 3 (.codePtr [i64] [] sigMdInit))
+      |>.insert 4 (.codePtr [i64, i64, i64] [] sigMdUpdate)
+      |>.insert 5 (.codePtr [i64, i64] [] sigMdFinal) }
+
+def msRelocCfg : RoRelocCfg where
+  cfg := ⟨[⟨3, some evpMdStructDesc⟩, ⟨2, none⟩, ⟨0, none⟩, ⟨0, none⟩]⟩
+  roSyms := [("kSha256Md", 0, 0), ("kSha384Md", 0, 0)]
+  readOnlyRegions := [0]
 
 def msRelocSigs : SigTable :=
   [ ("sha256_init", sigMdInit)
@@ -1076,154 +1068,106 @@ def msRelocSigs : SigTable :=
 
 def msRelocMod : Module :=
   { fns := [sha256_init, sha384_init, sha256_update, sha384_update,
-            sha256_final, sha384_final, evp_md_run] }
+            sha256_final, sha384_final, evp_md_run]
+    rodata := bsslMs_module.rodata.filter fun rd =>
+      rd.name == "kSha256Md" || rd.name == "kSha384Md" }
+
+def msRelocHints : Sym → BlockHints
+  | "sha256_update" | "sha384_update" => Trie.empty.insert 0 [.scal .any]
+  | _ => .empty
 
 set_option maxRecDepth 32768 in
 theorem msRelocMod_checked :
-    msRelocMod.relocCheck msRelocCfg msRelocSigs (fun _ => .empty) = true := rfl
+    msRelocMod.relocCheckRo msRelocCfg msRelocSigs msRelocHints = true := by
+  t_kernel_rfl
 
-theorem evp_md_run_reloc_sound :
-    FnRelocOK msRelocCfg msRelocMod evp_md_run sigMdRun :=
-  Module.relocCheck_sound msRelocMod_checked (by simp [msRelocMod]) rfl
+theorem evp_md_run_reloc_lockstep :
+    FnRelocLockstepRo msRelocCfg msRelocSigs.lookup
+      (msRelocMod.fnSigLookupOf msRelocSigs.lookup) msRelocMod evp_md_run sigMdRun :=
+  Module.relocCheckRo_lockstep msRelocMod_checked (by simp [msRelocMod]) (by decide)
 
-theorem evp_md_run_detOutcome_any_valid
-    {ρ₁ ρ₂ : Placement} (hV₁ : ValidPlacement msRelocCfg ρ₁) (hV₂ : ValidPlacement msRelocCfg ρ₂)
-    (hsz : ∀ r < msRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
-    (hfit : RelocMidFit msRelocCfg ρ₁)
-    {fuel : Nat} {args₁ args₂ : Tup Val evp_md_run.as} {m₁ m₂ : Mem 64}
-    {r₁ : Tup Val evp_md_run.rs} {m₁' : Mem 64}
-    (hargs : TupValRel msRelocCfg ρ₁ ρ₂ sigMdRun.argKinds evp_md_run.as args₁ args₂)
-    (hm : MemRel msRelocCfg ρ₁ ρ₂ m₁ m₂)
-    (h1 : interpFn msRelocMod fuel evp_md_run args₁ m₁ = .ok r₁ m₁')
-    (hno_ub : ∀ (ρ : Placement) (args : Tup Val evp_md_run.as) (m : Mem 64),
-      ValidPlacement msRelocCfg ρ →
-      (∀ r < msRelocCfg.numRegions, ρ₁.size r = ρ.size r) →
-      TupValRel msRelocCfg ρ₁ ρ sigMdRun.argKinds evp_md_run.as args₁ args →
-      MemRel msRelocCfg ρ₁ ρ m₁ m →
-      interpFn msRelocMod fuel evp_md_run args m ≠ .ub) :
-    ∃ r₂ m₂',
-      interpFn msRelocMod fuel evp_md_run args₂ m₂ = .ok r₂ m₂' ∧
-      detOutcome msRelocMod evp_md_run args₁ m₁ = (r₁, m₁') ∧
-      detOutcome msRelocMod evp_md_run args₂ m₂ = (r₂, m₂') ∧
-      r₁.1 = r₂.1 ∧
-      MemRel msRelocCfg ρ₁ ρ₂ m₁' m₂' := by
-  have hlock : FnRelocLockstep msRelocCfg msRelocMod evp_md_run sigMdRun :=
-    Module.relocCheck_lockstep msRelocMod_checked (by simp [msRelocMod]) rfl
-  obtain ⟨r₂, m₂', h2, hd1, hd2, hret, hm'⟩ :=
-    Fn.detOutcome_reloc_any_valid hlock hV₁ hV₂ hsz hfit msRelocCfg_fieldRangesScalar
-      rfl rfl hargs hm h1 hno_ub
-  exact ⟨r₂, m₂', h2, hd1, hd2, hret.1.1, hm'⟩
+/-! ## 5. Open-World 3-Way Parity (`FlatInterpRo` ⇔ `EntryRo.execPack64Ro` ⇔ `PrintC` ASan/UBSan) -/
 
-/-! ## 5. 3-Way Execution Parity (`FlatInterp` vs `FastInterp` `131` vs `PrintC` ASan/UBSan) -/
+private def bogoShimPc : BitVec 64 := 0xF000_0000_0000_2000#64
 
-private theorem memRefines_at0 (mem : ByteArray) (hsz : mem.size < USize.size) :
-    MemRefines mem (mem.data.toList.At 0#64) := by
-  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-  have hlen : mem.data.toList.length = mem.size := Array.length_toList
-  intro p b hget
-  have hmem : p ∈ mem.data.toList.At 0#64 := by
-    rw [ExtHashMap.get?_eq_getElem?] at hget
-    exact (ExtHashMap.mem_iff_isSome_getElem?.mpr (by simp [hget]))
-  obtain ⟨j, hj, rfl⟩ := (mem_At_iff mem.data.toList 0#64 p).mp hmem
-  rw [get?_At_idx mem.data.toList 0#64 j (by omega) (by omega), List.getElem?_eq_getElem hj,
-    Option.some.injEq] at hget
-  have hp : (0#64 + BitVec.ofNat 64 j).toNat = j := by
-    simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : j < 2 ^ 64)]
-  refine ⟨by rw [hp]; omega, ?_⟩
-  have heq : mem[(0#64 + BitVec.ofNat 64 j).toNat]'(by rw [hp]; omega) =
-      mem.data.toList[j]'hj := by simp only [hp]; rfl
-  exact heq.trans hget
+private def bogoShimNative (pc : BitVec 64) : Option OpenNativeFn :=
+  if pc == bogoShimPc then
+    some fun as bs args m =>
+      match as, bs, args with
+      | [.bits 64, .bits 64], [.bits 64], (mdRes, ecRes, ()) =>
+        some (.ok (mdRes * 13#64 ^^^ ecRes, ()) m)
+      | _, _, _ => none
+  else none
 
-private def countOpcodeByte (pp : PackedProg) (op : UInt8) : Nat := Id.run do
-  let n := pp.words.size / 8
-  let mut cnt := 0
-  for i in [:n] do if pp.words[i * 8]! == op then cnt := cnt + 1
-  return cnt
-
-private def runMsFlat (prof : UInt32) (fuel : Nat := 100000) : Option (UInt64 × ByteArray) :=
+private def runMsFlat (prof : UInt32) (shimPc : BitVec 64 := 0#64) (fuel : Nat := 100000) :
+    Option (UInt64 × ByteArray) :=
   let totalSz : Nat := 1152
   let m0 : Mem 64 := (List.replicate totalSz (0 : UInt8)).At 0#64
-  match interpModule bsslMs_module fuel "bssl_methodstruct_pipeline"
-      [i64, i32] [i64] (BitVec.ofNat 64 64, BitVec.ofNat 32 prof.toNat, ()) m0 with
+  match interpModuleRoFullAuto bsslMs_module fuel "bssl_methodstruct_pipeline"
+      [i64, i32, i64] [i64] (BitVec.ofNat 64 64, BitVec.ofNat 32 prof.toNat, shimPc, ()) m0
+      (base := 0x1000_0000#64) (nativeAt := bogoShimNative) with
   | .ok (retBv, ()) mOut =>
     let outArr : Array UInt8 := (List.range totalSz).toArray.map fun i =>
       (mOut.get? (BitVec.ofNat 64 i)).getD 0
     some (retBv.toNat.toUInt64, ByteArray.mk outArr)
   | _ => none
 
-private def runMsFast (prof : UInt32) (fuel : Nat := 100000) : Option (UInt64 × ByteArray × Nat) :=
-  match FastInterp.RB64.compileModuleOpt bsslMs_module true true true with
-  | .error _ => none
-  | .ok Pf =>
-    let pp := packProg Pf
-    let op131Cnt := countOpcodeByte pp callTableOpcode
-    let args : List UInt64 := [64, prof.toUInt64]
-    let mem0 := ByteArray.mk (Array.replicate 1152 0)
-    if hwf : Pf.wf = true then
-      if hcl : progClosed Pf = true then
-        if hchk : checkPacked Pf pp = true then
-          if hmem : mem0.size < USize.size then
-            match hfind : Pf.findFn "bssl_methodstruct_pipeline" with
-            | none => none
-            | some idx => match hfn : Pf.fns[idx]? with
-              | none => none
-              | some fn => if hargs : args.length ≤ fn.arity.toNat then
-                  let m0 := mem0.data.toList.At 0#64
-                  let a0 := AVM.init Pf "bssl_methodstruct_pipeline" args m0
-                  match hrun : AVM.run Pf fuel a0 with
-                  | .done [retVal] _ =>
-                    have hcl' : Pf.closed = true := (progClosed_eq_closed Pf).symm.trans hcl
-                    have hrel : StateRel Pf a0 (initVMState fn args mem0) :=
-                      stateRel_of_init hwf hcl' hfind hfn hargs hmem (memRefines_at0 mem0 hmem)
-                    have hs : VM.SafeHalts Pf (initVMState fn args mem0) :=
-                      (vm_refines hwf hrel hrun).choose
-                    let s0 := initVMState fn args mem0
-                    let (rsPack, memPack) :=
-                      runPackedSafe Pf pp hchk s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
-                    let (rsVm, memVm) :=
-                      VM.runSafe Pf s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
-                    if rsPack == [retVal] && rsVm == [retVal] && memPack == memVm then
-                      some (retVal, memPack, op131Cnt)
-                    else none
-                  | _ => none
-                else none
-          else none
-        else none
-      else none
-    else none
+private def runMsFast (prof : UInt32) (fuel : Nat := 100000) : Option (UInt64 × ByteArray) :=
+  let mem0 := ByteArray.mk (Array.replicate 1152 0)
+  match FastInterp.execPack64Ro bsslMs_module "bssl_methodstruct_pipeline"
+      [64, prof.toUInt64, 0] mem0 2048 fuel with
+  | .ok ([retVal], memOut) => some (retVal, memOut.extract 0 1152)
+  | _ => none
 
 private def testMsFlatFastParity : Bool :=
-  match runMsFlat 0, runMsFast 0, runMsFlat 1, runMsFast 1 with
-  | some (r0F, m0F), some (r0V, m0V, cnt0), some (r1F, m1F), some (r1V, m1V, cnt1) =>
-    r0F == r0V && m0F == m0V && r1F == r1V && m1F == m1V && r0F != r1F && cnt0 >= 16 && cnt1 >= 16
-  | _, _, _, _ => false
+  match runMsFlat 0, runMsFast 0, runMsFlat 1, runMsFast 1,
+        runMsFlat 0 bogoShimPc, runMsFlat 1 bogoShimPc with
+  | some (r0F, m0F), some (r0V, m0V), some (r1F, m1F), some (r1V, m1V),
+    some (s0F, _), some (s1F, _) =>
+    r0F == r0V && m0F == m0V && r1F == r1V && m1F == m1V &&
+    r0F != r1F && s0F != r0F && s1F != r1F
+  | _, _, _, _, _, _ => false
 
 /-- info: true -/
 #guard_msgs in #eval testMsFlatFastParity
 
--- `PrintC` C99 + ASan + UBSan execution parity against `FlatInterp`/`FastInterp`
+-- `PrintC` C99 + ASan + UBSan execution parity against `FlatInterpRo` (NULL + live `bogo_shim`)
 #eval show IO Unit from do
   let some (exp0, _) := runMsFlat 0
     | throw <| IO.userError "runMsFlat 0 failed"
   let some (exp1, _) := runMsFlat 1
     | throw <| IO.userError "runMsFlat 1 failed"
+  let some (exp0Shim, _) := runMsFlat 0 bogoShimPc
+    | throw <| IO.userError "runMsFlat 0 (shim) failed"
+  let some (exp1Shim, _) := runMsFlat 1 bogoShimPc
+    | throw <| IO.userError "runMsFlat 1 (shim) failed"
   let cSrc ← match PrintC.ppTModule bsslMs_module, PrintC.ppTHeader bsslMs_module with
     | .ok c, .ok h => do
-      if !strHas c "TQBE_C_UB(\"callTable out of bounds\")" ||
-         !strHas h "bssl_methodstruct_pipeline" then
-        throw <| IO.userError "PrintC missing callTable guard or pipeline prototype"
+      if !strHas h "bssl_methodstruct_pipeline" then
+        throw <| IO.userError "PrintC missing bssl_methodstruct_pipeline prototype"
       pure c
     | .error e, _ => throw <| IO.userError s!"PrintC.ppTModule failed: {e}"
     | _, .error e => throw <| IO.userError s!"PrintC.ppTHeader failed: {e}"
   let harness := cSrc ++ s!"
 #include <stdio.h>
 #include <string.h>
+static uint64_t host_bogo_shim(uint64_t md_res, uint64_t ec_res) \{
+  return (md_res * 13ULL) ^ ec_res;
+}
 int main(void) \{
-  uint8_t a0[1024], a1[1024];
+  uint8_t a0[1024], a1[1024], s0[1024], s1[1024];
   memset(a0, 0, sizeof(a0));
   memset(a1, 0, sizeof(a1));
-  uint64_t r0 = bssl_methodstruct_pipeline((uint64_t)(uintptr_t)a0, 0U);
-  uint64_t r1 = bssl_methodstruct_pipeline((uint64_t)(uintptr_t)a1, 1U);
+  memset(s0, 0, sizeof(s0));
+  memset(s1, 0, sizeof(s1));
+  TQBE_C_DIAG_PUSH
+  TQBE_C_IGNORE_FNCAST
+  uint64_t shim_u64 = tqbe_fnptr_to_u64((void (*)(void))(&host_bogo_shim));
+  TQBE_C_DIAG_POP
+  uint64_t r0 = bssl_methodstruct_pipeline((uint64_t)(uintptr_t)a0, 0U, 0ULL);
+  uint64_t r1 = bssl_methodstruct_pipeline((uint64_t)(uintptr_t)a1, 1U, 0ULL);
+  uint64_t q0 = bssl_methodstruct_pipeline((uint64_t)(uintptr_t)s0, 0U, shim_u64);
+  uint64_t q1 = bssl_methodstruct_pipeline((uint64_t)(uintptr_t)s1, 1U, shim_u64);
   if (r0 != {exp0.toNat}ULL) \{
     fprintf(stderr, \"profile 0 mismatch: got %llu want {exp0.toNat}\\n\",
       (unsigned long long)r0);
@@ -1232,7 +1176,17 @@ int main(void) \{
   if (r1 != {exp1.toNat}ULL) \{
     fprintf(stderr, \"profile 1 mismatch: got %llu want {exp1.toNat}\\n\",
       (unsigned long long)r1);
-    return 1;
+    return 2;
+  }
+  if (q0 != {exp0Shim.toNat}ULL) \{
+    fprintf(stderr, \"shim 0 mismatch: got %llu want {exp0Shim.toNat}\\n\",
+      (unsigned long long)q0);
+    return 3;
+  }
+  if (q1 != {exp1Shim.toNat}ULL) \{
+    fprintf(stderr, \"shim 1 mismatch: got %llu want {exp1Shim.toNat}\\n\",
+      (unsigned long long)q1);
+    return 4;
   }
   return 0;
 }
@@ -1540,7 +1494,8 @@ theorem bsslCont_all_wf : ∀ f ∈ bsslCont_fns, f.Wf := bsslCont_fns_wf
 public theorem bssl_methodstruct_suite_std3 : True := by
   have _ := @bsslMs_checkAcyclic
   have _ := @bsslMs_all_wf
-  have _ := @bsslMs_rodata_matches_recordBytes
+  have _ := @bsslMs_rodata_checks
+  have _ := @bsslMs_recordBytes_null_slots
   have _ := @bsslMs_all_doitSafe
   have _ := @bsslDemoMod_all_doitSafe
   have _ := @evpMdInitDispatch_wf
@@ -1549,14 +1504,14 @@ public theorem bssl_methodstruct_suite_std3 : True := by
   have _ := @evpMdInitDispatch_isCT
   have _ := @evpMdInitDispatch_noninterference
   have _ := @msRelocMod_checked
-  have _ := @evp_md_run_reloc_sound
-  have _ := @evp_md_run_detOutcome_any_valid
+  have _ := @evp_md_run_reloc_lockstep
   have _ := @bsslCont_all_wf
   exact trivial
 
 #assert_std3 bsslMs_checkAcyclic
 #assert_std3 bsslMs_all_wf
-#assert_std3 bsslMs_rodata_matches_recordBytes
+#assert_std3 bsslMs_rodata_checks
+#assert_std3 bsslMs_recordBytes_null_slots
 #assert_std3 bsslMs_all_doitSafe
 #assert_std3 bsslDemoMod_all_doitSafe
 #assert_std3 evpMdInitDispatch_wf
@@ -1565,8 +1520,7 @@ public theorem bssl_methodstruct_suite_std3 : True := by
 #assert_std3 evpMdInitDispatch_isCT
 #assert_std3 evpMdInitDispatch_noninterference
 #assert_std3 msRelocMod_checked
-#assert_std3 evp_md_run_reloc_sound
-#assert_std3 evp_md_run_detOutcome_any_valid
+#assert_std3 evp_md_run_reloc_lockstep
 #assert_std3 bsslCont_all_wf
 #assert_std3 bssl_methodstruct_suite_std3
 

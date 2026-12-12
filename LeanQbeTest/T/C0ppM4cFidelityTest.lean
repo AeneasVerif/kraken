@@ -9,6 +9,7 @@ import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.PrintC
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatInterpRo
 import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
@@ -21,6 +22,7 @@ meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
 meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
@@ -86,11 +88,11 @@ private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
 private def runFlatOn (m : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
     (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 1200000) :
     IO (Tup Val retTys × Mem 64) :=
-  match interpModuleStack m fuel fn argTys retTys args m0 with
+  match interpModuleRoFullAuto m fuel fn argTys retTys args m0 (base := 0x1000_0000#64) with
   | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterp {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterp {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterp {fn}: exit {f}")
+  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
+  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
+  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
 
 private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
   if got != exp then

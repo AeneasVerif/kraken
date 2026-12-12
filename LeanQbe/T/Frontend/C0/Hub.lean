@@ -40,7 +40,6 @@ public import LeanQbe.T.Frontend.C0.Cpp.MoveSemCheck
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
 public import LeanQbe.T.Frontend.C0.Cpp.MultiTuMerge
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
-public import LeanQbe.T.Frontend.C0.Cpp.Obj.MethodStruct
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.ObjLower
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadRank

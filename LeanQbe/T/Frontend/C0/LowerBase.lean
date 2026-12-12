@@ -174,12 +174,20 @@ structure LowerCtx : Type where
   gotoTargets : Std.HashMap String JumpTarget := {}
   retCont : Option (List (C0Type × LArg) → Except String LExpr) := none
   retTy : C0Type := .void
+  fnMutatedParams : Std.HashMap String (List Bool) := {}
+  roRetFns : Std.HashSet String := {}
 
 structure LowerState : Type where
   nextVar : Nat := 0
   nextLbl : Nat := 0
   nextDecl : Nat := 0
   groups : List GroupShape := []
+  roLVarIds : Std.HashSet Nat := {}
+  roDeclIds : Std.HashSet Nat := {}
+  paramLVarToIdx : Std.HashMap Nat Nat := {}
+  paramDeclToIdx : Std.HashMap Nat Nat := {}
+  mutatedParamIdxs : Std.HashSet Nat := {}
+  returnsRo : Bool := false
 
 abbrev LowerM := StateT LowerState (Except String)
 
@@ -392,8 +400,26 @@ def emitOp1 (r : Ty) (sig : List Ty) (code : OpCode sig [r]) (args : List LArg)
     (nm : String := "t") (k : LArg → LowerM LExpr) : LowerM LExpr :=
   emitOp [r] sig code args nm fun | [o] => k o | _ => pure .hlt
 
+def isRoLArg (st : LowerState) : LArg → Bool
+  | .var id _ => st.roLVarIds.contains id
+  | _ => false
+
+def markLArgRo (a : LArg) : LowerM Unit :=
+  if let .var id _ := a then
+    modify fun st => { st with roLVarIds := st.roLVarIds.insert id }
+  else pure ()
+
+def propagateRo (src dst : LArg) : LowerM Unit := do
+  let st ← get
+  if isRoLArg st src then
+    markLArgRo dst
+  if let (.var sid _, .var did _) := (src, dst) then
+    if let some pIdx := st.paramLVarToIdx.get? sid then
+      modify fun s => { s with paramLVarToIdx := s.paramLVarToIdx.insert did pIdx }
+
 def emitRoAddr (sym : Sym) (nm : String := "ro") (k : LArg → LowerM LExpr) : LowerM LExpr := do
   let b ← freshLVar nm i64
+  modify fun st => { st with roLVarIds := st.roLVarIds.insert b.id }
   let rest ← k (.var b.id i64)
   pure (.roAddr sym b rest)
 
@@ -508,23 +534,31 @@ def emitF64ToU64Sat (d : LArg) (k : LArg → LowerM LExpr) : LowerM LExpr := do
       (.jnz c0 inRangeBody (.jump joinLbl [i64] [.imm i64 0#64])))
 
 def convertVal (env : LayoutEnv) (srcTy dstTy : C0Type) (a : LArg)
-    (k : LArg → LowerM LExpr) : LowerM LExpr := do
+    (k : LArg → LowerM LExpr) (isNullConst : Bool := false) : LowerM LExpr := do
   let src ← MonadExcept.ofExcept (resolveType env srcTy)
   let dst ← MonadExcept.ofExcept (resolveType env dstTy)
   if src == dst then return ← k a
   match src, dst with
-  | .ptr _, .ptr _ | .ptr _, .fnPtr _ _ | .fnPtr _ _, .ptr _ | .fnPtr _ _, .fnPtr _ _
-  | .ptr _, .int _ 64 | .int _ 64, .ptr _
-  | .fnPtr _ _, .int _ 64 | .int _ 64, .fnPtr _ _ => k a
-  | .ptr _, .bool | .fnPtr _ _, .bool =>
+  | .fnPtr _ _, .fnPtr _ _ =>
+    throw s!"incompatible function pointer conversion from {repr src} to {repr dst}"
+  | .ptr _, .fnPtr _ _ | .int _ _, .fnPtr _ _ =>
+    if isNullConst then k (.imm i64 0#64)
+    else throw s!"cannot convert {repr src} to function pointer {repr dst}"
+  | .fnPtr _ _, .bool =>
     emitOp1 .bool [i64, i64] (.cmp .ne i64) [a, .imm i64 0#64] "ptr_b" k
-  | .ptr _, .int _ n | .fnPtr _ _, .int _ n =>
+  | .fnPtr _ _, .ptr _ | .fnPtr _ _, .int _ _ | .bool, .fnPtr _ _ =>
+    throw s!"cannot convert between function pointer and {repr src}/{repr dst}"
+  | .ptr _, .ptr _
+  | .ptr _, .int _ 64 | .int _ 64, .ptr _ => k a
+  | .ptr _, .bool =>
+    emitOp1 .bool [i64, i64] (.cmp .ne i64) [a, .imm i64 0#64] "ptr_b" k
+  | .ptr _, .int _ n =>
     if n < 64 then emitOp1 (.bits n) [i64] (.trunc 64 n) [a] "ptr_tr" k else k a
-  | .int s m, .ptr _ | .int s m, .fnPtr _ _ =>
+  | .int s m, .ptr _ =>
     if m == 64 then k a
     else if s then emitOp1 i64 [.bits m] (.sext m 64) [a] "sx_p" k
     else emitOp1 i64 [.bits m] (.zext m 64) [a] "zx_p" k
-  | .bool, .ptr _ | .bool, .fnPtr _ _ => emitOp1 i64 [.bool] (.ofBool 64) [a] "b_p" k
+  | .bool, .ptr _ => emitOp1 i64 [.bool] (.ofBool 64) [a] "b_p" k
   | .bool, .int _ n => emitOp1 (.bits n) [.bool] (.ofBool n) [a] "b_i" k
   | .int _ m, .bool =>
     emitOp1 .bool [.bits m, .bits m] (.cmp .ne (.bits m)) [a, .imm (.bits m) (0#m)] "i_b" k
@@ -551,6 +585,16 @@ def convertVal (env : LayoutEnv) (srcTy dstTy : C0Type) (a : LArg)
     if ts == td then k a
     else throw s!"unsupported conversion from {repr src} to {repr dst}"
 
+/-- Pack an already-validated scalar or function-pointer `LArg` of type `srcTy` into a
+`bits`-wide unsigned bit-container for register aggregate field packing. -/
+def scalarValToBits (env : LayoutEnv) (srcTy : C0Type) (bits : Nat) (cv : LArg)
+    (k : LArg → LowerM LExpr) : LowerM LExpr := do
+  match ← MonadExcept.ofExcept (resolveType env srcTy) with
+  | .fnPtr _ _ =>
+    if bits == 64 then k cv
+    else convertVal env (.ptr .void) (.int false bits) cv k
+  | rty => convertVal env rty (.int false bits) cv k
+
 def coerceIntLit (v : Int) (suf : IntSuffix) (isDec : Bool := true) : C0Type × LArg :=
   let ty := intLitType v suf isDec
   let w := intBitWidth ty
@@ -560,7 +604,9 @@ def coerceIntLit (v : Int) (suf : IntSuffix) (isDec : Bool := true) : C0Type × 
 
 def addOffset (base : LArg) (off : Nat) (k : LArg → LowerM LExpr) : LowerM LExpr := do
   if off == 0 then k base
-  else emitOp1 i64 [i64, i64] (.add i64) [base, .imm i64 (BitVec.ofNat 64 off)] "off" k
+  else emitOp1 i64 [i64, i64] (.add i64) [base, .imm i64 (BitVec.ofNat 64 off)] "off" fun res => do
+    propagateRo base res
+    k res
 
 def loadMemScalar (env : LayoutEnv) (ty : C0Type) (addr : LArg)
     (k : C0Type → LArg → LowerM LExpr) : LowerM LExpr := do
@@ -569,15 +615,19 @@ def loadMemScalar (env : LayoutEnv) (ty : C0Type) (addr : LArg)
   | .bool =>
     emitLoad i8 addr "ldb" fun b =>
       emitOp1 .bool [i8, i8] (.cmp .ne i8) [b, .imm i8 0#8] "b" (k .bool)
-  | .array inner _ => k (.ptr inner) addr
+  | .array inner _ =>
+    propagateRo addr addr
+    k (.ptr inner) addr
   | _ =>
     let lt ← MonadExcept.ofExcept (lowerScalarTy env rt)
-    emitLoad lt addr "ld" (k rt)
+    emitLoad lt addr "ld" fun v => do
+      if rt matches .ptr _ then propagateRo addr v
+      k rt v
 
 def storeMemScalar (env : LayoutEnv) (dstTy srcTy : C0Type) (addr rhs : LArg)
-    (k : LowerM LExpr) : LowerM LExpr := do
+    (k : LowerM LExpr) (isNullConst : Bool := false) : LowerM LExpr := do
   let rd ← MonadExcept.ofExcept (resolveType env dstTy)
-  convertVal env srcTy rd rhs fun cv =>
+  convertVal env srcTy rd rhs (isNullConst := isNullConst) fun cv =>
     match rd with
     | .bool => emitOp1 i8 [.bool] (.ofBool 8) [cv] "stb" fun b8 => emitStore i8 b8 addr k
     | _ => do
@@ -669,10 +719,12 @@ def loadFieldFromAddr (env : LayoutEnv) (baseAddr : LArg) (byteOff : Nat)
         extractBitsFromWord env raw unitBits localBitOff width declTy k
 
 def storeFieldToAddr (env : LayoutEnv) (baseAddr : LArg) (byteOff : Nat)
-    (loc : FieldLoc) (rhsTy : C0Type) (rhs : LArg) (k : LowerM LExpr) : LowerM LExpr := do
+    (loc : FieldLoc) (rhsTy : C0Type) (rhs : LArg) (k : LowerM LExpr)
+    (isNullConst : Bool := false) : LowerM LExpr := do
   match loc with
   | .regular fOff fty _ =>
-    addOffset baseAddr (byteOff + fOff) fun addr => storeMemScalar env fty rhsTy addr rhs k
+    addOffset baseAddr (byteOff + fOff) fun addr =>
+      storeMemScalar env fty rhsTy addr rhs k (isNullConst := isNullConst)
   | .bitfield unitOff unitBytes localBitOff width declTy =>
     let unitBits := unitBytes * 8
     let unitTy := Ty.bits unitBits

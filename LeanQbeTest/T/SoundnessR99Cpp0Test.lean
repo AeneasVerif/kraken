@@ -10,7 +10,9 @@ import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 import LeanQbe.T.PrintC
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatInterpRo
 import LeanQbe.T.FastInterp.RB64
+import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
@@ -22,7 +24,9 @@ meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
 meta import LeanQbe.T.FastInterp.RB64
+meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 
@@ -77,11 +81,11 @@ private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
 private def runFlatOn (m : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
     (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 1200000) :
     IO (Tup Val retTys × Mem 64) :=
-  match interpModuleStack m fuel fn argTys retTys args m0 with
+  match interpModuleRoFullAuto m fuel fn argTys retTys args m0 (base := 0x1000_0000#64) with
   | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterp {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterp {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterp {fn}: exit {f}")
+  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
+  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
+  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
 
 private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
   if got != exp then
@@ -221,7 +225,8 @@ run_cmd do
 private def r99MultiMod : LeanQbe.T.Module :=
   { fns := topoSortFns r99_multi_mod_fns.length [] r99_multi_mod_fns
     externs := []
-    exits := ["c0_abort"] }
+    exits := ["c0_abort"]
+    rodata := r99_multi_mod_module.rodata }
 
 #guard r99MultiMod.checkAcyclic == true
 #guard (PrintC.ppTModule r99MultiMod).isOk
@@ -605,7 +610,8 @@ extern \"C\" u32 test_r99_fast_parity(u64 buf) {
 private def r99CppMod : LeanQbe.T.Module :=
   { fns := topoSortFns r99_cpp_mod_fns.length [] r99_cpp_mod_fns
     externs := []
-    exits := ["c0_abort"] }
+    exits := ["c0_abort"]
+    rodata := r99_cpp_mod_module.rodata }
 
 #guard r99CppMod.checkAcyclic == true
 #guard (PrintC.ppTModule r99CppMod).isOk
@@ -636,34 +642,36 @@ private def r99CppMod : LeanQbe.T.Module :=
   let ((rFast, ()), _) ← runFlatOn r99CppMod "test_r99_fast_parity" [i64] [i32] (64#64, ()) m0
   assertEqIO rFast 2128#32 "FlatInterp fast_parity"
 
--- 3.2 Unfused & Fused `FastInterp.RB64` parity on stackalloc-free entry points
-private def filterNoStackAllocMod (m : LeanQbe.T.Module) : LeanQbe.T.Module :=
-  let kept := m.fns.foldl (fun (acc : List Fn) (f : Fn) =>
-    let sigs := acc.map Fn.sig
-    if f.noStackAlloc && f.checkCallsOk sigs m.exits then acc ++ [f] else acc) []
-  { m with fns := kept }
-
+-- 3.2 Unfused & Fused `FastInterp.RB64` / `EntryRo` (`Pack64VM`) parity
 private def runFastMod (m : LeanQbe.T.Module) (fused : Bool)
     (calls : List (Sym × List UInt64 × UInt32)) : IO Unit := do
-  let sub := filterNoStackAllocMod m
-  let keptNames := sub.fns.map (·.name)
-  let prog ← match FastInterp.RB64.compileModuleOpt sub fused fused true with
-    | .ok p => pure p
-    | .error e => throw (IO.userError s!"RB64 compile failed (fused={fused}): {repr e}")
-  let mut mem := zeroMemRegion 0#64 2048
-  let mut ran := 0
-  for (fn, args, exp) in calls do
-    if keptNames.contains fn then
+  if fused then
+    let mut mem := ByteArray.mk (Array.replicate 2048 0)
+    for (fn, args, exp) in calls do
+      match FastInterp.execPack64Ro m fn args mem 8192 1200000 with
+      | .ok ([r], m') =>
+        assertEqIO r.toUInt32 exp s!"EntryRo(fused={fused}) {fn}"
+        mem := m'.extract 0 2048
+      | .ok (rs, _) => throw (IO.userError s!"EntryRo {fn}: bad arity {rs}")
+      | .error e => throw (IO.userError s!"EntryRo(fused={fused}) {fn} failed: {e}")
+  else
+    let prog ← match FastInterp.RB64.compileModuleRoOpt m
+        0x1000_0000 0x2000_0000 false false true with
+      | .ok p => pure p
+      | .error e => throw (IO.userError s!"RB64 compile failed (fused={fused}): {repr e}")
+    let (roBA, _, _) ← match FastInterp.materializeRodataBytes m 0x1000_0000 with
+      | .ok r => pure r
+      | .error e => throw (IO.userError s!"materializeRodataBytes: {e}")
+    let roMem := roBA.data.toList.At 0x1000_0000#64
+    let mut mem := roMem.union (zeroMemRegion 0#64 2048)
+    for (fn, args, exp) in calls do
       match FastInterp.AVM.run prog 1200000 (FastInterp.AVM.init prog fn args mem) with
       | .done [r] m' =>
         assertEqIO r.toUInt32 exp s!"RB64(fused={fused}) {fn}"
-        mem := m'
-        ran := ran + 1
+        mem := roMem.union m'
       | .done _ _ => throw (IO.userError s!"RB64 {fn}: bad arity")
       | .outOfFuel => throw (IO.userError s!"RB64 {fn}: outOfFuel")
       | .trap => throw (IO.userError s!"RB64 {fn}: trap")
-  if ran == 0 then
-    throw (IO.userError s!"RB64(fused={fused}): expected at least 1 stackalloc-free entry")
 
 #eval show IO Unit from do
   for fused in [false, true] do

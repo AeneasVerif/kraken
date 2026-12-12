@@ -799,6 +799,13 @@ private def resolveMethodFnInfo? (sym : SymbolTable) (meth : String) : Option Fn
     | [fi] => some fi
     | _ => none
 
+private def isCodeFnAddr (ctx : EscapeCtx) : CppExpr → Bool
+  | .unary .addrOf (.var nm) =>
+    !ctx.localDepth.contains nm && !ctx.localRefs.contains nm &&
+    !ctx.localTys.contains nm && !ctx.paramPtrs.contains nm &&
+    !ctx.paramRefs.contains nm && ctx.sym.fnByMangled.contains nm
+  | _ => false
+
 mutual
   private partial def exprMayCarryNonLocalPtr (ctx : EscapeCtx) (e : CppExpr) : Bool :=
     match e with
@@ -808,7 +815,9 @@ mutual
     | .var nm =>
       if ctx.localArrays.contains nm then false
       else ctx.nonLocalPtrs.contains nm || ctx.paramPtrs.contains nm || ctx.paramRefs.contains nm
-    | .unary .addrOf sub => lvalTargetMinDepth ctx sub == 0
+    | .unary .addrOf sub =>
+      if isCodeFnAddr ctx (.unary .addrOf sub) then false
+      else lvalTargetMinDepth ctx sub == 0
     | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s =>
       exprMayCarryNonLocalPtr ctx s
     | .binary .add l r => exprMayCarryNonLocalPtr ctx l || exprMayCarryNonLocalPtr ctx r
@@ -1039,7 +1048,9 @@ mutual
         let unk := ctx.pointsToUnknown.contains nm || ctx.paramPtrs.contains nm ||
           ctx.paramRefs.contains nm || ctx.nonLocalPtrs.contains nm
         (ctx.pointsTo.getD nm {}, unk)
-    | .unary .addrOf sub => lvalPointsTo ctx sub
+    | .unary .addrOf sub =>
+      if isCodeFnAddr ctx (.unary .addrOf sub) then ({}, false)
+      else lvalPointsTo ctx sub
     | .unary .deref p | .arrow p _ => derefPointsTo ctx p
     | .unary .lognot _ => ({}, false)
     | .unary _ sub =>
@@ -1528,7 +1539,8 @@ private def checkStoreIntoCallArg (ctx : EscapeCtx) (dstArg : CppExpr) (isByRef 
 
 private def checkDeepStoreIntoCallArg (ctx : EscapeCtx) (dstArg : CppExpr) (isByRef : Bool)
     (dSrc : Nat) (rhsNonLoc : Bool)
-    (rhsPts : Std.HashSet String × Bool := ({}, true)) : Except String EscapeCtx := do
+    (rhsPts : Std.HashSet String × Bool := ({}, true))
+    (rhsTgtMin? : Option Nat := none) : Except String EscapeCtx := do
   let (hop1, unk1) := if isByRef then lvalPointsTo ctx dstArg else exprPointsTo ctx dstArg
   if unk1 || hop1.isEmpty then
     throw "cannot store pointer to local stack storage into non-local output (dangling pointer)"
@@ -1589,7 +1601,7 @@ private def checkDeepStoreIntoCallArg (ctx : EscapeCtx) (dstArg : CppExpr) (isBy
           queue := nxt :: queue
   if !queue.isEmpty then
     throw "cannot store pointer to local stack storage into non-local output (dangling pointer)"
-  cur := updateTargetPtrs cur deepTargets false (some dSrc) rhsNonLoc none rhsPts
+  cur := updateTargetPtrs cur deepTargets false (some dSrc) rhsNonLoc rhsTgtMin? rhsPts
   for p1 in hop1.toList do
     let td1 := (maxOpt (cur.taintedDepth.get? p1) (some dSrc)).getD dSrc
     let anyD := if deepTargets.isEmpty && cur.addrTakenLocals.contains p1 then
@@ -1625,6 +1637,26 @@ private def transitiveTaintedDepth (c : EscapeCtx) (seeds : Std.HashSet String)
         queue := nxt :: queue
   if !queue.isEmpty then sawUnk := true
   if sawUnk && srcHasStack then maxOpt maxD c.anyDerefStackStore else maxD
+
+private def exprReachableUnknown (c : EscapeCtx) (isRef : Bool) (a : CppExpr) : Bool := Id.run do
+  let (h1, u1) := if isRef then lvalPointsTo c a else exprPointsTo c a
+  if u1 then return true
+  let mut visited : Std.HashSet String := {}
+  let mut queue : List String := h1.toList
+  for s in queue do visited := visited.insert s
+  let mut fuel := c.pointsTo.size + c.localDepth.size + c.localRefs.size + 16
+  while !queue.isEmpty && fuel > 0 do
+    fuel := fuel - 1
+    let node := queue.head!
+    queue := queue.tail!
+    if c.nonLocalPtrs.contains node || c.paramPtrs.contains node ||
+        c.paramRefs.contains node || c.pointsToUnknown.contains node then
+      return true
+    for nxt in (c.pointsTo.getD node {}).toList do
+      if !visited.contains nxt then
+        visited := visited.insert nxt
+        queue := nxt :: queue
+  return !queue.isEmpty
 
 private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option String)
     (summary? : Option FnEscapeSummary) (paramTys? : Option (List QualType))
@@ -1666,15 +1698,18 @@ private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option Stri
             (exprMayCarryNonLocalPtr cur sArg) none ({}, true)
     for (si, di) in cs.paramDeepStore do
       if let (some sArg, some dArg) := (allArgs[si]?, allArgs[di]?) then
-        let sPts :=
-          if (argDirectDepth cur si sArg).isSome then exprPointsTo cur sArg else ({}, true)
+        let (sPts, sTgtMin?) :=
+          if (argDirectDepth cur si sArg).isSome then
+            (exprPointsTo cur sArg, some (exprTargetMinDepth cur sArg))
+          else (({}, true), none)
         if si != di then
           if let some dSrc := argDeepDepth cur si sArg then
             cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt di) dSrc
-              (exprMayCarryNonLocalPtr cur sArg) sPts
+              (exprMayCarryNonLocalPtr cur sArg) sPts sTgtMin?
         else if let some dSelf := argDerefDeepDepth cur si sArg then
+          let sUnk := exprReachableUnknown cur (isRefAt si) sArg
           cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt di) dSelf
-            (exprMayCarryNonLocalPtr cur sArg) ({}, true)
+            (exprMayCarryNonLocalPtr cur sArg) ({}, sUnk)
         else if let some dSrc := argDirectDepth cur si sArg then
           let (hop1, unk1) :=
             if isRefAt di then lvalPointsTo cur dArg else exprPointsTo cur dArg
@@ -1684,12 +1719,13 @@ private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option Stri
             !(cur.pointsTo.getD p1 {}).isEmpty
           if hasPtrField then
             cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt di) dSrc
-              (exprMayCarryNonLocalPtr cur sArg) sPts
+              (exprMayCarryNonLocalPtr cur sArg) sPts sTgtMin?
     for (si, di) in cs.paramDerefDeepStore do
       if let (some sArg, some dArg) := (allArgs[si]?, allArgs[di]?) then
         if let some dSrc := argDerefDeepDepth cur si sArg then
+          let sUnk := exprReachableUnknown cur (isRefAt si) sArg
           cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt di) dSrc
-            (exprMayCarryNonLocalPtr cur sArg) ({}, true)
+            (exprMayCarryNonLocalPtr cur sArg) ({}, sUnk)
     for si in cs.paramEscapesGlobal do
       if let some sArg := allArgs[si]? then
         if (argDeepDepth cur si sArg).isSome then
@@ -1737,7 +1773,7 @@ private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option Stri
                   cur.targetMinDepth.contains p1 || !(cur.pointsTo.getD p1 {}).isEmpty
             if canDeepRecv then
               if j != i then
-                cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt j) dSrc sNonLoc sPts
+                cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt j) dSrc sNonLoc sPts sTgtMin?
               else if let some dSelf := argDerefDeepDepth cur i sArg then
                 cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt j) dSelf sNonLoc ({}, false)
               else
@@ -1748,7 +1784,7 @@ private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option Stri
                   cur.paramRefs.contains p1 || cur.pointsToUnknown.contains p1 ||
                   !(cur.pointsTo.getD p1 {}).isEmpty
                 if hasPtrField then
-                  cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt j) dSrc sNonLoc sPts
+                  cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt j) dSrc sNonLoc sPts sTgtMin?
     return cur
 
 private partial def checkEscapeCallsInExpr (ctx0 : EscapeCtx) (e : CppExpr) :

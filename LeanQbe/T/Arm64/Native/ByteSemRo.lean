@@ -189,9 +189,11 @@ end
 @[expose] public def isDataOnlyArmProg : _root_.Program → Bool := isDataOnlyProgGen
 @[expose] public def isLabelNamed : String → _root_.Directive → Bool := isLabelNamedGen
 
+/-- Assemble AArch64 `code` + `.rodata`/`.data.rel.ro` definitions `ds` into a validated NX
+`RoCodeImage` via `Arm64/AsmV2.assembleArm64RoReloc` (`ADRP + ADD :lo12:`). -/
 @[expose] public def assembleArm64RoCodeImage (globals : List String)
     (code : _root_.Program) (ds : List RodataDef) : Except String (RoCodeImage × Arm64RoBlob) := do
-  let ablob ← assembleArm64Ro code ds {}
+  let ablob ← assembleArm64RoReloc code ds {}
   if !(ablob.bytes.size < 2 ^ 63) then
     throw "assembleArm64RoCodeImage: code image exceeds 2^63 bytes"
   if (code.map arm64DirSize).sum != ablob.codeEnd then
@@ -488,7 +490,7 @@ private theorem dirsBytesSound_zero_refines {bytes : ByteArray}
 public theorem assembleArm64RoCodeImage_spec (globals : List String)
     (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
     (hbuild : assembleArm64RoCodeImage globals code ds = .ok (img, ablob)) :
-    assembleArm64Ro code ds {} = .ok ablob ∧ img.arch = .aarch64 ∧
+    assembleArm64RoReloc code ds {} = .ok ablob ∧ img.arch = .aarch64 ∧
     img.text = ablob.bytes ∧ img.codeSize = ablob.codeEnd ∧
     img.rodataOff = ablob.roStart ∧ img.roEntries = ablob.roEntries ∧
     img.codeSize ≤ img.rodataOff ∧ img.rodataOff ≤ img.text.size ∧ img.text.size < 2 ^ 63 ∧
@@ -561,7 +563,8 @@ public theorem arm64RoHostOfBuild_loaded (globals : List String)
   obtain ⟨ha, harch, htxt, hcsEq, hroOffEq, hroEntEq, hcr, hrt, hsz63, hcodeSum, hord, hlbBnd,
     hndDef, hclIn, halMatch, hentMem, _⟩ :=
     assembleArm64RoCodeImage_spec globals code ds img ablob hbuild
-  obtain ⟨_, _, _, _, _, _, hdbs, hpoolRead⟩ := assembleArm64Ro_sound code ds {} ablob ha
+  obtain ⟨_, _, _, _, _, _, hdbs, hpoolRead⟩ :=
+    assembleArm64RoReloc_sound code ds {} ablob ha
   let h := arm64RoHostOfBuild globals code ds img ablob hbuild baseAddr
   have hprog : h.prog = code ++ arm64RoTailDirs ablob := rfl
   have hdo : isDataOnlyArmProg (arm64RoTailDirs ablob) = true :=

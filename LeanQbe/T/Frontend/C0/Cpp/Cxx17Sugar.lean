@@ -556,7 +556,7 @@ def evalConstexprFull (sym : SymbolTable) (ceFns : ConstexprFnTable)
 top-level `static_assert`s that invoke `constexpr` helper functions. -/
 private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List String)
     (knownConsts : Std.HashMap String ConstInt) (decls : List CppDecl)
-    (realFnPtr : Bool := false) :
+    (realFnPtr : Bool := true) :
     List CppDecl × Std.HashMap String ConstInt := Id.run do
   let dummySym : SymbolTable := { realFnPtr }
   let mut consts := knownConsts
@@ -651,7 +651,7 @@ private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List 
 1. Nested class/enum/alias flattening (`C::Sub`),
 2. Single public inheritance & inheriting constructors (`using Base::Base;`),
 3. Early `constexpr` function folding in constant declarations & enumerators. -/
-def preprocessCxx17PostMono (unit1 : CppUnit) (realFnPtr : Bool := false) :
+def preprocessCxx17PostMono (unit1 : CppUnit) (realFnPtr : Bool := true) :
     Except String (CppUnit × ConstexprFnTable) := do
   let u2 := flattenNestedClassTypes unit1
   let u3 ← expandSingleInheritance u2
@@ -665,7 +665,7 @@ def preprocessCxx17PostMono (unit1 : CppUnit) (realFnPtr : Bool := false) :
 3. Single public inheritance & inheriting constructors (`using Base::Base;`),
 4. Early `constexpr` function folding in constant declarations & enumerators. -/
 def preprocessCxx17 (src : String) (tuIdx : Nat := 0) (unit0 : CppUnit)
-    (realFnPtr : Bool := false) :
+    (realFnPtr : Bool := true) :
     Except String (CppUnit × ConstexprFnTable) := do
   let anonName := mkAnonNsName src tuIdx
   let u1 := desugarAnonNamespaces anonName unit0

@@ -754,7 +754,11 @@ def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : Bool)
     throw s!"{kind}: cannot cast 'nullptr' to non-pointer type {repr tgtTy}"
   | _, .fnPtr retTy paramTys =>
     if isReinterpret then
-      if !(srcTy matches .fnPtr _ _) then
+      if let .fnPtr sRet sPs := srcTy then
+        if !fnPtrSigsMatch sym retTy paramTys sRet sPs then
+          throw (s!"reinterpret_cast: incompatible function pointer types: " ++
+            s!"expected {repr (CppType.fnPtr retTy paramTys)}, got {repr srcTy}")
+      else
         throw s!"reinterpret_cast unsupported for {repr srcTy} -> function pointer"
     else
       let _ ← tryCoerceToFnPtr sym retTy paramTys src kind enclosingCls?

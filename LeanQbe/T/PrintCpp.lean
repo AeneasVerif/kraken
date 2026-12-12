@@ -343,7 +343,7 @@ def ppTModule (M : Module) : Except String String := do
       let regLines := orderedRo.map fun d =>
         let nm := symMap d.name
         s!"  mem.map_rodata(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&{nm})), " ++
-        s!"&{nm}, sizeof({nm}));"
+        s!"&{nm}, {d.byteSize}ULL);"
       let regFn := "static inline void tqbe_register_rodata_(::tqbe::Mem& mem) {\n" ++
         String.intercalate "\n" regLines ++ "\n}\n"
       defsStr ++ "\n" ++ regFn

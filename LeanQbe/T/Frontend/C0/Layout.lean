@@ -274,7 +274,7 @@ def bitfieldValueType (env : LayoutEnv) (declTy : C0Type) (width : Nat) : Except
   | .int false w => if w <= 32 && width < 32 then pure .i32 else pure (.int false w)
   | t => throw s!"unsupported bitfield type {repr t}"
 
-private def isNullPtrConst : Expr → Bool
+def isNullPtrConst : Expr → Bool
   | .null | .intLit 0 _ _ => true
   | .cast (.ptr .void) e => isNullPtrConst e
   | _ => false

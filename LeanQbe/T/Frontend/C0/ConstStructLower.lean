@@ -43,6 +43,8 @@ def bytesAndRelocsToItems (bs : ByteArray) (relocs : List RoRelocEntry) :
   let mut cursor : Nat := 0
   let mut items : List RodataItem := []
   for r in sorted do
+    if r.off % 8 != 0 then
+      throw s!"unaligned relocation at offset {r.off} (must be 8-byte aligned)"
     if r.off + 8 > bs.size then
       throw s!"relocation at offset {r.off} (+8) exceeds object size {bs.size}"
     if r.off < cursor then
@@ -157,22 +159,50 @@ private partial def parseRoPtrExpr (pe : PackEnv) (e : Expr) :
       | some ty =>
         match ← resolveType pe.layout ty with
         | .array el _ => pure (← typeSizeAlign pe.layout el).1
-        | _ => pure 1
+        | other => pure (← typeSizeAlign pe.layout other).1
       | none => pure 1
-    let step := match lhs with
+    let step ← match lhs with
+      | .cast (.ptr .void) _ => pure 1
       | .cast (.ptr el) _ =>
         match typeSizeAlign pe.layout el with
-        | .ok (sz, _) => sz
-        | .error _ => 1
-      | _ => elemSz
-    pure (sym, Int64.ofInt (baseAdd.toInt + delta * Int.ofNat step))
+        | .ok (sz, _) => pure sz
+        | .error _ => pure 1
+      | _ => pure elemSz
+    let totalOff := baseAdd.toInt + delta * Int.ofNat step
+    if let some ty := pe.roSyms.get? sym then
+      let (targetSz, _) ← typeSizeAlign pe.layout ty
+      if totalOff < 0 || totalOff > Int.ofNat targetSz then
+        throw s!"constant pointer offset {totalOff} out of bounds [0, {targetSz}] for '{sym}'"
+    pure (sym, Int64.ofInt totalOff)
+  | .binary .sub lhs rhs =>
+    let (sym, baseAdd) ← parseRoPtrExpr pe lhs
+    let delta ← evalConstIntPack pe rhs
+    let elemSz ← match pe.roSyms.get? sym with
+      | some ty =>
+        match ← resolveType pe.layout ty with
+        | .array el _ => pure (← typeSizeAlign pe.layout el).1
+        | other => pure (← typeSizeAlign pe.layout other).1
+      | none => pure 1
+    let step ← match lhs with
+      | .cast (.ptr .void) _ => pure 1
+      | .cast (.ptr el) _ =>
+        match typeSizeAlign pe.layout el with
+        | .ok (sz, _) => pure sz
+        | .error _ => pure 1
+      | _ => pure elemSz
+    let totalOff := baseAdd.toInt - delta * Int.ofNat step
+    if let some ty := pe.roSyms.get? sym then
+      let (targetSz, _) ← typeSizeAlign pe.layout ty
+      if totalOff < 0 || totalOff > Int.ofNat targetSz then
+        throw s!"constant pointer offset {totalOff} out of bounds [0, {targetSz}] for '{sym}'"
+    pure (sym, Int64.ofInt totalOff)
   | other => throw s!"unsupported constant pointer initializer expression: {repr other}"
 
 private def checkFnPtrInit (pe : PackEnv) (expRet : C0Type) (expParams : List C0Type)
     (e : Expr) : PackM (Option Sym) := do
   if isNullExpr pe e then
     return none
-  let (inner, wasCast) := unwrapCast e
+  let (inner, _wasCast) := unwrapCast e
   let fnNm ← match inner with
     | .var nm => pure nm
     | .unary .addrOf (.var nm) => pure nm
@@ -186,7 +216,7 @@ private def checkFnPtrInit (pe : PackEnv) (expRet : C0Type) (expParams : List C0
   let rExpPs ← MonadExcept.ofExcept (expParams.mapM (resolveType pe.layout))
   let rGotRet ← MonadExcept.ofExcept (resolveType pe.layout gotRet)
   let rGotPs ← MonadExcept.ofExcept (gotParams.mapM (resolveType pe.layout))
-  if !wasCast && (rExpRet != rGotRet || rExpPs != rGotPs) then
+  if rExpRet != rGotRet || rExpPs != rGotPs then
     throw (s!"function pointer initializer '{fnNm}' signature mismatch: " ++
       s!"expected {repr (C0Type.fnPtr rExpRet rExpPs)}, " ++
       s!"got {repr (C0Type.fnPtr rGotRet rGotPs)}")

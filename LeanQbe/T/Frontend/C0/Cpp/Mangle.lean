@@ -270,7 +270,7 @@ structure SymbolTable : Type where
   deferredStaticAsserts : List (List String × ScopeUsings × CppExpr × String) := []
   outOfLineCtors : Std.HashSet String := {}
   outOfLineDtors : Std.HashSet String := {}
-  realFnPtr : Bool := false
+  realFnPtr : Bool := true
   deriving Inhabited
 
 /-! ## Inheritance, Member Access & Shared Type Compatibility Helpers -/
@@ -1744,7 +1744,7 @@ def evalDeferredStaticAsserts (sym : SymbolTable) : Except String SymbolTable :=
 validate `extern "C"`, compute SysV LP64 struct layouts, and build the shared `SymbolTable`. -/
 def resolveNamespacesAndCollect (unit : CppUnit)
     (forcedOverloadedStems : Std.HashSet String := {})
-    (realFnPtr : Bool := false) : Except String (CppUnit × SymbolTable) := do
+    (realFnPtr : Bool := true) : Except String (CppUnit × SymbolTable) := do
   let hasObj := declsHaveObjFeatures unit.decls
   let (_, st) ← (collectDecls [] false unit.decls).run
     { deferAsserts := hasObj, sym := { realFnPtr } }
