@@ -113,10 +113,86 @@ private def mergeEdges (m : Std.HashMap String (List String)) (k : String)
 
 private def isKnownPureRuntimeExtern (nm : String) : Bool :=
   nm == "c0_abort" || nm.startsWith "c0_page_" ||
-  nm.startsWith "c0_slab_" || nm.startsWith "c0_buddy_"
+  nm.startsWith "c0_slab_" || nm.startsWith "c0_buddy_" ||
+  nm.startsWith "c0_f64_" ||
+  nm == "c0_malloc" || nm == "c0_calloc" || nm == "c0_realloc" || nm == "c0_free" ||
+  nm == "bssl_crypto_memcmp"
 
-private def paramHasMutPtrOrRef (sym : SymbolTable) (p : ParamDecl) : Bool :=
-  !(writableCapsOfQual sym p.ty).isEmpty
+private def isSynthBoringAllocHelper (clsNm methNm : String) : Bool :=
+  (clsNm.startsWith "bssl_UniquePtr_" || clsNm.startsWith "bssl_Array_" ||
+    clsNm.startsWith "bssl_InplaceVector_") &&
+  (methNm == "__alloc_zero" || methNm == "__alloc_raw" || methNm == "__alloc_val")
+
+private def shortClsName (nm : String) : String :=
+  (nm.splitOn "__").getLastD nm
+
+private def clsNamePair (nm : String) : List String :=
+  let s := shortClsName nm
+  if s == nm then [nm] else [nm, s]
+
+private partial def subobjClassTags (sym : SymbolTable) (qt : QualType)
+    (fuel : Nat := 12) : List String :=
+  if fuel == 0 then []
+  else match qt.ty with
+  | .array elem _ | .arrayExpr elem _ | .optional elem | .uniquePtr elem
+  | .boringArray elem | .inplaceVector elem _ | .inplaceVectorExpr elem _ =>
+    subobjClassTags sym elem (fuel - 1)
+  | .expected ok err =>
+    subobjClassTags sym ok (fuel - 1) ++ subobjClassTags sym err (fuel - 1)
+  | .tuple elems =>
+    elems.flatMap (subobjClassTags sym · (fuel - 1))
+  | .anonAggregate _ flds =>
+    flds.flatMap fun f => subobjClassTags sym f.ty (fuel - 1)
+  | .structTag p _ | .unionTag p _ | .named p _ =>
+    let nm := manglePath p
+    if sym.classes.contains nm then clsNamePair nm
+    else match sym.typedefs.get? nm with
+      | some target => subobjClassTags sym target (fuel - 1)
+      | none => clsNamePair nm
+  | _ => []
+
+private def classSubobjTags (sym : SymbolTable) (cd : ClassDecl) (ci : ClassInfo) : List String :=
+  let baseNames :=
+    ci.ancestors ++ ci.baseClass.toList ++ cd.bases.map (fun b => manglePath b.basePath)
+  let baseTags := baseNames.flatMap clsNamePair
+  let ciFieldTags := ci.fields.flatMap fun fi =>
+    if fi.name == "__base" then [] else subobjClassTags sym fi.ty
+  let cdFieldTags := cd.fields.flatMap fun fi =>
+    if fi.name == some "__base" then [] else subobjClassTags sym fi.ty
+  baseTags ++ ciFieldTags ++ cdFieldTags
+
+private def scanParamDefaults (locNms allFlds : Std.HashSet String)
+    (params : List ParamDecl) : Bool × List String :=
+  params.foldl (fun (dirty, calls) p =>
+    match p.defaultVal with
+    | some defE =>
+      (dirty || exprHasMutablePtrCast defE,
+       calls ++ collectDirectCallStemsExpr locNms allFlds defE)
+    | none => (dirty, calls)) (false, [])
+
+private structure DefinedCallables : Type where
+  fns : Std.HashSet String := {}
+  meths : Std.HashSet String := {}
+  ctors : Std.HashSet String := {}
+
+private def collectDefinedCallables (unit : CppUnit) : DefinedCallables := Id.run do
+  let mut res : DefinedCallables := {}
+  for d in unit.decls do
+    match d with
+    | .fnDecl fd =>
+      if fd.body.isSome then
+        res := { res with fns := res.fns.insert fd.name }
+    | .classDecl cd =>
+      for md in cd.methods do
+        if md.body.isSome then
+          let k := s!"{cd.name}::{md.name}:{md.isConst}:{md.isStatic}:{md.params.length}"
+          res := { res with meths := res.meths.insert k }
+      for c in cd.ctors do
+        if c.body.isSome then
+          let k := s!"{cd.name}:{c.params.length}"
+          res := { res with ctors := res.ctors.insert k }
+    | _ => pure ()
+  return res
 
 private def opKindOfFn? (sym : SymbolTable) (fnNm : String) : Option String :=
   match (sym.fnByMangled.get? fnNm).bind fun fi =>
@@ -149,6 +225,7 @@ private structure AliasScanState : Type where
   fnEdges : Std.HashMap String (List String) := {}
   methodDirect : Std.HashSet String := {}
   bareThisMeths : Std.HashSet String := {}
+  bodylessCallees : Std.HashSet String := {}
   dirtyRawNames : Std.HashSet String := {}
   dirtyMethNames : Std.HashSet String := {}
   dirtyCtors : Std.HashSet String := {}
@@ -159,11 +236,28 @@ private structure AliasScanState : Type where
   dirtyFnPtrTargets : Std.HashSet String := {}
 
 private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String)
-    (cd : ClassDecl) (st0 : AliasScanState) : AliasScanState := Id.run do
+    (defined : DefinedCallables) (cd : ClassDecl) (st0 : AliasScanState) : AliasScanState :=
+  Id.run do
   let mut st := st0
-  let shortCls := (cd.name.splitOn "__").getLastD cd.name
+  let shortCls := shortClsName cd.name
   let encFlds := (classFieldNamesInHierarchy sym cd.name).toList
+  let encFldSet : Std.HashSet String := encFlds.foldl Std.HashSet.insert {}
   let some ci := sym.classes.get? cd.name | return st
+  let subTags := classSubobjTags sym cd ci
+  let subobjDtorCalls := subTags.map fun c => s!"#dtor:{c}"
+  let subobjCtorCalls := subTags.map fun c => s!"#ctor:{c}"
+  let fieldDefDirty := cd.fieldDefaults.any fun (_, e) => exprHasMutablePtrCast e
+  let fieldDefCalls := cd.fieldDefaults.flatMap fun (_, e) =>
+    collectDirectCallStemsExpr encFldSet allFlds e
+  let synthCtorEdges := fieldDefCalls ++ subobjCtorCalls
+  if fieldDefDirty then
+    st := { st with dirtyCtors := st.dirtyCtors.insert cd.name |>.insert shortCls }
+    for ciCtor in ci.ctors do
+      st := { st with directFns := st.directFns.insert ciCtor.mangledName }
+  if !synthCtorEdges.isEmpty then
+    st := { st with fnEdges := mergeEdges st.fnEdges s!"{cd.name}::__ctor_synth" synthCtorEdges }
+  if !subobjDtorCalls.isEmpty then
+    st := { st with fnEdges := mergeEdges st.fnEdges s!"{cd.name}::__dtor" subobjDtorCalls }
   for md in cd.methods do
     if md.isDeleted then
       if let some ms := ci.methods.get? md.name then
@@ -171,9 +265,10 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
           if mi.isConst == md.isConst && mi.isStatic == md.isStatic &&
               paramDeclsMatchPrep mi.params md.params then
             st := { st with deletedMeths := st.deletedMeths.insert mi.mangledName }
+    let (defDirty, defCalls) := scanParamDefaults encFldSet allFlds md.params
     match md.body with
     | some body =>
-      let hasMutCast := body.any stmtHasMutablePtrCast
+      let hasMutCast := defDirty || body.any stmtHasMutablePtrCast
       let hasBareThis := body.any stmtHasBareThisEscape
       if hasMutCast then
         let dops :=
@@ -193,7 +288,7 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
                 methodDirect := st.methodDirect.insert mi.mangledName
                 directFns := st.directFns.insert mi.mangledName
                 dirtyFnPtrTargets :=
-                  if mi.isStatic && !cd.name.startsWith "bssl_" then
+                  if mi.isStatic && !isSynthBoringAllocHelper cd.name md.name then
                     st.dirtyFnPtrTargets.insert mi.mangledName
                   else st.dirtyFnPtrTargets
               }
@@ -204,25 +299,48 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
                 mi.params.length == md.params.length then
               st := { st with bareThisMeths := st.bareThisMeths.insert mi.mangledName }
       let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames md.params body)
-      let callees := body.flatMap (collectDirectCallStemsStmt locNms allFlds)
+      let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
       st := { st with fnEdges := mergeEdges st.fnEdges s!"{cd.name}::{md.name}" callees }
     | none =>
-      -- P2-18: bodyless non-deleted non-pure-virtual method taking non-const ptr/ref
-      if !md.isDeleted && !md.isPureVirtual &&
-          md.params.any (paramHasMutPtrOrRef sym) then
-        st := { st with dirtyMethNames := st.dirtyMethNames.insert md.name }
+      if !defCalls.isEmpty then
+        st := { st with fnEdges := mergeEdges st.fnEdges s!"{cd.name}::{md.name}" defCalls }
+      let methKey := s!"{cd.name}::{md.name}:{md.isConst}:{md.isStatic}:{md.params.length}"
+      let isBodylessExtern :=
+        !md.isDeleted && !md.isPureVirtual && md.name != fnRefSigMethName &&
+          !cd.name.startsWith fnRefClsPrefix && !defined.meths.contains methKey
+      if defDirty || isBodylessExtern then
+        let dops :=
+          if md.name == "__op_call" then st.dirtyOpKinds.insert "op_call"
+          else if md.name == "__op_bool" || md.name == "op_bool" then
+            st.dirtyOpKinds.insert "op_bool"
+          else st.dirtyOpKinds
+        st := { st with
+          dirtyMethNames := st.dirtyMethNames.insert md.name
+          dirtyOpKinds := dops
+        }
         if let some ms := ci.methods.get? md.name then
           for mi in ms do
             if mi.isConst == md.isConst && mi.isStatic == md.isStatic &&
                 mi.params.length == md.params.length then
               st := { st with
-                methodDirect := st.methodDirect.insert mi.mangledName
-                directFns := st.directFns.insert mi.mangledName
+                methodDirect :=
+                  if defDirty then st.methodDirect.insert mi.mangledName else st.methodDirect
+                directFns :=
+                  if defDirty then st.directFns.insert mi.mangledName else st.directFns
+                bodylessCallees :=
+                  if isBodylessExtern then st.bodylessCallees.insert mi.mangledName
+                  else st.bodylessCallees
+                dirtyFnPtrTargets :=
+                  if mi.isStatic && !isSynthBoringAllocHelper cd.name md.name then
+                    st.dirtyFnPtrTargets.insert mi.mangledName
+                  else st.dirtyFnPtrTargets
               }
   for (cIdx, c) in (List.range cd.ctors.length).zip cd.ctors do
+    let (defDirty, defCalls) := scanParamDefaults encFldSet allFlds c.params
     match c.body with
     | some body =>
-      let initDirty := c.inits.any fun mi => mi.args.any exprHasMutablePtrCast
+      let initDirty :=
+        defDirty || fieldDefDirty || c.inits.any fun mi => mi.args.any exprHasMutablePtrCast
       let bodyDirty := body.any stmtHasMutablePtrCast
       if initDirty || bodyDirty then
         st := { st with dirtyCtors := st.dirtyCtors.insert cd.name |>.insert shortCls }
@@ -233,15 +351,26 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
       let initCalls :=
         c.inits.flatMap fun mi => mi.args.flatMap (collectDirectCallStemsExpr locNms allFlds)
       let bodyCalls := body.flatMap (collectDirectCallStemsStmt locNms allFlds)
+      let allCalls := defCalls ++ synthCtorEdges ++ initCalls ++ bodyCalls
       st := { st with
-        fnEdges := mergeEdges st.fnEdges s!"{cd.name}::__ctor_{cIdx}" (initCalls ++ bodyCalls)
+        fnEdges := mergeEdges st.fnEdges s!"{cd.name}::__ctor_{cIdx}" allCalls
       }
     | none =>
-      if !c.isDeleted && !c.isDefaulted && c.params.any (paramHasMutPtrOrRef sym) then
+      let ctorKey := s!"{cd.name}:{c.params.length}"
+      let isBodylessExtern :=
+        !c.isDeleted && !c.isDefaulted && !defined.ctors.contains ctorKey &&
+          !cd.name.startsWith fnRefClsPrefix
+      if defDirty || fieldDefDirty || isBodylessExtern then
         st := { st with dirtyCtors := st.dirtyCtors.insert cd.name |>.insert shortCls }
         for ciCtor in ci.ctors do
           if ciCtor.params.length == c.params.length then
-            st := { st with directFns := st.directFns.insert ciCtor.mangledName }
+            if defDirty || fieldDefDirty then
+              st := { st with directFns := st.directFns.insert ciCtor.mangledName }
+            else
+              st := { st with bodylessCallees := st.bodylessCallees.insert ciCtor.mangledName }
+      let ctorEdges := defCalls ++ (if !c.isDeleted then synthCtorEdges else [])
+      if !ctorEdges.isEmpty then
+        st := { st with fnEdges := mergeEdges st.fnEdges s!"{cd.name}::__ctor_{cIdx}" ctorEdges }
   if let some dt := cd.dtor then
     match dt.body with
     | some body =>
@@ -256,22 +385,36 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
       if !dt.isDefaulted && !dt.isPureVirtual then
         st := { st with dirtyDtors := st.dirtyDtors.insert cd.name |>.insert shortCls }
         if let some dm := ci.dtorMangledName then
-          st := { st with directFns := st.directFns.insert dm }
+          st := { st with bodylessCallees := st.bodylessCallees.insert dm }
   for od in cd.operators do
-    if let some body := od.body then
-      let opK := mangleOpName od.op
-      if body.any stmtHasMutablePtrCast then
+    let opK := mangleOpName od.op
+    let (defDirty, defCalls) := scanParamDefaults encFldSet allFlds od.params
+    match od.body with
+    | some body =>
+      if defDirty || body.any stmtHasMutablePtrCast then
         st := { st with dirtyOpKinds := st.dirtyOpKinds.insert opK }
       let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames od.params body)
-      let callees := body.flatMap (collectDirectCallStemsStmt locNms allFlds)
+      let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
       st := { st with opEdges := (opK, callees) :: st.opEdges }
+    | none =>
+      if defDirty then
+        st := { st with dirtyOpKinds := st.dirtyOpKinds.insert opK }
+      if !defCalls.isEmpty then
+        st := { st with opEdges := (opK, defCalls) :: st.opEdges }
   for aop in cd.assignOps do
-    if let some body := aop.body then
-      if body.any stmtHasMutablePtrCast then
+    let (defDirty, defCalls) := scanParamDefaults encFldSet allFlds [aop.param]
+    match aop.body with
+    | some body =>
+      if defDirty || body.any stmtHasMutablePtrCast then
         st := { st with dirtyOpKinds := st.dirtyOpKinds.insert "op_assign" }
       let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames [aop.param] body)
-      let callees := body.flatMap (collectDirectCallStemsStmt locNms allFlds)
+      let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
       st := { st with opEdges := ("op_assign", callees) :: st.opEdges }
+    | none =>
+      if defDirty then
+        st := { st with dirtyOpKinds := st.dirtyOpKinds.insert "op_assign" }
+      if !defCalls.isEmpty then
+        st := { st with opEdges := ("op_assign", defCalls) :: st.opEdges }
   return st
 
 private def applyAliasResultsToSym (sym : SymbolTable) (dirtyFns dirtyMeths bareThisMeths
@@ -340,23 +483,25 @@ non-const pointer) and bodyless non-const pointer/ref externs, propagating alias
 to `SymbolTable`. -/
 def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTable := Id.run do
   let allFlds := allClassFieldNames sym
+  let defined := collectDefinedCallables unit
   let mut st : AliasScanState := {}
   for d in unit.decls do
     match d with
     | .fnDecl fd =>
+      let (defDirty, defCalls) := scanParamDefaults {} allFlds fd.params
+      let opK? := opKindOfFn? sym fd.name
       match fd.body with
       | some body =>
         let locNms := collectBodyLocalNames fd.params body
-        let callees := body.flatMap (collectDirectCallStemsStmt locNms allFlds)
-        let opK? := opKindOfFn? sym fd.name
+        let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
         if let some opK := opK? then
           st := { st with opEdges := (opK, callees) :: st.opEdges }
-        if body.any stmtHasMutablePtrCast then
+        if defDirty || body.any stmtHasMutablePtrCast then
           let dops := match opK? with
             | some opK => st.dirtyOpKinds.insert opK
             | none => st.dirtyOpKinds
           let dfp :=
-            if opK?.isNone && !fd.name.startsWith "bssl_" then
+            if opK?.isNone then
               st.dirtyFnPtrTargets.insert fd.name
             else st.dirtyFnPtrTargets
           st := { st with
@@ -367,30 +512,49 @@ def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTa
           }
         st := { st with fnEdges := mergeEdges st.fnEdges fd.name callees }
       | none =>
-        -- P2-18 + M2: bodyless `extern "C"` / external decl accepting non-const pointer/ref
-        if !isKnownPureRuntimeExtern fd.name &&
-            fd.params.any (paramHasMutPtrOrRef sym) then
+        if !defCalls.isEmpty then
+          st := { st with fnEdges := mergeEdges st.fnEdges fd.name defCalls }
+          if let some opK := opK? then
+            st := { st with opEdges := (opK, defCalls) :: st.opEdges }
+        let isBodylessExtern :=
+          !defined.fns.contains fd.name && !fd.isDeleted && !isKnownPureRuntimeExtern fd.name
+        if defDirty || isBodylessExtern then
+          let dops := match opK? with
+            | some opK => st.dirtyOpKinds.insert opK
+            | none => st.dirtyOpKinds
+          let dfp :=
+            if opK?.isNone || isBodylessExtern then
+              st.dirtyFnPtrTargets.insert fd.name
+            else st.dirtyFnPtrTargets
           st := { st with
-            directFns := st.directFns.insert fd.name
+            directFns := if defDirty then st.directFns.insert fd.name else st.directFns
+            bodylessCallees :=
+              if isBodylessExtern then st.bodylessCallees.insert fd.name else st.bodylessCallees
             dirtyRawNames := recordDirtyFnRaw sym fd.name st.dirtyRawNames
-            dirtyFnPtrTargets :=
-              if !fd.name.startsWith "bssl_" then st.dirtyFnPtrTargets.insert fd.name
-              else st.dirtyFnPtrTargets
+            dirtyOpKinds := dops
+            dirtyFnPtrTargets := dfp
           }
     | .operatorDecl od =>
-      if let some body := od.body then
-        let opK := mangleOpName od.op
-        if body.any stmtHasMutablePtrCast then
+      let opK := mangleOpName od.op
+      let (defDirty, defCalls) := scanParamDefaults {} allFlds od.params
+      match od.body with
+      | some body =>
+        if defDirty || body.any stmtHasMutablePtrCast then
           st := { st with dirtyOpKinds := st.dirtyOpKinds.insert opK }
         let locNms := collectBodyLocalNames od.params body
-        let callees := body.flatMap (collectDirectCallStemsStmt locNms allFlds)
+        let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
         st := { st with opEdges := (opK, callees) :: st.opEdges }
+      | none =>
+        if defDirty then
+          st := { st with dirtyOpKinds := st.dirtyOpKinds.insert opK }
+        if !defCalls.isEmpty then
+          st := { st with opEdges := (opK, defCalls) :: st.opEdges }
     | .classDecl cd =>
-      st := scanClassDeclAlias sym allFlds cd st
+      st := scanClassDeclAlias sym allFlds defined cd st
     | _ => pure ()
   if st.directFns.isEmpty && st.methodDirect.isEmpty && st.bareThisMeths.isEmpty &&
-      st.dirtyCtors.isEmpty && st.dirtyDtors.isEmpty && st.dirtyOpKinds.isEmpty &&
-      st.deletedMeths.isEmpty then
+      st.bodylessCallees.isEmpty && st.dirtyCtors.isEmpty && st.dirtyDtors.isEmpty &&
+      st.dirtyOpKinds.isEmpty && st.deletedMeths.isEmpty then
     return sym
   let mut dirtyFns := st.directFns
   let mut dirtyMeths := st.methodDirect
@@ -403,14 +567,25 @@ def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTa
   let calleeIsDirty (df dm dr dmn dc dd dops dfp : Std.HashSet String) (c : String) : Bool :=
     if c.startsWith "#op:" then dops.contains ((c.drop 4).toString)
     else if c == "#indirect" then dops.contains "op_call" || !dfp.isEmpty
-    else if c.startsWith "#raw:" then dr.contains ((c.drop 5).toString)
+    else if c.startsWith "#raw:" then
+      let raw := (c.drop 5).toString
+      dr.contains raw || dmn.contains raw
     else if c.startsWith "#meth:" then dmn.contains ((c.drop 6).toString)
     else if c.startsWith "#ctor:" then dc.contains ((c.drop 6).toString)
     else if c.startsWith "#dtor:" then dd.contains ((c.drop 6).toString)
     else
-      df.contains c || dm.contains c || dr.contains c ||
-      (sym.fnOverloads.getD c []).any (fun fi => df.contains fi.mangledName)
-  for _ in [:unit.decls.length + 16] do
+      df.contains c || dm.contains c || dmn.contains c || st.bodylessCallees.contains c ||
+      dr.contains c ||
+      (sym.fnOverloads.getD c []).any (fun fi =>
+        df.contains fi.mangledName || st.bodylessCallees.contains fi.mangledName)
+  let callableCount : Nat := unit.decls.foldl (fun acc d =>
+    match d with
+    | .fnDecl _ | .operatorDecl _ => acc + 1
+    | .classDecl cd =>
+      acc + cd.methods.length + cd.ctors.length + 2 + cd.operators.length + cd.assignOps.length
+    | _ => acc) 0
+  let mut converged := false
+  for _ in [:callableCount + 16] do
     let mut changed := false
     for (opK, es) in st.opEdges do
       if !dirtyOpKinds.contains opK && es.any (calleeIsDirty dirtyFns dirtyMeths
@@ -427,11 +602,11 @@ def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTa
             dirtyRawNames := recordDirtyFnRaw sym fd.name dirtyRawNames
             if let some opK := opKindOfFn? sym fd.name then
               dirtyOpKinds := dirtyOpKinds.insert opK
-            else if !fd.name.startsWith "bssl_" then
+            else
               dirtyFnPtrTargets := dirtyFnPtrTargets.insert fd.name
             changed := true
       if let .classDecl cd := d then
-        let shortCls := (cd.name.splitOn "__").getLastD cd.name
+        let shortCls := shortClsName cd.name
         if let some ci := sym.classes.get? cd.name then
           for md in cd.methods do
             let callees := st.fnEdges.getD s!"{cd.name}::{md.name}" []
@@ -452,9 +627,19 @@ def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTa
                     dirtyMeths := dirtyMeths.insert mi.mangledName
                     dirtyFns := dirtyFns.insert mi.mangledName
                     dirtyMethNames := dirtyMethNames.insert md.name
-                    if mi.isStatic && !cd.name.startsWith "bssl_" then
+                    if mi.isStatic && !isSynthBoringAllocHelper cd.name md.name then
                       dirtyFnPtrTargets := dirtyFnPtrTargets.insert mi.mangledName
                     changed := true
+          let synthCtorCallees := st.fnEdges.getD s!"{cd.name}::__ctor_synth" []
+          if synthCtorCallees.any (calleeIsDirty dirtyFns dirtyMeths dirtyRawNames dirtyMethNames
+              dirtyCtors dirtyDtors dirtyOpKinds dirtyFnPtrTargets) then
+            if !dirtyCtors.contains cd.name then
+              dirtyCtors := dirtyCtors.insert cd.name |>.insert shortCls
+              changed := true
+            for ciCtor in ci.ctors do
+              if !dirtyFns.contains ciCtor.mangledName then
+                dirtyFns := dirtyFns.insert ciCtor.mangledName
+                changed := true
           for (cIdx, c) in (List.range cd.ctors.length).zip cd.ctors do
             let callees := st.fnEdges.getD s!"{cd.name}::__ctor_{cIdx}" []
             if callees.any (calleeIsDirty dirtyFns dirtyMeths dirtyRawNames dirtyMethNames
@@ -475,7 +660,25 @@ def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTa
               if let some dm := ci.dtorMangledName then
                 dirtyFns := dirtyFns.insert dm
               changed := true
-    if !changed then break
+    if !changed then
+      converged := true
+      break
+  if !converged then
+    for d in unit.decls do
+      match d with
+      | .fnDecl fd =>
+        dirtyFns := dirtyFns.insert fd.name
+      | .classDecl cd =>
+        if let some ci := sym.classes.get? cd.name then
+          for (_, ms) in ci.methods.toList do
+            for mi in ms do
+              dirtyMeths := dirtyMeths.insert mi.mangledName
+              dirtyFns := dirtyFns.insert mi.mangledName
+          for ciCtor in ci.ctors do
+            dirtyFns := dirtyFns.insert ciCtor.mangledName
+          if let some dm := ci.dtorMangledName then
+            dirtyFns := dirtyFns.insert dm
+      | _ => pure ()
   return applyAliasResultsToSym sym dirtyFns dirtyMeths st.bareThisMeths st.deletedMeths
 
 end LeanQbe.T.Frontend.C0.Cpp
