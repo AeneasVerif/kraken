@@ -361,6 +361,26 @@ private def hasTrackedPtrAlias (am : MoveAliasMap) (fk : String) : Bool :=
   ((fk.splitOn "[*]").length > 1 &&
     am.ptrAliases.toList.any fun (k, _) => wildBracketVariant? k == some fk)
 
+private def segMatchesWild (a b : String) : Bool :=
+  a == b ||
+  (a.startsWith "[" && a.endsWith "]" && b.startsWith "[" && b.endsWith "]" &&
+    (a == "[*]" || b == "[*]"))
+
+private def matchWildPrefixRel? (pfx fk : String) : Option (String × Bool) :=
+  let pParts := pfx.splitOn "."
+  let fParts := fk.splitOn "."
+  if fParts.length > pParts.length &&
+      (List.zip pParts fParts).all (fun (a, b) => segMatchesWild a b) then
+    let rel := String.intercalate "." (fParts.drop pParts.length)
+    let viaWild := fParts.take pParts.length != pParts
+    some (rel, viaWild)
+  else none
+
+private def sameWildKeyShape (a b : String) : Bool :=
+  let ap := a.splitOn "."
+  let bp := b.splitOn "."
+  ap.length == bp.length && (List.zip ap bp).all (fun (x, y) => segMatchesWild x y)
+
 private def unknownWildPrefixMatch (am : MoveAliasMap) (fk : String) : Bool :=
   let parts := fk.splitOn "."
   let hasStarInSet (wk : String) : Bool :=
@@ -547,7 +567,8 @@ marked unknown in `am.mayAliasUnknown` (or its owning struct was mutated via `"b
 partial def derefRootExplicitlyUnknown (am : MoveAliasMap) (root : String)
     (fuel : Nat := 8) : Bool :=
   if fuel == 0 then true
-  else if am.mayAliasUnknown.contains root || unknownWildPrefixMatch am root then true
+  else if am.mayAliasUnknown.contains root || am.mayAliasUnknown.contains s!"{root}.*" ||
+      unknownWildPrefixMatch am root then true
   else if hasTrackedPtrAlias am root then false
   else if am.refAliases.contains root then
     (am.refAliases.getD root []).any fun
@@ -943,34 +964,53 @@ def qualTyCanStorePtrOrSpan (qt : QualType) : Bool :=
   | _ => false
 
 private def expandAliasWholeVarsBfs (am : MoveAliasMap) (initRef : Option String)
-    (initDeref : Option (String × Option Int)) : List String := Id.run do
+    (initDeref : Option (String × Option Int)) (includeCap : Bool := false) : List String :=
+  Id.run do
   let mut resSet : Std.HashSet String := {}
   let mut resArr : Array String := #[]
-  let mut visRef : Std.HashSet String := {}
+  let mut visRef : Std.HashMap String Bool := {}
   let mut visDeref : Std.HashMap String (Option Int) := {}
-  let mut refQ : List String := []
+  let mut refQ : List (String × Bool) := []
   let mut derefQ : List (String × Option Int) := []
   if let some nm := initRef then
-    visRef := visRef.insert nm
-    refQ := [nm]
+    visRef := visRef.insert nm false
+    refQ := [(nm, false)]
   if let some (r, o?) := initDeref then
     visDeref := visDeref.insert r o?
     derefQ := [(r, o?)]
-  let mut fuel := (am.refAliases.size + am.ptrAliases.size + 4) * 6
+  let mut fuel := (am.refAliases.size + am.ptrAliases.size + am.capAliases.size + 4) * 6
   while (!refQ.isEmpty || !derefQ.isEmpty) && fuel > 0 do
     fuel := fuel - 1
     match refQ with
-    | nm :: rest =>
+    | (nm, inCap) :: rest =>
       refQ := rest
-      for k in am.refAliases.getD nm [] do
+      let mut stepKeys : List (MoveConflictKey × Bool) :=
+        (am.refAliases.getD nm []).map (·, inCap)
+      if includeCap then
+        stepKeys := stepKeys ++ (am.capAliases.getD nm []).map (·, true)
+      if inCap then
+        stepKeys := stepKeys ++ (am.ptrAliases.getD nm []).map (·, true)
+        for fk in syntheticFieldKeysOf am nm do
+          stepKeys := stepKeys ++ (am.ptrAliases.getD fk []).map (·, true)
+      for (k, nextCap) in stepKeys do
         match k with
         | .wholeVar r2 | .fieldPath r2 _ =>
           if !resSet.contains r2 then
             resSet := resSet.insert r2
             resArr := resArr.push r2
-          if !visRef.contains r2 then
-            visRef := visRef.insert r2
-            refQ := r2 :: refQ
+          let prevCap := visRef.getD r2 false
+          if !visRef.contains r2 || (nextCap && !prevCap) then
+            visRef := visRef.insert r2 (prevCap || nextCap)
+            refQ := (r2, nextCap) :: refQ
+        | .dotRoot r2 =>
+          if nextCap then
+            if !resSet.contains r2 then
+              resSet := resSet.insert r2
+              resArr := resArr.push r2
+            let prevCap := visRef.getD r2 false
+            if !visRef.contains r2 || !prevCap then
+              visRef := visRef.insert r2 true
+              refQ := (r2, true) :: refQ
         | .derefElem base off? _ =>
           match visDeref.get? base with
           | none =>
@@ -980,7 +1020,6 @@ private def expandAliasWholeVarsBfs (am : MoveAliasMap) (initRef : Option String
             if prev? != off? && prev?.isSome then
               visDeref := visDeref.insert base none
               derefQ := (base, none) :: derefQ
-        | _ => pure ()
     | [] =>
       match derefQ with
       | (root, off?) :: rest =>
@@ -1012,8 +1051,8 @@ private def expandAliasWholeVarsBfs (am : MoveAliasMap) (initRef : Option String
                 resSet := resSet.insert base
                 resArr := resArr.push base
               if !visRef.contains base then
-                visRef := visRef.insert base
-                refQ := base :: refQ
+                visRef := visRef.insert base false
+                refQ := (base, false) :: refQ
           | _ => pure ()
         for k in am.ptrAliases.getD root [] do
           match k with
@@ -1023,8 +1062,8 @@ private def expandAliasWholeVarsBfs (am : MoveAliasMap) (initRef : Option String
                 resSet := resSet.insert tgt
                 resArr := resArr.push tgt
               if !visRef.contains tgt then
-                visRef := visRef.insert tgt
-                refQ := tgt :: refQ
+                visRef := visRef.insert tgt false
+                refQ := (tgt, false) :: refQ
           | .derefElem base baseOff? _ =>
             let comb := addOptInt baseOff? off?
             if am.ptrAliases.contains base || am.refAliases.contains base then
@@ -1041,8 +1080,8 @@ private def expandAliasWholeVarsBfs (am : MoveAliasMap) (initRef : Option String
                 resSet := resSet.insert base
                 resArr := resArr.push base
               if !visRef.contains base then
-                visRef := visRef.insert base
-                refQ := base :: refQ
+                visRef := visRef.insert base false
+                refQ := (base, false) :: refQ
           | _ => pure ()
       | [] => break
   return resArr.toList
@@ -1053,6 +1092,9 @@ def expandDerefAliasWholeVars (am : MoveAliasMap) (root : String)
 
 def expandRefAliasWholeVars (am : MoveAliasMap) (nm : String) : List String :=
   (expandAliasWholeVarsBfs am (some nm) none).filter (· != nm)
+
+def expandCapAliasWholeVars (am : MoveAliasMap) (nm : String) : List String :=
+  (expandAliasWholeVarsBfs am (some nm) none (includeCap := true)).filter (· != nm)
 
 private partial def qualTyHasPtrOrSpanField (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 12) (seen : List String := []) : Bool :=
@@ -1140,7 +1182,8 @@ mutual
         (chains, unk)
       else
         let unk := hasWild || am.mayAliasUnknown.contains s ||
-          unknownWildPrefixMatch am (synthFieldKey s segs)
+          unknownWildPrefixMatch am (synthFieldKey s segs) ||
+          unknownWildPrefixMatch am (synthFieldKey s (segs ++ ["*"]))
         ([(s, segs)], unk)
     | none =>
       match e with
@@ -1169,7 +1212,7 @@ mutual
         (ct ++ cf, ut || uf || ct.isEmpty || cf.isEmpty)
       | _ => ([], true)
 
-  private partial def callArgAliasTargets (localTys : Std.HashMap String QualType)
+  partial def callArgAliasTargets (localTys : Std.HashMap String QualType)
       (am : MoveAliasMap) (params? : Option (List ParamDecl)) (args : List CppExpr)
       (sym? : Option SymbolTable := none) (encl? : Option String := none)
       (thisIsConst : Bool := false) : List MoveConflictKey :=
@@ -1334,6 +1377,48 @@ private def isBoringPtrAccessorMeth (meth : String) : Bool :=
   meth.endsWith "__deref_ptr" || meth.endsWith "__at_ptr" || meth.endsWith "__cat_ptr" ||
   meth.endsWith "__back_ptr" || meth.endsWith "__cback_ptr"
 
+partial def qualTyNeedsMoveTrack (sym : SymbolTable) (qt : QualType)
+    (fuel : Nat := 8) : Bool :=
+  if fuel == 0 then false
+  else if stdTyIsMoveOnlyRaii sym qt then true
+  else match qt.stripRef.ty with
+    | .array elem _ => qualTyNeedsMoveTrack sym elem (fuel - 1)
+    | .structTag _ _ | .unionTag _ _ | .named _ _ =>
+      match classNameOfQualType? sym qt.stripRef with
+      | some cls =>
+        if isMoveSensitiveClass sym cls then true
+        else match sym.classes.get? cls with
+          | some ci =>
+            (cls :: ci.ancestors).any fun anc =>
+              (sym.classes.get? anc).any fun aci =>
+                aci.fields.any fun fi =>
+                  fi.name != "__base" && qualTyNeedsMoveTrack sym fi.ty (fuel - 1)
+          | none => false
+      | none => false
+    | _ => false
+
+private def boringContainerElemTy? (sym : SymbolTable) (qt : QualType) : Option QualType :=
+  match qt.stripRef.ty with
+  | .uniquePtr elem | .boringArray elem | .inplaceVector elem _ => some elem
+  | .structTag [nm] _ | .named [nm] _ =>
+    if nm.startsWith "bssl_UniquePtr_" || nm.startsWith "bssl_Array_" ||
+        nm.startsWith "bssl_InplaceVector_" then
+      (sym.classes.get? nm).bind fun ci =>
+        (ci.fields.find? fun f => f.name == "m_ptr" || f.name == "m_data").bind fun fi =>
+          match fi.ty.ty with
+          | .ptr elem | .array elem _ => some elem
+          | _ => none
+    else none
+  | _ => none
+
+private def isBoringTrackableContainer (sym? : Option SymbolTable) (encl? : Option String)
+    (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (e : CppExpr) :
+    Option Bool :=
+  sym?.bind fun sym =>
+    (inferMoveExprTyIn sym encl? thisIsConst localTys e).bind fun qt =>
+      (boringContainerElemTy? sym qt).map fun elem =>
+        qualTyCanStorePtrOrSpan elem || qualTyNeedsMoveTrack sym elem
+
 private partial def ptrDerefIsExplicitUnknown (sym? : Option SymbolTable) (encl? : Option String)
     (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (am : MoveAliasMap)
     (ptr0 : CppExpr) : Bool :=
@@ -1349,11 +1434,15 @@ private partial def ptrDerefIsExplicitUnknown (sym? : Option SymbolTable) (encl?
     ptrDerefIsExplicitUnknown sym? encl? thisIsConst localTys am f
   | .methodCall recv meth _ =>
     if isBoringPtrAccessorMeth meth then
-      ptrDerefIsExplicitUnknown sym? encl? thisIsConst localTys am recv
+      match isBoringTrackableContainer sym? encl? thisIsConst localTys recv with
+      | some b => b
+      | none => ptrDerefIsExplicitUnknown sym? encl? thisIsConst localTys am recv
     else true
   | .arrowMethodCall recv meth _ =>
     if isBoringPtrAccessorMeth meth then
-      ptrDerefIsExplicitUnknown sym? encl? thisIsConst localTys am recv
+      match isBoringTrackableContainer sym? encl? thisIsConst localTys recv with
+      | some b => b
+      | none => ptrDerefIsExplicitUnknown sym? encl? thisIsConst localTys am recv
     else true
   | .call _ _ _ => true
   | .stdCall "__cpp_span_data" _ (sp :: _) | .stdCall "__cpp_span_idx" _ (sp :: _)
@@ -1457,23 +1546,31 @@ private def copyStructAliasMap (am0 am : MoveAliasMap) (dstRoot : String) (dstSe
       let srcPfx := synthFieldKey srcR srcSegs
       let srcDot := s!"{srcPfx}."
       for fk in syntheticFieldKeysOf am0 srcR do
-        if srcSegs.isEmpty || fk.startsWith srcDot then
-          let rel :=
-            if fk.startsWith srcDot then (fk.drop srcDot.length).toString
-            else ""
+        let relOpt : Option (String × Bool) :=
+          if srcSegs.isEmpty then
+            if fk.startsWith srcDot then some ((fk.drop srcDot.length).toString, false)
+            else none
+          else matchWildPrefixRel? srcPfx fk
+        if let some (rel, viaWild) := relOpt then
           if !rel.isEmpty then
             let dstFk := s!"{dstPfx}.{rel}"
             let dstKs := stripSelfAliasKeys dstFk (am0.ptrAliases.getD fk [])
             if !dstKs.isEmpty then
               copiedAny := true
-              ptrA := if eraseDst && !multi then ptrA.insert dstFk dstKs
+              ptrA := if eraseDst && !multi && !viaWild then ptrA.insert dstFk dstKs
                 else ptrA.insert dstFk (mergeKeyLists (ptrA.getD dstFk []) dstKs)
-            if am0.mayAliasUnknown.contains fk || multi then
+            if viaWild || am0.mayAliasUnknown.contains fk || multi then
               copiedAny := true
               unkA := unkA.insert dstFk
       for u in am0.mayAliasUnknown.toList do
-        if u.startsWith srcDot then
-          let rel := (u.drop srcDot.length).toString
+        if srcSegs.isEmpty then
+          if u.startsWith srcDot then
+            let rel := (u.drop srcDot.length).toString
+            if !rel.isEmpty then
+              unkA := unkA.insert s!"{dstPfx}.{rel}"
+        else if sameWildKeyShape srcPfx u then
+          unkA := unkA.insert s!"{dstPfx}.*"
+        else if let some (rel, _) := matchWildPrefixRel? srcPfx u then
           if !rel.isEmpty then
             unkA := unkA.insert s!"{dstPfx}.{rel}"
     if srcUnk || (multi && !copiedAny) then
@@ -1683,6 +1780,12 @@ def updateIndirectAliasMapForAssign (sym : SymbolTable) (enclosingClass? : Optio
               if !ks.isEmpty then ptrA := ptrA.insert fk (mergeKeyLists (ptrA.getD fk []) ks)
               if isRefBase || hasWild || newUnk || ks.isEmpty then unkA := unkA.insert fk
             if hasWild then
+              for (r2, fs2) in chains do
+                for (seg, idx) in fs2.zipIdx do
+                  if seg == "[*]" then
+                    unkA := unkA.insert (synthFieldKey r2 (fs2.take idx ++ ["*"]))
+                    unkA := unkA.insert (synthFieldKey r2 (fs2.take (idx + 1)))
+                    unkA := unkA.insert (synthFieldKey r2 (fs2.take (idx + 1) ++ ["*"]))
               for (ek, _) in ptrA.toList do
                 let fkW := synthFieldKey s flds
                 if wildBracketVariant? ek == some fkW then

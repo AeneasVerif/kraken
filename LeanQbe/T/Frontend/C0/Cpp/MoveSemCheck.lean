@@ -106,26 +106,6 @@ private def arrayWildEnvKey (root : String) (flds : List String) : String :=
   let base := s!"{root}[*]"
   if flds.isEmpty then base else s!"{base}.{String.intercalate "." flds}"
 
-private partial def qualTyNeedsMoveTrack (sym : SymbolTable) (qt : QualType)
-    (fuel : Nat := 8) : Bool :=
-  if fuel == 0 then false
-  else if stdTyIsMoveOnlyRaii sym qt then true
-  else match qt.stripRef.ty with
-    | .array elem _ => qualTyNeedsMoveTrack sym elem (fuel - 1)
-    | .structTag _ _ | .unionTag _ _ | .named _ _ =>
-      match classNameOfQualType? sym qt.stripRef with
-      | some cls =>
-        if isMoveSensitiveClass sym cls then true
-        else match sym.classes.get? cls with
-          | some ci =>
-            (cls :: ci.ancestors).any fun anc =>
-              (sym.classes.get? anc).any fun aci =>
-                aci.fields.any fun fi =>
-                  fi.name != "__base" && qualTyNeedsMoveTrack sym fi.ty (fuel - 1)
-          | none => false
-      | none => false
-    | _ => false
-
 private partial def collectSubobjEnvKeys (sym : SymbolTable) (pfx : String) (qt : QualType)
     (fuel : Nat := 6) : List String :=
   if fuel == 0 || qt.isAnyRef then []
@@ -289,6 +269,38 @@ private def requireArrayElemLive (env : MoveEnv) (root : String) (off? : Option 
           if k.endsWith suf || (checkSubobjs && (k.splitOn s!"{suf}.").length > 1) then
             requireVarLive env k
 
+private partial def envKeyQualType? (sym : SymbolTable) (localTys : Std.HashMap String QualType)
+    (envKey : String) : Option QualType :=
+  let root := rootNameOfEnvKey envKey
+  let baseTy? := localTys.get? root
+  if envKey == root then baseTy?
+  else
+    let rest := (envKey.drop root.length).toString
+    let parts := (rest.splitOn ".").filter (!·.isEmpty)
+    let rec walk (cur? : Option QualType) (segs : List String) : Option QualType :=
+      match cur?, segs with
+      | none, _ => none
+      | some qt, [] => some qt
+      | some qt, seg :: tl =>
+        let unwrapped := qt.stripRef
+        if seg.startsWith "[" then
+          match unwrapped.ty with
+          | .array elem _ | .boringArray elem | .inplaceVector elem _ => walk (some elem) tl
+          | _ => walk none tl
+        else
+          let fld := (seg.splitOn "[").headD seg
+          let fldTy? := (classNameOfQualType? sym unwrapped).bind fun cls =>
+            (sym.classes.get? cls).bind fun ci =>
+              (ci.fields.find? (·.name == fld)).map (·.ty)
+          let afterFld := if (seg.splitOn "[").length > 1 then
+              fldTy?.bind fun fty =>
+                match fty.stripRef.ty with
+                | .array elem _ | .boringArray elem | .inplaceVector elem _ => some elem
+                | _ => some fty
+            else fldTy?
+          walk afterFld tl
+    walk baseTy? parts
+
 private def requireUnknownAliasTargetLive (ctx : MoveCheckCtx) (env : MoveEnv)
     (pointeeTy? : Option QualType := none) (checkSubobjs : Bool := true) :
     Except String Unit := do
@@ -300,7 +312,8 @@ private def requireUnknownAliasTargetLive (ctx : MoveCheckCtx) (env : MoveEnv)
           | some rty => qualTyNeedsMoveTrack ctx.sym rty
           | none => false
         if isMoveSens then
-          let mayAlias : Bool := match pointeeTy?, ctx.localTys.get? root with
+          let keyTy? := envKeyQualType? ctx.sym ctx.localTys envKey <|> ctx.localTys.get? root
+          let mayAlias : Bool := match pointeeTy?, keyTy? with
             | some pty, some rty => typesMayAlias ctx.sym pty.stripRef.ty rty.stripRef.ty
             | _, _ => true
           if mayAlias then
@@ -524,20 +537,80 @@ private def requireLValDerefTargetsLive (ctx : MoveCheckCtx) (env : MoveEnv) :
     | some k => requireAccessKeyLive ctx env k
     | none => pure ()
 
+private def lvalBaseFieldChain : CppLVal → CppLVal × List String
+  | .dot b fld =>
+    let (base, flds) := lvalBaseFieldChain b
+    (base, flds ++ [fld])
+  | other => (other, [])
+
+private partial def checkCallCapExprAliases (ctx : MoveCheckCtx) (env : MoveEnv) (e : CppExpr) :
+    Except String Unit := do
+  match e with
+  | .var nm =>
+    requireTargetsLive env (expandCapAliasWholeVars ctx.aliasMap nm)
+  | .unary .deref p =>
+    let (ks, _) := resolvePtrDerefTargets ctx.sym ctx.enclosingClass? ctx.thisIsConst
+      ctx.localTys ctx.aliasMap p []
+    for k in ks do
+      match k with
+      | .wholeVar r => requireTargetsLive env (expandCapAliasWholeVars ctx.aliasMap r)
+      | .fieldPath r fs =>
+        requireTargetsLive env (expandCapAliasWholeVars ctx.aliasMap (synthFieldKey r fs))
+      | _ => pure ()
+  | .ternary _ t f =>
+    checkCallCapExprAliases ctx env t
+    checkCallCapExprAliases ctx env f
+  | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s =>
+    checkCallCapExprAliases ctx env s
+  | _ =>
+    if let some k := exprAccessKey? ctx.localTys e (some ctx.aliasMap) then
+      match k with
+      | .wholeVar r => requireTargetsLive env (expandCapAliasWholeVars ctx.aliasMap r)
+      | .fieldPath r fs =>
+        requireTargetsLive env (expandCapAliasWholeVars ctx.aliasMap (synthFieldKey r fs))
+      | _ => pure ()
+
 private partial def requireLValEnclosingLive (ctx : MoveCheckCtx) (env : MoveEnv) :
     CppLVal → Except String Unit
   | .var _ | .deref _ | .index _ _ => pure ()
-  | .arrow p _ | .exprDot p _ =>
+  | .arrow p _ =>
     requirePtrDerefLive ctx env p [] (checkSubobjs := false)
+  | .exprDot p _ =>
+    let aggTy? := inferMoveExprTyIn ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys p
+    if let some k := exprAccessKey? ctx.localTys p (some ctx.aliasMap) then
+      requireAccessKeyLive ctx env k aggTy? (checkSubobjs := false)
+    else match p with
+      | .stdCall "__cpp_span_idx" _ [sp, _] | .stdCall "__cpp_span_at" _ [sp, _] =>
+        requirePtrDerefLive ctx env sp [] (inferPointeeTyOfPtrExpr? ctx sp)
+          (checkSubobjs := false)
+      | .call _ _ args | .stdCall _ _ args =>
+        for k in callArgAliasTargets ctx.localTys ctx.aliasMap none args
+            (some ctx.sym) ctx.enclosingClass? ctx.thisIsConst do
+          requireAccessKeyLive ctx env k aggTy? (checkSubobjs := false)
+      | .methodCall recv _ args | .arrowMethodCall recv _ args =>
+        for k in callArgAliasTargets ctx.localTys ctx.aliasMap none (recv :: args)
+            (some ctx.sym) ctx.enclosingClass? ctx.thisIsConst do
+          requireAccessKeyLive ctx env k aggTy? (checkSubobjs := false)
+      | _ => pure ()
   | .dot b _ => do
     requireLValEnclosingLive ctx env b
-    match b with
-    | .arrow p fld => requirePtrDerefLive ctx env p [fld] (checkSubobjs := false)
-    | .index a idxE =>
-      if let some k := exprAccessKey? ctx.localTys (.index a idxE) (some ctx.aliasMap) then
+    let (base, flds) := lvalBaseFieldChain b
+    match base with
+    | .deref p => requirePtrDerefLive ctx env p flds (checkSubobjs := false)
+    | .arrow p fld0 => requirePtrDerefLive ctx env p (fld0 :: flds) (checkSubobjs := false)
+    | .index a _ =>
+      if let some k := exprAccessKey? ctx.localTys (moveLValToExpr b) (some ctx.aliasMap) then
         requireAccessKeyLive ctx env k (checkSubobjs := false)
       else
-        requirePtrDerefLive ctx env a [] (checkSubobjs := false)
+        requirePtrDerefLive ctx env a flds (checkSubobjs := false)
+    | .exprDot p fld0 =>
+      if let some k := exprAccessKey? ctx.localTys (moveLValToExpr b) (some ctx.aliasMap) then
+        requireAccessKeyLive ctx env k (checkSubobjs := false)
+      else if p matches .stdCall "__cpp_span_idx" _ [_, _] |
+          .stdCall "__cpp_span_at" _ [_, _] then
+        if let .stdCall _ _ [sp, _] := p then
+          requirePtrDerefLive ctx env sp (fld0 :: flds) (inferPointeeTyOfPtrExpr? ctx sp)
+            (checkSubobjs := false)
     | _ =>
       if let some k := exprAccessKey? ctx.localTys (moveLValToExpr b) (some ctx.aliasMap) then
         requireAccessKeyLive ctx env k (checkSubobjs := false)
@@ -706,6 +779,8 @@ mutual
         callArgConsumeFlags ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys fn args
       checkMoveSeqConflict ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
         (flags.zip args) ctx.aliasMap
+      for a in args do
+        checkCallCapExprAliases ctx env a
       let mut cur := env
       let mut curAm := ctx.aliasMap
       for (a, cFlag) in args.zip flags do
@@ -819,6 +894,9 @@ mutual
     | .callExpr callee args =>
       checkMoveSeqConflict ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
         ((false, callee) :: args.map (true, ·)) ctx.aliasMap
+      checkCallCapExprAliases ctx env callee
+      for a in args do
+        checkCallCapExprAliases ctx env a
       let (env1, am1) ← checkMoveExpr ctx env false callee
       let mut cur := env1
       let mut curAm := am1
@@ -837,6 +915,9 @@ mutual
       let flags := methodArgConsumeFlags ctx.sym meth args.length
       checkMoveSeqConflict ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
         ((false, obj) :: flags.zip args) ctx.aliasMap
+      checkCallCapExprAliases ctx env obj
+      for a in args do
+        checkCallCapExprAliases ctx env a
       let (env1, am1) ← checkMoveExpr ctx env false obj
       let mut cur := env1
       let mut curAm := am1
@@ -858,6 +939,9 @@ mutual
       checkMoveSeqConflict ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
         ((false, .unary .deref ptr) :: flags.zip args) ctx.aliasMap
       requirePtrDerefLive ctx env ptr []
+      checkCallCapExprAliases ctx env (.unary .deref ptr)
+      for a in args do
+        checkCallCapExprAliases ctx env a
       let (env1, am1) ← checkMoveExpr ctx env false ptr
       let mut cur := env1
       let mut curAm := am1
@@ -1245,6 +1329,8 @@ mutual
         callArgConsumeFlags ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys fn args
       checkMoveSeqConflict ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
         (flags.zip args) ctx.aliasMap
+      for a in args do
+        checkCallCapExprAliases ctx env a
       let mut cur := env
       let mut curAm := ctx.aliasMap
       for (a, cFlag) in args.zip flags do

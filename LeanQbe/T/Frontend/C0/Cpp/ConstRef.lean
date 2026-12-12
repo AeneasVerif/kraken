@@ -160,6 +160,14 @@ private def markLocalConstTable (ctx : CheckCtx) (nm : String) : CheckCtx :=
       else lv :: go rest
   { ctx with locals := go ctx.locals }
 
+private def markLocalFromConstPtrInt (ctx : CheckCtx) (nm : String) : CheckCtx :=
+  let rec go : List LocalVarInfo → List LocalVarInfo
+    | [] => []
+    | lv :: rest =>
+      if lv.name == nm then { lv with fromConstPtrInt := true } :: rest
+      else lv :: go rest
+  { ctx with locals := go ctx.locals }
+
 private def mergeOuterTaintCtx (outer inner : CheckCtx) : CheckCtx :=
   let dropN := inner.locals.length - outer.locals.length
   let outerSnap := inner.locals.drop dropN
@@ -1171,9 +1179,11 @@ mutual
       hooks.checkCopyable ctx lvTy
       let nextCtx := match lv' with
         | .var nm =>
-          if canCarryConstTablePtr lvTy && isConstTableRootedExpr ctx ce then
-            markLocalConstTable ctx nm
-          else ctx
+          let c1 :=
+            if canCarryConstTablePtr lvTy && isConstTableRootedExpr ctx ce then
+              markLocalConstTable ctx nm
+            else ctx
+          if tr.fromConstPtrInt then markLocalFromConstPtrInt c1 nm else c1
         | _ => ctx
       pure (.assign lv' op? ce, nextCtx)
     | .incDec lv isInc =>

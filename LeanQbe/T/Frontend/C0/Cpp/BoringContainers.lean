@@ -70,12 +70,14 @@ def uniquePtrClassName (elem : QualType) : String :=
 /-- Canonical synthesized class name for `Array<elem>`. -/
 def boringArrayClassName (elem : QualType) : String :=
   let plain := { elem with isConst := false }
-  s!"bssl_Array_{mangleType plain}"
+  let cTag := if elem.isConst then "c_" else ""
+  s!"bssl_Array_{cTag}{mangleType plain}"
 
 /-- Canonical synthesized class name for memory-backed `InplaceVector<elem, cap>`. -/
 def inplaceVecClassName (elem : QualType) (cap : Nat) : String :=
   let plain := { elem with isConst := false }
-  s!"bssl_InplaceVector_{cap}_{mangleType plain}"
+  let cTag := if elem.isConst then "c_" else ""
+  s!"bssl_InplaceVector_{cap}_{cTag}{mangleType plain}"
 
 /-! ## Monomorphization of `UniquePtr<T>`, `Array<T>`, and Memory-Backed `InplaceVector<T, N>` -/
 
@@ -534,7 +536,7 @@ private def synthesizeBoringArrayClass (st : MonoState) (elem0 : QualType) :
     throw "Array<void> is invalid in C++0 (use Array<u8>)"
   if elem.isAnyRef then
     throw "Array<T&> is invalid: Array cannot store references"
-  let clsNm := boringArrayClassName elem
+  let clsNm := boringArrayClassName elem0
   let ptrTy := QualType.plain (.ptr elem)
   let voidPtrTy := QualType.plain (.ptr (QualType.plain .void))
   let u64Ty := QualType.plain CppType.u64
@@ -689,7 +691,7 @@ private def synthesizeInplaceVecClass (st : MonoState) (elem0 : QualType) (cap :
   let elem := { elem0 with isConst := false }
   if elem.ty == .void then throw "InplaceVector<void, N> is invalid in C++0"
   if elem.isAnyRef then throw "InplaceVector<T&, N> is invalid"
-  let clsNm := inplaceVecClassName elem cap
+  let clsNm := inplaceVecClassName elem0 cap
   let arrLen := if cap == 0 then 1 else cap
   let ptrTy := QualType.plain (.ptr elem)
   let cptrTy := QualType.plain (.ptr { elem with isConst := true })
@@ -848,7 +850,7 @@ private def synthesizeInplaceVecClass (st : MonoState) (elem0 : QualType) (cap :
       mkBoringMeth "empty" boolTy []
         [.retStmt [.binary .eq (.var "m_size") (.intLit 0 .ull true)]] true,
       mkBoringMeth "clear" (QualType.plain .void) [] clearBody,
-      mkBoringMeth "data" ptrTy [] dataBody,
+      mkBoringMeth "data" (if elem0.isConst then cptrTy else ptrTy) [] dataBody,
       mkBoringMeth "data" cptrTy [] dataBody true,
       mkBoringMeth "__at_ptr" ptrTy [{ ty := u64Ty, name := some "idx" }] atBody false .private_,
       mkBoringMeth "__cat_ptr" cptrTy [{ ty := u64Ty, name := some "idx" }] atBody true .private_,
@@ -946,14 +948,14 @@ mutual
       let elem ← ensureBoringType curNs usings elem0
       let plainElem := { elem with isConst := false }
       recordSpanElem plainElem; recordSpanElem { plainElem with isConst := true }
-      registerSynthClass (boringArrayClassName plainElem) (.array plainElem)
-        (fun s => synthesizeBoringArrayClass s plainElem) true qt.isConst
+      registerSynthClass (boringArrayClassName elem) (.array elem)
+        (fun s => synthesizeBoringArrayClass s elem) true qt.isConst
     | .inplaceVector elem0 cap =>
       let elem ← ensureBoringType curNs usings elem0
       let plainElem := { elem with isConst := false }
       recordSpanElem plainElem; recordSpanElem { plainElem with isConst := true }
-      registerSynthClass (inplaceVecClassName plainElem cap) (.inplaceVec plainElem cap)
-        (fun s => synthesizeInplaceVecClass s plainElem cap) false qt.isConst
+      registerSynthClass (inplaceVecClassName elem cap) (.inplaceVec elem cap)
+        (fun s => synthesizeInplaceVecClass s elem cap) false qt.isConst
     | _ =>
       let st ← get
       match qt.ty with
@@ -1366,6 +1368,12 @@ private partial def resolveBoringSpecialExpr (reg : BoringRegistry) (ctx : Check
   | .stdCall "__cpp_ivec_moved" [] [v] =>
     let tv ← chk ctx v
     pure (some { expr := .stdCall "__cpp_ivec_moved" [] [tv.expr], ty := QualType.plain .void })
+  | .stdCall "__cpp_ivec_idx_chk" [] [idxE] =>
+    let ti ← chk ctx idxE
+    if ti.fromConstPtrInt then
+      throw ("cannot index container with integer derived from 'const' pointer " ++
+        "(breaks immutable safety)")
+    pure (some { expr := ti.expr, ty := ti.ty })
   | .stdCall "__cpp_to_span" [] [rngRaw] =>
     let trng ← chk ctx rngRaw
     let some (clsNm, bkind) := lookupBoringClass? reg ctx.sym trng.ty | return none
@@ -1510,7 +1518,11 @@ private def resolveContainerIndexMut (reg : BoringRegistry) (ctx : CheckCtx)
   let ta ← chk ctx arr
   let some (clsNm, bkind) := lookupBoringClass? reg ctx.sym ta.ty | return none
   let some ci := ctx.sym.classes.get? clsNm | return none
-  if ta.ty.stripRef.isConst then throw s!"cannot modify element of const '{ppQualType ta.ty}'"
+  let elemIsConst := match bkind with
+    | .array elem | .inplaceVec elem _ => elem.isConst
+    | _ => false
+  if ta.ty.stripRef.isConst || elemIsConst then
+    throw s!"cannot modify element of const '{ppQualType ta.ty}'"
   let ti ← chk ctx idx
   if ta.fromConstPtrInt || ti.fromConstPtrInt then
     throw ("cannot index container with integer derived from 'const' pointer " ++
@@ -1777,7 +1789,8 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
     | .array elem =>
       let mkCall (mNm : String) (args : List CppExpr) : CppExpr :=
         if isArrow then .arrowMethodCall recv.expr mNm args else .methodCall recv.expr mNm args
-      let spElem := { elem with isConst := recvIsConst }
+      let effConst := recvIsConst || elem.isConst
+      let spElem := { elem with isConst := effConst }
       let mkPtrDeref (mNm : String) (args : List CppExpr) : Except String (Option TypedExpr) := do
         let some [mi] := ci.methods.get? mNm | return none
         pure (some { expr := .unary .deref (mkCall mi.mangledName args),
@@ -1786,22 +1799,22 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
       | "data", [] =>
         let some [dataMi] := ci.methods.get? "__data_raw" | return none
         let dE := mkCall dataMi.mangledName []
-        if recvIsConst then
+        if effConst then
           let cptrTy := QualType.plain (.ptr { elem with isConst := true })
           return some { expr := .cast cptrTy dE, ty := cptrTy }
         else return some { expr := dE, ty := QualType.plain (.ptr elem) }
-      | "MakeSpan", [] => return mkContainerSpanCall ci recv.expr elem isArrow recvIsConst
+      | "MakeSpan", [] => return mkContainerSpanCall ci recv.expr elem isArrow effConst
       | "MakeConstSpan", [] => return mkContainerSpanCall ci recv.expr elem isArrow true
       | "front", [] =>
-        return ← mkPtrDeref (if recvIsConst then "__cat_ptr" else "__at_ptr") [.intLit 0 .ull true]
-      | "back", [] => return ← mkPtrDeref (if recvIsConst then "__cback_ptr" else "__back_ptr") []
+        return ← mkPtrDeref (if effConst then "__cat_ptr" else "__at_ptr") [.intLit 0 .ull true]
+      | "back", [] => return ← mkPtrDeref (if effConst then "__cback_ptr" else "__back_ptr") []
       | "last", [cnt] =>
         if recv.fromConstPtrInt || cnt.fromConstPtrInt then
           throw ("cannot call Array::last with integer or receiver derived from 'const' " ++
             "pointer (breaks immutable safety)")
         if !isIntScalarTy (unwrapUnscopedEnum ctx.sym cnt.ty.stripRef.ty) then
           throw "Array::last count must be an integer type"
-        let lNm := if recvIsConst then "__clast" else "__last"
+        let lNm := if effConst then "__clast" else "__last"
         let some [lMi] := ci.methods.get? lNm | return none
         let cntCast := CppExpr.cast (QualType.plain CppType.u64) cnt.expr
         return some { expr := mkCall lMi.mangledName [cntCast],
@@ -1811,22 +1824,23 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
         if recv.fromConstPtrInt then
           throw ("cannot slice Array with receiver derived from 'const' pointer " ++
             "(breaks immutable safety)")
-        let some spTe := mkContainerSpanCall ci recv.expr elem isArrow recvIsConst | return none
+        let some spTe := mkContainerSpanCall ci recv.expr elem isArrow effConst | return none
         return ← resolveSpanSlice? ctx spElem spTe.expr meth targs true
     | .inplaceVec elem _ =>
       let mkCall (mNm : String) (args : List CppExpr) : CppExpr :=
         if isArrow then .arrowMethodCall recv.expr mNm args else .methodCall recv.expr mNm args
+      let effConst := recvIsConst || elem.isConst
       let mkPtrDeref (mNm : String) (args : List CppExpr) : Except String (Option TypedExpr) := do
         let some [mi] := ci.methods.get? mNm | return none
         pure (some { expr := .unary .deref (mkCall mi.mangledName args),
-                     ty := { elem with isConst := recvIsConst },
+                     ty := { elem with isConst := effConst },
                      isLVal := true, isMemBacked := true })
       if meth == "front" && targs.isEmpty then
-        return ← mkPtrDeref (if recvIsConst then "__cat_ptr" else "__at_ptr") [.intLit 0 .ull true]
+        return ← mkPtrDeref (if effConst then "__cat_ptr" else "__at_ptr") [.intLit 0 .ull true]
       if meth == "back" && targs.isEmpty then
-        return ← mkPtrDeref (if recvIsConst then "__cback_ptr" else "__back_ptr") []
+        return ← mkPtrDeref (if effConst then "__cback_ptr" else "__back_ptr") []
       if (meth == "MakeSpan" || meth == "MakeConstSpan") && targs.isEmpty then
-        let spConst := recvIsConst || meth == "MakeConstSpan"
+        let spConst := effConst || meth == "MakeConstSpan"
         return mkContainerSpanCall ci recv.expr elem isArrow spConst
       pure none
 
@@ -1894,7 +1908,10 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
     if !isIntScalarTy ti.ty.stripRef.ty then
       throw s!"container subscript index must be an integer type, got '{ppQualType ti.ty}'"
     let idxCast := CppExpr.cast (QualType.plain CppType.u64) ti.expr
-    let isC := ta.ty.stripRef.isConst
+    let elemIsConst := match bkind with
+      | .array elem | .inplaceVec elem _ => elem.isConst
+      | _ => false
+    let isC := ta.ty.stripRef.isConst || elemIsConst
     let idxInfo? : Option (String × QualType) := match bkind with
       | .array elem | .inplaceVec elem _ => some (if isC then "__cat_ptr" else "__at_ptr", elem)
       | _ => none

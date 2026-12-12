@@ -61,6 +61,7 @@ structure FnEscapeSummary : Type where
   paramToRet : List Nat := []
   paramDerefToRet : List Nat := []
   paramEscapesGlobal : List Nat := []
+  retMayBeNonParam : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- Whole-TU interprocedural escape summary table indexed by function and method keys. -/
@@ -96,6 +97,7 @@ def mergeSummary (a b : FnEscapeSummary) : FnEscapeSummary := {
   paramToRet := dedupNat (a.paramToRet ++ b.paramToRet)
   paramDerefToRet := dedupNat (a.paramDerefToRet ++ b.paramDerefToRet)
   paramEscapesGlobal := dedupNat (a.paramEscapesGlobal ++ b.paramEscapesGlobal)
+  retMayBeNonParam := a.retMayBeNonParam || b.retMayBeNonParam
 }
 
 partial def tyCanContainStackRef (sym : SymbolTable) (qt : QualType)
@@ -490,6 +492,7 @@ private def shiftSummaryParams (s : FnEscapeSummary) (delta : Nat) : FnEscapeSum
   paramToRet := s.paramToRet.map (· + delta)
   paramDerefToRet := s.paramDerefToRet.map (· + delta)
   paramEscapesGlobal := s.paramEscapesGlobal.map (· + delta)
+  retMayBeNonParam := s.retMayBeNonParam
 }
 
 def lookupSummaryForCall? (sym : SymbolTable) (effs : FnEscapeEffects) (fn : List String) :
@@ -1473,6 +1476,16 @@ private def applyUnknownCallToCtx (c0 : SumCtx) (paramTys? : Option (List QualTy
     paramDeepStore := pdeep, paramDerefDeepStore := pddeep
   }
 
+private partial def sumFieldKeyExpr? : CppExpr → Option String
+  | .var nm => some nm
+  | .field b fld => (sumFieldKeyExpr? b).map fun s => s!"{s}.{fld}"
+  | _ => none
+
+private partial def sumFieldKeyLVal? : CppLVal → Option String
+  | .var nm => some nm
+  | .dot b fld => (sumFieldKeyLVal? b).map fun s => s!"{s}.{fld}"
+  | _ => none
+
 private partial def sumExprMayPointNonParam (c : SumCtx) : CppExpr → Bool
   | .nullptr | .intLit _ _ _ | .floatLit _ | .boolLit _
   | .sizeofExpr _ | .sizeofTy _ | .alignofTy _ | .offsetof _ _ => false
@@ -1483,13 +1496,30 @@ private partial def sumExprMayPointNonParam (c : SumCtx) : CppExpr → Bool
   | .var nm =>
     !c.localVars.contains nm && !c.paramRefs.contains nm && !c.classFields.contains nm &&
     !c.varDirect.contains nm && !c.varDeref.contains nm
-  | .qualVar _ _ | .call _ _ _ | .methodCall _ _ _ | .arrowMethodCall _ _ _
-  | .callExpr _ _ => true
+  | .call fn _ args =>
+    match lookupSummaryForCall? c.sym c.effs fn with
+    | some cs =>
+      cs.retMayBeNonParam ||
+      (cs.paramToRet ++ cs.paramDerefToRet).any fun i =>
+        (args[i]?.any (sumExprMayPointNonParam c))
+    | none => !isKnownSafeExternalCall (manglePath fn)
+  | .methodCall obj meth args | .arrowMethodCall obj meth args =>
+    let allAs := obj :: args
+    match lookupSummaryForMethod? c.sym c.effs none meth with
+    | some cs =>
+      cs.retMayBeNonParam ||
+      (cs.paramToRet ++ cs.paramDerefToRet).any fun i =>
+        (allAs[i]?.any (sumExprMayPointNonParam c))
+    | none => true
+  | .qualVar _ _ | .callExpr _ _ => true
   | _ => false
 
-private partial def sumExprDerefedParamUnk (c : SumCtx) : CppExpr → Bool
-  | .var nm => c.varDerefUnk.contains nm
-  | .field b _ | .cast _ b | .staticCast _ b | .reinterpretCast _ b | .stdMove b
+private partial def sumExprDerefedParamUnk (c : SumCtx) (e : CppExpr) : Bool :=
+  match e with
+  | .var nm => c.varDerefUnk.contains nm || sumExprMayPointNonParam c e
+  | .field b _ =>
+    (sumFieldKeyExpr? e).any c.varDerefUnk.contains || sumExprDerefedParamUnk c b
+  | .cast _ b | .staticCast _ b | .reinterpretCast _ b | .stdMove b
   | .spanMake _ b _ | .optSome _ b | .expOk _ _ (some b) | .expErr _ _ b =>
     sumExprDerefedParamUnk c b
   | .ternary _ t f => sumExprDerefedParamUnk c t || sumExprDerefedParamUnk c f
@@ -1501,6 +1531,8 @@ private partial def sumExprDerefedParamUnk (c : SumCtx) : CppExpr → Bool
     else
       let (ad, adr) := sumExprFlow c a
       (ad ++ adr).any c.paramDerefUnk.contains || sumExprDerefedParamUnk c a
+  | .qualVar _ _ | .call _ _ _ | .methodCall _ _ _ | .arrowMethodCall _ _ _ | .callExpr _ _ =>
+    sumExprMayPointNonParam c e
   | _ => false
 
 private partial def sumDstDerefsParamUnk (c : SumCtx) : CppExpr → Bool
@@ -1651,10 +1683,10 @@ private partial def scanSumStmt (c0 : SumCtx) (s : CppStmt) : Except String SumC
     let c1 := scanSumCallsExpr (scanSumCallsLVal c0 lv) rhs
     let (rd, rdr) := sumExprFlow c1 rhs
     let (rlt, rlu) := sumExprLocalTargets c1 rhs
-    let c2 := match lv with
-      | .var nm =>
-        c1.setVarDerefUnk nm (c1.varDerefUnk.contains nm || sumExprDerefedParamUnk c1 rhs)
-      | _ => c1
+    let c2 := match sumFieldKeyLVal? lv with
+      | some fk =>
+        c1.setVarDerefUnk fk (c1.varDerefUnk.contains fk || sumExprDerefedParamUnk c1 rhs)
+      | none => c1
     pure (applyLValAssignToCtx c2 lv rd rdr rlt rlu (sumExprMayPointNonParam c2 rhs))
   | .retStmt vals =>
     let mut acc := c0
@@ -1663,7 +1695,10 @@ private partial def scanSumStmt (c0 : SumCtx) (s : CppStmt) : Except String SumC
       let (vd, vdr) :=
         if c1.retIsRef then sumExprFlow c1 (.unary .addrOf v)
         else sumExprFlow c1 v
-      acc := c1.addSummary { paramToRet := vd, paramDerefToRet := vdr }
+      let retNonParam := sumExprMayPointNonParam c1 v || sumExprDerefedParamUnk c1 v
+      acc := c1.addSummary {
+        paramToRet := vd, paramDerefToRet := vdr, retMayBeNonParam := retNonParam
+      }
     pure acc
   | .callStmt tgts fn _ args =>
     let c1 := args.foldl scanSumCallsExpr c0
@@ -1674,13 +1709,16 @@ private partial def scanSumStmt (c0 : SumCtx) (s : CppStmt) : Except String SumC
       | none =>
         if isKnownSafeExternalCall fnNm then c1
         else applyUnknownCallToCtx c1 pTys? false args
-    let (rd, rdr) := sumExprFlow c2 (.call fn false args)
+    let callExpr := CppExpr.call fn false args
+    let (rd, rdr) := sumExprFlow c2 callExpr
+    let callUnk := sumExprDerefedParamUnk c2 callExpr
     pure (tgts.foldl (fun acc t =>
       match t with
       | .decl dty nm =>
         let isArr := !dty.isAnyRef && ((dty.ty matches .array _ _) || isInplaceVecQual dty)
         let la' := if isArr then acc.localArrays.insert nm else acc.localArrays.erase nm
-        let acc1 := { acc.addDirect nm rd |>.addDeref nm rdr with
+        let acc1 := {
+          (acc.addDirect nm rd |>.addDeref nm rdr).setVarDerefUnk nm callUnk with
           varTys := acc.varTys.insert nm dty, localArrays := la'
           localVars := acc.localVars.insert nm }
         if tyCanCarryPtrOrAddr acc1.sym dty then acc1.markLocalPtsUnk nm else acc1
@@ -1801,7 +1839,10 @@ private def summarizeBody (sym : SymbolTable) (effs : FnEscapeEffects)
     for st in body do
       ctx ← scanSumStmt ctx st
   if tyCanCarryPtrOrAddr sym retTy then return ctx.summary
-  else return { ctx.summary with paramToRet := [], paramDerefToRet := [] }
+  else return {
+    ctx.summary with
+    paramToRet := [], paramDerefToRet := [], retMayBeNonParam := false
+  }
 
 private partial def sumExprHasAnyCall : CppExpr → Bool
   | .call _ _ _ | .methodCall _ _ _ | .arrowMethodCall _ _ _ | .callExpr _ _ => true
