@@ -16,6 +16,11 @@ LeanQbe.T.Examples.NumOpt.CoerciveProc LeanQbe.T.Examples.NumOpt.bwen_vsolv_unbo
 LeanQbe.T.Amd64.Examples.NativeNumOptChecker LeanQbe.T.Amd64.Examples.NativeNumOptChecker.bwenCheckerReal
 LeanQbe.T.Amd64.Examples.NativeNumOptChecker LeanQbe.T.Amd64.Examples.NativeNumOptChecker.bwenCheckerX64_spec
 LeanQbe.T.Amd64.Examples.NativeNumOptChecker LeanQbe.T.Amd64.Examples.NativeNumOptChecker.bwenCheckerOutX64_spec
+LeanQbe.T.Examples.NumOpt.CscProc LeanQbe.T.Examples.NumOpt.bwen_csc_checker_duality_sound
+LeanQbe.T.Amd64.Examples.NativeNumOptCscChecker LeanQbe.T.Amd64.Examples.NativeNumOptCscChecker.bwenCscCheckerReal
+LeanQbe.T.Amd64.Examples.NativeNumOptCscChecker LeanQbe.T.Amd64.Examples.NativeNumOptCscChecker.bwenCscCheckerX64_spec
+LeanQbe.T.Amd64.Examples.NativeNumOptCscChecker LeanQbe.T.Amd64.Examples.NativeNumOptCscChecker.bwenCscCheckerOutX64_spec
+LeanQbe.T.Amd64.Examples.NativeNumOptCscChecker LeanQbe.T.Amd64.Examples.NativeNumOptCscChecker.bwenCscCheckerX64_duality_sound
 LeanQbe.T.Amd64.Examples.NativeNumOptSolver LeanQbe.T.Amd64.Examples.NativeNumOptSolver.bwenVerifiedSolverReal
 LeanQbe.T.Amd64.Examples.NativeNumOptSolver LeanQbe.T.Amd64.Examples.NativeNumOptSolver.bwenVerifiedSolverX64_spec
 LeanQbe.T.Amd64.Examples.NativeNumOptCoercive LeanQbe.T.Amd64.Examples.NativeNumOptCoercive.bwenVerifiedSolverX64_coercive_enet_convergence
