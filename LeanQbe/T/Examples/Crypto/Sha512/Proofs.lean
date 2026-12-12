@@ -335,9 +335,14 @@ public theorem sha512CompressW_ct (Γ : WpEnvG LeakTrace) {st blk kptr wk : BitV
     (mlen &&& ~~~(127 : BitVec 64))) (mlen &&& (127 : BitVec 64)) kptr (wk + 64) ++ [.call
     "sha512_store_be"] ++ sha512StoreBeLeak out wk
   else [.branch true]
+@[expose] public def sha512MemzeroLeak (buf len : BitVec 64) : LeakTrace :=
+  if len = 0#64 then [.branch true]
+  else [.branch false] ++ doWhileLeak 0 len.toNat fun i => [.store i8 (buf + BitVec.ofNat 64 i)]
 @[expose] public def sha512HashLeak (out msg mlen wk : BitVec 64) : LeakTrace :=
   if mlen.toNat < maxMsgBytes then [.branch false, .call "sha512_init_k"] ++ sha512InitKLeak wk ++
-    [.call "sha512_hash_k"] ++ sha512HashKLeak out msg mlen wk (wk + 640) else [.branch true]
+    [.call "sha512_hash_k"] ++ sha512HashKLeak out msg mlen wk (wk + 640) ++
+    [.call "sha512_memzero"] ++ sha512MemzeroLeak wk 960#64
+  else [.branch true]
 @[expose] public def hmacSha512Leak (out key klen msg mlen wk : BitVec 64) : LeakTrace :=
   if klen.toNat < maxMsgBytes then
     if mlen.toNat < maxMsgBytes then
@@ -361,7 +366,8 @@ public theorem sha512CompressW_ct (Γ : WpEnvG LeakTrace) {st blk kptr wk : BitV
       [.call "sha512_init_iv"] ++ sha512InitIvLeak (wk + 640) ++ [.call "sha512_compress_w"] ++
       sha512CompressWLeak (wk + 640) (wk + 832) wk (wk + 704) ++ [.call "sha512_finalize_tail"] ++
       sha512FinalizeTailLeak (wk + 640) (wk + 1088) 64 wk (wk + 704) ++
-      [.call "sha512_store_be"] ++ sha512StoreBeLeak out (wk + 640)
+      [.call "sha512_store_be"] ++ sha512StoreBeLeak out (wk + 640) ++
+      [.call "sha512_memzero"] ++ sha512MemzeroLeak wk 1152#64
     else [.branch false, .branch true]
   else [.branch true]
 @[expose] public def hkdfExtractSha512Leak (prk salt slen ikm ilen wk : BitVec 64) : LeakTrace :=
@@ -413,11 +419,14 @@ public abbrev ctSpecCond (cond : Prop) [Decidable cond] (P : Mem 64 → Prop) (l
   fun (prk, salt, slen, ikm, ilen, wk, ()) m tr Q _ => ctSpecCond (slen.toNat < maxMsgBytes ∧
     ilen.toNat < maxMsgBytes) (region prk 64 ⋆ region salt slen.toNat ⋆ region ikm ilen.toNat ⋆
     region wk hmacWorkBytes) (hkdfExtractSha512Leak prk salt slen ikm ilen wk) Q m tr
+@[expose] public def sha512MemzeroCtSpec : SpecG LeakTrace [i64, i64] [] :=
+  fun (buf, len, ()) m tr Q _ => ctSpec (region buf len.toNat) (sha512MemzeroLeak buf len) Q m tr
 @[expose] public def sha512CtEnv : WpEnvG LeakTrace where
   call f as bs := match f, as, bs with
     | "sha512_init_k", [Ty.bits 64], [] => sha512InitKCtSpec
     | "sha512_init_iv", [Ty.bits 64], [] => sha512InitIvCtSpec
     | "sha512_store_be", [Ty.bits 64, Ty.bits 64], [] => sha512StoreBeCtSpec
+    | "sha512_memzero", [Ty.bits 64, Ty.bits 64], [] => sha512MemzeroCtSpec
     | "sha512_compress_w", [Ty.bits 64, Ty.bits 64, Ty.bits 64, Ty.bits 64], [] =>
         sha512CompressWCtSpec
     | "sha512_compress", [Ty.bits 64, Ty.bits 64, Ty.bits 64], [] => sha512CompressCtSpec
@@ -482,6 +491,39 @@ private theorem ctStoreBe_call {rs : List Ty} {Q : PostG LeakTrace rs} {X : XPos
       (.var out, .var st, ()) fun _ => k) m tr :=
   ctSpec_call (P := region out 64 ⋆ region st 64) (R := R) (l := sha512StoreBeLeak out st)
     (fun _ _ h => h) hm fun m' hm' => by simpa only [List.append_assoc] using hk m' hm'
+public theorem sha512Memzero_ct (Γ : WpEnvG LeakTrace) :
+    ∀ xs m tr Q X, sha512MemzeroCtSpec xs m tr Q X →
+      Func.wpGen ObsSem.ct Γ sha512MemzeroFn.body xs m tr Q X := by
+  rintro ⟨buf, len, ⟨⟩⟩ m tr Q X ⟨R, hm, hQ⟩
+  dsimp only [Func.wpGen, sha512MemzeroFn, sha512MemzeroLeak]; t_ct_unfold_raw
+  dsimp only [CmpOp.evalBits]
+  rw [show (0 : BitVec 64) = 0#64 from rfl]
+  by_cases h0 : len = 0#64
+  · subst h0; rw [decide_eq_true rfl]; refine ⟨fun _ => ?_, fun hne => Bool.noConfusion hne⟩
+    simpa [sha512MemzeroLeak] using hQ m hm
+  · rw [decide_eq_false h0]; refine ⟨fun heq => Bool.noConfusion heq, fun _ => ?_⟩
+    refine wpGen_ct_doWhile_u64 (Inv := region buf len.toNat ⋆ R) len (fun _ => ())
+      (fun i => [.store i8 (buf + BitVec.ofNat 64 i)]) h0 hm
+      (fun _ mEnd hmEnd => by
+        dsimp only [Blocks.get_here]; t_ct_unfold_raw
+        simpa [sha512MemzeroLeak, h0, List.append_assoc] using hQ mEnd hmEnd)
+      (fun _ _ hL => by t_ct_unfold_raw; exact hL)
+      (fun _ _ i mL trL hilt hmL hNext => by
+        dsimp only [Blocks.get_here]; t_ct_unfold_raw
+        have hst := store_region_u8 0#8 (a := buf) (len := len.toNat) (i := i) (R := R)
+          hilt (Nat.le_of_lt len.isLt) hmL
+        exact ⟨hst.1, hNext _ _ hst.2 rfl⟩)
+
+private theorem ctMemzero_call {rs : List Ty} {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
+    (buf len : BitVec 64) (R : Mem 64 → Prop) {k : Expr Val (ContG LeakTrace) rs} {m : Mem 64}
+    {tr : LeakTrace} (hm : (region buf len.toNat ⋆ R) m) (hk : ∀ m', (region buf len.toNat ⋆ R) m'
+      → wpGen ObsSem.ct sha512CtEnv Q X k m'
+          (tr ++ [.call "sha512_memzero"] ++ sha512MemzeroLeak buf len)) :
+    wpGen ObsSem.ct sha512CtEnv Q X (.call (as := [i64, i64]) (bs := []) "sha512_memzero"
+      (.var buf, .imm len, ()) fun _ => k) m tr :=
+  ctSpec_call (P := region buf len.toNat) (R := R) (l := sha512MemzeroLeak buf len) (fun _ _ h => h)
+    hm fun m' hm' => by simpa only [List.append_assoc] using hk m' hm'
+
 public theorem sha512Compress_ct :
     ∀ xs m tr Q X, sha512CompressCtSpec xs m tr Q X →
       Func.wpGen ObsSem.ct sha512CtEnv sha512CompressFn.body xs m tr Q X := by
@@ -704,16 +746,21 @@ public theorem sha512Hash_ct :
     t_ct_unfold_raw
     refine wpGen_ct_call_has (fun r m2 tr2 => r = (1#64, ()) ∧ (region out 64 ⋆
         region msg mlen.toNat ⋆ region wk 640 ⋆ region (wk + 640) hashKWorkBytes ⋆ R) m2 ∧
-        tr2 = tr ++ sha512HashLeak out msg mlen wk) ?_ ?_
+        tr2 = tr ++ [.branch false, .call "sha512_init_k"] ++ sha512InitKLeak wk ++
+          [.call "sha512_hash_k"] ++ sha512HashKLeak out msg mlen wk (wk + 640)) ?_ ?_
     · rw [show sha512CtEnv.call "sha512_hash_k" [i64, i64, i64, i64, i64] [i64] =
           sha512HashKCtSpec from rfl]
       simp only [sha512HashKCtSpec, ctSpecCond, vals, Arg.val, hmok, ite_true]
-      exact ⟨R, sep_cast hm1 (by ac_rfl), fun m2 hm2 => ⟨trivial, hm2, by simp [sha512HashLeak,
-        hmok, List.append_assoc]⟩⟩
-    · rintro _ m2 tr2 ⟨rfl, hm2, rfl⟩; t_ct_unfold_raw
-      have hmg : (region out 64 ⋆ region msg mlen.toNat ⋆ (region wk 640 ⋆ region (wk +
-        BitVec.ofNat 64 640) hashKWorkBytes) ⋆ R) m2 := sep_cast hm2 (by ac_rfl)
-      rw [← region_split (by decide)] at hmg; exact hQ m2 hmg
+      exact ⟨R, sep_cast hm1 (by ac_rfl), fun m2 hm2 => ⟨trivial, hm2, by simp [List.append_assoc]⟩⟩
+    · rintro _ m2 tr2 ⟨rfl, hm2, rfl⟩
+      have hmg : (region wk hashWorkBytes ⋆ (region out 64 ⋆ region msg mlen.toNat ⋆ R)) m2 := by
+        have h1 : ((region wk 640 ⋆ region (wk + BitVec.ofNat 64 640) hashKWorkBytes) ⋆
+            (region out 64 ⋆ region msg mlen.toNat ⋆ R)) m2 := sep_cast hm2 (by ac_rfl)
+        rw [← region_split (by decide)] at h1; exact h1
+      refine ctMemzero_call wk 960#64 (region out 64 ⋆ region msg mlen.toNat ⋆ R) hmg
+        fun m3 hm3 => by
+          t_ct_unfold_raw
+          simpa [sha512HashLeak, hmok, List.append_assoc] using hQ m3 (sep_cast hm3 (by ac_rfl))
 private theorem hmacSha512_ct_xor_iv_comp (wk pad : BitVec 64)
     {R0 : Mem 64 → Prop} {k : Expr Val (ContG LeakTrace) [i64]} {m : Mem 64} {tr0 : LeakTrace}
     (Q : PostG LeakTrace [i64]) (X : XPostG LeakTrace) (hm : (region wk 640 ⋆
@@ -809,7 +856,8 @@ private theorem hmacSha512_ct_after_key {out key klen msg mlen wk : BitVec 64}
             .call "sha512_finalize_tail" (as := [i64, i64, i64, i64, i64, i64]) (bs := [])
               (.var (wk + 640), .var (wk + 1088), .imm 64, .imm 192, .var wk, .var (wk + 704), ())
               fun _ => .call "sha512_store_be" (as := [i64, i64]) (bs := [])
-              (.var out, .var (wk + 640), ()) fun _ => .ret (.imm 1, ())))) m3 trA := by
+              (.var out, .var (wk + 640), ()) fun _ => .call "sha512_memzero" (as := [i64, i64])
+              (bs := []) (.var wk, .imm 1152, ()) fun _ => .ret (.imm 1, ())))) m3 trA := by
   obtain ⟨Rrest, hRrest⟩ : ∃ Rrest, Rrest = region key klen.toNat ⋆ region msg mlen.toNat :=
     ⟨_, rfl⟩
   obtain ⟨Rrr, hRrr⟩ : ∃ Rrr, Rrr = Rrest ⋆ R := ⟨_, rfl⟩
@@ -836,11 +884,12 @@ private theorem hmacSha512_ct_after_key {out key klen msg mlen wk : BitVec 64}
       rw [hRfin, hRext] at hm11; refine ctStoreBe_call out (wk + 640) (region (wk + 1088) 64 ⋆
           region wk 640 ⋆ region (wk + 704) 256 ⋆ region (wk + 960) 128 ⋆ Rrr)
           (sep_hmac_m11_perm hm11) fun m12 hm12 => by
-        t_ct_unfold_raw; have hm12_wk : (region wk hmacWorkBytes ⋆ (region out 64 ⋆ Rrr)) m12 := by
+        have hm12_wk : (region wk hmacWorkBytes ⋆ (region out 64 ⋆ Rrr)) m12 := by
           rw [region_hmacWorkBytes wk]; exact sep_hmac_m12_perm hm12
-        rw [hRrr, hRrest] at hm12_wk
-        have hfin := hQ m12 (sep_cast hm12_wk (by ac_rfl)); rw [htrA]
-        simp only [hmacSha512Leak, hkok, hmok, ite_true, List.append_assoc] at hfin ⊢; exact hfin
+        refine ctMemzero_call wk 1152#64 (region out 64 ⋆ Rrr) hm12_wk fun m13 hm13 => by
+          t_ct_unfold_raw; rw [hRrr, hRrest] at hm13
+          have hfin := hQ m13 (sep_cast hm13 (by ac_rfl)); rw [htrA]
+          simp only [hmacSha512Leak, hkok, hmok, ite_true, List.append_assoc] at hfin ⊢; exact hfin
 public theorem hmacSha512_ct :
     ∀ xs m tr Q X, hmacSha512CtSpec xs m tr Q X →
       Func.wpGen ObsSem.ct sha512CtEnv hmacSha512Fn.body xs m tr Q X := by
