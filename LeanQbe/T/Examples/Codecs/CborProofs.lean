@@ -116,7 +116,7 @@ private theorem cborTable_impl (Γ : Env) (hΓ : Γ.Sat cborTable) :
      (r cbor_utf8_range) (r cbor_push_frame)),
    trivial⟩
 
-/-- Closed `ModuleOk` for all 28 functions in `cborModule` under `cborEnv` (`≤ std3`). -/
+/-- Closed `ModuleOk` for all 26 functions in `cborModule` under `cborEnv` (`≤ std3`). -/
 theorem cborModule_ok : ModuleOk cborEnv cborModule :=
   ModuleOk.ofCanonical cborModule_acyclic cborFns_wf cborTable_names cborTable_impl
 

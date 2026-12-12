@@ -6,7 +6,9 @@ import LeanQbe.T.Native.InterpCodec
 import LeanQbe.T.Native.Spec
 import LeanQbe.T.Native.Std3Guard
 import Std.Sync.Mutex
+import LeanQbeTest.T.Common.ProcessUtil
 meta import Lean
+meta import LeanQbeTest.T.Common.ProcessUtil
 meta import LeanQbe.T.Examples.Native.Collatz
 meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.Native.InterpCodec
@@ -152,25 +154,14 @@ private def runW2P1GuardTests : MetaM Unit := do
   let curSp ← Lean.searchPathRef.get
   let runLean (dir : System.FilePath) (leanF : System.FilePath) : IO Unit := do
     let pathStr := System.SearchPath.toString (dir :: curSp)
-    let out ← IO.Process.output {
-      cmd := leanBin
-      args := #["-R", dir.toString, leanF.toString]
-      env := #[("LEAN_PATH", some pathStr)]
-    }
-    if out.exitCode != 0 then
-      throw <| IO.userError s!"W2-P1 run `{leanF}` failed:\n{out.stdout}\n{out.stderr}"
+    let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdChecked leanBin
+      #["-R", dir.toString, leanF.toString] #[("LEAN_PATH", some pathStr)]
   let compileMod (dir : System.FilePath) (modNm src : String) : IO Unit := do
-    let leanF := dir / s!"{modNm}.lean"
-    let oleanF := dir / s!"{modNm}.olean"
+    let (leanF, oleanF) := (dir / s!"{modNm}.lean", dir / s!"{modNm}.olean")
     IO.FS.writeFile leanF src
     let pathStr := System.SearchPath.toString (dir :: curSp)
-    let out ← IO.Process.output {
-      cmd := leanBin
-      args := #["-R", dir.toString, "-o", oleanF.toString, leanF.toString]
-      env := #[("LEAN_PATH", some pathStr)]
-    }
-    if out.exitCode != 0 then
-      throw <| IO.userError s!"W2-P1 compile `{modNm}` failed:\n{out.stdout}\n{out.stderr}"
+    let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdChecked leanBin
+      #["-R", dir.toString, "-o", oleanF.toString, leanF.toString] #[("LEAN_PATH", some pathStr)]
   let kwUns := "un" ++ "safe"
   let kwOpq := "opa" ++ "que"
   let kwExt := "ext" ++ "ern"

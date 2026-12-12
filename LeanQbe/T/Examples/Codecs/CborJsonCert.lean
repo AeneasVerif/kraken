@@ -827,7 +827,7 @@ end
 
 @[expose] public section
 
-/-- Single-compile fused `VerifiedMod` covering all 28 functions in `cborModule`. -/
+/-- Single-compile fused `VerifiedMod` covering all 26 functions in `cborModule`. -/
 def cborVerifiedMod {P : Prog} (hc : FastInterp.compile cborModule = .ok P) : VerifiedMod :=
   VerifiedMod.ofCompile hc
 

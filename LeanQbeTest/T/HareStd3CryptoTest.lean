@@ -10,7 +10,9 @@ import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.PrintC
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.ProcessUtil
 meta import Lean
+meta import LeanQbeTest.T.Common.ProcessUtil
 meta import Lean.Meta
 meta import LeanQbe.T.Examples.HareCrypto.Cert
 meta import LeanQbe.T.Examples.HareCrypto.CryptoBridge
@@ -651,36 +653,18 @@ private def suiteHarnessC : String :=
     | throwError "PrintC.ppTModule failed"
   let .ok hdrSrc := PrintC.ppTHeader hareCryptoSuiteUnit.mod
     | throwError "PrintC.ppTHeader failed"
-  let hdrClean := hdrSrc ++ "\n"
-  let hdrFixed := hdrClean
-  let _ := hdrFixed
-  let hdrWithName := hdrSrc
-  let tmpDir : System.FilePath := "/tmp/hare_std3_crypto_test"
-  IO.FS.createDirAll tmpDir
-  try
-    let hPath := tmpDir / "crypto_suite.h"
-    let cPath := tmpDir / "crypto_suite.c"
-    let mPath := tmpDir / "harness.c"
-    let binPath := tmpDir / "test_bin"
-    IO.FS.writeFile hPath hdrWithName
+  LeanQbeTest.T.Common.ProcessUtil.withTempDir "hare_std3_crypto_test" fun tmpDir => do
+    let (hPath, cPath) := (tmpDir / "crypto_suite.h", tmpDir / "crypto_suite.c")
+    let (mPath, binPath) := (tmpDir / "harness.c", tmpDir / "test_bin")
+    IO.FS.writeFile hPath hdrSrc
     IO.FS.writeFile cPath cSrc
     IO.FS.writeFile mPath suiteHarnessC
-    let compOut ← IO.Process.output {
-      cmd := cc
-      args := #[
-        "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
-        "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-        "-ILeanQbe/T/Runtime",
-        cPath.toString, mPath.toString, "-o", binPath.toString
-      ]
-    }
-    if compOut.exitCode != 0 then
-      throwError "clang ASan/UBSan compile failed:\n{compOut.stderr}\n{compOut.stdout}"
-    let runOut ← IO.Process.output { cmd := binPath.toString, args := #[] }
-    if runOut.exitCode != 0 then
-      throwError "ASan/UBSan test binary failed (rc={runOut.exitCode}):\n{runOut.stderr}"
-  finally
-    try IO.FS.removeDirAll tmpDir catch _ => pure ()
+    let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdCheckedMeta cc #[
+      "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+      "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+      "-ILeanQbe/T/Runtime", cPath.toString, mPath.toString, "-o", binPath.toString
+    ]
+    let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdCheckedMeta binPath.toString #[]
 
 end
 
