@@ -505,7 +505,7 @@ allocated `cap`, and for `LkMpz` the separately allocated `mp_d` limb buffer!). 
       24 ≤ cap ∧ cap ≤ 2 ^ 64 ∧
       (mpD = 0#64 → limbs = [] ∧ limbCap = 0) ∧
       (mpD ≠ 0#64 →
-        mpSize.toNat = limbs.length ∧
+        mpSize.toInt.natAbs = limbs.length ∧
         limbs.length ≤ mpAlloc.toNat ∧
         limbs.length * 8 ≤ limbCap ∧ limbCap ≤ 2 ^ 64)
   | .thunk _ _ => hdr.tag.toNat = lkTagThunk ∧ 24 ≤ cap ∧ cap ≤ 2 ^ 64
@@ -526,15 +526,19 @@ structure LkHeapObj where
   LeanObjHdr.bytesRep.atPtr p o.hdr ⋆ o.pay.atPtr p o.cap
 
 /-- One read-only persistent `.olean` / static compact-region object in zone `H_persist`
-(`m_rc = 0`, outside `C0MultiHeap`). -/
+(`m_rc = 0`, outside `C0MultiHeap`), with optional external limb buffer for persistent `LkMpz`. -/
 structure LkPersistObj where
   hdr      : LeanObjHdr
   payBytes : List UInt8
+  mpzLimbs : Option (BitVec 64 × List (BitVec 64)) := none
   deriving DecidableEq, Repr
 
 /-- Spatial footprint of one read-only persistent object (`m_rc = 0`). -/
 @[expose] def LkPersistObj.atPtr (p : BitVec 64) (o : LkPersistObj) : Mem 64 → Prop :=
-  LeanObjHdr.bytesRep.atPtr p o.hdr ⋆ bytes (p + 8#64) o.payBytes
+  LeanObjHdr.bytesRep.atPtr p o.hdr ⋆ bytes (p + 8#64) o.payBytes ⋆
+    match o.mpzLimbs with
+    | none => emp
+    | some (mpD, limbs) => array64 mpD limbs
 
 /-- Abstract mutable heap zone map (`p ↦ Option LkHeapObj`). -/
 abbrev LkHeapMap : Type := BitVec 64 → Option LkHeapObj
@@ -891,6 +895,34 @@ initializes `m_objs[0..num_objs-1] = 1ULL` (`lk_box(0)`), and increments `rt->li
                lkCtorTailMem p numObjs.toNat scalarSz.toNat cap ⋆ R) m')) →
           Q (p, ()) m'
 
+/-- `lk_alloc_ctor(rt, tag, num_objs, scalar_sz)` projected to a flat post-object `region`
+(erasing trailing padding-word zeroing when `aligned > raw`), shared by `Core`/`Env` proofs. -/
+@[expose] def lkAllocCtorRegionSpec : Spec [i64, i32, i32, i32] [i64] :=
+  fun (rt, tag, numObjs, scalarSz, ()) m Q _ =>
+    if lkMaxCtorTag < tag.toNat ∨ lkMaxCtorNumObjs < numObjs.toNat ∨
+       lkMaxCtorScalarsSize < scalarSz.toNat then
+      Q (0#64, ()) m
+    else
+      let aligned := lkCtorAlignedSize numObjs.toNat scalarSz.toNat
+      ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (R : Mem 64 → Prop),
+        (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
+        ∀ p m',
+          ((p = 0#64 ∧
+            MultiMayOom regs aligned ∧
+            (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m') ∨
+           (∃ (regs' : List RegionEntry) (cap : Nat),
+              SameRegionsGeom regs regs' ∧
+              p ≠ 0#64 ∧ p.toNat % 16 = 0 ∧ isTaggedScalar p = false ∧
+              aligned ≤ cap ∧ cap = allocCap aligned ∧
+              16 ≤ cap ∧ cap % 16 = 0 ∧ p.toNat + cap < 2 ^ 64 ∧ live p = none ∧
+              (MultiHeapInv rt regs' (live.insert p cap) ⋆
+               lkRtMetaMem rt { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat } ⋆
+               LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr tag.toNat numObjs.toNat scalarSz.toNat) ⋆
+               array64 (p + 8#64) (List.replicate numObjs.toNat 1#64) ⋆
+               region (p + BitVec.ofNat 64 (8 + numObjs.toNat * 8))
+                 (cap - (8 + numObjs.toNat * 8)) ⋆ R) m')) →
+          Q (p, ()) m'
+
 @[expose] def lkCtorSetTagSpec : Spec [i64, i32] [] :=
   fun (o, newTag, ()) m Q _ =>
     if lkMaxCtorTag < newTag.toNat then
@@ -913,6 +945,17 @@ initializes `m_objs[0..num_objs-1] = 1ULL` (`lk_box(0)`), and increments `rt->li
     ∃ (old : BitVec 64) (R : Mem 64 → Prop),
       (cell64 (o + 8#64 + (i.setWidth 64 <<< 3)) old ⋆ R) m ∧
       ∀ m', (cell64 (o + 8#64 + (i.setWidth 64 <<< 3)) v ⋆ R) m' → Q () m'
+
+@[expose] def lkCtorGetU8Spec : Spec [i64, i32] [i32] :=
+  fun (o, off, ()) m Q _ =>
+    ∃ (v : BitVec 8) (R : Mem 64 → Prop),
+      (cell (t := i8) (o + 8#64 + off.setWidth 64) v ⋆ R) m ∧ Q (v.setWidth 32, ()) m
+
+@[expose] def lkCtorSetU8Spec : Spec [i64, i32, i32] [] :=
+  fun (o, off, v, ()) m Q _ =>
+    ∃ (old : BitVec 8) (R : Mem 64 → Prop),
+      (cell (t := i8) (o + 8#64 + off.setWidth 64) old ⋆ R) m ∧
+      ∀ m', (cell (t := i8) (o + 8#64 + off.setWidth 64) (v.setWidth 8) ⋆ R) m' → Q () m'
 
 @[expose] def lkCtorGetU64Spec : Spec [i64, i32] [i64] :=
   fun (o, off, ()) m Q _ =>
@@ -941,6 +984,11 @@ initializes `m_objs[0..num_objs-1] = 1ULL` (`lk_box(0)`), and increments `rt->li
   fun (o, ()) m Q _ =>
     ∃ (len : BitVec 64) (R : Mem 64 → Prop),
       (cell64 (o + 24#64) len ⋆ R) m ∧ Q (len, ()) m
+
+@[expose] def lkStringByteAtSpec : Spec [i64, i64] [i32] :=
+  fun (o, i, ()) m Q _ =>
+    ∃ (b : BitVec 8) (R : Mem 64 → Prop),
+      (cell (t := i8) (o + 32#64 + i) b ⋆ R) m ∧ Q (b.setWidth 32, ()) m
 
 /-- `lk_nat_from_u64(rt, n)`: exact `LK_MAX_SMALL_NAT = 2^63 - 1` inline threshold!
 For `n ≤ 2^63 - 1`, returns tagged scalar `lkBox n` without touching `rt`; for `n ≥ 2^63`,
@@ -983,6 +1031,7 @@ allocates a canonical 1-limb 24B `LkMpz` (`m_tag = 250`) in `rt->mh`. -/
         e.pay = .mpz mpAlloc mpSize mpD limbs limbCap ∧
         e.pay.Wf e.hdr e.cap ∧
         mpD ≠ 0#64 ∧
+        mpSize.toNat = limbs.length ∧
         0 < limbs.length ∧
         limbs[limbs.length - 1]! ≠ 0#64 ∧
         (e.atPtr o ⋆ R) m ∧
@@ -1007,6 +1056,337 @@ allocates a canonical 1-limb 24B `LkMpz` (`m_tag = 250`) in `rt->mh`. -/
       tree.Realizes H t ∧
       (lkHeapObjsMem H addrs ⋆ R) m ∧
       Q ((tree.find key).getD dflt, ()) m
+
+/-- Spatial footprint of the growable `del_stack` buffer owned by `LkRuntime`. -/
+@[expose] def lkDelStackMem (rm : LkRtMeta) (Q dsRest : List (BitVec 64))
+    (dsCapBytes : Nat) : Mem 64 → Prop :=
+  if rm.delCap = 0 then emp
+  else array64 rm.delStack (Q ++ dsRest) ⋆
+       region (rm.delStack + BitVec.ofNat 64 (rm.delCap * 8)) (dsCapBytes - rm.delCap * 8)
+
+/-- Specification of `lk_del_push(rt, o)`: fast path (`del_len < del_cap`, zero realloc / zero OOM)
+and full growth path (`del_len = del_cap`, doubling capacity via `c0_mheap_realloc`, failing with
+`ok = 0` only on capacity ceiling `0x08000000 < del_cap` or `MultiMayOom`). -/
+@[expose] def lkDelPushSpec : Spec [i64, i64] [i64] :=
+  fun (rt, o, ()) m Qpost _ =>
+    ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta)
+      (Q dsRest : List (BitVec 64)) (dsCapBytes : Nat) (R : Mem 64 → Prop),
+      rm.delLen = Q.length ∧ rm.delLen ≤ rm.delCap ∧
+      (rm.delCap = 0 → rm.delStack = 0#64 ∧ dsRest = [] ∧ dsCapBytes = 0) ∧
+      (0 < rm.delCap →
+        rm.delStack ≠ 0#64 ∧ live rm.delStack = some dsCapBytes ∧
+        rm.delCap * 8 ≤ dsCapBytes ∧ dsCapBytes ≤ 2 ^ 64 ∧ Q.length + dsRest.length = rm.delCap) ∧
+      (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆
+       lkDelStackMem rm Q dsRest dsCapBytes ⋆ R) m ∧
+      if Q.length < rm.delCap then
+        ∀ m',
+          (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt { rm with delLen := Q.length + 1 } ⋆
+           lkDelStackMem { rm with delLen := Q.length + 1 } (Q ++ [o]) dsRest.tail dsCapBytes ⋆
+           R) m' → Qpost (1#64, ()) m'
+      else
+        ∀ ok m',
+          ((ok = 0#64 ∧
+            (0x08000000 < rm.delCap ∨
+             MultiMayOom regs ((if rm.delCap = 0 then 16 else rm.delCap * 2) * 8)) ∧
+            (MultiHeapInv rt regs live ⋆
+             lkRtMetaMem rt { rm with oomDrops := (BitVec.ofNat 64 rm.oomDrops + 1#64).toNat } ⋆
+             lkDelStackMem rm Q dsRest dsCapBytes ⋆ R) m') ∨
+           (ok = 1#64 ∧
+            ∃ (regs' : List RegionEntry) (np : BitVec 64) (newCap newCapBytes : Nat)
+              (dsRest' : List (BitVec 64)),
+              SameRegionsGeom regs regs' ∧
+              newCap = (if rm.delCap = 0 then 16 else rm.delCap * 2) ∧
+              np ≠ 0#64 ∧ np.toNat % 16 = 0 ∧ newCap * 8 ≤ newCapBytes ∧
+              newCapBytes ≤ 2 ^ 64 ∧ (Q ++ [o]).length + dsRest'.length = newCap ∧
+              let live' :=
+                if rm.delCap = 0 then AllocMap.insert live np newCapBytes
+                else AllocMap.insert (AllocMap.erase live rm.delStack) np newCapBytes
+              let rm' := { rm with delStack := np, delLen := Q.length + 1, delCap := newCap }
+              (MultiHeapInv rt regs' live' ⋆ lkRtMetaMem rt rm' ⋆
+               lkDelStackMem rm' (Q ++ [o]) dsRest' newCapBytes ⋆ R) m')) →
+          Qpost (ok, ()) m'
+
+/-- Extra `C0MultiHeap` live entries owned by the currently-popped object `(cur, o_cur)` while
+`lk_drop_children` runs (`{cur}` for non-mpz or null-limb mpz; `{cur, mpD}` for live mpz). -/
+@[expose] def lkExtraLiveOfObj (p : BitVec 64) (o : LkHeapObj) : AllocMap :=
+  match o.pay.mpzBuf? with
+  | none => AllocMap.insert AllocMap.empty p o.cap
+  | some (mpD, lcap) => AllocMap.insert (AllocMap.insert AllocMap.empty p o.cap) mpD lcap
+
+/-- Generalized mutable heap-zone invariant with `extraObjs` currently-popped objects (`0` at rest,
+`1` while `lk_dec` drops `cur`), their still-live `C0MultiHeap` map `extraLive`, and a lower bound
+`minCap ≤ rm.delCap`. At `(0, AllocMap.empty, 0)` this matches `LkHeapZoneInv` verbatim. -/
+@[expose] def LkZoneCoreInv (rt : BitVec 64) (H_heap : LkHeapMap) (Q : List (BitVec 64))
+    (H_queued : LkHeapMap) (extraObjs : Nat) (extraLive : AllocMap)
+    (minCap : Nat := 0) : Mem 64 → Prop :=
+  fun m =>
+    ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta)
+      (addrs : List (BitVec 64)) (dsRest : List (BitVec 64)) (dsCapBytes : Nat),
+      addrs.Nodup ∧ Q.Nodup ∧
+      (∀ p, H_heap p = none ∨ H_queued p = none) ∧
+      (∀ p, (∃ o, H_heap p = some o) ↔ p ∈ addrs) ∧
+      (∀ p, (∃ o, H_queued p = some o) ↔ p ∈ Q) ∧
+      rm.delLen = Q.length ∧ rm.delLen ≤ rm.delCap ∧ minCap ≤ rm.delCap ∧
+      rm.liveObjs = addrs.length + Q.length + extraObjs ∧
+      (rm.delCap = 0 → rm.delStack = 0#64 ∧ dsRest = [] ∧ dsCapBytes = 0) ∧
+      (0 < rm.delCap →
+        rm.delStack ≠ 0#64 ∧ live rm.delStack = some dsCapBytes ∧
+        rm.delCap * 8 ≤ dsCapBytes ∧ dsCapBytes ≤ 2 ^ 64 ∧ Q.length + dsRest.length = rm.delCap) ∧
+      (∀ p c, extraLive p = some c → live p = some c) ∧
+      (∀ p o, (H_heap p = some o ∨ H_queued p = some o) →
+        p ≠ 0#64 ∧ isTaggedScalar p = false ∧ p.toNat % 16 = 0 ∧
+        o.hdr.rc ≠ 0#32 ∧ live p = some o.cap ∧ o.pay.Wf o.hdr o.cap ∧
+        (∀ mpD lcap, o.pay.mpzBuf? = some (mpD, lcap) →
+          mpD ≠ 0#64 ∧ mpD ≠ p ∧ live mpD = some lcap)) ∧
+      (∀ p, (∃ c, live p = some c) ↔
+        (p ∈ addrs ∨ p ∈ Q ∨ (0 < rm.delCap ∧ p = rm.delStack) ∨
+         (∃ c, extraLive p = some c) ∨
+         ∃ q o lcap, (H_heap q = some o ∨ H_queued q = some o) ∧
+           o.pay.mpzBuf? = some (p, lcap))) ∧
+      (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆
+       lkDelStackMem rm Q dsRest dsCapBytes ⋆ lkHeapObjsMem H_heap addrs ⋆
+       lkHeapObjsMem H_queued Q) m
+
+/-- Exact single-child relational transition for `lk_dec_child` across `(H_heap, H_persist)`
+and pending `del_stack` worklist `(Q, H_queued)`. -/
+@[expose] def lkDecChildStep (H_heap H_queued : LkHeapMap) (H_persist : LkPersistMap)
+    (Q : List (BitVec 64)) (c : BitVec 64) : Option (LkHeapMap × List (BitVec 64) × LkHeapMap) :=
+  if c = 0#64 ∨ isTaggedScalar c = true then some (H_heap, Q, H_queued)
+  else match H_persist c with
+  | some _ => some (H_heap, Q, H_queued)
+  | none =>
+    match H_heap c with
+    | none => none
+    | some eo =>
+      if lkRcIsLastRef eo.hdr.rc = true then some (H_heap.erase c, Q ++ [c], H_queued.insert c eo)
+      else some (H_heap.decSharedAt c, Q, H_queued)
+
+/-- Left-to-right fold of `lkDecChildStep` across a node's child pointer list. -/
+@[expose] def lkDecChildrenSteps (H_persist : LkPersistMap) :
+    LkHeapMap → List (BitVec 64) → LkHeapMap → List (BitVec 64) →
+    Option (LkHeapMap × List (BitVec 64) × LkHeapMap)
+  | H_heap, Q, H_queued, [] => some (H_heap, Q, H_queued)
+  | H_heap, Q, H_queued, c :: cs =>
+      match lkDecChildStep H_heap H_queued H_persist Q c with
+      | none => none
+      | some (H_heap', Q', H_queued') => lkDecChildrenSteps H_persist H_heap' Q' H_queued' cs
+
+/-- Step-indexed exact relational worklist drop semantics for `lk_dec`'s iterative `del_stack` loop,
+recording the peak `del_stack` watermark `maxStack` and exact final mutable heap `H_heap_end`. -/
+inductive LkWorklistDropN (H_persist : LkPersistMap) :
+    Nat → BitVec 64 → LkHeapObj → LkHeapMap → List (BitVec 64) → LkHeapMap →
+    Nat → LkHeapMap → Prop where
+  | done {cur : BitVec 64} {o_cur : LkHeapObj} {H_heap H_heap' : LkHeapMap} {maxStack : Nat} :
+      lkDecChildrenSteps H_persist H_heap [] LkHeapMap.empty o_cur.pay.children =
+        some (H_heap', [], LkHeapMap.empty) →
+      LkWorklistDropN H_persist 0 cur o_cur H_heap [] LkHeapMap.empty maxStack H_heap'
+  | step {k : Nat} {cur nxt : BitVec 64} {o_cur o_nxt : LkHeapObj}
+      {H_heap H_queued H_heap1 H_queued1 H_heap_end : LkHeapMap}
+      {Q Q1 : List (BitVec 64)} {maxStack : Nat} :
+      lkDecChildrenSteps H_persist H_heap Q H_queued o_cur.pay.children =
+        some (H_heap1, Q1 ++ [nxt], H_queued1) →
+      (Q1 ++ [nxt]).length ≤ maxStack →
+      H_queued1 nxt = some o_nxt →
+      LkWorklistDropN H_persist k nxt o_nxt H_heap1 Q1 (H_queued1.erase nxt) maxStack H_heap_end →
+      LkWorklistDropN H_persist (k + 1) cur o_cur H_heap Q H_queued maxStack H_heap_end
+
+/-- Existentially packaged relational worklist drop semantics (`LkWorklistDrop`). -/
+@[expose] def LkWorklistDrop (H_persist : LkPersistMap) (cur : BitVec 64) (o_cur : LkHeapObj)
+    (H_heap : LkHeapMap) (Q : List (BitVec 64)) (H_queued : LkHeapMap)
+    (maxStack : Nat) (H_heap_end : LkHeapMap) : Prop :=
+  ∃ steps : Nat, LkWorklistDropN H_persist steps cur o_cur H_heap Q H_queued maxStack H_heap_end
+
+/-- Unconditional single-child OOM-safe predicate transformer for `lk_dec_child`:
+on last-ref (`rc ∈ {1, 0xFFFFFFFF}`), requires `P` to hold for BOTH outcomes — pushing `c` onto
+`del_stack` (fast path or realloc growth) AND freezing `c` into `LK_RC_STUCK_ST` on `del_stack`
+OOM (`lk_del_push == 0`). -/
+@[expose] def LkDecChildOomPost (H_heap H_queued : LkHeapMap) (H_persist : LkPersistMap)
+    (Q : List (BitVec 64)) (c : BitVec 64)
+    (P : LkHeapMap → List (BitVec 64) → LkHeapMap → Prop) : Prop :=
+  if c = 0#64 ∨ isTaggedScalar c = true then P H_heap Q H_queued
+  else match H_persist c with
+  | some _ => P H_heap Q H_queued
+  | none =>
+    match H_heap c with
+    | none => False
+    | some eo =>
+      if lkRcIsLastRef eo.hdr.rc = true then
+        P (H_heap.erase c) (Q ++ [c]) (H_queued.insert c eo) ∧
+        P (H_heap.insert c { eo with hdr := { eo.hdr with rc := lkRcStuckSt } }) Q H_queued
+      else
+        P (H_heap.decSharedAt c) Q H_queued
+
+/-- Left-to-right fold of `LkDecChildOomPost` over a node's child pointer list. -/
+@[expose] def LkDecChildrenOomPost (H_persist : LkPersistMap) :
+    LkHeapMap → List (BitVec 64) → LkHeapMap → List (BitVec 64) →
+    (LkHeapMap → List (BitVec 64) → LkHeapMap → Prop) → Prop
+  | H_heap, Q, H_queued, [], P => P H_heap Q H_queued
+  | H_heap, Q, H_queued, c :: cs, P =>
+      LkDecChildOomPost H_heap H_queued H_persist Q c fun H1 Q1 Hq1 =>
+        LkDecChildrenOomPost H_persist H1 Q1 Hq1 cs P
+
+/-- Step-bounded unconditional OOM-safe worklist drop semantics for `lk_dec`:
+with ZERO `LkHasDelCap` precondition (even at `del_cap = 0` under `del_stack` OOM), every branch
+(either growing `del_stack` and recursively reclaiming children, or freezing an unpushable last-ref
+child to `LK_RC_STUCK_ST`) drains `del_stack` completely (`Q = []`, `H_queued = empty`) and
+establishes `PostH H_heap_end`. -/
+@[expose] def LkWorklistDropOomSafe (H_persist : LkPersistMap) (PostH : LkHeapMap → Prop) :
+    Nat → BitVec 64 → LkHeapObj → LkHeapMap → List (BitVec 64) → LkHeapMap → Prop
+  | 0, _, o_cur, H_heap, Q, H_queued =>
+      LkDecChildrenOomPost H_persist H_heap Q H_queued o_cur.pay.children
+        (fun H1 Q1 Hq1 => Q1 = [] ∧ Hq1 = LkHeapMap.empty ∧ PostH H1)
+  | k + 1, _, o_cur, H_heap, Q, H_queued =>
+      LkDecChildrenOomPost H_persist H_heap Q H_queued o_cur.pay.children
+        (fun H1 Q1 Hq1 =>
+          (Q1 = [] ∧ Hq1 = LkHeapMap.empty ∧ PostH H1) ∨
+          (∃ Q1' nxt o_nxt, Q1 = Q1' ++ [nxt] ∧ Hq1 nxt = some o_nxt ∧
+            LkWorklistDropOomSafe H_persist PostH k nxt o_nxt H1 Q1' (Hq1.erase nxt)))
+
+/-- Specification of `lk_dec_child(rt, c)` over two-zone `(LkZoneCoreInv, LkPersistMem)` under
+pre-reserved capacity `Q'.length ≤ minCap`. -/
+@[expose] def lkDecChildSpec : Spec [i64, i64] [i64] :=
+  fun (rt, c, ()) m Qpost _ =>
+    ∃ (H_heap H_queued H_heap' H_queued' : LkHeapMap) (H_persist : LkPersistMap)
+      (Q Q' : List (BitVec 64)) (extraObjs minCap : Nat) (extraLive : AllocMap)
+      (R : Mem 64 → Prop),
+      (∀ p, H_heap p = none ∨ H_persist p = none) ∧
+      lkDecChildStep H_heap H_queued H_persist Q c = some (H_heap', Q', H_queued') ∧
+      Q'.length ≤ minCap ∧
+      (LkZoneCoreInv rt H_heap Q H_queued extraObjs extraLive minCap ⋆
+       LkPersistMem H_persist ⋆ R) m ∧
+      ∀ m',
+        (LkZoneCoreInv rt H_heap' Q' H_queued' extraObjs extraLive minCap ⋆
+         LkPersistMem H_persist ⋆ R) m' → Qpost (1#64, ()) m'
+
+/-- Unconditional OOM-safe specification of `lk_dec_child(rt, c)` with ZERO `minCap` requirement:
+grows `del_stack` via `c0_mheap_realloc` when memory permits or freezes `c` into `LK_RC_STUCK_ST`
+on OOM, unconditionally returning `1#64` and preserving `LkZoneCoreInv`. -/
+@[expose] def lkDecChildUncondSpec : Spec [i64, i64] [i64] :=
+  fun (rt, c, ()) m Qpost _ =>
+    ∃ (H_heap H_queued : LkHeapMap) (H_persist : LkPersistMap)
+      (Q : List (BitVec 64)) (extraObjs : Nat) (extraLive : AllocMap)
+      (R : Mem 64 → Prop) (P : LkHeapMap → List (BitVec 64) → LkHeapMap → Prop),
+      (∀ p, H_heap p = none ∨ H_persist p = none) ∧
+      (∀ q d, extraLive q = some d → ∀ mR, R mR → q ∈ mR) ∧
+      LkDecChildOomPost H_heap H_queued H_persist Q c P ∧
+      (LkZoneCoreInv rt H_heap Q H_queued extraObjs extraLive 0 ⋆
+       LkPersistMem H_persist ⋆ R) m ∧
+      ∀ H_heap' Q' H_queued' m',
+        P H_heap' Q' H_queued' →
+        (LkZoneCoreInv rt H_heap' Q' H_queued' extraObjs extraLive 0 ⋆
+         LkPersistMem H_persist ⋆ R) m' → Qpost (1#64, ()) m'
+
+/-- Combined `lk_dec_child` spec supporting both exact pre-reserved fast-path and unconditional
+OOM-safe growth / sticky-freeze. -/
+@[expose] def lkDecChildFullSpec : Spec [i64, i64] [i64] :=
+  fun xs m Qpost X => lkDecChildSpec xs m Qpost X ∨ lkDecChildUncondSpec xs m Qpost X
+
+/-- Specification of `lk_drop_children(rt, cur)` over all 11 upstream `lean.h` payload tags under
+pre-reserved capacity `Q'.length ≤ minCap`. -/
+@[expose] def lkDropChildrenSpec : Spec [i64, i64] [i64] :=
+  fun (rt, cur, ()) m Qpost _ =>
+    ∃ (o_cur : LkHeapObj) (H_heap H_queued H_heap' H_queued' : LkHeapMap)
+      (H_persist : LkPersistMap) (Q Q' : List (BitVec 64)) (minCap : Nat) (R : Mem 64 → Prop),
+      (∀ p, H_heap p = none ∨ H_persist p = none) ∧
+      o_cur.pay.Wf o_cur.hdr o_cur.cap ∧
+      (∀ mpD lcap, o_cur.pay.mpzBuf? = some (mpD, lcap) → mpD ≠ 0#64 ∧ mpD ≠ cur) ∧
+      lkDecChildrenSteps H_persist H_heap Q H_queued o_cur.pay.children =
+        some (H_heap', Q', H_queued') ∧
+      Q'.length ≤ minCap ∧
+      (LkZoneCoreInv rt H_heap Q H_queued 1 (lkExtraLiveOfObj cur o_cur) minCap ⋆
+       o_cur.atPtr cur ⋆ LkPersistMem H_persist ⋆ R) m ∧
+      ∀ m',
+        (LkZoneCoreInv rt H_heap' Q' H_queued' 1
+           (AllocMap.insert AllocMap.empty cur o_cur.cap) minCap ⋆
+         LeanObjHdr.bytesRep.atPtr cur o_cur.hdr ⋆
+         region (cur + 8#64) (o_cur.cap - 8) ⋆ LkPersistMem H_persist ⋆ R) m' →
+        Qpost (1#64, ()) m'
+
+/-- Unconditional OOM-safe specification of `lk_drop_children(rt, cur)` across all 11 upstream tags
+with ZERO `minCap` requirement (always returns `1#64`). -/
+@[expose] def lkDropChildrenUncondSpec : Spec [i64, i64] [i64] :=
+  fun (rt, cur, ()) m Qpost _ =>
+    ∃ (o_cur : LkHeapObj) (H_heap H_queued : LkHeapMap)
+      (H_persist : LkPersistMap) (Q : List (BitVec 64)) (R : Mem 64 → Prop)
+      (P : LkHeapMap → List (BitVec 64) → LkHeapMap → Prop),
+      (∀ p, H_heap p = none ∨ H_persist p = none) ∧
+      o_cur.pay.Wf o_cur.hdr o_cur.cap ∧
+      (∀ mpD lcap, o_cur.pay.mpzBuf? = some (mpD, lcap) → mpD ≠ 0#64 ∧ mpD ≠ cur) ∧
+      LkDecChildrenOomPost H_persist H_heap Q H_queued o_cur.pay.children P ∧
+      (LkZoneCoreInv rt H_heap Q H_queued 1 (lkExtraLiveOfObj cur o_cur) 0 ⋆
+       o_cur.atPtr cur ⋆ LkPersistMem H_persist ⋆ R) m ∧
+      ∀ H_heap' Q' H_queued' m',
+        P H_heap' Q' H_queued' →
+        (LkZoneCoreInv rt H_heap' Q' H_queued' 1
+           (AllocMap.insert AllocMap.empty cur o_cur.cap) 0 ⋆
+         LeanObjHdr.bytesRep.atPtr cur o_cur.hdr ⋆
+         region (cur + 8#64) (o_cur.cap - 8) ⋆ LkPersistMem H_persist ⋆ R) m' →
+        Qpost (1#64, ()) m'
+
+/-- Combined `lk_drop_children` spec supporting both pre-reserved exact and unconditional OOM-safe
+drops. -/
+@[expose] def lkDropChildrenFullSpec : Spec [i64, i64] [i64] :=
+  fun xs m Qpost X => lkDropChildrenSpec xs m Qpost X ∨ lkDropChildrenUncondSpec xs m Qpost X
+
+/-- Unified two-zone specification for `lk_dec(rt, p)` covering `H_persist` no-op (`0#32`),
+scalar/null/sticky/shared non-freeing (`0#32`, `H_heap.decSharedAt p`), and iterative `del_stack`
+recursive drop (`1#32`, `LkWorklistDrop`) under pre-reserved `LkHasDelCap rt maxStack m`. -/
+@[expose] def lkDecSpec : Spec [i64, i64] [i32] :=
+  fun (rt, p, ()) m Qpost _ =>
+    ∃ (H_heap : LkHeapMap) (H_persist : LkPersistMap) (F : Mem 64 → Prop),
+      (LkTwoZoneInv rt H_heap H_persist ⋆ F) m ∧
+      ((∃ po, H_persist p = some po ∧ Qpost (0#32, ()) m) ∨
+       ((p = 0#64 ∨ isTaggedScalar p = true ∨
+         ∃ eo, H_heap p = some eo ∧ lkRcIsLastRef eo.hdr.rc = false) ∧
+        ∀ m', (∀ k, LkHasDelCap rt k m → LkHasDelCap rt k m') →
+          (LkTwoZoneInv rt (H_heap.decSharedAt p) H_persist ⋆ F) m' → Qpost (0#32, ()) m') ∨
+       (∃ (eo : LkHeapObj) (H_heap' : LkHeapMap) (maxStack : Nat),
+          H_heap p = some eo ∧ lkRcIsLastRef eo.hdr.rc = true ∧
+          LkWorklistDrop H_persist p eo (H_heap.erase p) [] LkHeapMap.empty maxStack H_heap' ∧
+          LkHasDelCap rt maxStack m ∧
+          ∀ m', (∀ k, LkHasDelCap rt k m → LkHasDelCap rt k m') →
+            (LkTwoZoneInv rt H_heap' H_persist ⋆ F) m' → Qpost (1#32, ()) m'))
+
+/-- Unconditional OOM-safe two-zone specification for `lk_dec(rt, p)` with ZERO `LkHasDelCap`
+precondition: even at `del_cap = 0` under `del_stack` OOM, freezes unpushable children to
+`LK_RC_STUCK_ST`, drains `del_stack` completely (`del_len = 0`), preserves `LkTwoZoneInv`, and
+never returns `2#32`. -/
+@[expose] def lkDecUncondSpec : Spec [i64, i64] [i32] :=
+  fun (rt, p, ()) m Qpost _ =>
+    ∃ (H_heap : LkHeapMap) (H_persist : LkPersistMap) (F : Mem 64 → Prop),
+      (LkTwoZoneInv rt H_heap H_persist ⋆ F) m ∧
+      ((∃ po, H_persist p = some po ∧ Qpost (0#32, ()) m) ∨
+       ((p = 0#64 ∨ isTaggedScalar p = true ∨
+         ∃ eo, H_heap p = some eo ∧ lkRcIsLastRef eo.hdr.rc = false) ∧
+        ∀ m', (LkTwoZoneInv rt (H_heap.decSharedAt p) H_persist ⋆ F) m' →
+          Qpost (0#32, ()) m') ∨
+       (∃ (eo : LkHeapObj) (steps : Nat) (PostH : LkHeapMap → Prop),
+          H_heap p = some eo ∧ lkRcIsLastRef eo.hdr.rc = true ∧
+          LkWorklistDropOomSafe H_persist PostH steps p eo (H_heap.erase p) [] LkHeapMap.empty ∧
+          ∀ H_heap' m', PostH H_heap' →
+            (LkTwoZoneInv rt H_heap' H_persist ⋆ F) m' → Qpost (1#32, ()) m'))
+
+/-- Combined two-zone `lk_dec` spec supporting both exact pre-reserved `LkWorklistDrop` and
+unconditional OOM-safe `LkWorklistDropOomSafe`. -/
+@[expose] def lkDecFullSpec : Spec [i64, i64] [i32] :=
+  fun xs m Qpost X => lkDecSpec xs m Qpost X ∨ lkDecUncondSpec xs m Qpost X
+
+/-- Local header-only non-freeing `lk_dec` spec (`lkRcIsLastRef hdr.rc = false`), useful when
+callers only frame an object's header without opening the full `LkTwoZoneInv`. -/
+@[expose] def lkDecNonFreeSpec : Spec [i64, i64] [i32] :=
+  fun (_rt, o, ()) m Q _ =>
+    if o = 0#64 ∨ isTaggedScalar o = true then Q (0#32, ()) m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        lkRcIsLastRef hdr.rc = false ∧
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        ∀ m', (LeanObjHdr.bytesRep.atPtr o (lkDecRc1 hdr) ⋆ R) m' → Q (0#32, ()) m'
+
+/-- Unified `lk_dec` contract for `Core/Cert` and `Env`: accepts full two-zone recursive drop
+(including `m_rc = 1` / `0xFFFFFFFF` freeing & OOM sticky-freeze) OR local header-only non-freeing
+decrements. -/
+@[expose] def lkDecCoreSpec : Spec [i64, i64] [i32] :=
+  fun xs m Qpost X => lkDecFullSpec xs m Qpost X ∨ lkDecNonFreeSpec xs m Qpost X
 
 /-- `lk_rcache16_init(c)`: initializes all 16 slots of `LkReplaceCache16` to `(0, 1)`. -/
 @[expose] def lkRcache16InitSpec : Spec [i64] [] :=
@@ -1043,14 +1423,30 @@ theorem lkIncNSpec_xfree : lkIncNSpec.XFree := by xfree
 theorem lkIncSpec_xfree : lkIncSpec.XFree := by xfree
 theorem lkDecRefInlineSpec_xfree : lkDecRefInlineSpec.XFree := by xfree
 theorem lkAllocCtorSpec_xfree : lkAllocCtorSpec.XFree := by xfree
+theorem lkAllocCtorRegionSpec_xfree : lkAllocCtorRegionSpec.XFree := by xfree
 theorem lkCtorSetTagSpec_xfree : lkCtorSetTagSpec.XFree := by xfree
 theorem lkCtorGetSpec_xfree : lkCtorGetSpec.XFree := by xfree
 theorem lkCtorSetSpec_xfree : lkCtorSetSpec.XFree := by xfree
+theorem lkCtorGetU8Spec_xfree : lkCtorGetU8Spec.XFree := by xfree
+theorem lkCtorSetU8Spec_xfree : lkCtorSetU8Spec.XFree := by xfree
 theorem lkCtorGetU64Spec_xfree : lkCtorGetU64Spec.XFree := by xfree
 theorem lkCtorSetU64Spec_xfree : lkCtorSetU64Spec.XFree := by xfree
 theorem lkSArrayElemSizeSpec_xfree : lkSArrayElemSizeSpec.XFree := by xfree
 theorem lkStringSizeSpec_xfree : lkStringSizeSpec.XFree := by xfree
 theorem lkStringLenSpec_xfree : lkStringLenSpec.XFree := by xfree
+theorem lkStringByteAtSpec_xfree : lkStringByteAtSpec.XFree := by xfree
+theorem lkDelPushSpec_xfree : lkDelPushSpec.XFree := by xfree
+theorem lkDecChildSpec_xfree : lkDecChildSpec.XFree := by xfree
+theorem lkDecChildUncondSpec_xfree : lkDecChildUncondSpec.XFree := by xfree
+theorem lkDecChildFullSpec_xfree : lkDecChildFullSpec.XFree := by xfree
+theorem lkDropChildrenSpec_xfree : lkDropChildrenSpec.XFree := by xfree
+theorem lkDropChildrenUncondSpec_xfree : lkDropChildrenUncondSpec.XFree := by xfree
+theorem lkDropChildrenFullSpec_xfree : lkDropChildrenFullSpec.XFree := by xfree
+theorem lkDecSpec_xfree : lkDecSpec.XFree := by xfree
+theorem lkDecUncondSpec_xfree : lkDecUncondSpec.XFree := by xfree
+theorem lkDecFullSpec_xfree : lkDecFullSpec.XFree := by xfree
+theorem lkDecNonFreeSpec_xfree : lkDecNonFreeSpec.XFree := by xfree
+theorem lkDecCoreSpec_xfree : lkDecCoreSpec.XFree := by xfree
 theorem lkNatFromU64Spec_xfree : lkNatFromU64Spec.XFree := by xfree
 theorem lkNatToU64SatSpec_xfree : lkNatToU64SatSpec.XFree := by xfree
 theorem lkRbEmptySpec_xfree : lkRbEmptySpec.XFree := by xfree

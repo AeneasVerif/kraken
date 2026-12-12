@@ -35,163 +35,12 @@ public section
 
 /-! ## 6. Iterative `del_stack` Worklist Model & Two-Zone Preservation Proofs -/
 
-/-- Extra `C0MultiHeap` live entries owned by the currently-popped object `(cur, o_cur)` while
-`lk_drop_children` runs (`{cur}` for non-mpz or null-limb mpz; `{cur, mpD}` for live mpz). -/
-@[expose] def lkExtraLiveOfObj (p : BitVec 64) (o : LkHeapObj) : AllocMap :=
-  match o.pay.mpzBuf? with
-  | none => AllocMap.insert AllocMap.empty p o.cap
-  | some (mpD, lcap) => AllocMap.insert (AllocMap.insert AllocMap.empty p o.cap) mpD lcap
+/-! ### Section 6 Shared Structural Helpers -/
 
-/-- Generalized mutable heap-zone invariant with `extraObjs` currently-popped objects (`0` at rest,
-`1` while `lk_dec` drops `cur`), their still-live `C0MultiHeap` map `extraLive`, and a lower bound
-`minCap ≤ rm.delCap`. At `(0, AllocMap.empty, 0)` this matches `LkHeapZoneInv` verbatim. -/
-@[expose] def LkZoneCoreInv (rt : BitVec 64) (H_heap : LkHeapMap) (Q : List (BitVec 64))
-    (H_queued : LkHeapMap) (extraObjs : Nat) (extraLive : AllocMap)
-    (minCap : Nat := 0) : Mem 64 → Prop :=
-  fun m =>
-    ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta)
-      (addrs : List (BitVec 64)) (dsRest : List (BitVec 64)) (dsCapBytes : Nat),
-      addrs.Nodup ∧ Q.Nodup ∧
-      (∀ p, H_heap p = none ∨ H_queued p = none) ∧
-      (∀ p, (∃ o, H_heap p = some o) ↔ p ∈ addrs) ∧
-      (∀ p, (∃ o, H_queued p = some o) ↔ p ∈ Q) ∧
-      rm.delLen = Q.length ∧ rm.delLen ≤ rm.delCap ∧ minCap ≤ rm.delCap ∧
-      rm.liveObjs = addrs.length + Q.length + extraObjs ∧
-      (rm.delCap = 0 → rm.delStack = 0#64 ∧ dsRest = [] ∧ dsCapBytes = 0) ∧
-      (0 < rm.delCap →
-        rm.delStack ≠ 0#64 ∧ live rm.delStack = some dsCapBytes ∧
-        rm.delCap * 8 ≤ dsCapBytes ∧ dsCapBytes ≤ 2 ^ 64 ∧ Q.length + dsRest.length = rm.delCap) ∧
-      (∀ p c, extraLive p = some c → live p = some c) ∧
-      (∀ p o, (H_heap p = some o ∨ H_queued p = some o) →
-        p ≠ 0#64 ∧ isTaggedScalar p = false ∧ p.toNat % 16 = 0 ∧
-        o.hdr.rc ≠ 0#32 ∧ live p = some o.cap ∧ o.pay.Wf o.hdr o.cap ∧
-        (∀ mpD lcap, o.pay.mpzBuf? = some (mpD, lcap) →
-          mpD ≠ 0#64 ∧ mpD ≠ p ∧ live mpD = some lcap)) ∧
-      (∀ p, (∃ c, live p = some c) ↔
-        (p ∈ addrs ∨ p ∈ Q ∨ (0 < rm.delCap ∧ p = rm.delStack) ∨
-         (∃ c, extraLive p = some c) ∨
-         ∃ q o lcap, (H_heap q = some o ∨ H_queued q = some o) ∧
-           o.pay.mpzBuf? = some (p, lcap))) ∧
-      (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆
-       lkDelStackMem rm Q dsRest dsCapBytes ⋆ lkHeapObjsMem H_heap addrs ⋆
-       lkHeapObjsMem H_queued Q) m
-
-/-- Exact single-child relational transition for `lk_dec_child` across `(H_heap, H_persist)`
-and pending `del_stack` worklist `(Q, H_queued)`. -/
-@[expose] def lkDecChildStep (H_heap H_queued : LkHeapMap) (H_persist : LkPersistMap)
-    (Q : List (BitVec 64)) (c : BitVec 64) : Option (LkHeapMap × List (BitVec 64) × LkHeapMap) :=
-  if c = 0#64 ∨ isTaggedScalar c = true then some (H_heap, Q, H_queued)
-  else match H_persist c with
-  | some _ => some (H_heap, Q, H_queued)
-  | none =>
-    match H_heap c with
-    | none => none
-    | some eo =>
-      if lkRcIsLastRef eo.hdr.rc = true then some (H_heap.erase c, Q ++ [c], H_queued.insert c eo)
-      else some (H_heap.decSharedAt c, Q, H_queued)
-
-/-- Left-to-right fold of `lkDecChildStep` across a node's child pointer list. -/
-@[expose] def lkDecChildrenSteps (H_persist : LkPersistMap) :
-    LkHeapMap → List (BitVec 64) → LkHeapMap → List (BitVec 64) →
-    Option (LkHeapMap × List (BitVec 64) × LkHeapMap)
-  | H_heap, Q, H_queued, [] => some (H_heap, Q, H_queued)
-  | H_heap, Q, H_queued, c :: cs =>
-      match lkDecChildStep H_heap H_queued H_persist Q c with
-      | none => none
-      | some (H_heap', Q', H_queued') => lkDecChildrenSteps H_persist H_heap' Q' H_queued' cs
-
-/-- Step-indexed exact relational worklist drop semantics for `lk_dec`'s iterative `del_stack` loop,
-recording the peak `del_stack` watermark `maxStack` and exact final mutable heap `H_heap_end`. -/
-inductive LkWorklistDropN (H_persist : LkPersistMap) :
-    Nat → BitVec 64 → LkHeapObj → LkHeapMap → List (BitVec 64) → LkHeapMap →
-    Nat → LkHeapMap → Prop where
-  | done {cur : BitVec 64} {o_cur : LkHeapObj} {H_heap H_heap' : LkHeapMap} {maxStack : Nat} :
-      lkDecChildrenSteps H_persist H_heap [] LkHeapMap.empty o_cur.pay.children =
-        some (H_heap', [], LkHeapMap.empty) →
-      LkWorklistDropN H_persist 0 cur o_cur H_heap [] LkHeapMap.empty maxStack H_heap'
-  | step {k : Nat} {cur nxt : BitVec 64} {o_cur o_nxt : LkHeapObj}
-      {H_heap H_queued H_heap1 H_queued1 H_heap_end : LkHeapMap}
-      {Q Q1 : List (BitVec 64)} {maxStack : Nat} :
-      lkDecChildrenSteps H_persist H_heap Q H_queued o_cur.pay.children =
-        some (H_heap1, Q1 ++ [nxt], H_queued1) →
-      (Q1 ++ [nxt]).length ≤ maxStack →
-      H_queued1 nxt = some o_nxt →
-      LkWorklistDropN H_persist k nxt o_nxt H_heap1 Q1 (H_queued1.erase nxt) maxStack H_heap_end →
-      LkWorklistDropN H_persist (k + 1) cur o_cur H_heap Q H_queued maxStack H_heap_end
-
-/-- Existentially packaged relational worklist drop semantics (`LkWorklistDrop`). -/
-@[expose] def LkWorklistDrop (H_persist : LkPersistMap) (cur : BitVec 64) (o_cur : LkHeapObj)
-    (H_heap : LkHeapMap) (Q : List (BitVec 64)) (H_queued : LkHeapMap)
-    (maxStack : Nat) (H_heap_end : LkHeapMap) : Prop :=
-  ∃ steps : Nat, LkWorklistDropN H_persist steps cur o_cur H_heap Q H_queued maxStack H_heap_end
-
-/-- Specification of `lk_dec_child(rt, c)` over two-zone `(LkZoneCoreInv, LkPersistMem)`. -/
-@[expose] def lkDecChildSpec : Spec [i64, i64] [i64] :=
-  fun (rt, c, ()) m Qpost _ =>
-    ∃ (H_heap H_queued H_heap' H_queued' : LkHeapMap) (H_persist : LkPersistMap)
-      (Q Q' : List (BitVec 64)) (extraObjs minCap : Nat) (extraLive : AllocMap)
-      (R : Mem 64 → Prop),
-      (∀ p, H_heap p = none ∨ H_persist p = none) ∧
-      lkDecChildStep H_heap H_queued H_persist Q c = some (H_heap', Q', H_queued') ∧
-      Q'.length ≤ minCap ∧
-      (LkZoneCoreInv rt H_heap Q H_queued extraObjs extraLive minCap ⋆
-       LkPersistMem H_persist ⋆ R) m ∧
-      ∀ m',
-        (LkZoneCoreInv rt H_heap' Q' H_queued' extraObjs extraLive minCap ⋆
-         LkPersistMem H_persist ⋆ R) m' → Qpost (1#64, ()) m'
-
-/-- Specification of `lk_drop_children(rt, cur)` over all 11 upstream `lean.h` payload tags. -/
-@[expose] def lkDropChildrenSpec : Spec [i64, i64] [i64] :=
-  fun (rt, cur, ()) m Qpost _ =>
-    ∃ (o_cur : LkHeapObj) (H_heap H_queued H_heap' H_queued' : LkHeapMap)
-      (H_persist : LkPersistMap) (Q Q' : List (BitVec 64)) (minCap : Nat) (R : Mem 64 → Prop),
-      (∀ p, H_heap p = none ∨ H_persist p = none) ∧
-      o_cur.pay.Wf o_cur.hdr o_cur.cap ∧
-      (∀ mpD lcap, o_cur.pay.mpzBuf? = some (mpD, lcap) → mpD ≠ 0#64 ∧ mpD ≠ cur) ∧
-      lkDecChildrenSteps H_persist H_heap Q H_queued o_cur.pay.children =
-        some (H_heap', Q', H_queued') ∧
-      Q'.length ≤ minCap ∧
-      (LkZoneCoreInv rt H_heap Q H_queued 1 (lkExtraLiveOfObj cur o_cur) minCap ⋆
-       o_cur.atPtr cur ⋆ LkPersistMem H_persist ⋆ R) m ∧
-      ∀ m',
-        (LkZoneCoreInv rt H_heap' Q' H_queued' 1
-           (AllocMap.insert AllocMap.empty cur o_cur.cap) minCap ⋆
-         LeanObjHdr.bytesRep.atPtr cur o_cur.hdr ⋆
-         region (cur + 8#64) (o_cur.cap - 8) ⋆ LkPersistMem H_persist ⋆ R) m' →
-        Qpost (1#64, ()) m'
-
-/-- Unified two-zone specification for `lk_dec(rt, p)` covering `H_persist` no-op (`0#32`),
-scalar/null/sticky/shared non-freeing (`0#32`, `H_heap.decSharedAt p`), and iterative `del_stack`
-recursive drop (`1#32`, `LkWorklistDrop`) for both exclusive ST (`m_rc = 1`) and last-ref MT
-(`m_rc = 0xFFFFFFFF`). -/
-@[expose] def lkDecSpec : Spec [i64, i64] [i32] :=
-  fun (rt, p, ()) m Qpost _ =>
-    ∃ (H_heap : LkHeapMap) (H_persist : LkPersistMap) (F : Mem 64 → Prop),
-      (LkTwoZoneInv rt H_heap H_persist ⋆ F) m ∧
-      ((∃ po, H_persist p = some po ∧ Qpost (0#32, ()) m) ∨
-       ((p = 0#64 ∨ isTaggedScalar p = true ∨
-         ∃ eo, H_heap p = some eo ∧ lkRcIsLastRef eo.hdr.rc = false) ∧
-        ∀ m', (∀ k, LkHasDelCap rt k m → LkHasDelCap rt k m') →
-          (LkTwoZoneInv rt (H_heap.decSharedAt p) H_persist ⋆ F) m' → Qpost (0#32, ()) m') ∨
-       (∃ (eo : LkHeapObj) (H_heap' : LkHeapMap) (maxStack : Nat),
-          H_heap p = some eo ∧ lkRcIsLastRef eo.hdr.rc = true ∧
-          LkWorklistDrop H_persist p eo (H_heap.erase p) [] LkHeapMap.empty maxStack H_heap' ∧
-          LkHasDelCap rt maxStack m ∧
-          ∀ m', (∀ k, LkHasDelCap rt k m → LkHasDelCap rt k m') →
-            (LkTwoZoneInv rt H_heap' H_persist ⋆ F) m' → Qpost (1#32, ()) m'))
-
-theorem lkDecChildSpec_xfree : lkDecChildSpec.XFree := by xfree
-theorem lkDropChildrenSpec_xfree : lkDropChildrenSpec.XFree := by xfree
-theorem lkDecSpec_xfree : lkDecSpec.XFree := by xfree
-
-end
-
-/-! ### Section 6 Private Structural Helpers -/
-
-private abbrev lkSingleExtra (cur : BitVec 64) (cap : Nat) : AllocMap :=
+abbrev lkSingleExtra (cur : BitVec 64) (cap : Nat) : AllocMap :=
   AllocMap.insert AllocMap.empty cur cap
 
-private theorem lkDecChildrenSteps_len_le {H_persist : LkPersistMap}
+theorem lkDecChildrenSteps_len_le {H_persist : LkPersistMap}
     {H H' Hq Hq' : LkHeapMap} {Q Q' cs : List (BitVec 64)}
     (h : lkDecChildrenSteps H_persist H Q Hq cs = some (H', Q', Hq')) : Q.length ≤ Q'.length := by
   induction cs generalizing H Q Hq with
@@ -212,7 +61,7 @@ private theorem lkDecChildrenSteps_len_le {H_persist : LkPersistMap}
                 (simp only [Option.some.injEq, Prod.mk.injEq] at h1
                  rcases h1 with ⟨_, rfl, _⟩; simp at hle2 ⊢; omega)
 
-private theorem lkDecChildStep_disj {H_heap H_queued H_heap' H_queued' : LkHeapMap}
+theorem lkDecChildStep_disj {H_heap H_queued H_heap' H_queued' : LkHeapMap}
     {H_persist : LkPersistMap} {Q Q' : List (BitVec 64)} {c : BitVec 64}
     (hdisj : ∀ p, H_heap p = none ∨ H_persist p = none)
     (hstep : lkDecChildStep H_heap H_queued H_persist Q c = some (H_heap', Q', H_queued')) :
@@ -234,7 +83,7 @@ private theorem lkDecChildStep_disj {H_heap H_queued H_heap' H_queued' : LkHeapM
           · unfold LkHeapMap.decSharedAt; rw [hH]; dsimp only
             rw [lkHeapMap_insert_ne _ hpc]; exact hdisj p
 
-private theorem lkDecChildrenSteps_disj {H_heap H_queued H_heap' H_queued' : LkHeapMap}
+theorem lkDecChildrenSteps_disj {H_heap H_queued H_heap' H_queued' : LkHeapMap}
     {H_persist : LkPersistMap} {Q Q' cs : List (BitVec 64)}
     (hdisj : ∀ p, H_heap p = none ∨ H_persist p = none)
     (hsteps : lkDecChildrenSteps H_persist H_heap Q H_queued cs = some (H_heap', Q', H_queued')) :
@@ -249,7 +98,7 @@ private theorem lkDecChildrenSteps_disj {H_heap H_queued H_heap' H_queued' : LkH
       | some s => rw [h1] at hsteps; rcases s with ⟨H1, Q1, Hq1⟩
                   exact ih (lkDecChildStep_disj hdisj h1) hsteps
 
-private theorem lkExtraLiveOfObj_iff (p : BitVec 64) (o : LkHeapObj) (q : BitVec 64) :
+theorem lkExtraLiveOfObj_iff (p : BitVec 64) (o : LkHeapObj) (q : BitVec 64) :
     (∃ c, lkExtraLiveOfObj p o q = some c) ↔ (q = p ∨ ∃ lc, o.pay.mpzBuf? = some (q, lc)) := by
   unfold lkExtraLiveOfObj
   cases hmb : o.pay.mpzBuf? with
@@ -261,7 +110,7 @@ private theorem lkExtraLiveOfObj_iff (p : BitVec 64) (o : LkHeapObj) (q : BitVec
         · subst hqp; simp [AllocMap.insert_ne _ hqm, AllocMap.insert_self]
         · simp [AllocMap.insert_ne _ hqm, AllocMap.empty, hqp, Ne.symm hqm]
 
-private theorem lkExtraLiveOfObj_live {p : BitVec 64} {o : LkHeapObj} {live : AllocMap}
+theorem lkExtraLiveOfObj_live {p : BitVec 64} {o : LkHeapObj} {live : AllocMap}
     (hp : live p = some o.cap)
     (hmpz : ∀ d l, o.pay.mpzBuf? = some (d, l) → live d = some l)
     {q : BitVec 64} {c : Nat} (hq : lkExtraLiveOfObj p o q = some c) : live q = some c := by
@@ -281,7 +130,7 @@ private theorem lkExtraLiveOfObj_live {p : BitVec 64} {o : LkHeapObj} {live : Al
         · subst hqp; rw [AllocMap.insert_self, Option.some.injEq] at hq; subst hq; exact hp
         · rw [AllocMap.insert_ne _ hqp] at hq; simp [AllocMap.empty] at hq
 
-private theorem lkZone_pop_live_iff {A A' B : List (BitVec 64)} {HA HB : LkHeapMap}
+theorem lkZone_pop_live_iff {A A' B : List (BitVec 64)} {HA HB : LkHeapMap}
     {x q : BitVec 64} {ox : LkHeapObj} {P_ds : Prop}
     (hAx : ∀ r, r ∈ A ↔ r = x ∨ r ∈ A') (hHx : HA x = some ox) :
     (q ∈ A ∨ q ∈ B ∨ P_ds ∨ False ∨
@@ -319,7 +168,7 @@ private theorem lkZone_pop_live_iff {A A' B : List (BitVec 64)} {HA HB : LkHeapM
       · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨r, o, lc, Or.inr hB, hmb⟩)))
 
 /-- Packaged pure witnesses & invariants of `LkZoneCoreInv` for concise repacking. -/
-private structure LkZoneCoreData (rt : BitVec 64) (H_heap : LkHeapMap) (Q : List (BitVec 64))
+structure LkZoneCoreData (rt : BitVec 64) (H_heap : LkHeapMap) (Q : List (BitVec 64))
     (H_queued : LkHeapMap) (extraObjs : Nat) (extraLive : AllocMap) (minCap : Nat) where
   regs : List RegionEntry
   live : AllocMap
@@ -348,13 +197,13 @@ private structure LkZoneCoreData (rt : BitVec 64) (H_heap : LkHeapMap) (Q : List
     (p ∈ addrs ∨ p ∈ Q ∨ (0 < rm.delCap ∧ p = rm.delStack) ∨ (∃ c, extraLive p = some c) ∨
      ∃ q o lcap, (H_heap q = some o ∨ H_queued q = some o) ∧ o.pay.mpzBuf? = some (p, lcap))
 
-private abbrev LkZoneCoreData.mem {rt H_heap Q H_queued extraObjs extraLive minCap}
+abbrev LkZoneCoreData.mem {rt H_heap Q H_queued extraObjs extraLive minCap}
     (w : LkZoneCoreData rt H_heap Q H_queued extraObjs extraLive minCap) : Mem 64 → Prop :=
   MultiHeapInv rt w.regs w.live ⋆ lkRtMetaMem rt w.rm ⋆
   lkDelStackMem w.rm Q w.dsRest w.dsCapBytes ⋆ lkHeapObjsMem H_heap w.addrs ⋆
   lkHeapObjsMem H_queued Q
 
-private theorem lkZoneCore_unpack {rt H_heap Q H_queued extraObjs extraLive minCap F m}
+theorem lkZoneCore_unpack {rt H_heap Q H_queued extraObjs extraLive minCap F m}
     (hm : (LkZoneCoreInv rt H_heap Q H_queued extraObjs extraLive minCap ⋆ F) m) :
     ∃ w : LkZoneCoreData rt H_heap Q H_queued extraObjs extraLive minCap, (w.mem ⋆ F) m := by
   obtain ⟨m1, m2, hu, hd, ⟨regs, live, rm, addrs, dsRest, dsCapBytes, h1, h2, h3, h4, h5, h6, h7,
@@ -362,7 +211,7 @@ private theorem lkZoneCore_unpack {rt H_heap Q H_queued extraObjs extraLive minC
   exact ⟨⟨regs, live, rm, addrs, dsRest, dsCapBytes, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11,
     h12, h13, h14⟩, sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hF⟩⟩
 
-private theorem lkZoneCore_pack {rt H_heap Q H_queued extraObjs extraLive minCap F m}
+theorem lkZoneCore_pack {rt H_heap Q H_queued extraObjs extraLive minCap F m}
     (w : LkZoneCoreData rt H_heap Q H_queued extraObjs extraLive minCap)
     (hm : (w.mem ⋆ F) m) :
     (LkZoneCoreInv rt H_heap Q H_queued extraObjs extraLive minCap ⋆ F) m := by
@@ -371,7 +220,7 @@ private theorem lkZoneCore_pack {rt H_heap Q H_queued extraObjs extraLive minCap
     w.qnd, w.disjHQ, w.domH, w.domQ, w.delLen, w.delLe, w.hMinCap, w.liveObjs, w.cap0, w.capPos,
     w.extra, w.objWf, w.liveDom, hm1⟩, hF⟩
 
-private theorem lkHeapZoneInv_to_core {rt : BitVec 64} {H_heap : LkHeapMap} {m : Mem 64}
+theorem lkHeapZoneInv_to_core {rt : BitVec 64} {H_heap : LkHeapMap} {m : Mem 64}
     {F : Mem 64 → Prop} {minCap : Nat}
     (hm : (LkHeapZoneInv rt H_heap [] LkHeapMap.empty ⋆ F) m) (hcap : LkHasDelCap rt minCap m) :
     (LkZoneCoreInv rt H_heap [] LkHeapMap.empty 0 AllocMap.empty minCap ⋆ F) m := by
@@ -397,7 +246,7 @@ private theorem lkHeapZoneInv_to_core {rt : BitVec 64} {H_heap : LkHeapMap} {m :
     fun _ _ h => by simp [AllocMap.empty] at h, hobjWf,
     fun p => by rw [hliveDom p]; simp [AllocMap.empty]⟩ (sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hF⟩)
 
-private theorem lkCore_to_heapZoneInv {rt : BitVec 64} {H_heap : LkHeapMap} {minCap : Nat}
+theorem lkCore_to_heapZoneInv {rt : BitVec 64} {H_heap : LkHeapMap} {minCap : Nat}
     {m : Mem 64} {F : Mem 64 → Prop}
     (hm : (LkZoneCoreInv rt H_heap [] LkHeapMap.empty 0 AllocMap.empty minCap ⋆ F) m) :
     (LkHeapZoneInv rt H_heap [] LkHeapMap.empty ⋆ F) m := by
@@ -406,7 +255,7 @@ private theorem lkCore_to_heapZoneInv {rt : BitVec 64} {H_heap : LkHeapMap} {min
     w.qnd, w.disjHQ, w.domH, w.domQ, w.delLen, w.delLe, by simpa using w.liveObjs, w.cap0,
     w.capPos, w.objWf, fun p => by rw [w.liveDom p]; simp [AllocMap.empty], hm1⟩, hF⟩
 
-private theorem lkZoneCore_disjoint_of_region {rt p : BitVec 64} {cap extraObjs minCap : Nat}
+theorem lkZoneCore_disjoint_of_region {rt p : BitVec 64} {cap extraObjs minCap : Nat}
     {H_heap H_queued : LkHeapMap} {Q : List (BitVec 64)} {extraLive : AllocMap}
     {F : Mem 64 → Prop} {m : Mem 64}
     (w : LkZoneCoreData rt H_heap Q H_queued extraObjs extraLive minCap)
@@ -448,7 +297,7 @@ private theorem lkZoneCore_disjoint_of_region {rt p : BitVec 64} {cap extraObjs 
           ((w.domQ q).mp ⟨o, hQq⟩) hQq hmb hlc_pos)) rfl
 
 /-- Shared helper: update header of `c ∈ dom(H_heap)` inside `LkZoneCoreInv` in place. -/
-private theorem lkZoneCore_update_hdr {rt c : BitVec 64} {eo : LkHeapObj} {hdr' : LeanObjHdr}
+theorem lkZoneCore_update_hdr {rt c : BitVec 64} {eo : LkHeapObj} {hdr' : LeanObjHdr}
     {H_heap H_queued : LkHeapMap} {Q : List (BitVec 64)} {extraObjs minCap : Nat}
     {extraLive : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
     (hHc : H_heap c = some eo) (hrc' : hdr'.rc ≠ 0#32)
@@ -514,7 +363,7 @@ private theorem lkZoneCore_update_hdr {rt c : BitVec 64} {eo : LkHeapObj} {hdr' 
   unfold LkHeapObj.atPtr; rw [← hcongr]; sep_ac hm'
 
 /-- After `c0_mheap_free` erases `(p, cap)` from `w.live`, re-pack `LkZoneCoreInv`. -/
-private theorem lkZoneCore_erase_extra {rt p : BitVec 64} {cap extraObjs extraObjs' minCap : Nat}
+theorem lkZoneCore_erase_extra {rt p : BitVec 64} {cap extraObjs extraObjs' minCap : Nat}
     {regs' : List RegionEntry} {extraLive' : AllocMap} {rm' : LkRtMeta}
     {H_heap H_queued : LkHeapMap} {Q : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
     (w : LkZoneCoreData rt H_heap Q H_queued extraObjs (AllocMap.insert extraLive' p cap) minCap)
@@ -562,8 +411,6 @@ private theorem lkZoneCore_erase_extra {rt p : BitVec 64} {cap extraObjs extraOb
           · exact absurd rfl (hextra_sub q c h4).1
           · exact False.elim (hp_notMpz r o lc hro hmb)
         · rw [AllocMap.erase_ne _ hqp, w.liveDom q]; simp only [AllocMap.insert_ne _ hqp] } hm
-
-public section
 
 /-- Any memory satisfying `LkTwoZoneInv rt H_heap H_persist ⋆ F` satisfies `LkHasDelCap rt 0 m`. -/
 theorem LkTwoZoneInv.hasDelCap_zero {rt : BitVec 64} {H_heap : LkHeapMap}
@@ -1222,22 +1069,31 @@ theorem lk_dec_child_wp (Γ : Env) (hDelPush : Γ.Has "lk_del_push" lkDelPushSpe
               rcases hstep with ⟨rfl, rfl, rfl⟩
               have hq_lt_cap : Q.length < w.rm.delCap := by
                 have := w.hMinCap; simp at hQ'le; omega
-              have hpush : wp Γ Qpost X
-                  (Expr.call (as := [i64, i64]) (bs := [i64]) "lk_del_push"
-                    (Arg.var rt, Arg.var c, ()) fun r => Expr.ret (Arg.var r.fst, ())) m := by
-                apply wp_call_of_spec; apply hDelPush; dsimp only [vals, Arg.val, lkDelPushSpec]
-                refine ⟨w.regs, w.live, w.rm, Q, w.dsRest, w.dsCapBytes,
-                  eo.atPtr c ⋆ lkHeapObjsMem H_heap (w.addrs.erase c) ⋆ lkHeapObjsMem H_queued Q ⋆
-                  LkPersistMem H_persist ⋆ R, w.delLen, w.delLe, w.cap0, w.capPos, ?_, ?_⟩
-                · unfold LkHeapObj.atPtr
-                  change (MultiHeapInv rt w.regs w.live ⋆ lkRtMetaMem rt w.rm ⋆
-                    lkDelStackMem w.rm Q w.dsRest w.dsCapBytes ⋆
-                    ((cell64 c eo.hdr.toWord ⋆ eo.pay.atPtr c eo.cap) ⋆
-                      lkHeapObjsMem H_heap (w.addrs.erase c) ⋆ lkHeapObjsMem H_queued Q ⋆
-                      LkPersistMem H_persist ⋆ R)) m
-                  sep_ac hm_c
-                · rw [ite_eq_left hq_lt_cap]; intro m1 hm1
-                  sym => fsteps; tactic =>
+              unfold lkRcIsLastRef lkRcLastMt at hlast
+              simp only [Bool.or_eq_true, beq_iff_eq] at hlast
+              sym => fsteps_nogrp; ftactic =>
+                refine wp_join_group (fun _ m' => m' = m) ?_ ?_
+                · intro _J _ m' hm_eq; subst hm_eq; dsimp only [Blocks.get]
+                  refine wp_join_group (fun _ m2 =>
+                    (LkZoneCoreInv rt (LkHeapMap.erase H_heap c) (Q ++ [c])
+                       (LkHeapMap.insert H_queued c eo) extraObjs extraLive minCap ⋆
+                     LkPersistMem H_persist ⋆ R) m2)
+                    (fun _ _ m2 hm2 => hPost m2 hm2)
+                    fun J hJ => ?_
+                  apply wp_call_of_spec; apply hDelPush; dsimp only [vals, Arg.val, lkDelPushSpec]
+                  refine ⟨w.regs, w.live, w.rm, Q, w.dsRest, w.dsCapBytes,
+                    eo.atPtr c ⋆ lkHeapObjsMem H_heap (w.addrs.erase c) ⋆ lkHeapObjsMem H_queued Q ⋆
+                    LkPersistMem H_persist ⋆ R, w.delLen, w.delLe, w.cap0, w.capPos, ?_, ?_⟩
+                  · unfold LkHeapObj.atPtr
+                    change (MultiHeapInv rt w.regs w.live ⋆ lkRtMetaMem rt w.rm ⋆
+                      lkDelStackMem w.rm Q w.dsRest w.dsCapBytes ⋆
+                      ((cell64 c eo.hdr.toWord ⋆ eo.pay.atPtr c eo.cap) ⋆
+                        lkHeapObjsMem H_heap (w.addrs.erase c) ⋆ lkHeapObjsMem H_queued Q ⋆
+                        LkPersistMem H_persist ⋆ R)) _
+                    sep_ac hm_c
+                  · rw [ite_eq_left hq_lt_cap]; intro m1 hm1
+                    refine FC.Head.head_wp_cmp_eq rfl rfl
+                      ⟨fun ht => absurd ht (by decide), fun _ => hJ () m1 ?_⟩
                     have hc_notQ : c ∉ Q := fun hmemQ => by
                       obtain ⟨_, hq⟩ := (w.domQ c).mpr hmemQ
                       rcases w.disjHQ c with h1 | h2
@@ -1314,28 +1170,24 @@ theorem lk_dec_child_wp (Γ : Env) (hDelPush : Γ.Has "lk_del_push" lkDelPushSpe
                     dsimp only [LkZoneCoreData.mem, w']
                     rw [lkHeapObjsMem_append_singleton _ Q c (lkHeapMap_insert_self _ c eo),
                       ← hcongrH, ← hcongrQ]; sep_ac hm1
-              unfold lkRcIsLastRef lkRcLastMt at hlast
-              simp only [Bool.or_eq_true, beq_iff_eq] at hlast
-              sym => fsteps_nogrp; ftactic =>
-                refine wp_join_group (fun _ m' => m' = m) (fun _ _ _ hm' => hm' ▸ hpush)
-                  fun J hJ => ?_
-                rcases hlast with hrc1 | hrcM1
-                · have hrc_eq1 : (eo.hdr.toWord &&& 0xFFFFFFFF#64 == 1#64) = true := by
-                    simp [hlow, hrc1]
-                  exact FC.Head.head_wp_cmp_eq rfl rfl
-                    ⟨fun _ => hJ () m rfl, fun hf => absurd (hrc_eq1.symm.trans hf) (by decide)⟩
-                · have hrc_ne1 : (eo.hdr.toWord &&& 0xFFFFFFFF#64 == 1#64) = false := by
-                    simp only [beq_eq_false_iff_ne]
-                    intro h1; have htn1 := congrArg BitVec.toNat h1
-                    rw [hrc_tn, hrcM1] at htn1
-                    exact absurd htn1 (by decide)
-                  have hrc_eqM1 : (eo.hdr.toWord &&& 0xFFFFFFFF#64 == 0xFFFFFFFF#64) = true := by
-                    simp [hlow, hrcM1]
-                  exact FC.Head.head_wp_cmp_eq rfl rfl
-                    ⟨fun ht => absurd (ht.symm.trans hrc_ne1) (by decide),
-                     fun _ => FC.Head.head_wp_cmp_eq rfl rfl
-                       ⟨fun _ => hJ () m rfl,
-                        fun hf => absurd (hrc_eqM1.symm.trans hf) (by decide)⟩⟩
+                · intro J hJ
+                  rcases hlast with hrc1 | hrcM1
+                  · have hrc_eq1 : (eo.hdr.toWord &&& 0xFFFFFFFF#64 == 1#64) = true := by
+                      simp [hlow, hrc1]
+                    exact FC.Head.head_wp_cmp_eq rfl rfl
+                      ⟨fun _ => hJ () m rfl, fun hf => absurd (hrc_eq1.symm.trans hf) (by decide)⟩
+                  · have hrc_ne1 : (eo.hdr.toWord &&& 0xFFFFFFFF#64 == 1#64) = false := by
+                      simp only [beq_eq_false_iff_ne]
+                      intro h1; have htn1 := congrArg BitVec.toNat h1
+                      rw [hrc_tn, hrcM1] at htn1
+                      exact absurd htn1 (by decide)
+                    have hrc_eqM1 : (eo.hdr.toWord &&& 0xFFFFFFFF#64 == 0xFFFFFFFF#64) = true := by
+                      simp [hlow, hrcM1]
+                    exact FC.Head.head_wp_cmp_eq rfl rfl
+                      ⟨fun ht => absurd (ht.symm.trans hrc_ne1) (by decide),
+                       fun _ => FC.Head.head_wp_cmp_eq rfl rfl
+                         ⟨fun _ => hJ () m rfl,
+                          fun hf => absurd (hrc_eqM1.symm.trans hf) (by decide)⟩⟩
             · rw [ite_eq_right hlast] at hstep
               simp only [Option.some.injEq, Prod.mk.injEq] at hstep
               rcases hstep with ⟨rfl, rfl, rfl⟩
@@ -1406,9 +1258,7 @@ theorem lk_dec_child_wp (Γ : Env) (hDelPush : Γ.Has "lk_del_push" lkDelPushSpe
                         simp [LkHeapMap.decSharedAt, hHc]]
                     exact sep_cast (hRe m1 hm1') (by ac_rfl)
 
-end
-
-private theorem lk_drop_finish_pay {rt cur : BitVec 64} {hdr : LeanObjHdr} {cap : Nat}
+theorem lk_drop_finish_pay {rt cur : BitVec 64} {hdr : LeanObjHdr} {cap : Nat}
     {pay : LkObjPayload} {H_heap' H_queued' : LkHeapMap} {H_persist : LkPersistMap}
     {Q' : List (BitVec 64)} {minCap : Nat} {R : Mem 64 → Prop} {m' : Mem 64}
     (hwf : pay.Wf hdr cap) (hno : pay.mpzBuf? = none)
@@ -1424,7 +1274,7 @@ private theorem lk_drop_finish_pay {rt cur : BitVec 64} {hdr : LeanObjHdr} {cap 
         LeanObjHdr.bytesRep.atPtr cur hdr ⋆ LkPersistMem H_persist ⋆ R)) m')
   sep_ac hm_reg
 
-private theorem lk_drop_children_leaf_aux {Γ : Env} {rt cur : BitVec 64} {o_cur : LkHeapObj}
+theorem lk_drop_children_leaf_aux {Γ : Env} {rt cur : BitVec 64} {o_cur : LkHeapObj}
     {H_heap H_queued : LkHeapMap} {H_persist : LkPersistMap} {Q : List (BitVec 64)}
     {minCap : Nat} {R : Mem 64 → Prop} {m : Mem 64} {Qpost : Post [i64]} {X : XPost}
     (hwf : o_cur.pay.Wf o_cur.hdr o_cur.cap) (hno : o_cur.pay.mpzBuf? = none)
@@ -1449,7 +1299,7 @@ private theorem lk_drop_children_leaf_aux {Γ : Env} {rt cur : BitVec 64} {o_cur
     sep_ac hm
   sym => fsteps; tactic => exact lk_drop_finish_pay hwf hno (by sep_ac hm)
 
-private theorem list_drop_set_eq {α : Type} {xs : List α} {i : Nat} {v : α} :
+theorem list_drop_set_eq {α : Type} {xs : List α} {i : Nat} {v : α} :
     (xs.set i v).drop (i + 1) = xs.drop (i + 1) := by
   apply List.ext_getElem
   · simp
@@ -1558,7 +1408,7 @@ private theorem lk_drop_children_loop_aux {Γ : Env}
     exact FC.Head.head_wp_cmp_ult rfl rfl ⟨fun ht => absurd (ht.symm.trans hult) (by decide),
       fun _ => hDone xs m1 hxs_len (sep_cast hm1 (by ac_rfl))⟩
 
-private theorem lk_drop_children_mpz_aux {Γ : Env}
+theorem lk_drop_children_mpz_aux {Γ : Env}
     (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec)
     {rt cur : BitVec 64} {o_cur : LkHeapObj} {mpAlloc mpSize : BitVec 32} {mpD : BitVec 64}
     {limbs : List (BitVec 64)} {limbCap : Nat} {H_heap H_queued : LkHeapMap}
@@ -1567,7 +1417,7 @@ private theorem lk_drop_children_mpz_aux {Γ : Env}
     (hpay : o_cur.pay = .mpz mpAlloc mpSize mpD limbs limbCap)
     (htag_eq2 : o_cur.hdr.tag.toNat = 250) (hcap_le : 24 ≤ o_cur.cap)
     (hcap_fit : o_cur.cap ≤ 2 ^ 64)
-    (hmpNe : mpD ≠ 0#64 → mpSize.toNat = limbs.length ∧ limbs.length ≤ mpAlloc.toNat ∧
+    (hmpNe : mpD ≠ 0#64 → mpSize.toInt.natAbs = limbs.length ∧ limbs.length ≤ mpAlloc.toNat ∧
       limbs.length * 8 ≤ limbCap ∧ limbCap ≤ 2 ^ 64)
     (hmpzNe : ∀ d l, o_cur.pay.mpzBuf? = some (d, l) → d ≠ 0#64 ∧ d ≠ cur)
     (htag_tn : ((o_cur.hdr.toWord >>> (56 : BitVec 64)) &&& 255#64).toNat = o_cur.hdr.tag.toNat)
@@ -1709,8 +1559,6 @@ private theorem lk_drop_children_mpz_aux {Γ : Env}
             · rw [AllocMap.insert_ne _ hqcur] at hqc; simp [AllocMap.empty] at hqc)
           hdisj_mpD (sep_cast hm2_reg (by ac_rfl))
         sep_ac hres
-
-public section
 
 /-- WP soundness proof for `lk_drop_children` against `lkDropChildrenSpec` covering all 11 upstream
 `lean.h` payload tags. -/

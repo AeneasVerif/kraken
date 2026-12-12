@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 public import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDecOom
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsContainers
 public import LeanQbe.T.Native.Portable
@@ -50,34 +51,16 @@ import Kraken.Separation
 /-!
 # Closed Whole-Module Certificate for `LK-2a` `LeanObj` Runtime & Containers (`Runtime/Cert.lean`)
 
-Assembles the closed whole-module soundness certificate for `lkRuntimeCertMod` (`109` acyclic
-C0/C++0 functions, `0` externs, `0` exits, `XPost := False`, `<= std3`, `0` ISA imports,
-`0` `BiPool` / `LeanNat` dependencies):
-- `35` `C0MultiHeap` growable slab+buddy allocator functions (`c0MultiHeapCert`),
-- `30` `LeanObj` core runtime functions: full 5-band sequential `lean.h` v4.37.0 RC semantics
-  (persistent `0`, ST `[1, 2^31 - 1]` + freeze `LK_RC_STUCK_ST = 0x80010000u`, sticky-frozen
-  `[2^31, LK_RC_STICKY]`, sticky-drop `(LK_RC_STICKY, LK_RC_STICKY_DROP]`, and active MT
-  `[0xA0000001, 0xFFFFFFFF]`), two-zone `H_heap ∪ H_persist` iterative `del_stack` drop,
-  composable `lk_rt_reserve_del_stack`, `lk_alloc_ctor`, `lk_ctor_set_tag`, and accessors,
-- `10` direct raw-limb `LkMpz` (`24B`, `m_tag = 250`) functions (`LK_MAX_SMALL_NAT = 2^63 - 1`,
-  zero-copy `lk_finish_mpz_limbs`, allocation-free aliasing-safe `lk_nat_beq`/`lk_nat_ble`,
-  direct raw-limb `lk_mpz_add_u64`/`lk_mpz_add_mpz`/`lk_nat_succ`/`lk_nat_add`),
-- `34` container & RAII functions: `6` `ObjectRef` (`object_ref` + `scoped_obj_ref`), `5` `LkU64Buf`
-  (inline + heap spill/grow `lk_buf8_push`; C++0 templates `lean::buffer<T, N>` / `obj_buffer<N>`
-  are execution-verified in `Lk2aLeanObjRuntimeTest`), `7` persistent `RbMap` (incl. `lk_rb_mk_node`
-  with OOM cleanup), `7` `HashMap` (incl. `lk_hash_pair`, `lk_hmap_find` null-safety,
-  `lk_hmap_get_or`, `lk_hmap_erase`), `4` `LkPtrPairSet` (incl. `lk_pset_clear`,
-  `lk_pset_contains`),
-  and `5` `LkReplaceCache16` (100%: `init`, `slot`, `lookup`, `insert`, `clear`).
-
-Exports:
-- `lkRuntimeCert : SegCert [] lkRuntimeCertMod.fns lkRuntimeCertSpecs`
-- `lkRuntimeCertEnv`, `lkRuntimeCertEnv_sat`, `lkRuntimeCertMod_moduleOk`,
-  `lkRuntimeCertMod_fn_sound`
-- Closed `<fn>_sound` corollaries and concrete `Mem 64` non-vacuity witnesses
-- Shared arch-free native `QbeUnit`s (`lk2aRcUnit`, `lk2aBridgeUnit`) derived directly from
-  `lkRuntimeCertMod_moduleOk` for SysV x86-64 and AAPCS64 ARM64 `byteSem` realization
-- `#assert_std3` axiom hygiene guards on every exported theorem.
+Closed whole-module soundness certificate for `lkRuntimeCertMod` (`109` acyclic C0/C++0 fns,
+`0` externs, `0` exits, `XPost := False`, `<= std3`, `0` ISA imports, `0` `BiPool`/`LeanNat`):
+- `35` `C0MultiHeap` growable slab+buddy allocator fns (`c0MultiHeapCert`),
+- `30` `LeanObj` core runtime fns: 5-band sequential `lean.h` v4.37.0 RC semantics, two-zone
+  `H_heap ∪ H_persist` iterative `del_stack` drop (exact `lkDecSpec` + unconditional OOM
+  sticky-freeze `lkDecUncondSpec`), `lk_rt_reserve_del_stack`, `lk_alloc_ctor`, accessors,
+- `10` direct raw-limb `LkMpz` (`24B`, `m_tag = 250`, `LK_MAX_SMALL_NAT = 2^63 - 1`) fns,
+- `34` container & RAII fns (`ObjectRef`, `LkU64Buf`, `RbMap`, `HashMap`, `PtrPairSet`,
+  `LkReplaceCache16`), plus shared arch-free native `QbeUnit`s (`lk2aRcUnit`, `lk2aBridgeUnit`)
+  and exhaustive `<= std3` axiom hygiene guards.
 -/
 
 set_option autoImplicit false
@@ -97,6 +80,7 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.RbMap LeanQbe.T.Examples.LeanKernel.R
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDecOom
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsContainers
 open scoped LeanQbe.T.FC
@@ -862,9 +846,9 @@ public section
   , ⟨"lk_inc", [i64], [], lkIncSpec, false⟩
   , ⟨"lk_dec_ref_inline", [i64], [], lkDecRefInlineSpec, false⟩
   , ⟨"lk_del_push", [i64, i64], [i64], lkDelPushSpec, false⟩
-  , ⟨"lk_dec_child", [i64, i64], [i64], lkDecChildSpec, false⟩
-  , ⟨"lk_drop_children", [i64, i64], [i64], lkDropChildrenSpec, false⟩
-  , ⟨"lk_dec", [i64, i64], [i32], lkDecSpec, false⟩
+  , ⟨"lk_dec_child", [i64, i64], [i64], lkDecChildFullSpec, false⟩
+  , ⟨"lk_drop_children", [i64, i64], [i64], lkDropChildrenFullSpec, false⟩
+  , ⟨"lk_dec", [i64, i64], [i32], lkDecFullSpec, false⟩
   , ⟨"lk_alloc_ctor", [i64, i32, i32, i32], [i64], lkAllocCtorSpec, false⟩
   , ⟨"lk_ctor_set_tag", [i64, i32], [], lkCtorSetTagSpec, false⟩
   , ⟨"lk_ctor_get", [i64, i32], [i64], lkCtorGetSpec, false⟩
@@ -997,8 +981,8 @@ theorem lkLeanObjSegCert : SegCert multiHeapSpecs lkLeanObjCert_fns lkLeanObjCer
   have hRealloc := has_c0_mheap_realloc hMh.right
   have hIncN : Γ.Has "lk_inc_n" lkIncNSpec := has_of_sat_mem hOwn (by mem_spec)
   have hDelPush : Γ.Has "lk_del_push" lkDelPushSpec := has_of_sat_mem hOwn (by mem_spec)
-  have hDecChild : Γ.Has "lk_dec_child" lkDecChildSpec := has_of_sat_mem hOwn (by mem_spec)
-  have hDropChildren : Γ.Has "lk_drop_children" lkDropChildrenSpec :=
+  have hDecChild : Γ.Has "lk_dec_child" lkDecChildFullSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hDropChildren : Γ.Has "lk_drop_children" lkDropChildrenFullSpec :=
     has_of_sat_mem hOwn (by mem_spec)
   simp only [TableImpl, lkLeanObjCert_fns, lkLeanObjCertSpecs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, lk_rt_init_wp Γ hInit⟩,
@@ -1012,9 +996,9 @@ theorem lkLeanObjSegCert : SegCert multiHeapSpecs lkLeanObjCert_fns lkLeanObjCer
     ⟨⟨rfl, rfl, rfl⟩, lk_is_mt_or_sticky_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_set_non_heap_header_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_inc_n_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_inc_wp Γ hIncN⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_dec_ref_inline_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_del_push_wp Γ hRealloc⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_dec_child_wp Γ hDelPush⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_drop_children_wp Γ hDecChild hFree⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_dec_wp Γ hDropChildren hFree⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_dec_child_full_wp Γ hDelPush⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_drop_children_full_wp Γ hDecChild hFree⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_dec_full_wp Γ hDropChildren hFree⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_alloc_ctor_wp Γ hMalloc⟩, ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_tag_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_get_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_get_uint64_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_uint64_wp Γ⟩,
@@ -1050,7 +1034,8 @@ theorem lkContainersSegCert :
   have hTag : Γ.Has "lk_obj_tag" lkObjTagSpec := has_of_sat_mem hObj (by mem_spec)
   have hInc : Γ.Has "lk_inc" lkIncSpec := has_of_sat_mem hObj (by mem_spec)
   have hDecInl : Γ.Has "lk_dec_ref_inline" lkDecRefInlineSpec := has_of_sat_mem hObj (by mem_spec)
-  have hDec : Γ.Has "lk_dec" lkDecSpec := has_of_sat_mem hObj (by mem_spec)
+  have hDecFull : Γ.Has "lk_dec" lkDecFullSpec := has_of_sat_mem hObj (by mem_spec)
+  have hDec : Γ.Has "lk_dec" lkDecSpec := fun xs m Q X h => hDecFull xs m Q X (Or.inl h)
   have hAllocCtor : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec := has_of_sat_mem hObj (by mem_spec)
   have hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec := has_of_sat_mem hObj (by mem_spec)
   have hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec := has_of_sat_mem hObj (by mem_spec)
@@ -1237,7 +1222,12 @@ theorem lk_dec_ref_inline_sound :
   lk_dec_ref_inline_wp lkRuntimeCertEnv
 theorem lk_dec_sound :
     ∀ xs m Q X, lkDecSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_dec.body xs m Q X :=
-  lk_dec_wp lkRuntimeCertEnv (env_has_obj (by mem_spec)) (has_c0_mheap_free env_sat_all.1.right)
+  fun xs m Q X h => lk_dec_full_wp lkRuntimeCertEnv (env_has_obj (by mem_spec))
+    (has_c0_mheap_free env_sat_all.1.right) xs m Q X (Or.inl h)
+theorem lk_dec_uncond_sound :
+    ∀ xs m Q X, lkDecUncondSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_dec.body xs m Q X :=
+  fun xs m Q X h => lk_dec_full_wp lkRuntimeCertEnv (env_has_obj (by mem_spec))
+    (has_c0_mheap_free env_sat_all.1.right) xs m Q X (Or.inr h)
 theorem lk_inc_n_twoZone_sound (rt p n : BitVec 64)
     (H_heap : LkHeapMap) (H_persist : LkPersistMap) (F : Mem 64 → Prop)
     (m : Mem 64) (Q : Post []) (X : XPost)
@@ -1302,11 +1292,13 @@ theorem lk_objref_nrvo_make_sound :
     ∀ xs m Q X, lkObjrefNrvoMakeSpec xs m Q X →
       Func.wp lkRuntimeCertEnv lk_objref_nrvo_make.body xs m Q X :=
   lk_objref_nrvo_make_wp lkRuntimeCertEnv (env_has_obj (by mem_spec)) (env_has_cont (by mem_spec))
+private theorem env_has_dec : lkRuntimeCertEnv.Has "lk_dec" lkDecSpec :=
+  fun xs m Q X h => env_has_obj (by mem_spec) xs m Q X (Or.inl h)
+
 theorem lk_scoped_objref_outlive_sound :
     ∀ xs m Q X, lkScopedObjrefOutliveSpec xs m Q X →
       Func.wp lkRuntimeCertEnv lk_scoped_objref_outlive.body xs m Q X :=
-  lk_scoped_objref_outlive_wp lkRuntimeCertEnv (env_has_obj (by mem_spec))
-    (env_has_obj (by mem_spec))
+  lk_scoped_objref_outlive_wp lkRuntimeCertEnv (env_has_obj (by mem_spec)) env_has_dec
 theorem lk_buf8_init_sound :
     ∀ xs m Q X, lkBuf8InitSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_buf8_init.body xs m Q X :=
   lk_buf8_init_wp lkRuntimeCertEnv
@@ -1327,7 +1319,7 @@ theorem lk_rb_is_empty_sound :
   lk_rb_is_empty_wp lkRuntimeCertEnv
 theorem lk_rb_mk_node_sound :
     ∀ xs m Q X, lkRbMkNodeSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_rb_mk_node.body xs m Q X :=
-  lk_rb_mk_node_wp lkRuntimeCertEnv (env_has_obj (by mem_spec)) (env_has_obj (by mem_spec))
+  lk_rb_mk_node_wp lkRuntimeCertEnv (env_has_obj (by mem_spec)) env_has_dec
     (env_has_obj (by mem_spec)) (env_has_obj (by mem_spec))
 theorem lk_rb_find_or_sound :
     ∀ xs m Q X, lkRbFindOrSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_rb_find_or.body xs m Q X :=
@@ -1369,11 +1361,11 @@ theorem lk_rcache16_insert_sound :
     ∀ xs m Q X, lkRcache16InsertSpec xs m Q X →
       Func.wp lkRuntimeCertEnv lk_rcache16_insert.body xs m Q X :=
   lk_rcache16_insert_wp lkRuntimeCertEnv (env_has_cont (by mem_spec)) (env_has_obj (by mem_spec))
-    (env_has_obj (by mem_spec))
+    env_has_dec
 theorem lk_rcache16_clear_sound :
     ∀ xs m Q X, lkRcache16ClearSpec xs m Q X →
       Func.wp lkRuntimeCertEnv lk_rcache16_clear.body xs m Q X :=
-  lk_rcache16_clear_wp lkRuntimeCertEnv (env_has_obj (by mem_spec))
+  lk_rcache16_clear_wp lkRuntimeCertEnv env_has_dec
 
 /-! ## 3. Concrete `Mem 64` Non-Vacuity Witnesses (`XPost := False`, `<= std3`) -/
 
@@ -2224,11 +2216,11 @@ private theorem lk2a_bridge_cont_native_wp (Γ : Env)
         have hMp_to_Nat : ∀ m0, eMp.atPtr mp m0 → LkNatMem mp (2 ^ 63) m0 := by
           intro m0 hx; unfold LkNatMem; rw [ite_eq_right (by unfold lkMaxSmallNat; omega)]
           exact ⟨eMp, 1#32, 1#32, arena + 208#64, [0x8000000000000000#64], 8, hmp_sc,
-            rfl, heMp_wf, hlim_ne0, by decide, by decide, by decide, by simp [limbsVal], hx⟩
+            rfl, heMp_wf, hlim_ne0, rfl, by decide, by decide, by decide, by simp [limbsVal], hx⟩
         have hMp2_to_Nat : ∀ m0, eMp2.atPtr mp2 m0 → LkNatMem mp2 (2 ^ 64 + 7) m0 := by
           intro m0 hx; unfold LkNatMem; rw [ite_eq_right (by unfold lkMaxSmallNat; omega)]
           exact ⟨eMp2, 2#32, 2#32, arena + 64#64, [7#64, 1#64], 16, hmp2_sc,
-            rfl, heMp2_wf, hlim2_ne0, by decide, by decide, by decide,
+            rfl, heMp2_wf, hlim2_ne0, rfl, by decide, by decide, by decide,
             by simp [limbsVal], hx⟩
         have hScIff : ∀ m0, emp m0 →
             LkNatMem (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64)) (2 ^ 63 - 1) m0 := by
@@ -2278,7 +2270,7 @@ private theorem lk2a_bridge_cont_native_wp (Γ : Env)
               change if isTaggedScalar mp = true then _ else _
               rw [ite_eq_right (by simp [hmp_sc])]
               refine ⟨eMp, 1#32, 1#32, arena + 208#64, [0x8000000000000000#64], 8,
-                Fmp, rfl, heMp_wf, hlim_ne0, by decide, by decide, heMp_at, ?_⟩
+                Fmp, rfl, heMp_wf, hlim_ne0, rfl, by decide, by decide, heMp_at, ?_⟩
               rw [show lkNatToU64Sat (limbsVal [0x8000000000000000#64]) =
                   0x8000000000000000#64 by decide]
               sym => fsteps_nogrp; ftactic =>
@@ -2287,7 +2279,7 @@ private theorem lk2a_bridge_cont_native_wp (Γ : Env)
                 change if isTaggedScalar mp2 = true then _ else _
                 rw [ite_eq_right (by simp [hmp2_sc])]
                 refine ⟨eMp2, 2#32, 2#32, arena + 64#64, [7#64, 1#64], 16,
-                  eMp.atPtr mp ⋆ Rrc0, rfl, heMp2_wf, hlim2_ne0, by decide, by decide,
+                  eMp.atPtr mp ⋆ Rrc0, rfl, heMp2_wf, hlim2_ne0, rfl, by decide, by decide,
                   by dsimp only [mp2] at heBoth_at ⊢; framecalc using heBoth_at, ?_⟩
                 rw [show lkNatToU64Sat (limbsVal [7#64, 1#64]) =
                     0xFFFFFFFFFFFFFFFF#64 by decide]

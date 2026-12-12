@@ -105,7 +105,7 @@ public section
   , ⟨"lk_unbox", [i64], [i64], lkUnboxSpec, false⟩
   , ⟨"lk_is_scalar", [i64], [i32], lkIsScalarSpec, false⟩
   , ⟨"lk_obj_tag", [i64], [i32], lkObjTagSpec, false⟩
-  , ⟨"lk_alloc_ctor", [i64, i32, i32, i32], [i64], lkAllocCtorSpec, false⟩
+  , ⟨"lk_alloc_ctor", [i64, i32, i32, i32], [i64], lkAllocCtorRegionSpec, false⟩
   , ⟨"lk_ctor_get", [i64, i32], [i64], lkCtorGetSpec, false⟩
   , ⟨"lk_ctor_set", [i64, i32, i64], [], lkCtorSetSpec, false⟩
   , ⟨"lk_ctor_get_uint8", [i64, i32], [i32], lkCtorGetU8Spec, false⟩
@@ -260,7 +260,7 @@ theorem lkEnvDeclSegCert :
   have hTag : Γ.Has "lk_obj_tag" lkObjTagSpec := has_of_sat_mem hObj (by
     dsimp only [lkEnvLeanObjSpecs]
     repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-  have hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec := has_of_sat_mem hObj (by
+  have hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec := has_of_sat_mem hObj (by
     dsimp only [lkEnvLeanObjSpecs]
     repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec := has_of_sat_mem hObj (by

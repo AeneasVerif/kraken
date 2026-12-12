@@ -489,10 +489,10 @@ theorem lk_expr_let_nondep_wp (Γ : Env)
 /-! ## 2. `Expr` Constructor WP Proofs (`lk_expr_mk_bvar`, `lk_expr_mk_app`) -/
 
 theorem lk_expr_mk_bvar_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
     ∀ xs m Q X, lkExprMkBVarSpec xs m Q X → Func.wp Γ lk_expr_mk_bvar.body xs m Q X := by
@@ -505,7 +505,7 @@ theorem lk_expr_mk_bvar_wp (Γ : Env)
       fsteps_nogrp
       ftactic =>
         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-        refine lkDecNonFreeSpec_mono hspec (fun _ m1 hQ1 => ?_)
+        refine lkDecCoreSpec_mono hspec (fun _ m1 hQ1 => ?_)
         sym => fsteps
   · rw [ite_eq_right hns] at hspec
     have hsc : isTaggedScalar idx = true := by cases h : isTaggedScalar idx <;> simp_all
@@ -554,7 +554,8 @@ theorem lk_expr_mk_bvar_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+                  apply wp_call_of_spec; apply hAlloc
+                  dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
                   rw [ite_eq_right
                     (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
                   refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
@@ -624,23 +625,12 @@ theorem lk_expr_mk_bvar_wp (Γ : Env)
                                 refine ⟨regs', cap, hgeom, hp_ne, hp_al, hp_ns, hal_le, hcap_ac,
                                   hnone, ?_⟩
                                 rw [← hdata_eq]; sep_ac hm4
-where
-  lkDecNonFreeSpec_mono {rt o : BitVec 64} {m : Mem 64}
-      {Q1 Q2 : Tup Val [i32] → Mem 64 → Prop} {X1 X2}
-      (h : lkDecNonFreeSpec (rt, o, ()) m Q1 X1) (himp : ∀ r m', Q1 r m' → Q2 r m') :
-      lkDecNonFreeSpec (rt, o, ()) m Q2 X2 := by
-    dsimp only [lkDecNonFreeSpec] at h ⊢
-    by_cases hskip : o = 0#64 ∨ isTaggedScalar o = true
-    · rw [ite_eq_left hskip] at h ⊢; exact himp _ _ h
-    · rw [ite_eq_right hskip] at h ⊢
-      rcases h with ⟨hdr, R, hne1, hm, hQ⟩
-      exact ⟨hdr, R, hne1, hm, fun m' hm' => himp _ _ (hQ m' hm')⟩
 
 theorem lk_expr_mk_app_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" lkDecNonFreeSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hED : Γ.Has "lk_expr_data" lkExprDataSpec)
     (hAppData : Γ.Has "lk_expr_mk_app_data" lkExprMkAppDataSpec)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
+    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
     ∀ xs m Q X, lkExprMkAppSpec xs m Q X → Func.wp Γ lk_expr_mk_app.body xs m Q X := by
@@ -666,7 +656,8 @@ theorem lk_expr_mk_app_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorSpec]
+                  apply wp_call_of_spec; apply hAlloc
+                  dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
                   rw [ite_eq_right
                     (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
                   refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
@@ -677,13 +668,13 @@ theorem lk_expr_mk_app_wp (Γ : Env)
                       fsteps_nogrp
                       ftactic =>
                         apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                        refine lk_expr_mk_bvar_wp.lkDecNonFreeSpec_mono (hOom m1 hoom hm1)
+                        refine lkDecCoreSpec_mono (hOom m1 hoom hm1)
                           (fun _ m2 hdec2 => ?_)
                         sym =>
                           fsteps_nogrp
                           ftactic =>
                             apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                            refine lk_expr_mk_bvar_wp.lkDecNonFreeSpec_mono hdec2
+                            refine lkDecCoreSpec_mono hdec2
                               (fun _ m3 hQ3 => ?_)
                             clear hQ; sym => fsteps
                   · have hcap_ge : 32 ≤ cap := hal_le

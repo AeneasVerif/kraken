@@ -993,6 +993,33 @@ theorem lk_alloc_ctor_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapM
                        unfold lkCtorTailMem; dsimp only; rw [ite_eq_right hgt]
                        rw [hsp2] at hm1; sep_ac hm1)⟩
 
+/-- WP soundness proof for `lk_alloc_ctor` against `lkAllocCtorRegionSpec` (derived directly from
+`lk_alloc_ctor_wp` via `lkCtorTailMem_to_region`). -/
+theorem lk_alloc_ctor_region_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec) :
+    ∀ xs m Q X, lkAllocCtorRegionSpec xs m Q X → Func.wp Γ lk_alloc_ctor.body xs m Q X := by
+  rintro ⟨rt, tag, numObjs, scalarSz, ⟨⟩⟩ m Q X hspec
+  apply lk_alloc_ctor_wp Γ hMalloc; dsimp only [lkAllocCtorSpec, lkAllocCtorRegionSpec] at hspec ⊢
+  by_cases hbad : lkMaxCtorTag < tag.toNat ∨ lkMaxCtorNumObjs < numObjs.toNat ∨
+      lkMaxCtorScalarsSize < scalarSz.toNat
+  · rw [ite_eq_left hbad] at hspec ⊢; exact hspec
+  · rw [ite_eq_right hbad] at hspec ⊢
+    rcases hspec with ⟨regs, live, rm, R, hm, hQ⟩
+    refine ⟨regs, live, rm, R, hm, fun p m' hres => hQ p m' ?_⟩
+    rcases hres with hoom | ⟨regs', cap, hgeom, hp_ne, hp_al, hp_sc, hal_le, hcap_ac, h16, hmod,
+        hp_fit, hnone, hm'⟩
+    · exact Or.inl hoom
+    · right
+      refine ⟨regs', cap, hgeom, hp_ne, hp_al, hp_sc, hal_le, hcap_ac, h16, hmod, hp_fit, hnone, ?_⟩
+      have hreg := sep_mono
+        (P' := region (p + BitVec.ofNat 64 (8 + numObjs.toNat * 8)) (cap - (8 + numObjs.toNat * 8)))
+        (fun _ hx => lkCtorTailMem_to_region hal_le (by omega) hx)
+        (sep_cast hm' (by ac_rfl) : (lkCtorTailMem p numObjs.toNat scalarSz.toNat cap ⋆
+          (MultiHeapInv rt regs' (live.insert p cap) ⋆
+           lkRtMetaMem rt { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat } ⋆
+           LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr tag.toNat numObjs.toNat scalarSz.toNat) ⋆
+           array64 (p + 8#64) (List.replicate numObjs.toNat 1#64) ⋆ R)) m')
+      sep_ac hreg
+
 /-- WP soundness proof for `lk_ctor_set_tag` against `lkCtorSetTagSpec`. -/
 theorem lk_ctor_set_tag_wp (Γ : Env) :
     ∀ xs m Q X, lkCtorSetTagSpec xs m Q X → Func.wp Γ lk_ctor_set_tag.body xs m Q X := by
@@ -1030,6 +1057,24 @@ theorem lk_ctor_set_wp (Γ : Env) :
     ∀ xs m Q X, lkCtorSetSpec xs m Q X → Func.wp Γ lk_ctor_set.body xs m Q X := by
   dsimp [lk_ctor_set]; rintro ⟨o, i, v, ⟨⟩⟩ m Q X ⟨old, R, hm, hQ⟩
   unfold Func.wp lk_ctor_set_body; sym => fsteps; tactic => rename_i hm1; framecalc using hm1
+
+/-- WP soundness proof for `lk_ctor_get_uint8` against `lkCtorGetU8Spec`. -/
+theorem lk_ctor_get_uint8_wp (Γ : Env) :
+    ∀ xs m Q X, lkCtorGetU8Spec xs m Q X → Func.wp Γ lk_ctor_get_uint8.body xs m Q X := by
+  dsimp [lk_ctor_get_uint8]; rintro ⟨o, off, ⟨⟩⟩ m Q X ⟨v, R, hm, hQ⟩
+  unfold Func.wp lk_ctor_get_uint8_body; sym => fsteps
+
+/-- WP soundness proof for `lk_ctor_set_uint8` against `lkCtorSetU8Spec`. -/
+theorem lk_ctor_set_uint8_wp (Γ : Env) :
+    ∀ xs m Q X, lkCtorSetU8Spec xs m Q X → Func.wp Γ lk_ctor_set_uint8.body xs m Q X := by
+  dsimp [lk_ctor_set_uint8]; rintro ⟨o, off, v, ⟨⟩⟩ m Q X ⟨old, R, hm, hQ⟩
+  unfold Func.wp lk_ctor_set_uint8_body
+  have hmask : (v &&& 255#32).setWidth 8 = v.setWidth 8 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth, BitVec.toNat_and,
+      show (255#32 : BitVec 32).toNat = 2 ^ 8 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod, Nat.mod_mod]
+  sym => fsteps; tactic => rename_i hm1; rw [hmask] at hm1; framecalc using hm1
 
 /-- WP soundness proof for `lk_ctor_get_uint64` against `lkCtorGetU64Spec`. -/
 theorem lk_ctor_get_uint64_wp (Γ : Env) :
@@ -1070,58 +1115,13 @@ theorem lk_string_len_wp (Γ : Env) :
   dsimp [lk_string_len]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨len, R, hm, hQ⟩
   unfold Func.wp lk_string_len_body; sym => fsteps
 
+/-- WP soundness proof for `lk_string_byte_at` against `lkStringByteAtSpec`. -/
+theorem lk_string_byte_at_wp (Γ : Env) :
+    ∀ xs m Q X, lkStringByteAtSpec xs m Q X → Func.wp Γ lk_string_byte_at.body xs m Q X := by
+  dsimp [lk_string_byte_at]; rintro ⟨o, i, ⟨⟩⟩ m Q X ⟨b, R, hm, hQ⟩
+  unfold Func.wp lk_string_byte_at_body; sym => fsteps
+
 /-! ## 5. Growable `del_stack` Buffer Helpers & `lk_del_push` WP Proof -/
-
-/-- Spatial footprint of the growable `del_stack` buffer owned by `LkRuntime`. -/
-@[expose] def lkDelStackMem (rm : LkRtMeta) (Q dsRest : List (BitVec 64))
-    (dsCapBytes : Nat) : Mem 64 → Prop :=
-  if rm.delCap = 0 then emp
-  else array64 rm.delStack (Q ++ dsRest) ⋆
-       region (rm.delStack + BitVec.ofNat 64 (rm.delCap * 8)) (dsCapBytes - rm.delCap * 8)
-
-/-- Specification of `lk_del_push(rt, o)`: fast path (`del_len < del_cap`, zero realloc / zero OOM)
-and full growth path (`del_len = del_cap`, doubling capacity via `c0_mheap_realloc`, failing with
-`ok = 0` only on capacity ceiling `0x08000000 < del_cap` or `MultiMayOom`). -/
-@[expose] def lkDelPushSpec : Spec [i64, i64] [i64] :=
-  fun (rt, o, ()) m Qpost _ =>
-    ∃ (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta)
-      (Q dsRest : List (BitVec 64)) (dsCapBytes : Nat) (R : Mem 64 → Prop),
-      rm.delLen = Q.length ∧ rm.delLen ≤ rm.delCap ∧
-      (rm.delCap = 0 → rm.delStack = 0#64 ∧ dsRest = [] ∧ dsCapBytes = 0) ∧
-      (0 < rm.delCap →
-        rm.delStack ≠ 0#64 ∧ live rm.delStack = some dsCapBytes ∧
-        rm.delCap * 8 ≤ dsCapBytes ∧ dsCapBytes ≤ 2 ^ 64 ∧ Q.length + dsRest.length = rm.delCap) ∧
-      (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆
-       lkDelStackMem rm Q dsRest dsCapBytes ⋆ R) m ∧
-      if Q.length < rm.delCap then
-        ∀ m',
-          (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt { rm with delLen := Q.length + 1 } ⋆
-           lkDelStackMem { rm with delLen := Q.length + 1 } (Q ++ [o]) dsRest.tail dsCapBytes ⋆
-           R) m' → Qpost (1#64, ()) m'
-      else
-        ∀ ok m',
-          ((ok = 0#64 ∧
-            (0x08000000 < rm.delCap ∨
-             MultiMayOom regs ((if rm.delCap = 0 then 16 else rm.delCap * 2) * 8)) ∧
-            (MultiHeapInv rt regs live ⋆
-             lkRtMetaMem rt { rm with oomDrops := (BitVec.ofNat 64 rm.oomDrops + 1#64).toNat } ⋆
-             lkDelStackMem rm Q dsRest dsCapBytes ⋆ R) m') ∨
-           (ok = 1#64 ∧
-            ∃ (regs' : List RegionEntry) (np : BitVec 64) (newCap newCapBytes : Nat)
-              (dsRest' : List (BitVec 64)),
-              SameRegionsGeom regs regs' ∧
-              newCap = (if rm.delCap = 0 then 16 else rm.delCap * 2) ∧
-              np ≠ 0#64 ∧ np.toNat % 16 = 0 ∧ newCap * 8 ≤ newCapBytes ∧
-              newCapBytes ≤ 2 ^ 64 ∧ (Q ++ [o]).length + dsRest'.length = newCap ∧
-              let live' :=
-                if rm.delCap = 0 then AllocMap.insert live np newCapBytes
-                else AllocMap.insert (AllocMap.erase live rm.delStack) np newCapBytes
-              let rm' := { rm with delStack := np, delLen := Q.length + 1, delCap := newCap }
-              (MultiHeapInv rt regs' live' ⋆ lkRtMetaMem rt rm' ⋆
-               lkDelStackMem rm' (Q ++ [o]) dsRest' newCapBytes ⋆ R) m')) →
-          Qpost (ok, ()) m'
-
-theorem lkDelPushSpec_xfree : lkDelPushSpec.XFree := by xfree
 
 theorem lkDelStackMem_to_bytes {rm : LkRtMeta} {Q dsRest : List (BitVec 64)}
     {dsCapBytes : Nat} {m : Mem 64} (hcap : 0 < rm.delCap)
@@ -1570,12 +1570,18 @@ theorem lkPersistMem_open {H_persist : LkPersistMap} {p : BitVec 64} {po : LkPer
   obtain ⟨mP, mR, hu, hd, ⟨pAddrs, hpnd, hpdom, hpwf, hmP⟩, hR⟩ := sep_iff.mp hm
   have hp_mem := (hpdom p).mp ⟨po, hPp⟩; have ⟨h1, h2, h3⟩ := hpwf p po hPp
   rw [lkPersistObjsMem_split_mem H_persist hpnd hp_mem hPp] at hmP; unfold LkPersistObj.atPtr at hmP
+  let mpzM : Mem 64 → Prop :=
+    match po.mpzLimbs with | none => emp | some (mpD, limbs) => array64 mpD limbs
+  change ((LeanObjHdr.bytesRep.atPtr p po.hdr ⋆ bytes (p + 8#64) po.payBytes ⋆ mpzM) ⋆
+    lkPersistObjsMem H_persist (pAddrs.erase p)) mP at hmP
   refine ⟨h1, h2, h3,
-    bytes (p + 8#64) po.payBytes ⋆ lkPersistObjsMem H_persist (pAddrs.erase p) ⋆ F,
+    bytes (p + 8#64) po.payBytes ⋆ mpzM ⋆ lkPersistObjsMem H_persist (pAddrs.erase p) ⋆ F,
     sep_cast (sep_iff.mpr ⟨mP, mR, hu, hd, hmP, hR⟩) (by ac_rfl), fun m' hm' => ?_⟩
   obtain ⟨mP', mR', hu', hd', hmP', hR'⟩ :=
     sep_iff.mp (show (lkPersistObjsMem H_persist pAddrs ⋆ F) m' by
     rw [lkPersistObjsMem_split_mem H_persist hpnd hp_mem hPp]; unfold LkPersistObj.atPtr
+    change (((LeanObjHdr.bytesRep.atPtr p po.hdr ⋆ bytes (p + 8#64) po.payBytes ⋆ mpzM) ⋆
+      lkPersistObjsMem H_persist (pAddrs.erase p)) ⋆ F) m'
     exact sep_cast hm' (by ac_rfl))
   exact sep_iff.mpr ⟨mP', mR', hu', hd', ⟨pAddrs, hpnd, hpdom, hpwf, hmP'⟩, hR'⟩
 
