@@ -1555,6 +1555,9 @@ public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge2
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge3
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64Rat
 public import LeanQbe.T.Examples.NumOpt.Spec.L0BnbDuality
+public import LeanQbe.T.Examples.NumOpt.Spec.L0CardDuality
+public import LeanQbe.T.Examples.NumOpt.Spec.L0Path
+public import LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool
 public import LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert
 public import LeanQbe.T.Examples.NumOpt.Spec.RatKit
 public import LeanQbe.T.Examples.NumOpt.Spec.RateGuard
