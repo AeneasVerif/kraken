@@ -31,6 +31,7 @@ theorems from `LeanQbe.T.Frontend.Hare.Std.Pem.Spec`:
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Frontend.Hare.Std.Pem
 
@@ -296,6 +297,8 @@ def pemTMod : LeanQbe.T.Module := pemMod.toT
 
 /-! ## 2. Exported Function Specifications (Total Abort-Freedom `A := False`) -/
 
+noncomputable section
+
 def pemSpanToVal (sp : PemSpanSpec) : Val PemSpanTy :=
   (BitVec.ofNat 64 sp.labelOff, BitVec.ofNat 64 sp.labelLen, BitVec.ofNat 64 sp.bodyOff,
    BitVec.ofNat 64 sp.bodyLen, BitVec.ofNat 64 sp.nextOff, ())
@@ -344,6 +347,7 @@ def pemB64DecodeSpecFn : FnSpec [.slice .u8, .slice .u8] PemB64ResTy :=
 def pemSpecs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) pemExports :=
   (pemValidLabelSpecFn, pemNextSpanSpecFn, pemB64DecodeSpecFn, ())
 
+end
 end
 
 /-! ## 3. Internal Helper Specs & Well-Formedness (`pemMod_wf`) -/
@@ -617,7 +621,8 @@ private theorem pemValidLabelBody_wp :
             rw [show bs.length - (d + 1) = i.toNat by omega]
             have h1 : bs.getD i.toNat 0 = bs[i.toNat]?.getD 0 := rfl
             rw [h1, List.getElem?_eq_getElem (by omega), Option.getD_some]
-          have hi' : (i + 1#64).toNat = i.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+          have hi' : (i + 1#64).toNat = i.toNat + 1 := by
+            rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by simp; omega)]; simp
           refine ⟨fun v m' => v = isPemLabelChar b ∧ m' = m, fun _ _ => False,
             ⟨rfl, rfl⟩, ?_, fun _ _ h => h.elim⟩
           rintro _ m1 ⟨rfl, hm1⟩; rw [hm1]
@@ -688,7 +693,8 @@ private theorem findEolBody_wp :
         · have hnlf : (bs[i.toNat]'(by omega) == 0x0A) = false := bool_eq_false_of_imp _ fun h =>
             (by simpa [IntTy.width] using hne : (bs[i.toNat]'(by omega)).toBitVec ≠ 0x0A#8)
               (congrArg UInt8.toBitVec (eq_of_beq h))
-          have hi' : (i + 1#64).toNat = i.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+          have hi' : (i + 1#64).toNat = i.toNat + 1 := by
+            rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by simp; omega)]; simp
           simp only [hnlf, Bool.false_eq_true, ↓reduceIte] at hqd
           exact ih (i + 1#64) (by omega) (by simpa [hi'] using hqd)
   exact hinv (bs.length - off.toNat) off (by omega) hQ
@@ -849,14 +855,14 @@ private theorem pemStepLine_wp {s : SliceVal} {bs : List UInt8} {R : Mem 64 → 
   · intro hltE
     have he : eolN < bs.length := by
       have : (BitVec.ofNat 64 eolN).toNat < s.len.toNat := by
-        simpa [HareCmp.evalBits, BitVec.ult, IntTy.width] using hltE
+        dsimp only [HareCmp.evalBits, IntTy.width] at hltE; simpa [BitVec.ult] using hltE
       omega
     refine hAfter _ (BitVec.eq_of_toNat_eq ?_)
     rw [BitVec.toNat_add, heolNat, BitVec.toNat_ofNat]; simp [nextN, he]
   · intro hnltE
     have hne : ¬ eolN < bs.length := by
       have : ¬ (BitVec.ofNat 64 eolN).toNat < s.len.toNat := by
-        simpa [HareCmp.evalBits, BitVec.ult, IntTy.width] using hnltE
+        dsimp only [HareCmp.evalBits, IntTy.width] at hnltE; simpa [BitVec.ult] using hnltE
       omega
     exact hAfter _ (by simp [nextN, hne])
 
@@ -889,7 +895,7 @@ private theorem pemBoundaryLabel_wp {lineS : Val (.slice .u8)} {lineBs : List UI
   · intro hge
     have hMin : minLen ≤ lineBs.length := by
       have : (BitVec.ofNat 64 minLen).toNat ≤ lineS.len.toNat := by
-        simpa [HareCmp.evalBits, BitVec.ule, IntTy.width] using hge
+        dsimp only [HareCmp.evalBits, IntTy.width] at hge; simpa [BitVec.ule] using hge
       omega
     have hm5Nat : (lineS.len - 5#64).toNat = lineBs.length - 5 := by
       rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simp; omega))]; simp; omega
@@ -910,7 +916,7 @@ private theorem pemBoundaryLabel_wp {lineS : Val (.slice .u8)} {lineBs : List UI
   · intro hlt
     have hnot : ¬ lineBs.length ≥ minLen := by
       have : ¬ (BitVec.ofNat 64 minLen).toNat ≤ lineS.len.toNat := by
-        simpa [HareCmp.evalBits, BitVec.ule, IntTy.width] using hlt
+        dsimp only [HareCmp.evalBits, IntTy.width] at hlt; simpa [BitVec.ule] using hlt
       omega
     exact hInv fun ⟨h, _⟩ => hnot h
 
@@ -1073,7 +1079,8 @@ private theorem pemNextSpanBody_wp :
                 dsimp only [lineBs, eolN] at h17 hD hValT
                 simp only [h17, hD, hValT, decide_true, Bool.and_self, ↓reduceIte] at hqp
                 have hloNat : (pos + 11#64).toNat = pos.toNat + 11 := by
-                  rw [BitVec.toNat_add]; simp; omega
+                  rw [BitVec.toNat_add,
+                    Nat.mod_eq_of_lt (by simp; omega)]; simp
                 have hllNat : (lineS.len - 16#64).toNat = lineBs.length - 16 := by
                   rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simp; omega))]; simp; omega
                 refine ⟨fun v m' => v = pemNextResultToVal
@@ -1152,7 +1159,8 @@ private theorem pemNextNonWsBody_wp :
         simp only [hlt, ↓reduceIte]; obtain ⟨p, hp, hload⟩ := sliceBytes_load hs hlt
         rw [nextNonWsSpec_of_lt (by omega : i.toNat < bs.length)] at hqd
         refine ⟨p, _, hp, hload, isAsciiWsExpr_wp _ m ⟨fun hws => ?_, fun hnws => ?_⟩⟩
-        · have hi' : (i + 1#64).toNat = i.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+        · have hi' : (i + 1#64).toNat = i.toNat + 1 := by
+            rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by simp; omega)]; simp
           simp only [hws, ↓reduceIte] at hqd
           exact ih (i + 1#64) (by omega) (by simpa [hi'] using hqd)
         · have hiBv : BitVec.ofNat 64 i.toNat = i := BitVec.eq_of_toNat_eq (by simp)
@@ -1177,7 +1185,8 @@ private theorem pemB64_bv64_add_nat {out : Val .size} {a c : Nat}
     (hx : out.toNat = a) (hb : a + c < 2 ^ 64) :
     (out + BitVec.ofNat 64 c).toNat = a + c := by
   dsimp only [IntTy.width] at *
-  rw [BitVec.toNat_add, hx, BitVec.toNat_ofNat]; omega
+  rw [BitVec.toNat_add, hx, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
 
 private theorem pemB64_ge_of_not_ult {dstLen out : Val .size} {rem need : Nat}
     (hrem : (dstLen - out).toNat = rem)
@@ -1346,13 +1355,13 @@ private theorem pemB64Pad_wp {body dst : Val (.slice .u8)} {bs ds acc : List UIn
       refine ⟨fun h => absurd h (by dsimp only [HareCmp.evalBits]; simp [htrF]), fun _ => ?_⟩
       refine ⟨fun hsm => ?_, fun hnsm => ?_⟩
       · have : (dst.len - out).toNat < (BitVec.ofNat 64 need).toNat := by
-          simpa [HareCmp.evalBits, BitVec.ult, IntTy.width] using hsm
+          dsimp only [HareCmp.evalBits, IntTy.width] at hsm; simpa [BitVec.ult] using hsm
         have : (BitVec.ofNat 64 need).toNat ≤ need := Nat.mod_le _ _
         dsimp only [b64BrkSmall, Expr.Wp, Expr.mkTagged, CastOp.wp, List.length_nil, Nat.sub_self,
           unwind]
         exact hSmall hpad htr (by omega)
       · have : ¬ (dst.len - out).toNat < (BitVec.ofNat 64 need).toNat := by
-          simpa [HareCmp.evalBits, BitVec.ult, IntTy.width] using hnsm
+          dsimp only [HareCmp.evalBits, IntTy.width] at hnsm; simpa [BitVec.ult] using hnsm
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hneed64] at this; exact hOk hpad htr (by omega)
   · have hpadT : ((ck.toBitVec &&& mask.toBitVec) != 0#8) = true := by
       rw [hmaskEq]; simp [hpad]
@@ -1655,7 +1664,8 @@ private theorem pemB64DecodeBody_wp :
     fun u => u8_beq_bv u 64 64#8 rfl
   have hBvAdd : ∀ (x : BitVec 64) (a c : Nat), x.toNat = a → a + c < 2 ^ 64 →
       (x + BitVec.ofNat 64 c).toNat = a + c := fun x a c hx hb => by
-    rw [BitVec.toNat_add, hx, BitVec.toNat_ofNat]; omega
+    rw [BitVec.toNat_add, hx, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   have hBvNat : ∀ (n : Nat), n < 2 ^ 64 → (BitVec.ofNat 64 n).toNat = n := fun n hn => by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
   unfold Func.wpBody pemB64DecodeBody

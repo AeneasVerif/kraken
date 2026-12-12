@@ -223,7 +223,8 @@ private theorem utf8StepBody_three_wp {retTy : HareTy} {ρ : _}
         (isUtf8Cont (sbs[pos.toNat + 1]'h1Lt) && isUtf8Cont (sbs[pos.toNat + 2]'h2Lt) &&
           !(decide (b0v.toNat = 0xE0) && decide ((sbs[pos.toNat + 1]'h1Lt).toNat < 0xA0)) &&
           !(decide (b0v.toNat = 0xED) && decide (0xA0 ≤ (sbs[pos.toNat + 1]'h1Lt).toNat))) := by
-      simp only [HareCmp.evalBits, hu1, hu2, show b0 = b0v.toBitVec from rfl,
+      dsimp only [HareCmp.evalBits]
+      simp only [hu1, hu2, show b0 = b0v.toBitVec from rfl,
         bv8_beq_const, show (0xE0#8 : BitVec 8).toNat = 0xE0 from rfl,
         show (0xED#8 : BitVec 8).toNat = 0xED from rfl, BitVec.ult, BitVec.ule,
         hb1Nat, show (0xA0#8 : BitVec 8).toNat = 0xA0 from rfl]
@@ -348,7 +349,8 @@ private theorem utf8StepBody_four_wp {retTy : HareTy} {ρ : _}
           isUtf8Cont (sbs[pos.toNat + 3]'h3Lt) &&
           !(decide (b0v.toNat = 0xF0) && decide ((sbs[pos.toNat + 1]'h1Lt).toNat < 0x90)) &&
           !(decide (b0v.toNat = 0xF4) && decide (0x90 ≤ (sbs[pos.toNat + 1]'h1Lt).toNat))) := by
-      simp only [HareCmp.evalBits, hu1, hu2, hu3, show b0 = b0v.toBitVec from rfl,
+      dsimp only [HareCmp.evalBits]
+      simp only [hu1, hu2, hu3, show b0 = b0v.toBitVec from rfl,
         bv8_beq_const, show (0xF0#8 : BitVec 8).toNat = 0xF0 from rfl,
         show (0xF4#8 : BitVec 8).toNat = 0xF4 from rfl, BitVec.ult, BitVec.ule,
         hb1Nat, show (0x90#8 : BitVec 8).toNat = 0x90 from rfl]
@@ -410,13 +412,13 @@ private theorem utf8StepBody_wp {retTy : HareTy} {ρ : _}
     refine wp_if (wp_cmpU8 .lt b0 0x80#8 m ?_)
     by_cases h1 : b0v.toNat < 0x80
     · have hUlt : b0.ult 0x80#8 = true := by simp [BitVec.ult, hb0Nat, h1]
-      unfold utf8StepList at hQ; simp only [h1, ↓reduceIte] at hQ
+      dsimp only [utf8StepList] at hQ; simp only [h1, ↓reduceIte] at hQ
       exact ⟨fun _ => by
           dsimp only [Expr.Wp, ExprList.Wp, CastOp.wp, ValTuple.ofTup]
           simpa [u8_setWidth32_eq] using hQ,
         (fun hf => by dsimp [HareCmp.evalBits] at hf; rw [hUlt] at hf; cases hf)⟩
     · have hUlt : b0.ult 0x80#8 = false := by simp [BitVec.ult, hb0Nat, h1]
-      unfold utf8StepList at hQ; simp only [h1, ↓reduceIte] at hQ
+      dsimp only [utf8StepList] at hQ; simp only [h1, ↓reduceIte] at hQ
       refine ⟨(fun ht => by dsimp [HareCmp.evalBits] at ht; rw [hUlt] at ht; cases ht), fun _ => ?_⟩
       refine wp_if (wp_u8_in_range 0xC2#8 b0 0xDF#8 m ?_)
       simp only [hb0Nat, show (0xC2#8 : BitVec 8).toNat = 0xC2 from rfl,
@@ -599,7 +601,14 @@ private theorem utf8_decAll_step_arith {pos outIdx sufLen sz sbsLen rsLen drsLen
     (hrsFit : rsLen ≤ drsLen) (hszPos : 0 < sz) (hszLeDrop : sz ≤ sbsLen - pos) :
     outIdx < drsLen ∧ 0 < drsLen - outIdx ∧ outIdx < rsLen ∧ pos + sz ≤ sbsLen ∧
     outIdx + 1 ≤ rsLen ∧ outIdx + 1 ≤ 4 * drsLen ∧ sbsLen - (pos + sz) < sbsLen - pos := by
-  omega
+  have hOutRs : outIdx + 1 ≤ rsLen := by
+    rw [hRsLen, Nat.add_comm sufLen 1, ← Nat.add_assoc]; exact Nat.le_add_right _ _
+  have hOutDrs : outIdx < drsLen := Nat.lt_of_lt_of_le hOutRs hrsFit
+  have hPosSz : pos + sz ≤ sbsLen :=
+    Nat.add_comm sz pos ▸ Nat.add_le_of_le_sub (Nat.le_of_lt hDone) hszLeDrop
+  refine ⟨hOutDrs, Nat.sub_pos_of_lt hOutDrs, hOutRs, hPosSz, hOutRs,
+    Nat.le_trans hOutDrs (Nat.le_mul_of_pos_left drsLen (by decide)), ?_⟩
+  rw [Nat.sub_add_eq]; exact Nat.sub_lt (Nat.lt_of_lt_of_le hszPos hszLeDrop) hszPos
 
 private theorem utf8_out_take_eq {out enc suf : List UInt8} {pos : Nat}
     (hPosLe : pos ≤ out.length) (hOutSplit : out = out.take pos ++ (enc ++ suf)) :
@@ -1187,7 +1196,8 @@ private theorem utf8DecodeAllBody_wp {dst src : SliceVal} {m : _root_.Mem 64}
                 (fun _ => wp_var_ltSize outIdx dst.len m') ?_
               have hOutUlt : outIdx.ult dst.len = true := by
                 simp [BitVec.ult, hdLen, hAr.1]
-              simp only [HareCmp.evalBits, show (1#8 == 1#8) = true from rfl, hOutUlt,
+              dsimp only [HareCmp.evalBits]
+              simp only [show (1#8 == 1#8) = true from rfl, hOutUlt,
                 Bool.and_self]
               refine ⟨fun _ => ?_, fun hf => by cases hf⟩
               have hPreLen : (rs.take outIdx.toNat).length = outIdx.toNat := by

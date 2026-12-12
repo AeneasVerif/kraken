@@ -27,6 +27,8 @@ collision-free `freshSym`.
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.Hare
 

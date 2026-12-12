@@ -135,54 +135,62 @@ private theorem b32Dec_b4 (v6 v7 : UInt8) (hv7 : v7.toNat < 32) :
   simpa only [Nat.pow_zero, Nat.div_one] using
     dec_pack2 v6 v7 5#32 0#32 3 0 (by omega) rfl rfl (by change v7.toNat / 1 < 32; omega)
 
+private theorem ite_some_eq_some {c : Prop} [Decidable c] {α : Type} {x y : α} :
+    (if c then some x else none) = some y ↔ c ∧ x = y := by
+  by_cases hc : c <;> simp [hc]
+
 private theorem b64Dec2_match_elim {isUrl : Bool} {a0 a1 : UInt8} {out : List UInt8}
-    (h : (match b64DecodeChar isUrl a0, b64DecodeChar isUrl a1 with
-      | some v0, some v1 =>
-          if v1.toNat % 16 == 0 then some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16)] else none
-      | _, _ => none) = some out) :
+    (h : ((b64DecodeChar isUrl a0).bind fun v0 =>
+      (b64DecodeChar isUrl a1).bind fun v1 =>
+      if v1.toNat % 16 == 0 then some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16)]
+      else none) = some out) :
     ∃ v0 v1, b64DecodeChar isUrl a0 = some v0 ∧ b64DecodeChar isUrl a1 = some v1 ∧
       out = [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16)] := by
-  repeat (split at h <;> try cases h)
-  exact ⟨_, _, ‹_›, ‹_›, rfl⟩
+  simp only [Option.bind_eq_some_iff, ite_some_eq_some] at h
+  rcases h with ⟨v0, h0, v1, h1, _, rfl⟩
+  exact ⟨v0, v1, h0, h1, rfl⟩
 
 private theorem b64Dec3_match_elim {isUrl : Bool} {a0 a1 a2 : UInt8} {out : List UInt8}
-    (h : (match b64DecodeChar isUrl a0, b64DecodeChar isUrl a1, b64DecodeChar isUrl a2 with
-      | some v0, some v1, some v2 =>
-          if v2.toNat % 4 == 0 then
-            some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16),
-                  UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4)]
-          else none
-      | _, _, _ => none) = some out) :
+    (h : ((b64DecodeChar isUrl a0).bind fun v0 =>
+      (b64DecodeChar isUrl a1).bind fun v1 =>
+      (b64DecodeChar isUrl a2).bind fun v2 =>
+      if v2.toNat % 4 == 0 then
+        some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16),
+              UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4)]
+      else none) = some out) :
     ∃ v0 v1 v2, b64DecodeChar isUrl a0 = some v0 ∧ b64DecodeChar isUrl a1 = some v1 ∧
       b64DecodeChar isUrl a2 = some v2 ∧
       out = [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16),
              UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4)] := by
-  repeat (split at h <;> try cases h)
-  exact ⟨_, _, _, ‹_›, ‹_›, ‹_›, rfl⟩
+  simp only [Option.bind_eq_some_iff, ite_some_eq_some] at h
+  rcases h with ⟨v0, h0, v1, h1, v2, h2, _, rfl⟩
+  exact ⟨v0, v1, v2, h0, h1, h2, rfl⟩
 
 private theorem b64Dec4_match_elim {isUrl : Bool} {a0 a1 a2 a3 : UInt8} {out : List UInt8}
-    (h : (match b64DecodeChar isUrl a0, b64DecodeChar isUrl a1,
-        b64DecodeChar isUrl a2, b64DecodeChar isUrl a3 with
-      | some v0, some v1, some v2, some v3 =>
-          some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16),
-                UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4),
-                UInt8.ofNat ((v2.toNat % 4) * 64 + v3.toNat)]
-      | _, _, _, _ => none) = some out) :
+    (h : ((b64DecodeChar isUrl a0).bind fun v0 =>
+      (b64DecodeChar isUrl a1).bind fun v1 =>
+      (b64DecodeChar isUrl a2).bind fun v2 =>
+      (b64DecodeChar isUrl a3).bind fun v3 =>
+      some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16),
+            UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4),
+            UInt8.ofNat ((v2.toNat % 4) * 64 + v3.toNat)]) = some out) :
     ∃ v0 v1 v2 v3, b64DecodeChar isUrl a0 = some v0 ∧ b64DecodeChar isUrl a1 = some v1 ∧
       b64DecodeChar isUrl a2 = some v2 ∧ b64DecodeChar isUrl a3 = some v3 ∧
       out = [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16),
              UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4),
              UInt8.ofNat ((v2.toNat % 4) * 64 + v3.toNat)] := by
-  repeat (split at h <;> try cases h)
-  exact ⟨_, _, _, _, ‹_›, ‹_›, ‹_›, ‹_›, rfl⟩
+  simp only [Option.bind_eq_some_iff, Option.some.injEq] at h
+  rcases h with ⟨v0, h0, v1, h1, v2, h2, v3, h3, rfl⟩
+  exact ⟨v0, v1, v2, v3, h0, h1, h2, h3, rfl⟩
 
 private theorem b32Dec1_some_elim {isHex : Bool} {a0 a1 : UInt8} {out : List UInt8}
     (h : b32Dec1 isHex a0 a1 = some out) :
     ∃ v0 v1, b32DecodeChar isHex a0 = some v0 ∧ b32DecodeChar isHex a1 = some v1 ∧
       out = [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4)] := by
   dsimp only [b32Dec1] at h
-  repeat (split at h <;> try cases h)
-  exact ⟨_, _, ‹_›, ‹_›, rfl⟩
+  simp only [Option.bind_eq_some_iff, ite_some_eq_some] at h
+  rcases h with ⟨v0, h0, v1, h1, _, rfl⟩
+  exact ⟨v0, v1, h0, h1, rfl⟩
 
 private theorem b32Dec2_some_elim {isHex : Bool} {a0 a1 a2 a3 : UInt8} {out : List UInt8}
     (h : b32Dec2 isHex a0 a1 a2 a3 = some out) :
@@ -191,8 +199,9 @@ private theorem b32Dec2_some_elim {isHex : Bool} {a0 a1 a2 a3 : UInt8} {out : Li
       out = [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4),
              UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16)] := by
   dsimp only [b32Dec2] at h
-  repeat (split at h <;> try cases h)
-  exact ⟨_, _, _, _, ‹_›, ‹_›, ‹_›, ‹_›, rfl⟩
+  simp only [Option.bind_eq_some_iff, ite_some_eq_some] at h
+  rcases h with ⟨v0, h0, v1, h1, v2, h2, v3, h3, _, rfl⟩
+  exact ⟨v0, v1, v2, v3, h0, h1, h2, h3, rfl⟩
 
 private theorem b32Dec3_some_elim {isHex : Bool} {a0 a1 a2 a3 a4 : UInt8} {out : List UInt8}
     (h : b32Dec3 isHex a0 a1 a2 a3 a4 = some out) :
@@ -203,8 +212,9 @@ private theorem b32Dec3_some_elim {isHex : Bool} {a0 a1 a2 a3 a4 : UInt8} {out :
              UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16),
              UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2)] := by
   dsimp only [b32Dec3] at h
-  repeat (split at h <;> try cases h)
-  exact ⟨_, _, _, _, _, ‹_›, ‹_›, ‹_›, ‹_›, ‹_›, rfl⟩
+  simp only [Option.bind_eq_some_iff, ite_some_eq_some] at h
+  rcases h with ⟨v0, h0, v1, h1, v2, h2, v3, h3, v4, h4, _, rfl⟩
+  exact ⟨v0, v1, v2, v3, v4, h0, h1, h2, h3, h4, rfl⟩
 
 private theorem b32Dec4_some_elim {isHex : Bool} {a0 a1 a2 a3 a4 a5 a6 : UInt8}
     {out : List UInt8} (h : b32Dec4 isHex a0 a1 a2 a3 a4 a5 a6 = some out) :
@@ -217,21 +227,25 @@ private theorem b32Dec4_some_elim {isHex : Bool} {a0 a1 a2 a3 a4 a5 a6 : UInt8}
              UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2),
              UInt8.ofNat ((v4.toNat % 2) * 128 + v5.toNat * 4 + v6.toNat / 8)] := by
   dsimp only [b32Dec4] at h
-  repeat (split at h <;> try cases h)
-  exact ⟨_, _, _, _, _, _, _, ‹_›, ‹_›, ‹_›, ‹_›, ‹_›, ‹_›, ‹_›, rfl⟩
+  simp only [Option.bind_eq_some_iff, ite_some_eq_some] at h
+  rcases h with ⟨v0, h0, v1, h1, v2, h2, v3, h3, v4, h4, v5, h5, v6, h6, _, rfl⟩
+  exact ⟨v0, v1, v2, v3, v4, v5, v6, h0, h1, h2, h3, h4, h5, h6, rfl⟩
 
 private theorem b32Oct_match_elim {isHex : Bool} {a0 a1 a2 a3 a4 a5 a6 a7 : UInt8}
     {out : List UInt8}
-    (h : (match b32DecodeChar isHex a0, b32DecodeChar isHex a1, b32DecodeChar isHex a2,
-        b32DecodeChar isHex a3, b32DecodeChar isHex a4, b32DecodeChar isHex a5,
-        b32DecodeChar isHex a6, b32DecodeChar isHex a7 with
-      | some v0, some v1, some v2, some v3, some v4, some v5, some v6, some v7 =>
-          some [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4),
-                UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16),
-                UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2),
-                UInt8.ofNat ((v4.toNat % 2) * 128 + v5.toNat * 4 + v6.toNat / 8),
-                UInt8.ofNat ((v6.toNat % 8) * 32 + v7.toNat)]
-      | _, _, _, _, _, _, _, _ => none) = some out) :
+    (h : ((b32DecodeChar isHex a0).bind fun v0 =>
+      (b32DecodeChar isHex a1).bind fun v1 =>
+      (b32DecodeChar isHex a2).bind fun v2 =>
+      (b32DecodeChar isHex a3).bind fun v3 =>
+      (b32DecodeChar isHex a4).bind fun v4 =>
+      (b32DecodeChar isHex a5).bind fun v5 =>
+      (b32DecodeChar isHex a6).bind fun v6 =>
+      (b32DecodeChar isHex a7).bind fun v7 =>
+      some [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4),
+            UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16),
+            UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2),
+            UInt8.ofNat ((v4.toNat % 2) * 128 + v5.toNat * 4 + v6.toNat / 8),
+            UInt8.ofNat ((v6.toNat % 8) * 32 + v7.toNat)]) = some out) :
     ∃ v0 v1 v2 v3 v4 v5 v6 v7,
       b32DecodeChar isHex a0 = some v0 ∧ b32DecodeChar isHex a1 = some v1 ∧
       b32DecodeChar isHex a2 = some v2 ∧ b32DecodeChar isHex a3 = some v3 ∧
@@ -242,8 +256,9 @@ private theorem b32Oct_match_elim {isHex : Bool} {a0 a1 a2 a3 a4 a5 a6 a7 : UInt
              UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2),
              UInt8.ofNat ((v4.toNat % 2) * 128 + v5.toNat * 4 + v6.toNat / 8),
              UInt8.ofNat ((v6.toNat % 8) * 32 + v7.toNat)] := by
-  repeat (split at h <;> try cases h)
-  exact ⟨_, _, _, _, _, _, _, _, ‹_›, ‹_›, ‹_›, ‹_›, ‹_›, ‹_›, ‹_›, ‹_›, rfl⟩
+  simp only [Option.bind_eq_some_iff, Option.some.injEq] at h
+  rcases h with ⟨v0, h0, v1, h1, v2, h2, v3, h3, v4, h4, v5, h5, v6, h6, v7, h7, rfl⟩
+  exact ⟨v0, v1, v2, v3, v4, v5, v6, v7, h0, h1, h2, h3, h4, h5, h6, h7, rfl⟩
 
 local macro "lt_c" : tactic =>
   `(tactic| (simp only [List.length_cons, List.length_nil]; omega))
@@ -253,36 +268,38 @@ private theorem b64DecodeBytes_ne_nil_lt (isUrl usePad : Bool) :
       0 < out.length ∧ out.length < s.length
   | [], _, hne, _ => absurd rfl hne
   | [_], _, _, h => by dsimp only [b64DecodeBytes] at h; cases h
-  | [_, _], _, _, h | [_, _, _], _, _, h => by
+  | [_, _], _, _, h => by
       dsimp only [b64DecodeBytes] at h
-      repeat (split at h <;> try cases h)
-      all_goals lt_c
+      cases hp : usePad <;> simp only [hp, Bool.false_eq_true, ↓reduceIte] at h
+      · obtain ⟨_, _, _, _, rfl⟩ := b64Dec2_match_elim h; lt_c
+      · cases h
+  | [_, _, _], _, _, h => by
+      dsimp only [b64DecodeBytes] at h
+      cases hp : usePad <;> simp only [hp, Bool.false_eq_true, ↓reduceIte] at h
+      · obtain ⟨_, _, _, _, _, _, rfl⟩ := b64Dec3_match_elim h; lt_c
+      · cases h
   | a0 :: a1 :: a2 :: a3 :: rest, out, _, h => by
       dsimp only [b64DecodeBytes] at h
       cases hcond : rest.isEmpty && usePad
-      · simp only [hcond, Bool.false_eq_true, ↓reduceIte] at h
-        cases hr : b64DecodeBytes isUrl usePad rest with
-        | none =>
-          rw [hr] at h
-          repeat (split at h <;> try cases h)
-          all_goals contradiction
-        | some tl =>
-          rw [hr] at h
-          repeat (split at h <;> try cases h)
-          all_goals (try contradiction)
-          cases Option.some.inj ‹some tl = some _›
-          cases rest with
-          | nil => cases hr; lt_c
-          | cons x xs =>
+      · simp only [hcond, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
+          Option.some.injEq] at h
+        rcases h with ⟨_, _, _, _, _, _, _, _, tl, hr, rfl⟩
+        cases rest with
+        | nil => dsimp only [b64DecodeBytes] at hr; cases hr; lt_c
+        | cons x xs =>
             have ih := b64DecodeBytes_ne_nil_lt isUrl usePad (x :: xs) tl
               (List.cons_ne_nil _ _) hr
             simp only [List.length_cons] at ih ⊢; omega
       · simp only [hcond, ↓reduceIte] at h
-        repeat (first
-          | (obtain ⟨_, _, _, _, rfl⟩ := b64Dec2_match_elim h; lt_c)
-          | (obtain ⟨_, _, _, _, _, _, rfl⟩ := b64Dec3_match_elim h; lt_c)
-          | (obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := b64Dec4_match_elim h; lt_c)
-          | split at h)
+        by_cases hp2 : (a2 == 61 && a3 == 61) = true
+        · simp only [hp2, ↓reduceIte] at h
+          obtain ⟨_, _, _, _, rfl⟩ := b64Dec2_match_elim h; lt_c
+        · simp only [Bool.eq_false_iff.mpr hp2, Bool.false_eq_true, ↓reduceIte] at h
+          by_cases hp1 : (a2 != 61 && a3 == 61) = true
+          · simp only [hp1, ↓reduceIte] at h
+            obtain ⟨_, _, _, _, _, _, rfl⟩ := b64Dec3_match_elim h; lt_c
+          · simp only [Bool.eq_false_iff.mpr hp1, Bool.false_eq_true, ↓reduceIte] at h
+            obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := b64Dec4_match_elim h; lt_c
 
 private theorem b32DecodeBytes_ne_nil_lt (isHex usePad : Bool) :
     ∀ s out : List UInt8, s ≠ [] → b32DecodeBytes isHex usePad s = some out →
@@ -290,40 +307,59 @@ private theorem b32DecodeBytes_ne_nil_lt (isHex usePad : Bool) :
   | [], _, hne, _ => absurd rfl hne
   | [_], _, _, h | [_, _, _], _, _, h | [_, _, _, _, _, _], _, _, h => by
       dsimp only [b32DecodeBytes] at h; cases h
-  | [_, _], _, _, h | [_, _, _, _], _, _, h | [_, _, _, _, _], _, _, h
+  | [_, _], _, _, h => by
+      dsimp only [b32DecodeBytes] at h
+      cases hp : usePad <;> simp only [hp, Bool.false_eq_true, ↓reduceIte] at h
+      · obtain ⟨_, _, _, _, rfl⟩ := b32Dec1_some_elim h; lt_c
+      · cases h
+  | [_, _, _, _], _, _, h => by
+      dsimp only [b32DecodeBytes] at h
+      cases hp : usePad <;> simp only [hp, Bool.false_eq_true, ↓reduceIte] at h
+      · obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := b32Dec2_some_elim h; lt_c
+      · cases h
+  | [_, _, _, _, _], _, _, h => by
+      dsimp only [b32DecodeBytes] at h
+      cases hp : usePad <;> simp only [hp, Bool.false_eq_true, ↓reduceIte] at h
+      · obtain ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec3_some_elim h; lt_c
+      · cases h
   | [_, _, _, _, _, _, _], _, _, h => by
-      dsimp only [b32DecodeBytes, b32Dec1, b32Dec2, b32Dec3, b32Dec4] at h
-      repeat (split at h <;> try cases h)
-      all_goals lt_c
+      dsimp only [b32DecodeBytes] at h
+      cases hp : usePad <;> simp only [hp, Bool.false_eq_true, ↓reduceIte] at h
+      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec4_some_elim h; lt_c
+      · cases h
   | a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: rest, out, _, h => by
       dsimp only [b32DecodeBytes] at h
       cases hcond : rest.isEmpty && usePad
-      · simp only [hcond, Bool.false_eq_true, ↓reduceIte] at h
-        cases hr : b32DecodeBytes isHex usePad rest with
-        | none =>
-          rw [hr] at h
-          repeat (split at h <;> try cases h)
-          all_goals contradiction
-        | some tl =>
-          rw [hr] at h
-          repeat (split at h <;> try cases h)
-          all_goals (try contradiction)
-          cases Option.some.inj ‹some tl = some _›
-          cases rest with
-          | nil => cases hr; lt_c
-          | cons x xs =>
+      · simp only [hcond, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
+          Option.some.injEq] at h
+        rcases h with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, tl, hr, rfl⟩
+        cases rest with
+        | nil => dsimp only [b32DecodeBytes] at hr; cases hr; lt_c
+        | cons x xs =>
             have ih := b32DecodeBytes_ne_nil_lt isHex usePad (x :: xs) tl
               (List.cons_ne_nil _ _) hr
             simp only [List.length_cons] at ih ⊢; omega
       · simp only [hcond, ↓reduceIte] at h
-        repeat (first
-          | (obtain ⟨_, _, _, _, rfl⟩ := b32Dec1_some_elim h; lt_c)
-          | (obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := b32Dec2_some_elim h; lt_c)
-          | (obtain ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec3_some_elim h; lt_c)
-          | (obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec4_some_elim h; lt_c)
-          | (obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ :=
-              b32Oct_match_elim h; lt_c)
-          | split at h)
+        by_cases hp6 : (a2 == 61 && a3 == 61 && a4 == 61 && a5 == 61 && a6 == 61 && a7 == 61) = true
+        · simp only [hp6, ↓reduceIte] at h; obtain ⟨_, _, _, _, rfl⟩ := b32Dec1_some_elim h; lt_c
+        · simp only [Bool.eq_false_iff.mpr hp6, Bool.false_eq_true, ↓reduceIte] at h
+          by_cases hp4 :
+              (a2 != 61 && a3 != 61 && a4 == 61 && a5 == 61 && a6 == 61 && a7 == 61) = true
+          · simp only [hp4, ↓reduceIte] at h
+            obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := b32Dec2_some_elim h; lt_c
+          · simp only [Bool.eq_false_iff.mpr hp4, Bool.false_eq_true, ↓reduceIte] at h
+            by_cases hp3 :
+                (a2 != 61 && a3 != 61 && a4 != 61 && a5 == 61 && a6 == 61 && a7 == 61) = true
+            · simp only [hp3, ↓reduceIte] at h
+              obtain ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec3_some_elim h; lt_c
+            · simp only [Bool.eq_false_iff.mpr hp3, Bool.false_eq_true, ↓reduceIte] at h
+              by_cases hp1 :
+                  (a2 != 61 && a3 != 61 && a4 != 61 && a5 != 61 && a6 != 61 && a7 == 61) = true
+              · simp only [hp1, ↓reduceIte] at h
+                obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec4_some_elim h; lt_c
+              · simp only [Bool.eq_false_iff.mpr hp1, Bool.false_eq_true, ↓reduceIte] at h
+                obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ :=
+                  b32Oct_match_elim h; lt_c
 
 private def b64SufShape (isUrl : Bool) (t suf : List UInt8) : Prop :=
   suf = [] ∨
@@ -343,41 +379,38 @@ private theorem b64DecodeBytes_suf_shape (isUrl usePad : Bool) (t suf : List UIn
     (ht : if usePad then t.length = 4 else t.length = 0 ∨ t.length = 2 ∨ t.length = 3)
     (h : b64DecodeBytes isUrl usePad t = some suf) :
     b64SufShape isUrl t suf := by
-  cases hU : usePad
-  <;> simp only [hU, Bool.false_eq_true, ↓reduceIte] at ht
-  <;> first
-    | (rcases ht with ht0 | ht2 | ht3
-       <;> first
-         | (have := List.eq_nil_of_length_eq_zero ht0; subst this
-            dsimp only [b64DecodeBytes] at h; cases h; exact Or.inl rfl)
-         | (have _ := ht2
-            rcases t with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _⟩⟩⟩ <;>
-              first
-              | (exfalso; simp only [List.length_nil, List.length_cons] at ht2; omega)
-              | skip
-            rw [hU] at h; dsimp only [b64DecodeBytes] at h)
-         | (have _ := ht3
-            rcases t with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _⟩⟩⟩⟩ <;>
-              first
-              | (exfalso; simp only [List.length_nil, List.length_cons] at ht3; omega)
-              | skip
-            rw [hU] at h; dsimp only [b64DecodeBytes] at h))
-    | (rcases t with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
-         first | (exfalso; simp only [List.length_nil, List.length_cons] at ht; omega) | skip
-       rw [hU] at h; dsimp only [b64DecodeBytes, List.isEmpty] at h
-       simp only [Bool.true_and, ↓reduceIte] at h)
-  all_goals
-    try simp only [Bool.false_eq_true, ↓reduceIte] at h
-    repeat (first
-      | (obtain ⟨v0, v1, hv0, hv1, rfl⟩ := b64Dec2_match_elim h
-         right; exact ⟨by lt_c, by lt_c, v0, v1, hv0, hv1, Or.inl rfl⟩)
-      | (obtain ⟨v0, v1, v2, hv0, hv1, hv2, rfl⟩ := b64Dec3_match_elim h
-         right; exact ⟨by lt_c, by lt_c, v0, v1, hv0, hv1,
-           Or.inr ⟨by lt_c, v2, hv2, Or.inl rfl⟩⟩)
-      | (obtain ⟨v0, v1, v2, v3, hv0, hv1, hv2, hv3, rfl⟩ := b64Dec4_match_elim h
-         right; exact ⟨by lt_c, by lt_c, v0, v1, hv0, hv1,
-           Or.inr ⟨by lt_c, v2, hv2, Or.inr ⟨by lt_c, v3, hv3, rfl⟩⟩⟩)
-      | split at h)
+  cases usePad
+  · simp only [Bool.false_eq_true, ↓reduceIte] at ht
+    rcases ht with ht0 | ht2 | ht3
+    · cases t with
+      | nil => dsimp only [b64DecodeBytes] at h; cases h; exact Or.inl rfl
+      | cons _ _ => cases ht0
+    · rcases t with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> try cases ht2
+      dsimp only [b64DecodeBytes] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
+      obtain ⟨v0, v1, hv0, hv1, rfl⟩ := b64Dec2_match_elim h
+      exact Or.inr ⟨(by decide : 0 < 2), (by decide : 1 < 2), v0, v1, hv0, hv1, Or.inl rfl⟩
+    · rcases t with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;> try cases ht3
+      dsimp only [b64DecodeBytes] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
+      obtain ⟨v0, v1, v2, hv0, hv1, hv2, rfl⟩ := b64Dec3_match_elim h
+      exact Or.inr ⟨(by decide : 0 < 3), (by decide : 1 < 3), v0, v1, hv0, hv1,
+        Or.inr ⟨(by decide : 2 < 3), v2, hv2, Or.inl rfl⟩⟩
+  · simp only [↓reduceIte] at ht
+    rcases t with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;> try cases ht
+    dsimp only [b64DecodeBytes, List.isEmpty] at h; simp only [Bool.true_and, ↓reduceIte] at h
+    by_cases hp2 : (a2 == 61 && a3 == 61) = true
+    · simp only [hp2, ↓reduceIte] at h
+      obtain ⟨v0, v1, hv0, hv1, rfl⟩ := b64Dec2_match_elim h
+      exact Or.inr ⟨(by decide : 0 < 4), (by decide : 1 < 4), v0, v1, hv0, hv1, Or.inl rfl⟩
+    · simp only [Bool.eq_false_iff.mpr hp2, Bool.false_eq_true, ↓reduceIte] at h
+      by_cases hp1 : (a2 != 61 && a3 == 61) = true
+      · simp only [hp1, ↓reduceIte] at h
+        obtain ⟨v0, v1, v2, hv0, hv1, hv2, rfl⟩ := b64Dec3_match_elim h
+        exact Or.inr ⟨(by decide : 0 < 4), (by decide : 1 < 4), v0, v1, hv0, hv1,
+          Or.inr ⟨(by decide : 2 < 4), v2, hv2, Or.inl rfl⟩⟩
+      · simp only [Bool.eq_false_iff.mpr hp1, Bool.false_eq_true, ↓reduceIte] at h
+        obtain ⟨v0, v1, v2, v3, hv0, hv1, hv2, hv3, rfl⟩ := b64Dec4_match_elim h
+        exact Or.inr ⟨(by decide : 0 < 4), (by decide : 1 < 4), v0, v1, hv0, hv1,
+          Or.inr ⟨(by decide : 2 < 4), v2, hv2, Or.inr ⟨(by decide : 3 < 4), v3, hv3, rfl⟩⟩⟩
 
 private theorem b64DecodeBytes_decompose (isUrl usePad : Bool) (s out : List UInt8)
     (hne : s ≠ []) (h : b64DecodeBytes isUrl usePad s = some out) :
@@ -447,69 +480,77 @@ private theorem b32DecodeBytes_suf_shape (isHex usePad : Bool) (t suf : List UIn
       else t.length = 0 ∨ t.length = 2 ∨ t.length = 4 ∨ t.length = 5 ∨ t.length = 7)
     (h : b32DecodeBytes isHex usePad t = some suf) :
     b32SufShape isHex t suf := by
-  cases hU : usePad
-  <;> simp only [hU, Bool.false_eq_true, ↓reduceIte] at ht
-  <;> first
-    | (rcases ht with ht0 | ht2 | ht4 | ht5 | ht7
-       <;> first
-         | (have := List.eq_nil_of_length_eq_zero ht0; subst this
-            dsimp only [b32DecodeBytes] at h; cases h; exact Or.inl rfl)
-         | (have _ := ht2
-            rcases t with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;>
-              first
-              | (exfalso; simp only [List.length_nil, List.length_cons] at ht2; omega)
-              | skip
-            rw [hU] at h; dsimp only [b32DecodeBytes] at h)
-         | (have _ := ht4
-            rcases t with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;>
-              first
-              | (exfalso; simp only [List.length_nil, List.length_cons] at ht4; omega)
-              | skip
-            rw [hU] at h; dsimp only [b32DecodeBytes] at h)
-         | (have _ := ht5
-            rcases t with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | _⟩⟩⟩⟩⟩ <;>
-              first
-              | (exfalso; simp only [List.length_nil, List.length_cons] at ht5; omega)
-              | skip
-            rw [hU] at h; dsimp only [b32DecodeBytes] at h)
-         | (have _ := ht7
-            rcases t with
-                _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | ⟨a6, _ | _⟩⟩⟩⟩⟩⟩⟩
-              <;> first
-                | (exfalso; simp only [List.length_nil, List.length_cons] at ht7; omega)
-                | skip
-            rw [hU] at h; dsimp only [b32DecodeBytes] at h))
-    | (rcases t with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2,
-         _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | ⟨a6, _ | ⟨a7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
-         first | (exfalso; simp only [List.length_nil, List.length_cons] at ht; omega) | skip
-       rw [hU] at h; dsimp only [b32DecodeBytes, List.isEmpty] at h
-       simp only [Bool.true_and, ↓reduceIte] at h)
-  all_goals
-    try simp only [Bool.false_eq_true, ↓reduceIte] at h
-    repeat (first
-      | (obtain ⟨v0, v1, hv0, hv1, rfl⟩ := b32Dec1_some_elim h
-         right; exact ⟨by lt_c, by lt_c, v0, v1, hv0, hv1, Or.inl rfl⟩)
-      | (obtain ⟨v0, v1, v2, v3, hv0, hv1, hv2, hv3, rfl⟩ := b32Dec2_some_elim h
-         right; exact ⟨by lt_c, by lt_c, v0, v1, hv0, hv1,
-           Or.inr ⟨by lt_c, by lt_c, v2, v3, hv2, hv3, Or.inl rfl⟩⟩)
-      | (obtain ⟨v0, v1, v2, v3, v4, hv0, hv1, hv2, hv3, hv4, rfl⟩ := b32Dec3_some_elim h
-         right; exact ⟨by lt_c, by lt_c, v0, v1, hv0, hv1,
-           Or.inr ⟨by lt_c, by lt_c, v2, v3, hv2, hv3,
-             Or.inr ⟨by lt_c, v4, hv4, Or.inl rfl⟩⟩⟩)
-      | (obtain ⟨v0, v1, v2, v3, v4, v5, v6, hv0, hv1, hv2, hv3, hv4, hv5, hv6, rfl⟩ :=
-           b32Dec4_some_elim h
-         right; exact ⟨by lt_c, by lt_c, v0, v1, hv0, hv1,
-           Or.inr ⟨by lt_c, by lt_c, v2, v3, hv2, hv3,
-             Or.inr ⟨by lt_c, v4, hv4,
-               Or.inr ⟨by lt_c, by lt_c, v5, v6, hv5, hv6, Or.inl rfl⟩⟩⟩⟩)
-      | (obtain ⟨v0, v1, v2, v3, v4, v5, v6, v7, hv0, hv1, hv2, hv3, hv4, hv5, hv6, hv7, rfl⟩ :=
-           b32Oct_match_elim h
-         right; exact ⟨by lt_c, by lt_c, v0, v1, hv0, hv1,
-           Or.inr ⟨by lt_c, by lt_c, v2, v3, hv2, hv3,
-             Or.inr ⟨by lt_c, v4, hv4,
-               Or.inr ⟨by lt_c, by lt_c, v5, v6, hv5, hv6,
-                 Or.inr ⟨by lt_c, v7, hv7, rfl⟩⟩⟩⟩⟩)
-      | split at h)
+  cases usePad
+  · simp only [Bool.false_eq_true, ↓reduceIte] at ht
+    rcases ht with ht0 | ht2 | ht4 | ht5 | ht7
+    · cases t with
+      | nil => dsimp only [b32DecodeBytes] at h; cases h; exact Or.inl rfl
+      | cons _ _ => cases ht0
+    · rcases t with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> try cases ht2
+      dsimp only [b32DecodeBytes] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
+      obtain ⟨v0, v1, hv0, hv1, rfl⟩ := b32Dec1_some_elim h
+      exact Or.inr ⟨(by decide : 0 < 2), (by decide : 1 < 2), v0, v1, hv0, hv1, Or.inl rfl⟩
+    · rcases t with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;> try cases ht4
+      dsimp only [b32DecodeBytes] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
+      obtain ⟨v0, v1, v2, v3, hv0, hv1, hv2, hv3, rfl⟩ := b32Dec2_some_elim h
+      exact Or.inr ⟨(by decide : 0 < 4), (by decide : 1 < 4), v0, v1, hv0, hv1,
+        Or.inr ⟨(by decide : 2 < 4), (by decide : 3 < 4), v2, v3, hv2, hv3, Or.inl rfl⟩⟩
+    · rcases t with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | _⟩⟩⟩⟩⟩ <;> try cases ht5
+      dsimp only [b32DecodeBytes] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
+      obtain ⟨v0, v1, v2, v3, v4, hv0, hv1, hv2, hv3, hv4, rfl⟩ := b32Dec3_some_elim h
+      exact Or.inr ⟨(by decide : 0 < 5), (by decide : 1 < 5), v0, v1, hv0, hv1,
+        Or.inr ⟨(by decide : 2 < 5), (by decide : 3 < 5), v2, v3, hv2, hv3,
+          Or.inr ⟨(by decide : 4 < 5), v4, hv4, Or.inl rfl⟩⟩⟩
+    · rcases t with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | ⟨a6, _ | _⟩⟩⟩⟩⟩⟩⟩
+        <;> try cases ht7
+      dsimp only [b32DecodeBytes] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
+      obtain ⟨v0, v1, v2, v3, v4, v5, v6, hv0, hv1, hv2, hv3, hv4, hv5, hv6, rfl⟩ :=
+        b32Dec4_some_elim h
+      exact Or.inr ⟨(by decide : 0 < 7), (by decide : 1 < 7), v0, v1, hv0, hv1,
+        Or.inr ⟨(by decide : 2 < 7), (by decide : 3 < 7), v2, v3, hv2, hv3,
+          Or.inr ⟨(by decide : 4 < 7), v4, hv4,
+            Or.inr ⟨(by decide : 5 < 7), (by decide : 6 < 7), v5, v6, hv5, hv6, Or.inl rfl⟩⟩⟩⟩
+  · simp only [↓reduceIte] at ht
+    rcases t with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2,
+      _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | ⟨a6, _ | ⟨a7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;> try cases ht
+    dsimp only [b32DecodeBytes, List.isEmpty] at h; simp only [Bool.true_and, ↓reduceIte] at h
+    by_cases hp6 : (a2 == 61 && a3 == 61 && a4 == 61 && a5 == 61 && a6 == 61 && a7 == 61) = true
+    · simp only [hp6, ↓reduceIte] at h
+      obtain ⟨v0, v1, hv0, hv1, rfl⟩ := b32Dec1_some_elim h
+      exact Or.inr ⟨(by decide : 0 < 8), (by decide : 1 < 8), v0, v1, hv0, hv1, Or.inl rfl⟩
+    · simp only [Bool.eq_false_iff.mpr hp6, Bool.false_eq_true, ↓reduceIte] at h
+      by_cases hp4 : (a2 != 61 && a3 != 61 && a4 == 61 && a5 == 61 && a6 == 61 && a7 == 61) = true
+      · simp only [hp4, ↓reduceIte] at h
+        obtain ⟨v0, v1, v2, v3, hv0, hv1, hv2, hv3, rfl⟩ := b32Dec2_some_elim h
+        exact Or.inr ⟨(by decide : 0 < 8), (by decide : 1 < 8), v0, v1, hv0, hv1,
+          Or.inr ⟨(by decide : 2 < 8), (by decide : 3 < 8), v2, v3, hv2, hv3, Or.inl rfl⟩⟩
+      · simp only [Bool.eq_false_iff.mpr hp4, Bool.false_eq_true, ↓reduceIte] at h
+        by_cases hp3 :
+            (a2 != 61 && a3 != 61 && a4 != 61 && a5 == 61 && a6 == 61 && a7 == 61) = true
+        · simp only [hp3, ↓reduceIte] at h
+          obtain ⟨v0, v1, v2, v3, v4, hv0, hv1, hv2, hv3, hv4, rfl⟩ := b32Dec3_some_elim h
+          exact Or.inr ⟨(by decide : 0 < 8), (by decide : 1 < 8), v0, v1, hv0, hv1,
+            Or.inr ⟨(by decide : 2 < 8), (by decide : 3 < 8), v2, v3, hv2, hv3,
+              Or.inr ⟨(by decide : 4 < 8), v4, hv4, Or.inl rfl⟩⟩⟩
+        · simp only [Bool.eq_false_iff.mpr hp3, Bool.false_eq_true, ↓reduceIte] at h
+          by_cases hp1 :
+              (a2 != 61 && a3 != 61 && a4 != 61 && a5 != 61 && a6 != 61 && a7 == 61) = true
+          · simp only [hp1, ↓reduceIte] at h
+            obtain ⟨v0, v1, v2, v3, v4, v5, v6, hv0, hv1, hv2, hv3, hv4, hv5, hv6, rfl⟩ :=
+              b32Dec4_some_elim h
+            exact Or.inr ⟨(by decide : 0 < 8), (by decide : 1 < 8), v0, v1, hv0, hv1,
+              Or.inr ⟨(by decide : 2 < 8), (by decide : 3 < 8), v2, v3, hv2, hv3,
+                Or.inr ⟨(by decide : 4 < 8), v4, hv4,
+                  Or.inr ⟨(by decide : 5 < 8), (by decide : 6 < 8), v5, v6, hv5, hv6,
+                    Or.inl rfl⟩⟩⟩⟩
+          · simp only [Bool.eq_false_iff.mpr hp1, Bool.false_eq_true, ↓reduceIte] at h
+            obtain ⟨v0, v1, v2, v3, v4, v5, v6, v7,
+              hv0, hv1, hv2, hv3, hv4, hv5, hv6, hv7, rfl⟩ := b32Oct_match_elim h
+            exact Or.inr ⟨(by decide : 0 < 8), (by decide : 1 < 8), v0, v1, hv0, hv1,
+              Or.inr ⟨(by decide : 2 < 8), (by decide : 3 < 8), v2, v3, hv2, hv3,
+                Or.inr ⟨(by decide : 4 < 8), v4, hv4,
+                  Or.inr ⟨(by decide : 5 < 8), (by decide : 6 < 8), v5, v6, hv5, hv6,
+                    Or.inr ⟨(by decide : 7 < 8), v7, hv7, rfl⟩⟩⟩⟩⟩
 
 private theorem b32DecodeBytes_decompose (isHex usePad : Bool) (s out : List UInt8)
     (hne : s ≠ []) (h : b32DecodeBytes isHex usePad s = some out) :
@@ -678,7 +719,7 @@ private theorem b32DecodeBytes_decompose (isHex usePad : Bool) (s out : List UIn
         elseₕ tail fDec dst src baseSrc fullOut outTail flags).seq
         (Expr.mkTagged Member.here (.var outLen))))
 
-public theorem radixDecodeCore_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
+private theorem radixDecodeCore_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
     (qSh : BitVec 32)
     (mulOut : ∀ {V L : HareTy → Type} {F : List HareTy → HareTy → Type} {retTy : HareTy},
@@ -752,7 +793,7 @@ public theorem radixDecodeCore_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
               (.head _) (by hare_mem))) fun _ _ =>
           .cast _ (.var (by hare_mem)))))))
 
-public theorem radixDecodeCore_wp {retTy : HareTy}
+private theorem radixDecodeCore_wp {retTy : HareTy}
     (inB_nat outB_nat : Nat) (qSh : BitVec 32)
     (mulOut : ∀ {V L : HareTy → Type} {F : List HareTy → HareTy → Type} {retTy : HareTy},
       V .size → Expr V L F retTy .size)

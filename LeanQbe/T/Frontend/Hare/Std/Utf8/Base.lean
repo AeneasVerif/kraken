@@ -31,6 +31,7 @@ exported function, zero `.rodata` LUTs, and total abort-freedom (`A := fun _ _ =
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Frontend.Hare.Std
 
@@ -92,7 +93,7 @@ def utf8RuneSzNat (b : UInt8) : Option Nat :=
   else none
 
 /-- Strict single-rune RFC 3629 decode step over a byte list. -/
-def utf8StepList : List UInt8 → Utf8StepResult
+noncomputable def utf8StepList : List UInt8 → Utf8StepResult
   | [] => .more
   | b0 :: rest =>
       if b0.toNat < 0x80 then
@@ -128,11 +129,11 @@ def utf8StepList : List UInt8 → Utf8StepResult
       else .invalid
 
 /-- Single-rune step at byte offset `pos`. -/
-def utf8StepPure (bs : List UInt8) (pos : Nat) : Utf8StepResult :=
+noncomputable def utf8StepPure (bs : List UInt8) (pos : Nat) : Utf8StepResult :=
   utf8StepList (bs.drop pos)
 
 /-- Strict RFC 3629 full-buffer UTF-8 decoder into scalar `BitVec 32` runes. -/
-def utf8DecodeList : List UInt8 → Option (List (BitVec 32))
+noncomputable def utf8DecodeList : List UInt8 → Option (List (BitVec 32))
   | [] => some []
   | b0 :: rest =>
       if b0.toNat < 0x80 then
@@ -171,7 +172,7 @@ def utf8DecodeList : List UInt8 → Option (List (BitVec 32))
       else none
 
 /-- Strict RFC 3629 full-buffer UTF-8 encoder (`none` if any code point is not a scalar). -/
-def utf8EncodeList : List (BitVec 32) → Option (List UInt8)
+noncomputable def utf8EncodeList : List (BitVec 32) → Option (List UInt8)
   | [] => some []
   | r :: rs =>
       if isUnicodeScalar r.toNat then
@@ -179,27 +180,27 @@ def utf8EncodeList : List (BitVec 32) → Option (List UInt8)
       else none
 
 /-- Pure spec for `utf8_encoderune(dst, r)`. -/
-def utf8EncodeRunePureSpec (dstLen : Nat) (r : BitVec 32) : HexDecodeResult :=
+noncomputable def utf8EncodeRunePureSpec (dstLen : Nat) (r : BitVec 32) : HexDecodeResult :=
   if isUnicodeScalar r.toNat then
     let bs := utf8EncodeScalar r.toNat
     if dstLen < bs.length then .truncated else .ok bs
   else .invalid
 
 /-- Pure spec for `utf8_encode_all(dst, src)`. -/
-def utf8EncodeAllPureSpec (dstLen : Nat) (rs : List (BitVec 32)) : HexDecodeResult :=
+noncomputable def utf8EncodeAllPureSpec (dstLen : Nat) (rs : List (BitVec 32)) : HexDecodeResult :=
   match utf8EncodeList rs with
   | none => .invalid
   | some out => if dstLen < out.length then .truncated else .ok out
 
 /-- Pure spec for `utf8_decode_all(dst, src)`. -/
-def utf8DecodeAllPureSpec (dstLen : Nat) (bs : List UInt8) : Utf8DecodeAllResult :=
+noncomputable def utf8DecodeAllPureSpec (dstLen : Nat) (bs : List UInt8) : Utf8DecodeAllResult :=
   match utf8DecodeList bs with
   | none => .invalid
   | some rs => if dstLen < rs.length then .truncated else .ok rs
 
 /-- Separation-logic assertion linking a Hare `[]rune` slice `s` to its `List (BitVec 32)` contents
 in `Mem 64` at `qi32` alignment/stride (`4` bytes per rune), enforcing non-wraparound. -/
-def sliceRunes (s : SliceVal) (rs : List (BitVec 32)) (m : _root_.Mem 64) : Prop :=
+noncomputable def sliceRunes (s : SliceVal) (rs : List (BitVec 32)) (m : _root_.Mem 64) : Prop :=
   s.Wf ∧
   s.len.toNat = rs.length ∧
   match s.data with
@@ -571,7 +572,7 @@ private theorem utf8StepList_encodeScalar_2 {cp : Nat} (h1 : ¬ cp ≤ 0x7f) (h2
     rw [ui8_ofNat_toNat hc0_lt]; simp only [Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨hb0_lo, hb0_hi⟩
   simp only [utf8EncodeScalar, h1, h2, ↓reduceIte, List.cons_append, List.nil_append]
-  unfold utf8StepList
+  dsimp only [utf8StepList]
   simp only [hb0_nlt80, hYes2, hcont1, ↓reduceIte, List.length_cons, List.length_nil]
   apply congrArg (fun x => Utf8StepResult.ok x 2)
   apply BitVec.eq_of_toNat_eq
@@ -623,7 +624,7 @@ private theorem utf8StepList_encodeScalar_3 {cp : Nat} (h1 : ¬ cp ≤ 0x7f) (h2
   have hcond3 := utf8_cond3_true _ _ (UInt8.ofNat (0x80 + cp % 64)) hcont1 hcont2
     (by rwa [ht0, ht1]) (by rwa [ht0, ht1])
   simp only [utf8EncodeScalar, h1, h2, h3, ↓reduceIte, List.cons_append, List.nil_append]
-  unfold utf8StepList
+  dsimp only [utf8StepList]
   simp only [hb0_nlt80, hNo2, Bool.false_eq_true, ↓reduceIte, hYes3, hcond3,
     List.length_cons, List.length_nil]
   apply congrArg (fun x => Utf8StepResult.ok x 3)
@@ -660,7 +661,7 @@ private theorem utf8StepList_encodeScalar_4 {cp : Nat} (h1 : ¬ cp ≤ 0x7f) (h2
     (UInt8.ofNat (0x80 + cp % 64)) hcont1 hcont2 hcont3
     (by rwa [ht0, ht1]) (by rwa [ht0, ht1])
   simp only [utf8EncodeScalar, h1, h2, h3, ↓reduceIte, List.cons_append, List.nil_append]
-  unfold utf8StepList
+  dsimp only [utf8StepList]
   simp only [hb0_nlt80, hNo2, hNo3, Bool.false_eq_true, ↓reduceIte, hYes4, hcond4,
     List.length_cons, List.length_nil]
   apply congrArg (fun x => Utf8StepResult.ok x 4)
@@ -679,7 +680,7 @@ private theorem utf8StepList_encodeScalar {cp : Nat} (h : isUnicodeScalar cp = t
   · have hcp : cp < 256 := Nat.lt_of_le_of_lt h1 (of_decide_eq_true rfl)
     have hlt80 : cp < 0x80 := Nat.lt_succ_of_le h1
     simp only [utf8EncodeScalar, h1, ↓reduceIte, List.cons_append, List.nil_append]
-    unfold utf8StepList
+    dsimp only [utf8StepList]
     simp only [UInt8.toNat_ofNat', Nat.mod_eq_of_lt hcp, hlt80, ↓reduceIte, List.length_singleton]
     apply congrArg (fun x => Utf8StepResult.ok x 1)
     apply BitVec.eq_of_toNat_eq
@@ -784,7 +785,7 @@ private theorem utf8StepList_ok_spec_aux {bs : List UInt8} {cp : BitVec 32} {sz 
       utf8EncodeScalar cp.toNat = bs.take sz := by
   rcases bs with _ | ⟨b0, rest⟩
   · cases h
-  unfold utf8StepList at h
+  dsimp only [utf8StepList] at h
   by_cases h1 : b0.toNat < 0x80
   · simp only [h1, ↓reduceIte, Utf8StepResult.ok.injEq] at h
     rcases h with ⟨rfl, rfl⟩
@@ -878,7 +879,7 @@ private theorem utf8DecodeList_eq_step_aux {bs : List UInt8} (hne : bs ≠ []) :
   rcases bs with _ | ⟨b0, rest⟩
   · exact absurd rfl hne
   conv => lhs; unfold utf8DecodeList
-  conv => rhs; unfold utf8StepList
+  conv => rhs; dsimp only [utf8StepList]
   by_cases h1 : b0.toNat < 0x80
   · simp [h1]
   · simp only [h1, ↓reduceIte]
@@ -1651,21 +1652,21 @@ def utf8Mod : ClosedModule utf8Exports :=
 def utf8TMod : LeanQbe.T.Module := utf8Mod.toT
 
 /-- Specification of `utf8_sz(r)`. -/
-def utf8SzSpec : FnSpec [.rune] Utf8SizeRetTy :=
+noncomputable def utf8SzSpec : FnSpec [.rune] Utf8SizeRetTy :=
   fun (r, ()) m Q _ =>
     match utf8ScalarLenNat r.toNat with
     | none => Q (ValTagged.inj (ts := [.size, errInvalid]) (.there .here) ()) m
     | some n => Q (ValTagged.inj (ts := [.size, errInvalid]) .here (BitVec.ofNat 64 n)) m
 
 /-- Specification of `utf8_runesz(b)`. -/
-def utf8RuneSzSpec : FnSpec [.u8] Utf8SizeRetTy :=
+noncomputable def utf8RuneSzSpec : FnSpec [.u8] Utf8SizeRetTy :=
   fun (b, ()) m Q _ =>
     match utf8RuneSzNat (UInt8.ofBitVec b) with
     | none => Q (ValTagged.inj (ts := [.size, errInvalid]) (.there .here) ()) m
     | some n => Q (ValTagged.inj (ts := [.size, errInvalid]) .here (BitVec.ofNat 64 n)) m
 
 /-- Specification of `utf8_encoderune(dst, r)`. -/
-def utf8EncoderuneSpec : FnSpec [.slice .u8, .rune] HexDecodeRetTy :=
+noncomputable def utf8EncoderuneSpec : FnSpec [.slice .u8, .rune] HexDecodeRetTy :=
   fun (dst, r, ()) m Q _ =>
     ∃ dbs R, (sliceBytes dst dbs ⋆ R) m ∧
       match utf8EncodeRunePureSpec dbs.length r with
@@ -1679,7 +1680,7 @@ def utf8EncoderuneSpec : FnSpec [.slice .u8, .rune] HexDecodeRetTy :=
               (BitVec.ofNat 64 out.length)) m'
 
 /-- Specification of `utf8_decode_one(src)`. -/
-def utf8DecodeOneSpec : FnSpec [.slice .u8] Utf8DecodeOneRetTy :=
+noncomputable def utf8DecodeOneSpec : FnSpec [.slice .u8] Utf8DecodeOneRetTy :=
   fun (src, ()) m Q _ =>
     ∃ sbs R, (sliceBytes src sbs ⋆ R) m ∧
       match utf8StepList sbs with
@@ -1694,12 +1695,12 @@ def utf8DecodeOneSpec : FnSpec [.slice .u8] Utf8DecodeOneRetTy :=
             .here (cp, (BitVec.ofNat 64 sz, ()))) m
 
 /-- Specification of `utf8_validate(src)`. -/
-def utf8ValidateSpec : FnSpec [.slice .u8] .bool :=
+noncomputable def utf8ValidateSpec : FnSpec [.slice .u8] .bool :=
   fun (src, ()) m Q _ =>
     ∃ sbs R, (sliceBytes src sbs ⋆ R) m ∧ Q (utf8ValidList sbs) m
 
 /-- Specification of `utf8_next(src, pos)`. -/
-def utf8NextSpec : FnSpec [.slice .u8, .size] Utf8DecodeOneRetTy :=
+noncomputable def utf8NextSpec : FnSpec [.slice .u8, .size] Utf8DecodeOneRetTy :=
   fun (src, pos, ()) m Q _ =>
     ∃ sbs R, (sliceBytes src sbs ⋆ R) m ∧
       match utf8StepPure sbs pos.toNat with
@@ -1714,7 +1715,7 @@ def utf8NextSpec : FnSpec [.slice .u8, .size] Utf8DecodeOneRetTy :=
             .here (cp, (BitVec.ofNat 64 sz, ()))) m
 
 /-- Specification of `utf8_encode_all(dst, src)`. -/
-def utf8EncodeAllSpec : FnSpec [.slice .u8, .slice .rune] HexDecodeRetTy :=
+noncomputable def utf8EncodeAllSpec : FnSpec [.slice .u8, .slice .rune] HexDecodeRetTy :=
   fun (dst, src, ()) m Q _ =>
     ∃ dbs srs R, (sliceBytes dst dbs ⋆ (sliceRunes src srs ⋆ R)) m ∧
       match utf8EncodeAllPureSpec dbs.length srs with
@@ -1728,7 +1729,7 @@ def utf8EncodeAllSpec : FnSpec [.slice .u8, .slice .rune] HexDecodeRetTy :=
               (BitVec.ofNat 64 out.length)) m'
 
 /-- Specification of `utf8_decode_all(dst, src)`. -/
-def utf8DecodeAllSpec : FnSpec [.slice .rune, .slice .u8] HexDecodeRetTy :=
+noncomputable def utf8DecodeAllSpec : FnSpec [.slice .rune, .slice .u8] HexDecodeRetTy :=
   fun (dst, src, ()) m Q _ =>
     ∃ drs sbs R, (sliceRunes dst drs ⋆ (sliceBytes src sbs ⋆ R)) m ∧
       match utf8DecodeAllPureSpec drs.length sbs with

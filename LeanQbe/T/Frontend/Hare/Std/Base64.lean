@@ -201,6 +201,11 @@ def base64Mod : ClosedModule base64Exports :=
 /-- Compiled QBE `LeanQbe.T.Module` for `base64Mod`. -/
 def base64TMod : LeanQbe.T.Module := base64Mod.toT
 
+end
+
+public section
+noncomputable section
+
 /-- `base64_{std,raw}_encodedlen` specification (`A := False`). -/
 def b64EncodedLenSpec (usePad : Bool) : FnSpec [.size] .size :=
   fun (n, ()) m Q _ => Q (BitVec.ofNat 64 (b64EncodedLenNat usePad n.toNat)) m
@@ -277,6 +282,7 @@ abbrev base64Specs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) base64Exports :
   , b32DecodeSpec true false
   , () )
 
+end
 end
 
 private theorem b64EncodedLenBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}

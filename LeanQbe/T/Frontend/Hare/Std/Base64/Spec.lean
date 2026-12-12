@@ -36,7 +36,7 @@ open scoped LeanQbe.T.Frontend.Hare.Notation
 /-! ## 1. Pure RFC 4648 Base64 & Base32 Mathematical Specifications -/
 
 /-- Encode a 6-bit value (`0..63`) to RFC 4648 Base64 (`isUrl = false`: `+/` else `-_`). -/
-def b64EncodeChar (isUrl : Bool) (n : Nat) : UInt8 :=
+noncomputable def b64EncodeChar (isUrl : Bool) (n : Nat) : UInt8 :=
   let d := n % 64
   if d < 26 then UInt8.ofNat (d + 65)
   else if d < 52 then UInt8.ofNat (d + 71)
@@ -45,7 +45,7 @@ def b64EncodeChar (isUrl : Bool) (n : Nat) : UInt8 :=
   else if isUrl then 95 else 47
 
 /-- Decode an ASCII byte in RFC 4648 Base64 alphabet (`isUrl = false`: `+/` else `-_`). -/
-def b64DecodeChar (isUrl : Bool) (c : UInt8) : Option UInt8 :=
+noncomputable def b64DecodeChar (isUrl : Bool) (c : UInt8) : Option UInt8 :=
   if 65 ≤ c.toNat ∧ c.toNat ≤ 90 then some (UInt8.ofNat (c.toNat - 65))
   else if 97 ≤ c.toNat ∧ c.toNat ≤ 122 then some (UInt8.ofNat (c.toNat - 71))
   else if 48 ≤ c.toNat ∧ c.toNat ≤ 57 then some (UInt8.ofNat (c.toNat + 4))
@@ -54,7 +54,7 @@ def b64DecodeChar (isUrl : Bool) (c : UInt8) : Option UInt8 :=
   else none
 
 /-- Encoded byte length of `n` bytes in Base64. -/
-def b64EncodedLenNat (usePad : Bool) (n : Nat) : Nat :=
+noncomputable def b64EncodedLenNat (usePad : Bool) (n : Nat) : Nat :=
   let q := (n / 3) * 4
   match n % 3 with
   | 0 => q
@@ -62,7 +62,7 @@ def b64EncodedLenNat (usePad : Bool) (n : Nat) : Nat :=
   | _ => q + if usePad then 4 else 3
 
 /-- Encode byte list `bs` in RFC 4648 Base64 (`isUrl`, `usePad`). -/
-def b64EncodeBytes (isUrl usePad : Bool) : List UInt8 → List UInt8
+noncomputable def b64EncodeBytes (isUrl usePad : Bool) : List UInt8 → List UInt8
   | [] => []
   | [b0] =>
       let c0 := b64EncodeChar isUrl (b0.toNat / 4)
@@ -82,61 +82,61 @@ def b64EncodeBytes (isUrl usePad : Bool) : List UInt8 → List UInt8
 
 /-- Strict RFC 4648 Base64 decoder rejecting non-canonical trailing pad bits, invalid lengths, and
 misplaced `'='`. -/
-def b64DecodeBytes (isUrl usePad : Bool) : List UInt8 → Option (List UInt8)
+noncomputable def b64DecodeBytes (isUrl usePad : Bool) : List UInt8 → Option (List UInt8)
   | [] => some []
   | [_] => none
   | [a0, a1] =>
       if usePad then none
-      else match b64DecodeChar isUrl a0, b64DecodeChar isUrl a1 with
-      | some v0, some v1 =>
-          if v1.toNat % 16 == 0 then some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16)]
-          else none
-      | _, _ => none
+      else
+        (b64DecodeChar isUrl a0).bind fun v0 =>
+        (b64DecodeChar isUrl a1).bind fun v1 =>
+        if v1.toNat % 16 == 0 then some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16)]
+        else none
   | [a0, a1, a2] =>
       if usePad then none
-      else match b64DecodeChar isUrl a0, b64DecodeChar isUrl a1, b64DecodeChar isUrl a2 with
-      | some v0, some v1, some v2 =>
+      else
+        (b64DecodeChar isUrl a0).bind fun v0 =>
+        (b64DecodeChar isUrl a1).bind fun v1 =>
+        (b64DecodeChar isUrl a2).bind fun v2 =>
+        if v2.toNat % 4 == 0 then
+          some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16),
+            UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4)]
+        else none
+  | a0 :: a1 :: a2 :: a3 :: rest =>
+      if rest.isEmpty && usePad then
+        if a2 == 61 && a3 == 61 then
+          (b64DecodeChar isUrl a0).bind fun v0 =>
+          (b64DecodeChar isUrl a1).bind fun v1 =>
+          if v1.toNat % 16 == 0 then some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16)]
+          else none
+        else if a2 != 61 && a3 == 61 then
+          (b64DecodeChar isUrl a0).bind fun v0 =>
+          (b64DecodeChar isUrl a1).bind fun v1 =>
+          (b64DecodeChar isUrl a2).bind fun v2 =>
           if v2.toNat % 4 == 0 then
             some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16),
               UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4)]
           else none
-      | _, _, _ => none
-  | a0 :: a1 :: a2 :: a3 :: rest =>
-      if rest.isEmpty && usePad then
-        if a2 == 61 && a3 == 61 then
-          match b64DecodeChar isUrl a0, b64DecodeChar isUrl a1 with
-          | some v0, some v1 =>
-              if v1.toNat % 16 == 0 then some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16)]
-              else none
-          | _, _ => none
-        else if a2 != 61 && a3 == 61 then
-          match b64DecodeChar isUrl a0, b64DecodeChar isUrl a1, b64DecodeChar isUrl a2 with
-          | some v0, some v1, some v2 =>
-              if v2.toNat % 4 == 0 then
-                some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16),
-                  UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4)]
-              else none
-          | _, _, _ => none
         else
-          match b64DecodeChar isUrl a0, b64DecodeChar isUrl a1,
-              b64DecodeChar isUrl a2, b64DecodeChar isUrl a3 with
-          | some v0, some v1, some v2, some v3 =>
-              some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16),
-                UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4),
-                UInt8.ofNat ((v2.toNat % 4) * 64 + v3.toNat)]
-          | _, _, _, _ => none
+          (b64DecodeChar isUrl a0).bind fun v0 =>
+          (b64DecodeChar isUrl a1).bind fun v1 =>
+          (b64DecodeChar isUrl a2).bind fun v2 =>
+          (b64DecodeChar isUrl a3).bind fun v3 =>
+          some [UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16),
+            UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4),
+            UInt8.ofNat ((v2.toNat % 4) * 64 + v3.toNat)]
       else
-        match b64DecodeChar isUrl a0, b64DecodeChar isUrl a1,
-            b64DecodeChar isUrl a2, b64DecodeChar isUrl a3,
-            b64DecodeBytes isUrl usePad rest with
-        | some v0, some v1, some v2, some v3, some tl =>
-            some (UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16) ::
-              UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4) ::
-              UInt8.ofNat ((v2.toNat % 4) * 64 + v3.toNat) :: tl)
-        | _, _, _, _, _ => none
+        (b64DecodeChar isUrl a0).bind fun v0 =>
+        (b64DecodeChar isUrl a1).bind fun v1 =>
+        (b64DecodeChar isUrl a2).bind fun v2 =>
+        (b64DecodeChar isUrl a3).bind fun v3 =>
+        (b64DecodeBytes isUrl usePad rest).bind fun tl =>
+        some (UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16) ::
+          UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4) ::
+          UInt8.ofNat ((v2.toNat % 4) * 64 + v3.toNat) :: tl)
 
 /-- Encode a 5-bit value (`0..31`) to RFC 4648 Base32 (`isHex = false`: `A-Z2-7`, else `0-9A-V`). -/
-def b32EncodeChar (isHex : Bool) (n : Nat) : UInt8 :=
+noncomputable def b32EncodeChar (isHex : Bool) (n : Nat) : UInt8 :=
   let d := n % 32
   if isHex then
     if d < 10 then UInt8.ofNat (d + 48) else UInt8.ofNat (d + 55)
@@ -144,7 +144,7 @@ def b32EncodeChar (isHex : Bool) (n : Nat) : UInt8 :=
     if d < 26 then UInt8.ofNat (d + 65) else UInt8.ofNat (d + 24)
 
 /-- Decode an ASCII byte in RFC 4648 Base32 alphabet (`isHex = false`: `A-Z2-7`, else `0-9A-V`). -/
-def b32DecodeChar (isHex : Bool) (c : UInt8) : Option UInt8 :=
+noncomputable def b32DecodeChar (isHex : Bool) (c : UInt8) : Option UInt8 :=
   if isHex then
     if 48 ≤ c.toNat ∧ c.toNat ≤ 57 then some (UInt8.ofNat (c.toNat - 48))
     else if 65 ≤ c.toNat ∧ c.toNat ≤ 86 then some (UInt8.ofNat (c.toNat - 55))
@@ -155,7 +155,7 @@ def b32DecodeChar (isHex : Bool) (c : UInt8) : Option UInt8 :=
     else none
 
 /-- Encoded byte length of `n` bytes in Base32. -/
-def b32EncodedLenNat (usePad : Bool) (n : Nat) : Nat :=
+noncomputable def b32EncodedLenNat (usePad : Bool) (n : Nat) : Nat :=
   let q := (n / 5) * 8
   match n % 5 with
   | 0 => q
@@ -165,7 +165,7 @@ def b32EncodedLenNat (usePad : Bool) (n : Nat) : Nat :=
   | _ => q + if usePad then 8 else 7
 
 /-- Encode byte list `bs` in RFC 4648 Base32 (`isHex`, `usePad`). -/
-def b32EncodeBytes (isHex usePad : Bool) : List UInt8 → List UInt8
+noncomputable def b32EncodeBytes (isHex usePad : Bool) : List UInt8 → List UInt8
   | [] => []
   | [b0] =>
       let c0 := b32EncodeChar isHex (b0.toNat / 8)
@@ -205,52 +205,54 @@ def b32EncodeBytes (isHex usePad : Bool) : List UInt8 → List UInt8
       c0 :: c1 :: c2 :: c3 :: c4 :: c5 :: c6 :: c7 :: b32EncodeBytes isHex usePad rest
 
 /-- Decode 2-char Base32 quantum (1 byte). -/
-def b32Dec1 (isHex : Bool) (a0 a1 : UInt8) : Option (List UInt8) :=
-  match b32DecodeChar isHex a0, b32DecodeChar isHex a1 with
-  | some v0, some v1 =>
-      if v1.toNat % 4 == 0 then some [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4)] else none
-  | _, _ => none
+noncomputable def b32Dec1 (isHex : Bool) (a0 a1 : UInt8) : Option (List UInt8) :=
+  (b32DecodeChar isHex a0).bind fun v0 =>
+  (b32DecodeChar isHex a1).bind fun v1 =>
+  if v1.toNat % 4 == 0 then some [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4)] else none
 
 /-- Decode 4-char Base32 quantum (2 bytes). -/
-def b32Dec2 (isHex : Bool) (a0 a1 a2 a3 : UInt8) : Option (List UInt8) :=
-  match b32DecodeChar isHex a0, b32DecodeChar isHex a1,
-      b32DecodeChar isHex a2, b32DecodeChar isHex a3 with
-  | some v0, some v1, some v2, some v3 =>
-      if v3.toNat % 16 == 0 then
-        some [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4),
-          UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16)]
-      else none
-  | _, _, _, _ => none
+noncomputable def b32Dec2 (isHex : Bool) (a0 a1 a2 a3 : UInt8) : Option (List UInt8) :=
+  (b32DecodeChar isHex a0).bind fun v0 =>
+  (b32DecodeChar isHex a1).bind fun v1 =>
+  (b32DecodeChar isHex a2).bind fun v2 =>
+  (b32DecodeChar isHex a3).bind fun v3 =>
+  if v3.toNat % 16 == 0 then
+    some [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4),
+      UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16)]
+  else none
 
 /-- Decode 5-char Base32 quantum (3 bytes). -/
-def b32Dec3 (isHex : Bool) (a0 a1 a2 a3 a4 : UInt8) : Option (List UInt8) :=
-  match b32DecodeChar isHex a0, b32DecodeChar isHex a1,
-      b32DecodeChar isHex a2, b32DecodeChar isHex a3, b32DecodeChar isHex a4 with
-  | some v0, some v1, some v2, some v3, some v4 =>
-      if v4.toNat % 2 == 0 then
-        some [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4),
-          UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16),
-          UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2)]
-      else none
-  | _, _, _, _, _ => none
+noncomputable def b32Dec3 (isHex : Bool) (a0 a1 a2 a3 a4 : UInt8) : Option (List UInt8) :=
+  (b32DecodeChar isHex a0).bind fun v0 =>
+  (b32DecodeChar isHex a1).bind fun v1 =>
+  (b32DecodeChar isHex a2).bind fun v2 =>
+  (b32DecodeChar isHex a3).bind fun v3 =>
+  (b32DecodeChar isHex a4).bind fun v4 =>
+  if v4.toNat % 2 == 0 then
+    some [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4),
+      UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16),
+      UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2)]
+  else none
 
 /-- Decode 7-char Base32 quantum (4 bytes). -/
-def b32Dec4 (isHex : Bool) (a0 a1 a2 a3 a4 a5 a6 : UInt8) : Option (List UInt8) :=
-  match b32DecodeChar isHex a0, b32DecodeChar isHex a1,
-      b32DecodeChar isHex a2, b32DecodeChar isHex a3,
-      b32DecodeChar isHex a4, b32DecodeChar isHex a5, b32DecodeChar isHex a6 with
-  | some v0, some v1, some v2, some v3, some v4, some v5, some v6 =>
-      if v6.toNat % 8 == 0 then
-        some [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4),
-          UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16),
-          UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2),
-          UInt8.ofNat ((v4.toNat % 2) * 128 + v5.toNat * 4 + v6.toNat / 8)]
-      else none
-  | _, _, _, _, _, _, _ => none
+noncomputable def b32Dec4 (isHex : Bool) (a0 a1 a2 a3 a4 a5 a6 : UInt8) : Option (List UInt8) :=
+  (b32DecodeChar isHex a0).bind fun v0 =>
+  (b32DecodeChar isHex a1).bind fun v1 =>
+  (b32DecodeChar isHex a2).bind fun v2 =>
+  (b32DecodeChar isHex a3).bind fun v3 =>
+  (b32DecodeChar isHex a4).bind fun v4 =>
+  (b32DecodeChar isHex a5).bind fun v5 =>
+  (b32DecodeChar isHex a6).bind fun v6 =>
+  if v6.toNat % 8 == 0 then
+    some [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4),
+      UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16),
+      UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2),
+      UInt8.ofNat ((v4.toNat % 2) * 128 + v5.toNat * 4 + v6.toNat / 8)]
+  else none
 
 /-- Strict RFC 4648 Base32 decoder rejecting non-canonical trailing pad bits, invalid lengths
 `% 8 ∈ {1, 3, 6}`, and misplaced `'='`. -/
-def b32DecodeBytes (isHex usePad : Bool) : List UInt8 → Option (List UInt8)
+noncomputable def b32DecodeBytes (isHex usePad : Bool) : List UInt8 → Option (List UInt8)
   | [] => some []
   | [a0, a1] => if usePad then none else b32Dec1 isHex a0 a1
   | [a0, a1, a2, a3] => if usePad then none else b32Dec2 isHex a0 a1 a2 a3
@@ -267,28 +269,34 @@ def b32DecodeBytes (isHex usePad : Bool) : List UInt8 → Option (List UInt8)
         else if a2 != 61 && a3 != 61 && a4 != 61 && a5 != 61 && a6 != 61 && a7 == 61 then
           b32Dec4 isHex a0 a1 a2 a3 a4 a5 a6
         else
-          match b32DecodeChar isHex a0, b32DecodeChar isHex a1, b32DecodeChar isHex a2,
-              b32DecodeChar isHex a3, b32DecodeChar isHex a4, b32DecodeChar isHex a5,
-              b32DecodeChar isHex a6, b32DecodeChar isHex a7 with
-          | some v0, some v1, some v2, some v3, some v4, some v5, some v6, some v7 =>
-              some [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4),
-                UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16),
-                UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2),
-                UInt8.ofNat ((v4.toNat % 2) * 128 + v5.toNat * 4 + v6.toNat / 8),
-                UInt8.ofNat ((v6.toNat % 8) * 32 + v7.toNat)]
-          | _, _, _, _, _, _, _, _ => none
+          (b32DecodeChar isHex a0).bind fun v0 =>
+          (b32DecodeChar isHex a1).bind fun v1 =>
+          (b32DecodeChar isHex a2).bind fun v2 =>
+          (b32DecodeChar isHex a3).bind fun v3 =>
+          (b32DecodeChar isHex a4).bind fun v4 =>
+          (b32DecodeChar isHex a5).bind fun v5 =>
+          (b32DecodeChar isHex a6).bind fun v6 =>
+          (b32DecodeChar isHex a7).bind fun v7 =>
+          some [UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4),
+            UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16),
+            UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2),
+            UInt8.ofNat ((v4.toNat % 2) * 128 + v5.toNat * 4 + v6.toNat / 8),
+            UInt8.ofNat ((v6.toNat % 8) * 32 + v7.toNat)]
       else
-        match b32DecodeChar isHex a0, b32DecodeChar isHex a1, b32DecodeChar isHex a2,
-            b32DecodeChar isHex a3, b32DecodeChar isHex a4, b32DecodeChar isHex a5,
-            b32DecodeChar isHex a6, b32DecodeChar isHex a7,
-            b32DecodeBytes isHex usePad rest with
-        | some v0, some v1, some v2, some v3, some v4, some v5, some v6, some v7, some tl =>
-            some (UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4) ::
-              UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16) ::
-              UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2) ::
-              UInt8.ofNat ((v4.toNat % 2) * 128 + v5.toNat * 4 + v6.toNat / 8) ::
-              UInt8.ofNat ((v6.toNat % 8) * 32 + v7.toNat) :: tl)
-        | _, _, _, _, _, _, _, _, _ => none
+        (b32DecodeChar isHex a0).bind fun v0 =>
+        (b32DecodeChar isHex a1).bind fun v1 =>
+        (b32DecodeChar isHex a2).bind fun v2 =>
+        (b32DecodeChar isHex a3).bind fun v3 =>
+        (b32DecodeChar isHex a4).bind fun v4 =>
+        (b32DecodeChar isHex a5).bind fun v5 =>
+        (b32DecodeChar isHex a6).bind fun v6 =>
+        (b32DecodeChar isHex a7).bind fun v7 =>
+        (b32DecodeBytes isHex usePad rest).bind fun tl =>
+        some (UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4) ::
+          UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16) ::
+          UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2) ::
+          UInt8.ofNat ((v4.toNat % 2) * 128 + v5.toNat * 4 + v6.toNat / 8) ::
+          UInt8.ofNat ((v6.toNat % 8) * 32 + v7.toNat) :: tl)
   | _ => none
 
 end
@@ -493,113 +501,163 @@ private theorem b32EncodeBytes_eq_nil_iff (isHex usePad : Bool) (bs : List UInt8
   | [_, _, _, _] => cases usePad <;> rfl
   | _ :: _ :: _ :: _ :: _ :: _ => rfl
 
+private theorem mul_add_div_eq {a b m : Nat} (hm : 0 < m) (hb : b < m) :
+    (a * m + b) / m = a := by
+  rw [Nat.mul_comm a m, Nat.mul_add_div hm, Nat.div_eq_of_lt hb, Nat.add_zero]
+
+private theorem mul_add_mod_eq {a b m : Nat} (hb : b < m) :
+    (a * m + b) % m = b := by
+  rw [Nat.mul_comm a m, Nat.mul_add_mod, Nat.mod_eq_of_lt hb]
+
+private theorem div_mul_add_mod_eq (x m : Nat) : x / m * m + x % m = x := by
+  rw [Nat.mul_comm (x / m) m]; exact Nat.div_add_mod x m
+
+private theorem mul_mod_zero (a m : Nat) : a * m % m = 0 := Nat.mul_mod_left a m
+
+private theorem mul_div_eq (a : Nat) {m : Nat} (hm : 0 < m) : a * m / m = a :=
+  Nat.mul_div_left a hm
+
+private theorem mod_mul_add_lt {x m k y d b : Nat} (hm : 0 < m) (hy : y < d * k)
+    (hmk : m * k = b) (_hd : 0 < d) :
+    x % m * k + y / d < b := by
+  have h1 : (x % m + 1) * k ≤ b := hmk ▸ Nat.mul_le_mul_right k (Nat.mod_lt x hm)
+  rw [Nat.add_mul, Nat.one_mul] at h1
+  have h2 : y / d < k := Nat.div_lt_of_lt_mul (Nat.mul_comm d k ▸ hy)
+  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left h2 _) h1
+
+private theorem b64_c0_lt {b0 : Nat} (h0 : b0 < 256) : b0 / 4 < 64 :=
+  Nat.div_lt_of_lt_mul h0
+private theorem b64_c1_lt (b0 : Nat) {b1 : Nat} (h1 : b1 < 256) :
+    b0 % 4 * 16 + b1 / 16 < 64 :=
+  mod_mul_add_lt (by decide) h1 rfl (by decide)
+private theorem b64_c2_lt (b1 : Nat) {b2 : Nat} (h2 : b2 < 256) :
+    b1 % 16 * 4 + b2 / 64 < 64 :=
+  mod_mul_add_lt (by decide) h2 rfl (by decide)
+private theorem b64_c3_lt (b2 : Nat) : b2 % 64 < 64 := Nat.mod_lt b2 (by decide)
+
+private theorem u8_ofNat_lt64 {n : Nat} (h : n < 64) : (UInt8.ofNat n).toNat = n := by
+  rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))
+
+private theorem b64_rt0 (a : Nat) {b : Nat} (hb : b < 256) :
+    a / 4 * 4 + (a % 4 * 16 + b / 16) / 16 = a := by
+  rw [mul_add_div_eq (by decide) (Nat.div_lt_of_lt_mul hb), div_mul_add_mod_eq]
+
+private theorem b64_rt1 (a : Nat) {b c : Nat} (hb : b < 256) (hc : c < 256) :
+    (a % 4 * 16 + b / 16) % 16 * 16 + (b % 16 * 4 + c / 64) / 4 = b := by
+  rw [mul_add_mod_eq (Nat.div_lt_of_lt_mul hb),
+    mul_add_div_eq (by decide) (Nat.div_lt_of_lt_mul hc), div_mul_add_mod_eq]
+
+private theorem b64_rt2 (b : Nat) {c : Nat} (hc : c < 256) :
+    (b % 16 * 4 + c / 64) % 4 * 64 + c % 64 = c := by
+  rw [mul_add_mod_eq (Nat.div_lt_of_lt_mul hc), div_mul_add_mod_eq]
+
+private theorem b64_dec0_u8 {v0 v1 : Nat} (h0 : v0 < 64) (h1 : v1 < 64) :
+    (UInt8.ofNat (v0 * 4 + v1 / 16)).toNat = v0 * 4 + v1 / 16 := by
+  rw [UInt8.toNat_ofNat']
+  have h1' : v1 / 16 < 4 := Nat.div_lt_of_lt_mul h1
+  have h0' : (v0 + 1) * 4 ≤ 256 := Nat.mul_le_mul_right 4 h0
+  rw [Nat.add_mul, Nat.one_mul] at h0'
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add_left h1' _) h0')
+
+private theorem b64_dec1_u8 (v1 : Nat) {v2 : Nat} (h2 : v2 < 64) :
+    (UInt8.ofNat (v1 % 16 * 16 + v2 / 4)).toNat = v1 % 16 * 16 + v2 / 4 := by
+  rw [UInt8.toNat_ofNat']
+  exact Nat.mod_eq_of_lt (mod_mul_add_lt (by decide) h2 rfl (by decide))
+
+private theorem b64_dec2_u8 (v2 : Nat) {v3 : Nat} (h3 : v3 < 64) :
+    (UInt8.ofNat (v2 % 4 * 64 + v3)).toNat = v2 % 4 * 64 + v3 := by
+  rw [UInt8.toNat_ofNat']
+  have h : v2 % 4 * 64 + v3 / 1 < 256 := mod_mul_add_lt (by decide) h3 rfl (by decide)
+  rw [Nat.div_one] at h; exact Nat.mod_eq_of_lt h
+
 /-- RFC 4648 Base64 round-trip theorem (`decode (encode bs) = some bs`). -/
 theorem b64DecodeBytes_encodeBytes (isUrl usePad : Bool) (bs : List UInt8) :
     b64DecodeBytes isUrl usePad (b64EncodeBytes isUrl usePad bs) = some bs := by
   match bs with
   | [] => rfl
   | [b0] =>
-      have hb0 := b0.toNat_lt
-      have hm1 : (UInt8.ofNat (b0.toNat % 4 * 16)).toNat = b0.toNat % 4 * 16 := by
-        rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-      have hm0 : (UInt8.ofNat (b0.toNat / 4)).toNat = b0.toNat / 4 := by
-        rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+      have hc0 := b64_c0_lt b0.toNat_lt
+      have hc1 : b0.toNat % 4 * 16 < 64 := by
+        simpa using b64_c1_lt b0.toNat (b1 := 0) (by decide)
+      have hm0 := u8_ofNat_lt64 hc0
+      have hm1 := u8_ofNat_lt64 hc1
+      have hrt : b0.toNat / 4 * 4 + b0.toNat % 4 * 16 / 16 = b0.toNat := by
+        rw [mul_div_eq _ (by decide), div_mul_add_mod_eq]
       dsimp only [b64EncodeBytes]
       cases usePad
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        dsimp only [b64DecodeBytes]
-        rw [b64DecodeChar_encodeChar isUrl _ (by omega),
-          b64DecodeChar_encodeChar isUrl _ (by omega)]
+        dsimp only [b64DecodeBytes, Option.bind]
+        rw [b64DecodeChar_encodeChar isUrl _ hc0, b64DecodeChar_encodeChar isUrl _ hc1]
         dsimp only
-        rw [hm1, show (b0.toNat % 4 * 16) % 16 = 0 by omega, beq_self_eq_true]
+        rw [hm1, mul_mod_zero, beq_self_eq_true]
         simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [hm0, show b0.toNat / 4 * 4 + b0.toNat % 4 * 16 / 16 = b0.toNat by omega,
-          UInt8.ofNat_toNat]
+        rw [hm0, hrt, UInt8.ofNat_toNat]
       · simp only [↓reduceIte]
-        dsimp only [b64DecodeBytes, List.isEmpty]
+        dsimp only [b64DecodeBytes, List.isEmpty, Option.bind]
         simp only [beq_self_eq_true, Bool.and_self, ↓reduceIte]
-        rw [b64DecodeChar_encodeChar isUrl _ (by omega),
-          b64DecodeChar_encodeChar isUrl _ (by omega)]
+        rw [b64DecodeChar_encodeChar isUrl _ hc0, b64DecodeChar_encodeChar isUrl _ hc1]
         dsimp only
-        rw [hm1, show (b0.toNat % 4 * 16) % 16 = 0 by omega, beq_self_eq_true]
+        rw [hm1, mul_mod_zero, beq_self_eq_true]
         simp only [↓reduceIte]
-        rw [hm0, show b0.toNat / 4 * 4 + b0.toNat % 4 * 16 / 16 = b0.toNat by omega,
-          UInt8.ofNat_toNat]
+        rw [hm0, hrt, UInt8.ofNat_toNat]
   | [b0, b1] =>
-      have hb0 := b0.toNat_lt
-      have hb1 := b1.toNat_lt
-      have h0 : (UInt8.ofNat (b0.toNat / 4)).toNat = b0.toNat / 4 := by
-        rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-      have h1 : (UInt8.ofNat (b0.toNat % 4 * 16 + b1.toNat / 16)).toNat =
-          b0.toNat % 4 * 16 + b1.toNat / 16 := by
-        rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-      have h2 : (UInt8.ofNat (b1.toNat % 16 * 4)).toNat = b1.toNat % 16 * 4 := by
-        rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+      have hc0 := b64_c0_lt b0.toNat_lt
+      have hc1 := b64_c1_lt b0.toNat b1.toNat_lt
+      have hc2 : b1.toNat % 16 * 4 < 64 := by
+        simpa using b64_c2_lt b1.toNat (b2 := 0) (by decide)
+      have h0 := u8_ofNat_lt64 hc0
+      have h1 := u8_ofNat_lt64 hc1
+      have h2 := u8_ofNat_lt64 hc2
+      have hrt1 : (b0.toNat % 4 * 16 + b1.toNat / 16) % 16 * 16 +
+          b1.toNat % 16 * 4 / 4 = b1.toNat := by
+        simpa using b64_rt1 b0.toNat b1.toNat_lt (c := 0) (by decide)
       dsimp only [b64EncodeBytes]
       cases usePad
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        dsimp only [b64DecodeBytes]
-        rw [b64DecodeChar_encodeChar isUrl _ (by omega),
-          b64DecodeChar_encodeChar isUrl _ (by omega),
-          b64DecodeChar_encodeChar isUrl _ (by omega)]
+        dsimp only [b64DecodeBytes, Option.bind]
+        rw [b64DecodeChar_encodeChar isUrl _ hc0, b64DecodeChar_encodeChar isUrl _ hc1,
+          b64DecodeChar_encodeChar isUrl _ hc2]
         dsimp only
-        rw [h2, show (b1.toNat % 16 * 4) % 4 = 0 by omega, beq_self_eq_true]
+        rw [h2, mul_mod_zero, beq_self_eq_true]
         simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [h0, h1,
-          show b0.toNat / 4 * 4 + (b0.toNat % 4 * 16 + b1.toNat / 16) / 16 = b0.toNat by omega,
-          show (b0.toNat % 4 * 16 + b1.toNat / 16) % 16 * 16 + b1.toNat % 16 * 4 / 4 = b1.toNat
-            by omega, UInt8.ofNat_toNat, UInt8.ofNat_toNat]
+        rw [h0, h1, b64_rt0 b0.toNat b1.toNat_lt, hrt1, UInt8.ofNat_toNat, UInt8.ofNat_toNat]
       · simp only [↓reduceIte]
-        dsimp only [b64DecodeBytes, List.isEmpty]
+        dsimp only [b64DecodeBytes, List.isEmpty, Option.bind]
         have hne : (b64EncodeChar isUrl (b1.toNat % 16 * 4) != 61) = true :=
           bne_iff_ne.mpr (b64EncodeChar_ne_pad isUrl _)
         have hbeq : (b64EncodeChar isUrl (b1.toNat % 16 * 4) == 61) = false :=
           beq_false_of_ne (b64EncodeChar_ne_pad isUrl _)
         rw [hbeq, hne, beq_self_eq_true]
         simp only [Bool.and_true, Bool.false_eq_true, ↓reduceIte]
-        rw [b64DecodeChar_encodeChar isUrl _ (by omega),
-          b64DecodeChar_encodeChar isUrl _ (by omega),
-          b64DecodeChar_encodeChar isUrl _ (by omega)]
+        rw [b64DecodeChar_encodeChar isUrl _ hc0, b64DecodeChar_encodeChar isUrl _ hc1,
+          b64DecodeChar_encodeChar isUrl _ hc2]
         dsimp only
-        rw [h2, show (b1.toNat % 16 * 4) % 4 = 0 by omega, beq_self_eq_true]
+        rw [h2, mul_mod_zero, beq_self_eq_true]
         simp only [↓reduceIte]
-        rw [h0, h1,
-          show b0.toNat / 4 * 4 + (b0.toNat % 4 * 16 + b1.toNat / 16) / 16 = b0.toNat by omega,
-          show (b0.toNat % 4 * 16 + b1.toNat / 16) % 16 * 16 + b1.toNat % 16 * 4 / 4 = b1.toNat
-            by omega, UInt8.ofNat_toNat, UInt8.ofNat_toNat]
+        rw [h0, h1, b64_rt0 b0.toNat b1.toNat_lt, hrt1, UInt8.ofNat_toNat, UInt8.ofNat_toNat]
   | b0 :: b1 :: b2 :: rest =>
-      have hb0 := b0.toNat_lt
-      have hb1 := b1.toNat_lt
-      have hb2 := b2.toNat_lt
       have ih := b64DecodeBytes_encodeBytes isUrl usePad rest
-      dsimp only [b64EncodeBytes, b64DecodeBytes]
+      dsimp only [b64EncodeBytes, b64DecodeBytes, Option.bind]
       rw [b64EncodeBytes_eq_nil_iff]
-      have h0 : (UInt8.ofNat (b0.toNat / 4)).toNat = b0.toNat / 4 := by
-        rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-      have h1 : (UInt8.ofNat (b0.toNat % 4 * 16 + b1.toNat / 16)).toNat =
-          b0.toNat % 4 * 16 + b1.toNat / 16 := by
-        rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-      have h2 : (UInt8.ofNat (b1.toNat % 16 * 4 + b2.toNat / 64)).toNat =
-          b1.toNat % 16 * 4 + b2.toNat / 64 := by
-        rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-      have h3 : (UInt8.ofNat (b2.toNat % 64)).toNat = b2.toNat % 64 := by
-        rw [UInt8.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-      have hc0 := b64DecodeChar_encodeChar isUrl (b0.toNat / 4) (by omega)
-      have hc1 := b64DecodeChar_encodeChar isUrl (b0.toNat % 4 * 16 + b1.toNat / 16) (by omega)
-      have hc2 := b64DecodeChar_encodeChar isUrl (b1.toNat % 16 * 4 + b2.toNat / 64) (by omega)
-      have hc3 := b64DecodeChar_encodeChar isUrl (b2.toNat % 64) (by omega)
+      have hc0l := b64_c0_lt b0.toNat_lt
+      have hc1l := b64_c1_lt b0.toNat b1.toNat_lt
+      have hc2l := b64_c2_lt b1.toNat b2.toNat_lt
+      have hc3l := b64_c3_lt b2.toNat
+      have h0 := u8_ofNat_lt64 hc0l
+      have h1 := u8_ofNat_lt64 hc1l
+      have h2 := u8_ofNat_lt64 hc2l
+      have h3 := u8_ofNat_lt64 hc3l
+      have hc0 := b64DecodeChar_encodeChar isUrl _ hc0l
+      have hc1 := b64DecodeChar_encodeChar isUrl _ hc1l
+      have hc2 := b64DecodeChar_encodeChar isUrl _ hc2l
+      have hc3 := b64DecodeChar_encodeChar isUrl _ hc3l
       have hbEq0 : UInt8.ofNat (b0.toNat / 4 * 4 + (b0.toNat % 4 * 16 + b1.toNat / 16) / 16) =
-          b0 := by
-        rw [show b0.toNat / 4 * 4 + (b0.toNat % 4 * 16 + b1.toNat / 16) / 16 = b0.toNat by omega,
-          UInt8.ofNat_toNat]
+          b0 := by rw [b64_rt0 b0.toNat b1.toNat_lt, UInt8.ofNat_toNat]
       have hbEq1 : UInt8.ofNat ((b0.toNat % 4 * 16 + b1.toNat / 16) % 16 * 16 +
           (b1.toNat % 16 * 4 + b2.toNat / 64) / 4) = b1 := by
-        rw [show (b0.toNat % 4 * 16 + b1.toNat / 16) % 16 * 16 +
-            (b1.toNat % 16 * 4 + b2.toNat / 64) / 4 = b1.toNat by omega, UInt8.ofNat_toNat]
+        rw [b64_rt1 b0.toNat b1.toNat_lt b2.toNat_lt, UInt8.ofNat_toNat]
       have hbEq2 : UInt8.ofNat ((b1.toNat % 16 * 4 + b2.toNat / 64) % 4 * 64 + b2.toNat % 64) =
-          b2 := by
-        rw [show (b1.toNat % 16 * 4 + b2.toNat / 64) % 4 * 64 + b2.toNat % 64 = b2.toNat by omega,
-          UInt8.ofNat_toNat]
+          b2 := by rw [b64_rt2 b1.toNat b2.toNat_lt, UInt8.ofNat_toNat]
       by_cases hcond : (rest.isEmpty && usePad) = true
       · obtain ⟨rfl, rfl⟩ := list_isEmpty_and_true hcond
         have hne2 : (b64EncodeChar isUrl (b1.toNat % 16 * 4 + b2.toNat / 64) == 61) = false :=
@@ -608,14 +666,10 @@ theorem b64DecodeBytes_encodeBytes (isUrl usePad : Bool) (bs : List UInt8) :
           beq_false_of_ne (b64EncodeChar_ne_pad isUrl _)
         simp only [List.isEmpty_nil, Bool.and_self, ↓reduceIte,
           hne2, hne3, Bool.and_false, Bool.false_eq_true]
-        rw [hc0, hc1, hc2, hc3]
-        dsimp only
-        rw [h0, h1, h2, h3, hbEq0, hbEq1, hbEq2]
+        rw [hc0, hc1, hc2, hc3]; dsimp only; rw [h0, h1, h2, h3, hbEq0, hbEq1, hbEq2]
       · have hf : (rest.isEmpty && usePad) = false := Bool.eq_false_iff.mpr hcond
         simp only [hf, Bool.false_eq_true, ↓reduceIte]
-        rw [hc0, hc1, hc2, hc3, ih]
-        dsimp only
-        rw [h0, h1, h2, h3, hbEq0, hbEq1, hbEq2]
+        rw [hc0, hc1, hc2, hc3, ih]; dsimp only; rw [h0, h1, h2, h3, hbEq0, hbEq1, hbEq2]
 
 private theorem b64Dec1_sound (isUrl : Bool) (a0 a1 : UInt8) (v0 v1 : UInt8)
     (h0 : b64DecodeChar isUrl a0 = some v0) (h1 : b64DecodeChar isUrl a1 = some v1)
@@ -625,11 +679,14 @@ private theorem b64Dec1_sound (isUrl : Bool) (a0 a1 : UInt8) (v0 v1 : UInt8)
       b64EncodeChar isUrl (b0.toNat % 4 * 16) = a1 := by
   obtain ⟨hc0, hv0⟩ := b64EncodeChar_decodeChar isUrl a0 v0 h0
   obtain ⟨hc1, hv1⟩ := b64EncodeChar_decodeChar isUrl a1 v1 h1
-  have hb : (UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16)).toNat =
-      v0.toNat * 4 + v1.toNat / 16 := by rw [UInt8.toNat_ofNat']; omega
+  have hb := b64_dec0_u8 hv0 hv1
+  have hlt1 : v1.toNat / 16 < 4 := Nat.div_lt_of_lt_mul hv1
   refine ⟨?_, ?_⟩
-  · simp only [hb, show (v0.toNat * 4 + v1.toNat / 16) / 4 = v0.toNat by omega, hc0]
-  · simp only [hb, show (v0.toNat * 4 + v1.toNat / 16) % 4 * 16 = v1.toNat by omega, hc1]
+  · rw [hb, mul_add_div_eq (by decide) hlt1, hc0]
+  · rw [hb, mul_add_mod_eq hlt1]
+    have hv1Eq : v1.toNat / 16 * 16 = v1.toNat := by
+      have h := div_mul_add_mod_eq v1.toNat 16; rwa [hm, Nat.add_zero] at h
+    rw [hv1Eq, hc1]
 
 private theorem b64Dec2_sound (isUrl : Bool) (a0 a1 a2 : UInt8) (v0 v1 v2 : UInt8)
     (h0 : b64DecodeChar isUrl a0 = some v0) (h1 : b64DecodeChar isUrl a1 = some v1)
@@ -642,15 +699,17 @@ private theorem b64Dec2_sound (isUrl : Bool) (a0 a1 a2 : UInt8) (v0 v1 v2 : UInt
   obtain ⟨hc0, hv0⟩ := b64EncodeChar_decodeChar isUrl a0 v0 h0
   obtain ⟨hc1, hv1⟩ := b64EncodeChar_decodeChar isUrl a1 v1 h1
   obtain ⟨hc2, hv2⟩ := b64EncodeChar_decodeChar isUrl a2 v2 h2
-  have hb0 : (UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16)).toNat =
-      v0.toNat * 4 + v1.toNat / 16 := by rw [UInt8.toNat_ofNat']; omega
-  have hb1 : (UInt8.ofNat (v1.toNat % 16 * 16 + v2.toNat / 4)).toNat =
-      v1.toNat % 16 * 16 + v2.toNat / 4 := by rw [UInt8.toNat_ofNat']; omega
+  have hb0 := b64_dec0_u8 hv0 hv1
+  have hb1 := b64_dec1_u8 v1.toNat hv2
+  have hlt1 : v1.toNat / 16 < 4 := Nat.div_lt_of_lt_mul hv1
+  have hlt2 : v2.toNat / 4 < 16 := Nat.div_lt_of_lt_mul hv2
   refine ⟨?_, ?_, ?_⟩
-  · simp only [hb0, show (v0.toNat * 4 + v1.toNat / 16) / 4 = v0.toNat by omega, hc0]
-  · simp only [hb0, hb1, show (v0.toNat * 4 + v1.toNat / 16) % 4 * 16 +
-      (v1.toNat % 16 * 16 + v2.toNat / 4) / 16 = v1.toNat by omega, hc1]
-  · simp only [hb1, show (v1.toNat % 16 * 16 + v2.toNat / 4) % 16 * 4 = v2.toNat by omega, hc2]
+  · rw [hb0, mul_add_div_eq (by decide) hlt1, hc0]
+  · rw [hb0, hb1, mul_add_mod_eq hlt1, mul_add_div_eq (by decide) hlt2, div_mul_add_mod_eq, hc1]
+  · rw [hb1, mul_add_mod_eq hlt2]
+    have hv2Eq : v2.toNat / 4 * 4 = v2.toNat := by
+      have h := div_mul_add_mod_eq v2.toNat 4; rwa [hm, Nat.add_zero] at h
+    rw [hv2Eq, hc2]
 
 private theorem b64Chunk3_sound (isUrl : Bool) (a0 a1 a2 a3 v0 v1 v2 v3 : UInt8)
     (h0 : b64DecodeChar isUrl a0 = some v0) (h1 : b64DecodeChar isUrl a1 = some v1)
@@ -666,19 +725,20 @@ private theorem b64Chunk3_sound (isUrl : Bool) (a0 a1 a2 a3 v0 v1 v2 v3 : UInt8)
   obtain ⟨hc1, hv1⟩ := b64EncodeChar_decodeChar isUrl a1 v1 h1
   obtain ⟨hc2, hv2⟩ := b64EncodeChar_decodeChar isUrl a2 v2 h2
   obtain ⟨hc3, hv3⟩ := b64EncodeChar_decodeChar isUrl a3 v3 h3
-  have hb0 : (UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16)).toNat =
-      v0.toNat * 4 + v1.toNat / 16 := by rw [UInt8.toNat_ofNat']; omega
-  have hb1 : (UInt8.ofNat (v1.toNat % 16 * 16 + v2.toNat / 4)).toNat =
-      v1.toNat % 16 * 16 + v2.toNat / 4 := by rw [UInt8.toNat_ofNat']; omega
-  have hb2 : (UInt8.ofNat (v2.toNat % 4 * 64 + v3.toNat)).toNat =
-      v2.toNat % 4 * 64 + v3.toNat := by rw [UInt8.toNat_ofNat']; omega
+  have hb0 := b64_dec0_u8 hv0 hv1
+  have hb1 := b64_dec1_u8 v1.toNat hv2
+  have hb2 := b64_dec2_u8 v2.toNat hv3
+  have hlt1 : v1.toNat / 16 < 4 := Nat.div_lt_of_lt_mul hv1
+  have hlt2 : v2.toNat / 4 < 16 := Nat.div_lt_of_lt_mul hv2
   refine ⟨?_, ?_, ?_, ?_⟩
-  · simp only [hb0, show (v0.toNat * 4 + v1.toNat / 16) / 4 = v0.toNat by omega, hc0]
-  · simp only [hb0, hb1, show (v0.toNat * 4 + v1.toNat / 16) % 4 * 16 +
-      (v1.toNat % 16 * 16 + v2.toNat / 4) / 16 = v1.toNat by omega, hc1]
-  · simp only [hb1, hb2, show (v1.toNat % 16 * 16 + v2.toNat / 4) % 16 * 4 +
-      (v2.toNat % 4 * 64 + v3.toNat) / 64 = v2.toNat by omega, hc2]
-  · simp only [hb2, show (v2.toNat % 4 * 64 + v3.toNat) % 64 = v3.toNat by omega, hc3]
+  · rw [hb0, mul_add_div_eq (by decide) hlt1, hc0]
+  · rw [hb0, hb1, mul_add_mod_eq hlt1, mul_add_div_eq (by decide) hlt2, div_mul_add_mod_eq, hc1]
+  · rw [hb1, hb2, mul_add_mod_eq hlt2, mul_add_div_eq (by decide) hv3, div_mul_add_mod_eq, hc2]
+  · rw [hb2, mul_add_mod_eq hv3, hc3]
+
+private theorem ite_some_eq_some {c : Prop} [Decidable c] {α : Type} {x y : α} :
+    (if c then some x else none) = some y ↔ c ∧ x = y := by
+  by_cases hc : c <;> simp [hc]
 
 /-- Strict canonicality for RFC 4648 Base64: any accepted encoding of `bs` equals
 `b64EncodeBytes isUrl usePad bs`. -/
@@ -691,21 +751,20 @@ theorem b64EncodeBytes_of_decodeBytes (isUrl usePad : Bool) (s bs : List UInt8)
   | [a0, a1] =>
       dsimp only [b64DecodeBytes] at hd
       cases hp : usePad
-      · rw [hp] at hd; simp only [Bool.false_eq_true, ↓reduceIte] at hd
-        repeat (split at hd <;> try cases hd)
-        obtain ⟨c0, c1⟩ := b64Dec1_sound isUrl a0 a1 _ _
-          ‹b64DecodeChar isUrl a0 = some _› ‹b64DecodeChar isUrl a1 = some _›
-          (of_decide_eq_true ‹(_ == 0) = true›)
+      · simp only [hp, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
+          ite_some_eq_some] at hd
+        rcases hd with ⟨v0, h0, v1, h1, hm, rfl⟩
+        obtain ⟨c0, c1⟩ := b64Dec1_sound isUrl a0 a1 v0 v1 h0 h1 (of_decide_eq_true hm)
         dsimp only [b64EncodeBytes]; simp only [Bool.false_eq_true, ↓reduceIte, c0, c1]
       · rw [hp] at hd; simp only [↓reduceIte] at hd; cases hd
   | [a0, a1, a2] =>
       dsimp only [b64DecodeBytes] at hd
       cases hp : usePad
-      · rw [hp] at hd; simp only [Bool.false_eq_true, ↓reduceIte] at hd
-        repeat (split at hd <;> try cases hd)
-        obtain ⟨c0, c1, c2⟩ := b64Dec2_sound isUrl a0 a1 a2 _ _ _
-          ‹b64DecodeChar isUrl a0 = some _› ‹b64DecodeChar isUrl a1 = some _›
-          ‹b64DecodeChar isUrl a2 = some _› (of_decide_eq_true ‹(_ == 0) = true›)
+      · simp only [hp, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_some_iff,
+          ite_some_eq_some] at hd
+        rcases hd with ⟨v0, h0, v1, h1, v2, h2, hm, rfl⟩
+        obtain ⟨c0, c1, c2⟩ := b64Dec2_sound isUrl a0 a1 a2 v0 v1 v2 h0 h1 h2
+          (of_decide_eq_true hm)
         dsimp only [b64EncodeBytes]
         simp only [Bool.false_eq_true, ↓reduceIte, c0, c1, c2]
       · rw [hp] at hd; simp only [↓reduceIte] at hd; cases hd
@@ -717,43 +776,31 @@ theorem b64EncodeBytes_of_decodeBytes (isUrl usePad : Bool) (s bs : List UInt8)
         by_cases hp2 : (a2 == 61 && a3 == 61) = true
         · have ha2 : a2 = 61 := eq_of_beq (Bool.and_eq_true_iff.mp hp2).1
           have ha3 : a3 = 61 := eq_of_beq (Bool.and_eq_true_iff.mp hp2).2
-          simp only [hp2, ↓reduceIte] at hd
-          repeat (split at hd <;> try cases hd)
-          obtain ⟨c0, c1⟩ := b64Dec1_sound isUrl a0 a1 _ _
-            ‹b64DecodeChar isUrl a0 = some _› ‹b64DecodeChar isUrl a1 = some _›
-            (of_decide_eq_true ‹(_ == 0) = true›)
+          simp only [hp2, ↓reduceIte, Option.bind_eq_some_iff, ite_some_eq_some] at hd
+          rcases hd with ⟨v0, h0, v1, h1, hm, rfl⟩
+          obtain ⟨c0, c1⟩ := b64Dec1_sound isUrl a0 a1 v0 v1 h0 h1 (of_decide_eq_true hm)
           dsimp only [b64EncodeBytes]
           simp only [↓reduceIte, c0, c1, ha2, ha3]
         · simp only [Bool.eq_false_iff.mpr hp2, Bool.false_eq_true, ↓reduceIte] at hd
           by_cases hp1 : (a2 != 61 && a3 == 61) = true
           · have ha3 : a3 = 61 := eq_of_beq (Bool.and_eq_true_iff.mp hp1).2
-            simp only [hp1, ↓reduceIte] at hd
-            repeat (split at hd <;> try cases hd)
-            obtain ⟨c0, c1, c2⟩ := b64Dec2_sound isUrl a0 a1 a2 _ _ _
-              ‹b64DecodeChar isUrl a0 = some _› ‹b64DecodeChar isUrl a1 = some _›
-              ‹b64DecodeChar isUrl a2 = some _› (of_decide_eq_true ‹(_ == 0) = true›)
+            simp only [hp1, ↓reduceIte, Option.bind_eq_some_iff, ite_some_eq_some] at hd
+            rcases hd with ⟨v0, h0, v1, h1, v2, h2, hm, rfl⟩
+            obtain ⟨c0, c1, c2⟩ := b64Dec2_sound isUrl a0 a1 a2 v0 v1 v2 h0 h1 h2
+              (of_decide_eq_true hm)
             dsimp only [b64EncodeBytes]
             simp only [↓reduceIte, c0, c1, c2, ha3]
-          · simp only [Bool.eq_false_iff.mpr hp1, Bool.false_eq_true, ↓reduceIte] at hd
-            repeat (split at hd <;> try cases hd)
-            obtain ⟨c0, c1, c2, c3⟩ := b64Chunk3_sound isUrl a0 a1 a2 a3 _ _ _ _
-              ‹b64DecodeChar isUrl a0 = some _› ‹b64DecodeChar isUrl a1 = some _›
-              ‹b64DecodeChar isUrl a2 = some _› ‹b64DecodeChar isUrl a3 = some _›
+          · simp only [Bool.eq_false_iff.mpr hp1, Bool.false_eq_true, ↓reduceIte,
+              Option.bind_eq_some_iff, Option.some.injEq] at hd
+            rcases hd with ⟨v0, h0, v1, h1, v2, h2, v3, h3, rfl⟩
+            obtain ⟨c0, c1, c2, c3⟩ := b64Chunk3_sound isUrl a0 a1 a2 a3 v0 v1 v2 v3 h0 h1 h2 h3
             dsimp only [b64EncodeBytes]; rw [c0, c1, c2, c3]
-      · simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte] at hd
-        cases hr : b64DecodeBytes isUrl usePad rest with
-        | none =>
-          rw [hr] at hd; repeat (split at hd <;> try cases hd)
-          all_goals contradiction
-        | some tl =>
-          rw [hr] at hd; repeat (split at hd <;> try cases hd)
-          all_goals (try contradiction)
-          cases Option.some.inj ‹some tl = some _›
-          obtain ⟨c0, c1, c2, c3⟩ := b64Chunk3_sound isUrl a0 a1 a2 a3 _ _ _ _
-            ‹b64DecodeChar isUrl a0 = some _› ‹b64DecodeChar isUrl a1 = some _›
-            ‹b64DecodeChar isUrl a2 = some _› ‹b64DecodeChar isUrl a3 = some _›
-          have hrec := b64EncodeBytes_of_decodeBytes isUrl usePad rest tl hr
-          dsimp only [b64EncodeBytes]; rw [c0, c1, c2, c3, hrec]
+      · simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte,
+          Option.bind_eq_some_iff, Option.some.injEq] at hd
+        rcases hd with ⟨v0, h0, v1, h1, v2, h2, v3, h3, tl, hr, rfl⟩
+        obtain ⟨c0, c1, c2, c3⟩ := b64Chunk3_sound isUrl a0 a1 a2 a3 v0 v1 v2 v3 h0 h1 h2 h3
+        have hrec := b64EncodeBytes_of_decodeBytes isUrl usePad rest tl hr
+        dsimp only [b64EncodeBytes]; rw [c0, c1, c2, c3, hrec]
 
 private theorem b32Enc_beq61 (isHex : Bool) (n : Nat) :
     (b32EncodeChar isHex n == 61) = false := beq_false_of_ne (b32EncodeChar_ne_pad isHex n)
@@ -761,39 +808,176 @@ private theorem b32Enc_beq61 (isHex : Bool) (n : Nat) :
 private theorem b32Enc_bne61 (isHex : Bool) (n : Nat) :
     (b32EncodeChar isHex n != 61) = true := bne_iff_ne.mpr (b32EncodeChar_ne_pad isHex n)
 
+private theorem b32_c0_lt {b0 : Nat} (h0 : b0 < 256) : b0 / 8 < 32 :=
+  Nat.div_lt_of_lt_mul h0
+private theorem b32_c1_lt (b0 : Nat) {b1 : Nat} (h1 : b1 < 256) :
+    b0 % 8 * 4 + b1 / 64 < 32 :=
+  mod_mul_add_lt (by decide) h1 rfl (by decide)
+private theorem b32_c2_lt (b1 : Nat) : b1 % 64 / 2 < 32 :=
+  Nat.div_lt_of_lt_mul (Nat.mod_lt b1 (by decide))
+private theorem b32_c3_lt (b1 : Nat) {b2 : Nat} (h2 : b2 < 256) :
+    b1 % 2 * 16 + b2 / 16 < 32 :=
+  mod_mul_add_lt (by decide) h2 rfl (by decide)
+private theorem b32_c4_lt (b2 : Nat) {b3 : Nat} (h3 : b3 < 256) :
+    b2 % 16 * 2 + b3 / 128 < 32 :=
+  mod_mul_add_lt (by decide) h3 rfl (by decide)
+private theorem b32_c5_lt (b3 : Nat) : b3 % 128 / 4 < 32 :=
+  Nat.div_lt_of_lt_mul (Nat.mod_lt b3 (by decide))
+private theorem b32_c6_lt (b3 : Nat) {b4 : Nat} (h4 : b4 < 256) :
+    b3 % 4 * 8 + b4 / 32 < 32 :=
+  mod_mul_add_lt (by decide) h4 rfl (by decide)
+private theorem b32_c7_lt (b4 : Nat) : b4 % 32 < 32 :=
+  Nat.mod_lt b4 (by decide)
+
+private theorem mod_lt256_of_lt32 {n : Nat} (h : n < 32) : n % 256 = n :=
+  Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))
+
+private theorem b32_rt0 (b0 : Nat) {b1 : Nat} (h1 : b1 < 256) :
+    b0 / 8 * 8 + (b0 % 8 * 4 + b1 / 64) / 4 = b0 := by
+  rw [mul_add_div_eq (by decide) (Nat.div_lt_of_lt_mul h1), div_mul_add_mod_eq]
+
+private theorem b32_rt1 (b0 : Nat) {b1 b2 : Nat} (h1 : b1 < 256) (h2 : b2 < 256) :
+    (b0 % 8 * 4 + b1 / 64) % 4 * 64 + b1 % 64 / 2 * 2 + (b1 % 2 * 16 + b2 / 16) / 16 = b1 := by
+  rw [mul_add_mod_eq (Nat.div_lt_of_lt_mul h1),
+    mul_add_div_eq (by decide) (Nat.div_lt_of_lt_mul h2),
+    ← Nat.mod_mod_of_dvd b1 (⟨32, rfl⟩ : 2 ∣ 64), Nat.add_assoc, div_mul_add_mod_eq,
+    div_mul_add_mod_eq]
+
+private theorem b32_rt2 (b1 : Nat) {b2 b3 : Nat} (h2 : b2 < 256) (h3 : b3 < 256) :
+    (b1 % 2 * 16 + b2 / 16) % 16 * 16 + (b2 % 16 * 2 + b3 / 128) / 2 = b2 := by
+  rw [mul_add_mod_eq (Nat.div_lt_of_lt_mul h2),
+    mul_add_div_eq (by decide) (Nat.div_lt_of_lt_mul h3), div_mul_add_mod_eq]
+
+private theorem b32_rt3 (b2 : Nat) {b3 b4 : Nat} (h3 : b3 < 256) (h4 : b4 < 256) :
+    (b2 % 16 * 2 + b3 / 128) % 2 * 128 + b3 % 128 / 4 * 4 + (b3 % 4 * 8 + b4 / 32) / 8 = b3 := by
+  rw [mul_add_mod_eq (Nat.div_lt_of_lt_mul h3),
+    mul_add_div_eq (by decide) (Nat.div_lt_of_lt_mul h4),
+    ← Nat.mod_mod_of_dvd b3 (⟨32, rfl⟩ : 4 ∣ 128), Nat.add_assoc, div_mul_add_mod_eq,
+    div_mul_add_mod_eq]
+
+private theorem b32_rt4 (b3 : Nat) {b4 : Nat} (h4 : b4 < 256) :
+    (b3 % 4 * 8 + b4 / 32) % 8 * 32 + b4 % 32 = b4 := by
+  rw [mul_add_mod_eq (Nat.div_lt_of_lt_mul h4), div_mul_add_mod_eq]
+
+private theorem b32_dec0_u8 {v0 v1 : Nat} (h0 : v0 < 32) (h1 : v1 < 32) :
+    (UInt8.ofNat (v0 * 8 + v1 / 4)).toNat = v0 * 8 + v1 / 4 := by
+  rw [UInt8.toNat_ofNat']
+  have h1' : v1 / 4 < 8 := Nat.div_lt_of_lt_mul h1
+  have h0' : (v0 + 1) * 8 ≤ 256 := Nat.mul_le_mul_right 8 h0
+  rw [Nat.add_mul, Nat.one_mul] at h0'
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add_left h1' _) h0')
+
+private theorem b32_dec1_u8 (v1 : Nat) {v2 v3 : Nat} (h2 : v2 < 32) (h3 : v3 < 32) :
+    (UInt8.ofNat (v1 % 4 * 64 + v2 * 2 + v3 / 16)).toNat =
+      v1 % 4 * 64 + v2 * 2 + v3 / 16 := by
+  rw [UInt8.toNat_ofNat']
+  have ha : (v1 % 4 + 1) * 64 ≤ 256 := Nat.mul_le_mul_right 64 (Nat.mod_lt v1 (by decide))
+  have hb : (v2 + 1) * 2 ≤ 64 := Nat.mul_le_mul_right 2 h2
+  have hc : v3 / 16 < 2 := Nat.div_lt_of_lt_mul h3
+  rw [Nat.add_mul, Nat.one_mul] at ha hb
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le
+    (Nat.add_lt_add_left hc _) (Nat.le_trans (Nat.add_le_add_left hb _) ha))
+
+private theorem b32_dec2_u8 (v3 : Nat) {v4 : Nat} (h4 : v4 < 32) :
+    (UInt8.ofNat (v3 % 16 * 16 + v4 / 2)).toNat = v3 % 16 * 16 + v4 / 2 := by
+  rw [UInt8.toNat_ofNat']
+  exact Nat.mod_eq_of_lt (mod_mul_add_lt (by decide) h4 rfl (by decide))
+
+private theorem b32_dec3_u8 (v4 : Nat) {v5 v6 : Nat} (h5 : v5 < 32) (h6 : v6 < 32) :
+    (UInt8.ofNat (v4 % 2 * 128 + v5 * 4 + v6 / 8)).toNat =
+      v4 % 2 * 128 + v5 * 4 + v6 / 8 := by
+  rw [UInt8.toNat_ofNat']
+  have ha : (v4 % 2 + 1) * 128 ≤ 256 := Nat.mul_le_mul_right 128 (Nat.mod_lt v4 (by decide))
+  have hb : (v5 + 1) * 4 ≤ 128 := Nat.mul_le_mul_right 4 h5
+  have hc : v6 / 8 < 4 := Nat.div_lt_of_lt_mul h6
+  rw [Nat.add_mul, Nat.one_mul] at ha hb
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le
+    (Nat.add_lt_add_left hc _) (Nat.le_trans (Nat.add_le_add_left hb _) ha))
+
+private theorem b32_dec4_u8 (v6 : Nat) {v7 : Nat} (h7 : v7 < 32) :
+    (UInt8.ofNat (v6 % 8 * 32 + v7)).toNat = v6 % 8 * 32 + v7 := by
+  rw [UInt8.toNat_ofNat']
+  have h : v6 % 8 * 32 + v7 / 1 < 256 := mod_mul_add_lt (by decide) h7 rfl (by decide)
+  rw [Nat.div_one] at h; exact Nat.mod_eq_of_lt h
+
+private theorem b32_3term_div {a b c m k : Nat} (_hm : 0 < m) (_hk : 0 < k)
+    (hc : c < k) (hb : b < m) (hmk : m * k = 64) :
+    (a * 64 + b * k + c) / 64 = a := by
+  have hbc : b * k + c < 64 := by
+    have h1 : (b + 1) * k ≤ 64 := hmk ▸ Nat.mul_le_mul_right k hb
+    rw [Nat.add_mul, Nat.one_mul] at h1
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hc _) h1
+  rw [Nat.add_assoc, mul_add_div_eq (by decide) hbc]
+
+private theorem b32_3term_mid {a b c m k : Nat} (hk : 0 < k)
+    (hc : c < k) (hb : b < m) (hmk : m * k = 64) :
+    (a * 64 + b * k + c) % 64 / k = b := by
+  have hbc : b * k + c < 64 := by
+    have h1 : (b + 1) * k ≤ 64 := hmk ▸ Nat.mul_le_mul_right k hb
+    rw [Nat.add_mul, Nat.one_mul] at h1
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hc _) h1
+  rw [Nat.add_assoc, mul_add_mod_eq hbc, mul_add_div_eq hk hc]
+
+private theorem b32_3term_mod {a b c k : Nat} (hc : c < k) (hdvd : k ∣ 64) :
+    (a * 64 + b * k + c) % k = c := by
+  obtain ⟨q, hq⟩ := hdvd
+  have h1 : a * 64 + b * k = (a * q + b) * k := by
+    rw [Nat.add_mul, Nat.mul_assoc, Nat.mul_comm q k, ← hq]
+  rw [h1, mul_add_mod_eq hc]
+
+private theorem b32_3term128_div {a b c : Nat} (hb : b < 32) (hc : c < 4) :
+    (a * 128 + b * 4 + c) / 128 = a := by
+  have hbc : b * 4 + c < 128 := by
+    have h1 : (b + 1) * 4 ≤ 128 := Nat.mul_le_mul_right 4 hb
+    rw [Nat.add_mul, Nat.one_mul] at h1
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hc _) h1
+  rw [Nat.add_assoc, mul_add_div_eq (by decide) hbc]
+
+private theorem b32_3term128_mid {a b c : Nat} (hb : b < 32) (hc : c < 4) :
+    (a * 128 + b * 4 + c) % 128 / 4 = b := by
+  have hbc : b * 4 + c < 128 := by
+    have h1 : (b + 1) * 4 ≤ 128 := Nat.mul_le_mul_right 4 hb
+    rw [Nat.add_mul, Nat.one_mul] at h1
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hc _) h1
+  rw [Nat.add_assoc, mul_add_mod_eq hbc, mul_add_div_eq (by decide) hc]
+
+private theorem b32_3term128_mod {a b c : Nat} (hc : c < 4) :
+    (a * 128 + b * 4 + c) % 4 = c := by
+  have h1 : a * 128 + b * 4 = (a * 32 + b) * 4 := by
+    rw [Nat.add_mul, Nat.mul_assoc]
+  rw [h1, mul_add_mod_eq hc]
+
 private theorem b32Dec1_encode (isHex : Bool) (b0 : UInt8) :
     b32Dec1 isHex (b32EncodeChar isHex (b0.toNat / 8))
       (b32EncodeChar isHex (b0.toNat % 8 * 4)) = some [b0] := by
-  have hb0 := b0.toNat_lt
-  dsimp only [b32Dec1]
-  rw [b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega)]
+  have hc0 := b32_c0_lt b0.toNat_lt
+  have hc1 : b0.toNat % 8 * 4 < 32 := by simpa using b32_c1_lt b0.toNat (b1 := 0) (by decide)
+  dsimp only [b32Dec1, Option.bind]
+  rw [b32DecodeChar_encodeChar isHex _ hc0, b32DecodeChar_encodeChar isHex _ hc1]
   dsimp only
-  simp only [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (show b0.toNat / 8 < 256 by omega),
-    Nat.mod_eq_of_lt (show b0.toNat % 8 * 4 < 256 by omega),
-    show b0.toNat % 8 * 4 % 4 = 0 by omega, beq_self_eq_true, ↓reduceIte,
-    show b0.toNat / 8 * 8 + b0.toNat % 8 * 4 / 4 = b0.toNat by omega, UInt8.ofNat_toNat]
+  simp only [UInt8.toNat_ofNat', mod_lt256_of_lt32 hc0, mod_lt256_of_lt32 hc1,
+    mul_mod_zero, beq_self_eq_true, ↓reduceIte,
+    mul_div_eq _ (by decide : 0 < 4), div_mul_add_mod_eq, UInt8.ofNat_toNat]
 
 private theorem b32Dec2_encode (isHex : Bool) (b0 b1 : UInt8) :
     b32Dec2 isHex (b32EncodeChar isHex (b0.toNat / 8))
       (b32EncodeChar isHex (b0.toNat % 8 * 4 + b1.toNat / 64))
       (b32EncodeChar isHex (b1.toNat % 64 / 2))
       (b32EncodeChar isHex (b1.toNat % 2 * 16)) = some [b0, b1] := by
-  have hb0 := b0.toNat_lt; have hb1 := b1.toNat_lt
-  dsimp only [b32Dec2]
-  rw [b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega)]
+  have hc0 := b32_c0_lt b0.toNat_lt
+  have hc1 := b32_c1_lt b0.toNat b1.toNat_lt
+  have hc2 := b32_c2_lt b1.toNat
+  have hc3 : b1.toNat % 2 * 16 < 32 := by simpa using b32_c3_lt b1.toNat (b2 := 0) (by decide)
+  have hrt1 : (b0.toNat % 8 * 4 + b1.toNat / 64) % 4 * 64 + b1.toNat % 64 / 2 * 2 +
+      b1.toNat % 2 * 16 / 16 = b1.toNat := by
+    simpa using b32_rt1 b0.toNat b1.toNat_lt (b2 := 0) (by decide)
+  dsimp only [b32Dec2, Option.bind]
+  rw [b32DecodeChar_encodeChar isHex _ hc0, b32DecodeChar_encodeChar isHex _ hc1,
+    b32DecodeChar_encodeChar isHex _ hc2, b32DecodeChar_encodeChar isHex _ hc3]
   dsimp only
-  simp only [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (show b0.toNat / 8 < 256 by omega),
-    Nat.mod_eq_of_lt (show b0.toNat % 8 * 4 + b1.toNat / 64 < 256 by omega),
-    Nat.mod_eq_of_lt (show b1.toNat % 64 / 2 < 256 by omega),
-    Nat.mod_eq_of_lt (show b1.toNat % 2 * 16 < 256 by omega),
-    show b1.toNat % 2 * 16 % 16 = 0 by omega, beq_self_eq_true, ↓reduceIte,
-    show b0.toNat / 8 * 8 + (b0.toNat % 8 * 4 + b1.toNat / 64) / 4 = b0.toNat by omega,
-    show (b0.toNat % 8 * 4 + b1.toNat / 64) % 4 * 64 + b1.toNat % 64 / 2 * 2 +
-      b1.toNat % 2 * 16 / 16 = b1.toNat by omega, UInt8.ofNat_toNat]
+  simp only [UInt8.toNat_ofNat', mod_lt256_of_lt32 hc0, mod_lt256_of_lt32 hc1,
+    mod_lt256_of_lt32 hc2, mod_lt256_of_lt32 hc3, mul_mod_zero, beq_self_eq_true, ↓reduceIte,
+    b32_rt0 b0.toNat b1.toNat_lt, hrt1, UInt8.ofNat_toNat]
 
 private theorem b32Dec3_encode (isHex : Bool) (b0 b1 b2 : UInt8) :
     b32Dec3 isHex (b32EncodeChar isHex (b0.toNat / 8))
@@ -801,25 +985,23 @@ private theorem b32Dec3_encode (isHex : Bool) (b0 b1 b2 : UInt8) :
       (b32EncodeChar isHex (b1.toNat % 64 / 2))
       (b32EncodeChar isHex (b1.toNat % 2 * 16 + b2.toNat / 16))
       (b32EncodeChar isHex (b2.toNat % 16 * 2)) = some [b0, b1, b2] := by
-  have hb0 := b0.toNat_lt; have hb1 := b1.toNat_lt; have hb2 := b2.toNat_lt
-  dsimp only [b32Dec3]
-  rw [b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega)]
+  have hc0 := b32_c0_lt b0.toNat_lt
+  have hc1 := b32_c1_lt b0.toNat b1.toNat_lt
+  have hc2 := b32_c2_lt b1.toNat
+  have hc3 := b32_c3_lt b1.toNat b2.toNat_lt
+  have hc4 : b2.toNat % 16 * 2 < 32 := by simpa using b32_c4_lt b2.toNat (b3 := 0) (by decide)
+  have hrt2 : (b1.toNat % 2 * 16 + b2.toNat / 16) % 16 * 16 +
+      b2.toNat % 16 * 2 / 2 = b2.toNat := by
+    simpa using b32_rt2 b1.toNat b2.toNat_lt (b3 := 0) (by decide)
+  dsimp only [b32Dec3, Option.bind]
+  rw [b32DecodeChar_encodeChar isHex _ hc0, b32DecodeChar_encodeChar isHex _ hc1,
+    b32DecodeChar_encodeChar isHex _ hc2, b32DecodeChar_encodeChar isHex _ hc3,
+    b32DecodeChar_encodeChar isHex _ hc4]
   dsimp only
-  simp only [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (show b0.toNat / 8 < 256 by omega),
-    Nat.mod_eq_of_lt (show b0.toNat % 8 * 4 + b1.toNat / 64 < 256 by omega),
-    Nat.mod_eq_of_lt (show b1.toNat % 64 / 2 < 256 by omega),
-    Nat.mod_eq_of_lt (show b1.toNat % 2 * 16 + b2.toNat / 16 < 256 by omega),
-    Nat.mod_eq_of_lt (show b2.toNat % 16 * 2 < 256 by omega),
-    show b2.toNat % 16 * 2 % 2 = 0 by omega, beq_self_eq_true, ↓reduceIte,
-    show b0.toNat / 8 * 8 + (b0.toNat % 8 * 4 + b1.toNat / 64) / 4 = b0.toNat by omega,
-    show (b0.toNat % 8 * 4 + b1.toNat / 64) % 4 * 64 + b1.toNat % 64 / 2 * 2 +
-      (b1.toNat % 2 * 16 + b2.toNat / 16) / 16 = b1.toNat by omega,
-    show (b1.toNat % 2 * 16 + b2.toNat / 16) % 16 * 16 + b2.toNat % 16 * 2 / 2 = b2.toNat by omega,
-    UInt8.ofNat_toNat]
+  simp only [UInt8.toNat_ofNat', mod_lt256_of_lt32 hc0, mod_lt256_of_lt32 hc1,
+    mod_lt256_of_lt32 hc2, mod_lt256_of_lt32 hc3, mod_lt256_of_lt32 hc4,
+    mul_mod_zero, beq_self_eq_true, ↓reduceIte, b32_rt0 b0.toNat b1.toNat_lt,
+    b32_rt1 b0.toNat b1.toNat_lt b2.toNat_lt, hrt2, UInt8.ofNat_toNat]
 
 private theorem b32Dec4_encode (isHex : Bool) (b0 b1 b2 b3 : UInt8) :
     b32Dec4 isHex (b32EncodeChar isHex (b0.toNat / 8))
@@ -829,32 +1011,27 @@ private theorem b32Dec4_encode (isHex : Bool) (b0 b1 b2 b3 : UInt8) :
       (b32EncodeChar isHex (b2.toNat % 16 * 2 + b3.toNat / 128))
       (b32EncodeChar isHex (b3.toNat % 128 / 4))
       (b32EncodeChar isHex (b3.toNat % 4 * 8)) = some [b0, b1, b2, b3] := by
-  have hb0 := b0.toNat_lt; have hb1 := b1.toNat_lt; have hb2 := b2.toNat_lt; have hb3 := b3.toNat_lt
-  dsimp only [b32Dec4]
-  rw [b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega),
-    b32DecodeChar_encodeChar isHex _ (by omega)]
+  have hc0 := b32_c0_lt b0.toNat_lt
+  have hc1 := b32_c1_lt b0.toNat b1.toNat_lt
+  have hc2 := b32_c2_lt b1.toNat
+  have hc3 := b32_c3_lt b1.toNat b2.toNat_lt
+  have hc4 := b32_c4_lt b2.toNat b3.toNat_lt
+  have hc5 := b32_c5_lt b3.toNat
+  have hc6 : b3.toNat % 4 * 8 < 32 := by simpa using b32_c6_lt b3.toNat (b4 := 0) (by decide)
+  have hrt3 : (b2.toNat % 16 * 2 + b3.toNat / 128) % 2 * 128 + b3.toNat % 128 / 4 * 4 +
+      b3.toNat % 4 * 8 / 8 = b3.toNat := by
+    simpa using b32_rt3 b2.toNat b3.toNat_lt (b4 := 0) (by decide)
+  dsimp only [b32Dec4, Option.bind]
+  rw [b32DecodeChar_encodeChar isHex _ hc0, b32DecodeChar_encodeChar isHex _ hc1,
+    b32DecodeChar_encodeChar isHex _ hc2, b32DecodeChar_encodeChar isHex _ hc3,
+    b32DecodeChar_encodeChar isHex _ hc4, b32DecodeChar_encodeChar isHex _ hc5,
+    b32DecodeChar_encodeChar isHex _ hc6]
   dsimp only
-  simp only [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (show b0.toNat / 8 < 256 by omega),
-    Nat.mod_eq_of_lt (show b0.toNat % 8 * 4 + b1.toNat / 64 < 256 by omega),
-    Nat.mod_eq_of_lt (show b1.toNat % 64 / 2 < 256 by omega),
-    Nat.mod_eq_of_lt (show b1.toNat % 2 * 16 + b2.toNat / 16 < 256 by omega),
-    Nat.mod_eq_of_lt (show b2.toNat % 16 * 2 + b3.toNat / 128 < 256 by omega),
-    Nat.mod_eq_of_lt (show b3.toNat % 128 / 4 < 256 by omega),
-    Nat.mod_eq_of_lt (show b3.toNat % 4 * 8 < 256 by omega),
-    show b3.toNat % 4 * 8 % 8 = 0 by omega, beq_self_eq_true, ↓reduceIte,
-    show b0.toNat / 8 * 8 + (b0.toNat % 8 * 4 + b1.toNat / 64) / 4 = b0.toNat by omega,
-    show (b0.toNat % 8 * 4 + b1.toNat / 64) % 4 * 64 + b1.toNat % 64 / 2 * 2 +
-      (b1.toNat % 2 * 16 + b2.toNat / 16) / 16 = b1.toNat by omega,
-    show (b1.toNat % 2 * 16 + b2.toNat / 16) % 16 * 16 +
-      (b2.toNat % 16 * 2 + b3.toNat / 128) / 2 = b2.toNat by omega,
-    show (b2.toNat % 16 * 2 + b3.toNat / 128) % 2 * 128 + b3.toNat % 128 / 4 * 4 +
-      b3.toNat % 4 * 8 / 8 = b3.toNat by omega,
-    UInt8.ofNat_toNat]
+  simp only [UInt8.toNat_ofNat', mod_lt256_of_lt32 hc0, mod_lt256_of_lt32 hc1,
+    mod_lt256_of_lt32 hc2, mod_lt256_of_lt32 hc3, mod_lt256_of_lt32 hc4,
+    mod_lt256_of_lt32 hc5, mod_lt256_of_lt32 hc6, mul_mod_zero, beq_self_eq_true, ↓reduceIte,
+    b32_rt0 b0.toNat b1.toNat_lt, b32_rt1 b0.toNat b1.toNat_lt b2.toNat_lt,
+    b32_rt2 b1.toNat b2.toNat_lt b3.toNat_lt, hrt3, UInt8.ofNat_toNat]
 
 /-- RFC 4648 Base32 round-trip theorem (`decode (encode bs) = some bs`). -/
 theorem b32DecodeBytes_encodeBytes (isHex usePad : Bool) (bs : List UInt8) :
@@ -865,87 +1042,78 @@ theorem b32DecodeBytes_encodeBytes (isHex usePad : Bool) (bs : List UInt8) :
       dsimp only [b32EncodeBytes]
       cases usePad
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        dsimp only [b32DecodeBytes]
-        exact b32Dec1_encode isHex b0
+        dsimp only [b32DecodeBytes, Option.bind]; exact b32Dec1_encode isHex b0
       · simp only [↓reduceIte]
-        dsimp only [b32DecodeBytes, List.isEmpty]
+        dsimp only [b32DecodeBytes, List.isEmpty, Option.bind]
         simp only [Bool.and_self, beq_self_eq_true, ↓reduceIte, b32Dec1_encode]
   | [b0, b1] =>
       dsimp only [b32EncodeBytes]
       cases usePad
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        dsimp only [b32DecodeBytes]
-        exact b32Dec2_encode isHex b0 b1
+        dsimp only [b32DecodeBytes, Option.bind]; exact b32Dec2_encode isHex b0 b1
       · simp only [↓reduceIte]
-        dsimp only [b32DecodeBytes, List.isEmpty]
+        dsimp only [b32DecodeBytes, List.isEmpty, Option.bind]
         simp only [b32Enc_beq61, b32Enc_bne61, Bool.false_and,
           Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.and_self, b32Dec2_encode]
   | [b0, b1, b2] =>
       dsimp only [b32EncodeBytes]
       cases usePad
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        dsimp only [b32DecodeBytes]
-        exact b32Dec3_encode isHex b0 b1 b2
+        dsimp only [b32DecodeBytes, Option.bind]; exact b32Dec3_encode isHex b0 b1 b2
       · simp only [↓reduceIte]
-        dsimp only [b32DecodeBytes, List.isEmpty]
+        dsimp only [b32DecodeBytes, List.isEmpty, Option.bind]
         simp only [b32Enc_beq61, b32Enc_bne61, Bool.false_and, Bool.and_false,
           Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.and_self, b32Dec3_encode]
   | [b0, b1, b2, b3] =>
       dsimp only [b32EncodeBytes]
       cases usePad
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        dsimp only [b32DecodeBytes]
-        exact b32Dec4_encode isHex b0 b1 b2 b3
+        dsimp only [b32DecodeBytes, Option.bind]; exact b32Dec4_encode isHex b0 b1 b2 b3
       · simp only [↓reduceIte]
-        dsimp only [b32DecodeBytes, List.isEmpty]
+        dsimp only [b32DecodeBytes, List.isEmpty, Option.bind]
         simp only [b32Enc_beq61, b32Enc_bne61, Bool.false_and, Bool.and_false,
           Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.and_self, b32Dec4_encode]
   | b0 :: b1 :: b2 :: b3 :: b4 :: rest =>
-      have hb0 := b0.toNat_lt; have hb1 := b1.toNat_lt; have hb2 := b2.toNat_lt
-      have hb3 := b3.toNat_lt; have hb4 := b4.toNat_lt
       have ih := b32DecodeBytes_encodeBytes isHex usePad rest
-      dsimp only [b32EncodeBytes, b32DecodeBytes]
+      dsimp only [b32EncodeBytes, b32DecodeBytes, Option.bind]
       rw [b32EncodeBytes_eq_nil_iff]
-      have h0 : b0.toNat / 8 % 256 = b0.toNat / 8 := Nat.mod_eq_of_lt (by omega)
-      have h1 : (b0.toNat % 8 * 4 + b1.toNat / 64) % 256 =
-          b0.toNat % 8 * 4 + b1.toNat / 64 := Nat.mod_eq_of_lt (by omega)
-      have h2 : (b1.toNat % 64 / 2) % 256 = b1.toNat % 64 / 2 := Nat.mod_eq_of_lt (by omega)
-      have h3 : (b1.toNat % 2 * 16 + b2.toNat / 16) % 256 =
-          b1.toNat % 2 * 16 + b2.toNat / 16 := Nat.mod_eq_of_lt (by omega)
-      have h4 : (b2.toNat % 16 * 2 + b3.toNat / 128) % 256 =
-          b2.toNat % 16 * 2 + b3.toNat / 128 := Nat.mod_eq_of_lt (by omega)
-      have h5 : (b3.toNat % 128 / 4) % 256 = b3.toNat % 128 / 4 := Nat.mod_eq_of_lt (by omega)
-      have h6 : (b3.toNat % 4 * 8 + b4.toNat / 32) % 256 =
-          b3.toNat % 4 * 8 + b4.toNat / 32 := Nat.mod_eq_of_lt (by omega)
-      have h7 : (b4.toNat % 32) % 256 = b4.toNat % 32 := Nat.mod_eq_of_lt (by omega)
-      have hc0 := b32DecodeChar_encodeChar isHex (b0.toNat / 8) (by omega)
-      have hc1 := b32DecodeChar_encodeChar isHex (b0.toNat % 8 * 4 + b1.toNat / 64) (by omega)
-      have hc2 := b32DecodeChar_encodeChar isHex (b1.toNat % 64 / 2) (by omega)
-      have hc3 := b32DecodeChar_encodeChar isHex (b1.toNat % 2 * 16 + b2.toNat / 16) (by omega)
-      have hc4 := b32DecodeChar_encodeChar isHex (b2.toNat % 16 * 2 + b3.toNat / 128) (by omega)
-      have hc5 := b32DecodeChar_encodeChar isHex (b3.toNat % 128 / 4) (by omega)
-      have hc6 := b32DecodeChar_encodeChar isHex (b3.toNat % 4 * 8 + b4.toNat / 32) (by omega)
-      have hc7 := b32DecodeChar_encodeChar isHex (b4.toNat % 32) (by omega)
+      have hl0 := b32_c0_lt b0.toNat_lt
+      have hl1 := b32_c1_lt b0.toNat b1.toNat_lt
+      have hl2 := b32_c2_lt b1.toNat
+      have hl3 := b32_c3_lt b1.toNat b2.toNat_lt
+      have hl4 := b32_c4_lt b2.toNat b3.toNat_lt
+      have hl5 := b32_c5_lt b3.toNat
+      have hl6 := b32_c6_lt b3.toNat b4.toNat_lt
+      have hl7 := b32_c7_lt b4.toNat
+      have h0 := mod_lt256_of_lt32 hl0
+      have h1 := mod_lt256_of_lt32 hl1
+      have h2 := mod_lt256_of_lt32 hl2
+      have h3 := mod_lt256_of_lt32 hl3
+      have h4 := mod_lt256_of_lt32 hl4
+      have h5 := mod_lt256_of_lt32 hl5
+      have h6 := mod_lt256_of_lt32 hl6
+      have h7 := mod_lt256_of_lt32 hl7
+      have hc0 := b32DecodeChar_encodeChar isHex _ hl0
+      have hc1 := b32DecodeChar_encodeChar isHex _ hl1
+      have hc2 := b32DecodeChar_encodeChar isHex _ hl2
+      have hc3 := b32DecodeChar_encodeChar isHex _ hl3
+      have hc4 := b32DecodeChar_encodeChar isHex _ hl4
+      have hc5 := b32DecodeChar_encodeChar isHex _ hl5
+      have hc6 := b32DecodeChar_encodeChar isHex _ hl6
+      have hc7 := b32DecodeChar_encodeChar isHex _ hl7
       have hbEq0 : UInt8.ofNat (b0.toNat / 8 * 8 + (b0.toNat % 8 * 4 + b1.toNat / 64) / 4) =
-          b0 := by
-        rw [show b0.toNat / 8 * 8 + (b0.toNat % 8 * 4 + b1.toNat / 64) / 4 = b0.toNat by omega,
-          UInt8.ofNat_toNat]
+          b0 := by rw [b32_rt0 b0.toNat b1.toNat_lt, UInt8.ofNat_toNat]
       have hbEq1 : UInt8.ofNat ((b0.toNat % 8 * 4 + b1.toNat / 64) % 4 * 64 +
           b1.toNat % 64 / 2 * 2 + (b1.toNat % 2 * 16 + b2.toNat / 16) / 16) = b1 := by
-        rw [show (b0.toNat % 8 * 4 + b1.toNat / 64) % 4 * 64 + b1.toNat % 64 / 2 * 2 +
-            (b1.toNat % 2 * 16 + b2.toNat / 16) / 16 = b1.toNat by omega, UInt8.ofNat_toNat]
+        rw [b32_rt1 b0.toNat b1.toNat_lt b2.toNat_lt, UInt8.ofNat_toNat]
       have hbEq2 : UInt8.ofNat ((b1.toNat % 2 * 16 + b2.toNat / 16) % 16 * 16 +
           (b2.toNat % 16 * 2 + b3.toNat / 128) / 2) = b2 := by
-        rw [show (b1.toNat % 2 * 16 + b2.toNat / 16) % 16 * 16 +
-            (b2.toNat % 16 * 2 + b3.toNat / 128) / 2 = b2.toNat by omega, UInt8.ofNat_toNat]
+        rw [b32_rt2 b1.toNat b2.toNat_lt b3.toNat_lt, UInt8.ofNat_toNat]
       have hbEq3 : UInt8.ofNat ((b2.toNat % 16 * 2 + b3.toNat / 128) % 2 * 128 +
           b3.toNat % 128 / 4 * 4 + (b3.toNat % 4 * 8 + b4.toNat / 32) / 8) = b3 := by
-        rw [show (b2.toNat % 16 * 2 + b3.toNat / 128) % 2 * 128 + b3.toNat % 128 / 4 * 4 +
-            (b3.toNat % 4 * 8 + b4.toNat / 32) / 8 = b3.toNat by omega, UInt8.ofNat_toNat]
+        rw [b32_rt3 b2.toNat b3.toNat_lt b4.toNat_lt, UInt8.ofNat_toNat]
       have hbEq4 : UInt8.ofNat ((b3.toNat % 4 * 8 + b4.toNat / 32) % 8 * 32 + b4.toNat % 32) =
-          b4 := by
-        rw [show (b3.toNat % 4 * 8 + b4.toNat / 32) % 8 * 32 + b4.toNat % 32 = b4.toNat by omega,
-          UInt8.ofNat_toNat]
+          b4 := by rw [b32_rt4 b3.toNat b4.toNat_lt, UInt8.ofNat_toNat]
       by_cases hcond : (rest.isEmpty && usePad) = true
       · obtain ⟨rfl, rfl⟩ := list_isEmpty_and_true hcond
         have hne7 : (b32EncodeChar isHex (b4.toNat % 32) == 61) = false :=
@@ -969,16 +1137,18 @@ private theorem b32Dec1_sound (isHex : Bool) (a0 a1 : UInt8) (bs : List UInt8)
       b32EncodeChar isHex (b0.toNat / 8) = a0 ∧
       b32EncodeChar isHex (b0.toNat % 8 * 4) = a1 := by
   dsimp only [b32Dec1] at hd
-  repeat (split at hd <;> try cases hd)
-  rename_i v0 v1 h0 h1 hm
+  simp only [Option.bind_eq_some_iff, ite_some_eq_some] at hd
+  rcases hd with ⟨v0, h0, v1, h1, hm, rfl⟩
   have hmod : v1.toNat % 4 = 0 := of_decide_eq_true hm
   obtain ⟨hc0, hv0⟩ := b32EncodeChar_decodeChar isHex a0 v0 h0
   obtain ⟨hc1, hv1⟩ := b32EncodeChar_decodeChar isHex a1 v1 h1
-  have hb : (UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4)).toNat =
-      v0.toNat * 8 + v1.toNat / 4 := by rw [UInt8.toNat_ofNat']; omega
+  have hb := b32_dec0_u8 hv0 hv1
+  have hlt1 : v1.toNat / 4 < 8 := Nat.div_lt_of_lt_mul hv1
+  have hv1Eq : v1.toNat / 4 * 4 = v1.toNat := by
+    have h := div_mul_add_mod_eq v1.toNat 4; rwa [hmod, Nat.add_zero] at h
   exact ⟨_, rfl,
-    by simp only [hb, show (v0.toNat * 8 + v1.toNat / 4) / 8 = v0.toNat by omega, hc0],
-    by simp only [hb, show (v0.toNat * 8 + v1.toNat / 4) % 8 * 4 = v1.toNat by omega, hc1]⟩
+    by rw [hb, mul_add_div_eq (by decide) hlt1, hc0],
+    by rw [hb, mul_add_mod_eq hlt1, hv1Eq, hc1]⟩
 
 private theorem b32Dec2_sound (isHex : Bool) (a0 a1 a2 a3 : UInt8) (bs : List UInt8)
     (hd : b32Dec2 isHex a0 a1 a2 a3 = some bs) :
@@ -988,26 +1158,25 @@ private theorem b32Dec2_sound (isHex : Bool) (a0 a1 a2 a3 : UInt8) (bs : List UI
       b32EncodeChar isHex (b1.toNat % 64 / 2) = a2 ∧
       b32EncodeChar isHex (b1.toNat % 2 * 16) = a3 := by
   dsimp only [b32Dec2] at hd
-  repeat (split at hd <;> try cases hd)
-  rename_i v0 v1 v2 v3 h0 h1 h2 h3 hm
+  simp only [Option.bind_eq_some_iff, ite_some_eq_some] at hd
+  rcases hd with ⟨v0, h0, v1, h1, v2, h2, v3, h3, hm, rfl⟩
   have hmod : v3.toNat % 16 = 0 := of_decide_eq_true hm
   obtain ⟨hc0, hv0⟩ := b32EncodeChar_decodeChar isHex a0 v0 h0
   obtain ⟨hc1, hv1⟩ := b32EncodeChar_decodeChar isHex a1 v1 h1
   obtain ⟨hc2, hv2⟩ := b32EncodeChar_decodeChar isHex a2 v2 h2
   obtain ⟨hc3, hv3⟩ := b32EncodeChar_decodeChar isHex a3 v3 h3
-  have hb0 : (UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4)).toNat =
-      v0.toNat * 8 + v1.toNat / 4 := by rw [UInt8.toNat_ofNat']; omega
-  have hb1 : (UInt8.ofNat (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16)).toNat =
-      v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16 := by
-    rw [UInt8.toNat_ofNat']; omega
+  have hb0 := b32_dec0_u8 hv0 hv1
+  have hb1 := b32_dec1_u8 v1.toNat hv2 hv3
+  have hlt1 : v1.toNat / 4 < 8 := Nat.div_lt_of_lt_mul hv1
+  have hlt3 : v3.toNat / 16 < 2 := Nat.div_lt_of_lt_mul hv3
+  have hv3Eq : v3.toNat / 16 * 16 = v3.toNat := by
+    have h := div_mul_add_mod_eq v3.toNat 16; rwa [hmod, Nat.add_zero] at h
   refine ⟨_, _, rfl, ?_, ?_, ?_, ?_⟩
-  · simp only [hb0, show (v0.toNat * 8 + v1.toNat / 4) / 8 = v0.toNat by omega, hc0]
-  · simp only [hb0, hb1, show (v0.toNat * 8 + v1.toNat / 4) % 8 * 4 +
-      (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) / 64 = v1.toNat by omega, hc1]
-  · simp only [hb1, show (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) % 64 / 2 =
-      v2.toNat by omega, hc2]
-  · simp only [hb1, show (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) % 2 * 16 =
-      v3.toNat by omega, hc3]
+  · rw [hb0, mul_add_div_eq (by decide) hlt1, hc0]
+  · rw [hb0, hb1, mul_add_mod_eq hlt1,
+      b32_3term_div (m := 32) (by decide) (by decide) hlt3 hv2 rfl, div_mul_add_mod_eq, hc1]
+  · rw [hb1, b32_3term_mid (m := 32) (by decide) hlt3 hv2 rfl, hc2]
+  · rw [hb1, b32_3term_mod hlt3 ⟨32, rfl⟩, hv3Eq, hc3]
 
 private theorem b32Dec3_sound (isHex : Bool) (a0 a1 a2 a3 a4 : UInt8) (bs : List UInt8)
     (hd : b32Dec3 isHex a0 a1 a2 a3 a4 = some bs) :
@@ -1018,32 +1187,30 @@ private theorem b32Dec3_sound (isHex : Bool) (a0 a1 a2 a3 a4 : UInt8) (bs : List
       b32EncodeChar isHex (b1.toNat % 2 * 16 + b2.toNat / 16) = a3 ∧
       b32EncodeChar isHex (b2.toNat % 16 * 2) = a4 := by
   dsimp only [b32Dec3] at hd
-  repeat (split at hd <;> try cases hd)
-  rename_i v0 v1 v2 v3 v4 h0 h1 h2 h3 h4 hm
+  simp only [Option.bind_eq_some_iff, ite_some_eq_some] at hd
+  rcases hd with ⟨v0, h0, v1, h1, v2, h2, v3, h3, v4, h4, hm, rfl⟩
   have hmod : v4.toNat % 2 = 0 := of_decide_eq_true hm
   obtain ⟨hc0, hv0⟩ := b32EncodeChar_decodeChar isHex a0 v0 h0
   obtain ⟨hc1, hv1⟩ := b32EncodeChar_decodeChar isHex a1 v1 h1
   obtain ⟨hc2, hv2⟩ := b32EncodeChar_decodeChar isHex a2 v2 h2
   obtain ⟨hc3, hv3⟩ := b32EncodeChar_decodeChar isHex a3 v3 h3
   obtain ⟨hc4, hv4⟩ := b32EncodeChar_decodeChar isHex a4 v4 h4
-  have hb0 : (UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4)).toNat =
-      v0.toNat * 8 + v1.toNat / 4 := by rw [UInt8.toNat_ofNat']; omega
-  have hb1 : (UInt8.ofNat (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16)).toNat =
-      v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16 := by
-    rw [UInt8.toNat_ofNat']; omega
-  have hb2 : (UInt8.ofNat (v3.toNat % 16 * 16 + v4.toNat / 2)).toNat =
-      v3.toNat % 16 * 16 + v4.toNat / 2 := by rw [UInt8.toNat_ofNat']; omega
+  have hb0 := b32_dec0_u8 hv0 hv1
+  have hb1 := b32_dec1_u8 v1.toNat hv2 hv3
+  have hb2 := b32_dec2_u8 v3.toNat hv4
+  have hlt1 : v1.toNat / 4 < 8 := Nat.div_lt_of_lt_mul hv1
+  have hlt3 : v3.toNat / 16 < 2 := Nat.div_lt_of_lt_mul hv3
+  have hlt4 : v4.toNat / 2 < 16 := Nat.div_lt_of_lt_mul hv4
+  have hv4Eq : v4.toNat / 2 * 2 = v4.toNat := by
+    have h := div_mul_add_mod_eq v4.toNat 2; rwa [hmod, Nat.add_zero] at h
   refine ⟨_, _, _, rfl, ?_, ?_, ?_, ?_, ?_⟩
-  · simp only [hb0, show (v0.toNat * 8 + v1.toNat / 4) / 8 = v0.toNat by omega, hc0]
-  · simp only [hb0, hb1, show (v0.toNat * 8 + v1.toNat / 4) % 8 * 4 +
-      (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) / 64 = v1.toNat by omega, hc1]
-  · simp only [hb1, show (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) % 64 / 2 =
-      v2.toNat by omega, hc2]
-  · simp only [hb1, hb2,
-      show (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) % 2 * 16 +
-      (v3.toNat % 16 * 16 + v4.toNat / 2) / 16 = v3.toNat by omega, hc3]
-  · simp only [hb2, show (v3.toNat % 16 * 16 + v4.toNat / 2) % 16 * 2 =
-      v4.toNat by omega, hc4]
+  · rw [hb0, mul_add_div_eq (by decide) hlt1, hc0]
+  · rw [hb0, hb1, mul_add_mod_eq hlt1,
+      b32_3term_div (m := 32) (by decide) (by decide) hlt3 hv2 rfl, div_mul_add_mod_eq, hc1]
+  · rw [hb1, b32_3term_mid (m := 32) (by decide) hlt3 hv2 rfl, hc2]
+  · rw [hb1, hb2, b32_3term_mod hlt3 ⟨32, rfl⟩,
+      mul_add_div_eq (by decide) hlt4, div_mul_add_mod_eq, hc3]
+  · rw [hb2, mul_add_mod_eq hlt4, hv4Eq, hc4]
 
 private theorem b32Dec4_sound (isHex : Bool) (a0 a1 a2 a3 a4 a5 a6 : UInt8) (bs : List UInt8)
     (hd : b32Dec4 isHex a0 a1 a2 a3 a4 a5 a6 = some bs) :
@@ -1056,8 +1223,8 @@ private theorem b32Dec4_sound (isHex : Bool) (a0 a1 a2 a3 a4 a5 a6 : UInt8) (bs 
       b32EncodeChar isHex (b3.toNat % 128 / 4) = a5 ∧
       b32EncodeChar isHex (b3.toNat % 4 * 8) = a6 := by
   dsimp only [b32Dec4] at hd
-  repeat (split at hd <;> try cases hd)
-  rename_i v0 v1 v2 v3 v4 v5 v6 h0 h1 h2 h3 h4 h5 h6 hm
+  simp only [Option.bind_eq_some_iff, ite_some_eq_some] at hd
+  rcases hd with ⟨v0, h0, v1, h1, v2, h2, v3, h3, v4, h4, v5, h5, v6, h6, hm, rfl⟩
   have hmod : v6.toNat % 8 = 0 := of_decide_eq_true hm
   obtain ⟨hc0, hv0⟩ := b32EncodeChar_decodeChar isHex a0 v0 h0
   obtain ⟨hc1, hv1⟩ := b32EncodeChar_decodeChar isHex a1 v1 h1
@@ -1066,28 +1233,26 @@ private theorem b32Dec4_sound (isHex : Bool) (a0 a1 a2 a3 a4 a5 a6 : UInt8) (bs 
   obtain ⟨hc4, hv4⟩ := b32EncodeChar_decodeChar isHex a4 v4 h4
   obtain ⟨hc5, hv5⟩ := b32EncodeChar_decodeChar isHex a5 v5 h5
   obtain ⟨hc6, hv6⟩ := b32EncodeChar_decodeChar isHex a6 v6 h6
-  have hb0 : (UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4)).toNat =
-      v0.toNat * 8 + v1.toNat / 4 := by rw [UInt8.toNat_ofNat']; omega
-  have hb1 : (UInt8.ofNat (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16)).toNat =
-      v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16 := by rw [UInt8.toNat_ofNat']; omega
-  have hb2 : (UInt8.ofNat (v3.toNat % 16 * 16 + v4.toNat / 2)).toNat =
-      v3.toNat % 16 * 16 + v4.toNat / 2 := by rw [UInt8.toNat_ofNat']; omega
-  have hb3 : (UInt8.ofNat (v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8)).toNat =
-      v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8 := by rw [UInt8.toNat_ofNat']; omega
+  have hb0 := b32_dec0_u8 hv0 hv1
+  have hb1 := b32_dec1_u8 v1.toNat hv2 hv3
+  have hb2 := b32_dec2_u8 v3.toNat hv4
+  have hb3 := b32_dec3_u8 v4.toNat hv5 hv6
+  have hlt1 : v1.toNat / 4 < 8 := Nat.div_lt_of_lt_mul hv1
+  have hlt3 : v3.toNat / 16 < 2 := Nat.div_lt_of_lt_mul hv3
+  have hlt4 : v4.toNat / 2 < 16 := Nat.div_lt_of_lt_mul hv4
+  have hlt6 : v6.toNat / 8 < 4 := Nat.div_lt_of_lt_mul hv6
+  have hv6Eq : v6.toNat / 8 * 8 = v6.toNat := by
+    have h := div_mul_add_mod_eq v6.toNat 8; rwa [hmod, Nat.add_zero] at h
   refine ⟨_, _, _, _, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · simp only [hb0, show (v0.toNat * 8 + v1.toNat / 4) / 8 = v0.toNat by omega, hc0]
-  · simp only [hb0, hb1, show (v0.toNat * 8 + v1.toNat / 4) % 8 * 4 +
-      (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) / 64 = v1.toNat by omega, hc1]
-  · simp only [hb1, show (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) % 64 / 2 =
-      v2.toNat by omega, hc2]
-  · simp only [hb1, hb2, show (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) % 2 * 16 +
-      (v3.toNat % 16 * 16 + v4.toNat / 2) / 16 = v3.toNat by omega, hc3]
-  · simp only [hb2, hb3, show (v3.toNat % 16 * 16 + v4.toNat / 2) % 16 * 2 +
-      (v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8) / 128 = v4.toNat by omega, hc4]
-  · simp only [hb3, show (v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8) % 128 / 4 =
-      v5.toNat by omega, hc5]
-  · simp only [hb3, show (v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8) % 4 * 8 =
-      v6.toNat by omega, hc6]
+  · rw [hb0, mul_add_div_eq (by decide) hlt1, hc0]
+  · rw [hb0, hb1, mul_add_mod_eq hlt1,
+      b32_3term_div (m := 32) (by decide) (by decide) hlt3 hv2 rfl, div_mul_add_mod_eq, hc1]
+  · rw [hb1, b32_3term_mid (m := 32) (by decide) hlt3 hv2 rfl, hc2]
+  · rw [hb1, hb2, b32_3term_mod hlt3 ⟨32, rfl⟩,
+      mul_add_div_eq (by decide) hlt4, div_mul_add_mod_eq, hc3]
+  · rw [hb2, hb3, mul_add_mod_eq hlt4, b32_3term128_div hv5 hlt6, div_mul_add_mod_eq, hc4]
+  · rw [hb3, b32_3term128_mid hv5 hlt6, hc5]
+  · rw [hb3, b32_3term128_mod hlt6, hv6Eq, hc6]
 
 private theorem b32Chunk5_sound (isHex : Bool) (a0 a1 a2 a3 a4 a5 a6 a7
     v0 v1 v2 v3 v4 v5 v6 v7 : UInt8)
@@ -1116,56 +1281,50 @@ private theorem b32Chunk5_sound (isHex : Bool) (a0 a1 a2 a3 a4 a5 a6 a7
   obtain ⟨c5, hv5⟩ := b32EncodeChar_decodeChar isHex a5 v5 h5
   obtain ⟨c6, hv6⟩ := b32EncodeChar_decodeChar isHex a6 v6 h6
   obtain ⟨c7, hv7⟩ := b32EncodeChar_decodeChar isHex a7 v7 h7
-  have hb0 : (UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4)).toNat =
-      v0.toNat * 8 + v1.toNat / 4 := by rw [UInt8.toNat_ofNat']; omega
-  have hb1 : (UInt8.ofNat (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16)).toNat =
-      v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16 := by rw [UInt8.toNat_ofNat']; omega
-  have hb2 : (UInt8.ofNat (v3.toNat % 16 * 16 + v4.toNat / 2)).toNat =
-      v3.toNat % 16 * 16 + v4.toNat / 2 := by rw [UInt8.toNat_ofNat']; omega
-  have hb3 : (UInt8.ofNat (v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8)).toNat =
-      v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8 := by rw [UInt8.toNat_ofNat']; omega
-  have hb4 : (UInt8.ofNat (v6.toNat % 8 * 32 + v7.toNat)).toNat =
-      v6.toNat % 8 * 32 + v7.toNat := by rw [UInt8.toNat_ofNat']; omega
+  have hb0 := b32_dec0_u8 hv0 hv1
+  have hb1 := b32_dec1_u8 v1.toNat hv2 hv3
+  have hb2 := b32_dec2_u8 v3.toNat hv4
+  have hb3 := b32_dec3_u8 v4.toNat hv5 hv6
+  have hb4 := b32_dec4_u8 v6.toNat hv7
+  have hlt1 : v1.toNat / 4 < 8 := Nat.div_lt_of_lt_mul hv1
+  have hlt3 : v3.toNat / 16 < 2 := Nat.div_lt_of_lt_mul hv3
+  have hlt4 : v4.toNat / 2 < 16 := Nat.div_lt_of_lt_mul hv4
+  have hlt6 : v6.toNat / 8 < 4 := Nat.div_lt_of_lt_mul hv6
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · simp only [hb0, show (v0.toNat * 8 + v1.toNat / 4) / 8 = v0.toNat by omega, c0]
-  · simp only [hb0, hb1, show (v0.toNat * 8 + v1.toNat / 4) % 8 * 4 +
-      (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) / 64 = v1.toNat by omega, c1]
-  · simp only [hb1, show (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) % 64 / 2 =
-      v2.toNat by omega, c2]
-  · simp only [hb1, hb2, show (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) % 2 * 16 +
-      (v3.toNat % 16 * 16 + v4.toNat / 2) / 16 = v3.toNat by omega, c3]
-  · simp only [hb2, hb3, show (v3.toNat % 16 * 16 + v4.toNat / 2) % 16 * 2 +
-      (v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8) / 128 = v4.toNat by omega, c4]
-  · simp only [hb3, show (v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8) % 128 / 4 =
-      v5.toNat by omega, c5]
-  · simp only [hb3, hb4, show (v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8) % 4 * 8 +
-      (v6.toNat % 8 * 32 + v7.toNat) / 32 = v6.toNat by omega, c6]
-  · simp only [hb4, show (v6.toNat % 8 * 32 + v7.toNat) % 32 = v7.toNat by omega, c7]
-
+  · rw [hb0, mul_add_div_eq (by decide) hlt1, c0]
+  · rw [hb0, hb1, mul_add_mod_eq hlt1,
+      b32_3term_div (m := 32) (by decide) (by decide) hlt3 hv2 rfl, div_mul_add_mod_eq, c1]
+  · rw [hb1, b32_3term_mid (m := 32) (by decide) hlt3 hv2 rfl, c2]
+  · rw [hb1, hb2, b32_3term_mod hlt3 ⟨32, rfl⟩,
+      mul_add_div_eq (by decide) hlt4, div_mul_add_mod_eq, c3]
+  · rw [hb2, hb3, mul_add_mod_eq hlt4, b32_3term128_div hv5 hlt6, div_mul_add_mod_eq, c4]
+  · rw [hb3, b32_3term128_mid hv5 hlt6, c5]
+  · rw [hb3, hb4, b32_3term128_mod hlt6, mul_add_div_eq (by decide) hv7, div_mul_add_mod_eq, c6]
+  · rw [hb4, mul_add_mod_eq hv7, c7]
 /-- Strict canonicality for RFC 4648 Base32: any accepted encoding of `bs` equals
 `b32EncodeBytes isHex usePad bs`. -/
 theorem b32EncodeBytes_of_decodeBytes (isHex usePad : Bool) (s bs : List UInt8)
     (hd : b32DecodeBytes isHex usePad s = some bs) :
     b32EncodeBytes isHex usePad bs = s := by
   match s with
-  | [] => dsimp only [b32DecodeBytes] at hd; cases hd; rfl
-  | [_] | [_, _, _] | [_, _, _, _, _, _] => dsimp only [b32DecodeBytes] at hd; cases hd
+  | [] => dsimp only [b32DecodeBytes, Option.bind] at hd; cases hd; rfl
+  | [_] | [_, _, _] | [_, _, _, _, _, _] => dsimp only [b32DecodeBytes, Option.bind] at hd; cases hd
   | [a0, a1] =>
-      dsimp only [b32DecodeBytes] at hd
+      dsimp only [b32DecodeBytes, Option.bind] at hd
       cases hp : usePad
       · rw [hp] at hd; simp only [Bool.false_eq_true, ↓reduceIte] at hd
         obtain ⟨b0, rfl, h0, h1⟩ := b32Dec1_sound isHex a0 a1 bs hd
         dsimp only [b32EncodeBytes]; simp only [Bool.false_eq_true, ↓reduceIte, h0, h1]
       · rw [hp] at hd; simp only [↓reduceIte] at hd; cases hd
   | [a0, a1, a2, a3] =>
-      dsimp only [b32DecodeBytes] at hd
+      dsimp only [b32DecodeBytes, Option.bind] at hd
       cases hp : usePad
       · rw [hp] at hd; simp only [Bool.false_eq_true, ↓reduceIte] at hd
         obtain ⟨b0, b1, rfl, h0, h1, h2, h3⟩ := b32Dec2_sound isHex a0 a1 a2 a3 bs hd
         dsimp only [b32EncodeBytes]; simp only [Bool.false_eq_true, ↓reduceIte, h0, h1, h2, h3]
       · rw [hp] at hd; simp only [↓reduceIte] at hd; cases hd
   | [a0, a1, a2, a3, a4] =>
-      dsimp only [b32DecodeBytes] at hd
+      dsimp only [b32DecodeBytes, Option.bind] at hd
       cases hp : usePad
       · rw [hp] at hd; simp only [Bool.false_eq_true, ↓reduceIte] at hd
         obtain ⟨b0, b1, b2, rfl, h0, h1, h2, h3, h4⟩ :=
@@ -1174,7 +1333,7 @@ theorem b32EncodeBytes_of_decodeBytes (isHex usePad : Bool) (s bs : List UInt8)
         simp only [Bool.false_eq_true, ↓reduceIte, h0, h1, h2, h3, h4]
       · rw [hp] at hd; simp only [↓reduceIte] at hd; cases hd
   | [a0, a1, a2, a3, a4, a5, a6] =>
-      dsimp only [b32DecodeBytes] at hd
+      dsimp only [b32DecodeBytes, Option.bind] at hd
       cases hp : usePad
       · rw [hp] at hd; simp only [Bool.false_eq_true, ↓reduceIte] at hd
         obtain ⟨b0, b1, b2, b3, rfl, h0, h1, h2, h3, h4, h5, h6⟩ :=
@@ -1226,32 +1385,23 @@ theorem b32EncodeBytes_of_decodeBytes (isHex usePad : Bool) (s bs : List UInt8)
                   b32Dec4_sound isHex a0 a1 a2 a3 a4 a5 a6 bs hd
                 dsimp only [b32EncodeBytes]
                 simp only [↓reduceIte, c0, c1, c2, c3, c4, c5, c6, h7]
-              · simp only [Bool.eq_false_iff.mpr hp1, Bool.false_eq_true, ↓reduceIte] at hd
-                repeat (split at hd <;> try cases hd)
-                obtain ⟨c0, c1, c2, c3, c4, c5, c6, c7⟩ := b32Chunk5_sound isHex _ _ _ _ _ _ _ _
-                  _ _ _ _ _ _ _ _
-                  ‹b32DecodeChar isHex a0 = some _› ‹b32DecodeChar isHex a1 = some _›
-                  ‹b32DecodeChar isHex a2 = some _› ‹b32DecodeChar isHex a3 = some _›
-                  ‹b32DecodeChar isHex a4 = some _› ‹b32DecodeChar isHex a5 = some _›
-                  ‹b32DecodeChar isHex a6 = some _› ‹b32DecodeChar isHex a7 = some _›
+              · simp only [Bool.eq_false_iff.mpr hp1, Bool.false_eq_true, ↓reduceIte,
+                  Option.bind_eq_some_iff, Option.some.injEq] at hd
+                rcases hd with ⟨v0, h0, v1, h1, v2, h2, v3, h3, v4, h4, v5, h5, v6, h6,
+                  v7, h7, rfl⟩
+                obtain ⟨c0, c1, c2, c3, c4, c5, c6, c7⟩ :=
+                  b32Chunk5_sound isHex a0 a1 a2 a3 a4 a5 a6 a7 v0 v1 v2 v3 v4 v5 v6 v7
+                    h0 h1 h2 h3 h4 h5 h6 h7
                 dsimp only [b32EncodeBytes]; rw [c0, c1, c2, c3, c4, c5, c6, c7]
-      · simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte] at hd
-        cases hr : b32DecodeBytes isHex usePad rest with
-        | none =>
-          rw [hr] at hd; repeat (split at hd <;> try cases hd)
-          all_goals contradiction
-        | some tl =>
-          rw [hr] at hd; repeat (split at hd <;> try cases hd)
-          all_goals (try contradiction)
-          cases Option.some.inj ‹some tl = some _›
-          obtain ⟨c0, c1, c2, c3, c4, c5, c6, c7⟩ := b32Chunk5_sound isHex _ _ _ _ _ _ _ _
-            _ _ _ _ _ _ _ _
-            ‹b32DecodeChar isHex a0 = some _› ‹b32DecodeChar isHex a1 = some _›
-            ‹b32DecodeChar isHex a2 = some _› ‹b32DecodeChar isHex a3 = some _›
-            ‹b32DecodeChar isHex a4 = some _› ‹b32DecodeChar isHex a5 = some _›
-            ‹b32DecodeChar isHex a6 = some _› ‹b32DecodeChar isHex a7 = some _›
-          have hrec := b32EncodeBytes_of_decodeBytes isHex usePad rest tl hr
-          dsimp only [b32EncodeBytes]; rw [c0, c1, c2, c3, c4, c5, c6, c7, hrec]
+      · simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte,
+          Option.bind_eq_some_iff, Option.some.injEq] at hd
+        rcases hd with ⟨v0, h0, v1, h1, v2, h2, v3, h3, v4, h4, v5, h5, v6, h6, v7, h7,
+          tl, hr, rfl⟩
+        obtain ⟨c0, c1, c2, c3, c4, c5, c6, c7⟩ :=
+          b32Chunk5_sound isHex a0 a1 a2 a3 a4 a5 a6 a7 v0 v1 v2 v3 v4 v5 v6 v7
+            h0 h1 h2 h3 h4 h5 h6 h7
+        have hrec := b32EncodeBytes_of_decodeBytes isHex usePad rest tl hr
+        dsimp only [b32EncodeBytes]; rw [c0, c1, c2, c3, c4, c5, c6, c7, hrec]
 
 end
 
@@ -1259,88 +1409,32 @@ end
 
 @[expose] public section
 
-/-- Return type for verified Base64/Base32 encoders (`size | errTruncated`). -/
-abbrev B64EncodeRetTy : HareTy := .tagged [.size, errTruncated]
-
-/-- Return type for verified Base64/Base32 decoders (`size | errInvalid | errTruncated`). -/
-abbrev B64DecodeRetTy : HareTy := .tagged [.size, errInvalid, errTruncated]
-
 /-- Spec for RFC 4648 Base64 encoding into `dst` from `src`. -/
-def b64EncodePureSpec (isUrl usePad : Bool) (dstLen : Nat) (sbs : List UInt8) :
+noncomputable def b64EncodePureSpec (isUrl usePad : Bool) (dstLen : Nat) (sbs : List UInt8) :
     HexDecodeResult :=
   if dstLen < b64EncodedLenNat usePad sbs.length then .truncated
   else .ok (b64EncodeBytes isUrl usePad sbs)
 
 /-- Spec for RFC 4648 Base64 decoding into `dst` from `src`. -/
-def b64DecodePureSpec (isUrl usePad : Bool) (dstLen : Nat) (sbs : List UInt8) :
+noncomputable def b64DecodePureSpec (isUrl usePad : Bool) (dstLen : Nat) (sbs : List UInt8) :
     HexDecodeResult :=
   match b64DecodeBytes isUrl usePad sbs with
   | none => .invalid
   | some out => if dstLen < out.length then .truncated else .ok out
 
 /-- Spec for RFC 4648 Base32 encoding into `dst` from `src`. -/
-def b32EncodePureSpec (isHex usePad : Bool) (dstLen : Nat) (sbs : List UInt8) :
+noncomputable def b32EncodePureSpec (isHex usePad : Bool) (dstLen : Nat) (sbs : List UInt8) :
     HexDecodeResult :=
   if dstLen < b32EncodedLenNat usePad sbs.length then .truncated
   else .ok (b32EncodeBytes isHex usePad sbs)
 
 /-- Spec for RFC 4648 Base32 decoding into `dst` from `src`. -/
-def b32DecodePureSpec (isHex usePad : Bool) (dstLen : Nat) (sbs : List UInt8) :
+noncomputable def b32DecodePureSpec (isHex usePad : Bool) (dstLen : Nat) (sbs : List UInt8) :
     HexDecodeResult :=
   match b32DecodeBytes isHex usePad sbs with
   | none => .invalid
   | some out => if dstLen < out.length then .truncated else .ok out
 
 end
-
-/-! ### 3a. Shared BitVec / List / Memory Helpers -/
-
-private theorem b64EncodeBytes_append_mul3 (isUrl usePad : Bool) (xs ys : List UInt8)
-    (hx : xs.length % 3 = 0) :
-    b64EncodeBytes isUrl usePad (xs ++ ys) =
-      b64EncodeBytes isUrl usePad xs ++ b64EncodeBytes isUrl usePad ys := by
-  match xs with
-  | [] => rfl
-  | [a] => simp only [List.length_cons, List.length_nil] at hx; omega
-  | [a, b] => simp only [List.length_cons, List.length_nil] at hx; omega
-  | a :: b :: c :: rest =>
-      have hrest : rest.length % 3 = 0 := by simp only [List.length_cons] at hx; omega
-      rw [List.cons_append, List.cons_append, List.cons_append]
-      dsimp only [b64EncodeBytes]
-      simp only [List.cons_append, b64EncodeBytes_append_mul3 isUrl usePad rest ys hrest]
-
-private theorem b32EncodeBytes_append_mul5 (isHex usePad : Bool) (xs ys : List UInt8)
-    (hx : xs.length % 5 = 0) :
-    b32EncodeBytes isHex usePad (xs ++ ys) =
-      b32EncodeBytes isHex usePad xs ++ b32EncodeBytes isHex usePad ys := by
-  match xs with
-  | [] => rfl
-  | [_] | [_, _] | [_, _, _] | [_, _, _, _] =>
-      simp only [List.length_cons, List.length_nil] at hx; omega
-  | a :: b :: c :: d :: e :: rest =>
-      have hrest : rest.length % 5 = 0 := by simp only [List.length_cons] at hx; omega
-      rw [List.cons_append, List.cons_append, List.cons_append, List.cons_append, List.cons_append]
-      dsimp only [b32EncodeBytes]
-      simp only [List.cons_append, b32EncodeBytes_append_mul5 isHex usePad rest ys hrest]
-
-private theorem list_drop_eq_take_drop {α : Type} (xs : List α) (n k : Nat) :
-    (xs.drop n).take k ++ xs.drop (n + k) = xs.drop n := by
-  conv => rhs; rw [← List.take_append_drop (l := xs.drop n) (i := k)]
-  rw [List.drop_drop]
-
-theorem sliceBytes_mkLenCap {s : SliceVal} (hwf : s.Wf) {bs : List UInt8} {m : _root_.Mem 64} :
-    sliceBytes ⟨s.data, s.len, s.len⟩ bs m ↔ sliceBytes s bs m := by
-  constructor
-  · intro ⟨_, hlen, hdata⟩; exact ⟨hwf, hlen, hdata⟩
-  · intro ⟨_, hlen, hdata⟩; exact ⟨⟨Nat.le_refl _, hwf.2⟩, hlen, hdata⟩
-
-private theorem wp_call_pure2 {a b r retTy : HareTy} (S : FnSpec [a, b] r)
-    (x : Val a) (y : Val b) (f : Val a → Val b → Val r)
-    (hSpec : ∀ Q A m, Q (f x y) m → S ⟨x, y, ()⟩ m Q A)
-    (Q : Post r) (R : Post retTy) (A : AbortPost) (m : _root_.Mem 64)
-    (hQ : Q (f x y) m) :
-    Expr.Wp [] Q R A (.call S (.cons (.var x) (.cons (.var y) .nil))) m := by
-  cases r <;> dsimp only [Expr.Wp, ExprList.Wp, unwind] <;>
-    exact ⟨Q, A, hSpec Q A m hQ, fun _ _ h => h, fun _ _ h => h⟩
 
 end LeanQbe.T.Frontend.Hare.Std

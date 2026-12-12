@@ -14,6 +14,7 @@ canonicality / non-malleability / round-trip proofs (`<= std3`, `0` sorry, `0` u
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Frontend.Hare.Std.Asn1
 
@@ -61,15 +62,15 @@ structure SpkiKeySpec where
   deriving DecidableEq
 
 /-- Big-endian base-256 natural-number fold over a byte slice. -/
-def foldBeNat (bs : List UInt8) (acc : Nat) : Nat :=
+noncomputable def foldBeNat (bs : List UInt8) (acc : Nat) : Nat :=
   bs.foldl (fun a b => a * 256 + b.toNat) acc
 
 /-- Big-endian base-256 `UInt64` fold over a byte list. -/
-def foldBeU64 (bs : List UInt8) (acc : UInt64) : UInt64 :=
+noncomputable def foldBeU64 (bs : List UInt8) (acc : UInt64) : UInt64 :=
   bs.foldl (fun a b => a * 256 + b.toUInt64) acc
 
 /-- Strict canonical X.690 §10.1 definite length encoder (`n < 2^32`). -/
-def derEncodeLen (n : Nat) : List UInt8 :=
+noncomputable def derEncodeLen (n : Nat) : List UInt8 :=
   if n < 128 then [UInt8.ofNat n]
   else if n < 256 then [0x81, UInt8.ofNat n]
   else if n < 65536 then [0x82, UInt8.ofNat (n / 256), UInt8.ofNat (n % 256)]
@@ -80,11 +81,11 @@ def derEncodeLen (n : Nat) : List UInt8 :=
      UInt8.ofNat ((n / 256) % 256), UInt8.ofNat (n % 256)]
 
 /-- Strict canonical X.690 DER TLV encoder. -/
-def derEncodeTlv (tag : UInt8) (val : List UInt8) : List UInt8 :=
+noncomputable def derEncodeTlv (tag : UInt8) (val : List UInt8) : List UInt8 :=
   tag :: derEncodeLen val.length ++ val
 
 /-- Pure ITU-T X.690 §10.1 strict canonical DER TLV parser. -/
-def derNextTlvSpec (bs : List UInt8) : DerResult DerTlvSpec :=
+noncomputable def derNextTlvSpec (bs : List UInt8) : DerResult DerTlvSpec :=
   if h2 : bs.length < 2 then .truncated
   else
     let tag := bs[0]
@@ -112,12 +113,12 @@ def derNextTlvSpec (bs : List UInt8) : DerResult DerTlvSpec :=
             else .ok ⟨tag, 2 + nOct, vlen, 2 + nOct + vlen⟩
 
 /-- X.690 §8.3 minimal two's-complement DER INTEGER content predicate. -/
-def derIntValidBytes (bs : List UInt8) : Bool :=
+noncomputable def derIntValidBytes (bs : List UInt8) : Bool :=
   bs.casesOn false fun b0 t =>
     t.casesOn true fun b1 _ => !((b0 == 0x00 && b1 < 0x80) || (b0 == 0xFF && b1 ≥ 0x80))
 
 /-- Pure strict DER INTEGER validator (`tag == 0x02`). -/
-def derValidateIntSpec (bs : List UInt8) : DerResult DerSpanSpec :=
+noncomputable def derValidateIntSpec (bs : List UInt8) : DerResult DerSpanSpec :=
   match derNextTlvSpec bs with
   | .invalid => .invalid
   | .truncated => .truncated
@@ -128,7 +129,7 @@ def derValidateIntSpec (bs : List UInt8) : DerResult DerSpanSpec :=
       else .invalid
 
 /-- Pure strict non-negative DER INTEGER `u64` decoder. -/
-def derReadU64Spec (bs : List UInt8) : DerResult (UInt64 × Nat) :=
+noncomputable def derReadU64Spec (bs : List UInt8) : DerResult (UInt64 × Nat) :=
   match derValidateIntSpec bs with
   | .invalid => .invalid
   | .truncated => .truncated
@@ -141,7 +142,7 @@ def derReadU64Spec (bs : List UInt8) : DerResult (UInt64 × Nat) :=
           else .ok (foldBeU64 val 0, sp.nextOff)
 
 /-- Pure X.690 §8.19 base-128 VLQ OID content validation loop. -/
-def derOidValidLoop (bs : List UInt8) (atStart : Bool) (arcBytes : Nat) : Nat → Bool
+noncomputable def derOidValidLoop (bs : List UInt8) (atStart : Bool) (arcBytes : Nat) : Nat → Bool
   | 0 => atStart
   | k + 1 =>
       let b := bs.getD (bs.length - (k + 1)) 0
@@ -151,11 +152,11 @@ def derOidValidLoop (bs : List UInt8) (atStart : Bool) (arcBytes : Nat) : Nat �
       else derOidValidLoop bs true 0 k
 
 /-- Pure X.690 §8.19 canonical DER OID content predicate. -/
-def derOidValidBytes (val : List UInt8) : Bool :=
+noncomputable def derOidValidBytes (val : List UInt8) : Bool :=
   !val.isEmpty && derOidValidLoop val true 0 val.length
 
 /-- Pure strict DER OID validator (`tag == 0x06`). -/
-def derValidateOidSpec (bs : List UInt8) : DerResult DerSpanSpec :=
+noncomputable def derValidateOidSpec (bs : List UInt8) : DerResult DerSpanSpec :=
   match derNextTlvSpec bs with
   | .invalid => .invalid
   | .truncated => .truncated
@@ -166,7 +167,7 @@ def derValidateOidSpec (bs : List UInt8) : DerResult DerSpanSpec :=
       else .invalid
 
 /-- Pure X.690 §8.6 canonical DER BIT STRING content predicate. -/
-def derBitStrValidBytes (val : List UInt8) : Bool :=
+noncomputable def derBitStrValidBytes (val : List UInt8) : Bool :=
   if h : 0 < val.length then
     let unused := val[0]
     if unused > 7 then false
@@ -176,7 +177,7 @@ def derBitStrValidBytes (val : List UInt8) : Bool :=
   else false
 
 /-- Pure strict DER BIT STRING validator (`tag == 0x03`). -/
-def derValidateBitStrSpec (bs : List UInt8) : DerResult DerBitStrSpec :=
+noncomputable def derValidateBitStrSpec (bs : List UInt8) : DerResult DerBitStrSpec :=
   match derNextTlvSpec bs with
   | .invalid => .invalid
   | .truncated => .truncated
@@ -189,7 +190,7 @@ def derValidateBitStrSpec (bs : List UInt8) : DerResult DerBitStrSpec :=
         else .invalid
 
 /-- Pure strict DER OCTET STRING validator (`tag == 0x04`). -/
-def derValidateOctetStrSpec (bs : List UInt8) : DerResult DerSpanSpec :=
+noncomputable def derValidateOctetStrSpec (bs : List UInt8) : DerResult DerSpanSpec :=
   match derNextTlvSpec bs with
   | .invalid => .invalid
   | .truncated => .truncated
@@ -207,7 +208,7 @@ def oidEcPubKey : List UInt8 := [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01]
 def oidPrime256v1 : List UInt8 := [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07]
 
 /-- Pure composite X.509 SubjectPublicKeyInfo (SPKI) parser for Ed25519 and EC P-256. -/
-def derParseSpkiSpec (bs : List UInt8) : DerResult SpkiKeySpec :=
+noncomputable def derParseSpkiSpec (bs : List UInt8) : DerResult SpkiKeySpec :=
   match derNextTlvSpec bs with
   | .invalid => .invalid
   | .truncated => .truncated
@@ -252,6 +253,10 @@ def derParseSpkiSpec (bs : List UInt8) : DerResult SpkiKeySpec :=
                               else .ok ⟨2, keyOff, 65⟩
                         else .invalid
 
+end
+
+public section
+
 /-- Structured canonical DER value (for bijective `der_decode_canonical` theorem). -/
 inductive DerCanonVal where
   | integer (bytes : List UInt8)
@@ -259,10 +264,9 @@ inductive DerCanonVal where
   | bitString (unused : UInt8) (data : List UInt8)
   | octetString (bytes : List UInt8)
   | raw (tag : UInt8) (val : List UInt8)
-  deriving DecidableEq
 
 /-- Canonical DER re-encoder matching `DerCanonVal`. -/
-def derEncodeVal : DerCanonVal → List UInt8
+noncomputable def derEncodeVal : DerCanonVal → List UInt8
   | .integer bs => derEncodeTlv 0x02 bs
   | .oid bs => derEncodeTlv 0x06 bs
   | .bitString u data => derEncodeTlv 0x03 (u :: data)
@@ -270,7 +274,7 @@ def derEncodeVal : DerCanonVal → List UInt8
   | .raw tag bs => derEncodeTlv tag bs
 
 /-- Full-buffer strict canonical DER decoder dispatching across all validated primitives. -/
-def derDecodeFull (bs : List UInt8) : DerResult DerCanonVal :=
+noncomputable def derDecodeFull (bs : List UInt8) : DerResult DerCanonVal :=
   match derNextTlvSpec bs with
   | .invalid => .invalid
   | .truncated => .truncated

@@ -22,6 +22,7 @@ reused across downstream `LeanQbe.T.Frontend.Hare.Std.*` packages.
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Frontend.Hare.Std
 
@@ -47,6 +48,11 @@ def asciiIsDigitByte (b : UInt8) : Bool := 48 ≤ b.toNat && b.toNat ≤ 57
 
 /-- Byte is an ASCII uppercase letter `'A'..'Z'`. -/
 def asciiIsUpperByte (b : UInt8) : Bool := 65 ≤ b.toNat && b.toNat ≤ 90
+
+end
+
+public section
+noncomputable section
 
 /-- Byte is an ASCII lowercase letter `'a'..'z'`. -/
 def asciiIsLowerByte (b : UInt8) : Bool := 97 ≤ b.toNat && b.toNat ≤ 122
@@ -77,9 +83,19 @@ def asciiIsCntrlByte (b : UInt8) : Bool := b.toNat < 32 || b.toNat == 127
 def asciiIsPunctByte (b : UInt8) : Bool :=
   asciiIsPrintByte b && b.toNat != 32 && !asciiIsAlnumByte b
 
+end
+end
+
+@[expose] public section
+
 /-- Convert uppercase ASCII letter to lowercase; leave all other bytes unchanged. -/
 def asciiToLowerByte (b : UInt8) : UInt8 :=
   if asciiIsUpperByte b then UInt8.ofNat (b.toNat + 32) else b
+
+end
+
+public section
+noncomputable section
 
 /-- Convert lowercase ASCII letter to uppercase; leave all other bytes unchanged. -/
 def asciiToUpperByte (b : UInt8) : UInt8 :=
@@ -106,6 +122,11 @@ def asciiStrCaseCmpBV (as bs : List UInt8) : BitVec 32 :=
   if r = -1 then BitVec.ofInt 32 (-1)
   else if r = 1 then 1#32
   else 0#32
+
+end
+end
+
+@[expose] public section
 
 /-! ## 3. Branchless Constant-Time Hare Core `ascii` AST (`asciiMod`) -/
 
@@ -273,6 +294,11 @@ def asciiMod : ClosedModule asciiExports :=
 /-- Compiled QBE `LeanQbe.T.Module` for `asciiMod`. -/
 def asciiTMod : LeanQbe.T.Module := asciiMod.toT
 
+end
+
+public section
+noncomputable section
+
 /-- Single-byte predicate specification (`A := False`). -/
 def asciiBytePredSpec (p : UInt8 → Bool) : FnSpec [.u8] .bool :=
   fun (b, ()) m Q _ => Q (p (UInt8.ofBitVec b)) m
@@ -313,6 +339,7 @@ abbrev asciiSpecs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) asciiExports :=
   , asciiStrCaseCmpSpec
   , () )
 
+end
 end
 
 /-! ## 4. Shared Measure-Based Loop Induction & Pure Algebra Theorems (`<= std3`) -/
@@ -449,10 +476,11 @@ private theorem bv_inRange_iff (b : BitVec 8) {lo hi : UInt8} (hle : lo ≤ hi) 
   simp only [BitVec.ule, BitVec.toNat_sub, BitVec.toNat_ofNat]
   rw [Nat.mod_eq_of_lt hlo, Nat.mod_eq_of_lt hhl, hsub, decide_eq_true_eq]
   by_cases h : lo.toNat ≤ b.toNat
-  · have hm : (2 ^ 8 - lo.toNat + b.toNat) % 2 ^ 8 = b.toNat - lo.toNat := by omega
-    rw [hm]; omega
-  · have hm : (2 ^ 8 - lo.toNat + b.toNat) % 2 ^ 8 = 256 - lo.toNat + b.toNat := by omega
-    rw [hm]; omega
+  · have heq : 2 ^ 8 - lo.toNat + b.toNat = (b.toNat - lo.toNat) + 2 ^ 8 := by omega
+    rw [heq, Nat.add_mod_right,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb)]
+    omega
+  · rw [Nat.mod_eq_of_lt (by omega)]; omega
 
 private theorem bv_or20_inRange_iff (b : BitVec 8) {lo hi : UInt8}
     (h1 : 97 ≤ lo.toNat) (h2 : lo ≤ hi) (h3 : hi.toNat ≤ 122) :
