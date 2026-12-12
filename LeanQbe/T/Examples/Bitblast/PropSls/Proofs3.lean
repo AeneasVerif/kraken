@@ -21,6 +21,7 @@ every `BVP1` opcode (`0..31`).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.PropSls
 
@@ -39,10 +40,7 @@ open LeanQbe.T.Examples.Bitblast.PropSls.Host
 
 /-! ## 1. Node Evaluation Invariant & Pure Bridge Lemmas -/
 
-public section
-
-/-- Value representation invariant matching `vals[j]` against `ParsedBVP1` node `j`. -/
-@[expose] def NodeValOk (nodes : BinTree ProgNode) (env : BVExpr.Assignment)
+@[expose] public def NodeValOk (nodes : BinTree ProgNode) (env : BVExpr.Assignment)
     (vals : List (BitVec 64)) (j : Nat) : Prop :=
   match nodes.get? j with
   | some (.bv _ e) => vals.getD j 0#64 = BitVec.ofNat 64 (e.eval env).toNat
@@ -50,7 +48,7 @@ public section
   | none => True
 
 /-- Internal spec for `ev_node_bv` (`op < opEq`). -/
-@[expose] def evNodeBvSpec : Spec [i64, i64, i64, i64, i64, i32] [i64] :=
+@[expose] public def evNodeBvSpec : Spec [i64, i64, i64, i64, i64, i32] [i64] :=
   fun ⟨progPtr, cwOff, ndOff, varValsPtr, valsPtr, i, ⟨⟩⟩ mem Q _ =>
     ∃ (progBs : List UInt8) (vars : BinTree VarEntry) (cwords : BinTree Nat)
       (nodes : BinTree ProgNode) (prog : BVLogicalExpr)
@@ -75,7 +73,7 @@ public section
         Q (res, ()) mem
 
 /-- Internal spec for `ev_node_bool` (`op ≥ opEq`). -/
-@[expose] def evNodeBoolSpec : Spec [i64, i64, i64, i32] [i64] :=
+@[expose] public def evNodeBoolSpec : Spec [i64, i64, i64, i32] [i64] :=
   fun ⟨progPtr, ndOff, valsPtr, i, ⟨⟩⟩ mem Q _ =>
     ∃ (progBs : List UInt8) (vars : BinTree VarEntry) (cwords : BinTree Nat)
       (nodes : BinTree ProgNode) (prog : BVLogicalExpr)
@@ -98,7 +96,7 @@ public section
         Q (res, ()) mem
 
 /-- Internal spec for `ev_node_val`. -/
-@[expose] def evNodeValSpec : Spec [i64, i64, i64, i64, i64, i32] [i64] :=
+@[expose] public def evNodeValSpec : Spec [i64, i64, i64, i64, i64, i32] [i64] :=
   fun ⟨progPtr, cwOff, ndOff, varValsPtr, valsPtr, i, ⟨⟩⟩ mem Q _ =>
     ∃ (progBs : List UInt8) (vars : BinTree VarEntry) (cwords : BinTree Nat)
       (nodes : BinTree ProgNode) (prog : BVLogicalExpr)
@@ -120,8 +118,6 @@ public section
          | some (.bool e) => res = if e.eval (mkAssignment progBs varVals) then 1#64 else 0#64
          | none => True) →
         Q (res, ()) mem
-
-end
 
 private theorem bv64_eq_of_bv_eq {w : Nat} (hw : w ≤ 64) (a b : BitVec w) :
     (BitVec.ofNat 64 a.toNat == BitVec.ofNat 64 b.toNat) = (a == b) := by
@@ -1001,7 +997,7 @@ private theorem ev_bv_bin_spec_of_ctx {progBs : List UInt8}
     obtain ⟨lhs, rhs, hag, hbg, rfl⟩ := mkBvBin_inv hdec
     have hva := nodeValOk_bv (hpr _ hab_lt.1) hag
     have hvb := nodeValOk_bv (hpr _ hab_lt.2) hbg
-    apply hQ; rw [hget]; dsimp only [BVExpr.eval, BVBinOp.eval]
+    apply hQ; rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval, BVBinOp.eval]
     rw [hw_n, hva_eq, hvb_eq, hva, hvb]
     have hbin := bv64_bin_eq hw64 (lhs.eval env) (rhs.eval env)
     first
@@ -1050,7 +1046,7 @@ private theorem ev_bv_un_spec_of_ctx {progBs : List UInt8}
     unfold decodeNode at hdec; dsimp only at hdec
     obtain ⟨ea, hag, rfl⟩ := mkBvUn_inv hdec
     have hva := nodeValOk_bv (hpr _ ha_lt) hag
-    apply hQ; rw [hget]; dsimp only [BVExpr.eval, BVUnOp.eval]
+    apply hQ; rw [hget]; dsimp (config := { zeta := false }) only [BVExpr.eval, BVUnOp.eval]
     rw [hw_n, hva_eq, hva]; (try rw [hb_n])
     first
       | exact bv64_not_eq hw64 (ea.eval env)
@@ -1132,7 +1128,8 @@ public theorem ev_node_bv_wp (Γ : Env)
   obtain ⟨nd, hget, hdec, _, _⟩ := hp.nodes_step i.toNat hilt
   have ⟨hb0, hb1, hb2, hb3, _⟩ := nd_idx_base (i := i) hnd (by unfold nodesOff; omega)
   let F := array (t := i64) varValsPtr varVals ⋆ array (t := i64) valsPtr vals ⋆ R
-  have hmF : (bytes progPtr progBs ⋆ F) mem := by dsimp only [F]; framecalc
+  have hmF : (bytes progPtr progBs ⋆ F) mem := by
+    dsimp only [F]; exact sep_cast hm (by ac_rfl)
   c0_hstraight
   refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F, hmF,
     (by simp only [Arg.val]; rw [hb0]; unfold nodesOff; omega), by omega, ?_⟩)
@@ -1156,7 +1153,7 @@ public theorem ev_node_bv_wp (Γ : Env)
   have hb_n := bv32_u32At_toNat progBs (baseN + 3)
   c0_hstraight
   refine wp_call_of_spec _ _ (hMask (BitVec.ofNat 32 w, ()) mem _ X ?_)
-  dsimp only [evMask64Spec]; rw [hw_n]
+  dsimp (config := { zeta := false }) only [evMask64Spec]; rw [hw_n]
   clear hb0 hb1 hb2 hb3
   c0_hstraight; refine wp_jnz_of (fun h0 => ?_) (fun hn0 => ?_)
   · -- 0: BV_OP_VAR
@@ -1168,7 +1165,7 @@ public theorem ev_node_bv_wp (Γ : Env)
     have hveq := hp.vars_get a ha_lt; rw [hvg, Option.some.injEq] at hveq; subst hveq
     c0_hstraight
     refine wp_load_array64_u32 (F := bytes progPtr progBs ⋆ array (t := i64) valsPtr vals ⋆ R)
-      (by framecalc using hm) hlt_v ha_lt32 ?_
+      (sep_cast hm (by ac_rfl)) hlt_v ha_lt32 ?_
     c0_hstraight; apply hQ; rw [hget]; dsimp only
     exact bv_var_eval_eq hc0 ha_lt hw64 hvw
   · c0_hstraight; refine wp_jnz_of (fun h1 => ?_) (fun hn1 => ?_)
@@ -1190,29 +1187,29 @@ public theorem ev_node_bv_wp (Γ : Env)
             v0 ||| ((BitVec.ofNat 32 (u32At progBs (cwordsOff nv + a + 1))).setWidth 64
               <<< (32 : Nat)) else v0) ?_ ?_
         · intro _J1 v1 m1 ⟨rfl, hv1⟩; clear hmF; sym => fsteps; tactic =>
-            (try apply hQ); rw [hget]; dsimp only [BVExpr.eval]; rw [hv1, hv0]; exact hval_eq
-        · intro J1 hJ1; clear hmF; sym =>
+            (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
+                        [BVExpr.eval]; rw [hv1, hv0]
+            exact hval_eq
+        · intro J1 hJ1; sym =>
           fsteps_nogrp
           · ftactic =>
               have hnw2 : 2 ≤ (w + 31) / 32 := bv_const_le_of_hc (c := 2) hw64 (by omega) hc
               have ha1 : a + 1 < nc := by have := ha_bnd (by omega); omega
               have hidx1 := bv_cw_idx1 hcw ha_lt32 (by unfold cwordsOff at *; omega)
-              refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F,
-                by dsimp only [F]; framecalc,
+              refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F, hmF,
                 (by simp only [Arg.val]; rw [hidx1]; unfold cwordsOff at *; omega), by omega, ?_⟩)
               simp only [Arg.val]; sym => fsteps; tactic =>
                 simp only [hnw2, ↓reduceIte, true_and]; rw [hidx1]
           · ftactic =>
               have hnw2 : ¬ (2 ≤ (w + 31) / 32) := bv_const_nle_of_hc (c := 2) hw64 (by omega) hc
               sym => fsteps; tactic => simp [hnw2]
-      · intro J0 hJ0; clear hmF; sym =>
+      · intro J0 hJ0; sym =>
         fsteps_nogrp
         · ftactic =>
             have hnw1 : 1 ≤ (w + 31) / 32 := bv_const_le_of_hc (c := 1) hw64 (by omega) hc
             have ha0 : a < nc := by have := ha_bnd (by omega); omega
             have hidx0 := bv_cw_idx0 hcw ha_lt32 (by unfold cwordsOff at *; omega)
-            refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F,
-              by dsimp only [F]; framecalc,
+            refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs, F, hmF,
               (by simp only [Arg.val]; rw [hidx0]; unfold cwordsOff at *; omega), by omega, ?_⟩)
             simp only [Arg.val]; sym => fsteps; tactic =>
               simp only [hnw1, ↓reduceIte, true_and]; rw [hidx0]
@@ -1233,14 +1230,16 @@ public theorem ev_node_bv_wp (Γ : Env)
           fsteps
           · tactic =>
               have ha64 := bv_u32_mod_le 64 ha_lt32 (by omega) hc
-              (try apply hQ); rw [hget]; dsimp only [BVExpr.eval]
+              (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
+                        [BVExpr.eval]
               simpa [ha64] using bv64_extract_eq (start := a) hbw64 hw64 (eb.eval env)
           · tactic =>
               have ha64 := bv_u32_mod_nle 64 ha_lt32 (by omega) hc
               have ha_mod : (BitVec.setWidth 64 (BitVec.ofNat 32 a)).toNat % 64 = a := by
                 rw [BitVec.toNat_setWidth, ha_n, Nat.mod_eq_of_lt (by omega),
                   Nat.mod_eq_of_lt (by omega)]
-              (try apply hQ); rw [hget]; dsimp only [BVExpr.eval]
+              (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
+                        [BVExpr.eval]
               (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32, hvb]
                      | rw [vals_getElem_mod_eq_getD hb_len hb_lt32, hvb])
               rw [ha_mod]; simpa [ha64] using bv64_extract_eq (start := a) hbw64 hw64 (eb.eval env)
@@ -1252,7 +1251,8 @@ public theorem ev_node_bv_wp (Γ : Env)
           have hab_lt : a < i.toNat ∧ b < i.toNat :=
             (validNodeAt_children hvn).2.2.2.2.1 ⟨hop_lo, hop_hi⟩
           have hmV : (array (t := i64) valsPtr vals ⋆
-              (bytes progPtr progBs ⋆ array (t := i64) varValsPtr varVals ⋆ R)) mem := by framecalc
+              (bytes progPtr progBs ⋆ array (t := i64) varValsPtr varVals ⋆ R)) mem :=
+            sep_cast hm (by ac_rfl)
           c0_hstraight
           refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
           c0_hstraight
@@ -1268,7 +1268,7 @@ public theorem ev_node_bv_wp (Γ : Env)
             c0_hstraight
             refine wp_load_array64_u32
               (F := bytes progPtr progBs ⋆ array (t := i64) varValsPtr varVals ⋆ R)
-              (by framecalc using hm) (by omega) ha_lt32 ?_
+              (sep_cast hm (by ac_rfl)) (by omega) ha_lt32 ?_
             exact wp_call_of_spec _ _ (hUn (BitVec.ofNat 32 op, BitVec.ofNat 32 w, _,
               BitVec.ofNat 32 b, ()) mem _ X
               (ev_bv_un_spec_of_ctx hvn hw64 hpr hget hdec hop_lo hop_hi rfl hQ))
@@ -1300,7 +1300,8 @@ public theorem ev_node_bv_wp (Γ : Env)
                 fsteps
                 · tactic =>
                     have hr64 := bv_u32_mod_le 64 hrw_lt32 (by omega) hc
-                    (try apply hQ); rw [hget]; dsimp only [BVExpr.eval]
+                    (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
+                        [BVExpr.eval]
                     (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32]
                            | rw [vals_getElem_mod_eq_getD hb_len hb_lt32])
                     rw [hvb]
@@ -1310,7 +1311,8 @@ public theorem ev_node_bv_wp (Γ : Env)
                     have hr_mod : (BitVec.setWidth 64 (BitVec.ofNat 32 rw_)).toNat % 64 = rw_ := by
                       rw [BitVec.toNat_setWidth, hrw_n, Nat.mod_eq_of_lt (by omega),
                         Nat.mod_eq_of_lt (by omega)]
-                    (try apply hQ); rw [hget]; dsimp only [BVExpr.eval]
+                    (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
+                        [BVExpr.eval]
                     (first | rw [vals_getElem_bv32_eq_getD ha_len ha_lt32]
                            | rw [vals_getElem_mod_eq_getD ha_len ha_lt32])
                     (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32]
@@ -1343,7 +1345,8 @@ public theorem ev_node_bv_wp (Γ : Env)
                   (fun acc mJ => mem = mJ ∧ ∀ j < 64, acc.getLsbD j =
                     if j < w then (ea.eval env).getLsbD (j % aw) else false) ?_ ?_
                 · intro _J acc mJ ⟨rfl, hacc⟩; sym => fsteps; tactic =>
-                    (try apply hQ); rw [hget]; dsimp only [BVExpr.eval]
+                    (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
+                        [BVExpr.eval]
                     exact bv64_replicate_done hw64 hweq (ea.eval env) acc hacc
                 · intro Jacc hJacc; sym =>
                   fsteps_nogrp
@@ -1423,13 +1426,15 @@ public theorem ev_node_bv_wp (Γ : Env)
                   sym =>
                     fsteps
                     · tactic =>
-                        (try apply hQ); rw [hget]; dsimp only [BVExpr.eval]
+                        (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
+                        [BVExpr.eval]
                         (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32] at hc
                                | rw [vals_getElem_mod_eq_getD hb_len hb_lt32] at hc)
                         rw [hvb] at hc
                         exact bv64_shl_hi_eq hw64 hnw64 (ea.eval env) (eb.eval env) hw_lt32 hc
                     · tactic =>
-                        (try apply hQ); rw [hget]; dsimp only [BVExpr.eval]
+                        (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
+                        [BVExpr.eval]
                         (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32] at hc
                                | rw [vals_getElem_mod_eq_getD hb_len hb_lt32] at hc)
                         rw [hvb] at hc
@@ -1460,13 +1465,15 @@ public theorem ev_node_bv_wp (Γ : Env)
                     sym =>
                       fsteps
                       · tactic =>
-                          (try apply hQ); rw [hget]; dsimp only [BVExpr.eval]
+                          (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
+                        [BVExpr.eval]
                           (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32] at hc
                                  | rw [vals_getElem_mod_eq_getD hb_len hb_lt32] at hc)
                           rw [hvb] at hc
                           exact bv64_ushr_hi_eq hw64 hnw64 (ea.eval env) (eb.eval env) hw_lt32 hc
                       · tactic =>
-                          (try apply hQ); rw [hget]; dsimp only [BVExpr.eval]
+                          (try apply hQ); rw [hget]; dsimp (config := { zeta := false }) only
+                        [BVExpr.eval]
                           (first | rw [vals_getElem_bv32_eq_getD hb_len hb_lt32] at hc
                                  | rw [vals_getElem_mod_eq_getD hb_len hb_lt32] at hc)
                           rw [hvb] at hc
@@ -1494,12 +1501,13 @@ public theorem ev_node_bv_wp (Γ : Env)
                     have hvb := nodeValOk_bv (hpr b hab_lt.2) hbg
                     have hmV : (array (t := i64) valsPtr vals ⋆
                         (bytes progPtr progBs ⋆ array (t := i64) varValsPtr varVals ⋆ R)) mem :=
-                      by framecalc
+                      sep_cast hm (by ac_rfl)
                     c0_hstraight; refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
                     c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
                     refine wp_call_of_spec _ _ (hAshr (_, BitVec.ofNat 32 w, _, ()) mem _ X
                       ⟨by rwa [hw_n], ?_⟩)
-                    apply hQ; rw [hget]; dsimp only [BVExpr.eval]; simp only [Arg.val]
+                    apply hQ; rw [hget]; dsimp (config := { zeta := false }) only
+                        [BVExpr.eval]; simp only [Arg.val]
                     rw [hw_n, hva, hvb, BitVec.toNat_ofNat,
                       Nat.mod_eq_of_lt (bv_toNat_lt_64 hnw64 (eb.eval env))]
                     exact evAshr64_eq hw64 (ea.eval env) (eb.eval env).toNat
@@ -1595,7 +1603,8 @@ public theorem ev_node_bool_wp (Γ : Env)
   have htot := hv64.valid.total_len; have hvn := hv64.valid.nodes_ok i.toNat hilt
   obtain ⟨nd, hget, hdec, _, _⟩ := hp.nodes_step i.toNat hilt
   have ⟨hb0, _, hb2, hb3, hb4⟩ := nd_idx_base (i := i) hnd (by unfold nodesOff; omega)
-  have hmF : (bytes progPtr progBs ⋆ (array (t := i64) valsPtr vals ⋆ R)) mem := by framecalc
+  have hmF : (bytes progPtr progBs ⋆ (array (t := i64) valsPtr vals ⋆ R)) mem :=
+    sep_cast hm (by ac_rfl)
   c0_hstraight
   refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs,
     array (t := i64) valsPtr vals ⋆ R, hmF,
@@ -1622,7 +1631,8 @@ public theorem ev_node_bool_wp (Γ : Env)
   have hb_n := bv32_u32At_toNat progBs (baseN + 3)
   have hc_n := bv32_u32At_toNat progBs (baseN + 4)
   clear hmF hb0 hb2 hb3 hb4
-  have hmV : (array (t := i64) valsPtr vals ⋆ (bytes progPtr progBs ⋆ R)) mem := by framecalc
+  have hmV : (array (t := i64) valsPtr vals ⋆ (bytes progPtr progBs ⋆ R)) mem :=
+    sep_cast hm (by ac_rfl)
   c0_hstraight; refine wp_jnz_of (fun h22 => ?_) (fun hn22 => ?_)
   · -- 22: BV_OP_EQ
     have hop22 : op = 22 := bv_op_eq_of_beq h22
@@ -1638,10 +1648,12 @@ public theorem ev_node_bool_wp (Γ : Env)
     c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
     c0_hstraight; refine wp_jnz_of (fun hc => ?_) (fun hc => ?_)
     · c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]
-      dsimp only [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]; rw [hva, hvb] at hc
+      dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
+      rw [hva, hvb] at hc
       exact bv64_eq_branch_true hew64 (ea.eval env) (eb.eval env) (beq_iff_eq.mp hc)
     · c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]
-      dsimp only [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]; rw [hva, hvb] at hc
+      dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
+      rw [hva, hvb] at hc
       exact bv64_eq_branch_false hew64 (ea.eval env) (eb.eval env) (beq_eq_false_iff_ne.mp hc)
   · c0_hstraight; refine wp_jnz_of (fun h23 => ?_) (fun hn23 => ?_)
     · -- 23: BV_OP_ULT
@@ -1658,11 +1670,13 @@ public theorem ev_node_bool_wp (Γ : Env)
       c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
       c0_hstraight; refine wp_jnz_of (fun hc => ?_) (fun hc => ?_)
       · c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]
-        dsimp only [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]; rw [hva, hvb] at hc
+        dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
+        rw [hva, hvb] at hc
         exact bv64_ult_branch_true hew64 (ea.eval env) (eb.eval env)
           (by rw [BitVec.ult_eq_decide_lt] at hc; exact decide_eq_true_eq.mp hc)
       · c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]
-        dsimp only [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]; rw [hva, hvb] at hc
+        dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, BVPred.eval, BVBinPred.eval]
+        rw [hva, hvb] at hc
         exact bv64_ult_branch_false hew64 (ea.eval env) (eb.eval env)
           (by rw [BitVec.ult_eq_decide_lt] at hc; exact decide_eq_false_iff_not.mp hc)
     · c0_hstraight; refine wp_jnz_of (fun h24 => ?_) (fun hn24 => ?_)
@@ -1680,7 +1694,7 @@ public theorem ev_node_bool_wp (Γ : Env)
           (by change nw0 + 5 * a + 1 < 2 ^ 40; unfold nw0 nodesOff; omega)
         clear hmV; c0_hstraight
         refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs,
-          array (t := i64) valsPtr vals ⋆ R, by framecalc,
+          array (t := i64) valsPtr vals ⋆ R, sep_cast hm (by ac_rfl),
           (by simp only [Arg.val]; rw [hra_idx]; change 4 * (nw0 + 5 * a + 1) + 4 ≤ _
               unfold nw0 nodesOff; omega), by omega, ?_⟩)
         simp only [Arg.val]; rw [hra_idx, haw_eq]
@@ -1711,7 +1725,8 @@ public theorem ev_node_bool_wp (Γ : Env)
           have hop25 : op = 25 := bv_op_eq_of_beq h25
           rw [show u32At progBs baseN = 25 from hop25] at hdec
           obtain ⟨ha2, rfl⟩ := decodeNode_inv_bconst hdec
-          c0_hstraight; apply hQ; rw [hget]; dsimp only [BVLogicalExpr.eval]
+          c0_hstraight; apply hQ; rw [hget]
+          dsimp (config := { zeta := false }) only [BVLogicalExpr.eval]
           exact bool01_bconst ha2
         · c0_hstraight; refine wp_jnz_of (fun h26 => ?_) (fun hn26 => ?_)
           · -- 26: BV_OP_BNOT
@@ -1721,7 +1736,8 @@ public theorem ev_node_bool_wp (Γ : Env)
             obtain ⟨ea, hag, rfl⟩ := decodeNode_inv_bnot hdec
             have hva := nodeValOk_bool (hpr a ha_lt) hag
             c0_hstraight; refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
-            c0_hstraight; apply hQ; rw [hget]; dsimp only [BVLogicalExpr.eval]
+            c0_hstraight; apply hQ; rw [hget]
+            dsimp (config := { zeta := false }) only [BVLogicalExpr.eval]
             rw [hva]; exact bool01_not (ea.eval env)
           · c0_hstraight; refine wp_jnz_of (fun h27 => ?_) (fun hn27 => ?_)
             · -- 27: BV_OP_GATE_AND
@@ -1736,7 +1752,8 @@ public theorem ev_node_bool_wp (Γ : Env)
               have hvb := nodeValOk_bool (hpr b hab_lt.2) hbg
               c0_hstraight; refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
               c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
-              c0_hstraight; apply hQ; rw [hget]; dsimp only [BVLogicalExpr.eval, Gate.eval]
+              c0_hstraight; apply hQ; rw [hget]
+              dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
               rw [hva, hvb]; exact bool01_and (ea.eval env) (eb.eval env)
             · c0_hstraight; refine wp_jnz_of (fun h28 => ?_) (fun hn28 => ?_)
               · -- 28: BV_OP_GATE_XOR
@@ -1752,7 +1769,8 @@ public theorem ev_node_bool_wp (Γ : Env)
                 have hvb := nodeValOk_bool (hpr b hab_lt.2) hbg
                 c0_hstraight; refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
                 c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
-                c0_hstraight; apply hQ; rw [hget]; dsimp only [BVLogicalExpr.eval, Gate.eval]
+                c0_hstraight; apply hQ; rw [hget]
+                dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
                 rw [hva, hvb]; exact bool01_xor (ea.eval env) (eb.eval env)
               · c0_hstraight; refine wp_jnz_of (fun h29 => ?_) (fun hn29 => ?_)
                 · -- 29: BV_OP_GATE_BEQ
@@ -1771,10 +1789,12 @@ public theorem ev_node_bool_wp (Γ : Env)
                   c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
                   c0_hstraight; refine wp_jnz_of (fun hc => ?_) (fun hc => ?_)
                   · c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]
-                    dsimp only [BVLogicalExpr.eval, Gate.eval]; rw [hva, hvb] at hc
+                    dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
+                    rw [hva, hvb] at hc
                     exact bool01_beq_true (beq_iff_eq.mp hc)
                   · c0_hstep_nobound; c0_hstraight; apply hQ; rw [hget]
-                    dsimp only [BVLogicalExpr.eval, Gate.eval]; rw [hva, hvb] at hc
+                    dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
+                    rw [hva, hvb] at hc
                     exact bool01_beq_false (beq_eq_false_iff_ne.mp hc)
                 · c0_hstraight; refine wp_jnz_of (fun h30 => ?_) (fun hn30 => ?_)
                   · -- 30: BV_OP_GATE_OR
@@ -1790,7 +1810,8 @@ public theorem ev_node_bool_wp (Γ : Env)
                     have hvb := nodeValOk_bool (hpr b hab_lt.2) hbg
                     c0_hstraight; refine wp_load_array64_u32 hmV (by omega) ha_lt32 ?_
                     c0_hstraight; refine wp_load_array64_u32 hmV (by omega) hb_lt32 ?_
-                    c0_hstraight; apply hQ; rw [hget]; dsimp only [BVLogicalExpr.eval, Gate.eval]
+                    c0_hstraight; apply hQ; rw [hget]
+                    dsimp (config := { zeta := false }) only [BVLogicalExpr.eval, Gate.eval]
                     rw [hva, hvb]; exact bool01_or (ea.eval env) (eb.eval env)
                   · -- 31: BV_OP_ITE
                     have hop_lt32 : op < 32 := (validNodeAt_children hvn).1
@@ -1835,7 +1856,8 @@ public theorem ev_node_val_wp (Γ : Env)
     fsteps_nogrp; ftactic =>
       refine wp_call_of_spec _ _ (hRd (progPtr, _, ()) mem _ X ⟨progBs,
         array (t := i64) varValsPtr varVals ⋆ array (t := i64) valsPtr vals ⋆ R,
-        by framecalc, (by simp only [Arg.val]; rw [hbase]; unfold nodesOff; omega), by omega, ?_⟩)
+        sep_cast hm (by ac_rfl),
+        (by simp only [Arg.val]; rw [hbase]; unfold nodesOff; omega), by omega, ?_⟩)
       simp only [Arg.val, hbase]
       have hop_lt32 : u32At progBs (nodesOff (u32At progBs 2) (u32At progBs 4) + 5 * i.toNat) <
           2 ^ 32 := by simpa [u32Bound] using u32At_lt progBs _
@@ -1856,7 +1878,7 @@ public theorem ev_node_val_wp (Γ : Env)
               rw [h22, Nat.mod_eq_of_lt hop_lt32] at hc; unfold opEq; omega
             refine wp_call_of_spec _ _ (hBool (progPtr, ndOff, valsPtr, i, ()) mem _ X
               ⟨progBs, vars, cwords, nodes, prog, varVals, vals,
-                array (t := i64) varValsPtr varVals ⋆ R, by framecalc, hvalid64, hparsed, hcons,
-                hpfit, hndOff, hvalsLen, hilt, hge, hprev, hQ⟩)
+                array (t := i64) varValsPtr varVals ⋆ R, sep_cast hm (by ac_rfl), hvalid64,
+                hparsed, hcons, hpfit, hndOff, hvalsLen, hilt, hge, hprev, hQ⟩)
 
 end LeanQbe.T.Examples.Bitblast.PropSls

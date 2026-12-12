@@ -98,7 +98,7 @@ theorem ndW_idx0_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
   rw [ndW_of_getElem (by omega)]
   exact congrArg BitVec.toNat (by simpa [h0] using h)
 
-theorem ndW_idx1_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
+private theorem ndW_idx1_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
     {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
     {hbi : (x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 1) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
       s.outNd.length}
@@ -110,7 +110,7 @@ theorem ndW_idx1_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
   rw [ndW_of_getElem (by omega)]
   exact congrArg BitVec.toNat (by simpa [h1] using h)
 
-theorem ndW_idx2_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
+private theorem ndW_idx2_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
     {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
     {hbi : (x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
       s.outNd.length}
@@ -122,7 +122,7 @@ theorem ndW_idx2_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
   rw [ndW_of_getElem (by omega)]
   exact congrArg BitVec.toNat (by simpa [h2] using h)
 
-theorem ndW_idx3_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
+private theorem ndW_idx3_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
     {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
     {hbi : (x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 3) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
       s.outNd.length}
@@ -742,7 +742,7 @@ public theorem rw_opt_not_wp (Γ : Env)
           · ftactic =>
             have hw64 : w.toNat ≤ 64 := by wnf_omega
             refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-            dsimp only [rwMask64Spec]
+            dsimp (config := { zeta := false }) only [rwMask64Spec]
             sym =>
               fsteps_nogrp
               · ftactic =>
@@ -906,7 +906,7 @@ public theorem rw_opt_and_wp (Γ : Env)
                   · ftactic =>
                     have hw64 : w.toNat ≤ 64 := by wnf_omega
                     refine wp_call_of_spec _ _ (hMask (w, ()) mJ3 _ X ?_)
-                    dsimp only [rwMask64Spec]
+                    dsimp (config := { zeta := false }) only [rwMask64Spec]
                     obtain ⟨hga, hgb, hcomm⟩ := hSem
                     have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha hga
                     have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb hgb
@@ -1040,7 +1040,8 @@ public theorem rw_opt_and_wp (Γ : Env)
                                         decodeNode_3]
                                       simp only [mkBvBin, hx', hy', ↓reduceDIte])
                                     (fun enc hevnc env => by
-                                      dsimp only [BVExpr.eval, BVBinOp.eval]
+                                      dsimp (config := { zeta := false }) only
+                                        [BVExpr.eval, BVBinOp.eval]
                                       rw [hevnc env, ← hcomm env, hand_ev' env, hcvb env,
                                         hcvc1 env]
                                       simp only [c1v, cbv, m, ok_getElem_eq_getD hc1_ok1,
@@ -1157,7 +1158,7 @@ public theorem rw_opt_or_wp (Γ : Env)
                   · ftactic =>
                     have hw64 : w.toNat ≤ 64 := by wnf_omega
                     refine wp_call_of_spec _ _ (hMask (w, ()) mJ3 _ X ?_)
-                    dsimp only [rwMask64Spec]
+                    dsimp (config := { zeta := false }) only [rwMask64Spec]
                     obtain ⟨hga, hgb, hcomm⟩ := hSem
                     have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha hga
                     have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb hgb
@@ -1283,7 +1284,8 @@ public theorem rw_opt_or_wp (Γ : Env)
                                         decodeNode_4]
                                       simp only [mkBvBin, hx', hy', ↓reduceDIte])
                                     (fun enc hevnc env => by
-                                      dsimp only [BVExpr.eval, BVBinOp.eval]
+                                      dsimp (config := { zeta := false }) only
+                                        [BVExpr.eval, BVBinOp.eval]
                                       rw [hevnc env, ← hcomm env, hor_ev' env, hcvb env,
                                         hcvc1 env]
                                       simp only [c1v, cbv, m, ok_getElem_eq_getD hc1_ok1,
@@ -1321,7 +1323,7 @@ public theorem rw_opt_or_wp (Γ : Env)
               · intro _JZ _ mZ ⟨rfl, hall⟩
                 sym => fsteps_nogrp; ftactic =>
                 refine wp_call_of_spec _ _ (hMask (w, ()) mZ _ X ?_)
-                dsimp only [rwMask64Spec]
+                dsimp (config := { zeta := false }) only [rwMask64Spec]
                 exact ret_const64_wp hConst hBox hm (mask64 w.toNat) (fun env => by
                   rw [hall env, ofNat_mask64_eq_allOnes hw64])
               · intro JZ hJZ
@@ -1401,7 +1403,7 @@ public theorem rw_opt_xor_wp (Γ : Env)
                 · ftactic =>
                   have hw64 : w.toNat ≤ 64 := by wnf_omega
                   refine wp_call_of_spec _ _ (hMask (w, ()) mJ3 _ X ?_)
-                  dsimp only [rwMask64Spec]
+                  dsimp (config := { zeta := false }) only [rwMask64Spec]
                   obtain ⟨hga, hgb, hcomm⟩ := hSem
                   have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha hga
                   have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb hgb
@@ -1520,7 +1522,7 @@ public theorem rw_opt_xor_wp (Γ : Env)
             · intro _JZ _ mZ ⟨rfl, hall⟩
               sym => fsteps_nogrp; ftactic =>
               refine wp_call_of_spec _ _ (hMask (w, ()) mZ _ X ?_)
-              dsimp only [rwMask64Spec]
+              dsimp (config := { zeta := false }) only [rwMask64Spec]
               exact ret_const64_wp hConst hBox hm (mask64 w.toNat) (fun env => by
                 rw [hall env, ofNat_mask64_eq_allOnes hw64])
             · intro JZ hJZ
