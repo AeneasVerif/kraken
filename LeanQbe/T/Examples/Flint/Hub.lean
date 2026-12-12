@@ -207,6 +207,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsSturmBody
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsSturmBuild
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsSturmBuildBody
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsSturmCore
+public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsUnit
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarScale
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarSqfree
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarSqfreeBody

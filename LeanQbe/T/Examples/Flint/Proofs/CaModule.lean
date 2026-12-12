@@ -58,7 +58,7 @@ import LeanQbe.T.Logic.FrameCalc
 # Closed Segment & Acyclicity Certificate for FLINT / Calcium (`Proofs/CaModule.lean`)
 
 Assembles all `107` FLINT / Calcium C0 FrameCalc WP proofs (`29` `CaField` + `57` `Ca` + `8`
-`CaPoly` + `13` `CaMat`) together with the `492`-function whole-module well-formedness &
+`CaPoly` + `13` `CaMat`) together with the `488`-function whole-module well-formedness &
 acyclicity proofs:
 * `caTransLaws_of_ref : RealRefSpec → CaTransLaws` (`#assert_std3`)
 * `flintCa_allFns_wf : AllFns Fn.Wf (flintCaField_fns ++ flintCa_fns ++ flintCaPoly_fns ++
@@ -66,7 +66,7 @@ acyclicity proofs:
 * `flintCaFullSpecs_sigs : flintCaFullSpecs.map SpecEntry.sig = ...` (`rfl`)
 * `flintCaSegCert : CaTransLaws → SegCert CaDeps.caDepsSpecs ... flintCaFullSpecs` (`#assert_std3`,
   all `107` Calcium functions in exact declaration order verbatim)
-* `flintCalciumModule_allFns_wf : AllFns Fn.Wf flintCalciumModule.fns` (`492` fns)
+* `flintCalciumModule_allFns_wf : AllFns Fn.Wf flintCalciumModule.fns` (`488` fns)
 * `flintCalciumModule_checkAcyclicTrie : flintCalciumModule.checkAcyclicTrie = true`
   (`decide +kernel`).
 -/
@@ -252,7 +252,7 @@ private theorem flintQqbarRoots_allFns_wf_ca : AllFns Fn.Wf flintQqbarRoots_fns 
     qqbar_roots_fmpq_poly_real_cert_wf, qqbar_aberth_isolate_all_wf,
     qqbar_swap_elem_wf, qqbar_roots_fmpq_poly_wf, trivial⟩
 
-/-- Well-formedness of all `492` functions in `flintCalciumModule`. -/
+/-- Well-formedness of all `488` functions in `flintCalciumModule`. -/
 theorem flintCalciumModule_allFns_wf : AllFns Fn.Wf flintCalciumModule.fns := by
   have h1 : AllFns Fn.Wf
       ((((((((((bigNumMod.fns ++ flintMag_fns ++ flintArf_fns ++ flintArb_fns ++ flintAcb_fns) ++
@@ -265,7 +265,7 @@ theorem flintCalciumModule_allFns_wf : AllFns Fn.Wf flintCalciumModule.fns := by
       flintQqbar_allFns_wf) flintQqbarRoots_allFns_wf_ca) flintCa_allFns_wf
   simpa only [flintCalciumModule, flintCalciumFns, List.append_assoc] using h1
 
-/-- Strictly acyclic call-graph certification for all `492` functions in `flintCalciumModule`. -/
+/-- Strictly acyclic call-graph certification for all `488` functions in `flintCalciumModule`. -/
 theorem flintCalciumModule_checkAcyclicTrie : flintCalciumModule.checkAcyclicTrie = true := by
   decide +kernel
 

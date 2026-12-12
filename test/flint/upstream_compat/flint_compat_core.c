@@ -244,14 +244,23 @@ int compat_flint_printf(const char *fmt, ...) {
             buf[j++] = fmt[i + 2];
             i += 3;
         } else if (fmt[i] == '%' && fmt[i + 1] == '{') {
-            /* Skip FLINT custom format %{...}, print placeholder. */
-            i += 2;
-            while (fmt[i] && fmt[i] != '}') i++;
-            if (fmt[i] == '}') i++;
-            buf[j++] = '<'; buf[j++] = 'p'; buf[j++] = '>';
-            /* Consume pointer arg as %p? Safer: emit %p so va_list stays aligned. */
-            j -= 3;
-            buf[j++] = '%'; buf[j++] = 'p';
+            /* Map FLINT custom %{type} specifiers to matching standard C11 format specifiers. */
+            size_t start = i + 2;
+            size_t end = start;
+            while (fmt[end] && fmt[end] != '}') end++;
+            size_t tlen = end - start;
+            i = (fmt[end] == '}') ? end + 1 : end;
+            if ((tlen == 5 && memcmp(fmt + start, "slong", 5) == 0) ||
+                (tlen == 4 && memcmp(fmt + start, "word", 4) == 0)) {
+                buf[j++] = '%'; buf[j++] = 'l'; buf[j++] = 'd';
+            } else if ((tlen == 5 && memcmp(fmt + start, "ulong", 5) == 0) ||
+                       (tlen == 5 && memcmp(fmt + start, "uword", 5) == 0)) {
+                buf[j++] = '%'; buf[j++] = 'l'; buf[j++] = 'u';
+            } else if (tlen == 6 && memcmp(fmt + start, "double", 6) == 0) {
+                buf[j++] = '%'; buf[j++] = 'g';
+            } else {
+                buf[j++] = '%'; buf[j++] = 'p';
+            }
         } else {
             buf[j++] = fmt[i++];
         }
@@ -582,12 +591,13 @@ int compat_mag_equal(const mag_t *x, const mag_t *y) {
 void compat_mag_get_fmpq(BigRat *res, const mag_t *x) {
     if (mag_is_zero(x)) { res->num = BI_ZERO; res->den = BI_ONE; return; }
     u64 m = bi_from_mag1(&compat_g_pool, 0, x->man); compat_check_ok(m != BI_OOM, "bi_from_mag1");
-    slong e = x->exp - 30;
     u64 num = m, den = BI_ONE;
-    if (e > 0) {
-        num = arf_bi_shl(&compat_g_pool, m, (u64)e); compat_check_ok(num != BI_OOM, "arf_bi_shl");
-    } else if (e < 0) {
-        den = arf_bi_shl(&compat_g_pool, BI_ONE, (u64)(-e)); compat_check_ok(den != BI_OOM, "arf_bi_shl");
+    if (x->exp > 30) {
+        u64 sh = (u64)x->exp - 30ULL;
+        num = arf_bi_shl(&compat_g_pool, m, sh); compat_check_ok(num != BI_OOM, "arf_bi_shl");
+    } else if (x->exp < 30) {
+        u64 sh = 30ULL - (u64)x->exp;
+        den = arf_bi_shl(&compat_g_pool, BI_ONE, sh); compat_check_ok(den != BI_OOM, "arf_bi_shl");
     }
     compat_check_ok(br_normalize(&compat_g_pool, res, num, den), "br_normalize");
 }
@@ -704,7 +714,7 @@ void compat_arf_get_fmpq(BigRat *res, const arf_t *x) {
     if (x->exp > 0) {
         num = arf_bi_shl(&compat_g_pool, x->mant, (u64)x->exp); compat_check_ok(num != BI_OOM, "arf_bi_shl");
     } else if (x->exp < 0) {
-        den = arf_bi_shl(&compat_g_pool, BI_ONE, (u64)(-x->exp)); compat_check_ok(den != BI_OOM, "arf_bi_shl");
+        den = arf_bi_shl(&compat_g_pool, BI_ONE, 0ULL - (u64)x->exp); compat_check_ok(den != BI_OOM, "arf_bi_shl");
     }
     compat_check_ok(br_normalize(&compat_g_pool, res, num, den), "br_normalize");
 }
@@ -727,7 +737,17 @@ int compat_arf_equal(const arf_t *x, const arf_t *y) {
 }
 void compat_arf_mul_2exp_si(arf_t *y, const arf_t *x, slong e) {
     arf_set(y, x);
-    if (y->special == ARF_SPECIAL_FINITE && y->mant != BI_ZERO) y->exp += e;
+    if (y->special == ARF_SPECIAL_FINITE && y->mant != BI_ZERO) {
+        if ((e > 0 && y->exp > INT64_MAX - e) || (e < 0 && y->exp < INT64_MIN - e)) {
+            if (e > 0) {
+                if (bi_is_neg(&compat_g_pool, y->mant)) arf_neg_inf(y); else arf_pos_inf(y);
+            } else {
+                arf_zero(y);
+            }
+        } else {
+            y->exp += e;
+        }
+    }
 }
 static int compat_arf_apply_rnd(arf_t *res, const mag_t *err, int rnd) {
     if (mag_is_zero(err) || res->special != ARF_SPECIAL_FINITE) return 0;
@@ -976,7 +996,9 @@ slong compat_arb_rel_accuracy_bits(const arb_t *x) {
     if (arf_is_zero(&x->mid)) return -ARF_PREC_EXACT;
     mag_t m; arf_get_mag_lower(&compat_g_pool, &m, &x->mid);
     if (mag_is_zero(&m)) return -ARF_PREC_EXACT;
-    return m.exp - x->rad.exp - 1;
+    if (x->rad.exp < 0 && m.exp > ARF_PREC_EXACT + x->rad.exp) return ARF_PREC_EXACT;
+    if (x->rad.exp > 0 && m.exp < -ARF_PREC_EXACT + x->rad.exp + 1) return -ARF_PREC_EXACT;
+    return (m.exp - x->rad.exp) - 1;
 }
 void compat_arb_randtest_exact(arb_t *x, compat_rand_s *state, slong prec, slong mag_bits) {
     compat_arf_randtest(&x->mid, state, prec, mag_bits);

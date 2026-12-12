@@ -10,8 +10,10 @@ public import LeanQbe.T.Examples.Flint.Proofs.Module
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.Arm64.Native.RealizeElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Arm64.Native.RealizeElab
+meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Flint.Proofs.Module
 
 /-!
@@ -40,5 +42,8 @@ public theorem flintNmod_arm64_spec (scrLen : Nat := 4096) :
     flintNmodImg.image.Spec byteSem (flintNmodDom scrLen) "flint_nmod_exec"
       (flintNmodAbi scrLen) flintNmodPost :=
   flintNmodReal.lift (by decide) (flintNmod_callSpec scrLen)
+
+#assert_std3 flintNmodReal
+#assert_std3 flintNmod_arm64_spec
 
 end LeanQbe.T.Arm64.Examples.NativeFlintNmod

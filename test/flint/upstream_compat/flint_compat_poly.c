@@ -480,7 +480,25 @@ int compat_fmpz_mpoly_is_one(const fmpz_mpoly_t *p, const compat_mpoly_ctx_s *ct
 int compat_fmpz_mpoly_equal(const fmpz_mpoly_t *a, const fmpz_mpoly_t *b, const compat_mpoly_ctx_s *ctx) {
     (void)ctx; return (int)fmpz_mpoly_equal(&compat_g_pool, a, b);
 }
-void compat_fmpz_mpoly_assert_canonical(const fmpz_mpoly_t *p, const compat_mpoly_ctx_s *ctx) { (void)p; (void)ctx; }
+void compat_fmpz_mpoly_assert_canonical(const fmpz_mpoly_t *p, const compat_mpoly_ctx_s *ctx) {
+    compat_check_ok(p != NULL && ctx != NULL, "fmpz_mpoly_assert_canonical null");
+    compat_check_ok(p->nvars == (u64)ctx->nvars, "fmpz_mpoly_assert_canonical nvars");
+    compat_check_ok(p->length <= p->alloc, "fmpz_mpoly_assert_canonical length<=alloc");
+    u64 nv = p->nvars;
+    for (u64 i = 0; i < p->length; i++) {
+        compat_check_ok(p->coeffs[i] != BI_OOM && p->coeffs[i] != BI_ZERO,
+                        "fmpz_mpoly_assert_canonical nonzero coeff");
+        if (i + 1ULL < p->length) {
+            int cmp = 0;
+            const u32 *ea = p->exps + i * nv;
+            const u32 *eb = p->exps + (i + 1ULL) * nv;
+            for (u64 v = 0; v < nv; v++) {
+                if (ea[v] != eb[v]) { cmp = (ea[v] > eb[v]) ? 1 : -1; break; }
+            }
+            compat_check_ok(cmp > 0, "fmpz_mpoly_assert_canonical strict lex desc");
+        }
+    }
+}
 void compat_fmpz_mpoly_neg(fmpz_mpoly_t *res, const fmpz_mpoly_t *a, const compat_mpoly_ctx_s *ctx) {
     (void)ctx; compat_check_ok(fmpz_mpoly_neg(&compat_g_pctx, res, a), "fmpz_mpoly_neg");
 }
@@ -715,7 +733,7 @@ void compat_qqbar_mul_2exp_si(qqbar_t *res, const qqbar_t *x, slong e) {
         compat_check_ok(qqbar_pow_ui(&compat_g_qctx, &p, &two, (ulong)e), "pow_ui");
         compat_check_ok(qqbar_mul(&compat_g_qctx, res, x, &p), "mul");
     } else {
-        compat_check_ok(qqbar_pow_ui(&compat_g_qctx, &p, &two, (ulong)(-e)), "pow_ui");
+        compat_check_ok(qqbar_pow_ui(&compat_g_qctx, &p, &two, 0ULL - (ulong)e), "pow_ui");
         compat_check_ok(qqbar_div(&compat_g_qctx, res, x, &p), "div");
     }
 }
@@ -730,7 +748,7 @@ void compat_qqbar_pow_si(qqbar_t *res, const qqbar_t *x, slong e) {
     else {
         qqbar_t ix; qqbar_init(&ix);
         compat_check_ok(qqbar_inv(&compat_g_qctx, &ix, x), "qqbar_inv");
-        compat_check_ok(qqbar_pow_ui(&compat_g_qctx, res, &ix, (ulong)(-e)), "qqbar_pow_ui");
+        compat_check_ok(qqbar_pow_ui(&compat_g_qctx, res, &ix, 0ULL - (ulong)e), "qqbar_pow_ui");
     }
 }
 void compat_qqbar_root_of_unity(qqbar_t *res, slong p, ulong q) { compat_check_ok(qqbar_root_of_unity(&compat_g_qctx, res, p, q), "qqbar_root_of_unity"); }
@@ -753,8 +771,11 @@ static slong compat_roots_fmpz_poly_impl(qqbar_t *res, const fmpz_poly_t *poly, 
         compat_fmpq_poly_set_fmpz_poly(&qsf, &sf);
         ulong cnt = 0;
         if (real_only) {
-            QqbarIsoInterval ivs[64];
+            u64 deg = (qsf.length > 0ULL) ? (qsf.length - 1ULL) : 1ULL;
+            QqbarIsoInterval *ivs = (QqbarIsoInterval *)calloc((size_t)(deg + 1ULL), sizeof(QqbarIsoInterval));
+            compat_check_ok(ivs != NULL, "calloc ivs");
             cnt = qqbar_roots_fmpq_poly_real_cert(&compat_g_qctx, res + total, ivs, &qsf);
+            free(ivs);
         } else {
             cnt = qqbar_roots_fmpq_poly(&compat_g_qctx, res + total, &qsf);
         }
