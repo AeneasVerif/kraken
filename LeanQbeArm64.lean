@@ -1037,6 +1037,15 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Transitive
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Watch
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.Cert
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.Lower
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.ProofsEnc
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.ProofsMem
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.ProofsOp
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.ProofsOpArith
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.ProofsRun
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.Spec
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitA64.StepRules
 public import LeanQbe.T.Examples.Vibesat.Link.Arm64
 public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Oracle
 public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail0

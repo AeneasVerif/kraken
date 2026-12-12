@@ -33,6 +33,7 @@ from lean_imports import (  # noqa: E402
     END_SCOPE_RE,
     KISSAT_ARM_PFX,
     KISSAT_X64_PFX,
+    LEANKERNEL_ARM_PFX,
     NS_OPEN_RE,
     SEC_OPEN_RE,
     VIBESAT_ARM_PFX,
@@ -772,7 +773,7 @@ def check_import_closures(root: Path, tmp_dir: Path, raw_scope: str) -> list[str
                 errors.append(f"{f} is not imported by LeanQbeRv32")
         elif m.startswith((
             "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
-            *VIBESAT_ARM_PFX, *CEC_ARM_PFX,
+            *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX,
         )):
             if scope != "x64" and m not in c_arm_full:
                 errors.append(f"{f} is not imported by LeanQbeArm64.lean")
