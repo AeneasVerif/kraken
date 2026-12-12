@@ -53,10 +53,16 @@ local elab "rt_sh3_c0_file! " pfx:ident path:str : command => do
   elabC0Module (some pfx.getId) content
     (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)
 
+local elab "rt_sh4_c0_file! " pfx:ident path:str : command => do
+  let content ← IO.FS.readFile path.getString
+  let src := "#define LCNF_C0_SH4_ONLY 1\n#define LCNF_C0_SH4_EXT 1\n" ++ content
+  elabC0Module (some pfx.getId) src
+    (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)
+
 rt_sh3_c0_file! rtR0Dyn "LeanQbe/T/LeanLCNF/c0/lcnf_c0_r0_dyn.c"
 rt_sh3_c0_file! rtSh3Ext "LeanQbe/T/LeanLCNF/c0/lcnf_c0_sh3_ext.c"
 rt_sh3_c0_file! rtIoPrim "LeanQbe/T/LeanLCNF/c0/lcnf_c0_io_prim.c"
-rt_sh3_c0_file! rtSh4Ext "LeanQbe/T/LeanLCNF/c0/lcnf_c0_sh4_ext.c"
+rt_sh4_c0_file! rtSh4Ext "LeanQbe/T/LeanLCNF/c0/lcnf_c0_sh3_ext.c"
 
 /-- Thin POSIX host syscall externs implemented in `test/lcnf/lcnf_io_shim.c`. -/
 def rtC0IoHostExterns : List Extern :=

@@ -195,7 +195,7 @@ public theorem jpsOk_enter_body {env : RcModEnv} {retTy : LcTy} {rt : BitVec 64}
         envH := rf.envH.bindAll ps ws, extH := rf.extH, ghostH := ghostH' }
       (ρP.bindAll ps pvs) jumpsBody := by
   have hwf' := hwf
-  rw [perceusCodeWf.eq_3] at hwf'; dsimp only at hwf'
+  dsimp only [perceusCodeWf] at hwf'
   have ha1 := Bool.and_eq_true _ _ |>.mp hwf'
   have ha2 := Bool.and_eq_true _ _ |>.mp ha1.1
   have ha3 := Bool.and_eq_true _ _ |>.mp ha2.1

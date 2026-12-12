@@ -158,7 +158,8 @@ private theorem varInv_bindParams_keep {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 
     have hps'' : v_rf.persistent = false := hrf_ps.trans hps
     obtain ⟨_, hpar_rf⟩ := hbr_rf hno' hps'' hbrf hb0
     have hframe_ext : ∀ r ∈ rfB.extH ++ rfB.ghostH, r ∈ frameHandles rfB := by
-      intro r hr; rw [frameHandles.eq_1, List.append_assoc]; exact List.mem_append.mpr (Or.inr hr)
+      intro r hr; dsimp only [frameHandles]; rw [List.append_assoc]
+      exact List.mem_append.mpr (Or.inr hr)
     cases hvp : v.parent? with
     | none =>
       have hvp_rf : v_rf.parent? = none := hprf.trans hvp
@@ -221,7 +222,7 @@ private theorem varInv_bindParams_keep {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 
                   Bool.false_eq_true, ↓reduceIte, hpw_id, hpar_e, hbv_p, hbw0]
                 exact List.mem_replicate.mpr ⟨Nat.ne_of_gt hpw_ow, rfl⟩
               have hin_fh : bp ∈ frameHandles rfB := by
-                rw [frameHandles.eq_1]
+                dsimp only [frameHandles]
                 exact List.mem_append.mpr (Or.inl (List.mem_append.mpr
                   (Or.inl (List.mem_flatten.mpr ⟨varHandles rfB.envH pw,
                     List.mem_map.mpr ⟨pw, hpw_mem, rfl⟩, hin_vh⟩))))
@@ -280,7 +281,7 @@ private theorem varInv_bindParams_param {rt : BitVec 64} {rf : RcFrame} {σ : HS
       obtain ⟨⟨hns, hne_obj⟩, hne_tag⟩ := hm
       rw [hvty, ValRep]
       simp only [hns, Bool.false_eq_true, ↓reduceIte]
-      exact ⟨1#64, rfl, by rw [ObjRep.eq_1],
+      exact ⟨1#64, rfl, by dsimp only [ObjRep, ObjRepWith],
         fun h => absurd hne_obj (by rw [h]; decide),
         fun h => absurd hne_tag (by rw [h]; decide)⟩
     | var z =>
@@ -408,7 +409,8 @@ private theorem varInv_bindParams_jmp {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 �
     refine ⟨bv, hwbv, hno, hps, hex, fun hnoF hpsF hbrT hb0 => ?_⟩
     obtain ⟨_, hpar_res⟩ := hbr hnoF hpsF hbrT hb0
     have hframe_ext : ∀ r ∈ rfB.extH ++ rfB.ghostH, r ∈ frameHandles rfB := by
-      intro r hr; rw [frameHandles.eq_1, List.append_assoc]; exact List.mem_append.mpr (Or.inr hr)
+      intro r hr; dsimp only [frameHandles]; rw [List.append_assoc]
+      exact List.mem_append.mpr (Or.inr hr)
     have hvp_none : (if p.borrow = true then
         { id := p.id, ty := p.ty, noRc := !p.ty.needsRc, persistent := false,
           borrowed := !(!p.ty.needsRc) && true, parent? := none : RcVar }
@@ -674,7 +676,8 @@ private theorem sharedPredInv_bindParams_jmp {rt : BitVec 64} {rf0 rf : RcFrame}
       exact count_varHandles_bv hvx_no hvx_ps (hcleanB_ps vx (RcCtx.get?_mem hgx_ps).1).2.2.2.2
         hpos hH_B' hbv0
     change List.count bv (frameHandles rfB) ≤ List.count bv (frameHandles rf) at hle
-    rw [frameHandles.eq_1, frameHandles.eq_1, List.count_append, List.count_append,
+    dsimp only [frameHandles] at hle
+    rw [List.count_append, List.count_append,
       List.count_append, List.count_append, hc_rf, hc_B] at hle
     simp only [rfB, hext] at hle ⊢
     rw [List.count_append, List.count_append] at hlhe_zero ⊢
@@ -905,9 +908,9 @@ public theorem PRValWp_mono {env : RcModEnv} {Δr : PResEnv} {ρ : PValEnv}
     (hK : ∀ r rem' wr' rcr', K₁ r rem' wr' rcr' → K₂ r rem' wr' rcr') :
     PRValWp env Δr ρ ty v rem wr rcr K₁ X → PRValWp env Δr ρ ty v rem wr rcr K₂ X := by
   intro h
-  unfold PRValWp at h ⊢
   cases v with
   | lit l =>
+    dsimp only [PRValWp] at h ⊢
     cases l with
     | nat n =>
       by_cases hn : n < 2 ^ 63
@@ -921,7 +924,7 @@ public theorem PRValWp_mono {env : RcModEnv} {Δr : PResEnv} {ρ : PValEnv}
     | scalar n => exact hK _ _ _ _ h
   | erased => exact hK _ _ _ _ h
   | ctor ci as =>
-    dsimp only at h ⊢
+    dsimp only [PRValWp] at h ⊢
     cases he : ρ.evalArgs as with
     | none => simp only [he] at h
     | some vs =>
@@ -935,22 +938,22 @@ public theorem PRValWp_mono {env : RcModEnv} {Δr : PResEnv} {ρ : PValEnv}
         · simp only [hsc, Bool.false_eq_true, ↓reduceIte] at h ⊢
           exact ⟨h.1, h.2.1, hK _ _ _ _ h.2.2⟩
   | oproj i x =>
-    dsimp only at h ⊢
+    dsimp only [PRValWp] at h ⊢
     cases he : (ρ x).bind fun v => v.getObj? i with
     | none => simp only [he] at h
     | some r => simp only [he] at h ⊢; exact hK _ _ _ _ h
   | uproj i x =>
-    dsimp only at h ⊢
+    dsimp only [PRValWp] at h ⊢
     cases he : (ρ x).bind fun v => v.getUsize? i with
     | none => simp only [he] at h
     | some r => simp only [he] at h ⊢; exact hK _ _ _ _ h
   | sproj n off x =>
-    dsimp only at h ⊢
+    dsimp only [PRValWp] at h ⊢
     cases he : (ρ x).bind fun v => v.getScalar? n off ty with
     | none => simp only [he] at h
     | some r => simp only [he] at h ⊢; exact hK _ _ _ _ h
   | box t x =>
-    dsimp only at h ⊢
+    dsimp only [PRValWp] at h ⊢
     cases he : (ρ x).bind (PVal.box t) with
     | none => simp only [he] at h
     | some r =>
@@ -959,7 +962,7 @@ public theorem PRValWp_mono {env : RcModEnv} {Δr : PResEnv} {ρ : PValEnv}
       · simp only [ht, ↓reduceIte] at h ⊢; exact ⟨h.1, h.2.1, hK _ _ _ _ h.2.2⟩
       · simp only [ht, Bool.false_eq_true, ↓reduceIte] at h ⊢; exact hK _ _ _ _ h
   | unbox x =>
-    dsimp only at h ⊢
+    dsimp only [PRValWp] at h ⊢
     cases hx : ρ x with
     | none => simp only [hx, Option.bind_none] at h
     | some pv =>
@@ -968,16 +971,13 @@ public theorem PRValWp_mono {env : RcModEnv} {Δr : PResEnv} {ρ : PValEnv}
       | none => simp only [hu] at h
       | some r => simp only [hu] at h ⊢; exact ⟨h.1, hK _ _ _ _ h.2⟩
   | isShared x =>
-    dsimp only at h ⊢
+    dsimp only [PRValWp] at h ⊢
     cases hx : ρ x with
     | none => simp only [hx] at h
     | some pv => simp only [hx] at h ⊢; exact ⟨h.1, fun b => hK _ _ _ _ (h.2 b)⟩
-  | reset x n => cases h
-  | reuse x n y vs => cases h
-  | pap fn as => cases h
-  | ap fn as => cases h
+  | reset _ _ | reuse _ _ _ _ | pap _ _ | ap _ _ => exact h
   | fap f as =>
-    dsimp only at h ⊢
+    dsimp only [PRValWp] at h ⊢
     cases he : ρ.evalArgs as with
     | none => simp only [he] at h
     | some vs =>
@@ -1032,13 +1032,12 @@ public theorem PRWp_jp_congr_of_check {m : LcModule} {env : RcModEnv} {retTy : L
   let P3 : (LcPat × LcCode) → Prop := fun hd => P1 hd.2
   refine (@LcCode.rec P1 P2 P3 ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ c)
   · intro x ty v k ih jps ctx J₁ J₂ hJ jumps hchk ρ rem wr rcr hpr
-    rw [checkCode.eq_1] at hchk
+    dsimp only [checkCode] at hchk
     obtain ⟨ctx', hcv, hck⟩ := except_bind_ok hchk
-    rw [PRWp.eq_1, hcv] at hpr ⊢
+    dsimp only [PRWp] at hpr ⊢; rw [hcv] at hpr ⊢
     exact PRValWp_mono (fun r rem' wr' rcr' hk => ih jps ctx' J₁ J₂ hJ jumps hck _ _ _ _ hk) hpr
   · intro j ps body k ih_body ih_k jps ctx J₁ J₂ hJ jumps hchk ρ rem wr rcr hpr
-    rw [checkCode.eq_2] at hchk
-    dsimp only at hchk
+    dsimp only [checkCode] at hchk
     obtain ⟨jumpsK, hckK, hrest⟩ := except_bind_ok hchk
     obtain ⟨optC, hmg, hrest2⟩ := except_bind_ok hrest
     let baseCtx := optC.getD ctx
@@ -1056,8 +1055,7 @@ public theorem PRWp_jp_congr_of_check {m : LcModule} {env : RcModEnv} {retTy : L
         obtain ⟨jumpsB, hB, _⟩ := except_bind_ok hrest2
         exact ⟨jumpsB, hB⟩
     obtain ⟨jumpsB, hB⟩ := hckB
-    rw [PRWp.eq_2] at hpr ⊢
-    dsimp only at hpr ⊢
+    dsimp only [PRWp] at hpr ⊢
     have hbase_eq : jpBaseCtx env retTy jps ctx j ps k = baseCtx :=
       jpBaseCtx_eq_of_check hckK hmg
     rw [hbase_eq] at hpr ⊢
@@ -1089,7 +1087,7 @@ public theorem PRWp_jp_congr_of_check {m : LcModule} {env : RcModEnv} {retTy : L
         have h1 := hJ info.id ⟨info, hmem, rfl⟩
         exact congrFun (congrFun (congrFun (congrFun h1 a) r') w') rc'
   · intro j args jps ctx J₁ J₂ hJ jumps hchk ρ rem wr rcr hpr
-    rw [checkCode.eq_3] at hchk
+    dsimp only [checkCode] at hchk
     cases hfd : jps.find? (fun x => x.id == j) with
     | none => rw [hfd] at hchk; cases hchk
     | some info =>
@@ -1097,15 +1095,14 @@ public theorem PRWp_jp_congr_of_check {m : LcModule} {env : RcModEnv} {retTy : L
       have hid : info.id = j :=
         beq_iff_eq.mp (@List.find?_some _ (fun x : RcJpInfo => x.id == j) _ _ hfd)
       have hJeq := hJ j ⟨info, hmem, hid⟩
-      rw [PRWp.eq_3] at hpr ⊢
+      dsimp only [PRWp] at hpr ⊢
       cases hev : ρ.evalArgs args with
       | none => simp only [hev] at hpr
       | some vs => simp only [hev] at hpr ⊢; rwa [← hJeq]
   · intro x alts ih_alts jps ctx J₁ J₂ hJ jumps hchk ρ rem wr rcr hpr
-    rw [checkCode.eq_4] at hchk
+    dsimp only [checkCode] at hchk
     obtain ⟨_, _, halts⟩ := except_bind_ok hchk
-    dsimp only at halts
-    rw [PRWp.eq_4] at hpr ⊢
+    dsimp only [PRWp] at hpr ⊢
     cases hgx : ctx.get? x with
     | none => simp only [hgx] at hpr
     | some vx =>
@@ -1123,10 +1120,10 @@ public theorem PRWp_jp_congr_of_check {m : LcModule} {env : RcModEnv} {retTy : L
   · intro x jps ctx J₁ J₂ _ _ _ ρ rem wr rcr hpr; exact hpr
   · intro jps ctx J₁ J₂ _ _ _ ρ rem wr rcr hpr; exact hpr
   · intro x i y k ih jps ctx J₁ J₂ hJ jumps hchk ρ rem wr rcr hpr
-    rw [checkCode.eq_7] at hchk
+    dsimp only [checkCode] at hchk
     obtain ⟨_, _, hrest⟩ := except_bind_ok hchk
     obtain ⟨ctx1, hc1, hk⟩ := except_bind_ok hrest
-    rw [PRWp.eq_7, hc1] at hpr ⊢
+    dsimp only [PRWp] at hpr ⊢; rw [hc1] at hpr ⊢
     cases hrx : ρ x with
     | none => simp only [hrx] at hpr
     | some xv =>
@@ -1140,10 +1137,10 @@ public theorem PRWp_jp_congr_of_check {m : LcModule} {env : RcModEnv} {retTy : L
           simp only [hso] at hpr ⊢
           exact ih jps ctx1 J₁ J₂ hJ jumps hk _ _ _ _ hpr
   · intro x i y k ih jps ctx J₁ J₂ hJ jumps hchk ρ rem wr rcr hpr
-    rw [checkCode.eq_8] at hchk
+    dsimp only [checkCode] at hchk
     obtain ⟨_, _, hrest⟩ := except_bind_ok hchk
     obtain ⟨_, _, hk⟩ := except_bind_ok hrest
-    rw [PRWp.eq_8] at hpr ⊢
+    dsimp only [PRWp] at hpr ⊢
     cases hrx : ρ x with
     | none => simp only [hrx] at hpr
     | some xv =>
@@ -1157,10 +1154,10 @@ public theorem PRWp_jp_congr_of_check {m : LcModule} {env : RcModEnv} {retTy : L
           simp only [hsu] at hpr ⊢
           exact ih jps ctx J₁ J₂ hJ jumps hk _ _ _ _ hpr
   · intro x n off y ty k ih jps ctx J₁ J₂ hJ jumps hchk ρ rem wr rcr hpr
-    rw [checkCode.eq_9] at hchk
+    dsimp only [checkCode] at hchk
     obtain ⟨_, _, hrest⟩ := except_bind_ok hchk
     obtain ⟨_, _, hk⟩ := except_bind_ok hrest
-    rw [PRWp.eq_9] at hpr ⊢
+    dsimp only [PRWp] at hpr ⊢
     cases hrx : ρ x with
     | none => simp only [hrx] at hpr
     | some xv =>
@@ -1174,17 +1171,17 @@ public theorem PRWp_jp_congr_of_check {m : LcModule} {env : RcModEnv} {retTy : L
           simp only [hss] at hpr ⊢
           exact ih jps ctx J₁ J₂ hJ jumps hk _ _ _ _ hpr
   · intro x cidx k ih jps ctx J₁ J₂ hJ jumps hchk ρ rem wr rcr hpr
-    rw [checkCode.eq_10] at hchk
+    dsimp only [checkCode] at hchk
     obtain ⟨_, _, hk⟩ := except_bind_ok hchk
-    rw [PRWp.eq_10] at hpr ⊢
+    dsimp only [PRWp] at hpr ⊢
     cases hst : (ρ x).bind (fun v => v.setTag cidx) with
     | none => simp only [hst] at hpr
     | some xv' =>
       simp only [hst] at hpr ⊢
       exact ih jps ctx J₁ J₂ hJ jumps hk _ _ _ _ hpr
   · intro x n chk k ih jps ctx J₁ J₂ hJ jumps hchk ρ rem wr rcr hpr
-    rw [checkCode.eq_11] at hchk
-    rw [PRWp.eq_11] at hpr ⊢
+    dsimp only [checkCode] at hchk
+    dsimp only [PRWp] at hpr ⊢
     cases hgx : ctx.get? x with
     | none => simp only [hgx] at hpr
     | some v =>
@@ -1202,67 +1199,86 @@ public theorem PRWp_jp_congr_of_check {m : LcModule} {env : RcModEnv} {retTy : L
       · simp only [hskip, Bool.false_eq_true, ↓reduceIte] at hchk hpr ⊢
         exact ⟨hpr.1, ih jps (ctx.put _) J₁ J₂ hJ jumps hchk ρ rem wr (rcr - n) hpr.2⟩
   · intro x n chk k ih jps ctx J₁ J₂ hJ jumps hchk ρ rem wr rcr hpr
-    rw [checkCode.eq_12] at hchk
+    dsimp only [checkCode] at hchk
     obtain ⟨ctx1, hc1, hk⟩ := except_bind_ok hchk
-    rw [PRWp.eq_12, hc1] at hpr ⊢
+    dsimp only [PRWp] at hpr ⊢; rw [hc1] at hpr ⊢
     exact ⟨hpr.1, ih jps ctx1 J₁ J₂ hJ jumps hk ρ rem wr rcr hpr.2⟩
   · intro x k ih jps ctx J₁ J₂ hJ jumps hchk ρ rem wr rcr hpr
-    rw [checkCode.eq_13] at hchk
+    dsimp only [checkCode] at hchk
     obtain ⟨_, _, hrest⟩ := except_bind_ok hchk
     obtain ⟨ctx1, hc1, hk⟩ := except_bind_ok hrest
-    rw [PRWp.eq_13, hc1] at hpr ⊢
+    dsimp only [PRWp] at hpr ⊢; rw [hc1] at hpr ⊢
     exact ih jps ctx1 J₁ J₂ hJ jumps hk ρ rem wr rcr hpr
   · intro jps ctx J₁ J₂ hJ scru target? jumps hchk ρ rem wr rcr
     refine ⟨id, fun pv tag F₁ F₂ hF hpr => ?_⟩
-    rw [PRWpCtorAlts.eq_1] at hpr ⊢; exact hF hpr
+    dsimp only [PRWpCtorAlts] at hpr ⊢; exact hF hpr
   · intro hd tail ih_hd ih_tail jps ctx J₁ J₂ hJ scru target? jumps hchk ρ rem wr rcr
     rcases hd with ⟨pat, b⟩
     dsimp only [P3, P1] at ih_hd
     cases pat with
     | dflt =>
-      rw [checkAlts.eq_4 env retTy jps ctx scru b tail target? (fun tgt name _ h => by cases h)]
-        at hchk
-      dsimp only at hchk
-      obtain ⟨j1, hck1, hrest⟩ := except_bind_ok hchk
+      have hchk' : (do
+          let j1 ← checkCode env retTy jps ctx b
+          let j2 ← checkAlts env retTy jps ctx scru target? tail
+          pure (j1 ++ j2)) = Except.ok jumps := by
+        cases target? <;> exact hchk
+      obtain ⟨j1, hck1, hrest⟩ := except_bind_ok hchk'
       obtain ⟨j2, hck2, _⟩ := except_bind_ok hrest
       have htl := ih_tail jps ctx J₁ J₂ hJ scru target? j2 hck2 ρ rem wr rcr
       refine ⟨fun hd => ?_, fun pv tag F₁ F₂ hF hpr => ?_⟩
-      · rw [PRWpDfltAlts.eq_2] at hd ⊢
+      · dsimp only [PRWpDfltAlts] at hd ⊢
         exact ih_hd jps ctx J₁ J₂ hJ j1 hck1 ρ rem wr rcr hd
-      · rw [PRWpCtorAlts.eq_4] at hpr ⊢
+      · dsimp only [PRWpCtorAlts] at hpr ⊢
         exact htl.2 pv tag F₁ F₂ hF hpr
     | ctor ci cname =>
       by_cases hhit : ∃ tgt, target? = some tgt ∧ ci = 0
       · obtain ⟨tgt, rfl, rfl⟩ := hhit
-        rw [checkAlts.eq_2 env retTy jps ctx scru b tail 0 cname tgt cname rfl] at hchk
-        dsimp only at hchk
+        dsimp only [checkAlts] at hchk
         obtain ⟨j1, hck1, hrest⟩ := except_bind_ok hchk
         obtain ⟨j2, hck2, _⟩ := except_bind_ok hrest
         have htl := ih_tail jps ctx J₁ J₂ hJ scru (some tgt) j2 hck2 ρ rem wr rcr
         refine ⟨fun hd => ?_, fun pv tag F₁ F₂ hF hpr => ?_⟩
-        · rw [PRWpDfltAlts.eq_3] at hd ⊢; exact htl.1 hd
-        · rw [PRWpCtorAlts.eq_2] at hpr ⊢
-          by_cases h0t : 0 = tag
-          · simp only [h0t, ↓reduceIte] at hpr ⊢
+        · dsimp only [PRWpDfltAlts] at hd ⊢; exact htl.1 hd
+        · dsimp only [PRWpCtorAlts] at hpr ⊢
+          by_cases h0t : tag = 0
+          · subst h0t; simp only [↓reduceIte] at hpr ⊢
             exact ⟨hpr.1, ih_hd jps _ J₁ J₂ hJ j1 hck1 ρ rem wr rcr hpr.2⟩
-          · simp only [h0t, ↓reduceIte] at hpr ⊢
+          · have h0ne : ¬(0 = tag) := fun h => h0t h.symm
+            simp only [h0ne, ↓reduceIte] at hpr ⊢
             exact htl.2 pv tag F₁ F₂ hF hpr
-      · have hno :
-            ∀ tgt name, target? = some tgt → LcPat.ctor ci cname = LcPat.ctor 0 name → False := by
-          intro tgt name ht hc; cases hc; exact hhit ⟨tgt, ht, rfl⟩
-        have hno2 : ∀ tgt, target? = some tgt → ci = 0 → False := fun tgt ht h0 =>
-          hhit ⟨tgt, ht, h0⟩
-        rw [checkAlts.eq_3 env retTy jps ctx scru b tail ci cname target? hno] at hchk
-        dsimp only at hchk
-        obtain ⟨j1, hck1, hrest⟩ := except_bind_ok hchk
+      · have hchk' : (do
+            let ctx1 :=
+              if env.scalarCtors.contains cname then ctx.markScalarBranch scru else ctx
+            let j1 ← checkCode env retTy jps ctx1 b
+            let j2 ← checkAlts env retTy jps ctx scru target? tail
+            pure (j1 ++ j2)) = Except.ok jumps := by
+          cases htg : target? <;> cases ci
+          · rw [htg] at hchk; exact hchk
+          · rw [htg] at hchk; exact hchk
+          · exact False.elim (hhit ⟨_, htg, rfl⟩)
+          · rw [htg] at hchk; exact hchk
+        obtain ⟨j1, hck1, hrest⟩ := except_bind_ok hchk'
         obtain ⟨j2, hck2, _⟩ := except_bind_ok hrest
         have htl := ih_tail jps ctx J₁ J₂ hJ scru target? j2 hck2 ρ rem wr rcr
         refine ⟨fun hd => ?_, fun pv tag F₁ F₂ hF hpr => ?_⟩
-        · rw [PRWpDfltAlts.eq_3] at hd ⊢; exact htl.1 hd
-        · rw [PRWpCtorAlts.eq_3 m env retTy Δr jps ctx scru target? pv J₁ ρ tag rem wr rcr Q X F₁
-              ci cname b tail hno2] at hpr
-          rw [PRWpCtorAlts.eq_3 m env retTy Δr jps ctx scru target? pv J₂ ρ tag rem wr rcr Q X F₂
-              ci cname b tail hno2]
+        · dsimp only [PRWpDfltAlts] at hd ⊢; exact htl.1 hd
+        · have hpr_eq : ∀ (J : PResJEnv) (F : Prop),
+              PRWpCtorAlts m env retTy Δr jps ctx scru target? pv J ρ tag rem wr rcr Q X
+                ((LcPat.ctor ci cname, b) :: tail) F =
+              (if ci = tag then
+                (env.scalarCtors.contains cname = true → isTaggedPVal pv = true) ∧
+                PRWp m env retTy Δr jps
+                  (if env.scalarCtors.contains cname = true then ctx.markScalarBranch scru else ctx)
+                  J ρ rem wr rcr Q X b
+               else
+                PRWpCtorAlts m env retTy Δr jps ctx scru target? pv J ρ tag rem wr rcr Q X
+                  tail F) := fun J F => by
+            cases htg : target? <;> cases ci
+            · rfl
+            · rfl
+            · exact False.elim (hhit ⟨_, htg, rfl⟩)
+            · rfl
+          rw [hpr_eq J₁ F₁] at hpr; rw [hpr_eq J₂ F₂]
           by_cases hct : ci = tag
           · simp only [hct, ↓reduceIte] at hpr ⊢
             exact ⟨hpr.1, ih_hd jps _ J₁ J₂ hJ j1 hck1 ρ rem wr rcr hpr.2⟩
@@ -1316,7 +1332,7 @@ private theorem bindAllP_eq_of_mem {ps : List LcParam} {pvs : List PVal}
     cases pvs with
     | nil => cases hlen
     | cons pv restV =>
-      rw [PValEnv.bindAll.eq_1, PValEnv.bindAll.eq_1]
+      dsimp only [PValEnv.bindAll]
       have hnd' := List.nodup_cons.mp hnd
       have hlen' : restV.length = rest.length := by simpa using hlen
       rcases List.mem_cons.mp hp with hp0 | hp'

@@ -321,48 +321,13 @@ theorem natOfBytesS_lt_2p63_iff (bs : List UInt8) :
 Struct offsets match `LcnfC0FullRt` (`33688` B) byte-for-byte (`s.cur @ 33552`, `s.end @ 33560`,
 `scratch @ 33672`, `scratch_cap @ 33680`). -/
 private meta def lcnfC0FfiSrc : String := "
-typedef struct {
-  u64 allocs;
-  u64 frees;
-  u64 live;
-  u64 peak_live;
-  u64 persistent;
-  u64 reused;
-  u64 cold_decs;
-  u64 bytes;
-} LcnfC0FfiStats;
-
-typedef struct {
-  u64 large_free;
-  u64 ba_empty;
-  u64 cur;
-  u64 end;
-  u64 work;
-  u64 work_cap;
-  u64 chunks;
-  u64 nchunks;
-  u64 chunks_cap;
-  LcnfC0FfiStats st;
-} LcnfC0FfiHdr;
-
-typedef struct {
-  u64 extra_args[32];
-  u64 globals[4096];
-  u64 free_list[64];
-  LcnfC0FfiHdr s;
-} LcnfC0FfiBaseRt;
-
-typedef struct {
-  LcnfC0FfiBaseRt base;
-  u64 scratch;
-  u64 scratch_cap;
-} LcnfC0FfiRt;
+#include \"lcnf_c0_rt.h\"
 
 extern u64 lcnf_alloc(u64 rt, u64 sz);
 extern void r2_mem_copy_bytes(u64 dst, u64 src, u64 len);
 
 u64 lcnf_ffi_get_end(u64 rt) {
-  LcnfC0FfiRt *r = (LcnfC0FfiRt *)rt;
+  LcnfC0BigNumRt *r = (LcnfC0BigNumRt *)rt;
   return r->base.s.end;
 }
 
@@ -370,7 +335,7 @@ u64 lcnf_ffi_carve_scratch(u64 rt, u64 req_bytes) {
   if (req_bytes == 0ULL || req_bytes > 0xfffffffffffffff8ULL) {
     return 0ULL;
   }
-  LcnfC0FfiRt *r = (LcnfC0FfiRt *)rt;
+  LcnfC0BigNumRt *r = (LcnfC0BigNumRt *)rt;
   u64 cur = r->base.s.cur;
   u64 end = r->base.s.end;
   u64 wend = end & 0xfffffffffffffff8ULL;
@@ -384,7 +349,7 @@ u64 lcnf_ffi_carve_scratch(u64 rt, u64 req_bytes) {
 }
 
 void lcnf_ffi_restore_scratch(u64 rt, u64 saved_end) {
-  LcnfC0FfiRt *r = (LcnfC0FfiRt *)rt;
+  LcnfC0BigNumRt *r = (LcnfC0BigNumRt *)rt;
   r->base.s.end = saved_end;
 }
 
@@ -397,7 +362,7 @@ u64 lcnf_ffi_ba_len(u64 ba) {
 }
 
 u64 lcnf_ffi_mk_ok(u64 rt, u64 val) {
-  LcnfC0FfiRt *r = (LcnfC0FfiRt *)rt;
+  LcnfC0BigNumRt *r = (LcnfC0BigNumRt *)rt;
   u64 cur = r->base.s.cur;
   u64 end = r->base.s.end;
   if (end < cur || 16ULL > end - cur) {
@@ -413,7 +378,7 @@ u64 lcnf_ffi_ba_of_bytes(u64 rt, u64 src_ptr, u64 len) {
   if (len > 268435416ULL) {
     return 0ULL;
   }
-  LcnfC0FfiRt *r = (LcnfC0FfiRt *)rt;
+  LcnfC0BigNumRt *r = (LcnfC0BigNumRt *)rt;
   u64 cur = r->base.s.cur;
   u64 end = r->base.s.end;
   u64 ba_bytes = (24ULL + len + 7ULL) & 0xfffffffffffffff8ULL;
@@ -434,7 +399,7 @@ u64 lcnf_ffi_ba_wrap_ok(u64 rt, u64 src_ptr, u64 len) {
   if (len > 268435416ULL) {
     return 5ULL;
   }
-  LcnfC0FfiRt *r = (LcnfC0FfiRt *)rt;
+  LcnfC0BigNumRt *r = (LcnfC0BigNumRt *)rt;
   u64 cur = r->base.s.cur;
   u64 end = r->base.s.end;
   u64 ba_bytes = (24ULL + len + 7ULL) & 0xfffffffffffffff8ULL;
@@ -485,7 +450,7 @@ u64 lcnf_ffi_nat_bytes_len(u64 a) {
 
 u64 lcnf_ffi_nat_bytes_ptr(u64 rt, u64 a) {
   if ((a & 1ULL) != 0ULL) {
-    LcnfC0FfiRt *r = (LcnfC0FfiRt *)rt;
+    LcnfC0BigNumRt *r = (LcnfC0BigNumRt *)rt;
     u64 scr = r->scratch;
     u64 cap = r->scratch_cap;
     if (scr == 0ULL || cap == 0ULL) {
@@ -514,7 +479,7 @@ u64 lcnf_ffi_nat_of_bytes(u64 rt, u64 src_ptr, u64 len) {
   }
   u64 nlimbs = (len >> 3) + 1ULL;
   u64 sz = 16ULL + 8ULL * nlimbs;
-  LcnfC0FfiRt *r = (LcnfC0FfiRt *)rt;
+  LcnfC0BigNumRt *r = (LcnfC0BigNumRt *)rt;
   u64 cur = r->base.s.cur;
   u64 end = r->base.s.end;
   if (end < cur || sz > end - cur) {
@@ -535,7 +500,7 @@ u64 lcnf_ffi_nat_of_bytes(u64 rt, u64 src_ptr, u64 len) {
 }
 
 u64 lcnf_ffi_nat_wrap_ok(u64 rt, u64 src_ptr, u64 len) {
-  LcnfC0FfiRt *r = (LcnfC0FfiRt *)rt;
+  LcnfC0BigNumRt *r = (LcnfC0BigNumRt *)rt;
   u64 cur = r->base.s.cur;
   u64 end = r->base.s.end;
   if (len <= 7ULL) {
@@ -577,7 +542,10 @@ u64 lcnf_ffi_nat_s_to_ba(u64 rt, u64 a) {
 
 section ElabFfiC0
 open Lean Elab Command in
-local elab "lcnf_c0_ffi!" : command =>
+local elab "lcnf_c0_ffi!" : command => do
+  if !(getC0Headers (← getEnv)).contains "lcnf_c0_rt.h" then
+    let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+    modifyEnv fun env => c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
   elabC0Module (some `lcnfFfi) lcnfC0FfiSrc (exits := [])
     (forceExpose := true) (emitWf := true)
 

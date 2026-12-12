@@ -63,38 +63,10 @@ namespace LeanQbe.T.LeanLCNF
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 
-/-- Pure C0 struct definitions shared between `c0_layout_lemmas!` and `elabC0Module`. -/
+/-- Base-only `#include "lcnf_c0_rt.h"` layout header shared between `elabC0Layout` and `rtR0`. -/
 private meta def lcnfC0LayoutSrc : String := "
-typedef struct {
-  u64 allocs;
-  u64 frees;
-  u64 live;
-  u64 peak_live;
-  u64 persistent;
-  u64 reused;
-  u64 cold_decs;
-  u64 bytes;
-} LcnfC0Stats;
-
-typedef struct {
-  u64 large_free;
-  u64 ba_empty;
-  u64 cur;
-  u64 end;
-  u64 work;
-  u64 work_cap;
-  u64 chunks;
-  u64 nchunks;
-  u64 chunks_cap;
-  LcnfC0Stats st;
-} LcnfC0Hdr;
-
-typedef struct {
-  u64 extra_args[32];
-  u64 globals[4096];
-  u64 free_list[64];
-  LcnfC0Hdr s;
-} LcnfC0Rt;
+#define LCNF_C0_BASE_ONLY 1
+#include \"lcnf_c0_rt.h\"
 "
 
 /-- Full C0 source of the R0 runtime module (acyclic, callees before callers). -/
@@ -378,6 +350,8 @@ u64 lcnf_clo_under(u64 rt, u64 f, u64 k) {
 section ElabLayoutAndCode
 open Lean Elab Command in
 local elab "lcnf_c0_r0_rt!" : command => do
+  let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+  modifyEnv fun env => c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
   elabC0Layout lcnfC0RtSrc
   elabC0Module (some `rtR0) lcnfC0RtSrc (exits := ["lcnf_panic"])
     (forceExpose := true) (emitModule := false) (emitWf := true)

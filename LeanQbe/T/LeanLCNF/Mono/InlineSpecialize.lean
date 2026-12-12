@@ -1913,26 +1913,10 @@ private theorem specName_not_existing {ar : PArity} {entries : List SpecEntry}
     have harNone := (hwf.1 e heMem).2.2.2.2.2.2.2.2.2.2.2
     rw [hePred] at harNone; rw [harNone] at hg; simp at hg
 
-private theorem evalArgs_append {ρ : PValEnv} :
-    ∀ (as₁ as₂ : List LcArg) (vs₁ vs₂ : List PVal),
-      ρ.evalArgs as₁ = some vs₁ → ρ.evalArgs as₂ = some vs₂ →
-      ρ.evalArgs (as₁ ++ as₂) = some (vs₁ ++ vs₂)
-  | [], _, vs₁, _, h1, h2 => by
-    dsimp only [PValEnv.evalArgs] at h1; injection h1 with h'; subst h'; exact h2
-  | a :: as₁, as₂, _, vs₂, h1, h2 => by
-    dsimp only [PValEnv.evalArgs] at h1
-    cases ha : ρ.evalArg a <;> cases hrest : ρ.evalArgs as₁ <;> simp [ha, hrest] at h1
-    subst h1
-    dsimp only [List.cons_append, PValEnv.evalArgs]
-    rw [ha, evalArgs_append as₁ as₂ _ vs₂ hrest h2]
-
-private theorem evalArgs_length {ρ : PValEnv} :
+private theorem evalArgs_len {ρ : PValEnv} :
     ∀ (as : List LcArg) (vs : List PVal), ρ.evalArgs as = some vs → vs.length = as.length
-  | [], vs, h => by dsimp only [PValEnv.evalArgs] at h; injection h with h'; subst h'; rfl
-  | a :: as, _, h => by
-    dsimp only [PValEnv.evalArgs] at h
-    cases ha : ρ.evalArg a <;> cases hr : ρ.evalArgs as <;> simp [ha, hr] at h
-    subst h; simp [evalArgs_length as _ hr]
+  | [], _, h => evalArgs_length h
+  | _ :: _, _, h => evalArgs_length h
 
 private theorem evalArgs_get_eraseIdx {ρ : PValEnv} :
     ∀ (i : Nat) (as : List LcArg) (vs : List PVal) (cl : Nat) (cv : PVal),
@@ -2100,16 +2084,16 @@ theorem specialize_mwp {ar : PArity} {Δ : PEnv} {entries : List SpecEntry}
           rw [hev, hnoOobHo, hnoPrimHo, harHo] at h
           simp only [Bool.false_eq_true, ↓reduceIte] at h
           have hcvLen : callVals.length = e.hoArity :=
-            (evalArgs_length as callVals hev).trans hasLen
+            (evalArgs_len as callVals hev).trans hasLen
           have hnotLt : ¬ (callVals.length < e.hoArity) := by omega
           rw [ite_eq_right hnotLt, ite_eq_left hcvLen] at h
           rcases h with ⟨P, E, hcall, hP, hE⟩
           rcases evalArgs_get_eraseIdx e.paramIdx as callVals b.varId
             (.clo e.targetFn e.targetAr capVals) hev hgetCl hρcl with ⟨heraseEv, hinsEq⟩
-          have hnewEv := evalArgs_append b.capArgs (eraseIdxList e.paramIdx as)
+          have hnewEv := evalArgs_append _ b.capArgs (eraseIdxList e.paramIdx as)
             capVals (eraseIdxList e.paramIdx callVals) hcapEv heraseEv
           have hcapValsLen : capVals.length = e.numCaps :=
-            (evalArgs_length b.capArgs capVals hcapEv).trans hbCapLen
+            (evalArgs_len b.capArgs capVals hcapEv).trans hbCapLen
           have heraseLen : (eraseIdxList e.paramIdx callVals).length = e.hoArity - 1 := by
             rw [eraseIdxList_length e.paramIdx callVals (hcvLen ▸ hpIdxLt), hcvLen]
           have hallLen : (capVals ++ eraseIdxList e.paramIdx callVals).length =
@@ -2161,7 +2145,7 @@ theorem specialize_mwp {ar : PArity} {Δ : PEnv} {entries : List SpecEntry}
               rw [hnotOobG, hnotPrimG, harG] at hcopyH
               simp only [Bool.false_eq_true, ↓reduceIte] at hcopyH
               have hcvLen : capVals.length < e0.targetAr := by
-                have hl := evalArgs_length as capVals hev; omega
+                have hl := evalArgs_len as capVals hev; omega
               rw [ite_eq_left hcvLen] at hcopyH
               have h1 : MVal.wp ar Δ F₁ ρ ty (.const g as)
                   (fun r => r = .clo g e0.targetAr capVals ∧

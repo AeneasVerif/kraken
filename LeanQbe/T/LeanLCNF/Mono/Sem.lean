@@ -1035,4 +1035,293 @@ theorem MWp_arity_agree {ar₁ ar₂ : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEn
   MWp_frame_conseq (PEnv.le_refl Δ) c har (fun f _ => MFOptLe.refl (F f))
     (fun _ _ _ hj => hj) (fun _ _ => rfl) (fun _ hr => hr) (fun _ hc => hc) h
 
+/-! ## 8. Shared `MonoSimKit` Argument, Environment, & Lookup Lemmas (`<= std3`) -/
+
+theorem lcTy_eq_of_beq {a b : LcTy} (h : (a == b) = true) : a = b := by
+  cases a <;> cases b <;> first | rfl | cases h
+
+theorem lcTyList_eq_of_beq : ∀ {a b : List LcTy}, (a == b) = true → a = b
+  | [], [], _ => rfl
+  | [], _ :: _, h | _ :: _, [], h => by cases h
+  | _ :: _, _ :: _, h => by
+    have ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp h
+    rw [lcTy_eq_of_beq h1, lcTyList_eq_of_beq h2]
+
+theorem lcArg_eq_of_beq {a b : LcArg} (h : (a == b) = true) : a = b := by
+  cases a <;> cases b <;> first | rfl | cases h | (congr 1; exact LawfulBEq.eq_of_beq h)
+
+theorem find_none_of_forall_false {α : Type} {p : α → Bool} :
+    ∀ (xs : List α), (∀ x ∈ xs, p x = false) → xs.find? p = none
+  | [], _ => rfl
+  | x :: xs, h => by
+    dsimp only [List.find?]; rw [h x (List.mem_cons_self ..)]
+    exact find_none_of_forall_false xs fun y hy => h y (List.mem_cons_of_mem x hy)
+
+theorem mem_dedupStr_iff {x : String} {xs : List String} : x ∈ dedupStr xs ↔ x ∈ xs := by
+  dsimp only [dedupStr]; suffices ∀ acc,
+      x ∈ xs.foldl (fun a y => if a.contains y then a else a ++ [y]) acc ↔ x ∈ acc ∨ x ∈ xs by
+    simpa using this []
+  induction xs with
+  | nil => intro _; simp
+  | cons y _ ih =>
+    intro acc; dsimp only [List.foldl]; rw [ih]; by_cases hc : acc.contains y = true
+    · rw [ite_eq_left hc]; have hy := List.contains_iff_mem.mp hc
+      exact ⟨fun h => h.elim .inl (fun h => .inr (List.mem_cons_of_mem y h)), fun h =>
+        h.elim .inl fun h => (List.mem_cons.mp h).elim (fun e => e ▸ .inl hy) .inr⟩
+    · rw [ite_eq_right hc]
+      exact ⟨fun h => h.elim (fun h => (List.mem_append.mp h).elim .inl fun h =>
+          (List.mem_singleton.mp h) ▸ .inr (List.mem_cons_self ..))
+          (fun h => .inr (List.mem_cons_of_mem y h)),
+        fun h => h.elim (fun h => .inl (List.mem_append_left _ h)) fun h =>
+          (List.mem_cons.mp h).elim
+            (fun e => e ▸ .inl (List.mem_append_right _ (List.mem_singleton.mpr rfl))) .inr⟩
+
+theorem evalArgs_length : ∀ {ρ : PValEnv} {as : List LcArg} {vs : List PVal},
+    ρ.evalArgs as = some vs → vs.length = as.length
+  | _, [], _, h => by cases h; rfl
+  | ρ, a :: as, _, h => by
+    dsimp only [PValEnv.evalArgs] at h
+    cases ha : ρ.evalArg a <;> cases has : ρ.evalArgs as <;> simp [ha, has] at h
+    subst h; exact congrArg Nat.succ (evalArgs_length has)
+
+theorem evalArgs_take (ρ : PValEnv) : ∀ (as : List LcArg) (vs : List PVal) (n : Nat),
+    ρ.evalArgs as = some vs → ρ.evalArgs (as.take n) = some (vs.take n)
+  | _, _, 0, _ => rfl
+  | [], _, _ + 1, h => by cases h; rfl
+  | a :: as, _, n + 1, h => by
+    dsimp only [PValEnv.evalArgs] at h
+    cases ha : ρ.evalArg a <;> cases has : ρ.evalArgs as <;> simp [ha, has] at h
+    subst h; dsimp only [List.take_succ_cons, PValEnv.evalArgs]; rw [ha, evalArgs_take ρ as _ n has]
+
+theorem evalArgs_drop (ρ : PValEnv) : ∀ (as : List LcArg) (vs : List PVal) (n : Nat),
+    ρ.evalArgs as = some vs → ρ.evalArgs (as.drop n) = some (vs.drop n)
+  | _, _, 0, h => h
+  | [], _, _ + 1, h => by cases h; rfl
+  | a :: as, _, n + 1, h => by
+    dsimp only [PValEnv.evalArgs] at h
+    cases ha : ρ.evalArg a <;> cases has : ρ.evalArgs as <;> simp [ha, has] at h
+    subst h; exact evalArgs_drop ρ as _ n has
+
+theorem evalArgs_append (ρ : PValEnv) : ∀ (as₁ as₂ : List LcArg) (vs₁ vs₂ : List PVal),
+    ρ.evalArgs as₁ = some vs₁ → ρ.evalArgs as₂ = some vs₂ →
+      ρ.evalArgs (as₁ ++ as₂) = some (vs₁ ++ vs₂)
+  | [], _, _, _, h1, h2 => by cases h1; exact h2
+  | a :: as₁, as₂, _, vs₂, h1, h2 => by
+    dsimp only [PValEnv.evalArgs] at h1
+    cases ha : ρ.evalArg a <;> cases has : ρ.evalArgs as₁ <;> simp [ha, has] at h1
+    subst h1; dsimp only [List.cons_append, PValEnv.evalArgs]
+    rw [ha, evalArgs_append ρ as₁ as₂ _ vs₂ has h2]
+
+theorem evalArgs_agree_lt {ρ₁ ρ₂ : PValEnv} {bound : Nat} (hag : ∀ u < bound, ρ₁ u = ρ₂ u) :
+    ∀ {as : List LcArg}, argsMaxId as < bound → ρ₁.evalArgs as = ρ₂.evalArgs as
+  | [], _ => rfl
+  | a :: as, hm => by
+    dsimp only [argsMaxId] at hm; dsimp only [PValEnv.evalArgs]
+    have h1 : ρ₁.evalArg a = ρ₂.evalArg a := by
+      cases a with
+      | erased => rfl
+      | var x => exact hag x (Nat.lt_of_le_of_lt (Nat.le_max_left ..) hm)
+    rw [h1, evalArgs_agree_lt hag (Nat.lt_of_le_of_lt (Nat.le_max_right ..) hm)]
+
+theorem argsMaxId_take_le : ∀ as n, argsMaxId (as.take n) ≤ argsMaxId as
+  | _, 0 | [], _ + 1 => Nat.zero_le _
+  | _ :: as, n + 1 =>
+    Nat.max_le.mpr ⟨Nat.le_max_left .., Nat.le_trans (argsMaxId_take_le as n) (Nat.le_max_right ..)⟩
+
+theorem argsMaxId_drop_le : ∀ as n, argsMaxId (as.drop n) ≤ argsMaxId as
+  | _, 0 => Nat.le_refl _
+  | [], _ + 1 => Nat.zero_le _
+  | _ :: as, n + 1 => Nat.le_trans (argsMaxId_drop_le as n) (Nat.le_max_right ..)
+
+theorem MFEnv.erase_empty (x : Nat) : MFEnv.empty.erase x = MFEnv.empty := by
+  funext i; dsimp only [MFEnv.erase, MFEnv.empty]; by_cases h : i = x
+  · rw [ite_eq_left h]
+  · rw [ite_eq_right h]
+
+theorem MFEnv.eraseList_empty : ∀ xs, MFEnv.empty.eraseList xs = MFEnv.empty
+  | [] => rfl
+  | _ :: xs => by dsimp only [MFEnv.eraseList]; rw [MFEnv.erase_empty, MFEnv.eraseList_empty xs]
+
+theorem set_agree_lt {ρ₁ ρ₂ : PValEnv} {bound x : Nat} {v : PVal}
+    (hag : ∀ u < bound, ρ₁ u = ρ₂ u) (u : Nat) (hu : u < bound) :
+    (ρ₁.set x v) u = (ρ₂.set x v) u := by
+  by_cases hux : u = x; subst hux; simp [PValEnv.set]; simp [PValEnv.set, hux, hag u hu]
+
+theorem lookup_cons_ne {α : Type} {x u : Nat} {a : α} {xs : List (Nat × α)} (hne : u ≠ x) :
+    ((x, a) :: xs).lookup u = xs.lookup u := by
+  dsimp only [List.lookup]; rw [beq_eq_false_iff_ne.mpr hne]
+
+theorem mval_conseq {ar : PArity} {Δ : PEnv} {ρ : PValEnv} {ty : LcTy} {v : LcMonoVal}
+    {K₁ K₂ : PPost} {X : PXPost} (hK : ∀ r, K₁ r → K₂ r)
+    (h : MVal.wp ar Δ MFEnv.empty ρ ty v K₁ X) : MVal.wp ar Δ MFEnv.empty ρ ty v K₂ X :=
+  MVal.wp_frame_conseq (fun _ _ => rfl) (PEnv.le_refl _) (fun _ _ => MFOptLe.refl _)
+    (fun _ _ => rfl) hK (fun _ hc => hc) h
+
+theorem pEnv_le_of_mono {Δ : Nat → PEnv} (hmono : ∀ k, PEnv.le (Δ k) (Δ (k + 1)))
+    {i j : Nat} (h : i ≤ j) : PEnv.le (Δ i) (Δ j) := by
+  induction h with | refl => exact PEnv.le_refl _ | step _ ih => exact PEnv.le_trans ih (hmono _)
+
+/-! ## 6. `BoxTyped` & `boxPVal` Algebra -/
+
+@[expose] def BoxTyped (ty : LcTy) (v : PVal) : Prop :=
+  ty.isScalar = true → ∃ bv : BitVec ty.width, v = .bits ty.width bv
+@[expose] def ParamsBoxTyped : List LcTy → List PVal → Prop
+  | [], [] => True | t :: ts, v :: vs => BoxTyped t v ∧ ParamsBoxTyped ts vs | _, _ => False
+mutual
+@[expose] def boxPVal (w : String → String) : PVal → PVal
+  | .erased => .erased | .bits n v => .bits n v | .nat n => .nat n | .int z => .int z
+  | .ctor cidx objs scal => .ctor cidx (boxPValList w objs) scal
+  | .str s => .str s | .arr xs => .arr (boxPValList w xs) | .barr bs => .barr bs
+  | .clo f arity fixed => .clo (w f) arity (boxPValList w fixed)
+@[expose] def boxPValList (w : String → String) : List PVal → List PVal
+  | [] => [] | v :: vs => boxPVal w v :: boxPValList w vs
+end
+
+theorem bv_setWidth_self {n : Nat} (bv : BitVec n) : bv.setWidth n = bv := by
+  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt bv.isLt
+theorem boxTyped_nonScalar {ty : LcTy} (h : ty.isScalar = false) (v : PVal) :
+    BoxTyped ty v := fun ht => by rw [h] at ht; cases ht
+theorem PVal.box_of_boxTyped {t : LcTy} {v : PVal} (h : BoxTyped t v) :
+    PVal.box t v = some v := by
+  cases t with
+  | uint8 | uint16 | uint32 | uint64 | usize | float =>
+    rcases h rfl with ⟨bv, rfl⟩; dsimp only [PVal.box]; dsimp only [LcTy.width] at bv ⊢
+    rw [bv_setWidth_self]
+  | object | tobject | tagged | erased | void => rfl
+theorem PVal.unbox_of_boxTyped {t : LcTy} {v : PVal} (ht : t.isScalar = true)
+    (h : BoxTyped t v) : PVal.unbox t v = some v := by
+  rcases h ht with ⟨bv, rfl⟩; dsimp only [PVal.unbox]; rw [bv_setWidth_self]
+theorem boxPValList_eq_map (w : String → String) :
+    ∀ vs, boxPValList w vs = vs.map (boxPVal w)
+  | [] => rfl | _ :: vs => by dsimp only [boxPValList, List.map]; rw [boxPValList_eq_map w vs]
+theorem boxPValList_length (w : String → String) (vs : List PVal) :
+    (boxPValList w vs).length = vs.length := by rw [boxPValList_eq_map, List.length_map]
+theorem boxPValList_append (w : String → String) (vs₁ vs₂ : List PVal) :
+    boxPValList w (vs₁ ++ vs₂) = boxPValList w vs₁ ++ boxPValList w vs₂ := by
+  rw [boxPValList_eq_map, boxPValList_eq_map, boxPValList_eq_map, List.map_append]
+theorem boxPValList_take (w : String → String) (n : Nat) (vs : List PVal) :
+    boxPValList w (vs.take n) = (boxPValList w vs).take n := by
+  rw [boxPValList_eq_map, boxPValList_eq_map, List.map_take]
+theorem boxPValList_drop (w : String → String) (n : Nat) (vs : List PVal) :
+    boxPValList w (vs.drop n) = (boxPValList w vs).drop n := by
+  rw [boxPValList_eq_map, boxPValList_eq_map, List.map_drop]
+theorem boxTyped_boxPVal {w : String → String} {ty : LcTy} {v : PVal} (h : BoxTyped ty v) :
+    BoxTyped ty (boxPVal w v) := fun ht => by rcases h ht with ⟨bv, rfl⟩; exact ⟨bv, rfl⟩
+theorem paramsBoxTyped_boxPVal {w : String → String} : ∀ {ts : List LcTy} {vs : List PVal},
+    ParamsBoxTyped ts vs → ParamsBoxTyped ts (boxPValList w vs)
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, ⟨h1, h2⟩ => ⟨boxTyped_boxPVal h1, paramsBoxTyped_boxPVal h2⟩
+theorem paramsBoxTyped_length : ∀ {ts : List LcTy} {vs : List PVal}, ParamsBoxTyped ts vs →
+    vs.length = ts.length
+  | [], [], _ => rfl | _ :: _, _ :: _, ⟨_, h⟩ => congrArg Nat.succ (paramsBoxTyped_length h)
+theorem boxPVal_tag? (w : String → String) (v : PVal) : (boxPVal w v).tag? = v.tag? := by
+  cases v <;> rfl
+theorem boxPVal_toNat? (w : String → String) (v : PVal) :
+    (boxPVal w v).toNat? = v.toNat? := by
+  cases v with | ctor _ o s => cases o <;> cases s <;> rfl | _ => rfl
+theorem boxPVal_toBits? (w : String → String) (n : Nat) (v : PVal) :
+    (boxPVal w v).toBits? n = v.toBits? n := by cases v <;> rfl
+theorem boxPVal_getObj? (w : String → String) (v : PVal) (i : Nat) :
+    (boxPVal w v).getObj? i = (v.getObj? i).map (boxPVal w) := by
+  cases v <;> try rfl
+  dsimp only [boxPVal, PVal.getObj?]; rw [boxPValList_eq_map, List.getElem?_map]
+theorem boxPVal_getUsize? (w : String → String) (v : PVal) (i : Nat) :
+    (boxPVal w v).getUsize? i = (v.getUsize? i).map (boxPVal w) := by
+  cases v <;> try rfl
+  rename_i _ objs scal; dsimp only [boxPVal, PVal.getUsize?]; rw [boxPValList_length]
+  by_cases h1 : objs.length ≤ i
+  · rw [ite_eq_left h1]; by_cases h2 : 8 * (i - objs.length) + 8 ≤ scal.length
+    · rw [ite_eq_left h2]; rfl
+    · rw [ite_eq_right h2]; rfl
+  · rw [ite_eq_right h1]; rfl
+theorem boxPVal_getScalar? (w : String → String) (v : PVal) (n off : Nat) (ty : LcTy) :
+    (boxPVal w v).getScalar? n off ty = (v.getScalar? n off ty).map (boxPVal w) := by
+  cases v <;> try rfl
+  rename_i _ objs scal; dsimp only [boxPVal, PVal.getScalar?]; rw [boxPValList_length]
+  by_cases h1 : objs.length ≤ n
+  · rw [ite_eq_left h1]
+    by_cases h2 : 8 * (n - objs.length) + off + ty.toTTy.bytes ≤ scal.length
+    · rw [ite_eq_left h2]; rfl
+    · rw [ite_eq_right h2]; rfl
+  · rw [ite_eq_right h1]; rfl
+theorem boxPVal_setUsize (w : String → String) (v : PVal) (i : Nat) (y : PVal) :
+    (boxPVal w v).setUsize i (boxPVal w y) = (v.setUsize i y).map (boxPVal w) := by
+  cases v <;> try (cases y.toBits? 64 <;> rfl)
+  rename_i _ objs scal; dsimp only [boxPVal, PVal.setUsize]; rw [boxPVal_toBits?]
+  cases y.toBits? 64 with
+  | none => rfl
+  | some _ =>
+    dsimp only; rw [boxPValList_length]; by_cases h1 : objs.length ≤ i
+    · by_cases h2 : 8 * (i - objs.length) + 8 ≤ scal.length
+      · simp only [ite_eq_left h1, ite_eq_left h2]; rfl
+      · simp only [ite_eq_left h1, ite_eq_right h2]; rfl
+    · simp only [ite_eq_right h1]; rfl
+theorem boxPVal_setScalar (w : String → String) (v : PVal) (n off : Nat) (ty : LcTy)
+    (y : PVal) : (boxPVal w v).setScalar n off ty (boxPVal w y) =
+      (v.setScalar n off ty y).map (boxPVal w) := by
+  cases v <;> try (cases y.toNat? <;> rfl)
+  rename_i _ objs scal; dsimp only [boxPVal, PVal.setScalar]; rw [boxPVal_toNat?]
+  cases y.toNat? with
+  | none => rfl
+  | some _ =>
+    dsimp only; rw [boxPValList_length]; by_cases h1 : objs.length ≤ n
+    · by_cases h2 : 8 * (n - objs.length) + off + ty.toTTy.bytes ≤ scal.length
+      · simp only [ite_eq_left h1, ite_eq_left h2]; rfl
+      · simp only [ite_eq_left h1, ite_eq_right h2]; rfl
+    · simp only [ite_eq_right h1]; rfl
+theorem boxPVal_collectObjFields (w : String → String) : ∀ fs vs,
+    collectObjFields fs (boxPValList w vs) = boxPValList w (collectObjFields fs vs)
+  | [], _ => rfl | fi :: _, [] => by cases fi <;> rfl
+  | .object _ _ :: fs, _ :: vs => by
+    dsimp only [collectObjFields, boxPValList]; rw [boxPVal_collectObjFields w fs vs]
+  | .erased :: fs, _ :: vs | .void :: fs, _ :: vs
+  | .usize _ :: fs, _ :: vs | .scalar _ _ _ :: fs, _ :: vs => boxPVal_collectObjFields w fs vs
+theorem boxPVal_writeScalarFields (w : String → String) (ci : LcCtor) : ∀ fs vs cur,
+    writeScalarFields ci (boxPVal w cur) fs (boxPValList w vs) =
+      (writeScalarFields ci cur fs vs).map (boxPVal w)
+  | [], [], _ | [], _ :: _, _ => rfl | fi :: _, [], _ => by cases fi <;> rfl
+  | .usize uIdx :: fs, _ :: vs, cur => by
+    dsimp only [writeScalarFields, boxPValList]; rw [boxPVal_setUsize]
+    cases cur.setUsize uIdx _ with
+    | none => rfl | some nxt => exact boxPVal_writeScalarFields w ci fs vs nxt
+  | .scalar _ off fty :: fs, _ :: vs, cur => by
+    dsimp only [writeScalarFields, boxPValList]; rw [boxPVal_setScalar]
+    cases cur.setScalar (ci.size + ci.usize) off fty _ with
+    | none => rfl | some nxt => exact boxPVal_writeScalarFields w ci fs vs nxt
+  | .erased :: fs, _ :: vs, cur | .void :: fs, _ :: vs, cur
+  | .object _ _ :: fs, _ :: vs, cur => boxPVal_writeScalarFields w ci fs vs cur
+theorem boxPVal_mkMonoCtor (w : String → String) (ty : LcTy) (layout : LcCtorLayout)
+    (vs : List PVal) :
+    mkMonoCtor ty layout (boxPValList w vs) = (mkMonoCtor ty layout vs).map (boxPVal w) := by
+  unfold mkMonoCtor; rw [boxPValList_length]
+  cases (vs.length != layout.fields.length); rotate_left; · rfl
+  unfold PVal.mkCtor; cases layout.ctor.isScalar
+  · dsimp only; rw [boxPVal_collectObjFields, boxPValList_length]
+    cases ((collectObjFields layout.fields vs).length == layout.ctor.size)
+    · rfl
+    · exact boxPVal_writeScalarFields w layout.ctor layout.fields vs
+        (.ctor layout.ctor.cidx (collectObjFields layout.fields vs) _)
+  · cases ty.isScalar <;> rfl
+theorem boxPVal_evalMonoProj (w : String → String) (ci : LcCtor) (fi : LcFieldInfo)
+    (xv : PVal) : evalMonoProj ci fi (boxPVal w xv) = (evalMonoProj ci fi xv).map (boxPVal w) := by
+  cases fi with
+  | erased | void => rfl | object i _ => exact boxPVal_getObj? w xv i
+  | usize i => exact boxPVal_getUsize? w xv i
+  | scalar _ off fty => exact boxPVal_getScalar? w xv (ci.size + ci.usize) off fty
+theorem boxPVal_evalAltFields (w : String → String) (ci : LcCtor) (xv : PVal) :
+    ∀ fs, evalAltFields ci (boxPVal w xv) fs = (evalAltFields ci xv fs).map (boxPValList w)
+  | [] => rfl
+  | fi :: fs => by
+    dsimp only [evalAltFields]; rw [boxPVal_evalMonoProj, boxPVal_evalAltFields w ci xv fs]
+    cases evalMonoProj ci fi xv <;> cases evalAltFields ci xv fs <;> rfl
+theorem boxPVal_box (w : String → String) (t : LcTy) (v : PVal) :
+    PVal.box t (boxPVal w v) = (PVal.box t v).map (boxPVal w) := by
+  cases t with
+  | uint8 | uint16 | uint32 | uint64 | usize | float =>
+    cases v with | ctor _ o s => cases o <;> cases s <;> rfl | _ => rfl
+  | object | tobject | tagged | erased | void => rfl
+theorem boxPVal_unbox (w : String → String) (ty : LcTy) (v : PVal) :
+    PVal.unbox ty (boxPVal w v) = (PVal.unbox ty v).map (boxPVal w) := by
+  cases v with | ctor _ o s => cases o <;> cases s <;> rfl | _ => rfl
+
 end LeanQbe.T.LeanLCNF.Mono

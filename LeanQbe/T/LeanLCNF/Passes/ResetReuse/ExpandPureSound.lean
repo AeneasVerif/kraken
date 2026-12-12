@@ -39,13 +39,13 @@ private theorem releaseFieldsM_pwpResetOk {ar : PArity} {Δ : PEnv} {J : PJEnv}
     rw [passM_bind_run, freshId_run, passM_bind_run, passM_pure_run]
     dsimp only
     have hfi : fi < fs.length := by omega
-    rw [PWpResetOk.eq_1]; dsimp only [PVal.wpResetOk, PVal.wp]
+    rw [pwpResetOk_eq_1]; dsimp only [PVal.wpResetOk, PVal.wp]
     rw [horig]; dsimp only [Option.bind, PVal.getObj?]
     rw [List.getElem?_eq_getElem hfi]
     dsimp only
     let ρ1 := ρ.set m (fs[fi]'hfi)
     change PWpResetOk ar Δ J ρ1 Q X _
-    rw [PWpResetOk.eq_12, PWpResetOk.eq_7]
+    rw [pwpResetOk_eq_12, pwpResetOk_eq_7]
     have horigNe : orig ≠ m := Nat.ne_of_lt hoLt
     have hρ1orig : ρ1 orig = some (.ctor origTag fs []) := by
       simp [ρ1, PValEnv.set, horigNe, horig]
@@ -95,7 +95,7 @@ private theorem osetChain_pwpResetOk {ar : PArity} {Δ : PEnv} {J : PJEnv}
         simp only [List.length_cons] at hle
         have hfi : fi < fs.length := by omega
         dsimp only [osetChain]
-        rw [PWpResetOk.eq_7, htok, ha]; dsimp only [PVal.setObj]
+        rw [pwpResetOk_eq_7, htok, ha]; dsimp only [PVal.setObj]
         rw [ite_eq_left hfi]
         let ρ' := ρ.set tok (.ctor cidx (fs.set fi v) [])
         have has' : ρ'.evalArgs as = some vrest := by
@@ -133,7 +133,7 @@ private theorem processReuseHit_pwpResetOk {ar : PArity} {Δ : PEnv} {J : PJEnv}
               else osetChain tok 0 args (.jmp n0 [.var tok]))
           , (.ctor 1 "Bool.true",
               .let_ (n0 + 1) ty (.ctor ci args) (.jmp n0 [.var (n0 + 1)])) ])) := by
-  rw [PWpResetOk.eq_1] at h; dsimp only [PVal.wpResetOk] at h
+  rw [pwpResetOk_eq_1] at h; dsimp only [PVal.wpResetOk] at h
   rcases h with ⟨hciNotSc, hciUsz, hciSsz, hciCompat, hm⟩
   obtain ⟨hciSz, hupdTag⟩ := hciCompat origTag origFields hρ1t
   rw [hρ1t] at hm
@@ -174,19 +174,19 @@ private theorem processReuseHit_pwpResetOk {ar : PArity} {Δ : PEnv} {J : PJEnv}
               have hjne : j ≠ n0 := fun heq => by subst heq; rw [hjpFresh] at hj; cases hj
               simp [PJEnv.set, hjne]) hm)
         (fun Jj hJ => ?_)
-      rw [PWpResetOk.eq_4, hshV]
+      rw [pwpResetOk_eq_4, hshV]
       cases b with
       | true =>
         have htag1 : (PVal.bool true).tag? = some 1 := rfl
         simp only [Option.bind_some, htag1]
-        rw [PWpResetOkCtorAlts.eq_2, ite_eq_right (by decide),
-          PWpResetOkCtorAlts.eq_2, ite_eq_left rfl]
-        rw [PWpResetOk.eq_1]; dsimp only [PVal.wpResetOk, PVal.wp]
+        rw [pwpResetOkCtorAlts_eq_2, ite_eq_right (by decide),
+          pwpResetOkCtorAlts_eq_2, ite_eq_left rfl]
+        rw [pwpResetOk_eq_1]; dsimp only [PVal.wpResetOk, PVal.wp]
         rw [hargsEq.trans has]; dsimp only
         have hmk2 : PVal.mkCtor ty ci vs = some r := by
           simp [PVal.mkCtor, hscF, hciUsz, hciSsz,
             beq_iff_eq.mpr (by omega : vs.length = ci.size), hrEq]
-        rw [hmk2]; dsimp only; rw [PWpResetOk.eq_3]
+        rw [hmk2]; dsimp only; rw [pwpResetOk_eq_3]
         have hevF : (ρ₂.set (n0 + 1) r).evalArgs [.var (n0 + 1)] = some [r] := by
           simp [PValEnv.evalArgs, PValEnv.evalArg, PValEnv.set]
         rw [hevF]; simp only [PJEnv.set, ↓reduceIte]
@@ -194,7 +194,7 @@ private theorem processReuseHit_pwpResetOk {ar : PArity} {Δ : PEnv} {J : PJEnv}
       | false =>
         have htag0 : (PVal.bool false).tag? = some 0 := rfl
         simp only [Option.bind_some, htag0]
-        rw [PWpResetOkCtorAlts.eq_2, ite_eq_left rfl]
+        rw [pwpResetOkCtorAlts_eq_2, ite_eq_left rfl]
         rcases hrel with ⟨fs, hfsLen, rfl⟩
         let ρTag := ρ₂.set tok (.ctor ci.cidx fs [])
         have hasTag : ρTag.evalArgs args = some vs := by
@@ -207,7 +207,7 @@ private theorem processReuseHit_pwpResetOk {ar : PArity} {Δ : PEnv} {J : PJEnv}
           refine osetChain_pwpResetOk tok ci.cidx 0 args vs fs ρTag (.jmp n0 [.var tok])
             (by simp [ρTag, PValEnv.set]) hargsNoTok hasTag (by omega) ?_
           rw [writeFieldsAt_zero_eq (hvslen.trans hfsLen.symm), ← hrEq]
-          rw [PWpResetOk.eq_3]
+          rw [pwpResetOk_eq_3]
           have hevT : (ρTag.set tok r).evalArgs [.var tok] = some [r] := by
             simp [PValEnv.evalArgs, PValEnv.evalArg, PValEnv.set]
           rw [hevT]; simp only [PJEnv.set, ↓reduceIte]
@@ -220,7 +220,7 @@ private theorem processReuseHit_pwpResetOk {ar : PArity} {Δ : PEnv} {J : PJEnv}
           simpa [hρTagEq] using hsets
         | true =>
           simp only [↓reduceIte]
-          rw [PWpResetOk.eq_10, hρ2t]; exact hsets
+          rw [pwpResetOk_eq_10, hρ2t]; exact hsets
 
 mutual
 private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
@@ -241,14 +241,14 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
       hρ1t, hagr, hshV, hρ2t, hrel, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [NoTokenDec1, Bool.and_eq_true] at hnd
-    rw [processResetContM.eq_1, passM_bind_run]
-    rw [PWpResetOk.eq_12] at h
+    rw [processResetContM_eq_1, passM_bind_run]
+    rw [pwpResetOk_eq_12] at h
     have ih := processResetContM_pwpResetOk tok orig shParam origTag n k n0
       hnr htp hnd.2 htok horig hmax.2 hsh hlen hρ1t hagr hshV hρ2t hrel h
     by_cases hc : (y == tok && m == 1) = true
-    · simp only [hc, ↓reduceIte, passM_pure_run]; rw [PWpResetOk.eq_13]; exact ih
+    · simp only [hc, ↓reduceIte, passM_pure_run]; rw [pwpResetOk_eq_13]; exact ih
     · simp only [hc, Bool.false_eq_true, ↓reduceIte, passM_pure_run]
-      rw [PWpResetOk.eq_12]; exact ih
+      rw [pwpResetOk_eq_12]; exact ih
   | .let_ z ty v k, n0, J, ρ₁, ρ₂, origFields, b, vTok, hnr, htp, hnd, htok, horig, hmax, hsh,
       hlen, hρ1t, hagr, hshV, hρ2t, hrel, h => by
     simp only [codeHasReset, Bool.or_eq_false_iff] at hnr
@@ -264,7 +264,7 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
           refine hagr x (Classical.byContradiction fun hge => ?_) hxt
           rw [argsUseVar_false_of_gt (Nat.lt_of_lt_of_le hmax.2.1.2 (Nat.not_lt.mp hge))] at hx
           cases hx
-      rw [processResetContM.eq_2, passM_bind_run]
+      rw [processResetContM_eq_2, passM_bind_run]
       by_cases hyt : (y == tok) = true
       · have hyEq : y = tok := beq_iff_eq.mp hyt
         subst hyEq
@@ -277,7 +277,7 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
       · have hytF := Bool.eq_false_iff.mpr hyt
         simp only [hytF, Bool.false_eq_true, ↓reduceIte] at htp ⊢
         simp only [passM_pure_run]
-        rw [PWpResetOk.eq_1] at h ⊢; dsimp only [PVal.wpResetOk] at h ⊢
+        rw [pwpResetOk_eq_1] at h ⊢; dsimp only [PVal.wpResetOk] at h ⊢
         have hyNe : y ≠ tok := beq_eq_false_iff_ne.mp hytF
         have hyEq2 : ρ₂ y = ρ₁ y := hagr y hmax.2.1.1 hyNe
         rw [hyEq2, hargsEq]
@@ -318,12 +318,12 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
         refine (hagr x (Classical.byContradiction fun hge => ?_) hxt).symm
         rw [valUsesVar_false_of_gt (Nat.lt_of_lt_of_le hmax.2.1 (Nat.not_lt.mp hge))] at hx
         cases hx
-      rw [processResetContM.eq_3 _ _ _ _ _ _ _ hnru]
+      rw [processResetContM_eq_3 _ _ _ _ _ _ _ hnru]
       by_cases hzt : (z == tok) = true
       · have hzEq : z = tok := beq_iff_eq.mp hzt
         subst hzEq
         simp only [beq_self_eq_true, ↓reduceIte, passM_pure_run]
-        rw [PWpResetOk.eq_1, hvWp] at h ⊢
+        rw [pwpResetOk_eq_1, hvWp] at h ⊢
         refine PVal.wp_conseq (PEnv.le_refl Δ) (fun r hk => ?_) (fun _ hx => hx)
           (PVal.wp_env_agree hvAgr h)
         exact PWpResetOk_env_agree k (fun x hx => by
@@ -340,7 +340,7 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
         have hzNeSh : z ≠ shParam := Nat.ne_of_lt hmax.1
         simp only [hztF, Bool.false_or] at htp hnd
         simp only [hztF, Bool.false_eq_true, ↓reduceIte, passM_bind_run, passM_pure_run]
-        rw [PWpResetOk.eq_1, hvWp] at h ⊢
+        rw [pwpResetOk_eq_1, hvWp] at h ⊢
         refine PVal.wp_conseq (PEnv.le_refl Δ) (fun r hk => ?_) (fun _ hx => hx)
           (PVal.wp_env_agree hvAgr h)
         exact processResetContM_pwpResetOk tok orig shParam origTag n k n0 hnr.2 htp.2 hnd
@@ -358,7 +358,7 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
     simp only [codeHasReset, Bool.or_eq_false_iff] at hnr
     simp only [NoTokenDec1, Bool.and_eq_true] at hnd
     unfold TokenPureWf at htp
-    rw [processResetContM.eq_4, passM_bind_run]
+    rw [processResetContM_eq_4, passM_bind_run]
     have hpsNoSh : paramsHasId shParam ps = false := paramsHasId_false_of_gt hmax.2.1
     by_cases hpt : ps.any (·.id == tok) = true
     · simp only [hpt, ↓reduceIte, passM_pure_run]
@@ -367,7 +367,7 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
         rcases htp with hkT | ⟨⟨hkU, _⟩, _⟩
         · exact hkT
         · exact tokenPureWf_of_not_uses tok k hnd.2 (by simpa using hkU)
-      rw [PWpResetOk.eq_2] at h ⊢
+      rw [pwpResetOk_eq_2] at h ⊢
       intro Jj hcl
       refine processResetContM_pwpResetOk tok orig shParam origTag n k n0 hnr.2 hkTP hnd.2
         htok horig hmax.2.2.2 hsh hlen hρ1t hagr hshV hρ2t hrel (h Jj fun as hlenAs hb1 => ?_)
@@ -389,7 +389,7 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
       · have hbUF : codeUsesVar tok body = false := by simpa using hbU
         rw [processResetContM_id_of_not_uses tok orig shParam body _ hndB hbUF]
         dsimp only
-        rw [PWpResetOk.eq_2] at h ⊢
+        rw [pwpResetOk_eq_2] at h ⊢
         intro Jj hcl
         refine processResetContM_pwpResetOk tok orig shParam origTag n k n0 hnr.2 hkTP hnd.2
           htok horig hmax.2.2.2 hsh hlen hρ1t hagr hshV hρ2t hrel (h Jj fun as hlenAs hb1 => ?_)
@@ -403,7 +403,7 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
       · have hkUF : codeUsesVar tok k = false := by simpa using hkU
         rw [processResetContM_id_of_not_uses tok orig shParam k n0 hnd.2 hkUF]
         dsimp only
-        rw [PWpResetOk.eq_2] at h ⊢
+        rw [pwpResetOk_eq_2] at h ⊢
         intro Jj hcl
         refine PWpResetOk_env_agree k (fun x hx => by
           have hxt : x ≠ tok := fun heq => by subst heq; rw [hkUF] at hx; cases hx
@@ -423,8 +423,8 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
       hρ1t, hagr, hshV, hρ2t, hrel, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [TokenPureWf, Bool.and_eq_true, bne_iff_ne] at htp
-    rw [processResetContM.eq_5, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_4] at h ⊢
+    rw [processResetContM_eq_5, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_4] at h ⊢
     rw [hagr discr hmax.1 htp.1]
     cases ht : (ρ₁ discr).bind PVal.tag? <;> simp [ht] at h ⊢
     have ihA := processResetContAltsM_pwpResetOk (ar := ar) (Δ := Δ) (Q := Q) (X := X)
@@ -442,8 +442,8 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
         refine hagr x (Classical.byContradiction fun hge => ?_) hxt
         rw [argUsesVar_false_of_gt (Nat.lt_of_lt_of_le hmax.2.1 (Nat.not_lt.mp hge))] at hx
         cases hx
-    rw [processResetContM.eq_6, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_7] at h ⊢
+    rw [processResetContM_eq_6, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_7] at h ⊢
     rw [hagr y hmax.1 htp.1.1, haEq]
     cases h1 : ρ₁ y <;> cases h2 : ρ₁.evalArg a <;> simp [h1, h2] at h ⊢
     rename_i xv yv
@@ -463,8 +463,8 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
       hρ1t, hagr, hshV, hρ2t, hrel, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [TokenPureWf, Bool.and_eq_true, bne_iff_ne] at htp
-    rw [processResetContM.eq_7, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_8] at h ⊢
+    rw [processResetContM_eq_7, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_8] at h ⊢
     rw [hagr y hmax.1 htp.1.1, hagr w hmax.2.1 htp.1.2]
     cases h1 : ρ₁ y <;> cases h2 : ρ₁ w <;> simp [h1, h2] at h ⊢
     rename_i xv wv
@@ -484,8 +484,8 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
       hρ1t, hagr, hshV, hρ2t, hrel, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [TokenPureWf, Bool.and_eq_true, bne_iff_ne] at htp
-    rw [processResetContM.eq_8, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_9] at h ⊢
+    rw [processResetContM_eq_8, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_9] at h ⊢
     rw [hagr y hmax.1 htp.1.1, hagr w hmax.2.1 htp.1.2]
     cases h1 : ρ₁ y <;> cases h2 : ρ₁ w <;> simp [h1, h2] at h ⊢
     rename_i xv wv
@@ -505,8 +505,8 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
       hρ1t, hagr, hshV, hρ2t, hrel, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [TokenPureWf, Bool.and_eq_true, bne_iff_ne] at htp
-    rw [processResetContM.eq_9, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_10] at h ⊢
+    rw [processResetContM_eq_9, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_10] at h ⊢
     rw [hagr y hmax.1 htp.1]
     cases hs : (ρ₁ y).bind (·.setTag cidx) <;> simp [hs] at h ⊢
     rename_i xv'
@@ -524,38 +524,40 @@ private theorem processResetContM_pwpResetOk {ar : PArity} {Δ : PEnv}
       hρ1t, hagr, hshV, hρ2t, hrel, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [TokenPureWf, Bool.and_eq_true] at htp
-    rw [processResetContM.eq_10, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_11] at h ⊢
+    rw [processResetContM_eq_10, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_11] at h ⊢
     exact processResetContM_pwpResetOk tok orig shParam origTag n k n0 hnr htp.2 hnd
       htok horig hmax.2 hsh hlen hρ1t hagr hshV hρ2t hrel h
   | .del _ k, n0, _, _, _, _, _, _, hnr, htp, hnd, htok, horig, hmax, hsh, hlen,
       hρ1t, hagr, hshV, hρ2t, hrel, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [TokenPureWf, Bool.and_eq_true] at htp
-    rw [processResetContM.eq_11, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_13] at h ⊢
+    rw [processResetContM_eq_11, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_13] at h ⊢
     exact processResetContM_pwpResetOk tok orig shParam origTag n k n0 hnr htp.2 hnd
       htok horig hmax.2 hsh hlen hρ1t hagr hshV hρ2t hrel h
   | .jmp j as, _, _, _, _, _, _, _, _, htp, _, _, _, hmax, _, _, _, hagr, _, _, _, h => by
-    simp only [processResetContM, passM_pure_run]
-    have hasNoTok : argsUseVar tok as = false := by simpa [TokenPureWf] using htp
+    dsimp only [processResetContM]; rw [passM_pure_run]
+    have hasNoTok : argsUseVar tok as = false := by
+      dsimp only [TokenPureWf] at htp; simpa using htp
     exact PWpResetOk_env_agree (.jmp j as) (fun x hx => by
-      have hx' : argsUseVar x as = true := by simpa [codeUsesVar] using hx
+      have hx' : argsUseVar x as = true := by dsimp only [codeUsesVar] at hx; exact hx
       have hxt : x ≠ tok := fun heq => by subst heq; rw [hasNoTok] at hx'; cases hx'
       refine (hagr x (Classical.byContradiction fun hge => ?_) hxt).symm
       rw [codeUsesVar_false_of_gt _ (Nat.lt_of_lt_of_le hmax (Nat.not_lt.mp hge))] at hx
       cases hx) (fun _ _ _ hj => hj) h
   | .ret a, _, _, _, _, _, _, _, _, htp, _, _, _, hmax, _, _, _, hagr, _, _, _, h => by
-    simp only [processResetContM, passM_pure_run]
-    have haNoTok : argUsesVar tok a = false := by simpa [TokenPureWf] using htp
+    dsimp only [processResetContM]; rw [passM_pure_run]
+    have haNoTok : argUsesVar tok a = false := by
+      dsimp only [TokenPureWf] at htp; simpa using htp
     exact PWpResetOk_env_agree (.ret a) (fun x hx => by
-      have hx' : argUsesVar x a = true := by simpa [codeUsesVar] using hx
+      have hx' : argUsesVar x a = true := by dsimp only [codeUsesVar] at hx; exact hx
       have hxt : x ≠ tok := fun heq => by subst heq; rw [haNoTok] at hx'; cases hx'
       refine (hagr x (Classical.byContradiction fun hge => ?_) hxt).symm
       rw [codeUsesVar_false_of_gt _ (Nat.lt_of_lt_of_le hmax (Nat.not_lt.mp hge))] at hx
       cases hx) (fun _ _ _ hj => hj) h
   | .unreach, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h => by
-    simp only [processResetContM, passM_pure_run]; rw [PWpResetOk.eq_6] at h ⊢; exact h
+    dsimp only [processResetContM]; rw [passM_pure_run]; rw [pwpResetOk_eq_6] at h ⊢; exact h
 
 private theorem processResetContAltsM_pwpResetOk {ar : PArity} {Δ : PEnv}
     {Q : PPost} {X : PXPost} (tok orig shParam origTag n : Nat) :
@@ -577,10 +579,10 @@ private theorem processResetContAltsM_pwpResetOk {ar : PArity} {Δ : PEnv}
       (PWpResetOkDfltAlts ar Δ J ρ₁ Q X alts →
         PWpResetOkDfltAlts ar Δ J ρ₂ Q X ((processResetContAltsM tok orig shParam alts).run n0).1)
   | [], _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    rw [processResetContAltsM.eq_1, passM_pure_run]
+    rw [processResetContAltsM_eq_1, passM_pure_run]
     refine ⟨?_, id⟩
     intro _ _ _ hd h
-    rw [PWpResetOkCtorAlts.eq_1] at h ⊢
+    rw [pwpResetOkCtorAlts_eq_1] at h ⊢
     exact hd h
   | (pat, bd) :: rest, n0, J, ρ₁, ρ₂, origFields, b, vTok, hnr, htp, hnd, htok, horig, hmax, hsh,
       hlen, hρ1t, hagr, hshV, hρ2t, hrel => by
@@ -588,7 +590,7 @@ private theorem processResetContAltsM_pwpResetOk {ar : PArity} {Δ : PEnv}
     simp only [altsHasReset, Bool.or_eq_false_iff] at hnr
     simp only [altsTokenPureWf, Bool.and_eq_true] at htp
     simp only [altsNoTokenDec1, Bool.and_eq_true] at hnd
-    rw [processResetContAltsM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [processResetContAltsM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     dsimp only
     have hrbLe := (processResetContM_jp_fresh tok orig shParam bd n0).1
     have ihB : PWpResetOk ar Δ J ρ₁ Q X bd →
@@ -606,15 +608,15 @@ private theorem processResetContAltsM_pwpResetOk {ar : PArity} {Δ : PEnv}
     · intro tag _ _ hd hct
       cases pat with
       | ctor ci _ =>
-        rw [PWpResetOkCtorAlts.eq_2] at hct ⊢
+        rw [pwpResetOkCtorAlts_eq_2] at hct ⊢
         by_cases hci : ci = tag
         · rw [ite_eq_left hci] at hct ⊢; exact ihB hct
         · rw [ite_eq_right hci] at hct ⊢; exact ihR.1 tag hd hct
       | dflt =>
-        rw [PWpResetOkCtorAlts.eq_3] at hct ⊢; exact ihR.1 tag hd hct
+        rw [pwpResetOkCtorAlts_eq_3] at hct ⊢; exact ihR.1 tag hd hct
     · cases pat with
-      | dflt => rw [PWpResetOkDfltAlts.eq_2] at hdf ⊢; exact ihB hdf
-      | ctor _ _ => rw [PWpResetOkDfltAlts.eq_3] at hdf ⊢; exact ihR.2 hdf
+      | dflt => rw [pwpResetOkDfltAlts_eq_2] at hdf ⊢; exact ihB hdf
+      | ctor _ _ => rw [pwpResetOkDfltAlts_eq_3] at hdf ⊢; exact ihR.2 hdf
 end
 
 mutual
@@ -631,10 +633,10 @@ private theorem expandResetReuseM_pwpResetOk {ar : PArity} {Δ : PEnv}
       simp only [ExpandPureWf, Bool.and_eq_true] at hwf
       have hcond : (!ty.isScalar && ty.width == 64 && tok != orig) = true := by
         simp [hwf.1.1.1.1.1.1, hwf.1.1.1.1.1.2, hwf.1.1.1.1.2]
-      rw [expandResetReuseM.eq_1, passM_bind_run]
+      rw [expandResetReuseM_eq_1, passM_bind_run]
       have hmaxExp := expandResetReuseM_maxId k seed hmax.2.2
       have hwfExp := expandResetReuseM_preserves_pureWf k seed hmax.2.2 hwf.2
-      rw [PWpResetOk.eq_1] at h; dsimp only [PVal.wpResetOk] at h
+      rw [pwpResetOk_eq_1] at h; dsimp only [PVal.wpResetOk] at h
       rcases h with ⟨origTag, origFields, hρOrig, hfsLen, hkWp⟩
       have hkExpWp := expandResetReuseM_pwpResetOk k seed hmax.2.2 hwf.2 hkWp
       rcases hrE : (expandResetReuseM k).run seed with ⟨kExp, nExp⟩
@@ -677,21 +679,21 @@ private theorem expandResetReuseM_pwpResetOk {ar : PArity} {Δ : PEnv}
               have hjne : j ≠ nExp := fun heq => by subst heq; rw [hjpFresh] at hj; cases hj
               simp [PJEnv.set, hjne]) hkProc)
         (fun Jj hJ => ?_)
-      rw [PWpResetOk.eq_1]; dsimp only [PVal.wpResetOk, PVal.wp]
+      rw [pwpResetOk_eq_1]; dsimp only [PVal.wpResetOk, PVal.wp]
       refine ⟨by rw [hρOrig]; rfl, fun b => ?_⟩
       let ρSh := ρ.set (nExp + 1 + 1) (PVal.bool b)
       change PWpResetOk ar Δ (J.set nExp Jj) ρSh Q X _
       have horigNeSh : orig ≠ nExp + 1 + 1 := by have := hmaxExp.1; omega
       have hρShOrig : ρSh orig = some (.ctor origTag origFields []) := by
         simp [ρSh, PValEnv.set, horigNeSh, hρOrig]
-      rw [PWpResetOk.eq_4]
+      rw [pwpResetOk_eq_4]
       have hρShVar : ρSh (nExp + 1 + 1) = some (PVal.bool b) := by simp [ρSh, PValEnv.set]
       rw [hρShVar]
       cases b with
       | false =>
         have ht0 : (PVal.bool false).tag? = some 0 := rfl
         simp only [Option.bind_some, ht0]
-        rw [PWpResetOkCtorAlts.eq_2, ite_eq_left rfl]
+        rw [pwpResetOkCtorAlts_eq_2, ite_eq_left rfl]
         have hjmpMax : codeMaxId (.jmp nExp [.var orig, .var (nExp + 1 + 1)]) < nProc := by
           have := hmaxExp.1
           simp only [codeMaxId, maxArgIds, argMaxId, Nat.max_lt]; omega
@@ -699,7 +701,7 @@ private theorem expandResetReuseM_pwpResetOk {ar : PArity} {Δ : PEnv}
           (.jmp nExp [.var orig, .var (nExp + 1 + 1)]) hρShOrig (by omega)
           (by have := hmaxExp.1; omega) hjmpMax ?_
         let cleared := writeFieldsAt 0 (List.replicate n .erased) origFields
-        rw [PWpResetOk.eq_3]
+        rw [pwpResetOk_eq_3]
         have hshNeOrig : nExp + 1 + 1 ≠ orig := Ne.symm horigNeSh
         have hevJ :
             (ρSh.set orig (.ctor origTag cleared [])).evalArgs [.var orig, .var (nExp + 1 + 1)] =
@@ -711,11 +713,11 @@ private theorem expandResetReuseM_pwpResetOk {ar : PArity} {Δ : PEnv}
       | true =>
         have ht1 : (PVal.bool true).tag? = some 1 := rfl
         simp only [Option.bind_some, ht1]
-        rw [PWpResetOkCtorAlts.eq_2, ite_eq_right (by decide),
-          PWpResetOkCtorAlts.eq_2, ite_eq_left rfl]
-        rw [PWpResetOk.eq_1]; dsimp only [PVal.wpResetOk, PVal.wp]
+        rw [pwpResetOkCtorAlts_eq_2, ite_eq_right (by decide),
+          pwpResetOkCtorAlts_eq_2, ite_eq_left rfl]
+        rw [pwpResetOk_eq_1]; dsimp only [PVal.wpResetOk, PVal.wp]
         rw [hρShOrig]; dsimp only [Option.bind, PVal.box]
-        rw [PWpResetOk.eq_12, PWpResetOk.eq_3]
+        rw [pwpResetOk_eq_12, pwpResetOk_eq_3]
         have hevJ : (ρSh.set (nExp + 1 + 1 + 1) (.ctor origTag origFields [])).evalArgs
             [.erased, .var (nExp + 1 + 1)] = some [.erased, PVal.bool true] := by
           simp [PValEnv.evalArgs, PValEnv.evalArg, ρSh, PValEnv.set]
@@ -723,82 +725,82 @@ private theorem expandResetReuseM_pwpResetOk {ar : PArity} {Δ : PEnv}
         exact hJ _ ⟨true, .erased, rfl, rfl⟩
     · have hnr : ∀ m o, v ≠ .reset m o := fun m o hm => hres ⟨m, o, hm⟩
       simp only [codeMaxId, Nat.max_lt] at hmax
-      rw [expandResetReuseM.eq_2 _ _ _ _ hnr, passM_bind_run, passM_pure_run]
+      rw [expandResetReuseM_eq_2 _ _ _ _ hnr, passM_bind_run, passM_pure_run]
       have hwfK : ExpandPureWf k = true := by
         cases v <;> simp only [ExpandPureWf, Bool.and_eq_true] at hwf <;>
           first | exact hwf.2 | exact hwf
-      rw [PWpResetOk.eq_1] at h ⊢
+      rw [pwpResetOk_eq_1] at h ⊢
       exact PVal.wpResetOk_conseq (PEnv.le_refl Δ)
         (fun _ hk => expandResetReuseM_pwpResetOk k seed hmax.2.2 hwfK hk) (fun _ hx => hx) h
   | .jp _ _ body k, seed, _, _, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [ExpandPureWf, Bool.and_eq_true] at hwf
-    rw [expandResetReuseM.eq_3, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_3, passM_bind_run, passM_bind_run, passM_pure_run]
     have hrbLe := (expandResetReuseM_maxId body seed hmax.2.2.1).1
     have ihB := fun {J' ρ'} (hb : PWpResetOk ar Δ J' ρ' Q X body) =>
       expandResetReuseM_pwpResetOk body seed hmax.2.2.1 hwf.1 hb
     rcases hrb : (expandResetReuseM body).run seed with ⟨body', nb⟩
     rw [hrb] at hrbLe ihB
     dsimp only at hrbLe ihB ⊢
-    rw [PWpResetOk.eq_2] at h ⊢
+    rw [pwpResetOk_eq_2] at h ⊢
     intro Jj hcl
     exact expandResetReuseM_pwpResetOk k nb (Nat.lt_of_lt_of_le hmax.2.2.2 hrbLe) hwf.2
       (h Jj fun as hlen hb => hcl as hlen (ihB hb))
   | .cases y alts, seed, J, ρ, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_4, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_4] at h ⊢
+    rw [expandResetReuseM_eq_4, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_4] at h ⊢
     cases ht : (ρ y).bind PVal.tag? <;> simp [ht] at h ⊢
     have ih := expandAltsM_pwpResetOk (ar := ar) (Δ := Δ) (Q := Q) (X := X)
       alts seed (J := J) (ρ := ρ) hmax.2 hwf
     exact ih.1 _ ih.2 h
   | .oset y i a k, seed, _, ρ, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_5, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_7] at h ⊢
+    rw [expandResetReuseM_eq_5, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_7] at h ⊢
     cases h1 : ρ y <;> cases h2 : ρ.evalArg a <;> simp [h1, h2] at h ⊢
     rename_i xv yv
     cases hs : xv.setObj i yv <;> simp [hs] at h ⊢
     exact expandResetReuseM_pwpResetOk k seed hmax.2.2 hwf h
   | .uset y i z k, seed, _, ρ, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_6, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_8] at h ⊢
+    rw [expandResetReuseM_eq_6, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_8] at h ⊢
     cases h1 : ρ y <;> cases h2 : ρ z <;> simp [h1, h2] at h ⊢
     rename_i xv yv
     cases hs : xv.setUsize i yv <;> simp [hs] at h ⊢
     exact expandResetReuseM_pwpResetOk k seed hmax.2.2 hwf h
   | .sset y m off z ty k, seed, _, ρ, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_7, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_9] at h ⊢
+    rw [expandResetReuseM_eq_7, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_9] at h ⊢
     cases h1 : ρ y <;> cases h2 : ρ z <;> simp [h1, h2] at h ⊢
     rename_i xv yv
     cases hs : xv.setScalar m off ty yv <;> simp [hs] at h ⊢
     exact expandResetReuseM_pwpResetOk k seed hmax.2.2 hwf h
   | .setTag y cidx k, seed, _, ρ, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_8, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_10] at h ⊢
+    rw [expandResetReuseM_eq_8, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_10] at h ⊢
     cases hs : (ρ y).bind (·.setTag cidx) <;> simp [hs] at h ⊢
     exact expandResetReuseM_pwpResetOk k seed hmax.2 hwf h
   | .inc _ _ _ k, seed, _, _, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_9, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_11] at h ⊢
+    rw [expandResetReuseM_eq_9, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_11] at h ⊢
     exact expandResetReuseM_pwpResetOk k seed hmax.2 hwf h
   | .dec _ _ _ k, seed, _, _, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_10, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_12] at h ⊢
+    rw [expandResetReuseM_eq_10, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_12] at h ⊢
     exact expandResetReuseM_pwpResetOk k seed hmax.2 hwf h
   | .del _ k, seed, _, _, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_11, passM_bind_run, passM_pure_run]
-    rw [PWpResetOk.eq_13] at h ⊢
+    rw [expandResetReuseM_eq_11, passM_bind_run, passM_pure_run]
+    rw [pwpResetOk_eq_13] at h ⊢
     exact expandResetReuseM_pwpResetOk k seed hmax.2 hwf h
   | .jmp _ _, _, _, _, _, _, h | .ret _, _, _, _, _, _, h | .unreach, _, _, _, _, _, h => by
-    simp only [expandResetReuseM, passM_pure_run]; exact h
+    dsimp only [expandResetReuseM]; rw [passM_pure_run]; exact h
 
 private theorem expandAltsM_pwpResetOk {ar : PArity} {Δ : PEnv}
     {Q : PPost} {X : PXPost} :
@@ -810,15 +812,15 @@ private theorem expandAltsM_pwpResetOk {ar : PArity} {Δ : PEnv}
       (PWpResetOkDfltAlts ar Δ J ρ Q X alts →
         PWpResetOkDfltAlts ar Δ J ρ Q X ((expandAltsM alts).run seed).1)
   | [], _, _, _, _, _ => by
-    rw [expandAltsM.eq_1, passM_pure_run]
+    rw [expandAltsM_eq_1, passM_pure_run]
     refine ⟨?_, id⟩
     intro _ _ _ hd h
-    rw [PWpResetOkCtorAlts.eq_1] at h ⊢
+    rw [pwpResetOkCtorAlts_eq_1] at h ⊢
     exact hd h
   | (pat, b) :: rest, seed, J, ρ, hmax, hwf => by
     simp only [altsMaxId, Nat.max_lt] at hmax
     simp only [altsExpandPureWf, Bool.and_eq_true] at hwf
-    rw [expandAltsM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [expandAltsM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     dsimp only
     have hrbLe := (expandResetReuseM_maxId b seed hmax.1).1
     have ihB : PWpResetOk ar Δ J ρ Q X b →
@@ -834,15 +836,15 @@ private theorem expandAltsM_pwpResetOk {ar : PArity} {Δ : PEnv}
     · intro tag _ _ hd hct
       cases pat with
       | ctor ci _ =>
-        rw [PWpResetOkCtorAlts.eq_2] at hct ⊢
+        rw [pwpResetOkCtorAlts_eq_2] at hct ⊢
         by_cases hci : ci = tag
         · rw [ite_eq_left hci] at hct ⊢; exact ihB hct
         · rw [ite_eq_right hci] at hct ⊢; exact ihR.1 tag hd hct
       | dflt =>
-        rw [PWpResetOkCtorAlts.eq_3] at hct ⊢; exact ihR.1 tag hd hct
+        rw [pwpResetOkCtorAlts_eq_3] at hct ⊢; exact ihR.1 tag hd hct
     · cases pat with
-      | dflt => rw [PWpResetOkDfltAlts.eq_2] at hdf ⊢; exact ihB hdf
-      | ctor _ _ => rw [PWpResetOkDfltAlts.eq_3] at hdf ⊢; exact ihR.2 hdf
+      | dflt => rw [pwpResetOkDfltAlts_eq_2] at hdf ⊢; exact ihB hdf
+      | ctor _ _ => rw [pwpResetOkDfltAlts_eq_3] at hdf ⊢; exact ihR.2 hdf
 end
 
 /-- `expandResetReuseAt` preserves Tier-P pure `PWp` for every `NoOrphanReuse` + `ExpandPureWf`

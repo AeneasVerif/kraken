@@ -1,4 +1,4 @@
-#include "../../Frontend/C0/c0.h"
+#include "lcnf_c0_rt.h"
 
 /* LeanLCNF R2b pure C0 runtime: Strings, Chars, Missing Container Ops, Nat.repr */
 

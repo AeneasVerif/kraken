@@ -208,7 +208,7 @@ private theorem uproj_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
     (inv : LetStepInv rt rf0 σ0 Jp Jh jpsOk jumps sm ρP rf σ rem wr rcr)
     (hcont : LetCont rt rf0 σ0 Jp Jh jpsOk jumps rf ρP sm x ty ctx' K Kh (·.filter (·.1 != x))) :
     HVal.wp Δh rt rf.envH ty (.uproj i y) Kh Xh σ := by
-  unfold perceusValWf at hpvwf
+  dsimp only [perceusValWf] at hpvwf
   simp only [Bool.and_eq_true, beq_iff_eq] at hpvwf
   rcases hpvwf with ⟨hfr, ⟨⟨hsc, hw64⟩, hvy_m⟩⟩
   have hty64 : ty = .uint64 ∨ ty = .usize ∨ ty = .float := by
@@ -219,7 +219,7 @@ private theorem uproj_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
     simp only [hgety, Bool.and_eq_true] at hvy_m
     have hns_y' : vy.ty.isScalar = false := by simpa using hvy_m.1
     obtain ⟨rfl, hlive_y⟩ := checkLive_bind_ok hgety (by unfold checkVal at hcv; exact hcv)
-    unfold PRValWp at hpr
+    dsimp only [PRValWp] at hpr
     cases hrho : ρP y with
     | none => simp [hrho] at hpr
     | some pv_y =>
@@ -240,7 +240,7 @@ private theorem uproj_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
               have hbb' : 8 * (i - fs.length) + 0 + ty.toTTy.bytes ≤ pscal.length := by
                 rcases hty64 with rfl | rfl | rfl <;> exact hbb
               have hsv' : scalarSlotReady sm y i 0 ty.toTTy.bytes = true := by
-                unfold valScalarWf at hsv
+                dsimp only [valScalarWf] at hsv
                 rcases hty64 with rfl | rfl | rfl <;>
                   simpa [LcTy.toTTy, Ty.bytes, Ty.size, LcTy.width] using hsv
               obtain ⟨bv_y, o_y, hbv, ho_y, ha_y, hwf_y, hle244, hi_o, hb_o, hKh⟩ :=
@@ -266,7 +266,7 @@ private theorem sproj_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
     (inv : LetStepInv rt rf0 σ0 Jp Jh jpsOk jumps sm ρP rf σ rem wr rcr)
     (hcont : LetCont rt rf0 σ0 Jp Jh jpsOk jumps rf ρP sm x ty ctx' K Kh (·.filter (·.1 != x))) :
     HVal.wp Δh rt rf.envH ty (.sproj n off y) Kh Xh σ := by
-  unfold perceusValWf at hpvwf
+  dsimp only [perceusValWf] at hpvwf
   simp only [Bool.and_eq_true] at hpvwf
   rcases hpvwf with ⟨hfr, ⟨hsc, hvy_m⟩⟩
   cases hgety : rf.ctx.get? y with
@@ -275,7 +275,7 @@ private theorem sproj_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
     simp only [hgety, Bool.and_eq_true] at hvy_m
     have hns_y' : vy.ty.isScalar = false := by simpa using hvy_m.1
     obtain ⟨rfl, hlive_y⟩ := checkLive_bind_ok hgety (by unfold checkVal at hcv; exact hcv)
-    unfold PRValWp at hpr
+    dsimp only [PRValWp] at hpr
     cases hrho : ρP y with
     | none => simp [hrho] at hpr
     | some pv_y =>
@@ -291,7 +291,7 @@ private theorem sproj_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
             by_cases hbb : 8 * (n - fs.length) + off + ty.toTTy.bytes ≤ pscal.length
             · simp only [hbb, ↓reduceIte] at hgs; cases hgs
               obtain ⟨bv_y, o_y, hbv, ho_y, ha_y, hwf_y, hle244, hi_o, hb_o, hKh⟩ :=
-                scalarProj_core inv (by simpa [valScalarWf] using hsv)
+                scalarProj_core inv (by dsimp only [valScalarWf] at hsv; exact hsv)
                   hgety hns_y' hlive_y hsc hfr hrho hfl hbb hpr hcont
               dsimp only [HVal.wp]; simp only [hbv]
               exact ⟨o_y, ho_y, ha_y, hwf_y, hle244, hi_o, hb_o, hKh⟩
@@ -312,7 +312,7 @@ private theorem oproj_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
     HVal.wp Δh rt rf.envH ty (.oproj i y) Kh Xh σ := by
   rcases inv with ⟨⟨⟨⟨hrc, hcl, hpo, hno, hpcb, hsth, hhih, hep⟩, hsbp, hex, hsmwf, hsh⟩,
     hres⟩, hjok, hjsc⟩
-  unfold perceusValWf at hpvwf
+  dsimp only [perceusValWf] at hpvwf
   simp only [Bool.and_eq_true] at hpvwf
   rcases hpvwf with ⟨hfr, ⟨hty_o, hvy_m⟩⟩
   have hty_eq : ty = .tobject := (lcTy_beq_iff ty .tobject).mp hty_o
@@ -341,7 +341,7 @@ private theorem oproj_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
         split at hpb
         · simp at hpb
         · simp_all
-      unfold PRValWp at hpr
+      dsimp only [PRValWp] at hpr
       have hpr_env := hpr
       have hobj_eq := shadowOk_getObj?_eq (i := i) hsh hgety hlive_y
       change match (ρP y).bind fun x => x.getObj? i with
@@ -418,7 +418,7 @@ private theorem isShared_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HSta
     HVal.wp Δh rt rf.envH ty (.isShared y) Kh Xh σ := by
   rcases inv with ⟨⟨⟨⟨hrc, hcl, hpo, hno, hpcb, hsth, hhih, hep⟩, hsbp, hex, hsmwf, hsh⟩,
     hres⟩, hjok, hjsc⟩
-  unfold perceusValWf at hpvwf
+  dsimp only [perceusValWf] at hpvwf
   simp only [Bool.and_eq_true] at hpvwf
   rcases hpvwf with ⟨hfr, ⟨hty_u, hvy_m⟩⟩
   have hty_eq : ty = .uint8 := (lcTy_beq_iff ty .uint8).mp hty_u
@@ -436,7 +436,7 @@ private theorem isShared_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HSta
       unfold checkVal at hcv
       exact checkLive_bind_ok hgety hcv
     rcases hctx'_eq with ⟨rfl, hlive_y⟩
-    unfold PRValWp at hpr
+    dsimp only [PRValWp] at hpr
     cases hrho : ρP y with
     | none => simp [hrho] at hpr
     | some pv_y =>
@@ -502,7 +502,7 @@ private theorem unbox_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
     HVal.wp Δh rt rf.envH ty (.unbox y) Kh Xh σ := by
   have hsh := inv.resInv.inv.shadow
   have hrc := inv.resInv.inv.core.rcInv
-  unfold perceusValWf at hpvwf
+  dsimp only [perceusValWf] at hpvwf
   simp only [Bool.and_eq_true] at hpvwf
   rcases hpvwf with ⟨hfr, ⟨hsc, hvy_m⟩⟩
   cases hgety : rf.ctx.get? y with
@@ -514,8 +514,8 @@ private theorem unbox_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
       unfold checkVal at hcv
       exact checkLive_bind_ok hgety hcv
     rcases hctx'_eq with ⟨rfl, hlive_y⟩
-    unfold valScalarWf at hsv
-    unfold PRValWp at hpr
+    dsimp only [valScalarWf] at hsv
+    dsimp only [PRValWp] at hpr
     cases hrho : ρP y with
     | none => simp [hrho] at hpr
     | some pv_y =>
@@ -654,7 +654,7 @@ private theorem box_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
   have inv0 := inv
   rcases inv with ⟨⟨⟨⟨hrc, hcl, hpo, hno, hpcb, hsth, hhih, hep⟩, hsbp, hex, hsmwf, hsh⟩,
     hres⟩, hjok, hjsc⟩
-  unfold perceusValWf at hpvwf
+  dsimp only [perceusValWf] at hpvwf
   simp only [Bool.and_eq_true] at hpvwf
   rcases hpvwf with ⟨hfr, ⟨htsc, hvy_m⟩⟩
   cases hgety : rf.ctx.get? y with
@@ -684,8 +684,8 @@ private theorem box_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
           simp [hbig0_f, hne_o] at hcv
           exact ⟨hcv.symm.trans (by simp [hbig0_f]), rfl⟩
     rcases hctx'_eq with ⟨hctx'_eq, hlive_y⟩
-    unfold valScalarWf at hsv
-    unfold PRValWp at hpr
+    dsimp only [valScalarWf] at hsv
+    dsimp only [PRValWp] at hpr
     have hpeq := shadowOk_isVarInit hsh hgety hlive_y hsv
     obtain ⟨pv_y, w_y, hev_py, hev_hy, hvr_y, _⟩ :=
       hrc.2.2.2.1 vy (RcCtx.get?_mem hgety).1 hlive_y
@@ -784,13 +784,13 @@ private theorem ctor_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
   have inv0 := inv
   rcases inv with ⟨⟨⟨⟨hrc, hcl, hpo, hno, hpcb, hsth, hhih, hep⟩, hsbp, hex, hsmwf, hsh⟩,
     hres⟩, hjok, hjsc⟩
-  unfold PRValWp at hpr
+  dsimp only [PRValWp] at hpr
   cases hevp : ρP.evalArgs as with
   | none => simp [hevp] at hpr
   | some pvs =>
     simp only [hevp] at hpr
     by_cases hsc_ci : ci.isScalar = true
-    · unfold perceusValWf at hpvwf
+    · dsimp only [perceusValWf] at hpvwf
       simp only [Bool.and_eq_true, hsc_ci, ↓reduceIte] at hpvwf
       rcases hpvwf with ⟨hfr, hty_m⟩
       have hctx'_eq : ctx' = rf.ctx.bindOwned x ty := by
@@ -829,7 +829,7 @@ private theorem ctor_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
         exact let_nonPtr_wrap inv0 hfr hvr (fun _ => ⟨_, rfl, bv_odd_of_mul2_add1 ci.cidx⟩) hpr
           (fun hk1 hctx1 henv1 hrho1 hsm1 => hcont hk1 hctx1 henv1 hrho1 (hsm1.trans hmask.symm))
     · have hns_ci : ci.isScalar = false := Bool.eq_false_iff.mpr hsc_ci
-      unfold perceusValWf at hpvwf
+      dsimp only [perceusValWf] at hpvwf
       simp only [Bool.and_eq_true, hsc_ci, Bool.false_eq_true, ↓reduceIte,
         decide_eq_true_eq] at hpvwf
       rcases hpvwf with ⟨hfr, ⟨⟨⟨⟨⟨⟨htynrc, hcidx⟩, hsize⟩, hmin⟩, hmax⟩, hans⟩, hnost⟩⟩
@@ -935,7 +935,7 @@ public theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
   | lit l =>
     cases l with
     | nat n =>
-      unfold perceusValWf at hpvwf
+      dsimp only [perceusValWf] at hpvwf
       obtain ⟨hfr, hnat_ok⟩ := Bool.and_eq_true _ _ |>.mp hpvwf
       simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hnat_ok
       rcases hnat_ok with ⟨⟨hn_or, hns⟩, hnoobj⟩
@@ -948,7 +948,7 @@ public theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
           · have hnrc_f : (!ty.needsRc) = false := Bool.eq_false_iff.mpr hnrc
             simp only [hnrc_f, Bool.false_eq_true, ↓reduceIte, hn] at hcv; cases hcv; rfl
         subst hctx'_eq
-        simp only [PRValWp, hn, ↓reduceIte] at hpr
+        dsimp only [PRValWp] at hpr; simp only [hn, ↓reduceIte] at hpr
         have hvr : ValRep ty (PVal.nat n) (Word.i64 (BitVec.ofNat 64 (2 * n + 1))) σ.objs := by
           simp only [ValRep, hns_f, Bool.false_eq_true, ↓reduceIte]
           refine ⟨BitVec.ofNat 64 (2 * n + 1), rfl, ?_,
@@ -967,7 +967,7 @@ public theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
           simp only [hnr_f, Bool.false_eq_true, ↓reduceIte, hn] at hcv
           cases hcv; rfl
         subst hctx'_eq
-        simp only [PRValWp, hn, ↓reduceIte] at hpr
+        dsimp only [PRValWp] at hpr; simp only [hn, ↓reduceIte] at hpr
         rcases hpr with ⟨_, hbytes_le, hwr_le, hprK⟩
         dsimp only [HVal.wp]; simp only [hn, ↓reduceIte]
         refine ⟨hlimbs, Or.inr (Nat.le_trans hbytes_le hres.1),
@@ -980,13 +980,13 @@ public theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
           hmeta hwc hle_rem hlb_rem hnatRep hp_obj hor
         exact onceCell_cont_wrap inv hfr hsteps (hprK rem' wr' h1 h2 h3 h4) hcont
     | scalar n =>
-      unfold perceusValWf at hpvwf
+      dsimp only [perceusValWf] at hpvwf
       simp only [Bool.and_eq_true] at hpvwf
       rcases hpvwf with ⟨hfr, hsc⟩
       have hctx'_eq : ctx' = rf.ctx.bindOwned x ty := by
         unfold checkVal at hcv; cases hcv; rfl
       subst hctx'_eq
-      unfold PRValWp at hpr
+      dsimp only [PRValWp] at hpr
       have hvr : ValRep ty (.bits ty.width (.ofNat ty.width n))
           ⟨ty.toTTy, .ofNat ty.width n⟩ σ.objs := by
         simp only [ValRep, hsc, ↓reduceIte, ScalarRep]
@@ -994,14 +994,14 @@ public theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
       dsimp only [HVal.wp]
       exact let_nonPtr_wrap inv hfr hvr (fun h => absurd hsc (by simp [h])) hpr hcont
     | str s =>
-      unfold perceusValWf at hpvwf
+      dsimp only [perceusValWf] at hpvwf
       obtain ⟨hfr, hstr_ok⟩ := Bool.and_eq_true _ _ |>.mp hpvwf
       simp only [Bool.and_eq_true, decide_eq_true_eq, lcTy_beq_iff] at hstr_ok
       rcases hstr_ok with ⟨⟨_, _⟩, hty_tobj⟩
       have hctx'_eq : ctx' = rf.ctx.bindOwned x ty false true false := by
         unfold checkVal at hcv; cases hcv; rfl
       subst hctx'_eq
-      unfold PRValWp at hpr
+      dsimp only [PRValWp] at hpr
       rcases hpr with ⟨hbs, hslen, hbytes_le, hwr_le, hprK⟩
       dsimp only [HVal.wp]
       refine ⟨hbs, hslen, Or.inr (Nat.le_trans hbytes_le hres.1),
@@ -1017,7 +1017,7 @@ public theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
         hmeta hwc hle_rem hlb_rem hstr_rep ⟨op, hop_m, hop_a, hop_wf, hop_rc0⟩ hor
       exact onceCell_cont_wrap inv hfr hsteps (hprK rem' wr' h1 h2 h3 h4) hcont
   | erased =>
-    unfold perceusValWf at hpvwf
+    dsimp only [perceusValWf] at hpvwf
     simp only [Bool.and_eq_true] at hpvwf
     rcases hpvwf with ⟨hfr, ⟨hns, hnoobj⟩⟩
     have hns_f : ty.isScalar = false := by simpa using hns
@@ -1025,7 +1025,7 @@ public theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
     have hctx'_eq : ctx' = rf.ctx.bindOwned x ty := by
       unfold checkVal at hcv; cases hcv; rfl
     subst hctx'_eq
-    unfold PRValWp at hpr
+    dsimp only [PRValWp] at hpr
     have hvr : ValRep ty .erased (Word.i64 1#64) σ.objs := by
       simp only [ValRep, hns_f, Bool.false_eq_true, ↓reduceIte]
       exact ⟨1#64, rfl, by simp [ObjRep], (fun h => by rw [h] at hnoobj; cases hnoobj),
@@ -1045,7 +1045,7 @@ public theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
   | ctor ci as => exact ctor_step hpvwf hsv hcv hpr inv hcont
   | fap f as =>
     have hinit : ∀ a ∈ as, argScalarInit sm a = true := by
-      unfold valScalarWf at hsv
+      dsimp only [valScalarWf] at hsv
       exact List.all_eq_true.mp hsv
     cases hfind : (mkRcModEnv m).decls.find? (·.1 == f) with
     | some entry =>
@@ -1054,12 +1054,12 @@ public theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
         hep hsbv hsbp hex hsh hres
         (fun hK hctx1 hext1 henv1 hrho1 hother1 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 => by
           have hfr : binderFreshOwned rf.ctx x = true := by
-            unfold perceusValWf at hpvwf; exact (Bool.and_eq_true _ _ |>.mp hpvwf).1
+            dsimp only [perceusValWf] at hpvwf; exact (Bool.and_eq_true _ _ |>.mp hpvwf).1
           have hhapp : ∃ ctx1, rf.ctx.applyArgs as borrows = .ok ctx1 ∧
               ctx' = ctx1.bindOwned x ty := by
             unfold checkVal at hcv
             have hncst : (isConst && as.isEmpty) = false := by
-              unfold perceusValWf at hpvwf; simp [hfind] at hpvwf
+              dsimp only [perceusValWf] at hpvwf; simp [hfind] at hpvwf
               cases h : isConst && as.isEmpty <;> simp_all
             simp only [hfind, hncst, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind,
               Pure.pure, Except.pure] at hcv
@@ -1510,23 +1510,26 @@ private theorem eraseCloPVal_box_scalar {t : LcTy} (htsc : t.isScalar = true) (y
   cases yv with
   | nat _ | bits _ _ =>
     cases t <;> try (cases htsc; done)
-    all_goals simp [eraseCloPVal, PVal.box, noCloRec]
+    all_goals exact ⟨rfl, fun _ h => by injection h with h'; subst h'; rfl⟩
   | ctor _ fs sc =>
     cases fs with
     | nil =>
       cases sc with
       | nil =>
         cases t <;> try (cases htsc; done)
-        all_goals simp [eraseCloPVal, eraseCloPVals, PVal.box, noCloRec]
+        all_goals exact ⟨rfl, fun _ h => by injection h with h'; subst h'; rfl⟩
       | cons _ _ =>
         cases t <;> try (cases htsc; done)
-        all_goals simp [eraseCloPVal, eraseCloPVals, PVal.box]
+        all_goals exact ⟨rfl, fun _ h => by cases h⟩
     | cons _ _ =>
       cases t <;> try (cases htsc; done)
-      all_goals simp [eraseCloPVal, eraseCloPVals, PVal.box]
-  | erased | str _ | arr _ | barr _ | int _ | clo _ _ _ =>
+      all_goals exact ⟨rfl, fun _ h => by cases h⟩
+  | erased =>
     cases t <;> try (cases htsc; done)
-    all_goals simp [eraseCloPVal, PVal.box, noCloRec]
+    all_goals exact ⟨rfl, fun _ h => by injection h with h'; subst h'; rfl⟩
+  | str _ | arr _ | barr _ | int _ | clo _ _ _ =>
+    cases t <;> try (cases htsc; done)
+    all_goals exact ⟨rfl, fun _ h => by cases h⟩
 
 public theorem prValWp_nondecl_eraseClo {env : RcModEnv} {Δr : PResEnv} {ctx : RcCtx}
     {ρP : PValEnv} {x : Nat} {ty : LcTy} {v : LcVal} {rem wr rcr : Nat}
@@ -1614,7 +1617,7 @@ public theorem prValWp_nondecl_eraseClo {env : RcModEnv} {Δr : PResEnv} {ctx : 
         exact ⟨_, rfl, hpr, rfl⟩
   | box t y =>
     have htsc : t.isScalar = true := by
-      unfold perceusValWf at hpvwf; exact ((Bool.and_eq_true _ _).mp hpvwf).2 |>
+      dsimp only [perceusValWf] at hpvwf; exact ((Bool.and_eq_true _ _).mp hpvwf).2 |>
         (Bool.and_eq_true _ _).mp |>.1
     dsimp only [PRValWp, eraseCloEnvP] at hpr ⊢
     cases hy : ρP y with
@@ -1676,7 +1679,7 @@ public theorem prValWp_nondecl_eraseClo {env : RcModEnv} {Δr : PResEnv} {ctx : 
       | some pv_res =>
         simp only [hpval] at hm
         have hpw : perceusPrimWf f as.length = true := by
-          unfold perceusValWf at hpvwf; simp only [hnone, Bool.and_eq_true] at hpvwf
+          dsimp only [perceusValWf] at hpvwf; simp only [hnone, Bool.and_eq_true] at hpvwf
           exact hpvwf.2.1.1.1.1.1
         have hpvs_len : pvs.length = as.length := by
           have aux : ∀ (xs : List LcArg) (ys : List PVal),
@@ -1745,7 +1748,7 @@ private theorem hval_wp_fap_prim_unerase {m : LcModule} {ct : CloTab} {Δr : PRe
   have hnd_ctx' : (ctx'.vars.map RcVar.id).Nodup :=
     (checkVal_static_invs (ctxStaticInv_of hrc_iff.2.1 hcl hno hsbp) hpvwf hcv).1.1
   have hpvwf0 := hpvwf
-  unfold perceusValWf at hpvwf0; simp only [hfind, Bool.and_eq_true] at hpvwf0
+  dsimp only [perceusValWf] at hpvwf0; simp only [hfind, Bool.and_eq_true] at hpvwf0
   rcases hpvwf0 with ⟨_, ⟨⟨⟨⟨⟨hpw, hpretw⟩, hpaw⟩, hpm_ty⟩, _⟩, _⟩⟩
   have hlive : ∀ a ∈ as, a = .erased ∨
       ∃ z v, a = .var z ∧ rf.ctx.get? z = some v ∧ v.isLive = true := by
@@ -2087,7 +2090,7 @@ public theorem hval_wp_nondecl_unerase {m : LcModule} {ct : CloTab} {Δr : PResE
         right
         simp only [nondeclValTag, hsc, Bool.false_eq_true, ↓reduceIte] at htag
         rcases htag with ⟨pvs, hevp, hpvs_len, rfl⟩
-        unfold perceusValWf at hpvwf
+        dsimp only [perceusValWf] at hpvwf
         simp only [hsc, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
           decide_eq_true_eq] at hpvwf
         rcases hpvwf with ⟨_, ⟨⟨⟨⟨⟨⟨htynrc, _⟩, _⟩, hmin⟩, _⟩, hans⟩, _⟩⟩
@@ -2160,7 +2163,7 @@ public theorem hval_wp_nondecl_unerase {m : LcModule} {ct : CloTab} {Δr : PResE
       refine hKe _ _ hk_e σ rfl (fun _ h => h) (fun _ h => Or.inl h) ?_
       intro pv _ htag
       right
-      dsimp only [nondeclValTag] at htag; unfold perceusValWf at hpvwf
+      dsimp only [nondeclValTag] at htag; dsimp only [perceusValWf] at hpvwf
       simp only [Bool.and_eq_true, lcTy_beq_eq] at hpvwf
       rcases hpvwf with ⟨_, rfl, hvy_m⟩
       cases hgy : rf.ctx.get? y with
