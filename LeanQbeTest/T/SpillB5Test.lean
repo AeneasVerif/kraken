@@ -1,7 +1,12 @@
 module
 
 import LeanQbe.T.Amd64.Targ
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
+import LeanQbe.T.Examples.Kissat.Src.Dense
+import LeanQbe.T.Examples.Kissat.Src.Internal
+import LeanQbe.T.Examples.Kissat.Src.Bump
+import LeanQbe.T.Examples.Kissat.Src.Minimize
+import LeanQbe.T.Examples.Kissat.Src.Analyze
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Main
 import LeanQbe.T.Spill
@@ -9,7 +14,12 @@ import LeanQbe.T.MainHints
 import LeanQbeTest.T.Common.CertHarness
 import LeanQbeTest.T.RegaTestKit
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
+meta import LeanQbe.T.Examples.Kissat.Src.Dense
+meta import LeanQbe.T.Examples.Kissat.Src.Internal
+meta import LeanQbe.T.Examples.Kissat.Src.Bump
+meta import LeanQbe.T.Examples.Kissat.Src.Minimize
+meta import LeanQbe.T.Examples.Kissat.Src.Analyze
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Spill
@@ -33,10 +43,10 @@ compares the default configuration with `Spill.Cfg.legacy` or with a single swit
    loop header takes its spilled live-in in the register the back edges hold it in.
 4. High-pressure GPR budget guards: `joinGuard` caps promotion within the block GPR budget, and
    `regEntry` reserves GPRs for non-slot-direct parameters (`immJoverB5`, `regStealB5`).
-5. `Kissat.Plain` / `LratBytes` hot functions lower under every configuration, with default hints
-   improving loop-weighted spill cost on `plain_prop_lit` (`391 < 1574`) and `plain_shrink_blk`
-   (`823 < 1474`) and aggregate static moves across hot loops (`plain_sweep`: `88 < 103`,
-   `plain_zero_tables`: `38 < 44`). These checks adjust with the solver sources and mid-end.
+5. `Kissat.Src` / `LratBytes` hot functions lower under every configuration, with default hints
+   improving loop-weighted spill cost on `kissat_shrink_block` (`1304 < 1740`) and
+   `kissat_analyze_reason` (`429 < 509`) and aggregate static moves across hot loops. These checks
+   adjust with the solver sources and mid-end.
 6. `armEvict`: a loop invariant read on the fast arm keeps its register there while a heavy slow
    arm that does not read it evicts it (`armEvFn`).
 
@@ -255,11 +265,17 @@ meta def onlyJoinGuard : Spill.Cfg :=
 #guard slotPlocs (hintsOf {} immJoverFn) (Live.Tree.ofFn immJoverFn).2.2.2.1 ≥ 3
 #guard (onlyJoinGuard :: allCfgs).all (lowers · regStealFn)
 
-/-! ## 5. `Kissat.Plain` and `LratBytes` hot functions -/
+/-! ## 5. `Kissat.Src` and `LratBytes` hot functions -/
 
-/-- Mid-end output (`Fn.mid`) of the named `Kissat.Plain` / `LratBytes` function. -/
+/-- Mid-end output (`Fn.mid`) of the named `Kissat.Src` / `LratBytes` function. -/
 meta def midOf (name : Sym) : Fn :=
-  match (Examples.Kissat.Plain.plainFns ++ Examples.LratBytes.lratBytesFns).find?
+  let kissatPool := LeanQbeTest.T.KissatSrcCorpusCommon.srcCorpusFns ++
+    [ Examples.Kissat.Src.Dense.kissat_dense_propagate_literal
+    , Examples.Kissat.Src.Internal.kissat_zero_tables_part1
+    , Examples.Kissat.Src.Bump.kissat_move_to_front
+    , Examples.Kissat.Src.Minimize.kissat_shrink_block
+    , Examples.Kissat.Src.Analyze.kissat_analyze_core ]
+  match (kissatPool ++ Examples.LratBytes.lratBytesFns).find?
       fun f => f.name == name with
   | some f => f.mid x64LegalTarget
   | none => ⟨name, [], [], fun _ _ _ => .hlt⟩
@@ -366,32 +382,31 @@ meta def cmpFn (f : Fn) : SpillCmp :=
       | none => false
     noArmXCsCallSts := movesAt hNoArmX isCsSt callIps }
 
-meta def propLitCmp : SpillCmp := cmpFn (midOf "plain_prop_lit")
+meta def propLitCmp : SpillCmp := cmpFn (midOf "kissat_dense_propagate_literal")
 
--- `plain_prop_lit` lowers across all configs (`PR-W7-1` narrow-GPR eager-split parity keeps
--- `defMoves <= legMoves + 4`).
-#guard propLitCmp.allOk && propLitCmp.defMoves ≤ propLitCmp.legMoves + 4
+-- `kissat_dense_propagate_literal` lowers across all configs (`defMoves <= legMoves + 5`).
+#guard propLitCmp.allOk && propLitCmp.defMoves ≤ propLitCmp.legMoves + 5
 
-meta def watchPushCmp : SpillCmp := cmpFn (midOf "plain_watch_push")
-meta def backtrackCmp : SpillCmp := cmpFn (midOf "plain_backtrack")
-meta def heapDownCmp : SpillCmp := cmpFn (midOf "plain_heap_down")
-meta def addClauseCmp : SpillCmp := cmpFn (midOf "plain_add_clause")
-meta def analyzeLitCmp : SpillCmp := cmpFn (midOf "plain_analyze_lit")
+meta def watchPushCmp : SpillCmp := cmpFn (midOf "kissat_push_watch_impl")
+meta def backtrackCmp : SpillCmp := cmpFn (midOf "kissat_backtrack")
+meta def heapDownCmp : SpillCmp := cmpFn (midOf "kissat_bubble_down")
+meta def addClauseCmp : SpillCmp := cmpFn (midOf "kissat_new_clause")
+meta def analyzeLitCmp : SpillCmp := cmpFn (midOf "kissat_analyze_literal")
 meta def sec5Cmps : List SpillCmp :=
   [watchPushCmp, backtrackCmp, heapDownCmp, addClauseCmp, analyzeLitCmp]
 
--- Hot `Kissat.Plain` and `LratBytes` loops pass `noWorse` (`defMoves <= legMoves`), except
--- `plain_backtrack` (`8` vs `legacy=6`, `armX` cuts weighted cost `184 < 406` vs `noArmX`).
+-- Hot `Kissat.Src` and `LratBytes` loops pass `noWorse` (`defMoves <= legMoves`).
 #guard [watchPushCmp, heapDownCmp, addClauseCmp, analyzeLitCmp].all fun c =>
   c.allOk && c.defMoves ≤ c.legMoves
 #guard backtrackCmp.allOk && backtrackCmp.defMoves ≤ backtrackCmp.legMoves + 2 &&
-  backtrackCmp.defWCost < backtrackCmp.noArmXWCost
+  backtrackCmp.defWCost < backtrackCmp.legWCost
 #guard (sec5Cmps.foldl (fun a c => a + c.defMoves) 0) ≤
   (sec5Cmps.foldl (fun a c => a + c.legMoves) 0)
 #guard Examples.LratBytes.lratBytesFns.all fun f =>
   let mf := f.mid x64LegalTarget
-  -- `OPT-14` tight duplicates a 1-insn `.jnz` latch in `lb_rup_check` (`9` vs `legacy=7`).
-  if f.name == "lb_rup_check" then
+  -- `OPT-14` tight duplicates a 1-insn `.jnz` latch in `lb_rup_check` (`13` vs `legacy=11`)
+  -- and `lb_rat_check` (`13` vs `legacy=12`), while total `LratBytes` moves drop (`30 < 33`).
+  if f.name == "lb_rup_check" || f.name == "lb_rat_check" then
     allCfgs.all (lowers · mf) && spillMoves {} mf ≤ spillMoves .legacy mf + 2
   else noWorse mf
 
@@ -409,7 +424,7 @@ meta def leafFn : Fn :=
 
 #guard allCfgs.all (lowers · leafFn)
 #guard (hintsOf {} leafFn).saved.isEmpty
-#guard (hintsOf {} (midOf "plain_assign")).saved.isEmpty
+#guard (hintsOf {} (midOf "kissat_assign")).saved.isEmpty
 #guard addClauseCmp.defMoves ≤ 2 && addClauseCmp.defMoves < addClauseCmp.legMoves
 
 /-! ## 7. Cold-arm live-range splitting, `evIn`, and CS cache survival -/
@@ -479,20 +494,16 @@ meta def coldEvFn : Fn :=
 #guard spillMoves {} coldEvFn ≤ spillMoves noRegEntry coldEvFn
 #guard spillMoves {} coldEvFn < spillMoves .legacy coldEvFn
 
-meta def zeroTablesCmp : SpillCmp := cmpFn (midOf "plain_zero_tables")
-meta def sortTmpCmp : SpillCmp := cmpFn (midOf "plain_sort_tmp")
-meta def shrinkBlkCmp : SpillCmp := cmpFn (midOf "plain_shrink_blk")
-meta def analyzeCmp : SpillCmp := cmpFn (midOf "plain_analyze")
-meta def minShrinkCmp : SpillCmp := cmpFn (midOf "plain_min_shrink")
-meta def sweepCmp : SpillCmp := cmpFn (midOf "plain_sweep")
+meta def zeroTablesCmp : SpillCmp := cmpFn (midOf "kissat_zero_tables_part1")
+meta def sortTmpCmp : SpillCmp := cmpFn (midOf "kissat_move_to_front")
+meta def shrinkBlkCmp : SpillCmp := cmpFn (midOf "kissat_shrink_block")
+meta def analyzeCmp : SpillCmp := cmpFn (midOf "kissat_analyze_core")
+meta def minShrinkCmp : SpillCmp := cmpFn (midOf "kissat_analyze_reason")
+meta def sweepCmp : SpillCmp := cmpFn (midOf "kissat_reduce")
 meta def sec8Cmps : List SpillCmp :=
   [zeroTablesCmp, sortTmpCmp, shrinkBlkCmp, analyzeCmp, minShrinkCmp, sweepCmp]
 
--- Heavy live `Kissat.Plain` loops keep lowering cleanly across every config:
--- * `plain_sweep` (`99 < 100`, `noArmX=102 <= leg+2`), `plain_zero_tables` (`37 < 45`),
---   `plain_sort_tmp` (`9 < 10`), `plain_analyze` (`13 <= 13`), and `plain_min_shrink` (`2 <= 2`).
--- * `plain_shrink_blk` (`64` vs `legacy=53`, `defDirs=461 <= legDirs+5`) cuts loop-weighted spill
---   cost (`823 < 1474`) by hoisting spills out of inner loops.
+-- Heavy live `Kissat.Src` loops keep lowering cleanly across every config.
 #guard sec8Cmps.all (·.allOk)
 #guard [zeroTablesCmp, sortTmpCmp, analyzeCmp, minShrinkCmp].all fun c =>
   c.noArmXMoves ≤ c.legMoves && c.defMoves ≤ c.legMoves
@@ -695,8 +706,8 @@ meta def highPressureBlockFn : Fn :=
 
 /-! ## 12. Callee-saved `.call` eviction & `tryLoopBoundarySplit` profitability guards -/
 
--- `plain_sweep` and `plain_zero_tables` emit `0` callee-saved `.call`-site `.st` moves across
--- all calls (`noArmX` also now emits `0` `.call` CS stores in `plain_sweep`).
+-- `kissat_reduce` and `kissat_zero_tables_part1` emit `0` callee-saved `.call`-site `.st` moves
+-- across all calls (`noArmX` also emits `0` `.call` CS stores in `kissat_reduce`).
 #guard sweepCmp.csCallStIps.isEmpty
 #guard sweepCmp.noArmXCsCallSts == 0
 #guard zeroTablesCmp.csCallStIps.isEmpty

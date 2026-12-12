@@ -74,34 +74,34 @@ theorem compileModuleFlat_ok_implies_compileModule_lrat_x64
       .ok (code, bounds) :=
   compileModule_of_compileModuleFlat _ _ _ [] [] 0 lratBytesTFlatMod hints code bounds hok
 
-theorem compileModuleFlat_ok_implies_compileModule_plain1_x64
+theorem compileModuleFlat_ok_implies_compileModule_kissatCore_x64
     (hints : List Amd64.x64Target.toIsa.Hints)
     {code : List Amd64.x64Target.toIsa.Directive} {bounds : List (Sym × Nat)}
     (hok : compileModuleFlat Amd64.x64Target.toIsa Amd64.x64LegalTarget
       Amd64.x64Target.frame.raBytes [] [] 0
-      plain1TFlatMod hints = .ok (code, bounds)) :
+      kissatCoreTFlatMod hints = .ok (code, bounds)) :
     compileModule Amd64.x64Target.toIsa Amd64.x64LegalTarget
         Amd64.x64Target.frame.raBytes [] [] 0
-        (plain1TFlatMod.map TFlatFn.toFn) hints =
+        (kissatCoreTFlatMod.map TFlatFn.toFn) hints =
       .ok (code, bounds) :=
   compileModule_of_compileModuleFlat _ _ _ [] [] 0
-    plain1TFlatMod hints code bounds hok
+    kissatCoreTFlatMod hints code bounds hok
 
-theorem plainFindReplFlat_compileFlatFn_eq_x64 (h : Amd64.x64Target.toIsa.Hints) :
+theorem kissatArenaNextFlat_compileFlatFn_eq_x64 (h : Amd64.x64Target.toIsa.Hints) :
     compileFlatFn Amd64.x64Target.toIsa Amd64.x64LegalTarget h
-        (fnToTFlat Examples.Kissat.Plain.plain_find_repl) =
+        (fnToTFlat Examples.Kissat.Src.Arena.kissat_arena_next) =
       compileFn Amd64.x64Target.toIsa Amd64.x64LegalTarget h
-        (fnToTFlat Examples.Kissat.Plain.plain_find_repl).toFn :=
+        (fnToTFlat Examples.Kissat.Src.Arena.kissat_arena_next).toFn :=
   compileFlatFn_eq_compileFn _ _ _ _
-    (PassFlatKit.reifyFunc_wfCheck Examples.Kissat.Plain.plain_find_repl_wf)
+    (PassFlatKit.reifyFunc_wfCheck Examples.Kissat.Src.Arena.kissat_arena_next_wf)
 
-theorem plainPropagateFlat_compileFlatFn_eq_x64 (h : Amd64.x64Target.toIsa.Hints) :
+theorem kissatPushHeapFlat_compileFlatFn_eq_x64 (h : Amd64.x64Target.toIsa.Hints) :
     compileFlatFn Amd64.x64Target.toIsa Amd64.x64LegalTarget h
-        (fnToTFlat Examples.Kissat.Plain.plain_propagate) =
+        (fnToTFlat Examples.Kissat.Src.Heap.kissat_push_heap) =
       compileFn Amd64.x64Target.toIsa Amd64.x64LegalTarget h
-        (fnToTFlat Examples.Kissat.Plain.plain_propagate).toFn :=
+        (fnToTFlat Examples.Kissat.Src.Heap.kissat_push_heap).toFn :=
   compileFlatFn_eq_compileFn _ _ _ _
-    (PassFlatKit.reifyFunc_wfCheck Examples.Kissat.Plain.plain_propagate_wf)
+    (PassFlatKit.reifyFunc_wfCheck Examples.Kissat.Src.Heap.kissat_push_heap_wf)
 
 def foldCasesFlat : TFlatFn :=
   { name := "fold_cases_flat"
@@ -252,8 +252,7 @@ theorem optFlatValue_valueCases_compile_eq_x64
 #eval show IO Unit from do
   checkTargetParity "x64" Amd64.x64Isa Amd64.x64LegalTarget
     Amd64.x64Frame.raBytes Amd64.printAsm0
-  let kissatFns : List TFlatFn :=
-    (Examples.Kissat.Plain.plain1Module.fns.take 2).map fnToTFlat
+  let kissatFns : List TFlatFn := kissatCoreTFlatMod.take 2
   let testFns : List TFlatFn :=
     [foldCasesFlat, canonCasesFlat, gvnCasesFlat] ++ litmusTFlatMod ++ kissatFns
   let I := Amd64.x64Isa
@@ -309,7 +308,7 @@ theorem optFlatValue_valueCases_compile_eq_x64
   ``assumeLoopFlat_compileFlatFn_eq_x64,
   ``compileModuleFlat_ok_implies_compileModule_litmusAll_x64,
   ``compileModuleFlat_ok_implies_compileModule_lrat_x64,
-  ``compileModuleFlat_ok_implies_compileModule_plain1_x64,
-  ``plainFindReplFlat_compileFlatFn_eq_x64, ``plainPropagateFlat_compileFlatFn_eq_x64]
+  ``compileModuleFlat_ok_implies_compileModule_kissatCore_x64,
+  ``kissatArenaNextFlat_compileFlatFn_eq_x64, ``kissatPushHeapFlat_compileFlatFn_eq_x64]
 
 end LeanQbeTest.T.MainFlatParityTest

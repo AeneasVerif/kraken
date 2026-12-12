@@ -5,7 +5,7 @@ import LeanQbe.T.Arm64.IselNarrowLemmas
 import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Driver
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.Arm64DirPreds
 import Kraken.AArch64.Parser
@@ -13,7 +13,7 @@ meta import LeanQbe.T.Arm64.IselShift
 meta import LeanQbe.T.Arm64.IselNarrow
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbeTest.T.RegaTestKit
 meta import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbeTest.T.Common.AxiomAudit
@@ -26,7 +26,7 @@ Verifies all Wave-5 (`W5-1c`) shifted/extended ISel helpers and Rank-9 load/sign
    `armExtCmp?`, `armCmpZextOp`, `armCmpZeroZextJcc`, `armCmpMem`, widened `armGpr.loadSext 32 64`,
    and widened `armGpr.leaArith`.
 2. End-to-end `RegaTestKit.chk`/`codeOf` regressions for `LDRSW`, displaced `leaArith`, and
-   `Kissat.Plain` compilation (`Driver.compileFns`).
+   `Kissat.Src` compilation (`Driver.compileFns`).
 3. Concrete `Host.ofLayout` execution witnesses via `armShiftedCmp_spec`, `armExtAlu_zero32`,
    `armExtCmp_spec`, `armCmpZextOp_spec`, `armCmpZeroZextJcc_spec`, and `armCmpMem_flags_spec`.
 4. Standard-axiom verification (`checkAllowedAxioms`) across all new theorems.
@@ -154,7 +154,7 @@ example :
     (armGpr.leaArith 64 (some (.reg .X1)) (.reg .X2) .s4 5000 (.reg .X0)) = none := by
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-! ## 2. End-to-End Lowering Regressions & `Kissat.Plain` Check -/
+/-! ## 2. End-to-End Lowering Regressions & `Kissat.Src` Check -/
 
 meta def hasAddScaled (d : armIsa.Directive) : Bool :=
   let s := Kraken.AArch64.Print.directive d
@@ -188,7 +188,8 @@ meta def leaNoBaseScaledDispFn : Fn :=
 
 #guard armChk [leaNoBaseScaledDispFn]
 
-#guard match Driver.compileFns armIsa armLegalTarget Examples.Kissat.Plain.plainModule.fns with
+#guard match Driver.compileFns armIsa armLegalTarget
+    LeanQbeTest.T.KissatSrcCorpusCommon.srcCorpusModule.fns with
   | .ok code => code.length > 5000
   | .error _ => false
 

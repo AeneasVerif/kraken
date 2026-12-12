@@ -12,7 +12,7 @@ import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Driver
 import LeanQbe.T.Examples.Programs
 import LeanQbe.T.Examples.LratBytesProg
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ArmXmlSpec
@@ -26,7 +26,7 @@ meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Programs
 meta import LeanQbe.T.Examples.LratBytesProg
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbeTest.T.Common.StrUtil
 meta import LeanQbeTest.T.Common.AxiomAudit
 
@@ -44,7 +44,7 @@ Verifies:
    crosstool `clang --target=aarch64-linux-gnu -c` when GAS is unavailable) and `llvm-objdump -d`
    (verifying 100% row coverage across all 19 groups, byte-for-byte parity, 0 `<unknown>`).
 3. Full compiled LeanQbe program differential test across 15 distinct closed `LeanQbe.T.programs`,
-   `lratBytesFns`, and `KissatPlain` (59 functions) — both default layout and non-trivial
+   `lratBytesFns`, and `KissatSrc` (60 functions) — both default layout and non-trivial
    `RelaxChoices` NOP-padded layout — verified against `aarch64-linux-gnu-as` / crosstool `clang`
    and 100% clean `decodeWord` + `llvm-objdump` disassembly.
 -/
@@ -666,11 +666,11 @@ run_meta do
       totalBytes := totalBytes + nb
       if ex then exactSuites := exactSuites + 1
 
-    -- 3. KissatPlain (59 functions)
-    let kissatFns := Examples.Kissat.Plain.plainModule.fns
-    let kissatDirs ← expectOk "compile_kissat_plain"
+    -- 3. KissatSrc closed slice (60 functions)
+    let kissatFns := LeanQbeTest.T.KissatSrcCorpusCommon.srcClosedModule.fns
+    let kissatDirs ← expectOk "compile_kissat_src"
       (Driver.compileFns armIsa armLegalTarget kissatFns)
-    let (kInsns, kBytes, kExact) ← diffCheckDirs tc outDir "kissat_plain" kissatDirs
+    let (kInsns, kBytes, kExact) ← diffCheckDirs tc outDir "kissat_src" kissatDirs
     totalProgs := totalProgs + 1
     totalFns := totalFns + kissatFns.length
     totalInsns := totalInsns + kInsns

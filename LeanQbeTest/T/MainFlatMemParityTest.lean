@@ -6,7 +6,7 @@ import LeanQbe.T.MemLoad
 import LeanQbe.T.AssumeBits
 import LeanQbe.T.DivConst
 import LeanQbe.T.Examples.LitmusProgsProg
-import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.OptFlatMem
@@ -16,7 +16,7 @@ meta import LeanQbe.T.DivConst
 meta import LeanQbe.T.Flat
 meta import LeanQbe.T.FlatDirect
 meta import LeanQbe.T.Examples.LitmusProgsProg
-meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 
 /-!
 # Differential Parity & Axiom Audit for `OptFlatMem` (`MainFlatMemParityTest`)
@@ -235,7 +235,7 @@ def parityFixtures : List TFlatFn :=
 
 def checkMemPassParity : IO Unit := do
   let kissatFns : List TFlatFn :=
-    (Examples.Kissat.Plain.plain1Module.fns.take 2).map fnToTFlat
+    (LeanQbeTest.T.KissatSrcCorpusCommon.srcCoreFns.take 2).map fnToTFlat
   let allFns := parityFixtures ++ kissatFns
   for f in allFns do
     if !f.wfCheck then

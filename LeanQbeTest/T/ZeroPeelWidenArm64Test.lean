@@ -12,8 +12,9 @@ import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.Arm64.TargLemmas
 import Kraken.AArch64.Print
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Examples.Kissat.Plain
-import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbe.T.Examples.Kissat.Src.Internal
+import LeanQbe.T.Examples.Kissat.Src.Walk
+import LeanQbe.T.Examples.Kissat.Src.Sweep
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PassFlatKit
 import LeanQbe.T.WPLemmas
@@ -26,8 +27,9 @@ meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Arm64.Isa
 meta import Kraken.AArch64.Print
 meta import LeanQbe.T.MainFlat
-meta import LeanQbe.T.Examples.Kissat.Plain
-meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbe.T.Examples.Kissat.Src.Internal
+meta import LeanQbe.T.Examples.Kissat.Src.Walk
+meta import LeanQbe.T.Examples.Kissat.Src.Sweep
 meta import LeanQbe.T.MainHints
 meta import LeanQbeTest.T.Common.StrUtil
 
@@ -37,8 +39,8 @@ meta import LeanQbeTest.T.Common.StrUtil
 Arm64 companion to `ZeroPeelWidenTest` (zero X64 / Amd64 imports):
 1. Arch-isolation audit verifying zero `Kraken.X64` / `LeanQbe.T.Amd64` imports.
 2. Arm64 wide-store (`str xzr` / `str x...`) and 4x unrolled (`add w..., #4`) codegen `#guard`
-   checks across `u32Zero8`, `u32MultiFill2`, `k6Loop1Shape`, `plain_zero_tables`,
-   `plain_rephase`, and `plain_sweep`.
+   checks across `u32Zero8`, `u32MultiFill2`, `k6Loop1Shape`, `kissat_zero_tables_part1`,
+   `kissat_zero_tables_part2`, `kissat_rephase`, and `kissat_sweep_randomize_phases`.
 3. Certified `armTarget` parity (`compile_linked_chunks! (flat := false)` vs `(flat := true)`
    `code = rfl`, `bounds = rfl`), Arm64 `compileFlatFn = compileFn`, and `#print axioms`.
 -/
@@ -130,13 +132,15 @@ def k6Loop1Shape : Func [i64, i64, i64, i64, i64, i64, i32] [i32] :=
           (.ret (.var n, ())))
       (fun loop => .jump loop (.imm 0#32, ()))
 
-#guard match compileArm64Asm "plain_zero_tables" [i64] []
-    Examples.Kissat.Plain.plain_zero_tables_body with
-  | .ok optAsm =>
-    countLinesContaining optAsm "stp xzr, xzr," >= 8 &&
-    countZeroWideStores optAsm >= 19 &&
-    countWideStores optAsm >= 21
-  | .error _ => false
+#guard match compileArm64Asm "kissat_zero_tables_part1" [i64] []
+    Examples.Kissat.Src.Internal.kissat_zero_tables_part1_body,
+    compileArm64Asm "kissat_zero_tables_part2" [i64] []
+    Examples.Kissat.Src.Internal.kissat_zero_tables_part2_body with
+  | .ok optAsm1, .ok optAsm2 =>
+    countLinesContaining optAsm1 "stp xzr, xzr," >= 8 &&
+    countZeroWideStores optAsm1 + countZeroWideStores optAsm2 >= 19 &&
+    countWideStores optAsm1 + countWideStores optAsm2 >= 21
+  | _, _ => false
 
 #guard match compileArm64Asm "u32_multi_fill2" [i64, i64, i32] [i64] u32MultiFill2 with
   | .ok optAsm =>
@@ -145,16 +149,16 @@ def k6Loop1Shape : Func [i64, i64, i64, i64, i64, i64, i32] [i32] :=
     countWideStores optAsm >= 8
   | .error _ => false
 
-#guard match compileArm64Asm "plain_rephase" [i64] []
-    Examples.Kissat.Plain.plain_rephase_body with
+#guard match compileArm64Asm "kissat_rephase" [i64] []
+    Examples.Kissat.Src.Walk.kissat_rephase_body with
   | .ok optAsm =>
     countZeroWideStores optAsm >= 2 &&
     countLinesContaining optAsm "stp x" >= 8 &&
     countWideStores optAsm >= 22
   | .error _ => false
 
-#guard match compileArm64Asm "plain_sweep" [i64] [i64]
-    Examples.Kissat.Plain.plain_sweep_body with
+#guard match compileArm64Asm "kissat_sweep_randomize_phases" [i64, i32] []
+    Examples.Kissat.Src.Sweep.kissat_sweep_randomize_phases_body with
   | .ok optAsm => strContains optAsm "#4\n" || strContains optAsm "#2\n"
   | .error _ => false
 

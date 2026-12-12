@@ -4,7 +4,12 @@ import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.Driver
 import LeanQbe.T.MainInline
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
+import LeanQbe.T.Examples.Kissat.Src.Dense
+import LeanQbe.T.Examples.Kissat.Src.Internal
+import LeanQbe.T.Examples.Kissat.Src.Restart
+import LeanQbe.T.Examples.Kissat.Src.Walk
+import LeanQbe.T.Examples.Kissat.Src.Analyze
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.RegaTestKit
 import LeanQbe.T.Native.Std3Guard
@@ -12,7 +17,12 @@ meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainLemmas
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.MainInline
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
+meta import LeanQbe.T.Examples.Kissat.Src.Dense
+meta import LeanQbe.T.Examples.Kissat.Src.Internal
+meta import LeanQbe.T.Examples.Kissat.Src.Restart
+meta import LeanQbe.T.Examples.Kissat.Src.Walk
+meta import LeanQbe.T.Examples.Kissat.Src.Analyze
 meta import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbeTest.T.RegaTestKit
 meta import Kraken.AArch64.Print
@@ -32,7 +42,7 @@ Arm64 `w6ab` bundle, each checked against the same compiler with the bundle swit
   signed compares fuse into `LDRSB`/`LDRSH` + `CMP` (no `SBFM`).
 * **W6-A** shifted-register ALU & CMP (`GprIsa.shiftAlu`, `GprIsa.shiftCmp`): `lsl`/`lsr`/`asr`
   feeding `add`/`sub`/`and`/`or`/`xor` or `cmp` fuse into shifted-operand instructions.
-* Real `Kissat.Plain` hot functions (`plain_watch_push`, `plain_prop_lit`, ...)
+* Real `Kissat.Src` hot functions (`kissat_push_watch_impl`, `kissat_dense_propagate_literal`, ...)
   emit strictly fewer instructions with the bundle on.
 -/
 
@@ -444,18 +454,23 @@ meta def scmpI8NoUnsignedReuseFn : Fn :=
 #guard armCmpFlagsOut .sgt 8 (.gpr (.reg .X0)) (.imm 0#8) (.flag .gt) == none
 #guard armCmpFlagsOut .sle 8 (.imm 0#8) (.gpr (.reg .X0)) (.flag .ge) == none
 
-/-! ## 6. Real `Kissat.Plain` hot-function activation (not dead code) -/
+/-! ## 6. Real `Kissat.Src` hot-function activation (not dead code) -/
 
-/-- `Kissat.Plain` functions after the default inline policy. -/
-meta def plainPolFns : List Fn :=
-  (LeanQbe.T.Examples.Kissat.Plain.plainModule.optInlinePolicy {}).fns
+/-- `Kissat.Src` hot functions tested across the `w6ab` bundle. -/
+meta def kissatHotFns : List Fn :=
+  LeanQbeTest.T.KissatSrcCorpusCommon.srcCorpusFns ++
+    [ Examples.Kissat.Src.Dense.kissat_dense_propagate_literal
+    , Examples.Kissat.Src.Internal.kissat_zero_tables_part1
+    , Examples.Kissat.Src.Restart.kissat_switch_search_mode
+    , Examples.Kissat.Src.Walk.kissat_rephase
+    , Examples.Kissat.Src.Analyze.kissat_analyze_core ]
 
-meta def plainPolFn? (nm : Sym) : Option Fn :=
-  plainPolFns.find? (·.name == nm)
+meta def kissatHotFn? (nm : Sym) : Option Fn :=
+  kissatHotFns.find? (·.name == nm)
 
-/-- `(on, off)` production (`Driver.compileFnFlat`) instruction counts of `Plain` function `nm`. -/
+/-- `(on, off)` production (`Driver.compileFnFlat`) instruction counts of `Kissat.Src` `nm`. -/
 meta def hotPair (nm : Sym) : Nat × Nat :=
-  match plainPolFn? nm with
+  match kissatHotFn? nm with
   | some f =>
     (okInsns (Driver.compileFnFlat armIsa armLegalTarget f),
       okInsns (Driver.compileFnFlat armIsaNoW6ab armLegalTarget f))
@@ -465,15 +480,15 @@ meta def hotWins (nm : Sym) : Bool :=
   let (on, off) := hotPair nm
   0 < on && on < off
 
-#guard hotWins "plain_watch_push"
-#guard hotWins "plain_prop_lit"
-#guard hotWins "plain_zero_tables"
-#guard hotWins "plain_sweep"
-#guard hotWins "plain_shrink_blk"
-#guard hotWins "plain_decide"
-#guard hotWins "plain_ema_update"
-#guard hotWins "plain_rephase"
-#guard hotWins "plain_analyze"
+#guard hotWins "kissat_push_watch_impl"
+#guard hotWins "kissat_dense_propagate_literal"
+#guard hotWins "kissat_zero_tables_part1"
+#guard hotWins "kissat_reduce"
+#guard hotWins "kissat_sort_reducibles"
+#guard hotWins "kissat_decide_core"
+#guard hotWins "kissat_switch_search_mode"
+#guard hotWins "kissat_rephase"
+#guard hotWins "kissat_analyze_core"
 
 /-! ## 7. Axiom audit (`std3` only) -/
 

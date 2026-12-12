@@ -69,34 +69,34 @@ theorem compileModuleFlat_ok_implies_compileModule_lrat_arm
       .ok (code, bounds) :=
   compileModule_of_compileModuleFlat _ _ _ [] [] 0 lratBytesTFlatMod hints code bounds hok
 
-theorem compileModuleFlat_ok_implies_compileModule_plain1_arm
+theorem compileModuleFlat_ok_implies_compileModule_kissatCore_arm
     (hints : List Arm64.armTarget.toIsa.Hints)
     {code : List Arm64.armTarget.toIsa.Directive} {bounds : List (Sym × Nat)}
     (hok : compileModuleFlat Arm64.armTarget.toIsa Arm64.armLegalTarget
       Arm64.armTarget.frame.raBytes [] [] 0
-      plain1TFlatMod hints = .ok (code, bounds)) :
+      kissatCoreTFlatMod hints = .ok (code, bounds)) :
     compileModule Arm64.armTarget.toIsa Arm64.armLegalTarget
         Arm64.armTarget.frame.raBytes [] [] 0
-        (plain1TFlatMod.map TFlatFn.toFn) hints =
+        (kissatCoreTFlatMod.map TFlatFn.toFn) hints =
       .ok (code, bounds) :=
   compileModule_of_compileModuleFlat _ _ _ [] [] 0
-    plain1TFlatMod hints code bounds hok
+    kissatCoreTFlatMod hints code bounds hok
 
-theorem plainFindReplFlat_compileFlatFn_eq_arm (h : Arm64.armTarget.toIsa.Hints) :
+theorem kissatArenaNextFlat_compileFlatFn_eq_arm (h : Arm64.armTarget.toIsa.Hints) :
     compileFlatFn Arm64.armTarget.toIsa Arm64.armLegalTarget h
-        (fnToTFlat Examples.Kissat.Plain.plain_find_repl) =
+        (fnToTFlat Examples.Kissat.Src.Arena.kissat_arena_next) =
       compileFn Arm64.armTarget.toIsa Arm64.armLegalTarget h
-        (fnToTFlat Examples.Kissat.Plain.plain_find_repl).toFn :=
+        (fnToTFlat Examples.Kissat.Src.Arena.kissat_arena_next).toFn :=
   compileFlatFn_eq_compileFn _ _ _ _
-    (PassFlatKit.reifyFunc_wfCheck Examples.Kissat.Plain.plain_find_repl_wf)
+    (PassFlatKit.reifyFunc_wfCheck Examples.Kissat.Src.Arena.kissat_arena_next_wf)
 
-theorem plainPropagateFlat_compileFlatFn_eq_arm (h : Arm64.armTarget.toIsa.Hints) :
+theorem kissatPushHeapFlat_compileFlatFn_eq_arm (h : Arm64.armTarget.toIsa.Hints) :
     compileFlatFn Arm64.armTarget.toIsa Arm64.armLegalTarget h
-        (fnToTFlat Examples.Kissat.Plain.plain_propagate) =
+        (fnToTFlat Examples.Kissat.Src.Heap.kissat_push_heap) =
       compileFn Arm64.armTarget.toIsa Arm64.armLegalTarget h
-        (fnToTFlat Examples.Kissat.Plain.plain_propagate).toFn :=
+        (fnToTFlat Examples.Kissat.Src.Heap.kissat_push_heap).toFn :=
   compileFlatFn_eq_compileFn _ _ _ _
-    (PassFlatKit.reifyFunc_wfCheck Examples.Kissat.Plain.plain_propagate_wf)
+    (PassFlatKit.reifyFunc_wfCheck Examples.Kissat.Src.Heap.kissat_push_heap_wf)
 
 #eval show IO Unit from
   checkTargetParity "arm64" Arm64.armIsa Arm64.armLegalTarget
@@ -107,8 +107,8 @@ theorem plainPropagateFlat_compileFlatFn_eq_arm (h : Arm64.armTarget.toIsa.Hints
 #assert_std3 assumeLoopFlat_compileFlatFn_eq_arm
 #assert_std3 compileModuleFlat_ok_implies_compileModule_litmusAll_arm
 #assert_std3 compileModuleFlat_ok_implies_compileModule_lrat_arm
-#assert_std3 compileModuleFlat_ok_implies_compileModule_plain1_arm
-#assert_std3 plainFindReplFlat_compileFlatFn_eq_arm
-#assert_std3 plainPropagateFlat_compileFlatFn_eq_arm
+#assert_std3 compileModuleFlat_ok_implies_compileModule_kissatCore_arm
+#assert_std3 kissatArenaNextFlat_compileFlatFn_eq_arm
+#assert_std3 kissatPushHeapFlat_compileFlatFn_eq_arm
 
 end LeanQbeTest.T.MainFlatParityArm64Test
