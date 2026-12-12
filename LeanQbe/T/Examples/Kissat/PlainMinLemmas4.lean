@@ -2,6 +2,10 @@ module
 
 public import LeanQbe.T.Examples.Kissat.PlainMinLemmas3
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Examples.Kissat.PlainStepTactics
+meta import Lean.Elab.Tactic
+meta import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
+meta import LeanQbe.T.Examples.Kissat.PlainMinLemmas1
 
 /-!
 # Soundness Proofs for Kissat `D-Plain` Block Shrink (Part 4)
@@ -25,7 +29,18 @@ open Kraken.Bedrock2.Test
 
 open scoped PlainMinTactics LeanQbe.T.FC.Ext
 
-private def shrinkBlkAfterExpr (hdr beg end_b pTmp pMark pShrinkStk : Val i64)
+set_option framecalc.foldPk true
+local syntax (name := tacOm) "om" : tactic
+@[local tactic tacOm]
+private meta def elabOm : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunOmega
+@[local tactic LeanQbe.T.C0Step.tacticC0_bound]
+private meta def elabBound : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunBound
+@[local tactic PlainMinTactics.tacMlLets]
+private meta def elabMlLets : Lean.Elab.Tactic.Tactic := fun _ => PlainMinTactics.mlRunLets
+@[local tactic PlainMinTactics.tacMlJnz]
+private meta def elabMlJnz : Lean.Elab.Tactic.Tactic := fun _ => PlainMinTactics.mlRunJnz
+
+private noncomputable def shrinkBlkAfterExpr (hdr beg end_b pTmp pMark pShrinkStk : Val i64)
     (xs : Tup Val [i64, i64, .bool, i32, i64]) : Expr Val Cont [] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64) : Op Val [i64] :=
     Op.mk c (a, b, ())
@@ -120,7 +135,7 @@ private theorem shrink_blk_after_wp {Γ : Env}
       hQ s.tmp mrk_f mstk_a mclr_a mcl_a mcf_a { s.heur with shrink_stk := sstk_a } m_f hcore_f
         hmin_f hno8_f hlen0.tmp_len_arr rfl hmono_f (fun _ _ _ => rfl)
         (fun k hk1 hk2 _ => hblk_spec k hk1 hk2) hEnt0
-        (fun k hk hne => let sp := hkeep_spec k hk hne; ⟨sp.1, sp.2.1, hmono_f _ (by omega) sp.2.2⟩)
+        (fun k hk hne => let sp := hkeep_spec k hk hne; ⟨sp.1, sp.2.1, hmono_f _ (by om) sp.2.2⟩)
         hm_f
   · rintro J_fl hJ_fl
     ml_jnz; refine ⟨fun _ => ?_, fun hnfail => ?_⟩
@@ -143,42 +158,42 @@ private theorem shrink_blk_after_wp {Γ : Env}
           rw [Blocks.get_here]; ml_lets; ml_jnz; refine ⟨fun hklt => ?_, fun hkge => ?_⟩
           · c0_cond hklt
             have hkt : k_bv.toNat < (shrinkBlkSt s tmp_k mrk_a mstk_a mclr_a mcl_a mcf_a
-                sstk_a).tmp.length := by dsimp only [shrinkBlkSt]; rw [htk_len]; omega
+                sstk_a).tmp.length := by dsimp only [shrinkBlkSt]; rw [htk_len]; om
             ml_st m_k2, hm_s := c0_store_arena_tmp (s := shrinkBlkSt s tmp_k mrk_a mstk_a
               mclr_a mcl_a mcf_a sstk_a) (i := k_bv) 0xFFFFFFFF#32 hkt hm_k
             ml_lets
             let tmp_k2 := tmp_k.set k_bv.toNat 0xFFFFFFFF#32
-            have hk1 : (k_bv + 1).toNat = k_bv.toNat + 1 := min_bv64_add1 (by omega)
-            refine hJk (end_b.toNat - (k_bv + 1).toNat) (k_bv + 1, ()) m_k2 (by omega)
-              ⟨tmp_k2, rfl, by rw [hk1]; omega, by rw [hk1]; omega, by simp [tmp_k2, htk_len],
+            have hk1 : (k_bv + 1).toNat = k_bv.toNat + 1 := min_bv64_add1 (by om)
+            refine hJk (end_b.toNat - (k_bv + 1).toNat) (k_bv + 1, ()) m_k2 (by om)
+              ⟨tmp_k2, rfl, by rw [hk1]; om, by rw [hk1]; om, by simp [tmp_k2, htk_len],
                 fun j hj hjb => ?_, fun j hj1 hj2 => ?_, by
                   dsimp only [shrinkBlkSt, tmp_k2] at hm_s ⊢; exact hm_s⟩
             · rw [hk1] at hjb
               by_cases hjk : j = k_bv.toNat
-              · omega
+              · om
               · dsimp only [tmp_k2]; rw [List.getElem?_set_ne (Ne.symm hjk)]
-                exact htk_out j hj (hjb.elim Or.inl fun h => Or.inr (by omega))
+                exact htk_out j hj (hjb.elim Or.inl fun h => Or.inr (by om))
             · rw [hk1] at hj2; dsimp only [tmp_k2]; by_cases hjk : j = k_bv.toNat
-              · subst j; rw [List.getElem?_set_self (by rw [htk_len]; omega)]
-              · rw [List.getElem?_set_ne (Ne.symm hjk)]; exact htk_set j hj1 (by omega)
+              · subst j; rw [List.getElem?_set_self (by rw [htk_len]; om)]
+              · rw [List.getElem?_set_ne (Ne.symm hjk)]; exact htk_set j hj1 (by om)
           · ml_lets; c0_cond hkge
-            have hkb_end : k_bv = end_b := BitVec.eq_of_toNat_eq (by omega)
+            have hkb_end : k_bv = end_b := BitVec.eq_of_toNat_eq (by om)
             subst k_bv
             have hbt : beg.toNat < (shrinkBlkSt s tmp_k mrk_a mstk_a mclr_a mcl_a mcf_a
-                sstk_a).tmp.length := by dsimp only [shrinkBlkSt]; rw [htk_len]; omega
+                sstk_a).tmp.length := by dsimp only [shrinkBlkSt]; rw [htk_len]; om
             ml_st m_sf, hm_sf := c0_store_arena_tmp (s := shrinkBlkSt s tmp_k mrk_a mstk_a
               mclr_a mcl_a mcf_a sstk_a) (i := beg) (uip_a ^^^ 1#32) hbt hm_k
             let tmp_f := tmp_k.set beg.toNat (uip_a ^^^ 1#32)
             have htf_len : tmp_f.length = c.mv := by simp [tmp_f, htk_len]
             have htf_out : ∀ k < s.tmp_len, (k < beg.toNat ∨ end_b.toNat ≤ k) →
                 tmp_f[k]? = s.tmp[k]? := fun k hk hkb => by
-              dsimp only [tmp_f]; rw [List.getElem?_set_ne (by omega)]; exact htk_out k hk hkb
+              dsimp only [tmp_f]; rw [List.getElem?_set_ne (by om)]; exact htk_out k hk hkb
             have htf_beg : tmp_f[beg.toNat]? = some (uip_a ^^^ 1#32) := by
-              dsimp only [tmp_f]; rw [List.getElem?_set_self (by rw [htk_len]; omega)]
+              dsimp only [tmp_f]; rw [List.getElem?_set_self (by rw [htk_len]; om)]
             have htf_rest : ∀ k, beg.toNat < k → k < end_b.toNat →
                 tmp_f[k]? = some 0xFFFFFFFF#32 := fun k hk1 hk2 => by
-              dsimp only [tmp_f]; rw [List.getElem?_set_ne (by omega)]
-              exact htk_set k (by omega) hk2
+              dsimp only [tmp_f]; rw [List.getElem?_set_ne (by om)]
+              exact htk_set k (by om) hk2
             ml_lets
             refine wp_loop_group (ts := [i64]) (fun n (i_bv, ()) m_i =>
                 ∃ (mrk_i : List (BitVec 8)) (mclr_i : List (BitVec 32)) (mcl_i : Nat)
@@ -285,11 +300,11 @@ private theorem shrink_blk_after_wp {Γ : Env}
                       Option.getD_some]
                     exact bv8_and2_of_or2 _
                 have hi1 : (i_bv + 1).toNat = i_bv.toNat + 1 :=
-                  min_bv64_add1 (by have := hb_a.slen_le; omega)
+                  min_bv64_add1 (by have := hb_a.slen_le; om)
                 ml_lets
-                refine hJi (slen_a.toNat - (i_bv + 1).toNat) (i_bv + 1, ()) m_m (by omega)
+                refine hJi (slen_a.toNat - (i_bv + 1).toNat) (i_bv + 1, ()) m_m (by om)
                   ⟨sb_i3.mrk, sb_i3.min_clr, sb_i3.min_clr_len, sb_i3.min_clr_full,
-                    rfl, by omega, hln_i3.mrk_len, hln_i3.min_clr_len_arr,
+                    rfl, by om, hln_i3.mrk_len, hln_i3.min_clr_len_arr,
                     hln_i3.min_clr_len_le, hdom_i3, hcov_i3,
                     fun w hw h2 => hmono2_i3 w hw (hmono_i2 w hw (hmono_i w hw h2)),
                     fun j hj hji1 => ?_, fun w hw h2 => ?_, fun w hw h8 => ?_, hm_i3⟩
@@ -298,7 +313,7 @@ private theorem shrink_blk_after_wp {Γ : Env}
                     rw [List.getElem?_eq_getElem (l := sstk_a) hi_stk', Option.getD_some]
                     exact hsv_2
                   · exact hmono2_i3 _ (hb_a.sstk_lt j hj)
-                      (hmono_i2 _ (hb_a.sstk_lt j hj) (h2_sstk j hj (by omega)))
+                      (hmono_i2 _ (hb_a.sstk_lt j hj) (h2_sstk j hj (by om)))
                 · by_cases hwe : w = sv.toNat
                   · subst w; right
                     have h1 := hsstk_a i_bv.toNat hilt
@@ -326,16 +341,16 @@ private theorem shrink_blk_after_wp {Γ : Env}
                     · subst j; exfalso; apply hwe
                       rw [← hjw, List.getElem?_eq_getElem (l := sstk_a) hi_stk', Option.getD_some]
                       rfl
-                    · omega
+                    · om
               · ml_lets; rw [wp]; c0_cond hidone
                 have hno8_f : ∀ w < c.mv, (mrk_i[w]?.getD 0#8 &&& 8#8) = 0#8 := fun w hw => by
                   by_cases hnz : (mrk_i[w]?.getD 0#8 &&& 8#8) = 0#8
                   · exact hnz
-                  · obtain ⟨j, hj1, hj2, _⟩ := h8_i w hw hnz; omega
+                  · obtain ⟨j, hj1, hj2, _⟩ := h8_i w hw hnz; om
                 have h8_to_2f : ∀ w < c.mv, (mrk_a[w]?.getD 0#8 &&& 8#8) ≠ 0#8 →
                     (mrk_i[w]?.getD 0#8 &&& 2#8) ≠ 0#8 := fun w hw h8 => by
                   obtain ⟨j, hj, hjw⟩ := hb_a.bit8_sstk w hw h8
-                  have := h2_sstk j hj (by omega); rwa [hjw] at this
+                  have := h2_sstk j hj (by om); rwa [hjw] at this
                 have hcore_f := coreInv_shrinkBlk hcore (mcf1 := mcf_i) htf_len hmri_len
                   hb_a.mstk_len hmclri_len hmcli_le hb_a.sstk_len
                 obtain ⟨hmin_f, hEnt_f, hlvl_f, htmp_f⟩ := shrink_blk_success_finish
@@ -358,7 +373,7 @@ private theorem shrink_blk_after_wp {Γ : Env}
         · exact fun Jk hJk => by
             ml_lets
             exact hJk (end_b.toNat - beg.toNat) (beg, ()) m_a ⟨s.tmp, rfl, le_refl _,
-              le_of_lt hbeg_end, hlen0.tmp_len_arr, fun _ _ _ => rfl, fun _ h1 h2 => by omega, hm_a⟩
+              le_of_lt hbeg_end, hlen0.tmp_len_arr, fun _ _ _ => rfl, fun _ h1 h2 => by om, hm_a⟩
 
 private c0_subexpr shrinkMainSub from plain_shrink_blk_body at
   [to_group, body 0, to_jnz, jnzF, to_group, entry]
@@ -430,7 +445,7 @@ private theorem shrink_blk_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
     dsimp only [ot]; rw [← hrsn_eq]
   have hot_lt' : ot.toNat < 2 * c.mv := by rw [hot_eq]; exact hot_lt
   have hov_nat : ov.toNat = ot.toNat / 2 := bv32_lshr_1 ot
-  have hov_lt : ov.toNat < c.mv := by rw [hov_nat]; omega
+  have hov_lt : ov.toNat < c.mv := by rw [hov_nat]; om
   have hcov_of : ∀ {mrk' : List (BitVec 8)},
       ((s.lvl[ot.toNat / 2]?.getD 0#32).toNat = 0 ∨
         (mrk'[ot.toNat / 2]?.getD 0#8 &&& 2#8) ≠ 0#8 ∨
@@ -531,7 +546,7 @@ private theorem shrink_blk_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
                             0xFF#8 := by
                           dsimp only [st_c, shrinkBlkSt]
                           exact (hcore.vals_false_iff _ hot_lt').mpr
-                            ⟨kot, by omega, by rw [hkot_eq, ← hot_eq]⟩
+                            ⟨kot, by om, by rw [hkot_eq, ← hot_eq]⟩
                         refine ⟨c, F0, st_c, keep0, R, rfl, hcore_c,
                           hb_c.min_inv, hot_lt', hot_vals, ?_, hm_c,
                           fun _ mrk_ml mstk_ml mclr_ml mcl_ml mcf_ml m_ml
@@ -539,7 +554,7 @@ private theorem shrink_blk_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
                             => ?_⟩
                         · intro w hw hle
                           exact hno8_ml w hw hle
-                        · ml_lets; dsimp only; ml_jnz
+                        · ml_lets; ml_jnz
                           refine ⟨fun hml_ok => ?_, fun hml_fail => ?_⟩
                           · ml_lets; apply wp_call_of_spec; apply hMm
                             have hmin2_ml := (hrem_ml hml_ok).2
@@ -582,7 +597,7 @@ private theorem shrink_blk_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
                 rw [getElem?_getD_of_getElem 0#32
                   (hj := by rw [hlen0.lvl_len]; exact hov_lt) rfl
                   hov_nat.symm]
-                omega
+                om
               refine wp_join_group (ts := [i64, i64, .bool]) StepInv ?_ ?_
               · rintro Jp ⟨open', slen', failed', _⟩ m' hp
                 rw [Blocks.get_here]; ml_lets; exact hJ_b1 _ _ hp
@@ -590,7 +605,7 @@ private theorem shrink_blk_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
                 ml_lets; ml_jnz; refine ⟨fun hsl_lt => ?_, fun hsl_ge => ?_⟩
                 · c0_cond hsl_lt
                   have hcmv := c.hmv
-                  have hsl_lt' : slen_c.toNat < c.mv := by omega
+                  have hsl_lt' : slen_c.toNat < c.mv := by om
                   ml_ld c0_load_arena_mrk (s := st_c) (i := ov.setWidth 64)
                     hov_mrk_l hm_c
                   ml_lets
@@ -621,10 +636,10 @@ private theorem shrink_blk_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
                   have hm_2 : (PlainMem c (shrinkBlkSt s s.tmp mrk2 mstk_c
                       mclr_c mcl_c mcf_c sstk2) ⋆ R) m_s2 := by
                     dsimp only [shrinkBlkSt, sstk2] at hm_s2 ⊢; exact hm_s2
-                  have hkot_tlim : kot ≤ t_next.toNat := by omega
+                  have hkot_tlim : kot ≤ t_next.toNat := by om
                   have huip_lvl' : (s.lvl[(s.trl[t_in.toNat]?.getD
                       0#32).toNat / 2]?.getD 0#32).toNat = blvl.toNat := by
-                    rw [huip_in_eq']; exact (h8_lvl _ (by omega) huip_in_8)
+                    rw [huip_in_eq']; exact (h8_lvl _ (by om) huip_in_8)
                   obtain ⟨hb2, hblk2, hsstk2, h8_2, hcnt2, hop2, hopl2,
                     h8_new⟩ :=
                     shrink_step_pre_push8 hcore hb_c hblk_lt hblk_c
@@ -632,9 +647,9 @@ private theorem shrink_blk_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
                       hot_lt' ht_te huip_lvl' hkot_lt
                       (by rw [hkot_eq, ← hot_eq]) hkot_tlim hlov_ge
                   have hop1' : (open_c + 1).toNat = open_c.toNat + 1 :=
-                    min_bv64_add1 (by omega)
+                    min_bv64_add1 (by om)
                   have hsl1' : (slen_c + 1).toNat = slen_c.toNat + 1 :=
-                    min_bv64_add1 (by omega)
+                    min_bv64_add1 (by om)
                   ml_lets
                   refine hJp (open_c + 1, slen_c + 1, false, ()) m_s2
                     ⟨mrk2, mstk_c, mclr_c, sstk2, mcl_c, mcf_c,
@@ -664,7 +679,7 @@ private theorem shrink_blk_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
         have hlz' : (s.lvl[ot.toNat / 2]?.getD 0#32).toNat = 0 := by
           rw [getElem?_getD_of_getElem 0#32
             (hj := by rw [hlen0.lvl_len]; exact hov_lt) rfl hov_nat.symm]
-          omega
+          om
         ml_lets
         exact hJ_b (open_c, slen_c, false, ()) m_c ⟨mrk_c, mstk_c, mclr_c,
           sstk_c, mcl_c, mcf_c, hb_c, hblk_c, hsstk_c, hm_c,
@@ -672,7 +687,7 @@ private theorem shrink_blk_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
             hcov_of (Or.inl hlz')⟩⟩
     · exfalso
       change (ov.setWidth 64).ult (BitVec.ofNat 64 c.mv) = false at hov_oob
-      c0_cond hov_oob; have hcmv := c.hmv; omega
+      c0_cond hov_oob; have hcmv := c.hmv; om
 
 private theorem shrink_cov_pref_step {c : PlainCfg} {F0 : CNF Nat} {s : PlainState}
     {t_in : Nat} {rsn csz i_bv ot : BitVec 32} {mrk_i mrk' : List (BitVec 8)}
@@ -708,7 +723,7 @@ private theorem shrink_cov_pref_step {c : PlainCfg} {F0 : CNF Nat} {s : PlainSta
           (mrk'[q / 2]?.getD 0#8 &&& 8#8) ≠ 0#8) := by
   intro k hk
   have hi1 : (i_bv + 1).toNat = i_bv.toNat + 1 :=
-    bv32_add1_toNat (by have := csz.isLt; omega)
+    bv32_add1_toNat (by have := csz.isLt; om)
   rw [hi1] at hk
   by_cases hki : k = i_bv.toNat
   · subst k; rw [← hot_nat]
@@ -718,13 +733,13 @@ private theorem shrink_cov_pref_step {c : PlainCfg} {F0 : CNF Nat} {s : PlainSta
       rcases hall with hEq | ⟨k, hk_lt, hk_eq⟩
       · exact Or.inl hEq
       · exact Or.inr ⟨k, hk_lt, hk_eq, hdep⟩
-  · rcases hpref_i k (by omega) with
+  · rcases hpref_i k (by om) with
       hEq | ⟨m, hm_lt, hm_eq, hdp⟩
     · exact Or.inl hEq
     · have hmemk : (s.arena[rsn.toNat + 3 + k]?.getD 0#32
           ).toNat ∈ arenaClauseLits s rsn.toNat := by
         rw [hrsn_eq]; exact shrink_arena_lits_mem hcore href
-          (by rw [← hrsn_eq]; omega)
+          (by rw [← hrsn_eq]; om)
       have hqlt : (s.arena[rsn.toNat + 3 + k]?.getD 0#32
           ).toNat < 2 * c.mv := by
         rw [hrsn_eq] at hmemk ⊢
@@ -732,8 +747,8 @@ private theorem shrink_cov_pref_step {c : PlainCfg} {F0 : CNF Nat} {s : PlainSta
       refine Or.inr ⟨m, hm_lt, hm_eq, ?_⟩
       rcases hdp with h0 | h2 | h8
       · exact Or.inl h0
-      · exact Or.inr (Or.inl (hm2 _ (by omega) h2))
-      · exact Or.inr (Or.inr (hm8 _ (by omega) h8))
+      · exact Or.inr (Or.inl (hm2 _ (by om) h2))
+      · exact Or.inr (Or.inr (hm8 _ (by om) h8))
 
 private theorem shrink_blk_cl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hMl : ∀ args m Q X, plainMinLitSpec args m Q X →
@@ -805,7 +820,7 @@ private theorem shrink_blk_cl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
           rsn.toNat + 3 + i_bv.toNat :=
         bv64_zext32_add3_add rsn i_bv
       have hq_s : (rsn.setWidth 64 + 3 + i_bv.setWidth 64).toNat <
-          s.arena.length := by rw [hix]; omega
+          s.arena.length := by rw [hix]; om
       have hq_idx : (rsn.setWidth 64 + 3 + i_bv.setWidth 64).toNat <
           st_i.arena.length := hq_s
       ml_ld c0_load_arena_arena (s := st_i)
@@ -825,12 +840,12 @@ private theorem shrink_blk_cl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
         rw [hrsn_eq] at hot_mem
         exact hcore.arena.lits_lt _ href hng _ hot_mem
       have hov_nat : ov.toNat = ot.toNat / 2 := bv32_lshr_1 ot
-      have hov_lt : ov.toNat < c.mv := by rw [hov_nat]; omega
+      have hov_lt : ov.toNat < c.mv := by rw [hov_nat]; om
       have hcov_pref_step {mrk' : List (BitVec 8)} :=
         shrink_cov_pref_step (mrk' := mrk') hcore hrsn_eq href hng hall_q hilt hi_lt_sz
           hot_mem hot_nat hpref_i
       have hi1 : (i_bv + 1).toNat = i_bv.toNat + 1 :=
-        bv32_add1_toNat (by have := csz.isLt; omega)
+        bv32_add1_toNat (by have := csz.isLt; om)
       let NextStepInv : Tup Val [i64, i64, .bool] → Mem 64 → Prop :=
         fun (open_n, slen_n, _, ()) m_n =>
           ClLoopInv (csz.toNat - (i_bv + 1).toNat)
@@ -841,7 +856,7 @@ private theorem shrink_blk_cl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
       · rintro J5 ⟨open_n, slen_n, _, ⟨⟩⟩ m_n h_n
         rw [Blocks.get_here]; ml_lets
         exact hJ4 (csz.toNat - (i_bv + 1).toNat)
-          (open_n, slen_n, i_bv + 1, ()) m_n (by omega) h_n
+          (open_n, slen_n, i_bv + 1, ()) m_n (by om) h_n
       · rintro J5 hJ5
         ml_lets; ml_jnz; refine ⟨fun hot_ne => ?_,
           fun hot_eq_u => ?_⟩
@@ -947,7 +962,7 @@ private theorem shrink_blk_cl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                                   hot_ne
                               · exact (hcore.vals_false_iff _
                                   hot_lt).mpr
-                                  ⟨kv, by omega, hkv_eq⟩
+                                  ⟨kv, by om, hkv_eq⟩
                             refine ⟨c, F0, st_i, keep0, R, rfl,
                               hst_i_core, hb_i.min_inv, hot_lt,
                               hot_vals, ?_, hm_i,
@@ -957,7 +972,7 @@ private theorem shrink_blk_cl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                               ?_⟩
                             · intro w hw hle
                               exact hno8_ml w hw hle
-                            · ml_lets; dsimp only; ml_jnz
+                            · ml_lets; ml_jnz
                               refine ⟨fun hml_ok => ?_,
                                 fun hml_fail => ?_⟩
                               · ml_lets; apply wp_call_of_spec
@@ -983,7 +998,7 @@ private theorem shrink_blk_cl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                                       ≠ 0#8 := fun w hw h => by
                                     rwa [hbit8_all w hw]
                                   exact hJ7 (false, ()) m_2
-                                    ⟨rfl, by omega, mrk', mstk',
+                                    ⟨rfl, by om, mrk', mstk',
                                       mclr', sstk', mcl', mcf', hb2,
                                       hblk2, hsstk2, hm_2, hop_i,
                                       hopl_i, h8_2, hcnt2,
@@ -1009,7 +1024,7 @@ private theorem shrink_blk_cl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                           exact hhas2
                         ml_lets
                         exact hJ7 (false, ()) m_i
-                          ⟨rfl, by omega, mrk_i, mstk_i, mclr_i,
+                          ⟨rfl, by om, mrk_i, mstk_i, mclr_i,
                             sstk_i, mcl_i, mcf_i, hb_i, hblk_i,
                             hsstk_i, hm_i, hop_i, hopl_i, h8_i,
                             hcnt_i, hcov_pref_step (fun _ _ h => h)
@@ -1022,12 +1037,12 @@ private theorem shrink_blk_cl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                       rw [getElem?_getD_of_getElem 0#32
                         (hj := by rw [hlen0.lvl_len]; exact hov_lt)
                         rfl hov_nat.symm]
-                      omega
+                      om
                     ml_lets; ml_jnz
                     refine ⟨fun hsl_lt => ?_, fun hsl_ge => ?_⟩
                     · c0_cond hsl_lt
                       have hcmv := c.hmv
-                      have hsl_lt' : slen_i.toNat < c.mv := by omega
+                      have hsl_lt' : slen_i.toNat < c.mv := by om
                       ml_ld c0_load_arena_mrk (s := st_i)
                         (i := ov.setWidth 64) hov_mrk_l hm_i
                       ml_lets
@@ -1082,18 +1097,18 @@ private theorem shrink_blk_cl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                           shrink_step_pre_push8 hcore hb_i hblk_lt
                             hblk_i hsstk_i h8_i hcnt_i hop_i hopl_i
                             hsl_lt' hot_lt ht_te huip_lvl' hkot_lt
-                            hkot_eq (by omega : kot ≤ t_next.toNat)
+                            hkot_eq (by om : kot ≤ t_next.toNat)
                             hlov_ge
                         have hop1' : (open_i + 1).toNat =
                             open_i.toNat + 1 :=
-                          min_bv64_add1 (by omega)
+                          min_bv64_add1 (by om)
                         have hsl1' : (slen_i + 1).toNat =
                             slen_i.toNat + 1 :=
-                          min_bv64_add1 (by omega)
+                          min_bv64_add1 (by om)
                         obtain ⟨hm2_eq, hm8_eq⟩ :=
                           shrink_set_bit8_monos hb_i.mrk_len hov_lt
                         ml_lets; exact hJ6 (open_i + 1, slen_i + 1,
-                          false, ()) m_s2 ⟨rfl, by omega, mrk2,
+                          false, ()) m_s2 ⟨rfl, by om, mrk2,
                             mstk_i, mclr_i, sstk2, mcl_i, mcf_i,
                             by rw [hsl1']; exact hb2, hblk2,
                             by rw [hsl1']; exact hsstk2, hm_2,
@@ -1115,7 +1130,7 @@ private theorem shrink_blk_cl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                   exact hhas8
                 ml_lets
                 exact hJ5 (open_i, slen_i, false, ()) m_i
-                  ⟨rfl, by omega, mrk_i, mstk_i, mclr_i, sstk_i,
+                  ⟨rfl, by om, mrk_i, mstk_i, mclr_i, sstk_i,
                     mcl_i, mcf_i, hb_i, hblk_i, hsstk_i, hm_i,
                     hop_i, hopl_i, h8_i, hcnt_i,
                     hcov_pref_step (fun _ _ h => h)
@@ -1130,26 +1145,26 @@ private theorem shrink_blk_cl_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                 rw [getElem?_getD_of_getElem 0#32
                   (hj := by rw [hlen0.lvl_len]; exact hov_lt) rfl
                   hov_nat.symm]
-                omega
+                om
               ml_lets
               exact hJ5 (open_i, slen_i, false, ()) m_i
-                ⟨rfl, by omega, mrk_i, mstk_i, mclr_i, sstk_i,
+                ⟨rfl, by om, mrk_i, mstk_i, mclr_i, sstk_i,
                   mcl_i, mcf_i, hb_i, hblk_i, hsstk_i, hm_i, hop_i,
                   hopl_i, h8_i, hcnt_i,
                   hcov_pref_step (fun _ _ h => h)
                     (fun _ _ h => h) (Or.inr (Or.inl hlz'))⟩
           · exfalso; change (ov.setWidth 64).ult
               (BitVec.ofNat 64 c.mv) = false at hov_oob
-            c0_cond hov_oob; have hcmv := c.hmv; omega
+            c0_cond hov_oob; have hcmv := c.hmv; om
         · change (ot != uip_in) = false at hot_eq_u
           c0_cond hot_eq_u; ml_lets
-          exact hJ5 (open_i, slen_i, false, ()) m_i ⟨rfl, by omega,
+          exact hJ5 (open_i, slen_i, false, ()) m_i ⟨rfl, by om,
             mrk_i, mstk_i, mclr_i, sstk_i, mcl_i, mcf_i, hb_i,
             hblk_i, hsstk_i, hm_i, hop_i, hopl_i, h8_i, hcnt_i,
             hcov_pref_step (fun _ _ h => h) (fun _ _ h => h)
               (Or.inl (by rw [huip_in_eq', hot_eq_u]))⟩
     · change i_bv.ult csz = false at hidone; c0_cond hidone
-      have hic : i_bv.toNat = csz.toNat := by omega
+      have hic : i_bv.toNat = csz.toNat := by om
       ml_lets; refine hJcl (open_i, slen_i, false, i_bv, ()) m_i
         ⟨mrk_i, mstk_i, mclr_i, sstk_i, mcl_i, mcf_i, hb_i, hblk_i,
           hsstk_i, hm_i, fun _ => ⟨hop_i, hopl_i, h8_i, hcnt_i,
@@ -1225,8 +1240,7 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
         · ml_lets; apply hJ_am
           exact ⟨mrk_c, mstk_c, mclr_c, sstk_c, mcl_c, mcf_c, hb_c, hsstk_c, hm_c,
             fun h => by cases hfi.symm.trans h⟩
-        · dsimp only at hnfi
-          obtain ⟨ht_te, ht_tc, huip_in_eq, huip_in_8, hzero_gap⟩ := hin hnfi
+        · obtain ⟨ht_te, ht_tc, huip_in_eq, huip_in_8, hzero_gap⟩ := hin hnfi
           clear hin; subst failed_in
           have ht_tl : t_in.toNat < s.trail_end := ht_te
           have huip_in_eq' : (s.trl[t_in.toNat]?.getD 0#32).toNat = uip_in.toNat :=
@@ -1235,20 +1249,20 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
             rw [← huip_in_eq']; exact hcore.trail_lits_lt _ ht_te
           have htc_zero : ∀ j, t_in.toNat + 1 ≤ j → j < min (t_c.toNat + 1) s.trail_end →
               (mrk_c[(s.trl[j]?.getD 0#32).toNat / 2]?.getD 0#8 &&& 8#8) = 0#8 :=
-            fun j hj1 hj2 => hzero_gap j (by omega) (by omega) (by omega)
+            fun j hj1 hj2 => hzero_gap j (by om) (by om) (by om)
           have htc_gap := trailCount8_eq_of_zero_range (trl := s.trl) (mrk := mrk_c)
-            (by omega : t_in.toNat + 1 ≤ min (t_c.toNat + 1) s.trail_end) htc_zero
+            (by om : t_in.toNat + 1 ≤ min (t_c.toNat + 1) s.trail_end) htc_zero
           have htc_nz := trailCount8_step_nz (trl := s.trl) (mrk := mrk_c)
             (n := t_in.toNat) (by rwa [huip_in_eq'])
-          have hcnt_in : trailCount8 s.trl mrk_c t_in.toNat ≤ open_c.toNat - 1 := by omega
+          have hcnt_in : trailCount8 s.trl mrk_c t_in.toNat ≤ open_c.toNat - 1 := by om
           ml_lets; ml_jnz; refine ⟨fun hop1 => ?_, fun hop_ne1 => ?_⟩
           · c0_cond hop1
             have hop1' : open_c.toNat = 1 := by rw [hop1]; rfl
-            have hcnt0 : trailCount8 s.trl mrk_c t_in.toNat = 0 := by omega
+            have hcnt0 : trailCount8 s.trl mrk_c t_in.toNat = 0 := by om
             ml_lets; apply hJ_am
             refine ⟨mrk_c, mstk_c, mclr_c, sstk_c, mcl_c, mcf_c, hb_c, hsstk_c, hm_c,
               fun _ _ => ⟨t_in.toNat, ht_te, huip_in_eq', huip_in_8,
-                (h8_c _ (by omega) huip_in_8).1, hblk_c, fun w hw hw8 => ?_⟩⟩
+                (h8_c _ (by om) huip_in_8).1, hblk_c, fun w hw hw8 => ?_⟩⟩
             obtain ⟨_, idx, hidx_te, hidx_v, hdisj⟩ := h8_c w hw hw8
             by_cases heq : idx = t_in.toNat
             · subst heq; left; simp only [Arg.val_var]; rw [← hidx_v, huip_in_eq']
@@ -1258,16 +1272,16 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
                 rw [hidx_v] at hz; exact hw8 hz
               · rcases hdisj with htc | hres
                 · exfalso
-                  have hz := hzero_gap idx (by omega) hidx_te htc
+                  have hz := hzero_gap idx (by om) hidx_te htc
                   rw [hidx_v] at hz; exact hw8 hz
-                · exact Or.inr ⟨idx, hidx_te, by omega, hidx_v, hres⟩
+                · exact Or.inr ⟨idx, hidx_te, by om, hidx_v, hres⟩
           · have hop_ge2 : 2 ≤ open_c.toNat := by
               by_cases h1 : open_c = 1#64
               · simp [h1] at hop_ne1
               · have h1v : (1#64 : BitVec 64).toNat = 1 := rfl
                 have hne : open_c.toNat ≠ 1 := fun h =>
                   h1 (BitVec.eq_of_toNat_eq (by rw [h, h1v]))
-                omega
+                om
             ml_lets; ml_jnz; refine ⟨fun ht0 => ?_, fun ht_ne0 => ?_⟩
             · ml_lets; apply hJ_am
               exact ⟨mrk_c, mstk_c, mclr_c, sstk_c, mcl_c, mcf_c, hb_c, hsstk_c, hm_c,
@@ -1276,7 +1290,7 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
               have ht_pos : 1 ≤ t_in.toNat := bv64_pos_of_ne0 ht_ne0
               let t_next := t_in - 1
               have ht_next : t_next.toNat = t_in.toNat - 1 := min_bv64_sub1 ht_pos
-              have hmin_tn : min (t_next.toNat + 1) s.trail_end = t_in.toNat := by omega
+              have hmin_tn : min (t_next.toNat + 1) s.trail_end = t_in.toNat := by om
               have hcnt_pre : trailCount8 s.trl mrk_c
                   (min (t_next.toNat + 1) s.trail_end) ≤ open_c.toNat - 1 := by
                 rwa [hmin_tn]
@@ -1292,14 +1306,14 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
                 · by_cases heq : idx = t_in.toNat
                   · exact Or.inr (Or.inr heq)
                   · by_cases hlt : idx < t_in.toNat
-                    · exact Or.inl (by omega)
+                    · exact Or.inl (by om)
                     · exfalso
-                      have hz := hzero_gap idx (by omega) hidx_te hle
+                      have hz := hzero_gap idx (by om) hidx_te hle
                       rw [hidx_v] at hz; exact hw8 hz
                 · exact Or.inr (Or.inl hres)
               have huip_v_rsn : ((uip_in >>> 1).setWidth 64).toNat < st_c.rsns.length := by
                 dsimp only [st_c, shrinkBlkSt]
-                rw [hlen0.rsns_len, bv_c0_zext32_64, bv32_lshr_1]; omega
+                rw [hlen0.rsns_len, bv_c0_zext32_64, bv32_lshr_1]; om
               ml_ld c0_load_arena_rsns (s := st_c) (i := (uip_in >>> 1).setWidth 64)
                 huip_v_rsn hm_c
               let rsn := s.rsns[(uip_in >>> 1).setWidth 64 |>.toNat]'huip_v_rsn
@@ -1309,7 +1323,7 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
               have hrsn_eq : rsn = s.rsns[(s.trl[t_in.toNat]?.getD 0#32).toNat / 2]?.getD
                   0xFFFFFFFF#32 := by
                 dsimp only [rsn]
-                rw [List.getElem?_eq_getElem (by rw [hlen0.rsns_len]; omega),
+                rw [List.getElem?_eq_getElem (by rw [hlen0.rsns_len]; om),
                   Option.getD_some]
                 congr 1
               ml_lets; ml_jnz; refine ⟨fun hrsn_ff => ?_, fun hrsn_ne => ?_⟩
@@ -1335,17 +1349,17 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
                       fun h => by cases hf'.symm.trans h⟩
                   · obtain ⟨hop2', hopl', h8', hcnt', hrc'⟩ := hok' hnf'
                     have hopm1 : (open' - 1).toNat = open'.toNat - 1 :=
-                      min_bv64_sub1 (by omega)
+                      min_bv64_sub1 (by om)
                     have hdec_m : (if (false : Bool) = true then 0 else
                         min t_next.toNat s.trail_end + 1) <
                         (if failed_c = true then 0 else min t_c.toNat s.trail_end + 1) := by
-                      simp only [hnfail, Bool.false_eq_true, ↓reduceIte]; omega
+                      simp only [hnfail, Bool.false_eq_true, ↓reduceIte]; om
                     subst failed'; ml_lets
                     refine hJm (if (false : Bool) = true then 0 else
                         min t_next.toNat s.trail_end + 1)
                       (open' - 1, slen', false, uip_in, t_next, ()) m' hdec_m
                       ⟨mrk', mstk', mclr', sstk', mcl', mcf', rfl, hb', hblk', hsstk', hm',
-                        fun _ => ⟨by omega, by omega, fun w hw hw8 => ?_, by omega⟩⟩
+                        fun _ => ⟨by om, by om, fun w hw hw8 => ?_, by om⟩⟩
                     obtain ⟨hl, idx, hidx_te, hidx_v, hdisj⟩ := h8' w hw hw8
                     refine ⟨hl, idx, hidx_te, hidx_v, ?_⟩
                     rcases hdisj with h1 | h2 | rfl
@@ -1370,13 +1384,13 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
                     obtain ⟨href, hng, hall_q⟩ := hrs
                     have hwf := hcore.arena.refs_wf _ href
                     have hbd : rsn.toNat + 3 + arenaClauseSize s rsn.toNat ≤ s.arena_len :=
-                      by have := hwf.2.2.1; have := hwf.2.2.2.1; rw [hrsn_eq]; omega
+                      by have := hwf.2.2.1; have := hwf.2.2.2.1; rw [hrsn_eq]; om
                     have hbd_arr : rsn.toNat + 3 + arenaClauseSize s rsn.toNat ≤
                         s.arena.length := by
-                      rw [hlen0.arena_len_arr]; have := hlen0.arena_len_le; omega
+                      rw [hlen0.arena_len_arr]; have := hlen0.arena_len_le; om
                     have hsz_ge3 : 3 ≤ arenaClauseSize s rsn.toNat := by
                       rw [hrsn_eq]; exact hwf.2.1
-                    have hr3_le : rsn.toNat + 3 ≤ s.arena_len := by omega
+                    have hr3_le : rsn.toNat + 3 ≤ s.arena_len := by om
                     have har_cap := c.harena; unfold dimacsBound at har_cap
                     have hal_le := hlen0.arena_len_le
                     ml_ld load_arena_len hm_c
@@ -1384,9 +1398,9 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
                     · exfalso
                       change (BitVec.ofNat 64 s.arena_len).ult (rsn.setWidth 64 + 3) = true
                         at hoob1
-                      exact absurd (bv64_lt_zext32_add3 (by omega) rsn hoob1) (by omega)
+                      exact absurd (bv64_lt_zext32_add3 (by om) rsn hoob1) (by om)
                     · have hrs2_s : (rsn.setWidth 64 + 2).toNat < s.arena.length := by
-                        rw [hlen0.arena_len_arr, bv64_zext32_add2]; omega
+                        rw [hlen0.arena_len_arr, bv64_zext32_add2]; om
                       have hrs2_l : (rsn.setWidth 64 + 2).toNat < st_c.arena.length := hrs2_s
                       ml_ld c0_load_arena_arena (s := st_c) (i := rsn.setWidth 64 + 2)
                         hrs2_l hm_c
@@ -1398,14 +1412,14 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
                           (hj := hrs2_s) rfl hidx2.symm).symm
                       ml_lets; ml_jnz; refine ⟨fun hsz_bad => ?_, fun hsz_ok => ?_⟩
                       · exfalso; change csz.ult 3#32 = true at hsz_bad
-                        c0_cond hsz_bad; omega
+                        c0_cond hsz_bad; om
                       · ml_ld load_arena_len hm_c
                         ml_lets; ml_jnz; refine ⟨fun hoob2 => ?_, fun hin2 => ?_⟩
                         · exfalso
                           change (BitVec.ofNat 64 s.arena_len).ult
                             (rsn.setWidth 64 + 3 + csz.setWidth 64) = true at hoob2
-                          exact absurd (bv64_lt_zext32_add3_add (by omega) rsn csz hoob2)
-                            (by omega)
+                          exact absurd (bv64_lt_zext32_add3_add (by om) rsn csz hoob2)
+                            (by om)
                         · ml_lets
                           refine wp_join_group (ts := [i64, i64, .bool, i32])
                               (fun (open', slen', failed', _) m' =>
@@ -1416,7 +1430,7 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
                             exact FC.Ext.wp_congr_expr rfl
                               (shrink_blk_cl_loop_wp hMl hMm hcore hbeg_end hend_tl htl_mv
                                 hblk_lt hb_c hblk_c hsstk_c hm_c ht_te ht_next huip_in_eq'
-                                (h8_c _ (by omega) huip_in_8).1 hop_ge2 hop_le hcnt_pre h8_pre
+                                (h8_c _ (by om) huip_in_8).1 hop_ge2 hop_le hcnt_pre h8_pre
                                 hrsn_eq hrsn_ne' hcl_b' href hng hall_q hbd_arr hcsz_nat hJcl)
       · intro J_in hJ_in
         refine wp_loop_group (ts := [i64]) (fun ni (t', ()) m_in =>
@@ -1434,7 +1448,7 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
           · c0_cond hlt
             have ht_te : t'.toNat < s.trail_end := by
               dsimp only [st_c, shrinkBlkSt] at hlt
-              have := hlen0.trail_end_le; omega
+              have := hlen0.trail_end_le; om
             have htr_ls : t'.toNat < s.trl.length := by
               rw [hlen0.trl_len]; exact lt_of_lt_of_le ht_te hlen0.trail_end_le
             ml_ld c0_load_arena_trl (s := st_c) (i := t')
@@ -1444,7 +1458,7 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
               have := hcore.trail_lits_lt t'.toNat ht_te
               dsimp only [lit]
               rwa [List.getElem?_eq_getElem htr_ls, Option.getD_some] at this
-            have hv_lt : (lit >>> 1).toNat < c.mv := by rw [bv32_lshr_1]; omega
+            have hv_lt : (lit >>> 1).toNat < c.mv := by rw [bv32_lshr_1]; om
             have hv_mrk_l : ((lit >>> 1).setWidth 64).toNat < st_c.mrk.length := by
               dsimp only [st_c, shrinkBlkSt]
               rw [hb_c.mrk_len, bv_c0_zext32_64]; exact hv_lt
@@ -1471,17 +1485,17 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
                 have htm1 : (t' - 1).toNat = t'.toNat - 1 := min_bv64_sub1 ht_pos
                 have hdec_i : (if s.trail_end ≤ (t' - 1).toNat then 0 else
                     (t' - 1).toNat) < if s.trail_end ≤ t'.toNat then 0 else t'.toNat := by
-                  simp only [show ¬ s.trail_end ≤ t'.toNat by omega,
-                    show ¬ s.trail_end ≤ (t' - 1).toNat by omega, ↓reduceIte]; omega
+                  simp only [show ¬ s.trail_end ≤ t'.toNat by om,
+                    show ¬ s.trail_end ≤ (t' - 1).toNat by om, ↓reduceIte]; om
                 ml_lets
                 refine hJi (if s.trail_end ≤ (t' - 1).toNat then 0 else (t' - 1).toNat)
-                  (t' - 1, ()) m_c hdec_i ⟨rfl, rfl, by omega, fun j hj1 hj2 hj3 => ?_⟩
+                  (t' - 1, ()) m_c hdec_i ⟨rfl, rfl, by om, fun j hj1 hj2 hj3 => ?_⟩
                 by_cases hjt : j = t'.toNat
                 · subst j
                   rwa [List.getElem?_eq_getElem htr_ls, Option.getD_some]
-                · exact hgap j (by omega) hj2 hj3
+                · exact hgap j (by om) hj2 hj3
         · intro Ji hJi; ml_lets; exact hJi (if s.trail_end ≤ t_c.toNat then 0 else t_c.toNat)
-            (t_c, ()) m_c ⟨rfl, rfl, le_refl _, fun _ h1 _ h2 => by omega⟩
+            (t_c, ()) m_c ⟨rfl, rfl, le_refl _, fun _ h1 _ h2 => by om⟩
   · exact fun Jm hJm => by
       ml_lets
       have hop0 : (end_b - beg).toNat = end_b.toNat - beg.toNat :=
@@ -1489,7 +1503,7 @@ private theorem shrink_blk_main_wp {Γ : Env} {Q : Post []} {X : XPost}
       refine hJm (if (false : Bool) = true then 0 else min max_tr.toNat s.trail_end + 1)
         (end_b - beg, slen_bv, false, 0xFFFFFFFF#32, max_tr, ()) m1
         ⟨mrk1, s.min_stk, s.min_clr, sstk1, s.min_clr_len, s.min_clr_full, rfl, hb1,
-          hblk_k, hsstk_k, hm1, fun _ => ⟨by omega, by omega, fun w hw hw8 => ?_,
+          hblk_k, hsstk_k, hm1, fun _ => ⟨by om, by om, fun w hw hw8 => ?_,
             by rw [hop0, ← hsl_eq]; exact hcnt_k⟩⟩
       obtain ⟨j, hj1, hj2, hjv⟩ := h8_k w hw hw8
       have hsp := hblk_spec j hj1 hj2
@@ -1523,7 +1537,7 @@ public theorem plain_shrink_blk_wp (Γ : Env)
   let keep0 := ((s.tmp.take s.tmp_len).filter (· ≠ 0xFFFFFFFF#32)).map BitVec.toNat
   have hblk_lt : ∀ j, beg.toNat ≤ j → j < end_b.toNat →
       (s.tmp[j]?.getD 0#32).toNat / 2 < c.mv := fun j hj1 hj2 => by
-    have := (hblk_spec j hj1 hj2).1; omega
+    have := (hblk_spec j hj1 hj2).1; om
   refine wp_loop_group (ts := [i64, i64]) (fun n (slen_bv, k_bv, ()) m1 =>
       ∃ (mrk1 : List (BitVec 8)) (sstk1 : List (BitVec 32)),
         n = end_b.toNat - k_bv.toNat ∧ beg.toNat ≤ k_bv.toNat ∧ k_bv.toNat ≤ end_b.toNat ∧
@@ -1545,12 +1559,12 @@ public theorem plain_shrink_blk_wp (Γ : Env)
       have hmrk_len : mrk1.length = c.mv := hb1.mrk_len
       have hsstk_len : sstk1.length = c.mv := hb1.sstk_len
       have hsl_le : slen_bv.toNat ≤ c.mv := hb1.slen_le
-      have hk_tmp : k_bv.toNat < s.tmp.length := by rw [hlen0.tmp_len_arr]; omega
+      have hk_tmp : k_bv.toNat < s.tmp.length := by rw [hlen0.tmp_len_arr]; om
       have hv_lt : (s.tmp[k_bv.toNat]?.getD 0#32).toNat / 2 < c.mv :=
         hblk_lt k_bv.toNat hbk1 hult
       ml_ld c0_load_arena_tmp (s := shrinkBlkSt s s.tmp mrk1 s.min_stk s.min_clr s.min_clr_len
         s.min_clr_full sstk1) (i := k_bv)
-        (by dsimp only [shrinkBlkSt]; rw [hlen0.tmp_len_arr]; omega) hm1
+        (by dsimp only [shrinkBlkSt]; rw [hlen0.tmp_len_arr]; om) hm1
       let lit := s.tmp[k_bv.toNat]'hk_tmp
       let v := lit >>> 1
       have hv_nat : v.toNat = (s.tmp[k_bv.toNat]?.getD 0#32).toNat / 2 := by
@@ -1579,7 +1593,7 @@ public theorem plain_shrink_blk_wp (Γ : Env)
         exact hm_s1
       have hsl_stk : slen_bv.toNat < (shrinkBlkSt s s.tmp mrk2 s.min_stk s.min_clr s.min_clr_len
           s.min_clr_full sstk1).heur.shrink_stk.length := by
-        dsimp only [shrinkBlkSt]; rw [hsstk_len]; omega
+        dsimp only [shrinkBlkSt]; rw [hsstk_len]; om
       ml_st m_s2, hm_s2 := c0_store_arena_shrink_stk (s := shrinkBlkSt s s.tmp mrk2 s.min_stk
         s.min_clr s.min_clr_len s.min_clr_full sstk1) (i := slen_bv) v hsl_stk hm_s1'
       ml_lets
@@ -1595,46 +1609,46 @@ public theorem plain_shrink_blk_wp (Γ : Env)
         ⟨hmin2.mrk_dom, hmin2.clr_cov, hmin2.rem_sound⟩
       obtain ⟨hmono2, hmono8⟩ := shrink_set_bit8_monos hmrk_len hv_lt'
       have hm2_v : (mrk2[v.toNat]?.getD 0#8 &&& 8#8) ≠ 0#8 := by
-        dsimp only [mrk2]; rw [List.getElem?_set_self (by omega), Option.getD_some]
+        dsimp only [mrk2]; rw [List.getElem?_set_self (by om), Option.getD_some]
         exact bv8_and8_of_or8 _
       have hb2 : ShrinkBaseInv c F0 s mrk2 s.min_stk s.min_clr s.min_clr_len s.min_clr_full
           sstk2 (slen_bv.toNat + 1) keep0 := by
         refine ⟨by simp [mrk2, hb1.mrk_len], hb1.mstk_len, hb1.mclr_len, hb1.mcl_le,
-          by simp [sstk2, hb1.sstk_len], by omega, hmin2',
+          by simp [sstk2, hb1.sstk_len], by om, hmin2',
           fun w hw h2 => hmono2 w hw (hb1.mono2 w hw h2), fun w hw h8w => ?_, fun j hj => ?_⟩
         · by_cases hwe : w = v.toNat
-          · subst w; refine ⟨slen_bv.toNat, by omega, ?_⟩
-            dsimp only [sstk2]; rw [List.getElem?_set_self (by omega), Option.getD_some]
+          · subst w; refine ⟨slen_bv.toNat, by om, ?_⟩
+            dsimp only [sstk2]; rw [List.getElem?_set_self (by om), Option.getD_some]
           · dsimp only [mrk2] at h8w; rw [List.getElem?_set_ne (Ne.symm hwe)] at h8w
             obtain ⟨j, hj, hje⟩ := hb1.bit8_sstk w hw h8w
-            refine ⟨j, by omega, ?_⟩
-            dsimp only [sstk2]; rwa [List.getElem?_set_ne (by omega)]
+            refine ⟨j, by om, ?_⟩
+            dsimp only [sstk2]; rwa [List.getElem?_set_ne (by om)]
         · dsimp only [sstk2]; by_cases hjs : j = slen_bv.toNat
-          · subst j; rw [List.getElem?_set_self (by omega), Option.getD_some]; exact hv_lt'
-          · rw [List.getElem?_set_ne (Ne.symm hjs)]; exact hb1.sstk_lt j (by omega)
-      have hsl1 : (slen_bv + 1).toNat = slen_bv.toNat + 1 := min_bv64_add1 (by omega)
-      have hk1 : (k_bv + 1).toNat = k_bv.toNat + 1 := min_bv64_add1 (by omega)
-      refine hJ1 (end_b.toNat - (k_bv + 1).toNat) (slen_bv + 1, k_bv + 1, ()) _ (by omega)
-        ⟨mrk2, sstk2, rfl, by omega, by omega, by rw [hsl1, hk1]; omega, by rw [hsl1]; exact hb2,
+          · subst j; rw [List.getElem?_set_self (by om), Option.getD_some]; exact hv_lt'
+          · rw [List.getElem?_set_ne (Ne.symm hjs)]; exact hb1.sstk_lt j (by om)
+      have hsl1 : (slen_bv + 1).toNat = slen_bv.toNat + 1 := min_bv64_add1 (by om)
+      have hk1 : (k_bv + 1).toNat = k_bv.toNat + 1 := min_bv64_add1 (by om)
+      refine hJ1 (end_b.toNat - (k_bv + 1).toNat) (slen_bv + 1, k_bv + 1, ()) _ (by om)
+        ⟨mrk2, sstk2, rfl, by om, by om, by rw [hsl1, hk1]; om, by rw [hsl1]; exact hb2,
           fun j hj1 hj2 => ?_, fun j hj => ?_, fun w hw h8w => ?_, ?_, hm_s2'⟩
       · rw [hk1] at hj2; by_cases hjk : j = k_bv.toNat
         · subst j; rwa [← hv_nat]
-        · exact hmono8 _ (hblk_lt j hj1 (by omega)) (hblk_k j hj1 (by omega))
+        · exact hmono8 _ (hblk_lt j hj1 (by om)) (hblk_k j hj1 (by om))
       · rw [hsl1] at hj; dsimp only [sstk2]; by_cases hjs : j = slen_bv.toNat
-        · subst j; rw [List.getElem?_set_self (by omega), Option.getD_some]; exact hm2_v
+        · subst j; rw [List.getElem?_set_self (by om), Option.getD_some]; exact hm2_v
         · rw [List.getElem?_set_ne (Ne.symm hjs)]
-          exact hmono8 _ (hb1.sstk_lt j (by omega)) (hsstk_k j (by omega))
+          exact hmono8 _ (hb1.sstk_lt j (by om)) (hsstk_k j (by om))
       · rw [hk1]; by_cases hwe : w = v.toNat
-        · subst w; exact ⟨k_bv.toNat, hbk1, by omega, hv_nat.symm⟩
+        · subst w; exact ⟨k_bv.toNat, hbk1, by om, hv_nat.symm⟩
         · dsimp only [mrk2] at h8w; rw [List.getElem?_set_ne (Ne.symm hwe)] at h8w
-          obtain ⟨j, hj1, hj2, hjv⟩ := h8_k w hw h8w; exact ⟨j, hj1, by omega, hjv⟩
+          obtain ⟨j, hj1, hj2, hjv⟩ := h8_k w hw h8w; exact ⟨j, hj1, by om, hjv⟩
       · rw [hsl1]
         have htl := trailCount8_set_bit8_le (trl := s.trl) (mrk := mrk1)
-          (fun i j hi hj heq => hcore.trail_vars_nodup i j (by omega) (by omega) heq)
+          (fun i j hi hj heq => hcore.trail_vars_nodup i j (by om) (by om) heq)
           v.toNat (min (max_tr.toNat + 1) s.trail_end) (Nat.min_le_right _ _)
-        dsimp only [mrk2]; omega
+        dsimp only [mrk2]; om
     · c0_cond hdone
-      have hk_end : k_bv = end_b := BitVec.eq_of_toNat_eq (by omega)
+      have hk_end : k_bv = end_b := BitVec.eq_of_toNat_eq (by om)
       subst k_bv
       let AfterInv := ShrinkAfterInv c F0 s blvl beg.toNat end_b.toNat keep0 R
       refine wp_join_group (ts := [i64, i64, .bool, i32, i64]) AfterInv ?_ ?_
@@ -1649,10 +1663,10 @@ public theorem plain_shrink_blk_wp (Γ : Env)
       s.heur.shrink_stk, rfl, le_refl _, le_of_lt hbeg_end, by simp, ⟨hlen0.mrk_len,
       hlen0.min_stk_len, hlen0.min_clr_len_arr, hlen0.min_clr_len_le, hlen0.heur_ok.shrink_stk_len,
       Nat.zero_le _, hmin0, fun _ _ h => h, fun w hw h8 => absurd (hno8_0 w hw) h8, fun _ h => by
-      simp at h⟩, fun _ h1 h2 => by omega, fun _ h => by simp at h, fun w hw h8 =>
+      simp at h⟩, fun _ h1 h2 => by om, fun _ h => by simp at h, fun w hw h8 =>
       absurd (hno8_0 w hw) h8, ⟨by
         rw [trailCount8_zero_of_all_zero (lim := s.trail_end) (fun i hi => by
-          have := hcore.trail_lits_lt i hi; omega) hno8_0 _ (Nat.min_le_right _ _)]
+          have := hcore.trail_lits_lt i hi; om) hno8_0 _ (Nat.min_le_right _ _)]
         exact Nat.zero_le _, hm⟩⟩
 
 end LeanQbe.T.Examples.Kissat.Plain

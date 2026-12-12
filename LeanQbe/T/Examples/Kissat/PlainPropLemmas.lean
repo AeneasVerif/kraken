@@ -1,8 +1,10 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.PlainPropLemmas1
+import LeanQbe.T.Examples.Kissat.PlainStepTactics
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
 
 /-!
 # Kissat `D-Plain` BCP `Func.wp` Proofs (Part 2)
@@ -20,66 +22,34 @@ open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step LeanQbe.T.ProofUtil
   LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Kissat Kraken.Bedrock2.Test
 open scoped PlainPropTactics LeanQbe.T.FC.Ext
 
-private meta partial def ppIsArithProp (ty : Lean.Expr) : Bool :=
-  let ty := ty.consumeMData
-  if ty.isForall then
-    ty.bindingBody!.consumeMData.isConstOf ``False && ppIsArithProp ty.bindingDomain!
-  else
-    match ty.getAppFn.consumeMData.constName? with
-    | some ``LT.lt | some ``LE.le | some ``GT.gt | some ``GE.ge
-    | some ``Dvd.dvd | some ``False => true
-    | some ``Not => ty.getAppNumArgs == 1 && ppIsArithProp ty.appArg!
-    | some ``And | some ``Or | some ``Iff =>
-      ty.getAppNumArgs == 2 && (ppIsArithProp (ty.getArg! 0) || ppIsArithProp (ty.getArg! 1))
-    | some ``Eq | some ``Ne =>
-      if ty.getAppNumArgs == 3 then
-        match (ty.getArg! 0).consumeMData.getAppFn.consumeMData.constName? with
-        | some ``Nat | some ``Int | some ``Fin => true
-        | _ => false
-      else true
-    | _ => false
+local syntax (name := tacPpUnmdata) "pp_unmdata" : tactic
+@[local tactic tacPpUnmdata]
+private meta def elabPpUnm : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phNormAll
 
-private meta def ppSlimOmega (g0 : Lean.MVarId) (dropLetVals : Bool) :
-    Lean.Meta.MetaM Lean.MVarId := do
-  let (toClear, letVals) ← g0.withContext do
-    let mut toClear : Array Lean.FVarId := #[]
-    let mut letVals : Array Lean.FVarId := #[]
-    for d? in (← Lean.getLCtx).decls do
-      let some d := d? | continue
-      if d.isAuxDecl || d.isImplementationDetail then continue
-      if d.isLet then
-        if !d.type.isConstOf ``Nat && !d.type.isConstOf ``Int then
-          toClear := toClear.push d.fvarId
-          if dropLetVals then letVals := letVals.push d.fvarId
-      else if ← Lean.Meta.isProp d.type then
-        let dty ← Lean.instantiateMVars d.type
-        if !ppIsArithProp dty then
-          toClear := toClear.push d.fvarId
-      else if dropLetVals then
-        toClear := toClear.push d.fvarId
-    pure (toClear, letVals)
-  let mut g ← g0.tryClearMany toClear
-  if dropLetVals then
-    for fid in letVals do
-      if (← g.withContext do pure ((← Lean.getLCtx).find? fid).isSome) then
-        try g ← g.clearValue fid catch _ => pure ()
-  return g
+local syntax (name := tacPLets) "p_lets" : tactic
+@[local tactic tacPLets]
+private meta def elabPLets : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunPureLets
 
-local elab "p_omega" : tactic => do
-  let g0 ← Lean.Elab.Tactic.getMainGoal
-  let s ← Lean.saveState
-  let tryWith (drop : Bool) : Lean.Elab.Tactic.TacticM Bool := do
-    try
-      let g ← ppSlimOmega g0 drop
-      Lean.Elab.Tactic.setGoals [g]
-      Lean.Elab.Tactic.evalTactic (← `(tactic| omega))
-      pure (← Lean.Elab.Tactic.getUnsolvedGoals).isEmpty
-    catch _ => pure false
-  if ← tryWith true then return
-  s.restore
-  if ← tryWith false then return
-  s.restore
-  Lean.Elab.Tactic.evalTactic (← `(tactic| omega))
+local syntax (name := tacPpStep) "pp_step" : tactic
+@[local tactic tacPpStep]
+private meta def elabPpStep : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunStep
+
+local syntax (name := tacPpSteps) "pp_steps" : tactic
+@[local tactic tacPpSteps]
+private meta def elabPpSteps : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunStepsSoft
+
+local syntax (name := tacPOmega) "p_omega" : tactic
+@[local tactic tacPOmega]
+private meta def elabPOm : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunOmega
+
+@[local tactic LeanQbe.T.C0Step.tacticC0_bound]
+private meta def elabBound : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunBound
+
+local syntax (name := tacC0Call) (priority := high) "c0_call" term : tactic
+@[local tactic tacC0Call]
+private meta def elabCall : Lean.Elab.Tactic.Tactic
+  | `(tactic| c0_call $h:term) => PlainHeurTactics.phRunCall h
+  | _ => Lean.Elab.throwUnsupportedSyntax
 
 /-! ## 1. Framing masks & `plain_propagate` `Func.wp` proof -/
 
@@ -272,95 +242,9 @@ public theorem plain_propagate_wp (Γ : Env)
   have hx := x.isLt
   rw [bv64_add1_toNat (by rw [bv64_shl1_nat]; p_omega), bv64_shl1_nat]
 
-private meta def ppPickLems (isLoad : Bool) (ty : Lean.Expr) : List Lean.Name :=
-  let has (s : String) : Bool :=
-    (ty.find? fun e => match e with | .const (.str _ t) _ => t == s | _ => false).isSome
-  let mk (ss : List String) : List Lean.Name := ss.map (`LeanQbe.T.Examples.Kissat.Plain).str
-  if has "pWstk" then mk [if isLoad then "c0_load_arena_wstk" else "c0_store_arena_wstk"]
-  else if has "pArena" then mk [if isLoad then "c0_load_arena_arena" else "c0_store_arena_arena"]
-  else if has "pVals" then if isLoad then mk ["c0_load_arena_vals"] else []
-  else if has "pWvec" then mk [if isLoad then "c0_load_arena_wvec" else "c0_store_arena_wvec"]
-  else if isLoad then
-    mk ["load_arena_len", "load_arena_search_ticks", "load_arena_wusable", "load_arena_values",
-        "load_arena_watch_vec", "load_arena_arena_ptr", "load_arena_watch_stk", "load_arena_mv"]
-  else
-    mk ["store_arena_search_ticks", "store_arena_wusable", "store_arena_oom",
-        "store_arena_confl_type", "store_arena_confl_ref", "store_arena_confl_lit0",
-        "store_arena_confl_lit1"]
-
-private meta def ppCloseTac (g : Lean.MVarId) (tac : Lean.TSyntax `tactic) :
-    Lean.Elab.Tactic.TacticM Bool := do
-  let s ← Lean.saveState
-  Lean.Elab.Tactic.setGoals [g]
-  try
-    Lean.Elab.Tactic.evalTactic tac
-    if (← Lean.Elab.Tactic.getUnsolvedGoals).isEmpty then return true
-    s.restore; return false
-  catch _ => s.restore; return false
-
-private meta def ppSimpWith (g : Lean.MVarId) (nms : Array Lean.Name)
-    (inv : Array Lean.Name := #[]) (withRed : Bool := false) :
-    Lean.Meta.MetaM (Option Lean.MVarId) :=
-  g.withContext do
-    let mut thms : Lean.Meta.SimpTheorems := {}
-    for c in nms do thms ← thms.addConst c
-    for c in inv do thms ← thms.addConst c (post := true) (inv := true)
-    let ctx ← Lean.Meta.Simp.mkContext (config := { failIfUnchanged := false, zeta := false })
-      (simpTheorems := #[thms])
-    let simprocs ← if withRed then do
-      let sp ← ({} : Lean.Meta.Simp.Simprocs).add ``Nat.reduceMod true
-      let sp ← sp.add ``BitVec.reduceToNat true
-      pure #[sp]
-    else pure #[]
-    let (res?, _) ← Lean.Meta.simpGoal g ctx (simprocs := simprocs) (simplifyTarget := true)
-    return res?.map (·.2)
-
-private meta def ppBvSimpNames : Array Lean.Name := #[
-  ``bv_c0_zext32_64, ``bv32_xor_1, ``bv64_shl1_nat, ``bv64_shl1_add1_nat,
-  ``BitVec.toNat_add, ``BitVec.toNat_ofNat]
-
-private meta def ppSolveSub (sub : List Lean.MVarId) : Lean.Elab.Tactic.TacticM Bool := do
-  for g in sub do
-    if (← Lean.instantiateMVars (← g.getType)).isAppOf ``Std.ExtHashMap.sep then
-      let ok ← Lean.Meta.withReducible do
-        if (← g.assumptionCore) then return true
-        ppCloseTac g (← `(tactic| c0_frame))
-      if !ok then return false
-  for g in sub do
-    if ← g.isAssigned then continue
-    if ← Lean.Meta.isProp (← g.getType) then
-      if (← g.assumptionCore) then continue
-      if ← (try g.refl; pure true catch _ => pure false) then continue
-      let g ← ppSlimOmega g false
-      let some g ← ppSimpWith g #[``List.length_set] | continue
-      if (← g.assumptionCore) then continue
-      if ← ppCloseTac g (← `(tactic| p_omega)) then continue
-      let some g ← ppSimpWith g ppBvSimpNames #[``BitVec.ofNat_eq_ofNat] (withRed := true)
-        | continue
-      if ← ppCloseTac g (← `(tactic| p_omega)) then continue
-      return false
-  for g in sub do
-    if !(← g.isAssigned) then return false
-  return true
-
-local elab "pp_head_steps" : tactic => do
-  let prev ← FC.HeadCore.headMemSolverRef.get
-  FC.HeadCore.headMemSolverRef.set fun isLoad hmv _ _ => do
-    let dctx ← Lean.Meta.Simp.mkContext (config := { zeta := false, failIfUnchanged := false })
-    let (some hmv, _) ← Lean.Meta.dsimpGoal hmv dctx (simplifyTarget := true) | return .ok ()
-    let ty ← Lean.instantiateMVars (← hmv.getType)
-    for nm in ppPickLems isLoad ty do
-      let s ← Lean.saveState
-      let ok ← try
-        let sub ← Lean.Meta.withReducible <|
-          hmv.apply (← Lean.Meta.mkConstWithFreshMVarLevels nm)
-        ppSolveSub sub
-      catch _ => pure false
-      if ok then return .ok ()
-      s.restore
-    return .error s!"pp_head_steps: solveMem failed on {← Lean.Meta.ppExpr ty}"
-  try FC.HeadCore.headSteps { unrollGroup := false, pruneJnz := false } 10000
-  finally FC.HeadCore.headMemSolverRef.set prev
+local syntax (name := tacPpHeadSteps) "pp_head_steps" : tactic
+@[local tactic tacPpHeadSteps]
+private meta def elabPpHead : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunToGroupNp
 
 private theorem propLit_finish {c : PlainCfg} {F0 : CNF Nat} {s st : PlainState}
     {not_lit : BitVec 32} {off_v p_v q_v end_v q_c : BitVec 64} {confl_v : Bool}
@@ -867,6 +751,7 @@ private theorem propLit_js2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         st1.arena[cref.toNat + 4]? = some not_lit ∧ (PlainMem c st1 ⋆ R) mj) ?_ ?_
     · rintro _ ⟨other, ⟨⟩⟩ mj ⟨st1, hpi1, hoom1, halen1, hcr_ref1, hng1, hcsz1,
         har3, har4, hmj⟩
+      clear st_t hlen_t hng_t hnw_t hsw_t hag_t
       have haren1 := hpi1.len.arena_len_arr; have halen1_le := hpi1.len.arena_len_le
       have hvals1 := hpi1.len.vals_len; have hwstk1 := hpi1.len.wstk_len_arr
       have hwvec1 := hpi1.len.wvec_len
@@ -897,7 +782,7 @@ private theorem propLit_js2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           intro hfind_bad
           have hunit := propLit_hunit hpi1.nw hcr_ref1 hng1 (by p_omega) har3 har4
             hpi1.not_f hfind_bad
-          refine wp_jnz_of (fun hc => by simp at hc) (fun _ => ?_); pp_head_steps
+          p_lets; refine wp_jnz_of (fun hc => by simp at hc) (fun _ => ?_); pp_head_steps
           · -- `ov < 0`: large clause conflict (`confl_type = 2`) & break
             have hov_f := propLit_vals_neg hpi1.nw hother_lt (by p_omega) hc
             have ⟨hpi_c, hcf_c⟩ := propLit_large_confl hpi1 hnot_lt hq_le hq1_nat hq2_nat
@@ -985,28 +870,47 @@ private theorem propLit_js2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               fun _ => ⟨hw0_ne_ff, hcr_ne_ff⟩, hm3,
               fun pok wvec' wstk' wlen' wu' wsort' m_p hlen_p hlay_p hpres_o hpok_t
                 hpok_f hm_p => ?_⟩
-            let st4 : PlainState :=
+            obtain ⟨st4, hst4⟩ : ∃ st4 : PlainState, st4 =
               { st3 with
                 wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu',
-                heur := { st3.heur with wsort := wsort' } }
-            change (PlainMem c st4 ⋆ R) m_p at hm_p
-            have hnw4 : PlainCoreInv c F0 (withEmptyWatches c st4) :=
-              plainCoreInv_nw_congr hnw3 hlen_p rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                heur := { st3.heur with wsort := wsort' } } := ⟨_, rfl⟩
+            have hnw4 : PlainCoreInv c F0 (withEmptyWatches c st4) := by
+              rw [hst4]; exact plainCoreInv_nw_congr hnw3 hlen_p rfl rfl rfl rfl rfl rfl rfl rfl rfl
+            have hrefs4 : arenaClauseRefs st4 = arenaClauseRefs st3 := by rw [hst4]; rfl
+            have har4_eq : st4.arena = ((st1.arena.set (cref.toNat + 1) (BitVec.ofNat 32 r)).set
+                (cref.toNat + 4) repl).set (cref.toNat + 3 + r) not_lit := by rw [hst4]
+            have hal4_eq : st4.arena_len = st1.arena_len := by rw [hst4]
+            have hsz4_eq : arenaClauseSize st4 cref.toNat = arenaClauseSize st3 cref.toNat := by
+              unfold arenaClauseSize; rw [hst4]
+            have htrl4 : TrailExt s st4 := by rw [hst4]; exact hpi1.tr.congr rfl rfl rfl
+            have hrel4 : st4.heur.rel_trigger = s.heur.rel_trigger := by
+              rw [hst4]; exact hpi1.rel
+            have hnot4 : st4.vals[not_lit.toNat]?.getD 0#8 = 0xFF#8 := by
+              rw [hst4]; exact hpi1.not_f
+            have hoom4 : st4.oom = 0#64 := by rw [hst4]; exact hoom1
+            have hag4 : AgreesExcept (propLitMask s.heur) s st4 := by
+              rw [hst4]
+              exact hpi1.ag.update (fun t => { t with
+                arena := st3.arena, wvec := wvec', wstk := wstk', wlen := wlen',
+                wusable := wu', heur := { st3.heur with wsort := wsort' } })
+            rw [← hst4] at hlen_p hlay_p hpres_o hpok_t hpok_f hm_p
+            clear hst4
             have hwlen4_le : st4.wlen ≤ c.wcap := hlen_p.wlen_le
             have hwvec'_len : st4.wvec.length = 4 * c.mv := hlen_p.wvec_len
             have hwstk'_len : st4.wstk.length = c.wcap := hlen_p.wstk_len_arr
-            have hst3_alen : st3.arena.length = c.arena_cap := hlen3.arena_len_arr
             have hst4_alen : st4.arena.length = c.arena_cap := hlen_p.arena_len_arr
             have ⟨hoff4_bd, hoff4_nat, hp4_nat, hq4_nat, hend4_nat, hq4_1, hq4_2,
                 hsw4'⟩ := propLit_b1_after_push (st4 := st4) hidx0 hnot_lt hlen_p hlay_p
-              hsw3 rfl hrepl_lt hrepl_ne_not hcr_lt hcr_ref3 hp2_nat hq_le hpres_o
+              hsw3 hrefs4 hrepl_lt hrepl_ne_not hcr_lt hcr_ref3 hp2_nat hq_le hpres_o
               (fun ht => by
                 obtain ⟨_, _, hsz, hpre, hw0, hw1⟩ := hpok_t ht
                 exact ⟨hsz, hpre, hw0, hw1 rfl⟩)
               (fun hf => (hpok_f hf).1 hrepl_lt)
-            let off4_v : BitVec 64 := (st4.wvec[((lit ^^^ (1 : BitVec 32)).setWidth 64 <<<
-              (1 : BitVec 64)).toNat]'(by p_omega)).setWidth 64
-            let q4_v := off4_v + (q_v - off_v)
+            have hcr_ref4 : cref.toNat ∈ arenaClauseRefs st4 := hrefs4 ▸ hcr_ref3
+            have hsz4_st1 : arenaClauseSize st4 cref.toNat = arenaClauseSize st1 cref.toNat :=
+              hsz4_eq.trans hcsz3
+            clear st3 hlen3 hnw3 hsw3 hm3 hrefs4 hsz4_eq hcsz3 hcr_ref3
+              hpok_t hpok_f hpres_o hlay_p
             have hoff4_bd' : watchOff st4 not_lit.toNat +
                 (end_v.toNat - off_v.toNat) ≤ st4.wlen := hoff4_bd
             have hq4_nat_raw : ((st4.wvec[((lit ^^^ (1 : BitVec 32)).setWidth 64 <<<
@@ -1016,15 +920,14 @@ private theorem propLit_js2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             have hq4_1_raw : ((st4.wvec[((lit ^^^ (1 : BitVec 32)).setWidth 64 <<<
                 (1 : Nat)).toNat]'(by rw [bv64_shl1_nat, bv32_xor_1]; p_omega)).setWidth 64 +
                 (q_v - off_v) + (1 : BitVec 64)).toNat =
-                watchOff st4 not_lit.toNat + (q_v.toNat - off_v.toNat) + 1 := by
-              change (q4_v + (1 : BitVec 64)).toNat = _; rw [hq4_1, hq4_nat]
-            have hag4 : AgreesExcept (propLitMask s.heur) s st4 :=
-              hpi1.ag.update (fun t => { t with
-                arena := st4.arena, wvec := wvec', wstk := wstk', wlen := wlen',
-                wusable := wu', heur := st4.heur })
+                watchOff st4 not_lit.toNat + (q_v.toNat - off_v.toNat) + 1 :=
+              hq4_1.trans (congrArg (· + 1) hq4_nat)
             dsimp (config := { zeta := false }) only
             pp_head_steps
             · -- `pok = true`: continue loop at relocated `(off4, p4, q4, end4)`
+              let off4_v : BitVec 64 := (st4.wvec[((lit ^^^ (1 : BitVec 32)).setWidth 64 <<<
+                (1 : BitVec 64)).toNat]'(by p_omega)).setWidth 64
+              let q4_v := off4_v + (q_v - off_v)
               have hp4_o :
                   (off4_v + (p_v + (1 : BitVec 64) + (1 : BitVec 64) - off_v)).toNat =
                     watchOff st4 not_lit.toNat + (p_v.toNat + 2 - off_v.toNat) := hp4_nat
@@ -1036,13 +939,15 @@ private theorem propLit_js2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 (by rw [hend4_o, hp4_o]
                     exact propLit_measure_lt (Nat.le_trans hpi1.sw.q_ge hq_le)
                       hpi1.sw.p_le_end)
-                ⟨st4, rfl, ⟨hlen_p, hnw4, hsw4', hag4, hpi1.tr.congr rfl rfl rfl, hpi1.rel,
-                  hpi1.not_f⟩, hoom1, hm_p⟩
+                ⟨st4, rfl, ⟨hlen_p, hnw4, hsw4', hag4, htrl4, hrel4, hnot4⟩, hoom4, hm_p⟩
             · -- `pok = false` (OOM): swap back, keep watch, set `oom = 1` & break
-              have ⟨hpi6, hm6⟩ := propLit_b1_oom hpi1 hlen_p hnw4 hsw4' rfl rfl hpi1.rel
-                hag4 (hpi1.tr.congr rfl rfl rfl) hpi1.not_f hnot_lt hq_le hcr_lt hcr_ref3
-                hflag (by change _ + arenaClauseSize st3 _ ≤ _; rw [hcsz3]; p_omega)
-                hr2 (by change r < arenaClauseSize st3 _; rw [hcsz3]; p_omega)
+              let off4_v : BitVec 64 := (st4.wvec[((lit ^^^ (1 : BitVec 32)).setWidth 64 <<<
+                (1 : BitVec 64)).toNat]'(by p_omega)).setWidth 64
+              let q4_v := off4_v + (q_v - off_v)
+              have ⟨hpi6, hm6⟩ := propLit_b1_oom hpi1 hlen_p hnw4 hsw4' har4_eq hal4_eq hrel4
+                hag4 htrl4 hnot4 hnot_lt hq_le hcr_lt hcr_ref4
+                hflag (by rw [hsz4_st1]; p_omega)
+                hr2 (by rw [hsz4_st1]; p_omega)
                 h4_idx hri_idx hq4_nat hp4_nat hend4_nat hq4_1 hq4_2 hm
               exact hB (off4_v, off4_v + (p_v + (1 : BitVec 64) + (1 : BitVec 64) - off_v),
                 q4_v + (2 : BitVec 64), off4_v + (end_v - off_v), true, ()) m
