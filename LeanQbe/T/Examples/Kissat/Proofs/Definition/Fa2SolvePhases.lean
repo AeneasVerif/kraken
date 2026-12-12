@@ -653,7 +653,7 @@ public theorem solve_call_backtrack {Γ : Env} {P : SolveFrame} {hp : BitVec 64}
   have hkb := fidSolveInv_of_backtrack hka hlen hpres
   exact hk scrb mb hkb (fun hl0 hinv => dk6_inv_of_solve_bt0 hkb.1 hinv hlen hpres (hl0 ▸ hbt)) hmb
 
-public theorem solve_call_assign {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {h : FullHdr}
+private theorem solve_call_assign {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {h : FullHdr}
     {Fr R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {scr0 scra : List (BitVec 32)}
     {ma : Mem 64} {lit rsn : BitVec 32} {k : Tup Val [] → Expr Val Cont [i64]}
     (hAsgn : Γ.Has "kissat_def_kitten_assign" (defKittenAssignSpecWith P))
@@ -722,7 +722,8 @@ public theorem solve_call_analyze {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {
 
 /-! ## 4. Sub-AST Combinators & Initial Unit-Scan Loop -/
 
-@[reducible, expose] public def solveScrPtr {ts : List Ty} (pScr : Val i64) (idx : Val i32)
+@[reducible, expose] public noncomputable def solveScrPtr {ts : List Ty} (pScr : Val i64)
+    (idx : Val i32)
     (k : Val i64 → Expr Val Cont ts) : Expr Val Cont ts :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var idx, ()) } fun p1 =>
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
@@ -730,13 +731,14 @@ public theorem solve_call_analyze {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {
   Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
               args := (Arg.var pScr, Arg.var p2.fst, ()) } fun p3 => k p3.fst
 
-@[reducible, expose] public def solveScrOffPtr {ts : List Ty} (pScr : Val i64)
+@[reducible, expose] public noncomputable def solveScrOffPtr {ts : List Ty} (pScr : Val i64)
     (base idx : Val i32) (k : Val i64 → Expr Val Cont ts) : Expr Val Cont ts :=
   Expr.let_ { sig := [i32, i32], code := OpCode.add i32,
               args := (Arg.var base, Arg.var idx, ()) } fun p =>
   solveScrPtr pScr p.fst k
 
-@[reducible, expose] public def solveScrImmPtr {ts : List Ty} (pScr : Val i64) (idx : BitVec 32)
+@[reducible, expose] public noncomputable def solveScrImmPtr {ts : List Ty} (pScr : Val i64)
+    (idx : BitVec 32)
     (k : Val i64 → Expr Val Cont ts) : Expr Val Cont ts :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm idx, ()) } fun p1 =>
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
@@ -744,7 +746,7 @@ public theorem solve_call_analyze {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {
   Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
               args := (Arg.var pScr, Arg.var p2.fst, ()) } fun p3 => k p3.fst
 
-@[expose] public def solveUnitLoopExpr (pScr hp : BitVec 64)
+@[expose] public noncomputable def solveUnitLoopExpr (pScr hp : BitVec 64)
     (mv nv nc acap nuni : BitVec 32) (cont : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   let o_vals2 : BitVec 32 := 4224 + 9 * mv; let o_off : BitVec 32 := 4224 + 29 * mv
   let o_uni : BitVec 32 := 4224 + 41 * mv; let o_ar : BitVec 32 := 4224 + 47 * mv
@@ -985,7 +987,7 @@ public theorem solve_unit_loop_wp {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {
 
 /-! ## 5. Decision-Variable Picker (`solve_scan_heap_wp` & `solve_pick_wp`) -/
 
-@[expose] public def solveScanHeapExpr (J_exit : Cont [i32, i32, i32])
+@[expose] public noncomputable def solveScanHeapExpr (J_exit : Cont [i32, i32, i32])
     (pScr : BitVec 64) (mv nv miss start : BitVec 32) : Expr Val Cont [i64] :=
   let o_vals : BitVec 32 := 4224 + 2 * mv; let o_vals2 : BitVec 32 := 4224 + 9 * mv
   Expr.group (sig := [[i32, i32]]) (fun Js_h => Blocks.cons (fun p =>
@@ -1010,7 +1012,7 @@ public theorem solve_unit_loop_wp {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {
     (Expr.jump J_exit (Arg.var p.fst, Arg.var miss, Arg.var p.snd.fst, ())))
    Blocks.nil) fun Js => Expr.jump Js.fst (Arg.var start, Arg.imm 0, ())
 
-@[expose] public def solvePickExpr (J_main : Cont [i32]) (pScr hp : BitVec 64)
+@[expose] public noncomputable def solvePickExpr (J_main : Cont [i32]) (pScr hp : BitVec 64)
     (mv nv cur0 : BitVec 32) : Expr Val Cont [i64] :=
   let o_ph : BitVec 32 := 4224 + 6 * mv; let o_vals2 : BitVec 32 := 4224 + 9 * mv
   Expr.group (sig := [[i32, i32, i32]]) (fun _ => Blocks.cons (fun p_72 =>

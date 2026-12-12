@@ -44,7 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 
 /-! ## 1. C0 Expression Abbreviations -/
 
-public abbrev fcTmkClearExpr (expPtr tmkPtr : BitVec 64) (nv : BitVec 32)
+public noncomputable abbrev fcTmkClearExpr (expPtr tmkPtr : BitVec 64) (nv : BitVec 32)
     (K_after : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (fun Js : Tup Cont [[i32]] => Blocks.cons (fun k : Tup Val [i32] =>
     Expr.let_ (Op.mk (OpCode.cmp .ult i32 .bool rfl) (Arg.var k.fst, Arg.var nv, ()))
@@ -63,7 +63,7 @@ public abbrev fcTmkClearExpr (expPtr tmkPtr : BitVec 64) (nv : BitVec 32)
       K_after) Blocks.nil)
   fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
-public abbrev fcTrivMaskBody (scrPtr : BitVec 64) (eid pm : BitVec 32) :
+public noncomputable abbrev fcTrivMaskBody (scrPtr : BitVec 64) (eid pm : BitVec 32) :
     Expr Val Cont [i64] :=
   Expr.group (fun Js_1 : Tup Cont [[i32]] => Blocks.cons (fun pk : Tup Val [i32] =>
     Expr.let_ (Op.mk (OpCode.cmp .ult i32 .bool rfl) (Arg.var pk.fst, Arg.imm 128, ()))
@@ -96,7 +96,7 @@ public abbrev fcTrivMaskBody (scrPtr : BitVec 64) (eid pm : BitVec 32) :
     ) Blocks.nil)
   fun Js_1 => Expr.jump Js_1.fst (Arg.imm 0, ())
 
-public abbrev fcTrivUnitExpr (scrPtr : BitVec 64) (triv_unit : BitVec 32) :
+public noncomputable abbrev fcTrivUnitExpr (scrPtr : BitVec 64) (triv_unit : BitVec 32) :
     Expr Val Cont [i64] :=
   Expr.let_ (Op.mk (OpCode.and i32) (Arg.var triv_unit, Arg.imm 2047, ())) fun eid =>
   Expr.group (fun _ : Tup Cont [[i32]] =>
@@ -107,7 +107,7 @@ public abbrev fcTrivUnitExpr (scrPtr : BitVec 64) (triv_unit : BitVec 32) :
   Expr.jnz (Arg.var p_2.fst)
     (Expr.jump Js.fst (Arg.imm 4002, ())) (Expr.jump Js.fst (Arg.imm 4066, ()))
 
-public abbrev fcScalarsExpr (scrPtr : BitVec 64)
+public noncomputable abbrev fcScalarsExpr (scrPtr : BitVec 64)
     (mv_s mv4 mv2 acap_s nv nc alen n_units tick_lim : BitVec 32)
     (K_after : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.imm 4192, ())) fun p_76 =>
@@ -213,7 +213,7 @@ public abbrev fcScalarsExpr (scrPtr : BitVec 64)
   Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_151.fst, ())) fun p_152 =>
   Expr.store (t := i32) (Arg.var mv2) (Arg.var p_152.fst) K_after))))))))))))))))))))))))
 
-public abbrev fcInitVarsExpr (scrPtr : BitVec 64)
+public noncomputable abbrev fcInitVarsExpr (scrPtr : BitVec 64)
     (nv o_rsn o_qprev o_qnext o_qst o_flags : BitVec 32)
     (K_after : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (fun Js : Tup Cont [[i32]] => Blocks.cons (fun pi : Tup Val [i32] =>
@@ -280,7 +280,8 @@ public abbrev fcInitVarsExpr (scrPtr : BitVec 64)
       K_after) Blocks.nil)
   fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
-public abbrev fcInitLitsExpr (scrPtr : BitVec 64) (nv o_vals o_whead o_wtail : BitVec 32)
+public noncomputable abbrev fcInitLitsExpr (scrPtr : BitVec 64)
+    (nv o_vals o_whead o_wtail : BitVec 32)
     (K_after : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (fun Js : Tup Cont [[i32]] => Blocks.cons (fun pl : Tup Val [i32] =>
     Expr.let_ (Op.mk (OpCode.shl i32) (Arg.var nv, Arg.imm 1, ())) fun p_1 =>

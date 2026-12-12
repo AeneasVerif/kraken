@@ -43,7 +43,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 open LeanQbe.T.Examples.Kissat.Src.Definition
 
 /-- Extra-frame-parameterized WP proof of `kissat_def_certify_unit`. -/
-public theorem kissat_def_certify_unit_wp_framed (Γ : Env)
+private theorem kissat_def_certify_unit_wp_framed (Γ : Env)
     (F : BitVec 64 → FullHdr → Mem 64 → Prop) (hOps : FbFrameOps F)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
     (hInit : Γ.Has "kitten_init" (kittenInitUnitSpecWith F))
@@ -192,7 +192,8 @@ public theorem kissat_def_certify_unit_wp_framed (Γ : Env)
                               (BitVec.ofNat 64 (kittenMaxVars h0.scratch_cap.toNat)) <<< 1#32) <
                             4192#32) := by
                           have h1 : ¬ ((1280 + (mv_s <<< 1).toNat) % 2 ^ 32 < 4192) := hc
-                          change ¬ (1280#32 + (mv_s <<< 1#32)).toNat < 4192; grind
+                          change ¬ (1280#32 + (mv_s <<< 1#32)).toNat < 4192
+                          rw [BitVec.toNat_add]; exact h1
                         rcases fb_maxv_props hmv_ne' hk6_nlt with
                           ⟨hmin, hmv_nat, _, _, hL_base⟩
                         dsimp only
@@ -275,7 +276,8 @@ public theorem kissat_def_certify_unit_wp_framed (Γ : Env)
               · ftactic =>
                   have hmv_lt65 : h0.max_vars.toNat < 65535 := hc
                   have htr : (BitVec.truncate 32 h0.max_vars).toNat = h0.max_vars.toNat := by
-                    grind [BitVec.truncate_eq_setWidth]
+                    rw [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth,
+                      Nat.mod_eq_of_lt (by omega)]
                   exact ⟨by rw [htr]; exact Nat.le_refl _, by rw [htr]; omega, rfl⟩
               · ftactic =>
                   have hmv_ge : 65535 ≤ h0.max_vars.toNat := by

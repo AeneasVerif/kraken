@@ -39,7 +39,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 
 /-! ## 1. `FidCoreInv` Store-Step & Semantic Soundness Helpers -/
 
-public theorem core_inv_meta_clear {scr0 scr pk : List (BitVec 32)} {mv nc cid idx : Nat}
+private theorem core_inv_meta_clear {scr0 scr pk : List (BitVec 32)} {mv nc cid idx : Nat}
     (hmv_eq : (scr0[fkhMaxV]?.getD 0#32).toNat = mv)
     (hnc_le : nc ≤ 4 * mv) (hik : FidCoreInv scr0 mv nc scr)
     (hcid : cid < nc) (hidx : idx = 4224 + 33 * mv + cid) (hlt : idx < scr.length)
@@ -52,7 +52,7 @@ public theorem core_inv_meta_clear {scr0 scr pk : List (BitVec 32)} {mv nc cid i
   exact fidCoreInv_set_meta hmv_eq hnc_le hik hcid
     (by rw [hg]; exact hp'.1) (by rw [hg]; exact hp'.2)
 
-public theorem core_inv_meta_or {scr0 scr pk : List (BitVec 32)} {mv nc cid idx : Nat}
+private theorem core_inv_meta_or {scr0 scr pk : List (BitVec 32)} {mv nc cid idx : Nat}
     (hmv_eq : (scr0[fkhMaxV]?.getD 0#32).toNat = mv)
     (hnc_le : nc ≤ 4 * mv) (hik : FidCoreInv scr0 mv nc scr)
     (hcid : cid < nc) (hidx : idx = 4224 + 33 * mv + cid) (hlt : idx < scr.length)
@@ -65,7 +65,7 @@ public theorem core_inv_meta_or {scr0 scr pk : List (BitVec 32)} {mv nc cid idx 
   exact fidCoreInv_set_meta hmv_eq hnc_le hik hcid
     (by rw [hg]; exact hp'.1) (by rw [hg]; exact hp'.2)
 
-public theorem core_inv_flags {scr0 scr pk : List (BitVec 32)} {mv nc v idx : Nat}
+private theorem core_inv_flags {scr0 scr pk : List (BitVec 32)} {mv nc v idx : Nat}
     {val : BitVec 32} (hmv_eq : (scr0[fkhMaxV]?.getD 0#32).toNat = mv)
     (hik : FidCoreInv scr0 mv nc scr) (hv : v < mv) (hidx : idx = 4224 + 6 * mv + v)
     (hpk : pk = scr.set idx val) :
@@ -326,7 +326,8 @@ public theorem dk6_core_unsat_of_phase3 {scr0 scrf : List (BitVec 32)} {mv nc : 
 
 /-! ## 2. Compact C0 Scratch-Array Sub-AST Combinators -/
 
-@[reducible, expose] public def fa2ScrPtr {ts : List Ty} (pScr : Val i64) (idx : Val i32)
+@[reducible, expose] public noncomputable def fa2ScrPtr {ts : List Ty} (pScr : Val i64)
+    (idx : Val i32)
     (k : Val i64 → Expr Val Cont ts) : Expr Val Cont ts :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var idx, ()) } fun p1 =>
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
@@ -334,7 +335,7 @@ public theorem dk6_core_unsat_of_phase3 {scr0 scrf : List (BitVec 32)} {mv nc : 
   Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
               args := (Arg.var pScr, Arg.var p2.fst, ()) } fun p3 => k p3.fst
 
-@[reducible, expose] public def fa2ScrOffPtr {ts : List Ty} (pScr : Val i64)
+@[reducible, expose] public noncomputable def fa2ScrOffPtr {ts : List Ty} (pScr : Val i64)
     (base idx : Val i32) (k : Val i64 → Expr Val Cont ts) : Expr Val Cont ts :=
   Expr.let_ { sig := [i32, i32], code := OpCode.add i32,
               args := (Arg.var base, Arg.var idx, ()) } fun p =>
@@ -343,7 +344,7 @@ public theorem dk6_core_unsat_of_phase3 {scr0 scrf : List (BitVec 32)} {mv nc : 
 /-! ## 3. Phase 2 Trail Traceback & Flag-Clear Sub-WP -/
 
 /-- Extracted C0 `Expr` for `kissat_def_kitten_core` Phase 2 trail traceback + `flags & 2` clear. -/
-@[expose] public def corePhase2TraceExpr (pScr : BitVec 64)
+@[expose] public noncomputable def corePhase2TraceExpr (pScr : BitVec 64)
     (mv nc nv acap ti0 : BitVec 32) (J2 : Cont [i32]) : Expr Val Cont [] :=
   let o_rsn : BitVec 32 := 4224 + mv
   let o_trl : BitVec 32 := 4224 + 5 * mv
@@ -467,7 +468,7 @@ public theorem dk6_core_unsat_of_phase3 {scr0 scrf : List (BitVec 32)} {mv nc : 
   Expr.jump Js.fst (Arg.var ti0, ())
 
 /-- Inner literal-marking loop inside `corePhase2TraceExpr`. -/
-@[expose] public def coreTraceMarkExpr (pScr : BitVec 64)
+@[expose] public noncomputable def coreTraceMarkExpr (pScr : BitVec 64)
     (mv nv v roff rsz : BitVec 32) (Jc : Cont []) : Expr Val Cont [] :=
   let o_flags : BitVec 32 := 4224 + 6 * mv
   let o_arena : BitVec 32 := 4224 + 47 * mv
@@ -913,7 +914,7 @@ public theorem core_phase2_trace_wp {Γ : Env} {Q : Post []} {X : XPost}
 /-! ## 4. Phase 3 Active-Clause Closure Sub-WP (`D7e` Simplified) -/
 
 /-- Extracted C0 `Expr` for one active clause's learned-antecedent closure in Phase 3 (`D7e`). -/
-@[expose] public def corePhase3ClauseExpr (pScr : BitVec 64)
+@[expose] public noncomputable def corePhase3ClauseExpr (pScr : BitVec 64)
     (mv nc acap cid' cmeta off sz : BitVec 32) (chg_c : Bool)
     (Jc : Cont [.bool]) : Expr Val Cont [] :=
   let o_cl_meta : BitVec 32 := 4224 + 33 * mv

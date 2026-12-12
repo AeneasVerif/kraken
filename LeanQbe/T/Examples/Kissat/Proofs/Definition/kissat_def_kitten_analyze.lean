@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -41,7 +42,7 @@ set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Definition
@@ -879,9 +880,77 @@ private theorem ana_slit_facts {scrc : List (BitVec 32)} {mv i slit : BitVec 32}
     fun _ => by simp only [hsub_mod],
     fun _ => by simp only [hmod2], hshr⟩
 
+private def AnaUipJoinInv (h : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop)
+    (scr0 : List (BitVec 32)) (mv confl_cid clvl i : BitVec 32) :
+    Tup Val [i32] → Mem 64 → Prop :=
+  fun _ md => ∃ scrd,
+    FidAnaInv scr0 mv.toNat scrd ∧
+    (AnaPre scr0 confl_cid → AnaResSem scr0 scrd (i - 1#32).toNat ∧
+      scrd[fkhLvl]?.getD 0#32 = clvl) ∧
+    (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrd ⋆ R) md
+
+private c0_subexpr_slice! anaPrologueSub from kissat_def_kitten_analyze_body at []
+  cut [cont at [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+                to_store, storeSkip, to_store, storeSkip,
+                to_store, storeSkip, to_store, storeSkip]]
+
+private theorem ana_prologue_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+    {hp : BitVec 64} {h : FullHdr}
+    {scr0 : List (BitVec 32)} {R : Mem 64 → Prop} {m0 : Mem 64}
+    {cont : Val i64 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 →
+      Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 →
+      Val i32 → Expr Val Cont [Ty.bool]}
+    (hok : FidK6BufOk scr0)
+    (h4214 : 4214 < scr0.length) (h4192 : 4192 < scr0.length)
+    (hm0 : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr0 ⋆ R) m0)
+    (hret_false : Q (false, ()) m0)
+    (hCont : ∀ (scr4 : List (BitVec 32)) (m4 : Mem 64),
+      (scr0[4192]'h4192).toNat ≤ (scr0[4214]'h4214).toNat →
+      FidAnaInv scr0 (scr0[4214]'h4214).toNat scr4 →
+      scr4 = (((scr0.set 4209 1#32).set 4208 0#32).set 4210 0#32).set 4212 0#32 →
+      scr4[fkhTrlEnd]? = scr0[fkhTrlEnd]? →
+      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr4 ⋆ R) m4 →
+      wp Γ Q X (cont h.scratch_buf (scr0[4214]'h4214) (scr0[4192]'h4192)
+        ((scr0[4214]'h4214) <<< 2#32) ((scr0[4214]'h4214) <<< 1#32)
+        (4224#32 + (scr0[4214]'h4214)) (4224#32 + 5#32 * (scr0[4214]'h4214))
+        (4224#32 + 6#32 * (scr0[4214]'h4214)) (4224#32 + 7#32 * (scr0[4214]'h4214))
+        (4224#32 + 8#32 * (scr0[4214]'h4214)) (4224#32 + 29#32 * (scr0[4214]'h4214))
+        (4224#32 + 33#32 * (scr0[4214]'h4214)) (4224#32 + 37#32 * (scr0[4214]'h4214))
+        (4224#32 + 43#32 * (scr0[4214]'h4214)) (4224#32 + 47#32 * (scr0[4214]'h4214))) m4) :
+    wp Γ Q X (anaPrologueSub hp cont) m0 := by
+  have hmin : fidK6MinLen ≤ scr0.length := fidK6BufOk_min_len hok
+  have h4209_lt : 4209 < scr0.length := by unfold fidK6MinLen at hmin; omega
+  have h4208_lt : 4208 < (scr0.set 4209 1#32).length := by simp only [List.length_set]; omega
+  have h4210_lt : 4210 < ((scr0.set 4209 1#32).set 4208 0#32).length := by
+    simp only [List.length_set]; omega
+  have h4212_lt : 4212 < (((scr0.set 4209 1#32).set 4208 0#32).set 4210 0#32).length := by
+    simp only [List.length_set]; omega
+  unfold anaPrologueSub
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      have hnv_le : (scr0[4192]'h4192).toNat ≤ (scr0[4214]'h4214).toNat := by
+        have hnot : ¬ (scr0[4214]'h4214).toNat < (scr0[4192]'h4192).toNat := by assumption
+        omega
+      generalize hscr4_def :
+        ((((scr0.set 4209 1#32).set 4208 0#32).set 4210 0#32).set 4212 0#32) = scr4
+      have hk4 : FidAnaInv scr0 (scr0[4214]'h4214).toNat scr4 :=
+        fidAnaInv_eq_set hscr4_def.symm (Or.inr (Or.inr (Or.inl rfl)))
+          (fidAnaInv_eq_set rfl (Or.inr (Or.inl ⟨by omega, by omega⟩))
+            (fidAnaInv_eq_set rfl (Or.inr (Or.inl ⟨by omega, by omega⟩))
+              (fidAnaInv_eq_set rfl (Or.inr (Or.inl ⟨by omega, by omega⟩))
+                (fidAnaInv_refl _ _))))
+      have hte4 : scr4[fkhTrlEnd]? = scr0[fkhTrlEnd]? := by
+        rw [← hscr4_def]; unfold fkhTrlEnd
+        rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+          List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
+      dsimp only
+      refine hCont scr4 _ hnv_le hk4 hscr4_def.symm hte4 ?_
+      rw [← hscr4_def]; subst_vars; framecalc
+
 /-- Framed FrameCalc WP soundness proof of `kissat_def_kitten_analyze` parameterized by
 `Fr : Fa1Frame`. -/
-public theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
+private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
     (hTicks : Γ.Has "kissat_def_kitten_add_ticks" (defKittenAddTicksSpecWith Fr))
     (hAnaCl : Γ.Has "kissat_def_kitten_analyze_clause" (defKittenAnaClSpecWith Fr))
     (hBt : Γ.Has "kissat_def_kitten_backtrack" (fa1KittenBacktrackSpecWith Fr))
@@ -891,11 +960,9 @@ public theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
     ∀ a m Q X, fa1KittenAnalyzeSpecWith Fr a m Q X →
       Func.wp Γ kissat_def_kitten_analyze_body a m Q X := by
   rintro ⟨hp, confl_cid, ⟨⟩⟩ m0 Q X ⟨h, scr0, R, hok, hFr, hm0, hK⟩
-  dsimp only [Func.wp, kissat_def_kitten_analyze_body]
   have hmv_lo : 256 ≤ (scr0[fkhMaxV]?.getD 0#32).toNat := fidK6BufOk_mv_lo hok
   have hmv_hi' : (scr0[fkhMaxV]?.getD 0#32).toNat ≤ 8192 := fidK6BufOk_mv_hi hok
-  have hfit : 4224 + 47 * (scr0[fkhMaxV]?.getD 0#32).toNat + (scr0[fkhAcap]?.getD 0#32).toNat ≤
-      scr0.length := fidK6BufOk_fit hok
+  have hfit := fidK6BufOk_fit hok
   have hmin : fidK6MinLen ≤ scr0.length := fidK6BufOk_min_len hok
   have h4214 : 4214 < scr0.length := by unfold fidK6MinLen at hmin; omega
   have h4192 : 4192 < scr0.length := by omega
@@ -909,404 +976,382 @@ public theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
   have hmv_hi : mv.toNat ≤ 8192 := by unfold fkhMaxV at hmv_hi'; rwa [hmv_eq] at hmv_hi'
   have hlen_scr : 4224 + 47 * mv.toNat ≤ scr0.length := by
     unfold fkhMaxV at hfit; rw [hmv_eq] at hfit; omega
-  have h4209_lt : 4209 < scr0.length := by omega
-  have h4208_lt : 4208 < (scr0.set 4209 1#32).length := by simp only [List.length_set]; omega
-  have h4210_lt : 4210 < ((scr0.set 4209 1#32).set 4208 0#32).length := by
-    simp only [List.length_set]; omega
-  have h4212_lt : 4212 < (((scr0.set 4209 1#32).set 4208 0#32).set 4210 0#32).length := by
-    simp only [List.length_set]; omega
+  have hret_false : Q (false, ()) m0 := by
+    obtain ⟨hp0, _⟩ := fidAnaInv_to_post_ok hok h4214 hmv_eq hmv_hi (fidAnaInv_refl _ _)
+    exact anaPost_to_ret h4214 hmv_eq hok hp0 (fun hinv _ _ _ => ⟨hinv, dk6_origPres_refl scr0⟩)
+      hm0 hK
+  unfold Func.wp
+  rw [anaPrologueSub_eq]
+  refine ana_prologue_wp hok h4214 h4192 hm0 hret_false ?_
+  intro scr4 m4 hnv_le hk4 hscr4_eq hte4 hm4
+  change nv.toNat ≤ mv.toNat at hnv_le
+  dsimp only
+  refine wp_call_of_spec _ _ (hAnaCl (hp, confl_cid, 4294967295#32, ()) m4 _ X
+    ⟨h, scr4, R, fidAnaInv_bufOk hok h4214 hmv_eq hmv_hi hk4, by rw [hk4.1]; exact hFr, hm4,
+      fun scra ma hla4 hfr_a' hpost_a hma => ?_⟩)
+  have hmv_nat : scr0[4214]?.getD 0#32 = BitVec.ofNat 32 mv.toNat := by
+    rw [hmv_eq, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  have hmva : (scr4[fkhMaxV]?.getD 0#32).toNat = mv.toNat := by
+    unfold fkhMaxV; rw [hk4.2.2.2.2.2.1 4214 (by omega) (by omega), hmv_eq]
+  have hka := fidAnaInv_of_ana_cl hk4 h4214 hmv_nat hmv_hi hla4 hfr_a'
+  have hfr_a : ∀ idx < scr4.length, idx ≠ fkhNana → idx ≠ fkhNkl → idx ≠ fkhNres → idx ≠ fkhOpen →
+      (idx < 4224 + 6 * mv.toNat ∨ 4224 + 9 * mv.toNat ≤ idx) →
+      (idx < 4224 + 43 * mv.toNat ∨ 4224 + 45 * mv.toNat ≤ idx) → scra[idx]? = scr4[idx]? := by
+    simpa only [hmva] using hfr_a'
+  have hla : scra.length = scr0.length := hka.1
+  have h4195_lt : 4195 < scra.length := by omega
+  have h4197_lt : 4197 < scra.length := by omega
+  let clvl := scra[4195]'h4195_lt
+  let trail_end := scra[4197]'h4197_lt
+  have hsem_a :
+      AnaPre scr0 confl_cid → AnaResSem scr0 scra (scr0[fkhTrlEnd]?.getD 0#32).toNat :=
+    fun hpre => ana_base_sem (mv := mv.toNat)
+      (by unfold fkhMaxV; rw [hk4.2.2.2.2.2.1 4214 (by omega) (by omega), hmv_eq])
+      hmv_lo' hmv_hi
+      (by have hbuf4 := fidAnaInv_bufOk hok h4214 hmv_eq hmv_hi hk4
+          have hf4 := fidK6BufOk_fit hbuf4
+          unfold fkhMaxV at hf4
+          rwa [hk4.2.2.2.2.2.1 4214 (by omega) (by omega), hmv_eq] at hf4)
+      (fidAnaInv_bufOk hok h4214 hmv_eq hmv_hi hk4) hscr4_eq hpre hfr_a hpost_a
+  have hte_a : trail_end = scr0[fkhTrlEnd]?.getD 0#32 := by
+    have h1 := hfr_a fkhTrlEnd (by rw [hk4.1]; unfold fkhTrlEnd; omega) (by decide)
+      (by decide) (by decide) (by decide) (Or.inl (by unfold fkhTrlEnd; omega))
+      (Or.inl (by unfold fkhTrlEnd; omega))
+    dsimp only [trail_end]
+    rw [← Option.some_inj, ← List.getElem?_eq_getElem h4197_lt]
+    change scra[fkhTrlEnd]? = some (scr0[fkhTrlEnd]?.getD 0#32)
+    rw [h1, hte4, List.getElem?_eq_getElem (by unfold fkhTrlEnd; omega), Option.getD_some]
   sym =>
     fsteps_nogrp
-    · ftactic =>
-        obtain ⟨hp0, _⟩ := fidAnaInv_to_post_ok hok h4214 hmv_eq hmv_hi (fidAnaInv_refl _ _)
-        exact anaPost_to_ret h4214 hmv_eq hok hp0
-          (fun hinv _ _ _ => ⟨hinv, dk6_origPres_refl scr0⟩) hm0 hK
-    · ftactic =>
-        have hnv_le : nv.toNat ≤ mv.toNat := by
-          have hnot : ¬ mv.toNat < nv.toNat := by assumption
-          omega
-        let scr4 := (((scr0.set 4209 1#32).set 4208 0#32).set 4210 0#32).set 4212 0#32
-        have hk4 : FidAnaInv scr0 mv.toNat scr4 :=
-          fidAnaInv_eq_set rfl (Or.inr (Or.inr (Or.inl rfl)))
-            (fidAnaInv_eq_set rfl (Or.inr (Or.inl ⟨by omega, by omega⟩))
-              (fidAnaInv_eq_set rfl (Or.inr (Or.inl ⟨by omega, by omega⟩))
-                (fidAnaInv_eq_set rfl (Or.inr (Or.inl ⟨by omega, by omega⟩))
-                  (fidAnaInv_refl _ _))))
-        have hm_4 : ∀ (x : List (BitVec 32)) (mx : Mem 64),
-            x = scr4 → (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf x ⋆ R) mx →
-            (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr4 ⋆ R) mx := by
-          intro x mx rfl hmx; exact hmx
-        refine fidAna_call_ana_cl hAnaCl hFr hok h4214 hmv_eq hmv_hi ?_ hk4 ?_
-        · exact hm_4 _ _ (by subst_vars; rfl) (by framecalc)
-        · intro scra ma hka hfr_a hpost_a hma
-          have hla : scra.length = scr0.length := hka.1
-          have h4195_lt : 4195 < scra.length := by omega
-          have h4197_lt : 4197 < scra.length := by omega
-          let clvl := scra[4195]'h4195_lt
-          let trail_end := scra[4197]'h4197_lt
-          have hsem_a :
-              AnaPre scr0 confl_cid → AnaResSem scr0 scra (scr0[fkhTrlEnd]?.getD 0#32).toNat :=
-            fun hpre => ana_base_sem (mv := mv.toNat)
-              (by unfold fkhMaxV; rw [hk4.2.2.2.2.2.1 4214 (by omega) (by omega), hmv_eq])
-              hmv_lo' hmv_hi
-              (by have hbuf4 := fidAnaInv_bufOk hok h4214 hmv_eq hmv_hi hk4
-                  have hf4 := fidK6BufOk_fit hbuf4
-                  unfold fkhMaxV at hf4
-                  rwa [hk4.2.2.2.2.2.1 4214 (by omega) (by omega), hmv_eq] at hf4)
-              (fidAnaInv_bufOk hok h4214 hmv_eq hmv_hi hk4) rfl hpre hfr_a hpost_a
-          have hte_a : trail_end = scr0[fkhTrlEnd]?.getD 0#32 := by
-            have h1 := hfr_a fkhTrlEnd (by rw [hk4.1]; unfold fkhTrlEnd; omega) (by decide)
-              (by decide) (by decide) (by decide) (Or.inl (by unfold fkhTrlEnd; omega))
-              (Or.inl (by unfold fkhTrlEnd; omega))
-            have h2 : scr4[fkhTrlEnd]? = scr0[fkhTrlEnd]? := by
-              dsimp only [scr4, fkhTrlEnd]
-              rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
-                List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
-            dsimp only [trail_end]
-            rw [← Option.some_inj, ← List.getElem?_eq_getElem h4197_lt]
-            change scra[fkhTrlEnd]? = some (scr0[fkhTrlEnd]?.getD 0#32)
-            rw [h1, h2, List.getElem?_eq_getElem (by unfold fkhTrlEnd; omega), Option.getD_some]
+    ftactic =>
+      refine wp_join_state1 (fun x : Val i32 => x)
+        (fun max_b mb => max_b.toNat ≤ mv.toNat ∧
+          (AnaPre scr0 confl_cid → max_b.toNat = (scr0[fkhTrlEnd]?.getD 0#32).toNat) ∧
+          mb = ma) ?_ ?_
+      · rintro J0 max_b m' ⟨hmax_le, hmax_sem, rfl⟩
+        refine wp_join_state (ts := [i32, i32])
+          (fun st : BitVec 32 × BitVec 32 × List (BitVec 32) => (st.1, st.2.1, ()))
+          (fun st mc => FidAnaInv scr0 mv.toNat st.2.2 ∧
+            (AnaPre scr0 confl_cid → AnaPostResSem scr0 st.2.2 st.2.1) ∧
+            (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf st.2.2 ⋆ R) mc) ?_ ?_
+        · rintro _ ⟨_, uip, scrc⟩ mc ⟨hkc, hsemc, hmc⟩
+          exact fidAna_post_res_wp Γ Fr h hp R Q X scr0 scrc confl_cid nv uip mc
+            hTicks hBt hMtf hWatch hAssign hFr hok h4214 hnv_le hnv_eq hkc hsemc hmc
+            (fun ok scrd md hokd hpd hsemd hmd =>
+              anaPost_to_ret h4214 hmv_eq hokd hpd hsemd hmd hK)
+        · intro J hJ
+          refine wp_loop_group (ts := [i32])
+            (fun rem (i, ()) mc => ∃ scrc, FidAnaInv scr0 mv.toNat scrc ∧
+              (AnaPre scr0 confl_cid → AnaResSem scr0 scrc i.toNat ∧
+                scrc[fkhLvl]?.getD 0#32 = clvl) ∧
+              i.toNat ≤ mv.toNat ∧ rem = i.toNat ∧
+              (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrc ⋆ R) mc)
+            ?_ (fun L1 hL1 =>
+              FC.Head.head_wp_jump rfl rfl (hL1 max_b.toNat (max_b, ()) m'
+                ⟨scra, hka, fun hpre =>
+                  ⟨hmax_sem hpre ▸ hsem_a hpre,
+                    by dsimp only [clvl, fkhLvl]
+                       rw [List.getElem?_eq_getElem h4195_lt, Option.getD_some]⟩,
+                  hmax_le, rfl, hma⟩))
+          rintro L1 rem1 ⟨i, ⟨⟩⟩ mc hL1 ⟨scrc, hkc, hsemc, hi_le, hrem1, hmc⟩
+          subst hrem1
+          have hlc : scrc.length = scr0.length := hkc.1
+          have h4212_ltc : 4212 < scrc.length := by omega
+          have hmv_c : (scrc[fkhMaxV]?.getD 0#32).toNat = mv.toNat := by
+            unfold fkhMaxV; rw [hkc.2.2.2.2.2.1 4214 (by omega) (by omega), hmv_eq]
+          have hno_uip : AnaPre scr0 confl_cid →
+              AnaPostResSem scr0 scrc 4294967295#32 := fun hpre => by
+            obtain ⟨⟨hinv, horig, _⟩, _⟩ := hsemc hpre
+            exact ⟨hinv.1, hinv.2.1, hinv.2.2.1, hinv.2.2.2.1, horig, hinv.2.2.2.2.1,
+              hinv.2.2.2.2.2.2.1, hinv.2.2.2.2.2.2.2.1, hinv.2.2.2.2.2.2.2.2.1,
+              hinv.2.2.2.2.2.2.2.2.2.1, hinv.2.2.2.2.2.2.2.2.2.2.1,
+              hinv.2.2.2.2.2.2.2.2.2.2.2.1, fun hne => absurd rfl hne⟩
           sym =>
             fsteps_nogrp
-            ftactic =>
-              refine wp_join_state1 (fun x : Val i32 => x)
-                (fun max_b mb => max_b.toNat ≤ mv.toNat ∧
-                  (AnaPre scr0 confl_cid → max_b.toNat = (scr0[fkhTrlEnd]?.getD 0#32).toNat) ∧
-                  mb = ma) ?_ ?_
-              · rintro J0 max_b m' ⟨hmax_le, hmax_sem, rfl⟩
-                refine wp_join_state (ts := [i32, i32])
-                  (fun st : BitVec 32 × BitVec 32 × List (BitVec 32) => (st.1, st.2.1, ()))
-                  (fun st mc => FidAnaInv scr0 mv.toNat st.2.2 ∧
-                    (AnaPre scr0 confl_cid → AnaPostResSem scr0 st.2.2 st.2.1) ∧
-                    (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf st.2.2 ⋆ R) mc) ?_ ?_
-                · rintro _ ⟨_, uip, scrc⟩ mc ⟨hkc, hsemc, hmc⟩
-                  exact fidAna_post_res_wp Γ Fr h hp R Q X scr0 scrc confl_cid nv uip mc
-                    hTicks hBt hMtf hWatch hAssign hFr hok h4214 hnv_le hnv_eq hkc hsemc hmc
-                    (fun ok scrd md hokd hpd hsemd hmd =>
-                      anaPost_to_ret h4214 hmv_eq hokd hpd hsemd hmd hK)
-                · intro J hJ
-                  refine wp_loop_group (ts := [i32])
-                    (fun rem (i, ()) mc => ∃ scrc, FidAnaInv scr0 mv.toNat scrc ∧
-                      (AnaPre scr0 confl_cid → AnaResSem scr0 scrc i.toNat ∧
-                        scrc[fkhLvl]?.getD 0#32 = clvl) ∧
-                      i.toNat ≤ mv.toNat ∧ rem = i.toNat ∧
-                      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrc ⋆ R) mc)
-                    ?_ (fun L1 hL1 =>
-                      FC.Head.head_wp_jump rfl rfl (hL1 max_b.toNat (max_b, ()) m'
-                        ⟨scra, hka, fun hpre =>
-                          ⟨hmax_sem hpre ▸ hsem_a hpre,
-                            by dsimp only [clvl, fkhLvl]
-                               rw [List.getElem?_eq_getElem h4195_lt, Option.getD_some]⟩,
-                          hmax_le, rfl, hma⟩))
-                  rintro L1 rem1 ⟨i, ⟨⟩⟩ mc hL1 ⟨scrc, hkc, hsemc, hi_le, hrem1, hmc⟩
-                  subst hrem1
-                  have hlc : scrc.length = scr0.length := hkc.1
-                  have h4212_ltc : 4212 < scrc.length := by omega
-                  have hmv_c : (scrc[fkhMaxV]?.getD 0#32).toNat = mv.toNat := by
-                    unfold fkhMaxV; rw [hkc.2.2.2.2.2.1 4214 (by omega) (by omega), hmv_eq]
-                  have hno_uip : AnaPre scr0 confl_cid →
-                      AnaPostResSem scr0 scrc 4294967295#32 := fun hpre => by
-                    obtain ⟨⟨hinv, horig, _⟩, _⟩ := hsemc hpre
-                    exact ⟨hinv.1, hinv.2.1, hinv.2.2.1, hinv.2.2.2.1, horig, hinv.2.2.2.2.1,
-                      hinv.2.2.2.2.2.2.1, hinv.2.2.2.2.2.2.2.1, hinv.2.2.2.2.2.2.2.2.1,
-                      hinv.2.2.2.2.2.2.2.2.2.1, hinv.2.2.2.2.2.2.2.2.2.2.1,
-                      hinv.2.2.2.2.2.2.2.2.2.2.2.1, fun hne => absurd rfl hne⟩
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => exact hJ (i, 4294967295#32, scrc) mc ⟨hkc, hno_uip, hmc⟩
-                    · ftactic =>
-                        have hc' : i ≠ 0#32 := by assumption
-                        have hi_pos : 1 ≤ i.toNat := by
-                          have : i.toNat ≠ 0 := fun h0 => hc' (BitVec.eq_of_toNat_eq h0)
-                          omega
-                        have hi1 : (i - 1#32).toNat = i.toNat - 1 := scr_bv32_sub1 hi_pos
-                        have hana_lt : 4224 + 5 * mv.toNat + (i - 1#32).toNat < scrc.length := by
-                          rw [hlc]; omega
-                        let slit := scrc[4224 + 5 * mv.toNat + (i - 1#32).toNat]'hana_lt
-                        have hslit_gd :
-                            scrc[4224 + 5 * mv.toNat + (i - 1#32).toNat]?.getD 0#32 = slit := by
-                          dsimp only [slit]; rw [List.getElem?_eq_getElem hana_lt, Option.getD_some]
-                        let invJ2 : Tup Val [i32] → Mem 64 → Prop := fun _ md => ∃ scrd,
-                          FidAnaInv scr0 mv.toNat scrd ∧
-                          (AnaPre scr0 confl_cid → AnaResSem scr0 scrd (i - 1#32).toNat ∧
-                            scrd[fkhLvl]?.getD 0#32 = clvl) ∧
-                          (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrd ⋆ R) md
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            refine wp_join_group (ts := [i32]) invJ2 ?_ ?_
-                            · rintro _ _ md ⟨scrd, hkd, hsemd, hmd⟩
-                              exact FC.Head.head_wp_jump rfl rfl
-                                (hL1 (i.toNat - 1) (i - 1#32, ()) md
-                                  (by omega) ⟨scrd, hkd, hsemd, by omega, hi1.symm, hmd⟩)
-                            · intro J2 hJ2
-                              let scrd := scrc.set 4212 (scrc[4212]'h4212_ltc - 1#32)
-                              have hkd : FidAnaInv scr0 mv.toNat scrd :=
-                                fidAnaInv_eq_set rfl (Or.inr (Or.inr (Or.inl rfl))) hkc
-                              have hm_d : ∀ (x : List (BitVec 32)) (mx : Mem 64),
-                                  x = scrd →
-                                  (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf x ⋆ R) mx →
-                                  (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrd ⋆ R) mx := by
-                                intro x mx rfl hmx; exact hmx
-                              have hopen_gd : scrc[fkhOpen]?.getD 0#32 = scrc[4212]'h4212_ltc := by
-                                unfold fkhOpen
-                                rw [List.getElem?_eq_getElem h4212_ltc, Option.getD_some]
-                              have hnv_c : scrc[fkhNv]?.getD 0#32 = nv := by
-                                unfold fkhNv; rw [hkc.2.1 4192 (by omega)]; exact hnv_eq
-                              sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  obtain ⟨hsub_mod, hmod1, _, hslit_c1, hslit_c2, hslit_c3,
-                                    hslit_shr⟩ :=
-                                    ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt
-                                      (slit := slit) rfl
-                                  have hpv_lt : slit.toNat / 2 < nv.toNat := by
-                                    have h1 : (scrc[(4224 + 5 * mv.toNat +
-                                        (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
-                                          rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
-                                      by assumption
-                                    rwa [hslit_c1, hslit_shr] at h1
-                                  have hfl_nz :
-                                      (scrc[4224 + 6 * mv.toNat + slit.toNat / 2]?.getD 0#32 &&&
-                                        2#32) ≠ 0#32 := by
-                                    have h1 : (scrc[4224 + 6 * mv.toNat +
-                                        (scrc[4224 + 5 * mv.toNat +
-                                          (4294967295 + i.toNat) % 4294967296]'(by
-                                            rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
-                                          rw [hslit_c2, hlc]; omega) &&& 2#32) ≠ 0#32 := by
-                                      assumption
-                                    rw [List.getElem?_eq_getElem (by rw [hlc]; omega),
-                                      Option.getD_some]
-                                    simpa only [hslit_c2] using h1
-                                  have hlv_eq : scrc[4224 + slit.toNat / 2]?.getD 0#32 = clvl := by
-                                    have h1 : scrc[4224 + (scrc[4224 + 5 * mv.toNat +
-                                        (4294967295 + i.toNat) % 4294967296]'(by
-                                          rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
-                                        rw [hslit_c2, hlc]; omega) = clvl := by assumption
-                                    rw [List.getElem?_eq_getElem (by rw [hlc]; omega),
-                                      Option.getD_some]
-                                    simpa only [hslit_c2] using h1
-                                  have hopen0 : scrc[4212]'h4212_ltc - 1#32 = 0#32 := by
-                                    have h1 : (scrc.set 4212
-                                        (scrc[4212]'h4212_ltc - 1#32))[4212]'(by
-                                          rw [List.length_set]; exact h4212_ltc) = 0#32 := by
-                                      assumption
-                                    rwa [List.getElem_set_self] at h1
-                                  refine hJ (i - 1#32, _, scrd) _ ⟨hkd, fun hpre => ?_,
-                                    hm_d _ _ (by subst_vars; rfl) (by framecalc)⟩
-                                  dsimp only; rw [hslit_c3]
-                                  obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
-                                  exact ana_break_step hmv_c hmv_lo' (by rw [hlc]; omega) hnv_c
-                                    hopen_gd hslit_gd hpv_lt hfl_nz hlv_eq
-                                    ((show i.toNat = (i - 1#32).toNat + 1 by omega) ▸ hsem1)
-                                    hlvl1 (Or.inl hopen0)
-                              · ftactic =>
-                                  obtain ⟨hsub_mod, hmod1, _, hslit_c1, hslit_c2, hslit_c3,
-                                    hslit_shr⟩ :=
-                                    ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt
-                                      (slit := slit) rfl
-                                  have hpv_lt : slit.toNat / 2 < nv.toNat := by
-                                    have h1 : (scrc[(4224 + 5 * mv.toNat +
-                                        (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
-                                          rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
-                                      by assumption
-                                    rwa [hslit_c1, hslit_shr] at h1
-                                  have hfl_nz :
-                                      (scrc[4224 + 6 * mv.toNat + slit.toNat / 2]?.getD 0#32 &&&
-                                        2#32) ≠ 0#32 := by
-                                    have h1 : (scrc[4224 + 6 * mv.toNat +
-                                        (scrc[4224 + 5 * mv.toNat +
-                                          (4294967295 + i.toNat) % 4294967296]'(by
-                                            rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
-                                          rw [hslit_c2, hlc]; omega) &&& 2#32) ≠ 0#32 := by
-                                      assumption
-                                    rw [List.getElem?_eq_getElem (by rw [hlc]; omega),
-                                      Option.getD_some]
-                                    simpa only [hslit_c2] using h1
-                                  have hlv_eq : scrc[4224 + slit.toNat / 2]?.getD 0#32 = clvl := by
-                                    have h1 : scrc[4224 + (scrc[4224 + 5 * mv.toNat +
-                                        (4294967295 + i.toNat) % 4294967296]'(by
-                                          rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
-                                        rw [hslit_c2, hlc]; omega) = clvl := by assumption
-                                    rw [List.getElem?_eq_getElem (by rw [hlc]; omega),
-                                      Option.getD_some]
-                                    simpa only [hslit_c2] using h1
-                                  have hrsn_inv :
-                                      scrd[4224 + mv.toNat + slit.toNat / 2]?.getD 0#32 =
-                                        4294967295#32 := by
-                                    have h1 : scrd[4224 + mv.toNat +
-                                        (scrc[4224 + 5 * mv.toNat +
-                                          (4294967295 + i.toNat) % 4294967296]'(by
-                                            rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
-                                          simp only [scrd, List.length_set]
-                                          rw [hslit_c2, hlc]; omega) = 4294967295#32 := by
-                                      assumption
-                                    rw [List.getElem?_eq_getElem
-                                        (by simp only [scrd, List.length_set]; rw [hlc]; omega),
-                                      Option.getD_some]
-                                    simpa only [hslit_c2] using h1
-                                  refine hJ (i - 1#32, _, scrd) _ ⟨hkd, fun hpre => ?_,
-                                    hm_d _ _ (by subst_vars; rfl) (by framecalc)⟩
-                                  dsimp only; rw [hslit_c3]
-                                  obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
-                                  exact ana_break_step hmv_c hmv_lo' (by rw [hlc]; omega) hnv_c
-                                    hopen_gd hslit_gd hpv_lt hfl_nz hlv_eq
-                                    ((show i.toNat = (i - 1#32).toNat + 1 by omega) ▸ hsem1)
-                                    hlvl1 (Or.inr hrsn_inv)
-                              · ftactic =>
-                                  obtain ⟨hsub_mod, hmod1, hmod2, hslit_c1, hslit_c2, hslit_c3,
-                                    hslit_shr⟩ :=
-                                    ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt
-                                      (slit := slit) rfl
-                                  have hpv_lt : slit.toNat / 2 < nv.toNat := by
-                                    have h1 : (scrc[(4224 + 5 * mv.toNat +
-                                        (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
-                                          rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
-                                      by assumption
-                                    rwa [hslit_c1, hslit_shr] at h1
-                                  have hfl_nz :
-                                      (scrc[4224 + 6 * mv.toNat + slit.toNat / 2]?.getD 0#32 &&&
-                                        2#32) ≠ 0#32 := by
-                                    have h1 : (scrc[4224 + 6 * mv.toNat +
-                                        (scrc[4224 + 5 * mv.toNat +
-                                          (4294967295 + i.toNat) % 4294967296]'(by
-                                            rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
-                                          rw [hslit_c2, hlc]; omega) &&& 2#32) ≠ 0#32 := by
-                                      assumption
-                                    rw [List.getElem?_eq_getElem (by rw [hlc]; omega),
-                                      Option.getD_some]
-                                    simpa only [hslit_c2] using h1
-                                  have hlv_eq : scrc[4224 + slit.toNat / 2]?.getD 0#32 = clvl := by
-                                    have h1 : scrc[4224 + (scrc[4224 + 5 * mv.toNat +
-                                        (4294967295 + i.toNat) % 4294967296]'(by
-                                          rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
-                                        rw [hslit_c2, hlc]; omega) = clvl := by assumption
-                                    rw [List.getElem?_eq_getElem (by rw [hlc]; omega),
-                                      Option.getD_some]
-                                    simpa only [hslit_c2] using h1
-                                  have hrsn_ne : scrd[4224 + mv.toNat + slit.toNat / 2]'(by
-                                      simp only [scrd, List.length_set]; rw [hlc]; omega) ≠
-                                      4294967295#32 := by
-                                    have h1 : scrd[4224 + mv.toNat +
-                                        (scrc[4224 + 5 * mv.toNat +
-                                          (4294967295 + i.toNat) % 4294967296]'(by
-                                            rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
-                                          simp only [scrd, List.length_set]
-                                          rw [hslit_c2, hlc]; omega) ≠ 4294967295#32 := by
-                                      assumption
-                                    simpa only [hslit_c2] using h1
-                                  refine fidAna_call_ana_cl hAnaCl hFr hok h4214 hmv_eq hmv_hi
-                                    (hm_d _ _ (by subst_vars; rfl) (by framecalc)) hkd ?_
-                                  intro scre me hke hfr_e hpost_e hme
-                                  refine FC.Head.head_wp_jump rfl rfl
-                                    (hJ2 _ _ ⟨scre, hke, fun hpre => ?_, hme⟩)
-                                  obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
-                                  have hpost_e' : DefK6AnaClPost scrd
-                                      (scrd[4224 + mv.toNat + slit.toNat / 2]'(by
-                                        simp only [scrd, List.length_set]; rw [hlc]; omega))
-                                      (slit >>> 1#32) scre := by
-                                    have h1 : scrd[4224 + mv.toNat +
-                                        (scrc[4224 + 5 * mv.toNat +
-                                          (4294967295 + i.toNat) % 4294967296]'(by
-                                            rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
-                                          simp only [scrd, List.length_set]
-                                          rw [hslit_c2, hlc]; omega) =
-                                        scrd[4224 + mv.toNat + slit.toNat / 2]'(by
-                                          simp only [scrd, List.length_set]; rw [hlc]; omega) := by
-                                      simp only [hslit_c2]
-                                    have h2 : scrc[(4224 + 5 * mv.toNat +
-                                        (2 ^ 32 - 1 + i.toNat) % 2 ^ 32) % 2 ^ 32]'(by
-                                          rw [hmod2]; exact hana_lt) = slit := hslit_c3 _
-                                    exact (congrArg
-                                      (fun b => DefK6AnaClPost scrd _ (b >>> 1#32) scre) h2).mp
-                                      ((congrArg (fun a => DefK6AnaClPost scrd a _ scre) h1).mp
-                                        hpost_e)
-                                  exact ana_call_step hmv_c hmv_lo'
-                                    (fidAnaInv_bufOk hok h4214 hmv_eq hmv_hi hkd)
-                                    hnv_c hopen_gd hslit_gd hpv_lt hfl_nz hlv_eq
-                                    (by rw [List.getElem?_eq_getElem
-                                          (by simp only [List.length_set]; rw [hlc]; omega),
-                                        Option.getD_some])
-                                    hrsn_ne ((show i.toNat = (i - 1#32).toNat + 1 by omega) ▸ hsem1)
-                                    hlvl1 hfr_e hpost_e'
-                              · ftactic =>
-                                  obtain ⟨hsub_mod, hmod1, _, hslit_c1, hslit_c2, _, hslit_shr⟩ :=
-                                    ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt
-                                      (slit := slit) rfl
-                                  have hpv_lt : slit.toNat / 2 < nv.toNat := by
-                                    have h1 : (scrc[(4224 + 5 * mv.toNat +
-                                        (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
-                                          rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
-                                      by assumption
-                                    rwa [hslit_c1, hslit_shr] at h1
-                                  have hlv_ne :
-                                      scrc[4224 + slit.toNat / 2]'(by rw [hlc]; omega) ≠ clvl := by
-                                    have h1 : scrc[4224 + (scrc[4224 + 5 * mv.toNat +
-                                        (4294967295 + i.toNat) % 4294967296]'(by
-                                          rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
-                                        rw [hslit_c2, hlc]; omega) ≠ clvl := by assumption
-                                    simpa only [hslit_c2] using h1
-                                  refine ⟨scrc, hkc, fun hpre => ?_, hmc⟩
-                                  obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
-                                  refine ⟨ana_step_skip_sem hmv_c
-                                    ((show i.toNat = (i - 1#32).toNat + 1 by omega) ▸ hsem1)
-                                    (fun ⟨_, _, hlv⟩ => ?_), hlvl1⟩
-                                  rw [hslit_gd, hlvl1,
-                                    List.getElem?_eq_getElem (by rw [hlc]; omega),
-                                    Option.getD_some] at hlv
-                                  exact hlv_ne (BitVec.eq_of_toNat_eq hlv)
-                              · ftactic =>
-                                  obtain ⟨hsub_mod, hmod1, _, hslit_c1, hslit_c2, _, hslit_shr⟩ :=
-                                    ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt
-                                      (slit := slit) rfl
-                                  have hpv_lt : slit.toNat / 2 < nv.toNat := by
-                                    have h1 : (scrc[(4224 + 5 * mv.toNat +
-                                        (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
-                                          rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
-                                      by assumption
-                                    rwa [hslit_c1, hslit_shr] at h1
-                                  have hfl0 : (scrc[4224 + 6 * mv.toNat + slit.toNat / 2]'(by
-                                      rw [hlc]; omega) &&& 2#32) = 0#32 := by
-                                    have h1 : (scrc[4224 + 6 * mv.toNat +
-                                        (scrc[4224 + 5 * mv.toNat +
-                                          (4294967295 + i.toNat) % 4294967296]'(by
-                                            rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
-                                          rw [hslit_c2, hlc]; omega) &&& 2#32) = 0#32 := by
-                                      assumption
-                                    simpa only [hslit_c2] using h1
-                                  refine ⟨scrc, hkc, fun hpre => ?_, hmc⟩
-                                  obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
-                                  refine ⟨ana_step_skip_sem hmv_c
-                                    ((show i.toNat = (i - 1#32).toNat + 1 by omega) ▸ hsem1)
-                                    (fun ⟨_, hmk, _⟩ => ?_), hlvl1⟩
-                                  rw [hslit_gd, List.getElem?_eq_getElem (by rw [hlc]; omega),
-                                    Option.getD_some] at hmk
-                                  exact hmk hfl0
-                              · ftactic =>
-                                  obtain ⟨_, hmod1, _, hslit_c1, _, _, hslit_shr⟩ :=
-                                    ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt
-                                      (slit := slit) rfl
-                                  have hpv_ge : nv.toNat ≤ slit.toNat / 2 := by
-                                    have h1 : ¬ (scrc[(4224 + 5 * mv.toNat +
-                                        (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
-                                          rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
-                                      by assumption
-                                    rw [hslit_c1, hslit_shr] at h1; omega
-                                  refine ⟨scrc, hkc, fun hpre => ?_, hmc⟩
-                                  obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
-                                  refine ⟨ana_step_skip_sem hmv_c
-                                    ((show i.toNat = (i - 1#32).toNat + 1 by omega) ▸ hsem1)
-                                    (fun ⟨hlt, _, _⟩ => ?_), hlvl1⟩
-                                  rw [hslit_gd, hnv_c] at hlt; omega
-                    · ftactic => exact hJ (i, 4294967295#32, scrc) mc ⟨hkc, hno_uip, hmc⟩
-              · intro J0 hJ0
-                exact scr_jnz_ugt
-                  (fun hgt => FC.Head.head_wp_jump rfl rfl (hJ0 mv ma ⟨Nat.le_refl _, fun hpre => by
-                    exfalso; have hte_le := hpre.1.2.2.2.2.1.1; have hnv_0 := hpre.1.2.1.1
-                    unfold fkhMaxV at hnv_0; rw [hmv_eq] at hnv_0
-                    change mv.toNat < trail_end.toNat at hgt; rw [hte_a] at hgt; omega, rfl⟩))
-                  (fun hle => FC.Head.head_wp_jump rfl rfl (hJ0 trail_end ma ⟨hle, fun _ => by
-                    change trail_end.toNat = _; rw [hte_a], rfl⟩))
+            · ftactic => exact hJ (i, 4294967295#32, scrc) mc ⟨hkc, hno_uip, hmc⟩
+            · ftactic =>
+                have hc' : i ≠ 0#32 := by assumption
+                have hi_pos : 1 ≤ i.toNat := by
+                  have : i.toNat ≠ 0 := fun h0 => hc' (BitVec.eq_of_toNat_eq h0)
+                  omega
+                have hi1 : (i - 1#32).toNat = i.toNat - 1 := scr_bv32_sub1 hi_pos
+                have hi_step : i.toNat = (i - 1#32).toNat + 1 := by omega
+                have hana_lt : 4224 + 5 * mv.toNat + (i - 1#32).toNat < scrc.length := by
+                  rw [hlc]; omega
+                generalize hslit_def :
+                  scrc[4224 + 5 * mv.toNat + (i - 1#32).toNat]'hana_lt = slit
+                have hslit_gd :
+                    scrc[4224 + 5 * mv.toNat + (i - 1#32).toNat]?.getD 0#32 = slit := by
+                  rw [List.getElem?_eq_getElem hana_lt, Option.getD_some, hslit_def]
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    refine wp_join_group (ts := [i32])
+                      (AnaUipJoinInv h hp R scr0 mv confl_cid clvl i) ?_ ?_
+                    · rintro _ _ md ⟨scrd, hkd, hsemd, hmd⟩
+                      exact FC.Head.head_wp_jump rfl rfl
+                        (hL1 (i.toNat - 1) (i - 1#32, ()) md
+                          (by omega) ⟨scrd, hkd, hsemd, by omega, hi1.symm, hmd⟩)
+                    · intro J2 hJ2
+                      generalize hscrd_def :
+                        scrc.set 4212 (scrc[4212]'h4212_ltc - 1#32) = scrd
+                      have hld : scrd.length = scrc.length := by
+                        rw [← hscrd_def, List.length_set]
+                      have hkd : FidAnaInv scr0 mv.toNat scrd :=
+                        fidAnaInv_eq_set hscrd_def.symm (Or.inr (Or.inr (Or.inl rfl))) hkc
+                      have hm_d : ∀ (x : List (BitVec 32)) (mx : Mem 64),
+                          x = scrd →
+                          (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf x ⋆ R) mx →
+                          (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrd ⋆ R) mx := by
+                        intro x mx rfl hmx; exact hmx
+                      have hopen_gd : scrc[fkhOpen]?.getD 0#32 = scrc[4212]'h4212_ltc := by
+                        unfold fkhOpen
+                        rw [List.getElem?_eq_getElem h4212_ltc, Option.getD_some]
+                      have hnv_c : scrc[fkhNv]?.getD 0#32 = nv := by
+                        unfold fkhNv; rw [hkc.2.1 4192 (by omega)]; exact hnv_eq
+                      have hfl_lt_of : slit.toNat / 2 < nv.toNat →
+                          4224 + 6 * mv.toNat + slit.toNat / 2 < scrc.length :=
+                        fun _ => by rw [hlc]; omega
+                      have hlv_lt_of : slit.toNat / 2 < nv.toNat →
+                          4224 + slit.toNat / 2 < scrc.length :=
+                        fun _ => by rw [hlc]; omega
+                      have hrsn_lt_of : slit.toNat / 2 < nv.toNat →
+                          4224 + mv.toNat + slit.toNat / 2 < scrd.length :=
+                        fun _ => by rw [hld, hlc]; omega
+                      have hlen_scrc : 4224 + 47 * mv.toNat ≤ scrc.length := by
+                        rwa [hlc]
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic =>
+                            obtain ⟨hsub_mod, hmod1, _, hslit_c1, hslit_c2, hslit_c3,
+                              hslit_shr⟩ :=
+                              ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm
+                            have hpv_lt : slit.toNat / 2 < nv.toNat := by
+                              have h1 : (scrc[(4224 + 5 * mv.toNat +
+                                  (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
+                                    rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
+                                by assumption
+                              rwa [hslit_c1, hslit_shr] at h1
+                            have hfl_nz :
+                                (scrc[4224 + 6 * mv.toNat + slit.toNat / 2]?.getD 0#32 &&&
+                                  2#32) ≠ 0#32 := by
+                              have h1 : (scrc[4224 + 6 * mv.toNat +
+                                  (scrc[4224 + 5 * mv.toNat +
+                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                      rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
+                                    rw [hslit_c2]; exact hfl_lt_of hpv_lt) &&& 2#32) ≠ 0#32 := by
+                                assumption
+                              rw [List.getElem?_eq_getElem (hfl_lt_of hpv_lt), Option.getD_some]
+                              simpa only [hslit_c2] using h1
+                            have hlv_eq : scrc[4224 + slit.toNat / 2]?.getD 0#32 = clvl := by
+                              have h1 : scrc[4224 + (scrc[4224 + 5 * mv.toNat +
+                                  (4294967295 + i.toNat) % 4294967296]'(by
+                                    rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
+                                  rw [hslit_c2]; exact hlv_lt_of hpv_lt) = clvl := by assumption
+                              rw [List.getElem?_eq_getElem (hlv_lt_of hpv_lt), Option.getD_some]
+                              simpa only [hslit_c2] using h1
+                            have hopen0 : scrc[4212]'h4212_ltc - 1#32 = 0#32 := by
+                              have h1 : (scrc.set 4212
+                                  (scrc[4212]'h4212_ltc - 1#32))[4212]'(by
+                                    rw [List.length_set]; exact h4212_ltc) = 0#32 := by
+                                assumption
+                              rwa [List.getElem_set_self] at h1
+                            refine hJ (i - 1#32, _, scrd) _ ⟨hkd, fun hpre => ?_,
+                              by rw [← hscrd_def]; subst_vars; framecalc⟩
+                            dsimp only; rw [hslit_c3, ← hscrd_def]
+                            obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
+                            exact ana_break_step hmv_c hmv_lo' hlen_scrc hnv_c
+                              hopen_gd hslit_gd hpv_lt hfl_nz hlv_eq
+                              (hi_step ▸ hsem1) hlvl1 (Or.inl hopen0)
+                        · ftactic =>
+                            obtain ⟨hsub_mod, hmod1, _, hslit_c1, hslit_c2, hslit_c3,
+                              hslit_shr⟩ :=
+                              ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm
+                            have hpv_lt : slit.toNat / 2 < nv.toNat := by
+                              have h1 : (scrc[(4224 + 5 * mv.toNat +
+                                  (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
+                                    rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
+                                by assumption
+                              rwa [hslit_c1, hslit_shr] at h1
+                            have hfl_nz :
+                                (scrc[4224 + 6 * mv.toNat + slit.toNat / 2]?.getD 0#32 &&&
+                                  2#32) ≠ 0#32 := by
+                              have h1 : (scrc[4224 + 6 * mv.toNat +
+                                  (scrc[4224 + 5 * mv.toNat +
+                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                      rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
+                                    rw [hslit_c2]; exact hfl_lt_of hpv_lt) &&& 2#32) ≠ 0#32 := by
+                                assumption
+                              rw [List.getElem?_eq_getElem (hfl_lt_of hpv_lt), Option.getD_some]
+                              simpa only [hslit_c2] using h1
+                            have hlv_eq : scrc[4224 + slit.toNat / 2]?.getD 0#32 = clvl := by
+                              have h1 : scrc[4224 + (scrc[4224 + 5 * mv.toNat +
+                                  (4294967295 + i.toNat) % 4294967296]'(by
+                                    rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
+                                  rw [hslit_c2]; exact hlv_lt_of hpv_lt) = clvl := by assumption
+                              rw [List.getElem?_eq_getElem (hlv_lt_of hpv_lt), Option.getD_some]
+                              simpa only [hslit_c2] using h1
+                            have hrsn_inv :
+                                scrd[4224 + mv.toNat + slit.toNat / 2]?.getD 0#32 =
+                                  4294967295#32 := by
+                              have h1 : (scrc.set 4212 (scrc[4212]'h4212_ltc - 1#32))[4224 +
+                                  mv.toNat + (scrc[4224 + 5 * mv.toNat +
+                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                      rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
+                                    rw [hslit_c2, hscrd_def]; exact hrsn_lt_of hpv_lt) =
+                                  4294967295#32 := by
+                                assumption
+                              rw [List.getElem?_eq_getElem (hrsn_lt_of hpv_lt), Option.getD_some]
+                              simpa only [hslit_c2, hscrd_def] using h1
+                            refine hJ (i - 1#32, _, scrd) _ ⟨hkd, fun hpre => ?_,
+                              by rw [← hscrd_def]; subst_vars; framecalc⟩
+                            dsimp only; rw [hslit_c3, ← hscrd_def]
+                            obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
+                            exact ana_break_step hmv_c hmv_lo' hlen_scrc hnv_c
+                              hopen_gd hslit_gd hpv_lt hfl_nz hlv_eq
+                              (hi_step ▸ hsem1) hlvl1 (Or.inr (hscrd_def ▸ hrsn_inv))
+                        · ftactic =>
+                            obtain ⟨hsub_mod, hmod1, hmod2, hslit_c1, hslit_c2, hslit_c3,
+                              hslit_shr⟩ :=
+                              ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm
+                            have hpv_lt : slit.toNat / 2 < nv.toNat := by
+                              have h1 : (scrc[(4224 + 5 * mv.toNat +
+                                  (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
+                                    rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
+                                by assumption
+                              rwa [hslit_c1, hslit_shr] at h1
+                            have hfl_nz :
+                                (scrc[4224 + 6 * mv.toNat + slit.toNat / 2]?.getD 0#32 &&&
+                                  2#32) ≠ 0#32 := by
+                              have h1 : (scrc[4224 + 6 * mv.toNat +
+                                  (scrc[4224 + 5 * mv.toNat +
+                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                      rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
+                                    rw [hslit_c2]; exact hfl_lt_of hpv_lt) &&& 2#32) ≠ 0#32 := by
+                                assumption
+                              rw [List.getElem?_eq_getElem (hfl_lt_of hpv_lt), Option.getD_some]
+                              simpa only [hslit_c2] using h1
+                            have hlv_eq : scrc[4224 + slit.toNat / 2]?.getD 0#32 = clvl := by
+                              have h1 : scrc[4224 + (scrc[4224 + 5 * mv.toNat +
+                                  (4294967295 + i.toNat) % 4294967296]'(by
+                                    rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
+                                  rw [hslit_c2]; exact hlv_lt_of hpv_lt) = clvl := by assumption
+                              rw [List.getElem?_eq_getElem (hlv_lt_of hpv_lt), Option.getD_some]
+                              simpa only [hslit_c2] using h1
+                            have hrsn_ne : scrd[4224 + mv.toNat + slit.toNat / 2]'(
+                                hrsn_lt_of hpv_lt) ≠ 4294967295#32 := by
+                              have h1 : (scrc.set 4212 (scrc[4212]'h4212_ltc - 1#32))[4224 +
+                                  mv.toNat + (scrc[4224 + 5 * mv.toNat +
+                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                      rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
+                                    rw [hslit_c2, hscrd_def]; exact hrsn_lt_of hpv_lt) ≠
+                                  4294967295#32 := by
+                                assumption
+                              simpa only [hslit_c2, hscrd_def] using h1
+                            refine fidAna_call_ana_cl hAnaCl hFr hok h4214 hmv_eq hmv_hi
+                              (by rw [← hscrd_def]; subst_vars; framecalc) hkd ?_
+                            intro scre me hke hfr_e hpost_e hme
+                            refine FC.Head.head_wp_jump rfl rfl
+                              (hJ2 _ _ ⟨scre, hke, fun hpre => ?_, hme⟩)
+                            obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
+                            have hpost_e' : DefK6AnaClPost scrd
+                                (scrd[4224 + mv.toNat + slit.toNat / 2]'(hrsn_lt_of hpv_lt))
+                                (slit >>> 1#32) scre := by
+                              have h1 : (scrc.set 4212 (scrc[4212]'h4212_ltc - 1#32))[4224 +
+                                  mv.toNat + (scrc[4224 + 5 * mv.toNat +
+                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                      rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
+                                    rw [hslit_c2, hscrd_def]; exact hrsn_lt_of hpv_lt) =
+                                  scrd[4224 + mv.toNat + slit.toNat / 2]'(hrsn_lt_of hpv_lt) := by
+                                simp only [hslit_c2, hscrd_def]
+                              have h2 : scrc[(4224 + 5 * mv.toNat +
+                                  (2 ^ 32 - 1 + i.toNat) % 2 ^ 32) % 2 ^ 32]'(by
+                                    rw [hmod2]; exact hana_lt) = slit := hslit_c3 _
+                              exact (congrArg
+                                (fun b => DefK6AnaClPost scrd _ (b >>> 1#32) scre) h2).mp
+                                ((congrArg (fun a => DefK6AnaClPost scrd a _ scre) h1).mp
+                                  hpost_e)
+                            have hrsn_gd :
+                                scrd[4224 + mv.toNat + slit.toNat / 2]?.getD 0#32 =
+                                scrd[4224 + mv.toNat + slit.toNat / 2]'(hrsn_lt_of hpv_lt) := by
+                              rw [List.getElem?_eq_getElem (hrsn_lt_of hpv_lt), Option.getD_some]
+                            subst hscrd_def
+                            exact ana_call_step hmv_c hmv_lo'
+                              (fidAnaInv_bufOk hok h4214 hmv_eq hmv_hi hkd)
+                              hnv_c hopen_gd hslit_gd hpv_lt hfl_nz hlv_eq
+                              hrsn_gd hrsn_ne (hi_step ▸ hsem1) hlvl1 hfr_e hpost_e'
+                        · ftactic =>
+                            obtain ⟨hsub_mod, hmod1, _, hslit_c1, hslit_c2, _, hslit_shr⟩ :=
+                              ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm
+                            have hpv_lt : slit.toNat / 2 < nv.toNat := by
+                              have h1 : (scrc[(4224 + 5 * mv.toNat +
+                                  (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
+                                    rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
+                                by assumption
+                              rwa [hslit_c1, hslit_shr] at h1
+                            have hlv_ne :
+                                scrc[4224 + slit.toNat / 2]'(hlv_lt_of hpv_lt) ≠ clvl := by
+                              have h1 : scrc[4224 + (scrc[4224 + 5 * mv.toNat +
+                                  (4294967295 + i.toNat) % 4294967296]'(by
+                                    rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
+                                  rw [hslit_c2]; exact hlv_lt_of hpv_lt) ≠ clvl := by assumption
+                              simpa only [hslit_c2] using h1
+                            refine ⟨scrc, hkc, fun hpre => ?_, hmc⟩
+                            obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
+                            refine ⟨ana_step_skip_sem hmv_c (hi_step ▸ hsem1)
+                              (fun ⟨_, _, hlv⟩ => ?_), hlvl1⟩
+                            rw [hslit_gd, hlvl1,
+                              List.getElem?_eq_getElem (hlv_lt_of hpv_lt),
+                              Option.getD_some] at hlv
+                            exact hlv_ne (BitVec.eq_of_toNat_eq hlv)
+                        · ftactic =>
+                            obtain ⟨hsub_mod, hmod1, _, hslit_c1, hslit_c2, _, hslit_shr⟩ :=
+                              ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm
+                            have hpv_lt : slit.toNat / 2 < nv.toNat := by
+                              have h1 : (scrc[(4224 + 5 * mv.toNat +
+                                  (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
+                                    rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
+                                by assumption
+                              rwa [hslit_c1, hslit_shr] at h1
+                            have hfl0 : (scrc[4224 + 6 * mv.toNat + slit.toNat / 2]'(
+                                hfl_lt_of hpv_lt) &&& 2#32) = 0#32 := by
+                              have h1 : (scrc[4224 + 6 * mv.toNat +
+                                  (scrc[4224 + 5 * mv.toNat +
+                                    (4294967295 + i.toNat) % 4294967296]'(by
+                                      rw [hsub_mod]; exact hana_lt)).toNat / 2]'(by
+                                    rw [hslit_c2]; exact hfl_lt_of hpv_lt) &&& 2#32) = 0#32 := by
+                                assumption
+                              simpa only [hslit_c2] using h1
+                            refine ⟨scrc, hkc, fun hpre => ?_, hmc⟩
+                            obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
+                            refine ⟨ana_step_skip_sem hmv_c (hi_step ▸ hsem1)
+                              (fun ⟨_, hmk, _⟩ => ?_), hlvl1⟩
+                            rw [hslit_gd, List.getElem?_eq_getElem (hfl_lt_of hpv_lt),
+                              Option.getD_some] at hmk
+                            exact hmk hfl0
+                        · ftactic =>
+                            obtain ⟨_, hmod1, _, hslit_c1, _, _, hslit_shr⟩ :=
+                              ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm
+                            have hpv_ge : nv.toNat ≤ slit.toNat / 2 := by
+                              have h1 : ¬ (scrc[(4224 + 5 * mv.toNat +
+                                  (2 ^ 32 - 1 + i.toNat)) % 2 ^ 32]'(by
+                                    rw [hmod1]; exact hana_lt) >>> 1#32).toNat < nv.toNat :=
+                                by assumption
+                              rw [hslit_c1, hslit_shr] at h1; omega
+                            refine ⟨scrc, hkc, fun hpre => ?_, hmc⟩
+                            obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
+                            refine ⟨ana_step_skip_sem hmv_c (hi_step ▸ hsem1)
+                              (fun ⟨hlt, _, _⟩ => ?_), hlvl1⟩
+                            rw [hslit_gd, hnv_c] at hlt; omega
+            · ftactic => exact hJ (i, 4294967295#32, scrc) mc ⟨hkc, hno_uip, hmc⟩
+      · intro J0 hJ0
+        exact scr_jnz_ugt
+          (fun hgt => FC.Head.head_wp_jump rfl rfl (hJ0 mv ma ⟨Nat.le_refl _, fun hpre => by
+            exfalso; have hte_le := hpre.1.2.2.2.2.1.1; have hnv_0 := hpre.1.2.1.1
+            unfold fkhMaxV at hnv_0; rw [hmv_eq] at hnv_0
+            change mv.toNat < trail_end.toNat at hgt; rw [hte_a] at hgt; omega, rfl⟩))
+          (fun hle => FC.Head.head_wp_jump rfl rfl (hJ0 trail_end ma ⟨hle, fun _ => by
+            change trail_end.toNat = _; rw [hte_a], rfl⟩))
 
 /-- FrameCalc WP soundness proof of `kissat_def_kitten_analyze` against `defKittenAnalyzeSpec`. -/
 public theorem kissat_def_kitten_analyze_wp (Γ : Env)
