@@ -13,8 +13,18 @@ import LeanQbe.T.Logic.MemLemmas
 
 Pure, arch-isolated (`0` x86-64, `0` legacy `Arm64/Asm/*`, `0` `@[extern]`/`unsafe`, `<= std3`)
 bridge instantiating `LeanQbe.T.Native.Machine` and `LeanQbe.T.AsmV2.NativeBridgeCommon` with
-Kraken AArch64 (`ArmXmlSpec` `148` official Arm `ISA_A64_xml` rows, `Arm64V2CodeLoaded`,
+Kraken AArch64 (`ArmXmlSpec` `148` official Arm `ISA_A64_xml` rows, `Arm64V2AlignedCodeLoaded`,
 `arm64BenchAbi`).
+
+## Alignment & Claims-Compatibility Note
+
+Section 3's unaligned `arm64V2HostNativeSem`, `arm64V2NativeSem`, and
+`arm64V2_linkedCert{,Scc}_native_spec` (when instantiated with unaligned `ArmXmlKrakenDecodeRel`)
+are retained strictly as internal lifting layers and for `LeanQbe/Claims/Arm64/AsmV2.lean`
+compatibility. External callers should use Section 4's 4-byte-aligned
+`arm64V2AlignedHostNativeSem` / `arm64V2AlignedNativeSem` (with `ArmXmlKrakenNoPageDecodeRel`,
+enforcing `baseAddr % 4 = 0` per Arm ARM §D1.10.2), or `Arm64V2RoCodeLoaded` /
+`Arm64.Native.byteSem`.
 -/
 
 set_option autoImplicit false
@@ -167,7 +177,13 @@ public theorem arm64LoadedOk (DecodeRel : Arm64V2DecodeRel) :
   entry_label_eq h hent := h.entry_label_eq hent
   stutter_of_ra_outside h hra := arm64_stepRel_stutter_of_ra_outside h hra
 
-/-! ## 3. Backwards-Compatible Aliases & Thin Lifting Wrappers -/
+/-! ## 3. Internal / Claims-Compatibility Aliases & Thin Lifting Wrappers
+
+The unaligned `arm64V2HostNativeSem` / `arm64V2NativeSem` entry points below (when instantiated
+with `ArmXmlKrakenDecodeRel`) are retained strictly for internal lifting into `Arm64.Native.byteSem`
+and `LeanQbe/Claims/Arm64/AsmV2.lean` compatibility; external callers should prefer Section 4's
+4-byte-aligned `arm64V2AlignedHostNativeSem` / `arm64V2AlignedNativeSem` or `Arm64V2RoCodeLoaded`.
+-/
 
 public abbrev Arm64ConformingCall := ConformingCall arm64Machine
 
@@ -184,12 +200,22 @@ public abbrev Arm64V2HostConfEx := HostConfEx arm64Machine
 public abbrev Arm64V2NativeConfEx (DecodeRel : Arm64V2DecodeRel) :=
   UniversalConfEx arm64Machine (Arm64V2CodeLoaded DecodeRel)
 
+/-- **Internal / Claims-compatibility-only** host-pinned AAPCS64 `NativeSem` backed by
+`Arm64V2CodeLoaded DecodeRel`. When instantiated with unaligned `ArmXmlKrakenDecodeRel`, this does
+not enforce `baseAddr % 4 = 0` and is retained strictly for internal lifting and
+`LeanQbe/Claims/Arm64/AsmV2.lean` compatibility; external callers should use
+`arm64V2AlignedHostNativeSem ArmXmlKrakenNoPageDecodeRel` (or `Arm64V2AlignedCodeLoaded` /
+`Arm64V2RoCodeLoaded` / `Arm64.Native.byteSem`). -/
 @[expose] public def arm64V2HostNativeSem
     (DecodeRel : Arm64V2DecodeRel)
     (hostOf : Int64 → _root_.Host) (maxStack : Nat := maxNativeStack) : NativeSem :=
   arm64Machine.hostNativeSem (Arm64V2CodeLoaded DecodeRel) (arm64LoadedOk DecodeRel)
     hostOf maxStack
 
+/-- **Internal / Claims-compatibility-only** host-independent AAPCS64 `NativeSem` backed by
+`Arm64V2CodeLoaded DecodeRel`. External callers should prefer
+`arm64V2AlignedNativeSem ArmXmlKrakenNoPageDecodeRel` (enforcing `baseAddr % 4 = 0`) or
+`Arm64.Native.byteSem`. -/
 @[expose] public def arm64V2NativeSem
     (DecodeRel : Arm64V2DecodeRel) (maxStack : Nat := maxNativeStack) : NativeSem :=
   arm64Machine.universalNativeSem (Arm64V2CodeLoaded DecodeRel) (arm64LoadedOk DecodeRel)
@@ -295,6 +321,10 @@ private theorem arm64V2_build_loaded_infix {globals : List String}
     dsimp only [arm64Machine, arm64BenchAbi, armTarget]
     rw [hprog, arm64AssembledProg, expandArm64Nops_default, List.drop_zero]⟩⟩
 
+/-- **Internal / Claims-compatibility-only** `LinkedCert` lifting onto legacy unaligned
+`arm64V2HostNativeSem ArmXmlKrakenDecodeRel`. Lift to 4-byte-aligned
+`arm64V2AlignedHostNativeSem ArmXmlKrakenNoPageDecodeRel` via
+`arm64V2AlignedHostNativeSem_of_hostNativeSem`, or to host-free `Arm64.Native.byteSem`. -/
 public theorem arm64V2_linkedCert_native_spec
     {mod : Module} {nX maxBound : Nat}
     (cert : LinkedCert armTarget armLayout armLegalTarget armLabelClean mod [] [] nX maxBound)
@@ -326,6 +356,10 @@ public theorem arm64V2_linkedCert_native_spec
   exact arm64Machine.linkedCert_native_spec cert hloadInfix Γ hacyc hwfFns hwp hf hbound hM
     ⟨harch, hcov f.name hg, hscrWf⟩ hdomAbi hconfEx hleg hpre
 
+/-- **Internal / Claims-compatibility-only** `LinkedCertScc` lifting onto legacy unaligned
+`arm64V2HostNativeSem ArmXmlKrakenDecodeRel`. Lift to 4-byte-aligned
+`arm64V2AlignedHostNativeSem ArmXmlKrakenNoPageDecodeRel` via
+`arm64V2AlignedHostNativeSem_of_hostNativeSem`, or to host-free `Arm64.Native.byteSem`. -/
 public theorem arm64V2_linkedCertScc_native_spec
     {mod : Module} {nX maxBound : Nat}
     (cert : LinkedCertScc armTarget armLayout armLegalTarget armLabelClean mod [] [] nX maxBound [])

@@ -12,12 +12,22 @@ import Std.Data.HashMap.Lemmas
 
 Pure, arch-isolated (`0` x86-64, `0` legacy `Arm64/Asm/*`, `0` `@[extern]`/`unsafe`, `<= std3`)
 code-loading bridge from `LeanQbe.T.Arm64.AsmV2` (`assembleArm64`, `Arm64CodeBlob`, `148` official
-Arm `ISA_A64_xml` `<regdiagram>` rows) to `LeanQbe.T.Native.CodeImage`, `CodeBlobRefinesProg`, and
-`Arm64V2CodeLoaded`:
-1. `ArmXmlKrakenDecodeRel`, `mkArm64V2Layout`, `mkArm64V2Host`, `arm64NopInstr`.
+Arm `ISA_A64_xml` `<regdiagram>` rows) to `LeanQbe.T.Native.CodeImage`, `CodeBlobRefinesProg`,
+`Arm64V2AlignedCodeLoaded`, and `Arm64V2PageCodeLoaded`:
+1. `ArmXmlKrakenNoPageDecodeRel` (`baseAddr % 4 = 0`), `ArmXmlKrakenPageDecodeRel`
+   (`baseAddr % 4096 = 0`), `mkArm64V2Layout`, `mkArm64V2Host`, `arm64NopInstr`.
 2. `assembleArm64CodeImage` & `assembleArm64CodeImage_spec` (zero ELF, zero handwritten `Decode`).
 3. Layout uniformity (`arm64V2Layout_sizeBefore_eq_sum`), `assembleArm64_codeBlob_refines`,
-   `Arm64V2CodeLoaded`, `arm64V2HostOfBuild`, and `arm64V2HostOfBuild_loaded`.
+   `Arm64V2AlignedCodeLoaded`, `arm64V2HostOfBuild`, and `arm64V2HostOfBuild_loaded_aligned`.
+
+## Alignment & Claims-Compatibility Note
+
+Unaligned `ArmXmlKrakenDecodeRel`, `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel`, and
+`arm64V2HostOfBuild_loaded` do not themselves enforce `baseAddr % 4 = 0` and are retained strictly
+as internal lifting layers and for `LeanQbe/Claims/Arm64/AsmV2.lean` compatibility. External
+callers targeting AArch64 hardware (Arm ARM §D1.10.2) should use `Arm64V2AlignedCodeLoaded`
+(`ArmXmlKrakenNoPageDecodeRel`), `Arm64V2PageCodeLoaded` (`ArmXmlKrakenPageDecodeRel`), or
+`Arm64V2RoCodeLoaded` (`LeanQbe/T/Arm64/Native/ByteSemRo.lean`).
 
 ## Literal pool
 
@@ -26,7 +36,7 @@ the literal-pool offsets as arguments. `Arm64V2CodeLoaded` quantifies the two ta
 image and ties the pool table to the image bytes (`Arm64PoolSound`): a PC-relative literal load
 that Kraken executes as "return the constant" reads eight image bytes that hold that constant.
 `assembleArm64` instantiates the tables with `lookupLabel blob.labels` and `lookupPoolAddr blob`
-(`assembleArm64_poolSound`, `arm64V2HostOfBuild_loaded`).
+(`assembleArm64_poolSound`, `arm64V2HostOfBuild_loaded_aligned`).
 -/
 
 set_option autoImplicit false
@@ -58,13 +68,19 @@ public abbrev Arm64V2DecodeRel : Type :=
   Int64 → (String → Option Nat) → (UInt64 → Option Nat) →
     LeanQbe.T.Asm.DecodeRelType _root_.Instr
 
-/-- External-ISA decode relation grounded in the `148` official Arm `ISA_A64_xml` `<regdiagram>`
-rows (`ArmXmlSpec.decodeWord`) and `ArmMatchesKraken` against `Kraken.AArch64.Instr`.
+/-- **Internal / Claims-compatibility-only** unaligned external-ISA decode relation grounded in
+the `148` official Arm `ISA_A64_xml` `<regdiagram>` rows (`ArmXmlSpec.decodeWord`) and
+`ArmMatchesKraken` against `Kraken.AArch64.Instr`.
 
 The four bytes at address `pc = baseAddr + pcOff` of an image loaded at `baseAddr` decode to a
 row that matches `ins` at image offset `pcOff`, where branch and literal targets resolve through
 the layout's label offsets `labelsNat` (each agreeing with the absolute label map `labels`) and
-literal-pool loads through `poolAddr`. -/
+literal-pool loads through `poolAddr`.
+
+Retained without a `baseAddr % 4 = 0` conjunct strictly as an internal lifting layer and for
+`LeanQbe/Claims/Arm64/AsmV2.lean` compatibility; external callers should use
+`ArmXmlKrakenNoPageDecodeRel` (`baseAddr % 4 = 0`, Arm ARM §D1.10.2) or
+`ArmXmlKrakenPageDecodeRel` (`baseAddr % 4096 = 0`). -/
 @[expose] public def ArmXmlKrakenDecodeRel : Arm64V2DecodeRel :=
   fun baseAddr labelsNat poolAddr bs sz ins pc labels =>
     sz = 4 ∧
@@ -1205,13 +1221,21 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
     exact hsl
 
 /-- Host-loading predicate connecting a `CodeImage` directly to `Arm64/AsmV2`'s
-`CodeBlobRefinesProg` (grounded in `ArmXmlKrakenDecodeRel` = 148 official Arm `ISA_A64_xml` rows,
-zero ELF parsing and zero legacy `Arm64/Asm/*`).
+`CodeBlobRefinesProg` (grounded in `148` official Arm `ISA_A64_xml` rows, zero ELF parsing and
+zero legacy `Arm64/Asm/*`).
 
 `refines_prog` fixes one label-offset table and one literal-pool table for the whole image: the
 pool table is sound for the image bytes (`Arm64PoolSound`), and every directive of `h.prog`
 refines its slice of `img.text` under `DecodeRel baseAddr labelsNat poolAddr` (instructions),
-`arm64EvalWord` (data words) or byte equality (byte arrays, including the pool tail). -/
+`arm64EvalWord` (data words) or byte equality (byte arrays, including the pool tail).
+
+**Internal / Claims-compatibility note:** When instantiated with unaligned
+`ArmXmlKrakenDecodeRel`, `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel` does not itself enforce
+`baseAddr % 4 = 0` and is retained strictly as an internal lifting layer and for
+`LeanQbe/Claims/Arm64/AsmV2.lean` compatibility. External callers should use
+`Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel` (`baseAddr % 4 = 0`),
+`Arm64V2PageCodeLoaded` (`baseAddr % 4096 = 0`), or `Arm64V2RoCodeLoaded`
+(`LeanQbe/T/Arm64/Native/ByteSemRo.lean`). -/
 public structure Arm64V2CodeLoaded (DecodeRel : Arm64V2DecodeRel)
     (img : CodeImage) (baseAddr : Int64) (h : _root_.Host) : Prop where
   arch_eq : img.arch = .aarch64
@@ -1398,9 +1422,14 @@ public theorem Arm64V2PageCodeLoaded.toAligned {img : CodeImage} {baseAddr : Int
     (assembleArm64_codeBlob_refines_small hspec.1 hsz63 baseAddr).2
   mkArm64V2Host prog (mkArm64V2Layout baseAddr) hsmall
 
-/-- Every `assembleArm64CodeImage` build yields `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel`
-(grounded directly in 148 official Arm `ISA_A64_xml` rows) at every non-wrapping `baseAddr`, with
-the assembler's own tables `lookupLabel ablob.labels` and `lookupPoolAddr ablob` as witnesses. -/
+/-- **Internal / Claims-compatibility-only** unaligned loader lemma: every `assembleArm64CodeImage`
+build yields `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel` (grounded directly in 148 official Arm
+`ISA_A64_xml` rows) at every non-wrapping `baseAddr`, with the assembler's own tables
+`lookupLabel ablob.labels` and `lookupPoolAddr ablob` as witnesses.
+
+Retained without a `baseAddr % 4 = 0` guard strictly for internal lifting and
+`LeanQbe/Claims/Arm64/AsmV2.lean` compatibility; external callers should use
+`arm64V2HostOfBuild_loaded_aligned` (or `Arm64V2RoCodeLoaded` for `.rodata` images). -/
 public theorem arm64V2HostOfBuild_loaded (choices : RelaxChoices) (globals : List String)
     (dirs : _root_.Program) (img : CodeImage)
     (hbuild : assembleArm64CodeImage choices globals dirs = .ok img)

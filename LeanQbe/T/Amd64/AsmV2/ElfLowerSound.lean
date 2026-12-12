@@ -601,8 +601,20 @@ starting at `pc`, backed verbatim by Intel XED `XedKrakenDecodeRel`. -/
         (.regular .W64 .W64 (.nop k)) (baseAddr + Int64.ofNat pc) labels) ∧
     X64NopPadSound bytes baseAddr labels (pc + k) ks
 
+/-- Splice the 4 little-endian bytes `u32LE d32` into `bs` at byte offset `off`. -/
+@[expose] public def spliceU32LE (bs : List UInt8) (off : Nat) (d32 : BitVec 32) : List UInt8 :=
+  bs.take off ++ u32LE d32 ++ bs.drop (off + 4)
+
 /-- Per-instruction soundness witness for lowered x86-64 ELF code (BOTH unrelocated and relocated
-instructions, backed verbatim by Intel XED `XedKrakenDecodeRel`). -/
+instructions, backed verbatim by Intel XED `XedKrakenDecodeRel`).
+
+For relocated instructions (`some r`):
+- `R_X86_64_PC32` uniquely pins the trailing immediate byte length `tlen` to
+  `(encodeImm pkt.imm).length`, fixing `r.offset = pc + (sz - 4 - tlen)` and
+  `r.addend = -(4 + tlen)`.
+- For **every** `d32 : BitVec 32` and trailing byte stream `tail`, splicing `u32LE d32` into
+  `[r.offset, r.offset + 4)` decodes verbatim under Intel XED `XedKrakenDecodeRel` with symbol
+  address `baseAddr + Int64.ofNat r.offset - r.addend + Int64.ofBitVec (d32.signExtend 64)`. -/
 @[expose] public def X64RelocInstrSound (bytes : ByteArray) (baseAddr : Int64)
     (labels : Kraken.Label → Int64) (pc : Nat) (ins : Instr) (sz : Nat)
     (r? : Option ElfReloc) : Prop :=
@@ -626,11 +638,57 @@ instructions, backed verbatim by Intel XED `XedKrakenDecodeRel`). -/
        ∃ a tlen, ripAddrOfInstr? ins = some a ∧ a.base = some .rip ∧
          extractRelLabel? a.disp = some r.sym ∧
          4 + tlen ≤ sz ∧ r.offset = pc + (sz - 4 - tlen) ∧
-         r.addend = Int64.ofInt (-((4 + tlen : Nat) : Int)))) ∧
-    ∀ tail : List UInt8,
-      XedKrakenDecodeRel ((bytes.extract pc (pc + sz)).data.toList ++ tail) sz
+         r.addend = Int64.ofInt (-((4 + tlen : Nat) : Int)) ∧
+         ∃ pkt, encodeNonBranchPacket (resRipZeroFor r.sym) ins = .ok pkt ∧
+           tlen = (encodeImm pkt.imm).length)) ∧
+    ∀ (d32 : BitVec 32) (tail : List UInt8),
+      XedKrakenDecodeRel
+        (spliceU32LE (bytes.extract pc (pc + sz)).data.toList (r.offset - pc) d32 ++ tail) sz
         ins (baseAddr + Int64.ofNat pc)
-        (fun l => if l == r.sym then baseAddr + Int64.ofNat (pc + sz) else labels l)
+        (fun l => if l == r.sym then
+          baseAddr + Int64.ofNat r.offset - r.addend + Int64.ofBitVec (d32.signExtend 64)
+         else labels l)
+
+/-- Splicing `u32LE d32` into `bytes` at `off` and extracting `[pc, pc + sz)` agrees with
+`spliceU32LE` directly on the `[pc, pc + sz)` instruction slice. -/
+public theorem spliceU32LE_extract_eq (bytes : ByteArray) (pc sz off : Nat) (d32 : BitVec 32)
+    (hle : pc ≤ off) (hhi : off + 4 ≤ pc + sz) (hsz : pc + sz ≤ bytes.size) :
+    ((spliceU32LE bytes.data.toList off d32).drop pc).take sz =
+      spliceU32LE (bytes.extract pc (pc + sz)).data.toList (off - pc) d32 := by
+  have hlenB : bytes.data.toList.length = bytes.size := Array.length_toList
+  have hlenU : (u32LE d32).length = 4 := rfl
+  have hlenExt : (bytes.extract pc (pc + sz)).data.toList.length = sz := by
+    rw [Array.length_toList]; change (bytes.extract pc (pc + sz)).size = sz
+    rw [ByteArray.size_extract]; omega
+  have hlenSpl : (spliceU32LE bytes.data.toList off d32).length = bytes.size := by
+    simp only [spliceU32LE, List.length_append, List.length_take, List.length_drop, hlenB, hlenU]
+    omega
+  apply List.ext_getElem
+  · simp only [List.length_take, List.length_drop, spliceU32LE, List.length_append, hlenExt, hlenU]
+    omega
+  · intro i hi1 _
+    have hi : i < sz := by simp only [List.length_take, List.length_drop, hlenSpl] at hi1; omega
+    have hlTk : (bytes.data.toList.take off).length = off := by rw [List.length_take, hlenB]; omega
+    have hlTk2 : ((bytes.data.toList.drop pc).take sz |>.take (off - pc)).length = off - pc := by
+      simp only [List.length_take, List.length_drop, hlenB]; omega
+    rw [List.getElem_take, List.getElem_drop]
+    simp only [spliceU32LE, byteArray_toList_extract, Nat.add_sub_cancel_left]
+    by_cases h1 : i < off - pc
+    · rw [List.getElem_append_left (by rw [List.length_append, hlTk, hlenU]; omega),
+          List.getElem_append_left (by rw [hlTk]; omega),
+          List.getElem_append_left (by rw [List.length_append, hlTk2, hlenU]; omega),
+          List.getElem_append_left (by rw [hlTk2]; omega)]
+      simp only [List.getElem_take, List.getElem_drop]
+    · by_cases h2 : i < off - pc + 4
+      · rw [List.getElem_append_left (by rw [List.length_append, hlTk, hlenU]; omega),
+            List.getElem_append_right (by rw [hlTk]; omega),
+            List.getElem_append_left (by rw [List.length_append, hlTk2, hlenU]; omega),
+            List.getElem_append_right (by rw [hlTk2]; omega)]
+        congr 1; rw [hlTk, hlTk2]; omega
+      · rw [List.getElem_append_right (by rw [List.length_append, hlTk, hlenU]; omega),
+            List.getElem_append_right (by rw [List.length_append, hlTk2, hlenU]; omega)]
+        simp only [List.getElem_drop, List.getElem_take]
+        congr 1; rw [List.length_append, List.length_append, hlTk, hlTk2, hlenU]; omega
 
 /-- Inductive lockstep soundness over original directives `dirs`, emitted `elfLabels`, and
 emitted `relocs` across `[pc, endPc)` of `bytes`. -/
@@ -685,15 +743,8 @@ private theorem encodeNopOne_eq_packet {k : Nat} (hk1 : 1 ≤ k) (hk9 : k ≤ 9)
     ∃ pkt, encodeNopPacket k = .ok pkt ∧ encodePacket pkt = encodeNopOne k ∧
       (encodeNopOne k).length = k := by
   match k, hk1, hk9 with
-  | 1, _, _ => exact ⟨_, rfl, rfl, rfl⟩
-  | 2, _, _ => exact ⟨_, rfl, rfl, rfl⟩
-  | 3, _, _ => exact ⟨_, rfl, rfl, rfl⟩
-  | 4, _, _ => exact ⟨_, rfl, rfl, rfl⟩
-  | 5, _, _ => exact ⟨_, rfl, rfl, rfl⟩
-  | 6, _, _ => exact ⟨_, rfl, rfl, rfl⟩
-  | 7, _, _ => exact ⟨_, rfl, rfl, rfl⟩
-  | 8, _, _ => exact ⟨_, rfl, rfl, rfl⟩
-  | 9, _, _ => exact ⟨_, rfl, rfl, rfl⟩
+  | 1, _, _ | 2, _, _ | 3, _, _ | 4, _, _ | 5, _, _ | 6, _, _ | 7, _, _ | 8, _, _ | 9, _, _ =>
+    exact ⟨_, rfl, rfl, rfl⟩
 
 private theorem list_take_append_exact {α : Type} (xs ys : List α) {n : Nat} (hn : xs.length = n) :
     (xs ++ ys).take n = xs := by
@@ -717,27 +768,21 @@ private theorem nopPad_sound_of_slice (bytes : ByteArray) (baseAddr : Int64)
     have hsum : (k :: rest).sum = k + rest.sum := rfl
     have hflat : (k :: rest).flatMap encodeNopOne =
         encodeNopOne k ++ rest.flatMap encodeNopOne := rfl
+    have hext' : (bytes.extract pc (pc + (k + rest.sum))).data.toList =
+        encodeNopOne k ++ rest.flatMap encodeNopOne := by
+      simpa [hsum, hflat] using hext
     have hext1 : (bytes.extract pc (pc + k)).data.toList = encodeNopOne k := by
-      have h1 : (bytes.extract pc (pc + (k + rest.sum))).data.toList =
-          encodeNopOne k ++ rest.flatMap encodeNopOne := by simpa [hsum, hflat] using hext
-      have h2 := congrArg (List.take k) h1
-      rw [list_take_append_exact _ _ hkLen] at h2
-      rw [byteArray_toList_extract] at h2 ⊢
-      rw [List.take_take] at h2
-      have hmin : min k (pc + (k + rest.sum) - pc) = k := by omega
-      have hsub : pc + k - pc = k := by omega
-      rw [hmin] at h2; rw [hsub]; exact h2
-    have hext2 : (bytes.extract (pc + k) (pc + k + rest.sum)).data.toList =
-        rest.flatMap encodeNopOne := by
-      have h1 : (bytes.extract pc (pc + (k + rest.sum))).data.toList =
-          encodeNopOne k ++ rest.flatMap encodeNopOne := by simpa [hsum, hflat] using hext
-      have h2 := congrArg (List.drop k) h1
-      rw [list_drop_append_exact _ _ hkLen] at h2
-      rw [byteArray_toList_extract] at h2 ⊢
-      rw [List.drop_take, List.drop_drop] at h2
-      have hsub1 : pc + (k + rest.sum) - pc - k = rest.sum := by omega
-      have hsub2 : pc + k + rest.sum - (pc + k) = rest.sum := by omega
-      rw [hsub1] at h2; rw [hsub2]; exact h2
+      have h2 := congrArg (List.take k) hext'
+      rw [list_take_append_exact _ _ hkLen, byteArray_toList_extract, List.take_take,
+        show min k (pc + (k + rest.sum) - pc) = k by omega] at h2
+      rw [byteArray_toList_extract, show pc + k - pc = k by omega]; exact h2
+    have hext2 :
+        (bytes.extract (pc + k) (pc + k + rest.sum)).data.toList = rest.flatMap encodeNopOne := by
+      have h2 := congrArg (List.drop k) hext'
+      rw [list_drop_append_exact _ _ hkLen, byteArray_toList_extract, List.drop_take,
+        List.drop_drop, show pc + (k + rest.sum) - pc - k = rest.sum by omega] at h2
+      rw [byteArray_toList_extract, show pc + k + rest.sum - (pc + k) = rest.sum by omega]
+      exact h2
     have hdec : ∀ tail : List UInt8,
         XedKrakenDecodeRel ((bytes.extract pc (pc + k)).data.toList ++ tail) k
           (.regular .W64 .W64 (.nop k)) (baseAddr + Int64.ofNat pc) labels := by
@@ -775,88 +820,56 @@ private theorem isRelBranchInstr_inl_elim {ins : Instr} {isJcc : Bool} {cc : Con
     ((isJcc = true ∧ ins = .regular .W64 .W64 (.jcc cc sym)) ∨
      (isJcc = false ∧ ∃ disp, extractRelLabel? disp = some sym ∧
        ins = .regular .W64 .W64 (.jmp (.rel disp)))) := by
-  cases ins with
-  | avx _ _ _ => cases h
-  | regular aw w op =>
-    cases aw with
-    | W8 | W16 | W32 => cases h
-    | W64 =>
-      cases w with
-      | W8 | W16 | W32 => cases h
-      | W64 =>
-        cases op with
-        | jcc cc0 l0 =>
-          unfold isRelBranchInstr at h
-          by_cases hem : l0.isEmpty = true
-          · simp [hem] at h
-          · simp only [hem, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq,
-              Except.ok.injEq, Sum.inl.injEq] at h
-            rcases h with ⟨rfl, rfl, rfl⟩
-            exact ⟨Bool.eq_false_iff.mpr hem, Or.inl ⟨rfl, rfl⟩⟩
-        | jmp tgt =>
-          cases tgt with
-          | reg _ | mem _ => cases h
-          | rel c =>
-            unfold isRelBranchInstr at h; dsimp only at h
-            cases hel : extractRelLabel? c with
-            | none =>
-              rw [hel] at h; dsimp only at h
-              cases hev : evalConstInt c with
-              | error _ => rw [hev] at h; simp [Except.map] at h
-              | ok _ => rw [hev] at h; simp [Except.map] at h
-            | some l0 =>
-              rw [hel] at h; dsimp only at h
-              by_cases hem : l0.isEmpty = true
-              · simp [hem] at h
-              · simp only [hem, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq,
-                  Except.ok.injEq, Sum.inl.injEq] at h
-                rcases h with ⟨rfl, _, rfl⟩
-                exact ⟨Bool.eq_false_iff.mpr hem, Or.inr ⟨rfl, c, hel, rfl⟩⟩
-        | _ => cases h
+  cases ins with | avx _ _ _ => cases h | regular aw w op =>
+  cases aw with | W8 | W16 | W32 => cases h | W64 =>
+  cases w with | W8 | W16 | W32 => cases h | W64 =>
+  cases op with
+  | jcc cc0 l0 =>
+    unfold isRelBranchInstr at h
+    by_cases hem : l0.isEmpty = true
+    · simp [hem] at h
+    · simp only [hem, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq,
+        Except.ok.injEq, Sum.inl.injEq] at h
+      rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨Bool.eq_false_iff.mpr hem, Or.inl ⟨rfl, rfl⟩⟩
+  | jmp tgt =>
+    cases tgt with | reg _ | mem _ => cases h | rel c =>
+    unfold isRelBranchInstr at h; dsimp only at h
+    cases hel : extractRelLabel? c with
+    | none =>
+      rw [hel] at h; dsimp only at h
+      cases hev : evalConstInt c <;> (rw [hev] at h; simp [Except.map] at h)
+    | some l0 =>
+      rw [hel] at h; dsimp only at h
+      by_cases hem : l0.isEmpty = true
+      · simp [hem] at h
+      · simp only [hem, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq,
+          Except.ok.injEq, Sum.inl.injEq] at h
+        rcases h with ⟨rfl, _, rfl⟩; exact ⟨Bool.eq_false_iff.mpr hem, Or.inr ⟨rfl, c, hel, rfl⟩⟩
+  | _ => cases h
 
 private theorem isRelCallInstr_inl_elim {ins : Instr} {sym : String}
     (h : isRelCallInstr ins = some (.ok (.inl sym))) :
     sym.isEmpty = false ∧
     ∃ disp, extractRelLabel? disp = some sym ∧ ins = .regular .W64 .W64 (.call (.rel disp)) := by
-  cases ins with
-  | avx _ _ _ => cases h
-  | regular aw w op =>
-    cases aw with
-    | W8 | W16 | W32 => cases h
-    | W64 =>
-      cases w with
-      | W8 | W16 | W32 => cases h
-      | W64 =>
-        cases op with
-        | call tgt =>
-          cases tgt with
-          | reg _ | mem _ => cases h
-          | rel c =>
-            unfold isRelCallInstr at h; dsimp only at h
-            cases hel : extractRelLabel? c with
-            | none =>
-              rw [hel] at h; dsimp only at h
-              cases hev : evalConstInt c with
-              | error _ => rw [hev] at h; simp [Except.map] at h
-              | ok _ => rw [hev] at h; simp [Except.map] at h
-            | some l0 =>
-              rw [hel] at h; dsimp only at h
-              by_cases hem : l0.isEmpty = true
-              · simp [hem] at h
-              · simp only [hem, Bool.false_eq_true, ↓reduceIte, Option.some.injEq,
-                  Except.ok.injEq, Sum.inl.injEq] at h
-                subst h
-                exact ⟨Bool.eq_false_iff.mpr hem, c, hel, rfl⟩
-        | _ => cases h
-
-private theorem int64_add_ofNat_add (b : Int64) (x y : Nat) :
-    b + Int64.ofNat x + Int64.ofNat y = b + Int64.ofNat (x + y) := by
-  apply Int64.toBitVec_inj.mp
-  simp [Int64.toBitVec_add, Int64.toBitVec_ofNat', BitVec.add_assoc]
-
-private theorem int64_add_zero_se32 (x : Int64) :
-    x + Int64.ofBitVec ((0#32).signExtend 64) = x := by
-  apply Int64.toBitVec_inj.mp; simp
+  cases ins with | avx _ _ _ => cases h | regular aw w op =>
+  cases aw with | W8 | W16 | W32 => cases h | W64 =>
+  cases w with | W8 | W16 | W32 => cases h | W64 =>
+  cases op with
+  | call tgt =>
+    cases tgt with | reg _ | mem _ => cases h | rel c =>
+    unfold isRelCallInstr at h; dsimp only at h
+    cases hel : extractRelLabel? c with
+    | none =>
+      rw [hel] at h; dsimp only at h
+      cases hev : evalConstInt c <;> (rw [hev] at h; simp [Except.map] at h)
+    | some l0 =>
+      rw [hel] at h; dsimp only at h
+      by_cases hem : l0.isEmpty = true
+      · simp [hem] at h
+      · simp only [hem, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Except.ok.injEq,
+          Sum.inl.injEq] at h
+        subst h; exact ⟨Bool.eq_false_iff.mpr hem, c, hel, rfl⟩
+  | _ => cases h
 
 private theorem int64_pc_add_delta_local (baseAddr : Int64) (curPc sz tpc : Nat) (d32 : BitVec 32)
     (hse : d32.signExtend 64 = BitVec.ofInt 64 ((tpc : Int) - ((curPc + sz : Nat) : Int))) :
@@ -873,6 +886,632 @@ private theorem int64_pc_add_delta_local (baseAddr : Int64) (curPc sz tpc : Nat)
     omega
   rw [hsub, BitVec.ofNat_add]
   bv_omega
+
+private theorem int64_pc_add_sz_eq_off_sub_addend (baseAddr : Int64) (pc sz tlen : Nat)
+    (h4t : 4 + tlen ≤ sz) :
+    baseAddr + Int64.ofNat pc + Int64.ofNat sz =
+      baseAddr + Int64.ofNat (pc + (sz - 4 - tlen)) - Int64.ofInt (-((4 + tlen : Nat) : Int)) := by
+  apply Int64.toBitVec_inj.mp
+  simp only [Int64.toBitVec_add, Int64.toBitVec_sub, Int64.toBitVec_ofNat', Int64.toBitVec_ofInt]
+  have hneg : BitVec.ofInt 64 (-((4 + tlen : Nat) : Int)) = -(BitVec.ofNat 64 (4 + tlen)) := by
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_ofInt, BitVec.toNat_neg, BitVec.toNat_ofNat]
+    omega
+  rw [hneg, BitVec.sub_neg, BitVec.add_assoc, BitVec.add_assoc, ← BitVec.ofNat_add,
+    ← BitVec.ofNat_add, show pc + (sz - 4 - tlen) + (4 + tlen) = pc + sz by omega]
+
+private theorem checkSignedBits_32_toInt (name : String) (d32 : BitVec 32) :
+    checkSignedBits name 32 d32.toInt = .ok d32 := by
+  unfold checkSignedBits; dsimp only
+  have hlo : -(2147483648 : Int) ≤ d32.toInt := by have := d32.le_toInt; simpa using this
+  have hhi : d32.toInt < 2147483648 := by have := d32.toInt_lt; simpa using this
+  have h1 : (-(Int.ofNat (1 <<< (32 - 1))) : Int) = -2147483648 := by decide
+  have h2 : (Int.ofNat ((1 <<< (32 - 1)) - 1) : Int) = 2147483647 := by decide
+  rw [h1, h2]
+  have hcond : (d32.toInt < -2147483648 || d32.toInt > 2147483647) = false := by
+    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not]; omega
+  rw [hcond, ite_eq_right Bool.false_ne_true]
+  exact congrArg Except.ok (BitVec.ofInt_toInt (x := d32))
+
+private theorem bitVec_ofInt_64_toInt_32 (d32 : BitVec 32) :
+    BitVec.ofInt 64 d32.toInt = d32.signExtend 64 := by
+  apply BitVec.toInt_inj.mp
+  have hlo : -(2 ^ 31 : Int) ≤ d32.toInt := by have := d32.le_toInt; simpa using this
+  have hhi : d32.toInt < 2 ^ 31 := by have := d32.toInt_lt; simpa using this
+  rw [BitVec.toInt_signExtend_of_le (by decide), BitVec.toInt_ofInt]
+  have hmod : d32.toInt.bmod (2 ^ 64) = d32.toInt := Int.bmod_eq_of_le (by omega) (by omega)
+  exact hmod
+
+private def resRipConstFor (sym : String) (d32 : BitVec 32) :
+    Nat → ConstExpr → Except String (BitVec 32) := fun _ disp =>
+  if extractRelLabel? disp == some sym then .ok d32
+  else .error "ElfLower: RIP-relative target mismatch"
+
+private def patchMemAddr (d32 : BitVec 32) : MemAddr → MemAddr
+  | .ripRel _ => .ripRel d32 | ma => ma
+private def patchRm (d32 : BitVec 32) : Rm → Rm
+  | .reg r => .reg r | .mem ma => .mem (patchMemAddr d32 ma)
+private def patchPktRipRel (d32 : BitVec 32) (pkt : EncPacket) : EncPacket :=
+  { pkt with modrm? := pkt.modrm?.map fun (r3, rm) => (r3, patchRm d32 rm) }
+private theorem addrRexXB_patchMemAddr (d32 : BitVec 32) (ma : MemAddr) :
+    addrRexXB (patchMemAddr d32 ma) = addrRexXB ma := by cases ma <;> rfl
+private theorem rmRexXB_patchRm (d32 : BitVec 32) (rm : Rm) :
+    rmRexXB (patchRm d32 rm) = rmRexXB rm := by
+  cases rm with | reg _ => rfl | mem ma => exact addrRexXB_patchMemAddr d32 ma
+private theorem rmNeed8_patchRm (d32 : BitVec 32) (w : Width) (rm : Rm) :
+    rmNeed8 w (patchRm d32 rm) = rmNeed8 w rm := by cases rm <;> rfl
+private theorem mkLegacySpine_patchRm (d32 : BitVec 32) (w : Width) (hF3 rBit : Bool) (rm : Rm)
+    (e8 : Bool := false) :
+    mkLegacySpine w hF3 rBit (patchRm d32 rm) e8 = mkLegacySpine w hF3 rBit rm e8 := by
+  simp only [mkLegacySpine, rmRexXB_patchRm, rmNeed8_patchRm]
+private theorem mkLegacySpine_patchMem (d32 : BitVec 32) (w : Width) (hF3 rBit : Bool)
+    (ma : MemAddr) (e8 : Bool := false) :
+    mkLegacySpine w hF3 rBit (.mem (patchMemAddr d32 ma)) e8 =
+      mkLegacySpine w hF3 rBit (.mem ma) e8 :=
+  mkLegacySpine_patchRm d32 w hF3 rBit (.mem ma) e8
+private theorem patchRm_mem (d32 : BitVec 32) (ma : MemAddr) :
+    patchRm d32 (.mem ma) = .mem (patchMemAddr d32 ma) := rfl
+
+private def resolveMemAddrWith (rDisp : Reg64 → ConstExpr → Except String Disp)
+    (resRip : Nat → ConstExpr → Except String (BitVec 32)) (insLen : Nat)
+    (a : AddrExpr) : Except String MemAddr := do
+  match a.base, a.idx with
+  | none, none => .error "pure absolute memory address [disp] not supported"
+  | some .rip, some _ => .error "RIP-relative address cannot have index"
+  | some .rip, none => .ok (.ripRel (← resRip insLen a.disp))
+  | some (.reg rb), none => .ok (.baseDisp rb (← rDisp rb a.disp))
+  | some (.reg rb), some ⟨ri, sc⟩ =>
+    if ri == .rsp then .error "%rsp cannot be a SIB index"
+    .ok (.sib rb ri sc (← rDisp rb a.disp))
+  | none, some ⟨ri, sc⟩ =>
+    if ri == .rsp then .error "%rsp cannot be a SIB index"
+    let v ← evalConstInt a.disp
+    .ok (.idxOnly ri sc (← checkSignedBits "idxOnly disp32" 32 v))
+
+private theorem resolveMemAddrWith_patchRipRel {sym : String} {d32 : BitVec 32} {insLen : Nat}
+    {a : AddrExpr} {ma : MemAddr} {rDisp : Reg64 → ConstExpr → Except String Disp}
+    (h : resolveMemAddrWith rDisp (resRipZeroFor sym) insLen a = .ok ma) :
+    resolveMemAddrWith rDisp (resRipConstFor sym d32) insLen a = .ok (patchMemAddr d32 ma) := by
+  unfold resolveMemAddrWith at h ⊢
+  cases hb : a.base <;> cases hi : a.idx <;> simp only [hb, hi] at h ⊢
+  · cases h
+  · rename_i idx; rcases idx with ⟨ri, sc⟩; dsimp only [bind, Except.bind] at h ⊢
+    cases hrsp : (ri == Reg64.rsp) <;> simp only [hrsp, Bool.false_eq_true, ↓reduceIte] at h ⊢
+    · cases hev : evalConstInt a.disp <;> simp only [hev] at h ⊢
+      · cases h
+      · cases hc : checkSignedBits "idxOnly disp32" 32 _ <;> simp only [hc] at h ⊢ <;>
+          (cases h; try rfl)
+    · cases h
+  · rename_i b; cases b with
+    | rip =>
+      dsimp only [bind, Except.bind] at h ⊢; unfold resRipZeroFor at h; unfold resRipConstFor
+      by_cases hc : (extractRelLabel? a.disp == some sym) = true
+      · simp only [hc, ↓reduceIte] at h ⊢; cases h; rfl
+      · simp [hc] at h
+    | reg rb =>
+      dsimp only [bind, Except.bind] at h ⊢
+      cases hd : rDisp rb a.disp <;> simp only [hd] at h ⊢ <;> (cases h; try rfl)
+  · rename_i b idx; rcases idx with ⟨ri, sc⟩; cases b with
+    | rip => cases h
+    | reg rb =>
+      dsimp only [bind, Except.bind] at h ⊢
+      cases hrsp : (ri == Reg64.rsp) <;> simp only [hrsp, Bool.false_eq_true, ↓reduceIte] at h ⊢
+      · cases hd : rDisp rb a.disp <;> simp only [hd] at h ⊢ <;> (cases h; try rfl)
+      · cases h
+
+private theorem resolveMemAddr_patchRipRel {sym : String} {d32 : BitVec 32} {insLen : Nat}
+    {a : AddrExpr} {ma : MemAddr} (h : resolveMemAddr (resRipZeroFor sym) insLen a = .ok ma) :
+    resolveMemAddr (resRipConstFor sym d32) insLen a = .ok (patchMemAddr d32 ma) :=
+  resolveMemAddrWith_patchRipRel (rDisp := resolveDisp) h
+
+private theorem resolveMemAddrScaled_patchRipRel {scale : Nat} {sym : String} {d32 : BitVec 32}
+    {insLen : Nat} {a : AddrExpr} {ma : MemAddr}
+    (h : resolveMemAddrScaled scale (resRipZeroFor sym) insLen a = .ok ma) :
+    resolveMemAddrScaled scale (resRipConstFor sym d32) insLen a = .ok (patchMemAddr d32 ma) :=
+  resolveMemAddrWith_patchRipRel (rDisp := resolveDispScaled scale) h
+
+private theorem resolveRm_patchRipRel {sym : String} {d32 : BitVec 32} {insLen : Nat}
+    {w : Width} {rm : RegOrMem w} {pRm : Rm}
+    (h : resolveRm (resRipZeroFor sym) insLen rm = .ok pRm) :
+    resolveRm (resRipConstFor sym d32) insLen rm = .ok (patchRm d32 pRm) := by
+  cases rm with
+  | reg r =>
+    unfold resolveRm at h ⊢; dsimp only [bind, Except.bind] at h ⊢
+    cases hr : resolveReg64 r <;> simp only [hr] at h ⊢ <;> (cases h; try rfl)
+  | mem a =>
+    unfold resolveRm at h ⊢; dsimp only [bind, Except.bind] at h ⊢
+    cases hm : resolveMemAddr (resRipZeroFor sym) insLen a with
+    | error _ => rw [hm] at h; cases h
+    | ok _ => rw [hm] at h; cases h; rw [resolveMemAddr_patchRipRel hm]; rfl
+
+private theorem pmRip
+    {mk : (Nat → ConstExpr → Except String (BitVec 32)) → Except String EncPacket}
+    {sym : String} {d32 : BitVec 32} {pkt : EncPacket}
+    (hmk : ∀ p, mk (resRipZeroFor sym) = .ok p →
+      mk (resRipConstFor sym d32) = .ok (patchPktRipRel d32 p))
+    (h : withRipEst mk (resRipZeroFor sym) = .ok pkt) :
+    withRipEst mk (resRipConstFor sym d32) = .ok (patchPktRipRel d32 pkt) := by
+  unfold withRipEst at h ⊢; dsimp only [bind, Except.bind] at h ⊢
+  cases h0 : mk (fun _ _ => .ok 0#32) with
+  | error _ => rw [h0] at h; cases h
+  | ok _ => rw [h0] at h; exact hmk pkt h
+
+private theorem pmRipMap {α : Type} {sym : String} {d32 : BitVec 32}
+    {res : (Nat → ConstExpr → Except String (BitVec 32)) → Except String α}
+    {pf : α → α} {mk : α → EncPacket} {pkt : EncPacket}
+    (hres : ∀ x, res (resRipZeroFor sym) = .ok x → res (resRipConstFor sym d32) = .ok (pf x))
+    (hmk : ∀ x, mk (pf x) = patchPktRipRel d32 (mk x))
+    (h : withRipEst (fun rr => do let x ← res rr; .ok (mk x)) (resRipZeroFor sym) = .ok pkt) :
+    withRipEst (fun rr => do let x ← res rr; .ok (mk x)) (resRipConstFor sym d32) =
+      .ok (patchPktRipRel d32 pkt) := by
+  refine pmRip (fun p hp => ?_) h; dsimp only [bind, Except.bind] at hp ⊢
+  cases hr : res (resRipZeroFor sym) with
+  | error _ => rw [hr] at hp; cases hp
+  | ok x =>
+    rw [hr] at hp; cases hp; rw [hres x hr]; dsimp only; exact congrArg Except.ok (hmk x)
+
+private theorem pmMem {sym : String} {d32 : BitVec 32} {a : AddrExpr} {ic : String}
+    {sp : MemAddr → Spine} {ops : List UInt8} {r3 : BitVec 3} {im : Imm} {pkt : EncPacket}
+    (hsp : ∀ ma, sp (patchMemAddr d32 ma) = sp ma := by
+      intro ma; simp [addrRexXB_patchMemAddr, mkLegacySpine, rmRexXB, rmNeed8])
+    (h : withRipEst (fun rr => resolveMemAddr rr 0 a >>= fun ma =>
+      .ok { iclass := ic, spine := sp ma, opcodes := ops, modrm? := some (r3, .mem ma), imm := im })
+      (resRipZeroFor sym) = .ok pkt) :
+    withRipEst (fun rr => resolveMemAddr rr 0 a >>= fun ma =>
+      .ok { iclass := ic, spine := sp ma, opcodes := ops, modrm? := some (r3, .mem ma), imm := im })
+      (resRipConstFor sym d32) = .ok (patchPktRipRel d32 pkt) :=
+  pmRipMap (fun _ hm => resolveMemAddr_patchRipRel hm)
+    (fun ma => by simp [patchPktRipRel, patchRm, hsp ma]) h
+
+private theorem pmMemS {scale : Nat} {sym : String} {d32 : BitVec 32} {a : AddrExpr} {ic : String}
+    {sp : MemAddr → Spine} {ops : List UInt8} {r3 : BitVec 3} {im : Imm} {pkt : EncPacket}
+    (hsp : ∀ ma, sp (patchMemAddr d32 ma) = sp ma := by intro ma; simp [addrRexXB_patchMemAddr])
+    (h : withRipEst (fun rr => resolveMemAddrScaled scale rr 0 a >>= fun ma =>
+      .ok { iclass := ic, spine := sp ma, opcodes := ops, modrm? := some (r3, .mem ma), imm := im })
+      (resRipZeroFor sym) = .ok pkt) :
+    withRipEst (fun rr => resolveMemAddrScaled scale rr 0 a >>= fun ma =>
+      .ok { iclass := ic, spine := sp ma, opcodes := ops, modrm? := some (r3, .mem ma), imm := im })
+      (resRipConstFor sym d32) = .ok (patchPktRipRel d32 pkt) :=
+  pmRipMap (fun _ hm => resolveMemAddrScaled_patchRipRel hm)
+    (fun ma => by simp [patchPktRipRel, patchRm, hsp ma]) h
+
+private theorem pmRm {sym : String} {d32 : BitVec 32} {w : Width} {s : RegOrMem w} {ic : String}
+    {sp : Rm → Spine} {ops : List UInt8} {r3 : BitVec 3} {im : Imm} {pkt : EncPacket}
+    (hsp : ∀ rm, sp (patchRm d32 rm) = sp rm := by
+      intro rm; simp [mkLegacySpine_patchRm, rmRexXB_patchRm, rmNeed8_patchRm])
+    (h : withRipEst (fun rr => resolveRm rr 0 s >>= fun srm =>
+      .ok { iclass := ic, spine := sp srm, opcodes := ops, modrm? := some (r3, srm), imm := im })
+      (resRipZeroFor sym) = .ok pkt) :
+    withRipEst (fun rr => resolveRm rr 0 s >>= fun srm =>
+      .ok { iclass := ic, spine := sp srm, opcodes := ops, modrm? := some (r3, srm), imm := im })
+      (resRipConstFor sym d32) = .ok (patchPktRipRel d32 pkt) :=
+  pmRipMap (fun _ hm => resolveRm_patchRipRel hm) (fun rm => by simp [patchPktRipRel, hsp rm]) h
+
+local macro "esimp " r:ident " at " h:ident : tactic =>
+  `(tactic| simp [$r:ident, bind, Except.bind, MonadExcept.throw, throwThe,
+    MonadExceptOf.throw] at $h:ident ⊢)
+local macro "ec " t:term " at " h:ident : tactic =>
+  `(tactic| (cases hx : $t <;> esimp hx at $h:ident))
+local macro "exmm " t:term " at " h:ident : tactic =>
+  `(tactic| (ec xmmToReg64? $t at $h:ident; cases $h:ident; rfl))
+local macro "eavx " t:term " at " h:ident : tactic =>
+  `(tactic| (ec avxRegToReg64? $t at $h:ident; cases $h:ident; rfl))
+local macro "ereg " t:term " at " h:ident : tactic =>
+  `(tactic| (ec resolveReg64 $t at $h:ident; cases $h:ident; rfl))
+local macro "pm_simp" : tactic =>
+  `(tactic| simp [patchPktRipRel, mkLegacySpine_patchRm, mkLegacySpine_patchMem, patchRm_mem])
+local macro "epm_mem " sym:ident "," ma:ident " at " h:ident : tactic =>
+  `(tactic| (
+    cases hm : resolveMemAddr (resRipZeroFor $sym) 0 $ma
+    · rw [hm] at $h:ident; cases $h:ident
+    rw [hm] at $h:ident; cases $h:ident; rw [resolveMemAddr_patchRipRel hm]; dsimp only))
+local macro "epm_rm " sym:ident "," d:ident " at " h:ident : tactic =>
+  `(tactic| (
+    cases hd : resolveRm (resRipZeroFor $sym) 0 $d
+    · rw [hd] at $h:ident; cases $h:ident
+    rw [hd] at $h:ident; rw [resolveRm_patchRipRel hd]; dsimp only at $h:ident ⊢))
+
+private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
+    (aw : AvxWidth) (op : AvxOperation aw) (pkt : EncPacket)
+    (h : encodeAvxPacket (resRipZeroFor sym) aw op = .ok pkt) :
+    encodeAvxPacket (resRipConstFor sym d32) aw op = .ok (patchPktRipRel d32 pkt) := by
+  have hSseMove : ∀ ic h66 hF3 opL opS (d s : AvxRegOrMem .W128),
+      encodeSseMove ic h66 hF3 opL opS (resRipZeroFor sym) d s = .ok pkt →
+      encodeSseMove ic h66 hF3 opL opS (resRipConstFor sym d32) d s =
+        .ok (patchPktRipRel d32 pkt) := by
+    intro ic h66 hF3 opL opS d s hm; unfold encodeSseMove at hm ⊢
+    match d, s with
+    | .avx (.xmm rd), .avx (.xmm rs) => ec xmmToReg64? rd at hm; exmm rs at hm
+    | .avx (.xmm rd), .mem _ => ec xmmToReg64? rd at hm; exact pmMem (h := hm)
+    | .mem _, .avx (.xmm rs) => ec xmmToReg64? rs at hm; exact pmMem (h := hm)
+    | .mem _, .mem _ => cases hm
+  have hSseBin : ∀ ic h66 ops imm? (d s : AvxRegOrMem .W128),
+      encodeSseBinOp ic h66 ops imm? (resRipZeroFor sym) d s = .ok pkt →
+      encodeSseBinOp ic h66 ops imm? (resRipConstFor sym d32) d s =
+        .ok (patchPktRipRel d32 pkt) := by
+    intro ic h66 ops imm? d s hm; unfold encodeSseBinOp at hm ⊢
+    match d with
+    | .mem _ => cases hm
+    | .avx (.xmm rd) =>
+      ec xmmToReg64? rd at hm
+      cases imm? with
+      | none =>
+        dsimp only [bind, Except.bind] at hm ⊢
+        match s with | .avx (.xmm rs) => exmm rs at hm | .mem _ => exact pmMem (h := hm)
+      | some c =>
+        dsimp only [bind, Except.bind] at hm ⊢; ec resolveImm8Const ic c at hm
+        match s with | .avx (.xmm rs) => exmm rs at hm | .mem _ => exact pmMem (h := hm)
+  have hVexMove : ∀ ic pp opL opS (w0 : AvxWidth) (d s : AvxRegOrMem w0),
+      encodeVexMove ic pp opL opS w0 (resRipZeroFor sym) d s = .ok pkt →
+      encodeVexMove ic pp opL opS w0 (resRipConstFor sym d32) d s =
+        .ok (patchPktRipRel d32 pkt) := by
+    intro ic pp opL opS w0 d s hm; unfold encodeVexMove at hm ⊢
+    ec (w0 != .W128 && w0 != .W256) at hm
+    match d, s with
+    | .avx rd, .avx rs => ec avxRegToReg64? rd at hm; eavx rs at hm
+    | .avx rd, .mem _ => ec avxRegToReg64? rd at hm; exact pmMem (h := hm)
+    | .mem _, .avx rs => ec avxRegToReg64? rs at hm; exact pmMem (h := hm)
+    | .mem _, .mem _ => cases hm
+  have hVexGpr : ∀ isOut n rx (rm : RegOrMem n),
+      encodeVexGprXfer isOut n (resRipZeroFor sym) rx rm = .ok pkt →
+      encodeVexGprXfer isOut n (resRipConstFor sym d32) rx rm = .ok (patchPktRipRel d32 pkt) := by
+    intro isOut n rx rm hm; unfold encodeVexGprXfer at hm ⊢
+    ec (n != .W32 && n != .W64) at hm; ec xmmToReg64? rx at hm
+    match rm with | .reg r => ereg r at hm | .mem _ => exact pmMem (h := hm)
+  have hVpaddd : ∀ (w0 : AvxWidth) (d s1 s2 : AvxRegOrMem w0),
+      encodeVpaddd w0 (resRipZeroFor sym) d s1 s2 = .ok pkt →
+      encodeVpaddd w0 (resRipConstFor sym d32) d s1 s2 = .ok (patchPktRipRel d32 pkt) := by
+    intro w0 d s1 s2 hm; unfold encodeVpaddd at hm ⊢
+    ec (w0 != .W128 && w0 != .W256) at hm
+    match d, s1 with
+    | .mem _, _ | .avx _, .mem _ => cases hm
+    | .avx rd, .avx r1 =>
+      ec avxRegToReg64? rd at hm; ec avxRegToReg64? r1 at hm
+      match s2 with | .avx r2 => eavx r2 at hm | .mem _ => exact pmMem (h := hm)
+  have hVexPd3 : ∀ ic m w opc (w0 : AvxWidth) (rd r1 : AvxReg w0) (s2 : AvxRegOrMem w0),
+      encodeVexPd3 ic m w opc w0 (resRipZeroFor sym) rd r1 s2 = .ok pkt →
+      encodeVexPd3 ic m w opc w0 (resRipConstFor sym d32) rd r1 s2 =
+        .ok (patchPktRipRel d32 pkt) := by
+    intro ic m w opc w0 rd r1 s2 hm; unfold encodeVexPd3 at hm ⊢
+    ec (w0 != .W128 && w0 != .W256) at hm
+    ec avxRegToReg64? rd at hm; ec avxRegToReg64? r1 at hm
+    match s2 with | .avx r2 => eavx r2 at hm | .mem _ => exact pmMem (h := hm)
+  have hVexShiftQ : ∀ ic ext (w0 : AvxWidth) (rd rs : AvxReg w0) imm,
+      encodeVexShiftQ ic ext w0 rd rs imm = .ok pkt →
+      encodeVexShiftQ ic ext w0 rd rs imm = .ok (patchPktRipRel d32 pkt) := by
+    intro ic ext w0 rd rs imm hm; unfold encodeVexShiftQ at hm ⊢
+    ec (w0 != .W128 && w0 != .W256) at hm
+    ec avxRegToReg64? rd at hm; ec avxRegToReg64? rs at hm
+    ec resolveImm8Const ic imm at hm; cases hm; rfl
+  have hVpsrld : ∀ (w0 : AvxWidth) (d s : AvxRegOrMem w0) imm,
+      encodeVpsrld w0 d s imm = .ok pkt →
+      encodeVpsrld w0 d s imm = .ok (patchPktRipRel d32 pkt) := by
+    intro w0 d s imm hm; unfold encodeVpsrld at hm ⊢
+    ec (w0 != .W128 && w0 != .W256) at hm
+    match d, s with
+    | .mem _, _ | .avx _, .mem _ => cases hm
+    | .avx rd, .avx rs =>
+      ec avxRegToReg64? rd at hm; ec avxRegToReg64? rs at hm
+      ec resolveImm8Const "vpsrld" imm at hm; cases hm; rfl
+  cases aw with
+  | W512 =>
+    cases op with
+    | vmovdqu32 d s | vmovupd d s =>
+      unfold encodeAvxPacket encodeEvexMove at h ⊢
+      match d, s with
+      | .avx (.zmm rd), .avx (.zmm rs) => ec xmmToReg64? rd at h; exmm rs at h
+      | .avx (.zmm rd), .mem _ => ec xmmToReg64? rd at h; exact pmMemS (h := h)
+      | .mem _, .avx (.zmm rs) => ec xmmToReg64? rs at h; exact pmMemS (h := h)
+      | .mem _, .mem _ => cases h
+    | vaddpd rd r1 s2 | vsubpd rd r1 s2 | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2
+    | vpandq rd r1 s2 | vpxorq rd r1 s2 =>
+      cases rd with | zmm rd => cases r1 with | zmm r1 =>
+      unfold encodeAvxPacket encodeEvexPd3 at h ⊢
+      ec xmmToReg64? rd at h; ec xmmToReg64? r1 at h
+      match s2 with | .avx (.zmm r2) => exmm r2 at h | .mem _ => exact pmMemS (h := h)
+    | vpternlogd d s2 s3 imm =>
+      unfold encodeAvxPacket encodeEvexTernlogD at h ⊢
+      cases d with | mem _ => cases h | avx rd => cases rd with | zmm rd =>
+      cases s2 with | mem _ => cases h | avx r2 => cases r2 with | zmm r2 =>
+      ec xmmToReg64? rd at h; ec xmmToReg64? r2 at h; ec resolveImm8Const "vpternlogd" imm at h
+      match s3 with | .avx (.zmm r3) => exmm r3 at h | .mem _ => exact pmMemS (h := h)
+    | vpsrlq rd rs imm | vpsllq rd rs imm =>
+      cases rd with | zmm rd => cases rs with | zmm rs =>
+      unfold encodeAvxPacket encodeEvexShiftQ at h ⊢
+      ec xmmToReg64? rd at h; ec xmmToReg64? rs at h; ec resolveImm8Const _ imm at h; cases h; rfl
+    | vbroadcastsd rd s =>
+      cases rd with | zmm rd =>
+      unfold encodeAvxPacket encodeEvexBroadcastSd at h ⊢; ec xmmToReg64? rd at h
+      match s with | .avx (.xmm rs) => exmm rs at h | .mem _ => exact pmMemS (h := h)
+    | vinsertf64x4 rd r1 s2 imm =>
+      cases rd with | zmm rd => cases r1 with | zmm r1 =>
+      unfold encodeAvxPacket encodeEvexInsert64x4 at h ⊢
+      ec xmmToReg64? rd at h; ec xmmToReg64? r1 at h; ec resolveImm8Const "vinsertf64x4" imm at h
+      match s2 with | .avx (.ymm rs) => exmm rs at h | .mem _ => exact pmMemS (h := h)
+    | vextractf64x4 d rs imm =>
+      cases rs with | zmm rs =>
+      unfold encodeAvxPacket encodeEvexExtract64x4 at h ⊢
+      ec xmmToReg64? rs at h; ec resolveImm8Const "vextractf64x4" imm at h
+      match d with | .avx (.ymm rd) => exmm rd at h | .mem _ => exact pmMemS (h := h)
+    | _ => cases h
+  | W256 =>
+    cases op with
+    | vmovups d s | vmovdqu d s =>
+      unfold encodeAvxPacket at h ⊢; exact hVexMove _ _ _ _ .W256 d s h
+    | vpaddd d s1 s2 => unfold encodeAvxPacket at h ⊢; exact hVpaddd .W256 d s1 s2 h
+    | vpsrld d s imm => unfold encodeAvxPacket at h ⊢; exact hVpsrld .W256 d s imm h
+    | vpand rd r1 s2 | vpxor rd r1 s2 | vpcmpeqd rd r1 s2 | vaddpd rd r1 s2 | vsubpd rd r1 s2
+    | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2 | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
+      unfold encodeAvxPacket at h ⊢; exact hVexPd3 _ _ _ _ .W256 rd r1 s2 h
+    | vpsrlq rd rs imm | vpsllq rd rs imm =>
+      unfold encodeAvxPacket at h ⊢; exact hVexShiftQ _ _ .W256 rd rs imm h
+    | vbroadcastsd rd s =>
+      cases rd with | ymm rd =>
+      unfold encodeAvxPacket encodeVbroadcastsd at h ⊢; ec xmmToReg64? rd at h
+      match s with | .avx (.xmm rs) => exmm rs at h | .mem _ => exact pmMem (h := h)
+    | vinsertf128 rd r1 s2 imm =>
+      cases rd with | ymm rd => cases r1 with | ymm r1 =>
+      unfold encodeAvxPacket encodeVinsertf128 at h ⊢
+      ec xmmToReg64? rd at h; ec xmmToReg64? r1 at h; ec resolveImm8Const "vinsertf128" imm at h
+      match s2 with | .avx (.xmm rs) => exmm rs at h | .mem _ => exact pmMem (h := h)
+    | vextractf128 d rs imm =>
+      cases rs with | ymm rs =>
+      unfold encodeAvxPacket encodeVextractf128 at h ⊢
+      ec xmmToReg64? rs at h; ec resolveImm8Const "vextractf128" imm at h
+      match d with | .avx (.xmm rd) => exmm rd at h | .mem _ => exact pmMem (h := h)
+    | _ => cases h
+  | W128 =>
+    cases op with
+    | movups d s =>
+      unfold encodeAvxPacket encodeMovups at h ⊢
+      match d, s with
+      | .avx (.xmm rd), .avx (.xmm rs) => ec xmmToReg64? rd at h; exmm rs at h
+      | .avx (.xmm rd), .mem _ => ec xmmToReg64? rd at h; exact pmMem (h := h)
+      | .mem _, .avx (.xmm rs) => ec xmmToReg64? rs at h; exact pmMem (h := h)
+      | .mem _, .mem _ => cases h
+    | movaps d s | movdqu d s | movdqa d s =>
+      unfold encodeAvxPacket at h ⊢; exact hSseMove _ _ _ _ _ d s h
+    | addps d s | subps d s | paddd d s | pshufb d s | sha256rnds2 d s | sha256msg1 d s
+    | sha256msg2 d s | pshufd d s _ | palignr d s _ | pblendw d s _ =>
+      unfold encodeAvxPacket at h ⊢; exact hSseBin _ _ _ _ d s h
+    | vmovIn n rd s =>
+      cases rd with | xmm rx => unfold encodeAvxPacket at h ⊢; exact hVexGpr false n rx s h
+    | vmovOut n d rs =>
+      cases rs with | xmm rx => unfold encodeAvxPacket at h ⊢; exact hVexGpr true n rx d h
+    | vmovq rd rs =>
+      cases rd with | xmm rd => cases rs with | xmm rs =>
+      unfold encodeAvxPacket at h ⊢; ec xmmToReg64? rd at h; exmm rs at h
+    | vzeroupper => cases h; rfl
+    | vmovups d s | vmovdqu d s =>
+      unfold encodeAvxPacket at h ⊢; exact hVexMove _ _ _ _ .W128 d s h
+    | vpaddd d s1 s2 => unfold encodeAvxPacket at h ⊢; exact hVpaddd .W128 d s1 s2 h
+    | vpsrld d s imm => unfold encodeAvxPacket at h ⊢; exact hVpsrld .W128 d s imm h
+    | vaddsd rd r1 s2 | vsubsd rd r1 s2 | vmulsd rd r1 s2 | vdivsd rd r1 s2
+    | vsqrtsd rd r1 s2 | vfmadd231sd rd r1 s2 =>
+      cases rd with | xmm rd => cases r1 with | xmm r1 =>
+      unfold encodeAvxPacket encodeVexScalar3 at h ⊢
+      ec xmmToReg64? rd at h; ec xmmToReg64? r1 at h
+      match s2 with | .avx (.xmm r2) => exmm r2 at h | .mem _ => exact pmMem (h := h)
+    | vucomisd r1 s2 =>
+      cases r1 with | xmm r1 =>
+      unfold encodeAvxPacket encodeVucomisd at h ⊢; ec xmmToReg64? r1 at h
+      match s2 with | .avx (.xmm r2) => exmm r2 at h | .mem _ => exact pmMem (h := h)
+    | vcvtsi2sd n rd r1 s2 =>
+      cases rd with | xmm rd => cases r1 with | xmm r1 =>
+      unfold encodeAvxPacket encodeVcvtsi2sd at h ⊢
+      ec (n != .W32 && n != .W64) at h; ec xmmToReg64? rd at h; ec xmmToReg64? r1 at h
+      match s2 with | .reg rg => ereg rg at h | .mem _ => exact pmMem (h := h)
+    | vcvttsd2si n rd s =>
+      unfold encodeAvxPacket encodeVcvttsd2si at h ⊢
+      ec (n != .W32 && n != .W64) at h; ec resolveReg64 rd at h
+      match s with | .avx (.xmm rs) => exmm rs at h | .mem _ => exact pmMem (h := h)
+    | vpand rd r1 s2 | vpxor rd r1 s2 | vpcmpeqd rd r1 s2 | vaddpd rd r1 s2 | vsubpd rd r1 s2
+    | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2 | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
+      unfold encodeAvxPacket at h ⊢; exact hVexPd3 _ _ _ _ .W128 rd r1 s2 h
+    | vpsrlq rd rs imm | vpsllq rd rs imm =>
+      unfold encodeAvxPacket at h ⊢; exact hVexShiftQ _ _ .W128 rd rs imm h
+    | _ => cases h
+
+private theorem encodeNonBranchPacket_patchRipRel (sym : String) (d32 : BitVec 32)
+    (ins : Instr) (pkt : EncPacket)
+    (h : encodeNonBranchPacket (resRipZeroFor sym) ins = .ok pkt) :
+    encodeNonBranchPacket (resRipConstFor sym d32) ins = .ok (patchPktRipRel d32 pkt) := by
+  have hAlu : ∀ k w d s, encodeAluOp k w d s (resRipZeroFor sym) = .ok pkt →
+      encodeAluOp k w d s (resRipConstFor sym d32) = .ok (patchPktRipRel d32 pkt) := by
+    intro k w d s hp; unfold encodeAluOp at hp ⊢
+    refine pmRip (fun p' hp' => ?_) hp; dsimp only [bind, Except.bind] at hp' ⊢
+    epm_rm sym, d at hp'; rename_i rd _
+    cases s with
+    | imm c =>
+      dsimp only at hp' ⊢
+      cases hi : resolveImmVal w c with | error _ => rw [hi] at hp'; cases hp' | ok iv =>
+      esimp hi at hp'; subst hp'; unfold aluImmPacket
+      have hrax : (patchRm d32 rd == .reg .rax) = (rd == .reg .rax) := by cases rd <;> rfl
+      by_cases h1 : (w == .W8) = true
+      · simp only [h1, hrax, ↓reduceIte]; split <;> pm_simp
+      · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+        by_cases h2 : fitsImm8 w iv = true
+        · simp only [h2, ↓reduceIte]; pm_simp
+        · simp only [h2, Bool.false_eq_true, hrax, ↓reduceIte]; split <;> pm_simp
+    | regOrMem rm =>
+      cases rm with
+      | reg sr =>
+        dsimp only at hp' ⊢; ec resolveReg64 sr at hp'; subst hp'; unfold aluRegRmPacket; pm_simp
+      | mem sa =>
+        cases rd with | mem _ => cases hp' | reg _ =>
+        dsimp only [patchRm] at hp' ⊢; epm_mem sym, sa at hp'; unfold aluMemSrcPacket; pm_simp
+  cases ins with
+  | avx az aw op =>
+    cases az with
+    | W8 | W16 | W32 => cases h
+    | W64 => exact encodeAvxPacket_patchRipRel sym d32 aw op pkt h
+  | regular aw w op =>
+    cases aw with | W8 | W16 | W32 => cases h | W64 =>
+    cases op with
+    | add d s | or d s | adc d s | sbb d s | and d s | sub d s | xor d s | cmp d s =>
+      exact hAlu _ w d s h
+    | not _ | neg _ | mul _ | imul1 _ | div _ | idiv _ | inc _ | dec _ =>
+      unfold encodeNonBranchPacket encodeRmGrp at h ⊢; exact pmRm (h := h)
+    | rol d c | ror d c | shl d c | shr d c | sar d c =>
+      unfold encodeNonBranchPacket encodeShiftOp at h ⊢
+      refine pmRip (fun p' hp' => ?_) h; dsimp only [bind, Except.bind] at hp' ⊢
+      epm_rm sym, d at hp'
+      cases c with
+      | cl => cases hp'; pm_simp
+      | imm8 cx =>
+        dsimp only at hp' ⊢
+        cases hi : resolveImm8Const "shift count" cx with
+        | error _ => rw [hi] at hp'; cases hp'
+        | ok v =>
+          rw [hi] at hp'; dsimp only [bind, Except.bind] at hp' ⊢
+          by_cases hv : (v == 1#8) = true <;>
+            (simp only [hv, Bool.false_eq_true, ↓reduceIte] at hp' ⊢; cases hp'; pm_simp)
+    | shld d s c | shrd d s c =>
+      unfold encodeNonBranchPacket encodeDoubleShiftOp at h ⊢
+      ec (w == .W8) at h; ec resolveReg64 s at h
+      refine pmRip (fun p' hp' => ?_) h
+      epm_rm sym, d at hp'
+      cases c with
+      | cl => cases hp'; pm_simp
+      | imm8 cx =>
+        dsimp only at hp' ⊢; ec resolveImm8Const "shift count" cx at hp'; subst hp'; pm_simp
+    | shlx d _ s2 | sarx d _ s2 | shrx d _ s2 =>
+      unfold encodeNonBranchPacket encodeBmi2ShiftOp at h ⊢
+      ec (w != .W32 && w != .W64) at h; ec resolveReg64 d at h; ec resolveReg64 s2 at h
+      exact pmRm (h := h)
+    | popcnt d _ | tzcnt d _ | lzcnt d _ | cmovcc _ d _ =>
+      unfold encodeNonBranchPacket at h ⊢; ec (w == .W8) at h; ec resolveReg64 d at h
+      exact pmRm (h := h)
+    | adcx d _ | adox d _ =>
+      unfold encodeNonBranchPacket at h ⊢; ec (w != .W32 && w != .W64) at h; ec resolveReg64 d at h
+      exact pmRm (h := h)
+    | setcc _ _ =>
+      unfold encodeNonBranchPacket at h ⊢; ec (w != .W8) at h; exact pmRm (h := h)
+    | lea d _ =>
+      unfold encodeNonBranchPacket at h ⊢; ec (w == .W8) at h; ec resolveReg64 d at h
+      exact pmMem (h := h)
+    | mov d s =>
+      unfold encodeNonBranchPacket encodeMovOp at h ⊢
+      refine pmRip (fun p' hp' => ?_) h; dsimp only [bind, Except.bind] at hp' ⊢
+      cases s with
+      | imm c =>
+        dsimp only at hp' ⊢
+        cases hev : evalConstInt c with | error _ => rw [hev] at hp'; cases hp' | ok v =>
+        esimp hev at hp'
+        cases d with
+        | reg dr =>
+          dsimp only at hp' ⊢; ec resolveReg64 dr at hp'
+          by_cases h64 : (w == Width.W64) = true ∧ fitsImm32 (BitVec.ofInt 64 v) = false
+          · simp only [h64, ↓reduceIte] at hp' ⊢; cases hp'; rfl
+          · simp only [h64, ↓reduceIte] at hp' ⊢
+            by_cases hw64 : (w == .W64) = true <;>
+              (simp only [hw64, ↓reduceIte] at hp' ⊢; ec resolveImmVal w c at hp'; subst hp'; rfl)
+        | mem ma =>
+          dsimp only at hp' ⊢; ec resolveImmVal w c at hp'; epm_mem sym, ma at hp'; pm_simp
+      | regOrMem rm =>
+        cases rm with
+        | reg sr =>
+          dsimp only at hp' ⊢; epm_rm sym, d at hp'; ec resolveReg64 sr at hp'
+          subst hp'; pm_simp
+        | mem sa =>
+          cases d with | mem _ => cases hp' | reg dr =>
+          dsimp only at hp' ⊢; ec resolveReg64 dr at hp'; epm_mem sym, sa at hp'; pm_simp
+    | movsx d _ | movzx d _ =>
+      unfold encodeNonBranchPacket encodeMovsxOp encodeMovzxOp at h ⊢
+      cases d with | mem _ => cases h | reg r =>
+      dsimp only [bind, Except.bind] at h ⊢; ec resolveReg64 r at h
+      split at h; · cases h
+      next hok => rw [ite_eq_right hok]; exact pmRm (h := h)
+    | test a b =>
+      unfold encodeNonBranchPacket encodeTestOp at h ⊢
+      refine pmRip (fun p' hp' => ?_) h; dsimp only [bind, Except.bind] at hp' ⊢
+      epm_rm sym, a at hp'; rename_i ra _
+      cases b with
+      | imm c =>
+        dsimp only at hp' ⊢; ec resolveImmVal w c at hp'
+        have hrax' : (patchRm d32 ra = .reg .rax) ↔ (ra = .reg .rax) := by
+          cases ra with | reg _ => rfl | mem ma => cases ma <;> simp [patchRm, patchMemAddr]
+        by_cases hc : ra = .reg .rax
+        · simp only [hc, ↓reduceIte] at hp' ⊢; cases hp'; rfl
+        · have hnc : ¬ patchRm d32 ra = .reg .rax := fun h' => hc (hrax'.mp h')
+          simp only [hc, hnc, ↓reduceIte] at hp' ⊢; cases hp'; pm_simp
+      | regOrMem rm =>
+        cases rm with | mem _ => cases hp' | reg sr =>
+        dsimp only at hp' ⊢; ec resolveReg64 sr at hp'; subst hp'; pm_simp
+    | imul b1 d s =>
+      cases b1 with | some _ => cases h | none => cases d with | mem _ => cases h | reg dr =>
+      unfold encodeNonBranchPacket encodeImul2Op at h ⊢
+      ec (w == .W8) at h; ec resolveReg64 dr at h
+      refine pmRip (fun p' hp' => ?_) h
+      cases s with
+      | imm c =>
+        dsimp only [bind, Except.bind] at hp' ⊢
+        cases hi : resolveImmVal w c with | error _ => rw [hi] at hp'; cases hp' | ok iv =>
+        esimp hi at hp'
+        by_cases hf : fitsImm8 w iv = true <;>
+          (simp only [hf, Bool.false_eq_true, ↓reduceIte] at hp' ⊢; cases hp'; rfl)
+      | regOrMem rm =>
+        dsimp only [bind, Except.bind] at hp' ⊢
+        epm_rm sym, rm at hp'; cases hp'; pm_simp
+    | bswap d =>
+      unfold encodeNonBranchPacket at h ⊢; ec (w != .W32 && w != .W64) at h; ereg d at h
+    | rorx d _ c =>
+      unfold encodeNonBranchPacket at h ⊢; ec (w != .W32 && w != .W64) at h
+      ec resolveReg64 d at h; ec resolveImm8Const "rorx" c at h; exact pmRm (h := h)
+    | mulx hi lo _ =>
+      unfold encodeNonBranchPacket at h ⊢; ec (w != .W32 && w != .W64) at h
+      ec resolveReg64 hi at h; ec resolveReg64 lo at h; exact pmRm (h := h)
+    | jmp tgt | call tgt =>
+      cases tgt with
+      | rel _ => cases h
+      | reg r => unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h; ereg r at h
+      | mem _ => unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h; exact pmMem (h := h)
+    | push opd =>
+      cases opd with | imm _ => cases h | regOrMem rm => cases rm with | mem _ => cases h | reg r =>
+      unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h; ereg r at h
+    | pop dst =>
+      cases dst with | mem _ => cases h | reg r =>
+      unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h; ereg r at h
+    | ret => unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h; subst h; rfl
+    | prefetch hint _ =>
+      unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h
+      cases hint with | t0 | t1 => exact pmMem (h := h) | t2 | nta => cases h
+    | nop len =>
+      unfold encodeNonBranchPacket at h ⊢; ec (w != .W64) at h
+      match len with | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => cases h; rfl | 0 | _ + 10 => cases h
+    | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _
+    | bsr _ _ | btc _ _ | xchg _ _ => cases h
+
+private theorem encodePacket_patchPktRipRel {pkt : EncPacket} {r3 : BitVec 3} {d0 : BitVec 32}
+    (hmod : pkt.modrm? = some (r3, .mem (.ripRel d0))) (d32 : BitVec 32) :
+    let sz := (encodePacket pkt).length
+    let tlen := (encodeImm pkt.imm).length
+    encodePacket (patchPktRipRel d32 pkt) = spliceU32LE (encodePacket pkt) (sz - 4 - tlen) d32 ∧
+    (encodePacket (patchPktRipRel d32 pkt)).length = sz := by
+  let pre :=
+    encodeSpine pkt.spine ++ pkt.opcodes ++ srmBytes pkt ++ [rmModRMByte r3 (.mem (.ripRel d0))]
+  have h1 : encodePacket pkt = pre ++ u32LE d0 ++ encodeImm pkt.imm := by
+    rw [encodePacket_split]
+    simp only [pre, modrmHeadBytes, modrmTailBytes, hmod, rmTailBytes]
+  have h2 : encodePacket (patchPktRipRel d32 pkt) = pre ++ u32LE d32 ++ encodeImm pkt.imm := by
+    rw [encodePacket_split]
+    have hmod' : (patchPktRipRel d32 pkt).modrm? = some (r3, .mem (.ripRel d32)) := by
+      simp [patchPktRipRel, hmod, patchRm, patchMemAddr]
+    have hsrm' : srmBytes (patchPktRipRel d32 pkt) = srmBytes pkt := rfl
+    have hrmEq : rmModRMByte r3 (.mem (.ripRel d32)) = rmModRMByte r3 (.mem (.ripRel d0)) := rfl
+    rw [hsrm']; dsimp only [modrmHeadBytes, modrmTailBytes]; rw [hmod']; dsimp only
+    rw [hrmEq]; rfl
+  have hlen0 : (u32LE d0).length = 4 := rfl
+  have hlen1 : (u32LE d32).length = 4 := rfl
+  have hsz : (encodePacket pkt).length = pre.length + 4 + (encodeImm pkt.imm).length := by
+    rw [h1, List.length_append, List.length_append, hlen0]
+  have hpre : (encodePacket pkt).length - 4 - (encodeImm pkt.imm).length = pre.length := by omega
+  refine ⟨?_, ?_⟩
+  · rw [h2, hpre, spliceU32LE, h1, List.append_assoc pre (u32LE d0) (encodeImm pkt.imm),
+      list_take_append_exact pre _ rfl, ← List.append_assoc pre (u32LE d0) (encodeImm pkt.imm),
+      list_drop_append_exact (pre ++ u32LE d0) (encodeImm pkt.imm)
+        (by rw [List.length_append, hlen0])]
+  · rw [h2, hsz, List.length_append, List.length_append, hlen1]
 
 private theorem lowerNonLabelItem_instr_sound {isExtSym : String → Bool}
     {labelsMap : Std.HashMap String Nat} {baseAddr : Int64} {labels : Kraken.Label → Int64}
@@ -936,11 +1575,6 @@ private theorem lowerNonLabelItem_instr_sound {isExtSym : String → Bool}
             rw [hp] at hnl; simp only [Except.ok.injEq, Prod.mk.injEq] at hnl
             rcases hnl with ⟨rfl, rfl⟩
             let len := if isJcc then 6 else 5
-            let rc1 : RelaxChoices := { shortBranches := #[false], alignLoopHeaders := false }
-            let lbl1 : Kraken.Label → Int64 := fun l =>
-              if l == sym then baseAddr + Int64.ofNat (curPc + (encodePacket pkt).length)
-              else labels l
-            have hdelta0 : ((curPc + len : Nat) : Int) - ((curPc + len : Nat) : Int) = 0 := by omega
             have hpktSz : (encodePacket pkt).length = len := by
               unfold resolveBranchPacket checkSignedBits at hp
               simp only [bind, Except.bind, pure, Except.pure] at hp
@@ -950,34 +1584,69 @@ private theorem lowerNonLabelItem_instr_sound {isExtSym : String → Bool}
               unfold resolveBranchPacket checkSignedBits at hp
               simp only [bind, Except.bind, pure, Except.pure] at hp
               cases hp; cases isJcc <;> simp [encodePacket, encodeSpine, encodeImm, u32LE]
-            have hlbl1 : ∀ s tpc,
-                (fun x => if x == sym then some (curPc + len) else none) s = some tpc →
-                lbl1 s = baseAddr + Int64.ofNat tpc := by
-              intro s tpc hs
-              by_cases hsb : (s == sym) = true
-              · simp only [hsb, ↓reduceIte, Option.some.injEq] at hs; subst hs
-                simp only [lbl1, hsb, ↓reduceIte, hpktSz]
-              · simp [hsb] at hs
-            have henc : encodeDirectiveAt rc1
-                (fun x => if x == sym then some (curPc + len) else none) curPc 0 (.instr ins) =
-                .ok (encodePacket pkt, 1) := by
-              unfold encodeDirectiveAt; dsimp only; rw [hbr]; dsimp only [bind, Except.bind]
-              simp only [beq_self_eq_true, ↓reduceIte]
-              change (resolveBranchPacket isJcc false cc
-                (((curPc + len : Nat) : Int) - ((curPc + len : Nat) : Int)) >>=
-                fun p => .ok (encodePacket p, 1)) = .ok (encodePacket pkt, 1)
-              rw [hdelta0, hp]; rfl
-            have hs := encodeDirectiveAt_instr_sound baseAddr hlbl1 henc
             have hro : curPc ≤ curPc + (if isJcc then 2 else 1) ∧
                 curPc + (if isJcc then 2 else 1) + 4 = curPc + (encodePacket pkt).length := by
               rw [hpktSz]; dsimp only [len]; cases isJcc <;> simp <;> omega
-            refine ⟨hs.1.2.1, hs.1.2.2, hle, hro.1, by dsimp only; omega, ?_, hneSym,
-              Or.inl ⟨rfl, rfl, hro.2, ?_⟩, fun tail => hext.symm ▸ hs.2 tail⟩
+            have hbounds : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 := by
+              rw [hpktSz]; dsimp only [len]; cases isJcc <;> decide
+            refine ⟨hbounds.1, hbounds.2, hle, hro.1, by dsimp only; omega, ?_, hneSym,
+              Or.inl ⟨rfl, rfl, hro.2, ?_⟩, ?_⟩
             · dsimp only
               rw [hdrop_eq _ hro.1 (by omega), Nat.add_sub_cancel_left]; exact hzeros
             · rcases hkindBr with ⟨rfl, rfl⟩ | ⟨rfl, disp, hel, rfl⟩
               · exact Or.inl ⟨cc, rfl, rfl, hpktSz⟩
               · exact Or.inr (Or.inl ⟨disp, hel, rfl, rfl, hpktSz⟩)
+            · intro d32 tail
+              dsimp only
+              rw [hext, Nat.add_sub_cancel_left]
+              let pkt' : EncPacket :=
+                if isJcc then
+                  { iclass := "J" ++ condIclass cc, spine := .legacy false false none,
+                    opcodes := [0x0F, UInt8.ofNat (0x80 + (encCond cc).toNat)], imm := .u32 d32 }
+                else
+                  { iclass := "JMP", spine := .legacy false false none,
+                    opcodes := [0xE9], imm := .u32 d32 }
+              have hp' : resolveBranchPacket isJcc false cc d32.toInt = .ok pkt' := by
+                unfold resolveBranchPacket
+                simp only [Bool.false_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+                rw [checkSignedBits_32_toInt "near branch" d32]
+              have hspl : spliceU32LE (encodePacket pkt) (if isJcc then 2 else 1) d32 =
+                  encodePacket pkt' := by
+                unfold resolveBranchPacket checkSignedBits at hp
+                simp only [bind, Except.bind, pure, Except.pure] at hp
+                cases hp; cases isJcc <;>
+                  simp [pkt', spliceU32LE, encodePacket, encodeSpine, encodeImm, u32LE]
+              have hlen' : (encodePacket pkt').length = (encodePacket pkt).length := by
+                rw [hpktSz]; cases isJcc <;> rfl
+              rw [hspl]
+              obtain ⟨_, x, hxd, hlen, hic, hdw, hasz, hseg, hlock, hrep, hosz, hp66, he3,
+                  o0, disp, hopsEq, hlhs, ho0i, hext32⟩ :=
+                resolveBranchPacket_sound isJcc false cc d32.toInt hp' tail
+              have hbaseEq : baseAddr + Int64.ofNat curPc + Int64.ofNat (encodePacket pkt).length =
+                  baseAddr + Int64.ofNat (curPc + (if isJcc then 2 else 1)) - (-4 : Int64) := by
+                have h4 : 4 + 0 ≤ (encodePacket pkt).length := by omega
+                have hsub : (encodePacket pkt).length - 4 - 0 = if isJcc then 2 else 1 := by omega
+                have h1 := int64_pc_add_sz_eq_off_sub_addend baseAddr curPc
+                  (encodePacket pkt).length 0 h4
+                rw [hsub] at h1; exact h1
+              have hseEq : (BitVec.ofNat 32 disp).signExtend 64 = d32.signExtend 64 :=
+                hext32.trans (bitVec_ofInt_64_toInt_32 d32)
+              have hdw32 : x.env.get "DISP_WIDTH" = 32 := hdw
+              rcases hkindBr with ⟨rfl, rfl⟩ | ⟨rfl, disp0, hel, rfl⟩
+              · refine ⟨x, hxd, hlen.trans hlen', ⟨hasz, hseg, hlock, hrep⟩, rfl, hic,
+                  hosz, hp66, he3, o0, hopsEq, ?_⟩
+                dsimp only [xedRelMatches]; rw [hdw32]
+                refine ⟨hlhs, Or.inr rfl, disp, ho0i, ?_⟩
+                dsimp only [extractRelLabel?]
+                simp only [beq_self_eq_true, ↓reduceIte] at hbaseEq ⊢
+                rw [hseEq, hbaseEq]
+              · refine ⟨x, hxd, hlen.trans hlen', ⟨hasz, hseg, hlock, hrep⟩, rfl, hic,
+                  hosz, hp66, he3, o0, hopsEq, ?_⟩
+                dsimp only [xedRelMatches]; rw [hdw32]
+                refine ⟨hlhs, Or.inr rfl, disp, ho0i, ?_⟩
+                rw [hel]; dsimp only
+                simp only [beq_self_eq_true, ↓reduceIte] at hbaseEq ⊢
+                rw [hseEq, hbaseEq]
       | inr delta =>
         simp only [Except.ok.injEq] at hit; subst hit
         unfold lowerNonLabelItem at hnl; dsimp only [bind, Except.bind] at hnl
@@ -1038,42 +1707,44 @@ private theorem lowerNonLabelItem_instr_sound {isExtSym : String → Bool}
               { iclass := "CALL_NEAR", spine := .legacy false false none,
                 opcodes := [0xE8], imm := .u32 0#32 }
             have hpktSz : (encodePacket pkt).length = 5 := rfl
-            let lbl1 : Kraken.Label → Int64 := fun l =>
-              if l == sym then baseAddr + Int64.ofNat (curPc + 5) else labels l
-            have hlbl1 : ∀ s tpc,
-                (fun x => if x == sym then some (curPc + 5) else none) s = some tpc →
-                lbl1 s = baseAddr + Int64.ofNat tpc := by
-              intro s tpc hs
-              by_cases hsb : (s == sym) = true
-              · simp only [hsb, ↓reduceIte, Option.some.injEq] at hs; subst hs
-                simp only [lbl1, hsb, ↓reduceIte]
-              · simp [hsb] at hs
-            have hdelta0 : ((curPc + 5 : Nat) : Int) - ((curPc + 5 : Nat) : Int) = 0 := by omega
-            have henc : encodeDirectiveAt .allRel32
-                (fun x => if x == sym then some (curPc + 5) else none) curPc 0 (.instr ins) =
-                .ok (encodePacket pkt, 0) := by
-              unfold encodeDirectiveAt; dsimp only; rw [hbr, hrc]; dsimp only [bind, Except.bind]
-              simp only [beq_self_eq_true, ↓reduceIte]
-              change (checkSignedBits "call rel32" 32
-                (((curPc + 5 : Nat) : Int) - ((curPc + 5 : Nat) : Int)) >>= fun d32 =>
-                .ok (encodePacket
-                  { iclass := "CALL_NEAR", spine := .legacy false false none,
-                    opcodes := [0xE8], imm := .u32 d32 }, 0)) = .ok (encodePacket pkt, 0)
-              rw [hdelta0]; rfl
-            have hs := encodeDirectiveAt_instr_sound baseAddr hlbl1 henc
-            refine ⟨hs.1.2.1, hs.1.2.2, hle, Nat.le_add_right _ _,
+            refine ⟨by rw [show (encodePacket pkt).length = 5 from hpktSz]; decide,
+              by rw [show (encodePacket pkt).length = 5 from hpktSz]; decide,
+              hle, Nat.le_add_right _ _,
               by dsimp only; rw [show (encodePacket pkt).length = 5 from hpktSz]; omega, ?_,
               hneSym, Or.inl ⟨rfl, rfl,
                 by dsimp only; rw [show (encodePacket pkt).length = 5 from hpktSz],
-                Or.inr (Or.inr ⟨disp, hel, hinsEq, rfl, hpktSz⟩)⟩,
-              fun tail => by
-                dsimp only
-                rw [hext]
-                have h2 := hs.2 tail
-                rwa [show (encodePacket pkt).length = 5 from hpktSz]⟩
-            dsimp only
-            rw [hdrop_eq _ (Nat.le_add_right _ _) (by rw [hpktSz]; omega), Nat.add_sub_cancel_left]
-            rfl
+                Or.inr (Or.inr ⟨disp, hel, hinsEq, rfl, hpktSz⟩)⟩, ?_⟩
+            · dsimp only
+              rw [hdrop_eq _ (Nat.le_add_right _ _) (by rw [hpktSz]; omega),
+                Nat.add_sub_cancel_left]
+              rfl
+            · intro d32 tail
+              dsimp only
+              rw [hext, Nat.add_sub_cancel_left]
+              have hc' := checkSignedBits_32_toInt "call rel32" d32
+              let pkt' : EncPacket :=
+                { iclass := "CALL_NEAR", spine := .legacy false false none,
+                  opcodes := [0xE8], imm := .u32 d32 }
+              have hspl : spliceU32LE (encodePacket pkt) 1 d32 = encodePacket pkt' := by
+                simp [pkt, pkt', spliceU32LE, encodePacket, encodeSpine, encodeImm, u32LE]
+              rw [hspl]
+              obtain ⟨hsz', x, hxd, hlen, hic, hdw, hasz, hseg, hlock, hrep, hosz, hp66, he3,
+                  o0, dispVal, hopsEq, hlhs, ho0i, hext32⟩ :=
+                encodeCallRel32_sound d32.toInt hc' tail
+              have hbaseEq : baseAddr + Int64.ofNat curPc + Int64.ofNat 5 =
+                  baseAddr + Int64.ofNat (curPc + 1) - (-4 : Int64) :=
+                int64_pc_add_sz_eq_off_sub_addend baseAddr curPc 5 0 (by decide)
+              have hseEq : (BitVec.ofNat 32 dispVal).signExtend 64 = d32.signExtend 64 :=
+                hext32.trans (bitVec_ofInt_64_toInt_32 d32)
+              rw [hinsEq, show (encodePacket pkt).length = 5 from hpktSz]
+              refine ⟨x, hxd, hlen.trans hsz', ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hdw,
+                hosz, hp66, he3, o0, hopsEq, ?_⟩
+              dsimp only [xedRelMatches]
+              rw [hdw]
+              refine ⟨hlhs, Or.inr rfl, dispVal, ho0i, ?_⟩
+              rw [hel]; dsimp only
+              simp only [beq_self_eq_true, ↓reduceIte]
+              rw [hseEq, hbaseEq]
         | inr delta =>
           simp only [Except.ok.injEq] at hit; subst hit
           unfold lowerNonLabelItem at hnl; dsimp only [bind, Except.bind] at hnl
@@ -1112,6 +1783,54 @@ private theorem lowerNonLabelItem_instr_sound {isExtSym : String → Bool}
       | some a =>
         rw [hrip] at hit; dsimp only at hit
         have hbaseRip : a.base = some .rip := ripAddrOfInstr?_base_rip hrip
+        have hLocalRip :
+            ∀ (encLen : Nat) (ripTgt? : Option String) (dummyPkt : EncPacket),
+              lowerNonLabelItem labelsMap curPc
+                (.ripInstr ins encLen ripTgt? false dummyPkt) near = .ok (bs, r?) →
+              X64RelocInstrSound bytes baseAddr labels curPc ins bs.length r? := by
+          intro encLen ripTgt? dummyPkt hnl'
+          unfold lowerNonLabelItem at hnl'; dsimp only [bind, Except.bind] at hnl'
+          let resRip : Nat → ConstExpr → Except String (BitVec 32) := fun len disp =>
+            match extractRelLabel? disp with
+            | some sym' =>
+              match labelsMap.get? sym' with
+              | some tpc =>
+                checkSignedBits "ripRel32" 32 ((tpc : Int) - ((curPc + len : Nat) : Int))
+              | none => .error s!"undefined RIP-relative target '{sym'}'"
+            | none => do checkSignedBits "ripRel32" 32 (← evalConstInt disp)
+          change (encodeNonBranchPacket resRip ins >>= fun pkt => .ok (encodePacket pkt, none)) =
+            .ok (bs, r?) at hnl'
+          cases hpk2 : encodeNonBranchPacket resRip ins with
+          | error _ => rw [hpk2] at hnl'; cases hnl'
+          | ok pkt2 =>
+            rw [hpk2] at hnl'; dsimp only [bind, Except.bind] at hnl'
+            simp only [Except.ok.injEq, Prod.mk.injEq] at hnl'; rcases hnl' with ⟨rfl, rfl⟩
+            have hripInv : RipResInv resRip (baseAddr + Int64.ofNat curPc)
+                (encodePacket pkt2).length labels := by
+              intro c d32 hr; dsimp only [resRip] at hr
+              cases helc : extractRelLabel? c with
+              | some sym' =>
+                rw [helc] at hr; dsimp only at hr ⊢
+                cases hlkp : labelsMap.get? sym' with
+                | none => rw [hlkp] at hr; cases hr
+                | some tpc =>
+                  rw [hlkp] at hr
+                  obtain ⟨_, _, _, hse⟩ := checkSignedBits_spec (by decide) (by decide) hr
+                  rw [int64_pc_add_delta_local baseAddr curPc _ tpc d32 hse, hlbl sym' tpc hlkp]
+              | none =>
+                rw [helc] at hr; dsimp only [bind, Except.bind] at hr ⊢
+                cases hev : evalConstInt c with
+                | error _ => rw [hev] at hr; cases hr
+                | ok v =>
+                  rw [hev] at hr
+                  obtain ⟨_, _, _, hse⟩ := checkSignedBits_spec (by decide) (by decide) hr
+                  exact ⟨v, rfl, hse⟩
+            have hdec : ∀ tail : List UInt8,
+                XedKrakenDecodeRel (encodePacket pkt2 ++ tail) (encodePacket pkt2).length ins
+                  (baseAddr + Int64.ofNat curPc) labels := fun tail =>
+              encodeNonBranchPacket_sound tail hpk2 hripInv
+            have ⟨h1, h15⟩ := xedKrakenDecodeRel_len_bounds (hdec [])
+            exact ⟨h1, h15, hle, fun tail => hext.symm ▸ hdec tail⟩
         cases hel : extractRelLabel? a.disp with
         | some sym =>
           rw [hel] at hit; dsimp only at hit
@@ -1126,106 +1845,66 @@ private theorem lowerNonLabelItem_instr_sound {isExtSym : String → Bool}
               cases hmod : pkt.modrm? with
               | none => rw [hmod] at hit; cases hit
               | some p =>
-                rcases p with ⟨r3, rm⟩
-                cases rm with
+                rcases p with ⟨r3, rm⟩; cases rm with
                 | reg _ => rw [hmod] at hit; cases hit
                 | mem ma =>
                   cases ma with
                   | baseDisp _ _ | sib _ _ _ _ | idxOnly _ _ _ => rw [hmod] at hit; cases hit
                   | ripRel _ =>
                     rw [hmod] at hit; simp only [Except.ok.injEq] at hit; subst hit
-                    unfold lowerNonLabelItem at hnl
                     cases hExt : isExtSym sym with
+                    | false => rw [hExt] at hnl; exact hLocalRip _ _ _ hnl
                     | true =>
-                      simp only [hExt] at hnl
+                      unfold lowerNonLabelItem at hnl; simp only [hExt] at hnl
                       split at hnl; · contradiction
                       rename_i hge
                       split at hnl; · contradiction
                       rename_i hzb
-                      simp only [Except.ok.injEq, Prod.mk.injEq] at hnl
-                      rcases hnl with ⟨rfl, rfl⟩
+                      simp only [Except.ok.injEq, Prod.mk.injEq] at hnl; rcases hnl with ⟨rfl, rfl⟩
                       let sz := (encodePacket pkt).length
                       let tlen := (encodeImm pkt.imm).length
                       let dispOff := sz - 4 - tlen
-                      let lbl1 : Kraken.Label → Int64 := fun l =>
-                        if l == sym then baseAddr + Int64.ofNat (curPc + sz) else labels l
-                      have hripInv : RipResInv (resRipZeroFor sym)
-                          (baseAddr + Int64.ofNat curPc) sz lbl1 := by
-                        intro c d32 hr
-                        unfold resRipZeroFor at hr
-                        by_cases heq : (extractRelLabel? c == some sym) = true
-                        · simp only [heq, ↓reduceIte, Except.ok.injEq] at hr; subst hr
-                          have hc : extractRelLabel? c = some sym := beq_iff_eq.mp heq
-                          rw [hc]; dsimp only
-                          rw [int64_add_zero_se32, int64_add_ofNat_add]
-                          simp [lbl1]
-                        · simp [heq] at hr
-                      have hdec : ∀ tail : List UInt8,
-                          XedKrakenDecodeRel (encodePacket pkt ++ tail) sz ins
-                            (baseAddr + Int64.ofNat curPc) lbl1 := fun tail =>
-                        encodeNonBranchPacket_sound tail hpk hripInv
-                      have ⟨h1, h15⟩ := xedKrakenDecodeRel_len_bounds (hdec [])
                       have h4t : 4 + tlen ≤ sz := Nat.le_of_not_lt hge
                       have hzeros : ((encodePacket pkt).drop dispOff).take 4 = [0, 0, 0, 0] := by
                         simpa [dispOff, sz, tlen, beq_iff_eq] using hzb
+                      have hdecPatch : ∀ (d32 : BitVec 32) (tail : List UInt8),
+                          XedKrakenDecodeRel
+                            (spliceU32LE (encodePacket pkt) dispOff d32 ++ tail) sz ins
+                            (baseAddr + Int64.ofNat curPc)
+                            (fun l => if l == sym then
+                              baseAddr + Int64.ofNat (curPc + dispOff) -
+                                Int64.ofInt (-((4 + tlen : Nat) : Int)) +
+                                Int64.ofBitVec (d32.signExtend 64)
+                             else labels l) := by
+                        intro d32 tail
+                        have hpk' := encodeNonBranchPacket_patchRipRel sym d32 ins pkt hpk
+                        have ⟨hspl, hlen'⟩ := encodePacket_patchPktRipRel hmod d32
+                        have hripInv : RipResInv (resRipConstFor sym d32)
+                            (baseAddr + Int64.ofNat curPc)
+                            (encodePacket (patchPktRipRel d32 pkt)).length
+                            (fun l => if l == sym then
+                              baseAddr + Int64.ofNat (curPc + dispOff) -
+                                Int64.ofInt (-((4 + tlen : Nat) : Int)) +
+                                Int64.ofBitVec (d32.signExtend 64)
+                             else labels l) := by
+                          intro c dv hr; unfold resRipConstFor at hr
+                          by_cases heq : (extractRelLabel? c == some sym) = true
+                          · simp only [heq, ↓reduceIte, Except.ok.injEq] at hr; subst hr
+                            have hc : extractRelLabel? c = some sym := beq_iff_eq.mp heq
+                            rw [hc]; dsimp only; simp only [beq_self_eq_true, ↓reduceIte]
+                            rw [hlen', int64_pc_add_sz_eq_off_sub_addend baseAddr curPc sz tlen h4t]
+                          · simp [heq] at hr
+                        have hd := encodeNonBranchPacket_sound tail hpk' hripInv
+                        rw [hlen', hspl] at hd; exact hd
+                      have ⟨h1, h15⟩ := xedKrakenDecodeRel_len_bounds (hdecPatch 0#32 [])
                       refine ⟨h1, h15, hle, Nat.le_add_right _ _, by dsimp only; omega, ?_,
-                        hneSym, Or.inr ⟨rfl, a, tlen, hrip, hbaseRip, hel, h4t, rfl, rfl⟩,
-                        fun tail => hext.symm ▸ hdec tail⟩
+                        hneSym, Or.inr ⟨rfl, a, tlen, hrip, hbaseRip, hel, h4t, rfl, rfl,
+                          pkt, hpk, rfl⟩,
+                        fun d32 tail => by
+                          dsimp only; rw [hext, Nat.add_sub_cancel_left]; exact hdecPatch d32 tail⟩
                       dsimp only
-                      rw [hdrop_eq _ (Nat.le_add_right _ _) (by omega),
-                        Nat.add_sub_cancel_left]
+                      rw [hdrop_eq _ (Nat.le_add_right _ _) (by omega), Nat.add_sub_cancel_left]
                       exact hzeros
-                    | false =>
-                      simp only [hExt, bind, Except.bind] at hnl
-                      let resRip : Nat → ConstExpr → Except String (BitVec 32) := fun len disp =>
-                        match extractRelLabel? disp with
-                        | some sym' =>
-                          match labelsMap.get? sym' with
-                          | some tpc =>
-                            checkSignedBits "ripRel32" 32
-                              ((tpc : Int) - ((curPc + len : Nat) : Int))
-                          | none => .error s!"undefined RIP-relative target '{sym'}'"
-                        | none => do checkSignedBits "ripRel32" 32 (← evalConstInt disp)
-                      change (encodeNonBranchPacket resRip ins >>=
-                        fun pkt => .ok (encodePacket pkt, none)) =
-                        .ok (bs, r?) at hnl
-                      cases hpk2 : encodeNonBranchPacket resRip ins with
-                      | error _ => rw [hpk2] at hnl; cases hnl
-                      | ok pkt2 =>
-                        rw [hpk2] at hnl; dsimp only [bind, Except.bind] at hnl
-                        simp only [Except.ok.injEq, Prod.mk.injEq] at hnl
-                        rcases hnl with ⟨rfl, rfl⟩
-                        have hripInv : RipResInv resRip (baseAddr + Int64.ofNat curPc)
-                            (encodePacket pkt2).length labels := by
-                          intro c d32 hr
-                          dsimp only [resRip] at hr
-                          cases helc : extractRelLabel? c with
-                          | some sym' =>
-                            rw [helc] at hr; dsimp only at hr ⊢
-                            cases hlkp : labelsMap.get? sym' with
-                            | none => rw [hlkp] at hr; cases hr
-                            | some tpc =>
-                              rw [hlkp] at hr
-                              obtain ⟨_, _, _, hse⟩ :=
-                                checkSignedBits_spec (by decide) (by decide) hr
-                              rw [int64_pc_add_delta_local baseAddr curPc _ tpc d32 hse,
-                                hlbl sym' tpc hlkp]
-                          | none =>
-                            rw [helc] at hr; dsimp only [bind, Except.bind] at hr ⊢
-                            cases hev : evalConstInt c with
-                            | error _ => rw [hev] at hr; cases hr
-                            | ok v =>
-                              rw [hev] at hr
-                              obtain ⟨_, _, _, hse⟩ :=
-                                checkSignedBits_spec (by decide) (by decide) hr
-                              exact ⟨v, rfl, hse⟩
-                        have hdec : ∀ tail : List UInt8,
-                            XedKrakenDecodeRel (encodePacket pkt2 ++ tail)
-                              (encodePacket pkt2).length
-                              ins (baseAddr + Int64.ofNat curPc) labels := fun tail =>
-                          encodeNonBranchPacket_sound tail hpk2 hripInv
-                        have ⟨h1, h15⟩ := xedKrakenDecodeRel_len_bounds (hdec [])
-                        exact ⟨h1, h15, hle, fun tail => hext.symm ▸ hdec tail⟩
         | none =>
           rw [hel] at hit; dsimp only [bind, Except.bind] at hit
           cases hpk : encodeNonBranchPacket (fun _ _ => .ok 0#32) ins with
@@ -1243,138 +1922,66 @@ private theorem lowerNonLabelItem_instr_sound {isExtSym : String → Bool}
                 | baseDisp _ _ | sib _ _ _ _ | idxOnly _ _ _ => rw [hmod] at hit; cases hit
                 | ripRel _ =>
                   rw [hmod] at hit; simp only [Except.ok.injEq] at hit; subst hit
-                  unfold lowerNonLabelItem at hnl; dsimp only [bind, Except.bind] at hnl
-                  let resRip : Nat → ConstExpr → Except String (BitVec 32) := fun len disp =>
-                    match extractRelLabel? disp with
-                    | some sym' =>
-                      match labelsMap.get? sym' with
-                      | some tpc =>
-                        checkSignedBits "ripRel32" 32 ((tpc : Int) - ((curPc + len : Nat) : Int))
-                      | none => .error s!"undefined RIP-relative target '{sym'}'"
-                    | none => do checkSignedBits "ripRel32" 32 (← evalConstInt disp)
-                  change (encodeNonBranchPacket resRip ins >>=
-                    fun pkt => .ok (encodePacket pkt, none)) =
-                    .ok (bs, r?) at hnl
-                  cases hpk2 : encodeNonBranchPacket resRip ins with
-                  | error _ => rw [hpk2] at hnl; cases hnl
-                  | ok pkt2 =>
-                    rw [hpk2] at hnl; dsimp only [bind, Except.bind] at hnl
-                    simp only [Except.ok.injEq, Prod.mk.injEq] at hnl
-                    rcases hnl with ⟨rfl, rfl⟩
-                    have hripInv : RipResInv resRip (baseAddr + Int64.ofNat curPc)
-                        (encodePacket pkt2).length labels := by
-                      intro c d32 hr
-                      dsimp only [resRip] at hr
-                      cases helc : extractRelLabel? c with
-                      | some sym' =>
-                        rw [helc] at hr; dsimp only at hr ⊢
-                        cases hlkp : labelsMap.get? sym' with
-                        | none => rw [hlkp] at hr; cases hr
-                        | some tpc =>
-                          rw [hlkp] at hr
-                          obtain ⟨_, _, _, hse⟩ := checkSignedBits_spec (by decide) (by decide) hr
-                          rw [int64_pc_add_delta_local baseAddr curPc _ tpc d32 hse,
-                            hlbl sym' tpc hlkp]
-                      | none =>
-                        rw [helc] at hr; dsimp only [bind, Except.bind] at hr ⊢
-                        cases hev : evalConstInt c with
-                        | error _ => rw [hev] at hr; cases hr
-                        | ok v =>
-                          rw [hev] at hr
-                          obtain ⟨_, _, _, hse⟩ := checkSignedBits_spec (by decide) (by decide) hr
-                          exact ⟨v, rfl, hse⟩
-                    have hdec : ∀ tail : List UInt8,
-                        XedKrakenDecodeRel (encodePacket pkt2 ++ tail) (encodePacket pkt2).length
-                          ins (baseAddr + Int64.ofNat curPc) labels := fun tail =>
-                      encodeNonBranchPacket_sound tail hpk2 hripInv
-                    have ⟨h1, h15⟩ := xedKrakenDecodeRel_len_bounds (hdec [])
-                    exact ⟨h1, h15, hle, fun tail => hext.symm ▸ hdec tail⟩
+                  exact hLocalRip _ _ _ hnl
 
 private theorem lowerItemsAux_map_acc
-    (isLoopHdr isGlobal : String → Bool) (labelsMap : Std.HashMap String Nat)
-    (codeEnd : Nat) (isSmallInner : String → Bool) :
+    (lh lg : String → Bool) (lm : Std.HashMap String Nat) (ce : Nat) (si : String → Bool) :
     ∀ (pairs : List (LowerAsmItem × Bool)) (buf : ByteArray)
       (lblAcc : List ElfLabel) (relAcc : List ElfReloc),
-      lowerItemsAux isLoopHdr isGlobal labelsMap codeEnd buf lblAcc relAcc pairs isSmallInner =
-        (lowerItemsAux isLoopHdr isGlobal labelsMap codeEnd buf [] [] pairs isSmallInner).map
+      lowerItemsAux lh lg lm ce buf lblAcc relAcc pairs si =
+        (lowerItemsAux lh lg lm ce buf [] [] pairs si).map
           (fun (b, ls, rs) => (b, lblAcc.reverse ++ ls, relAcc.reverse ++ rs))
-  | [], buf, lblAcc, relAcc => by
-    simp only [lowerItemsAux]
-    split <;> simp [Except.map]
+  | [], _, _, _ => by simp only [lowerItemsAux]; split <;> simp [Except.map]
   | (it, near) :: rest, buf, lblAcc, relAcc => by
     cases it with
     | label l =>
-      simp only [lowerItemsAux]
-      split
-      · simp [Except.map]
-      · rw [lowerItemsAux_map_acc isLoopHdr isGlobal labelsMap codeEnd isSmallInner rest _
-              (_ :: lblAcc) relAcc,
-            lowerItemsAux_map_acc isLoopHdr isGlobal labelsMap codeEnd isSmallInner rest _
-              [_] []]
-        cases lowerItemsAux isLoopHdr isGlobal labelsMap codeEnd
-            (pushBytes buf (encodeNop (alignPadForLabel isLoopHdr l buf.size isSmallInner)))
-            [] [] rest isSmallInner <;>
+      simp only [lowerItemsAux]; split; · simp [Except.map]
+      · rw [lowerItemsAux_map_acc lh lg lm ce si rest _ (_ :: lblAcc) relAcc,
+            lowerItemsAux_map_acc lh lg lm ce si rest _ [_] []]
+        cases lowerItemsAux lh lg lm ce
+            (pushBytes buf (encodeNop (alignPadForLabel lh l buf.size si))) [] [] rest si <;>
           simp [Except.map, List.append_assoc]
     | _ =>
       simp only [lowerItemsAux, bind, Except.bind]
-      cases hnl : lowerNonLabelItem labelsMap buf.size _ near with
+      cases hnl : lowerNonLabelItem lm buf.size _ near with
       | error _ => simp [Except.map]
       | ok res =>
         rcases res with ⟨bs, r?⟩
         cases r? with
-        | none =>
-          dsimp only
-          rw [lowerItemsAux_map_acc isLoopHdr isGlobal labelsMap codeEnd isSmallInner rest _
-                lblAcc relAcc]
+        | none => exact lowerItemsAux_map_acc lh lg lm ce si rest _ lblAcc relAcc
         | some r0 =>
           dsimp only
-          rw [lowerItemsAux_map_acc isLoopHdr isGlobal labelsMap codeEnd isSmallInner rest _
-                lblAcc (r0 :: relAcc),
-              lowerItemsAux_map_acc isLoopHdr isGlobal labelsMap codeEnd isSmallInner rest _
-                [] [r0]]
-          cases lowerItemsAux isLoopHdr isGlobal labelsMap codeEnd (pushBytes buf bs)
-              [] [] rest isSmallInner <;>
+          rw [lowerItemsAux_map_acc lh lg lm ce si rest _ lblAcc (r0 :: relAcc),
+              lowerItemsAux_map_acc lh lg lm ce si rest _ [] [r0]]
+          cases lowerItemsAux lh lg lm ce (pushBytes buf bs) [] [] rest si <;>
             simp [Except.map, List.append_assoc]
 
 private theorem lowerItemsAux_prefix_bytes
-    (isLoopHdr isGlobal : String → Bool) (labelsMap : Std.HashMap String Nat)
-    (codeEnd : Nat) (isSmallInner : String → Bool) :
+    (lh lg : String → Bool) (lm : Std.HashMap String Nat) (ce : Nat) (si : String → Bool) :
     ∀ (pairs : List (LowerAsmItem × Bool)) (buf : ByteArray)
       (lblAcc : List ElfLabel) (relAcc : List ElfReloc)
       (outBuf : ByteArray) (outLbls : List ElfLabel) (outRelocs : List ElfReloc),
-      lowerItemsAux isLoopHdr isGlobal labelsMap codeEnd buf lblAcc relAcc pairs isSmallInner =
-        .ok (outBuf, outLbls, outRelocs) →
+      lowerItemsAux lh lg lm ce buf lblAcc relAcc pairs si = .ok (outBuf, outLbls, outRelocs) →
       buf.size ≤ outBuf.size ∧ ∃ tail, outBuf.data.toList = buf.data.toList ++ tail
-  | [], buf, _, _, outBuf, _, _, h => by
-    simp only [lowerItemsAux] at h
-    split at h
+  | [], _, _, _, _, _, _, h => by
+    simp only [lowerItemsAux] at h; split at h
     · simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _, _⟩
       exact ⟨Nat.le_refl _, [], by simp⟩
     · contradiction
-  | (it, near) :: rest, buf, lblAcc, relAcc, outBuf, outLbls, outRelocs, h => by
+  | (it, near) :: rest, buf, _, _, _, _, _, h => by
     cases it with
     | label l =>
-      simp only [lowerItemsAux] at h
-      split at h; · contradiction
-      have ⟨hle, tail, htl⟩ :=
-        lowerItemsAux_prefix_bytes isLoopHdr isGlobal labelsMap codeEnd isSmallInner
-          rest _ _ _ _ _ _ h
-      have hsz := pushBytes_size buf
-        (encodeNop (alignPadForLabel isLoopHdr l buf.size isSmallInner))
-      have hls := pushBytes_data_toList buf
-        (encodeNop (alignPadForLabel isLoopHdr l buf.size isSmallInner))
-      exact ⟨by omega, encodeNop (alignPadForLabel isLoopHdr l buf.size isSmallInner) ++ tail,
-        by rw [htl, hls, List.append_assoc]⟩
+      simp only [lowerItemsAux] at h; split at h; · contradiction
+      let nopBs := encodeNop (alignPadForLabel lh l buf.size si)
+      have ⟨hle, tail, htl⟩ := lowerItemsAux_prefix_bytes lh lg lm ce si rest _ _ _ _ _ _ h
+      have hsz := pushBytes_size buf nopBs; have hls := pushBytes_data_toList buf nopBs
+      change (pushBytes buf nopBs).size ≤ _ at hle
+      exact ⟨by omega, nopBs ++ tail, by rw [htl, hls, List.append_assoc]⟩
     | _ =>
-      simp only [lowerItemsAux, bind, Except.bind] at h
-      split at h; · contradiction
-      rename_i res _
-      rcases res with ⟨bs, r?⟩
-      have ⟨hle, tail, htl⟩ :=
-        lowerItemsAux_prefix_bytes isLoopHdr isGlobal labelsMap codeEnd isSmallInner
-          rest _ _ _ _ _ _ h
-      have hsz := pushBytes_size buf bs
-      have hls := pushBytes_data_toList buf bs
+      simp only [lowerItemsAux, bind, Except.bind] at h; split at h; · contradiction
+      rename_i res _; rcases res with ⟨bs, _⟩
+      have ⟨hle, tail, htl⟩ := lowerItemsAux_prefix_bytes lh lg lm ce si rest _ _ _ _ _ _ h
+      have hsz := pushBytes_size buf bs; have hls := pushBytes_data_toList buf bs
       exact ⟨by rw [hsz] at hle; omega, bs ++ tail, by rw [htl, hls, List.append_assoc]⟩
 
 private theorem extract_of_pushBytes_prefix {buf outBuf : ByteArray} {bs tail : List UInt8}
@@ -1511,59 +2118,34 @@ private theorem lowerItemsAux_dirs_sound {isExtSym isLoopHdr isGlobal isSmallInn
       | instr ins =>
         have hitNotLbl : ∀ l, it ≠ .label l := by
           intro l heq; subst heq
-          unfold directiveToItem at hit; dsimp only at hit
+          unfold directiveToItem at hit; dsimp only [bind, Except.bind] at hit
           cases hbr : isRelBranchInstr ins with
           | some br =>
-            rcases br with ⟨_, _, res⟩; rw [hbr] at hit; dsimp only [bind, Except.bind] at hit
+            rcases br with ⟨_, _, res⟩; rw [hbr] at hit
             cases res with | error _ => cases hit | ok tgt => cases tgt <;> cases hit
           | none =>
             rw [hbr] at hit; dsimp only at hit
             cases hrc : isRelCallInstr ins with
             | some res =>
-              rw [hrc] at hit; dsimp only [bind, Except.bind] at hit
+              rw [hrc] at hit
               cases res with | error _ => cases hit | ok tgt => cases tgt <;> cases hit
             | none =>
               rw [hrc] at hit; dsimp only at hit
               cases hrip : ripAddrOfInstr? ins with
               | none =>
-                rw [hrip] at hit; dsimp only [bind, Except.bind] at hit
-                cases hpk : encodeNonBranchPacket
-                    (fun _ _ => .error "ElfLower: unexpected RIP-relative address in instruction")
-                    ins with
-                | error _ => rw [hpk] at hit; cases hit
-                | ok _ => rw [hpk] at hit; cases hit
+                rw [hrip] at hit; dsimp only at hit
+                cases hpk : encodeNonBranchPacket _ ins <;> (rw [hpk] at hit; cases hit)
               | some a =>
                 rw [hrip] at hit; dsimp only at hit
                 cases hel : extractRelLabel? a.disp with
                 | none =>
-                  rw [hel] at hit; dsimp only [bind, Except.bind] at hit
-                  cases hpk : encodeNonBranchPacket (fun _ _ => .ok 0#32) ins with
-                  | error _ => rw [hpk] at hit; cases hit
-                  | ok pkt =>
-                    rw [hpk] at hit; dsimp only at hit
-                    cases hmod : pkt.modrm? with
-                    | none => rw [hmod] at hit; cases hit
-                    | some p =>
-                      rcases p with ⟨_, rm⟩
-                      cases rm with
-                      | reg _ => rw [hmod] at hit; cases hit
-                      | mem ma => cases ma <;> rw [hmod] at hit <;> cases hit
-                | some sym =>
                   rw [hel] at hit; dsimp only at hit
-                  by_cases hem : sym.isEmpty = true
-                  · simp [hem] at hit
-                  · simp only [hem, Bool.false_eq_true, ↓reduceIte, bind, Except.bind] at hit
-                    cases hpk : encodeNonBranchPacket (resRipZeroFor sym) ins with
-                    | error _ => rw [hpk] at hit; cases hit
-                    | ok pkt =>
-                      rw [hpk] at hit; dsimp only at hit
-                      cases hmod : pkt.modrm? with
-                      | none => rw [hmod] at hit; cases hit
-                      | some p =>
-                        rcases p with ⟨_, rm⟩
-                        cases rm with
-                        | reg _ => rw [hmod] at hit; cases hit
-                        | mem ma => cases ma <;> rw [hmod] at hit <;> cases hit
+                  cases hpk : encodeNonBranchPacket _ ins <;>
+                    (rw [hpk] at hit; dsimp only at hit; try split at hit) <;> cases hit
+                | some sym =>
+                  rw [hel] at hit; dsimp only at hit; split at hit; · cases hit
+                  · cases hpk : encodeNonBranchPacket _ ins <;>
+                      (rw [hpk] at hit; dsimp only at hit; try split at hit) <;> cases hit
         have hlStep : (do
             let (bs, rel?) ← lowerNonLabelItem labelsMap buf.size it near
             let buf' := pushBytes buf bs
@@ -1621,72 +2203,51 @@ private theorem nopPad_sound_of_codeBlobRefines {rc : RelaxChoices} {prog : _roo
     (href : CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
       prog (mkX64V2Layout rc prog baseAddr) (CodeBlob.mkChecked .x86_64 bytes)) :
     ∀ (ks : List Nat) (i : Nat),
-      (∀ k ∈ ks, 1 ≤ k ∧ k ≤ 9) →
-      i + ks.length ≤ prog.length →
+      (∀ k ∈ ks, 1 ≤ k ∧ k ≤ 9) → i + ks.length ≤ prog.length →
       (∀ (j : Nat) (hj : j < ks.length), prog[i + j]? = some (nopDir ks[j])) →
       let exe := (mkX64V2Layout rc prog baseAddr).apply prog
       exe.sizeBefore (i + ks.length) = exe.sizeBefore i + ks.sum ∧
       X64NopPadSound bytes baseAddr (x64LabelsOf exe) (exe.sizeBefore i) ks
-  | [], i, _, _, _ => ⟨by simp, trivial⟩
+  | [], _, _, _, _ => ⟨by simp, trivial⟩
   | k :: rest, i, hks, hle, hget => by
+    let lay := mkX64V2Layout rc prog baseAddr
+    let exe := lay.apply prog
     have ⟨hk1, hk9⟩ := hks k List.mem_cons_self
     have hi : i < prog.length := by simp at hle; omega
     have hgi : prog[i]? = some (nopDir k) := hget 0 (Nat.zero_lt_succ _)
     have hprogI : prog[i] = nopDir k :=
       Option.some.inj ((List.getElem?_eq_getElem hi).symm.trans hgi)
-    have hcur := href.2.2 i hi
-    simp only [hprogI, nopDir] at hcur
-    have hlaySz : (mkX64V2Layout rc prog baseAddr).size (nopDir k) i = k := by
-      change v2InstrSize rc prog i = k
-      dsimp only [v2InstrSize]
+    have hcur := href.2.2 i hi; simp only [hprogI, nopDir] at hcur
+    have hlaySz : lay.size (nopDir k) i = k := by
+      change v2InstrSize rc prog i = k; dsimp only [v2InstrSize]
       rw [hgi]; dsimp only [nopDir, dirByteLen, isRelBranchInstr, isRelCallInstr]
       obtain ⟨pkt, hpkt, hbytesEq, hkLen⟩ := encodeNopOne_eq_packet hk1 hk9
       have hnb :
           encodeNonBranchPacket (fun _ _ => .ok 0#32) (.regular .W64 .W64 (.nop k)) = .ok pkt := by
         unfold encodeNonBranchPacket; exact hpkt
-      rw [hnb]; dsimp only [bind, Except.bind]
-      rw [hbytesEq, hkLen]
-      have hne : k ≠ 0 := by omega
-      simp [hne]
-    have hsb1 : ((mkX64V2Layout rc prog baseAddr).apply prog).sizeBefore (i + 1) =
-        ((mkX64V2Layout rc prog baseAddr).apply prog).sizeBefore i + k := by
-      have hs := Kraken.Executable.sizeBefore_succ
-        ((mkX64V2Layout rc prog baseAddr).apply prog)
-        (c := ⟨prog[i], (mkX64V2Layout rc prog baseAddr).size prog[i] i⟩)
+      rw [hnb]; dsimp only [bind, Except.bind]; rw [hbytesEq, hkLen]; simp [show k ≠ 0 by omega]
+    have hsb1 : exe.sizeBefore (i + 1) = exe.sizeBefore i + k := by
+      have hs := Kraken.Executable.sizeBefore_succ exe (c := ⟨prog[i], lay.size prog[i] i⟩)
         (by rw [Kraken.LayoutSpec.apply_getElem?, List.getElem?_eq_getElem hi]; rfl)
       rw [hs]; dsimp only; rw [hprogI, hlaySz]
-    have hszBytes : bytes.size =
-        ((mkX64V2Layout rc prog baseAddr).apply prog).sizeBefore prog.length := href.1
-    have hprogLen :
-        (((mkX64V2Layout rc prog baseAddr).apply prog).program).length = prog.length := by
-      simp [Kraken.LayoutSpec.apply, Kraken.Layout.apply]
-    have hleBytes :
-        ((mkX64V2Layout rc prog baseAddr).apply prog).sizeBefore i + k ≤ bytes.size := by
-      rw [← hsb1, hszBytes, ← hprogLen]
-      exact Kraken.Executable.sizeBefore_le_total _ (i + 1)
+    have hprogLen : exe.program.length = prog.length := by
+      simp [exe, Kraken.LayoutSpec.apply, Kraken.Layout.apply]
+    have hleBytes : exe.sizeBefore i + k ≤ bytes.size := by
+      have hszBytes : bytes.size = exe.sizeBefore prog.length := href.1
+      rw [← hsb1, hszBytes, ← hprogLen]; exact Kraken.Executable.sizeBefore_le_total _ (i + 1)
     have hdec : ∀ tail : List UInt8,
-        XedKrakenDecodeRel
-          ((bytes.extract (((mkX64V2Layout rc prog baseAddr).apply prog).sizeBefore i)
-            (((mkX64V2Layout rc prog baseAddr).apply prog).sizeBefore i + k)).data.toList ++ tail)
-          k (.regular .W64 .W64 (.nop k))
-          (baseAddr + Int64.ofNat (((mkX64V2Layout rc prog baseAddr).apply prog).sizeBefore i))
-          (x64LabelsOf ((mkX64V2Layout rc prog baseAddr).apply prog)) := by
-      intro tail
-      have h1 := hcur.2.2 tail
-      dsimp only [CodeBlob.mkChecked, Kraken.Executable.addrOf] at h1
-      have hlaySz' :
-          (mkX64V2Layout rc prog baseAddr).size (.instr (.regular .W64 .W64 (.nop k))) i = k :=
-        hlaySz
-      rwa [hlaySz'] at h1
+        XedKrakenDecodeRel ((bytes.extract (exe.sizeBefore i) (exe.sizeBefore i + k)).data.toList
+          ++ tail) k (.regular .W64 .W64 (.nop k)) (baseAddr + Int64.ofNat (exe.sizeBefore i))
+          (x64LabelsOf exe) := fun tail => by
+      have h1 := hcur.2.2 tail; dsimp only [CodeBlob.mkChecked, Kraken.Executable.addrOf] at h1
+      rwa [show lay.size (.instr (.regular .W64 .W64 (.nop k))) i = k from hlaySz] at h1
     have ⟨hsbRest, hpadRest⟩ := nopPad_sound_of_codeBlobRefines href rest (i + 1)
-      (fun j hj => hks j (List.mem_cons_of_mem _ hj))
-      (by simp at hle; omega)
+      (fun j hj => hks j (List.mem_cons_of_mem _ hj)) (by simp at hle; omega)
       (fun j hj => by
-        have hg := hget (j + 1) (Nat.succ_lt_succ hj)
-        simpa [Nat.add_assoc, Nat.add_comm 1 j] using hg)
+        simpa [Nat.add_assoc, Nat.add_comm 1 j] using hget (j + 1) (Nat.succ_lt_succ hj))
     refine ⟨?_, hk1, hk9, hleBytes, hdec, hsb1 ▸ hpadRest⟩
-    have hidx : i + (k :: rest).length = i + 1 + rest.length := by simp; omega
-    rw [hidx, hsbRest, hsb1, List.sum_cons, Nat.add_assoc]
+    rw [show i + (k :: rest).length = i + 1 + rest.length by simp; omega,
+      hsbRest, hsb1, List.sum_cons, Nat.add_assoc]
 
 private theorem closed_dirs_to_relocDirsSound {rc : RelaxChoices} {prog : _root_.Program}
     {baseAddr : Int64} {bytes : ByteArray}
@@ -1791,6 +2352,12 @@ private theorem closed_dirs_to_relocDirsSound {rc : RelaxChoices} {prog : _root_
     have hszBytes : bytes.size = exe.sizeBefore prog.length := href.1
     have hprogLen : exe.program.length = prog.length := by
       simp [exe, Kraken.LayoutSpec.apply, Kraken.Layout.apply]
+    have hsbStep : exe.sizeBefore (i + 1) =
+        exe.sizeBefore i + (mkX64V2Layout rc prog baseAddr).size d i := by
+      have hs := Kraken.Executable.sizeBefore_succ exe
+        (c := ⟨prog[i], (mkX64V2Layout rc prog baseAddr).size prog[i] i⟩)
+        (by rw [Kraken.LayoutSpec.apply_getElem?, List.getElem?_eq_getElem hi_lt]; rfl)
+      rw [hs]; dsimp only; rw [← hdi]
     cases d with
     | label l =>
       simp only [collectLabelsFromDirs, bind, Except.bind] at hcol
@@ -1807,80 +2374,56 @@ private theorem closed_dirs_to_relocDirsSound {rc : RelaxChoices} {prog : _root_
           rw [hgetEq, hlEq, Option.some.injEq] at hg
           obtain ⟨hsmall, hu⟩ := hhu
           have hlblAddr : x64LabelsOf exe l = baseAddr + Int64.ofNat (exe.sizeBefore i) := by
-            have h1 := x64V2Host_label_eq_addrOf_of_unique prog (mkX64V2Layout rc prog baseAddr)
-              hsmall hu hgi
+            have h1 := x64V2Host_label_eq_addrOf_of_unique prog
+              (mkX64V2Layout rc prog baseAddr) hsmall hu hgi
             rw [h1, Kraken.Executable.addrOf]; rfl
           have hsbL : exe.sizeBefore (i + 1) = exe.sizeBefore i := by
-            have hs := Kraken.Executable.sizeBefore_succ exe
-              (c := ⟨prog[i], (mkX64V2Layout rc prog baseAddr).size prog[i] i⟩)
-              (by rw [Kraken.LayoutSpec.apply_getElem?, List.getElem?_eq_getElem hi_lt]; rfl)
-            rw [hs]; dsimp only; rw [← hdi]; dsimp only [Kraken.LayoutSpec.size]; omega
+            dsimp only [Kraken.LayoutSpec.size] at hsbStep; omega
           have hrestSnd := ih (Nat.succ_le_of_lt hi_lt) hdrop' hcolTail
-          exact .label l [] _ rest tailLbls [] (exe.sizeBefore i) bytes.size
-            trivial rfl (by simpa using hg.symm) (by simpa using hlblAddr)
-            (by simpa [hsbL] using hrestSnd)
+          exact .label l [] _ rest tailLbls [] (exe.sizeBefore i) bytes.size trivial rfl
+            (by simpa using hg.symm) (by simpa using hlblAddr) (by simpa [hsbL] using hrestSnd)
     | byteArray a =>
       simp only [collectLabelsFromDirs] at hcol
       have hcur := href.2.2 i hi_lt; simp only [← hdi] at hcur
-      have hsb1 : exe.sizeBefore (i + 1) = exe.sizeBefore i + a.size := by
-        have hs := Kraken.Executable.sizeBefore_succ exe
-          (c := ⟨prog[i], (mkX64V2Layout rc prog baseAddr).size prog[i] i⟩)
-          (by rw [Kraken.LayoutSpec.apply_getElem?, List.getElem?_eq_getElem hi_lt]; rfl)
-        rw [hs]; dsimp only; rw [← hdi]; rfl
+      have hsb1 : exe.sizeBefore (i + 1) = exe.sizeBefore i + a.size := hsbStep
       have hleB : exe.sizeBefore i + a.size ≤ bytes.size := by
         rw [← hsb1, hszBytes, ← hprogLen]; exact Kraken.Executable.sizeBefore_le_total _ (i + 1)
-      have hrestSnd := ih (Nat.succ_le_of_lt hi_lt) hdrop' hcol
-      exact .byteArray a rest subLbls [] (exe.sizeBefore i) bytes.size hleB hcur (hsb1 ▸ hrestSnd)
+      exact .byteArray a rest subLbls [] (exe.sizeBefore i) bytes.size hleB hcur
+        (hsb1 ▸ ih (Nat.succ_le_of_lt hi_lt) hdrop' hcol)
     | word n e =>
       simp only [collectLabelsFromDirs] at hcol
       have hcur := href.2.2 i hi_lt; simp only [← hdi] at hcur
       obtain ⟨wbs, hew, hext⟩ := hcur
       have hwlen : wbs.length = n := by
-        unfold evalWordBytesX64 at hew
-        split at hew
-        · cases hew
+        unfold evalWordBytesX64 at hew; split at hew; · cases hew
         · cases hev : evalConstInt e with
           | error _ => rw [hev] at hew; cases hew
-          | ok v =>
-            rw [hev] at hew; simp only [Option.some.injEq] at hew
-            rw [← hew, Int.toBytes_length]
+          | ok _ =>
+            rw [hev] at hew; simp only [Option.some.injEq] at hew; rw [← hew, Int.toBytes_length]
       have hsb1 : exe.sizeBefore (i + 1) = exe.sizeBefore i + wbs.length := by
-        have hs := Kraken.Executable.sizeBefore_succ exe
-          (c := ⟨prog[i], (mkX64V2Layout rc prog baseAddr).size prog[i] i⟩)
-          (by rw [Kraken.LayoutSpec.apply_getElem?, List.getElem?_eq_getElem hi_lt]; rfl)
-        rw [hs]; dsimp only; rw [← hdi]; dsimp only [Kraken.LayoutSpec.size]; omega
+        dsimp only [Kraken.LayoutSpec.size] at hsbStep; omega
       have hleB : exe.sizeBefore i + wbs.length ≤ bytes.size := by
         rw [← hsb1, hszBytes, ← hprogLen]; exact Kraken.Executable.sizeBefore_le_total _ (i + 1)
-      have hrestSnd := ih (Nat.succ_le_of_lt hi_lt) hdrop' hcol
       exact .word n e wbs rest subLbls [] (exe.sizeBefore i) bytes.size
-        hew hleB (hwlen.symm ▸ hext) (hsb1 ▸ hrestSnd)
+        hew hleB (hwlen.symm ▸ hext) (hsb1 ▸ ih (Nat.succ_le_of_lt hi_lt) hdrop' hcol)
     | instr ins =>
       simp only [collectLabelsFromDirs] at hcol
       have hcur := href.2.2 i hi_lt; simp only [← hdi] at hcur
       let sz := (mkX64V2Layout rc prog baseAddr).size (.instr ins) i
-      have hsb1 : exe.sizeBefore (i + 1) = exe.sizeBefore i + sz := by
-        have hs := Kraken.Executable.sizeBefore_succ exe
-          (c := ⟨prog[i], (mkX64V2Layout rc prog baseAddr).size prog[i] i⟩)
-          (by rw [Kraken.LayoutSpec.apply_getElem?, List.getElem?_eq_getElem hi_lt]; rfl)
-        rw [hs]; dsimp only; rw [← hdi]
       have hleB : exe.sizeBefore i + sz ≤ bytes.size := by
-        rw [← hsb1, hszBytes, ← hprogLen]; exact Kraken.Executable.sizeBefore_le_total _ (i + 1)
+        rw [← hsbStep, hszBytes, ← hprogLen]; exact Kraken.Executable.sizeBefore_le_total _ (i + 1)
       have hinsSnd :
-          X64RelocInstrSound bytes baseAddr (x64LabelsOf exe) (exe.sizeBefore i) ins sz none := by
-        refine ⟨hcur.1, hcur.2.1, hleB, fun tail => ?_⟩
-        have h1 := hcur.2.2 tail
-        dsimp only [CodeBlob.mkChecked, Kraken.Executable.addrOf] at h1
-        exact h1
-      have hrestSnd := ih (Nat.succ_le_of_lt hi_lt) hdrop' hcol
+          X64RelocInstrSound bytes baseAddr (x64LabelsOf exe) (exe.sizeBefore i) ins sz none :=
+        ⟨hcur.1, hcur.2.1, hleB, fun tail => by
+          have h1 := hcur.2.2 tail
+          dsimp only [CodeBlob.mkChecked, Kraken.Executable.addrOf] at h1; exact h1⟩
       exact .instrNoReloc ins sz rest subLbls [] (exe.sizeBefore i) bytes.size
-        hinsSnd (hsb1 ▸ hrestSnd)
+        hinsSnd (hsbStep ▸ ih (Nat.succ_le_of_lt hi_lt) hdrop' hcol)
 
 private theorem dirDefinedLabels_eq_definedLabels :
     ∀ dirs : _root_.Program, dirDefinedLabels dirs = _root_.Program.definedLabels dirs
   | [] => rfl
-  | .label l :: rest => by
-    simp only [dirDefinedLabels, _root_.Program.definedLabels, List.filterMap_cons]
-    exact congrArg (l :: ·) (dirDefinedLabels_eq_definedLabels rest)
+  | .label l :: rest => congrArg (l :: ·) (dirDefinedLabels_eq_definedLabels rest)
   | .byteArray _ :: rest | .word _ _ :: rest | .instr _ :: rest =>
     dirDefinedLabels_eq_definedLabels rest
 
@@ -1888,11 +2431,13 @@ private theorem dirsNopPadded_refl : ∀ dirs : _root_.Program, DirsNopPadded di
   | [] => .nil
   | d :: rest => .cons d (dirsNopPadded_refl rest)
 
-/-- **Full x86-64 ELF Lowering Soundness (`P1-11`, `<= std3`)**: covers BOTH closed
+/-- **Full x86-64 ELF Lowering Soundness (`P1-11` / R94 `P1-9`, `<= std3`)**: covers BOTH closed
 (`lm.relocs = []`) and relocated (`lm.relocs ≠ []`) modules, AND BOTH `loopAlign = false` and
 `loopAlign = true`! Proves label uniqueness, in-bounds label offsets, and lockstep Intel XED
-(`XedKrakenDecodeRel`) instruction, NOP-pad, data, and relocation (kind/symbol/addend/placeholder)
-soundness connecting `lm.bytes`, `lm.labels`, and `lm.relocs` directly to `dirs`. -/
+(`XedKrakenDecodeRel`) instruction, NOP-pad, data, and relocation soundness (including exact
+`R_X86_64_PC32` trailing-immediate width pinning and full linker-patching `XedKrakenDecodeRel`
+soundness across every `d32 : BitVec 32`) connecting `lm.bytes`, `lm.labels`, and `lm.relocs`
+directly to `dirs`. -/
 public theorem lowerDirectives_reloc_sound (globals : List String) (dirs : List Directive)
     (loopAlign : Bool) (bindLocal : Bool) (lm : ElfLoweredModule)
     (h : lowerDirectives globals dirs loopAlign bindLocal = .ok lm)

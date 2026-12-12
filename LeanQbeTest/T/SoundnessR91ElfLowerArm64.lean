@@ -9,6 +9,7 @@ public import LeanQbe.T.Asm.EmitElf
 public import LeanQbe.T.AsmV2.Elf64Sound
 public import LeanQbe.T.Native.Spec
 import LeanQbe.T.Arm64.AsmV2.CodeImageBridge
+import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.NativeBridge
 import LeanQbe.T.Arm64.AsmV2.ElfLower
 import LeanQbe.T.Native.Std3Guard
@@ -16,6 +17,7 @@ meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Asm.EmitElf
 meta import LeanQbe.T.Arm64.AsmV2.Encode
 meta import LeanQbe.T.Arm64.AsmV2.CodeImageBridge
+meta import LeanQbe.T.Arm64.AsmV2.ImageCheck
 meta import LeanQbe.T.Arm64.AsmV2.ElfLower
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -116,6 +118,66 @@ public theorem p1_9_arm64_summary (img : CodeImage) (hbuild : arm64TrivialCodeIm
     (0x400000 : Int64).toUInt64.toNat % 4 = 0 := by
   have ⟨halign, _⟩ := p1_9_arm64_aligned_0x400000_ok img hbuild
   exact ⟨halign.loaded.arch_eq, unaligned_0x400001, rfl⟩
+
+/-! ## 1b. `P2-21`: `ImageCheck.checkImage{Core,}_hosts_aligned` Regression Witness -/
+
+private def arm64TrivialImageLit : Arm64.AsmV2.ImageCheck.ImageLit :=
+  let k := Arm64.AsmV2.ImageCheck.labelKey "f"
+  { textNat := 0xd65f03c0 ||| (1 <<< 32)
+    textLen := 4
+    codeEnd := 4
+    numLabels := 1
+    keyBits := k.log2 + 1
+    lblKeys := k
+    lblOffs := 0
+    hints := 0
+    pool := []
+    entries := [("f", 0)] }
+
+private theorem arm64TrivialImageLit_check :
+    Arm64.AsmV2.ImageCheck.checkImage arm64TrivialProg arm64TrivialImageLit ["f"] = true := by
+  decide
+
+#guard Arm64.AsmV2.ImageCheck.checkImage arm64TrivialProg arm64TrivialImageLit ["f"]
+
+/-- `P2-21`: Concrete regression witness exercising `checkImageCore_hosts_aligned` (at `0x400000`)
+and `checkImage_hosts_aligned` (at `0x400004`), while rejecting unaligned `0x400001`. -/
+theorem p2_21_checkImage_hosts_aligned_ok :
+    (arm64TrivialProg.IsInfixAt
+        (@_root_.Host.prog
+          (Arm64.AsmV2.ImageCheck.imageHostOf
+            (Arm64.AsmV2.ImageCheck.checkImage_core arm64TrivialImageLit_check) 0x400000)) 0 ∧
+      Arm64.AsmV2.NativeBridge.Arm64V2AlignedCodeLoaded
+        Arm64.AsmV2.NativeBridge.ArmXmlKrakenNoPageDecodeRel arm64TrivialImageLit.image 0x400000
+        (Arm64.AsmV2.ImageCheck.imageHostOf
+          (Arm64.AsmV2.ImageCheck.checkImage_core arm64TrivialImageLit_check) 0x400000)) ∧
+    (arm64TrivialProg.IsInfixAt
+        (@_root_.Host.prog
+          (Arm64.AsmV2.ImageCheck.imageHostOf
+            (Arm64.AsmV2.ImageCheck.checkImage_core arm64TrivialImageLit_check) 0x400004)) 0 ∧
+      Arm64.AsmV2.NativeBridge.Arm64V2AlignedCodeLoaded
+        Arm64.AsmV2.NativeBridge.ArmXmlKrakenNoPageDecodeRel arm64TrivialImageLit.image 0x400004
+        (Arm64.AsmV2.ImageCheck.imageHostOf
+          (Arm64.AsmV2.ImageCheck.checkImage_core arm64TrivialImageLit_check) 0x400004)) ∧
+    ¬ Arm64.AsmV2.NativeBridge.Arm64V2AlignedCodeLoaded
+        Arm64.AsmV2.NativeBridge.ArmXmlKrakenNoPageDecodeRel arm64TrivialImageLit.image 0x400001
+        (Arm64.AsmV2.ImageCheck.imageHostOf
+          (Arm64.AsmV2.ImageCheck.checkImage_core arm64TrivialImageLit_check) 0x400001) := by
+  have hsz := Arm64.AsmV2.ImageCheck.checkImageCore_textSize
+    (Arm64.AsmV2.ImageCheck.checkImage_core arm64TrivialImageLit_check)
+  have hfit0 :
+      (0x400000 : Int64).toUInt64.toNat + arm64TrivialImageLit.image.text.size < 2 ^ 64 := by
+    rw [hsz]; decide
+  have hfit4 :
+      (0x400004 : Int64).toUInt64.toNat + arm64TrivialImageLit.image.text.size < 2 ^ 64 := by
+    rw [hsz]; decide
+  have hcore := Arm64.AsmV2.ImageCheck.checkImageCore_hosts_aligned
+    (Arm64.AsmV2.ImageCheck.checkImage_core arm64TrivialImageLit_check)
+    (Arm64.AsmV2.ImageCheck.checkImage_labelsUnique arm64TrivialImageLit_check)
+    0x400000 (by decide) hfit0
+  have hfull := Arm64.AsmV2.ImageCheck.checkImage_hosts_aligned
+    arm64TrivialImageLit_check 0x400004 (by decide) hfit4
+  exact ⟨hcore, hfull, p1_9_alignedCodeLoaded_rejects_unaligned _ _ _⟩
 
 /-! ## 2. `P1-10`: Arm64 `toElf64InputRo` `sh_addralign = 16` (`loopAlign = true`) -/
 
@@ -292,6 +354,8 @@ public theorem p2_7_arm64_zero_byte_rodata_defined (inp : Elf64Input)
 #assert_std3 LeanQbe.T.Arm64.AsmV2.NativeBridge.arm64V2AlignedHostNativeSem_mayReturn_aligned4
 #assert_std3 LeanQbe.T.Arm64.AsmV2.NativeBridge.arm64V2AlignedNativeSem_mayReturn_aligned4
 #assert_std3 LeanQbe.T.Arm64.AsmV2.NativeBridge.arm64V2AlignedHostNativeSem_of_hostNativeSem
+#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_hosts_aligned
+#assert_std3 LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImage_hosts_aligned
 #assert_std3 LeanQbe.T.Arm64.AsmV2.lowerDirectives_reloc_sound
 #assert_std3 LeanQbe.T.Arm64.AsmV2.lowerDirectives_sound
 #assert_std3 LeanQbe.T.Arm64.AsmV2.toElf64InputRo_wf
@@ -301,6 +365,7 @@ public theorem p2_7_arm64_zero_byte_rodata_defined (inp : Elf64Input)
 #assert_std3 p1_9_alignedNativeSems_require_mod4
 #assert_std3 p1_9_arm64_aligned_0x400000_ok
 #assert_std3 p1_9_arm64_summary
+#assert_std3 p2_21_checkImage_hosts_aligned_ok
 #assert_std3 p1_10_arm64_toElf64InputRo_align16
 #assert_std3 p1_11_arm64_reloc_sound
 #assert_std3 p1_11_arm64_reloc_summary
