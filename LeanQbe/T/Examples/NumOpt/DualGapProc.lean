@@ -26,9 +26,12 @@ Packages the 55-function `bwenDualGapUnit` / `bwenDualGapProc` (over the EXACT s
    soundness + code-level convergence + guaranteed `obs.rc = 1#64` certification!).
 2. **`bwen_vsolv_dual_gap_termination_sound`** (`<= std3`): directly on
    `(bwenDualGapProc workLen outLen hout).Returns ins obs`, under `DualGapBudgetOk` (either
-   Regime A `0 < R.ρMin ≤ R.cMin` OR Regime B `ρ = 0`, finite box) with post-solve screening
-   disabled (`flags & 0x100 ≠ 0`), **`obs.rc = 1#64` IS GUARANTEED** together with exact
-   primal-dual optimality (`B.obj βOut - B.obj β' ≤ tol`) and the dual-sphere bound!
+   Regime A `0 < R.ρMin ≤ R.cMin` OR Regime B `ρ = 0`, finite box) for BOTH default
+   `enable_screen = 1` AND `enable_screen = 0` (and ANY `aux` length `alen ≥ 0`), whenever
+   `hRun` (`work[48] = P.n ≠ 0`, witnessing 8-byte pointer alignment and
+   `bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0`) holds, **`obs.rc = 1#64` IS
+   GUARANTEED** together with finite `betaWs`, exact primal-dual optimality
+   (`B.obj βOut - B.obj β' ≤ tol`), and the dual-sphere bound!
 3. **`bwen_vsolv_dual_gap_termination_rho`** & **`bwen_vsolv_dual_gap_termination_box`**: clean
    Regime A (`ρMin > 0`, `ρMin ≤ cMin`) and Regime B (`ρ = 0`, finite box) entrypoints.
 -/
@@ -222,7 +225,6 @@ public theorem bwen_dual_gap_of_post
     (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
     (hRun : ∀ outBs, obs.outs = #[outBs] →
       ∃ ows : List (BitVec 64), bytes64 ows = outBs.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64)
-    (haws3 : 3 ≤ aws.length) (hNoScr : (aws.getD 2 0#64 &&& 0x100#64) ≠ 0#64)
     (hng0 : P.ng = 0)
     (hlo : ∀ c, P.lo c = some (loVal c)) (hhi : ∀ c, P.hi c = some (hiVal c))
     (hcurv : ∀ c : Fin P.p, 0 < finSum (fun i => ratSq (P.X i c)) + P.rho c)
@@ -232,6 +234,7 @@ public theorem bwen_dual_gap_of_post
       obs.outs = #[outBs] ∧
       betaWs.length = P.p ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      (∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true) ∧
       let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
       let βOut : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
       ∃ θ : RVec P.n,
@@ -248,7 +251,7 @@ public theorem bwen_dual_gap_of_post
     rw [houtEq, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
   obtain ⟨ows, hows, hne0⟩ := hRun outBs houts
   have ⟨_, hDG⟩ := hConvDG ⟨ows, htakeHdr ▸ hows, hne0⟩ hi
-  obtain ⟨hrc1, hBytesW⟩ := hDG pws aws P hpBytes hdecP haBytes haws3 hNoScr hBudget
+  obtain ⟨hrc1, hBytesW⟩ := hDG pws aws P hpBytes hdecP haBytes hBudget
   rcases hBytesW with ⟨pws', aws', ows', betaWs, P', hdr, hp', hdecP', ha', _, _,
     _, _, _, _, hbetaB, hw⟩
   have hpEq : pws' = pws := bytes64_inj_dg (hp'.trans hpBytes.symm)
@@ -260,17 +263,20 @@ public theorem bwen_dual_gap_of_post
     decodeProbWords_bwen_of_ng0 hdecP hng0
   obtain ⟨θ, hβ, hgap, hsph⟩ := hw.tier1_gap_and_sphere loVal hiVal hlo hhi hcurv hbwen
   have htolLe : f64ValRat hdr.gap_hi ≤ f64ValRat (vsolvEffTolBits aws') := hw.2.2.2.2.2.2.2.1
-  refine ⟨hrc1, outBs, betaWs, houts, hw.1, htakeBeta ▸ hbetaB, θ, hβ, fun β' hβ' => ?_,
-    fun βstar hstar hmin => ?_⟩
+  refine ⟨hrc1, outBs, betaWs, houts, hw.1, htakeBeta ▸ hbetaB, hw.2.2.2.2.2.2.2.2.2.1,
+    θ, hβ, fun β' hβ' => ?_, fun βstar hstar hmin => ?_⟩
   · have h1 := (hgap β' hβ').1; grind
   · have h1 := hsph βstar hstar hmin; grind
 
 /-- **End-to-End Guaranteed Dual-Gap Certification Theorem (`bwen_vsolv_dual_gap_termination_sound`,
 `<= std3`):**
 Proved directly on `(bwenDualGapProc workLen outLen hout).Returns ins obs` (valid for BOTH
-`InterpVM` and closed x86-64 `byteSem` machine code!): under `DualGapBudgetOk` with post-solve
-screening disabled (`flags & 0x100 ≠ 0`), **`obs.rc = 1#64` IS GUARANTEED** together with exact
-primal-dual optimality (`B.obj βOut - B.obj β' ≤ tol`) and the dual-sphere bound! -/
+`InterpVM` and closed x86-64 `byteSem` machine code!): under `DualGapBudgetOk` (for BOTH default
+`enable_screen = 1` AND `enable_screen = 0`, and ANY `aux` length `alen ≥ 0`), whenever `hRun`
+(`work[48] = P.n ≠ 0`, witnessing 8-byte pointer alignment and
+`bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0`) holds, **`obs.rc = 1#64` IS
+GUARANTEED** together with finite `betaWs`, exact primal-dual optimality
+(`B.obj βOut - B.obj β' ≤ tol`), and the dual-sphere bound! -/
 public theorem bwen_vsolv_dual_gap_termination_sound
     {workLen outLen : Nat} {hout : outLen ≤ workLen}
     {ins : NativeInputs} {obs : NativeObs}
@@ -283,7 +289,6 @@ public theorem bwen_vsolv_dual_gap_termination_sound
     (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
     (hRun : ∀ outBs, obs.outs = #[outBs] →
       ∃ ows : List (BitVec 64), bytes64 ows = outBs.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64)
-    (haws3 : 3 ≤ aws.length) (hNoScr : (aws.getD 2 0#64 &&& 0x100#64) ≠ 0#64)
     (hng0 : P.ng = 0)
     (hlo : ∀ c, P.lo c = some (loVal c)) (hhi : ∀ c, P.hi c = some (hiVal c))
     (hcurv : ∀ c : Fin P.p, 0 < finSum (fun i => ratSq (P.X i c)) + P.rho c)
@@ -293,6 +298,7 @@ public theorem bwen_vsolv_dual_gap_termination_sound
       obs.outs = #[outBs] ∧
       betaWs.length = P.p ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      (∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true) ∧
       let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
       let βOut : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
       ∃ θ : RVec P.n,
@@ -302,7 +308,7 @@ public theorem bwen_vsolv_dual_gap_termination_sound
         (∀ βstar : RVec P.p, B.BoxFeas βstar → (∀ γ, B.BoxFeas γ → B.obj βstar ≤ B.obj γ) →
           normSq (vecSub (B.res βstar) θ) ≤ 2 * f64ValRat (vsolvEffTolBits aws)) :=
   bwen_dual_gap_of_post (NativeProc.post_of_returns hret) hi hpBytes hdecP haBytes houtFit hRun
-    haws3 hNoScr hng0 hlo hhi hcurv hBudget
+    hng0 hlo hhi hcurv hBudget
 
 /-- **Regime A (`0 < R.ρMin ≤ R.cMin`) Guaranteed Dual-Gap Certification (`<= std3`):** -/
 public theorem bwen_vsolv_dual_gap_termination_rho
@@ -317,7 +323,6 @@ public theorem bwen_vsolv_dual_gap_termination_rho
     (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
     (hRun : ∀ outBs, obs.outs = #[outBs] →
       ∃ ows : List (BitVec 64), bytes64 ows = outBs.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64)
-    (haws3 : 3 ≤ aws.length) (hNoScr : (aws.getD 2 0#64 &&& 0x100#64) ≠ 0#64)
     (hng0 : P.ng = 0)
     (htolFin : f64IsFinite (vsolvEffTolBits aws) = true)
     (htolNN : 0 ≤ f64ValRat (vsolvEffTolBits aws))
@@ -345,6 +350,7 @@ public theorem bwen_vsolv_dual_gap_termination_rho
       obs.outs = #[outBs] ∧
       betaWs.length = P.p ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      (∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true) ∧
       let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
       let βOut : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
       ∃ θ : RVec P.n,
@@ -354,7 +360,7 @@ public theorem bwen_vsolv_dual_gap_termination_rho
         (∀ βstar' : RVec P.p, B.BoxFeas βstar' → (∀ γ, B.BoxFeas γ → B.obj βstar' ≤ B.obj γ) →
           normSq (vecSub (B.res βstar') θ) ≤ 2 * f64ValRat (vsolvEffTolBits aws)) :=
   bwen_vsolv_dual_gap_termination_sound hret hi hpBytes hdecP haBytes houtFit hRun
-    haws3 hNoScr hng0 hlo hhi hcurv
+    hng0 hlo hhi hcurv
     ⟨hng0, htolFin, htolNN, hMaxLt, loVal, hiVal, hlo, hhi, hcurv, R, βstar, H0,
       hRhoSep, hstar, hmin, hH0, hH0nn, Or.inl ⟨hρPos, hρLe, hFloor, hBudget⟩⟩
 
@@ -371,7 +377,6 @@ public theorem bwen_vsolv_dual_gap_termination_box
     (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
     (hRun : ∀ outBs, obs.outs = #[outBs] →
       ∃ ows : List (BitVec 64), bytes64 ows = outBs.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64)
-    (haws3 : 3 ≤ aws.length) (hNoScr : (aws.getD 2 0#64 &&& 0x100#64) ≠ 0#64)
     (hng0 : P.ng = 0)
     (htolFin : f64IsFinite (vsolvEffTolBits aws) = true)
     (htolNN : 0 ≤ f64ValRat (vsolvEffTolBits aws))
@@ -402,6 +407,7 @@ public theorem bwen_vsolv_dual_gap_termination_box
       obs.outs = #[outBs] ∧
       betaWs.length = P.p ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      (∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true) ∧
       let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
       let βOut : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
       ∃ θ : RVec P.n,
@@ -411,7 +417,7 @@ public theorem bwen_vsolv_dual_gap_termination_box
         (∀ βstar' : RVec P.p, B.BoxFeas βstar' → (∀ γ, B.BoxFeas γ → B.obj βstar' ≤ B.obj γ) →
           normSq (vecSub (B.res βstar') θ) ≤ 2 * f64ValRat (vsolvEffTolBits aws)) :=
   bwen_vsolv_dual_gap_termination_sound hret hi hpBytes hdecP haBytes houtFit hRun
-    haws3 hNoScr hng0 hlo hhi hcurv
+    hng0 hlo hhi hcurv
     ⟨hng0, htolFin, htolNN, hMaxLt, loVal, hiVal, hlo, hhi, hcurv, R, βstar, H0,
       hRhoSep, hstar, hmin, hH0, Rat.le_of_lt hH0pos,
       Or.inr ⟨hDboxPos, hLpos, hH0pos, hTolBase, hEpsPos, hEwBudget, hFloorBudget, hBudget⟩⟩

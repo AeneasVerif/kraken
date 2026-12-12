@@ -928,6 +928,19 @@ public theorem vsolv_split_theta (stPtr : BitVec 64) (st : BwenVsolvStateStruct)
     array64 st.pRTmp sb.rTmpWs, fun thWs' => ?_⟩
   unfold VsolvStateMem OpaqueFrame; rw [vsolv_st_words_eq]; ac_rfl
 
+public theorem vsolv_split_theta_rtmp (stPtr : BitVec 64) (st : BwenVsolvStateStruct)
+    (sb : VsolvBufs) :
+    ∃ Rf : Mem 64 → Prop, ∀ (thWs' rTmpWs' : List (BitVec 64)),
+      VsolvStateMem stPtr st { sb with thetaWs := thWs', rTmpWs := rTmpWs' } =
+        (array64 stPtr (stWords st) ⋆ array64 st.pTheta thWs' ⋆
+          array64 st.pRTmp rTmpWs' ⋆ OpaqueFrame Rf) := by
+  refine ⟨array64 st.pBeta sb.betaWs ⋆ array (t := i8) st.pScreen sb.scrBs ⋆
+    array64 st.pColNorm2 sb.cn2Ws ⋆ array64 st.pColNormHi sb.cnhWs ⋆
+    array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pR sb.rWs ⋆ array64 st.pWork2n sb.w2nWs ⋆
+    array64 st.pBetaPrev sb.betaPrevWs ⋆ array64 st.pBetaTmp sb.betaTmpWs,
+    fun thWs' rTmpWs' => ?_⟩
+  unfold VsolvStateMem OpaqueFrame; rw [vsolv_st_words_eq]; ac_rfl
+
 @[expose] public def PostSolveInv (workPtr auxPtr probPtrW cfgPtrW stPtrW : BitVec 64)
     (ab : List UInt8) (ps : BwenProbStruct) (pbP : ProbBufs) (cfg : BwenVsolvCfgStruct)
     (R RprobTail Rtail : Mem 64 → Prop) (finalCert : Bool) (m : Mem 64) : Prop :=

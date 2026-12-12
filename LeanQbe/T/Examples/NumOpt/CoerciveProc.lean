@@ -135,7 +135,7 @@ theorem bwen_vsolv_coercive_enet_of_post
   have hH0nn : 0 ≤ (1 / 2) * normSq P.y :=
     Rat.mul_nonneg (rat_div_nonneg (by decide) (by decide)) (normSq_nonneg _)
   have hres := htier hng0 htolFin htolNN hMaxLt loVal hiVal hlo hhi hcurv R βstar
-    ((1 / 2) * normSq P.y) hstarBox hH0 hH0nn (Or.inl ⟨hrhoPos, rfl, hFloor, hBudget⟩)
+    ((1 / 2) * normSq P.y) hstarBox hH0 hH0nn (Or.inl ⟨hrhoPos, Rat.le_refl, hFloor, hBudget⟩)
   obtain ⟨hfin, hbox, hgap⟩ := hres
   have hbwen := decodeProbWords_ng0_bwen hdecP hng0
   let βOut : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
@@ -297,9 +297,11 @@ theorem bwen_vsolv_coercive_lasso_of_post
 For ANY Elastic Net problem (`∀ j, ρ_min ≤ ρ_j` with `ρ_min > 0`) on ANY finite wire box
 (`[loVal, hiVal]`, `|loVal|, |hiVal| ≤ M_box ≤ 2^200`) containing the automatic coercive sublevel
 box `[-M_sub, M_sub]^p` (`‖y‖₂² ≤ ρ_min M_sub²`), discharges `BwenBoxRegime`, `hcurv`, `BoxFeas β*`
-for ANY unconstrained global minimizer `β*`, and `H0`, proving global unconstrained `tol`-optimality
-over ALL `γ : RVec P.p` AND automatic L2 sublevel membership of `βOut`. (Literal `±∞` wire boxes
-require certified exit `obs.rc = 1#64`; see `bwen_vsolv_unbounded_cert_enet_sound`.) -/
+for ANY unconstrained global minimizer `β*`, and `H0`, proving (under `hRun`: `work[48] = P.n ≠ 0`,
+witnessing 8-byte pointer alignment and `bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧
+workLen % 8 = 0`) global unconstrained `tol`-optimality over ALL `γ : RVec P.p` AND automatic L2
+sublevel membership of `βOut`. (Literal `±∞` wire boxes require certified exit `obs.rc = 1#64`;
+see `bwen_vsolv_unbounded_cert_enet_sound`.) -/
 public theorem bwen_vsolv_coercive_enet_convergence_sound
     {workLen outLen : Nat} {hout : outLen ≤ workLen}
     {ins : NativeInputs} {obs : NativeObs}
@@ -364,10 +366,11 @@ For ANY LASSO problem (`∀ j, λ_min ≤ λ⁺_j ∧ λ_min ≤ λ⁻_j` with `
 finite wire box (`[loVal, hiVal]`, `|loVal|, |hiVal| ≤ M_box ≤ 2^200`) containing the automatic L1
 coercive sublevel box `[-M_sub, M_sub]^p` (`‖y‖₂² / (2 λ_min) ≤ M_sub`, `0 < M_sub`),
 automatically discharges `BwenBoxRegime`, `hcurv`, `0 < D_box2`, `0 < L`, `BoxFeas β*` for ANY
-unconstrained global minimizer `β*`, and `0 < H0`, proving global unconstrained `tol`-optimality
-over ALL `γ : RVec P.p` AND automatic L1 sublevel bounds
-`‖βOut‖₁, ‖βOut‖_∞ ≤ (½‖y‖₂² + tol) / λ_min`. (Literal `±∞` wire boxes require certified exit
-`obs.rc = 1#64`; see `bwen_vsolv_unbounded_cert_lasso_sound`.) -/
+unconstrained global minimizer `β*`, and `0 < H0`, proving (under `hRun`: `work[48] = P.n ≠ 0`,
+witnessing 8-byte pointer alignment and `bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧
+workLen % 8 = 0`) global unconstrained `tol`-optimality over ALL `γ : RVec P.p` AND automatic L1
+sublevel bounds `‖βOut‖₁, ‖βOut‖_∞ ≤ (½‖y‖₂² + tol) / λ_min`. (Literal `±∞` wire boxes require
+certified exit `obs.rc = 1#64`; see `bwen_vsolv_unbounded_cert_lasso_sound`.) -/
 public theorem bwen_vsolv_coercive_lasso_convergence_sound
     {workLen outLen : Nat} {hout : outLen ≤ workLen}
     {ins : NativeInputs} {obs : NativeObs}
@@ -471,13 +474,15 @@ public theorem bwen_vsolv_unbounded_cert_enet_sound
     (hrhoPos : 0 < rhoMin) (hrhoLo : ∀ j, rhoMin ≤ P.rho j) :
     ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),
       obs.outs = #[outBs] ∧
+      betaWs.length = P.p ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
       let tol := f64ValRat (vsolvEffTolBits aws)
       let βOut : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
       normSq βOut ≤ (normSq P.y + 2 * tol) / rhoMin ∧
       (∀ γ : RVec P.p,
         P.unifiedObj βOut (fun _ => 0) - P.unifiedObj γ (fun _ => 0) ≤ tol) := by
-  obtain ⟨outBs, ows, betaWs, hdr, houts, _, _, hbetaB, htolLe, ⟨sβ, _, _, hgap⟩, _⟩ :=
+  obtain ⟨outBs, ows, betaWs, hdr, houts, _, _, hbl, hbetaB, hfin, htolLe, ⟨sβ, _, _, hgap⟩, _⟩ :=
     bwen_vsolv_duality_sound hret hrc hi hpBytes hdecP haBytes houtFit
   have hbwen := decodeProbWords_ng0_bwen hdecP hng0
   let βOut : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
@@ -508,7 +513,7 @@ public theorem bwen_vsolv_unbounded_cert_enet_sound
       (normSq P.y + 2 * f64ValRat (vsolvEffTolBits aws)) / rhoMin :=
     l2_coercive_sublevel_normSq_le P.X P.y P.lamPos P.lamNeg P.rho hrhoPos
       (fun j => ⟨P.hlamPos j, P.hlamNeg j⟩) hrhoLo hSubOut
-  exact ⟨outBs, betaWs, houts, hbetaB, hNormSqOut, hUncGap⟩
+  exact ⟨outBs, betaWs, houts, hbl, hbetaB, hfin, hNormSqOut, hUncGap⟩
 
 /-- **Literal `±∞` Unbounded LASSO Certified Global Optimality (`<= std3`):**
 For `P.lo j = none` (`-∞`), `P.hi j = none` (`+∞`), and `∀ j, λ_min ≤ λ⁺_j ∧ λ_min ≤ λ⁻_j`
@@ -529,14 +534,16 @@ public theorem bwen_vsolv_unbounded_cert_lasso_sound
     (hlamPos : 0 < lamMin) (hlamLo : ∀ j, lamMin ≤ P.lamPos j ∧ lamMin ≤ P.lamNeg j) :
     ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),
       obs.outs = #[outBs] ∧
+      betaWs.length = P.p ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
       let tol := f64ValRat (vsolvEffTolBits aws)
       let βOut : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
       l1Norm βOut ≤ ((1 / 2) * normSq P.y + tol) / lamMin ∧
       (∀ j : Fin P.p, (βOut j).abs ≤ ((1 / 2) * normSq P.y + tol) / lamMin) ∧
       (∀ γ : RVec P.p,
         P.unifiedObj βOut (fun _ => 0) - P.unifiedObj γ (fun _ => 0) ≤ tol) := by
-  obtain ⟨outBs, ows, betaWs, hdr, houts, _, _, hbetaB, htolLe, ⟨sβ, _, _, hgap⟩, _⟩ :=
+  obtain ⟨outBs, ows, betaWs, hdr, houts, _, _, hbl, hbetaB, hfin, htolLe, ⟨sβ, _, _, hgap⟩, _⟩ :=
     bwen_vsolv_duality_sound hret hrc hi hpBytes hdecP haBytes houtFit
   have hbwen := decodeProbWords_ng0_bwen hdecP hng0
   let βOut : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
@@ -568,7 +575,7 @@ public theorem bwen_vsolv_unbounded_cert_lasso_sound
   have hLinfOut : ∀ j : Fin P.p,
       (βOut j).abs ≤ ((1 / 2) * normSq P.y + f64ValRat (vsolvEffTolBits aws)) / lamMin :=
     l1_coercive_sublevel_linf_le P.X P.y P.lamPos P.lamNeg P.rho hlamPos hlamLo P.hrho hSubOut
-  exact ⟨outBs, betaWs, houts, hbetaB, hL1Out, hLinfOut, hUncGap⟩
+  exact ⟨outBs, betaWs, houts, hbl, hbetaB, hfin, hL1Out, hLinfOut, hUncGap⟩
 
 end
 

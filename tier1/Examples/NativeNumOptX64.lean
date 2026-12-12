@@ -68,6 +68,7 @@ end
 
 public section
 
+set_option maxHeartbeats 2000000 in
 public theorem bwen_lasso_certified :
     BwenProbOptCertified demoLassoProbSb tol1e10Bits := by
   native_bwen_solve_check

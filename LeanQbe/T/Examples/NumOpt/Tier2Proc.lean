@@ -239,10 +239,11 @@ runtime overflow assumptions: for ANY Tier-2 strongly-convex (`ρMin > 0`) block
 (`P.ng > 0` — Group LASSO, Sparse-Group LASSO, Elitist LASSO, or heterogeneous mixes under
 arbitrary finite, half-infinite, or unconstrained box bounds!) with static regime `R` and
 iteration budget `R.codeIterBound H0 tol ≤ vsolvEffMaxIters aws`, whenever the solver completes
-(`ows.getD 6 0#64 ≠ 0#64`, whether `obs.rc = 1#64` early-certified OR `obs.rc = 0#64` max-iters
-exit!), the returned `betaWs` in `outBs[64..64+8*P.p)` satisfies
-`P.BoxFeas βOut ∧ ∃ sOut, P.NormBounds βOut sOut ∧ P.unifiedObj βOut sOut - P.unifiedObj βstar sStar
-≤ f64ValRat (vsolvEffTolBits aws)`! -/
+(`hRun`: `ows.getD 6 0#64 ≠ 0#64`, i.e., `work[48] = P.n ≠ 0`, witnessing 8-byte pointer alignment
+and `bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0`, whether `obs.rc = 1#64`
+early-certified OR `obs.rc = 0#64` max-iters exit!), the returned `betaWs` in
+`outBs[64..64+8*P.p)` satisfies `P.BoxFeas βOut ∧ ∃ sOut, P.NormBounds βOut sOut ∧
+P.unifiedObj βOut sOut - P.unifiedObj βstar sStar ≤ f64ValRat (vsolvEffTolBits aws)`! -/
 public theorem bwen_vsolv_tier2_block_convergence_sound
     {workLen outLen : Nat} {hout : outLen ≤ workLen}
     {ins : NativeInputs} {obs : NativeObs}

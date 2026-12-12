@@ -14,11 +14,11 @@ meta import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 
 Elaborates the dual-compiled C0++/C++17 verified safeguarded monotone solver
 (`bwen_verified_solver.h`, 16 solver functions on top of `bwen_checker.h` and `iv64.h`,
-47 functions total, zero `extra_pool` / `ws_list`) directly from disk into kernel
+55 functions total, zero `extra_pool` / `ws_list`) directly from disk into kernel
 `LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free module `bwenVerifiedSolverMod`
 (`<= std3`, zero `*Lemmas*` imports).
-Header digests: `iv64.h@4a867aa4ae84`, `bwen_checker.h@f8fd47e4c7d2`,
-`bwen_verified_solver.h@7596e5bf3607`.
+Header digests: `iv64.h@4a867aa4ae84`, `bwen_checker.h@df4a9f624af7`,
+`bwen_verified_solver.h@f6be3f6f928d`.
 -/
 
 set_option autoImplicit false

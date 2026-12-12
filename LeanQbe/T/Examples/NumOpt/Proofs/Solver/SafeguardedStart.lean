@@ -60,7 +60,15 @@ public theorem bwen_vsolv_safeguarded_start_wp (Γ : Env)
     VsolvPtrsEq st' st ∧ st'.iters = st.iters ∧
     sb'.scrBs = sb.scrBs ∧ sb'.cn2Ws = sb.cn2Ws ∧ sb'.cnhWs = sb.cnhWs ∧
     sb'.gfrobWs = sb.gfrobWs ∧ sb'.betaTmpWs = sb.betaTmpWs ∧ sb'.rTmpWs = sb.rTmpWs
-  -- Outer join after `if (cfg->warm_start == 2u) ... else ...`
+  -- Refresh residual first, then `if (rescale && check) { return true; }` before Loop 1
+  have hmV := fullMem_view.mp hm
+  sym =>
+    fsteps_nogrp
+    ftactic => {
+  refine head_wp_call (vs := (probPtr, st.pBeta, st.pR, ())) rfl
+    (hRefr _ _ _ X (mk_refresh_spec hVal hWf hm fun rWs1 m0 hWf0 hm0 => ?_))
+  let sb0 : VsolvBufs := { sb with rWs := rWs1 }
+  -- Outer join after `if (rescale && check) { return true; }`
   refine wp_join0
     (fun mJ => ∃ (st1 : BwenVsolvStateStruct) (sb1 : VsolvBufs),
       SafeKeep st1 sb1 ∧ VsolvBufsWf P.n P.p P.ng st1 sb1 ∧
@@ -283,71 +291,46 @@ public theorem bwen_vsolv_safeguarded_start_wp (Γ : Env)
                                exact ⟨st4, sb4, hKeep4, hWf4, hm3,
                                  tier1StartOk_of_primal_gate hVal hprevAll hPloF hPloBd
                                    hPhiF hBetaFin hBox hPhiEx (by assumption)⟩)
-  · -- Entry (`if (cfg->warm_start == 2u) ... else ...`)
-    have hmV := fullMem_view.mp hm
+  · -- Entry (`if (rescale && check) { return true; }`)
+    have hm0V := fullMem_view.mp hm0
     sym =>
       fsteps_nogrp
-      · -- `cfg.warmStart == 2#32`
-        ftactic =>
-          refine head_wp_call
-            (vs := (probPtr, st.pBeta, st.pTheta, cfg.tol, st.pWork2n, stPtr, ())) rfl
-            (hCheckVal _ _ _ X (mk_checkVal_spec hVal hWf hm
-              fun okC w2nWs1 cert1 m1 hWf1 hm1 hokC => ?_))
-          cases okC
-          · sym =>
-              fsteps_nogrp
-              tactic =>
-                exact ⟨{ st with cert := cert1 }, { sb with w2nWs := w2nWs1 },
-                  ⟨vsolvPtrsEq_refl st, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hWf1, hm1⟩
-          · sym =>
-              fsteps_nogrp
-              tactic =>
-                exact hQ true { st with cert := cert1 } { sb with w2nWs := w2nWs1 } m1
-                  rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-                  rfl rfl rfl rfl rfl rfl hWf1 hm1 (fun _ => hokC rfl) (fun h => nomatch h)
-      · -- `cfg.warmStart ≠ 2#32`
-        ftactic =>
-          refine head_wp_call (vs := (probPtr, st.pBeta, st.pR, ())) rfl
-            (hRefr _ _ _ X (mk_refresh_spec hVal hWf hm fun rWs1 m1 hWf1 hm1 => ?_))
-          let sb1 : VsolvBufs := { sb with rWs := rWs1 }
-          have hm1V := fullMem_view.mp hm1
+      ftactic =>
+        refine head_wp_call (vs := (probPtr, st.pBeta, st.pR, st.pTheta, stPtr, ())) rfl
+          (hRescale _ _ _ X (mk_rescale_spec hVal hWf0 hm0
+            fun okR thWs2 cert2 m2 hWf2 hm2 => ?_))
+        let st2 : BwenVsolvStateStruct := { st with cert := cert2 }
+        let sb2 : VsolvBufs := { sb0 with thetaWs := thWs2 }
+        cases okR
+        · sym =>
+            fsteps_nogrp
+            tactic =>
+              exact ⟨st2, sb2,
+                ⟨vsolvPtrsEq_refl st, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hWf2, hm2⟩
+        · have hm2V := fullMem_view.mp hm2
           sym =>
             fsteps_nogrp
             ftactic =>
-              refine head_wp_call (vs := (probPtr, st.pBeta, st.pR, st.pTheta, stPtr, ())) rfl
-                (hRescale _ _ _ X (mk_rescale_spec hVal hWf1 hm1
-                  fun okR thWs2 cert2 m2 hWf2 hm2 => ?_))
-              let st2 : BwenVsolvStateStruct := { st with cert := cert2 }
-              let sb2 : VsolvBufs := { sb1 with thetaWs := thWs2 }
-              cases okR
+              refine head_wp_call
+                (vs := (probPtr, st.pBeta, st.pTheta, cfg.tol, st.pWork2n, stPtr, ())) rfl
+                (hCheckVal _ _ _ X (mk_checkVal_spec hVal hWf2 hm2
+                  fun okC w2nWs3 cert3 m3 hWf3 hm3 hokC => ?_))
+              let st3 : BwenVsolvStateStruct := { st2 with cert := cert3 }
+              let sb3 : VsolvBufs := { sb2 with w2nWs := w2nWs3 }
+              cases okC
               · sym =>
                   fsteps_nogrp
                   tactic =>
-                    exact ⟨st2, sb2,
-                      ⟨vsolvPtrsEq_refl st, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hWf2, hm2⟩
-              · have hm2V := fullMem_view.mp hm2
-                sym =>
+                    exact ⟨st3, sb3,
+                      ⟨vsolvPtrsEq_refl st, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hWf3, hm3⟩
+              · sym =>
                   fsteps_nogrp
-                  ftactic =>
-                    refine head_wp_call
-                      (vs := (probPtr, st.pBeta, st.pTheta, cfg.tol, st.pWork2n, stPtr, ())) rfl
-                      (hCheckVal _ _ _ X (mk_checkVal_spec hVal hWf2 hm2
-                        fun okC w2nWs3 cert3 m3 hWf3 hm3 hokC => ?_))
-                    let st3 : BwenVsolvStateStruct := { st2 with cert := cert3 }
-                    let sb3 : VsolvBufs := { sb2 with w2nWs := w2nWs3 }
-                    cases okC
-                    · sym =>
-                        fsteps_nogrp
-                        tactic =>
-                          exact ⟨st3, sb3,
-                            ⟨vsolvPtrsEq_refl st, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hWf3, hm3⟩
-                    · sym =>
-                        fsteps_nogrp
-                        tactic =>
-                          exact hQ true st3 sb3 m3
-                            rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-                            rfl rfl rfl rfl rfl rfl hWf3 hm3
-                            (fun _ => hokC rfl) (fun h => nomatch h)
+                  tactic =>
+                    exact hQ true st3 sb3 m3
+                      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                      rfl rfl rfl rfl rfl rfl hWf3 hm3
+                      (fun _ => hokC rfl) (fun h => nomatch h)
+    }
 
 
 #assert_std3 bwen_vsolv_safeguarded_start_wp

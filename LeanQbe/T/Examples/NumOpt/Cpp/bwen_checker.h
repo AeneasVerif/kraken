@@ -1194,7 +1194,10 @@ BWEN_FN bool bwen_rescale_dual_for_beta(const BwenProb *prob, const f64 *beta,
   u64 n = prob->n;
   u64 i = 0ULL;
   while (i < n) {
-    if (!iv_is_finite(r[i])) { return false; }
+    if (!iv_is_finite(r[i])) {
+      out->err_code = BWEN_ERR_PRIMAL_NONFIN;
+      return false;
+    }
     theta_out[i] = r[i];
     i = i + 1ULL;
   }
@@ -1399,7 +1402,8 @@ BWEN_FN u64 bwen_cert_screen(const BwenProb *prob, const f64 *theta,
         if (prob->rho[j] != 0.0 || prob->lo[j] > 0.0 || prob->hi[j] < 0.0) {
           all_zero_ok = false;
         }
-        if (screen_out[j] == BWEN_SCREEN_ACTIVE) {
+        u8 scj = screen_out[j];
+        if (scj == BWEN_SCREEN_ACTIVE) {
           if (!iv_dot_f64(prob->X + j * n, theta, n, &out->tmp_lo, &out->tmp_hi)) {
             all_zero_ok = false;
           } else {
@@ -1422,13 +1426,17 @@ BWEN_FN u64 bwen_cert_screen(const BwenProb *prob, const f64 *theta,
               all_zero_ok = false;
             }
           }
+        } else if (scj != BWEN_SCREEN_ZERO) {
+          all_zero_ok = false;
         }
         j = j + 1ULL;
       }
       if (all_zero_ok && iv_is_finite(grp_sq_hi) && f64_sqrt_hi(grp_sq_hi) < gw) {
         j = g0;
         while (j < g1) {
-          screen_out[j] = BWEN_SCREEN_ZERO;
+          if (screen_out[j] == BWEN_SCREEN_ACTIVE) {
+            screen_out[j] = BWEN_SCREEN_ZERO;
+          }
           j = j + 1ULL;
         }
       }

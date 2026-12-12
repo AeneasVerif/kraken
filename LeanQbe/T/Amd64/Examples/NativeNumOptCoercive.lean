@@ -42,9 +42,10 @@ open LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 (`obs.rc = 0#64 ∨ 1#64`, `|lo|, |hi| ≤ 2^200`, `<= std3`):**
 Lifted directly through `bwenVerifiedSolverX64_spec` onto `bwenVerifiedSolverImg` under `byteSem`.
 Automatically discharges `BwenBoxRegime`, `hcurv`, `BoxFeas β*` for ANY unconstrained global
-minimizer `β*`, and `H0`, yielding unconstrained global `tol`-optimality over ALL `γ : RVec P.p`
-and L2 sublevel membership. (For literal `±∞` wire inputs on `obs.rc = 1#64`, see
-`bwenVerifiedSolverX64_unbounded_cert_enet`.) -/
+minimizer `β*`, and `H0`, yielding (under `hRun`: `work[48] = P.n ≠ 0`, witnessing 8-byte pointer
+alignment and `bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0`) unconstrained global
+`tol`-optimality over ALL `γ : RVec P.p` and L2 sublevel membership. (For literal `±∞` wire inputs
+on `obs.rc = 1#64`, see `bwenVerifiedSolverX64_unbounded_cert_enet`.) -/
 public theorem bwenVerifiedSolverX64_coercive_enet_convergence
     (workLen outLen : Nat) (hout : outLen ≤ workLen := by omega)
     {ins : NativeInputs} {obs : NativeObs}
@@ -112,9 +113,11 @@ public theorem bwenVerifiedSolverX64_coercive_enet_convergence
 (`obs.rc = 0#64 ∨ 1#64`, `|lo|, |hi| ≤ 2^200`, `ρ = 0, λ_min > 0`, `<= std3`):**
 Lifted directly through `bwenVerifiedSolverX64_spec` onto `bwenVerifiedSolverImg` under `byteSem`.
 Automatically discharges `BwenBoxRegime`, `hcurv`, `0 < D_box2`, `0 < L`, `BoxFeas β*` for ANY
-unconstrained global minimizer `β*`, and `0 < H0`, yielding unconstrained global `tol`-optimality
-over ALL `γ : RVec P.p` AND automatic L1 sublevel-box membership. (For literal `±∞` wire inputs on
-`obs.rc = 1#64`, see `bwenVerifiedSolverX64_unbounded_cert_lasso`.) -/
+unconstrained global minimizer `β*`, and `0 < H0`, yielding (under `hRun`: `work[48] = P.n ≠ 0`,
+witnessing 8-byte pointer alignment and `bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧
+workLen % 8 = 0`) unconstrained global `tol`-optimality over ALL `γ : RVec P.p` AND automatic L1
+sublevel-box membership. (For literal `±∞` wire inputs on `obs.rc = 1#64`, see
+`bwenVerifiedSolverX64_unbounded_cert_lasso`.) -/
 public theorem bwenVerifiedSolverX64_coercive_lasso_convergence
     (workLen outLen : Nat) (hout : outLen ≤ workLen := by omega)
     {ins : NativeInputs} {obs : NativeObs}
@@ -208,7 +211,9 @@ public theorem bwenVerifiedSolverX64_unbounded_cert_enet
     (hrhoPos : 0 < rhoMin) (hrhoLo : ∀ j, rhoMin ≤ P.rho j) :
     ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),
       obs.outs = #[outBs] ∧
+      betaWs.length = P.p ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
       let tol := f64ValRat (vsolvEffTolBits aws)
       let βOut : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
       normSq βOut ≤ (normSq P.y + 2 * tol) / rhoMin ∧
@@ -237,7 +242,9 @@ public theorem bwenVerifiedSolverX64_unbounded_cert_lasso
     (hlamPos : 0 < lamMin) (hlamLo : ∀ j, lamMin ≤ P.lamPos j ∧ lamMin ≤ P.lamNeg j) :
     ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),
       obs.outs = #[outBs] ∧
+      betaWs.length = P.p ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
       let tol := f64ValRat (vsolvEffTolBits aws)
       let βOut : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
       l1Norm βOut ≤ ((1 / 2) * normSq P.y + tol) / lamMin ∧

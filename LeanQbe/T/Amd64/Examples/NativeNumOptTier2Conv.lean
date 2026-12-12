@@ -66,7 +66,9 @@ public theorem bwenVerifiedSolverX64_tier2_spec (workLen outLen : Nat)
 Directly on the linked x86-64 machine-code image `bwenVerifiedSolverImg` under `byteSem`
 (`bwenVerifiedSolverImg.Returns byteSem ... ins obs`), for ANY Tier-2 strongly-convex (`ρMin > 0`)
 Group LASSO, Sparse-Group LASSO, Elitist LASSO, or heterogeneous block problem (`P.ng > 0`) with
-static regime `R` and iteration budget `R.codeIterBound H0 tol ≤ vsolvEffMaxIters aws`, executing
+static regime `R` and iteration budget `R.codeIterBound H0 tol ≤ vsolvEffMaxIters aws`, whenever
+`hRun` (`work[48] = P.n ≠ 0`, witnessing 8-byte pointer alignment and
+`bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0`) holds, executing
 `bwen_vsolv_solve_and_check_bytes` on `bwenVerifiedSolverImg` delivers a finite box-feasible
 `βOut` in `outBs[64..64+8*P.p)` with
 `∃ sOut, P.NormBounds βOut sOut ∧ P.unifiedObj βOut sOut - P.unifiedObj βstar sStar ≤ tol`! -/

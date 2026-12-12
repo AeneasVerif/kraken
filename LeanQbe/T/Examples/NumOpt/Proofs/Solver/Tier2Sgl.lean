@@ -680,7 +680,7 @@ private c0_subexpr! sglMainSub from bwen_vsolv_update_group_sgl_body at
   [to_group, body 0, to_group, body 0, to_group, body 0, to_jnz, jnzF, to_jnz, jnzF]
 
 private c0_subexpr! sglLoop2Sub from sglMainSub at
-  [to_group, body 0, to_jnz, jnzF, to_group, body 0]
+  [to_jnz, jnzT, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0]
 
 private theorem sgl_loop2_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {probPtr stPtr g0 g1 gw lg scale tStar : BitVec 64} {unif : Bool}
@@ -846,7 +846,9 @@ private theorem sgl_main_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
   have hgltEff : g.toNat < sb.gfrobWs.length := hgfL.symm ▸ hg
   sym =>
     fsteps_nogrp
-    ftactic =>
+    · -- `iv_is_finite(Lg)` and `Lg < 0.0` -> `return 0.0`
+      tactic => exact hQsgl 0#64 sb.betaWs sb.rWs sb.betaTmpWs mem hbL hrL hbtL hm0
+    · ftactic => {
       clear hgfL
       -- Loop 1: `while (j < g1)` (mutates only `betaTmpWs`)
       refine wp_loop_inv (ts := [.bool, .bool, f64, f64, i64])
@@ -955,6 +957,9 @@ private theorem sgl_main_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                     refine bisect_sgl_wp hBisect (by rfl) hmL hVal hWfL hg fun tSt => ?_
                     sym => fsteps
                 · fsteps
+      }
+    · -- `!iv_is_finite(Lg)` -> `return 0.0`
+      tactic => exact hQsgl 0#64 sb.betaWs sb.rWs sb.betaTmpWs mem hbL hrL hbtL hm0
 
 /-- `bwen_vsolv_update_group_sgl` satisfies `bwenVsolvUpdateGroupSglSpec`. -/
 public theorem bwen_vsolv_update_group_sgl_wp (Γ : Env)
