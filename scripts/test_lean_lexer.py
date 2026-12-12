@@ -25,6 +25,7 @@ from _common import git_ok  # noqa: E402
 import _lean_lexer as lx  # noqa: E402
 import check_readme_claims as crc  # noqa: E402
 import firewall as fw  # noqa: E402
+from firewall import allowlists as fw_allowlists  # noqa: E402
 import lean_imports as li  # noqa: E402
 
 _FAST_GIT_ENV: dict[str, str] = {
@@ -1320,6 +1321,252 @@ class TestNativeStaticGuard(unittest.TestCase):
                 r_tcb = run(overrides)
                 self.assertNotEqual(r_tcb.returncode, 0, f"{needle}: {r_tcb.stdout}{r_tcb.stderr}")
                 self.assertIn(needle, r_tcb.stderr, f"{needle}: {r_tcb.stdout}{r_tcb.stderr}")
+
+    def test_r92_p03_p04_p19_p213_lexer_and_static_guards(self) -> None:
+        """Regression suite for Audit R92 P0-3, P0-4, P1-9, and P2-13 across all static guards."""
+        # --- P2-13: Deduplicated canonical regexes & allowlists ---
+        self.assertIs(fw_allowlists.J1_SORRY_AX_TEST_ALLOWLIST, lx.SORRY_AX_NEGATIVE_TEST_ALLOWLIST)
+        for name in (
+            "BANNED_TOKEN_CORE_WORDS_S",
+            "REPO_P03_PRE_RE",
+            "REPO_P03_TOK_RE",
+            "ATTR_OVERRIDE_PRE_RE",
+            "AXIOM_DECL_CTOR_RE",
+            "AXIOM_BYPASS_RE",
+            "PROG_OVERRIDE_RE_S",
+            "NATIVE_CFG_PRE_RE_S",
+            "NATIVE_CFG_RE_S",
+            "DYNAMIC_SET_BOOL_TEST_ALLOWLIST",
+        ):
+            self.assertTrue(hasattr(lx, name), name)
+
+        # --- P0-3: Single-line block comments `/- ... -/` never glue adjacent tokens ---
+        self.assertEqual(
+            lx.strip_comments_line("public/-c-/axiom bad : False", 0),
+            ("public axiom bad : False", 0, False),
+        )
+        # Comment-only lines remain blank after strip_comments_only (`if ln.strip()`).
+        self.assertEqual(
+            [ln for ln in lx.strip_comments_only("/- only comment -/\n/- a /- b -/ c -/\n").splitlines() if ln.strip()],
+            [],
+        )
+        p03_cases = {
+            "LeanQbe/T/R92P03Axiom.lean": "module\npublic/-c-/axiom bad : False\n",
+            "LeanQbe/T/R92P03Sorry.lean": "module\ntheorem bad : False := by/-c-/sorry\n",
+            "LeanQbe/T/R92P03SkipTC.lean": "module\nset_option debug.skipKernelTC/-c-/true\n",
+            "LeanQbe/T/R92P03NatDec.lean": "module\ntheorem bad : 1 = 1 := by/-c-/native_decide\n",
+            "LeanQbe/T/R92P03BvDec.lean": "module\ntheorem bad : 1 = 1 := by/-c-/bv_decide\n",
+            "LeanQbe/T/R92P03Csimp.lean": "module\n@[scoped/-c-/csimp] theorem bad : True := trivial\n",
+            "LeanQbe/T/R92P03Nested.lean": "module\npublic/- a /- b -/ c -/axiom bad : False\n",
+            "LeanQbe/T/R92P03Interp.lean": 'module\ndef p := x!"{by/-c-/sorry}"\n',
+        }
+        for rel, src in p03_cases.items():
+            with self.subTest(p03_lexer=rel):
+                rep = lx.audit_lean_source(rel, src)
+                self.assertTrue(rep["banned_hits"], (rel, rep))
+        # P0-3 inside `attest/LeanQbeAttest.lean` (`attest_mints`, `evalExpr`) & `Std3GuardElab.lean` (`addDecl`).
+        good_hook = _attest_hook()
+        good_std3 = (
+            "module\npublic meta import Lean\n"
+            "def ensureStd3Closed : Nat := 0\ndef ensureStd3ClosedOfType : Nat := 0\n"
+        )
+        s3_path = "LeanQbe/T/Native/Std3GuardElab.lean"
+        base_tcb: dict[str, str] = {
+            "native/LeanQbeNative.lean": _GOOD_NATIVE_SRC,
+            "attest/lean-toolchain": _TC_VERSION,
+            "attest/LeanQbeAttest.lean": good_hook,
+            "LeanQbe/T/Native/Std3Guard.lean": "module\n",
+            s3_path: good_std3,
+        }
+        p03_tcb_cases = [
+            (
+                {"attest/LeanQbeAttest.lean": good_hook + "meta def m2 := Declaration.axiomDecl/-c-/v\n"},
+                "expected exactly 1 `.axiomDecl` mint site, found 2",
+            ),
+            (
+                {"attest/LeanQbeAttest.lean": good_hook + "meta def bad := do/-c-/evalExpr Nat\n"},
+                "forbidden compiled evaluation",
+            ),
+            (
+                {s3_path: good_std3 + "meta def bad := do/-c-/addDecl x\n"},
+                "forbidden token",
+            ),
+            (
+                {"LeanQbe/T/R92P03AxDecl.lean": "module\ndef f := Declaration.axiomDecl/-c-/v\n"},
+                "`.axiomDecl` outside the allowlist",
+            ),
+            (
+                {"LeanQbe/T/R92P03PubAx.lean": "module\npublic/-c-/axiom bad : False\n"},
+                "forbidden token",
+            ),
+            (
+                {"LeanQbe/T/R92P03Skip.lean": "module\nset_option debug.skipKernelTC/-c-/true\n"},
+                "forbidden token",
+            ),
+        ]
+        for overrides, needle in p03_tcb_cases:
+            with self.subTest(p03_native=needle):
+                res = self._run_native_static({**base_tcb, **overrides})
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn(needle, res.stderr, res.stdout + res.stderr)
+
+        # --- P0-4: Custom `interpolatedStr` nested `s!"..."`, multiline, symbol/paren prefixes ---
+        p04_cases = {
+            "LeanQbe/T/R92P04AuditPoc.lean": (
+                'module\ndef p := x!"{s!"{" /- "}"} "\naxiom bad : False\ndef q := " -/ }\\""\n'
+            ),
+            "LeanQbe/T/R92P04NestedCustom.lean": (
+                'module\ndef p := x!"{y!"{" /- "}"} "\naxiom bad : False\ndef q := " -/ }\\""\n'
+            ),
+            "LeanQbe/T/R92P04NestedSpaced.lean": (
+                'module\ndef p := x!"{y! "{" /- "}"} "\naxiom bad : False\ndef q := " -/ }\\""\n'
+            ),
+            "LeanQbe/T/R92P04NestedSym.lean": (
+                'module\ndef p := x!"{§"{" /- "}"} "\naxiom bad : False\ndef q := " -/ }\\""\n'
+            ),
+            "LeanQbe/T/R92P04SpacedMl.lean": (
+                'module\ndef p := x! "{"" ++ "\n /- "}"\naxiom bad : False\ndef q := " -/ "\n'
+            ),
+            "LeanQbe/T/R92P04SymPfx.lean": (
+                'module\ndef p := §"{"" ++ " /- "}"\naxiom bad : False\ndef q := " -/ "\n'
+            ),
+            "LeanQbe/T/R92P04ParenPfx.lean": (
+                'module\ndef p := (myMacro) "{"" ++ " /- "}"\naxiom bad : False\ndef q := " -/ "\n'
+            ),
+            "LeanQbe/T/R92P04SymNestedS.lean": (
+                'module\ndef p := §"{s!"{" /- "}"} "\naxiom bad : False\ndef q := " -/ }\\""\n'
+            ),
+            "LeanQbe/T/R92P04SymHoleSorry.lean": (
+                'module\ndef p := §"{"a" ++ by sorry}"\n'
+            ),
+            "LeanQbe/T/R92P04SpacedMlSorry.lean": (
+                'module\ndef p := x! "{\n  "a\n  b" ++ by sorry\n}"\n'
+            ),
+            "LeanQbe/T/R92P04RevDesync.lean": (
+                'module\ndef p := x!"{"{" ++ " /- "}"\naxiom bad : False\ndef q := " -/ }\\"} \\""\n'
+            ),
+            "LeanQbe/T/R92P04SplitBraceCmt.lean": (
+                'module\ndef a := "{"\n-- hi\naxiom b : False\ndef c := "}"\n'
+            ),
+        }
+        # Verify P0-3 + P0-4 across `audit_lean_source`, `lean_imports`, and firewall `[J1-b]`.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            all_lex_bad = {**p03_cases, **p04_cases}
+            for rel, src in all_lex_bad.items():
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(src, encoding="utf-8")
+            j1_files = {v.file for v in next(r for r in fw.run_audit(root) if r.leak_id == "J1").violations}
+            li_hits = li.scan_forbidden_tokens(root)
+            for rel, src in all_lex_bad.items():
+                with self.subTest(p03_p04_all_guards=rel):
+                    self.assertTrue(lx.audit_lean_source(rel, src)["banned_hits"], rel)
+                    self.assertIn(rel, j1_files, rel)
+                    self.assertTrue(any(rel in h for h in li_hits), (rel, li_hits))
+        # P0-4 hidden code lines inside `strip_comments_only` line-count caps in `native/check.sh`.
+        filler_160 = "".join(f"  def pad{i} : Nat := {i}\n" for i in range(160))
+        p04_cap_cases = [
+            (
+                'def p := x!"{s!"{" /- "}"} "\n' + filler_160 + 'def q := " -/ }\\""\n',
+                "audit_poc_cap",
+            ),
+            (
+                'def p := §"{"" ++ " /- "\n' + filler_160 + '" -/ "}"\n',
+                "sym_hidden_lines_cap",
+            ),
+        ]
+        for snippet, label in p04_cap_cases:
+            with self.subTest(p04_cap=label):
+                code_lns = [ln for ln in lx.strip_comments_only(snippet).splitlines() if ln.strip()]
+                self.assertGreaterEqual(len(code_lns), 160, label)
+                res = self._run_native_static({
+                    **base_tcb,
+                    "attest/LeanQbeAttest.lean": good_hook + snippet,
+                })
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn("exceeds <= 150 limit", res.stderr, res.stdout + res.stderr)
+        # Benign controls must stay clean (zero false positives).
+        benign_ctrl = (
+            "module\n"
+            'def a := ["{", "ICLASS : MOV", "}"]\n'
+            'def b := c0_file! "int main() { return \\"a\\"; }"\n'
+            'def c := panic! "{" ++ "hidden_secret"\n'
+            'def g := match x with | "{" => "{" ++ "}" | _ => "ok"\n'
+            "def d (o : Options) := ((o.setBool `pp.proofs true).setBool `trace.Meta.Tactic.bv true).setBool\n"
+            "  `pp.structureInstances false\n"
+            "def «axiom» : Nat := 1\n"
+            "theorem ok : True := trivial\n"
+        )
+        cleaned_ctrl, err_ctrl = lx.strip_lean_code_checked(benign_ctrl)
+        self.assertIsNone(err_ctrl, cleaned_ctrl)
+        self.assertNotIn("ICLASS", cleaned_ctrl)
+        self.assertNotIn("hidden_secret", cleaned_ctrl)
+        self.assertEqual(lx.audit_lean_source("LeanQbe/T/CleanR92.lean", benign_ctrl)["banned_hits"], [])
+        self.assertIsNone(fw_allowlists.J1_BANNED_TOKEN_RE.search(cleaned_ctrl))
+
+        # --- P1-9: Hardened `PROG_OVERRIDE_RE_S` and guillemet normalization ---
+        p19_cases = {
+            "LeanQbe/T/R92P19GuillCsimpAdd.lean": "module\ndef f := CSimp.«add»\n",
+            "LeanQbe/T/R92P19GuillCsimpLocal.lean": "module\ndef f := «CSimp».«ext».«addLocalEntry»\n",
+            "LeanQbe/T/R92P19GuillSkipTC.lean": "module\nset_option debug.«skipKernelTC» true\n",
+            "LeanQbe/T/R92P19GuillAttrAdd.lean": "module\ndef f := «Attribute».«add»\n",
+            "LeanQbe/T/R92P19GuillIrAdd.lean": "module\ndef f := «Lean».«IR».«addDecl»\n",
+            "LeanQbe/T/R92P19GuillSorry.lean": "module\ntheorem bad : False := by «sorry»\n",
+            "LeanQbe/T/R92P19GuillCsimpAttr.lean": "module\n@[«csimp»] theorem bad : True := trivial\n",
+            "LeanQbe/T/R92P19GuillAttrImp.lean": "module\nattribute [«implemented_by» evil] foo\n",
+            "LeanQbe/T/R92P19ParenCsimp.lean": "module\ndef f := (CSimp).add\n",
+            "LeanQbe/T/R92P19ParenExt.lean": "module\ndef f := (externAttr.ext).addEntry\n",
+            "LeanQbe/T/R92P19ScopedExt.lean": "module\ndef f := ScopedEnvExtension.addLocalEntry CSimp.ext\n",
+            "LeanQbe/T/R92P19SimpleScoped.lean": "module\ndef f := SimpleScopedEnvExtension.addLocal CSimp.ext\n",
+            "LeanQbe/T/R92P19MapDeclExt.lean": "module\ndef f := MapDeclarationExtension.insert ext\n",
+            "LeanQbe/T/R92P19PersistExt.lean": "module\ndef f := PersistentEnvExtension.addEntry ext\n",
+            "LeanQbe/T/R92P19IrAddDecl.lean": "module\ndef f := Lean.IR.addDecl d\n",
+            "LeanQbe/T/R92P19DeclMapExt.lean": "module\ndef f := declMapExt\n",
+            "LeanQbe/T/R92P19KvMap.lean": "module\ndef f := KVMap.setBool m k true\n",
+            "LeanQbe/T/R92P19OptsSetBool.lean": "module\ndef f := Options.setBool o k true\n",
+            "LeanQbe/T/R92P19DynSetBool.lean": (
+                'module\ndef f (o : Options) := o.setBool (Name.mkStr2 "debug" ("skip" ++ "KernelTC")) true\n'
+            ),
+            "LeanQbe/T/R92P19MlSetBool.lean": "module\ndef f (o : Options) := o.setBool\n  skipOpt true\n",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for rel, src in p19_cases.items():
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(src, encoding="utf-8")
+            li_hits = li.scan_forbidden_tokens(root)
+            for rel, src in p19_cases.items():
+                with self.subTest(p19=rel):
+                    rep = lx.audit_lean_source(rel, src)
+                    self.assertTrue(rep["banned_hits"], (rel, rep))
+                    if rel != "LeanQbe/T/R92P19MlSetBool.lean":
+                        self.assertTrue(any(rel in h for h in li_hits), (rel, li_hits))
+                    cleaned = lx.strip_lean_code(src)
+                    self.assertIsNotNone(fw_allowlists.J1_BANNED_TOKEN_PRE_RE.search(cleaned), rel)
+                    self.assertIsNotNone(fw_allowlists.J1_BANNED_TOKEN_RE.search(cleaned), rel)
+                    if rel != "LeanQbe/T/R92P19GuillSorry.lean":
+                        self.assertTrue(
+                            bool(lx.REPO_P03_PRE_RE.search(src))
+                            or ("attribute" in src and bool(lx.ATTR_OVERRIDE_PRE_RE.search(src))),
+                            rel,
+                        )
+        # Verify representative P1-9 payloads are rejected by `native/check.sh --static-only`.
+        for rel in (
+            "LeanQbe/T/R92P19GuillCsimpAdd.lean",
+            "LeanQbe/T/R92P19GuillSkipTC.lean",
+            "LeanQbe/T/R92P19GuillIrAdd.lean",
+            "LeanQbe/T/R92P19ScopedExt.lean",
+            "LeanQbe/T/R92P19DynSetBool.lean",
+            "LeanQbe/T/R92P19MlSetBool.lean",
+            "LeanQbe/T/R92P19GuillCsimpAttr.lean",
+            "LeanQbe/T/R92P19GuillAttrImp.lean",
+        ):
+            with self.subTest(p19_native=rel):
+                res = self._run_native_static({**base_tcb, rel: p19_cases[rel]})
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn("forbidden token", res.stderr, res.stdout + res.stderr)
 
 
 if __name__ == "__main__":

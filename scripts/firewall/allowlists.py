@@ -11,6 +11,10 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent.parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+from _lean_lexer import (  # noqa: E402
+    BANNED_TOKEN_CORE_WORDS_S,
+    SORRY_AX_NEGATIVE_TEST_ALLOWLIST,
+)
 from c0_layout import C0Scope, SCOPES  # noqa: E402
 from lean_imports import (  # noqa: E402
     BannedTokenScanner,
@@ -448,13 +452,7 @@ J1_TOKEN_SCAN_EXCLUDED_FILES: frozenset[str] = frozenset(
     }
 )
 # Negative soundness tests permitted backtick-quoted ``sorryAx name literals only.
-J1_SORRY_AX_TEST_ALLOWLIST: frozenset[str] = frozenset(
-    {
-        "attest/Test/AttestTest.lean",
-        "attest/Test/AttestInterpTest.lean",
-        "attest/Test/AttestCommon.lean",
-    }
-)
+J1_SORRY_AX_TEST_ALLOWLIST: frozenset[str] = SORRY_AX_NEGATIVE_TEST_ALLOWLIST
 J1_BANNED_TOKEN_PRE_RE = re.compile(
     r"native_decide|evalNativeDecide|elabNativeDecideCore|ofReduceBool|ofReduceNat"
     r"|trustCompiler|bv_decide|sorry|mkSorry|mkLabeledSorry|admit|\baxiom\b|elabAxiom"
@@ -463,10 +461,7 @@ J1_BANNED_TOKEN_PRE_RE = re.compile(
 )
 J1_BANNED_TOKEN_RE = BannedTokenScanner(
     re.compile(
-        r"\b(?:native_decide|evalNativeDecide|elabNativeDecideCore|evalDecideCore"
-        r"|elabDecideConfig|nativeEqTrue|ofReduceBool|ofReduceNat|trustCompiler"
-        r"|bv_decide|sorry|sorryAx|mkSorry|mkLabeledSorry|admit|elabAxiom"
-        r"|skipKernelTC|addDeclCore|addDeclWithoutChecking|setImplementedBy)\b"
+        rf"\b(?:{BANNED_TOKEN_CORE_WORDS_S})\b"
         r"|(?<!«)\baxiom\b"
         rf"|{PROG_OVERRIDE_RE_S}"
         r"|@\[[^\]]*\bcsimp\b|\battribute\s*\[[^\]]*\b(?:implemented_by|extern|csimp)\b"
