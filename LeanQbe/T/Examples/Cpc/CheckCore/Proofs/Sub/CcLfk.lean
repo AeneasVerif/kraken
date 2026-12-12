@@ -1853,7 +1853,7 @@ local macro "step_match_lfk_unwrap" negAndSort:ident "," d:ident "," atomTid:ide
       exact $hJunw (_, _, ()) ⟨$hatomLt, hneg01_init, Or.inl ⟨rfl, rfl⟩⟩
   ))
 
-private theorem cpc_match_lfk_atom_wp (Γ : Env)
+public theorem cpc_match_lfk_atom_wp (Γ : Env)
     (hUnwrap : Γ.Has "cpc_unwrap_not" cpcUnwrapNotSpec)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
     (hSpack : Γ.Has "cpc_node_spack" cpcNodeSpackSpec)
