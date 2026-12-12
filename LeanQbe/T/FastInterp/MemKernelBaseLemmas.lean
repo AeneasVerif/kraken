@@ -17,6 +17,9 @@ namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T LeanQbe.T.Native
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 /-! ## 0. Descriptor Proof Helpers -/
 
@@ -774,37 +777,52 @@ public theorem evalMemBody_trace {fnEntry : Nat} {slice : Array Instr} {sIdx : S
   induction fuel generalizing cur st with
   | zero => simp [evalMemBody] at heval
   | succ f ih =>
-    unfold evalMemBody at heval; split at heval
-    · simp only [Option.some.injEq] at heval; subst heval
+    unfold evalMemBody at heval
+    by_cases hstop : (stopAtExact && cur == stopOff) = true
+    · rw [ite_eq_left hstop] at heval; simp only [Option.some.injEq] at heval; subst heval
       exact ⟨hsz.1, hsz.2, fun _ h => h, fun h => h,
         fun h => ⟨h, rfl, rfl, rfl, rfl, Or.inl rfl⟩,
         fun _ _ _ _ hf ht => absurd ht (by simp [hf])⟩
-    split at heval; cases heval
-    split at heval
+    rw [ite_eq_right hstop] at heval
+    by_cases hgt : (stopAtExact && stopOff < cur) = true
+    · rw [ite_eq_left hgt] at heval; cases heval
+    rw [ite_eq_right hgt] at heval
+    rcases hget : slice[cur]? with _ | ins <;> rw [hget] at heval
     · cases heval
-    · split at heval; rotate_left; cases heval
-      simp only [Option.some.injEq] at heval; subst heval
-      exact ⟨hsz.1, hsz.2, fun _ h => h, fun h => h,
-        fun h => ⟨h, rfl, rfl, rfl, rfl, Or.inl rfl⟩,
-        fun _ _ _ _ hf ht => absurd ht (by simp [hf])⟩
-    · split at heval; cases heval
-      rename_i st1 hst
-      obtain ⟨hsz1, hsz2, hwr, hhl, _, hstM, _, hallM⟩ := stepMemSym_trace hsz hst
-      obtain ⟨he1, he2, heWr, heHl, heSt, heAll⟩ := ih ⟨hsz1, hsz2⟩ heval
-      refine ⟨he1, he2, fun v hv => heWr v (hwr v hv), fun h => heHl (hhl h),
-        fun h => by
-          obtain ⟨hs1, hsw1, hdi1, hda1, hds1, hop1⟩ := hstM h
-          obtain ⟨hs2, hsw2, hdi2, hda2, hds2, hop2⟩ := heSt hs1
-          exact ⟨hs2, hsw2.trans hsw1, hdi2.trans hdi1, hda2.trans hda1,
-            hds2.trans hds1, memOpStepRel_trans hop1 hop2⟩,
-        fun wL srcL hhl0 hall0 hst0 hstE => by
-          obtain ⟨hall1, hst1⟩ := hallM wL srcL hhl0 hall0
-          cases hst1b : st1.stored with
-          | true =>
-            obtain ⟨hsw1, hop1⟩ := hst1 hst0 hst1b
-            obtain ⟨_, hsw2, _, _, _, hop2⟩ := heSt hst1b
-            exact ⟨hsw2.trans hsw1, hop1 ▸ hop2⟩
-          | false => exact heAll wL srcL (hhl hhl0) hall1 hst1b hstE⟩
+    by_cases hjmp : ∃ tgtPc, ins = .jmp tgtPc
+    · rcases hjmp with ⟨tgtPc, rfl⟩; dsimp only at heval
+      by_cases hj : (!stopAtExact && fnEntry ≤ tgtPc.toNat &&
+          tgtPc.toNat - fnEntry == stopOff) = true
+      · rw [ite_eq_left hj] at heval; simp only [Option.some.injEq] at heval; subst heval
+        exact ⟨hsz.1, hsz.2, fun _ h => h, fun h => h,
+          fun h => ⟨h, rfl, rfl, rfl, rfl, Or.inl rfl⟩,
+          fun _ _ _ _ hf ht => absurd ht (by simp [hf])⟩
+      · rw [ite_eq_right hj] at heval; cases heval
+    · have hneJ : (match stepMemSym sIdx st ins with
+          | none => none
+          | some st1 => evalMemBody fnEntry slice sIdx stopOff stopAtExact f (cur + 1) st1)
+          = some stEnd := by
+        cases ins <;> first | exact absurd ⟨_, rfl⟩ hjmp | exact heval
+      cases hst : stepMemSym sIdx st ins with
+      | none => rw [hst] at hneJ; cases hneJ
+      | some st1 =>
+        rw [hst] at hneJ; replace heval := hneJ
+        obtain ⟨hsz1, hsz2, hwr, hhl, _, hstM, _, hallM⟩ := stepMemSym_trace hsz hst
+        obtain ⟨he1, he2, heWr, heHl, heSt, heAll⟩ := ih ⟨hsz1, hsz2⟩ heval
+        refine ⟨he1, he2, fun v hv => heWr v (hwr v hv), fun h => heHl (hhl h),
+          fun h => by
+            obtain ⟨hs1, hsw1, hdi1, hda1, hds1, hop1⟩ := hstM h
+            obtain ⟨hs2, hsw2, hdi2, hda2, hds2, hop2⟩ := heSt hs1
+            exact ⟨hs2, hsw2.trans hsw1, hdi2.trans hdi1, hda2.trans hda1,
+              hds2.trans hds1, memOpStepRel_trans hop1 hop2⟩,
+          fun wL srcL hhl0 hall0 hst0 hstE => by
+            obtain ⟨hall1, hst1⟩ := hallM wL srcL hhl0 hall0
+            cases hst1b : st1.stored with
+            | true =>
+              obtain ⟨hsw1, hop1⟩ := hst1 hst0 hst1b
+              obtain ⟨_, hsw2, _, _, _, hop2⟩ := heSt hst1b
+              exact ⟨hsw2.trans hsw1, hop1 ▸ hop2⟩
+            | false => exact heAll wL srcL (hhl hhl0) hall1 hst1b hstE⟩
 public theorem usize_ofNat_eq_u64_toUSize {x : UInt64} (h : x.toUSize.toNat = x.toNat) :
     x.toUSize = USize.ofNat x.toNat := by
   apply USize.toNat.inj
@@ -1900,21 +1918,34 @@ public theorem evalMemBody_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
   induction fuel generalizing cur st hi mem with
   | zero => simp [evalMemBody] at heval
   | succ f ih =>
-    intro pc hpcEq; unfold evalMemBody at heval; split at heval
-    · rename_i hstop; simp only [Option.some.injEq] at heval; subst heval
+    intro pc hpcEq; unfold evalMemBody at heval
+    by_cases hstop : (stopAtExact && cur == stopOff) = true
+    · rw [ite_eq_left hstop] at heval; simp only [Option.some.injEq] at heval; subst heval
       simp only [Bool.and_eq_true, beq_iff_eq] at hstop
       exact ⟨pc, hi, mem, by rw [hpcEq, hstop.2], Or.inl ⟨rfl, rfl, rfl, rfl⟩, hinv⟩
-    split at heval; cases heval
-    split at heval
+    rw [ite_eq_right hstop] at heval
+    by_cases hgt : (stopAtExact && stopOff < cur) = true
+    · rw [ite_eq_left hgt] at heval; cases heval
+    rw [ite_eq_right hgt] at heval
+    rcases hget : slice[cur]? with _ | ins <;> rw [hget] at heval
     · cases heval
-    · rename_i tgtPc hget; obtain ⟨hpcLt, hcodeAt⟩ := code_at_pc hcode hpcEq hget
-      split at heval; rotate_left; cases heval
-      rename_i hj; simp only [Option.some.injEq] at heval; subst heval
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hj
+    obtain ⟨hpcLt, hcodeAt⟩ := code_at_pc hcode hpcEq hget
+    by_cases hjmp : ∃ tgtPc, ins = .jmp tgtPc
+    · rcases hjmp with ⟨tgtPc, rfl⟩; dsimp only at heval
+      by_cases hj : (!stopAtExact && fn.entry.toNat ≤ tgtPc.toNat &&
+          tgtPc.toNat - fn.entry.toNat == stopOff) = true
+      rotate_left; · rw [ite_eq_right hj] at heval; cases heval
+      rw [ite_eq_left hj] at heval; simp only [Option.some.injEq] at heval; subst heval
+      simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, beq_iff_eq] at hj
       exact ⟨tgtPc.toUSize, hi, mem, by rw [UInt32.toNat_toUSize]; omega,
         Or.inr (.one hpcLt (hinv.memSz.symm ▸ hmem0) (hinv.hiSz.symm ▸ hhi0) hcodeAt rfl trivial
           rfl), hinv⟩
-    · rename_i ins _ hget; obtain ⟨hpcLt, hcodeAt⟩ := code_at_pc hcode hpcEq hget
+    · have hneJ : (match stepMemSym sIdx st ins with
+          | none => none
+          | some st1 => evalMemBody fn.entry.toNat slice sIdx stopOff stopAtExact f (cur + 1) st1)
+          = some stEnd := by
+        cases ins <;> first | exact absurd ⟨_, rfl⟩ hjmp | exact heval
+      replace heval := hneJ
       cases hst : stepMemSym sIdx st ins with
       | none => simp [hst] at heval
       | some st1 =>

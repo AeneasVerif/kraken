@@ -17,6 +17,9 @@ namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 /-! ## 1. Soundness of `u32ByteScatter` -/
 
@@ -1246,126 +1249,93 @@ private theorem checkIndU32U8FormA3At_contract {P : Prog} {fn : FnInfo} {slice :
       P.code[fn.entry.toNat + k]? = slice[k]?)
     (hchk : checkIndU32U8FormA3At fn slice liveIn st = some d) :
     IndU32U8IterContract P fn liveIn d := by
-  unfold checkIndU32U8FormA3At at hchk; dsimp only at hchk
-  by_cases hpre : (fn.numSlots.toNat == 0 || 65536 < fn.numSlots.toNat ||
-      liveIn.size != slice.size || st + 3 ≥ slice.size) = true
-  · simp [hpre] at hchk
-  · have hpreF : (fn.numSlots.toNat == 0 || 65536 < fn.numSlots.toNat ||
-        liveIn.size != slice.size || st + 3 ≥ slice.size) = false := Bool.eq_false_iff.mpr hpre
-    have hst3 : st + 3 < slice.size := by
-      simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not, Nat.not_le] at hpreF
-      exact hpreF.2
-    simp only [hpreF, Bool.false_eq_true, ↓reduceIte] at hchk
-    split at hchk <;> try cases hchk
-    rename_i sCand sArr sIdx i1 sIdx2 sLim backPc hs0 hs1 hs2
-    have hbrSplit : ∃ (cmpKind : UInt8) (sTbl c1 : Slot) (foundPc : UInt32),
-        ((cmpKind = 2 ∧ i1 = .jvge sTbl c1 foundPc) ∨
-         (cmpKind = 3 ∧ i1 = .jvgt sTbl c1 foundPc)) ∧
-        (if fn.entry.toNat ≤ foundPc.toNat then
-          let foundOff := foundPc.toNat - fn.entry.toNat
-          let exitOff := st + 3
-          let fLive := liveIn.getD foundOff #[]
-          let eLive := liveIn.getD exitOff #[]
-          let pcsOk := foundOff < slice.size && backPc.toNat == fn.entry.toNat + st &&
-            fLive.size == fn.numSlots.toNat && eLive.size == fn.numSlots.toNat
-          let regsOk := c1 == sCand && sIdx2 == sIdx
-          let boundsOk := [sIdx, sLim, sArr, sTbl, sCand].all (·.toNat < fn.numSlots.toNat)
-          let disjOk :=
-            sIdx != sLim && sIdx != sArr && sIdx != sTbl && sIdx != sCand &&
-            sLim != sArr && sLim != sTbl && sLim != sCand &&
-            sArr != sTbl && sArr != sCand && sTbl != sCand
-          if pcsOk && regsOk && boundsOk && disjOk then
-            some { sIdx, sLim, sArr, sTbl, sCand, sOff? := none, sVal? := none,
-                   cmpKind, imm := 0, idx32 := false, headerOff := st, foundOff, exitOff }
-          else none
-        else none) = some d := by
-      cases i1 <;> simp only at hchk <;> try cases hchk
-      · exact ⟨3, _, _, _, Or.inr ⟨rfl, rfl⟩, hchk⟩
-      · exact ⟨2, _, _, _, Or.inl ⟨rfl, rfl⟩, hchk⟩
-    obtain ⟨cmpKind, sTbl, c1, foundPc, hbrCase, hchk⟩ := hbrSplit
-    by_cases hFndLe : fn.entry.toNat ≤ foundPc.toNat
-    rotate_left
-    · simp [hFndLe] at hchk
-    simp only [hFndLe, ↓reduceIte] at hchk
-    obtain ⟨hcond, hEq⟩ := ite_some_eq_some hchk; subst hEq
-    simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
-      List.all_cons, List.all_nil, Bool.and_true] at hcond
-    rcases hcond with ⟨⟨⟨hPcs, hRegs⟩, hBds⟩, hDisj⟩
-    rcases hPcs with ⟨⟨⟨hFndLt, hBackEq⟩, hFSz⟩, hESz⟩
-    rcases hRegs with ⟨heqC1, heqIdx2⟩; subst c1; subst sIdx2
-    rcases hBds with ⟨hIdxLt, hLimLt, hArrLt, hTblLt, hCandLt⟩
-    rcases hDisj with ⟨⟨⟨⟨⟨⟨⟨⟨⟨hILim, hIArr⟩, hITbl⟩, hICand⟩, hLimArr⟩, hLimTbl⟩,
-      hLimCand⟩, hArrTbl⟩, hArrCand⟩, hTblCand⟩
-    refine ⟨hFSz, hESz, hIdxLt, hLimLt, hArrLt, hTblLt, hCandLt,
-      (fun _ h => by cases h), (fun _ h => by cases h), ?_⟩
-    intro pc hi mem hsz hhi hns hpc; dsimp only; intro h4 h1
-    simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h4 h1 ⊢
-    have okC0 := slotOk_of_lt hns hCandLt
-    obtain ⟨st0, hpc1⟩ := ind_step_ld4x hwf hcode hs0 hpc (by omega) hsz hhi
-      okC0 (slotOk_of_lt hns hArrLt) (slotOk_of_lt hns hIdxLt) (indAddr4Ok_lt hsz h4)
-    let cand := ld4 mem (indU32Addr (getSlotD hi sArr) (getSlotD hi sIdx)).toUSize
-      (indAddr4Ok_lt hsz h4) hsz
-    let hi1 := Frame.set hi sCand cand okC0 hhi
-    have hsz1 : hi1.size = hi.size := Frame.set_size ..
-    have hhi1 : hi1.size < USize.size := by rw [hsz1]; exact hhi
-    have hns1 : fn.numSlots.toNat * 8 ≤ hi1.size := by rw [hsz1]; exact hns
-    have h1Cand : getSlotD hi1 sCand = cand := getSlotD_set_same okC0 hhi
-    have hpres1 : ∀ s : Slot, s ≠ sCand → getSlotD hi1 s = getSlotD hi s :=
-      fun s hC => getSlotD_set_ne okC0 hhi hC
-    have h1Tbl : getSlotD hi1 sTbl = getSlotD hi sTbl := hpres1 sTbl hTblCand
-    have hfit1 : (getSlotD hi1 sTbl + getSlotD hi1 sCand).toUSize.toNat < mem.size := by
-      rw [h1Tbl, h1Cand]; exact indAddr1Ok_lt hsz h1
-    let v := ld1 mem (getSlotD hi sTbl + cand).toUSize (indAddr1Ok_lt hsz h1)
-    have hld1Eq : ld1 mem (getSlotD hi1 sTbl + getSlotD hi1 sCand).toUSize hfit1 = v :=
-      ld1_off_congr (by rw [h1Tbl, h1Cand]) hfit1 _
-    have hst1 : LocalSteps P (pc + 1) hi1 mem
-          (if indU8Hit cmpKind 0 v then foundPc.toUSize else pc + 1 + 1) hi1 mem ∧
-        (pc + 1 + 1).toNat = fn.entry.toNat + (st + 2) := by
-      rcases hbrCase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · obtain ⟨s1, hp2⟩ := ind_step_jvge hwf hcode hs1 hpc1 (by omega) hsz hhi1
-          (slotOk_of_lt hns1 hTblLt) (slotOk_of_lt hns1 hCandLt) hfit1
-        rw [hld1Eq] at s1; exact ⟨by simpa [indU8Hit] using s1, hp2⟩
-      · obtain ⟨s1, hp2⟩ := ind_step_jvgt hwf hcode hs1 hpc1 (by omega) hsz hhi1
-          (slotOk_of_lt hns1 hTblLt) (slotOk_of_lt hns1 hCandLt) hfit1
-        rw [hld1Eq] at s1; exact ⟨by simpa [indU8Hit] using s1, hp2⟩
-    obtain ⟨st1, hpc2⟩ := hst1
-    by_cases hhit : indU8Hit cmpKind 0 v = true
-    · simp only [hhit, ↓reduceIte] at st1
-      have hhitG : indU8Hit cmpKind 0 (ld1 mem (getSlotD hi sTbl +
-          ld4 mem (indU32Addr (getSlotD hi sArr) (getSlotD hi sIdx)).toUSize
-            (indAddr4Ok_lt hsz h4) hsz).toUSize (indAddr1Ok_lt hsz h1)) = true := hhit
-      simp only [hhitG, ↓reduceIte]
-      exact ⟨foundPc.toUSize, hi1, by rw [UInt32.toNat_toUSize]; omega,
-        st0.trans st1, hsz1, hpres1 sIdx hICand, h1Cand,
-        (fun _ h => by cases h), fun s _ _ hC _ _ => hpres1 s hC⟩
-    · have hhitF : indU8Hit cmpKind 0 v = false := Bool.eq_false_iff.mpr hhit
-      simp only [hhitF, Bool.false_eq_true, ↓reduceIte] at st1
-      have hhitGF : indU8Hit cmpKind 0 (ld1 mem (getSlotD hi sTbl +
-          ld4 mem (indU32Addr (getSlotD hi sArr) (getSlotD hi sIdx)).toUSize
-            (indAddr4Ok_lt hsz h4) hsz).toUSize (indAddr1Ok_lt hsz h1)) = false := hhitF
-      simp only [hhitGF, Bool.false_eq_true, ↓reduceIte]
-      intro _
-      have okI1 := slotOk_of_lt hns1 hIdxLt
-      obtain ⟨st2, hpc3⟩ := ind_step_incjlt hwf hcode hs2 hpc2 (by omega) hsz hhi1
-        okI1 (slotOk_of_lt hns1 hLimLt) hILim
-      have h1Idx : getSlotD hi1 sIdx = getSlotD hi sIdx := hpres1 sIdx hICand
-      have h1Lim : getSlotD hi1 sLim = getSlotD hi sLim := hpres1 sLim hLimCand
-      rw [h1Idx, h1Lim] at st2
-      let hi2 := Frame.set hi1 sIdx (getSlotD hi sIdx + 1) okI1 hhi1
-      have hsz2 : hi2.size = hi.size := (Frame.set_size ..).trans hsz1
-      have hpres2 : ∀ s : Slot, s ≠ sIdx → s ≠ sCand →
-          getSlotD hi2 s = getSlotD hi s := fun s hI hC => by
-        rw [getSlotD_set_ne okI1 hhi1 hI, hpres1 s hC]
-      refine ⟨if getSlotD hi sIdx + 1 < getSlotD hi sLim then backPc.toUSize
-          else pc + 1 + 1 + 1, hi2, ?_, (st0.trans st1).trans st2, hsz2,
-        getSlotD_set_same okI1 hhi1,
-        by rw [getSlotD_set_ne okI1 hhi1 hICand.symm, h1Cand],
-        hpres2 sLim hILim.symm hLimCand, hpres2 sArr hIArr.symm hArrCand,
-        hpres2 sTbl hITbl.symm hTblCand, (fun _ h => by cases h), (fun _ h => by cases h),
-        fun s _ hI hC _ _ => hpres2 s hI hC⟩
-      by_cases hlt : getSlotD hi sIdx + 1 < getSlotD hi sLim
-      · simp [hlt, UInt32.toNat_toUSize, hBackEq]
-      · simp [hlt, hpc3]
+  refine checkIndU32U8FormA3At_spec hchk fun sIdx sLim sArr sTbl sCand cmpKind foundPc backPc
+      hst3 hFndLe hs0 hbrCase hs2 hcond hdEq => ?_
+  subst hdEq; unfold indU32U8A3Cond at hcond
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_cons, List.all_nil,
+    Bool.and_true] at hcond
+  rcases hcond with ⟨⟨⟨⟨⟨hFndLt, hBackEq⟩, hFSz⟩, hESz⟩,
+    ⟨hIdxLt, hLimLt, hArrLt, hTblLt, hCandLt⟩⟩, hDist⟩
+  have hne : ∀ (i j : Nat) (hi : i < 5) (hj : j < 5), i ≠ j →
+      ([sIdx, sLim, sArr, sTbl, sCand])[i] ≠ ([sIdx, sLim, sArr, sTbl, sCand])[j] :=
+    fun i j hi hj hij => indSlotsAllDistinct_ne hDist hi hj hij
+  have hILim : sIdx ≠ sLim := hne 0 1 (by decide) (by decide) (by decide)
+  have hIArr : sIdx ≠ sArr := hne 0 2 (by decide) (by decide) (by decide)
+  have hITbl : sIdx ≠ sTbl := hne 0 3 (by decide) (by decide) (by decide)
+  have hICand : sIdx ≠ sCand := hne 0 4 (by decide) (by decide) (by decide)
+  have hLimCand : sLim ≠ sCand := hne 1 4 (by decide) (by decide) (by decide)
+  have hArrCand : sArr ≠ sCand := hne 2 4 (by decide) (by decide) (by decide)
+  have hTblCand : sTbl ≠ sCand := hne 3 4 (by decide) (by decide) (by decide)
+  refine ⟨hFSz, hESz, hIdxLt, hLimLt, hArrLt, hTblLt, hCandLt,
+    (fun _ h => by cases h), (fun _ h => by cases h), ?_⟩
+  intro pc hi mem hsz hhi hns hpc; dsimp only; intro h4 h1
+  simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h4 h1 ⊢
+  have okC0 := slotOk_of_lt hns hCandLt
+  obtain ⟨st0, hpc1⟩ := ind_step_ld4x hwf hcode hs0 hpc (by omega) hsz hhi
+    okC0 (slotOk_of_lt hns hArrLt) (slotOk_of_lt hns hIdxLt) (indAddr4Ok_lt hsz h4)
+  let cand := ld4 mem (indU32Addr (getSlotD hi sArr) (getSlotD hi sIdx)).toUSize
+    (indAddr4Ok_lt hsz h4) hsz
+  let hi1 := Frame.set hi sCand cand okC0 hhi
+  have hsz1 : hi1.size = hi.size := Frame.set_size ..
+  have hhi1 : hi1.size < USize.size := by rw [hsz1]; exact hhi
+  have hns1 : fn.numSlots.toNat * 8 ≤ hi1.size := by rw [hsz1]; exact hns
+  have h1Cand : getSlotD hi1 sCand = cand := getSlotD_set_same okC0 hhi
+  have hpres1 : ∀ s : Slot, s ≠ sCand → getSlotD hi1 s = getSlotD hi s :=
+    fun s hC => getSlotD_set_ne okC0 hhi hC
+  have h1Tbl : getSlotD hi1 sTbl = getSlotD hi sTbl := hpres1 sTbl hTblCand
+  have hfit1 : (getSlotD hi1 sTbl + getSlotD hi1 sCand).toUSize.toNat < mem.size := by
+    rw [h1Tbl, h1Cand]; exact indAddr1Ok_lt hsz h1
+  let v := ld1 mem (getSlotD hi sTbl + cand).toUSize (indAddr1Ok_lt hsz h1)
+  have hld1Eq : ld1 mem (getSlotD hi1 sTbl + getSlotD hi1 sCand).toUSize hfit1 = v :=
+    ld1_off_congr (by rw [h1Tbl, h1Cand]) hfit1 _
+  have hst1 : LocalSteps P (pc + 1) hi1 mem
+        (if indU8Hit cmpKind 0 v then foundPc.toUSize else pc + 1 + 1) hi1 mem ∧
+      (pc + 1 + 1).toNat = fn.entry.toNat + (st + 2) := by
+    rcases hbrCase with ⟨rfl, hs1⟩ | ⟨rfl, hs1⟩
+    · obtain ⟨s1, hp2⟩ := ind_step_jvge hwf hcode hs1 hpc1 (by omega) hsz hhi1
+        (slotOk_of_lt hns1 hTblLt) (slotOk_of_lt hns1 hCandLt) hfit1
+      rw [hld1Eq] at s1; exact ⟨by simpa [indU8Hit] using s1, hp2⟩
+    · obtain ⟨s1, hp2⟩ := ind_step_jvgt hwf hcode hs1 hpc1 (by omega) hsz hhi1
+        (slotOk_of_lt hns1 hTblLt) (slotOk_of_lt hns1 hCandLt) hfit1
+      rw [hld1Eq] at s1; exact ⟨by simpa [indU8Hit] using s1, hp2⟩
+  obtain ⟨st1, hpc2⟩ := hst1
+  by_cases hhit : indU8Hit cmpKind 0 v = true
+  · simp only [hhit, ↓reduceIte] at st1
+    have hhitG : indU8Hit cmpKind 0 (ld1 mem (getSlotD hi sTbl +
+        ld4 mem (indU32Addr (getSlotD hi sArr) (getSlotD hi sIdx)).toUSize
+          (indAddr4Ok_lt hsz h4) hsz).toUSize (indAddr1Ok_lt hsz h1)) = true := hhit
+    simp only [hhitG, ↓reduceIte]
+    exact ⟨foundPc.toUSize, hi1, by rw [UInt32.toNat_toUSize]; omega,
+      st0.trans st1, hsz1, hpres1 sIdx hICand, h1Cand,
+      (fun _ h => by cases h), fun s _ _ hC _ _ => hpres1 s hC⟩
+  · have hhitF : indU8Hit cmpKind 0 v = false := Bool.eq_false_iff.mpr hhit
+    simp only [hhitF, Bool.false_eq_true, ↓reduceIte] at st1
+    have hhitGF : indU8Hit cmpKind 0 (ld1 mem (getSlotD hi sTbl +
+        ld4 mem (indU32Addr (getSlotD hi sArr) (getSlotD hi sIdx)).toUSize
+          (indAddr4Ok_lt hsz h4) hsz).toUSize (indAddr1Ok_lt hsz h1)) = false := hhitF
+    simp only [hhitGF, Bool.false_eq_true, ↓reduceIte]
+    intro _
+    have okI1 := slotOk_of_lt hns1 hIdxLt
+    obtain ⟨st2, hpc3⟩ := ind_step_incjlt hwf hcode hs2 hpc2 (by omega) hsz hhi1
+      okI1 (slotOk_of_lt hns1 hLimLt) hILim
+    have h1Idx : getSlotD hi1 sIdx = getSlotD hi sIdx := hpres1 sIdx hICand
+    have h1Lim : getSlotD hi1 sLim = getSlotD hi sLim := hpres1 sLim hLimCand
+    rw [h1Idx, h1Lim] at st2
+    let hi2 := Frame.set hi1 sIdx (getSlotD hi sIdx + 1) okI1 hhi1
+    have hsz2 : hi2.size = hi.size := (Frame.set_size ..).trans hsz1
+    have hpres2 : ∀ s : Slot, s ≠ sIdx → s ≠ sCand →
+        getSlotD hi2 s = getSlotD hi s := fun s hI hC => by
+      rw [getSlotD_set_ne okI1 hhi1 hI, hpres1 s hC]
+    refine ⟨if getSlotD hi sIdx + 1 < getSlotD hi sLim then backPc.toUSize
+        else pc + 1 + 1 + 1, hi2, ?_, (st0.trans st1).trans st2, hsz2,
+      getSlotD_set_same okI1 hhi1,
+      by rw [getSlotD_set_ne okI1 hhi1 hICand.symm, h1Cand],
+      hpres2 sLim hILim.symm hLimCand, hpres2 sArr hIArr.symm hArrCand,
+      hpres2 sTbl hITbl.symm hTblCand, (fun _ h => by cases h), (fun _ h => by cases h),
+      fun s _ hI hC _ _ => hpres2 s hI hC⟩
+    by_cases hlt : getSlotD hi sIdx + 1 < getSlotD hi sLim
+    · simp [hlt, UInt32.toNat_toUSize, hBackEq]
+    · simp [hlt, hpc3]
 
 public theorem checkIndU32U8FormA3At_local {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {d : IndU32U8Desc}

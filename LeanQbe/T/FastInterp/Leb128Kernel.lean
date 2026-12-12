@@ -30,6 +30,7 @@ namespace LeanQbe.T.FastInterp
 set_option autoImplicit false
 set_option genSizeOf false
 set_option genSizeOfSpec false
+set_option genInjectivity false
 
 public section
 
@@ -1174,107 +1175,164 @@ end
       some (r.exit, f3)
   else none
 
+end
+
 /-! ## 4. Structural IR Pattern Recognizer & Decidable Validator -/
 
-/-- Match a buffer-end branch (`jeq sPtr sEnd failPc` or `juge sPtr sEnd failPc`) at `off`,
-returning `(sPtr, sEnd, ptrCmpGe, failOff)`. -/
-def matchPtrEndBranch? (fnEntry sliceSize : Nat) (ins : Instr) :
+private inductive LebOp where
+  | jeq (a b : Slot) (t : UInt32)
+  | juge (a b : Slot) (t : UInt32)
+  | ld1 (d a : Slot) (m : UInt64)
+  | addI (d a : Slot) (k m : UInt64)
+  | andI (d a : Slot) (imm : UInt64)
+  | shlM (d a s : Slot) (n : UInt8) (m : UInt64)
+  | or_ (d a b : Slot)
+  | jtst (a : Slot) (imm : UInt64) (t : UInt32)
+  | jntst (a : Slot) (imm : UInt64) (t : UInt32)
+  | cmpI (c : UInt8) (d a : Slot) (imm : UInt64) (sh : UInt8)
+  | jnz (c : Slot) (t : UInt32)
+  | jeqI (a : Slot) (imm : UInt64) (t : UInt32)
+  | movI (d : Slot) (imm : UInt64)
+  | jmp (t : UInt32)
+
+@[inline] private def classifyLebOp? : Option Instr → Option LebOp
+  | some (.jeq a b t) => some (.jeq a b t)
+  | some (.juge a b t) => some (.juge a b t)
+  | some (.ld1 d a m) => some (.ld1 d a m)
+  | some (.addI d a k m) => some (.addI d a k m)
+  | some (.andI d a imm) => some (.andI d a imm)
+  | some (.shlM d a s n m) => some (.shlM d a s n m)
+  | some (.or d a b) => some (.or_ d a b)
+  | some (.jtst a imm t) => some (.jtst a imm t)
+  | some (.jntst a imm t) => some (.jntst a imm t)
+  | some (.cmpI c d a imm sh) => some (.cmpI c d a imm sh)
+  | some (.jnz c t) => some (.jnz c t)
+  | some (.jeqI a imm t) => some (.jeqI a imm t)
+  | some (.movI d imm) => some (.movI d imm)
+  | some (.jmp t) => some (.jmp t)
+  | _ => none
+
+@[inline] private def lebPtrEnd (fnEntry sliceSize : Nat) (o : Option Instr) :
     Option (Slot × Slot × Bool × Nat) :=
-  match ins with
-  | .jeq sPtr sEnd failPc =>
-    if fnEntry ≤ failPc.toNat then
-      let failOff := failPc.toNat - fnEntry
-      if failOff < sliceSize then some (sPtr, sEnd, false, failOff) else none
+  match classifyLebOp? o with
+  | some (.jeq sPtr sEnd failPc) =>
+    if fnEntry ≤ failPc.toNat && failPc.toNat - fnEntry < sliceSize then
+      some (sPtr, sEnd, false, failPc.toNat - fnEntry)
     else none
-  | .juge sPtr sEnd failPc =>
-    if fnEntry ≤ failPc.toNat then
-      let failOff := failPc.toNat - fnEntry
-      if failOff < sliceSize then some (sPtr, sEnd, true, failOff) else none
+  | some (.juge sPtr sEnd failPc) =>
+    if fnEntry ≤ failPc.toNat && failPc.toNat - fnEntry < sliceSize then
+      some (sPtr, sEnd, true, failPc.toNat - fnEntry)
     else none
   | _ => none
 
-/-- Match the 5-instruction LEB128 byte-load & shift-accumulate core starting at `off`:
-```
-[off+0] ld1 sByte sPtr 255
-[off+1] addI sPtr sPtr 1 0xffffffffffffffff
-[off+2] andI sLo sByte 127
-[off+3] shlM sLo sLo sSh 64 0xffffffffffffffff
-[off+4] or sAcc sAcc sLo   (or `or sAcc sLo sAcc`)
-```
-Returns `(sPtr, sAcc, sSh, sByte, sLo)`. -/
-def matchLeb128Core? (slice : Array Instr) (off : Nat) :
-    Option (Slot × Slot × Slot × Slot × Slot) :=
-  match slice[off]?, slice[off + 1]?, slice[off + 2]?, slice[off + 3]?, slice[off + 4]? with
-  | some (.ld1 sByte sPtr 0xff),
-    some (.addI sPtr' sPtr'' 1 0xffffffffffffffff),
-    some (.andI sLo sByte' 0x7f),
-    some (.shlM sLo' sLo'' sSh 64 0xffffffffffffffff),
-    some (.or sAcc sA sB) =>
-    if sPtr' == sPtr && sPtr'' == sPtr && sByte' == sByte &&
-        sLo' == sLo && sLo'' == sLo &&
-        ((sA == sAcc && sB == sLo) || (sA == sLo && sB == sAcc)) then
-      some (sPtr, sAcc, sSh, sByte, sLo)
-    else none
-  | _, _, _, _, _ => none
+@[inline] private def lebLd1 (o : Option Instr) : Option (Slot × Slot) :=
+  match classifyLebOp? o with
+  | some (.ld1 d a m) => if m == 0xff then some (d, a) else none | _ => none
+@[inline] private def lebAddI64 (imm0 : UInt64) (o : Option Instr) : Option (Slot × Slot) :=
+  match classifyLebOp? o with
+  | some (.addI d a k m) =>
+    if k == imm0 && m == 0xffffffffffffffff then some (d, a) else none
+  | _ => none
+@[inline] private def lebAndI7f (o : Option Instr) : Option (Slot × Slot) :=
+  match classifyLebOp? o with
+  | some (.andI d a imm) => if imm == 0x7f then some (d, a) else none | _ => none
+@[inline] private def lebShlM64 (o : Option Instr) : Option (Slot × Slot × Slot) :=
+  match classifyLebOp? o with
+  | some (.shlM d a s n m) =>
+    if n == 64 && m == 0xffffffffffffffff then some (d, a, s) else none
+  | _ => none
+@[inline] private def lebOr (o : Option Instr) : Option (Slot × Slot × Slot) :=
+  match classifyLebOp? o with | some (.or_ d a b) => some (d, a, b) | _ => none
+@[inline] private def lebJtst80 (o : Option Instr) : Option (Slot × UInt32) :=
+  match classifyLebOp? o with
+  | some (.jtst a imm t) => if imm == 0x80 then some (a, t) else none | _ => none
+@[inline] private def lebJntst (imm0 : UInt64) (o : Option Instr) : Option (Slot × UInt32) :=
+  match classifyLebOp? o with
+  | some (.jntst a imm t) => if imm == imm0 then some (a, t) else none | _ => none
+@[inline] private def lebCmpI2_0 (o : Option Instr) : Option (Slot × Slot × UInt64) :=
+  match classifyLebOp? o with
+  | some (.cmpI c d a imm sh) =>
+    if c == 2 && sh == 0 then some (d, a, imm) else none
+  | _ => none
+@[inline] private def lebJnz (o : Option Instr) : Option (Slot × UInt32) :=
+  match classifyLebOp? o with | some (.jnz c t) => some (c, t) | _ => none
+@[inline] private def lebJeqI0 (o : Option Instr) : Option (Slot × UInt32) :=
+  match classifyLebOp? o with
+  | some (.jeqI a imm t) => if imm == 0 then some (a, t) else none | _ => none
+@[inline] private def lebMovI (imm0 : UInt64) (o : Option Instr) : Option Slot :=
+  match classifyLebOp? o with
+  | some (.movI d imm) => if imm == imm0 then some d else none | _ => none
+@[inline] private def lebJmp (o : Option Instr) : Option UInt32 :=
+  match classifyLebOp? o with | some (.jmp t) => some t | _ => none
 
-/-- Match an optional standard 7-instruction SLEB128 sign-extension tail at `loopDoneOff`:
-```
-[0] jntst sByte 64 doneOff
-[1] addI sSh sSh 7 0xffffffffffffffff
-[2] cmpI 2 sTmp sSh 64 0
-[3] jeqI sTmp 0 doneOff
-[4] movI sLo 0xffffffffffffffff
-[5] shlM sLo sLo sSh 64 0xffffffffffffffff
-[6] or sAcc sAcc sLo   (or `or sAcc sLo sAcc`)
--- fallthrough [7] == doneOff
-``` -/
-def matchSleb128Tail? (fnEntry : Nat) (slice : Array Instr) (loopDoneOff : Nat)
+private def matchLeb128Core? (slice : Array Instr) (off : Nat) :
+    Option (Slot × Slot × Slot × Slot × Slot) :=
+  match lebLd1 slice[off]? with
+  | some (sByte, sPtr) =>
+    match lebAddI64 1 slice[off + 1]? with
+    | some (sPtr', sPtr'') =>
+      match lebAndI7f slice[off + 2]? with
+      | some (sLo, sByte') =>
+        match lebShlM64 slice[off + 3]? with
+        | some (sLo', sLo'', sSh) =>
+          match lebOr slice[off + 4]? with
+          | some (sAcc, sA, sB) =>
+            if sPtr' == sPtr && sPtr'' == sPtr && sByte' == sByte &&
+                sLo' == sLo && sLo'' == sLo &&
+                ((sA == sAcc && sB == sLo) || (sA == sLo && sB == sAcc)) then
+              some (sPtr, sAcc, sSh, sByte, sLo)
+            else none
+          | none => none
+        | none => none
+      | none => none
+    | none => none
+  | none => none
+
+private def matchSleb128Tail? (fnEntry : Nat) (slice : Array Instr) (loopDoneOff : Nat)
     (sAcc sSh sByte sLo sTmp : Slot) : Option Nat :=
   let doneOff := loopDoneOff + 7
   if doneOff < slice.size then
-    match slice[loopDoneOff]? with
-    | some (.jntst sB0 0x40 donePc0) =>
+    match lebJntst 0x40 slice[loopDoneOff]? with
+    | some (sB0, donePc0) =>
       if sB0 == sByte && fnEntry ≤ donePc0.toNat && donePc0.toNat - fnEntry == doneOff then
-        match slice[loopDoneOff + 1]? with
-        | some (.addI sSh1 sSh2 7 0xffffffffffffffff) =>
+        match lebAddI64 7 slice[loopDoneOff + 1]? with
+        | some (sSh1, sSh2) =>
           if sSh1 == sSh && sSh2 == sSh then
-            match slice[loopDoneOff + 2]? with
-            | some (.cmpI 2 sT0 sSh3 64 0) =>
-              if sT0 == sTmp && sSh3 == sSh then
-                match slice[loopDoneOff + 3]? with
-                | some (.jeqI sT1 0 donePc1) =>
+            match lebCmpI2_0 slice[loopDoneOff + 2]? with
+            | some (sT0, sSh3, imm64) =>
+              if sT0 == sTmp && sSh3 == sSh && imm64 == 64 then
+                match lebJeqI0 slice[loopDoneOff + 3]? with
+                | some (sT1, donePc1) =>
                   if sT1 == sTmp && fnEntry ≤ donePc1.toNat &&
                       donePc1.toNat - fnEntry == doneOff then
-                    match slice[loopDoneOff + 4]? with
-                    | some (.movI sL0 0xffffffffffffffff) =>
+                    match lebMovI 0xffffffffffffffff slice[loopDoneOff + 4]? with
+                    | some sL0 =>
                       if sL0 == sLo then
-                        match slice[loopDoneOff + 5]? with
-                        | some (.shlM sL1 sL2 sSh4 64 0xffffffffffffffff) =>
+                        match lebShlM64 slice[loopDoneOff + 5]? with
+                        | some (sL1, sL2, sSh4) =>
                           if sL1 == sLo && sL2 == sLo && sSh4 == sSh then
-                            match slice[loopDoneOff + 6]? with
-                            | some (.or sA0 sX sY) =>
+                            match lebOr slice[loopDoneOff + 6]? with
+                            | some (sA0, sX, sY) =>
                               if sA0 == sAcc &&
                                   ((sX == sAcc && sY == sLo) || (sX == sLo && sY == sAcc)) then
                                 some doneOff
                               else none
-                            | _ => none
+                            | none => none
                           else none
-                        | _ => none
+                        | none => none
                       else none
-                    | _ => none
+                    | none => none
                   else none
-                | _ => none
+                | none => none
               else none
-            | _ => none
+            | none => none
           else none
-        | _ => none
+        | none => none
       else none
-    | _ => none
+    | none => none
   else none
 
-/-- Check slot distinctness, slot bounds, `maxShift ≤ 70`, and exit liveness of temporary slots
-(`sByte`, `sLo`, `sTmp`) for a candidate `Leb128KernelDesc`. -/
-def validateLeb128Desc (ns : Nat) (liveIn : Array (Array Bool))
+public def validateLeb128Desc (ns : Nat) (liveIn : Array (Array Bool))
     (d : Leb128KernelDesc) : Option Leb128KernelDesc :=
   let coreDistinct :=
     d.sPtr != d.sEnd && d.sPtr != d.sAcc && d.sPtr != d.sSh &&
@@ -1299,137 +1357,121 @@ def validateLeb128Desc (ns : Nat) (liveIn : Array (Array Bool))
     some d
   else none
 
-/-- Try matching an unrotated (top-tested) LEB128 loop at offset `hdr`:
-```
-[hdr+0] jeq/juge sPtr sEnd failPc
-[hdr+1..hdr+5] LEB128 core
-[hdr+6] jntst sByte 128 loopDonePc
-[hdr+7] addI sSh sSh 7 0xffffffffffffffff
-[hdr+8] cmpI 2 sTmp sSh maxShift 0
-[hdr+9] jnz sTmp hdrPc
--- fallthrough [hdr+10] is either `failOff` directly or `jmp failPc`.
-``` -/
-def matchLeb128UnrotAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+private def matchLeb128UnrotAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (hdr : Nat) : Option Leb128KernelDesc :=
   let fnEntry := fn.entry.toNat
   let ns := fn.numSlots.toNat
-  match slice[hdr]? with
+  match lebPtrEnd fnEntry slice.size slice[hdr]? with
   | none => none
-  | some ins0 =>
-    match matchPtrEndBranch? fnEntry slice.size ins0 with
+  | some (sPtr, sEnd, ptrCmpGe, failOff) =>
+    match matchLeb128Core? slice (hdr + 1) with
     | none => none
-    | some (sPtr, sEnd, ptrCmpGe, failOff) =>
-      match matchLeb128Core? slice (hdr + 1) with
-      | none => none
-      | some (sPtr', sAcc, sSh, sByte, sLo) =>
-        if sPtr' != sPtr then none
-        else
-          match slice[hdr + 6]?, slice[hdr + 7]?, slice[hdr + 8]?, slice[hdr + 9]? with
-          | some (.jntst sB' 0x80 donePc),
-            some (.addI sSh1 sSh2 7 0xffffffffffffffff),
-            some (.cmpI 2 sTmp sSh3 maxShift 0),
-            some (.jnz sTmp' backPc) =>
-            if sB' == sByte && sSh1 == sSh && sSh2 == sSh && sSh3 == sSh && sTmp' == sTmp &&
-                fnEntry ≤ donePc.toNat && fnEntry ≤ backPc.toNat &&
-                backPc.toNat - fnEntry == hdr then
-              let loopDoneOff := donePc.toNat - fnEntry
-              let overflowOk : Bool :=
-                if hdr + 10 == failOff then true
-                else match slice[hdr + 10]? with
-                  | some (.jmp ovPc) => fnEntry ≤ ovPc.toNat && ovPc.toNat - fnEntry == failOff
-                  | _ => false
-              if loopDoneOff < slice.size && overflowOk then
-                let (signExt, doneOff) :=
-                  match matchSleb128Tail? fnEntry slice loopDoneOff sAcc sSh sByte sLo sTmp with
-                  | some dOff =>
-                    match validateLeb128Desc ns liveIn {
+    | some (sPtr', sAcc, sSh, sByte, sLo) =>
+      if sPtr' != sPtr then none
+      else
+        match lebJntst 0x80 slice[hdr + 6]? with
+        | some (sB', donePc) =>
+          match lebAddI64 7 slice[hdr + 7]? with
+          | some (sSh1, sSh2) =>
+            match lebCmpI2_0 slice[hdr + 8]? with
+            | some (sTmp, sSh3, maxShift) =>
+              match lebJnz slice[hdr + 9]? with
+              | some (sTmp', backPc) =>
+                if sB' == sByte && sSh1 == sSh && sSh2 == sSh && sSh3 == sSh && sTmp' == sTmp &&
+                    fnEntry ≤ donePc.toNat && fnEntry ≤ backPc.toNat &&
+                    backPc.toNat - fnEntry == hdr then
+                  let loopDoneOff := donePc.toNat - fnEntry
+                  let overflowOk : Bool :=
+                    if hdr + 10 == failOff then true
+                    else match lebJmp slice[hdr + 10]? with
+                      | some ovPc => fnEntry ≤ ovPc.toNat && ovPc.toNat - fnEntry == failOff
+                      | none => false
+                  if loopDoneOff < slice.size && overflowOk then
+                    let (signExt, doneOff) :=
+                      match matchSleb128Tail? fnEntry slice loopDoneOff sAcc sSh sByte sLo sTmp with
+                      | some dOff =>
+                        match validateLeb128Desc ns liveIn {
+                          sPtr, sEnd, sAcc, sSh, sByte, sLo, sTmp, maxShift, ptrCmpGe,
+                          isRotated := false, signExt := true,
+                          headerOff := hdr, contOff := hdr + 7, doneOff := dOff, failOff := failOff
+                        } with
+                        | some _ => (true, dOff)
+                        | none => (false, loopDoneOff)
+                      | none => (false, loopDoneOff)
+                    validateLeb128Desc ns liveIn {
                       sPtr, sEnd, sAcc, sSh, sByte, sLo, sTmp, maxShift, ptrCmpGe,
-                      isRotated := false, signExt := true,
-                      headerOff := hdr, contOff := hdr + 7, doneOff := dOff, failOff := failOff
-                    } with
-                    | some _ => (true, dOff)
-                    | none => (false, loopDoneOff)
-                  | none => (false, loopDoneOff)
-                validateLeb128Desc ns liveIn {
-                  sPtr, sEnd, sAcc, sSh, sByte, sLo, sTmp, maxShift, ptrCmpGe,
-                  isRotated := false, signExt := signExt,
-                  headerOff := hdr, contOff := hdr + 7, doneOff := doneOff, failOff := failOff
-                }
-              else none
-            else none
-          | _, _, _, _ => none
+                      isRotated := false, signExt := signExt,
+                      headerOff := hdr, contOff := hdr + 7, doneOff := doneOff, failOff := failOff
+                    }
+                  else none
+                else none
+              | none => none
+            | none => none
+          | none => none
+        | none => none
 
-/-- Try matching a rotated (do-while / `IrPrepass`) LEB128 loop at offset `hdr`:
-```
-[hdr+0..hdr+4] LEB128 core
-[hdr+5] jtst sByte 128 contPc
--- fallthrough [hdr+6] is loopDoneOff
-...
-[cont+0] addI sSh sSh 7 0xffffffffffffffff
-[cont+1] cmpI 2 sTmp sSh maxShift 0
-[cont+2] jeqI sTmp 0 failPc
-[cont+3] jeq/juge sPtr sEnd failPc
-[cont+4] jmp hdrPc
-``` -/
-def matchLeb128RotAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+private def matchLeb128RotAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (hdr : Nat) : Option Leb128KernelDesc :=
   let fnEntry := fn.entry.toNat
   let ns := fn.numSlots.toNat
   match matchLeb128Core? slice hdr with
   | none => none
   | some (sPtr, sAcc, sSh, sByte, sLo) =>
-    match slice[hdr + 5]? with
-    | some (.jtst sB' 0x80 contPc) =>
+    match lebJtst80 slice[hdr + 5]? with
+    | some (sB', contPc) =>
       if sB' == sByte && fnEntry ≤ contPc.toNat then
         let contOff := contPc.toNat - fnEntry
         let loopDoneOff := hdr + 6
         if contOff < slice.size && loopDoneOff < slice.size then
-          match slice[contOff]?, slice[contOff + 1]?, slice[contOff + 2]?,
-                slice[contOff + 3]?, slice[contOff + 4]? with
-          | some (.addI sSh1 sSh2 7 0xffffffffffffffff),
-            some (.cmpI 2 sTmp sSh3 maxShift 0),
-            some (.jeqI sTmp' 0 failPc0),
-            some insEnd,
-            some (.jmp backPc) =>
-            match matchPtrEndBranch? fnEntry slice.size insEnd with
+          match lebAddI64 7 slice[contOff]? with
+          | some (sSh1, sSh2) =>
+            match lebCmpI2_0 slice[contOff + 1]? with
+            | some (sTmp, sSh3, maxShift) =>
+              match lebJeqI0 slice[contOff + 2]? with
+              | some (sTmp', failPc0) =>
+                match lebPtrEnd fnEntry slice.size slice[contOff + 3]? with
+                | some (sPtr', sEnd, ptrCmpGe, failOff) =>
+                  match lebJmp slice[contOff + 4]? with
+                  | some backPc =>
+                    if sSh1 == sSh && sSh2 == sSh && sSh3 == sSh && sTmp' == sTmp &&
+                        sPtr' == sPtr &&
+                        fnEntry ≤ failPc0.toNat && failPc0.toNat - fnEntry == failOff &&
+                        fnEntry ≤ backPc.toNat && backPc.toNat - fnEntry == hdr then
+                      let (signExt, doneOff) :=
+                        match matchSleb128Tail? fnEntry slice loopDoneOff sAcc sSh sByte sLo
+                            sTmp with
+                        | some dOff =>
+                          match validateLeb128Desc ns liveIn {
+                            sPtr, sEnd, sAcc, sSh, sByte, sLo, sTmp, maxShift, ptrCmpGe,
+                            isRotated := true, signExt := true,
+                            headerOff := hdr, contOff := contOff, doneOff := dOff,
+                            failOff := failOff
+                          } with
+                          | some _ => (true, dOff)
+                          | none => (false, loopDoneOff)
+                        | none => (false, loopDoneOff)
+                      validateLeb128Desc ns liveIn {
+                        sPtr, sEnd, sAcc, sSh, sByte, sLo, sTmp, maxShift, ptrCmpGe,
+                        isRotated := true, signExt := signExt,
+                        headerOff := hdr, contOff := contOff, doneOff := doneOff, failOff := failOff
+                      }
+                    else none
+                  | none => none
+                | none => none
+              | none => none
             | none => none
-            | some (sPtr', sEnd, ptrCmpGe, failOff) =>
-              if sSh1 == sSh && sSh2 == sSh && sSh3 == sSh && sTmp' == sTmp &&
-                  sPtr' == sPtr &&
-                  fnEntry ≤ failPc0.toNat && failPc0.toNat - fnEntry == failOff &&
-                  fnEntry ≤ backPc.toNat && backPc.toNat - fnEntry == hdr then
-                let (signExt, doneOff) :=
-                  match matchSleb128Tail? fnEntry slice loopDoneOff sAcc sSh sByte sLo sTmp with
-                  | some dOff =>
-                    match validateLeb128Desc ns liveIn {
-                      sPtr, sEnd, sAcc, sSh, sByte, sLo, sTmp, maxShift, ptrCmpGe,
-                      isRotated := true, signExt := true,
-                      headerOff := hdr, contOff := contOff, doneOff := dOff, failOff := failOff
-                    } with
-                    | some _ => (true, dOff)
-                    | none => (false, loopDoneOff)
-                  | none => (false, loopDoneOff)
-                validateLeb128Desc ns liveIn {
-                  sPtr, sEnd, sAcc, sSh, sByte, sLo, sTmp, maxShift, ptrCmpGe,
-                  isRotated := true, signExt := signExt,
-                  headerOff := hdr, contOff := contOff, doneOff := doneOff, failOff := failOff
-                }
-              else none
-          | _, _, _, _, _ => none
+          | none => none
         else none
       else none
-    | _ => none
+    | none => none
 
-/-- Match an unrotated or rotated LEB128 loop body directly at `loopHdr` (`zeroInit = false`). -/
-def matchLeb128LoopAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+private def matchLeb128LoopAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (loopHdr : Nat) : Option Leb128KernelDesc :=
   match matchLeb128UnrotAt fn slice liveIn loopHdr with
   | some d => some d
   | none => matchLeb128RotAt fn slice liveIn loopHdr
 
-/-- Check that no branch in `slice` jumps into `hdr + 1` and every branch targeting `hdr + 2`
-(`loopHdr`) is the loop's own backedge (`contOff + 4` if rotated, else `hdr + 11`). -/
-def leb128PrologueCfgOk (fnEntry : Nat) (slice : Array Instr) (hdr : Nat)
+public def leb128PrologueCfgOk (fnEntry : Nat) (slice : Array Instr) (hdr : Nat)
     (d0 : Leb128KernelDesc) : Bool :=
   let midPc := fnEntry + hdr + 1
   let loopPc := fnEntry + hdr + 2
@@ -1441,12 +1483,10 @@ def leb128PrologueCfgOk (fnEntry : Nat) (slice : Array Instr) (hdr : Nat)
       let tn := t.toNat
       tn != midPc && (tn != loopPc || k == backOff)
 
-/-- Try matching a 2-instruction `[movI s1, 0; movI s2, 0]` zero-init prologue (`{s1, s2} =
-{sSh, sAcc}`) at `hdr` immediately preceding a valid LEB128 loop at `hdr + 2`. -/
-def matchLeb128ZeroInitAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+private def matchLeb128ZeroInitAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (hdr : Nat) : Option Leb128KernelDesc :=
-  match slice[hdr]?, slice[hdr + 1]? with
-  | some (.movI s1 0), some (.movI s2 0) =>
+  match lebMovI 0 slice[hdr]?, lebMovI 0 slice[hdr + 1]? with
+  | some s1, some s2 =>
     match matchLeb128LoopAt fn slice liveIn (hdr + 2) with
     | none => none
     | some d0 =>
@@ -1459,7 +1499,7 @@ def matchLeb128ZeroInitAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (A
 /-- Decidable recognizer & validator for a candidate LEB128 varint loop at offset `hdr` inside `fn`
 (supports both unrotated top-tested loops and rotated do-while loops, absorbing a preceding
 `[movI sh, 0; movI acc, 0]` zero-init prologue when present). -/
-def checkLeb128KernelAt (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
+public def checkLeb128KernelAt (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
     (liveIn : Array (Array Bool)) (hdr : Nat) : Option Leb128KernelDesc :=
   let _ := fns
   let ns := fn.numSlots.toNat
@@ -1471,7 +1511,419 @@ def checkLeb128KernelAt (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
       if 2 ≤ hdr && (matchLeb128ZeroInitAt fn slice liveIn (hdr - 2)).isSome then none
       else matchLeb128LoopAt fn slice liveIn hdr
 
-end
+/-! ### 4b. Structural Unpack Contracts for `checkLeb128KernelAt` -/
+
+public structure LebValProps (ns : Nat) (liveIn : Array (Array Bool))
+    (d : Leb128KernelDesc) : Prop where
+  (ptrEnd : d.sPtr ≠ d.sEnd) (ptrAcc : d.sPtr ≠ d.sAcc) (ptrSh : d.sPtr ≠ d.sSh)
+  (endAcc : d.sEnd ≠ d.sAcc) (endSh : d.sEnd ≠ d.sSh) (accSh : d.sAcc ≠ d.sSh)
+  (bytePtr : d.sByte ≠ d.sPtr) (byteEnd : d.sByte ≠ d.sEnd)
+  (byteAcc : d.sByte ≠ d.sAcc) (byteSh : d.sByte ≠ d.sSh)
+  (loPtr : d.sLo ≠ d.sPtr) (loEnd : d.sLo ≠ d.sEnd) (loAcc : d.sLo ≠ d.sAcc)
+  (loSh : d.sLo ≠ d.sSh) (loByte : d.sLo ≠ d.sByte)
+  (tmpPtr : d.sTmp ≠ d.sPtr) (tmpEnd : d.sTmp ≠ d.sEnd)
+  (tmpAcc : d.sTmp ≠ d.sAcc) (tmpSh : d.sTmp ≠ d.sSh)
+  (ptrLt : d.sPtr.toNat < ns) (endLt : d.sEnd.toNat < ns) (accLt : d.sAcc.toNat < ns)
+  (shLt : d.sSh.toNat < ns) (byteLt : d.sByte.toNat < ns) (loLt : d.sLo.toNat < ns)
+  (tmpLt : d.sTmp.toNat < ns) (maxPos : 0 < d.maxShift) (maxLe : d.maxShift ≤ 70)
+  (doneSz : (liveIn.getD d.doneOff #[]).size = ns)
+  (doneDeadB : (liveIn.getD d.doneOff #[]).getD d.sByte.toNat false = false)
+  (doneDeadL : (liveIn.getD d.doneOff #[]).getD d.sLo.toNat false = false)
+  (doneDeadT : (liveIn.getD d.doneOff #[]).getD d.sTmp.toNat false = false)
+  (failSz : (liveIn.getD d.failOff #[]).size = ns)
+  (failDeadB : (liveIn.getD d.failOff #[]).getD d.sByte.toNat false = false)
+  (failDeadL : (liveIn.getD d.failOff #[]).getD d.sLo.toNat false = false)
+  (failDeadT : (liveIn.getD d.failOff #[]).getD d.sTmp.toNat false = false)
+
+@[expose] public def LebPtrEndSpec (fnEntry sliceSz off failOff : Nat) (slice : Array Instr)
+    (sPtr sEnd : Slot) (ptrCmpGe : Bool) : Prop :=
+  failOff < sliceSz ∧ ∃ failPc,
+    slice[off]? = some (if ptrCmpGe then .juge sPtr sEnd failPc else .jeq sPtr sEnd failPc) ∧
+    fnEntry ≤ failPc.toNat ∧ failPc.toNat - fnEntry = failOff
+
+@[expose] public def LebCoreSpec (slice : Array Instr) (off : Nat)
+    (sPtr sAcc sSh sByte sLo : Slot) : Prop :=
+  slice[off]? = some (.ld1 sByte sPtr 0xff) ∧
+  slice[off + 1]? = some (.addI sPtr sPtr 1 0xffffffffffffffff) ∧
+  slice[off + 2]? = some (.andI sLo sByte 0x7f) ∧
+  slice[off + 3]? = some (.shlM sLo sLo sSh 64 0xffffffffffffffff) ∧
+  (slice[off + 4]? = some (.or sAcc sAcc sLo) ∨ slice[off + 4]? = some (.or sAcc sLo sAcc))
+
+@[expose] public def LebSlebTailSpec (fnEntry : Nat) (slice : Array Instr)
+    (loopDoneOff doneOff : Nat)
+    (sAcc sSh sByte sLo sTmp : Slot) : Prop :=
+  doneOff = loopDoneOff + 7 ∧ doneOff < slice.size ∧
+  (∃ donePc0, slice[loopDoneOff]? = some (.jntst sByte 0x40 donePc0) ∧
+    fnEntry ≤ donePc0.toNat ∧ donePc0.toNat - fnEntry = doneOff) ∧
+  slice[loopDoneOff + 1]? = some (.addI sSh sSh 7 0xffffffffffffffff) ∧
+  slice[loopDoneOff + 2]? = some (.cmpI 2 sTmp sSh 64 0) ∧
+  (∃ donePc1, slice[loopDoneOff + 3]? = some (.jeqI sTmp 0 donePc1) ∧
+    fnEntry ≤ donePc1.toNat ∧ donePc1.toNat - fnEntry = doneOff) ∧
+  slice[loopDoneOff + 4]? = some (.movI sLo 0xffffffffffffffff) ∧
+  slice[loopDoneOff + 5]? = some (.shlM sLo sLo sSh 64 0xffffffffffffffff) ∧
+  (slice[loopDoneOff + 6]? = some (.or sAcc sAcc sLo) ∨
+    slice[loopDoneOff + 6]? = some (.or sAcc sLo sAcc))
+
+public structure LebUnrotSpec (fnEntry : Nat) (slice : Array Instr)
+    (d : Leb128KernelDesc) (loopDoneOff : Nat) : Prop where
+  endBr : LebPtrEndSpec fnEntry slice.size d.headerOff d.failOff slice d.sPtr d.sEnd d.ptrCmpGe
+  core : LebCoreSpec slice (d.headerOff + 1) d.sPtr d.sAcc d.sSh d.sByte d.sLo
+  jntst : ∃ donePc, slice[d.headerOff + 6]? = some (.jntst d.sByte 0x80 donePc) ∧
+    fnEntry ≤ donePc.toNat ∧ donePc.toNat - fnEntry = loopDoneOff
+  addSh : slice[d.headerOff + 7]? = some (.addI d.sSh d.sSh 7 0xffffffffffffffff)
+  cmpSh : slice[d.headerOff + 8]? = some (.cmpI 2 d.sTmp d.sSh d.maxShift 0)
+  jnzBack : ∃ backPc, slice[d.headerOff + 9]? = some (.jnz d.sTmp backPc) ∧
+    fnEntry ≤ backPc.toNat ∧ backPc.toNat - fnEntry = d.headerOff
+  ovFail : d.headerOff + 10 = d.failOff ∨
+    ∃ ovPc, slice[d.headerOff + 10]? = some (.jmp ovPc) ∧
+      fnEntry ≤ ovPc.toNat ∧ ovPc.toNat - fnEntry = d.failOff
+  doneLt : loopDoneOff < slice.size
+  failLt : d.failOff < slice.size
+  hdrEndLt : d.headerOff + 9 < slice.size
+  tailOk : (d.signExt = false ∧ d.doneOff = loopDoneOff) ∨
+    (d.signExt = true ∧
+      LebSlebTailSpec fnEntry slice loopDoneOff d.doneOff d.sAcc d.sSh d.sByte d.sLo d.sTmp)
+
+public structure LebRotSpec (fnEntry : Nat) (slice : Array Instr)
+    (d : Leb128KernelDesc) (loopDoneOff : Nat) : Prop where
+  core : LebCoreSpec slice d.headerOff d.sPtr d.sAcc d.sSh d.sByte d.sLo
+  jtst : ∃ contPc, slice[d.headerOff + 5]? = some (.jtst d.sByte 0x80 contPc) ∧
+    fnEntry ≤ contPc.toNat ∧ contPc.toNat - fnEntry = d.contOff
+  loopDoneEq : loopDoneOff = d.headerOff + 6
+  loopDoneLt : loopDoneOff < slice.size
+  addSh : slice[d.contOff]? = some (.addI d.sSh d.sSh 7 0xffffffffffffffff)
+  cmpSh : slice[d.contOff + 1]? = some (.cmpI 2 d.sTmp d.sSh d.maxShift 0)
+  jeqFail : ∃ failPc0, slice[d.contOff + 2]? = some (.jeqI d.sTmp 0 failPc0) ∧
+    fnEntry ≤ failPc0.toNat ∧ failPc0.toNat - fnEntry = d.failOff
+  endBr : LebPtrEndSpec fnEntry slice.size (d.contOff + 3) d.failOff slice d.sPtr d.sEnd d.ptrCmpGe
+  jmpBack : ∃ backPc, slice[d.contOff + 4]? = some (.jmp backPc) ∧
+    fnEntry ≤ backPc.toNat ∧ backPc.toNat - fnEntry = d.headerOff
+  contEndLt : d.contOff + 4 < slice.size
+  tailOk : (d.signExt = false ∧ d.doneOff = loopDoneOff) ∨
+    (d.signExt = true ∧
+      LebSlebTailSpec fnEntry slice loopDoneOff d.doneOff d.sAcc d.sSh d.sByte d.sLo d.sTmp)
+
+section UnpackLemmas
+private theorem l_ite_some {c : Bool} {α : Type} {x y : α}
+    (h : (if c then some x else none) = some y) : c = true ∧ x = y := by
+  cases c with | false => cases h | true => exact ⟨rfl, Option.some.inj h⟩
+private theorem l_ite_bind {c : Bool} {α : Type} {t : Option α} {d : α}
+    (h : (if c then t else none) = some d) : c = true ∧ t = some d := by
+  cases c with | false => cases h | true => exact ⟨rfl, h⟩
+private theorem l_ite_none {c : Bool} {α : Type} {t : Option α} {d : α}
+    (h : (if c then none else t) = some d) : c = false ∧ t = some d := by
+  cases c with | true => cases h | false => exact ⟨rfl, h⟩
+
+private def LebOp.toInstr : LebOp → Instr
+  | .jeq a b t => .jeq a b t
+  | .juge a b t => .juge a b t
+  | .ld1 d a m => .ld1 d a m
+  | .addI d a k m => .addI d a k m
+  | .andI d a imm => .andI d a imm
+  | .shlM d a s n m => .shlM d a s n m
+  | .or_ d a b => .or d a b
+  | .jtst a imm t => .jtst a imm t
+  | .jntst a imm t => .jntst a imm t
+  | .cmpI c d a imm sh => .cmpI c d a imm sh
+  | .jnz c t => .jnz c t
+  | .jeqI a imm t => .jeqI a imm t
+  | .movI d imm => .movI d imm
+  | .jmp t => .jmp t
+
+private theorem classifyLebOp?_eq {o : Option Instr} {op : LebOp}
+    (h : classifyLebOp? o = some op) : o = some op.toInstr := by
+  rcases o with _ | ins; · cases h
+  cases ins <;> cases h <;> rfl
+
+private theorem lebPtrEnd_eq {fnE sz off : Nat} {slice : Array Instr} {p e : Slot} {ge : Bool}
+    {fOff : Nat} (h : lebPtrEnd fnE sz slice[off]? = some (p, e, ge, fOff)) :
+    LebPtrEndSpec fnE sz off fOff slice p e ge := by
+  unfold lebPtrEnd at h
+  rcases ho : classifyLebOp? slice[off]? with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> try cases h
+  case jeq sP sE failPc =>
+    obtain ⟨hc, hq⟩ := l_ite_some h; obtain ⟨rfl, rfl, rfl, rfl⟩ := hq
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    exact ⟨hc.2, failPc, classifyLebOp?_eq ho, hc.1, rfl⟩
+  case juge sP sE failPc =>
+    obtain ⟨hc, hq⟩ := l_ite_some h; obtain ⟨rfl, rfl, rfl, rfl⟩ := hq
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    exact ⟨hc.2, failPc, classifyLebOp?_eq ho, hc.1, rfl⟩
+
+private theorem lebLd1_eq {o : Option Instr} {d a} (h : lebLd1 o = some (d, a)) :
+    o = some (.ld1 d a 0xff) := by
+  unfold lebLd1 at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> try cases h
+  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
+
+private theorem lebAddI64_eq {imm0 : UInt64} {o : Option Instr} {d a}
+    (h : lebAddI64 imm0 o = some (d, a)) : o = some (.addI d a imm0 0xffffffffffffffff) := by
+  unfold lebAddI64 at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> try cases h
+  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  rw [← hc.1, ← hc.2]; exact classifyLebOp?_eq ho
+
+private theorem lebAndI7f_eq {o : Option Instr} {d a} (h : lebAndI7f o = some (d, a)) :
+    o = some (.andI d a 0x7f) := by
+  unfold lebAndI7f at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> try cases h
+  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
+
+private theorem lebShlM64_eq {o : Option Instr} {d a s} (h : lebShlM64 o = some (d, a, s)) :
+    o = some (.shlM d a s 64 0xffffffffffffffff) := by
+  unfold lebShlM64 at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> try cases h
+  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  rw [← hc.1, ← hc.2]; exact classifyLebOp?_eq ho
+
+private theorem lebOr_eq {o : Option Instr} {d a b} (h : lebOr o = some (d, a, b)) :
+    o = some (.or d a b) := by
+  unfold lebOr at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> cases h; exact classifyLebOp?_eq ho
+
+private theorem lebJtst80_eq {o : Option Instr} {a t} (h : lebJtst80 o = some (a, t)) :
+    o = some (.jtst a 0x80 t) := by
+  unfold lebJtst80 at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> try cases h
+  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
+
+private theorem lebJntst_eq {imm0 : UInt64} {o : Option Instr} {a t}
+    (h : lebJntst imm0 o = some (a, t)) : o = some (.jntst a imm0 t) := by
+  unfold lebJntst at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> try cases h
+  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
+
+private theorem lebCmpI2_0_eq {o : Option Instr} {d a imm}
+    (h : lebCmpI2_0 o = some (d, a, imm)) : o = some (.cmpI 2 d a imm 0) := by
+  unfold lebCmpI2_0 at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> try cases h
+  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  rw [← hc.1, ← hc.2]; exact classifyLebOp?_eq ho
+
+private theorem lebJnz_eq {o : Option Instr} {c t} (h : lebJnz o = some (c, t)) :
+    o = some (.jnz c t) := by
+  unfold lebJnz at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> cases h; exact classifyLebOp?_eq ho
+
+private theorem lebJeqI0_eq {o : Option Instr} {a t} (h : lebJeqI0 o = some (a, t)) :
+    o = some (.jeqI a 0 t) := by
+  unfold lebJeqI0 at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> try cases h
+  obtain ⟨hc, ⟨⟩⟩ := l_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
+
+private theorem lebMovI_eq {imm0 : UInt64} {o : Option Instr} {d}
+    (h : lebMovI imm0 o = some d) : o = some (.movI d imm0) := by
+  unfold lebMovI at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> try cases h
+  obtain ⟨hc, rfl⟩ := l_ite_some h; rw [← beq_iff_eq.mp hc]; exact classifyLebOp?_eq ho
+
+private theorem lebJmp_eq {o : Option Instr} {t} (h : lebJmp o = some t) :
+    o = some (.jmp t) := by
+  unfold lebJmp at h; rcases ho : classifyLebOp? o with _ | op <;> rw [ho] at h; · cases h
+  cases op <;> cases h; exact classifyLebOp?_eq ho
+
+private theorem matchLeb128Core?_spec {slice : Array Instr} {off : Nat}
+    {sPtr sAcc sSh sByte sLo : Slot}
+    (h : matchLeb128Core? slice off = some (sPtr, sAcc, sSh, sByte, sLo)) :
+    LebCoreSpec slice off sPtr sAcc sSh sByte sLo := by
+  unfold matchLeb128Core? at h
+  rcases h0 : lebLd1 slice[off]? with _ | ⟨sB, sP⟩ <;> rw [h0] at h; · cases h
+  rcases h1 : lebAddI64 1 slice[off + 1]? with _ | ⟨sP1, sP2⟩ <;> rw [h1] at h; · cases h
+  rcases h2 : lebAndI7f slice[off + 2]? with _ | ⟨sL, sB1⟩ <;> rw [h2] at h; · cases h
+  rcases h3 : lebShlM64 slice[off + 3]? with _ | ⟨sL1, sL2, sS⟩ <;> rw [h3] at h; · cases h
+  rcases h4 : lebOr slice[off + 4]? with _ | ⟨sA, sX, sY⟩ <;> rw [h4] at h; · cases h
+  dsimp only at h; obtain ⟨hc, hq⟩ := l_ite_some h
+  obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := hq
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
+  obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩⟩ := hc
+  · exact ⟨lebLd1_eq h0, lebAddI64_eq h1, lebAndI7f_eq h2, lebShlM64_eq h3, Or.inl (lebOr_eq h4)⟩
+  · exact ⟨lebLd1_eq h0, lebAddI64_eq h1, lebAndI7f_eq h2, lebShlM64_eq h3, Or.inr (lebOr_eq h4)⟩
+
+private theorem matchSleb128Tail?_spec {fnEntry : Nat} {slice : Array Instr}
+    {loopDoneOff doneOff : Nat} {sAcc sSh sByte sLo sTmp : Slot}
+    (h : matchSleb128Tail? fnEntry slice loopDoneOff sAcc sSh sByte sLo sTmp = some doneOff) :
+    LebSlebTailSpec fnEntry slice loopDoneOff doneOff sAcc sSh sByte sLo sTmp := by
+  unfold matchSleb128Tail? at h
+  by_cases hlt : loopDoneOff + 7 < slice.size; rotate_left
+  · rw [ite_eq_right hlt] at h; cases h
+  rw [ite_eq_left hlt] at h
+  rcases h0 : lebJntst 0x40 slice[loopDoneOff]? with _ | ⟨sB0, dPc0⟩ <;> rw [h0] at h; · cases h
+  dsimp only at h; obtain ⟨c0, h⟩ := l_ite_bind h
+  rcases h1 : lebAddI64 7 slice[loopDoneOff + 1]? with _ | ⟨sS1, sS2⟩ <;> rw [h1] at h; · cases h
+  dsimp only at h; obtain ⟨c1, h⟩ := l_ite_bind h
+  rcases h2 : lebCmpI2_0 slice[loopDoneOff + 2]? with _ | ⟨sT0, sS3, i64⟩ <;> rw [h2] at h
+  · cases h
+  dsimp only at h; obtain ⟨c2, h⟩ := l_ite_bind h
+  rcases h3 : lebJeqI0 slice[loopDoneOff + 3]? with _ | ⟨sT1, dPc1⟩ <;> rw [h3] at h; · cases h
+  dsimp only at h; obtain ⟨c3, h⟩ := l_ite_bind h
+  rcases h4 : lebMovI 0xffffffffffffffff slice[loopDoneOff + 4]? with _ | sL0 <;> rw [h4] at h
+  · cases h
+  dsimp only at h; obtain ⟨c4, h⟩ := l_ite_bind h
+  rcases h5 : lebShlM64 slice[loopDoneOff + 5]? with _ | ⟨sL1, sL2, sS4⟩ <;> rw [h5] at h; · cases h
+  dsimp only at h; obtain ⟨c5, h⟩ := l_ite_bind h
+  rcases h6 : lebOr slice[loopDoneOff + 6]? with _ | ⟨sA0, sX, sY⟩ <;> rw [h6] at h; · cases h
+  dsimp only at h; obtain ⟨c6, rfl⟩ := l_ite_some h
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]
+    at c0 c1 c2 c3 c4 c5 c6
+  obtain ⟨⟨rfl, hle0⟩, hsub0⟩ := c0; obtain ⟨rfl, rfl⟩ := c1; obtain ⟨⟨rfl, rfl⟩, rfl⟩ := c2
+  obtain ⟨⟨rfl, hle1⟩, hsub1⟩ := c3; subst c4; obtain ⟨⟨rfl, rfl⟩, rfl⟩ := c5
+  obtain ⟨rfl, ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩⟩ := c6
+  · exact ⟨rfl, hlt, ⟨dPc0, lebJntst_eq h0, hle0, hsub0⟩, lebAddI64_eq h1, lebCmpI2_0_eq h2,
+      ⟨dPc1, lebJeqI0_eq h3, hle1, hsub1⟩, lebMovI_eq h4, lebShlM64_eq h5, Or.inl (lebOr_eq h6)⟩
+  · exact ⟨rfl, hlt, ⟨dPc0, lebJntst_eq h0, hle0, hsub0⟩, lebAddI64_eq h1, lebCmpI2_0_eq h2,
+      ⟨dPc1, lebJeqI0_eq h3, hle1, hsub1⟩, lebMovI_eq h4, lebShlM64_eq h5, Or.inr (lebOr_eq h6)⟩
+
+private theorem validateLeb128Desc_props {ns : Nat} {liveIn : Array (Array Bool)}
+    {d d' : Leb128KernelDesc} (hv : validateLeb128Desc ns liveIn d = some d') :
+    d' = d ∧ LebValProps ns liveIn d := by
+  unfold validateLeb128Desc at hv; dsimp only at hv
+  obtain ⟨hc, rfl⟩ := l_ite_some hv
+  simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, decide_eq_true_eq, beq_iff_eq] at hc
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := hc
+  exact ⟨rfl, {
+    ptrEnd := h1.1.1.1.1.1, ptrAcc := h1.1.1.1.1.2, ptrSh := h1.1.1.1.2,
+    endAcc := h1.1.1.2, endSh := h1.1.2, accSh := h1.2,
+    bytePtr := h2.1.1.1.1.1.1.1.1.1.1.1.1, byteEnd := h2.1.1.1.1.1.1.1.1.1.1.1.2,
+    byteAcc := h2.1.1.1.1.1.1.1.1.1.1.2, byteSh := h2.1.1.1.1.1.1.1.1.1.2,
+    loPtr := h2.1.1.1.1.1.1.1.1.2, loEnd := h2.1.1.1.1.1.1.1.2,
+    loAcc := h2.1.1.1.1.1.1.2, loSh := h2.1.1.1.1.1.2, loByte := h2.1.1.1.1.2,
+    tmpPtr := h2.1.1.1.2, tmpEnd := h2.1.1.2, tmpAcc := h2.1.2, tmpSh := h2.2,
+    ptrLt := h3.1.1.1.1.1.1, endLt := h3.1.1.1.1.1.2, accLt := h3.1.1.1.1.2,
+    shLt := h3.1.1.1.2, byteLt := h3.1.1.2, loLt := h3.1.2, tmpLt := h3.2,
+    maxPos := h4, maxLe := h5,
+    doneSz := h6.1.1.1, doneDeadB := h6.1.1.2, doneDeadL := h6.1.2, doneDeadT := h6.2,
+    failSz := h7.1.1.1, failDeadB := h7.1.1.2, failDeadL := h7.1.2, failDeadT := h7.2
+  }⟩
+
+private theorem lebTailPair_spec {fnEntry ns loopDoneOff : Nat} {slice : Array Instr}
+    {liveIn : Array (Array Bool)} {sAcc sSh sByte sLo sTmp : Slot}
+    (mkD : Nat → Leb128KernelDesc) :
+    let p := match matchSleb128Tail? fnEntry slice loopDoneOff sAcc sSh sByte sLo sTmp with
+      | some dOff =>
+        match validateLeb128Desc ns liveIn (mkD dOff) with
+        | some _ => (true, dOff)
+        | none => (false, loopDoneOff)
+      | none => (false, loopDoneOff)
+    (p.1 = false ∧ p.2 = loopDoneOff) ∨
+      (p.1 = true ∧ LebSlebTailSpec fnEntry slice loopDoneOff p.2 sAcc sSh sByte sLo sTmp) := by
+  cases ht : matchSleb128Tail? fnEntry slice loopDoneOff sAcc sSh sByte sLo sTmp with
+  | none => exact Or.inl ⟨rfl, rfl⟩
+  | some dOff =>
+    dsimp only
+    cases validateLeb128Desc ns liveIn (mkD dOff) with
+    | none => exact Or.inl ⟨rfl, rfl⟩
+    | some _ => exact Or.inr ⟨rfl, matchSleb128Tail?_spec ht⟩
+
+private theorem matchLeb128LoopAt_spec {fn : FnInfo} {slice : Array Instr}
+    {liveIn : Array (Array Bool)} {hdr : Nat} {d : Leb128KernelDesc}
+    (hchk : matchLeb128LoopAt fn slice liveIn hdr = some d) :
+    d.zeroInit = false ∧ d.headerOff = hdr ∧ LebValProps fn.numSlots.toNat liveIn d ∧
+    ∃ loopDoneOff,
+      (d.isRotated = false ∧ LebUnrotSpec fn.entry.toNat slice d loopDoneOff) ∨
+      (d.isRotated = true ∧ LebRotSpec fn.entry.toNat slice d loopDoneOff) := by
+  unfold matchLeb128LoopAt at hchk
+  cases hu : matchLeb128UnrotAt fn slice liveIn hdr with
+  | some d1 =>
+    rw [hu] at hchk; cases hchk
+    unfold matchLeb128UnrotAt at hu; dsimp only at hu
+    rcases he : lebPtrEnd fn.entry.toNat slice.size slice[hdr]? with _ | ⟨sPtr, sEnd, ge, failOff⟩
+      <;> rw [he] at hu; · cases hu
+    rcases hc : matchLeb128Core? slice (hdr + 1) with _ | ⟨sPtr', sAcc, sSh, sByte, sLo⟩
+      <;> rw [hc] at hu; · cases hu
+    dsimp only at hu; obtain ⟨hpeq, hu⟩ := l_ite_none hu
+    have hsP : sPtr' = sPtr := by simpa [bne] using hpeq
+    subst hsP
+    rcases h6 : lebJntst 0x80 slice[hdr + 6]? with _ | ⟨sB', donePc⟩ <;> rw [h6] at hu; · cases hu
+    rcases h7 : lebAddI64 7 slice[hdr + 7]? with _ | ⟨sS1, sS2⟩ <;> rw [h7] at hu; · cases hu
+    rcases h8 : lebCmpI2_0 slice[hdr + 8]? with _ | ⟨sTmp, sS3, maxS⟩ <;> rw [h8] at hu; · cases hu
+    rcases h9 : lebJnz slice[hdr + 9]? with _ | ⟨sT', backPc⟩ <;> rw [h9] at hu; · cases hu
+    dsimp only at hu; obtain ⟨c1, hu⟩ := l_ite_bind hu; obtain ⟨c2, hu⟩ := l_ite_bind hu
+    obtain ⟨rfl, hvp⟩ := validateLeb128Desc_props hu
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at c1 c2
+    obtain ⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, hdle⟩, hble⟩, hbsub⟩ := c1
+    have h9eq := lebJnz_eq h9
+    have hhdr9 : hdr + 9 < slice.size :=
+      Nat.lt_of_not_ge fun h => by simp [Array.getElem?_eq_none h] at h9eq
+    have hovP : hdr + 10 = failOff ∨
+        ∃ ovPc, slice[hdr + 10]? = some (.jmp ovPc) ∧
+          fn.entry.toNat ≤ ovPc.toNat ∧ ovPc.toNat - fn.entry.toNat = failOff := by
+      have hov := c2.2
+      by_cases h10 : hdr + 10 = failOff
+      · exact Or.inl h10
+      · rw [ite_eq_right h10] at hov
+        rcases hj : lebJmp slice[hdr + 10]? with _ | ovPc <;> rw [hj] at hov; · cases hov
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hov
+        exact Or.inr ⟨ovPc, lebJmp_eq hj, hov.1, hov.2⟩
+    have hpEnd := lebPtrEnd_eq he
+    exact ⟨rfl, rfl, hvp, donePc.toNat - fn.entry.toNat, Or.inl ⟨rfl,
+      hpEnd, matchLeb128Core?_spec hc, ⟨donePc, lebJntst_eq h6, hdle, rfl⟩,
+      lebAddI64_eq h7, lebCmpI2_0_eq h8, ⟨backPc, h9eq, hble, hbsub⟩,
+      hovP, c2.1, hpEnd.1, hhdr9, lebTailPair_spec _⟩⟩
+  | none =>
+    rw [hu] at hchk; unfold matchLeb128RotAt at hchk; dsimp only at hchk
+    rcases hc : matchLeb128Core? slice hdr with _ | ⟨sPtr, sAcc, sSh, sByte, sLo⟩
+      <;> rw [hc] at hchk; · cases hchk
+    rcases h5 : lebJtst80 slice[hdr + 5]? with _ | ⟨sB', contPc⟩ <;> rw [h5] at hchk; · cases hchk
+    dsimp only at hchk; obtain ⟨c1, hchk⟩ := l_ite_bind hchk; obtain ⟨c2, hchk⟩ := l_ite_bind hchk
+    let cOff := contPc.toNat - fn.entry.toNat
+    rcases k0 : lebAddI64 7 slice[cOff]? with _ | ⟨sS1, sS2⟩ <;> rw [k0] at hchk; · cases hchk
+    rcases k1 : lebCmpI2_0 slice[cOff + 1]? with _ | ⟨sTmp, sS3, maxS⟩ <;> rw [k1] at hchk
+    · cases hchk
+    rcases k2 : lebJeqI0 slice[cOff + 2]? with _ | ⟨sT', failPc0⟩ <;> rw [k2] at hchk; · cases hchk
+    rcases k3 : lebPtrEnd fn.entry.toNat slice.size slice[cOff + 3]? with
+      _ | ⟨sPtr', sEnd, ge, failOff⟩ <;> rw [k3] at hchk; · cases hchk
+    rcases k4 : lebJmp slice[cOff + 4]? with _ | backPc <;> rw [k4] at hchk; · cases hchk
+    dsimp only at hchk; obtain ⟨c3, hchk⟩ := l_ite_bind hchk
+    obtain ⟨rfl, hvp⟩ := validateLeb128Desc_props hchk
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at c1 c2 c3
+    obtain ⟨rfl, hcle⟩ := c1
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, hfle⟩, hfsub⟩, hble⟩, hbsub⟩ := c3
+    have k4eq := lebJmp_eq k4
+    have hcont4 : cOff + 4 < slice.size :=
+      Nat.lt_of_not_ge fun h => by simp [Array.getElem?_eq_none h] at k4eq
+    exact ⟨rfl, rfl, hvp, hdr + 6, Or.inr ⟨rfl,
+      matchLeb128Core?_spec hc, ⟨contPc, lebJtst80_eq h5, hcle, rfl⟩, rfl, c2.2,
+      lebAddI64_eq k0, lebCmpI2_0_eq k1, ⟨failPc0, lebJeqI0_eq k2, hfle, hfsub⟩,
+      lebPtrEnd_eq k3, ⟨backPc, k4eq, hble, hbsub⟩, hcont4, lebTailPair_spec _⟩⟩
+
+/-- Complete structural unpack theorem for `checkLeb128KernelAt` (`0` `Instr` splitters). -/
+public theorem checkLeb128KernelAt_unpack {fns : Array FnInfo} {fn : FnInfo}
+    {slice : Array Instr} {liveIn : Array (Array Bool)} {hdr : Nat} {desc : Leb128KernelDesc}
+    (hchk : checkLeb128KernelAt fns fn slice liveIn hdr = some desc) :
+    (∃ (s1 s2 : Slot) (d0 : Leb128KernelDesc) (loopDoneOff : Nat),
+      desc = { d0 with zeroInit := true, headerOff := hdr } ∧
+      d0.zeroInit = false ∧ d0.headerOff = hdr + 2 ∧
+      slice[hdr]? = some (.movI s1 0) ∧ slice[hdr + 1]? = some (.movI s2 0) ∧
+      ((s1 = d0.sSh ∧ s2 = d0.sAcc) ∨ (s1 = d0.sAcc ∧ s2 = d0.sSh)) ∧
+      LebValProps fn.numSlots.toNat liveIn d0 ∧
+      ((d0.isRotated = false ∧ LebUnrotSpec fn.entry.toNat slice d0 loopDoneOff) ∨
+       (d0.isRotated = true ∧ LebRotSpec fn.entry.toNat slice d0 loopDoneOff))) ∨
+    (∃ loopDoneOff,
+      desc.zeroInit = false ∧ desc.headerOff = hdr ∧
+      LebValProps fn.numSlots.toNat liveIn desc ∧
+      ((desc.isRotated = false ∧ LebUnrotSpec fn.entry.toNat slice desc loopDoneOff) ∨
+       (desc.isRotated = true ∧ LebRotSpec fn.entry.toNat slice desc loopDoneOff))) := by
+  unfold checkLeb128KernelAt at hchk; dsimp only at hchk
+  obtain ⟨_, hchk⟩ := l_ite_none hchk
+  cases hz : matchLeb128ZeroInitAt fn slice liveIn hdr with
+  | some dZ =>
+    rw [hz] at hchk; cases hchk; left
+    unfold matchLeb128ZeroInitAt at hz
+    rcases m0 : lebMovI 0 slice[hdr]? with _ | s1 <;> rw [m0] at hz; · cases hz
+    rcases m1 : lebMovI 0 slice[hdr + 1]? with _ | s2 <;> rw [m1] at hz; · cases hz
+    dsimp only at hz
+    rcases hl : matchLeb128LoopAt fn slice liveIn (hdr + 2) with _ | d0 <;> rw [hl] at hz
+    · cases hz
+    dsimp only at hz; obtain ⟨hc, rfl⟩ := l_ite_some hz
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
+    obtain ⟨hzi, hhdr0, hvp0, ldOff, hcases0⟩ := matchLeb128LoopAt_spec hl
+    exact ⟨s1, s2, d0, ldOff, rfl, hzi, hhdr0, lebMovI_eq m0, lebMovI_eq m1, hc.1, hvp0, hcases0⟩
+  | none =>
+    rw [hz] at hchk; dsimp only at hchk; obtain ⟨_, hchk⟩ := l_ite_none hchk
+    obtain ⟨hzi, hhdr, hvp, ldOff, hcases⟩ := matchLeb128LoopAt_spec hchk
+    exact Or.inr ⟨ldOff, hzi, hhdr, hvp, hcases⟩
+
+end UnpackLemmas
 
 /-- Fast linear filter checking whether an instruction is a 64-bit dynamic shift (`shlM`). -/
 @[inline] public def isLeb128TriggerInstr : Instr → Bool

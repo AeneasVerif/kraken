@@ -18,6 +18,9 @@ namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T LeanQbe.T.Native
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 private meta def isAuxMatcherName : Lean.Name → Bool
   | .str _ s => s.startsWith "match_" || s.startsWith "_sparseCasesOn_"
@@ -92,12 +95,12 @@ private theorem opt_none_ne_some {α : Type} {x : α} {P : Prop} (h : (none : Op
 private abbrev BitRegStepOut (P : Prog) (ns : Nat) (sIdx : Slot)
     (hi0 hi mem0 mem : ByteArray) (hmem0 : mem0.size < USize.size)
     (st' : BitSymState) (pc : USize) : Prop :=
-  ∃ hi' mem', BitSteps P pc hi mem (pc + 1) hi' mem' ∧
+  ∃ hi' mem', LocalSteps P pc hi mem (pc + 1) hi' mem' ∧
     BitSymInv ns sIdx hi0 mem0 hmem0 st' hi' mem'
 
 private theorem invSlot_val {ns : Nat} {sIdx idx : Slot} {hi0 mem0 : ByteArray}
     {hmem0 : mem0.size < USize.size} {v : UInt64}
-    (h : BitSymValSem ns sIdx hi0 mem0 hmem0 (.inv (.slot idx)) v) : v = bGetSlotD hi0 idx := by
+    (h : BitSymValSem ns sIdx hi0 mem0 hmem0 (.inv (.slot idx)) v) : v = getSlotD hi0 idx := by
   unfold BitSymValSem evalInvD evalInvExpr getSlotOptD at h; exact (Option.some.inj h.2).symm
 
 private theorem exec_bit_addM_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx : Slot}
@@ -112,15 +115,15 @@ private theorem exec_bit_addM_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx :
   have hszSt := And.intro hinv.slotsSz (And.intro hinv.wrSz hinv.wrPreSz)
   unfold_op at hstep; dsimp only at hstep
   have goAdd : ∀ {sv}, a.toNat < ns → b.toNat < ns → st.setSlot d sv = some st' →
-      BitSymValSem ns sIdx hi0 mem0 hmem0 sv ((bGetSlotD hi a + bGetSlotD hi b) &&& mask) →
+      BitSymValSem ns sIdx hi0 mem0 hmem0 sv ((getSlotD hi a + getSlotD hi b) &&& mask) →
       BitRegStepOut P ns sIdx hi0 hi mem0 mem hmem0 st' pc := fun haLt hbLt hset hsem =>
     bitSymInv_reg_step hns hhi0 hpc hcode rfl hinv hset hsem
-      ⟨bSlotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1,
-       bSlotOk_of_lt hnsHi haLt, bSlotOk_of_lt hnsHi hbLt⟩
+      ⟨slotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1,
+       slotOk_of_lt hnsHi haLt, slotOk_of_lt hnsHi hbLt⟩
       (fun _ _ hhi' => by
-        dsimp only [bVmStep0, VM.stepSafeAux]
-        rw [← bGetSlotD_eq (bSlotOk_of_lt hnsHi haLt) hhi',
-          ← bGetSlotD_eq (bSlotOk_of_lt hnsHi hbLt) hhi'])
+        dsimp only [vmStep0, VM.stepSafeAux]
+        rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi',
+          ← getSlotD_eq (slotOk_of_lt hnsHi hbLt) hhi'])
   have doPtr : ∀ (s1 s2 : Slot) (eB : InvExpr) (w : MemWidth) (idx : Slot) (off? : Option InvExpr)
       (off32 : Bool), mask = 0xffffffffffffffff → st.slots.getD s1.toNat .unk = .inv eB →
       st.slots.getD s2.toNat .unk = .byteOff w idx off? off32 →
@@ -132,7 +135,7 @@ private theorem exec_bit_addM_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx :
       have h2L : s2.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [h2]; intro h; cases h)
       have hS1 := hinv.sem s1 h1L; rw [h1] at hS1; have hS2 := hinv.sem s2 h2L; rw [h2] at hS2
       have hab : a.toNat < ns ∧ b.toNat < ns ∧
-          bGetSlotD hi a + bGetSlotD hi b = bGetSlotD hi s1 + bGetSlotD hi s2 := by
+          getSlotD hi a + getSlotD hi b = getSlotD hi s1 + getSlotD hi s2 := by
         rcases hor with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
         · exact ⟨h1L, h2L, rfl⟩
         · exact ⟨h2L, h1L, UInt64.add_comm ..⟩
@@ -159,13 +162,13 @@ private theorem exec_bit_addM_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx :
       have h1L : s1.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [h1]; intro h; cases h)
       have h2L : s2.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [h2]; intro h; cases h)
       have hS1 := hinv.sem s1 h1L; rw [h1] at hS1; have hS2 := hinv.sem s2 h2L; rw [h2] at hS2
-      have hv2 : bGetSlotD hi s2 = bGetSlotD hi0 sIdx := invSlot_val hS2
+      have hv2 : getSlotD hi s2 = getSlotD hi0 sIdx := invSlot_val hS2
       have hab : a.toNat < ns ∧ b.toNat < ns ∧
-          bGetSlotD hi a + bGetSlotD hi b = bGetSlotD hi s1 + bGetSlotD hi0 sIdx := by
+          getSlotD hi a + getSlotD hi b = getSlotD hi s1 + getSlotD hi0 sIdx := by
         rcases hor with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
         · exact ⟨h1L, h2L, by rw [hv2]⟩
         · exact ⟨h2L, h1L, by rw [UInt64.add_comm, hv2]⟩
-      refine goAdd hab.1 hab.2.1 hs ⟨hS2.1, hS1.1, bGetSlotD hi s1, hS1.2, ?_⟩
+      refine goAdd hab.1 hab.2.1 hs ⟨hS2.1, hS1.1, getSlotD hi s1, hS1.2, ?_⟩
       rw [hab.2.2, hmEq]; cases off32 <;> simp [u64_and_all1]
   by_cases hm64 : (mask == 0xffffffffffffffff) = true
   · rw [if_true_eq hm64] at hstep; have hmEq := beq_iff_eq.mp hm64
@@ -221,13 +224,13 @@ private theorem exec_bit_addI_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx :
   have hszSt := And.intro hinv.slotsSz (And.intro hinv.wrSz hinv.wrPreSz)
   unfold_op at hstep
   have goAI : ∀ {sv}, a.toNat < ns → st.setSlot d sv = some st' →
-      BitSymValSem ns sIdx hi0 mem0 hmem0 sv ((bGetSlotD hi a + imm) &&& mask) →
+      BitSymValSem ns sIdx hi0 mem0 hmem0 sv ((getSlotD hi a + imm) &&& mask) →
       BitRegStepOut P ns sIdx hi0 hi mem0 mem hmem0 st' pc := fun haLt hset hsem =>
     bitSymInv_reg_step hns hhi0 hpc hcode rfl hinv hset hsem
-      ⟨bSlotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1, bSlotOk_of_lt hnsHi haLt⟩
+      ⟨slotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1, slotOk_of_lt hnsHi haLt⟩
       (fun _ _ hhi' => by
-        dsimp only [bVmStep0, VM.stepSafeAux]
-        rw [← bGetSlotD_eq (bSlotOk_of_lt hnsHi haLt) hhi'])
+        dsimp only [vmStep0, VM.stepSafeAux]
+        rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi'])
   have goInvAddI : ∀ {e}, st.slots.getD a.toNat .unk = .inv e →
       (match e with
        | .slot idx => if idx != sIdx then st.setSlot d (.inv (.addI (.slot idx) imm mask)) else none
@@ -251,11 +254,11 @@ private theorem exec_bit_addI_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx :
       case slot idx =>
         by_cases hiq : (idx == sIdx) = true
         · rw [if_true_eq hiq] at hstep
-          have hvA : bGetSlotD hi a = bGetSlotD hi0 idx := by
+          have hvA : getSlotD hi a = getSlotD hi0 idx := by
             unfold BitSymValSem evalInvD evalInvExpr getSlotOptD at hA
             exact (Option.some.inj hA.2).symm
-          have hstepEq : (bGetSlotD hi0 idx + 1) &&& mask =
-              stepMemIdx (mask == 0xffffffff) (bGetSlotD hi0 idx) := by
+          have hstepEq : (getSlotD hi0 idx + 1) &&& mask =
+              stepMemIdx (mask == 0xffffffff) (getSlotD hi0 idx) := by
             rcases hm with rfl | rfl; · unfold stepMemIdx; rw [u64_and_all1]; rfl
             · rfl
           exact goAI haLt hstep ⟨hA.1, by rw [hvA, hstepEq]⟩
@@ -291,13 +294,13 @@ private theorem exec_bit_mulI_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx :
   have hszSt := And.intro hinv.slotsSz (And.intro hinv.wrSz hinv.wrPreSz)
   unfold_op at hstep
   have goMul : ∀ {sv}, a.toNat < ns → st.setSlot d sv = some st' →
-      BitSymValSem ns sIdx hi0 mem0 hmem0 sv ((bGetSlotD hi a * imm) &&& mask) →
+      BitSymValSem ns sIdx hi0 mem0 hmem0 sv ((getSlotD hi a * imm) &&& mask) →
       BitRegStepOut P ns sIdx hi0 hi mem0 mem hmem0 st' pc := fun haLt hset hsem =>
     bitSymInv_reg_step hns hhi0 hpc hcode rfl hinv hset hsem
-      ⟨bSlotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1, bSlotOk_of_lt hnsHi haLt⟩
+      ⟨slotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1, slotOk_of_lt hnsHi haLt⟩
       (fun _ _ hhi' => by
-        dsimp only [bVmStep0, VM.stepSafeAux]
-        rw [← bGetSlotD_eq (bSlotOk_of_lt hnsHi haLt) hhi'])
+        dsimp only [vmStep0, VM.stepSafeAux]
+        rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi'])
   by_cases hscale : (mask == 0xffffffffffffffff && (imm == 4 || imm == 8)) = true
   · rw [if_true_eq hscale] at hstep
     dsimp only at hstep
@@ -352,13 +355,13 @@ private theorem exec_bit_trunc_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx 
   have hnsHi : ns * 8 ≤ hi.size := hinv.hiSz.symm ▸ hns
   have hszSt := And.intro hinv.slotsSz (And.intro hinv.wrSz hinv.wrPreSz)
   have goTr : ∀ {sv}, a.toNat < ns → st.setSlot d sv = some st' →
-      BitSymValSem ns sIdx hi0 mem0 hmem0 sv (bGetSlotD hi a &&& mask) →
+      BitSymValSem ns sIdx hi0 mem0 hmem0 sv (getSlotD hi a &&& mask) →
       BitRegStepOut P ns sIdx hi0 hi mem0 mem hmem0 st' pc := fun haLt hset hsem =>
     bitSymInv_reg_step hns hhi0 hpc hcode rfl hinv hset hsem
-      ⟨bSlotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1, bSlotOk_of_lt hnsHi haLt⟩
+      ⟨slotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1, slotOk_of_lt hnsHi haLt⟩
       (fun _ _ hhi' => by
-        dsimp only [bVmStep0, VM.stepSafeAux]
-        rw [← bGetSlotD_eq (bSlotOk_of_lt hnsHi haLt) hhi'])
+        dsimp only [vmStep0, VM.stepSafeAux]
+        rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi'])
   unfold_op at hstep
   cases hv : st.slots.getD a.toNat .unk <;> (rw [hv] at hstep; unfold_op at hstep)
   case loaded w src =>
@@ -430,13 +433,13 @@ private theorem exec_bit_shlI_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx :
       · rw [if_false_eq h3] at hstep; cases hstep
   obtain ⟨w, rfl, hinner⟩ := hwCases
   have goShl : ∀ {sv}, a.toNat < ns → st.setSlot d sv = some st' →
-      BitSymValSem ns sIdx hi0 mem0 hmem0 sv (bGetSlotD hi a <<< w.shift.toUInt64) →
+      BitSymValSem ns sIdx hi0 mem0 hmem0 sv (getSlotD hi a <<< w.shift.toUInt64) →
       BitRegStepOut P ns sIdx hi0 hi mem0 mem hmem0 st' pc := fun haLt hset hsem =>
     bitSymInv_reg_step hns hhi0 hpc hcode rfl hinv hset hsem
-      ⟨bSlotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1, bSlotOk_of_lt hnsHi haLt⟩
+      ⟨slotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1, slotOk_of_lt hnsHi haLt⟩
       (fun _ _ hhi' => by
-        dsimp only [bVmStep0, VM.stepSafeAux]
-        rw [← bGetSlotD_eq (bSlotOk_of_lt hnsHi haLt) hhi', hmEq, u64_and_all1])
+        dsimp only [vmStep0, VM.stepSafeAux]
+        rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi', hmEq, u64_and_all1])
   cases hv : st.slots.getD a.toNat .unk <;> simp only [hv] at hinner
   case inv e =>
     cases e <;> simp only at hinner
@@ -473,12 +476,12 @@ private theorem exec_bit_subI_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx :
     have hA := hinv.sem a haLt; rw [hv] at hA
     have goSub : st.setSlot d (.inv (.subI e imm mask)) = some st' →
         BitRegStepOut P ns sIdx hi0 hi mem0 mem hmem0 st' pc := fun hset =>
-      bitSymInv_reg_step (v := (bGetSlotD hi a - imm) &&& mask) hns hhi0 hpc hcode rfl hinv hset
+      bitSymInv_reg_step (v := (getSlotD hi a - imm) &&& mask) hns hhi0 hpc hcode rfl hinv hset
         ⟨hA.1, evalInvD_subI hA.2⟩
-        ⟨bSlotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1, bSlotOk_of_lt hnsHi haLt⟩
+        ⟨slotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1, slotOk_of_lt hnsHi haLt⟩
         (fun _ _ hhi' => by
-          dsimp only [bVmStep0, VM.stepSafeAux]
-          rw [← bGetSlotD_eq (bSlotOk_of_lt hnsHi haLt) hhi'])
+          dsimp only [vmStep0, VM.stepSafeAux]
+          rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi'])
     cases e <;> unfold_op at hstep
     case slot idx =>
       by_cases hne : (idx != sIdx) = true; rotate_left
@@ -505,12 +508,12 @@ private theorem exec_bit_binop_step {P : Prog} {ns : Nat} {sIdx : Slot}
   dsimp only at hb
   have hcr : isCallOrRet ins = false := by subst hinsEq; cases bop <;> rfl
   have goBin : ∀ {sv}, a.toNat < ns → b.toNat < ns → st.setSlot d sv = some st' →
-      BitSymValSem ns sIdx hi0 mem0 hmem0 sv (evalBitOp bop (bGetSlotD hi a) (bGetSlotD hi b)) →
+      BitSymValSem ns sIdx hi0 mem0 hmem0 sv (evalBitOp bop (getSlotD hi a) (getSlotD hi b)) →
       BitRegStepOut P ns sIdx hi0 hi mem0 mem hmem0 st' pc := fun haLt hbLt hset hsem => by
-    have hd := bSlotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1
+    have hd := slotOk_of_lt hnsHi (bitSetSlot_props hszSt hset).1
     subst hinsEq
     obtain ⟨hins', haux'⟩ := mkBitOp_vm (P := P) (pc := pc) (bop := bop)
-      hd (bSlotOk_of_lt hnsHi haLt) (bSlotOk_of_lt hnsHi hbLt) hmem hhi
+      hd (slotOk_of_lt hnsHi haLt) (slotOk_of_lt hnsHi hbLt) hmem hhi
     exact bitSymInv_reg_step hns hhi0 hpc hcode hcr hinv hset hsem hins' (fun _ _ _ => haux')
   cases hva : st.slots.getD a.toNat .unk <;> cases hvb : st.slots.getD b.toNat .unk <;>
     simp only [hva, hvb] at hb
@@ -519,13 +522,13 @@ private theorem exec_bit_binop_step {P : Prog} {ns : Nat} {sIdx : Slot}
     have hbLt : b.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [hvb]; intro h; cases h)
     have hA := hinv.sem a haLt; rw [hva] at hA; have hB := hinv.sem b hbLt; rw [hvb] at hB
     obtain ⟨addrA, haEv, hfitA, hvA⟩ := hA
-    exact goBin haLt hbLt hb ⟨addrA, bGetSlotD hi b, haEv, hB.2, hfitA, by rw [hvA]⟩
+    exact goBin haLt hbLt hb ⟨addrA, getSlotD hi b, haEv, hB.2, hfitA, by rw [hvA]⟩
   case inv.loaded mask w src =>
     have haLt : a.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [hva]; intro h; cases h)
     have hbLt : b.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [hvb]; intro h; cases h)
     have hA := hinv.sem a haLt; rw [hva] at hA; have hB := hinv.sem b hbLt; rw [hvb] at hB
     obtain ⟨addrB, hbEv, hfitB, hvB⟩ := hB
-    exact goBin haLt hbLt hb ⟨addrB, bGetSlotD hi a, hbEv, hA.2, hfitB, by rw [hvB, evalBitOp_comm]⟩
+    exact goBin haLt hbLt hb ⟨addrB, getSlotD hi a, hbEv, hA.2, hfitB, by rw [hvB, evalBitOp_comm]⟩
   case loaded.loaded wA srcA wB srcB =>
     by_cases hw : (wA == wB) = true; rotate_left; simp [hw] at hb
     simp only [hw, ↓reduceIte] at hb; cases memWidth_eq_of_beq hw
@@ -553,13 +556,13 @@ private theorem exec_bit_immop_step {P : Prog} {ns : Nat} {sIdx : Slot}
   case loaded w src =>
     have haLt : a.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [hva]; intro h; cases h)
     have hA := hinv.sem a haLt; rw [hva] at hA; obtain ⟨aS, hAE, hfitA, hvA⟩ := hA
-    have hd := bSlotOk_of_lt hnsHi (bitSetSlot_props hszSt hb).1
-    have ha := bSlotOk_of_lt hnsHi haLt; subst hinsEq
+    have hd := slotOk_of_lt hnsHi (bitSetSlot_props hszSt hb).1
+    have ha := slotOk_of_lt hnsHi haLt; subst hinsEq
     cases bop <;>
-      exact bitSymInv_reg_step (v := evalBitOp _ (bGetSlotD hi a) imm)
+      exact bitSymInv_reg_step (v := evalBitOp _ (getSlotD hi a) imm)
         hns hhi0 hpc hcode rfl hinv hb ⟨aS, imm, hAE, rfl, hfitA, by rw [hvA]⟩ ⟨hd, ha⟩
         (fun _ _ hhi' => by
-          dsimp only [bVmStep0, VM.stepSafeAux, evalBitOp]; rw [← bGetSlotD_eq ha hhi'])
+          dsimp only [vmStep0, VM.stepSafeAux, evalBitOp]; rw [← getSlotD_eq ha hhi'])
   all_goals cases hb
 
 /-! ## 3. Memory Load & Store Step Lemmas -/
@@ -571,21 +574,21 @@ private theorem exec_bit_mkLdPtr {P : Prog} {hi mem : ByteArray}
     {hmem : mem.size < USize.size} {hhi : hi.size < USize.size} {pc : USize}
     {w : MemWidth} {d a : Slot} {mask aVal : UInt64} {ins : Instr}
     (hw : w = .w4 ∨ w = .w8) (hinsEq : ins = mkLdPtrInstr w d a mask)
-    (haEq : bGetSlotD hi a = aVal) (hfit : aVal.toUSize.toNat + w.bytes ≤ mem.size)
+    (haEq : getSlotD hi a = aVal) (hfit : aVal.toUSize.toNat + w.bytes ≤ mem.size)
     (hd : Frame.SlotOk hi d) (ha : Frame.SlotOk hi a) :
     ∃ hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ ins,
-      bVmStep0 P pc hi mem hmem hhi ins hins =
+      vmStep0 P pc hi mem hmem hhi ins hins =
         .next (pc + 1) (Frame.set hi d
           (loadWidthBA w mem aVal.toUSize hfit hmem &&& mask) hd hhi) mem ⟨[], [], 0, 0⟩ := by
   have ha' : (Frame.get hi a ha hhi).toUSize = aVal.toUSize :=
-    congrArg UInt64.toUSize ((bGetSlotD_eq ha hhi).symm.trans haEq)
+    congrArg UInt64.toUSize ((getSlotD_eq ha hhi).symm.trans haEq)
   rcases hw with rfl | rfl <;> subst hinsEq <;> dsimp only [mkLdPtrInstr]
   · refine ⟨⟨hd, ha, fun _ _ => memWidth_w4_fit ha' hfit⟩, ?_⟩
-    dsimp only [bVmStep0, VM.stepSafeAux, loadWidthBA]
-    rw [bLd4_off_congr _ (memWidth_w4_fit rfl hfit) ha']
+    dsimp only [vmStep0, VM.stepSafeAux, loadWidthBA]
+    rw [ld4_off_congr ha' _ (memWidth_w4_fit rfl hfit)]
   · refine ⟨⟨hd, ha, fun _ _ => memWidth_w8_fit ha' hfit⟩, ?_⟩
-    dsimp only [bVmStep0, VM.stepSafeAux, loadWidthBA]
-    rw [bLd8_off_congr _ (memWidth_w8_fit rfl hfit) ha']
+    dsimp only [vmStep0, VM.stepSafeAux, loadWidthBA]
+    rw [ld8_off_congr ha' _ (memWidth_w8_fit rfl hfit)]
 
 private theorem exec_bit_ld_ptr_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx : Slot}
     {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
@@ -597,7 +600,7 @@ private theorem exec_bit_ld_ptr_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
     (hinvLdOk : ∀ sP disp, (sP, disp) ∈ st'.invLoads →
       (evalInvD hi0 mem0 hmem0 (.load8 sP disp)).isSome = true)
     (helemLdOk : ∀ wL srcL a, (wL, srcL) ∈ st'.elemLoads →
-      evalBitAddrD wL srcL hi0 mem0 hmem0 (bGetSlotD hi0 sIdx) = some a →
+      evalBitAddrD wL srcL hi0 mem0 hmem0 (getSlotD hi0 sIdx) = some a →
       a.toUSize.toNat + wL.bytes ≤ mem0.size)
     (hld : (∃ d a m, ins = .ld4 d a m) ∨ (∃ d a m, ins = .ld8 d a m)) :
     BitRegStepOut P ns sIdx hi0 hi mem0 mem hmem0 st' pc := by
@@ -616,18 +619,18 @@ private theorem exec_bit_ld_ptr_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
     have hsemA := resolveBitPtr?_sem hr (hinv.sem a haLt)
     have hsp := bitSetSlot_props (st := { st with elemLoads := (w, addr) :: st.elemLoads }) hszSt hs
     have hmemL : (w, addr) ∈ st'.elemLoads := by rw [hsp.2.2.2.2.2.2.1]; exact List.mem_cons_self
-    have hfit0 : (bGetSlotD hi a).toUSize.toNat + w.bytes ≤ mem0.size :=
-      helemLdOk w addr (bGetSlotD hi a) hmemL hsemA.2.2
+    have hfit0 : (getSlotD hi a).toUSize.toNat + w.bytes ≤ mem0.size :=
+      helemLdOk w addr (getSlotD hi a) hmemL hsemA.2.2
     have hmEq : mem = mem0 := hinv.memInv.1 hstF
     obtain ⟨hins', haux'⟩ := exec_bit_mkLdPtr (hmem := hmem) (hhi := hhi) (pc := pc)
-      (aVal := bGetSlotD hi a) hw hinsEq rfl (hmEq ▸ hfit0) (bSlotOk_of_lt hnsHi hsp.1)
-      (bSlotOk_of_lt hnsHi haLt)
-    have hvEq : loadWidthBA w mem (bGetSlotD hi a).toUSize (hmEq ▸ hfit0) hmem &&& mask =
-        loadWidthBA w mem0 (bGetSlotD hi a).toUSize hfit0 hmem0 := by
+      (aVal := getSlotD hi a) hw hinsEq rfl (hmEq ▸ hfit0) (slotOk_of_lt hnsHi hsp.1)
+      (slotOk_of_lt hnsHi haLt)
+    have hvEq : loadWidthBA w mem (getSlotD hi a).toUSize (hmEq ▸ hfit0) hmem &&& mask =
+        loadWidthBA w mem0 (getSlotD hi a).toUSize hfit0 hmem0 := by
       subst hmEq hmask; exact loadWidthBA_mask hfit0 hmem0
     have hcr : isCallOrRet ins = false := by subst hinsEq; rcases hw with rfl | rfl <;> rfl
     exact bitSymInv_reg_step hns hhi0 hpc hcode hcr hinv hs
-      ⟨bGetSlotD hi a, hsemA.2.2, hfit0, hvEq⟩ hins' (fun _ _ _ => haux')
+      ⟨getSlotD hi a, hsemA.2.2, hfit0, hvEq⟩ hins' (fun _ _ _ => haux')
   rcases hld with ⟨d, a, mask, rfl⟩ | ⟨d, a, mask, rfl⟩
   · unfold_op at hstep
     by_cases hc : (!st.stored && !st.scanned && mask == 0xffffffff) = true
@@ -669,7 +672,7 @@ private theorem exec_bit_ld_ptr_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
           rw [if_true_eq hne] at hstep
           have haLt : a.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [hv]; intro h; cases h)
           have hA := hinv.sem a haLt; rw [hv] at hA
-          have hvA : bGetSlotD hi a = bGetSlotD hi0 sPtr := invSlot_val hA
+          have hvA : getSlotD hi a = getSlotD hi0 sPtr := invSlot_val hA
           have hsp := bitSetSlot_props (st := { st with invLoads := (sPtr, 0) :: st.invLoads })
             hszSt hstep
           have hisSome := hinvLdOk sPtr 0 (by rw [hsp.2.2.2.2.2.2.2.1]; exact List.mem_cons_self)
@@ -678,16 +681,16 @@ private theorem exec_bit_ld_ptr_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
           | some vLd =>
             obtain ⟨bV, hbG, hfitL, hvLdEq⟩ := evalInvExpr_load8_fit hEv
             cases (Option.some.inj hbG).symm
-            have hadd0 : bGetSlotD hi0 sPtr + 0 = bGetSlotD hi0 sPtr := by simp
-            have hfit0 : (bGetSlotD hi a).toUSize.toNat + MemWidth.w8.bytes ≤ mem0.size := by
+            have hadd0 : getSlotD hi0 sPtr + 0 = getSlotD hi0 sPtr := by simp
+            have hfit0 : (getSlotD hi a).toUSize.toNat + MemWidth.w8.bytes ≤ mem0.size := by
               rw [hvA]; rw [hadd0] at hfitL; change _ + 8 ≤ _; omega
             obtain ⟨hins', haux'⟩ := exec_bit_mkLdPtr (hmem := hmem) (hhi := hhi) (pc := pc)
-              (w := .w8) (aVal := bGetSlotD hi a) (Or.inr rfl) rfl rfl (hmEq ▸ hfit0)
-              (bSlotOk_of_lt hnsHi hsp.1) (bSlotOk_of_lt hnsHi haLt)
-            have hvEq : loadWidthBA .w8 mem (bGetSlotD hi a).toUSize (hmEq ▸ hfit0) hmem &&&
+              (w := .w8) (aVal := getSlotD hi a) (Or.inr rfl) rfl rfl (hmEq ▸ hfit0)
+              (slotOk_of_lt hnsHi hsp.1) (slotOk_of_lt hnsHi haLt)
+            have hvEq : loadWidthBA .w8 mem (getSlotD hi a).toUSize (hmEq ▸ hfit0) hmem &&&
                 0xffffffffffffffff = vLd := by
               subst hmEq; rw [u64_and_all1, hvLdEq]; unfold loadWidthBA
-              exact bLd8_off_congr _ hfitL (congrArg UInt64.toUSize (hvA.trans hadd0.symm))
+              exact ld8_off_congr (congrArg UInt64.toUSize (hvA.trans hadd0.symm)) _ hfitL
             exact bitSymInv_reg_step hns hhi0 hpc hcode rfl hinv hstep
               ⟨hA.1, by rw [hvEq]; exact hEv⟩ hins' (fun _ _ _ => haux')
         all_goals cases hstep
@@ -703,7 +706,7 @@ private theorem exec_bit_ld_idx_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
     (hinvLdOk : ∀ sP disp, (sP, disp) ∈ st'.invLoads →
       (evalInvD hi0 mem0 hmem0 (.load8 sP disp)).isSome = true)
     (helemLdOk : ∀ wL srcL a, (wL, srcL) ∈ st'.elemLoads →
-      evalBitAddrD wL srcL hi0 mem0 hmem0 (bGetSlotD hi0 sIdx) = some a →
+      evalBitAddrD wL srcL hi0 mem0 hmem0 (getSlotD hi0 sIdx) = some a →
       a.toUSize.toNat + wL.bytes ≤ mem0.size)
     (hld : (∃ d b i disp m, ins = .ld4x d b i disp m) ∨
            (∃ d b disp m, ins = .ld8d d b disp m)) :
@@ -728,18 +731,18 @@ private theorem exec_bit_ld_idx_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
       obtain ⟨hbLt, hiLt, _, _, hAE⟩ := resolveBitIndexed4?_sem hinv hr
       have hsp := bitSetSlot_props (st := { st with elemLoads := (.w4, addr) :: st.elemLoads })
         hszSt hstep
-      let aVal := bGetSlotD hi b + (bGetSlotD hi i <<< 2) + disp
+      let aVal := getSlotD hi b + (getSlotD hi i <<< 2) + disp
       have hfit0 : aVal.toUSize.toNat + MemWidth.w4.bytes ≤ mem0.size :=
         helemLdOk .w4 addr aVal (by rw [hsp.2.2.2.2.2.2.1]; exact List.mem_cons_self) hAE
-      have hb := bSlotOk_of_lt hnsHi hbLt; have hi' := bSlotOk_of_lt hnsHi hiLt
+      have hb := slotOk_of_lt hnsHi hbLt; have hi' := slotOk_of_lt hnsHi hiLt
       have haEq : (Frame.get hi b hb hhi + (Frame.get hi i hi' hhi <<< 2) + disp).toUSize =
           aVal.toUSize :=
-        congrArg UInt64.toUSize (by rw [← bGetSlotD_eq hb hhi, ← bGetSlotD_eq hi' hhi])
+        congrArg UInt64.toUSize (by rw [← getSlotD_eq hb hhi, ← getSlotD_eq hi' hhi])
       refine bitSymInv_reg_step hns hhi0 hpc hcode rfl hinv hstep ⟨aVal, hAE, hfit0, rfl⟩
-        ⟨bSlotOk_of_lt hnsHi hsp.1, hb, hi', fun _ _ _ => memWidth_w4_fit haEq (hmEq ▸ hfit0)⟩
+        ⟨slotOk_of_lt hnsHi hsp.1, hb, hi', fun _ _ _ => memWidth_w4_fit haEq (hmEq ▸ hfit0)⟩
         (fun _ _ _ => ?_)
-      dsimp only [bVmStep0, VM.stepSafeAux, loadWidthBA]; subst hmEq
-      rw [bLd4_off_congr _ (memWidth_w4_fit rfl hfit0) haEq]
+      dsimp only [vmStep0, VM.stepSafeAux, loadWidthBA]; subst hmEq
+      rw [ld4_off_congr haEq _ (memWidth_w4_fit rfl hfit0)]
       have hm := loadWidthBA_mask hfit0 hmem0
       dsimp only [loadWidthBA, MemWidth.loadMask] at hm; rw [hm]
     case none => cases hstep
@@ -761,21 +764,21 @@ private theorem exec_bit_ld_idx_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
         hinv.slotsSz ▸ bitSymVal_lt_ns (fun hu => by rw [hu] at hr; cases hr)
       have hsemB := resolveBitPtr?_sem hr (hinv.sem b hbLt)
       let addr' := { addr with disp := addr.disp + disp }
-      have hAE' : evalBitAddrD .w8 addr' hi0 mem0 hmem0 (bGetSlotD hi0 sIdx) =
-          some (bGetSlotD hi b + disp) := evalBitAddrD_add_disp hsemB.2.2
+      have hAE' : evalBitAddrD .w8 addr' hi0 mem0 hmem0 (getSlotD hi0 sIdx) =
+          some (getSlotD hi b + disp) := evalBitAddrD_add_disp hsemB.2.2
       have hsp := bitSetSlot_props (st := { st with elemLoads := (.w8, addr') :: st.elemLoads })
         hszSt hstep
-      let aVal := bGetSlotD hi b + disp
+      let aVal := getSlotD hi b + disp
       have hfit0 : aVal.toUSize.toNat + MemWidth.w8.bytes ≤ mem0.size :=
         helemLdOk .w8 addr' aVal (by rw [hsp.2.2.2.2.2.2.1]; exact List.mem_cons_self) hAE'
-      have hb := bSlotOk_of_lt hnsHi hbLt
+      have hb := slotOk_of_lt hnsHi hbLt
       have haEq : (Frame.get hi b hb hhi + disp).toUSize = aVal.toUSize :=
-        congrArg UInt64.toUSize (by rw [← bGetSlotD_eq hb hhi])
+        congrArg UInt64.toUSize (by rw [← getSlotD_eq hb hhi])
       refine bitSymInv_reg_step hns hhi0 hpc hcode rfl hinv hstep ⟨aVal, hAE', hfit0, rfl⟩
-        ⟨bSlotOk_of_lt hnsHi hsp.1, hb, fun _ _ => memWidth_w8_fit haEq (hmEq ▸ hfit0)⟩
+        ⟨slotOk_of_lt hnsHi hsp.1, hb, fun _ _ => memWidth_w8_fit haEq (hmEq ▸ hfit0)⟩
         (fun _ _ _ => ?_)
-      dsimp only [bVmStep0, VM.stepSafeAux, loadWidthBA]; subst hmEq
-      rw [bLd8_off_congr _ (memWidth_w8_fit rfl hfit0) haEq, u64_and_all1]
+      dsimp only [vmStep0, VM.stepSafeAux, loadWidthBA]; subst hmEq
+      rw [ld8_off_congr haEq _ (memWidth_w8_fit rfl hfit0), u64_and_all1]
     case none =>
       cases hv : st.slots.getD b.toNat .unk <;> (rw [hv] at hstep; unfold_op at hstep)
       case inv e =>
@@ -786,7 +789,7 @@ private theorem exec_bit_ld_idx_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
           rw [if_true_eq hne] at hstep
           have hbLt : b.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [hv]; intro h; cases h)
           have hB := hinv.sem b hbLt; rw [hv] at hB
-          have hvB : bGetSlotD hi b = bGetSlotD hi0 sPtr := invSlot_val hB
+          have hvB : getSlotD hi b = getSlotD hi0 sPtr := invSlot_val hB
           have hsp := bitSetSlot_props (st := { st with invLoads := (sPtr, disp) :: st.invLoads })
             hszSt hstep
           have hisSome := hinvLdOk sPtr disp (by rw [hsp.2.2.2.2.2.2.2.1]; exact List.mem_cons_self)
@@ -795,15 +798,15 @@ private theorem exec_bit_ld_idx_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
           | some vLd =>
             obtain ⟨bV, hbG, hfitL, hvLdEq⟩ := evalInvExpr_load8_fit hEv
             cases (Option.some.inj hbG).symm
-            have hb := bSlotOk_of_lt hnsHi hbLt
+            have hb := slotOk_of_lt hnsHi hbLt
             have haEq : (Frame.get hi b hb hhi + disp).toUSize =
-                (bGetSlotD hi0 sPtr + disp).toUSize :=
-              congrArg UInt64.toUSize (by rw [← bGetSlotD_eq hb hhi, hvB])
+                (getSlotD hi0 sPtr + disp).toUSize :=
+              congrArg UInt64.toUSize (by rw [← getSlotD_eq hb hhi, hvB])
             refine bitSymInv_reg_step hns hhi0 hpc hcode rfl hinv hstep ⟨hB.1, hEv⟩
-              ⟨bSlotOk_of_lt hnsHi hsp.1, hb, fun _ _ => by rw [haEq, hmEq]; exact hfitL⟩
+              ⟨slotOk_of_lt hnsHi hsp.1, hb, fun _ _ => by rw [haEq, hmEq]; exact hfitL⟩
               (fun _ _ _ => ?_)
-            dsimp only [bVmStep0, VM.stepSafeAux]; subst hmEq
-            rw [bLd8_off_congr _ hfitL haEq, u64_and_all1, ← hvLdEq]
+            dsimp only [vmStep0, VM.stepSafeAux]; subst hmEq
+            rw [ld8_off_congr haEq _ hfitL, u64_and_all1, ← hvLdEq]
         all_goals cases hstep
       all_goals cases hstep
 
@@ -816,16 +819,16 @@ private theorem exec_bit_doStore {P : Prog} {ns : Nat} {sIdx : Slot}
     (hinv : BitSymInv ns sIdx hi0 mem0 hmem0 st hi mem)
     (hdstOk : ∀ w dst op a, st.stored = false → st'.stored = true →
       st'.width? = some w → st'.dstAddr? = some dst → st'.op? = some op →
-      evalBitAddrD w dst hi0 mem0 hmem0 (bGetSlotD hi0 sIdx) = some a →
+      evalBitAddrD w dst hi0 mem0 hmem0 (getSlotD hi0 sIdx) = some a →
       a.toUSize.toNat + w.bytes ≤ mem0.size)
-    (haEv : evalBitAddrD w dstAddr hi0 mem0 hmem0 (bGetSlotD hi0 dstIdx) = some aVal)
+    (haEv : evalBitAddrD w dstAddr hi0 mem0 hmem0 (getSlotD hi0 dstIdx) = some aVal)
     (hst : stepBitStore sIdx st w dstIdx dstAddr vSlot = some st')
     (hcr : isCallOrRet ins = false)
     (hvm : ∀ (_ : vSlot.toNat < ns) (hfit : aVal.toUSize.toNat + w.bytes ≤ mem.size)
        (hmem' : mem.size < USize.size) (hhi' : hi.size < USize.size),
       ∃ hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ ins,
-        bVmStep0 P pc hi mem hmem' hhi' ins hins =
-          .next (pc + 1) hi (storeWidthBA w mem aVal.toUSize (bGetSlotD hi vSlot) hfit hmem')
+        vmStep0 P pc hi mem hmem' hhi' ins hins =
+          .next (pc + 1) hi (storeWidthBA w mem aVal.toUSize (getSlotD hi vSlot) hfit hmem')
             ⟨[], [], 0, 0⟩) :
     BitRegStepOut P ns sIdx hi0 hi mem0 mem hmem0 st' pc := by
   have hhi : hi.size < USize.size := hinv.hiSz.symm ▸ hhi0
@@ -846,7 +849,7 @@ private theorem exec_bit_doStore {P : Prog} {ns : Nat} {sIdx : Slot}
         st' = BitSymState.mk st.slots st.written st.writtenPreScan st.elemLoads st.invLoads
           true st.scanned (some w) (some dstAddr) (some op) ∧
         vSlot.toNat < ns ∧
-        evalBitOpResD w op sIdx hi0 mem0 hmem0 = some (bGetSlotD hi vSlot) := by
+        evalBitOpResD w op sIdx hi0 mem0 hmem0 = some (getSlotD hi vSlot) := by
     cases hv : st.slots.getD vSlot.toNat .unk <;> simp only [hv] at hst
     case loaded w' src =>
       by_cases hw : (w' == w) = true; rotate_left; simp [hw] at hst
@@ -881,14 +884,14 @@ private theorem exec_bit_doStore {P : Prog} {ns : Nat} {sIdx : Slot}
       (by rw [hst'Eq]) haEv
   obtain ⟨hins', hstep'⟩ := hvm hvLt (hmEq ▸ hfit0) hmem hhi
   subst hst'Eq
-  have hmemEq' : storeWidthBA w mem aVal.toUSize (bGetSlotD hi vSlot) (hmEq ▸ hfit0) hmem =
-      storeWidthBA w mem0 aVal.toUSize (bGetSlotD hi vSlot) hfit0 hmem0 := by subst hmEq; rfl
+  have hmemEq' : storeWidthBA w mem aVal.toUSize (getSlotD hi vSlot) (hmEq ▸ hfit0) hmem =
+      storeWidthBA w mem0 aVal.toUSize (getSlotD hi vSlot) hfit0 hmem0 := by subst hmEq; rfl
   refine ⟨hi, _, .one hpc hmem hhi hcode hcr hins' hstep',
     hinv.slotsSz, hinv.wrSz, hinv.wrPreSz, hinv.hiSz,
     (storeWidthBA_size ..).trans hinv.memSz,
     hinv.unwr, hinv.unwrPre, hinv.sem,
     ⟨(fun hf => by cases hf),
-     fun _ => ⟨hscF, w, dstAddr, op, aVal, bGetSlotD hi vSlot, rfl, rfl, rfl, haEv, hresEq,
+     fun _ => ⟨hscF, w, dstAddr, op, aVal, getSlotD hi vSlot, rfl, rfl, rfl, haEv, hresEq,
        hfit0, hmemEq'⟩⟩,
     fun ht => absurd ht (by simp [hscF])⟩
 
@@ -901,7 +904,7 @@ private theorem exec_bit_st_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx : S
     (hstep : stepBitSym fnEntry sliceSz sIdx st ins = some st')
     (hdstOk : ∀ w dst op a, st.stored = false → st'.stored = true →
       st'.width? = some w → st'.dstAddr? = some dst → st'.op? = some op →
-      evalBitAddrD w dst hi0 mem0 hmem0 (bGetSlotD hi0 sIdx) = some a →
+      evalBitAddrD w dst hi0 mem0 hmem0 (getSlotD hi0 sIdx) = some a →
       a.toUSize.toNat + w.bytes ≤ mem0.size)
     (hst : (∃ v a, ins = .st4 v a) ∨ (∃ v a, ins = .st8 v a) ∨
            (∃ v b i disp, ins = .st4x v b i disp) ∨ (∃ v b disp, ins = .st8d v b disp)) :
@@ -919,22 +922,22 @@ private theorem exec_bit_st_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx : S
       have haLt : a.toNat < ns :=
         hinv.slotsSz ▸ bitSymVal_lt_ns (fun hu => by rw [hu] at hr; cases hr)
       have hsemA := resolveBitPtr?_sem hr (hinv.sem a haLt)
-      have ha := bSlotOk_of_lt hnsHi haLt
+      have ha := slotOk_of_lt hnsHi haLt
       have hcr : isCallOrRet ins = false := by subst hinsEq; rcases hw with rfl | rfl <;> rfl
       refine exec_bit_doStore hhi0 hpc hcode hinv hdstOk hsemA.2.2 hs hcr
         (fun hvLt hfit hmem' hhi' => ?_)
-      have hv := bSlotOk_of_lt hnsHi hvLt
-      have ha' : (Frame.get hi a ha hhi').toUSize = (bGetSlotD hi a).toUSize :=
-        congrArg UInt64.toUSize (bGetSlotD_eq ha hhi').symm
+      have hv := slotOk_of_lt hnsHi hvLt
+      have ha' : (Frame.get hi a ha hhi').toUSize = (getSlotD hi a).toUSize :=
+        congrArg UInt64.toUSize (getSlotD_eq ha hhi').symm
       rcases hw with rfl | rfl <;> subst hinsEq
       · refine ⟨⟨hv, ha, fun _ _ => memWidth_w4_fit ha' hfit⟩, ?_⟩
-        dsimp only [bVmStep0, VM.stepSafeAux, storeWidthBA]
+        dsimp only [vmStep0, VM.stepSafeAux, storeWidthBA]
         simp only [Bool.false_eq_true, ↓reduceDIte]
-        rw [← bGetSlotD_eq hv hhi', bSt4_off_congr _ (memWidth_w4_fit rfl hfit) ha']
+        rw [← getSlotD_eq hv hhi', st4_off_congr ha' _ (memWidth_w4_fit rfl hfit)]
       · refine ⟨⟨hv, ha, fun _ _ => memWidth_w8_fit ha' hfit⟩, ?_⟩
-        dsimp only [bVmStep0, VM.stepSafeAux, storeWidthBA]
+        dsimp only [vmStep0, VM.stepSafeAux, storeWidthBA]
         simp only [Bool.false_eq_true, ↓reduceDIte]
-        rw [← bGetSlotD_eq hv hhi', bSt8_off_congr _ (memWidth_w8_fit rfl hfit) ha']
+        rw [← getSlotD_eq hv hhi', st8_off_congr ha' _ (memWidth_w8_fit rfl hfit)]
     case none => cases hs
   rcases hst with ⟨v, a, rfl⟩ | ⟨v, a, rfl⟩ | ⟨v, b, i, disp, rfl⟩ | ⟨v, b, disp, rfl⟩
   · exact doPtrSt (Or.inl rfl) rfl hstep
@@ -945,17 +948,17 @@ private theorem exec_bit_st_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx : S
       rcases p with ⟨idx, addr⟩
       unfold_op at hstep
       obtain ⟨hbLt, hiLt, _, _, hAE⟩ := resolveBitIndexed4?_sem hinv hr
-      have hb := bSlotOk_of_lt hnsHi hbLt; have hi' := bSlotOk_of_lt hnsHi hiLt
+      have hb := slotOk_of_lt hnsHi hbLt; have hi' := slotOk_of_lt hnsHi hiLt
       exact exec_bit_doStore hhi0 hpc hcode hinv hdstOk hAE hstep rfl
         (fun hvLt hfit hmem' hhi' => by
-          have hv := bSlotOk_of_lt hnsHi hvLt
+          have hv := slotOk_of_lt hnsHi hvLt
           have ha' : (Frame.get hi b hb hhi' + (Frame.get hi i hi' hhi' <<< 2) + disp).toUSize =
-              (bGetSlotD hi b + (bGetSlotD hi i <<< 2) + disp).toUSize :=
-            congrArg UInt64.toUSize (by rw [← bGetSlotD_eq hb hhi', ← bGetSlotD_eq hi' hhi'])
+              (getSlotD hi b + (getSlotD hi i <<< 2) + disp).toUSize :=
+            congrArg UInt64.toUSize (by rw [← getSlotD_eq hb hhi', ← getSlotD_eq hi' hhi'])
           refine ⟨⟨hv, hb, hi', fun _ _ _ => memWidth_w4_fit ha' hfit⟩, ?_⟩
-          dsimp only [bVmStep0, VM.stepSafeAux, storeWidthBA]
+          dsimp only [vmStep0, VM.stepSafeAux, storeWidthBA]
           simp only [Bool.false_eq_true, ↓reduceDIte]
-          rw [← bGetSlotD_eq hv hhi', bSt4_off_congr _ (memWidth_w4_fit rfl hfit) ha'])
+          rw [← getSlotD_eq hv hhi', st4_off_congr ha' _ (memWidth_w4_fit rfl hfit)])
     case none => cases hstep
   · unfold_op at hstep
     cases hr : resolveBitPtr? .w8 (st.slots.getD b.toNat .unk) <;>
@@ -967,18 +970,18 @@ private theorem exec_bit_st_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx : S
         hinv.slotsSz ▸ bitSymVal_lt_ns (fun hu => by rw [hu] at hr; cases hr)
       have hsemB := resolveBitPtr?_sem hr (hinv.sem b hbLt)
       let addr' := { addr with disp := addr.disp + disp }
-      have hAE' : evalBitAddrD .w8 addr' hi0 mem0 hmem0 (bGetSlotD hi0 idx) =
-          some (bGetSlotD hi b + disp) := evalBitAddrD_add_disp hsemB.2.2
-      have hb := bSlotOk_of_lt hnsHi hbLt
+      have hAE' : evalBitAddrD .w8 addr' hi0 mem0 hmem0 (getSlotD hi0 idx) =
+          some (getSlotD hi b + disp) := evalBitAddrD_add_disp hsemB.2.2
+      have hb := slotOk_of_lt hnsHi hbLt
       exact exec_bit_doStore hhi0 hpc hcode hinv hdstOk hAE' hstep rfl
         (fun hvLt hfit hmem' hhi' => by
-          have hv := bSlotOk_of_lt hnsHi hvLt
-          have ha' : (Frame.get hi b hb hhi' + disp).toUSize = (bGetSlotD hi b + disp).toUSize :=
-            congrArg UInt64.toUSize (by rw [← bGetSlotD_eq hb hhi'])
+          have hv := slotOk_of_lt hnsHi hvLt
+          have ha' : (Frame.get hi b hb hhi' + disp).toUSize = (getSlotD hi b + disp).toUSize :=
+            congrArg UInt64.toUSize (by rw [← getSlotD_eq hb hhi'])
           refine ⟨⟨hv, hb, fun _ _ => memWidth_w8_fit ha' hfit⟩, ?_⟩
-          dsimp only [bVmStep0, VM.stepSafeAux, storeWidthBA]
+          dsimp only [vmStep0, VM.stepSafeAux, storeWidthBA]
           simp only [Bool.false_eq_true, ↓reduceDIte]
-          rw [← bGetSlotD_eq hv hhi', bSt8_off_congr _ (memWidth_w8_fit rfl hfit) ha'])
+          rw [← getSlotD_eq hv hhi', st8_off_congr ha' _ (memWidth_w8_fit rfl hfit)])
     case none => cases hstep
 
 /-! ## 4. Early-Exit Scan Branch Step Lemmas & Unified `stepBitSym_exec` -/
@@ -986,20 +989,20 @@ private theorem exec_bit_st_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx : S
 private abbrev BitScanStepOut (P : Prog) (fn : FnInfo) (ns : Nat) (sIdx : Slot)
     (hi0 hi mem0 mem : ByteArray) (hmem0 : mem0.size < USize.size)
     (st' : BitSymState) (pc : USize) : Prop :=
-  (∃ hi' mem', BitSteps P pc hi mem (pc + 1) hi' mem' ∧
+  (∃ hi' mem', LocalSteps P pc hi mem (pc + 1) hi' mem' ∧
     BitSymInv ns sIdx hi0 mem0 hmem0 st' hi' mem') ∨
   (st'.scanned = true ∧ st'.stored = false ∧
     ∃ w' pred' arr' arg' fOff a' v' argV' pcF,
       st'.width? = some w' ∧ st'.op? = some (.bitScan pred' arr' arg' fOff) ∧
-      evalBitAddrD w' arr' hi0 mem0 hmem0 (bGetSlotD hi0 sIdx) = some a' ∧
+      evalBitAddrD w' arr' hi0 mem0 hmem0 (getSlotD hi0 sIdx) = some a' ∧
       evalInvD hi0 mem0 hmem0 arg' = some argV' ∧
       (∃ hfit : a'.toUSize.toNat + w'.bytes ≤ mem0.size,
         v' = loadWidthBA w' mem0 a'.toUSize hfit hmem0) ∧
       evalBitScanPred pred' v' argV' = true ∧
       pcF.toNat = fn.entry.toNat + fOff ∧
-      BitSteps P pc hi mem pcF hi mem0 ∧
+      LocalSteps P pc hi mem pcF hi mem0 ∧
       ∀ s : Slot, s.toNat < ns → st'.writtenPreScan.getD s.toNat false = false →
-        bGetSlotD hi s = bGetSlotD hi0 s)
+        getSlotD hi s = getSlotD hi0 s)
 
 private theorem exec_bit_doScan {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {ns : Nat} {sIdx : Slot} {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
@@ -1009,14 +1012,14 @@ private theorem exec_bit_doScan {P : Prog} {fn : FnInfo} {slice : Array Instr}
     (hhi0 : hi0.size < USize.size)
     (hpc : pc.toNat < P.code.size) (hcode : P.code[pc.toNat]'hpc = ins)
     (hinv : BitSymInv ns sIdx hi0 mem0 hmem0 st hi mem)
-    (haEv : evalBitAddrD w arr hi0 mem0 hmem0 (bGetSlotD hi0 sIdx) = some aVal)
+    (haEv : evalBitAddrD w arr hi0 mem0 hmem0 (getSlotD hi0 sIdx) = some aVal)
     (hargEv : evalInvD hi0 mem0 hmem0 arg = some argVal)
     (hvLd : ∃ hfit : aVal.toUSize.toNat + w.bytes ≤ mem0.size,
       vVal = loadWidthBA w mem0 aVal.toUSize hfit hmem0)
     (hsc : stepBitScanBranch fn.entry.toNat slice.size st w pred arr arg tgtPc = some st')
     (hcr : isCallOrRet ins = false)
     (hvm : ∃ hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ ins,
-      bVmStep0 P pc hi mem (hinv.memSz.symm ▸ hmem0) (hinv.hiSz.symm ▸ hhi0) ins hins =
+      vmStep0 P pc hi mem (hinv.memSz.symm ▸ hmem0) (hinv.hiSz.symm ▸ hhi0) ins hins =
         .next (if evalBitScanPred pred vVal argVal then tgtPc.toUSize else pc + 1)
           hi mem ⟨[], [], 0, 0⟩) :
     BitScanStepOut P fn ns sIdx hi0 hi mem0 mem hmem0 st' pc := by
@@ -1067,9 +1070,9 @@ private theorem exec_bit_scan_step {P : Prog} {fn : FnInfo} {slice : Array Instr
       stepBitScanBranch fn.entry.toNat slice.size st w pred arr arg tgtPc = some st' →
       ∀ {argVal}, evalInvD hi0 mem0 hmem0 arg = some argVal → isCallOrRet ins = false →
       (∀ (aS : UInt64) (hfitA : aS.toUSize.toNat + w.bytes ≤ mem0.size) (ha : Frame.SlotOk hi a),
-        bGetSlotD hi a = loadWidthBA w mem0 aS.toUSize hfitA hmem0 →
+        getSlotD hi a = loadWidthBA w mem0 aS.toUSize hfitA hmem0 →
         ∃ hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ ins,
-          bVmStep0 P pc hi mem (hinv.memSz.symm ▸ hmem0) hhi ins hins =
+          vmStep0 P pc hi mem (hinv.memSz.symm ▸ hmem0) hhi ins hins =
             .next (if evalBitScanPred pred (loadWidthBA w mem0 aS.toUSize hfitA hmem0) argVal
               then tgtPc.toUSize else pc + 1) hi mem ⟨[], [], 0, 0⟩) →
       BitScanStepOut P fn ns sIdx hi0 hi mem0 mem hmem0 st' pc :=
@@ -1078,16 +1081,16 @@ private theorem exec_bit_scan_step {P : Prog} {fn : FnInfo} {slice : Array Instr
       have hA := hinv.sem a haLt; rw [hv] at hA
       obtain ⟨aS, hAE, hfitA, hvA⟩ := hA
       exact exec_bit_doScan hhi0 hpc hcode hinv hAE hargE ⟨hfitA, rfl⟩ hsc hcr
-        (hvm aS hfitA (bSlotOk_of_lt hnsHi haLt) hvA)
+        (hvm aS hfitA (slotOk_of_lt hnsHi haLt) hvA)
   have doAnd : ∀ {a w arr mask pred tgtPc},
       st.slots.getD a.toNat .unk = .bitUnaryVal w .and arr mask →
       stepBitScanBranch fn.entry.toNat slice.size st w pred arr mask tgtPc = some st' →
       isCallOrRet ins = false →
       (∀ (aS mV : UInt64) (hfitA : aS.toUSize.toNat + w.bytes ≤ mem0.size)
           (ha : Frame.SlotOk hi a),
-        bGetSlotD hi a = evalBitOp .and (loadWidthBA w mem0 aS.toUSize hfitA hmem0) mV →
+        getSlotD hi a = evalBitOp .and (loadWidthBA w mem0 aS.toUSize hfitA hmem0) mV →
         ∃ hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ ins,
-          bVmStep0 P pc hi mem (hinv.memSz.symm ▸ hmem0) hhi ins hins =
+          vmStep0 P pc hi mem (hinv.memSz.symm ▸ hmem0) hhi ins hins =
             .next (if evalBitScanPred pred (loadWidthBA w mem0 aS.toUSize hfitA hmem0) mV
               then tgtPc.toUSize else pc + 1) hi mem ⟨[], [], 0, 0⟩) →
       BitScanStepOut P fn ns sIdx hi0 hi mem0 mem hmem0 st' pc :=
@@ -1096,7 +1099,7 @@ private theorem exec_bit_scan_step {P : Prog} {fn : FnInfo} {slice : Array Instr
       have hA := hinv.sem a haLt; rw [hv] at hA
       obtain ⟨aS, mV, hAE, hmE, hfitA, hvA⟩ := hA
       exact exec_bit_doScan hhi0 hpc hcode hinv hAE hmE ⟨hfitA, rfl⟩ hsc hcr
-        (hvm aS mV hfitA (bSlotOk_of_lt hnsHi haLt) hvA)
+        (hvm aS mV hfitA (slotOk_of_lt hnsHi haLt) hvA)
   have doImm : ∀ {a imm pred tgtPc}, isCallOrRet ins = false →
       (match st.slots.getD a.toNat .unk with
        | .loaded w arr =>
@@ -1104,9 +1107,9 @@ private theorem exec_bit_scan_step {P : Prog} {fn : FnInfo} {slice : Array Instr
        | _ => none) = some st' →
       (∀ (w : MemWidth) (aS : UInt64) (hfitA : aS.toUSize.toNat + w.bytes ≤ mem0.size)
           (ha : Frame.SlotOk hi a),
-        bGetSlotD hi a = loadWidthBA w mem0 aS.toUSize hfitA hmem0 →
+        getSlotD hi a = loadWidthBA w mem0 aS.toUSize hfitA hmem0 →
         ∃ hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ ins,
-          bVmStep0 P pc hi mem (hinv.memSz.symm ▸ hmem0) hhi ins hins =
+          vmStep0 P pc hi mem (hinv.memSz.symm ▸ hmem0) hhi ins hins =
             .next (if evalBitScanPred pred (loadWidthBA w mem0 aS.toUSize hfitA hmem0) imm
               then tgtPc.toUSize else pc + 1) hi mem ⟨[], [], 0, 0⟩) →
       BitScanStepOut P fn ns sIdx hi0 hi mem0 mem hmem0 st' pc :=
@@ -1123,18 +1126,18 @@ private theorem exec_bit_scan_step {P : Prog} {fn : FnInfo} {slice : Array Instr
         cases bop <;> unfold_op at hstep
         case and =>
           exact doAnd hv hstep rfl fun _ _ _ ha hvA => ⟨ha, by
-            dsimp only [bVmStep0, VM.stepSafeAux, evalBitScanPred]
-            rw [← bGetSlotD_eq ha hhi, hvA]; dsimp only [evalBitOp]; simp only [bne_iff_ne]⟩
+            dsimp only [vmStep0, VM.stepSafeAux, evalBitScanPred]
+            rw [← getSlotD_eq ha hhi, hvA]; dsimp only [evalBitOp]; simp only [bne_iff_ne]⟩
         all_goals cases hstep
       case loaded w arr =>
         exact doLoaded hv hstep rfl rfl fun _ _ ha hvA => ⟨ha, by
-          dsimp only [bVmStep0, VM.stepSafeAux, evalBitScanPred]
-          rw [← bGetSlotD_eq ha hhi, hvA]; simp only [bne_iff_ne]⟩
+          dsimp only [vmStep0, VM.stepSafeAux, evalBitScanPred]
+          rw [← getSlotD_eq ha hhi, hvA]; simp only [bne_iff_ne]⟩
       all_goals cases hstep
     · unfold_op at hstep; rw [dite_eq_right_of_eq_false (eq_false himm)] at hstep
       exact doImm rfl hstep fun _ _ _ ha hvA =>
-        ⟨ha, by dsimp only [bVmStep0, VM.stepSafeAux, evalBitScanPred]
-                rw [← bGetSlotD_eq ha hhi, hvA]; simp only [bne_iff_ne]⟩
+        ⟨ha, by dsimp only [vmStep0, VM.stepSafeAux, evalBitScanPred]
+                rw [← getSlotD_eq ha hhi, hvA]; simp only [bne_iff_ne]⟩
   · by_cases himm : imm = 0
     · subst himm; unfold_op at hstep
       cases hv : st.slots.getD a.toNat .unk <;> (rw [hv] at hstep; unfold_op at hstep)
@@ -1142,26 +1145,26 @@ private theorem exec_bit_scan_step {P : Prog} {fn : FnInfo} {slice : Array Instr
         cases bop <;> unfold_op at hstep
         case and =>
           exact doAnd hv hstep rfl fun _ _ _ ha hvA => ⟨ha, by
-            dsimp only [bVmStep0, VM.stepSafeAux, evalBitScanPred]
-            rw [← bGetSlotD_eq ha hhi, hvA]; dsimp only [evalBitOp]; simp only [beq_iff_eq]⟩
+            dsimp only [vmStep0, VM.stepSafeAux, evalBitScanPred]
+            rw [← getSlotD_eq ha hhi, hvA]; dsimp only [evalBitOp]; simp only [beq_iff_eq]⟩
         all_goals cases hstep
       case loaded w arr =>
         exact doLoaded hv hstep rfl rfl fun _ _ ha hvA => ⟨ha, by
-          dsimp only [bVmStep0, VM.stepSafeAux, evalBitScanPred]
-          rw [← bGetSlotD_eq ha hhi, hvA]; simp only [beq_iff_eq]⟩
+          dsimp only [vmStep0, VM.stepSafeAux, evalBitScanPred]
+          rw [← getSlotD_eq ha hhi, hvA]; simp only [beq_iff_eq]⟩
       all_goals cases hstep
     · unfold_op at hstep; rw [dite_eq_right_of_eq_false (eq_false himm)] at hstep
       exact doImm rfl hstep fun _ _ _ ha hvA =>
-        ⟨ha, by dsimp only [bVmStep0, VM.stepSafeAux, evalBitScanPred]
-                rw [← bGetSlotD_eq ha hhi, hvA]; simp only [beq_iff_eq]⟩
+        ⟨ha, by dsimp only [vmStep0, VM.stepSafeAux, evalBitScanPred]
+                rw [← getSlotD_eq ha hhi, hvA]; simp only [beq_iff_eq]⟩
   · unfold_op at hstep
     exact doImm rfl hstep fun _ _ _ ha hvA => ⟨ha, by
-      dsimp only [bVmStep0, VM.stepSafeAux, evalBitScanPred]
-      rw [← bGetSlotD_eq ha hhi, hvA]; simp only [bne_iff_ne]⟩
+      dsimp only [vmStep0, VM.stepSafeAux, evalBitScanPred]
+      rw [← getSlotD_eq ha hhi, hvA]; simp only [bne_iff_ne]⟩
   · unfold_op at hstep
     exact doImm rfl hstep fun _ _ _ ha hvA => ⟨ha, by
-      dsimp only [bVmStep0, VM.stepSafeAux, evalBitScanPred]
-      rw [← bGetSlotD_eq ha hhi, hvA]; simp only [beq_iff_eq]⟩
+      dsimp only [vmStep0, VM.stepSafeAux, evalBitScanPred]
+      rw [← getSlotD_eq ha hhi, hvA]; simp only [beq_iff_eq]⟩
   · unfold_op at hstep
     cases hva : st.slots.getD a.toNat .unk <;>
       (rw [hva] at hstep; unfold_op at hstep; try (cases hstep; done))
@@ -1172,10 +1175,10 @@ private theorem exec_bit_scan_step {P : Prog} {fn : FnInfo} {slice : Array Instr
       have haLt : a.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [hva]; intro h; cases h)
       have hA := hinv.sem a haLt; rw [hva] at hA
       exact doLoaded hvb hstep hA.2 rfl fun aS hfitA hb hvB =>
-        ⟨⟨bSlotOk_of_lt hnsHi haLt, hb⟩, by
-          dsimp only [bVmStep0, VM.stepSafeAux, evalBitScanPred]
-          rw [← bGetSlotD_eq (bSlotOk_of_lt hnsHi haLt) hhi, ← bGetSlotD_eq hb hhi, hvB]
-          by_cases h : bGetSlotD hi a = loadWidthBA w mem0 aS.toUSize hfitA hmem0
+        ⟨⟨slotOk_of_lt hnsHi haLt, hb⟩, by
+          dsimp only [vmStep0, VM.stepSafeAux, evalBitScanPred]
+          rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi, ← getSlotD_eq hb hhi, hvB]
+          by_cases h : getSlotD hi a = loadWidthBA w mem0 aS.toUSize hfitA hmem0
           · simp [h]
           · simp [beq_false_of_ne h, beq_false_of_ne (Ne.symm h)]⟩
     · rename_i w arr
@@ -1185,9 +1188,9 @@ private theorem exec_bit_scan_step {P : Prog} {fn : FnInfo} {slice : Array Instr
       have hbLt : b.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [hvb]; intro h; cases h)
       have hB := hinv.sem b hbLt; rw [hvb] at hB
       exact doLoaded hva hstep hB.2 rfl fun _ _ ha hvA =>
-        ⟨⟨ha, bSlotOk_of_lt hnsHi hbLt⟩, by
-          dsimp only [bVmStep0, VM.stepSafeAux, evalBitScanPred]
-          rw [← bGetSlotD_eq ha hhi, ← bGetSlotD_eq (bSlotOk_of_lt hnsHi hbLt) hhi, hvA]
+        ⟨⟨ha, slotOk_of_lt hnsHi hbLt⟩, by
+          dsimp only [vmStep0, VM.stepSafeAux, evalBitScanPred]
+          rw [← getSlotD_eq ha hhi, ← getSlotD_eq (slotOk_of_lt hnsHi hbLt) hhi, hvA]
           simp only [beq_iff_eq]⟩
   · unfold_op at hstep
     cases hva : st.slots.getD a.toNat .unk <;>
@@ -1199,9 +1202,9 @@ private theorem exec_bit_scan_step {P : Prog} {fn : FnInfo} {slice : Array Instr
       have haLt : a.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [hva]; intro h; cases h)
       have hA := hinv.sem a haLt; rw [hva] at hA
       exact doLoaded hvb hstep hA.2 rfl fun _ _ hb hvB =>
-        ⟨⟨bSlotOk_of_lt hnsHi haLt, hb⟩, by
-          dsimp only [bVmStep0, VM.stepSafeAux, evalBitScanPred]
-          rw [← bGetSlotD_eq (bSlotOk_of_lt hnsHi haLt) hhi, ← bGetSlotD_eq hb hhi, hvB]
+        ⟨⟨slotOk_of_lt hnsHi haLt, hb⟩, by
+          dsimp only [vmStep0, VM.stepSafeAux, evalBitScanPred]
+          rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi, ← getSlotD_eq hb hhi, hvB]
           simp only [bne_iff_ne, ne_comm]⟩
     · rename_i w arr
       cases hvb : st.slots.getD b.toNat .unk <;>
@@ -1210,9 +1213,9 @@ private theorem exec_bit_scan_step {P : Prog} {fn : FnInfo} {slice : Array Instr
       have hbLt : b.toNat < ns := hinv.slotsSz ▸ bitSymVal_lt_ns (by rw [hvb]; intro h; cases h)
       have hB := hinv.sem b hbLt; rw [hvb] at hB
       exact doLoaded hva hstep hB.2 rfl fun _ _ ha hvA =>
-        ⟨⟨ha, bSlotOk_of_lt hnsHi hbLt⟩, by
-          dsimp only [bVmStep0, VM.stepSafeAux, evalBitScanPred]
-          rw [← bGetSlotD_eq ha hhi, ← bGetSlotD_eq (bSlotOk_of_lt hnsHi hbLt) hhi, hvA]
+        ⟨⟨ha, slotOk_of_lt hnsHi hbLt⟩, by
+          dsimp only [vmStep0, VM.stepSafeAux, evalBitScanPred]
+          rw [← getSlotD_eq ha hhi, ← getSlotD_eq (slotOk_of_lt hnsHi hbLt) hhi, hvA]
           simp only [bne_iff_ne]⟩
 
 public theorem stepBitSym_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
@@ -1225,26 +1228,26 @@ public theorem stepBitSym_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
     (hinvLdOk : ∀ sP disp, (sP, disp) ∈ st'.invLoads →
       (evalInvD hi0 mem0 hmem0 (.load8 sP disp)).isSome = true)
     (helemLdOk : ∀ wL srcL a, (wL, srcL) ∈ st'.elemLoads →
-      evalBitAddrD wL srcL hi0 mem0 hmem0 (bGetSlotD hi0 sIdx) = some a →
+      evalBitAddrD wL srcL hi0 mem0 hmem0 (getSlotD hi0 sIdx) = some a →
       a.toUSize.toNat + wL.bytes ≤ mem0.size)
     (hdstOk : ∀ w dst op a, st.stored = false → st'.stored = true →
       st'.width? = some w → st'.dstAddr? = some dst → st'.op? = some op →
-      evalBitAddrD w dst hi0 mem0 hmem0 (bGetSlotD hi0 sIdx) = some a →
+      evalBitAddrD w dst hi0 mem0 hmem0 (getSlotD hi0 sIdx) = some a →
       a.toUSize.toNat + w.bytes ≤ mem0.size) :
-    (∃ hi' mem', BitSteps P pc hi mem (pc + 1) hi' mem' ∧
+    (∃ hi' mem', LocalSteps P pc hi mem (pc + 1) hi' mem' ∧
       BitSymInv ns sIdx hi0 mem0 hmem0 st' hi' mem') ∨
     (st'.scanned = true ∧ st'.stored = false ∧
       ∃ w pred arr arg fOff a v argVal pcF,
         st'.width? = some w ∧ st'.op? = some (.bitScan pred arr arg fOff) ∧
-        evalBitAddrD w arr hi0 mem0 hmem0 (bGetSlotD hi0 sIdx) = some a ∧
+        evalBitAddrD w arr hi0 mem0 hmem0 (getSlotD hi0 sIdx) = some a ∧
         evalInvD hi0 mem0 hmem0 arg = some argVal ∧
         (∃ hfit : a.toUSize.toNat + w.bytes ≤ mem0.size,
           v = loadWidthBA w mem0 a.toUSize hfit hmem0) ∧
         evalBitScanPred pred v argVal = true ∧
         pcF.toNat = fn.entry.toNat + fOff ∧
-        BitSteps P pc hi mem pcF hi mem0 ∧
+        LocalSteps P pc hi mem pcF hi mem0 ∧
         ∀ s : Slot, s.toNat < ns → st'.writtenPreScan.getD s.toNat false = false →
-          bGetSlotD hi s = bGetSlotD hi0 s) := by
+          getSlotD hi s = getSlotD hi0 s) := by
   have hnsHi : ns * 8 ≤ hi.size := hinv.hiSz.symm ▸ hns
   have hszSt := And.intro hinv.slotsSz (And.intro hinv.wrSz hinv.wrPreSz)
   have goMov : ∀ {d a}, isCallOrRet ins = false →
@@ -1253,27 +1256,27 @@ public theorem stepBitSym_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
       (∀ (hd : Frame.SlotOk hi d) (ha : Frame.SlotOk hi a),
         ∃ hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ ins,
           ∀ (hmem : mem.size < USize.size) (hhi' : hi.size < USize.size),
-            bVmStep0 P pc hi mem hmem hhi' ins hins =
-              .next (pc + 1) (Frame.set hi d (bGetSlotD hi a) hd hhi') mem ⟨[], [], 0, 0⟩) →
+            vmStep0 P pc hi mem hmem hhi' ins hins =
+              .next (pc + 1) (Frame.set hi d (getSlotD hi a) hd hhi') mem ⟨[], [], 0, 0⟩) →
       BitRegStepOut P ns sIdx hi0 hi mem0 mem hmem0 st' pc := fun {d a} hcr hs hvm => by
     by_cases haLt : a.toNat < st.slots.size; rotate_left; simp [haLt] at hs
     simp only [haLt, ↓reduceIte] at hs; rw [hinv.slotsSz] at haLt
-    have ha := bSlotOk_of_lt hnsHi haLt
-    have hd := bSlotOk_of_lt hnsHi (bitSetSlot_props hszSt hs).1
+    have ha := slotOk_of_lt hnsHi haLt
+    have hd := slotOk_of_lt hnsHi (bitSetSlot_props hszSt hs).1
     obtain ⟨hins', haux'⟩ := hvm hd ha
     exact bitSymInv_reg_step hns hhi0 hpc hcode hcr hinv hs (hinv.sem a haLt) hins'
       (fun _ hmem hhi' => haux' hmem hhi')
   cases ins with
   | mov d a =>
     left; exact goMov rfl hstep fun hd ha => ⟨⟨hd, ha⟩, fun _ hhi' => by
-      dsimp only [bVmStep0, VM.stepSafeAux]; rw [← bGetSlotD_eq ha hhi']⟩
+      dsimp only [vmStep0, VM.stepSafeAux]; rw [← getSlotD_eq ha hhi']⟩
   | zext d a =>
     left; exact goMov rfl hstep fun hd ha => ⟨⟨hd, ha⟩, fun _ hhi' => by
-      dsimp only [bVmStep0, VM.stepSafeAux]; rw [← bGetSlotD_eq ha hhi']⟩
+      dsimp only [vmStep0, VM.stepSafeAux]; rw [← getSlotD_eq ha hhi']⟩
   | movI d imm =>
     left; unfold_op at hstep
     exact bitSymInv_reg_step hns hhi0 hpc hcode rfl hinv hstep ⟨trivial, rfl⟩
-      (bSlotOk_of_lt hnsHi (bitSetSlot_props hszSt hstep).1) (fun _ _ _ => rfl)
+      (slotOk_of_lt hnsHi (bitSetSlot_props hszSt hstep).1) (fun _ _ _ => rfl)
   | trunc _ _ _ => left; exact exec_bit_trunc_step hns hhi0 hpc hcode hinv hstep
   | shlI _ _ _ _ => left; exact exec_bit_shlI_step hns hhi0 hpc hcode hinv hstep
   | mulI _ _ _ _ => left; exact exec_bit_mulI_step hns hhi0 hpc hcode hinv hstep

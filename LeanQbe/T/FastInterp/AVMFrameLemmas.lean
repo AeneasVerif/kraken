@@ -292,11 +292,11 @@ public theorem avm_dstep_frame_length {P : Prog} {d : Descr} {s s₁ : AVM.State
   | callInd p a r ar rc => exact absurd hd (hnoCallInd p a r ar rc)
   | ret r => exact absurd hd (hnoRet r)
   | br cond tgt =>
-    cases cond <;> rw [hd] at h <;> simp only [AVM.dstep] at h <;>
+    cases cond <;> rw [hd] at h <;> dsimp only [AVM.dstep] at h <;>
       (have hf := congrArg AVM.State.frame (AVM.StepResult.next.inj h); rw [← hf])
   | _ =>
     rw [hd] at h
-    simp only [AVM.dstep] at h
+    dsimp only [AVM.dstep] at h
     all_goals try (split at h)
     all_goals try (split at h)
     all_goals first
@@ -323,7 +323,8 @@ macro_rules
 | `(tactic| avm_fuse_step) =>
   `(tactic| (
     try unfold AVM.step
-    simp only [AVM.dstep, Instr.sem, u64_and_allOnes_eq]
+    try dsimp only [AVM.dstep, Instr.sem]
+    try simp only [u64_and_allOnes_eq]
     all_goals first
       | done
       | rfl
@@ -332,7 +333,9 @@ macro_rules
 | `(tactic| avm_fuse_step [$ts,*]) =>
   `(tactic| (
     try unfold AVM.step
-    simp only [AVM.dstep, Instr.sem, u64_and_allOnes_eq, $ts,*]
+    try simp only [u64_and_allOnes_eq, $ts,*]
+    try dsimp only [AVM.dstep, Instr.sem]
+    try simp only [u64_and_allOnes_eq, $ts,*]
     all_goals first
       | done
       | rfl
