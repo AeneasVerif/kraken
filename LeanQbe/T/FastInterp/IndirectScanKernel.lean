@@ -9,6 +9,7 @@ public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.FuseLive
 public import LeanQbe.T.FastInterp.IndirectScanKernelExt
+import LeanQbe.T.FastInterp.KernelMatchKit
 
 /-! # Generic Pure-Lean Indirect Table-Scan Kernels (`LeanQbe.T.FastInterp.IndirectScanKernel`)
 Standalone M1-clean generic stdlib indirect-indexed scan kernels (`subop = 6`). -/
@@ -968,40 +969,14 @@ public theorem execIndirectScanHi_fallback_eq {desc : IndirectScanDesc}
         exact ind_ite_ok_ne_fb h fun _ h => execInd_fallback_ite h fun _ h => by cases h
 /-! ## 3. Decidable Structural Pattern Recognizers -/
 public section
-private theorem ind_ite_some {c : Bool} {α} {x y : α} (h : (if c then some x else none) = some y) :
-    c = true ∧ x = y := by cases c with | false => cases h | true => exact ⟨rfl, Option.some.inj h⟩
-private theorem ind_ite_none {c : Bool} {α} {e : Option α} {y : α}
-    (h : (if c then none else e) = some y) : c = false ∧ e = some y := by
-  cases c with | true => cases h | false => exact ⟨rfl, h⟩
-private theorem indB1 {α β} {x : Option α} {f : α → Option β} {y : β} {R : Prop}
-    (h : (x >>= f) = some y) (k : ∀ a, x = some a → f a = some y → R) : R := by
-  cases x with | none => cases h | some a => exact k a rfl h
-private theorem indB2 {α₁ α₂ β} {x : Option (α₁ × α₂)} {f : α₁ × α₂ → Option β} {y : β} {R : Prop}
-    (h : (x >>= f) = some y) (k : ∀ a₁ a₂, x = some (a₁, a₂) → f (a₁, a₂) = some y → R) : R := by
-  cases x with | none => cases h | some p => rcases p with ⟨a₁, a₂⟩; exact k a₁ a₂ rfl h
-private theorem indB3 {α₁ α₂ α₃ β} {x : Option (α₁ × α₂ × α₃)} {f : α₁ × α₂ × α₃ → Option β}
-    {y : β} {R : Prop} (h : (x >>= f) = some y)
-    (k : ∀ a₁ a₂ a₃, x = some (a₁, a₂, a₃) → f (a₁, a₂, a₃) = some y → R) : R := by
-  cases x with | none => cases h | some p => rcases p with ⟨a₁, a₂, a₃⟩; exact k a₁ a₂ a₃ rfl h
-private theorem indB4 {α₁ α₂ α₃ α₄ β} {x : Option (α₁ × α₂ × α₃ × α₄)}
-    {f : α₁ × α₂ × α₃ × α₄ → Option β} {y : β} {R : Prop} (h : (x >>= f) = some y)
-    (k : ∀ a₁ a₂ a₃ a₄, x = some (a₁, a₂, a₃, a₄) → f (a₁, a₂, a₃, a₄) = some y → R) : R := by
-  cases x with
-  | none => cases h | some p => rcases p with ⟨a₁, a₂, a₃, a₄⟩; exact k a₁ a₂ a₃ a₄ rfl h
 private theorem ind_dite_elim {Q : Prop} [Decidable Q] {α} {t : Q → Option α}
     {y : α} {R : Prop} (h : dite Q t (fun _ => none) = some y)
     (k : ∀ hq : Q, t hq = some y → R) : R := by
   by_cases hq : Q; (· rw [dite_eq_left hq] at h; exact k hq h); rw [dite_eq_right hq] at h; cases h
-private theorem iband_l {a b : Bool} (h : (a && b) = true) : a = true :=
-  (Bool.and_eq_true ..).mp h |>.1
-private theorem iband_r {a b : Bool} (h : (a && b) = true) : b = true :=
-  (Bool.and_eq_true ..).mp h |>.2
-private theorem ibeq_r {α} [BEq α] [LawfulBEq α] {x : Bool} {a b : α} (h : (x && (a == b)) = true) :
-    a = b := beq_iff_eq.mp (iband_r h)
-private theorem ibeq_0 {α} [BEq α] [LawfulBEq α] {a b : α} (h : (a == b) = true) : a = b :=
-  beq_iff_eq.mp h
+local macro "kmL" : term => `(km_and_eq_true_left)
+local macro "kmR" : term => `(km_and_eq_true_right)
 private theorem idec_r {p : Prop} [Decidable p] {x : Bool} (h : (x && decide p) = true) : p :=
-  of_decide_eq_true (iband_r h)
+  of_decide_eq_true (kmR h)
 private theorem idec_0 {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
 private abbrev OIns := Option Instr
 private inductive IndOp where
@@ -1118,69 +1093,69 @@ private def indM_u8Br2 (o : OIns) : Option (UInt8 × Slot × Slot × UInt32) := 
   | .jvge t c fp => some (2, t, c, fp) | .jvgt t c fp => some (3, t, c, fp) | _ => none
 private theorem indM_ld4x_eq {o disp d b i} (h : indM_ld4x disp o = some (d, b, i)) :
     o = some (.ld4x d b i disp 0xffffffff) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h
-  rw [ibeq_0 (iband_l hc), ibeq_r hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h
+  rw [beq_iff_eq.mp (kmL hc), km_beq_right hc]; rfl
 private theorem indM_ld1x0_eq {o d b i} (h : indM_ld1x0 o = some (d, b, i)) :
     o = some (.ld1x d b i 0 255) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h
-  rw [ibeq_0 (iband_l hc), ibeq_r hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h
+  rw [beq_iff_eq.mp (kmL hc), km_beq_right hc]; rfl
 private theorem indM_ld4_eq {o d a} (h : indM_ld4 o = some (d, a)) :
     o = some (.ld4 d a 0xffffffff) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]; rfl
 private theorem indM_ld1_eq {o d a} (h : indM_ld1 o = some (d, a)) :
     o = some (.ld1 d a 255) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]; rfl
 private theorem indM_st1_eq {o v a} (h : indM_st1 o = some (v, a)) : o = some (.st1 v a) :=
   indO_eq h fun op h => by cases op <;> cases h; rfl
 private theorem indM_st4x_eq {o disp v b i} (h : indM_st4x disp o = some (v, b, i)) :
     o = some (.st4x v b i disp) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]; rfl
 private theorem indM_andI_eq {o d a m} (h : indM_andI o = some (d, a, m)) :
     o = some (.andI d a m) := indO_eq h fun op h => by cases op <;> cases h; rfl
 private theorem indM_addIM_eq {o imm mask d a} (h : indM_addIM imm mask o = some (d, a)) :
     o = some (.addI d a imm mask) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h
-  rw [ibeq_0 (iband_l hc), ibeq_r hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h
+  rw [beq_iff_eq.mp (kmL hc), km_beq_right hc]; rfl
 private theorem indM_addI64_eq {o imm d a} (h : indM_addI64 imm o = some (d, a)) :
     o = some (.addI d a imm 0xffffffffffffffff) := indM_addIM_eq h
 private theorem indM_addI32_eq {o imm d a} (h : indM_addI32 imm o = some (d, a)) :
     o = some (.addI d a imm 0xffffffff) := indM_addIM_eq h
 private theorem indM_addI1_eq {o d a m} (h : indM_addI1 o = some (d, a, m)) :
     o = some (.addI d a 1 m) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]; rfl
 private theorem indM_addM_eq {o d a b} (h : indM_addM o = some (d, a, b)) :
     o = some (.addM d a b 0xffffffffffffffff) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]; rfl
 private theorem indM_subM_eq {o d a b} (h : indM_subM o = some (d, a, b)) :
     o = some (.subM d a b 0xffffffffffffffff) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]; rfl
 private theorem indM_negM_eq {o d a} (h : indM_negM o = some (d, a)) :
     o = some (.negM d a 0xffffffffffffffff) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]; rfl
 private theorem indM_xor_eq {o d a b} (h : indM_xor o = some (d, a, b)) : o = some (.xor d a b) :=
   indO_eq h fun op h => by cases op <;> cases h; rfl
 private theorem indM_shlI_eq {o sh mask d a} (h : indM_shlI sh mask o = some (d, a)) :
     o = some (.shlI d a sh mask) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h
-  rw [ibeq_0 (iband_l hc), ibeq_r hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h
+  rw [beq_iff_eq.mp (kmL hc), km_beq_right hc]; rfl
 private theorem indM_sext_eq {o sh d a} (h : indM_sext sh o = some (d, a)) :
     o = some (.sext d a sh 0xffffffffffffffff) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h
-  rw [ibeq_0 (iband_l hc), ibeq_r hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h
+  rw [beq_iff_eq.mp (kmL hc), km_beq_right hc]; rfl
 private theorem indM_ashrI63_eq {o d a} (h : indM_ashrI63 o = some (d, a)) :
     o = some (.ashrI d a 63 0 0xffffffffffffffff) := indO_eq h fun op h => by
-  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h
-  rw [ibeq_0 (iband_l (iband_l hc)), ibeq_r (iband_l hc), ibeq_r hc]; rfl
+  (cases op <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h
+  rw [beq_iff_eq.mp (kmL (kmL hc)), km_beq_right (kmL hc), km_beq_right hc]; rfl
 private theorem indM_mov_eq {o d a} (h : indM_mov o = some (d, a)) : o = some (.mov d a) :=
   indO_eq h fun op h => by cases op <;> cases h; rfl
 private theorem indM_movI0_eq {o d} (h : indM_movI0 o = some d) : o = some (.movI d 0) :=
   indO_eq h fun op h => by
-    (cases op <;> try cases h); obtain ⟨hc, rfl⟩ := ind_ite_some h; rw [ibeq_0 hc]; rfl
+    (cases op <;> try cases h); obtain ⟨hc, rfl⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]; rfl
 private theorem indM_select_eq {o d c a b} (h : indM_select o = some (d, c, a, b)) :
     o = some (.select d c a b) := indO_eq h fun op h => by cases op <;> cases h; rfl
 private theorem indM_cmpI_eq {o op d a imm sh} (h : indM_cmpI op o = some (d, a, imm, sh)) :
     o = some (.cmpI op d a imm sh) := indO_eq h fun op' h => by
-  (cases op' <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := ind_ite_some h; rw [ibeq_0 hc]; rfl
+  (cases op' <;> try cases h); obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]; rfl
 private theorem indM_jult_eq {o a b t} (h : indM_jult o = some (a, b, t)) :
     o = some (.jult a b t) := indO_eq h fun op h => by cases op <;> cases h; rfl
 private theorem indM_incjlt_eq {o i l t} (h : indM_incjlt o = some (i, l, t)) :
@@ -1252,14 +1227,14 @@ public theorem checkIndU32U8FormA3At_spec {fn : FnInfo} {slice : Array Instr}
       d = { sIdx, sLim, sArr, sTbl, sCand, sOff? := none, sVal? := none, cmpKind, imm := 0,
             idx32 := false, headerOff := st, foundOff := foundPc.toNat - fn.entry.toNat,
             exitOff := st + 3 } → R) : R := by
-  unfold checkIndU32U8FormA3At at h; obtain ⟨hpre, h⟩ := ind_ite_none h
+  unfold checkIndU32U8FormA3At at h; obtain ⟨hpre, h⟩ := km_ite_none h
   have hst3 : st + 3 < slice.size := by
     simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not, Nat.not_le] at hpre; exact hpre.2
-  refine indB3 h fun sCand sArr sIdx hs0 h => indB4 h fun cmpKind sTbl c1 foundPc hs1 h =>
-    indB3 h fun sIdx2 sLim backPc hs2 h => ind_dite_elim h fun hrg h => ?_
-  obtain ⟨hcond, hdEq⟩ := ind_ite_some h
-  have hbr := indM_u8Br2_eq hs1; rw [ibeq_0 (iband_l (iband_l hrg))] at hbr
-  have hi2 := indM_incjlt_eq hs2; rw [ibeq_r (iband_l hrg)] at hi2
+  refine km_bind3 h fun sCand sArr sIdx hs0 h => km_bind4 h fun cmpKind sTbl c1 foundPc hs1 h =>
+    km_bind3 h fun sIdx2 sLim backPc hs2 h => ind_dite_elim h fun hrg h => ?_
+  obtain ⟨hcond, hdEq⟩ := km_ite_some h
+  have hbr := indM_u8Br2_eq hs1; rw [beq_iff_eq.mp (kmL (kmL hrg))] at hbr
+  have hi2 := indM_incjlt_eq hs2; rw [km_beq_right (kmL hrg)] at hi2
   exact k sIdx sLim sArr sTbl sCand cmpKind foundPc backPc hst3 (idec_r hrg)
     (indM_ld4x_eq hs0) hbr hi2 hcond hdEq.symm
 public abbrev indU32U8A1Cond (ns e st sliceSz foundOff : Nat) (backPc : UInt32)
@@ -1362,30 +1337,30 @@ public theorem checkIndU32U8At_spec {fn : FnInfo} {slice : Array Instr}
       d = { sIdx, sLim, sArr, sTbl, sCand, sOff? := some sOff, sVal? := none, cmpKind, imm := 0,
             idx32 := false, headerOff := st, foundOff := foundPc.toNat - fn.entry.toNat,
             exitOff := st + 4 } → R) : R := by
-  unfold checkIndU32U8At at h; obtain ⟨_, h⟩ := ind_ite_none h
+  unfold checkIndU32U8At at h; obtain ⟨_, h⟩ := km_ite_none h
   cases hf1 : checkIndU32U8FormA1 fn slice liveIn st with
   | some d1 =>
     rw [hf1] at h; injection h with hd1; unfold checkIndU32U8FormA1 at hf1
-    refine ind_dite_elim hf1 fun hst5 hf1 => indB3 hf1 fun sCand sArr sIdx h0 hf1 =>
-      indB3 hf1 fun sVal sTbl sCand1 h1 hf1 => indB4 hf1 fun cmpKind v2 imm foundPc h2 hf1 =>
-      indB3 hf1 fun sIdx3d sIdx3s maskIdx h3 hf1 => indB3 hf1 fun sIdx4 sLim backPc h4 hf1 =>
-      indB1 hf1 fun idx32 hidx32 hf1 => ind_dite_elim hf1 fun hFndLe hf1 => ?_
-    obtain ⟨hok, hdEq⟩ := ind_ite_some hf1; let hRegs := iband_l hok; let hcond := iband_r hok
-    let r3 := iband_l hRegs; let r2 := iband_l r3; let r1 := iband_l r2
-    have hs1 := indM_ld1x0_eq h1; rw [ibeq_0 (iband_l r1)] at hs1
-    have hbr := indM_u8Br1_eq h2; rw [ibeq_r r1] at hbr
-    have hs3 := indM_addI1_eq h3; rw [ibeq_r r2, ibeq_r r3] at hs3
-    have hs4 := indM_jult_eq h4; rw [ibeq_r hRegs] at hs4
+    refine ind_dite_elim hf1 fun hst5 hf1 => km_bind3 hf1 fun sCand sArr sIdx h0 hf1 =>
+      km_bind3 hf1 fun sVal sTbl sCand1 h1 hf1 => km_bind4 hf1 fun cmpKind v2 imm foundPc h2 hf1 =>
+      km_bind3 hf1 fun sIdx3d sIdx3s maskIdx h3 hf1 => km_bind3 hf1 fun sIdx4 sLim backPc h4 hf1 =>
+      km_bind1 hf1 fun idx32 hidx32 hf1 => ind_dite_elim hf1 fun hFndLe hf1 => ?_
+    obtain ⟨hok, hdEq⟩ := km_ite_some hf1; let hRegs := kmL hok; let hcond := kmR hok
+    let r3 := kmL hRegs; let r2 := kmL r3; let r1 := kmL r2
+    have hs1 := indM_ld1x0_eq h1; rw [beq_iff_eq.mp (kmL r1)] at hs1
+    have hbr := indM_u8Br1_eq h2; rw [km_beq_right r1] at hbr
+    have hs3 := indM_addI1_eq h3; rw [km_beq_right r2, km_beq_right r3] at hs3
+    have hs4 := indM_jult_eq h4; rw [km_beq_right hRegs] at hs4
     exact kA1 sIdx sLim sArr sTbl sCand sVal cmpKind imm maskIdx foundPc backPc idx32
       hst5 hFndLe (indM_ld4x_eq h0) hs1 hbr hs3 hs4 hidx32 hcond (hd1.symm.trans hdEq.symm)
   | none =>
     rw [hf1] at h; unfold checkIndU32U8FormA2 at h; refine ind_dite_elim h fun hst4 h =>
-      indB3 h fun tTmp a0 b0 h0 h => indB3 h fun sCand sArr tTmp1 h1 h =>
-      indB4 h fun cmpKind sTbl c2 foundPc h2 h => indB3 h fun sIdx sLim backPc h3 h =>
-      indB1 h fun sOff hmOff h => ind_dite_elim h fun hFndLe h => ?_
-    obtain ⟨hok, hdEq⟩ := ind_ite_some h; let hRegs := iband_l hok; let hcond := iband_r hok
-    have hs1 := indM_ld4x_eq h1; rw [ibeq_0 (iband_l hRegs)] at hs1
-    have hbr := indM_u8Br2_eq h2; rw [ibeq_r hRegs] at hbr
+      km_bind3 h fun tTmp a0 b0 h0 h => km_bind3 h fun sCand sArr tTmp1 h1 h =>
+      km_bind4 h fun cmpKind sTbl c2 foundPc h2 h => km_bind3 h fun sIdx sLim backPc h3 h =>
+      km_bind1 h fun sOff hmOff h => ind_dite_elim h fun hFndLe h => ?_
+    obtain ⟨hok, hdEq⟩ := km_ite_some h; let hRegs := kmL hok; let hcond := kmR hok
+    have hs1 := indM_ld4x_eq h1; rw [beq_iff_eq.mp (kmL hRegs)] at hs1
+    have hbr := indM_u8Br2_eq h2; rw [km_beq_right hRegs] at hbr
     exact kA2 sIdx sLim sArr sTbl sCand sOff tTmp a0 b0 cmpKind foundPc backPc
       hst4 hFndLe (indM_addM_eq h0) hs1 hbr (indM_incjlt_eq h3) hmOff hcond hdEq.symm
 public abbrev indAbsScanCond (ns sliceSz nonNegOff zeroOff failOff : Nat)
@@ -1451,28 +1426,29 @@ private theorem matchIndAbsCont_spec {slice : Array Instr} {e st cOff : Nat}
   cases hfu : matchIndAbsContU slice e st cOff sP sLit32 sLit with
   | some r =>
     rw [hfu] at h; injection h with hr; rw [hr] at hfu; unfold matchIndAbsContU at hfu
-    refine ind_dite_elim hfu fun hc4 hfu => indB2 hfu fun sL32n sLitN h0 hfu =>
-      indB3 hfu fun aU bU failPc h1 hfu => indB2 hfu fun sL32l sPl h2 hfu =>
-      indB3 hfu fun sL32j imm3 backPc h3 hfu => indB1 hfu fun sUnit hmU hfu => ?_
-    obtain ⟨hc, he⟩ := ind_ite_some hfu
+    refine ind_dite_elim hfu fun hc4 hfu => km_bind2 hfu fun sL32n sLitN h0 hfu =>
+      km_bind3 hfu fun aU bU failPc h1 hfu => km_bind2 hfu fun sL32l sPl h2 hfu =>
+      km_bind3 hfu fun sL32j imm3 backPc h3 hfu => km_bind1 hfu fun sUnit hmU hfu => ?_
+    obtain ⟨hc, he⟩ := km_ite_some hfu
     injection he with hU hp; injection hp with hz hf; subst hU hz hf
-    let r6 := iband_l hc; let r5 := iband_l r6; let r4 := iband_l r5; let r3 := iband_l r4
-    let r2 := iband_l r3; let r1 := iband_l r2
-    have hs0 := indM_negM_eq h0; rw [ibeq_r r1, ibeq_r r2] at hs0
-    have hs2 := indM_ld4_eq h2; rw [ibeq_r r3, ibeq_r r4] at hs2
-    have hs3 := indM_jneI_eq h3; rw [ibeq_r r5, ibeq_0 (iband_l r1)] at hs3; rw [ibeq_r r1] at hmU
+    let r6 := kmL hc; let r5 := kmL r6; let r4 := kmL r5; let r3 := kmL r4
+    let r2 := kmL r3; let r1 := kmL r2
+    have hs0 := indM_negM_eq h0; rw [km_beq_right r1, km_beq_right r2] at hs0
+    have hs2 := indM_ld4_eq h2; rw [km_beq_right r3, km_beq_right r4] at hs2
+    have hs3 := indM_jneI_eq h3; rw [km_beq_right r5, beq_iff_eq.mp (kmL r1)] at hs3
+    rw [km_beq_right r1] at hmU
     refine ⟨fun sU hsU => ?_, fun hN => nomatch hN⟩
     cases hsU; exact ⟨hc4, rfl, aU, bU, failPc, backPc, hs0, indM_jeq_eq h1, hs2, hs3,
-      hmU, ibeq_r r6, idec_r hc, rfl⟩
+      hmU, km_beq_right r6, idec_r hc, rfl⟩
   | none =>
     rw [hfu] at h; unfold matchIndAbsContN at h; refine ind_dite_elim h fun hc2 h =>
-      indB2 h fun sL32l sPl h0 h => indB3 h fun sL32j imm1 backPc h1 h => ?_
-    obtain ⟨hc, he⟩ := ind_ite_some h
+      km_bind2 h fun sL32l sPl h0 h => km_bind3 h fun sL32j imm1 backPc h1 h => ?_
+    obtain ⟨hc, he⟩ := km_ite_some h
     injection he with hU hp; injection hp with hz hf; subst hU hz hf
-    let r3 := iband_l hc; let r2 := iband_l r3; let r1 := iband_l r2
-    have hs0 := indM_ld4_eq h0; rw [ibeq_r r1, ibeq_r r2] at hs0
-    have hs1 := indM_jneI_eq h1; rw [ibeq_r r3, ibeq_0 (iband_l r1)] at hs1
-    exact ⟨(fun _ hsU => nomatch hsU), fun _ => ⟨hc2, rfl, backPc, hs0, hs1, ibeq_r hc⟩⟩
+    let r3 := kmL hc; let r2 := kmL r3; let r1 := kmL r2
+    have hs0 := indM_ld4_eq h0; rw [km_beq_right r1, km_beq_right r2] at hs0
+    have hs1 := indM_jneI_eq h1; rw [km_beq_right r3, beq_iff_eq.mp (kmL r1)] at hs1
+    exact ⟨(fun _ hsU => nomatch hsU), fun _ => ⟨hc2, rfl, backPc, hs0, hs1, km_beq_right hc⟩⟩
 /-- Recognize Mode B1 (`i32_abs_i8_scan`): LRAT `lb_rup_check` / `lb_rat_check`. -/
 def checkIndI32AbsScanAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option IndI32AbsScanDesc :=
@@ -1546,41 +1522,41 @@ public theorem checkIndI32AbsScanAt_spec {fn : FnInfo} {slice : Array Instr}
         sP sVb sLit32 sLit sSign sIdx sVal sValOut sCmp = true →
       d = { sP, sVb, sLit32, sLit, sSign, sIdx, sVal, sValOut, sUnit?,
             headerOff := st, nonNegOff := st + 12, zeroOff, failOff } → R) : R := by
-  unfold checkIndI32AbsScanAt at h; obtain ⟨hpreF, h⟩ := ind_ite_none h
+  unfold checkIndI32AbsScanAt at h; obtain ⟨hpreF, h⟩ := km_ite_none h
   have hst12 : st + 12 < slice.size :=
     Nat.lt_of_not_ge (of_decide_eq_false (Bool.or_eq_false_iff.mp hpreF).2)
-  refine indB2 h fun sLit sLit32 h0 h => indB2 h fun sSign sLit1 h1 h =>
-    indB3 h fun sIdx a2 b2 h2 h => indB3 h fun sIdx3d sIdx3a sSign3 h3 h =>
-    indB3 h fun sIdx4d a4 b4 h4 h => indB2 h fun sVal sIdx5 h5 h =>
-    indB2 h fun sVal6d sVal6s h6 h => indB3 h fun sVal7d a7 b7 h7 h =>
-    indB3 h fun sValOut sVal8s sSign8 h8 h => indB2 h fun sP sP9 h9 h =>
-    indB4 h fun sCmp sValOut10 imm10 sh10 h10 h => indB2 h fun sCmp11 contPc h11 h =>
-    indB1 h fun sVb hmVb h => ind_dite_elim h fun hRegs h =>
-    indB3 h fun sUnit? zeroOff failOff hCont h => ?_
-  obtain ⟨hcond, hdEq⟩ := ind_ite_some h
+  refine km_bind2 h fun sLit sLit32 h0 h => km_bind2 h fun sSign sLit1 h1 h =>
+    km_bind3 h fun sIdx a2 b2 h2 h => km_bind3 h fun sIdx3d sIdx3a sSign3 h3 h =>
+    km_bind3 h fun sIdx4d a4 b4 h4 h => km_bind2 h fun sVal sIdx5 h5 h =>
+    km_bind2 h fun sVal6d sVal6s h6 h => km_bind3 h fun sVal7d a7 b7 h7 h =>
+    km_bind3 h fun sValOut sVal8s sSign8 h8 h => km_bind2 h fun sP sP9 h9 h =>
+    km_bind4 h fun sCmp sValOut10 imm10 sh10 h10 h => km_bind2 h fun sCmp11 contPc h11 h =>
+    km_bind1 h fun sVb hmVb h => ind_dite_elim h fun hRegs h =>
+    km_bind3 h fun sUnit? zeroOff failOff hCont h => ?_
+  obtain ⟨hcond, hdEq⟩ := km_ite_some h
   have jor : ∀ {x y u v : Slot}, ((x == u && y == v) || (x == v && y == u)) = true →
       (x = u ∧ y = v) ∨ (x = v ∧ y = u) := fun ho => by
     rcases (Bool.or_eq_true _ _).mp ho with h1 | h2
-    · exact Or.inl ⟨ibeq_0 (iband_l h1), ibeq_r h1⟩
-    · exact Or.inr ⟨ibeq_0 (iband_l h2), ibeq_r h2⟩
-  let r17 := iband_l hRegs; let r16 := iband_l r17; let r15 := iband_l r16
-  let r14 := iband_l r15; let r13 := iband_l r14; let r12 := iband_l r13
-  let r11 := iband_l r12; let r10 := iband_l r11; let r9 := iband_l r10
-  let r8 := iband_l r9; let r7 := iband_l r8; let r6 := iband_l r7; let r5 := iband_l r6
-  let r4 := iband_l r5; let r3 := iband_l r4; let r2 := iband_l r3; let r1 := iband_l r2
-  have hs1 := indM_ashrI63_eq h1; rw [ibeq_0 (iband_l r1)] at hs1
-  have hs3 := indM_subM_eq h3; rw [ibeq_r r2, ibeq_r r3, ibeq_r r4] at hs3
-  have hs4 := indM_addM_eq h4; rw [ibeq_r r5] at hs4
-  have hs5 := indM_ld1_eq h5; rw [ibeq_r r6] at hs5
-  have hs6 := indM_sext_eq h6; rw [ibeq_r r7, ibeq_r r8] at hs6
-  have hs7 := indM_xor_eq h7; rw [ibeq_r r9] at hs7
-  have hs8 := indM_subM_eq h8; rw [ibeq_r r11, ibeq_r r12] at hs8
-  have hs9 := indM_addI64_eq h9; rw [ibeq_r r13] at hs9
-  have hs10 := indM_cmpI_eq h10; rw [ibeq_r r14, ibeq_r r15, ibeq_r r16] at hs10
-  have hs11 := indM_jnz_eq h11; rw [ibeq_r r17] at hs11
+    · exact Or.inl ⟨beq_iff_eq.mp (kmL h1), km_beq_right h1⟩
+    · exact Or.inr ⟨beq_iff_eq.mp (kmL h2), km_beq_right h2⟩
+  let r17 := kmL hRegs; let r16 := kmL r17; let r15 := kmL r16
+  let r14 := kmL r15; let r13 := kmL r14; let r12 := kmL r13
+  let r11 := kmL r12; let r10 := kmL r11; let r9 := kmL r10
+  let r8 := kmL r9; let r7 := kmL r8; let r6 := kmL r7; let r5 := kmL r6
+  let r4 := kmL r5; let r3 := kmL r4; let r2 := kmL r3; let r1 := kmL r2
+  have hs1 := indM_ashrI63_eq h1; rw [beq_iff_eq.mp (kmL r1)] at hs1
+  have hs3 := indM_subM_eq h3; rw [km_beq_right r2, km_beq_right r3, km_beq_right r4] at hs3
+  have hs4 := indM_addM_eq h4; rw [km_beq_right r5] at hs4
+  have hs5 := indM_ld1_eq h5; rw [km_beq_right r6] at hs5
+  have hs6 := indM_sext_eq h6; rw [km_beq_right r7, km_beq_right r8] at hs6
+  have hs7 := indM_xor_eq h7; rw [km_beq_right r9] at hs7
+  have hs8 := indM_subM_eq h8; rw [km_beq_right r11, km_beq_right r12] at hs8
+  have hs9 := indM_addI64_eq h9; rw [km_beq_right r13] at hs9
+  have hs10 := indM_cmpI_eq h10; rw [km_beq_right r14, km_beq_right r15, km_beq_right r16] at hs10
+  have hs11 := indM_jnz_eq h11; rw [km_beq_right r17] at hs11
   exact k sP sVb sLit32 sLit sSign sIdx sVal sValOut sCmp a2 b2 a4 b4 a7 b7 contPc
     sUnit? zeroOff failOff hst12 (idec_r hRegs) (indM_sext_eq h0) hs1 (indM_xor_eq h2) hs3 hs4 hs5
-    hs6 hs7 hs8 hs9 hs10 hs11 hmVb (jor (iband_r r1)) (jor (iband_r r10))
+    hs6 hs7 hs8 hs9 hs10 hs11 hmVb (jor (kmR r1)) (jor (kmR r10))
     (matchIndAbsCont_spec hCont) hcond hdEq.symm
 public abbrev indAbsClearCond (ns st : Nat) (eLive : Array Bool)
     (backPc : UInt32) (e : Nat) (sP sEnd sVb t0 t1 t2 t3 t4 t5 tZ : Slot) : Bool :=
@@ -1630,26 +1606,28 @@ public theorem checkIndI32AbsClearAt_spec {fn : FnInfo} {slice : Array Instr}
       indAbsClearCond fn.numSlots.toNat st (liveIn.getD (st + 10) #[]) backPc fn.entry.toNat
         sP sEnd sVb t0 t1 t2 t3 t4 t5 tZ = true →
       d = { sP, sEnd, sVb, headerOff := st, exitOff := st + 10 } → R) : R := by
-  unfold checkIndI32AbsClearAt at h; obtain ⟨hpreF, h⟩ := ind_ite_none h
+  unfold checkIndI32AbsClearAt at h; obtain ⟨hpreF, h⟩ := km_ite_none h
   have hst10 : st + 10 < slice.size :=
     Nat.lt_of_not_ge (of_decide_eq_false (Bool.or_eq_false_iff.mp hpreF).2)
-  refine indB2 h fun t0 sP h0 h => indB2 h fun t1 t0' h1 h => indB2 h fun t2 t1' h2 h =>
-    indB3 h fun t3 a3 b3 h3 h => indB3 h fun t4 t3' t2' h4 h => indB3 h fun t5 a5 b5 h5 h =>
-    indB1 h fun tZ h6 h => indB2 h fun tZ' t5' h7 h => indB2 h fun sP8d sP8s h8 h =>
-    indB3 h fun a9 b9 backPc h9 h => indB1 h fun sVb hmVb h => indB1 h fun sEnd hmEnd h => ?_
-  dsimp only at h; obtain ⟨hok, hdEq⟩ := ind_ite_some h
-  let hRegs := iband_l hok; let hcond := iband_r hok
-  let r7 := iband_l hRegs; let r6 := iband_l r7; let r5 := iband_l r6; let r4 := iband_l r5
-  let r3 := iband_l r4; let r2 := iband_l r3; let r1 := iband_l r2
-  have hs1 := indM_sext_eq h1; rw [ibeq_0 (iband_l r1)] at hs1
-  have hs2 := indM_ashrI63_eq h2; rw [ibeq_r r1] at hs2
-  have hs4 := indM_subM_eq h4; rw [ibeq_r r3, ibeq_r r4] at hs4
-  have hs7 := indM_st1_eq h7; rw [ibeq_r r5, ibeq_r r6] at hs7
-  have hs8 := indM_addI64_eq h8; rw [ibeq_r r7, ibeq_r hRegs] at hs8
+  refine km_bind2 h fun t0 sP h0 h => km_bind2 h fun t1 t0' h1 h => km_bind2 h fun t2 t1' h2 h =>
+    km_bind3 h fun t3 a3 b3 h3 h => km_bind3 h fun t4 t3' t2' h4 h =>
+    km_bind3 h fun t5 a5 b5 h5 h =>
+    km_bind1 h fun tZ h6 h => km_bind2 h fun tZ' t5' h7 h => km_bind2 h fun sP8d sP8s h8 h =>
+    km_bind3 h fun a9 b9 backPc h9 h => km_bind1 h fun sVb hmVb h =>
+    km_bind1 h fun sEnd hmEnd h => ?_
+  dsimp only at h; obtain ⟨hok, hdEq⟩ := km_ite_some h
+  let hRegs := kmL hok; let hcond := kmR hok
+  let r7 := kmL hRegs; let r6 := kmL r7; let r5 := kmL r6; let r4 := kmL r5
+  let r3 := kmL r4; let r2 := kmL r3; let r1 := kmL r2
+  have hs1 := indM_sext_eq h1; rw [beq_iff_eq.mp (kmL r1)] at hs1
+  have hs2 := indM_ashrI63_eq h2; rw [km_beq_right r1] at hs2
+  have hs4 := indM_subM_eq h4; rw [km_beq_right r3, km_beq_right r4] at hs4
+  have hs7 := indM_st1_eq h7; rw [km_beq_right r5, km_beq_right r6] at hs7
+  have hs8 := indM_addI64_eq h8; rw [km_beq_right r7, km_beq_right hRegs] at hs8
   have hXor3 : (a3 = t1 ∧ b3 = t2) ∨ (a3 = t2 ∧ b3 = t1) := by
-    rcases (Bool.or_eq_true _ _).mp (iband_r r2) with h1 | h2
-    · exact Or.inl ⟨ibeq_0 (iband_l h1), ibeq_r h1⟩
-    · exact Or.inr ⟨ibeq_0 (iband_l h2), ibeq_r h2⟩
+    rcases (Bool.or_eq_true _ _).mp (kmR r2) with h1 | h2
+    · exact Or.inl ⟨beq_iff_eq.mp (kmL h1), km_beq_right h1⟩
+    · exact Or.inr ⟨beq_iff_eq.mp (kmL h2), km_beq_right h2⟩
   exact k sP sEnd sVb t0 t1 t2 t3 t4 t5 tZ a3 b3 a5 b5 a9 b9 backPc hst10
     (indM_ld4_eq h0) hs1 hs2 (indM_xor_eq h3) hs4 (indM_addM_eq h5) (indM_movI0_eq h6)
     hs7 hs8 (indM_jne_eq h9) hmVb hmEnd hXor3 hcond hdEq.symm
@@ -1725,29 +1703,29 @@ public theorem checkIndU32U32CountAt_spec {fn : FnInfo} {slice : Array Instr}
       d = { sIdx, sLim, sBase1, sOff1, sBound, sBase2, sOff2, sAcc, imm, maskAcc,
             headerOff := st, exitSkipOff := st + 4,
             exitHitOff := hitPc.toNat - fn.entry.toNat + 6 } → R) : R := by
-  unfold checkIndU32U32CountAt at h; obtain ⟨hpreF, h⟩ := ind_ite_none h
+  unfold checkIndU32U32CountAt at h; obtain ⟨hpreF, h⟩ := km_ite_none h
   have hst4 : st + 4 < slice.size :=
     Nat.lt_of_not_ge (of_decide_eq_false (Bool.or_eq_false_iff.mp hpreF).2)
-  refine indB3 h fun t0 a0 b0 hs0 h => indB3 h fun t1 sBase1 t0' hs1 h =>
-    indB3 h fun t1' sBound hitPc hs2 h => indB3 h fun sIdx sLim backPc1 hs3 h =>
-    indB1 h fun sOff1 hmO1 h => ind_dite_elim h fun hHdrC h =>
-    ind_dite_elim h fun hHit6 h => indB3 h fun t2 a2 b2 hh0 h =>
-    indB3 h fun t3 sBase2 t2' hh1 h => indB4 h fun t4 t3' imm sh4 hh2 h =>
-    indB3 h fun t5 sAcc5 maskAcc hh3 h => indB4 h fun sAcc t4' t5' sAcc6 hh4 h =>
-    indB3 h fun sIdx2 sLim2 backPc2 hh5 h => indB1 h fun sOff2 hmO2 h => ?_
-  dsimp only at h; obtain ⟨hok, hdEq⟩ := ind_ite_some h
-  let hRegs := iband_l hok; let hcond := iband_r hok
-  let r6 := iband_l hRegs; let r5 := iband_l r6; let r4 := iband_l r5
-  let r3 := iband_l r4; let r2 := iband_l r3; let r1 := iband_l r2
-  have is1 := indM_ld4x_eq hs1; rw [ibeq_0 (iband_l (iband_l (iband_l hHdrC)))] at is1
-  have is2 := indM_jult_eq hs2; rw [ibeq_r (iband_l (iband_l hHdrC))] at is2
-  have ih1 := indM_ld4x_eq hh1; rw [ibeq_0 (iband_l r1)] at ih1
-  have ih2 := indM_cmpI_eq hh2; rw [ibeq_r r1] at ih2
-  have ih3 := indM_addI1_eq hh3; rw [ibeq_r r4] at ih3
-  have ih4 := indM_select_eq hh4; rw [ibeq_r r2, ibeq_r r3, ibeq_r r5] at ih4
-  have ih5 := indM_incjlt_eq hh5; rw [ibeq_r r6, ibeq_r hRegs] at ih5
+  refine km_bind3 h fun t0 a0 b0 hs0 h => km_bind3 h fun t1 sBase1 t0' hs1 h =>
+    km_bind3 h fun t1' sBound hitPc hs2 h => km_bind3 h fun sIdx sLim backPc1 hs3 h =>
+    km_bind1 h fun sOff1 hmO1 h => ind_dite_elim h fun hHdrC h =>
+    ind_dite_elim h fun hHit6 h => km_bind3 h fun t2 a2 b2 hh0 h =>
+    km_bind3 h fun t3 sBase2 t2' hh1 h => km_bind4 h fun t4 t3' imm sh4 hh2 h =>
+    km_bind3 h fun t5 sAcc5 maskAcc hh3 h => km_bind4 h fun sAcc t4' t5' sAcc6 hh4 h =>
+    km_bind3 h fun sIdx2 sLim2 backPc2 hh5 h => km_bind1 h fun sOff2 hmO2 h => ?_
+  dsimp only at h; obtain ⟨hok, hdEq⟩ := km_ite_some h
+  let hRegs := kmL hok; let hcond := kmR hok
+  let r6 := kmL hRegs; let r5 := kmL r6; let r4 := kmL r5
+  let r3 := kmL r4; let r2 := kmL r3; let r1 := kmL r2
+  have is1 := indM_ld4x_eq hs1; rw [beq_iff_eq.mp (kmL (kmL (kmL hHdrC)))] at is1
+  have is2 := indM_jult_eq hs2; rw [km_beq_right (kmL (kmL hHdrC))] at is2
+  have ih1 := indM_ld4x_eq hh1; rw [beq_iff_eq.mp (kmL r1)] at ih1
+  have ih2 := indM_cmpI_eq hh2; rw [km_beq_right r1] at ih2
+  have ih3 := indM_addI1_eq hh3; rw [km_beq_right r4] at ih3
+  have ih4 := indM_select_eq hh4; rw [km_beq_right r2, km_beq_right r3, km_beq_right r5] at ih4
+  have ih5 := indM_incjlt_eq hh5; rw [km_beq_right r6, km_beq_right hRegs] at ih5
   exact k sIdx sLim sBase1 sOff1 sBound sBase2 sOff2 sAcc t0 t1 t2 t3 t4 t5 a0 b0 a2 b2
-    sh4 imm maskAcc hitPc backPc1 backPc2 hst4 (idec_r hHdrC) hHit6 (ibeq_r (iband_l hHdrC))
+    sh4 imm maskAcc hitPc backPc1 backPc2 hst4 (idec_r hHdrC) hHit6 (km_beq_right (kmL hHdrC))
     (indM_addM_eq hs0) is1 is2 (indM_incjlt_eq hs3) (indM_addM_eq hh0) ih1 ih2 ih3 ih4 ih5
     hmO1 hmO2 hcond hdEq.symm
 /-- Helper: match the shared 10-op linked-list node load prefix at `bodyOff`. -/
@@ -1788,20 +1766,24 @@ public theorem matchIndLinkPrefix_spec {slice : Array Instr} {bOff : Nat}
       slice[bOff + 9]? = some (.andI sBv sWb mask) →
       indCommArg? a2 b2 tA0 = some sLink → indCommArg? a6 b6 tA1 = some sLink → R) : R := by
   unfold matchIndLinkPrefix at h; refine ind_dite_elim h fun _ h =>
-    indB2 h fun tWp' sW' h0 h => indB2 h fun tA0' tWp1 h1 h => indB3 h fun sP0' a2 b2 h2 h =>
-    indB2 h fun sNxt' sP0'' h3 h => indB2 h fun tWp4d tWp4s h4 h => indB2 h fun tA1' tWp5 h5 h =>
-    indB3 h fun sP1' a6 b6 h6 h => indB2 h fun sWb' sP1'' h7 h => indB2 h fun sVis' sVis8 h8 h =>
-    indB3 h fun sBv' sWb9 mask' h9 h => indB1 h fun sLink0 hm0 h => indB1 h fun sLink1 hm1 h => ?_
-  obtain ⟨hEqs, he⟩ := ind_ite_some h; rcases he with ⟨⟩
-  let r7 := iband_l hEqs; let r6 := iband_l r7; let r5 := iband_l r6; let r4 := iband_l r5
-  let r3 := iband_l r4; let r2 := iband_l r3; let r1 := iband_l r2
-  have is1 := indM_shlI_eq h1; rw [ibeq_0 (iband_l r1)] at is1
-  have i3 := indM_ld4_eq h3; rw [ibeq_r r1] at i3
-  have is4 := indM_addI32_eq h4; rw [ibeq_r r2, ibeq_r r3] at is4
-  have is5 := indM_shlI_eq h5; rw [ibeq_r r4] at is5
-  have i7 := indM_ld4_eq h7; rw [ibeq_r r6] at i7
-  have is8 := indM_addI64_eq h8; rw [ibeq_r r7] at is8
-  have is9 := indM_andI_eq h9; rw [ibeq_r hEqs] at is9; rw [ibeq_r r5] at hm1
+    km_bind2 h fun tWp' sW' h0 h => km_bind2 h fun tA0' tWp1 h1 h =>
+    km_bind3 h fun sP0' a2 b2 h2 h =>
+    km_bind2 h fun sNxt' sP0'' h3 h => km_bind2 h fun tWp4d tWp4s h4 h =>
+    km_bind2 h fun tA1' tWp5 h5 h =>
+    km_bind3 h fun sP1' a6 b6 h6 h => km_bind2 h fun sWb' sP1'' h7 h =>
+    km_bind2 h fun sVis' sVis8 h8 h =>
+    km_bind3 h fun sBv' sWb9 mask' h9 h => km_bind1 h fun sLink0 hm0 h =>
+    km_bind1 h fun sLink1 hm1 h => ?_
+  obtain ⟨hEqs, he⟩ := km_ite_some h; rcases he with ⟨⟩
+  let r7 := kmL hEqs; let r6 := kmL r7; let r5 := kmL r6; let r4 := kmL r5
+  let r3 := kmL r4; let r2 := kmL r3; let r1 := kmL r2
+  have is1 := indM_shlI_eq h1; rw [beq_iff_eq.mp (kmL r1)] at is1
+  have i3 := indM_ld4_eq h3; rw [km_beq_right r1] at i3
+  have is4 := indM_addI32_eq h4; rw [km_beq_right r2, km_beq_right r3] at is4
+  have is5 := indM_shlI_eq h5; rw [km_beq_right r4] at is5
+  have i7 := indM_ld4_eq h7; rw [km_beq_right r6] at i7
+  have is8 := indM_addI64_eq h8; rw [km_beq_right r7] at is8
+  have is9 := indM_andI_eq h9; rw [km_beq_right hEqs] at is9; rw [km_beq_right r5] at hm1
   exact k a2 b2 a6 b6 (indM_shlI_eq h0) is1 (indM_addM_eq h2) i3 is4 is5 (indM_addM_eq h6) i7 is8
     is9 hm0 hm1
 public abbrev indLinkD1Cond (ns sliceSz endOff : Nat) (bLive eLive : Array Bool)
@@ -1874,23 +1856,23 @@ public theorem checkIndLink32U8D1At_spec {fn : FnInfo} {slice : Array Instr}
             mask, imm, sent, isTopTested := false, headerOff := st, breakOff := st + 13,
             endOff := endPc.toNat - fn.entry.toNat } → R) : R := by
   unfold checkIndLink32U8D1At at h; refine ind_dite_elim h fun hst13 h =>
-    indB1 h fun pref hpref h => ?_
+    km_bind1 h fun pref hpref h => ?_
   rcases pref with ⟨sW, sVis, sLink, sNxt, sWb, sP0, sP1, sBv, tWp, mask, tA0, tA1, tWp2⟩
-  refine indB3 h fun sPv a10 b10 hs10 h => indB2 h fun sBvv sPv' hs11 h =>
-    indB3 h fun sBvv' imm contPc hs12 h => indB1 h fun sTbl hmTbl h =>
+  refine km_bind3 h fun sPv a10 b10 hs10 h => km_bind2 h fun sBvv sPv' hs11 h =>
+    km_bind3 h fun sBvv' imm contPc hs12 h => km_bind1 h fun sTbl hmTbl h =>
     ind_dite_elim h fun hTailC h => ind_dite_elim h fun hCont3 h =>
-    indB3 h fun sNxtC sent endPc hc0 h => indB2 h fun sPrev sWm1 hc1 h =>
-    indB2 h fun sWm2 sNxtM hc2 h => indB1 h fun backPc hc3 h =>
+    km_bind3 h fun sNxtC sent endPc hc0 h => km_bind2 h fun sPrev sWm1 hc1 h =>
+    km_bind2 h fun sWm2 sNxtM hc2 h => km_bind1 h fun backPc hc3 h =>
     ind_dite_elim h fun hContR h => ?_
-  obtain ⟨hcond, hdEq⟩ := ind_ite_some h
-  let r4 := iband_l hContR; let r3 := iband_l r4; let r2 := iband_l r3; let r1 := iband_l r2
-  have is11 := indM_ld1_eq hs11; rw [ibeq_0 (iband_l (iband_l hTailC))] at is11
-  have is12 := indM_jeqI_eq hs12; rw [ibeq_r (iband_l hTailC)] at is12
-  have ic0 := indM_jeqI_eq hc0; rw [ibeq_0 (iband_l r1)] at ic0
-  have ic1 := indM_mov_eq hc1; rw [ibeq_r r1] at ic1
-  have ic2 := indM_mov_eq hc2; rw [ibeq_r r2, ibeq_r r3] at ic2
+  obtain ⟨hcond, hdEq⟩ := km_ite_some h
+  let r4 := kmL hContR; let r3 := kmL r4; let r2 := kmL r3; let r1 := kmL r2
+  have is11 := indM_ld1_eq hs11; rw [beq_iff_eq.mp (kmL (kmL hTailC))] at is11
+  have is12 := indM_jeqI_eq hs12; rw [km_beq_right (kmL hTailC)] at is12
+  have ic0 := indM_jeqI_eq hc0; rw [beq_iff_eq.mp (kmL r1)] at ic0
+  have ic1 := indM_mov_eq hc1; rw [km_beq_right r1] at ic1
+  have ic2 := indM_mov_eq hc2; rw [km_beq_right r2, km_beq_right r3] at ic2
   exact k sW sPrev sVis sLink sTbl sNxt sWb sP0 sP1 sBv sPv sBvv tWp tA0 tA1 tWp2 a10 b10
-    mask imm sent contPc endPc backPc hst13 (idec_r hTailC) hCont3 (ibeq_r r4) (idec_r hContR)
+    mask imm sent contPc endPc backPc hst13 (idec_r hTailC) hCont3 (km_beq_right r4) (idec_r hContR)
     hpref (indM_addM_eq hs10) is11 is12 hmTbl ic0 ic1 ic2 (indM_jmp_eq hc3) hcond hdEq.symm
 public abbrev indLinkD2Cond (ns sliceSz breakOff : Nat) (bLive eLive : Array Bool)
     (sW sPrev sVis sLink sTbl sSkip sNxt sWb sP0 sP1 tWp tA0 tA1 tBv tBvv : Slot) : Bool :=
@@ -1966,23 +1948,24 @@ public theorem checkIndLink32U8D2At_spec {fn : FnInfo} {slice : Array Instr}
             mask, imm, sent, isTopTested := true, headerOff := st,
             breakOff := breakPc1.toNat - fn.entry.toNat, endOff := st + 1 } → R) : R := by
   unfold checkIndLink32U8D2At at h; refine ind_dite_elim h fun hst1 h =>
-    indB3 h fun sWh sent bodyPc hsHdr h => ind_dite_elim h fun hBodyLe h =>
-    ind_dite_elim h fun hBt15 h => indB1 h fun pref hpref h => ?_
+    km_bind3 h fun sWh sent bodyPc hsHdr h => ind_dite_elim h fun hBodyLe h =>
+    ind_dite_elim h fun hBt15 h => km_bind1 h fun pref hpref h => ?_
   rcases pref with ⟨sW, sVis, sLink, sNxt, sWb, sP0, sP1, tBv, tWp, mask, tA0, tA1, tWp2⟩
-  refine indB3 h fun a10 b10 breakPc1 hb10 h => indB3 h fun tBvv sTbl tBv11 hb11 h =>
-    indB3 h fun tBvv' imm breakPc2 hb12 h => indB2 h fun sPrev sWm1 hb13 h =>
-    indB2 h fun sWm2 sNxtM hb14 h => indB1 h fun backPc hb15 h =>
-    indB1 h fun sSkip hmSkip h => ind_dite_elim h fun hRegs h => ?_
-  obtain ⟨hcond, hdEq⟩ := ind_ite_some h
-  let r7 := iband_l hRegs; let r6 := iband_l r7; let r5 := iband_l r6; let r4 := iband_l r5
-  let r3 := iband_l r4; let r2 := iband_l r3; let r1 := iband_l r2
-  have isHdr := indM_jneI_eq hsHdr; rw [ibeq_0 (iband_l r1)] at isHdr
-  have ib11 := indM_ld1x0_eq hb11; rw [ibeq_r r1] at ib11
-  have ib12 := indM_jneI_eq hb12; rw [ibeq_r r2, ibeq_r r3] at ib12
-  have ib13 := indM_mov_eq hb13; rw [ibeq_r r4] at ib13
-  have ib14 := indM_mov_eq hb14; rw [ibeq_r r5, ibeq_r r6] at ib14
+  refine km_bind3 h fun a10 b10 breakPc1 hb10 h => km_bind3 h fun tBvv sTbl tBv11 hb11 h =>
+    km_bind3 h fun tBvv' imm breakPc2 hb12 h => km_bind2 h fun sPrev sWm1 hb13 h =>
+    km_bind2 h fun sWm2 sNxtM hb14 h => km_bind1 h fun backPc hb15 h =>
+    km_bind1 h fun sSkip hmSkip h => ind_dite_elim h fun hRegs h => ?_
+  obtain ⟨hcond, hdEq⟩ := km_ite_some h
+  let r7 := kmL hRegs; let r6 := kmL r7; let r5 := kmL r6; let r4 := kmL r5
+  let r3 := kmL r4; let r2 := kmL r3; let r1 := kmL r2
+  have isHdr := indM_jneI_eq hsHdr; rw [beq_iff_eq.mp (kmL r1)] at isHdr
+  have ib11 := indM_ld1x0_eq hb11; rw [km_beq_right r1] at ib11
+  have ib12 := indM_jneI_eq hb12; rw [km_beq_right r2, km_beq_right r3] at ib12
+  have ib13 := indM_mov_eq hb13; rw [km_beq_right r4] at ib13
+  have ib14 := indM_mov_eq hb14; rw [km_beq_right r5, km_beq_right r6] at ib14
   exact k sW sPrev sVis sLink sTbl sSkip sNxt sWb sP0 sP1 tWp tA0 tA1 tWp2 tBv tBvv a10 b10
-    mask imm sent bodyPc breakPc1 backPc hst1 hBodyLe hBt15 (ibeq_r r7) (idec_r hRegs) isHdr hpref
+    mask imm sent bodyPc breakPc1 backPc hst1 hBodyLe hBt15 (km_beq_right r7) (idec_r hRegs) isHdr
+      hpref
     (indM_jeq_eq hb10) ib11 ib12 ib13 ib14 (indM_jmp_eq hb15) hmSkip hcond hdEq.symm
 private abbrev indWatchCountDisj (sIdx sLim sBase sCnt t0 t1 t2 t3 t4 : Slot) : Bool :=
   let core := [sIdx, sLim, sBase, sCnt]
@@ -2047,28 +2030,29 @@ public theorem checkIndWatchCountAt_spec {fn : FnInfo} {slice : Array Instr}
        !(liveIn.getD (st + 8) #[]).getD t2.toNat false &&
        !(liveIn.getD (st + 8) #[]).getD t3.toNat false &&
        (t4 == wc.sIdx || !(liveIn.getD (st + 8) #[]).getD t4.toNat false)) = true := by
-  unfold checkIndWatchCountAt at h; obtain ⟨hpreF, h⟩ := ind_ite_none h
+  unfold checkIndWatchCountAt at h; obtain ⟨hpreF, h⟩ := km_ite_none h
   have hst8 : st + 8 < slice.size :=
     Nat.lt_of_not_ge (of_decide_eq_false (Bool.or_eq_false_iff.mp hpreF).2)
-  refine indB3 h fun t0 sBase sIdx h0 h => indB3 h fun t1 t0' maskBit h1 h =>
-    indB4 h fun t2 t1' imm2 sh h2 h => indB2 h fun t3 sIdx3 h3 h =>
-    indB2 h fun t4 sIdx4 h4 h => indB4 h fun sIdx5 t2' t3' t4' h5 h =>
-    indB3 h fun sCnt sCnt6 maskCnt h6 h => indB3 h fun sIdx7 sLim backPc h7 hcond => ?_
-  dsimp only at hcond; obtain ⟨hok, hwcEq⟩ := ind_ite_some hcond; subst hwcEq
-  let cDead := iband_l hok; let cDisj := iband_l cDead; let r13 := iband_l cDisj
-  let r12 := iband_l r13; let r11 := iband_l r12; let r10 := iband_l r11
-  let r9 := iband_l r10; let r8 := iband_l r9; let r7 := iband_l r8; let r6 := iband_l r7
-  let r5 := iband_l r6; let r4 := iband_l r5; let r3 := iband_l r4; let r2 := iband_l r3
-  let r1 := iband_l r2; let r0 := iband_l r1
-  have is1 := indM_andI_eq h1; rw [ibeq_0 r0] at is1
-  have is2 := indM_cmpI_eq h2; rw [ibeq_r r1, ibeq_r r2] at is2
-  have is3 := indM_addI64_eq h3; rw [ibeq_r r6] at is3
-  have is4 := indM_addI64_eq h4; rw [ibeq_r r7] at is4
-  have is5 := indM_select_eq h5; rw [ibeq_r r8, ibeq_r r3, ibeq_r r4, ibeq_r r5] at is5
-  have is6 := indM_addI1_eq h6; rw [ibeq_r r10] at is6
-  have is7 := indM_jult_eq h7; rw [ibeq_r r9] at is7
-  exact ⟨t0, t1, t2, t3, t4, sh, backPc, rfl, rfl, hst8, ibeq_r r12, ibeq_r r13,
-    indM_ld4x_eq h0, is1, is2, is3, is4, is5, is6, is7, iband_r cDisj, iband_r cDead, iband_r hok⟩
+  refine km_bind3 h fun t0 sBase sIdx h0 h => km_bind3 h fun t1 t0' maskBit h1 h =>
+    km_bind4 h fun t2 t1' imm2 sh h2 h => km_bind2 h fun t3 sIdx3 h3 h =>
+    km_bind2 h fun t4 sIdx4 h4 h => km_bind4 h fun sIdx5 t2' t3' t4' h5 h =>
+    km_bind3 h fun sCnt sCnt6 maskCnt h6 h => km_bind3 h fun sIdx7 sLim backPc h7 hcond => ?_
+  dsimp only at hcond; obtain ⟨hok, hwcEq⟩ := km_ite_some hcond; subst hwcEq
+  let cDead := kmL hok; let cDisj := kmL cDead; let r13 := kmL cDisj
+  let r12 := kmL r13; let r11 := kmL r12; let r10 := kmL r11
+  let r9 := kmL r10; let r8 := kmL r9; let r7 := kmL r8; let r6 := kmL r7
+  let r5 := kmL r6; let r4 := kmL r5; let r3 := kmL r4; let r2 := kmL r3
+  let r1 := kmL r2; let r0 := kmL r1
+  have is1 := indM_andI_eq h1; rw [beq_iff_eq.mp r0] at is1
+  have is2 := indM_cmpI_eq h2; rw [km_beq_right r1, km_beq_right r2] at is2
+  have is3 := indM_addI64_eq h3; rw [km_beq_right r6] at is3
+  have is4 := indM_addI64_eq h4; rw [km_beq_right r7] at is4
+  have is5 := indM_select_eq h5
+  rw [km_beq_right r8, km_beq_right r3, km_beq_right r4, km_beq_right r5] at is5
+  have is6 := indM_addI1_eq h6; rw [km_beq_right r10] at is6
+  have is7 := indM_jult_eq h7; rw [km_beq_right r9] at is7
+  exact ⟨t0, t1, t2, t3, t4, sh, backPc, rfl, rfl, hst8, km_beq_right r12, km_beq_right r13,
+    indM_ld4x_eq h0, is1, is2, is3, is4, is5, is6, is7, kmR cDisj, kmR cDead, kmR hok⟩
 private abbrev indWatchSkipDead (lLive bLive eLive : Array Bool)
     (sW0 sCref sBlk sVptr sBv : Slot) : Bool :=
   !(lLive.getD sBlk.toNat false) && !(lLive.getD sVptr.toNat false) &&
@@ -2178,63 +2162,65 @@ public theorem checkIndWatchSkipAt_spec {fn : FnInfo} {slice : Array Instr}
        !(liveIn.getD ws.endOff #[]).getD ws.sBlk.toNat false &&
        !(liveIn.getD ws.endOff #[]).getD ws.sVptr.toNat false &&
        !(liveIn.getD ws.endOff #[]).getD ws.sBv.toNat false) = true := by
-  unfold checkIndWatchSkipAt at h; obtain ⟨hpreF, h⟩ := ind_ite_none h
+  unfold checkIndWatchSkipAt at h; obtain ⟨hpreF, h⟩ := km_ite_none h
   have hkl4 : kl + 4 < slice.size :=
     Nat.lt_of_not_ge (of_decide_eq_false (Bool.or_eq_false_iff.mp hpreF).2)
-  refine indB3 h fun sW0k sWstkk sQ hk0 h => indB3 h fun sCrefk sWstkk2 sQk2 hk1 h =>
-    indB2 h fun sQkd sQks hk2 h => indB3 h fun sPk sEnd backPcK hk3 h =>
-    indB1 h fun endPcK hk4 h => ind_dite_elim h fun hStC h => ?_
-  have hBackLe := idec_0 (iband_l (iband_l (iband_l hStC)))
-  have hEndLe := idec_r (iband_l (iband_l hStC))
-  have hStLt := idec_r (iband_l hStC)
-  refine indB3 h fun sW0 sWstk sP hs0 h => indB3 h fun sW0_1 binMask binPc hs1 h =>
-    indB3 h fun sCref sWstk2 sP2 hs2 h => indB2 h fun sP3d sP3s hs3 h =>
-    indB3 h fun sVals sW0_4 klPc hs4 h => ind_dite_elim h fun hBinC h => ?_
-  have hBinLe := idec_0 (iband_l (iband_l hBinC))
-  have hKlEq := ibeq_r (iband_l hBinC); have hBinLt := idec_r hBinC
-  refine indB2 h fun sPbd sPbs hb0 h => indB3 h fun sBlk sW0b litMask hb1 h =>
-    indB3 h fun sVptr a2 b2 hb2 h => indB2 h fun sBv sVptr3 hb3 h =>
-    indB3 h fun sW0b4 sWstkb sQb hb4 h => indB2 h fun sQbd sQbs hb5 h =>
-    indB2 h fun sBv6 blPc hb6 h => indB1 h fun sValsB hcomm h =>
+  refine km_bind3 h fun sW0k sWstkk sQ hk0 h => km_bind3 h fun sCrefk sWstkk2 sQk2 hk1 h =>
+    km_bind2 h fun sQkd sQks hk2 h => km_bind3 h fun sPk sEnd backPcK hk3 h =>
+    km_bind1 h fun endPcK hk4 h => ind_dite_elim h fun hStC h => ?_
+  have hBackLe := idec_0 (kmL (kmL (kmL hStC)))
+  have hEndLe := idec_r (kmL (kmL hStC))
+  have hStLt := idec_r (kmL hStC)
+  refine km_bind3 h fun sW0 sWstk sP hs0 h => km_bind3 h fun sW0_1 binMask binPc hs1 h =>
+    km_bind3 h fun sCref sWstk2 sP2 hs2 h => km_bind2 h fun sP3d sP3s hs3 h =>
+    km_bind3 h fun sVals sW0_4 klPc hs4 h => ind_dite_elim h fun hBinC h => ?_
+  have hBinLe := idec_0 (kmL (kmL hBinC))
+  have hKlEq := km_beq_right (kmL hBinC); have hBinLt := idec_r hBinC
+  refine km_bind2 h fun sPbd sPbs hb0 h => km_bind3 h fun sBlk sW0b litMask hb1 h =>
+    km_bind3 h fun sVptr a2 b2 hb2 h => km_bind2 h fun sBv sVptr3 hb3 h =>
+    km_bind3 h fun sW0b4 sWstkb sQb hb4 h => km_bind2 h fun sQbd sQbs hb5 h =>
+    km_bind2 h fun sBv6 blPc hb6 h => km_bind1 h fun sValsB hcomm h =>
     ind_dite_elim h fun hBlC h => ?_
-  have hBlLe := idec_0 (iband_l hBlC); have hBlLt := idec_r hBlC
-  refine indB3 h fun sPbl sEndBl backPcBl hbl0 h => indB1 h fun endPcBl hbl1 hcond => ?_
-  dsimp only at hcond; obtain ⟨hok, hwsEq⟩ := ind_ite_some hcond; subst hwsEq
-  let cBD := iband_l hok; let hRegs := iband_l cBD; let hBD := iband_r cBD
-  let g17 := iband_l hRegs; let g16 := iband_l g17; let g15 := iband_l g16
-  let g14 := iband_l g15; let g13 := iband_l g14; let g12 := iband_l g13
-  let g11 := iband_l g12; let g10 := iband_l g11; let g9 := iband_l g10
-  let g8 := iband_l g9; let g7 := iband_l g8; let g6 := iband_l g7
-  let g5 := iband_l g6; let g4 := iband_l g5; let g3 := iband_l g4
-  let g2 := iband_l g3; let g1 := iband_l g2; let eKl := iband_l g1
-  let eSt := iband_r g1; let eBin := iband_r g2
-  let k2a := iband_l eKl; let k1a := iband_l k2a
-  let t4 := iband_l eSt; let t3 := iband_l t4; let t2 := iband_l t3; let t1 := iband_l t2
-  let bn4 := iband_l eBin; let bn3 := iband_l bn4; let bn2 := iband_l bn3; let bn1 := iband_l bn2
-  have s1 := indM_jtst_eq hs1; rw [ibeq_0 (iband_l t1)] at s1
-  have s2 := indM_ld4x_eq hs2; rw [ibeq_r t1, ibeq_r t2] at s2
-  have s3 := indM_addI64_eq hs3; rw [ibeq_r t3, ibeq_r t4] at s3
-  have s4 := indM_jvgt_eq hs4; rw [ibeq_r eSt] at s4
-  have ik0 := indM_st4x_eq hk0; rw [ibeq_r g3, ibeq_r g4] at ik0
-  have ik1 := indM_st4x_eq hk1; rw [ibeq_r g5, ibeq_0 (iband_l k1a), ibeq_r g4, ibeq_r k1a] at ik1
-  have k2 := indM_addI64_eq hk2; rw [ibeq_r k2a, ibeq_r eKl] at k2
-  have k3 := indM_jult_eq hk3; rw [ibeq_r g6] at k3
-  have u0 := indM_addI64_eq hb0; rw [ibeq_0 (iband_l bn1), ibeq_r g7] at u0
-  have u1 := indM_andI_eq hb1; rw [ibeq_r g8] at u1
-  have ib3 := indM_ld1_eq hb3; rw [ibeq_r bn1] at ib3
-  have ib4 := indM_st4x_eq hb4; rw [ibeq_r bn2, ibeq_r g8, ibeq_r g10, ibeq_r g11] at ib4
-  have ib5 := indM_addI64_eq hb5; rw [ibeq_r bn3, ibeq_r bn4, ibeq_r g11] at ib5
-  have ib6 := indM_jsgt8_eq hb6; rw [ibeq_r eBin] at ib6; rw [ibeq_r g9] at hcomm
-  have ibl0 := indM_jult_eq hbl0; rw [ibeq_r g12, ibeq_r g13] at ibl0
-  have ibl1 := indM_jmp_eq hbl1; rw [ibeq_r g15] at ibl1
+  have hBlLe := idec_0 (kmL hBlC); have hBlLt := idec_r hBlC
+  refine km_bind3 h fun sPbl sEndBl backPcBl hbl0 h => km_bind1 h fun endPcBl hbl1 hcond => ?_
+  dsimp only at hcond; obtain ⟨hok, hwsEq⟩ := km_ite_some hcond; subst hwsEq
+  let cBD := kmL hok; let hRegs := kmL cBD; let hBD := kmR cBD
+  let g17 := kmL hRegs; let g16 := kmL g17; let g15 := kmL g16
+  let g14 := kmL g15; let g13 := kmL g14; let g12 := kmL g13
+  let g11 := kmL g12; let g10 := kmL g11; let g9 := kmL g10
+  let g8 := kmL g9; let g7 := kmL g8; let g6 := kmL g7
+  let g5 := kmL g6; let g4 := kmL g5; let g3 := kmL g4
+  let g2 := kmL g3; let g1 := kmL g2; let eKl := kmL g1
+  let eSt := kmR g1; let eBin := kmR g2
+  let k2a := kmL eKl; let k1a := kmL k2a
+  let t4 := kmL eSt; let t3 := kmL t4; let t2 := kmL t3; let t1 := kmL t2
+  let bn4 := kmL eBin; let bn3 := kmL bn4; let bn2 := kmL bn3; let bn1 := kmL bn2
+  have s1 := indM_jtst_eq hs1; rw [beq_iff_eq.mp (kmL t1)] at s1
+  have s2 := indM_ld4x_eq hs2; rw [km_beq_right t1, km_beq_right t2] at s2
+  have s3 := indM_addI64_eq hs3; rw [km_beq_right t3, km_beq_right t4] at s3
+  have s4 := indM_jvgt_eq hs4; rw [km_beq_right eSt] at s4
+  have ik0 := indM_st4x_eq hk0; rw [km_beq_right g3, km_beq_right g4] at ik0
+  have ik1 := indM_st4x_eq hk1
+  rw [km_beq_right g5, beq_iff_eq.mp (kmL k1a), km_beq_right g4, km_beq_right k1a] at ik1
+  have k2 := indM_addI64_eq hk2; rw [km_beq_right k2a, km_beq_right eKl] at k2
+  have k3 := indM_jult_eq hk3; rw [km_beq_right g6] at k3
+  have u0 := indM_addI64_eq hb0; rw [beq_iff_eq.mp (kmL bn1), km_beq_right g7] at u0
+  have u1 := indM_andI_eq hb1; rw [km_beq_right g8] at u1
+  have ib3 := indM_ld1_eq hb3; rw [km_beq_right bn1] at ib3
+  have ib4 := indM_st4x_eq hb4
+  rw [km_beq_right bn2, km_beq_right g8, km_beq_right g10, km_beq_right g11] at ib4
+  have ib5 := indM_addI64_eq hb5; rw [km_beq_right bn3, km_beq_right bn4, km_beq_right g11] at ib5
+  have ib6 := indM_jsgt8_eq hb6; rw [km_beq_right eBin] at ib6; rw [km_beq_right g9] at hcomm
+  have ibl0 := indM_jult_eq hbl0; rw [km_beq_right g12, km_beq_right g13] at ibl0
+  have ibl1 := indM_jmp_eq hbl1; rw [km_beq_right g15] at ibl1
   exact ⟨_, _, _, binPc, klPc, blPc, backPcK, endPcK, backPcBl, a2, b2, rfl, rfl, rfl,
     hStLt, hkl4, hBinLt, hBlLt, (Nat.add_sub_of_le hBinLe).symm, hKlEq,
     (Nat.add_sub_of_le hBlLe).symm, (Nat.add_sub_of_le hBackLe).symm,
-    (congrArg UInt32.toNat (ibeq_r g14)).trans (Nat.add_sub_of_le hBackLe).symm,
+    (congrArg UInt32.toNat (km_beq_right g14)).trans (Nat.add_sub_of_le hBackLe).symm,
     (Nat.add_sub_of_le hEndLe).symm, indM_ld4x_eq hs0, s1, s2, s3, s4, ik0, ik1, k2, k3,
     indM_jmp_eq hk4, u0, u1, indM_addM_eq hb2, ib3, ib4, ib5, ib6, ibl0, ibl1,
-    hcomm, iband_l hBD, iband_r hBD, ibeq_r g16, ibeq_r g17,
-    ibeq_r hRegs, iband_r hok⟩
+    hcomm, kmL hBD, kmR hBD, km_beq_right g16, km_beq_right g17,
+    km_beq_right hRegs, kmR hok⟩
 end
 @[expose] public section
 /-- Recognize Mode D (`link32_u8_skip`): D1 (`kitten_propagate`) & D2 (`kitten_flip_literal`). -/

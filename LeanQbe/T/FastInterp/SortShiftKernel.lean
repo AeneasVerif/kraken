@@ -9,6 +9,7 @@ public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.FuseLive
+import LeanQbe.T.FastInterp.KernelMatchKit
 
 /-!
 # Generic Pure-Lean Insertion-Sort Shift & Heap Sift-Up Kernels (`SortShiftKernel`)
@@ -803,8 +804,8 @@ public def checkHeapSiftUpAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array
         [sP2, sPp4, sPv0, sHp2, sPs3, sSc0, sNvars8, sVsc1, tSc0, tSub5, tNext6]
       let boundsOk := slots.all (·.toNat < ns)
       let written : List Slot := [sP2, sPp4, sPv0, tSc0, tSub5, tNext6]
-      let ro : List Slot := [sHp2, sPs3, sSc0, sNvars8, sVsc1]
-      let roDisj := written.all (fun w => ro.all (fun r => w != r))
+      let ro : List Slot := [sHp2, sPs3, sSc0, sNvars8,
+        sVsc1]; let roDisj := written.all (fun w => ro.all (fun r => w != r))
       let coreDisj :=
         sP2 != sPp4 && sP2 != sPv0 && sPp4 != sPv0 &&
         tSc0 != sP2 && tSc0 != sPp4 && tSc0 != sPv0 &&
@@ -830,106 +831,84 @@ public def checkHeapSiftUpAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array
   | .st8 .. | .ld8x .. => true
   | _ => false
 
-private theorem ss_none {α : Type} {P : Prop} {x : α} (h : (none : Option α) = some x) : P :=
-  nomatch h
-private theorem ss_ite_none {c : Bool} {α : Type} {e : Option α} {r : α}
-    (h : (if c then none else e) = some r) : c = false ∧ e = some r := by
-  cases c with | true => cases h | false => exact ⟨rfl, h⟩
-private theorem ss_ite_bind {c : Bool} {α : Type} {t : Option α} {r : α}
-    (h : (if c then t else none) = some r) : c = true ∧ t = some r := by
-  cases c with | false => cases h | true => exact ⟨rfl, h⟩
-private theorem ss_ite_some {c : Bool} {α : Type} {x y : α}
-    (h : (if c then some x else none) = some y) : c = true ∧ x = y := by
-  cases c with | false => cases h | true => exact ⟨rfl, Option.some.inj h⟩
-private theorem ss_b1 {α β : Type} {o : Option α} {f : α → Option β} {y : β} {R : Prop}
-    (h : (o >>= f) = some y) (k : ∀ a, o = some a → f a = some y → R) : R := by
-  cases o with | none => cases h | some a => exact k a rfl h
-private theorem ss_b2 {α₁ α₂ β : Type} {o : Option (α₁ × α₂)} {f : α₁ × α₂ → Option β}
-    {y : β} {R : Prop} (h : (o >>= f) = some y)
-    (k : ∀ a₁ a₂, o = some (a₁, a₂) → f (a₁, a₂) = some y → R) : R := by
-  cases o with | none => cases h | some p => rcases p with ⟨a₁, a₂⟩; exact k a₁ a₂ rfl h
-private theorem ss_b3 {α₁ α₂ α₃ β : Type} {o : Option (α₁ × α₂ × α₃)}
-    {f : α₁ × α₂ × α₃ → Option β} {y : β} {R : Prop} (h : (o >>= f) = some y)
-    (k : ∀ a₁ a₂ a₃, o = some (a₁, a₂, a₃) → f (a₁, a₂, a₃) = some y → R) : R := by
-  cases o with | none => cases h | some p => rcases p with ⟨a₁, a₂, a₃⟩; exact k a₁ a₂ a₃ rfl h
 
 private theorem ssShlI3_eq {o : Option Instr} {d a : Slot} (h : ssShlI3 o = some (d, a)) :
     o = some (.shlI d a 3 0xffffffffffffffff) := by
-  rcases o with _ | i; · exact ss_none h
-  cases i <;> try exact ss_none h
-  obtain ⟨hc, ⟨⟩⟩ := ss_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  rcases o with _ | i; · exact km_none_elim h
+  cases i <;> try exact km_none_elim h
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
   rcases hc with ⟨rfl, rfl⟩; rfl
 private theorem ssAddM64_eq {o : Option Instr} {d a b : Slot} (h : ssAddM64 o = some (d, a, b)) :
     o = some (.addM d a b 0xffffffffffffffff) := by
-  rcases o with _ | i; · exact ss_none h
-  cases i <;> try exact ss_none h
-  obtain ⟨hc, ⟨⟩⟩ := ss_ite_some h; rw [beq_iff_eq.mp hc]
+  rcases o with _ | i; · exact km_none_elim h
+  cases i <;> try exact km_none_elim h
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]
 private theorem ssDec1?_eq {o : Option Instr} {d a : Slot} {m : UInt64}
     (h : ssDec1? o = some (d, a, m)) :
     o = some (.subI d a 1 m) ∨
       (o = some (.addI d a m m) ∧ (m = 0xffffffff ∨ m = 0xffffffffffffffff)) := by
-  rcases o with _ | i; · exact ss_none h
-  cases i <;> try exact ss_none h
-  · obtain ⟨hc, ⟨⟩⟩ := ss_ite_some h
+  rcases o with _ | i; · exact km_none_elim h
+  cases i <;> try exact km_none_elim h
+  · obtain ⟨hc, ⟨⟩⟩ := km_ite_some h
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
     exact Or.inr ⟨by rw [hc.1], hc.2⟩
-  · obtain ⟨hc, ⟨⟩⟩ := ss_ite_some h; rw [beq_iff_eq.mp hc]; exact Or.inl rfl
+  · obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]; exact Or.inl rfl
 private theorem ssSt8_eq {o : Option Instr} {v a : Slot} (h : ssSt8 o = some (v, a)) :
     o = some (.st8 v a) := by
-  rcases o with _ | i; · exact ss_none h
-  cases i <;> first | (cases h; rfl) | exact ss_none h
+  rcases o with _ | i; · exact km_none_elim h
+  cases i <;> first | (cases h; rfl) | exact km_none_elim h
 private theorem ssJeqI0_eq {o : Option Instr} {a : Slot} {t : UInt32}
     (h : ssJeqI0 o = some (a, t)) : o = some (.jeqI a 0 t) := by
-  rcases o with _ | i; · exact ss_none h
-  cases i <;> try exact ss_none h
-  obtain ⟨hc, ⟨⟩⟩ := ss_ite_some h; rw [beq_iff_eq.mp hc]
+  rcases o with _ | i; · exact km_none_elim h
+  cases i <;> try exact km_none_elim h
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]
 private theorem ssLd8_64_eq {o : Option Instr} {d a : Slot} (h : ssLd8_64 o = some (d, a)) :
     o = some (.ld8 d a 0xffffffffffffffff) := by
-  rcases o with _ | i; · exact ss_none h
-  cases i <;> try exact ss_none h
-  obtain ⟨hc, ⟨⟩⟩ := ss_ite_some h; rw [beq_iff_eq.mp hc]
+  rcases o with _ | i; · exact km_none_elim h
+  cases i <;> try exact km_none_elim h
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]
 private theorem ssLshrI_eq {o : Option Instr} {d a : Slot} {s : UInt8}
     (h : ssLshrI o = some (d, a, s)) : o = some (.lshrI d a s) := by
-  rcases o with _ | i; · exact ss_none h
-  cases i <;> first | (cases h; rfl) | exact ss_none h
+  rcases o with _ | i; · exact km_none_elim h
+  cases i <;> first | (cases h; rfl) | exact km_none_elim h
 private theorem ssLshrI1_eq {o : Option Instr} {d a : Slot} (h : ssLshrI1 o = some (d, a)) :
     o = some (.lshrI d a 1) := by
-  rcases o with _ | i; · exact ss_none h
-  cases i <;> try exact ss_none h
-  obtain ⟨hc, ⟨⟩⟩ := ss_ite_some h; rw [beq_iff_eq.mp hc]
+  rcases o with _ | i; · exact km_none_elim h
+  cases i <;> try exact km_none_elim h
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]
 private theorem ssJult_eq {o : Option Instr} {a b : Slot} {t : UInt32}
     (h : ssJult o = some (a, b, t)) : o = some (.jult a b t) := by
-  rcases o with _ | i; · exact ss_none h
-  cases i <;> first | (cases h; rfl) | exact ss_none h
+  rcases o with _ | i; · exact km_none_elim h
+  cases i <;> first | (cases h; rfl) | exact km_none_elim h
 private theorem ssLd8x0_eq {o : Option Instr} {d b i : Slot} (h : ssLd8x0 o = some (d, b, i)) :
     o = some (.ld8x d b i 0 0xffffffffffffffff) := by
-  rcases o with _ | ins; · exact ss_none h
-  cases ins <;> try exact ss_none h
-  obtain ⟨hc, ⟨⟩⟩ := ss_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  rcases o with _ | ins; · exact km_none_elim h
+  cases ins <;> try exact km_none_elim h
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
   rcases hc with ⟨rfl, rfl⟩; rfl
 private theorem ssLd4x0_eq {o : Option Instr} {d b i : Slot} (h : ssLd4x0 o = some (d, b, i)) :
     o = some (.ld4x d b i 0 0xffffffff) := by
-  rcases o with _ | ins; · exact ss_none h
-  cases ins <;> try exact ss_none h
-  obtain ⟨hc, ⟨⟩⟩ := ss_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  rcases o with _ | ins; · exact km_none_elim h
+  cases ins <;> try exact km_none_elim h
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
   rcases hc with ⟨rfl, rfl⟩; rfl
 private theorem ssSt4x0_eq {o : Option Instr} {v b i : Slot} (h : ssSt4x0 o = some (v, b, i)) :
     o = some (.st4x v b i 0) := by
-  rcases o with _ | ins; · exact ss_none h
-  cases ins <;> try exact ss_none h
-  obtain ⟨hc, ⟨⟩⟩ := ss_ite_some h; rw [beq_iff_eq.mp hc]
+  rcases o with _ | ins; · exact km_none_elim h
+  cases ins <;> try exact km_none_elim h
+  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]
 private theorem ssJuge_eq {o : Option Instr} {a b : Slot} {t : UInt32}
     (h : ssJuge o = some (a, b, t)) : o = some (.juge a b t) := by
-  rcases o with _ | i; · exact ss_none h
-  cases i <;> first | (cases h; rfl) | exact ss_none h
+  rcases o with _ | i; · exact km_none_elim h
+  cases i <;> first | (cases h; rfl) | exact km_none_elim h
 private theorem ssMov_eq {o : Option Instr} {d a : Slot} (h : ssMov o = some (d, a)) :
     o = some (.mov d a) := by
-  rcases o with _ | i; · exact ss_none h
-  cases i <;> first | (cases h; rfl) | exact ss_none h
+  rcases o with _ | i; · exact km_none_elim h
+  cases i <;> first | (cases h; rfl) | exact km_none_elim h
 private theorem ssJmp_eq {o : Option Instr} {t : UInt32} (h : ssJmp o = some t) :
     o = some (.jmp t) := by
-  rcases o with _ | i; · exact ss_none h
-  cases i <;> first | (cases h; rfl) | exact ss_none h
+  rcases o with _ | i; · exact km_none_elim h
+  cases i <;> first | (cases h; rfl) | exact km_none_elim h
 
 public theorem sortShiftFallOk_spec {slice : Array Instr} {st : Nat} {exitPc : UInt32}
     {exitOff : Nat} (h : sortShiftFallOk slice st exitPc exitOff = true) :
@@ -944,14 +923,6 @@ public theorem heapRestoreFallOk_spec {slice : Array Instr} {restoreOff : Nat}
   unfold heapRestoreFallOk at h; simp only [Bool.or_eq_true, beq_iff_eq] at h
   exact h.imp id ssJmp_eq
 
-private theorem sband_l {a b : Bool} (h : (a && b) = true) : a = true :=
-  (Bool.and_eq_true a b).mp h |>.1
-private theorem sband_r {a b : Bool} (h : (a && b) = true) : b = true :=
-  (Bool.and_eq_true a b).mp h |>.2
-private theorem sbeq_r {α : Type} [BEq α] [LawfulBEq α] {x : Bool} {a b : α}
-    (h : (x && (a == b)) = true) : a = b := beq_iff_eq.mp (sband_r h)
-private theorem sbeq_0 {α : Type} [BEq α] [LawfulBEq α] {a b : α} (h : (a == b) = true) : a = b :=
-  beq_iff_eq.mp h
 
 public theorem checkSortShiftInsAt_unpack {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {desc : SortShiftDesc} {R : Prop}
@@ -992,43 +963,46 @@ public theorem checkSortShiftInsAt_unpack {fn : FnInfo} {slice : Array Instr}
        tmps.all (fun t => !(exitLive.getD t.toNat false))) = true →
       desc = { sJ := sJ0, sBase := sBase1, sVal := sVal3, sKey := sKey10,
                sh := sh, headerOff := st, exitOff := exitPc.toNat - fn.entry.toNat } → R) : R := by
-  unfold checkSortShiftInsAt at hchk; obtain ⟨hpreF, h⟩ := ss_ite_none hchk
+  unfold checkSortShiftInsAt at hchk; obtain ⟨hpreF, h⟩ := km_ite_none hchk
   have hst11 : st + 11 < slice.size := by
     simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-  refine ss_b2 h fun tA0 sJ0 h0 h => ss_b3 h fun tA1 a1 b1 h1 h =>
-    ss_b3 h fun sJ2d sJ2s m2 h2 h => ss_b2 h fun sVal3 tA3 h3 h =>
-    ss_b2 h fun sJ4 exitPc h4 h => ss_b3 h fun tV5 sJ5 m5 h5 h =>
-    ss_b2 h fun tV6d tV6s h6 h => ss_b3 h fun tV7d a7 b7 h7 h =>
-    ss_b2 h fun sVal8 tV8 h8 h => ss_b3 h fun tK9 sVal9 sh h9 h =>
-    ss_b3 h fun sKey10 tK10 backPc h10 h => ss_b1 h fun sBase1 hm1 h =>
-    ss_b1 h fun sBase7 hm7 h => ?_
-  obtain ⟨hmLe, hBody⟩ := ss_ite_bind h; clear h
-  have hm2 : m2 = 0xffffffffffffffff := sbeq_0 (sband_l (sband_l hmLe))
-  have hm5 : m5 = 0xffffffffffffffff := sbeq_r (sband_l hmLe)
-  have heLe : fn.entry.toNat ≤ exitPc.toNat := of_decide_eq_true (sband_r hmLe)
+  refine km_bind2 h fun tA0 sJ0 h0 h => km_bind3 h fun tA1 a1 b1 h1 h =>
+    km_bind3 h fun sJ2d sJ2s m2 h2 h => km_bind2 h fun sVal3 tA3 h3 h =>
+    km_bind2 h fun sJ4 exitPc h4 h => km_bind3 h fun tV5 sJ5 m5 h5 h =>
+    km_bind2 h fun tV6d tV6s h6 h => km_bind3 h fun tV7d a7 b7 h7 h =>
+    km_bind2 h fun sVal8 tV8 h8 h => km_bind3 h fun tK9 sVal9 sh h9 h =>
+    km_bind3 h fun sKey10 tK10 backPc h10 h => km_bind1 h fun sBase1 hm1 h =>
+    km_bind1 h fun sBase7 hm7 h => ?_
+  obtain ⟨hmLe, hBody⟩ := km_ite_bind h; clear h
+  have hm2 : m2 = 0xffffffffffffffff :=
+    beq_iff_eq.mp (km_and_eq_true_left (km_and_eq_true_left hmLe))
+  have hm5 : m5 = 0xffffffffffffffff := km_beq_right (km_and_eq_true_left hmLe)
+  have heLe : fn.entry.toNat ≤ exitPc.toNat := of_decide_eq_true (km_and_eq_true_right hmLe)
   dsimp only at hBody
-  obtain ⟨hcond0, hdEq⟩ := ss_ite_some hBody
+  obtain ⟨hcond0, hdEq⟩ := km_ite_some hBody
   have hC := Bool.and_eq_true .. |>.mp hcond0; have hC1 := Bool.and_eq_true .. |>.mp hC.1
   have hC2 := Bool.and_eq_true .. |>.mp hC1.1; have hC3 := Bool.and_eq_true .. |>.mp hC2.1
   have hC4 := Bool.and_eq_true .. |>.mp hC3.1; have hR := hC4.2
-  let r11 := sband_l hR; let r10 := sband_l r11; let r9 := sband_l r10; let r8 := sband_l r9
-  let r7 := sband_l r8; let r6 := sband_l r7; let r5 := sband_l r6; let r4 := sband_l r5
-  let r3 := sband_l r4; let r2 := sband_l r3
+  let r11 := km_and_eq_true_left hR; let r10 := km_and_eq_true_left r11
+  let r9 := km_and_eq_true_left r10; let r8 := km_and_eq_true_left r9
+  let r7 := km_and_eq_true_left r8; let r6 := km_and_eq_true_left r7
+  let r5 := km_and_eq_true_left r6; let r4 := km_and_eq_true_left r5
+  let r3 := km_and_eq_true_left r4; let r2 := km_and_eq_true_left r3
   have hs2 : slice[st + 2]? = some (.subI sJ0 sJ0 1 0xffffffffffffffff) ∨
       slice[st + 2]? = some (.addI sJ0 sJ0 0xffffffffffffffff 0xffffffffffffffff) := by
     have hd2 := (ssDec1?_eq h2).imp id (·.1)
-    rwa [sbeq_0 (sband_l r2), sbeq_r r2, hm2] at hd2
-  have hs3 := ssSt8_eq h3; rw [sbeq_r r5] at hs3
-  have hs4 := ssJeqI0_eq h4; rw [sbeq_r r3] at hs4
+    rwa [beq_iff_eq.mp (km_and_eq_true_left r2), km_beq_right r2, hm2] at hd2
+  have hs3 := ssSt8_eq h3; rw [km_beq_right r5] at hs3
+  have hs4 := ssJeqI0_eq h4; rw [km_beq_right r3] at hs4
   have hs5 : slice[st + 5]? = some (.subI tV5 sJ0 1 0xffffffffffffffff) ∨
       slice[st + 5]? = some (.addI tV5 sJ0 0xffffffffffffffff 0xffffffffffffffff) := by
     have hd5 := (ssDec1?_eq h5).imp id (·.1)
-    rwa [sbeq_r r4, hm5] at hd5
-  have hs6 := ssShlI3_eq h6; rw [sbeq_r r7] at hs6
-  have hs8 := ssLd8_64_eq h8; rw [sbeq_r r9, sbeq_r r8] at hs8
-  have hs9 := ssLshrI_eq h9; rw [sbeq_r r10] at hs9
-  have hs10 := ssJult_eq h10; rw [sbeq_r r11] at hs10
-  rw [sbeq_r r6] at hm7
+    rwa [km_beq_right r4, hm5] at hd5
+  have hs6 := ssShlI3_eq h6; rw [km_beq_right r7] at hs6
+  have hs8 := ssLd8_64_eq h8; rw [km_beq_right r9, km_beq_right r8] at hs8
+  have hs9 := ssLshrI_eq h9; rw [km_beq_right r10] at hs9
+  have hs10 := ssJult_eq h10; rw [km_beq_right r11] at hs10
+  rw [km_beq_right r6] at hm7
   have hcond := Bool.and_eq_true .. |>.mpr
     ⟨Bool.and_eq_true .. |>.mpr ⟨Bool.and_eq_true .. |>.mpr
       ⟨Bool.and_eq_true .. |>.mpr ⟨hC4.1, hC3.2⟩, hC2.2⟩, hC1.2⟩, hC.2⟩
@@ -1077,21 +1051,21 @@ public theorem checkHeapSiftUpAt_unpack {fn : FnInfo} {slice : Array Instr}
       d = { sP := sP2, sPp := sPp4, sPv := sPv0, sHp := sHp2, sPs := sPs3, sSc := sSc0,
             sNvars := sNvars8, sVsc := sVsc1, headerOff := st,
             exitOff := exitPc.toNat - fn.entry.toNat } → R) : R := by
-  unfold checkHeapSiftUpAt at hchk; obtain ⟨hpreF, h⟩ := ss_ite_none hchk
+  unfold checkHeapSiftUpAt at hchk; obtain ⟨hpreF, h⟩ := km_ite_none hchk
   have hst11 : st + 11 < slice.size := by
     simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-  refine ss_b3 h fun tSc0 sSc0 sPv0 h0 h => ss_b3 h fun tSc1 sVsc1 restorePc h1 h =>
-    ss_b3 h fun sPv2 sHp2 sP2 h2 h => ss_b3 h fun sP3 sPs3 sPv3 h3 h =>
-    ss_b2 h fun sPp4 exitPc h4 h => ss_b3 h fun tSub5 sPp5 subMask h5 h =>
-    ss_b2 h fun tNext6 tSub6 h6 h => ss_b3 h fun sPv7 sHp7 tNext7 h7 h =>
-    ss_b3 h fun sPv8 sNvars8 exitPc2 h8 h => ss_b2 h fun sP9 sPp9 h9 h =>
-    ss_b2 h fun sPp10 tNext10 h10 h => ss_b1 h fun backPc h11 h => ?_
-  obtain ⟨heLe, h⟩ := ss_ite_bind h
+  refine km_bind3 h fun tSc0 sSc0 sPv0 h0 h => km_bind3 h fun tSc1 sVsc1 restorePc h1 h =>
+    km_bind3 h fun sPv2 sHp2 sP2 h2 h => km_bind3 h fun sP3 sPs3 sPv3 h3 h =>
+    km_bind2 h fun sPp4 exitPc h4 h => km_bind3 h fun tSub5 sPp5 subMask h5 h =>
+    km_bind2 h fun tNext6 tSub6 h6 h => km_bind3 h fun sPv7 sHp7 tNext7 h7 h =>
+    km_bind3 h fun sPv8 sNvars8 exitPc2 h8 h => km_bind2 h fun sP9 sPp9 h9 h =>
+    km_bind2 h fun sPp10 tNext10 h10 h => km_bind1 h fun backPc h11 h => ?_
+  obtain ⟨heLe, h⟩ := km_ite_bind h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at heLe
   rcases heLe with ⟨heRest, heExit⟩
-  refine ss_b2 h fun sPpR sPR hRest h => ?_
+  refine km_bind2 h fun sPpR sPR hRest h => ?_
   dsimp only at h
-  obtain ⟨hcond0, hdEq⟩ := ss_ite_some h
+  obtain ⟨hcond0, hdEq⟩ := km_ite_some h
   have hC := Bool.and_eq_true .. |>.mp hcond0; have hC1 := Bool.and_eq_true .. |>.mp hC.1
   have hC2 := Bool.and_eq_true .. |>.mp hC1.1; have hC3 := Bool.and_eq_true .. |>.mp hC2.1
   have hC4 := Bool.and_eq_true .. |>.mp hC3.1; have hC5 := Bool.and_eq_true .. |>.mp hC4.1
@@ -1100,20 +1074,23 @@ public theorem checkHeapSiftUpAt_unpack {fn : FnInfo} {slice : Array Instr}
   have hP4 := Bool.and_eq_true .. |>.mp hP3.1
   have hExEq := beq_iff_eq.mp hP4.1
   have hR := hC4.2
-  let r15 := hR; let r14 := sband_l r15; let r13 := sband_l r14; let r12 := sband_l r13
-  let r11 := sband_l r12; let r10 := sband_l r11; let r9 := sband_l r10; let r8 := sband_l r9
-  let r7 := sband_l r8; let r6 := sband_l r7; let r5 := sband_l r6; let r4 := sband_l r5
-  let r3 := sband_l r4; let r2 := sband_l r3; let r1 := sband_l r2
-  have hs1 := ssJuge_eq h1; rw [sbeq_0 (sband_l r1)] at hs1
-  have hs2 := ssSt4x0_eq h2; rw [sbeq_r r1] at hs2
-  have hs3 := ssSt4x0_eq h3; rw [sbeq_r r5, sbeq_r r2] at hs3
-  have hs5 := ssDec1?_eq h5; rw [sbeq_r r9] at hs5
-  have hs6 := ssLshrI1_eq h6; rw [sbeq_r r13] at hs6
-  have hs7 := ssLd4x0_eq h7; rw [sbeq_r r3, sbeq_r r8, sbeq_r r14] at hs7
-  have hs8 := ssJuge_eq h8; rw [sbeq_r r4, hExEq] at hs8
-  have hs9 := ssMov_eq h9; rw [sbeq_r r6, sbeq_r r10] at hs9
-  have hs10 := ssMov_eq h10; rw [sbeq_r r11, sbeq_r r15] at hs10
-  have hsRest := ssMov_eq hRest; rw [sbeq_r r12, sbeq_r r7] at hsRest
+  let r15 := hR; let r14 := km_and_eq_true_left r15; let r13 := km_and_eq_true_left r14
+  let r12 := km_and_eq_true_left r13; let r11 := km_and_eq_true_left r12
+  let r10 := km_and_eq_true_left r11; let r9 := km_and_eq_true_left r10
+  let r8 := km_and_eq_true_left r9; let r7 := km_and_eq_true_left r8
+  let r6 := km_and_eq_true_left r7; let r5 := km_and_eq_true_left r6
+  let r4 := km_and_eq_true_left r5; let r3 := km_and_eq_true_left r4
+  let r2 := km_and_eq_true_left r3; let r1 := km_and_eq_true_left r2
+  have hs1 := ssJuge_eq h1; rw [beq_iff_eq.mp (km_and_eq_true_left r1)] at hs1
+  have hs2 := ssSt4x0_eq h2; rw [km_beq_right r1] at hs2
+  have hs3 := ssSt4x0_eq h3; rw [km_beq_right r5, km_beq_right r2] at hs3
+  have hs5 := ssDec1?_eq h5; rw [km_beq_right r9] at hs5
+  have hs6 := ssLshrI1_eq h6; rw [km_beq_right r13] at hs6
+  have hs7 := ssLd4x0_eq h7; rw [km_beq_right r3, km_beq_right r8, km_beq_right r14] at hs7
+  have hs8 := ssJuge_eq h8; rw [km_beq_right r4, hExEq] at hs8
+  have hs9 := ssMov_eq h9; rw [km_beq_right r6, km_beq_right r10] at hs9
+  have hs10 := ssMov_eq h10; rw [km_beq_right r11, km_beq_right r15] at hs10
+  have hsRest := ssMov_eq hRest; rw [km_beq_right r12, km_beq_right r7] at hsRest
   have hPcs' := Bool.and_eq_true .. |>.mpr ⟨Bool.and_eq_true .. |>.mpr
     ⟨Bool.and_eq_true .. |>.mpr ⟨Bool.and_eq_true .. |>.mpr ⟨hP4.2, hP3.2⟩, hP2.2⟩, hP1.2⟩, hP0.2⟩
   have hcond := Bool.and_eq_true .. |>.mpr ⟨Bool.and_eq_true .. |>.mpr

@@ -785,28 +785,6 @@ private theorem opBinScr_wp_regImm [Host] {E : Int64 → MachineData → Prop} (
     hr (List.mem_cons_of_mem rd ((List.mem_singleton.mp hm) ▸ hrx_sc))
   rw [Reg64s.get64_set64_of_ne _ rd r _ hr_ne_rd.symm, hr2 r hr_ne_rd, hfr1 r hr_not_rx]
 
-private theorem opBinScrIns_tryDispNone (w : Width) (k : AluBinKind)
-    (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (vh : VariantHint) :
-    (match vh with
-    | .disp off =>
-      (w == .W32 || w == .W64) && fitsImm32 off.toBitVec &&
-        match k, pa, pb with
-        | .add, .gpr _, .imm cb => off.toBitVec.setWidth w.bits == cb
-        | .add, .imm ca, .gpr _ => off.toBitVec.setWidth w.bits == ca
-        | .sub, .gpr _, .imm cb => (-off.toBitVec).setWidth w.bits == cb
-        | _, _, _ => false
-    | .decInc =>
-      match k, pa, pb with
-      | .sub, .gpr _, .imm cb | .add, .gpr _, .imm cb => cb == 1#w.bits || cb == -1#w.bits
-      | .add, .imm ca, .gpr _ => ca == 1#w.bits
-      | _, _, _ => false
-    | _ => false) = (opBinDispHit w k pa pb vh || opBinDecIncHit w k pa pb vh) := by
-  cases vh with
-  | disp off =>
-    rw [show opBinDecIncHit w k pa pb (.disp off) = false from rfl, Bool.or_false]; rfl
-  | decInc => rfl
-  | _ => rfl
-
 private def opBinScrFallback (scr : List (Reg64 × BitVec 64)) (w : Width) (k : AluBinKind)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) (vh : VariantHint) :
     Option (List Instr × FlagMask × List (Reg64 × BitVec 64)) :=
@@ -816,58 +794,101 @@ private def opBinScrElse (scr : List (Reg64 × BitVec 64)) (k : AluBinKind)
     (pa pb : PArg Reg64 RegMm CondCode (.bits Width.W64.bits)) (rd : Reg64) (vh : VariantHint) :
     Option (List Instr × FlagMask × List (Reg64 × BitVec 64)) :=
   let fb := opBinScrFallback scr .W64 k pa pb rd vh
-  match pa, pb with
-  | .gpr ra, .imm cb =>
-    match opBinLeaImm? .W64 k ra cb rd <|> opBinLeaMul? .W64 k ra cb rd <|>
-          opBinAndMask? .W64 k ra cb rd with
-    | some _ => fb
-    | none =>
-      if fitsImm32 (cb.setWidth 64) then fb
-      else
-        let (mv, rx, scr') := x64MovImmScr scr (cb.setWidth 64)
-        let pre := if ra == rd then [] else [movWI .W64 rd ra]
-        some (mv ++ pre ++ [aluBinI .W64 k rd (.reg (regW .W64 rx))], maskAll, scr')
-  | .imm ca, .gpr rb =>
-    if k.isComm then
-      match opBinLeaImm? .W64 k rb ca rd <|> opBinLeaMul? .W64 k rb ca rd <|>
-            opBinAndMask? .W64 k rb ca rd with
+  match pa with
+  | .gpr ra => match pb with
+    | .imm cb =>
+      match opBinLeaImm? .W64 k ra cb rd <|> opBinLeaMul? .W64 k ra cb rd <|>
+            opBinAndMask? .W64 k ra cb rd with
       | some _ => fb
       | none =>
-        if fitsImm32 (ca.setWidth 64) then fb
-        else
-          let (mv, rx, scr') := x64MovImmScr scr (ca.setWidth 64)
+        if fitsImm32 (cb.setWidth 64) then fb else
+        let m := x64MovImmScr scr (cb.setWidth 64)
+        let pre := if ra == rd then [] else [movWI .W64 rd ra]
+        some (m.1 ++ pre ++ [aluBinI .W64 k rd (.reg (regW .W64 m.2.1))], maskAll, m.2.2)
+    | _ => fb
+  | .imm ca => match pb with
+    | .gpr rb =>
+      if k.isComm then
+        match opBinLeaImm? .W64 k rb ca rd <|> opBinLeaMul? .W64 k rb ca rd <|>
+              opBinAndMask? .W64 k rb ca rd with
+        | some _ => fb
+        | none =>
+          if fitsImm32 (ca.setWidth 64) then fb else
+          let m := x64MovImmScr scr (ca.setWidth 64)
           let pre := if rb == rd then [] else [movWI .W64 rd rb]
-          some (mv ++ pre ++ [aluBinI .W64 k rd (.reg (regW .W64 rx))], maskAll, scr')
-    else fb
-  | _, _ => fb
+          some (m.1 ++ pre ++ [aluBinI .W64 k rd (.reg (regW .W64 m.2.1))], maskAll, m.2.2)
+      else fb
+    | _ => fb
+  | .vec _ => fb
+
+private theorem opBinScrIns_tryDispNone_eq (w : Width) (k : AluBinKind)
+    (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (vh : VariantHint) :
+    (match vh with
+    | .disp off =>
+      (w == .W32 || w == .W64) && fitsImm32 off.toBitVec && match pa with
+        | .gpr _ => match pb with
+          | .imm cb =>
+            if k == .add then off.toBitVec.setWidth w.bits == cb
+            else if k == .sub then (-off.toBitVec).setWidth w.bits == cb else false
+          | _ => false
+        | .imm ca => match pb with | .gpr _ => k == .add && off.toBitVec.setWidth w.bits == ca
+                                   | _ => false
+        | .vec _ => false
+    | .decInc => match pa with
+      | .gpr _ => match pb with
+        | .imm cb => (k == .add || k == .sub) && (cb == 1#w.bits || cb == -1#w.bits)
+        | _ => false
+      | .imm ca => match pb with | .gpr _ => k == .add && ca == 1#w.bits | _ => false
+      | .vec _ => false
+    | _ => false) = (opBinDispHit w k pa pb vh || opBinDecIncHit w k pa pb vh) := by
+  cases vh with
+  | disp off =>
+    dsimp only [opBinDispHit, opBinDecIncHit]; rw [Bool.or_false]
+    cases pa <;> cases pb <;> first | rfl | (cases k <;> rfl)
+  | decInc =>
+    dsimp only [opBinDispHit, opBinDecIncHit]
+    cases pa <;> cases pb <;> first | rfl | (cases k <;> rfl)
+  | _ => rfl
+
+private theorem opBinScrNext_eq (scr : List (Reg64 × BitVec 64)) (w : Width) (k : AluBinKind)
+    (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
+    (match pa with
+      | .gpr ra => match pb with
+        | .gpr rb =>
+          if !(ra == rd || (k.isComm && rb == rd) || (k == .sub && rb == rd)) &&
+             (opBinLeaReg? w k ra rb rd).isNone && rb == rd then x64ScrKill [.r11] scr else scr
+        | _ => scr
+      | .imm ca => match pb with
+        | .gpr rb =>
+          if k == .sub && ca != 0#w.bits && ca != ~~~0#w.bits && rb == rd then
+            x64ScrKill [.r11] scr else scr
+        | _ => scr
+      | .vec _ => scr) = opBinScrNext scr w k pa pb rd := by
+  cases pa <;> cases pb <;> first | rfl | (cases k <;> rfl)
 
 private theorem opBinScrIns_fb_eq (scr : List (Reg64 × BitVec 64)) (w : Width) (k : AluBinKind)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) (vh : VariantHint)
     (htd : (opBinDispHit w k pa pb vh || opBinDecIncHit w k pa pb vh || w != .W64) = true) :
     opBinScrIns scr w k pa pb rd vh = opBinScrFallback scr w k pa pb rd vh := by
   unfold opBinScrIns; extract_lets _scr fb td
-  have htd_eq : td = (opBinDispHit w k pa pb vh || opBinDecIncHit w k pa pb vh) := by
-    cases vh with
-    | disp off => dsimp only [td, opBinDispHit, opBinDecIncHit]; rw [Bool.or_false]; rfl
-    | decInc => rfl
-    | _ => rfl
-  have hpos : (td || w != .W64) = true := by rw [htd_eq]; exact htd
+  have hpos : (td || w != .W64) = true := by
+    rw [show td = _ from opBinScrIns_tryDispNone_eq w k pa pb vh]; exact htd
   rw [ite_pos_b hpos]
-  rfl
+  dsimp only [fb, opBinScrFallback]
+  rw [show _scr = opBinScrNext scr w k pa pb rd from opBinScrNext_eq scr w k pa pb rd]
 
 private theorem opBinScrIns_else_eq (scr : List (Reg64 × BitVec 64)) (k : AluBinKind)
     (pa pb : PArg Reg64 RegMm CondCode (.bits Width.W64.bits)) (rd : Reg64) (vh : VariantHint)
     (hdi : (opBinDispHit .W64 k pa pb vh || opBinDecIncHit .W64 k pa pb vh) = false) :
     opBinScrIns scr .W64 k pa pb rd vh = opBinScrElse scr k pa pb rd vh := by
   unfold opBinScrIns; extract_lets _scr fb td
-  have htd_eq : td = (opBinDispHit .W64 k pa pb vh || opBinDecIncHit .W64 k pa pb vh) := by
-    cases vh with
-    | disp off => dsimp only [td, opBinDispHit, opBinDecIncHit]; rw [Bool.or_false]; rfl
-    | decInc => rfl
-    | _ => rfl
-  have hneg : ¬(td || Width.W64 != .W64) = true := by rw [htd_eq, hdi]; decide
+  have hneg : ¬(td || Width.W64 != .W64) = true := by
+    rw [show td = _ from opBinScrIns_tryDispNone_eq .W64 k pa pb vh, hdi]; decide
   rw [ite_neg_b hneg]
-  cases pa <;> cases pb <;> rfl
+  have hfb : fb = opBinScrFallback scr .W64 k pa pb rd vh := by
+    dsimp only [fb, opBinScrFallback]
+    rw [show _scr = opBinScrNext scr .W64 k pa pb rd from opBinScrNext_eq scr .W64 k pa pb rd]
+  rw [hfb]; cases pa <;> first | rfl | (cases pb <;> rfl)
 
 public theorem opBinScr_wp [Host] {E : Int64 → MachineData → Prop} (z32 : Bool) (w : Width)
     (k : AluBinKind) (scr : List (Reg64 × BitVec 64))
@@ -1019,7 +1040,9 @@ private theorem cmpDirectScr_wp [Host] {E : Int64 → MachineData → Prop} (w :
       s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
       ScrOk x64Mach x64Scratch scrOut s' ∧
       ∀ cc : CondCode, cc.interp s'.status = cc.interp (subFlags va vb)) E s := by
-  cases pa <;> cases pb <;> dsimp only [cmpDirectScrIns] at hc <;> try contradiction
+  cases pa <;> cases pb <;>
+    dsimp only [cmpDirectScrIns, cmpDirectGprScrIns, cmpDirectImmScrIns] at hc <;>
+    try contradiction
   · rename_i rx ry; simp only [Option.some.injEq, Prod.mk.injEq] at hc
     rcases hc with ⟨rfl, rfl⟩; simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_cmp_reg w s rx ry)) ?_
@@ -1661,11 +1684,11 @@ public theorem selectFlagSeqScr_wp [Host] {E : Int64 → MachineData → Prop} (
         else if ca == 0#w.bits && cb == 1#w.bits then
           some (setccMoveIns rd (x64NegCond cc), maskNone, scr)
         else match selectFlagMaskIns w cc ca cb rd with
-          | some (c0, cl0) => some (c0, cl0, scr)
+          | some p => some (p.1, p.2, scr)
           | none =>
-            let (mv, rx, scr1) := x64MovImmScr scr (ca.setWidth 64)
-            some ([moviI rd (cb.setWidth 64)] ++ mv ++
-              [x64InsI cw (.cmovcc cc (regW cw rd) (.reg (regW cw rx)))], maskNone, scr1)) =
+            let m := x64MovImmScr scr (ca.setWidth 64)
+            some ([moviI rd (cb.setWidth 64)] ++ m.1 ++
+              [x64InsI cw (.cmovcc cc (regW cw rd) (.reg (regW cw m.2.1)))], maskNone, m.2.2)) =
         some (c, clob, scrOut) := hc
       by_cases heq : (ca == cb) = true
       · have hcab := beq_iff_eq.mp heq; subst hcab
@@ -1991,6 +2014,40 @@ private theorem opShift_imm_fb_wp [Host] {E : Int64 → MachineData → Prop} (z
       obtain ⟨hpf, hzf, hsf⟩ := hrot hrt
       exact updFlags_maskCF_OF (by rw [hpf, hst1]) (by rw [hzf, hst1]) (by rw [hsf, hst1])
 
+private theorem opShiftIns_imm_eq (w : Width) (sk : ShiftKind)
+    (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (cb : BitVec w.bits) (rd : Reg64) :
+    opShiftIns w sk pa (.imm cb) rd =
+      (let cnt := cb.toNat % w.bits
+       let fb := do
+         let setup ← match pa with
+           | .gpr ra => some (if ra == rd then [] else [movWI w rd ra])
+           | .imm ca => some [moviI rd (ca.setWidth 64)]
+           | .vec _ => none
+         let clob := if sk.isRot then maskCF ||| maskOF else maskAll
+         some (setup ++ [x64InsI w (sk.toOp (.reg (regW w rd))
+           (.imm8 (.int64 (Int64.ofNat cnt))))], clob)
+       if cnt == 0 then opCopyBitsIns w pa rd
+       else if (w == .W32 || w == .W64) && sk.isRot then
+         let rorCnt := if sk == .rotl then w.bits - cnt else cnt
+         match pa with
+         | .gpr ra => some ([x64InsI w (.rorx (regW w rd) (.reg (regW w ra))
+             (.int64 (Int64.ofNat rorCnt)))], maskNone)
+         | .imm ca => some ([moviI rd ((sk.eval ca cnt).setWidth 64)], maskNone)
+         | .vec _ => none
+       else if (w == .W32 || w == .W64) && sk == .shl then match pa with
+         | .gpr ra => match AddrScale.ofShift? cnt with
+           | some sc =>
+             if ra != rd && ra != .rsp then
+               some ([x64InsI w (.lea (regW w rd) (atIdx ra sc 0))], maskNone)
+             else fb
+           | none => fb
+         | _ => fb
+       else fb) := by
+  cases pa with
+  | gpr ra =>
+    delta opShiftIns; dsimp +zetaHave only; cases AddrScale.ofShift? (cb.toNat % w.bits) <;> rfl
+  | imm _ | vec _ => rfl
+
 public theorem opShift_imm_rd_wp [Host] {E : Int64 → MachineData → Prop} (z32 : Bool) (w : Width)
     (sk : ShiftKind) {pa : PArg Reg64 RegMm CondCode (.bits w.bits)} {cb : BitVec w.bits}
     {rd : Reg64} {c : List Instr} {clob : FlagMask} {va : BitVec w.bits} {s : MachineData}
@@ -2001,7 +2058,8 @@ public theorem opShift_imm_rd_wp [Host] {E : Int64 → MachineData → Prop} (z3
       GprHolds (s'.regs.get64 rd) (.bits w.bits) (sk.eval va (cb.toNat % w.bits)) ∧
       (z32 = true → w = .W32 → s'.regs.get64 rd = (sk.eval va (cb.toNat % w.bits)).setWidth 64) ∧
       s'.dmem = s.dmem ∧ x64Mach.Frame x64CondReads s s' [rd] [] clob) E s := by
-  delta opShiftIns at hc; dsimp only at hc
+  rw [opShiftIns_imm_eq] at hc
+  dsimp only at hc
   by_cases hcnt : (cb.toNat % w.bits == 0) = true
   · simp only [hcnt, ↓reduceIte] at hc
     have hnz : z32 = false := by
@@ -2109,17 +2167,21 @@ public theorem opShiftScr_wp [Host] {E : Int64 → MachineData → Prop} (z32 : 
   have hbmi : ∃ bmiOp : Reg w → RegOrMem w → Reg w → Operation w, sk.toBmi2Op? = some bmiOp := by
     rcases hsk with rfl | rfl | rfl <;> exact ⟨_, rfl⟩
   obtain ⟨bmiOp, hbmi_eq⟩ := hbmi
-  have hnotrot : sk.isRot = false := by rcases hsk with rfl | rfl | rfl <;> rfl
   unfold opShiftScrIns at hc
   dsimp +zetaHave only at hc
   rw [hbmi_eq] at hc
   cases pb with
-  | vec _ => cases hw_b : (w == .W32 || w == .W64) <;> rw [hw_b] at hc <;> cases pa <;> cases hc
+  | vec _ =>
+    by_cases hw_b : (w == .W32 || w == .W64) = true
+    · rw [ite_pos_b hw_b] at hc; cases pa <;> cases hc
+    · rw [ite_neg_b hw_b] at hc; cases hc
   | imm cb =>
     rcases hpb with rfl
-    have hfb : (opShiftIns w sk pa (.imm cb) rd).map (fun (c0, cl0) => (c0, cl0, scr)) =
+    have hfb : (opShiftIns w sk pa (.imm cb) rd).map (fun p => (p.1, p.2, scr)) =
         some (c, clob, scrOut) := by
-      cases w <;> cases pa <;> exact hc
+      by_cases hw_b : (w == .W32 || w == .W64) = true
+      · rw [ite_pos_b hw_b] at hc; cases pa <;> exact hc
+      · rw [ite_neg_b hw_b] at hc; exact hc
     rcases Option.map_eq_some_iff.mp hfb with ⟨⟨c0, cl0⟩, hc0, hmk⟩
     simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
     refine Program.wp.mono (opShift_imm_rd_wp z32 w sk (fun h => let ⟨hw, hm⟩ := hz h;
@@ -2134,14 +2196,14 @@ public theorem opShiftScr_wp [Host] {E : Int64 → MachineData → Prop} (z32 : 
     have hrb_sc := hargs rb (List.mem_append_right _ List.mem_cons_self)
     by_cases hw3264 : (w == .W32 || w == .W64) = true
     · have hw : w = .W32 ∨ w = .W64 := by cases w <;> simp at hw3264 ⊢
-      rw [hw3264] at hc
+      rw [ite_pos_b hw3264] at hc
       cases pa with
-      | vec _ =>
+      | vec vm =>
         dsimp only at hc
         rcases Option.map_eq_some_iff.mp hc with ⟨_, hc0, _⟩
-        delta opShiftIns at hc0; dsimp only at hc0
-        rw [hw3264, hnotrot, hbmi_eq] at hc0
-        cases hc0
+        have hnone : opShiftIns w sk (.vec vm) (.gpr rb) rd = none := by
+          rcases hw with rfl | rfl <;> rcases hsk with rfl | rfl | rfl <;> rfl
+        rw [hnone] at hc0; cases hc0
       | imm ca =>
         rcases hpa with rfl; dsimp only at hc
         cases hmv : x64MovImmScr scr (ca.setWidth 64) with | mk mv pair => cases pair with
@@ -2170,10 +2232,13 @@ public theorem opShiftScr_wp [Host] {E : Int64 → MachineData → Prop} (z32 : 
       | gpr ra =>
         dsimp only at hc
         rcases Option.map_eq_some_iff.mp hc with ⟨⟨c0, cl0⟩, hc0, hmk⟩
+        rw [ite_pos_b hw3264] at hmk
         simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
-        delta opShiftIns at hc0; dsimp only at hc0
-        rw [hw3264, hnotrot, hbmi_eq] at hc0
-        cases hc0
+        have hgpr : opShiftIns w sk (.gpr ra) (.gpr rb) rd =
+            some ([x64InsI w (bmiOp (regW w rd) (.reg (regW w ra)) (regW w rb))], maskNone) := by
+          rcases hw with rfl | rfl <;> rcases hsk with rfl | rfl | rfl <;>
+            (cases hbmi_eq; rfl)
+        rw [hgpr] at hc0; cases hc0
         simp only [emitClean_cons, emitClean_nil]
         refine Program.wp.mono (Directive.FallsTo.wp
           (fallsTo_bmi2Shift_scr w hw sk hbmi_eq s rd ra rb)) ?_
@@ -2182,10 +2247,12 @@ public theorem opShiftScr_wp [Host] {E : Int64 → MachineData → Prop} (z32 : 
         exact ⟨OpPostZ.of_set64 hres (fun _ hw' => by rw [hrvz hw', hpa.2, hpb.2])
             (updFlags_of_status_eq rfl _),
           scrOk_mono hscr (fun r hr => Reg64s.get64_set64_of_ne _ rd r _ fun h => hrd (h ▸ hr))⟩
-    · rw [Bool.eq_false_iff.mpr hw3264] at hc
-      have hc' : (opShiftIns w sk pa (.gpr rb) rd).map (fun (c0, cl0) => (c0, cl0, [])) =
+    · rw [ite_neg_b hw3264] at hc
+      have hc' : (opShiftIns w sk pa (.gpr rb) rd).map (fun p => (p.1, p.2, [])) =
           some (c, clob, scrOut) := by
-        cases pa <;> exact hc
+        cases pa with
+        | gpr _ => rw [ite_neg_b hw3264] at hc; exact hc
+        | imm _ | vec _ => exact hc
       rcases Option.map_eq_some_iff.mp hc' with ⟨⟨c0, cl0⟩, hc0, hmk⟩
       simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨rfl, rfl, rfl⟩
       refine Program.wp.mono (opShift_spec w sk hc0 hrd hargs hpa hpb) ?_
