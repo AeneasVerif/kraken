@@ -1895,6 +1895,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreProgramBridg
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopImemNiLeaf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopImemNiProj
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopIrqTrace
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopIrqTraceLeaf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSiliconTransfer
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSummary
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge

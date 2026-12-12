@@ -571,10 +571,182 @@ theorem qPicoRv32_exec_gpioPulseProg (cid : CoreId) (q0 : PicoRv32State) (core0 
     · simp only [Bool.false_eq_true, ↓reduceIte]; exact bv32_and_not_and_not_top _ _
     · simp only [↓reduceIte]; exact bv32_or_and_not_top _ _
 
-/-- **Quantum-Barrier Blocking on Fabricated `qPicoRv32`
+private theorem runPicoCore_freeze (cid : CoreId) (q : PicoRv32State) (sh : BioSharedState)
+    (env : BioCoreEnv) (hfrz : stepPicoCore cid q sh env true = (q, sh)) :
+    ∀ t : Nat, runPicoCore cid q sh env t = (q, sh)
+  | 0 => rfl
+  | t + 1 => by simp only [runPicoCore, hfrz]; exact runPicoCore_freeze cid q sh env hfrz t
+
+private theorem runPicoCore_shared_traj_add (cid : CoreId) (q q1 : PicoRv32State)
+    (sh : BioSharedState) (env : BioCoreEnv) (k1 : Nat)
+    (hpre : ∀ t ≤ k1, (runPicoCore cid q sh env t).2 = sh)
+    (hat : runPicoCore cid q sh env k1 = (q1, sh))
+    (hpost : ∀ t : Nat, (runPicoCore cid q1 sh env t).2 = sh) :
+    ∀ t : Nat, (runPicoCore cid q sh env t).2 = sh := by
+  intro t
+  by_cases hle : t ≤ k1
+  · exact hpre t hle
+  · have hEq : t = k1 + (t - k1) := by omega
+    rw [hEq, runPicoCore_add, hat]
+    exact hpost (t - k1)
+
+private theorem fetchWait_to_ready_traj (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
+    (shared : BioSharedState) (env : BioCoreEnv)
+    (hrm : RegsAndMulInv q core)
+    (hcs : q.core.exec.cpu_state = cpuStateFetch)
+    (hst : q.core.exec.latched_store = 0#1)
+    (hbr : q.core.exec.latched_branch = 0#1)
+    (hnpc : q.core.exec.reg_next_pc_hi = (core.pc &&& ~~~1#32).extractLsb' 1 31)
+    (hfmi : FetchMemInv cid shared (core.pc &&& ~~~1#32)
+      q.core.mem q.core.dec q.core.exec.pcpi_insn)
+    (hnqr : FetchNoQuantaRd q.core.dec)
+    (hnqrPc : NoQuantaRdAt cid shared (core.pc &&& ~~~1#32)) :
+    ∃ k : Nat, ∃ q' : PicoRv32State,
+      0 < k ∧
+      (∀ t ≤ k, (runPicoCore cid q shared env t).2 = shared) ∧
+      runPicoCore cid q shared env k = (q', shared) ∧
+      CleanBoundary cid q' core shared ∧
+      (q'.core.exec.cpu_state = cpuStateLdRs1 ∨
+        (q'.core.exec.cpu_state = cpuStateFetch ∧ q'.core.exec.latched_branch = 1#1)) := by
+  suffices h : ∀ bound : Nat, ∀ q : PicoRv32State,
+      fetchRank q.core.mem q.core.dec ≤ bound →
+      RegsAndMulInv q core → q.core.exec.cpu_state = cpuStateFetch →
+      q.core.exec.latched_store = 0#1 → q.core.exec.latched_branch = 0#1 →
+      q.core.exec.reg_next_pc_hi = (core.pc &&& ~~~1#32).extractLsb' 1 31 →
+      FetchMemInv cid shared (core.pc &&& ~~~1#32) q.core.mem q.core.dec q.core.exec.pcpi_insn →
+      FetchNoQuantaRd q.core.dec →
+      ∃ k : Nat, ∃ q' : PicoRv32State,
+        0 < k ∧
+        (∀ t ≤ k, (runPicoCore cid q shared env t).2 = shared) ∧
+        runPicoCore cid q shared env k = (q', shared) ∧
+        CleanBoundary cid q' core shared ∧
+        (q'.core.exec.cpu_state = cpuStateLdRs1 ∨
+          (q'.core.exec.cpu_state = cpuStateFetch ∧ q'.core.exec.latched_branch = 1#1)) from
+    h (fetchRank q.core.mem q.core.dec) q (Nat.le_refl _) hrm hcs hst hbr hnpc hfmi hnqr
+  intro bound
+  induction bound with
+  | zero =>
+    intro q hrk hrm hcs hst hbr hnpc hfmi hnqr
+    have ⟨hstep1, hregs'⟩ :=
+      fetchWait_step_no_shared cid q shared env (core.pc &&& ~~~1#32) true hcs hst hbr hfmi hnqr
+    have hadv := fetchMem_advance_one cid q shared env (core.pc &&& ~~~1#32)
+      (bv32_mask_even_lsb0 core.pc) hcs hbr hrm.2.2.2.2.1 hnpc hrm.2.2.2.1
+      hrm.2.2.2.2.2.1 hrm.2.2.2.2.2.2.1 hfmi
+    have hcb := fetchAdvancePost_to_cleanBoundary cid q _ core shared
+      (by rw [hregs']; exact hrm.1) (by rw [hregs']; exact hrm.2.1)
+      (by rw [hregs']; exact hrm.2.2.1) hnqr hnqrPc hfmi hadv
+    rcases hcb with ⟨_, _, hlt, _⟩ | ⟨_, hcb, hstate⟩
+    · omega
+    · refine ⟨1, _, by decide, fun t ht => ?_, by rw [runPicoCore_one, hstep1], hcb, hstate⟩
+      match t, ht with
+      | 0, _ => rfl
+      | 1, _ => simp only [runPicoCore, hstep1]
+  | succ b ih =>
+    intro q hrk hrm hcs hst hbr hnpc hfmi hnqr
+    have ⟨hstep1, hregs'⟩ :=
+      fetchWait_step_no_shared cid q shared env (core.pc &&& ~~~1#32) true hcs hst hbr hfmi hnqr
+    have hadv := fetchMem_advance_one cid q shared env (core.pc &&& ~~~1#32)
+      (bv32_mask_even_lsb0 core.pc) hcs hbr hrm.2.2.2.2.1 hnpc hrm.2.2.2.1
+      hrm.2.2.2.2.2.1 hrm.2.2.2.2.2.2.1 hfmi
+    have hcb := fetchAdvancePost_to_cleanBoundary cid q _ core shared
+      (by rw [hregs']; exact hrm.1) (by rw [hregs']; exact hrm.2.1)
+      (by rw [hregs']; exact hrm.2.2.1) hnqr hnqrPc hfmi hadv
+    rcases hcb with ⟨_, _, hlt, hcs', hls', hlb', hnpc', hfmi', hnqr', hrm'⟩ | ⟨_, hcb, hstate⟩
+    · obtain ⟨k, q'', hk, htraj, hrun, hcb'', hst''⟩ :=
+        ih _ (by omega) hrm' hcs' hls' hlb' hnpc' hfmi' hnqr'
+      refine ⟨k + 1, q'', by omega, fun t ht => ?_, ?_, hcb'', hst''⟩
+      · cases t with
+        | zero => rfl
+        | succ s => simp only [runPicoCore, hstep1]; exact htraj s (by omega)
+      · simp only [runPicoCore, hstep1]; exact hrun
+    · refine ⟨1, _, by decide, fun t ht => ?_, by rw [runPicoCore_one, hstep1], hcb, hstate⟩
+      match t, ht with
+      | 0, _ => rfl
+      | 1, _ => simp only [runPicoCore, hstep1]
+
+private theorem readyClean_waitQuantum_shared_const (cid : CoreId) (q : PicoRv32State)
+    (core : BioCoreState) (shared : BioSharedState) (env : BioCoreEnv)
+    (hcb : CleanBoundary cid q core shared)
+    (hnotW : q.core.exec.cpu_state = cpuStateLdRs1 ∨
+      (q.core.exec.cpu_state = cpuStateFetch ∧
+        (q.core.exec.latched_store = 1#1 ∨ q.core.exec.latched_branch = 1#1)))
+    (hw : picoLatchedWord cid shared (core.pc &&& ~~~1#32) = 0x0000_0A13#32)
+    (hdec : bioDecode (bioFetchHalf cid shared (core.pc &&& ~~~1#32))
+      (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) =
+      some ⟨⟨.ADDI .x20 .x0 (.int64 0)⟩, 4, .x0, .x0, true, false, some .x20⟩)
+    (hnqrNext : NoQuantaRdAt cid shared ((core.pc &&& ~~~1#32) + 4#32))
+    (hq : env.quantum = false) :
+    ∀ t : Nat, (runPicoCore cid q shared env t).2 = shared := by
+  have hblk : checkWriteBlock shared env .x20 = some .quantum := by
+    simp [checkWriteBlock, hq]
+  cases hcb with
+  | fetchWait _ hcs hst hbr _ _ _ =>
+    rcases hnotW with h1 | ⟨_, h1 | h1⟩
+    · rw [hcs] at h1; exact absurd h1 (by decide)
+    · rw [hst] at h1; exact absurd h1 (by decide)
+    · rw [hbr] at h1; exact absurd h1 (by decide)
+  | readyJal _ _ _ _ hdec' hop _ =>
+    rw [hdec] at hdec'; cases hdec'; cases hop
+  | stalledPureWb _ hcs hnqr hdec' _ _ hrdEq _ _ hwb =>
+    rw [hdec] at hdec'; cases hdec'; cases hrdEq
+    have hfrz := fetchWb_blocked_freeze cid q shared env true .x20 _ _ hcs hnqr hwb hblk
+    intro t; rw [runPicoCore_freeze cid q shared env hfrz t]
+  | readyLdRs1 hrm hcs hst _ hbr hpc hnpc hrd _ hnoj hs2 _ hmst hmval hpr hri hmrd hmwr
+      hsec hlmv hdt hphw =>
+    let d0 : DecodedBioInstr :=
+      ⟨⟨.ADDI .x20 .x0 (.int64 0)⟩, 4, .x0, .x0, true, false, some .x20⟩
+    have hdecW : bioDecode ((picoLatchedWord cid shared (core.pc &&& ~~~1#32)).extractLsb' 0 16)
+        (picoLatchedWord cid shared (core.pc &&& ~~~1#32)) = some d0 := by
+      rw [bioDecode_picoLatchedWord]; exact hdec
+    have hcrb : checkReadBlock core shared env d0 = none := by
+      simp [d0, checkReadBlock, firstEmptyFifo, bioQuantaRd, bioFifoRdMask, bioEventRd,
+        show (Reg.x0 == Reg.x20) = false from rfl, show (Reg.x0 == Reg.x30) = false from rfl]
+    have ⟨q1, hstep1, hrm1, hcs1, hbr1, _, _, hnpc1, hrd1, _, _, hall1, hdt1, hnqr1, hpa1, _⟩ :=
+      ldRs1_step_to_exec_prefetch cid q core shared env hrm hcs hst hbr hpc hnpc hrd hnoj hs2
+        hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec (by decide) hcrb
+        (by rw [hw]; decide) (by rw [hw]; decide) (by rw [hw]; decide) (by rw [hw]; decide)
+    have hsh1 : popMaskedFifos shared (bioFifoRdMask d0) = shared := by
+      simp [d0, bioFifoRdMask, popMaskedFifos_zero]
+    rw [hsh1] at hstep1 hpa1
+    have hnotBr1 : q1.core.dec.cls.is_beq_bne_blt_bge_bltu_bgeu = 0#1 := by
+      rw [hall1.2.2.2.2.2.2.2.2.2.2, hw]; decide
+    have hnotJalr1 : q1.core.dec.flow.instr_jalr = 0#1 := by
+      rw [hall1.2.2.2.2.2.2.1, hw]; decide
+    have hrd20 : q1.core.exec.latched_rd = Reg.x20.toBitVec5 := by
+      rw [hrd1, hw]; decide
+    have hevenNext : ((core.pc &&& ~~~1#32) + 4#32).getLsbD 0 = false := by
+      have h0 : ((core.pc &&& ~~~1#32) : BitVec 32).getLsbD 0 = false :=
+        bv32_mask_even_lsb0 core.pc
+      have h4 : (4#32 : BitVec 32).getLsbD 0 = false := rfl
+      have hlsb : ∀ a b : BitVec 32, a.getLsbD 0 = false → b.getLsbD 0 = false →
+          (a + b).getLsbD 0 = false := by
+        intro a b ha hb
+        simp only [BitVec.getLsbD, BitVec.toNat_add, Nat.testBit_zero, decide_eq_false_iff_not]
+          at ha hb ⊢
+        omega
+      exact hlsb _ _ h0 h4
+    have ⟨q2, hstep2, _, hcs2, _, hnqr2, hwb2⟩ :=
+      exec_alu_step_to_fetchWb_any_mr cid q1 core shared env true ((core.pc &&& ~~~1#32) + 4#32)
+        .x20 hevenNext hrm1 hcs1 hbr1 hnpc1 hrd20 hnotBr1 hnotJalr1 hdt1 hnqr1 hpa1 hnqrNext
+    have hfrz := fetchWb_blocked_freeze cid q2 shared env true .x20 _ _ hcs2 hnqr2 hwb2 hblk
+    intro t
+    cases t with
+    | zero => rfl
+    | succ t1 =>
+      simp only [runPicoCore, hstep1]
+      cases t1 with
+      | zero => rfl
+      | succ t2 =>
+        simp only [runPicoCore, hstep2]
+        rw [runPicoCore_freeze cid q2 shared env hfrz t2]
+
+/-- **Quantum-Barrier Blocking on Fabricated `qPicoRv32` with Full Trajectory Exclusion
 (`qPicoRv32_gpioPulse_blocks_without_quantum`):**
-At either `mv x20, zero` barrier (`pc = 12#32` or `pc = 20#32`), any `m` non-quantum steps leave
-`shared` untouched and preserve `CoreBoundaryRel cid q' core shared` on fabricated `qPicoRv32`. -/
+At either `mv x20, zero` barrier (`pc = 12#32` or `pc = 20#32`), while `env.quantum = false`:
+1. Every architectural prefix `j ≤ m` leaves `(core, shared)` completely unchanged.
+2. **Every hardware cycle `t : Nat` forever** on fabricated `qPicoRv32` leaves `shared` completely
+   untouched (`∀ t : Nat, (runPicoCore cid q shared env t).2 = shared`).
+3. There exists `K ≥ m` reaching a `CoreBoundaryRel`-related `q'` at `(core, shared)`. -/
 theorem qPicoRv32_gpioPulse_blocks_without_quantum (cid : CoreId) (q : PicoRv32State)
     (core : BioCoreState) (shared : BioSharedState) (env : BioCoreEnv) (m : Nat)
     (hrel : CoreBoundaryRel cid q core shared)
@@ -583,6 +755,8 @@ theorem qPicoRv32_gpioPulse_blocks_without_quantum (cid : CoreId) (q : PicoRv32S
     (hpc : core.pc = 12#32 ∨ core.pc = 20#32)
     (hq : env.quantum = false) :
     bioCoreSteps cid core shared (List.replicate m env) = (core, shared) ∧
+    (∀ j ≤ m, bioCoreSteps cid core shared (List.replicate j env) = (core, shared)) ∧
+    (∀ t : Nat, (runPicoCore cid q shared env t).2 = shared) ∧
     ∃ K ≥ m, ∃ q', runPicoCore cid q shared env K = (q', shared) ∧
       CoreBoundaryRel cid q' core shared := by
   have h1 : stepCore cid core shared env = (core, shared, .blocked .quantum) ∧
@@ -592,16 +766,90 @@ theorem qPicoRv32_gpioPulse_blocks_without_quantum (cid : CoreId) (q : PicoRv32S
       exact ⟨h.1 hq, h.2.2⟩
     · have h := gpioPulse_step_core_pc20 cid core shared env him hnt hnp h20
       exact ⟨h.1 hq, h.2.2⟩
-  have hStepsPre : bioCoreSteps cid core shared (List.replicate m env) = (core, shared) ∧
-      TraceStepPrecond cid core shared (List.replicate m env) := by
-    induction m with
+  have hStepsAll : ∀ j : Nat,
+      bioCoreSteps cid core shared (List.replicate j env) = (core, shared) ∧
+      TraceStepPrecond cid core shared (List.replicate j env) := by
+    intro j
+    induction j with
     | zero => exact ⟨rfl, trivial⟩
     | succ k ih =>
       simp only [List.replicate_succ, bioCoreSteps, TraceStepPrecond, h1.1]
       exact ⟨ih.1, h1.2, ih.2⟩
-  have hRef := qPicoRv32_refines_bioCoreSteps_constEnv cid q core shared env m hrel hStepsPre.2
-  rw [hStepsPre.1] at hRef
-  exact ⟨hStepsPre.1, hRef⟩
+  have hWordDec :
+      picoLatchedWord cid shared (core.pc &&& ~~~1#32) = 0x0000_0A13#32 ∧
+      bioDecode (bioFetchHalf cid shared (core.pc &&& ~~~1#32))
+        (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) =
+        some ⟨⟨.ADDI .x20 .x0 (.int64 0)⟩, 4, .x0, .x0, true, false, some .x20⟩ ∧
+      NoQuantaRdAt cid shared (core.pc &&& ~~~1#32) ∧
+      NoQuantaRdAt cid shared ((core.pc &&& ~~~1#32) + 4#32) := by
+    rcases hpc with h12 | h20
+    · rw [h12]
+      have hmask : (12#32 &&& ~~~1#32) = BitVec.ofNat 32 (4 * 3) := by decide
+      have hnext : BitVec.ofNat 32 (4 * 3) + 4#32 = BitVec.ofNat 32 (4 * 4) := by decide
+      rw [hmask, hnext]
+      have hw3 := picoLatchedWord_of_local_word cid shared 3 _ (by omega) (him 3 (by decide))
+      have hw3' : picoLatchedWord cid shared (BitVec.ofNat 32 (4 * 3)) = 0x0000_0A13#32 := hw3
+      refine ⟨hw3', ?_,
+        noQuantaRdAt_of_local_word cid shared 3 _ (by omega) (him 3 (by decide)) (by decide)
+          (by decide),
+        noQuantaRdAt_of_local_word cid shared 4 _ (by omega) (him 4 (by decide)) (by decide)
+          (by decide)⟩
+      rw [← bioDecode_picoLatchedWord, hw3']; rfl
+    · rw [h20]
+      have hmask : (20#32 &&& ~~~1#32) = BitVec.ofNat 32 (4 * 5) := by decide
+      have hnext : BitVec.ofNat 32 (4 * 5) + 4#32 = BitVec.ofNat 32 (4 * 6) := by decide
+      rw [hmask, hnext]
+      have hw5 := picoLatchedWord_of_local_word cid shared 5 _ (by omega) (him 5 (by decide))
+      have hw5' : picoLatchedWord cid shared (BitVec.ofNat 32 (4 * 5)) = 0x0000_0A13#32 := hw5
+      refine ⟨hw5', ?_,
+        noQuantaRdAt_of_local_word cid shared 5 _ (by omega) (him 5 (by decide)) (by decide)
+          (by decide),
+        noQuantaRdAt_of_local_word cid shared 6 _ (by omega) (him 6 (by decide)) (by decide)
+          (by decide)⟩
+      rw [← bioDecode_picoLatchedWord, hw5']; rfl
+  have hTraj : ∀ t : Nat, (runPicoCore cid q shared env t).2 = shared := by
+    cases hrel with
+    | trapped htr => rw [hnt] at htr; cases htr
+    | pendingWb _ hpw => rw [hnp] at hpw; cases hpw
+    | clean _ _ hcb =>
+      cases hcb with
+      | fetchWait hrm hcs hst hbr hnpc hfmi hnqr =>
+        obtain ⟨k1, q1, _, hpre, hat, hcb1, hst1⟩ :=
+          fetchWait_to_ready_traj cid q core shared env hrm hcs hst hbr hnpc hfmi hnqr
+            hWordDec.2.2.1
+        have hnotW : q1.core.exec.cpu_state = cpuStateLdRs1 ∨
+            (q1.core.exec.cpu_state = cpuStateFetch ∧
+              (q1.core.exec.latched_store = 1#1 ∨ q1.core.exec.latched_branch = 1#1)) := by
+          rcases hst1 with h1' | ⟨h1', h2'⟩
+          · exact Or.inl h1'
+          · exact Or.inr ⟨h1', Or.inr h2'⟩
+        exact runPicoCore_shared_traj_add cid q q1 shared env k1 hpre hat
+          (readyClean_waitQuantum_shared_const cid q1 core shared env hcb1 hnotW
+            hWordDec.1 hWordDec.2.1 hWordDec.2.2.2 hq)
+      | readyLdRs1 hrm hcs hst hsa hbr hpc' hnpc hrd hcm hnoj hs2 hpcpi hmst hmval hpr hri hmrd
+          hmwr hsec hlmv hdt hphw =>
+        exact readyClean_waitQuantum_shared_const cid q core shared env
+          (.readyLdRs1 hrm hcs hst hsa hbr hpc' hnpc hrd hcm hnoj hs2 hpcpi hmst hmval hpr hri hmrd
+            hmwr hsec hlmv hdt hphw)
+          (Or.inl hcs) hWordDec.1 hWordDec.2.1 hWordDec.2.2.2 hq
+      | readyJal hrm hcs hbr hnqr hdec' hop hwb =>
+        exact readyClean_waitQuantum_shared_const cid q core shared env
+          (.readyJal hrm hcs hbr hnqr hdec' hop hwb) (Or.inr ⟨hcs, Or.inr hbr⟩)
+          hWordDec.1 hWordDec.2.1 hWordDec.2.2.2 hq
+      | stalledPureWb hrm hcs hnqr hdec' href hpure hrdEq hdp hnpc hwb =>
+        have hnotW : q.core.exec.cpu_state = cpuStateLdRs1 ∨
+            (q.core.exec.cpu_state = cpuStateFetch ∧
+              (q.core.exec.latched_store = 1#1 ∨ q.core.exec.latched_branch = 1#1)) := by
+          cases hwb with
+          | normal hst _ _ _ _ _ _ => exact Or.inr ⟨hcs, Or.inl hst⟩
+          | jal _ hbr _ _ _ _ _ _ _ _ _ _ _ _ _ => exact Or.inr ⟨hcs, Or.inr hbr⟩
+          | jalr hst _ _ _ _ _ _ _ _ _ _ _ _ _ _ => exact Or.inr ⟨hcs, Or.inl hst⟩
+        exact readyClean_waitQuantum_shared_const cid q core shared env
+          (.stalledPureWb hrm hcs hnqr hdec' href hpure hrdEq hdp hnpc hwb) hnotW
+          hWordDec.1 hWordDec.2.1 hWordDec.2.2.2 hq
+  have hRef := qPicoRv32_refines_bioCoreSteps_constEnv cid q core shared env m hrel (hStepsAll m).2
+  rw [(hStepsAll m).1] at hRef
+  exact ⟨(hStepsAll m).1, fun j _ => (hStepsAll j).1, hTraj, hRef⟩
 
 /--
 info:

@@ -125,13 +125,17 @@ synchronizer flops and the shared `hostRdata` readback mux. -/
   qget(i1.func.imem_rb_q) = qget(i2.func.imem_rb_q) ∧
   qget(i1.func.bridge_cut) = qget(i2.func.bridge_cut)
 
-/-- Agreement of two `BioBdmaOut` bundles on ALL functional outputs except `apbx_imem[*].prdata`.
--/
+/-- Agreement of two `BioBdmaOut` bundles on EVERY functional output bit except
+`apbx_imem[*].prdata` (including `apbx_imem[0..3].pready` and `apbx_imem[0..3].pslverr`). -/
 @[expose] def BioBdmaOutEqExceptImemPrdata (o1 o2 : BioBdmaOut.qtype.interp) : Prop :=
   bioOutGpioPo o1 = bioOutGpioPo o2 ∧
   bioOutGpioOe o1 = bioOutGpioOe o2 ∧
   bioOutIrq o1 = bioOutIrq o2 ∧
   bioOutApbx o1 = bioOutApbx o2 ∧
+  (∀ k : Fin 4,
+    let p1 := ApbSlaveOut.ofQ (qget(o1.apbx_imem).getD (QType.default ApbSlaveOut.qtype) k.val)
+    let p2 := ApbSlaveOut.ofQ (qget(o2.apbx_imem).getD (QType.default ApbSlaveOut.qtype) k.val)
+    p1.pready = p2.pready ∧ p1.pslverr = p2.pslverr) ∧
   qget(o1.apbx_fifo) = qget(o2.apbx_fifo) ∧
   bioOutAxim o1 = bioOutAxim o2 ∧
   bioOutAhbm o1 = bioOutAhbm o2 ∧
@@ -975,10 +979,71 @@ private theorem bioBdmaCoreSpec_enabled_ni
   · dsimp only
     rw [hsho1, hsho2, eS_po, eS_oe, hPkNI.2, eC_rr, eC_ic, eC_it]
 
+private theorem pclkGlue_apbx_imem_ctrl (st : PclkGlueState.qtype.interp)
+    (inp : PclkGlueIn.qtype.interp) :
+    let _o := (qPclkGlue.stepFn st inp).2
+    qget(_o.apbx_imem_pready) = 0xf#4 ∧ qget(_o.apbx_imem_pslverr) = 0x0#4 := by
+  rcases st with ⟨⟨_, _, _, ⟨⟩⟩, ⟨_, _, ⟨⟩⟩, ⟨⟩⟩
+  rcases inp with ⟨_, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+  exact ⟨rfl, rfl⟩
+
+/-- Every `apbx_imem[k]` port (`k : Fin 4`) on `qBioBdmaOf` hardwires `pready = 1#1` and
+`pslverr = 0#1` unconditionally (`PclkGlue.lean:225-226`). -/
+private theorem stepBioBdmaOf_apbx_imem_ctrl
+    (adapterMod : QSeqModule PicoAxilAdapterIn.qtype PicoAxilAdapterState.qtype
+      PicoAxilAdapterOut.qtype)
+    (crossbarMod : QSeqModule CrossbarIn.qtype CrossbarState.qtype CrossbarOut.qtype)
+    (st : BioBdmaState.qtype.interp) (inp : BioBdmaIn.qtype.interp) (k : Fin 4) :
+    let _o := ((qBioBdmaOf adapterMod crossbarMod).stepFn st inp).2
+    let p := ApbSlaveOut.ofQ (qget(_o.apbx_imem).getD (QType.default ApbSlaveOut.qtype) k.val)
+    p.pready = 1#1 ∧ p.pslverr = 0#1 := by
+  dsimp only [QSeqModule.stepFn, qBioBdmaOf, mkSeq, bioBdmaStepFnOf]
+  repeat rw [FastWf.bindQFns_interp]
+  dsimp only [QFns.interp]
+  apply qPeel (fun res : (QType.pair BioBdmaState.qtype BioBdmaOut.qtype).interp =>
+    let p := ApbSlaveOut.ofQ (qget(res.2 .apbx_imem).getD (QType.default ApbSlaveOut.qtype) k.val)
+    p.pready = 1#1 ∧ p.pslverr = 0#1)
+  intro Q hQ
+  refine
+    qFst fun st_ _ => qSnd fun _ _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qSB fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSB fun _ => qSL fun _ => qSL fun _ =>
+    qBind fun pkIn _ => qLet fun pkTup hPkTup =>
+    qSL fun _ => qSnd fun pkOut hPkOut => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSB fun _ =>
+    qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSB fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSB fun _ => qSB fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSB fun _ =>
+    qSB fun _ => qBind fun apbxImem hApbxImem => qBind fun out hOut => ?_
+  apply hQ
+  have hCtrl := pclkGlue_apbx_imem_ctrl qget(st_.pclkGlue) pkIn
+  have hPkO : pkOut = (qPclkGlue.stepFn qget(st_.pclkGlue) pkIn).2 := by rw [hPkOut, hPkTup]; rfl
+  have hPr : qget(pkOut.apbx_imem_pready) = 0xf#4 := by rw [hPkO]; exact hCtrl.1
+  have hPs : qget(pkOut.apbx_imem_pslverr) = 0x0#4 := by rw [hPkO]; exact hCtrl.2
+  dsimp only [QEExpr.interp, QExpr.interp]
+  rw [hOut]
+  generalize BioBdmaOut.qtype.default = dOut
+  rcases dOut with ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+  change let p := ApbSlaveOut.ofQ (apbxImem.getD (QType.default ApbSlaveOut.qtype) k.val)
+    p.pready = 1#1 ∧ p.pslverr = 0#1
+  rw [hApbxImem]
+  dsimp only [QEExpr.interp, QExpr.interp]
+  rcases k with ⟨n, hn⟩
+  match n, hn with
+  | 0, _ | 1, _ | 2, _ | 3, _ =>
+    change qget(pkOut.apbx_imem_pready).extractLsb' _ 1 = 1#1 ∧
+      qget(pkOut.apbx_imem_pslverr).extractLsb' _ 1 = 0#1
+    rw [hPr, hPs]; exact ⟨rfl, rfl⟩
+
 /-- **Single-Step Top-Level IMEM Enabled-Core Non-Interference on `qBioBdmaOf` (`<= std3`):**
 While core `j` is enabled (`en_sync[j] = 1#1`), arbitrary host APB activity on `apbs_imem[j]`
 preserves `BioBdmaChipEqExceptHostImemApb j` across all `11,849` FFs and produces bit-identical
-`imem_cmd[0..3]` and all non-`apbx_imem` outputs! -/
+`imem_cmd[0..3]` and EVERY output bit except `apbx_imem[*].prdata` (including
+`apbx_imem[0..3].pready` and `apbx_imem[0..3].pslverr`)! -/
 theorem stepBioBdmaOf_imem_enabled_noninterference_step
     (adapterMod : QSeqModule PicoAxilAdapterIn.qtype PicoAxilAdapterState.qtype
       PicoAxilAdapterOut.qtype)
@@ -1007,7 +1072,10 @@ theorem stepBioBdmaOf_imem_enabled_noninterference_step
   rcases Prod.mk.inj o4 with ⟨o4, o5⟩; rcases Prod.mk.inj o5 with ⟨o5, o6⟩
   rcases Prod.mk.inj o6 with ⟨o6, o7⟩; rcases Prod.mk.inj o7 with ⟨o7, o8⟩
   rcases Prod.mk.inj o8 with ⟨o8, o9⟩; rcases Prod.mk.inj o9 with ⟨o9, o10⟩
-  exact ⟨hChip, o0, o1, o2, o3, o4, o5, o6, o7, o8, o9, o10⟩
+  refine ⟨hChip, o0, o1, o2, o3, fun k => ?_, o4, o5, o6, o7, o8, o9, o10⟩
+  have h1 := stepBioBdmaOf_apbx_imem_ctrl adapterMod crossbarMod s1 i1 k
+  have h2 := stepBioBdmaOf_apbx_imem_ctrl adapterMod crossbarMod s2 i2 k
+  exact ⟨h1.1.trans h2.1.symm, h1.2.trans h2.2.symm⟩
 
 /-! ## 4. Top-Level `en_sync` Preservation on `qBioBdmaOf` -/
 

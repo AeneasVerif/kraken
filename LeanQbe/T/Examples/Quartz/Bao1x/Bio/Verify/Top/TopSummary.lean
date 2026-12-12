@@ -16,7 +16,8 @@ Thin umbrella re-exporting all Wave-3 top-level composition bridges closing the 
 documented in `Bio/README.md` (`<= std3`, zero `sorry`/`native_decide`/`bv_decide`/`axiom`/
 `unsafe`, zero CEC/AIG/solver imports):
 
-1. **`TopDatasheetLift`** (backed by `TopBdmaProj`, `TopImemNiLeaf`, `TopImemNiProj`):
+1. **`TopDatasheetLift`** (backed by `TopBdmaProj`, `TopImemNiLeaf`, `TopImemNiProj`,
+   `TopIrqTraceLeaf`, `TopIrqTrace`):
    Lifts Layer L4 security & datasheet properties directly onto the real `11,849`-FF `qBioBdma`,
    `qBioBdmaSiliconWrap` (`test_se = 0#1`), and closed-loop `stepBioBdmaClosedLoop` (with all 4
    `bioram1kx32` RAMs closed-loop):
