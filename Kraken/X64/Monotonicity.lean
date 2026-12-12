@@ -84,6 +84,14 @@ theorem ShiftCountExpr.interpMasked_mono (c : ShiftCountExpr)
     @ShiftCountExpr.interpMasked L₁ c s p w = @ShiftCountExpr.interpMasked L₂ c s p w := by
   simp only [ShiftCountExpr.interpMasked, ShiftCountExpr.interp_mono hL c hb]
 
+theorem AvxShiftCount.interp_mono [AddressSize] (c : AvxShiftCount)
+    (hb : ∀ l ∈ c.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
+    (ret : Nat → MachineData → Effects) :
+    @AvxShiftCount.interp L₁ _ c s p ret = @AvxShiftCount.interp L₂ _ c s p ret := by
+  cases c with
+  | regOrMem o => simp only [AvxShiftCount.interp, AvxRegOrMem.interp_mono hL o hb]
+  | imm8 v => simp only [AvxShiftCount.interp, ConstExpr.interp!_mono hL v hb]
+
 theorem RelRegOrMem.interp_mono [AddressSize] (o : RelRegOrMem)
     (hb : ∀ l ∈ o.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
     (ret : BitVec 64 → MachineData → Effects) :
@@ -121,8 +129,8 @@ theorem AvxOperation.interp_mono [address_size : AddressSize] {w} (i : AvxOperat
     simp (disch := first
         | exact fun (l : Label) hl => hb l (by simp [AvxOperation.usedLabels, hl])) only
       [AvxOperation.interp, ConstExpr.interp!_mono hL, RegOrMem.interp_mono hL,
-       AvxRegOrMem.interp_mono hL, MachineData.set_mono hL, MachineData.setAvx_mono hL,
-       MachineData.setAvxLegacy_mono hL]
+       AvxRegOrMem.interp_mono hL, AvxShiftCount.interp_mono hL, MachineData.set_mono hL,
+       MachineData.setAvx_mono hL, MachineData.setAvxLegacy_mono hL]
 
 theorem Instr.interp_mono (i : Instr) (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome)
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)

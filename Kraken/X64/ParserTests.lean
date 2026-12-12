@@ -1050,6 +1050,36 @@ vpermi2q %zmm10, %zmm11, %zmm12
 vpermi2d (%rsp), %zmm13, %zmm24
 vinserti64x4 $1, %ymm14, %zmm15, %zmm16
 vinserti64x4 $0, 32(%rsp), %zmm17, %zmm18
+⸩,
+    ⸨prog|
+vpslld $3, %xmm1, %xmm2
+vpslld $10, (%rsp), %ymm3
+vpslld $31, %zmm4, %zmm5
+vpsllw $3, %xmm1, %xmm2
+vpsllq $63, (%rsp), %zmm3
+vpslld %xmm1, %ymm2, %ymm3
+vpsllq (%rax), %zmm4, %zmm5
+vpsrlw $3, %xmm1, %xmm2
+vpsrlq $63, (%rsp), %zmm3
+vpsrld %xmm1, %ymm2, %ymm3
+vpsrlq (%rax), %zmm4, %zmm5
+vprorq $7, %zmm7, %zmm8
+vprorq $63, (%rsp), %ymm9
+paddb (%rax), %xmm2
+paddw %xmm3, %xmm4
+paddq %xmm5, %xmm6
+vpaddb %ymm1, %ymm2, %ymm3
+vpaddw (%rax), %zmm4, %zmm5
+vpaddq %xmm6, %xmm7, %xmm8
+vpermi2w %zmm1, %zmm2, %zmm3
+vpermi2b (%rax), %ymm4, %ymm5
+vmovdqa (%rsp), %xmm0
+vmovdqa %ymm1, 32(%rsp)
+vmovdqa %ymm2, %ymm3
+vpand %xmm0, %xmm1, %xmm2
+vpandn (%rax), %ymm3, %ymm4
+vpor %ymm5, %ymm6, %ymm7
+vpxor 32(%rsp), %xmm8, %xmm15
 ⸩
   ].allM agreesWithCombinatorParser
 
@@ -1188,5 +1218,74 @@ run_meta do
       pure true
     catch _ => pure false
     assert! !accepted
+
+section avx2_bitwise
+
+#guard ⸨instr| vpsllw $3, %xmm1, %xmm2 ⸩ =
+  Instr.avx .W64 .W128 (.vpsll .W16 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)) (.imm8 (.int64 3)))
+#guard ⸨instr| vpslld %xmm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpsll .W32 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.regOrMem (.avx (.xmm .mm1))))
+#guard ⸨instr| vpsllq (%rax), %zmm4, %zmm5 ⸩ =
+  Instr.avx .W64 .W512 (.vpsll .W64 (.avx (.zmm .mm5)) (.avx (.zmm .mm4))
+    (.regOrMem (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 })))
+#guard ⸨instr| vpsrlw %xmm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpsrl .W16 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.regOrMem (.avx (.xmm .mm1))))
+
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨prog| vpslld %ymm1, %ymm2, %ymm3 ⸩
+
+/--
+info: ⸨prog|
+  vpslld $10, (%rsp), %ymm3
+  vpsllw %xmm1, %ymm2, %ymm3
+  vpsllq (%rax), %zmm4, %zmm5
+  vpsrlq $1, %xmm6, %xmm7
+  vmovdqa %ymm1, 32(%rsp)
+  vpandn (%rax), %ymm3, %ymm4
+  vpxor %xmm0, %xmm1, %xmm2⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  vpslld $10, (%rsp), %ymm3
+  vpsllw %xmm1, %ymm2, %ymm3
+  vpsllq (%rax), %zmm4, %zmm5
+  vpsrlq $1, %xmm6, %xmm7
+  vmovdqa %ymm1, 32(%rsp)
+  vpandn (%rax), %ymm3, %ymm4
+  vpxor %xmm0, %xmm1, %xmm2
+⸩
+
+end avx2_bitwise
+
+section packed_lanes
+
+#guard ⸨instr| vprorq $7, %zmm7, %zmm8 ⸩ =
+  Instr.avx .W64 .W512 (.vpror .W64 (.avx (.zmm .mm8)) (.avx (.zmm .mm7)) (.int64 7))
+#guard ⸨instr| paddq %xmm5, %xmm6 ⸩ =
+  Instr.avx .W64 .W128 (.padd .W64 (.avx (.xmm .mm6)) (.avx (.xmm .mm5)))
+#guard ⸨instr| vpaddb %ymm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpadd .W8 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
+#guard ⸨instr| vpermi2w %zmm1, %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vpermi2 .W16 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
+
+/--
+info: ⸨prog|
+  vprord $7, %zmm7, %zmm8
+  vprorq $63, (%rsp), %ymm9
+  paddw %xmm3, %xmm4
+  vpaddb %ymm1, %ymm2, %ymm3
+  vpermi2b (%rax), %ymm4, %ymm5⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  vprord $7, %zmm7, %zmm8
+  vprorq $63, (%rsp), %ymm9
+  paddw %xmm3, %xmm4
+  vpaddb %ymm1, %ymm2, %ymm3
+  vpermi2b (%rax), %ymm4, %ymm5
+⸩
+
+end packed_lanes
 
 end Tests
