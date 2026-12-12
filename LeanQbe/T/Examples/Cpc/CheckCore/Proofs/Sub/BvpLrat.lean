@@ -5,9 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesSubMeta
-import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Bvp1
-import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Bvp2
-import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lrat
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Bvp1
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Bvp2
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lrat
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 

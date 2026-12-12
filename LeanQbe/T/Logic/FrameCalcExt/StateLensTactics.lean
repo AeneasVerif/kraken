@@ -119,7 +119,9 @@ private def simpSetGetOnce (e : Lean.Expr) : MetaM (Lean.Expr × Option Lean.Exp
       if j == i || (← withNewMCtxDepth (withReducible (isDefEq j i))) then
         return (v, some (← mkExpectedTypeHint (← mkAppM ``SetLens.get_set_self #[sl, sB, j, v])
           (← mkEq e v)))
-      if let some hne ← try pure (some (← mkDecideProof (← mkAppM ``Ne #[i, j])))
+      if let some hne ← try
+            let pf ← mkDecideProof (← mkAppM ``Ne #[i, j])
+            if ← isTypeCorrect pf then pure (some pf) else pure none
           catch _ => pure none then
         let tgt ← mkAppM ``SetLens.get #[sl, sB, i]
         return (tgt, some (← mkExpectedTypeHint
