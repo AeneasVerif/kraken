@@ -459,6 +459,68 @@ BWEN_FN void l0c_run_beam_omp(L0CardState *st, u64 k_cap, u64 beam_w) {
  }
 }
 
+BWEN_FN bool l0c_pool_covers_leaf(L0CardState *st) {
+ bool comp_d = ((st->flags & L0_CARD_FLAG_COMP_DISTINCT) != 0ULL) && (st->comp_id != NULL);
+ u64 nnz = 0ULL;
+ u64 si = 0ULL;
+ while (si < st->p_surv) {
+  u32 j = st->surv[si];
+  if (st->beta_cand[j] != 0.0) {
+   if (nnz >= st->k_cap + 2ULL) { return false; }
+   st->cand_supp[nnz] = j;
+   nnz = nnz + 1ULL;
+  }
+  si = si + 1ULL;
+ }
+ u64 t = 1ULL;
+ while (t < nnz) {
+  u32 kv = st->cand_supp[t];
+  u64 pos = t;
+  while (pos > 0ULL && st->cand_supp[pos - 1ULL] > kv) {
+   st->cand_supp[pos] = st->cand_supp[pos - 1ULL];
+   pos = pos - 1ULL;
+  }
+  st->cand_supp[pos] = kv;
+  t = t + 1ULL;
+ }
+ u64 m = 0ULL;
+ while (m < st->pool_len) {
+  if (st->pool_nnz[m] == nnz) {
+   const u32 *psupp = st->pool_supp + m * st->k_cap;
+   bool match = true;
+   u64 i = 0ULL;
+   while (i < nnz) {
+    if (psupp[i] != st->cand_supp[i]) { match = false; break; }
+    i = i + 1ULL;
+   }
+   if (!match && comp_d) {
+    match = l0c_comp_same_set(st, st->cand_supp, psupp, nnz);
+   }
+   if (match) {
+    f64 tol_m = l0c_tol_eff(st, st->pool_P_hi[m]);
+    f64 gap_m = f64_sub_hi(st->pool_P_hi[m], st->ev_D_lo);
+    if (iv_is_finite(gap_m) && gap_m <= tol_m) { return true; }
+   }
+  }
+  m = m + 1ULL;
+ }
+ return false;
+}
+
+BWEN_FN u64 l0c_compact_ws_nz(L0CardState *st, u64 ws_len) {
+ u64 nz = 0ULL;
+ u64 k = 0ULL;
+ while (k < ws_len) {
+  u32 ck = st->ws_idx[k];
+  if (st->beta_cand[ck] != 0.0) {
+   st->ws_idx[nz] = ck;
+   nz = nz + 1ULL;
+  }
+  k = k + 1ULL;
+ }
+ return nz;
+}
+
 BWEN_FN void l0c_eval_node(L0CardState *st, const u8 *assign, u64 k1,
               f64 mu_in, u64 max_outer, bool allow_screen) {
  const BwenProb *prob = st->prob;
@@ -487,7 +549,7 @@ BWEN_FN void l0c_eval_node(L0CardState *st, const u8 *assign, u64 k1,
   st->ev_pruned = 1ULL;
   return;
  }
- if (r_rem == 0ULL) {
+ if (r_rem == 0ULL || n_undec == 0ULL) {
   u64 m1 = 0ULL;
   si = 0ULL;
   while (si < ps) {
@@ -513,10 +575,19 @@ BWEN_FN void l0c_eval_node(L0CardState *st, const u8 *assign, u64 k1,
   }
   f64 d_fast = l0c_eval_fast_dual(st, st->vis_flag, 0ULL, ytr, r2, &mu_tmp, &alpha_tmp);
   st->ev_D_fast = (d_fast > leaf_obj) ? leaf_obj : d_fast;
-  (void)l0c_certify_node_dual(st, st->vis_flag, 0ULL, 0.0, alpha_tmp, m1);
-  if (iv_is_finite(st->ev_D_lo) && st->ev_D_lo < st->min_leaf_D_lo) {
-   st->min_leaf_D_lo = st->ev_D_lo;
+  u64 nz_m1 = l0c_compact_ws_nz(st, m1);
+  bool cert_ok = l0c_certify_node_dual(st, st->vis_flag, 0ULL, 0.0, alpha_tmp, nz_m1);
+  bool leaf_ok = iv_is_finite(st->ev_D_lo) &&
+    ((st->pool_len < st->pool_m) || cert_ok || l0c_pool_covers_leaf(st) ||
+     (exact_k && m1 == k_cap && nz_m1 < m1));
+  if (!leaf_ok) {
+   st->ev_D_lo = iv_ninf();
+   st->min_leaf_D_lo = iv_ninf();
+   st->timed_out = 1ULL;
+   st->ev_pruned = 0ULL;
+   return;
   }
+  if (st->ev_D_lo < st->min_leaf_D_lo) { st->min_leaf_D_lo = st->ev_D_lo; }
   st->ev_pruned = 1ULL;
   return;
  }
@@ -586,14 +657,20 @@ BWEN_FN void l0c_eval_node(L0CardState *st, const u8 *assign, u64 k1,
   }
   if (st->pool_len == st->pool_m &&
     d_fast >= cutoff - tol_eff - 1e-10 * (1.0 + iv_abs(cutoff))) {
-   if (l0c_certify_node_dual(st, assign, r_rem, mu_opt, alpha_opt, ws_len)) {
-    if (iv_is_finite(st->ev_D_lo) && st->ev_D_lo < st->min_leaf_D_lo) {
+   u64 k_sv = 0ULL;
+   while (k_sv < ws_len) { st->cand_supp2[k_sv] = st->ws_idx[k_sv]; k_sv = k_sv + 1ULL; }
+   u64 nz_ws = l0c_compact_ws_nz(st, ws_len);
+   if (l0c_certify_node_dual(st, assign, r_rem, mu_opt, alpha_opt, nz_ws) &&
+     iv_is_finite(st->ev_D_lo)) {
+    if (st->ev_D_lo < st->min_leaf_D_lo) {
      st->min_leaf_D_lo = st->ev_D_lo;
     }
     st->ev_pruned = 1ULL;
-    st->ev_ws_len = ws_len;
+    st->ev_ws_len = nz_ws;
     return;
    }
+   k_sv = 0ULL;
+   while (k_sv < ws_len) { st->ws_idx[k_sv] = st->cand_supp2[k_sv]; k_sv = k_sv + 1ULL; }
   }
   u64 vn = 0ULL;
   si = 0ULL;
@@ -691,13 +768,18 @@ BWEN_FN void l0c_eval_node(L0CardState *st, const u8 *assign, u64 k1,
    (void)l0c_eval_and_offer_supp(st, st->cand_supp2, act_n);
   }
  }
- if (allow_screen &&
-   l0c_certify_node_dual(st, assign, r_rem, st->ev_mu_used, st->ev_alpha, ws_len)) {
-  if (iv_is_finite(st->ev_D_lo) && st->ev_D_lo < st->min_leaf_D_lo) {
-   st->min_leaf_D_lo = st->ev_D_lo;
+ if (allow_screen) {
+  u64 nz_ws = l0c_compact_ws_nz(st, ws_len);
+  st->ev_ws_len = nz_ws;
+  if (l0c_certify_node_dual(st, assign, r_rem, st->ev_mu_used, st->ev_alpha, nz_ws) &&
+    iv_is_finite(st->ev_D_lo)) {
+   if (st->ev_D_lo < st->min_leaf_D_lo) {
+    st->min_leaf_D_lo = st->ev_D_lo;
+   }
+   st->ev_pruned = 1ULL;
+   return;
   }
-  st->ev_pruned = 1ULL;
-  return;
+  ws_len = nz_ws;
  }
  u64 bvar = p;
  f64 best_sc = -1.0;
@@ -777,6 +859,7 @@ BWEN_FN u64 l0c_screen_node(L0CardState *st, u8 *assign, f64 gap_hi, f64 mu) {
  while (si < ps) {
   u64 j = (u64)st->surv[si];
   if (assign[j] == L0_CARD_UNDEC) {
+   if (st->fix_len >= st->fix_cap) { break; }
    const f64 *xj = prob->X + j * n;
    f64 cj_hi = iv_pinf();
    f64 cj_lo = 0.0;
@@ -798,24 +881,22 @@ BWEN_FN u64 l0c_screen_node(L0CardState *st, u8 *assign, f64 gap_hi, f64 mu) {
    if (iv_is_finite(cj_hi)) {
     f64 sum_hi = f64_add_hi(cj_hi, gap_hi);
     if (iv_is_finite(sum_hi) && sum_hi < thr_lo) {
+     if (st->fix_len >= st->fix_cap) { break; }
      assign[j] = L0_CARD_FIXED0;
-     if (st->fix_len < st->fix_cap) {
-      st->fix_ops[st->fix_len].var = (u32)j;
-      st->fix_ops[st->fix_len].val = (u32)L0_CARD_FIXED0;
-      st->fix_len = st->fix_len + 1ULL;
-     }
+     st->fix_ops[st->fix_len].var = (u32)j;
+     st->fix_ops[st->fix_len].val = (u32)L0_CARD_FIXED0;
+     st->fix_len = st->fix_len + 1ULL;
      fixed = fixed + 1ULL;
     }
    }
    if (!comp_d && assign[j] == L0_CARD_UNDEC && cj_lo > 0.0) {
     f64 exc_lo = f64_sub_lo(cj_lo, f64_add_hi(lam0[j], mu));
     if (iv_is_finite(exc_lo) && exc_lo > gap_hi) {
+     if (st->fix_len >= st->fix_cap) { break; }
      assign[j] = L0_CARD_FIXED1;
-     if (st->fix_len < st->fix_cap) {
-      st->fix_ops[st->fix_len].var = (u32)j;
-      st->fix_ops[st->fix_len].val = (u32)L0_CARD_FIXED1;
-      st->fix_len = st->fix_len + 1ULL;
-     }
+     st->fix_ops[st->fix_len].var = (u32)j;
+     st->fix_ops[st->fix_len].val = (u32)L0_CARD_FIXED1;
+     st->fix_len = st->fix_len + 1ULL;
      fixed = fixed + 1ULL;
     }
    }
@@ -1153,18 +1234,29 @@ BWEN_FN void l0c_reconstruct_assign(L0CardState *st, u32 nid, u64 *k1_out) {
 
 BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
  u64 p = st->prob->p; u64 k_cap = st->k_cap;
- st->nodes_explored = 1ULL; st->timed_out = 0ULL;
- st->tree_len = 0ULL; st->heap_len = 0ULL; st->fix_len = 0ULL; st->max_gap_hi = 0.0;
+ u64 hit_limit = 0ULL;
+ st->nodes_explored = 1ULL; st->timed_out = 0ULL; st->cert.certified = 0ULL;
+ st->tree_len = 0ULL; st->heap_len = 0ULL; st->fix_len = 0ULL; st->max_gap_hi = iv_pinf();
  f64 root_mu = l0c_init_root(st);
  if (st->ev_pruned != 0ULL) {
-  f64 gap_hi = f64_sub_hi(st->cutoff_P_hi, st->min_D_lo);
-  st->max_gap_hi = (iv_is_finite(gap_hi) && gap_hi > 0.0) ? gap_hi : 0.0;
-  st->cert.certified = 1ULL; st->cert.err_code = BWEN_OK;
-  return true;
+  f64 tol_r = l0c_tol_eff(st, st->best_P_hi);
+  f64 gap_hi = f64_sub_hi(st->best_P_hi, st->min_D_lo);
+  if (st->timed_out == 0ULL && st->pool_len > 0ULL && iv_is_finite(st->best_P_hi) &&
+    iv_is_finite(st->min_D_lo) && st->min_D_lo <= st->best_P_hi &&
+    st->min_D_lo <= st->cutoff_P_hi && iv_is_finite(gap_hi) && gap_hi <= tol_r) {
+   st->max_gap_hi = (gap_hi > 0.0) ? gap_hi : 0.0;
+   st->cert.certified = 1ULL; st->cert.err_code = BWEN_OK;
+   return true;
+  }
+  st->max_gap_hi = iv_is_finite(gap_hi) ? ((gap_hi > 0.0) ? gap_hi : 0.0) : iv_pinf();
+  st->cert.err_code = BWEN_ERR_GAP_ABOVE_TOL;
+  return false;
  }
- if (st->ev_bvar >= p) { st->cert.err_code = BWEN_ERR_GAP_ABOVE_TOL; return false; }
+ if (st->ev_bvar >= p) {
+  st->max_gap_hi = iv_pinf(); st->cert.err_code = BWEN_ERR_GAP_ABOVE_TOL; return false;
+ }
  L0CardTreeNode *rn = &st->tree_nodes[0];
- rn->D_lo = iv_is_finite(st->ev_D_lo) ? st->ev_D_lo : st->ev_D_fast;
+ rn->D_lo = iv_is_finite(st->ev_D_lo) ? st->ev_D_lo : iv_ninf();
  rn->mu_hint = root_mu; rn->parent = 0xFFFFFFFFu; rn->bvar = 0xFFFFFFFFu;
  rn->next_bvar = (u32)st->ev_bvar; rn->fix_off = 0u; rn->fix_len = 0u;
  rn->bval = 0u; rn->k1 = 0u; st->tree_len = 1ULL;
@@ -1181,7 +1273,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
  }
  while (st->heap_len > 0ULL) {
   if (st->nodes_explored >= st->max_nodes || l0c_time_exceeded(st) != 0ULL) {
-   st->timed_out = 1ULL; break;
+   st->timed_out = 1ULL; hit_limit = 1ULL; break;
   }
   f64 pop_lb = iv_ninf();
   u32 nid = l0c_heap_pop(st, &pop_lb);
@@ -1190,10 +1282,13 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
    f64 tol_eff = l0c_tol_eff(st, st->cutoff_P_hi);
    f64 rem_gap = f64_sub_hi(st->cutoff_P_hi, global_lb);
    if (iv_is_finite(rem_gap) && rem_gap <= tol_eff) {
-    if (global_lb < st->min_leaf_D_lo) { st->min_leaf_D_lo = global_lb; }
+    if (iv_is_finite(global_lb) && global_lb < st->min_leaf_D_lo) {
+     st->min_leaf_D_lo = global_lb;
+    }
     st->heap_len = 0ULL; break;
    }
-   if (pop_lb >= st->cutoff_P_hi - tol_eff) {
+   f64 pop_gap = f64_sub_hi(st->cutoff_P_hi, pop_lb);
+   if (iv_is_finite(pop_gap) && pop_gap <= tol_eff) {
     if (pop_lb < st->min_leaf_D_lo) { st->min_leaf_D_lo = pop_lb; }
     continue;
    }
@@ -1211,7 +1306,20 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
     si = si + 1ULL;
    }
   }
-  if (bvar >= p) { continue; }
+  if (bvar >= p) {
+   if (!iv_is_finite(pop_lb)) {
+    st->min_leaf_D_lo = iv_ninf(); hit_limit = 1ULL; st->timed_out = 1ULL; break;
+   }
+   if (pop_lb < st->min_leaf_D_lo) { st->min_leaf_D_lo = pop_lb; }
+   if (st->pool_len == st->pool_m) {
+    f64 tol_b = l0c_tol_eff(st, st->cutoff_P_hi);
+    f64 gap_b = f64_sub_hi(st->cutoff_P_hi, pop_lb);
+    if (!iv_is_finite(gap_b) || gap_b > tol_b) {
+     hit_limit = 1ULL; st->timed_out = 1ULL; break;
+    }
+   }
+   continue;
+  }
   u64 side = 0ULL;
   while (side < 2ULL) {
    u8 bval = (side == 0ULL) ? L0_CARD_FIXED1 : L0_CARD_FIXED0;
@@ -1219,6 +1327,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
    if (ck1 <= k_cap) {
     u64 pre_fix_start = st->fix_len;
     u64 pre_fix_cnt = 0ULL;
+    bool fix_ok = true;
     st->cur_assign[bvar] = bval;
     if (bval == L0_CARD_FIXED1 && (st->flags & L0_CARD_FLAG_COMP_DISTINCT) != 0ULL &&
       st->comp_id != NULL) {
@@ -1227,16 +1336,26 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
      while (si < ps) {
       u64 j = (u64)st->surv[si];
       if (j != bvar && st->cur_assign[j] == L0_CARD_UNDEC && st->comp_id[j] == bcomp) {
+       if (st->fix_len >= st->fix_cap) { fix_ok = false; break; }
        st->cur_assign[j] = L0_CARD_FIXED0;
-       if (st->fix_len < st->fix_cap) {
-        st->fix_ops[st->fix_len].var = (u32)j;
-        st->fix_ops[st->fix_len].val = (u32)L0_CARD_FIXED0;
-        st->fix_len = st->fix_len + 1ULL;
-        pre_fix_cnt = pre_fix_cnt + 1ULL;
-       }
+       st->fix_ops[st->fix_len].var = (u32)j;
+       st->fix_ops[st->fix_len].val = (u32)L0_CARD_FIXED0;
+       st->fix_len = st->fix_len + 1ULL;
+       pre_fix_cnt = pre_fix_cnt + 1ULL;
       }
       si = si + 1ULL;
      }
+    }
+    if (!fix_ok) {
+     u64 pfi = 0ULL;
+     while (pfi < pre_fix_cnt) {
+      st->cur_assign[st->fix_ops[pre_fix_start + pfi].var] = L0_CARD_UNDEC;
+      pfi = pfi + 1ULL;
+     }
+     st->fix_len = pre_fix_start;
+     st->cur_assign[bvar] = L0_CARD_UNDEC;
+     hit_limit = 1ULL; st->timed_out = 1ULL;
+     break;
     }
     st->nodes_explored = st->nodes_explored + 1ULL;
     u64 si = 0ULL;
@@ -1244,13 +1363,13 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
     l0c_eval_node(st, st->cur_assign, ck1, par_mu, 5ULL, true);
     u64 r_rem = (k_cap > ck1) ? (k_cap - ck1) : 0ULL;
     f64 c_mu = par_mu;
-    if (st->ev_pruned == 0ULL && r_rem > 0ULL &&
+    if (st->timed_out == 0ULL && st->ev_pruned == 0ULL && r_rem > 0ULL &&
       (st->ev_z_sum > 1.45 * (f64)r_rem || st->ev_z_sum < 0.55 * (f64)r_rem)) {
      f64 mu2 = (st->ev_z_sum > 1.45 * (f64)r_rem)
             ? ((par_mu > 0.0) ? (par_mu * 2.5) : 1e-4) : (par_mu * 0.4);
      f64 prev_d_lo = st->ev_D_lo; u64 prev_bv = st->ev_bvar;
      l0c_eval_node(st, st->cur_assign, ck1, mu2, 5ULL, true);
-     if (st->ev_pruned == 0ULL) {
+     if (st->timed_out == 0ULL && st->ev_pruned == 0ULL) {
       if (iv_is_finite(prev_d_lo) &&
         (!iv_is_finite(st->ev_D_lo) || prev_d_lo > st->ev_D_lo)) {
        st->ev_D_lo = prev_d_lo;
@@ -1258,9 +1377,11 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
       } else { c_mu = mu2; }
      }
     }
-    if (st->ev_pruned == 0ULL) {
-     f64 clb = iv_is_finite(st->ev_D_lo) ? st->ev_D_lo : st->ev_D_fast;
-     if (par_lb > clb) { clb = par_lb; }
+    if (st->timed_out != 0ULL) {
+     hit_limit = 1ULL;
+    } else if (st->ev_pruned == 0ULL) {
+     f64 clb = iv_is_finite(st->ev_D_lo) ? st->ev_D_lo : iv_ninf();
+     if (iv_is_finite(par_lb) && par_lb > clb) { clb = par_lb; }
      u64 fix_cnt = 0ULL;
      if ((st->flags & L0_CARD_FLAG_SCREEN) != 0ULL &&
        st->pool_len == st->pool_m && iv_is_finite(st->ev_D_lo)) {
@@ -1280,13 +1401,20 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
        si = si + 1ULL;
       }
       bool exact_k = (st->flags & L0_CARD_FLAG_EXACT_K) != 0ULL;
-      if (eff_ck1 > k_cap || (exact_k && (eff_ck1 + n_und < k_cap))) { child_done = true; }
-      else if (eff_ck1 == k_cap) {
-       l0c_eval_node(st, st->cur_assign, eff_ck1, c_mu, 1ULL, false); child_done = true;
+      if (eff_ck1 > k_cap || (exact_k && (eff_ck1 + n_und < k_cap))) {
+       if (st->cutoff_P_hi < st->min_leaf_D_lo) { st->min_leaf_D_lo = st->cutoff_P_hi; }
+       child_done = true;
+      } else if (eff_ck1 == k_cap) {
+       l0c_eval_node(st, st->cur_assign, eff_ck1, c_mu, 1ULL, false);
+       if (st->ev_pruned == 0ULL || st->timed_out != 0ULL) {
+        hit_limit = 1ULL; st->timed_out = 1ULL;
+       }
+       child_done = true;
       }
      }
-     if (!child_done) {
-      if (st->tree_len < st->tree_cap) {
+     bool pushed = false;
+     if (!child_done && hit_limit == 0ULL && st->timed_out == 0ULL) {
+      if (st->tree_len < st->tree_cap && l0c_heap_push(st, clb, (u32)st->tree_len)) {
        u32 cid = (u32)st->tree_len;
        L0CardTreeNode *cn = &st->tree_nodes[cid];
        cn->D_lo = clb; cn->mu_hint = st->ev_mu_used; cn->parent = nid;
@@ -1294,14 +1422,17 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
        cn->fix_off = (u32)pre_fix_start; cn->fix_len = (u16)tot_fix;
        cn->bval = bval; cn->k1 = (u8)eff_ck1;
        st->tree_len = st->tree_len + 1ULL;
-       (void)l0c_heap_push(st, clb, cid);
-      } else { st->timed_out = 1ULL; }
+       pushed = true;
+      } else { hit_limit = 1ULL; st->timed_out = 1ULL; }
      }
      u64 fi = 0ULL;
      while (fi < fix_cnt && pre_fix_start + pre_fix_cnt + fi < st->fix_cap) {
       st->cur_assign[st->fix_ops[pre_fix_start + pre_fix_cnt + fi].var] = L0_CARD_UNDEC;
       fi = fi + 1ULL;
      }
+     if (!pushed) { st->fix_len = pre_fix_start; }
+    } else {
+     st->fix_len = pre_fix_start;
     }
     u64 pfi = 0ULL;
     while (pfi < pre_fix_cnt && pre_fix_start + pfi < st->fix_cap) {
@@ -1309,26 +1440,44 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
      pfi = pfi + 1ULL;
     }
     st->cur_assign[bvar] = L0_CARD_UNDEC;
+    if (hit_limit != 0ULL || st->timed_out != 0ULL) { hit_limit = 1ULL; break; }
    }
    side = side + 1ULL;
   }
+  if (hit_limit != 0ULL || st->timed_out != 0ULL) { hit_limit = 1ULL; break; }
  }
- if (st->heap_len == 0ULL && st->timed_out == 0ULL && st->pool_len > 0ULL) {
-  f64 cert_lb = iv_is_finite(st->min_leaf_D_lo) ? st->min_leaf_D_lo : st->cutoff_P_hi;
-  if (st->pool_len < st->pool_m) { cert_lb = st->best_P_hi; }
-  if (cert_lb > st->best_P_hi) { cert_lb = st->best_P_hi; }
-  st->min_D_lo = cert_lb;
-  f64 gap_hi = f64_sub_hi(st->best_P_hi, st->min_D_lo);
-  st->max_gap_hi = (iv_is_finite(gap_hi) && gap_hi > 0.0) ? gap_hi : 0.0;
-  st->cert.certified = 1ULL; st->cert.err_code = BWEN_OK;
-  return true;
+ if (hit_limit == 0ULL && st->timed_out == 0ULL && st->heap_len == 0ULL &&
+   st->pool_len > 0ULL && iv_is_finite(st->best_P_hi) &&
+   iv_is_finite(st->min_leaf_D_lo) && st->min_leaf_D_lo <= st->best_P_hi &&
+   st->min_leaf_D_lo <= st->cutoff_P_hi) {
+  f64 tol_fin = l0c_tol_eff(st, st->best_P_hi);
+  f64 gap_hi = f64_sub_hi(st->best_P_hi, st->min_leaf_D_lo);
+  if (iv_is_finite(gap_hi) && gap_hi <= tol_fin) {
+   st->min_D_lo = st->min_leaf_D_lo;
+   st->max_gap_hi = (gap_hi > 0.0) ? gap_hi : 0.0;
+   st->cert.certified = 1ULL; st->cert.err_code = BWEN_OK;
+   return true;
+  }
  }
  f64 cur_lb = global_lb;
- if (iv_is_finite(st->min_leaf_D_lo) && st->min_leaf_D_lo < cur_lb) { cur_lb = st->min_leaf_D_lo; }
- if (iv_is_finite(cur_lb) && cur_lb > st->min_D_lo) { st->min_D_lo = cur_lb; }
- f64 gap_hi = f64_sub_hi(st->cutoff_P_hi, st->min_D_lo);
- st->max_gap_hi = iv_is_finite(gap_hi) ? gap_hi : iv_pinf();
- st->cert.err_code = BWEN_ERR_GAP_ABOVE_TOL;
+ if (!iv_is_finite(st->min_leaf_D_lo)) {
+  if (st->min_leaf_D_lo < 0.0) { cur_lb = iv_ninf(); }
+ } else if (!iv_is_finite(cur_lb) || st->min_leaf_D_lo < cur_lb) {
+  cur_lb = st->min_leaf_D_lo;
+ }
+ if (!iv_is_finite(cur_lb)) {
+  if (cur_lb < 0.0) { st->min_D_lo = iv_ninf(); }
+ } else if (!iv_is_finite(st->min_D_lo) || cur_lb > st->min_D_lo) {
+  st->min_D_lo = cur_lb;
+ }
+ f64 gap_hi = f64_sub_hi(st->best_P_hi, st->min_D_lo);
+ st->max_gap_hi = iv_is_finite(gap_hi) ? ((gap_hi > 0.0) ? gap_hi : 0.0) : iv_pinf();
+ st->cert.certified = 0ULL;
+ if (!iv_is_finite(st->min_leaf_D_lo) && st->min_leaf_D_lo < 0.0) {
+  st->cert.err_code = BWEN_ERR_DUAL_NONFIN;
+ } else {
+  st->cert.err_code = BWEN_ERR_GAP_ABOVE_TOL;
+ }
  return false;
 }
 
@@ -1461,14 +1610,23 @@ BWEN_FN L0CardState *l0c_prepare_call(const u8 *prob_buf, u64 plen, const u8 *cf
    (((u64)cfg_buf | clen) & 7ULL) != 0ULL || plen < BWEN_WIRE_HDR_BYTES ||
    (((u64)prob_buf | plen) & 7ULL) != 0ULL) { return NULL; }
  u64 p = bwen_rd_u64(prob_buf, 24ULL);
+ if (p == 0ULL || p > L0_CARD_MAX_P) {
+  bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_PROB); return NULL;
+ }
  f64 tol = bwen_rd_f64(cfg_buf, 0ULL);
+ u64 flags = bwen_rd_u64(cfg_buf, 16ULL);
  u64 resv = bwen_rd_u64(cfg_buf, 48ULL);
  if (!iv_is_finite(tol) || !(tol >= 0.0) || resv != 0ULL) {
   bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_PROB); return NULL;
  }
  u64 comp_bytes = bwen_align8(p * 4ULL);
- if (clen != L0_CARD_CFG_HDR && clen != L0_CARD_CFG_HDR + p * 8ULL &&
-   clen != L0_CARD_CFG_HDR + p * 8ULL + comp_bytes) { return NULL; }
+ bool has_comp = (clen == L0_CARD_CFG_HDR + p * 8ULL + comp_bytes);
+ if (clen != L0_CARD_CFG_HDR && clen != L0_CARD_CFG_HDR + p * 8ULL && !has_comp) {
+  bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_PROB); return NULL;
+ }
+ if ((flags & L0_CARD_FLAG_COMP_DISTINCT) != 0ULL && !has_comp) {
+  bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_PROB); return NULL;
+ }
  L0CardState *st = l0c_setup_state(prob_buf, plen, cfg_buf, clen, work, pool_m);
  if (st == NULL || !l0c_validate_prob(st->prob, st->lam0)) {
   bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_PROB); return NULL;
@@ -1499,7 +1657,8 @@ BWEN_FN u64 bwen_l0_card_solve_bytes(const u8 *prob_buf, u64 plen,
  bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_BUF); bwen_wr_u64(work, 40ULL, 0ULL);
  bwen_wr_u64(work, 48ULL, 0ULL); bwen_wr_u64(work, 56ULL, 0ULL);
  if (prob_buf == NULL || cfg_buf == NULL || plen < BWEN_WIRE_HDR_BYTES ||
-   clen < L0_CARD_CFG_HDR) { return 0ULL; }
+   clen < L0_CARD_CFG_HDR || (((u64)prob_buf | plen) & 7ULL) != 0ULL ||
+   (((u64)cfg_buf | clen) & 7ULL) != 0ULL) { return 0ULL; }
  u64 n = bwen_rd_u64(prob_buf, 16ULL);
  u64 p = bwen_rd_u64(prob_buf, 24ULL);
  u64 k_cap = bwen_rd_u64(cfg_buf, 24ULL);
@@ -1577,7 +1736,8 @@ BWEN_FN void l0c_solve_unc_root(L0CardState *st) {
   outer = outer + 1ULL;
  }
  st->ev_D_lo = iv_ninf();
- (void)l0c_certify_node_dual(st, st->root_assign, 0ULL, 0.0, 1.0, ws_len);
+ u64 nz_u = l0c_compact_ws_nz(st, ws_len);
+ (void)l0c_certify_node_dual(st, st->root_assign, 0ULL, 0.0, 1.0, nz_u);
  if (iv_is_finite(st->ev_D_lo)) { st->unc_D_lo = st->ev_D_lo; }
  u64 nnz_u = 0ULL; j = 0ULL;
  while (j < p) {
@@ -1598,7 +1758,8 @@ BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
  bwen_wr_u64(work, 16ULL, 0ULL); bwen_wr_u64(work, 24ULL, 0ULL);
  bwen_wr_u64(work, 32ULL, BWEN_ERR_BAD_BUF); bwen_wr_u64(work, 40ULL, 0ULL);
  if (prob_buf == NULL || cfg_buf == NULL || plen < BWEN_WIRE_HDR_BYTES ||
-   clen < L0_CARD_CFG_HDR) { return 0ULL; }
+   clen < L0_CARD_CFG_HDR || (((u64)prob_buf | plen) & 7ULL) != 0ULL ||
+   (((u64)cfg_buf | clen) & 7ULL) != 0ULL) { return 0ULL; }
  u64 n = bwen_rd_u64(prob_buf, 16ULL);
  u64 p = bwen_rd_u64(prob_buf, 24ULL);
  u64 q_max = bwen_rd_u64(cfg_buf, 24ULL);
@@ -1698,8 +1859,9 @@ BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
    (void)l0c_pool_try_insert(st, st->cand_supp2, st->cand_vals2, um);
    st->min_D_lo = st->unc_D_lo;
    f64 g_hi = f64_sub_hi(st->best_P_hi, st->min_D_lo);
-   st->max_gap_hi = (iv_is_finite(g_hi) && g_hi > 0.0) ? g_hi : 0.0;
-   ok_q = (st->pool_len == 1ULL && st->max_gap_hi <= l0c_tol_eff(st, st->best_P_hi));
+   st->max_gap_hi = iv_is_finite(g_hi) ? ((g_hi > 0.0) ? g_hi : 0.0) : iv_pinf();
+   ok_q = (st->pool_len == 1ULL && iv_is_finite(g_hi) &&
+     st->min_D_lo <= st->best_P_hi && st->max_gap_hi <= l0c_tol_eff(st, st->best_P_hi));
    if (!ok_q) { ok_q = l0c_bnb_solve(st); }
   } else {
    ok_q = l0c_bnb_solve(st);

@@ -528,6 +528,195 @@ static bool test_comp_distinct(void) {
   return ok;
 }
 
+static bool test_r103_regressions(void) {
+  u64 n = 6, p = 4, K = 2, M = 1;
+  std::vector<f64> X(n * p, 0.0), y(n, 1.0), lo(p, 0.0), hi(p, 5.0),
+      lp(p, 0.0), ln(p, 0.0), rho(p, 1e-4), lam0(p, 0.0);
+  for (u64 j = 0; j < p; ++j) X[j * n + (j % n)] = 1.0;
+  auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                            lp.data(), ln.data(), rho.data());
+  auto cbuf = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM,
+                           K, M, 0ULL, lam0.data(), p);
+  u64 wb = bwen_l0_card_work_bytes(n, p, K, M);
+  u64 pwb = bwen_l0_card_path_work_bytes(n, p, K);
+  std::vector<u8> work(std::max(wb, pwb) + 64, 0);
+
+  /* [R103 P1-2] Unaligned prob_buf / cfg_buf / plen / clen in solve & path */
+  {
+    std::vector<u8> p_mis(pbuf.size() + 16, 0), c_mis(cbuf.size() + 16, 0);
+    for (size_t off : {1, 4}) {
+      std::memcpy(p_mis.data() + off, pbuf.data(), pbuf.size());
+      std::memcpy(c_mis.data() + off, cbuf.data(), cbuf.size());
+      if (bwen_l0_card_solve_bytes(p_mis.data() + off, pbuf.size(), cbuf.data(),
+                                   cbuf.size(), work.data(), wb) != 0ULL ||
+          bwen_rd_u64(work.data(), 32) != BWEN_ERR_BAD_BUF)
+        return false;
+      if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), c_mis.data() + off,
+                                   cbuf.size(), work.data(), wb) != 0ULL ||
+          bwen_rd_u64(work.data(), 32) != BWEN_ERR_BAD_BUF)
+        return false;
+      if (bwen_l0_card_path_bytes(p_mis.data() + off, pbuf.size(), cbuf.data(),
+                                  cbuf.size(), work.data(), pwb) != 0ULL ||
+          bwen_rd_u64(work.data(), 32) != BWEN_ERR_BAD_BUF)
+        return false;
+      if (bwen_l0_card_path_bytes(pbuf.data(), pbuf.size(), c_mis.data() + off,
+                                  cbuf.size(), work.data(), pwb) != 0ULL ||
+          bwen_rd_u64(work.data(), 32) != BWEN_ERR_BAD_BUF)
+        return false;
+    }
+    if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size() - 1, cbuf.data(),
+                                 cbuf.size(), work.data(), wb) != 0ULL)
+      return false;
+    if (bwen_l0_card_path_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                                cbuf.size() - 1, work.data(), pwb) != 0ULL)
+      return false;
+  }
+
+  /* [R103 P2-2] COMP_DISTINCT without comp_id section must fail closed */
+  {
+    auto cd_hdr_only = make_cfg_buf(1e-9, 1000ULL, L0_CARD_FLAG_COMP_DISTINCT,
+                                    K, M, 0ULL, nullptr, p);
+    auto cd_no_comp = make_cfg_buf(1e-9, 1000ULL, L0_CARD_FLAG_COMP_DISTINCT,
+                                   K, M, 0ULL, lam0.data(), p);
+    for (const auto &bad_c : {cd_hdr_only, cd_no_comp}) {
+      if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), bad_c.data(),
+                                   bad_c.size(), work.data(), wb) != 0ULL ||
+          bwen_rd_u64(work.data(), 32) != BWEN_ERR_BAD_PROB)
+        return false;
+      if (bwen_l0_card_path_bytes(pbuf.data(), pbuf.size(), bad_c.data(),
+                                  bad_c.size(), work.data(), pwb) != 0ULL ||
+          bwen_rd_u64(work.data(), 32) != BWEN_ERR_BAD_PROB)
+        return false;
+    }
+  }
+
+  /* [R103 P0-2a] r_rem == 0 leaf fail-closed on uncertified / -Inf dual */
+  {
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(),
+                                       cbuf.size(), work.data(), M);
+    if (!st) return false;
+    l0c_init_root(st);
+    st->pool_len = 1ULL;
+    st->pool_m = 1ULL;
+    st->pool_nnz[0] = 2ULL;
+    st->pool_supp[0] = 0u;
+    st->pool_supp[1] = 1u;
+    st->pool_P_hi[0] = 100.0;
+    st->best_P_hi = 100.0;
+    st->cutoff_P_hi = 100.0;
+    st->min_leaf_D_lo = 10.0;
+    st->timed_out = 0ULL;
+    u8 asg[4] = {L0_CARD_FIXED1, L0_CARD_FIXED1, L0_CARD_FIXED0, L0_CARD_FIXED0};
+    l0c_eval_node(st, asg, K, 0.0, 5ULL, true);
+    if (st->ev_pruned != 0ULL || st->timed_out != 1ULL ||
+        iv_is_finite(st->ev_D_lo) || !(st->ev_D_lo < 0.0) ||
+        iv_is_finite(st->min_leaf_D_lo) || !(st->min_leaf_D_lo < 0.0)) {
+      std::printf("FAIL r103_p0_2a: pruned=%llu to=%llu ev_D_lo=%g min_leaf=%g\n",
+                  (unsigned long long)st->ev_pruned,
+                  (unsigned long long)st->timed_out, st->ev_D_lo, st->min_leaf_D_lo);
+      return false;
+    }
+  }
+
+  /* [R103 P0-2b] End-to-end unbounded L1 / dual overflow must fail closed (rc=0) */
+  {
+    std::vector<f64> Xh(n * p, 0.0), yh(n, 1e153), loh(p, 0.0), hih(p, iv_pinf()),
+        lph(p, 1e-12), lnh(p, 0.0), rhoh(p, 0.0), lam0h(p, 1e307);
+    for (u64 j = 0; j < p; ++j) Xh[j * n + (j % n)] = 1e153;
+    auto ph = make_prob_buf(n, p, Xh.data(), yh.data(), loh.data(), hih.data(),
+                            lph.data(), lnh.data(), rhoh.data());
+    auto ch = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM,
+                           K, M, 0ULL, lam0h.data(), p);
+    u64 rc_ov = bwen_l0_card_solve_bytes(ph.data(), ph.size(), ch.data(),
+                                         ch.size(), work.data(), wb);
+    if (rc_ov != 0ULL || bwen_rd_u64(work.data(), 0) != 0ULL ||
+        bwen_rd_u64(work.data(), 32) == BWEN_OK) {
+      std::printf("FAIL r103_p0_2b: overflow rc=%llu err=%llu\n",
+                  (unsigned long long)rc_ov,
+                  (unsigned long long)bwen_rd_u64(work.data(), 32));
+      return false;
+    }
+  }
+
+  /* [R103 P0-2c] fix_cap saturation in l0c_screen_node & comp_distinct bnb */
+  {
+    u32 comp_id[4] = {0u, 0u, 0u, 1u};
+    std::vector<f64> lam0_hi(p, 100.0);
+    auto c_cd = make_cfg_buf(1e-12, 1000ULL,
+                             L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_COMP_DISTINCT,
+                             K, M, 0ULL, lam0_hi.data(), p);
+    size_t co = c_cd.size();
+    c_cd.resize(co + bwen_align8(p * 4ULL), 0);
+    std::memcpy(c_cd.data() + co, comp_id, p * 4ULL);
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), c_cd.data(),
+                                       c_cd.size(), work.data(), M);
+    if (!st) return false;
+    l0c_init_root(st);
+    st->fix_len = st->fix_cap - 1ULL;
+    u8 scr_asg[4] = {L0_CARD_UNDEC, L0_CARD_UNDEC, L0_CARD_UNDEC, L0_CARD_UNDEC};
+    for (u64 i = 0; i < n; ++i) st->theta_buf[i] = 0.0;
+    u64 nfix = l0c_screen_node(st, scr_asg, 1.0, 0.0);
+    u64 mut_cnt = 0ULL;
+    for (u64 j = 0; j < p; ++j) if (scr_asg[j] != L0_CARD_UNDEC) ++mut_cnt;
+    if (nfix > 1ULL || mut_cnt != nfix || st->fix_len != st->fix_cap) {
+      std::printf("FAIL r103_p0_2c_screen: nfix=%llu mut=%llu\n",
+                  (unsigned long long)nfix, (unsigned long long)mut_cnt);
+      return false;
+    }
+
+    std::vector<f64> lam0_z(p, 0.0);
+    auto c_cd2 = make_cfg_buf(1e-12, 1000ULL,
+                              L0_CARD_FLAG_COMP_DISTINCT,
+                              K, M, 0ULL, lam0_z.data(), p);
+    c_cd2.resize(co + bwen_align8(p * 4ULL), 0);
+    std::memcpy(c_cd2.data() + co, comp_id, p * 4ULL);
+    L0CardState *st2 = l0c_prepare_call(pbuf.data(), pbuf.size(), c_cd2.data(),
+                                        c_cd2.size(), work.data(), M);
+    if (!st2) return false;
+    st2->fix_cap = 1ULL;
+    bool bnb_ok = l0c_bnb_solve(st2);
+    if (bnb_ok || st2->cert.certified != 0ULL || st2->timed_out != 1ULL) {
+      std::printf("FAIL r103_p0_2c_bnb: bnb_ok=%d cert=%llu to=%llu\n",
+                  (int)bnb_ok, (unsigned long long)st2->cert.certified,
+                  (unsigned long long)st2->timed_out);
+      return false;
+    }
+    for (u64 j = 0; j < p; ++j) {
+      if (st2->cur_assign[j] != st2->root_assign[j]) {
+        std::printf("FAIL r103_p0_2c_bnb: cur_assign[%llu] leaked=%u\n",
+                    (unsigned long long)j, (unsigned)st2->cur_assign[j]);
+        return false;
+      }
+    }
+  }
+
+  /* [R103 P0-2d] pool_len < pool_m with dual overflow must fail closed (never fake gap=0) */
+  {
+    u64 n3 = 4, p3 = 3, K3 = 2, M3 = 10;
+    std::vector<f64> X3(n3 * p3, 0.0), y3(n3, 1e153), lo3(p3, 0.0), hi3(p3, iv_pinf()),
+        lp3(p3, 1e-12), ln3(p3, 0.0), rho3(p3, 0.0), lam03(p3, 1e307);
+    for (u64 j = 0; j < p3; ++j) X3[j * n3 + j] = 1e153;
+    auto p3b = make_prob_buf(n3, p3, X3.data(), y3.data(), lo3.data(), hi3.data(),
+                             lp3.data(), ln3.data(), rho3.data());
+    auto c3b = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM,
+                            K3, M3, 0ULL, lam03.data(), p3);
+    u64 wb3 = bwen_l0_card_work_bytes(n3, p3, K3, M3);
+    std::vector<u8> w3(wb3 + 64, 0);
+    u64 rc3 = bwen_l0_card_solve_bytes(p3b.data(), p3b.size(), c3b.data(),
+                                       c3b.size(), w3.data(), wb3);
+    if (rc3 != 0ULL || bwen_rd_u64(w3.data(), 0) != 0ULL ||
+        bwen_rd_u64(w3.data(), 32) == BWEN_OK) {
+      std::printf("FAIL r103_p0_2d: rc=%llu err=%llu\n",
+                  (unsigned long long)rc3,
+                  (unsigned long long)bwen_rd_u64(w3.data(), 32));
+      return false;
+    }
+  }
+
+  std::printf("PASS r103_regressions\n");
+  return true;
+}
+
 int main(void) {
   bool all = true;
   all &= verify_ext1_3_case("ext1_nnls_le", 16, 6, 3, 1, false, 101, 1e-4, 0.0, 0.0, false);
@@ -543,6 +732,7 @@ int main(void) {
   all &= test_node_dual_direct();
   all &= test_comp_distinct();
   all &= test_hostile_rejections();
+  all &= test_r103_regressions();
   std::printf("\nALL TESTS: %s\n", all ? "PASSED" : "FAILED");
   return all ? 0 : 1;
 }
