@@ -147,7 +147,7 @@ typedef struct {
   u32          last_err;
   u32          use_cache;
   u32          proof_irrel_ok;
-  u32          _pad;
+  u32          cache_stamp;
 } LkWhnfCtx;
 
 _Static_assert(sizeof(LkWhnfCacheEntry) == 24, \"LkWhnfCacheEntry size\");
@@ -168,7 +168,7 @@ _Static_assert(offsetof(LkWhnfCtx, fuel) == 56, \"LkWhnfCtx.fuel\");
 _Static_assert(offsetof(LkWhnfCtx, last_err) == 64, \"LkWhnfCtx.last_err\");
 _Static_assert(offsetof(LkWhnfCtx, use_cache) == 68, \"LkWhnfCtx.use_cache\");
 _Static_assert(offsetof(LkWhnfCtx, proof_irrel_ok) == 72, \"LkWhnfCtx.proof_irrel_ok\");
-_Static_assert(offsetof(LkWhnfCtx, _pad) == 76, \"LkWhnfCtx._pad\");
+_Static_assert(offsetof(LkWhnfCtx, cache_stamp) == 76, \"LkWhnfCtx.cache_stamp\");
 
 #endif
 "
@@ -367,7 +367,7 @@ void lk_whnf_ctx_init(LkWhnfCtx *ctx, LkEnv *env, u64 fuel) {
   ctx->last_err = LK_WHNF_ERR_OK;
   ctx->use_cache = 1u;
   ctx->proof_irrel_ok = 1u;
-  ctx->_pad = 0u;
+  ctx->cache_stamp = 0u;
 }
 
 void lk_whnf_ctx_destroy(LkRuntime *rt, LkWhnfCtx *ctx) {
@@ -397,6 +397,42 @@ void lk_whnf_ctx_set_fuel(LkWhnfCtx *ctx, u64 fuel) {
 
 u32 lk_whnf_ctx_last_err(LkWhnfCtx *ctx) {
   return ctx->last_err;
+}
+
+void lk_whnf_ctx_sync(LkRuntime *rt, LkWhnfCtx *ctx, u32 force) {
+  u32 pi = (ctx->proof_irrel_ok != 0u) ? 1u : 0u;
+  u32 stamp = 0xFFFFFFFFu;
+  LkEnv *env = ctx->env;
+  if ((u64)env == 0ULL) {
+    stamp = pi;
+  } else {
+    u64 ver = env->version;
+    if (ver < 0x7FFFFFFFULL) {
+      stamp = (((u32)ver) << 1u) | pi;
+    }
+  }
+  if (force == 0u && stamp != 0xFFFFFFFFu && stamp == ctx->cache_stamp) {
+    return;
+  }
+  if (ctx->whnf_cache.len != 0ULL || (u64)ctx->whnf_cache.entries != 0ULL) {
+    lk_whnf_cache_destroy(rt, &ctx->whnf_cache);
+    lk_whnf_cache_init(&ctx->whnf_cache);
+  }
+  LkPtrPairEntry *pes = ctx->defeq_cache.entries;
+  if ((u64)pes != 0ULL) {
+    u64 pcap = ctx->defeq_cache.cap;
+    u64 i = 0ULL;
+    while (i < pcap) {
+      if (pes[i].state == LK_SLOT_USED) {
+        (void)lk_dec(rt, pes[i].a);
+        (void)lk_dec(rt, pes[i].b);
+      }
+      i = i + 1ULL;
+    }
+    lk_pset_destroy(&rt->mh, &ctx->defeq_cache);
+    lk_pset_init(&ctx->defeq_cache);
+  }
+  ctx->cache_stamp = stamp;
 }
 "
 
@@ -886,6 +922,7 @@ u64 lk_known_proof_type(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e) {
   u64 ty = lk_expr_instantiate_lparams(rt, pool, lk_cinfo_type(ci), lk_cinfo_lparams(ci), us);
   if (ty == 0ULL) {
     ctx->last_err = LK_WHNF_ERR_OOM;
+    return 0ULL;
   }
   return ty;
 }
@@ -933,12 +970,14 @@ extern u64 lk_str_lit_to_ctor(LkRuntime *rt, u64 lit_expr);
 extern u64 lk_reduce_nat_binop(LkRuntime *rt, BiPool *pool, u32 op, u64 na, u64 nb);
 extern u64 lk_apply_rev_args(LkRuntime *rt, u64 fn_owned, u64 *rev_args, u64 k);
 extern u64 lk_unfold_definition(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e);
+extern void lk_whnf_ctx_sync(LkRuntime *rt, LkWhnfCtx *ctx, u32 force);
 
 u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_delta) {
+  ctx->last_err = LK_WHNF_ERR_OK;
   if (e == 0ULL) {
     return 0ULL;
   }
-  ctx->last_err = LK_WHNF_ERR_OK;
+  lk_whnf_ctx_sync(rt, ctx, 0u);
   u64 cap = 32ULL;
   u64 sraw = c0_mheap_malloc(&rt->mh, cap * 48ULL);
   if (sraw == 0ULL) {
@@ -956,6 +995,9 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
   u32 err = LK_WHNF_ERR_OK;
 
   while (err == LK_WHNF_ERR_OK) {
+    if (has_res != 0u && top == 0ULL) {
+      break;
+    }
     if (ctx->fuel == 0ULL) {
       err = LK_WHNF_ERR_FUEL;
       break;
@@ -1125,9 +1167,6 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
       cur = 0ULL;
       has_res = 1u;
     } else {
-      if (top == 0ULL) {
-        break;
-      }
       u64 f = (top - 1ULL) * 6ULL;
       u64 kind = stk[f];
       if (kind == 0ULL) {
@@ -1237,7 +1276,8 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
             has_res = 0u;
           }
         } else if (htag == LK_EXPR_CONST) {
-          u32 nop = lk_name_is_nat_op(lk_ctor_get(res, 0u));
+          u32 nop = ((lk_ctor_get(res, 1u) & LK_SCALAR_MASK) != 0ULL)
+            ? lk_name_is_nat_op(lk_ctor_get(res, 0u)) : LK_NAT_OP_NONE;
           if (nop == LK_NAT_OP_SUCC && nargs == 1ULL) {
             u64 arg0 = rev_args[0ULL];
             lk_inc(arg0);
@@ -1494,7 +1534,20 @@ extern u64 lk_nat_lit_to_ctor(LkRuntime *rt, BiPool *pool, u64 lit_expr);
 extern u64 lk_str_lit_to_ctor(LkRuntime *rt, u64 lit_expr);
 extern u64 lk_unfold_definition(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e);
 extern u64 lk_known_proof_type(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e);
+extern u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_delta);
+extern u64 lk_expr_instantiate1(LkRuntime *rt, u64 e, u64 v);
+extern u32 lk_is_prop_sort(u64 e);
+extern u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name);
+extern u64 lk_cinfo_num_lparams(u64 ci);
+extern u64 lk_list_length(u64 xs);
+extern u64 lk_cinfo_type(u64 ci);
+extern u64 lk_cinfo_lparams(u64 ci);
+extern u64 lk_expr_instantiate_lparams(LkRuntime *rt, BiPool *pool, u64 e, u64 ps, u64 vs);
 extern u64 lk_whnf_cheap(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e);
+extern void lk_whnf_ctx_sync(LkRuntime *rt, LkWhnfCtx *ctx, u32 force);
+extern u64 lk_nat_beq(BiPool *pool, u64 a, u64 b);
+extern u64 lk_expr_loose_bvar_range(u64 e);
+extern u64 lk_nat_to_u64_sat(u64 o);
 
 u32 lk_level_list_is_equiv(LkRuntime *rt, BiPool *pool, u64 us, u64 vs) {
   while (1) {
@@ -1519,10 +1572,71 @@ u32 lk_level_list_is_equiv(LkRuntime *rt, BiPool *pool, u64 us, u64 vs) {
   return 0u;
 }
 
+/* Upstream `is_prop(ty)`: `whnf(infer_type(ty)) == Sort 0` for constant-headed `ty`. */
+u32 lk_type_is_prop(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 ty) {
+  u64 hd = ty;
+  u64 k = 0ULL;
+  while (lk_obj_tag(hd) == LK_EXPR_APP) {
+    k = k + 1ULL;
+    hd = lk_ctor_get(hd, 0u);
+  }
+  u32 is_prop = 0u;
+  u32 err = LK_WHNF_ERR_OK;
+  if (lk_obj_tag(hd) == LK_EXPR_CONST) {
+    u64 hci = lk_env_find(pool, ctx->env, lk_ctor_get(hd, 0u));
+    u64 hus = lk_ctor_get(hd, 1u);
+    if (hci != 0ULL && lk_cinfo_num_lparams(hci) == lk_list_length(hus)) {
+      u64 cur = lk_expr_instantiate_lparams(rt, pool, lk_cinfo_type(hci), lk_cinfo_lparams(hci),
+                                            hus);
+      if (cur == 0ULL) {
+        err = LK_WHNF_ERR_OOM;
+      }
+      u64 i = 0ULL;
+      while (cur != 0ULL && i < k) {
+        u64 w = lk_whnf_core(rt, pool, ctx, cur, 1u);
+        (void)lk_dec(rt, cur);
+        cur = 0ULL;
+        if (w == 0ULL) {
+          err = (ctx->last_err != LK_WHNF_ERR_OK) ? ctx->last_err : LK_WHNF_ERR_OOM;
+        } else if (lk_obj_tag(w) != LK_EXPR_FORALLE) {
+          (void)lk_dec(rt, w);
+        } else {
+          u64 a = ty;
+          u64 j = 0ULL;
+          while (j + 1ULL + i < k) {
+            a = lk_ctor_get(a, 0u);
+            j = j + 1ULL;
+          }
+          cur = lk_expr_instantiate1(rt, lk_ctor_get(w, 2u), lk_ctor_get(a, 1u));
+          (void)lk_dec(rt, w);
+          if (cur == 0ULL) {
+            err = LK_WHNF_ERR_OOM;
+          }
+          i = i + 1ULL;
+        }
+      }
+      if (cur != 0ULL) {
+        u64 w = lk_whnf_core(rt, pool, ctx, cur, 1u);
+        (void)lk_dec(rt, cur);
+        if (w == 0ULL) {
+          err = (ctx->last_err != LK_WHNF_ERR_OK) ? ctx->last_err : LK_WHNF_ERR_OOM;
+        } else {
+          is_prop = lk_is_prop_sort(w);
+          (void)lk_dec(rt, w);
+        }
+      }
+    }
+  }
+  ctx->last_err = err;
+  return (err == LK_WHNF_ERR_OK) ? is_prop : 0u;
+}
+
 u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b) {
+  ctx->last_err = LK_WHNF_ERR_OK;
   if (a == 0ULL || b == 0ULL) {
     return LK_DEFEQ_FALSE;
   }
+  lk_whnf_ctx_sync(rt, ctx, 0u);
   if (a == b) {
     return LK_DEFEQ_TRUE;
   }
@@ -1892,8 +2006,16 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
               break;
             }
             if (lt == LK_LIT_NAT && lk_obj_tag(conv) == LK_EXPR_APP) {
-              if (ts == LK_EXPR_APP &&
-                  lk_expr_eqv(rt, pool, lk_ctor_get(conv, 0u), lk_ctor_get(cs, 0u)) == 1u) {
+              u32 heq2 = (ts == LK_EXPR_APP)
+                ? lk_expr_eqv(rt, pool, lk_ctor_get(conv, 0u), lk_ctor_get(cs, 0u)) : 0u;
+              if (heq2 == LK_RES_OOM) {
+                (void)lk_dec(rt, conv);
+                ctx->last_err = LK_WHNF_ERR_OOM;
+                res = LK_DEFEQ_OOM;
+                done = 1u;
+                break;
+              }
+              if (heq2 == 1u) {
                 u64 np = lk_ctor_get(conv, 1u);
                 u64 na = lk_ctor_get(cs, 1u);
                 lk_inc(np); lk_inc(na);
@@ -1919,8 +2041,16 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
               break;
             }
             if (ls == LK_LIT_NAT && lk_obj_tag(conv) == LK_EXPR_APP) {
-              if (tt == LK_EXPR_APP &&
-                  lk_expr_eqv(rt, pool, lk_ctor_get(ct, 0u), lk_ctor_get(conv, 0u)) == 1u) {
+              u32 heq2 = (tt == LK_EXPR_APP)
+                ? lk_expr_eqv(rt, pool, lk_ctor_get(ct, 0u), lk_ctor_get(conv, 0u)) : 0u;
+              if (heq2 == LK_RES_OOM) {
+                (void)lk_dec(rt, conv);
+                ctx->last_err = LK_WHNF_ERR_OOM;
+                res = LK_DEFEQ_OOM;
+                done = 1u;
+                break;
+              }
+              if (heq2 == 1u) {
                 u64 na = lk_ctor_get(ct, 1u);
                 u64 np = lk_ctor_get(conv, 1u);
                 lk_inc(na); lk_inc(np);
@@ -1935,6 +2065,42 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
               cs = conv;
               continue;
             }
+          } else if (tt == LK_EXPR_PROJ && ts == LK_EXPR_PROJ) {
+            /* Upstream `is_def_eq_core`: `proj_idx(t) == proj_idx(s) &&
+               is_def_eq(proj_struct(t), proj_struct(s))`. */
+            if (lk_nat_beq(pool, lk_ctor_get(ct, 1u), lk_ctor_get(cs, 1u)) == 1ULL) {
+              u64 st = lk_ctor_get(ct, 2u);
+              u64 ss = lk_ctor_get(cs, 2u);
+              lk_inc(st);
+              lk_inc(ss);
+              (void)lk_dec(rt, ct);
+              (void)lk_dec(rt, cs);
+              ct = st;
+              cs = ss;
+              continue;
+            }
+            pair_fail = 1u;
+          } else if (tt == LK_EXPR_LAM || ts == LK_EXPR_LAM) {
+            /* Lambda-eta: `fun x => f x` == `f` when `f` has no loose bound variables. */
+            u64 lam = (tt == LK_EXPR_LAM) ? ct : cs;
+            u64 bd = lk_ctor_get(lam, 2u);
+            u32 eta = 0u;
+            if (lk_obj_tag(bd) == LK_EXPR_APP) {
+              u64 fv = lk_ctor_get(bd, 0u);
+              u64 av = lk_ctor_get(bd, 1u);
+              if (lk_obj_tag(av) == LK_EXPR_BVAR &&
+                  lk_ctor_get(av, 0u) == 1ULL &&
+                  lk_expr_loose_bvar_range(fv) == 0ULL) {
+                lk_inc(fv);
+                (void)lk_dec(rt, lam);
+                if (tt == LK_EXPR_LAM) { ct = fv; } else { cs = fv; }
+                eta = 1u;
+              }
+            }
+            if (eta != 0u) {
+              continue;
+            }
+            pair_fail = 1u;
           } else {
             pair_fail = 1u;
           }
@@ -1943,15 +2109,20 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
     }
     if (pair_fail != 0u && ctx->proof_irrel_ok != 0u) {
       u64 pt = lk_known_proof_type(rt, pool, ctx, ct);
+      if (pt != 0ULL && lk_type_is_prop(rt, pool, ctx, pt) == 0u) {
+        (void)lk_dec(rt, pt);
+        pt = 0ULL;
+      }
       if (ctx->last_err != LK_WHNF_ERR_OK) {
-        res = LK_DEFEQ_OOM;
+        if (pt != 0ULL) { (void)lk_dec(rt, pt); }
+        res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL : LK_DEFEQ_OOM;
         done = 1u;
         break;
       }
       u64 ps2 = (pt != 0ULL) ? lk_known_proof_type(rt, pool, ctx, cs) : 0ULL;
       if (ctx->last_err != LK_WHNF_ERR_OK) {
         if (pt != 0ULL) { (void)lk_dec(rt, pt); }
-        res = LK_DEFEQ_OOM;
+        res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL : LK_DEFEQ_OOM;
         done = 1u;
         break;
       }
@@ -2054,7 +2225,7 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
 }
 "
 
-/-- All `WhnfCore` C0 functions (`12 + 13 + 3 + 2 = 30` functions). -/
+/-- All `WhnfCore` C0 functions (`13 + 13 + 3 + 3 = 32` functions). -/
 @[expose] def lkWhnfCore_fns : List Fn :=
   lkWhnfCacheCore_fns ++ lkWhnfLitUnfold_fns ++ lkWhnfCoreEngine_fns ++ lkIsDefEqEngine_fns
 
@@ -2066,11 +2237,11 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
 
 end
 
-#guard lkWhnfCacheCore_fns.length == 12
+#guard lkWhnfCacheCore_fns.length == 13
 #guard lkWhnfLitUnfold_fns.length == 13
 #guard lkWhnfCoreEngine_fns.length == 3
-#guard lkIsDefEqEngine_fns.length == 2
-#guard lkWhnfCore_fns.length == 30
+#guard lkIsDefEqEngine_fns.length == 3
+#guard lkWhnfCore_fns.length == 32
 #guard (lkEnvFullMod.fns.map Fn.name).eraseDups.length == lkEnvFullMod.fns.length
 #guard lkEnvFullMod.checkAcyclicTrie == true
 #guard lkWhnfCore_fns.all (fun f => f.as.length <= 6)
@@ -2082,7 +2253,7 @@ theorem lkEnvFullMod_checkAcyclic : lkEnvFullMod.checkAcyclicTrie = true := by t
 theorem lkWhnfCacheCore_fns_wf : ∀ f ∈ lkWhnfCacheCore_fns, f.Wf := by
   intro f hf
   simp only [lkWhnfCacheCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_expr_is_ground_wf
   · exact lk_is_prop_sort_wf
   · exact lk_cinfo_can_unfold_wf
@@ -2095,6 +2266,7 @@ theorem lkWhnfCacheCore_fns_wf : ∀ f ∈ lkWhnfCacheCore_fns, f.Wf := by
   · exact lk_whnf_ctx_destroy_wf
   · exact lk_whnf_ctx_set_fuel_wf
   · exact lk_whnf_ctx_last_err_wf
+  · exact lk_whnf_ctx_sync_wf
 
 theorem lkWhnfLitUnfold_fns_wf : ∀ f ∈ lkWhnfLitUnfold_fns, f.Wf := by
   intro f hf
@@ -2126,8 +2298,9 @@ theorem lkWhnfCoreEngine_fns_wf : ∀ f ∈ lkWhnfCoreEngine_fns, f.Wf := by
 theorem lkIsDefEqEngine_fns_wf : ∀ f ∈ lkIsDefEqEngine_fns, f.Wf := by
   intro f hf
   simp only [lkIsDefEqEngine_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl
+  rcases hf with rfl | rfl | rfl
   · exact lk_level_list_is_equiv_wf
+  · exact lk_type_is_prop_wf
   · exact lk_is_def_eq_core_wf
 
 theorem lkWhnfCore_fns_wf : ∀ f ∈ lkWhnfCore_fns, f.Wf := by

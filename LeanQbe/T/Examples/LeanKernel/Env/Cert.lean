@@ -861,8 +861,8 @@ theorem nv_lk_decl_cinfo_hints :
   exact ⟨hdrCI, FNoCIHdr, by dsimp only [FNoCIHdr, FRest]; sep_ac hm0, by decide⟩
 
 /-- Non-vacuity witness (`XPost := False`, `<= std3`):
-On a concrete contiguous `144`-byte `Mem 64` containing a ground `Sort 0` (`Prop`) `Expr`, a
-`40`-byte `LkEnv`, and an `80`-byte `LkWhnfCtx`, verifies:
+On a concrete contiguous `152`-byte `Mem 64` containing a ground `Sort 0` (`Prop`) `Expr`, a
+`48`-byte `LkEnv`, and an `80`-byte `LkWhnfCtx`, verifies:
 1. `lk_expr_is_ground(pSort) = 1#32` (`NON_GROUND_MASK == 0`) & `lk_is_prop_sort(pSort) = 1#32`,
 2. `lk_env_init(pEnv, 2#32)` → `lk_env_mark_quot_init(pEnv)` → `lk_env_is_quot_init = 1#32` &
    `lk_env_trust_level = 2#32`,
@@ -870,7 +870,7 @@ On a concrete contiguous `144`-byte `Mem 64` containing a ground `Sort 0` (`Prop
 theorem nv_lk_env_and_whnf_cache :
     let pS : BitVec 64 := 0x3000#64
     let pEnv : BitVec 64 := 0x3018#64
-    let pCtx : BitVec 64 := 0x3040#64
+    let pCtx : BitVec 64 := 0x3048#64
     let hdrS : LeanObjHdr := lkMkCtorHdr 3 1 8
     let edS : BitVec 64 := (LkExpr.sort .zero).data
     let m0 : Mem 64 :=
@@ -878,6 +878,7 @@ theorem nv_lk_env_and_whnf_cache :
        Int.toBytes 8 (1#64 : BitVec 64).toInt ++
        Int.toBytes 8 edS.toInt ++
        List.replicate 40 (0 : UInt8) ++
+       Int.toBytes 8 (0#64 : BitVec 64).toInt ++
        List.replicate 80 (0 : UInt8)).At pS
     Func.wp lkEnvCertEnv lk_expr_is_ground.body (pS, ()) m0
       (fun (gnd, ()) m1 =>
@@ -911,69 +912,80 @@ theorem nv_lk_env_and_whnf_cache :
   dsimp only
   let pS : BitVec 64 := 0x3000#64
   let pEnv : BitVec 64 := 0x3018#64
-  let pCtx : BitVec 64 := 0x3040#64
+  let pCtx : BitVec 64 := 0x3048#64
   let hdrS : LeanObjHdr := lkMkCtorHdr 3 1 8
   let edS : BitVec 64 := (LkExpr.sort .zero).data
   let bH := Int.toBytes 8 hdrS.toWord.toInt
   let bU := Int.toBytes 8 (1#64 : BitVec 64).toInt
   let bD := Int.toBytes 8 edS.toInt
   let bE := List.replicate 40 (0 : UInt8)
+  let bV := Int.toBytes 8 (0#64 : BitVec 64).toInt
   let bC := List.replicate 80 (0 : UInt8)
-  let m0 : Mem 64 := (bH ++ bU ++ bD ++ bE ++ bC).At pS
+  let m0 : Mem 64 := (bH ++ bU ++ bD ++ bE ++ bV ++ bC).At pS
   have hm0 :
       (LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ cell64 (pS + 8#64) 1#64 ⋆
-       cell64 (pS + 16#64) edS ⋆ region pEnv 40 ⋆ region pCtx 80) m0 := by
+       cell64 (pS + 16#64) edS ⋆ region pEnv 40 ⋆ cell64 (pEnv + 40#64) 0#64 ⋆
+       region pCtx 80) m0 := by
     have lH : bH.length = 8 := Int.toBytes_length 8 _
     have lU : bU.length = 8 := Int.toBytes_length 8 _
     have lD : bD.length = 8 := Int.toBytes_length 8 _
     have lE : bE.length = 40 := List.length_replicate
+    have lV : bV.length = 8 := Int.toBytes_length 8 _
     have lC : bC.length = 80 := List.length_replicate
-    have h0 : Eq ((bH ++ (bU ++ (bD ++ (bE ++ bC)))).At pS) m0 := by
+    have h0 : Eq ((bH ++ (bU ++ (bD ++ (bE ++ (bV ++ bC))))).At pS) m0 := by
       simp only [m0, List.append_assoc]
-    rw [eq_append_At pS bH _ (by simp only [List.length_append, lH, lU, lD, lE, lC]; omega),
+    rw [eq_append_At pS bH _ (by simp only [List.length_append, lH, lU, lD, lE, lV, lC]; omega),
       lH] at h0
-    rw [eq_append_At (pS + 8#64) bU _ (by simp only [List.length_append, lU, lD, lE, lC]; omega),
+    rw [eq_append_At (pS + 8#64) bU _
+        (by simp only [List.length_append, lU, lD, lE, lV, lC]; omega),
       lU, show pS + 8#64 + 8#64 = pS + 16#64 from rfl] at h0
-    rw [eq_append_At (pS + 16#64) bD _ (by simp only [List.length_append, lD, lE, lC]; omega),
+    rw [eq_append_At (pS + 16#64) bD _ (by simp only [List.length_append, lD, lE, lV, lC]; omega),
       lD, show pS + 16#64 + 8#64 = pEnv from rfl] at h0
-    rw [eq_append_At pEnv bE _ (by simp only [lE, lC]; omega), lE,
-      show pEnv + 40#64 = pCtx from rfl] at h0
+    rw [eq_append_At pEnv bE _ (by simp only [List.length_append, lE, lV, lC]; omega), lE] at h0
+    rw [eq_append_At (pEnv + 40#64) bV _ (by simp only [lV, lC]; omega), lV,
+      show pEnv + 40#64 + 8#64 = pCtx from rfl] at h0
     have h1 : (LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ (cell64 (pS + 8#64) 1#64 ⋆
-        (cell64 (pS + 16#64) edS ⋆ (Eq (bE.At pEnv) ⋆ Eq (bC.At pCtx))))) m0 := h0
+        (cell64 (pS + 16#64) edS ⋆ (Eq (bE.At pEnv) ⋆
+        (cell64 (pEnv + 40#64) 0#64 ⋆ Eq (bC.At pCtx)))))) m0 := h0
     have h2 := sep_mono (P' := region pEnv 40) (fun _ hx => ⟨bE, lE, hx.symm⟩)
       (sep_cast h1 (by ac_rfl) : (Eq (bE.At pEnv) ⋆ (LeanObjHdr.bytesRep.atPtr pS hdrS ⋆
-        cell64 (pS + 8#64) 1#64 ⋆ cell64 (pS + 16#64) edS ⋆ Eq (bC.At pCtx))) m0)
+        cell64 (pS + 8#64) 1#64 ⋆ cell64 (pS + 16#64) edS ⋆ cell64 (pEnv + 40#64) 0#64 ⋆
+        Eq (bC.At pCtx))) m0)
     have h3 := sep_mono (P' := region pCtx 80) (fun _ hx => ⟨bC, lC, hx.symm⟩)
       (sep_cast h2 (by ac_rfl) : (Eq (bC.At pCtx) ⋆ (LeanObjHdr.bytesRep.atPtr pS hdrS ⋆
-        cell64 (pS + 8#64) 1#64 ⋆ cell64 (pS + 16#64) edS ⋆ region pEnv 40)) m0)
+        cell64 (pS + 8#64) 1#64 ⋆ cell64 (pS + 16#64) edS ⋆ region pEnv 40 ⋆
+        cell64 (pEnv + 40#64) 0#64)) m0)
     sep_ac h3
   let FSort := LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ cell64 (pS + 8#64) 1#64 ⋆
     cell64 (pS + 16#64) edS
   apply lk_expr_is_ground_sound
   dsimp only [lkExprIsGroundSpec, lkExprDataSpec]
-  refine ⟨hdrS, edS, cell64 (pS + 8#64) 1#64 ⋆ region pEnv 40 ⋆ region pCtx 80, ?_, ?_⟩
+  refine ⟨hdrS, edS, cell64 (pS + 8#64) 1#64 ⋆ region pEnv 40 ⋆ cell64 (pEnv + 40#64) 0#64 ⋆
+    region pCtx 80, ?_, ?_⟩
   · change (LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ cell64 (pS + 16#64) edS ⋆ _) m0; sep_ac hm0
   · refine ⟨by decide, ?_⟩
     apply lk_is_prop_sort_sound
     refine ⟨by decide, hdrS, cell64 (pS + 8#64) 1#64 ⋆ cell64 (pS + 16#64) edS ⋆
-      region pEnv 40 ⋆ region pCtx 80, by sep_ac hm0, ?_⟩
+      region pEnv 40 ⋆ cell64 (pEnv + 40#64) 0#64 ⋆ region pCtx 80, by sep_ac hm0, ?_⟩
     rw [ite_eq_left (by decide : hdrS.tag = 3#8)]
     refine ⟨1#64, LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ cell64 (pS + 16#64) edS ⋆
-      region pEnv 40 ⋆ region pCtx 80, ?_, by decide, ?_⟩
+      region pEnv 40 ⋆ cell64 (pEnv + 40#64) 0#64 ⋆ region pCtx 80, ?_, by decide, ?_⟩
     · change (cell64 (pS + 8#64) 1#64 ⋆
         (LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ cell64 (pS + 16#64) edS ⋆
-         region pEnv 40 ⋆ region pCtx 80)) m0
+         region pEnv 40 ⋆ cell64 (pEnv + 40#64) 0#64 ⋆ region pCtx 80)) m0
       sep_ac hm0
     apply lk_env_init_sound
-    refine ⟨FSort ⋆ region pCtx 80, ?_, fun m3 hm3 => ?_⟩
-    · change (region pEnv 40 ⋆ (FSort ⋆ region pCtx 80)) m0
+    refine ⟨0#64, FSort ⋆ region pCtx 80, ?_, fun m3 hm3 => ?_⟩
+    · change (region pEnv 40 ⋆ cell64 (pEnv + 40#64) 0#64 ⋆ (FSort ⋆ region pCtx 80)) m0
       dsimp only [FSort]; sep_ac hm0
     unfold lkEnvStructMem at hm3
-    change (cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆ cell64 (pEnv + 16#64) 0#64 ⋆
-      cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 32#64) 0#32 ⋆
-      cell (t := i32) (pEnv + 36#64) 2#32 ⋆ (FSort ⋆ region pCtx 80)) m3 at hm3
+    let FSortV := cell64 (pEnv + 40#64) 0#64 ⋆ FSort
+    have hm3 : (cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆ cell64 (pEnv + 16#64) 0#64 ⋆
+        cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 32#64) 0#32 ⋆
+        cell (t := i32) (pEnv + 36#64) 2#32 ⋆ (FSortV ⋆ region pCtx 80)) m3 := by
+      dsimp only [FSortV]; sep_ac hm3
     let FEnvRest := cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆ cell64 (pEnv + 16#64) 0#64 ⋆
-      cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 36#64) 2#32 ⋆ FSort ⋆ region pCtx 80
+      cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 36#64) 2#32 ⋆ FSortV ⋆ region pCtx 80
     apply lk_env_mark_quot_init_sound
     refine ⟨0#32, FEnvRest, ?_, fun m4 hm4 => ?_⟩
     · change (cell (t := i32) (pEnv + 32#64) 0#32 ⋆ FEnvRest) m3
@@ -984,14 +996,14 @@ theorem nv_lk_env_and_whnf_cache :
     · change (cell (t := i32) (pEnv + 32#64) 1#32 ⋆ FEnvRest) m4
       exact hm4
     let FEnvNoTL := cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆ cell64 (pEnv + 16#64) 0#64 ⋆
-      cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 32#64) 1#32 ⋆ FSort ⋆ region pCtx 80
+      cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 32#64) 1#32 ⋆ FSortV ⋆ region pCtx 80
     apply lk_env_trust_level_sound
     refine ⟨2#32, FEnvNoTL, ?_, rfl, ?_⟩
     · change (cell (t := i32) (pEnv + 36#64) 2#32 ⋆ FEnvNoTL) m4
       dsimp only [FEnvNoTL, FEnvRest] at hm4 ⊢; sep_ac hm4
     let FEnvAll := cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆ cell64 (pEnv + 16#64) 0#64 ⋆
       cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 32#64) 1#32 ⋆
-      cell (t := i32) (pEnv + 36#64) 2#32 ⋆ FSort
+      cell (t := i32) (pEnv + 36#64) 2#32 ⋆ FSortV
     apply lk_whnf_ctx_init_sound
     refine ⟨FEnvAll, ?_, fun m7 hm7 => ?_⟩
     · change (region pCtx 80 ⋆ FEnvAll) m4
@@ -1012,10 +1024,10 @@ theorem nv_lk_env_and_whnf_cache :
     refine ⟨hdrS, edS, ⟨cell64 (pS + 8#64) 1#64 ⋆
       cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆ cell64 (pEnv + 16#64) 0#64 ⋆
       cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 32#64) 1#32 ⋆
-      cell (t := i32) (pEnv + 36#64) 2#32 ⋆
+      cell (t := i32) (pEnv + 36#64) 2#32 ⋆ cell64 (pEnv + 40#64) 0#64 ⋆
       lkWhnfCacheMem (pCtx + 8#64) 0#64 0#64 0#64 ⋆ FCtxRest, ?_⟩, ?_⟩
     · change (LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ cell64 (pS + 16#64) edS ⋆ _) m7
-      dsimp only [FCtxRest, FEnvAll, FSort] at hm7 ⊢; sep_ac hm7
+      dsimp only [FCtxRest, FEnvAll, FSortV, FSort] at hm7 ⊢; sep_ac hm7
     · rw [ite_eq_right (by decide : lkDataIsGround edS ≠ false)]
       refine ⟨0#64, 0#64, 0#64, FEnvAll ⋆ FCtxRest, ?_⟩
       rw [ite_eq_left (Or.inl rfl)]
