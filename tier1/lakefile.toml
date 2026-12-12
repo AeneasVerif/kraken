@@ -86,6 +86,10 @@ roots = ["Tier1.Host.NumOptX64"]
 name = "Tier1HostNumOptL0X64"
 roots = ["Tier1.Host.NumOptL0X64"]
 
+[[lean_lib]]
+name = "Tier1HostNumOptL0CardX64"
+roots = ["Tier1.Host.NumOptL0CardX64"]
+
 # Optional zero-TCB Vulkan GPU Stage-1 proposal backend (`dlopen("libvulkan.so.1")`, zero SDK dep).
 [[lean_lib]]
 name = "Tier1GpuNumOpt"
@@ -208,6 +212,7 @@ roots = [
   "Examples.NativeLimbsX64",
   "Examples.NativeNumOptX64",
   "Examples.NativeNumOptL0X64",
+  "Examples.NativeNumOptL0CardX64",
 ]
 
 [[lean_lib]]

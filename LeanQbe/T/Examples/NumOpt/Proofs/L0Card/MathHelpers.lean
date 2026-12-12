@@ -1,0 +1,1402 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
+import LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
+import Init.Grind
+meta import LeanQbe.T.Native.Std3Guard
+
+/-!
+# `NumOpt.Proofs.L0Card.MathHelpers`: Pure `UnifiedProb` `ℓ₀`-Card / Top-`M` / Path Lemmas
+
+Pure (`<= std3`, zero C0 stepping) math, duality, simultaneous screening, Top-`M` pool invariant,
+Rashomon optimality, cardinality path, and sizing lemmas shared across `Proofs/L0Card/*` and
+`L0CardProc`:
+1. `unifiedL0_penCoord_zero`, `unifiedL0_obj_of_unifiedObj`.
+2. `unifiedL0_card_weak_duality`, `unifiedL0_card_screen_fix0_sound`,
+   `unifiedL0_card_screen_fix1_sound` from `L0CardNodeDualCert`.
+3. `UnifiedTopMPoolValid` & `UnifiedL0TopMPoolInv` transitions (init, warm-pool insert/update,
+   infeasibility, zero-box conflict, collapse-0, exact collapse-1, prune, simultaneous screen,
+   close-leaf, branch, and empty-stack Rashomon global optimality + completeness!).
+4. `UnifiedL0CardOptAt` (`M = 1` specialization) & `UnifiedL0CardPathCertified` monotonicity.
+5. `decodePool` indexing & `bwenL0CardWorkBytes` sizing lemmas.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
+
+open LeanQbe.T LeanQbe.T.Examples.NumOpt.Spec
+open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
+open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
+
+/-! ## 1. Basic `UnifiedProb` `ℓ₀` Objective & `μ`-Shifted Weak Duality + Screening -/
+
+private theorem finSum_eq_one {k : Nat} (hk : k = 1) (f : Fin k → Rat) :
+    finSum f = f ⟨0, by omega⟩ := by
+  subst hk; unfold finSum
+  change (0 : Rat) + f ⟨0, by decide⟩ = f ⟨0, by decide⟩
+  grind
+
+public theorem unifiedL0_penCoord_zero (P : UnifiedProb) (j : Fin P.p) : P.penCoord j 0 = 0 := by
+  unfold UnifiedProb.penCoord ratPosPart ratNegPart ratSq
+  simp; grind
+
+public theorem unifiedL0_dot_matVec (P : UnifiedProb) (β : RVec P.p) (θ : RVec P.n) :
+    dot (P.matVec β) θ = finSum (fun j : Fin P.p => β j * P.xtVec θ j) := by
+  unfold dot UnifiedProb.matVec UnifiedProb.xtVec UnifiedProb.col
+  have h1 : finSum (fun i : Fin P.n => finSum (fun j : Fin P.p => P.X i j * β j) * θ i) =
+      finSum (fun i : Fin P.n => finSum (fun j : Fin P.p => P.X i j * β j * θ i)) := by
+    refine finSum_congr fun i => ?_
+    have hmul : finSum (fun j : Fin P.p => P.X i j * β j) * θ i =
+        θ i * finSum (fun j : Fin P.p => P.X i j * β j) := by grind
+    rw [hmul, ← finSum_mul_left]
+    exact finSum_congr fun j => by grind
+  rw [h1, finSum_swap]
+  refine finSum_congr fun j => ?_
+  unfold dot
+  rw [← finSum_mul_left]
+  exact finSum_congr fun i => by grind
+
+public theorem unifiedL0_obj_of_unifiedObj {P : UnifiedProb} {lam0 : RVec P.p}
+    (hval : L0CardValidProb P lam0) (β : RVec P.p) (s : Fin P.effNg → Rat) :
+    unifiedL0Obj P lam0 β =
+      P.unifiedObj β s + finSum (fun j : Fin P.p => if β j = 0 then 0 else lam0 j) := by
+  rcases hval with ⟨hng, hkind, _, _⟩
+  unfold unifiedL0Obj UnifiedProb.unifiedObj
+  have heff : P.effNg = 1 := by unfold UnifiedProb.effNg; simp [hng]
+  have hblk : finSum (fun g : Fin P.effNg => P.blockPen g β (s g)) =
+      finSum (fun j : Fin P.p => P.penCoord j (β j)) := by
+    rw [finSum_eq_one heff]
+    unfold UnifiedProb.blockPen
+    rw [hkind ⟨0, by omega⟩]
+    have hg0 : P.g0 ⟨0, by omega⟩ = 0 := P.hgPtr0
+    have hg1 : P.g1 ⟨0, by omega⟩ = P.p := by
+      unfold UnifiedProb.g1
+      have hlast := P.hgPtrLast
+      have heq : (⟨0, by omega⟩ : Fin P.effNg).succ =
+          ⟨if P.ng == 0 then 1 else P.ng, Nat.lt_succ_self _⟩ := by
+        apply Fin.ext; simp [hng]
+      rw [heq]; exact hlast
+    rw [hg0, hg1]
+    unfold rangeSum
+    exact finSum_congr fun j => by
+      have hj : 0 ≤ j.val ∧ j.val < P.p := ⟨Nat.zero_le _, j.isLt⟩
+      simp [hj]
+  rw [hblk, finSum_add]; grind
+
+private theorem uCardSlack_nonneg {P : UnifiedProb} {lam0 : RVec P.p}
+    {assign : Fin P.p → NodeState} {β : RVec P.p} {θ : RVec P.n} {μ : Rat} {C : Fin P.p → Rat}
+    (hC : ∀ j : Fin P.p, assign j ≠ .fixed0 →
+      ∀ z : Rat, loSat (P.lo j) z → hiSat (P.hi j) z → P.xtVec θ j * z ≤ P.penCoord j z + C j)
+    (hβ : P.BoxFeas β) (hcons : Consistent assign β) (j : Fin P.p) :
+    0 ≤ (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j) -
+        (if assign j = .fixed1 then lam0 j else 0) +
+        (match assign j with
+         | .fixed0 => 0
+         | .fixed1 => C j
+         | .undec => max 0 (C j - lam0 j - μ)) +
+        (if assign j = .undec ∧ β j ≠ 0 then μ else 0) -
+        β j * P.xtVec θ j := by
+  cases ha : assign j with
+  | fixed0 =>
+    have hz : β j = 0 := (hcons j).1 ha
+    rw [hz, unifiedL0_penCoord_zero P j]; simp; grind
+  | fixed1 =>
+    have hnz : β j ≠ 0 := (hcons j).2 ha
+    have hcj := hC j (by rw [ha]; intro h; cases h) (β j) (hβ j).1 (hβ j).2
+    simp only [hnz, ↓reduceIte]; grind
+  | undec =>
+    by_cases hz : β j = 0
+    · rw [hz, unifiedL0_penCoord_zero P j]
+      simp only [↓reduceIte]
+      have hm := L0BwenProb.rat_max_ge_left 0 (C j - lam0 j - μ)
+      grind
+    · have hcj := hC j (by rw [ha]; intro h; cases h) (β j) (hβ j).1 (hβ j).2
+      simp only [hz, ↓reduceIte]
+      have hm := L0BwenProb.rat_max_ge_right 0 (C j - lam0 j - μ)
+      grind
+
+private theorem unifiedL0_card_gap_ge {P : UnifiedProb} {lam0 : RVec P.p}
+    {assign : Fin P.p → NodeState} {K : Nat} {θ : RVec P.n} {μ D_lo : Rat} {C : Fin P.p → Rat}
+    (hcert : L0CardNodeDualCert P lam0 assign K θ μ D_lo C)
+    {β : RVec P.p} (_hβ : P.BoxFeas β) (hcons : Consistent assign β) (hcard : supportCount β ≤ K) :
+    finSum (fun j : Fin P.p =>
+      (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j) -
+      (if assign j = .fixed1 then lam0 j else 0) +
+      (match assign j with
+       | .fixed0 => 0
+       | .fixed1 => C j
+       | .undec => max 0 (C j - lam0 j - μ)) +
+      (if assign j = .undec ∧ β j ≠ 0 then μ else 0) -
+      β j * P.xtVec θ j) ≤ unifiedL0Obj P lam0 β - D_lo := by
+  rcases hcert with ⟨hC, hμ, _, hD⟩
+  unfold unifiedL0Obj
+  have hsq : (1 / 2) * normSq (P.res β) - (dot P.y θ - (1 / 2) * normSq θ) =
+      (1 / 2) * normSq (vecSub (P.res β) θ) - dot (P.matVec β) θ := by
+    have hdot : dot (P.res β) θ = dot P.y θ - dot (P.matVec β) θ := by
+      unfold dot UnifiedProb.res vecSub
+      rw [← finSum_sub]
+      exact finSum_congr fun i => by grind
+    have hns : normSq (vecSub (P.res β) θ) =
+        normSq (P.res β) - 2 * dot (P.res β) θ + normSq θ := by
+      unfold normSq dot vecSub ratSq
+      have h1 : finSum (fun i => (P.res β i - θ i) * (P.res β i - θ i)) =
+          finSum (fun i => P.res β i * P.res β i + ((-2) * (P.res β i * θ i) + θ i * θ i)) :=
+        finSum_congr fun i => by grind
+      rw [h1, finSum_add, finSum_add, finSum_mul_left]; grind
+    rw [hns, hdot]; grind
+  rw [unifiedL0_dot_matVec P β θ] at hsq
+  have hfit_nn : 0 ≤ (1 / 2) * normSq (vecSub (P.res β) θ) :=
+    Rat.mul_nonneg (rat_div_nonneg (by decide) (by decide)) (normSq_nonneg _)
+  have hmu_sum : finSum (fun j => if assign j = .undec ∧ β j ≠ 0 then μ else 0) =
+      (undecActiveCount assign β : Rat) * μ := by
+    unfold undecActiveCount
+    rw [← finSum_ite_bool_const _ μ]
+    refine finSum_congr fun j => ?_
+    cases assign j <;> by_cases h0 : β j = 0 <;> simp [h0]
+  have hcnt := consistent_supportCount_decomp hcons
+  have hle_rat : (undecActiveCount assign β : Rat) ≤ ((K - nodeFixed1Count assign : Nat) : Rat) :=
+    Rat.natCast_le_natCast.mpr (by omega)
+  have hmu_nn : 0 ≤ (((K - nodeFixed1Count assign : Nat) : Rat) -
+      (undecActiveCount assign β : Rat)) * μ :=
+    Rat.mul_nonneg (by grind) hμ
+  have hslack : finSum (fun j : Fin P.p =>
+      (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j) -
+      (if assign j = .fixed1 then lam0 j else 0) +
+      (match assign j with
+       | .fixed0 => 0
+       | .fixed1 => C j
+       | .undec => max 0 (C j - lam0 j - μ)) +
+      (if assign j = .undec ∧ β j ≠ 0 then μ else 0) -
+      β j * P.xtVec θ j) =
+      finSum (fun j : Fin P.p => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) -
+      finSum (fun j : Fin P.p => if assign j = .fixed1 then lam0 j else 0) +
+      finSum (fun j : Fin P.p => match assign j with
+        | .fixed0 => 0 | .fixed1 => C j | .undec => max 0 (C j - lam0 j - μ)) +
+      (undecActiveCount assign β : Rat) * μ -
+      finSum (fun j : Fin P.p => β j * P.xtVec θ j) := by
+    rw [← hmu_sum, ← finSum_sub, ← finSum_add, ← finSum_add, ← finSum_sub]
+  rw [hslack]
+  have hD' : D_lo ≤ (dot P.y θ - (1 / 2) * normSq θ) -
+      ((K - nodeFixed1Count assign : Nat) : Rat) * μ +
+      finSum (fun j : Fin P.p => if assign j = .fixed1 then lam0 j else 0) -
+      finSum (fun j : Fin P.p => match assign j with
+        | .fixed0 => 0 | .fixed1 => C j | .undec => max 0 (C j - lam0 j - μ)) := hD
+  clear hC _hβ hcons hcard hcnt hle_rat hD hslack hmu_sum
+  generalize finSum (fun j : Fin P.p => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) = s1
+  generalize finSum (fun j : Fin P.p => if assign j = .fixed1 then lam0 j else 0) = s2 at hD' ⊢
+  generalize finSum (fun j : Fin P.p => match assign j with
+    | .fixed0 => 0 | .fixed1 => C j | .undec => max 0 (C j - lam0 j - μ)) = s3 at hD' ⊢
+  generalize finSum (fun j : Fin P.p => β j * P.xtVec θ j) = s4 at hsq ⊢
+  generalize ((K - nodeFixed1Count assign : Nat) : Rat) = kr at hD' hmu_nn
+  generalize (undecActiveCount assign β : Rat) = ua at hmu_nn ⊢
+  generalize (1 / 2 : Rat) * normSq (P.res β) = fitB at hsq ⊢
+  generalize dot P.y θ - (1 / 2 : Rat) * normSq θ = fitT at hsq hD'
+  generalize (1 / 2 : Rat) * normSq (vecSub (P.res β) θ) = fitD at hsq hfit_nn
+  grind
+
+/-- **`μ`-Shifted Cardinality Weak Duality on `UnifiedProb` (`<= std3`):**
+For any box-feasible `β` consistent with `assign` and `‖β‖₀ ≤ K`, `D_lo ≤ unifiedL0Obj P lam0 β`. -/
+public theorem unifiedL0_card_weak_duality {P : UnifiedProb} {lam0 : RVec P.p}
+    {assign : Fin P.p → NodeState} {K : Nat} {θ : RVec P.n} {μ D_lo : Rat} {C : Fin P.p → Rat}
+    (hcert : L0CardNodeDualCert P lam0 assign K θ μ D_lo C)
+    {β : RVec P.p} (hβ : P.BoxFeas β) (hcons : Consistent assign β) (hcard : supportCount β ≤ K) :
+    D_lo ≤ unifiedL0Obj P lam0 β := by
+  have hge := unifiedL0_card_gap_ge hcert hβ hcons hcard
+  have hnn := finSum_nonneg fun j => uCardSlack_nonneg (lam0 := lam0) (μ := μ) hcert.1 hβ hcons j
+  grind
+
+/-- **Strengthened `FIXED0` Screening on `UnifiedProb` (`<= std3`, works even at `lam0 = 0`!):**
+If `assign j = .undec` and `C j + G < lam0 j + μ` with `U - D_lo ≤ G`, then `β j = 0`. -/
+public theorem unifiedL0_card_screen_fix0_sound {P : UnifiedProb} {lam0 : RVec P.p}
+    {assign : Fin P.p → NodeState} {K : Nat} {θ : RVec P.n} {μ D_lo U G : Rat} {C : Fin P.p → Rat}
+    (hcert : L0CardNodeDualCert P lam0 assign K θ μ D_lo C)
+    {β : RVec P.p} (hβ : P.BoxFeas β) (hcons : Consistent assign β) (hcard : supportCount β ≤ K)
+    (hU : unifiedL0Obj P lam0 β ≤ U) (hG : U - D_lo ≤ G)
+    (j : Fin P.p) (hundec : assign j = .undec)
+    (hscr : C j + G < lam0 j + μ) : β j = 0 := by
+  have hge := unifiedL0_card_gap_ge hcert hβ hcons hcard
+  have hterm := finSum_le_of_nonneg_single
+    (uCardSlack_nonneg (lam0 := lam0) (μ := μ) hcert.1 hβ hcons) j
+  have hΔ : (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j) -
+      (if assign j = .fixed1 then lam0 j else 0) +
+      (match assign j with
+       | .fixed0 => 0
+       | .fixed1 => C j
+       | .undec => max 0 (C j - lam0 j - μ)) +
+      (if assign j = .undec ∧ β j ≠ 0 then μ else 0) -
+      β j * P.xtVec θ j ≤ G := by grind
+  by_cases h0 : β j = 0
+  · exact h0
+  · exfalso
+    rw [hundec] at hΔ
+    simp only [h0, ↓reduceIte] at hΔ
+    have hcj := hcert.1 j (by rw [hundec]; intro h; cases h) (β j) (hβ j).1 (hβ j).2
+    have hmax := L0BwenProb.rat_max_ge_left 0 (C j - lam0 j - μ)
+    grind
+
+/-- **Strengthened `FIXED1` Screening on `UnifiedProb` (`<= std3`):**
+Using the exact same `C` from `L0CardNodeDualCert`, if `assign j = .undec` and
+`lam0 j + μ + G < C j` with `U - D_lo ≤ G`, then `β j ≠ 0`! -/
+public theorem unifiedL0_card_screen_fix1_sound {P : UnifiedProb} {lam0 : RVec P.p}
+    {assign : Fin P.p → NodeState} {K : Nat} {θ : RVec P.n} {μ D_lo U G : Rat} {C : Fin P.p → Rat}
+    (hcert : L0CardNodeDualCert P lam0 assign K θ μ D_lo C)
+    {β : RVec P.p} (hβ : P.BoxFeas β) (hcons : Consistent assign β) (hcard : supportCount β ≤ K)
+    (hU : unifiedL0Obj P lam0 β ≤ U) (hG : U - D_lo ≤ G)
+    (j : Fin P.p) (hundec : assign j = .undec)
+    (hscr : lam0 j + μ + G < C j) : β j ≠ 0 := by
+  have hge := unifiedL0_card_gap_ge hcert hβ hcons hcard
+  have hterm := finSum_le_of_nonneg_single
+    (uCardSlack_nonneg (lam0 := lam0) (μ := μ) hcert.1 hβ hcons) j
+  have hΔ : (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j) -
+      (if assign j = .fixed1 then lam0 j else 0) +
+      (match assign j with
+       | .fixed0 => 0
+       | .fixed1 => C j
+       | .undec => max 0 (C j - lam0 j - μ)) +
+      (if assign j = .undec ∧ β j ≠ 0 then μ else 0) -
+      β j * P.xtVec θ j ≤ G := by grind
+  intro h0
+  rw [hundec, h0, unifiedL0_penCoord_zero P j] at hΔ
+  simp only [↓reduceIte] at hΔ
+  have hmax := L0BwenProb.rat_max_ge_right 0 (C j - lam0 j - μ)
+  grind
+
+/-! ## 2. `TopMPool` List Plumbing & `UnifiedL0TopMPoolInv` Transitions -/
+
+private theorem getD_mem_of_lt {α : Type} (l : List α) (d : α) {i : Nat} (hi : i < l.length) :
+    l.getD i d ∈ l := by
+  induction l generalizing i with
+  | nil => simp at hi
+  | cons a t ih =>
+    cases i with
+    | zero => exact List.mem_cons_self
+    | succ k =>
+      simp only [List.length_cons] at hi
+      exact List.mem_cons_of_mem a (ih (by omega))
+
+private theorem exists_getD_of_mem {α : Type} (l : List α) (d : α) {x : α} (hx : x ∈ l) :
+    ∃ i : Nat, i < l.length ∧ l.getD i d = x := by
+  induction l with
+  | nil => cases hx
+  | cons a t ih =>
+    simp only [List.mem_cons] at hx
+    rcases hx with rfl | ht
+    · exact ⟨0, by simp, rfl⟩
+    · rcases ih ht with ⟨k, hk, heq⟩
+      exact ⟨k + 1, by simp; omega, heq⟩
+
+private theorem getD_take_of_lt {α : Type} (l : List α) (d : α) {n i : Nat} (hi : i < n) :
+    (l.take n).getD i d = l.getD i d := by
+  induction l generalizing n i with
+  | nil => simp
+  | cons a t ih =>
+    cases n with
+    | zero => omega
+    | succ n =>
+      cases i with
+      | zero => rfl
+      | succ k => exact ih (by omega)
+
+private theorem pairwise_iff_getD {α : Type} (R : α → α → Prop) (l : List α) (d : α) :
+    l.Pairwise R ↔ ∀ a b : Nat, a < b → b < l.length → R (l.getD a d) (l.getD b d) := by
+  induction l with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.pairwise_cons, ih]
+    constructor
+    · intro ⟨hx, hxs⟩ a b hab hb
+      cases a with
+      | zero =>
+        cases b with
+        | zero => omega
+        | succ b' =>
+          simp only [List.length_cons] at hb
+          exact hx (xs.getD b' d) (getD_mem_of_lt xs d (by omega))
+      | succ a' =>
+        cases b with
+        | zero => omega
+        | succ b' =>
+          simp only [List.length_cons] at hb
+          exact hxs a' b' (by omega) (by omega)
+    · intro h
+      refine ⟨fun y hy => ?_, fun a b hab hb => h (a + 1) (b + 1) (by omega) (by simp; omega)⟩
+      rcases exists_getD_of_mem xs d hy with ⟨k, hk, rfl⟩
+      exact h 0 (k + 1) (Nat.zero_lt_succ k) (by simp; omega)
+
+private theorem pairwise_take {α : Type} {R : α → α → Prop} {l : List α}
+    (hp : l.Pairwise R) (n : Nat) : (l.take n).Pairwise R := by
+  induction l generalizing n with
+  | nil => simp
+  | cons x xs ih =>
+    cases n with
+    | zero => simp
+    | succ n =>
+      have hc := List.pairwise_cons.mp hp
+      rw [List.take_succ_cons, List.pairwise_cons]
+      exact ⟨fun y hy => hc.1 y (List.mem_of_mem_take hy), ih hc.2 n⟩
+
+private theorem insertSorted_length {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p)) :
+    (insertSorted e l).length = l.length + 1 := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    unfold insertSorted; split <;> simp [ih]
+
+private theorem insertSorted_mem {p : Nat} (e x : TopMEntry p) (l : List (TopMEntry p)) :
+    x ∈ insertSorted e l ↔ x = e ∨ x ∈ l := by
+  induction l with
+  | nil => simp [insertSorted]
+  | cons y ys ih =>
+    unfold insertSorted; split
+    · simp [List.mem_cons]
+    · simp only [List.mem_cons, ih]; grind
+
+private theorem insertSorted_sorted {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p))
+    (hs : l.Pairwise (fun x y => x.pHi ≤ y.pHi)) :
+    (insertSorted e l).Pairwise (fun x y => x.pHi ≤ y.pHi) := by
+  induction l with
+  | nil => simp [insertSorted]
+  | cons y ys ih =>
+    have hc := List.pairwise_cons.mp hs
+    unfold insertSorted
+    by_cases hle : e.pHi ≤ y.pHi
+    · simp only [hle, ↓reduceIte, List.pairwise_cons]
+      refine ⟨fun z hz => ?_, hc.1, hc.2⟩
+      simp only [List.mem_cons] at hz
+      rcases hz with rfl | hys
+      · exact hle
+      · have := hc.1 z hys; grind
+    · simp only [hle, ↓reduceIte, List.pairwise_cons]
+      refine ⟨fun z hz => ?_, ih hc.2⟩
+      rw [insertSorted_mem] at hz
+      rcases hz with rfl | hys
+      · grind
+      · exact hc.1 z hys
+
+private theorem insertSorted_distinct {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p))
+    (hd : l.Pairwise (fun x y => ¬ suppEq x.beta y.beta))
+    (hne : ∀ x ∈ l, ¬ suppEq e.beta x.beta) :
+    (insertSorted e l).Pairwise (fun x y => ¬ suppEq x.beta y.beta) := by
+  induction l with
+  | nil => simp [insertSorted]
+  | cons y ys ih =>
+    have hc := List.pairwise_cons.mp hd
+    unfold insertSorted; split
+    · rw [List.pairwise_cons]; exact ⟨hne, hd⟩
+    · rw [List.pairwise_cons]
+      refine ⟨fun z hz => ?_, ih hc.2 (fun x hx => hne x (List.mem_cons_of_mem y hx))⟩
+      rw [insertSorted_mem] at hz
+      rcases hz with rfl | hys
+      · intro h; exact hne y List.mem_cons_self (suppEq_symm h)
+      · exact hc.1 z hys
+
+private theorem insertSorted_take_exact {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p))
+    (hne : 0 < l.length)
+    (hle_last : e.pHi ≤ (l.getD (l.length - 1) (defaultTopMEntry p)).pHi) :
+    (insertSorted e l).take l.length = insertSorted e (l.take (l.length - 1)) := by
+  induction l with
+  | nil => simp at hne
+  | cons x xs ih =>
+    cases xs with
+    | nil =>
+      simp only [List.length_cons, List.length_nil, Nat.zero_add, Nat.sub_self, List.take_zero]
+        at hle_last ⊢
+      have hle' : e.pHi ≤ x.pHi := hle_last
+      unfold insertSorted; simp [hle']
+    | cons y ys =>
+      have hne_tail : 0 < (y :: ys).length := by simp
+      have hle_tail :
+          e.pHi ≤ ((y :: ys).getD ((y :: ys).length - 1) (defaultTopMEntry p)).pHi := by
+        simpa using hle_last
+      have iht := ih hne_tail hle_tail
+      have hlen : (x :: y :: ys).length = (y :: ys).length + 1 := rfl
+      have htake_sub : (x :: y :: ys).take ((x :: y :: ys).length - 1) =
+          x :: (y :: ys).take ((y :: ys).length - 1) := by
+        simp [List.take_succ_cons]
+      rw [htake_sub]
+      unfold insertSorted
+      by_cases hle : e.pHi ≤ x.pHi
+      · simp only [hle, ↓reduceIte, hlen, List.take_succ_cons]; rfl
+      · simp only [hle, ↓reduceIte, hlen, List.take_succ_cons]; rw [iht]
+
+private theorem removeAt_length {α : Type} (idx : Nat) (l : List α) (h : idx < l.length) :
+    (removeAt idx l).length + 1 = l.length := by
+  induction l generalizing idx with
+  | nil => simp at h
+  | cons x xs ih =>
+    cases idx with
+    | zero => simp [removeAt]
+    | succ k =>
+      simp only [List.length_cons] at h
+      have hk := ih k (by omega)
+      simp only [removeAt, List.length_cons]; omega
+
+private theorem removeAt_mem_subset {α : Type} {idx : Nat} {l : List α} {x : α}
+    (hx : x ∈ removeAt idx l) : x ∈ l := by
+  induction l generalizing idx with
+  | nil => simp [removeAt] at hx
+  | cons a t ih =>
+    cases idx with
+    | zero => exact List.mem_cons_of_mem a hx
+    | succ k =>
+      simp only [removeAt, List.mem_cons] at hx ⊢
+      rcases hx with rfl | ht
+      · exact Or.inl rfl
+      · exact Or.inr (ih ht)
+
+private theorem removeAt_pairwise {α : Type} {R : α → α → Prop} (idx : Nat) {l : List α}
+    (hp : l.Pairwise R) : (removeAt idx l).Pairwise R := by
+  induction l generalizing idx with
+  | nil => simp [removeAt]
+  | cons a t ih =>
+    have hc := List.pairwise_cons.mp hp
+    cases idx with
+    | zero => exact hc.2
+    | succ k =>
+      simp only [removeAt, List.pairwise_cons]
+      exact ⟨fun y hy => hc.1 y (removeAt_mem_subset hy), ih k hc.2⟩
+
+private theorem removeAt_mem_of_ne {α : Type} (l : List α) (d : α) {idx a : Nat}
+    (ha : a < l.length) (hne : a ≠ idx) : l.getD a d ∈ removeAt idx l := by
+  induction l generalizing idx a with
+  | nil => simp at ha
+  | cons x xs ih =>
+    cases idx with
+    | zero =>
+      cases a with
+      | zero => exact absurd rfl hne
+      | succ a' => simp only [List.length_cons] at ha; exact getD_mem_of_lt xs d (by omega)
+    | succ k =>
+      cases a with
+      | zero => exact List.mem_cons_self
+      | succ a' =>
+        simp only [List.length_cons] at ha
+        exact List.mem_cons_of_mem x (ih (by omega) (by omega))
+
+private theorem removeAt_not_suppEq {p : Nat} (l : List (TopMEntry p))
+    (hd : l.Pairwise (fun x y => ¬ suppEq x.beta y.beta))
+    {idx : Nat} (hidx : idx < l.length) {β : RVec p}
+    (hsame : suppEq β (l.getD idx (defaultTopMEntry p)).beta) :
+    ∀ x ∈ removeAt idx l, ¬ suppEq β x.beta := by
+  induction l generalizing idx with
+  | nil => simp at hidx
+  | cons a t ih =>
+    have hc := List.pairwise_cons.mp hd
+    cases idx with
+    | zero =>
+      intro x hx hEq
+      exact hc.1 x hx (suppEq_trans (suppEq_symm hsame) hEq)
+    | succ k =>
+      intro x hx
+      simp only [removeAt, List.mem_cons] at hx
+      simp only [List.length_cons] at hidx
+      rcases hx with rfl | ht
+      · intro hEq
+        have hmem := getD_mem_of_lt t (defaultTopMEntry p) (by omega : k < t.length)
+        exact hc.1 _ hmem (suppEq_trans (suppEq_symm hEq) hsame)
+      · exact ih hc.2 (by omega) hsame x ht
+
+private theorem unifiedTopMPoolValid_iff_pairwise {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p} :
+    UnifiedTopMPoolValid P lam0 mode M pool ↔
+      pool.len ≤ M ∧
+      (∀ e ∈ pool.entries, P.BoxFeas e.beta ∧ CardFeas mode e.beta ∧
+        unifiedL0Obj P lam0 e.beta ≤ e.pHi) ∧
+      pool.entries.Pairwise (fun x y => ¬ suppEq x.beta y.beta) ∧
+      pool.entries.Pairwise (fun x y => x.pHi ≤ y.pHi) := by
+  unfold UnifiedTopMPoolValid TopMPool.len TopMPool.beta TopMPool.pHi
+  rw [pairwise_iff_getD (fun x y : TopMEntry P.p => ¬ suppEq x.beta y.beta)
+        pool.entries (defaultTopMEntry P.p),
+      pairwise_iff_getD (fun x y : TopMEntry P.p => x.pHi ≤ y.pHi)
+        pool.entries (defaultTopMEntry P.p)]
+  constructor
+  · intro ⟨hlen, hfeas, hdist, hsort⟩
+    refine ⟨hlen, fun e he => ?_, fun a b hab hb => hdist a b (by omega) hb (by omega),
+      fun a b hab hb => hsort a b (by omega) hb⟩
+    rcases exists_getD_of_mem pool.entries (defaultTopMEntry P.p) he with ⟨a, ha, rfl⟩
+    exact hfeas a ha
+  · intro ⟨hlen, hfeas, hdist, hsort⟩
+    refine ⟨hlen, fun a ha => hfeas _ (getD_mem_of_lt pool.entries _ ha),
+      fun a b ha hb hne => ?_, fun a b hab hb => ?_⟩
+    · by_cases hlt : a < b
+      · exact hdist a b hlt hb
+      · intro heq; exact hdist b a (by omega) ha (suppEq_symm heq)
+    · by_cases heq : a = b
+      · subst heq; exact Rat.le_refl
+      · exact hsort a b (by omega) hb
+
+public theorem unifiedL0_topm_empty_valid (P : UnifiedProb) (lam0 : RVec P.p)
+    (mode : CardMode) (M : Nat) :
+    UnifiedTopMPoolValid P lam0 mode M TopMPool.empty := by
+  rw [unifiedTopMPoolValid_iff_pairwise]
+  exact ⟨Nat.zero_le M, fun _ h => (by cases h), List.Pairwise.nil, List.Pairwise.nil⟩
+
+public theorem unifiedL0_topm_init_of_valid {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol : Rat}
+    (hv : UnifiedTopMPoolValid P lam0 mode M pool) :
+    UnifiedL0TopMPoolInv P lam0 mode M pool tol [fun _ => .undec] :=
+  ⟨hv, fun β _ _ => Or.inr (Or.inl ⟨fun _ => .undec, by simp, consistent_all_undec β⟩)⟩
+
+public theorem unifiedL0_topm_valid_of_insert_distinct {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p}
+    (hv : UnifiedTopMPoolValid P lam0 mode M pool)
+    (e : TopMEntry P.p)
+    (he_feas : P.BoxFeas e.beta) (he_card : CardFeas mode e.beta)
+    (he_obj : unifiedL0Obj P lam0 e.beta ≤ e.pHi)
+    (hdist : ∀ a : Nat, a < pool.len → ¬ suppEq e.beta (pool.beta a)) :
+    UnifiedTopMPoolValid P lam0 mode M (poolInsertDistinct M pool e) := by
+  rw [unifiedTopMPoolValid_iff_pairwise] at hv ⊢
+  rcases hv with ⟨_, hfeas_all, hpw_dist, hpw_sort⟩
+  have hne_all : ∀ x ∈ pool.entries, ¬ suppEq e.beta x.beta := by
+    intro x hx
+    rcases exists_getD_of_mem pool.entries (defaultTopMEntry P.p) hx with ⟨a, ha, rfl⟩
+    exact hdist a ha
+  refine ⟨List.length_take_le M _, fun x hx => ?_,
+    pairwise_take (insertSorted_distinct e pool.entries hpw_dist hne_all) M,
+    pairwise_take (insertSorted_sorted e pool.entries hpw_sort) M⟩
+  have hmem := List.mem_of_mem_take hx
+  rw [insertSorted_mem] at hmem
+  rcases hmem with rfl | hold
+  · exact ⟨he_feas, he_card, he_obj⟩
+  · exact hfeas_all x hold
+
+public theorem unifiedL0_topm_valid_of_update_same_supp {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p}
+    (hv : UnifiedTopMPoolValid P lam0 mode M pool)
+    (idx : Nat) (hidx : idx < pool.len) (e : TopMEntry P.p)
+    (he_feas : P.BoxFeas e.beta) (he_card : CardFeas mode e.beta)
+    (he_obj : unifiedL0Obj P lam0 e.beta ≤ e.pHi)
+    (hsame : suppEq e.beta (pool.beta idx)) :
+    UnifiedTopMPoolValid P lam0 mode M (poolUpdateSameSupp pool idx e) := by
+  rw [unifiedTopMPoolValid_iff_pairwise] at hv ⊢
+  rcases hv with ⟨hlen, hfeas_all, hpw_dist, hpw_sort⟩
+  have hlen_upd : (poolUpdateSameSupp pool idx e).len = pool.len := by
+    unfold poolUpdateSameSupp TopMPool.len
+    rw [insertSorted_length]
+    have hr := removeAt_length idx pool.entries hidx; omega
+  refine ⟨by omega, fun x hx => ?_,
+    insertSorted_distinct e _ (removeAt_pairwise idx hpw_dist)
+      (removeAt_not_suppEq pool.entries hpw_dist hidx hsame),
+    insertSorted_sorted e _ (removeAt_pairwise idx hpw_sort)⟩
+  unfold poolUpdateSameSupp at hx
+  rw [insertSorted_mem] at hx
+  rcases hx with rfl | hrem
+  · exact ⟨he_feas, he_card, he_obj⟩
+  · exact hfeas_all x (removeAt_mem_subset hrem)
+
+public theorem unifiedL0_topm_insert_distinct {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol : Rat}
+    {stack : List (Fin P.p → NodeState)}
+    (hinv : UnifiedL0TopMPoolInv P lam0 mode M pool tol stack)
+    (e : TopMEntry P.p)
+    (he_feas : P.BoxFeas e.beta) (he_card : CardFeas mode e.beta)
+    (he_obj : unifiedL0Obj P lam0 e.beta ≤ e.pHi)
+    (hdist : ∀ a : Nat, a < pool.len → ¬ suppEq e.beta (pool.beta a))
+    (hfit : pool.len < M ∨ (pool.len = M ∧ 0 < M ∧ e.pHi ≤ pool.pHi (M - 1))) :
+    UnifiedL0TopMPoolInv P lam0 mode M (poolInsertDistinct M pool e) tol stack := by
+  have hv_new := unifiedL0_topm_valid_of_insert_distinct hinv.1 e he_feas he_card he_obj hdist
+  refine ⟨hv_new, fun β hβ hmode => ?_⟩
+  rcases hfit with hlt | ⟨hfull, hMpos, hle_last⟩
+  · have htake_eq : (insertSorted e pool.entries).take M = insertSorted e pool.entries := by
+      apply List.take_of_length_le
+      rw [insertSorted_length]; unfold TopMPool.len at hlt; omega
+    rcases hinv.2 β hβ hmode with ⟨a, ha, hsupp, hgap⟩ | hopen | ⟨hfull', _, _⟩
+    · have hmem :
+          pool.entries.getD a (defaultTopMEntry P.p) ∈ (poolInsertDistinct M pool e).entries := by
+        unfold poolInsertDistinct; rw [htake_eq, insertSorted_mem]
+        exact Or.inr (getD_mem_of_lt pool.entries _ ha)
+      rcases exists_getD_of_mem (poolInsertDistinct M pool e).entries (defaultTopMEntry P.p) hmem
+        with ⟨a', ha', heq⟩
+      refine Or.inl ⟨a', ha', ?_, ?_⟩
+      · unfold TopMPool.beta; rw [heq]; exact hsupp
+      · unfold TopMPool.pHi; rw [heq]; exact hgap
+    · exact Or.inr (Or.inl hopen)
+    · omega
+  · have hM_eq : pool.entries.length = M := hfull
+    have hpos_len : 0 < pool.entries.length := by omega
+    have hle_last' : e.pHi ≤ (pool.entries.getD (pool.entries.length - 1)
+        (defaultTopMEntry P.p)).pHi := by rw [hM_eq]; exact hle_last
+    have hexact : (insertSorted e pool.entries).take M =
+        insertSorted e (pool.entries.take (M - 1)) := by
+      rw [← hM_eq]; exact insertSorted_take_exact e pool.entries hpos_len hle_last'
+    have hnew_len : (poolInsertDistinct M pool e).len = M := by
+      unfold poolInsertDistinct TopMPool.len
+      rw [hexact, insertSorted_length, List.length_take]; omega
+    have hnew_last_le : (poolInsertDistinct M pool e).pHi (M - 1) ≤ pool.pHi (M - 1) := by
+      let lastE := (poolInsertDistinct M pool e).entries.getD (M - 1) (defaultTopMEntry P.p)
+      have hmem : lastE ∈ insertSorted e (pool.entries.take (M - 1)) := by
+        have hm := getD_mem_of_lt (poolInsertDistinct M pool e).entries (defaultTopMEntry P.p)
+          (i := M - 1)
+          (by rw [show (poolInsertDistinct M pool e).entries.length = M from hnew_len]; omega)
+        change lastE ∈ (insertSorted e pool.entries).take M at hm
+        rwa [hexact] at hm
+      rw [insertSorted_mem] at hmem
+      change lastE.pHi ≤ pool.pHi (M - 1)
+      rcases hmem with heq | htake
+      · rw [heq]; exact hle_last
+      · rcases exists_getD_of_mem (pool.entries.take (M - 1)) (defaultTopMEntry P.p) htake
+          with ⟨k, hk, hkeq⟩
+        rw [List.length_take] at hk
+        have hklt : k < M - 1 := by omega
+        rw [getD_take_of_lt pool.entries (defaultTopMEntry P.p) hklt] at hkeq
+        rw [← hkeq]
+        exact hinv.1.2.2.2 k (M - 1) (by omega) (by omega)
+    rcases hinv.2 β hβ hmode with ⟨a, ha, hsupp, hgap⟩ | hopen | ⟨_, _, hcut⟩
+    · by_cases hlast : a = M - 1
+      · subst hlast; exact Or.inr (Or.inr ⟨hnew_len, hMpos, by grind⟩)
+      · have halt : a < M - 1 := by omega
+        have hmem_take :
+            pool.entries.getD a (defaultTopMEntry P.p) ∈ pool.entries.take (M - 1) := by
+          rw [← getD_take_of_lt pool.entries (defaultTopMEntry P.p) halt]
+          apply getD_mem_of_lt; rw [List.length_take]; omega
+        have hmem : pool.entries.getD a (defaultTopMEntry P.p) ∈
+            (poolInsertDistinct M pool e).entries := by
+          unfold poolInsertDistinct; rw [hexact, insertSorted_mem]; exact Or.inr hmem_take
+        rcases exists_getD_of_mem (poolInsertDistinct M pool e).entries (defaultTopMEntry P.p) hmem
+          with ⟨a', ha', heq⟩
+        refine Or.inl ⟨a', ha', ?_, ?_⟩
+        · unfold TopMPool.beta; rw [heq]; exact hsupp
+        · unfold TopMPool.pHi; rw [heq]; exact hgap
+    · exact Or.inr (Or.inl hopen)
+    · exact Or.inr (Or.inr ⟨hnew_len, hMpos, by grind⟩)
+
+public theorem unifiedL0_topm_update_same_supp {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol : Rat}
+    {stack : List (Fin P.p → NodeState)}
+    (hinv : UnifiedL0TopMPoolInv P lam0 mode M pool tol stack)
+    (idx : Nat) (hidx : idx < pool.len) (e : TopMEntry P.p)
+    (he_feas : P.BoxFeas e.beta) (he_card : CardFeas mode e.beta)
+    (he_obj : unifiedL0Obj P lam0 e.beta ≤ e.pHi)
+    (hsame : suppEq e.beta (pool.beta idx))
+    (hle : e.pHi ≤ pool.pHi idx) :
+    UnifiedL0TopMPoolInv P lam0 mode M (poolUpdateSameSupp pool idx e) tol stack := by
+  have hv_new :=
+    unifiedL0_topm_valid_of_update_same_supp hinv.1 idx hidx e he_feas he_card he_obj hsame
+  have hlen_upd : (poolUpdateSameSupp pool idx e).len = pool.len := by
+    unfold poolUpdateSameSupp TopMPool.len
+    rw [insertSorted_length]
+    have hr := removeAt_length idx pool.entries hidx; omega
+  refine ⟨hv_new, fun β hβ hmode => ?_⟩
+  rcases hinv.2 β hβ hmode with ⟨a, ha, hsupp, hgap⟩ | hopen | ⟨hfull, hMpos, hcut⟩
+  · by_cases haeq : a = idx
+    · subst haeq
+      have he_mem : e ∈ (poolUpdateSameSupp pool a e).entries := by
+        unfold poolUpdateSameSupp; rw [insertSorted_mem]; exact Or.inl rfl
+      rcases exists_getD_of_mem (poolUpdateSameSupp pool a e).entries (defaultTopMEntry P.p) he_mem
+        with ⟨a', ha', hget⟩
+      refine Or.inl ⟨a', ha', ?_, ?_⟩
+      · unfold TopMPool.beta; rw [hget]; exact suppEq_trans hsupp (suppEq_symm hsame)
+      · unfold TopMPool.pHi; rw [hget]; grind
+    · have hmem : pool.entries.getD a (defaultTopMEntry P.p) ∈
+          (poolUpdateSameSupp pool idx e).entries := by
+        unfold poolUpdateSameSupp; rw [insertSorted_mem]
+        exact Or.inr (removeAt_mem_of_ne pool.entries _ ha haeq)
+      rcases exists_getD_of_mem (poolUpdateSameSupp pool idx e).entries (defaultTopMEntry P.p) hmem
+        with ⟨a', ha', hget⟩
+      refine Or.inl ⟨a', ha', ?_, ?_⟩
+      · unfold TopMPool.beta; rw [hget]; exact hsupp
+      · unfold TopMPool.pHi; rw [hget]; exact hgap
+  · exact Or.inr (Or.inl hopen)
+  · have hlast_le : (poolUpdateSameSupp pool idx e).pHi (M - 1) ≤ pool.pHi (M - 1) := by
+      let lastE := (poolUpdateSameSupp pool idx e).entries.getD (M - 1) (defaultTopMEntry P.p)
+      have hmem : lastE ∈ insertSorted e (removeAt idx pool.entries) :=
+        getD_mem_of_lt (poolUpdateSameSupp pool idx e).entries (defaultTopMEntry P.p)
+          (i := M - 1) (by change M - 1 < (poolUpdateSameSupp pool idx e).len; omega)
+      rw [insertSorted_mem] at hmem
+      change lastE.pHi ≤ pool.pHi (M - 1)
+      have hlenM : pool.entries.length = M := hfull
+      rcases hmem with heq | hrem
+      · rw [heq]
+        have hidx_le := hinv.1.2.2.2 idx (M - 1) (by omega) (by omega)
+        grind
+      · rcases exists_getD_of_mem pool.entries (defaultTopMEntry P.p) (removeAt_mem_subset hrem)
+          with ⟨k, hk, hkeq⟩
+        rw [← hkeq]
+        exact hinv.1.2.2.2 k (M - 1) (by omega) (by omega)
+    exact Or.inr (Or.inr ⟨by omega, hMpos, by grind⟩)
+
+public theorem unifiedL0_topm_prune {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol μ D_lo : Rat}
+    {θ : RVec P.n} {C : Fin P.p → Rat}
+    {ν : Fin P.p → NodeState} {rest : List (Fin P.p → NodeState)}
+    (hinv : UnifiedL0TopMPoolInv P lam0 mode M pool tol (ν :: rest))
+    (hMpos : 0 < M) (hfull : pool.len = M)
+    (hcert : L0CardNodeDualCert P lam0 ν mode.cap θ μ D_lo C)
+    (hprune : pool.pHi (M - 1) - D_lo ≤ tol) :
+    UnifiedL0TopMPoolInv P lam0 mode M pool tol rest := by
+  refine ⟨hinv.1, fun β hβ hmode => ?_⟩
+  rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
+  · exact Or.inl hpool
+  · simp only [List.mem_cons] at hb
+    rcases hb with rfl | hrest
+    · have hw := unifiedL0_card_weak_duality hcert hβ hcons (cardFeas_le_cap hmode)
+      exact Or.inr (Or.inr ⟨hfull, hMpos, by grind⟩)
+    · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
+  · exact Or.inr (Or.inr hcut)
+
+public theorem unifiedL0_topm_screen_partial {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol μ D_lo G : Rat}
+    {θ : RVec P.n} {C : Fin P.p → Rat}
+    {ν ν' : Fin P.p → NodeState} {rest : List (Fin P.p → NodeState)}
+    (hinv : UnifiedL0TopMPoolInv P lam0 mode M pool tol (ν :: rest))
+    (hMpos : 0 < M) (hfull : pool.len = M) (htol : 0 ≤ tol)
+    (hcert : L0CardNodeDualCert P lam0 ν mode.cap θ μ D_lo C)
+    (hG : pool.pHi (M - 1) - D_lo ≤ G)
+    (hstep : ∀ j : Fin P.p, ν' j = ν j ∨
+      (ν j = .undec ∧ ν' j = .fixed0 ∧ C j + G < lam0 j + μ) ∨
+      (ν j = .undec ∧ ν' j = .fixed1 ∧ lam0 j + μ + G < C j)) :
+    UnifiedL0TopMPoolInv P lam0 mode M pool tol (ν' :: rest) := by
+  refine ⟨hinv.1, fun β hβ hmode => ?_⟩
+  rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
+  · exact Or.inl hpool
+  · simp only [List.mem_cons] at hb
+    rcases hb with rfl | hrest
+    · by_cases hU : unifiedL0Obj P lam0 β ≤ pool.pHi (M - 1)
+      · refine Or.inr (Or.inl ⟨ν', by simp, fun j => ?_⟩)
+        rcases hstep j with heq | ⟨hu, hf0, hscr⟩ | ⟨hu, hf1, hscr⟩
+        · rw [heq]; exact hcons j
+        · rw [hf0]
+          exact ⟨fun _ => unifiedL0_card_screen_fix0_sound hcert hβ hcons
+            (cardFeas_le_cap hmode) hU hG j hu hscr, fun hf => (by cases hf)⟩
+        · rw [hf1]
+          exact ⟨fun hf => (by cases hf),
+            fun _ => unifiedL0_card_screen_fix1_sound hcert hβ hcons
+              (cardFeas_le_cap hmode) hU hG j hu hscr⟩
+      · exact Or.inr (Or.inr ⟨hfull, hMpos, by grind⟩)
+    · exact Or.inr (Or.inl ⟨b, List.mem_cons_of_mem _ hrest, hcons⟩)
+  · exact Or.inr (Or.inr hcut)
+
+public theorem unifiedL0_topm_branch {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol : Rat}
+    {ν : Fin P.p → NodeState} {rest : List (Fin P.p → NodeState)}
+    (hinv : UnifiedL0TopMPoolInv P lam0 mode M pool tol (ν :: rest)) (j : Fin P.p) :
+    UnifiedL0TopMPoolInv P lam0 mode M pool tol
+      (setAssign ν j .fixed0 :: setAssign ν j .fixed1 :: rest) ∧
+    UnifiedL0TopMPoolInv P lam0 mode M pool tol
+      (setAssign ν j .fixed1 :: setAssign ν j .fixed0 :: rest) := by
+  have mk : ∀ (s1 s2 : NodeState),
+      (∀ β : RVec P.p, Consistent ν β → Consistent (setAssign ν j s1) β ∨
+        Consistent (setAssign ν j s2) β) →
+      UnifiedL0TopMPoolInv P lam0 mode M pool tol
+        (setAssign ν j s1 :: setAssign ν j s2 :: rest) := by
+    intro s1 s2 hsp
+    refine ⟨hinv.1, fun β hβ hmode => ?_⟩
+    rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
+    · exact Or.inl hpool
+    · simp only [List.mem_cons] at hb
+      rcases hb with rfl | hrest
+      · rcases hsp β hcons with h1 | h2
+        · exact Or.inr (Or.inl ⟨setAssign b j s1, by simp, h1⟩)
+        · exact Or.inr (Or.inl ⟨setAssign b j s2, by simp, h2⟩)
+      · exact Or.inr (Or.inl ⟨b, by simp [hrest], hcons⟩)
+    · exact Or.inr (Or.inr hcut)
+  refine ⟨mk .fixed0 .fixed1 fun β hc => ?_, mk .fixed1 .fixed0 fun β hc => ?_⟩
+  · by_cases h0 : β j = 0
+    · exact Or.inl (consistent_setAssign_fixed0 hc h0)
+    · exact Or.inr (consistent_setAssign_fixed1 hc h0)
+  · by_cases h0 : β j = 0
+    · exact Or.inr (consistent_setAssign_fixed0 hc h0)
+    · exact Or.inl (consistent_setAssign_fixed1 hc h0)
+
+public theorem unifiedL0_topm_infeasible_gt {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol : Rat}
+    {ν : Fin P.p → NodeState} {rest : List (Fin P.p → NodeState)}
+    (hinv : UnifiedL0TopMPoolInv P lam0 mode M pool tol (ν :: rest))
+    (hgt : mode.cap < nodeFixed1Count ν) :
+    UnifiedL0TopMPoolInv P lam0 mode M pool tol rest := by
+  refine ⟨hinv.1, fun β hβ hmode => ?_⟩
+  rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
+  · exact Or.inl hpool
+  · simp only [List.mem_cons] at hb
+    rcases hb with rfl | hrest
+    · exact False.elim (l0_card_infeasible_gt hgt β hcons (cardFeas_le_cap hmode))
+    · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
+  · exact Or.inr (Or.inr hcut)
+
+public theorem unifiedL0_topm_exact_infeasible_lt {P : UnifiedProb} {lam0 : RVec P.p}
+    {q M : Nat} {pool : TopMPool P.p} {tol : Rat}
+    {ν : Fin P.p → NodeState} {rest : List (Fin P.p → NodeState)}
+    (hinv : UnifiedL0TopMPoolInv P lam0 (.exact q) M pool tol (ν :: rest))
+    (hlt : nodeFixed1Count ν + nodeUndecCount ν < q) :
+    UnifiedL0TopMPoolInv P lam0 (.exact q) M pool tol rest := by
+  refine ⟨hinv.1, fun β hβ hmode => ?_⟩
+  rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
+  · exact Or.inl hpool
+  · simp only [List.mem_cons] at hb
+    rcases hb with rfl | hrest
+    · exact False.elim (l0_card_exact_infeasible_lt hlt β hcons hmode)
+    · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
+  · exact Or.inr (Or.inr hcut)
+
+public theorem unifiedL0_topm_infeasible_zero_box {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol : Rat}
+    {ν : Fin P.p → NodeState} {rest : List (Fin P.p → NodeState)}
+    (hinv : UnifiedL0TopMPoolInv P lam0 mode M pool tol (ν :: rest))
+    (j : Fin P.p) (hf1 : ν j = .fixed1) (hlo : P.lo j = some 0) (hhi : P.hi j = some 0) :
+    UnifiedL0TopMPoolInv P lam0 mode M pool tol rest := by
+  refine ⟨hinv.1, fun β hβ hmode => ?_⟩
+  rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
+  · exact Or.inl hpool
+  · simp only [List.mem_cons] at hb
+    rcases hb with rfl | hrest
+    · have hnz := (hcons j).2 hf1
+      have ⟨h1, h2⟩ := hβ j
+      rw [hlo] at h1; rw [hhi] at h2
+      unfold loSat at h1; unfold hiSat at h2
+      exact False.elim (hnz (by grind))
+    · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
+  · exact Or.inr (Or.inr hcut)
+
+public theorem unifiedL0_topm_collapse {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol : Rat}
+    {ν : Fin P.p → NodeState} {rest : List (Fin P.p → NodeState)}
+    (hinv : UnifiedL0TopMPoolInv P lam0 mode M pool tol (ν :: rest))
+    (heq : nodeFixed1Count ν = mode.cap) :
+    UnifiedL0TopMPoolInv P lam0 mode M pool tol (collapseUndecTo0 ν :: rest) := by
+  refine ⟨hinv.1, fun β hβ hmode => ?_⟩
+  rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
+  · exact Or.inl hpool
+  · simp only [List.mem_cons] at hb
+    rcases hb with rfl | hrest
+    · exact Or.inr (Or.inl ⟨collapseUndecTo0 b, by simp,
+        (l0_card_collapse_eq heq hcons (cardFeas_le_cap hmode)).2⟩)
+    · exact Or.inr (Or.inl ⟨b, List.mem_cons_of_mem _ hrest, hcons⟩)
+  · exact Or.inr (Or.inr hcut)
+
+public theorem unifiedL0_topm_exact_collapse_to1 {P : UnifiedProb} {lam0 : RVec P.p}
+    {q M : Nat} {pool : TopMPool P.p} {tol : Rat}
+    {ν : Fin P.p → NodeState} {rest : List (Fin P.p → NodeState)}
+    (hinv : UnifiedL0TopMPoolInv P lam0 (.exact q) M pool tol (ν :: rest))
+    (heq : nodeFixed1Count ν + nodeUndecCount ν = q) :
+    UnifiedL0TopMPoolInv P lam0 (.exact q) M pool tol (collapseUndecTo1 ν :: rest) := by
+  refine ⟨hinv.1, fun β hβ hmode => ?_⟩
+  rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
+  · exact Or.inl hpool
+  · simp only [List.mem_cons] at hb
+    rcases hb with rfl | hrest
+    · exact Or.inr (Or.inl ⟨collapseUndecTo1 b, by simp,
+        (l0_card_exact_collapse_to1 heq hcons hmode).2⟩)
+    · exact Or.inr (Or.inl ⟨b, List.mem_cons_of_mem _ hrest, hcons⟩)
+  · exact Or.inr (Or.inr hcut)
+
+public theorem unifiedL0_topm_close_leaf {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol μ D_lo : Rat}
+    {θ : RVec P.n} {C : Fin P.p → Rat}
+    {ν : Fin P.p → NodeState} {rest : List (Fin P.p → NodeState)}
+    (hinv : UnifiedL0TopMPoolInv P lam0 mode M pool tol (ν :: rest))
+    (hleaf : ∀ j : Fin P.p, ν j ≠ .undec)
+    (a : Nat) (ha : a < pool.len) (hcons_a : Consistent ν (pool.beta a))
+    (hcert : L0CardNodeDualCert P lam0 ν mode.cap θ μ D_lo C)
+    (hgap : pool.pHi a - D_lo ≤ tol) :
+    UnifiedL0TopMPoolInv P lam0 mode M pool tol rest := by
+  refine ⟨hinv.1, fun β hβ hmode => ?_⟩
+  rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
+  · exact Or.inl hpool
+  · simp only [List.mem_cons] at hb
+    rcases hb with rfl | hrest
+    · have hsupp := consistent_leaf_suppEq hleaf hcons hcons_a
+      have hw := unifiedL0_card_weak_duality hcert hβ hcons (cardFeas_le_cap hmode)
+      exact Or.inl ⟨a, ha, hsupp, by grind⟩
+    · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
+  · exact Or.inr (Or.inr hcut)
+
+/-! ## 3. Global Top-`M` Rashomon Optimality, Completeness, `M = 1` & Path Monotonicity -/
+
+private theorem fin_pigeonhole_lt {M k : Nat} (hlt : k < M) (g : Fin M → Fin k) :
+    ∃ i j : Fin M, i ≠ j ∧ g i = g j := by
+  induction k generalizing M with
+  | zero => exact Fin.elim0 (g ⟨0, hlt⟩)
+  | succ k ih =>
+    by_cases hex : ∃ i : Fin M, (g i).val = k
+    · rcases hex with ⟨i0, hi0⟩
+      by_cases hex2 : ∃ j : Fin M, j ≠ i0 ∧ (g j).val = k
+      · rcases hex2 with ⟨j0, hjne, hj0⟩
+        exact ⟨i0, j0, fun h => hjne h.symm, Fin.ext (hi0.trans hj0.symm)⟩
+      · have hM2 : k < M - 1 := by omega
+        let skip : Fin (M - 1) → Fin M := fun t =>
+          if ht : t.val < i0.val then ⟨t.val, by omega⟩ else ⟨t.val + 1, by omega⟩
+        have hskip_ne : ∀ t : Fin (M - 1), skip t ≠ i0 := by
+          intro t heq; dsimp only [skip] at heq
+          split at heq <;> (have hval := congrArg Fin.val heq; dsimp only at hval; omega)
+        have hskip_inj : ∀ t₁ t₂ : Fin (M - 1), skip t₁ = skip t₂ → t₁ = t₂ := by
+          intro t₁ t₂ heq; dsimp only [skip] at heq
+          by_cases h1 : t₁.val < i0.val <;> by_cases h2 : t₂.val < i0.val <;>
+            simp only [h1, h2, ↓reduceDIte] at heq
+          · have hval := congrArg Fin.val heq; dsimp only at hval; exact Fin.ext hval
+          · have hval := congrArg Fin.val heq; dsimp only at hval; omega
+          · have hval := congrArg Fin.val heq; dsimp only at hval; omega
+          · have hval := congrArg Fin.val heq; dsimp only at hval; exact Fin.ext (by omega)
+        let g' : Fin (M - 1) → Fin k := fun t =>
+          ⟨(g (skip t)).val, by
+            have hlt' := (g (skip t)).isLt
+            have hne' : (g (skip t)).val ≠ k := fun h => hex2 ⟨skip t, hskip_ne t, h⟩
+            omega⟩
+        rcases ih hM2 g' with ⟨t₁, t₂, htne, hgeq⟩
+        have hval := congrArg Fin.val hgeq
+        exact ⟨skip t₁, skip t₂, fun h => htne (hskip_inj t₁ t₂ h), Fin.ext hval⟩
+    · let g' : Fin M → Fin k := fun i =>
+        ⟨(g i).val, by
+          have hlt' := (g i).isLt
+          have hne' : (g i).val ≠ k := fun h => hex ⟨i, h⟩
+          omega⟩
+      rcases ih (by omega : k < M) g' with ⟨i, j, hij, hgeq⟩
+      have hval := congrArg Fin.val hgeq
+      exact ⟨i, j, hij, Fin.ext hval⟩
+
+/-- **Global Top-`M` Rashomon Optimality + Completeness on `UnifiedProb` (`<= std3`):**
+Direct `UnifiedProb` counterpart of `l0_topm_stack_empty_rashomon_opt`. -/
+public theorem unifiedL0_topm_stack_empty_rashomon_opt {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol : Rat}
+    (hinv : UnifiedL0TopMPoolInv P lam0 mode M pool tol []) :
+    UnifiedTopMPoolValid P lam0 mode M pool ∧
+    (∀ β : RVec P.p, P.BoxFeas β → CardFeas mode β →
+      (∀ a : Nat, a < pool.len → ¬ suppEq β (pool.beta a)) →
+      pool.len = M ∧ 0 < M ∧
+        pool.pHi (M - 1) - unifiedL0Obj P lam0 β ≤ tol ∧
+        unifiedL0Obj P lam0 (pool.beta (M - 1)) - unifiedL0Obj P lam0 β ≤ tol) ∧
+    (∀ a : Nat, a < pool.len → ∀ β : RVec P.p, P.BoxFeas β → CardFeas mode β →
+      suppEq β (pool.beta a) →
+      pool.pHi a - unifiedL0Obj P lam0 β ≤ tol ∧
+        unifiedL0Obj P lam0 (pool.beta a) - unifiedL0Obj P lam0 β ≤ tol) ∧
+    (∀ f : Fin M → RVec P.p,
+      (∀ i : Fin M, P.BoxFeas (f i) ∧ CardFeas mode (f i)) →
+      (∀ i j : Fin M, i ≠ j → ¬ suppEq (f i) (f j)) →
+      pool.len = M) := by
+  refine ⟨hinv.1, ?_, ?_, ?_⟩
+  · intro β hβ hmode hnot
+    rcases hinv.2 β hβ hmode with ⟨a, ha, hs, _⟩ | ⟨_, hmem, _⟩ | ⟨hfull, hMpos, hcut⟩
+    · exact False.elim (hnot a ha hs)
+    · simp at hmem
+    · have hobj := (hinv.1.2.1 (M - 1) (by omega)).2.2
+      exact ⟨hfull, hMpos, hcut, by grind⟩
+  · intro a ha β hβ hmode hsupp
+    have hobj_a := (hinv.1.2.1 a ha).2.2
+    rcases hinv.2 β hβ hmode with ⟨b, hb, hsb, hgap⟩ | ⟨_, hmem, _⟩ | ⟨hfull, hMpos, hcut⟩
+    · have hab : a = b := by
+        by_cases heq : a = b
+        · exact heq
+        · exfalso
+          exact hinv.1.2.2.1 a b ha hb heq (suppEq_trans (suppEq_symm hsupp) hsb)
+      subst hab; exact ⟨hgap, by grind⟩
+    · simp at hmem
+    · have hsort := hinv.1.2.2.2 a (M - 1) (by omega) (by omega)
+      exact ⟨by grind, by grind⟩
+  · intro f hf hdistinct
+    have hle := hinv.1.1
+    by_cases heq : pool.len = M
+    · exact heq
+    · exfalso
+      have hlt : pool.len < M := by omega
+      have hmap : ∀ i : Fin M, ∃ a : Fin pool.len, suppEq (f i) (pool.beta a.val) := by
+        intro i
+        rcases hinv.2 (f i) (hf i).1 (hf i).2 with
+          ⟨a, ha, hs, _⟩ | ⟨_, hmem, _⟩ | ⟨hfull, _, _⟩
+        · exact ⟨⟨a, ha⟩, hs⟩
+        · simp at hmem
+        · omega
+      let g : Fin M → Fin pool.len := fun i => Classical.choose (hmap i)
+      have hg : ∀ i : Fin M, suppEq (f i) (pool.beta (g i).val) :=
+        fun i => Classical.choose_spec (hmap i)
+      rcases fin_pigeonhole_lt hlt g with ⟨i, j, hij, hgeq⟩
+      have hfi := hg i; have hfj := hg j; rw [hgeq] at hfi
+      exact hdistinct i j hij (suppEq_trans hfi (suppEq_symm hfj))
+
+/-- `M = 1` specialization: whenever `UnifiedL0TopMPoolInv P lam0 (.atMost q) 1 pool tol []` holds
+and `pool.len = 1`, `pool.beta 0` satisfies `UnifiedL0CardOptAt P lam0 q tol (pool.pHi 0)`. -/
+public theorem unifiedL0_topm_m1_atMost_opt {P : UnifiedProb} {lam0 : RVec P.p}
+    {q : Nat} {pool : TopMPool P.p} {tol : Rat}
+    (hinv : UnifiedL0TopMPoolInv P lam0 (.atMost q) 1 pool tol [])
+    (hlen : pool.len = 1) :
+    UnifiedL0CardOptAt P lam0 q tol (pool.pHi 0) (pool.beta 0) := by
+  have h0 := hinv.1.2.1 0 (by omega)
+  refine ⟨h0.1, h0.2.1, h0.2.2, fun γ hγ hγc => ?_⟩
+  rcases hinv.2 γ hγ hγc with ⟨a, ha, _, hgap⟩ | ⟨_, hmem, _⟩ | ⟨_, _, hcut⟩
+  · have ha0 : a = 0 := by omega
+    subst ha0; exact ⟨hgap, by grind⟩
+  · simp at hmem
+  · exact ⟨hcut, by grind⟩
+
+/-- General `M = 1` specialization (both `.atMost K` & `.exact K`): if `pool.len = 1`, `pool.beta 0`
+is globally `tol`-optimal over ALL feasible `γ` (`P.BoxFeas γ ∧ CardFeas mode γ`). -/
+public theorem unifiedL0_topm_m1_global_opt {P : UnifiedProb} {lam0 : RVec P.p}
+    {mode : CardMode} {pool : TopMPool P.p} {tol : Rat}
+    (hinv : UnifiedL0TopMPoolInv P lam0 mode 1 pool tol [])
+    (hlen : pool.len = 1) :
+    P.BoxFeas (pool.beta 0) ∧ CardFeas mode (pool.beta 0) ∧
+    unifiedL0Obj P lam0 (pool.beta 0) ≤ pool.pHi 0 ∧
+    ∀ γ : RVec P.p, P.BoxFeas γ → CardFeas mode γ →
+      pool.pHi 0 - unifiedL0Obj P lam0 γ ≤ tol ∧
+      unifiedL0Obj P lam0 (pool.beta 0) - unifiedL0Obj P lam0 γ ≤ tol := by
+  have h0 := hinv.1.2.1 0 (by omega)
+  refine ⟨h0.1, h0.2.1, h0.2.2, fun γ hγ hγc => ?_⟩
+  rcases hinv.2 γ hγ hγc with ⟨a, ha, _, hgap⟩ | ⟨_, hmem, _⟩ | ⟨_, _, hcut⟩
+  · have ha0 : a = 0 := by omega
+    subst ha0; exact ⟨hgap, by grind⟩
+  · simp at hmem
+  · exact ⟨hcut, by grind⟩
+
+/-- Pairwise `tol`-monotonicity of any certified cardinality path on `UnifiedProb`. -/
+public theorem unifiedL0_card_path_monotone {P : UnifiedProb} {lam0 : RVec P.p} {Q : Nat}
+    {tol : Rat} {pHi : Nat → Rat} {path : Nat → RVec P.p}
+    (hcert : UnifiedL0CardPathCertified P lam0 Q tol pHi path)
+    {q₁ q₂ : Nat} (hq1 : 1 ≤ q₁) (hq12 : q₁ ≤ q₂) (hq2 : q₂ ≤ Q) :
+    unifiedL0Obj P lam0 (path q₂) ≤ unifiedL0Obj P lam0 (path q₁) + tol := by
+  have h1 := hcert q₁ hq1 (Nat.le_trans hq12 hq2)
+  have h2 := hcert q₂ (Nat.le_trans hq1 hq12) hq2
+  have hopt := (h2.2.2.2 (path q₁) h1.1 (Nat.le_trans h1.2.1 hq12)).2
+  grind
+
+/-! ## 4. `decodePool` Indexing & `bwenL0CardWorkBytes` Sizing Helpers -/
+
+public theorem decodePool_len (p : Nat) (pHiWs betaWs : List (BitVec 64)) (len : Nat) :
+    (decodePool p pHiWs betaWs len).len = len := by
+  unfold decodePool TopMPool.len; simp
+
+public theorem decodePool_getD {p : Nat} {pHiWs betaWs : List (BitVec 64)} {len a : Nat}
+    (ha : a < len) :
+    (decodePool p pHiWs betaWs len).entries.getD a (defaultTopMEntry p) =
+      decodePoolEntry p pHiWs betaWs a := by
+  unfold decodePool
+  rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range ha]
+  rfl
+
+public theorem decodePool_pHi {p : Nat} {pHiWs betaWs : List (BitVec 64)} {len a : Nat}
+    (ha : a < len) :
+    (decodePool p pHiWs betaWs len).pHi a = f64ValRat (pHiWs.getD a 0#64) := by
+  unfold TopMPool.pHi; rw [decodePool_getD ha]; rfl
+
+public theorem decodePool_beta {p : Nat} {pHiWs betaWs : List (BitVec 64)} {len a : Nat}
+    (ha : a < len) :
+    (decodePool p pHiWs betaWs len).beta a =
+      fun j => f64ValRat (betaWs.getD (a * p + j.val) 0#64) := by
+  unfold TopMPool.beta; rw [decodePool_getD ha]; rfl
+
+public theorem decodePool_zero (p : Nat) (pHiWs betaWs : List (BitVec 64)) :
+    decodePool p pHiWs betaWs 0 = TopMPool.empty := rfl
+
+public theorem topMPool_ext {p : Nat} {p1 p2 : TopMPool p}
+    (hlen : p1.len = p2.len)
+    (helem : ∀ a : Nat, a < p1.len →
+      p1.entries.getD a (defaultTopMEntry p) = p2.entries.getD a (defaultTopMEntry p)) :
+    p1 = p2 := by
+  cases p1 with | mk l1 =>
+  cases p2 with | mk l2 =>
+  congr 1
+  unfold TopMPool.len at hlen helem
+  apply List.ext_getElem hlen
+  intro i hi1 hi2
+  have h := helem i hi1
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi1,
+    List.getElem?_eq_getElem hi2, Option.getD_some] at h
+  exact h
+
+public theorem topMEntry_ext {p : Nat} {e1 e2 : TopMEntry p}
+    (hb : ∀ j : Fin p, e1.beta j = e2.beta j) (hp : e1.pHi = e2.pHi) :
+    e1 = e2 := by
+  cases e1; cases e2; congr 1
+  exact funext hb
+
+/-- Helper characterizing `insertSorted` by index on a sorted list! -/
+public theorem insertSorted_getD_eq {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p))
+    (hs : ∀ a b : Nat, a ≤ b → b < l.length →
+      (l.getD a (defaultTopMEntry p)).pHi ≤ (l.getD b (defaultTopMEntry p)).pHi)
+    (pos : Nat) (hpos : pos ≤ l.length)
+    (hleft : ∀ k : Nat, k < pos → (l.getD k (defaultTopMEntry p)).pHi < e.pHi)
+    (hright : ∀ k : Nat, pos ≤ k → k < l.length → e.pHi ≤ (l.getD k (defaultTopMEntry p)).pHi) :
+    ∀ a : Nat, a < l.length + 1 →
+      (insertSorted e l).getD a (defaultTopMEntry p) =
+        if a < pos then l.getD a (defaultTopMEntry p)
+        else if a = pos then e
+        else l.getD (a - 1) (defaultTopMEntry p) := by
+  induction l generalizing pos with
+  | nil =>
+    intro a ha
+    have hp0 : pos = 0 := by simp at hpos; omega
+    have ha0 : a = 0 := by simp at ha; omega
+    subst hp0 ha0; rfl
+  | cons x xs ih =>
+    intro a ha
+    unfold insertSorted
+    by_cases hle : e.pHi ≤ x.pHi
+    · have hp0 : pos = 0 := by
+        by_cases hz : pos = 0
+        · exact hz
+        · exfalso
+          have hlt := hleft 0 (by omega)
+          change x.pHi < e.pHi at hlt; grind
+      subst hp0
+      simp only [hle, ↓reduceIte]
+      cases a with
+      | zero => rfl
+      | succ k => simp
+    · have hppos : 0 < pos := by
+        by_cases hz : pos = 0
+        · exfalso
+          have hr0 := hright 0 (by omega) (by simp)
+          change e.pHi ≤ x.pHi at hr0; grind
+        · omega
+      simp only [hle, ↓reduceIte]
+      cases a with
+      | zero =>
+        simp only [hppos, ↓reduceIte]; rfl
+      | succ k =>
+        have hxs : ∀ a b, a ≤ b → b < xs.length →
+            (xs.getD a (defaultTopMEntry p)).pHi ≤ (xs.getD b (defaultTopMEntry p)).pHi :=
+          fun a b hab hb => hs (a + 1) (b + 1) (by omega) (by simp; omega)
+        have hl' : ∀ j, j < pos - 1 → (xs.getD j (defaultTopMEntry p)).pHi < e.pHi :=
+          fun j hj => hleft (j + 1) (by omega)
+        have hr' : ∀ j, pos - 1 ≤ j → j < xs.length →
+            e.pHi ≤ (xs.getD j (defaultTopMEntry p)).pHi :=
+          fun j hj1 hj2 => hright (j + 1) (by omega) (by simp; omega)
+        simp only [List.length_cons] at hpos ha
+        have ihk := ih hxs (pos - 1) (by omega) hl' hr' k (by omega)
+        change (insertSorted e xs).getD k (defaultTopMEntry p) = _
+        rw [ihk]
+        by_cases h1 : k < pos - 1
+        · have h1' : k + 1 < pos := by omega
+          simp only [h1, h1', ↓reduceIte]; rfl
+        · by_cases h2 : k = pos - 1
+          · subst h2
+            simp [show pos - 1 + 1 = pos by omega]
+          · have h1' : ¬(k + 1 < pos) := by omega
+            have h2' : ¬(k + 1 = pos) := by omega
+            simp only [h1, h1', h2, h2', ↓reduceIte]
+            cases k with
+            | zero => omega
+            | succ k' => rfl
+
+/-- Helper characterizing `removeAt` by index! -/
+public theorem removeAt_getD_eq {α : Type} (l : List α) (d : α) {idx a : Nat}
+    (hidx : idx < l.length) (ha : a < l.length - 1) :
+    (removeAt idx l).getD a d = if a < idx then l.getD a d else l.getD (a + 1) d := by
+  induction l generalizing idx a with
+  | nil => simp at hidx
+  | cons x xs ih =>
+    cases idx with
+    | zero => simp [removeAt]
+    | succ k =>
+      cases a with
+      | zero => simp [removeAt]
+      | succ a' =>
+        simp only [List.length_cons] at hidx ha
+        change (removeAt k xs).getD a' d = _
+        rw [ih (by omega) (by omega)]
+        by_cases h : a' < k
+        · have h' : a' + 1 < k + 1 := by omega
+          simp only [h, h', ↓reduceIte]; rfl
+        · have h' : ¬(a' + 1 < k + 1) := by omega
+          simp only [h, h', ↓reduceIte]; rfl
+
+/-- Helper characterizing `poolInsertDistinct` by index! -/
+public theorem poolInsertDistinct_eq_of_shift {p M : Nat} (pool0 : TopMPool p)
+    (e : TopMEntry p) (pool' : TopMPool p) (pos : Nat)
+    (hM : 1 ≤ M) (hlen0 : pool0.len ≤ M)
+    (hsort : ∀ a b : Nat, a ≤ b → b < pool0.len → pool0.pHi a ≤ pool0.pHi b)
+    (hfit : pool0.len < M ∨ (pool0.len = M ∧ e.pHi ≤ pool0.pHi (M - 1)))
+    (hnewLen : pool'.len = if pool0.len < M then pool0.len + 1 else M)
+    (hpos : pos < pool'.len)
+    (hleft : ∀ k : Nat, k < pos → pool0.pHi k < e.pHi)
+    (hright : ∀ k : Nat, pos ≤ k → k < pool'.len - 1 → e.pHi ≤ pool0.pHi k)
+    (hget : ∀ a : Nat, a < pool'.len →
+      pool'.entries.getD a (defaultTopMEntry p) =
+        if a < pos then pool0.entries.getD a (defaultTopMEntry p)
+        else if a = pos then e
+        else pool0.entries.getD (a - 1) (defaultTopMEntry p)) :
+    pool' = poolInsertDistinct M pool0 e := by
+  have hRHS_len : (poolInsertDistinct M pool0 e).len = pool'.len := by
+    unfold poolInsertDistinct TopMPool.len at *
+    rw [List.length_take, insertSorted_length, hnewLen]
+    split <;> omega
+  apply topMPool_ext hRHS_len.symm
+  intro a ha
+  rw [hget a ha]
+  unfold poolInsertDistinct
+  unfold TopMPool.len at *
+  have haM : a < M := by rw [hnewLen] at ha; split at ha <;> omega
+  rw [getD_take_of_lt _ _ haM]
+  have hright_all : ∀ k : Nat, pos ≤ k → k < pool0.entries.length → e.pHi ≤ pool0.pHi k := by
+    intro k hk1 hk2
+    rcases hfit with hlt | ⟨hfull, hleM⟩
+    · exact hright k hk1 (by rw [hnewLen]; simp only [hlt, ↓reduceIte]; omega)
+    · by_cases hlast : k = M - 1
+      · subst hlast; exact hleM
+      · exact hright k hk1 (by rw [hnewLen, hfull]; simp; omega)
+  have hins := insertSorted_getD_eq e pool0.entries hsort pos
+    (by rw [hnewLen] at hpos; split at hpos <;> omega) hleft hright_all a
+    (by rw [hnewLen] at ha; split at ha <;> omega)
+  exact hins.symm
+
+/-- Helper characterizing `poolUpdateSameSupp` by index! -/
+public theorem poolUpdateSameSupp_eq_of_shift {p : Nat} (pool0 : TopMPool p)
+    (idx pos : Nat) (e : TopMEntry p) (pool' : TopMPool p)
+    (hidx : idx < pool0.len)
+    (hsort : ∀ a b : Nat, a ≤ b → b < pool0.len → pool0.pHi a ≤ pool0.pHi b)
+    (hleIdx : e.pHi ≤ pool0.pHi idx)
+    (hnewLen : pool'.len = pool0.len)
+    (hpos : pos ≤ idx)
+    (hleft : ∀ k : Nat, k < pos → pool0.pHi k < e.pHi)
+    (hright : ∀ k : Nat, pos ≤ k → k < idx → e.pHi ≤ pool0.pHi k)
+    (hget : ∀ a : Nat, a < pool'.len →
+      pool'.entries.getD a (defaultTopMEntry p) =
+        if a < pos then pool0.entries.getD a (defaultTopMEntry p)
+        else if a = pos then e
+        else if a ≤ idx then pool0.entries.getD (a - 1) (defaultTopMEntry p)
+        else pool0.entries.getD a (defaultTopMEntry p)) :
+    pool' = poolUpdateSameSupp pool0 idx e := by
+  have hremLen : (removeAt idx pool0.entries).length = pool0.len - 1 := by
+    have := removeAt_length idx pool0.entries hidx; unfold TopMPool.len; omega
+  have hRHS_len : (poolUpdateSameSupp pool0 idx e).len = pool'.len := by
+    unfold poolUpdateSameSupp TopMPool.len at *
+    rw [insertSorted_length, hremLen]; omega
+  apply topMPool_ext hRHS_len.symm
+  intro a ha
+  rw [hget a ha]
+  unfold poolUpdateSameSupp
+  unfold TopMPool.len at *
+  have hremSort : ∀ a b : Nat, a ≤ b → b < (removeAt idx pool0.entries).length →
+      ((removeAt idx pool0.entries).getD a (defaultTopMEntry p)).pHi ≤
+        ((removeAt idx pool0.entries).getD b (defaultTopMEntry p)).pHi := by
+    intro u v huv hv
+    rw [removeAt_getD_eq _ _ hidx (by omega), removeAt_getD_eq _ _ hidx (by omega)]
+    by_cases hu : u < idx <;> by_cases hv' : v < idx <;> simp only [hu, hv', ↓reduceIte]
+    · exact hsort u v huv (by omega)
+    · exact hsort u (v + 1) (by omega) (by omega)
+    · omega
+    · exact hsort (u + 1) (v + 1) (by omega) (by omega)
+  have hl' : ∀ k, k < pos →
+      ((removeAt idx pool0.entries).getD k (defaultTopMEntry p)).pHi < e.pHi := by
+    intro k hk
+    rw [removeAt_getD_eq _ _ hidx (by omega)]
+    have hki : k < idx := by omega
+    simp only [hki, ↓reduceIte]
+    exact hleft k hk
+  have hr' : ∀ k, pos ≤ k → k < (removeAt idx pool0.entries).length →
+      e.pHi ≤ ((removeAt idx pool0.entries).getD k (defaultTopMEntry p)).pHi := by
+    intro k hk1 hk2
+    rw [removeAt_getD_eq _ _ hidx (by omega)]
+    by_cases hki : k < idx
+    · simp only [hki, ↓reduceIte]; exact hright k hk1 hki
+    · simp only [hki, ↓reduceIte]
+      have hge := hsort idx (k + 1) (by omega) (by omega)
+      exact Rat.le_trans hleIdx hge
+  have hins := insertSorted_getD_eq e (removeAt idx pool0.entries) hremSort pos
+    (by omega) hl' hr' a (by omega)
+  rw [hins]
+  by_cases h1 : a < pos
+  · simp only [h1, ↓reduceIte]
+    rw [removeAt_getD_eq _ _ hidx (by omega)]
+    have hai : a < idx := by omega
+    simp only [hai, ↓reduceIte]
+  · by_cases h2 : a = pos
+    · simp only [h1, ↓reduceIte]
+      simp only [h2, ↓reduceIte]
+    · simp only [h1, h2, ↓reduceIte]
+      rw [removeAt_getD_eq _ _ hidx (by omega)]
+      by_cases h3 : a ≤ idx
+      · have h3' : a - 1 < idx := by omega
+        simp only [h3, h3', ↓reduceIte]
+      · have h3' : ¬(a - 1 < idx) := by omega
+        simp only [h3, h3', ↓reduceIte, show a - 1 + 1 = a by omega]
+
+/-! ## 5. `bwenL0CardWorkBytes` Sizing Helpers -/
+
+public theorem bwenL0CardWorkBytes_eq_zero_of_bad {n p slots flags : Nat}
+    (h : n = 0 ∨ p = 0 ∨ slots = 0 ∨ n > bwenMaxDim ∨ p > l0CardMaxP ∨
+      ((flags &&& 8) = 0 ∧ slots > l0CardMaxM) ∨
+      ((flags &&& 8) ≠ 0 ∧ slots > p)) :
+    bwenL0CardWorkBytes n p slots flags = 0 := by
+  unfold bwenL0CardWorkBytes
+  rcases h with rfl | rfl | rfl | hn | hp | ⟨hf0, hm⟩ | ⟨hf1, hq⟩
+  · simp
+  · simp
+  · simp
+  · have : (decide (n > bwenMaxDim)) = true := decide_eq_true hn; simp [this]
+  · have : (decide (p > l0CardMaxP)) = true := decide_eq_true hp; simp [this]
+  · split
+    · rfl
+    · split
+      · rfl
+      · rename_i hne; simp [hf0, hm] at hne
+  · split
+    · rfl
+    · split
+      · rfl
+      · split
+        · rfl
+        · rename_i hne; simp [hf1, hq] at hne
+
+public theorem bwenL0CardWorkBytes_eq_of_valid {n p slots flags : Nat}
+    (hn1 : 1 ≤ n) (hnM : n ≤ bwenMaxDim) (hp1 : 1 ≤ p) (hpM : p ≤ l0CardMaxP)
+    (hs1 : 1 ≤ slots)
+    (hsM : ((flags &&& 8) = 0 ∧ slots ≤ l0CardMaxM) ∨ ((flags &&& 8) ≠ 0 ∧ slots ≤ p)) :
+    bwenL0CardWorkBytes n p slots flags =
+      let stride := bwenAlign8 p
+      bwenOutHdrBytes + slots * 8 + slots * p * 8 + bwenAlign8 104 + bwenAlign8 192 +
+      2 * n * 8 + p * 8 + n * 8 + n * 8 + p * 8 + p * 8 + stride + (p + 2) * stride := by
+  unfold bwenL0CardWorkBytes
+  have h1 : (n == 0 || p == 0 || slots == 0 || n > bwenMaxDim || p > l0CardMaxP) = false := by
+    simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not]
+    omega
+  rw [h1]; simp only [Bool.false_eq_true, ↓reduceIte]
+  rcases hsM with ⟨hf0, hm⟩ | ⟨hf1, hq⟩
+  · have h2 : (((flags &&& 8) == 0) && (slots > l0CardMaxM)) = false := by
+      simp only [hf0, beq_self_eq_true, Bool.true_and, decide_eq_false_iff_not]; omega
+    have h3 : (((flags &&& 8) != 0) && (slots > p)) = false := by
+      simp [hf0]
+    simp [h2, h3]
+  · have h2 : (((flags &&& 8) == 0) && (slots > l0CardMaxM)) = false := by
+      simp [hf1]
+    have h3 : (((flags &&& 8) != 0) && (slots > p)) = false := by
+      simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; right; omega
+    simp [h2, h3]
+
+public theorem bwenL0CardWorkBytes_lt {n p slots flags : Nat}
+    (hn : n ≤ bwenMaxDim) (hp : p ≤ l0CardMaxP) (hs : slots ≤ l0CardMaxP) :
+    bwenL0CardWorkBytes n p slots flags < 2 ^ 30 := by
+  unfold bwenL0CardWorkBytes bwenAlign8 bwenOutHdrBytes bwenMaxDim l0CardMaxP at *
+  split
+  · omega
+  · split
+    · omega
+    · split
+      · omega
+      · dsimp only
+        have hsp : slots * p ≤ 4096 * 4096 := Nat.mul_le_mul hs hp
+        have hst : (p + 7) / 8 * 8 ≤ 4096 := by omega
+        have hst2 : (p + 2) * ((p + 7) / 8 * 8) ≤ 4098 * 4096 := Nat.mul_le_mul (by omega) hst
+        omega
+
+public theorem bwenL0CardWorkBytes_mod8 (n p slots flags : Nat) :
+    bwenL0CardWorkBytes n p slots flags % 8 = 0 := by
+  unfold bwenL0CardWorkBytes bwenOutHdrBytes bwenAlign8
+  split
+  · decide
+  · split
+    · decide
+    · split
+      · decide
+      · dsimp only
+        have hm1 : ((p + 2) * ((p + 7) / 8 * 8)) % 8 = 0 := by
+          rw [← Nat.mul_assoc]; exact Nat.mul_mod_left _ 8
+        omega
+
+#assert_std3 unifiedL0_card_weak_duality
+#assert_std3 unifiedL0_card_screen_fix0_sound
+#assert_std3 unifiedL0_card_screen_fix1_sound
+#assert_std3 unifiedL0_topm_insert_distinct
+#assert_std3 unifiedL0_topm_update_same_supp
+#assert_std3 unifiedL0_topm_prune
+#assert_std3 unifiedL0_topm_screen_partial
+#assert_std3 unifiedL0_topm_branch
+#assert_std3 unifiedL0_topm_close_leaf
+#assert_std3 unifiedL0_topm_stack_empty_rashomon_opt
+#assert_std3 unifiedL0_topm_m1_global_opt
+#assert_std3 unifiedL0_card_path_monotone
+
+end LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
