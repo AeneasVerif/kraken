@@ -166,11 +166,14 @@ mutual
     let mut fields : List CppFieldDecl := []
     while !(← matchSym "}") do
       if ← matchSym ";" then continue
+      let isMut ← matchCppKw "mutable"
       let baseTy ← parseType
       if (← peekTok).kind == .sym ";" then
+        if isMut then failAt "anonymous data member cannot be 'mutable'"
         let _ ← nextTok
         fields := fields ++ [{ name := none, ty := baseTy }]
       else if (← peekTok).kind == .sym ":" then
+        if isMut then failAt "anonymous bitfield cannot be 'mutable'"
         let (bw?, bwE?) ← parseBitWidthOpt
         expectSym ";"
         fields := fields ++ [{ name := none, ty := baseTy, bitWidth := bw?, bitWidthExpr := bwE? }]
@@ -183,13 +186,20 @@ mutual
             fty ← parsePtrRefChain { baseTy with ty := stripOuterPtrs baseTy.ty }
           first := false
           if let some (fpTy, fnm) ← tryParseNamedFnPtrDecl fty then
-            fields := fields ++ [{ name := some fnm, ty := fpTy }]
+            if isMut && fpTy.isConst then
+              failAt s!"anonymous aggregate field '{fnm}' cannot be both 'mutable' and 'const'"
+            fields := fields ++ [{ name := some fnm, ty := fpTy, isMutable := isMut }]
           else
             let fnm ← expectIdent
             fty ← parseArrayDims fty
+            if isMut && fty.isConst then
+              failAt s!"anonymous aggregate field '{fnm}' cannot be both 'mutable' and 'const'"
+            if isMut && fty.isAnyRef then
+              failAt s!"anonymous aggregate reference field '{fnm}' cannot be 'mutable'"
             let (bw?, bwE?) ← parseBitWidthOpt
             fields := fields ++ [{
               name := some fnm, ty := fty, bitWidth := bw?, bitWidthExpr := bwE?
+              isMutable := isMut
             }]
           more ← matchSym ","
         expectSym ";"

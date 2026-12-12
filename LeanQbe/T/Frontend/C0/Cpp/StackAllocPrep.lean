@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
+public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepSummary
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
@@ -155,23 +156,66 @@ def allClassFieldNames (sym : SymbolTable) : Std.HashSet String :=
   sym.classes.toList.foldl (fun acc (_, ci) =>
     ci.fields.foldl (fun a f => if f.name == "__base" then a else a.insert f.name) acc) {}
 
-private def isMutablePtrCastTarget (tgt : QualType) : Bool :=
-  match tgt.ty with
-  | .ptr inner => !inner.isConst
+private def shortSymNamePrep (nm : String) : String :=
+  (nm.splitOn "__").getLastD nm
+
+private partial def unwrapCastTypedefPrep (sym : SymbolTable) (qt : QualType)
+    (fuel : Nat := 8) : QualType :=
+  if fuel == 0 then qt
+  else match qt.ty with
+  | .named p _ =>
+    let nm := manglePath p
+    match sym.typedefs.get? nm with
+    | some tgt => unwrapCastTypedefPrep sym { tgt with isConst := qt.isConst || tgt.isConst }
+        (fuel - 1)
+    | none =>
+      match p with
+      | [short] =>
+        match sym.typedefs.toList.find? (fun (k, _) => shortSymNamePrep k == short) with
+        | some (_, tgt) =>
+          unwrapCastTypedefPrep sym { tgt with isConst := qt.isConst || tgt.isConst } (fuel - 1)
+        | none => qt
+      | _ => qt
+  | _ => qt
+
+private partial def qualTypeHasMutableFieldInCast (sym : SymbolTable) (qt : QualType)
+    (fuel : Nat := 16) : Bool :=
+  if fuel == 0 then true
+  else if qualTypeHasMutableField sym qt fuel then true
+  else match qt.ty with
+  | .array e _ => qualTypeHasMutableFieldInCast sym e (fuel - 1)
+  | .anonAggregate _ flds =>
+    flds.any fun f => f.isMutable || qualTypeHasMutableFieldInCast sym f.ty (fuel - 1)
+  | .structTag [short] _ | .unionTag [short] _ | .named [short] _ =>
+    if sym.classes.contains short || sym.typedefs.contains short then false
+    else
+      sym.classes.toList.any (fun (k, ci) =>
+        shortSymNamePrep k == short && classHasMutableField sym ci.fields (fuel - 1)) ||
+      sym.typedefs.toList.any (fun (k, tgt) =>
+        shortSymNamePrep k == short && qualTypeHasMutableFieldInCast sym tgt (fuel - 1))
   | _ => false
 
-/-- True iff `e` contains a `reinterpret_cast` or C-style cast to a non-const pointer type. -/
-partial def exprHasMutablePtrCast : CppExpr → Bool
-  | .reinterpretCast tgt sub | .cast tgt sub =>
-    isMutablePtrCastTarget tgt || exprHasMutablePtrCast sub
-  | e => AstMap.anyExprChildren exprHasMutablePtrCast e
+private def isMutablePtrCastTarget (sym : SymbolTable) (tgt : QualType) : Bool :=
+  let qt := unwrapCastTypedefPrep sym tgt
+  match qt.ty with
+  | .ptr inner | .ref inner =>
+    !inner.isConst || qualTypeHasMutableFieldInCast sym inner
+  | _ => false
 
-private def lvalHasMutablePtrCast (lv : CppLVal) : Bool :=
-  AstMap.anyLValExprs exprHasMutablePtrCast lv
+/-- True iff `e` contains a `reinterpret_cast`, `static_cast`, or C-style cast to a non-const
+pointer/reference type or to a pointer/reference to a type with `mutable` fields. -/
+partial def exprHasMutablePtrCast (sym : SymbolTable) : CppExpr → Bool
+  | .reinterpretCast tgt sub | .staticCast tgt sub | .cast tgt sub =>
+    isMutablePtrCastTarget sym tgt || exprHasMutablePtrCast sym sub
+  | e => AstMap.anyExprChildren (exprHasMutablePtrCast sym) e
 
-/-- True iff `s` contains any cast to a non-const pointer type. -/
-partial def stmtHasMutablePtrCast (s : CppStmt) : Bool :=
-  AstMap.anyStmtChildren exprHasMutablePtrCast lvalHasMutablePtrCast stmtHasMutablePtrCast s
+private def lvalHasMutablePtrCast (sym : SymbolTable) (lv : CppLVal) : Bool :=
+  AstMap.anyLValExprs (exprHasMutablePtrCast sym) lv
+
+/-- True iff `s` contains any cast to a non-const or `mutable`-bearing pointer/reference type. -/
+partial def stmtHasMutablePtrCast (sym : SymbolTable) (s : CppStmt) : Bool :=
+  AstMap.anyStmtChildren (exprHasMutablePtrCast sym) (lvalHasMutablePtrCast sym)
+    (stmtHasMutablePtrCast sym) s
 
 private partial def clsTagsOfQualPrep (qt : QualType) (fuel : Nat := 12) : List String :=
   if fuel == 0 then []
