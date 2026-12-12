@@ -2122,6 +2122,7 @@ public theorem assembleArm64RoCore_sound (allowRelocs : Bool) (dirs : List Direc
           codeLabels := st.labelsRev.reverse
           roEntries
           allLabels
+          roRelocs := packed.relocs
         }) = .ok blob := by
     cases allowRelocs
     · change Except.bind (LeanQbe.T.packRodataImageNoRelocs rodata) _ = .ok blob at h
@@ -2291,7 +2292,8 @@ public theorem assembleArm64RoCore_sound (allowRelocs : Bool) (dirs : List Direc
               codeLabels := st.labelsRev.reverse,
               roEntries :=
                 packed.entries.map fun e => (e.name, roStart + e.offset, e.size, e.align),
-              allLabels := st.labelsRev.reverse ++ roLabels }
+              allLabels := st.labelsRev.reverse ++ roLabels,
+              roRelocs := packed.relocs }
           have hcodeSound : DirsBytesSoundPage choices codeBuf
               (lookupLabel (st.labelsRev.reverse ++ roLabels))
               (lookupPoolAddrRo finalBlob) dirs 0 := by

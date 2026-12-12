@@ -8,6 +8,8 @@ import LeanQbe.T.MainCertGen
 import LeanQbe.T.Native.RoPortable
 import LeanQbe.T.Amd64.Native.RealizeRo
 import LeanQbe.T.Amd64.Native.CtCheck
+import LeanQbe.T.Amd64.AsmV2.ImageCheck
+import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 import LeanQbe.T.Amd64.AsmV2.ElfLower
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Asm.EmitElf
@@ -23,6 +25,7 @@ meta import Lean
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.Native.ByteSemRo
+meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.AsmV2.ElfLower
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Asm.EmitElf
@@ -181,7 +184,9 @@ private def x64Fn3Built (img : RoCodeImage) : Prop :=
 
 private def x64Fn3BuildOk : Bool :=
   match assembleX64RoCodeImage {} x64Exports x64Fn3Code fn3x64_module.rodata with
-  | .ok img => img.nxValid x64Exports && checkRoImgConformsAt img fn3x64_module.rodata
+  | .ok img =>
+    img.nxValid x64Exports && img.relocsValid true &&
+    checkRoImgConformsAt img fn3x64_module.rodata
   | .error _ => false
 
 #guard x64Fn3BuildOk
@@ -834,36 +839,57 @@ private noncomputable def x64Fn3CtCheckRes : Bool :=
 private noncomputable def x64Fn3CtSecRejectRes : Bool :=
   ctCheckProgInd [] [ctCalleeSpecX64, ctCallerSecSpecX64] x64CtCode
 
+open LeanQbe.T.Amd64.AsmV2.ImageCheck in
+x64_native_image x64CtImg := x64CtCode exports ["ct_callee", "ct_caller"]
+
+private theorem x64CtCode_noBareRel : noBareRelLabelProg x64CtCode = true := by
+  t_kernel_rfl
+
+private theorem x64CtImg_caller_entry :
+    ∃ off, x64CtImg.entry? "ct_caller" = some off ∧ off < x64CtImg.text.size :=
+  (ImageOk.of_checkValidNat x64CtImg.valid).entry_ok "ct_caller" (by decide)
+
 theorem x64_fn3_ct_callInd_accepted : x64Fn3CtCheckRes = true := by
   unfold x64Fn3CtCheckRes; t_kernel_rfl
 
 theorem x64_fn3_ct_sec_callInd_rejected : x64Fn3CtSecRejectRes = false := by
   unfold x64Fn3CtSecRejectRes; t_kernel_rfl
 
+/-- Concrete end-to-end x86-64 `byteSem` constant-time theorem directly on the kernel-verified
+`x64CtImg` (`x64_native_image` of compiled C++0 `ct_callee` + `ct_caller`): discharges `hpref`,
+`hload`, `noBareRelLabelProg`, and `img.entry?` constructively (`<= std3`), using trace-step
+indirect-target discipline `StepsCTInd` (non-vacuous). -/
 theorem x64_fn3_ct_caller_byteSem_ct
-    {img : CodeImage} {baseAddr ra : Int64} {h : _root_.Host}
-    {sp₀ : BitVec 64} {off : Nat}
-    (hpref : x64CtCode <+: h.prog)
-    (hload : X64V2CodeLoaded XedKrakenDecodeRel img baseAddr h)
-    (hno : noBareRelLabelProg h.prog = true)
-    (hraOut : RaOutsideImage baseAddr img.text.size ra)
-    (hInd : IndTargetsValid x64CtCheckCfg x64CtCheckOps img baseAddr h x64CtCode []
-      [ctCalleeSpecX64, ctCallerSpecX64])
-    (hent : img.entry? "ct_caller" = some off)
+    {baseAddr ra : Int64} (hfit : baseAddr.toUInt64.toNat + x64CtImg.text.size < 2 ^ 64)
+    (hraOut : RaOutsideImage baseAddr x64CtImg.text.size ra)
+    {sp₀ : BitVec 64} {off : Nat} (hent : x64CtImg.entry? "ct_caller" = some off)
     {s₁ s₂ : MachineData} {tr₁ tr₂ : LeakTrace} {st₁' st₂' : MachineState}
     (hlow : CtLowEq sp₀ [] ra ctCallerSpecX64.entryEnv s₁ s₂)
-    (hsteps₁ : ByteStepsCT img baseAddr ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
-    (hsteps₂ : ByteStepsCT img baseAddr ra ⟨s₂, baseAddr + Int64.ofNat off⟩ tr₂ st₂') :
-    tr₁ = tr₂ :=
-  x64_byteSem_constantTime_of_ctCheckInd_prefix (scrBufs := [])
-    hpref hload hno hraOut (fun _ hi => nomatch hi)
-    x64_fn3_ct_callInd_accepted hInd
+    (hsteps₁ : StepsCTInd x64CtCheckCfg x64CtCheckOps x64CtImg baseAddr
+      (x64CtImg.hostOf baseAddr) x64CtCode []
+      [ctCalleeSpecX64, ctCallerSpecX64] ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
+    (hsteps₂ : ByteStepsCT x64CtImg baseAddr ra ⟨s₂, baseAddr + Int64.ofNat off⟩ tr₂ st₂') :
+    tr₁ = tr₂ := by
+  obtain ⟨hprog, _, hload⟩ :=
+    LeanQbe.T.Amd64.AsmV2.ImageCheck.checkImage_loaded x64CtImg.check baseAddr hfit
+  have hpref : x64CtCode <+: (x64CtImg.hostOf baseAddr).prog := by
+    change x64CtCode <+: (LeanQbe.T.Amd64.AsmV2.ImageCheck.x64V2HostOfCheck x64CtImg.check
+      baseAddr).prog
+    rw [hprog]; exact List.prefix_refl _
+  have hno : noBareRelLabelProg (x64CtImg.hostOf baseAddr).prog = true := by
+    change noBareRelLabelProg (LeanQbe.T.Amd64.AsmV2.ImageCheck.x64V2HostOfCheck x64CtImg.check
+      baseAddr).prog = true
+    rw [hprog]; exact x64CtCode_noBareRel
+  exact x64_byteSem_constantTime_of_ctCheckInd_prefix (scrBufs := [])
+    hpref hload hno hraOut
+    (fun _ hi => nomatch hi) x64_fn3_ct_callInd_accepted
     (List.mem_cons_of_mem _ List.mem_cons_self) hent hlow hsteps₁ hsteps₂
 
 #assert_std3 x64_fn3_cpp0_byteSemRoRel_spec
 #assert_std3 x64_fn3_cpp0_returns_03
 #assert_std3 x64_fn3_cpp0_returns_0a
 #assert_std3 x64_fn3_elf64_dataRelRo_props
+#assert_std3 x64CtImg_caller_entry
 #assert_std3 x64_fn3_ct_callInd_accepted
 #assert_std3 x64_fn3_ct_sec_callInd_rejected
 #assert_std3 x64_fn3_ct_caller_byteSem_ct

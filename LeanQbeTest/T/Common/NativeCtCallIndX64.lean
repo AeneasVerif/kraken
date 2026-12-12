@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Common.NativeCtCallIndX64
 
-open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Amd64.Native
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Amd64 LeanQbe.T.Amd64.Native
 
 private noncomputable def entrySecRdiPubRsi : CtEnv :=
   { gpr := fun | .rdi => .sec | .rsi => .pub | .rsp => .spRel 0 | _ => .pub
@@ -34,12 +34,12 @@ private noncomputable def entrySecRdiPubRsi : CtEnv :=
     flags := .sec
     slots := [(0, .retAddr)] }
 
-private noncomputable def x64Reg64 (r : Reg64) : RegOrMem .W64 :=
+private def x64Reg64 (r : Reg64) : RegOrMem .W64 :=
   .reg (.low r .W64)
 
 /-- Clean x86-64 program with `callee` (`mov rax, rdi; add rax, 7; ret`) and `caller`
 (`sub rsp, 8; mov rax, rsi; call *%rax; add rsp, 8; ret`). -/
-private noncomputable def posIndCallProgX64 : List X64Dir :=
+private def posIndCallProgX64 : List X64Dir :=
   [ .label "callee"
   , .instr (.regular .W64 .W64 (.mov (x64Reg64 .rax) (.regOrMem (x64Reg64 .rdi))))
   , .instr (.regular .W64 .W64 (.add (x64Reg64 .rax) (.imm (.int64 7))))
@@ -128,8 +128,9 @@ public theorem x64_neg_call_mem_under_ind_rejected : x64NegCallMemUnderIndRes = 
 #assert_std3 x64_neg_call_mem_under_ind_rejected
 
 /-- End-to-end `byteSem` constant-time soundness witness for `posIndCallProgX64` on any loaded
-x86-64 `CodeImage` satisfying `IndTargetsValid`: any two low-equivalent executions (varying secret
-`%rdi`) emit the identical hardware `LeakTrace` (`tr₁ = tr₂`). -/
+x86-64 `CodeImage`: any two low-equivalent executions (varying secret `%rdi`) where the first trace
+respects `StepsCTInd` on declared indirect targets emit the identical hardware `LeakTrace`
+(`tr₁ = tr₂`). -/
 theorem x64_pos_pub_callInd_byteSem_ct
     {img : CodeImage} {baseAddr ra : Int64} {h : _root_.Host}
     {sp₀ : BitVec 64} {off : Nat}
@@ -138,17 +139,16 @@ theorem x64_pos_pub_callInd_byteSem_ct
       LeanQbe.T.Amd64.AsmV2.XedKrakenDecodeRel img baseAddr h)
     (hno : noBareRelLabelProg h.prog = true)
     (hraOut : RaOutsideImage baseAddr img.text.size ra)
-    (hInd : IndTargetsValid x64CtCheckCfg x64CtCheckOps img baseAddr h posIndCallProgX64 []
-      [calleeSpecX64, callerSpecX64])
     (hent : img.entry? "caller" = some off)
     {s₁ s₂ : MachineData} {tr₁ tr₂ : LeakTrace} {st₁' st₂' : MachineState}
     (hlow : CtLowEq sp₀ [] ra callerSpecX64.entryEnv s₁ s₂)
-    (hsteps₁ : ByteStepsCT img baseAddr ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
+    (hsteps₁ : StepsCTInd x64CtCheckCfg x64CtCheckOps img baseAddr h posIndCallProgX64 []
+      [calleeSpecX64, callerSpecX64] ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
     (hsteps₂ : ByteStepsCT img baseAddr ra ⟨s₂, baseAddr + Int64.ofNat off⟩ tr₂ st₂') :
     tr₁ = tr₂ :=
   x64_byteSem_constantTime_of_ctCheckInd_prefix (scrBufs := [])
     hpref hload hno hraOut (fun _ hi => nomatch hi)
-    x64_pos_pub_callInd_accepted hInd
+    x64_pos_pub_callInd_accepted
     (List.mem_cons_of_mem _ List.mem_cons_self) hent hlow hsteps₁ hsteps₂
 #assert_std3 x64_pos_pub_callInd_byteSem_ct
 
@@ -164,8 +164,6 @@ private structure X64IndCallCtxData where
     LeanQbe.T.Amd64.AsmV2.XedKrakenDecodeRel img baseAddr h
   hno : noBareRelLabelProg h.prog = true
   hraOut : RaOutsideImage baseAddr img.text.size ra
-  hInd : IndTargetsValid x64CtCheckCfg x64CtCheckOps img baseAddr h posIndCallProgX64 []
-    [calleeSpecX64, callerSpecX64]
   hent : img.entry? "caller" = some off
 
 /-- Arch-free opaque handle to a loaded x86-64 `posIndCallProgX64` image. -/
@@ -175,13 +173,14 @@ public def X64IndCallCtx : Type := X64IndCallCtxData
 public def X64IndCallPair (ctx : X64IndCallCtx) (tr₁ tr₂ : LeakTrace) : Prop :=
   ∃ (s₁ s₂ : MachineData) (st₁' st₂' : MachineState),
     CtLowEq ctx.sp₀ [] ctx.ra callerSpecX64.entryEnv s₁ s₂ ∧
-    ByteStepsCT ctx.img ctx.baseAddr ctx.ra ⟨s₁, ctx.baseAddr + Int64.ofNat ctx.off⟩ tr₁ st₁' ∧
+    StepsCTInd x64CtCheckCfg x64CtCheckOps ctx.img ctx.baseAddr ctx.h posIndCallProgX64 []
+      [calleeSpecX64, callerSpecX64] ctx.ra ⟨s₁, ctx.baseAddr + Int64.ofNat ctx.off⟩ tr₁ st₁' ∧
     ByteStepsCT ctx.img ctx.baseAddr ctx.ra ⟨s₂, ctx.baseAddr + Int64.ofNat ctx.off⟩ tr₂ st₂'
 
 public theorem x64_indCall_constantTime (ctx : X64IndCallCtx) {tr₁ tr₂ : LeakTrace}
     (hp : X64IndCallPair ctx tr₁ tr₂) : tr₁ = tr₂ := by
   rcases hp with ⟨_, _, _, _, hlow, hs1, hs2⟩
-  exact x64_pos_pub_callInd_byteSem_ct ctx.hpref ctx.hload ctx.hno ctx.hraOut ctx.hInd ctx.hent
+  exact x64_pos_pub_callInd_byteSem_ct ctx.hpref ctx.hload ctx.hno ctx.hraOut ctx.hent
     hlow hs1 hs2
 #assert_std3 x64_indCall_constantTime
 

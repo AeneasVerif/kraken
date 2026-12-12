@@ -473,6 +473,24 @@ public theorem StepsCT.toN {S : Type} {pc : S → Int64} {stepCT : S → LeakTra
   | step hne hs _ ih => obtain ⟨n, hn⟩ := ih; exact ⟨n + 1, .step hne hs hn⟩
 #assert_std3 StepsCT.toN
 
+public theorem StepsCT.mono {S : Type} {pc : S → Int64} {r₁ r₂ : S → LeakTrace → S → Prop}
+    {ra : Int64} (himp : ∀ {st tr st'}, r₁ st tr st' → r₂ st tr st')
+    {st st' : S} {tr : LeakTrace} (h : StepsCT pc r₁ ra st tr st') :
+    StepsCT pc r₂ ra st tr st' := by
+  induction h with
+  | refl hpc => exact .refl hpc
+  | step hne hs _ ih => exact .step hne (himp hs) ih
+#assert_std3 StepsCT.mono
+
+public theorem StepsCTN.mono {S : Type} {pc : S → Int64} {r₁ r₂ : S → LeakTrace → S → Prop}
+    {ra : Int64} (himp : ∀ {st tr st'}, r₁ st tr st' → r₂ st tr st')
+    {n : Nat} {st st' : S} {tr : LeakTrace} (h : StepsCTN pc r₁ ra n st tr st') :
+    StepsCTN pc r₂ ra n st tr st' := by
+  induction h with
+  | refl hpc => exact .refl hpc
+  | step hne hs _ ih => exact .step hne (himp hs) ih
+#assert_std3 StepsCTN.mono
+
 public theorem stepsCT_exists_of_eventually {S : Type} {pc : S → Int64}
     {step1 : S → (S → Prop) → Prop} {stepCT : S → LeakTrace → S → Prop} {ra : Int64}
     {P : S → Prop} {st₀ : S}
@@ -1239,21 +1257,81 @@ private theorem mapM_find?_mem {α β : Type} {f : α → Option β} :
         · obtain ⟨y, hy, hfy⟩ := mapM_find?_mem hrest x hx'
           exact ⟨y, List.mem_cons_of_mem _ hy, hfy⟩
 
-/-- Runtime indirect-call target discipline: every dynamic target reached from an indirect call
-checked under `fn` lands on the entry label of some `tgt ∈ fn.indTargets`. -/
-@[expose] public def IndTargetsValid {Instr Const Env State Data Host : Type}
+/-- Per-step indirect-call target discipline on an actual execution step `(st, st')`: whenever `st`
+is at an indirect call checked under `fn ∈ fns` (with non-empty `fn.indTargets`), the dynamic
+target `O.pc st'` lands on the entry label of some `tgt ∈ fn.indTargets`. Because this predicate is
+attached to each concrete step along an executed trace (`StepsCTInd`), it holds constructively on
+concrete executions (unlike a universal quantification over all states at the `callInd` PC). -/
+@[expose] public def IndTargetStepValid {Instr Const Env State Data Host : Type}
     (cfg : CtCheckCfg Instr Const Env)
-    (O : CtCheckOps Instr Const Env State Data Host)
-    (img : CodeImage) (baseAddr : Int64) (h : Host)
+    (O : CtCheckOps Instr Const Env State Data Host) (h : Host)
     (code : List (Kraken.Directive Instr Const)) (scrSizes : List Nat)
-    (fns : List (CtFnSpecGen Env)) : Prop :=
-  ∀ fn ∈ fns, ∀ k ins env spOff envBefore st st' tr,
+    (fns : List (CtFnSpecGen Env)) (st st' : State) : Prop :=
+  ∀ fn ∈ fns, ∀ k ins env spOff envBefore,
     code[k]? = some (.instr ins) →
     O.pc st = O.addrOf h k →
     cfg.checkInstr scrSizes fn.frameBound env ins = some (.callInd spOff envBefore) →
     fn.indTargets ≠ [] →
-    O.stepCT img baseAddr st tr st' →
     ∃ tgt ∈ fn.indTargets, O.pc st' = O.labelOf h tgt
+
+/-- Single leakage-instrumented execution step obeying `IndTargetStepValid` on indirect calls. -/
+@[expose] public def stepCTInd {Instr Const Env State Data Host : Type}
+    (cfg : CtCheckCfg Instr Const Env)
+    (O : CtCheckOps Instr Const Env State Data Host)
+    (img : CodeImage) (baseAddr : Int64) (h : Host)
+    (code : List (Kraken.Directive Instr Const)) (scrSizes : List Nat)
+    (fns : List (CtFnSpecGen Env)) (st : State) (tr : LeakTrace) (st' : State) : Prop :=
+  O.stepCT img baseAddr st tr st' ∧ IndTargetStepValid cfg O h code scrSizes fns st st'
+
+/-- Multi-step leakage-instrumented execution where every dynamically executed indirect call step
+lands on a declared target in `fn.indTargets`. -/
+public abbrev StepsCTInd {Instr Const Env State Data Host : Type}
+    (cfg : CtCheckCfg Instr Const Env)
+    (O : CtCheckOps Instr Const Env State Data Host)
+    (img : CodeImage) (baseAddr : Int64) (h : Host)
+    (code : List (Kraken.Directive Instr Const)) (scrSizes : List Nat)
+    (fns : List (CtFnSpecGen Env)) (ra : Int64) : State → LeakTrace → State → Prop :=
+  StepsCT O.pc (stepCTInd cfg O img baseAddr h code scrSizes fns) ra
+
+/-- Step-counted `StepsCTInd` for well-founded induction across nested calls and loops. -/
+public abbrev StepsCTNInd {Instr Const Env State Data Host : Type}
+    (cfg : CtCheckCfg Instr Const Env)
+    (O : CtCheckOps Instr Const Env State Data Host)
+    (img : CodeImage) (baseAddr : Int64) (h : Host)
+    (code : List (Kraken.Directive Instr Const)) (scrSizes : List Nat)
+    (fns : List (CtFnSpecGen Env)) (ra : Int64) : Nat → State → LeakTrace → State → Prop :=
+  StepsCTN O.pc (stepCTInd cfg O img baseAddr h code scrSizes fns) ra
+
+/-- Every `StepsCTInd` trace projects directly to a plain `StepsCT` trace on `O.stepCT`. -/
+public theorem StepsCTInd.toStepsCT {Instr Const Env State Data Host : Type}
+    {cfg : CtCheckCfg Instr Const Env} {O : CtCheckOps Instr Const Env State Data Host}
+    {img : CodeImage} {baseAddr ra : Int64} {h : Host}
+    {code : List (Kraken.Directive Instr Const)} {scrSizes : List Nat}
+    {fns : List (CtFnSpecGen Env)} {st st' : State} {tr : LeakTrace}
+    (hs : StepsCTInd cfg O img baseAddr h code scrSizes fns ra st tr st') :
+    StepsCT O.pc (O.stepCT img baseAddr) ra st tr st' :=
+  StepsCT.mono (fun hst => hst.1) hs
+
+/-- Lift any `StepsCT` trace to `StepsCTInd` using a trace invariant `Inv` preserved by every step
+that guarantees `IndTargetStepValid` on each executed step. -/
+public theorem StepsCT.toStepsCTInd_of_inv {Instr Const Env State Data Host : Type}
+    {cfg : CtCheckCfg Instr Const Env} {O : CtCheckOps Instr Const Env State Data Host}
+    {img : CodeImage} {baseAddr ra : Int64} {h : Host}
+    {code : List (Kraken.Directive Instr Const)} {scrSizes : List Nat}
+    {fns : List (CtFnSpecGen Env)}
+    (Inv : State → Prop)
+    (hstepInv : ∀ {st tr st'}, Inv st → O.stepCT img baseAddr st tr st' →
+      Inv st' ∧ IndTargetStepValid cfg O h code scrSizes fns st st')
+    {st₀ st' : State} {tr : LeakTrace}
+    (hinv₀ : Inv st₀)
+    (hsteps : StepsCT O.pc (O.stepCT img baseAddr) ra st₀ tr st') :
+    StepsCTInd cfg O img baseAddr h code scrSizes fns ra st₀ tr st' := by
+  induction hsteps with
+  | refl hpc => exact .refl hpc
+  | step hne hs _ ih =>
+    obtain ⟨hinv1, hind1⟩ := hstepInv hinv₀ hs
+    exact .step hne ⟨hs, hind1⟩ (ih hinv1)
+#assert_std3 StepsCT.toStepsCTInd_of_inv
 
 /-- Arch-parametric multi-step constant-time lockstep theorem across loops, branches, direct calls,
 and public-target indirect calls (strong induction on `(len, code.length - k)`). -/
@@ -1265,8 +1343,7 @@ public theorem ctCheckWalk_sound_ind_gen
     (hpref : code <+: O.progOf h) (hload : O.CodeLoaded img baseAddr h) (hclean : O.ProgClean img h)
     (hraOut : RaOutsideImage baseAddr img.text.size topRa)
     (hdisjScr : StackScrDisjoint topHi spTop scrBufs)
-    (hct : ctCheckProgIndGen cfg (scrBufs.map (fun b => b.2.length)) fns code = true)
-    (hInd : IndTargetsValid cfg O img baseAddr h code (scrBufs.map (fun b => b.2.length)) fns) :
+    (hct : ctCheckProgIndGen cfg (scrBufs.map (fun b => b.2.length)) fns code = true) :
     ∀ (len rem : Nat) (fn : CtFnSpecGen Env) (k : Nat) (env : Env)
       (sp₀ : BitVec 64) (depthOff : Int) (curRa : Int64)
       (st₁ st₂ st₁' st₂' : State) (tr₁ tr₂ : LeakTrace),
@@ -1277,7 +1354,8 @@ public theorem ctCheckWalk_sound_ind_gen
       (-(maxNativeStack : Int) + (fn.frameBound : Int) ≤ depthOff ∧ depthOff ≤ 0) →
       (∀ q ∈ cfg.slots env, cfg.slotInFrame fn.frameBound q.1 = true) →
       O.LowEq sp₀ (scrBufs.map Prod.fst) curRa env (O.data st₁) (O.data st₂) →
-      StepsCTN O.pc (O.stepCT img baseAddr) topRa len st₁ tr₁ st₁' →
+      StepsCTNInd cfg O img baseAddr h code (scrBufs.map (fun b => b.2.length)) fns topRa
+        len st₁ tr₁ st₁' →
       StepsCT O.pc (O.stepCT img baseAddr) topRa st₂ tr₂ st₂' →
       ∃ (m : Nat) (trPre trSuf₁ trSuf₂ : LeakTrace) (mid₁ mid₂ : State),
         m < len ∧ tr₁ = trPre ++ trSuf₁ ∧ tr₂ = trPre ++ trSuf₂ ∧
@@ -1286,7 +1364,8 @@ public theorem ctCheckWalk_sound_ind_gen
         CallerStackPres topHi spTop depthOff
           (O.dmem (O.data st₁)) (O.dmem (O.data st₂))
           (O.dmem (O.data mid₁)) (O.dmem (O.data mid₂)) ∧
-        StepsCTN O.pc (O.stepCT img baseAddr) topRa m mid₁ trSuf₁ st₁' ∧
+        StepsCTNInd cfg O img baseAddr h code (scrBufs.map (fun b => b.2.length)) fns topRa
+          m mid₁ trSuf₁ st₁' ∧
         StepsCT O.pc (O.stepCT img baseAddr) topRa mid₂ trSuf₂ st₂' := by
   have hfnsOk : ∀ f ∈ fns,
       checkFnGen cfg (scrBufs.map (fun b => b.2.length)) fns code f = true := by
@@ -1402,7 +1481,8 @@ public theorem ctCheckWalk_sound_ind_gen
           have hneRa : O.addrOf h k ≠ topRa := A.hAddrNeRa hload hraOut hpkH
           cases hsteps₁ with
           | refl hpcEq => exact absurd (hpc₁.symm.trans hpcEq) hneRa
-          | @step len' _ st₁Mid _ tr1a tr1b _ hstep1 hrest1 =>
+          | @step len' _ st₁Mid _ tr1a tr1b _ hstep1Pair hrest1 =>
+            rcases hstep1Pair with ⟨hstep1, hIndStep⟩
             cases hsteps₂ with
             | refl hpcEq => exact absurd (hpc₂.symm.trans hpcEq) hneRa
             | @step _ st₂Mid _ tr2a tr2b _ hstep2 hrest2 =>
@@ -1433,7 +1513,8 @@ public theorem ctCheckWalk_sound_ind_gen
                       CallerStackPres topHi spTop depthOff
                         (O.dmem (O.data st₁)) (O.dmem (O.data st₂))
                         (O.dmem (O.data mid₁)) (O.dmem (O.data mid₂)) ∧
-                      StepsCTN O.pc (O.stepCT img baseAddr) topRa m mid₁ trSuf₁ st₁' ∧
+                      StepsCTNInd cfg O img baseAddr h code (scrBufs.map (fun b => b.2.length))
+                        fns topRa m mid₁ trSuf₁ st₁' ∧
                       StepsCT O.pc (O.stepCT img baseAddr) topRa mid₂ trSuf₂ st₂' :=
                   fun k' env' hw hp1 hp2 hsin hlw hpr => by
                     obtain ⟨m, trPre, trS1, trS2, m1, m2, hmlt, rfl, rfl, hm1p, hm2p, hmret,
@@ -1535,8 +1616,9 @@ public theorem ctCheckWalk_sound_ind_gen
                         simp only [Bool.and_eq_true, List.all_eq_true] at hwalk
                         obtain ⟨⟨hAllOk, hPostSlots⟩, hwalkCont⟩ := hwalk
                         obtain ⟨hpcEq, hcallPost⟩ := hpost
-                        obtain ⟨tgt, htgtMem, hp1⟩ := hInd fn hfnMem k ins env spOff envBefore
-                          st₁ st₁Mid tr1a hpk hpc₁ hci (by simp [htgts]) hstep1
+                        obtain ⟨tgt, htgtMem, hp1⟩ :=
+                          hIndStep fn hfnMem k ins env spOff envBefore hpk hpc₁ hci
+                            (by simp [htgts])
                         have hp2 : O.pc st₂Mid = O.labelOf h tgt := hpcEq.symm.trans hp1
                         have htgtIn : tgt ∈ t0 :: ts := htgts ▸ htgtMem
                         obtain ⟨calSpec, hcalInCs, hfd⟩ := mapM_find?_mem hmap tgt htgtIn
@@ -1620,13 +1702,24 @@ public theorem ctCheckWalk_sound_gen
         StepsCT O.pc (O.stepCT img baseAddr) topRa mid₂ trSuf₂ st₂' := by
   unfold ctCheckProgGen at hct
   simp only [Bool.and_eq_true, List.all_eq_true] at hct
-  exact ctCheckWalk_sound_ind_gen A hpref hload hclean hraOut hdisjScr hct.2
-    fun fn hfn _ _ _ _ _ _ _ _ _ _ _ hne _ =>
-      absurd (List.isEmpty_iff.mp (hct.1 fn hfn)) hne
+  intro len rem fn k env sp₀ depthOff curRa st₁ st₂ st₁' st₂' tr₁ tr₂
+    hrem hfnMem hwalk hpc₁ hpc₂ hspEq hdepth hslotsIn hlow hsteps₁ hsteps₂
+  have hsteps₁Ind :
+      StepsCTNInd cfg O img baseAddr h code (scrBufs.map (fun b => b.2.length)) fns topRa
+        len st₁ tr₁ st₁' :=
+    StepsCTN.mono (fun hs =>
+      ⟨hs, fun f hf _ _ _ _ _ _ _ _ hne => absurd (List.isEmpty_iff.mp (hct.1 f hf)) hne⟩)
+      hsteps₁
+  obtain ⟨m, trPre, trS1, trS2, m1, m2, hmlt, htr1, htr2, hp1, hp2, hret, hpres, hmr1, hmr2⟩ :=
+    ctCheckWalk_sound_ind_gen A hpref hload hclean hraOut hdisjScr hct.2 len rem fn k env sp₀
+      depthOff curRa st₁ st₂ st₁' st₂' tr₁ tr₂ hrem hfnMem hwalk hpc₁ hpc₂ hspEq hdepth hslotsIn
+      hlow hsteps₁Ind hsteps₂
+  exact ⟨m, trPre, trS1, trS2, m1, m2, hmlt, htr1, htr2, hp1, hp2, hret, hpres,
+    StepsCTN.mono (fun hs => hs.1) hmr1, hmr2⟩
 #assert_std3 ctCheckWalk_sound_gen
 
 /-- Arch-parametric prefix constant-time theorem for programs with public-target indirect calls
-(`ctCheckProgIndGen` + `IndTargetsValid`). -/
+(`ctCheckProgIndGen` + per-step trace discipline `StepsCTInd`). -/
 public theorem byteSem_constantTime_of_ctCheckInd_prefix_gen
     (A : CtCheckSound topHi cfg O)
     {img : CodeImage} {baseAddr ra : Int64} {h : Host}
@@ -1636,11 +1729,10 @@ public theorem byteSem_constantTime_of_ctCheckInd_prefix_gen
     (hraOut : RaOutsideImage baseAddr img.text.size ra)
     (hdisjScr : StackScrDisjoint topHi sp₀ scrBufs)
     (hct : ctCheckProgIndGen cfg (scrBufs.map (fun b => b.2.length)) fns code = true)
-    (hInd : IndTargetsValid cfg O img baseAddr h code (scrBufs.map (fun b => b.2.length)) fns)
     (hfnMem : fn ∈ fns) (hent : img.entry? fn.name = some off)
     {s₁ s₂ : Data} {tr₁ tr₂ : LeakTrace} {st₁' st₂' : State}
     (hlow : O.LowEq sp₀ (scrBufs.map Prod.fst) ra fn.entryEnv s₁ s₂)
-    (hsteps₁ : StepsCT O.pc (O.stepCT img baseAddr) ra
+    (hsteps₁ : StepsCTInd cfg O img baseAddr h code (scrBufs.map (fun b => b.2.length)) fns ra
       (O.mkState s₁ (baseAddr + Int64.ofNat off)) tr₁ st₁')
     (hsteps₂ : StepsCT O.pc (O.stepCT img baseAddr) ra
       (O.mkState s₂ (baseAddr + Int64.ofNat off)) tr₂ st₂') :
@@ -1660,7 +1752,7 @@ public theorem byteSem_constantTime_of_ctCheckInd_prefix_gen
     have hpcEntry := A.hEntryAddr hload hent hpkH
     obtain ⟨n, hsteps₁N⟩ := StepsCT.toN hsteps₁
     obtain ⟨_, trPre, trS1, trS2, m1, m2, _, rfl, rfl, hm1p, hm2p, _, _, hmr1, hmr2⟩ :=
-      ctCheckWalk_sound_ind_gen A hpref hload hclean hraOut hdisjScr hct hInd n
+      ctCheckWalk_sound_ind_gen A hpref hload hclean hraOut hdisjScr hct n
         (code.length - (k + 1)) fn (k + 1) fn.entryEnv sp₀ 0 ra
         (O.mkState s₁ (baseAddr + Int64.ofNat off)) (O.mkState s₂ (baseAddr + Int64.ofNat off))
         st₁' st₂' tr₁ tr₂ rfl hfnMem hentChk.2
@@ -1692,9 +1784,11 @@ public theorem byteSem_constantTime_of_ctCheck_prefix_gen
   unfold ctCheckProgGen at hct
   simp only [Bool.and_eq_true, List.all_eq_true] at hct
   exact byteSem_constantTime_of_ctCheckInd_prefix_gen A hpref hload hclean hraOut hdisjScr hct.2
-    (fun f hf _ _ _ _ _ _ _ _ _ _ _ hne _ =>
-      absurd (List.isEmpty_iff.mp (hct.1 f hf)) hne)
-    hfnMem hent hlow hsteps₁ hsteps₂
+    hfnMem hent hlow
+    (StepsCT.mono (fun hs =>
+      ⟨hs, fun f hf _ _ _ _ _ _ _ _ hne => absurd (List.isEmpty_iff.mp (hct.1 f hf)) hne⟩)
+      hsteps₁)
+    hsteps₂
 #assert_std3 byteSem_constantTime_of_ctCheck_prefix_gen
 
 end CtSound

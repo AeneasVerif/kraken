@@ -588,7 +588,7 @@ def assembleArm64Fns (fns : List (String × List Directive)) (choices : RelaxCho
   assembleArm64 (flattenFnDirs fns) choices
 
 /-- Assembled AArch64 NX `[code | pool | pad | .rodata]` blob with 4 KiB page-relative
-`ADRP + ADD :lo12:` resolution and zero relocations. -/
+`ADRP + ADD :lo12:` resolution and optional `.data.rel.ro` relocations in `roRelocs`. -/
 structure Arm64RoBlob where
   core : LeanQbe.T.Asm.CodeBlob
   codeEnd : Nat
@@ -600,6 +600,7 @@ structure Arm64RoBlob where
   codeLabels : List (String × Nat)
   roEntries : List (String × Nat × Nat × Nat)
   allLabels : List (String × Nat)
+  roRelocs : List LeanQbe.T.RoReloc := []
 
 def Arm64RoBlob.bytes (b : Arm64RoBlob) : ByteArray := b.core.bytes
 
@@ -663,6 +664,7 @@ def assembleArm64RoCore (allowRelocs : Bool) (dirs : List Directive)
     codeLabels := st.labelsRev.reverse
     roEntries
     allLabels
+    roRelocs := packed.relocs
   }
 
 /-- Minimal 2-pass AArch64 assembler with contiguous relocation-free `.rodata` tail

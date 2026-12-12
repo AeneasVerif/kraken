@@ -409,6 +409,11 @@ def markLArgRo (a : LArg) : LowerM Unit :=
     modify fun st => { st with roLVarIds := st.roLVarIds.insert id }
   else pure ()
 
+def propagateRoOnly (src dst : LArg) : LowerM Unit := do
+  let st ← get
+  if isRoLArg st src then
+    markLArgRo dst
+
 def propagateRo (src dst : LArg) : LowerM Unit := do
   let st ← get
   if isRoLArg st src then
@@ -593,6 +598,10 @@ def scalarValToBits (env : LayoutEnv) (srcTy : C0Type) (bits : Nat) (cv : LArg)
   | .fnPtr _ _ =>
     if bits == 64 then k cv
     else convertVal env (.ptr .void) (.int false bits) cv k
+  | .f64 =>
+    emitOp1 i64 [f64] (.bitcast f64 i64 rfl) [cv] "f2b" fun b64 =>
+      if bits == 64 then k b64
+      else convertVal env (.int false 64) (.int false bits) b64 k
   | rty => convertVal env rty (.int false bits) cv k
 
 def coerceIntLit (v : Int) (suf : IntSuffix) (isDec : Bool := true) : C0Type × LArg :=
@@ -621,7 +630,7 @@ def loadMemScalar (env : LayoutEnv) (ty : C0Type) (addr : LArg)
   | _ =>
     let lt ← MonadExcept.ofExcept (lowerScalarTy env rt)
     emitLoad lt addr "ld" fun v => do
-      if rt matches .ptr _ then propagateRo addr v
+      if rt matches .ptr _ then propagateRoOnly addr v
       k rt v
 
 def storeMemScalar (env : LayoutEnv) (dstTy srcTy : C0Type) (addr rhs : LArg)

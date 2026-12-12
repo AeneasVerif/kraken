@@ -819,6 +819,32 @@ extern \"C\" uint64_t test_p15(uint64_t x) {
 }
 "
 
+-- W4-P0-4 + R112 P2-1 positive: C++0 cast precedence, parens, typedef pointer casts in RodataElab
+cpp0_rodata! (wf := true) w4P04CppMod "
+#include <stdint.h>
+struct B8W4 { uint32_t a; uint32_t b; };
+using U8PtrW4 = const uint8_t *;
+struct PtrsW4 {
+  const uint8_t *p1;
+  const uint32_t *p2;
+  const uint32_t *p3;
+  U8PtrW4 p4;
+};
+static const B8W4 k_s4 = { 0x11223344u, 0x55667788u };
+static const PtrsW4 k_ptrs4 = {
+  (const uint8_t *)&k_s4 + 4,
+  ((const uint32_t *)(const uint8_t *)&k_s4) + 1,
+  (const uint32_t *)(&k_s4) + 1,
+  reinterpret_cast<U8PtrW4>(&k_s4) + 4
+};
+extern \"C\" uint64_t test_p04_cpp(uint64_t x) {
+  return static_cast<uint64_t>(*(k_ptrs4.p1)) +
+    static_cast<uint64_t>(*(k_ptrs4.p2)) +
+    static_cast<uint64_t>(*(k_ptrs4.p3)) +
+    static_cast<uint64_t>(*(k_ptrs4.p4)) + x;
+}
+"
+
 private def checkR108P1ClosureChecks : IO Unit := do
   let negCases : List (String × Bool) := [
     ("R108 P1-1 C++0 reinterpret_cast<FnPtr2>", cpp0Rejects "
@@ -976,12 +1002,327 @@ private def checkR108P1ClosureChecks : IO Unit := do
       throw <| IO.userError s!"R108 P1-7 optional<Outer8> mismatch: got {r}, expected 42"
   | .error e => throw <| IO.userError s!"R108 P1-7 failed: {e}"
 
+private def runC0Flat1 (src fn : String) (x : BitVec 64) : Except String (BitVec 64) := do
+  let tu ← parseC0 src {}
+  let lmod ← lowerTranslationUnit tu (rodataTables := true)
+  let tfs ← lmod.fns.mapM (lFnToTFlatFn ["c0_abort"])
+  let m : LeanQbe.T.Module :=
+    { fns := tflatFnsToFns tfs, externs := lmod.externs, exits := ["c0_abort"],
+      rodata := lmod.rodata }
+  match interpModuleRoFullAuto m 200 fn [i64] [i64] (x, ()) ∅ with
+  | .ok (r, ()) _ => pure r
+  | .ub => throw s!"FlatInterpRo {fn}: ub"
+  | .outOfFuel => throw s!"FlatInterpRo {fn}: outOfFuel"
+  | .exit f _ _ => throw s!"FlatInterpRo {fn}: exit {f}"
+
+private def checkWave4RegressionChecks : IO Unit := do
+  let negCases : List (String × Bool) := [
+    -- W4-P0-3: StackAllocPrep self-deep-store (si == di) & indirect deref deep-store UAF
+    ("W4-P0-3 paramDeepStore si == di UAF", cpp0Rejects "
+      #include <stdint.h>
+      struct Node { uint64_t *p; uint64_t *q; };
+      static void self_copy_field(Node *n) { n->p = n->q; }
+      uint64_t bad(uint64_t x) {
+        Node outer = { nullptr, nullptr };
+        {
+          uint64_t local_y = x + 7ULL;
+          outer.q = &local_y;
+          self_copy_field(&outer);
+        }
+        return *(outer.p);
+      }"),
+    ("W4-P0-3 paramDerefDeepStore si == di UAF", cpp0Rejects "
+      #include <stdint.h>
+      struct Node { uint64_t *p; uint64_t *q; };
+      static void self_deref_copy(Node **pp) { (*pp)->p = (*pp)->q; }
+      uint64_t bad(uint64_t x) {
+        Node outer = { nullptr, nullptr };
+        Node *op = &outer;
+        {
+          uint64_t local_y = x + 9ULL;
+          outer.q = &local_y;
+          self_deref_copy(&op);
+        }
+        return *(outer.p);
+      }"),
+    ("W4-P0-3 copy_via_pp cross-param deref UAF", cpp0Rejects "
+      #include <stdint.h>
+      struct Box { uint64_t *p; };
+      static void copy_via_pp(Box **dst_pp, Box **src_pp) { (*dst_pp)->p = (*src_pp)->p; }
+      uint64_t bad(uint64_t x) {
+        Box dst = { nullptr };
+        Box *dst_p = &dst;
+        {
+          uint64_t local_y = x + 1ULL;
+          Box src = { &local_y };
+          Box *src_p = &src;
+          copy_via_pp(&dst_p, &src_p);
+        }
+        return *(dst.p);
+      }"),
+    -- W4-P0-4 + R112 P2-1: OOB constant pointer initializers in C0
+    ("W4-P0-4 C0 OOB &arr[99] addrOf", c0Rejects "
+      #include <stdint.h>
+      static const uint32_t kArr[2] = { 1u, 2u };
+      struct P { const uint32_t *p; };
+      static const struct P kP = { .p = &kArr[99] };
+      uint64_t bad(void) { return *(kP.p); }"),
+    ("W4-P0-4 C0 OOB byte-cast ptr offset", c0Rejects "
+      #include <stdint.h>
+      struct B8 { uint32_t a; uint32_t b; };
+      struct P { const uint8_t *p; };
+      static const struct B8 k_s = { .a = 1u, .b = 2u };
+      static const struct P k_p = { .p = (const uint8_t *)&k_s + 16 };
+      uint64_t bad(void) { return *(k_p.p); }"),
+    -- W4-P0-5 + R112 P1-1: order-independent C0 .rodata write-protection bypasses
+    ("W4-P0-5 C0 if/else join order RO write", c0Rejects "
+      #include <stdint.h>
+      static const uint32_t kArr[2] = { 1u, 2u };
+      void bad(uint64_t c, uint32_t *mut_buf) {
+        uint32_t *p = mut_buf;
+        if (c) { p = mut_buf; } else { p = (uint32_t *)kArr; }
+        *p = 7u;
+      }"),
+    ("W4-P0-5 C0 loop back-edge RO write", c0Rejects "
+      #include <stdint.h>
+      static const uint32_t kArr[2] = { 1u, 2u };
+      void bad(uint32_t *mut_buf) {
+        uint32_t *p = mut_buf;
+        for (uint32_t i = 0u; i < 2u; i++) {
+          if (i == 1u) { *p = 7u; }
+          p = (uint32_t *)kArr;
+        }
+      }"),
+    ("W4-P0-5 C0 integer round-trip RO write", c0Rejects "
+      #include <stdint.h>
+      static const uint32_t kArr[2] = { 1u, 2u };
+      void bad(void) {
+        uint32_t *p = (uint32_t *)((uint64_t)kArr + 0ULL);
+        *p = 7u;
+      }"),
+    ("W4-P0-5 C0 stack slot &slot RO write", c0Rejects "
+      #include <stdint.h>
+      static const uint32_t kArr[2] = { 1u, 2u };
+      void bad(void) {
+        uint32_t *slot = (uint32_t *)kArr;
+        uint32_t **pp = &slot;
+        **pp = 7u;
+      }"),
+    ("W4-P0-5 C0 union punning RO write", c0Rejects "
+      #include <stdint.h>
+      static const uint32_t kArr[2] = { 1u, 2u };
+      union U { const uint32_t *ro; uint32_t *rw; };
+      void bad(void) {
+        union U u;
+        u.ro = kArr;
+        *(u.rw) = 7u;
+      }"),
+    ("W4-P0-5 C0 forward-declared mutator RO write", c0Rejects "
+      #include <stdint.h>
+      static const uint32_t kArr[2] = { 1u, 2u };
+      void mut_late(uint32_t *p);
+      void bad(void) { mut_late((uint32_t *)kArr); }
+      void mut_late(uint32_t *p) { *p = 7u; }"),
+    ("W4-P0-5 C0 indirect-call mutator RO write", c0Rejects "
+      #include <stdint.h>
+      static const uint32_t kArr[2] = { 1u, 2u };
+      void mut_fn(uint32_t *p) { *p = 7u; }
+      void bad(void) {
+        void (*fp)(uint32_t *) = mut_fn;
+        fp((uint32_t *)kArr);
+      }")
+  ]
+  for (lbl, ok) in negCases do
+    if !ok then
+      throw <| IO.userError s!"Wave 4 expected rejection failed: {lbl}"
+
+  -- W4-P0-2: Multi-TU open-world function_ref stack-escape MUST be rejected
+  let escHdr := "
+    #include <stdint.h>
+    #include \"cpp0.h\"
+    struct Holder { uint64_t *p; };
+    void run_cb(cpp0::function_ref<void(Holder *, uint64_t *)> cb, Holder *h);"
+  let escTu0 := "
+    #include \"esc.hpp\"
+    static void stash(Holder *h, uint64_t *x) { h->p = x; }
+    extern \"C\" uint64_t bad_escape(uint64_t v) {
+      Holder h = { nullptr };
+      cpp0::function_ref<void(Holder *, uint64_t *)> cb(stash);
+      run_cb(cb, &h);
+      return *(h.p) + v;
+    }"
+  let escTu1 := "
+    #include \"esc.hpp\"
+    void run_cb(cpp0::function_ref<void(Holder *, uint64_t *)> cb, Holder *h) {
+      uint64_t local_y = 99ULL;
+      cb(h, &local_y);
+    }"
+  let escHdrMap := ({} : Std.HashMap String String).insert "esc.hpp" escHdr
+  if (Cpp.compileCpp0MultiToC0 [(escTu0, escHdrMap), (escTu1, escHdrMap)]).isOk then
+    throw <| IO.userError "W4-P0-2 multi-TU function_ref stack escape unexpectedly accepted"
+
+  -- W4-P0-2 + Carbon P1-2: Multi-TU shared non-private function_ref target (0 ODR thunk collision)
+  let odrHdr := "
+    #include <stdint.h>
+    #include \"cpp0.h\"
+    inline uint64_t shared_fn(uint64_t x) { return x + 5ULL; }
+    inline uint64_t apply_u(cpp0::function_ref<uint64_t(uint64_t)> f, uint64_t x) {
+      return f(x);
+    }"
+  let odrTu0 := "
+    #include \"odr.hpp\"
+    static const uint64_t k_vals[2] = { 10ULL, 20ULL };
+    extern \"C\" uint64_t run_odr0(uint64_t x) {
+      cpp0::function_ref<uint64_t(uint64_t)> r(shared_fn);
+      return apply_u(r, x) + k_vals[0];
+    }"
+  let odrTu1 := "
+    #include \"odr.hpp\"
+    static const uint64_t k_vals[2] = { 30ULL, 40ULL };
+    extern \"C\" uint64_t run_odr1(uint64_t x) {
+      cpp0::function_ref<uint64_t(uint64_t)> r(shared_fn);
+      return apply_u(r, x) + k_vals[1];
+    }"
+  let odrHdrMap := ({} : Std.HashMap String String).insert "odr.hpp" odrHdr
+  let odrMerged ← match Cpp.compileCpp0MultiToC0 [(odrTu0, odrHdrMap), (odrTu1, odrHdrMap)] with
+    | .ok t => pure t
+    | .error e => throw <| IO.userError s!"W4-P0-2 multi-TU compile failed: {e}"
+  let lOdr ← match lowerTranslationUnit odrMerged (rodataTables := true) with
+    | .ok m => pure m
+    | .error e => throw <| IO.userError s!"W4-P0-2 multi-TU lower failed: {e}"
+  let tfsOdr ← match lOdr.fns.mapM (lFnToTFlatFn ["c0_abort"]) with
+    | .ok tfs => pure tfs
+    | .error e => throw <| IO.userError s!"W4-P0-2 multi-TU flat failed: {e}"
+  let mOdr : LeanQbe.T.Module :=
+    { fns := tflatFnsToFns tfsOdr, externs := lOdr.externs, exits := ["c0_abort"],
+      rodata := lOdr.rodata }
+  match interpModuleRoFullAuto mOdr 200 "run_odr0" [i64] [i64] (2#64, ()) ∅,
+        interpModuleRoFullAuto mOdr 200 "run_odr1" [i64] [i64] (3#64, ()) ∅ with
+  | .ok (r0, ()) _, .ok (r1, ()) _ =>
+    if r0 != 17#64 || r1 != 48#64 then
+      throw <| IO.userError s!"W4-P0-2 mismatch: got ({r0}, {r1}), expected (17, 48)"
+  | _, _ => throw <| IO.userError "W4-P0-2 FlatInterpRo failed"
+
+  -- W4-P1-3: Cross-kind `static const` table vs `static const struct` collision across C0 TUs
+  let c0Tu0 ← match parseC0 "
+    #include <stdint.h>
+    static const uint64_t k_shared[2] = { 10ULL, 20ULL };
+    uint64_t get_tbl(uint64_t i) { return k_shared[i & 1ULL]; }" {} with
+    | .ok t => pure t
+    | .error e => throw <| IO.userError s!"W4-P1-3 tu0 parse failed: {e}"
+  let c0Tu1 ← match parseC0 "
+    #include <stdint.h>
+    struct Pair { uint64_t a; uint64_t b; };
+    static const struct Pair k_shared = { .a = 30ULL, .b = 40ULL };
+    uint64_t get_st(uint64_t x) { return k_shared.b + x; }" {} with
+    | .ok t => pure t
+    | .error e => throw <| IO.userError s!"W4-P1-3 tu1 parse failed: {e}"
+  let statK : Std.HashSet String := ({} : Std.HashSet String).insert "k_shared"
+  let isoCross := Cpp.isolateMultiTuStatics [(c0Tu0, {}), (c0Tu1, {})]
+    [statK, statK] [{}, {}] [{}, {}]
+  let c0Merged ← match Cpp.mergeC0TranslationUnits (isoCross.map (·.1)) [{}, {}] with
+    | .ok t => pure t
+    | .error e => throw <| IO.userError s!"W4-P1-3 mergeC0TranslationUnits failed: {e}"
+  let lCross ← match lowerTranslationUnit c0Merged (rodataTables := true) with
+    | .ok m => pure m
+    | .error e => throw <| IO.userError s!"W4-P1-3 lower failed: {e}"
+  let tfsCross ← match lCross.fns.mapM (lFnToTFlatFn ["c0_abort"]) with
+    | .ok tfs => pure tfs
+    | .error e => throw <| IO.userError s!"W4-P1-3 flat failed: {e}"
+  let mCross : LeanQbe.T.Module :=
+    { fns := tflatFnsToFns tfsCross, externs := lCross.externs, exits := ["c0_abort"],
+      rodata := lCross.rodata }
+  match interpModuleRoFullAuto mCross 200 "get_tbl" [i64] [i64] (0#64, ()) ∅,
+        interpModuleRoFullAuto mCross 200 "get_st" [i64] [i64] (5#64, ()) ∅ with
+  | .ok (r0, ()) _, .ok (r1, ()) _ =>
+    if r0 != 10#64 || r1 != 45#64 then
+      throw <| IO.userError s!"W4-P1-3 cross-kind mismatch: got ({r0}, {r1}), expected (10, 45)"
+  | _, _ => throw <| IO.userError "W4-P1-3 FlatInterpRo failed"
+
+  -- W4-P0-4 + R112 P2-1 positive: C++0 cast precedence, parens, typedef pointer casts
+  let expP04Cpp : BitVec 64 := 0x88#64 + 0x55667788#64 + 0x55667788#64 + 0x88#64 + 1#64
+  match interpModuleRoFullAuto w4P04CppMod_module 200 "test_p04_cpp" [i64] [i64] (1#64, ()) ∅ with
+  | .ok (r, ()) _ =>
+    if r != expP04Cpp then
+      throw <| IO.userError s!"W4-P0-4 C++0 cast stride mismatch: got {r}, expected {expP04Cpp}"
+  | _ => throw <| IO.userError "W4-P0-4 C++0 FlatInterpRo failed"
+
+  -- W4-P0-4 + R112 P2-1 positive: C0 field/index stride, chained +/-, commutative delta+ptr
+  let p04C0Src := "
+    #include <stdint.h>
+    struct B8 { uint32_t a; uint32_t b; };
+    struct Big { uint32_t hdr; uint8_t bytes[4]; };
+    struct Ptrs {
+      const uint32_t *p_fld;
+      const uint8_t *p_idx;
+      const uint32_t *p_chain;
+      const uint32_t *p_comm;
+    };
+    static const struct B8 k_s = { .a = 11u, .b = 29u };
+    static const struct Big k_big = { .hdr = 1u, .bytes = { 3u, 5u, 7u, 9u } };
+    static const struct Ptrs k_ptrs = {
+      .p_fld = &k_s.a + 1,
+      .p_idx = &k_big.bytes[0] + 1,
+      .p_chain = (const uint32_t *)(((const uint8_t *)&k_s + 8) - 4),
+      .p_comm = (const uint32_t *)(4 + (const uint8_t *)&k_s)
+    };
+    uint64_t test_p04_c0(uint64_t x) {
+      return (uint64_t)(*(k_ptrs.p_fld)) + (uint64_t)(*(k_ptrs.p_idx)) +
+        (uint64_t)(*(k_ptrs.p_chain)) + (uint64_t)(*(k_ptrs.p_comm)) + x;
+    }"
+  match runC0Flat1 p04C0Src "test_p04_c0" 2#64 with
+  | .ok r =>
+    if r != (29#64 + 5#64 + 29#64 + 29#64 + 2#64) then
+      throw <| IO.userError s!"W4-P0-4 C0 stride mismatch: got {r}"
+  | .error e => throw <| IO.userError s!"W4-P0-4 C0 failed: {e}"
+
+  -- W4-P0-5 positive (no false positive on mixed struct holding RO ptr + writable out ptr)
+  -- + W4-P1-1 positive (f64 register-struct subfield bitcast preserves exact IEEE-754 bits)
+  let p05PosSrc := "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct OptOut { const uint32_t *ro; uint32_t *out; };
+    struct DBox { double d; };
+    static struct DBox make_dbox(double v) {
+      struct DBox b = { 0 };
+      b.d = v;
+      return b;
+    }
+    uint64_t test_p05_p11(uint64_t x) {
+      uint32_t mut_val = 0u;
+      struct OptOut s = { 0 };
+      s.ro = kArr;
+      s.out = &mut_val;
+      *(s.out) = s.ro[1] + (uint32_t)x;
+      struct DBox db = make_dbox(1.5);
+      uint64_t ok_d = (db.d == 1.5) ? 100ULL : 0ULL;
+      return (uint64_t)mut_val + ok_d;
+    }"
+  match runC0Flat1 p05PosSrc "test_p05_p11" 5#64 with
+  | .ok r =>
+    if r != 125#64 then
+      throw <| IO.userError s!"W4-P0-5/P1-1 positive mismatch: got {r}, expected 125"
+  | .error e => throw <| IO.userError s!"W4-P0-5/P1-1 positive failed: {e}"
+
+-- W4-P0-4 + R112 P2-1 negative: RodataElab rejects out-of-bounds byte-cast pointer offset
+#eval show Lean.Elab.Command.CommandElabM Unit from do
+  match Cpp.preprocessCpp0Rodata "
+    #include <stdint.h>
+    struct B8 { uint32_t a; uint32_t b; };
+    struct P { const uint8_t *p; };
+    static const B8 k_s = { 1u, 2u };
+    static const P k_p = { (const uint8_t *)&k_s + 16 };
+    uint64_t bad() { return *(k_p.p); }" with
+  | .error _ => pure ()
+  | .ok _ => throwError "W4-P0-4 C++0 OOB byte-cast ptr offset unexpectedly accepted"
+
 #eval show IO Unit from do
   -- 0. BoringSSL method struct field offsets + negative rejections
   if !checkBsslMethodOffsets then
     throw <| IO.userError "checkBsslMethodOffsets failed"
   checkNegativeFnPtrRejections
   checkR108P1ClosureChecks
+  checkWave4RegressionChecks
   -- 1. FlatInterpRo + FastInterp RB64 parity
   checkFlatRoParity
   checkRB64Parity

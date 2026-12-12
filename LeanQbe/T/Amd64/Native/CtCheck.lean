@@ -12,8 +12,9 @@ Post-compilation translation validation of x86-64 machine programs (`<= std3`, `
 existing compiler passes, zero `opGroup`):
 
 1. `ctOpClean` / `ctAvxOpClean` / `ctDirClean` / `ctOpCleanProg`: extends `AbiClean` by
-   rejecting variable-latency `div`/`idiv`, indirect `jmp`/`call`, and non-label relative
-   jump/call targets.
+   rejecting variable-latency `div`/`idiv`, indirect `jmp`, memory-indirect `call`, and non-label
+   relative jump/call targets; permits register-indirect `call *%reg` (gated by `ctCheckProgInd`
+   with `.pub` target register and declared `indTargets`, and rejected by `ctCheckProg`).
 2. `checkWalk` / `checkFn` / `ctCheckProg` (+ untrusted `inferCtFnSpec` helper): decidable,
    kernel-fast (`t_kernel_rfl`) static taint validator over `CtEnv`.
 3. `x64_byteSem_constantTime_of_ctCheck` & `x64_conforming_constantTime_of_ctCheck`: proves
@@ -33,7 +34,8 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 /-! ## 1. Constant-Time Instruction Cleanliness (`ctOpClean`) -/
 
 /-- Constant-time opcode cleanliness on every `Kraken.X64.Operation` constructor (no catch-all):
-extends `opClean` by rejecting `div`/`idiv`, indirect `jmp`/`call`, and non-label rel targets. -/
+extends `opClean` by rejecting `div`/`idiv`, indirect `jmp`, memory-indirect `call`, and non-label
+rel targets (while allowing register-indirect `call *%reg`, gated by `ctCheckProgInd`). -/
 @[expose] public def ctOpClean {w : Width} : Operation w → Bool
   | .cld | .std | .movs _ | .stos _ | .div _ | .idiv _
   | .bsr .. | .btc .. | .xchg .. => false
@@ -349,7 +351,8 @@ private theorem x64CtCheckSound : CtCheckSound 8 x64CtCheckCfg x64CtCheckOps whe
       exact ⟨hpostLow, callerStackPres_trans hpresCall
         (fun k a ha1 ha2 hk => hretPres k a (by omega) ha2 hk)⟩
 
-/-- Prefix-generalized x86-64 `byteSem` Constant-Time Theorem with public-target `call *%reg`. -/
+/-- Prefix-generalized x86-64 `byteSem` Constant-Time Theorem with public-target `call *%reg`
+(`ctCheckProgInd` + per-step trace discipline `StepsCTInd`). -/
 public theorem x64_byteSem_constantTime_of_ctCheckInd_prefix
     {img : CodeImage} {baseAddr ra : Int64} {h : _root_.Host} {code : List X64Dir}
     {scrBufs : List (BitVec 64 × List UInt8)} {fns : List CtFnSpec} {fn : CtFnSpec}
@@ -360,17 +363,16 @@ public theorem x64_byteSem_constantTime_of_ctCheckInd_prefix
     (hraOut : RaOutsideImage baseAddr img.text.size ra)
     (hdisjScr : StackScrDisjoint sp₀ scrBufs)
     (hct : ctCheckProgInd (scrBufs.map (fun b => b.2.length)) fns code = true)
-    (hInd : IndTargetsValid x64CtCheckCfg x64CtCheckOps img baseAddr h code
-      (scrBufs.map (fun b => b.2.length)) fns)
     (hfnMem : fn ∈ fns)
     (hent : img.entry? fn.name = some off)
     {s₁ s₂ : MachineData} {tr₁ tr₂ : LeakTrace} {st₁' st₂' : MachineState}
     (hlow : CtLowEq sp₀ (scrBufs.map Prod.fst) ra fn.entryEnv s₁ s₂)
-    (hsteps₁ : ByteStepsCT img baseAddr ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
+    (hsteps₁ : StepsCTInd x64CtCheckCfg x64CtCheckOps img baseAddr h code
+      (scrBufs.map (fun b => b.2.length)) fns ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
     (hsteps₂ : ByteStepsCT img baseAddr ra ⟨s₂, baseAddr + Int64.ofNat off⟩ tr₂ st₂') :
     tr₁ = tr₂ :=
   byteSem_constantTime_of_ctCheckInd_prefix_gen x64CtCheckSound hpref hload hno hraOut
-    hdisjScr hct hInd hfnMem hent hlow hsteps₁ hsteps₂
+    hdisjScr hct hfnMem hent hlow hsteps₁ hsteps₂
 #assert_std3 x64_byteSem_constantTime_of_ctCheckInd_prefix
 
 /-- Prefix-generalized x86-64 `byteSem` Constant-Time Theorem (`code <+: h.prog`). -/

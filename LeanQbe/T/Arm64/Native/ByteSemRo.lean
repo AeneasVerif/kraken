@@ -216,10 +216,10 @@ end
     match lookupLabel ablob.codeLabels g with
     | some off => Except.ok (g, off)
     | none => Except.error s!"assembleArm64RoCodeImage: missing entry symbol '{g}'"
-  let roRelocs := match packRodataImage ds with | .ok p => p.relocs | .error _ => []
   let roImg : RoCodeImage := {
     arch := .aarch64, text := ablob.bytes, codeSize := ablob.codeEnd,
-    rodataOff := ablob.roStart, entries, roEntries := ablob.roEntries, roRelocs
+    rodataOff := ablob.roStart, entries, roEntries := ablob.roEntries,
+    roRelocs := ablob.roRelocs
   }
   if roImg.nxValid globals then .ok (roImg, ablob)
   else .error "assembleArm64RoCodeImage: NX validity check failed"
@@ -531,6 +531,23 @@ public theorem assembleArm64RoCodeImage_spec (globals : List String)
     fun p hp => ?_, mapM_lookup_entries_mem globals entries hent, hnx⟩
   have hm := List.all_eq_true.mp halMatch p hp
   cases hlk : lookupLabel b.codeLabels p.1 <;> rw [hlk] at hm <;> exact beq_iff_eq.mp hm
+
+public theorem assembleArm64RoCodeImage_roRelocs (globals : List String)
+    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
+    (hbuild : assembleArm64RoCodeImage globals code ds = .ok (img, ablob)) :
+    img.roRelocs = ablob.roRelocs ∧ img.relocsValid false = true := by
+  obtain ⟨b, _, hbuild⟩ := except_bind_ok hbuild
+  obtain ⟨_, hbuild⟩ := except_guard_not_ok hbuild
+  obtain ⟨_, hbuild⟩ := except_guard_ok hbuild
+  obtain ⟨_, hbuild⟩ := except_guard_not_ok hbuild
+  obtain ⟨_, hbuild⟩ := except_guard_not_ok hbuild
+  obtain ⟨_, hbuild⟩ := except_guard_not_ok hbuild
+  obtain ⟨_, hbuild⟩ := except_guard_not_ok hbuild
+  obtain ⟨_, hbuild⟩ := except_guard_not_ok hbuild
+  obtain ⟨_, _, hbuild⟩ := except_bind_ok hbuild
+  obtain ⟨hnx, hpairEq⟩ := except_ite_ok hbuild
+  rcases Prod.mk.inj hpairEq with ⟨rfl, rfl⟩
+  exact ⟨rfl, RoCodeImage.relocsValid_of_nxValid hnx⟩
 
 @[expose, instance_reducible] public def arm64RoHostOfBuild (globals : List String)
     (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)

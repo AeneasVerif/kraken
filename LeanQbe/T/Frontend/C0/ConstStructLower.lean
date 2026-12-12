@@ -120,83 +120,109 @@ private def internStringLiteral (pfx : String) (s : String) : PackM Sym := do
   set { st with strCounter := st.strCounter + 1, extraRodata := st.extraRodata ++ [rd] }
   pure sym
 
-/-- Resolve a pointer initializer expression referencing an existing `.rodata` symbol
-(`sym`, `&sym`, `&sym[i]`, `sym + off`, `&sym.fld`, or casts thereof). -/
-private partial def parseRoPtrExpr (pe : PackEnv) (e : Expr) :
-    Except String (Sym × Int64) := do
+private def fieldByteOffsetAndType (env : LayoutEnv) (aggTy : C0Type) (fld : String) :
+    Except String (Nat × C0Type) := do
+  let baseTy ← match ← resolveType env aggTy with
+    | .ptr inner => resolveType env inner
+    | t => pure t
+  let rec go (curTy : C0Type) (acc : Nat) : List String → Except String (Nat × C0Type)
+    | [] => throw "empty field name"
+    | [lastFld] => do
+      match ← lookupField env curTy lastFld with
+      | .regular off fty _ => pure (acc + off, ← resolveType env fty)
+      | .bitfield _ _ _ _ _ => throw s!"cannot take address of bitfield '{lastFld}'"
+    | f :: rest => do
+      match ← lookupField env curTy f with
+      | .regular off fty _ => go fty (acc + off) rest
+      | .bitfield _ _ _ _ _ => throw s!"cannot take address of bitfield '{f}'"
+  go baseTy 0 (fld.splitOn ".")
+
+private def checkRoOffsetBounds (pe : PackEnv) (sym : Sym) (off : Int) : Except String Unit := do
+  if let some ty := pe.roSyms.get? sym then
+    let (targetSz, _) ← typeSizeAlign pe.layout ty
+    if off < 0 || off > Int.ofNat targetSz then
+      throw s!"constant pointer offset {off} out of bounds [0, {targetSz}] for '{sym}'"
+
+private def roPtrPointeeStep (env : LayoutEnv) (ptTy : C0Type) : Except String Nat := do
+  match ← resolveType env ptTy with
+  | .void => pure 1
+  | rty =>
+    let (sz, _) ← typeSizeAlign env rty
+    if sz == 0 then throw s!"cannot scale pointer arithmetic by zero-sized type {repr rty}"
+    pure sz
+
+private partial def parseRoLval (pe : PackEnv) (e : Expr) :
+    Except String (Sym × Int × C0Type) := do
   match e with
-  | .cast _ inner => parseRoPtrExpr pe inner
   | .var nm =>
-    if pe.roSyms.contains nm then pure (nm, 0)
-    else throw s!"unknown rodata symbol '{nm}' in constant pointer initializer"
+    match pe.roSyms.get? nm with
+    | some ty => pure (nm, 0, ← resolveType pe.layout ty)
+    | none => throw s!"unknown rodata symbol '{nm}' in constant pointer initializer"
+  | .field base fld =>
+    let (sym, baseOff, aggTy) ← parseRoLval pe base
+    let (fldOff, fldTy) ← fieldByteOffsetAndType pe.layout aggTy fld
+    pure (sym, baseOff + Int.ofNat fldOff, fldTy)
+  | .index base idxE =>
+    let (sym, baseOff, arrTy) ← parseRoLval pe base
+    let elemTy ← match ← resolveType pe.layout arrTy with
+      | .array el _ => resolveType pe.layout el
+      | other => throw s!"cannot index non-array rodata expression of type {repr other}"
+    let (elemSz, _) ← typeSizeAlign pe.layout elemTy
+    let idx ← evalConstIntPack pe idxE
+    pure (sym, baseOff + idx * Int.ofNat elemSz, elemTy)
+  | other => throw s!"unsupported address-of constant pointer initializer: {repr other}"
+
+/-- Resolve a pointer initializer expression referencing an existing `.rodata` symbol
+(`sym`, `&sym`, `&sym[i]`, `sym + off`, `&sym.fld`, `&sym.arr[i] + off`, or casts thereof),
+returning `(sym, byteAddend, resolvedPointeeType)` for accurate pointer-step scaling. -/
+private partial def parseRoPtrExprTyped (pe : PackEnv) (e : Expr) :
+    Except String (Sym × Int64 × C0Type) := do
+  match e with
+  | .cast tgtTy inner =>
+    let (sym, off, _) ← parseRoPtrExprTyped pe inner
+    match ← resolveType pe.layout tgtTy with
+    | .ptr pt => pure (sym, off, ← resolveType pe.layout pt)
+    | other => throw s!"unsupported non-pointer cast {repr other} in constant pointer initializer"
+  | .var nm =>
+    match pe.roSyms.get? nm with
+    | some ty =>
+      let ptTy ← match ← resolveType pe.layout ty with
+        | .array el _ => resolveType pe.layout el
+        | rty => pure rty
+      pure (nm, 0, ptTy)
+    | none => throw s!"unknown rodata symbol '{nm}' in constant pointer initializer"
   | .unary .addrOf sub =>
-    match sub with
-    | .var nm =>
-      if pe.roSyms.contains nm then pure (nm, 0)
-      else throw s!"unknown rodata symbol '{nm}' in '&{nm}' constant initializer"
-    | .index (.var nm) idxE =>
-      match pe.roSyms.get? nm with
-      | some ty =>
-        let elemTy ← match ← resolveType pe.layout ty with
-          | .array el _ => pure el
-          | other => throw s!"cannot index non-array rodata symbol '{nm}' of type {repr other}"
-        let (elemSz, _) ← typeSizeAlign pe.layout elemTy
-        let idx ← evalConstIntPack pe idxE
-        let byteOff : Int := idx * Int.ofNat elemSz
-        pure (nm, Int64.ofInt byteOff)
-      | none => throw s!"unknown rodata symbol '{nm}' in '&{nm}[...]' initializer"
-    | .field (.var nm) fld =>
-      match pe.roSyms.get? nm with
-      | some ty =>
-        let off ← fieldByteOffset pe.layout ty fld
-        pure (nm, Int64.ofInt (Int.ofNat off))
-      | none => throw s!"unknown rodata symbol '{nm}' in '&{nm}.{fld}' initializer"
-    | other => throw s!"unsupported address-of constant pointer initializer: {repr other}"
+    let (sym, byteOff, subTy) ← parseRoLval pe sub
+    checkRoOffsetBounds pe sym byteOff
+    pure (sym, Int64.ofInt byteOff, subTy)
   | .binary .add lhs rhs =>
-    let (sym, baseAdd) ← parseRoPtrExpr pe lhs
-    let delta ← evalConstIntPack pe rhs
-    let elemSz ← match pe.roSyms.get? sym with
-      | some ty =>
-        match ← resolveType pe.layout ty with
-        | .array el _ => pure (← typeSizeAlign pe.layout el).1
-        | other => pure (← typeSizeAlign pe.layout other).1
-      | none => pure 1
-    let step ← match lhs with
-      | .cast (.ptr .void) _ => pure 1
-      | .cast (.ptr el) _ =>
-        match typeSizeAlign pe.layout el with
-        | .ok (sz, _) => pure sz
-        | .error _ => pure 1
-      | _ => pure elemSz
+    let (sym, baseAdd, ptTy, delta) ←
+      match parseRoPtrExprTyped pe lhs with
+      | .ok (s, b, pt) =>
+        let d ← evalConstIntPack pe rhs
+        pure (s, b, pt, d)
+      | .error errL =>
+        match evalConstIntPack pe lhs with
+        | .ok d =>
+          let (s, b, pt) ← parseRoPtrExprTyped pe rhs
+          pure (s, b, pt, d)
+        | .error _ => throw errL
+    let step ← roPtrPointeeStep pe.layout ptTy
     let totalOff := baseAdd.toInt + delta * Int.ofNat step
-    if let some ty := pe.roSyms.get? sym then
-      let (targetSz, _) ← typeSizeAlign pe.layout ty
-      if totalOff < 0 || totalOff > Int.ofNat targetSz then
-        throw s!"constant pointer offset {totalOff} out of bounds [0, {targetSz}] for '{sym}'"
-    pure (sym, Int64.ofInt totalOff)
+    checkRoOffsetBounds pe sym totalOff
+    pure (sym, Int64.ofInt totalOff, ptTy)
   | .binary .sub lhs rhs =>
-    let (sym, baseAdd) ← parseRoPtrExpr pe lhs
+    let (sym, baseAdd, ptTy) ← parseRoPtrExprTyped pe lhs
     let delta ← evalConstIntPack pe rhs
-    let elemSz ← match pe.roSyms.get? sym with
-      | some ty =>
-        match ← resolveType pe.layout ty with
-        | .array el _ => pure (← typeSizeAlign pe.layout el).1
-        | other => pure (← typeSizeAlign pe.layout other).1
-      | none => pure 1
-    let step ← match lhs with
-      | .cast (.ptr .void) _ => pure 1
-      | .cast (.ptr el) _ =>
-        match typeSizeAlign pe.layout el with
-        | .ok (sz, _) => pure sz
-        | .error _ => pure 1
-      | _ => pure elemSz
+    let step ← roPtrPointeeStep pe.layout ptTy
     let totalOff := baseAdd.toInt - delta * Int.ofNat step
-    if let some ty := pe.roSyms.get? sym then
-      let (targetSz, _) ← typeSizeAlign pe.layout ty
-      if totalOff < 0 || totalOff > Int.ofNat targetSz then
-        throw s!"constant pointer offset {totalOff} out of bounds [0, {targetSz}] for '{sym}'"
-    pure (sym, Int64.ofInt totalOff)
+    checkRoOffsetBounds pe sym totalOff
+    pure (sym, Int64.ofInt totalOff, ptTy)
   | other => throw s!"unsupported constant pointer initializer expression: {repr other}"
+
+private def parseRoPtrExpr (pe : PackEnv) (e : Expr) : Except String (Sym × Int64) := do
+  let (sym, off, _) ← parseRoPtrExprTyped pe e
+  pure (sym, off)
 
 private def checkFnPtrInit (pe : PackEnv) (expRet : C0Type) (expParams : List C0Type)
     (e : Expr) : PackM (Option Sym) := do

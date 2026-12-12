@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Frontend.C0.LowerBase
+public import LeanQbe.T.Frontend.C0.RoWritePass
 public import LeanQbe.T.Frontend.C0.LowerSwitch
 public import LeanQbe.T.Frontend.C0.ConstStructLower
 
@@ -162,13 +163,22 @@ private def extractRegularSubfield (env : LayoutEnv) (wordVal : LArg)
     return ← k rf wordVal
   let extractW := fsz * 8
   let afterShift (shifted : LArg) : LowerM LExpr :=
-    convertVal env (.int false wordBits) (.int false extractW) shifted fun tr =>
-      if tr.ty == lt then k rf tr
+    convertVal env (.int false wordBits) (.int false extractW) shifted fun tr => do
+      propagateRoOnly wordVal tr
+      if rf == .f64 then
+        if extractW != 64 then
+          throw s!"cannot extract f64 subfield of width {extractW} bits"
+        emitOp1 f64 [i64] (.bitcast i64 f64 rfl) [tr] "b2f" (k .f64)
+      else if tr.ty == lt then k rf tr
+      else if rf matches .fnPtr _ _ then
+        throw s!"cannot extract misaligned/non-64-bit fnPtr subfield ({extractW} bits)"
       else convertVal env (.int false extractW) rf tr (k rf)
   if bitOff == 0 then
     return ← afterShift wordVal
   emitOp1 (.bits wordBits) [.bits wordBits, .bits wordBits] (.lshr (.bits wordBits))
-    [wordVal, .imm (.bits wordBits) (BitVec.ofNat wordBits bitOff)] "flds" afterShift
+    [wordVal, .imm (.bits wordBits) (BitVec.ofNat wordBits bitOff)] "flds" fun sh => do
+      propagateRoOnly wordVal sh
+      afterShift sh
 
 mutual
   private partial def lowerIndexAddr (ctx : LowerCtx) (env : LocalEnv) (arrE idxE : Expr)
@@ -577,13 +587,17 @@ mutual
                 let signed := isSignedInt cty
                 let n := intBitWidth cty
                 let lt := Ty.bits n
+                let propIntRo (res : LArg) : LowerM LExpr := do
+                  propagateRoOnly ca1 res
+                  propagateRoOnly ca2 res
+                  k cty res
                 match op with
-                | .add => emitOp1 lt [lt, lt] (.add lt) [ca1, ca2] "add" (k cty)
-                | .sub => emitOp1 lt [lt, lt] (.sub lt) [ca1, ca2] "sub" (k cty)
+                | .add => emitOp1 lt [lt, lt] (.add lt) [ca1, ca2] "add" propIntRo
+                | .sub => emitOp1 lt [lt, lt] (.sub lt) [ca1, ca2] "sub" propIntRo
                 | .mul => emitOp1 lt [lt, lt] (.mul lt) [ca1, ca2] "mul" (k cty)
-                | .bitand => emitOp1 lt [lt, lt] (.and lt) [ca1, ca2] "and" (k cty)
-                | .bitor => emitOp1 lt [lt, lt] (.or lt) [ca1, ca2] "or" (k cty)
-                | .bitxor => emitOp1 lt [lt, lt] (.xor lt) [ca1, ca2] "xor" (k cty)
+                | .bitand => emitOp1 lt [lt, lt] (.and lt) [ca1, ca2] "and" propIntRo
+                | .bitor => emitOp1 lt [lt, lt] (.or lt) [ca1, ca2] "or" propIntRo
+                | .bitxor => emitOp1 lt [lt, lt] (.xor lt) [ca1, ca2] "xor" propIntRo
                 | .div =>
                   emitOp1 lt [lt, lt] (if signed then .sdiv n else .udiv n) [ca1, ca2] "div" (k cty)
                 | .mod =>
@@ -2166,19 +2180,34 @@ def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
       let as ← sg.params.flatMapM fun (t, _) => lowerParamTys layout t
       let rs ← lowerRetTys layout sg.retTy
       externList := externList ++ [{ name := sg.name, as, rs }]
+  let mut roSymSet : Std.HashSet String := {}
+  let mut roSymTys : Std.HashMap String C0Type := {}
+  for tbl in tblList do
+    roSymSet := roSymSet.insert tbl.name
+    roSymTys := roSymTys.insert tbl.name (.array tbl.elemTy tbl.vals.length)
+  for cs in constStructList do
+    roSymSet := roSymSet.insert cs.name
+    roSymTys := roSymTys.insert cs.name cs.ty
+  let (preFnMut, preRoRet) ←
+    checkRoWritesInUnit layout allFns roSymSet roSymTys addrTaken callTableMap
   let mut ctx : LowerCtx := {
     layout, fns := fnDefs, externs := externMap, enums := enumMap
     constTables := constTableMap, constStructs := constStructMap, rodataTables
     callTables := callTableMap, exits
+    fnMutatedParams := preFnMut, roRetFns := preRoRet
     assertAsCheck, flattenElseIf, balancedSwitch
   }
   let mut lfnsRev : List LFn := []
   for fd in fnOrder do
     let (lfn, mutFlags, retRo) ← lowerFnDef ctx fd
     lfnsRev := lfn :: lfnsRev
+    let mergedMut :=
+      match ctx.fnMutatedParams.get? fd.name with
+      | some prev => (prev.zip mutFlags).map fun (a, b) => a || b
+      | none => mutFlags
     ctx := {
       ctx with
-      fnMutatedParams := ctx.fnMutatedParams.insert fd.name mutFlags
+      fnMutatedParams := ctx.fnMutatedParams.insert fd.name mergedMut
       roRetFns := if retRo then ctx.roRetFns.insert fd.name else ctx.roRetFns
     }
   let lfns := lfnsRev.reverse
