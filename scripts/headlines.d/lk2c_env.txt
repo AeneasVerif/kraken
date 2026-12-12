@@ -1,0 +1,45 @@
+# One per line: <module to import> <fully qualified constant>.
+# LK-2c Lean Kernel (ConstantInfo, Declaration, Environment, WHNF / is_def_eq Core):
+# 102-fn closed whole-module certificate, NON_GROUND_MASK == 0 groundness invariants,
+# pure βδιζ WHNF soundness, two-zone Decl/Env/WhnfCache determinism & soundness (all <= std3).
+
+# Closed 102-fn whole-module certificate & concrete Mem 64 non-vacuity witnesses (Env.Cert)
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lkEnvCertMod_checkAcyclicTrie
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lkEnvCertMod_allFns_wf
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lkEnvCert
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lkEnvCertMod_moduleOk
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lk_rh_mk_regular_sound
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lk_rh_compare_sound
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lk_rh_lt_sound
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lk_cinfo_has_value_sound
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lk_cinfo_hints_sound
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lk_cinfo_is_partial_sound
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lk_cinfo_can_unfold_sound
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lk_expr_is_ground_sound
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lk_is_prop_sort_sound
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lk_env_init_sound
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lk_whnf_ctx_init_sound
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.lk_whnf_cache_lookup_twoZone_cert
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.nv_lk_decl_cinfo_hints
+LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.Cert.nv_lk_env_and_whnf_cache
+
+# Two-zone Decl / ConstantInfo / Declaration determinism & monotonicity (Env.ProofsDecl)
+LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl.lkReducibilityHints_realizes_det
+LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl.lkConstantVal_realizes_det
+LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl.lkConstInfo_realizes_det
+LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl.lkConstInfo_realizes_mono
+LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl.lkDecl_realizes_det
+
+# NON_GROUND_MASK == 0 groundness, βδιζ WHNF soundness, & two-zone table invariants (Env.ProofsWhnf)
+LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf.lkDataIsGround_iff
+LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf.lkExpr_data_isGround_iff
+LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf.lkExpr_isGround_fixed_points
+LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf.lkWhnfPure_sound
+LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf.lkWhnfProbeLookup_sound
+LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf.whnfCacheInv_set_ground
+LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf.lkEnvTableInv_find_sound
+
+# Full-module acyclicity theorems (Env.Decl, Env.Environment, Env.WhnfCore)
+LeanQbe.T.Examples.LeanKernel.Env.Decl LeanQbe.T.Examples.LeanKernel.Env.Decl.lkDeclMod_checkAcyclic
+LeanQbe.T.Examples.LeanKernel.Env.Environment LeanQbe.T.Examples.LeanKernel.Env.Environment.lkEnvMod_checkAcyclic
+LeanQbe.T.Examples.LeanKernel.Env.WhnfCore LeanQbe.T.Examples.LeanKernel.Env.WhnfCore.lkEnvFullMod_checkAcyclic

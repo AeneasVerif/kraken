@@ -1420,6 +1420,13 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ProofsReplaceUpdaters
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 public import LeanQbe.T.Examples.LeanKernel.Core.Replace
 public import LeanQbe.T.Examples.LeanKernel.Core.Spec
+public import LeanQbe.T.Examples.LeanKernel.Env.Cert
+public import LeanQbe.T.Examples.LeanKernel.Env.Decl
+public import LeanQbe.T.Examples.LeanKernel.Env.Environment
+public import LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl
+public import LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf
+public import LeanQbe.T.Examples.LeanKernel.Env.Spec
+public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Cert
 public import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
