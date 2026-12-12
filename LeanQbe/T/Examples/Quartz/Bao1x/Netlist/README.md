@@ -1,97 +1,131 @@
-# `LeanQbe/T/Examples/Quartz/Bao1x/Netlist` & `tier1/Bao1xNetlist`: Bao1x Silicon TCB & JIT-Attested Netlist Equivalence
+# `LeanQbe/T/Examples/Quartz/Bao1x/Netlist`: Bao1x Main-Chip Silicon TCB & Tier-0 Netlist Bridge
 
-Two-tier layout (see [`docs/two_tier_policy.md`](../../../../../../docs/two_tier_policy.md)) for the
-Bao1x gate-level netlist work (`11,548` physical flip-flops, `2,319` connected POs):
+This directory (`14` `.lean` modules, `8,218` LOC, plus `2` Verilog wrapper files in `Cells/` and
+`fetch_netlist.sh`) holds the Tier-0 (`<= std3`) cell library, artifact digests, modular Quartz
+word-level package, alignment glue, and sequential miter bridges for the taped-out Baochip-1x main
+SoC (`cram_axi` + `VexRiscvAxi4`, `11,548` physical flip-flops, `2,319` connected functional POs).
 
-- **Tier-0** (this directory): pure `<= std3` theorem cores with no `LeanQbeAttest` / `MetaM`
-  plumbing, imported by [`LeanQbe/T/Examples/Hub.lean`](../../../Hub.lean) and therefore built by the
-  default `LeanQbe` library.
-- **Tier-1** ([`tier1/Bao1xNetlist/`](../../../../../../tier1/Bao1xNetlist/), separate
-  `tier1/lakefile.toml`): thin `MetaM` builders and live JIT-attested theorems that run verified
-  native procedures through `LeanQbe.Attest.runExec` / `runExecBatch` (CEC and ARiSCA included; no
-  external CLI binaries or solver shared libraries). The tier boundary is enforced by firewall rule
-  `[J1]` (`scripts/firewall/allowlists.py`).
+The netlist verification stack follows the repository's two-tier separation
+([`docs/two_tier_policy.md`](../../../../../../docs/two_tier_policy.md), enforced by firewall rule
+`[J1]`):
 
-The external taped-out netlist (vex-redacted-clean.v, SHA-256 pinned in `CellLibAudit`) is needed
-only for the opt-in `Bao1xLiveWholeChip` target. The overall architecture is described in
-[Bao1x verification architecture](../BAOCHIP_VERIFICATION_ARCHITECTURE.md).
+- **Tier-0 (this directory):** Pure `<= std3` definitions and theorem cores with zero
+  `LeanQbeAttest` or `MetaM` JIT dependencies. Imported by
+  [`LeanQbe/T/Examples/Hub.lean`](../../../Hub.lean) and built by the default `LeanQbe` target
+  without any external netlist file.
+- **Tier-1 ([`tier1/Bao1xNetlist/README.md`](../../../../../../tier1/Bao1xNetlist/README.md)):**
+  Separate Lake workspace (`tier1/lakefile.toml`, `9` `.lean` modules) containing `MetaM` builders
+  and live JIT-attested theorems that invoke QBE-compiled, machine-checked x86-64 images in-process
+  via `LeanQbe.Attest.runExec` / `runExecBatch` (no external solver or EDA binaries).
 
-## Tier-0 modules (`LeanQbe.T.Examples.Quartz.Bao1x.Netlist.*`)
+The external taped-out netlist (`vex-redacted-clean.v`, SHA-256 pinned in `CellLibAudit.lean`) is
+required only when building the opt-in Tier-1 target `Bao1xLiveWholeChip`.
 
-| Module | Role |
-| :--- | :--- |
-| [`StdCells51.lean`](StdCells51.lean), [`StdCellsSeq.lean`](StdCellsSeq.lean) | Standard-cell library: `87` combinational cells + `24` sequential/ICG/latch primitives + `3` SRAM blackboxes = `114` `tsmcLib` entries (`tsmcEntries_length`); the `12` composite wrappers live in [`Cells/`](Cells/) and are kept out of `tsmcLib`. |
-| [`CellLibAudit.lean`](CellLibAudit.lean) | TCB root: `6` pinned SHA-256 digests (`pinnedArtifactDigests`), cell-inventory accounting, `13` kernel-checked truth-table/sanity theorems, `TopLevelAssumptions`, and `4` silicon caveats. |
-| [`QuartzWordCerts.lean`](QuartzWordCerts.lean) + [`QuartzWordCerts/`](QuartzWordCerts/) (`Codec`, `Soc`, `VexComb`, `VexSeq`) | Kernel-checked `62`-function modular `W2AG` v1 package for `qBaochip1xSiliconWrap` (`baochip1xModWordPkg_{wf,sound,calleesOk,root}`, `baochip1xQuartzPkgSb_{valid,parse}`), `0` `_native_obs`. |
-| [`WholeChipAlign.lean`](WholeChipAlign.lean) | Untrusted declarative alignment glue: `buildCramAxiTopHarness`, `16` PO shard groups, table-driven `11,548`-FF `buildFull11548RMap`, PI/PO alignment, `build31NonMul1FfShards`, the `132`-FF `MulStage1` cut, and `6` whole-chip negative-control mutants. |
-| [`CecCore.lean`](CecCore.lean) | `FDP1` `SizedBytes` packing, per-shard `miterEquiv_of_chunkCecFdPost`, `attestedCombShardPack_of_cecFdPost`, and `MiterEquiv` -> `TraceEquiv` lifts (`quartzSeq_bvTraceEquiv_elabNetlist_of_miterEquiv`, `silicon_traceEquiv_of_attested_shards`). |
-| [`AriscaBridge.lean`](AriscaBridge.lean) | Thin Bao1x wrapper over chip-agnostic [`AigToBvp1.lean`](../../../Cec/Seq/AigToBvp1.lean) (`184` LOC, decoupled in `52d0cc7b2`): AIG-pair -> `BVP1` encoder (`encodeAigPairToBvp1`), `aigPair_evalComb_eq_of_ariscaWasmPost`, and `mulStage1_uncond_equiv_of_lanes_and_shell`. |
-| [`Layer4Core.lean`](Layer4Core.lean) | `FrontEndLowering` / `NativeLayer4Lowering` contracts, native-postcondition lifters (`trimWitnessOk_of_runExecPost`, `maskCoverOk_of_runExecPost`, `mulCutPost_of_runExecPost`, `checkElabAigWire_of_runExecPost`, `miterEquiv_of_cecRunExecPost`), and `baochip1x_silicon_correctness{,_native_layer4,_native_layer4_live}`. |
-| [`ZeroGapCore.lean`](ZeroGapCore.lean) | Zero-gap composition core: `Baochip1xZeroGapCert` (including `sha256Digest nlBs = hexToBytes32Spec sha256HexVexRedactedClean`, added in `a9c755e42`), `2,647`-bit `canonicalBaochipPiLit_ok`, `2,319`-bit `projSiliconOut_getLsbD_eq_srcBit`, and master `baochip1x_zero_gap_live` (no `FrontEndLowering` hypothesis). |
-| [`SiliconMiterBao1x.lean`](SiliconMiterBao1x.lean) | Thin Bao1x specialization (`52d0cc7b2`) of the chip-agnostic Tier-0 master bridge [`SiliconMiterBridge.lean`](../../../Cec/Netlist/SiliconMiterBridge.lean), exporting `baochip1x_siliconStepEquiv_of_zero_gap_posts` and `baochip1xSiliconCorrectness_of_zero_gap_posts` (`<= std3`). |
-| [`fetch_netlist.sh`](fetch_netlist.sh) | Copies (`BAOCHIP_NETLIST_SRC`) or downloads (`BAOCHIP_NETLIST_URL`) the external netlist and checks its pinned SHA-256. |
+---
 
-## Tier-1 modules (`tier1/Bao1xNetlist/*`)
+## Tier-0 Modules (`14` `.lean` files)
 
-| Module | Lake target | Role |
-| :--- | :--- | :--- |
-| [`JitCecCore.lean`](../../../../../../tier1/Bao1xNetlist/JitCecCore.lean) | `Bao1xNetlistCore`, `Bao1xNetlist` | `runExecBatchCecFd`, `auditStd3PlusNativeObs`, and `jit_cecfd_*` tactics over `CecCore`. |
-| [`AriscaMulBridge.lean`](../../../../../../tier1/Bao1xNetlist/AriscaMulBridge.lean) | `Bao1xNetlistCore`, `Bao1xNetlist` | `runExecBatchArisca` and `jit_arisca_aig_pair(s)` tactics over `AriscaBridge`. |
-| [`Sha256Attest.lean`](../../../../../../tier1/Bao1xNetlist/Sha256Attest.lean) | `Bao1xNetlist` | Live verified x86-64 `sha256HashProc` attestation of the `3` in-repo artifacts (both `Cells/tsmc_seq_wrappers*.v` files and `StdCells51.lean`) plus fail-closed `attestSha256File`. |
-| [`WrapperAudit.lean`](../../../../../../tier1/Bao1xNetlist/WrapperAudit.lean) | `Bao1xNetlist` | In-kernel parse and `RawNetlistReactiveRound` truth tables for all `12` composite wrappers from the SHA-256-pinned Verilog, plus the `D-MB-CDN` async-vs-vendor-sync separation (`d_mb_cdn_async_vs_vendor_sync_bytes`). |
-| [`WholeAttest.lean`](../../../../../../tier1/Bao1xNetlist/WholeAttest.lean) | `Bao1xNetlist` | Auditor-facing specification (238 lines, no wire-format plumbing): `Baochip1xWholeShardPlan`, `CellLibAuditBundle`, `Baochip1xTcbRoot`, `mkSiliconArtifactRoot`, `Baochip1xSiliconCert`, `Baochip1xZeroGapSiliconCert`, `baochip1xZeroGapSiliconCert_of_posts`. |
-| [`ZeroGapBridge.lean`](../../../../../../tier1/Bao1xNetlist/ZeroGapBridge.lean) | `Bao1xNetlist` | `MetaM` certificate builders `declareLiveWholeChipCert{,NativeLayer4}` over `Layer4Core`. |
-| [`ZeroGapBridge.lean`](../../../../../../tier1/Bao1xNetlist/ZeroGapBridge.lean) | `Bao1xNetlist` | `LiveZeroGapBundle` / `declareLiveWholeChipCertZeroGap` wiring `ZeroGapCore` + `Baochip1xTcbRoot` into `Live.baochip1x_silicon_verified` / `Live.silicon_correctness`. |
-| [`Layer4ComposeTest.lean`](../../../../../../tier1/Bao1xNetlist/Layer4ComposeTest.lean) | `Bao1xNetlist` | Live `NativeShardCover` + `NativeMulCut` composition into `layer4_e2e_miter_equiv` (`<= std3` + `5` `_native_obs`) plus non-vacuity tests (`physicalRawStep_not_singleStepEquiv`, `nonvacuity_siliconCert`, `nonvacuity_transfer_hyperproperty`). |
-| [`SyntheticCec.lean`](../../../../../../tier1/Bao1xNetlist/SyntheticCec.lean) | `Bao1xSyntheticCec` (opt-in, `--with-oracle`) | Self-contained `cecFdProc` theorems (`Tier1.Host.CecFdX64`): 3-shard `qDualPipe` `TraceEquiv`, `qFdreCosim` plus a non-equivalent mutant (return code 10), and `AddrMap` / `Lsu` cones. |
-| [`LiveWholeChip.lean`](../../../../../../tier1/Bao1xNetlist/LiveWholeChip.lean) | `Bao1xLiveWholeChip` (opt-in, needs netlist) | Runs the `8` verified x86-64 JIT images on the real netlist (SHA-256, `VSP1`, `ELAG`/`EMAP`, `MWW1`, `48` trim witnesses + mask cover over `13,867` outputs, `MulStage1` cut + `MCL1`, `48` CEC shards + `6` mutants, `4` ARiSCA lanes) and the kernel `Live.bijective_rmap_11548`, declaring `Live.baochip1x_silicon_verified`, `Live.silicon_correctness`, and `Live.atpg_two_trace_noninterference` (audited `<= std3` + `112` `_native_obs`). |
+| Module | LOC | Role |
+| :--- | ---: | :--- |
+| [`StdCells51.lean`](StdCells51.lean), [`StdCellsSeq.lean`](StdCellsSeq.lean) | `371`, `322` | Standard-cell library: `87` combinational cells (`51` equations) + `24` single-bit sequential/ICG/latch primitives (`21` DFFs, `1` `CKLNQD` ICG, `2` latches) + `3` SRAM blackboxes = `114` `tsmcLib` entries (`tsmcEntries_length`). The `12` composite wrappers live in [`Cells/`](Cells/) and are kept outside `tsmcLib`. |
+| [`CellLibAudit.lean`](CellLibAudit.lean) | `353` | TCB root: `6` pinned SHA-256 digests (`pinnedArtifactDigests`), cell-inventory accounting (`cell_inventory_accounting`), `13` kernel-checked truth-table/sanity theorems, `TopLevelAssumptions`, and the `4` confirmed silicon caveats from `Verify/AuditCaveats.lean`. |
+| [`QuartzWordCerts.lean`](QuartzWordCerts.lean) + [`QuartzWordCerts/`](QuartzWordCerts/) (`Codec`, `Soc`, `VexComb`, `VexSeq`) | `1,853` total | Kernel-checked `62`-function modular `W2AG` v1 package for `11,548`-FF `qBaochip1xSiliconWrap` (`baochip1xModWordPkg_{wf,sound}`, `baochip1xQuartzPkgSb_{valid,parse}`), `<= std3`, zero `_native_obs`. |
+| [`WholeChipAlign.lean`](WholeChipAlign.lean) | `1,474` | Untrusted declarative alignment glue: `buildCramAxiTopHarness`, `16` PO shard groups, `11,548`-FF `buildFull11548RMap`, PI/PO alignment, `build31NonMul1FfShards`, the `132`-FF `MulStage1` cut, and `6` whole-chip negative-control mutants. |
+| [`CecCore.lean`](CecCore.lean) | `1,210` | `FDP1` `SizedBytes` packing, per-shard `miterEquiv_of_chunkCecFdPost`, `attestedCombShardPack_of_cecFdPost`, and `MiterEquiv` → `TraceEquiv` lifts (`quartzSeq_bvTraceEquiv_elabNetlist_of_miterEquiv`, `silicon_traceEquiv_of_attested_shards`). |
+| [`AriscaBridge.lean`](AriscaBridge.lean) | `113` | Bao1x specialization of chip-agnostic [`AigToBvp1.lean`](../../../Cec/Seq/AigToBvp1.lean): `encodeAigPairToBvp1`, `aigPair_evalComb_eq_of_ariscaWasmPost`, and `mulStage1_uncond_equiv_of_lanes_and_shell`. |
+| [`Layer4Core.lean`](Layer4Core.lean) | `261` | Legacy `FrontEndLowering` / `NativeLayer4Lowering` contracts, native-postcondition lifters (`trimWitnessOk_of_runExecPost`, `maskCoverOk_of_runExecPost`, `mulCutPost_of_runExecPost`, `checkElabAigWire_of_runExecPost`, `miterEquiv_of_cecRunExecPost`), and `baochip1x_silicon_correctness{,_native_layer4,_native_layer4_live}`. |
+| [`ZeroGapCore.lean`](ZeroGapCore.lean) | `2,149` | Front-end-unqualified composition core: `Baochip1xZeroGapCert` (including SHA-256 pinning of `nlBs` to `sha256HexVexRedactedClean`), `2,647`-bit `canonicalBaochipPiLit_ok`, `2,319`-bit `projSiliconOut_getLsbD_eq_srcBit`, and `baochip1x_zero_gap_live` (eliminating the `FrontEndLowering` hypothesis). |
+| [`SiliconMiterBao1x.lean`](SiliconMiterBao1x.lean) | `112` | Bao1x specialization of [`Cec/Netlist/SiliconMiterBridge.lean`](../../../Cec/Netlist/SiliconMiterBridge.lean), exporting `baochip1x_siliconStepEquiv_of_zero_gap_posts` and `baochip1xSiliconCorrectness_of_zero_gap_posts` (`<= std3`). |
 
-## Build & audit (from repository root)
+Supporting assets in this directory:
+- [`Cells/tsmc_seq_wrappers.v`](Cells/tsmc_seq_wrappers.v) (`4,708` B, SHA-256 `7c61b69a...`):
+  `12` composite sequential wrapper definitions (`6` `SDFK*` sync-clear/set + `6` `MB2*`/`MB4*`
+  banks, with async-clear `SDFCNQD` for `MB{2,4}SRLSDFCNQD`), parsed and verified in-kernel by
+  `tier1/Bao1xNetlist/WrapperAudit.lean`.
+- [`Cells/tsmc_seq_wrappers_vendor_sync.v`](Cells/tsmc_seq_wrappers_vendor_sync.v) (`4,356` B,
+  SHA-256 `3d3c0293...`): negative-control wrapper file matching vendor `mbdff.v` sync-clear
+  semantics for the `D-MB-CDN` separation theorem (`d_mb_cdn_async_vs_vendor_sync_bytes`).
+- [`fetch_netlist.sh`](fetch_netlist.sh): copies (`BAOCHIP_NETLIST_SRC`) or downloads
+  (`BAOCHIP_NETLIST_URL`) external `vex-redacted-clean.v` and checks its pinned SHA-256.
+
+---
+
+## Trust Boundary, Assumptions, Cuts, and Limitations
+
+1. **Tier-0 vs. Tier-1 trust base:**
+   - All `14` modules here are pure `<= std3`. When instantiated on the real netlist by
+     `tier1/Bao1xNetlist/LiveWholeChip.lean`, the resulting theorems (`Live.baochip1x_silicon_verified`,
+     `Live.silicon_correctness`, `Live.atpg_two_trace_noninterference`, `Live.silicon_runs_addMul32`,
+     `Live.silicon_runs_sumArray32`) depend on Lean's standard axioms plus pinned `_native_obs`
+     execution axioms (`112` positive observations across `8` verified x86-64 images, checked by
+     `auditStd3PlusNativeObs ... 110`, plus `6` separate `rc = 10` mutant observations).
+   - What `ZeroGapCore` / `SiliconMiterBridge` eliminate: the unproved `FrontEndLowering` and
+     `NativeLayer4Lowering` parameters that previously stood between raw Verilog bytes, Quartz RTL,
+     and the CEC miter. What remains in the TCB: the Lean 4 kernel, the narrow `_native_obs`
+     runtime execution axiom for the `8` QBE-verified x86-64 images, the `114`-entry `tsmcLib`
+     primitive definitions (`StdCells51.lean`, `StdCellsSeq.lean`), and the external behavioral SRAM
+     and functional-pin assumptions below.
+2. **Cell-library audit boundary:**
+   - `CellLibAudit.lean` pins `6` SHA-256 digests (`vex-redacted-clean.v`, `tsmc_seq_wrappers.v`,
+     `tsmc_seq_wrappers_vendor_sync.v`, `StdCells51.lean`, `stdcells_rtl.v`, `mbdff.v`).
+   - `Sha256Attest` and `LiveWholeChip` check `4` of those digests at build time via verified
+     x86-64 `sha256HashProc` (`vex-redacted-clean.v`, both `Cells/tsmc_seq_wrappers*.v`, and
+     `StdCells51.lean`), and `WrapperAudit` proves `RawNetlistReactiveRound` truth tables for all
+     `12` composite wrappers in-kernel.
+   - The `87` combinational equations in `StdCells51.lean` and `24` sequential/ICG/latch primitives
+     in `StdCellsSeq.lean` are auditable Lean definitions (spot-checked by `13` kernel theorems in
+     `CellLibAudit.lean`); external vendor simulation files `stdcells_rtl.v` and `mbdff.v` are not
+     re-parsed during main-chip builds (unlike the BIO companion auditor `bio_cell_audit`).
+3. **Physical cuts and boundary assumptions (`CellLibAudit.TopLevelAssumptions` & `Baochip1xCorrectnessSpec`):**
+   - **`18` cut `rdram*` SRAM macros (`allowBlackboxOracle = false`):** `4×` ICache banks
+     (`512×64`), `4×` ICache tags (`128×22`), `4×` DCache tags (`128×22`), `4×` DCache data
+     (`1024×32` 4-byte-masked), and `2×` Mailbox (`1024×32`). Their `1,248` `aclk↓` wrapper flops
+     are verified inside the netlist miter; the underlying RAM arrays are coupled behaviorally via
+     `ChipRams18`.
+   - **Functional pin ties (`SiliconFunctionalPins`):** Equivalence holds under `testSe = 0`, `7`
+     zero DFT/BIST/user pin ties, and `36` shared physical pin equalities (`aclk`, `sramTrm[0..2]`,
+     `16× ramclk/ramclkb`). Scan-chain behavior (`testSe = 1`) and MBIST (`cmBist = 1`) are outside
+     the functional equivalence theorem.
+   - **Clocks and resets:** `5` independent clock tick enables (`ClockTicks5`: `8,853 aclk↑`,
+     `1,362 always_on↑`, `1,248 aclk↓`, `84 tck↑`, `1 tck↓`) and `3` reset classes (`10,335`
+     sync/no-reset, `1,210` async-clear `D-MB-CDN`, `3` async-set `SDFSNQOPPSBD`). Electrical
+     timing, setup/hold, metastability, and power/fault injection are not modeled.
+   - **Four confirmed silicon caveats:** Exposed explicitly via [`../Verify/AuditCaveats.lean`](../Verify/AuditCaveats.lean)
+     (`NoAesMemStall`, `NoIoAtomics`, `TlbSingleHitDiscipline`, `SiliconCsrSemantics`).
+
+---
+
+## Build & Audit (from repository root)
 
 ```bash
-# Tier-0: built with the default LeanQbe library (LeanQbe.lean -> LeanQbe.T.Examples.Hub);
-# 53 Tier-0 netlist/miter headlines (46 Bao1x.Netlist/SiliconMiterBao1x + 7 Cec.Netlist)
-# are pinned <= std3 in scripts/headlines.d/bao1x.txt (339 total).
+# Tier-0: built with the default LeanQbe library (LeanQbe.lean -> LeanQbe.T.Examples.Hub).
+# 47 Tier-0 netlist/miter headlines (40 Bao1x.Netlist.* + 7 Cec.Netlist.{SeqBridge,SiliconMiterBridge})
+# are pinned <= std3 in scripts/headlines.d/bao1x.txt (333 total).
 lake build LeanQbe
+lake build audit_axioms
+lake env .lake/build/bin/audit_axioms scripts/headlines.d/bao1x.txt
 
-# Tier-1: builds Bao1xNetlistCore; on x64 also Bao1xNetlist plus
-# audit_axioms --allow-attest-obs on scripts/headlines.d/tier1/bao1x.txt.
+# Tier-1 CI suite (netlist-free): builds Bao1xNetlistCore; on x64 also Bao1xNetlist and
+# audits scripts/headlines.d/tier1/bao1x.txt (20 theorems).
 bash scripts/tier1_check.sh --suite bao1x
 
-# Opt-in (x64): adds Bao1xSyntheticCec (scripts/headlines.d/tier1/bao1x_oracle_x64.txt) and,
-# when $BAOCHIP_NETLIST_DIR/vex-redacted-clean.v exists (default /tmp/bao1x_netlist),
-# Bao1xLiveWholeChip.
+# Tier-1 opt-in (x64): adds Bao1xSyntheticCec (scripts/headlines.d/tier1/bao1x_oracle_x64.txt,
+# 9 theorems) and, when $BAOCHIP_NETLIST_DIR/vex-redacted-clean.v exists, Bao1xLiveWholeChip.
 BAOCHIP_NETLIST_SRC=/path/to/vex-redacted-clean.v \
   bash LeanQbe/T/Examples/Quartz/Bao1x/Netlist/fetch_netlist.sh /tmp/bao1x_netlist
 BAOCHIP_NETLIST_DIR=/tmp/bao1x_netlist bash scripts/tier1_check.sh --suite bao1x --with-oracle
 ```
 
-## History
-
-- ed21ffeca (JIT-CONSOL-5): split the old netlist package into Tier-0 and `tier1/Bao1xNetlist`;
-  6d74bb1e2 (JIT-CONSOL-7) hoisted the pure `<= std3` cores (`CecCore`, `AriscaBridge`,
-  `Layer4Core`) into Tier-0.
-- 990b39524: zero-gap bridge (`ZeroGapCore`, `ZeroGapBridge`, `LiveWholeChip`); a9c755e42 linked
-  the netlist SHA-256 into `Baochip1xZeroGapCert` (commit message: 4/4 `ZeroGapCore` `<= std3`,
-  19/19 bao1x).
-- f9f1222dc (Bao1x PR 3b): `QuartzWordCerts*` updated after the `q*`-prefixed combinational
-  wrappers became plain `QFns` (commit message: 6940/6940 Tier-1 bao1x jobs, 0/17 firewall).
-
-- `292ee50ab` (Wave 3 W3-3): pruned unused flat-v1 `check_word_aig` from `WordAigNative`
-  (`-7,323` net LOC, `-38.59 MiB` `.private`); [`NativeWordAig`](../../../../Amd64/Examples/NativeWordAig.lean)
-  is now a **`24`-function** modular image exporting `check_mod_word_miter` only.
-- `52d0cc7b2` (Wave 3 W3-2a): decoupled chip-agnostic `Cec/Netlist/SiliconMiterBridge` and hoisted
-  shared `Cec/Netlist/AigToBvp1` out of `Bao1x/Netlist/` into `SiliconMiterBao1x` + `AriscaBridge`
-  (`1,671 -> 184` LOC), bringing `Netlist/` to `14` `.lean` modules (`18` tracked files).
-
 ## Related
 
-- [`../Verify/KrakenRefines/README.md`](../Verify/KrakenRefines/README.md): Milestone 3 lifts
-  `Baochip1xSiliconCorrectness` to `Kraken.RISCV` refinement (+ `CT-2` `Bao1xCtRefinesKraken`), and
-  Milestone 4 ([`../Verify/EndToEnd/Bao1xEndToEnd.lean`](../Verify/EndToEnd/Bao1xEndToEnd.lean),
-  `9` exported `<= std3` theorems) + `CT-3`
-  ([`../Verify/EndToEnd/Bao1xCtEndToEnd.lean`](../Verify/EndToEnd/Bao1xCtEndToEnd.lean), `6`
-  exported `<= std3` TCB-free constant-time theorems) consume it for compiled RV32IM silicon
-  execution.
+- [`../README.md`](../README.md): Baochip-1x top-level verification index.
+- [`../BAOCHIP_VERIFICATION_ARCHITECTURE.md`](../BAOCHIP_VERIFICATION_ARCHITECTURE.md): End-to-end
+  main-chip architecture diagram and pipeline walkthrough.
+- [`../BAOCHIP_QUARTZ_AUDIT.md`](../BAOCHIP_QUARTZ_AUDIT.md): Four-file auditor reading guide and
+  TCB ledger.
+- [`tier1/Bao1xNetlist/README.md`](../../../../../../tier1/Bao1xNetlist/README.md): Detailed guide
+  to all `9` main-chip Tier-1 driver modules.
+- [`../Verify/KrakenRefines/README.md`](../Verify/KrakenRefines/README.md): Milestone 3/4 and
+  `CT-2`/`CT-3` theorems consuming `Baochip1xSiliconCorrectness`.
 - [`scripts/headlines.d/tier1/README.md`](../../../../../../scripts/headlines.d/tier1/README.md):
   Tier-1 headline manifests.
