@@ -171,6 +171,147 @@ mutual
     pure ((pat, b') :: rest')
 end
 
+section ExpandStepEqs
+section Process
+variable {tok orig shParam : Nat}
+
+theorem processResetContM_eq_1 {y n : Nat} {chk : Bool} {k : LcCode} :
+    processResetContM tok orig shParam (.dec y n chk k) = (
+      do
+      let k' ← processResetContM tok orig shParam k
+      if y == tok && n == 1 then pure (.del tok k') else pure (.dec y n chk k')) := rfl
+theorem processResetContM_eq_2 {z : Nat} {ty : LcTy} {y : Nat} {ci : LcCtor} {upd : Bool}
+    {args : List LcArg} {k : LcCode} :
+    processResetContM tok orig shParam (.let_ z ty (.reuse y ci upd args) k) = (
+      do
+      let k' ← processResetContM tok orig shParam k
+      if y == tok then
+        let reuseJp ← freshId
+        let freshAlloc ← freshId
+        let sets := osetChain tok 0 args (.jmp reuseJp [.var tok])
+        let fast := if upd then .setTag tok ci.cidx sets else sets
+        let slow : LcCode :=
+          .let_ freshAlloc ty (.ctor ci args) (.jmp reuseJp [.var freshAlloc])
+        pure <|
+          .jp reuseJp [{ id := z, ty := ty }] k'
+            (.cases shParam [(.ctor 0 "Bool.false", fast), (.ctor 1 "Bool.true", slow)])
+      else pure (.let_ z ty (.reuse y ci upd args) k')) := rfl
+theorem processResetContM_eq_3 (tok orig shParam z : Nat) (ty : LcTy) (v : LcVal) (k : LcCode)
+    (hnr : ∀ y ci u as, v ≠ .reuse y ci u as) :
+    processResetContM tok orig shParam (.let_ z ty v k) =
+      (if z == tok then pure (.let_ z ty v k)
+       else do pure (.let_ z ty v (← processResetContM tok orig shParam k))) := by
+  cases v <;> first | rfl | exact False.elim (hnr _ _ _ _ rfl)
+theorem processResetContM_eq_4 {j : Nat} {ps : List LcParam} {body k : LcCode} :
+    processResetContM tok orig shParam (.jp j ps body k) = (
+      do
+      let k' ← processResetContM tok orig shParam k
+      if ps.any (·.id == tok) then pure (.jp j ps body k')
+      else
+        let body' ← processResetContM tok orig shParam body
+        pure (.jp j ps body' k')) := rfl
+theorem processResetContM_eq_5 {discr : Nat} {alts : List (LcPat × LcCode)} :
+    processResetContM tok orig shParam (.cases discr alts) = (
+      do
+      pure (.cases discr (← processResetContAltsM tok orig shParam alts))) := rfl
+theorem processResetContM_eq_6 {x i : Nat} {y : LcArg} {k : LcCode} :
+    processResetContM tok orig shParam (.oset x i y k) = (
+      do
+      pure (.oset x i y (← processResetContM tok orig shParam k))) := rfl
+theorem processResetContM_eq_7 {x i y : Nat} {k : LcCode} :
+    processResetContM tok orig shParam (.uset x i y k) = (
+      do
+      pure (.uset x i y (← processResetContM tok orig shParam k))) := rfl
+theorem processResetContM_eq_8 {x n off y : Nat} {ty : LcTy} {k : LcCode} :
+    processResetContM tok orig shParam (.sset x n off y ty k) = (
+      do
+      pure (.sset x n off y ty (← processResetContM tok orig shParam k))) := rfl
+theorem processResetContM_eq_9 {x cidx : Nat} {k : LcCode} :
+    processResetContM tok orig shParam (.setTag x cidx k) = (
+      do
+      pure (.setTag x cidx (← processResetContM tok orig shParam k))) := rfl
+theorem processResetContM_eq_10 {x n : Nat} {chk : Bool} {k : LcCode} :
+    processResetContM tok orig shParam (.inc x n chk k) = (
+      do
+      pure (.inc x n chk (← processResetContM tok orig shParam k))) := rfl
+theorem processResetContM_eq_11 {x : Nat} {k : LcCode} :
+    processResetContM tok orig shParam (.del x k) = (
+      do
+      pure (.del x (← processResetContM tok orig shParam k))) := rfl
+theorem processResetContAltsM_eq_1 :
+    processResetContAltsM tok orig shParam [] = pure [] := rfl
+theorem processResetContAltsM_eq_2 {pat : LcPat} {b : LcCode} {rest : List (LcPat × LcCode)} :
+    processResetContAltsM tok orig shParam ((pat, b) :: rest) = (
+      do
+      let b' ← processResetContM tok orig shParam b
+      let rest' ← processResetContAltsM tok orig shParam rest
+      pure ((pat, b') :: rest')) := rfl
+end Process
+
+theorem expandResetReuseM_eq_1 {tok : Nat} {ty : LcTy} {n orig : Nat} {k : LcCode} :
+    expandResetReuseM (.let_ tok ty (.reset n orig) k) = (
+      do
+      let kExp ← expandResetReuseM k
+      if !ty.isScalar && ty.width == 64 && tok != orig then
+        let resetJp ← freshId
+        let shParam ← freshId
+        let shVar ← freshId
+        let origObj ← freshId
+        let kProc ← processResetContM tok orig shParam kExp
+        let fast ← releaseFieldsM orig 0 n (.jmp resetJp [.var orig, .var shVar])
+        let slow : LcCode :=
+          .let_ origObj .object (.box .object orig)
+            (.dec origObj 1 false (.jmp resetJp [.erased, .var shVar]))
+        pure <|
+          .jp resetJp [{ id := tok, ty := ty }, { id := shParam, ty := .uint8 }]
+            kProc
+            (.let_ shVar .uint8 (.isShared orig)
+              (.cases shVar [(.ctor 0 "Bool.false", fast), (.ctor 1 "Bool.true", slow)]))
+      else pure (.let_ tok ty (.reset n orig) kExp)) := rfl
+theorem expandResetReuseM_eq_2 (x : Nat) (ty : LcTy) (v : LcVal) (k : LcCode)
+    (hnr : ∀ m o, v ≠ .reset m o) :
+    expandResetReuseM (.let_ x ty v k) = (do pure (.let_ x ty v (← expandResetReuseM k))) := by
+  cases v <;> first | rfl | exact False.elim (hnr _ _ rfl)
+theorem expandResetReuseM_eq_3 {j : Nat} {ps : List LcParam} {body k : LcCode} :
+    expandResetReuseM (.jp j ps body k) = (
+      do
+      let body' ← expandResetReuseM body
+      let k' ← expandResetReuseM k
+      pure (.jp j ps body' k')) := rfl
+theorem expandResetReuseM_eq_4 {x : Nat} {alts : List (LcPat × LcCode)} :
+    expandResetReuseM (.cases x alts) = (
+      do pure (.cases x (← expandAltsM alts))) := rfl
+theorem expandResetReuseM_eq_5 {x i : Nat} {y : LcArg} {k : LcCode} :
+    expandResetReuseM (.oset x i y k) = (
+      do pure (.oset x i y (← expandResetReuseM k))) := rfl
+theorem expandResetReuseM_eq_6 {x i y : Nat} {k : LcCode} :
+    expandResetReuseM (.uset x i y k) = (
+      do pure (.uset x i y (← expandResetReuseM k))) := rfl
+theorem expandResetReuseM_eq_7 {x n off y : Nat} {ty : LcTy} {k : LcCode} :
+    expandResetReuseM (.sset x n off y ty k) = (
+      do
+      pure (.sset x n off y ty (← expandResetReuseM k))) := rfl
+theorem expandResetReuseM_eq_8 {x cidx : Nat} {k : LcCode} :
+    expandResetReuseM (.setTag x cidx k) = (
+      do pure (.setTag x cidx (← expandResetReuseM k))) := rfl
+theorem expandResetReuseM_eq_9 {x n : Nat} {chk : Bool} {k : LcCode} :
+    expandResetReuseM (.inc x n chk k) = (
+      do pure (.inc x n chk (← expandResetReuseM k))) := rfl
+theorem expandResetReuseM_eq_10 {x n : Nat} {chk : Bool} {k : LcCode} :
+    expandResetReuseM (.dec x n chk k) = (
+      do pure (.dec x n chk (← expandResetReuseM k))) := rfl
+theorem expandResetReuseM_eq_11 {x : Nat} {k : LcCode} :
+    expandResetReuseM (.del x k) = (
+      do pure (.del x (← expandResetReuseM k))) := rfl
+theorem expandAltsM_eq_1 : expandAltsM [] = pure [] := rfl
+theorem expandAltsM_eq_2 {pat : LcPat} {b : LcCode} {rest : List (LcPat × LcCode)} :
+    expandAltsM ((pat, b) :: rest) = (
+      do
+      let b' ← expandResetReuseM b
+      let rest' ← expandAltsM rest
+      pure ((pat, b') :: rest')) := rfl
+end ExpandStepEqs
+
 /-- Pure `expandResetReuseAt` parameterized by an explicit fresh-ID starting counter. -/
 @[expose] def expandResetReuseAt (c : LcCode) (nextId : Nat) : LcCode × Nat :=
   (expandResetReuseM c).run nextId
@@ -270,47 +411,47 @@ theorem expandResetReuseM_id_of_noReset :
     · rcases hres with ⟨m, o, rfl⟩
       simp [valIsReset] at h
     · have hnr : ∀ m o, v ≠ .reset m o := fun m o hm => hres ⟨m, o, hm⟩
-      rw [expandResetReuseM.eq_2 _ _ _ _ hnr, passM_bind_run,
+      rw [expandResetReuseM_eq_2 _ _ _ _ hnr, passM_bind_run,
         expandResetReuseM_id_of_noReset k seed h.2, passM_pure_run]
   | .jp j ps body k, seed, h => by
     simp only [codeHasReset, Bool.or_eq_false_iff] at h
-    rw [expandResetReuseM.eq_3, passM_bind_run, expandResetReuseM_id_of_noReset body seed h.1,
+    rw [expandResetReuseM_eq_3, passM_bind_run, expandResetReuseM_id_of_noReset body seed h.1,
       passM_bind_run, expandResetReuseM_id_of_noReset k seed h.2, passM_pure_run]
   | .cases x alts, seed, h => by
     simp only [codeHasReset] at h
-    rw [expandResetReuseM.eq_4, passM_bind_run, expandAltsM_id_of_noReset alts seed h,
+    rw [expandResetReuseM_eq_4, passM_bind_run, expandAltsM_id_of_noReset alts seed h,
       passM_pure_run]
   | .oset x i y k, seed, h => by
-    rw [expandResetReuseM.eq_5, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
+    rw [expandResetReuseM_eq_5, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
       passM_pure_run]
   | .uset x i y k, seed, h => by
-    rw [expandResetReuseM.eq_6, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
+    rw [expandResetReuseM_eq_6, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
       passM_pure_run]
   | .sset x m off y ty k, seed, h => by
-    rw [expandResetReuseM.eq_7, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
+    rw [expandResetReuseM_eq_7, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
       passM_pure_run]
   | .setTag x cidx k, seed, h => by
-    rw [expandResetReuseM.eq_8, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
+    rw [expandResetReuseM_eq_8, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
       passM_pure_run]
   | .inc x m chk k, seed, h => by
-    rw [expandResetReuseM.eq_9, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
+    rw [expandResetReuseM_eq_9, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
       passM_pure_run]
   | .dec x m chk k, seed, h => by
-    rw [expandResetReuseM.eq_10, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
+    rw [expandResetReuseM_eq_10, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
       passM_pure_run]
   | .del x k, seed, h => by
-    rw [expandResetReuseM.eq_11, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
+    rw [expandResetReuseM_eq_11, passM_bind_run, expandResetReuseM_id_of_noReset k seed h,
       passM_pure_run]
   | .jmp _ _, _, _ | .ret _, _, _ | .unreach, _, _ => by
-    simp only [expandResetReuseM, passM_pure_run]
+    dsimp only [expandResetReuseM]; rw [passM_pure_run]
 
 theorem expandAltsM_id_of_noReset :
     ∀ (alts : List (LcPat × LcCode)) (seed : Nat), altsHasReset alts = false →
       (expandAltsM alts).run seed = (alts, seed)
-  | [], _, _ => by rw [expandAltsM.eq_1, passM_pure_run]
+  | [], _, _ => by rw [expandAltsM_eq_1, passM_pure_run]
   | (_, b) :: rest, seed, h => by
     simp only [altsHasReset, Bool.or_eq_false_iff] at h
-    rw [expandAltsM.eq_2, passM_bind_run, expandResetReuseM_id_of_noReset b seed h.1,
+    rw [expandAltsM_eq_2, passM_bind_run, expandResetReuseM_id_of_noReset b seed h.1,
       passM_bind_run, expandAltsM_id_of_noReset rest seed h.2, passM_pure_run]
 end
 
@@ -353,7 +494,7 @@ theorem processResetContM_maxId (tok orig shParam : Nat) :
           ((processResetContM tok orig shParam c).run n).2
   | .dec y m chk k, n, ht, ho, hs, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [processResetContM.eq_1, passM_bind_run]
+    rw [processResetContM_eq_1, passM_bind_run]
     have ih := processResetContM_maxId tok orig shParam k n ht ho hs hc.2
     by_cases hcond : (y == tok && m == 1) = true
     · simp only [hcond, ↓reduceIte, passM_pure_run, codeMaxId, Nat.max_lt]
@@ -364,7 +505,7 @@ theorem processResetContM_maxId (tok orig shParam : Nat) :
     by_cases hru : ∃ y ci upd args, v = .reuse y ci upd args
     · rcases hru with ⟨y, ci, upd, args, rfl⟩
       simp only [codeMaxId, valMaxId, Nat.max_lt] at hc
-      rw [processResetContM.eq_2, passM_bind_run]
+      rw [processResetContM_eq_2, passM_bind_run]
       let rk := (processResetContM tok orig shParam k).run n
       have ih : n ≤ rk.2 ∧ codeMaxId rk.1 < rk.2 :=
         processResetContM_maxId tok orig shParam k n ht ho hs hc.2.2
@@ -392,7 +533,7 @@ theorem processResetContM_maxId (tok orig shParam : Nat) :
         exact ⟨ih.1, by omega, ⟨by omega, by have := hc.2.1.2; omega⟩, ih.2⟩
     · have hnr : ∀ y ci u as, v ≠ .reuse y ci u as := fun y ci u as h => hru ⟨y, ci, u, as, h⟩
       simp only [codeMaxId, Nat.max_lt] at hc
-      rw [processResetContM.eq_3 _ _ _ _ _ _ _ hnr]
+      rw [processResetContM_eq_3 _ _ _ _ _ _ _ hnr]
       by_cases hzt : (z == tok) = true
       · simp only [hzt, ↓reduceIte, passM_pure_run, codeMaxId, Nat.max_lt]
         exact ⟨Nat.le_refl n, hc⟩
@@ -403,7 +544,7 @@ theorem processResetContM_maxId (tok orig shParam : Nat) :
         exact ⟨ih.1, by omega, by have := hc.2.1; omega, ih.2⟩
   | .jp j ps body k, n, ht, ho, hs, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [processResetContM.eq_4, passM_bind_run]
+    rw [processResetContM_eq_4, passM_bind_run]
     let rk := (processResetContM tok orig shParam k).run n
     have ihK : n ≤ rk.2 ∧ codeMaxId rk.1 < rk.2 :=
       processResetContM_maxId tok orig shParam k n ht ho hs hc.2.2.2
@@ -420,48 +561,48 @@ theorem processResetContM_maxId (tok orig shParam : Nat) :
       exact ⟨by omega, by omega, by have := hc.2.1; omega, ihB.2, by omega⟩
   | .cases x alts, n, ht, ho, hs, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [processResetContM.eq_5, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_5, passM_bind_run, passM_pure_run]
     have ih := processResetContAltsM_maxId tok orig shParam alts n ht ho hs hc.2
     simp only [codeMaxId, Nat.max_lt]
     exact ⟨ih.1, by omega, ih.2⟩
   | .oset x i a k, n, ht, ho, hs, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [processResetContM.eq_6, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_6, passM_bind_run, passM_pure_run]
     have ih := processResetContM_maxId tok orig shParam k n ht ho hs hc.2.2
     simp only [codeMaxId, Nat.max_lt]
     exact ⟨ih.1, by omega, by have := hc.2.1; omega, ih.2⟩
   | .uset x i y k, n, ht, ho, hs, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [processResetContM.eq_7, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_7, passM_bind_run, passM_pure_run]
     have ih := processResetContM_maxId tok orig shParam k n ht ho hs hc.2.2
     simp only [codeMaxId, Nat.max_lt]
     exact ⟨ih.1, by omega, by omega, ih.2⟩
   | .sset x m off y ty k, n, ht, ho, hs, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [processResetContM.eq_8, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_8, passM_bind_run, passM_pure_run]
     have ih := processResetContM_maxId tok orig shParam k n ht ho hs hc.2.2
     simp only [codeMaxId, Nat.max_lt]
     exact ⟨ih.1, by omega, by omega, ih.2⟩
   | .setTag x cidx k, n, ht, ho, hs, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [processResetContM.eq_9, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_9, passM_bind_run, passM_pure_run]
     have ih := processResetContM_maxId tok orig shParam k n ht ho hs hc.2
     simp only [codeMaxId, Nat.max_lt]
     exact ⟨ih.1, by omega, ih.2⟩
   | .inc x m chk k, n, ht, ho, hs, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [processResetContM.eq_10, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_10, passM_bind_run, passM_pure_run]
     have ih := processResetContM_maxId tok orig shParam k n ht ho hs hc.2
     simp only [codeMaxId, Nat.max_lt]
     exact ⟨ih.1, by omega, ih.2⟩
   | .del x k, n, ht, ho, hs, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [processResetContM.eq_11, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_11, passM_bind_run, passM_pure_run]
     have ih := processResetContM_maxId tok orig shParam k n ht ho hs hc.2
     simp only [codeMaxId, Nat.max_lt]
     exact ⟨ih.1, by omega, ih.2⟩
   | .jmp _ _, n, _, _, _, hc | .ret _, n, _, _, _, hc | .unreach, n, _, _, _, hc => by
-    simp only [processResetContM, passM_pure_run]; exact ⟨Nat.le_refl n, hc⟩
+    dsimp only [processResetContM]; rw [passM_pure_run]; exact ⟨Nat.le_refl n, hc⟩
 
 theorem processResetContAltsM_maxId (tok orig shParam : Nat) :
     ∀ (alts : List (LcPat × LcCode)) (n : Nat),
@@ -470,11 +611,11 @@ theorem processResetContAltsM_maxId (tok orig shParam : Nat) :
         altsMaxId ((processResetContAltsM tok orig shParam alts).run n).1 <
           ((processResetContAltsM tok orig shParam alts).run n).2
   | [], n, _, _, _, _ => by
-    rw [processResetContAltsM.eq_1, passM_pure_run]
+    rw [processResetContAltsM_eq_1, passM_pure_run]
     simp only [altsMaxId]; exact ⟨Nat.le_refl n, by omega⟩
   | (_, b) :: rest, n, ht, ho, hs, hc => by
     simp only [altsMaxId, Nat.max_lt] at hc
-    rw [processResetContAltsM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [processResetContAltsM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     dsimp only
     have ihB := processResetContM_maxId tok orig shParam b n ht ho hs hc.1
     rcases hrb : (processResetContM tok orig shParam b).run n with ⟨rb1, rb2⟩
@@ -497,7 +638,7 @@ theorem expandResetReuseM_maxId :
     by_cases hres : ∃ n orig, v = .reset n orig
     · rcases hres with ⟨n, orig, rfl⟩
       simp only [codeMaxId, valMaxId, Nat.max_lt] at hc
-      rw [expandResetReuseM.eq_1, passM_bind_run]
+      rw [expandResetReuseM_eq_1, passM_bind_run]
       have ihK := expandResetReuseM_maxId k seed hc.2.2
       rcases hrE : (expandResetReuseM k).run seed with ⟨kExp, nExp⟩
       rw [hrE] at ihK; dsimp only at ihK ⊢
@@ -528,7 +669,7 @@ theorem expandResetReuseM_maxId :
         exact ⟨ihK.1, by omega, by omega, ihK.2⟩
     · have hnr : ∀ m o, v ≠ .reset m o := fun m o hm => hres ⟨m, o, hm⟩
       simp only [codeMaxId, Nat.max_lt] at hc
-      rw [expandResetReuseM.eq_2 _ _ _ _ hnr, passM_bind_run, passM_pure_run]
+      rw [expandResetReuseM_eq_2 _ _ _ _ hnr, passM_bind_run, passM_pure_run]
       dsimp only
       have ih := expandResetReuseM_maxId k seed hc.2.2
       rcases hrk : (expandResetReuseM k).run seed with ⟨rk1, rk2⟩
@@ -537,7 +678,7 @@ theorem expandResetReuseM_maxId :
       exact ⟨ih.1, by omega, by have := hc.2.1; omega, ih.2⟩
   | .jp j ps body k, seed, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [expandResetReuseM.eq_3, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_3, passM_bind_run, passM_bind_run, passM_pure_run]
     dsimp only
     have ihB := expandResetReuseM_maxId body seed hc.2.2.1
     rcases hrb : (expandResetReuseM body).run seed with ⟨rb1, rb2⟩
@@ -549,7 +690,7 @@ theorem expandResetReuseM_maxId :
     exact ⟨by omega, by omega, by have := hc.2.1; omega, by omega, ihK.2⟩
   | .cases x alts, seed, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [expandResetReuseM.eq_4, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_4, passM_bind_run, passM_pure_run]
     dsimp only
     have ih := expandAltsM_maxId alts seed hc.2
     rcases hra : (expandAltsM alts).run seed with ⟨ra1, ra2⟩
@@ -558,7 +699,7 @@ theorem expandResetReuseM_maxId :
     exact ⟨ih.1, by omega, ih.2⟩
   | .oset x i a k, seed, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [expandResetReuseM.eq_5, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_5, passM_bind_run, passM_pure_run]
     dsimp only
     have ih := expandResetReuseM_maxId k seed hc.2.2
     rcases hrk : (expandResetReuseM k).run seed with ⟨rk1, rk2⟩
@@ -567,7 +708,7 @@ theorem expandResetReuseM_maxId :
     exact ⟨ih.1, by omega, by have := hc.2.1; omega, ih.2⟩
   | .uset x i y k, seed, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [expandResetReuseM.eq_6, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_6, passM_bind_run, passM_pure_run]
     dsimp only
     have ih := expandResetReuseM_maxId k seed hc.2.2
     rcases hrk : (expandResetReuseM k).run seed with ⟨rk1, rk2⟩
@@ -576,7 +717,7 @@ theorem expandResetReuseM_maxId :
     exact ⟨ih.1, by omega, by omega, ih.2⟩
   | .sset x m off y ty k, seed, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [expandResetReuseM.eq_7, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_7, passM_bind_run, passM_pure_run]
     dsimp only
     have ih := expandResetReuseM_maxId k seed hc.2.2
     rcases hrk : (expandResetReuseM k).run seed with ⟨rk1, rk2⟩
@@ -585,7 +726,7 @@ theorem expandResetReuseM_maxId :
     exact ⟨ih.1, by omega, by omega, ih.2⟩
   | .setTag x cidx k, seed, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [expandResetReuseM.eq_8, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_8, passM_bind_run, passM_pure_run]
     dsimp only
     have ih := expandResetReuseM_maxId k seed hc.2
     rcases hrk : (expandResetReuseM k).run seed with ⟨rk1, rk2⟩
@@ -594,7 +735,7 @@ theorem expandResetReuseM_maxId :
     exact ⟨ih.1, by omega, ih.2⟩
   | .inc x m chk k, seed, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [expandResetReuseM.eq_9, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_9, passM_bind_run, passM_pure_run]
     dsimp only
     have ih := expandResetReuseM_maxId k seed hc.2
     rcases hrk : (expandResetReuseM k).run seed with ⟨rk1, rk2⟩
@@ -603,7 +744,7 @@ theorem expandResetReuseM_maxId :
     exact ⟨ih.1, by omega, ih.2⟩
   | .dec x m chk k, seed, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [expandResetReuseM.eq_10, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_10, passM_bind_run, passM_pure_run]
     dsimp only
     have ih := expandResetReuseM_maxId k seed hc.2
     rcases hrk : (expandResetReuseM k).run seed with ⟨rk1, rk2⟩
@@ -612,7 +753,7 @@ theorem expandResetReuseM_maxId :
     exact ⟨ih.1, by omega, ih.2⟩
   | .del x k, seed, hc => by
     simp only [codeMaxId, Nat.max_lt] at hc
-    rw [expandResetReuseM.eq_11, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_11, passM_bind_run, passM_pure_run]
     dsimp only
     have ih := expandResetReuseM_maxId k seed hc.2
     rcases hrk : (expandResetReuseM k).run seed with ⟨rk1, rk2⟩
@@ -620,18 +761,18 @@ theorem expandResetReuseM_maxId :
     simp only [codeMaxId, Nat.max_lt]
     exact ⟨ih.1, by omega, ih.2⟩
   | .jmp _ _, seed, hc | .ret _, seed, hc | .unreach, seed, hc => by
-    simp only [expandResetReuseM, passM_pure_run]; exact ⟨Nat.le_refl seed, hc⟩
+    dsimp only [expandResetReuseM]; rw [passM_pure_run]; exact ⟨Nat.le_refl seed, hc⟩
 
 theorem expandAltsM_maxId :
     ∀ (alts : List (LcPat × LcCode)) (seed : Nat), altsMaxId alts < seed →
       seed ≤ ((expandAltsM alts).run seed).2 ∧
         altsMaxId ((expandAltsM alts).run seed).1 < ((expandAltsM alts).run seed).2
   | [], seed, _ => by
-    rw [expandAltsM.eq_1, passM_pure_run]
+    rw [expandAltsM_eq_1, passM_pure_run]
     simp only [altsMaxId]; exact ⟨Nat.le_refl seed, by omega⟩
   | (_, b) :: rest, seed, hc => by
     simp only [altsMaxId, Nat.max_lt] at hc
-    rw [expandAltsM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [expandAltsM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     dsimp only
     have ihB := expandResetReuseM_maxId b seed hc.1
     rcases hrb : (expandResetReuseM b).run seed with ⟨rb1, rb2⟩
@@ -812,7 +953,7 @@ private theorem processResetContM_reuseTokensIn (tok orig shParam : Nat) :
       ReuseTokensIn toks ((processResetContM tok orig shParam c).run n).1 = true
   | .dec y m chk k, toks, n, h => by
     simp only [ReuseTokensIn] at h
-    rw [processResetContM.eq_1, passM_bind_run]
+    rw [processResetContM_eq_1, passM_bind_run]
     have ih := processResetContM_reuseTokensIn tok orig shParam k toks n h
     by_cases hc : (y == tok && m == 1) = true
     · simp only [hc, ↓reduceIte, passM_pure_run]; exact ih
@@ -821,7 +962,7 @@ private theorem processResetContM_reuseTokensIn (tok orig shParam : Nat) :
     by_cases hru : ∃ y ci upd args, v = .reuse y ci upd args
     · rcases hru with ⟨y, ci, upd, args, rfl⟩
       simp only [ReuseTokensIn, Bool.and_eq_true] at h
-      rw [processResetContM.eq_2, passM_bind_run]
+      rw [processResetContM_eq_2, passM_bind_run]
       have hsub : ∀ x, ((tok :: toks).filter (· != z)).contains x = true →
           (tok :: (toks.filter (· != z))).contains x = true := by
         intro x hx
@@ -869,7 +1010,7 @@ private theorem processResetContM_reuseTokensIn (tok orig shParam : Nat) :
             ReuseTokensIn ((tok :: toks).filter (· != z)) k := by
           cases v <;> first | rfl | (exfalso; exact hnr _ _ _ _ rfl) | simp [valIsReset] at hrst
         rw [hv] at h
-        rw [processResetContM.eq_3 _ _ _ _ _ _ _ hnr]
+        rw [processResetContM_eq_3 _ _ _ _ _ _ _ hnr]
         by_cases hzt : (z == tok) = true
         · simp only [hzt, ↓reduceIte, passM_pure_run]
           have hv2 : ReuseTokensIn toks (.let_ z ty v k) =
@@ -892,7 +1033,7 @@ private theorem processResetContM_reuseTokensIn (tok orig shParam : Nat) :
           exact processResetContM_reuseTokensIn tok orig shParam k (toks.filter (· != z)) n h
   | .jp j ps body k, toks, n, h => by
     simp only [ReuseTokensIn, Bool.and_eq_true] at h
-    rw [processResetContM.eq_4, passM_bind_run]
+    rw [processResetContM_eq_4, passM_bind_run]
     have ihK := processResetContM_reuseTokensIn tok orig shParam k toks n h.2
     by_cases hsh : ps.any (·.id == tok) = true
     · simp only [hsh, ↓reduceIte, passM_pure_run, ReuseTokensIn, Bool.and_eq_true]
@@ -904,37 +1045,37 @@ private theorem processResetContM_reuseTokensIn (tok orig shParam : Nat) :
       rw [List.filter_cons_of_pos (by simp [hshF])] at h
       exact ⟨processResetContM_reuseTokensIn tok orig shParam body _ _ h.1, ihK⟩
   | .cases _ alts, toks, n, h => by
-    rw [processResetContM.eq_5, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_5, passM_bind_run, passM_pure_run]
     exact processResetContAltsM_reuseTokensIn tok orig shParam alts toks n h
   | .oset _ _ _ k, toks, n, h => by
-    rw [processResetContM.eq_6, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_6, passM_bind_run, passM_pure_run]
     exact processResetContM_reuseTokensIn tok orig shParam k toks n h
   | .uset _ _ _ k, toks, n, h => by
-    rw [processResetContM.eq_7, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_7, passM_bind_run, passM_pure_run]
     exact processResetContM_reuseTokensIn tok orig shParam k toks n h
   | .sset _ _ _ _ _ k, toks, n, h => by
-    rw [processResetContM.eq_8, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_8, passM_bind_run, passM_pure_run]
     exact processResetContM_reuseTokensIn tok orig shParam k toks n h
   | .setTag _ _ k, toks, n, h => by
-    rw [processResetContM.eq_9, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_9, passM_bind_run, passM_pure_run]
     exact processResetContM_reuseTokensIn tok orig shParam k toks n h
   | .inc _ _ _ k, toks, n, h => by
-    rw [processResetContM.eq_10, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_10, passM_bind_run, passM_pure_run]
     exact processResetContM_reuseTokensIn tok orig shParam k toks n h
   | .del _ k, toks, n, h => by
-    rw [processResetContM.eq_11, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_11, passM_bind_run, passM_pure_run]
     exact processResetContM_reuseTokensIn tok orig shParam k toks n h
   | .jmp _ _, _, _, _ | .ret _, _, _, _ | .unreach, _, _, _ => by
-    simp only [processResetContM, passM_pure_run, ReuseTokensIn]
+    dsimp only [processResetContM]; rw [passM_pure_run]; rfl
 
 private theorem processResetContAltsM_reuseTokensIn (tok orig shParam : Nat) :
     ∀ (alts : List (LcPat × LcCode)) (toks : List Nat) (n : Nat),
       altsReuseTokensIn (tok :: toks) alts = true →
       altsReuseTokensIn toks ((processResetContAltsM tok orig shParam alts).run n).1 = true
-  | [], _, _, _ => by rw [processResetContAltsM.eq_1, passM_pure_run]; rfl
+  | [], _, _, _ => by rw [processResetContAltsM_eq_1, passM_pure_run]; rfl
   | (_, b) :: rest, toks, n, h => by
     simp only [altsReuseTokensIn, Bool.and_eq_true] at h
-    rw [processResetContAltsM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [processResetContAltsM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     simp only [altsReuseTokensIn, Bool.and_eq_true]
     exact ⟨processResetContM_reuseTokensIn tok orig shParam b toks n h.1,
       processResetContAltsM_reuseTokensIn tok orig shParam rest toks _ h.2⟩
@@ -965,7 +1106,7 @@ private theorem expandResetReuseM_reuseTokensIn :
     · rcases hres with ⟨n, orig, rfl⟩
       simp only [codeMaxId, valMaxId, Nat.max_lt] at hmax
       simp only [NoOrphanReuse, Bool.and_eq_true] at hno
-      rw [expandResetReuseM.eq_1, passM_bind_run]
+      rw [expandResetReuseM_eq_1, passM_bind_run]
       have hcond : (!ty.isScalar && ty.width == 64 && z != orig) = true := by
         simp [hno.1.1.1, hno.1.1.2, hno.1.2]
       have htoksK : ∀ t ∈ z :: toks.filter (· != z), t < seed := by
@@ -996,7 +1137,7 @@ private theorem expandResetReuseM_reuseTokensIn :
       simp only [ReuseTokensIn, altsReuseTokensIn, hflt, hproc, hfast, Bool.and_self]
     · have hnr : ∀ m o, v ≠ .reset m o := fun m o hm => hres ⟨m, o, hm⟩
       simp only [codeMaxId, Nat.max_lt] at hmax
-      rw [expandResetReuseM.eq_2 _ _ _ _ hnr, passM_bind_run, passM_pure_run]
+      rw [expandResetReuseM_eq_2 _ _ _ _ hnr, passM_bind_run, passM_pure_run]
       let rk := (expandResetReuseM k).run seed
       rw [show ((expandResetReuseM k).run seed) = rk from rfl]
       have htoksF : ∀ t ∈ toks.filter (· != z), t < seed :=
@@ -1020,7 +1161,7 @@ private theorem expandResetReuseM_reuseTokensIn :
   | .jp _ ps body k, toks, seed, hmax, htoks, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [NoOrphanReuse, Bool.and_eq_true] at hno
-    rw [expandResetReuseM.eq_3, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_3, passM_bind_run, passM_bind_run, passM_pure_run]
     let rb := (expandResetReuseM body).run seed
     have hseedB : seed ≤ rb.2 := (expandResetReuseM_maxId body seed hmax.2.2.1).1
     simp only [ReuseTokensIn, Bool.and_eq_true]
@@ -1030,38 +1171,38 @@ private theorem expandResetReuseM_reuseTokensIn :
         (fun t ht => Nat.lt_of_lt_of_le (htoks t ht) hseedB) hno.2⟩
   | .cases _ alts, toks, seed, hmax, htoks, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_4, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_4, passM_bind_run, passM_pure_run]
     exact expandAltsM_reuseTokensIn alts toks seed hmax.2 htoks hno
   | .oset _ _ _ k, toks, seed, hmax, htoks, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_5, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_5, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_reuseTokensIn k toks seed hmax.2.2 htoks hno
   | .uset _ _ _ k, toks, seed, hmax, htoks, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_6, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_6, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_reuseTokensIn k toks seed hmax.2.2 htoks hno
   | .sset _ _ _ _ _ k, toks, seed, hmax, htoks, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_7, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_7, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_reuseTokensIn k toks seed hmax.2.2 htoks hno
   | .setTag _ _ k, toks, seed, hmax, htoks, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_8, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_8, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_reuseTokensIn k toks seed hmax.2 htoks hno
   | .inc _ _ _ k, toks, seed, hmax, htoks, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_9, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_9, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_reuseTokensIn k toks seed hmax.2 htoks hno
   | .dec _ _ _ k, toks, seed, hmax, htoks, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_10, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_10, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_reuseTokensIn k toks seed hmax.2 htoks hno
   | .del _ k, toks, seed, hmax, htoks, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_11, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_11, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_reuseTokensIn k toks seed hmax.2 htoks hno
   | .jmp _ _, _, _, _, _, _ | .ret _, _, _, _, _, _ | .unreach, _, _, _, _, _ => by
-    simp only [expandResetReuseM, passM_pure_run, ReuseTokensIn]
+    dsimp only [expandResetReuseM]; rw [passM_pure_run]; rfl
 
 private theorem expandAltsM_reuseTokensIn :
     ∀ (alts : List (LcPat × LcCode)) (toks : List Nat) (seed : Nat),
@@ -1069,11 +1210,11 @@ private theorem expandAltsM_reuseTokensIn :
       (∀ t ∈ toks, t < seed) →
       altsNoOrphanReuse toks alts = true →
       altsReuseTokensIn toks ((expandAltsM alts).run seed).1 = true
-  | [], _, _, _, _, _ => by rw [expandAltsM.eq_1, passM_pure_run]; rfl
+  | [], _, _, _, _, _ => by rw [expandAltsM_eq_1, passM_pure_run]; rfl
   | (_, b) :: rest, toks, seed, hmax, htoks, hno => by
     simp only [altsMaxId, Nat.max_lt] at hmax
     simp only [altsNoOrphanReuse, Bool.and_eq_true] at hno
-    rw [expandAltsM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [expandAltsM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     let rb := (expandResetReuseM b).run seed
     have hseedB : seed ≤ rb.2 := (expandResetReuseM_maxId b seed hmax.1).1
     simp only [altsReuseTokensIn, Bool.and_eq_true]
@@ -1141,7 +1282,7 @@ theorem processResetContM_noTokenDec1 (t tok orig shParam : Nat) :
       NoTokenDec1 t ((processResetContM tok orig shParam c).run n).1 = true
   | .dec y m chk k, n, h => by
     simp only [NoTokenDec1, Bool.and_eq_true] at h
-    rw [processResetContM.eq_1, passM_bind_run]
+    rw [processResetContM_eq_1, passM_bind_run]
     have ih := processResetContM_noTokenDec1 t tok orig shParam k n h.2
     by_cases hc : (y == tok && m == 1) = true
     · simp only [hc, ↓reduceIte, passM_pure_run, NoTokenDec1]; exact ih
@@ -1151,7 +1292,7 @@ theorem processResetContM_noTokenDec1 (t tok orig shParam : Nat) :
     by_cases hru : ∃ y ci upd args, v = .reuse y ci upd args
     · rcases hru with ⟨y, ci, upd, args, rfl⟩
       simp only [NoTokenDec1, Bool.and_eq_true] at h
-      rw [processResetContM.eq_2, passM_bind_run]
+      rw [processResetContM_eq_2, passM_bind_run]
       let rk := (processResetContM tok orig shParam k).run n
       have ih : NoTokenDec1 t rk.1 = true :=
         processResetContM_noTokenDec1 t tok orig shParam k n h.2
@@ -1172,7 +1313,7 @@ theorem processResetContM_noTokenDec1 (t tok orig shParam : Nat) :
       have hv1 : NoTokenDec1 t (.let_ z ty v k) = ((z == t) || NoTokenDec1 t k) := by
         cases v <;> first | rfl | (exfalso; exact hnr _ _ _ _ rfl)
       rw [hv1] at h
-      rw [processResetContM.eq_3 _ _ _ _ _ _ _ hnr]
+      rw [processResetContM_eq_3 _ _ _ _ _ _ _ hnr]
       by_cases hzt : (z == tok) = true
       · simp only [hzt, ↓reduceIte, passM_pure_run]
         rwa [hv1]
@@ -1189,7 +1330,7 @@ theorem processResetContM_noTokenDec1 (t tok orig shParam : Nat) :
           exact processResetContM_noTokenDec1 t tok orig shParam k n h
   | .jp j ps body k, n, h => by
     simp only [NoTokenDec1, Bool.and_eq_true] at h
-    rw [processResetContM.eq_4, passM_bind_run]
+    rw [processResetContM_eq_4, passM_bind_run]
     have ihK := processResetContM_noTokenDec1 t tok orig shParam k n h.2
     by_cases hsh : ps.any (·.id == tok) = true
     · simp only [hsh, ↓reduceIte, passM_pure_run, NoTokenDec1, Bool.and_eq_true]
@@ -1204,37 +1345,37 @@ theorem processResetContM_noTokenDec1 (t tok orig shParam : Nat) :
         simp only [hpt, Bool.false_or] at h ⊢
         exact processResetContM_noTokenDec1 t tok orig shParam body _ h.1
   | .cases _ alts, n, h => by
-    rw [processResetContM.eq_5, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_5, passM_bind_run, passM_pure_run]
     exact processResetContAltsM_noTokenDec1 t tok orig shParam alts n h
   | .oset _ _ _ k, n, h => by
-    rw [processResetContM.eq_6, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_6, passM_bind_run, passM_pure_run]
     exact processResetContM_noTokenDec1 t tok orig shParam k n h
   | .uset _ _ _ k, n, h => by
-    rw [processResetContM.eq_7, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_7, passM_bind_run, passM_pure_run]
     exact processResetContM_noTokenDec1 t tok orig shParam k n h
   | .sset _ _ _ _ _ k, n, h => by
-    rw [processResetContM.eq_8, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_8, passM_bind_run, passM_pure_run]
     exact processResetContM_noTokenDec1 t tok orig shParam k n h
   | .setTag _ _ k, n, h => by
-    rw [processResetContM.eq_9, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_9, passM_bind_run, passM_pure_run]
     exact processResetContM_noTokenDec1 t tok orig shParam k n h
   | .inc _ _ _ k, n, h => by
-    rw [processResetContM.eq_10, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_10, passM_bind_run, passM_pure_run]
     exact processResetContM_noTokenDec1 t tok orig shParam k n h
   | .del _ k, n, h => by
-    rw [processResetContM.eq_11, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_11, passM_bind_run, passM_pure_run]
     exact processResetContM_noTokenDec1 t tok orig shParam k n h
   | .jmp _ _, _, _ | .ret _, _, _ | .unreach, _, _ => by
-    simp only [processResetContM, passM_pure_run, NoTokenDec1]
+    dsimp only [processResetContM]; rw [passM_pure_run]; rfl
 
 theorem processResetContAltsM_noTokenDec1 (t tok orig shParam : Nat) :
     ∀ (alts : List (LcPat × LcCode)) (n : Nat),
       altsNoTokenDec1 t alts = true →
       altsNoTokenDec1 t ((processResetContAltsM tok orig shParam alts).run n).1 = true
-  | [], _, _ => by rw [processResetContAltsM.eq_1, passM_pure_run]; rfl
+  | [], _, _ => by rw [processResetContAltsM_eq_1, passM_pure_run]; rfl
   | (_, b) :: rest, n, h => by
     simp only [altsNoTokenDec1, Bool.and_eq_true] at h
-    rw [processResetContAltsM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [processResetContAltsM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     simp only [altsNoTokenDec1, Bool.and_eq_true]
     exact ⟨processResetContM_noTokenDec1 t tok orig shParam b n h.1,
       processResetContAltsM_noTokenDec1 t tok orig shParam rest _ h.2⟩
@@ -1247,7 +1388,7 @@ theorem processResetContM_resetContWf (tok orig shParam : Nat) :
       ResetContWf ((processResetContM tok orig shParam c).run n).1 = true
   | .dec y m chk k, n, h => by
     simp only [ResetContWf] at h
-    rw [processResetContM.eq_1, passM_bind_run]
+    rw [processResetContM_eq_1, passM_bind_run]
     have ih := processResetContM_resetContWf tok orig shParam k n h
     by_cases hc : (y == tok && m == 1) = true
     · simp only [hc, ↓reduceIte, passM_pure_run, ResetContWf]; exact ih
@@ -1257,7 +1398,7 @@ theorem processResetContM_resetContWf (tok orig shParam : Nat) :
     · rcases hres with ⟨m, o, rfl⟩
       simp only [ResetContWf, Bool.and_eq_true] at h
       have hnr : ∀ y ci u as, LcVal.reset m o ≠ .reuse y ci u as := fun _ _ _ _ hc => nomatch hc
-      rw [processResetContM.eq_3 _ _ _ _ _ _ _ hnr]
+      rw [processResetContM_eq_3 _ _ _ _ _ _ _ hnr]
       by_cases hzt : (z == tok) = true
       · simp only [hzt, ↓reduceIte, passM_pure_run, ResetContWf, Bool.and_eq_true]
         exact h
@@ -1270,7 +1411,7 @@ theorem processResetContM_resetContWf (tok orig shParam : Nat) :
       by_cases hru : ∃ y ci upd args, v = .reuse y ci upd args
       · rcases hru with ⟨y, ci, upd, args, rfl⟩
         simp only [ResetContWf, Bool.and_eq_true] at h
-        rw [processResetContM.eq_2, passM_bind_run]
+        rw [processResetContM_eq_2, passM_bind_run]
         let rk := (processResetContM tok orig shParam k).run n
         have ih : ResetContWf rk.1 = true :=
           processResetContM_resetContWf tok orig shParam k n h.2
@@ -1292,7 +1433,7 @@ theorem processResetContM_resetContWf (tok orig shParam : Nat) :
           cases v <;>
             first | rfl | (exfalso; exact hnrst _ _ rfl) | (exfalso; exact hnr _ _ _ _ rfl)
         rw [hv1] at h
-        rw [processResetContM.eq_3 _ _ _ _ _ _ _ hnr]
+        rw [processResetContM_eq_3 _ _ _ _ _ _ _ hnr]
         by_cases hzt : (z == tok) = true
         · simp only [hzt, ↓reduceIte, passM_pure_run]; rwa [hv1]
         · have hztF := Bool.eq_false_iff.mpr hzt
@@ -1305,7 +1446,7 @@ theorem processResetContM_resetContWf (tok orig shParam : Nat) :
           exact processResetContM_resetContWf tok orig shParam k n h
   | .jp j ps body k, n, h => by
     simp only [ResetContWf, Bool.and_eq_true] at h
-    rw [processResetContM.eq_4, passM_bind_run]
+    rw [processResetContM_eq_4, passM_bind_run]
     have ihK := processResetContM_resetContWf tok orig shParam k n h.2
     by_cases hsh : ps.any (·.id == tok) = true
     · simp only [hsh, ↓reduceIte, passM_pure_run, ResetContWf, Bool.and_eq_true]
@@ -1315,37 +1456,37 @@ theorem processResetContM_resetContWf (tok orig shParam : Nat) :
         ResetContWf, Bool.and_eq_true]
       exact ⟨processResetContM_resetContWf tok orig shParam body _ h.1, ihK⟩
   | .cases _ alts, n, h => by
-    rw [processResetContM.eq_5, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_5, passM_bind_run, passM_pure_run]
     exact processResetContAltsM_resetContWf tok orig shParam alts n h
   | .oset _ _ _ k, n, h => by
-    rw [processResetContM.eq_6, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_6, passM_bind_run, passM_pure_run]
     exact processResetContM_resetContWf tok orig shParam k n h
   | .uset _ _ _ k, n, h => by
-    rw [processResetContM.eq_7, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_7, passM_bind_run, passM_pure_run]
     exact processResetContM_resetContWf tok orig shParam k n h
   | .sset _ _ _ _ _ k, n, h => by
-    rw [processResetContM.eq_8, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_8, passM_bind_run, passM_pure_run]
     exact processResetContM_resetContWf tok orig shParam k n h
   | .setTag _ _ k, n, h => by
-    rw [processResetContM.eq_9, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_9, passM_bind_run, passM_pure_run]
     exact processResetContM_resetContWf tok orig shParam k n h
   | .inc _ _ _ k, n, h => by
-    rw [processResetContM.eq_10, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_10, passM_bind_run, passM_pure_run]
     exact processResetContM_resetContWf tok orig shParam k n h
   | .del _ k, n, h => by
-    rw [processResetContM.eq_11, passM_bind_run, passM_pure_run]
+    rw [processResetContM_eq_11, passM_bind_run, passM_pure_run]
     exact processResetContM_resetContWf tok orig shParam k n h
   | .jmp _ _, _, _ | .ret _, _, _ | .unreach, _, _ => by
-    simp only [processResetContM, passM_pure_run, ResetContWf]
+    dsimp only [processResetContM]; rw [passM_pure_run]; rfl
 
 theorem processResetContAltsM_resetContWf (tok orig shParam : Nat) :
     ∀ (alts : List (LcPat × LcCode)) (n : Nat),
       altsResetContWf alts = true →
       altsResetContWf ((processResetContAltsM tok orig shParam alts).run n).1 = true
-  | [], _, _ => by rw [processResetContAltsM.eq_1, passM_pure_run]; rfl
+  | [], _, _ => by rw [processResetContAltsM_eq_1, passM_pure_run]; rfl
   | (_, b) :: rest, n, h => by
     simp only [altsResetContWf, Bool.and_eq_true] at h
-    rw [processResetContAltsM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [processResetContAltsM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     simp only [altsResetContWf, Bool.and_eq_true]
     exact ⟨processResetContM_resetContWf tok orig shParam b n h.1,
       processResetContAltsM_resetContWf tok orig shParam rest _ h.2⟩
@@ -1364,7 +1505,7 @@ theorem expandResetReuseM_preserves_wf :
     · rcases hres with ⟨n, orig, rfl⟩
       simp only [codeMaxId, valMaxId, Nat.max_lt] at hmax
       simp only [ResetContWf, Bool.and_eq_true] at hwf
-      rw [expandResetReuseM.eq_1, passM_bind_run]
+      rw [expandResetReuseM_eq_1, passM_bind_run]
       have hcond : (!ty.isScalar && ty.width == 64 && z != orig) = true := by
         simp [hwf.1.1.1.1, hwf.1.1.1.2, hwf.1.1.2]
       have ihK := expandResetReuseM_preserves_wf k seed hmax.2.2 hwf.2
@@ -1405,7 +1546,7 @@ theorem expandResetReuseM_preserves_wf :
         simp [NoTokenDec1, altsNoTokenDec1, hprocDec, hne2, hne3, hrelDec]
     · have hnr : ∀ m o, v ≠ .reset m o := fun m o hm => hres ⟨m, o, hm⟩
       simp only [codeMaxId, Nat.max_lt] at hmax
-      rw [expandResetReuseM.eq_2 _ _ _ _ hnr, passM_bind_run, passM_pure_run]
+      rw [expandResetReuseM_eq_2 _ _ _ _ hnr, passM_bind_run, passM_pure_run]
       dsimp only
       by_cases hru : ∃ y ci upd args, v = .reuse y ci upd args
       · rcases hru with ⟨y, ci, upd, args, rfl⟩
@@ -1439,7 +1580,7 @@ theorem expandResetReuseM_preserves_wf :
   | .jp j ps body k, seed, hmax, hwf => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [ResetContWf, Bool.and_eq_true] at hwf
-    rw [expandResetReuseM.eq_3, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_3, passM_bind_run, passM_bind_run, passM_pure_run]
     dsimp only
     have ihB := expandResetReuseM_preserves_wf body seed hmax.2.2.1 hwf.1
     rcases hrb : (expandResetReuseM body).run seed with ⟨rb1, rb2⟩
@@ -1459,32 +1600,32 @@ theorem expandResetReuseM_preserves_wf :
       exact ihB.2 t ht hdec.1
   | .cases _ alts, seed, hmax, hwf => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_4, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_4, passM_bind_run, passM_pure_run]
     dsimp only
     exact expandAltsM_preserves_wf alts seed hmax.2 hwf
   | .oset _ _ _ k, seed, hmax, hwf => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_5, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_5, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_preserves_wf k seed hmax.2.2 hwf
   | .uset _ _ _ k, seed, hmax, hwf => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_6, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_6, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_preserves_wf k seed hmax.2.2 hwf
   | .sset _ _ _ _ _ k, seed, hmax, hwf => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_7, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_7, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_preserves_wf k seed hmax.2.2 hwf
   | .setTag _ _ k, seed, hmax, hwf => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_8, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_8, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_preserves_wf k seed hmax.2 hwf
   | .inc _ _ _ k, seed, hmax, hwf => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_9, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_9, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_preserves_wf k seed hmax.2 hwf
   | .dec y m _ k, seed, hmax, hwf => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_10, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_10, passM_bind_run, passM_pure_run]
     dsimp only
     have ihK := expandResetReuseM_preserves_wf k seed hmax.2 hwf
     refine ⟨ihK.1, fun t ht hdec => ?_⟩
@@ -1492,11 +1633,11 @@ theorem expandResetReuseM_preserves_wf :
     exact ⟨hdec.1, ihK.2 t ht hdec.2⟩
   | .del _ k, seed, hmax, hwf => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_11, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_11, passM_bind_run, passM_pure_run]
     exact expandResetReuseM_preserves_wf k seed hmax.2 hwf
   | .jmp _ _, _, _, _ | .ret _, _, _, _ | .unreach, _, _, _ => by
-    simp only [expandResetReuseM, passM_pure_run, ResetContWf, NoTokenDec1]
-    exact ⟨trivial, fun _ _ _ => trivial⟩
+    dsimp only [expandResetReuseM]; rw [passM_pure_run]
+    exact ⟨rfl, fun _ _ _ => rfl⟩
 
 theorem expandAltsM_preserves_wf :
     ∀ (alts : List (LcPat × LcCode)) (seed : Nat),
@@ -1506,12 +1647,12 @@ theorem expandAltsM_preserves_wf :
         ∀ t < seed, altsNoTokenDec1 t alts = true →
           altsNoTokenDec1 t ((expandAltsM alts).run seed).1 = true
   | [], _, _, _ => by
-    rw [expandAltsM.eq_1, passM_pure_run]
+    rw [expandAltsM_eq_1, passM_pure_run]
     exact ⟨rfl, fun _ _ _ => rfl⟩
   | (_, b) :: rest, seed, hmax, hwf => by
     simp only [altsMaxId, Nat.max_lt] at hmax
     simp only [altsResetContWf, Bool.and_eq_true] at hwf
-    rw [expandAltsM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [expandAltsM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     dsimp only
     have ihB := expandResetReuseM_preserves_wf b seed hmax.1 hwf.1
     rcases hrb : (expandResetReuseM b).run seed with ⟨rb1, rb2⟩

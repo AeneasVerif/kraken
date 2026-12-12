@@ -1969,8 +1969,8 @@ theorem inc_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     HWp Δh rt retTy J rf.envH Qh Xh (.inc x n chk k) σ := by
   have hrc_iff := rcInvWith_iff.mp hrc
   have hinv_e := rcInv_erased_of_rcInvWith hrc
-  have hwf0 := hwf; rw [perceusHoCodeWf.eq_def] at hwf0
-  rw [PRWpHo.eq_11] at hpr
+  have hwf0 := hwf; dsimp only [perceusHoCodeWf] at hwf0
+  dsimp only [PRWpHo] at hpr
   cases hgx : rf.ctx.get? x with
   | none => simp [hgx] at hwf0
   | some v0 =>
@@ -1979,24 +1979,24 @@ theorem inc_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
       else rf.ctx.put { v0 with owned := v0.owned + n, excl := false }
     have hwf_u : perceusCodeWf (mkRcModEnv m) retTy jps rf.ctx sm
         (.inc x n chk .unreach) = true := by
-      rw [perceusCodeWf.eq_15]; simp only [hgx, Bool.and_eq_true]
+      dsimp only [perceusCodeWf]; simp only [hgx, Bool.and_eq_true]
       refine ⟨hwf0.1, hwf0.2.1, ?_⟩
       by_cases hsk : (v0.noRc || v0.persistent || n == 0) = true
-      · simp [hsk, perceusCodeWf]
+      · simp only [hsk, ↓reduceIte]
       · simp only [hsk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hwf0 ⊢
-        exact ⟨hwf0.2.2.1, rfl⟩
+        exact ⟨hwf0.2.2.1, trivial⟩
     let Xp_u : PResXPost := fun _ rem' wr' rcr' =>
       PRWpHo m (mkRcModEnv m) (modCloTab m) retTy Δr jps ctx_next Jp ρP rem' wr' rcr' Q Xp k
     have hpr_u : PRWp m (mkRcModEnv m) retTy PResEnv.bot jps rf.ctx PResJEnv.empty
         (eraseCloEnvP ρP) rem wr rcr (fun _ _ _ _ => False) Xp_u
         (.inc x n chk .unreach) := by
-      rw [PRWp.eq_11]; simp only [hgx]
+      dsimp only [PRWp]; simp only [hgx]
       by_cases hsk : (v0.noRc || v0.persistent || n == 0) = true
       · simp only [hsk, ↓reduceIte] at hpr ⊢
-        rw [PRWp.eq_6]; dsimp only [Xp_u, ctx_next]; simpa [hsk] using hpr
+        dsimp only [PRWp, Xp_u, ctx_next]; simpa [hsk] using hpr
       · simp only [hsk, Bool.false_eq_true, ↓reduceIte] at hpr ⊢
         refine ⟨hpr.1, ?_⟩
-        rw [PRWp.eq_6]; dsimp only [Xp_u, ctx_next]; simpa [hsk] using hpr.2
+        dsimp only [PRWp, Xp_u, ctx_next]; simpa [hsk] using hpr.2
     let P_cont : HState → Prop := fun σ'_e =>
       ∀ (σ' : HState),
         σ'_e = eraseCloState σ' →
@@ -2016,10 +2016,10 @@ theorem inc_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
       (resStateInv_eraseCloState_iff.mpr hres)
       (fun {rf'_e} {σ'_e} {rcr'} _ hpr_k_u hrc_e' hcl' hpo' hno' hpcb_e' hsth' hhih_e' hep_e'
           hres_e' _ hrel => by
-        rw [HWp.eq_6]
+        dsimp only [HWp]
         intro σ' hσ'_eq hwf_σ' hpres hdeq_lift
         subst hσ'_eq
-        rw [PRWp.eq_6] at hpr_k_u
+        dsimp only [PRWp] at hpr_k_u
         rcases rf'_e with ⟨ctx', envP_e', envH', extH', ghostH'⟩
         rcases hrel with ⟨henvH_eq, henvP_eq, hext_eq, hctx_rel⟩
         dsimp only [eraseCloFrame] at henvH_eq henvP_eq hext_eq hctx_rel
@@ -2065,7 +2065,7 @@ theorem inc_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
           (parentChildBacked_eraseClo_iff.mp hpcb_e') hsth'
           (handlesInHeap_eraseCloObj_iff.mp hhih_e') hep'
           (resStateInv_eraseCloState_iff.mp hres_e') ⟨rfl, rfl, rfl, hctx_rel⟩)
-    rw [HWp.eq_11] at hwp_e ⊢
+    dsimp only [HWp] at hwp_e ⊢
     dsimp only [eraseCloFrame] at hwp_e
     cases htbv : rf.envH.getTypedBV64? x with
     | none => simp [htbv] at hwp_e
@@ -2082,15 +2082,13 @@ theorem inc_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
             rw [hqq']; exact objDataEq_refl q (hrc_iff.1.1.2.1 q hq))
       by_cases hsk1 : (!ty.needsRc || n == 0) = true
       · simp only [hsk1, ↓reduceIte] at hwp_e ⊢
-        rw [HWp.eq_6] at hwp_e; exact hsame_σ hwp_e
+        exact hsame_σ hwp_e
       · simp only [hsk1, Bool.false_eq_true, ↓reduceIte] at hwp_e ⊢
         by_cases hodd : (addr &&& 1#64) ≠ 0#64
         · rw [ite_eq_left hodd] at hwp_e ⊢
-          rw [HWp.eq_6] at hwp_e
           exact ⟨hwp_e.1, hwp_e.2.1, hsame_σ hwp_e.2.2⟩
         · rw [ite_eq_right hodd] at hwp_e ⊢
           rcases hwp_e with ⟨idx, hidx_e, hoa_e, _, hbd_e, hk_e⟩
-          rw [HWp.eq_6] at hk_e
           have hidx : idx < σ.objs.length := by simpa [eraseCloState] using hidx_e
           let o := σ.objs[idx]'hidx
           have ho_eq : (eraseCloState σ).objs[idx]'hidx_e = eraseCloObj o := by
@@ -2178,18 +2176,18 @@ theorem del_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
     HWp Δh rt retTy J rf.envH Qh Xh (.del x k) σ := by
   have hrc_iff := rcInvWith_iff.mp hrc
   have hinv_e := rcInv_erased_of_rcInvWith hrc
-  have hwf0 := hwf; rw [perceusHoCodeWf.eq_def] at hwf0
-  rw [PRWpHo.eq_13] at hpr
+  have hwf0 := hwf; dsimp only [perceusHoCodeWf] at hwf0
+  dsimp only [PRWpHo] at hpr
   cases hcons : rf.ctx.consumeVar x with
   | error _ => simp [hcons] at hwf0
   | ok ctx1 =>
     simp only [hcons] at hwf0 hpr
     have hwf_u : perceusCodeWf (mkRcModEnv m) retTy jps rf.ctx sm (.del x .unreach) = true := by
-      rw [perceusCodeWf.eq_17]; simp [hcons, perceusCodeWf]
+      dsimp only [perceusCodeWf]; rw [hcons]
     have hpr_u : PRWp m (mkRcModEnv m) retTy PResEnv.bot jps rf.ctx PResJEnv.empty
         (eraseCloEnvP ρP) rem wr rcr (fun _ _ _ _ => False) (fun _ _ _ _ => True)
         (.del x .unreach) := by
-      rw [PRWp.eq_13]; simp [hcons, PRWp]
+      dsimp only [PRWp]; rw [hcons]; trivial
     let P_cont : HState → Prop := fun σ'_e =>
       ∀ (σ' : HState),
         σ'_e = eraseCloState σ' →
@@ -2207,7 +2205,7 @@ theorem del_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
       (resStateInv_eraseCloState_iff.mpr hres)
       (fun {rf'_e} {σ'_e} _ _ hrc_e' hcl' hpo' hno' hpcb_e' hsth' hhih_e' hep_e'
           hres_e' _ hrel => by
-        rw [HWp.eq_6]
+        dsimp only [HWp]
         intro σ' hσ'_eq hσ'_cases
         subst hσ'_eq
         rcases rf'_e with ⟨ctx', envP_e', envH', extH', ghostH'⟩
@@ -2272,7 +2270,7 @@ theorem del_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
           (parentChildBacked_eraseClo_iff.mp hpcb_e') hsth'
           (handlesInHeap_eraseCloObj_iff.mp hhih_e') hep'
           (resStateInv_eraseCloState_iff.mp hres_e') ⟨rfl, rfl, rfl, hcons⟩)
-    rw [HWp.eq_13] at hwp_e ⊢
+    dsimp only [HWp] at hwp_e ⊢
     dsimp only [eraseCloFrame] at hwp_e
     cases hgbv : rf.envH.getBV64? x with
     | none => simp [hgbv] at hwp_e
@@ -2280,7 +2278,6 @@ theorem del_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
       simp only [hgbv] at hwp_e ⊢
       by_cases hodd : (addr &&& 1#64) ≠ 0#64
       · rw [ite_eq_left hodd] at hwp_e ⊢
-        rw [HWp.eq_6] at hwp_e
         exact hwp_e σ rfl (Or.inl rfl)
       · rw [ite_eq_right hodd] at hwp_e ⊢
         rcases hwp_e with ⟨idx, hidx_e, hoa_e, hk_e⟩
@@ -2291,7 +2288,6 @@ theorem del_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
           rw [hget_e, eraseCloObj_addr] at hoa_e; exact hoa_e
         refine ⟨idx, hidx, hoa, fun st' hmeta hrem hwb => ?_⟩
         have hk_st := hk_e st' hmeta hrem hwb
-        rw [HWp.eq_6] at hk_st
         let σ' : HState := { σ with st := st', objs := σ.objs.eraseIdx idx }
         have her_σ' : ({
             eraseCloState σ with

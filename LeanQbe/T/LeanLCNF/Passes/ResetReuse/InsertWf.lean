@@ -285,7 +285,7 @@ private theorem insertAtDeathRc_noOrphan (x : Nat) (ci : LcCtor) (relaxed : Bool
       n ≤ n' ∧ codeMaxId c' < n' ∧ NoOrphanReuse toks c' = true
   | .dec y m chk k, toks, n, hxlt, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathRc.eq_1]
+    rw [insertAtDeathRc_eq_1]
     by_cases hyx : (y == x) = true
     · simp only [hyx, ↓reduceIte]
       by_cases hc : (m == 1 && !codeUsesVar x k) = true
@@ -308,7 +308,7 @@ private theorem insertAtDeathRc_noOrphan (x : Nat) (ci : LcCtor) (relaxed : Bool
       simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
   | .let_ z ty v k, toks, n, hxlt, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathRc.eq_2]
+    rw [insertAtDeathRc_eq_2]
     by_cases hst : (z == x || valIsCtorUsing x v || valIsOwnedUse x v) = true
     · simp only [hst, ↓reduceIte, passM_pure_run]
       exact ⟨Nat.le_refl n, by simp only [codeMaxId, Nat.max_lt]; exact hmax, hno⟩
@@ -338,7 +338,7 @@ private theorem insertAtDeathRc_noOrphan (x : Nat) (ci : LcCtor) (relaxed : Bool
         exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, Nat.lt_of_lt_of_le hmax.2.1 ih.1, ih.2.1⟩
   | .inc y m chk k, toks, n, hxlt, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathRc.eq_3]
+    rw [insertAtDeathRc_eq_3]
     by_cases hyx : (y == x) = true
     · simp only [hyx, ↓reduceIte, passM_pure_run]
       exact ⟨Nat.le_refl n, by simp only [codeMaxId, Nat.max_lt]; exact hmax, hno⟩
@@ -348,7 +348,7 @@ private theorem insertAtDeathRc_noOrphan (x : Nat) (ci : LcCtor) (relaxed : Bool
       simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
   | .cases discr alts, toks, n, hxlt, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathRc.eq_4]
+    rw [insertAtDeathRc_eq_4]
     by_cases hu : codeUsesVar x (.cases discr alts) = true
     · simp only [hu, ↓reduceIte]
       by_cases hdx : (discr == x) = true
@@ -365,7 +365,7 @@ private theorem insertAtDeathRc_noOrphan (x : Nat) (ci : LcCtor) (relaxed : Bool
   | .oset _ _ _ _, _, n, _, hmax, hno | .uset _ _ _ _, _, n, _, hmax, hno
   | .sset _ _ _ _ _ _, _, n, _, hmax, hno | .setTag _ _ _, _, n, _, hmax, hno
   | .del _ _, _, n, _, hmax, hno => by
-    simp only [insertAtDeathRc, passM_pure_run]
+    dsimp only [insertAtDeathRc]; rw [passM_pure_run]
     exact ⟨Nat.le_refl n, hmax, hno⟩
 
 private theorem insertAtDeathRcAlts_noOrphan (x : Nat) (ci : LcCtor) (relaxed : Bool) :
@@ -374,12 +374,12 @@ private theorem insertAtDeathRcAlts_noOrphan (x : Nat) (ci : LcCtor) (relaxed : 
       let (alts', n') := (insertAtDeathRcAlts x ci relaxed alts).run n
       n ≤ n' ∧ altsMaxId alts' < n' ∧ altsNoOrphanReuse toks alts' = true
   | [], _, n, _, _, _ => by
-    rw [insertAtDeathRcAlts.eq_1, passM_pure_run]
+    rw [insertAtDeathRcAlts_eq_1, passM_pure_run]
     exact ⟨Nat.le_refl n, by simp only [altsMaxId]; omega, rfl⟩
   | (_, b) :: rest, toks, n, hxlt, hmax, hno => by
     simp only [altsMaxId, Nat.max_lt] at hmax
     simp only [altsNoOrphanReuse, Bool.and_eq_true] at hno
-    rw [insertAtDeathRcAlts.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [insertAtDeathRcAlts_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     have ihB := insertAtDeathRc_noOrphan x ci relaxed b toks n hxlt hmax.1 hno.1
     let rb := (insertAtDeathRc x ci relaxed b).run n
     have ihR := insertAtDeathRcAlts_noOrphan x ci relaxed rest toks rb.2
@@ -397,7 +397,7 @@ private theorem insertAtDeathPreRcGo_noOrphan (x : Nat) (ci : LcCtor) (relaxed :
       n ≤ n' ∧ codeMaxId c' < n' ∧ NoOrphanReuse toks c' = true
   | .cases discr alts, toks, n, hxlt, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathPreRcGo.eq_1]
+    rw [insertAtDeathPreRcGo_eq_1]
     by_cases hu : codeUsesVar x (.cases discr alts) = true
     · simp only [hu, ↓reduceIte]
       by_cases hdx : (discr == x) = true
@@ -412,7 +412,7 @@ private theorem insertAtDeathPreRcGo_noOrphan (x : Nat) (ci : LcCtor) (relaxed :
   | .jp j ps body k, toks, n, hxlt, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [NoOrphanReuse, Bool.and_eq_true] at hno
-    rw [insertAtDeathPreRcGo.eq_2]
+    rw [insertAtDeathPreRcGo_eq_2]
     by_cases hsh : ps.any (·.id == x) = true
     · simp only [hsh, ↓reduceIte, passM_bind_run, passM_pure_run]
       have ihK := insertAtDeathPreRcGo_noOrphan x ci relaxed k toks n hxlt hmax.2.2.2 hno.2
@@ -436,7 +436,7 @@ private theorem insertAtDeathPreRcGo_noOrphan (x : Nat) (ci : LcCtor) (relaxed :
       · simp only [NoOrphanReuse, Bool.and_eq_true]; exact ⟨ihB.2.2, ihK.2.2⟩
   | .let_ z ty v k, toks, n, hxlt, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathPreRcGo.eq_3]
+    rw [insertAtDeathPreRcGo_eq_3]
     by_cases hct : valIsCtorUsing x v = true
     · simp only [hct, ↓reduceIte, passM_pure_run]
       exact ⟨Nat.le_refl n, by simp only [codeMaxId, Nat.max_lt]; exact hmax, hno⟩
@@ -484,7 +484,7 @@ private theorem insertAtDeathPreRcGo_noOrphan (x : Nat) (ci : LcCtor) (relaxed :
             · simp only [hvu, Bool.false_eq_true, ↓reduceIte, passM_pure_run]; exact hbase
   | .uset z i y k, toks, n, hxlt, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathPreRcGo.eq_4]
+    rw [insertAtDeathPreRcGo_eq_4]
     by_cases hzx : (z == x) = true
     · simp only [hzx, ↓reduceIte, passM_pure_run]
       exact ⟨Nat.le_refl n, by simp only [codeMaxId, Nat.max_lt]; exact hmax, hno⟩
@@ -513,7 +513,7 @@ private theorem insertAtDeathPreRcGo_noOrphan (x : Nat) (ci : LcCtor) (relaxed :
         · simp only [hyx, Bool.false_eq_true, ↓reduceIte, passM_pure_run]; exact hbase
   | .sset z m off y ty k, toks, n, hxlt, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathPreRcGo.eq_5]
+    rw [insertAtDeathPreRcGo_eq_5]
     by_cases hzx : (z == x) = true
     · simp only [hzx, ↓reduceIte, passM_pure_run]
       exact ⟨Nat.le_refl n, by simp only [codeMaxId, Nat.max_lt]; exact hmax, hno⟩
@@ -544,7 +544,7 @@ private theorem insertAtDeathPreRcGo_noOrphan (x : Nat) (ci : LcCtor) (relaxed :
   | .oset _ _ _ _, _, n, _, hmax, hno | .setTag _ _ _, _, n, _, hmax, hno
   | .inc _ _ _ _, _, n, _, hmax, hno | .dec _ _ _ _, _, n, _, hmax, hno
   | .del _ _, _, n, _, hmax, hno => by
-    simp only [insertAtDeathPreRcGo, passM_pure_run]
+    dsimp only [insertAtDeathPreRcGo]; rw [passM_pure_run]
     exact ⟨Nat.le_refl n, hmax, hno⟩
 
 private theorem insertAtDeathPreRcAlts_noOrphan (x : Nat) (ci : LcCtor) (relaxed : Bool) :
@@ -553,7 +553,7 @@ private theorem insertAtDeathPreRcAlts_noOrphan (x : Nat) (ci : LcCtor) (relaxed
       let (alts', n') := (insertAtDeathPreRcAlts x ci relaxed alts).run n
       n ≤ n' ∧ altsMaxId alts' < n' ∧ altsNoOrphanReuse toks alts' = true
   | [], _, n, _, _, _ => by
-    rw [insertAtDeathPreRcAlts.eq_1, passM_pure_run]
+    rw [insertAtDeathPreRcAlts_eq_1, passM_pure_run]
     exact ⟨Nat.le_refl n, by simp only [altsMaxId]; omega, rfl⟩
   | (pat, b) :: rest, toks, n, hxlt, hmax, hno => by
     simp only [altsMaxId, Nat.max_lt] at hmax
@@ -579,7 +579,7 @@ private theorem insertAtDeathPreRcAlts_noOrphan (x : Nat) (ci : LcCtor) (relaxed
     have hrunEq : (insertAtDeathPreRcAlts x ci relaxed ((pat, b) :: rest)).run n =
         let r := (insertAtDeathPreRcAlts x ci relaxed rest).run rb.2
         ((pat, rb.1) :: r.1, r.2) := by
-      rw [insertAtDeathPreRcAlts.eq_2, passM_bind_run]
+      rw [insertAtDeathPreRcAlts_eq_2, passM_bind_run]
       dsimp only [rb, stepB, rb0]
       cases ((insertAtDeathPreRcGo x ci relaxed b).run n).1.2 <;> rfl
     rw [hrunEq]
@@ -616,7 +616,7 @@ private theorem insertResetReusePassM_noOrphan (ctors : List LcCtor) (rcMode rel
       n ≤ n' ∧ codeMaxId c' < n' ∧ NoOrphanReuse toks c' = true
   | .cases x alts, already, toks, n, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_1, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_1, passM_bind_run, passM_pure_run]
     let skip := already.contains x
     let already' := if skip then already else x :: already
     have ih := insertResetReuseAltsM_noOrphan ctors rcMode relaxed already' skip x alts toks n
@@ -626,7 +626,7 @@ private theorem insertResetReusePassM_noOrphan (ctors : List LcCtor) (rcMode rel
   | .jp _ ps body k, already, toks, n, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [NoOrphanReuse, Bool.and_eq_true] at hno
-    rw [insertResetReusePassM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     let alreadyB := ps.foldl (fun acc p => if p.borrow then p.id :: acc else acc) already
     have ihB := insertResetReusePassM_noOrphan ctors rcMode relaxed body alreadyB
       (toks.filter fun t => !ps.any (·.id == t)) n hmax.2.2.1 hno.1
@@ -641,7 +641,7 @@ private theorem insertResetReusePassM_noOrphan (ctors : List LcCtor) (rcMode rel
     · simp only [NoOrphanReuse, Bool.and_eq_true]; exact ⟨ihB.2.2, ihK.2.2⟩
   | .let_ z ty v k, already, toks, n, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_3, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_3, passM_bind_run, passM_pure_run]
     let toksK : List Nat :=
       match v with
       | .reset _ _ => z :: toks.filter (· != z)
@@ -658,52 +658,52 @@ private theorem insertResetReusePassM_noOrphan (ctors : List LcCtor) (rcMode rel
         first | exact ⟨hno.1, hk'⟩ | exact hk'
   | .oset _ _ _ k, already, toks, n, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_4, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_4, passM_bind_run, passM_pure_run]
     have ih := insertResetReusePassM_noOrphan ctors rcMode relaxed k already toks n hmax.2.2 hno
     refine ⟨ih.1, ?_, ih.2.2⟩
     simp only [codeMaxId, Nat.max_lt]
     exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, Nat.lt_of_lt_of_le hmax.2.1 ih.1, ih.2.1⟩
   | .uset _ _ _ k, already, toks, n, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_5, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_5, passM_bind_run, passM_pure_run]
     have ih := insertResetReusePassM_noOrphan ctors rcMode relaxed k already toks n hmax.2.2 hno
     refine ⟨ih.1, ?_, ih.2.2⟩
     simp only [codeMaxId, Nat.max_lt]
     exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, Nat.lt_of_lt_of_le hmax.2.1 ih.1, ih.2.1⟩
   | .sset _ _ _ _ _ k, already, toks, n, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_6, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_6, passM_bind_run, passM_pure_run]
     have ih := insertResetReusePassM_noOrphan ctors rcMode relaxed k already toks n hmax.2.2 hno
     refine ⟨ih.1, ?_, ih.2.2⟩
     simp only [codeMaxId, Nat.max_lt]
     exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, Nat.lt_of_lt_of_le hmax.2.1 ih.1, ih.2.1⟩
   | .setTag _ _ k, already, toks, n, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_7, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_7, passM_bind_run, passM_pure_run]
     have ih := insertResetReusePassM_noOrphan ctors rcMode relaxed k already toks n hmax.2 hno
     refine ⟨ih.1, ?_, ih.2.2⟩
     simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
   | .inc _ _ _ k, already, toks, n, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_8, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_8, passM_bind_run, passM_pure_run]
     have ih := insertResetReusePassM_noOrphan ctors rcMode relaxed k already toks n hmax.2 hno
     refine ⟨ih.1, ?_, ih.2.2⟩
     simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
   | .dec _ _ _ k, already, toks, n, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_9, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_9, passM_bind_run, passM_pure_run]
     have ih := insertResetReusePassM_noOrphan ctors rcMode relaxed k already toks n hmax.2 hno
     refine ⟨ih.1, ?_, ih.2.2⟩
     simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
   | .del _ k, already, toks, n, hmax, hno => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_10, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_10, passM_bind_run, passM_pure_run]
     have ih := insertResetReusePassM_noOrphan ctors rcMode relaxed k already toks n hmax.2 hno
     refine ⟨ih.1, ?_, ih.2.2⟩
     simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
   | .jmp _ _, _, _, n, hmax, hno | .ret _, _, _, n, hmax, hno
   | .unreach, _, _, n, hmax, hno => by
-    simp only [insertResetReusePassM, passM_pure_run]
+    dsimp only [insertResetReusePassM]; rw [passM_pure_run]
     exact ⟨Nat.le_refl n, hmax, hno⟩
 
 private theorem insertResetReuseAltsM_noOrphan (ctors : List LcCtor) (rcMode relaxed : Bool)
@@ -713,7 +713,7 @@ private theorem insertResetReuseAltsM_noOrphan (ctors : List LcCtor) (rcMode rel
       let (alts', n') := (insertResetReuseAltsM ctors rcMode relaxed already skip x alts).run n
       n ≤ n' ∧ altsMaxId alts' < n' ∧ altsNoOrphanReuse toks alts' = true
   | [], _, n, _, _, _ => by
-    rw [insertResetReuseAltsM.eq_1, passM_pure_run]
+    rw [insertResetReuseAltsM_eq_1, passM_pure_run]
     exact ⟨Nat.le_refl n, by simp only [altsMaxId]; omega, rfl⟩
   | (pat, b) :: rest, toks, n, hxlt, hmax, hno => by
     simp only [altsMaxId, Nat.max_lt] at hmax
@@ -769,7 +769,7 @@ private theorem insertResetReuseAltsM_noOrphan (ctors : List LcCtor) (rcMode rel
           ((pat, b) :: rest)).run n =
         let r := (insertResetReuseAltsM ctors rcMode relaxed already skip x rest).run r2.2
         ((pat, r2.1) :: r.1, r.2) := by
-      rw [insertResetReuseAltsM.eq_2, passM_bind_run]
+      rw [insertResetReuseAltsM_eq_2, passM_bind_run]
       dsimp only [r2, step2, r1]
       cases skip
       · simp only [Bool.false_eq_true, ↓reduceIte]

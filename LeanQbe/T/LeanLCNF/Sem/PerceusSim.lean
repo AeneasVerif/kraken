@@ -1123,7 +1123,7 @@ private theorem synErase_pap_val_ok {env : RcModEnv} {ct : CloTab} {ctx ctx' : R
     checkVal env ctx x ty (.ctor synCtor as) = .ok ctx' ∧
     perceusValWf env ctx x ty (.ctor synCtor as) = true := by
   refine ⟨?_, ?_⟩
-  · unfold checkVal at hcv ⊢
+  · dsimp only [checkVal] at hcv ⊢
     cases hfd : env.decls.find? (·.1 == f) with
     | none => simp [hfd] at hcv
     | some di =>
@@ -1201,7 +1201,7 @@ public theorem synErase_ok {env : RcModEnv} {ct : CloTab} {retTy : LcTy} :
         have hnost : argsNoSharedTarget ctx (.var f :: as)
             (List.replicate (as.length + 1) false) = true := by
           rw [Nat.add_comm]; exact hpvwf.1.1.2
-        unfold checkVal at hcv
+        dsimp only [checkVal] at hcv
         cases h1 : ctx.consumeVar f 1 with
         | error _ => simp [h1, bind, Except.bind] at hcv
         | ok c1 =>
@@ -1264,7 +1264,7 @@ public theorem synErase_ok {env : RcModEnv} {ct : CloTab} {retTy : LcTy} :
                   Bool.and_eq_true _ _ |>.mpr ⟨bne_iff_ne.mpr (hsp2 p hp).1,
                     bne_iff_ne.mpr (hsp2 p hp).2⟩
             have hcv_lit : checkVal env (ctx2.put vx0) x .tobject (.lit (.nat 0)) = .ok ctx' := by
-              unfold checkVal
+              dsimp only [checkVal]
               have hlt0 : (0 : Nat) < 2 ^ 63 := by decide
               simp only [LcTy.needsRc, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hlt0,
                 pure, Except.pure, Except.ok.injEq]
@@ -1279,7 +1279,7 @@ public theorem synErase_ok {env : RcModEnv} {ct : CloTab} {retTy : LcTy} :
               exact (put_put_same_id ctx2 vx0 vx1 rfl).trans hcv
             have hcv_ctor : checkVal env ctx x .tobject (.ctor synCtor (.var f :: as)) =
                 .ok ctxA := by
-              unfold checkVal
+              dsimp only [checkVal]
               have hsc_f : synCtor.isScalar = false := rfl
               simp only [hsc_f, Bool.false_eq_true, ↓reduceIte, List.length_cons, ha_all,
                 bind, Except.bind, pure, Except.pure, ctxA]
@@ -1295,7 +1295,8 @@ public theorem synErase_ok {env : RcModEnv} {ct : CloTab} {retTy : LcTy} :
                 h2', h3', h4', h5', hans, List.length_cons, hnost, Bool.and_self]
             have hsv_ctor : valScalarWf sm .tobject (.ctor synCtor (.var f :: as)) = true := by
               dsimp only [valScalarWfHo] at hsv
-              simp only [valScalarWf, List.all_cons, argScalarInit]; exact hsv
+              dsimp only [valScalarWf]
+              simp only [List.all_cons, argScalarInit]; exact hsv
             have hpvwf_lit : perceusValWf env (ctx2.put vx0) x .tobject (.lit (.nat 0)) = true := by
               have hne_o : (LcTy.tobject != LcTy.object) = true := rfl
               dsimp only [perceusValWf]; simp [hfr0, LcTy.isScalar, hne_o]
@@ -2170,7 +2171,8 @@ public theorem let_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : 
     | none =>
       by_cases hoob : f = "outOfBounds._redArg"
       · subst hoob
-        exact letVal_oob_step_ho hmwf hfind hpvwf hsv hcv (by simpa [PRValWpHo] using hpr)
+        exact letVal_oob_step_ho hmwf hfind hpvwf hsv hcv
+          (by dsimp only [PRValWpHo] at hpr; exact hpr)
           hrc hcl hpo hno hpcb hsth hhih hep hsbv hsbp hex hsh hsmwf hres
           fun hK hctx1 hext1 henvH1 henv_ne h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 =>
             hfinish hK hctx1 hext1 henvH1 henv_ne h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14

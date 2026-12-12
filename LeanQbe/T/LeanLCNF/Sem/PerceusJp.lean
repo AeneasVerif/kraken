@@ -21,7 +21,8 @@ private theorem noMut_of_jpLiveNoMut_jmp {e : JpEntry} {j : Nat} {as : List LcAr
     (hjlnm : jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars (LcCode.jmp j as) = true)
     (heid : e.info.id = j) :
     ∀ id ∈ baseCtxLiveIds e.baseCtx, id ∉ e.mutVars := by
-  simp only [jpLiveNoMut.eq_6, heid, beq_self_eq_true, ↓reduceIte] at hjlnm
+  dsimp only [jpLiveNoMut] at hjlnm
+  simp only [heid, beq_self_eq_true, ↓reduceIte] at hjlnm
   intro id hid hin
   have h1 : e.mutVars.any (baseCtxLiveIds e.baseCtx).contains = true :=
     List.any_eq_true.mpr ⟨id, hin, List.contains_iff_mem.mpr hid⟩
@@ -107,7 +108,7 @@ public theorem jmp_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PR
       jpLiveNoMut e.info.id (baseCtxLiveIds e.baseCtx) e.mutVars (LcCode.jmp j as) = true)
     (hpw_j : ∀ e ∈ jpsOk, e.info.id = j → ∀ pvs, ρP.evalArgs as = some pvs → e.PBody pvs) :
     HWp Δh rt retTy Jh rf.envH Qh Xh (LcCode.jmp j as) σ := by
-  rw [checkCode.eq_3] at hchk
+  dsimp only [checkCode] at hchk
   cases hfd : (jpsOk.map JpEntry.info).find? (fun x => x.id == j) with
   | none => rw [hfd] at hchk; cases hchk
   | some info =>
@@ -120,7 +121,7 @@ public theorem jmp_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PR
     have hw_base : CtxWeakens e.baseCtx (ctx1.restrict e.info.scopeIds) :=
       hjmp_w (j, ctx1.restrict e.info.scopeIds)
         (by rw [← hjumps]; exact List.mem_singleton.mpr rfl) heid.symm
-    rw [perceusCodeWf.eq_4] at hwf
+    dsimp only [perceusCodeWf] at hwf
     have hwf1 := Bool.and_eq_true _ _ |>.mp hwf
     have harg_sc := hwf1.1
     have hwf2 := hwf1.2
@@ -140,7 +141,7 @@ public theorem jmp_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PR
     obtain ⟨ws, hws, hlen_ws⟩ := evalArgsOwn_some hinv hall_live
     have hpvs_eq : ρP.evalArgs as = rf.envP.evalArgs as :=
       evalArgs_of_shadowOk hsh harg_sc hall_live
-    rw [PRWp.eq_3, hpvs_eq, hpvs_rf] at hpr
+    dsimp only [PRWp] at hpr; rw [hpvs_eq, hpvs_rf] at hpr
     have hpb := hpw_j e he_mem heid pvs_rf (hpvs_eq.trans hpvs_rf)
     obtain ⟨hlen_p, hk_e⟩ := hok.2.2.2.2.2.2.2 pvs_rf rem wr rcr (heid ▸ hpr) hpb
     have hlen3 : as.length = e.info.params.length := hlen_pvs.symm.trans hlen_p
@@ -163,7 +164,7 @@ public theorem jmp_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PR
     rw [hws, Option.some.injEq] at hws'; subst hws'
     have hJh := hk_e ws σ rf.ghostH hpm hinvB hcleanB hpoB hnorcB hpcbB hstB
       hheapB hepB hsbvB hsbpB hexclB hrs havr
-    rw [HWp.eq_3, hws]
+    dsimp only [HWp]; rw [hws]
     exact heid ▸ hJh
 
 /-- Join-point introduction step simulation (`jp`). -/
@@ -219,8 +220,7 @@ public theorem jp_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PRe
       HWp Δh rt retTy Jh' rf.envH Qh Xh k σ) :
     HWp Δh rt retTy Jh rf.envH Qh Xh (LcCode.jp j ps body k) σ := by
   have hchk0 := hchk
-  rw [checkCode.eq_2] at hchk
-  dsimp only at hchk
+  dsimp only [checkCode] at hchk
   obtain ⟨jumpsK, hckK, hrest⟩ := except_bind_ok hchk
   obtain ⟨optC, hmg, hrest2⟩ := except_bind_ok hrest
   let baseCtx := optC.getD rf.ctx
@@ -245,8 +245,7 @@ public theorem jp_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PRe
       exact ⟨jumpsBody, hB, hp.symm⟩
   obtain ⟨jumpsBody, hckB, hjumps_eq⟩ := hckB_ex
   have hwf0 := hwf
-  rw [perceusCodeWf.eq_3] at hwf
-  dsimp only at hwf
+  dsimp only [perceusCodeWf] at hwf
   rw [hbase_eq] at hwf
   have hw1 := Bool.and_eq_true _ _ |>.mp hwf
   have hwfB := hw1.2
@@ -321,8 +320,7 @@ public theorem jp_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PRe
   have hpr_k : PRWp m env retTy Δr
       ({ id := j, params := ps, scopeIds := rf.ctx.vars.map (·.id) } :: jpsOk.map JpEntry.info)
       rf.ctx (Jp.set j Jp_j) ρP rem wr rcr Qp Xp k := by
-    rw [PRWp.eq_2] at hpr
-    dsimp only at hpr
+    dsimp only [PRWp] at hpr
     rw [hbase_eq] at hpr
     refine hpr Jp_j fun as rem' wr' rcr' hlen hbody_pr => ⟨hlen, ?_⟩
     refine PRWp_jp_congr_of_check body (jpsOk.map JpEntry.info) (baseCtx.bindParams ps)
@@ -331,7 +329,7 @@ public theorem jp_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PRe
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hinfo
     funext a r' w' rc'
     simp [PResJEnv.set, hneJ e he]
-  rw [HWp.eq_2]
+  dsimp only [HWp]
   intro Jh_j hJh_j
   let jInfo : RcJpInfo := { id := j, params := ps, scopeIds := rf.ctx.vars.map (·.id) }
   let e_new : JpEntry := {
@@ -365,7 +363,7 @@ public theorem jp_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PRe
       intro e he
       obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he
       have h0 := hjlnm e0 he0
-      rw [jpLiveNoMut.eq_5] at h0
+      dsimp only [jpLiveNoMut] at h0
       exact (Bool.and_eq_true _ _ |>.mp h0).1
     have hsh_body : ShadowOk [] (baseCtx.bindParams ps) (ρP.bindAll ps pvs)
         (rf.envP.bindAll ps pvs) := by
@@ -426,7 +424,7 @@ public theorem jp_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PRe
     rcases List.mem_cons.mp he with rfl | he_tail
     · exact hjlnm_k
     · have h0 := hjlnm e he_tail
-      rw [jpLiveNoMut.eq_5] at h0
+      dsimp only [jpLiveNoMut] at h0
       exact (Bool.and_eq_true _ _ |>.mp h0).2
   have hpb_k_all : ∀ e ∈ (e_new :: jpsOk), ∀ pvs, e.PBody pvs := by
     intro e he pvs

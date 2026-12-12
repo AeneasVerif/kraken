@@ -254,6 +254,145 @@ directly across arbitrary module calls and primitives. -/
   | (.ctor _ _, _) :: rest, σ => HWpFbipDfltAlts Δ rt retTy J ρ Q X rest σ
 end
 
+section HWpFbipStepEqs
+variable {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {J : HJEnv} {ρ : HValEnv}
+variable {Q : HPost} {X : HXPost}
+
+private theorem hResetReleaseFbip_eq_2 {addr : BitVec 64} {n : Nat} {K : HPost}
+    {i : Nat} {σ : HState} :
+    HResetReleaseFbip addr n K (i + 1) σ =
+      (let fi := n - 1 - i
+       ∃ (idx : Nat) (hidx : idx < σ.objs.length),
+         let o := σ.objs[idx]'hidx
+         o.addr = addr ∧ o.tag ≤ 244 ∧ fi < o.fields.length ∧
+         HDecN (o.fields.getD fi 1#64) .tobject true 1
+           (fun σ' =>
+             ∃ (idx2 : Nat) (hidx2 : idx2 < σ'.objs.length),
+               let o2 := σ'.objs[idx2]'hidx2
+               let o2' : LcnfObj := { o2 with fields := o2.fields.set fi 1#64 }
+               o2.addr = addr ∧ o2.tag ≤ 244 ∧ fi < o2.fields.length ∧
+               HResetReleaseFbip addr n K i { σ' with objs := σ'.objs.set idx2 o2' }) σ) := rfl
+
+private theorem hwpFbip_eq_1 {x : Nat} {ty : LcTy} {v : LcVal} {k : LcCode} {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X (.let_ x ty v k) σ =
+      HVal.wpFbip Δ rt ρ ty v (fun r σ' => HWpFbip Δ rt retTy J (ρ.set x ty r) Q X k σ') X σ := rfl
+private theorem hwpFbip_eq_2 {j : Nat} {ps : List LcParam} {body k : LcCode} {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X (.jp j ps body k) σ =
+      ∀ (Jj : List Word → HState → Prop),
+        (∀ as σ', paramsMatch ps as →
+          HWpFbip Δ rt retTy (J.set j Jj) (ρ.bindAll ps as) Q X body σ' → Jj as σ') →
+        HWpFbip Δ rt retTy (J.set j Jj) ρ Q X k σ := rfl
+private theorem hwpFbip_eq_3 {j : Nat} {as : List LcArg} {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X (.jmp j as) σ =
+      match ρ.evalArgsOwn as with | some ws => J j ws σ | none => False := rfl
+private theorem hwpFbip_eq_4 {x : Nat} {alts : List (LcPat × LcCode)} {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X (.cases x alts) σ =
+      ∃ tag, σ.casesTag ρ x tag ∧
+        HWpFbipCtorAlts Δ rt retTy J ρ Q X tag alts (HWpFbipDfltAlts Δ rt retTy J ρ Q X alts) σ :=
+  rfl
+private theorem hwpFbip_eq_5 {a : LcArg} {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X (.ret a) σ =
+      match ρ.evalArgAt a retTy with | some w => Q w σ | none => False := rfl
+private theorem hwpFbip_eq_6 {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X .unreach σ = X (BitVec.ofNat 64 panicUnreachable) σ := rfl
+private theorem hwpFbip_eq_7 {x i : Nat} {y : LcArg} {k : LcCode} {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X (.oset x i y k) σ =
+      match ρ.getBV64? x, (ρ.evalArgAt y .tobject).bind Word.toBV64? with
+      | some addr, some yv =>
+        ∃ (idx : Nat) (hidx : idx < σ.objs.length),
+          let o := σ.objs[idx]'hidx
+          o.addr = addr ∧ o.tag ≤ 244 ∧ i < o.fields.length ∧
+          HWpFbip Δ rt retTy J ρ Q X k
+            { σ with objs := σ.objs.set idx { o with fields := o.fields.set i yv } }
+      | _, _ => False := rfl
+private theorem hwpFbip_eq_8 {x i y : Nat} {k : LcCode} {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X (.uset x i y k) σ =
+      match ρ.getBV64? x, ρ.getBV64? y with
+      | some addr, some yv =>
+        ∃ (idx : Nat) (hidx : idx < σ.objs.length),
+          let o := σ.objs[idx]'hidx
+          o.addr = addr ∧ o.Wf ∧ o.tag ≤ 244 ∧ o.fields.length ≤ i ∧
+          let bOff := 8 * (i - o.fields.length)
+          bOff + 8 ≤ o.scalarData.length ∧
+          let scal' := writeBytesAt o.scalarData bOff (writeNatLE yv.toNat 8)
+          HWpFbip Δ rt retTy J ρ Q X k
+            { σ with objs := σ.objs.set idx { o with scalarData := scal' } }
+      | _, _ => False := rfl
+private theorem hwpFbip_eq_9 {x n off y : Nat} {ty : LcTy} {k : LcCode} {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X (.sset x n off y ty k) σ =
+      match ρ.getBV64? x, (ρ.evalArgAt (.var y) ty).bind Word.toNat? with
+      | some addr, some yNat =>
+        ∃ (idx : Nat) (hidx : idx < σ.objs.length),
+          let o := σ.objs[idx]'hidx
+          o.addr = addr ∧ o.Wf ∧ o.tag ≤ 244 ∧ o.fields.length ≤ n ∧
+          let bOff := 8 * (n - o.fields.length) + off
+          let nbytes := ty.toTTy.bytes
+          bOff + nbytes ≤ o.scalarData.length ∧
+          let scal' := writeBytesAt o.scalarData bOff (writeNatLE yNat nbytes)
+          HWpFbip Δ rt retTy J ρ Q X k
+            { σ with objs := σ.objs.set idx { o with scalarData := scal' } }
+      | _, _ => False := rfl
+private theorem hwpFbip_eq_10 {x cidx : Nat} {k : LcCode} {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X (.setTag x cidx k) σ =
+      match ρ.getBV64? x with
+      | some addr =>
+        ∃ (idx : Nat) (hidx : idx < σ.objs.length),
+          let o := σ.objs[idx]'hidx
+          o.addr = addr ∧ o.Wf ∧ o.tag ≤ 244 ∧ cidx ≤ 244 ∧
+          HWpFbip Δ rt retTy J ρ Q X k { σ with objs := σ.objs.set idx { o with tag := cidx } }
+      | none => False := rfl
+private theorem hwpFbip_eq_11 {x n : Nat} {chk : Bool} {k : LcCode} {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X (.inc x n chk k) σ =
+      match ρ.getTypedBV64? x with
+      | some (ty, addr) =>
+        if !ty.needsRc || n == 0 then HWpFbip Δ rt retTy J ρ Q X k σ
+        else if (addr &&& 1#64) ≠ 0#64 then
+          chk = true ∧ ty = .tobject ∧ HWpFbip Δ rt retTy J ρ Q X k σ
+        else
+          ∃ (idx : Nat) (hidx : idx < σ.objs.length),
+            let o := σ.objs[idx]'hidx
+            o.addr = addr ∧ o.Wf ∧ (0 < o.rc.toInt → o.rc.toNat + n < 2 ^ 31 - 1) ∧
+            let rc' := if 0 < o.rc.toInt then o.rc + BitVec.ofNat 32 n else o.rc
+            HWpFbip Δ rt retTy J ρ Q X k { σ with objs := σ.objs.set idx (o.withRc rc') }
+      | none => False := rfl
+private theorem hwpFbip_eq_12 {x n : Nat} {chk : Bool} {k : LcCode} {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X (.dec x n chk k) σ =
+      match ρ.getTypedBV64? x with
+      | some (ty, addr) => HDecN addr ty chk n (HWpFbip Δ rt retTy J ρ Q X k) σ
+      | none => False := rfl
+private theorem hwpFbip_eq_13 {x : Nat} {k : LcCode} {σ : HState} :
+    HWpFbip Δ rt retTy J ρ Q X (.del x k) σ =
+      match ρ.getBV64? x with
+      | some addr =>
+        if (addr &&& 1#64) ≠ 0#64 then HWpFbip Δ rt retTy J ρ Q X k σ
+        else
+          ∃ (idx : Nat) (hidx : idx < σ.objs.length),
+            σ.objs[idx].addr = addr ∧ (σ.objs[idx]'hidx).Wf ∧
+            ∀ st', st'.PreservesMeta σ.st → st'.rem = σ.st.rem → st'.workBuf = σ.st.workBuf →
+              HWpFbip Δ rt retTy J ρ Q X k { σ with st := st', objs := σ.objs.eraseIdx idx }
+      | none => False := rfl
+private theorem hwpFbipCtorAlts_eq_1 {tag : Nat} {kDflt : HState → Prop} {σ : HState} :
+    HWpFbipCtorAlts Δ rt retTy J ρ Q X tag [] kDflt σ = kDflt σ := rfl
+private theorem hwpFbipCtorAlts_eq_2 {tag ci : Nat} {nm : String} {b : LcCode}
+    {rest : List (LcPat × LcCode)} {kDflt : HState → Prop} {σ : HState} :
+    HWpFbipCtorAlts Δ rt retTy J ρ Q X tag ((.ctor ci nm, b) :: rest) kDflt σ =
+      if ci = tag then HWpFbip Δ rt retTy J ρ Q X b σ
+      else HWpFbipCtorAlts Δ rt retTy J ρ Q X tag rest kDflt σ := rfl
+private theorem hwpFbipCtorAlts_eq_3 {tag : Nat} {b : LcCode}
+    {rest : List (LcPat × LcCode)} {kDflt : HState → Prop} {σ : HState} :
+    HWpFbipCtorAlts Δ rt retTy J ρ Q X tag ((.dflt, b) :: rest) kDflt σ =
+      HWpFbipCtorAlts Δ rt retTy J ρ Q X tag rest kDflt σ := rfl
+private theorem hwpFbipDfltAlts_eq_1 {σ : HState} :
+    HWpFbipDfltAlts Δ rt retTy J ρ Q X [] σ = False := rfl
+private theorem hwpFbipDfltAlts_eq_2 {b : LcCode} {rest : List (LcPat × LcCode)} {σ : HState} :
+    HWpFbipDfltAlts Δ rt retTy J ρ Q X ((.dflt, b) :: rest) σ = HWpFbip Δ rt retTy J ρ Q X b σ :=
+  rfl
+private theorem hwpFbipDfltAlts_eq_3 {ci : Nat} {nm : String} {b : LcCode}
+    {rest : List (LcPat × LcCode)} {σ : HState} :
+    HWpFbipDfltAlts Δ rt retTy J ρ Q X ((.ctor ci nm, b) :: rest) σ =
+      HWpFbipDfltAlts Δ rt retTy J ρ Q X rest σ := rfl
+end HWpFbipStepEqs
+
 theorem HVal.wpFbip_conseq {Δ₁ Δ₂ : HEnv} {rt : BitVec 64} {ρ : HValEnv} {ty : LcTy}
     {v : LcVal} {K₁ K₂ : HPost} {X₁ X₂ : HXPost}
     (hΔ : HEnv.le Δ₁ Δ₂) (hK : ∀ r σ, K₁ r σ → K₂ r σ) (hX : ∀ c σ, X₁ c σ → X₂ c σ)
@@ -320,7 +459,7 @@ theorem HWpFbip_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost
       (∀ j, codeUsesJp j c = true → ∀ ws σ', J₁ j ws σ' → J₂ j ws σ') →
       HWpFbip Δ rt retTy J₁ ρ₁ Q X c σ → HWpFbip Δ rt retTy J₂ ρ₂ Q X c σ
   | .let_ z ty v k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
-    rw [HWpFbip.eq_1] at h ⊢
+    rw [hwpFbip_eq_1] at h ⊢
     refine HVal.wpFbip_conseq (HEnv.le_refl Δ) (fun r σ' hk => ?_) (fun _ _ hx => hx)
       (HVal.wpFbip_env_agree (fun x hx => hρ x (by simp [codeUsesVar, hx])) h)
     refine HWpFbip_env_agree k (fun x hx => ?_) (fun j hj => hJ j hj) hk
@@ -330,7 +469,7 @@ theorem HWpFbip_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost
       simp only [HValEnv.set, hxz, ↓reduceIte]
       exact hρ x (by simp [codeUsesVar, hne, hx])
   | .jp j ps body k, J₁, J₂, ρ₁, ρ₂, _, hρ, hJ, h => by
-    rw [HWpFbip.eq_2] at h ⊢
+    rw [hwpFbip_eq_2] at h ⊢
     intro Jj hcl
     have hJset : ∀ i, ((j != i) = true → codeUsesJp i (.jp j ps body k) = true) →
         ∀ ws σ', (J₁.set j Jj) i ws σ' → (J₂.set j Jj) i ws σ' := by
@@ -349,12 +488,12 @@ theorem HWpFbip_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost
     | true => exact HValEnv.bindAll_agree hpm (Or.inl hsh)
     | false => exact HValEnv.bindAll_agree hpm (Or.inr (hρ x (by simp [codeUsesVar, hsh, hx])))
   | .jmp j as, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
-    rw [HWpFbip.eq_3] at h ⊢
+    rw [hwpFbip_eq_3] at h ⊢
     rw [← HValEnv.evalArgsOwn_agree (fun x hx => hρ x (by simpa [codeUsesVar] using hx))]
     cases hev : ρ₁.evalArgsOwn as <;> simp [hev] at h ⊢
     exact hJ j (by simp [codeUsesJp]) _ _ h
   | .cases y alts, _, _, ρ₁, ρ₂, σ, hρ, hJ, h => by
-    rw [HWpFbip.eq_4] at h ⊢
+    rw [hwpFbip_eq_4] at h ⊢
     rcases h with ⟨tag, htag, halts⟩
     have htag2 : σ.casesTag ρ₂ y tag := by
       simpa only [HState.casesTag, ← hρ y (by simp [codeUsesVar])] using htag
@@ -363,12 +502,12 @@ theorem HWpFbip_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost
         (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hd)
       (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) halts⟩
   | .ret a, _, _, ρ₁, ρ₂, _, hρ, _, h => by
-    rw [HWpFbip.eq_5] at h ⊢
+    rw [hwpFbip_eq_5] at h ⊢
     rw [← HValEnv.evalArgAt_agree retTy (fun x hx => hρ x (by simpa [codeUsesVar] using hx))]
     exact h
-  | .unreach, _, _, _, _, _, _, _, h => by rw [HWpFbip.eq_6] at h ⊢; exact h
+  | .unreach, _, _, _, _, _, _, _, h => by rw [hwpFbip_eq_6] at h ⊢; exact h
   | .oset y _ a k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
-    rw [HWpFbip.eq_7] at h ⊢
+    rw [hwpFbip_eq_7] at h ⊢
     have hy : ρ₁.getBV64? y = ρ₂.getBV64? y := by
       simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by simp [codeUsesVar])]
     rw [← hy, ← HValEnv.evalArgAt_agree .tobject (fun x hx => hρ x (by simp [codeUsesVar, hx]))]
@@ -378,7 +517,7 @@ theorem HWpFbip_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost
     exact ⟨idx, hidx, c1, c2, c3, HWpFbip_env_agree k
       (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hk⟩
   | .uset y _ z k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
-    rw [HWpFbip.eq_8] at h ⊢
+    rw [hwpFbip_eq_8] at h ⊢
     have hy : ρ₁.getBV64? y = ρ₂.getBV64? y := by
       simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by simp [codeUsesVar])]
     have hz : ρ₁.getBV64? z = ρ₂.getBV64? z := by
@@ -389,7 +528,7 @@ theorem HWpFbip_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost
     exact ⟨idx, hidx, c1, cwf, c2, c3, c4, HWpFbip_env_agree k
       (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hk⟩
   | .sset y _ _ z ty k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
-    rw [HWpFbip.eq_9] at h ⊢
+    rw [hwpFbip_eq_9] at h ⊢
     have hy : ρ₁.getBV64? y = ρ₂.getBV64? y := by
       simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by simp [codeUsesVar])]
     have hz : ρ₁.evalArgAt (.var z) ty = ρ₂.evalArgAt (.var z) ty := by
@@ -401,7 +540,7 @@ theorem HWpFbip_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost
     exact ⟨idx, hidx, c1, cwf, c2, c3, c4, HWpFbip_env_agree k
       (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hk⟩
   | .setTag y _ k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
-    rw [HWpFbip.eq_10] at h ⊢
+    rw [hwpFbip_eq_10] at h ⊢
     have hy : ρ₁.getBV64? y = ρ₂.getBV64? y := by
       simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by simp [codeUsesVar])]
     rw [← hy]
@@ -410,7 +549,7 @@ theorem HWpFbip_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost
     exact ⟨idx, hidx, c1, cwf, c2, c3, HWpFbip_env_agree k
       (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hk⟩
   | .inc y n _ k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
-    rw [HWpFbip.eq_11] at h ⊢
+    rw [hwpFbip_eq_11] at h ⊢
     have hy : ρ₁.getTypedBV64? y = ρ₂.getTypedBV64? y := by
       simp [HValEnv.getTypedBV64?, hρ y (by simp [codeUsesVar])]
     rw [← hy]
@@ -433,7 +572,7 @@ theorem HWpFbip_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost
           exact ⟨idx, hidx, c1, c2, c3, HWpFbip_env_agree k
             (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hk⟩
   | .dec y n _ k, _, _, ρ₁, ρ₂, σ, hρ, hJ, h => by
-    rw [HWpFbip.eq_12] at h ⊢
+    rw [hwpFbip_eq_12] at h ⊢
     have hy : ρ₁.getTypedBV64? y = ρ₂.getTypedBV64? y := by
       simp [HValEnv.getTypedBV64?, hρ y (by simp [codeUsesVar])]
     rw [← hy]
@@ -441,7 +580,7 @@ theorem HWpFbip_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {Q : HPost
     exact HDecN_mono (fun _ hk => HWpFbip_env_agree k
       (fun x hx => hρ x (by simp [codeUsesVar, hx])) (fun j hj => hJ j hj) hk) n σ h
   | .del y k, _, _, ρ₁, ρ₂, _, hρ, hJ, h => by
-    rw [HWpFbip.eq_13] at h ⊢
+    rw [hwpFbip_eq_13] at h ⊢
     have hy : ρ₁.getBV64? y = ρ₂.getBV64? y := by
       simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ y (by simp [codeUsesVar])]
     rw [← hy]
@@ -466,9 +605,9 @@ theorem HWpFbipCtorAlts_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
       (∀ j, altsUseJp j alts = true → ∀ ws σ', J₁ j ws σ' → J₂ j ws σ') →
       HWpFbipCtorAlts Δ rt retTy J₁ ρ₁ Q X tag alts d₁ σ →
       HWpFbipCtorAlts Δ rt retTy J₂ ρ₂ Q X tag alts d₂ σ
-  | [], _, _, hd, _, _, _, _, σ, _, _, h => by rw [HWpFbipCtorAlts.eq_1] at h ⊢; exact hd σ h
+  | [], _, _, hd, _, _, _, _, σ, _, _, h => by rw [hwpFbipCtorAlts_eq_1] at h ⊢; exact hd σ h
   | (.ctor ci _, b) :: rest, _, _, hd, _, _, _, _, _, hρ, hJ, h => by
-    rw [HWpFbipCtorAlts.eq_2] at h ⊢
+    rw [hwpFbipCtorAlts_eq_2] at h ⊢
     by_cases hci : ci = tag
     · rw [ite_eq_left hci] at h ⊢
       exact HWpFbip_env_agree b (fun x hx => hρ x (by simp [altsUseVar, hx]))
@@ -478,7 +617,7 @@ theorem HWpFbipCtorAlts_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
         (fun x hx => hρ x (by simp [altsUseVar, hx]))
         (fun j hj => hJ j (by simp [altsUseJp, hj])) h
   | (.dflt, _) :: rest, _, _, hd, _, _, _, _, _, hρ, hJ, h => by
-    rw [HWpFbipCtorAlts.eq_3] at h ⊢
+    rw [hwpFbipCtorAlts_eq_3] at h ⊢
     exact HWpFbipCtorAlts_env_agree tag rest hd
       (fun x hx => hρ x (by simp [altsUseVar, hx]))
       (fun j hj => hJ j (by simp [altsUseJp, hj])) h
@@ -490,13 +629,13 @@ theorem HWpFbipDfltAlts_env_agree {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
       (∀ j, altsUseJp j alts = true → ∀ ws σ', J₁ j ws σ' → J₂ j ws σ') →
       HWpFbipDfltAlts Δ rt retTy J₁ ρ₁ Q X alts σ →
       HWpFbipDfltAlts Δ rt retTy J₂ ρ₂ Q X alts σ
-  | [], _, _, _, _, _, _, _, h => by rw [HWpFbipDfltAlts.eq_1] at h; exact False.elim h
+  | [], _, _, _, _, _, _, _, h => by rw [hwpFbipDfltAlts_eq_1] at h; exact False.elim h
   | (.dflt, b) :: _, _, _, _, _, _, hρ, hJ, h => by
-    rw [HWpFbipDfltAlts.eq_2] at h ⊢
+    rw [hwpFbipDfltAlts_eq_2] at h ⊢
     exact HWpFbip_env_agree b (fun x hx => hρ x (by simp [altsUseVar, hx]))
       (fun j hj => hJ j (by simp [altsUseJp, hj])) h
   | (.ctor _ _, _) :: rest, _, _, _, _, _, hρ, hJ, h => by
-    rw [HWpFbipDfltAlts.eq_3] at h ⊢
+    rw [hwpFbipDfltAlts_eq_3] at h ⊢
     exact HWpFbipDfltAlts_env_agree rest
       (fun x hx => hρ x (by simp [altsUseVar, hx]))
       (fun j hj => hJ j (by simp [altsUseJp, hj])) h
@@ -512,7 +651,7 @@ theorem HWpFbip_jp_rule {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy} {J : HJEnv} 
       (∀ as σ', P as σ' → Jj as σ') →
       HWpFbip Δ rt retTy (J.set j Jj) ρ Q X k σ) :
     HWpFbip Δ rt retTy J ρ Q X (.jp j ps body k) σ := by
-  rw [HWpFbip.eq_2]
+  rw [hwpFbip_eq_2]
   intro Jj hcl
   exact hk Jj fun as σ' hp => hcl as σ' (hpm as σ' hp) (hbody Jj as σ' hp)
 
@@ -523,7 +662,7 @@ theorem HWpFbip_to_HWp {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
     ∀ (c : LcCode) {J : HJEnv} {ρ : HValEnv} {σ : HState},
       HWpFbip Δ rt retTy J ρ Q X c σ → HWp Δ rt retTy J ρ Q X c σ
   | .let_ z ty v k, J, ρ, σ, h => by
-    rw [HWpFbip.eq_1] at h; rw [HWp.eq_1]
+    rw [hwpFbip_eq_1] at h; rw [hwp_eq_1]
     cases v with
     | reset n x =>
       dsimp only [HVal.wpFbip, HVal.wp] at h ⊢
@@ -561,40 +700,40 @@ theorem HWpFbip_to_HWp {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
       exact HVal.wp_conseq (HEnv.le_refl Δ) (fun _ _ hk => HWpFbip_to_HWp k hk)
         (fun _ _ hx => hx) h
   | .jp j ps body k, _, _, _, h => by
-    rw [HWpFbip.eq_2] at h; rw [HWp.eq_2]
+    rw [hwpFbip_eq_2] at h; rw [hwp_eq_2]
     intro Jj hcl
     exact HWpFbip_to_HWp k (h Jj fun as σ' hpm hb => hcl as σ' hpm (HWpFbip_to_HWp body hb))
-  | .jmp _ _, _, _, _, h => by rw [HWpFbip.eq_3] at h; rw [HWp.eq_3]; exact h
+  | .jmp _ _, _, _, _, h => by rw [hwpFbip_eq_3] at h; rw [hwp_eq_3]; exact h
   | .cases y alts, _, _, _, ⟨tag, htag, halts⟩ => by
-    rw [HWp.eq_4]
+    rw [hwp_eq_4]
     exact ⟨tag, htag, HWpFbipCtorAlts_to_HWp tag alts
       (fun _ hd => HWpFbipDfltAlts_to_HWp alts hd) halts⟩
-  | .ret _, _, _, _, h => by rw [HWpFbip.eq_5] at h; rw [HWp.eq_5]; exact h
-  | .unreach, _, _, _, h => by rw [HWpFbip.eq_6] at h; rw [HWp.eq_6]; exact h
+  | .ret _, _, _, _, h => by rw [hwpFbip_eq_5] at h; rw [hwp_eq_5]; exact h
+  | .unreach, _, _, _, h => by rw [hwpFbip_eq_6] at h; rw [hwp_eq_6]; exact h
   | .oset y _ a k, _, ρ, _, h => by
-    rw [HWpFbip.eq_7] at h; rw [HWp.eq_7]
+    rw [hwpFbip_eq_7] at h; rw [hwp_eq_7]
     cases h1 : ρ.getBV64? y <;> cases h2 : (ρ.evalArgAt a .tobject).bind Word.toBV64? <;>
       simp [h1, h2] at h ⊢
     rcases h with ⟨idx, hidx, c1, c2, c3, hk⟩
     exact ⟨idx, hidx, c1, c2, c3, HWpFbip_to_HWp k hk⟩
   | .uset y _ z k, _, ρ, _, h => by
-    rw [HWpFbip.eq_8] at h; rw [HWp.eq_8]
+    rw [hwpFbip_eq_8] at h; rw [hwp_eq_8]
     cases h1 : ρ.getBV64? y <;> cases h2 : ρ.getBV64? z <;> simp [h1, h2] at h ⊢
     rcases h with ⟨idx, hidx, c1, _, c2, c3, c4, hk⟩
     exact ⟨idx, hidx, c1, c2, c3, c4, HWpFbip_to_HWp k hk⟩
   | .sset y _ _ z ty k, _, ρ, _, h => by
-    rw [HWpFbip.eq_9] at h; rw [HWp.eq_9]
+    rw [hwpFbip_eq_9] at h; rw [hwp_eq_9]
     cases h1 : ρ.getBV64? y <;> cases h2 : (ρ.evalArgAt (.var z) ty).bind Word.toNat? <;>
       simp [h1, h2] at h ⊢
     rcases h with ⟨idx, hidx, c1, _, c2, c3, c4, hk⟩
     exact ⟨idx, hidx, c1, c2, c3, c4, HWpFbip_to_HWp k hk⟩
   | .setTag y _ k, _, ρ, _, h => by
-    rw [HWpFbip.eq_10] at h; rw [HWp.eq_10]
+    rw [hwpFbip_eq_10] at h; rw [hwp_eq_10]
     cases h1 : ρ.getBV64? y <;> simp [h1] at h ⊢
     rcases h with ⟨idx, hidx, c1, _, c2, c3, hk⟩
     exact ⟨idx, hidx, c1, c2, c3, HWpFbip_to_HWp k hk⟩
   | .inc y n _ k, _, ρ, _, h => by
-    rw [HWpFbip.eq_11] at h; rw [HWp.eq_11]
+    rw [hwpFbip_eq_11] at h; rw [hwp_eq_11]
     cases h1 : ρ.getTypedBV64? y with
     | none => simp [h1] at h
     | some p =>
@@ -609,11 +748,11 @@ theorem HWpFbip_to_HWp {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
           rcases h with ⟨idx, hidx, c1, c2, c3, hk⟩
           exact ⟨idx, hidx, c1, c2, c3, HWpFbip_to_HWp k hk⟩
   | .dec y n _ k, _, ρ, σ, h => by
-    rw [HWpFbip.eq_12] at h; rw [HWp.eq_12]
+    rw [hwpFbip_eq_12] at h; rw [hwp_eq_12]
     cases h1 : ρ.getTypedBV64? y <;> simp [h1] at h ⊢
     exact HDecN_mono (fun _ hk => HWpFbip_to_HWp k hk) n σ h
   | .del y k, _, ρ, _, h => by
-    rw [HWpFbip.eq_13] at h; rw [HWp.eq_13]
+    rw [hwpFbip_eq_13] at h; rw [hwp_eq_13]
     cases h1 : ρ.getBV64? y with
     | none => simp [h1] at h
     | some addr =>
@@ -631,14 +770,14 @@ theorem HWpFbipCtorAlts_to_HWp {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
       HWpFbipCtorAlts Δ rt retTy J ρ Q X tag alts d₁ σ →
       HWpCtorAlts Δ rt retTy J ρ Q X tag alts d₂ σ
   | [], _, _, hd, _, _, σ, h => by
-    rw [HWpFbipCtorAlts.eq_1] at h; rw [HWpCtorAlts.eq_1]; exact hd σ h
+    rw [hwpFbipCtorAlts_eq_1] at h; rw [hwpCtorAlts_eq_1]; exact hd σ h
   | (.ctor ci _, b) :: rest, _, _, hd, _, _, _, h => by
-    rw [HWpFbipCtorAlts.eq_2] at h; rw [HWpCtorAlts.eq_2]
+    rw [hwpFbipCtorAlts_eq_2] at h; rw [hwpCtorAlts_eq_2]
     by_cases hci : ci = tag
     · rw [ite_eq_left hci] at h ⊢; exact HWpFbip_to_HWp b h
     · rw [ite_eq_right hci] at h ⊢; exact HWpFbipCtorAlts_to_HWp tag rest hd h
   | (.dflt, _) :: rest, _, _, hd, _, _, _, h => by
-    rw [HWpFbipCtorAlts.eq_3] at h; rw [HWpCtorAlts.eq_3]
+    rw [hwpFbipCtorAlts_eq_3] at h; rw [hwpCtorAlts_eq_3]
     exact HWpFbipCtorAlts_to_HWp tag rest hd h
 
 theorem HWpFbipDfltAlts_to_HWp {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
@@ -646,11 +785,11 @@ theorem HWpFbipDfltAlts_to_HWp {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
     ∀ (alts : List (LcPat × LcCode)) {J : HJEnv} {ρ : HValEnv} {σ : HState},
       HWpFbipDfltAlts Δ rt retTy J ρ Q X alts σ →
       HWpDfltAlts Δ rt retTy J ρ Q X alts σ
-  | [], _, _, _, h => by rw [HWpFbipDfltAlts.eq_1] at h; exact False.elim h
+  | [], _, _, _, h => by rw [hwpFbipDfltAlts_eq_1] at h; exact False.elim h
   | (.dflt, b) :: _, _, _, _, h => by
-    rw [HWpFbipDfltAlts.eq_2] at h; rw [HWpDfltAlts.eq_2]; exact HWpFbip_to_HWp b h
+    rw [hwpFbipDfltAlts_eq_2] at h; rw [hwpDfltAlts_eq_2]; exact HWpFbip_to_HWp b h
   | (.ctor _ _, _) :: rest, _, _, _, h => by
-    rw [HWpFbipDfltAlts.eq_3] at h; rw [HWpDfltAlts.eq_3]; exact HWpFbipDfltAlts_to_HWp rest h
+    rw [hwpFbipDfltAlts_eq_3] at h; rw [hwpDfltAlts_eq_3]; exact HWpFbipDfltAlts_to_HWp rest h
 end
 
 mutual
@@ -679,7 +818,7 @@ theorem HWp_to_HWpFbip_of_noTagDel {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
   | .let_ _ ty v k, _, ρ, σ, hrr, htd, h => by
     simp only [codeHasResetReuse, Bool.or_eq_false_iff] at hrr
     simp only [codeHasTagOrDel] at htd
-    rw [HWp.eq_1] at h; rw [HWpFbip.eq_1]
+    rw [hwp_eq_1] at h; rw [hwpFbip_eq_1]
     have hvEq : ∀ (K : HPost), HVal.wpFbip Δ rt ρ ty v K X σ = HVal.wp Δ rt ρ ty v K X σ := by
       intro K
       cases v with
@@ -692,20 +831,20 @@ theorem HWp_to_HWpFbip_of_noTagDel {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
   | .jp _ _ body k, _, _, _, hrr, htd, h => by
     simp only [codeHasResetReuse, Bool.or_eq_false_iff] at hrr
     simp only [codeHasTagOrDel, Bool.or_eq_false_iff] at htd
-    rw [HWp.eq_2] at h; rw [HWpFbip.eq_2]
+    rw [hwp_eq_2] at h; rw [hwpFbip_eq_2]
     intro Jj hcl
     exact HWp_to_HWpFbip_of_noTagDel k hrr.2 htd.2
       (h Jj fun as σ' hpm hb =>
         hcl as σ' hpm (HWp_to_HWpFbip_of_noTagDel body hrr.1 htd.1 hb))
-  | .jmp _ _, _, _, _, _, _, h => by rw [HWp.eq_3] at h; rw [HWpFbip.eq_3]; exact h
+  | .jmp _ _, _, _, _, _, _, h => by rw [hwp_eq_3] at h; rw [hwpFbip_eq_3]; exact h
   | .cases _ alts, _, _, _, hrr, htd, ⟨tag, htag, halts⟩ => by
-    rw [HWpFbip.eq_4]
+    rw [hwpFbip_eq_4]
     exact ⟨tag, htag, HWpCtorAlts_to_HWpFbip_of_noTagDel tag alts hrr htd
       (fun _ hd => HWpDfltAlts_to_HWpFbip_of_noTagDel alts hrr htd hd) halts⟩
-  | .ret _, _, _, _, _, _, h => by rw [HWp.eq_5] at h; rw [HWpFbip.eq_5]; exact h
-  | .unreach, _, _, _, _, _, h => by rw [HWp.eq_6] at h; rw [HWpFbip.eq_6]; exact h
+  | .ret _, _, _, _, _, _, h => by rw [hwp_eq_5] at h; rw [hwpFbip_eq_5]; exact h
+  | .unreach, _, _, _, _, _, h => by rw [hwp_eq_6] at h; rw [hwpFbip_eq_6]; exact h
   | .oset y _ a k, _, ρ, _, hrr, htd, h => by
-    rw [HWp.eq_7] at h; rw [HWpFbip.eq_7]
+    rw [hwp_eq_7] at h; rw [hwpFbip_eq_7]
     cases h1 : ρ.getBV64? y <;> cases h2 : (ρ.evalArgAt a .tobject).bind Word.toBV64? <;>
       simp [h1, h2] at h ⊢
     rcases h with ⟨idx, hidx, c1, c2, c3, hk⟩
@@ -714,7 +853,7 @@ theorem HWp_to_HWpFbip_of_noTagDel {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
   | .sset _ _ _ _ _ _, _, _, _, _, htd, _ => by simp [codeHasTagOrDel] at htd
   | .setTag _ _ _, _, _, _, _, htd, _ => by simp [codeHasTagOrDel] at htd
   | .inc y n _ k, _, ρ, _, hrr, htd, h => by
-    rw [HWp.eq_11] at h; rw [HWpFbip.eq_11]
+    rw [hwp_eq_11] at h; rw [hwpFbip_eq_11]
     cases h1 : ρ.getTypedBV64? y with
     | none => simp [h1] at h
     | some p =>
@@ -730,7 +869,7 @@ theorem HWp_to_HWpFbip_of_noTagDel {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
           rcases h with ⟨idx, hidx, c1, c2, c3, hk⟩
           exact ⟨idx, hidx, c1, c2, c3, HWp_to_HWpFbip_of_noTagDel k hrr htd hk⟩
   | .dec y n _ k, _, ρ, σ, hrr, htd, h => by
-    rw [HWp.eq_12] at h; rw [HWpFbip.eq_12]
+    rw [hwp_eq_12] at h; rw [hwpFbip_eq_12]
     cases h1 : ρ.getTypedBV64? y <;> simp [h1] at h ⊢
     exact HDecN_mono (fun _ hk => HWp_to_HWpFbip_of_noTagDel k hrr htd hk) n σ h
   | .del _ _, _, _, _, _, htd, _ => by simp [codeHasTagOrDel] at htd
@@ -744,11 +883,11 @@ theorem HWpCtorAlts_to_HWpFbip_of_noTagDel {Δ : HEnv} {rt : BitVec 64} {retTy :
       HWpCtorAlts Δ rt retTy J ρ Q X tag alts d₁ σ →
       HWpFbipCtorAlts Δ rt retTy J ρ Q X tag alts d₂ σ
   | [], _, _, _, _, hd, _, _, σ, h => by
-    rw [HWpCtorAlts.eq_1] at h; rw [HWpFbipCtorAlts.eq_1]; exact hd σ h
+    rw [hwpCtorAlts_eq_1] at h; rw [hwpFbipCtorAlts_eq_1]; exact hd σ h
   | (.ctor ci _, b) :: rest, _, _, hrr, htd, hd, _, _, _, h => by
     simp only [altsHasResetReuse, Bool.or_eq_false_iff] at hrr
     simp only [altsHasTagOrDel, Bool.or_eq_false_iff] at htd
-    rw [HWpCtorAlts.eq_2] at h; rw [HWpFbipCtorAlts.eq_2]
+    rw [hwpCtorAlts_eq_2] at h; rw [hwpFbipCtorAlts_eq_2]
     by_cases hci : ci = tag
     · rw [ite_eq_left hci] at h ⊢; exact HWp_to_HWpFbip_of_noTagDel b hrr.1 htd.1 h
     · rw [ite_eq_right hci] at h ⊢
@@ -756,7 +895,7 @@ theorem HWpCtorAlts_to_HWpFbip_of_noTagDel {Δ : HEnv} {rt : BitVec 64} {retTy :
   | (.dflt, _) :: rest, _, _, hrr, htd, hd, _, _, _, h => by
     simp only [altsHasResetReuse, Bool.or_eq_false_iff] at hrr
     simp only [altsHasTagOrDel, Bool.or_eq_false_iff] at htd
-    rw [HWpCtorAlts.eq_3] at h; rw [HWpFbipCtorAlts.eq_3]
+    rw [hwpCtorAlts_eq_3] at h; rw [hwpFbipCtorAlts_eq_3]
     exact HWpCtorAlts_to_HWpFbip_of_noTagDel tag rest hrr.2 htd.2 hd h
 
 theorem HWpDfltAlts_to_HWpFbip_of_noTagDel {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
@@ -765,16 +904,16 @@ theorem HWpDfltAlts_to_HWpFbip_of_noTagDel {Δ : HEnv} {rt : BitVec 64} {retTy :
       altsHasResetReuse alts = false → altsHasTagOrDel alts = false →
       HWpDfltAlts Δ rt retTy J ρ Q X alts σ →
       HWpFbipDfltAlts Δ rt retTy J ρ Q X alts σ
-  | [], _, _, _, _, _, h => by rw [HWpDfltAlts.eq_1] at h; exact False.elim h
+  | [], _, _, _, _, _, h => by rw [hwpDfltAlts_eq_1] at h; exact False.elim h
   | (.dflt, b) :: _, _, _, _, hrr, htd, h => by
     simp only [altsHasResetReuse, Bool.or_eq_false_iff] at hrr
     simp only [altsHasTagOrDel, Bool.or_eq_false_iff] at htd
-    rw [HWpDfltAlts.eq_2] at h; rw [HWpFbipDfltAlts.eq_2]
+    rw [hwpDfltAlts_eq_2] at h; rw [hwpFbipDfltAlts_eq_2]
     exact HWp_to_HWpFbip_of_noTagDel b hrr.1 htd.1 h
   | (.ctor _ _, _) :: rest, _, _, _, hrr, htd, h => by
     simp only [altsHasResetReuse, Bool.or_eq_false_iff] at hrr
     simp only [altsHasTagOrDel, Bool.or_eq_false_iff] at htd
-    rw [HWpDfltAlts.eq_3] at h; rw [HWpFbipDfltAlts.eq_3]
+    rw [hwpDfltAlts_eq_3] at h; rw [hwpFbipDfltAlts_eq_3]
     exact HWpDfltAlts_to_HWpFbip_of_noTagDel rest hrr.2 htd.2 h
 end
 
@@ -793,11 +932,11 @@ private theorem releaseFieldsM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : LcT
     unfold releaseFieldsM
     rw [passM_bind_run, freshId_run, passM_bind_run, passM_pure_run]
     dsimp only
-    rw [HResetReleaseFbip.eq_2] at hrel
+    rw [hResetReleaseFbip_eq_2] at hrel
     have hfi : n - 1 - r = fi := by omega
     rw [hfi] at hrel
     rcases hrel with ⟨idx, hidx, ha, ht, hlt, hdec⟩
-    rw [HWpFbip.eq_1]; dsimp only [HVal.wpFbip, HVal.wp]
+    rw [hwpFbip_eq_1]; dsimp only [HVal.wpFbip, HVal.wp]
     rw [hget]
     refine ⟨σ.objs[idx]'hidx, List.getElem_mem hidx, ha, ht, hlt, ?_⟩
     let fv := (σ.objs[idx]'hidx).fields[fi]'hlt
@@ -806,12 +945,12 @@ private theorem releaseFieldsM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : LcT
     rw [hgetD] at hdec
     let ρ' := ρ.set m .tobject (Word.i64 fv)
     change HWpFbip Δ rt retTy J ρ' Q X _ σ
-    rw [HWpFbip.eq_12]
+    rw [hwpFbip_eq_12]
     have htm : ρ'.getTypedBV64? m = some (.tobject, fv) := by
       simp [ρ', HValEnv.getTypedBV64?, HValEnv.set, Word.toBV64?, Word.i64]
     rw [htm]
     refine HDecN_mono (fun σ' ⟨idx2, hidx2, ha2, ht2, hlt2, hrec⟩ => ?_) 1 σ hdec
-    rw [HWpFbip.eq_7]
+    rw [hwpFbip_eq_7]
     have horigNe : orig ≠ m := Nat.ne_of_lt horig
     have hget' : ρ'.getBV64? orig = some addr := by
       simp [ρ', HValEnv.getBV64?, HValEnv.evalArgOwn, HValEnv.set, horigNe]
@@ -856,7 +995,7 @@ private theorem osetChain_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
         simp only [haEv, hasEv, Option.some.injEq] at hev
         subst hev
         dsimp only [osetChain]
-        rw [HWpFbip.eq_7, hget, haEv]
+        rw [hwpFbip_eq_7, hget, haEv]
         have hidxSet : idx < (σ.objs.set idx cur).length := by rw [List.length_set]; exact hidx
         refine ⟨idx, hidxSet, ?_⟩
         rw [List.getElem_set_self]
@@ -900,9 +1039,9 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
       hshVal, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [NoTokenDec1, Bool.and_eq_true, Bool.not_eq_true'] at hnd
-    rw [processResetContM.eq_1, passM_bind_run, hnd.1]
+    rw [processResetContM_eq_1, passM_bind_run, hnd.1]
     simp only [Bool.false_eq_true, ↓reduceIte, passM_pure_run]
-    rw [HWpFbip.eq_12] at h ⊢
+    rw [hwpFbip_eq_12] at h ⊢
     have hyEq : ρ₂.getTypedBV64? y = ρ₁.getTypedBV64? y := by
       simp [HValEnv.getTypedBV64?, hagr y hmax.1]
     rw [hyEq]
@@ -923,7 +1062,7 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
           refine hagr x (Classical.byContradiction fun hge => ?_)
           have hgt : maxArgIds args < x := Nat.lt_of_lt_of_le hmax.2.1.2 (Nat.not_lt.mp hge)
           rw [argsUseVar_false_of_gt hgt] at hx; cases hx
-      rw [processResetContM.eq_2, passM_bind_run]
+      rw [processResetContM_eq_2, passM_bind_run]
       have hmaxRk := processResetContM_maxId tok orig shParam k n
         (Nat.lt_trans htok hsh) (Nat.lt_trans horig hsh) hsh
         (Nat.lt_trans hmax.2.2 hsh)
@@ -945,7 +1084,7 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
       · have hyEqTok : y = tok := beq_iff_eq.mp hyt
         subst y
         simp only [beq_self_eq_true, ↓reduceIte, passM_bind_run, freshId_run, passM_pure_run]
-        rw [HWpFbip.eq_1] at h; dsimp only [HVal.wpFbip] at h
+        rw [hwpFbip_eq_1] at h; dsimp only [HVal.wpFbip] at h
         rw [hget] at h
         cases has : ρ₁.evalObjArgs args with
         | none => simp [has] at h
@@ -972,20 +1111,20 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
                   have hjne : j ≠ n' := fun heq => by subst heq; rw [hjpFresh] at hj; cases hj
                   simp [HJEnv.set, hjne]) hk2)
             (fun Jj hJ => ?_)
-          rw [HWpFbip.eq_4]
+          rw [hwpFbip_eq_4]
           by_cases hsc : (tokAddr &&& 1#64) ≠ 0#64
           · rw [ite_eq_left hsc] at h
             rcases h with ⟨hvslen, hci244, hci256, hmin, hmaxB, hcan, hK⟩
             have hnotSc : ci.isScalar = false := ctor_not_isScalar_of_minBytes hmin
             refine ⟨1, ?_, ?_⟩
             · simp [HState.casesTag, Word.i8, hshVal, hsc, LcTy.isScalar, LcTy.width]
-            · rw [HWpFbipCtorAlts.eq_2, ite_eq_right (by decide),
-                HWpFbipCtorAlts.eq_2, ite_eq_left rfl]
-              rw [HWpFbip.eq_1]; dsimp only [HVal.wpFbip, HVal.wp]
+            · rw [hwpFbipCtorAlts_eq_2, ite_eq_right (by decide),
+                hwpFbipCtorAlts_eq_2, ite_eq_left rfl]
+              rw [hwpFbip_eq_1]; dsimp only [HVal.wpFbip, HVal.wp]
               rw [ite_eq_right (by simp [hnotSc]), has2]; dsimp only
               refine ⟨hvslen, hci244, hci256, hmin, hmaxB, hcan,
                 fun p st' scal a1 a2 a3 a4 a5 a6 a7 => ?_⟩
-              rw [HWpFbip.eq_3]
+              rw [hwpFbip_eq_3]
               have hevF : (ρ₂.set (n' + 1) ty (Word.i64 p)).evalArgsOwn [.var (n' + 1)] =
                   some [Word.i64 p] := by
                 simp [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set]
@@ -996,7 +1135,7 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
             rcases h with ⟨idx, hidx, haddr, hoWf, hotag, hci244, hvslen, hK⟩
             refine ⟨0, ?_, ?_⟩
             · simp [HState.casesTag, Word.i8, hshVal, hsc0, LcTy.isScalar, LcTy.width]
-            · rw [HWpFbipCtorAlts.eq_2, ite_eq_left rfl]
+            · rw [hwpFbipCtorAlts_eq_2, ite_eq_left rfl]
               have hget2 : ρ₂.getBV64? tok = some tokAddr := by
                 simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hagr tok htok]
                 exact hget
@@ -1010,7 +1149,7 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
                   { σ with objs := σ.objs.set idx oUpd } := by
                 have hwf0 : writeFieldsAt 0 vs oTag.fields = vs := writeFieldsAt_zero_eq hvslen
                 dsimp only [oUpd]
-                rw [hwf0, HWpFbip.eq_3, hown2]
+                rw [hwf0, hwpFbip_eq_3, hown2]
                 simp only [HJEnv.set, ↓reduceIte]
                 exact hJ [Word.i64 tokAddr] _ ⟨tokAddr, rfl, hK⟩
               have hsets := osetChain_hwpFbip tok tokAddr hget2 0 args vs
@@ -1022,11 +1161,11 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
                 have hself : σ.objs.set idx o = σ.objs := List.set_getElem_self (h := hidx)
                 simpa [oTag, o, hself] using hsets
               · simp only [↓reduceIte]
-                rw [HWpFbip.eq_10, hget2]
+                rw [hwpFbip_eq_10, hget2]
                 exact ⟨idx, hidx, haddr, hoWf, hotag, hci244, hsets⟩
       · have hytF := Bool.eq_false_iff.mpr hyt
         simp only [hytF, Bool.false_eq_true, ↓reduceIte, passM_pure_run]
-        rw [HWpFbip.eq_1] at h ⊢
+        rw [hwpFbip_eq_1] at h ⊢
         have hy2 : ρ₂.getBV64? y = ρ₁.getBV64? y := by
           simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hagr y hmax.2.1.1]
         dsimp only [HVal.wpFbip] at h ⊢
@@ -1054,7 +1193,7 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
             rwa [hrk] at ih
     · have hnr : ∀ y ci u as, v ≠ .reuse y ci u as := fun y ci u as hm => hru ⟨y, ci, u, as, hm⟩
       simp only [codeMaxId, Nat.max_lt] at hmax
-      rw [processResetContM.eq_3 _ _ _ _ _ _ _ hnr]
+      rw [processResetContM_eq_3 _ _ _ _ _ _ _ hnr]
       have hvAgr : ∀ x, valUsesVar x v = true → ρ₁ x = ρ₂ x := fun x hx => by
         refine (hagr x (Classical.byContradiction fun hge => ?_)).symm
         have hgt : valMaxId v < x := Nat.lt_of_lt_of_le hmax.2.1 (Nat.not_lt.mp hge)
@@ -1063,7 +1202,7 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
       · have hzEq : z = tok := beq_iff_eq.mp hzt
         subst hzEq
         simp only [beq_self_eq_true, ↓reduceIte, passM_pure_run]
-        rw [HWpFbip.eq_1] at h ⊢
+        rw [hwpFbip_eq_1] at h ⊢
         refine HVal.wpFbip_conseq (HEnv.le_refl Δ) (fun r σ' hk => ?_) (fun _ _ hx => hx)
           (HVal.wpFbip_env_agree hvAgr h)
         exact HWpFbip_env_agree k (fun x hx => by
@@ -1085,7 +1224,7 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
             cases v <;> first | rfl | (exfalso; exact hnr _ _ _ _ rfl)
           rw [hd] at hnd; simpa [hztF] using hnd
         simp only [hztF, Bool.false_eq_true, ↓reduceIte, passM_bind_run, passM_pure_run]
-        rw [HWpFbip.eq_1] at h ⊢
+        rw [hwpFbip_eq_1] at h ⊢
         refine HVal.wpFbip_conseq (HEnv.le_refl Δ) (fun r σ' hk => ?_) (fun _ _ hx => hx)
           (HVal.wpFbip_env_agree hvAgr h)
         refine processResetContM_hwpFbip tok orig shParam k n (tokAddr := tokAddr)
@@ -1101,7 +1240,7 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [ResetContWf, Bool.and_eq_true] at hwf
     simp only [NoTokenDec1, Bool.and_eq_true] at hnd
-    rw [processResetContM.eq_4, passM_bind_run]
+    rw [processResetContM_eq_4, passM_bind_run]
     have hrkLe :=
       (processResetContM_maxId tok orig shParam k n
         (Nat.lt_trans htok hsh) (Nat.lt_trans horig hsh) hsh (Nat.lt_trans hmax.2.2.2 hsh)).1
@@ -1111,7 +1250,7 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
     have hpsNoSh : ps.any (·.id == shParam) = false := pVal_not_any_of_maxParamIds_lt hmax.2.1
     by_cases hpt : ps.any (·.id == tok) = true
     · simp only [hpt, ↓reduceIte, passM_pure_run]
-      rw [HWpFbip.eq_2] at h ⊢
+      rw [hwpFbip_eq_2] at h ⊢
       intro Jj hcl
       have ihK := processResetContM_hwpFbip tok orig shParam k n
         (J := J.set j Jj) (ρ₁ := ρ₁) (ρ₂ := ρ₂) (tokAddr := tokAddr)
@@ -1127,7 +1266,7 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
     · have hptF := Bool.eq_false_iff.mpr hpt
       have hndB : NoTokenDec1 tok body = true := by simpa [hptF] using hnd.1
       simp only [hptF, Bool.false_eq_true, ↓reduceIte, passM_bind_run, passM_pure_run]
-      rw [HWpFbip.eq_2] at h ⊢
+      rw [hwpFbip_eq_2] at h ⊢
       intro Jj hcl
       have ihK := processResetContM_hwpFbip tok orig shParam k n
         (J := J.set j Jj) (ρ₁ := ρ₁) (ρ₂ := ρ₂) (tokAddr := tokAddr)
@@ -1146,8 +1285,8 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
   | .cases discr alts, n, J, ρ₁, ρ₂, σ, _, hwf, hnd, htok, horig, hmax, hsh, hget, hagr,
       hshVal, ⟨tag, htag, halts⟩ => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [processResetContM.eq_5, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_4]
+    rw [processResetContM_eq_5, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_4]
     have htag2 : σ.casesTag ρ₂ discr tag := by
       simpa only [HState.casesTag, hagr discr hmax.1] using htag
     have ihA := processResetContAltsM_hwpFbip (Δ := Δ) (rt := rt) (retTy := retTy)
@@ -1156,8 +1295,8 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
     exact ⟨tag, htag2, ihA.1 tag (fun _ hd => ihA.2 hd) halts⟩
   | .oset y _ a k, n, _, ρ₁, ρ₂, _, _, hwf, hnd, htok, horig, hmax, hsh, hget, hagr, hshVal, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [processResetContM.eq_6, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_7] at h ⊢
+    rw [processResetContM_eq_6, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_7] at h ⊢
     have hy : ρ₂.getBV64? y = ρ₁.getBV64? y := by
       simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hagr y hmax.1]
     have ha : ρ₂.evalArgAt a .tobject = ρ₁.evalArgAt a .tobject :=
@@ -1173,8 +1312,8 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
       horig hmax.2.2 hsh hget hagr hshVal hk⟩
   | .uset y _ w k, n, _, ρ₁, ρ₂, _, _, hwf, hnd, htok, horig, hmax, hsh, hget, hagr, hshVal, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [processResetContM.eq_7, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_8] at h ⊢
+    rw [processResetContM_eq_7, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_8] at h ⊢
     have hy : ρ₂.getBV64? y = ρ₁.getBV64? y := by
       simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hagr y hmax.1]
     have hw : ρ₂.getBV64? w = ρ₁.getBV64? w := by
@@ -1187,8 +1326,8 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
   | .sset y _ _ w ty k, n, _, ρ₁, ρ₂, _, _, hwf, hnd, htok, horig, hmax, hsh, hget, hagr,
       hshVal, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [processResetContM.eq_8, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_9] at h ⊢
+    rw [processResetContM_eq_8, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_9] at h ⊢
     have hy : ρ₂.getBV64? y = ρ₁.getBV64? y := by
       simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hagr y hmax.1]
     have hw : ρ₂.evalArgAt (.var w) ty = ρ₁.evalArgAt (.var w) ty := by
@@ -1201,8 +1340,8 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
       htok horig hmax.2.2 hsh hget hagr hshVal hk⟩
   | .setTag y _ k, n, _, ρ₁, ρ₂, _, _, hwf, hnd, htok, horig, hmax, hsh, hget, hagr, hshVal, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [processResetContM.eq_9, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_10] at h ⊢
+    rw [processResetContM_eq_9, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_10] at h ⊢
     have hy : ρ₂.getBV64? y = ρ₁.getBV64? y := by
       simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hagr y hmax.1]
     rw [hy]
@@ -1212,8 +1351,8 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
       horig hmax.2 hsh hget hagr hshVal hk⟩
   | .inc y m _ k, n, _, ρ₁, ρ₂, _, _, hwf, hnd, htok, horig, hmax, hsh, hget, hagr, hshVal, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [processResetContM.eq_10, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_11] at h ⊢
+    rw [processResetContM_eq_10, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_11] at h ⊢
     have hy : ρ₂.getTypedBV64? y = ρ₁.getTypedBV64? y := by
       simp [HValEnv.getTypedBV64?, hagr y hmax.1]
     rw [hy]
@@ -1237,8 +1376,8 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
             horig hmax.2 hsh hget hagr hshVal hk⟩
   | .del y k, n, _, ρ₁, ρ₂, _, _, hwf, hnd, htok, horig, hmax, hsh, hget, hagr, hshVal, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [processResetContM.eq_11, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_13] at h ⊢
+    rw [processResetContM_eq_11, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_13] at h ⊢
     have hy : ρ₂.getBV64? y = ρ₁.getBV64? y := by
       simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hagr y hmax.1]
     rw [hy]
@@ -1258,7 +1397,7 @@ private theorem processResetContM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
   | .jmp _ _, _, _, _, _, _, _, _, _, _, _, hmax, _, _, hagr, _, h
   | .ret _, _, _, _, _, _, _, _, _, _, _, hmax, _, _, hagr, _, h
   | .unreach, _, _, _, _, _, _, _, _, _, _, hmax, _, _, hagr, _, h => by
-    simp only [processResetContM, passM_pure_run]
+    dsimp only [processResetContM]; rw [passM_pure_run]
     exact HWpFbip_env_agree _ (fun x hx => by
       refine (hagr x (Classical.byContradiction fun hge => ?_)).symm
       rw [codeUsesVar_false_of_gt _ (Nat.lt_of_lt_of_le hmax (Nat.not_lt.mp hge))] at hx
@@ -1280,16 +1419,16 @@ private theorem processResetContAltsM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retT
         HWpFbipDfltAlts Δ rt retTy J ρ₂ Q X
           ((processResetContAltsM tok orig shParam alts).run n).1 σ)
   | [], _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    rw [processResetContAltsM.eq_1, passM_pure_run]
+    rw [processResetContAltsM_eq_1, passM_pure_run]
     refine ⟨?_, fun {_} h => h⟩
     intro _ _ _ σ hd h
-    rw [HWpFbipCtorAlts.eq_1] at h ⊢
+    rw [hwpFbipCtorAlts_eq_1] at h ⊢
     exact hd σ h
   | (pat, b) :: rest, n, J, ρ₁, ρ₂, _, hwf, hnd, htok, horig, hmax, hsh, hget, hagr, hshVal => by
     simp only [altsMaxId, Nat.max_lt] at hmax
     simp only [altsResetContWf, Bool.and_eq_true] at hwf
     simp only [altsNoTokenDec1, Bool.and_eq_true] at hnd
-    rw [processResetContAltsM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [processResetContAltsM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     dsimp only
     have hrbLe :=
       (processResetContM_maxId tok orig shParam b n
@@ -1308,15 +1447,15 @@ private theorem processResetContAltsM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retT
     · intro tag _ _ _ hd hct
       cases pat with
       | ctor ci _ =>
-        rw [HWpFbipCtorAlts.eq_2] at hct ⊢
+        rw [hwpFbipCtorAlts_eq_2] at hct ⊢
         by_cases hci : ci = tag
         · rw [ite_eq_left hci] at hct ⊢; exact ihB hct
         · rw [ite_eq_right hci] at hct ⊢; exact ihR.1 tag hd hct
       | dflt =>
-        rw [HWpFbipCtorAlts.eq_3] at hct ⊢; exact ihR.1 tag hd hct
+        rw [hwpFbipCtorAlts_eq_3] at hct ⊢; exact ihR.1 tag hd hct
     · cases pat with
-      | dflt => rw [HWpFbipDfltAlts.eq_2] at hdf ⊢; exact ihB hdf
-      | ctor _ _ => rw [HWpFbipDfltAlts.eq_3] at hdf ⊢; exact ihR.2 hdf
+      | dflt => rw [hwpFbipDfltAlts_eq_2] at hdf ⊢; exact ihB hdf
+      | ctor _ _ => rw [hwpFbipDfltAlts_eq_3] at hdf ⊢; exact ihR.2 hdf
 end
 
 /-! ### Top-Level `expandResetReuse` Tier-H Soundness -/
@@ -1336,7 +1475,7 @@ private theorem expandResetReuseM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
       have hcond : (!ty.isScalar && ty.width == 64 && tok != orig) = true := by
         simp [hwf.1.1.1.1, hwf.1.1.1.2, hwf.1.1.2]
       have hty64 : ty.width = 64 := beq_iff_eq.mp hwf.1.1.1.2
-      rw [expandResetReuseM.eq_1, passM_bind_run]
+      rw [expandResetReuseM_eq_1, passM_bind_run]
       have hmaxExp := expandResetReuseM_maxId k seed hmax.2.2
       have hwfExp := expandResetReuseM_preserves_wf k seed hmax.2.2 hwf.2
       have ihExp : ∀ {J' ρ' σ'}, HWpFbip Δ rt retTy J' ρ' Q X k σ' →
@@ -1356,7 +1495,7 @@ private theorem expandResetReuseM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
       dsimp only at hmaxProc hprFresh ⊢
       have hjpFresh : codeUsesJp nExp kProc = false :=
         hprFresh.2 (by omega) (codeUsesJp_false_of_gt kExp hmaxExp.2)
-      rw [HWpFbip.eq_1] at h; dsimp only [HVal.wpFbip] at h
+      rw [hwpFbip_eq_1] at h; dsimp only [HVal.wpFbip] at h
       cases hgetOrig : ρ.getBV64? orig with
       | none => simp [hgetOrig] at h
       | some addr =>
@@ -1394,7 +1533,7 @@ private theorem expandResetReuseM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
                 have hjne : j ≠ nExp := fun heq => by subst heq; rw [hjpFresh] at hj; cases hj
                 simp [HJEnv.set, hjne]) hkProc)
           (fun Jj hJ => ?_)
-        rw [HWpFbip.eq_1]; dsimp only [HVal.wpFbip, HVal.wp]
+        rw [hwpFbip_eq_1]; dsimp only [HVal.wpFbip, HVal.wp]
         rw [hgetOrig]
         refine ⟨σ.objs[idx]'hidx, List.getElem_mem hidx, ha, ?_⟩
         let shWord := Word.i8 (if (σ.objs[idx]'hidx).rc ≠ 1#32 then 1#8 else 0#8)
@@ -1405,13 +1544,13 @@ private theorem expandResetReuseM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
           simp [ρSh, HValEnv.getBV64?, HValEnv.evalArgOwn, HValEnv.set, horigNeSh]
           exact hgetOrig
         obtain ⟨hownOrig, hatOrig⟩ := evalArgOwn_and_at_object_of_getBV64 hgetOrigSh
-        rw [HWpFbip.eq_4]
+        rw [hwpFbip_eq_4]
         by_cases hrc : (σ.objs[idx]'hidx).rc = 1#32
         · rw [ite_eq_left hrc] at hif
           refine ⟨0, ?_, ?_⟩
           · simp [HState.casesTag, Word.i8, ρSh, shWord, hrc, HValEnv.set, LcTy.isScalar,
               LcTy.width]
-          · rw [HWpFbipCtorAlts.eq_2, ite_eq_left rfl]
+          · rw [hwpFbipCtorAlts_eq_2, ite_eq_left rfl]
             have hjmpMax : codeMaxId (.jmp nExp [.var orig, .var (nExp + 1 + 1)]) < nProc := by
               have := hmaxExp.1; have := hmaxProc.1
               simp only [codeMaxId, maxArgIds, argMaxId, Nat.max_lt]; omega
@@ -1419,7 +1558,7 @@ private theorem expandResetReuseM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
               (.jmp nExp [.var orig, .var (nExp + 1 + 1)]) σ (Nat.zero_add n)
               (by have := hmaxExp.1; have := hmaxProc.1; omega) hjmpMax
               (HResetReleaseFbip_conseq_addr (fun σ' hk' => ?_) n σ hif)
-            rw [HWpFbip.eq_3]
+            rw [hwpFbip_eq_3]
             have hevJ : ρSh.evalArgsOwn [.var orig, .var (nExp + 1 + 1)] =
                 some [Word.i64 addr, Word.i8 0#8] := by
               have horigNe : orig ≠ nExp + 1 + 1 := horigNeSh
@@ -1432,18 +1571,18 @@ private theorem expandResetReuseM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
           refine ⟨1, ?_, ?_⟩
           · simp [HState.casesTag, Word.i8, ρSh, shWord, hrc, HValEnv.set, LcTy.isScalar,
               LcTy.width]
-          · rw [HWpFbipCtorAlts.eq_2, ite_eq_right (by decide),
-              HWpFbipCtorAlts.eq_2, ite_eq_left rfl]
-            rw [HWpFbip.eq_1]; dsimp only [HVal.wpFbip, HVal.wp]
+          · rw [hwpFbipCtorAlts_eq_2, ite_eq_right (by decide),
+              hwpFbipCtorAlts_eq_2, ite_eq_left rfl]
+            rw [hwpFbip_eq_1]; dsimp only [HVal.wpFbip, HVal.wp]
             rw [hatOrig]
             let ρObj := ρSh.set (nExp + 1 + 1 + 1) .object (Word.i64 addr)
             change HWpFbip Δ rt retTy (J.set nExp Jj) ρObj Q X _ σ
-            rw [HWpFbip.eq_12]
+            rw [hwpFbip_eq_12]
             have htObj : ρObj.getTypedBV64? (nExp + 1 + 1 + 1) = some (.object, addr) := by
               simp [ρObj, HValEnv.getTypedBV64?, HValEnv.set, Word.toBV64?, Word.i64]
             rw [htObj]
             refine HDecN_mono (fun σ' hk' => ?_) 1 σ hif
-            rw [HWpFbip.eq_3]
+            rw [hwpFbip_eq_3]
             have hevJ : ρObj.evalArgsOwn [.erased, .var (nExp + 1 + 1)] =
                 some [Word.i64 1#64, Word.i8 1#8] := by
               rw [HValEnv.evalArgsOwn.eq_2, HValEnv.evalArgsOwn.eq_2, HValEnv.evalArgsOwn.eq_1]
@@ -1453,17 +1592,17 @@ private theorem expandResetReuseM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
               ⟨1#64, by decide, hk'⟩
     · have hnr : ∀ m o, v ≠ .reset m o := fun m o hm => hres ⟨m, o, hm⟩
       simp only [codeMaxId, Nat.max_lt] at hmax
-      rw [expandResetReuseM.eq_2 _ _ _ _ hnr, passM_bind_run, passM_pure_run]
+      rw [expandResetReuseM_eq_2 _ _ _ _ hnr, passM_bind_run, passM_pure_run]
       have hwfK : ResetContWf k = true := by
         cases v <;> simp only [ResetContWf, Bool.and_eq_true] at hwf <;>
           first | exact hwf.2 | exact hwf
-      rw [HWpFbip.eq_1] at h ⊢
+      rw [hwpFbip_eq_1] at h ⊢
       exact HVal.wpFbip_conseq (HEnv.le_refl Δ)
         (fun _ _ hk => expandResetReuseM_hwpFbip k seed hmax.2.2 hwfK hk) (fun _ _ hx => hx) h
   | .jp j ps body k, seed, _, _, _, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [ResetContWf, Bool.and_eq_true] at hwf
-    rw [expandResetReuseM.eq_3, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [expandResetReuseM_eq_3, passM_bind_run, passM_bind_run, passM_pure_run]
     have hrbLe := (expandResetReuseM_maxId body seed hmax.2.2.1).1
     have ihB : ∀ {J' ρ' σ'}, HWpFbip Δ rt retTy J' ρ' Q X body σ' →
         HWpFbip Δ rt retTy J' ρ' Q X ((expandResetReuseM body).run seed).1 σ' :=
@@ -1471,51 +1610,51 @@ private theorem expandResetReuseM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
     rcases hrb : (expandResetReuseM body).run seed with ⟨body', nb⟩
     rw [hrb] at hrbLe ihB
     dsimp only at hrbLe ihB ⊢
-    rw [HWpFbip.eq_2] at h ⊢
+    rw [hwpFbip_eq_2] at h ⊢
     intro Jj hcl
     exact expandResetReuseM_hwpFbip k nb (Nat.lt_of_lt_of_le hmax.2.2.2 hrbLe) hwf.2
       (h Jj fun as σ' hpm hb => hcl as σ' hpm (ihB hb))
   | .cases _ alts, seed, J, ρ, _, hmax, hwf, ⟨tag, htag, halts⟩ => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_4, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_4]
+    rw [expandResetReuseM_eq_4, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_4]
     have ihA := expandAltsM_hwpFbip (Δ := Δ) (rt := rt) (retTy := retTy)
       (Q := Q) (X := X) alts seed (J := J) (ρ := ρ) hmax.2 hwf
     exact ⟨tag, htag, ihA.1 tag (fun _ hd => ihA.2 hd) halts⟩
   | .oset y _ a k, seed, _, ρ, _, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_5, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_7] at h ⊢
+    rw [expandResetReuseM_eq_5, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_7] at h ⊢
     cases h1 : ρ.getBV64? y <;> cases h2 : (ρ.evalArgAt a .tobject).bind Word.toBV64? <;>
       simp [h1, h2] at h ⊢
     rcases h with ⟨idx, hidx, c1, c2, c3, hk⟩
     exact ⟨idx, hidx, c1, c2, c3, expandResetReuseM_hwpFbip k seed hmax.2.2 hwf hk⟩
   | .uset y _ z k, seed, _, ρ, _, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_6, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_8] at h ⊢
+    rw [expandResetReuseM_eq_6, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_8] at h ⊢
     cases h1 : ρ.getBV64? y <;> cases h2 : ρ.getBV64? z <;> simp [h1, h2] at h ⊢
     rcases h with ⟨idx, hidx, c1, cwf, c2, c3, c4, hk⟩
     exact ⟨idx, hidx, c1, cwf, c2, c3, c4, expandResetReuseM_hwpFbip k seed hmax.2.2 hwf hk⟩
   | .sset y _ _ z ty k, seed, _, ρ, _, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_7, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_9] at h ⊢
+    rw [expandResetReuseM_eq_7, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_9] at h ⊢
     cases h1 : ρ.getBV64? y <;> cases h2 : (ρ.evalArgAt (.var z) ty).bind Word.toNat? <;>
       simp [h1, h2] at h ⊢
     rcases h with ⟨idx, hidx, c1, cwf, c2, c3, c4, hk⟩
     exact ⟨idx, hidx, c1, cwf, c2, c3, c4, expandResetReuseM_hwpFbip k seed hmax.2.2 hwf hk⟩
   | .setTag y _ k, seed, _, ρ, _, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_8, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_10] at h ⊢
+    rw [expandResetReuseM_eq_8, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_10] at h ⊢
     cases h1 : ρ.getBV64? y <;> simp [h1] at h ⊢
     rcases h with ⟨idx, hidx, c1, cwf, c2, c3, hk⟩
     exact ⟨idx, hidx, c1, cwf, c2, c3, expandResetReuseM_hwpFbip k seed hmax.2 hwf hk⟩
   | .inc y m _ k, seed, _, ρ, _, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_9, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_11] at h ⊢
+    rw [expandResetReuseM_eq_9, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_11] at h ⊢
     cases h1 : ρ.getTypedBV64? y with
     | none => simp [h1] at h
     | some p =>
@@ -1532,14 +1671,14 @@ private theorem expandResetReuseM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
           exact ⟨idx, hidx, c1, c2, c3, expandResetReuseM_hwpFbip k seed hmax.2 hwf hk⟩
   | .dec y m _ k, seed, _, ρ, σ, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_10, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_12] at h ⊢
+    rw [expandResetReuseM_eq_10, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_12] at h ⊢
     cases h1 : ρ.getTypedBV64? y <;> simp [h1] at h ⊢
     exact HDecN_mono (fun _ hk => expandResetReuseM_hwpFbip k seed hmax.2 hwf hk) m σ h
   | .del y k, seed, _, ρ, _, hmax, hwf, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [expandResetReuseM.eq_11, passM_bind_run, passM_pure_run]
-    rw [HWpFbip.eq_13] at h ⊢
+    rw [expandResetReuseM_eq_11, passM_bind_run, passM_pure_run]
+    rw [hwpFbip_eq_13] at h ⊢
     cases h1 : ρ.getBV64? y with
     | none => simp [h1] at h
     | some addr =>
@@ -1552,7 +1691,7 @@ private theorem expandResetReuseM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
           expandResetReuseM_hwpFbip k seed hmax.2 hwf (hk st' m1 m2 m3)⟩
   | .jmp _ _, _, _, _, _, _, _, h | .ret _, _, _, _, _, _, _, h
   | .unreach, _, _, _, _, _, _, h => by
-    simp only [expandResetReuseM, passM_pure_run]; exact h
+    dsimp only [expandResetReuseM]; rw [passM_pure_run]; exact h
 
 private theorem expandAltsM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
     {Q : HPost} {X : HXPost} :
@@ -1564,15 +1703,15 @@ private theorem expandAltsM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
       (∀ {σ : HState}, HWpFbipDfltAlts Δ rt retTy J ρ Q X alts σ →
         HWpFbipDfltAlts Δ rt retTy J ρ Q X ((expandAltsM alts).run seed).1 σ)
   | [], _, _, _, _, _ => by
-    rw [expandAltsM.eq_1, passM_pure_run]
+    rw [expandAltsM_eq_1, passM_pure_run]
     refine ⟨?_, fun {_} h => h⟩
     intro _ _ _ σ hd h
-    rw [HWpFbipCtorAlts.eq_1] at h ⊢
+    rw [hwpFbipCtorAlts_eq_1] at h ⊢
     exact hd σ h
   | (pat, b) :: rest, seed, J, ρ, hmax, hwf => by
     simp only [altsMaxId, Nat.max_lt] at hmax
     simp only [altsResetContWf, Bool.and_eq_true] at hwf
-    rw [expandAltsM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [expandAltsM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     dsimp only
     have hrbLe := (expandResetReuseM_maxId b seed hmax.1).1
     have ihB : ∀ {σ}, HWpFbip Δ rt retTy J ρ Q X b σ →
@@ -1588,15 +1727,15 @@ private theorem expandAltsM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
     · intro tag _ _ _ hd hct
       cases pat with
       | ctor ci _ =>
-        rw [HWpFbipCtorAlts.eq_2] at hct ⊢
+        rw [hwpFbipCtorAlts_eq_2] at hct ⊢
         by_cases hci : ci = tag
         · rw [ite_eq_left hci] at hct ⊢; exact ihB hct
         · rw [ite_eq_right hci] at hct ⊢; exact ihR.1 tag hd hct
       | dflt =>
-        rw [HWpFbipCtorAlts.eq_3] at hct ⊢; exact ihR.1 tag hd hct
+        rw [hwpFbipCtorAlts_eq_3] at hct ⊢; exact ihR.1 tag hd hct
     · cases pat with
-      | dflt => rw [HWpFbipDfltAlts.eq_2] at hdf ⊢; exact ihB hdf
-      | ctor _ _ => rw [HWpFbipDfltAlts.eq_3] at hdf ⊢; exact ihR.2 hdf
+      | dflt => rw [hwpFbipDfltAlts_eq_2] at hdf ⊢; exact ihB hdf
+      | ctor _ _ => rw [hwpFbipDfltAlts_eq_3] at hdf ⊢; exact ihR.2 hdf
 end
 
 /-- `expandResetReuseAt` preserves `HWpFbip` whenever `codeMaxId c < seed` and

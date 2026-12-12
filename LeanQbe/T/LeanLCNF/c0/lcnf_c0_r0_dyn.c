@@ -15,38 +15,7 @@
  *      `ByteArray`, `String`, `List String`).
  */
 
-typedef struct {
-  u64 allocs;
-  u64 frees;
-  u64 live;
-  u64 peak_live;
-  u64 persistent;
-  u64 reused;
-  u64 cold_decs;
-  u64 bytes;
-} LcnfIoStats;
-
-typedef struct {
-  u64 large_free;
-  u64 ba_empty;
-  u64 cur;
-  u64 end;
-  u64 work;
-  u64 work_cap;
-  u64 chunks;
-  u64 nchunks;
-  u64 chunks_cap;
-  LcnfIoStats st;
-} LcnfIoHdr;
-
-typedef struct {
-  u64 extra_args[32];
-  u64 globals[4096];
-  u64 free_list[64];
-  LcnfIoHdr s;
-  u64 scratch;
-  u64 scratch_cap;
-} LcnfIoFullRt;
+#include "lcnf_c0_rt.h"
 
 extern void lcnf_panic(u64 rt, u64 code);
 extern u64 lcnf_host_grow_heap(u64 rt, u64 min_bytes);
@@ -73,7 +42,7 @@ extern void lcnf_host_exit(u64 rt, u64 code);
  *              `lcnf_mark_persistent`, `lcnf_clo_under`) ---- */
 
 void r0d_retire_chunk_tail(u64 rt) {
-  LcnfIoFullRt *r = (LcnfIoFullRt *)rt;
+  LcnfC0FullRt *r = (LcnfC0FullRt *)rt;
   u64 cur = r->s.cur;
   u64 end = r->s.end;
   if (end > cur) {
@@ -94,7 +63,7 @@ void r0d_retire_chunk_tail(u64 rt) {
 }
 
 u64 r0d_bump_or_grow(u64 rt, u64 bytes) {
-  LcnfIoFullRt *r = (LcnfIoFullRt *)rt;
+  LcnfC0FullRt *r = (LcnfC0FullRt *)rt;
   u64 cur = r->s.cur;
   u64 end = r->s.end;
   if (end < cur || bytes > end - cur) {
@@ -116,7 +85,7 @@ u64 r0d_bump_or_grow(u64 rt, u64 bytes) {
 }
 
 u64 lcnf_alloc(u64 rt, u64 sz) {
-  LcnfIoFullRt *r = (LcnfIoFullRt *)rt;
+  LcnfC0FullRt *r = (LcnfC0FullRt *)rt;
   if (sz > 268435448ULL) {
     lcnf_panic(rt, 2ULL);
     return 0ULL;
@@ -172,7 +141,7 @@ void lcnf_free_obj(u64 rt, u64 o) {
   if ((o & 1ULL) != 0ULL) {
     return;
   }
-  LcnfIoFullRt *r = (LcnfIoFullRt *)rt;
+  LcnfC0FullRt *r = (LcnfC0FullRt *)rt;
   u64 hdr = *(u64 *)o;
   u64 tag = hdr >> 56ULL;
   u64 bytes = 0ULL;
@@ -231,7 +200,7 @@ void lcnf_free_obj(u64 rt, u64 o) {
 }
 
 void lcnf_dec_ref_cold(u64 rt, u64 o) {
-  LcnfIoFullRt *r = (LcnfIoFullRt *)rt;
+  LcnfC0FullRt *r = (LcnfC0FullRt *)rt;
   r->s.st.cold_decs = r->s.st.cold_decs + 1ULL;
   if ((o & 1ULL) != 0ULL) {
     return;
@@ -303,7 +272,7 @@ void lcnf_mark_persistent(u64 rt, u64 o) {
   if ((hdr0 & 0xffffffffULL) == 0ULL) {
     return;
   }
-  LcnfIoFullRt *r = (LcnfIoFullRt *)rt;
+  LcnfC0FullRt *r = (LcnfC0FullRt *)rt;
   *(u64 *)o = hdr0 & 0xffffffff00000000ULL;
   r->s.st.persistent = r->s.st.persistent + 1ULL;
   u64 w = r->s.work;

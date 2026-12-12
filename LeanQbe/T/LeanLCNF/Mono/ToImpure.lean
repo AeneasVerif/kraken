@@ -348,52 +348,6 @@ private theorem subRel_evalArgs {σ : List (Nat × Nat)} {bound : Nat}
     dsimp only [subArgs, PValEnv.evalArgs]
     rw [subRel_evalArg hrel ha, subRel_evalArgs hrel has]
 
-private theorem evalArgs_length {ρ : PValEnv} :
-    ∀ {as : List LcArg} {vs : List PVal}, ρ.evalArgs as = some vs → vs.length = as.length
-  | [], _, h => by cases h; rfl
-  | a :: as, _, h => by
-    dsimp only [PValEnv.evalArgs] at h
-    cases ha : ρ.evalArg a <;> cases has : ρ.evalArgs as <;> simp [ha, has] at h
-    subst h; exact congrArg Nat.succ (evalArgs_length has)
-
-private theorem evalArgs_take (ρ : PValEnv) :
-    ∀ (as : List LcArg) (vs : List PVal) (n : Nat),
-      ρ.evalArgs as = some vs → ρ.evalArgs (as.take n) = some (vs.take n)
-  | _, _, 0, _ => rfl
-  | [], _, _ + 1, h => by cases h; rfl
-  | a :: as, _, n + 1, h => by
-    dsimp only [PValEnv.evalArgs] at h
-    cases ha : ρ.evalArg a <;> cases has : ρ.evalArgs as <;> simp [ha, has] at h
-    subst h; dsimp only [List.take, PValEnv.evalArgs]; rw [ha, evalArgs_take ρ as _ n has]
-
-private theorem evalArgs_drop (ρ : PValEnv) :
-    ∀ (as : List LcArg) (vs : List PVal) (n : Nat),
-      ρ.evalArgs as = some vs → ρ.evalArgs (as.drop n) = some (vs.drop n)
-  | _, _, 0, h => h
-  | [], _, _ + 1, h => by cases h; rfl
-  | a :: as, _, n + 1, h => by
-    dsimp only [PValEnv.evalArgs] at h
-    cases ha : ρ.evalArg a <;> cases has : ρ.evalArgs as <;> simp [ha, has] at h
-    subst h; exact evalArgs_drop ρ as _ n has
-
-private theorem evalArgs_agree_lt {ρ₁ ρ₂ : PValEnv} {bound : Nat} (hag : ∀ u < bound, ρ₁ u = ρ₂ u) :
-    ∀ {as : List LcArg}, argsMaxId as < bound → ρ₁.evalArgs as = ρ₂.evalArgs as
-  | [], _ => rfl
-  | a :: as, hmax => by
-    have ⟨ha, has⟩ := Nat.max_lt.mp hmax
-    dsimp only [PValEnv.evalArgs]
-    have h1 : ρ₁.evalArg a = ρ₂.evalArg a := by
-      cases a with
-      | erased => rfl
-      | var x => exact hag x ha
-    rw [h1, evalArgs_agree_lt hag has]
-
-private theorem argsMaxId_drop_le :
-    ∀ (as : List LcArg) (n : Nat), argsMaxId (as.drop n) ≤ argsMaxId as
-  | _, 0 => Nat.le_refl _
-  | [], _ + 1 => Nat.zero_le _
-  | _ :: as, n + 1 => Nat.le_trans (argsMaxId_drop_le as n) (Nat.le_max_right ..)
-
 private theorem evalArgs_collectObjArgs {ρ : PValEnv} :
     ∀ (fs : List LcFieldInfo) {as : List LcArg} {vs : List PVal},
       ρ.evalArgs as = some vs →
@@ -409,14 +363,6 @@ private theorem evalArgs_collectObjArgs {ρ : PValEnv} :
       rw [ha, evalArgs_collectObjArgs fs has]
     | erased | void | usize _ | scalar _ _ _ =>
       exact evalArgs_collectObjArgs fs has
-
-private theorem MFEnv.erase_empty (x : Nat) : MFEnv.empty.erase x = MFEnv.empty := by
-  funext i; dsimp only [MFEnv.erase, MFEnv.empty]; split <;> rfl
-
-private theorem MFEnv.eraseList_empty :
-    ∀ xs : List Nat, MFEnv.empty.eraseList xs = MFEnv.empty
-  | [] => rfl
-  | _ :: xs => by dsimp only [MFEnv.eraseList]; rw [MFEnv.erase_empty, MFEnv.eraseList_empty xs]
 
 /-! ### Helper Simulations (`emitScalarWrites`, `emitAltProjs`, `freshJpParams`) -/
 

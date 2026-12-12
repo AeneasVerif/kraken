@@ -105,9 +105,8 @@ private theorem dispatchAlts_take1_dflts (tag : LArg) (w : Nat) :
     | ctor ci ps =>
       have h0 := dispatchAlts_take1_dflts tag w [] (d :: dr) (by intro _ h; cases h) hds
       dsimp only [List.cons_append, List.nil_append, List.take] at h0 ⊢
-      conv => lhs; unfold dispatchAlts
-      conv => rhs; unfold dispatchAlts
-      rw [h0]
+      dsimp only [dispatchAlts]
+      rw [h0]; rcases d with ⟨_, _⟩; rfl
   | (p, b) :: c2 :: cr, ds, hcs, hds => by
     have hp := hcs (p, b) (List.mem_cons_self ..)
     cases p with
@@ -116,8 +115,7 @@ private theorem dispatchAlts_take1_dflts (tag : LArg) (w : Nat) :
       have ih := dispatchAlts_take1_dflts tag w (c2 :: cr) ds
         (fun x hx => hcs x (List.mem_cons_of_mem _ hx)) hds
       dsimp only [List.cons_append] at ih ⊢
-      conv => lhs; unfold dispatchAlts
-      conv => rhs; unfold dispatchAlts
+      dsimp only [dispatchAlts]
       simp only [ih]
 
 private theorem left_op1_collapse {P : EnvPred} {n₁ n₂ : Nat}
@@ -495,7 +493,7 @@ private theorem dispatchAlts_filter_live_sim (env : LEnv) (w : Nat) :
         · simp [hu] at hlive
         · refine LMSim.congr rfl
             (show dispatchAlts tag₂ w _ = lowerCode env c₂ (casesOpt b) by
-              simp only [List.nil_append, List.map, List.filter, hu, lowerAlts, dispatchAlts]) ?_
+              simp only [List.nil_append, List.map, List.filter, hu, lowerAlts]; rfl) ?_
           exact hIH (p, b) (by simp) P n₁ n₂ (Nat.le_refl _) (Nat.le_refl _)
             (fun h => h) (fun h => h)
   | (p, b) :: cr, ds₁, d, P, n₁, n₂, c₁, c₂, tag₁, tag₂, hcs, hds_len, hds, hlive,
@@ -552,8 +550,7 @@ private theorem dispatchAlts_filter_live_sim (env : LEnv) (w : Nat) :
                 (lowerCode env c₂ (casesOpt zb)) :=
               hIH (zp, zb) (List.mem_cons_of_mem _ htail) P' m₁ n₂ hm₁ (Nat.le_refl _) hA hL
             have hunr : lowerCode env c₂ .unreach =
-                pure (.exit "lcnf_panic" [i64, i64] [c₂.rt, imm64 panicUnreachable]) := by
-              unfold lowerCode; rfl
+                pure (.exit "lcnf_panic" [i64, i64] [c₂.rt, imm64 panicUnreachable]) := rfl
             rw [eq_unreach_of_isUnreachCode hzu, hunr] at hsim; exact fun {_ _} h => hsim h
         | cons lq lr =>
           have htail_ne : tail₁ ≠ [] := by
@@ -744,8 +741,7 @@ private theorem optCases_sim (env : LEnv) (x : Nat) (alts : List (LcPat × LcCod
       filter_map_fst (fun q => !isCtorPat q), ← List.map_take, ← List.map_append,
       ← lowerAlts_eq_map]
   have hunr_eq : lowerCode env c₂ .unreach =
-      pure (.exit "lcnf_panic" [i64, i64] [c₂.rt, imm64 panicUnreachable]) := by
-    unfold lowerCode; rfl
+      pure (.exit "lcnf_panic" [i64, i64] [c₂.rt, imm64 panicUnreachable]) := rfl
   cases hs₁ : s₁ with
   | nil =>
     have hcs0 : cs₁ = [] := (List.append_eq_nil_iff.mp hs₁).1
@@ -757,7 +753,7 @@ private theorem optCases_sim (env : LEnv) (x : Nat) (alts : List (LcPat × LcCod
     have hopt : optCases x (casesOptAlts alts) = .cases x [] := by
       dsimp only [optCases]; rw [hsort_opt, hs₁]; rfl
     rw [hopt]
-    have hr2 : lowerCode env c₂ (.cases x []) = lowerCases c₂ x [] := by unfold lowerCode; rfl
+    have hr2 : lowerCode env c₂ (.cases x []) = lowerCases c₂ x [] := rfl
     rw [hr2, lowerCases_eq, lowerCases_eq]
     apply lm_reader_sim (cvar_reader hc x); intro pA pB hpAB
     rcases pA with ⟨xa₁, xt₁⟩; rcases pB with ⟨xa₂, xt₂⟩; rcases hpAB with ⟨ht, _⟩
@@ -793,7 +789,7 @@ private theorem optCases_sim (env : LEnv) (x : Nat) (alts : List (LcPat × LcCod
             (lowerCode env c₂ (casesOpt shd.2)) :=
           hIH shd.1 shd.2 (hsub₁ shd (by rw [hs₁]; exact List.mem_cons_self ..))
             P' m₁ n₂ c₁ c₂ (hc.lift hA hL)
-            (fun _ => by rw [hAllUnr shd (List.mem_cons_self ..)]; unfold hasSelfTail; rfl)
+            (fun _ => by rw [hAllUnr shd (List.mem_cons_self ..)]; rfl)
         rw [hAllUnr shd (List.mem_cons_self ..)] at hsim; exact fun {_ _} h => hsim h
       · intro z hz; rw [hsort_la, hs₁, lowerAlts_eq_map] at hz
         rcases List.mem_map.mp hz with ⟨⟨zp, zb⟩, hzm, rfl⟩
@@ -802,7 +798,7 @@ private theorem optCases_sim (env : LEnv) (x : Nat) (alts : List (LcPat × LcCod
             (lowerCode env c₂ (casesOpt zb)) :=
           hIH zp zb (hsub₁ (zp, zb) (by rw [hs₁]; exact hzm))
             P' m₁ n₂ c₁ c₂ (hc.lift hA hL)
-            (fun _ => by rw [hAllUnr (zp, zb) hzm]; unfold hasSelfTail; rfl)
+            (fun _ => by rw [hAllUnr (zp, zb) hzm]; rfl)
         rw [hAllUnr (zp, zb) hzm] at hsim; exact fun {_ _} h => hsim h
     | cons l0 lr =>
       rcases l0 with ⟨p₀, b₀⟩
@@ -852,7 +848,7 @@ private theorem optCases_sim (env : LEnv) (x : Nat) (alts : List (LcPat × LcCod
                 (lowerCode env c₂ (casesOpt zb)) :=
               hIH zp zb (hsub₁ (zp, zb) (by rw [hs₁]; exact hzm))
                 P' m₁ n₂ c₁ c₂ (hc.lift hA hL)
-                (fun _ => by rw [eq_unreach_of_isUnreachCode hu]; unfold hasSelfTail; rfl)
+                (fun _ => by rw [eq_unreach_of_isUnreachCode hu]; rfl)
             rw [eq_unreach_of_isUnreachCode hu, hunr_eq] at hsim; exact fun {_ _} h => hsim h
       | false =>
         cases lr with
@@ -865,8 +861,7 @@ private theorem optCases_sim (env : LEnv) (x : Nat) (alts : List (LcPat × LcCod
             rw [hm] at hlive ⊢; dsimp only; rw [hlive]; simp [hall_eq]
           rw [hopt] at hdrop ⊢
           have hr2 : lowerCode env c₂ (.cases x ((p₀, b₀) :: l1 :: lrest)) =
-              lowerCases c₂ x (lowerAlts env c₂ ((p₀, b₀) :: l1 :: lrest)) := by
-            unfold lowerCode; rfl
+              lowerCases c₂ x (lowerAlts env c₂ ((p₀, b₀) :: l1 :: lrest)) := rfl
           rw [hr2, lowerCases_eq, lowerCases_eq]
           apply lm_reader_sim (cvar_reader hc x); intro pA pB hpAB
           rcases pA with ⟨xa₁, xt₁⟩; rcases pB with ⟨xa₂, xt₂⟩; rcases hpAB with ⟨ht, hx⟩
@@ -951,7 +946,7 @@ private theorem optCases_sim (env : LEnv) (x : Nat) (alts : List (LcPat × LcCod
                 hIH zp zb (hsub₁ (zp, zb) hz) P'' m₁' m₂' c₁ c₂
                   ((hc.lift hA hL).lift hA' hL')
                   (fun hd => by
-                    have hdrop' := hdrop hd; unfold hasSelfTail at hdrop'
+                    have hdrop' := hdrop hd; dsimp only [hasSelfTail] at hdrop'
                     rw [altsHaveSelfTail_eq_false_iff] at hdrop'
                     cases hu : isUnreachCode (casesOpt zb)
                     · have hzl : (zp, casesOpt zb) ∈ (p₀, b₀) :: l1 :: lrest := by
@@ -959,7 +954,7 @@ private theorem optCases_sim (env : LEnv) (x : Nat) (alts : List (LcPat × LcCod
                         exact List.mem_filter.mpr
                           ⟨List.mem_map.mpr ⟨(zp, zb), hz, rfl⟩, by simp [hu]⟩
                       exact hdrop' (zp, casesOpt zb) hzl
-                    · rw [eq_unreach_of_isUnreachCode hu]; unfold hasSelfTail; rfl))
+                    · rw [eq_unreach_of_isUnreachCode hu]; rfl))
 
 mutual
 theorem casesOpt_sim (env : LEnv) :
@@ -987,48 +982,40 @@ theorem casesOpt_sim (env : LEnv) :
     lowerCode_jp_sim env j ps b (casesOpt b) k (casesOpt k) hc
       (fun _ _ _ _ _ _ _ hfn hps hc' =>
         casesOpt_sim env b hc' fun hd => by
-          have h := hdrop hd; dsimp only [casesOpt] at h; unfold hasSelfTail at h
+          have h := hdrop hd; dsimp only [casesOpt, hasSelfTail] at h
           rw [Bool.or_eq_false_iff] at h; rw [hfn, hps]; exact h.1)
       (fun _ _ _ _ _ _ _ hfn hps hc' =>
         casesOpt_sim env k hc' fun hd => by
-          have h := hdrop hd; dsimp only [casesOpt] at h; unfold hasSelfTail at h
+          have h := hdrop hd; dsimp only [casesOpt, hasSelfTail] at h
           rw [Bool.or_eq_false_iff] at h; rw [hfn, hps]; exact h.2)
   | .jmp j as, _, _, _, _, _, _, hc, _ => lowerCode_jmp_sim env j as hc
   | .cases x alts, _, _, _, _, c₁, c₂, hc, hdrop => by
-    have hl : lowerCode env c₁ (.cases x alts) = lowerCases c₁ x (lowerAlts env c₁ alts) := by
-      unfold lowerCode; rfl
+    have hl : lowerCode env c₁ (.cases x alts) = lowerCases c₁ x (lowerAlts env c₁ alts) := rfl
     exact LMSim.congr hl rfl
       (optCases_sim env x alts hc (fun p b hm => casesOptAlts_sim env alts p b hm) hdrop)
   | .ret a, _, _, _, _, _, _, hc, _ => lowerCode_ret_sim env a hc
   | .unreach, _, _, _, _, _, _, hc, _ => lowerCode_unreach_sim env hc
   | .oset x i y k, _, _, _, _, _, _, hc, hdrop =>
     lowerCode_oset_sim env x i y k (casesOpt k) hc fun _ _ _ _ _ hA hL =>
-      casesOpt_sim env k (hc.lift hA hL) fun hd => by
-        have h := hdrop hd; dsimp only [casesOpt] at h; unfold hasSelfTail at h; exact h
+      casesOpt_sim env k (hc.lift hA hL) fun hd => hdrop hd
   | .uset x i y k, _, _, _, _, _, _, hc, hdrop =>
     lowerCode_uset_sim env x i y k (casesOpt k) hc fun _ _ _ _ _ hA hL =>
-      casesOpt_sim env k (hc.lift hA hL) fun hd => by
-        have h := hdrop hd; dsimp only [casesOpt] at h; unfold hasSelfTail at h; exact h
+      casesOpt_sim env k (hc.lift hA hL) fun hd => hdrop hd
   | .sset x n o y t k, _, _, _, _, _, _, hc, hdrop =>
     lowerCode_sset_sim env x n o y t k (casesOpt k) hc fun _ _ _ _ _ hA hL =>
-      casesOpt_sim env k (hc.lift hA hL) fun hd => by
-        have h := hdrop hd; dsimp only [casesOpt] at h; unfold hasSelfTail at h; exact h
+      casesOpt_sim env k (hc.lift hA hL) fun hd => hdrop hd
   | .setTag x c k, _, _, _, _, _, _, hc, hdrop =>
     lowerCode_setTag_sim env x c k (casesOpt k) hc fun _ _ _ _ _ hA hL =>
-      casesOpt_sim env k (hc.lift hA hL) fun hd => by
-        have h := hdrop hd; dsimp only [casesOpt] at h; unfold hasSelfTail at h; exact h
+      casesOpt_sim env k (hc.lift hA hL) fun hd => hdrop hd
   | .inc x n c k, _, _, _, _, _, _, hc, hdrop =>
     lowerCode_inc_sim env x n c k (casesOpt k) hc fun _ _ _ _ _ hA hL =>
-      casesOpt_sim env k (hc.lift hA hL) fun hd => by
-        have h := hdrop hd; dsimp only [casesOpt] at h; unfold hasSelfTail at h; exact h
+      casesOpt_sim env k (hc.lift hA hL) fun hd => hdrop hd
   | .dec x n c k, _, _, _, _, _, _, hc, hdrop =>
     lowerCode_dec_sim env x n c k (casesOpt k) hc fun _ _ _ _ _ hA hL =>
-      casesOpt_sim env k (hc.lift hA hL) fun hd => by
-        have h := hdrop hd; dsimp only [casesOpt] at h; unfold hasSelfTail at h; exact h
+      casesOpt_sim env k (hc.lift hA hL) fun hd => hdrop hd
   | .del x k, _, _, _, _, _, _, hc, hdrop =>
     lowerCode_del_sim env x k (casesOpt k) hc fun _ _ _ _ _ hA hL =>
-      casesOpt_sim env k (hc.lift hA hL) fun hd => by
-        have h := hdrop hd; dsimp only [casesOpt] at h; unfold hasSelfTail at h; exact h
+      casesOpt_sim env k (hc.lift hA hL) fun hd => hdrop hd
 
 theorem casesOptAlts_sim (env : LEnv) :
     ∀ (alts : List (LcPat × LcCode)) (p : LcPat) (b : LcCode),
