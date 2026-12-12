@@ -106,6 +106,14 @@ constants appear anywhere in the exported theorem statements.
 - **`CT-3` (`EndToEnd/Bao1xCtEndToEnd.lean` + policies/bridges, `6` modules):** [`Bao1xCtEndToEnd.lean`](../EndToEnd/Bao1xCtEndToEnd.lean) exports `6` `<= std3` theorems (`bao1x{VexCore,Quartz,Silicon}_ct_memequal32_correct_and_ct`, `bao1xSilicon_ct_{memequal32,addMul32}_of_cert`, `bao1x_ct_endToEnd_nonvacuity_witness`) with `TCB_FIREWALL_OK` (`0` `Kraken.*` or compiler constants in public statements). [`Bao1xCtMemEqualPolicy.lean`](../EndToEnd/Bao1xCtMemEqualPolicy.lean) discharges all hardware guards unconditionally for the 408-byte `ctMemEqual32Bytes` binary.
 - **`CT-3B` (`EndToEnd/Bao1xCtWitness*.lean`, `19` modules):** [`Bao1xCtConcreteWitness.lean`](../EndToEnd/Bao1xCtConcreteWitness.lean) proves equal-cycle two-secret `VexCoreBusStep` timing-trace noninterference witnesses for both `addMul32Bytes` (`41` cycles, `(6,7,0) -> 42#32` vs `(13,19,5) -> 252#32`) and `ctMemEqual32Bytes` (`242` cycles, equal -> `1#32` vs mismatched -> `0#32`).
 
+### Unified M-Mode & `boot0` Refinement (`MMode/`)
+
+Seven additional modules under `MMode/` extend Milestone 3 to unified M-mode `Kraken.RISCV.MmioByteSteps .rv32imacM` and the `v0.10.0` `bao1x-boot0.img` bootloader without modifying Milestone 3 modules:
+- [`MMode/CoreCsrBridge.lean`](MMode/CoreCsrBridge.lean), [`MMode/CoreBoot0OpsBridge.lean`](MMode/CoreBoot0OpsBridge.lean), and [`MMode/CoreMModeRefines.lean`](MMode/CoreMModeRefines.lean): WARL-masked 9-CSR coupling, `NoActiveIrq`, live multi-cycle RV32IM M2 `CoreBusStep` refinement (`bao1xCore_mmode_trace_refines_kraken`), and standalone per-instruction unit bridges (`Zicsr`, synchronous traps, `MRET`, 16-bit RVC, 32-bit M0/M1 IO `LW`/`SW`, `cflush.d.l1`/`fence.i`, M2 `AMO_W`).
+- [`MMode/Boot0QuartzInit.lean`](MMode/Boot0QuartzInit.lean), [`MMode/MmioFabricBridge.lean`](MMode/MmioFabricBridge.lean), [`MMode/SocStepView.lean`](MMode/SocStepView.lean), and [`MMode/Bao1xBoot0SiliconRefines.lean`](MMode/Bao1xBoot0SiliconRefines.lean): M0/M1 fabric unit round-trips, single-peel `qCramAxiSoc` view, coupled `Boot0QuartzTraceCoupled` silicon certificate transport, and active-clock POR + 2-cycle trampoline drain witnesses.
+
+See [`../Boot0/README.md`](../Boot0/README.md) for the full `boot0` verification overview, assumptions, and module inventory (`50` theorems in [`scripts/headlines.d/bao1x_mmode.txt`](../../../../../../../scripts/headlines.d/bao1x_mmode.txt) and `175` in [`scripts/headlines.d/bao1x_boot0.txt`](../../../../../../../scripts/headlines.d/bao1x_boot0.txt)).
+
 ## Build & axiom status
 
 All `26` `KrakenRefines` modules and all `33` `EndToEnd` modules (`42,869` LOC total across M4 + `CT-3` + `CT-3B`) are imported by
@@ -132,6 +140,7 @@ Headline theorems are pinned in-file with `#guard_msgs in #print axioms` to
 
 ## Related
 
+- [`../Boot0/README.md`](../Boot0/README.md): `v0.10.0` `bao1x-boot0.img` verification (`89` `Boot0/` modules + `7` `KrakenRefines/MMode/` modules), digests, assumptions, and module inventory.
 - [`../../Netlist/README.md`](../../Netlist/README.md): silicon TCB and the certificate consumed by
   `baochip1xSilicon_kraken_of_cert`.
 - [`../../../../../Rv32/README.md`](../../../../../Rv32/README.md): Milestone 2 RV32IM compiler whose
