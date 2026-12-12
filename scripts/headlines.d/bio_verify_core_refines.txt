@@ -1,0 +1,75 @@
+# Baochip-1x BIO Wave-2 W2-C: Layer L3 Core Refinement (qPicoRv32 ⊑ BioIsa.Step.stepCore, <= std3).
+
+# M1: Pure Decode Evaluators & Full-Domain Decoder Bridge
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_expandRvcMemFn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_decodeStage1Fn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_decodeStage2Fn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_instrTrapFn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_stepDecodeFn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoDecodeAll_eq_direct
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoDecode_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoDecode_legality_iff
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoDecode_isSome_eq_picoIsLegal
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoDecode_ports_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoDecode_op_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoDecode_mul_iff
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoFastMul_mulKindSpec_eq_kraken
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoDecode_nonvacuous_witnesses
+
+# M2: Pure Core Evaluators & Datapath / Device-Register Bridge
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_picoAluFn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_memCombFn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_stepMemIfFn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_wbCombFn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_fsmFetchFn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_fsmLdRs1Fn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_fsmExecMemFn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.evalQFns_stepCpuFsmFn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.qPicoRv32_stepFn_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.qPicoRv32_stepFn_next
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.qPicoRv32_stepFn_out
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.datapath_lui
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.datapath_auipc
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.datapath_jal
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.datapath_jalr
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.datapath_branch
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.datapath_aluImm
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.datapath_shiftImm
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.datapath_aluReg
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.datapath_mul
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.datapath_fence
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.datapath_load
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.datapath_store
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoRegsBioLookup_eq_readBioReg
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoRegsBio_regfifo_rd_eq_bioFifoRdMask
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoRegsBio_quantaRd_eq_bioQuantaRd
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoRegsBio_stalling_for_event_eq_bioEvent
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.picoRegsBio_write_eq_applyDeviceWrite
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDatapathBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.hwWriteStall_eq_checkWriteBlock
+
+# M3: Closed-Loop Multi-Cycle Refinement Shards & End-to-End Composition
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesFetchWb LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.fetchWait_to_ready
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesFetchWb LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.fetchWb_blocked_freeze
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesFetchWb LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.fetchWb_commit
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesFetchWb LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.ldRs1_blocked_freeze
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesFetchWb LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.stepPicoCore_wait_stutter
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.AluRefines LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.alu_spec_refines
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.BranchJumpRefines LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.jal_refines_stepCore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.BranchJumpRefines LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.jalr_refines_stepCore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.BranchJumpRefines LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.branch_refines_stepCore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.MulRefines LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.mul_refines_stepCore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.MemRefines LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.load_refines_stepCore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.MemRefines LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.store_refines_stepCore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.DeviceTrapRefines LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.trapped_refines_stepCore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.DeviceTrapRefines LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.pendingWb_refines_stepCore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.DeviceTrapRefines LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.stalledPureWb_refines_stepCore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.DeviceTrapRefines LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.readBlock_refines_stepCore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.DeviceTrapRefines LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.illegal_refines_stepCore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.qPicoRv32_refines_stepCore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.qPicoRv32_wait_stutter_many
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.qPicoRv32_refines_stepCore_with_waits
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.qPicoRv32_refines_bioCoreSteps
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.qPicoRv32_refines_bioCoreSteps_constEnv
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.qPicoRv32_reset_establishes_rel
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.qPicoRv32_reset_and_run_refines
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.qPicoRv32_refines_stepCore_nonvacuous
