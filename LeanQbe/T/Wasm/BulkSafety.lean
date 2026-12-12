@@ -7,8 +7,6 @@ public import LeanQbe.T.Logic.Arith
 public import LeanQbe.T.LinkLfp
 public import LeanQbe.T.Module
 public import LeanQbe.T.InlineLemmas
-import LeanQbe.T.Logic.BvBits
-meta import LeanQbe.T.Logic.BvBitsTactics
 import LeanQbe.T.Wasm.WasmTactics
 meta import LeanQbe.T.Wasm.WasmTactics
 
@@ -33,7 +31,7 @@ public section
 
 namespace LeanQbe.T.Wasm
 
-open LeanQbe.T LeanQbe.T.LinkScc LeanQbe.T.BvBits
+open LeanQbe.T LeanQbe.T.LinkScc
 open scoped LeanQbe.T.FC
 
 /-! ## Equational `wp` & `Closed` Helpers -/
@@ -125,7 +123,7 @@ theorem WasmCalleeEnvOk.mono_fuel {Γ : Env} {funcs : List WFunc} {types : List 
 
 /-! ## Region Separation & BitVec Arithmetic Helpers -/
 
-theorem region_focus_eq (base : BitVec 64) (len ea k : Nat) (hlen : len ≤ 2 ^ 64)
+private theorem region_focus_eq (base : BitVec 64) (len ea k : Nat) (hlen : len ≤ 2 ^ 64)
     (hbnd : ea + k ≤ len) :
     region base len = (region (base + BitVec.ofNat 64 ea) k ⋆ (region base ea ⋆
       region (base + BitVec.ofNat 64 ea + BitVec.ofNat 64 k) (len - ea - k))) := by
@@ -144,15 +142,15 @@ private theorem region_focus_bytes {base : BitVec 64} {len ea k : Nat} (hlen : l
       region (base + BitVec.ofNat 64 ea + BitVec.ofNat 64 k) (len - ea - k) ⋆ R)) mem := by
   rw [region_focus_eq base len ea k hlen hbnd] at hm; exact sep_cast hm (by ac_rfl)
 
-theorem region_load_w (w : WMemWidth) {base : BitVec 64} {len ea : Nat} (hlen : len ≤ 2 ^ 64)
-    (hbnd : ea + w.bytes ≤ len) {R : Mem 64 → Prop} {mem : Mem 64}
+private theorem region_load_w (w : WMemWidth) {base : BitVec 64} {len ea : Nat}
+    (hlen : len ≤ 2 ^ 64) (hbnd : ea + w.bytes ≤ len) {R : Mem 64 → Prop} {mem : Mem 64}
     (hm : (region base len ⋆ R) mem) :
     ∃ v : Val w.memTy, loadVal mem w.memTy (base + BitVec.ofNat 64 ea) = some v := by
   rcases region_sep_elim (region_focus_bytes hlen hbnd hm) with ⟨bs, hbsLen, hbs⟩
   rw [← toBytes_ofBytes_w w hbsLen] at hbs
   cases w <;> exact ⟨_, loadVal_toBytes_bits (by decide) hbs⟩
 
-theorem region_store_bits {n : Nat} (hn : n = 8 * (Ty.bits n).bytes)
+private theorem region_store_bits {n : Nat} (hn : n = 8 * (Ty.bits n).bytes)
     (hb64 : (Ty.bits n).bytes ≤ 2 ^ 64) {base : BitVec 64} {len ea : Nat} (hlen : len ≤ 2 ^ 64)
     (hbnd : ea + (Ty.bits n).bytes ≤ len) (v : BitVec n)
     (hbytes : ∀ bs : List UInt8, bs.length = (Ty.bits n).bytes →
@@ -167,9 +165,9 @@ theorem region_store_bits {n : Nat} (hn : n = 8 * (Ty.bits n).bytes)
   exact sep_cast (sep_mono (P' := region (base + BitVec.ofNat 64 ea) (Ty.bits n).bytes)
     (fun _ h => ⟨_, Int.toBytes_length _ _, h.symm⟩) hst.2) (by ac_rfl)
 
-theorem region_store_w (w : WMemWidth) {base : BitVec 64} {len ea : Nat} (hlen : len ≤ 2 ^ 64)
-    (hbnd : ea + w.bytes ≤ len) (v : Val w.memTy) {R : Mem 64 → Prop} {mem : Mem 64}
-    (hm : (region base len ⋆ R) mem) :
+private theorem region_store_w (w : WMemWidth) {base : BitVec 64} {len ea : Nat}
+    (hlen : len ≤ 2 ^ 64) (hbnd : ea + w.bytes ≤ len) (v : Val w.memTy) {R : Mem 64 → Prop}
+    {mem : Mem 64} (hm : (region base len ⋆ R) mem) :
     storeOk mem w.memTy (base + BitVec.ofNat 64 ea) ∧
       (region base len ⋆ R) (storeMem mem w.memTy (base + BitVec.ofNat 64 ea) v) :=
   let hb : ∀ bs : List UInt8, bs.length = w.bytes →
@@ -188,13 +186,13 @@ theorem WasmMemInv.focus_len {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 
     (cell64 (vmCtx + 8#64) curLen ⋆ (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 16#64) memCap ⋆
       region memBase memCap.toNat ⋆ R)) mem := sep_cast hm.2 (by ac_rfl)
 
-theorem WasmMemInv.focus_cap {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop}
+private theorem WasmMemInv.focus_cap {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop}
     {mem : Mem 64} (hm : WasmMemInv true vmCtx memBase curLen memCap R mem) :
     (cell64 (vmCtx + 16#64) memCap ⋆ (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) curLen ⋆
       region memBase memCap.toNat ⋆ R)) mem := sep_cast hm.2 (by ac_rfl)
 
-theorem WasmMemInv.focus_region {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop}
-    {mem : Mem 64} (hm : WasmMemInv true vmCtx memBase curLen memCap R mem) :
+private theorem WasmMemInv.focus_region {vmCtx memBase curLen memCap : BitVec 64}
+    {R : Mem 64 → Prop} {mem : Mem 64} (hm : WasmMemInv true vmCtx memBase curLen memCap R mem) :
     (region memBase memCap.toNat ⋆ (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) curLen ⋆
       cell64 (vmCtx + 16#64) memCap ⋆ R)) mem := sep_cast hm.2 (by ac_rfl)
 
@@ -221,7 +219,7 @@ theorem WasmMemInv.store_len {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 
   rcases store_cell64 newLen hm.focus_len with ⟨hsok, h8⟩
   exact ⟨hsok, hle, sep_cast h8 (by ac_rfl)⟩
 
-theorem WasmStateMemInv.focus_auxPtr {hasMem : Bool}
+private theorem WasmStateMemInv.focus_auxPtr {hasMem : Bool}
     {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
     {R : Mem 64 → Prop} {mem : Mem 64}
     (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem) :
@@ -236,7 +234,7 @@ theorem WasmStateMemInv.focus_auxPtr {hasMem : Bool}
   · exact sep_cast hm (by ac_rfl)
   · exact sep_cast hm.2 (by ac_rfl)
 
-theorem WasmStateMemInv.focus_auxRegion {hasMem : Bool}
+private theorem WasmStateMemInv.focus_auxRegion {hasMem : Bool}
     {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
     {R : Mem 64 → Prop} {mem : Mem 64}
     (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem) :
@@ -251,7 +249,7 @@ theorem WasmStateMemInv.focus_auxRegion {hasMem : Bool}
   · exact sep_cast hm (by ac_rfl)
   · exact sep_cast hm.2 (by ac_rfl)
 
-theorem WasmStateMemInv.load_valTy {hasMem : Bool}
+private theorem WasmStateMemInv.load_valTy {hasMem : Bool}
     {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
     (haux : auxBytes ≤ 2 ^ 32) {R : Mem 64 → Prop} {mem : Mem 64}
     (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
@@ -262,7 +260,7 @@ theorem WasmStateMemInv.load_valTy {hasMem : Bool}
   · exact region_load_w .w32 hle hbnd hm.focus_auxRegion
   · exact region_load_w .w64 hle hbnd hm.focus_auxRegion
 
-theorem WasmStateMemInv.store_valTy {hasMem : Bool}
+private theorem WasmStateMemInv.store_valTy {hasMem : Bool}
     {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
     (haux : auxBytes ≤ 2 ^ 32) {R : Mem 64 → Prop} {mem : Mem 64}
     (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
@@ -271,75 +269,104 @@ theorem WasmStateMemInv.store_valTy {hasMem : Bool}
       WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R
         (storeMem mem w.toTy (auxBase + BitVec.ofNat 64 ea) v) := by
   have hle : auxBytes ≤ 2 ^ 64 := Nat.le_trans haux (by decide)
+  have hfoc := hm.focus_auxRegion
+  have finish {m' : Mem 64}
+      (hreg : (region auxBase auxBytes ⋆
+        (if hasMem then cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) curLen ⋆
+          cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
+          cell64 (vmCtx + 24#64) auxBase ⋆ R
+        else cell64 (vmCtx + 24#64) auxBase ⋆ R)) m') :
+      WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R m' := by
+    cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
+      Bool.false_eq_true] at hm hreg ⊢
+    · exact sep_cast hreg (by ac_rfl)
+    · exact ⟨hm.1, sep_cast hreg (by ac_rfl)⟩
   cases w
-  · rcases region_store_w .w32 hle hbnd v hm.focus_auxRegion with ⟨hsok, hreg⟩
-    refine ⟨hsok, ?_⟩
-    cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
-      Bool.false_eq_true] at hm hreg ⊢
-    · exact sep_cast hreg (by ac_rfl)
-    · exact ⟨hm.1, sep_cast hreg (by ac_rfl)⟩
-  · rcases region_store_w .w64 hle hbnd v hm.focus_auxRegion with ⟨hsok, hreg⟩
-    refine ⟨hsok, ?_⟩
-    cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
-      Bool.false_eq_true] at hm hreg ⊢
-    · exact sep_cast hreg (by ac_rfl)
-    · exact ⟨hm.1, sep_cast hreg (by ac_rfl)⟩
+  · rcases region_store_w .w32 hle hbnd v hfoc with ⟨hsok, hreg⟩; exact ⟨hsok, finish hreg⟩
+  · rcases region_store_w .w64 hle hbnd v hfoc with ⟨hsok, hreg⟩; exact ⟨hsok, finish hreg⟩
 
-theorem auxBounds_toNat {idx32 : BitVec 32} {off32 : UInt32} {bytes auxBytes : Nat}
+theorem bv32_toNat_setWidth64 (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+
+theorem bv32_setWidth64_eq_ofNat (x : BitVec 32) :
+    x.setWidth 64 = BitVec.ofNat 64 x.toNat := by
+  apply BitVec.eq_of_toNat_eq
+  rw [bv32_toNat_setWidth64, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+
+private theorem auxBounds_toNat {idx32 : BitVec 32} {off32 : UInt32} {bytes auxBytes : Nat}
     (hb : bytes ≤ 8) (haux : auxBytes ≤ 2 ^ 32)
     (hule : ((idx32.setWidth 64 + BitVec.ofNat 64 (off32.toNat + bytes)).ule
       (BitVec.ofNat 64 auxBytes)) = true) :
     idx32.toNat + off32.toNat + bytes ≤ auxBytes := by
-  let _ := haux
-  have hoff : off32.toNat < 2 ^ 32 := off32.toBitVec.isLt
-  c0_bv_bits
+  rw [BitVec.ule_eq_decide, decide_eq_true_eq, BitVec.toNat_add, bv32_toNat_setWidth64,
+    BitVec.toNat_ofNat, BitVec.toNat_ofNat] at hule
+  have := idx32.isLt; have : off32.toNat < 2 ^ 32 := off32.toNat_lt_size; omega
 
-theorem bv32_toNat_setWidth64 (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by c0_bv_bits
-theorem bv32_setWidth64_eq_ofNat (x : BitVec 32) :
-    x.setWidth 64 = BitVec.ofNat 64 x.toNat := by c0_bv_bits
-theorem bv64_add_noWrap_toNat {a b : BitVec 64} (hle : a.toNat ≤ (a + b).toNat) :
-    (a + b).toNat = a.toNat + b.toNat := by c0_bv_bits
-
-theorem memBounds_end_toNat {idx32 : BitVec 32} {checkEnd : Nat} {memLen : BitVec 64}
+private theorem memBounds_end_toNat {idx32 : BitVec 32} {checkEnd : Nat} {memLen : BitVec 64}
     (hEnd : checkEnd ≤ 2 ^ 32 + 8)
     (hule : (idx32.setWidth 64 + BitVec.ofNat 64 checkEnd).ule memLen = true) :
-    idx32.toNat + checkEnd ≤ memLen.toNat := by c0_bv_bits
+    idx32.toNat + checkEnd ≤ memLen.toNat := by
+  rw [BitVec.ule_eq_decide, decide_eq_true_eq, BitVec.toNat_add, bv32_toNat_setWidth64,
+    BitVec.toNat_ofNat] at hule
+  have := idx32.isLt; omega
 
-theorem u32Add_toNat {a b : BitVec 32} {memLen : BitVec 64}
+private theorem u32Add_toNat {a b : BitVec 32} {memLen : BitVec 64}
     (hule : (a.setWidth 64 + b.setWidth 64).ule memLen = true) :
-    a.toNat + b.toNat ≤ memLen.toNat := by c0_bv_bits
+    a.toNat + b.toNat ≤ memLen.toNat := by
+  rw [BitVec.ule_eq_decide, decide_eq_true_eq, BitVec.toNat_add, bv32_toNat_setWidth64,
+    bv32_toNat_setWidth64] at hule
+  have := a.isLt; have := b.isLt; omega
 
 theorem bv64_sub_ofNat_eq {x : BitVec 64} {k : Nat} (hk : k ≤ x.toNat) (hlt : k < 2 ^ 64) :
-    (x - BitVec.ofNat 64 k).toNat = x.toNat - k := by c0_bv_bits
+    (x - BitVec.ofNat 64 k).toNat = x.toNat - k := by
+  rw [BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  have := x.isLt; omega
 
 theorem bv64_sub_ofNat_lt {x : BitVec 64} {k : Nat} (hk0 : 0 < k) (hk : k ≤ x.toNat)
-    (hlt : k < 2 ^ 64) : (x - BitVec.ofNat 64 k).toNat < x.toNat := by c0_bv_bits
+    (hlt : k < 2 ^ 64) : (x - BitVec.ofNat 64 k).toNat < x.toNat := by
+  rw [bv64_sub_ofNat_eq hk hlt]; omega
 
-theorem bv64_ult_true {x y : BitVec 64} (h : x.ult y = true) : x.toNat < y.toNat := by c0_bv_bits
-theorem bv64_ult_false {x y : BitVec 64} (h : x.ult y = false) : y.toNat ≤ x.toNat := by c0_bv_bits
+theorem bv64_ult_true {x y : BitVec 64} (h : x.ult y = true) : x.toNat < y.toNat := by
+  simpa [BitVec.ult_eq_decide] using h
 
-theorem bv64_sub_one_eq {x : BitVec 64} (hne : x ≠ 0#64) : (x - 1#64).toNat = x.toNat - 1 := by
-  c0_bv_bits
-theorem bv64_sub_one_lt {x : BitVec 64} (hne : x ≠ 0#64) : (x - 1#64).toNat < x.toNat := by
-  c0_bv_bits
+theorem bv64_ult_false {x y : BitVec 64} (h : x.ult y = false) : y.toNat ≤ x.toNat := by
+  have h' : ¬x.toNat < y.toNat := of_decide_eq_false (by rwa [← BitVec.ult_eq_decide])
+  omega
+
+private theorem bv64_pos_of_ne {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
+  Nat.pos_of_ne_zero fun h0 => h (BitVec.eq_of_toNat_eq h0)
+
+theorem bv64_sub_one_eq {x : BitVec 64} (hne : x ≠ 0#64) : (x - 1#64).toNat = x.toNat - 1 :=
+  bv64_sub_ofNat_eq (k := 1) (bv64_pos_of_ne hne) (by decide)
+
+theorem bv64_sub_one_lt {x : BitVec 64} (hne : x ≠ 0#64) : (x - 1#64).toNat < x.toNat :=
+  bv64_sub_ofNat_lt (k := 1) (by decide) (bv64_pos_of_ne hne) (by decide)
+
 theorem vals_wasmAbi (ft : WFuncTy) (vc f : Arg Val T.i64)
     (ca : Tup (Arg Val) (ft.params.map WValTy.toTy)) :
     vals (ts := wasmAbiParams ft) (vc, f, ca) = (vc.val, f.val, vals ca) := rfl
 theorem arg_imm_val {t : Ty} (c : Val t) : (Arg.imm c).val = c := rfl
 theorem arg_var_val {t : Ty} (v : Val t) : (Arg.var v).val = v := rfl
+
 theorem bv64_ofNat_add_eq {a b : Nat} :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by c0_bv_bits
-theorem bv64_add_sub_cancel (x y : BitVec 64) : (x + y) - y = x := by c0_bv_bits
+    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) :=
+  (BitVec.ofNat_add a b).symm
+
+theorem bv64_add_sub_cancel (x y : BitVec 64) : (x + y) - y = x := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_sub, BitVec.toNat_add]
+  have := x.isLt; have := y.isLt; omega
 
 theorem bv64_ptr_add {base : BitVec 64} {a k : Nat} :
     (base + BitVec.ofNat 64 a) + BitVec.ofNat 64 k = base + BitVec.ofNat 64 (a + k) := by
   rw [BitVec.add_assoc, bv64_ofNat_add_eq]
 
-theorem bv64_ptr_sub_ofNat {base : BitVec 64} {a k : Nat} (hk : k ≤ a) (hklt : k < 2 ^ 64) :
+theorem bv64_ptr_sub_ofNat {base : BitVec 64} {a k : Nat} (hk : k ≤ a) (_hklt : k < 2 ^ 64) :
     (base + BitVec.ofNat 64 a) - BitVec.ofNat 64 k = base + BitVec.ofNat 64 (a - k) := by
-  let _ := hklt
-  rw [← show BitVec.ofNat 64 (a - k) + BitVec.ofNat 64 k = BitVec.ofNat 64 a by c0_bv_bits,
-    ← BitVec.add_assoc, bv64_add_sub_cancel]
+  have ha : BitVec.ofNat 64 a = BitVec.ofNat 64 (a - k) + BitVec.ofNat 64 k := by
+    rw [bv64_ofNat_add_eq, Nat.sub_add_cancel hk]
+  rw [ha, ← BitVec.add_assoc, bv64_add_sub_cancel]
 
 theorem bv64_ptr_sub_one {base : BitVec 64} {a : Nat} (ha : 0 < a) :
     (base + BitVec.ofNat 64 a) - 1#64 = base + BitVec.ofNat 64 (a - 1) :=
@@ -348,6 +375,10 @@ theorem bv64_ptr_sub_one {base : BitVec 64} {a : Nat} (ha : 0 < a) :
 private theorem ptr_add_nat {base : BitVec 64} {a k b : Nat} (h : a + k = b) :
     (base + BitVec.ofNat 64 a) + BitVec.ofNat 64 k = base + BitVec.ofNat 64 b := by
   rw [bv64_ptr_add, h]
+
+private theorem ptr_idx32_off (base : BitVec 64) (idx : BitVec 32) (off : Nat) :
+    base + (idx.setWidth 64 + BitVec.ofNat 64 off) = base + BitVec.ofNat 64 (idx.toNat + off) := by
+  rw [bv32_setWidth64_eq_ofNat, ← BitVec.add_assoc, bv64_ptr_add]
 
 /-! ## Trap, VM-Context & Bulk-Memory WP Lemmas -/
 
@@ -370,8 +401,9 @@ theorem wp_mkStatusTrapExpr {Γ : Env} {X : XPost} {hasMem : Bool}
       (mkStatusTrapExpr retTys status remFuel) mem := by
   dsimp only [mkStatusTrapExpr]; rw [wp_ret_]; exact ⟨hs, hf, curLen, hlen, hm⟩
 
-theorem bv32_ofNat64_toNat (x : BitVec 32) : (BitVec.ofNat 64 x.toNat).toNat = x.toNat := by
-  c0_bv_bits
+private theorem bv32_ofNat64_toNat (x : BitVec 32) :
+    (BitVec.ofNat 64 x.toNat).toNat = x.toNat := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
 
 macro "wasm_wp_let" : tactic => `(tactic| (
   first
@@ -423,7 +455,35 @@ theorem wp_wasm_store_w {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
 
 /-! ### `WasmLoopFrame`: Fuel-Metered Countdown Loop Combinators -/
 
-theorem wp_fuel_loop_group {Γ : Env} {retTys : List WValTy} {Q : Post (wasmRetSig retTys)}
+abbrev fuelLoopExpr (retTys : List WValTy) {ts : List Ty}
+    (args0 : Tup (Arg Val) (T.i64 :: T.i64 :: ts))
+    (exitExpr : Val T.i64 → Tup Val ts → Expr Val Cont (wasmRetSig retTys))
+    (stepExpr : Cont (T.i64 :: T.i64 :: ts) → Val T.i64 → Val T.i64 →
+      Tup Val ts → Expr Val Cont (wasmRetSig retTys)) : Expr Val Cont (wasmRetSig retTys) :=
+  .group (sig := [T.i64 :: T.i64 :: ts]) (fun (lLoop, ()) => .cons (fun xs =>
+    .let_ (.mk (.cmp .eq T.i64) (.var xs.2.1, .imm 0#64, ())) fun isDone =>
+    .jnz (.var isDone.1) (exitExpr xs.1 xs.2.2)
+      (.let_ (.mk (.cmp .eq T.i64) (.var xs.1, .imm 0#64, ())) fun outFuel =>
+       .jnz (.var outFuel.1) (mkTrapExpr retTys 2#32 (.var xs.1))
+         (.let_ (.mk (.sub T.i64) (.var xs.1, .imm 1#64, ())) fun fNext =>
+           stepExpr lLoop fNext.1 xs.2.1 xs.2.2))) .nil)
+    (fun (lLoop, ()) => .jump lLoop args0)
+
+abbrev chunkLoopExpr (retTys : List WValTy) {ts : List Ty} (step : BitVec 64)
+    (args0 : Tup (Arg Val) (T.i64 :: T.i64 :: ts))
+    (exitExpr : Val T.i64 → Val T.i64 → Tup Val ts → Expr Val Cont (wasmRetSig retTys))
+    (stepExpr : Cont (T.i64 :: T.i64 :: ts) → Val T.i64 → Val T.i64 →
+      Tup Val ts → Expr Val Cont (wasmRetSig retTys)) : Expr Val Cont (wasmRetSig retTys) :=
+  .group (sig := [T.i64 :: T.i64 :: ts]) (fun (lLoop, ()) => .cons (fun xs =>
+    .let_ (.mk (.cmp .ult T.i64) (.var xs.2.1, .imm step, ())) fun isTail =>
+    .jnz (.var isTail.1) (exitExpr xs.1 xs.2.1 xs.2.2)
+      (.let_ (.mk (.cmp .eq T.i64) (.var xs.1, .imm 0#64, ())) fun outFuel =>
+       .jnz (.var outFuel.1) (mkTrapExpr retTys 2#32 (.var xs.1))
+         (.let_ (.mk (.sub T.i64) (.var xs.1, .imm 1#64, ())) fun fNext =>
+           stepExpr lLoop fNext.1 xs.2.1 xs.2.2))) .nil)
+    (fun (lLoop, ()) => .jump lLoop args0)
+
+private theorem wp_fuel_loop_group {Γ : Env} {retTys : List WValTy} {Q : Post (wasmRetSig retTys)}
     {X : XPost} {ts : List Ty} (Inv : BitVec 64 → BitVec 64 → Tup Val ts → Mem 64 → Prop)
     (args0 : Tup (Arg Val) (T.i64 :: T.i64 :: ts)) (m0 : Mem 64)
     (exitExpr : Val T.i64 → Tup Val ts → Expr Val Cont (wasmRetSig retTys))
@@ -437,14 +497,7 @@ theorem wp_fuel_loop_group {Γ : Env} {retTys : List WValTy} {Q : Post (wasmRetS
       (fHdr - 1#64).toNat < fHdr.toNat → (∀ f' rem' st' m'', rem'.toNat < rem.toNat →
         Inv f' rem' st' m'' → lLoop (f', rem', st') m'') →
       Inv fHdr rem st m' → wp Γ Q X (stepExpr lLoop (fHdr - 1#64) rem st) m') :
-    wp Γ Q X (.group (sig := [T.i64 :: T.i64 :: ts]) (fun (lLoop, ()) => .cons (fun xs =>
-      .let_ (.mk (.cmp .eq T.i64) (.var xs.2.1, .imm 0#64, ())) fun isDone =>
-      .jnz (.var isDone.1) (exitExpr xs.1 xs.2.2)
-        (.let_ (.mk (.cmp .eq T.i64) (.var xs.1, .imm 0#64, ())) fun outFuel =>
-         .jnz (.var outFuel.1) (mkTrapExpr retTys 2#32 (.var xs.1))
-           (.let_ (.mk (.sub T.i64) (.var xs.1, .imm 1#64, ())) fun fNext =>
-             stepExpr lLoop fNext.1 xs.2.1 xs.2.2))) .nil)
-      (fun (lLoop, ()) => .jump lLoop args0)) m0 := by
+    wp Γ Q X (fuelLoopExpr retTys args0 exitExpr stepExpr) m0 := by
   refine wp_loop_group (fun n xs m' => xs.2.1.toNat = n ∧ Inv xs.1 xs.2.1 xs.2.2 m')
     (fun lLoop n xs m' hlLoop ⟨hn, hinv⟩ => ?_) (fun lLoop hlLoop => ?_)
   · rcases xs with ⟨fHdr, rem, st⟩; dsimp only at hn hinv; dsimp only [Blocks.get_here]
@@ -459,7 +512,7 @@ theorem wp_fuel_loop_group {Γ : Env} {retTys : List WValTy} {Q : Post (wasmRetS
   · rw [wp_jump_]; rcases args0 with ⟨a0, a1, ast⟩
     exact hlLoop (vals (ts := T.i64 :: T.i64 :: ts) (a0, a1, ast)).2.1.toNat _ m0 ⟨rfl, hInit⟩
 
-theorem wp_wasm_fuel_loop {Γ : Env} {retTys : List WValTy} {hasMem : Bool}
+private theorem wp_wasm_fuel_loop {Γ : Env} {retTys : List WValTy} {hasMem : Bool}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {R : Mem 64 → Prop} {X : XPost}
     {ts : List Ty} (Inv : BitVec 64 → BitVec 64 → Tup Val ts → Mem 64 → Prop)
     (hlen0 : memLen0.toNat ≤ curLen.toNat)
@@ -478,14 +531,7 @@ theorem wp_wasm_fuel_loop {Γ : Env} {retTys : List WValTy} {hasMem : Bool}
       Inv fHdr rem st m' → wp Γ (WasmPost hasMem vmCtx memBase memLen0 memCap fuel0 retTys R) X
         (stepExpr lLoop (fHdr - 1#64) rem st) m') :
     wp Γ (WasmPost hasMem vmCtx memBase memLen0 memCap fuel0 retTys R) X
-      (.group (sig := [T.i64 :: T.i64 :: ts]) (fun (lLoop, ()) => .cons (fun xs =>
-        .let_ (.mk (.cmp .eq T.i64) (.var xs.2.1, .imm 0#64, ())) fun isDone =>
-        .jnz (.var isDone.1) (exitExpr xs.1 xs.2.2)
-          (.let_ (.mk (.cmp .eq T.i64) (.var xs.1, .imm 0#64, ())) fun outFuel =>
-           .jnz (.var outFuel.1) (mkTrapExpr retTys 2#32 (.var xs.1))
-             (.let_ (.mk (.sub T.i64) (.var xs.1, .imm 1#64, ())) fun fNext =>
-               stepExpr lLoop fNext.1 xs.2.1 xs.2.2))) .nil)
-        (fun (lLoop, ()) => .jump lLoop args0)) m0 :=
+      (fuelLoopExpr retTys args0 exitExpr stepExpr) m0 :=
   wp_fuel_loop_group Inv args0 m0 exitExpr stepExpr hInit hExit
     (fun fHdr _ _ _ _ _ hinv =>
       let ⟨hf, hm⟩ := hSafe _ _ _ _ hinv
@@ -506,14 +552,7 @@ theorem wp_fuel_ult_loop_group {Γ : Env} {retTys : List WValTy} {Q : Post (wasm
       (fHdr - 1#64).toNat < fHdr.toNat → (∀ f' rem' st' m'', rem'.toNat < rem.toNat →
         Inv f' rem' st' m'' → lLoop (f', rem', st') m'') →
       Inv fHdr rem st m' → wp Γ Q X (stepExpr lLoop (fHdr - 1#64) rem st) m') :
-    wp Γ Q X (.group (sig := [T.i64 :: T.i64 :: ts]) (fun (lLoop, ()) => .cons (fun xs =>
-      .let_ (.mk (.cmp .ult T.i64) (.var xs.2.1, .imm step, ())) fun isTail =>
-      .jnz (.var isTail.1) (exitExpr xs.1 xs.2.1 xs.2.2)
-        (.let_ (.mk (.cmp .eq T.i64) (.var xs.1, .imm 0#64, ())) fun outFuel =>
-         .jnz (.var outFuel.1) (mkTrapExpr retTys 2#32 (.var xs.1))
-           (.let_ (.mk (.sub T.i64) (.var xs.1, .imm 1#64, ())) fun fNext =>
-             stepExpr lLoop fNext.1 xs.2.1 xs.2.2))) .nil)
-      (fun (lLoop, ()) => .jump lLoop args0)) m0 := by
+    wp Γ Q X (chunkLoopExpr retTys step args0 exitExpr stepExpr) m0 := by
   refine wp_loop_group (fun n xs m' => xs.2.1.toNat = n ∧ Inv xs.1 xs.2.1 xs.2.2 m')
     (fun lLoop n xs m' hlLoop ⟨hn, hinv⟩ => ?_) (fun lLoop hlLoop => ?_)
   · rcases xs with ⟨fHdr, rem, st⟩; dsimp only at hn hinv; dsimp only [Blocks.get_here]
@@ -527,7 +566,7 @@ theorem wp_fuel_ult_loop_group {Γ : Env} {retTys : List WValTy} {Q : Post (wasm
   · rw [wp_jump_]; rcases args0 with ⟨a0, a1, ast⟩
     exact hlLoop (vals (ts := T.i64 :: T.i64 :: ts) (a0, a1, ast)).2.1.toNat _ m0 ⟨rfl, hInit⟩
 
-theorem wp_wasm_chunk_loop {Γ : Env} {retTys : List WValTy} {hasMem : Bool}
+private theorem wp_wasm_chunk_loop {Γ : Env} {retTys : List WValTy} {hasMem : Bool}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {R : Mem 64 → Prop} {X : XPost}
     {ts : List Ty} (Inv : BitVec 64 → BitVec 64 → Tup Val ts → Mem 64 → Prop)
     (hlen0 : memLen0.toNat ≤ curLen.toNat)
@@ -547,14 +586,7 @@ theorem wp_wasm_chunk_loop {Γ : Env} {retTys : List WValTy} {hasMem : Bool}
       Inv fHdr rem st m' → wp Γ (WasmPost hasMem vmCtx memBase memLen0 memCap fuel0 retTys R) X
         (stepExpr lLoop (fHdr - 1#64) rem st) m') :
     wp Γ (WasmPost hasMem vmCtx memBase memLen0 memCap fuel0 retTys R) X
-      (.group (sig := [T.i64 :: T.i64 :: ts]) (fun (lLoop, ()) => .cons (fun xs =>
-        .let_ (.mk (.cmp .ult T.i64) (.var xs.2.1, .imm step, ())) fun isTail =>
-        .jnz (.var isTail.1) (exitExpr xs.1 xs.2.1 xs.2.2)
-          (.let_ (.mk (.cmp .eq T.i64) (.var xs.1, .imm 0#64, ())) fun outFuel =>
-           .jnz (.var outFuel.1) (mkTrapExpr retTys 2#32 (.var xs.1))
-             (.let_ (.mk (.sub T.i64) (.var xs.1, .imm 1#64, ())) fun fNext =>
-               stepExpr lLoop fNext.1 xs.2.1 xs.2.2))) .nil)
-        (fun (lLoop, ()) => .jump lLoop args0)) m0 :=
+      (chunkLoopExpr retTys step args0 exitExpr stepExpr) m0 :=
   wp_fuel_ult_loop_group Inv step args0 m0 exitExpr stepExpr hInit hExit
     (fun fHdr _ _ _ _ _ hinv =>
       let ⟨hf, hm⟩ := hSafe _ _ _ _ hinv
@@ -574,14 +606,7 @@ theorem wp_exact_fuel_loop {Γ : Env} {retTys : List WValTy}
       (fHdr - 1#64).toNat < fHdr.toNat → (∀ f' rem' st' m'', rem'.toNat < rem.toNat →
         Inv f' rem' st' m'' → lLoop (f', rem', st') m'') →
       Inv fHdr rem st m' → wp Γ Q X (stepExpr lLoop (fHdr - 1#64) rem st) m') :
-    wp Γ Q X (.group (sig := [T.i64 :: T.i64 :: ts]) (fun (lLoop, ()) => .cons (fun xs =>
-      .let_ (.mk (.cmp .eq T.i64) (.var xs.2.1, .imm 0#64, ())) fun isDone =>
-      .jnz (.var isDone.1) (exitExpr xs.1 xs.2.2)
-        (.let_ (.mk (.cmp .eq T.i64) (.var xs.1, .imm 0#64, ())) fun outFuel =>
-         .jnz (.var outFuel.1) (mkTrapExpr retTys 2#32 (.var xs.1))
-           (.let_ (.mk (.sub T.i64) (.var xs.1, .imm 1#64, ())) fun fNext =>
-             stepExpr lLoop fNext.1 xs.2.1 xs.2.2))) .nil)
-      (fun (lLoop, ()) => .jump lLoop args0)) m0 :=
+    wp Γ Q X (fuelLoopExpr retTys args0 exitExpr stepExpr) m0 :=
   wp_fuel_loop_group Inv args0 m0 exitExpr stepExpr hInit hExit
     (fun _ _ _ _ hneR hf0 hinv => False.elim <| hneR <| BitVec.eq_of_toNat_eq <| by
       have hle := hFuelLe _ _ _ _ hinv; rw [hf0] at hle; exact Nat.eq_zero_of_le_zero hle) hStep
@@ -596,8 +621,8 @@ theorem emitLoadMemLen_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [emitLoadMemLen]; wasm_wp_let; rw [wp_load_]
   exact ⟨curLen, hvc ▸ loadVal_cell64 hm.focus_len, hk⟩
 
-theorem emitLoadAuxBase_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {hasMem : Bool}
-    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+private theorem emitLoadAuxBase_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {hasMem : Bool} {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
     {R : Mem 64 → Prop} {mem : Mem 64}
     (vc : Arg Val T.i64) (hvc : vc.val = vmCtx)
     (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
@@ -642,9 +667,7 @@ theorem emitAuxBounds_wp {Γ : Env} {X : XPost} {hasMem : Bool}
       (emitAuxBounds retTys ab f auxBytes idx arg bytes k) mem := by
   dsimp only [emitAuxBounds]; wasm_wp_lets; rw [wp_jnz_]
   refine ⟨fun hin => ?_, fun _ => wp_mkTrapExpr retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm⟩
-  wasm_wp_lets
-  rw [hab, show auxBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
-    auxBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_bits]
+  wasm_wp_lets; rw [hab, ptr_idx32_off]
   exact hk (auxBounds_toNat hb haux hin)
 
 theorem wp_wasm_aux_load {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {hasMem : Bool}
@@ -675,9 +698,7 @@ theorem emitMemAddrUnchecked_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       (k (.var (memBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat)))) mem) :
     wp Γ Q X (emitMemAddrUnchecked mb idx arg k) mem := by
   dsimp only [emitMemAddrUnchecked]; wasm_wp_lets
-  rw [hmb, show memBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
-      memBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_bits]
-  exact hk
+  rw [hmb, ptr_idx32_off]; exact hk
 
 theorem emitMemBounds_wp {Γ : Env} {X : XPost}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {retTys : List WValTy}
@@ -697,9 +718,7 @@ theorem emitMemBounds_wp {Γ : Env} {X : XPost}
   refine wp_join_group (fun _ m' => m' = mem ∧ idx.val.toNat + checkEnd ≤ curLen.toNat)
     (fun _ _ m' ⟨hmEq, hLe⟩ => by
       subst hmEq; dsimp only [Blocks.get_here]; wasm_wp_lets
-      rw [hmb, show memBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
-          memBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_bits]
-      exact hk hLe)
+      rw [hmb, ptr_idx32_off]; exact hk hLe)
     (fun jOk hjOk => ?_)
   wasm_wp_let; rw [wp_jnz_]
   refine ⟨fun hin0 => ?_, fun _ => ?_⟩
@@ -720,9 +739,7 @@ theorem emitMemSize_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   refine ⟨curLen, hvc ▸ loadVal_cell64 hm.focus_len, ?_⟩
   wasm_wp_lets; simp only [show ((16#64 : BitVec 64).toNat % 64) = 16 from rfl] at hk ⊢; exact hk
 
-private theorem bv64_pos_of_ne {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat := by c0_bv_bits
-
-theorem emitMemZeroPage_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem emitMemZeroPage_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}
     (off : Nat) (hbnd : off + 65536 ≤ memCap.toNat) (pagePtr : Arg Val T.i64)
     (hptr : pagePtr.val = memBase + BitVec.ofNat 64 off)
@@ -755,7 +772,7 @@ theorem emitMemZeroPage_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       dsimp only
       rw [hptr, show (65536#64 : BitVec 64).toNat = 65536 from rfl, Nat.sub_self, Nat.add_zero]
 
-theorem emitMemGrowLoop_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
+private theorem emitMemGrowLoop_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}
     (jDone : Cont [T.i64, T.i32]) (pLen newLen f delta64 startPtr : Arg Val T.i64)
     (oldPages32 : Arg Val T.i32) (hf0 : f.val.toNat ≤ fuel0.toNat)
@@ -847,7 +864,7 @@ private def FillLoopInv (vmCtx memBase curLen memCap fVal nVal : BitVec 64)
     st.1 = memBase + BitVec.ofNat 64 (dstOff + (nVal.toNat - rem.toNat)) ∧
     WasmMemInv true vmCtx memBase curLen memCap R m'
 
-theorem emitMemFillTail_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
+private theorem emitMemFillTail_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}
     (jAfter : Cont [T.i64]) (byteVal : Arg Val T.i8) (f n64 dstPtr0 : Arg Val T.i64)
     (hf0 : f.val.toNat ≤ fuel0.toNat) (hlen0 : memLen0.toNat ≤ curLen.toNat)
@@ -878,7 +895,7 @@ theorem emitMemFillTail_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
       exact hRec (fHdr - 1#64) (rem - 1#64) _ m'' (bv64_sub_one_lt hneR)
         ⟨by omega, by omega, ptr_add_nat (k := 1) (by omega), hm''⟩)
 
-theorem emitMemFillLoop_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
+private theorem emitMemFillLoop_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}
     (jAfter : Cont [T.i64]) (byteVal : Arg Val T.i8) (f n64 dstPtr0 : Arg Val T.i64)
     (hf0 : f.val.toNat ≤ fuel0.toNat) (hlen0 : memLen0.toNat ≤ curLen.toNat)
@@ -919,7 +936,7 @@ theorem emitMemFillLoop_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
         (bv64_sub_ofNat_lt (by decide) hRem8 (by decide))
         ⟨by omega, by omega, ptr_add_nat (k := 8) (by omega), hm''⟩
 
-theorem emitBulkFuelCheck_wp {Γ : Env} {X : XPost} {hasMem : Bool}
+private theorem emitBulkFuelCheck_wp {Γ : Env} {X : XPost} {hasMem : Bool}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {retTys : List WValTy}
     {f : Arg Val T.i64} (n64 : Arg Val T.i64)
     (hlen0 : memLen0.toNat ≤ curLen.toNat) {R : Mem 64 → Prop} {mem : Mem 64}
@@ -1025,7 +1042,7 @@ private theorem copy_step_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
             ptr_add_nat (k := w.bytes) (by simp only [↓reduceIte, arg_var_val, hRemSub]; omega),
             hm''⟩
 
-theorem emitMemCopyTail_wp {Γ : Env} {X : XPost} (fwd : Bool) (retTys : List WValTy)
+private theorem emitMemCopyTail_wp {Γ : Env} {X : XPost} (fwd : Bool) (retTys : List WValTy)
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}
     (jAfter : Cont [T.i64]) (f n64 dPtr0 sPtr0 : Arg Val T.i64)
     (hf0 : f.val.toNat ≤ fuel0.toNat) (hlen0 : memLen0.toNat ≤ curLen.toNat) (dOff sOff : Nat)
@@ -1049,7 +1066,7 @@ theorem emitMemCopyTail_wp {Γ : Env} {X : XPost} (fwd : Bool) (retTys : List WV
       copy_step_wp .w8 ⟨by decide, by decide⟩ fwd lLoop fHdr rem st m'
         hdBnd hsBnd (bv64_pos_of_ne hneR) hfLt hRec hinv
 
-theorem emitMemCopyLoop_wp {Γ : Env} {X : XPost} (fwd : Bool) (retTys : List WValTy)
+private theorem emitMemCopyLoop_wp {Γ : Env} {X : XPost} (fwd : Bool) (retTys : List WValTy)
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {R : Mem 64 → Prop} {mem : Mem 64}
     (jAfter : Cont [T.i64]) (f n64 dPtr0 sPtr0 : Arg Val T.i64)
     (hf0 : f.val.toNat ≤ fuel0.toNat) (hlen0 : memLen0.toNat ≤ curLen.toNat) (dOff sOff : Nat)
@@ -1127,7 +1144,7 @@ theorem emitLoadMemLen_callsOk (allowed : List SigEntry) (exits : List Sym) {rs 
     (hk : ∀ ml, (k ml).callsOk allowed exits) :
     (emitLoadMemLen vc k).callsOk allowed exits := hk _
 
-theorem emitLoadAuxBase_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
+private theorem emitLoadAuxBase_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
     (vc : Arg (fun _ => Unit) T.i64)
     (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) rs)
     (hk : ∀ ab, (k ab).callsOk allowed exits) :
@@ -1170,7 +1187,7 @@ theorem emitMemSize_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : L
     (hk : ∀ p, (k p).callsOk allowed exits) :
     (emitMemSize vc k).callsOk allowed exits := hk _
 
-theorem emitMemGrowLoop_callsOk (allowed : List SigEntry) (exits : List Sym)
+private theorem emitMemGrowLoop_callsOk (allowed : List SigEntry) (exits : List Sym)
     (retTys : List WValTy) (jDone : Unit) (pLen newLen : Arg (fun _ => Unit) T.i64)
     (op32 : Arg (fun _ => Unit) T.i32) (f d64 sp : Arg (fun _ => Unit) T.i64) :
     (emitMemGrowLoop retTys jDone pLen newLen op32 f d64 sp).callsOk allowed exits := by
@@ -1188,7 +1205,7 @@ theorem emitMemGrow_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys
   repeat (first | exact trivial | exact hk _ _ |
     exact emitMemGrowLoop_callsOk allowed exits _ _ _ _ _ _ _ _ | apply And.intro)
 
-theorem emitMemFillLoop_callsOk (allowed : List SigEntry) (exits : List Sym)
+private theorem emitMemFillLoop_callsOk (allowed : List SigEntry) (exits : List Sym)
     (retTys : List WValTy) (jAfter : Unit) (bv : Arg (fun _ => Unit) T.i8)
     (f n64 dp0 : Arg (fun _ => Unit) T.i64) :
     (emitMemFillLoop retTys jAfter bv f n64 dp0).callsOk allowed exits := by
@@ -1205,7 +1222,7 @@ theorem emitMemFill_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys
   repeat (first | exact trivial | exact hk _ |
     exact emitMemFillLoop_callsOk allowed exits _ _ _ _ _ _ | apply And.intro)
 
-theorem emitMemCopyLoop_callsOk (allowed : List SigEntry) (exits : List Sym) (fwd : Bool)
+private theorem emitMemCopyLoop_callsOk (allowed : List SigEntry) (exits : List Sym) (fwd : Bool)
     (retTys : List WValTy) (jAfter : Unit) (f n64 dp0 sp0 : Arg (fun _ => Unit) T.i64) :
     (emitMemCopyLoop fwd retTys jAfter f n64 dp0 sp0).callsOk allowed exits := by
   cases fwd <;> (dsimp only [emitMemCopyLoop, emitMemCopyTail, mkTrapExpr, Expr.callsOk,
