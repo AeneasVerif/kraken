@@ -141,9 +141,9 @@ private theorem lowerStep_sim {P : RB64.Prog} {maxDepth : Nat}
     match RB64.step P s with
     | .next s' =>
       s'.stk.length ≤ maxDepth →
-      ∃ k st', LqbReachIn m0 k st st' ∧ StateRel P entryIdx maxDepth m0 s' st'
+      ∃ k st', k ≤ 9 ∧ LqbReachIn m0 k st st' ∧ StateRel P entryIdx maxDepth m0 s' st'
     | .done res m' =>
-      ∃ rc k mem', res = [rc] ∧ MemRel mem' m' ∧
+      ∃ rc k mem', k ≤ 9 ∧ res = [rc] ∧ MemRel mem' m' ∧
         ∀ f, 1 ≤ f → runSteps m0 (k + f) st = .ok (rc.toNat, mem')
     | .trap => True := by
   obtain ⟨srcIdx, fn, fn0, pcOff, hfn, hfnIdx, hgetFn, hlowFn, hrc, hlo, hhi, hpolen,
@@ -174,7 +174,8 @@ private theorem lowerStep_sim {P : RB64.Prog} {maxDepth : Nat}
       obtain ⟨lr', hreach, hregs', hpc', hmem', hstk', hrc'⟩ :=
         lowerOptOp_sim hgetFn hfnSpec.2.2.2.2.1 hinsWf hlowIns (hstpc ▸ hslice) hregs hex
       have hhi' := progClosed_fallthrough hclosed hfn hlo hhi hcodeIns rfl
-      refine ⟨chunk.length, { st with pc := st.pc + chunk.length, regs := lr' }, hreach,
+      refine ⟨chunk.length, { st with pc := st.pc + chunk.length, regs := lr' },
+        lowerOptOp_length_le hlowIns, hreach,
         srcIdx, fn, fn0, pcOff, hfn, hfnIdx, hgetFn, hlowFn, by omega, by omega, by omega,
         hpolen, hcodeAt, ?_, hregs', by rwa [hmem'], by rwa [hstk'],
         by dsimp only; rw [hstk']; exact hdep⟩
@@ -289,9 +290,9 @@ private theorem lowerStep_sim {P : RB64.Prog} {maxDepth : Nat}
             hhi', hpolen, hcodeAt, ?_, hregs, hdst1, hdst0⟩, by rwa [hrc]⟩
           rw [show s.pc + 1 - fn.entry.toNat = (s.pc - fn.entry.toNat) + 1 by omega,
             hnextOff, hcheq, List.length_singleton, hstpc]
-        exact ⟨1, _, LqbReachIn.single hstep, fnIdx.toNat, callee, callee0, cpcOff, hcget, rfl,
-          hgetCallee0, hlowCallee, rfl, Nat.le_refl _, by dsimp only; omega, hcpolen, hccodeAt,
-          by simp [hcpo0], hregs_callee, hmem, hstk', by simp; omega⟩
+        exact ⟨1, _, by decide, LqbReachIn.single hstep, fnIdx.toNat, callee, callee0, cpcOff,
+          hcget, rfl, hgetCallee0, hlowCallee, rfl, Nat.le_refl _, by dsimp only; omega, hcpolen,
+          hccodeAt, by simp [hcpo0], hregs_callee, hmem, hstk', by simp; omega⟩
     · simp only [RB64.Instr.wf, CoreOp.wf, decide_eq_true_eq] at hinsWf
       unfold execIns execCore; dsimp only
       unfold lowerInstr lowerCoreOp at hlowIns
@@ -311,7 +312,7 @@ private theorem lowerStep_sim {P : RB64.Prog} {maxDepth : Nat}
             simp [stepInstr, mkRet, mkInstr0, show opKind opRet = .ret from rfl, hfr_eq,
               Nat.ble_eq.mpr (by omega : resBase.toNat + 1 ≤ fn0.numRegs),
               hregs.2.2 resBase.toNat (by omega), AVM.frameGet]
-          refine ⟨AVM.frameGet s.frame resBase, 0, st.mem, ?_, hmem, fun f hf => ?_⟩
+          refine ⟨AVM.frameGet s.frame resBase, 0, st.mem, by decide, ?_, hmem, fun f hf => ?_⟩
           · simp [hrc, hrc_eq, AVM.readSlice, AVM.frameGet]
           · cases f with
             | zero => omega
@@ -345,9 +346,9 @@ private theorem lowerStep_sim {P : RB64.Prog} {maxDepth : Nat}
               rw [hrc, hrc_eq, hdstEq]
               simpa [AVM.readSlice, AVM.writeSlice, AVM.frameGet, AVM.frameSet] using
                 regsRel_set_slot hcRegs hdstLt (AVM.frameGet s.frame resBase)
-            exact ⟨1, _, LqbReachIn.single hstep, cSrc, cFn, cFn0, cPcOff, hcFn, hcFnIdx, hcGet,
-              hcLow, hcRc, hcLo, hcHi, hcPolen, hcCodeAt, hcPc, hregs', hmem, hcRc ▸ hstkRest,
-              by dsimp only; simp [hstk_eq] at hdep; omega⟩
+            exact ⟨1, _, by decide, LqbReachIn.single hstep, cSrc, cFn, cFn0, cPcOff, hcFn,
+              hcFnIdx, hcGet, hcLow, hcRc, hcLo, hcHi, hcPolen, hcCodeAt, hcPc, hregs', hmem,
+              hcRc ▸ hstkRest, by dsimp only; simp [hstk_eq] at hdep; omega⟩
           · have hrc1F : (fn.retCount.toNat == 1) = false := Bool.eq_false_iff.mpr hrc1
             simp only [hrc1F, Bool.false_eq_true, ↓reduceIte] at hlowIns
             by_cases hrc0 : (fn.retCount.toNat == 0) = true
@@ -379,9 +380,9 @@ private theorem lowerStep_sim {P : RB64.Prog} {maxDepth : Nat}
                 rw [hrc, hrc_eq, hdstEq]
                 simpa [AVM.readSlice, AVM.writeSlice] using
                   regsRel_set_scratch hcRegs (Nat.le_refl _) (v := 0)
-              exact ⟨2, _, s0.trans (LqbReachIn.single hstep), cSrc, cFn, cFn0, cPcOff, hcFn,
-                hcFnIdx, hcGet, hcLow, hcRc, hcLo, hcHi, hcPolen, hcCodeAt, hcPc, hregs', hmem,
-                hcRc ▸ hstkRest, by dsimp only; simp [hstk_eq] at hdep; omega⟩
+              exact ⟨2, _, by decide, s0.trans (LqbReachIn.single hstep), cSrc, cFn, cFn0, cPcOff,
+                hcFn, hcFnIdx, hcGet, hcLow, hcRc, hcLo, hcHi, hcPolen, hcCodeAt, hcPc, hregs',
+                hmem, hcRc ▸ hstkRest, by dsimp only; simp [hstk_eq] at hdep; omega⟩
             · have hrc0F : (fn.retCount.toNat == 0) = false := Bool.eq_false_iff.mpr hrc0
               simp only [hrc0F, Bool.false_eq_true, ↓reduceIte] at hlowIns; cases hlowIns
     · unfold execIns; dsimp only
@@ -394,19 +395,20 @@ private theorem lowerStep_sim {P : RB64.Prog} {maxDepth : Nat}
         exact False.elim (execCore_nonret_ne_done hnoret hex)
       | next s' =>
         intro hdep'
-        obtain ⟨k, lr', mem', pc', hreach, hregs', hmem', hstk', hrc', hpcCase⟩ :=
+        obtain ⟨lr', mem', pc', hreach, hregs', hmem', hstk', hrc', hpcCase⟩ :=
           lowerCoreOp_noncall_sim hgetFn hfnSpec.2.2.2.2.1 hinsWf hlowIns (hstpc ▸ hslice)
             htgt_lt hregs hmem (by cases ci <;> first | trivial | exact hnocall) hex
+        have hcle9 : chunk.length ≤ 9 := Nat.le_trans (lowerCoreOp_length_le hlowIns) (by decide)
         rcases hpcCase with ⟨hpc1, hpc1', hnt⟩ | ⟨hlo', hhi', hpc'⟩
         · have hhi' := progClosed_fallthrough hclosed hfn hlo hhi hcodeIns hnt
-          refine ⟨k, { st with pc := pc', regs := lr', mem := mem' }, hreach,
+          refine ⟨chunk.length, { st with pc := pc', regs := lr', mem := mem' }, hcle9, hreach,
             srcIdx, fn, fn0, pcOff, hfn, hfnIdx, hgetFn, hlowFn, by omega, by omega, by omega,
             hpolen, hcodeAt, ?_, hregs', hmem', by rwa [hstk'],
             by dsimp only; rw [hstk']; exact hdep⟩
           dsimp only
           rw [hpc1', hpc1, show s.pc + 1 - fn.entry.toNat = (s.pc - fn.entry.toNat) + 1 by omega,
             hnextOff, hstpc]
-        · exact ⟨k, { st with pc := pc', regs := lr', mem := mem' }, hreach,
+        · exact ⟨chunk.length, { st with pc := pc', regs := lr', mem := mem' }, hcle9, hreach,
             srcIdx, fn, fn0, pcOff, hfn, hfnIdx, hgetFn, hlowFn, by omega, hlo', hhi',
             hpolen, hcodeAt, hpc', hregs', hmem', by rwa [hstk'],
             by dsimp only; rw [hstk']; exact hdep⟩
@@ -422,7 +424,7 @@ private theorem lowerRun_sim {P : RB64.Prog} {maxDepth : Nat}
       StateRel P entryIdx maxDepth m0 s st →
       RB64DepthBound P maxDepth steps s →
       RB64.run P steps s = .done res m' →
-      ∃ rc k mem', res = [rc] ∧ MemRel mem' m' ∧
+      ∃ rc k mem', k ≤ 9 * steps ∧ res = [rc] ∧ MemRel mem' m' ∧
         ∀ f, 1 ≤ f → runSteps m0 (k + f) st = .ok (rc.toNat, mem') := by
   intro steps
   induction steps with
@@ -436,16 +438,17 @@ private theorem lowerRun_sim {P : RB64.Prog} {maxDepth : Nat}
     | trap => rw [hst] at hrun; cases hrun
     | done r1 m1 =>
       rw [hst] at hrun hstep; cases hrun
-      exact hstep
+      obtain ⟨rc, k, mem', hk, hres, hmem', hrun'⟩ := hstep
+      exact ⟨rc, k, mem', by omega, hres, hmem', hrun'⟩
     | next s' =>
       rw [hst] at hrun hdb hstep
       have hdep' : s'.stk.length ≤ maxDepth := by
         cases n with
         | zero => exact hdb.2
         | succ _ => exact hdb.2.1
-      obtain ⟨k1, st', hreach, hrel'⟩ := hstep hdep'
-      obtain ⟨rc, k2, mem', hres, hmem', hrun'⟩ := ih hrel' hdb.2 hrun
-      refine ⟨rc, k1 + k2, mem', hres, hmem', fun f hf => ?_⟩
+      obtain ⟨k1, st', hk1, hreach, hrel'⟩ := hstep hdep'
+      obtain ⟨rc, k2, mem', hk2, hres, hmem', hrun'⟩ := ih hrel' hdb.2 hrun
+      refine ⟨rc, k1 + k2, mem', by omega, hres, hmem', fun f hf => ?_⟩
       rw [Nat.add_assoc, hreach.runSteps_eq]
       exact hrun' f hf
 
@@ -988,6 +991,91 @@ theorem memRel_outBytes_eq {mem' : List Nat} {m' : Mem 64} {inLen outLen : Nat}
     rw [hnthL, hnthR, hbyte]
     exact (Nat.mod_eq_of_lt outBytes[i].toBitVec.isLt).symm
 
+/-- **Linear-Fuel Depth-Bounded `RB64 -> LQB0` Forward Soundness**: exports the exact linear
+`LQB0` fuel bound (`fuel' ≤ 9 * steps + 1`) directly, without inflating to `2 ^ e`, so callers
+with `9 * steps + 1 < 2 ^ 64` can immediately discharge `CoreVmDom` (`fuel' < u64Mod`). -/
+theorem lowerRB64_sound_bounded_fuel {P : RB64.Prog} {entry : String} {outLen maxDepth : Nat}
+    {m0 : FlatMod0} {inBuf inLen scrLen steps : Nat} {res : List UInt64} {m' : Mem 64}
+    (hlow : lowerRB64 P entry outLen maxDepth = some m0)
+    (hsz : sizedBytesLen? inBuf = some inLen)
+    (hin : inLen ≤ maxBufLen) (harena : inLen + outLen + scrLen ≤ maxArenaLen)
+    (hdb : RB64DepthBound P maxDepth steps
+      (RB64.init P entry (abiArgs6 inLen outLen scrLen)
+        (initArenaMem inBuf inLen outLen scrLen)))
+    (hrun : RB64.run P steps
+      (RB64.init P entry (abiArgs6 inLen outLen scrLen)
+        (initArenaMem inBuf inLen outLen scrLen)) = .done res m') :
+    ∃ rc mem' fuel',
+      fuel' ≤ 9 * steps + 1 ∧
+      res = [rc] ∧
+      MemRel mem' m' ∧
+      runSafeMod0 m0 inBuf scrLen fuel' =
+        .ok (rc.toNat, encodeBytesNat ((mem'.drop inLen).take outLen)) ∧
+      runSafeLqb0 (encodeMod0 m0) inBuf scrLen fuel' =
+        .ok (rc.toNat, encodeBytesNat ((mem'.drop inLen).take outLen)) := by
+  obtain ⟨ei, st0, hwf, hclosed, _, hei_lt, houtEq, _, hfnAll, hinit, hrel0⟩ :=
+    initState_rel hlow hsz hin harena
+  obtain ⟨rc, k, mem', hk, hres, hmem', hsteps⟩ :=
+    lowerRun_sim hwf hclosed hei_lt hfnAll steps hrel0 hdb hrun
+  have hrunK : runSteps m0 (k + 1) st0 = .ok (rc.toNat, mem') := hsteps 1 (Nat.le_refl 1)
+  have hmod : runSafeMod0 m0 inBuf scrLen (k + 1) =
+      .ok (rc.toNat, encodeBytesNat ((mem'.drop inLen).take outLen)) := by
+    unfold runSafeMod0
+    rw [hinit]; dsimp only; rw [hrunK, houtEq]
+  have hlqb : runSafeLqb0 (encodeMod0 m0) inBuf scrLen (k + 1) =
+      .ok (rc.toNat, encodeBytesNat ((mem'.drop inLen).take outLen)) := by
+    unfold runSafeLqb0
+    rw [lowerRB64_roundtrip hlow]
+    exact hmod
+  exact ⟨rc, mem', k + 1, by omega, hres, hmem', hmod, hlqb⟩
+
+/-- **Linear-Fuel Acyclic `RB64 -> LQB0` Soundness**: discharges `RB64DepthBound` statically via
+`callDepthOk` while preserving the exact linear `fuel' ≤ 9 * steps + 1` bound. -/
+theorem lowerRB64_sound_acyclic_fuel {P : RB64.Prog} {entry : String}
+    {entryIdx outLen maxDepth : Nat}
+    {depths : Array Nat} {m0 : FlatMod0} {inBuf inLen scrLen steps : Nat}
+    {res : List UInt64} {m' : Mem 64}
+    (hlow : lowerRB64 P entry outLen maxDepth = some m0)
+    (hfind : P.findFn entry = some entryIdx)
+    (hcok : callDepthOk P entryIdx maxDepth depths = true)
+    (hsz : sizedBytesLen? inBuf = some inLen)
+    (hin : inLen ≤ maxBufLen) (harena : inLen + outLen + scrLen ≤ maxArenaLen)
+    (hrun : RB64.run P steps
+      (RB64.init P entry (abiArgs6 inLen outLen scrLen)
+        (initArenaMem inBuf inLen outLen scrLen)) = .done res m') :
+    ∃ rc mem' fuel',
+      fuel' ≤ 9 * steps + 1 ∧
+      res = [rc] ∧
+      MemRel mem' m' ∧
+      runSafeMod0 m0 inBuf scrLen fuel' =
+        .ok (rc.toNat, encodeBytesNat ((mem'.drop inLen).take outLen)) ∧
+      runSafeLqb0 (encodeMod0 m0) inBuf scrLen fuel' =
+        .ok (rc.toNat, encodeBytesNat ((mem'.drop inLen).take outLen)) := by
+  obtain ⟨ei', _, hwf, hclosed, hfind', _, _, _, _, _, _⟩ := initState_rel hlow hsz hin harena
+  rw [hfind] at hfind'; cases hfind'
+  exact lowerRB64_sound_bounded_fuel hlow hsz hin harena
+    (callDepthOk_implies_bounded hwf hclosed hfind hcok steps) hrun
+
+/-- **Linear-Fuel `CoreVmDom` Discharge for `lowerRB64`**: whenever `RB64.run` terminates in
+`steps` with `9 * steps + 1 < 2 ^ 64`, the compiled `LQB0` module satisfies `CoreVM`'s 64-bit
+fuel domain (`∃ fuel < u64Mod, (runSafeLqb0 ... fuel).isOk = true`). -/
+theorem lowerRB64_coreVmDom_of_acyclic {P : RB64.Prog} {entry : String}
+    {entryIdx outLen maxDepth : Nat} {depths : Array Nat} {m0 : FlatMod0}
+    {inBuf inLen scrLen steps : Nat} {res : List UInt64} {m' : Mem 64}
+    (hlow : lowerRB64 P entry outLen maxDepth = some m0)
+    (hfind : P.findFn entry = some entryIdx)
+    (hcok : callDepthOk P entryIdx maxDepth depths = true)
+    (hsz : sizedBytesLen? inBuf = some inLen)
+    (hin : inLen ≤ maxBufLen) (harena : inLen + outLen + scrLen ≤ maxArenaLen)
+    (hsteps64 : 9 * steps + 1 < u64Mod)
+    (hrun : RB64.run P steps
+      (RB64.init P entry (abiArgs6 inLen outLen scrLen)
+        (initArenaMem inBuf inLen outLen scrLen)) = .done res m') :
+    ∃ fuel, fuel < u64Mod ∧ (runSafeLqb0 (encodeMod0 m0) inBuf scrLen fuel).isOk = true := by
+  obtain ⟨_, _, fuel', hfle, _, _, _, hlqb⟩ :=
+    lowerRB64_sound_acyclic_fuel hlow hfind hcok hsz hin harena hrun
+  exact ⟨fuel', Nat.lt_of_le_of_lt hfle hsteps64, by rw [hlqb]; rfl⟩
+
 /-- **Depth-Bounded `RB64 -> LQB0` Forward Soundness**: if `lowerRB64` succeeds and `RB64.run`
 terminates within `maxDepth` call depth, then `runSafeMod0` and `runSafeLqb0 (encodeMod0 m0)`
 return the exact same `(rc, outBuf)` at some power-of-2 fuel `2 ^ e`. -/
@@ -1011,7 +1099,7 @@ theorem lowerRB64_sound_bounded {P : RB64.Prog} {entry : String} {outLen maxDept
         .ok (rc.toNat, encodeBytesNat ((mem'.drop inLen).take outLen)) := by
   obtain ⟨ei, st0, hwf, hclosed, _, hei_lt, houtEq, _, hfnAll, hinit, hrel0⟩ :=
     initState_rel hlow hsz hin harena
-  obtain ⟨rc, k, mem', hres, hmem', hsteps⟩ :=
+  obtain ⟨rc, k, mem', _, hres, hmem', hsteps⟩ :=
     lowerRun_sim hwf hclosed hei_lt hfnAll steps hrel0 hdb hrun
   obtain ⟨e, he⟩ := exists_pow2_ge k
   have hrunE : runSteps m0 (2 ^ e) st0 = .ok (rc.toNat, mem') := by
@@ -1080,6 +1168,31 @@ theorem compileQbeToLqb0_sound_acyclic {M : LeanQbe.T.Module} {R : RB64.Prog} {g
     lowerRB64_sound_acyclic hlow hfind hcok hsz hin harena hrb
   exact ⟨rc, mem', e, hres, hmem', hlqb⟩
 
+/-- **Linear-Fuel End-to-End `LeanQbe Module -> QbeToRB64 -> Accel.FlatMod0 -> runSafeLqb0`
+Soundness**: avoids power-of-2 inflation and exports exact `fuel'` directly. -/
+theorem compileQbeToLqb0_sound_acyclic_fuel {M : LeanQbe.T.Module} {R : RB64.Prog} {g : Fn}
+    {entryIdx outLen maxDepth : Nat} {depths : Array Nat} {m0 : FlatMod0}
+    {inBuf inLen scrLen fuel : Nat} {args : Tup Val g.as} {res : Tup Val g.rs} {m' : Mem 64}
+    (hcomp : QbeToRB64.compileModule M = .ok R)
+    (hlow : lowerRB64 R g.name outLen maxDepth = some m0)
+    (hfind : R.findFn g.name = some entryIdx)
+    (hcok : callDepthOk R entryIdx maxDepth depths = true)
+    (hg : g ∈ M.fns)
+    (hsz : sizedBytesLen? inBuf = some inLen)
+    (hin : inLen ≤ maxBufLen) (harena : inLen + outLen + scrLen ≤ maxArenaLen)
+    (hargs : encTup args = abiArgs6 inLen outLen scrLen)
+    (hinterp : interpFn M fuel g args (initArenaMem inBuf inLen outLen scrLen) = .ok res m') :
+    ∃ rc mem' fuel',
+      encTup res = [rc] ∧
+      MemRel mem' m' ∧
+      runSafeLqb0 (encodeMod0 m0) inBuf scrLen fuel' =
+        .ok (rc.toNat, encodeBytesNat ((mem'.drop inLen).take outLen)) := by
+  obtain ⟨steps, hrb⟩ := compileModule_sound hcomp hg hinterp
+  rw [hargs] at hrb
+  obtain ⟨rc, mem', fuel', _, hres, hmem', _, hlqb⟩ :=
+    lowerRB64_sound_acyclic_fuel hlow hfind hcok hsz hin harena hrb
+  exact ⟨rc, mem', fuel', hres, hmem', hlqb⟩
+
 /-- **End-to-End `LeanQbe Module -> evalFuelFree` Soundness (Proof-Irrelevant)**:
 composes `compileQbeToLqb0_sound_acyclic` with `EvalFuelFree.evalFuelFree_eq_of_runSafe`,
 yielding exact equality for ANY fuel-termination proof `h`. -/
@@ -1115,8 +1228,12 @@ end
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.lowerRB64_roundtrip
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.callDepthOk_implies_bounded
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.memRel_outBytes_eq
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.lowerRB64_sound_bounded_fuel
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.lowerRB64_sound_acyclic_fuel
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.lowerRB64_coreVmDom_of_acyclic
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.lowerRB64_sound_bounded
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.lowerRB64_sound_acyclic
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.compileQbeToLqb0_sound_acyclic_fuel
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.compileQbeToLqb0_sound_acyclic
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.compileQbeToLqb0_evalFuelFree_acyclic
 

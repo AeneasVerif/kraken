@@ -382,9 +382,7 @@ private theorem lowerOptOp_cmp_sim {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : Flat
       refine ⟨lr', hreach, regsRel_of_cmp hregs (by omega) ?_ (fun i hi hne =>
         hoth i hne (by omega) (by omega))⟩
       rw [hws0]; exact hdst
-    · simp only [hsh0] at hl
-      rw [emitCmp64_signed_eq o d.toNat ns (ns + 1) (ns + 2) (ns + 2) ho6ge ho10] at hl
-      dsimp only at hl
+    · simp only [hsh0, Bool.false_eq_true, ↓reduceIte] at hl
       have hcheq : chunk =
           emitSext ns a.toNat (ns + 2) w.shift.toNat ++
           emitSext (ns + 1) b.toNat (ns + 2) w.shift.toNat ++

@@ -53,10 +53,11 @@ abbrev vmHeaderWords : Nat := 8
 abbrev vmFrameWords : Nat := 260
 abbrev vmFrameBytes : Nat := 2080
 
-/-- Required workspace byte length for `lqb0_exec`: 16-byte result header + contiguous
-`[in | out | scr]` arena + 8-word VM control header + `(maxDepth + 1)` 260-word call frames. -/
+/-- Required workspace byte length for `lqb0_exec`: 16-byte result header + 8-byte-aligned
+contiguous `[in | out | scr]` arena (so `vm_state` is always 8-byte aligned when `work_ptr` is
+8-byte aligned) + 8-word VM control header + `(maxDepth + 1)` 260-word call frames. -/
 def requiredWorkLen (arenaLen maxDepth : Nat) : Nat :=
-  vmResultHdrBytes + arenaLen + 8 * vmHeaderWords + (maxDepth + 1) * vmFrameBytes
+  vmResultHdrBytes + ((arenaLen + 7) / 8) * 8 + 8 * vmHeaderWords + (maxDepth + 1) * vmFrameBytes
 
 /-- Convert a `List UInt8` byte buffer to the pure `List Nat` representation used by `Lqb0`. -/
 def bytesToNats (bs : List UInt8) : List Nat :=

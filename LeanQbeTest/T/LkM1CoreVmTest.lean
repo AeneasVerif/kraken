@@ -184,6 +184,12 @@ private def modBytes (m : FlatMod0) : List UInt8 :=
 #guard execCoreVm (modBytes progCopyXor) sampleInBytes 8 64
     (requiredWorkLen (4 + 4 + 8) 4) == some (lqb0StatusOk, some (4, sampleOutBuf))
 
+-- Non-8-aligned `arena_len = 19` (`4 + 4 + 11`): `vm_state` padded to 8B boundary (`+24`)
+#guard execCoreVm (modBytes progCopyXor) sampleInBytes 11 64
+    (requiredWorkLen (4 + 4 + 11) 4) == some (lqb0StatusOk, some (4, sampleOutBuf))
+#guard execCoreVm (modBytes progCopyXor) sampleInBytes 11 64
+    (requiredWorkLen (4 + 4 + 11) 4 - 1) == some (lqb0StatusWorkTooSmall, none)
+
 -- `sfiWrap progCopyXor` (adds opSfiCheckMem=27 & opSfiCheckDepth=28 before every mem/call)
 #guard execCoreVm (modBytes (sfiWrap progCopyXor)) sampleInBytes 8 128
     (requiredWorkLen (4 + 4 + 8) 4) == some (lqb0StatusOk, some (4, sampleOutBuf))

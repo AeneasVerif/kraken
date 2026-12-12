@@ -27,8 +27,8 @@ open LeanQbe.T.Examples.LeanKernel.Accel
 /-- Shared postcondition for non-call/non-return `CoreOp` simulation. -/
 public abbrev CoreSimPost (m : FlatMod0) (fn : RB64.FnInfo) (pcOff : List Nat)
     (s s' : AVM.State) (st : ExecState) (chunk : List Instr0) (ci : CoreOp) : Prop :=
-  ∃ k lr' mem' pc',
-    LqbReachIn m k st { st with pc := pc', regs := lr', mem := mem' } ∧
+  ∃ lr' mem' pc',
+    LqbReachIn m chunk.length st { st with pc := pc', regs := lr', mem := mem' } ∧
     RegsRel fn.numSlots.toNat s'.frame lr' ∧
     MemRel mem' s'.mem ∧
     s'.stk = s.stk ∧ s'.retCount = s.retCount ∧
@@ -103,7 +103,7 @@ private theorem coreSim_bin1 {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
   have hr1 := reach_bin hfn hi0 hop (by omega) (by omega) (by omega)
   simp only [AVM.frameGet] at hev
   rw [hregs.2.2 a.toNat ha, hregs.2.2 b.toNat hb, u64_toNat_mod, u64_toNat_mod, hev] at hr1
-  exact ⟨1, _, st.mem, st.pc + 1, hr1, regsRel_set_slot hregs hd v, hmem,
+  exact ⟨_, st.mem, st.pc + 1, hr1, regsRel_set_slot hregs hd v, hmem,
     rfl, rfl, .inl ⟨rfl, rfl, hnt⟩⟩
 
 private theorem coreSim_binZw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
@@ -150,7 +150,7 @@ private theorem coreSim_binZw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     (regsRel_set_scratch (regsRel_set_slot hregs hd v) (Nat.le_refl ns) (v := 0xFFFFFFFF))
     hd (v &&& mask32)
   simp only [AVM.frameSet, List.set_set] at hrr
-  exact ⟨3, _, st.mem, st.pc + 3, hreach, hrr, hmem, rfl, rfl,
+  exact ⟨_, st.mem, st.pc + 3, hreach, hrr, hmem, rfl, rfl,
     .inl ⟨rfl, by simp [emitMask32], hnt⟩⟩
 
 private theorem coreSim_binImm {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
@@ -184,7 +184,7 @@ private theorem coreSim_binImm {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     rw [nthNat_setNat_ne _ _ _ _ (by omega), hregs.2.2 a.toNat ha, u64_toNat_mod,
       nthNat_setNat_eq _ _ _ (by omega), u64_toNat_mod, hev]
   rw [hev'] at hr2
-  exact ⟨_, _, st.mem, _, by simpa [List.length_append, Nat.add_assoc] using hr1.trans hr2,
+  exact ⟨_, st.mem, _, by simpa [List.length_append, Nat.add_assoc] using hr1.trans hr2,
     regsRel_set_slot (regsRel_set_scratch hregs (Nat.le_refl _) (v := imm.toNat)) hd v,
     hmem, rfl, rfl, .inl ⟨rfl, rfl, hnt⟩⟩
 
@@ -265,7 +265,7 @@ private theorem coreSim_sllzw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
       (Nat.le_refl ns) (v := (AVM.frameGet s.frame b &&& 31).toNat)) hd vsh)
     (Nat.le_refl ns) (v := 0xFFFFFFFF)) hd (vsh &&& mask32)
   simp only [AVM.frameSet, List.set_set] at hrr
-  exact ⟨5, _, st.mem, st.pc + 5, hreach, hrr, hmem, rfl, rfl,
+  exact ⟨_, st.mem, st.pc + 5, hreach, hrr, hmem, rfl, rfl,
     .inl ⟨rfl, by simp [emitMask32], rfl⟩⟩
 
 private theorem coreSim_srlzw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
@@ -330,7 +330,7 @@ private theorem coreSim_srlzw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
         regs := setNat r2 d.toNat
           (AVM.frameGet s.frame a >>> (AVM.frameGet s.frame b &&& 31)).toNat } := by
     simpa [Nat.add_assoc] using (s1.trans s2).trans s3
-  exact ⟨3, _, st.mem, st.pc + 3, hreach,
+  exact ⟨_, st.mem, st.pc + 3, hreach,
     regsRel_set_slot (regsRel_set_scratch (regsRel_set_scratch hregs (Nat.le_refl ns) (v := 31))
       (Nat.le_refl ns) (v := (AVM.frameGet s.frame b &&& 31).toNat)) hd _,
     hmem, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩
@@ -471,7 +471,7 @@ private theorem coreSim_srazw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     hd vash) (Nat.le_refl ns) (v := 0xFFFFFFFF)) hd
     (evalSrazw (AVM.frameGet s.frame a) (AVM.frameGet s.frame b))
   simp only [AVM.frameSet, List.set_set] at hrr
-  exact ⟨8, _, st.mem, st.pc + 8, hreach, hrr, hmem, rfl, rfl,
+  exact ⟨_, st.mem, st.pc + 8, hreach, hrr, hmem, rfl, rfl,
     .inl ⟨rfl, by simp [emitMask32], rfl⟩⟩
 
 private theorem coreSim_addizw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
@@ -529,7 +529,7 @@ private theorem coreSim_addizw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     (regsRel_set_scratch hregs (Nat.le_refl ns) (v := imm.toNat)) hd vadd)
     (Nat.le_refl ns) (v := 0xFFFFFFFF)) hd (vadd &&& mask32)
   simp only [AVM.frameSet, List.set_set] at hrr
-  exact ⟨ch.length, _, st.mem, st.pc + ch.length, hreach, hrr, hmem,
+  exact ⟨_, st.mem, st.pc + ch.length, hreach, hrr, hmem,
     rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩
 
 private theorem coreSim_sllizw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
@@ -593,7 +593,7 @@ private theorem coreSim_sllizw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     (regsRel_set_scratch hregs (Nat.le_refl ns) (v := amt.toNat % 32)) hd vsh)
     (Nat.le_refl ns) (v := 0xFFFFFFFF)) hd (vsh &&& mask32)
   simp only [AVM.frameSet, List.set_set] at hrr
-  exact ⟨4, _, st.mem, st.pc + 4, hreach, hrr, hmem, rfl, rfl,
+  exact ⟨_, st.mem, st.pc + 4, hreach, hrr, hmem, rfl, rfl,
     .inl ⟨rfl, by simp [emitMask32], rfl⟩⟩
 
 private theorem coreSim_sraiw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
@@ -669,7 +669,7 @@ private theorem coreSim_sraiw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     rw [← hshU]; change ashr64 va32.toNat shU.toNat = _
     rw [ashr64_eq_evalSra64, evalSra64, evalSraiw, hsh_and]
   rw [hv3] at s3
-  exact ⟨4, _, st.mem, st.pc + 4, by simpa [Nat.add_assoc] using ((s0.trans s1).trans s2).trans s3,
+  exact ⟨_, st.mem, st.pc + 4, by simpa [Nat.add_assoc] using ((s0.trans s1).trans s2).trans s3,
     regsRel_set_slot (regsRel_set_scratch (regsRel_set_scratch
       (regsRel_set_scratch hregs (Nat.le_refl ns) (v := 32))
       (by omega : ns ≤ ns + 1) (v := va32.toNat))
@@ -737,7 +737,7 @@ private theorem coreSim_sext {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     rw [← hshU]; change ashr64 vsh.toNat sh.toUInt64.toNat = _
     rw [ashr64_eq_evalSra64, evalSra64, sext64, hsh_and]
   rw [hv2] at s2
-  exact ⟨3, _, st.mem, st.pc + 3, by simpa [Nat.add_assoc] using (s0.trans s1).trans s2,
+  exact ⟨_, st.mem, st.pc + 3, by simpa [Nat.add_assoc] using (s0.trans s1).trans s2,
     regsRel_set_slot (regsRel_set_scratch (regsRel_set_scratch hregs (Nat.le_refl ns)
       (v := sh.toNat)) (by omega : ns ≤ ns + 1) (v := vsh.toNat)) hd _,
     hmem, rfl, rfl, .inl ⟨rfl, rfl, hnt⟩⟩
@@ -900,7 +900,7 @@ private theorem coreSim_select {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
       (Nat.le_refl ns) (v := msk.toNat))
       (by omega : ns ≤ ns + 1) (v := xab.toNat))
       (by omega : ns ≤ ns + 1) (v := (xab &&& msk).toNat)) hd resU
-  exact ⟨7, _, st.mem, st.pc + 7, hreach, hrr, hmem, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩
+  exact ⟨_, st.mem, st.pc + 7, hreach, hrr, hmem, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩
 
 private theorem coreSim_beqz {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     {pcOff : List Nat} {s : AVM.State} {st : ExecState} {c : Slot} {tgt : UInt32}
@@ -953,10 +953,10 @@ private theorem coreSim_beqz {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     (Nat.le_refl ns) (v := if cond then 1 else 0)
   cases hcond : cond
   · simp only [hcond, Bool.false_eq_true, ↓reduceIte, Nat.beq_eq] at s2
-    exact ⟨3, r2, st.mem, st.pc + 3, by simpa [Nat.add_assoc] using (s0.trans s1).trans s2,
+    exact ⟨r2, st.mem, st.pc + 3, by simpa [Nat.add_assoc] using (s0.trans s1).trans s2,
       hrr, hmem, rfl, rfl, .inl ⟨by simp [cond] at hcond; simp [hcond], rfl, rfl⟩⟩
   · simp only [hcond, ↓reduceIte] at s2
-    exact ⟨3, r2, st.mem, mapTgt tgt, by simpa [Nat.add_assoc] using (s0.trans s1).trans s2,
+    exact ⟨r2, st.mem, mapTgt tgt, by simpa [Nat.add_assoc] using (s0.trans s1).trans s2,
       hrr, hmem, rfl, rfl, .inr ⟨by simp [cond] at hcond; simp [hcond, htlo],
         by simp [cond] at hcond; simp [hcond, hthi],
         by simp [cond] at hcond; simp [hcond, mapTgt]⟩⟩
@@ -1001,10 +1001,10 @@ private theorem coreSim_br_pos {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
   have hrr := regsRel_set_scratch hregs (Nat.le_refl ns) (v := if cond then 1 else 0)
   cases hcond : cond
   · simp only [hcond, Bool.false_eq_true, ↓reduceIte, Nat.beq_eq] at s1 ⊢
-    exact ⟨2, r1, st.mem, st.pc + 2, by simpa [Nat.add_assoc] using s0.trans s1,
+    exact ⟨r1, st.mem, st.pc + 2, by simpa [Nat.add_assoc] using s0.trans s1,
       hrr, hmem, rfl, rfl, .inl ⟨rfl, rfl, hnt⟩⟩
   · simp only [hcond, ↓reduceIte] at s1 ⊢
-    exact ⟨2, r1, st.mem, mapTgt tgt, by simpa [Nat.add_assoc] using s0.trans s1,
+    exact ⟨r1, st.mem, mapTgt tgt, by simpa [Nat.add_assoc] using s0.trans s1,
       hrr, hmem, rfl, rfl, .inr ⟨htlo, hthi, rfl⟩⟩
 
 private theorem coreSim_br_neg {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
@@ -1073,11 +1073,11 @@ private theorem coreSim_br_neg {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     (Nat.le_refl ns) (v := if !cond then 1 else 0)
   cases hcond : cond
   · simp only [hcond, Bool.not_false, ↓reduceIte] at s3 ⊢
-    exact ⟨4, r3, st.mem, mapTgt tgt,
+    exact ⟨r3, st.mem, mapTgt tgt,
       by simpa [Nat.add_assoc] using ((s0.trans s1).trans s2).trans s3,
       hrr, hmem, rfl, rfl, .inr ⟨htlo, hthi, rfl⟩⟩
   · simp only [hcond, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Nat.beq_eq] at s3 ⊢
-    exact ⟨4, r3, st.mem, st.pc + 4,
+    exact ⟨r3, st.mem, st.pc + 4,
       by simpa [Nat.add_assoc] using ((s0.trans s1).trans s2).trans s3,
       hrr, hmem, rfl, rfl, .inl ⟨rfl, rfl, hnt⟩⟩
 
@@ -1121,7 +1121,7 @@ private theorem coreSim_shifti64 {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn
       nthNat_setNat_eq _ _ _ (by omega),
       Nat.mod_eq_of_lt (by unfold u64Mod; omega : amt.toNat % 64 < u64Mod), hev]
   rw [hev'] at s2
-  exact ⟨2, _, st.mem, st.pc + 2, by simpa [Nat.add_assoc] using s1.trans s2,
+  exact ⟨_, st.mem, st.pc + 2, by simpa [Nat.add_assoc] using s1.trans s2,
     regsRel_set_slot (regsRel_set_scratch hregs (Nat.le_refl ns) (v := amt.toNat % 64)) hd v,
     hmem, rfl, rfl, .inl ⟨rfl, rfl, hnt⟩⟩
 
@@ -1146,7 +1146,7 @@ private theorem coreSim_load {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
   obtain ⟨lr', hreach, hlrlen, hdst, hoth⟩ :=
     reach_load_disp hfn hop hbw hbw_pos hbw_le hmask hslice (by omega) (by omega)
       (by omega) (by omega) hrlen hmem (hregs.2.2 b.toNat hb) hld
-  refine ⟨_, lr', st.mem, _, hreach,
+  refine ⟨lr', st.mem, _, hreach,
     ⟨by simp [AVM.frameSet, hregs.1], by omega, fun i hi => ?_⟩,
     hmem, rfl, rfl, .inl ⟨rfl, rfl, hnt⟩⟩
   by_cases hid : i = d.toNat
@@ -1177,7 +1177,7 @@ private theorem coreSim_store {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     reach_store_disp hfn hop hbw hbw_pos hbw_le hslice (by omega) (by omega)
       (by omega) (by omega) (by omega) hrlen hmem
       (hregs.2.2 v.toNat hv) (hregs.2.2 b.toNat hb) hst
-  exact ⟨_, lr', _, _, hreach,
+  exact ⟨lr', _, _, hreach,
     ⟨hregs.1, by omega, fun i hi => by rw [hoth i (by omega)]; exact hregs.2.2 i hi⟩,
     hmem', rfl, rfl, .inl ⟨rfl, rfl, hnt⟩⟩
 
@@ -1227,7 +1227,7 @@ private theorem coreSim_not {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     change ((AVM.frameGet s.frame a).toNat ^^^ RB64.mask64.toNat) % u64Mod = _
     rw [← UInt64.toNat_xor, u64_toNat_mod]
   rw [hev] at s2
-  exact ⟨3, _, st.mem, st.pc + 3, by simpa [hff, Nat.add_assoc] using s1.trans s2,
+  exact ⟨_, st.mem, st.pc + 3, by simpa [hff, Nat.add_assoc] using s1.trans s2,
     regsRel_set_slot (regsRel_set_scratch hregs (Nat.le_refl ns) (v := RB64.mask64.toNat)) hd _,
     hmem, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩
 
@@ -1268,7 +1268,7 @@ private theorem coreSim_zextw {m : FlatMod0} {fn : RB64.FnInfo} {fn0 : FlatFn0}
     change ((AVM.frameGet s.frame a).toNat &&& mask32.toNat) % u64Mod = _
     rw [← UInt64.toNat_and, u64_toNat_mod]
   rw [hev] at s2
-  exact ⟨2, _, st.mem, st.pc + 2, by simpa [Nat.add_assoc] using s1.trans s2,
+  exact ⟨_, st.mem, st.pc + 2, by simpa [Nat.add_assoc] using s1.trans s2,
     regsRel_set_slot (regsRel_set_scratch hregs (Nat.le_refl ns) (v := 0xFFFFFFFF)) hd _,
     hmem, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩
 
@@ -1444,13 +1444,13 @@ public theorem lowerCoreOp_noncall_sim {P : RB64.Prog} {entryIdx : Nat} {m : Fla
       simpa using hslice 0 (by simp)
     have s1 := reach_mov hfn hi0 (by omega) (by omega)
     rw [hregs.2.2 a.toNat hwf.2, u64_toNat_mod] at s1
-    exact ⟨1, _, st.mem, st.pc + 1, s1, regsRel_set_slot hregs hwf.1 _,
+    exact ⟨_, st.mem, st.pc + 1, s1, regsRel_set_slot hregs hwf.1 _,
       hmem, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩
   | movi d imm =>
     simp only [CoreOp.wf, decide_eq_true_eq] at hwf
     simp only [execCore, AVM.StepResult.next.injEq] at hexec; subst hexec; cases hl
     have s1 := reach_emitConst64 (dst := d.toNat) (v := imm) hfn hslice (by omega) hrlen
-    exact ⟨_, _, st.mem, _, s1, regsRel_set_slot hregs hwf imm,
+    exact ⟨_, st.mem, _, s1, regsRel_set_slot hregs hwf imm,
       hmem, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩
   | neg d a =>
     simp only [CoreOp.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf
@@ -1470,7 +1470,7 @@ public theorem lowerCoreOp_noncall_sim {P : RB64.Prog} {entryIdx : Nat} {m : Fla
         hregs.2.2 a.toNat hwf.2, u64_toNat_mod]
       exact sub64_eq_u64 0 _
     rw [hev] at s2
-    exact ⟨2, _, st.mem, st.pc + 2, by simpa [Nat.add_assoc] using s1.trans s2,
+    exact ⟨_, st.mem, st.pc + 2, by simpa [Nat.add_assoc] using s1.trans s2,
       regsRel_set_slot (regsRel_set_scratch hregs (Nat.le_refl ns) (v := 0)) hwf.1 _,
       hmem, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩
   | not d a =>
@@ -1590,7 +1590,7 @@ public theorem lowerCoreOp_noncall_sim {P : RB64.Prog} {entryIdx : Nat} {m : Fla
       rw [step_single_instr hfn hi0]
       simp [stepInstr, mkJmp, mkInstr0, show opKind opJmp = .jmp from rfl,
         Nat.ble_eq.mpr (show mapTgt tgt + 1 ≤ fn0.code.length by dsimp [mapTgt]; omega)]
-    exact ⟨1, st.regs, st.mem, mapTgt tgt, LqbReachIn.single s1, hregs, hmem,
+    exact ⟨st.regs, st.mem, mapTgt tgt, LqbReachIn.single s1, hregs, hmem,
       rfl, rfl, .inr ⟨hwf.1, hwf.2, rfl⟩⟩
   | bnez c tgt =>
     simp only [CoreOp.wf, FastInterp.tgtInRange, Bool.and_eq_true, decide_eq_true_eq] at hwf
@@ -1603,11 +1603,11 @@ public theorem lowerCoreOp_noncall_sim {P : RB64.Prog} {entryIdx : Nat} {m : Fla
     by_cases hcz : AVM.frameGet s.frame c = 0
     · have hcz' : s.frame.getD c.toNat 0 = 0 := hcz
       simp only [hcz', UInt64.toNat_zero, Nat.beq_eq, ↓reduceIte] at s1
-      exact ⟨1, st.regs, st.mem, st.pc + 1, s1, hregs, hmem, rfl, rfl,
+      exact ⟨st.regs, st.mem, st.pc + 1, s1, hregs, hmem, rfl, rfl,
         .inl ⟨by simp [hcz], rfl, rfl⟩⟩
     · have hbf : Nat.beq (s.frame.getD c.toNat 0).toNat 0 = false := u64_ne_zero_beq_false hcz
       simp only [hbf, Bool.false_eq_true, ↓reduceIte] at s1
-      exact ⟨1, st.regs, st.mem, mapTgt tgt, s1, hregs, hmem, rfl, rfl,
+      exact ⟨st.regs, st.mem, mapTgt tgt, s1, hregs, hmem, rfl, rfl,
         .inr ⟨by simp [hcz, htlo], by simp [hcz, hthi], by simp [hcz, mapTgt]⟩⟩
   | beqz c tgt =>
     simp only [CoreOp.wf, FastInterp.tgtInRange, Bool.and_eq_true, decide_eq_true_eq] at hwf

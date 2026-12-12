@@ -17,8 +17,11 @@ Constructive `WordLoopMem`-style fuel search over `2 ^ e` + proof irrelevance:
 - Fuel monotonicity (`runSteps_mono`, `runSafeMod0_mono`, `runSafeLqb0_mono`).
 - `evalFuelFree_irrel`: kernel-definitional proof irrelevance (`rfl`).
 - `evalFuelFree_eq_of_runSafe`: for ANY `e` and ANY proof `h` (even classical), if
-  `runSafeLqb0 prog inBuf scrLen (2 ^ e) = .ok res`, then `evalFuelFree prog inBuf scrLen h = res`
-  (preserving `Kernel_0`'s conversion relation `Kernel_accel ⊆ Kernel_0`).
+  `runSafeLqb0 prog inBuf scrLen (2 ^ e) = .ok res`, then `evalFuelFree prog inBuf scrLen h = res`.
+  Note: because `fuelAcc` is an opaque `theorem` (`thmInfo`) passed to `Acc.rec`, upstream Lean 4
+  `Kernel_0` reduces `runSafeLqb0` (not `evalFuelFree`) definitionally by `rfl`; kernel
+  acceleration targeting literal `Kernel_accel ⊆ Kernel_0` hooks `runSafeLqb0` and composes
+  propositionally with `evalFuelFree_eq_of_runSafe`.
 -/
 
 set_option autoImplicit false

@@ -289,6 +289,7 @@ end
 #assert_std3 sfiWrap_wp_iff
 #assert_std3 sfiWrap_preserves_ok_lqb0
 #assert_std3 sfiWrap_evalFuelFree_eq
+#assert_std3 encodableMod_sfiWrap_of_headroom
 #assert_std3 moduleOk_execUnchecked_eq_safe
 #assert_std3 sfiWrap_execUnchecked_eq_safe
 #assert_std3 soundOutcome_det

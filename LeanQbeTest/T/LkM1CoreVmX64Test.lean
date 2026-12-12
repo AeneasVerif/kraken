@@ -289,6 +289,7 @@ private theorem coreVmX64_std3_bundle : True :=
   let _ := @coreVmX64_copyXor_eq
   True.intro
 
+set_option maxHeartbeats 4000000 in
 #assert_std3 coreVmX64_std3_bundle
 
 end LeanQbeTest.T.LkM1CoreVmX64Test

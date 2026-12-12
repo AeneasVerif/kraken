@@ -368,10 +368,11 @@ u64 lqb0_exec(const u8 *mod_ptr, u64 mod_len, const u8 *in_ptr, u64 in_len,
   if (scr_len > 268435456ULL) { return 1ULL; }
   u64 arena_len = in_len + out_len + scr_len;
   if (arena_len > 268435456ULL) { return 1ULL; }
-  u64 need_work = 16ULL + arena_len + 64ULL + (max_depth + 1ULL) * 2080ULL;
+  u64 arena_aligned = ((arena_len + 7ULL) >> 3ULL) << 3ULL;
+  u64 need_work = 16ULL + arena_aligned + 64ULL + (max_depth + 1ULL) * 2080ULL;
   if (work_len < need_work) { return 3ULL; }
   u8 *arena_ptr = work_ptr + 16ULL;
-  u64 *vm_state = (u64 *)(work_ptr + 16ULL + arena_len);
+  u64 *vm_state = (u64 *)(work_ptr + 16ULL + arena_aligned);
   lqb0_copy_bytes(arena_ptr, in_ptr, in_len);
   lqb0_zero_bytes(arena_ptr + in_len, out_len + scr_len);
   u64 hdr0 = lqb0_load_le(mod_ptr, 16ULL, 8ULL);
