@@ -1624,6 +1624,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.StageRegs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Adapter
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.AdapterCrossbarBridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.AdapterCrossbarBridgeStep
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Arbiter
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Cdc
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcRd

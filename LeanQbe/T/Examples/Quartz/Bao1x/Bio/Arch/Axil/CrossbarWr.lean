@@ -55,7 +55,10 @@ fabricated gate-level netlist (`bio_netlist_redacted.v`):
    `sWCtl.w_select_valid_reg = 0 && sWCtl.w_drop_reg = 0`, silently dropping `W2`
    (`qCrossbarWr_wready_ungated_erratum`).
 Baochip-1x BIO is immune to both because `/prv_axil` (`picorv32_axi_adapter`) is
-single-outstanding (`CrossbarWrConservation.qCrossbarWr_single_outstanding_immune`).
+single-outstanding (`CrossbarWrConservation.qCrossbarWr_single_outstanding_immune`, discharged in
+closed loop by `AdapterCrossbarBridge.qAdapterCrossbar_discharges_single_outstanding_immunity`).
+Both erratum witnesses below are concrete multi-cycle traces proved reachable from
+`crossbarWrResetState`.
 -/
 
 set_option autoImplicit false
@@ -2184,75 +2187,300 @@ theorem qCrossbarWr_req_rsp_conservation_trace (inputs : Nat → CrossbarWrIn)
         omega
   exact ⟨(hInv t).2.2.2.1, (hInv t).2.2.2.2.2.2⟩
 
-/-- **Explicit Fabricated Silicon Erratum Witness (R95 P0-10, `axil_crossbar_wr.v:357`)**:
-When `sFifo` holds a synthetic `DECERR` head (`fifo_rd_valid_reg = 1, fifo_rd_decerr_reg = 1,
-fifo_rd_select_reg = 0`) and `sReg.m_axil_bready_reg = 1`, fabricated silicon `qCrossbarWr`
-spuriously asserts `out.m0.bready = 1`, popping `m0.fifo` (`fifo_rd_ptr_reg : 0 → 1`) and
-consuming `m0.b` even as `sReg` latches the synthetic `DECERR`. -/
+/-- **Reachable-From-Reset Fabricated Silicon Erratum Witness (R95 P0-10,
+`axil_crossbar_wr.v:357`, `<= std3`)**:
+Starting directly from `crossbarWrResetState` with `s.bready = 1` on EVERY cycle, issuing 3
+pipelined writes — mapped `AW1`/`W1` (`0x4000_0000` → `m0`), unmapped `AW2`/`W2` (`0x2000_0000`
+→ `DECERR`, retaining `m_select_reg = 0`), and mapped `AW3`/`W3` (`0x4000_0000` → `m0`) —
+reaches cycle `12` with `sFifo` holding `AW2`'s synthetic `DECERR` head (`fifo_rd_valid_reg = 1,
+fifo_rd_decerr_reg = 1, fifo_rd_select_reg = 0`) while `m0.fifo` still holds `AW3`
+(`wr_ptr = 2, rd_ptr = 1`). When `m0` responds to `AW3` on cycle `12`, fabricated silicon
+`qCrossbarWr` spuriously asserts `out.m0.bready = 1` and pops `m0.fifo`
+(`fifo_rd_ptr_reg : 1 → 2`) even as `sReg` latches `AW2`'s synthetic `DECERR`. -/
 theorem qCrossbarWr_decerr_bready_erratum :
-    let st : CrossbarWrState :=
-      { crossbarWrResetState with
-        sFifo := { slaveRespFifoResetState with
-                   fifo_rd_valid_reg := 1#1, fifo_rd_decerr_reg := 1#1,
-                   fifo_rd_select_reg := 0#1 }
-      , sReg  := { crossbarWrResetState.sReg with m_axil_bready_reg := 1#1 }
-      , m0    := { crossbarWrMasterResetState with
-                   fifo := { masterFifoResetState with fifo_wr_ptr_reg := 1#6 } } }
-    let inp : CrossbarWrIn :=
+    let mkIn (awv : BitVec 1) (addr : BitVec 32) (wv m0bv : BitVec 1) : CrossbarWrIn :=
       { rst := 0#1
-      , s  := { aw := { addr := 0#32, prot := 0#3, valid := 0#1 }
-              , w  := { data := 0#32, strb := 0#4, valid := 0#1 }, bready := 1#1 }
-      , m0 := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 1#1 } }
-      , m1 := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } } }
-    let res := qCrossbarWr.stepFn st.toQ inp.toQ
-    let nxt := CrossbarWrState.ofQ res.1
-    let out := CrossbarWrOut.ofQ res.2
-    out.m0.bready = 1#1 ∧
-    nxt.m0.fifo.fifo_rd_ptr_reg = 1#6 ∧
-    nxt.sReg.s_axil_bvalid_reg = 1#1 ∧
-    nxt.sReg.s_axil_bresp_reg = axilRespDecerr := by
-  intro st inp res nxt out
-  have hS := qCrossbarWr_step_eq st inp
-  have h1 : nxt = (crossbarWrStepSpec st inp).1 := congrArg Prod.fst hS
-  have h2 : out = (crossbarWrStepSpec st inp).2 := congrArg Prod.snd hS
-  rw [h1, h2]
-  refine ⟨rfl, rfl, rfl, rfl⟩
+      , s   := { aw := { addr := addr, prot := 0#3, valid := awv }
+               , w  := { data := 0x11111111#32, strb := 0xF#4, valid := wv }, bready := 1#1 }
+      , m0  := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := m0bv } }
+      , m1  := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } } }
+    let inputs : Nat → CrossbarWrIn := fun k =>
+      if k ≤ 3 then mkIn 1#1 0x40000000#32 1#1 0#1
+      else if k ≤ 6 then mkIn 1#1 0x20000000#32 1#1 0#1
+      else if k ≤ 9 then mkIn 1#1 0x40000000#32 1#1 0#1
+      else if k == 10 then mkIn 1#1 0x40000000#32 1#1 1#1
+      else if k == 11 then mkIn 0#1 0#32 0#1 0#1
+      else if k == 12 then mkIn 0#1 0#32 0#1 1#1
+      else mkIn 0#1 0#32 0#1 0#1
+    let stAt (k : Nat) := CrossbarWrState.ofQ
+      (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
+    let outAt (k : Nat) := CrossbarWrOut.ofQ
+      (qCrossbarWr.outAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
+    (stAt 12).sFifo.fifo_rd_valid_reg = 1#1 ∧
+    (stAt 12).sFifo.fifo_rd_decerr_reg = 1#1 ∧
+    (stAt 12).m0.fifo.fifo_wr_ptr_reg = 2#6 ∧
+    (stAt 12).m0.fifo.fifo_rd_ptr_reg = 1#6 ∧
+    (outAt 12).m0.bready = 1#1 ∧
+    (stAt 13).m0.fifo.fifo_rd_ptr_reg = 2#6 ∧
+    (stAt 13).sReg.s_axil_bvalid_reg = 1#1 ∧
+    (stAt 13).sReg.s_axil_bresp_reg = axilRespDecerr := by
+  intro mkIn inputs stAt outAt
+  let v0 : QVec (BitVec 1) 32 := QVec.replicate 32 0#1
+  let vD1 := v0.modify 1 (fun _ => 1#1)
+  let mkM (wr rd : BitVec 6) (g wv wn ar av : BitVec 1) (aa : BitVec 32)
+      (wmv : BitVec 1) (wd : BitVec 32) (ws : BitVec 4) : CrossbarWrMasterState :=
+    { fifo := { fifo_wr_ptr_reg := wr, fifo_rd_ptr_reg := rd, fifo_half_full_reg := 0#1 }
+    , wCtl := { w_select_reg := 0#1, w_select_valid_reg := wv, w_select_new_reg := wn }
+    , arb  := { grant_reg := g, grant_valid_reg := g, grant_encoded_reg := 0#1 }
+    , reg  :=
+        { aw := { s_axil_aready_reg := ar, m_axil_aaddr_reg := aa,
+                  m_axil_aprot_reg := 0#3, m_axil_avalid_reg := av }
+        , w  := { s_axil_wready_reg := 1#1, m_axil_wdata_reg := wd, m_axil_wstrb_reg := ws,
+                  m_axil_wvalid_reg := wmv, temp_m_axil_wdata_reg := 0#32,
+                  temp_m_axil_wstrb_reg := 0#4, temp_m_axil_wvalid_reg := 0#1 } } }
+  let mkS (st ardy av dec wcv rcv : BitVec 1)
+      (wr rd : BitVec 6) (rdec rv : BitVec 1) (vd : QVec (BitVec 1) 32)
+      (swd swv bm bv : BitVec 1) (br : BitVec 2)
+      (m0 m1 : CrossbarWrMasterState) : CrossbarWrState :=
+    { sAddr := { state_reg := st, s_axil_aready_reg := ardy, m_select_reg := 0#1,
+                 m_axil_avalid_reg := av, m_decerr_reg := dec,
+                 m_wc_valid_reg := wcv, m_rc_valid_reg := rcv }
+    , sFifo := { fifo_wr_ptr_reg := wr, fifo_rd_ptr_reg := rd, fifo_select := v0,
+                 fifo_decerr := vd, fifo_rd_select_reg := 0#1, fifo_rd_decerr_reg := rdec,
+                 fifo_rd_valid_reg := rv, fifo_half_full_reg := 0#1 }
+    , sWCtl := { w_select_reg := 0#1, w_drop_reg := swd, w_select_valid_reg := swv }
+    , sReg  := { m_axil_bready_reg := bm, s_axil_bresp_reg := br, s_axil_bvalid_reg := bv }
+    , m0 := m0, m1 := m1 }
+  have hG :
+      ((0#6 - 0#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((0#6 - 0#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((1#6 - 0#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((1#6 - 0#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((1#6 - 1#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((1#6 - 1#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((2#6 - 0#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((2#6 - 0#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((2#6 - 1#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((2#6 - 1#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((3#6 - 1#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((3#6 - 1#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((3#6 - 2#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((3#6 - 2#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((0#6 : BitVec 6).extractLsb' 0 5).toNat = 0 ∧
+      ((1#6 : BitVec 6).extractLsb' 0 5).toNat = 1 ∧
+      ((2#6 : BitVec 6).extractLsb' 0 5).toNat = 2 ∧
+      inPeriWindow 0x40000000#32 = true ∧ inMemWindow 0x40000000#32 = false ∧
+      inPeriWindow 0x20000000#32 = false ∧ inMemWindow 0x20000000#32 = false ∧
+      inPeriWindow 0#32 = false ∧ inMemWindow 0#32 = false := by decide
+  have hMod0 : v0.modify 0 (fun _ => 0#1) = v0 := rfl
+  have hMod2 : vD1.modify 2 (fun _ => 0#1) = vD1 := rfl
+  let exp : Nat → CrossbarWrState
+    | 0  => crossbarWrResetState
+    | 1  => mkS 1#1 0#1 1#1 0#1 1#1 1#1 0#6 0#6 0#1 0#1 v0 0#1 0#1 1#1 0#1 0#2
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0#32 0#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0#32 0#4)
+    | 2  => mkS 1#1 0#1 1#1 0#1 0#1 0#1 1#6 0#6 0#1 0#1 v0 0#1 1#1 1#1 0#1 0#2
+              (mkM 0#6 0#6 1#1 0#1 1#1 1#1 0#1 0x40000000#32 0#1 0x11111111#32 0xF#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#1 0x11111111#32 0xF#4)
+    | 3  => mkS 0#1 1#1 0#1 0#1 0#1 0#1 1#6 1#6 0#1 1#1 v0 0#1 1#1 1#1 0#1 0#2
+              (mkM 1#6 0#6 0#1 1#1 0#1 0#1 1#1 0x40000000#32 0#1 0x11111111#32 0xF#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#1 0x11111111#32 0xF#4)
+    | 4  => mkS 0#1 0#1 0#1 0#1 0#1 0#1 1#6 1#6 0#1 1#1 v0 0#1 0#1 1#1 0#1 0#2
+              (mkM 1#6 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 1#1 0x11111111#32 0xF#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#1 0x11111111#32 0xF#4)
+    | 5  => mkS 1#1 0#1 0#1 1#1 1#1 1#1 1#6 1#6 0#1 1#1 v0 0#1 0#1 1#1 0#1 0#2
+              (mkM 1#6 0#6 0#1 0#1 1#1 1#1 0#1 0x20000000#32 0#1 0x11111111#32 0xF#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0x20000000#32 0#1 0x11111111#32 0xF#4)
+    | 6  => mkS 0#1 1#1 0#1 1#1 0#1 0#1 2#6 1#6 0#1 1#1 vD1 1#1 1#1 1#1 0#1 0#2
+              (mkM 1#6 0#6 0#1 0#1 1#1 1#1 0#1 0x20000000#32 0#1 0x11111111#32 0xF#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0x20000000#32 0#1 0x11111111#32 0xF#4)
+    | 7  => mkS 0#1 0#1 0#1 1#1 0#1 0#1 2#6 1#6 0#1 1#1 vD1 0#1 0#1 1#1 0#1 0#2
+              (mkM 1#6 0#6 0#1 0#1 1#1 1#1 0#1 0x20000000#32 0#1 0x11111111#32 0xF#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0x20000000#32 0#1 0x11111111#32 0xF#4)
+    | 8  => mkS 1#1 0#1 1#1 0#1 1#1 1#1 2#6 1#6 0#1 1#1 vD1 0#1 0#1 1#1 0#1 0#2
+              (mkM 1#6 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#1 0x11111111#32 0xF#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#1 0x11111111#32 0xF#4)
+    | 9  => mkS 1#1 0#1 1#1 0#1 0#1 0#1 3#6 1#6 0#1 1#1 vD1 0#1 1#1 1#1 0#1 0#2
+              (mkM 1#6 0#6 1#1 0#1 1#1 1#1 0#1 0x40000000#32 0#1 0x11111111#32 0xF#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#1 0x11111111#32 0xF#4)
+    | 10 => mkS 0#1 1#1 0#1 0#1 0#1 0#1 3#6 1#6 0#1 1#1 vD1 0#1 1#1 1#1 0#1 0#2
+              (mkM 2#6 0#6 0#1 1#1 0#1 0#1 1#1 0x40000000#32 0#1 0x11111111#32 0xF#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#1 0x11111111#32 0xF#4)
+    | 11 => mkS 0#1 0#1 0#1 0#1 0#1 0#1 3#6 2#6 1#1 1#1 vD1 0#1 0#1 0#1 1#1 0#2
+              (mkM 2#6 1#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 1#1 0x11111111#32 0xF#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#1 0x11111111#32 0xF#4)
+    | 12 => mkS 0#1 0#1 0#1 0#1 0#1 0#1 3#6 2#6 1#1 1#1 vD1 0#1 0#1 1#1 0#1 0#2
+              (mkM 2#6 1#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0x11111111#32 0xF#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0x11111111#32 0xF#4)
+    | _  => mkS 0#1 0#1 0#1 0#1 0#1 0#1 3#6 3#6 0#1 1#1 vD1 0#1 0#1 0#1 1#1 axilRespDecerr
+              (mkM 2#6 2#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0x11111111#32 0xF#4)
+              (mkM 0#6 0#6 0#1 0#1 1#1 1#1 0#1 0#32 0#1 0x11111111#32 0xF#4)
+  have hRun : ∀ k ≤ 13, crossbarWrRun crossbarWrResetState inputs k = exp k := by
+    intro k hk
+    induction k with
+    | zero => rfl
+    | succ m ih =>
+      have hm : m < 13 := Nat.lt_of_succ_le hk
+      change (crossbarWrStepSpec (crossbarWrRun crossbarWrResetState inputs m) (inputs m)).1 = _
+      rw [ih (Nat.le_of_lt hm)]
+      match m, hm with
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _
+      | 6, _ | 7, _ | 8, _ | 9, _ | 10, _ | 11, _ | 12, _ =>
+        dsimp only [crossbarWrStepSpec, crossbarWrMasterSpec, crossbarAddrWrSpec,
+          slaveRespFifoSpec, masterFifoSpec, arbiter1StepSpec, addrSimpleSliceSpec,
+          bSimpleSliceSpec, wSkidSliceSpec, crossbarWrResetState, crossbarWrMasterResetState,
+          wrMasterWResetState, slaveRespFifoResetState, masterFifoResetState,
+          exp, inputs, mkIn, mkS, mkM]
+        simp only [hG, hMod0, hMod2]; rfl
+  have hSt : ∀ k, stAt k = crossbarWrRun crossbarWrResetState inputs k :=
+    fun k => qCrossbarWr_stateAt_eq_run crossbarWrResetState inputs k
+  have hOut12 : outAt 12 =
+      (crossbarWrStepSpec (crossbarWrRun crossbarWrResetState inputs 12) (inputs 12)).2 := by
+    have hToQ : (crossbarWrRun crossbarWrResetState inputs 12).toQ =
+        qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) 12 := by
+      rw [← hSt 12, CrossbarWrState.toQ_ofQ]
+    have hS := congrArg Prod.snd
+      (qCrossbarWr_step_eq (crossbarWrRun crossbarWrResetState inputs 12) (inputs 12))
+    dsimp only at hS
+    change CrossbarWrOut.ofQ (qCrossbarWr.outAt _ _ 12) = _
+    simp only [qseq_outAt_eq]
+    rw [← hToQ, hS]
+  rw [hSt 12, hSt 13, hOut12, hRun 12 (by decide), hRun 13 (by decide)]
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **Explicit Fabricated Silicon Erratum Witness (R95 P0-11, `axil_crossbar_wr.v:339`)**:
-When `sWCtl = (sel=0, drop=0, valid=0)` while `m0.wCtl = (sel=0, valid=1, new=0)` and
-`m0.reg.w.s_axil_wready_reg = 1` (reachable after an unmapped `AW1` with delayed `W1` + pipelined
-mapped `AW2`), fabricated silicon `qCrossbarWr` asserts `out.s.wready = 1` while forwarding
-`wvalid = 0` to BOTH masters — silently dropping `s.w` (`0x22222222`) and leaving
-`m0.wCtl.w_select_valid_reg = 1` stuck waiting for the dropped beat. -/
+/-- **Reachable-From-Reset Fabricated Silicon Erratum Witness (R95 P0-11,
+`axil_crossbar_wr.v:339`, `<= std3`)**:
+Starting directly from `crossbarWrResetState`, issuing an unmapped `AW1` (`0x2000_0000`) with
+delayed `W1` followed by a pipelined mapped `AW2` (`0x4000_0000` → `m0`) reaches cycle `6` with
+`sWCtl = (sel=0, drop=0, valid=0)` while `m0.wCtl = (sel=0, valid=1, new=0)` and
+`m0.reg.w.s_axil_wready_reg = 1`. When `W2` (`0x22222222`) arrives on cycle `6`, fabricated
+silicon `qCrossbarWr` spuriously asserts `out.s.wready = 1` while forwarding `wvalid = 0` to
+BOTH masters — silently dropping `W2` and leaving `m0.wCtl.w_select_valid_reg = 1` stuck waiting
+for the dropped beat. -/
 theorem qCrossbarWr_wready_ungated_erratum :
-    let st : CrossbarWrState :=
-      { crossbarWrResetState with
-        sWCtl := { w_select_reg := 0#1, w_drop_reg := 0#1, w_select_valid_reg := 0#1 }
-      , m0    := { crossbarWrMasterResetState with
-                   wCtl := { w_select_reg := 0#1, w_select_valid_reg := 1#1,
-                             w_select_new_reg := 0#1 }
-                 , reg  := { aw := crossbarWrMasterResetState.reg.aw
-                           , w  := { crossbarWrMasterResetState.reg.w with
-                                     s_axil_wready_reg := 1#1 } } } }
-    let inp : CrossbarWrIn :=
+    let mkIn (awv : BitVec 1) (addr : BitVec 32) (wv : BitVec 1) (wdata : BitVec 32) :
+        CrossbarWrIn :=
       { rst := 0#1
-      , s  := { aw := { addr := 0#32, prot := 0#3, valid := 0#1 }
-              , w  := { data := 0x22222222#32, strb := 0xF#4, valid := 1#1 }, bready := 1#1 }
-      , m0 := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } }
-      , m1 := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } } }
-    let res := qCrossbarWr.stepFn st.toQ inp.toQ
-    let nxt := CrossbarWrState.ofQ res.1
-    let out := CrossbarWrOut.ofQ res.2
-    out.s.wready = 1#1 ∧
-    nxt.m0.reg.w.m_axil_wvalid_reg = 0#1 ∧
-    nxt.m1.reg.w.m_axil_wvalid_reg = 0#1 ∧
-    nxt.m0.wCtl.w_select_valid_reg = 1#1 := by
-  intro st inp res nxt out
-  have hS := qCrossbarWr_step_eq st inp
-  have h1 : nxt = (crossbarWrStepSpec st inp).1 := congrArg Prod.fst hS
-  have h2 : out = (crossbarWrStepSpec st inp).2 := congrArg Prod.snd hS
-  rw [h1, h2]
-  refine ⟨rfl, rfl, rfl, rfl⟩
+      , s   := { aw := { addr := addr, prot := 0#3, valid := awv }
+               , w  := { data := wdata, strb := 0xF#4, valid := wv }, bready := 1#1 }
+      , m0  := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } }
+      , m1  := { awready := 1#1, wready := 1#1, b := { resp := 0#2, valid := 0#1 } } }
+    let inputs : Nat → CrossbarWrIn := fun k =>
+      if k ≤ 2 then mkIn 1#1 0x20000000#32 0#1 0#32
+      else if k ≤ 4 then mkIn 1#1 0x40000000#32 0#1 0#32
+      else if k == 5 then mkIn 1#1 0x40000000#32 1#1 0x11111111#32
+      else if k == 6 then mkIn 1#1 0x40000000#32 1#1 0x22222222#32
+      else mkIn 0#1 0#32 0#1 0#32
+    let stAt (k : Nat) := CrossbarWrState.ofQ
+      (qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
+    let outAt (k : Nat) := CrossbarWrOut.ofQ
+      (qCrossbarWr.outAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) k)
+    (stAt 6).sWCtl.w_select_valid_reg = 0#1 ∧
+    (stAt 6).sWCtl.w_drop_reg = 0#1 ∧
+    (stAt 6).m0.wCtl.w_select_valid_reg = 1#1 ∧
+    (outAt 6).s.wready = 1#1 ∧
+    (stAt 7).m0.reg.w.m_axil_wvalid_reg = 0#1 ∧
+    (stAt 7).m1.reg.w.m_axil_wvalid_reg = 0#1 ∧
+    (stAt 7).m0.wCtl.w_select_valid_reg = 1#1 := by
+  intro mkIn inputs stAt outAt
+  let v0 : QVec (BitVec 1) 32 := QVec.replicate 32 0#1
+  let vD0 := v0.modify 0 (fun _ => 1#1)
+  let mkM (wr : BitVec 6) (g wv wn ar av : BitVec 1) (aa wd : BitVec 32) (ws : BitVec 4) :
+      CrossbarWrMasterState :=
+    { fifo := { fifo_wr_ptr_reg := wr, fifo_rd_ptr_reg := 0#6, fifo_half_full_reg := 0#1 }
+    , wCtl := { w_select_reg := 0#1, w_select_valid_reg := wv, w_select_new_reg := wn }
+    , arb  := { grant_reg := g, grant_valid_reg := g, grant_encoded_reg := 0#1 }
+    , reg  :=
+        { aw := { s_axil_aready_reg := ar, m_axil_aaddr_reg := aa,
+                  m_axil_aprot_reg := 0#3, m_axil_avalid_reg := av }
+        , w  := { s_axil_wready_reg := 1#1, m_axil_wdata_reg := wd, m_axil_wstrb_reg := ws,
+                  m_axil_wvalid_reg := 0#1, temp_m_axil_wdata_reg := 0#32,
+                  temp_m_axil_wstrb_reg := 0#4, temp_m_axil_wvalid_reg := 0#1 } } }
+  let mkS (st ardy av dec wcv rcv : BitVec 1)
+      (wr rd : BitVec 6) (rdec rv : BitVec 1) (vd : QVec (BitVec 1) 32)
+      (swd swv bm bv : BitVec 1) (br : BitVec 2)
+      (m0 m1 : CrossbarWrMasterState) : CrossbarWrState :=
+    { sAddr := { state_reg := st, s_axil_aready_reg := ardy, m_select_reg := 0#1,
+                 m_axil_avalid_reg := av, m_decerr_reg := dec,
+                 m_wc_valid_reg := wcv, m_rc_valid_reg := rcv }
+    , sFifo := { fifo_wr_ptr_reg := wr, fifo_rd_ptr_reg := rd, fifo_select := v0,
+                 fifo_decerr := vd, fifo_rd_select_reg := 0#1, fifo_rd_decerr_reg := rdec,
+                 fifo_rd_valid_reg := rv, fifo_half_full_reg := 0#1 }
+    , sWCtl := { w_select_reg := 0#1, w_drop_reg := swd, w_select_valid_reg := swv }
+    , sReg  := { m_axil_bready_reg := bm, s_axil_bresp_reg := br, s_axil_bvalid_reg := bv }
+    , m0 := m0, m1 := m1 }
+  have hG :
+      ((0#6 - 0#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((0#6 - 0#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((1#6 - 0#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((1#6 - 0#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((1#6 - 1#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((1#6 - 1#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((2#6 - 1#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((2#6 - 1#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((2#6 - 2#6 : BitVec 6).extractLsb' 5 1 = 0#1) ∧
+      ((2#6 - 2#6 : BitVec 6).extractLsb' 4 1 = 0#1) ∧
+      ((0#6 : BitVec 6).extractLsb' 0 5).toNat = 0 ∧
+      ((1#6 : BitVec 6).extractLsb' 0 5).toNat = 1 ∧
+      inPeriWindow 0x40000000#32 = true ∧ inMemWindow 0x40000000#32 = false ∧
+      inPeriWindow 0x20000000#32 = false ∧ inMemWindow 0x20000000#32 = false := by decide
+  have hMod0 : v0.modify 0 (fun _ => 0#1) = v0 := rfl
+  have hMod1 : v0.modify 1 (fun _ => 0#1) = v0 := rfl
+  have hModD1 : vD0.modify 1 (fun _ => 0#1) = vD0 := rfl
+  let exp : Nat → CrossbarWrState
+    | 0 => crossbarWrResetState
+    | 1 => mkS 1#1 0#1 0#1 1#1 1#1 1#1 0#6 0#6 0#1 0#1 v0 0#1 0#1 1#1 0#1 0#2
+             (mkM 0#6 0#1 0#1 1#1 1#1 0#1 0#32 0#32 0#4)
+             (mkM 0#6 0#1 0#1 1#1 1#1 0#1 0#32 0#32 0#4)
+    | 2 => mkS 0#1 1#1 0#1 1#1 0#1 0#1 1#6 0#6 0#1 0#1 vD0 1#1 1#1 1#1 0#1 0#2
+             (mkM 0#6 0#1 0#1 1#1 1#1 0#1 0x20000000#32 0#32 0xF#4)
+             (mkM 0#6 0#1 0#1 1#1 1#1 0#1 0x20000000#32 0#32 0xF#4)
+    | 3 => mkS 0#1 0#1 0#1 1#1 0#1 0#1 1#6 1#6 1#1 1#1 vD0 1#1 1#1 1#1 0#1 0#2
+             (mkM 0#6 0#1 0#1 1#1 1#1 0#1 0x20000000#32 0#32 0xF#4)
+             (mkM 0#6 0#1 0#1 1#1 1#1 0#1 0x20000000#32 0#32 0xF#4)
+    | 4 => mkS 1#1 0#1 1#1 0#1 1#1 1#1 1#6 1#6 1#1 0#1 vD0 1#1 1#1 0#1 1#1 axilRespDecerr
+             (mkM 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#32 0xF#4)
+             (mkM 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#32 0xF#4)
+    | 5 => mkS 1#1 0#1 1#1 0#1 1#1 0#1 2#6 1#6 1#1 0#1 vD0 1#1 1#1 1#1 0#1 axilRespDecerr
+             (mkM 0#6 1#1 0#1 1#1 1#1 0#1 0x40000000#32 0#32 0xF#4)
+             (mkM 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0#32 0xF#4)
+    | 6 => mkS 1#1 0#1 0#1 0#1 1#1 0#1 2#6 2#6 0#1 1#1 vD0 0#1 0#1 1#1 0#1 axilRespDecerr
+             (mkM 1#6 0#1 1#1 0#1 0#1 1#1 0x40000000#32 0x11111111#32 0xF#4)
+             (mkM 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0x11111111#32 0xF#4)
+    | _ => mkS 0#1 1#1 0#1 0#1 0#1 0#1 2#6 2#6 0#1 1#1 vD0 0#1 1#1 1#1 0#1 0#2
+             (mkM 1#6 0#1 1#1 1#1 1#1 0#1 0x40000000#32 0x22222222#32 0xF#4)
+             (mkM 0#6 0#1 0#1 1#1 1#1 0#1 0x40000000#32 0x22222222#32 0xF#4)
+  have hRun : ∀ k ≤ 7, crossbarWrRun crossbarWrResetState inputs k = exp k := by
+    intro k hk
+    induction k with
+    | zero => rfl
+    | succ m ih =>
+      have hm : m < 7 := Nat.lt_of_succ_le hk
+      change (crossbarWrStepSpec (crossbarWrRun crossbarWrResetState inputs m) (inputs m)).1 = _
+      rw [ih (Nat.le_of_lt hm)]
+      match m, hm with
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ =>
+        dsimp only [crossbarWrStepSpec, crossbarWrMasterSpec, crossbarAddrWrSpec,
+          slaveRespFifoSpec, masterFifoSpec, arbiter1StepSpec, addrSimpleSliceSpec,
+          bSimpleSliceSpec, wSkidSliceSpec, crossbarWrResetState, crossbarWrMasterResetState,
+          wrMasterWResetState, slaveRespFifoResetState, masterFifoResetState,
+          exp, inputs, mkIn, mkS, mkM]
+        simp only [hG, hMod0, hMod1, hModD1]; rfl
+  have hSt : ∀ k, stAt k = crossbarWrRun crossbarWrResetState inputs k :=
+    fun k => qCrossbarWr_stateAt_eq_run crossbarWrResetState inputs k
+  have hOut6 : outAt 6 =
+      (crossbarWrStepSpec (crossbarWrRun crossbarWrResetState inputs 6) (inputs 6)).2 := by
+    have hToQ : (crossbarWrRun crossbarWrResetState inputs 6).toQ =
+        qCrossbarWr.stateAt crossbarWrResetState.toQ (fun i => (inputs i).toQ) 6 := by
+      rw [← hSt 6, CrossbarWrState.toQ_ofQ]
+    have hS := congrArg Prod.snd
+      (qCrossbarWr_step_eq (crossbarWrRun crossbarWrResetState inputs 6) (inputs 6))
+    dsimp only at hS
+    change CrossbarWrOut.ofQ (qCrossbarWr.outAt _ _ 6) = _
+    simp only [qseq_outAt_eq]
+    rw [← hToQ, hS]
+  rw [hSt 6, hSt 7, hOut6, hRun 6 (by decide), hRun 7 (by decide)]
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end
 

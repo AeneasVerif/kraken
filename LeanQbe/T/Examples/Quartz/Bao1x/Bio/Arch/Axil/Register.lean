@@ -34,10 +34,10 @@ In the fabricated netlist for `axil_register_rd_32_32_4_0_2` (`s_ifaces_0__reg_i
 `s_axil_rdata_reg`, and `s_axil_rresp_reg` high under the parent clock gate
 (`m_axil_rready_reg || s_axil_rready`). Consequently:
 - Whenever `¬(m_axil_rready_reg = 1 ∧ s_axil_rvalid_reg = 1 ∧ s_axil_rready = 0)` — in
-  particular whenever `s_axil_rready = 1` during active read responses, as maintained by
-  `picorv32_axi_adapter` — `qAxilRegRdS` is **bit-for-bit identical** to the clean skid buffer
-  `qAxilRegRdSClean` (`USE_ECO = 0`) and satisfies full AXI4-Lite valid/ready stability and
-  exact 1-in/1-out transfer conservation.
+  particular whenever `s_axil_rvalid_reg = 1 → s_axil_rready = 1`, as maintained by
+  `picorv32_axi_adapter` in closed loop with `/axil_demux` — `qAxilRegRdS` is **bit-for-bit
+  identical** to the clean skid buffer `qAxilRegRdSClean` (`USE_ECO = 0`) and satisfies full
+  AXI4-Lite valid/ready stability and exact 1-in/1-out transfer conservation.
 - Under simultaneous backpressure (`m_axil_rready_reg = 1 ∧ s_axil_rvalid_reg = 1 ∧
   s_axil_rready = 0`), ECO #13 zeroes `s_axil_rdata_reg`/`s_axil_rresp_reg` and overwrites
   `s_axil_rvalid_reg` with `m_axil_rvalid` (proven explicitly in `qAxilRegRdS_eco13_hazard`).
@@ -1188,8 +1188,8 @@ theorem qAxilRegRdSClean_trace_fifo_conservation (inputs : Nat → AxilRegRdIn)
 
 /-- Multi-cycle FIFO conservation for silicon `qAxilRegRdS` (`R` skid slice, `USE_ECO = 1`) over
 arbitrary input sequences avoiding the ECO #13 simultaneous backpressure condition
-`m_axil_rready_reg = 1 ∧ s_axil_rvalid_reg = 1 ∧ s_axil_rready = 0` (e.g. whenever `s.rready = 1`,
-as held by `picorv32_axi_adapter`). -/
+`m_axil_rready_reg = 1 ∧ s_axil_rvalid_reg = 1 ∧ s_axil_rready = 0` (e.g. whenever
+`s_axil_rvalid_reg = 1 → s.rready = 1`, as maintained by `picorv32_axi_adapter`). -/
 theorem qAxilRegRdS_trace_fifo_conservation_safe (inputs : Nat → AxilRegRdIn)
     (hNoRst : ∀ k, (inputs k).rst = 0#1)
     (hNoEco : ∀ k,
