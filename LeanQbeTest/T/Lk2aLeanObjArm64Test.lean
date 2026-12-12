@@ -30,9 +30,9 @@ Strictly arch-isolated leaf test (`0` x86-64 / `Kraken.X64` imports, `0` `public
    MT `0xFFFFFFFF <-> 0xFFFFFFFE`, ST overflow freeze `LK_RC_STUCK_ST = 0x80010000u`, persistent
    `m_rc = 0` no-op), `lk_is_exclusive` vs `lk_is_exclusive_obj` on scalars, and `LkSArray` `0x7F`
    mask (`obs.rc = 0x345DB#64`).
-2. `lk2aBridgeUnit` (`20`-fn `lk2aBridgeNativeMod`): `2^63 - 1` scalar & `2^63` heap `LkMpz` bridge
-   to `LeanNat`, allocation-free aliasing-safe `lk_nat_beq`/`lk_nat_ble`, `RbMap`, and
-   `LkReplaceCache16` (`obs.rc = 0x163#64`).
+2. `lk2aBridgeUnit` (`11`-fn `lk2aBridgeNativeMod`): `2^63 - 1` scalar, `2^63` 1-limb & `2^64 + 7`
+   2-limb direct raw-limb `LkMpz` (`pool = NULL`), allocation-free aliasing-safe `lk_nat_beq`/
+   `lk_nat_ble`, `RbMap`, and `LkReplaceCache16` (`obs.rc = 0x163#64`).
 3. Builds closed, host-free AAPCS64 AArch64 `byteSem` `Realization`s and proves `end_to_end`,
    `consistent`, `exists_run` plus `#assert_std3` axiom checks.
 -/

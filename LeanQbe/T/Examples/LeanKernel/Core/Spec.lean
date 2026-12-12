@@ -90,6 +90,10 @@ public section
 @[expose] def lkMaxCtorScalarsSize : Nat := 1023
 @[expose] def lkMaxSmallNat : Nat := 2 ^ 63 - 1
 @[expose] def lkRcStuckSt : BitVec 32 := 0x80010000#32
+@[expose] def lkRcSticky : BitVec 32 := 0x90000000#32
+@[expose] def lkRcStickyDrop : BitVec 32 := 0xA0000000#32
+@[expose] def lkRcLastMt : BitVec 32 := 0xFFFFFFFF#32
+@[expose] def lkRcIsLastRef (rc : BitVec 32) : Bool := rc == 1#32 || rc == lkRcLastMt
 
 @[expose] def lkBox (n : BitVec 64) : BitVec 64 := (n <<< 1) ||| 1#64
 @[expose] def lkUnbox (o : BitVec 64) : BitVec 64 := o >>> 1
@@ -106,12 +110,20 @@ public section
     tag := BitVec.ofNat 8 tag }
 
 @[expose] def lkIncRcN (h : LeanObjHdr) (n : Nat) : LeanObjHdr :=
-  if n = 0 ∨ h.rc = 0#32 ∨ 2 ^ 31 ≤ h.rc.toNat then h
-  else if h.rc.toNat + n < 2 ^ 31 then { h with rc := BitVec.ofNat 32 (h.rc.toNat + n) }
-  else { h with rc := lkRcStuckSt }
+  if n = 0 ∨ h.rc = 0#32 then h
+  else if h.rc.toNat < 2 ^ 31 then
+    if h.rc.toNat + n < 2 ^ 31 then { h with rc := BitVec.ofNat 32 (h.rc.toNat + n) }
+    else { h with rc := lkRcStuckSt }
+  else if h.rc.toNat ≤ lkRcSticky.toNat then h
+  else if n < h.rc.toNat - lkRcSticky.toNat then
+    { h with rc := BitVec.ofNat 32 (h.rc.toNat - n) }
+  else { h with rc := lkRcSticky }
 
 @[expose] def lkDecRc1 (h : LeanObjHdr) : LeanObjHdr :=
-  if 1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31 then { h with rc := h.rc - 1#32 } else h
+  if 1 < h.rc.toNat ∧ h.rc.toNat < 2 ^ 31 then { h with rc := h.rc - 1#32 }
+  else if lkRcStickyDrop.toNat < h.rc.toNat ∧ h.rc.toNat < 0xFFFFFFFF then
+    { h with rc := h.rc + 1#32 }
+  else h
 
 structure LkRtMeta where
   delStack     : BitVec 64
@@ -405,7 +417,7 @@ abbrev LkPersistMap : Type := BitVec 64 → Option LkPersistObj
     if o = 0#64 ∨ isTaggedScalar o = true then Q (0#32, ()) m
     else
       ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
-        hdr.rc ≠ 1#32 ∧
+        lkRcIsLastRef hdr.rc = false ∧
         (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
         ∀ m', (LeanObjHdr.bytesRep.atPtr o (lkDecRc1 hdr) ⋆ R) m' → Q (0#32, ()) m'
 

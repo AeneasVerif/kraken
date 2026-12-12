@@ -88,7 +88,10 @@ inductive LkReducibilityHints where
   | .gt => 2#32
 
 @[expose] def LkReducibilityHints.lt (h1 h2 : LkReducibilityHints) : Bool :=
-  h1.compare h2 == .lt
+  match h1.compare h2 with
+  | .lt => true
+  | .eq => false
+  | .gt => false
 
 /-- Exact model of Lean `4.37.0` `DefinitionSafety` (`0 = unsafe`, `1 = safe`, `2 = partial`). -/
 inductive LkDefSafety where

@@ -8,11 +8,10 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rep.RcOwned
+public import LeanQbe.T.Logic.Arith
 public import LeanQbe.T.Std.Alloc.Spec.Base
 public import LeanQbe.T.Std.Alloc.Spec.Slab
 public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-public import LeanQbe.T.Std.BigNum.Spec
-public import LeanQbe.T.Std.BigNum.LeanNat.Spec
 public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 public import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
@@ -41,7 +40,7 @@ single-threaded, non-atomic realization):
    - Pre-reservable `LkHasDelCap` / `lkRtReserveDelStackSpec` and exact relational worklist
      semantics `LkWorklistDrop` for iterative `del_stack` child drop (including `LkTask::m_value`)
      preserving `LkTwoZoneInv` and leaving `H_persist` untouched.
-3. **Exit-Insensitive (`Spec.XFree`) Contracts** for `LeanObj`, `LkMpz` <-> `LeanNat` bridge
+3. **Exit-Insensitive (`Spec.XFree`) Contracts** for `LeanObj`, direct raw-limb `LkMpz`
    (`LkNatDenotes` with exact `2^63 - 1` inline scalar boundary), `ObjectRef`, `Buffer`,
    persistent `RbMap` (`RbModel`), and `HashMap` / `PtrPairSet` / `ReplaceCache16`.
 -/
@@ -56,8 +55,6 @@ open LeanQbe.T.Rep
 open LeanQbe.T.Std.Alloc.Spec
 open LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-open LeanQbe.T.Std.BigNum
-open LeanQbe.T.Std.BigNum.LeanNat
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 open LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
@@ -88,6 +85,10 @@ public section
 @[expose] def lkLinearMarkMask : Nat := 0x80
 @[expose] def lkMaxSmallNat : Nat := 2 ^ 63 - 1
 @[expose] def lkMaxSmallNatBv : BitVec 64 := 0x7FFFFFFFFFFFFFFF#64
+@[expose] def lkMaxMpzLimbs : Nat := 0x0FFFFFFF
+
+@[expose] def lkNatToU64Sat (n : Nat) : BitVec 64 :=
+  if n < 2 ^ 64 then BitVec.ofNat 64 n else 0xFFFFFFFFFFFFFFFF#64
 
 @[expose] def lkRcStuckSt : BitVec 32 := 0x80010000#32
 @[expose] def lkRcSticky : BitVec 32 := 0x90000000#32
@@ -971,7 +972,7 @@ allocates a canonical 1-limb 24B `LkMpz` (`m_tag = 250`) in `rt->mh`. -/
           Q (p, ()) m'
 
 /-- `lk_nat_to_u64_sat(o)`: saturating conversion from canonical `LkObj` `Nat` to `u64`
-(read-only, exact `lnToU64Sat n`). -/
+(read-only, exact `lkNatToU64Sat n`). -/
 @[expose] def lkNatToU64SatSpec : Spec [i64] [i64] :=
   fun (o, ()) m Q _ =>
     if isTaggedScalar o then
@@ -985,36 +986,7 @@ allocates a canonical 1-limb 24B `LkMpz` (`m_tag = 250`) in `rt->mh`. -/
         0 < limbs.length ∧
         limbs[limbs.length - 1]! ≠ 0#64 ∧
         (e.atPtr o ⋆ R) m ∧
-        Q (lnToU64Sat (limbsVal limbs), ()) m
-
-/-- `lk_nat_to_ln(pool, o)`: bridges a canonical `LkObj` `Nat` (scalar `≤ 2^63-1` OR 24B `LkMpz`)
-into a `C0PP-M4a` `LeanNat` `BiPool` handle denoting the EXACT same natural number `n`! -/
-@[expose] def lkNatToLnSpec : Spec [i64, i64] [i64] :=
-  fun (pool, o, ()) m Q _ =>
-    if isTaggedScalar o then
-      ∃ (st : PoolState) (R : Mem 64 → Prop),
-        st.Wf ∧ 2 ≤ st.freeLimbs ∧
-        (BiPool.At pool st ⋆ R) m ∧
-        ∀ res st' m',
-          st'.Wf → st.Extends st' → st'.len ≤ st.len + 2 →
-          res ≠ 0#64 → LeanNat.Denotes st' res (lkUnbox o).toNat →
-          (BiPool.At pool st' ⋆ R) m' → Q (res, ()) m'
-    else
-      ∃ (st : PoolState) (e : LkHeapObj) (mpAlloc mpSize : BitVec 32) (mpD : BitVec 64)
-        (limbs : List (BitVec 64)) (limbCap : Nat) (R : Mem 64 → Prop),
-        let nVal := limbsVal limbs
-        st.Wf ∧
-        e.pay = .mpz mpAlloc mpSize mpD limbs limbCap ∧
-        e.pay.Wf e.hdr e.cap ∧
-        mpD ≠ 0#64 ∧
-        limbs.length ≤ biMaxLimbs ∧
-        lnLimbs nVal < biMaxLimbs ∧
-        lnLimbs nVal + 1 ≤ st.freeLimbs ∧
-        (BiPool.At pool st ⋆ e.atPtr o ⋆ R) m ∧
-        ∀ res st' m',
-          st'.Wf → st.Extends st' → st'.len ≤ st.len + lnLimbs nVal + 1 →
-          res ≠ 0#64 → LeanNat.Denotes st' res nVal →
-          (BiPool.At pool st' ⋆ e.atPtr o ⋆ R) m' → Q (res, ()) m'
+        Q (lkNatToU64Sat (limbsVal limbs), ()) m
 
 /-- `lk_rb_empty() -> 1#64` (`LK_RB_EMPTY = lk_box(0)`). -/
 @[expose] def lkRbEmptySpec : Spec [] [i64] :=
@@ -1081,7 +1053,6 @@ theorem lkStringSizeSpec_xfree : lkStringSizeSpec.XFree := by xfree
 theorem lkStringLenSpec_xfree : lkStringLenSpec.XFree := by xfree
 theorem lkNatFromU64Spec_xfree : lkNatFromU64Spec.XFree := by xfree
 theorem lkNatToU64SatSpec_xfree : lkNatToU64SatSpec.XFree := by xfree
-theorem lkNatToLnSpec_xfree : lkNatToLnSpec.XFree := by xfree
 theorem lkRbEmptySpec_xfree : lkRbEmptySpec.XFree := by xfree
 theorem lkRbIsEmptySpec_xfree : lkRbIsEmptySpec.XFree := by xfree
 theorem lkRbFindOrSpec_xfree : lkRbFindOrSpec.XFree := by xfree
