@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Audit R104, R106, R107 & R108 PoC regression tests for `scripts/_bio_guard.py` and `check_bio_netlist_placeholder.sh`.
+"""Audit R104, R106, R107, R108 & R109 PoC regression tests for `scripts/_bio_guard.py` and `check_bio_netlist_placeholder.sh`.
 
 Covers ALL 14 directly verified R104 `/tmp` reproducers (`P0-3`, `P0-4`, `P0-5`), sibling
 variants (`{- ... -}`, `; c`, `let x0 =`, non-ASCII UTF-8 raw-deflate prefix, ASCII cpio
 after header line, Quoted-Printable, UTF-7), `P1-6`, `P1-7`, ALL 8 Audit R106 `P0-1`
-reproducers + siblings, ALL 16 Audit R107 `P0-2` reproducers + siblings, AND ALL 5 Audit R108
-`P1` string-wrapper / Rust raw-string reproducers + siblings.
+reproducers + siblings, ALL 16 Audit R107 `P0-2` reproducers + siblings, ALL 5 Audit R108
+`P1` string-wrapper / Rust raw-string reproducers + siblings, AND ALL 6 Audit R109 `P1-1`
+no-space/raw-concat & call/statement wrapper reproducers + siblings.
 """
 from __future__ import annotations
 
@@ -340,6 +341,46 @@ class TestCheckBioNetlistPlaceholderR104(unittest.TestCase):
         ]
         for rel, body, expect in cases:
             with self.subTest(r108=rel):
+                self._assert_rejected(rel, body, expect)
+
+    def test_r109_p1_1_nospace_concat_raw_concat_and_call_wrappers(self) -> None:
+        secret = b"module bio_bdma_wrap (input CP, output Q); CKLNQDD1 u0 (.CP(CP), .Q(Q)); endmodule\n"
+        xz_net = lzma.compress(secret * 10)
+        b64_xz = base64.b64encode(xz_net)
+        b85_s = base64.b85encode(secret)
+        b85_xz = base64.b85encode(xz_net)
+        a85_s = base64.a85encode(secret)
+
+        def _pairs(data: bytes, pfx: bytes, sep: bytes, sfx: bytes, w: int = 12) -> bytes:
+            return b"\n".join(
+                sep.join(pfx + data[i + j : i + j + w] + sfx for j in (0, w) if i + j < len(data))
+                for i in range(0, len(data), 2 * w)
+            ) + b"\n"
+
+        def _wrap(pfx: bytes, data: bytes, w: int = 20, sfx: bytes = b"") -> bytes:
+            return b"\n".join(pfx + data[i : i + w] + sfx for i in range(0, len(data), w)) + b"\n"
+
+        cases: list[tuple[str, bytes, str]] = [
+            # All 6 exact Audit R109 `P1-1` reproduced vectors:
+            ("docs/r109_b85_nospace_plus.py", _pairs(b85_s, b'"', b"+", b'"'), "CKLNQDD1"),
+            ("docs/r109_b85_adjacent_dq.c", _pairs(b85_s, b'"', b"", b'"'), "CKLNQDD1"),
+            ("docs/r109_b85_backtick_concat.js", _pairs(b85_s, b"`", b" + ", b"`"), "CKLNQDD1"),
+            ("docs/r109_b85_rust_raw_concat.rs", _pairs(b85_s, b'r#"', b" + ", b'"#'), "CKLNQDD1"),
+            ("docs/r109_b85_return_stmt.c", _wrap(b'return "', b85_s, 20, b'";'), "CKLNQDD1"),
+            ("docs/r109_b85_emit_call.c", _wrap(b'emit("', b85_s, 20, b'");'), "CKLNQDD1"),
+            # Sibling Ascii85, Base64, C++11 raw concat, triple-quote concat, method/multi-arg call wrappers:
+            ("docs/r109_a85_nospace_plus.py", _pairs(a85_s, b'"', b"+", b'"'), "CKLNQDD1"),
+            ("docs/r109_a85_emit_call.c", _wrap(b'emit("', a85_s, 20, b'");'), "CKLNQDD1"),
+            ("docs/r109_b85_rust_raw2_nospace.rs", _pairs(b85_xz, b'r##"', b"+", b'"##'), "forbidden compressed/archive"),
+            ("docs/r109_b85_cpp_raw_concat.cc", _pairs(b85_xz, b'R"(', b" + ", b')"'), "forbidden compressed/archive"),
+            ("docs/r109_b85_triple_q_concat.py", _pairs(b85_xz, b'"""', b"+", b'"""'), "forbidden compressed/archive"),
+            ("docs/r109_b85_method_call.rs", _wrap(b'buf.push_str("', b85_xz, 20, b'");'), "forbidden compressed/archive"),
+            ("docs/r109_b85_fprintf_2arg.c", _wrap(b'fprintf(fp, "', b85_xz, 20, b'");'), "forbidden compressed/archive"),
+            ("docs/r109_b64_return_stmt.c", _wrap(b'return "', b64_xz, 24, b'";'), "forbidden compressed/archive"),
+            ("docs/r109_b64_emit_call.c", _wrap(b'emit("', b64_xz, 24, b'");'), "forbidden compressed/archive"),
+        ]
+        for rel, body, expect in cases:
+            with self.subTest(r109=rel):
                 self._assert_rejected(rel, body, expect)
 
 
