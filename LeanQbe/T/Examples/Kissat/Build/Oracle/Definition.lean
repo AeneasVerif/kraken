@@ -12,12 +12,13 @@ open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
   ("kissat_def_certify_unit", ["kitten_max_vars"]),
+  ("kissat_def_kitten_assign", ["kissat_def_kitten_add_ticks"]),
   ("kissat_def_kitten_propagate", ["kissat_def_kitten_add_ticks", "kissat_def_kitten_assign"]),
-  ("kissat_def_kitten_analyze", ["kissat_def_kitten_assign", "kissat_def_kitten_mtf"]),
-  ("kissat_def_kitten_solve", ["kissat_def_kitten_assign"]),
+  ("kissat_def_kitten_analyze", ["kissat_def_kitten_add_ticks", "kissat_def_kitten_mtf"]),
   ("kissat_def_kitten_shrink_and_shuffle", ["kissat_def_pick_random"]),
   ("kissat_def_kitten_extract_and_solve", ["kissat_def_kitten_max_vars"]),
-  ("kissat_find_definition_dir", ["kissat_def_kitten_max_vars"])
+  ("kissat_find_definition_dir", ["kissat_def_kitten_max_vars"]),
+  ("kissat_find_gates_dir", ["kissat_find_definition_dir"])
 ]
 
 @[expose] def sigs_kissat_def_certify_unit : List SigEntry :=
