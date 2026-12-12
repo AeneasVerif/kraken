@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.XedCore
 public import LeanQbe.T.Examples.Xed.Spec.Ast
 public import LeanQbe.T.Examples.Xed.Db.Types
 
@@ -24,126 +25,18 @@ open LeanQbe.T.Examples.Xed.Spec
 open LeanQbe.T.Examples.Xed.Db
 
 -- ============================================================================
--- 1. Pure Bit-Level & Byte-Slice Helpers (With Append-Tail Invariance)
+-- 1. Pure Bit-Level & Byte-Slice Helpers (Shared from `LeanQbe.T.XedCore`)
 -- ============================================================================
 
-/-- Extract the 8 bits of a byte in MSB-first order (bit 7 down to bit 0). -/
-@[expose] public def byteBitsMSB (b : UInt8) : List Bool :=
-  let n := b.toNat
-  [ (n / 128) % 2 == 1
-  , (n / 64) % 2 == 1
-  , (n / 32) % 2 == 1
-  , (n / 16) % 2 == 1
-  , (n / 8) % 2 == 1
-  , (n / 4) % 2 == 1
-  , (n / 2) % 2 == 1
-  , n % 2 == 1 ]
+export LeanQbe.T.XedCore
+  (byteBitsMSB bitsToNatBE readByteAt? readUIntLE? takeBits readBitAt? natToBools
+   readByteAt?_append_left readByteAt?_some_lt readByteAt?_append_of_some
+   readUIntLE?_append_eq readUIntLE?_append_of_some
+   takeBits_append_eq takeBits_append_of_some)
 
-/-- Convert an MSB-first bit list to its unsigned `Nat` value. -/
-@[expose] public def bitsToNatBE (bs : List Bool) : Nat :=
-  bs.foldl (fun acc b => acc * 2 + if b then 1 else 0) 0
-
-/-- Match a `List BitVal` pattern against a concrete MSB-first `List Bool`.
-Returns `some val` (the big-endian unsigned value of the matched bits) iff lengths
-match and every literal `.b0`/`.b1` agrees with the concrete bit. -/
+/-- Match a `List BitVal` pattern against a concrete MSB-first `List Bool`. -/
 @[expose] public def matchBitVals (pat : List BitVal) (bits : List Bool) : Option Nat :=
-  let rec go (acc : Nat) : List BitVal → List Bool → Option Nat
-    | [], [] => some acc
-    | .b0 :: ps, false :: bs => go (acc * 2) ps bs
-    | .b1 :: ps, true :: bs => go (acc * 2 + 1) ps bs
-    | .wild _ :: ps, b :: bs => go (acc * 2 + if b then 1 else 0) ps bs
-    | _, _ => none
-  go 0 pat bits
-
-/-- Safe indexed byte read from a `ByteArray`. -/
-@[expose] public def readByteAt? (bytes : ByteArray) (off : Nat) : Option UInt8 :=
-  if h : off < bytes.size then some (bytes.get off h) else none
-
-/-- Read `n` little-endian bytes starting at `off`, returning `none` if out of bounds. -/
-@[expose] public def readUIntLE? (bytes : ByteArray) (off : Nat) : Nat → Option Nat
-  | 0 => some 0
-  | k + 1 =>
-    match readByteAt? bytes off, readUIntLE? bytes (off + 1) k with
-    | some b, some hi => some (b.toNat + hi * 256)
-    | _, _ => none
-
-attribute [local grind =] ByteArray.size_append
-
-@[grind =] public theorem readByteAt?_append_left {bs tail : ByteArray} {off : Nat}
-    (hlt : off < bs.size) :
-    readByteAt? (bs ++ tail) off = readByteAt? bs off := by
-  unfold readByteAt?
-  have hlt' : off < (bs ++ tail).size := by grind
-  simp only [hlt, hlt', ↓reduceDIte]
-  congr 1
-  change (bs ++ tail)[off]'hlt' = bs[off]'hlt
-  rw [ByteArray.getElem_append_left hlt]
-
-@[grind ->] public theorem readByteAt?_some_lt {bs : ByteArray} {off : Nat} {b : UInt8}
-    (h : readByteAt? bs off = some b) : off < bs.size := by
-  unfold readByteAt? at h; grind
-
-public theorem readByteAt?_append_of_some {bs tail : ByteArray} {off : Nat} {b : UInt8}
-    (h : readByteAt? bs off = some b) :
-    readByteAt? (bs ++ tail) off = some b := by
-  grind
-
-public theorem readUIntLE?_append_eq {bs tail : ByteArray} {off n : Nat}
-    (h : (readUIntLE? bs off n).isSome) :
-    readUIntLE? (bs ++ tail) off n = readUIntLE? bs off n := by
-  induction n generalizing off with
-  | zero => rfl
-  | succ k ih => unfold readUIntLE? at h ⊢; grind
-
-attribute [local grind =] readUIntLE?_append_eq
-
-public theorem readUIntLE?_append_of_some {bs tail : ByteArray} {off n v : Nat}
-    (h : readUIntLE? bs off n = some v) :
-    readUIntLE? (bs ++ tail) off n = some v := by
-  grind
-
-/-- Pull `n` bits from `(bytes, off, bitBuf)`, fetching bytes MSB-first as needed. -/
-@[expose] public def takeBits (bytes : ByteArray) (off : Nat) (bitBuf : List Bool)
-    (n : Nat) : Option (List Bool × Nat × List Bool) :=
-  match n with
-  | 0 => some ([], off, bitBuf)
-  | k + 1 =>
-    match bitBuf with
-    | b :: rest =>
-      match takeBits bytes off rest k with
-      | some (tl, off', buf') => some (b :: tl, off', buf')
-      | none => none
-    | [] =>
-      match readByteAt? bytes off with
-      | none => none
-      | some byte =>
-        match byteBitsMSB byte with
-        | b :: rest =>
-          match takeBits bytes (off + 1) rest k with
-          | some (tl, off', buf') => some (b :: tl, off', buf')
-          | none => none
-        | [] => none
-
-public theorem takeBits_append_eq {bs tail : ByteArray} {off n : Nat}
-    {bitBuf : List Bool} (h : (takeBits bs off bitBuf n).isSome) :
-    takeBits (bs ++ tail) off bitBuf n = takeBits bs off bitBuf n := by
-  induction n generalizing off bitBuf with
-  | zero => rfl
-  | succ k ih => unfold takeBits at h ⊢; cases bitBuf <;> grind
-
-attribute [local grind =] takeBits_append_eq
-
-public theorem takeBits_append_of_some {bs tail : ByteArray} {off n off' : Nat}
-    {bitBuf out buf' : List Bool}
-    (h : takeBits bs off bitBuf n = some (out, off', buf')) :
-    takeBits (bs ++ tail) off bitBuf n = some (out, off', buf') := by
-  grind
-
-/-- Read bit `bitPos` (0 = MSB of byte `off₀`) from `bytes`. -/
-@[expose] public def readBitAt? (bytes : ByteArray) (off₀ bitPos : Nat) : Option Bool :=
-  match readByteAt? bytes (off₀ + bitPos / 8) with
-  | none => none
-  | some b => (byteBitsMSB b)[bitPos % 8]?
+  LeanQbe.T.XedCore.matchBitValsVar pat bits
 
 /-- Predicate stating that concrete bytes starting at bit `baseBit` agree with `bs`. -/
 @[expose] public def bitsMatchAt (bytes : ByteArray) (off₀ baseBit : Nat)
@@ -158,12 +51,6 @@ public theorem takeBits_append_of_some {bs tail : ByteArray} {off n off' : Nat}
 /-- Decoder-skip (`DS` in `all-fields.txt`) fields are encoder-side annotations, not dec guards. -/
 @[expose] public def isDecSkipField (fld : String) : Bool :=
   fld == "SKIP_OSZ" || fld == "NOREX2" || fld == "NEED_SIB" || fld == "ENC_DELETE"
-
-/-- Convert `v` into an MSB-first fixed-width `List Bool` of length `w`. -/
-@[expose] public def natToBools (w v : Nat) : List Bool :=
-  match w with
-  | 0 => []
-  | k + 1 => natToBools k (v / 2) ++ [v % 2 == 1]
 
 /-- Convert a `BitVal` to `Option Bool` (`none` for wildcards). -/
 @[expose] public def bitValToOptBool : BitVal → Option Bool
@@ -751,7 +638,7 @@ public theorem foldl_assocErase_not_mem {α : Type} (mods : List String)
     simp only [List.foldl_cons, List.mem_cons, not_or] at hk ⊢
     rw [ih _ hk.2, assocLookup?_erase_ne (Ne.symm hk.1)]
 
-public theorem splitAtBitAux_sound (d : Nat) :
+private theorem splitAtBitAux_sound (d : Nat) :
     ∀ (w b0 b1 es : List FormEntry),
       (∀ x ∈ b0, x.sig.bits[d]? = some (some false)) →
       (∀ x ∈ b1, x.sig.bits[d]? = some (some true)) →
@@ -851,7 +738,7 @@ public theorem bucketOf_mem (mp : Nat) :
       simp only [hbf, Bool.false_eq_true, ↓reduceIte] at hx ⊢
       exact List.mem_cons_of_mem _ (bucketOf_mem mp rest x hx)
 
-public theorem bucketOf_insertMapBucket (k mp : Nat) (e : FormEntry) :
+private theorem bucketOf_insertMapBucket (k mp : Nat) (e : FormEntry) :
     ∀ acc : List (Nat × List FormEntry),
       bucketOf k (insertMapBucket mp e acc) =
         if k == mp then e :: bucketOf k acc else bucketOf k acc
@@ -975,7 +862,7 @@ public theorem mkFormEntriesAux_sound :
 -- Bit-Cursor, Bit-Match, Signature Compatibility & Generic Bit-Trie Soundness
 -- ============================================================================
 
-public theorem byteBitsMSB_length (b : UInt8) : (byteBitsMSB b).length = 8 := rfl
+private theorem byteBitsMSB_length (b : UInt8) : (byteBitsMSB b).length = 8 := rfl
 
 @[expose] public def BitCursorInv (bytes : ByteArray) (off₀ bitPos off : Nat)
     (bitBuf : List Bool) : Prop :=
@@ -1000,7 +887,7 @@ public theorem BitCursorInv_empty_mod {bytes : ByteArray} {off₀ bitPos off : N
     rw [← hdrop] at hpos
     cases hpos
 
-public theorem takeBits_step1 {bytes : ByteArray} {off₀ bitPos off : Nat}
+private theorem takeBits_step1 {bytes : ByteArray} {off₀ bitPos off : Nat}
     {bitBuf : List Bool} {b : Bool} {off₁ : Nat} {buf₁ : List Bool}
     (hinv : BitCursorInv bytes off₀ bitPos off bitBuf)
     (hstep :
@@ -1208,7 +1095,7 @@ public theorem bitsToNatBE_natToBools {w v : Nat} (hlt : v < 2 ^ w) :
 
 private theorem matchBitVals_go_spec :
     ∀ (pat : List BitVal) (bits : List Bool) (acc v : Nat),
-      matchBitVals.go acc pat bits = some v →
+      LeanQbe.T.XedCore.matchBitVals.go acc (pat.map BitVal.toXedBitVal) bits = some v →
       pat.length = bits.length ∧
       (∀ (i : Nat) (bv : BitVal),
         pat[i]? = some bv →
@@ -1218,13 +1105,13 @@ private theorem matchBitVals_go_spec :
         | .wild _ => True) ∧
       v = acc * 2 ^ bits.length + bitsToNatBE bits
   | [], [], acc, v, h => by
-    simp [matchBitVals.go] at h
-    subst h
+    injection h with hv
+    subst hv
     exact ⟨rfl, (fun _ _ hb => by cases hb), by simp [bitsToNatBE]⟩
-  | [], _ :: _, _, _, h | _ :: _, [], _, _, h => by
-    simp [matchBitVals.go] at h
+  | [], _ :: _, _, _, h => by cases h
+  | b :: _, [], _, _, h => by cases b <;> cases h
   | .b0 :: ps, false :: bs, acc, v, h => by
-    simp only [matchBitVals.go] at h
+    dsimp only [List.map, BitVal.toXedBitVal, LeanQbe.T.XedCore.matchBitVals.go] at h
     obtain ⟨hlen, hbits, hval⟩ := matchBitVals_go_spec ps bs (acc * 2) v h
     refine ⟨by simp [hlen], ?_, ?_⟩
     · intro i bv hi
@@ -1235,10 +1122,10 @@ private theorem matchBitVals_go_spec :
       have hb : bitsToNatBE (false :: bs) = bitsToNatBE bs := by
         unfold bitsToNatBE; rw [List.foldl_cons]; simp [bitsToNatBE_foldl]
       rw [hb, Nat.mul_assoc, Nat.mul_comm 2 (2 ^ bs.length)]
-  | .b0 :: _, true :: _, _, _, h => by simp [matchBitVals.go] at h
-  | .b1 :: _, false :: _, _, _, h => by simp [matchBitVals.go] at h
+  | .b0 :: _, true :: _, _, _, h => by cases h
+  | .b1 :: _, false :: _, _, _, h => by cases h
   | .b1 :: ps, true :: bs, acc, v, h => by
-    simp only [matchBitVals.go] at h
+    dsimp only [List.map, BitVal.toXedBitVal, LeanQbe.T.XedCore.matchBitVals.go] at h
     obtain ⟨hlen, hbits, hval⟩ := matchBitVals_go_spec ps bs (acc * 2 + 1) v h
     refine ⟨by simp [hlen], ?_, ?_⟩
     · intro i bv hi
@@ -1251,7 +1138,7 @@ private theorem matchBitVals_go_spec :
       rw [hb, Nat.add_mul, Nat.one_mul, Nat.mul_assoc, Nat.mul_comm 2 (2 ^ bs.length),
         ← Nat.mul_assoc, Nat.add_assoc]
   | .wild _ :: ps, b :: bs, acc, v, h => by
-    simp only [matchBitVals.go] at h
+    dsimp only [List.map, BitVal.toXedBitVal, LeanQbe.T.XedCore.matchBitVals.go] at h
     obtain ⟨hlen, hbits, hval⟩ := matchBitVals_go_spec ps bs (acc * 2 + if b then 1 else 0) v h
     refine ⟨by simp [hlen], ?_, ?_⟩
     · intro i bv hi
@@ -1313,7 +1200,7 @@ public theorem bitsMatchAt_append_bitVals {bytes : ByteArray} {off₀ baseBit : 
         simpa [hidx] using hread (i - accBs.length) true hp
       | wild _ => simp [bitValToOptBool] at hi
 
-public theorem bitsMatchAt_shift {bytes : ByteArray} {off₀ baseBit : Nat}
+private theorem bitsMatchAt_shift {bytes : ByteArray} {off₀ baseBit : Nat}
     {ob : Option Bool} {rest : List (Option Bool)}
     (h : bitsMatchAt bytes off₀ baseBit (ob :: rest)) :
     (∀ b : Bool, ob = some b → readBitAt? bytes off₀ baseBit = some b) ∧
@@ -1321,7 +1208,7 @@ public theorem bitsMatchAt_shift {bytes : ByteArray} {off₀ baseBit : Nat}
   ⟨fun b hb => by subst hb; exact h 0 b rfl,
    fun i b hi => by simpa [Nat.add_assoc, Nat.add_comm 1 i] using h (i + 1) b hi⟩
 
-public theorem bitsMatchAt_cons {bytes : ByteArray} {off₀ baseBit : Nat}
+private theorem bitsMatchAt_cons {bytes : ByteArray} {off₀ baseBit : Nat}
     {ob : Option Bool} {rest : List (Option Bool)}
     (h0 : ∀ b : Bool, ob = some b → readBitAt? bytes off₀ baseBit = some b)
     (hrest : bitsMatchAt bytes off₀ (baseBit + 1) rest) :
@@ -1357,13 +1244,15 @@ public theorem setBitsAt_spec {bytes : ByteArray} (off₀ : Nat) :
       bitsMatchAt_cons (fun b hb => by cases hb; exact hv0) htl
     cases ob with
     | none =>
-      exact ⟨some v :: tl, by simp [setBitsAt, hset], by simp [htlen], hcons⟩
+      exact ⟨some v :: tl, by dsimp only [setBitsAt]; rw [hset], by simp [htlen], hcons⟩
     | some b =>
       have hbv := h0 b rfl
       rw [hv0] at hbv
       injection hbv with hvb
       subst hvb
-      exact ⟨some v :: tl, by simp [setBitsAt, hset], by simp [htlen], hcons⟩
+      exact ⟨some v :: tl,
+        by dsimp only [setBitsAt]; rw [beq_self_eq_true, ite_eq_left rfl, hset],
+        by simp [htlen], hcons⟩
   | ob :: rest, baseBit, k + 1, v :: vs, hlen, hbs, hvals => by
     obtain ⟨h0, hrest⟩ := bitsMatchAt_shift hbs
     have hvalsR : ∀ (i : Nat) (b : Bool),
@@ -1376,7 +1265,8 @@ public theorem setBitsAt_spec {bytes : ByteArray} (off₀ : Nat) :
     obtain ⟨tl, hset, htlen, htl⟩ :=
       setBitsAt_spec off₀ rest (baseBit + 1) k (v :: vs)
         (by simp only [List.length_cons] at hlen ⊢; omega) hrest hvalsR
-    exact ⟨ob :: tl, by simp [setBitsAt, hset], by simp [htlen], bitsMatchAt_cons h0 htl⟩
+    exact ⟨ob :: tl, by dsimp only [setBitsAt]; rw [hset],
+      by simp [htlen], bitsMatchAt_cons h0 htl⟩
 
 public theorem bitsMatchExact_false_of_sat {bytes : ByteArray} {off₀ : Nat}
     {merged : List (Option Bool)} {nb : Nat × List Bool}
@@ -1475,7 +1365,7 @@ public theorem mergeOptBits?_of_sat {bytes : ByteArray} (off₀ : Nat) :
         have hx := ha0 x rfl
         have hy := hb0 y rfl
         rw [hx] at hy; injection hy with hxy; subst hxy
-        exact ⟨some x :: tl, by simp,
+        exact ⟨some x :: tl, by dsimp only; rw [beq_self_eq_true]; rfl,
           bitsMatchAt_cons (fun z hz => by cases hz; exact hx) htl⟩
 
 public theorem optBitsCompat_of_sat {bytes : ByteArray} (off₀ : Nat) :
@@ -1508,7 +1398,7 @@ public theorem DisjointAt.symm {α : Type} {Sat : FormSig → α → Prop}
   | Or.inl heq => Or.inl heq.symm
   | Or.inr hdisj => Or.inr fun a h2 h1 => hdisj a h1 h2
 
-public theorem DisjointAt.of_bool_check {α : Type} (Sat : FormSig → α → Prop)
+private theorem DisjointAt.of_bool_check {α : Type} (Sat : FormSig → α → Prop)
     (hov : ∀ {s₁ s₂ : FormSig} {a : α}, Sat s₁ a → Sat s₂ a → sigsOverlap s₁ s₂ = true)
     {e₁ e₂ : FormEntry}
     (h : (!sigsOverlap e₁.sig e₂.sig || e₁.form == e₂.form) = true) :
@@ -1520,7 +1410,7 @@ public theorem DisjointAt.of_bool_check {α : Type} (Sat : FormSig → α → Pr
       rw [hno] at hov'; cases hov'
   · exact Or.inl heq
 
-public theorem DisjointAt.of_bit_diff {α : Type} (Sat : FormSig → α → Prop)
+private theorem DisjointAt.of_bit_diff {α : Type} (Sat : FormSig → α → Prop)
     (hbit : ∀ {s₁ s₂ : FormSig} {a : α} {d : Nat} {b₁ b₂ : Bool},
       Sat s₁ a → Sat s₂ a →
       s₁.bits[d]? = some (some b₁) → s₂.bits[d]? = some (some b₂) → b₁ = b₂)
@@ -1532,7 +1422,7 @@ public theorem DisjointAt.of_bit_diff {α : Type} (Sat : FormSig → α → Prop
   have heq := hbit hs1 hs2 h0 h1
   cases heq
 
-public theorem checkPairwise_sound {α : Type} (Sat : FormSig → α → Prop)
+private theorem checkPairwise_sound {α : Type} (Sat : FormSig → α → Prop)
     (hov : ∀ {s₁ s₂ : FormSig} {a : α}, Sat s₁ a → Sat s₂ a → sigsOverlap s₁ s₂ = true) :
     ∀ {es : List FormEntry},
       checkPairwise es = true →
@@ -1549,7 +1439,7 @@ public theorem checkPairwise_sound {α : Type} (Sat : FormSig → α → Prop)
     · exact (DisjointAt.of_bool_check Sat hov (h.1 e₁ hr1)).symm
     · exact ih e₁ hr1 e₂ hr2
 
-public theorem checkCross_sound {α : Type} (Sat : FormSig → α → Prop)
+private theorem checkCross_sound {α : Type} (Sat : FormSig → α → Prop)
     (hov : ∀ {s₁ s₂ : FormSig} {a : α}, Sat s₁ a → Sat s₂ a → sigsOverlap s₁ s₂ = true)
     {xs ys : List FormEntry} (h : checkCross xs ys = true) :
     ∀ x ∈ xs, ∀ y ∈ ys, DisjointAt Sat x y := by

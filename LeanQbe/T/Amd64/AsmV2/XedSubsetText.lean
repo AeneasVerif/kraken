@@ -1,5 +1,6 @@
 module
 
+public import LeanQbe.T.XedCore
 public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextAlu
 public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextAlu2
 public import LeanQbe.T.Amd64.AsmV2.XedSubsetTextCc
@@ -18,18 +19,12 @@ instructions emitted by LeanQbe's `AsmV2` encoder.
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Amd64.AsmV2
 
-/-- Structural line join (`"\n"`-separated), matching verbatim XED block text. -/
-@[expose] def xedJoinLines : List String → String
-  | [] => ""
-  | [a] => a
-  | a :: rest => a ++ "\n" ++ xedJoinLines rest
+export LeanQbe.T.XedCore (xedJoinLines)
 
-/-- Sharded raw line blocks (`21` chunks of `<= 25` blocks each) for fast kernel proofs. -/
-@[expose] def xedSubsetRawChunks : List (List (String × List String)) :=
+/-- Sharded raw line blocks (`22` chunks) for fast kernel proofs. -/
+@[expose] public def xedSubsetRawChunks : List (List (String × List String)) :=
   [ xedBlocksAluRawChunk0
   , xedBlocksAluRawChunk1
   , xedBlocksAluRawChunk2
@@ -54,7 +49,7 @@ namespace LeanQbe.T.Amd64.AsmV2
   , xedBlocksVecEvexRaw ]
 
 /-- Combined array of `(iclass, verbatimBlockText)` entries for our x86-64 subset. -/
-@[expose] def xedSubsetBlocks : Array (String × String) :=
+@[expose] public def xedSubsetBlocks : Array (String × String) :=
   (xedSubsetRawChunks.flatten.map fun p => (p.1, xedJoinLines p.2)).toArray
 
 end LeanQbe.T.Amd64.AsmV2

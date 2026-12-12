@@ -81,14 +81,16 @@ private theorem emit_no_eq_col_rp {tok : PatTok} (ht : EmitTokWf tok) :
     exact ⟨hs.2.1, hs.1.2.2, hs.2.2.2.2.2.2.1, hne, hbw⟩
   | .capture _ _, ⟨hf, hne, hbw⟩ =>
     have hs := prettyBitVals_safe hbw
-    exact ⟨by simp [prettyPatTok, String.toList_append, hf.2.1, hs.2.1],
-      by simp [prettyPatTok, String.toList_append, hf.1.2.2, hs.1.2.2],
-      by simp [prettyPatTok, String.toList_append, hf.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.1],
+    dsimp only [prettyPatTok]
+    exact ⟨by simp [String.toList_append, hf.2.1, hs.2.1],
+      by simp [String.toList_append, hf.1.2.2, hs.1.2.2],
+      by simp [String.toList_append, hf.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.1],
       hf, hne, hbw⟩
   | .range _ _ _, hf =>
-    exact ⟨by simp [prettyPatTok, String.toList_append, hf.2.1, prettyNat_not_mem],
-      by simp [prettyPatTok, String.toList_append, hf.1.2.2, prettyNat_not_mem],
-      by simp [prettyPatTok, String.toList_append, hf.2.2.2.2.2.2.1, prettyNat_not_mem], hf⟩
+    dsimp only [prettyPatTok]
+    exact ⟨by simp [String.toList_append, hf.2.1, prettyNat_not_mem],
+      by simp [String.toList_append, hf.1.2.2, prettyNat_not_mem],
+      by simp [String.toList_append, hf.2.2.2.2.2.2.1, prettyNat_not_mem], hf⟩
   | .macro _, ht =>
     exact ⟨ht.1.1.2.1, ht.1.1.1.2.2, ht.1.1.2.2.2.2.2.2.1, ht.1⟩
 
@@ -103,15 +105,15 @@ private theorem emit_tok_guards {tok : PatTok} (ht : EmitTokWf tok) :
   match tok, ht with
   | .bits bs, _ =>
     have hkw := not_kw4_of_char (s := prettyPatTok (.bits bs)) (c := '0')
-      (by simp [prettyPatTok, prettyBitVals, String.toList_append])
+      (by dsimp only [prettyPatTok, prettyBitVals]; simp [String.toList_append])
     exact ⟨hkw.1, hkw.2.1, hkw.2.2.1, hkw.2.2.2, hno_eq, hno_nt, hpt⟩
   | .capture f bs, _ =>
     have hkw := not_kw4_of_char (s := prettyPatTok (.capture f bs)) (c := '[')
-      (by simp [prettyPatTok, String.toList_append])
+      (by dsimp only [prettyPatTok]; simp [String.toList_append])
     exact ⟨hkw.1, hkw.2.1, hkw.2.2.1, hkw.2.2.2, hno_eq, hno_nt, hpt⟩
   | .range f lo hi, _ =>
     have hkw := not_kw4_of_char (s := prettyPatTok (.range f lo hi)) (c := '[')
-      (by simp [prettyPatTok, String.toList_append])
+      (by dsimp only [prettyPatTok]; simp [String.toList_append])
     exact ⟨hkw.1, hkw.2.1, hkw.2.2.1, hkw.2.2.2, hno_eq, hno_nt, hpt⟩
   | .macro _, ⟨hpt', hk1, hk2, hk3, _⟩ =>
     exact ⟨beq_false_of_ne hk1, beq_false_of_ne hk2, beq_false_of_ne hk3,
@@ -166,7 +168,7 @@ public theorem parseAction_pretty (a : Action) (ha : ActionWf a) :
   | .bindNt f nt c, ⟨hf, hfnr, hnt⟩ =>
     let suf := if c then "():" else "()"
     have hstr : prettyAction (.bindNt f nt c) = f ++ "=" ++ (nt ++ suf) := by
-      cases c <;> simp [prettyAction, suf, String.append_assoc]
+      cases c <;> (dsimp only [prettyAction, suf]; simp [String.append_assoc])
     have hkw := not_kw4_of_char (s := f ++ "=" ++ (nt ++ suf)) (c := '=')
       (by simp [String.toList_append])
     rw [hstr]; unfold parseAction
@@ -198,8 +200,8 @@ public theorem parseAction_pretty (a : Action) (ha : ActionWf a) :
         exact stripSuffixStr_none_of_char_not_mem (c := ')') (by decide) (prettyNat_not_mem v ')')
       | .num v (some w), _ =>
         refine stripSuffixStr_none_of_char_not_mem (c := ')') (by decide) ?_
-        simp only [prettyGuardVal, String.toList_append, String.toList_ofList, List.mem_append,
-          not_or]
+        dsimp only [prettyGuardVal]
+        simp only [String.toList_append, String.toList_ofList, List.mem_append, not_or]
         exact ⟨by decide, fun hm => by rcases padBinChars_mem w v ')' hm with e | e <;> cases e⟩
     unfold prettyAction parseAction; dsimp only
     rw [isEmpty_append_false (append_ne_empty_left hf.1.1.1.1), hkw.1, hkw.2.1, hkw.2.2.1,
@@ -239,10 +241,12 @@ public theorem action_not_endsWith_coloncolon {a : Action} (ha : ActionWf a) :
     exact endsWithStr_false_of_char_not_mem (c := ':') (by decide) (emit_no_eq_col_rp ht).2.1
   | .bind f gv, ⟨hf, _, hgv, _⟩ =>
     refine endsWithStr_false_of_char_not_mem (c := ':') (by decide) ?_
-    simp [prettyAction, String.toList_append, patStrOk_no_colon (patStrOk_of_ident hf),
+    dsimp only [prettyAction]
+    simp [String.toList_append, patStrOk_no_colon (patStrOk_of_ident hf),
       patStrOk_no_colon (patStrOk_guardVal gv hgv)]
   | .ret _, ha =>
     refine endsWithStr_false_of_char_not_mem (c := ':') (by decide) ?_
-    simp [prettyAction, String.toList_append, ha.1.2.2]
+    dsimp only [prettyAction]
+    simp [String.toList_append, ha.1.2.2]
 
 end LeanQbe.T.Examples.Xed.Spec.ActionParser

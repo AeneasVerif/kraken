@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.Xed.Db.Semantics
+public import LeanQbe.T.Examples.Xed.Db.Bridge
 
 /-!
 # Intel XED Decoder Semantics (`LeanQbe/T/Examples/Xed/Summary.lean`)
@@ -49,8 +50,13 @@ For any lowered Intel XED database `db : LoweredXedDb`:
   parsed XED datafiles into `LoweredXedDb` is pure total Lean (`Db/Lower.lean`: `lowerDb`), NOT
   Python preprocessing; however, the vendored Intel XED build-intermediate files (`all-dec-*`) are
   not SHA-256 verified in CI and `lowerDb` is not formally connected to `XedDb.Wf`.
-* **No `Kraken.X64` equivalence in Core**: Semantic correspondence between `XedDb.Decodes` and
-  `Kraken.X64` (`XedMatchesKraken`) is unimplemented and outside `Claims/Core/`.
+* **Shared `XedCore` & Subset-to-DB Bridge (`Db/Lower.lean`, `Db/Semantics.lean`)**:
+  `LeanQbe.T.XedCore` unifies the core XED types (`FieldEnv`, `XedSpace`, `XedMode`,
+  `XedGuardOp`, `BitVal`), bit-stream/prefix-spine/ModRM helpers, and `parseXedBlock` across
+  `Amd64/AsmV2/XedSpec` and `Examples/Xed`, and `lowerXedForm` / `lowerXedBlockStrings` +
+  `xedDbDecodes_of_coreMatch_long64` formally connect `XedCore.matchFormAt` (`AsmV2`) to
+  `XedDb.Decodes`; full `Kraken.X64` operational `XedMatchesKraken` stays arch-scoped in
+  `LeanQbe.Claims.X64.AsmV2`.
 * Standard Lean kernel axioms (`≤ std3`, checked below via `#guard_msgs in #print axioms`).
 -/
 
