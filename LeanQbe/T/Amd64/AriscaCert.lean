@@ -126,9 +126,9 @@ theorem ariscaX64_bounds_le :
     ariscaX64Cert.bounds.all (fun p => Nat.ble p.2 800) = true := by
   t_kernel_rfl
 
-/-- Exact SysV x86-64 stack bound (`800` bytes) for top-level `"arisca_check_bytes"`. -/
+/-- Exact SysV x86-64 stack bound (`784` bytes) for top-level `"arisca_check_bytes"`. -/
 theorem ariscaX64_entry_bound :
-    ariscaX64Cert.bound "arisca_check_bytes" = 800 :=
+    ariscaX64Cert.bound "arisca_check_bytes" = 784 :=
   arisca_entry_bound_of_getElem x64BenchAbi ariscaX64Cert (by t_kernel_rfl)
 
 /-- Every function's stack bound in `ariscaX64Cert` is at most `2048` bytes. -/

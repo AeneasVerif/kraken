@@ -46,13 +46,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "298Z2224C0221B0830532731633302024C2233123332225036233272261P2247722491224412245122461Z",
   "R6dWWWWZmbgqoWeWgqeWWWWWkWXbuWWWWWWyWatWWWWWXbgomWWWWYmWWWYWWXWWgrWWW00aWWWWYWWWWWWaWq",
   "WWWWWWWeWYmWWWWWWWmWgWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW00YWWaWnWWmWWWYWgWWXXarWaWXeWWXan",
-  "YeeWbWWWfaeoeWWWaYebbeYWgXambggXWWXWoL0mWWWWWWWWWWWWWWWWmWWWXWWWaWmeWWWWWWWWaYWWWWWWWW",
-  "ZWmWWmWWWWWWWeWWWqe00l/////v//mky/+////v/X//zyWr/p/yd//ysivld/m///bpcfl///qvWWXlv/hzs/",
-  "nheX//yygL000F42A8000"]
+  "YeeWbWWWfaeoeWWWaYebbeYWgXambggXWWXWoL0mWWWWWWWWWmeWWWWWWWWaYWWWWWWWWZWmWWmWWWWWWWeWWW",
+  "qe00l/////v//mky/+////v/X//zyWr/p/yd//ysivld/m///bpcfl///qvWWXlv/hzs/nheX//yygL000F42A",
+  "8000"]
 @[expose] def ext_arisca_full_solve_and_check_aig : List (SigEntry × Nat) :=
   [(("arisca_wasm_solve_aig", [i64, i64, i32, i32, i32], [i32, i64, i32]), 30720),
    (("ar_rd32", [i64], [i32]), 0),
-   (("arisca_check_aig", [i64, i64, i64], [.bool]), 752)]
+   (("arisca_check_aig", [i64, i64, i64], [.bool]), 736)]
 
 @[expose] def hint_arisca_full_solve_and_check_bytes : x64Isa.Hints := _decH #[
   "X95000000A030A0A0A06030C0408121600010A031E5A03032A033A0A0A03080305181828282828180A0450",
@@ -69,7 +69,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("arisca_wasm_solve_aig", [i64, i64, i32, i32, i32], [i32, i64, i32]), 30720),
    (("ar_rd32", [i64], [i32]), 0),
-   (("arisca_check_aig", [i64, i64, i64], [.bool]), 752),
+   (("arisca_check_aig", [i64, i64, i64], [.bool]), 736),
    (("ar_parse_aig", [i64, i64, i64], [.bool]), 104)]
 
 end LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmFull

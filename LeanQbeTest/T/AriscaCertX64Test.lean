@@ -58,7 +58,7 @@ theorem audit_flat_eq : ariscaFlatMod = ariscaModule :=
 theorem audit_bounds_len : ariscaX64Cert.bounds.length = 45 :=
   ariscaX64_bounds_len
 
-theorem audit_entry_bound : ariscaX64Cert.bound "arisca_check_bytes" = 816 :=
+theorem audit_entry_bound : ariscaX64Cert.bound "arisca_check_bytes" = 784 :=
   ariscaX64_entry_bound
 
 theorem audit_maxBound_le : ariscaX64Cert.bound "arisca_check_bytes" ≤ 2048 :=
