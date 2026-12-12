@@ -82,14 +82,16 @@ private theorem hasSig_flatMod {s : SigEntry} (h : s ∈ aesBitslicedMod.sigs) :
 
 theorem aesBitslicedMod_externs : aesBitslicedMod.externs = [] := rfl
 
-theorem aes128Bs4EntryFn_mem : aes128Bs4EntryFn ∈ aesBitslicedMod.fns := by
-  simp [aesBitslicedMod, aesBitslicedFns]
+theorem aes128Bs4EntryFn_mem : aes128Bs4EntryFn ∈ aesBitslicedMod.fns :=
+  .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))))
 
-theorem aes256Bs4EntryFn_mem : aes256Bs4EntryFn ∈ aesBitslicedMod.fns := by
-  simp [aesBitslicedMod, aesBitslicedFns]
+theorem aes256Bs4EntryFn_mem : aes256Bs4EntryFn ∈ aesBitslicedMod.fns :=
+  .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
+    (.tail _ (.head _))))))))))
 
-theorem ghashEntryFn_mem : ghashEntryFn ∈ aesBitslicedMod.fns := by
-  simp [aesBitslicedMod, aesBitslicedFns]
+theorem ghashEntryFn_mem : ghashEntryFn ∈ aesBitslicedMod.fns :=
+  .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
+    (.tail _ (.tail _ (.head _)))))))))))
 
 /-! ## 2. Byte-Arena ABIs, Domains, Postconditions, `QbeCallSpec`, & `NativeProc`s -/
 
@@ -205,9 +207,8 @@ private theorem arenaReadsOuts_single {m' : Mem 64} {p2 : BitVec 64} {b2 outBs :
 /-- Arch-free `QbeCallSpec` proof for `aes128_bs4_entry` (`<= std3`). -/
 theorem aes128Bs4_callSpec :
     QbeCallSpec aesBitslicedUnit "aes128_bs4_entry" aes128Bs4Abi aes128Bs4Dom aes128Bs4Post := by
-  refine QbeCallSpec.ofIn ⟨hasSig_flatMod (by
-    simp [Module.sigs, Fn.sig, aesBitslicedMod, aesBitslicedFns, aes128Bs4EntryFn,
-          nativeSig, aes128Bs4Abi, aesBsAbi, NativeAbi.ofArgs]),
+  refine QbeCallSpec.ofIn ⟨hasSig_flatMod
+    (List.mem_map.mpr ⟨_, aes128Bs4EntryFn_mem, rfl⟩),
     rfl, fun _ h => h, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ _ m hm
   obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hlen0, hlen1, ⟨_, hb0, hb1⟩, hb2, hm'⟩ :=
@@ -234,9 +235,8 @@ theorem aes128Bs4_callSpec :
 /-- Arch-free `QbeCallSpec` proof for `aes256_bs4_entry` (`<= std3`). -/
 theorem aes256Bs4_callSpec :
     QbeCallSpec aesBitslicedUnit "aes256_bs4_entry" aes256Bs4Abi aes256Bs4Dom aes256Bs4Post := by
-  refine QbeCallSpec.ofIn ⟨hasSig_flatMod (by
-    simp [Module.sigs, Fn.sig, aesBitslicedMod, aesBitslicedFns, aes256Bs4EntryFn,
-          nativeSig, aes256Bs4Abi, aesBsAbi, NativeAbi.ofArgs]),
+  refine QbeCallSpec.ofIn ⟨hasSig_flatMod
+    (List.mem_map.mpr ⟨_, aes256Bs4EntryFn_mem, rfl⟩),
     rfl, fun _ h => h, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ _ m hm
   obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hlen0, hlen1, ⟨_, hb0, hb1⟩, hb2, hm'⟩ :=
@@ -263,9 +263,8 @@ theorem aes256Bs4_callSpec :
 /-- Arch-free `QbeCallSpec` proof for `ghash_entry` (`<= std3`). -/
 theorem ghash_callSpec :
     QbeCallSpec aesBitslicedUnit "ghash_entry" ghashAbi ghashDom ghashPost := by
-  refine QbeCallSpec.ofIn ⟨hasSig_flatMod (by
-    simp [Module.sigs, Fn.sig, aesBitslicedMod, aesBitslicedFns, ghashEntryFn,
-          nativeSig, ghashAbi, aesBsAbi, NativeAbi.ofArgs]),
+  refine QbeCallSpec.ofIn ⟨hasSig_flatMod
+    (List.mem_map.mpr ⟨_, ghashEntryFn_mem, rfl⟩),
     rfl, fun _ h => h, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ _ m hm
   obtain ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hlen0, hlen1, ⟨_, hb0, hb1⟩, hb2, hm'⟩ :=

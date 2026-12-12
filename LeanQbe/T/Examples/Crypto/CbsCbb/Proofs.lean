@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Region
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
@@ -33,11 +34,12 @@ yielding closed `cbsCbbTable`, `cbsCbbEnv`, `cbsCbbEnv_sat`, `cbsCbbMod_acyclic`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Crypto.CbsCbb
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.RegionBytes
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.FC.RegionBytes
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Entry Specification, 39-Function `cbsCbbTable`, & `cbsCbbEnv` -/
@@ -114,57 +116,42 @@ end
 private theorem has_cbbGetBase {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "cbb_get_base" cbbGetBaseSpec :=
   h.has (e := ⟨"cbb_get_base", [i64], [i64], cbbGetBaseSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
-
+    (List.mem_of_getElem? (i := 15) rfl) (by xfree)
 private theorem has_cbbOnError {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "cbb_on_error" cbbOnErrorSpec :=
   h.has (e := ⟨"cbb_on_error", [i64], [], cbbOnErrorSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
-
-private theorem has_cbbZero {Γ : Env} (h : Γ.Sat cbsCbbTable) :
-    Γ.Has "CBB_zero" cbbZeroSpec :=
+    (List.mem_of_getElem? (i := 16) rfl) (by xfree)
+private theorem has_cbbZero {Γ : Env} (h : Γ.Sat cbsCbbTable) : Γ.Has "CBB_zero" cbbZeroSpec :=
   h.has (e := ⟨"CBB_zero", [i64], [], cbbZeroSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
-
+    (List.mem_of_getElem? (i := 17) rfl) (by xfree)
 private theorem has_cbbInitFixed {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBB_init_fixed" cbbInitFixedSpec :=
   h.has (e := ⟨"CBB_init_fixed", [i64, i64, i64], [i32], cbbInitFixedSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
-
+    (List.mem_of_getElem? (i := 18) rfl) (by xfree)
 private theorem has_cbbCleanup {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBB_cleanup" cbbCleanupSpec :=
   h.has (e := ⟨"CBB_cleanup", [i64], [], cbbCleanupSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
-
-private theorem has_cbbFlush {Γ : Env} (h : Γ.Sat cbsCbbTable) :
-    Γ.Has "CBB_flush" cbbFlushSpec :=
+    (List.mem_of_getElem? (i := 19) rfl) (by xfree)
+private theorem has_cbbFlush {Γ : Env} (h : Γ.Sat cbsCbbTable) : Γ.Has "CBB_flush" cbbFlushSpec :=
   h.has (e := ⟨"CBB_flush", [i64], [i32], cbbFlushSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
-
+    (List.mem_of_getElem? (i := 20) rfl) (by xfree)
 private theorem has_cbbReserve {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBB_reserve" cbbReserveSpec :=
   h.has (e := ⟨"CBB_reserve", [i64, i64, i64], [i32], cbbReserveSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
-
+    (List.mem_of_getElem? (i := 25) rfl) (by xfree)
 private theorem has_cbbAddLenPrefixed {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "cbb_add_length_prefixed" cbbAddLenPrefixedSpec :=
   h.has (e := ⟨"cbb_add_length_prefixed", [i64, i64, i8], [i32], cbbAddLenPrefixedSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
-
-private theorem has_cbsInit {Γ : Env} (h : Γ.Sat cbsCbbTable) :
-    Γ.Has "CBS_init" cbsInitSpec :=
+    (List.mem_of_getElem? (i := 34) rfl) (by xfree)
+private theorem has_cbsInit {Γ : Env} (h : Γ.Sat cbsCbbTable) : Γ.Has "CBS_init" cbsInitSpec :=
   h.has (e := ⟨"CBS_init", [i64, i64, i64], [], cbsInitSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
-
-private theorem has_cbsData {Γ : Env} (h : Γ.Sat cbsCbbTable) :
-    Γ.Has "CBS_data" cbsDataSpec :=
+    (List.mem_of_getElem? (i := 0) rfl) (by xfree)
+private theorem has_cbsData {Γ : Env} (h : Γ.Sat cbsCbbTable) : Γ.Has "CBS_data" cbsDataSpec :=
   h.has (e := ⟨"CBS_data", [i64], [i64], cbsDataSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
-
-private theorem has_cbsLen {Γ : Env} (h : Γ.Sat cbsCbbTable) :
-    Γ.Has "CBS_len" cbsLenSpec :=
+    (List.mem_of_getElem? (i := 1) rfl) (by xfree)
+private theorem has_cbsLen {Γ : Env} (h : Γ.Sat cbsCbbTable) : Γ.Has "CBS_len" cbsLenSpec :=
   h.has (e := ⟨"CBS_len", [i64], [i64], cbsLenSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 2) rfl) (by xfree)
 
 /-! ## 3. Scratch-Arena Split / Repack / Merge Helpers (`688` B) -/
 
@@ -373,7 +360,7 @@ private theorem cbbBufSt_not_error (buf len cap : BitVec 64) :
     ¬ ((cbbBufSt buf len cap).error ≠ 0#1) := by
   simp [cbbBufSt_error]
 
-private def cbbAddU16LPRootOkSpec : Spec [i64, i64] [i32] :=
+private noncomputable def cbbAddU16LPRootOkSpec : Spec [i64, i64] [i32] :=
   fun (cbbPtr, outPtr, ()) m Q _ =>
     ∃ (cbbBuf cbbLen cbbCap : BitVec 64) (bufBs : List UInt8) (R : Mem 64 → Prop),
       cbbPtr + 16#64 ≠ 0#64 ∧ bufBs.length = cbbCap.toNat ∧
@@ -392,7 +379,7 @@ private theorem has_cbbAddU16LPRootOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBB_add_u16_length_prefixed" cbbAddU16LPRootOkSpec := by
   have hbase := h.has
     (e := ⟨"CBB_add_u16_length_prefixed", [i64, i64], [i32], cbbAddU16LenPrefixedSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 36) rfl) (by xfree)
   rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbbBuf, cbbLen, cbbCap, bufBs, R, hne, hbufL, hok, hm, hQ⟩
   refine hbase _ m Q X ⟨false, cbbPtr + 16#64, 0#64, 0#8, [], R, ?_⟩
   rw [ite_eq_right hne]
@@ -411,7 +398,7 @@ private theorem has_cbbAddU16LPRootOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     exact hQ _ (hbufL ▸ length_splice_eq bufBs [0, 0] cbbLen.toNat (by simp; omega)) rfl m'
       (by framecalc using h1)
 
-private def cbbAddU8LPChildOkSpec : Spec [i64, i64] [i32] :=
+private noncomputable def cbbAddU8LPChildOkSpec : Spec [i64, i64] [i32] :=
   fun (cbbPtr, outPtr, ()) m Q _ =>
     ∃ (basePtr offset : BitVec 64) (pendLen : BitVec 8) (cbbBuf cbbLen cbbCap : BitVec 64)
       (bufBs : List UInt8) (R : Mem 64 → Prop),
@@ -430,7 +417,7 @@ private theorem has_cbbAddU8LPChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBB_add_u8_length_prefixed" cbbAddU8LPChildOkSpec := by
   have hbase := h.has
     (e := ⟨"CBB_add_u8_length_prefixed", [i64, i64], [i32], cbbAddU8LenPrefixedSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 35) rfl) (by xfree)
   rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X
     ⟨basePtr, offset, pendLen, cbbBuf, cbbLen, cbbCap, bufBs, R, hne, hbufL, hok, hm, hQ⟩
   refine hbase _ m Q X ⟨true, basePtr, offset, pendLen, [], R, ?_⟩
@@ -446,7 +433,7 @@ private theorem has_cbbAddU8LPChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     exact hQ _ (hbufL ▸ length_splice_eq bufBs [0] cbbLen.toNat (by simp; omega)) rfl m'
       (by framecalc using hm')
 
-private def cbbAddU8ChildOkSpec : Spec [i64, i8] [i32] :=
+private noncomputable def cbbAddU8ChildOkSpec : Spec [i64, i8] [i32] :=
   fun (cbbPtr, v, ()) m Q _ =>
     ∃ (basePtr offset : BitVec 64) (pendLen : BitVec 8) (cbbBuf cbbLen cbbCap : BitVec 64)
       (bufBs : List UInt8) (R : Mem 64 → Prop),
@@ -462,7 +449,7 @@ private def cbbAddU8ChildOkSpec : Spec [i64, i8] [i32] :=
 private theorem has_cbbAddU8ChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBB_add_u8" cbbAddU8ChildOkSpec := by
   have hbase := h.has (e := ⟨"CBB_add_u8", [i64, i8], [i32], cbbAddU8Spec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 29) rfl) (by xfree)
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X
     ⟨basePtr, offset, pendLen, cbbBuf, cbbLen, cbbCap, bufBs, R, hne, hbufL, hok, hm, hQ⟩
   refine hbase _ m Q X ⟨true, basePtr, offset, pendLen, [], R, ?_⟩
@@ -476,7 +463,7 @@ private theorem has_cbbAddU8ChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     exact hQ _ (hbufL ▸ length_splice_eq bufBs _ cbbLen.toNat (by simp; omega)) rfl m'
       (by framecalc using hm')
 
-private def cbbAddU16ChildOkSpec : Spec [i64, i16] [i32] :=
+private noncomputable def cbbAddU16ChildOkSpec : Spec [i64, i16] [i32] :=
   fun (cbbPtr, v, ()) m Q _ =>
     ∃ (basePtr offset : BitVec 64) (pendLen : BitVec 8) (cbbBuf cbbLen cbbCap : BitVec 64)
       (bufBs : List UInt8) (R : Mem 64 → Prop),
@@ -492,7 +479,7 @@ private def cbbAddU16ChildOkSpec : Spec [i64, i16] [i32] :=
 private theorem has_cbbAddU16ChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBB_add_u16" cbbAddU16ChildOkSpec := by
   have hbase := h.has (e := ⟨"CBB_add_u16", [i64, i16], [i32], cbbAddU16Spec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 30) rfl) (by xfree)
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X
     ⟨basePtr, offset, pendLen, cbbBuf, cbbLen, cbbCap, bufBs, R, hne, hbufL, hok, hm, hQ⟩
   refine hbase _ m Q X ⟨true, basePtr, offset, pendLen, [], R, ?_⟩
@@ -507,7 +494,7 @@ private theorem has_cbbAddU16ChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     exact hQ _ (hbufL ▸ length_splice_eq bufBs _ cbbLen.toNat (by rw [hl2]; omega))
       rfl m' (by rw [hl2]; framecalc using hm')
 
-private def cbbAddBytesChildOkSpec : Spec [i64, i64, i64] [i32] :=
+private noncomputable def cbbAddBytesChildOkSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbbPtr, dataPtr, len, ()) m Q _ =>
     ∃ (basePtr offset : BitVec 64) (pendLen : BitVec 8) (cbbBuf cbbLen cbbCap : BitVec 64)
       (bufBs dataBs : List UInt8) (R : Mem 64 → Prop),
@@ -525,7 +512,7 @@ private def cbbAddBytesChildOkSpec : Spec [i64, i64, i64] [i32] :=
 private theorem has_cbbAddBytesChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBB_add_bytes" cbbAddBytesChildOkSpec := by
   have hbase := h.has (e := ⟨"CBB_add_bytes", [i64, i64, i64], [i32], cbbAddBytesSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 28) rfl) (by xfree)
   rintro ⟨cbbPtr, dataPtr, len, ⟨⟩⟩ m Q X
     ⟨basePtr, offset, pendLen, cbbBuf, cbbLen, cbbCap, bufBs, dataBs, R,
       hne, hbufL, hdataL, hok, hm, hQ⟩
@@ -570,7 +557,7 @@ private theorem cbbFlushChainPure_u16_one {bufBs : List UInt8}
     show (256 : Nat) ^ 2 = 65536 by decide]
   rw [ite_eq_left hc1, ite_eq_left hc2, encodeBE_2]
 
-private def cbbFlushU8ChildOkSpec : Spec [i64] [i32] :=
+private noncomputable def cbbFlushU8ChildOkSpec : Spec [i64] [i32] :=
   fun (cbbPtr, ()) m Q _ =>
     ∃ (chPtr basePtr offset chOff : BitVec 64) (pendLen : BitVec 8)
       (cbbBuf cbbLen cbbCap : BitVec 64) (bufBs : List UInt8) (R : Mem 64 → Prop),
@@ -610,7 +597,7 @@ private theorem has_cbbFlushU8ChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     exact hQ _ (hbufL ▸ length_splice_eq bufBs _ chOff.toNat (by simp; omega)) rfl m'
       (by framecalc using hm')
 
-private def cbbAddU24ChildFlushU8OkSpec : Spec [i64, i32] [i32] :=
+private noncomputable def cbbAddU24ChildFlushU8OkSpec : Spec [i64, i32] [i32] :=
   fun (cbbPtr, v, ()) m Q _ =>
     ∃ (chPtr basePtr offset chOff : BitVec 64) (pendLen : BitVec 8)
       (cbbBuf cbbLen cbbCap : BitVec 64) (bufBs : List UInt8) (R : Mem 64 → Prop),
@@ -632,7 +619,7 @@ private def cbbAddU24ChildFlushU8OkSpec : Spec [i64, i32] [i32] :=
 private theorem has_cbbAddU24ChildFlushU8Ok {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBB_add_u24" cbbAddU24ChildFlushU8OkSpec := by
   have hbase := h.has (e := ⟨"CBB_add_u24", [i64, i32], [i32], cbbAddU24Spec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 31) rfl) (by xfree)
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X
     ⟨chPtr, basePtr, offset, chOff, pendLen, cbbBuf, cbbLen, cbbCap, bufBs, R,
       hne, hchNe, hbufL, hc1, hc2, hc3, hlt, hv, hok, hm, hQ⟩
@@ -662,7 +649,7 @@ private theorem has_cbbAddU24ChildFlushU8Ok {Γ : Env} (h : Γ.Sat cbsCbbTable) 
       h1L ▸ length_splice_eq _ _ cbbLen.toNat (by rw [h1L, hl3]; omega)
     exact hQ _ _ h1L rfl h2L rfl m' (by framecalc using hm')
 
-private def cbbFinishU16RootOkSpec : Spec [i64, i64, i64] [i32] :=
+private noncomputable def cbbFinishU16RootOkSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbbPtr, outDataPtr, outLenPtr, ()) m Q _ =>
     ∃ (chPtr chOff d0 l0 cbbBuf cbbLen cbbCap : BitVec 64) (bufBs : List UInt8)
       (R : Mem 64 → Prop),
@@ -683,7 +670,7 @@ private def cbbFinishU16RootOkSpec : Spec [i64, i64, i64] [i32] :=
 private theorem has_cbbFinishU16RootOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBB_finish" cbbFinishU16RootOkSpec := by
   have hbase := h.has (e := ⟨"CBB_finish", [i64, i64, i64], [i32], cbbFinishSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 22) rfl) (by xfree)
   rintro ⟨cbbPtr, outDataPtr, outLenPtr, ⟨⟩⟩ m Q X
     ⟨chPtr, chOff, d0, l0, cbbBuf, cbbLen, cbbCap, bufBs, R,
       hne16, hchNe, hdNe, hlNe, hbufL, hc1, hc2, hc3, hlt, hm, hQ⟩
@@ -706,7 +693,7 @@ private theorem has_cbbFinishU16RootOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     exact hQ _ (hbufL ▸ length_splice_eq bufBs _ chOff.toNat (by rw [hl2]; omega))
       rfl m' (by rw [hl2]; framecalc using hm')
 
-private def cbsGetU8DropSpec : Spec [i64, i64] [i32] :=
+private noncomputable def cbsGetU8DropSpec : Spec [i64, i64] [i32] :=
   fun (cbsPtr, outPtr, ()) m Q _ =>
     ∃ (cbsData cbsLen : BitVec 64) (bs : List UInt8) (out0 : BitVec 8) (R : Mem 64 → Prop),
       bs.length = cbsLen.toNat ∧ 1 ≤ bs.length ∧
@@ -716,24 +703,26 @@ private def cbsGetU8DropSpec : Spec [i64, i64] [i32] :=
         Eq ((bs.take 1).At cbsData) ⋆ Eq ((bs.drop 1).At (cbsData + 1#64)) ⋆
         cell (t := i8) outPtr (bs.getD 0 0).toBitVec ⋆ R) m' → Q (1#32, ()) m'
 
+private theorem eq_take_drop_At {bs : List UInt8} {p sz : BitVec 64} (k : Nat)
+    (hk : k ≤ bs.length) (hlen : bs.length = sz.toNat) :
+    Eq (bs.At p) = (Eq ((bs.take k).At p) ⋆ Eq ((bs.drop k).At (p + BitVec.ofNat 64 k))) := by
+  have hfit : bs.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt sz.isLt
+  have htk : (bs.take k).length = k := List.length_take_of_le hk
+  conv => lhs; rw [← List.take_append_drop k bs]
+  rw [eq_append_At p _ _ (by simp only [htk, List.length_drop]; omega), htk]
+
 private theorem has_cbsGetU8Drop {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBS_get_u8" cbsGetU8DropSpec := by
   have hbase := h.has (e := ⟨"CBS_get_u8", [i64, i64], [i32], cbsGetU8Spec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 4) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbsData, cbsLen, bs, out0, R, hlen, h1, hm, hQ⟩
   refine hbase _ m Q X ⟨{ data := cbsData, len := cbsLen }, bs, out0, R, hlen, hm, ?_⟩
   simp only [h1, ↓reduceDIte]; intro m' hm'; apply hQ
-  have hsplit : Eq (bs.At cbsData) =
-      (Eq ((bs.take 1).At cbsData) ⋆ Eq ((bs.drop 1).At (cbsData + 1#64))) := by
-    have hfit : bs.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt cbsLen.isLt
-    have ht1 : (bs.take 1).length = 1 := List.length_take_of_le h1
-    conv => lhs; rw [← List.take_append_drop 1 bs]
-    rw [eq_append_At cbsData _ _
-      (by simp only [List.length_take_of_le h1, List.length_drop]; omega), ht1]
-  have hgd : bs.getD 0 0 = bs[0]'(by omega) := getD_eq_getElem bs 0 0 (by omega)
-  rw [hsplit] at hm'; rw [hgd]; framecalc using hm'
+  rw [eq_take_drop_At 1 h1 hlen] at hm'
+  rw [getD_eq_getElem bs 0 0 (by omega)]; framecalc using hm'
 
-private def cbsGetU16AdvSpec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
+private noncomputable def cbsGetU16AdvSpec : Spec [i64, i64] [i32] :=
+  fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (bs : List UInt8) (out0 : BitVec 16) (R : Mem 64 → Prop),
     bs.length = cbs.len.toNat ∧ 2 ≤ bs.length ∧
     (Eq (cbs.At cbsPtr) ⋆ Eq (bs.At cbs.data) ⋆ cell (t := i16) outPtr out0 ⋆ R) m ∧
@@ -745,22 +734,15 @@ private def cbsGetU16AdvSpec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ())
 private theorem has_cbsGetU16Adv {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBS_get_u16" cbsGetU16AdvSpec := by
   have hbase := h.has (e := ⟨"CBS_get_u16", [i64, i64], [i32], cbsGetU16Spec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 5) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, h2, hm, hQ⟩
   refine hbase _ m Q X ⟨cbs, bs, out0, R, hlen, hm, ?_⟩
-  simp only [h2, ↓reduceDIte]; intro m' hm'; apply hQ
-  have hsplit : Eq (bs.At cbs.data) =
-      (Eq ((bs.take 2).At cbs.data) ⋆ Eq ((bs.drop 2).At (cbs.data + 2#64))) := by
-    have hfit : bs.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt cbs.len.isLt
-    have ht2 : (bs.take 2).length = 2 := List.length_take_of_le h2
-    conv => lhs; rw [← List.take_append_drop 2 bs]
-    rw [eq_append_At cbs.data _ _
-      (by simp only [List.length_take_of_le h2, List.length_drop]; omega), ht2]
-  have hg0 : bs.getD 0 0 = bs[0]'(by omega) := getD_eq_getElem bs 0 0 (by omega)
-  have hg1 : bs.getD 1 0 = bs[1]'(by omega) := getD_eq_getElem bs 0 1 (by omega)
-  dsimp only at hQ ⊢; rw [hsplit] at hm'; rw [hg0, hg1]; framecalc using hm'
+  simp only [h2, ↓reduceDIte]; intro m' hm'; apply hQ; dsimp only at hQ ⊢
+  rw [eq_take_drop_At 2 h2 hlen] at hm'
+  rw [getD_eq_getElem bs 0 0 (by omega), getD_eq_getElem bs 0 1 (by omega)]; framecalc using hm'
 
-private def cbsGetU24AdvSpec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
+private noncomputable def cbsGetU24AdvSpec : Spec [i64, i64] [i32] :=
+  fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (bs : List UInt8) (out0 : BitVec 32) (R : Mem 64 → Prop),
     bs.length = cbs.len.toNat ∧ 3 ≤ bs.length ∧
     (Eq (cbs.At cbsPtr) ⋆ Eq (bs.At cbs.data) ⋆ cell (t := i32) outPtr out0 ⋆ R) m ∧
@@ -772,23 +754,16 @@ private def cbsGetU24AdvSpec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ())
 private theorem has_cbsGetU24Adv {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBS_get_u24" cbsGetU24AdvSpec := by
   have hbase := h.has (e := ⟨"CBS_get_u24", [i64, i64], [i32], cbsGetU24Spec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 6) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, h3, hm, hQ⟩
   refine hbase _ m Q X ⟨cbs, bs, out0, R, hlen, hm, ?_⟩
-  simp only [h3, ↓reduceDIte]; intro m' hm'; apply hQ
-  have hsplit : Eq (bs.At cbs.data) =
-      (Eq ((bs.take 3).At cbs.data) ⋆ Eq ((bs.drop 3).At (cbs.data + 3#64))) := by
-    have hfit : bs.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt cbs.len.isLt
-    have ht3 : (bs.take 3).length = 3 := List.length_take_of_le h3
-    conv => lhs; rw [← List.take_append_drop 3 bs]
-    rw [eq_append_At cbs.data _ _
-      (by simp only [List.length_take_of_le h3, List.length_drop]; omega), ht3]
-  have hg0 : bs.getD 0 0 = bs[0]'(by omega) := getD_eq_getElem bs 0 0 (by omega)
-  have hg1 : bs.getD 1 0 = bs[1]'(by omega) := getD_eq_getElem bs 0 1 (by omega)
-  have hg2 : bs.getD 2 0 = bs[2]'(by omega) := getD_eq_getElem bs 0 2 (by omega)
-  dsimp only at hQ ⊢; rw [hsplit] at hm'; rw [hg0, hg1, hg2]; framecalc using hm'
+  simp only [h3, ↓reduceDIte]; intro m' hm'; apply hQ; dsimp only at hQ ⊢
+  rw [eq_take_drop_At 3 h3 hlen] at hm'
+  rw [getD_eq_getElem bs 0 0 (by omega), getD_eq_getElem bs 0 1 (by omega),
+    getD_eq_getElem bs 0 2 (by omega)]; framecalc using hm'
 
-private def cbsGetU32OkSpec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) m Q _ =>
+private noncomputable def cbsGetU32OkSpec : Spec [i64, i64] [i32] :=
+  fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (bs : List UInt8) (out0 : BitVec 32) (R : Mem 64 → Prop),
     bs.length = cbs.len.toNat ∧ 4 ≤ bs.length ∧
     (Eq (cbs.At cbsPtr) ⋆ Eq (bs.At cbs.data) ⋆ cell (t := i32) outPtr out0 ⋆ R) m ∧
@@ -799,7 +774,7 @@ private def cbsGetU32OkSpec : Spec [i64, i64] [i32] := fun (cbsPtr, outPtr, ()) 
 private theorem has_cbsGetU32Ok {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBS_get_u32" cbsGetU32OkSpec := by
   have hbase := h.has (e := ⟨"CBS_get_u32", [i64, i64], [i32], cbsGetU32Spec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 7) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, h4, hm, hQ⟩
   refine hbase _ m Q X ⟨cbs, bs, out0, R, hlen, hm, ?_⟩
   simp only [h4, ↓reduceDIte]
@@ -809,7 +784,7 @@ private theorem has_cbsGetU32Ok {Γ : Env} (h : Γ.Sat cbsCbbTable) :
   have hg3 : bs.getD 3 0 = bs[3]'(by omega) := getD_eq_getElem bs 0 3 (by omega)
   dsimp only at hQ ⊢; rw [← hg0, ← hg1, ← hg2, ← hg3]; exact hQ
 
-private def cbsGetBytesAdvSpec : Spec [i64, i64, i64] [i32] :=
+private noncomputable def cbsGetBytesAdvSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbsPtr, outPtr, len, ()) m Q _ =>
     ∃ (cbs out0 : CBS) (pfx rest : List UInt8) (R : Mem 64 → Prop),
       pfx.length = len.toNat ∧ pfx.length + rest.length = cbs.len.toNat ∧
@@ -821,7 +796,7 @@ private def cbsGetBytesAdvSpec : Spec [i64, i64, i64] [i32] :=
 private theorem has_cbsGetBytesAdv {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBS_get_bytes" cbsGetBytesAdvSpec := by
   have hbase := h.has (e := ⟨"CBS_get_bytes", [i64, i64, i64], [i32], cbsGetBytesSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 9) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, len, ⟨⟩⟩ m Q X ⟨cbs, out0, pfx, rest, R, hpfx, hlen, hm, hQ⟩
   refine hbase _ m Q X ⟨cbs, out0, pfx ++ rest, R, by simp [hlen], hm, ?_⟩
   rw [ite_eq_left (by simp; omega)]; intro m' hm'; apply hQ
@@ -831,7 +806,7 @@ private theorem has_cbsGetBytesAdv {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     simp
   rw [hsplit] at hm'; framecalc using hm'
 
-private def cbsGetU8LenPrefixedAdvSpec : Spec [i64, i64] [i32] :=
+private noncomputable def cbsGetU8LenPrefixedAdvSpec : Spec [i64, i64] [i32] :=
   fun (cbsPtr, outPtr, ()) m Q _ =>
     ∃ (cbs out0 : CBS) (sub rest : List UInt8) (R : Mem 64 → Prop),
       sub.length < 256 ∧ 1 + sub.length + rest.length = cbs.len.toNat ∧
@@ -847,7 +822,7 @@ private theorem has_cbsGetU8LenPrefixedAdv {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBS_get_u8_length_prefixed" cbsGetU8LenPrefixedAdvSpec := by
   have hbase := h.has
     (e := ⟨"CBS_get_u8_length_prefixed", [i64, i64], [i32], cbsGetU8LenPrefixedSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 11) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, out0, sub, rest, R, hlt, hlen, hm, hQ⟩
   refine hbase _ m Q X ⟨cbs, out0, UInt8.ofNat sub.length :: (sub ++ rest), R,
     by simp only [List.length_cons, List.length_append]; omega, hm, ?_⟩
@@ -869,7 +844,7 @@ private theorem has_cbsGetU8LenPrefixedAdv {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     simp only [sep_assoc]
   rw [hsplit] at hm'; framecalc using hm'
 
-private def cbsGetU16LenPrefixedAdvSpec : Spec [i64, i64] [i32] :=
+private noncomputable def cbsGetU16LenPrefixedAdvSpec : Spec [i64, i64] [i32] :=
   fun (cbsPtr, outPtr, ()) m Q _ =>
     ∃ (cbs out0 : CBS) (sub rest : List UInt8) (R : Mem 64 → Prop),
       sub.length < 65536 ∧ 2 + sub.length + rest.length = cbs.len.toNat ∧
@@ -885,7 +860,7 @@ private theorem has_cbsGetU16LenPrefixedAdv {Γ : Env} (h : Γ.Sat cbsCbbTable) 
     Γ.Has "CBS_get_u16_length_prefixed" cbsGetU16LenPrefixedAdvSpec := by
   have hbase := h.has
     (e := ⟨"CBS_get_u16_length_prefixed", [i64, i64], [i32], cbsGetU16LenPrefixedSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 12) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, out0, sub, rest, R, hlt, hlen, hm, hQ⟩
   let bs := encodeU16BE sub.length ++ sub ++ rest
   have hbsLen : bs.length = cbs.len.toNat := by simp [bs, encodeU16BE, List.length_append]; omega
@@ -908,7 +883,7 @@ private theorem has_cbsGetU16LenPrefixedAdv {Γ : Env} (h : Γ.Sat cbsCbbTable) 
     simp only [sep_assoc]
   rw [hsplit] at hm'; framecalc using hm'
 
-private def cbsMemEqualEqSpec : Spec [i64, i64, i64] [i32] :=
+private noncomputable def cbsMemEqualEqSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbsPtr, dataPtr, len, ()) m Q _ =>
     ∃ (cbs : CBS) (bs : List UInt8) (R : Mem 64 → Prop),
       bs.length = cbs.len.toNat ∧ bs.length = len.toNat ∧
@@ -918,7 +893,7 @@ private def cbsMemEqualEqSpec : Spec [i64, i64, i64] [i32] :=
 private theorem has_cbsMemEqualEq {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     Γ.Has "CBS_mem_equal" cbsMemEqualEqSpec := by
   have hbase := h.has (e := ⟨"CBS_mem_equal", [i64, i64, i64], [i32], cbsMemEqualSpec, true⟩)
-    (by simp [cbsCbbTable]) (by xfree)
+    (List.mem_of_getElem? (i := 14) rfl) (by xfree)
   rintro ⟨cbsPtr, dataPtr, len, ⟨⟩⟩ m Q X ⟨cbs, bs, R, hlenC, hlenD, hm, hQ⟩
   refine hbase _ m Q X ⟨cbs, bs, bs, R, hlenC, hlenD, hm, ?_⟩
   simpa only [↓reduceIte] using hQ
@@ -931,111 +906,24 @@ private theorem drop_pfx_app_drop (pfx buf : List UInt8) (k1 k2 : Nat)
   rw [List.drop_append, List.drop_of_length_le (by omega : pfx.length ≤ k2),
     List.nil_append, hk, List.drop_drop, show k1 + (k2 - k1) = k2 by omega]
 
-private theorem roundtrip_wire_shape (labelBs ctxBs buf0 : List UInt8)
-    (_hbuf0 : buf0.length = 520) (hlab : labelBs.length ≤ 249) (hctx : ctxBs.length ≤ 255) :
-    let hkdf := encodeHkdfLabel 32 labelBs ctxBs
-    let expected := encodeU16BE (hkdf.length + 4) ++ hkdf ++ [0x01, 0x02, 0x03, 0x04]
-    let L := labelBs.length
-    let C := ctxBs.length
-    let b0 := buf0.take 0 ++ [0, 0] ++ buf0.drop 2
-    let b1 := b0.take 2 ++ encodeU16BE 32 ++ b0.drop 4
-    let b2 := b1.take 4 ++ [0] ++ b1.drop 5
-    let b3 := b2.take 5 ++ [0x74] ++ b2.drop 6
-    let b4 := b3.take 6 ++ [0x6c] ++ b3.drop 7
-    let b5 := b4.take 7 ++ [0x73] ++ b4.drop 8
-    let b6 := b5.take 8 ++ [0x31] ++ b5.drop 9
-    let b7 := b6.take 9 ++ [0x33] ++ b6.drop 10
-    let b8 := b7.take 10 ++ [0x20] ++ b7.drop 11
-    let b9 := b8.take 11 ++ labelBs ++ b8.drop (11 + L)
-    let b10 := b9.take 4 ++ [UInt8.ofNat (6 + L)] ++ b9.drop 5
-    let b11a := b10.take (11 + L) ++ [0] ++ b10.drop (12 + L)
-    let b11b := b11a.take (12 + L) ++ ctxBs ++ b11a.drop (12 + L + C)
-    let b11 := b11b.take (11 + L) ++ [UInt8.ofNat C] ++ b11b.drop (12 + L)
-    let b12 := b11.take (12 + L + C) ++ encodeU24BE 0x010203 ++ b11.drop (12 + L + C + 3)
-    let b13 := b12.take (15 + L + C) ++ [0x04] ++ b12.drop (15 + L + C + 1)
-    let b14 := b13.take 0 ++ encodeU16BE (14 + L + C) ++ b13.drop 2
-    b14 = expected ++ buf0.drop (16 + L + C) ∧
-      expected.length = 16 + L + C ∧
-      expected.length ≤ 520 ∧
-      hkdf.length = 10 + L + C := by
-  intro hkdf expected L C b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11a b11b b11 b12 b13 b14
-  have hhkdfL : hkdf.length = 10 + L + C := by
-    simp [hkdf, encodeHkdfLabel, encodeU16BE, asciiBytes, L, C]; omega
-  have hexpL : expected.length = 16 + L + C := by simp [expected, hhkdfL, encodeU16BE]; omega
-  have hexp520 : expected.length ≤ 520 := by omega
-  have hb0 : b0 = [0, 0] ++ buf0.drop 2 := by simp [b0]
-  have hb1 : b1 = [0, 0] ++ encodeU16BE 32 ++ buf0.drop 4 := by simp [b1, hb0, encodeU16BE]
-  have hb2 : b2 = [0, 0] ++ encodeU16BE 32 ++ [0] ++ buf0.drop 5 := by simp [b2, hb1, encodeU16BE]
-  have hb8 : b8 = [0, 0] ++ encodeU16BE 32 ++ [0] ++ asciiBytes "tls13 " ++ buf0.drop 11 := by
-    have htls : asciiBytes "tls13 " = [0x74, 0x6c, 0x73, 0x31, 0x33, 0x20] := by decide
-    rw [htls]; simp only [b8, b7, b6, b5, b4, b3, hb2, encodeU16BE, List.cons_append,
-      List.nil_append, List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_drop]
-  have hb9len : ([0, 0] ++ encodeU16BE 32 ++ [0] ++ asciiBytes "tls13 ").length = 11 := by decide
-  have hb9 : b9 = [0, 0] ++ encodeU16BE 32 ++ [0] ++ asciiBytes "tls13 " ++ labelBs ++
-      buf0.drop (11 + L) := by
-    let pfx9 := [0, 0] ++ encodeU16BE 32 ++ [0] ++ asciiBytes "tls13 "
-    have hpfx9 : pfx9.length = 11 := hb9len
-    have h1 : b8 = pfx9 ++ buf0.drop 11 := by simpa only [pfx9, List.append_assoc] using hb8
-    dsimp only [b9]; rw [h1, List.take_left' hpfx9,
-      drop_pfx_app_drop pfx9 buf0 11 (11 + L) hpfx9 (by omega)]
-  have hb10 : b10 = [0, 0] ++ encodeU16BE 32 ++ [UInt8.ofNat (6 + L)] ++
-      asciiBytes "tls13 " ++ labelBs ++ buf0.drop (11 + L) := by
-    have hpre : ([0, 0] ++ encodeU16BE 32).length = 4 := by decide
-    have h1 : b9 = ([0, 0] ++ encodeU16BE 32) ++ ([0] ++ (asciiBytes "tls13 " ++ labelBs ++
-        buf0.drop (11 + L))) := by simpa only [List.append_assoc] using hb9
-    dsimp only [b10]; rw [h1, List.take_left' hpre, show (5 : Nat) = 4 + 1 by decide,
-      ← List.drop_drop, List.drop_left' hpre]
-    simp only [List.cons_append, List.nil_append, List.drop_succ_cons, List.drop_zero,
-      List.append_assoc]
-  let pfx11 := [0, 0] ++ encodeU16BE 32 ++ [UInt8.ofNat (6 + L)] ++
-    asciiBytes "tls13 " ++ labelBs
-  have hpfx11 : pfx11.length = 11 + L := by simp [pfx11, encodeU16BE, asciiBytes, L]; omega
-  have hb11a : b11a = pfx11 ++ [0] ++ buf0.drop (12 + L) := by
-    have h1 : b10 = pfx11 ++ buf0.drop (11 + L) := by
-      simpa only [pfx11, List.append_assoc] using hb10
-    dsimp only [b11a]; rw [h1, List.take_left' hpfx11,
-      drop_pfx_app_drop pfx11 buf0 (11 + L) (12 + L) hpfx11 (by omega)]
-  have hb11b : b11b = pfx11 ++ [0] ++ ctxBs ++ buf0.drop (12 + L + C) := by
-    have hp12 : (pfx11 ++ [0]).length = 12 + L := by simp [hpfx11]; omega
-    have h1 : b11a = (pfx11 ++ [0]) ++ buf0.drop (12 + L) := hb11a
-    dsimp only [b11b]; rw [h1, List.take_left' hp12,
-      drop_pfx_app_drop (pfx11 ++ [0]) buf0 (12 + L) (12 + L + C) hp12 (by omega)]
-  have hb11 : b11 = pfx11 ++ [UInt8.ofNat C] ++ ctxBs ++ buf0.drop (12 + L + C) := by
-    have h1 : b11b = pfx11 ++ ([0] ++ (ctxBs ++ buf0.drop (12 + L + C))) := by
-      simpa only [List.append_assoc] using hb11b
-    dsimp only [b11]; rw [h1, List.take_left' hpfx11,
-      show 12 + L = (11 + L) + 1 by omega, ← List.drop_drop, List.drop_left' hpfx11]
-    simp only [List.cons_append, List.nil_append, List.drop_succ_cons, List.drop_zero,
-      List.append_assoc]
-  have hb12 : b12 = pfx11 ++ [UInt8.ofNat C] ++ ctxBs ++ [0x01, 0x02, 0x03] ++
-      buf0.drop (15 + L + C) := by
-    let pfx12 := pfx11 ++ [UInt8.ofNat C] ++ ctxBs
-    have hpfx12 : pfx12.length = 12 + L + C := by simp [pfx12, hpfx11, C]; omega
-    have h1 : b11 = pfx12 ++ buf0.drop (12 + L + C) := by
-      simpa only [pfx12, List.append_assoc] using hb11
-    dsimp only [b12]; rw [h1, List.take_left' hpfx12,
-      drop_pfx_app_drop pfx12 buf0 (12 + L + C) (12 + L + C + 3) hpfx12 (by omega),
-      show 12 + L + C + 3 = 15 + L + C by omega]
-    have he24 : encodeU24BE 0x010203 = [0x01, 0x02, 0x03] := (by decide); rw [he24]
-  have hb13 : b13 = [0, 0] ++ hkdf ++ [0x01, 0x02, 0x03, 0x04] ++ buf0.drop (16 + L + C) := by
-    let pfx13 := pfx11 ++ [UInt8.ofNat C] ++ ctxBs ++ [0x01, 0x02, 0x03]
-    have hpfx13 : pfx13.length = 15 + L + C := by simp [pfx13, hpfx11, C]; omega
-    have h1 : b12 = pfx13 ++ buf0.drop (15 + L + C) := by
-      simpa only [pfx13, List.append_assoc] using hb12
-    dsimp only [b13]; rw [h1, List.take_left' hpfx13,
-      drop_pfx_app_drop pfx13 buf0 (15 + L + C) (15 + L + C + 1) hpfx13 (by omega),
-      show 15 + L + C + 1 = 16 + L + C by omega]
-    simp only [pfx13, pfx11, hkdf, encodeHkdfLabel, List.append_assoc, List.cons_append,
-      List.nil_append, L, C]
-  have hb14 : b14 = expected ++ buf0.drop (16 + L + C) := by
-    dsimp only [b14]; rw [hb13]; simp only [List.take_zero, List.nil_append, List.cons_append,
-      List.drop_succ_cons, List.drop_zero, expected, show hkdf.length + 4 = 14 + L + C by omega,
-      List.append_assoc]
-  exact ⟨hb14, hexpL, hexp520, hhkdfL⟩
+private theorem isWrite_ext {buf0 b' b pfx mid : List UInt8} {k n : Nat}
+    (hb : b = pfx ++ buf0.drop k) (hw : IsWrite b' b mid k)
+    (hp : pfx.length = k) (hn : k + mid.length = n) :
+    b' = (pfx ++ mid) ++ buf0.drop n := by
+  dsimp only [IsWrite] at hw; rw [hw, hb, List.take_left' hp, hn,
+    drop_pfx_app_drop pfx buf0 k n hp (by omega)]
+
+private theorem isWrite_patch {buf0 b' b pre old sfx mid : List UInt8} {k m n : Nat}
+    (hb : b = pre ++ (old ++ sfx) ++ buf0.drop n) (hw : IsWrite b' b mid k)
+    (hp : pre.length = k) (ho : old.length = mid.length) (hm : k + mid.length = m) :
+    b' = pre ++ (mid ++ sfx) ++ buf0.drop n := by
+  dsimp only [IsWrite] at hw; rw [hw, show b = pre ++ (old ++ (sfx ++ buf0.drop n)) by
+    simpa only [List.append_assoc] using hb, List.take_left' hp, hm, ← hm, ← List.drop_drop,
+    List.drop_left' hp, List.drop_left' ho]; simp only [List.append_assoc]
 
 private theorem roundtrip_wire_of_isWrite (labelBs ctxBs buf0
     b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11a b11b b11 b12 b13 b14 : List UInt8)
-    (hbuf0 : buf0.length = 520) (hlab : labelBs.length ≤ 249) (hctx : ctxBs.length ≤ 255)
+    (_hbuf0 : buf0.length = 520) (_hlab : labelBs.length ≤ 249) (_hctx : ctxBs.length ≤ 255)
     (hw0 : IsWrite b0 buf0 [0, 0] 0) (hw1 : IsWrite b1 b0 (encodeU16BE 32) 2)
     (hw2 : IsWrite b2 b1 [0] 4) (hw3 : IsWrite b3 b2 [0x74] 5) (hw4 : IsWrite b4 b3 [0x6c] 6)
     (hw5 : IsWrite b5 b4 [0x73] 7) (hw6 : IsWrite b6 b5 [0x31] 8) (hw7 : IsWrite b7 b6 [0x33] 9)
@@ -1050,15 +938,38 @@ private theorem roundtrip_wire_of_isWrite (labelBs ctxBs buf0
     let hkdf := encodeHkdfLabel 32 labelBs ctxBs
     let expected := encodeU16BE (hkdf.length + 4) ++ hkdf ++ [0x01, 0x02, 0x03, 0x04]
     b14 = expected ++ buf0.drop (16 + labelBs.length + ctxBs.length) := by
-  dsimp only [IsWrite] at *
-  have hl2 : ∀ n, (encodeU16BE n).length = 2 := fun _ => rfl
-  have hl3 : ∀ n, (encodeU24BE n).length = 3 := fun _ => rfl
-  simp only [List.length_cons, List.length_nil, hl2, hl3, Nat.zero_add, Nat.add_assoc] at *
-  have h12 : 11 + (labelBs.length + 1) = 12 + labelBs.length := by omega
-  rw [h12] at hw11a hw11
-  subst b14 b13 b12 b11 b11b b11a b10 b9 b8 b7 b6 b5 b4 b3 b2 b1 b0
-  simpa only [Nat.zero_add, Nat.add_zero, Nat.add_assoc] using
-    (roundtrip_wire_shape labelBs ctxBs buf0 hbuf0 hlab hctx).1
+  let L := labelBs.length; let C := ctxBs.length
+  have s0 : b0 = [0, 0] ++ buf0.drop 2 := by simpa [IsWrite] using hw0
+  have s1 := isWrite_ext s0 hw1 rfl rfl
+  have s2 := isWrite_ext s1 hw2 rfl rfl
+  have s8 := isWrite_ext (isWrite_ext (isWrite_ext (isWrite_ext (isWrite_ext
+    (isWrite_ext s2 hw3 rfl rfl) hw4 rfl rfl) hw5 rfl rfl) hw6 rfl rfl) hw7 rfl rfl) hw8 rfl rfl
+  have s9 := isWrite_ext (n := 11 + L) s8 hw9 rfl rfl
+  have s10 := isWrite_patch (pre := [0, 0] ++ encodeU16BE 32) (old := [0])
+    (sfx := asciiBytes "tls13 " ++ labelBs) (by
+      have htls : asciiBytes "tls13 " = [0x74, 0x6c, 0x73, 0x31, 0x33, 0x20] := by decide
+      rw [htls]; simpa only [List.append_assoc, List.cons_append, List.nil_append, L] using s9)
+    hw10 rfl rfl rfl
+  let p11 := [0, 0] ++ encodeU16BE 32 ++ [UInt8.ofNat (6 + L)] ++ asciiBytes "tls13 " ++ labelBs
+  have hp11 : p11.length = 11 + L := by simp [p11, encodeU16BE, asciiBytes, L]; omega
+  have s11a := isWrite_ext (n := 12 + L) (pfx := p11)
+    (by simpa only [p11, L, List.append_assoc] using s10) hw11a hp11 (by simp [L]; omega)
+  have s11b := isWrite_ext (n := 12 + L + C) s11a hw11b (by simp [hp11, L]; omega) (by dsimp [L, C])
+  have s11 := isWrite_patch (pre := p11) (old := [0]) (sfx := ctxBs)
+    (by simpa only [List.append_assoc, L, C] using s11b) hw11 hp11 rfl rfl
+  have s12 := isWrite_ext (n := 15 + L + C) (pfx := p11 ++ [UInt8.ofNat ctxBs.length] ++ ctxBs)
+    (by simpa only [List.append_assoc] using s11) hw12
+    (by simp [hp11, L]; omega) (by simp [encodeU24BE, L, C]; omega)
+  have s13 := isWrite_ext (n := 16 + L + C) s12 hw13 (by simp [hp11, encodeU24BE, L, C]; omega)
+    (by simp [L, C]; omega)
+  have he24 : encodeU24BE 0x010203 = [0x01, 0x02, 0x03] := by decide
+  have s14 := isWrite_patch (pre := []) (old := [0, 0])
+    (sfx := encodeHkdfLabel 32 labelBs ctxBs ++ [0x01, 0x02, 0x03, 0x04])
+    (by rw [he24] at s13; simpa only [p11, encodeHkdfLabel, List.append_assoc, List.cons_append,
+          List.nil_append, L, C] using s13) hw14 rfl rfl rfl
+  have hhkdfL : (encodeHkdfLabel 32 labelBs ctxBs).length + 4 = 14 + L + C := by
+    simp [encodeHkdfLabel, encodeU16BE, asciiBytes, L, C]; omega
+  simpa only [hhkdfL, List.nil_append, List.append_assoc] using s14
 
 private theorem tls13_split_At (b : BitVec 64) :
     Eq ((asciiBytes "tls13 ").At b) =
@@ -1102,19 +1013,21 @@ private theorem expected_split_At (scrPtr : BitVec 64) (labelBs ctxBs : List UIn
     simp [hkdf, encodeHkdfLabel, encodeU16BE, asciiBytes]; omega
   have hbodyL : body.length = 14 + labelBs.length + ctxBs.length := by
     simp only [body, List.length_append, List.length_cons, List.length_nil, hhkdfL]; omega
-  have hp0 : scrPtr + 2#64 + 2#64 = scrPtr + BitVec.ofNat 64 4 := by bv_omega
-  have hp1 : scrPtr + 2#64 + 2#64 + 1#64 = scrPtr + BitVec.ofNat 64 5 := by bv_omega
-  have hp2 : lblBase = scrPtr + BitVec.ofNat 64 11 := by dsimp [lblBase]; bv_omega
+  have hp0 : scrPtr + 2#64 + 2#64 = scrPtr + BitVec.ofNat 64 4 := ptr_add_ofNat_assoc scrPtr 2 2
+  have hp1 : scrPtr + 2#64 + 2#64 + 1#64 = scrPtr + BitVec.ofNat 64 5 := by
+    rw [hp0, ptr_add_ofNat_assoc]
+  have hp2 : lblBase = scrPtr + BitVec.ofNat 64 11 := by
+    dsimp only [lblBase]; rw [hp1, ptr_add_ofNat_assoc]
   have hp3 : tailBase0 = scrPtr + BitVec.ofNat 64 (11 + labelBs.length) := by
-    dsimp [tailBase0]; bv_omega
+    dsimp only [tailBase0]; rw [hp0, ptr_add_ofNat_assoc]; congr 1; congr 1; omega
   have hp4 : tailBase0 + 1#64 = scrPtr + BitVec.ofNat 64 (12 + labelBs.length) := by
-    dsimp [tailBase0]; bv_omega
+    rw [hp3, ptr_add_ofNat_assoc]; congr 1; congr 1; omega
   have hp5 : tailBase0 + BitVec.ofNat 64 (1 + ctxBs.length) =
       scrPtr + BitVec.ofNat 64 (12 + labelBs.length + ctxBs.length) := by
-    dsimp [tailBase0]; bv_omega
+    rw [hp3, ptr_add_ofNat_assoc]; congr 1; congr 1; omega
   have hp6 : tailBase0 + BitVec.ofNat 64 (1 + ctxBs.length) + 3#64 =
       scrPtr + BitVec.ofNat 64 (15 + labelBs.length + ctxBs.length) := by
-    dsimp [tailBase0]; bv_omega
+    rw [hp5, ptr_add_ofNat_assoc]; congr 1; congr 1; omega
   rw [hp6, hp5, hp4, hp3, hp2, hp1, hp0]; dsimp only [expected]
   rw [show hkdf.length + 4 = body.length from by omega]
   dsimp only [hkdf, encodeHkdfLabel]; simp only [List.append_assoc]
@@ -1146,18 +1059,18 @@ private theorem expected_split_At (scrPtr : BitVec 64) (labelBs ctxBs : List UIn
     show 12 + labelBs.length + ctxBs.length + 3 = 15 + labelBs.length + ctxBs.length by omega]
   simp only [sep_assoc]
 
-@[reducible] private def cbbGuard (fn : String) (as : List Ty) (args : Tup (Arg Val) as)
+private noncomputable def cbbGuard (fn : String) (as : List Ty) (args : Tup (Arg Val) as)
     (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.call fn (bs := [i32]) args fun p =>
     Expr.let_ (op2 (.ne i32) (Arg.var p.fst) (Arg.imm 0)) fun p =>
     Expr.jnz (Arg.var p.fst) k (Expr.ret (Arg.imm 0, ()))
 
-@[reducible] private def addU8Call (cbbPtr : Val i64) (imm : BitVec 32)
+private noncomputable def addU8Call (cbbPtr : Val i64) (imm : BitVec 32)
     (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ (op1 (.trunc 32 8) (Arg.imm imm)) fun p =>
     cbbGuard "CBB_add_u8" [i64, i8] (Arg.var cbbPtr, Arg.var p.fst, ()) k
 
-@[reducible] private def cbsExpectByte (pfxCbs tmpU8 : Val i64) (imm : BitVec 32)
+private noncomputable def cbsExpectByte (pfxCbs tmpU8 : Val i64) (imm : BitVec 32)
     (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   cbbGuard "CBS_get_u8" [i64, i64] (Arg.var pfxCbs, Arg.var tmpU8, ()) <|
   Expr.load i8 (Arg.var tmpU8) fun ld =>
@@ -1165,13 +1078,175 @@ private theorem expected_split_At (scrPtr : BitVec 64) (labelBs ctxBs : List UIn
   Expr.let_ (op2 (.ne i32) (Arg.var p.fst) (Arg.imm imm)) fun p =>
   Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0, ())) k
 
-private def roundtripCbbRest (scrPtr labelPtr labelLen ctxPtr ctxLen : Val i64)
+set_option allowUnsafeReducibility true in
+attribute [local reducible] Arg.val vals
+
+private theorem wp_call_has_rt {Γ : Env} {fn : Sym} {as bs : List Ty} {S : Spec as bs}
+    (hFn : Γ.Has fn S) {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont [i64]}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hS : S (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
+    wp Γ Q X (.call fn args k) m :=
+  ⟨fun r m' => wp Γ Q X (k r) m', X, hFn _ m _ X hS, fun _ _ h => h, fun _ _ _ _ hx => hx⟩
+
+private theorem cbbGuard_cont_one {Γ : Env} {k : Expr Val Cont [i64]}
+    {m' : Mem 64} {Q : Post [i64]} {X : XPost} (hk : wp Γ Q X k m') :
+    wp Γ Q X (Expr.let_ (op2 (.ne i32) (Arg.var 1#32) (Arg.imm 0)) fun p =>
+      Expr.jnz (Arg.var p.fst) k (Expr.ret (Arg.imm 0, ()))) m' := by
+  sym => fsteps; ftactic => exact hk
+
+private theorem cbbGuard_wp {Γ : Env} {fn : String} {as : List Ty} {S : Spec as [i32]}
+    (hFn : Γ.Has fn S) {args : Tup (Arg Val) as} {k : Expr Val Cont [i64]}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hS : S (vals args) m (fun r m' => r = (1#32, ()) ∧ wp Γ Q X k m') X) :
+    wp Γ Q X (cbbGuard fn as args k) m :=
+  ⟨fun r m' => r = (1#32, ()) ∧ wp Γ Q X k m', X, hFn _ m _ X hS,
+    fun ⟨_, ⟨⟩⟩ _ ⟨hr, hk⟩ => by cases hr; exact cbbGuard_cont_one hk,
+    fun _ _ _ _ hx => hx⟩
+
+private theorem let_trunc32_8_wp {Γ : Env} {imm : BitVec 32}
+    {k : Tup Val [i8] → Expr Val Cont [i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hk : wp Γ Q X (k (imm.setWidth 8, ())) m) :
+    wp Γ Q X (Expr.let_ (op1 (.trunc 32 8) (Arg.imm imm)) k) m := by
+  sym => fsteps; ftactic => exact hk
+
+private theorem let_trunc32_16_wp {Γ : Env} {imm : BitVec 32}
+    {k : Tup Val [i16] → Expr Val Cont [i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hk : wp Γ Q X (k (imm.setWidth 16, ())) m) :
+    wp Γ Q X (Expr.let_ (op1 (.trunc 32 16) (Arg.imm imm)) k) m := by
+  sym => fsteps; ftactic => exact hk
+
+private theorem load_cell64_wp {Γ : Env} {p : Val i64} {v : BitVec 64}
+    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    {k : Val i64 → Expr Val Cont [i64]}
+    (hm : (cell64 p v ⋆ R) m) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (Expr.load i64 (Arg.var p) k) m := by
+  sym => fsteps; ftactic => exact hk
+
+private theorem addU8Call_wp {Γ : Env} (hAddU8 : Γ.Has "CBB_add_u8" cbbAddU8ChildOkSpec)
+    {cbbPtr : Val i64} {imm : BitVec 32} {k : Expr Val Cont [i64]}
+    {basePtr offset : BitVec 64} {pendLen : BitVec 8}
+    {cbbBuf cbbLen cbbCap : BitVec 64} {bufBs : List UInt8} {R : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hne : basePtr ≠ 0#64) (hbufL : bufBs.length = cbbCap.toNat)
+    (hok : cbbLen.toNat + 1 ≤ cbbCap.toNat)
+    (hm : (cbbChildSlot cbbPtr 0#64 basePtr offset pendLen ⋆
+      Eq ((cbbBufSt cbbBuf cbbLen cbbCap).At basePtr) ⋆ Eq (bufBs.At cbbBuf) ⋆ R) m)
+    (hk : ∀ (bufBs' : List UInt8), bufBs'.length = cbbCap.toNat →
+      IsWrite bufBs' bufBs [UInt8.ofNat (imm.setWidth 8).toNat] cbbLen.toNat →
+      ∀ m', (cbbChildSlot cbbPtr 0#64 basePtr offset pendLen ⋆
+        Eq ((cbbBufSt cbbBuf (cbbLen + 1#64) cbbCap).At basePtr) ⋆
+        Eq (bufBs'.At cbbBuf) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (addU8Call cbbPtr imm k) m :=
+  let_trunc32_8_wp <| cbbGuard_wp hAddU8
+    ⟨basePtr, offset, pendLen, cbbBuf, cbbLen, cbbCap, bufBs, R, hne, hbufL, hok, hm,
+      fun bufBs' hL hw m' hm' => ⟨rfl, hk bufBs' hL hw m' hm'⟩⟩
+
+private theorem addTls13Pfx_wp {Γ : Env} (hAddU8 : Γ.Has "CBB_add_u8" cbbAddU8ChildOkSpec)
+    {lc basePtr scrPtr : BitVec 64} {w2 : List UInt8} {R : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost} {k : Expr Val Cont [i64]}
+    (hne : basePtr ≠ 0#64) (hw2L : w2.length = 520)
+    (hm : (cbbChildSlot lc 0#64 basePtr 4#64 1#8 ⋆
+      Eq ((cbbBufSt scrPtr 5#64 520#64).At basePtr) ⋆ Eq (w2.At scrPtr) ⋆ R) m)
+    (hk : ∀ (w3 w4 w5 w6 w7 w8 : List UInt8), w8.length = 520 →
+      IsWrite w3 w2 [0x74] 5 → IsWrite w4 w3 [0x6c] 6 → IsWrite w5 w4 [0x73] 7 →
+      IsWrite w6 w5 [0x31] 8 → IsWrite w7 w6 [0x33] 9 → IsWrite w8 w7 [0x20] 10 →
+      ∀ m', (cbbChildSlot lc 0#64 basePtr 4#64 1#8 ⋆
+        Eq ((cbbBufSt scrPtr 11#64 520#64).At basePtr) ⋆ Eq (w8.At scrPtr) ⋆ R) m' →
+        wp Γ Q X k m') :
+    wp Γ Q X (addU8Call lc 0x74#32 <| addU8Call lc 0x6c#32 <| addU8Call lc 0x73#32 <|
+      addU8Call lc 0x31#32 <| addU8Call lc 0x33#32 <| addU8Call lc 0x20#32 k) m := by
+  refine addU8Call_wp hAddU8 hne hw2L (by decide) hm fun w3 hw3L hw3 m3 hm3 => ?_
+  refine addU8Call_wp hAddU8 hne hw3L (by decide) hm3 fun w4 hw4L hw4 m4 hm4 => ?_
+  refine addU8Call_wp hAddU8 hne hw4L (by decide) hm4 fun w5 hw5L hw5 m5 hm5 => ?_
+  refine addU8Call_wp hAddU8 hne hw5L (by decide) hm5 fun w6 hw6L hw6 m6 hm6 => ?_
+  refine addU8Call_wp hAddU8 hne hw6L (by decide) hm6 fun w7 hw7L hw7 m7 hm7 => ?_
+  refine addU8Call_wp hAddU8 hne hw7L (by decide) hm7 fun w8 hw8L hw8 m8 hm8 => ?_
+  exact hk w3 w4 w5 w6 w7 w8 hw8L hw3 hw4 hw5 hw6 hw7 hw8 m8 hm8
+
+private theorem cbsExpectByte_tail_wp {Γ : Env} {tmpU8 : Val i64} {b : UInt8} {imm : BitVec 32}
+    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost} {k : Expr Val Cont [i64]}
+    (hb : b.toBitVec.setWidth 32 = imm) (hm : (cell (t := i8) tmpU8 b.toBitVec ⋆ R) m)
+    (hk : wp Γ Q X k m) :
+    wp Γ Q X (Expr.load i8 (Arg.var tmpU8) fun ld =>
+      Expr.let_ (op1 (.zext 8 32) (Arg.var ld)) fun p =>
+      Expr.let_ (op2 (.ne i32) (Arg.var p.fst) (Arg.imm imm)) fun p =>
+      Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0, ())) k) m := by
+  subst hb; sym => fsteps; ftactic => exact hk
+
+private theorem cbsExpectByte_wp {Γ : Env} (hGetU8 : Γ.Has "CBS_get_u8" cbsGetU8DropSpec)
+    {pfxCbs tmpU8 : Val i64} {pData pLen : BitVec 64} {b : UInt8} {rest : List UInt8}
+    {tu8 : BitVec 8} {imm : BitVec 32} {R : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost} {k : Expr Val Cont [i64]}
+    (hlen : (b :: rest).length = pLen.toNat) (hb : b.toBitVec.setWidth 32 = imm)
+    (hm : (Eq (({ data := pData, len := pLen } : CBS).At pfxCbs) ⋆
+      Eq ((b :: rest).At pData) ⋆ cell (t := i8) tmpU8 tu8 ⋆ R) m)
+    (hk : ∀ m', (Eq (({ data := pData + 1#64, len := pLen - 1#64 } : CBS).At pfxCbs) ⋆
+      Eq ([b].At pData) ⋆ Eq (rest.At (pData + 1#64)) ⋆
+      cell (t := i8) tmpU8 b.toBitVec ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (cbsExpectByte pfxCbs tmpU8 imm k) m :=
+  cbbGuard_wp hGetU8
+    ⟨pData, pLen, b :: rest, tu8, R, hlen, by simp, hm, fun m' hm' => ⟨rfl, by
+      dsimp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons,
+        List.drop_zero, List.getD, List.getElem?_cons_zero, Option.getD_some] at hm'
+      exact cbsExpectByte_tail_wp hb (by framecalc using hm') (hk m' hm')⟩⟩
+
+private theorem cbsExpectTls13Pfx_wp {Γ : Env} (hGetU8 : Γ.Has "CBS_get_u8" cbsGetU8DropSpec)
+    {pfxCbs tmpU8 bPtr : Val i64} {tu80 : BitVec 8} {R : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost} {k : Expr Val Cont [i64]}
+    (hm : (Eq (({ data := bPtr, len := 6#64 } : CBS).At pfxCbs) ⋆
+      Eq ((asciiBytes "tls13 ").At bPtr) ⋆ cell (t := i8) tmpU8 tu80 ⋆ R) m)
+    (hk : ∀ (pfx1 : CBS) m',
+      (Eq (pfx1.At pfxCbs) ⋆ Eq ((asciiBytes "tls13 ").At bPtr) ⋆
+        cell (t := i8) tmpU8 0x20#8 ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (cbsExpectByte pfxCbs tmpU8 0x74#32 <| cbsExpectByte pfxCbs tmpU8 0x6c#32 <|
+      cbsExpectByte pfxCbs tmpU8 0x73#32 <| cbsExpectByte pfxCbs tmpU8 0x31#32 <|
+      cbsExpectByte pfxCbs tmpU8 0x33#32 <| cbsExpectByte pfxCbs tmpU8 0x20#32 k) m := by
+  have htls : asciiBytes "tls13 " = [0x74, 0x6c, 0x73, 0x31, 0x33, 0x20] := by decide
+  rw [htls] at hm
+  refine cbsExpectByte_wp hGetU8 rfl rfl hm fun m1 hm1 => ?_
+  refine cbsExpectByte_wp hGetU8 rfl rfl (by framecalc using hm1) fun m2 hm2 => ?_
+  refine cbsExpectByte_wp hGetU8 rfl rfl (by framecalc using hm2) fun m3 hm3 => ?_
+  refine cbsExpectByte_wp hGetU8 rfl rfl (by framecalc using hm3) fun m4 hm4 => ?_
+  refine cbsExpectByte_wp hGetU8 rfl rfl (by framecalc using hm4) fun m5 hm5 => ?_
+  refine cbsExpectByte_wp hGetU8 rfl rfl (by framecalc using hm5) fun m6 hm6 => ?_
+  rw [← eq_nil_At] at hm6
+  refine hk ⟨bPtr + 1#64 + 1#64 + 1#64 + 1#64 + 1#64 + 1#64,
+    6#64 - 1#64 - 1#64 - 1#64 - 1#64 - 1#64 - 1#64⟩ m6 ?_
+  rw [tls13_split_At bPtr]
+  framecalc using hm6
+
+private theorem cbsExpectLenZero_wp {Γ : Env} (hLen : Γ.Has "CBS_len" cbsLenSpec)
+    {cbsPtr pData : Val i64} {R : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost} {k : Expr Val Cont [i64]}
+    (hm : (Eq (({ data := pData, len := 0#64 } : CBS).At cbsPtr) ⋆ R) m)
+    (hk : wp Γ Q X k m) :
+    wp Γ Q X (Expr.call "CBS_len" (as := [i64]) (bs := [i64]) (Arg.var cbsPtr, ()) fun p =>
+      Expr.let_ (op2 (.ne i64) (Arg.var p.fst) (Arg.imm 0#64)) fun p =>
+      Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0, ())) k) m :=
+  wp_call_has_rt hLen ⟨{ data := pData, len := 0#64 }, R, hm, by
+    sym => fsteps; ftactic => exact hk⟩
+
+private theorem loadExpectI16_32_wp {Γ : Env} {p : Val i64} {R : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost} {k : Expr Val Cont [i64]}
+    (hm : (cell (t := i16) p 32#16 ⋆ R) m) (hk : wp Γ Q X k m) :
+    wp Γ Q X (Expr.load i16 (Arg.var p) fun ld =>
+      Expr.let_ (op1 (.zext 16 32) (Arg.var ld)) fun p =>
+      Expr.let_ (op2 (.ne i32) (Arg.var p.fst) (Arg.imm 32#32)) fun p =>
+      Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0, ())) k) m := by
+  sym => fsteps; ftactic => exact hk
+
+private theorem loadExpectI32_wp {Γ : Env} {p : Val i64} {imm : BitVec 32} {R : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i64]} {X : XPost} {k : Expr Val Cont [i64]}
+    (hm : (cell (t := i32) p imm ⋆ R) m) (hk : wp Γ Q X k m) :
+    wp Γ Q X (Expr.load i32 (Arg.var p) fun ld =>
+      Expr.let_ (op2 (.ne i32) (Arg.var ld) (Arg.imm imm)) fun p =>
+      Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0, ())) k) m := by
+  sym => fsteps; ftactic => exact hk
+
+private noncomputable def roundtripCbbRest (scrPtr labelPtr labelLen ctxPtr ctxLen : Val i64)
     (k : Val i64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  let cbb := scrPtr + 520#64
-  let fc := scrPtr + 568#64
-  let lc := scrPtr + 616#64
-  let fd := scrPtr + 664#64
-  let fl := scrPtr + 672#64
+  let cbb := scrPtr + 520#64; let fc := scrPtr + 568#64; let lc := scrPtr + 616#64
+  let fd := scrPtr + 664#64; let fl := scrPtr + 672#64
   cbbGuard "CBB_init_fixed" [i64, i64, i64] (Arg.var cbb, Arg.var scrPtr, Arg.imm 520, ()) <|
   cbbGuard "CBB_add_u16_length_prefixed" [i64, i64] (Arg.var cbb, Arg.var fc, ()) <|
   Expr.let_ (op1 (.trunc 32 16) (Arg.imm 32)) fun p =>
@@ -1187,6 +1262,18 @@ private def roundtripCbbRest (scrPtr labelPtr labelLen ctxPtr ctxLen : Val i64)
   addU8Call fc 0x04#32 <|
   cbbGuard "CBB_finish" [i64, i64, i64] (Arg.var cbb, Arg.var fd, Arg.var fl, ()) <|
   Expr.load i64 (Arg.var fl) k
+
+private theorem ptr_add_ne_zero {p : BitVec 64} {k : Nat}
+    (h : p.toNat + k < 2 ^ 64) (hk : 0 < k) : p + BitVec.ofNat 64 k ≠ 0#64 := by
+  intro hz; have := congrArg BitVec.toNat hz
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
+    Nat.mod_eq_of_lt h, show (0#64 : BitVec 64).toNat = 0 from rfl] at this
+  exact absurd this (by omega)
+
+private theorem bv64_add_toNat {a b : BitVec 64} {na nb : Nat}
+    (ha : a.toNat = na) (hb : b.toNat = nb) (hlt : na + nb < 2 ^ 64) :
+    (a + b).toNat = na + nb := by
+  rw [BitVec.toNat_add, ha, hb, Nat.mod_eq_of_lt hlt]
 
 private theorem roundtrip_cbb_phase_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
     (scrPtr labelPtr labelLen ctxPtr ctxLen : Val i64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
@@ -1210,93 +1297,105 @@ private theorem roundtrip_cbb_phase_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
         Eq (labelBs.At labelPtr) ⋆ Eq (ctxBs.At ctxPtr) ⋆ padCbb) m' →
         wp Γ Q X (k (BitVec.ofNat 64 expected.length)) m') :
     wp Γ Q X (roundtripCbbRest scrPtr labelPtr labelLen ctxPtr ctxLen k) m := by
-  have hbaseNe : scrPtr + 520#64 + 16#64 ≠ 0#64 := by bv_omega
-  have hfcNe : scrPtr + 568#64 ≠ 0#64 := by bv_omega
-  have hlcNe : scrPtr + 616#64 ≠ 0#64 := by bv_omega
-  have hfdNe : scrPtr + 664#64 ≠ 0#64 := by bv_omega
-  have hflNe : scrPtr + 672#64 ≠ 0#64 := by bv_omega
-  simp only [roundtripCbbRest, cbbGuard, addU8Call]
-  sym =>
-    fsteps
-    fcall (has_cbbInitFixed hSat) using hm
-    fsteps; fcall (has_cbbAddU16LPRootOk hSat); ftactic => rename_i w0 hw0L hw0 _
-    fsteps; fcall (has_cbbAddU16ChildOk hSat); ftactic => rename_i w1 hw1L hw1 _
-    fsteps; fcall (has_cbbAddU8LPChildOk hSat); ftactic => rename_i w2 hw2L hw2 _
-    fsteps; fcall (has_cbbAddU8ChildOk hSat); ftactic => rename_i w3 hw3L hw3 _
-    fsteps; fcall (has_cbbAddU8ChildOk hSat); ftactic => rename_i w4 hw4L hw4 _
-    fsteps; fcall (has_cbbAddU8ChildOk hSat); ftactic => rename_i w5 hw5L hw5 _
-    fsteps; fcall (has_cbbAddU8ChildOk hSat); ftactic => rename_i w6 hw6L hw6 _
-    fsteps; fcall (has_cbbAddU8ChildOk hSat); ftactic => rename_i w7 hw7L hw7 _
-    fsteps; fcall (has_cbbAddU8ChildOk hSat); ftactic => rename_i w8 hw8L hw8 _
-    fsteps; fcall (has_cbbAddBytesChildOk hSat); ftactic => rename_i w9 hw9L hw9 _
-    fsteps; fcall (has_cbbFlushU8ChildOk hSat); ftactic => rename_i w10 hw10L hw10 _
-    fsteps; fcall (has_cbbAddU8LPChildOk hSat); ftactic => rename_i w11a hw11aL hw11a _
-    fsteps; fcall (has_cbbAddBytesChildOk hSat); ftactic => rename_i w11b hw11bL hw11b _
-    fsteps; fcall (has_cbbAddU24ChildFlushU8Ok hSat)
-    ftactic => rename_i w11c w12 hw11cL hw11c hw12L hw12 _
-    fsteps; fcall (has_cbbAddU8ChildOk hSat); ftactic => rename_i w13 hw13L hw13 _
-    fsteps; fcall (has_cbbFinishU16RootOk hSat); ftactic => rename_i w14 hw14L hw14 mFin
-    fsteps
-    tactic =>
-      let hkdf := encodeHkdfLabel 32 labelBs ctxBs
-      let expected := encodeU16BE (hkdf.length + 4) ++ hkdf ++ [0x01, 0x02, 0x03, 0x04]
-      let slack520 := buf0.drop (16 + labelBs.length + ctxBs.length)
-      have hhkdfL : hkdf.length = 10 + labelBs.length + ctxBs.length := by
-        simp [hkdf, encodeHkdfLabel, encodeU16BE, asciiBytes]; omega
-      have hexpL : expected.length = 16 + labelBs.length + ctxBs.length := by
-        simp [expected, hhkdfL, encodeU16BE]; omega
-      have h11 : (0#64 + 2#64 + 2#64 + 1#64 + 1#64 + 1#64 + 1#64 + 1#64 + 1#64 +
-          1#64 : BitVec 64) = 11#64 := rfl
-      have h4 : (0#64 + 2#64 + 2#64 : BitVec 64) = 4#64 := rfl
-      have h11L : (11#64 + labelLen).toNat = 11 + labelBs.length := by bv_omega
-      have h12L : (11#64 + labelLen + 1#64).toNat = 12 + labelBs.length := by bv_omega
-      have h12LC : (11#64 + labelLen + 1#64 + ctxLen).toNat =
-          12 + labelBs.length + ctxBs.length := by bv_omega
-      have h15LC : (11#64 + labelLen + 1#64 + ctxLen + 3#64).toNat =
-          15 + labelBs.length + ctxBs.length := by bv_omega
-      have h16LC : (11#64 + labelLen + 1#64 + ctxLen + 3#64 + 1#64).toNat =
-          16 + labelBs.length + ctxBs.length := by bv_omega
-      have hw10' : IsWrite w10 w9 [UInt8.ofNat (6 + labelBs.length)] 4 := by
-        rw [h11, h4, h11L] at hw10
-        rwa [show (4#64 : BitVec 64).toNat = 4 from rfl,
-          show 11 + labelBs.length - (4 + 1) = 6 + labelBs.length by omega] at hw10
-      have hw11a' : IsWrite w11a w10 [0] (11 + labelBs.length) := by
-        rw [h11, h11L] at hw11a; exact hw11a
-      have hw11b' : IsWrite w11b w11a ctxBs (12 + labelBs.length) := by
-        rw [h11, h12L] at hw11b; exact hw11b
-      have hw11c' : IsWrite w11c w11b [UInt8.ofNat ctxBs.length] (11 + labelBs.length) := by
-        rw [h11, h11L, h12LC] at hw11c
-        rwa [show 12 + labelBs.length + ctxBs.length - (11 + labelBs.length + 1) =
-          ctxBs.length by omega] at hw11c
-      have hw12' : IsWrite w12 w11c (encodeU24BE 0x010203)
-          (12 + labelBs.length + ctxBs.length) := by
-        rw [h11, h12LC] at hw12; exact hw12
-      have hw13' : IsWrite w13 w12 [0x04] (15 + labelBs.length + ctxBs.length) := by
-        rw [h11, h15LC] at hw13; exact hw13
-      have hw14' : IsWrite w14 w13 (encodeU16BE (14 + labelBs.length + ctxBs.length)) 0 := by
-        rw [h11, h16LC] at hw14
-        rwa [show (0#64 : BitVec 64).toNat = 0 from rfl,
-          show 16 + labelBs.length + ctxBs.length - (0 + 2) =
-            14 + labelBs.length + ctxBs.length by omega] at hw14
-      have hwireEq : w14 = expected ++ slack520 :=
-        roundtrip_wire_of_isWrite labelBs ctxBs buf0 w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11a
-          w11b w11c w12 w13 w14 hbuf0L hlab249 hctx255 hw0 hw1 hw2 hw3 hw4 hw5 hw6 hw7 hw8 hw9
-          hw10' hw11a' hw11b' hw11c' hw12' hw13' hw14'
-      have htotL : (0#64 + 2#64 + 2#64 + 1#64 + 1#64 + 1#64 + 1#64 + 1#64 + 1#64 + 1#64 +
-          labelLen + 1#64 + ctxLen + 3#64 + 1#64) = BitVec.ofNat 64 expected.length := by
-        apply BitVec.eq_of_toNat_eq
-        rw [h11, h16LC, hexpL, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      dsimp only at hk hm; rw [htotL]; rw [htotL, hwireEq] at hm
-      exact hk mFin (by framecalc using hm)
+  let cbb := scrPtr + 520#64; let basePtr := cbb + 16#64; let fc := scrPtr + 568#64
+  let lc := scrPtr + 616#64; let fd := scrPtr + 664#64; let fl := scrPtr + 672#64
+  have hbaseNe : basePtr ≠ 0#64 := by
+    dsimp [basePtr, cbb]; rw [ptr_add_ofNat_assoc]; exact ptr_add_ne_zero (by omega) (by decide)
+  have hfcNe : fc ≠ 0#64 := ptr_add_ne_zero (by omega) (by decide)
+  have hlcNe : lc ≠ 0#64 := ptr_add_ne_zero (by omega) (by decide)
+  have hfdNe : fd ≠ 0#64 := ptr_add_ne_zero (by omega) (by decide)
+  have hflNe : fl ≠ 0#64 := ptr_add_ne_zero (by omega) (by decide)
+  have h11L : (11#64 + labelLen).toNat = 11 + labelBs.length :=
+    bv64_add_toNat rfl hlabL.symm (by omega)
+  have h12L : (11#64 + labelLen + 1#64).toNat = 12 + labelBs.length := by
+    rw [bv64_add_toNat h11L (nb := 1) rfl (by omega)]; omega
+  have h12LC : (11#64 + labelLen + 1#64 + ctxLen).toNat = 12 + labelBs.length + ctxBs.length :=
+    bv64_add_toNat h12L hctxL.symm (by omega)
+  have h15LC : (11#64 + labelLen + 1#64 + ctxLen + 3#64).toNat =
+      15 + labelBs.length + ctxBs.length := by
+    rw [bv64_add_toNat h12LC (nb := 3) rfl (by omega)]; omega
+  have h16LC : (11#64 + labelLen + 1#64 + ctxLen + 3#64 + 1#64).toNat =
+      16 + labelBs.length + ctxBs.length := by
+    rw [bv64_add_toNat h15LC (nb := 1) rfl (by omega)]; omega
+  have h520 : (520#64 : BitVec 64).toNat = 520 := rfl; have h11 : (11#64).toNat = 11 := rfl
+  have h4 : (4#64 : BitVec 64).toNat = 4 := rfl; have h0 : (0#64 : BitVec 64).toNat = 0 := rfl
+  dsimp only [roundtripCbbRest]
+  refine cbbGuard_wp (has_cbbInitFixed hSat) ⟨_, by framecalc using hm, fun m0 hm0 => ⟨rfl, ?_⟩⟩
+  refine cbbGuard_wp (has_cbbAddU16LPRootOk hSat) ⟨scrPtr, 0#64, 520#64, buf0, _, hbaseNe, hbuf0L,
+    by decide, by framecalc using hm0, fun w0 hw0L hw0 m1 hm1 => ⟨rfl, ?_⟩⟩
+  refine let_trunc32_16_wp <| cbbGuard_wp (has_cbbAddU16ChildOk hSat) ⟨basePtr, 0#64, 2#8, scrPtr,
+    2#64, 520#64, w0, _, hbaseNe, hw0L, by decide, by framecalc using hm1,
+    fun w1 hw1L hw1 m2 hm2 => ⟨rfl, ?_⟩⟩
+  refine cbbGuard_wp (has_cbbAddU8LPChildOk hSat) ⟨basePtr, 0#64, 2#8, scrPtr, 4#64, 520#64, w1, _,
+    hbaseNe, hw1L, by decide, by framecalc using hm2, fun w2 hw2L hw2 m3 hm3 => ⟨rfl, ?_⟩⟩
+  refine addTls13Pfx_wp (has_cbbAddU8ChildOk hSat) hbaseNe hw2L (by framecalc using hm3)
+    fun w3 w4 w5 w6 w7 w8 hw8L hw3 hw4 hw5 hw6 hw7 hw8 m8 hm8 => ?_
+  refine cbbGuard_wp (has_cbbAddBytesChildOk hSat) ⟨basePtr, 4#64, 1#8, scrPtr, 11#64, 520#64, w8,
+    labelBs, _, hbaseNe, hw8L, hlabL, by simp only [h520, h11, ← hlabL]; omega,
+    by framecalc using hm8, fun w9 hw9L hw9 m9 hm9 => ⟨rfl, ?_⟩⟩
+  refine cbbGuard_wp (has_cbbFlushU8ChildOk hSat) ⟨lc, basePtr, 0#64, 4#64, 2#8, scrPtr,
+    11#64 + labelLen, 520#64, w9, _, hbaseNe, hlcNe, hw9L, by decide, by rw [h4, h11L]; omega,
+    by rw [h11L, h520]; omega, by rw [h11L]; show 11 + labelBs.length - 5 < 256; omega,
+    by framecalc using hm9, fun w10 hw10L hw10 m10 hm10 => ⟨rfl, ?_⟩⟩
+  refine cbbGuard_wp (has_cbbAddU8LPChildOk hSat) ⟨basePtr, 0#64, 2#8, scrPtr, 11#64 + labelLen,
+    520#64, w10, _, hbaseNe, hw10L, by rw [h11L, h520]; omega, by framecalc using hm10,
+    fun w11a hw11aL hw11a m11a hm11a => ⟨rfl, ?_⟩⟩
+  refine cbbGuard_wp (has_cbbAddBytesChildOk hSat) ⟨basePtr, 11#64 + labelLen, 1#8, scrPtr,
+    11#64 + labelLen + 1#64, 520#64, w11a, ctxBs, _, hbaseNe, hw11aL, hctxL,
+    by rw [h12L, ← hctxL, h520]; omega, by framecalc using hm11a,
+    fun w11b hw11bL hw11b m11b hm11b => ⟨rfl, ?_⟩⟩
+  refine cbbGuard_wp (has_cbbAddU24ChildFlushU8Ok hSat) ⟨lc, basePtr, 0#64, 11#64 + labelLen, 2#8,
+    scrPtr, 11#64 + labelLen + 1#64 + ctxLen, 520#64, w11b, _, hbaseNe, hlcNe, hw11bL,
+    by rw [h11L]; omega, by rw [h11L, h12LC]; omega, by rw [h12LC, h520]; omega,
+    by rw [h11L, h12LC]; omega, by decide, by rw [h12LC, h520]; omega, by framecalc using hm11b,
+    fun w11c w12 hw11cL hw11c hw12L hw12 m12 hm12 => ⟨rfl, ?_⟩⟩
+  refine addU8Call_wp (has_cbbAddU8ChildOk hSat)
+    (cbbLen := 11#64 + labelLen + 1#64 + ctxLen + 3#64) (cbbCap := 520#64) hbaseNe hw12L
+    (by rw [h15LC, h520]; omega) (by framecalc using hm12) fun w13 hw13L hw13 m13 hm13 => ?_
+  refine cbbGuard_wp (has_cbbFinishU16RootOk hSat) ⟨fc, 0#64, d0, l0, scrPtr,
+    11#64 + labelLen + 1#64 + ctxLen + 3#64 + 1#64, 520#64, w13, _, hbaseNe, hfcNe, hfdNe, hflNe,
+    hw13L, by decide, by rw [h0, h16LC]; omega, by rw [h16LC, h520]; omega,
+    by rw [h16LC]; show 16 + labelBs.length + ctxBs.length - 2 < 65536; omega,
+    by framecalc using hm13, fun w14 hw14L hw14 mFin hmFin => ⟨rfl, ?_⟩⟩
+  refine load_cell64_wp (by framecalc using hmFin) ?_
+  let hkdf := encodeHkdfLabel 32 labelBs ctxBs
+  let expected := encodeU16BE (hkdf.length + 4) ++ hkdf ++ [0x01, 0x02, 0x03, 0x04]
+  let slack520 := buf0.drop (16 + labelBs.length + ctxBs.length)
+  have hhkdfL : hkdf.length = 10 + labelBs.length + ctxBs.length := by
+    simp [hkdf, encodeHkdfLabel, encodeU16BE, asciiBytes]; omega
+  have hexpL : expected.length = 16 + labelBs.length + ctxBs.length := by
+    simp [expected, hhkdfL, encodeU16BE]; omega
+  have hw10' : IsWrite w10 w9 [UInt8.ofNat (6 + labelBs.length)] 4 := by
+    rw [h11L] at hw10
+    rwa [h4, show 11 + labelBs.length - (4 + 1) = 6 + labelBs.length by omega] at hw10
+  have hw11a' : IsWrite w11a w10 [0] (11 + labelBs.length) := by rwa [h11L] at hw11a
+  have hw11b' : IsWrite w11b w11a ctxBs (12 + labelBs.length) := by rwa [h12L] at hw11b
+  have hw11c' : IsWrite w11c w11b [UInt8.ofNat ctxBs.length] (11 + labelBs.length) := by
+    rw [h11L, h12LC] at hw11c
+    rwa [show 12 + labelBs.length + ctxBs.length - (11 + labelBs.length + 1) =
+      ctxBs.length by omega] at hw11c
+  have hw12' : IsWrite w12 w11c (encodeU24BE 0x010203) (12 + labelBs.length + ctxBs.length) := by
+    rwa [h12LC] at hw12
+  have hw13' : IsWrite w13 w12 [0x04] (15 + labelBs.length + ctxBs.length) := by rwa [h15LC] at hw13
+  have hw14' : IsWrite w14 w13 (encodeU16BE (14 + labelBs.length + ctxBs.length)) 0 := by
+    rw [h16LC] at hw14
+    rwa [h0, show 16 + labelBs.length + ctxBs.length - (0 + 2) =
+      14 + labelBs.length + ctxBs.length by omega] at hw14
+  have hwireEq : w14 = expected ++ slack520 :=
+    roundtrip_wire_of_isWrite labelBs ctxBs buf0 w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11a
+      w11b w11c w12 w13 w14 hbuf0L hlab249 hctx255 hw0 hw1 hw2 hw3 hw4 hw5 hw6 hw7 hw8 hw9
+      hw10' hw11a' hw11b' hw11c' hw12' hw13' hw14'
+  have htotL : (11#64 + labelLen + 1#64 + ctxLen + 3#64 + 1#64) =
+      BitVec.ofNat 64 expected.length := by
+    apply BitVec.eq_of_toNat_eq
+    rw [h16LC, hexpL, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  dsimp only at hk hmFin; rw [htotL]; rw [htotL, hwireEq] at hmFin
+  exact hk mFin (by framecalc using hmFin)
 
-private def roundtripCbsHdr (scrPtr labelPtr labelLen totalLen : Val i64)
+private noncomputable def roundtripCbsHdr (scrPtr labelPtr labelLen totalLen : Val i64)
     (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  let cbs := scrPtr + 520#64
-  let frame := scrPtr + 536#64
-  let fullLbl := scrPtr + 552#64
-  let pfxCbs := scrPtr + 568#64
-  let gotOutLen := scrPtr + 616#64
-  let tmpU8 := scrPtr + 624#64
+  let cbs := scrPtr + 520#64; let frame := scrPtr + 536#64; let fullLbl := scrPtr + 552#64
+  let pfxCbs := scrPtr + 568#64; let gotOutLen := scrPtr + 616#64; let tmpU8 := scrPtr + 624#64
   Expr.call "CBS_init" (as := [i64, i64, i64]) (bs := [])
     (Arg.var cbs, Arg.var scrPtr, Arg.var totalLen, ()) fun _ =>
   cbbGuard "CBS_get_u16_length_prefixed" [i64, i64] (Arg.var cbs, Arg.var frame, ()) <|
@@ -1315,6 +1414,18 @@ private def roundtripCbsHdr (scrPtr labelPtr labelLen totalLen : Val i64)
   cbsExpectByte pfxCbs tmpU8 0x33#32 <| cbsExpectByte pfxCbs tmpU8 0x20#32 <|
   cbbGuard "CBS_mem_equal" [i64, i64, i64]
     (Arg.var fullLbl, Arg.var labelPtr, Arg.var labelLen, ()) k
+
+private theorem bv64_ofNat_sub_ofNat {a b : Nat} (hle : b ≤ a) (ha : a < 2 ^ 64) :
+    BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
+  have hb : b < 2 ^ 64 := Nat.lt_of_le_of_lt hle ha
+  have hleBv : BitVec.ofNat 64 b ≤ BitVec.ofNat 64 a := by
+    rw [BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt ha]
+    exact hle
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_sub_of_le hleBv, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le a b) ha)]
 
 private theorem roundtrip_cbs_hdr_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
     (scrPtr labelPtr labelLen totalLen : Val i64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
@@ -1354,7 +1465,6 @@ private theorem roundtrip_cbs_hdr_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
   let body := hkdf ++ [0x01, 0x02, 0x03, 0x04]
   let ctxTail := UInt8.ofNat ctxBs.length :: (ctxBs ++ [0x01, 0x02, 0x03, 0x04])
   have h6 : (asciiBytes "tls13 ").length = 6 := by decide
-  have htls : asciiBytes "tls13 " = [0x74, 0x6c, 0x73, 0x31, 0x33, 0x20] := by decide
   have hhkdfL : hkdf.length = 10 + labelBs.length + ctxBs.length := by
     simp [hkdf, encodeHkdfLabel, encodeU16BE, asciiBytes]; omega
   have hbodyL : body.length = 14 + labelBs.length + ctxBs.length := by
@@ -1370,60 +1480,74 @@ private theorem roundtrip_cbs_hdr_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
   have hdec32 : decodeU16BE (body.getD 0 0) (body.getD 1 0) = 32 := by
     rw [hbody01.1, hbody01.2]; decide
   have hzero : BitVec.ofNat 64 (16 + labelBs.length + ctxBs.length) -
-      BitVec.ofNat 64 (2 + body.length) = 0#64 := by rw [hbodyL]; bv_omega
+      BitVec.ofNat 64 (2 + body.length) = 0#64 := by
+    rw [hbodyL, bv64_ofNat_sub_ofNat (by omega) (by omega)]
+    change BitVec.ofNat 64 _ = BitVec.ofNat 64 0; congr 1; omega
   have hlabLenEq : labelLen = BitVec.ofNat 64 labelBs.length :=
     BitVec.eq_of_toNat_eq (by simp [hlabL])
-  have hflLen : BitVec.ofNat 64 ([0x74, 0x6c, 0x73, 0x31, 0x33, 0x20] ++ labelBs).length -
-      6#64 = labelLen := by
-    rw [List.length_append, hlabLenEq]
-    have h6' : ([0x74, 0x6c, 0x73, 0x31, 0x33, 0x20] : List UInt8).length = 6 := rfl
-    rw [h6']; apply BitVec.eq_of_toNat_eq; bv_omega
+  have hflLen : BitVec.ofNat 64 (asciiBytes "tls13 " ++ labelBs).length - 6#64 = labelLen := by
+    rw [List.length_append, h6, hlabLenEq]
+    change BitVec.ofNat 64 (6 + labelBs.length) - BitVec.ofNat 64 6 = _
+    rw [bv64_ofNat_sub_ofNat (by omega) (by omega)]; congr 1; omega
   have hctLen : BitVec.ofNat 64 body.length - 2#64 -
       BitVec.ofNat 64 (1 + (asciiBytes "tls13 " ++ labelBs).length) =
       BitVec.ofNat 64 ctxTail.length := by
     have hct : ctxTail.length = 5 + ctxBs.length := by
       simp [ctxTail, List.length_append, List.length_cons, List.length_nil]; omega
-    rw [hbodyL, List.length_append, h6, hct]; apply BitVec.eq_of_toNat_eq; bv_omega
+    rw [hbodyL, List.length_append, h6, hct]
+    change BitVec.ofNat 64 _ - BitVec.ofNat 64 2 - _ = _
+    rw [bv64_ofNat_sub_ofNat (by omega) (by omega), bv64_ofNat_sub_ofNat (by omega) (by omega)]
+    congr 1; omega
   subst htot
-  dsimp only at hm hk
-  simp only [roundtripCbsHdr, cbbGuard, cbsExpectByte]
-  sym =>
-    fsteps; fcall (has_cbsInit hSat) using hm
-    fsteps; fcall (has_cbsGetU16LenPrefixedAdv hSat)
-    ftactic => rw [hzero] at hm
-    fsteps; fcall (has_cbsLen hSat); fsteps
-    fcall (has_cbsGetU16Adv hSat); ftactic => rw [hdec32] at hm
-    fsteps; ftactic => rw [hbodyDrop2] at hm
-    fcall (has_cbsGetU8LenPrefixedAdv hSat); fsteps
-    ftactic =>
-      have htlsL : (asciiBytes "tls13 " ++ labelBs) =
-          [0x74, 0x6c, 0x73, 0x31, 0x33, 0x20] ++ labelBs := by rw [htls]
-      rw [htlsL] at hm
-    fcall (has_cbsGetBytesAdv hSat)
-    fsteps; fcall (has_cbsGetU8Drop hSat); fsteps; fcall (has_cbsGetU8Drop hSat)
-    fsteps; fcall (has_cbsGetU8Drop hSat); fsteps; fcall (has_cbsGetU8Drop hSat)
-    fsteps; fcall (has_cbsGetU8Drop hSat); fsteps; fcall (has_cbsGetU8Drop hSat)
-    fsteps; ftactic => rw [hflLen] at hm
-    fcall (has_cbsMemEqualEq hSat)
-    fsteps
-    tactic =>
-      dsimp only at hm
-      simp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero] at hm
-      rw [show (([32] : List UInt8).getD 0 0).toBitVec = 32#8 from rfl,
-        ← htls, hbodyTake2, hctLen, List.length_append, h6] at hm
-      refine hk ⟨scrPtr + BitVec.ofNat 64 (2 + body.length), 0#64⟩
-        ⟨scrPtr + 2#64 + 2#64 + 1#64 + 1#64 + 1#64 + 1#64 + 1#64 + 1#64 + 1#64,
-          6#64 - 1#64 - 1#64 - 1#64 - 1#64 - 1#64 - 1#64⟩ _ ?_
-      rw [tls13_split_At (scrPtr + 2#64 + 2#64 + 1#64)]
-      dsimp only [body, hkdf, ctxTail] at hm ⊢
-      framecalc using hm
+  dsimp only [roundtripCbsHdr] at hm hk ⊢
+  refine wp_call_has_rt (has_cbsInit hSat)
+    ⟨cbs0, _, by framecalc using hm, fun m1 hm1 => ?_⟩
+  refine cbbGuard_wp (has_cbsGetU16LenPrefixedAdv hSat)
+    ⟨⟨scrPtr, BitVec.ofNat 64 (16 + labelBs.length + ctxBs.length)⟩,
+      frame0, body, [], _, by omega,
+      by rw [List.length_nil, Nat.add_zero]; dsimp only
+         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega,
+      by framecalc using hm1, fun m2 hm2 => ⟨rfl, ?_⟩⟩
+  rw [hzero, ← eq_nil_At] at hm2
+  refine cbsExpectLenZero_wp (has_cbsLen hSat) (by framecalc using hm2) ?_
+  refine cbbGuard_wp (has_cbsGetU16Adv hSat)
+    ⟨⟨scrPtr + 2#64, BitVec.ofNat 64 body.length⟩, body, gol0, _,
+      by dsimp only; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)],
+      by omega, by framecalc using hm2, fun m3 hm3 => ⟨rfl, ?_⟩⟩
+  dsimp only at hm3; rw [hdec32, hbodyTake2, hbodyDrop2] at hm3
+  refine loadExpectI16_32_wp (by framecalc using hm3) ?_
+  refine cbbGuard_wp (has_cbsGetU8LenPrefixedAdv hSat)
+    ⟨⟨scrPtr + 2#64 + 2#64, BitVec.ofNat 64 body.length - 2#64⟩,
+      fl0, asciiBytes "tls13 " ++ labelBs, ctxTail, _,
+      by rw [List.length_append, h6]; omega,
+      by have hct : ctxTail.length = 5 + ctxBs.length := by
+           simp [ctxTail, List.length_append, List.length_cons, List.length_nil]; omega
+         dsimp only
+         change _ = (BitVec.ofNat 64 body.length - BitVec.ofNat 64 2).toNat
+         rw [List.length_append, h6, hct,
+           bv64_ofNat_sub_ofNat (by omega) (by omega),
+           BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega,
+      by framecalc using hm3, fun m4 hm4 => ⟨rfl, ?_⟩⟩
+  refine cbbGuard_wp (has_cbsGetBytesAdv hSat)
+    ⟨⟨scrPtr + 2#64 + 2#64 + 1#64,
+        BitVec.ofNat 64 (asciiBytes "tls13 " ++ labelBs).length⟩,
+      pfx0, asciiBytes "tls13 ", labelBs, _, h6,
+      by dsimp only
+         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [List.length_append, h6]; omega),
+             List.length_append],
+      by framecalc using hm4, fun m5 hm5 => ⟨rfl, ?_⟩⟩
+  rw [hflLen, hctLen, List.length_append, h6] at hm5
+  refine cbsExpectTls13Pfx_wp (has_cbsGetU8Drop hSat) (by framecalc using hm5)
+    fun pfx1 m6 hm6 => ?_
+  refine cbbGuard_wp (has_cbsMemEqualEq hSat)
+    ⟨⟨scrPtr + 2#64 + 2#64 + 1#64 + 6#64, labelLen⟩, labelBs, _,
+      hlabL, hlabL, by framecalc using hm6, ⟨rfl, ?_⟩⟩
+  exact hk ⟨scrPtr + BitVec.ofNat 64 (2 + body.length) + 0#64, 0#64⟩
+    pfx1 m6 (by dsimp only [body, hkdf, ctxTail] at hm6 ⊢; framecalc using hm6)
 
-private def roundtripCbsTail (scrPtr ctxPtr ctxLen : Val i64) : Expr Val Cont [i64] :=
-  let frame := scrPtr + 536#64
-  let gotCtx := scrPtr + 584#64
-  let u32Cbs := scrPtr + 600#64
-  let tmpU8 := scrPtr + 624#64
-  let tmpU32 := scrPtr + 632#64
+private noncomputable def roundtripCbsTail (scrPtr ctxPtr ctxLen : Val i64) : Expr Val Cont [i64] :=
+  let frame := scrPtr + 536#64; let gotCtx := scrPtr + 584#64; let u32Cbs := scrPtr + 600#64
+  let tmpU8 := scrPtr + 624#64; let tmpU32 := scrPtr + 632#64
   cbbGuard "CBS_get_u8_length_prefixed" [i64, i64] (Arg.var frame, Arg.var gotCtx, ()) <|
   cbbGuard "CBS_mem_equal" [i64, i64, i64] (Arg.var gotCtx, Arg.var ctxPtr, Arg.var ctxLen, ()) <|
   Expr.call "CBS_data" (as := [i64]) (bs := [i64]) (Arg.var frame, ()) fun p =>
@@ -1441,8 +1565,7 @@ private def roundtripCbsTail (scrPtr ctxPtr ctxLen : Val i64) : Expr Val Cont [i
   cbsExpectByte frame tmpU8 0x04#32 <|
   Expr.call "CBS_len" (as := [i64]) (bs := [i64]) (Arg.var frame, ()) fun p =>
   Expr.let_ (op2 (.ne i64) (Arg.var p.fst) (Arg.imm 0#64)) fun p =>
-  Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0, ())) <|
-  Expr.ret (Arg.imm 1, ())
+  Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0, ())) <| Expr.ret (Arg.imm 1, ())
 
 private theorem roundtrip_cbs_tail_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
     (scrPtr ctxPtr ctxLen tailBase : Val i64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
@@ -1472,7 +1595,10 @@ private theorem roundtrip_cbs_tail_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
   have hctxLenEq : ctxLen = BitVec.ofNat 64 ctxBs.length :=
     BitVec.eq_of_toNat_eq (by simp [hctxL])
   have hctxRem : BitVec.ofNat 64 ctxTail.length - BitVec.ofNat 64 (1 + ctxBs.length) =
-      4#64 := by simp [ctxTail, List.length_append]; apply BitVec.eq_of_toNat_eq; bv_omega
+      4#64 := by
+    dsimp only [ctxTail]; simp only [List.length_cons, List.length_append, List.length_nil]
+    rw [bv64_ofNat_sub_ofNat (by omega) (by omega)]
+    change BitVec.ofNat 64 _ = BitVec.ofNat 64 4; congr 1; omega
   have hu32 : BitVec.ofNat 32 (decodeU32BE (([0x01, 0x02, 0x03, 0x04] : List UInt8).getD 0 0)
       (([0x01, 0x02, 0x03, 0x04] : List UInt8).getD 1 0)
       (([0x01, 0x02, 0x03, 0x04] : List UInt8).getD 2 0)
@@ -1480,23 +1606,160 @@ private theorem roundtrip_cbs_tail_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
   have hu24 : BitVec.ofNat 32 (decodeU24BE (([0x01, 0x02, 0x03, 0x04] : List UInt8).getD 0 0)
       (([0x01, 0x02, 0x03, 0x04] : List UInt8).getD 1 0)
       (([0x01, 0x02, 0x03, 0x04] : List UInt8).getD 2 0)) = 0x010203#32 := by decide
-  have h04 : ([0x01, 0x02, 0x03, 0x04] : List UInt8).drop 3 = [0x04] := rfl
-  dsimp only at hm
-  simp only [roundtripCbsTail, cbbGuard, cbsExpectByte]
-  sym =>
-    fsteps; fcall (has_cbsGetU8LenPrefixedAdv hSat) using hm
-    fsteps; ftactic => rw [← hctxLenEq, hctxRem] at hm
-    fcall (has_cbsMemEqualEq hSat)
-    fsteps; fcall (has_cbsData hSat); fsteps; fcall (has_cbsLen hSat); fsteps
-    fcall (has_cbsInit hSat)
-    fsteps; fcall (has_cbsGetU32Ok hSat); ftactic => rw [hu32] at hm
-    fsteps; fcall (has_cbsGetU24Adv hSat); ftactic => rw [hu24, h04] at hm
-    fsteps; fcall (has_cbsGetU8Drop hSat); fsteps; fcall (has_cbsLen hSat); fsteps
-    tactic =>
-      simp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero] at hm
-      exact hk _ _ _ _ (by framecalc using hm)
+  dsimp only [roundtripCbsTail] at hm ⊢
+  refine cbbGuard_wp (has_cbsGetU8LenPrefixedAdv hSat)
+    ⟨⟨tailBase, BitVec.ofNat 64 ctxTail.length⟩, gctx0, ctxBs,
+      [0x01, 0x02, 0x03, 0x04], _, by omega,
+      by dsimp only [ctxTail]
+         simp only [List.length_cons, List.length_append, List.length_nil]
+         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega,
+      by framecalc using hm, fun m1 hm1 => ⟨rfl, ?_⟩⟩
+  rw [← hctxLenEq, hctxRem] at hm1
+  refine cbbGuard_wp (has_cbsMemEqualEq hSat)
+    ⟨⟨tailBase + 1#64, ctxLen⟩, ctxBs, _, hctxL, hctxL, by framecalc using hm1, ⟨rfl, ?_⟩⟩
+  refine wp_call_has_rt (has_cbsData hSat)
+    ⟨⟨tailBase + BitVec.ofNat 64 (1 + ctxBs.length), 4#64⟩, _, by framecalc using hm1, ?_⟩
+  refine wp_call_has_rt (has_cbsLen hSat)
+    ⟨⟨tailBase + BitVec.ofNat 64 (1 + ctxBs.length), 4#64⟩, _, by framecalc using hm1, ?_⟩
+  refine wp_call_has_rt (has_cbsInit hSat) ⟨u32c0, _, by framecalc using hm1, fun m2 hm2 => ?_⟩
+  refine cbbGuard_wp (has_cbsGetU32Ok hSat) ⟨⟨tailBase + BitVec.ofNat 64 (1 + ctxBs.length), 4#64⟩,
+    [0x01, 0x02, 0x03, 0x04], tu320, _, rfl, by decide, by framecalc using hm2, fun m3 hm3 =>
+      ⟨rfl, ?_⟩⟩
+  dsimp only at hm3; rw [hu32] at hm3; refine loadExpectI32_wp (by framecalc using hm3) ?_
+  refine cbbGuard_wp (has_cbsGetU24Adv hSat)
+    ⟨⟨tailBase + BitVec.ofNat 64 (1 + ctxBs.length), 4#64⟩, [0x01, 0x02, 0x03, 0x04],
+      0x01020304#32, _, rfl, by decide, by framecalc using hm3, fun m4 hm4 => ⟨rfl, ?_⟩⟩
+  simp only [List.take, List.drop] at hm4; rw [hu24] at hm4
+  refine loadExpectI32_wp (by framecalc using hm4) ?_
+  refine cbsExpectByte_wp (has_cbsGetU8Drop hSat) (b := 0x04) (rest := []) rfl rfl
+    (by framecalc using hm4) fun m5 hm5 => ?_
+  rw [← eq_nil_At, show (4#64 - 3#64 - 1#64 : BitVec 64) = 0#64 from rfl] at hm5
+  refine cbsExpectLenZero_wp (has_cbsLen hSat) (by framecalc using hm5) ?_
+  exact hk ⟨tailBase + BitVec.ofNat 64 (1 + ctxBs.length) + 3#64 + 1#64, 0#64⟩
+    ⟨tailBase + 1#64, ctxLen⟩ ⟨tailBase + BitVec.ofNat 64 (1 + ctxBs.length) + 4#64, 0#64⟩
+    m5 (by framecalc using hm5)
 
 /-! ## 6. End-to-End `cbs_cbb_roundtrip_entry_wp` & 39-Function `ModuleOk` -/
+
+private c0_subexpr_slice! roundtripEntrySlice from cbs_cbb_roundtrip_entry_body at []
+  cut [k at [to_jnz, jnzF, to_jnz, jnzF]]
+
+private c0_subexpr! roundtripValidSub from cbs_cbb_roundtrip_entry_body at
+  [to_jnz, jnzF, to_jnz, jnzF]
+
+private theorem roundtripEntry_eq (scrPtr labelPtr labelLen ctxPtr ctxLen : Val i64) :
+    cbs_cbb_roundtrip_entry_body Val Cont (scrPtr, labelPtr, labelLen, ctxPtr, ctxLen, ()) =
+      roundtripEntrySlice labelLen ctxLen
+        (roundtripValidSub scrPtr labelPtr labelLen ctxPtr ctxLen) :=
+  roundtripEntrySlice_eq scrPtr labelPtr labelLen ctxPtr ctxLen
+
+section
+set_option allowUnsafeReducibility true
+attribute [semireducible] roundtripValidSub
+end
+
+private theorem wp_let_add64_rt {Γ : Env} {a b : BitVec 64}
+    {k : Tup Val [i64] → Expr Val Cont [i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hk : wp Γ Q X (k (a + b, ())) m) :
+    wp Γ Q X (.let_ (op2 (.add i64) (.var a) (.imm b)) k) m := by
+  sym => fsteps; ftactic => exact hk
+
+private theorem roundtripValid_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
+    (scrPtr labelPtr labelLen ctxPtr ctxLen : Val i64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
+    (buf0 labelBs ctxBs : List UInt8) (d0 l0 : BitVec 64) (R : Mem 64 → Prop)
+    (hbuf0L : buf0.length = 520) (hscrNW : scrPtr.toNat + 688 < 2 ^ 64)
+    (hlabL : labelBs.length = labelLen.toNat) (hctxL : ctxBs.length = ctxLen.toNat)
+    (hlab249 : labelBs.length ≤ 249) (hctx255 : ctxBs.length ≤ 255)
+    (hmCbb : (Eq (buf0.At scrPtr) ⋆ region (scrPtr + 520#64) 48 ⋆
+      region (scrPtr + 568#64) 48 ⋆ region (scrPtr + 616#64) 48 ⋆
+      cell64 (scrPtr + 664#64) d0 ⋆ cell64 (scrPtr + 672#64) l0 ⋆
+      Eq (labelBs.At labelPtr) ⋆ Eq (ctxBs.At ctxPtr) ⋆
+      (region (scrPtr + 680#64) 8 ⋆ R)) m)
+    (hpost : let hkdf := encodeHkdfLabel 32 labelBs ctxBs
+      let expected := encodeU16BE (hkdf.length + 4) ++ hkdf ++ [0x01, 0x02, 0x03, 0x04]
+      ∀ (outTail : List UInt8) m', outTail.length = 688 - expected.length →
+        (Eq ((expected ++ outTail).At scrPtr) ⋆ Eq (labelBs.At labelPtr) ⋆
+          Eq (ctxBs.At ctxPtr) ⋆ R) m' → Q (1#64, ()) m') :
+    wp Γ Q X (roundtripValidSub scrPtr labelPtr labelLen ctxPtr ctxLen) m := by
+  unfold roundtripValidSub; repeat refine wp_let_add64_rt ?_
+  refine roundtrip_cbb_phase_wp Γ hSat scrPtr labelPtr labelLen ctxPtr ctxLen m Q X _
+    buf0 labelBs ctxBs d0 l0 (region (scrPtr + 680#64) 8 ⋆ R) hbuf0L hscrNW hlabL hctxL
+    hlab249 hctx255 hmCbb fun mFin hmFin => ?_
+  repeat refine wp_let_add64_rt ?_
+  let hkdf := encodeHkdfLabel 32 labelBs ctxBs; let body := hkdf ++ [0x01, 0x02, 0x03, 0x04]
+  let expected := encodeU16BE (hkdf.length + 4) ++ hkdf ++ [0x01, 0x02, 0x03, 0x04]
+  let slack520 := buf0.drop (16 + labelBs.length + ctxBs.length)
+  have hhkdfL : hkdf.length = 10 + labelBs.length + ctxBs.length := by
+    simp [hkdf, encodeHkdfLabel, encodeU16BE, asciiBytes]; omega
+  have hexpL : expected.length = 16 + labelBs.length + ctxBs.length := by
+    simp [expected, hhkdfL, encodeU16BE]; omega
+  have hslackL : slack520.length = 520 - expected.length := by
+    dsimp [slack520]; rw [List.length_drop, hbuf0L, hexpL]
+  obtain ⟨cbs0, frame0, fl0, pfx0, gctx0, u32c0, gol0, tu80, tu320, hmCbs⟩ :=
+    repack_cbb_to_cbs_168 scrPtr _ _ _
+      (Eq ((expected ++ slack520).At scrPtr) ⋆ Eq (labelBs.At labelPtr) ⋆
+        Eq (ctxBs.At ctxPtr) ⋆ R) (m := mFin) (by framecalc using hmFin)
+  rw [eq_append_At scrPtr expected slack520 (by rw [hslackL]; omega)] at hmCbs
+  have hexpSplit : expected = encodeU16BE body.length ++ body ++ [] := by
+    simp only [expected, body, List.append_assoc, List.append_nil,
+      show hkdf.length + 4 = body.length by simp [body]]
+  rw [hexpSplit] at hmCbs
+  obtain ⟨hdrRest, hhdrRestEq⟩ : ∃ hdrRest : Mem 64 → Prop, hdrRest =
+      (Eq (slack520.At (scrPtr + BitVec.ofNat 64 expected.length)) ⋆
+        Eq (gctx0.At (scrPtr + 584#64)) ⋆ Eq (u32c0.At (scrPtr + 600#64)) ⋆
+        cell (t := i32) (scrPtr + 632#64) tu320 ⋆ region (scrPtr + 618#64) 6 ⋆
+        region (scrPtr + 625#64) 7 ⋆ region (scrPtr + 636#64) 52 ⋆
+        Eq (ctxBs.At ctxPtr) ⋆ R) := ⟨_, rfl⟩
+  have hmHdr : (Eq ((encodeU16BE body.length ++ body ++ []).At scrPtr) ⋆
+      Eq (cbs0.At (scrPtr + 520#64)) ⋆ Eq (frame0.At (scrPtr + 536#64)) ⋆
+      Eq (fl0.At (scrPtr + 552#64)) ⋆ Eq (pfx0.At (scrPtr + 568#64)) ⋆
+      cell (t := i16) (scrPtr + 616#64) gol0 ⋆ cell (t := i8) (scrPtr + 624#64) tu80 ⋆
+      Eq (labelBs.At labelPtr) ⋆ hdrRest) mFin := by rw [hhdrRestEq]; framecalc using hmCbs
+  clear hmFin hmCbs
+  refine roundtrip_cbs_hdr_wp Γ hSat scrPtr labelPtr labelLen (BitVec.ofNat 64 expected.length)
+    mFin Q X _ labelBs ctxBs cbs0 frame0 fl0 pfx0 gol0 tu80 hdrRest hlabL hlab249 hctx255
+    (by rw [hexpL]) hmHdr fun cbs1 pfx1 mHdr hmHdr' => ?_
+  let tailBase := scrPtr + 2#64 + 2#64 + BitVec.ofNat 64 (1 + (6 + labelBs.length))
+  obtain ⟨tailRest, htailRestEq⟩ : ∃ tailRest : Mem 64 → Prop, tailRest =
+      (Eq ((encodeU16BE body.length).At scrPtr) ⋆ Eq ((encodeU16BE 32).At (scrPtr + 2#64)) ⋆
+        Eq ([UInt8.ofNat (6 + labelBs.length)].At (scrPtr + 2#64 + 2#64)) ⋆
+        Eq ((asciiBytes "tls13 ").At (scrPtr + 2#64 + 2#64 + 1#64)) ⋆
+        Eq (labelBs.At (scrPtr + 2#64 + 2#64 + 1#64 + 6#64)) ⋆
+        Eq (slack520.At (scrPtr + BitVec.ofNat 64 expected.length)) ⋆
+        Eq (cbs1.At (scrPtr + 520#64)) ⋆
+        Eq (({ data := scrPtr + 2#64 + 2#64 + 1#64 + 6#64, len := labelLen } : CBS).At
+          (scrPtr + 552#64)) ⋆
+        Eq (pfx1.At (scrPtr + 568#64)) ⋆ cell (t := i16) (scrPtr + 616#64) 32#16 ⋆
+        region (scrPtr + 618#64) 6 ⋆ region (scrPtr + 625#64) 7 ⋆
+        region (scrPtr + 636#64) 52 ⋆ Eq (labelBs.At labelPtr) ⋆ R) := ⟨_, rfl⟩
+  let ctxTail := UInt8.ofNat ctxBs.length :: (ctxBs ++ [0x01, 0x02, 0x03, 0x04])
+  have hmTail : (Eq (ctxTail.At tailBase) ⋆
+      Eq (({ data := tailBase, len := BitVec.ofNat 64 ctxTail.length } : CBS).At
+        (scrPtr + 536#64)) ⋆
+      Eq (gctx0.At (scrPtr + 584#64)) ⋆ Eq (u32c0.At (scrPtr + 600#64)) ⋆
+      cell (t := i8) (scrPtr + 624#64) 0x20#8 ⋆ cell (t := i32) (scrPtr + 632#64) tu320 ⋆
+      Eq (ctxBs.At ctxPtr) ⋆ tailRest) mHdr := by
+    rw [hhdrRestEq] at hmHdr'; rw [htailRestEq]; framecalc using hmHdr'
+  clear hmHdr'
+  refine roundtrip_cbs_tail_wp Γ hSat scrPtr ctxPtr ctxLen tailBase mHdr Q X ctxBs gctx0
+    u32c0 0x20#8 tu320 tailRest hctxL hctx255 hmTail fun frame1 gctx1 u32c1 mEnd hmEnd => ?_
+  have hExp := expected_split_At scrPtr labelBs ctxBs hlab249 hctx255; dsimp only at hExp
+  have hmExp : (Eq (expected.At scrPtr) ⋆
+      Eq (slack520.At (scrPtr + BitVec.ofNat 64 expected.length)) ⋆
+      Eq (cbs1.At (scrPtr + 520#64)) ⋆ Eq (frame1.At (scrPtr + 536#64)) ⋆
+      Eq (({ data := scrPtr + 2#64 + 2#64 + 1#64 + 6#64, len := labelLen } : CBS).At
+        (scrPtr + 552#64)) ⋆
+      Eq (pfx1.At (scrPtr + 568#64)) ⋆ Eq (gctx1.At (scrPtr + 584#64)) ⋆
+      Eq (u32c1.At (scrPtr + 600#64)) ⋆ cell (t := i16) (scrPtr + 616#64) 32#16 ⋆
+      region (scrPtr + 618#64) 6 ⋆ cell (t := i8) (scrPtr + 624#64) 0x04#8 ⋆
+      region (scrPtr + 625#64) 7 ⋆ cell (t := i32) (scrPtr + 632#64) 0x010203#32 ⋆
+      region (scrPtr + 636#64) 52 ⋆
+      (Eq (labelBs.At labelPtr) ⋆ Eq (ctxBs.At ctxPtr) ⋆ R)) mEnd := by
+    rw [htailRestEq] at hmEnd; rw [hExp]; framecalc using hmEnd
+  obtain ⟨outTail, houtTailL, hmFinal⟩ := merge_cbs_scr_688 scrPtr expected slack520
+    (by omega) cbs1 frame1 _ pfx1 gctx1 u32c1 32#16 0x04#8 0x010203#32
+    (Eq (labelBs.At labelPtr) ⋆ Eq (ctxBs.At ctxPtr) ⋆ R) hmExp
+  exact hpost outTail mEnd houtTailL (by framecalc using hmFinal)
 
 public section
 
@@ -1505,12 +1768,12 @@ theorem cbs_cbb_roundtrip_entry_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable) :
       Func.wp Γ cbs_cbb_roundtrip_entry_body a m Q X := by
   rintro ⟨scrPtr, labelPtr, labelLen, ctxPtr, ctxLen, ⟨⟩⟩ m Q X
     ⟨scrBs, labelBs, ctxBs, R, hscrL, hscrNW, hlabL, hctxL, hm, hpost⟩
-  unfold Func.wp cbs_cbb_roundtrip_entry_body
+  unfold Func.wp; rw [roundtripEntry_eq]; unfold roundtripEntrySlice
   by_cases hbounds : labelBs.length ≤ 249 ∧ ctxBs.length ≤ 255
   · rw [ite_eq_left hbounds] at hpost
     obtain ⟨hlab249, hctx255⟩ := hbounds
-    have hnotGtL : ¬ (249#64 < labelLen) := by bv_omega
-    have hnotGtC : ¬ (255#64 < ctxLen) := by bv_omega
+    have hnotGtL : ¬ (249#64 < labelLen) := by rw [BitVec.lt_def]; change ¬ (249 < _); omega
+    have hnotGtC : ¬ (255#64 < ctxLen) := by rw [BitVec.lt_def]; change ¬ (255 < _); omega
     obtain ⟨buf0, d0, l0, hbuf0L, hmSplit⟩ := split_scr_cbb_688 scrPtr scrBs hscrL
       (Eq (labelBs.At labelPtr) ⋆ Eq (ctxBs.At ctxPtr) ⋆ R) (m := m) (by framecalc using hm)
     clear hm
@@ -1520,105 +1783,15 @@ theorem cbs_cbb_roundtrip_entry_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable) :
         Eq (labelBs.At labelPtr) ⋆ Eq (ctxBs.At ctxPtr) ⋆
         (region (scrPtr + 680#64) 8 ⋆ R)) m := by framecalc using hmSplit
     clear hmSplit
-    sym =>
-      fsteps
-      ftactic =>
-        refine roundtrip_cbb_phase_wp Γ hSat scrPtr labelPtr labelLen ctxPtr ctxLen m Q X _
-          buf0 labelBs ctxBs d0 l0 (region (scrPtr + 680#64) 8 ⋆ R) hbuf0L hscrNW hlabL hctxL
-          hlab249 hctx255 hmCbb ?_
-      ftactic => dsimp only; intro mFin hmFin
-      fsteps
-      tactic =>
-        let hkdf := encodeHkdfLabel 32 labelBs ctxBs
-        let body := hkdf ++ [0x01, 0x02, 0x03, 0x04]
-        let expected := encodeU16BE (hkdf.length + 4) ++ hkdf ++ [0x01, 0x02, 0x03, 0x04]
-        let slack520 := buf0.drop (16 + labelBs.length + ctxBs.length)
-        have hhkdfL : hkdf.length = 10 + labelBs.length + ctxBs.length := by
-          simp [hkdf, encodeHkdfLabel, encodeU16BE, asciiBytes]; omega
-        have hbodyL : body.length = 14 + labelBs.length + ctxBs.length := by
-          simp only [body, List.length_append, List.length_cons, List.length_nil, hhkdfL]; omega
-        have hexpL : expected.length = 16 + labelBs.length + ctxBs.length := by
-          simp [expected, hhkdfL, encodeU16BE]; omega
-        have hslackL : slack520.length = 520 - expected.length := by
-          dsimp [slack520]; rw [List.length_drop, hbuf0L, hexpL]
-        obtain ⟨cbs0, frame0, fl0, pfx0, gctx0, u32c0, gol0, tu80, tu320, hmCbs⟩ :=
-          repack_cbb_to_cbs_168 scrPtr _ _ _
-            (Eq ((expected ++ slack520).At scrPtr) ⋆ Eq (labelBs.At labelPtr) ⋆
-              Eq (ctxBs.At ctxPtr) ⋆ R) (m := mFin) (by framecalc using hmFin)
-        rw [eq_append_At scrPtr expected slack520 (by rw [hslackL]; omega)] at hmCbs
-        have hexpSplit : expected = encodeU16BE body.length ++ body ++ [] := by
-          simp only [expected, body, List.append_assoc, List.append_nil,
-            show hkdf.length + 4 = body.length by omega]
-        rw [hexpSplit] at hmCbs
-        obtain ⟨hdrRest, hhdrRestEq⟩ : ∃ hdrRest : Mem 64 → Prop, hdrRest =
-            (Eq (slack520.At (scrPtr + BitVec.ofNat 64 expected.length)) ⋆
-              Eq (gctx0.At (scrPtr + 584#64)) ⋆ Eq (u32c0.At (scrPtr + 600#64)) ⋆
-              cell (t := i32) (scrPtr + 632#64) tu320 ⋆
-              region (scrPtr + 618#64) 6 ⋆ region (scrPtr + 625#64) 7 ⋆
-              region (scrPtr + 636#64) 52 ⋆ Eq (ctxBs.At ctxPtr) ⋆ R) := ⟨_, rfl⟩
-        have hmHdr : (Eq ((encodeU16BE body.length ++ body ++ []).At scrPtr) ⋆
-            Eq (cbs0.At (scrPtr + 520#64)) ⋆ Eq (frame0.At (scrPtr + 536#64)) ⋆
-            Eq (fl0.At (scrPtr + 552#64)) ⋆ Eq (pfx0.At (scrPtr + 568#64)) ⋆
-            cell (t := i16) (scrPtr + 616#64) gol0 ⋆ cell (t := i8) (scrPtr + 624#64) tu80 ⋆
-            Eq (labelBs.At labelPtr) ⋆ hdrRest) mFin := by
-          rw [hhdrRestEq]; framecalc using hmCbs
-        clear hmFin hmCbs
-        refine roundtrip_cbs_hdr_wp Γ hSat scrPtr labelPtr labelLen
-          (BitVec.ofNat 64 expected.length) mFin Q X _ labelBs ctxBs cbs0 frame0 fl0 pfx0 gol0 tu80
-          hdrRest hlabL hlab249 hctx255 (by rw [hexpL]) hmHdr ?_
-        dsimp only
-        intro cbs1 pfx1 mHdr hmHdr'
-        let tailBase := scrPtr + 2#64 + 2#64 + BitVec.ofNat 64 (1 + (6 + labelBs.length))
-        obtain ⟨tailRest, htailRestEq⟩ : ∃ tailRest : Mem 64 → Prop, tailRest =
-            (Eq ((encodeU16BE body.length).At scrPtr) ⋆
-              Eq ((encodeU16BE 32).At (scrPtr + 2#64)) ⋆
-              Eq ([UInt8.ofNat (6 + labelBs.length)].At (scrPtr + 2#64 + 2#64)) ⋆
-              Eq ((asciiBytes "tls13 ").At (scrPtr + 2#64 + 2#64 + 1#64)) ⋆
-              Eq (labelBs.At (scrPtr + 2#64 + 2#64 + 1#64 + 6#64)) ⋆
-              Eq (slack520.At (scrPtr + BitVec.ofNat 64 expected.length)) ⋆
-              Eq (cbs1.At (scrPtr + 520#64)) ⋆
-              Eq (({ data := scrPtr + 2#64 + 2#64 + 1#64 + 6#64, len := labelLen } : CBS).At
-                (scrPtr + 552#64)) ⋆
-              Eq (pfx1.At (scrPtr + 568#64)) ⋆ cell (t := i16) (scrPtr + 616#64) 32#16 ⋆
-              region (scrPtr + 618#64) 6 ⋆ region (scrPtr + 625#64) 7 ⋆
-              region (scrPtr + 636#64) 52 ⋆ Eq (labelBs.At labelPtr) ⋆ R) := ⟨_, rfl⟩
-        let ctxTail := UInt8.ofNat ctxBs.length :: (ctxBs ++ [0x01, 0x02, 0x03, 0x04])
-        have hmTail : (Eq (ctxTail.At tailBase) ⋆
-            Eq (({ data := tailBase, len := BitVec.ofNat 64 ctxTail.length } : CBS).At
-              (scrPtr + 536#64)) ⋆
-            Eq (gctx0.At (scrPtr + 584#64)) ⋆ Eq (u32c0.At (scrPtr + 600#64)) ⋆
-            cell (t := i8) (scrPtr + 624#64) 0x20#8 ⋆ cell (t := i32) (scrPtr + 632#64) tu320 ⋆
-            Eq (ctxBs.At ctxPtr) ⋆ tailRest) mHdr := by
-          rw [hhdrRestEq] at hmHdr'; rw [htailRestEq]; framecalc using hmHdr'
-        clear hmHdr'
-        refine roundtrip_cbs_tail_wp Γ hSat scrPtr ctxPtr ctxLen tailBase mHdr Q X ctxBs gctx0
-          u32c0 0x20#8 tu320 tailRest hctxL hctx255 hmTail ?_
-        intro frame1 gctx1 u32c1 mEnd hmEnd
-        have hExp := expected_split_At scrPtr labelBs ctxBs hlab249 hctx255
-        dsimp only at hExp
-        have hmExp : (Eq (expected.At scrPtr) ⋆
-            Eq (slack520.At (scrPtr + BitVec.ofNat 64 expected.length)) ⋆
-            Eq (cbs1.At (scrPtr + 520#64)) ⋆ Eq (frame1.At (scrPtr + 536#64)) ⋆
-            Eq (({ data := scrPtr + 2#64 + 2#64 + 1#64 + 6#64, len := labelLen } : CBS).At
-              (scrPtr + 552#64)) ⋆
-            Eq (pfx1.At (scrPtr + 568#64)) ⋆ Eq (gctx1.At (scrPtr + 584#64)) ⋆
-            Eq (u32c1.At (scrPtr + 600#64)) ⋆
-            cell (t := i16) (scrPtr + 616#64) 32#16 ⋆ region (scrPtr + 618#64) 6 ⋆
-            cell (t := i8) (scrPtr + 624#64) 0x04#8 ⋆ region (scrPtr + 625#64) 7 ⋆
-            cell (t := i32) (scrPtr + 632#64) 0x010203#32 ⋆ region (scrPtr + 636#64) 52 ⋆
-            (Eq (labelBs.At labelPtr) ⋆ Eq (ctxBs.At ctxPtr) ⋆ R)) mEnd := by
-          rw [htailRestEq] at hmEnd; rw [hExp]; framecalc using hmEnd
-        obtain ⟨outTail, houtTailL, hmFinal⟩ := merge_cbs_scr_688 scrPtr expected slack520
-          (by omega) cbs1 frame1 _ pfx1 gctx1 u32c1 32#16 0x04#8 0x010203#32
-          (Eq (labelBs.At labelPtr) ⋆ Eq (ctxBs.At ctxPtr) ⋆ R) hmExp
-        exact hpost outTail mEnd houtTailL (by framecalc using hmFinal)
+    have hValid := roundtripValid_wp Γ hSat scrPtr labelPtr labelLen ctxPtr ctxLen m Q X
+      buf0 labelBs ctxBs d0 l0 R hbuf0L hscrNW hlabL hctxL hlab249 hctx255 hmCbb hpost
+    sym => fsteps; ftactic => exact hValid
   · rw [ite_eq_right hbounds] at hpost
-    have hbv : 249#64 < labelLen ∨ 255#64 < ctxLen := by bv_omega
-    rcases hbv with h1 | h2
+    by_cases h1 : 249#64 < labelLen
     · sym => fsteps
-    · by_cases h1 : 249#64 < labelLen
-      · sym => fsteps
-      · sym => fsteps
+    · have h2 : 255#64 < ctxLen := by
+        rw [BitVec.lt_def] at h1 ⊢; change ¬ (249 < _) at h1; change 255 < _; omega
+      sym => fsteps
 
 theorem cbsCbbMod_acyclic : cbsCbb_module.checkAcyclic = true := by t_kernel_rfl
 

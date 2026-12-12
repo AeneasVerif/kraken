@@ -404,7 +404,8 @@ theorem edScalarmultBase_callSpec :
     QbeCallSpec ed25519Unit "ed25519_scalarmult_base_bytes" (edBytesAbi 32)
       edScalarmultBaseDom edScalarmultBasePost :=
   edBytes_callSpec "ed25519_scalarmult_base_bytes" ed25519ScalarmultBaseBytesProg
-    (by unfold ed25519Mod; simp [ed25519ScalarmultBaseBytesFn])
+    (show ed25519ScalarmultBaseBytesFn ∈ ed25519Mod.fns by
+      dsimp only [ed25519Mod]; repeat (first | exact .head _ | apply List.Mem.tail))
     32 32 none rfl (fun _ _ => true) (fun _ _ => True)
     (fun _ _ _ => trivial) (fun s _ => edScalarmultBaseSpec s)
     (fun _ _ _ _ h => h)
@@ -413,7 +414,8 @@ theorem edDerivePubkey_callSpec :
     QbeCallSpec ed25519Unit "ed25519_derive_pubkey_bytes" (edBytesAbi 32)
       edDerivePubkeyDom edDerivePubkeyPost :=
   edBytes_callSpec "ed25519_derive_pubkey_bytes" ed25519DerivePubkeyBytesProg
-    (by unfold ed25519Mod; simp [ed25519DerivePubkeyBytesFn])
+    (show ed25519DerivePubkeyBytesFn ∈ ed25519Mod.fns by
+      dsimp only [ed25519Mod]; repeat (first | exact .head _ | apply List.Mem.tail))
     32 32 none rfl (fun _ _ => true) (fun _ _ => True)
     (fun _ _ _ => trivial) (fun h _ => edDerivePubkeySpec h)
     (fun _ _ _ _ h => h)
@@ -422,7 +424,8 @@ theorem edScalarReduce_callSpec :
     QbeCallSpec ed25519Unit "ed25519_scalar_reduce_bytes" (edBytesAbi 32)
       edScalarReduceDom edScalarReducePost :=
   edBytes_callSpec "ed25519_scalar_reduce_bytes" ed25519ScalarReduceBytesProg
-    (by unfold ed25519Mod; simp [ed25519ScalarReduceBytesFn])
+    (show ed25519ScalarReduceBytesFn ∈ ed25519Mod.fns by
+      dsimp only [ed25519Mod]; repeat (first | exact .head _ | apply List.Mem.tail))
     64 32 none rfl (fun _ _ => true) (fun _ _ => True)
     (fun _ _ _ => trivial) (fun bs64 _ => edScalarReduceBytes bs64)
     (fun _ _ _ _ h => h)
@@ -431,7 +434,8 @@ theorem edScalarMuladd_callSpec :
     QbeCallSpec ed25519Unit "ed25519_scalar_muladd_bytes" (edBytesAbi 32)
       edScalarMuladdDom edScalarMuladdPost :=
   edBytes_callSpec "ed25519_scalar_muladd_bytes" ed25519ScalarMuladdBytesProg
-    (by unfold ed25519Mod; simp [ed25519ScalarMuladdBytesFn])
+    (show ed25519ScalarMuladdBytesFn ∈ ed25519Mod.fns by
+      dsimp only [ed25519Mod]; repeat (first | exact .head _ | apply List.Mem.tail))
     32 32 (some 64) rfl (fun _ _ => true) (fun _ _ => True)
     (fun _ _ _ => trivial) (fun a bc => edScalarMulAddBytes a (bc.take 32) (bc.drop 32))
     (fun _ _ _ _ h => h)
@@ -440,7 +444,8 @@ theorem edPointDouble_callSpec :
     QbeCallSpec ed25519Unit "ed25519_point_double_bytes" (edBytesAbi 128)
       edPointDoubleDom edPointDoublePost :=
   edBytes_callSpec "ed25519_point_double_bytes" ed25519PointDoubleBytesProg
-    (by unfold ed25519Mod; simp [ed25519PointDoubleBytesFn])
+    (show ed25519PointDoubleBytesFn ∈ ed25519Mod.fns by
+      dsimp only [ed25519Mod]; repeat (first | exact .head _ | apply List.Mem.tail))
     128 128 none rfl (fun b0 _ => pointBytesArgOkB b0)
     (fun b0 _ => pointBytesArgOk b0) (fun _ _ h => pointBytesArgOk_of_B h)
     edPointDoubleBytesOut
@@ -450,7 +455,8 @@ theorem edEncodePoint_callSpec :
     QbeCallSpec ed25519Unit "ed25519_encode_point_bytes" (edBytesAbi 32)
       edEncodePointDom edEncodePointPost :=
   edBytes_callSpec "ed25519_encode_point_bytes" ed25519EncodePointBytesProg
-    (by unfold ed25519Mod; simp [ed25519EncodePointBytesFn])
+    (show ed25519EncodePointBytesFn ∈ ed25519Mod.fns by
+      dsimp only [ed25519Mod]; repeat (first | exact .head _ | apply List.Mem.tail))
     128 32 none rfl (fun b0 _ => pointBytesArgOkB b0)
     (fun b0 _ => pointBytesArgOk b0) (fun _ _ h => pointBytesArgOk_of_B h)
     edEncodePointBytesOut
@@ -460,7 +466,8 @@ theorem edPointAdd_callSpec :
     QbeCallSpec ed25519Unit "ed25519_point_add_bytes" (edBytesAbi 128)
       edPointAddDom edPointAddPost :=
   edBytes_callSpec "ed25519_point_add_bytes" ed25519PointAddBytesProg
-    (by unfold ed25519Mod; simp [ed25519PointAddBytesFn])
+    (show ed25519PointAddBytesFn ∈ ed25519Mod.fns by
+      dsimp only [ed25519Mod]; repeat (first | exact .head _ | apply List.Mem.tail))
     128 128 (some 128) rfl
     (fun b0 b1 => pointBytesArgOkB b0 && pointBytesArgOkB b1)
     (fun b0 b1 => pointBytesArgOk b0 ∧ pointBytesArgOk b1)
@@ -474,7 +481,8 @@ theorem edScalarmult_callSpec :
     QbeCallSpec ed25519Unit "ed25519_scalarmult_bytes" (edBytesAbi 128)
       edScalarmultDom edScalarmultPost :=
   edBytes_callSpec "ed25519_scalarmult_bytes" ed25519ScalarmultBytesProg
-    (by unfold ed25519Mod; simp [ed25519ScalarmultBytesFn])
+    (show ed25519ScalarmultBytesFn ∈ ed25519Mod.fns by
+      dsimp only [ed25519Mod]; repeat (first | exact .head _ | apply List.Mem.tail))
     32 128 (some 128) rfl
     (fun _ b1 => pointBytesArgOkB b1) (fun _ b1 => pointBytesArgOk b1)
     (fun _ _ h => pointBytesArgOk_of_B h) edScalarmultBytesOut
@@ -483,11 +491,9 @@ theorem edScalarmult_callSpec :
 theorem edPointDecode_callSpec :
     QbeCallSpec ed25519Unit "ed25519_point_decode_bytes" (edBytesAbi 128)
       edPointDecodeDom edPointDecodePost := by
-  refine QbeCallSpec.ofIn ⟨hasSig_flatMod (by
-      show ("ed25519_point_decode_bytes", nativeSig (edBytesAbi 128).args.toList, [i64]) ∈
-        ed25519Mod.sigs
-      unfold ed25519Mod
-      simp [Module.sigs, Fn.sig, ed25519PointDecodeBytesFn, edBytesAbi, nativeSig]),
+  refine QbeCallSpec.ofIn ⟨hasSig_flatMod
+    (List.mem_map_of_mem (f := Fn.sig) (show ed25519PointDecodeBytesFn ∈ ed25519Mod.fns by
+      dsimp only [ed25519Mod]; repeat (first | exact .head _ | apply List.Mem.tail))),
     rfl, fun ins hdom => (edBytesDom_elim hdom).1, ?_⟩
   intro ins hdom inBufs scrBufs hIn hScr hNWIn hNWScr m hm
   obtain ⟨_, hsz, hl0, hl1, hlO, _⟩ := edBytesDom_elim hdom

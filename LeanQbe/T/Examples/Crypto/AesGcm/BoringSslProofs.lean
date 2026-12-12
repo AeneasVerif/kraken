@@ -22,6 +22,7 @@ and closed 29-function `aesGcmBsslMod_ok : ModuleOk aesGcmBsslEnv aesGcmBsslMod`
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Crypto.AesGcm
 
@@ -31,7 +32,7 @@ open LeanQbe.T.Examples.Crypto.AesBitsliced
 open LeanQbe.T.Examples.Crypto.CtKit
 open scoped LeanQbe.T.FC
 
-private def sealStackBody {V : Ty → Type} {L : List Ty → Type} (is256 : Bool)
+private noncomputable def sealStackBody {V : Ty → Type} {L : List Ty → Type} (is256 : Bool)
     (out cfg aad aad_len pt pt_len tag_len : V i64) : Expr V L [i64] :=
   let ivOff : BitVec 64 := if is256 then 32#64 else 16#64
   let rkBytes : BitVec 64 := BitVec.ofNat 64 (if is256 then aes256GcmRkBytes else aes128GcmRkBytes)
@@ -58,7 +59,7 @@ private def sealStackBody {V : Ty → Type} {L : List Ty → Type} (is256 : Bool
       })
     (fun (rc, ()) => Expr.ret (.var rc, ()))
 
-private def openStackBody {V : Ty → Type} {L : List Ty → Type} (is256 : Bool)
+private noncomputable def openStackBody {V : Ty → Type} {L : List Ty → Type} (is256 : Bool)
     (out cfg aad aad_len ct_tag ct_len tag_len max_out_len : V i64) : Expr V L [i64] :=
   let ivOff : BitVec 64 := if is256 then 32#64 else 16#64
   let rkBytes : BitVec 64 := BitVec.ofNat 64 (if is256 then aes256GcmRkBytes else aes128GcmRkBytes)
@@ -1385,19 +1386,32 @@ public theorem aes256GcmInplaceOpenEntry_wp (Γ : Env)
 private theorem aesGcmEnv_le_bssl :
     ∀ g cs ds xs m P E, aesGcmEnv g cs ds xs m P E → aesGcmBsslEnv g cs ds xs m P E := by
   intro g cs ds xs m P E h
-  unfold aesGcmBsslEnv
-  split
-  · exact Or.inl h
-  · exact False.elim h
-  · exact False.elim h
-  · exact False.elim h
-  · exact False.elim h
-  · exact False.elim h
-  · exact False.elim h
-  · exact False.elim h
-  · exact False.elim h
-  · exact False.elim h
-  · exact h
+  dsimp only [aesGcmBsslEnv]
+  cases h1 : (g == "gcm_gctr_core")
+  · cases h2 : (g == "gcm_check_alias")
+    · cases h3 : (g == "gcm_ct_eq_n")
+      · cases h4 : (g == "gcm_copy_bytes")
+        · cases h5 : (g == "aes128_gcm_bssl_seal")
+          · cases h6 : (g == "aes128_gcm_bssl_open")
+            · cases h7 : (g == "aes256_gcm_bssl_seal")
+              · cases h8 : (g == "aes256_gcm_bssl_open")
+                · cases h9 : (g == "aes128_gcm_bssl_open_inplace_entry")
+                  · cases h10 : (g == "aes256_gcm_bssl_open_inplace_entry")
+                    · exact h
+                    · rw [eq_of_beq h10] at h; exact False.elim h
+                  · rw [eq_of_beq h9] at h; exact False.elim h
+                · rw [eq_of_beq h8] at h; exact False.elim h
+              · rw [eq_of_beq h7] at h; exact False.elim h
+            · rw [eq_of_beq h6] at h; exact False.elim h
+          · rw [eq_of_beq h5] at h; exact False.elim h
+        · rw [eq_of_beq h4] at h; exact False.elim h
+      · rw [eq_of_beq h3] at h; exact False.elim h
+    · rw [eq_of_beq h2] at h; exact False.elim h
+  · rw [eq_of_beq h1] at h ⊢
+    simp only [↓reduceIte]
+    split
+    · exact Or.inl h
+    · exact h
 
 private theorem aesGcmBase_wf {fn : Fn} (hmem : fn ∈ aesGcmFns) : fn.Wf := by
   obtain ⟨pre, post, hsplit⟩ := List.mem_iff_append.mp hmem
@@ -1424,16 +1438,11 @@ public theorem aesGcmBsslMod_ok : ModuleOk aesGcmBsslEnv aesGcmBsslMod :=
       rcases hmem with hBase | hNew
       · exact aesGcmBase_wf hBase
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at hNew
-        rcases hNew with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-        · exact gcmCheckAliasFn_wf
-        · exact gcmCtEqNFn_wf
-        · exact gcmCopyBytesFn_wf
-        · exact aes128GcmBsslSealFn_wf
-        · exact aes128GcmBsslOpenFn_wf
-        · exact aes256GcmBsslSealFn_wf
-        · exact aes256GcmBsslOpenFn_wf
-        · exact aes128GcmInplaceOpenEntryFn_wf
-        · exact aes256GcmInplaceOpenEntryFn_wf)
+        rcases hNew with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> first
+          | exact gcmCheckAliasFn_wf | exact gcmCtEqNFn_wf | exact gcmCopyBytesFn_wf
+          | exact aes128GcmBsslSealFn_wf | exact aes128GcmBsslOpenFn_wf
+          | exact aes256GcmBsslSealFn_wf | exact aes256GcmBsslOpenFn_wf
+          | exact aes128GcmInplaceOpenEntryFn_wf | exact aes256GcmInplaceOpenEntryFn_wf)
     (fun fn hmem => by
       dsimp only [aesGcmBsslMod, aesGcmBsslFns] at hmem
       rw [List.mem_append] at hmem
@@ -1444,27 +1453,8 @@ public theorem aesGcmBsslMod_ok : ModuleOk aesGcmBsslEnv aesGcmBsslMod :=
           dsimp only [aesGcmFns] at hBase
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hBase
           rcases hBase with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-            rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-          · exact h
-          · exact h
-          · exact h
-          · exact h
-          · exact h
-          · exact h
-          · exact h
-          · exact h
-          · exact h
-          · exact h
-          · exact h
-          · exact h
-          · exact h
-          · exact h
-          · exact absurd rfl hgc
-          · exact h
-          · exact h
-          · exact h
-          · exact h
-          · exact h
+            rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+            first | exact h | exact absurd rfl hgc
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at hNew
         rcases hNew with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
         · exact gcmCheckAlias_wp aesGcmBsslEnv

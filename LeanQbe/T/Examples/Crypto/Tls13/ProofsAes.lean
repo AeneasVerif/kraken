@@ -835,25 +835,61 @@ public theorem tls13RecordOpenAes128_wp (Γ : Env)
     rw [show (21 : BitVec 64).ule rec_len = false by simp [BitVec.ule]; omega]
     exact ⟨fun hf => Bool.noConfusion hf, fun _ => hspec⟩
 
+/-- Parametric functional contract environment for 25-function TLS 1.3 AES-GCM record modules. -/
+@[expose] public def tls13RecordAesEnvOf (sealNm : Sym)
+    (sealSpec : Spec [i64, i64, i64, i64, i64, i64] [i64]) (openNm : Sym)
+    (openSpec : Spec [i64, i64, i64, i64, i64] [i64]) : Env := fun f as rs =>
+  if f == "tls13_make_nonce" then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64], [] => tls13MakeNonceSpec
+    | a, r => AesGcm.aesGcmEnv f a r
+  else if f == "tls13_build_record_aad" then
+    match as, rs with
+    | [.bits 64, .bits 64], [] => tls13BuildRecordAadSpec
+    | a, r => AesGcm.aesGcmEnv f a r
+  else if f == "tls13_unpad_inner_ct" then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64], [.bits 64] => tls13UnpadInnerCtSpec
+    | a, r => AesGcm.aesGcmEnv f a r
+  else if f == sealNm then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => sealSpec
+    | a, r => AesGcm.aesGcmEnv f a r
+  else if f == openNm then
+    match as, rs with
+    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => openSpec
+    | a, r => AesGcm.aesGcmEnv f a r
+  else AesGcm.aesGcmEnv f as rs
+
 /-- Complete functional contract environment for `tls13RecordAesMod` (`25` functions). -/
-@[expose] public def tls13RecordAesEnv : Env := fun f as rs =>
-  match f, as, rs with
-  | "tls13_make_nonce", [.bits 64, .bits 64, .bits 64], [] => tls13MakeNonceSpec
-  | "tls13_build_record_aad", [.bits 64, .bits 64], [] => tls13BuildRecordAadSpec
-  | "tls13_unpad_inner_ct", [.bits 64, .bits 64, .bits 64], [.bits 64] => tls13UnpadInnerCtSpec
-  | "tls13_record_seal_aes128",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      tls13RecordSealAes128Spec
-  | "tls13_record_open_aes128",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      tls13RecordOpenAes128Spec
-  | g, a, r => AesGcm.aesGcmEnv g a r
+@[expose] public def tls13RecordAesEnv : Env :=
+  tls13RecordAesEnvOf "tls13_record_seal_aes128" tls13RecordSealAes128Spec
+    "tls13_record_open_aes128" tls13RecordOpenAes128Spec
+
+private theorem aesGcmEnv_refines_recordAesOf {sealNm openNm : Sym}
+    {sealSpec : Spec [i64, i64, i64, i64, i64, i64] [i64]}
+    {openSpec : Spec [i64, i64, i64, i64, i64] [i64]}
+    (hs : ∀ a r x m P E, ¬ AesGcm.aesGcmEnv sealNm a r x m P E)
+    (ho : ∀ a r x m P E, ¬ AesGcm.aesGcmEnv openNm a r x m P E) :
+    ∀ g as bs xs m P E, AesGcm.aesGcmEnv g as bs xs m P E →
+      tls13RecordAesEnvOf sealNm sealSpec openNm openSpec g as bs xs m P E := by
+  intro g as bs xs m P E h; dsimp only [tls13RecordAesEnvOf]
+  cases h1 : (g == "tls13_make_nonce")
+  · cases h2 : (g == "tls13_build_record_aad")
+    · cases h3 : (g == "tls13_unpad_inner_ct")
+      · cases h4 : (g == sealNm)
+        · cases h5 : (g == openNm)
+          · exact h
+          · rw [eq_of_beq h5] at h; exact False.elim (ho _ _ _ _ _ _ h)
+        · rw [eq_of_beq h4] at h; exact False.elim (hs _ _ _ _ _ _ h)
+      · rw [eq_of_beq h3] at h; exact False.elim h
+    · rw [eq_of_beq h2] at h; exact False.elim h
+  · rw [eq_of_beq h1] at h; exact False.elim h
 
 private theorem aesGcmEnv_refines_recordAes :
     ∀ g as bs xs m P E, AesGcm.aesGcmEnv g as bs xs m P E →
-      tls13RecordAesEnv g as bs xs m P E := by
-  intro g as bs xs m P E h; unfold tls13RecordAesEnv
-  split <;> first | exact False.elim h | exact h
+      tls13RecordAesEnv g as bs xs m P E :=
+  aesGcmEnv_refines_recordAesOf (fun _ _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
 private theorem tls13RecordAesMod_fn_wf : ∀ fn ∈ tls13RecordAesMod.fns, fn.Wf := by
   intro fn h; rcases List.mem_append.mp h with hA | hT
   · exact moduleOk_fn_wf AesGcm.aesGcmMod_ok hA
@@ -862,7 +898,7 @@ private theorem tls13RecordAesMod_fn_wf : ∀ fn ∈ tls13RecordAesMod.fns, fn.W
       | exact tls13MakeNonce_wf | exact tls13BuildRecordAad_wf | exact tls13UnpadInnerCt_wf
       | exact tls13RecordSealAes128_wf | exact tls13RecordOpenAes128_wf
 private theorem aes_env_lift {f : Sym} {as rs : List Ty} {S : Spec as rs}
-    (hEq : AesGcm.aesGcmEnv f as rs = S := by rfl) :
+    (hEq : AesGcm.aesGcmEnv f as rs = S) :
     ∀ xs m Q X, S xs m Q X → tls13RecordAesEnv f as rs xs m Q X :=
   fun xs m Q X h => aesGcmEnv_refines_recordAes f as rs xs m Q X (hEq.symm ▸ h)
 
@@ -882,9 +918,10 @@ public theorem tls13RecordAesMod_ok : ModuleOk tls13RecordAesEnv tls13RecordAesM
         · exact tls13BuildRecordAad_wp tls13RecordAesEnv xs m Q X hc
         · exact tls13UnpadInnerCt_wp tls13RecordAesEnv xs m Q X hc
         · exact tls13RecordSealAes128_wp _ (fun _ _ _ _ hs => hs) (fun _ _ _ _ hs => hs)
-            aes_env_lift aes_env_lift xs m Q X hc
+            (aes_env_lift rfl) (aes_env_lift rfl) xs m Q X hc
         · exact tls13RecordOpenAes128_wp _ (fun _ _ _ _ hs => hs) (fun _ _ _ _ hs => hs)
-            aes_env_lift (fun _ _ _ _ hs => hs) aes_env_lift aes_env_lift xs m Q X hc
+            (aes_env_lift rfl) (fun _ _ _ _ hs => hs) (aes_env_lift rfl) (aes_env_lift rfl)
+            xs m Q X hc
 
 /-! ## 4. Full `tls13RecordAes256Mod` (`AES-256-GCM`) WP & `ModuleOk` (`<= std3`) -/
 
@@ -1461,24 +1498,14 @@ public theorem tls13RecordOpenAes256_wp (Γ : Env)
     exact ⟨fun hf => Bool.noConfusion hf, fun _ => hspec⟩
 
 /-- Complete functional contract environment for `tls13RecordAes256Mod` (`25` functions). -/
-@[expose] public def tls13RecordAes256Env : Env := fun f as rs =>
-  match f, as, rs with
-  | "tls13_make_nonce", [.bits 64, .bits 64, .bits 64], [] => tls13MakeNonceSpec
-  | "tls13_build_record_aad", [.bits 64, .bits 64], [] => tls13BuildRecordAadSpec
-  | "tls13_unpad_inner_ct", [.bits 64, .bits 64, .bits 64], [.bits 64] => tls13UnpadInnerCtSpec
-  | "tls13_record_seal_aes256",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      tls13RecordSealAes256Spec
-  | "tls13_record_open_aes256",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      tls13RecordOpenAes256Spec
-  | g, a, r => AesGcm.aesGcmEnv g a r
+@[expose] public def tls13RecordAes256Env : Env :=
+  tls13RecordAesEnvOf "tls13_record_seal_aes256" tls13RecordSealAes256Spec
+    "tls13_record_open_aes256" tls13RecordOpenAes256Spec
 
 private theorem aesGcmEnv_refines_recordAes256 :
     ∀ g as bs xs m P E, AesGcm.aesGcmEnv g as bs xs m P E →
-      tls13RecordAes256Env g as bs xs m P E := by
-  intro g as bs xs m P E h; unfold tls13RecordAes256Env
-  split <;> first | exact False.elim h | exact h
+      tls13RecordAes256Env g as bs xs m P E :=
+  aesGcmEnv_refines_recordAesOf (fun _ _ _ _ _ _ h => h) (fun _ _ _ _ _ _ h => h)
 private theorem tls13RecordAes256Mod_fn_wf : ∀ fn ∈ tls13RecordAes256Mod.fns, fn.Wf := by
   intro fn h; rcases List.mem_append.mp h with hA | hT
   · exact moduleOk_fn_wf AesGcm.aesGcmMod_ok hA
@@ -1486,15 +1513,15 @@ private theorem tls13RecordAes256Mod_fn_wf : ∀ fn ∈ tls13RecordAes256Mod.fns
     rcases hT with rfl | rfl | rfl | rfl | rfl <;> first
       | exact tls13MakeNonce_wf | exact tls13BuildRecordAad_wf | exact tls13UnpadInnerCt_wf
       | exact tls13RecordSealAes256_wf | exact tls13RecordOpenAes256_wf
-private theorem aes256_env_lift {f : Sym} {as rs : List Ty} {S : Spec as rs}
-    (hEq : AesGcm.aesGcmEnv f as rs = S := by rfl) :
-    ∀ xs m Q X, S xs m Q X → tls13RecordAes256Env f as rs xs m Q X :=
-  fun xs m Q X h => aesGcmEnv_refines_recordAes256 f as rs xs m Q X (hEq.symm ▸ h)
 
 /-- Closed `ModuleOk` certificate for all 25 functions in `tls13RecordAes256Mod` (`<= std3`). -/
 public theorem tls13RecordAes256Mod_ok : ModuleOk tls13RecordAes256Env tls13RecordAes256Mod :=
   Module.moduleOk_of_checkAcyclic tls13RecordAes256Mod_acyclic tls13RecordAes256Mod_fn_wf
     fun fn h xs m Q X hc => by
+      let lift256 {f : Sym} {as rs : List Ty} {S : Spec as rs}
+          (hEq : AesGcm.aesGcmEnv f as rs = S) :
+          ∀ xs m Q X, S xs m Q X → tls13RecordAes256Env f as rs xs m Q X :=
+        fun xs m Q X h => aesGcmEnv_refines_recordAes256 f as rs xs m Q X (hEq.symm ▸ h)
       rcases List.mem_append.mp h with hA | hT
       · refine moduleOk_fn_wp AesGcm.aesGcmMod_ok aesGcmEnv_refines_recordAes256 hA ?_ xs m Q X hc
         intro _ _ _ _ hsp
@@ -1507,8 +1534,8 @@ public theorem tls13RecordAes256Mod_ok : ModuleOk tls13RecordAes256Env tls13Reco
         · exact tls13BuildRecordAad_wp tls13RecordAes256Env xs m Q X hc
         · exact tls13UnpadInnerCt_wp tls13RecordAes256Env xs m Q X hc
         · exact tls13RecordSealAes256_wp _ (fun _ _ _ _ hs => hs) (fun _ _ _ _ hs => hs)
-            aes256_env_lift aes256_env_lift xs m Q X hc
+            (lift256 rfl) (lift256 rfl) xs m Q X hc
         · exact tls13RecordOpenAes256_wp _ (fun _ _ _ _ hs => hs) (fun _ _ _ _ hs => hs)
-            aes256_env_lift (fun _ _ _ _ hs => hs) aes256_env_lift aes256_env_lift xs m Q X hc
+            (lift256 rfl) (fun _ _ _ _ hs => hs) (lift256 rfl) (lift256 rfl) xs m Q X hc
 
 end LeanQbe.T.Examples.Crypto.Tls13

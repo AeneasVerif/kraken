@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Region
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
@@ -34,11 +35,12 @@ contracts and `Func.wp` proofs for all `23` `CBB` functions of `cbsCbb_module`:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Crypto.CbsCbb
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.RegionBytes
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.FC.RegionBytes
 open scoped LeanQbe.T.FC
 
 /-! ## 1. 48B `CBB` Separation-Logic Predicates & Pure Flush Specification -/
@@ -179,7 +181,7 @@ private theorem cbbNode_split_child (isChild : Bool) (p next basePtr offset : Bi
   exact ⟨Fc ⋆ R, by framecalc using hFc,
     fun next' m' hm' => hPost next' R m' (by framecalc using hm')⟩
 
-public theorem cbbChildSlot_to_region (p next basePtr off : BitVec 64) (pend : BitVec 8)
+private theorem cbbChildSlot_to_region (p next basePtr off : BitVec 64) (pend : BitVec 8)
     {R : Mem 64 → Prop} {m : Mem 64}
     (h : (cbbChildSlot p next basePtr off pend ⋆ R) m) : (region p 48 ⋆ R) m := by
   unfold cbbChildSlot at h
@@ -203,7 +205,7 @@ public theorem cbbRoot_to_region (p next : BitVec 64) (b : cbb_buffer_st)
   have h0 := mrg_reg_step 9 7 16 rfl rfl (by decide) h0
   exact mrg_reg_step 16 32 48 rfl rfl (by decide) h0
 
-public theorem cbbChain_to_flushed (basePtr : BitVec 64) (xs : List CbbChildLink)
+private theorem cbbChain_to_flushed (basePtr : BitVec 64) (xs : List CbbChildLink)
     {R : Mem 64 → Prop} {m : Mem 64}
     (h : (cbbChain basePtr xs ⋆ R) m) : (cbbFlushedRegions xs ⋆ R) m := by
   induction xs generalizing R m with
@@ -330,7 +332,7 @@ private theorem cbbFlushChildPure_length {bufBs bufBs' : List UInt8}
     · cases hf
   · cases hf
 
-public theorem cbbFlushChainPure_length {bufBs bufBs' : List UInt8}
+private theorem cbbFlushChainPure_length {bufBs bufBs' : List UInt8}
     {baseLen baseCap : BitVec 64} {chain : List CbbChildLink}
     (hlen : bufBs.length = baseCap.toNat)
     (hf : cbbFlushChainPure bufBs baseLen baseCap chain = some bufBs') :
@@ -864,6 +866,18 @@ private theorem wp_call_has {Γ : Env} {f : Sym} {as bs rs : List Ty} {S : Spec 
   ⟨fun r m' => wp Γ Q X (k r) m', X, h (vals args) m _ X hs,
     fun _ _ hr => hr, fun _ _ _ _ hx => hx⟩
 
+private theorem cbbFlushGuard_zero {Γ : Env} {k : Expr Val Cont [i32]}
+    {m : Mem 64} {Q : Post [i32]} {X : XPost} (hQ : Q (0#32, ()) m) :
+    wp Γ Q X (Expr.let_ (op2 (.ne i32) (Arg.var 0#32) (Arg.imm 0#32)) fun p1 =>
+      Expr.jnz (Arg.var p1.fst) k (Expr.ret (Arg.imm 0#32, ()))) m := by
+  sym => fsteps
+
+private theorem cbbFlushGuard_one {Γ : Env} {k : Expr Val Cont [i32]}
+    {m : Mem 64} {Q : Post [i32]} {X : XPost} (hk : wp Γ Q X k m) :
+    wp Γ Q X (Expr.let_ (op2 (.ne i32) (Arg.var 1#32) (Arg.imm 0#32)) fun p1 =>
+      Expr.jnz (Arg.var p1.fst) k (Expr.ret (Arg.imm 0#32, ()))) m := by
+  sym => fsteps; ftactic => exact hk
+
 private theorem wp_cbb_flush_guard {Γ : Env} (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     {cbbPtr : BitVec 64} {m : Mem 64} {Q : Post [i32]} {X : XPost}
     {extraPre : Mem 64 → Prop} {k : Expr Val Cont [i32]}
@@ -886,12 +900,12 @@ private theorem wp_cbb_flush_guard {Γ : Env} (hFlush : Γ.Has "CBB_flush" cbbFl
   refine ⟨isChild, basePtr, offset, pendLen, chain, extraPre ⋆ R, ?_⟩
   by_cases hnull : basePtr = 0#64
   · rw [ite_eq_left hnull] at hbody ⊢; rcases hbody with ⟨hm, hQ⟩
-    exact ⟨by framecalc using hm, by sym => fsteps⟩
+    exact ⟨by framecalc using hm, cbbFlushGuard_zero hQ⟩
   · rw [ite_eq_right hnull] at hbody ⊢; rcases hbody with ⟨base, hbase⟩
     refine ⟨base, ?_⟩
     by_cases herr : base.error ≠ 0#1
     · rw [ite_eq_left herr] at hbase ⊢; rcases hbase with ⟨hm, hQ⟩
-      exact ⟨by framecalc using hm, by sym => fsteps⟩
+      exact ⟨by framecalc using hm, cbbFlushGuard_zero hQ⟩
     · have herr0 : base.error = 0#1 := by
         cases h : base.error == 0#1
         · exfalso; exact herr (by intro h0; simp [h0] at h)
@@ -901,15 +915,12 @@ private theorem wp_cbb_flush_guard {Γ : Env} (hFlush : Γ.Has "CBB_flush" cbbFl
       cases hfl : cbbFlushChainPure bufBs base.len base.cap chain with
       | none =>
         rw [hfl] at hmatch; intro bufBs' m' hbufL' hm'
-        sym => fsteps; tactic => exact hmatch bufBs' m' hbufL' (by framecalc using hm')
+        exact cbbFlushGuard_zero (hmatch bufBs' m' hbufL' (by framecalc using hm'))
       | some bufBs1 =>
         rw [hfl] at hmatch; intro m1 hm1
         have hbuf1L : bufBs1.length = base.cap.toNat := cbbFlushChainPure_length hbufL hfl
-        sym =>
-          fsteps
-          ftactic =>
-            exact hk isChild basePtr offset pendLen chain base bufBs1 R m1
-              hnull herr0 hbuf1L (by framecalc using hm1) hmatch
+        exact cbbFlushGuard_one (hk isChild basePtr offset pendLen chain base bufBs1 R m1
+          hnull herr0 hbuf1L (by framecalc using hm1) hmatch)
 
 private def cbbOnErrorNonNullSpec : Spec [i64] [] := fun (cbbPtr, ()) m Q _ =>
   ∃ (isChild : Bool) (nextChild basePtr offset : BitVec 64) (pendLen : BitVec 8)
@@ -975,32 +986,31 @@ theorem cbb_on_error_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseS
         dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one base._bf_24]
         simp only [sep_assoc]; refine hFcPost 0#64 _ _ ?_; framecalc
 
+private theorem region8_to_cell64_sep {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (h : (region a 8 ⋆ R) m) : ∃ v : BitVec 64, (cell64 a v ⋆ R) m := by
+  obtain ⟨bs, hl, h1⟩ := region_sep_elim h
+  exact ⟨BitVec.ofInt 64 (Int.ofBytes bs), sep_mono (FC.cell64_of_bytes a bs hl) h1⟩
+
 theorem CBB_zero_wp (Γ : Env) :
     ∀ a m Q X, cbbZeroSpec a m Q X → Func.wp Γ CBB_zero_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
   unfold Func.wp CBB_zero_body
   let split8 (a : BitVec 64) (n : Nat) (h : 8 + n ≤ 2 ^ 64) :=
     region_split_eq (a := a) (n1 := 8) (n2 := n) rfl h
-  rw [split8 cbbPtr 40 (by decide)] at hm
-  obtain ⟨bs0, hl0, hm⟩ := region_sep_elim (a := cbbPtr) (n := 8) (M := m) (by framecalc using hm)
-  rw [split8 (cbbPtr + 8#64) 32 (by decide), ptr_add_ofNat_assoc] at hm
-  obtain ⟨bs1, hl1, hm⟩ := region_sep_elim (a := cbbPtr + 8#64) (n := 8) (M := m)
-    (by framecalc using hm)
-  rw [split8 (cbbPtr + 16#64) 24 (by decide), ptr_add_ofNat_assoc] at hm
-  obtain ⟨bs2, hl2, hm⟩ := region_sep_elim (a := cbbPtr + 16#64) (n := 8) (M := m)
-    (by framecalc using hm)
-  rw [split8 (cbbPtr + 24#64) 16 (by decide), ptr_add_ofNat_assoc] at hm
-  obtain ⟨bs3, hl3, hm⟩ := region_sep_elim (a := cbbPtr + 24#64) (n := 8) (M := m)
-    (by framecalc using hm)
-  rw [split8 (cbbPtr + 32#64) 8 (by decide), ptr_add_ofNat_assoc] at hm
-  obtain ⟨bs4, hl4, hm⟩ := region_sep_elim (a := cbbPtr + 32#64) (n := 8) (M := m)
-    (by framecalc using hm)
-  obtain ⟨bs5, hl5, hm⟩ := region_sep_elim (a := cbbPtr + 40#64) (n := 8) (M := m)
-    (by framecalc using hm)
+  rw [split8 cbbPtr 40 (by decide), split8 (cbbPtr + 8#64) 32 (by decide),
+    ptr_add_ofNat_assoc, split8 (cbbPtr + 16#64) 24 (by decide), ptr_add_ofNat_assoc,
+    split8 (cbbPtr + 24#64) 16 (by decide), ptr_add_ofNat_assoc,
+    split8 (cbbPtr + 32#64) 8 (by decide), ptr_add_ofNat_assoc] at hm
+  obtain ⟨v0, hm⟩ := region8_to_cell64_sep (a := cbbPtr) (m := m) (by framecalc using hm)
+  obtain ⟨v1, hm⟩ := region8_to_cell64_sep (a := cbbPtr + 8#64) (m := m) (by framecalc using hm)
+  obtain ⟨v2, hm⟩ := region8_to_cell64_sep (a := cbbPtr + 16#64) (m := m) (by framecalc using hm)
+  obtain ⟨v3, hm⟩ := region8_to_cell64_sep (a := cbbPtr + 24#64) (m := m) (by framecalc using hm)
+  obtain ⟨v4, hm⟩ := region8_to_cell64_sep (a := cbbPtr + 32#64) (m := m) (by framecalc using hm)
+  obtain ⟨v5, hm⟩ := region8_to_cell64_sep (a := cbbPtr + 40#64) (m := m) (by framecalc using hm)
   sym =>
     fsteps
     tactic =>
-      have hz8 : Int.toBytes 8 (0#64).toInt = List.replicate 8 (0 : UInt8) := rfl
+      have hrep8 : Int.toBytes 8 (0#64).toInt = List.replicate 8 (0 : UInt8) := rfl
       have h48 : List.replicate 48 (0 : UInt8) =
           List.replicate 8 0 ++ (List.replicate 8 0 ++ (List.replicate 8 0 ++
           (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 8 0)))) := rfl
@@ -1009,7 +1019,7 @@ theorem CBB_zero_wp (Γ : Env) :
         eq_append_At (cbbPtr + 8#64 + 8#64) _ _ (by decide), List.length_replicate,
         eq_append_At (cbbPtr + 8#64 + 8#64 + 8#64) _ _ (by decide), List.length_replicate,
         eq_append_At (cbbPtr + 8#64 + 8#64 + 8#64 + 8#64) _ _ (by decide), List.length_replicate]
-      simp only [ptr_add_ofNat_assoc, ← hz8]
+      simp only [ptr_add_ofNat_assoc, ← hrep8]
       rename_i hmLast; framecalc using hmLast
 
 theorem CBB_init_fixed_wp (Γ : Env) (hZero : Γ.Has "CBB_zero" cbbZeroSpec) :
@@ -1039,6 +1049,66 @@ theorem CBB_cleanup_wp (Γ : Env) :
     sym => fsteps; framecalc
   · simp only [↓reduceIte, cbbNode, cbbChildSlot] at hbody
     rcases hbody with ⟨hm, hQ⟩; sym => fsteps
+
+private theorem cbb_add_bv_ok {len cap d : BitVec 64} (hok : len.toNat + d.toNat ≤ cap.toNat) :
+    ¬ (len + d < len) ∧ ¬ (cap < len + d) ∧ (len + d).toNat = len.toNat + d.toNat := by
+  have hcap := cap.isLt
+  have hadd : (len + d).toNat = len.toNat + d.toNat := by
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+  exact ⟨by rw [BitVec.lt_def, hadd]; omega, by rw [BitVec.lt_def, hadd]; omega, hadd⟩
+
+private theorem cbb_add_bv_err {len cap d : BitVec 64}
+    (hnok : ¬ (len.toNat + d.toNat ≤ cap.toNat)) (hnw : ¬ (len + d < len)) :
+    cap < len + d := by
+  have hcap := cap.isLt; have hlen := len.isLt; have hd := d.isLt
+  rw [BitVec.lt_def] at hnw ⊢
+  by_cases hov : len.toNat + d.toNat < 2 ^ 64
+  · rw [BitVec.toNat_add, Nat.mod_eq_of_lt hov]; omega
+  · exfalso; apply hnw
+    rw [BitVec.toNat_add, Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+
+private theorem cbb_add_k_ok {len cap : BitVec 64} {n : Nat}
+    (hok : len.toNat + n ≤ cap.toNat) :
+    ¬ (len + BitVec.ofNat 64 n < len) ∧ ¬ (cap < len + BitVec.ofNat 64 n) ∧
+    ∀ (k : Nat), k ≤ n → (len + BitVec.ofNat 64 k).toNat = len.toNat + k := by
+  have hcap := cap.isLt
+  have hadd : ∀ k ≤ n, (len + BitVec.ofNat 64 k).toNat = len.toNat + k := fun k hk => by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega)]
+  exact ⟨by rw [BitVec.lt_def, hadd n (Nat.le_refl _)]; omega,
+    by rw [BitVec.lt_def, hadd n (Nat.le_refl _)]; omega, hadd⟩
+
+private theorem cbb_add_k_err {len cap : BitVec 64} {n : Nat} (hn : n < 2 ^ 64)
+    (hnok : ¬ (len.toNat + n ≤ cap.toNat)) (hnw : ¬ (len + BitVec.ofNat 64 n < len)) :
+    cap < len + BitVec.ofNat 64 n := by
+  have hcap := cap.isLt; have hlen := len.isLt
+  rw [BitVec.lt_def] at hnw ⊢
+  by_cases hov : len.toNat + n < 2 ^ 64
+  · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt hov]; omega
+  · exfalso; apply hnw
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn,
+      Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+
+private theorem bv64_step_lt {i lim : BitVec 64} (hlt : i < lim) :
+    i.toNat < lim.toNat ∧ (i + 1).toNat = i.toNat + 1 ∧ (i + 1).toNat ≤ lim.toNat ∧
+    lim.toNat - (i + 1).toNat < lim.toNat - i.toNat := by
+  have hlim := lim.isLt; rw [BitVec.lt_def] at hlt
+  have hi1 : (i + 1).toNat = i.toNat + 1 := by
+    rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+  exact ⟨hlt, hi1, by rw [hi1]; omega, by rw [hi1]; omega⟩
+
+private theorem bv64_eq_of_le_not_lt {i lim : BitVec 64} (hle : i.toNat ≤ lim.toNat)
+    (hnlt : ¬ (i < lim)) : i.toNat = lim.toNat := by
+  rw [BitVec.lt_def] at hnlt; omega
+
+private theorem bv64_dec_pos {rem : BitVec 64} (h : 0#64 < rem) :
+    0 < rem.toNat ∧ (rem - 1).toNat = rem.toNat - 1 ∧ (rem - 1#64).toNat = rem.toNat - 1 := by
+  rw [BitVec.lt_def, show (0#64 : BitVec 64).toNat = 0 from rfl] at h
+  have hle1 : (1 : BitVec 64) ≤ rem := by
+    rw [BitVec.le_def, show (1 : BitVec 64).toNat = 1 from rfl]; omega
+  have h1 : (rem - 1).toNat = rem.toNat - 1 := by
+    rw [BitVec.toNat_sub_of_le hle1, show (1 : BitVec 64).toNat = 1 from rfl]
+  exact ⟨h, h1, h1⟩
 
 theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec)
     (hOnErr : Γ.Has "cbb_on_error" cbbOnErrorSpec) :
@@ -1172,13 +1242,12 @@ theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec
                           by_cases hcond : cCur.offset.toNat + cCur.pendLen.toNat < 2 ^ 64 ∧
                               cCur.offset.toNat + cCur.pendLen.toNat ≤ base.len.toNat ∧
                               base.len.toNat ≤ base.cap.toNat
-                          · have hcsNat : (cCur.offset + cCur.pendLen.setWidth 64).toNat =
-                                cCur.offset.toNat + cCur.pendLen.toNat := by bv_omega
-                            have hnot1 : ¬ (cCur.offset + cCur.pendLen.setWidth 64 < cCur.offset) :=
-                              by bv_omega
-                            have hnot2 : ¬ (base.len < cCur.offset + cCur.pendLen.setWidth 64) :=
-                              by bv_omega
-                            have hnot3 : ¬ (base.cap < base.len) := by bv_omega
+                          · obtain ⟨hnot1, hnot2, hcsNat⟩ :=
+                              cbb_add_bv_ok (len := cCur.offset) (cap := base.len)
+                                (d := cCur.pendLen.setWidth 64) (by rw [hpendNat]; exact hcond.2.1)
+                            rw [hpendNat] at hcsNat
+                            have hnot3 : ¬ (base.cap < base.len) := by
+                              rw [BitVec.lt_def]; exact Nat.not_lt.mpr hcond.2.2
                             let origLen := base.len.toNat - (cCur.offset.toNat + cCur.pendLen.toNat)
                             let InvByte : Tup Val [i64, i64] → Mem 64 → Prop :=
                               fun (vLen, rem, ()) mB =>
@@ -1204,21 +1273,26 @@ theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec
                                     (fun JB hJB => ?_) (fun JB (vLen, rem, ()) mB hInvB ihB => ?_)
                                 · fsteps
                                   tactic =>
-                                    refine ⟨by bv_omega, ?_, ?_, ?_⟩
+                                    refine ⟨Nat.le_of_eq hpendNat, ?_, ?_, ?_⟩
                                     · simp only [hpendNat, Nat.sub_self, Nat.pow_zero, Nat.div_one,
-                                        origLen]; bv_omega
+                                        origLen]
+                                      rw [BitVec.toNat_sub_of_le
+                                        (by rw [BitVec.le_def, hcsNat]; exact hcond.2.1), hcsNat]
                                     · simp only [hpendNat, Nat.sub_self, encodeBE, List.append_nil,
                                         List.take_append_drop, hcurL]
                                     · simp only [hpendNat, Nat.sub_self, encodeBE, List.append_nil,
                                         List.take_append_drop]; framecalc
                                 · ftactic => rename_i hremLe hvLenEq hbNowL hmB
                                   fsteps
-                                  · tactic => bv_omega
                                   · tactic =>
-                                      have hremPos : 0 < rem.toNat := by bv_omega
-                                      have hrm1 : (rem - 1).toNat = rem.toNat - 1 := by bv_omega
+                                      obtain ⟨hremPos, hrm1, _⟩ := bv64_dec_pos ‹0#64 < rem›
+                                      rw [hrm1]; omega
+                                  · tactic =>
+                                      obtain ⟨hremPos, hrm1, hrm1'⟩ := bv64_dec_pos ‹0#64 < rem›
                                       have hoffRm : (cCur.offset + (rem - 1#64)).toNat =
-                                          cCur.offset.toNat + (rem.toNat - 1) := by bv_omega
+                                          cCur.offset.toNat + (rem.toNat - 1) := by
+                                        rw [(cbb_add_bv_ok (len := cCur.offset) (cap := base.len)
+                                          (d := rem - 1#64) (by rw [hrm1']; omega)).2.2, hrm1']
                                       have hkSucc : cCur.pendLen.toNat - (rem - 1).toNat =
                                           (cCur.pendLen.toNat - rem.toNat) + 1 := by omega
                                       have hbyte : ((vLen &&& 0xff#64).setWidth 8).toNat =
@@ -1227,7 +1301,7 @@ theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec
                                         have hb := bv_byte_shr_and vLen 0 (by decide)
                                         simp only [BitVec.ushiftRight_zero, Nat.pow_zero,
                                           Nat.div_one, hvLenEq] at hb; exact hb
-                                      refine ⟨by bv_omega, ?_, ?_, ?_⟩
+                                      refine ⟨by rw [hrm1]; omega, ?_, ?_, ?_⟩
                                       · rw [hkSucc, BitVec.toNat_ushiftRight,
                                           Nat.shiftRight_eq_div_pow, show 2 ^ 8 = 256 from rfl,
                                           hvLenEq, Nat.div_div_eq_div_mul, ← Nat.pow_succ]
@@ -1268,7 +1342,8 @@ theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec
                                         simp only [List.append_assoc, List.cons_append,
                                           List.nil_append]
                                   · ftactic =>
-                                      have hrem0 : rem.toNat = 0 := by bv_omega
+                                      have hrem0 : rem.toNat = 0 := by
+                                        have hnp : ¬ (0 < rem.toNat) := ‹¬ (0#64 < rem)›; omega
                                       simp only [hrem0, Nat.add_zero, Nat.sub_zero]
                                         at hvLenEq hbNowL hmB
                                       have hgePow : ¬ (origLen < 256 ^ cCur.pendLen.toNat) := by
@@ -1313,7 +1388,8 @@ theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec
                                       exact hpost _ mErr hbNowL (by framecalc using hflAll)
                                   · ftactic =>
                                       rename_i mCur0 pkCur hpkCur _ hmCur0
-                                      have hrem0 : rem.toNat = 0 := by bv_omega
+                                      have hrem0 : rem.toNat = 0 := by
+                                        have hnp : ¬ (0 < rem.toNat) := ‹¬ (0#64 < rem)›; omega
                                       rw [hpkCur] at hmCur0
                                       simp only [hrem0, Nat.add_zero, Nat.sub_zero]
                                         at hvLenEq hbNowL hmCur0
@@ -1378,9 +1454,6 @@ theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec
                           · have hchNone : cbbFlushChildPure curBuf base.len base.cap cCur = none :=
                               by unfold cbbFlushChildPure; dsimp only; rw [ite_eq_right hcond]
                             rw [hchNone] at hflStep; rw [hflEq, hflStep] at hpost
-                            have hbvOr : cCur.offset + cCur.pendLen.setWidth 64 < cCur.offset ∨
-                                base.len < cCur.offset + cCur.pendLen.setWidth 64 ∨
-                                base.cap < base.len := by bv_omega
                             have hdoErr : wp Γ Q X
                                 (Expr.call "cbb_on_error" (as := [i64]) (bs := [])
                                   (Arg.var cbbPtr, ()) fun _ =>
@@ -1409,16 +1482,18 @@ theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec
                                         cbbFlushedRegions_append]
                                       dsimp only [cbbFlushedRegions]; framecalc using hflPref
                                     exact hpost curBuf mErr hcurL (by framecalc using hflAll)
-                            rcases hbvOr with h1 | h2 | h3
+                            by_cases h1 : cCur.offset + cCur.pendLen.setWidth 64 < cCur.offset
                             · exact (by sym => fsteps; ftactic => exact hdoErr)
-                            · by_cases h1 : cCur.offset + cCur.pendLen.setWidth 64 < cCur.offset
+                            · by_cases h2 : base.len < cCur.offset + cCur.pendLen.setWidth 64
                               · exact (by sym => fsteps; ftactic => exact hdoErr)
-                              · exact (by sym => fsteps; ftactic => exact hdoErr)
-                            · by_cases h1 : cCur.offset + cCur.pendLen.setWidth 64 < cCur.offset
-                              · exact (by sym => fsteps; ftactic => exact hdoErr)
-                              · by_cases h2 : base.len < cCur.offset + cCur.pendLen.setWidth 64
-                                · exact (by sym => fsteps; ftactic => exact hdoErr)
-                                · exact (by sym => fsteps; ftactic => exact hdoErr)
+                              · have h3 : base.cap < base.len := by
+                                  by_cases hle :
+                                      cCur.offset.toNat + cCur.pendLen.toNat ≤ base.len.toNat
+                                  · have := base.len.isLt; rw [BitVec.lt_def]; omega
+                                  · exact False.elim (h2 (cbb_add_bv_err (len := cCur.offset)
+                                      (cap := base.len) (d := cCur.pendLen.setWidth 64)
+                                      (by rwa [hpendNat]) h1))
+                                exact (by sym => fsteps; ftactic => exact hdoErr)
                   · fsteps
                     tactic =>
                       refine hJW (c0 :: rest0).length (cbbPtr, c0.ptr, ()) m' ?_
@@ -1429,6 +1504,53 @@ theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec
             refine hJ origChain.length () m ⟨origChain, [], bufBs0, rfl, List.append_nil _,
               hbuf0L, rfl, ?_⟩
             simp only [cbbFlushedRegions]; framecalc
+
+private c0_subexpr! cbbDiscardLoopSub from CBB_discard_child_body at
+  [to_jnz, jnzF, to_group, body 0, to_group]
+
+private theorem cbb_discard_loop_wp (Γ : Env) (chBasePtr : BitVec 64)
+    (c0 : CbbChildLink) (rest : List CbbChildLink) (Floop : Mem 64 → Prop)
+    (mClr : Mem 64) (Q : Post []) (X : XPost)
+    (hmStart : (cbbChain chBasePtr (c0 :: rest) ⋆ Floop) mClr)
+    (hQ : ∀ m', (cbbDiscardedChain (c0 :: rest) ⋆ Floop) m' → Q () m') :
+    wp Γ Q X (cbbDiscardLoopSub c0.ptr) mClr := by
+  let InvDisc : Nat → Tup Val [i64] → Mem 64 → Prop := fun k (curPtr, ()) mW =>
+    ∃ (done suf : List CbbChildLink), suf.length = k ∧ done ++ suf = c0 :: rest ∧
+      curPtr = cbbChainNext suf ∧ (cbbDiscardedChain done ⋆ cbbChain chBasePtr suf ⋆ Floop) mW
+  unfold cbbDiscardLoopSub
+  refine wp_loop_group InvDisc (fun J k (curPtr, ()) mW ihW hInv => ?_)
+    (fun J hJ => by
+      sym =>
+        fsteps
+        tactic =>
+          refine hJ (c0 :: rest).length (c0.ptr, ()) mClr ⟨[], c0 :: rest, rfl, rfl, rfl, ?_⟩
+          simp only [cbbDiscardedChain, emp_sep]; exact hmStart)
+  rcases hInv with ⟨done, suf, hsufL, hdsEq, hcurEq, hmW⟩
+  cases suf with
+  | nil =>
+    simp only [cbbChainNext, cbbChain, sep_emp, List.append_nil] at hcurEq hdsEq hmW
+    subst hcurEq; rw [hdsEq] at hmW
+    sym => fsteps; tactic => exact hmW
+  | cons cCur sufRest =>
+    simp only [cbbChainNext] at hcurEq; subst hcurEq
+    have hmW' : (cbbChain chBasePtr (cCur :: sufRest) ⋆
+        (cbbDiscardedChain done ⋆ Floop)) mW := by framecalc using hmW
+    unfold cbbChain at hmW'
+    obtain ⟨_, hmCur0⟩ := sep_pure_l.mp hmW'
+    have hmCur : (cbbChildSlot cCur.ptr (cbbChainNext sufRest) chBasePtr
+        cCur.offset cCur.pendLen ⋆ cbbChain chBasePtr sufRest ⋆
+        cbbDiscardedChain done ⋆ Floop) mW := by sep_ac hmCur0
+    clear hmW hmW' hmCur0
+    simp only [cbbChildSlot] at hmCur
+    sym =>
+      fsteps
+      tactic =>
+        rename_i mNext hmNext
+        refine ihW sufRest.length (cbbChainNext sufRest, ()) mNext
+          (by simp only [List.length_cons] at hsufL; omega)
+          ⟨done ++ [cCur], sufRest, rfl, by rw [List.append_assoc]; simpa using hdsEq,
+            rfl, ?_⟩
+        rw [cbbDiscardedChain_snoc]; unfold cbbChildSlot; framecalc using hmNext
 
 theorem CBB_discard_child_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbDiscardChildSpec a m Q X → Func.wp Γ CBB_discard_child_body a m Q X := by
@@ -1450,9 +1572,6 @@ theorem CBB_discard_child_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGet
       obtain ⟨Fc, hFc, hFcPost⟩ := cbbNode_split_only isChild cbbPtr c0.ptr basePtr
         offset pendLen (cbbChain chBasePtr (c0 :: rest) ⋆ R) (m := m) (by framecalc using hm)
       let Floop := cbbNode isChild cbbPtr 0#64 basePtr offset pendLen ⋆ R
-      let InvDisc : Nat → Tup Val [i64] → Mem 64 → Prop := fun k (curPtr, ()) mW =>
-        ∃ (done suf : List CbbChildLink), suf.length = k ∧ done ++ suf = c0 :: rest ∧
-          curPtr = cbbChainNext suf ∧ (cbbDiscardedChain done ⋆ cbbChain chBasePtr suf ⋆ Floop) mW
       sym =>
         fsteps; fcall hGetBase
         ftactic => clear hm
@@ -1462,44 +1581,9 @@ theorem CBB_discard_child_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGet
           have hmStart : (cbbChain chBasePtr (c0 :: rest) ⋆ Floop) mClr := by
             have h1 := hFcPost 0#64 _ mClr (by framecalc using hmClr)
             dsimp only [Floop]; framecalc using h1
-          clear hFc hFcPost hmClr
-          refine wp_loop_group InvDisc (fun J k (curPtr, ()) mW ihW hInv => ?_)
-            (fun J hJ => ?_)
-        · tactic =>
-            rename_i done suf hsufL hdsEq hcurEq hmW
-            cases suf with
-            | nil =>
-              simp only [cbbChainNext, cbbChain, sep_emp, List.append_nil] at hcurEq hdsEq hmW
-              subst hcurEq; rw [hdsEq] at hmW
-              exact (by
-                sym =>
-                  fsteps
-                  tactic => dsimp only [Floop] at hmW; framecalc using hmW)
-            | cons cCur sufRest =>
-              simp only [cbbChainNext] at hcurEq; subst hcurEq
-              have hmW' : (cbbChain chBasePtr (cCur :: sufRest) ⋆
-                  (cbbDiscardedChain done ⋆ Floop)) mW := by framecalc using hmW
-              unfold cbbChain at hmW'
-              obtain ⟨hcCurNz, hmCur0⟩ := sep_pure_l.mp hmW'
-              have hmCur : (cbbChildSlot cCur.ptr (cbbChainNext sufRest) chBasePtr
-                  cCur.offset cCur.pendLen ⋆ cbbChain chBasePtr sufRest ⋆
-                  cbbDiscardedChain done ⋆ Floop) mW := by sep_ac hmCur0
-              clear hmW hmW' hmCur0
-              simp only [cbbChildSlot] at hmCur
-              exact (by
-                sym =>
-                  fsteps
-                  tactic =>
-                    rename_i mNext hmNext
-                    refine ihW sufRest.length (cbbChainNext sufRest, ()) mNext
-                      (by simp only [List.length_cons] at hsufL; omega)
-                      ⟨done ++ [cCur], sufRest, rfl, by rw [List.append_assoc]; simpa using hdsEq,
-                        rfl, ?_⟩
-                    rw [cbbDiscardedChain_snoc]; unfold cbbChildSlot; framecalc using hmNext)
-        · fsteps
-          tactic =>
-            refine hJ (c0 :: rest).length (c0.ptr, ()) mClr ⟨[], c0 :: rest, rfl, rfl, rfl, ?_⟩
-            simp only [cbbDiscardedChain, emp_sep]; exact hmStart
+          have hlp := cbb_discard_loop_wp Γ chBasePtr c0 rest Floop mClr Q X hmStart
+            fun m' hm' => hQ m' (by dsimp only [Floop] at hm'; framecalc using hm')
+          unfold cbbDiscardLoopSub at hlp; exact hlp
     · rw [ite_eq_right hbp] at hbody; rcases hbody with ⟨base, hm, hQ⟩
       have hm0 : (cbbNode isChild cbbPtr c0.ptr basePtr offset pendLen ⋆
           (cbbChain chBasePtr (c0 :: rest) ⋆ Eq (base.At basePtr) ⋆ R)) m := by framecalc using hm
@@ -1520,9 +1604,6 @@ theorem CBB_discard_child_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGet
           cbbChain chBasePtr rest ⋆ Eq (base.At basePtr) ⋆ R) (m := m) (by framecalc using hmUn)
       let base' : cbb_buffer_st := { base with len := c0.offset }
       let Floop := cbbNode isChild cbbPtr 0#64 basePtr offset pendLen ⋆ Eq (base'.At basePtr) ⋆ R
-      let InvDisc : Nat → Tup Val [i64] → Mem 64 → Prop := fun k (curPtr, ()) mW =>
-        ∃ (done suf : List CbbChildLink), suf.length = k ∧ done ++ suf = c0 :: rest ∧
-          curPtr = cbbChainNext suf ∧ (cbbDiscardedChain done ⋆ cbbChain chBasePtr suf ⋆ Floop) mW
       clear hm hmUn
       sym =>
         fsteps; fcall hGetBase
@@ -1537,48 +1618,11 @@ theorem CBB_discard_child_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGet
               (cbbChildSlot c0.ptr (cbbChainNext rest) chBasePtr c0.offset c0.pendLen ⋆
                 cbbChain chBasePtr rest ⋆ Eq (base'.At basePtr) ⋆ R)
               mClr (by unfold cbbChildSlot; framecalc using hmClr)
-            have hch : (cbbChain chBasePtr (c0 :: rest) ⋆ Floop) mClr := by
-              unfold cbbChain; exact sep_pure_l.mpr ⟨hc0Nz, by
-                dsimp only [Floop, base']; framecalc using h1⟩
-            exact hch
-          clear hFc hFcPost hmClr
-          refine wp_loop_group InvDisc (fun J k (curPtr, ()) mW ihW hInv => ?_)
-            (fun J hJ => ?_)
-        · tactic =>
-            rename_i done suf hsufL hdsEq hcurEq hmW
-            cases suf with
-            | nil =>
-              simp only [cbbChainNext, cbbChain, sep_emp, List.append_nil] at hcurEq hdsEq hmW
-              subst hcurEq; rw [hdsEq] at hmW
-              exact (by
-                sym =>
-                  fsteps
-                  tactic => dsimp only [Floop, base'] at hmW; framecalc using hmW)
-            | cons cCur sufRest =>
-              simp only [cbbChainNext] at hcurEq; subst hcurEq
-              have hmW' : (cbbChain chBasePtr (cCur :: sufRest) ⋆
-                  (cbbDiscardedChain done ⋆ Floop)) mW := by framecalc using hmW
-              unfold cbbChain at hmW'
-              obtain ⟨hcCurNz, hmCur0⟩ := sep_pure_l.mp hmW'
-              have hmCur : (cbbChildSlot cCur.ptr (cbbChainNext sufRest) chBasePtr
-                  cCur.offset cCur.pendLen ⋆ cbbChain chBasePtr sufRest ⋆
-                  cbbDiscardedChain done ⋆ Floop) mW := by sep_ac hmCur0
-              clear hmW hmW' hmCur0
-              simp only [cbbChildSlot] at hmCur
-              exact (by
-                sym =>
-                  fsteps
-                  tactic =>
-                    rename_i mNext hmNext
-                    refine ihW sufRest.length (cbbChainNext sufRest, ()) mNext
-                      (by simp only [List.length_cons] at hsufL; omega)
-                      ⟨done ++ [cCur], sufRest, rfl, by rw [List.append_assoc]; simpa using hdsEq,
-                        rfl, ?_⟩
-                    rw [cbbDiscardedChain_snoc]; unfold cbbChildSlot; framecalc using hmNext)
-        · fsteps
-          tactic =>
-            refine hJ (c0 :: rest).length (c0.ptr, ()) mClr ⟨[], c0 :: rest, rfl, rfl, rfl, ?_⟩
-            simp only [cbbDiscardedChain, emp_sep]; exact hmStart
+            unfold cbbChain
+            exact sep_pure_l.mpr ⟨hc0Nz, by dsimp only [Floop, base']; framecalc using h1⟩
+          have hlp := cbb_discard_loop_wp Γ chBasePtr c0 rest Floop mClr Q X hmStart
+            fun m' hm' => hQ m' (by dsimp only [Floop, base'] at hm'; framecalc using hm')
+          unfold cbbDiscardLoopSub at hlp; exact hlp
 
 theorem CBB_finish_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hCleanup : Γ.Has "CBB_cleanup" cbbCleanupSpec) :
@@ -1684,19 +1728,19 @@ theorem CBB_data_wp (Γ : Env) :
         by_cases hok : offset.toNat + pendLen.toNat < 2 ^ 64 ∧
             offset.toNat + pendLen.toNat ≤ base.len.toNat
         · rw [ite_eq_left ⟨herr, hok.1, hok.2⟩] at hQ
-          have hbv1 : ¬ (offset + pendLen.setWidth 64 < offset) := by bv_omega
-          have hbv2 : ¬ (base.len < offset + pendLen.setWidth 64) := by bv_omega
+          obtain ⟨hbv1, hbv2, _⟩ := cbb_add_bv_ok (len := offset) (cap := base.len)
+            (d := pendLen.setWidth 64) (by rw [hpendNat]; exact hok.2)
           by_cases hz : offset + pendLen.setWidth 64 = 0#64
           · rw [hz, BitVec.add_zero] at hQ; sym => fsteps
           · sym => fsteps
         · rw [ite_eq_right (fun h => hok ⟨h.2.1, h.2.2⟩)] at hQ
-          have hbvOr : offset + pendLen.setWidth 64 < offset ∨
-              base.len < offset + pendLen.setWidth 64 := by bv_omega
-          rcases hbvOr with h1 | h2
+          by_cases h1 : offset + pendLen.setWidth 64 < offset
           · sym => fsteps
-          · by_cases h1 : offset + pendLen.setWidth 64 < offset
-            · sym => fsteps
-            · sym => fsteps
+          · have h2 : base.len < offset + pendLen.setWidth 64 := by
+              refine cbb_add_bv_err (len := offset) (cap := base.len) (d := pendLen.setWidth 64)
+                (fun hle => hok ⟨Nat.lt_of_le_of_lt (by rwa [hpendNat] at hle) base.len.isLt,
+                  by rwa [hpendNat] at hle⟩) h1
+            sym => fsteps
       · rw [ite_eq_right (fun h => herr h.1)] at hQ
         have hbfNe : (base._bf_24 >>> 1#32) &&& 1#32 ≠ 0#32 :=
           fun h => herr ((cbb_error_zero_iff base).mp h)
@@ -1732,23 +1776,21 @@ theorem CBB_len_wp (Γ : Env) :
         by_cases hok : offset.toNat + pendLen.toNat < 2 ^ 64 ∧
             offset.toNat + pendLen.toNat ≤ base.len.toNat
         · rw [ite_eq_left ⟨herr, hok.1, hok.2⟩] at hQ
-          have hbv1 : ¬ (offset + pendLen.setWidth 64 < offset) := by bv_omega
-          have hbv2 : ¬ (base.len < offset + pendLen.setWidth 64) := by bv_omega
+          obtain ⟨hbv1, hbv2, _⟩ := cbb_add_bv_ok (len := offset) (cap := base.len)
+            (d := pendLen.setWidth 64) (by rw [hpendNat]; exact hok.2)
           sym => fsteps
         · rw [ite_eq_right (fun h => hok ⟨h.2.1, h.2.2⟩)] at hQ
-          have hbvOr : offset + pendLen.setWidth 64 < offset ∨
-              base.len < offset + pendLen.setWidth 64 := by bv_omega
-          rcases hbvOr with h1 | h2
+          by_cases h1 : offset + pendLen.setWidth 64 < offset
           · sym => fsteps
-          · by_cases h1 : offset + pendLen.setWidth 64 < offset
-            · sym => fsteps
-            · sym => fsteps
+          · have h2 : base.len < offset + pendLen.setWidth 64 := by
+              refine cbb_add_bv_err (len := offset) (cap := base.len) (d := pendLen.setWidth 64)
+                (fun hle => hok ⟨Nat.lt_of_le_of_lt (by rwa [hpendNat] at hle) base.len.isLt,
+                  by rwa [hpendNat] at hle⟩) h1
+            sym => fsteps
       · rw [ite_eq_right (fun h => herr h.1)] at hQ
         have hbfNe : (base._bf_24 >>> 1#32) &&& 1#32 ≠ 0#32 :=
           fun h => herr ((cbb_error_zero_iff base).mp h)
         sym => fsteps
-
-/-! ## 6. `CBB` Auto-Flushing Writer `Func.wp` Proofs -/
 
 theorem CBB_reserve_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
@@ -1759,8 +1801,7 @@ theorem CBB_reserve_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
       hne herr0 hbufL hm1 hpost => ?_
   by_cases hok : base.len.toNat + len.toNat ≤ base.cap.toNat
   · rw [ite_eq_left hok] at hpost
-    have hbv1 : ¬ (base.len + len < base.len) := by bv_omega
-    have hbv2 : ¬ (base.cap < base.len + len) := by bv_omega
+    obtain ⟨hbv1, hbv2, _⟩ := cbb_add_bv_ok hok
     by_cases hout : outDataPtr = 0#64
     · simp only [hout, ↓reduceIte, sep_emp] at hm1 hpost
       sym => fcall hGetBase; fsteps; framecalc
@@ -1769,18 +1810,12 @@ theorem CBB_reserve_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
       · sym => fcall hGetBase; fsteps; tactic => rw [hlenZ, BitVec.add_zero]; framecalc
       · sym => fcall hGetBase; fsteps; framecalc
   · rw [ite_eq_right hok] at hpost
-    have hbvOr : base.len + len < base.len ∨ base.cap < base.len + len := by bv_omega
-    rcases hbvOr with h1 | h2
-    · sym =>
-        fcall hGetBase; fsteps
-        tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-    · by_cases h1 : base.len + len < base.len
-      · sym =>
-          fcall hGetBase; fsteps
-          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-      · sym =>
-          fcall hGetBase; fsteps
-          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    by_cases h1 : base.len + len < base.len
+    · sym => fcall hGetBase; fsteps; tactic =>
+        dsimp [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    · have h2 : base.cap < base.len + len := cbb_add_bv_err hok h1
+      sym => fcall hGetBase; fsteps; tactic =>
+        dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
 theorem CBB_did_write_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbDidWriteSpec a m Q X → Func.wp Γ CBB_did_write_body a m Q X := by
@@ -1816,8 +1851,7 @@ theorem CBB_did_write_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBase
       · have hnc0 : nextChild = 0#64 := Classical.not_not.mp hnc; subst hnc0
         by_cases hok : base.len.toNat + len.toNat ≤ base.cap.toNat
         · rw [ite_eq_left ⟨rfl, hok⟩] at hpost
-          have hbv1 : ¬ (base.len + len < base.len) := by bv_omega
-          have hbv2 : ¬ (base.cap < base.len + len) := by bv_omega
+          obtain ⟨hbv1, hbv2, _⟩ := cbb_add_bv_ok hok
           sym =>
             fsteps; fcall hGetBase
             ftactic => clear hm
@@ -1825,8 +1859,7 @@ theorem CBB_did_write_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBase
             tactic =>
               simp only [sep_assoc]; refine hFcPost 0#64 _ _ ?_; framecalc
         · rw [ite_eq_right (by omega)] at hpost
-          have hbvOr : base.len + len < base.len ∨ base.cap < base.len + len := by bv_omega
-          rcases hbvOr with h1' | h2'
+          by_cases h1' : base.len + len < base.len
           · sym =>
               fsteps; fcall hGetBase
               ftactic => clear hm
@@ -1835,23 +1868,15 @@ theorem CBB_did_write_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBase
                 simp only [sep_assoc]
                 refine hFcPost 0#64 _ _ ?_
                 dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-          · by_cases h1' : base.len + len < base.len
-            · sym =>
-                fsteps; fcall hGetBase
-                ftactic => clear hm
-                fsteps
-                tactic =>
-                  simp only [sep_assoc]
-                  refine hFcPost 0#64 _ _ ?_
-                  dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-            · sym =>
-                fsteps; fcall hGetBase
-                ftactic => clear hm
-                fsteps
-                tactic =>
-                  simp only [sep_assoc]
-                  refine hFcPost 0#64 _ _ ?_
-                  dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+          · have h2' : base.cap < base.len + len := cbb_add_bv_err hok h1'
+            sym =>
+              fsteps; fcall hGetBase
+              ftactic => clear hm
+              fsteps
+              tactic =>
+                simp only [sep_assoc]
+                refine hFcPost 0#64 _ _ ?_
+                dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
 theorem CBB_add_space_wp (Γ : Env) (hRes : Γ.Has "CBB_reserve" cbbReserveSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
@@ -1895,8 +1920,7 @@ theorem CBB_add_bytes_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
   have hfitData : dataBs.length ≤ 2 ^ 64 := hdataL ▸ Nat.le_of_lt len.isLt
   by_cases hok : base.len.toNat + len.toNat ≤ base.cap.toNat
   · rw [ite_eq_left hok] at hpost
-    have hbv1 : ¬ (base.len + len < base.len) := by bv_omega
-    have hbv2 : ¬ (base.cap < base.len + len) := by bv_omega
+    obtain ⟨hbv1, hbv2, _⟩ := cbb_add_bv_ok hok
     by_cases hz : len = 0#64
     · subst hz
       have hnil : dataBs = [] := List.eq_nil_of_length_eq_zero hdataL
@@ -1927,17 +1951,20 @@ theorem CBB_add_bytes_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
               Nat.add_zero, List.take_append_drop]
             framecalc
         · fsteps
-          · tactic => bv_omega
+          · tactic => exact (bv64_step_lt ‹i < len›).2.2.2
           · tactic =>
-              refine ⟨by bv_omega, ?_, ?_⟩
+              obtain ⟨hiLtLen, hi1Eq, hi1Le, _⟩ := bv64_step_lt ‹i < len›
+              refine ⟨hi1Le, ?_, ?_⟩
               · simp only [List.length_append]
-                rw [List.length_take_of_le (by omega), List.length_take_of_le (by bv_omega),
-                  List.length_drop, hbufL]
-                bv_omega
+                rw [List.length_take_of_le (by omega),
+                  List.length_take_of_le (by rw [hi1Eq, hdataL]; omega),
+                  List.length_drop, hbufL, hi1Eq]
+                omega
               · refine sep_eq_buf (by framecalc) ?_
                 fold_pk
-                have hiLt : i.toNat < dataBs.length := by bv_omega
-                have hadd : (base.len + i).toNat = base.len.toNat + i.toNat := by bv_omega
+                have hiLt : i.toNat < dataBs.length := hdataL ▸ hiLtLen
+                have hadd := (cbb_add_bv_ok (len := base.len) (cap := base.cap) (d := i)
+                  (by omega)).2.2
                 have h0 := FC.ofInt_ofBytes_singleton (dataBs[i.toNat]'hiLt)
                 have hd1 : (dataBs.drop i.toNat).take 1 = [dataBs[i.toNat]'hiLt] :=
                   drop_take_1_getElem dataBs i.toNat hiLt
@@ -1946,26 +1973,21 @@ theorem CBB_add_bytes_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
                 have hst := list_write_step bufBs1 [] dataBs base.len.toNat i.toNat hiLt
                   (by simpa [hbufL, hdataL] using hok)
                 simp only [List.nil_append, List.length_nil, Nat.add_zero] at hst
-                rw [show (i + 1).toNat = i.toNat + 1 by bv_omega]
+                rw [hi1Eq]
                 simpa only [List.append_assoc] using hst
           · tactic =>
-              have hiEq : i.toNat = len.toNat := by bv_omega
+              have hiEq : i.toNat = len.toNat :=
+                bv64_eq_of_le_not_lt ‹i.toNat ≤ len.toNat› ‹¬ (i < len)›
               have htk : dataBs.take i.toNat = dataBs := by rw [hiEq, ← hdataL, List.take_length]
               refine sep_eq_buf (by framecalc) ?_
               fold_pk; rw [htk, hiEq]
   · rw [ite_eq_right hok] at hpost
-    have hbvOr : base.len + len < base.len ∨ base.cap < base.len + len := by bv_omega
-    rcases hbvOr with h1 | h2
-    · sym =>
-        fcall hGetBase; fsteps
-        tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-    · by_cases h1 : base.len + len < base.len
-      · sym =>
-          fcall hGetBase; fsteps
-          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-      · sym =>
-          fcall hGetBase; fsteps
-          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    by_cases h1 : base.len + len < base.len
+    · sym => fcall hGetBase; fsteps; tactic =>
+        dsimp [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    · have h2 : base.cap < base.len + len := cbb_add_bv_err hok h1
+      sym => fcall hGetBase; fsteps; tactic =>
+        dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
 theorem CBB_add_u8_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
@@ -1977,8 +1999,7 @@ theorem CBB_add_u8_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
   have hfit : bufBs1.length ≤ 2 ^ 64 := hbufL ▸ Nat.le_of_lt base.cap.isLt
   by_cases hok : base.len.toNat + 1 ≤ base.cap.toNat
   · rw [ite_eq_left hok] at hpost
-    have hbv1 : ¬ (base.len + 1#64 < base.len) := by bv_omega
-    have hbv2 : ¬ (base.cap < base.len + 1#64) := by bv_omega
+    obtain ⟨hbv1, hbv2, _⟩ := cbb_add_k_ok hok
     sym =>
       fcall hGetBase; fsteps
       tactic =>
@@ -1988,15 +2009,12 @@ theorem CBB_add_u8_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
             Eq (({ base with len := base.len + 1#64 } : cbb_buffer_st).At basePtr)) ⋆ _ ⋆ R) _) ?_
         fold_pk; rw [toBytes_1_bv8]
   · rw [ite_eq_right hok] at hpost
-    have hbvOr : base.len + 1#64 < base.len ∨ base.cap < base.len + 1#64 := by bv_omega
-    rcases hbvOr with h1 | h2
-    · sym =>
-        fcall hGetBase; fsteps
-        tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-    · have h1 : ¬ (base.len + 1#64 < base.len) := by bv_omega
-      sym =>
-        fcall hGetBase; fsteps
-        tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    by_cases h1 : base.len + 1#64 < base.len
+    · sym => fcall hGetBase; fsteps; tactic =>
+        dsimp [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    · have h2 : base.cap < base.len + 1#64 := cbb_add_k_err (by decide) hok h1
+      sym => fcall hGetBase; fsteps; tactic =>
+        dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
 theorem CBB_add_u16_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
@@ -2008,9 +2026,8 @@ theorem CBB_add_u16_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
   have hfit : bufBs1.length ≤ 2 ^ 64 := hbufL ▸ Nat.le_of_lt base.cap.isLt
   by_cases hok : base.len.toNat + 2 ≤ base.cap.toNat
   · rw [ite_eq_left hok] at hpost
-    have hbv1 : ¬ (base.len + 2#64 < base.len) := by bv_omega
-    have hbv2 : ¬ (base.cap < base.len + 2#64) := by bv_omega
-    have hpos1 : (base.len + 1#64).toNat = base.len.toNat + 1 := by bv_omega
+    obtain ⟨hbv1, hbv2, hkadd⟩ := cbb_add_k_ok hok
+    have hpos1 : (base.len + 1#64).toNat = base.len.toNat + 1 := hkadd 1 (by decide)
     have hpos2 : base.len.toNat + 2 ≤ bufBs1.length := by omega
     sym =>
       fcall hGetBase; fsteps
@@ -2025,18 +2042,12 @@ theorem CBB_add_u16_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
           ((v.setWidth 32 &&& 0xff#32).setWidth 8) hpos2
         rw [hw, encodeU16BE_bv16_bytes v]
   · rw [ite_eq_right hok] at hpost
-    have hbvOr : base.len + 2#64 < base.len ∨ base.cap < base.len + 2#64 := by bv_omega
-    rcases hbvOr with h1 | h2
-    · sym =>
-        fcall hGetBase; fsteps
-        tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-    · by_cases h1 : base.len + 2#64 < base.len
-      · sym =>
-          fcall hGetBase; fsteps
-          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-      · sym =>
-          fcall hGetBase; fsteps
-          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    by_cases h1 : base.len + 2#64 < base.len
+    · sym => fcall hGetBase; fsteps; tactic =>
+        dsimp [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    · have h2 : base.cap < base.len + 2#64 := cbb_add_k_err (by decide) hok h1
+      sym => fcall hGetBase; fsteps; tactic =>
+        dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
 theorem CBB_add_u24_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hOnErr : Γ.Has "cbb_on_error" cbbOnErrorSpec)
@@ -2048,15 +2059,16 @@ theorem CBB_add_u24_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
       hne herr0 hbufL hm1 hpost => ?_
   have hfit : bufBs1.length ≤ 2 ^ 64 := hbufL ▸ Nat.le_of_lt base.cap.isLt
   by_cases hv : 0xffffff#32 < v
-  · rw [ite_eq_right (by bv_omega)] at hpost
+  · rw [ite_eq_right (by rw [BitVec.lt_def] at hv; change 2 ^ 24 - 1 < v.toNat at hv; omega)]
+      at hpost
     sym => fsteps; fcall (has_cbbOnError_nonNull hOnErr); fsteps; framecalc
-  · have hvLt : v.toNat < 2 ^ 24 := by bv_omega
+  · have hvLt : v.toNat < 2 ^ 24 := by
+      rw [BitVec.lt_def] at hv; change ¬ (2 ^ 24 - 1 < v.toNat) at hv; omega
     by_cases hok : base.len.toNat + 3 ≤ base.cap.toNat
     · rw [ite_eq_left ⟨hvLt, hok⟩] at hpost
-      have hbv1 : ¬ (base.len + 3#64 < base.len) := by bv_omega
-      have hbv2 : ¬ (base.cap < base.len + 3#64) := by bv_omega
-      have hpos1 : (base.len + 1#64).toNat = base.len.toNat + 1 := by bv_omega
-      have hpos2 : (base.len + 2#64).toNat = base.len.toNat + 2 := by bv_omega
+      obtain ⟨hbv1, hbv2, hkadd⟩ := cbb_add_k_ok hok
+      have hpos1 : (base.len + 1#64).toNat = base.len.toNat + 1 := hkadd 1 (by decide)
+      have hpos2 : (base.len + 2#64).toNat = base.len.toNat + 2 := hkadd 2 (by decide)
       have hpos3 : base.len.toNat + 3 ≤ bufBs1.length := by omega
       sym =>
         fsteps; fcall hGetBase; fsteps
@@ -2072,18 +2084,14 @@ theorem CBB_add_u24_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
             ((v &&& 0xff#32).setWidth 8) hpos3
           simpa only [Nat.add_assoc, encodeU24BE_bv32_bytes v] using hw
     · rw [ite_eq_right (by omega)] at hpost
-      have hbvOr : base.len + 3#64 < base.len ∨ base.cap < base.len + 3#64 := by bv_omega
-      rcases hbvOr with h1 | h2
+      by_cases h1 : base.len + 3#64 < base.len
       · sym =>
           fsteps; fcall hGetBase; fsteps
           tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-      · by_cases h1 : base.len + 3#64 < base.len
-        · sym =>
-            fsteps; fcall hGetBase; fsteps
-            tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-        · sym =>
-            fsteps; fcall hGetBase; fsteps
-            tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+      · have h2 : base.cap < base.len + 3#64 := cbb_add_k_err (by decide) hok h1
+        sym =>
+          fsteps; fcall hGetBase; fsteps
+          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
 theorem CBB_add_u32_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
@@ -2095,11 +2103,10 @@ theorem CBB_add_u32_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
   have hfit : bufBs1.length ≤ 2 ^ 64 := hbufL ▸ Nat.le_of_lt base.cap.isLt
   by_cases hok : base.len.toNat + 4 ≤ base.cap.toNat
   · rw [ite_eq_left hok] at hpost
-    have hbv1 : ¬ (base.len + 4#64 < base.len) := by bv_omega
-    have hbv2 : ¬ (base.cap < base.len + 4#64) := by bv_omega
-    have hpos1 : (base.len + 1#64).toNat = base.len.toNat + 1 := by bv_omega
-    have hpos2 : (base.len + 2#64).toNat = base.len.toNat + 2 := by bv_omega
-    have hpos3 : (base.len + 3#64).toNat = base.len.toNat + 3 := by bv_omega
+    obtain ⟨hbv1, hbv2, hkadd⟩ := cbb_add_k_ok hok
+    have hpos1 : (base.len + 1#64).toNat = base.len.toNat + 1 := hkadd 1 (by decide)
+    have hpos2 : (base.len + 2#64).toNat = base.len.toNat + 2 := hkadd 2 (by decide)
+    have hpos3 : (base.len + 3#64).toNat = base.len.toNat + 3 := hkadd 3 (by decide)
     have hpos4 : base.len.toNat + 4 ≤ bufBs1.length := by omega
     sym =>
       fcall hGetBase; fsteps
@@ -2114,18 +2121,12 @@ theorem CBB_add_u32_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
           (((v >>> 8) &&& 0xff#32).setWidth 8) ((v &&& 0xff#32).setWidth 8) hpos4
         simpa only [Nat.add_assoc, encodeU32BE_bv32_bytes v] using hw
   · rw [ite_eq_right hok] at hpost
-    have hbvOr : base.len + 4#64 < base.len ∨ base.cap < base.len + 4#64 := by bv_omega
-    rcases hbvOr with h1 | h2
-    · sym =>
-        fcall hGetBase; fsteps
-        tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-    · by_cases h1 : base.len + 4#64 < base.len
-      · sym =>
-          fcall hGetBase; fsteps
-          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-      · sym =>
-          fcall hGetBase; fsteps
-          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    by_cases h1 : base.len + 4#64 < base.len
+    · sym => fcall hGetBase; fsteps; tactic =>
+        dsimp [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    · have h2 : base.cap < base.len + 4#64 := cbb_add_k_err (by decide) hok h1
+      sym => fcall hGetBase; fsteps; tactic =>
+        dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
 theorem CBB_add_u64_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
@@ -2137,15 +2138,14 @@ theorem CBB_add_u64_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
   have hfit : bufBs1.length ≤ 2 ^ 64 := hbufL ▸ Nat.le_of_lt base.cap.isLt
   by_cases hok : base.len.toNat + 8 ≤ base.cap.toNat
   · rw [ite_eq_left hok] at hpost
-    have hbv1 : ¬ (base.len + 8#64 < base.len) := by bv_omega
-    have hbv2 : ¬ (base.cap < base.len + 8#64) := by bv_omega
-    have hpos1 : (base.len + 1#64).toNat = base.len.toNat + 1 := by bv_omega
-    have hpos2 : (base.len + 2#64).toNat = base.len.toNat + 2 := by bv_omega
-    have hpos3 : (base.len + 3#64).toNat = base.len.toNat + 3 := by bv_omega
-    have hpos4 : (base.len + 4#64).toNat = base.len.toNat + 4 := by bv_omega
-    have hpos5 : (base.len + 5#64).toNat = base.len.toNat + 5 := by bv_omega
-    have hpos6 : (base.len + 6#64).toNat = base.len.toNat + 6 := by bv_omega
-    have hpos7 : (base.len + 7#64).toNat = base.len.toNat + 7 := by bv_omega
+    obtain ⟨hbv1, hbv2, hkadd⟩ := cbb_add_k_ok hok
+    have hpos1 : (base.len + 1#64).toNat = base.len.toNat + 1 := hkadd 1 (by decide)
+    have hpos2 : (base.len + 2#64).toNat = base.len.toNat + 2 := hkadd 2 (by decide)
+    have hpos3 : (base.len + 3#64).toNat = base.len.toNat + 3 := hkadd 3 (by decide)
+    have hpos4 : (base.len + 4#64).toNat = base.len.toNat + 4 := hkadd 4 (by decide)
+    have hpos5 : (base.len + 5#64).toNat = base.len.toNat + 5 := hkadd 5 (by decide)
+    have hpos6 : (base.len + 6#64).toNat = base.len.toNat + 6 := hkadd 6 (by decide)
+    have hpos7 : (base.len + 7#64).toNat = base.len.toNat + 7 := hkadd 7 (by decide)
     have hpos8 : base.len.toNat + 8 ≤ bufBs1.length := by omega
     sym =>
       fcall hGetBase; fsteps
@@ -2162,18 +2162,12 @@ theorem CBB_add_u64_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
           (((v >>> 8) &&& 0xff#64).setWidth 8) ((v &&& 0xff#64).setWidth 8) hpos8
         simpa only [Nat.add_assoc, encodeU64BE_bv64_bytes v] using hw
   · rw [ite_eq_right hok] at hpost
-    have hbvOr : base.len + 8#64 < base.len ∨ base.cap < base.len + 8#64 := by bv_omega
-    rcases hbvOr with h1 | h2
-    · sym =>
-        fcall hGetBase; fsteps
-        tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-    · by_cases h1 : base.len + 8#64 < base.len
-      · sym =>
-          fcall hGetBase; fsteps
-          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-      · sym =>
-          fcall hGetBase; fsteps
-          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    by_cases h1 : base.len + 8#64 < base.len
+    · sym => fcall hGetBase; fsteps; tactic =>
+        dsimp [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    · have h2 : base.cap < base.len + 8#64 := cbb_add_k_err (by decide) hok h1
+      sym => fcall hGetBase; fsteps; tactic =>
+        dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
 theorem cbb_add_length_prefixed_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) (hZero : Γ.Has "CBB_zero" cbbZeroSpec) :
@@ -2187,8 +2181,8 @@ theorem cbb_add_length_prefixed_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFl
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans lenLen.isLt (by decide))]
   by_cases hok : base.len.toNat + lenLen.toNat ≤ base.cap.toNat
   · rw [ite_eq_left hok] at hpost
-    have hbv1 : ¬ (base.len + lenLen.setWidth 64 < base.len) := by bv_omega
-    have hbv2 : ¬ (base.cap < base.len + lenLen.setWidth 64) := by bv_omega
+    obtain ⟨hbv1, hbv2, _⟩ := cbb_add_bv_ok (len := base.len) (cap := base.cap)
+      (d := lenLen.setWidth 64) (by rwa [hllNat])
     let Inv : Tup Val [i64] → Mem 64 → Prop := fun (i, ()) m' =>
       i.toNat ≤ lenLen.toNat ∧
       (bufBs1.take base.len.toNat ++ List.replicate i.toNat 0 ++
@@ -2210,26 +2204,36 @@ theorem cbb_add_length_prefixed_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFl
             Nat.add_zero, List.take_append_drop]
           framecalc
       · fsteps
-        · tactic => bv_omega
         · tactic =>
-            refine ⟨by bv_omega, ?_, ?_⟩
+            have hltLL : i < lenLen.setWidth 64 := by
+              rw [BitVec.lt_def, BitVec.toNat_setWidth]; assumption
+            rw [← hllNat]; exact (bv64_step_lt hltLL).2.2.2
+        · tactic =>
+            have hltLL : i < lenLen.setWidth 64 := by
+              rw [BitVec.lt_def, BitVec.toNat_setWidth]; assumption
+            obtain ⟨hiLt, hi1, hi1Le, _⟩ := bv64_step_lt hltLL
+            rw [hllNat] at hiLt hi1Le
+            refine ⟨hi1Le, ?_, ?_⟩
             · have hls := length_splice_eq bufBs1 (List.replicate (i + 1).toNat 0) base.len.toNat
-                (by rw [List.length_replicate, hbufL]; bv_omega)
+                (by rw [List.length_replicate, hbufL, hi1]; omega)
               simp only [List.length_replicate] at hls; rw [hls, hbufL]
             · refine sep_eq_buf (by framecalc) ?_
               fold_pk
-              have hadd : (base.len + i).toNat = base.len.toNat + i.toNat := by bv_omega
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
+              have hadd := (cbb_add_bv_ok (len := base.len) (cap := base.cap) (d := i)
+                (by omega)).2.2
               rw [hadd, hi1]
               have hws := write_step_append bufBs1 (List.replicate i.toNat 0) base.len.toNat 0#8
-                (by rw [List.length_replicate, hbufL]; bv_omega)
+                (by rw [List.length_replicate, hbufL]; omega)
               simp only [List.length_replicate] at hws
               rw [hws, show UInt8.ofNat (0#8).toNat = 0 from rfl, ← List.replicate_succ',
                 Nat.add_assoc]
         · fcall hZero
           ftactic =>
             rename_i pkZ hpkZ _ _ mZ
-            have hiEq : i.toNat = lenLen.toNat := by bv_omega
+            have hnltLL : ¬ (i < lenLen.setWidth 64) := by
+              rw [BitVec.lt_def, BitVec.toNat_setWidth]; assumption
+            have hiEq : i.toNat = lenLen.toNat :=
+              hllNat ▸ bv64_eq_of_le_not_lt (hllNat.symm ▸ ‹i.toNat ≤ lenLen.toNat›) hnltLL
             have hmPrep := zero48_to_child_prep outPtr (m := mZ) (by framecalc using hm)
             clear hm
             obtain ⟨Fc, hmF, hFcPost⟩ := cbbNode_split_only isChild cbbPtr 0#64 basePtr
@@ -2277,67 +2281,44 @@ theorem cbb_add_length_prefixed_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFl
             simp only [sep_assoc]; refine hFcPost outPtr _ _ ?_
             unfold cbbChildSlot; framecalc using h15
   · rw [ite_eq_right hok] at hpost
-    have hbvOr : base.len + lenLen.setWidth 64 < base.len ∨
-        base.cap < base.len + lenLen.setWidth 64 := by bv_omega
-    rcases hbvOr with h1 | h2
-    · sym =>
-        fcall hGetBase; fsteps
-        tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-    · by_cases h1 : base.len + lenLen.setWidth 64 < base.len
-      · sym =>
-          fcall hGetBase; fsteps
-          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
-      · sym =>
-          fcall hGetBase; fsteps
-          tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    by_cases h1 : base.len + lenLen.setWidth 64 < base.len
+    · sym => fcall hGetBase; fsteps; tactic =>
+        dsimp [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+    · have h2 : base.cap < base.len + lenLen.setWidth 64 := cbb_add_bv_err (by rwa [hllNat]) h1
+      sym => fcall hGetBase; fsteps; tactic =>
+        dsimp [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
+
+private theorem wp_add_lp_tail {Γ : Env}
+    (hAddLP : Γ.Has "cbb_add_length_prefixed" cbbAddLenPrefixedSpec)
+    {cbbPtr outPtr : Val i64} {ll : Val i8} {m : Mem 64} {Q : Post [i32]} {X : XPost}
+    (hpre : cbbAddLenPrefixedSpec (cbbPtr, outPtr, ll, ()) m Q X) :
+    wp Γ Q X (.call "cbb_add_length_prefixed" (as := [i64, i64, i8]) (bs := [i32])
+      (Arg.var cbbPtr, Arg.var outPtr, Arg.var ll, ()) fun r =>
+      Expr.ret (rs := [i32]) (Arg.var r.1, ())) m := by
+  refine wp_call_has hAddLP ?_; dsimp only [vals, Arg.val]
+  rwa [show (fun (r : Tup Val [i32]) m' =>
+    wp Γ Q X (Expr.ret (rs := [i32]) (Arg.var r.1, ())) m') = Q by funext ⟨v, ⟨⟩⟩ m'; rfl]
 
 theorem CBB_add_u8_length_prefixed_wp (Γ : Env)
     (hAddLP : Γ.Has "cbb_add_length_prefixed" cbbAddLenPrefixedSpec) :
     ∀ a m Q X, cbbAddU8LenPrefixedSpec a m Q X →
       Func.wp Γ CBB_add_u8_length_prefixed_body a m Q X := by
-  rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre
-  unfold Func.wp CBB_add_u8_length_prefixed_body
-  sym =>
-    fsteps
-    tactic =>
-      refine wp_call_has hAddLP ?_
-      dsimp only [vals, Arg.val]
-      have hQeq : (fun (r : Tup Val [i32]) m' =>
-          wp Γ Q X (Expr.ret (rs := [i32]) (Arg.var r.1, PUnit.unit)) m') = Q := by
-        funext ⟨v, ⟨⟩⟩ m'; rfl
-      rw [hQeq]; exact hpre
+  rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre; unfold Func.wp CBB_add_u8_length_prefixed_body
+  sym => fsteps; ftactic => exact wp_add_lp_tail hAddLP hpre
 
 theorem CBB_add_u16_length_prefixed_wp (Γ : Env)
     (hAddLP : Γ.Has "cbb_add_length_prefixed" cbbAddLenPrefixedSpec) :
     ∀ a m Q X, cbbAddU16LenPrefixedSpec a m Q X →
       Func.wp Γ CBB_add_u16_length_prefixed_body a m Q X := by
-  rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre
-  unfold Func.wp CBB_add_u16_length_prefixed_body
-  sym =>
-    fsteps
-    tactic =>
-      refine wp_call_has hAddLP ?_
-      dsimp only [vals, Arg.val]
-      have hQeq : (fun (r : Tup Val [i32]) m' =>
-          wp Γ Q X (Expr.ret (rs := [i32]) (Arg.var r.1, PUnit.unit)) m') = Q := by
-        funext ⟨v, ⟨⟩⟩ m'; rfl
-      rw [hQeq]; exact hpre
+  rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre; unfold Func.wp CBB_add_u16_length_prefixed_body
+  sym => fsteps; ftactic => exact wp_add_lp_tail hAddLP hpre
 
 theorem CBB_add_u24_length_prefixed_wp (Γ : Env)
     (hAddLP : Γ.Has "cbb_add_length_prefixed" cbbAddLenPrefixedSpec) :
     ∀ a m Q X, cbbAddU24LenPrefixedSpec a m Q X →
       Func.wp Γ CBB_add_u24_length_prefixed_body a m Q X := by
-  rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre
-  unfold Func.wp CBB_add_u24_length_prefixed_body
-  sym =>
-    fsteps
-    tactic =>
-      refine wp_call_has hAddLP ?_
-      dsimp only [vals, Arg.val]
-      have hQeq : (fun (r : Tup Val [i32]) m' =>
-          wp Γ Q X (Expr.ret (rs := [i32]) (Arg.var r.1, PUnit.unit)) m') = Q := by
-        funext ⟨v, ⟨⟩⟩ m'; rfl
-      rw [hQeq]; exact hpre
+  rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre; unfold Func.wp CBB_add_u24_length_prefixed_body
+  sym => fsteps; ftactic => exact wp_add_lp_tail hAddLP hpre
 
 end
 

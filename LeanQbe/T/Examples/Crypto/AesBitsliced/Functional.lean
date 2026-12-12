@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.BytesWord
 
 /-!
 # Functional Correctness (`<= std3`), `Fn.Wf`, & `ModuleOk` (`AesBitsliced.Functional`)
@@ -77,7 +78,7 @@ public theorem ghashBlocksToWords_cons (g : GhashBlock) (rest : List GhashBlock)
     ghashBlocksToWords (g :: rest) =
       [g.toWords64LE.1, g.toWords64LE.2] ++ ghashBlocksToWords rest := rfl
 
-public theorem ghashBlocksToWords_append (xs ys : List GhashBlock) :
+private theorem ghashBlocksToWords_append (xs ys : List GhashBlock) :
     ghashBlocksToWords (xs ++ ys) = ghashBlocksToWords xs ++ ghashBlocksToWords ys := by
   simp [ghashBlocksToWords, List.flatMap_append]
 
@@ -90,27 +91,17 @@ public theorem ghashBlocksToWords_length (xs : List GhashBlock) :
     omega
 
 public theorem bswap64_bswap64 (w : BitVec 64) : bswap64 (bswap64 w) = w := by
-  apply BitVec.eq_of_getLsbD_eq; intro j hj
-  dsimp only [bswap64]
-  rw [packU64LE_getLsbD _ _ _ _ _ _ _ _ j hj]
-  have hbyte : ∀ s < 8,
-      (byteOfU64LE (packU64LE (byteOfU64LE w 7) (byteOfU64LE w 6) (byteOfU64LE w 5)
-        (byteOfU64LE w 4) (byteOfU64LE w 3) (byteOfU64LE w 2) (byteOfU64LE w 1)
-        (byteOfU64LE w 0)) s).getLsbD (j % 8) = w.getLsbD (8 * (7 - s) + j % 8) := by
-    intro s hs
-    have hm : j % 8 < 8 := Nat.mod_lt j (by omega)
-    rw [byteOfU64LE_getLsbD _ s _ hm, packU64LE_getLsbD _ _ _ _ _ _ _ _ _ (by omega),
-      show (8 * s + j % 8) / 8 = s by omega, show (8 * s + j % 8) % 8 = j % 8 by omega]
-    rcases s with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
-    all_goals
-      simp only
-      rw [byteOfU64LE_getLsbD _ _ _ hm]
-  generalize hd : j / 8 = d
-  rcases d with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
-  all_goals
-    simp only
-    rw [hbyte _ (by omega)]
-    congr 1; omega
+  let s := BytesWord.packU64LE (BytesWord.byteOf w 7) (BytesWord.byteOf w 6)
+    (BytesWord.byteOf w 5) (BytesWord.byteOf w 4) (BytesWord.byteOf w 3)
+    (BytesWord.byteOf w 2) (BytesWord.byteOf w 1) (BytesWord.byteOf w 0)
+  obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩ :=
+    BytesWord.byteOf_packU64LE (BytesWord.byteOf w 7) (BytesWord.byteOf w 6)
+      (BytesWord.byteOf w 5) (BytesWord.byteOf w 4) (BytesWord.byteOf w 3)
+      (BytesWord.byteOf w 2) (BytesWord.byteOf w 1) (BytesWord.byteOf w 0)
+  change BytesWord.packU64LE (BytesWord.byteOf s 7) (BytesWord.byteOf s 6)
+    (BytesWord.byteOf s 5) (BytesWord.byteOf s 4) (BytesWord.byteOf s 3)
+    (BytesWord.byteOf s 2) (BytesWord.byteOf s 1) (BytesWord.byteOf s 0) = w
+  rw [h0, h1, h2, h3, h4, h5, h6, h7]; exact BytesWord.packU64LE_byteOf w
 
 public theorem GhashBlock.toWords64LE_ofWords64LE (w0 w1 : BitVec 64) :
     (GhashBlock.ofWords64LE w0 w1).toWords64LE = (w0, w1) := by
@@ -121,7 +112,7 @@ public theorem GhashBlock.ofWords64LE_toWords64LE (g : GhashBlock) :
   rcases g with ⟨hi, lo⟩
   simp [GhashBlock.ofWords64LE, GhashBlock.toWords64LE, bswap64_bswap64]
 
-public theorem AesBlock.toWords64LE_ofCols32LE (c0 c1 c2 c3 : BitVec 32) :
+private theorem AesBlock.toWords64LE_ofCols32LE (c0 c1 c2 c3 : BitVec 32) :
     (AesBlock.ofCols32LE c0 c1 c2 c3).toWords64LE =
       (pack2U32Word (c0.setWidth 64) (c1.setWidth 64),
        pack2U32Word (c2.setWidth 64) (c3.setWidth 64)) := by
@@ -144,7 +135,7 @@ public theorem AesBlock.toWords64LE_ofCols32LE (c0 c1 c2 c3 : BitVec 32) :
   dsimp only [AesBlock.ofCols32LE, AesBlock.toWords64LE]
   rw [hp c0 c1, hp c2 c3]
 
-public theorem AesBlock.ofCols32LE_toCols32LE (s : AesBlock) :
+private theorem AesBlock.ofCols32LE_toCols32LE (s : AesBlock) :
     AesBlock.ofCols32LE s.toCols32LE.1 s.toCols32LE.2.1 s.toCols32LE.2.2.1 s.toCols32LE.2.2.2 =
       s := by
   have hw := AesBlock.toWords64LE_ofCols32LE
@@ -180,7 +171,7 @@ public theorem AesBlock.ofCols32LE_toCols32LE (s : AesBlock) :
   rw [hEq, AesBlock.ofWords64LE_toWords64LE] at lhs
   exact lhs.symm
 
-public theorem AesBlock.cols32_of_toWords64LE (s : AesBlock) :
+private theorem AesBlock.cols32_of_toWords64LE (s : AesBlock) :
     (s.toWords64LE.1 &&& (0x00000000ffffffff : BitVec 64) = s.toCols32LE.1.setWidth 64) ∧
     (s.toWords64LE.1 >>> 32 = s.toCols32LE.2.1.setWidth 64) ∧
     (s.toWords64LE.2 &&& (0x00000000ffffffff : BitVec 64) = s.toCols32LE.2.2.1.setWidth 64) ∧
@@ -212,42 +203,14 @@ private theorem int_toBytes8_eq_u64LE (w : BitVec 64) :
       [UInt8.ofBitVec (byteOfU64LE w 0), UInt8.ofBitVec (byteOfU64LE w 1),
        UInt8.ofBitVec (byteOfU64LE w 2), UInt8.ofBitVec (byteOfU64LE w 3),
        UInt8.ofBitVec (byteOfU64LE w 4), UInt8.ofBitVec (byteOfU64LE w 5),
-       UInt8.ofBitVec (byteOfU64LE w 6), UInt8.ofBitVec (byteOfU64LE w 7)] := by
-  have e : ∀ i : Nat,
-      UInt8.ofNat (((w.toNat : Int) / ((2 ^ (8 * i) : Nat) : Int) % 256).toNat) =
-        UInt8.ofBitVec (byteOfU64LE w i) := by
-    intro i
-    apply UInt8.toBitVec_inj.mp
-    apply BitVec.eq_of_toNat_eq
-    simp only [byteOfU64LE, BitVec.toNat_setWidth, BitVec.toNat_ushiftRight,
-      Nat.shiftRight_eq_div_pow]
-    change (((w.toNat : Int) / ((2 ^ (8 * i) : Nat) : Int) % 256).toNat) % 2 ^ 8 = _
-    rw [← Int.natCast_ediv, show (256 : Int) = ((256 : Nat) : Int) from rfl,
-        ← Int.natCast_emod, Int.toNat_natCast]
-    exact Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide))
-  dsimp only [Int.toBytes, Int.take, Nat.toUInt8]
-  have h28 : (2 : Int) ^ 8 = 256 := rfl
-  simp only [h28, List.cons.injEq, and_true]
-  have d2 : (w.toNat : Int) / 256 / 256 = (w.toNat : Int) / ((2 ^ (8 * 2) : Nat) : Int) := by
-    omega
-  have d3 : (w.toNat : Int) / 256 / 256 / 256 =
-      (w.toNat : Int) / ((2 ^ (8 * 3) : Nat) : Int) := by omega
-  have d4 : (w.toNat : Int) / 256 / 256 / 256 / 256 =
-      (w.toNat : Int) / ((2 ^ (8 * 4) : Nat) : Int) := by omega
-  have d5 : (w.toNat : Int) / 256 / 256 / 256 / 256 / 256 =
-      (w.toNat : Int) / ((2 ^ (8 * 5) : Nat) : Int) := by omega
-  have d6 : (w.toNat : Int) / 256 / 256 / 256 / 256 / 256 / 256 =
-      (w.toNat : Int) / ((2 ^ (8 * 6) : Nat) : Int) := by omega
-  have d7 : (w.toNat : Int) / 256 / 256 / 256 / 256 / 256 / 256 / 256 =
-      (w.toNat : Int) / ((2 ^ (8 * 7) : Nat) : Int) := by omega
-  exact ⟨by simpa using e 0, by simpa using e 1, d2 ▸ e 2, d3 ▸ e 3,
-    d4 ▸ e 4, d5 ▸ e 5, d6 ▸ e 6, d7 ▸ e 7⟩
+       UInt8.ofBitVec (byteOfU64LE w 6), UInt8.ofBitVec (byteOfU64LE w 7)] :=
+  BytesWord.int_toBytes8_toNat_eq_u64ToBytesLE w
 
 public theorem bytesN8_append (xs ys : List (BitVec 64)) :
     bytesN 8 (xs ++ ys) = bytesN 8 xs ++ bytesN 8 ys := by
   simp [bytesN, List.flatMap_append]
 
-public theorem bytesN8_pair_eq_aesBlock_toBytes (lo hi : BitVec 64) :
+private theorem bytesN8_pair_eq_aesBlock_toBytes (lo hi : BitVec 64) :
     bytesN 8 [lo, hi] = (AesBlock.ofWords64LE lo hi).toBytes := by
   simp only [bytesN, List.flatMap_cons, List.flatMap_nil, List.append_nil,
     int_toBytes8_eq_u64LE, AesBlock.ofWords64LE, AesBlock.toBytes]
@@ -290,12 +253,12 @@ public theorem GhashBlock.toBytes_ofBytes (bs : List UInt8) (h : bs.length = 16)
   rw [GhashBlock.toWords64LE_ofWords64LE, AesBlock.ofWords64LE_toWords64LE,
       AesBlock.toBytes_ofBytes bs h]
 
-public theorem bytesToGhashBlocks_length :
+private theorem bytesToGhashBlocks_length :
     ∀ (m : Nat) (bs : List UInt8), (bytesToGhashBlocks m bs).length = m
   | 0, _ => rfl
   | m + 1, bs => by simp [bytesToGhashBlocks, bytesToGhashBlocks_length m]
 
-public theorem bytesN8_ghashBlocksToWords :
+private theorem bytesN8_ghashBlocksToWords :
     ∀ (m : Nat) (bs : List UInt8), bs.length = 16 * m →
       bytesN 8 (ghashBlocksToWords (bytesToGhashBlocks m bs)) = bs
   | 0, bs, h => by

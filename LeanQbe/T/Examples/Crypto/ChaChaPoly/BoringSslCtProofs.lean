@@ -121,10 +121,10 @@ private theorem checkAlias_or_bool_ct (b1 b2 b3 b4 b5 b6 : Bool) :
 /-! ## 2. Exact Microarchitectural `LeakTrace` Definitions & `chaChaPolyBsslCtEnv` -/
 
 /-- Exact CT leakage trace of `chacha_check_alias`: `0` loads, `0` stores, `0` branches. -/
-@[expose] public def chachaCheckAliasLeak : LeakTrace := []
+@[expose] public noncomputable def chachaCheckAliasLeak : LeakTrace := []
 
 /-- Exact CT leakage trace of the byte-copy loop in `chacha_copy_bytes`. -/
-@[expose] public def chachaCopyBytesLoopLeak (dst src : BitVec 64) (total : Nat) :
+@[expose] public noncomputable def chachaCopyBytesLoopLeak (dst src : BitVec 64) (total : Nat) :
     Nat → LeakTrace
   | 0 => []
   | rem + 1 =>
@@ -135,13 +135,14 @@ private theorem checkAlias_or_bool_ct (b1 b2 b3 b4 b5 b6 : Bool) :
       chachaCopyBytesLoopLeak dst src total rem
 
 /-- Exact CT leakage trace of `chacha_copy_bytes(dst, src, n)`. -/
-@[expose] public def chachaCopyBytesLeak (dst src : BitVec 64) (n : Nat) : LeakTrace :=
+@[expose] public noncomputable def chachaCopyBytesLeak
+    (dst src : BitVec 64) (n : Nat) : LeakTrace :=
   if n == 0 then [.branch true]
   else [.branch false] ++ chachaCopyBytesLoopLeak dst src n n
 
 /-- Exact stack-parametric CT leakage trace of `aead_chacha20_poly1305_bssl_seal` on valid
 disjoint or in-place (`out = pt`) inputs with private stack workspace `ws72`. -/
-@[expose] public def aeadChaChaBsslSealWorkLeak
+@[expose] public noncomputable def aeadChaChaBsslSealWorkLeak
     (out cfg60 aad : BitVec 64) (aadLen : Nat) (pt : BitVec 64) (ptLen : Nat)
     (ws72 : BitVec 64) : LeakTrace :=
   [ .load i64 (cfg60 + 44#64), .load i64 (cfg60 + 52#64)
@@ -156,7 +157,7 @@ disjoint or in-place (`out = pt`) inputs with private stack workspace `ws72`. -/
 
 /-- Exact stack-parametric CT leakage trace of `aead_chacha20_poly1305_bssl_open` on valid
 disjoint or in-place (`out = ct_tag`) inputs with private stack workspace `ws72`. -/
-@[expose] public def aeadChaChaBsslOpenWorkLeak
+@[expose] public noncomputable def aeadChaChaBsslOpenWorkLeak
     (out cfg60 : BitVec 64) (maxOutLen : Nat) (aad : BitVec 64) (aadLen : Nat)
     (ct_tag : BitVec 64) (ctLen : Nat) (ws72 : BitVec 64) : LeakTrace :=
   [ .load i64 (cfg60 + 44#64), .load i64 (cfg60 + 52#64)
@@ -172,7 +173,7 @@ disjoint or in-place (`out = ct_tag`) inputs with private stack workspace `ws72`
   [.call "memzero_bytes"] ++ memzeroBytesLeak ws72 88
 
 /-- Exact stack-parametric CT leakage trace of `aead_chacha20_poly1305_bssl_open_inplace_entry`. -/
-@[expose] public def aeadChaChaInplaceOpenEntryLeak
+@[expose] public noncomputable def aeadChaChaInplaceOpenEntryLeak
     (buf cfg60 : BitVec 64) (maxOutLen : Nat) (aad : BitVec 64) (aadLen : Nat)
     (src_ct_tag : BitVec 64) (ctLen : Nat) (ws72 : BitVec 64) : LeakTrace :=
   [.call "chacha_copy_bytes"] ++ chachaCopyBytesLeak buf src_ct_tag (ctLen + 16) ++
@@ -180,7 +181,7 @@ disjoint or in-place (`out = ct_tag`) inputs with private stack workspace `ws72`
   aeadChaChaBsslOpenWorkLeak buf cfg60 maxOutLen aad aadLen buf ctLen ws72
 
 /-- Exact in-place (`out = inp`) CT specification for `chacha20_xor_core`. -/
-@[expose] public def chacha20XorCoreInplaceCtSpec :
+@[expose] public noncomputable def chacha20XorCoreInplaceCtSpec :
     SpecG LeakTrace [i64, i64, i64, i64, i64, i32] [] :=
   fun (out, ks64, inp, len, kn44, _, ()) m tr Q _ =>
     out = inp ∧
@@ -190,19 +191,20 @@ disjoint or in-place (`out = ct_tag`) inputs with private stack workspace `ws72`
         Q () m' (tr ++ chacha20XorCoreLeak out ks64 out n kn44)
 
 /-- Disjunctive CT specification for `chacha20_xor_core` (disjoint ∨ exact in-place `out = inp`). -/
-@[expose] public def chacha20XorCoreBsslCtSpec :
+@[expose] public noncomputable def chacha20XorCoreBsslCtSpec :
     SpecG LeakTrace [i64, i64, i64, i64, i64, i32] [] :=
   fun args m tr Q X =>
     chaChaPolyCtEnv.call "chacha20_xor_core" [i64, i64, i64, i64, i64, i32] [] args m tr Q X ∨
       chacha20XorCoreInplaceCtSpec args m tr Q X
 
 /-- CT specification for branchless `chacha_check_alias` (`0` branches, `0` memory events). -/
-@[expose] public def chachaCheckAliasCtSpec : SpecG LeakTrace [i64, i64, i64, i64] [i64] :=
+@[expose] public noncomputable def chachaCheckAliasCtSpec :
+    SpecG LeakTrace [i64, i64, i64, i64] [i64] :=
   fun (in_p, in_len, out_p, out_len, ()) m tr Q _ =>
     Q (if chachaCheckAliasB in_p in_len out_p out_len then 1#64 else 0#64, ()) m tr
 
 /-- CT specification for `chacha_copy_bytes`. -/
-@[expose] public def chachaCopyBytesCtSpec : SpecG LeakTrace [i64, i64, i64] [] :=
+@[expose] public noncomputable def chachaCopyBytesCtSpec : SpecG LeakTrace [i64, i64, i64] [] :=
   fun (dst, src, len, ()) m tr Q _ =>
     ∃ (n : Nat) (R : Mem 64 → Prop), n < 2 ^ 64 ∧ len = BitVec.ofNat 64 n ∧
       (region dst n ⋆ region src n ⋆ R) m ∧
@@ -211,7 +213,7 @@ disjoint or in-place (`out = ct_tag`) inputs with private stack workspace `ws72`
 
 /-- Stack-parametric CT specification for `aead_chacha20_poly1305_bssl_seal` covering BOTH
 disjoint AND exact in-place (`out = pt`) valid calls (independent of all secret bytes). -/
-@[expose] public def aeadChaChaBsslSealCtSpec :
+@[expose] public noncomputable def aeadChaChaBsslSealCtSpec :
     SpecG LeakTrace [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (out, cfg60, aad, aad_len, pt, pt_len, ()) m tr Q _ =>
     ∃ (aadLen ptLen maxOutLen : Nat) (R : Mem 64 → Prop),
@@ -246,7 +248,7 @@ disjoint AND exact in-place (`out = pt`) valid calls (independent of all secret 
 /-- Stack-parametric CT specification for `aead_chacha20_poly1305_bssl_open` covering BOTH
 disjoint AND exact in-place (`out = ct_tag`) valid calls (valid vs forged tags produce identical
 microarchitectural traces). -/
-@[expose] public def aeadChaChaBsslOpenCtSpec :
+@[expose] public noncomputable def aeadChaChaBsslOpenCtSpec :
     SpecG LeakTrace [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (out, cfg60, aad, aad_len, ct_tag, ct_tag_len, ()) m tr Q _ =>
     ∃ (aadLen ctLen maxOutLen : Nat) (R : Mem 64 → Prop),
@@ -281,7 +283,7 @@ microarchitectural traces). -/
               (tr ++ aeadChaChaBsslOpenWorkLeak out cfg60 maxOutLen aad aadLen out ctLen ws72)) )
 
 /-- Stack-parametric CT specification for `aead_chacha20_poly1305_bssl_open_inplace_entry`. -/
-@[expose] public def aeadChaChaInplaceOpenEntryCtSpec :
+@[expose] public noncomputable def aeadChaChaInplaceOpenEntryCtSpec :
     SpecG LeakTrace [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (buf, cfg60, aad, aad_len, src_ct_tag, ct_tag_len, ()) m tr Q _ =>
     ∃ (aadLen ctLen maxOutLen : Nat) (R : Mem 64 → Prop),
@@ -301,46 +303,51 @@ microarchitectural traces). -/
             src_ct_tag ctLen ws72)
 
 /-- Complete 21-function BoringSSL-fidelity CT environment extending `chaChaPolyCtEnv`. -/
-@[expose] public def chaChaPolyBsslCtEnv : WpEnvG LeakTrace where
-  call
-    | "chacha20_xor_core", as, rs =>
-        ctEnvEntry [i64, i64, i64, i64, i64, i32] [] chacha20XorCoreBsslCtSpec as rs
-    | "chacha_check_alias", as, rs =>
-        ctEnvEntry [i64, i64, i64, i64] [i64] chachaCheckAliasCtSpec as rs
-    | "chacha_copy_bytes", as, rs =>
-        ctEnvEntry [i64, i64, i64] [] chachaCopyBytesCtSpec as rs
-    | "aead_chacha20_poly1305_bssl_seal", as, rs =>
-        ctEnvEntry [i64, i64, i64, i64, i64, i64] [i64] aeadChaChaBsslSealCtSpec as rs
-    | "aead_chacha20_poly1305_bssl_open", as, rs =>
-        ctEnvEntry [i64, i64, i64, i64, i64, i64] [i64] aeadChaChaBsslOpenCtSpec as rs
-    | "aead_chacha20_poly1305_bssl_open_inplace_entry", as, rs =>
-        ctEnvEntry [i64, i64, i64, i64, i64, i64] [i64] aeadChaChaInplaceOpenEntryCtSpec as rs
-    | f, as, rs => chaChaPolyCtEnv.call f as rs
+@[expose] public noncomputable def chaChaPolyBsslCtEnv : WpEnvG LeakTrace where
+  call f as rs :=
+    if f == "chacha20_xor_core" then
+      ctEnvEntry [i64, i64, i64, i64, i64, i32] [] chacha20XorCoreBsslCtSpec as rs
+    else if f == "chacha_check_alias" then
+      ctEnvEntry [i64, i64, i64, i64] [i64] chachaCheckAliasCtSpec as rs
+    else if f == "chacha_copy_bytes" then
+      ctEnvEntry [i64, i64, i64] [] chachaCopyBytesCtSpec as rs
+    else if f == "aead_chacha20_poly1305_bssl_seal" then
+      ctEnvEntry [i64, i64, i64, i64, i64, i64] [i64] aeadChaChaBsslSealCtSpec as rs
+    else if f == "aead_chacha20_poly1305_bssl_open" then
+      ctEnvEntry [i64, i64, i64, i64, i64, i64] [i64] aeadChaChaBsslOpenCtSpec as rs
+    else if f == "aead_chacha20_poly1305_bssl_open_inplace_entry" then
+      ctEnvEntry [i64, i64, i64, i64, i64, i64] [i64] aeadChaChaInplaceOpenEntryCtSpec as rs
+    else chaChaPolyCtEnv.call f as rs
+
+private theorem bsslCtEnv_check_alias :
+    chaChaPolyBsslCtEnv.call "chacha_check_alias" [i64, i64, i64, i64] [i64] =
+      chachaCheckAliasCtSpec := by
+  dsimp only [chaChaPolyBsslCtEnv, ctEnvEntry]
+  rw [ite_eq_right (by decide), ite_eq_left (by decide), dite_eq_left ⟨rfl, rfl⟩]
 
 private theorem chaChaPolyCtEnv_refines_bsslCtEnv :
     chaChaPolyCtEnv.Refines chaChaPolyBsslCtEnv := by
   intro f as bs args m tr Q X h
-  by_cases h1 : f = "chacha20_xor_core"
-  · subst h1
-    simp only [chaChaPolyCtEnv, chaChaPolyBsslCtEnv, ctEnvEntry] at h ⊢
+  dsimp only [chaChaPolyBsslCtEnv]
+  cases h1 : (f == "chacha20_xor_core")
+  · cases h2 : (f == "chacha_check_alias")
+    · cases h3 : (f == "chacha_copy_bytes")
+      · cases h4 : (f == "aead_chacha20_poly1305_bssl_seal")
+        · cases h5 : (f == "aead_chacha20_poly1305_bssl_open")
+          · cases h6 : (f == "aead_chacha20_poly1305_bssl_open_inplace_entry")
+            · exact h
+            · rw [eq_of_beq h6] at h; exact False.elim h
+          · rw [eq_of_beq h5] at h; exact False.elim h
+        · rw [eq_of_beq h4] at h; exact False.elim h
+      · rw [eq_of_beq h3] at h; exact False.elim h
+    · rw [eq_of_beq h2] at h; exact False.elim h
+  · rw [eq_of_beq h1] at h ⊢
+    rw [show chaChaPolyCtEnv.call "chacha20_xor_core" as bs =
+      ctEnvEntry [i64, i64, i64, i64, i64, i32] [] _ as bs from rfl] at h
+    simp only [↓reduceIte, ctEnvEntry] at h ⊢
     by_cases hty : as = [i64, i64, i64, i64, i64, i32] ∧ bs = []
-    · rw [dite_eq_left hty] at h ⊢
-      rcases hty with ⟨rfl, rfl⟩
-      exact Or.inl h
-    · rw [dite_eq_right hty] at h
-      exact False.elim h
-  · by_cases h2 : f = "chacha_check_alias"
-    · subst h2; exact False.elim h
-    · by_cases h3 : f = "chacha_copy_bytes"
-      · subst h3; exact False.elim h
-      · by_cases h4 : f = "aead_chacha20_poly1305_bssl_seal"
-        · subst h4; exact False.elim h
-        · by_cases h5 : f = "aead_chacha20_poly1305_bssl_open"
-          · subst h5; exact False.elim h
-          · by_cases h6 : f = "aead_chacha20_poly1305_bssl_open_inplace_entry"
-            · subst h6; exact False.elim h
-            · unfold chaChaPolyBsslCtEnv
-              simpa [h1, h2, h3, h4, h5, h6] using h
+    · rw [dite_eq_left hty] at h ⊢; rcases hty with ⟨rfl, rfl⟩; exact Or.inl h
+    · rw [dite_eq_right hty] at h; exact False.elim h
 
 /-! ## 3. Helper CT Proofs (`chacha_check_alias`, `chacha_copy_bytes`, `chacha20_xor_core`) -/
 
@@ -988,8 +995,7 @@ public theorem aeadChaChaBsslSeal_ct_sound :
     refine ⟨BitVec.ofNat 64 maxOutLen, by simpa using loadVal_array64 (i := 0) (by simp) hmM, ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
-    simp only [chaChaPolyBsslCtEnv, ctEnvEntry]
-    rw [dite_eq_left ⟨trivial, trivial⟩]
+    rw [bsslCtEnv_check_alias]
     dsimp only [chachaCheckAliasCtSpec]
     rw [halias]; simp only [↓reduceIte]
     ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
@@ -1017,8 +1023,7 @@ public theorem aeadChaChaBsslSeal_ct_sound :
     refine ⟨BitVec.ofNat 64 maxOutLen, by simpa using loadVal_array64 (i := 0) (by simp) hmM, ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
-    simp only [chaChaPolyBsslCtEnv, ctEnvEntry]
-    rw [dite_eq_left ⟨trivial, trivial⟩]
+    rw [bsslCtEnv_check_alias]
     dsimp only [chachaCheckAliasCtSpec]
     rw [chachaCheckAliasB_same]; simp only [↓reduceIte]
     ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
@@ -1301,8 +1306,7 @@ public theorem aeadChaChaBsslOpen_ct_sound :
     refine ⟨BitVec.ofNat 64 maxOutLen, by simpa using loadVal_array64 (i := 0) (by simp) hmM, ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
-    simp only [chaChaPolyBsslCtEnv, ctEnvEntry]
-    rw [dite_eq_left ⟨trivial, trivial⟩]
+    rw [bsslCtEnv_check_alias]
     dsimp only [chachaCheckAliasCtSpec]
     rw [halias]; simp only [↓reduceIte]
     ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
@@ -1333,8 +1337,7 @@ public theorem aeadChaChaBsslOpen_ct_sound :
     refine ⟨BitVec.ofNat 64 maxOutLen, by simpa using loadVal_array64 (i := 0) (by simp) hmM, ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
-    simp only [chaChaPolyBsslCtEnv, ctEnvEntry]
-    rw [dite_eq_left ⟨trivial, trivial⟩]
+    rw [bsslCtEnv_check_alias]
     dsimp only [chachaCheckAliasCtSpec]
     rw [chachaCheckAliasB_same]; simp only [↓reduceIte]
     ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]

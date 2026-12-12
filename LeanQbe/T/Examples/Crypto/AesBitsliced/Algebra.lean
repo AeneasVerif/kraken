@@ -1036,11 +1036,20 @@ private theorem mixColumns_atRCNat (s : AesBlock) (r c : Nat) (hr : r < 4) (hc :
       gf256Mul 0x03#8 (s.atRCNat ((r + 1) % 4) c) ^^^
       s.atRCNat ((r + 2) % 4) c ^^^
       s.atRCNat ((r + 3) % 4) c := by
+  have hgb : ∀ b : AesBlock,
+      b.getByteNat 0 = b.b0 ∧ b.getByteNat 1 = b.b1 ∧ b.getByteNat 2 = b.b2 ∧
+      b.getByteNat 3 = b.b3 ∧ b.getByteNat 4 = b.b4 ∧ b.getByteNat 5 = b.b5 ∧
+      b.getByteNat 6 = b.b6 ∧ b.getByteNat 7 = b.b7 ∧ b.getByteNat 8 = b.b8 ∧
+      b.getByteNat 9 = b.b9 ∧ b.getByteNat 10 = b.b10 ∧ b.getByteNat 11 = b.b11 ∧
+      b.getByteNat 12 = b.b12 ∧ b.getByteNat 13 = b.b13 ∧ b.getByteNat 14 = b.b14 ∧
+      b.getByteNat 15 = b.b15 := fun _ =>
+    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   rcases c with _ | _ | _ | _ | _ <;> try omega
   all_goals
     rcases r with _ | _ | _ | _ | _ <;> try omega
     all_goals
-      simp only [mixColumns, mixColumn, AesBlock.atRCNat, AesBlock.getByteNat]
+      dsimp [mixColumns, mixColumn, AesBlock.atRCNat]
+      simp only [hgb]
       try ac_rfl
 
 /-- Bitsliced `mixColumnsWords` refines 4 parallel NIST FIPS-197 `mixColumns` calls (`<= std3`). -/
