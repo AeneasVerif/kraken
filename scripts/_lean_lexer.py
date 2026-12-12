@@ -1805,11 +1805,11 @@ REPO_P03_CORE_WORDS_S = (
 )
 NATIVE_CFG_PRE_RE_S = (
     r"\b(?:native|config|DecideConfig|evalDecideCore|elabDecideConfig"
-    r"|elabNativeDecideCore|mkLabeledSorry|skipKernelTC|addDeclCore"
+    r"|elabNativeDecideCore|mkLabeledSorry|skipKernelTC|addDecl|addDeclCore"
     r"|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp"
     r"|externAttr|implementedByAttr|Attribute|ScopedEnvExtension"
     r"|SimpleScopedEnvExtension|MapDeclarationExtension|PersistentEnvExtension"
-    r"|declMapExt|KVMap|Options|setBool)\b|IR»?\s*\.|«decide»"
+    r"|declMapExt|KVMap|Options|setBool)\b|«decide»"
 )
 NATIVE_CFG_RE_S = (
     r"\+(?:native\b|«native»)|(?:^[ \t]*|(?:[({,;]|with\b)\s*)«?native»?\s*:="

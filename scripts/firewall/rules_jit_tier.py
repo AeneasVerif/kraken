@@ -22,6 +22,7 @@ from lean_imports import (
 )
 
 from .allowlists import (
+    J1_BANNED_TOKEN_PRE_RE,
     J1_BANNED_TOKEN_RE,
     J1_FORBIDDEN_IN_TIER0_MOD_PREFIXES,
     J1_NATIVE_DECIDE_ALLOWLIST,
@@ -104,14 +105,7 @@ _J1_FORBIDDEN_MOD_RE = re.compile(
 )
 _TEST_MOD_RE = re.compile(r"^(?:LeanQbeTest|LeanQbeBootstrap0Test)(?:\.|$)")
 _WORDLOOP_EXEC_RE = re.compile(r"^WordLoopExec(?:\.|$)")
-_BANNED_PRE_BYTES_RE = re.compile(
-    rb"native_decide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|admit"
-    rb"|\b(?:axiom|native|config|DecideConfig|evalDecideCore|elabDecideConfig"
-    rb"|elabNativeDecideCore|mkLabeledSorry|skipKernelTC|addDeclCore"
-    rb"|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp"
-    rb"|externAttr|implementedByAttr|Attribute|attribute)\b"
-    rb"|elabAxiom|mkSorry|evalNativeDecide|\xc2\xabdecide\xc2\xbb"
-)
+_BANNED_PRE_BYTES_RE = re.compile(J1_BANNED_TOKEN_PRE_RE.pattern.encode("utf-8"))
 _PREWARM_ROOT_PFX = ""
 
 

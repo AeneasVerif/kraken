@@ -99,6 +99,8 @@ def _lean_cmd_prefix(use_scope: bool) -> list[str]:
             "-p",
             "MemoryMax=16G",
             "-p",
+            "MemorySwapMax=0",
+            "-p",
             "OOMPolicy=kill",
             *base,
         ]
