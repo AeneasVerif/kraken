@@ -22,7 +22,8 @@ meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# `NumOpt.Proofs.DualGap.DualLowerComp`: Completeness WP for `bwen_group_conj_hi` & `bwen_dual_lower`
+# `NumOpt.Proofs.DualGap.DualLowerComp`: Completeness WP for `bwen_group_conj_hi` &
+`bwen_dual_lower`
 
 Verifies Tier-1 (`P.ng = 0`) finite-box completeness for:
 1. `bwen_group_conj_hi_comp_wp` (`bwenGroupConjHiCompSpec`, `g = 0#64`), covering BOTH the
@@ -150,7 +151,8 @@ private theorem dot_col_eq_xtVec {ps : BwenProbStruct} {pb : ProbBufs} {P : Unif
     | succ m ih =>
       rw [List.range_succ, List.foldl_append, List.foldl_append, ih (by omega)]
       simp only [List.foldl_cons, List.foldl_nil, show m < P.n by omega, ↓reduceDIte]
-      have hget : ((pb.xWs.drop (j * P.n)).take P.n).getD m 0#64 = pb.xWs.getD (j * P.n + m) 0#64 := by
+      have hget : ((pb.xWs.drop (j * P.n)).take P.n).getD m 0#64 =
+        pb.xWs.getD (j * P.n + m) 0#64 := by
         rw [getD_eq_getElem _ _ _ (by simp; omega), List.getElem_take, List.getElem_drop,
           getElem_eq_getD pb.xWs 0#64 (by omega) rfl]
       rw [hget, (hX ⟨m, by omega⟩ ⟨j, hj⟩).2]
@@ -194,7 +196,8 @@ private theorem coord_conj_comp_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
         loSat (P.lo ⟨j.toNat, hj⟩) z → hiSat (P.hi ⟨j.toNat, hj⟩) z →
         v' * z ≤ P.penCoord ⟨j.toNat, hj⟩ z + f64ValRat cj) →
       (P.toBwenProblem loVal hiVal hlo hhi hcurv).conjCoord ⟨j.toNat, hj⟩ v ≤ f64ValRat cj →
-      f64ValRat cj ≤ (P.toBwenProblem loVal hiVal hlo hhi hcurv).conjCoord ⟨j.toNat, hj⟩ v + Reg.δ_conj →
+      f64ValRat cj ≤
+        (P.toBwenProblem loVal hiVal hlo hhi hcurv).conjCoord ⟨j.toNat, hj⟩ v + Reg.δ_conj →
       wp Γ Q X (k (cj, ())) m) :
     wp Γ Q X (Expr.call "bwen_coord_conj_hi_p" args k) m := by
   have hm := mem_of_grpFlat hf
@@ -227,7 +230,8 @@ private theorem case1_bwen_comp_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
       (f64ValRat (thetaWs.getD i.val 0#64)).abs ≤ Reg.M_rHat)
     (hg0Eq : g0 = 0#64) (hg1Eq : g1.toNat = P.p)
     (htauNN : 0 ≤ f64ValRat tauHi)
-    (htauSqUb : ratSq (f64ValRat tauHi) ≤ 2 * (P.n : Rat) * ratSq Reg.M_rHat + 300 * (P.n : Rat) * eta64)
+    (htauSqUb : ratSq (f64ValRat tauHi) ≤
+      2 * (P.n : Rat) * ratSq Reg.M_rHat + 300 * (P.n : Rat) * eta64)
     (hinvF : f64IsFinite inv1mcHi = true) (hinvNN : 0 ≤ f64ValRat inv1mcHi)
     (hinv32 : f64ValRat inv1mcHi ≤ (3 : Rat) / 2)
     (hetaF : f64IsFinite etaN = true) (hetaNN : 0 ≤ f64ValRat etaN)
@@ -255,7 +259,8 @@ private theorem case1_bwen_comp_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
   let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
   let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
   have hPn : ps.n.toNat = P.n := hVal.1
-  have hn1 := P.hn.1; have hnM := P.hn.2; have hpM := P.hp.2; have hMaxDim : bwenMaxDim = 1048576 := rfl
+  have hn1 := P.hn.1; have hnM := P.hn.2; have hpM := P.hp.2
+  have hMaxDim : bwenMaxDim = 1048576 := rfl
   have hMrH422 := regime_M_rHat_le_422 Reg
   have hMdv870 : (ps.n.toNat : Rat) * Reg.M_X * Reg.M_rHat ≤ pow2Z 870 := by
     rw [hPn]
@@ -286,8 +291,10 @@ private theorem case1_bwen_comp_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
       tactic =>
         refine ⟨Nat.zero_le _, f64IsFinite_zero, out0, hPres0, hf0,
           ⟨fun _ => 0, fun _ h => by simp at h,
-           by change rangeSum 0 0 _ ≤ f64ValRat 0#64; rw [rangeSum_empty, f64ValRat_zero]; exact Rat.le_refl⟩,
-          by change rangeSum 0 0 _ ≤ f64ValRat 0#64; rw [rangeSum_empty, f64ValRat_zero]; exact Rat.le_refl,
+           by change rangeSum 0 0 _ ≤
+             f64ValRat 0#64; rw [rangeSum_empty, f64ValRat_zero]; exact Rat.le_refl⟩,
+          by change rangeSum 0 0 _ ≤
+            f64ValRat 0#64; rw [rangeSum_empty, f64ValRat_zero]; exact Rat.le_refl,
           by change f64ValRat 0#64 ≤ rangeSum 0 0 _ + ((0 : Nat) : Rat) * _
              rw [rangeSum_empty, f64ValRat_zero, show ((0 : Nat) : Rat) = 0 from rfl]; grind⟩
   rcases hinv1 with ⟨hjLe, hsumF, outL, hPresL, hfL, hSndInv, hSumLo, hSumUb⟩
@@ -360,7 +367,8 @@ private theorem case1_bwen_comp_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                       have hmA := mem_of_grpFlat hfA
                       have hxL : pb.xWs.length = P.n * P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.1
                       have hfit : j.toNat * P.n + P.n ≤ pb.xWs.length := by
-                        have h1 : (j.toNat + 1) * P.n ≤ P.p * P.n := Nat.mul_le_mul_right P.n (by omega)
+                        have h1 : (j.toNat + 1) * P.n ≤ P.p * P.n :=
+                          Nat.mul_le_mul_right P.n (by omega)
                         rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm P.p] at h1; omega
                       have hmDot : (cell64 (outPtr + 32#64) outA.tmp_lo ⋆
                           cell64 (outPtr + 40#64) outA.tmp_hi ⋆
@@ -399,7 +407,8 @@ private theorem case1_bwen_comp_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                       have hm2Re : (ProbMem probPtr ps pb ⋆
                           (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
                           array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr out2 ⋆ R) m2 := by
-                        rw [← bwenCertOutMem_join_tmp outPtr outA lo2 hi2]; exact sep_cast hm2 (by ac_rfl)
+                        rw [← bwenCertOutMem_join_tmp outPtr outA lo2 hi2]
+                        exact sep_cast hm2 (by ac_rfl)
                       have hf2 := grpFlat_of_mem hm2Re
                       have hU2 := hf2; unfold GrpFlat at hU2; clear hfA hUA hm2 hm2Re hmA hmDot
                       have hdotEq := dot_col_eq_xtVec (thetaWs := thetaWs) hVal j.toNat hjLt
@@ -407,13 +416,15 @@ private theorem case1_bwen_comp_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                       rw [hPn] at hlo2Lo hhi2Ub
                       have hWidth2 : f64ValRat hi2 - f64ValRat lo2 ≤ 2 * Reg.δ_dual_v := by
                         have hnn := Rat.mul_nonneg
-                          (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n)) (Rat.natCast_nonneg (a := P.n)))
+                          (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n)) (Rat.natCast_nonneg (a :=
+                            P.n)))
                           (Rat.le_of_lt u64_pos)
                         have h1 := Rat.mul_nonneg hnn (Rat.mul_nonneg Reg.hMX Reg.M_rHat_nonneg)
                         have h2 := Rat.mul_nonneg hnn
                           (Rat.mul_nonneg (by have := Reg.hMX; have := Reg.M_rHat_nonneg; grind :
                             0 ≤ Reg.M_X + Reg.M_rHat + 1) (Rat.le_of_lt (pow2Z_pos (-537))))
-                        have h3 := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n)) (Rat.le_of_lt eta64_pos)
+                        have h3 :=
+                          Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n)) (Rat.le_of_lt eta64_pos)
                         unfold BwenBoxRegime.δ_dual_v; grind
                       have hvAbs2 : (B.xtVec θ jF).abs ≤ Reg.M_dual_v := by
                         unfold BwenProblem.xtVec BwenProblem.col dot BwenBoxRegime.M_dual_v
@@ -440,14 +451,17 @@ private theorem case1_bwen_comp_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                             fsteps_nogrp
                             · tactic =>
                                 exact ⟨out2, hPresA, hf2, hcj2F,
-                                  fun z hloZ hhiZ => hcj2Snd (P.xtVec θ jF) z hlo2Le hhi2Ge hloZ hhiZ,
+                                  fun z hloZ hhiZ =>
+                                    hcj2Snd (P.xtVec θ jF) z hlo2Le hhi2Ge hloZ hhiZ,
                                   hcj2Lo, hcj2Ub⟩
-                            · tactic => exact False.elim (not_iv_is_finite_false hcj2F (by assumption))
+                            · tactic =>
+                                exact False.elim (not_iv_is_finite_false hcj2F (by assumption))
                 clear hJ
                 sym =>
                   fsteps_nogrp
                   tactic =>
-                    have hcjFF : f64IsFinite cjF = true := (f64IsFinite_iff_expMask cjF).mpr (by assumption)
+                    have hcjFF : f64IsFinite cjF = true :=
+                      (f64IsFinite_iff_expMask cjF).mpr (by assumption)
                     obtain ⟨hS, hL, hU'⟩ := hcjA hcjFF
                     exact ⟨outA, hPresA, hfA, hcjFF, hS, hL, hU'⟩
         · -- Fast path entry jumping to `Jf`
@@ -490,7 +504,8 @@ private theorem case1_bwen_comp_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                   have hm2Re : (ProbMem probPtr ps pb ⋆
                       (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
                       array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr out2 ⋆ R) m2 := by
-                    rw [← bwenCertOutMem_join_tmp outPtr out1 lo' hi']; exact sep_cast hm2 (by ac_rfl)
+                    rw [← bwenCertOutMem_join_tmp outPtr out1 lo' hi']
+                    exact sep_cast hm2 (by ac_rfl)
                   have hf2 := grpFlat_of_mem hm2Re
                   have hU2 := hf2; unfold GrpFlat at hU2; clear hf1 hU1 hm2 hm2Re hm1 hmEnc
                   cases ok2
@@ -500,7 +515,8 @@ private theorem case1_bwen_comp_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                         exact ⟨out2, hPres1, hf2, fun hf => by
                           change f64IsFinite ivPInfBits = true at hf
                           rw [f64IsFinite_pinf] at hf; cases hf⟩
-                  obtain ⟨hlo'F, hhi'F, errHi, ca, _, hcaF, hcaNN, hcaSq, herrLe, hlo'Le0, hhi'Ge0, hEncBd⟩ :=
+                  obtain ⟨hlo'F, hhi'F, errHi, ca, _, hcaF, hcaNN, hcaSq, herrLe, hlo'Le0, hhi'Ge0,
+                    hEncBd⟩ :=
                     hok2 rfl
                   have hEncSnd := norm_dot_enclosure_of_ctx hNormCtx hS hX
                     ⟨ca, hcaF, hcaNN, hcaSq, herrLe⟩ hlo'Le0 hhi'Ge0
@@ -534,7 +550,8 @@ private theorem case1_bwen_comp_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                         fsteps_nogrp
                         tactic =>
                           exact ⟨out2, hPres1, hf2, fun _ =>
-                            ⟨fun z hloZ hhiZ => hcj1Snd (B.xtVec θ jF) z hEncSnd.1 hEncSnd.2 hloZ hhiZ,
+                            ⟨fun z hloZ hhiZ =>
+                              hcj1Snd (B.xtVec θ jF) z hEncSnd.1 hEncSnd.2 hloZ hhiZ,
                              hcj1Lo, hcj1Ub⟩⟩
     · -- Exit loop (`j = P.p`)
       tactic =>
@@ -616,7 +633,8 @@ public theorem bwen_group_conj_hi_comp_wp (Γ : Env)
       refine wp_join_same_eb (ts := [f64]) (fun xs => xs.1 = 0#64)
         (fun _ _ => by sym => fsteps; tactic => rfl) (fun _ (gw, ()) hgwEq => ?_)
       peel_blocks; dsimp only at hgwEq; subst hgwEq
-      change wp Γ Q X (grpAfterHdrSub probPtr betaPtr thetaPtr outPtr tauHi ps.n 0#64 g1 0#32 0#64) mem
+      change wp Γ Q X (grpAfterHdrSub probPtr betaPtr thetaPtr outPtr tauHi ps.n 0#64 g1 0#32 0#64)
+        mem
       rw [grpDispCase1Slice_eq probPtr betaPtr thetaPtr outPtr tauHi ps.n 0#64 g1 0#32 0#64]
       unfold grpDispCase1Slice
       have hnf := uitofp64_exact_lt_2_53 ps.n.toNat (by omega)
@@ -663,7 +681,8 @@ public theorem bwen_group_conj_hi_comp_wp (Γ : Env)
                       ftactic =>
                         refine head_wp_call (vs := (f64OfInt (ps.n.toNat : Int), 1#64, ())) rfl
                           (hMulHi (f64OfInt (ps.n.toNat : Int), 1#64, ()) mem _ X
-                            ⟨hnf.1, f64IsFinite_ivEta, by rw [hnfV, f64ValRat_ivEta]; exact hChain21,
+                            ⟨hnf.1, f64IsFinite_ivEta,
+                              by rw [hnfV, f64ValRat_ivEta]; exact hChain21,
                               fun nEtaHi hneF hneGe hneLe => ?_⟩)
                         rw [hnfV, f64ValRat_ivEta] at hneGe hneLe
                         obtain ⟨hediv950, hC4⟩ := hC3 nEtaHi hneGe hneLe
@@ -686,14 +705,17 @@ public theorem bwen_group_conj_hi_comp_wp (Γ : Env)
                                 rw [f64ValRat_one] at homcGe homcLe
                                 obtain ⟨homc34, hinv950, hC6⟩ := hC5 oneMcLo homcGe homcLe
                                 clear hC5
-                                have homcPos : 0 < f64ValRat oneMcLo := by clear hChain1 hChain21 hC6; grind
-                                have homcNe : f64ValRat oneMcLo ≠ 0 := by clear hChain1 hChain21 hC6; grind
+                                have homcPos : 0 < f64ValRat oneMcLo := by
+                                  clear hChain1 hChain21 hC6; grind
+                                have homcNe : f64ValRat oneMcLo ≠ 0 := by
+                                  clear hChain1 hChain21 hC6; grind
                                 sym =>
                                   fsteps_nogrp
                                   fjoin0_same False
                                   fsteps_nogrp
                                   · ftactic =>
-                                      refine head_wp_call (vs := (0x3FF0000000000000#64, oneMcLo, ())) rfl
+                                      refine head_wp_call (vs :=
+                                        (0x3FF0000000000000#64, oneMcLo, ())) rfl
                                         (hDivHi (0x3FF0000000000000#64, oneMcLo, ()) mem _ X
                                           ⟨f64IsFinite_one, homcF, homcNe,
                                             by rw [f64ValRat_one]; exact hinv950,
@@ -709,13 +731,15 @@ public theorem bwen_group_conj_hi_comp_wp (Γ : Env)
                                               ⟨hcF, htauF, hct950, fun ctHi hctF hctGe hctLe => ?_⟩)
                                           obtain ⟨hctNN, hctUb, hct450⟩ := hC7 ctHi hctGe hctLe
                                           clear hC7
-                                          have hnEtaBd : (P.n : Rat) * eta64 ≤ f64ValRat nEtaHi := by
+                                          have hnEtaBd : (P.n : Rat) * eta64 ≤
+                                            f64ValRat nEtaHi := by
                                             have := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n))
                                               (Rat.le_of_lt eta64_pos)
                                             grind
                                           have hetaNBd : ((P.n : Rat) * eta64) / f64ValRat denomLo ≤
                                               f64ValRat etaN := by
-                                            have hdiv := rat_div_le_div_of_nonneg_right hnEtaBd hdenPos
+                                            have hdiv :=
+                                              rat_div_le_div_of_nonneg_right hnEtaBd hdenPos
                                             exact Rat.le_trans hdiv hetaGe
                                           have hNormCtx : NormDotCtx P.n
                                               (fun i => f64ValRat (thetaWs.getD i.val 0#64))
@@ -729,20 +753,33 @@ public theorem bwen_group_conj_hi_comp_wp (Γ : Env)
                                             fsteps_nogrp
                                             · fjoin0_same
                                               · ftactic =>
-                                                  exact case1_bwen_comp_wp (Reg := Reg) hAddHi hDot hDotNorm
-                                                    hEncPair hCoord hVal hNg0 hRhoSep hthetaL hThetaBd rfl
-                                                    hg1Eq htauNN htauSqUb hinvF hinvNN hinv32 hetaF hetaNN
-                                                    hetaUb heta450 hctF hctNN hctUb hct450 hNormCtx hPres0
+                                                  exact case1_bwen_comp_wp (Reg :=
+                                                    Reg) hAddHi hDot hDotNorm
+                                                    hEncPair hCoord hVal hNg0 hRhoSep hthetaL
+                                                      hThetaBd rfl
+                                                    hg1Eq htauNN htauSqUb hinvF hinvNN hinv32 hetaF
+                                                      hetaNN
+                                                    hetaUb heta450 hctF hctNN hctUb hct450 hNormCtx
+                                                      hPres0
                                                     hf0 hQflat
                                               fsteps_nogrp
-                                            · tactic => exact False.elim (not_iv_is_finite_false hctF (by assumption))
-                                            · tactic => exact False.elim (not_iv_is_finite_false hetaF (by assumption))
-                                            · tactic => exact False.elim (not_iv_is_finite_false hinvF (by assumption))
+                                            · tactic =>
+                                                exact False.elim
+                                                (not_iv_is_finite_false hctF (by assumption))
+                                            · tactic =>
+                                                exact False.elim
+                                                (not_iv_is_finite_false hetaF (by assumption))
+                                            · tactic =>
+                                                exact False.elim
+                                                (not_iv_is_finite_false hinvF (by assumption))
                                   · tactic =>
                                       have hgt := (fcmpLeaf_gt_zero_iff homcF).mpr homcPos
-                                      have hfl : fcmpLeaf .gt .d oneMcLo 0#64 = false := (by assumption)
+                                      have hfl : fcmpLeaf .gt .d oneMcLo 0#64 = false :=
+                                        (by assumption)
                                       rw [hgt] at hfl; cases hfl
-                                  · tactic => exact False.elim (not_iv_is_finite_false homcF (by assumption))
+                                  · tactic =>
+                                      exact False.elim
+                                      (not_iv_is_finite_false homcF (by assumption))
                 · tactic =>
                     have hgt := (fcmpLeaf_gt_zero_iff hdenF).mpr hdenPos
                     have hfl : fcmpLeaf .gt .d denomLo 0#64 = false := (by assumption)
@@ -855,7 +892,8 @@ public theorem bwen_dual_lower_comp_wp (Γ : Env)
         · tactic =>
             have hiLt : i.toNat < P.n := by omega
             have hgt := getElem_eq_getD thetaWs 0#64 (i := i.toNat) (j := i.toNat) (by omega) rfl
-            exact False.elim (not_iv_is_finite_false (hgt.symm ▸ (hThetaBd ⟨i.toNat, hiLt⟩).1) (by assumption))
+            exact False.elim (not_iv_is_finite_false (hgt.symm ▸ (hThetaBd ⟨i.toNat,
+              hiLt⟩).1) (by assumption))
         · ftactic =>
             have hmDot : (cell64 (outPtr + 32#64) out0.tmp_lo ⋆
                 cell64 (outPtr + 40#64) out0.tmp_hi ⋆
@@ -927,7 +965,8 @@ public theorem bwen_dual_lower_comp_wp (Γ : Env)
                   have hNormUb : normSq θ ≤ (P.n : Rat) * ratSq Reg.M_rHat := by
                     unfold normSq; rw [← finSum_const (n := P.n)]
                     refine finSum_le fun i => rat_sq_le_sq_of_abs_le (by
-                      rw [rat_abs_eq Reg.M_rHat, ite_eq_left Reg.M_rHat_nonneg]; exact (hThetaBd i).2)
+                      rw [rat_abs_eq Reg.M_rHat, ite_eq_left Reg.M_rHat_nonneg]
+                      exact (hThetaBd i).2)
                   have h32nu : 32 * (P.n : Rat) * u64 ≤ 1 := by
                     have hm := Rat.mul_le_mul_of_nonneg_right hn20 (Rat.le_of_lt u64_pos)
                     have hpow : pow2Z ((20 : Nat) : Int) * u64 = pow2Z (-33) := by
@@ -935,7 +974,8 @@ public theorem bwen_dual_lower_comp_wp (Γ : Env)
                     have h32 : 32 * pow2Z (-33) = pow2Z (-28) := by
                       rw [show (-28 : Int) = ((5 : Nat) : Int) + (-33) by omega,
                         pow2Z_add, pow2Z_ofNat_eq 5]; grind
-                    have hle := pow2Z_le_of_le (show (-28 : Int) ≤ 0 by omega); rw [pow2Z_zero] at hle; grind
+                    have hle := pow2Z_le_of_le (show (-28 : Int) ≤ 0 by omega)
+                    rw [pow2Z_zero] at hle; grind
                   have h32ne : 32 * (P.n : Rat) * eta64 ≤ pow2Z 870 := by
                     have hm := Rat.mul_le_mul_of_nonneg_right hn20 (Rat.le_of_lt eta64_pos)
                     have hpow : pow2Z ((20 : Nat) : Int) * eta64 = pow2Z (-1055) := by
@@ -992,13 +1032,16 @@ public theorem bwen_dual_lower_comp_wp (Γ : Env)
                                       (g = 1#64 ∧ f64IsFinite omHi = true ∧
                                         ∃ outL : BwenCertOutStruct,
                                           outL.P_hi = out0.P_hi ∧ outL.gap_hi = out0.gap_hi ∧
-                                          outL.rad_hi = out0.rad_hi ∧ outL.certified = out0.certified ∧
+                                          outL.rad_hi = out0.rad_hi ∧
+                                            outL.certified = out0.certified ∧
                                           outL.screenedCount = out0.screenedCount ∧
-                                          (ProbMem probPtr ps pb ⋆ Rbeta ⋆ array64 thetaPtr thetaWs ⋆
+                                          (ProbMem probPtr ps pb ⋆ Rbeta ⋆
+                                            array64 thetaPtr thetaWs ⋆
                                             BwenCertOutMem outPtr outL ⋆ Rm) ml ∧
                                           (∃ C : Fin P.effNg → Rat,
                                             finSum C ≤ f64ValRat omHi ∧
-                                            ∀ k : Fin P.effNg, P.BlockConjBound k (P.xtVec θ) (C k)) ∧
+                                            ∀ k : Fin P.effNg,
+                                              P.BlockConjBound k (P.xtVec θ) (C k)) ∧
                                           (f64ValRat dualFitLo - f64ValRat omHi).abs ≤ pow2Z 950 ∧
                                           (∀ dLo : BitVec 64,
                                             f64ValRat dualFitLo - f64ValRat omHi -
@@ -1008,25 +1051,32 @@ public theorem bwen_dual_lower_comp_wp (Γ : Env)
                                             B.dualObj θ - Reg.E_dual_lo ≤ f64ValRat dLo ∧
                                             f64ValRat dLo ≤ B.dualObj θ)))
                                     (fun (_, g, ()) _ => 1 - g.toNat)
-                                    (fun Jg hJg => by sym => fsteps; tactic => exact Or.inl ⟨rfl, rfl, rfl⟩)
+                                    (fun Jg hJg => by sym => fsteps; tactic =>
+                                      exact Or.inl ⟨rfl, rfl, rfl⟩)
                                     (fun Jg (omHi, g, ()) ml hinvG ihG => ?_)
                                   rcases hinvG with ⟨rfl, rfl, rfl⟩ |
-                                    ⟨rfl, homF, outL, hp, hgE, hr, hcert, hs, hml, hCex, hSub950, hStepD⟩
+                                    ⟨rfl, homF, outL, hp, hgE, hr, hcert, hs, hml, hCex, hSub950,
+                                      hStepD⟩
                                   · sym =>
                                       fsteps_nogrp
                                       ftactic =>
                                         refine head_wp_call
-                                          (vs := (probPtr, 0#64, betaPtr, thetaPtr, outPtr, tauHi, ())) rfl
-                                          (hGrpConj (probPtr, 0#64, betaPtr, thetaPtr, outPtr, tauHi, ())
+                                          (vs :=
+                                            (probPtr, 0#64, betaPtr, thetaPtr, outPtr, tauHi,
+                                            ())) rfl
+                                          (hGrpConj (probPtr, 0#64, betaPtr, thetaPtr, outPtr,
+                                            tauHi, ())
                                             ml _ X
                                             ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg,
-                                              betaWs, thetaWs, out2, Rm, hm2Re, hVal, hNg0, rfl, hRhoSep,
+                                              betaWs, thetaWs, out2, Rm, hm2Re, hVal, hNg0, rfl,
+                                                hRhoSep,
                                               hbetaL, hthetaL, hThetaBd, htauF, htauNN,
                                               Rat.le_trans hhi2Lo htauSq0, hFit.1,
                                               fun ogHi outL' ml' _ hp' hgE' hr' hc' hs' _ hml'
                                                 hogF hOgB hogLo hogUb => ?_⟩)
                                         have hml'Exp := (hProbEq outL' ml').mp hml'
-                                        have hFin := dualLowerComp_final_ub Reg (fun i => (hThetaBd i).2)
+                                        have hFin :=
+                                          dualLowerComp_final_ub Reg (fun i => (hThetaBd i).2)
                                           hdfUb hdfLo hdfAbs hogLo hogUb
                                         sym =>
                                           fsteps_nogrp
@@ -1042,23 +1092,31 @@ public theorem bwen_dual_lower_comp_wp (Γ : Env)
                                                 fsteps_nogrp
                                                 · tactic => decide
                                                 · tactic =>
-                                                    refine Or.inr ⟨rfl, homF', outL', hp', hgE', hr',
+                                                    refine Or.inr ⟨rfl, homF', outL', hp', hgE',
+                                                      hr',
                                                       hc', hs', hml', ?_, hsub950', hStepD'⟩
-                                                    refine ⟨fun _ => f64ValRat ogHi, ?_, fun k => ?_⟩
+                                                    refine ⟨fun _ => f64ValRat ogHi, ?_, fun k =>
+                                                      ?_⟩
                                                     · rw [finSum_const]
                                                       simp only [hNg0, beq_self_eq_true, ↓reduceIte]
                                                       grind
                                                     · have hlt : k.val < 1 := by
                                                         have := k.isLt
                                                         unfold UnifiedProb.effNg at this
-                                                        simp only [hNg0, beq_self_eq_true, ↓reduceIte] at this
+                                                        simp only [hNg0, beq_self_eq_true,
+                                                          ↓reduceIte] at this
                                                         exact this
                                                       have hpos : 0 < P.effNg := by
                                                         unfold UnifiedProb.effNg; simp [hNg0]
-                                                      have hk0 : k = ⟨0, hpos⟩ := Fin.ext (show k.val = 0 by omega)
+                                                      have hk0 : k = ⟨0, hpos⟩ :=
+                                                        Fin.ext (show k.val = 0 by omega)
                                                       rw [hk0]; exact hOgB hpos
-                                                · tactic => exact False.elim (not_iv_is_finite_false homF' (by assumption))
-                                          · tactic => exact False.elim (not_iv_is_finite_false hogF (by assumption))
+                                                · tactic =>
+                                                    exact False.elim
+                                                    (not_iv_is_finite_false homF' (by assumption))
+                                          · tactic =>
+                                              exact False.elim
+                                              (not_iv_is_finite_false hogF (by assumption))
                                   · have hmlExp := (hProbEq outL ml).mp hml
                                     sym =>
                                       fsteps_nogrp
@@ -1070,15 +1128,20 @@ public theorem bwen_dual_lower_comp_wp (Γ : Env)
                                         sym =>
                                           fsteps_nogrp
                                           · tactic =>
-                                              let outF : BwenCertOutStruct := { outL with D_lo := dLo }
+                                              let outF : BwenCertOutStruct :=
+                                                { outL with D_lo := dLo }
                                               refine hQp.unbox outF _ hp hgE hr hcert hs
                                                 ((hProbEq outF _).mpr ?_) hdF ?_ hDualLo hDualHi
                                               · dsimp only [outF]; framecalc
                                               · rcases hCex with ⟨C, hCSum, hCBd⟩
                                                 exact ⟨C, by dsimp only [outF]; grind, hCBd⟩
-                                          · tactic => exact False.elim (not_iv_is_finite_false hdF (by assumption))
-                              · tactic => exact False.elim (not_iv_is_finite_false htauF (by assumption))
-                              · tactic => exact False.elim (not_iv_is_finite_false hdfF (by assumption))
+                                          · tactic =>
+                                              exact False.elim
+                                              (not_iv_is_finite_false hdF (by assumption))
+                              · tactic =>
+                                  exact False.elim (not_iv_is_finite_false htauF (by assumption))
+                              · tactic =>
+                                  exact False.elim (not_iv_is_finite_false hdfF (by assumption))
 
 #assert_std3 bwen_group_conj_hi_comp_wp
 #assert_std3 bwen_dual_lower_comp_wp

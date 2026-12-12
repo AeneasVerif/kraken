@@ -147,8 +147,10 @@ private theorem halfConjExact_lipschitz {c1 c2 ρ a b M_β : Rat}
 
 private theorem halfConj_endpoint_ub {barC rhoJ xBit : BitVec 64} {M_c M_β M_ρ : Rat}
     (hMc0 : 0 ≤ M_c) (hMcBd : M_c ≤ pow2Z 650) (hbarBd : (f64ValRat barC).abs ≤ M_c)
-    (hMβ0 : 0 ≤ M_β) (hMβBd : M_β ≤ pow2Z 200) (hx0 : 0 ≤ f64ValRat xBit) (hxM : f64ValRat xBit ≤ M_β)
-    (hMρ0 : 0 ≤ M_ρ) (hMρBd : M_ρ ≤ pow2Z 200) (hrho0 : 0 ≤ f64ValRat rhoJ) (hrhoM : f64ValRat rhoJ ≤ M_ρ) :
+    (hMβ0 : 0 ≤ M_β) (hMβBd : M_β ≤ pow2Z 200) (hx0 : 0 ≤ f64ValRat xBit) (hxM : f64ValRat xBit ≤
+      M_β)
+    (hMρ0 : 0 ≤ M_ρ) (hMρBd : M_ρ ≤ pow2Z 200) (hrho0 : 0 ≤
+      f64ValRat rhoJ) (hrhoM : f64ValRat rhoJ ≤ M_ρ) :
     (f64ValRat barC * f64ValRat xBit).abs ≤ pow2Z 950 ∧
     (f64ValRat xBit * f64ValRat xBit).abs ≤ pow2Z 950 ∧
     (∀ linHi : BitVec 64,
@@ -266,7 +268,8 @@ private theorem halfConj_endpoint_ub {barC rhoJ xBit : BitVec 64} {M_c M_β M_ρ
   have hsubAbs : (f64ValRat linHi - f64ValRat qLo).abs ≤
       2 * (M_β * M_c + M_ρ * ratSq M_β) + 16 * (M_ρ + 1) * eta64 := by
     have htri := rat_abs_add_le (f64ValRat linHi) (-f64ValRat qLo)
-    rw [rat_abs_neg, show f64ValRat linHi + -f64ValRat qLo = f64ValRat linHi - f64ValRat qLo by grind] at htri
+    rw [rat_abs_neg, show f64ValRat linHi + -f64ValRat qLo =
+      f64ValRat linHi - f64ValRat qLo by grind] at htri
     have := Rat.mul_nonneg hMρ0 (Rat.le_of_lt eta64_pos); have := eta64_pos; grind
   have hsub950 : (f64ValRat linHi - f64ValRat qLo).abs ≤ pow2Z 950 := by
     have h600 : pow2Z 600 ≤ pow2Z 850 := pow2Z_le_of_le (by omega)
@@ -389,7 +392,8 @@ private theorem halfConj_interior_ub {barC rhoJ a b raLo rbHi : BitVec 64} {M_c 
     rw [rat_abs_le_iff]; grind
   have hbarSqBound : ratSq (f64ValRat barC) ≤
       4 * ratSq (f64ValRat rhoJ) * ratSq M_β + 32 * ratSq eta64 := by
-    have h1 := rat_sq_le_sq_of_abs_le (a := f64ValRat barC) (b := 2 * (f64ValRat rhoJ * M_β) + 4 * eta64)
+    have h1 :=
+      rat_sq_le_sq_of_abs_le (a := f64ValRat barC) (b := 2 * (f64ValRat rhoJ * M_β) + 4 * eta64)
       (by rw [rat_abs_eq (2 * (f64ValRat rhoJ * M_β) + 4 * eta64),
             ite_eq_left (by have := Rat.mul_nonneg (Rat.le_of_lt hrhoPos) hMβ0
                             have := eta64_pos; grind)]
@@ -400,20 +404,25 @@ private theorem halfConj_interior_ub {barC rhoJ a b raLo rbHi : BitVec 64} {M_c 
     have h4 : ratSq (4 * eta64) = 16 * ratSq eta64 := by unfold ratSq; grind
     have h5 : 2 * ratSq (2 * (f64ValRat rhoJ * M_β)) = 8 * ratSq (f64ValRat rhoJ) * ratSq M_β := by
       rw [h3]; grind
-    -- Wait: `2 * 4 = 8`, NOT `4`! Use `ratSq (a + b) ≤ 2 a^2 + 2 b^2` => `8 * rho^2 * M_β^2 + 32 * eta64^2`!
-    -- Even better: `hbarAbs` is actually `≤ (5/4) * (rhoJ * M_β) + 4 * eta64`, so `2 * (25/16) = 25/8 ≤ 4`!!
+    -- Wait: `2 * 4 = 8`, NOT `4`! Use `ratSq (a + b) ≤ 2 a^2 + 2 b^2` => `8 * rho^2 * M_β^2 + 32 *
+    -- eta64^2`!
+    -- Even better: `hbarAbs` is actually `≤ (5/4) * (rhoJ * M_β) + 4 * eta64`, so `2 * (25/16) =
+    -- 25/8 ≤ 4`!!
     have hbarAbsTight : (f64ValRat barC).abs ≤ (5 / 4) * (f64ValRat rhoJ * M_β) + 4 * eta64 := by
       have hm1 := Rat.mul_le_mul_of_nonneg_right hu4 hrbNN
       have hm2 := Rat.mul_le_mul_of_nonneg_right hu4 hraNN
       have hm3 := Rat.mul_le_mul_of_nonneg_left hbM (Rat.le_of_lt hrhoPos)
       rw [rat_abs_le_iff]; grind
-    have h1' := rat_sq_le_sq_of_abs_le (a := f64ValRat barC) (b := (5 / 4) * (f64ValRat rhoJ * M_β) + 4 * eta64)
+    have h1' :=
+      rat_sq_le_sq_of_abs_le (a := f64ValRat barC) (b :=
+      (5 / 4) * (f64ValRat rhoJ * M_β) + 4 * eta64)
       (by rw [rat_abs_eq ((5 / 4) * (f64ValRat rhoJ * M_β) + 4 * eta64),
             ite_eq_left (by have := Rat.mul_nonneg (Rat.le_of_lt hrhoPos) hMβ0
                             have := eta64_pos; grind)]
           exact hbarAbsTight)
     have h2' := rat_sq_add_le_two_mul ((5 / 4) * (f64ValRat rhoJ * M_β)) (4 * eta64)
-    have h3' : ratSq ((5 / 4) * (f64ValRat rhoJ * M_β)) = (25 / 16) * (ratSq (f64ValRat rhoJ) * ratSq M_β) := by
+    have h3' : ratSq ((5 / 4) * (f64ValRat rhoJ * M_β)) =
+      (25 / 16) * (ratSq (f64ValRat rhoJ) * ratSq M_β) := by
       unfold ratSq; grind
     have hnn := Rat.mul_nonneg (ratSq_nonneg (f64ValRat rhoJ)) (ratSq_nonneg M_β)
     grind
@@ -486,7 +495,8 @@ private theorem halfConj_interior_ub {barC rhoJ a b raLo rbHi : BitVec 64} {M_c 
   have hInvDiv : f64ValRat sqHi / f64ValRat twoRhoLo ≤
       (1 + 16 * u64) * (ratSq (f64ValRat barC) / (2 * f64ValRat rhoJ)) + 4 * pow2Z (-870) := by
     have h1 : f64ValRat sqHi / f64ValRat twoRhoLo ≤
-        ((1 + 4 * u64) * ratSq (f64ValRat barC)) / f64ValRat twoRhoLo + 4 * eta64 / f64ValRat twoRhoLo := by
+        ((1 + 4 * u64) * ratSq (f64ValRat barC)) / f64ValRat twoRhoLo +
+          4 * eta64 / f64ValRat twoRhoLo := by
       have hsplit : ((1 + 4 * u64) * ratSq (f64ValRat barC) + 4 * eta64) / f64ValRat twoRhoLo =
           ((1 + 4 * u64) * ratSq (f64ValRat barC)) / f64ValRat twoRhoLo +
           4 * eta64 / f64ValRat twoRhoLo := by
@@ -527,7 +537,8 @@ private theorem halfConj_interior_ub {barC rhoJ a b raLo rbHi : BitVec 64} {M_c 
           show (601 : Int) = 600 + 1 by omega, pow2Z_add_one]; grind
     have hle := pow2Z_le_of_le (show (604 : Int) ≤ 950 by omega)
     have := pow2Z_pos 600; grind
-  -- Sliver lemma: `barC^2 / (2*rho) - halfConjExact barC rho a b ≤ u64 * M_ρ * M_β^2 + pow2Z (-870)`
+  -- Sliver lemma: `barC^2 / (2*rho) - halfConjExact barC rho a b ≤ u64 * M_ρ * M_β^2 + pow2Z
+  -- (-870)`
   have hSliver : ratSq (f64ValRat barC) / (2 * f64ValRat rhoJ) ≤
       halfConjExact (f64ValRat barC) (f64ValRat rhoJ) (f64ValRat a) (f64ValRat b) +
       u64 * (M_ρ * ratSq M_β) + pow2Z (-870) := by
@@ -606,14 +617,17 @@ private theorem halfConj_interior_ub {barC rhoJ a b raLo rbHi : BitVec 64} {M_c 
   have h16u : 1 + 16 * u64 ≤ 2 := by grind
   have hm4 := Rat.mul_le_mul_of_nonneg_right h16u hQNN
   have h4uP : 4 * u64 * (4 * pow2Z (-870)) ≤ pow2Z (-870) := by
-    have h := Rat.mul_le_mul_of_nonneg_right hu4 (by have := pow2Z_pos (-870); grind : 0 ≤ 4 * pow2Z (-870))
+    have h :=
+      Rat.mul_le_mul_of_nonneg_right hu4 (by have := pow2Z_pos (-870); grind : 0 ≤ 4 * pow2Z (-870))
     have heq : 4 * u64 * (4 * pow2Z (-870)) = (4 * u64) * (4 * pow2Z (-870)) := by grind
     have := pow2Z_pos (-870); grind
   have h16uP : 16 * u64 * pow2Z (-870) ≤ pow2Z (-870) := by
-    have := Rat.mul_le_mul_of_nonneg_right (by grind : 16 * u64 ≤ 1) (Rat.le_of_lt (pow2Z_pos (-870)))
+    have :=
+      Rat.mul_le_mul_of_nonneg_right (by grind : 16 * u64 ≤ 1) (Rat.le_of_lt (pow2Z_pos (-870)))
     grind
   have h8uP : 8 * u64 * pow2Z (-870) ≤ pow2Z (-870) := by
-    have := Rat.mul_le_mul_of_nonneg_right (by grind : 8 * u64 ≤ 1) (Rat.le_of_lt (pow2Z_pos (-870)))
+    have :=
+      Rat.mul_le_mul_of_nonneg_right (by grind : 8 * u64 ≤ 1) (Rat.le_of_lt (pow2Z_pos (-870)))
     grind
   have h1NN := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMβ0 hMc0)
   have h2NN := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMρ0 (ratSq_nonneg M_β))
@@ -667,7 +681,8 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
   have hrhoGe0 : fcmpLeaf .ge .d rhoJ 0#64 = true := (fcmpLeaf_ge_zero_iff hrhoF).mpr hrho0
   have haGe0 : fcmpLeaf .ge .d a 0#64 = true := (fcmpLeaf_ge_zero_iff haF).mpr ha0
   have habLe : fcmpLeaf .le .d a b = true := (fcmpLeaf_eq_rat_le haF hbF).mpr hab
-  have hbNotNan : ¬((9218868437227405312 : BitVec 64).toNat < (b &&& 9223372036854775807).toNat) := by
+  have hbNotNan : ¬((9218868437227405312 : BitVec 64).toNat <
+    (b &&& 9223372036854775807).toNat) := by
     intro hlt
     have hnan := (f64IsNaN_iff b).mpr (by rw [BitVec.lt_def]; exact hlt)
     have hnot := isFloatNaN_of_f64IsFinite_true hbF; rw [hnan] at hnot; cases hnot
@@ -706,15 +721,18 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
               tactic =>
                 refine hQp.unbox r ⟨hrF, fun x hax hxb => ?_, ?_⟩
                 · rw [hrho0']; have := Rat.mul_le_mul_of_nonneg_left hxb hbarNN; grind
-                · have hex : halfConjExact (f64ValRat barC) (f64ValRat rhoJ) (f64ValRat a) (f64ValRat b) =
+                · have hex : halfConjExact (f64ValRat barC) (f64ValRat rhoJ) (f64ValRat a)
+                    (f64ValRat b) =
                       f64ValRat barC * f64ValRat b := by
                     unfold halfConjExact; simp [hrho0', hbarNN]
                   have hcbM : (f64ValRat barC * f64ValRat b).abs ≤ M_β * M_c := by
                     rw [rat_abs_mul, rat_abs_eq (f64ValRat b), ite_eq_left (by grind)]
                     have hm := rat_mul_le_mul (rat_abs_nonneg _) (by grind) hbarBd hbM; grind
-                  have hm := Rat.mul_le_mul_of_nonneg_left hcbM (by have := u64_pos; grind : 0 ≤ 4 * u64)
+                  have hm :=
+                    Rat.mul_le_mul_of_nonneg_left hcbM (by have := u64_pos; grind : 0 ≤ 4 * u64)
                   have h1 := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMβ0 hMc0)
-                  have h2 := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMρ0 (ratSq_nonneg M_β))
+                  have h2 :=
+                    Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMρ0 (ratSq_nonneg M_β))
                   have h3 := Rat.mul_nonneg (by grind : 0 ≤ M_β + M_ρ + 1) (Rat.le_of_lt eta64_pos)
                   have h4 := pow2Z_pos (-870); have := eta64_pos
                   have hdist : 64 * u64 * (M_β * M_c + M_ρ * ratSq M_β) =
@@ -736,7 +754,8 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
             refine hQp.unbox 0#64 ⟨f64IsFinite_zero, fun x hax _ => ?_, ?_⟩
             · rw [hrho0', f64ValRat_zero]; have := Rat.mul_le_mul_of_nonneg_left (by grind : 0 ≤ x)
                 (by grind : 0 ≤ -f64ValRat barC); grind
-            · have h0 : halfConjExact (f64ValRat barC) (f64ValRat rhoJ) (f64ValRat a) (f64ValRat b) = 0 := by
+            · have h0 : halfConjExact (f64ValRat barC) (f64ValRat rhoJ) (f64ValRat a)
+                (f64ValRat b) = 0 := by
                 unfold halfConjExact; rw [hrho0', ha0']; simp only [Rat.lt_irrefl, ↓reduceIte]
                 by_cases h0' : 0 ≤ f64ValRat barC
                 · have : f64ValRat barC = 0 := by grind
@@ -762,17 +781,22 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
               fsteps
               tactic =>
                 refine hQp.unbox r ⟨hrF, fun x hax _ => ?_, ?_⟩
-                · rw [hrho0']; have := Rat.mul_le_mul_of_nonneg_left hax (by grind : 0 ≤ -f64ValRat barC)
+                · rw [hrho0']
+                  have := Rat.mul_le_mul_of_nonneg_left hax (by grind : 0 ≤ -f64ValRat barC)
                   grind
-                · have hex : halfConjExact (f64ValRat barC) (f64ValRat rhoJ) (f64ValRat a) (f64ValRat b) =
+                · have hex : halfConjExact (f64ValRat barC) (f64ValRat rhoJ) (f64ValRat a)
+                    (f64ValRat b) =
                       f64ValRat barC * f64ValRat a := by
                     unfold halfConjExact; simp [hrho0', show ¬(0 ≤ f64ValRat barC) by grind]
                   have hcaM : (f64ValRat barC * f64ValRat a).abs ≤ M_β * M_c := by
                     rw [rat_abs_mul, rat_abs_eq (f64ValRat a), ite_eq_left ha0]
-                    have hm := rat_mul_le_mul (rat_abs_nonneg _) ha0 hbarBd (Rat.le_trans hab hbM); grind
-                  have hm := Rat.mul_le_mul_of_nonneg_left hcaM (by have := u64_pos; grind : 0 ≤ 4 * u64)
+                    have hm := rat_mul_le_mul (rat_abs_nonneg _) ha0 hbarBd (Rat.le_trans hab hbM)
+                    grind
+                  have hm :=
+                    Rat.mul_le_mul_of_nonneg_left hcaM (by have := u64_pos; grind : 0 ≤ 4 * u64)
                   have h1 := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMβ0 hMc0)
-                  have h2 := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMρ0 (ratSq_nonneg M_β))
+                  have h2 :=
+                    Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMρ0 (ratSq_nonneg M_β))
                   have h3 := Rat.mul_nonneg (by grind : 0 ≤ M_β + M_ρ + 1) (Rat.le_of_lt eta64_pos)
                   have h4 := pow2Z_pos (-870); have := eta64_pos
                   have hdist : 64 * u64 * (M_β * M_c + M_ρ * ratSq M_β) =
@@ -800,7 +824,8 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
               · exact hlo
             have hraAbs : (f64ValRat rhoJ * f64ValRat a).abs ≤ pow2Z 950 := by
               rw [rat_abs_eq, ite_eq_left (Rat.mul_nonneg hrho0 ha0)]
-              have hm := rat_mul_le_mul hrho0 ha0 (Rat.le_trans hrhoM hMρBd) (Rat.le_trans (by grind) hMβBd)
+              have hm :=
+                rat_mul_le_mul hrho0 ha0 (Rat.le_trans hrhoM hMρBd) (Rat.le_trans (by grind) hMβBd)
               rw [← pow2Z_add] at hm; exact Rat.le_trans hm (pow2Z_le_of_le (by omega))
             refine head_wp_call (vs := (rhoJ, a, ())) rfl
               (hMulLo (rhoJ, a, ()) mem _ X ⟨hrhoF, haF, hraAbs, fun raLo hraF hraGe hraLe => ?_⟩)
@@ -825,7 +850,8 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                         sym =>
                           ftactic =>
                             refine head_wp_call (vs := (0x4000000000000000#64, rhoJ, ())) rfl
-                              (hMulLo (0x4000000000000000#64, rhoJ, ()) mem _ X ⟨f64IsFinite_two, hrhoF,
+                              (hMulLo (0x4000000000000000#64, rhoJ, ()) mem _ X ⟨f64IsFinite_two,
+                                hrhoF,
                                 by rw [f64ValRat_two]; exact hInt.1,
                                 fun twoRhoLo h2rF h2rGe h2rLe => ?_⟩)
                             rw [f64ValRat_two] at h2rGe h2rLe
@@ -844,7 +870,8 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                                       sym =>
                                         ftactic =>
                                           refine head_wp_call (vs := (sqHi, twoRhoLo, ())) rfl
-                                            (hDivHi (sqHi, twoRhoLo, ()) mem _ X ⟨hsqF, h2rF, by grind, hdiv950,
+                                            (hDivHi (sqHi, twoRhoLo, ()) mem _ X ⟨hsqF, h2rF,
+                                              by grind, hdiv950,
                                               fun r hrF hrGe hrLe => ?_⟩)
                                           have hrUb := hStepDiv r hrGe hrLe
                                           sym =>
@@ -852,20 +879,25 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                                             tactic =>
                                               refine hQp.unbox r ⟨hrF, fun x hax _ => ?_, hrUb⟩
                                               have h1 := halfConj_fenchel_ineq_quad
-                                                (c := f64ValRat barC) (bar_c := f64ValRat barC) (x := x)
+                                                (c := f64ValRat barC) (bar_c :=
+                                                  f64ValRat barC) (x := x)
                                                 hrhoPos Rat.le_refl (Rat.le_trans ha0 hax)
                                               have hinv := rat_one_div_le_one_div h2rPos h2rLe
                                               have h2 := Rat.mul_le_mul_of_nonneg_left hinv
                                                 (ratSq_nonneg (f64ValRat barC))
                                               have h3 := Rat.mul_le_mul_of_nonneg_right
-                                                (show ratSq (f64ValRat barC) ≤ f64ValRat sqHi from hsqGe)
+                                                (show ratSq (f64ValRat barC) ≤
+                                                  f64ValRat sqHi from hsqGe)
                                                 (rat_div_nonneg (a := 1) (by decide) h2rPos)
                                               grind
                                   · tactic =>
                                       have hgt := (fcmpLeaf_gt_zero_iff h2rF).mpr h2rPos
-                                      have hfl : fcmpLeaf .gt .d twoRhoLo 0#64 = false := by assumption
+                                      have hfl : fcmpLeaf .gt .d twoRhoLo 0#64 = false := by
+                                        assumption
                                       rw [hgt] at hfl; cases hfl
-                                  · tactic => exact False.elim (not_iv_is_finite_false h2rF (by assumption))⟩
+                                  · tactic =>
+                                      exact False.elim
+                                      (not_iv_is_finite_false h2rF (by assumption))⟩
                       clear hJ
                       sym =>
                         fsteps_nogrp
@@ -874,9 +906,11 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                               rw [rat_abs_eq, ite_eq_left (Rat.mul_nonneg hrho0 (by grind))]
                               have hm := rat_mul_le_mul hrho0 (by grind) (Rat.le_trans hrhoM hMρBd)
                                 (Rat.le_trans hbM hMβBd)
-                              rw [← pow2Z_add] at hm; exact Rat.le_trans hm (pow2Z_le_of_le (by omega))
+                              rw [← pow2Z_add] at hm
+                              exact Rat.le_trans hm (pow2Z_le_of_le (by omega))
                             refine head_wp_call (vs := (rhoJ, b, ())) rfl
-                              (hMulHi (rhoJ, b, ()) mem _ X ⟨hrhoF, hbF, hrbAbs, fun rbHi hrbF hrbGe hrbLe => ?_⟩)
+                              (hMulHi (rhoJ, b, ()) mem _ X ⟨hrhoF, hbF, hrbAbs,
+                                fun rbHi hrbF hrbGe hrbLe => ?_⟩)
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
@@ -885,12 +919,15 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                                   have hEp := halfConj_endpoint_ub hMc0 hMcBd hbarBd hMβ0 hMβBd
                                     (by grind) hbM hMρ0 hMρBd hrho0 hrhoM
                                   refine head_wp_call (vs := (barC, b, ())) rfl
-                                    (hMulHi (barC, b, ()) mem _ X ⟨hbarF, hbF, hEp.1, fun linHi hlinF hlinGe hlinLe => ?_⟩)
+                                    (hMulHi (barC, b, ()) mem _ X ⟨hbarF, hbF, hEp.1,
+                                      fun linHi hlinF hlinGe hlinLe => ?_⟩)
                                   sym =>
                                     ftactic =>
                                       refine head_wp_call (vs := (b, b, ())) rfl
-                                        (hMulLo (b, b, ()) mem _ X ⟨hbF, hbF, hEp.2.1, fun bbLo hbbF hbbGe hbbLe => ?_⟩)
-                                      obtain ⟨hrbb950, hStepRbb⟩ := hEp.2.2 linHi hlinGe hlinLe bbLo hbbGe hbbLe
+                                        (hMulLo (b, b, ()) mem _ X ⟨hbF, hbF, hEp.2.1,
+                                          fun bbLo hbbF hbbGe hbbLe => ?_⟩)
+                                      obtain ⟨hrbb950, hStepRbb⟩ :=
+                                        hEp.2.2 linHi hlinGe hlinLe bbLo hbbGe hbbLe
                                       sym =>
                                         ftactic =>
                                           refine head_wp_call (vs := (rhoJ, bbLo, ())) rfl
@@ -899,8 +936,10 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                                           obtain ⟨hq950, hStepQ⟩ := hStepRbb rbbLo hrbbGe hrbbLe
                                           sym =>
                                             ftactic =>
-                                              refine head_wp_call (vs := (0x3FE0000000000000#64, rbbLo, ())) rfl
-                                                (hMulLo (0x3FE0000000000000#64, rbbLo, ()) mem _ X ⟨f64IsFinite_half, hrbbF,
+                                              refine head_wp_call (vs :=
+                                                (0x3FE0000000000000#64, rbbLo, ())) rfl
+                                                (hMulLo (0x3FE0000000000000#64, rbbLo,
+                                                  ()) mem _ X ⟨f64IsFinite_half, hrbbF,
                                                   by rw [f64ValRat_half]; exact hq950,
                                                   fun qLo hqF hqGe hqLe => ?_⟩)
                                               rw [f64ValRat_half] at hqGe hqLe
@@ -908,23 +947,31 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                                               sym =>
                                                 ftactic =>
                                                   refine head_wp_call (vs := (linHi, qLo, ())) rfl
-                                                    (hSubHi (linHi, qLo, ()) mem _ X ⟨hlinF, hqF, hsub950,
+                                                    (hSubHi (linHi, qLo, ()) mem _ X ⟨hlinF, hqF,
+                                                      hsub950,
                                                       fun r hrF hrGe hrLe => ?_⟩)
                                                   have hrUb := hStepR r hrGe hrLe
                                                   sym =>
                                                     fsteps
                                                     tactic =>
-                                                      refine hQp.unbox r ⟨hrF, fun x hax hxb => ?_, ?_⟩
+                                                      refine hQp.unbox r ⟨hrF, fun x hax hxb =>
+                                                        ?_, ?_⟩
                                                       · have h1 := halfConj_fenchel_ineq_hi
-                                                          (c := f64ValRat barC) (bar_c := f64ValRat barC)
-                                                          hrho0 Rat.le_refl (Rat.le_trans ha0 hax) hxb
+                                                          (c := f64ValRat barC) (bar_c :=
+                                                            f64ValRat barC)
+                                                          hrho0 Rat.le_refl (Rat.le_trans ha0 hax)
+                                                            hxb
                                                           (Rat.le_trans hrbGe hrbLeBar)
                                                         have hqBd : f64ValRat qLo ≤
-                                                            (f64ValRat rhoJ / 2) * ratSq (f64ValRat b) := by
-                                                          have hm1 := Rat.mul_le_mul_of_nonneg_left hbbLe hrho0
+                                                            (f64ValRat rhoJ / 2) *
+                                                              ratSq (f64ValRat b) := by
+                                                          have hm1 :=
+                                                            Rat.mul_le_mul_of_nonneg_left hbbLe
+                                                            hrho0
                                                           unfold ratSq; grind
                                                         grind
-                                                      · rw [halfConjExact_eq_hi hrhoPos hab (Rat.le_trans hrbGe hrbLeBar)]
+                                                      · rw [halfConjExact_eq_hi hrhoPos hab
+                                                          (Rat.le_trans hrbGe hrbLeBar)]
                                                         exact hrUb
                               · tactic =>
                                   have hlt : f64ValRat barC < f64ValRat rbHi := by
@@ -934,7 +981,8 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                                       have h2 : fcmpLeaf .ge .d barC rbHi = false := by assumption
                                       rw [h1] at h2; cases h2
                                   exact hJquad.unbox ⟨rbHi, hrbGe, hrbLe, hlt⟩
-                              · tactic => exact False.elim (not_iv_is_finite_false hrbF (by assumption))
+                              · tactic =>
+                                  exact False.elim (not_iv_is_finite_false hrbF (by assumption))
                         · tactic => exact False.elim (not_iv_is_finite_false hbF (by assumption))⟩
                 clear hJ
                 sym =>
@@ -950,7 +998,8 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                           hrho0 Rat.le_refl Rat.le_refl (by rw [ha0'] at hax; exact hax)
                           (by have := Rat.le_trans hbarLeRa hraLe; rw [ha0'] at this; grind)
                         rw [f64ValRat_zero]; unfold ratSq at h1 ⊢; grind
-                      · rw [f64ValRat_zero, halfConjExact_eq_lo hrhoPos hab (Rat.le_trans hbarLeRa hraLe), ha0',
+                      · rw [f64ValRat_zero,
+                          halfConjExact_eq_lo hrhoPos hab (Rat.le_trans hbarLeRa hraLe), ha0',
                           show ratSq (0 : Rat) = 0 by unfold ratSq; grind]; grind
                   · -- `bar_c <= ra_lo` & `a > 0`: `lin_hi - quad_lo`
                     ftactic =>
@@ -959,11 +1008,13 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                       have hEp := halfConj_endpoint_ub hMc0 hMcBd hbarBd hMβ0 hMβBd
                         ha0 (by grind) hMρ0 hMρBd hrho0 hrhoM
                       refine head_wp_call (vs := (barC, a, ())) rfl
-                        (hMulHi (barC, a, ()) mem _ X ⟨hbarF, haF, hEp.1, fun linHi hlinF hlinGe hlinLe => ?_⟩)
+                        (hMulHi (barC, a, ()) mem _ X ⟨hbarF, haF, hEp.1,
+                          fun linHi hlinF hlinGe hlinLe => ?_⟩)
                       sym =>
                         ftactic =>
                           refine head_wp_call (vs := (a, a, ())) rfl
-                            (hMulLo (a, a, ()) mem _ X ⟨haF, haF, hEp.2.1, fun aaLo haaF haaGe haaLe => ?_⟩)
+                            (hMulLo (a, a, ()) mem _ X ⟨haF, haF, hEp.2.1,
+                              fun aaLo haaF haaGe haaLe => ?_⟩)
                           obtain ⟨hraa950, hStepRaa⟩ := hEp.2.2 linHi hlinGe hlinLe aaLo haaGe haaLe
                           sym =>
                             ftactic =>
@@ -974,7 +1025,8 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                               sym =>
                                 ftactic =>
                                   refine head_wp_call (vs := (0x3FE0000000000000#64, raaLo, ())) rfl
-                                    (hMulLo (0x3FE0000000000000#64, raaLo, ()) mem _ X ⟨f64IsFinite_half, hraaF,
+                                    (hMulLo (0x3FE0000000000000#64, raaLo,
+                                      ()) mem _ X ⟨f64IsFinite_half, hraaF,
                                       by rw [f64ValRat_half]; exact hq950,
                                       fun qLo hqF hqGe hqLe => ?_⟩)
                                   rw [f64ValRat_half] at hqGe hqLe
@@ -989,14 +1041,16 @@ public theorem bwen_half_conj_hi_comp_wp (Γ : Env)
                                         fsteps
                                         tactic =>
                                           refine hQp.unbox r ⟨hrF, fun x hax _ => ?_, ?_⟩
-                                          · have h1 := halfConj_fenchel_ineq_lo hrho0 Rat.le_refl ha0 hax
+                                          · have h1 :=
+                                              halfConj_fenchel_ineq_lo hrho0 Rat.le_refl ha0 hax
                                               (Rat.le_trans hbarLeRa hraLe)
                                             have hqBd : f64ValRat qLo ≤
                                                 (f64ValRat rhoJ / 2) * ratSq (f64ValRat a) := by
                                               have hm1 := Rat.mul_le_mul_of_nonneg_left haaLe hrho0
                                               unfold ratSq; grind
                                             grind
-                                          · rw [halfConjExact_eq_lo hrhoPos hab (Rat.le_trans hbarLeRa hraLe)]
+                                          · rw [halfConjExact_eq_lo hrhoPos hab
+                                              (Rat.le_trans hbarLeRa hraLe)]
                                             exact hrUb
                   · tactic =>
                       have hgt : f64ValRat raLo < f64ValRat barC := by
@@ -1033,17 +1087,21 @@ private theorem regime_M_dual_v_le_644 {n p : Nat} {B : BwenProblem n p} (R : Bw
   have hMrHat422 : R.M_rHat ≤ pow2Z 422 := by
     have hpu : 12 * (p : Rat) * u64 ≤ 1 / 2 := by
       have hm := Rat.mul_le_mul_of_nonneg_right hp20 (Rat.le_of_lt u64_pos)
-      have hpow : pow2Z ((20 : Nat) : Int) * u64 = pow2Z (-33) := by unfold u64; rw [← pow2Z_add]; rfl
+      have hpow : pow2Z ((20 : Nat) : Int) * u64 = pow2Z (-33) := by
+        unfold u64; rw [← pow2Z_add]; rfl
       have h29 : 16 * pow2Z (-33) = pow2Z (-29) := by
-        rw [show (-29 : Int) = ((4 : Nat) : Int) + (-33) by omega, pow2Z_add, pow2Z_ofNat_eq 4]; grind
+        rw [show (-29 : Int) = ((4 : Nat) : Int) + (-33) by omega, pow2Z_add, pow2Z_ofNat_eq 4]
+        grind
       have hle := pow2Z_le_of_le (show (-29 : Int) ≤ -1 by omega); rw [pow2Z_neg_one] at hle
       have := pow2Z_pos (-33); grind
     have hm1 := Rat.mul_le_mul_of_nonneg_right hpu R.M_r_nonneg
     have hpe : 6 * (p : Rat) * eta64 ≤ pow2Z 420 := by
       have hm := Rat.mul_le_mul_of_nonneg_right hp20 (Rat.le_of_lt eta64_pos)
-      have hpow : pow2Z ((20 : Nat) : Int) * eta64 = pow2Z (-1055) := by unfold eta64; rw [← pow2Z_add]; rfl
+      have hpow : pow2Z ((20 : Nat) : Int) * eta64 = pow2Z (-1055) := by
+        unfold eta64; rw [← pow2Z_add]; rfl
       have h52 : 8 * pow2Z (-1055) = pow2Z (-1052) := by
-        rw [show (-1052 : Int) = ((3 : Nat) : Int) + (-1055) by omega, pow2Z_add, pow2Z_ofNat_eq 3]; grind
+        rw [show (-1052 : Int) = ((3 : Nat) : Int) + (-1055) by omega, pow2Z_add, pow2Z_ofNat_eq 3]
+        grind
       have hle := pow2Z_le_of_le (show (-1052 : Int) ≤ 420 by omega)
       have := pow2Z_pos (-1055); grind
     have h422 : pow2Z 422 = 2 * pow2Z 421 := pow2Z_add_one 421
@@ -1059,9 +1117,11 @@ private theorem regime_M_dual_v_le_644 {n p : Nat} {B : BwenProblem n p} (R : Bw
   have hδdv : R.δ_dual_v ≤ pow2Z 616 := by
     have hnu : 64 * (n : Rat) * u64 ≤ pow2Z (-27) := by
       have hm := Rat.mul_le_mul_of_nonneg_right hn20 (Rat.le_of_lt u64_pos)
-      have hpow : pow2Z ((20 : Nat) : Int) * u64 = pow2Z (-33) := by unfold u64; rw [← pow2Z_add]; rfl
+      have hpow : pow2Z ((20 : Nat) : Int) * u64 = pow2Z (-33) := by
+        unfold u64; rw [← pow2Z_add]; rfl
       have h27 : 64 * pow2Z (-33) = pow2Z (-27) := by
-        rw [show (-27 : Int) = ((6 : Nat) : Int) + (-33) by omega, pow2Z_add, pow2Z_ofNat_eq 6]; grind
+        rw [show (-27 : Int) = ((6 : Nat) : Int) + (-33) by omega, pow2Z_add, pow2Z_ofNat_eq 6]
+        grind
       grind
     have h1 : 64 * (n : Rat) * (n : Rat) * u64 * R.M_X * R.M_rHat ≤ pow2Z 615 := by
       have hnuNN : 0 ≤ 64 * (n : Rat) * u64 :=
@@ -1072,8 +1132,10 @@ private theorem regime_M_dual_v_le_644 {n p : Nat} {B : BwenProblem n p} (R : Bw
       have heq : 64 * (n : Rat) * (n : Rat) * u64 * R.M_X * R.M_rHat =
           (64 * (n : Rat) * u64) * R.M_dual_v := by unfold BwenBoxRegime.M_dual_v; grind
       rw [heq]; exact hm
-    have h2 : 128 * (n : Rat) * (n : Rat) * u64 * (R.M_X + R.M_rHat + 1) * pow2Z (-537) ≤ pow2Z 610 := by
-      have hnn := rat_mul_le_mul (Rat.natCast_nonneg (a := n)) (Rat.natCast_nonneg (a := n)) hn20 hn20
+    have h2 : 128 * (n : Rat) * (n : Rat) * u64 * (R.M_X + R.M_rHat + 1) * pow2Z (-537) ≤
+      pow2Z 610 := by
+      have hnn :=
+        rat_mul_le_mul (Rat.natCast_nonneg (a := n)) (Rat.natCast_nonneg (a := n)) hn20 hn20
       rw [← pow2Z_add] at hnn
       have hsum : R.M_X + R.M_rHat + 1 ≤ pow2Z 424 := by
         have h1' : R.M_X ≤ pow2Z 422 := Rat.le_trans R.hNoOverflow.1 (pow2Z_le_of_le (by omega))
@@ -1082,7 +1144,8 @@ private theorem regime_M_dual_v_le_644 {n p : Nat} {B : BwenProblem n p} (R : Bw
           rw [show (424 : Int) = 423 + 1 by omega, pow2Z_add_one,
               show (423 : Int) = 422 + 1 by omega, pow2Z_add_one]; grind
         have := pow2Z_pos 422; grind
-      have hm1 := rat_mul_le_mul (Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (Rat.natCast_nonneg (a := n)))
+      have hm1 :=
+        rat_mul_le_mul (Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (Rat.natCast_nonneg (a := n)))
         (by have := R.hMX; have := R.M_rHat_nonneg; grind) hnn hsum
       rw [← pow2Z_add] at hm1
       have hcoeff : 128 * u64 * pow2Z (-537) = pow2Z (-583) := by
@@ -1092,15 +1155,19 @@ private theorem regime_M_dual_v_le_644 {n p : Nat} {B : BwenProblem n p} (R : Bw
         Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ 128 * u64) (Rat.le_of_lt (pow2Z_pos (-537)))
       have hm2 := Rat.mul_le_mul_of_nonneg_right hm1 hcNN
       rw [hcoeff, ← pow2Z_add] at hm2
-      have hle := pow2Z_le_of_le (show ((((20 : Nat) : Int) + ((20 : Nat) : Int)) + 424) + (-583) ≤ 610 by omega)
+      have hle :=
+        pow2Z_le_of_le (show ((((20 : Nat) : Int) + ((20 : Nat) : Int)) + 424) + (-583) ≤
+        610 by omega)
       have heq : 128 * (n : Rat) * (n : Rat) * u64 * (R.M_X + R.M_rHat + 1) * pow2Z (-537) =
           ((n : Rat) * (n : Rat) * (R.M_X + R.M_rHat + 1)) * pow2Z (-583) := by rw [← hcoeff]; grind
       rw [heq]; exact Rat.le_trans hm2 hle
     have h3 : 64 * (n : Rat) * eta64 ≤ pow2Z 610 := by
       have hm := Rat.mul_le_mul_of_nonneg_right hn20 (Rat.le_of_lt eta64_pos)
-      have hpow : pow2Z ((20 : Nat) : Int) * eta64 = pow2Z (-1055) := by unfold eta64; rw [← pow2Z_add]; rfl
+      have hpow : pow2Z ((20 : Nat) : Int) * eta64 = pow2Z (-1055) := by
+        unfold eta64; rw [← pow2Z_add]; rfl
       have h49 : 64 * pow2Z (-1055) = pow2Z (-1049) := by
-        rw [show (-1049 : Int) = ((6 : Nat) : Int) + (-1055) by omega, pow2Z_add, pow2Z_ofNat_eq 6]; grind
+        rw [show (-1049 : Int) = ((6 : Nat) : Int) + (-1055) by omega, pow2Z_add, pow2Z_ofNat_eq 6]
+        grind
       have hle := pow2Z_le_of_le (show (-1049 : Int) ≤ 610 by omega); grind
     have h616 : pow2Z 616 = 2 * pow2Z 615 := pow2Z_add_one 615
     have h615 : pow2Z 615 = 32 * pow2Z 610 := by
@@ -1178,11 +1245,13 @@ private theorem coordConj_sub_to_δ_conj {n p : Nat} {B : BwenProblem n p} (R : 
   have hu4 := u64_4_le_one_div_8
   have hMdv0 := R.M_dual_v_nonneg; have hδdv0 := R.δ_dual_v_nonneg
   have hMlam0 := R.hMlam; have hMβ0 := R.hMβ; have hMρ0 := R.hMρ
-  have hvlAbs : (f64ValRat vBit - f64ValRat lamBit).abs ≤ R.M_dual_v + 2 * R.δ_dual_v + R.M_lam := by
+  have hvlAbs : (f64ValRat vBit - f64ValRat lamBit).abs ≤
+    R.M_dual_v + 2 * R.δ_dual_v + R.M_lam := by
     rw [rat_abs_le_iff] at hvAbs ⊢; grind
   have hMcNN : 0 ≤ M_c := by dsimp only [M_c]; have := eta64_pos; grind
   have hMc650 : M_c ≤ pow2Z 650 := by
-    have hlam644 : R.M_lam ≤ pow2Z 644 := Rat.le_trans R.hNoOverflow.2.2.2.1 (pow2Z_le_of_le (by omega))
+    have hlam644 : R.M_lam ≤ pow2Z 644 :=
+      Rat.le_trans R.hNoOverflow.2.2.2.1 (pow2Z_le_of_le (by omega))
     have hδ644 : R.δ_dual_v ≤ pow2Z 644 := Rat.le_trans hδdv616 (pow2Z_le_of_le (by omega))
     have he644 : 4 * eta64 ≤ pow2Z 644 := by
       have h1 : 4 * eta64 = pow2Z (-1073) := by
@@ -1208,7 +1277,8 @@ private theorem coordConj_sub_to_δ_conj {n p : Nat} {B : BwenProblem n p} (R : 
         4 * u64 * (f64ValRat vBit - f64ValRat lamBit).abs + 4 * eta64 := by
       rw [rat_abs_le_iff]; have := Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ 4 * u64)
         (rat_abs_nonneg (f64ValRat vBit - f64ValRat lamBit)); have := eta64_pos; grind
-    have hm := Rat.mul_le_mul_of_nonneg_right hu4 (rat_abs_nonneg (f64ValRat vBit - f64ValRat lamBit))
+    have hm :=
+      Rat.mul_le_mul_of_nonneg_right hu4 (rat_abs_nonneg (f64ValRat vBit - f64ValRat lamBit))
     dsimp only [M_c]; grind
   refine ⟨hbarAbs, fun r hrUb => ?_⟩
   have hLip := halfConjExact_lipschitz hρ0 ha0 hab hbM (c1 := v - lam) (c2 := f64ValRat barC)
@@ -1227,11 +1297,14 @@ private theorem coordConj_sub_to_δ_conj {n p : Nat} {B : BwenProblem n p} (R : 
     (Rat.mul_nonneg hMβ0 hδdv0)
   have hmUe := Rat.mul_le_mul_of_nonneg_right h256u (Rat.mul_nonneg hMβ0 (Rat.le_of_lt eta64_pos))
   have h1NN := Rat.mul_nonneg hMβ0 hδdv0
-  have h2NN := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMβ0 (by grind : 0 ≤ R.M_dual_v + R.M_lam))
+  have h2NN :=
+    Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMβ0 (by grind : 0 ≤
+    R.M_dual_v + R.M_lam))
   have h3NN := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.mul_nonneg hMρ0 (ratSq_nonneg R.M_β))
   have h4NN := Rat.mul_nonneg (by grind : 0 ≤ R.M_β + R.M_ρ + 1) (Rat.le_of_lt eta64_pos)
   have h5NN := pow2Z_pos (-870)
-  have hDist : R.M_β * (2 * R.δ_dual_v + 4 * u64 * (R.M_dual_v + 2 * R.δ_dual_v + R.M_lam) + 4 * eta64) =
+  have hDist : R.M_β * (2 * R.δ_dual_v + 4 * u64 * (R.M_dual_v + 2 * R.δ_dual_v + R.M_lam) +
+    4 * eta64) =
       2 * R.M_β * R.δ_dual_v + 4 * u64 * (R.M_β * (R.M_dual_v + R.M_lam)) +
       (8 * u64) * (R.M_β * R.δ_dual_v) + 4 * R.M_β * eta64 := by grind
   have hDist2 : 64 * u64 * (R.M_β * M_c) =
@@ -1289,7 +1362,8 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
   have hPp : ps.p.toNat = P.p := hVal.2.1
   have hPpMax : P.p ≤ bwenMaxDim := P.hp.2
   have hj58 : j.toNat < 2 ^ 58 := by unfold bwenMaxDim at hPpMax; omega
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hLpL, hLnL, hRhoL, hLoL, hHiL, _, _, _, hCoord, _⟩ := hVal
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hLpL, hLnL, hRhoL, hLoL, hHiL, _, _, _, hCoord,
+    _⟩ := hVal
   have hCj := hCoord jF
   rcases hCj with ⟨hlpF, hlpV, hlnF, hlnV, hrhoF, hrhoV, hloDec, hhiDec⟩
   rw [hlo jF] at hloDec; rw [hhi jF] at hhiDec
@@ -1323,7 +1397,8 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
             clear hm
             have hlpEq := getElem_eq_getD pb.lpWs 0#64 (i := j.toNat) (j := j.toNat) (by omega) rfl
             have hlnEq := getElem_eq_getD pb.lnWs 0#64 (i := j.toNat) (j := j.toNat) (by omega) rfl
-            have hrhoEq := getElem_eq_getD pb.rhoWs 0#64 (i := j.toNat) (j := j.toNat) (by omega) rfl
+            have hrhoEq :=
+              getElem_eq_getD pb.rhoWs 0#64 (i := j.toNat) (j := j.toNat) (by omega) rfl
             have hloEq := getElem_eq_getD pb.loWs 0#64 (i := j.toNat) (j := j.toNat) (by omega) rfl
             have hhiEq := getElem_eq_getD pb.hiWs 0#64 (i := j.toNat) (j := j.toNat) (by omega) rfl
             let lj : BitVec 64 := pb.loWs.getD j.toNat 0#64
@@ -1332,13 +1407,15 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                 ∀ z : Rat, 0 ≤ z → hiSat (P.hi jF) z → False := by
               intro hgeF z hz hhiS; rw [hhi jF] at hhiS; dsimp only [hiSat] at hhiS
               by_cases h0 : 0 ≤ hiVal jF
-              · have := (fcmpLeaf_ge_zero_iff hhiF).mpr (hhiV.symm ▸ h0); rw [hgeF] at this; cases this
+              · have := (fcmpLeaf_ge_zero_iff hhiF).mpr (hhiV.symm ▸ h0); rw [hgeF] at this
+                cases this
               · grind
             have hNoNeg : fcmpLeaf .le .d lj 0#64 = false →
                 ∀ y : Rat, 0 ≤ y → loSat (P.lo jF) (-y) → False := by
               intro hleF y hy hloS; rw [hlo jF] at hloS; dsimp only [loSat] at hloS
               by_cases h0 : loVal jF ≤ 0
-              · have := (fcmpLeaf_le_zero_iff hloF).mpr (hloV.symm ▸ h0); rw [hleF] at this; cases this
+              · have := (fcmpLeaf_le_zero_iff hloF).mpr (hloV.symm ▸ h0); rw [hleF] at this
+                cases this
               · grind
             have hJpos : ∀ psiPos : BitVec 64,
                 (fcmpLeaf .ge .d hjW 0#64 = true →
@@ -1367,24 +1444,32 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                       fsteps
                       · -- Dead: `iv_is_nan(psi_pos)`
                         tactic =>
-                          have hgeT : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = true := by assumption
+                          have hgeT : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 =
+                            true := by assumption
                           rw [hhiEq] at hgeT; obtain ⟨hpF, _, _⟩ := hPosBd hgeT
                           have hnan := isFloatNaN_of_f64IsFinite_true hpF
-                          have hgt : (9218868437227405312 : BitVec 64) < (psiPos &&& 9223372036854775807#64) :=
+                          have hgt : (9218868437227405312 : BitVec 64) <
+                            (psiPos &&& 9223372036854775807#64) :=
                             by rw [BitVec.lt_def]; assumption
-                          have hnan' := (f64IsNaN_iff psiPos).mpr hgt; rw [hnan] at hnan'; cases hnan'
+                          have hnan' := (f64IsNaN_iff psiPos).mpr hgt; rw [hnan] at hnan'
+                          cases hnan'
                       · -- Dead: `iv_is_nan(psi_neg)`
                         tactic =>
-                          have hleT : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = true := by assumption
+                          have hleT : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 =
+                            true := by assumption
                           rw [hloEq] at hleT; obtain ⟨hnF, _, _⟩ := hNegBd hleT
                           have hnan := isFloatNaN_of_f64IsFinite_true hnF
-                          have hgt : (9218868437227405312 : BitVec 64) < (psiNeg &&& 9223372036854775807#64) :=
+                          have hgt : (9218868437227405312 : BitVec 64) <
+                            (psiNeg &&& 9223372036854775807#64) :=
                             by rw [BitVec.lt_def]; assumption
-                          have hnan' := (f64IsNaN_iff psiNeg).mpr hgt; rw [hnan] at hnan'; cases hnan'
+                          have hnan' := (f64IsNaN_iff psiNeg).mpr hgt; rw [hnan] at hnan'
+                          cases hnan'
                       · -- `has_pos && has_neg`, `psi_pos > psi_neg` -> `psi_pos`
                         tactic =>
-                          have hgeT : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = true := by assumption
-                          have hleT : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = true := by assumption
+                          have hgeT : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 =
+                            true := by assumption
+                          have hleT : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 =
+                            true := by assumption
                           have hgtT : fcmpLeaf .gt .d psiPos psiNeg = true := by assumption
                           rw [hhiEq] at hgeT; rw [hloEq] at hleT
                           obtain ⟨hpF, hpUb, hpB⟩ := hPosBd hgeT
@@ -1393,12 +1478,15 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                           exact hFinish.unbox psiPos hpF (fun v' z hvl hvh hloS hhiS =>
                             P.coordConj_split jF v' (f64ValRat psiPos)
                               (fun z' hz' hlo' hhi' => hpB v' z' hvl hvh hz' hlo' hhi')
-                              (fun y' hy' hlo' hhi' => Rat.le_trans (hnB v' y' hvl hvh hy' hlo' hhi') hleN)
+                              (fun y' hy' hlo' hhi' =>
+                                Rat.le_trans (hnB v' y' hvl hvh hy' hlo' hhi') hleN)
                               z hloS hhiS) hpUb
                       · -- `has_pos && has_neg`, `!(psi_pos > psi_neg)` -> `psi_neg`
                         tactic =>
-                          have hgeT : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = true := by assumption
-                          have hleT : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = true := by assumption
+                          have hgeT : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 =
+                            true := by assumption
+                          have hleT : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 =
+                            true := by assumption
                           have hgtF : fcmpLeaf .gt .d psiPos psiNeg = false := by assumption
                           rw [hhiEq] at hgeT; rw [hloEq] at hleT
                           obtain ⟨hpF, _, hpB⟩ := hPosBd hgeT
@@ -1409,13 +1497,16 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                               rw [h1] at hgtF; cases hgtF
                           exact hFinish.unbox psiNeg hnF (fun v' z hvl hvh hloS hhiS =>
                             P.coordConj_split jF v' (f64ValRat psiNeg)
-                              (fun z' hz' hlo' hhi' => Rat.le_trans (hpB v' z' hvl hvh hz' hlo' hhi') hleP)
+                              (fun z' hz' hlo' hhi' =>
+                                Rat.le_trans (hpB v' z' hvl hvh hz' hlo' hhi') hleP)
                               (fun y' hy' hlo' hhi' => hnB v' y' hvl hvh hy' hlo' hhi')
                               z hloS hhiS) hnUb
                       · -- `has_pos && !has_neg` -> `psi_pos`
                         tactic =>
-                          have hgeT : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = true := by assumption
-                          have hleF : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = false := by assumption
+                          have hgeT : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 =
+                            true := by assumption
+                          have hleF : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 =
+                            false := by assumption
                           rw [hhiEq] at hgeT; rw [hloEq] at hleF
                           obtain ⟨hpF, hpUb, hpB⟩ := hPosBd hgeT
                           exact hFinish.unbox psiPos hpF (fun v' z hvl hvh hloS hhiS =>
@@ -1425,7 +1516,8 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                               z hloS hhiS) hpUb
                       · -- `!has_pos` -> `has_neg` MUST hold (`loVal ≤ hiVal < 0`) -> `psi_neg`
                         tactic =>
-                          have hgeF : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = false := by assumption
+                          have hgeF : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 =
+                            false := by assumption
                           rw [hhiEq] at hgeF
                           have hhiLt0 : hiVal jF < 0 := by
                             by_cases h : hiVal jF < 0; · exact h
@@ -1445,7 +1537,8 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                     · -- `has_neg = true`
                       fstep
                       ftactic =>
-                        have hleT : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = true := by assumption
+                        have hleT : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = true := by
+                          assumption
                         rw [hloEq] at hleT
                         have hloNP : loVal jF ≤ 0 := hloV ▸ (fcmpLeaf_le_zero_iff hloF).mp hleT
                         have hJaneg : BoxP (∀ aNeg : BitVec 64,
@@ -1455,18 +1548,23 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                             J (aNeg, ()) mem) := ⟨by
                           intro aNeg ⟨haNegF, haNegEq, haNegBd⟩
                           apply hJ (aNeg, ()) mem
-                          have hNegP := coordConj_half_to_conjCoord_neg (B := B) jF v (f64ValRat aNeg)
+                          have hNegP :=
+                            coordConj_half_to_conjCoord_neg (B := B) jF v (f64ValRat aNeg)
                             haNegEq hloNP
                           have hnvloF : f64IsFinite (vLo ^^^ 0x8000000000000000#64) = true := by
                             rwa [f64IsFinite_fneg]
-                          have hnvloV : f64ValRat (vLo ^^^ 0x8000000000000000#64) = -f64ValRat vLo :=
+                          have hnvloV : f64ValRat (vLo ^^^ 0x8000000000000000#64) =
+                            -f64ValRat vLo :=
                             f64ValRat_neg vLo
-                          have hSubPrep := coordConj_sub_to_δ_conj Reg (v := -v) (vBound := B.rho jF)
+                          have hSubPrep :=
+                            coordConj_sub_to_δ_conj Reg (v := -v) (vBound := B.rho jF)
                             (lam := B.lamNeg jF) (a := f64ValRat aNeg) (b := -loVal jF)
-                            (vBit := vLo ^^^ 0x8000000000000000#64) (lamBit := pb.lnWs.getD j.toNat 0#64)
+                            (vBit := vLo ^^^ 0x8000000000000000#64) (lamBit :=
+                              pb.lnWs.getD j.toNat 0#64)
                             (by rw [rat_abs_neg]; exact hvAbs) (by rw [hnvloV]; grind)
                             (by rw [hnvloV]; grind) (by rw [hlnV]; exact (Reg.hlamNN jF).2)
-                            (by rw [hlnV]; exact (Reg.hlam jF).2) hlnV hMdv644 hδdv616 hNegP.1 hNegP.2.1
+                            (by rw [hlnV]; exact (Reg.hlam jF).2) hlnV hMdv644 hδdv616 hNegP.1
+                              hNegP.2.1
                             (by have h1 : (loVal jF).abs ≤ Reg.M_β := (Reg.hbox jF).1
                                 rw [rat_abs_le_iff] at h1; grind) (B.hrho jF)
                           sym =>
@@ -1479,22 +1577,31 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                                   hlnEq.symm ▸ hSubPrep.1, fun barCn hbcF hbcGe hbcLe => ?_⟩)
                               rw [hlnEq] at hbcGe hbcLe
                               obtain ⟨hbcAbs, hStepR⟩ := hSubPrep.2.2.2 barCn hbcGe hbcLe
-                              have hbNegF : f64IsFinite ((pb.loWs[j.toNat]'(by omega)) ^^^ 0x8000000000000000#64) = true := by
+                              have hbNegF : f64IsFinite
+                                ((pb.loWs[j.toNat]'(by omega)) ^^^ 0x8000000000000000#64) =
+                                true := by
                                 rw [f64IsFinite_fneg, hloEq]; exact hloF
-                              have hbNegV : f64ValRat ((pb.loWs[j.toNat]'(by omega)) ^^^ 0x8000000000000000#64) = -loVal jF := by
+                              have hbNegV : f64ValRat
+                                ((pb.loWs[j.toNat]'(by omega)) ^^^ 0x8000000000000000#64) =
+                                -loVal jF := by
                                 rw [f64ValRat_neg, hloEq, hloV]
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
                                   refine head_wp_call (vs := (barCn, pb.rhoWs[j.toNat]'(by omega),
-                                    aNeg, (pb.loWs[j.toNat]'(by omega)) ^^^ 0x8000000000000000#64, ())) rfl
+                                    aNeg, (pb.loWs[j.toNat]'(by omega)) ^^^ 0x8000000000000000#64,
+                                      ())) rfl
                                     (hHalf (barCn, pb.rhoWs[j.toNat]'(by omega),
-                                    aNeg, (pb.loWs[j.toNat]'(by omega)) ^^^ 0x8000000000000000#64, ()) mem _ X
-                                      ⟨(5 / 4) * (Reg.M_dual_v + Reg.M_lam) + 3 * Reg.δ_dual_v + 4 * eta64,
+                                    aNeg, (pb.loWs[j.toNat]'(by omega)) ^^^ 0x8000000000000000#64,
+                                      ()) mem _ X
+                                      ⟨(5 / 4) * (Reg.M_dual_v + Reg.M_lam) + 3 * Reg.δ_dual_v +
+                                        4 * eta64,
                                         Reg.M_β, Reg.M_ρ, hbcF, hrhoEq.symm ▸ hrhoF,
                                       haNegF, hbNegF, hSubPrep.2.1, hSubPrep.2.2.1, hbcAbs,
-                                      Reg.hMβ, Reg.hNoOverflow.2.2.1, hNegP.1, hbNegV.symm ▸ hNegP.2.1,
-                                      by rw [hbNegV]; have h1 : (loVal jF).abs ≤ Reg.M_β := (Reg.hbox jF).1
+                                      Reg.hMβ, Reg.hNoOverflow.2.2.1, hNegP.1,
+                                        hbNegV.symm ▸ hNegP.2.1,
+                                      by rw [hbNegV]; have h1 : (loVal jF).abs ≤ Reg.M_β :=
+                                        (Reg.hbox jF).1
                                          rw [rat_abs_le_iff] at h1; grind,
                                       Reg.hMρ, Reg.hNoOverflow.2.2.2.2.1,
                                       by rw [hrhoEq, hrhoV]; exact B.hrho jF,
@@ -1508,30 +1615,41 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                                         refine ⟨hpsiF, ?_, fun v' y hvl hvh hy hloS hhiS => ?_⟩
                                         · rw [hrhoEq, hrhoV, hbNegV] at hpsiUb
                                           have hN : halfConjExact (-v - B.lamNeg jF) (B.rho jF)
-                                              (f64ValRat aNeg) (-loVal jF) ≤ B.conjCoord jF v := hNegP.2.2
+                                              (f64ValRat aNeg) (-loVal jF) ≤ B.conjCoord jF v :=
+                                                hNegP.2.2
                                           exact Rat.le_trans (hStepR psiNeg hpsiUb) (by grind)
                                         · have hle : -v' - P.lamNeg jF ≤ f64ValRat barCn := by
                                             rw [hnvloV, hlnV] at hbcGe; grind
-                                          have hhiNeg : y ≤ f64ValRat ((pb.loWs[j.toNat]'(by omega)) ^^^ 0x8000000000000000#64) := by
-                                            rw [hbNegV]; rw [hlo jF] at hloS; dsimp only [loSat] at hloS; grind
+                                          have hhiNeg : y ≤
+                                            f64ValRat
+                                            ((pb.loWs[j.toNat]'(by omega)) ^^^
+                                            0x8000000000000000#64) := by
+                                            rw [hbNegV]; rw [hlo jF] at hloS
+                                            dsimp only [loSat] at hloS; grind
                                           have h1 := hpsiSnd y (haNegBd y hy hhiS) hhiNeg
                                           rw [hrhoEq, hrhoV] at h1
                                           have hm := Rat.mul_le_mul_of_nonneg_right hle hy; grind
-                                    · tactic => exact False.elim (not_iv_is_finite_false hpsiF (by assumption))⟩
+                                    · tactic =>
+                                        exact False.elim
+                                        (not_iv_is_finite_false hpsiF (by assumption))⟩
                         clear hJ
                         sym =>
                           fsteps_nogrp
                           · tactic =>
-                              have hltT : fcmpLeaf .lt .d (pb.hiWs[j.toNat]'(by omega)) 0 = true := by assumption
-                              have hhiLt : hiVal jF < 0 := hhiV ▸ (fcmpLeaf_lt_zero_iff hhiF).mp (hhiEq ▸ hltT)
-                              exact hJaneg.unbox ((pb.hiWs[j.toNat]'(by omega)) ^^^ 0x8000000000000000#64)
+                              have hltT : fcmpLeaf .lt .d (pb.hiWs[j.toNat]'(by omega)) 0 =
+                                true := by assumption
+                              have hhiLt : hiVal jF < 0 :=
+                                hhiV ▸ (fcmpLeaf_lt_zero_iff hhiF).mp (hhiEq ▸ hltT)
+                              exact hJaneg.unbox
+                                ((pb.hiWs[j.toNat]'(by omega)) ^^^ 0x8000000000000000#64)
                                 ⟨by rw [f64IsFinite_fneg, hhiEq]; exact hhiF,
                                  by rw [f64ValRat_neg, hhiEq, hhiV, ite_eq_left hhiLt],
                                  fun y _ hhiS => by
                                    rw [f64ValRat_neg, hhiEq, hhiV]; rw [hhi jF] at hhiS
                                    dsimp only [hiSat] at hhiS; grind⟩
                           · tactic =>
-                              have hltF : fcmpLeaf .lt .d (pb.hiWs[j.toNat]'(by omega)) 0 = false := by assumption
+                              have hltF : fcmpLeaf .lt .d (pb.hiWs[j.toNat]'(by omega)) 0 =
+                                false := by assumption
                               have hhiGe : ¬(hiVal jF < 0) := fun h => by
                                 have h1 := (fcmpLeaf_lt_zero_iff hhiF).mpr (hhiV.symm ▸ h)
                                 rw [hhiEq] at hltF
@@ -1540,15 +1658,18 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                                 ⟨f64IsFinite_zero, by rw [f64ValRat_zero, ite_eq_right hhiGe],
                                  fun y hy _ => by rw [f64ValRat_zero]; exact hy⟩
                     · tactic =>
-                        have hleF : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = false := by assumption
-                        intro hleT; rw [hloEq] at hleF; dsimp only [lj] at hleT; rw [hleF] at hleT; cases hleT
+                        have hleF : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = false := by
+                          assumption
+                        intro hleT; rw [hloEq] at hleF; dsimp only [lj] at hleT; rw [hleF] at hleT
+                        cases hleT
             clear hJ
             sym =>
               fsteps_nogrp
               · -- `has_pos = true`
                 fstep
                 ftactic =>
-                  have hgeT : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = true := by assumption
+                  have hgeT : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = true := by
+                    assumption
                   rw [hhiEq] at hgeT
                   have hhiNN : 0 ≤ hiVal jF := hhiV ▸ (fcmpLeaf_ge_zero_iff hhiF).mp hgeT
                   have hJapos : BoxP (∀ aPos : BitVec 64,
@@ -1570,7 +1691,8 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                     sym =>
                       ftactic =>
                         refine head_wp_call (vs := (vHi, pb.lpWs[j.toNat]'(by omega), ())) rfl
-                          (hSubHi (vHi, pb.lpWs[j.toNat]'(by omega), ()) mem _ X ⟨hvhiF, hlpEq.symm ▸ hlpF,
+                          (hSubHi (vHi, pb.lpWs[j.toNat]'(by omega), ()) mem _ X ⟨hvhiF,
+                            hlpEq.symm ▸ hlpF,
                             hlpEq.symm ▸ hSubPrep.1, fun barCp hbcF hbcGe hbcLe => ?_⟩)
                         rw [hlpEq] at hbcGe hbcLe
                         obtain ⟨hbcAbs, hStepR⟩ := hSubPrep.2.2.2 barCp hbcGe hbcLe
@@ -1581,12 +1703,14 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                               aPos, pb.hiWs[j.toNat]'(by omega), ())) rfl
                               (hHalf (barCp, pb.rhoWs[j.toNat]'(by omega),
                               aPos, pb.hiWs[j.toNat]'(by omega), ()) mem _ X
-                                ⟨(5 / 4) * (Reg.M_dual_v + Reg.M_lam) + 3 * Reg.δ_dual_v + 4 * eta64,
+                                ⟨(5 / 4) * (Reg.M_dual_v + Reg.M_lam) + 3 * Reg.δ_dual_v +
+                                  4 * eta64,
                                   Reg.M_β, Reg.M_ρ, hbcF, hrhoEq.symm ▸ hrhoF,
                                 haPosF, hhiEq.symm ▸ hhiF, hSubPrep.2.1, hSubPrep.2.2.1, hbcAbs,
                                 Reg.hMβ, Reg.hNoOverflow.2.2.1, hPosP.1,
                                 by rw [hhiEq, hhiV]; exact hPosP.2.1,
-                                by rw [hhiEq, hhiV]; have h1 : (hiVal jF).abs ≤ Reg.M_β := (Reg.hbox jF).2
+                                by rw [hhiEq, hhiV]; have h1 : (hiVal jF).abs ≤ Reg.M_β :=
+                                  (Reg.hbox jF).2
                                    rw [rat_abs_le_iff] at h1; grind,
                                 Reg.hMρ, Reg.hNoOverflow.2.2.2.2.1,
                                 by rw [hrhoEq, hrhoV]; exact B.hrho jF,
@@ -1605,22 +1729,27 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                                   · have hle : v' - P.lamPos jF ≤ f64ValRat barCp := by
                                       rw [hlpV] at hbcGe; grind
                                     have hhiPos : z ≤ f64ValRat (pb.hiWs[j.toNat]'(by omega)) := by
-                                      rw [hhiEq, hhiV]; rw [hhi jF] at hhiS; dsimp only [hiSat] at hhiS; exact hhiS
+                                      rw [hhiEq, hhiV]; rw [hhi jF] at hhiS
+                                      dsimp only [hiSat] at hhiS; exact hhiS
                                     have h1 := hpsiSnd z (haPosBd z hz hloS) hhiPos
                                     rw [hrhoEq, hrhoV] at h1
                                     have hm := Rat.mul_le_mul_of_nonneg_right hle hz; grind
-                              · tactic => exact False.elim (not_iv_is_finite_false hpsiF (by assumption))⟩
+                              · tactic =>
+                                  exact False.elim (not_iv_is_finite_false hpsiF (by assumption))⟩
                   clear hJ
                   sym =>
                     fsteps_nogrp
                     · tactic =>
-                        have hgtT : fcmpLeaf .gt .d (pb.loWs[j.toNat]'(by omega)) 0 = true := by assumption
-                        have hloGt : 0 < loVal jF := hloV ▸ (fcmpLeaf_gt_zero_iff hloF).mp (hloEq ▸ hgtT)
+                        have hgtT : fcmpLeaf .gt .d (pb.loWs[j.toNat]'(by omega)) 0 = true := by
+                          assumption
+                        have hloGt : 0 < loVal jF :=
+                          hloV ▸ (fcmpLeaf_gt_zero_iff hloF).mp (hloEq ▸ hgtT)
                         exact hJapos.unbox (pb.loWs[j.toNat]'(by omega))
                           ⟨hloEq.symm ▸ hloF, by rw [hloEq, hloV, ite_eq_left hloGt],
                            fun z _ hloS => by rw [hloEq, hloV]; rw [hlo jF] at hloS; exact hloS⟩
                     · tactic =>
-                        have hgtF : fcmpLeaf .gt .d (pb.loWs[j.toNat]'(by omega)) 0 = false := by assumption
+                        have hgtF : fcmpLeaf .gt .d (pb.loWs[j.toNat]'(by omega)) 0 = false := by
+                          assumption
                         have hloNg : ¬(0 < loVal jF) := fun h => by
                           have h1 := (fcmpLeaf_gt_zero_iff hloF).mpr (hloV.symm ▸ h)
                           rw [hloEq] at hgtF
@@ -1629,8 +1758,10 @@ public theorem bwen_coord_conj_hi_p_comp_wp (Γ : Env)
                           ⟨f64IsFinite_zero, by rw [f64ValRat_zero, ite_eq_right hloNg],
                            fun z hz _ => by rw [f64ValRat_zero]; exact hz⟩
               · tactic =>
-                  have hgeF : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = false := by assumption
-                  intro hgeT; rw [hhiEq] at hgeF; dsimp only [hjW] at hgeT; rw [hgeF] at hgeT; cases hgeT
+                  have hgeF : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = false := by
+                    assumption
+                  intro hgeT; rw [hhiEq] at hgeF; dsimp only [hjW] at hgeT; rw [hgeF] at hgeT
+                  cases hgeT
         · tactic => exact False.elim (not_iv_is_finite_false hvhiF (by assumption))
         · tactic => exact False.elim (not_iv_is_finite_false hvloF (by assumption))
 

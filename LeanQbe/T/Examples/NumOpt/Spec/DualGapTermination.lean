@@ -31,11 +31,13 @@ acceptance (`f64_sub_hi P_hi D_lo ≤ tol`):
      exact rational AM-GM linearized form for any target `η > 0`:
      $$P(\beta) - D(\theta) \le \Big(3 + \frac{2 D_{\mathrm{box}}^2 \|X\|_F^2}{\eta}\Big)
        (P(\beta) - P(\beta^*)) + \frac{\eta}{2}
-       + \Big(1 + \frac{D_{\mathrm{box}}^2 \|X\|_F^2}{\eta}\Big) \|\theta - B.\mathrm{res}\;\beta\|_2^2.$$
+       + \Big(1 + \frac{D_{\mathrm{box}}^2 \|X\|_F^2}{\eta}\Big) \|\theta -
+       B.\mathrm{res}\;\beta\|_2^2.$$
 2. **IEEE-754 Binary64 Outward-Rounding Error & No-Overflow Primitives:**
    - Tight finiteness and `2 * u64 * |x| + 2 * eta64` step bounds for `f64NextUp`/`f64NextDn` and
      `ivNextUp`/`ivNextDn` across `|x| ≤ 2^1000`.
-   - Uniform `4 * u64 * |z| + 4 * eta64` accuracy & finiteness bounds for `f64_{add,sub,mul,div}_{lo,hi}`
+   - Uniform `4 * u64 * |z| + 4 * eta64` accuracy & finiteness bounds for
+   `f64_{add,sub,mul,div}_{lo,hi}`
      and `f64_sqrt_hi` across `|z| ≤ 2^900`.
 3. **Computable Certification Error Floors & Dual-Gap Iteration Bounds:**
    - Explicit computable rational floors `E_primal_hi`, `E_dual_lo`, `E_cert_rho`,
@@ -222,7 +224,8 @@ public theorem conjCoord_sub_stationary_le_box {βstar : RVec n}
   grind
 
 /-- Exact dual-suboptimality cancellation identity around `θ* = P.res β*`:
-`D(θ*) - D(θ) = ½‖θ - θ*‖₂² + ∑_j (conjCoord j (X_jᵀ θ) - conjCoord j (X_jᵀ θ*) - β*_j (X_jᵀ(θ - θ*)))`. -/
+`D(θ*) - D(θ) = ½‖θ - θ*‖₂² + ∑_j (conjCoord j (X_jᵀ θ) - conjCoord j (X_jᵀ θ*) - β*_j (X_jᵀ(θ -
+θ*)))`. -/
 public theorem dualObj_sub_stationary_eq (βstar : RVec n) (θ : RVec m) :
     P.dualObj (P.res βstar) - P.dualObj θ =
       (1 / 2) * normSq (vecSub θ (P.res βstar)) +
@@ -458,7 +461,8 @@ Valid with ZERO strong convexity (`ρ = 0` allowed!): for ANY global minimizer `
 $$P.\mathrm{dualGap}\;\beta\;\theta \le
   \Big(3 + \frac{2\,D_{\mathrm{box}}^2 \|X\|_F^2}{\eta}\Big)(P(\beta) - P(\beta^*))
   + \frac{\eta}{2}
-  + \Big(1 + \frac{D_{\mathrm{box}}^2 \|X\|_F^2}{\eta}\Big)\|\theta - P.\mathrm{res}\;\beta\|_2^2!$$ -/
+  + \Big(1 + \frac{D_{\mathrm{box}}^2 \|X\|_F^2}{\eta}\Big)\|\theta - P.\mathrm{res}\;\beta\|_2^2!$$
+  -/
 public theorem dualGap_le_of_primal_err_box {βstar β : RVec n}
     (hstar : P.BoxFeas βstar) (hmin : ∀ γ, P.BoxFeas γ → P.obj βstar ≤ P.obj γ)
     (hβ : P.BoxFeas β) (θ : RVec m) {η : Rat} (hη : 0 < η) :
@@ -903,7 +907,8 @@ private theorem f64NextDn_finite_of_nonneg {b : BitVec 64}
     have hpow64 : 2 ^ 64 = 2 ^ 63 + 2 ^ 63 := by omega
     have hlt63 : b.toNat < 2047 * 2 ^ 52 := by
       have := Nat.mul_le_mul_right (2 ^ 52) (show f64Exp b ≤ 2046 by omega); omega
-    have hnbLt64 : (b ^^^ 0x8000000000000000#64).toNat < 2 ^ 64 := (b ^^^ 0x8000000000000000#64).isLt
+    have hnbLt64 : (b ^^^ 0x8000000000000000#64).toNat < 2 ^ 64 :=
+      (b ^^^ 0x8000000000000000#64).isLt
     have hnbPos : 1 ≤ (b ^^^ 0x8000000000000000#64).toNat := by omega
     have hpred : ((b ^^^ 0x8000000000000000#64) - 1#64).toNat =
         (b ^^^ 0x8000000000000000#64).toNat - 1 := by
@@ -967,13 +972,15 @@ public theorem ivNextUp_sqrt_bound {x : BitVec 64}
     rw [hl] at hdiv
     have hinv : 1 / (1 - 2 * u64) ≤ 1 + 4 * u64 := by
       rw [rat_div_le_iff hdenPos]
-      have hsq : 0 ≤ 8 * u64 * u64 := Rat.mul_nonneg (by have := u64_pos; grind) (Rat.le_of_lt u64_pos)
+      have hsq : 0 ≤ 8 * u64 * u64 :=
+        Rat.mul_nonneg (by have := u64_pos; grind) (Rat.le_of_lt u64_pos)
       have hle : 2 * u64 ≤ 4 * u64 * (1 - 2 * u64) := by
         have := Rat.mul_le_mul_of_nonneg_left (by grind : (1 : Rat) / 2 ≤ 1 - 2 * u64)
           (by have := u64_pos; grind : 0 ≤ 4 * u64)
         grind
       grind
-    have hmul := Rat.mul_le_mul_of_nonneg_left hinv (by have := eta64_pos; grind : 0 ≤ B + 2 * eta64)
+    have hmul :=
+      Rat.mul_le_mul_of_nonneg_left hinv (by have := eta64_pos; grind : 0 ≤ B + 2 * eta64)
     have hr : (B + 2 * eta64) * (1 / (1 - 2 * u64)) = (B + 2 * eta64) / (1 - 2 * u64) := by grind
     have he2 : 2 * eta64 * (1 + 4 * u64) ≤ 4 * eta64 := by
       have := Rat.mul_le_mul_of_nonneg_left (by grind : 1 + 4 * u64 ≤ 2)
@@ -1016,7 +1023,8 @@ public theorem ivNextUp_sqrt_bound {x : BitVec 64}
     have hu2 : 8 * u64 * u64 ≤ 2 * u64 := by
       have := Rat.mul_le_mul_of_nonneg_right (by grind : 8 * u64 ≤ 2) (Rat.le_of_lt u64_pos); grind
     have huE : 8 * u64 * eta64 ≤ 2 * eta64 := by
-      have := Rat.mul_le_mul_of_nonneg_right (by grind : 8 * u64 ≤ 2) (Rat.le_of_lt eta64_pos); grind
+      have := Rat.mul_le_mul_of_nonneg_right (by grind : 8 * u64 ≤ 2) (Rat.le_of_lt eta64_pos)
+      grind
     have hmB := Rat.mul_le_mul_of_nonneg_right hu2 hB
     grind
   have hm := Rat.mul_le_mul_of_nonneg_left hb (by have := u64_pos; grind : 0 ≤ 1 + 2 * u64)
@@ -1093,7 +1101,8 @@ variable {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
   128 * u64 * (R.M_β * (R.M_dual_v + R.M_lam) + R.M_ρ * ratSq R.M_β) +
   128 * (R.M_β + R.M_ρ + 1) * eta64 + 128 * pow2Z (-870)
 
-/-- Computable outward-rounding overhead of `bwen_dual_lower` (`B.dualObj θ̂ - D_lo ≤ E_dual_lo`). -/
+/-- Computable outward-rounding overhead of `bwen_dual_lower` (`B.dualObj θ̂ - D_lo ≤ E_dual_lo`).
+-/
 @[expose] public def E_dual_lo : Rat :=
   128 * ((n : Rat) + 1) * u64 * R.M_dfit +
   2 * (p : Rat) * R.δ_conj +
@@ -1118,7 +1127,8 @@ variable {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
 @[expose] public def E_cert_box_base : Rat :=
   (1 + 4 * u64) * (R.E_primal_hi + R.E_dual_lo) + 4 * eta64
 
-/-- Regime B (`ρ = 0`, finite box) exact dual-gap margin `η = (tol - E_cert_box_base) / (1 + 4 u)`. -/
+/-- Regime B (`ρ = 0`, finite box) exact dual-gap margin `η = (tol - E_cert_box_base) / (1 + 4 u)`.
+-/
 @[expose] public def dualMarginBox (tol : Rat) : Rat :=
   (tol - R.E_cert_box_base) / (1 + 4 * u64)
 
@@ -1142,7 +1152,8 @@ Running `≥ bwenDualGapIterBoundBox R H0 tol` covering cycles guarantees BOTH p
   bwenCodeIterBoundRho0 R H0 (R.primalTargetBox tol)
 
 /-- Positive-ridge no-underflow guard for `bwen_half_conj_hi`: every coordinate ridge is either
-exact `0` or at least `2^{-200}` (automatically satisfied when `2^{-200} ≤ ρMin` or `∀ j, rho j = 0`). -/
+exact `0` or at least `2^{-200}` (automatically satisfied when `2^{-200} ≤ ρMin` or `∀ j, rho j =
+0`). -/
 @[expose] public def RhoWellSeparated {n p : Nat} {B : BwenProblem n p}
     (_R : BwenBoxRegime B) : Prop :=
   ∀ j : Fin p, B.rho j = 0 ∨ pow2Z (-200) ≤ B.rho j
@@ -1296,7 +1307,8 @@ public theorem dual_gap_cert_of_primal_err_rho
     exact Rat.mul_le_mul_of_nonneg_right (by grind) hPrimNN
   have hterm2 : (1 + B.frobSq / R.ρMin) * normSq (vecSub θ (B.res β)) ≤ R.E_res_rho := by
     unfold E_res_rho
-    have h1 := Rat.mul_le_mul_of_nonneg_right (by grind : 1 + B.frobSq / R.ρMin ≤ 1 + R.F_X2 / R.ρMin)
+    have h1 :=
+      Rat.mul_le_mul_of_nonneg_right (by grind : 1 + B.frobSq / R.ρMin ≤ 1 + R.F_X2 / R.ρMin)
       (normSq_nonneg (vecSub θ (B.res β)))
     have h2 := Rat.mul_le_mul_of_nonneg_left hresSq
       (by have := rat_div_nonneg R.F_X2_nonneg hρ; grind : 0 ≤ 1 + R.F_X2 / R.ρMin)
@@ -1364,7 +1376,8 @@ public theorem dual_gap_cert_of_primal_err_box
   have hterm2 : (1 + B.boxDiamSq * B.frobSq / η) * normSq (vecSub θ (B.res β)) ≤
       (1 + R.D_box2 * R.F_X2 / η) * R.δ_res2 := by
     have h1 := Rat.mul_le_mul_of_nonneg_right (by grind :
-      1 + B.boxDiamSq * B.frobSq / η ≤ 1 + R.D_box2 * R.F_X2 / η) (normSq_nonneg (vecSub θ (B.res β)))
+      1 + B.boxDiamSq * B.frobSq / η ≤
+        1 + R.D_box2 * R.F_X2 / η) (normSq_nonneg (vecSub θ (B.res β)))
     have h2 := Rat.mul_le_mul_of_nonneg_left hresSq
       (by have := rat_div_nonneg (Rat.mul_nonneg B.boxDiamSq_nonneg R.F_X2_nonneg) hηPos
           rw [hDboxEq] at this; grind : 0 ≤ 1 + R.D_box2 * R.F_X2 / η)

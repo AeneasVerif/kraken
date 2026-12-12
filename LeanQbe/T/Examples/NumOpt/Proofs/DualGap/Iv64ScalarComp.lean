@@ -387,7 +387,8 @@ public theorem f64_sqrt_hi_comp_wp (Γ : Env)
         rw [hreq]; exact ivNextUp_sqrt_bound hx hxNN hxBd hsFin
     · tactic => exact False.elim (not_iv_is_finite_false hx (by assumption))
 
-/-! ## 3. Cauchy–Schwarz Norm Enclosure Completeness (`iv_norm_dot_err_hi`, `iv_norm_enclose_pair`) -/
+/-! ## 3. Cauchy–Schwarz Norm Enclosure Completeness (`iv_norm_dot_err_hi`,
+  `iv_norm_enclose_pair`) -/
 
 private theorem norm_dot_err_hi_ub {a2 inv1mcHi ctHi etaN sum1 a2Hi caHi ctCa errHi : BitVec 64}
     {Ca : Rat}
@@ -485,7 +486,8 @@ private theorem norm_dot_err_hi_ub {a2 inv1mcHi ctHi etaN sum1 a2Hi caHi ctCa er
       2 * f64ValRat ctHi * Ca + 16 * f64ValRat ctHi * pow2Z (-537) := by
     have h1 : (1 + 4 * u64) * (1 + 4 * u64) ≤ (4 : Rat) / 3 := by grind
     have hm := Rat.mul_le_mul_of_nonneg_right h1
-      (Rat.mul_nonneg hctNN (by have := pow2Z_pos (-537); grind : 0 ≤ (3 / 2) * Ca + 8 * pow2Z (-537)))
+      (Rat.mul_nonneg hctNN (by have :=
+        pow2Z_pos (-537); grind : 0 ≤ (3 / 2) * Ca + 8 * pow2Z (-537)))
     have h12 : 0 ≤ f64ValRat ctHi * pow2Z (-537) :=
       Rat.mul_nonneg hctNN (Rat.le_of_lt (pow2Z_pos (-537)))
     have hassoc : (1 + 4 * u64) * ((1 + 4 * u64) *
@@ -537,11 +539,13 @@ public theorem iv_norm_dot_err_hi_comp_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       refine head_wp_call (vs := (a2, etaN, ())) rfl
-        (hAddHi (a2, etaN, ()) mem _ X ⟨ha2F, hetaF, hsumAbs, fun sum1 hsum1F hsum1Ge hsum1Le => ?_⟩)
+        (hAddHi (a2, etaN, ()) mem _ X ⟨ha2F, hetaF, hsumAbs, fun sum1 hsum1F hsum1Ge hsum1Le =>
+          ?_⟩)
       rw [rat_abs_eq (f64ValRat a2 + f64ValRat etaN), ite_eq_left (by grind)] at hsum1Le
       have hsum1NN : 0 ≤ f64ValRat sum1 := by grind
       have hsum1Bd : f64ValRat sum1 ≤ pow2Z 882 := by
-        have hm1 := Rat.mul_le_mul_of_nonneg_left hsumBd (by have := u64_pos; grind : 0 ≤ 1 + 4 * u64)
+        have hm1 :=
+          Rat.mul_le_mul_of_nonneg_left hsumBd (by have := u64_pos; grind : 0 ≤ 1 + 4 * u64)
         have hm2 := Rat.mul_le_mul_of_nonneg_right (by grind : 1 + 4 * u64 ≤ 2)
           (Rat.le_of_lt (pow2Z_pos 880))
         have h2 : 4 * eta64 ≤ pow2Z 880 := by
@@ -653,7 +657,8 @@ public theorem iv_norm_dot_err_hi_comp_wp (Γ : Env)
                       have hQp : ∀ r : BitVec 64,
                           (f64IsFinite r = true ∧
                             (∃ ca : BitVec 64, f64IsFinite ca = true ∧ 0 ≤ f64ValRat ca ∧
-                              f64ValRat inv1mcHi * (f64ValRat a2 + f64ValRat etaN) ≤ ratSq (f64ValRat ca) ∧
+                              f64ValRat inv1mcHi * (f64ValRat a2 + f64ValRat etaN) ≤
+                                ratSq (f64ValRat ca) ∧
                               f64ValRat ctHi * f64ValRat ca + f64ValRat etaN ≤ f64ValRat r) ∧
                             (∀ Ca : Rat, 0 ≤ Ca →
                               f64ValRat inv1mcHi * (f64ValRat a2 + f64ValRat etaN) ≤ ratSq Ca →
@@ -665,13 +670,17 @@ public theorem iv_norm_dot_err_hi_comp_wp (Γ : Env)
                         fsteps_nogrp
                         tactic =>
                           have hm := Rat.mul_le_mul_of_nonneg_left hsum1Ge hinvNN
-                          have hs1 : f64ValRat sum1 ≤ (1 + 4 * u64) * (f64ValRat a2 + f64ValRat etaN) + 4 * eta64 := by
+                          have hs1 : f64ValRat sum1 ≤
+                            (1 + 4 * u64) * (f64ValRat a2 + f64ValRat etaN) + 4 * eta64 := by
                             grind
-                          have ha2s : f64ValRat a2Hi ≤ (1 + 4 * u64) * (f64ValRat inv1mcHi * f64ValRat sum1) + 4 * eta64 := by
+                          have ha2s : f64ValRat a2Hi ≤
+                            (1 + 4 * u64) * (f64ValRat inv1mcHi * f64ValRat sum1) + 4 * eta64 := by
                             grind
-                          have hcts : f64ValRat ctCa ≤ (1 + 4 * u64) * (f64ValRat ctHi * f64ValRat caHi) + 4 * eta64 := by
+                          have hcts : f64ValRat ctCa ≤
+                            (1 + 4 * u64) * (f64ValRat ctHi * f64ValRat caHi) + 4 * eta64 := by
                             grind
-                          have herrs : f64ValRat errHi ≤ (1 + 4 * u64) * (f64ValRat ctCa + f64ValRat etaN) + 4 * eta64 := by
+                          have herrs : f64ValRat errHi ≤
+                            (1 + 4 * u64) * (f64ValRat ctCa + f64ValRat etaN) + 4 * eta64 := by
                             grind
                           exact ⟨herrHiF, ⟨caHi, hcaHiF, hcaHiNN, by grind, by grind⟩,
                             fun Ca hCaNN hCaSq => norm_dot_err_hi_ub hinvNN hinvLe2 hctNN hetaNN
@@ -715,12 +724,14 @@ public theorem iv_norm_enclose_pair_comp_wp (Γ : Env)
           fsteps_nogrp
           ftactic =>
             refine head_wp_call (vs := (s0, errHi, ())) rfl
-              (hSubLo (s0, errHi, ()) mem _ X ⟨hs0F, herrF, hsubAbs, fun vLo hvLoF hvLoGe hvLoLe => ?_⟩)
+              (hSubLo (s0, errHi, ()) mem _ X ⟨hs0F, herrF, hsubAbs, fun vLo hvLoF hvLoGe hvLoLe =>
+                ?_⟩)
             sym =>
               fsteps_nogrp
               ftactic =>
                 refine head_wp_call (vs := (s0, errHi, ())) rfl
-                  (hAddHi (s0, errHi, ()) mem _ X ⟨hs0F, herrF, haddAbs, fun vHi hvHiF hvHiGe hvHiLe => ?_⟩)
+                  (hAddHi (s0, errHi, ()) mem _ X ⟨hs0F, herrF, haddAbs,
+                    fun vHi hvHiF hvHiGe hvHiLe => ?_⟩)
                 sym =>
                   fsteps_nogrp
                   · tactic =>

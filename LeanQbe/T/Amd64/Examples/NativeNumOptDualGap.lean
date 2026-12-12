@@ -26,7 +26,8 @@ Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`:
   guaranteed certified exit (`obs.rc = 1#64`) under `DualGapBudgetOk`!
 - `bwenVerifiedSolverX64_dual_gap_termination`: operational machine-code theorem directly on
   `bwenVerifiedSolverImg.Returns byteSem "bwen_vsolv_solve_and_check_bytes" ...`, guaranteeing
-  **`obs.rc = 1#64`** AND exact primal-dual optimality (`B.obj βOut - B.obj β' ≤ tol` + dual sphere)!
+  **`obs.rc = 1#64`** AND exact primal-dual optimality (`B.obj βOut - B.obj β' ≤ tol` + dual
+  sphere)!
 -/
 
 set_option autoImplicit false

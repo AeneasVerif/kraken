@@ -230,7 +230,8 @@ public theorem primalResRowComp_step {rOld aOld xBit bBit pNew rNew aNew : BitVe
     have := pow2Z_pos 430; grind
   have ⟨hrNan, hrF⟩ := fsub_finite_of_abs_le hrOldF hpNewF hrOldAbs (hpEq ▸ hpAbs) hSum890
   have ⟨haNan, haF⟩ := fadd_finite_of_abs_le haOldF hpAbsF haOldAbs
-    (by rw [ivAbsMask, f64ValRat_fabs, rat_abs_eq, ite_eq_left (rat_abs_nonneg _), hpEq]; exact hpAbs)
+    (by rw [ivAbsMask, f64ValRat_fabs, rat_abs_eq, ite_eq_left (rat_abs_nonneg _),
+      hpEq]; exact hpAbs)
     hSum890
   have hrEq : rNew = f64Sub rOld pNew := floatResultRel_eq_pack_of_res_not_nan hrRel hrNan
   have haEq : aNew = f64Add aOld (pNew &&& ivAbsMask) :=
@@ -250,7 +251,8 @@ public theorem primalResRowComp_step {rOld aOld xBit bBit pNew rNew aNew : BitVe
       (E_L := SpOld) (E_R := -prodR) (A_L := PabsOld) (A_R := prodR.abs) (s := f64ValRat rNew)
       (Rat.le_of_lt u64_pos) hPnn (rat_abs_nonneg prodR) hSpAbs
       (by rw [rat_abs_neg]; exact Rat.le_refl) hsErr
-      (by rw [ratPow_zero, show -prodR - -prodR = 0 by grind, show (0 : Rat).abs = 0 by decide]; grind)
+      (by rw [ratPow_zero, show -prodR - -prodR = 0 by grind, show (0 : Rat).abs =
+        0 by decide]; grind)
       (by rw [show f64ValRat rOld + -prodR = f64ValRat rOld - prodR by grind]; exact hsubErr)
     rw [Nat.max_eq_left (Nat.zero_le _), show SpOld + -prodR = SpOld - prodR by grind] at hc
     exact hc
@@ -326,7 +328,8 @@ public theorem primalResColComp_of_outer {P : UnifiedProb} {β : RVec P.p}
     {M_y M_X M_β : Rat} {j nnz : Nat} {rWs aWs : List (BitVec 64)}
     (hInv : PrimalResOuterComp P β M_y M_X M_β j nnz rWs aWs) :
     PrimalResColComp P β M_y M_X M_β j nnz 0 rWs aWs :=
-  ⟨hInv.2.2.1, hInv.2.2.2.1, fun i => by simp only [Nat.not_lt_zero, ↓reduceIte]; exact hInv.2.2.2.2 i⟩
+  ⟨hInv.2.2.1, hInv.2.2.2.1, fun i =>
+    by simp only [Nat.not_lt_zero, ↓reduceIte]; exact hInv.2.2.2.2 i⟩
 
 public theorem primalResOuterComp_of_col_done {P : UnifiedProb} {β : RVec P.p}
     {M_y M_X M_β : Rat} {j nnz : Nat} {rWs aWs : List (BitVec 64)}
@@ -392,10 +395,14 @@ public theorem primalResColComp_step4_pk {P : UnifiedProb} {β : RVec P.p}
     (hx3 : f64ValRat x3 = P.X ⟨k + 3, by omega⟩ ⟨j, hj⟩)
     (hbVal : f64ValRat bBit = β ⟨j, hj⟩)
     (hxBd : ∀ idx : Fin P.n, (P.X idx ⟨j, hj⟩).abs ≤ M_X) (hbBd : (β ⟨j, hj⟩).abs ≤ M_β)
-    (hp0 : floatResultRel .d (UnpackedFloat.mul .binary64 (unpackFloat .d x0) (unpackFloat .d bBit)) p0)
-    (hp1 : floatResultRel .d (UnpackedFloat.mul .binary64 (unpackFloat .d x1) (unpackFloat .d bBit)) p1)
-    (hp2 : floatResultRel .d (UnpackedFloat.mul .binary64 (unpackFloat .d x2) (unpackFloat .d bBit)) p2)
-    (hp3 : floatResultRel .d (UnpackedFloat.mul .binary64 (unpackFloat .d x3) (unpackFloat .d bBit)) p3)
+    (hp0 : floatResultRel .d (UnpackedFloat.mul .binary64 (unpackFloat .d x0) (unpackFloat .d bBit))
+      p0)
+    (hp1 : floatResultRel .d (UnpackedFloat.mul .binary64 (unpackFloat .d x1) (unpackFloat .d bBit))
+      p1)
+    (hp2 : floatResultRel .d (UnpackedFloat.mul .binary64 (unpackFloat .d x2) (unpackFloat .d bBit))
+      p2)
+    (hp3 : floatResultRel .d (UnpackedFloat.mul .binary64 (unpackFloat .d x3) (unpackFloat .d bBit))
+      p3)
     (hpr0 : pr0 = rW.set k r0) (hpr1 : pr1 = pr0.set (k + 1) r1)
     (hpr2 : pr2 = pr1.set (k + 2) r2) (hpr3 : pr3 = pr2.set (k + 3) r3)
     (hpa0 : pa0 = aW.set k a0) (hpa1 : pa1 = pa0.set (k + 1) a1)
@@ -429,11 +436,13 @@ public theorem primalResColComp_step4_pk {P : UnifiedProb} {β : RVec P.p}
   rw [getElem_eq_getD rW 0#64 (by omega) rfl] at hr0
   rw [getElem_eq_getD (rW.set k r0) 0#64 (by simp; omega) rfl] at hr1
   rw [getElem_eq_getD ((rW.set k r0).set (k + 1) r1) 0#64 (by simp; omega) rfl] at hr2
-  rw [getElem_eq_getD (((rW.set k r0).set (k + 1) r1).set (k + 2) r2) 0#64 (by simp; omega) rfl] at hr3
+  rw [getElem_eq_getD (((rW.set k r0).set (k + 1) r1).set (k +
+    2) r2) 0#64 (by simp; omega) rfl] at hr3
   rw [getElem_eq_getD aW 0#64 (by omega) rfl] at ha0
   rw [getElem_eq_getD (aW.set k a0) 0#64 (by simp; omega) rfl] at ha1
   rw [getElem_eq_getD ((aW.set k a0).set (k + 1) a1) 0#64 (by simp; omega) rfl] at ha2
-  rw [getElem_eq_getD (((aW.set k a0).set (k + 1) a1).set (k + 2) a2) 0#64 (by simp; omega) rfl] at ha3
+  rw [getElem_eq_getD (((aW.set k a0).set (k + 1) a1).set (k +
+    2) a2) 0#64 (by simp; omega) rfl] at ha3
   have h1 := primalResColComp_step1 hj (by omega) hnnzM hMy0 hMX0 hMβ0 hMyBd hMXBd hMβBd
     hx0F hbF hx0 hbVal (hxBd _) hbBd hInv hp0 hr0 ha0
   have h2 := primalResColComp_step1 hj (by omega) hnnzM hMy0 hMX0 hMβ0 hMyBd hMXBd hMβBd
@@ -823,12 +832,15 @@ public theorem primalComp_row_rAbs_ub {p nnz : Nat} {exactR M_y M_X M_β : Rat}
     have h431 : pow2Z 431 = 2 * pow2Z 430 := pow2Z_add_one 430
     have hle := pow2Z_le_of_le (show (431 : Int) ≤ 440 by omega)
     grind
-  refine ⟨by rw [rat_abs_eq, ite_eq_left (by grind)]; exact Rat.le_trans hsum440 (pow2Z_le_of_le (by omega)),
+  refine ⟨by rw [rat_abs_eq,
+    ite_eq_left (by grind)]; exact Rat.le_trans hsum440 (pow2Z_le_of_le (by omega)),
     fun err_i herrGe herrLe => ?_⟩
   rw [rat_abs_eq, ite_eq_left (by grind)] at herrLe
   have herrNN : 0 ≤ f64ValRat err_i := by grind
-  have hmE := Rat.mul_le_mul_of_nonneg_right hu4 (by grind : 0 ≤ f64ValRat ca + f64ValRat eta_term_hi)
-  have herrUb : f64ValRat err_i ≤ 6 * ((p : Rat) + 1) * u64 * M_r + 19 * ((p : Rat) + 1) * eta64 := by
+  have hmE :=
+    Rat.mul_le_mul_of_nonneg_right hu4 (by grind : 0 ≤ f64ValRat ca + f64ValRat eta_term_hi)
+  have herrUb : f64ValRat err_i ≤
+    6 * ((p : Rat) + 1) * u64 * M_r + 19 * ((p : Rat) + 1) * eta64 := by
     have hm1 := Rat.mul_le_mul_of_nonneg_right h1leP (Rat.le_of_lt eta64_pos)
     have hpuM := Rat.mul_nonneg (Rat.mul_nonneg (by grind : 0 ≤ (p : Rat) + 1)
       (Rat.le_of_lt u64_pos)) hMrNN
@@ -857,7 +869,8 @@ public theorem primalComp_row_rAbs_ub {p nnz : Nat} {exactR M_y M_X M_β : Rat}
         grind
       exact Rat.le_trans hgam hdiv
     have h1mu : (1 : Rat) / 2 ≤ 1 - u64 := by
-      have : u64 ≤ (1 : Rat) / 2 := by unfold u64; rw [← pow2Z_neg_one]; exact pow2Z_le_of_le (by omega)
+      have : u64 ≤ (1 : Rat) / 2 := by
+        unfold u64; rw [← pow2Z_neg_one]; exact pow2Z_le_of_le (by omega)
       grind
     have hinvU : u64 / (1 - u64) ≤ 2 * u64 := by
       rw [rat_div_le_iff (by grind)]
@@ -890,7 +903,8 @@ public theorem primalComp_row_rAbs_ub {p nnz : Nat} {exactR M_y M_X M_β : Rat}
       5 * ((p : Rat) + 1) * u64 * M_r + 3 * ((p : Rat) + 1) * eta64 := by
     have htri := rat_abs_add_le (f64ValRat rBit - exactR) exactR
     rw [show f64ValRat rBit - exactR + exactR = f64ValRat rBit by grind] at htri; grind
-  have hArg445 : (f64ValRat rBit).abs + f64ValRat err_i ≤ 2 * M_r + 22 * ((p : Rat) + 1) * eta64 := by
+  have hArg445 : (f64ValRat rBit).abs + f64ValRat err_i ≤
+    2 * M_r + 22 * ((p : Rat) + 1) * eta64 := by
     have h11 : 11 * (((p : Rat) + 1) * u64) ≤ 1 := by
       have : pow2Z (-32) ≤ (1 : Rat) / 16 := by
         have h16 : (1 : Rat) / 16 = pow2Z (-4) := by
@@ -919,7 +933,8 @@ public theorem primalComp_row_rAbs_ub {p nnz : Nat} {exactR M_y M_X M_β : Rat}
     have := pow2Z_pos 430; grind
   have hArgNN : 0 ≤ (f64ValRat rBit).abs + f64ValRat err_i := by
     have := rat_abs_nonneg (f64ValRat rBit); grind
-  refine ⟨by rw [rat_abs_eq, ite_eq_left hArgNN]; exact Rat.le_trans hArg450 (pow2Z_le_of_le (by omega)),
+  refine ⟨by rw [rat_abs_eq,
+    ite_eq_left hArgNN]; exact Rat.le_trans hArg450 (pow2Z_le_of_le (by omega)),
     fun rAbsHi hrabsGe hrabsLe => ?_⟩
   rw [rat_abs_eq ((f64ValRat rBit).abs + f64ValRat err_i), ite_eq_left hArgNN] at hrabsLe
   have hrabsNN : 0 ≤ f64ValRat rAbsHi := by grind
@@ -1093,7 +1108,8 @@ public theorem primalComp_row_sq_ub {p : Nat} {exactR M_r : Rat} {rAbsHi sq : Bi
           pow2Z_add, pow2Z_ofNat_eq 9]; grind
       have hle := pow2Z_le_of_le (show (-44 : Int) ≤ 0 by omega)
       rw [pow2Z_zero] at hle; have := u64_pos; grind
-    have hpeM := Rat.mul_nonneg (Rat.mul_nonneg (by grind : 0 ≤ (p : Rat) + 1) (by grind : 0 ≤ M_r + 1))
+    have hpeM :=
+      Rat.mul_nonneg (Rat.mul_nonneg (by grind : 0 ≤ (p : Rat) + 1) (by grind : 0 ≤ M_r + 1))
       (Rat.le_of_lt eta64_pos)
     have hm3 := Rat.mul_le_mul_of_nonneg_right h304u hpeM
     have h1leP : (1 : Rat) ≤ (p : Rat) + 1 := by have := Rat.natCast_nonneg (a := p); grind
@@ -1110,7 +1126,8 @@ public theorem primalComp_row_sq_ub {p : Nat} {exactR M_r : Rat} {rAbsHi sq : Bi
   have hm5 := Rat.mul_le_mul_of_nonneg_right h1lePM (Rat.le_of_lt eta64_pos)
   exact ⟨hLo, by grind⟩
 
-/-- Loop 4 accumulation step: `r2_hi = f64_add_hi(r2_hi, sq)` stays finite and within linear error. -/
+/-- Loop 4 accumulation step: `r2_hi = f64_add_hi(r2_hi, sq)` stays finite and within linear error.
+-/
 public theorem primalComp_r2_step {n p i : Nat} {M_r sumPrev sqV : Rat}
     {r2Old sq : BitVec 64}
     (hnM : n ≤ bwenMaxDim) (hp1 : 1 ≤ p) (hpM : p ≤ bwenMaxDim) (hi : i < n)
@@ -1158,7 +1175,8 @@ public theorem primalComp_r2_step {n p i : Nat} {M_r sumPrev sqV : Rat}
       unfold u64; rw [← pow2Z_add]; rfl
     have hle := pow2Z_le_of_le (show (-5 : Int) ≤ 0 by omega); rw [pow2Z_zero] at hle; grind
   have hArgLe : f64ValRat r2Old + f64ValRat sq ≤
-      2 * (n : Rat) * ratSq M_r + ((i + 1 : Nat) : Rat) * 96 * ((p : Rat) + 1) * (M_r + 1) * eta64 := by
+      2 * (n : Rat) * ratSq M_r +
+        ((i + 1 : Nat) : Rat) * 96 * ((p : Rat) + 1) * (M_r + 1) * eta64 := by
     have hm1 := Rat.mul_le_mul_of_nonneg_right (by grind : ((i + 1 : Nat) : Rat) ≤ (n : Rat))
       (ratSq_nonneg M_r)
     have hTermNN : 0 ≤ (16 * (n : Rat) + 64 * ((p : Rat) + 1)) * u64 * ratSq M_r :=
@@ -1197,7 +1215,8 @@ public theorem primalComp_r2_step {n p i : Nat} {M_r sumPrev sqV : Rat}
         (by grind) hnp hMr1
       rw [← pow2Z_add] at hm1
       have hm2 := Rat.mul_le_mul_of_nonneg_right hm1 (Rat.le_of_lt eta64_pos)
-      have hpow : pow2Z ((((20 : Nat) : Int) + ((21 : Nat) : Int)) + 431) * eta64 = pow2Z (-603) := by
+      have hpow : pow2Z ((((20 : Nat) : Int) + ((21 : Nat) : Int)) + 431) * eta64 =
+        pow2Z (-603) := by
         unfold eta64; rw [← pow2Z_add]; rfl
       have h596 : 128 * pow2Z (-603) = pow2Z (-596) := by
         rw [show (-596 : Int) = ((7 : Nat) : Int) + (-603) by omega,
@@ -1293,7 +1312,8 @@ public theorem primalComp_reg_l1_ub {M_lam M_β M_reg M_ρ : Rat} {j : Nat}
     have hpow : pow2Z (((20 : Nat) : Int) + 201) * eta64 = pow2Z (-854) := by
       unfold eta64; rw [← pow2Z_add]; rfl
     have h49 : 32 * pow2Z (-854) = pow2Z (-849) := by
-      rw [show (-849 : Int) = ((5 : Nat) : Int) + (-854) by omega, pow2Z_add, pow2Z_ofNat_eq 5]; grind
+      rw [show (-849 : Int) = ((5 : Nat) : Int) + (-854) by omega, pow2Z_add, pow2Z_ofNat_eq 5]
+      grind
     have hle := pow2Z_le_of_le (show (-849 : Int) ≤ -840 by omega)
     grind
   have hu4 := u64_4_le_one_div_8
@@ -1330,17 +1350,20 @@ public theorem primalComp_reg_l1_ub {M_lam M_β M_reg M_ρ : Rat} {j : Nat}
       have hm' := Rat.mul_le_mul_of_nonneg_right hj20 (Rat.le_of_lt u64_pos)
       rw [pow2Z_20_mul_u64] at hm'
       have h26 : 128 * pow2Z (-33) = pow2Z (-26) := by
-        rw [show (-26 : Int) = ((7 : Nat) : Int) + (-33) by omega, pow2Z_add, pow2Z_ofNat_eq 7]; grind
+        rw [show (-26 : Int) = ((7 : Nat) : Int) + (-33) by omega, pow2Z_add, pow2Z_ofNat_eq 7]
+        grind
       have hle' := pow2Z_le_of_le (show (-26 : Int) ≤ 0 by omega); rw [pow2Z_zero] at hle'; grind
     have hm'' := Rat.mul_le_mul_of_nonneg_right hj128
       (Rat.mul_nonneg (by grind : 0 ≤ M_ρ + 1) (Rat.le_of_lt eta64_pos))
     grind
   have h16u : 16 * u64 * eta64 ≤ eta64 := by
-    have hm := Rat.mul_le_mul_of_nonneg_right (by grind : 16 * u64 ≤ 1) (Rat.le_of_lt eta64_pos); grind
+    have hm := Rat.mul_le_mul_of_nonneg_right (by grind : 16 * u64 ≤ 1) (Rat.le_of_lt eta64_pos)
+    grind
   have hm4u' : 4 * u64 * (4 * M_reg + (32 * (j : Rat) * (M_ρ + 1) + 4) * eta64) =
       16 * u64 * M_reg + 4 * u64 * (32 * (j : Rat) * (M_ρ + 1) * eta64) + 16 * u64 * eta64 := by
     grind
-  have hmRho := Rat.mul_le_mul_of_nonneg_right (by grind : (1 : Rat) ≤ M_ρ + 1) (Rat.le_of_lt eta64_pos)
+  have hmRho :=
+    Rat.mul_le_mul_of_nonneg_right (by grind : (1 : Rat) ≤ M_ρ + 1) (Rat.le_of_lt eta64_pos)
   have h4uBound : 4 * u64 * (f64ValRat regOld + f64ValRat prod) ≤
       16 * u64 * M_reg + 3 * (M_ρ + 1) * eta64 := by grind
   have hmProd := Rat.mul_le_mul_of_nonneg_left (Rat.le_trans hprodLe hTermLeReg)
@@ -1467,7 +1490,8 @@ public theorem primalComp_reg_rho_ub {M_β M_ρ M_reg : Rat} {j : Nat}
       (Rat.mul_nonneg (by grind : 0 ≤ M_ρ + 1) (Rat.le_of_lt eta64_pos))
     have := Rat.mul_nonneg hMρ (Rat.le_of_lt eta64_pos); have := eta64_pos; grind
   have hhUb : f64ValRat halfRb2 ≤
-      (f64ValRat rhoBit / 2) * ratSq (f64ValRat bBit) + 10 * u64 * M_reg + 7 * (M_ρ + 1) * eta64 := by
+      (f64ValRat rhoBit / 2) * ratSq (f64ValRat bBit) + 10 * u64 * M_reg +
+        7 * (M_ρ + 1) * eta64 := by
     have := Rat.mul_nonneg hMρ (Rat.le_of_lt eta64_pos); have := eta64_pos; grind
   have hj20 : (j : Rat) ≤ pow2Z ((20 : Nat) : Int) := by
     rw [pow2Z_ofNat_eq 20]; exact Rat.natCast_le_natCast.mpr (by omega)
@@ -1490,7 +1514,8 @@ public theorem primalComp_reg_rho_ub {M_β M_ρ M_reg : Rat} {j : Nat}
       3 * M_reg + (32 * (j : Rat) + 19) * (M_ρ + 1) * eta64 := by
     have hm1 : f64ValRat rhoBit * ratSq (f64ValRat bBit) ≤ M_reg :=
       Rat.le_trans (rat_mul_le_mul hrho0 hb2NN hrhoBd hb2Le) hTermLeReg
-    have hm2 := Rat.mul_le_mul_of_nonneg_right (by grind : 48 * (j : Rat) * u64 + 30 * u64 ≤ 1) hMreg
+    have hm2 :=
+      Rat.mul_le_mul_of_nonneg_right (by grind : 48 * (j : Rat) * u64 + 30 * u64 ≤ 1) hMreg
     grind
   have hsum950 : (f64ValRat reg1 + f64ValRat halfRb2).abs ≤ pow2Z 950 := by
     rw [rat_abs_eq, ite_eq_left hsumNN]
@@ -1524,7 +1549,8 @@ public theorem primalComp_reg_rho_ub {M_β M_ρ M_reg : Rat} {j : Nat}
     have hm1 := Rat.mul_le_mul_of_nonneg_right (by grind : 128 * (j : Rat) * u64 + 76 * u64 ≤ 3)
       (Rat.mul_nonneg (by grind : 0 ≤ M_ρ + 1) (Rat.le_of_lt eta64_pos))
     grind
-  have hmRho := Rat.mul_le_mul_of_nonneg_right (by grind : (1 : Rat) ≤ M_ρ + 1) (Rat.le_of_lt eta64_pos)
+  have hmRho :=
+    Rat.mul_le_mul_of_nonneg_right (by grind : (1 : Rat) ≤ M_ρ + 1) (Rat.le_of_lt eta64_pos)
   rw [Rat.natCast_add]
   have huM := Rat.mul_nonneg (Rat.le_of_lt u64_pos) hMreg
   have hpe := Rat.mul_nonneg (by grind : 0 ≤ M_ρ + 1) (Rat.le_of_lt eta64_pos)
@@ -1588,7 +1614,8 @@ public theorem primalComp_fit_final {n p : Nat} {B : BwenProblem n p} (R : BwenB
         128 * ((n : Rat) + (p : Rat) + 1) * u64 * R.M_fit +
         128 * ((n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1) * (R.M_r + 1) * eta64) := by
   have hMaxDim : bwenMaxDim = 1048576 := rfl
-  have hn1 := R.hDims.1; have hnM := R.hDims.2.1; have hp1 := R.hDims.2.2.1; have hpM := R.hDims.2.2.2
+  have hn1 := R.hDims.1; have hnM := R.hDims.2.1; have hp1 := R.hDims.2.2.1
+  have hpM := R.hDims.2.2.2
   have hn20 : (n : Rat) ≤ pow2Z ((20 : Nat) : Int) := by
     rw [pow2Z_ofNat_eq 20]; exact Rat.natCast_le_natCast.mpr hnM
   have hp21 : (p : Rat) + 1 ≤ pow2Z ((21 : Nat) : Int) := by
@@ -1607,7 +1634,8 @@ public theorem primalComp_fit_final {n p : Nat} {B : BwenProblem n p} (R : BwenB
     have hm := Rat.mul_le_mul_of_nonneg_right h1 (Rat.le_of_lt u64_pos)
     have hpow : pow2Z ((28 : Nat) : Int) * u64 = pow2Z (-25) := by unfold u64; rw [← pow2Z_add]; rfl
     have hle := pow2Z_le_of_le (show (-25 : Int) ≤ 0 by omega); rw [pow2Z_zero] at hle; grind
-  have hr2Le : f64ValRat r2_hi ≤ 2 * R.M_fit + (n : Rat) * 96 * ((p : Rat) + 1) * (R.M_r + 1) * eta64 := by
+  have hr2Le : f64ValRat r2_hi ≤
+    2 * R.M_fit + (n : Rat) * 96 * ((p : Rat) + 1) * (R.M_r + 1) * eta64 := by
     have hm := Rat.mul_le_mul_of_nonneg_right hBigU R.M_fit_nonneg
     have heq : (n : Rat) * (16 * (n : Rat) + 64 * ((p : Rat) + 1)) * u64 * ratSq R.M_r =
         (16 * (n : Rat) + 64 * ((p : Rat) + 1)) * u64 * R.M_fit := by rw [hMfitDef]; grind
@@ -1669,12 +1697,15 @@ public theorem primalComp_fit_final {n p : Nat} {B : BwenProblem n p} (R : BwenB
     0 ≤ (n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1) (by grind : 0 ≤ R.M_r + 1))
     (Rat.le_of_lt eta64_pos)
   have hmN := Rat.mul_nonneg hnNN hFitM; have hmP := Rat.mul_nonneg hpNN hFitM
-  have hpe := Rat.mul_nonneg (Rat.mul_nonneg hpNN (by grind : 0 ≤ R.M_r + 1)) (Rat.le_of_lt eta64_pos)
-  have hne := Rat.mul_nonneg (Rat.mul_nonneg hnNN (by grind : 0 ≤ R.M_r + 1)) (Rat.le_of_lt eta64_pos)
+  have hpe :=
+    Rat.mul_nonneg (Rat.mul_nonneg hpNN (by grind : 0 ≤ R.M_r + 1)) (Rat.le_of_lt eta64_pos)
+  have hne :=
+    Rat.mul_nonneg (Rat.mul_nonneg hnNN (by grind : 0 ≤ R.M_r + 1)) (Rat.le_of_lt eta64_pos)
   have hnpe := Rat.mul_nonneg (Rat.mul_nonneg (Rat.mul_nonneg hnNN hpNN)
     (by grind : 0 ≤ R.M_r + 1)) (Rat.le_of_lt eta64_pos)
   have hm4u' : 2 * u64 * (2 * R.M_fit + (n : Rat) * 96 * ((p : Rat) + 1) * (R.M_r + 1) * eta64) =
-      4 * u64 * R.M_fit + (2 * u64) * ((n : Rat) * (96 * ((p : Rat) + 1)) * ((R.M_r + 1) * eta64)) := by
+      4 * u64 * R.M_fit +
+        (2 * u64) * ((n : Rat) * (96 * ((p : Rat) + 1)) * ((R.M_r + 1) * eta64)) := by
     grind
   have hEq42 : 4 * u64 * ((1 / 2) * f64ValRat r2_hi) = 2 * u64 * f64ValRat r2_hi := by grind
   have h2uBd : 2 * u64 * f64ValRat r2_hi ≤ 4 * u64 * R.M_fit +
@@ -1683,21 +1714,25 @@ public theorem primalComp_fit_final {n p : Nat} {B : BwenProblem n p} (R : BwenB
       (8 * (n : Rat) + 32 * ((p : Rat) + 1)) * u64 * R.M_fit +
       48 * (n : Rat) * ((p : Rat) + 1) * (R.M_r + 1) * eta64 := by grind
   have hExp1 : 60 * (n : Rat) * ((p : Rat) + 1) * (R.M_r + 1) * eta64 =
-      60 * ((n : Rat) * (p : Rat) * (R.M_r + 1) * eta64) + 60 * ((n : Rat) * (R.M_r + 1) * eta64) := by
+      60 * ((n : Rat) * (p : Rat) * (R.M_r + 1) * eta64) +
+        60 * ((n : Rat) * (R.M_r + 1) * eta64) := by
     grind
   have hU1 : (8 * (n : Rat) + 32 * ((p : Rat) + 1)) * u64 * R.M_fit + 4 * u64 * R.M_fit ≤
       128 * ((n : Rat) + (p : Rat) + 1) * u64 * R.M_fit := by
     have he1 : (8 * (n : Rat) + 32 * ((p : Rat) + 1)) * u64 * R.M_fit + 4 * u64 * R.M_fit =
-        8 * ((n : Rat) * (u64 * R.M_fit)) + 32 * ((p : Rat) * (u64 * R.M_fit)) + 36 * (u64 * R.M_fit) := by
+        8 * ((n : Rat) * (u64 * R.M_fit)) + 32 * ((p : Rat) * (u64 * R.M_fit)) +
+          36 * (u64 * R.M_fit) := by
       grind
     have he2 : 128 * ((n : Rat) + (p : Rat) + 1) * u64 * R.M_fit =
-        128 * ((n : Rat) * (u64 * R.M_fit)) + 128 * ((p : Rat) * (u64 * R.M_fit)) + 128 * (u64 * R.M_fit) := by
+        128 * ((n : Rat) * (u64 * R.M_fit)) + 128 * ((p : Rat) * (u64 * R.M_fit)) +
+          128 * (u64 * R.M_fit) := by
       grind
     rw [he1, he2]; grind
   have hE1' : 60 * (n : Rat) * ((p : Rat) + 1) * (R.M_r + 1) * eta64 + 4 * eta64 ≤
       128 * ((n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1) * (R.M_r + 1) * eta64 := by
     have he2 : 128 * ((n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1) * (R.M_r + 1) * eta64 =
-        128 * ((n : Rat) * (p : Rat) * (R.M_r + 1) * eta64) + 128 * ((n : Rat) * (R.M_r + 1) * eta64) +
+        128 * ((n : Rat) * (p : Rat) * (R.M_r + 1) * eta64) +
+          128 * ((n : Rat) * (R.M_r + 1) * eta64) +
         128 * ((p : Rat) * (R.M_r + 1) * eta64) + 128 * ((R.M_r + 1) * eta64) := by grind
     have hMrE := Rat.mul_nonneg (by grind : 0 ≤ R.M_r + 1) (Rat.le_of_lt eta64_pos)
     rw [hExp1, he2]; grind
@@ -1733,7 +1768,8 @@ public theorem primalComp_final_P_hi {n p : Nat} {B : BwenProblem n p} (R : Bwen
       have hm := rat_mul_le_mul hMr0 hMr0 hMr430 hMr430; rwa [← pow2Z_add] at hm
     have hm := rat_mul_le_mul (Rat.natCast_nonneg (a := n)) (ratSq_nonneg R.M_r) hn20 hMrSq
     rwa [← pow2Z_add] at hm
-  have hMreg880 : R.M_reg ≤ pow2Z 880 := Rat.le_trans (regime_M_reg_le_625 R) (pow2Z_le_of_le (by omega))
+  have hMreg880 : R.M_reg ≤ pow2Z 880 :=
+    Rat.le_trans (regime_M_reg_le_625 R) (pow2Z_le_of_le (by omega))
   have hFitNN : 0 ≤ f64ValRat fit_hi := by have := normSq_nonneg (B.res β); grind
   have hRegNN' : 0 ≤ f64ValRat reg_hi := by grind
   have hUsmall : 128 * ((n : Rat) + (p : Rat) + 1) * u64 ≤ 1 := by
@@ -1754,7 +1790,8 @@ public theorem primalComp_final_P_hi {n p : Nat} {B : BwenProblem n p} (R : Bwen
       have hm := Rat.mul_le_mul_of_nonneg_right hp20 (Rat.le_of_lt u64_pos)
       rw [pow2Z_20_mul_u64] at hm
       have h27 : 64 * pow2Z (-33) = pow2Z (-27) := by
-        rw [show (-27 : Int) = ((6 : Nat) : Int) + (-33) by omega, pow2Z_add, pow2Z_ofNat_eq 6]; grind
+        rw [show (-27 : Int) = ((6 : Nat) : Int) + (-33) by omega, pow2Z_add, pow2Z_ofNat_eq 6]
+        grind
       have hle := pow2Z_le_of_le (show (-27 : Int) ≤ 0 by omega); rw [pow2Z_zero] at hle
       have := pow2Z_pos (-33); grind
     have hm2 := Rat.mul_le_mul_of_nonneg_right h48pu R.M_reg_nonneg
@@ -1781,16 +1818,19 @@ public theorem primalComp_final_P_hi {n p : Nat} {B : BwenProblem n p} (R : Bwen
     have heTerm : 160 * ((n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1) *
         (R.M_r + R.M_ρ + 1) * eta64 ≤ pow2Z 880 := by
       have hnp : (n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1 ≤ pow2Z ((42 : Nat) : Int) := by
-        have hm := rat_mul_le_mul (Rat.natCast_nonneg (a := n)) (Rat.natCast_nonneg (a := p)) hn20 hp20
+        have hm :=
+          rat_mul_le_mul (Rat.natCast_nonneg (a := n)) (Rat.natCast_nonneg (a := p)) hn20 hp20
         rw [← pow2Z_add] at hm
-        have h20le : pow2Z ((20 : Nat) : Int) ≤ pow2Z ((40 : Nat) : Int) := pow2Z_le_of_le (by omega)
+        have h20le : pow2Z ((20 : Nat) : Int) ≤ pow2Z ((40 : Nat) : Int) :=
+          pow2Z_le_of_le (by omega)
         have h1le : (1 : Rat) ≤ pow2Z ((40 : Nat) : Int) := by
           rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega)
         have h42 : pow2Z ((42 : Nat) : Int) = 4 * pow2Z ((40 : Nat) : Int) := by
           rw [pow2Z_ofNat_eq 42, pow2Z_ofNat_eq 40]; grind
         have := pow2Z_pos ((40 : Nat) : Int); grind
       have hMr : R.M_r + R.M_ρ + 1 ≤ pow2Z 432 := by
-        have h1 : R.M_ρ ≤ pow2Z 430 := Rat.le_trans R.hNoOverflow.2.2.2.2.1 (pow2Z_le_of_le (by omega))
+        have h1 : R.M_ρ ≤ pow2Z 430 :=
+          Rat.le_trans R.hNoOverflow.2.2.2.2.1 (pow2Z_le_of_le (by omega))
         have h2 : (1 : Rat) ≤ pow2Z 430 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega)
         have h432 : pow2Z 432 = 4 * pow2Z 430 := by
           rw [show (432 : Int) = 431 + 1 by omega, pow2Z_add_one,
@@ -1798,7 +1838,8 @@ public theorem primalComp_final_P_hi {n p : Nat} {B : BwenProblem n p} (R : Bwen
         have := pow2Z_pos 430; grind
       have hm := rat_mul_le_mul
         (by have := Rat.natCast_nonneg (a := n); have := Rat.natCast_nonneg (a := p)
-            have := Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (Rat.natCast_nonneg (a := p)); grind)
+            have := Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (Rat.natCast_nonneg (a := p))
+            grind)
         (by have := R.hMρ; grind) hnp hMr
       rw [← pow2Z_add] at hm
       have hm2 := Rat.mul_le_mul_of_nonneg_right hm (Rat.le_of_lt eta64_pos)
@@ -1831,7 +1872,8 @@ public theorem primalComp_final_P_hi {n p : Nat} {B : BwenProblem n p} (R : Bwen
     grind
   have hE2 : 4 * eta64 ≤
       4 * ((n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1) * (R.M_r + R.M_ρ + 1) * eta64 := by
-    have h1 : (1 : Rat) ≤ ((n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1) * (R.M_r + R.M_ρ + 1) := by
+    have h1 : (1 : Rat) ≤
+      ((n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1) * (R.M_r + R.M_ρ + 1) := by
       have := Rat.natCast_nonneg (a := n); have := Rat.natCast_nonneg (a := p)
       have := Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (Rat.natCast_nonneg (a := p))
       have := R.hMρ
@@ -1855,15 +1897,18 @@ public theorem primalComp_final_P_hi {n p : Nat} {B : BwenProblem n p} (R : Bwen
       (by have := Rat.natCast_nonneg (a := n); grind : (p : Rat) ≤ (n : Rat) + (p : Rat) + 1)
       (Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ 48 * u64) R.M_reg_nonneg)
     have h48NN : 0 ≤ 48 * ((n : Rat) + (p : Rat) + 1) * u64 :=
-      Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); have := Rat.natCast_nonneg (a := p); grind)
+      Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); have :=
+        Rat.natCast_nonneg (a := p); grind)
         (Rat.le_of_lt u64_pos)
-    have hm2 := Rat.mul_le_mul_of_nonneg_left (by have := R.M_fit_nonneg; grind : R.M_reg ≤ R.M_fit + R.M_reg)
+    have hm2 :=
+      Rat.mul_le_mul_of_nonneg_left (by have := R.M_fit_nonneg; grind : R.M_reg ≤ R.M_fit + R.M_reg)
       h48NN
     grind
   have hF3 : 128 * ((n : Rat) + (p : Rat) + 1) * u64 * R.M_fit ≤
       128 * ((n : Rat) + (p : Rat) + 1) * u64 * (R.M_fit + R.M_reg) := by
     have h128NN : 0 ≤ 128 * ((n : Rat) + (p : Rat) + 1) * u64 :=
-      Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); have := Rat.natCast_nonneg (a := p); grind)
+      Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); have :=
+        Rat.natCast_nonneg (a := p); grind)
         (Rat.le_of_lt u64_pos)
     exact Rat.mul_le_mul_of_nonneg_left (by have := R.M_reg_nonneg; grind) h128NN
   have hE3 : 128 * ((n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1) * (R.M_r + 1) * eta64 ≤
@@ -1895,7 +1940,8 @@ public theorem primalComp_final_P_hi {n p : Nat} {B : BwenProblem n p} (R : Bwen
     (by have := R.M_fit_nonneg; have := R.M_reg_nonneg; grind : 0 ≤ R.M_fit + R.M_reg)
   have hTotNN2 := Rat.mul_nonneg
     (Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); have := Rat.natCast_nonneg (a := p)
-                        have := Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (Rat.natCast_nonneg (a := p))
+                        have :=
+                          Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (Rat.natCast_nonneg (a := p))
                         grind : 0 ≤ (n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1)
       (by have := R.hMρ; grind : 0 ≤ R.M_r + R.M_ρ + 1))
     (Rat.le_of_lt eta64_pos)

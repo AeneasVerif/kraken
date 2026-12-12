@@ -209,6 +209,38 @@ public theorem impl_of_specOr {Γ : Env} {as bs : List Ty} {body : Func as bs}
         f64ValRat hi' ≤ normSq aVec + δ →
         Q (true, ()) m'
 
+/-- Completeness contract for `iv_dot_and_norm_f64`: when `1 ≤ n ≤ bwenMaxDim` and all entries
+satisfy `|a_i| ≤ A`, `|b_i| ≤ B` with `n * A * B ≤ 2^870` and `n * A * A ≤ 2^870`,
+`iv_dot_and_norm_f64` unconditionally returns `true` with finite `s'`, `a2' ≥ 0` and FMA tree
+error bounds. -/
+@[expose] public def ivDotAndNormF64CompSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
+  fun (aPtr, bPtr, n, sPtr, a2Ptr, ()) m Q _ =>
+    ∃ (as bs : List (BitVec 64)) (s0 a20 : BitVec 64) (R : Mem 64 → Prop) (A B : Rat),
+      (cell64 sPtr s0 ⋆ cell64 a2Ptr a20 ⋆ R) m ∧
+      (∀ mR, R mR →
+        (∃ Ra, (array64 aPtr as ⋆ Ra) mR) ∧ (∃ Rb, (array64 bPtr bs ⋆ Rb) mR)) ∧
+      as.length = n.toNat ∧ bs.length = n.toNat ∧
+      1 ≤ n.toNat ∧ n.toNat ≤ bwenMaxDim ∧
+      0 ≤ A ∧ 0 ≤ B ∧
+      (n.toNat : Rat) * A * B ≤ pow2Z 870 ∧
+      (n.toNat : Rat) * A * A ≤ pow2Z 870 ∧
+      (∀ i : Fin n.toNat,
+        f64IsFinite (as.getD i.val 0#64) = true ∧ (f64ValRat (as.getD i.val 0#64)).abs ≤ A ∧
+        f64IsFinite (bs.getD i.val 0#64) = true ∧ (f64ValRat (bs.getD i.val 0#64)).abs ≤ B) ∧
+      ∀ (s' a2' : BitVec 64) (m' : Mem 64),
+        (cell64 sPtr s' ⋆ cell64 a2Ptr a2' ⋆ R) m' →
+        f64IsFinite s' = true → f64IsFinite a2' = true → 0 ≤ f64ValRat a2' →
+        let aVec : RVec n.toNat := fun i => f64ValRat (as.getD i.val 0#64)
+        let bVec : RVec n.toNat := fun i => f64ValRat (bs.getD i.val 0#64)
+        (∃ d c_eta, d ≤ n.toNat ∧ c_eta ≤ (n.toNat : Rat) * ratPow (1 + u64) d ∧
+          (f64ValRat s' - dot aVec bVec).abs ≤
+            (ratPow (1 + u64) d - 1) * finSum (fun i => (aVec i * bVec i).abs) +
+              c_eta * eta64) →
+        (∃ d c_eta, d ≤ n.toNat ∧ c_eta ≤ (n.toNat : Rat) * ratPow (1 + u64) d ∧
+          (f64ValRat a2' - normSq aVec).abs ≤
+            (ratPow (1 + u64) d - 1) * normSq aVec + c_eta * eta64) →
+        Q (true, ()) m'
+
 @[expose] public def ivNormDotErrHiCompSpec : Spec [f64, f64, f64, f64] [f64] :=
   fun (a2, inv1mcHi, ctHi, etaN, ()) m Q _ =>
     f64IsFinite a2 = true ∧ 0 ≤ f64ValRat a2 ∧
@@ -592,7 +624,8 @@ GUARANTEED together with `BwenVsolvBytesWitness`! -/
    ⟨"iv_norm2_sq_f64", [i64, i64, i64, i64], [.bool],
      specOr ivNorm2SqF64Spec ivNorm2SqF64CompSpec, true⟩,
    ⟨"iv_dot_norm_f64", [i64, i64, i64, f64, i64, i64], [.bool], ivDotNormF64Spec, true⟩,
-   ⟨"iv_dot_and_norm_f64", [i64, i64, i64, i64, i64], [.bool], ivDotAndNormF64Spec, true⟩,
+   ⟨"iv_dot_and_norm_f64", [i64, i64, i64, i64, i64], [.bool],
+     specOr ivDotAndNormF64Spec ivDotAndNormF64CompSpec, true⟩,
    ⟨"iv_norm_dot_err_hi", [f64, f64, f64, f64], [f64],
      specOr ivNormDotErrHiSpec ivNormDotErrHiCompSpec, true⟩,
    ⟨"iv_norm_enclose_pair", [f64, f64, f64, i64, i64], [.bool],

@@ -452,7 +452,8 @@ public theorem perturbed_ccd_cycle_contraction
     let q := c / (1 + c)
     let E_cyc := (E_w + ((n : Rat) * ratSq L / ρMin) * (E_path + 4 * Δ2)) / (1 + c)
     P.obj final - P.obj βstar ≤ q * (P.obj β0 - P.obj βstar) + E_cyc :=
-  P.perturbed_ccd_cycle_contraction_curv hρ hρ hρLe hLip hnodup hcover hstar before hbefore hEw hPath
+  P.perturbed_ccd_cycle_contraction_curv hρ hρ hρLe hLip hnodup hcover hstar before hbefore hEw
+    hPath
 
 /-- **Generalized Path Descent Lemma (`<= std3`, valid at box boundaries, `0`-kink, and `ρ = 0`):**
 Discharges `hPath` for BOTH `perturbed_ccd_cycle_contraction` (`cMin = ρMin`) AND
