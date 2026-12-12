@@ -1,0 +1,37 @@
+# One per line: <module to import> <fully qualified constant>.
+# Chip-agnostic Tier-0 ARiSCA (ariscaProc) & AIG-lane cut-substitution bridge (<= std3).
+
+# O(1) SizedBytes ariscaProc postcondition extractors & Karatsuba-fast AIGER encoding
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.wordAt_eq_sbWord32
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.ariscaProp_of_post
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.ariscaProp_of_runExecPost
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.ariscaProp_of_aigerSeq_runExecPost
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.encodeAigerSeqSizedFast_valid_toList
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.ariscaProp_of_aigerSeq_fastPost
+
+# Route A (spec = 0 / 1 transitivity) & Route B (spec = 2 SPEC_MITER) algebraic equivalence
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.getLsbD_ofNat_outSlice
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.getLsbD_ofNat_outWord
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.ariscaSpec01_transitivity
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.ariscaSpec1_transitivity
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.aigerSeq_evalComb_eq_of_ariscaSpec01
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.aigerSeq_evalComb_eq_of_ariscaSpec1_posts
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.aigerSeq_evalSignedMul_of_ariscaSpec1_post
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.evalAriscaMulVec_eq_signedMul
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.parseAig_hdr_dims_of_split
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.exists_ariscaAig_signedMul_of_hdr_split
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.exists_ariscaAig_spec2_of_hdr_split
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.ariscaSpec1_equiv_of_exists
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.ariscaSpec2_bit_equiv
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.ariscaSpec2_implies_aigerLaneEquiv
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.aigerSeq_evalComb_eq_of_ariscaSpec2_post
+
+# Structural lane embedding & multi-cut master composition with SiliconMiterBridge / ZeroGapGeneric
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.evalLit_eq_evalAtomLit
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.checkAigLaneEmbedFast_sound
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.AigLaneCert.evalComb_eq
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.AigLaneSlice.evalLit_eq
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.shell_evalLit_eq_of_shellSideOk
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.aigerMiterEquiv_of_cutSubst_and_arisca
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.AigCutShardBundle.miterEquiv
+LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge.chip_zero_gap_live_with_aigCuts

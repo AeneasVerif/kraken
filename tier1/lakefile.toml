@@ -359,6 +359,20 @@ root = "Bao1xBioNetlist.BioLiveLeafCec"
 name = "Bao1xBioLiveLeafThm"
 roots = ["Bao1xBioNetlist.BioLivePioDividerThm"]
 
+# Baochip-1x BIO Wave-3 W3-B ARiSCA multiplier verification: CI-safe synthetic 4x4 test & opt-in
+# live x86-64 JIT closure of all four fabricated 33x33->64 multipliers (NOT in defaultTargets).
+[[lean_exe]]
+name = "bio_mul_arisca_test"
+root = "Bao1xBioNetlist.BioMulAriscaTest"
+
+[[lean_lib]]
+name = "Bao1xBioMulAriscaLive"
+roots = ["Bao1xBioNetlist.BioMulAriscaLive"]
+
+[[lean_exe]]
+name = "bio_mul_arisca_live"
+root = "Bao1xBioNetlist.BioMulAriscaLive"
+
 # Baochip-1x BIO Wave-3 whole-block alignment, W2AG lowering, simulation & sharding probe (opt-in).
 [[lean_exe]]
 name = "bio_whole_block_probe"
