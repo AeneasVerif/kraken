@@ -149,20 +149,21 @@ private def syncPrivPool : AtomicT (FPs × Array PrivData) IO (FPs × Array Priv
   if cSp == sp then return (sp, pool) else set (sp, (#[] : Array PrivData)); return (sp, #[])
 private def loadPrivEnvFor (pe : Environment) (m : Name) :
     IO (Option (Nat × PrivData × Array PrivData)) := privCache.atomically do
+  -- OOM P0: at most ONE unified private `Environment` (index 1), replaced (never accumulated)
+  -- by a superset reload when `m` is missing; `importAll` exposes privately-imported modules.
   let (sp, pool) ← syncPrivPool
-  for h : i in [:pool.size] do
-    if pool[i].1.header.moduleNames.contains m then return some (i + 1, pool[i], pool)
-  let imps := pe.header.imports.foldl (init := (#[] : Array Import)) fun a d =>
-    if a.any (·.module == d.module) then a else a.push { module := d.module }
+  if let some p := pool[0]? then if p.1.header.moduleNames.contains m then return some (1, p, pool)
+  let add (a : Array Import) (n : Name) :=
+    if a.any (·.module == n) then a else a.push { module := n, importAll := true }
+  let imps := pe.header.imports.foldl (add · ·.module) #[]
+  let base := ((pool[0]?.map (·.1.header.imports)).getD #[]).foldl (add · ·.module) imps
   let load ms := try some <$> importModules ms {} (loadExts := false) (level := .private)
     catch _ => pure none
-  let env? ← if imps.isEmpty then load #[{ module := m }] else do
-    match ← load imps with
-    | some e => if e.header.moduleNames.contains m then pure (some e) else load #[{ module := m }]
-    | none => load #[{ module := m }]
-  let some env := env? | return none
-  let pd : PrivData := (env, collectModCSimp env); let p' := pool.push pd
-  set (sp, p'); return some (p'.size, pd, p')
+  let e0? ← if pool.isEmpty && !imps.isEmpty then load imps else pure none
+  let env? ← if e0?.any (·.header.moduleNames.contains m) then pure e0? else load (add base m)
+  let some env ← if env?.isSome then pure env? else load #[{ module := m, importAll := true }]
+    | return none
+  let pd : PrivData := (env, collectModCSimp env); set (sp, #[pd]); return some (1, pd, #[pd])
 
 private def privModOf? (c : Name) : Option Name :=
   match Lean.privatePrefix? c with | some (.num p 0) => go p | _ => none
@@ -284,6 +285,7 @@ private def checkDeclsKernel (pe : Environment) (decls : Array (Name × Constant
     if let some cyc := cyc? then return some s!"cyclic local declaration: {cyc}"
   let badE lp (e : Expr) := e.hasFVar || e.hasMVar || e.hasLevelMVar || hasUnboundLP lp e
   for (c, ci) in decls do
+    Core.checkSystem "assert_std3"
     if ci.isUnsafe || isPartDef ci then continue
     if ci.levelParams.eraseDups.length != ci.levelParams.length || badE ci.levelParams ci.type then
       return some s!"invalid level params or non-closed type in {c}"
@@ -365,6 +367,7 @@ private def scanConstantClosure (roots : Array Name) (cfg : Std3Config)
   while !stack.isEmpty do
     let (envIdx, c) := stack.back!; stack := stack.pop
     if visited.contains (envIdx, c) then continue
+    Core.checkSystem "assert_std3"; if visited.size > 4000000 then throwError "std3: >4M nodes"
     visited := visited.insert (envIdx, c); newImp := recImp newImp envIdx c
     let (privs', resolved?) ← resolveNode cfg pe inits privs envIdx c; privs := privs'
     match resolved? with

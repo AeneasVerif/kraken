@@ -258,6 +258,7 @@ EOF
   if ! systemd-run --user --unit="$UNIT" --collect \
     --property=Slice=leanqbe-builds.slice \
     -p "MemoryMax=${mem}" \
+    -p MemorySwapMax=0 \
     -p OOMPolicy=kill \
     --property="WorkingDirectory=${ROOT}" \
     "$runner" 9>&- </dev/null >/dev/null 2>"$sd_err"; then

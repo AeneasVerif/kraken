@@ -16,8 +16,10 @@ import base64
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 import json
+import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -68,16 +70,16 @@ def _run_cmd(
 
 
 def _systemd_available() -> bool:
-    return (
-        shutil.which("systemd-run") is not None
-        and subprocess.run(
-            ["systemd-run", "--user", "--scope", "true"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        ).returncode
-        == 0
-    )
+    """Zero-cgroup D-Bus socket check (mirrors `leanqbe_scope_available` in scripts/common.sh)."""
+    if not os.path.isdir("/run/systemd/system") or shutil.which("systemd-run") is None:
+        return False
+    socks = [f"/run/user/{os.geteuid()}/bus"]
+    if os.environ.get("XDG_RUNTIME_DIR"):
+        socks.append(os.path.join(os.environ["XDG_RUNTIME_DIR"], "bus"))
+    addr = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
+    if addr.startswith("unix:path="):
+        socks.append(addr[len("unix:path="):].split(",", 1)[0])
+    return any(stat.S_ISSOCK(os.stat(x).st_mode) for x in socks if os.path.exists(x))
 
 
 def _lean_cmd_prefix(use_scope: bool) -> list[str]:
