@@ -292,12 +292,14 @@ private partial def compExpr (e : Expr) : MetaM (NS × HashSet FVarId) := do
   let mrg (a b : NS × HashSet FVarId) := (b.1.fold (·.insert ·) a.1, b.2.fold (·.insert ·) a.2)
   let pR (ev : Env) i (s : Expr) := let s := s.headBeta; (s.getAppFn.constName?.bind ev.find?).bind
     fun | .ctorInfo v => s.getAppArgs[v.numParams + i]? | _ => none
+  let fA (xs : Array Expr) := xs.foldlM (init := ({}, {})) fun a x => mrg a <$> compExpr x
   match e with
   | .const n _ => return (({} : NS).insert n, {}) | .mdata _ b => compExpr b
   | .fvar i => return ({}, ({} : HashSet FVarId).insert i)
   | .proj _ i s => compExpr <| (pR (← getEnv) i s).getD s
   | .lam n t b bi => withLocalDecl n bi t fun f => do
-    let (c, fv) ← compExpr (b.instantiate1 f); return (c, fv.erase f.fvarId!)
+    let r ← fA (if ← ck (fun _ => isProp t) then #[] else t.getAppArgs)
+    let (c, fv) ← compExpr (b.instantiate1 f); return mrg r (c, fv.erase f.fvarId!)
   | .letE n t v b _ => withLetDecl n t v fun f => do
     let (c, fv) ← compExpr (b.instantiate1 f); if !fv.contains f.fvarId! then return (c, fv)
     return mrg (c, fv.erase f.fvarId!) (← compExpr v)
@@ -309,9 +311,7 @@ private partial def compExpr (e : Expr) : MetaM (NS × HashSet FVarId) := do
     let q? := if as.size < 6 then none else match f with
       | .const ``Eq.rec _ | .const ``Eq.ndrec _ => some 3
       | .const ``Eq.recOn _ | .const ``Eq.ndrecOn _ | .const ``Eq.casesOn _ => some 5 | _ => none
-    (q?.elim (#[f] ++ as) (fun k => #[as[k]!] ++ as[6:])).foldlM (init := ({}, {})) fun acc a =>
-      mrg acc <$> compExpr a
-  | _ => return ({}, {})
+    fA (q?.elim (#[f] ++ as) (fun k => #[as[k]!] ++ as[6:])) | _ => return ({}, {})
 private def compConsts (e : Env) (dv : DefinitionVal) : CoreM (Array Name) := withoutModifyingEnv do
   setEnv (e.setExporting false); return (← (compExpr dv.value).run').1.toArray
 
@@ -357,9 +357,9 @@ private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI : NS) (ps : Option (N
         if let some (dE, dv) := fD u cE <|> if i == 0 then pE?.bind (fD u) else none then
           for d in (← compConsts dE dv) ++ dv.all.toArray do if !cV.contains d then
             cV := cV.insert d; if !isInitM iI cE d then cS := cS.push d
-      unless cV.contains t || (cfg.allowInitRuntime && ((t == ``getObjTagNat &&
-        cV.any (· matches .str _ "ctorIdx")) || ((isPanicLeaf% t || t == ``mkPanicMessageWithDecl)
-        && cV.any isPS))) || (match t with
+      unless cV.contains t || (cfg.allowInitRuntime && ((t == ``getObjTagNat && cV.any
+        (· matches .str _ "ctorIdx" | .str _ "casesOn")) || ((isPanicLeaf% t ||
+        t == ``mkPanicMessageWithDecl) && cV.any isPS))) || (match t with
         | .str b "_impl" | .str b "_override" => getImplementedBy? cE b == some t &&
             cV.contains b && (cC.find? b).any (isExtraImpl iI cE cC cfg b t ·) | _ => false) do
         cs := pU cs (o, cal, tag)
@@ -454,7 +454,7 @@ private def mkReport (r : Std3Report) (fvs : Array String) (hM hLM hLP : Bool)
 
 private def trustRep? (e : Env) : CoreM (Option Std3Report) := do
   let err? := if debug.skipKernelTC.get (← getOptions) then some "debug.skipKernelTC enabled" else
-    if ![0, 1024, 1025].contains e.header.trustLevel then some s!"unexpected trustLevel" else none
+    if ![0, 1024, 1025].contains e.header.trustLevel then some "unexpected trustLevel" else none
   return err?.map fun s => { kernelError? := some s, violations := #[s!"kernel trust failed: {s}"] }
 private def chkRep (l : String) (r : Std3Report) : CoreM Unit :=
   unless r.isOk do throwError "{r.formatErrors l}"
@@ -467,8 +467,8 @@ private def auditExprCore (h : Expr) (e? : Option Expr := none) (cfg : Std3Confi
   let anyF f := f h || eT?.any f || e?.any f
   let (hM, hLM, hLP) := (anyF (·.hasMVar), anyF (·.hasLevelMVar), anyF (·.hasLevelParam))
   let (kT?, kE?) ← if fv.isEmpty && !(hM || hLM || hLP) then chkKVal pe h e? else pure (none, none)
-  let r := #[eT?, kT?, e?].foldl (· ++ ·.elim #[] Expr.getUsedConstants) h.getUsedConstants
-  let (sc, nI) ← scanClosure r cfg vI
+  let (sc, nI) ← scanClosure
+    (#[eT?, kT?, e?].foldl (· ++ ·.elim #[] Expr.getUsedConstants) h.getUsedConstants) cfg vI
   return (mkReport sc fv hM hLM (hLP || kT?.any (·.hasLevelParam)) (kE? <|> sc.kernelError?), nI)
 def auditExprStd3 (h : Expr) (e? := none) (c : Std3Config := {}) := (·.1) <$> auditExprCore h e? c
 def ensureStd3Closed (h : Expr) (c : Std3Config := {}) : MetaM Unit := do
@@ -514,7 +514,6 @@ private def auditDeclCore (d : Name) (c : Std3Config := {}) (vI : Vis := {}) : C
   let (sc, nI) ← scanClosure #[d] c vI
   return (mkReport sc (if hF then #["<fvar in declaration>"] else #[]) hM hLM hLP
     (kE? <|> sc.kernelError?), nI)
-
 def auditDeclStd3 (d : Name) (c : Std3Config := {}) := (·.1) <$> auditDeclCore d c
 def checkDeclStd3 (d : Name) (c : Std3Config := {}) : CoreM Unit := do
   let ik? ← importStamp? (← getEnv); let (r, add) ← auditDeclCore d c (← updImp ik? c)
