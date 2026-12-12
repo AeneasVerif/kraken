@@ -50,7 +50,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
-private abbrev aePhase1StepExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev aePhase1StepExpr {V : Ty → Type} {L : List Ty → Type}
     (addr : V i64) (mi ncand arity : V i32) (lm ws1 tmp mclr wvec : V i64)
     (J1 : L [i32, i32]) : Expr V L [i64] :=
   .load (t := i32) (.var addr) fun bm =>
@@ -183,7 +183,7 @@ private theorem ae_phase1_step_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs 
                 exact ⟨Nat.le_trans hnc_le (Nat.le_succ _), tmp1, mclr1,
                   htl1, hmclrl1, hca1, hm_pk'⟩
 
-private def aeShellSortBody {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def aeShellSortBody {V : Ty → Type} {L : List Ty → Type}
     (n3 ncand : V i32) (tmp mclr : V i64) (k : Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i32]]) (fun (J2, ()) => .cons (fun (gap, ()) =>
     aeCmp32 .ult (.var gap) (.var n3) fun hlt => .jnz (.var hlt) (
@@ -237,7 +237,7 @@ private theorem ae_shell_sort_body_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} 
   dsimp only [OpCode.wp, Arg.val] at hs
   exact hs.2
 
-private def aeCleanAndRetExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def aeCleanAndRetExpr {V : Ty → Type} {L : List Ty → Type}
     (hp ret ticks base lm : V i64) (usz : V i32) : Expr V L [i64] :=
   .group (sig := [[i32]]) (fun (Jc, ()) =>
     .cons (fun (m, ()) =>
@@ -340,7 +340,7 @@ private theorem ae_clean_and_ret_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (ae_arrLens_out hlen htc hlmk hmcc hwsc hscrc)
             (ae_cleanup_clear hinv_k hclr_k) hrl hrg hpre_c hhi_c hseqc hm_fin'
 
-private def aeCiBranchExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def aeCiBranchExpr {V : Ty → Type} {L : List Ty → Type}
     (g_cur tk_i : V i64) (sn ci lhs not_lhs : V i32)
     (nlits : V i64) (arity : V i32) (tick_lim : V i64) (usz : V i32)
     (scr base mclr wsort wvec wstk lm : V i64)
@@ -544,7 +544,7 @@ private theorem ae_ci_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           hsn_le hti hlmi hmci hwsi hscri hprei hhii hseqi hbi hsurvi hmi
           (fun g_nx tk_nx sn_nx mn hinv => hJnext (g_nx, tk_nx, sn_nx, ()) mn hinv)
 
-private def aeCiLoopExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def aeCiLoopExpr {V : Ty → Type} {L : List Ty → Type}
     (scr base mclr wsort wvec wstk lm tmpl nlits g_cap tick_lim : V i64)
     (ncand usz arity : V i32) (g_len rsz : V i64)
     (Jp : L [i64, i64]) : Expr V L [i64] :=
@@ -689,7 +689,7 @@ private theorem ae_ci_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             hcas, hbit0_ok, fun _ => ⟨rfl, fun k hk => hpre1 k hk⟩,
             fun _ h => absurd h (Nat.not_lt_zero _), hms⟩
 
-private def aePostSortExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def aePostSortExpr {V : Ty → Type} {L : List Ty → Type}
     (scr base mclr wsort wvec wstk lm tmpl nlits g_cap tick_lim : V i64)
     (ncand usz arity : V i32) (g_len rsz : V i64) (Jp : L [i64, i64]) : Expr V L [i64] :=
   aeCmp32 .ugt (.var ncand) (.imm (0 : BitVec 32)) fun hpos =>

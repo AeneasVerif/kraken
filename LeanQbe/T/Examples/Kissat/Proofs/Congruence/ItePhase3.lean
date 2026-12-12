@@ -75,7 +75,7 @@ private theorem ite_arrLensOk_set4 {h : FullHdr} {vs : ArrVals}
       | rfl
   rw [heq]; exact hl a ha
 
-public abbrev phase3PairPreAst (Jstep3 : Cont [i64, i32])
+public noncomputable abbrev phase3PairPreAst (Jstep3 : Cont [i64, i32])
     (hp wsortPtr wk1Ptr wk2Ptr mv : BitVec 64)
     (lit0 lit1 sz0 sz1 : BitVec 32) (tk3 : BitVec 64) (gl3 : BitVec 32)
     (p_l0 : Tup Val [i32])
@@ -158,7 +158,7 @@ public abbrev phase3PairPreAst (Jstep3 : Cont [i64, i32])
                     (Expr.jump Js_p.1
                       (.var lit0, .var lit1, .var wk2Ptr, .var wk1Ptr, .imm false, ()))))
 
-public abbrev phase3StepAst (Jstep3 : Cont [i64, i32])
+public noncomputable abbrev phase3StepAst (Jstep3 : Cont [i64, i32])
     (trPtr wvPtr : BitVec 64) (lit0 lit1 : BitVec 32) (tk3 : BitVec 64) (gl3 : BitVec 32)
     (contPair : Cont [i64, i32] → Cont [] → BitVec 32 → BitVec 32 → Expr Val Cont [i32]) :
     Expr Val Cont [i32] :=
@@ -194,7 +194,7 @@ public abbrev phase3StepAst (Jstep3 : Cont [i64, i32])
             qBin64 (.add i64) (.var wvPtr) p1d fun p1e =>
             Expr.load i32 p1e fun sz1 => contPair Js.1 Js_1.1 sz0 sz1))
 
-public abbrev phase3MergeAst (hp : BitVec 64) (g_cap gl3 : BitVec 32)
+public noncomputable abbrev phase3MergeAst (hp : BitVec 64) (g_cap gl3 : BitVec 32)
     (Js_g3 : Tup Cont [[i32]]) (p_3 : Tup Val [i32, i32, i64, i64, .bool])
     (p_n0 p_8 : Tup Val [i64]) (p_l0 : Tup Val [i32]) : Expr Val Cont [i32] :=
   qC64 .ugt (.var p_8.1) (.imm 0) fun c_n1 =>
@@ -213,14 +213,14 @@ public abbrev phase3MergeAst (hp : BitVec 64) (g_cap gl3 : BitVec 32)
           (fun p => Expr.jump Js_g5.1 (.var p.1, ())) .auto))
     (Expr.jump Js_g3.1 (.var gl3, ()))
 
-@[expose] public def phase3PairAst (Jstep3 : Cont [i64, i32])
+@[expose] public noncomputable def phase3PairAst (Jstep3 : Cont [i64, i32])
     (hp wsortPtr wk1Ptr wk2Ptr mv : BitVec 64) (g_cap : BitVec 32)
     (lit0 lit1 sz0 sz1 : BitVec 32) (tk3 : BitVec 64) (gl3 : BitVec 32)
     (p_l0 : Tup Val [i32]) : Expr Val Cont [i32] :=
   phase3PairPreAst Jstep3 hp wsortPtr wk1Ptr wk2Ptr mv lit0 lit1 sz0 sz1 tk3 gl3 p_l0
     (phase3MergeAst hp g_cap gl3)
 
-public abbrev phase3Ast (afterCont : Tup Val [i64, i64, i32] → Expr Val Cont [i32])
+public noncomputable abbrev phase3Ast (afterCont : Tup Val [i64, i64, i32] → Expr Val Cont [i32])
     (flPtr valPtr trPtr wvPtr tick_lim cv : BitVec 64) (g_cap : BitVec 32)
     (tk : BitVec 64) (g_len : BitVec 32)
     (contPair : Cont [i64, i32] → Cont [] → Tup Val [i64, i64, i32] →
@@ -440,7 +440,7 @@ private theorem phase3Merge_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     · ftactic =>
         exact hJs_g3 gl3 scr3 m8 (Nat.le_refl _) hgl_hi hsc3 hpf3 hsq3 (by framecalc)
 
-private abbrev phase3Pair2Ast (Js_g1 : Cont [i32])
+private noncomputable abbrev phase3Pair2Ast (Js_g1 : Cont [i32])
     (hp wsortPtr mv : BitVec 64) (g_cap gl3 lit0 : BitVec 32)
     (la lb : BitVec 32) (da db : BitVec 64) (flp : Bool) (n0 : BitVec 64) :
     Expr Val Cont [i32] :=

@@ -35,6 +35,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 
+
 private theorem scb_modeWatchesInv_cleared {F_cur : List (List Nat)} {h : FullHdr}
     {ar wv' wstk : List (BitVec 32)} {wlen' nb_bin' oom' : BitVec 64}
     (hw0 : ∀ l < 2 * h.cur_vars.toNat, watchOff wv' l = 0 ∧ watchSize wv' l = 0) :
@@ -497,7 +498,8 @@ private theorem scb_hdr_nb_comm (h : FullHdr) (nb nb' oom : BitVec 64) :
     ((h.set_num_binary nb).set_oom oom).set_num_binary nb' =
       (h.set_num_binary nb').set_oom oom := rfl
 
-@[reducible] private def scb_dec_nb_expr {rs : List Ty} (hp nb' l : BitVec 64) (ot : BitVec 32)
+@[reducible] private noncomputable def scb_dec_nb_expr {rs : List Ty} (hp nb' l : BitVec 64)
+    (ot : BitVec 32)
     (Jnb : Cont [i64]) : Expr Val Cont rs :=
   .group (sig := [[]])
     (fun _Js => .cons (fun _ => .jump Jnb (.var nb', ())) .nil)
@@ -555,7 +557,8 @@ private theorem scb_dec_nb_wp {Γ : Env} {h : FullHdr} {vs : ArrVals}
       · ftactic => exact ⟨nb_bin2, hm2⟩
       · ftactic => exact ⟨nb_bin2, hm2⟩
 
-@[reducible] private def scb_mark_bins_emit_expr {rs : List Ty} (hp buf_p cap nb' l : BitVec 64)
+@[reducible] private noncomputable def scb_mark_bins_emit_expr {rs : List Ty}
+    (hp buf_p cap nb' l : BitVec 64)
     (ot : BitVec 32) (Jnb : Cont [i64]) : Expr Val Cont rs :=
   .group (sig := [[i64]])
     (fun _Js => .cons (fun p => .jump Jnb (.var p.1, ())) .nil)
@@ -690,7 +693,7 @@ private theorem scb_mark_bins_emit_wp {Γ : Env} {F_cur : List (List Nat)}
       · fsteps
         ftactic => exact ⟨hnb'_le, hnb'_even, oom2, buf2, rfl, hbuf2_ok, hm2⟩
 
-@[reducible] private def scb_mark_bins_step_expr
+@[reducible] private noncomputable def scb_mark_bins_step_expr
     (h : FullHdr) (hp buf_p cap nb' wp0 l : BitVec 64) (lfix : Bool)
     (Jw1 : Cont [i64, i64]) : Expr Val Cont [i64] :=
   .let_ { sig := [i64, i64], code := OpCode.mul i64, args := (.var wp0, .imm 4, ()) } fun off =>
@@ -1163,6 +1166,7 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
                   sep_cast hm' (by ac_rfl)⟩
             }
           · ftactic => {
+          clear ihzi hzi_le hlml hlm_clr hm_arr
           have h_self : (h.set_num_binary h.num_binary).set_oom h.oom = h := by
             cases h; rfl
           refine wp_loop_inv (ts := [i64, i64])
@@ -1252,6 +1256,7 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
               dsimp only [woff, wsz]
               simp only [BitVec.toNat_add, BitVec.toNat_setWidth]
               bv_omega
+            clear hw_ag0 hw_ag1 hw_ag0' hw_ag1'
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -1355,6 +1360,7 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
                             (fun Jw1 (nb', wp, ()) m2
                               ⟨hwp_lo, hwp_hi, hnb'_le, hnb'_even, rem, lm2, buf2, nb_bin2, oom2,
                                 hrem_eq, hslice, hlm2l, hlm2_cov, hbuf2l, hbuf2_ok, hm2⟩ ihw1 => ?_)
+                          clear ihl hcleared hpreserved hmk1 hm1 hl2_0 hl2_1
                           rw [Blocks.get_here]; dsimp only
                           sym =>
                             fstep; fstep

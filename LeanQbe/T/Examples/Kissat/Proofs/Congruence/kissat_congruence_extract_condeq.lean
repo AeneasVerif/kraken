@@ -123,7 +123,7 @@ private theorem condEq_pair2 {F_cur : List (List Nat)} {cv lit : Nat} {w1 w2 : B
     · rw [← hneg_a]; exact entails_swap23 hent1
     · rw [← hnb_lit]; exact entails_swap23 hent2
 
-private abbrev ceqDedupAst (ceq u : BitVec 64) : Expr Val Cont [i64] :=
+private noncomputable abbrev ceqDedupAst (ceq u : BitVec 64) : Expr Val Cont [i64] :=
   @Expr.call Val Cont [i64] "kissat_congruence_u64_sort" [i64, i64] []
     (.var ceq, .var u, ()) (fun _ =>
     Expr.group (sig := [[i64, i64]])
@@ -271,7 +271,7 @@ private theorem ceq_dedup_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   have hj_ge : ¬ j.toNat < u.toNat := by assumption
                   exact hQ q ceqd md hld (by omega) helmd hmd⟩)
 
-private abbrev ceqLoop1Ast (Jk : Cont [i64]) (cb ceq cap i end0 end1 u : BitVec 64)
+private noncomputable abbrev ceqLoop1Ast (Jk : Cont [i64]) (cb ceq cap i end0 end1 u : BitVec 64)
     (a neg_a : BitVec 32) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64, i64]])
     (fun Js5 => Blocks.cons (fun p19 =>
@@ -508,7 +508,7 @@ private theorem ceq_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {Jk : Cont 
                       · ftactic => exact hJs_next (u', ceqp) mp ⟨hlp, hup, helmp, hmp⟩⟩)
       · ftactic => exact hJk u' ceqp mp hlp hup helmp hmp
 
-private abbrev ceqLoop2Ast (Jk : Cont [i64]) (cb ceq cap i end0 end1 u : BitVec 64)
+private noncomputable abbrev ceqLoop2Ast (Jk : Cont [i64]) (cb ceq cap i end0 end1 u : BitVec 64)
     (a neg_a : BitVec 32) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64, i64]])
     (fun Js5 => Blocks.cons (fun p19 =>

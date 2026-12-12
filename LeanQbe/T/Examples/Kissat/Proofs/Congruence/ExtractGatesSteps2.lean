@@ -31,6 +31,7 @@ Small-footprint FrameCalc proofs (`0` `FullMem`, `0` `Proof.*`) for:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
@@ -70,7 +71,7 @@ private theorem eg_scan_set_ws2_2 (h : FullHdr) (vs : ArrVals) (ws2 : List (BitV
   rw [eg_arrset_rest_set_ws2_2]
   rfl
 
-@[expose] public def egPass2CollectExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def egPass2CollectExpr {V : Ty → Type} {L : List Ty → Type}
     (ar base nbc vals cv wp : V i64) (sz : V i32)
     (k : Tup V [i32, i32, i32, .bool, i32] → Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i32, i32, i32, .bool, i32]]) (fun (_B3, ()) => .cons k .nil)
@@ -331,7 +332,7 @@ private def egPass2HtInv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat
     CongGateSeqOk congAndArityMax F_cur h.cur_vars.toNat vp.scratch_buf gl.toNat 0 ∧
     (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vp ⋆ R) mp
 
-@[expose] public def egPass2Expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def egPass2Expr {V : Ty → Type} {L : List Ty → Type}
     (hp g_cap tick_lim ar nbc base rr vals cv g_len1 ticks1 wn : V i64)
     (k : Tup V [i64, i64] → Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i64, i64, i64]]) (fun (J2, ()) => .cons (fun (gl2, (tk2, (wi, ()))) =>

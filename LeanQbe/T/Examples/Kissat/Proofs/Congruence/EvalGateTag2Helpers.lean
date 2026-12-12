@@ -54,7 +54,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
 
 /-! ## 1. Transparent V2 AST Sub-Expressions (`evTag2IteNormExpr`..`evTag2Expr`) -/
 
-@[expose] public def evTag2IteNormExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evTag2IteNormExpr {V : Ty → Type} {L : List Ty → Type}
     (g ld1 ld3 : V i64) (p233_0 p116_0 lc lt le p1280_0 : V i32)
     (J1380 : L [i32, i32, i32, .bool, .bool, .bool, i32, i32, i32]) : Expr V L [i64] :=
   .group (sig := [[i32, i32, i32]]) (fun (_J1381, ()) =>
@@ -104,7 +104,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
   .jump J1381 (.var v1384, (.var le, (.var lt, ()))) ) (
   .jump J1381 (.var lc, (.var lt, (.var le, ()))) )
 
-@[expose] public def evTag2And2NormExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evTag2And2NormExpr {V : Ty → Type} {L : List Ty → Type}
     (h g ctrl_off ld1 ld3 : V i64)
     (next_ep p233_0 p116_0 lc lt le p1280_0 p1280_3 p1280_4 : V i32)
     (p1280_1 p1280_2 : V .bool) (J1179 : L [i32, i32, i32, .bool, .bool, .bool, i32, i32, i32]) :
@@ -175,7 +175,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
   .jnz (.var v1395) (.jump J1394 (.var p1280_3, ())) (.jump J1394 (.var p1280_4, ())) ) ) ) ) ) (
   evTag2IteNormExpr g ld1 ld3 p233_0 p116_0 lc lt le p1280_0 J1380 )
 
-@[expose] public def evTag2Case7Expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evTag2Case7Expr {V : Ty → Type} {L : List Ty → Type}
     (h g ld1 ld3 : V i64) (next_ep p233_0 p116_0 ld8 lc lt le : V i32)
     (ld764 ld767 : V i8) (J1179 : L [i32, i32, i32, .bool, .bool, .bool, i32, i32, i32])
     (J1180 : L []) : Expr V L [i64] :=
@@ -242,7 +242,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
   .jnz (.var v1205) (.jump J1204 (.var v1196, ())) (.jump J1204 (.var v1198, ())) ) )
     (.jump J1180 ()) ) (.jump J1180 ()) ) (.jump J1180 ())
 
-@[expose] public def evTag2Expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evTag2Expr {V : Ty → Type} {L : List Ty → Type}
     (h g ctrl_off ld1 ld3 ld5 : V i64)
     (next_ep p233_0 p116_0 ld8 ld225 ld232 : V i32) (v228 : V .bool)
     (J543 : L [i32, i32, i32, .bool, .bool, .bool]) : Expr V L [i64] :=

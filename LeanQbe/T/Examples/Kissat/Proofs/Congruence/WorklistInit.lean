@@ -78,7 +78,7 @@ public theorem wl_mrg_bv32_xor1_lt {x : BitVec 32} {ub : Nat}
   omega
 
 /-- Stripping polarity bit `&&& ~~~1#32` stays `< 2 * ub`. -/
-public theorem wl_mrg_bv32_and_not1_lt {x : BitVec 32} {ub : Nat}
+private theorem wl_mrg_bv32_and_not1_lt {x : BitVec 32} {ub : Nat}
     (hx : x.toNat < 2 * ub) : (x &&& ~~~1#32).toNat < 2 * ub := by
   have hle : (x &&& ~~~1#32).toNat ≤ x.toNat := by
     rw [BitVec.toNat_and]
@@ -86,7 +86,7 @@ public theorem wl_mrg_bv32_and_not1_lt {x : BitVec 32} {ub : Nat}
   omega
 
 /-- Rehash-table index-7 write (`ht_sz <<< 1`) preserves `CongOccListsOk`. -/
-public theorem wl_mrg_grow_occ_pres
+private theorem wl_mrg_grow_occ_pres
     {h : FullHdr} {g_len occ_end ctrl_off occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz : Nat}
     {scr : List (BitVec 32)} {ht_sz2 : BitVec 64}
     (hlay : CongCtrlLayout h scr g_len ctrl_off occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz)
@@ -133,7 +133,7 @@ public theorem wl_mrg_coreState_set_scr_res {F0 : CNF Nat} {F_cur : List (List N
   · rw [show vs'.glue_used = vs.glue_used from hun .glue_used (by decide)]; exact hc.glue_used23_eq
 
 /-- Hash-table clear step without requiring unconditional `CongOccListsOk`. -/
-public theorem wl_mrg_clear_step {h : FullHdr} {F_cur : List (List Nat)}
+private theorem wl_mrg_clear_step {h : FullHdr} {F_cur : List (List Nat)}
     {cv g_len co occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz occ_end : Nat}
     {P : Prop} {scrh : List (BitVec 32)} {ih : BitVec 64}
     (hlay : CongCtrlLayout h scrh g_len co occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz)
@@ -243,7 +243,7 @@ public theorem wl_mrg_set_mode_pres {h : FullHdr} {F_cur : List (List Nat)}
 
 /-- QBE IR subexpression for the gate-sequence rehash loop inside
 `kissat_congruence_worklist_merge_body`. -/
-@[expose] public def wl_mrg_rehashLoopExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def wl_mrg_rehashLoopExpr {V : Ty → Type} {L : List Ty → Type}
     (hp scrPtr gLen tlim htOffBv htSz : V i64) (ep : V i32) (ctrlOff tkIn : V i64)
     (kExit : Tup V [i64, i64] → Expr V L [i64]) : Expr V L [i64] :=
   .group (fun Js11 =>
@@ -304,7 +304,7 @@ public theorem wl_mrg_set_mode_pres {h : FullHdr} {F_cur : List (List Nat)}
   .jump Js.fst (.var tkIn, (.imm 0, ()))
 
 /-- WP lemma for `wl_mrg_rehashLoopExpr`. -/
-public theorem wl_mrg_rehashLoop_wp (Γ : Env)
+private theorem wl_mrg_rehashLoop_wp (Γ : Env)
     (hEval : Γ.Has "kissat_congruence_eval_gate" congEvalGateSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
     {occ_bkt bkt_off tail_off inq_off q_off ht_off occ_end : Nat}
@@ -561,7 +561,7 @@ public theorem wl_mrg_rehashLoop_wp (Γ : Env)
 
 /-- QBE IR subexpression for the post-flip grow-50 / rehash-75 phase (`G08`..`G17`) inside
 `kissat_congruence_worklist_merge_body`. -/
-@[expose] public def wl_mrg_postFlipRehashExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def wl_mrg_postFlipRehashExpr {V : Ty → Type} {L : List Ty → Type}
     (hp scrPtr gLen ctrlOff tlim htOffBv htSzIn tkIn rcntIn : V i64) (ep : V i32)
     (kDone : Tup V [i64, i64, i64] → Expr V L [i64]) : Expr V L [i64] :=
   .group (fun _Js6 =>
@@ -1030,7 +1030,7 @@ public theorem wl_mrg_postFlipRehash_wp (Γ : Env)
 
 /-- QBE IR subexpression for re-watching and re-appending a gate node after `eval_gate` inside
 `kissat_congruence_worklist_merge_body`'s bucket traversal loop. -/
-@[expose] public def wl_mrg_reappendExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def wl_mrg_reappendExpr {V : Ty → Type} {L : List Ty → Type}
     (scrPtr _valPtr g64 bktOff64 tailOff64 : V i64) (occBkt32 nd32 r32 : V i32)
     (kDone : Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.add i64, (.var g64, (.imm 1, ()))⟩ fun p =>
@@ -1135,7 +1135,7 @@ public theorem wl_mrg_postFlipRehash_wp (Γ : Env)
     (.jump Js.fst (.var r32, ()))
 
 /-- WP lemma for `wl_mrg_reappendExpr`. -/
-public theorem wl_mrg_reappend_wp (Γ : Env)
+private theorem wl_mrg_reappend_wp (Γ : Env)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
     {occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz occ_end g_len : Nat}
     {h0 ha : FullHdr} {vs0 vsa : ArrVals}
@@ -1508,7 +1508,7 @@ public theorem wl_mrg_reappend_wp (Γ : Env)
 
 /-- QBE IR subexpression for re-appending a stale bucket node (`ld2 ≠ litP32`) inside
 `wl_mrg_bktLoopExpr`. -/
-@[expose] public def wl_mrg_bktStaleExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def wl_mrg_bktStaleExpr {V : Ty → Type} {L : List Ty → Type}
     (scrPtr bktOff64 tailOff64 : V i64) (bkt32 nd32 : V i32)
     (kNext : Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.zext 32 64, (.var nd32, ())⟩ fun p =>
@@ -1543,7 +1543,7 @@ public theorem wl_mrg_reappend_wp (Γ : Env)
         .store (.var nd32) (.var p.fst) (.jump Js.fst ())))
 
 /-- WP lemma for `wl_mrg_bktStaleExpr`. -/
-public theorem wl_mrg_bktStale_wp (Γ : Env)
+private theorem wl_mrg_bktStale_wp (Γ : Env)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
     {occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz occ_end g_len : Nat}
     {h0 hb : FullHdr} {vs0 vsb : ArrVals}
@@ -1712,7 +1712,7 @@ public theorem wl_mrg_bktStale_wp (Γ : Env)
                   rw [hpkm] at hm_m; framecalc using hm_m
 
 /-- QBE IR subexpression for `eval_gate` + optional reappend inside `wl_mrg_bktLoopExpr`. -/
-@[expose] public def wl_mrg_bktEvalExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def wl_mrg_bktEvalExpr {V : Ty → Type} {L : List Ty → Type}
     (hp scrPtr valPtr g64 htOffBv htSz ctrlOff bktOff64 tailOff64 : V i64)
     (occBkt32 nd32 r32 ep : V i32) (isUnit : V .bool) (tk : V i64)
     (kNext : V i64 → Expr V L [i64]) : Expr V L [i64] :=
@@ -1737,7 +1737,7 @@ public theorem wl_mrg_bktStale_wp (Γ : Env)
        (.jump Js.fst ()))
 
 /-- WP lemma for `wl_mrg_bktEvalExpr`. -/
-public theorem wl_mrg_bktEval_wp (Γ : Env)
+private theorem wl_mrg_bktEval_wp (Γ : Env)
     (hEval : Γ.Has "kissat_congruence_eval_gate" congEvalGateSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
     {occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz occ_end g_len : Nat}
@@ -1951,7 +1951,7 @@ public theorem wl_mrg_bktEval_wp (Γ : Env)
 
 /-- QBE IR subexpression for the `while (nd != -1 && !h->inconsistent && ticks < tlim)` bucket
 traversal loop (`G21`) inside `kissat_congruence_worklist_merge_body`. -/
-@[expose] public def wl_mrg_bktLoopExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def wl_mrg_bktLoopExpr {V : Ty → Type} {L : List Ty → Type}
     (hp scrPtr valPtr ctrlOff tlim htOffBv htSz tkIn bktOff64 tailOff64 : V i64)
     (occBkt32 bkt32 litP32 r32 ep bktHead : V i32) (isUnit : V .bool)
     (kExit : Tup V [i64, i32] → Expr V L [i64]) : Expr V L [i64] :=
