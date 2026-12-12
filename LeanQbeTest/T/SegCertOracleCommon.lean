@@ -292,7 +292,7 @@ private def fmtTFlatLines (depth : Nat) (sfx : String) {rs : List Ty} :
       if line.length <= maxCol then [line]
       else [s!"{ind}TFlat.store (t := {tS}) {vS}", s!"{subInd}{aS} <|"]
     hd ++ fmtTFlatLines depth sfx k
-  | .call f (as := as) bs args k =>
+  | .call f (as := as) bs args k _ =>
     let ind := mkIndent depth
     let subInd := mkIndent (depth + 2)
     let asS := fmtTyListStr as
