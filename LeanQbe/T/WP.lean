@@ -52,11 +52,21 @@ abbrev Spec (as bs : List Ty) : Type := Tup Val as → Mem 64 → Post bs → XP
 /-- Contracts of global symbols, indexed by signature `(as, bs)`. -/
 abbrev Env : Type := Sym → (as bs : List Ty) → Spec as bs
 
+/-- Contracts of arbitrary 64-bit code pointers (internal functions, external C callbacks, or
+JIT-compiled code), indexed by raw address `p : BitVec 64` and signature `(as, bs)`. -/
+abbrev CodeSpecEnv : Type := BitVec 64 → (as bs : List Ty) → Spec as bs
+
+/-- Internal function symbols mapped by `ro.codeAddr` conform to `Ψ` under `Γ`. -/
+def CodeSpec.Conforms (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) : Prop :=
+  ∀ f p, ro.codeAddr f = some p →
+    ∀ as bs xs m Q X, Γ f as bs xs m Q X → Ψ p as bs xs m Q X
+
 mutual
 /-- Weakest precondition of `e : Expr Val Cont rs` in memory `m`. -/
 def wp (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) : Expr Val Cont rs → Mem 64 → Prop
   | .let_ op k, m => op.wp (fun r => wp Γ Q X (k r) m)
   | .roAddr _ _, _ => False
+  | .fnAddr _ _, _ => False
   | .load t a k, m => ∃ v, loadVal m t a.val = some v ∧ wp Γ Q X (k v) m
   | .store (t := t) v a k, m =>
       storeOk m t a.val ∧ wp Γ Q X k (storeMem m t a.val v.val)
@@ -69,6 +79,7 @@ def wp (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) : Expr Val Cont rs �
         ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
           (∀ r m', P r m' → wp Γ Q X (k r) m') ∧
           (∀ g cs xs m', E g cs xs m' → X g cs xs m')
+  | .callInd _ _ _, _ => False
   | .stackalloc size align (ts := ts) body k, m =>
       StackAllocOk size align ∧
       ∀ (p : BitVec 64) (bs : List UInt8),
@@ -114,6 +125,7 @@ def wpRo (ro : RoState) (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
     Expr Val Cont rs → Mem 64 → Prop
   | .let_ op k, m => op.wp (fun r => wpRo ro Γ Q X (k r) m)
   | .roAddr sym k, m => ∃ p, ro.addr sym = some p ∧ wpRo ro Γ Q X (k p) m
+  | .fnAddr _ _, _ => False
   | .load t a k, m =>
       ∃ v, loadVal (roLoadMem ro.mem m) t a.val = some v ∧ wpRo ro Γ Q X (k v) m
   | .store (t := t) v a k, m =>
@@ -127,6 +139,7 @@ def wpRo (ro : RoState) (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
         ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
           (∀ r m', P r m' → wpRo ro Γ Q X (k r) m') ∧
           (∀ g cs xs m', E g cs xs m' → X g cs xs m')
+  | .callInd _ _ _, _ => False
   | .stackalloc size align (ts := ts) body k, m =>
       StackAllocOk size align ∧
       ∀ (p : BitVec 64) (bs : List UInt8),
@@ -165,5 +178,76 @@ def Func.wpRo {as rs : List Ty} (ro : RoState) (Γ : Env) (f : Func as rs) : Spe
 /-- Specification-form alias for `Func.wpRo`. -/
 abbrev Func.specRo {as rs : List Ty} (ro : RoState) (Γ : Env) (f : Func as rs) : Spec as rs :=
   Func.wpRo ro Γ f
+
+mutual
+/-- Unified SLRO + open-world indirect-call weakest precondition over Harvard `(ro, Γ, Ψ)`:
+* `.roAddr sym k` resolves `ro.addr sym`;
+* `.fnAddr sym k` resolves `ro.codeAddr sym`;
+* `.callInd fn args k` dispatches against `Ψ fn.val as bs` (supporting internal functions,
+  external C callbacks, and JIT code pointers uniformly);
+* `.stackalloc` enforces `P1-12` disjointness `(bs.At p).inter ro.mem = ∅`. -/
+def wpRoInd (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) {rs : List Ty} (Q : Post rs) (X : XPost) :
+    Expr Val Cont rs → Mem 64 → Prop
+  | .let_ op k, m => op.wp (fun r => wpRoInd ro Γ Ψ Q X (k r) m)
+  | .roAddr sym k, m => ∃ p, ro.addr sym = some p ∧ wpRoInd ro Γ Ψ Q X (k p) m
+  | .fnAddr sym k, m => ∃ p, ro.codeAddr sym = some p ∧ wpRoInd ro Γ Ψ Q X (k p) m
+  | .load t a k, m =>
+      ∃ v, loadVal (roLoadMem ro.mem m) t a.val = some v ∧ wpRoInd ro Γ Ψ Q X (k v) m
+  | .store (t := t) v a k, m =>
+      storeOk m t a.val ∧ wpRoInd ro Γ Ψ Q X k (storeMem m t a.val v.val)
+  | .call f (as := as) (bs := bs) args k _, m =>
+      ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
+        (∀ r m', P r m' → wpRoInd ro Γ Ψ Q X (k r) m') ∧
+        (∀ g cs xs m', E g cs xs m' → X g cs xs m')
+  | .callTable tbl (as := as) (bs := bs) idx args k, m =>
+      ∃ (f : Sym), tbl.targets[idx.val.toNat]? = some f ∧
+        ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
+          (∀ r m', P r m' → wpRoInd ro Γ Ψ Q X (k r) m') ∧
+          (∀ g cs xs m', E g cs xs m' → X g cs xs m')
+  | .callInd fn (as := as) (bs := bs) args k, m =>
+      ∃ (P : Post bs) (E : XPost), Ψ fn.val as bs (vals args) m P E ∧
+        (∀ r m', P r m' → wpRoInd ro Γ Ψ Q X (k r) m') ∧
+        (∀ g cs xs m', E g cs xs m' → X g cs xs m')
+  | .stackalloc size align (ts := ts) body k, m =>
+      StackAllocOk size align ∧
+      ∀ (p : BitVec 64) (bs : List UInt8),
+        aligned p align →
+        bs.length = size →
+        (bs.At p).inter ro.mem = ∅ →
+        ∀ m_all, (Eq m ⋆ bytes p bs) m_all →
+          ∀ (done : Cont ts),
+            (∀ res m_out,
+              (∃ m', (Eq m' ⋆ region p size) m_out ∧ wpRoInd ro Γ Ψ Q X (k res) m') →
+              done res m_out) →
+            wpRoInd ro Γ Ψ
+              (fun r m_out => ∃ m', (Eq m' ⋆ region p size) m_out ∧ Q r m')
+              (fun g cs xs m_out => (X g cs xs ⋆ region p size) m_out)
+              (body p done) m_all
+  | .jnz c t e, m =>
+      (c.val = true → wpRoInd ro Γ Ψ Q X t m) ∧ (c.val = false → wpRoInd ro Γ Ψ Q X e m)
+  | .jump j args, m => j (vals args) m
+  | .ret vs, m => Q (vals vs) m
+  | .exit f (as := as) args, m => X f as (vals args) m
+  | .hlt, _ => False
+  | .group bodies k, m => ∀ Js, ClosedRoInd ro Γ Ψ Q X (bodies Js) Js → wpRoInd ro Γ Ψ Q X (k Js) m
+
+/-- Block-group closure invariant for `wpRoInd`. -/
+def ClosedRoInd (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) {rs : List Ty}
+    (Q : Post rs) (X : XPost) :
+    {sig : List (List Ty)} → Blocks Val Cont rs sig → Tup Cont sig → Prop
+  | [], .nil, () => True
+  | _ :: _, .cons b bs, Js =>
+      (∀ xs m, wpRoInd ro Γ Ψ Q X (b xs) m → Js.1 xs m) ∧ ClosedRoInd ro Γ Ψ Q X bs Js.2
+end
+
+/-- Unified SLRO + indirect-call specification satisfied by `f` under `(ro, Γ, Ψ)`. -/
+def Func.wpRoInd {as rs : List Ty} (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (f : Func as rs) : Spec as rs :=
+  fun xs m Q X => _root_.LeanQbe.T.wpRoInd ro Γ Ψ Q X (f Val Cont xs) m
+
+/-- Specification-form alias for `Func.wpRoInd`. -/
+abbrev Func.specRoInd {as rs : List Ty} (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (f : Func as rs) : Spec as rs :=
+  Func.wpRoInd ro Γ Ψ f
 
 end LeanQbe.T

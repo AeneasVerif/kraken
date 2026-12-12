@@ -204,6 +204,9 @@ def planLoadGather {rs : List Ty} (inD : Nat) (baseOff : BaseOffMap)
   | .roAddr _ k =>
     let (live, kPlan, kAny) := planLoadGather (inD + 1) baseOff .empty k
     (live, .node1 kPlan, kAny)
+  | .fnAddr _ k =>
+    let (live, kPlan, kAny) := planLoadGather (inD + 1) baseOff .empty k
+    (live, .node1 kPlan, kAny)
   | .load t a k =>
     let gatherMap' :=
       match t with
@@ -224,6 +227,9 @@ def planLoadGather {rs : List Ty} (inD : Nat) (baseOff : BaseOffMap)
   | .callTable _ bs idx args k =>
     let (live, kPlan, kAny) := planLoadGather (inD + bs.length) baseOff .empty k
     (addUsedArg inD idx (addUsedArgs inD args live), .node1 kPlan, kAny)
+  | .callInd fn bs args k =>
+    let (live, kPlan, kAny) := planLoadGather (inD + bs.length) baseOff .empty k
+    (addUsedArg inD fn (addUsedArgs inD args live), .node1 kPlan, kAny)
   | .jnz c t e =>
     let (lt, pt, at_) := planLoadGather inD baseOff .empty t
     let (le, pe, ae_) := planLoadGather inD baseOff .empty e
@@ -341,6 +347,10 @@ def loadGatherSweepFlat {rs : List Ty} (inD outD : Nat) (baseOff : BaseOffMap)
     let kPlan := match plan with | .node1 kp => kp | _ => .leaf
     let inEnv' := inEnv.insert inD ⟨i64, outD⟩
     .roAddr sym (loadGatherSweepFlat (inD + 1) (outD + 1) baseOff .empty kPlan k inEnv')
+  | .fnAddr sym k, inEnv =>
+    let kPlan := match plan with | .node1 kp => kp | _ => .leaf
+    let inEnv' := inEnv.insert inD ⟨i64, outD⟩
+    .fnAddr sym (loadGatherSweepFlat (inD + 1) (outD + 1) baseOff .empty kPlan k inEnv')
   | .load t a k, inEnv =>
     let kPlan := match plan with | .node1 kp => kp | _ => .leaf
     let gatherMap' := stepGatherLoadMap inD baseOff gatherMap t a
@@ -364,6 +374,13 @@ def loadGatherSweepFlat {rs : List Ty} (inD outD : Nat) (baseOff : BaseOffMap)
     let args' := remapArgs inD outD inEnv args
     let inEnv' := insertFreshWith (fun _ _ o => o) inD outD bs inEnv
     .callTable tbl bs idx' args'
+      (loadGatherSweepFlat (inD + bs.length) (outD + bs.length) baseOff .empty kPlan k inEnv')
+  | .callInd fn bs args k, inEnv =>
+    let kPlan := match plan with | .node1 kp => kp | _ => .leaf
+    let fn' := remapArg inD outD inEnv fn
+    let args' := remapArgs inD outD inEnv args
+    let inEnv' := insertFreshWith (fun _ _ o => o) inD outD bs inEnv
+    .callInd fn' bs args'
       (loadGatherSweepFlat (inD + bs.length) (outD + bs.length) baseOff .empty kPlan k inEnv')
   | .jnz c t e, inEnv =>
     let (pt, pe) := match plan with | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)

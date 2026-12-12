@@ -1086,10 +1086,10 @@ theorem ProgSimSpec.sim_run {P P' : Prog} (spec : ProgSimSpec P P') :
     have hsub : fuel - srcPref = (fuel - srcPref - 1) + 1 := by omega
     rw [hsub, run] at hrunA
     have hstA : step P sA = execCore P.fns (.bret resBase) sA P.callTables
-        (P.evalSp sA.pc (sA.stk.map (·.pc))) := by
+        (P.evalSp sA.pc (sA.stk.map (·.pc))) P.roBase := by
       dsimp only [step]; rw [hcode]; rfl
     have hst'A : step P' s'A = execCore P'.fns (.bret resB) s'A P'.callTables
-        (P'.evalSp s'A.pc (s'A.stk.map (·.pc))) := by
+        (P'.evalSp s'A.pc (s'A.stk.map (·.pc))) P'.roBase := by
       dsimp only [step]; rw [hcode']; rfl
     rw [hstA] at hrunA
     have hstkA : StackRel spec P.fns[idx].retCount.toNat sA.stk s'A.stk := by

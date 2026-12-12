@@ -148,7 +148,7 @@ end
     !(evalCmpBool o w.shift (evalSym f0 sp loads divs pures a) (evalSym f0 sp loads divs pures b))
 
 /-- Replay one `SymEvent` against `(m, loads, divs, pures)`, returning `none` iff it traps. -/
-@[expose] def replayOneEvent (f0 : List UInt64) (sp : UInt64) (m : Mem 64)
+@[expose] def replayOneEvent (f0 : List UInt64) (sp roBase : UInt64) (m : Mem 64)
     (loads divs pures : Array UInt64) (ev : SymEvent) :
     Option (Mem 64 × Array UInt64 × Array UInt64 × Array UInt64) :=
   let evV := evalSym f0 sp loads divs pures
@@ -181,16 +181,18 @@ end
   | .subb aE bE cE =>
     let (r0, r1) := evalSubb mask64 (evV aE) (evV bE) (evV cE)
     some (m, loads, divs, (pures.push r0).push r1)
+  | .roAddr off =>
+    some (m, loads, divs, pures.push (roBase + off.toUInt64))
 
 /-- Replay an ordered list of `SymEvent`s from `(m, loads, divs, pures)`. -/
-@[expose] def replayEvents (f0 : List UInt64) (sp : UInt64) (m : Mem 64)
+@[expose] def replayEvents (f0 : List UInt64) (sp roBase : UInt64) (m : Mem 64)
     (loads divs pures : Array UInt64) :
     List SymEvent → Option (Mem 64 × Array UInt64 × Array UInt64 × Array UInt64)
   | [] => some (m, loads, divs, pures)
   | ev :: rest =>
-    match replayOneEvent f0 sp m loads divs pures ev with
+    match replayOneEvent f0 sp roBase m loads divs pures ev with
     | none => none
-    | some (m1, l1, d1, p1) => replayEvents f0 sp m1 l1 d1 p1 rest
+    | some (m1, l1, d1, p1) => replayEvents f0 sp roBase m1 l1 d1 p1 rest
 
 end
 
@@ -342,6 +344,7 @@ public theorem symEvent_eq_of_beq {a b : SymEvent} (h : (a == b) = true) : a = b
   induction a using SymEvent.casesOn <;> induction b using SymEvent.casesOn <;> intro h <;>
     first
     | exact bf_elim h
+    | exact congrArg _ (beq_iff_eq.mp h)
     | exact and2_elim h (fun h1 h2 => by
         first
         | exact congr2 _ (nat_eq_of_beq h1) (symVal_eq_of_beq h2)
@@ -1396,10 +1399,10 @@ public theorem evalSymCond_congr {row : Array UInt64} {f f' : List UInt64} {sp :
     dsimp only [SymCond.allSlotsLive] at hl
     dsimp only [evalSymCond]; rw [evalSym_congr h hl]
 
-public theorem replayOneEvent_congr {row : Array UInt64} {f f' : List UInt64} {sp : UInt64}
+public theorem replayOneEvent_congr {row : Array UInt64} {f f' : List UInt64} {sp roBase : UInt64}
     {m : Mem 64} {l d p : Array UInt64} (h : LiveAgreeBits row f f') {ev : SymEvent}
     (hl : ev.allSlotsLive row = true) :
-    replayOneEvent f sp m l d p ev = replayOneEvent f' sp m l d p ev := by
+    replayOneEvent f sp roBase m l d p ev = replayOneEvent f' sp roBase m l d p ev := by
   cases ev with
   | load bytes a | pure1 tag a =>
     dsimp only [SymEvent.allSlotsLive] at hl
@@ -1413,32 +1416,33 @@ public theorem replayOneEvent_congr {row : Array UInt64} {f f' : List UInt64} {s
     simp only [Bool.and_eq_true] at hl
     dsimp only [replayOneEvent]
     rw [evalSym_congr h hl.1.1, evalSym_congr h hl.1.2, evalSym_congr h hl.2]
+  | roAddr _ => rfl
 
-public theorem replayEvents_congr {row : Array UInt64} {f f' : List UInt64} {sp : UInt64}
+public theorem replayEvents_congr {row : Array UInt64} {f f' : List UInt64} {sp roBase : UInt64}
     {m : Mem 64} {l d p : Array UInt64} (h : LiveAgreeBits row f f') :
     ∀ {evs : List SymEvent},
       (∀ ev, ev ∈ evs → ev.allSlotsLive row = true) →
-      replayEvents f sp m l d p evs = replayEvents f' sp m l d p evs
+      replayEvents f sp roBase m l d p evs = replayEvents f' sp roBase m l d p evs
   | [], _ => rfl
   | ev :: rest, hall => by
     simp only [replayEvents]
     rw [replayOneEvent_congr h (hall ev (List.mem_cons_self ..))]
-    cases replayOneEvent f' sp m l d p ev with
+    cases replayOneEvent f' sp roBase m l d p ev with
     | none => rfl
     | some st =>
       exact replayEvents_congr h (fun e he => hall e (List.mem_cons_of_mem _ he))
 
-public theorem replayEvents_append (f0 : List UInt64) (sp : UInt64) (m : Mem 64)
+public theorem replayEvents_append (f0 : List UInt64) (sp roBase : UInt64) (m : Mem 64)
     (l d p : Array UInt64) (es1 es2 : List SymEvent) :
-    replayEvents f0 sp m l d p (es1 ++ es2) =
-      match replayEvents f0 sp m l d p es1 with
+    replayEvents f0 sp roBase m l d p (es1 ++ es2) =
+      match replayEvents f0 sp roBase m l d p es1 with
       | none => none
-      | some (m1, l1, d1, p1) => replayEvents f0 sp m1 l1 d1 p1 es2 := by
+      | some (m1, l1, d1, p1) => replayEvents f0 sp roBase m1 l1 d1 p1 es2 := by
   induction es1 generalizing m l d p with
   | nil => rfl
   | cons ev rest ih =>
     simp only [List.cons_append, replayEvents]
-    cases replayOneEvent f0 sp m l d p ev with
+    cases replayOneEvent f0 sp roBase m l d p ev with
     | none => rfl
     | some st => exact ih st.1 st.2.1 st.2.2.1 st.2.2.2
 
@@ -1672,11 +1676,11 @@ public theorem idsOk_mkCmpI {nL nD nP : Nat} (o : CmpCode) (w : Width) {a : SymV
           · simp only [h4, Bool.false_eq_true, ↓reduceIte]; exact ⟨ha, trivial⟩
   · simp only [hw, Bool.false_eq_true, ↓reduceIte]; exact ⟨ha, trivial⟩
 
-public theorem replayEvents_noStore_mem_eq {f0 : List UInt64} {sp : UInt64} {m0 m1 : Mem 64}
+public theorem replayEvents_noStore_mem_eq {f0 : List UInt64} {sp roBase : UInt64} {m0 m1 : Mem 64}
     {l0 d0 p0 l1 d1 p1 : Array UInt64} :
     ∀ {evs : List SymEvent},
       evs.all SymEvent.isNoStore = true →
-      replayEvents f0 sp m0 l0 d0 p0 evs = some (m1, l1, d1, p1) →
+      replayEvents f0 sp roBase m0 l0 d0 p0 evs = some (m1, l1, d1, p1) →
       m1 = m0
   | [], _, hrep => by
     simp only [replayEvents, Option.some.injEq, Prod.mk.injEq] at hrep
@@ -1685,7 +1689,7 @@ public theorem replayEvents_noStore_mem_eq {f0 : List UInt64} {sp : UInt64} {m0 
     simp only [List.all_cons, Bool.and_eq_true] at hno
     simp only [replayEvents] at hrep
     have h1 : ∀ {mA lA dA pA},
-        replayOneEvent f0 sp m0 l0 d0 p0 ev = some (mA, lA, dA, pA) → mA = m0 := by
+        replayOneEvent f0 sp roBase m0 l0 d0 p0 ev = some (mA, lA, dA, pA) → mA = m0 := by
       intro mA lA dA pA hro
       cases ev with
       | store _ _ _ => cases hno.1
@@ -1699,10 +1703,10 @@ public theorem replayEvents_noStore_mem_eq {f0 : List UInt64} {sp : UInt64} {m0 
         cases hdv : evalDivKind kind (evalSym f0 sp l0 d0 p0 a) (evalSym f0 sp l0 d0 p0 b) with
         | none => rw [hdv] at hro; cases hro
         | some _ => rw [hdv] at hro; exact (Prod.mk.inj (Option.some.inj hro)).1.symm
-      | pure1 _ _ | pure2 _ _ | select _ _ _ | umulw _ _ | addc _ _ _ | subb _ _ _ =>
+      | pure1 _ _ | pure2 _ _ | select _ _ _ | umulw _ _ | addc _ _ _ | subb _ _ _ | roAddr _ =>
         dsimp only [replayOneEvent] at hro
         exact (Prod.mk.inj (Option.some.inj hro)).1.symm
-    cases hro : replayOneEvent f0 sp m0 l0 d0 p0 ev with
+    cases hro : replayOneEvent f0 sp roBase m0 l0 d0 p0 ev with
     | none => rw [hro] at hrep; cases hrep
     | some tup =>
       rcases tup with ⟨mA, lA, dA, pA⟩

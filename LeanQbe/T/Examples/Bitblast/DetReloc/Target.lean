@@ -65,6 +65,9 @@ theorem kbLinkedMod_opsDet : kbLinkedMod.opsDet = true := by
   refine ⟨?_, bitblastModule_opsDet⟩
   exact Module.inlinePlan_opsDet fullPlan full_moduleOk_wf kissatModule_opsDet
 
+public instance : ModuleNoStackAlloc kbLinkedMod :=
+  ModuleNoStackAlloc.of_opsDet kbLinkedMod_opsDet
+
 /-- Caller-visible observable of `bv_solve_bytes` at `(progPtr, workPtr)`: return code `r`,
 `readU64LE wOut 0` when `r = 10#64` (detecting `bvTrivialSatMagic`), and `extractSolverModel`
 when `r = 10#64` and non-trivial SAT. -/

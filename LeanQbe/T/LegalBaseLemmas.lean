@@ -376,11 +376,11 @@ theorem supportsTy_mask (target : LegalTarget) : ∀ (t : Ty), target.supportsTy
       simp [LegalTarget.supportsTy, supportsTy_mask target a, supportsTy_mask target b]
 
 theorem legalBlocks_get (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    {allowTables : Bool} :
+    {allowTables allowCallInd : Bool} :
     {sig : List (List Ty)} → (bs : Blocks (LVar target V) (LLab target L) rs sig) →
     {ts : List Ty} → (i : Member ts sig) → (xs : Tup V (target.legalSig ts)) →
-    (legalBlocks target bs allowTables).get (Member.map target.legalSig i) xs =
-      legalExpr target (bs.get i (splitParams target ts xs)) allowTables
+    (legalBlocks target bs allowTables allowCallInd).get (Member.map target.legalSig i) xs =
+      legalExpr target (bs.get i (splitParams target ts xs)) allowTables allowCallInd
   | _ :: _, .cons _ _, _, .here, _ => rfl
   | _ :: _, .cons _ bs, _, .there i, xs => legalBlocks_get target bs i xs
 
@@ -391,6 +391,7 @@ theorem TFlat.supportsSourceTables_of_supportsSource (target : LegalTarget) {rs 
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
   | .roAddr _ k, h => k.supportsSourceTables_of_supportsSource target h
+  | .fnAddr _ _, h => by simp [TFlat.supportsSource] at h
   | .load _ _ k, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
@@ -401,6 +402,7 @@ theorem TFlat.supportsSourceTables_of_supportsSource (target : LegalTarget) {rs 
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, k.supportsSourceTables_of_supportsSource target h.2⟩
   | .callTable _ _ _ _ _, h => by simp [TFlat.supportsSource] at h
+  | .callInd _ _ _ _, h => by simp [TFlat.supportsSource] at h
   | .stackalloc _ _ _ body k, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨⟨h.1.1, body.supportsSourceTables_of_supportsSource target h.1.2⟩,

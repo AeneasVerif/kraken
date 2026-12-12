@@ -954,7 +954,7 @@ private def checkInstrSafe (P : Prog) (s : VM.State) (hhi : s.hi.size < USize.si
   | .clz d a _ | .ctz d a _ | .popcnt d a | .bswap d a _
   | .jeq d a _ | .jne d a _ | .jult d a _ | .juge d a _ | .incjlt d a _ =>
     if h : Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a then some ⟨h⟩ else none
-  | .movI d _ | .stackAddr d _ | .jnz d _ | .jeqI d _ _ | .jneI d _ _
+  | .movI d _ | .stackAddr d _ | .roAddr d _ | .jnz d _ | .jeqI d _ _ | .jneI d _ _
   | .jtst d _ _ | .jntst d _ _ | .jsgt8 d _ | .jslt8 d _ =>
     if h : Frame.SlotOk s.hi d then some ⟨h⟩ else none
   | .select d c a b | .umulw d c a b _ _ | .smulw d c a b _ _ _ =>
@@ -1163,6 +1163,26 @@ private def checkInstrSafe (P : Prog) (s : VM.State) (hhi : s.hi.size < USize.si
                   | none => none
                 else none
               else none
+            else none
+          else none
+        else none
+      else none
+    else none
+  | .callInd ptrSlot argBase _ arity retCount =>
+    if hptr : Frame.SlotOk s.hi ptrSlot then
+      let vptr := Frame.get s.hi ptrSlot hptr hhi
+      let fnIdx := (vptr >>> 3).toUInt32
+      if hdec : decodeFnHandle? vptr = some fnIdx then
+        if hfn : fnIdx.toNat < P.fns.size then
+          let callee := P.fns[fnIdx.toNat]
+          if harEq : callee.arity = arity then
+            if hrcEq : callee.retCount = retCount then
+              match checkSliceOk s.hi argBase callee.arity with
+              | some ⟨hsl⟩ =>
+                if har : callee.arity.toNat ≤ callee.numSlots.toNat then
+                  some ⟨⟨hptr, fun _ _ => ⟨hdec, hfn, fun _ => ⟨harEq, hrcEq, hsl, har⟩⟩⟩⟩
+                else none
+              | none => none
             else none
           else none
         else none

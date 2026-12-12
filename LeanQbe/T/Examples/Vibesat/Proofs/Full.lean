@@ -211,13 +211,16 @@ private theorem expr_callsOk_mono {allowed₁ allowed₂ : List SigEntry} {exits
     (hsub : ∀ s ∈ allowed₁, s ∈ allowed₂) {rs : List Ty} :
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
     e.callsOk allowed₁ exits → e.callsOk allowed₂ exits
-  | .let_ _ k, h => expr_callsOk_mono hsub (k (Tup.units _)) h
-  | .load _ _ k, h => expr_callsOk_mono hsub (k ()) h
+  | .let_ _ k, h | .callInd _ _ k, h => expr_callsOk_mono hsub (k (Tup.units _)) h
+  | .roAddr _ k, h | .fnAddr _ k, h | .load _ _ k, h => expr_callsOk_mono hsub (k ()) h
   | .store _ _ k, h => expr_callsOk_mono hsub k h
   | .call _ _ k _, ⟨hc, hk⟩ => ⟨hsub _ hc, expr_callsOk_mono hsub (k (Tup.units _)) hk⟩
+  | .callTable _ _ _ k, ⟨hc, hk⟩ =>
+    ⟨fun f hf => hsub _ (hc f hf), expr_callsOk_mono hsub (k (Tup.units _)) hk⟩
+  | .stackalloc _ _ b k, ⟨hb, hk⟩ =>
+    ⟨expr_callsOk_mono hsub (b () ()) hb, expr_callsOk_mono hsub (k (Tup.units _)) hk⟩
   | .jnz _ t e, ⟨ht, he⟩ => ⟨expr_callsOk_mono hsub t ht, expr_callsOk_mono hsub e he⟩
-  | .jump _ _, h | .ret _, h | .hlt, h => h
-  | .exit _ _, h => h
+  | .jump _ _, h | .ret _, h | .hlt, h | .exit _ _, h => h
   | .group (sig := sig) bs k, ⟨hbs, hk⟩ =>
     ⟨blocks_callsOk_mono hsub (bs (Tup.units sig)) hbs,
      expr_callsOk_mono hsub (k (Tup.units sig)) hk⟩

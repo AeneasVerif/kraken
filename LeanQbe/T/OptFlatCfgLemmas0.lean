@@ -57,6 +57,14 @@ local macro "lv_callTable" lvW:Lean.Parser.Tactic.simpLemma "," lvF:Lean.Parser.
     rw [denoteArg_eq_some_levelArg hΓ hvl idx hi, denoteArgs_eq_some_levelArgs hΓ hvl args ha]
     dsimp only [$lvW, $lvF]; have hk := ih ($sub g); rw [pushTup_length] at hk; rw [hk])
 
+local macro "lv_callInd" lvW:Lean.Parser.Tactic.simpLemma "," lvF:Lean.Parser.Tactic.simpLemma ","
+    sub:term : term =>
+  `(fun g fn _ args k hΓ hvl _ hwf ih => by
+    obtain ⟨hf, ha, _⟩ := wf_callInd hwf
+    dsimp only [denote]
+    rw [denoteArg_eq_some_levelArg hΓ hvl fn hf, denoteArgs_eq_some_levelArgs hΓ hvl args ha]
+    dsimp only [$lvW, $lvF]; have hk := ih ($sub g); rw [pushTup_length] at hk; rw [hk])
+
 local macro "lv_ret" : term =>
   `(fun _ vs' hΓ hvl _ hwf => by
     dsimp only [denote]; rw [denoteArgs_eq_some_levelArgs hΓ hvl vs' hwf]; rfl)
@@ -80,6 +88,9 @@ private theorem liveVarsFlat_both (dl dld : Bool) :
     @fun _ _ _ vs _ _ _ _ _ k _ _ _ _ ih => by
       dsimp only [denote, liveVarsWith, liveVarsFlat]
       have hk := ih (); rw [List.length_cons] at hk; rw [hk],
+    @fun _ _ _ vs _ _ _ _ _ k _ _ _ _ ih => by
+      dsimp only [denote, liveVarsWith, liveVarsFlat]
+      have hk := ih (); rw [List.length_cons] at hk; rw [hk],
     @fun _ _ _ vs _ _ _ _ t a k hΓ hvl _ hwf ih => by
       obtain ⟨ha, _⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl a ha]
@@ -92,6 +103,7 @@ private theorem liveVarsFlat_both (dl dld : Bool) :
       dsimp only [liveVarsWith, liveVarsFlat]; rw [ih ()],
     lv_call liveVarsWith, liveVarsFlat, (fun _ => ()),
     lv_callTable liveVarsWith, liveVarsFlat, (fun _ => ()),
+    lv_callInd liveVarsWith, liveVarsFlat, (fun _ => ()),
     fun _ _ _ ts _ _ _ _ _ _ ihb ihk => by
       dsimp only [denote, liveVarsWith, liveVarsFlat]
       have hb := ihb (ls' := [⟨ts, ()⟩]) (inLD' := 0) (inLE' := .empty) () (.cons .nil)
@@ -156,6 +168,11 @@ private theorem dceSweepFlat_both :
       dsimp only [denote]
       dce_node1 kt, dceSweep, dceSweepFlat, TFlat.roAddr sym,
         (exact ih _ (.cons hΓ) (trieCtxMatch_singleton hm i64 _) hk),
+    fun kt sym k hΓ _ _ hm hwf ih => by
+      have hk := wf_fnAddr hwf
+      dsimp only [denote]
+      dce_node1 kt, dceSweep, dceSweepFlat, TFlat.fnAddr sym,
+        (exact ih _ (.cons hΓ) (trieCtxMatch_singleton hm i64 _) hk),
     fun kt t a k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hm a ha]
@@ -177,6 +194,13 @@ private theorem dceSweepFlat_both :
       rw [denoteArg_eq_some_resolveEnvArg hΓ hm idx hi,
         denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]
       dce_node1 kt, dceSweep, dceSweepFlat, TFlat.callTable tbl bs _ _,
+        (exact ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk),
+    fun kt fn bs args k hΓ _ _ hm hwf ih => by
+      obtain ⟨hf, ha, hk⟩ := wf_callInd hwf
+      dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hm fn hf,
+        denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]
+      dce_node1 kt, dceSweep, dceSweepFlat, TFlat.callInd _ bs _,
         (exact ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk),
     fun kt size align ts body k hΓ _ _ hm hwf ihb ihk => by
       obtain ⟨hb, hk⟩ := wf_stackalloc hwf
@@ -299,6 +323,9 @@ private theorem liveVarsPFlat_both (dl dld : Bool) :
     fun g _ k _ _ _ _ ih => by
       dsimp only [denote, liveVarsP, liveVarsPFlat]
       have hk := ih g.sub1; rw [List.length_cons] at hk; rw [hk],
+    fun g _ k _ _ _ _ ih => by
+      dsimp only [denote, liveVarsP, liveVarsPFlat]
+      have hk := ih g.sub1; rw [List.length_cons] at hk; rw [hk],
     fun g t a k hΓ hvl _ hwf ih => by
       obtain ⟨ha, _⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_levelArg hΓ hvl a ha]
@@ -311,6 +338,7 @@ private theorem liveVarsPFlat_both (dl dld : Bool) :
       dsimp only [liveVarsP, liveVarsPFlat]; rw [ih g.sub1],
     lv_call liveVarsP, liveVarsPFlat, DceParam.PTree.sub1,
     lv_callTable liveVarsP, liveVarsPFlat, DceParam.PTree.sub1,
+    lv_callInd liveVarsP, liveVarsPFlat, DceParam.PTree.sub1,
     fun g _ _ ts _ _ _ _ _ _ ihb ihk => by
       dsimp only [denote, liveVarsP, liveVarsPFlat]
       have hmLb : TrieCtxMatch 1 (Trie.empty.insert 0 ⟨ts, maskOf ts []⟩)
@@ -381,6 +409,11 @@ private theorem dceSweepPFlat_both {rs : List Ty} :
       dsimp only [denote]
       dce_node1 kt, dceSweepP, dceSweepPFlat, TFlat.roAddr sym,
         (exact ih _ (.cons hΓ) (trieCtxMatch_singleton hmV i64 _) hmL hk),
+    fun kt sym k hΓ _ hmV hmL hwf ih => by
+      have hk := wf_fnAddr hwf
+      dsimp only [denote]
+      dce_node1 kt, dceSweepP, dceSweepPFlat, TFlat.fnAddr sym,
+        (exact ih _ (.cons hΓ) (trieCtxMatch_singleton hmV i64 _) hmL hk),
     fun kt t a k hΓ _ hmV hmL hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]
@@ -402,6 +435,13 @@ private theorem dceSweepPFlat_both {rs : List Ty} :
       rw [denoteArg_eq_some_resolveEnvArg hΓ hmV idx hi,
         denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]
       dce_node1 kt, dceSweepP, dceSweepPFlat, TFlat.callTable tbl bs _ _,
+        (exact ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hmL hk),
+    fun kt fn bs args k hΓ _ hmV hmL hwf ih => by
+      obtain ⟨hf, ha, hk⟩ := wf_callInd hwf
+      dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hmV fn hf,
+        denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]
+      dce_node1 kt, dceSweepP, dceSweepPFlat, TFlat.callInd _ bs _,
         (exact ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hmV _) hmL hk),
     fun kt size align ts body k hΓ _ hmV hmL hwf ihb ihk => by
       obtain ⟨hb, hk⟩ := wf_stackalloc hwf

@@ -1101,6 +1101,22 @@ theorem head_wp_stackalloc_tail {ts : List Ty} {size align : Nat}
   subst hks
   exact head_wp_stackalloc hm hok hbody
 
+/-- Direct `stackalloc` stepper rule without requiring an explicit heap summary `H`. -/
+theorem head_wp_stackalloc_direct {ts : List Ty} {size align : Nat}
+    {body : Val i64 → Cont ts → Expr Val Cont rs} {k : Tup Val ts → Expr Val Cont rs}
+    (hok : StackAllocOk size align)
+    (hbody : ∀ (p : BitVec 64) (bs : List UInt8),
+      aligned p align → bs.length = size →
+      ∀ m_all, (Eq m ⋆ bytes p bs) m_all →
+      ∀ (done : Cont ts),
+        (∀ res m_out, (∃ m', (Eq m' ⋆ region p size) m_out ∧ wp Γ Q X (k res) m') →
+          done res m_out) →
+        wp Γ (fun r m_out => ∃ m', (Eq m' ⋆ region p size) m_out ∧ Q r m')
+          (fun f cs xs => X f cs xs ⋆ region p size)
+          (body p done) m_all) :
+    W (.stackalloc size align body k) :=
+  ⟨hok, hbody⟩
+
 theorem reclaim_stackalloc_of_framed {p : BitVec 64} {size : Nat} {m_out : Mem 64}
     {bs : List UInt8} {R Goal : Mem 64 → Prop}
     (hmem : (bytes p bs ⋆ R) m_out) (hlen : bs.length = size)

@@ -53,7 +53,7 @@ programs (`TFlat.noStores = true`), `wpAligned` is equivalent to standard `LeanQ
 @[expose] def wpAligned (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) :
     Expr Val Cont rs → Mem 64 → Prop
   | .let_ op k, m => op.wp (fun r => wpAligned Γ Q X (k r) m)
-  | .roAddr _ _, _ => False
+  | .roAddr _ _, _ | .fnAddr _ _, _ | .callInd _ _ _, _ => False
   | .load t a k, m => ∃ v, loadVal m t a.val = some v ∧ wpAligned Γ Q X (k v) m
   | .store (t := t) v a k, m =>
       storeOk m t a.val ∧ a.val.toNat % 4 = 0 ∧ wpAligned Γ Q X k (storeMem m t a.val v.val)
@@ -91,11 +91,11 @@ mutual
 /-- Kernel-reducible check verifying `tf` contains no heap `.store` instructions. -/
 @[expose] def noStoresFlat {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k => noStoresFlat k
-  | .roAddr _ k => noStoresFlat k
+  | .roAddr _ k | .fnAddr _ k => noStoresFlat k
   | .load _ _ k => noStoresFlat k
   | .store _ _ _ => false
   | .call _ _ _ k _ => noStoresFlat k
-  | .callTable _ _ _ _ k => noStoresFlat k
+  | .callTable _ _ _ _ k | .callInd _ _ _ k => noStoresFlat k
   | .stackalloc _ _ _ _ _ => false
   | .jnz _ t e => noStoresFlat t && noStoresFlat e
   | .jump _ _ => true
@@ -128,7 +128,11 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
                 (fun r hr => (wpAligned_iff_wp_of_noStores k (pushTup r vs) ls m hns).mp hr) h,
               fun h => Op.wp_mono
                 (fun r hr => (wpAligned_iff_wp_of_noStores k (pushTup r vs) ls m hns).mpr hr) h⟩
-  | .roAddr _ _, _, _, _, _ => Iff.rfl
+  | .roAddr _ _, _, _, _, _ | .fnAddr _ _, _, _, _, _ => Iff.rfl
+  | .callInd fn _ args _, vs, _, _, _ => by
+    dsimp only [denote]
+    cases denoteArg vs fn <;> try rfl
+    cases denoteArgs vs args <;> rfl
   | .stackalloc _ _ _ _ _, _, _, _, hns => by cases hns
   | .load t a k, vs, ls, m, hns => by
     dsimp only [noStoresFlat] at hns

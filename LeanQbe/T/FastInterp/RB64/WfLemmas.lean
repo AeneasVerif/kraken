@@ -250,6 +250,8 @@ private theorem emit_wf (sigs : List SigEntry) (fnTable : List FnEntry)
     dsimp only [QbeToRB64.reqSlotsTFlat] at hreq
     exact emitRet_wf fns caller h65 ctx.depth hrc vs (hlenG ▸ argsInScope_of_checkArgs hwfc) hreq
   | _, _, _, _, .roAddr _ _, _, _, _, _, _, _, _, _
+  | _, _, _, _, .fnAddr _ _, _, _, _, _, _, _, _, _
+  | _, _, _, _, .callInd _ _ _ _, _, _, _, _, _, _, _, _
   | _, _, _, _, .stackalloc _ _ _ _ _, _, _, _, _, _, _, _, _
   | _, _, _, _, .exit _ _, _, _, _, _, _, _, _, _
   | _, _, _, _, .hlt, _, _, _, _, _, _, _, _ => allWf_singleton rfl
@@ -397,8 +399,8 @@ private theorem rb64_emit_last_isTerminator (base : Nat) (ctx : Ctx) :
       (base + preArgs.length + preIdx.length + 1) (ctx.pushDepth bs.length) k
     refine ⟨by simp [QbeToRB64.emit], ?_⟩
     dsimp only [QbeToRB64.emit]; rw [list_getLast?_append_right _ _ hk.1]; exact hk.2
-  | _, .roAddr _ _ => ⟨by simp [QbeToRB64.emit], .trap, by simp [QbeToRB64.emit], rfl⟩
-  | _, .stackalloc _ _ _ _ _ => ⟨by simp [QbeToRB64.emit], .trap, by simp [QbeToRB64.emit], rfl⟩
+  | _, .roAddr _ _ | _, .fnAddr _ _ | _, .callInd _ _ _ _ | _, .stackalloc _ _ _ _ _ =>
+    ⟨by simp [QbeToRB64.emit], .trap, by simp [QbeToRB64.emit], rfl⟩
   | _, .jnz (.imm true) t _ => rb64_emit_last_isTerminator base ctx t
   | _, .jnz (.imm false) _ e => rb64_emit_last_isTerminator base ctx e
   | _, .jnz (.var _) t e => by
@@ -620,7 +622,7 @@ private theorem tflatFiSupported_of_checkTFlatErr (sigs : List SigEntry) (fnName
       simp only [hok, Bool.true_and]
       exact tflatFiSupported_of_checkTFlatErr sigs fnName k h
     · cases h
-  | _, .roAddr _ _, h => by dsimp only [checkTFlatErr] at h; cases h
+  | _, .roAddr _ _, h | _, .fnAddr _ _, h | _, .callInd _ _ _ _, h
   | _, .stackalloc _ _ _ _ _, h => by dsimp only [checkTFlatErr] at h; cases h
   | _, .store _ _ k, h => by
     dsimp only [checkTFlatErr] at h; dsimp only [tflatFiSupported]

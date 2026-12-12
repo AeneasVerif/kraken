@@ -210,11 +210,13 @@ theorem callTableKey_beq_iff_eq {a b : CallTableKey} :
 mutual
 /-- Every `.callTable` site in `tf` appears in `ct`. -/
 @[expose] def tflatCallTablesIn (ct : List CallTableKey) {rs : List Ty} : TFlat rs → Prop
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callInd _ _ _ k =>
     tflatCallTablesIn ct k
   | .callTable tbl (as := as) bs _ _ k => (tbl, as, bs) ∈ ct ∧ tflatCallTablesIn ct k
+  | .stackalloc _ _ _ body k => tflatCallTablesIn ct body ∧ tflatCallTablesIn ct k
   | .jnz _ t e => tflatCallTablesIn ct t ∧ tflatCallTablesIn ct e
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt | .stackalloc _ _ _ _ _ => True
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => True
   | .group bodies k => tblocksCallTablesIn ct bodies ∧ tflatCallTablesIn ct k
 
 /-- Every `.callTable` site in `bodies` appears in `ct`. -/
@@ -227,12 +229,15 @@ end
 mutual
 theorem tflatCallTablesIn_mono {ct1 ct2 : List CallTableKey} (hsub : ∀ x, x ∈ ct1 → x ∈ ct2)
     {rs : List Ty} : (tf : TFlat rs) → tflatCallTablesIn ct1 tf → tflatCallTablesIn ct2 tf
-  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h =>
+  | .let_ _ k, h | .roAddr _ k, h | .fnAddr _ k, h | .load _ _ k, h | .store _ _ k, h
+  | .call _ _ _ k _, h | .callInd _ _ _ k, h =>
     tflatCallTablesIn_mono hsub k h
   | .callTable _ _ _ _ k, ⟨hm, hk⟩ => ⟨hsub _ hm, tflatCallTablesIn_mono hsub k hk⟩
+  | .stackalloc _ _ _ body k, ⟨hb, hk⟩ =>
+    ⟨tflatCallTablesIn_mono hsub body hb, tflatCallTablesIn_mono hsub k hk⟩
   | .jnz _ t e, ⟨ht, he⟩ =>
     ⟨tflatCallTablesIn_mono hsub t ht, tflatCallTablesIn_mono hsub e he⟩
-  | .jump _ _, _ | .ret _, _ | .exit _ _, _ | .hlt, _ | .stackalloc _ _ _ _ _, _ => trivial
+  | .jump _ _, _ | .ret _, _ | .exit _ _, _ | .hlt, _ => trivial
   | .group bodies k, ⟨hb, hk⟩ =>
     ⟨tblocksCallTablesIn_mono hsub bodies hb, tflatCallTablesIn_mono hsub k hk⟩
 
@@ -249,8 +254,9 @@ mutual
 private theorem collectTFlatCallTables_subset {rs : List Ty} :
     (acc : List CallTableKey) → (tf : TFlat rs) →
     ∀ x, x ∈ acc → x ∈ collectTFlatCallTables acc tf
-  | acc, .let_ _ k, x, hx | acc, .roAddr _ k, x, hx | acc, .load _ _ k, x, hx
-  | acc, .store _ _ k, x, hx | acc, .call _ _ _ k _, x, hx =>
+  | acc, .let_ _ k, x, hx | acc, .roAddr _ k, x, hx | acc, .fnAddr _ k, x, hx
+  | acc, .load _ _ k, x, hx | acc, .store _ _ k, x, hx | acc, .call _ _ _ k _, x, hx
+  | acc, .callInd _ _ _ k, x, hx =>
     collectTFlatCallTables_subset acc k x hx
   | acc, .callTable tbl (as := as) bs _ _ k, x, hx => by
     dsimp only [collectTFlatCallTables]
@@ -278,8 +284,8 @@ mutual
 private theorem collectTFlatCallTables_in {rs : List Ty} :
     (acc : List CallTableKey) → (tf : TFlat rs) →
     tflatCallTablesIn (collectTFlatCallTables acc tf) tf
-  | acc, .let_ _ k | acc, .roAddr _ k | acc, .load _ _ k | acc, .store _ _ k
-  | acc, .call _ _ _ k _ =>
+  | acc, .let_ _ k | acc, .roAddr _ k | acc, .fnAddr _ k | acc, .load _ _ k
+  | acc, .store _ _ k | acc, .call _ _ _ k _ | acc, .callInd _ _ _ k =>
     collectTFlatCallTables_in acc k
   | acc, .callTable tbl (as := as) bs _ _ k => by
     dsimp only [collectTFlatCallTables, tflatCallTablesIn]
@@ -296,7 +302,12 @@ private theorem collectTFlatCallTables_in {rs : List Ty} :
     exact ⟨tflatCallTablesIn_mono (collectTFlatCallTables_subset _ e) t
         (collectTFlatCallTables_in acc t),
       collectTFlatCallTables_in _ e⟩
-  | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt | _, .stackalloc _ _ _ _ _ => trivial
+  | acc, .stackalloc _ _ _ body k => by
+    dsimp only [collectTFlatCallTables, tflatCallTablesIn]
+    exact ⟨tflatCallTablesIn_mono (collectTFlatCallTables_subset _ k) body
+        (collectTFlatCallTables_in acc body),
+      collectTFlatCallTables_in _ k⟩
+  | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => trivial
   | acc, .group bodies k => by
     dsimp only [collectTFlatCallTables, tflatCallTablesIn]
     exact ⟨tblocksCallTablesIn_mono (collectTFlatCallTables_subset _ k) bodies
@@ -393,7 +404,7 @@ theorem tflat_noStackAlloc_of_fiSupported {sigs : List SigEntry} {rs : List Ty} 
   | .callTable _ _ _ _ k, h => by
     simp only [tflatFiSupported, Bool.and_eq_true] at h
     exact tflat_noStackAlloc_of_fiSupported k h.2
-  | .stackalloc _ _ _ _ _, h => by cases h
+  | .roAddr _ _, h | .fnAddr _ _, h | .callInd _ _ _ _, h | .stackalloc _ _ _ _ _, h => by cases h
   | .jnz _ t e, h => by
     simp only [tflatFiSupported, TFlat.noStackAlloc, Bool.and_eq_true] at h ⊢
     exact ⟨tflat_noStackAlloc_of_fiSupported t h.1, tflat_noStackAlloc_of_fiSupported e h.2⟩

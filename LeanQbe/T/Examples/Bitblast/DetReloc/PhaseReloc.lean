@@ -46,6 +46,8 @@ open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Spec.Driver
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+
+public instance bbCoreModule_noStackAlloc : ModuleNoStackAlloc bbCoreModule := ⟨by t_kernel_rfl⟩
 open LeanQbe.T.Examples.Bitblast.Proofs.Driver
 
 /-! ## 1. `bbCoreModule` Membership, Byte/Header Helpers, & `Env.ofModule` Bridges -/

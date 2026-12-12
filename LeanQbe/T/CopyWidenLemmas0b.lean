@@ -1400,9 +1400,10 @@ private theorem matchContigI64Stores_wf {rs : List Ty} {w ptrIdx halfN iIdx : Na
             · rw [ite_eq_right hcond] at hm; cases hm
       · rw [dite_eq_right ht] at hm; cases hm
     | _ => exact matchContigI64Stores_tail_wf hk64 hlen hwf hm
-  | _, .roAddr .., _, _, _, hk64, hlen, hwf, hm | _, .load .., _, _, _, hk64, hlen, hwf, hm
-  | _, .store .., _, _, _, hk64, hlen, hwf, hm | _, .call .., _, _, _, hk64, hlen, hwf, hm
-  | _, .callTable .., _, _, _, hk64, hlen, hwf, hm | _, .stackalloc .., _, _, _, hk64, hlen, hwf, hm
+  | _, .roAddr .., _, _, _, hk64, hlen, hwf, hm | _, .fnAddr .., _, _, _, hk64, hlen, hwf, hm
+  | _, .load .., _, _, _, hk64, hlen, hwf, hm | _, .store .., _, _, _, hk64, hlen, hwf, hm
+  | _, .call .., _, _, _, hk64, hlen, hwf, hm | _, .callTable .., _, _, _, hk64, hlen, hwf, hm
+  | _, .callInd .., _, _, _, hk64, hlen, hwf, hm | _, .stackalloc .., _, _, _, hk64, hlen, hwf, hm
   | _, .jnz .., _, _, _, hk64, hlen, hwf, hm | _, .jump .., _, _, _, hk64, hlen, hwf, hm
   | _, .ret .., _, _, _, hk64, hlen, hwf, hm | _, .exit .., _, _, _, hk64, hlen, hwf, hm
   | _, .hlt, _, _, _, hk64, hlen, hwf, hm | _, .group .., _, _, _, hk64, hlen, hwf, hm =>
@@ -1487,8 +1488,9 @@ private theorem wfCheck_buildFillVec16Prefix {rs : List Ty} {w hdrDepth : Nat}
         show iIdx - halfN - GAdd.length = iIdx - (2 * halfN - 1) by have := hmcWf.1; omega,
         PassFlatKit.listGet?_append_left (by omega)]
       exact hiGet
-  | .roAddr .., _, _, _, _, _, hm | .load .., _, _, _, _, _, hm | .call .., _, _, _, _, _, hm
-  | .callTable .., _, _, _, _, _, hm | .stackalloc .., _, _, _, _, _, hm
+  | .roAddr .., _, _, _, _, _, hm | .fnAddr .., _, _, _, _, _, hm | .load .., _, _, _, _, _, hm
+  | .call .., _, _, _, _, _, hm | .callTable .., _, _, _, _, _, hm | .callInd .., _, _, _, _, _, hm
+  | .stackalloc .., _, _, _, _, _, hm
   | .jnz .., _, _, _, _, _, hm | .jump .., _, _, _, _, _, hm | .ret .., _, _, _, _, _, hm
   | .exit .., _, _, _, _, _, hm | .hlt, _, _, _, _, _, hm
   | .group .., _, _, _, _, _, hm => by cases hm
@@ -1524,8 +1526,9 @@ private theorem wfCheck_buildFillVec16Body {rs : List Ty} {w : Nat}
       exact ⟨hp.1, by rw [checkArg_shiftArgAbove]; exact hwf.1, hp.2.2,
         by rw [wfCheck_shiftTFlat]; exact hwf.2.2⟩
     · rw [ite_eq_right hcond] at hm; cases hm
-  | .roAddr .., _, _, _, _, _, hm | .load .., _, _, _, _, _, hm | .store .., _, _, _, _, _, hm
-  | .call .., _, _, _, _, _, hm | .callTable .., _, _, _, _, _, hm
+  | .roAddr .., _, _, _, _, _, hm | .fnAddr .., _, _, _, _, _, hm | .load .., _, _, _, _, _, hm
+  | .store .., _, _, _, _, _, hm | .call .., _, _, _, _, _, hm | .callTable .., _, _, _, _, _, hm
+  | .callInd .., _, _, _, _, _, hm
   | .stackalloc .., _, _, _, _, _, hm | .jump .., _, _, _, _, _, hm | .ret .., _, _, _, _, _, hm
   | .exit .., _, _, _, _, _, hm | .hlt, _, _, _, _, _, hm
   | .group .., _, _, _, _, _, hm => by cases hm
@@ -1566,8 +1569,9 @@ private theorem wfCheck_buildFillVec16EntryPrefix {rs : List Ty} {w hdrDepth : N
     change checkArg (GExtra ++ GOuter) (.bits w)
       (tArgShift (1 + hdrDepth + preDepth + 2) initArg) = true
     rw [← hExtraLen, wfCheck_tArgShift]; exact hInit
-  | .roAddr .., _, _, _, _, hm | .load .., _, _, _, _, hm | .call .., _, _, _, _, hm
-  | .callTable .., _, _, _, _, hm | .stackalloc .., _, _, _, _, hm
+  | .roAddr .., _, _, _, _, hm | .fnAddr .., _, _, _, _, hm | .load .., _, _, _, _, hm
+  | .call .., _, _, _, _, hm | .callTable .., _, _, _, _, hm | .callInd .., _, _, _, _, hm
+  | .stackalloc .., _, _, _, _, hm
   | .jnz .., _, _, _, _, hm | .jump .., _, _, _, _, hm | .ret .., _, _, _, _, hm
   | .exit .., _, _, _, _, hm | .hlt, _, _, _, _, hm | .group .., _, _, _, _, hm => by cases hm
 
@@ -1605,8 +1609,9 @@ private theorem wfCheck_buildFillVec16Entry {rs : List Ty} {w : Nat}
       have hu := wfCheck_unshiftLabelsTFlat (GLocal ++ GOuter) [.bits w] [] D e hcond.1
       simpa using hu.trans hwf.2.2
     · rw [ite_eq_right hcond] at hm; cases hm
-  | .roAddr .., _, _, _, _, hm | .load .., _, _, _, _, hm | .store .., _, _, _, _, hm
-  | .call .., _, _, _, _, hm | .callTable .., _, _, _, _, hm | .stackalloc .., _, _, _, _, hm
+  | .roAddr .., _, _, _, _, hm | .fnAddr .., _, _, _, _, hm | .load .., _, _, _, _, hm
+  | .store .., _, _, _, _, hm | .call .., _, _, _, _, hm | .callTable .., _, _, _, _, hm
+  | .callInd .., _, _, _, _, hm | .stackalloc .., _, _, _, _, hm
   | .jump .., _, _, _, _, hm | .ret .., _, _, _, _, hm | .exit .., _, _, _, _, hm
   | .hlt, _, _, _, _, hm | .group .., _, _, _, _, hm => by cases hm
 

@@ -347,6 +347,8 @@ private theorem lowerExprStack_labels_aux {h : I.Hints} {E : Ext} {tables : List
     obtain ⟨_, hr, rfl⟩ := prepend_ok he; obtain ⟨h1, h2, h3⟩ := lowerExprStack_labels_aux (k nv) hr
     exact ⟨by omega, h2, fun hcl =>
       (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerRoAddr_clean hcl hro))⟩
+  | .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, he
+  | .callInd _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, he => by simp [lowerExprStack] at he
   | .load t a k, nv, _, ip, st, _, _, _, _, _, _, _, _, he => by
     peelPreL hpre ip st => mc st1 at he
     peelO2 hld : lowerLoad I h.toLocalHints nv ip st1 t a
@@ -2253,7 +2255,7 @@ private theorem lowerExprStack_correct
     {G : VCtx} {D : Ctx Cont LNat} {e₁ : Expr Val Cont rs} {e₂ : Expr VNat LNat rs}
     (hwf : Wf G D e₁ e₂) : MS G D e₁ e₂ := by
   refine Wf.induct (motive := fun G D e₁ e₂ _ => MS G D e₁ e₂)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
   · intro G D ts op₁ op₂ k₁ k₂ hop _ ih nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl'
       ip' k s σ m hl hc hft hFb hSc hRec hD hA hM hI hwp
     peelPre hp ip st => mc st1 at hl
@@ -2282,6 +2284,7 @@ private theorem lowerExprStack_correct
           s2 σ1 m hlk hck (FT_congr (by simp [Nat.add_assoc]) hft) hFb hSc hRec
           (hD.weaken fun _ hp => List.mem_cons_of_mem _ hp) hA2 hM2 (inv_ro_iff.mpr ⟨hdisj, hI2⟩)
           hwk)
+  · intro _ _ _ _ _ _ _; unfold MotiveStack; intros; rename_i hwp; exact hwp.elim
   · intro G D t a₁ a₂ k₁ k₂ ha _ ih nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip'
       k s σ m hl hc hft hFb hSc hRec hD hA hM hI hwp
     peelPre hp ip st => mc st1 at hl
@@ -2320,6 +2323,7 @@ private theorem lowerExprStack_correct
       hD hA2 hM2 (inv_ro_iff.mpr ⟨hdisj', hI2⟩) hwp.2)
   · intro _ _ _ _ _ _ _ _ _ _ hargs _ ih; exact lowerExprStack_call_ok hy hargs ih
   · intro _ _ _ _ _ _ _ _ _ _ _ hidx hargs _ ih; exact lowerExprStack_callTable_ok hy hidx hargs ih
+  · intro _ _ _ _ _ _ _ _ _ _ _ _ _ _; unfold MotiveStack; intros; rename_i hwp; exact hwp.elim
   · intro _ _ _ _ _ _ _ _ _ _ _ ihb ihk; exact lowerExprStack_stackalloc_ok hy ihb ihk
   · intro _ _ _ _ _ _ _ _ hcr ht he iht ihe; exact lowerExprStack_jnz_ok hy hcr ht he iht ihe
   · intro G D ts j₁ j₂ args₁ args₂ hj hargs nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv'
@@ -2476,14 +2480,12 @@ public theorem lowerFnStack_tables_ro_correct (T : Target) (host : T.mach.Host)
 
 /-- Corollary at `stackArgCount f.as = 0`: `lowerFnStack` satisfies legacy `Target.FnSpecRo`. -/
 public theorem lowerFnStack_tables_ro_correct_noStack (T : Target) (host : T.mach.Host)
-    (hints : T.toIsa.Hints) (E : Ext) (tables : List CallTable) (ro : RoState)
-    (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
-    {code : List T.Directive} {k₀ : Nat}
-    (hfs : FrameStackOk T) (hk : T.toIsa.stackArgCount f.as = 0)
-    (hwf : f.Wf) (hl : lowerFnStack T.toIsa hints E f tables = .ok code)
+    (hints : T.toIsa.Hints) (E : Ext) (tables : List CallTable) (ro : RoState) (f : Fn) (Γ : Env)
+    (n nX : Nat) (bound : Sym → Nat) {code : List T.Directive} {k₀ : Nat} (hfs : FrameStackOk T)
+    (hk : T.toIsa.stackArgCount f.as = 0) (hwf : f.Wf)
+    (hl : lowerFnStack T.toIsa hints E f tables = .ok code)
     (hc : code.IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
-    (hfr : effFrameStack T.toIsa hints E tables 0 ≤ n)
-    (hn : n + T.frame.raBytes ≤ 2 ^ 64)
+    (hfr : effFrameStack T.toIsa hints E tables 0 ≤ n) (hn : n + T.frame.raBytes ≤ 2 ^ 64)
     (hcal : ∀ g as bs, (g, as, bs) ∈ E.callees →
       T.FnSpecRoStack host ro g (Γ g as bs) (bound g) nX ∧
         effFrameStack T.toIsa hints E tables 0 + T.frame.raBytes + bound g ≤ n)
@@ -2493,6 +2495,5 @@ public theorem lowerFnStack_tables_ro_correct_noStack (T : Target) (host : T.mac
   (Target.FnSpecRoStack.iff_fnSpecRo T hk).mp
     (lowerFnStack_tables_ro_correct T host hints E tables ro f Γ n nX bound hfs hwf hl hc hu
       (by rwa [hk]) (by rw [hk]; omega) (by simpa [hk] using hcal) hex htables hro)
-
 end Rega
 end LeanQbe.T

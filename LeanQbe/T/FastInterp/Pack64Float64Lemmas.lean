@@ -117,7 +117,7 @@ private theorem avm_dstep_empty_mem_pres {P : Prog} {d : Descr} {a a1 : AVM.Stat
     (hd : AVM.dstep P d a = .next a1) :
     a1.mem = f64EmptyMem := by
   cases d with
-  | const _ _ | stackAddr _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _
+  | const _ _ | stackAddr _ _ | roAddr _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _
   | bin2 _ _ _ _ _ | tern2 _ _ _ _ _ _ | brc _ _ _ _ | brcI _ _ _ _ | incbr _ _ _ =>
     dsimp only [AVM.dstep] at hd; injection hd with hEq; rw [← hEq]; exact hempty
   | br cond _ =>
@@ -183,6 +183,19 @@ private theorem avm_dstep_empty_mem_pres {P : Prog} {d : Descr} {a a1 : AVM.Stat
             · rw [ite_eq_left hsig] at hd; injection hd with hEq; rw [← hEq]; exact hempty
             · rw [ite_eq_right hsig] at hd; cases hd
     · rw [ite_eq_right hlt] at hd; cases hd
+  | callInd ptrSlot _ _ arity retCount =>
+    dsimp only [AVM.dstep] at hd
+    cases hdec : decodeFnHandle? (AVM.frameGet a.frame ptrSlot) with
+    | none => rw [hdec] at hd; cases hd
+    | some fnIdx =>
+      rw [hdec] at hd; dsimp only at hd
+      cases hf : P.fns[fnIdx.toNat]? with
+      | none => rw [hf] at hd; cases hd
+      | some callee =>
+        rw [hf] at hd; dsimp only at hd
+        by_cases hsig : (callee.arity == arity && callee.retCount == retCount) = true
+        · rw [ite_eq_left hsig] at hd; injection hd with hEq; rw [← hEq]; exact hempty
+        · rw [ite_eq_right hsig] at hd; cases hd
   | ret _ =>
     dsimp only [AVM.dstep] at hd
     cases hst : a.stk with
@@ -725,6 +738,10 @@ private theorem vm_pure_prefix_step {P : Prog} (hfsb0 : P.fnStackBytes = #[])
         dsimp only [VM.stepSafeAux]
         rw [VM.execCallTable_nil_toStepOut, VM.execCallTable_nil_toStepOut]
         exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+      | callInd ptrSlot argBase retBase arity retCount =>
+        dsimp only [VM.stepSafeAux]
+        rw [VM.execCall_nil_toStepOut, VM.execCall_nil_toStepOut]
+        exact ⟨rfl, rfl, rfl, rfl, rfl⟩
       | ret resBase =>
         dsimp only [VM.stepSafeAux, VM.execRet]
         cases stkP with
@@ -740,6 +757,9 @@ private theorem vm_pure_prefix_step {P : Prog} (hfsb0 : P.fnStackBytes = #[])
           simp [Prog.evalSp, evalSpAt, stackLayoutOk, hfsb0]
         rw [hspEq]
         exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+      | roAddr dst off =>
+        dsimp only [VM.stepSafeAux, VM.LoopOut.toStepOut]
+        exact ⟨rfl, rfl, rfl, rfl, rfl⟩
       | _ => simp [isCallOrRet] at hcr
   exact hAux (P.code.uget pc hsC.hpc) rfl
 
@@ -748,7 +768,7 @@ private theorem avm_dstep_done_is_ret {P : Prog} {d : Descr} {a : AVM.State}
     ∃ rb, d = .ret rb := by
   cases d with
   | ret rb => exact ⟨rb, rfl⟩
-  | const _ _ | stackAddr _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _
+  | const _ _ | stackAddr _ _ | roAddr _ _ | un _ _ _ | bin _ _ _ _ | binI _ _ _ _ | tern _ _ _ _ _
   | bin2 _ _ _ _ _ | tern2 _ _ _ _ _ _ | brc _ _ _ _ | brcI _ _ _ _ | incbr _ _ _ | trap =>
     dsimp only [AVM.dstep] at hst; cases hst
   | br cond? _ =>
@@ -809,6 +829,19 @@ private theorem avm_dstep_done_is_ret {P : Prog} {d : Descr} {a : AVM.State}
             · rw [ite_eq_left hsig] at hst; cases hst
             · rw [ite_eq_right hsig] at hst; cases hst
     · rw [ite_eq_right hlt] at hst; cases hst
+  | callInd ptrSlot _ _ arity retCount =>
+    dsimp only [AVM.dstep] at hst
+    cases hdec : decodeFnHandle? (AVM.frameGet a.frame ptrSlot) with
+    | none => rw [hdec] at hst; cases hst
+    | some fnIdx =>
+      rw [hdec] at hst; dsimp only at hst
+      cases hf : P.fns[fnIdx.toNat]? with
+      | none => rw [hf] at hst; cases hst
+      | some callee =>
+        rw [hf] at hst; dsimp only at hst
+        by_cases hsig : (callee.arity == arity && callee.retCount == retCount) = true
+        · rw [ite_eq_left hsig] at hst; cases hst
+        · rw [ite_eq_right hsig] at hst; cases hst
 
 private theorem frame_copySlice_one_eq {src dst : ByteArray} {rb db rc : Slot}
     (hrc : rc = 1) (hsrc : Frame.SliceOk src rb rc) (hdst : Frame.SliceOk dst db rc)

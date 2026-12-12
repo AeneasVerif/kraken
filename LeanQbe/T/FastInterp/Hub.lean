@@ -8,6 +8,7 @@ public import LeanQbe.T.FastInterp.AttestBridge
 public import LeanQbe.T.FastInterp.BenchProfile
 public import LeanQbe.T.FastInterp.ByteArrayLE
 public import LeanQbe.T.FastInterp.CallBank
+public import LeanQbe.T.FastInterp.CallBankCore
 public import LeanQbe.T.FastInterp.CallBankLemmas
 public import LeanQbe.T.FastInterp.CallBankLiveLemmas
 public import LeanQbe.T.FastInterp.CodeLemmas
@@ -18,6 +19,7 @@ public import LeanQbe.T.FastInterp.Core.WordOps
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
 public import LeanQbe.T.FastInterp.Entry
+public import LeanQbe.T.FastInterp.EntryRo
 public import LeanQbe.T.FastInterp.EnvRelLemmas
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.FrameLemmas
@@ -92,6 +94,10 @@ public import LeanQbe.T.FastInterp.RB64.Compile
 public import LeanQbe.T.FastInterp.RB64.CompileLemmas
 public import LeanQbe.T.FastInterp.RB64.CompileLemmasCode
 public import LeanQbe.T.FastInterp.RB64.CompileLemmasRel
+public import LeanQbe.T.FastInterp.RB64.CompileRo
+public import LeanQbe.T.FastInterp.RB64.CompileRoLemmas
+public import LeanQbe.T.FastInterp.RB64.CompileRoSimLemmas
+public import LeanQbe.T.FastInterp.RB64.CompileRoWfLemmas
 public import LeanQbe.T.FastInterp.RB64.CoreIsa
 public import LeanQbe.T.FastInterp.RB64.E2ELemmas
 public import LeanQbe.T.FastInterp.RB64.Emit
@@ -110,6 +116,7 @@ public import LeanQbe.T.FastInterp.RB64.ProgPassSim
 public import LeanQbe.T.FastInterp.RB64.Sem
 public import LeanQbe.T.FastInterp.RB64.SemLemmas
 public import LeanQbe.T.FastInterp.RB64.SlotAlloc
+public import LeanQbe.T.FastInterp.RB64.SlotAllocBaseLemmas
 public import LeanQbe.T.FastInterp.RB64.SlotAllocCertLemmas
 public import LeanQbe.T.FastInterp.RB64.SlotAllocCopyProp
 public import LeanQbe.T.FastInterp.RB64.SlotAllocLemmas

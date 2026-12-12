@@ -231,7 +231,11 @@ private def rb64SlotHeuristicOps : SlotHeuristicOps Instr where
       match instrCallTableInfo? ins with
       | some (_, _, argBase, retBase, arity, retCount) =>
         some (arity.toNat, argBase, retCount.toNat, retBase)
-      | none => none
+      | none =>
+        match instrCallIndInfo? ins with
+        | some (_, argBase, retBase, arity, retCount) =>
+          some (arity.toNat, argBase, retCount.toNat, retBase)
+        | none => none
   isRet? := isRet?
   isCopyZext? ins := (isCopyInstr ins).map fun (d, a) => (d, a, false)
   isIncjltPair? := fun | .fbr (.incjlt i lim _) => some (i, lim) | _ => none

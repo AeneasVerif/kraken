@@ -49,12 +49,14 @@ def exprRenameCalls (ren : Sym → Sym) {V : Ty → Type} {L : List Ty → Type}
     {rs : List Ty} : Expr V L rs → Expr V L rs
   | .let_ op k => .let_ op fun r => exprRenameCalls ren (k r)
   | .roAddr sym k => .roAddr sym fun p => exprRenameCalls ren (k p)
+  | .fnAddr sym k => .fnAddr (ren sym) fun p => exprRenameCalls ren (k p)
   | .load t a k => .load t a fun v => exprRenameCalls ren (k v)
   | .store v a k => .store v a (exprRenameCalls ren k)
   | .call f args k hint => .call (ren f) args (fun r => exprRenameCalls ren (k r)) hint
   | .callTable tbl idx args k =>
       .callTable { tbl with targets := tbl.targets.map ren } idx args
         fun r => exprRenameCalls ren (k r)
+  | .callInd fn args k => .callInd fn args fun r => exprRenameCalls ren (k r)
   | .stackalloc size align body k =>
       .stackalloc size align (fun p done => exprRenameCalls ren (body p done))
         fun r => exprRenameCalls ren (k r)
@@ -89,7 +91,7 @@ theorem wp_renameCalls (ren : Sym → Sym) (Γ : Env) {rs : List Ty}
           (fun r => wp (fun f => Γ (ren f)) Q X (k r) m) :=
         funext fun r => propext (wp_renameCalls ren Γ Q X (k r) m)
       rw [h]
-  | .roAddr _ _, _ => Iff.rfl
+  | .roAddr _ _, _ | .fnAddr _ _, _ | .callInd _ _ _, _ => Iff.rfl
   | .load _ _ k, m =>
       exists_congr fun v => and_congr_right fun _ => wp_renameCalls ren Γ Q X (k v) m
   | .store v a k, m =>

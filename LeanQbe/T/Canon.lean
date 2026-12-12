@@ -238,6 +238,8 @@ def canon {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
     .let_ step.op fun xs => canon (next + ts.length) (k (step.wrap xs))
   | .roAddr sym k =>
     .roAddr sym fun p => canon (next + 1) (k (CanonVal.fresh p next))
+  | .fnAddr sym k =>
+    .fnAddr sym fun p => canon (next + 1) (k (CanonVal.fresh p next))
   | .load t a k =>
     .load t a.cnout fun v => canon (next + 1) (k (CanonVal.fresh v next))
   | .store v a k =>
@@ -247,6 +249,9 @@ def canon {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
       canon (next + bs.length) (k (freshCanonVals bs xs next))
   | .callTable tbl (bs := bs) idx args k =>
     .callTable tbl idx.cnout (tupCnOut args) fun xs =>
+      canon (next + bs.length) (k (freshCanonVals bs xs next))
+  | .callInd (bs := bs) fn args k =>
+    .callInd fn.cnout (tupCnOut args) fun xs =>
       canon (next + bs.length) (k (freshCanonVals bs xs next))
   | .stackalloc size align (ts := ts) body k =>
     .stackalloc size align

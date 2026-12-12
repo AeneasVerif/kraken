@@ -113,6 +113,8 @@ inductive BranchRef where
   | ptrStrictInReg (lvl : Nat) (r : RegionId)
   /-- Strengthen `ptr r (.bnd lo' sl)` variable `lvl` to `ptr r (.bnd (max lo' lo) sl)`. -/
   | ptrGeLo (lvl : Nat) (r : RegionId) (lo : Nat)
+  /-- Strengthen `optCodePtr as bs aks rks` variable `lvl` to non-null `codePtr`. -/
+  | codePtrNonNull (lvl : Nat) (as bs : List Ty) (argKinds retKinds : List RKind)
   deriving DecidableEq, Repr, Inhabited
 
 def BranchRef.lvl : BranchRef → Nat
@@ -122,6 +124,7 @@ def BranchRef.lvl : BranchRef → Nat
   | .hdrNonNull l _ _ => l
   | .ptrStrictInReg l _ => l
   | .ptrGeLo l _ _ => l
+  | .codePtrNonNull l _ _ _ _ => l
 
 /-- Per-variable abstract state stored in the `Trie` environment keyed by de Bruijn level. -/
 structure VarInfo where
@@ -178,6 +181,13 @@ def refineKind (k : RKind) : BranchRef → RKind
       match k with
       | .ptr r' (.bnd lo' sl) =>
           if r == r' then .ptr r (.bnd (max lo' lo) sl) else k
+      | _ => k
+  | .codePtrNonNull _ as bs aks rks =>
+      match k with
+      | .optCodePtr as' bs' aks' rks' =>
+          if as == as' && bs == bs' && RKind.listBeq aks aks' && RKind.listBeq rks rks' then
+            .codePtr as bs aks rks
+          else k
       | _ => k
 
 /-- Apply a single `BranchRef` to `env`. -/
@@ -483,6 +493,16 @@ def checkCmpBitsEqNe (cfg : RelocCfg) (o : CmpOp)
         let refs := match lb with | some l => [.hdrNonNull l r off] | none => []
         some (if o == .eq then ⟨.scal .any, [], refs, none⟩ else ⟨.scal .any, refs, [], none⟩)
       else none
+  | .optCodePtr as bs aks rks, .scal (.range 0 0 _) =>
+      let refs := match la with | some l => [.codePtrNonNull l as bs aks rks] | none => []
+      some (if o == .eq then ⟨.scal .any, [], refs, none⟩ else ⟨.scal .any, refs, [], none⟩)
+  | .scal (.range 0 0 _), .optCodePtr as bs aks rks =>
+      let refs := match lb with | some l => [.codePtrNonNull l as bs aks rks] | none => []
+      some (if o == .eq then ⟨.scal .any, [], refs, none⟩ else ⟨.scal .any, refs, [], none⟩)
+  | .codePtr _ _ _ _, .scal (.range 0 0 _) | .scal (.range 0 0 _), .codePtr _ _ _ _
+  | .codePtr _ _ _ _, .codePtr _ _ _ _ | .codePtr _ _ _ _, .optCodePtr _ _ _ _
+  | .optCodePtr _ _ _ _, .codePtr _ _ _ _ | .optCodePtr _ _ _ _, .optCodePtr _ _ _ _ =>
+      some (.ofKind (.scal .any))
   | .optPtr r _, .optPtr r' _ =>
       if r < cfg.numRegions && r == r' then some (.ofKind (.scal .any)) else none
   | .optHdr r _, .optHdr r' _ =>
@@ -838,6 +858,24 @@ abbrev BlockHints := Trie (List RKind)
 /-- Callee relocation signature lookup function. -/
 abbrev SigLookup := Sym → Option RelocSig
 
+/-- Full function signature lookup (IR parameter/return types plus `RelocSig`) for `.fnAddr`. -/
+abbrev FnSigLookup := Sym → Option (List Ty × List Ty × RelocSig)
+
+/-- Concrete association-list full function signature table for `.fnAddr`. -/
+abbrev FnSigTable := List (Sym × List Ty × List Ty × RelocSig)
+
+def FnSigTable.lookup (tbl : FnSigTable) (f : Sym) : Option (List Ty × List Ty × RelocSig) :=
+  match tbl with
+  | [] => none
+  | (nm, as, bs, sig) :: rest => if nm == f then some (as, bs, sig) else rest.lookup f
+
+/-- Build a `FnSigLookup` from a `Module` and a `SigLookup`. -/
+def Module.fnSigLookupOf (M : Module) (sigs : SigLookup) : FnSigLookup :=
+  fun f =>
+    match M.fns.find? (·.name == f), sigs f with
+    | some fn, some sig => some (fn.as, fn.rs, sig)
+    | _, _ => none
+
 /-- Infer a joined return-kind list across all `targets` of a `.callTable` (`[]` defaults to
 `.scal .any` per return type; independent of `cfg` so region extension preserves it). -/
 def inferCallTableRetKinds (sigs : SigLookup) (bs : List Ty) : List Sym → Option (List RKind)
@@ -873,6 +911,11 @@ def SigTable.lookup (tbl : SigTable) (f : Sym) : Option RelocSig :=
 
 /-- Label specification in the checker's frame stack (mirrors `GroupFrame.entries`). -/
 abbrev LabelSpec := List Ty × List RKind
+
+/-- Total number of label entries across a checker label-spec stack (`frameEntriesCount`). -/
+def labelSpecCount : List (List LabelSpec) → Nat
+  | [] => 0
+  | frame :: rest => frame.length + labelSpecCount rest
 
 /-- Look up label `j` in the checker's frame stack (exact mirror of `lookupLabel`). -/
 def lookupLabelSpec : List (List LabelSpec) → Nat → Option LabelSpec
@@ -920,10 +963,11 @@ def checkLoadAddrHdr (cfg : RelocCfg) (t : Ty) (ak : RKind) : Option RKind :=
   | _ => none
 
 /-- Typed-struct-only `store` check (for `.hdr`-only entry wrappers needing no `GoodPair`). -/
-def checkStoreAddrHdr (cfg : RelocCfg) (t : Ty) (vk ak : RKind) : Bool :=
+def checkStoreAddrHdr (cfg : RelocCfg) (t : Ty) (vk ak : RKind)
+    (roRegs : List RegionId := []) : Bool :=
   match ak with
   | .hdr r lo hi step =>
-      if r < cfg.numRegions then
+      if r < cfg.numRegions && !roRegs.contains r then
         match cfg.struct? r with
         | some sd =>
             if sd.checkScalarSpan lo hi t.bytes then
@@ -955,18 +999,22 @@ def checkLoadAddr (cfg : RelocCfg) (t : Ty) (ak : RKind) : Option (RKind × Opti
       else none
   | _ => none
 
-/-- Check a `store` value/address pair and compute optional refined address kind. -/
-def checkStoreAddr (cfg : RelocCfg) (t : Ty) (vk ak : RKind) : Option (Option RKind) :=
+/-- Check a `store` value/address pair and compute optional refined address kind.
+Statically rejects stores into any region listed in `roRegs`. -/
+def checkStoreAddr (cfg : RelocCfg) (t : Ty) (vk ak : RKind)
+    (roRegs : List RegionId := []) : Option (Option RKind) :=
   match ak with
   | .hdr r lo hi step =>
-      if r < cfg.numRegions then
+      if r < cfg.numRegions && !roRegs.contains r then
         match cfg.struct? r with
         | none =>
             if 0 < t.bytes && vk.isScal then some none else none
-        | some _ => if checkStoreAddrHdr cfg t vk (.hdr r lo hi step) then some none else none
+        | some _ =>
+            if checkStoreAddrHdr cfg t vk (.hdr r lo hi step) roRegs then some none else none
       else none
   | .ptr r _ | .optPtr r _ | .optPtrOff r =>
-      if r < cfg.numRegions && cfg.isScalarRegion r && 0 < t.bytes && vk.isScal then
+      if r < cfg.numRegions && !roRegs.contains r && cfg.isScalarRegion r &&
+         0 < t.bytes && vk.isScal then
         some (some (.ptr r .strictInReg))
       else none
   | _ => none
@@ -983,21 +1031,45 @@ def applyAddrRef (env : Trie VarInfo) (lvl? : Option Nat) (rk? : Option RKind) :
 mutual
 /-- Single-pass computable checker for `TFlat rs`, threading sequential block-hint ID `hid`.
 When `hdrOnly = true`, only `.hdr` struct-region loads/stores are permitted (for entry wrappers
-needing no `GoodPair`). Returns `some hid'` on success and `none` on rejection. -/
+needing no `GoodPair`). Optional `roSyms`/`roRegs`/`fnSigs`/`doneSpec?`/`allowStack` enable
+unified `.roAddr`, `.fnAddr`, `.callInd`, and non-escaping `.stackalloc` checking. Returns
+`some hid'` on success and `none` on rejection. -/
 def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
     (retKinds : List RKind) {rs : List Ty}
     (ls : List (List LabelSpec)) (nv : Nat) (env : Trie VarInfo) (hid : Nat)
-    (tf : TFlat rs) (hdrOnly : Bool := false) : Option Nat :=
+    (tf : TFlat rs) (hdrOnly : Bool := false)
+    (roSyms : List (Sym × RegionId × Nat) := [])
+    (roRegs : List RegionId := [])
+    (fnSigs : FnSigLookup := fun _ => none)
+    (doneSpec? : Option LabelSpec := none)
+    (allowStack : Bool := false) : Option Nat :=
   match tf with
   | .let_ (ts := ts) op k =>
       match checkOp cfg nv env op with
       | some vis =>
           if vis.length == ts.length then
             relocCheckFlatAux cfg sigs hints retKinds ls (nv + ts.length)
-              (insertVarInfos env nv vis) hid k hdrOnly
+              (insertVarInfos env nv vis) hid k hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
           else none
       | none => none
-  | .roAddr _ _ => none
+  | .roAddr sym k =>
+      match roSyms.find? (·.1 == sym) with
+      | some (_, r, off) =>
+          if r < cfg.numRegions then
+            relocCheckFlatAux cfg sigs hints retKinds ls (nv + 1)
+              (env.insert nv (.ofKind (.hdr r off off 0))) hid k
+              hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
+          else none
+      | none => none
+  | .fnAddr sym k =>
+      match fnSigs sym with
+      | some (as, bs, sig) =>
+          if sig.argKinds.length == as.length && sig.retKinds.length == bs.length then
+            relocCheckFlatAux cfg sigs hints retKinds ls (nv + 1)
+              (env.insert nv (.ofKind (.codePtr as bs sig.argKinds sig.retKinds))) hid k
+              hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
+          else none
+      | none => none
   | .load t a k =>
       match argInfo nv env i64 a with
       | some ai =>
@@ -1008,19 +1080,22 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
           | some (resK, refK?) =>
               let env' := applyAddrRef env (argLevel? nv a) refK?
               relocCheckFlatAux cfg sigs hints retKinds ls (nv + 1)
-                (env'.insert nv (.ofKind resK)) hid k hdrOnly
+                (env'.insert nv (.ofKind resK)) hid k
+                hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
           | none => none
       | none => none
   | .store (t := t) v a k =>
       match argInfo nv env t v, argInfo nv env i64 a with
       | some vi, some ai =>
           let stRes :=
-            if hdrOnly then if checkStoreAddrHdr cfg t vi.kind ai.kind then some none else none
-            else checkStoreAddr cfg t vi.kind ai.kind
+            if hdrOnly then
+              if checkStoreAddrHdr cfg t vi.kind ai.kind roRegs then some none else none
+            else checkStoreAddr cfg t vi.kind ai.kind roRegs
           match stRes with
           | some refK? =>
               let env' := applyAddrRef env (argLevel? nv a) refK?
-              relocCheckFlatAux cfg sigs hints retKinds ls nv env' hid k hdrOnly
+              relocCheckFlatAux cfg sigs hints retKinds ls nv env' hid k
+                hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
           | none => none
       | _, _ => none
   | .call f (as := as) bs args k _ =>
@@ -1029,7 +1104,8 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
           if sig.argKinds.length == as.length && sig.retKinds.length == bs.length &&
              checkArgSubtypes cfg nv env args sig.argKinds then
             relocCheckFlatAux cfg sigs hints retKinds ls (nv + bs.length)
-              (insertRKinds env nv sig.retKinds) hid k hdrOnly
+              (insertRKinds env nv sig.retKinds) hid k
+              hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
           else none
       | none => none
   | .callTable tbl bs idx args k =>
@@ -1041,33 +1117,68 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
                 if retKs.length == bs.length &&
                    tbl.targets.all (checkCallTableTarget cfg sigs nv env bs args retKs) then
                   relocCheckFlatAux cfg sigs hints retKinds ls (nv + bs.length)
-                    (insertRKinds env nv retKs) hid k hdrOnly
+                    (insertRKinds env nv retKs) hid k
+                    hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
                 else none
             | none => none
           else none
       | none => none
-  | .stackalloc _ _ _ _ _ => none
+  | .callInd fn (as := as) bs args k =>
+      match argInfo nv env i64 fn with
+      | some ⟨.codePtr as' bs' argKs retKs, _, _, _⟩ =>
+          if Ty.listBeq as' as && Ty.listBeq bs' bs &&
+             argKs.length == as.length && retKs.length == bs.length &&
+             checkArgSubtypes cfg nv env args argKs then
+            relocCheckFlatAux cfg sigs hints retKinds ls (nv + bs.length)
+              (insertRKinds env nv retKs) hid k
+              hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
+          else none
+      | _ => none
+  | .stackalloc size align ts body k =>
+      if allowStack && checkStackAllocOk size align then
+        let rStk := cfg.numRegions
+        let cfg' : RelocCfg := ⟨cfg.regions ++ [{ alignLog2 := 4, struct? := none }]⟩
+        let doneKs := match hints.find? hid with
+          | some ks => ks
+          | none => ts.map fun _ => .scal .any
+        if doneKs.length == ts.length &&
+           !RKind.listMentionsRegion rStk doneKs &&
+           !RKind.listMentionsRegion rStk retKinds then
+          match relocCheckFlatAux cfg' sigs hints retKinds [] (nv + 1)
+              (env.insert nv (.ofKind (.hdr rStk 0 0 0))) (hid + 1) body
+              hdrOnly roSyms roRegs fnSigs (some (ts, doneKs)) allowStack with
+          | some hid' =>
+              relocCheckFlatAux cfg sigs hints retKinds ls (nv + ts.length)
+                (insertRKinds env nv doneKs) hid' k
+                hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
+          | none => none
+        else none
+      else none
   | .jnz c t e =>
       match argInfo nv env .bool c with
       | some ci =>
           if ci.kind.isScal then
             match ci.knownBool with
             | some true =>
-                if e.opsDet then
+                if (if allowStack then e.opsDetCore else e.opsDet) then
                   let envT := applyBranchRefs env ci.trueRefs
-                  relocCheckFlatAux cfg sigs hints retKinds ls nv envT hid t hdrOnly
+                  relocCheckFlatAux cfg sigs hints retKinds ls nv envT hid t
+                    hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
                 else none
             | some false =>
-                if t.opsDet then
+                if (if allowStack then t.opsDetCore else t.opsDet) then
                   let envF := applyBranchRefs env ci.falseRefs
-                  relocCheckFlatAux cfg sigs hints retKinds ls nv envF hid e hdrOnly
+                  relocCheckFlatAux cfg sigs hints retKinds ls nv envF hid e
+                    hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
                 else none
             | none =>
                 let envT := applyBranchRefs env ci.trueRefs
                 let envF := applyBranchRefs env ci.falseRefs
-                match relocCheckFlatAux cfg sigs hints retKinds ls nv envT hid t hdrOnly with
+                match relocCheckFlatAux cfg sigs hints retKinds ls nv envT hid t
+                    hdrOnly roSyms roRegs fnSigs doneSpec? allowStack with
                 | some hid' =>
-                    relocCheckFlatAux cfg sigs hints retKinds ls nv envF hid' e hdrOnly
+                    relocCheckFlatAux cfg sigs hints retKinds ls nv envF hid' e
+                      hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
                 | none => none
           else none
       | none => none
@@ -1077,7 +1188,14 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
           if Ty.listBeq ts' ts && paramKinds.length == ts.length &&
              checkArgSubtypes cfg nv env args paramKinds then some hid
           else none
-      | none => none
+      | none =>
+          match doneSpec? with
+          | some (ts', doneKs) =>
+              if j == labelSpecCount ls && Ty.listBeq ts' ts &&
+                 doneKs.length == ts.length &&
+                 checkArgSubtypes cfg nv env args doneKs then some hid
+              else none
+          | none => none
   | .ret vs' =>
       if retKinds.length == rs.length && checkArgSubtypes cfg nv env vs' retKinds then some hid
       else none
@@ -1088,8 +1206,11 @@ def relocCheckFlatAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
       | some frame =>
           let ls' := frame :: ls
           let hid₁ := hid + sig.length
-          match relocCheckBlocksAux cfg sigs hints retKinds ls' nv env hid hid₁ bodies hdrOnly with
-          | some hid₂ => relocCheckFlatAux cfg sigs hints retKinds ls' nv env hid₂ k hdrOnly
+          match relocCheckBlocksAux cfg sigs hints retKinds ls' nv env hid hid₁ bodies
+              hdrOnly roSyms roRegs fnSigs doneSpec? allowStack with
+          | some hid₂ =>
+              relocCheckFlatAux cfg sigs hints retKinds ls' nv env hid₂ k
+                hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
           | none => none
       | none => none
 
@@ -1099,7 +1220,12 @@ def relocCheckBlocksAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
     (retKinds : List RKind) {rs : List Ty}
     (ls : List (List LabelSpec)) (nv : Nat) (env : Trie VarInfo)
     (hintId curHid : Nat) {sig : List (List Ty)} (bs : TBlocks rs sig)
-    (hdrOnly : Bool := false) : Option Nat :=
+    (hdrOnly : Bool := false)
+    (roSyms : List (Sym × RegionId × Nat) := [])
+    (roRegs : List RegionId := [])
+    (fnSigs : FnSigLookup := fun _ => none)
+    (doneSpec? : Option LabelSpec := none)
+    (allowStack : Bool := false) : Option Nat :=
   match sig, bs with
   | [], .nil => some curHid
   | ts :: _, .cons b bs =>
@@ -1108,9 +1234,11 @@ def relocCheckBlocksAux (cfg : RelocCfg) (sigs : SigLookup) (hints : BlockHints)
         | none => ts.map fun _ => .scal .any
       if ks.length == ts.length then
         match relocCheckFlatAux cfg sigs hints retKinds ls (nv + ts.length)
-            (insertRKinds env nv ks) curHid b hdrOnly with
+            (insertRKinds env nv ks) curHid b
+            hdrOnly roSyms roRegs fnSigs doneSpec? allowStack with
         | some nextHid =>
-            relocCheckBlocksAux cfg sigs hints retKinds ls nv env (hintId + 1) nextHid bs hdrOnly
+            relocCheckBlocksAux cfg sigs hints retKinds ls nv env (hintId + 1) nextHid bs
+              hdrOnly roSyms roRegs fnSigs doneSpec? allowStack
         | none => none
       else none
 end
@@ -1164,6 +1292,40 @@ def Module.relocCheck (cfg : RelocCfg) (tbl : SigTable)
     (hintsOf : Sym → BlockHints) (M : Module) : Bool :=
   M.fns.all fun fn => fn.relocCheckTbl cfg tbl (hintsOf fn.name)
 
+/-- Top-level `Bool` unified relocation checker supporting `.roAddr`, `.fnAddr`, `.callInd`,
+and non-escaping `.stackalloc`. -/
+def relocCheckFlatRo (rc : RoRelocCfg) (sigs : SigLookup) (fnSigs : FnSigLookup)
+    (hints : BlockHints) {as rs : List Ty} (sig : RelocSig) (tf : TFlat rs) : Bool :=
+  if sig.argKinds.length == as.length && sig.retKinds.length == rs.length then
+    (relocCheckFlatAux rc.cfg sigs hints sig.retKinds [] as.length
+      (insertRKinds .empty 0 sig.argKinds) 0 tf
+      false rc.roSyms rc.readOnlyRegions fnSigs none true).isSome
+  else false
+
+/-- Top-level `Bool` unified relocation checker for a `Func as rs`. -/
+def Func.relocCheckRo (rc : RoRelocCfg) (sigs : SigLookup) (fnSigs : FnSigLookup)
+    (hints : BlockHints) {as rs : List Ty} (sig : RelocSig) (f : Func as rs) : Bool :=
+  relocCheckFlatRo (as := as) rc sigs fnSigs hints sig (reifyFunc f)
+
+/-- Top-level `Bool` unified relocation checker for a `Fn`. -/
+def Fn.relocCheckRo (rc : RoRelocCfg) (sigs : SigLookup) (fnSigs : FnSigLookup)
+    (hints : BlockHints) (sig : RelocSig) (fn : Fn) : Bool :=
+  fn.body.relocCheckRo rc sigs fnSigs hints sig
+
+/-- Convenience wrapper for `SigTable` + `FnSigLookup` + `Fn`. -/
+def Fn.relocCheckTblRo (rc : RoRelocCfg) (tbl : SigTable) (fnSigs : FnSigLookup)
+    (hints : BlockHints) (fn : Fn) : Bool :=
+  match tbl.lookup fn.name with
+  | some sig => fn.relocCheckRo rc tbl.lookup fnSigs hints sig
+  | none => false
+
+/-- Whole-module unified `Bool` relocation check supporting `.roAddr`, `.fnAddr`, `.callInd`,
+and `.stackalloc`. -/
+def Module.relocCheckRo (rc : RoRelocCfg) (tbl : SigTable)
+    (hintsOf : Sym → BlockHints) (M : Module) : Bool :=
+  let fnSigs := M.fnSigLookupOf tbl.lookup
+  M.fns.all fun fn => fn.relocCheckTblRo rc tbl fnSigs (hintsOf fn.name)
+
 end
 
 public section
@@ -1192,6 +1354,7 @@ theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : Bl
         exact relocCheckFlatAux_opsDet k h
       · cases h
   | .roAddr _ _, h => by cases h
+  | .fnAddr _ _, h => by cases h
   | .load _ a k, h => by
       dsimp only [relocCheckFlatAux] at h
       peel_det h <;> exact relocCheckFlatAux_opsDet k h
@@ -1211,6 +1374,15 @@ theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : Bl
         · exact relocCheckFlatAux_opsDet k h
         · cases h
       · cases h
+  | .callInd _ _ _ k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      peel1 h => fi hfi
+      cases fi with | mk fk _ _ _ =>
+      cases fk <;> try cases h
+      dsimp only at h
+      split at h
+      · exact relocCheckFlatAux_opsDet k h
+      · cases h
   | .stackalloc _ _ _ _ _, h => by cases h
   | .jnz c t e, h => by
       dsimp only [relocCheckFlatAux] at h
@@ -1221,14 +1393,14 @@ theorem relocCheckFlatAux_opsDet {cfg : RelocCfg} {sigs : SigLookup} {hints : Bl
           rw [hkb] at h
           cases b with
           | true =>
-            dsimp only at h
+            simp only [Bool.false_eq_true, ↓reduceIte] at h
             split at h
             · next he_det =>
               dsimp only [TFlat.opsDet]
               rw [relocCheckFlatAux_opsDet t h, he_det]; rfl
             · cases h
           | false =>
-            dsimp only at h
+            simp only [Bool.false_eq_true, ↓reduceIte] at h
             split at h
             · next ht_det =>
               dsimp only [TFlat.opsDet]
@@ -1301,6 +1473,150 @@ theorem Module.opsDet_of_relocCheck {cfg : RelocCfg} {tbl : SigTable}
   | some sig =>
     rw [hlk] at h1
     exact Fn.opsDet_of_relocCheck h1
+
+mutual
+theorem relocCheckFlatAux_opsDetCore {cfg : RelocCfg} {sigs : SigLookup} {hints : BlockHints}
+    {retKinds : List RKind} {rs : List Ty}
+    {ls : List (List LabelSpec)} {nv : Nat} {env : Trie VarInfo} {hid hid' : Nat}
+    {hdrOnly : Bool} {roSyms : List (Sym × RegionId × Nat)} {roRegs : List RegionId}
+    {fnSigs : FnSigLookup} {doneSpec? : Option LabelSpec} {allowStack : Bool} :
+    (tf : TFlat rs) →
+    relocCheckFlatAux cfg sigs hints retKinds ls nv env hid tf
+      hdrOnly roSyms roRegs fnSigs doneSpec? allowStack = some hid' →
+    tf.opsDetCore = true
+  | .let_ op k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      peel1 h => vis hcop
+      split at h
+      · have hdet : opCodeIsDet op.code = true := by
+          dsimp only [checkOp] at hcop
+          cases hd : opCodeIsDet op.code
+          · simp [hd] at hcop
+          · rfl
+        dsimp only [TFlat.opsDetCore]
+        rw [hdet, Bool.true_and]
+        exact relocCheckFlatAux_opsDetCore k h
+      · cases h
+  | .roAddr _ k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      peel1 h => ent hent
+      split at h
+      · exact relocCheckFlatAux_opsDetCore k h
+      · cases h
+  | .fnAddr _ k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      peel1 h => ent hent
+      split at h
+      · exact relocCheckFlatAux_opsDetCore k h
+      · cases h
+  | .load _ _ k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      peel_det h <;> exact relocCheckFlatAux_opsDetCore k h
+  | .store _ _ k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      peel_det h <;> exact relocCheckFlatAux_opsDetCore k h
+  | .call _ _ _ k _, h => by
+      dsimp only [relocCheckFlatAux] at h
+      peel_det h
+      exact relocCheckFlatAux_opsDetCore k h
+  | .callTable _ _ _ _ k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      peel1 h => ii hii
+      split at h
+      · peel1 h => retKs hret
+        split at h
+        · exact relocCheckFlatAux_opsDetCore k h
+        · cases h
+      · cases h
+  | .callInd _ _ _ k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      peel1 h => fi hfi
+      cases fi with | mk fk _ _ _ =>
+      cases fk <;> try cases h
+      dsimp only at h
+      split at h
+      · exact relocCheckFlatAux_opsDetCore k h
+      · cases h
+  | .stackalloc _ _ ts body k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      split at h
+      · generalize hdk : (match hints.find? hid with
+          | some ks => ks | none => ts.map fun _ => .scal .any) = doneKs at h
+        split at h
+        · peel1 h => hid1 hb
+          dsimp only [TFlat.opsDetCore]
+          rw [relocCheckFlatAux_opsDetCore body hb, relocCheckFlatAux_opsDetCore k h]; rfl
+        · cases h
+      · cases h
+  | .jnz _ t e, h => by
+      dsimp only [relocCheckFlatAux] at h
+      peel1 h => ci hci
+      split at h
+      · cases hkb : ci.knownBool with
+        | some b =>
+          rw [hkb] at h
+          cases b with
+          | true =>
+            cases allowStack <;> simp only [Bool.false_eq_true, ↓reduceIte] at h
+            · split at h
+              · next he_det =>
+                dsimp only [TFlat.opsDetCore]
+                rw [relocCheckFlatAux_opsDetCore t h, TFlat.opsDetCore_of_opsDet e he_det]; rfl
+              · cases h
+            · split at h
+              · next he_det =>
+                dsimp only [TFlat.opsDetCore]
+                rw [relocCheckFlatAux_opsDetCore t h, he_det]; rfl
+              · cases h
+          | false =>
+            cases allowStack <;> simp only [Bool.false_eq_true, ↓reduceIte] at h
+            · split at h
+              · next ht_det =>
+                dsimp only [TFlat.opsDetCore]
+                rw [TFlat.opsDetCore_of_opsDet t ht_det, relocCheckFlatAux_opsDetCore e h]; rfl
+              · cases h
+            · split at h
+              · next ht_det =>
+                dsimp only [TFlat.opsDetCore]
+                rw [ht_det, relocCheckFlatAux_opsDetCore e h]; rfl
+              · cases h
+        | none =>
+          rw [hkb] at h; dsimp only at h
+          peel1 h => hid1 ht
+          dsimp only [TFlat.opsDetCore]
+          rw [relocCheckFlatAux_opsDetCore t ht, relocCheckFlatAux_opsDetCore e h]; rfl
+      · cases h
+  | .jump _ _, _ => rfl
+  | .ret _, _ => rfl
+  | .exit _ _, _ => rfl
+  | .hlt, _ => rfl
+  | .group bodies k, h => by
+      dsimp only [relocCheckFlatAux] at h
+      peel1 h => frame hps
+      peel1 h => hid2 hb
+      dsimp only [TFlat.opsDetCore]
+      rw [relocCheckBlocksAux_opsDetCore bodies hb, relocCheckFlatAux_opsDetCore k h]; rfl
+
+theorem relocCheckBlocksAux_opsDetCore {cfg : RelocCfg} {sigs : SigLookup} {hints : BlockHints}
+    {retKinds : List RKind} {rs : List Ty}
+    {ls : List (List LabelSpec)} {nv : Nat} {env : Trie VarInfo} {hintId curHid hid' : Nat}
+    {hdrOnly : Bool} {roSyms : List (Sym × RegionId × Nat)} {roRegs : List RegionId}
+    {fnSigs : FnSigLookup} {doneSpec? : Option LabelSpec} {allowStack : Bool} :
+    {sig : List (List Ty)} → (bs : TBlocks rs sig) →
+    relocCheckBlocksAux cfg sigs hints retKinds ls nv env hintId curHid bs
+      hdrOnly roSyms roRegs fnSigs doneSpec? allowStack = some hid' →
+    bs.opsDetCore = true
+  | [], .nil, _ => rfl
+  | ts :: _, .cons b bs, h => by
+      simp only [relocCheckBlocksAux] at h
+      generalize hks : (match hints.find? hintId with
+        | some ks => ks
+        | none => ts.map fun _ => .scal .any) = ks at h
+      peel_det h
+      rename_i nextHid hb
+      dsimp only [TBlocks.opsDetCore]
+      rw [relocCheckFlatAux_opsDetCore b hb, relocCheckBlocksAux_opsDetCore bs h]; rfl
+end
 
 end
 

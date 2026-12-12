@@ -1536,7 +1536,7 @@ private theorem pathCondOpt_wp_aux {Γ : Env} {rs : List Ty}
         rw [hcl] at hstep; dsimp only [wp]
         exact Op.wp_mono (fun ys hy =>
           ih (wrap ys) ys hD (next + ts.length) _ F hy.2 (hF.updTup ys) m hy.1) hstep
-  | roAddr _ _ _ => intro _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
+  | roAddr _ _ _ | fnAddr _ _ _ => intro _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
     intro Q X hD next ρ F hG hF m ⟨v, hv, hk⟩
     exact ⟨v, (argRel_pGood hG ha).1 ▸ hv,
@@ -1559,6 +1559,7 @@ private theorem pathCondOpt_wp_aux {Γ : Env} {rs : List Ty}
     exact ⟨f, hf, P, E, hΓ, fun r m' hp =>
       ih (freshPVals _ r next) r hD (next + _) (PEnv.updTup ρ next r) F (hG.freshPVals r)
         (hF.updTup r) m' (hP r m' hp), hE⟩
+  | callInd _ _ _ _ => intro _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
   | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
     intro Q X hD next ρ F hG hF m ⟨hok, hw⟩
     refine ⟨hok, fun p bs hal hlen m_all hm done hdone =>

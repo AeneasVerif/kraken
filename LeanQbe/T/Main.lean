@@ -105,7 +105,7 @@ reachable during `Rega.lowerExpr` traversal (pruning the statically dead arm of 
     Expr (fun _ => Unit) (fun _ => Unit) rs →
     List SigEntry → List Sym → Bool → List SigEntry × List Sym × Bool
   | .let_ (ts := ts) _ k, cs, xs, hsa => Expr.extAux (k (Tup.units ts)) cs xs hsa
-  | .roAddr _ k, cs, xs, hsa => Expr.extAux (k ()) cs xs hsa
+  | .roAddr _ k, cs, xs, hsa | .fnAddr _ k, cs, xs, hsa => Expr.extAux (k ()) cs xs hsa
   | .load _ _ k, cs, xs, hsa => Expr.extAux (k ()) cs xs hsa
   | .store _ _ k, cs, xs, hsa => Expr.extAux k cs xs hsa
   | .call g (as := as) (bs := bs) _ k _, cs, xs, hsa =>
@@ -113,6 +113,7 @@ reachable during `Rega.lowerExpr` traversal (pruning the statically dead arm of 
   | .callTable tbl (as := as) (bs := bs) _ _ k, cs, xs, hsa =>
     let cs₁ := tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs
     Expr.extAux (k (Tup.units bs)) cs₁ xs hsa
+  | .callInd (bs := bs) _ _ k, cs, xs, hsa => Expr.extAux (k (Tup.units bs)) cs xs hsa
   | .stackalloc _ _ (ts := ts) body k, cs, xs, _ =>
     let (cs₁, xs₁, _) := Expr.extAux (body () ()) cs xs true
     Expr.extAux (k (Tup.units ts)) cs₁ xs₁ true
@@ -597,12 +598,13 @@ mutual
 @[expose] def Expr.tablesAux {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → List CallTable → List CallTable
   | .let_ (ts := ts) _ k, acc => Expr.tablesAux (k (Tup.units ts)) acc
-  | .roAddr _ k, acc => Expr.tablesAux (k ()) acc
+  | .roAddr _ k, acc | .fnAddr _ k, acc => Expr.tablesAux (k ()) acc
   | .load _ _ k, acc => Expr.tablesAux (k ()) acc
   | .store _ _ k, acc => Expr.tablesAux k acc
   | .call _ (bs := bs) _ k _, acc => Expr.tablesAux (k (Tup.units bs)) acc
   | .callTable tbl (bs := bs) _ _ k, acc =>
     Expr.tablesAux (k (Tup.units bs)) (addCallTable tbl acc)
+  | .callInd (bs := bs) _ _ k, acc => Expr.tablesAux (k (Tup.units bs)) acc
   | .stackalloc _ _ (ts := ts) body k, acc =>
     Expr.tablesAux (k (Tup.units ts)) (Expr.tablesAux (body () ()) acc)
   | .jnz (.imm b) t e, acc =>

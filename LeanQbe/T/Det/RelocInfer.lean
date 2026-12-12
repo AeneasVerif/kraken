@@ -103,6 +103,9 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (cur : BlockHints) {rs : L
   | .roAddr _ k =>
       inferFlatPass cfg sigs cur ls (nv + 1)
         (env.insert nv (.ofKind (.scal .any))) reach hid acc k
+  | .fnAddr _ k =>
+      inferFlatPass cfg sigs cur ls (nv + 1)
+        (env.insert nv (.ofKind (.scal .any))) reach hid acc k
   | .store (t := t) v a k =>
       let env' := match argInfo nv env t v, argInfo nv env i64 a with
         | some vi, some ai =>
@@ -122,6 +125,12 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (cur : BlockHints) {rs : L
       let rk := match inferCallTableRetKinds sigs bs tbl.targets with
         | some ks => ks
         | none => bs.map fun _ => .scal .any
+      inferFlatPass cfg sigs cur ls (nv + bs.length) (insertRKinds env nv rk) reach hid acc k
+  | .callInd fn bs _ k =>
+      let rk := match argInfo nv env i64 fn with
+        | some ⟨.codePtr _ _ _ retKs, _, _, _⟩ =>
+            if retKs.length == bs.length then retKs else bs.map fun _ => .scal .any
+        | _ => bs.map fun _ => .scal .any
       inferFlatPass cfg sigs cur ls (nv + bs.length) (insertRKinds env nv rk) reach hid acc k
   | .stackalloc _ _ _ _ _ => (hid, acc)
   | .jnz c t e =>
@@ -267,7 +276,7 @@ def scanPtrSlotsFlat (hdrSize : Nat) {rs : List Ty}
     (nv : Nat) (tags : Trie SlotTag) (acc : List Nat) : TFlat rs → List Nat
   | .let_ (ts := ts) op k =>
       scanPtrSlotsFlat hdrSize (nv + ts.length) (scanOpSlotTag nv tags op) acc k
-  | .roAddr _ k =>
+  | .roAddr _ k | .fnAddr _ k =>
       scanPtrSlotsFlat hdrSize (nv + 1) (tags.insert nv .none) acc k
   | .load t a k =>
       let atag := argSlotTag nv tags a
@@ -285,7 +294,7 @@ def scanPtrSlotsFlat (hdrSize : Nat) {rs : List Ty}
       scanPtrSlotsFlat hdrSize nv tags acc' k
   | .call _ bs _ k _ =>
       scanPtrSlotsFlat hdrSize (nv + bs.length) (insertSlotNones tags nv bs.length) acc k
-  | .callTable _ bs _ _ k =>
+  | .callTable _ bs _ _ k | .callInd _ bs _ k =>
       scanPtrSlotsFlat hdrSize (nv + bs.length) (insertSlotNones tags nv bs.length) acc k
   | .stackalloc _ _ ts body k =>
       let acc1 := scanPtrSlotsFlat hdrSize (nv + 1) (tags.insert nv .none) acc body

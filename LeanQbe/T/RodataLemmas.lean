@@ -38,6 +38,81 @@ theorem RodataItem.evalBytes_length (it : RodataItem) : it.evalBytes.length = it
   cases it with
   | bytes d => exact Array.length_toList
   | zero n => simp [RodataItem.evalBytes, RodataItem.byteSize]
+  | fnPtr _ => rfl
+  | roPtr _ _ => rfl
+
+theorem u64ToLeBytes_length (v : BitVec 64) : (u64ToLeBytes v).length = 8 := rfl
+
+theorem RodataItem.evalBytesAt_length {roAddr : RoEnv} {codeAddr : CodeAddrEnv}
+    {it : RodataItem} {bs : List UInt8}
+    (h : it.evalBytesAt roAddr codeAddr = some bs) : bs.length = it.byteSize := by
+  cases it with
+  | bytes d => cases h; exact Array.length_toList
+  | zero n => cases h; simp [RodataItem.byteSize]
+  | fnPtr sym =>
+    simp only [RodataItem.evalBytesAt, Option.map_eq_some_iff] at h
+    rcases h with ⟨p, _, rfl⟩; rfl
+  | roPtr sym add =>
+    simp only [RodataItem.evalBytesAt, Option.map_eq_some_iff] at h
+    rcases h with ⟨p, _, rfl⟩; rfl
+
+theorem RodataItem.listEvalBytesAt_length {roAddr : RoEnv} {codeAddr : CodeAddrEnv} :
+    ∀ {its : List RodataItem} {bs : List UInt8},
+      RodataItem.listEvalBytesAt roAddr codeAddr its = some bs →
+      bs.length = RodataItem.listByteSize its
+  | [], _, h => by cases h; rfl
+  | it :: rest, bs, h => by
+    simp only [RodataItem.listEvalBytesAt, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at h
+    rcases h with ⟨b1, hb1, b2, hb2, rfl⟩
+    simp [List.length_append, RodataItem.listByteSize,
+      RodataItem.evalBytesAt_length hb1, RodataItem.listEvalBytesAt_length hb2]
+
+theorem RodataDef.evalBytesAt_length {roAddr : RoEnv} {codeAddr : CodeAddrEnv}
+    {d : RodataDef} {bs : List UInt8}
+    (h : d.evalBytesAt roAddr codeAddr = some bs) : bs.length = d.byteSize :=
+  RodataItem.listEvalBytesAt_length h
+
+theorem RodataItem.evalBytesAt_of_noReloc {roAddr : RoEnv} {codeAddr : CodeAddrEnv}
+    {it : RodataItem} (h : it.hasReloc = false) :
+    it.evalBytesAt roAddr codeAddr = some it.evalBytes := by
+  cases it with
+  | bytes _ | zero _ => rfl
+  | fnPtr _ | roPtr _ _ => cases h
+
+theorem RodataDef.evalBytesAt_of_noRelocs {roAddr : RoEnv} {codeAddr : CodeAddrEnv}
+    {d : RodataDef} (h : d.hasRelocs = false) :
+    d.evalBytesAt roAddr codeAddr = some d.evalBytes := by
+  unfold RodataDef.hasRelocs at h
+  unfold RodataDef.evalBytesAt RodataDef.evalBytes
+  suffices ∀ its : List RodataItem, its.any RodataItem.hasReloc = false →
+      RodataItem.listEvalBytesAt roAddr codeAddr its = some (RodataItem.listEvalBytes its) from
+    this d.items h
+  intro its hno
+  induction its with
+  | nil => rfl
+  | cons it rest ih =>
+    simp only [List.any_cons, Bool.or_eq_false_iff] at hno
+    simp only [RodataItem.listEvalBytesAt, RodataItem.listEvalBytes,
+      RodataItem.evalBytesAt_of_noReloc hno.1, ih hno.2, Option.bind_eq_bind,
+      Option.bind_some, Option.pure_def]
+
+theorem RodataDef.relocs_empty_of_noRelocs {d : RodataDef} (h : d.hasRelocs = false) :
+    d.relocs = [] := by
+  unfold RodataDef.hasRelocs at h
+  unfold RodataDef.relocs
+  suffices ∀ off (its : List RodataItem), its.any RodataItem.hasReloc = false →
+      RodataItem.listRelocs off its = [] from this 0 d.items h
+  intro off its hno
+  induction its generalizing off with
+  | nil => rfl
+  | cons it rest ih =>
+    simp only [List.any_cons, Bool.or_eq_false_iff] at hno
+    cases it with
+    | bytes _ | zero _ =>
+      simp only [RodataItem.listRelocs, List.nil_append]
+      exact ih _ hno.2
+    | fnPtr _ | roPtr _ _ => cases hno.1
 
 theorem RodataItem.listEvalBytes_length :
     ∀ (its : List RodataItem),
@@ -67,6 +142,14 @@ theorem RoState.Extends.trans {ro₁ ro₂ ro₃ : RoState}
     (h12 : ro₁.Extends ro₂) (h23 : ro₂.Extends ro₃) : ro₁.Extends ro₃ :=
   ⟨fun sym p h => h23.addr_mono sym p (h12.addr_mono sym p h),
    fun k b h => h23.mem_mono k b (h12.mem_mono k b h)⟩
+
+theorem RoState.CodeExtends.refl (ro : RoState) : ro.CodeExtends ro :=
+  ⟨RoState.Extends.refl ro, fun _ _ h => h⟩
+
+theorem RoState.CodeExtends.trans {ro₁ ro₂ ro₃ : RoState}
+    (h12 : ro₁.CodeExtends ro₂) (h23 : ro₂.CodeExtends ro₃) : ro₁.CodeExtends ro₃ :=
+  ⟨h12.toExtends.trans h23.toExtends,
+   fun sym p h => h23.codeAddr_mono sym p (h12.codeAddr_mono sym p h)⟩
 
 theorem roLoadMem_empty (m : Mem 64) : roLoadMem (∅ : Mem 64) m = m := by
   apply ExtHashMap.ext_getElem?
@@ -335,6 +418,8 @@ private theorem wp_iff_wpRo_empty_aux {Γ : Env} {rs : List Ty}
   | roAddr sym k _ =>
     intro Q X m
     simp [wp, wpRo, RoState.empty]
+  | fnAddr _ _ _ =>
+    intro _ _ _; exact Iff.rfl
   | load t a k ih =>
     intro Q X m
     dsimp only [wp, wpRo, RoState.empty]
@@ -357,6 +442,8 @@ private theorem wp_iff_wpRo_empty_aux {Γ : Env} {rs : List Ty}
       exists_congr fun P => exists_congr fun E =>
         and_congr_right fun _ => and_congr_left fun _ =>
           forall₂_congr fun r m' => imp_congr_right fun _ => ih r m'
+  | callInd _ _ _ _ =>
+    intro _ _ _; exact Iff.rfl
   | stackalloc size align body k ihb ihk =>
     intro Q X m
     dsimp only [wp, wpRo, RoState.empty]
@@ -410,6 +497,8 @@ private theorem wpRo_conseq_aux {ro₁ ro₂ : RoState} {Γ Γ' : Env} {rs : Lis
   | roAddr sym k ih =>
     intro Q Q' X X' hQ hX m ⟨p, hp, h⟩
     exact ⟨p, hro.addr_mono sym p hp, ih p hQ hX m h⟩
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ h; exact False.elim h
   | load t a k ih =>
     intro Q Q' X X' hQ hX m ⟨v, hv, h⟩
     exact ⟨v, loadVal_roLoadMem_mono hro.mem_mono hv, ih v hQ hX m h⟩
@@ -424,6 +513,8 @@ private theorem wpRo_conseq_aux {ro₁ ro₂ : RoState} {Γ Γ' : Env} {rs : Lis
     intro Q Q' X X' hQ hX m ⟨f, hf, P, E, hG, hP, hE⟩
     exact ⟨f, hf, P, E, hΓ f _ _ _ m P E hG, fun r m' hr => ih r hQ hX m' (hP r m' hr),
       fun g cs xs m' he => hX g cs xs m' (hE g cs xs m' he)⟩
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ h; exact False.elim h
   | stackalloc size align body k ihb ihk =>
     intro Q Q' X X' hQ hX m ⟨hok, h⟩
     refine ⟨hok, fun p bs hal hlen hdisj₂ m_all hm done hdone => ?_⟩
@@ -595,6 +686,8 @@ private theorem wpRo_roFrame_aux {ro : RoState} {r : Mem 64} {Γ₁ Γ₂ : Env}
   | roAddr sym _ ih =>
     intro Q X hG hD m hdisj ⟨p, hp, hk⟩
     exact ⟨p, hp, ih p p (roDiagV_cons hG) hD hdisj hk⟩
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ h; exact False.elim h
   | load t ha _ ih =>
     intro Q X hG hD m hdisj ⟨v, hv, hk⟩
     rw [argRel_eq_val hG ha] at hv
@@ -638,6 +731,8 @@ private theorem wpRo_roFrame_aux {ro : RoState} {r : Mem 64} {Γ₁ Γ₂ : Env}
       rw [sep_iff] at hsep ⊢
       rcases hsep with ⟨m₁, r', hu, hd, he, hre⟩
       exact ⟨m₁, r', hu, hd, hE g cs xs m₁ he, hre⟩
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ h; exact False.elim h
   | @stackalloc _ _ size align _ _ _ k₁ _ _ _ ihb ihk =>
     intro Q X hG hD m hdisj ⟨hok, h⟩
     refine ⟨hok, fun p bs hal hlen hdisjRo m_all hm done₂ hdone₂ => ?_⟩
@@ -1118,5 +1213,183 @@ theorem ModuleOkRo.to_moduleOk_empty {Γ : RoState → Env} {M : Module}
   · have ⟨hwf, hcalls, _, hwp⟩ := hM.fnsOk RoState.empty hconf pre fn post hsplit
     exact ⟨hwf, hcalls, fun xs m Q X hs =>
       (Func.wp_iff_wpRo_empty (Γ RoState.empty) fn.body xs m Q X).mpr (hwp xs m Q X hs)⟩
+
+/-! ## 8. Unified `wpRoInd` Consequence, Equivalence & Frame Lemmas -/
+
+private theorem wpRoInd_conseq_aux {ro₁ ro₂ : RoState} {Γ Γ' : Env} {Ψ Ψ' : CodeSpecEnv}
+    {rs : List Ty} (hro : ro₁.CodeExtends ro₂)
+    (hΓ : ∀ g as bs xs m P E, Γ g as bs xs m P E → Γ' g as bs xs m P E)
+    (hΨ : ∀ p as bs xs m P E, Ψ p as bs xs m P E → Ψ' p as bs xs m P E)
+    (e : Expr Val Cont rs) :
+    ∀ {Q Q' : Post rs} {X X' : XPost},
+      (∀ vs m, Q vs m → Q' vs m) → (∀ f cs xs m, X f cs xs m → X' f cs xs m) →
+      ∀ m, wpRoInd ro₁ Γ Ψ Q X e m → wpRoInd ro₂ Γ' Ψ' Q' X' e m := by
+  induction e using Expr.induct with
+  | let_ op k ih =>
+    intro Q Q' X X' hQ hX m h
+    dsimp only [wpRoInd] at h ⊢
+    exact Op.wp_mono (fun r => ih r hQ hX m) h
+  | roAddr sym k ih =>
+    intro Q Q' X X' hQ hX m ⟨p, hp, h⟩
+    exact ⟨p, hro.addr_mono sym p hp, ih p hQ hX m h⟩
+  | fnAddr sym k ih =>
+    intro Q Q' X X' hQ hX m ⟨p, hp, h⟩
+    exact ⟨p, hro.codeAddr_mono sym p hp, ih p hQ hX m h⟩
+  | load t a k ih =>
+    intro Q Q' X X' hQ hX m ⟨v, hv, h⟩
+    exact ⟨v, loadVal_roLoadMem_mono hro.mem_mono hv, ih v hQ hX m h⟩
+  | store v a k ih =>
+    intro Q Q' X X' hQ hX m ⟨hok, h⟩
+    exact ⟨hok, ih hQ hX _ h⟩
+  | call f args k ih =>
+    intro Q Q' X X' hQ hX m ⟨P, E, hG, hP, hE⟩
+    exact ⟨P, E, hΓ f _ _ _ m P E hG, fun r m' hr => ih r hQ hX m' (hP r m' hr),
+      fun g cs xs m' he => hX g cs xs m' (hE g cs xs m' he)⟩
+  | callTable tbl idx args k ih =>
+    intro Q Q' X X' hQ hX m ⟨f, hf, P, E, hG, hP, hE⟩
+    exact ⟨f, hf, P, E, hΓ f _ _ _ m P E hG, fun r m' hr => ih r hQ hX m' (hP r m' hr),
+      fun g cs xs m' he => hX g cs xs m' (hE g cs xs m' he)⟩
+  | callInd fn args k ih =>
+    intro Q Q' X X' hQ hX m ⟨P, E, hG, hP, hE⟩
+    exact ⟨P, E, hΨ fn.val _ _ _ m P E hG, fun r m' hr => ih r hQ hX m' (hP r m' hr),
+      fun g cs xs m' he => hX g cs xs m' (hE g cs xs m' he)⟩
+  | stackalloc size align body k ihb ihk =>
+    intro Q Q' X X' hQ hX m ⟨hok, h⟩
+    refine ⟨hok, fun p bs hal hlen hdisj₂ m_all hm done hdone => ?_⟩
+    have hdisj₁ : (bs.At p).inter ro₁.mem = ∅ := by
+      rw [ExtHashMap.eq_empty_iff_forall_not_mem]
+      intro k hk
+      rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at hk
+      obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (ExtHashMap.mem_iff_isSome_getElem?.mp hk.2)
+      have hk₂ : k ∈ ro₂.mem :=
+        ExtHashMap.mem_iff_isSome_getElem?.mpr (by rw [hro.mem_mono k b hb]; rfl)
+      have h0 := eq_empty_iff_forall_not_mem.mp hdisj₂ k
+      rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff] at h0
+      exact h0 ⟨hk.1, hk₂⟩
+    have hdone0 : ∀ res m_out,
+        (∃ m', (Eq m' ⋆ region p size) m_out ∧ wpRoInd ro₁ Γ Ψ Q X (k res) m') → done res m_out :=
+      fun res m_out ⟨m', hm', hk⟩ => hdone res m_out ⟨m', hm', ihk res hQ hX m' hk⟩
+    exact ihb p done
+      (fun r _ ⟨m', hm', hqr⟩ => ⟨m', hm', hQ r m' hqr⟩)
+      (fun g cs xs _ hxm =>
+        Std.ExtHashMap.sep_mono (fun _ hx => hX g cs xs _ hx) (fun _ hr => hr) hxm)
+      m_all (h p bs hal hlen hdisj₁ m_all hm done hdone0)
+  | jnz c t e iht ihe =>
+    intro Q Q' X X' hQ hX m h
+    exact ⟨fun hc => iht hQ hX m (h.1 hc), fun hc => ihe hQ hX m (h.2 hc)⟩
+  | jump _ _ => intro _ _ _ _ _ _ _ h; exact h
+  | ret _ => intro _ _ _ _ hQ _ m h; exact hQ _ m h
+  | exit f _ => intro _ _ _ _ _ hX m h; exact hX f _ _ m h
+  | hlt => intro _ _ _ _ _ _ _ h; exact h
+  | group bodies k ihb ihk =>
+    intro Q Q' X X' hQ hX m h Js hc
+    refine ihk Js hQ hX m (h Js ?_)
+    rw [closedRoInd_iff] at hc ⊢
+    exact fun i xs m' hb => hc i xs m' (ihb Js i xs hQ hX m' hb)
+
+/-- Full consequence and monotonicity rule for `wpRoInd` in `(ro, Γ, Ψ, Q, X)`. -/
+theorem wpRoInd_conseq {ro₁ ro₂ : RoState} {Γ Γ' : Env} {Ψ Ψ' : CodeSpecEnv} {rs : List Ty}
+    {Q Q' : Post rs} {X X' : XPost}
+    (hro : ro₁.CodeExtends ro₂)
+    (hΓ : ∀ g as bs xs m P E, Γ g as bs xs m P E → Γ' g as bs xs m P E)
+    (hΨ : ∀ p as bs xs m P E, Ψ p as bs xs m P E → Ψ' p as bs xs m P E)
+    (hQ : ∀ vs m, Q vs m → Q' vs m)
+    (hX : ∀ f cs xs m, X f cs xs m → X' f cs xs m)
+    (e : Expr Val Cont rs) : ∀ m, wpRoInd ro₁ Γ Ψ Q X e m → wpRoInd ro₂ Γ' Ψ' Q' X' e m :=
+  wpRoInd_conseq_aux hro hΓ hΨ e hQ hX
+
+theorem wpRoInd_mono {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    {Q Q' : Post rs} {X X' : XPost}
+    (hQ : ∀ vs m, Q vs m → Q' vs m) (hX : ∀ f cs xs m, X f cs xs m → X' f cs xs m)
+    (e : Expr Val Cont rs) : ∀ m, wpRoInd ro Γ Ψ Q X e m → wpRoInd ro Γ Ψ Q' X' e m :=
+  wpRoInd_conseq (RoState.CodeExtends.refl ro) (fun _ _ _ _ _ _ _ h => h)
+    (fun _ _ _ _ _ _ _ h => h) hQ hX e
+
+/-- Lift any legacy `wpRo` derivation unconditionally into `wpRoInd` for any `Ψ`. -/
+theorem wpRo_to_wpRoInd {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
+    (e : Expr Val Cont rs) :
+    ∀ {Q : Post rs} {X : XPost} (m : Mem 64), wpRo ro Γ Q X e m → wpRoInd ro Γ Ψ Q X e m := by
+  induction e using Expr.induct with
+  | let_ op k ih => intro Q X m h; exact Op.wp_mono (fun r => ih r m) h
+  | roAddr sym k ih => intro Q X m ⟨p, hp, h⟩; exact ⟨p, hp, ih p m h⟩
+  | fnAddr _ _ _ => intro _ _ _ h; exact False.elim h
+  | load t a k ih => intro Q X m ⟨v, hv, h⟩; exact ⟨v, hv, ih v m h⟩
+  | store v a k ih => intro Q X m ⟨hok, h⟩; exact ⟨hok, ih _ h⟩
+  | call f args k ih =>
+    intro Q X m ⟨P, E, hG, hP, hE⟩
+    exact ⟨P, E, hG, fun r m' hr => ih r m' (hP r m' hr), hE⟩
+  | callTable tbl idx args k ih =>
+    intro Q X m ⟨f, hf, P, E, hG, hP, hE⟩
+    exact ⟨f, hf, P, E, hG, fun r m' hr => ih r m' (hP r m' hr), hE⟩
+  | callInd _ _ _ _ => intro _ _ _ h; exact False.elim h
+  | stackalloc size align body k ihb ihk =>
+    intro Q X m ⟨hok, h⟩
+    refine ⟨hok, fun p bs hal hlen hdisj m_all hm done hdone => ?_⟩
+    exact ihb p done m_all (h p bs hal hlen hdisj m_all hm done fun res m_out ⟨m', hm', hk⟩ =>
+      hdone res m_out ⟨m', hm', ihk res m' hk⟩)
+  | jnz c t e iht ihe => intro Q X m h; exact ⟨fun hc => iht m (h.1 hc), fun hc => ihe m (h.2 hc)⟩
+  | jump _ _ | ret _ | exit _ _ | hlt => intro _ _ _ h; exact h
+  | group bodies k ihb ihk =>
+    intro Q X m h Js hc
+    refine ihk Js m (h Js ?_)
+    rw [closedRo_iff]; rw [closedRoInd_iff] at hc
+    exact fun i xs m' hb => hc i xs m' (ihb Js i xs m' hb)
+
+/-- At `ro = RoState.empty` and empty `Ψ`, `wp` and `wpRoInd` are logically equivalent. -/
+theorem wp_iff_wpRoInd_empty {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (e : Expr Val Cont rs) :
+    ∀ m, wp Γ Q X e m ↔ wpRoInd RoState.empty Γ (fun _ _ _ _ _ _ _ => False) Q X e m := by
+  have aux : ∀ (e : Expr Val Cont rs) {Q : Post rs} {X : XPost} (m : Mem 64),
+      wpRo RoState.empty Γ Q X e m ↔
+        wpRoInd RoState.empty Γ (fun _ _ _ _ _ _ _ => False) Q X e m := by
+    intro e
+    induction e using Expr.induct with
+    | let_ op k ih =>
+      intro Q X m; dsimp only [wpRo, wpRoInd]
+      exact ⟨Op.wp_mono (fun r => (ih r m).mp), Op.wp_mono (fun r => (ih r m).mpr)⟩
+    | roAddr sym k ih =>
+      intro Q X m; simp [wpRo, wpRoInd, RoState.empty]
+    | fnAddr _ _ _ =>
+      intro Q X m; simp [wpRo, wpRoInd, RoState.empty]
+    | load t a k ih =>
+      intro Q X m; dsimp only [wpRo, wpRoInd]
+      exact exists_congr fun v => and_congr_right fun _ => ih v m
+    | store v a k ih =>
+      intro Q X m; dsimp only [wpRo, wpRoInd]
+      exact and_congr_right fun _ => ih _
+    | call f args k ih =>
+      intro Q X m; dsimp only [wpRo, wpRoInd]
+      exact exists_congr fun P => exists_congr fun E =>
+        and_congr_right fun _ => and_congr_left fun _ =>
+          forall₂_congr fun r m' => imp_congr_right fun _ => ih r m'
+    | callTable tbl idx args k ih =>
+      intro Q X m; dsimp only [wpRo, wpRoInd]
+      exact exists_congr fun f => and_congr_right fun _ =>
+        exists_congr fun P => exists_congr fun E =>
+          and_congr_right fun _ => and_congr_left fun _ =>
+            forall₂_congr fun r m' => imp_congr_right fun _ => ih r m'
+    | callInd _ _ _ _ =>
+      intro Q X m; simp [wpRo, wpRoInd]
+    | stackalloc size align body k ihb ihk =>
+      intro Q X m; dsimp only [wpRo, wpRoInd]
+      refine and_congr_right fun _ => forall₂_congr fun p bs =>
+        imp_congr_right fun _ => imp_congr_right fun _ => imp_congr_right fun _ =>
+          forall₂_congr fun m_all _ => forall_congr' fun done => imp_congr ?_ (ihb p done m_all)
+      exact forall₂_congr fun res m_out => imp_congr_left
+        (exists_congr fun m' => and_congr_right fun _ => ihk res m')
+    | jnz c t e iht ihe =>
+      intro Q X m; dsimp only [wpRo, wpRoInd]
+      exact and_congr (imp_congr_right fun _ => iht m) (imp_congr_right fun _ => ihe m)
+    | jump _ _ | ret _ | exit _ _ | hlt => intro _ _ _; rfl
+    | group bodies k ihb ihk =>
+      intro Q X m; dsimp only [wpRo, wpRoInd]
+      refine forall_congr' fun Js => ?_
+      have hcl : ClosedRo RoState.empty Γ Q X (bodies Js) Js ↔
+          ClosedRoInd RoState.empty Γ (fun _ _ _ _ _ _ _ => False) Q X (bodies Js) Js := by
+        rw [closedRo_iff, closedRoInd_iff]
+        exact forall₃_congr fun _ i xs => forall_congr' fun m' => imp_congr_left (ihb Js i xs m')
+      exact imp_congr hcl (ihk Js m)
+  intro m
+  exact (wp_iff_wpRo_empty e m).trans (aux e m)
 
 end LeanQbe.T

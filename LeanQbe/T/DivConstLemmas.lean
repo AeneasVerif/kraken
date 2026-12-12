@@ -978,6 +978,7 @@ private theorem divConst_wp_aux {Γ : Env} {rs : List Ty}
     exact divConstOp_wp hG hop
       (fun r₁ r₂ hr hkr => ih r₁ r₂ m (ctx_val_append (tup_zip_vals_val r₁ r₂ hr) hG) hD hkr) hw
   | roAddr _ _ _ => intro _ _ _ _ _ hw; exact False.elim hw
+  | fnAddr _ _ _ => intro _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
     intro Q X m hG hD ⟨v, hv, hk⟩; dsimp only [divConst, wp]; rw [flattenArg_val hG ha]
     exact ⟨v, hv, ih (.var v) v m (ctx_val_cons_var hG v) hD hk⟩
@@ -994,6 +995,7 @@ private theorem divConst_wp_aux {Γ : Env} {rs : List Ty}
     rw [flattenArg_val hG hidx, flattenArgs_vals hG hargs]
     exact ⟨f, hf, P, E, hΓ, fun r m' hr =>
       ih (toArgTup r) r m' (ctx_val_append (toArgTup_zip_val r) hG) hD (hP r m' hr), hE⟩
+  | callInd _ _ _ _ => intro _ _ _ _ _ hw; exact False.elim hw
   | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
     intro Q X m hG hD ⟨hok, hw⟩
     dsimp only [divConst, wp]
@@ -1345,6 +1347,9 @@ theorem divConst_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs
   | roAddr sym _ ih =>
     intro G hG; exact .roAddr sym fun v₁ v₂ =>
       ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂)
+  | fnAddr sym _ ih =>
+    intro G hG; exact .fnAddr sym fun v₁ v₂ =>
+      ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂)
   | load t ha _ ih =>
     intro G hG; exact .load t (ha.flattenArg hG) fun v₁ v₂ =>
       ih (.var v₁) (.var v₂) (ctx_argRel_cons_var hG v₁ v₂)
@@ -1355,6 +1360,9 @@ theorem divConst_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs
       ih (toArgTup xs₁) (toArgTup xs₂) (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
   | callTable tbl hidx hargs _ ih =>
     intro G hG; exact .callTable tbl (hidx.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+      ih (toArgTup xs₁) (toArgTup xs₂) (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
+  | callInd hfn hargs _ ih =>
+    intro G hG; exact .callInd (hfn.flattenArg hG) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
       ih (toArgTup xs₁) (toArgTup xs₂) (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
   | stackalloc size align _ _ ihb ihk =>
     intro G hG

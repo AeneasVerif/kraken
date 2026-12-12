@@ -673,7 +673,7 @@ straight-line ops; supports `.roAddr`, lexical `.stackalloc`, and arbitrary-arit
     match specEvalArgs vs args with
     | some eargs => .exit f eargs arena
     | none => .ub
-  | .hlt => .ub
+  | .hlt | .fnAddr _ _ | .callInd _ _ _ _ => .ub
   | .group bodies k =>
     let frame := specGroupFrame bodies vs
     evalStraight onJump onCall doneSig? (frame :: ls) vs arena k
@@ -916,7 +916,7 @@ limit traps `.callDepth`). -/
     | some rets => .ok rets arena
     | none => .trapped .illegalOp
   | .exit _ _ => .trapped .illegalOp
-  | .hlt => .trapped .illegalOp
+  | .hlt | .fnAddr _ _ | .callInd _ _ _ _ => .trapped .illegalOp
   | .group bodies k =>
     let frame := specGroupFrame bodies vs
     evalStraightSfi depth onJump onCall doneSig? (frame :: ls) vs arena k
@@ -1130,7 +1130,7 @@ private theorem evalStraight_mono {rs : List Ty}
           exact hJump d ls_tgt (pushTup (hts ▸ vargs) vs_tgt) b arena hne
   | .ret _, _, _, _, _, _ => rfl
   | .exit _ _, _, _, _, _, _ => rfl
-  | .hlt, _, _, _, _, _ => rfl
+  | .hlt, _, _, _, _, _ | .fnAddr _ _, _, _, _, _, _ | .callInd _ _ _ _, _, _, _, _, _ => rfl
   | .group bodies k, d, ls, vs, arena, hne => by
     dsimp only [evalStraight] at hne ⊢
     exact evalStraight_mono hJump hCall k d _ _ _ hne
@@ -1414,7 +1414,7 @@ private theorem evalStraightSfi_mono {rs : List Ty} (depth : Nat)
           exact hJump d ls_tgt (pushTup (hts ▸ vargs) vs_tgt) b arena hne
   | .ret _, _, _, _, _, _ => rfl
   | .exit _ _, _, _, _, _, _ => rfl
-  | .hlt, _, _, _, _, _ => rfl
+  | .hlt, _, _, _, _, _ | .fnAddr _ _, _, _, _, _, _ | .callInd _ _ _ _, _, _, _, _, _ => rfl
   | .group bodies k, d, ls, vs, arena, hne => by
     dsimp only [evalStraightSfi] at hne ⊢
     exact evalStraightSfi_mono depth hJump hCall k d _ _ _ hne
@@ -1804,7 +1804,7 @@ private theorem evalStraightSfi_ok_done_implies_straight {rs : List Ty} (depth :
     | none => rw [ha] at h; cases h
     | some rets => exact ⟨rfl, rfl⟩
   | .exit _ _, _, _, _, _, h => by cases h
-  | .hlt, _, _, _, _, h => by cases h
+  | .hlt, _, _, _, _, h | .fnAddr _ _, _, _, _, _, h | .callInd _ _ _ _, _, _, _, _, h => by cases h
   | .group bodies k, d, ls, vs, arena, h => by
     dsimp only [evalStraightSfi] at h ⊢; dsimp only [evalStraight]
     exact evalStraightSfi_ok_done_implies_straight depth hJump hCall k d _ _ _ h

@@ -118,7 +118,7 @@ private theorem rewriteCrossTail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
               hDs (next + ts.length) (PEnv.updTup ρ next ys) F hG' (hF.updTup ys)
               (hD.mono (Nat.le_add_right _ _) (fun _ hk => PEnv.updTup_lt ρ ys hk))
               hval m hk3) hopw
-  | roAddr _ _ _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
+  | roAddr _ _ _ | fnAddr _ _ _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
     intro G_s D_s e_s hwf_s hGs hDs next ρ F hG hF hD hval m ⟨v, hv, hk⟩
     rcases hwf_s.rhs_load with ⟨_, _, rfl, _, hk_s⟩
@@ -162,6 +162,7 @@ private theorem rewriteCrossTail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         (next + _) (PEnv.updTup ρ next r) F (hG.freshOptPVals r) (hF.updTup r)
         (hD.mono (Nat.le_add_right _ _) (fun _ hk => PEnv.updTup_lt ρ r hk)) hval m' (hP r m' hp),
       hE⟩
+  | callInd _ _ _ _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
   | stackalloc _ _ _ _ _ _ =>
     intro _ _ _ hwf_s _ _ _ _ _ _ _ _ hval
     rcases hwf_s.rhs_stackalloc with ⟨_, _, rfl, _, _⟩; cases hval
@@ -322,10 +323,12 @@ private theorem rewriteCrossInlineHead_wp {Γ : Env} {rs : List Ty} {Q : Post rs
         | false => exact rewriteCrossTail_wp he he_s hGs hDs next ρ F hG hF hD hval m (hw.2 hbv)
         | true => exact rewriteCrossTail_wp ht ht_s hGs hDs next ρ F hG hF hD hval m (hw.1 hbv)
     | roAddr _ _ => rcases hwf_s.rhs_roAddr with ⟨_, rfl, _⟩; cases hval
+    | fnAddr _ _ => rcases hwf_s.rhs_fnAddr with ⟨_, rfl, _⟩; cases hval
     | load _ _ _ => rcases hwf_s.rhs_load with ⟨_, _, rfl, _, _⟩; cases hval
     | store _ _ _ => rcases hwf_s.rhs_store with ⟨_, _, _, rfl, _, _, _⟩; cases hval
     | call _ _ _ => rcases hwf_s.rhs_call with ⟨_, _, rfl, _, _⟩; cases hval
     | callTable _ _ _ _ => rcases hwf_s.rhs_callTable with ⟨_, _, _, rfl, _, _, _⟩; cases hval
+    | callInd _ _ _ => rcases hwf_s.rhs_callInd with ⟨_, _, _, rfl, _, _, _⟩; cases hval
     | stackalloc _ _ _ _ => rcases hwf_s.rhs_stackalloc with ⟨_, _, rfl, _, _⟩; cases hval
     | jump _ _ => rcases hwf_s.rhs_jump with ⟨_, _, rfl, _, _⟩; cases hval
     | ret _ => rcases hwf_s.rhs_ret with ⟨_, rfl, _⟩; cases hval
@@ -624,7 +627,7 @@ private theorem rewriteCrossPlan_wp_aux {Γ : Env} {rs : List Ty}
                 (hD.mono (Nat.le_add_right _ _) (fun _ hk' => PEnv.updTup_lt ρ ys hk'))
                 hval m hk3) hopw
         | _ => cases hval
-  | roAddr _ _ _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
+  | roAddr _ _ _ | fnAddr _ _ _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
     intro Q X G_s D_s e_s hwf_s hGs hDs next ρ F plan hG hF hD hval m ⟨v, hv, hk⟩
     rcases hwf_s.rhs_load with ⟨_, _, rfl, _, hk_s⟩
@@ -681,6 +684,7 @@ private theorem rewriteCrossPlan_wp_aux {Γ : Env} {rs : List Ty}
           (hD.mono (Nat.le_add_right _ _) (fun _ hk' => PEnv.updTup_lt ρ r hk'))
           hval m' (hP r m' hp), hE⟩
     | _ => cases hval
+  | callInd _ _ _ _ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw; exact False.elim hw
   | @stackalloc _ _ size align ts _ _ _ k₃ _ _ ihb ihk =>
     intro Q X G_s D_s e_s hwf_s hGs hDs next ρ F plan hG hF hD hval m ⟨hok, hw⟩
     rcases hwf_s.rhs_stackalloc with ⟨_, _, rfl, hbody_s, hk_s⟩

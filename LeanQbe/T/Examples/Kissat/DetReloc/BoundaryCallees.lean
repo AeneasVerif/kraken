@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.DetReloc.InitCarve
 public import LeanQbe.T.Examples.Kissat.DetReloc.PlacementHelpers
 public import LeanQbe.T.Examples.Kissat.DetReloc.DetEnv
 import LeanQbe.T.Det.DetTactics
+import LeanQbe.T.Examples.Kissat.DetReloc.PlacementBridge
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 

@@ -81,6 +81,11 @@ def licmSweepFlat {rs : List Ty} (next : Nat) (env : VEnv K) (tbl : GvnTbl K)
     .roAddr sym
       (licmSweepFlat (next + 1) (env.insert next ⟨i64, outD⟩) tbl kPlan k
         (inD + 1) (inE.insert inD ⟨i64, (outD, next)⟩) (outD + 1))
+  | .fnAddr sym k, inD, inE, outD =>
+    let kPlan := match plan with | .node1 p => p | _ => .leaf
+    .fnAddr sym
+      (licmSweepFlat (next + 1) (env.insert next ⟨i64, outD⟩) tbl kPlan k
+        (inD + 1) (inE.insert inD ⟨i64, (outD, next)⟩) (outD + 1))
   | .load t a k, inD, inE, outD =>
     let kPlan := match plan with | .node1 p => p | _ => .leaf
     let a' := (resolveEnvArg inD inE a).gout
@@ -107,6 +112,15 @@ def licmSweepFlat {rs : List Ty} (next : Nat) (env : VEnv K) (tbl : GvnTbl K)
     let xs := Tup.levels bs outD
     let gs := freshGVals bs xs next
     .callTable ctbl bs (idxArg outD idx') (idxArgs outD args')
+      (licmSweepFlat (next + bs.length) (envInsertTup env next xs) tbl kPlan k
+        (inD + bs.length) (insertTupEnv inD inE gs) (outD + bs.length))
+  | .callInd fn bs args k, inD, inE, outD =>
+    let kPlan := match plan with | .node1 p => p | _ => .leaf
+    let fn' := (resolveEnvArg inD inE fn).gout
+    let args' := tupGOut (resolveEnvArgs inD inE args)
+    let xs := Tup.levels bs outD
+    let gs := freshGVals bs xs next
+    .callInd (idxArg outD fn') bs (idxArgs outD args')
       (licmSweepFlat (next + bs.length) (envInsertTup env next xs) tbl kPlan k
         (inD + bs.length) (insertTupEnv inD inE gs) (outD + bs.length))
   | .jnz c t e, inD, inE, outD =>
@@ -200,6 +214,11 @@ def roSweepFlat {rs : List Ty} (next : Nat) (env : VEnv K) (plan : RoPlan) :
     .roAddr sym
       (roSweepFlat (next + 1) (env.insert next ⟨i64, outD⟩) kPlan k
         (inD + 1) (inE.insert inD ⟨i64, outD⟩) (outD + 1))
+  | .fnAddr sym k, inD, inE, outD =>
+    let kPlan := match plan with | .node1 p => p | _ => .leaf
+    .fnAddr sym
+      (roSweepFlat (next + 1) (env.insert next ⟨i64, outD⟩) kPlan k
+        (inD + 1) (inE.insert inD ⟨i64, outD⟩) (outD + 1))
   | .load t a k, inD, inE, outD =>
     let a' := resolveEnvArg inD inE a
     match plan with
@@ -239,6 +258,14 @@ def roSweepFlat {rs : List Ty} (next : Nat) (env : VEnv K) (plan : RoPlan) :
     let args' := resolveEnvArgs inD inE args
     let xs := Tup.levels bs outD
     .callTable ctbl bs (idxArg outD idx') (idxArgs outD args')
+      (roSweepFlat (next + bs.length) (envInsertTup env next xs) kPlan k
+        (inD + bs.length) (insertTupEnv inD inE xs) (outD + bs.length))
+  | .callInd fn bs args k, inD, inE, outD =>
+    let kPlan := match plan with | .node1 p => p | _ => .leaf
+    let fn' := resolveEnvArg inD inE fn
+    let args' := resolveEnvArgs inD inE args
+    let xs := Tup.levels bs outD
+    .callInd (idxArg outD fn') bs (idxArgs outD args')
       (roSweepFlat (next + bs.length) (envInsertTup env next xs) kPlan k
         (inD + bs.length) (insertTupEnv inD inE xs) (outD + bs.length))
   | .jnz c t e, inD, inE, outD =>

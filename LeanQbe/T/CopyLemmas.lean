@@ -464,7 +464,7 @@ private theorem copy_wp_aux {Γ : Env} {rs : List Ty}
         rw [hcl] at hstep
         dsimp only [wp]
         exact Op.wp_mono (fun ys ⟨hk2, ρ', hG'⟩ => ih (wrap ys) ys hD next' ρ' hG' m hk2) hstep
-  | roAddr _ _ _ =>
+  | roAddr _ _ _ | fnAddr _ _ _ | callInd _ _ _ _ =>
     intro _ _ _ _ _ _ _ hw
     exact False.elim hw
   | load t ha _ ih =>
@@ -840,6 +840,9 @@ theorem copy_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
   | roAddr sym _ ih =>
     intro G' hG b
     exact .roAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
+  | fnAddr sym _ ih =>
+    intro G' hG b
+    exact .fnAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
   | load t ha _ ih =>
     intro G' hG b
     exact .load t (ha.cout hG) fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
@@ -852,6 +855,10 @@ theorem copy_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
   | callTable tbl hidx hargs _ ih =>
     intro G' hG b
     exact .callTable tbl (hidx.cout hG) (TRel.cout hG hargs) fun xs₁ xs₂ =>
+      ih _ _ (hG.freshCVals xs₁ xs₂ b) (b + _)
+  | callInd hfn hargs _ ih =>
+    intro G' hG b
+    exact .callInd (hfn.cout hG) (TRel.cout hG hargs) fun xs₁ xs₂ =>
       ih _ _ (hG.freshCVals xs₁ xs₂ b) (b + _)
   | stackalloc size align _ _ ihb ihk =>
     intro G' hG b

@@ -341,6 +341,7 @@ theorem relocCheckFlatAux_lockstep {cfg : RelocCfg} {sigs : SigLookup} {M : Modu
           exact relocCheckFlatAux_lockstep hcal hg fuel hfr henv' hm hchk h1 hne2
         · cases hchk
       | roAddr _ _ => cases hchk
+      | fnAddr _ _ => cases hchk
       | load t a k =>
         dsimp only [interpFlat] at h1 hne2 ⊢
         dsimp only [relocCheckFlatAux] at hchk
@@ -427,6 +428,7 @@ theorem relocCheckFlatAux_lockstep {cfg : RelocCfg} {sigs : SigLookup} {M : Modu
                 · cases hc_chk
             · cases hchk
           · cases hchk
+      | callInd _ _ _ _ => dsimp only [interpFlat] at h1; cases h1
       | stackalloc _ _ _ _ _ => cases hchk
       | call f bs args k =>
         dsimp only [interpFlat] at h1 hne2 ⊢
@@ -486,12 +488,14 @@ theorem relocCheckFlatAux_lockstep {cfg : RelocCfg} {sigs : SigLookup} {M : Modu
             cases b₁ with
             | true =>
               dsimp only at hchk h1 hne2 ⊢
+              simp only [Bool.false_eq_true, ↓reduceIte] at hchk
               split at hchk
               · exact relocCheckFlatAux_lockstep hcal hg fuel hfr
                   (henv.refineBranchRefs (ht_refs rfl)) hm hchk h1 hne2
               · cases hchk
             | false =>
               dsimp only at hchk h1 hne2 ⊢
+              simp only [Bool.false_eq_true, ↓reduceIte] at hchk
               split at hchk
               · exact relocCheckFlatAux_lockstep hcal hg fuel hfr
                   (henv.refineBranchRefs (hf_refs rfl)) hm hchk h1 hne2
@@ -690,15 +694,15 @@ theorem Fn.detOutcome_reloc_any_valid {cfg : RelocCfg} {M : Module} {fn : Fn} {s
       detOutcome M fn args₂ m₂ = (r₂, m₂') ∧
       TupValRel cfg ρ₁ ρ₂ sig.retKinds fn.rs r₁ r₂ ∧
       MemRel cfg ρ₁ ρ₂ m₁' m₂' := by
-  obtain ⟨ρm, hVm, hTotm, hsz_m1, _, _, hG1, hG2⟩ :=
+  obtain ⟨ρm, hVm, hTotm, hsz_m1, hcode_m, _, _, hG1, hG2⟩ :=
     GoodPair.exists_mid_totalFit hV₁ hV₂ hsz hfit
   have hsz_1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r := fun r hr => (hsz_m1 r hr).symm
   let args_m := relocTup ρ₁ ρm sig.argKinds fn.as args₁
   let m_m := relocMem cfg ρ₁ ρm m₁
   have hargs_1m : TupValRel cfg ρ₁ ρm sig.argKinds fn.as args₁ args_m :=
-    relocTup_rel hV₁ hTotm hsz_1m htr_arg hargs
+    relocTup_rel hV₁ hTotm hsz_1m hcode_m htr_arg hargs
   have hm_1m : MemRel cfg ρ₁ ρm m₁ m_m :=
-    relocMem_rel hV₁ hVm hsz_1m hfrs hm
+    relocMem_rel hV₁ hVm hsz_1m hcode_m hfrs hm
   have hargs_m2 : TupValRel cfg ρm ρ₂ sig.argKinds fn.as args_m args₂ :=
     TupValRel.trans hV₁ hsz_m1 htr_arg (TupValRel.symm hsz_1m hargs_1m) hargs
   have hm_m2 : MemRel cfg ρm ρ₂ m_m m₂ :=

@@ -102,7 +102,10 @@ def CoreOp.remapSlots (src : Slot → Slot) (d0 d1 argB retB resB : Slot) : Core
   | .bcall fnIdx _ _ => .bcall fnIdx argB retB
   | .bcallt tblIdx idxSlot _ _ arity retCount =>
     .bcallt tblIdx (src idxSlot) argB retB arity retCount
+  | .bcalli ptrSlot _ _ arity retCount =>
+    .bcalli (src ptrSlot) argB retB arity retCount
   | .stackAddr _ off => .stackAddr d0 off
+  | .roAddr _ off => .roAddr d0 off
   | .bret _ => .bret resB
   | .trap => .trap
 
@@ -164,7 +167,7 @@ def CoreOp.slotReqOf (fns : Array FnInfo) (retCount : Nat) : CoreOp → Nat
   | .sb d a _ | .sh d a _ | .sw d a _ | .sd d a _
   | .beq d a _ | .bne d a _ | .bltu d a _ | .bgeu d a _ =>
     max (d.toNat + 1) (a.toNat + 1)
-  | .movi d _ | .stackAddr d _ | .beqz d _ | .bnez d _ =>
+  | .movi d _ | .stackAddr d _ | .roAddr d _ | .beqz d _ | .bnez d _ =>
     d.toNat + 1
   | .select d c a b | .umulw d c a b =>
     max (max (d.toNat + 1) (c.toNat + 1)) (max (a.toNat + 1) (b.toNat + 1))
@@ -179,6 +182,9 @@ def CoreOp.slotReqOf (fns : Array FnInfo) (retCount : Nat) : CoreOp → Nat
       max (argBase.toNat + callee.arity.toNat) (retBase.toNat + callee.retCount.toNat)
   | .bcallt _ idxSlot argBase retBase arity retCount =>
     max (idxSlot.toNat + 1)
+      (max (argBase.toNat + arity.toNat) (retBase.toNat + retCount.toNat))
+  | .bcalli ptrSlot argBase retBase arity retCount =>
+    max (ptrSlot.toNat + 1)
       (max (argBase.toNat + arity.toNat) (retBase.toNat + retCount.toNat))
   | .bret resBase => resBase.toNat + retCount
 
@@ -226,6 +232,8 @@ def CoreOp.checkExtra (fns : Array FnInfo) (fn : FnInfo) (ins : CoreOp)
     | none => false
     | some callee => checkSliceMap row argBase.toNat callee.arity.toNat argB
   | .bcallt _ _ argBase _ arity _ =>
+    checkSliceMap row argBase.toNat arity.toNat argB
+  | .bcalli _ argBase _ arity _ =>
     checkSliceMap row argBase.toNat arity.toNat argB
   | .bret resBase => checkSliceMap row resBase.toNat fn.retCount.toNat resB
   | _ => true
@@ -379,8 +387,8 @@ def CoreOp.evalConst (vc : Slot → Option UInt64) (ins : CoreOp) : Option UInt6
   | .lbu .. | .lhu .. | .lwu .. | .ld ..
   | .sb .. | .sh .. | .sw .. | .sd ..
   | .jmp _ | .beqz .. | .bnez .. | .beq .. | .bne .. | .bltu .. | .bgeu ..
-  | .addc .. | .subb .. | .umulw .. | .bcall .. | .bcallt .. | .stackAddr ..
-  | .bret _ | .trap => none
+  | .addc .. | .subb .. | .umulw .. | .bcall .. | .bcallt .. | .bcalli ..
+  | .stackAddr .. | .roAddr .. | .bret _ | .trap => none
 
 /-- Pure non-trapping single-result constant evaluation of `OptOp`
 under virtual constant map `vc`. -/
@@ -673,15 +681,19 @@ def nextOutVCFast (fns : Array FnInfo) (ns : Nat) (vc : Array (Option UInt64)) (
       | some (_, _, _, retBase, _, retCount) =>
         if vc.isEmpty then vc else clearOptRange retBase.toNat retCount.toNat vc
       | none =>
-        match instrDef1? ins, instrDef0? ins with
-        | some sd1, some sd0 =>
-          if vc.isEmpty then vc
-          else (vc.setIfInBounds sd0.toNat none).setIfInBounds sd1.toNat none
-        | none, some sd0 =>
-          match evalConstInstr vcf ins with
-          | some c => (ensureOpt ns vc).setIfInBounds sd0.toNat (some c)
-          | none => if vc.isEmpty then vc else vc.setIfInBounds sd0.toNat none
-        | _, _ => vc
+        match instrCallIndInfo? ins with
+        | some (_, _, retBase, _, retCount) =>
+          if vc.isEmpty then vc else clearOptRange retBase.toNat retCount.toNat vc
+        | none =>
+          match instrDef1? ins, instrDef0? ins with
+          | some sd1, some sd0 =>
+            if vc.isEmpty then vc
+            else (vc.setIfInBounds sd0.toNat none).setIfInBounds sd1.toNat none
+          | none, some sd0 =>
+            match evalConstInstr vcf ins with
+            | some c => (ensureOpt ns vc).setIfInBounds sd0.toNat (some c)
+            | none => if vc.isEmpty then vc else vc.setIfInBounds sd0.toNat none
+          | _, _ => vc
 
 /-- Empty-row-aware physical constant/equality transfer after executing target `ins'`. -/
 def nextOutPhysFast (fns : Array FnInfo) (ns' : Nat) (pc : Array (Option UInt64))
@@ -722,16 +734,22 @@ def nextOutPhysFast (fns : Array FnInfo) (ns' : Nat) (pc : Array (Option UInt64)
           else (clearOptRange retB.toNat retCount.toNat pc,
             peKillRange retB.toNat retCount.toNat pe)
         | none =>
-          match instrDef1? ins', instrDef0? ins' with
-          | some d1, some d0 =>
-            let pc' :=
-              if pc.isEmpty then pc
-              else (pc.setIfInBounds d0.toNat none).setIfInBounds d1.toNat none
-            let pe' := if pe.isEmpty then pe else peKill d1 (peKill d0 pe)
-            (pc', pe')
-          | none, some d0 =>
-            (if pc.isEmpty then pc else pc.setIfInBounds d0.toNat none, peKill d0 pe)
-          | _, _ => (pc, pe)
+          match instrCallIndInfo? ins' with
+          | some (_, _, retB, _, retCount) =>
+            if pc.isEmpty && pe.isEmpty then (pc, pe)
+            else (clearOptRange retB.toNat retCount.toNat pc,
+              peKillRange retB.toNat retCount.toNat pe)
+          | none =>
+            match instrDef1? ins', instrDef0? ins' with
+            | some d1, some d0 =>
+              let pc' :=
+                if pc.isEmpty then pc
+                else (pc.setIfInBounds d0.toNat none).setIfInBounds d1.toNat none
+              let pe' := if pe.isEmpty then pe else peKill d1 (peKill d0 pe)
+              (pc', pe')
+            | none, some d0 =>
+              (if pc.isEmpty then pc else pc.setIfInBounds d0.toNat none, peKill d0 pe)
+            | _, _ => (pc, pe)
 
 /-- Single live-variable frame preservation / copy-coalescing check across edge `k → s`. -/
 def checkEdgeLiveVar (fns : Array FnInfo) (ins : Instr) (row : Array Slot)
@@ -772,7 +790,16 @@ def checkEdgeLiveVar (fns : Array FnInfo) (ins : Instr) (row : Array Slot)
               let cv := row.getD v 0
               !(dfPre.getD v false) && cv' == cv &&
                 !(inRange retB.toNat retCount.toNat cv.toNat)
-          | none => !(dfPre.getD v false) && cv' == row.getD v 0
+          | none =>
+            match instrCallIndInfo? ins with
+            | some (_, _, retBase, _, retCount) =>
+              if inRange retBase.toNat retCount.toNat v then
+                cv'.toNat == retB.toNat + (v - retBase.toNat)
+              else
+                let cv := row.getD v 0
+                !(dfPre.getD v false) && cv' == cv &&
+                  !(inRange retB.toNat retCount.toNat cv.toNat)
+            | none => !(dfPre.getD v false) && cv' == row.getD v 0
     else if isFoldBr then
       !(dfPre.getD v false) && cv' == row.getD v 0
     else
@@ -816,7 +843,16 @@ def checkEdgeLiveVar (fns : Array FnInfo) (ins : Instr) (row : Array Slot)
               let cv := row.getD v 0
               !(dfPre.getD v false) && cv' == cv &&
                 !(inRange retB.toNat retCount.toNat cv.toNat)
-          | none => !(dfPre.getD v false) && cv' == row.getD v 0
+          | none =>
+            match instrCallIndInfo? ins with
+            | some (_, _, retBase, _, retCount) =>
+              if inRange retBase.toNat retCount.toNat v then
+                cv'.toNat == retB.toNat + (v - retBase.toNat)
+              else
+                let cv := row.getD v 0
+                !(dfPre.getD v false) && cv' == cv &&
+                  !(inRange retB.toNat retCount.toNat cv.toNat)
+            | none => !(dfPre.getD v false) && cv' == row.getD v 0
 
 /-- Tail-recursive `sub[i] = some c → sup[i] = some c` check for `i < n`. -/
 def optSubAux {α : Type} [BEq α] (sub sup : Array (Option α)) (i n : Nat) : Bool :=
@@ -1121,13 +1157,17 @@ def nextOutVCSp (fns : Array FnInfo) (vc : Array (Nat × UInt64)) (ins : Instr) 
       | some (_, _, _, retBase, _, retCount) =>
         spEraseRange vc retBase.toNat retCount.toNat
       | none =>
-        match instrDef1? ins, instrDef0? ins with
-        | some sd1, some sd0 => spErase (spErase vc sd0.toNat) sd1.toNat
-        | none, some sd0 =>
-          match evalConstInstr vcf ins with
-          | some c => spSet vc sd0.toNat c
-          | none => spErase vc sd0.toNat
-        | _, _ => vc
+        match instrCallIndInfo? ins with
+        | some (_, _, retBase, _, retCount) =>
+          spEraseRange vc retBase.toNat retCount.toNat
+        | none =>
+          match instrDef1? ins, instrDef0? ins with
+          | some sd1, some sd0 => spErase (spErase vc sd0.toNat) sd1.toNat
+          | none, some sd0 =>
+            match evalConstInstr vcf ins with
+            | some c => spSet vc sd0.toNat c
+            | none => spErase vc sd0.toNat
+          | _, _ => vc
 
 /-- Untrusted sparse forward-dataflow solver reconstructing `CopyPropCert` (`#[]` for empty
 rows). -/
@@ -1180,12 +1220,17 @@ def computeCopyPropCert (fns : Array FnInfo) (fn fn' : FnInfo) (slice pre : Arra
               (spEraseRange pc0 retB.toNat retCount.toNat,
                peKillRangeSp retB.toNat retCount.toNat pe0)
             | none =>
-              match instrDef1? ins', instrDef0? ins' with
-              | some d1, some d0 =>
-                (spErase (spErase pc0 d0.toNat) d1.toNat, peKillSp d1 (peKillSp d0 pe0))
-              | none, some d0 =>
-                (spErase pc0 d0.toNat, peKillSp d0 pe0)
-              | _, _ => (pc0, pe0)
+              match instrCallIndInfo? ins' with
+              | some (_, _, retB, _, retCount) =>
+                (spEraseRange pc0 retB.toNat retCount.toNat,
+                 peKillRangeSp retB.toNat retCount.toNat pe0)
+              | none =>
+                match instrDef1? ins', instrDef0? ins' with
+                | some d1, some d0 =>
+                  (spErase (spErase pc0 d0.toNat) d1.toNat, peKillSp d1 (peKillSp d0 pe0))
+                | none, some d0 =>
+                  (spErase pc0 d0.toNat, peKillSp d0 pe0)
+                | _, _ => (pc0, pe0)
     for _pass in [:64] do
       let mut anyDirty := false
       for k in [:n] do
@@ -1285,11 +1330,15 @@ def computeCopyPropCert (fns : Array FnInfo) (fn fn' : FnInfo) (slice pre : Arra
                     | some (_, _, _, retBase, _, retCount) =>
                       dfPre.filter fun v => !(inRange retBase.toNat retCount.toNat v)
                     | none =>
-                      match instrDef1? ins, instrDef0? ins with
-                      | some sd1, some sd0 =>
-                        dfPre.filter fun v => v != sd0.toNat && v != sd1.toNat
-                      | none, some sd0 => dfPre.filter (· != sd0.toNat)
-                      | _, _ => dfPre
+                      match instrCallIndInfo? ins with
+                      | some (_, _, retBase, _, retCount) =>
+                        dfPre.filter fun v => !(inRange retBase.toNat retCount.toNat v)
+                      | none =>
+                        match instrDef1? ins, instrDef0? ins with
+                        | some sd1, some sd0 =>
+                          dfPre.filter fun v => v != sd0.toNat && v != sd1.toNat
+                        | none, some sd0 => dfPre.filter (· != sd0.toNat)
+                        | _, _ => dfPre
               return (ovc, odf, opc, ope, ss)
           for s in succs do
             if s < n && s != 0 then

@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryMem
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryCallees
+import LeanQbe.T.Examples.Kissat.DetReloc.PlacementBridge
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.Bytes

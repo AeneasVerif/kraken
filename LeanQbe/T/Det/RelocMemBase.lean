@@ -215,6 +215,15 @@ public theorem ValRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   | wrapLimit r =>
     have ht := valRel_bits64_of_nonScal rfl h; subst ht
     exact ⟨h.1, h.2.2, h.2.1⟩
+  | codePtr _ _ _ _ =>
+    have ht := valRel_bits64_of_nonScal rfl h; subst ht
+    rcases h with ⟨f, h1, h2, hs1, hs2⟩
+    exact ⟨f, h2, h1, hs2, hs1⟩
+  | optCodePtr _ _ _ _ =>
+    have ht := valRel_bits64_of_nonScal rfl h; subst ht
+    rcases h with ⟨rfl, rfl⟩ | ⟨f, h1, h2, hs1, hs2⟩
+    · exact Or.inl ⟨rfl, rfl⟩
+    · exact Or.inr ⟨f, h2, h1, hs2, hs1⟩
 
 private theorem le_add_slack_of_if {o sz : Nat} {bnd : Bool}
     (ho : o ≤ sz + (if bnd then 0 else relocSlack)) : o ≤ sz + relocSlack :=
@@ -301,6 +310,24 @@ public theorem ValRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
   | wrapLimit r =>
     have ht := valRel_bits64_of_nonScal rfl h1; subst ht
     exact ⟨h1.1, h1.2.1, h2.2.2⟩
+  | codePtr _ _ _ _ =>
+    have ht := valRel_bits64_of_nonScal rfl h1; subst ht
+    rcases h1 with ⟨f1, h1a, h1m, hs1a, _⟩
+    rcases h2 with ⟨f2, h2m, h2b, _, hs2b⟩
+    have hf : f1 = f2 := ρm.code.fnInj f1 f2 vm h1m h2m
+    subst hf
+    exact ⟨f1, h1a, h2b, hs1a, hs2b⟩
+  | optCodePtr _ _ _ _ =>
+    have ht := valRel_bits64_of_nonScal rfl h1; subst ht
+    rcases h1 with ⟨rfl, rfl⟩ | ⟨f1, h1a, h1m, hs1a, _⟩
+    · rcases h2 with ⟨_, rfl⟩ | ⟨f2, h2m, _, _, _⟩
+      · exact Or.inl ⟨rfl, rfl⟩
+      · exact absurd rfl (ρm.code.fnNonNull f2 0#64 h2m)
+    · rcases h2 with ⟨hvm, _⟩ | ⟨f2, h2m, h2b, _, hs2b⟩
+      · exact absurd hvm (ρm.code.fnNonNull f1 vm h1m)
+      · have hf : f1 = f2 := ρm.code.fnInj f1 f2 vm h1m h2m
+        subst hf
+        exact Or.inr ⟨f1, h1a, h2b, hs1a, hs2b⟩
 
 public theorem TupValRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r) :
@@ -390,6 +417,7 @@ private theorem ite_beq_zero_shift (b1 b2 off : BitVec 64) (hne : b1 + off ≠ 0
 public theorem relocVal_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
     (hV₁ : ValidPlacement cfg ρ₁) (hTotm : TotalFit cfg ρm)
     (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r)
+    (hcode : ρm.code = ρ₁.code)
     {k : RKind} (htr : k.isTransitive = true) {t : Ty} {v₁ v₂ : Val t}
     (h : ValRel cfg ρ₁ ρ₂ k t v₁ v₂) :
     ValRel cfg ρ₁ ρm k t v₁ (relocVal ρ₁ ρm k t v₁) := by
@@ -434,9 +462,32 @@ public theorem relocVal_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
   | wrapLimit r =>
     have ht := valRel_bits64_of_nonScal rfl h; subst ht
     exact ⟨h.1, h.2.1, rfl⟩
+  | codePtr _ _ _ _ =>
+    have ht := valRel_bits64_of_nonScal rfl h; subst ht
+    rcases h with ⟨f, h1, _, hs1, _⟩
+    have hinv := ρ₁.code.fnOfAddr_of_fnAddr f v₁ h1
+    refine ⟨f, h1, ?_, hs1, hcode ▸ hs1⟩
+    dsimp only [Placement.fnAddr] at h1
+    change ρm.code.fnAddr f = some (match ρ₁.code.fnOfAddr v₁ with
+      | some f => (ρm.code.fnAddr f).getD v₁ | none => v₁)
+    rw [hinv, hcode]; dsimp only; rw [h1]; rfl
+  | optCodePtr _ _ _ _ =>
+    have ht := valRel_bits64_of_nonScal rfl h; subst ht
+    rcases h with ⟨rfl, _⟩ | ⟨f, h1, _, hs1, _⟩
+    · exact Or.inl ⟨rfl, rfl⟩
+    · have hne : v₁ ≠ 0#64 := ρ₁.code.fnNonNull f v₁ h1
+      have hinv := ρ₁.code.fnOfAddr_of_fnAddr f v₁ h1
+      refine Or.inr ⟨f, h1, ?_, hs1, hcode ▸ hs1⟩
+      dsimp only [Placement.fnAddr] at h1
+      change ρm.code.fnAddr f = some (if (v₁ == 0#64) = true then 0#64
+        else match ρ₁.code.fnOfAddr v₁ with
+          | some f => (ρm.code.fnAddr f).getD v₁ | none => v₁)
+      rw [ite_eq_right (fun hc => absurd (beq_iff_eq.mp hc) hne), hinv, hcode]
+      dsimp only; rw [h1]; rfl
 
 private theorem relocVal_rel_ofCellKind {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
-    (hV₁ : ValidPlacement cfg ρ₁) (ck : CellKind) {v₁ v₂ : BitVec 64}
+    (hV₁ : ValidPlacement cfg ρ₁) (hcode : ρm.code = ρ₁.code)
+    (ck : CellKind) {v₁ v₂ : BitVec 64}
     (h : ValRel cfg ρ₁ ρ₂ (RKind.ofCellKind ck) i64 v₁ v₂) :
     ValRel cfg ρ₁ ρm (RKind.ofCellKind ck) i64 v₁
       (relocVal ρ₁ ρm (RKind.ofCellKind ck) i64 v₁) := by
@@ -460,10 +511,31 @@ private theorem relocVal_rel_ofCellKind {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Plac
         hV₁.add_ofNat_ne_zero hr (le_add_slack_of_if hoff)
       exact ⟨hr, Or.inr ⟨off, hoff, rfl,
         ite_beq_zero_shift (ρ₁.base r) (ρm.base r) (BitVec.ofNat 64 off) hne⟩⟩
+  | codePtr _ _ _ =>
+    rcases h with ⟨f, h1, _, hs1, _⟩
+    have hinv := ρ₁.code.fnOfAddr_of_fnAddr f v₁ h1
+    refine ⟨f, h1, ?_, hs1, hcode ▸ hs1⟩
+    dsimp only [Placement.fnAddr] at h1
+    change ρm.code.fnAddr f = some (match ρ₁.code.fnOfAddr v₁ with
+      | some f => (ρm.code.fnAddr f).getD v₁ | none => v₁)
+    rw [hinv, hcode]; dsimp only; rw [h1]; rfl
+  | optCodePtr _ _ _ =>
+    rcases h with ⟨rfl, _⟩ | ⟨f, h1, _, hs1, _⟩
+    · exact Or.inl ⟨rfl, rfl⟩
+    · have hne : v₁ ≠ 0#64 := ρ₁.code.fnNonNull f v₁ h1
+      have hinv := ρ₁.code.fnOfAddr_of_fnAddr f v₁ h1
+      refine Or.inr ⟨f, h1, ?_, hs1, hcode ▸ hs1⟩
+      dsimp only [Placement.fnAddr] at h1
+      change ρm.code.fnAddr f = some (if (v₁ == 0#64) = true then 0#64
+        else match ρ₁.code.fnOfAddr v₁ with
+          | some f => (ρm.code.fnAddr f).getD v₁ | none => v₁)
+      rw [ite_eq_right (fun hc => absurd (beq_iff_eq.mp hc) hne), hinv, hcode]
+      dsimp only; rw [h1]; rfl
 
 public theorem relocTup_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
     (hV₁ : ValidPlacement cfg ρ₁) (hTotm : TotalFit cfg ρm)
-    (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r) :
+    (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r)
+    (hcode : ρm.code = ρ₁.code) :
     ∀ {ks : List RKind} {ts : List Ty} {xs₁ xs₂ : Tup Val ts},
       ks.all RKind.isTransitive = true →
       TupValRel cfg ρ₁ ρ₂ ks ts xs₁ xs₂ →
@@ -471,7 +543,8 @@ public theorem relocTup_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
   | [], [], (), (), _, _ => trivial
   | _ :: _, _ :: _, (_, _), (_, _), htr, ⟨hv, htl⟩ => by
       simp only [List.all_cons, Bool.and_eq_true] at htr
-      exact ⟨relocVal_rel hV₁ hTotm hsz1m htr.1 hv, relocTup_rel hV₁ hTotm hsz1m htr.2 htl⟩
+      exact ⟨relocVal_rel hV₁ hTotm hsz1m hcode htr.1 hv,
+        relocTup_rel hV₁ hTotm hsz1m hcode htr.2 htl⟩
 
 private theorem getElem?_ofList_unique {α : Type} {xs : List (BitVec 64 × α)}
     (hpw : xs.Pairwise fun a b => (a.1 == b.1) = false)
@@ -659,6 +732,7 @@ participates in some valid `MemRel cfg ρ₁ ρ₂ m₁ m₂` and `cfg.fieldRang
 public theorem relocMem_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
     (hV₁ : ValidPlacement cfg ρ₁) (hVm : ValidPlacement cfg ρm)
     (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r)
+    (hcode : ρm.code = ρ₁.code)
     (hfrs : cfg.fieldRangesScalar = true)
     {m₁ m₂ : Mem 64} (hm : MemRel cfg ρ₁ ρ₂ m₁ m₂) :
     MemRel cfg ρ₁ ρm m₁ (relocMem cfg ρ₁ ρm m₁) := by
@@ -701,7 +775,8 @@ public theorem relocMem_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
         dsimp only
         cases hsk : sd.slotKind (off / 8) with
         | scal => exact Iff.rfl
-        | ptr r_c b_c | ptrSlack r_c _ | optPtr r_c b_c =>
+        | ptr r_c b_c | ptrSlack r_c _ | optPtr r_c b_c
+        | codePtr _ _ _ | optCodePtr _ _ _ =>
           cases hlv : loadVal m₁ i64 (ρ₁.base r + BitVec.ofNat 64 (8 * (off / 8))) with
           | none => exact Iff.rfl
           | some v₁ =>
@@ -741,7 +816,7 @@ public theorem relocMem_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
         rw [hdiv, hmod]
         cases hsk : sd.slotKind q with
         | scal => exact absurd hsk hq
-        | ptr _ _ | ptrSlack _ _ | optPtr _ _ => rw [hl₁]
+        | ptr _ _ | ptrSlack _ _ | optPtr _ _ | codePtr _ _ _ | optCodePtr _ _ _ => rw [hl₁]
       have hlm' := loadVal_i64_of_loadBytes hbs_m
       rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl _] at hlm'
       rw [hlm'] at hlm; cases hlm
@@ -751,7 +826,7 @@ public theorem relocMem_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
       have hl₂ : loadVal m₂ i64 (ρ₂.base r + BitVec.ofNat 64 (8 * q)) = some v₂ :=
         loadVal_i64_of_loadBytes hbs₂
       have hv12 := hm.ptrSlots r hr sd hsd q hq v₁ v₂ hl₁ hl₂
-      exact relocVal_rel_ofCellKind hV₁ (sd.slotKind q) hv12
+      exact relocVal_rel_ofCellKind hV₁ hcode (sd.slotKind q) hv12
     fieldRanges₁ := hm.fieldRanges₁
     fieldRanges₂ := fun r hr sd hsd fr hfr hfr_bd bs hbs => by
       have hreg_mem : cfg.regionSpec r ∈ cfg.regions := by

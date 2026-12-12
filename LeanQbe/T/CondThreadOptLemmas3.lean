@@ -804,6 +804,13 @@ public theorem validateCrossTail_callTable {V : Ty → Type} {L : List Ty → Ty
     validateCrossTail next F (.callTable tbl idx args k) =
       validateCrossTail (next + bs.length) F (k (freshPVals bs (noneOptTup bs) next)) := rfl
 
+public theorem validateCrossTail_callInd {V : Ty → Type} {L : List Ty → Type}
+    {rs as bs : List Ty} (next : Nat) (F : List BoolFact)
+    (fn : Arg (PVal (CTOptV V)) i64) (args : Tup (Arg (PVal (CTOptV V))) as)
+    (k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    validateCrossTail next F (.callInd fn args k) =
+      validateCrossTail (next + bs.length) F (k (freshPVals bs (noneOptTup bs) next)) := rfl
+
 public theorem validateCrossTail_jnz {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (F : List BoolFact) (c : Arg (PVal (CTOptV V)) .bool)
     (t e : Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
@@ -881,6 +888,18 @@ public theorem rewriteCrossTail_callTable {V : Ty → Type} {L : List Ty → Typ
   delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]
   cases toRealArg? (pOut idx) <;> cases toRealArgs? (tupPOut args) <;> rfl
 
+public theorem rewriteCrossTail_callInd {V : Ty → Type} {L : List Ty → Type}
+    {rs as bs : List Ty} (next : Nat) (F : List BoolFact)
+    (fn : Arg (PVal (CTOptV V)) i64) (args : Tup (Arg (PVal (CTOptV V))) as)
+    (k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossTail next F (.callInd fn args k) =
+      Option.casesOn (toRealArg? (pOut fn)) .hlt fun rfn =>
+        Option.casesOn (toRealArgs? (tupPOut args)) .hlt fun rargs =>
+          .callInd rfn rargs fun xs =>
+            rewriteCrossTail (next + bs.length) F (k (freshOptPVals bs xs next)) := by
+  delta rewriteCrossTail; dsimp only [Expr.brecOn, rewriteCrossTail._f]
+  cases toRealArg? (pOut fn) <;> cases toRealArgs? (tupPOut args) <;> rfl
+
 public theorem rewriteCrossTail_jnz {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (F : List BoolFact) (c : Arg (PVal (CTOptV V)) .bool)
     (t e : Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
@@ -939,6 +958,13 @@ public theorem validateCrossPlan_callTable {V : Ty → Type} {L : List Ty → Ty
     (idx : Arg (PVal (CTOptV V)) i32) (args : Tup (Arg (PVal (CTOptV V))) as)
     (k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
     validateCrossPlan next F (.node1 pk) (.callTable tbl idx args k) =
+      validateCrossPlan (next + bs.length) F pk (k (freshPVals bs (noneOptTup bs) next)) := rfl
+
+public theorem validateCrossPlan_callInd {V : Ty → Type} {L : List Ty → Type}
+    {rs as bs : List Ty} (next : Nat) (F : List BoolFact) (pk : CrossPlan)
+    (fn : Arg (PVal (CTOptV V)) i64) (args : Tup (Arg (PVal (CTOptV V))) as)
+    (k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    validateCrossPlan next F (.node1 pk) (.callInd fn args k) =
       validateCrossPlan (next + bs.length) F pk (k (freshPVals bs (noneOptTup bs) next)) := rfl
 
 public theorem validateCrossPlan_stackalloc {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -1054,6 +1080,18 @@ public theorem rewriteCrossPlan_callTable {V : Ty → Type} {L : List Ty → Typ
   delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]
   cases toRealArg? (pOut idx) <;> cases toRealArgs? (tupPOut args) <;> rfl
 
+public theorem rewriteCrossPlan_callInd {V : Ty → Type} {L : List Ty → Type}
+    {rs as bs : List Ty} (next : Nat) (F : List BoolFact) (pk : CrossPlan)
+    (fn : Arg (PVal (CTOptV V)) i64) (args : Tup (Arg (PVal (CTOptV V))) as)
+    (k : Tup (PVal (CTOptV V)) bs → Expr (PVal (CTOptV V)) (CrossLabel V L rs) rs) :
+    rewriteCrossPlan next F (.node1 pk) (.callInd fn args k) =
+      Option.casesOn (toRealArg? (pOut fn)) .hlt fun rfn =>
+        Option.casesOn (toRealArgs? (tupPOut args)) .hlt fun rargs =>
+          .callInd rfn rargs fun xs =>
+            rewriteCrossPlan (next + bs.length) F pk (k (freshOptPVals bs xs next)) := by
+  delta rewriteCrossPlan; dsimp only [CrossPlan.brecOn, rewriteCrossPlan._f]
+  cases toRealArg? (pOut fn) <;> cases toRealArgs? (tupPOut args) <;> rfl
+
 public theorem rewriteCrossPlan_stackalloc {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (F : List BoolFact) (pb pk : CrossPlan) (size align : Nat) {ts : List Ty}
     (body : PVal (CTOptV V) i64 → CrossLabel V L rs ts →
@@ -1157,14 +1195,14 @@ private theorem validateCrossTail_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List
       | emit _ hw =>
         exact ih _ _ (PValShapeEq.append_tup hG (pRelG_shape_trel (hw _ _))) hD
           (next + ts.length) F
-  | roAddr _ _ ih =>
+  | roAddr _ _ ih | fnAddr _ _ ih =>
     intro hG hD next F
     exact ih _ _ (PValShapeEq.cons_of hG (pValShapeEq_freshOne i64 _ _ next)) hD (next + 1) F
   | load t _ _ ih =>
     intro hG hD next F
     exact ih _ _ (PValShapeEq.cons_of hG (pValShapeEq_freshOne t _ _ next)) hD (next + 1) F
   | store _ _ _ ih => intro hG hD next F; exact ih hG hD next F
-  | call _ _ _ ih | callTable _ _ _ _ ih =>
+  | call _ _ _ ih | callTable _ _ _ _ ih | callInd _ _ _ ih =>
     intro hG hD next F
     exact ih _ _ (PValShapeEq.append_tup hG (freshPVals_shape (noneOptTup _) (noneOptTup _) next))
       hD (next + _) F
@@ -1388,7 +1426,7 @@ public theorem validateCrossPlan_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
           exact ih _ _ (PValShapeEq.append_tup hG (pRelG_shape_trel (hw _ _))) hD
             (next + ts.length) F pk
     | _ => rfl
-  | roAddr _ _ ih =>
+  | roAddr _ _ ih | fnAddr _ _ ih =>
     intro hG hD next F plan
     cases plan with
     | node1 pk =>
@@ -1403,7 +1441,7 @@ public theorem validateCrossPlan_eq {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
   | store _ _ _ ih =>
     intro hG hD next F plan
     cases plan with | node1 pk => exact ih hG hD next F pk | _ => rfl
-  | call _ _ _ ih | callTable _ _ _ _ ih =>
+  | call _ _ _ ih | callTable _ _ _ _ ih | callInd _ _ _ ih =>
     intro hG hD next F plan
     cases plan with
     | node1 pk =>
@@ -1720,6 +1758,12 @@ private theorem rewriteCrossTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
       ih _ _ ((hG.weaken (fun _ hq => List.mem_cons_of_mem _ hq)).cons
           ⟨by rw [fresh_out, fresh_out]; exact .var List.mem_cons_self, rfl⟩)
         (hD.weaken (fun _ hq => List.mem_cons_of_mem _ hq) (fun _ hq => hq)) (next + 1) F
+  | fnAddr sym _ ih =>
+    intro G' D' hG hD next F
+    exact .fnAddr sym fun v₁ v₂ =>
+      ih _ _ ((hG.weaken (fun _ hq => List.mem_cons_of_mem _ hq)).cons
+          ⟨by rw [fresh_out, fresh_out]; exact .var List.mem_cons_self, rfl⟩)
+        (hD.weaken (fun _ hq => List.mem_cons_of_mem _ hq) (fun _ hq => hq)) (next + 1) F
   | load t ha _ ih =>
     intro G' D' hG hD next F
     obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ :=
@@ -1752,6 +1796,15 @@ private theorem rewriteCrossTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
     obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_of_lift (trel_pOut_rel hpr hargs)
     rw [rewriteCrossTail_callTable, rewriteCrossTail_callTable, hi₁, hi₂, hr₁, hr₂]
     exact .callTable tbl hi hr fun xs₁ xs₂ =>
+      ih _ _ (optPRelG_freshOptPVals hG xs₁ xs₂ next)
+        (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq)) (next + _) F
+  | callInd hfn hargs _ ih =>
+    intro G' D' hG hD next F
+    have hpr := pRelG_of_opt hG
+    obtain ⟨f₁, f₂, hf₁, hf₂, hf⟩ := (argRel_liftOptCtx_iff.1 (argRel_pRel hpr hfn).1).toRealArg?
+    obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_of_lift (trel_pOut_rel hpr hargs)
+    rw [rewriteCrossTail_callInd, rewriteCrossTail_callInd, hf₁, hf₂, hr₁, hr₂]
+    exact .callInd hf hr fun xs₁ xs₂ =>
       ih _ _ (optPRelG_freshOptPVals hG xs₁ xs₂ next)
         (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq)) (next + _) F
   | stackalloc _ _ _ _ _ _ | hlt | group _ _ _ _ => intro _ _ _ _ _ _; exact .hlt
@@ -1982,6 +2035,15 @@ private theorem rewriteCrossPlan_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
             ⟨by rw [fresh_out, fresh_out]; exact .var List.mem_cons_self, rfl⟩)
           (hD.weaken (fun _ hq => List.mem_cons_of_mem _ hq) (fun _ hq => hq)) (next + 1) F pk
     | _ => exact .hlt
+  | fnAddr sym _ ih =>
+    intro G' D' hG hD next F plan
+    cases plan with
+    | node1 pk =>
+      exact .fnAddr sym fun v₁ v₂ =>
+        ih _ _ ((hG.weaken (fun _ hq => List.mem_cons_of_mem _ hq)).cons
+            ⟨by rw [fresh_out, fresh_out]; exact .var List.mem_cons_self, rfl⟩)
+          (hD.weaken (fun _ hq => List.mem_cons_of_mem _ hq) (fun _ hq => hq)) (next + 1) F pk
+    | _ => exact .hlt
   | load t ha _ ih =>
     intro G' D' hG hD next F plan
     cases plan with
@@ -2025,6 +2087,18 @@ private theorem rewriteCrossPlan_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
       obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_of_lift (trel_pOut_rel hpr hargs)
       rw [rewriteCrossPlan_callTable, rewriteCrossPlan_callTable, hi₁, hi₂, hr₁, hr₂]
       exact .callTable tbl hi hr fun xs₁ xs₂ =>
+        ih _ _ (optPRelG_freshOptPVals hG xs₁ xs₂ next)
+          (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq)) (next + _) F pk
+    | _ => exact .hlt
+  | callInd hfn hargs _ ih =>
+    intro G' D' hG hD next F plan
+    cases plan with
+    | node1 pk =>
+      have hpr := pRelG_of_opt hG
+      obtain ⟨f₁, f₂, hf₁, hf₂, hf⟩ := (argRel_liftOptCtx_iff.1 (argRel_pRel hpr hfn).1).toRealArg?
+      obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_of_lift (trel_pOut_rel hpr hargs)
+      rw [rewriteCrossPlan_callInd, rewriteCrossPlan_callInd, hf₁, hf₂, hr₁, hr₂]
+      exact .callInd hf hr fun xs₁ xs₂ =>
         ih _ _ (optPRelG_freshOptPVals hG xs₁ xs₂ next)
           (hD.weaken (fun _ hq => List.mem_append_right _ hq) (fun _ hq => hq)) (next + _) F pk
     | _ => exact .hlt

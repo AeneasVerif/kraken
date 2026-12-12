@@ -65,6 +65,7 @@ inductive LeakEvent where
   | branch    (taken : Bool)
   | call      (callee : Sym)
   | callTable (tbl : Sym) (idx : BitVec 32)
+  | callInd   (target : BitVec 64)
   | retFn
   | exitFn    (callee : Sym)
   | publicVal (t : Ty) (bits : BitVec t.size)
@@ -274,6 +275,31 @@ theorem OpCode.leakEvents_no_call_ret (prof : DoitProfile) {sig rs : List Ty}
     exact ⟨(fun _ h => nomatch h), fun h => nomatch h⟩
   | _ =>
     nomatch he
+
+/-- `OpCode.leakEvents` never emits `.callInd` framing events. -/
+theorem OpCode.leakEvents_no_callInd (prof : DoitProfile) {sig rs : List Ty}
+    (code : OpCode sig rs) (args : Tup Val sig) :
+    ∀ e ∈ code.leakEvents prof args, ∀ p, e ≠ .callInd p := by
+  intro e he p
+  cases code with
+  | declassify _ | prefetch _ | popcnt _ | fsqrt _
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
+    rcases args with ⟨_, ⟨⟩⟩
+    cases List.mem_singleton.mp he; exact fun h => nomatch h
+  | clz _ | cls _ | ctz _ =>
+    rcases args with ⟨_, ⟨⟩⟩
+    cases prof <;> dsimp only [OpCode.leakEvents] at he
+    · cases List.mem_singleton.mp he; exact fun h => nomatch h
+    · cases List.mem_singleton.mp he; exact fun h => nomatch h
+    · nomatch he
+  | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
+  | fadd _ | fsub _ | fmul _ | fdiv _ | fcmp _ _ _ _ =>
+    rcases args with ⟨_, _, ⟨⟩⟩
+    cases List.mem_singleton.mp he; exact fun h => nomatch h
+  | ffma _ =>
+    rcases args with ⟨_, _, _, ⟨⟩⟩
+    cases List.mem_singleton.mp he; exact fun h => nomatch h
+  | _ => nomatch he
 
 /-- All 7 core SIMD vector opcodes (`pcmpMask`, `vmovemask`, `splat`, `insertLane`, `extractLane`,
 `perm128`, `permd`) are portable DOIT/DIT zero-leakage (`isZeroLeak prof = true`). -/

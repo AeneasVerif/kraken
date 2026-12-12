@@ -468,6 +468,13 @@ theorem rewriteSpecExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
       exact .roAddr sym fun v₁ v₂ =>
         ih (.var v₁) (.var v₂) pk (ctx_argRel_cons_var hG v₁ v₂) hD
     | _ => exact .hlt
+  | fnAddr sym _ ih =>
+    intro p G' D' hG hD
+    cases p with
+    | node1 pk =>
+      exact .fnAddr sym fun v₁ v₂ =>
+        ih (.var v₁) (.var v₂) pk (ctx_argRel_cons_var hG v₁ v₂) hD
+    | _ => exact .hlt
   | load t ha _ ih =>
     intro p G' D' hG hD
     cases p with
@@ -495,6 +502,15 @@ theorem rewriteSpecExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     cases p with
     | node1 pk =>
       exact .callTable tbl (ArgRel.flattenArg hG hidx) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
+        ih (toArgTup xs₁) (toArgTup xs₂) pk
+          (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
+          (fun p hp => (hD p hp).weaken fun _ => id)
+    | _ => exact .hlt
+  | callInd hfn hargs _ ih =>
+    intro p G' D' hG hD
+    cases p with
+    | node1 pk =>
+      exact .callInd (ArgRel.flattenArg hG hfn) (TRel.flattenArgs hG hargs) fun xs₁ xs₂ =>
         ih (toArgTup xs₁) (toArgTup xs₂) pk
           (ctx_argRel_append (mem_zip_toArgTup xs₁ xs₂) hG)
           (fun p hp => (hD p hp).weaken fun _ => id)

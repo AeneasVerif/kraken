@@ -7,6 +7,7 @@ public meta import Lean.Elab.Tactic.Grind.Basic
 public meta import Lean.Meta.Sym.Simp
 public meta import LeanQbe.T.Logic.FrameCalc.Std
 public meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+public meta import LeanQbe.T.Logic.FrameCalc.C0StepperRoTactics
 
 /-!
 # `framecalc` hybrid C0 stepper tactic engine (`C0StepperTactics`)
@@ -53,15 +54,16 @@ private def toBytesBv? (bs : Expr) (n : Nat) (w : Expr) : MetaM (Option Expr) :=
   unless ← withNewMCtxDepth (withReducible (isDefEq (xInt.getArg! 0) w)) do return none
   return some (xInt.getArg! 1)
 
-/-- One load step in the session (for both `wp` and SLRO `wpRo`); returns the root's proof
-skeleton. When `roLoad? = some (ro, memE, fromRo, roDisj?)`, steps `wpRo` against `memE`. -/
+/-- One load step in the session (for `wp`, `wpRo`, and `wpRoInd`); returns the root's proof
+skeleton. When `roLoad? = some (ro, psi?, memE, fromRo, roDisj?)`, steps `wpRo`/`wpRoInd`. -/
 private def stepLoad (args : Array Expr) (t a k : Expr) (using? : Option Expr)
-    (roLoad? : Option (Expr × Expr × Bool × Option (Bool × Expr)) := none) :
+    (roLoad? : Option (Expr × Option Expr × Expr × Bool × Option (Bool × Expr)) := none) :
     FC.GrindContextM Expr := do
   let (Γ, rs, Q, X, m) := match roLoad? with
     | none => (args[0]!, args[1]!, args[2]!, args[3]!, args[5]!)
-    | some _ => (args[1]!, args[2]!, args[3]!, args[4]!, args[6]!)
-  let memE := match roLoad? with | none => m | some (_, memE, _, _) => memE
+    | some (_, none, _, _, _) => (args[1]!, args[2]!, args[3]!, args[4]!, args[6]!)
+    | some (_, some _, _, _, _) => (args[1]!, args[3]!, args[4]!, args[5]!, args[7]!)
+  let memE := match roLoad? with | none => m | some (_, _, memE, _, _) => memE
   let (addr, n, w, canonT, isFloat) ← FC.withCtx do
     let t' ← whnfR t
     let (w, canonT, isFloat) ←
@@ -140,30 +142,42 @@ private def stepLoad (args : Array Expr) (t a k : Expr) (using? : Option Expr)
   let cont ← FC.newCont (← FC.withCtx do
     match roLoad? with
     | none => return mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k ld).headBeta m
-    | some (ro, _, _, _) =>
-      return mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, (mkApp k ld).headBeta, m])
+    | some (ro, none, _, _, _) =>
+      return mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, (mkApp k ld).headBeta, m]
+    | some (ro, some Ψ, _, _, _) =>
+      return mkAppN (mkConst ``LeanQbe.T.wpRoInd) #[ro, Γ, Ψ, rs, Q, X, (mkApp k ld).headBeta, m])
   FC.withCtx do
     let lhs ← mkAppM ``LeanQbe.T.loadVal #[memE, t, ← mkAppM ``LeanQbe.T.Arg.val #[a]]
     let hl' ← mkExpectedTypeHint hl (← mkEq lhs (← mkAppM ``Option.some #[v]))
     match roLoad? with
     | none => return mkAppN (mkConst ``wp_load_of) #[rs, Γ, Q, X, t, a, k, m, v, hl', cont]
-    | some (ro, _, false, _) =>
+    | some (ro, none, _, false, _) =>
       return mkAppN (mkConst `FC.Head.head_wpRo_load_mem)
         #[ro, Γ, rs, Q, X, m, t, a, k, v, hl', cont]
-    | some (ro, _, true, roDisj?) =>
+    | some (ro, some Ψ, _, false, _) =>
+      return mkAppN (mkConst `FC.Head.head_wpRoInd_load_mem)
+        #[ro, Γ, Ψ, rs, Q, X, m, t, a, k, v, hl', cont]
+    | some (ro, psi?, _, true, roDisj?) =>
       let some (isSymm, hdisj) := roDisj? |
         throwError "fstep (wpRo): loading from ro.mem requires `m.inter ro.mem = ∅` in context"
-      let thmNm := if isSymm then `FC.Head.head_wpRo_load_ro_symm else `FC.Head.head_wpRo_load_ro
-      return mkAppN (mkConst thmNm) #[ro, Γ, rs, Q, X, m, t, a, k, v, hdisj, hl', cont]
+      match psi? with
+      | none =>
+        let thmNm := if isSymm then `FC.Head.head_wpRo_load_ro_symm else `FC.Head.head_wpRo_load_ro
+        return mkAppN (mkConst thmNm) #[ro, Γ, rs, Q, X, m, t, a, k, v, hdisj, hl', cont]
+      | some Ψ =>
+        let thmNm := if isSymm then `FC.Head.head_wpRoInd_load_ro_symm
+                     else `FC.Head.head_wpRoInd_load_ro
+        return mkAppN (mkConst thmNm) #[ro, Γ, Ψ, rs, Q, X, m, t, a, k, v, hdisj, hl', cont]
 
-/-- One store step (for both `wp` and SLRO `wpRo`): transports every framing hypothesis about `m`
-to `m'`, and for `wpRo` propagates `m'.inter ro.mem = ∅` when `roDisj?` is present. -/
+/-- One store step (for `wp`, `wpRo`, and `wpRoInd`): transports every framing hypothesis about `m`
+to `m'`, and propagates `m'.inter ro.mem = ∅` when `roDisj?` is present. -/
 private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr)
-    (roStore? : Option (Expr × Option (Bool × Expr)) := none) :
+    (roStore? : Option (Expr × Option Expr × Option (Bool × Expr)) := none) :
     FC.GrindContextM Expr := do
   let (Γ, rs, Q, X, m) := match roStore? with
     | none => (args[0]!, args[1]!, args[2]!, args[3]!, args[5]!)
-    | some _ => (args[1]!, args[2]!, args[3]!, args[4]!, args[6]!)
+    | some (_, none, _) => (args[1]!, args[2]!, args[3]!, args[4]!, args[6]!)
+    | some (_, some _, _) => (args[1]!, args[3]!, args[4]!, args[5]!, args[7]!)
   let (addr, val, n, bvStoreInfo?) ← FC.withCtx do
     let t' ← whnfR t
     let n ← natVal (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t)
@@ -204,7 +218,7 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
   let memTy ← FC.withCtx (inferType m)
   let m' ← FC.addLet (← MonadQuotation.addMacroScope `m') memTy newMem
   FC.Store.addPostFacts m addr (mkNatLit n) vInt m' framed
-  if let some (ro, some (isSymm, hdisjRaw)) := roStore? then
+  if let some (ro, _, some (isSymm, hdisjRaw)) := roStore? then
     let roMem := mkApp (mkConst ``LeanQbe.T.RoState.mem) ro
     let (disjProp, disjPf) ← FC.withCtx do
       let hdisj ← if isSymm then mkAppM `FC.Head.head_wpRo_disj_symm #[hdisjRaw] else pure hdisjRaw
@@ -224,7 +238,8 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
     discard <| FC.addHave `hdisjRo disjProp disjPf
   let cont ← FC.newCont <| match roStore? with
     | none => mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X k m'
-    | some (ro, _) => mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, k, m']
+    | some (ro, none, _) => mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, k, m']
+    | some (ro, some Ψ, _) => mkAppN (mkConst ``LeanQbe.T.wpRoInd) #[ro, Γ, Ψ, rs, Q, X, k, m']
   FC.withCtx do
     let aVal ← mkAppM ``LeanQbe.T.Arg.val #[a]
     let hok' ← mkExpectedTypeHint hok (← mkAppM ``LeanQbe.T.storeOk #[m, t, aVal])
@@ -241,7 +256,7 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
         return mkAppN (mkConst thmNm) #[rs, Γ, Q, X, argE, mkNatLit n, v, a, k, m, hn, hok', hk']
       else
         return mkAppN (mkConst ``wp_store_of) #[rs, Γ, Q, X, t, v, a, k, m, hok', cont]
-    | some (ro, _) =>
+    | some (ro, none, _) =>
       if let some (isFl, argE, wE, wN) := bvStoreInfo? then
         let hn ← mkExpectedTypeHint (← mkEqRefl (mkNatLit wN))
           (← mkEq wE (← mkAppM ``HMul.hMul #[mkNatLit 8, mkNatLit n]))
@@ -254,16 +269,19 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
       else
         return mkAppN (mkConst `FC.Head.head_wpRo_store_of)
           #[rs, ro, Γ, Q, X, t, v, a, k, m, hok', cont]
-
-/-- Is `e` already headed by an `Expr` constructor? -/
-private def isExprHead (e : Expr) : Bool :=
-  match e.getAppFn.consumeMData.constName? with
-  | some ``LeanQbe.T.Expr.let_ | some ``LeanQbe.T.Expr.roAddr | some ``LeanQbe.T.Expr.load
-  | some ``LeanQbe.T.Expr.store | some ``LeanQbe.T.Expr.jnz | some ``LeanQbe.T.Expr.jump
-  | some ``LeanQbe.T.Expr.ret | some ``LeanQbe.T.Expr.exit | some ``LeanQbe.T.Expr.group
-  | some ``LeanQbe.T.Expr.call | some ``LeanQbe.T.Expr.callTable
-  | some ``LeanQbe.T.Expr.stackalloc | some ``LeanQbe.T.Expr.hlt => true
-  | _ => false
+    | some (ro, some Ψ, _) =>
+      if let some (isFl, argE, wE, wN) := bvStoreInfo? then
+        let hn ← mkExpectedTypeHint (← mkEqRefl (mkNatLit wN))
+          (← mkEq wE (← mkAppM ``HMul.hMul #[mkNatLit 8, mkNatLit n]))
+        let hk' ← mkExpectedTypeHint cont
+          (mkAppN (mkConst ``LeanQbe.T.wpRoInd) #[ro, Γ, Ψ, rs, Q, X, k, postMem?.get!])
+        let thmNm := if isFl then `FC.Head.head_wpRoInd_store_float_of
+                     else `FC.Head.head_wpRoInd_store_bits_of
+        return mkAppN (mkConst thmNm)
+          #[rs, ro, Γ, Ψ, Q, X, argE, mkNatLit n, v, a, k, m, hn, hok', hk']
+      else
+        return mkAppN (mkConst `FC.Head.head_wpRoInd_store_of)
+          #[rs, ro, Γ, Ψ, Q, X, t, v, a, k, m, hok', cont]
 
 /-- The `wp` goal's arguments and its program head, if any. Mirrors `FC.Head.whnfHeadExpr`:
 peels `Blocks.get` both before and after `whnfR`. -/
@@ -273,22 +291,10 @@ public def wpHead? (g : MVarId) : MetaM (Option (Array Expr × Expr)) := do
   unless ty.isAppOfArity ``LeanQbe.T.wp 6 do return none
   let args := ty.getAppArgs
   let e := FC.HeadCore.peelBlocksGet args[4]!
-  if isExprHead e then
+  if isExprHeadRo e then
     return some (args, e)
   let e' := FC.HeadCore.peelBlocksGet (← whnfR e)
-  let e'' ← if isExprHead e' then pure e' else whnfR e'
-  return some (args, e'')
-
-/-- The `wpRo` goal's 7 arguments `(ro, Γ, rs, Q, X, e, m)` and its program head, if any. -/
-public def wpRoHead? (g : MVarId) : MetaM (Option (Array Expr × Expr)) := do
-  let ty := (← instantiateMVars (← g.getType)).cleanupAnnotations
-  unless ty.isAppOfArity ``LeanQbe.T.wpRo 7 do return none
-  let args := ty.getAppArgs
-  let e := FC.HeadCore.peelBlocksGet args[5]!
-  if isExprHead e then
-    return some (args, e)
-  let e' := FC.HeadCore.peelBlocksGet (← whnfR e)
-  let e'' ← if isExprHead e' then pure e' else whnfR e'
+  let e'' ← if isExprHeadRo e' then pure e' else whnfR e'
   return some (args, e'')
 
 @[noinline] private def lctxDecls (lctx : LocalContext) : Array LocalDecl :=
@@ -365,6 +371,7 @@ private def mentionsSpatialOrWp (e : Expr) : Bool :=
     ``Std.ExtHashMap, ``Std.ExtHashMap.sep,
     `LeanQbe.T.Mem, `Kraken.Mem,
     `LeanQbe.T.wp, `LeanQbe.T.Func.wp, `LeanQbe.T.wpRo, `LeanQbe.T.Func.wpRo,
+    `LeanQbe.T.wpRoInd, `LeanQbe.T.Func.wpRoInd,
     `LeanQbe.T.Post, `LeanQbe.T.XPost,
     ``LeanQbe.T.bytes, ``LeanQbe.T.region, ``LeanQbe.T.cell, ``LeanQbe.T.cell64,
     ``LeanQbe.T.array, ``LeanQbe.T.array64
@@ -1177,223 +1184,6 @@ goal's E-graph, returning `.stuck` when framing fails; anything else is one `c0_
 declarations (`J`, `hJ`, branch facts, lets) are added to the goal's E-graph. Nothing is ever
 re-internalised, and the ambient `Sym` state (hash-consing table, caches) spans the whole run.
 When `unrollGroup := false`, stepping stops before `Expr.group` (matching `c0_hsteps_nogrp`). -/
-private def findRoAddrHyp (ro sym : Expr) : MetaM (Option (Expr × Expr)) := do
-  let lhsTarget := mkApp2 (mkConst ``LeanQbe.T.RoState.addr) ro sym
-  for d in lctxDecls (← getLCtx) do
-    if d.isImplementationDetail then continue
-    let ty ← instantiateMVars d.type
-    let some (_, lhs, rhs) := ty.consumeMData.eq? | continue
-    let rhs := rhs.consumeMData
-    if rhs.isAppOfArity ``Option.some 2 then
-      if ← withNewMCtxDepth (withDefault (isDefEq lhs lhsTarget)) then
-        return some (rhs.getArg! 1, d.toExpr)
-  return none
-
-private def findRoDisjHyp (m roMem : Expr) : MetaM (Option (Bool × Expr)) := do
-  let memTy ← inferType m
-  let emptyMem ← mkAppOptM ``EmptyCollection.emptyCollection #[some memTy, none]
-  let interLR ← mkAppM ``Std.ExtHashMap.inter #[m, roMem]
-  let interRL ← mkAppM ``Std.ExtHashMap.inter #[roMem, m]
-  for d in lctxDecls (← getLCtx) do
-    if d.isImplementationDetail then continue
-    let ty ← instantiateMVars d.type
-    let some (_, lhs, rhs) := ty.consumeMData.eq? | continue
-    if ← withNewMCtxDepth (withReducible (isDefEq rhs emptyMem)) then
-      if ← withNewMCtxDepth (withDefault (isDefEq lhs interLR)) then
-        return some (false, d.toExpr)
-      if ← withNewMCtxDepth (withDefault (isDefEq lhs interRL)) then
-        return some (true, d.toExpr)
-  return none
-
-private def stepWpRoNonMem (g : MVarId) (roArgs : Array Expr) (e : Expr)
-    (unrollGroup : Bool) : TacticM Bool := g.withContext do
-  let (ro, Γ, rs, Q, X, m) :=
-    (roArgs[0]!, roArgs[1]!, roArgs[2]!, roArgs[3]!, roArgs[4]!, roArgs[6]!)
-  match e.getAppFn.constName? with
-  | some ``LeanQbe.T.Expr.roAddr =>
-    if e.getAppNumArgs != 5 then return false
-    let sym := e.getArg! 3; let k := e.getArg! 4
-    let some (p, hp) ← findRoAddrHyp ro sym | return false
-    let hkTy := mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, (mkApp k p).headBeta, m]
-    let hk ← mkFreshExprSyntheticOpaqueMVar hkTy
-    g.assign (mkAppN (mkConst `FC.Head.head_wpRo_roAddr)
-      #[ro, Γ, rs, Q, X, m, sym, p, k, hp, hk])
-    setGoals [hk.mvarId!]
-    return true
-  | some ``LeanQbe.T.Expr.let_ =>
-    if e.getAppNumArgs != 6 then return false
-    let ts := e.getArg! 3; let op := e.getArg! 4; let k := e.getArg! 5
-    let tupTy := mkApp3 (mkConst ``LeanQbe.T.Tup) (mkConst ``LeanQbe.T.Ty)
-      (mkConst ``LeanQbe.T.Val) ts
-    let postTy ← mkArrow tupTy (mkSort .zero)
-    let normArg (x : Expr) : MetaM Expr := do
-      let mut simpThms : SimpTheorems := {}
-      for nm in #[``LeanQbe.T.vals, ``LeanQbe.T.Arg.val,
-          ``LeanQbe.T.lift1, ``LeanQbe.T.lift2, ``LeanQbe.T.lift3, ``LeanQbe.T.liftCmp,
-          ``LeanQbe.T.CmpOp.evalBits, ``LeanQbe.T.CmpOp.evalBool] do
-        simpThms ← simpThms.addDeclToUnfold nm
-      let simpCtx ← Simp.mkContext (simpTheorems := #[simpThms])
-      return (← Meta.dsimp x simpCtx).1
-    let stepSpec? ← withLocalDeclD `P postTy fun P => do
-      let opWp := mkApp3 (mkConst ``LeanQbe.T.Op.wp) ts op P
-      let res ← whnf opWp
-      if res.getAppFn == P && res.getAppNumArgs == 1 then
-        let rVal ← normArg (res.getArg! 0)
-        if rVal.containsFVar P.fvarId! then return none
-        return some (none, rVal)
-      else if res.isAppOfArity ``And 2 && (res.getArg! 1).getAppFn == P &&
-          (res.getArg! 1).getAppNumArgs == 1 then
-        let side ← normArg (res.getArg! 0)
-        let rVal ← normArg ((res.getArg! 1).getArg! 0)
-        if side.containsFVar P.fvarId! || rVal.containsFVar P.fvarId! then return none
-        return some (some side, rVal)
-      else
-        return none
-    let some (side?, rVal) := stepSpec? | return false
-    let contTy := mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, (mkApp k rVal).headBeta, m]
-    let mvCont ← mkFreshExprSyntheticOpaqueMVar contTy
-    match side? with
-    | none =>
-      let hop :=
-        Expr.lam `P postTy
-          (Expr.lam `h (mkApp (Expr.bvar 0) rVal) (Expr.bvar 0) .default) .default
-      let pf := mkAppN (mkConst `FC.Head.head_wpRo_let_of)
-        #[ro, Γ, rs, Q, X, m, ts, op, k, rVal, hop, mvCont]
-      g.assign pf
-      setGoals [mvCont.mvarId!]
-      return true
-    | some sideTy =>
-      let mvSide ← mkFreshExprSyntheticOpaqueMVar sideTy
-      let hop :=
-        Expr.lam `P postTy
-          (Expr.lam `hc sideTy
-            (Expr.lam `h (mkApp (Expr.bvar 1) rVal)
-              (mkApp4 (mkConst ``And.intro) sideTy (mkApp (Expr.bvar 2) rVal)
-                (Expr.bvar 1) (Expr.bvar 0)) .default) .default) .default
-      let pf := mkAppN (mkConst `FC.Head.head_wpRo_let_cond_of)
-        #[ro, Γ, rs, Q, X, m, ts, op, k, sideTy, rVal, hop, mvSide, mvCont]
-      g.assign pf
-      let s ← saveState
-      try
-        setGoals [mvSide.mvarId!]
-        FC.Head.runHeadBound
-        if (← getUnsolvedGoals).isEmpty then
-          setGoals [mvCont.mvarId!]
-          return true
-        s.restore
-        setGoals [mvSide.mvarId!, mvCont.mvarId!]
-        return true
-      catch _ =>
-        s.restore
-        setGoals [mvSide.mvarId!, mvCont.mvarId!]
-        return true
-  | some ``LeanQbe.T.Expr.jnz =>
-    if e.getAppNumArgs != 6 then return false
-    let c := e.getArg! 3; let e1 := e.getArg! 4; let e2 := e.getArg! 5
-    let vc := FC.Head.reduceArgVal (mkConst ``LeanQbe.T.Ty.bool) c
-    let (h1, h2) ← FC.Head.assignHead2 g `FC.Head.head_wpRo_jnz
-      #[ro, Γ, rs, Q, X, m, c, vc, e1, e2, FC.Head.mkRefl0 (mkConst ``Bool) vc]
-    let processArm (arm : MVarId) : TacticM (Option MVarId) := do
-      let (_, arm') ← arm.intro `hc
-      setGoals [arm']
-      let hc := mkIdent `hc
-      evalTactic (← `(tactic| (try simp only [bv_c0, decide_eq_true_eq,
-        decide_eq_false_iff_not, Bool.not_eq_true, Bool.not_eq_false, beq_iff_eq,
-        bne_iff_ne, ne_eq] at $hc:ident)))
-      evalTactic (← `(tactic| try (first
-        | exact ($hc).elim | exact absurd rfl $hc | exact $hc rfl
-        | exact absurd trivial $hc)))
-      if !(← getUnsolvedGoals).isEmpty then
-        let sPrune ← saveState
-        try
-          evalTactic (← `(tactic| exfalso))
-          FC.Head.runHeadBound
-        catch _ => sPrune.restore
-      return (← getUnsolvedGoals).head?
-    let mut out : Array MVarId := #[]
-    if let some a1 ← processArm h1 then out := out.push a1
-    if let some a2 ← processArm h2 then out := out.push a2
-    setGoals out.toList
-    return true
-  | some ``LeanQbe.T.Expr.jump =>
-    if e.getAppNumArgs != 6 then return false
-    let ts := e.getArg! 3; let L := e.getArg! 4; let args := e.getArg! 5
-    let L' := FC.Head.reduceSmall L
-    let vs := FC.Head.reduceSmall (mkApp2 (mkConst ``LeanQbe.T.vals) ts args)
-    let contTy := mkApp (mkConst ``LeanQbe.T.Cont) ts
-    let tupTy := mkApp3 (mkConst ``LeanQbe.T.Tup) (mkConst ``LeanQbe.T.Ty)
-      (mkConst ``LeanQbe.T.Val) ts
-    let hk ← FC.Head.assignHead1 g `FC.Head.head_wpRo_jump
-      #[ro, Γ, rs, Q, X, m, ts, L, L', args, vs,
-        FC.Head.mkRefl0 contTy L', FC.Head.mkRefl0 tupTy vs]
-    setGoals [hk]
-    return true
-  | some ``LeanQbe.T.Expr.ret =>
-    if e.getAppNumArgs != 4 then return false
-    let args := e.getArg! 3
-    let vs := FC.Head.reduceSmall (mkApp2 (mkConst ``LeanQbe.T.vals) rs args)
-    let tupTy := mkApp3 (mkConst ``LeanQbe.T.Tup) (mkConst ``LeanQbe.T.Ty)
-      (mkConst ``LeanQbe.T.Val) rs
-    let hk ← FC.Head.assignHead1 g `FC.Head.head_wpRo_ret
-      #[ro, Γ, rs, Q, X, m, args, vs, FC.Head.mkRefl0 tupTy vs]
-    setGoals [hk]
-    return true
-  | some ``LeanQbe.T.Expr.exit =>
-    if e.getAppNumArgs != 6 then return false
-    let f := e.getArg! 3; let as := e.getArg! 4; let args := e.getArg! 5
-    let vs := FC.Head.reduceSmall (mkApp2 (mkConst ``LeanQbe.T.vals) as args)
-    let tupTy := mkApp3 (mkConst ``LeanQbe.T.Tup) (mkConst ``LeanQbe.T.Ty)
-      (mkConst ``LeanQbe.T.Val) as
-    let hk ← FC.Head.assignHead1 g `FC.Head.head_wpRo_exit
-      #[ro, Γ, rs, Q, X, m, as, f, args, vs, FC.Head.mkRefl0 tupTy vs]
-    setGoals [hk]
-    return true
-  | some ``LeanQbe.T.Expr.stackalloc =>
-    if e.getAppNumArgs != 8 then return false
-    let size := e.getArg! 3; let align := e.getArg! 4; let ts := e.getArg! 5
-    let body := e.getArg! 6; let k := e.getArg! 7
-    let (hOk, hBody) ← FC.Head.assignHead2 g `FC.Head.head_wpRo_stackalloc_direct
-      #[ro, Γ, rs, Q, X, m, ts, size, align, body, k]
-    let introBody (hb : MVarId) : MetaM MVarId := do
-      let (fvs, gBody) ← hb.intros
-      gBody.withContext do
-        let roMem := mkApp (mkConst ``LeanQbe.T.RoState.mem) ro
-        if hsz : fvs.size ≥ 7 then
-          if let some (isSymm, hdisjRaw) ← findRoDisjHyp m roMem then
-            let hdisjM ← if isSymm then mkAppM `FC.Head.head_wpRo_disj_symm #[hdisjRaw]
-                         else pure hdisjRaw
-            let pf ← mkAppM `LeanQbe.T.inter_ro_empty_of_sep_bytes
-              #[hdisjM, mkFVar fvs[6], mkFVar fvs[4]]
-            return (← gBody.note `hdisjRoAll pf).2
-        return gBody
-    let s ← saveState
-    try
-      setGoals [hOk]
-      evalTactic (← `(tactic| refine ⟨by decide, by decide, by decide⟩))
-      if (← getUnsolvedGoals).isEmpty then
-        setGoals [← introBody hBody]; return true
-      s.restore
-      setGoals [hOk, ← introBody hBody]; return true
-    catch _ =>
-      s.restore
-      setGoals [hOk, ← introBody hBody]; return true
-  | some ``LeanQbe.T.Expr.group =>
-    if unrollGroup && e.getAppNumArgs == 6 then
-      if let .lam _ _ b _ := (e.getArg! 4).consumeMData then
-        if !b.hasLooseBVars then
-          let s1 ← whnfR (e.getArg! 3)
-          let isSingle :=
-            s1.isAppOfArity ``List.cons 3 &&
-            (← whnfR (s1.getArg! 2)).isAppOfArity ``List.nil 1
-          if isSingle then
-            let [g'] ← g.apply (mkConst `FC.Head.wpRo_unroll_group) | return false
-            let (_, g1) ← g'.intro `J
-            let (_, g2) ← g1.intro `hJ
-            setGoals [g2]
-            return true
-    return false
-  | _ => return false
-
 private def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none)
     (unrollGroup : Bool := true) : GrindTacticM StepResult := do
   if let some (args, e) ← g.mvarId.withContext (wpHead? g.mvarId) then
@@ -1405,7 +1195,7 @@ private def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none)
       return ← runMemStep g (stepStore args ea[3]! ea[4]! ea[5]! ea[6]! using?)
     if !unrollGroup && e.isAppOf ``LeanQbe.T.Expr.group then
       return .notSteppable
-  -- SLRO `Func.wpRo` unfolding
+  -- SLRO `Func.wpRo` / `Func.wpRoInd` unfolding
   let ty0 ← g.mvarId.withContext do
     return (← instantiateMVars (← g.mvarId.getType)).cleanupAnnotations
   if ty0.isAppOf ``LeanQbe.T.Func.wpRo && ty0.getAppNumArgs ≥ 5 then
@@ -1414,33 +1204,45 @@ private def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none)
       let gs ← Tactic.run g.mvarId (evalTactic (← `(tactic|
         unfold LeanQbe.T.Func.wpRo $(mkIdent c):ident)))
       return .stepped (← childGoals g parent gs)
-  -- SLRO `wpRo` stepping (active when `WpRoHeadRules` is imported)
+  if ty0.isAppOf ``LeanQbe.T.Func.wpRoInd && ty0.getAppNumArgs ≥ 6 then
+    let parent := (← g.mvarId.getDecl).lctx
+    if let some c := (ty0.getArg! 5).consumeMData.getAppFn.constName? then
+      let gs ← Tactic.run g.mvarId (evalTactic (← `(tactic|
+        unfold LeanQbe.T.Func.wpRoInd $(mkIdent c):ident)))
+      return .stepped (← childGoals g parent gs)
+  -- SLRO `wpRo` / `wpRoInd` stepping (active when `WpRoHeadRules` is imported)
   if (← getEnv).contains `FC.Head.head_wpRo_roAddr then
-    if let some (roArgs, e) ← g.mvarId.withContext (wpRoHead? g.mvarId) then
-      let ro := roArgs[0]!; let m := roArgs[6]!
+    let roMatch? ← g.mvarId.withContext do
+      if let some (ra, e) ← wpRoHead? g.mvarId then pure (some (ra, e, false))
+      else if let some (ra, e) ← wpRoIndHead? g.mvarId then pure (some (ra, e, true))
+      else pure none
+    if let some (roArgs, e, isInd) := roMatch? then
+      let ro := roArgs[0]!
+      let psi? := if isInd then some roArgs[2]! else none
+      let m := if isInd then roArgs[7]! else roArgs[6]!
       let roMem := mkApp (mkConst ``LeanQbe.T.RoState.mem) ro
       if e.isAppOfArity ``LeanQbe.T.Expr.load 6 then
         let ea := e.getAppArgs
         let rMem ← runMemStep g
-          (stepLoad roArgs ea[3]! ea[4]! ea[5]! using? (some (ro, m, false, none)))
+          (stepLoad roArgs ea[3]! ea[4]! ea[5]! using? (some (ro, psi?, m, false, none)))
         match rMem with
         | .stepped gs => return .stepped gs
         | _ =>
           let roDisj? ← g.mvarId.withContext (findRoDisjHyp m roMem)
           return ← runMemStep g
-            (stepLoad roArgs ea[3]! ea[4]! ea[5]! using? (some (ro, roMem, true, roDisj?)))
+            (stepLoad roArgs ea[3]! ea[4]! ea[5]! using? (some (ro, psi?, roMem, true, roDisj?)))
       if e.isAppOfArity ``LeanQbe.T.Expr.store 7 then
         let ea := e.getAppArgs
         let roDisj? ← g.mvarId.withContext (findRoDisjHyp m roMem)
         return ← runMemStep g
-          (stepStore roArgs ea[3]! ea[4]! ea[5]! ea[6]! using? (some (ro, roDisj?)))
+          (stepStore roArgs ea[3]! ea[4]! ea[5]! ea[6]! using? (some (ro, psi?, roDisj?)))
       if !unrollGroup && e.isAppOf ``LeanQbe.T.Expr.group then
         return .notSteppable
       if using?.isNone then
         let parent := (← g.mvarId.getDecl).lctx
         let gs? ← try
           some <$> Tactic.run g.mvarId (Tactic.withoutRecover do
-            unless ← stepWpRoNonMem g.mvarId roArgs e unrollGroup do
+            unless ← stepWpRoNonMem g.mvarId roArgs e unrollGroup (isInd := isInd) do
               throwError "fstep (wpRo): no step applies")
         catch _ => pure none
         if let some gs := gs? then
@@ -1571,11 +1373,12 @@ private def resolveCalleeHyp (Γ f : Expr) : MetaM Expr := do
     throwError "fcall: multiple callee hypotheses for {f} ({names}); pass one with `fcall h`"
 
 private def stepCallSite (g : MVarId) (args : Array Expr) (callExpr : Expr)
-    (hSpec : Expr) (ro? : Option Expr := none) :
+    (hSpec : Expr) (roPsi? : Option (Expr × Option Expr) := none) :
     Sym.SymM (MVarId × List MVarId × Expr) := g.withContext do
-  let (Γ, rs, Q, X, m) := match ro? with
+  let (Γ, rs, Q, X, m) := match roPsi? with
     | none => (args[0]!, args[1]!, args[2]!, args[3]!, args[5]!)
-    | some _ => (args[1]!, args[2]!, args[3]!, args[4]!, args[6]!)
+    | some (_, none) => (args[1]!, args[2]!, args[3]!, args[4]!, args[6]!)
+    | some (_, some _) => (args[1]!, args[3]!, args[4]!, args[5]!, args[7]!)
   let f := callExpr.getArg! 3
   let as := callExpr.getArg! 4
   let bs := callExpr.getArg! 5
@@ -1589,22 +1392,30 @@ private def stepCallSite (g : MVarId) (args : Array Expr) (callExpr : Expr)
       (mkConst ``LeanQbe.T.Ty) (mkConst ``LeanQbe.T.Val) bs) fun r => do
     let mTy ← inferType m
     withLocalDeclD `m' mTy fun m' => do
-      let body := match ro? with
+      let body := match roPsi? with
         | none => mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k r).headBeta m'
-        | some ro => mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, (mkApp k r).headBeta, m']
+        | some (ro, none) =>
+          mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, (mkApp k r).headBeta, m']
+        | some (ro, some Ψ) =>
+          mkAppN (mkConst ``LeanQbe.T.wpRoInd) #[ro, Γ, Ψ, rs, Q, X, (mkApp k r).headBeta, m']
       mkLambdaFVars #[r, m'] body
   let mv ← mkFreshExprSyntheticOpaqueMVar (mkAppN Γ #[f, as, bs, vs, m, contLam, X])
-  let (pf, headC) ← match ro? with
+  let (pf, headC) ← match roPsi? with
     | none =>
       pure (← mkAppOptM ``FC.Head.head_wp_call
         #[some Γ, some rs, some Q, some X, some m, some as, some bs, some hint, some f,
           some cargs, some vs, some k, some hvs, some mv],
         mkConst ``LeanQbe.T.wp)
-    | some ro =>
+    | some (ro, none) =>
       pure (← mkAppOptM `FC.Head.head_wpRo_call
         #[some ro, some Γ, some rs, some Q, some X, some m, some as, some bs, some hint, some f,
           some cargs, some vs, some k, some hvs, some mv],
         mkConst ``LeanQbe.T.wpRo)
+    | some (ro, some Ψ) =>
+      pure (← mkAppOptM `FC.Head.head_wpRoInd_call
+        #[some ro, some Γ, some Ψ, some rs, some Q, some X, some m, some as, some bs, some hint,
+          some f, some cargs, some vs, some k, some hvs, some mv],
+        mkConst ``LeanQbe.T.wpRoInd)
   g.assign pf
   let gCall := mv.mvarId!
   let subgoals ← gCall.apply hSpec
@@ -1633,11 +1444,12 @@ private def resolveTableHyp (Γ tbl : Expr) : MetaM Expr := do
       "fcall_tbl: multiple table hypotheses for {tbl} ({names}); pass one with `fcall_tbl h`"
 
 private def stepCallTableSite (g : MVarId) (args : Array Expr) (callExpr : Expr)
-    (hTbl : Expr) (ro? : Option Expr := none) :
+    (hTbl : Expr) (roPsi? : Option (Expr × Option Expr) := none) :
     Sym.SymM (MVarId × List MVarId × Expr) := g.withContext do
-  let (Γ, rs, Q, X, m) := match ro? with
+  let (Γ, rs, Q, X, m) := match roPsi? with
     | none => (args[0]!, args[1]!, args[2]!, args[3]!, args[5]!)
-    | some _ => (args[1]!, args[2]!, args[3]!, args[4]!, args[6]!)
+    | some (_, none) => (args[1]!, args[2]!, args[3]!, args[4]!, args[6]!)
+    | some (_, some _) => (args[1]!, args[3]!, args[4]!, args[5]!, args[7]!)
   let tbl := callExpr.getArg! 3
   let as := callExpr.getArg! 4
   let bs := callExpr.getArg! 5
@@ -1654,9 +1466,12 @@ private def stepCallTableSite (g : MVarId) (args : Array Expr) (callExpr : Expr)
       (mkConst ``LeanQbe.T.Ty) (mkConst ``LeanQbe.T.Val) bs) fun r => do
     let mTy ← inferType m
     withLocalDeclD `m' mTy fun m' => do
-      let body := match ro? with
+      let body := match roPsi? with
         | none => mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k r).headBeta m'
-        | some ro => mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, (mkApp k r).headBeta, m']
+        | some (ro, none) =>
+          mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, (mkApp k r).headBeta, m']
+        | some (ro, some Ψ) =>
+          mkAppN (mkConst ``LeanQbe.T.wpRoInd) #[ro, Γ, Ψ, rs, Q, X, (mkApp k r).headBeta, m']
       mkLambdaFVars #[r, m'] body
   let hTblTy ← inferType hTbl
   let (mvars, _, concl) ← withReducible (forallMetaTelescopeReducing hTblTy)
@@ -1680,19 +1495,25 @@ private def stepCallTableSite (g : MVarId) (args : Array Expr) (callExpr : Expr)
   let mvLt ← mkFreshExprSyntheticOpaqueMVar ltTy
   let specTy := (mkAppN specs #[idxNat, vs, m, contLam, X]).headBeta
   let mvSpec ← mkFreshExprSyntheticOpaqueMVar specTy
-  let (pf, headC) ← match ro? with
+  let (pf, headC) ← match roPsi? with
     | none =>
       pure (← mkAppOptM ``FC.Head.head_wp_callTable_hasTable
         #[some Γ, some rs, some Q, some X, some m, some as, some bs, some tbl, some specs,
           some idx, some vidx, some cargs, some vs, some k, some hidx, some hvs,
           some hTblApp, some mvLt, some mvSpec],
         mkConst ``LeanQbe.T.wp)
-    | some ro =>
+    | some (ro, none) =>
       pure (← mkAppOptM `FC.Head.head_wpRo_callTable_hasTable
         #[some ro, some Γ, some rs, some Q, some X, some m, some as, some bs, some tbl, some specs,
           some idx, some vidx, some cargs, some vs, some k, some hidx, some hvs,
           some hTblApp, some mvLt, some mvSpec],
         mkConst ``LeanQbe.T.wpRo)
+    | some (ro, some Ψ) =>
+      pure (← mkAppOptM `FC.Head.head_wpRoInd_callTable_hasTable
+        #[some ro, some Γ, some Ψ, some rs, some Q, some X, some m, some as, some bs, some tbl,
+          some specs, some idx, some vidx, some cargs, some vs, some k, some hidx, some hvs,
+          some hTblApp, some mvLt, some mvSpec],
+        mkConst ``LeanQbe.T.wpRoInd)
   g.assign pf
   let extraBinders ← mvars.toList.filterMapM fun mv => do
     let id := mv.mvarId!
@@ -1706,7 +1527,7 @@ private partial def unfoldSpecHead (ty : Expr) : MetaM Expr :=
       let fn := cur.getAppFn
       if cur.isForall || fn.isConstOf ``Exists || fn.isConstOf ``And ||
           fn.isConstOf ``ite || fn.isConstOf ``dite || fn.isConstOf ``LeanQbe.T.wp ||
-          fn.isConstOf ``LeanQbe.T.wpRo ||
+          fn.isConstOf ``LeanQbe.T.wpRo || fn.isConstOf ``LeanQbe.T.wpRoInd ||
           fn.isConstOf ``Std.ExtHashMap.sep || fn.isConstOf ``Eq ||
           fn.isConstOf ``LeanQbe.T.bytes || fn.isConstOf ``LeanQbe.T.region ||
           fn.isConstOf ``LeanQbe.T.cell || fn.isConstOf ``LeanQbe.T.cell64 ||
@@ -1896,7 +1717,8 @@ private partial def normCallSpecProp (e0 : Expr) : MetaM (Expr × Option Expr) :
         let pf ← mkLetFVars #[x] hb (usedLetOnly := false)
         wrap e' pf
     if let .forallE n d b bi := e then
-      if e.getAppFn.isConstOf ``LeanQbe.T.wp || e.getAppFn.isConstOf ``LeanQbe.T.wpRo then
+      if e.getAppFn.isConstOf ``LeanQbe.T.wp || e.getAppFn.isConstOf ``LeanQbe.T.wpRo ||
+          e.getAppFn.isConstOf ``LeanQbe.T.wpRoInd then
         return (e0, none)
       if b.hasLooseBVar 0 then
         return ← withLocalDecl n bi d fun x => do
@@ -1961,7 +1783,8 @@ private partial def isCallCont (postHead : Expr) (ty : Expr) : MetaM Bool := do
     return (← isCallCont postHead t) || (← isCallCont postHead e)
   else
     let fn := ty.getAppFn
-    if fn.isConstOf ``LeanQbe.T.wp || fn.isConstOf ``LeanQbe.T.wpRo then return true
+    if fn.isConstOf ``LeanQbe.T.wp || fn.isConstOf ``LeanQbe.T.wpRo ||
+        fn.isConstOf ``LeanQbe.T.wpRoInd then return true
     return fn == postHead
 
 private partial def peelCallSpec (postHead : Expr) (ty : Expr) :
@@ -2421,18 +2244,19 @@ public def runFcallGoalImpl (g : Meta.Grind.Goal) (spec? : Option Expr) (using? 
     (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none)
     (v2 : Bool := false) :
     GrindTacticM (List Meta.Grind.Goal) := do
-  let (args, callExpr, ro?) ← g.mvarId.withContext do
-    if let some (ra, ce) ← wpRoHead? g.mvarId then pure (ra, ce, some ra[0]!)
+  let (args, callExpr, roPsi?) ← g.mvarId.withContext do
+    if let some (ra, ce) ← wpRoIndHead? g.mvarId then pure (ra, ce, some (ra[0]!, some ra[2]!))
+    else if let some (ra, ce) ← wpRoHead? g.mvarId then pure (ra, ce, some (ra[0]!, none))
     else if let some (wa, ce) ← wpHead? g.mvarId then pure (wa, ce, none)
-    else throwError "fcall: goal is not a `wp`/`wpRo` `(.call …)` call site"
+    else throwError "fcall: goal is not a `wp`/`wpRo`/`wpRoInd` `(.call …)` call site"
   unless callExpr.isAppOfArity ``LeanQbe.T.Expr.call 9 do
     throwError "fcall: head expression is not a function call"
   let parent := (← g.mvarId.getDecl).lctx
-  let Γ := if ro?.isSome then args[1]! else args[0]!
+  let Γ := if roPsi?.isSome then args[1]! else args[0]!
   let hSpec ← g.mvarId.withContext do
     match spec? with | some h => pure h | none => resolveCalleeHyp Γ (callExpr.getArg! 3)
   let (gSpec, extraGoals, postHead) ← Elab.Tactic.Grind.liftGrindM <|
-    stepCallSite g.mvarId args callExpr hSpec ro?
+    stepCallSite g.mvarId args callExpr hSpec roPsi?
   finishFcallGoal g parent gSpec extraGoals postHead using? pendingDecls? v2
 
 public def runFcallTblGoalImpl (g : Meta.Grind.Goal) (tblSpec? : Option Expr)
@@ -2440,30 +2264,56 @@ public def runFcallTblGoalImpl (g : Meta.Grind.Goal) (tblSpec? : Option Expr)
     (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none)
     (v2 : Bool := false) :
     GrindTacticM (List Meta.Grind.Goal) := do
-  let (args, callExpr, ro?) ← g.mvarId.withContext do
-    if let some (ra, ce) ← wpRoHead? g.mvarId then pure (ra, ce, some ra[0]!)
+  let (args, callExpr, roPsi?) ← g.mvarId.withContext do
+    if let some (ra, ce) ← wpRoIndHead? g.mvarId then pure (ra, ce, some (ra[0]!, some ra[2]!))
+    else if let some (ra, ce) ← wpRoHead? g.mvarId then pure (ra, ce, some (ra[0]!, none))
     else if let some (wa, ce) ← wpHead? g.mvarId then pure (wa, ce, none)
-    else throwError "fcall_tbl: goal is not a `wp`/`wpRo` `(.callTable …)` call site"
+    else throwError "fcall_tbl: goal is not a `wp`/`wpRo`/`wpRoInd` `(.callTable …)` call site"
   unless callExpr.isAppOfArity ``LeanQbe.T.Expr.callTable 9 do
     throwError "fcall_tbl: head expression is not an indirect table call"
   let parent := (← g.mvarId.getDecl).lctx
-  let Γ := if ro?.isSome then args[1]! else args[0]!
+  let Γ := if roPsi?.isSome then args[1]! else args[0]!
   let hTbl ← g.mvarId.withContext do
     match tblSpec? with | some h => pure h | none => resolveTableHyp Γ (callExpr.getArg! 3)
   let (gSpec, extraGoals, postHead) ← Elab.Tactic.Grind.liftGrindM <|
-    stepCallTableSite g.mvarId args callExpr hTbl ro?
+    stepCallTableSite g.mvarId args callExpr hTbl roPsi?
   finishFcallGoal g parent gSpec extraGoals postHead using? pendingDecls? v2
 
-public def runGrindFcallImpl (h u : Option Term) (v2 : Bool) (tbl : Bool := false) :
+public def runFcallIndGoalImpl (g : Meta.Grind.Goal) (spec? : Option Expr)
+    (using? : Option Expr)
+    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none)
+    (v2 : Bool := false) :
+    GrindTacticM (List Meta.Grind.Goal) := do
+  let (args, callExpr) ← g.mvarId.withContext do
+    if let some (ra, ce) ← wpRoIndHead? g.mvarId then pure (ra, ce)
+    else throwError "fcall_ind: goal is not a `wpRoInd` `(.callInd …)` call site"
+  unless callExpr.isAppOfArity ``LeanQbe.T.Expr.callInd 8 do
+    throwError "fcall_ind: head expression is not an indirect code-pointer call"
+  let parent := (← g.mvarId.getDecl).lctx
+  let Ψ := args[2]!
+  let hSpec ← g.mvarId.withContext do
+    match spec? with
+    | some h => pure h
+    | none =>
+      let fnPtr := FC.Head.reduceArgVal (mkConst ``LeanQbe.T.i64) (callExpr.getArg! 3)
+      resolveIndHyp Ψ fnPtr
+  let (gSpec, extraGoals, postHead) ← Elab.Tactic.Grind.liftGrindM <|
+    stepCallIndSite g.mvarId args callExpr hSpec (fun e => normC0Term e)
+  finishFcallGoal g parent gSpec extraGoals postHead using? pendingDecls? v2
+
+public def runGrindFcallImpl (h u : Option Term) (v2 : Bool)
+    (tbl : Bool := false) (ind : Bool := false) :
     GrindTacticM Unit := do
   let g ← Elab.Tactic.Grind.getMainGoal
   let spec? ← g.mvarId.withContext do h.mapM (FC.elabUsing ·)
   let using? ← g.mvarId.withContext do u.mapM (FC.elabUsing ·)
-  let res ← if tbl then runFcallTblGoalImpl g spec? using? (v2 := v2)
+  let res ← if ind then runFcallIndGoalImpl g spec? using? (v2 := v2)
+            else if tbl then runFcallTblGoalImpl g spec? using? (v2 := v2)
             else runFcallGoalImpl g spec? using? (v2 := v2)
   Elab.Tactic.Grind.replaceMainGoal res
 
-public def runTacFcallImpl (h u : Option Term) (v2 : Bool) (tbl : Bool := false) :
+public def runTacFcallImpl (h u : Option Term) (v2 : Bool)
+    (tbl : Bool := false) (ind : Bool := false) :
     TacticM Unit := do
   let g ← getMainGoal
   let decl ← g.getDecl
@@ -2471,7 +2321,8 @@ public def runTacFcallImpl (h u : Option Term) (v2 : Bool) (tbl : Bool := false)
   let using? ← g.withContext do u.mapM (FC.elabUsing ·)
   let p := some (decl.lctx, decl.localInstances, {})
   let residual ← FC.runIsolated g fun eg => do
-    let gs ← if tbl then runFcallTblGoalImpl { eg with mvarId := g } spec? using? p v2
+    let gs ← if ind then runFcallIndGoalImpl { eg with mvarId := g } spec? using? p v2
+             else if tbl then runFcallTblGoalImpl { eg with mvarId := g } spec? using? p v2
              else runFcallGoalImpl { eg with mvarId := g } spec? using? p v2
     return gs.map (·.mvarId)
   replaceMainGoal residual

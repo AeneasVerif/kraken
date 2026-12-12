@@ -235,6 +235,9 @@ def tflatToExpr (rs : List Ty) : TFlat rs → Lean.Expr
   | .roAddr sym k =>
     mkApp3 (Lean.mkConst ``LeanQbe.T.TFlat.roAddr) (listTyToExpr rs) (Lean.toExpr sym)
       (tflatToExpr rs k)
+  | .fnAddr sym k =>
+    mkApp3 (Lean.mkConst ``LeanQbe.T.TFlat.fnAddr) (listTyToExpr rs) (Lean.toExpr sym)
+      (tflatToExpr rs k)
   | .load t a k =>
     mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.load) (listTyToExpr rs) (tyToExpr t)
       (argKToExpr i64 a) (tflatToExpr rs k)
@@ -251,6 +254,10 @@ def tflatToExpr (rs : List Ty) : TFlat rs → Lean.Expr
     mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.callTable)
       #[listTyToExpr rs, tblE, listTyToExpr as, listTyToExpr bs,
         argKToExpr i32 idx, tupArgKToExpr as args, tflatToExpr rs k]
+  | .callInd fn (as := as) bs args k =>
+    mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.callInd)
+      #[listTyToExpr rs, argKToExpr i64 fn, listTyToExpr as, listTyToExpr bs,
+        tupArgKToExpr as args, tflatToExpr rs k]
   | .stackalloc size align ts body k =>
     mkApp6 (Lean.mkConst ``LeanQbe.T.TFlat.stackalloc) (listTyToExpr rs)
       (mkNatLit size) (mkNatLit align) (listTyToExpr ts)

@@ -157,7 +157,7 @@ def exprIpCount {rs : List Ty} : Expr VNat LNat rs → Nat → Nat → Nat × Na
   | .let_ (ts := ts) _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCount (k (Tup.levels ts nv)) (nv + ts.length) nl
     (nv1, nl1, d + 1)
-  | .roAddr _ k, nv, nl =>
+  | .roAddr _ k, nv, nl | .fnAddr _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCount (k nv) (nv + 1) nl
     (nv1, nl1, d + 1)
   | .load _ _ k, nv, nl =>
@@ -169,7 +169,7 @@ def exprIpCount {rs : List Ty} : Expr VNat LNat rs → Nat → Nat → Nat × Na
   | .call (bs := bs) _ _ k _, nv, nl =>
     let (nv1, nl1, d) := exprIpCount (k (Tup.levels bs nv)) (nv + bs.length) nl
     (nv1, nl1, d + 1)
-  | .callTable (bs := bs) _ _ _ k, nv, nl =>
+  | .callTable (bs := bs) _ _ _ k, nv, nl | .callInd (bs := bs) _ _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCount (k (Tup.levels bs nv)) (nv + bs.length) nl
     (nv1, nl1, d + 1)
   | .stackalloc _ _ (ts := ts) body k, nv, nl =>
@@ -210,7 +210,7 @@ def exprFreeOfVar {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
     Expr VNat LNat rs → Nat → Bool
   | .let_ (ts := ts) op k, nv =>
     !argsHaveVar op.args x && exprFreeOfVar h x (k (Tup.levels ts nv)) (nv + ts.length)
-  | .roAddr _ k, nv =>
+  | .roAddr _ k, nv | .fnAddr _ k, nv =>
     exprFreeOfVar h x (k nv) (nv + 1)
   | .load _ a k, nv =>
     !argHasVar a x && exprFreeOfVar h x (k nv) (nv + 1)
@@ -220,6 +220,9 @@ def exprFreeOfVar {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
     !argsHaveVar args x && exprFreeOfVar h x (k (Tup.levels bs nv)) (nv + bs.length)
   | .callTable (bs := bs) _ idx args k, nv =>
     !argHasVar idx x && !argsHaveVar args x &&
+      exprFreeOfVar h x (k (Tup.levels bs nv)) (nv + bs.length)
+  | .callInd (bs := bs) fn args k, nv =>
+    !argHasVar fn x && !argsHaveVar args x &&
       exprFreeOfVar h x (k (Tup.levels bs nv)) (nv + bs.length)
   | .stackalloc _ _ _ _, _ => false
   | .jnz c t e, nv =>
@@ -256,7 +259,7 @@ def exprFreeOfVarL {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
     Expr VNat LNat rs → Nat → Nat → Bool
   | .let_ (ts := ts) op k, nv, nl =>
     !argsHaveVar op.args x && exprFreeOfVarL h x (k (Tup.levels ts nv)) (nv + ts.length) nl
-  | .roAddr _ k, nv, nl =>
+  | .roAddr _ k, nv, nl | .fnAddr _ k, nv, nl =>
     exprFreeOfVarL h x (k nv) (nv + 1) nl
   | .load _ a k, nv, nl =>
     !argHasVar a x && exprFreeOfVarL h x (k nv) (nv + 1) nl
@@ -266,6 +269,9 @@ def exprFreeOfVarL {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
     !argsHaveVar args x && exprFreeOfVarL h x (k (Tup.levels bs nv)) (nv + bs.length) nl
   | .callTable (bs := bs) _ idx args k, nv, nl =>
     !argHasVar idx x && !argsHaveVar args x &&
+      exprFreeOfVarL h x (k (Tup.levels bs nv)) (nv + bs.length) nl
+  | .callInd (bs := bs) fn args k, nv, nl =>
+    !argHasVar fn x && !argsHaveVar args x &&
       exprFreeOfVarL h x (k (Tup.levels bs nv)) (nv + bs.length) nl
   | .stackalloc _ _ _ _, _, _ => false
   | .jnz c t e, nv, nl =>

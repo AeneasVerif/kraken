@@ -45,6 +45,9 @@ inductive Wf {rs : List Ty} : Ctx V₁ V₂ → Ctx L₁ L₂ → Expr V₁ L₁
   | roAddr {G D} (sym : Sym) {k₁ k₂} :
       (∀ (v₁ : V₁ i64) (v₂ : V₂ i64), Wf (⟨i64, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂)) →
       Wf G D (.roAddr sym k₁) (.roAddr sym k₂)
+  | fnAddr {G D} (sym : Sym) {k₁ k₂} :
+      (∀ (v₁ : V₁ i64) (v₂ : V₂ i64), Wf (⟨i64, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂)) →
+      Wf G D (.fnAddr sym k₁) (.fnAddr sym k₂)
   | load {G D} (t : Ty) {a₁ a₂ k₁ k₂} :
       ArgRel G i64 a₁ a₂ →
       (∀ (v₁ : V₁ t) (v₂ : V₂ t), Wf (⟨t, v₁, v₂⟩ :: G) D (k₁ v₁) (k₂ v₂)) →
@@ -65,6 +68,13 @@ inductive Wf {rs : List Ty} : Ctx V₁ V₂ → Ctx L₁ L₂ → Expr V₁ L₁
         Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)) →
       Wf G D (.callTable tbl (as := as) (bs := bs) idx₁ args₁ k₁)
         (.callTable tbl idx₂ args₂ k₂)
+  | callInd {G D} {as bs fn₁ fn₂ args₁ args₂ k₁ k₂} :
+      ArgRel G i64 fn₁ fn₂ →
+      TRel (ArgRel G) args₁ args₂ →
+      (∀ (xs₁ : Tup V₁ bs) (xs₂ : Tup V₂ bs),
+        Wf (Tup.zip xs₁ xs₂ ++ G) D (k₁ xs₁) (k₂ xs₂)) →
+      Wf G D (.callInd (as := as) (bs := bs) fn₁ args₁ k₁)
+        (.callInd fn₂ args₂ k₂)
   | stackalloc {G D} (size align : Nat) {ts body₁ body₂ k₁ k₂} :
       (∀ (p₁ : V₁ i64) (p₂ : V₂ i64) (d₁ : L₁ ts) (d₂ : L₂ ts),
         Wf (⟨i64, p₁, p₂⟩ :: G) [⟨ts, d₁, d₂⟩] (body₁ p₁ d₁) (body₂ p₂ d₂)) →
@@ -138,10 +148,12 @@ scoped macro "t_wf_tac" : tactic =>
         | (focus (simp [Tup.zip, *]; done))
         | refine Wf.let_ ?_ ?_
         | refine Wf.roAddr _ ?_
+        | refine Wf.fnAddr _ ?_
         | refine Wf.load _ ?_ ?_
         | refine Wf.store ?_ ?_ ?_
         | refine Wf.call _ ?_ ?_
         | refine Wf.callTable _ ?_ ?_ ?_
+        | refine Wf.callInd ?_ ?_ ?_
         | refine Wf.stackalloc _ _ ?_ ?_
         | refine Wf.jnz ?_ ?_ ?_
         | refine Wf.jump (by simp [Tup.zip, *]) ?_

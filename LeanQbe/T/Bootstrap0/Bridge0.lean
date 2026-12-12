@@ -140,6 +140,8 @@ def tflatToTFlat0 (tbl : List (Sym × Sym0)) {rs : List Ty} :
     opToTFlat0 op.code op.args k0
   | .roAddr sym _ =>
     .error s!"ofTFlatModule: roAddr '{sym}' is not supported in Stage A leanqbe0"
+  | .fnAddr sym _ =>
+    .error s!"ofTFlatModule: fnAddr '{sym}' is not supported in Stage A leanqbe0"
   | .stackalloc .. =>
     .error "ofTFlatModule: stackalloc is not supported in Stage A leanqbe0"
   | .load t a k => do
@@ -163,6 +165,8 @@ def tflatToTFlat0 (tbl : List (Sym × Sym0)) {rs : List Ty} :
     .ok (.call fid as0 bs0 args0 k0)
   | .callTable ct _ _ _ _ =>
     .error s!"ofTFlatModule: callTable '{ct.name}' is not supported in Stage A leanqbe0"
+  | .callInd .. =>
+    .error "ofTFlatModule: callInd is not supported in Stage A leanqbe0"
   | .jnz c t e => do
     let c0 ← argToArg0 .bool c
     let t0 ← tflatToTFlat0 tbl t

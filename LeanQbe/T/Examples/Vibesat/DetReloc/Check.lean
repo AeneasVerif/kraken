@@ -62,6 +62,47 @@ theorem vibesatHostNew_relocChecked :
 
 /-! ## Soundness-Preserving `sigs` Monotonicity & Composed `CalleeRelocChecked` -/
 
+private theorem inferCallTableRetKinds_sigs_mono {sigs₁ sigs₂ : SigLookup}
+    {keep : Sym → Bool} (hmono : ∀ g sig, keep g = true → sigs₁ g = some sig → sigs₂ g = some sig)
+    (bs : List Ty) :
+    ∀ {tgts : List Sym} {rks : List RKind},
+      tgts.all keep = true →
+      inferCallTableRetKinds sigs₁ bs tgts = some rks →
+      inferCallTableRetKinds sigs₂ bs tgts = some rks
+  | [], _, _, h => h
+  | [f], _, hall, h => by
+    simp only [List.all_cons, List.all_nil, Bool.and_true] at hall
+    dsimp only [inferCallTableRetKinds] at h ⊢
+    cases hsig : sigs₁ f with
+    | none => rw [hsig] at h; cases h
+    | some sig => rw [hsig] at h; rw [hmono f sig hall hsig]; exact h
+  | f :: g :: rest, _, hall, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at hall
+    dsimp only [inferCallTableRetKinds] at h ⊢
+    cases hsig : sigs₁ f with
+    | none => rw [hsig] at h; cases h
+    | some sig =>
+      rw [hsig] at h
+      cases hr : inferCallTableRetKinds sigs₁ bs (g :: rest) with
+      | none => rw [hr] at h; cases h
+      | some rks =>
+        rw [hr] at h
+        rw [hmono f sig hall.1 hsig,
+          inferCallTableRetKinds_sigs_mono hmono bs (by simp [hall.2]) hr]
+        exact h
+
+private theorem checkCallTableTarget_sigs_mono {cfg : RelocCfg} {sigs₁ sigs₂ : SigLookup}
+    {keep : Sym → Bool} (hmono : ∀ g sig, keep g = true → sigs₁ g = some sig → sigs₂ g = some sig)
+    {nv : Nat} {env : Trie VarInfo} {as : List Ty} {bs : List Ty}
+    {args : Tup (Arg K) as} {retKs : List RKind} {f : Sym}
+    (hk : keep f = true)
+    (h : checkCallTableTarget cfg sigs₁ nv env bs args retKs f = true) :
+    checkCallTableTarget cfg sigs₂ nv env bs args retKs f = true := by
+  dsimp only [checkCallTableTarget] at h ⊢
+  cases hsig : sigs₁ f with
+  | none => rw [hsig] at h; cases h
+  | some sig => rw [hsig] at h; rw [hmono f sig hk hsig]; exact h
+
 mutual
 private theorem relocCheckFlatAux_sigs_mono {cfg : RelocCfg} {sigs₁ sigs₂ : SigLookup}
     (hmono : ∀ g sig, sigs₁ g = some sig → sigs₂ g = some sig)
@@ -80,6 +121,8 @@ private theorem relocCheckFlatAux_sigs_mono {cfg : RelocCfg} {sigs₁ sigs₂ : 
       split at h
       · next hl => simp only [hl, ↓reduceIte]; exact relocCheckFlatAux_sigs_mono hmono k h
       · cases h
+  | .roAddr _ _, h => by cases h
+  | .fnAddr _ _, h => by cases h
   | .load t a k, h => by
     dsimp only [relocCheckFlatAux] at h ⊢
     cases hai : argInfo nv env i64 a with
@@ -113,7 +156,7 @@ private theorem relocCheckFlatAux_sigs_mono {cfg : RelocCfg} {sigs₁ sigs₂ : 
           cases hst : checkStoreAddr cfg t vi.kind ai.kind with
           | none => rw [hst] at h; cases h
           | some _ => rw [hst] at h; exact relocCheckFlatAux_sigs_mono hmono k h
-  | .call f (as := _) (bs := _) _ k, h => by
+  | .call f (as := _) (bs := _) _ k _, h => by
     dsimp only [relocCheckFlatAux] at h ⊢
     cases hsig : sigs₁ f with
     | none => rw [hsig] at h; cases h
@@ -123,6 +166,49 @@ private theorem relocCheckFlatAux_sigs_mono {cfg : RelocCfg} {sigs₁ sigs₂ : 
       split at h
       · next hc => simp only [hc, ↓reduceIte]; exact relocCheckFlatAux_sigs_mono hmono k h
       · cases h
+  | .callTable tbl bs idx args k, h => by
+    dsimp only [relocCheckFlatAux] at h ⊢
+    cases hii : argInfo nv env i32 idx with
+    | none => simp [hii] at h
+    | some ii =>
+      simp only [hii] at h ⊢
+      split at h
+      · next hsc =>
+        simp only [hsc, ↓reduceIte]
+        have hmono' : ∀ g sig, (fun _ => true) g = true →
+            sigs₁ g = some sig → sigs₂ g = some sig :=
+          fun g sig _ hg => hmono g sig hg
+        cases hrk : inferCallTableRetKinds sigs₁ bs tbl.targets with
+        | none => rw [hrk] at h; cases h
+        | some retKs =>
+          rw [hrk] at h
+          rw [inferCallTableRetKinds_sigs_mono hmono' bs (by simp) hrk]
+          dsimp only at h ⊢
+          split at h
+          · next hcond =>
+            simp only [Bool.and_eq_true, List.all_eq_true] at hcond
+            have hcond2 : (retKs.length == bs.length &&
+                tbl.targets.all (checkCallTableTarget cfg sigs₂ nv env bs args retKs)) = true := by
+              simp only [Bool.and_eq_true, List.all_eq_true]
+              exact ⟨hcond.1, fun f hf =>
+                checkCallTableTarget_sigs_mono hmono' rfl (hcond.2 f hf)⟩
+            simp only [hcond2, ↓reduceIte]
+            exact relocCheckFlatAux_sigs_mono hmono k h
+          · cases h
+      · cases h
+  | .callInd fn _ _ k, h => by
+    dsimp only [relocCheckFlatAux] at h ⊢
+    cases hfi : argInfo nv env i64 fn with
+    | none => simp [hfi] at h
+    | some fi =>
+      simp only [hfi] at h ⊢
+      cases fi with | mk fk _ _ _ =>
+      cases fk <;> try cases h
+      dsimp only at h ⊢
+      split at h
+      · next hc => simp only [hc, ↓reduceIte]; exact relocCheckFlatAux_sigs_mono hmono k h
+      · cases h
+  | .stackalloc _ _ _ _ _, h => by cases h
   | .jnz _ t e, h => by
     dsimp only [relocCheckFlatAux] at h ⊢
     cases hci : argInfo _ _ _ _ with
@@ -137,12 +223,12 @@ private theorem relocCheckFlatAux_sigs_mono {cfg : RelocCfg} {sigs₁ sigs₂ : 
           rw [hkb] at h
           cases b with
           | false =>
-            dsimp only at h ⊢
+            simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
             split at h
             · next hd => simp only [hd, ↓reduceIte]; exact relocCheckFlatAux_sigs_mono hmono e h
             · cases h
           | true =>
-            dsimp only at h ⊢
+            simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
             split at h
             · next hd => simp only [hd, ↓reduceIte]; exact relocCheckFlatAux_sigs_mono hmono t h
             · cases h
@@ -312,6 +398,8 @@ private theorem relocCheckFlatAux_sigs_mono_pred {cfg : RelocCfg} {sigs₁ sigs�
         simp only [hl, ↓reduceIte]
         exact relocCheckFlatAux_sigs_mono_pred hmono k hn h
       · cases h
+  | .roAddr _ _, _, h => by cases h
+  | .fnAddr _ _, _, h => by cases h
   | .load t a k, hn, h => by
     dsimp only [relocCheckFlatAux] at h ⊢
     cases hai : argInfo nv env i64 a with
@@ -345,7 +433,7 @@ private theorem relocCheckFlatAux_sigs_mono_pred {cfg : RelocCfg} {sigs₁ sigs�
           cases hst : checkStoreAddr cfg t vi.kind ai.kind with
           | none => rw [hst] at h; cases h
           | some _ => rw [hst] at h; exact relocCheckFlatAux_sigs_mono_pred hmono k hn h
-  | .call f (as := _) (bs := _) _ k, hn, h => by
+  | .call f (as := _) (bs := _) _ k _, hn, h => by
     simp only [tflatCallsPred, Bool.and_eq_true] at hn
     dsimp only [relocCheckFlatAux] at h ⊢
     cases hsig : sigs₁ f with
@@ -358,6 +446,50 @@ private theorem relocCheckFlatAux_sigs_mono_pred {cfg : RelocCfg} {sigs₁ sigs�
         simp only [hc, ↓reduceIte]
         exact relocCheckFlatAux_sigs_mono_pred hmono k hn.2 h
       · cases h
+  | .callTable tbl bs idx args k, hn, h => by
+    simp only [tflatCallsPred, Bool.and_eq_true] at hn
+    dsimp only [relocCheckFlatAux] at h ⊢
+    cases hii : argInfo nv env i32 idx with
+    | none => simp [hii] at h
+    | some ii =>
+      simp only [hii] at h ⊢
+      split at h
+      · next hsc =>
+        simp only [hsc, ↓reduceIte]
+        cases hrk : inferCallTableRetKinds sigs₁ bs tbl.targets with
+        | none => rw [hrk] at h; cases h
+        | some retKs =>
+          rw [hrk] at h
+          rw [inferCallTableRetKinds_sigs_mono hmono bs hn.1 hrk]
+          dsimp only at h ⊢
+          split at h
+          · next hcond =>
+            simp only [Bool.and_eq_true, List.all_eq_true] at hcond
+            have hcond2 : (retKs.length == bs.length &&
+                tbl.targets.all (checkCallTableTarget cfg sigs₂ nv env bs args retKs)) = true := by
+              simp only [Bool.and_eq_true, List.all_eq_true]
+              exact ⟨hcond.1, fun f hf => checkCallTableTarget_sigs_mono hmono
+                (List.all_eq_true.mp hn.1 f hf) (hcond.2 f hf)⟩
+            simp only [hcond2, ↓reduceIte]
+            exact relocCheckFlatAux_sigs_mono_pred hmono k hn.2 h
+          · cases h
+      · cases h
+  | .callInd fn _ _ k, hn, h => by
+    dsimp only [tflatCallsPred] at hn
+    dsimp only [relocCheckFlatAux] at h ⊢
+    cases hfi : argInfo nv env i64 fn with
+    | none => simp [hfi] at h
+    | some fi =>
+      simp only [hfi] at h ⊢
+      cases fi with | mk fk _ _ _ =>
+      cases fk <;> try cases h
+      dsimp only at h ⊢
+      split at h
+      · next hc =>
+        simp only [hc, ↓reduceIte]
+        exact relocCheckFlatAux_sigs_mono_pred hmono k hn h
+      · cases h
+  | .stackalloc _ _ _ _ _, _, h => by cases h
   | .jnz _ t e, hn, h => by
     simp only [tflatCallsPred, Bool.and_eq_true] at hn
     dsimp only [relocCheckFlatAux] at h ⊢
@@ -373,14 +505,14 @@ private theorem relocCheckFlatAux_sigs_mono_pred {cfg : RelocCfg} {sigs₁ sigs�
           rw [hkb] at h
           cases b with
           | false =>
-            dsimp only at h ⊢
+            simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
             split at h
             · next hd =>
               simp only [hd, ↓reduceIte]
               exact relocCheckFlatAux_sigs_mono_pred hmono e hn.2 h
             · cases h
           | true =>
-            dsimp only at h ⊢
+            simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
             split at h
             · next hd =>
               simp only [hd, ↓reduceIte]

@@ -288,11 +288,13 @@ mutual
 def checkPubTFlat (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : List Ty} :
     TFlat rs → PubPlan → Bool
   | .let_ op k, plan => checkPubTFlat (stepLetPub pubEnv op) blkPub k plan.seqK
-  | .roAddr _ k, plan => checkPubTFlat (true :: pubEnv) blkPub k plan.seqK
+  | .roAddr _ k, plan | .fnAddr _ k, plan => checkPubTFlat (true :: pubEnv) blkPub k plan.seqK
   | .load _ a k, plan => checkPubTFlat (false :: markArgPublic pubEnv a) blkPub k plan.seqK
   | .store _ a k, plan => checkPubTFlat (markArgPublic pubEnv a) blkPub k plan.seqK
   | .call _ bs _ k _, plan | .callTable _ bs _ _ k, plan =>
     checkPubTFlat (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK
+  | .callInd fn bs _ k, plan =>
+    checkPubTFlat (pushRepeatedBool bs false (markArgPublic pubEnv fn)) blkPub k plan.seqK
   | .stackalloc _ _ ts body k, plan =>
     checkPubTFlat (false :: pubEnv) [[]] body plan.branchT &&
       checkPubTFlat (pushRepeatedBool ts false pubEnv) blkPub k plan.branchE
@@ -348,13 +350,16 @@ def refineMasksTFlat (pubEnv : List Bool) (blkPub : List (List Bool))
     (depth numBlocks : Nat) (curMasks : List (List Bool)) {rs : List Ty} :
     TFlat rs → List (List Bool)
   | .let_ op k => refineMasksTFlat (stepLetPub pubEnv op) blkPub depth numBlocks curMasks k
-  | .roAddr _ k => refineMasksTFlat (true :: pubEnv) blkPub depth numBlocks curMasks k
+  | .roAddr _ k | .fnAddr _ k => refineMasksTFlat (true :: pubEnv) blkPub depth numBlocks curMasks k
   | .load _ a k =>
     refineMasksTFlat (false :: markArgPublic pubEnv a) blkPub depth numBlocks curMasks k
   | .store _ a k =>
     refineMasksTFlat (markArgPublic pubEnv a) blkPub depth numBlocks curMasks k
   | .call _ bs _ k _ | .callTable _ bs _ _ k =>
     refineMasksTFlat (pushRepeatedBool bs false pubEnv) blkPub depth numBlocks curMasks k
+  | .callInd fn bs _ k =>
+    refineMasksTFlat (pushRepeatedBool bs false (markArgPublic pubEnv fn))
+      blkPub depth numBlocks curMasks k
   | .stackalloc _ _ ts _ k =>
     refineMasksTFlat (pushRepeatedBool ts false pubEnv) blkPub depth numBlocks curMasks k
   | .jnz c t e =>
@@ -409,11 +414,13 @@ mutual
 def inferPublicPlanAux (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : List Ty} :
     TFlat rs → PubPlan
   | .let_ op k => .seq (inferPublicPlanAux (stepLetPub pubEnv op) blkPub k)
-  | .roAddr _ k => .seq (inferPublicPlanAux (true :: pubEnv) blkPub k)
+  | .roAddr _ k | .fnAddr _ k => .seq (inferPublicPlanAux (true :: pubEnv) blkPub k)
   | .load _ a k => .seq (inferPublicPlanAux (false :: markArgPublic pubEnv a) blkPub k)
   | .store _ a k => .seq (inferPublicPlanAux (markArgPublic pubEnv a) blkPub k)
   | .call _ bs _ k _ | .callTable _ bs _ _ k =>
     .seq (inferPublicPlanAux (pushRepeatedBool bs false pubEnv) blkPub k)
+  | .callInd fn bs _ k =>
+    .seq (inferPublicPlanAux (pushRepeatedBool bs false (markArgPublic pubEnv fn)) blkPub k)
   | .stackalloc _ _ ts body k =>
     .branch (inferPublicPlanAux (false :: pubEnv) [[]] body)
       (inferPublicPlanAux (pushRepeatedBool ts false pubEnv) blkPub k)
@@ -457,11 +464,13 @@ def inferPublicPlan (as : List Ty) {rs : List Ty} (tf : TFlat rs) : PubPlan :=
 def publicReturnMaskAux (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : List Ty} :
     TFlat rs → PubPlan → Option (List Bool)
   | .let_ op k, plan => publicReturnMaskAux (stepLetPub pubEnv op) blkPub k plan.seqK
-  | .roAddr _ k, plan => publicReturnMaskAux (true :: pubEnv) blkPub k plan.seqK
+  | .roAddr _ k, plan | .fnAddr _ k, plan => publicReturnMaskAux (true :: pubEnv) blkPub k plan.seqK
   | .load _ a k, plan => publicReturnMaskAux (false :: markArgPublic pubEnv a) blkPub k plan.seqK
   | .store _ a k, plan => publicReturnMaskAux (markArgPublic pubEnv a) blkPub k plan.seqK
   | .call _ bs _ k _, plan | .callTable _ bs _ _ k, plan =>
     publicReturnMaskAux (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK
+  | .callInd fn bs _ k, plan =>
+    publicReturnMaskAux (pushRepeatedBool bs false (markArgPublic pubEnv fn)) blkPub k plan.seqK
   | .stackalloc _ _ ts body k, plan =>
     match publicReturnMaskAux (false :: pubEnv) [[]] body plan.branchT,
           publicReturnMaskAux (pushRepeatedBool ts false pubEnv) blkPub k plan.branchE with
@@ -927,8 +936,8 @@ def buildGroupJs₁ {rs : List Ty}
 
 mutual
 def nodeCountTFlat {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
     nodeCountTFlat k + 1
   | .stackalloc _ _ _ body k => nodeCountTFlat body + nodeCountTFlat k + 1
   | .jnz _ t e => nodeCountTFlat t + nodeCountTFlat e + 1
@@ -952,7 +961,7 @@ mutual
 def noVarRangeTFlat (d count : Nat) {rs : List Ty} : TFlat rs → Bool
   | .let_ (ts := ts) op k =>
     noVarRangeArgs d count op.args && noVarRangeTFlat (d + ts.length) count k
-  | .roAddr _ k => noVarRangeTFlat (d + 1) count k
+  | .roAddr _ k | .fnAddr _ k => noVarRangeTFlat (d + 1) count k
   | .load _ a k => noVarRangeArg d count a && noVarRangeTFlat (d + 1) count k
   | .store v a k =>
     noVarRangeArg d count v && noVarRangeArg d count a && noVarRangeTFlat d count k
@@ -960,6 +969,9 @@ def noVarRangeTFlat (d count : Nat) {rs : List Ty} : TFlat rs → Bool
     noVarRangeArgs d count args && noVarRangeTFlat (d + bs.length) count k
   | .callTable _ bs idx args k =>
     noVarRangeArg d count idx && noVarRangeArgs d count args &&
+      noVarRangeTFlat (d + bs.length) count k
+  | .callInd fn bs args k =>
+    noVarRangeArg d count fn && noVarRangeArgs d count args &&
       noVarRangeTFlat (d + bs.length) count k
   | .stackalloc _ _ ts body k =>
     noVarRangeTFlat (d + 1) count body && noVarRangeTFlat (d + ts.length) count k
@@ -991,6 +1003,7 @@ def collapseTFlat (d count : Nat) {rs : List Ty} : TFlat rs → TFlat rs
   | .let_ (ts := ts) ⟨code, args⟩ k =>
     .let_ ⟨code, collapseArgs d count args⟩ (collapseTFlat (d + ts.length) count k)
   | .roAddr sym k => .roAddr sym (collapseTFlat (d + 1) count k)
+  | .fnAddr sym k => .fnAddr sym (collapseTFlat (d + 1) count k)
   | .load t a k => .load t (collapseArg d count a) (collapseTFlat (d + 1) count k)
   | .store v a k =>
     .store (collapseArg d count v) (collapseArg d count a) (collapseTFlat d count k)
@@ -998,6 +1011,9 @@ def collapseTFlat (d count : Nat) {rs : List Ty} : TFlat rs → TFlat rs
     .call f bs (hint := h) (collapseArgs d count args) (collapseTFlat (d + bs.length) count k)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs (collapseArg d count idx) (collapseArgs d count args)
+      (collapseTFlat (d + bs.length) count k)
+  | .callInd fn bs args k =>
+    .callInd (collapseArg d count fn) bs (collapseArgs d count args)
       (collapseTFlat (d + bs.length) count k)
   | .stackalloc sz al ts body k =>
     .stackalloc sz al ts (collapseTFlat (d + 1) count body)
@@ -1124,11 +1140,14 @@ theorem checkPubTFlat_leaf_of_allNil {rs : List Ty} (pubEnv : List Bool)
     (blkPub : List (List Bool)) (hblk : ∀ j, (listGet? blkPub j).getD [] = []) :
     (tf : TFlat rs) → checkPubTFlat pubEnv blkPub tf .leaf = true
   | .let_ op k => checkPubTFlat_leaf_of_allNil (stepLetPub pubEnv op) blkPub hblk k
-  | .roAddr _ k => checkPubTFlat_leaf_of_allNil (true :: pubEnv) blkPub hblk k
+  | .roAddr _ k | .fnAddr _ k => checkPubTFlat_leaf_of_allNil (true :: pubEnv) blkPub hblk k
   | .load _ a k => checkPubTFlat_leaf_of_allNil (false :: markArgPublic pubEnv a) blkPub hblk k
   | .store _ a k => checkPubTFlat_leaf_of_allNil (markArgPublic pubEnv a) blkPub hblk k
   | .call _ bs _ k _ | .callTable _ bs _ _ k =>
     checkPubTFlat_leaf_of_allNil (pushRepeatedBool bs false pubEnv) blkPub hblk k
+  | .callInd fn bs _ k =>
+    checkPubTFlat_leaf_of_allNil (pushRepeatedBool bs false (markArgPublic pubEnv fn))
+      blkPub hblk k
   | .stackalloc _ _ ts body k => by
     dsimp only [checkPubTFlat, PubPlan.branchT, PubPlan.branchE]
     have hnil : ∀ j, (listGet? ([[]] : List (List Bool)) j).getD [] = [] := by
@@ -1173,13 +1192,16 @@ theorem inferPublicPlanAux_valid_of_allNil {rs : List Ty} (pubEnv : List Bool)
     (blkPub : List (List Bool)) (hblk : ∀ j, (listGet? blkPub j).getD [] = []) :
     (tf : TFlat rs) → checkPubTFlat pubEnv blkPub tf (inferPublicPlanAux pubEnv blkPub tf) = true
   | .let_ op k => inferPublicPlanAux_valid_of_allNil (stepLetPub pubEnv op) blkPub hblk k
-  | .roAddr _ k => inferPublicPlanAux_valid_of_allNil (true :: pubEnv) blkPub hblk k
+  | .roAddr _ k | .fnAddr _ k => inferPublicPlanAux_valid_of_allNil (true :: pubEnv) blkPub hblk k
   | .load _ a k =>
     inferPublicPlanAux_valid_of_allNil (false :: markArgPublic pubEnv a) blkPub hblk k
   | .store _ a k =>
     inferPublicPlanAux_valid_of_allNil (markArgPublic pubEnv a) blkPub hblk k
   | .call _ bs _ k _ | .callTable _ bs _ _ k =>
     inferPublicPlanAux_valid_of_allNil (pushRepeatedBool bs false pubEnv) blkPub hblk k
+  | .callInd fn bs _ k =>
+    inferPublicPlanAux_valid_of_allNil (pushRepeatedBool bs false (markArgPublic pubEnv fn))
+      blkPub hblk k
   | .stackalloc _ _ ts body k => by
     dsimp only [inferPublicPlanAux, checkPubTFlat, PubPlan.branchT, PubPlan.branchE]
     have hnil : ∀ j, (listGet? ([[]] : List (List Bool)) j).getD [] = [] := by
@@ -1216,13 +1238,9 @@ theorem inferPublicPlan_valid (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
 /-! ## `EnvMatchesPub` Lookup & Step-Preservation Lemmas -/
 
 theorem castTy_eq_some {V : Ty → Type} {t₁ t₂ : Ty} {v₁ : V t₁} {v₂ : V t₂}
-    (h : castTy t₁ t₂ v₁ = some v₂) :
-    ∃ heq : t₁ = t₂, heq ▸ v₁ = v₂ := by
+    (h : castTy t₁ t₂ v₁ = some v₂) : ∃ heq : t₁ = t₂, heq ▸ v₁ = v₂ := by
   cases t₁ with
-  | bool =>
-    cases t₂ with
-    | bool => cases h; exact ⟨rfl, rfl⟩
-    | _ => nomatch h
+  | bool => cases t₂ with | bool => cases h; exact ⟨rfl, rfl⟩ | _ => nomatch h
   | bits m =>
     cases t₂ with
     | bits n =>
@@ -1248,10 +1266,7 @@ theorem castTy_eq_some {V : Ty → Type} {t₁ t₂ : Ty} {v₁ : V t₁} {v₂ 
       · rename_i ha
         cases h2 : tyDecEq b₁ b₂ <;> rw [h2] at h
         · nomatch h
-        · rename_i hb
-          subst ha; subst hb
-          cases h
-          exact ⟨rfl, rfl⟩
+        · rename_i hb; subst ha; subst hb; cases h; exact ⟨rfl, rfl⟩
     | _ => nomatch h
 
 theorem EnvMatchesPub.lookup_eq {pubEnv : List Bool} {pv : PubValEnv}
@@ -1260,14 +1275,8 @@ theorem EnvMatchesPub.lookup_eq {pubEnv : List Bool} {pv : PubValEnv}
     ∃ e, listGet? pv idx = some (some e) ∧ listGet? vs idx = some e := by
   induction hm generalizing idx with
   | nil => nomatch hpub
-  | consTrue _ ih =>
-    cases idx with
-    | zero => exact ⟨_, rfl, rfl⟩
-    | succ idx => exact ih hpub
-  | consFalse _ ih =>
-    cases idx with
-    | zero => nomatch hpub
-    | succ idx => exact ih hpub
+  | consTrue _ ih => cases idx with | zero => exact ⟨_, rfl, rfl⟩ | succ idx => exact ih hpub
+  | consFalse _ ih => cases idx with | zero => nomatch hpub | succ idx => exact ih hpub
 
 /-- **Operand-level public evaluation soundness**: whenever `EnvMatchesPub pubEnv pv vs` holds and
 `isPublicArg pubEnv a = true`, `evalPubArg pv a` recovers the exact runtime value `a'.val` from
@@ -1611,12 +1620,8 @@ theorem TraceRecon.unique {prof : DoitProfile} {rs : List Ty}
       cases hstep₁.symm.trans hstep₂
       cases ih hsub₂
       rfl
-  | load _ ih =>
-    cases h₂ with
-    | load hsub₂ => exact ih hsub₂
-  | store _ ih =>
-    cases h₂ with
-    | store hsub₂ => exact ih hsub₂
+  | load _ ih => cases h₂ with | load hsub₂ => exact ih hsub₂
+  | store _ ih => cases h₂ with | store hsub₂ => exact ih hsub₂
   | callRet hsp₁ _ ih =>
     cases h₂ with
     | callRet hsp₂ hsub₂ => cases hsp₁.symm.trans hsp₂; exact ih hsub₂
@@ -1633,30 +1638,15 @@ theorem TraceRecon.unique {prof : DoitProfile} {rs : List Ty}
     cases h₂ with
     | callTableRet hsp₂ _ => rw [hsp₁] at hsp₂; nomatch hsp₂
     | callTableExit _ => rfl
-  | stackalloc _ ih =>
-    cases h₂ with
-    | stackalloc hsub₂ => exact ih hsub₂
-  | jnzTrue _ ih =>
-    cases h₂ with
-    | jnzTrue hsub₂ => exact ih hsub₂
-  | jnzFalse _ ih =>
-    cases h₂ with
-    | jnzFalse hsub₂ => exact ih hsub₂
+  | stackalloc _ ih => cases h₂ with | stackalloc hsub₂ => exact ih hsub₂
+  | jnzTrue _ ih => cases h₂ with | jnzTrue hsub₂ => exact ih hsub₂
+  | jnzFalse _ ih => cases h₂ with | jnzFalse hsub₂ => exact ih hsub₂
   | jump hres₁ _ ih =>
     cases h₂ with
-    | jump hres₂ hsub₂ =>
-      cases hres₁.symm.trans hres₂
-      cases ih hsub₂
-      rfl
-  | ret =>
-    cases h₂ with
-    | ret => rfl
-  | exit =>
-    cases h₂ with
-    | exit => rfl
-  | group _ ih =>
-    cases h₂ with
-    | group hsub₂ => exact ih hsub₂
+    | jump hres₂ hsub₂ => cases hres₁.symm.trans hres₂; cases ih hsub₂; rfl
+  | ret => cases h₂ with | ret => rfl
+  | exit => cases h₂ with | exit => rfl
+  | group _ ih => cases h₂ with | group hsub₂ => exact ih hsub₂
 
 theorem reconstructPublic_spec {prof : DoitProfile} {as rs : List Ty}
     (f : Func as rs) {Δ_src : LeakTrace} {out : ReconOut}
@@ -2118,7 +2108,12 @@ private theorem wpCt_traceRecon_of_denote (prof : DoitProfile)
         · intro g cs ys Δ_rem out htr
           rw [List.append_assoc]
           exact hX g cs ys _ ⟨bound ++ out.ssaLog, out.retVals⟩ (.let_ (hstep Δ_rem) htr)
-  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hw => hw
+  | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hw
+  | .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hw => hw
+  | .callInd fn _ args _, _, _, _, _, _, vs, _, _, _, _, _, _, _, _, _, _, _, _, hw => by
+    dsimp only [denote] at hw
+    cases hf : denoteArg vs fn <;> cases ha : denoteArgs vs args <;>
+      simp only [hf, ha] at hw <;> exact False.elim hw
   | .load t a k, plan, pubEnv, blkPub, hchk, hopt, vs, pv, hm, benv, ls₁, ls₂, hls,
       Q₀, X₀, m, tr_src, hQ, hX, hw => by
     dsimp only [denote] at hw ⊢

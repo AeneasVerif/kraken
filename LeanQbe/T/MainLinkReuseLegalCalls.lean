@@ -1611,6 +1611,9 @@ public theorem legalExpr_callsOk (target : LegalTarget) {allowed : List SigEntry
     · dsimp only [Expr.callsOk]
       exact ih _ () hc
     · trivial
+  | fnAddr _ _ _ =>
+    intro _
+    trivial
   | load t _ _ ih =>
     intro hc
     dsimp only [legalExpr]
@@ -1628,6 +1631,9 @@ public theorem legalExpr_callsOk (target : LegalTarget) {allowed : List SigEntry
     dsimp only [legalExpr, Expr.callsOk]
     exact ⟨List.mem_map.mpr ⟨(f, _, _), hmem, rfl⟩, ih _ (Tup.units _) hc⟩
   | callTable _ _ _ _ _ =>
+    intro _
+    trivial
+  | callInd _ _ _ _ =>
     intro _
     trivial
   | stackalloc _ _ _ _ ihb ihk =>

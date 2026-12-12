@@ -101,6 +101,9 @@ partial def spliceTFlat (rsE : Lean.Expr) {rs : List Ty} : TFlat rs → Except S
   | .roAddr sym k => do
     let kE ← spliceTFlat rsE k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.roAddr) #[rsE, mkStrLit sym, kE]
+  | .fnAddr sym k => do
+    let kE ← spliceTFlat rsE k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.fnAddr) #[rsE, mkStrLit sym, kE]
   | .load t a k => do
     let tE := tyExpr0 t
     let aE := spliceArgK i64TyExpr a
@@ -134,6 +137,14 @@ partial def spliceTFlat (rsE : Lean.Expr) {rs : List Ty} : TFlat rs → Except S
     let kE ← spliceTFlat rsE k
     pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.callTable)
       #[rsE, tblE, asE, bsE, idxE, argsE, kE]
+  | .callInd fn (as := as) bs args k => do
+    let asE := listLit tyConst (as.map tyExpr0)
+    let bsE := listLit tyConst (bs.map tyExpr0)
+    let fnE := spliceArgK i64TyExpr fn
+    let argsE := spliceTupArgK as args
+    let kE ← spliceTFlat rsE k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.callInd)
+      #[rsE, fnE, asE, bsE, argsE, kE]
   | .stackalloc size align ts body k => do
     let tsE := listLit tyConst (ts.map tyExpr0)
     let bodyE ← spliceTFlat rsE body
@@ -187,7 +198,8 @@ def spliceTFlatFn (tf : Frontend.C0.TFlatFn) : Except String Lean.Expr := do
 mutual
 /-- Collect direct call targets from `TFlat`. -/
 partial def collectCallsTFlat {rs : List Ty} : TFlat rs → List String
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => collectCallsTFlat k
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
+  | .callInd _ _ _ k => collectCallsTFlat k
   | .call f _ _ k _ => f :: collectCallsTFlat k
   | .callTable tbl _ _ _ k => tbl.targets ++ collectCallsTFlat k
   | .stackalloc _ _ _ body k => collectCallsTFlat body ++ collectCallsTFlat k

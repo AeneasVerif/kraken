@@ -146,6 +146,9 @@ variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
 @[t_step_simp] theorem wp_roAddr (sym : Sym) (k : Val i64 → Expr Val Cont rs) :
     wp Γ Q X (.roAddr sym k) m = False := rfl
 
+@[t_step_simp] theorem wp_fnAddr (sym : Sym) (k : Val i64 → Expr Val Cont rs) :
+    wp Γ Q X (.fnAddr sym k) m = False := rfl
+
 @[t_step_simp] theorem wp_load (t : Ty) (a : Arg Val i64) (k : Val t → Expr Val Cont rs) :
     wp Γ Q X (.load t a k) m = (∃ v, loadVal m t a.val = some v ∧ wp Γ Q X (k v) m) := rfl
 
@@ -204,6 +207,9 @@ variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m :
 @[t_step_simp] theorem wpRo_roAddr (sym : Sym) (k : Val i64 → Expr Val Cont rs) :
     wpRo ro Γ Q X (.roAddr sym k) m =
       (∃ p, ro.addr sym = some p ∧ wpRo ro Γ Q X (k p) m) := rfl
+
+@[t_step_simp] theorem wpRo_fnAddr (sym : Sym) (k : Val i64 → Expr Val Cont rs) :
+    wpRo ro Γ Q X (.fnAddr sym k) m = False := rfl
 
 @[t_step_simp] theorem wpRo_load (t : Ty) (a : Arg Val i64) (k : Val t → Expr Val Cont rs) :
     wpRo ro Γ Q X (.load t a k) m =
@@ -702,6 +708,10 @@ variable {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     denote V L (.roAddr sym k) vs ls =
       .roAddr sym fun p => denote V L k (⟨i64, p⟩ :: vs) ls := rfl
 
+@[t_step_simp] theorem denote_fnAddr (sym : Sym) (k : TFlat rs) :
+    denote V L (.fnAddr sym k) vs ls =
+      .fnAddr sym fun p => denote V L k (⟨i64, p⟩ :: vs) ls := rfl
+
 @[t_step_simp] theorem denote_load (t : Ty) (a : Arg K i64) (k : TFlat rs) :
     denote V L (.load t a k) vs ls =
       match denoteArg vs a with
@@ -728,6 +738,14 @@ variable {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       match denoteArg vs idx, denoteArgs vs args with
       | some idx', some args' =>
         .callTable tbl (bs := bs) idx' args' fun xs => denote V L k (pushTup xs vs) ls
+      | _, _ => .hlt := rfl
+
+@[t_step_simp] theorem denote_callInd {as : List Ty} (fn : Arg K i64) (bs : List Ty)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    denote V L (.callInd fn bs args k) vs ls =
+      match denoteArg vs fn, denoteArgs vs args with
+      | some fn', some args' =>
+        .callInd fn' (bs := bs) args' fun xs => denote V L k (pushTup xs vs) ls
       | _, _ => .hlt := rfl
 
 @[t_step_simp] theorem denote_stackalloc (size align : Nat) (ts : List Ty) (body k : TFlat rs) :
@@ -795,6 +813,9 @@ variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
 
 @[t_step_simp ↓] theorem wp_denote_roAddr (sym : Sym) (k : TFlat rs) :
     wp Γ Q X (denote Val Cont (.roAddr sym k) vs ls) m = False := rfl
+
+@[t_step_simp ↓] theorem wp_denote_fnAddr (sym : Sym) (k : TFlat rs) :
+    wp Γ Q X (denote Val Cont (.fnAddr sym k) vs ls) m = False := rfl
 
 @[t_step_simp ↓] theorem wp_denote_load (t : Ty) (a : Arg K i64) (k : TFlat rs) :
     wp Γ Q X (denote Val Cont (.load t a k) vs ls) m =
@@ -893,6 +914,9 @@ variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wpRo ro Γ Q X (denote Val Cont (.roAddr sym k) vs ls) m =
       (∃ p, ro.addr sym = some p ∧ wpRo ro Γ Q X (denote Val Cont k (⟨i64, p⟩ :: vs) ls) m) := rfl
 
+@[t_step_simp ↓] theorem wpRo_denote_fnAddr (sym : Sym) (k : TFlat rs) :
+    wpRo ro Γ Q X (denote Val Cont (.fnAddr sym k) vs ls) m = False := rfl
+
 @[t_step_simp ↓] theorem wpRo_denote_load (t : Ty) (a : Arg K i64) (k : TFlat rs) :
     wpRo ro Γ Q X (denote Val Cont (.load t a k) vs ls) m =
       match denoteArg vs a with
@@ -951,6 +975,29 @@ variable {ro : RoState} {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wpRo ro Γ Q X (denote Val Cont (.hlt : TFlat rs) vs ls) m = False := rfl
 
 end WpRoDenoteSteps
+
+section WpRoIndDenoteSteps
+variable {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty} {Q : Post rs} {X : XPost}
+  {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)} {m : Mem 64}
+
+@[t_step_simp ↓] theorem wpRoInd_denote_fnAddr (sym : Sym) (k : TFlat rs) :
+    wpRoInd ro Γ Ψ Q X (denote Val Cont (.fnAddr sym k) vs ls) m =
+      (∃ p, ro.codeAddr sym = some p ∧
+        wpRoInd ro Γ Ψ Q X (denote Val Cont k (⟨i64, p⟩ :: vs) ls) m) := rfl
+
+@[t_step_simp ↓] theorem wpRoInd_denote_callInd {as : List Ty} (fn : Arg K i64) (bs : List Ty)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    wpRoInd ro Γ Ψ Q X (denote Val Cont (.callInd fn bs args k) vs ls) m =
+      match denoteArg vs fn, denoteArgs vs args with
+      | some fn', some args' =>
+        ∃ (P : Post bs) (E : XPost), Ψ fn'.val as bs (vals args') m P E ∧
+          (∀ r m', P r m' → wpRoInd ro Γ Ψ Q X (denote Val Cont k (pushTup r vs) ls) m') ∧
+          (∀ g cs xs m', E g cs xs m' → X g cs xs m')
+      | _, _ => False := by
+  dsimp only [denote]
+  cases denoteArg vs fn <;> cases denoteArgs vs args <;> rfl
+
+end WpRoIndDenoteSteps
 
 /-! ## 5. `TFlat.wfCheck`, `TBlocks.wfCheck`, `checkArg*`, `pushTypes`, and `noHlt` step rules -/
 
@@ -1030,6 +1077,9 @@ variable {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
 @[t_step_simp] theorem wfCheck_roAddr {sym : Sym} {k : TFlat rs} :
     (TFlat.roAddr sym k).wfCheck Γ Δ = true ↔ k.wfCheck (i64 :: Γ) Δ = true := Iff.rfl
 
+@[t_step_simp] theorem wfCheck_fnAddr {sym : Sym} {k : TFlat rs} :
+    (TFlat.fnAddr sym k).wfCheck Γ Δ = true ↔ k.wfCheck (i64 :: Γ) Δ = true := Iff.rfl
+
 @[t_step_simp] theorem wfCheck_load {t : Ty} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.load t a k).wfCheck Γ Δ = true ↔
       checkArg Γ i64 a = true ∧ k.wfCheck (t :: Γ) Δ = true := by
@@ -1050,6 +1100,13 @@ variable {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
     {idx : Arg K i32} {args : Tup (Arg K) as} {k : TFlat rs} :
     (TFlat.callTable tbl bs idx args k).wfCheck Γ Δ = true ↔
       checkArg Γ i32 idx = true ∧ checkArgs Γ args = true ∧
+        k.wfCheck (pushTypes bs Γ) Δ = true := by
+  dsimp only [TFlat.wfCheck]; simp only [Bool.and_eq_true, and_assoc]
+
+@[t_step_simp] theorem wfCheck_callInd {as : List Ty} {fn : Arg K i64} {bs : List Ty}
+    {args : Tup (Arg K) as} {k : TFlat rs} :
+    (TFlat.callInd fn bs args k).wfCheck Γ Δ = true ↔
+      checkArg Γ i64 fn = true ∧ checkArgs Γ args = true ∧
         k.wfCheck (pushTypes bs Γ) Δ = true := by
   dsimp only [TFlat.wfCheck]; simp only [Bool.and_eq_true, and_assoc]
 
@@ -1108,6 +1165,8 @@ variable {rs : List Ty}
     (TFlat.let_ op k).noHlt = k.noHlt := rfl
 @[t_step_simp] theorem noHlt_roAddr {sym : Sym} {k : TFlat rs} :
     (TFlat.roAddr sym k).noHlt = k.noHlt := rfl
+@[t_step_simp] theorem noHlt_fnAddr {sym : Sym} {k : TFlat rs} :
+    (TFlat.fnAddr sym k).noHlt = k.noHlt := rfl
 @[t_step_simp] theorem noHlt_load {t : Ty} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.load t a k).noHlt = k.noHlt := rfl
 @[t_step_simp] theorem noHlt_store {t : Ty} {v : Arg K t} {a : Arg K i64} {k : TFlat rs} :
@@ -1118,6 +1177,9 @@ variable {rs : List Ty}
 @[t_step_simp] theorem noHlt_callTable {as : List Ty} {tbl : CallTable} {bs : List Ty}
     {idx : Arg K i32} {args : Tup (Arg K) as} {k : TFlat rs} :
     (TFlat.callTable tbl bs idx args k).noHlt = k.noHlt := rfl
+@[t_step_simp] theorem noHlt_callInd {as : List Ty} {fn : Arg K i64} {bs : List Ty}
+    {args : Tup (Arg K) as} {k : TFlat rs} :
+    (TFlat.callInd fn bs args k).noHlt = k.noHlt := rfl
 @[t_step_simp] theorem noHlt_stackalloc {size align : Nat} {ts : List Ty} {body k : TFlat rs} :
     (TFlat.stackalloc size align ts body k).noHlt = true ↔
       body.noHlt = true ∧ k.noHlt = true := by
