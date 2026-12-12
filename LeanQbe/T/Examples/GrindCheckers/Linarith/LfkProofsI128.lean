@@ -4,7 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsCommon
+public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
+import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsCommon
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper

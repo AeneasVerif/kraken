@@ -528,7 +528,7 @@ public theorem wp_step_sext32_64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     (hk : wp Γ Q X (k (BitVec.signExtend 64 a.val, ())) m) :
     wp Γ Q X (Expr.let_ (op1 (.sext 32 64) a) k) m := by
   rw [wp_let_op1]; dsimp only [OpCode.wp]
-  exact ⟨by decide, hk⟩
+  exact hk
 
 public theorem wp_step_udiv64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a b : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
