@@ -270,8 +270,8 @@ public theorem allocClauseCommit_of_spec {Γ : Env}
   , .flags, .level, .reason, .watch_vec, .q_prev, .q_next, .q_stamp
   , .heap, .pos, .glue_used, .score ]
 
-public theorem factorInitFreshArrs_sub : factorInitFreshArrs ⊆ factorCommitArrs := by decide
-public theorem factorInitFreshArrs_nodup : factorInitFreshArrs.Nodup := by decide
+private theorem factorInitFreshArrs_sub : factorInitFreshArrs ⊆ factorCommitArrs := by decide
+private theorem factorInitFreshArrs_nodup : factorInitFreshArrs.Nodup := by decide
 
 @[expose] public def initFreshVarCommitSpec : Spec [i64, i32] [] :=
   fun (hp, fv, ()) m Q _ =>
@@ -390,59 +390,7 @@ public theorem initFreshVarCommit_of_spec {Γ : Env}
     (ArrSet.merge_eq_mem factorInitFreshArrs_sub factorCommitArrs_nodup factorInitFreshArrs_nodup
       hp hcfg hout hm1')
 
-/-! ## 5b. Framed `Limits.{ext_get64,ext_set64,mark_added_literal}` Wrappers -/
-
-@[expose] public def factorMarkLitArrs : List ArrayFieldTag :=
-  [.flags, .glue_used]
-
-public theorem factorMarkLitArrs_sub : factorMarkLitArrs ⊆ factorCommitArrs := by decide
-public theorem factorMarkLitArrs_nodup : factorMarkLitArrs.Nodup := by decide
-
-@[expose] public def extGet64ArrSpec (arrs : List ArrayFieldTag) : Spec [i64, i64] [i64] :=
-  fun (hp, idx, ()) m Q _ =>
-    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      .glue_used ∈ arrs ∧ arrs.Nodup ∧
-      ArrLensOk h arrs vs ∧
-      (Eq (h.At hp) ⋆ ArrSet h arrs vs ⋆ R) m ∧
-      Q (if idx.toNat < 63 then extGet64Val vs.glue_used idx.toNat else 0#64, ()) m
-
-public theorem extGet64Arr_of_spec {Γ : Env} (arrs : List ArrayFieldTag)
-    (h : Γ.Has "kissat_ext_get64" extGet64Spec) :
-    Γ.Has "kissat_ext_get64" (extGet64ArrSpec arrs) := by
-  rintro ⟨hp, idx, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hmem, hnd, hlen, hm, hQ⟩
-  have hsub : Proofs.Limits.guArrs ⊆ arrs := by simp [Proofs.Limits.guArrs, hmem]
-  refine h (hp, idx, ()) m Q X <| ArrContract.widen_bare
-    (Proofs.Limits.extGet64C_widen hsub hnd frameCfgStable_emp)
-    () hdr vs R (hlen .glue_used hmem) hm
-    (fun ⟨r, ⟨⟩⟩ hr => by
-      dsimp only [Proofs.Limits.extGet64C] at hr; rw [hr]; exact hQ)
-    (fun _ _ _ _ ⟨_, hf⟩ _ => False.elim hf)
-
-@[expose] public def extSet64ArrSpec (arrs : List ArrayFieldTag) : Spec [i64, i64, i64] [] :=
-  fun (hp, idx, val, ()) m Q _ =>
-    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      .glue_used ∈ arrs ∧ arrs.Nodup ∧
-      ArrLensOk h arrs vs ∧
-      (Eq (h.At hp) ⋆ ArrSet h arrs vs ⋆ R) m ∧
-      ∀ m',
-        let gu' := if idx.toNat < 63 then extSet64List vs.glue_used idx.toNat val else vs.glue_used
-        let vs' := vs.set .glue_used gu'
-        (Eq (h.At hp) ⋆ ArrSet h arrs vs' ⋆ R) m' → Q () m'
-
-public theorem extSet64Arr_of_spec {Γ : Env} (arrs : List ArrayFieldTag)
-    (h : Γ.Has "kissat_ext_set64" extSet64Spec) :
-    Γ.Has "kissat_ext_set64" (extSet64ArrSpec arrs) := by
-  rintro ⟨hp, idx, val, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hmem, hnd, hlen, hm, hQ⟩
-  have hsub : Proofs.Limits.guArrs ⊆ arrs := by simp [Proofs.Limits.guArrs, hmem]
-  refine h (hp, idx, val, ()) m Q X <| ArrContract.widen_bare
-    (Proofs.Limits.extSet64C_widen hsub hnd frameCfgStable_emp)
-    () hdr vs R (hlen .glue_used hmem) hm (fun _ hf => False.elim hf) ?_
-  rintro ⟨⟩ h' vs' m' ⟨_, hh', hgu'⟩ hm'
-  dsimp only [Proofs.Limits.extSet64C] at hm'
-  rw [hh',
-    show ArrVals.patch Proofs.Limits.guArrs vs vs' = vs.set .glue_used vs'.glue_used from rfl,
-    hgu'] at hm'
-  exact hQ m' hm'
+/-! ## 5b. Framed `Limits.mark_added_literal` Wrapper -/
 
 @[expose] public def markAddedLiteralCommitSpec : Spec [i64, i32] [] :=
   fun (hp, lit, ()) m Q _ =>

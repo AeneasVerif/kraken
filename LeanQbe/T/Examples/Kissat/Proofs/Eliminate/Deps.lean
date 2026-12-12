@@ -106,9 +106,6 @@ public abbrev ElimExtraFrame := BitVec 64 → FullHdr → Mem 64 → Prop
 
 public theorem elimEmpFrame_ok : ElimFrameOk elimEmpFrame := fun _ _ _ _ => rfl
 
-public theorem elim_assignUnitArrs_sub_commit : assignUnitArrs ⊆ bveCommitArrs := by decide
-public theorem elim_addBinArrs_sub_commit : addBinArrs ⊆ bveCommitArrs := by decide
-
 /-! ## 2. Small-Footprint External `Watch` Callee Specs (`4` Functions) -/
 
 /-- Small-footprint `3`-array framed contract for `kissat_defrag_vectors(h)`. -/

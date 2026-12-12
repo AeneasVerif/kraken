@@ -57,31 +57,13 @@ open LeanQbe.T.Examples.Kissat.Proofs.Forward
 
 /-! ## 1. Pure `BitVec`, Pointer Offset, & Arithmetic Helpers -/
 
-public theorem elim_pl_nl_eq (v : BitVec 32) (hv : v.toNat < 2 * dimacsBound) :
-    (v <<< (1 : Nat)).toNat = 2 * v.toNat ∧
-    ((v <<< (1 : Nat)) ||| 1#32).toNat = 2 * v.toNat + 1 := by
-  unfold dimacsBound at hv
-  have h1 : (v <<< (1 : Nat)).toNat = 2 * v.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-  have h2 : ((v <<< (1 : Nat)) ||| 1#32).toNat = 2 * v.toNat + 1 := by
-    rw [BitVec.toNat_or, h1, BitVec.toNat_ofNat]
-    have h1m : 1 % 2 ^ 32 = 1 := rfl
-    rw [h1m]
-    apply Nat.eq_of_testBit_eq; intro i
-    cases i with
-    | zero =>
-      rw [Nat.testBit_or, Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero, Nat.mul_mod_right]
-      simp [show (2 * v.toNat + 1) % 2 = 1 by omega]
-    | succ j =>
-      rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
-      simp [Nat.mul_add_div (by omega : 0 < 2)]
-  exact ⟨h1, h2⟩
-
-public theorem elim_bv32_shl1_bv_eq (v : BitVec 32) (hv : v.toNat < 2 * dimacsBound) :
-    (v <<< 1#32).toNat = 2 * v.toNat ∧
-    ((v <<< 1#32) ||| 1#32).toNat = 2 * v.toNat + 1 := by
-  have hsh : v <<< 1#32 = v <<< (1 : Nat) := rfl
-  rw [hsh]; exact elim_pl_nl_eq v hv
+public theorem elim_arrLensOk_set {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
+    (hal : ArrLensOk h as vs) (a : ArrayFieldTag) (xs : List (Val a.elemTy))
+    (hlen : xs.length = expectedArrLen h a) : ArrLensOk h as (vs.set a xs) := by
+  intro b hb
+  by_cases hba : b = a
+  · subst hba; simpa only [ArrVals.get_set_self] using hlen
+  · rw [ArrVals.get_set_ne vs hba xs]; exact hal b hb
 
 public theorem elim_nat_xor1_lt_two_mul {l n : Nat} (hl : l < 2 * n) : l ^^^ 1 < 2 * n := by
   have hdiv : (l ^^^ 1) / 2 = l / 2 := nat_xor1_div2 l
@@ -103,14 +85,6 @@ public theorem elim_bv32_and_litMask_toNat (w : BitVec 32) :
     (w &&& 0x7FFFFFFF#32).toNat = w.toNat % 2 ^ 31 := by
   simpa [BitVec.toNat_and, show (0x7FFFFFFF#32).toNat = 2 ^ 31 - 1 from rfl] using
     Nat.and_two_pow_sub_one_eq_mod w.toNat 31
-
-public theorem elim_m4_off (a : BitVec 64) (off : Nat) (i : BitVec 64) :
-    (a + BitVec.ofNat 64 (4 * off)) + i * 4#64 = a + BitVec.ofNat 64 (4 * (off + i.toNat)) := by
-  have h1 : BitVec.ofNat 64 (4 * (off + i.toNat)) =
-      BitVec.ofNat 64 (4 * off) + i * 4#64 := by
-    rw [Nat.mul_add, BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.ofNat_mul, BitVec.ofNat_toNat,
-      BitVec.setWidth_eq, BitVec.mul_comm (BitVec.ofNat 64 4) i, ← BitVec.ofNat_mul]
-  rw [h1, BitVec.add_assoc]
 
 public theorem elim_arenaHdrWord_bits (glue : BitVec 32) (red : Bool) :
     ((arenaHdrWord glue red ||| 0x01000000#32) &&& 0x00800000#32) = 0#32 ∧
@@ -350,154 +324,6 @@ public theorem defValsOk_of_coreWitness {F0 : CNF Nat} {F_cur : List (List Nat)}
     fun l hl h1 => dense_vals_true_entails hl0w hl h1,
     fun l hl hf => dense_vals_false_entails hl0w hl hf,
     fun l hl h0 => level0WitnessInv_trail_end_lt_of_unassigned hl0w hl h0⟩
-
-public theorem defArrLensOk_of_arrLensOk {h : FullHdr} {as : List ArrayFieldTag}
-    {vs : ArrVals} (hsub : as ⊆ defGatesArrs) (hl : ArrLensOk h as vs) :
-    DefArrLensOk h as vs := by
-  intro a ha
-  rw [hl a ha]
-  have hmem := hsub ha
-  cases a <;> first | rfl | exact absurd hmem (by decide)
-
-public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h h' : FullHdr} {vs vs' : ArrVals}
-    (hb : DenseHdrBounds h) (hcap : ElimCapBounds h)
-    (hlens : ArrLensOk h elimVarArrs vs)
-    (hw : CoreWitnessInv F0 F_cur h vs)
-    (hlm : LitMarksClear h.max_vars.toNat vs.lit_mark)
-    (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
-    (hl0 : h.cur_level = 0#64)
-    (hstep : DefUnitStep F_cur true (h, vs) (h', vs')) :
-    ElimVarFrame h h' ∧ DenseHdrBounds h' ∧ ArrLensOk h' elimVarArrs vs' ∧
-    CoreWitnessInv F0 F_cur h' vs' ∧ LitMarksClear h'.max_vars.toNat vs'.lit_mark ∧
-    ArenaVarsNodup h'.arena_len.toNat vs'.arena ∧
-    vs'.arena = vs.arena ∧ h'.arena_len = h.arena_len ∧
-    vs'.glue_used[23]? = vs.glue_used[23]? := by
-  cases hstep with
-  | @assignL0 _ _ lit flags' qp' qn' qs' hp' ps' sc' phases'
-      unass' unfl' qsi' qss' qf' ql' hl' hlit hun hent hfl hqp hqn hqs hhp hps hsc hph =>
-    have hdp : ArrLensOk h densePropArrs vs := fun a ha => hlens a (by
-      have : densePropArrs ⊆ elimVarArrs := by decide
-      exact this ha)
-    have hl0w := hw.toLevel0 hl0
-    have hte_lt : h.trail_end.toNat < h.cur_vars.toNat :=
-      level0WitnessInv_trail_end_lt_of_unassigned hl0w hlit hun
-    have hmv := hb.max_vars_lt; unfold dimacsBound at hmv
-    have hcv := hb.cur_vars_le
-    have hte_inc : (h.trail_end + 1#64).toNat = h.trail_end.toNat + 1 := by
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hl0' := level0WitnessInv_assignLvl0 hb hdp hl0w hlit hun hent hfl hph unass' unfl'
-    have hw_dp := hl0'.2.2.toCore0
-    let h' :=
-      (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
-        unfl').set_q_search_idx qsi').set_q_search_stamp qss').set_q_first qf').set_q_last
-        ql').set_heap_len hl'
-    let vs' : ArrVals :=
-      { vs with
-        values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
-        flags := flags'
-        level := vs.level.set (lit.toNat / 2) 0#32
-        reason := vs.reason.set (lit.toNat / 2) 0xFFFFFFFF#32
-        trail := vs.trail.set h.trail_end.toNat lit
-        trail_pos := vs.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h.trail_end.toNat)
-        phases := phases'
-        q_prev := qp', q_next := qn', q_stamp := qs', heap := hp', pos := ps', score := sc' }
-    have hw' : CoreWitnessInv F0 F_cur h' vs' :=
-      coreWitnessInv_congr hw_dp rfl rfl rfl rfl rfl rfl hw_dp.inconsistent_sound
-        rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    have hb' : DenseHdrBounds h' :=
-      ⟨hl0'.1.max_vars_lt, hl0'.1.arena_cap_lt, hl0'.1.wcap_lt, hl0'.1.cur_vars_le,
-       hl0'.1.arena_len_le, hl0'.1.wlen_le, hl0'.1.trail_end_le, hl0'.1.propagated_le⟩
-    have hfr : ElimVarFrame h h' :=
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap.extend_len_le, hcap.tmp_len_le,
-       Nat.le_refl _, rfl, hl0, rfl⟩
-    refine ⟨hfr, hb', ?_, hw', hlm, hnd, rfl, rfl, rfl⟩
-    intro a ha
-    by_cases hmem : a ∈ densePropArrs
-    · have h0 := hl0'.2.1 a hmem
-      cases a <;> first
-        | exact h0 | exact hqp | exact hqn | exact hqs | exact hhp | exact hps | exact hsc
-        | exact absurd hmem (by decide)
-    · have h0 := hlens a ha
-      cases a <;> first | exact h0 | exact absurd (by decide) hmem
-  | @setInconsistent _ _ lit hlit hfalse hent =>
-    have huns : (cnfOfClauses F_cur).Unsat :=
-      dense_unsat_of_lit_neg hent (dense_vals_false_entails (hw.toLevel0 hl0) hlit hfalse)
-    have hw' : CoreWitnessInv F0 F_cur (h.set_inconsistent 1#64) vs :=
-      coreWitnessInv_congr hw rfl rfl rfl rfl rfl rfl (fun _ => huns)
-        rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    have hfr : ElimVarFrame h (h.set_inconsistent 1#64) :=
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap.extend_len_le, hcap.tmp_len_le,
-       Nat.le_refl _, rfl, hl0, rfl⟩
-    exact ⟨hfr, denseHdrBounds_set_inconsistent hb 1#64, hlens, hw', hlm, hnd, rfl, rfl, rfl⟩
-  | @workScr _ _ fuel' tmp' wsort' tmk' gu' scr' hfuel htmp hwsort htmk hgu hscr hgu23 =>
-    have hlens' : ArrLensOk (h.set_fuel fuel') elimVarArrs
-        { vs with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk',
-                  glue_used := gu', scratch_buf := scr' } := by
-      intro a ha
-      have h0 := hlens a ha
-      cases a <;> simp only [arrset_simp, FullHdr.set_fuel] at h0 ⊢ <;>
-        first | exact h0 | exact htmp | exact hwsort | exact htmk | exact hgu | exact hscr
-    have hw' : CoreWitnessInv F0 F_cur (h.set_fuel fuel')
-        { vs with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk',
-                  glue_used := gu', scratch_buf := scr' } :=
-      coreWitnessInv_congr hw rfl rfl rfl rfl rfl rfl hw.inconsistent_sound
-        rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    have hfr : ElimVarFrame h (h.set_fuel fuel') :=
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap.extend_len_le, hcap.tmp_len_le, hfuel, rfl, hl0, rfl⟩
-    exact ⟨hfr, { hb with max_vars_lt := hb.max_vars_lt }, hlens', hw', hlm, hnd, rfl, rfl, hgu23⟩
-  | @litMarkScr _ _ lm' scr' _ hlm_len hlm_clr hscr =>
-    have hlens' : ArrLensOk h elimVarArrs { vs with lit_mark := lm', scratch_buf := scr' } := by
-      intro a ha
-      have h0 := hlens a ha
-      cases a <;> simp only [arrset_simp] at h0 ⊢ <;>
-        first | exact h0 | exact hlm_len | exact hscr
-    have hw' : CoreWitnessInv F0 F_cur h { vs with lit_mark := lm', scratch_buf := scr' } :=
-      coreWitnessInv_congr hw rfl rfl rfl rfl rfl rfl hw.inconsistent_sound
-        rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    have hlm' : LitMarksClear h.max_vars.toNat lm' := fun l hl => hlm_clr l (by omega)
-    exact ⟨ElimVarFrame.refl hcap.extend_len_le hcap.tmp_len_le hl0, hb, hlens', hw', hlm', hnd,
-      rfl, rfl, rfl⟩
-
-public theorem defUnitExt_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h h' : FullHdr} {vs vs' : ArrVals}
-    (hb : DenseHdrBounds h) (hcap : ElimCapBounds h)
-    (hlens : ArrLensOk h elimVarArrs vs)
-    (hw : CoreWitnessInv F0 F_cur h vs)
-    (hlm : LitMarksClear h.max_vars.toNat vs.lit_mark)
-    (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
-    (hl0 : h.cur_level = 0#64)
-    (hext : DefUnitExt F_cur true (h, vs) (h', vs')) :
-    ElimVarFrame h h' ∧ DenseHdrBounds h' ∧ ArrLensOk h' elimVarArrs vs' ∧
-    CoreWitnessInv F0 F_cur h' vs' ∧ LitMarksClear h'.max_vars.toNat vs'.lit_mark ∧
-    ArenaVarsNodup h'.arena_len.toNat vs'.arena ∧
-    vs'.arena = vs.arena ∧ h'.arena_len = h.arena_len ∧
-    vs'.glue_used[23]? = vs.glue_used[23]? := by
-  generalize hp1 : (h, vs) = st1 at hext
-  generalize hp2 : (h', vs') = st2 at hext
-  induction hext generalizing h' vs' with
-  | refl =>
-    rw [← hp1] at hp2; cases hp2
-    exact ⟨ElimVarFrame.refl hcap.extend_len_le hcap.tmp_len_le hl0, hb, hlens, hw, hlm, hnd,
-      rfl, rfl, rfl⟩
-  | tail _ hstep ih =>
-    cases hp2
-    rename_i stMid _
-    rcases stMid with ⟨hm, vsm⟩
-    obtain ⟨hfr1, hb1, hlens1, hw1, hlm1, hnd1, har1, hal1, hgu1⟩ := ih rfl
-    have hcap1 : ElimCapBounds hm :=
-      { scratch_cap_lt := by
-          have hsc : hm.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hfr1.cfg
-          rw [hsc]; exact hcap.scratch_cap_lt
-        extend_cap_lt := by
-          have hec : hm.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hfr1.cfg
-          rw [hec]; exact hcap.extend_cap_lt
-        extend_len_le := hfr1.extend_len_le
-        tmp_len_le := hfr1.tmp_len_le }
-    obtain ⟨hfr2, hb2, hlens2, hw2, hlm2, hnd2, har2, hal2, hgu2⟩ :=
-      defUnitStep_preserves_elimVar hb1 hcap1 hlens1 hw1 hlm1 hnd1 hfr1.cur_level_zero hstep
-    exact ⟨hfr1.trans hfr2, hb2, hlens2, hw2, hlm2, hnd2, har2.trans har1, hal2.trans hal1,
-      hgu2.trans hgu1⟩
 
 public theorem m6ExtW2aRel_wm4Write (ext : List (BitVec 64)) (v : BitVec 64) :
     M6ExtW2aRel ext (wm4Write ext v) := by

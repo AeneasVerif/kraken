@@ -27,6 +27,8 @@ Zero `Src.*` imports, zero `Proof.*` imports, zero `public section`,
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 
@@ -47,38 +49,38 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Sub-Block Expressions (`@[expose] public def`) -/
 
-c0_subexpr! computable evResLoopsSub from kissat_eliminate_variable_body at
+c0_subexpr! evResLoopsSub from kissat_eliminate_variable_body at
   [to_jnz, jnzF, to_group, body 0, body 0, body 0, body 0, body 0, body 0, body 0,
    to_group, entry, body 0, body 0, to_jnz 2, jnzF, body 0, to_group, body 0, body 0,
    entry, to_jnz, jnzF, to_jnz, jnzF, to_group, entry, to_jnz, jnzT, to_group, body 0,
    to_jnz 2, jnzF, to_group]
-c0_subexpr! evResGroupsSub from evResLoopsSub at
+private c0_subexpr! evResGroupsSub from evResLoopsSub at
   [body 0, body 0, body 0, body 0, body 0, body 0, body 0, body 0, body 0]
-c0_subexpr! evResMidLoopSub from evResLoopsSub at
+private c0_subexpr! evResMidLoopSub from evResLoopsSub at
   [body 0, body 0, body 0, body 0, body 0, body 0, body 0, body 0, body 0, body 0,
    entry, to_jnz, jnzT, to_jnz, jnzT, body 0, body 0, body 0, body 0, body 0, body 0, body 0,
      body 0]
-c0_subexpr! evResInnerLoopSub from evResMidLoopSub at
+private c0_subexpr! evResInnerLoopSub from evResMidLoopSub at
   [body 0, entry, to_jnz, jnzT, to_jnz, jnzT, body 0, entry, to_jnz, jnzT, to_group, body 0]
-c0_subexpr! evResPairSub from evResInnerLoopSub at
+private c0_subexpr! evResPairSub from evResInnerLoopSub at
   [entry, body 0, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzF, body 0, entry, to_jnz, jnzT,
    to_group, body 0, entry, to_jnz, jnzF]
-c0_subexpr! evResUnitBodySub from evResPairSub at
+private c0_subexpr! evResUnitBodySub from evResPairSub at
   [to_group, entry, to_jnz, jnzT, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzT, to_group, entry]
-c0_subexpr! evResCopyBodySub from evResPairSub at
+private c0_subexpr! evResCopyBodySub from evResPairSub at
   [to_group, entry, to_jnz, jnzT, to_jnz 5, jnzF, to_store]
 
-public noncomputable abbrev evResUnitBodyExpr (hp vals cv2 rs1 : BitVec 64) (ul : BitVec 32)
+private noncomputable def evResUnitBodyExpr (hp vals cv2 rs1 : BitVec 64) (ul : BitVec 32)
     (J466 : Cont []) : Expr Val Cont [i64] :=
   evResUnitBodySub hp vals cv2 rs1 ul (J466, ())
 
-public noncomputable abbrev evResCopyBodyExpr (scr tmp rlen p_sz : BitVec 64) (sz32 : BitVec 32)
+private noncomputable def evResCopyBodyExpr (scr tmp rlen p_sz : BitVec 64) (sz32 : BitVec 32)
     (fitO c0sat : Bool) (b433 : Tup Val [i64, i64, i64, i64, i64, i32]) (rc1 cls1 : BitVec 64)
     (J451 : Cont [i64, i64, i64, .bool, i64, .bool, i32]) : Expr Val Cont [i64] :=
   evResCopyBodySub scr tmp fitO c0sat b433.fst b433.snd.snd.fst
     b433.snd.snd.snd.snd.snd.fst (J451, ()) cls1 rlen rc1 p_sz sz32
 
-public noncomputable abbrev evResPairExpr (hp scap scr vals tmp cv2 lim_cls : BitVec 64)
+private noncomputable def evResPairExpr (hp scap scr vals tmp cv2 lim_cls : BitVec 64)
     (a_lit c0 c1 : BitVec 32) (fitO c0sat : Bool)
     (b433 : Tup Val [i64, i64, i64, i64, i64, i32])
     (J430 : Cont [i64, i64, i64, .bool, i64, i64, .bool, i32])
@@ -88,7 +90,7 @@ public noncomputable abbrev evResPairExpr (hp scap scr vals tmp cv2 lim_cls : Bi
     (J430, ()) (J432, ()) b433.fst b433.snd.fst b433.snd.snd.fst b433.snd.snd.snd.fst
     b433.snd.snd.snd.snd.fst b433.snd.snd.snd.snd.snd.fst c1 (J447, ())
 
-public noncomputable abbrev evResInnerLoopExpr (hp scap scr vals tmp ar cv2 lim_cls : BitVec 64)
+private noncomputable def evResInnerLoopExpr (hp scap scr vals tmp ar cv2 lim_cls : BitVec 64)
     (a_lit b_off b_n b_mask gr c0 : BitVec 32) (gf c0sat : Bool)
     (b413 : Tup Val [i64, i64, i64, .bool, i64, i64, i32])
     (J420 : Cont [i64, i64, i64, .bool, i64, i64]) : Expr Val Cont [i64] :=
@@ -96,7 +98,7 @@ public noncomputable abbrev evResInnerLoopExpr (hp scap scr vals tmp ar cv2 lim_
     b413.fst b413.snd.fst b413.snd.snd.fst b413.snd.snd.snd.fst b413.snd.snd.snd.snd.fst
     b413.snd.snd.snd.snd.snd.fst (J420, ()) c0 c0sat
 
-public noncomputable abbrev evResMidLoopExpr (hp scap scr vals tmp ar cv2 lim_cls : BitVec 64)
+private noncomputable def evResMidLoopExpr (hp scap scr vals tmp ar cv2 lim_cls : BitVec 64)
     (a_off a_n a_mask a_lit b_off b_n b_mask : BitVec 32) (gf : Bool)
     (b391 : Tup Val [i64, i64, i64, .bool, i64, i64, i32])
     (J390 : Cont [i64, i64, i64, .bool, i64, i64, i32]) : Expr Val Cont [i64] :=
@@ -105,13 +107,14 @@ public noncomputable abbrev evResMidLoopExpr (hp scap scr vals tmp ar cv2 lim_cl
     b391.snd.snd.snd.snd.snd.fst b391.snd.snd.snd.snd.snd.snd.fst
     a_off a_n a_mask a_lit b_off b_n b_mask
 
-public noncomputable abbrev evResGroupsExpr (hp scap scr vals tmp ar res_sz0 r_off cv2
-    lim_cls : BitVec 64) (a0_off a0_n a0_mask a0_lit b0_off b0_n b0_mask b0_lit ngroups : BitVec 32)
+private noncomputable def evResGroupsExpr (hp scap scr vals tmp ar res_sz0 r_off cv2
+    lim_cls : BitVec 64)
+    (a0_off a0_n a0_mask a0_lit b0_off b0_n b0_mask b0_lit ngroups : BitVec 32)
     (gf : Bool) (Jtail : Cont [i64, i64, i64, .bool]) : Expr Val Cont [i64] :=
   evResGroupsSub hp scap r_off scr vals tmp cv2 lim_cls (Jtail, ()) gf res_sz0 ar
     a0_off a0_n a0_mask a0_lit b0_off b0_n b0_mask b0_lit ngroups
 
-public abbrev evResLoopsExpr (hp scap scr vals tmp ar res_sz0 r_off cv2
+@[expose] public noncomputable def evResLoopsExpr (hp scap scr vals tmp ar res_sz0 r_off cv2
     lim_cls : BitVec 64) (pl nl np nn neg_off pos_mask neg_mask : BitVec 32)
     (swap0 gf rg : Bool) (Jtail : Cont [i64, i64, i64, .bool]) : Expr Val Cont [i64] :=
   evResLoopsSub hp scap neg_off pos_mask neg_mask r_off scr vals tmp cv2 pl nl np nn
@@ -620,11 +623,9 @@ private theorem ev_res_pair_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
                 have hc : ¬ (100#64 : BitVec 64).toNat < hP.tmp_len.toNat := by assumption
                 rw [htlP] at hc; change ¬ 100 < rlen.toNat at hc; omega
               have hrp_fit : rpI.toNat + 1 + rlen.toNat ≤ h0.scratch_cap.toNat := by
-                have hc : ¬ h0.scratch_cap.toNat <
-                    (rpI.toNat + (1#64 : BitVec 64).toNat + hP.tmp_len.toNat) % 2 ^ 64 := by
-                  assumption
+                have hc : (rpI.toNat + 1 + hP.tmp_len.toNat) % 2 ^ 64 ≤
+                    h0.scratch_cap.toNat := by assumption
                 rw [htlP] at hc
-                change ¬ h0.scratch_cap.toNat < (rpI.toNat + 1 + rlen.toNat) % 2 ^ 64 at hc
                 have hr_hiI := hstI.r_hi
                 unfold dimacsBound at hsc0_lt; omega
               rw [htlP]

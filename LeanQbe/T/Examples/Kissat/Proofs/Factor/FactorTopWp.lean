@@ -51,7 +51,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Factor
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
-public abbrev facUnbumpFreshLoopExpr {rs : List Ty} (hp initCv scPtr fi0 : BitVec 64)
+@[expose] public noncomputable def facUnbumpFreshLoopExpr {rs : List Ty}
+    (hp initCv scPtr fi0 : BitVec 64)
     (cont : Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.group (sig := [[i64]]) (fun Js => Blocks.cons (fun (p1 : Tup Val [i64]) =>
     cLet (OpCode.cmp CmpOp.ugt i64) (Arg.var p1.fst, Arg.var initCv, PUnit.unit) fun pc =>
@@ -75,7 +76,7 @@ public abbrev facUnbumpFreshLoopExpr {rs : List Ty} (hp initCv scPtr fi0 : BitVe
       cont)
     Blocks.nil) fun Js => Expr.jump Js.fst (Arg.var fi0, PUnit.unit)
 
-public abbrev facUnbumpFreshExpr {rs : List Ty} (hp initCv : BitVec 64)
+@[expose] public noncomputable def facUnbumpFreshExpr {rs : List Ty} (hp initCv : BitVec 64)
     (cont : Expr Val Cont rs) : Expr Val Cont rs :=
   cLet (OpCode.add i64) (Arg.var hp, Arg.imm 216, PUnit.unit) fun p =>
   cLd i64 (Arg.var p.fst) fun scPtr =>
@@ -177,7 +178,7 @@ private theorem fac_unbump_fresh_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
           exact hcont hp_c ps_c sc_c mx hhp_c hps_c hsc_c
             (by simpa only [sep_assoc] using hm_u)
 
-public abbrev facStampAndFlushExpr (hp : BitVec 64) (hsz : BitVec 32) :
+@[expose] public noncomputable def facStampAndFlushExpr (hp : BitVec 64) (hsz : BitVec 32) :
     Expr Val Cont [i64] :=
   cLet (OpCode.add i64) (Arg.var hp, Arg.imm 776, PUnit.unit) fun p =>
   cLd i64 (Arg.var p.fst) fun cv3 =>
@@ -242,7 +243,8 @@ public abbrev facStampAndFlushExpr (hp : BitVec 64) (hsz : BitVec 32) :
     Blocks.nil) fun Js1 =>
   Expr.jump Js1.fst (Arg.var qf, Arg.imm (t := i64) 0, PUnit.unit)
 
-public abbrev facEndExitExpr (hp initCv tmPtr trPtr : BitVec 64) (hsz : BitVec 32) :
+@[expose] public noncomputable def facEndExitExpr (hp initCv tmPtr trPtr : BitVec 64)
+    (hsz : BitVec 32) :
     Expr Val Cont [i64] :=
   cLet (OpCode.add i64) (Arg.var hp, Arg.imm 776, PUnit.unit) fun p =>
   cLd i64 (Arg.var p.fst) fun cv1 =>
@@ -363,8 +365,7 @@ private theorem fac_end_ext_save_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (FullHdr.CfgEq.refl hf) (fun a _ hna =>
               ArrVals.get_set_ne vs_f (fun heq => hna (by simp [heq])) _) hm_s1
         have hlen_s : ArrLensOk hf factorAllArrs vs_s :=
-          fac_arrLensOk_congr (FullHdr.CfgEq.refl hf) hlenf fun a _ => by
-            cases a <;> first | rfl | exact hgu_len'
+          arrLensOk_set hlenf .glue_used gu' (hgu_len'.trans hgu_len)
         have hw_s : FactorWitnessInv F0 F_cur hf vs_s :=
           fac_witnessInv_arrs hwf rfl rfl rfl rfl rfl rfl rfl rfl
         sym => fsteps_nogrp; ftactic =>
@@ -612,7 +613,7 @@ public theorem fac_end_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (Eq (h'.At hp) ⋆ ArrSet h' factorAllArrs vs' ⋆ R) m' → Q (res, ()) m') :
     wp Γ Q X (facEndExitExpr hp initCv tmPtr trPtr hsz) m_e := by
   rw [htm_p, htr_p]
-  dsimp only [facEndExitExpr, cLet, cLd, cSt]
+  dsimp only [facEndExitExpr, facUnbumpFreshExpr, cLet, cLd, cSt]
   have hmv_lt := hb_e.max_vars_lt
   unfold dimacsBound at hmv_lt
   have hcv_lt : h_e.cur_vars.toNat < 2 ^ 30 := by
@@ -694,7 +695,7 @@ public theorem fac_end_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   hmrk_ez hlm_ez hdm_e h_cv_le h_al_le h_refs h_te_le hgu23_ez hlw0_e h_is_all
                   hm_ez_un hQ
 
-public abbrev facTouchPushExpr {rs : List Ty} (cap lmPtr ws2Ptr : BitVec 64)
+@[expose] public noncomputable def facTouchPushExpr {rs : List Ty} (cap lmPtr ws2Ptr : BitVec 64)
     (candLit : BitVec 32) (nt : BitVec 64) (J : Cont [i64]) : Expr Val Cont rs :=
   cLet (OpCode.zext 32 64) (Arg.var candLit, PUnit.unit) fun p67 =>
   cLet (OpCode.cmp CmpOp.ult i64) (Arg.var p67.fst, Arg.var cap, PUnit.unit) fun p68 =>
@@ -722,7 +723,7 @@ public abbrev facTouchPushExpr {rs : List Ty} (cap lmPtr ws2Ptr : BitVec 64)
        (Expr.jump J (Arg.var nt, PUnit.unit)))
     (Expr.jump J (Arg.var nt, PUnit.unit))
 
-public theorem fac_touch_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem fac_touch_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {cap lmPtr ws2Ptr : BitVec 64} {candLit : BitVec 32} {nt : BitVec 64}
     {J : Cont [i64]} {m : Mem 64} {mv : Nat} {tmk : List (BitVec 8)}
     {tlits : List (BitVec 32)} {R : Mem 64 → Prop}
@@ -764,7 +765,7 @@ public theorem fac_touch_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
         exact hJ nt tmk tlits m hnt_le htmk_l htlits_l htinv
           (by simpa only [sep_assoc] using hm)
 
-public abbrev facClearUpdExpr {rs : List Ty}
+@[expose] public noncomputable def facClearUpdExpr {rs : List Ty}
     (hp tmPtr trPtr rpPtr cap lmPtr ws2Ptr : BitVec 64)
     (hsz : BitVec 32) (nt : BitVec 64) (J : Cont [i32]) : Expr Val Cont rs :=
   Expr.group (sig := [[i64]]) (fun Js2 => Blocks.cons (fun (p50 : Tup Val [i64]) =>
@@ -800,7 +801,7 @@ public abbrev facClearUpdExpr {rs : List Ty}
          Blocks.nil) fun Js => Expr.jump Js.fst (Arg.var hsz, Arg.imm (t := i64) 0, PUnit.unit)))
     Blocks.nil) fun Js => Expr.jump Js.fst (Arg.imm (t := i64) 0, PUnit.unit)
 
-public theorem fac_clear_upd_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem fac_clear_upd_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hUpd : Γ.Has "kissat_factor_update_literal" factorUpdateLiteralSpec)
     {hp tmPtr trPtr rpPtr cap lmPtr ws2Ptr : BitVec 64} {hsz : BitVec 32} {nt : BitVec 64}
     {J : Cont [i32]} {m : Mem 64} {h_t : FullHdr} {vs_t : ArrVals} {R : Mem 64 → Prop}
@@ -1024,11 +1025,14 @@ public theorem fac_clear_upd_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                     change (facSetUpd vs_cl rp_u tm_u tr_u).get a = vs_t.get a
                     rw [facSetUpd_out a ha hna]
                     have hna_cl : a ∉ facClearArrs := by
-                      intro hca; cases a <;> simp [facClearArrs, facUpdLoopArrs] at hca hnl hna
+                      simp only [facClearArrs, List.mem_cons, List.not_mem_nil, or_false]
+                      rintro (rfl | rfl)
+                      · exact hnl rfl
+                      · exact hna (by decide)
                     exact facSetClear_clear_out a ha hna_cl
                   exact hJ hu vs_u mu hhu_le hlen_u hlm_u hout_u rfl htm_u hm_fin
 
-public abbrev facTouchWordExpr {rs : List Ty}
+@[expose] public noncomputable def facTouchWordExpr {rs : List Ty}
     (cap lmPtr ws2Ptr arPtr : BitVec 64) (qLit ldw : BitVec 32)
     (nt : BitVec 64) (J : Cont [i64]) : Expr Val Cont rs :=
   cLet (OpCode.and i32) (Arg.var ldw, Arg.imm 2147483648, PUnit.unit) fun p =>
@@ -1068,7 +1072,7 @@ public abbrev facTouchWordExpr {rs : List Ty}
        Blocks.nil) fun Jsc =>
      Expr.jump Jsc.fst (Arg.var nt, Arg.imm (t := i32) 0, PUnit.unit))
 
-public theorem fac_touch_word_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem fac_touch_word_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {cap lmPtr ws2Ptr arPtr : BitVec 64} {qLit ldw : BitVec 32} {nt : BitVec 64}
     {J : Cont [i64]} {m : Mem 64} {cur_cv mv al : Nat}
     {tmk : List (BitVec 8)} {tlits ar : List (BitVec 32)} {R : Mem 64 → Prop}
@@ -1194,7 +1198,7 @@ public theorem fac_touch_word_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
                       exact hJ ntc tmk_c tlits_c mc hntc_le htmk_c htlits_c htinv_c
                         (by simpa only [sep_assoc] using hmc)
 
-public abbrev facTouchRowExpr {rs : List Ty}
+@[expose] public noncomputable def facTouchRowExpr {rs : List Ty}
     (sbPtr arPtr cap lmPtr ws2Ptr : BitVec 64) (scBv qIdx : BitVec 32)
     (nt : BitVec 64) (Js1 : Cont [i64, i32]) : Expr Val Cont rs :=
   cLet (OpCode.zext 32 64) (Arg.var qIdx, PUnit.unit) fun p50 =>
@@ -1237,7 +1241,7 @@ public abbrev facTouchRowExpr {rs : List Ty}
     Blocks.nil) fun Jsq =>
   facTouchPushExpr cap lmPtr ws2Ptr ld13 nt Jsq.fst
 
-public theorem fac_touch_row_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem fac_touch_row_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {sbPtr arPtr cap lmPtr ws2Ptr : BitVec 64} {scBv qIdx : BitVec 32} {nt : BitVec 64}
     {Js1 : Cont [i64, i32]} {m : Mem 64} {cur_cv mv al scCap : Nat}
     {tmk : List (BitVec 8)} {tlits ar sb : List (BitVec 32)} {R : Mem 64 → Prop}
@@ -1405,7 +1409,7 @@ public theorem fac_touch_row_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
               hJsq nt' m' ⟨hnt', tmk', tlits', htmk', htlits', htinv',
                 by simpa only [sep_assoc] using hm'⟩)
 
-public abbrev facTouchScanExpr {rs : List Ty}
+@[expose] public noncomputable def facTouchScanExpr {rs : List Ty}
     (hp tmPtr trPtr rpPtr : BitVec 64) (hsz : BitVec 32)
     (J : Cont [i32]) : Expr Val Cont rs :=
   cLet (OpCode.add i64) (Arg.var hp, Arg.imm 920, PUnit.unit) fun p36 =>

@@ -41,30 +41,21 @@ public theorem commitHdrRel_trans {h0 h1 h2 : FullHdr}
     (h01 : CommitHdrRel h0 h1) (h12 : CommitHdrRel h1 h2) : CommitHdrRel h0 h2 := by
   rw [h12, h01]; cases h0; rfl
 
-public theorem commitHdrRel_cfgEq {h0 h : FullHdr} (hr : CommitHdrRel h0 h) :
+private theorem commitHdrRel_cfgEq {h0 h : FullHdr} (hr : CommitHdrRel h0 h) :
     h0.CfgEq h := by
   rw [hr]; exact factorCommitHdr_cfgEq h0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 public theorem commitHdrRel_max_vars {h0 h : FullHdr} (hr : CommitHdrRel h0 h) :
     h.max_vars = h0.max_vars := by rw [hr]; cases h0; rfl
 
-public theorem commitHdrRel_arena_cap {h0 h : FullHdr} (hr : CommitHdrRel h0 h) :
+private theorem commitHdrRel_arena_cap {h0 h : FullHdr} (hr : CommitHdrRel h0 h) :
     h.arena_cap = h0.arena_cap := by rw [hr]; cases h0; rfl
 
-public theorem commitHdrRel_wcap {h0 h : FullHdr} (hr : CommitHdrRel h0 h) :
+private theorem commitHdrRel_wcap {h0 h : FullHdr} (hr : CommitHdrRel h0 h) :
     h.wcap = h0.wcap := by rw [hr]; cases h0; rfl
 
 public theorem commitHdrRel_scratch_cap {h0 h : FullHdr} (hr : CommitHdrRel h0 h) :
     h.scratch_cap = h0.scratch_cap := by rw [hr]; cases h0; rfl
-
-public theorem commitHdrRel_dense_mode {h0 h : FullHdr} (hr : CommitHdrRel h0 h) :
-    h.dense_mode = h0.dense_mode := by rw [hr]; cases h0; rfl
-
-public theorem commitHdrRel_cur_level {h0 h : FullHdr} (hr : CommitHdrRel h0 h) :
-    h.cur_level = h0.cur_level := by rw [hr]; cases h0; rfl
-
-public theorem commitHdrRel_propagated {h0 h : FullHdr} (hr : CommitHdrRel h0 h) :
-    h.propagated = h0.propagated := by rw [hr]; cases h0; rfl
 
 public theorem commitHdrRel_set_cur_vars {h0 h : FullHdr} (hr : CommitHdrRel h0 h)
     (v : BitVec 64) : CommitHdrRel h0 (h.set_cur_vars v) := by
@@ -90,10 +81,6 @@ public theorem commitHdrRel_set_num_binary {h0 h : FullHdr} (hr : CommitHdrRel h
     (v : BitVec 64) : CommitHdrRel h0 (h.set_num_binary v) := by
   rw [hr]; cases h0; rfl
 
-public theorem commitHdrRel_set_inconsistent {h0 h : FullHdr} (hr : CommitHdrRel h0 h)
-    (v : BitVec 64) : CommitHdrRel h0 (h.set_inconsistent v) := by
-  rw [hr]; cases h0; rfl
-
 public theorem commitHdrRel_set_oom {h0 h : FullHdr} (hr : CommitHdrRel h0 h)
     (v : BitVec 64) : CommitHdrRel h0 (h.set_oom v) := by
   rw [hr]; cases h0; rfl
@@ -114,11 +101,6 @@ public theorem commitHdrRel_initFresh {h0 h : FullHdr} (hr : CommitHdrRel h0 h)
     (unass' hl' qf' ql' : BitVec 64) :
     CommitHdrRel h0
       ((((h.set_unassigned unass').set_heap_len hl').set_q_first qf').set_q_last ql') := by
-  rw [hr]; cases h0; rfl
-
-public theorem commitHdrRel_assignHdrSet {h0 h : FullHdr} (hr : CommitHdrRel h0 h)
-    (lit : BitVec 32) (fl : List (BitVec 32)) (alvl : BitVec 32) :
-    CommitHdrRel h0 (assignHdrSet h lit fl alvl) := by
   rw [hr]; cases h0; rfl
 
 public theorem factorHdrBounds_of_rel {h0 h : FullHdr} (hb0 : FactorHdrBounds h0)
@@ -164,11 +146,6 @@ public theorem factorHdrBounds_set_num_binary {h : FullHdr} (hb : FactorHdrBound
   factorHdrBounds_of_rel hb (commitHdrRel_set_num_binary (commitHdrRel_refl h) v)
     hb.cur_vars_le hb.arena_len_le hb.wlen_le hb.trail_end_le hb.propagated_le
 
-public theorem factorHdrBounds_set_inconsistent {h : FullHdr} (hb : FactorHdrBounds h)
-    (v : BitVec 64) : FactorHdrBounds (h.set_inconsistent v) :=
-  factorHdrBounds_of_rel hb (commitHdrRel_set_inconsistent (commitHdrRel_refl h) v)
-    hb.cur_vars_le hb.arena_len_le hb.wlen_le hb.trail_end_le hb.propagated_le
-
 public theorem factorHdrBounds_set_oom {h : FullHdr} (hb : FactorHdrBounds h)
     (v : BitVec 64) : FactorHdrBounds (h.set_oom v) :=
   factorHdrBounds_of_rel hb (commitHdrRel_set_oom (commitHdrRel_refl h) v)
@@ -201,9 +178,9 @@ public theorem hdr_rel_ptrs {h0 h : FullHdr} (hr : CommitHdrRel h0 h) :
   have h8 := congrArg FullHdr.repr hr; have h9 := congrArg FullHdr.scratch_buf hr
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
 
-public theorem expectedArrLen_commitRel {h0 h : FullHdr} (hr : CommitHdrRel h0 h)
-    (a : ArrayFieldTag) : expectedArrLen h a = expectedArrLen h0 a := by
-  rw [hr]; cases h0; cases a <;> rfl
+private theorem expectedArrLen_commitRel {h0 h : FullHdr} (hr : CommitHdrRel h0 h)
+    (a : ArrayFieldTag) : expectedArrLen h a = expectedArrLen h0 a :=
+  expectedArrLen_congr_hdr (commitHdrRel_cfgEq hr) a
 
 public theorem arrLensOk_of_commitRel {h0 h : FullHdr} {arrs : List ArrayFieldTag}
     {vs0 vs : ArrVals} (hr : CommitHdrRel h0 h) (hl : ArrLensOk h0 arrs vs0)
@@ -221,12 +198,6 @@ public theorem arrLensOk_set_same_len {h : FullHdr} {arrs : List ArrayFieldTag}
   by_cases hba : b = a
   · subst hba; simpa [ArrVals.get_set_self, hlen] using hl b hb
   · rw [ArrVals.get_set_ne vs hba]; exact hl b hb
-
-public theorem arrLensOk_set_elem {h : FullHdr} {arrs : List ArrayFieldTag}
-    {vs : ArrVals} (hl : ArrLensOk h arrs vs) {a : ArrayFieldTag}
-    {i : Nat} {v : Val (ArrayFieldTag.elemTy a)} :
-    ArrLensOk h arrs (vs.set a ((vs.get a).set i v)) :=
-  arrLensOk_set_same_len hl (List.length_set ..)
 
 /-! ## 2. `MrkZero`, Arena Clause Preservation, and BitVec Arithmetic -/
 
@@ -267,7 +238,7 @@ private theorem arenaScanRefs_pos_le {ar : List (BitVec 32)} {al : Nat} :
         omega
     · simp [hpos] at hr
 
-public theorem arenaClauseRefs_disjoint_lt {ar : List (BitVec 32)} {al r1 r2 : Nat}
+private theorem arenaClauseRefs_disjoint_lt {ar : List (BitVec 32)} {al r1 r2 : Nat}
     (hr1 : r1 ∈ arenaClauseRefs ar al) (hr2 : r2 ∈ arenaClauseRefs ar al)
     (hlt : r1 < r2) : arenaNextOff ar al r1 ≤ r2 := by
   have aux : ∀ (fuel pos : Nat),
@@ -291,7 +262,7 @@ public theorem arenaClauseRefs_disjoint_lt {ar : List (BitVec 32)} {al r1 r2 : N
       · simp [hpos] at h1
   exact aux al 0 hr1 hr2
 
-public theorem arenaClauseSize_markGarb {ar : List (BitVec 32)} {cref r : Nat}
+private theorem arenaClauseSize_markGarb {ar : List (BitVec 32)} {cref r : Nat}
     (hne : cref ≠ r + 2) :
     arenaClauseSize (ar.set cref (arenaHdr ar cref ||| 524288#32)) r =
       arenaClauseSize ar r := by
@@ -312,7 +283,7 @@ public theorem arenaClauseProps_of_prefix_eq {F_cur : List (List Nat)} {cv al0 r
   exact arenaClauseLits_eq_of_hold (by omega) (by rw [hsz]; omega) hsz
     fun q hq => heq (r + 3 + q) (by omega)
 
-public theorem arenaClauseProps_markGarb {F_cur : List (List Nat)} {cv al cref r : Nat}
+private theorem arenaClauseProps_markGarb {F_cur : List (List Nat)} {cv al cref r : Nat}
     {ar : List (BitVec 32)} (hinv : ArenaClausesInv F_cur cv al ar) (hal : al ≤ ar.length)
     (hcref : cref ∈ arenaClauseRefs ar al) (hr : r ∈ arenaClauseRefs ar al) :
     let ar' := ar.set cref (arenaHdr ar cref ||| 524288#32)
@@ -344,52 +315,12 @@ public theorem arenaClauseRefs_mono_trans {ar0 ar1 ar2 : List (BitVec 32)} {al0 
     ∀ r ∈ arenaClauseRefs ar0 al0, r ∈ arenaClauseRefs ar2 al2 :=
   fun r hr => h12 r (h01 r hr)
 
-public theorem bv32_mask_7fffffff_toNat_eq {w : BitVec 32}
-    (hbit : (w &&& 0x80000000#32) = 0#32) :
-    (w &&& 0x7FFFFFFF#32).toNat = w.toNat := by
-  have hmsb : w.msb = false := by
-    have h0 := congrArg (fun x : BitVec 32 => x[31]) hbit
-    have hm : (0x80000000#32 : BitVec 32)[31] = true := by decide
-    rw [BitVec.getElem_and, hm, Bool.and_true] at h0
-    simpa [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_eq_getElem] using h0
-  have hlt : w.toNat < 2 ^ 31 := by
-    rw [BitVec.msb_eq_decide] at hmsb
-    simp only [decide_eq_false_iff_not, Nat.not_le] at hmsb
-    exact hmsb
-  rw [BitVec.toNat_and]
-  have hm : (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 := rfl
-  rw [hm, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt]
-
 public theorem bv32_lit_bin_tag_props {l : BitVec 32} (hlt : l.toNat < 2 ^ 31 - 1) :
     ((l ||| 0x80000000#32) &&& 0x80000000#32) ≠ 0#32 ∧
       (l ||| 0x80000000#32) ≠ 0xFFFFFFFF#32 ∧
         ((l ||| 0x80000000#32) &&& 0x7FFFFFFF#32).toNat = l.toNat := by
   have h := bv32_lit_tag_toNat hlt
   rwa [BitVec.ofNat_toNat, BitVec.setWidth_eq] at h
-
-public theorem bv32_var_ushift1 {l : BitVec 32} {n : Nat} (hlt : l.toNat < 2 * n) :
-    (l >>> 1#32).toNat = l.toNat / 2 ∧ l.toNat / 2 < n := by
-  have h1 : (l >>> 1#32).toNat = l.toNat / 2 := by
-    rw [FC.Wnf.toNat_ushiftRight_bv]
-    simp [Nat.pow_one]
-  exact ⟨h1, by omega⟩
-
-public theorem bv32_not_toNat {l : BitVec 32} :
-    (l ^^^ 1#32).toNat = l.toNat ^^^ 1 := by
-  rw [BitVec.toNat_xor]; simp
-
-public theorem bv32_not_lt_two_mul {l : BitVec 32} {n : Nat} (hlt : l.toNat < 2 * n) :
-    (l ^^^ 1#32).toNat < 2 * n := by
-  have hshift : (l ^^^ 1#32) >>> (1 : Nat) = l >>> (1 : Nat) := by
-    rw [BitVec.ushiftRight_xor_distrib]
-    have h0 : (1#32 : BitVec 32) >>> (1 : Nat) = 0#32 := by decide
-    rw [h0, BitVec.xor_zero]
-  have hdiv : (l ^^^ 1#32).toNat / 2 = l.toNat / 2 := by
-    have h1 := congrArg BitVec.toNat hshift
-    rw [BitVec.toNat_ushiftRight, BitVec.toNat_ushiftRight,
-      Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, Nat.pow_one] at h1
-    exact h1
-  omega
 
 public theorem bv32_shl1_toNat {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     (x <<< 1#32).toNat = 2 * x.toNat := by
@@ -405,26 +336,6 @@ public theorem bv64_shl1_toNat {x : BitVec 32} :
   have hx := x.isLt; rw [show BitVec.signExtend 64 1#32 = 1#64 by decide]
   change (BitVec.setWidth 64 x <<< (1 : Nat)).toNat = 2 * x.toNat
   rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq]; omega
-
-public theorem bv64_shl1_add1_toNat' {x : BitVec 32} :
-    (BitVec.setWidth 64 x <<< BitVec.signExtend 64 1#32 + 1#64).toNat = 2 * x.toNat + 1 := by
-  have hx := x.isLt; rw [BitVec.toNat_add, bv64_shl1_toNat]; have h1 : (1#64).toNat = 1 := rfl
-  rw [h1, Nat.mod_eq_of_lt (by omega)]
-
-public theorem bv32_not_sgt0_of_eq_false {xs : List (BitVec 8)} {i : Nat}
-    (hi : i < xs.length) (h : (0#32 : BitVec 32).slt (BitVec.signExtend 32 xs[i]) = false) :
-    ¬((0#32 : BitVec 32).slt (BitVec.signExtend 32 (xs[i]?.getD 0#8)) = true) := by
-  rw [List.getElem?_eq_getElem hi, Option.getD_some, h]; decide
-
-public theorem bv32_not_slt0_of_eq_false {xs : List (BitVec 8)} {i : Nat}
-    (hi : i < xs.length) (h : (BitVec.signExtend 32 xs[i]).slt 0#32 = false) :
-    ¬((BitVec.signExtend 32 (xs[i]?.getD 0#8)).slt 0#32 = true) := by
-  rw [List.getElem?_eq_getElem hi, Option.getD_some, h]; decide
-
-public theorem bv32_slt0_of_eq_true {xs : List (BitVec 8)} {i : Nat}
-    (hi : i < xs.length) (h : (BitVec.signExtend 32 xs[i]).slt 0#32 = true) :
-    (BitVec.signExtend 32 (xs[i]?.getD 0#8)).slt 0#32 = true := by
-  rw [List.getElem?_eq_getElem hi, Option.getD_some]; exact h
 
 public theorem bv32_even_xor_1 {x : BitVec 32} {n : Nat} (hx : x.toNat = 2 * n) :
     (x ^^^ 1#32).toNat = 2 * n + 1 := by
@@ -465,7 +376,7 @@ public theorem bv64_add_u32_toNat {x : BitVec 64} {y : BitVec 32}
 
 /-! ## 3. `FactorRowRefOk`, `FactorBvaCommittedOk`, and Phase 3 Compaction -/
 
-public theorem factorRowRefOk_mono {cv0 cv mv al0 al : Nat} {ar0 ar : List (BitVec 32)}
+private theorem factorRowRefOk_mono {cv0 cv mv al0 al : Nat} {ar0 ar : List (BitVec 32)}
     {w : BitVec 32} (hok : FactorRowRefOk cv0 mv al0 ar0 w) (hcv : cv0 ≤ cv)
     (hal : w.toNat ∈ arenaClauseRefs ar0 al0 →
       w.toNat ∈ arenaClauseRefs ar al ∧
@@ -482,7 +393,7 @@ public theorem factorRowRefOk_mono {cv0 cv mv al0 al : Nat} {ar0 ar : List (BitV
     · rw [hsz']; exact hsz
     · rw [hlits']; intro l hl; exact Nat.lt_of_lt_of_le (hlits l hl) (by omega)
 
-public theorem factorRowRefOk_of_entryOk {F_cur : List (List Nat)} {cv0 cv mv al0 al : Nat}
+private theorem factorRowRefOk_of_entryOk {F_cur : List (List Nat)} {cv0 cv mv al0 al : Nat}
     {ar0 ar : List (BitVec 32)} {f0 : Nat} {w : BitVec 32} {res : List Nat}
     (hf0 : f0 < 2 * cv0) (hcv : cv0 ≤ cv) (hcv_mv : cv ≤ mv)
     (hres : ∀ x ∈ res, x < 2 * cv0)
@@ -526,7 +437,7 @@ public theorem factorRowRefOk_of_entryOk {F_cur : List (List Nat)} {cv0 cv mv al
     · rw [hsz]; exact Nat.le_trans (Nat.le_trans hle_cv0 hcv) hcv_mv
     · rw [hlits]; intro l hl; exact Nat.lt_of_lt_of_le (hlits_lt l hl) (by omega)
 
-public theorem factorRowRefOk_markGarb {F_cur : List (List Nat)}
+private theorem factorRowRefOk_markGarb {F_cur : List (List Nat)}
     {cv mv al cref : Nat} {ar : List (BitVec 32)} {w : BitVec 32}
     (hinv : ArenaClausesInv F_cur cv al ar) (hal : al ≤ ar.length)
     (hcref : cref ∈ arenaClauseRefs ar al)
@@ -948,24 +859,10 @@ public theorem phase3Inv_to_committed {h : FullHdr} {vs : ArrVals} {bk mn : Nat}
     exact ⟨hrq.1, hrq.2.2.2.1, hrq.2.2.2.2.2.1⟩
   · exact (hinv.row_ok q hq).2.2.2.2.1 (Nat.zero_le _)
 
-/-! ## 4. Watch-Sum and Phase 2B Pure List / Copy Helpers -/
+/-! ## 4. Phase 2B Pure List / Copy Helpers -/
 
-public theorem watch_sum_eq {wvec : List (BitVec 32)} {wcap l : Nat}
-    (_hbd : watchOff wvec l + watchSize wvec l ≤ wcap) (hwv : 2 * l + 1 < wvec.length) :
-    (BitVec.setWidth 64 (wvec[2 * l]?.getD 0#32) +
-      BitVec.setWidth 64 (wvec[2 * l + 1]?.getD 0#32)).toNat =
-      watchOff wvec l + watchSize wvec l ∧
-    (BitVec.setWidth 64 (wvec[2 * l]?.getD 0#32)).toNat = watchOff wvec l := by
-  have ha := (wvec[2 * l]?.getD 0#32).isLt
-  have hb := (wvec[2 * l + 1]?.getD 0#32).isLt
-  have hw := hwv
-  constructor
-  · rw [BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_setWidth]
-    dsimp only [watchOff, watchSize]; omega
-  · rw [BitVec.toNat_setWidth]; dsimp only [watchOff]; omega
-
-@[expose] public def tmpFilter (ar : List (BitVec 32)) (cref : Nat) (f_bk : BitVec 32)
-    (j : Nat) : List (BitVec 32) :=
+@[expose] public noncomputable def tmpFilter (ar : List (BitVec 32)) (cref : Nat)
+    (f_bk : BitVec 32) (j : Nat) : List (BitVec 32) :=
   ((List.range j).map (fun k => ar[cref + 3 + k]?.getD 0#32)).filter (· != f_bk)
 
 public theorem tmpFilter_succ_ne {ar : List (BitVec 32)} {cref : Nat} {f_bk : BitVec 32}
@@ -989,7 +886,7 @@ public theorem list_take_set_append {α : Type _} {xs : List α} {n : Nat} {v : 
       simp only [List.length_cons, Nat.add_lt_add_iff_right] at hn
       simp [List.set_cons_succ, List.take_succ_cons, ih hn]
 
-public theorem tmpFilter_map_toNat {ar : List (BitVec 32)} {cref f_bk len : Nat}
+private theorem tmpFilter_map_toNat {ar : List (BitVec 32)} {cref f_bk len : Nat}
     (hlen : len = arenaClauseSize ar cref) (hb : cref + 3 + len ≤ ar.length)
     (hfbk : f_bk < 2 ^ 32) :
     (tmpFilter ar cref (BitVec.ofNat 32 f_bk) len).map BitVec.toNat =
@@ -1298,90 +1195,5 @@ public theorem commit_pass_bounds {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat
         exact hget ▸ List.getElem_mem _
       have := hwit0.arena.lits_lt _ href hng _ hmem; dsimp only [e] at this
       rw [hws, hwv]; exact ⟨by omega, by omega⟩
-
-/-! ## 5. Conflict & Unit Entailment Helpers on `FactorWitnessInv` -/
-
-public theorem factorWitnessInv_false_entails_unit {F0 : Std.Sat.CNF Nat}
-    {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
-    (wit : FactorWitnessInv F0 F_cur h vs) {l : Nat} (hl : l < 2 * h.cur_vars.toNat)
-    (hval : vs.values[l]?.getD 0#8 = 255#8) :
-    (Ref.cnfOfClauses F_cur).EntailsClause (Ref.cnfClause [l ^^^ 1]) := by
-  have hneg : l ^^^ 1 < 2 * h.cur_vars.toNat := by
-    change Ref.litNeg l < 2 * h.cur_vars.toNat
-    rw [Ref.litNeg_eq]; split <;> omega
-  exact wit.vals_level0_sound _ hneg ((wit.vals_neg_iff l hl).mp hval)
-
-private theorem factorWitnessInv_toClauseTrailOk {F0 : Std.Sat.CNF Nat}
-    {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
-    (wit : FactorWitnessInv F0 F_cur h vs) :
-    Spec.Clause.ClauseTrailOk F0 F_cur h (vs.set .frame_trail []) := by
-  have hcl : h.cur_level.toNat = 0 := by rw [wit.cur_level_zero]; rfl
-  refine ⟨wit.ext_sound, wit.inconsistent_sound, by omega, wit.trail_lits_lt,
-    wit.trail_vars_nodup, wit.vals_domain, wit.vals_neg_iff, wit.trail_vals_true,
-    fun l hl hv hlv => by
-      dsimp only [ArrVals.set] at hv hlv
-      have := wit.vals_lvl_zero l hl hv; omega,
-    fun l hl hv => by
-      change (vs.level[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
-      rw [wit.vals_lvl_zero l hl hv]; omega,
-    fun i j hi hj _ hpos => by
-      change 0 < (vs.level[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ∧ _ at hpos
-      have := wit.lvl_zero j hj; omega,
-    fun L h1 hL => by omega,
-    fun l hl hv _ => wit.vals_level0_sound l hl hv,
-    wit.trail_pos_inv, fun l hl hv _ => wit.vals_level0_rsn_none l hl hv, fun L hL => by
-      have hL0 : L = 0 := (by omega); subst hL0
-      change (([] : List (BitVec 32))[0]?.getD 0#32).toNat ≤ h.trail_end.toNat
-      have hnil : (([] : List (BitVec 32))[0]?.getD 0#32).toNat = 0 := by decide
-      rw [hnil]; exact Nat.zero_le _,
-    fun L1 L2 h12 h2 => by
-      have hL1 : L1 = 0 := (by omega); have hL2 : L2 = 0 := (by omega)
-      subst hL1; subst hL2; exact Nat.le_refl _,
-    fun L h1 hL => by omega⟩
-
-public theorem factorWitnessInv_bin_conflict_unsat {F0 : Std.Sat.CNF Nat}
-    {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
-    (wit : FactorWitnessInv F0 F_cur h vs) {a b : Nat}
-    (ha : a < 2 * h.cur_vars.toNat) (hb : b < 2 * h.cur_vars.toNat)
-    (hva : vs.values[a]?.getD 0#8 = 255#8) (hvb : vs.values[b]?.getD 0#8 = 255#8)
-    (hent : (Ref.cnfOfClauses F_cur).EntailsClause (Ref.cnfClause [a, b])) :
-    (Ref.cnfOfClauses F_cur).Unsat :=
-  clauseTrailOk_bin_conflict_unsat (factorWitnessInv_toClauseTrailOk wit)
-    wit.cur_level_zero ha hb hva hvb hent
-
-public theorem factorWitnessInv_unit_conflict_unsat {F0 : Std.Sat.CNF Nat}
-    {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
-    (wit : FactorWitnessInv F0 F_cur h vs) {l : Nat}
-    (hl : l < 2 * h.cur_vars.toNat) (hv : vs.values[l]?.getD 0#8 = 255#8)
-    (hent : (Ref.cnfOfClauses F_cur).EntailsClause (Ref.cnfClause [l])) :
-    (Ref.cnfOfClauses F_cur).Unsat :=
-  clauseTrailOk_unit_conflict_unsat (factorWitnessInv_toClauseTrailOk wit)
-    wit.cur_level_zero hl hv hent
-
-public theorem factorWitnessInv_bin_unit_left {F0 : Std.Sat.CNF Nat}
-    {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
-    (wit : FactorWitnessInv F0 F_cur h vs) {a b : Nat} (hb : b < 2 * h.cur_vars.toNat)
-    (hvb : vs.values[b]?.getD 0#8 = 255#8)
-    (hent : (Ref.cnfOfClauses F_cur).EntailsClause (Ref.cnfClause [a, b])) :
-    (Ref.cnfOfClauses F_cur).EntailsClause (Ref.cnfClause [a]) :=
-  entails_unit_of_fals (entails_swap2 hent) (factorWitnessInv_false_entails_unit wit hb hvb)
-
-public theorem factorWitnessInv_bin_unit_right {F0 : Std.Sat.CNF Nat}
-    {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
-    (wit : FactorWitnessInv F0 F_cur h vs) {a b : Nat} (ha : a < 2 * h.cur_vars.toNat)
-    (hva : vs.values[a]?.getD 0#8 = 255#8)
-    (hent : (Ref.cnfOfClauses F_cur).EntailsClause (Ref.cnfClause [a, b])) :
-    (Ref.cnfOfClauses F_cur).EntailsClause (Ref.cnfClause [b]) :=
-  entails_unit_of_fals hent (factorWitnessInv_false_entails_unit wit ha hva)
-
-public theorem factorWitnessInv_vals_false_of_ne {F0 : Std.Sat.CNF Nat}
-    {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
-    (wit : FactorWitnessInv F0 F_cur h vs) {l : Nat} (hl : l < 2 * h.cur_vars.toNat)
-    (hne0 : vs.values[l]?.getD 0#8 ≠ 0#8) (hne1 : vs.values[l]?.getD 0#8 ≠ 1#8) :
-    vs.values[l]?.getD 0#8 = 255#8 := by
-  rcases wit.vals_domain l hl with h0 | h1 | h2
-  · exact absurd h0 hne0
-  · exact absurd h1 hne1
-  · exact h2
 
 end LeanQbe.T.Examples.Kissat.Proofs.Factor

@@ -25,6 +25,8 @@ Zero `Src.*` imports, zero `Proof.*` imports, zero `public section`,
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 
@@ -44,8 +46,8 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. `c0_sat` Sub-Block Expressions (`@[expose] public def`) -/
 
-@[expose] public def evResMarkPushBody (hp fl vals scr cv : BitVec 64) (hdr ov hidx : BitVec 32)
-    (Js : Cont []) : Expr Val Cont [i64] :=
+@[expose] public noncomputable def evResMarkPushBody (hp fl vals scr cv : BitVec 64)
+    (hdr ov hidx : BitVec 32) (Js : Cont []) : Expr Val Cont [i64] :=
   Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var ov, ())) fun p1 =>
   Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i64 Ty.bool rfl) (Arg.var p1.fst, Arg.var cv, ()))
     fun p2 => Expr.jnz (Arg.var p2.fst)
@@ -102,8 +104,8 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
               (Expr.jump Jp.fst ()))
           (Expr.jump Js ())) (Expr.jump Js ())) (Expr.jump Js ())) (Expr.jump Js ())
 
-@[expose] public def evResC0SatDelExpr (hp ar vals scr : BitVec 64) (c0 csz0 l0 qk0 : BitVec 32)
-    (J579 : Cont [.bool, i32]) : Expr Val Cont [i64] :=
+@[expose] public noncomputable def evResC0SatDelExpr (hp ar vals scr : BitVec 64)
+    (c0 csz0 l0 qk0 : BitVec 32) (J579 : Cont [.bool, i32]) : Expr Val Cont [i64] :=
   Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var c0, ())) fun p1 =>
   Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p1.fst, Arg.imm 4, ())) fun p2 =>
   Expr.let_ (Op.mk (OpCode.add i64) (Arg.var ar, Arg.var p2.fst, ())) fun p3 =>
@@ -155,8 +157,8 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
     fun p26 => Expr.jnz (Arg.var p26.fst)
     (Expr.jump J621.fst (Arg.imm 4133, ())) (Expr.jump J621.fst (Arg.imm 1059, ()))))
 
-@[expose] public def evResC0SatExpr (hp ar vals scr : BitVec 64) (a_lit c0 : BitVec 32)
-    (J428 : Cont [.bool]) : Expr Val Cont [i64] :=
+@[expose] public noncomputable def evResC0SatExpr (hp ar vals scr : BitVec 64)
+    (a_lit c0 : BitVec 32) (J428 : Cont [.bool]) : Expr Val Cont [i64] :=
   Expr.let_ (Op.mk (OpCode.and i32) (Arg.var c0, Arg.imm 2147483648, ())) fun p1 =>
   Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne i32 Ty.bool rfl) (Arg.var p1.fst, Arg.imm 0, ()))
     fun p2 => Expr.jnz (Arg.var p2.fst)

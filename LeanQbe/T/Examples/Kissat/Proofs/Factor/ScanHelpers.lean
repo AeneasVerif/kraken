@@ -47,39 +47,27 @@ public theorem scan_bv8_and_fb (x : BitVec 8) :
     BitVec.setWidth 8 (BitVec.setWidth 32 x &&& 251#32) = x &&& ~~~4#8 := by
   revert x; decide
 
-public theorem scan_bv8_sext_eq_zero_iff (x : BitVec 8) :
-    BitVec.signExtend 32 x = BitVec.signExtend 32 (BitVec.setWidth 8 0#32) ↔ x = 0#8 := by
-  revert x; decide
-
-public theorem scan_bv8_bit4_zero_of_and_5 {x : BitVec 8}
-    (h : (BitVec.setWidth 32 x &&& 5#32) = 0#32) : (x &&& 4#8) = 0#8 := by
-  revert x h; decide
-
-public theorem scan_bv8_bit2_zero_of_u32 {x : BitVec 8}
-    (h : (BitVec.setWidth 32 x &&& 2#32) = 0#32) : (x &&& 2#8) = 0#8 := by
-  revert x h; decide
-
-public theorem scan_bv32_bvaq_zero_of_and_0248 {w : BitVec 32}
+private theorem scan_bv32_bvaq_zero_of_and_0248 {w : BitVec 32}
     (h : (w &&& 0x02480000#32) = 0#32) : (w &&& 0x02000000#32) = 0#32 := by
   have h1 := congrArg (· &&& 0x02000000#32) h
   rwa [BitVec.and_assoc, show (0x02480000#32 &&& 0x02000000#32) = 0x02000000#32 from rfl,
     BitVec.zero_and] at h1
 
-public theorem scan_bv32_garb_zero_of_and_0248 {w : BitVec 32}
+private theorem scan_bv32_garb_zero_of_and_0248 {w : BitVec 32}
     (h : (w &&& 0x02480000#32) = 0#32) : (w &&& 0x00080000#32) = 0#32 := by
   have h1 := congrArg (· &&& 0x00080000#32) h
   rwa [BitVec.and_assoc, show (0x02480000#32 &&& 0x00080000#32) = 0x00080000#32 from rfl,
     BitVec.zero_and] at h1
 
-public theorem scan_bv32_or_bvaq_garb (w : BitVec 32) :
+private theorem scan_bv32_or_bvaq_garb (w : BitVec 32) :
     ((w ||| 0x02000000#32) &&& 0x00080000#32) = (w &&& 0x00080000#32) :=
   filter_bv32_or_bvaq_garb w
 
-public theorem scan_bv32_clear_bvaq_cancel {w : BitVec 32} (hb0 : (w &&& 0x02000000#32) = 0#32) :
+private theorem scan_bv32_clear_bvaq_cancel {w : BitVec 32} (hb0 : (w &&& 0x02000000#32) = 0#32) :
     (w ||| 0x02000000#32) &&& ~~~0x02000000#32 = w :=
   filter_bv32_bvaq_roundtrip hb0
 
-public theorem scan_bv8_or4_and_fb {b : BitVec 8} (h0 : (b &&& 4#8) = 0#8) :
+private theorem scan_bv8_or4_and_fb {b : BitVec 8} (h0 : (b &&& 4#8) = 0#8) :
     (b ||| 4#8) &&& ~~~4#8 = b := by
   revert b h0; decide
 
@@ -192,14 +180,14 @@ public theorem scan_watch_vec_ends {h : FullHdr} {wv : List (BitVec 32)} {q : Na
       (vs.arena[idx]?.getD 0#32 &&& 0x02000000#32) = 0#32 ∧
       ar[idx]? = some (vs.arena[idx]?.getD 0#32 ||| 0x02000000#32)))
 
-public theorem scanArBvaqInv_init {h : FullHdr} {vs : ArrVals}
+private theorem scanArBvaqInv_init {h : FullHdr} {vs : ArrVals}
     (har : vs.arena.length = h.arena_cap.toNat)
     (hql : vs.work_stk2.length = 2 * h.max_vars.toNat) :
     ScanArBvaqInv h vs 0 0 vs.work_stk2 vs.arena :=
   ⟨har, hql, Nat.le_refl _, Nat.zero_le _, fun _ _ ht => by omega,
     fun _ _ _ _ ht => by omega, fun _ _ => Or.inl rfl⟩
 
-public theorem scanArBvaqInv_congr_pt {h : FullHdr} {vs : ArrVals} {lo hi : Nat}
+private theorem scanArBvaqInv_congr_pt {h : FullHdr} {vs : ArrVals} {lo hi : Nat}
     {ql ar : List (BitVec 32)} (hinv : ScanArBvaqInv h vs lo hi ql ar) :
     ∀ idx < h.arena_cap.toNat, ar[idx]? = vs.arena[idx]? ∨
       ((vs.arena[idx]?.getD 0#32 &&& 0x02000000#32) = 0#32 ∧
@@ -209,30 +197,7 @@ public theorem scanArBvaqInv_congr_pt {h : FullHdr} {vs : ArrVals} {lo hi : Nat}
   · exact Or.inl h_eq
   · exact Or.inr ⟨hb, har_idx⟩
 
-public theorem scanArBvaqInv_clause_eq {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
-    {lo hi r : Nat} {ql ar : List (BitVec 32)}
-    (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
-    (hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat)
-    (hinv : ScanArBvaqInv h vs lo hi ql ar)
-    (hr : r ∈ arenaClauseRefs vs.arena h.arena_len.toNat) :
-    ar[r + 2]? = vs.arena[r + 2]? ∧
-    ∀ j < arenaClauseSize vs.arena r, ar[r + 3 + j]? = vs.arena[r + 3 + j]? := by
-  have hwf := ha.refs_wf r hr
-  have hgt : ∀ idx, r < idx → idx < r + 3 + arenaClauseSize vs.arena r →
-      ar[idx]? = vs.arena[idx]? := by
-    intro idx hlt1 hlt2
-    have hcap : idx < h.arena_cap.toNat := by
-      have h1 := hwf.2.2.1; have h2 := hwf.2.2.2.1; omega
-    rcases hinv.2.2.2.2.2.2 idx hcap with heq | ⟨t, ht1, ht2, heqt, _⟩
-    · exact heq
-    · have ht_mem := (hinv.2.2.2.2.1 t ht1 ht2).1
-      rw [heqt] at ht_mem
-      have hdisj := arenaScanRefs_disjoint hr ht_mem hlt1
-      have h1 := hwf.2.2.1; omega
-  exact ⟨hgt (r + 2) (by omega) (by have := hwf.2.1; omega),
-    fun j hj => hgt (r + 3 + j) (by omega) (by omega)⟩
-
-public theorem scanArBvaqInv_set_ql_hi {h : FullHdr} {vs : ArrVals} {lo hi idx : Nat}
+private theorem scanArBvaqInv_set_ql_hi {h : FullHdr} {vs : ArrVals} {lo hi idx : Nat}
     {ql ar : List (BitVec 32)} (hinv : ScanArBvaqInv h vs lo hi ql ar)
     (hhi : hi ≤ idx) (v : BitVec 32) :
     ScanArBvaqInv h vs lo hi (ql.set idx v) ar := by
@@ -253,7 +218,7 @@ private theorem scan_bv32_or_bvaq_nz (a : BitVec 32) :
     (a ||| 0x02000000#32) &&& 0x02000000#32 ≠ 0#32 := by
   intro h; have h1 := congrArg (·[25]) h; revert h1; simp
 
-public theorem scanArBvaqInv_push {h : FullHdr} {vs : ArrVals} {nql : Nat}
+private theorem scanArBvaqInv_push {h : FullHdr} {vs : ArrVals} {nql : Nat}
     {ql ar : List (BitVec 32)} {dr : BitVec 32}
     (hinv : ScanArBvaqInv h vs 0 nql ql ar)
     (hnq_lt : nql < h.max_vars.toNat)
@@ -354,15 +319,6 @@ public theorem scanArBvaqInv_done {h : FullHdr} {vs : ArrVals} {nql : Nat}
   · omega
 
 /-! ## 3. `ScanLmBit4Inv` & Bit-4 Clear Invariant for `work_stk2` & `lit_mark` -/
-
-public theorem lmBit2Inv_preserves_bit4 {h : FullHdr} {ar : List (BitVec 32)}
-    {lm0 lm : List (BitVec 8)} {qw lo hi : Nat}
-    (hlm : LmBit2Inv h ar lm0 qw lo hi lm) {l : Nat} (hl : l < 2 * h.max_vars.toNat) :
-    (lm[l]?.getD 0#8 &&& 4#8) = (lm0[l]?.getD 0#8 &&& 4#8) := by
-  have h1 := congrArg (· &&& 4#8) (hlm.2.1 l hl)
-  have h2 : ∀ x : BitVec 8, (x &&& ~~~2#8) &&& 4#8 = x &&& 4#8 := by decide
-  rw [h2, h2] at h1
-  exact h1
 
 @[expose] public def ScanLmBit4Inv (h : FullHdr) (lm0 : List (BitVec 8))
     (ql : List (BitVec 32)) (lo hi : Nat) (lm : List (BitVec 8)) : Prop :=
@@ -556,18 +512,6 @@ public theorem scanMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   dsimp only [ScanMem]
   framecalc
 
-public theorem scanMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
-    {ws ws1 ws2 : List (BitVec 32)} {ant' : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : ScanMem hp (h.set_ant_sz ant') vs.values vs.lit_mark vs.flags vs.watch_vec vs.repr
-      vs.arena vs.watch_stk ws ws1 ws2 vs.scratch_buf R m) :
-    (Eq ((h.set_ant_sz ant').At hp) ⋆
-      ArrSet (h.set_ant_sz ant') factorScanArrs
-        (((vs.set .wsort ws).set .work_stk1 ws1).set .work_stk2 ws2) ⋆ R) m := by
-  simp only [factorScanArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
-    FullHdr.set_ant_sz]
-  dsimp only [ScanMem, FullHdr.set_ant_sz] at hm
-  framecalc
-
 /-! ## 5. Pure BitVec, Clause-Literal, and `ScanLmBit2ClrInv` Helpers -/
 
 public theorem scan_bv32_mask31 (x : BitVec 32) :
@@ -593,18 +537,6 @@ public theorem scan_entry_occ {cv al : Nat} {ar : List (BitVec 32)} {w : BitVec 
     w.toNat ∈ arenaClauseRefs ar al ∧ arenaClauseGarb ar w.toNat = false := by
   dsimp only [FactorScanEntryOk] at hok
   split at hok <;> first | exact hok | exact absurd h ‹_›
-
-public theorem scan_arrLensOk_set {h : FullHdr} {vs : ArrVals} {ant' : BitVec 64}
-    {ws ws1 ws2 : List (BitVec 32)}
-    (hlen : ArrLensOk h factorScanArrs vs)
-    (hws : ws.length = 2 * h.max_vars.toNat)
-    (hws1 : ws1.length = 2 * h.max_vars.toNat)
-    (hws2 : ws2.length = 2 * h.max_vars.toNat) :
-    ArrLensOk (h.set_ant_sz ant') factorScanArrs
-      (((vs.set .wsort ws).set .work_stk1 ws1).set .work_stk2 ws2) := by
-  intro tag hmem
-  cases tag <;> dsimp only [ArrVals.set, FullHdr.set_ant_sz] at *
-  all_goals first | exact hws | exact hws1 | exact hws2 | exact hlen _ hmem
 
 public theorem scan_bv8_and_fd (x : BitVec 8) :
     BitVec.setWidth 8 (BitVec.setWidth 32 x &&& 253#32) = x &&& ~~~2#8 := by
@@ -633,7 +565,7 @@ public theorem scan_ar_set_bvaq_eq {ar : List (BitVec 32)} {i1 i2 : Nat}
       ar.set i2 (ar[i2]?.getD 0#32 ||| 0x02000000#32) := by
   subst hi; congr 1; rw [List.getElem?_eq_getElem hlt2, Option.getD_some]
 
-public theorem scan_bv32_add3_add_setWidth_lt {qw j : BitVec 32} {csz alen : Nat}
+private theorem scan_bv32_add3_add_setWidth_lt {qw j : BitVec 32} {csz alen : Nat}
     (hj : j.toNat < csz) (hqw : qw.toNat + 3 + csz ≤ alen) (hal : alen < 2 * dimacsBound) :
     (BitVec.setWidth 64 qw + 3#64 + BitVec.setWidth 64 j).toNat = qw.toNat + 3 + j.toNat := by
   unfold dimacsBound at hal
@@ -641,7 +573,7 @@ public theorem scan_bv32_add3_add_setWidth_lt {qw j : BitVec 32} {csz alen : Nat
     BitVec.toNat_setWidth, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega),
     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
 
-public theorem scan_clause_lit_info {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
+private theorem scan_clause_lit_info {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     {ar : List (BitVec 32)} {qw j : BitVec 32} {csz : Nat}
     (hhb : FactorHdrBounds h) (har_len : vs.arena.length = h.arena_cap.toNat)
     (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
@@ -670,28 +602,6 @@ public theorem scan_clause_lit_info {F_cur : List (List Nat)} {h : FullHdr} {vs 
   refine ⟨hidx, by rw [hidx]; exact har_j_lt, har_j_lt, by rw [hcsz_eq] at hj; omega, hlt_cv,
     by rw [hidx], ?_⟩
   rw [show qw.toNat + j.toNat + 3 = qw.toNat + 3 + j.toNat from by omega]
-
-public theorem scan_garb_false_of_and_0248 {F_cur : List (List Nat)} {h : FullHdr}
-    {vs : ArrVals} {hi : Nat} {ql ar : List (BitVec 32)} {dr : Nat}
-    (har_len : vs.arena.length = h.arena_cap.toNat)
-    (hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat)
-    (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
-    (hinv : ScanArBvaqInv h vs 0 hi ql ar)
-    (hdr_ref : dr ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
-    (hand0 : (ar[dr]?.getD 0#32 &&& 0x02480000#32) = 0#32) :
-    arenaClauseGarb vs.arena dr = false ∧
-    (ar[dr]?.getD 0#32 &&& 0x02000000#32) = 0#32 := by
-  have hwf := ha.refs_wf dr hdr_ref
-  have hcap : dr < h.arena_cap.toNat := by omega
-  have hvs_b0 : (vs.arena[dr]?.getD 0#32 &&& 0x00080000#32) = 0#32 := by
-    have hg := scan_bv32_garb_zero_of_and_0248 hand0
-    rcases scanArBvaqInv_congr_pt hinv dr hcap with heq | ⟨_, har_eq⟩
-    · rwa [← heq]
-    · rwa [har_eq, Option.getD_some, scan_bv32_or_bvaq_garb] at hg
-  unfold arenaClauseGarb arenaHdr
-  rw [List.getElem?_eq_getElem (by rw [har_len]; exact hcap), Option.getD_some] at hvs_b0
-  rw [List.getElem?_eq_getElem (by rw [har_len]; exact hcap), Option.getD_some, hvs_b0]
-  exact ⟨rfl, scan_bv32_bvaq_zero_of_and_0248 hand0⟩
 
 @[expose] public def ScanLmBit2ClrInv (h : FullHdr) (ar : List (BitVec 32)) (lm0 : List (BitVec 8))
     (cref j csz : Nat) (lm : List (BitVec 8)) : Prop :=
@@ -880,9 +790,16 @@ public theorem scan_arrLensOk_set_ar {h : FullHdr} {vs : ArrVals} {ant' : BitVec
     (hws2 : ws2.length = 2 * h.max_vars.toNat) :
     ArrLensOk (h.set_ant_sz ant') factorScanArrs
       ((((vs.set .arena ar).set .wsort ws).set .work_stk1 ws1).set .work_stk2 ws2) := by
-  intro tag hmem
-  cases tag <;> dsimp only [ArrVals.set, FullHdr.set_ant_sz] at *
-  all_goals first | exact har | exact hws | exact hws1 | exact hws2 | exact hlen _ hmem
+  let h' := h.set_ant_sz ant'
+  have hlen' : ArrLensOk h' factorScanArrs vs := fun a ha =>
+    (hlen a ha).trans (expectedArrLen_congr_hdr (FullHdr.CfgEq.refl h) a).symm
+  have hs : ∀ {vs0 : ArrVals} (a : ArrayFieldTag) (xs : List (Val a.elemTy)),
+      xs.length = expectedArrLen h' a → ArrLensOk h' factorScanArrs vs0 →
+      ArrLensOk h' factorScanArrs (vs0.set a xs) := fun {vs0} a xs hx hl b hb => by
+    by_cases hba : b = a
+    · subst hba; simpa only [ArrVals.get_set_self] using hx
+    · rw [ArrVals.get_set_ne vs0 hba xs]; exact hl b hb
+  exact hs .work_stk2 ws2 hws2 (hs .work_stk1 ws1 hws1 (hs .wsort ws hws (hs .arena ar har hlen')))
 
 @[expose] public def ScanArState (h : FullHdr) (vs : ArrVals) (nql : Nat)
     (ql ar : List (BitVec 32)) : Prop :=
@@ -1004,11 +921,6 @@ private theorem scan_bv32_and_not_bvaq_or (x : BitVec 32) :
 private theorem scan_bv32_and_not_bvaq_idem (x : BitVec 32) :
     (x &&& ~~~0x02000000#32) &&& ~~~0x02000000#32 = x &&& ~~~0x02000000#32 := by
   rw [BitVec.and_assoc, show (~~~0x02000000#32 &&& ~~~0x02000000#32) = ~~~0x02000000#32 from rfl]
-
-private theorem scan_bv32_shrk_preserve_or (x : BitVec 32) :
-    ((x ||| 0x02000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
-  rw [BitVec.and_or_distrib_right,
-    show (0x02000000#32 &&& 0x00800000#32) = 0#32 from rfl, BitVec.or_zero]
 
 private theorem scan_bv32_shrk_preserve_not (x : BitVec 32) :
     ((x &&& ~~~0x02000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by

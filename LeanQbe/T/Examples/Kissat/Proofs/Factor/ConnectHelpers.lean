@@ -75,24 +75,11 @@ public theorem denseWatchesInv_to_binFlush {F_cur : List (List Nat)} {cv al wl :
     have h_cm : _ &&& 2147483648#32 = 0#32 := bv32_msb_zero_of_lt h_clt
     exact .nonbin h_w0 h_msb (.nonbin h_cr h_cm ih)
 
-public theorem factorWatchesInv_of_slices_eq {F_cur : List (List Nat)} {cv al wl wl' : Nat}
-    {ar wvec wvec' wstk wstk' : List (BitVec 32)}
-    (hw : FactorWatchesInv F_cur cv al wl ar wvec wstk)
-    (hlay' : WatchStackLayout cv wl' wvec' wstk')
-    (heq : ∀ l < 2 * cv, watchSize wvec' l = watchSize wvec l ∧
-      ∀ k < watchSize wvec l, wstk'[watchOff wvec' l + k]? = wstk[watchOff wvec l + k]?) :
-    FactorWatchesInv F_cur cv al wl' ar wvec' wstk' := by
-  rcases hw with ⟨_, hsl⟩
-  refine ⟨hlay', fun l hl => ?_⟩
-  obtain ⟨hsz, hslice⟩ := heq l hl
-  rw [hsz]
-  exact factorWatchSliceOk_relocate (fun k hk => hslice k hk) (hsl l hl)
-
-public theorem conn_cfgEq_set_oom (h : FullHdr) (oom' : BitVec 64) :
+private theorem conn_cfgEq_set_oom (h : FullHdr) (oom' : BitVec 64) :
     h.CfgEq (h.set_oom oom') := by
   repeat' constructor <;> rfl
 
-public theorem conn_factorHdrBounds_set_oom {h : FullHdr} (hb : FactorHdrBounds h)
+private theorem conn_factorHdrBounds_set_oom {h : FullHdr} (hb : FactorHdrBounds h)
     (oom' : BitVec 64) : FactorHdrBounds (h.set_oom oom') := by
   cases hb
   constructor
@@ -100,7 +87,7 @@ public theorem conn_factorHdrBounds_set_oom {h : FullHdr} (hb : FactorHdrBounds 
     constructor <;> assumption
   all_goals assumption
 
-public theorem conn_arrLensOk_set_oom {h : FullHdr} {arrs : List ArrayFieldTag} {vs : ArrVals}
+private theorem conn_arrLensOk_set_oom {h : FullHdr} {arrs : List ArrayFieldTag} {vs : ArrVals}
     (hlen : ArrLensOk h arrs vs) (oom' : BitVec 64) :
     ArrLensOk (h.set_oom oom') arrs vs :=
   wt_arrLensOk_congr_hdr (conn_cfgEq_set_oom h oom') hlen
@@ -112,23 +99,10 @@ public theorem conn_arrLensOk_set_same_len {h : FullHdr} {arrs : List ArrayField
   have hex : xs.length = expectedArrLen h a := by rw [hxs, hlen a ha]
   exact wt_arrLensOk_set hlen hex
 
-public theorem conn_factorFlushHdr_idem (h : FullHdr) (w0 u0 w1 u1 : BitVec 64) :
-    factorFlushHdr (factorFlushHdr h w0 u0) w1 u1 = factorFlushHdr h w1 u1 := by
-  simp [factorFlushHdr, FullHdr.set_wlen, FullHdr.set_wusable]
-
-public theorem conn_pushWatchHdr_eq (h : FullHdr) (w u : BitVec 64) :
-    pushWatchHdr h w u = factorFlushHdr h w u := rfl
-
-public theorem conn_factorFlushHdr_set_oom_self (h : FullHdr) (w u : BitVec 64) :
+private theorem conn_factorFlushHdr_set_oom_self (h : FullHdr) (w u : BitVec 64) :
     (factorFlushHdr h w u).set_oom h.oom = factorFlushHdr h w u := by
   cases h
   simp [factorFlushHdr, FullHdr.set_wlen, FullHdr.set_wusable, FullHdr.set_oom]
-
-public theorem conn_arenaOk {h : FullHdr} {arrs : List ArrayFieldTag}
-    {vs : ArrVals} (hb : FactorHdrBounds h) (hlen : ArrLensOk h arrs vs)
-    (ha_mem : .arena ∈ arrs) : ArenaOk h vs.arena := by
-  have hlt := factorHdrBounds_arena_cap_lt32 hb
-  exact ⟨hb.toDenseHdrBounds.arena_len_le, hlen .arena ha_mem, by omega⟩
 
 public theorem conn_arena_step {F_cur : List (List Nat)} {cv al : Nat}
     {ar : List (BitVec 32)} (har : ArenaClausesInv F_cur cv al ar)
@@ -143,7 +117,7 @@ public theorem conn_arena_zero {F_cur : List (List Nat)} {cv al : Nat}
   · exact Or.inl h0.symm
   · exact Or.inr (arenaClauseRefs_zero_mem har (Nat.pos_of_ne_zero h0))
 
-public theorem conn_factorWatchesInv_with_wlen {F_cur : List (List Nat)} {cv al wl wl' : Nat}
+private theorem conn_factorWatchesInv_with_wlen {F_cur : List (List Nat)} {cv al wl wl' : Nat}
     {ar wvec wstk : List (BitVec 32)} (hw : FactorWatchesInv F_cur cv al wl ar wvec wstk)
     (hle : wl ≤ wl') : FactorWatchesInv F_cur cv al wl' ar wvec wstk :=
   ⟨⟨fun l hl => Nat.le_trans (hw.layout.bounds l hl) hle, hw.layout.pos_off,
@@ -214,14 +188,14 @@ public theorem conn_factorWatchSliceOk_bin_lt {F_cur : List (List Nat)} {cv al :
       rw [show off + (j' + 1) = (off + 1) + j' by omega] at hw0
       exact ih hrest (by omega) hw0
 
-public theorem conn_garb_false_of_and {w : BitVec 32}
+private theorem conn_garb_false_of_and {w : BitVec 32}
     (h0 : (w &&& (0x00080000#32 ||| 0x00400000#32)) = 0#32) :
     (w &&& 0x00080000#32) = 0#32 := by
   have hm : (0x00080000#32 : BitVec 32) =
       (0x00080000#32 ||| 0x00400000#32) &&& 0x00080000#32 := by decide
   rw [hm, ← BitVec.and_assoc, h0, BitVec.zero_and]
 
-public theorem conn_arenaClause_lit_lt {F_cur : List (List Nat)} {cv al : Nat}
+private theorem conn_arenaClause_lit_lt {F_cur : List (List Nat)} {cv al : Nat}
     {ar : List (BitVec 32)} (har : ArenaClausesInv F_cur cv al ar) (hal : al ≤ ar.length)
     {p k : Nat} (hp : p ∈ arenaClauseRefs ar al)
     (h0 : (ar[p]?.getD 0#32 &&& (0x00080000#32 ||| 0x00400000#32)) = 0#32)
@@ -237,19 +211,19 @@ public theorem conn_arenaClause_lit_lt {F_cur : List (List Nat)} {cv al : Nat}
     exact List.getElem_mem _
   exact har.lits_lt p hp hng _ hmem
 
-public theorem conn_arrSet_congr {h : FullHdr} {arrs : List ArrayFieldTag}
+private theorem conn_arrSet_congr {h : FullHdr} {arrs : List ArrayFieldTag}
     {vs1 vs2 : ArrVals} (heq : ∀ a ∈ arrs, vs1.get a = vs2.get a) :
     ArrSet h arrs vs1 = ArrSet h arrs vs2 :=
   ArrSet.congr_vals (h := h) heq
 
-public theorem conn_arrLensOk_congr {h : FullHdr} {arrs : List ArrayFieldTag}
+private theorem conn_arrLensOk_congr {h : FullHdr} {arrs : List ArrayFieldTag}
     {vs1 vs2 : ArrVals} (heq : ∀ a ∈ arrs, vs1.get a = vs2.get a)
     (hlen : ArrLensOk h arrs vs1) : ArrLensOk h arrs vs2 := by
   intro a ha
   rw [← heq a ha]
   exact hlen a ha
 
-public theorem conn_vs_repack (vs : ArrVals)
+private theorem conn_vs_repack (vs : ArrVals)
     (wvec' rp' wstk' ws' ws1' ws2' tm' : List (BitVec 32))
     (vs_cur : ArrVals)
     (hvals : vs_cur.values = vs.values) (hfl : vs_cur.flags = vs.flags)
@@ -286,10 +260,8 @@ public theorem connCandsArrs_sub : connCandsArrs ⊆ factorConnectArrs := by dec
 public theorem connCandsArrs_nodup : connCandsArrs.Nodup := by decide
 public theorem connPruneArrs_sub : connPruneArrs ⊆ factorConnectArrs := by decide
 public theorem connPruneArrs_nodup : connPruneArrs.Nodup := by decide
-public theorem connPushArrs_sub : connPushArrs ⊆ factorConnectArrs := by decide
-public theorem connPushArrs_nodup : connPushArrs.Nodup := by decide
-public theorem connDegArrs_sub : connDegArrs ⊆ factorConnectArrs := by decide
-public theorem connDegArrs_nodup : connDegArrs.Nodup := by decide
+private theorem connPushArrs_sub : connPushArrs ⊆ factorConnectArrs := by decide
+private theorem connPushArrs_nodup : connPushArrs.Nodup := by decide
 
 public theorem connZeroArrs_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h connZeroArrs vs =
@@ -332,12 +304,6 @@ public theorem connPushArrs_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.watch_stk vs.watch_stk ⋆
        array (t := i32) h.wsort vs.wsort) := by
   simp only [connPushArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-
-public theorem connDegArrs_eq (h : FullHdr) (vs : ArrVals) :
-    ArrSet h connDegArrs vs =
-      (array (t := i32) h.watch_vec vs.watch_vec ⋆
-       array (t := i32) h.repr vs.repr) := by
-  simp only [connDegArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 public theorem conn_cur_vars_shl1 {h : FullHdr} (hb : FactorHdrBounds h) :
     (h.cur_vars <<< (1#64 : BitVec 64)).toNat = 2 * h.cur_vars.toNat ∧
@@ -397,7 +363,7 @@ public theorem conn_arena_lt32 {h : FullHdr} (hb : FactorHdrBounds h)
   rw [h32, show (4294967295#32 : BitVec 32).toNat = 4294967295 from rfl] at hnat
   omega
 
-public theorem conn_lit_add3_idx {p : BitVec 64} {k : BitVec 32}
+private theorem conn_lit_add3_idx {p : BitVec 64} {k : BitVec 32}
     {ar : List (BitVec 32)} {al : Nat}
     (hk : k.toNat < arenaClauseSize ar p.toNat)
     (hwf : p.toNat + 3 + arenaClauseSize ar p.toNat ≤ al)
@@ -479,7 +445,9 @@ public theorem ConnInv.after_tm_ws1 {F_cur : List (List Nat)} {h0 : FullHdr} {vs
   have hm_full : (Eq (h.At hp) ⋆ ArrSet h factorConnectArrs vs' ⋆ R) m' := by
     refine arrSet_uncarve_sep connZeroArrs_sub factorConnectArrs_nodup connZeroArrs_nodup
       (FullHdr.CfgEq.refl h) (fun a _ hna => ?_) hm'
-    cases a <;> first | exact absurd (by decide : _ ∈ connZeroArrs) hna | rfl
+    dsimp only [vs']
+    rw [ArrVals.get_set_ne_get _ (fun heq : a = .work_stk1 => hna (by subst heq; decide)) ws1',
+      ArrVals.get_set_ne_get _ (fun heq : a = .tarjan_mark => hna (by subst heq; decide)) tm']
   exact ⟨inv.h_eq, inv.hbd, hlen', inv.har, inv.hfw, inv.hv0,
     inv.vals_eq, inv.flags_eq, inv.arena_eq, hm_full⟩
 
@@ -520,7 +488,7 @@ public theorem ConnInv.after_tm {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : 
       (ArrSet h (factorConnectArrs.filter fun x => decide (x ∉ sub)) vs ⋆ R)) m') :
     ConnInv F_cur h0 vs0 hp R h (vs.set .tarjan_mark tm') m' :=
   inv.after_arr32_core hsub hnd .tarjan_mark ha htm
-    (fun b hb => by cases b <;> first | exact absurd rfl hb | rfl) rfl rfl rfl rfl rfl hm'
+    (fun _ hb => ArrVals.get_set_ne_get vs hb tm') rfl rfl rfl rfl rfl hm'
 
 public theorem ConnInv.after_ws1 {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrVals}
     {hp : BitVec 64} {R : Mem 64 → Prop} {h : FullHdr} {vs : ArrVals} {m : Mem 64}
@@ -532,7 +500,7 @@ public theorem ConnInv.after_ws1 {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 :
       (ArrSet h (factorConnectArrs.filter fun x => decide (x ∉ sub)) vs ⋆ R)) m') :
     ConnInv F_cur h0 vs0 hp R h (vs.set .work_stk1 ws1') m' :=
   inv.after_arr32_core hsub hnd .work_stk1 ha hws1
-    (fun b hb => by cases b <;> first | exact absurd rfl hb | rfl) rfl rfl rfl rfl rfl hm'
+    (fun _ hb => ArrVals.get_set_ne_get vs hb ws1') rfl rfl rfl rfl rfl hm'
 
 public theorem ConnInv.after_ws2 {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrVals}
     {hp : BitVec 64} {R : Mem 64 → Prop} {h : FullHdr} {vs : ArrVals} {m : Mem 64}
@@ -544,7 +512,7 @@ public theorem ConnInv.after_ws2 {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 :
       (ArrSet h (factorConnectArrs.filter fun x => decide (x ∉ sub)) vs ⋆ R)) m') :
     ConnInv F_cur h0 vs0 hp R h (vs.set .work_stk2 ws2') m' :=
   inv.after_arr32_core hsub hnd .work_stk2 ha hws2
-    (fun b hb => by cases b <;> first | exact absurd rfl hb | rfl) rfl rfl rfl rfl rfl hm'
+    (fun _ hb => ArrVals.get_set_ne_get vs hb ws2') rfl rfl rfl rfl rfl hm'
 
 public theorem ConnInv.after_rp {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrVals}
     {hp : BitVec 64} {R : Mem 64 → Prop} {h : FullHdr} {vs : ArrVals} {m : Mem 64}
@@ -556,7 +524,7 @@ public theorem ConnInv.after_rp {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : 
       (ArrSet h (factorConnectArrs.filter fun x => decide (x ∉ sub)) vs ⋆ R)) m') :
     ConnInv F_cur h0 vs0 hp R h (vs.set .repr rp') m' :=
   inv.after_arr32_core hsub hnd .repr ha hrp
-    (fun b hb => by cases b <;> first | exact absurd rfl hb | rfl) rfl rfl rfl rfl rfl hm'
+    (fun _ hb => ArrVals.get_set_ne_get vs hb rp') rfl rfl rfl rfl rfl hm'
 
 public theorem ConnInv.after_push {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrVals}
     {hp : BitVec 64} {R : Mem 64 → Prop} {h : FullHdr} {vs : ArrVals} {m : Mem 64}
@@ -578,18 +546,21 @@ public theorem ConnInv.after_push {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 
   let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort ws'
   have hcfg : h.CfgEq h' := wt_factorFlushHdr_cfgEq h wlen' wu'
   have hbd' : FactorHdrBounds h' := factorHdrBounds_ofWatch inv.hbd hwbd'
+  have hout_push : ∀ a, a ∉ connPushArrs → vs'.get a = vs.get a := fun a hna => by
+    dsimp only [vs']
+    rw [ArrVals.get_set_ne_get _ (fun heq : a = .wsort => hna (by subst heq; decide)) ws',
+      ArrVals.get_set_ne_get _ (fun heq : a = .watch_stk => hna (by subst heq; decide)) wstk',
+      ArrVals.get_set_ne_get _ (fun heq : a = .watch_vec => hna (by subst heq; decide)) wvec']
   have hlen' : ArrLensOk h' factorConnectArrs vs' := by
     intro a ha
     by_cases has : a ∈ connPushArrs
     · exact hlen_sub a has
-    · have heq_a : vs'.get a = vs.get a := by
-        cases a <;> first | exact absurd (by decide : _ ∈ connPushArrs) has | rfl
-      rw [heq_a, expectedArrLen_congr_hdr hcfg a]
+    · change (vs'.get a).length = expectedArrLen h' a
+      rw [hout_push a has, expectedArrLen_congr_hdr hcfg a]
       exact inv.hlen a ha
-  have hm_full : (Eq (h'.At hp) ⋆ ArrSet h' factorConnectArrs vs' ⋆ R) m' := by
-    refine arrSet_uncarve_sep connPushArrs_sub factorConnectArrs_nodup connPushArrs_nodup
-      hcfg (fun a _ hna => ?_) hm'
-    cases a <;> first | exact absurd (by decide : _ ∈ connPushArrs) hna | rfl
+  have hm_full : (Eq (h'.At hp) ⋆ ArrSet h' factorConnectArrs vs' ⋆ R) m' :=
+    arrSet_uncarve_sep connPushArrs_sub factorConnectArrs_nodup connPushArrs_nodup
+      hcfg (fun a _ hna => hout_push a hna) hm'
   have heq_f : ∃ wlen_c wu_c oom_c, h' = (factorFlushHdr h0 wlen_c wu_c).set_oom oom_c := by
     obtain ⟨w_c, u_c, o_c, h_c⟩ := inv.h_eq
     refine ⟨wlen', wu', o_c, ?_⟩
@@ -682,7 +653,7 @@ public theorem ConnInv.to_Q {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrV
   exact hQ wlen_c wu_c oom_c vs0.flags vs.watch_vec vs.repr vs.watch_stk
     vs.wsort vs.work_stk1 vs.work_stk2 vs.tarjan_mark m inv.hbd hlen' hfw' hm'
 
-public theorem conn_arenaSkipShrk_ge (ar : List (BitVec 32)) (al : Nat) :
+private theorem conn_arenaSkipShrk_ge (ar : List (BitVec 32)) (al : Nat) :
     ∀ k s, s ≤ al → s ≤ arenaSkipShrk ar al s k ∧ arenaSkipShrk ar al s k ≤ al := by
   intro k
   induction k with
@@ -711,35 +682,6 @@ public theorem conn_arenaNext_gt {F_cur : List (List Nat)} {cv al : Nat} {ar : L
     · simp [hlt2]; omega
     · simp only [hlt2, ↓reduceIte]
       by_cases hsh : ar[r]?.getD 0#32 &&& 8388608#32 = 0#32 <;> simp [hsh] <;> omega
-
-public theorem conn_loop2_other_bounds {h h1 : FullHdr} {F_cur : List (List Nat)}
-    {vs2 : ArrVals} {i2 j : BitVec 64} {off cnt w0 : BitVec 32}
-    (hbd : FactorHdrBounds h) (hcv_eq : h1.cur_vars = h.cur_vars)
-    (hslice : FactorWatchSliceOk F_cur h1.cur_vars.toNat h1.arena_len.toNat
-      vs2.arena vs2.watch_stk i2.toNat off.toNat cnt.toNat)
-    (hj_ge : off.toNat ≤ j.toNat) (hj_lt : j.toNat < off.toNat + cnt.toNat)
-    (hget : vs2.watch_stk[j.toNat]? = some w0)
-    (hne : w0 &&& 0x80000000#32 ≠ 0#32) :
-    (BitVec.setWidth 64 (w0 &&& 0x7FFFFFFF#32)).toNat < 2 * h.max_vars.toNat ∧
-      (BitVec.setWidth 64 ((w0 &&& 0x7FFFFFFF#32) >>> 1#32)).toNat < h.max_vars.toNat := by
-  have hcv := hbd.cur_vars_le
-  have hmx := hbd.max_vars_lt
-  have hoth_lt : (w0 &&& 0x7FFFFFFF#32).toNat < 2 * h.cur_vars.toNat := by
-    have := conn_factorWatchSliceOk_bin_lt hslice (j := j.toNat - off.toNat) (by omega)
-      (by rwa [show off.toNat + (j.toNat - off.toNat) = j.toNat by omega]) hne
-    rwa [hcv_eq] at this
-  have hoth_z : (BitVec.setWidth 64 (w0 &&& 0x7FFFFFFF#32)).toNat =
-      (w0 &&& 0x7FFFFFFF#32).toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by unfold dimacsBound at hmx; omega)]
-  have hsh : ((w0 &&& 0x7FFFFFFF#32) >>> 1#32).toNat =
-      (w0 &&& 0x7FFFFFFF#32).toNat / 2 := by
-    rw [show (w0 &&& 0x7FFFFFFF#32) >>> 1#32 = (w0 &&& 0x7FFFFFFF#32) >>> (1 : Nat) from rfl,
-      BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  have hoth_vz : (BitVec.setWidth 64 ((w0 &&& 0x7FFFFFFF#32) >>> 1#32)).toNat <
-      h.max_vars.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by unfold dimacsBound at hmx; omega)]
-    omega
-  exact ⟨by omega, hoth_vz⟩
 
 public theorem conn_loop3_lit_bounds {F_cur : List (List Nat)} {h h1 : FullHdr}
     {ar : List (BitVec 32)} {p3 : BitVec 64} {k : BitVec 32}
@@ -848,299 +790,5 @@ public theorem conn_prune_of_bump_mem {h h1 : FullHdr} {hp : BitVec 64}
           array (t := Ty.bits 32) h.work_stk1 ws1 ⋆ Rk))
     by ac_rfl]
   exact hm
-
-public abbrev ccE32 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (op : OpCode [Ty.bits 32, Ty.bits 32] [Ty.bits 32]) (a b : Arg V (Ty.bits 32))
-    (k : V (Ty.bits 32) → Expr V L rs) : Expr V L rs :=
-  Expr.let_ { sig := [Ty.bits 32, Ty.bits 32], code := op, args := (a, b, ()) } fun p => k p.fst
-
-public abbrev ccE64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (op : OpCode [Ty.bits 64, Ty.bits 64] [Ty.bits 64]) (a b : Arg V (Ty.bits 64))
-    (k : V (Ty.bits 64) → Expr V L rs) : Expr V L rs :=
-  Expr.let_ { sig := [Ty.bits 64, Ty.bits 64], code := op, args := (a, b, ()) } fun p => k p.fst
-
-public abbrev ccCmp32 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (c : CmpOp)
-    (a b : Arg V (Ty.bits 32)) (k : V .bool → Expr V L rs) : Expr V L rs :=
-  Expr.let_
-    { sig := [Ty.bits 32, Ty.bits 32], code := OpCode.cmp c (Ty.bits 32) Ty.bool rfl,
-      args := (a, b, ()) } fun p => k p.fst
-
-public abbrev ccCmp64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (c : CmpOp)
-    (a b : Arg V (Ty.bits 64)) (k : V .bool → Expr V L rs) : Expr V L rs :=
-  Expr.let_
-    { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.cmp c (Ty.bits 64) Ty.bool rfl,
-      args := (a, b, ()) } fun p => k p.fst
-
-public abbrev ccZext {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (x : Arg V (Ty.bits 32)) (k : V (Ty.bits 64) → Expr V L rs) : Expr V L rs :=
-  Expr.let_ { sig := [Ty.bits 32], code := OpCode.zext 32 64, args := (x, ()) } fun p => k p.fst
-
-public abbrev ccArr4 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (pArr idx64 : V (Ty.bits 64)) (k : V (Ty.bits 64) → Expr V L rs) : Expr V L rs :=
-  ccE64 (OpCode.mul (Ty.bits 64)) (Arg.var idx64) (Arg.imm 4) fun p1 =>
-  ccE64 (OpCode.add (Ty.bits 64)) (Arg.var pArr) (Arg.var p1) k
-
-public abbrev ccIdxBase {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (pArr base64 : V (Ty.bits 64)) (idx : V (Ty.bits 32))
-    (k : V (Ty.bits 64) → Expr V L rs) : Expr V L rs :=
-  ccZext (Arg.var idx) fun p0 => ccE64 (OpCode.add (Ty.bits 64)) (Arg.var base64) (Arg.var p0)
-    fun p1 => ccArr4 pArr p1 k
-
-public abbrev ccFld64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (hp : V (Ty.bits 64)) (off : BitVec 64) (k : V (Ty.bits 64) → Expr V L rs) : Expr V L rs :=
-  ccE64 (OpCode.add (Ty.bits 64)) (Arg.var hp) (Arg.imm off) fun p =>
-    Expr.load (Ty.bits 64) (Arg.var p) k
-
-public abbrev ccTrunc32_8 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (x : Arg V (Ty.bits 32)) (k : V (Ty.bits 8) → Expr V L rs) : Expr V L rs :=
-  Expr.let_ { sig := [Ty.bits 32], code := OpCode.trunc 32 8, args := (x, ()) } fun p => k p.fst
-
-public abbrev ccSext8_32 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (x : Arg V (Ty.bits 8)) (k : V (Ty.bits 32) → Expr V L rs) : Expr V L rs :=
-  Expr.let_ { sig := [Ty.bits 8], code := OpCode.sext 8 32, args := (x, ()) } fun p => k p.fst
-
-public abbrev ccTrunc64_32 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (a : Arg V (Ty.bits 64)) (k : V (Ty.bits 32) → Expr V L rs) : Expr V L rs :=
-  Expr.let_ { sig := [Ty.bits 64], code := OpCode.trunc 64 32, args := (a, ()) } fun p => k p.fst
-
-@[expose] public def connLoop3Ast (hp pArena _pValues pWs1 : BitVec 64)
-    (cont : Tup Val [Ty.bits 64, Ty.bits 64] → Expr Val Cont []) : Expr Val Cont [] :=
-  Expr.group (sig := [[Ty.bits 64, Ty.bits 64]]) (fun Js => Blocks.cons (fun p =>
-    ccFld64 hp 48 fun ld => ccCmp64 .ult (Arg.var p.snd.fst) (Arg.var ld) fun p_2 =>
-    Expr.jnz (Arg.var p_2)
-      (ccArr4 pArena p.snd.fst fun p_4 => Expr.load (Ty.bits 32) (Arg.var p_4) fun ld =>
-       ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.snd.fst) (Arg.imm 2) fun p_5 =>
-       ccArr4 pArena p_5 fun p_7 => Expr.load (Ty.bits 32) (Arg.var p_7) fun ld_1 =>
-       Expr.let_
-         { sig := [Ty.bits 64], code := OpCode.trunc 64 32, args := (Arg.var p.snd.fst, ()) }
-         fun p_8 =>
-       Expr.call "kissat_arena_next" (as := [Ty.bits 64, Ty.bits 32]) (bs := [Ty.bits 32])
-         (Arg.var hp, Arg.var p_8.fst, ()) fun p_9 =>
-       ccZext (Arg.var p_9.fst) fun p_10 =>
-       Expr.group (sig := [[Ty.bits 64]]) (fun _ => Blocks.cons (fun pc =>
-         Expr.jump Js.fst (Arg.var pc.fst, Arg.var p_10, ())) Blocks.nil) fun Js_c =>
-       ccE32 (OpCode.or (Ty.bits 32)) (Arg.imm 524288) (Arg.imm 4194304) fun p_11 =>
-       ccE32 (OpCode.and (Ty.bits 32)) (Arg.var ld) (Arg.var p_11) fun p_12 =>
-       ccCmp32 .eq (Arg.var p_12) (Arg.imm 0) fun p_13 => Expr.jnz (Arg.var p_13)
-         (ccCmp32 .uge (Arg.var ld_1) (Arg.imm 3) fun p_14 => Expr.jnz (Arg.var p_14)
-           (ccCmp32 .ule (Arg.var ld_1) (Arg.imm 5) fun p_15 => Expr.jnz (Arg.var p_15)
-             (Expr.group (sig := [[Ty.bits 32]]) (fun Js_i => Blocks.cons (fun p_i =>
-               ccCmp32 .ult (Arg.var p_i.fst) (Arg.var ld_1) fun p_16 =>
-               Expr.jnz (Arg.var p_16)
-                 (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.snd.fst) (Arg.imm 3) fun p_17 =>
-                  ccIdxBase pArena p_17 p_i.fst fun p_18 =>
-                  Expr.load (Ty.bits 32) (Arg.var p_18) fun ld_lit =>
-                  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-                    ccE32 (OpCode.add (Ty.bits 32)) (Arg.var p_i.fst) (Arg.imm 1) fun p_19 =>
-                    Expr.jump Js_i.fst (Arg.var p_19, ())) Blocks.nil) fun Js_ic =>
-                  ccZext (Arg.var ld_lit) fun p_20 => ccArr4 pWs1 p_20 fun p_21 =>
-                  Expr.load (Ty.bits 32) (Arg.var p_21) fun ld_cnt =>
-                  ccCmp32 .ult (Arg.var ld_cnt) (Arg.imm 4294967295) fun p_22 =>
-                  Expr.jnz (Arg.var p_22)
-                    (ccZext (Arg.var ld_lit) fun q1 => ccArr4 pWs1 q1 fun q2 =>
-                     ccZext (Arg.var ld_lit) fun q3 => ccArr4 pWs1 q3 fun q4 =>
-                     Expr.load (Ty.bits 32) (Arg.var q4) fun ld_old =>
-                     ccE32 (OpCode.add (Ty.bits 32)) (Arg.var ld_old) (Arg.imm 1) fun q5 =>
-                     Expr.store (Arg.var q5) (Arg.var q2) (Expr.jump Js_ic.fst ()))
-                    (Expr.jump Js_ic.fst ()))
-                 (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.fst) (Arg.imm 1) fun p_23 =>
-                  Expr.jump Js_c.fst (Arg.var p_23, ()))) Blocks.nil)
-              fun Js_i => Expr.jump Js_i.fst (Arg.imm 0, ()))
-             (Expr.jump Js_c.fst (Arg.var p.fst, ())))
-           (Expr.jump Js_c.fst (Arg.var p.fst, ())))
-         (Expr.jump Js_c.fst (Arg.var p.fst, ())))
-      (cont p)) Blocks.nil)
-  fun Js => Expr.jump Js.fst (Arg.imm 0, Arg.imm 0, ())
-
-@[expose] public def connClauseEligAst {V : Ty → Type} {Cont : List Ty → Type}
-    (pAr _pVal pTm pWs1 : V (Ty.bits 64)) (c : V (Ty.bits 64)) (sz : V (Ty.bits 32))
-    (cont : Tup V [Ty.bool, Ty.bits 32] → Expr V Cont []) : Expr V Cont [] :=
-  Expr.group (sig := [[Ty.bool, Ty.bits 32]]) (fun _ => Blocks.cons cont Blocks.nil) fun Js =>
-  Expr.group (sig := [[Ty.bits 32]]) (fun Js_k => Blocks.cons (fun pk =>
-    ccCmp32 .ult (Arg.var pk.fst) (Arg.var sz) fun b => Expr.jnz (Arg.var b)
-      (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var c) (Arg.imm 3) fun c3 =>
-       ccZext (Arg.var pk.fst) fun k64 =>
-       ccE64 (OpCode.add (Ty.bits 64)) (Arg.var c3) (Arg.var k64) fun idx =>
-       ccArr4 pAr idx fun pa => Expr.load (Ty.bits 32) (Arg.var pa) fun lit =>
-       ccZext (Arg.var lit) fun lit64b =>
-       ccArr4 pTm lit64b fun ptm => Expr.load (Ty.bits 32) (Arg.var ptm) fun tm =>
-       ccZext (Arg.var tm) fun tm64 =>
-       ccZext (Arg.var lit) fun lit64c =>
-       ccArr4 pWs1 lit64c fun pws1 => Expr.load (Ty.bits 32) (Arg.var pws1) fun ws1 =>
-       ccZext (Arg.var ws1) fun ws1_64 =>
-       ccE64 (OpCode.add (Ty.bits 64)) (Arg.var tm64) (Arg.var ws1_64) fun deg =>
-       ccCmp64 .ult (Arg.var deg) (Arg.imm 2) fun bdeg => Expr.jnz (Arg.var bdeg)
-         (Expr.jump Js.fst (Arg.imm false, Arg.var pk.fst, ()))
-         (ccE32 (OpCode.add (Ty.bits 32)) (Arg.var pk.fst) (Arg.imm 1) fun kn =>
-          Expr.jump Js_k.fst (Arg.var kn, ())))
-      (Expr.jump Js.fst (Arg.imm true, Arg.var pk.fst, ()))) Blocks.nil)
-  fun Js_k => Expr.jump Js_k.fst (Arg.imm 0, ())
-
-@[expose] public def connPruneBumpAst {V : Ty → Type} {Cont : List Ty → Type}
-    (pAr pWs2 p4 : V (Ty.bits 64)) (sz : V (Ty.bits 32)) (nc0 : V (Ty.bits 64))
-    (cont : Tup (Arg V) [Ty.bits 64, Ty.bits 32] → Expr V Cont []) : Expr V Cont [] :=
-  Expr.group (sig := [[Ty.bits 32]]) (fun Js_k => Blocks.cons (fun pk =>
-    ccCmp32 .ult (Arg.var pk.fst) (Arg.var sz) fun bk => Expr.jnz (Arg.var bk)
-      (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p4) (Arg.imm 3) fun c3 =>
-       ccZext (Arg.var pk.fst) fun k64 =>
-       ccE64 (OpCode.add (Ty.bits 64)) (Arg.var c3) (Arg.var k64) fun idx =>
-       ccArr4 pAr idx fun pa => Expr.load (Ty.bits 32) (Arg.var pa) fun lit =>
-       Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-         ccE32 (OpCode.add (Ty.bits 32)) (Arg.var pk.fst) (Arg.imm 1) fun kn =>
-         Expr.jump Js_k.fst (Arg.var kn, ())) Blocks.nil)
-       fun Js_kn =>
-       ccZext (Arg.var lit) fun lit64a =>
-       ccArr4 pWs2 lit64a fun pw2a => Expr.load (Ty.bits 32) (Arg.var pw2a) fun c0 =>
-       ccCmp32 .ult (Arg.var c0) (Arg.imm 4294967295) fun bu => Expr.jnz (Arg.var bu)
-         (ccZext (Arg.var lit) fun lit64b => ccArr4 pWs2 lit64b fun pw2b =>
-          ccZext (Arg.var lit) fun lit64c => ccArr4 pWs2 lit64c fun pw2c =>
-          Expr.load (Ty.bits 32) (Arg.var pw2c) fun c1 =>
-          ccE32 (OpCode.add (Ty.bits 32)) (Arg.var c1) (Arg.imm 1) fun c1p =>
-          Expr.store (Arg.var c1p) (Arg.var pw2b) (Expr.jump Js_kn.fst ()))
-         (Expr.jump Js_kn.fst ()))
-      (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var nc0) (Arg.imm 1) fun nc =>
-       cont (Arg.var nc, Arg.var pk.fst, ())))
-    Blocks.nil) fun Js_k => Expr.jump Js_k.fst (Arg.imm 0, ())
-
-@[expose] public def connLoop4Ast {V : Ty → Type} {Cont : List Ty → Type}
-    (hp nlits pAr pVal pWs1 pWs2 pTm initDl initCands initP3 : V (Ty.bits 64))
-    (cont : Tup V [Ty.bits 64, Ty.bits 64, Ty.bits 64, Ty.bits 32] → Expr V Cont []) :
-    Expr V Cont [] :=
-  Expr.group (sig := [[Ty.bits 64, Ty.bits 64, Ty.bits 64, Ty.bits 32]])
-    (fun _ => Blocks.cons cont Blocks.nil) fun Js =>
-  Expr.group (sig := [[Ty.bits 64, Ty.bits 64, Ty.bits 64, Ty.bits 32]]) (fun Js_1 =>
-    Blocks.cons (fun p =>
-    ccCmp32 .ult (Arg.var p.snd.snd.snd.fst) (Arg.imm 2) fun p_1 => Expr.jnz (Arg.var p_1)
-      (ccCmp64 .ugt (Arg.var p.snd.fst) (Arg.imm 0) fun p_2 => Expr.jnz (Arg.var p_2)
-        (Expr.group (sig := [[Ty.bits 64]]) (fun Js_2 => Blocks.cons (fun p_3 =>
-          ccCmp64 .ult (Arg.var p_3.fst) (Arg.var nlits) fun p_4 => Expr.jnz (Arg.var p_4)
-            (ccArr4 pWs2 p_3.fst fun pw => Expr.store (Arg.imm (t := Ty.bits 32) 0) (Arg.var pw)
-              (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p_3.fst) (Arg.imm 1) fun pn =>
-               Expr.jump Js_2.fst (Arg.var pn, ())))
-            (Expr.group (sig := [[Ty.bits 64, Ty.bits 64]]) (fun Js_3 => Blocks.cons (fun p_5 =>
-              ccFld64 hp 48 fun al => ccCmp64 .ult (Arg.var p_5.fst) (Arg.var al) fun p_7 =>
-              Expr.jnz (Arg.var p_7)
-                (ccArr4 pAr p_5.fst fun pa0 => Expr.load (Ty.bits 32) (Arg.var pa0) fun ld =>
-                 ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p_5.fst) (Arg.imm 2) fun pa2_ =>
-                 ccArr4 pAr pa2_ fun pa2 => Expr.load (Ty.bits 32) (Arg.var pa2) fun ld_1 =>
-                 ccTrunc64_32 (Arg.var p_5.fst) fun p5_32 =>
-                 Expr.call "kissat_arena_next" (as := [Ty.bits 64, Ty.bits 32])
-                   (bs := [Ty.bits 32]) (Arg.var hp, Arg.var p5_32, ()) fun p_next32 =>
-                 ccZext (Arg.var p_next32.fst) fun p_next =>
-                 Expr.group (sig := [[Ty.bits 64]]) (fun _ => Blocks.cons (fun p_8 =>
-                   Expr.jump Js_3.fst (Arg.var p_next, Arg.var p_8.fst, ())) Blocks.nil)
-                 fun Js_next =>
-                 ccE32 (OpCode.or (Ty.bits 32)) (Arg.imm 524288) (Arg.imm 4194304) fun mask =>
-                 ccE32 (OpCode.and (Ty.bits 32)) (Arg.var ld) (Arg.var mask) fun masked =>
-                 ccCmp32 .eq (Arg.var masked) (Arg.imm 0) fun bmask => Expr.jnz (Arg.var bmask)
-                   (ccCmp32 .uge (Arg.var ld_1) (Arg.imm 3) fun bge3 => Expr.jnz (Arg.var bge3)
-                     (ccCmp32 .ule (Arg.var ld_1) (Arg.imm 5) fun ble5 => Expr.jnz (Arg.var ble5)
-                       (connClauseEligAst pAr pVal pTm pWs1 p_5.fst ld_1 fun p_el =>
-                         Expr.group (sig := [[Ty.bits 64, Ty.bits 32]]) (fun _ => Blocks.cons
-                           (fun p_inc => Expr.jump Js_next.fst (Arg.var p_inc.fst, ())) Blocks.nil)
-                         fun Js_inc =>
-                         Expr.jnz (Arg.var p_el.fst)
-                           (connPruneBumpAst pAr pWs2 p_5.fst ld_1 p_5.snd.fst
-                             (fun st => Expr.jump Js_inc.fst st))
-                           (Expr.jump Js_inc.fst (Arg.var p_5.snd.fst, Arg.var p_el.snd.fst, ())))
-                       (Expr.jump Js_next.fst (Arg.var p_5.snd.fst, ())))
-                     (Expr.jump Js_next.fst (Arg.var p_5.snd.fst, ())))
-                   (Expr.jump Js_next.fst (Arg.var p_5.snd.fst, ())))
-                (Expr.group (sig := [[Ty.bits 64]]) (fun Js_4 => Blocks.cons (fun p_8 =>
-                  ccCmp64 .ult (Arg.var p_8.fst) (Arg.var nlits) fun p_9 => Expr.jnz (Arg.var p_9)
-                    (ccArr4 pWs1 p_8.fst fun pw1 => ccArr4 pWs2 p_8.fst fun pw2 =>
-                     Expr.load (Ty.bits 32) (Arg.var pw2) fun ld =>
-                     Expr.store (Arg.var ld) (Arg.var pw1)
-                       (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p_8.fst) (Arg.imm 1) fun pn =>
-                        Expr.jump Js_4.fst (Arg.var pn, ())))
-                    (ccCmp64 .eq (Arg.var p_5.snd.fst) (Arg.var p.snd.fst) fun p_10 =>
-                     Expr.jnz (Arg.var p_10)
-                       (Expr.jump Js.fst (Arg.var p_8.fst, Arg.var p.snd.fst, Arg.var p_5.fst,
-                          Arg.var p.snd.snd.snd.fst, ()))
-                       (ccE32 (OpCode.add (Ty.bits 32)) (Arg.var p.snd.snd.snd.fst) (Arg.imm 1)
-                          fun pr =>
-                        Expr.jump Js_1.fst (Arg.var p_8.fst, Arg.var p_5.snd.fst, Arg.var p_5.fst,
-                          Arg.var pr, ()))))
-                  Blocks.nil) fun Js_4 => Expr.jump Js_4.fst (Arg.imm 0, ())))
-              Blocks.nil) fun Js_3 => Expr.jump Js_3.fst (Arg.imm 0, Arg.imm 0, ())))
-          Blocks.nil) fun Js_2 => Expr.jump Js_2.fst (Arg.imm 0, ()))
-        (Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, Arg.var p.snd.snd.fst,
-           Arg.var p.snd.snd.snd.fst, ())))
-      (Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, Arg.var p.snd.snd.fst,
-         Arg.var p.snd.snd.snd.fst, ())))
-    Blocks.nil) fun Js_1 =>
-    Expr.jump Js_1.fst (Arg.var initDl, Arg.var initCands, Arg.var initP3, Arg.imm 0, ())
-
-@[expose] public def connLoop6Ast {V : Ty → Type} {Cont : List Ty → Type}
-    (hp nlits pRepr : V (Ty.bits 64)) (cont : Expr V Cont []) : Expr V Cont [] :=
-  Expr.group (sig := [[Ty.bits 64]]) (fun Js => Blocks.cons (fun p =>
-    ccCmp64 .ult (Arg.var p.fst) (Arg.var nlits) fun p_1 => Expr.jnz (Arg.var p_1)
-      (ccArr4 pRepr p.fst fun p_3 =>
-       ccTrunc64_32 (Arg.var p.fst) fun p_4 =>
-       Expr.call "kissat_factor_count_literal_degree" (as := [Ty.bits 64, Ty.bits 32])
-         (bs := [Ty.bits 32]) (Arg.var hp, Arg.var p_4, ()) fun p_5 =>
-       Expr.store (Arg.var p_5.fst) (Arg.var p_3)
-         (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.fst) (Arg.imm 1) fun pn =>
-          Expr.jump Js.fst (Arg.var pn, ())))
-      cont)
-    Blocks.nil) fun Js => Expr.jump Js.fst (Arg.imm 0, ())
-
-@[expose] public def connPushLoopAst {V : Ty → Type} {Cont : List Ty → Type}
-    (hp pAr p5 : V (Ty.bits 64)) (sz : V (Ty.bits 32))
-    (cont : Tup (Arg V) [Ty.bits 32] → Expr V Cont []) : Expr V Cont [] :=
-  Expr.group (sig := [[Ty.bits 32]]) (fun Js_k => Blocks.cons (fun p_19 =>
-    ccCmp32 .ult (Arg.var p_19.fst) (Arg.var sz) fun p_20 => Expr.jnz (Arg.var p_20)
-      (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p5) (Arg.imm 3) fun p_21 =>
-       ccZext (Arg.var p_19.fst) fun p_22 =>
-       ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p_21) (Arg.var p_22) fun p_23 =>
-       ccArr4 pAr p_23 fun p_25 => Expr.load (Ty.bits 32) (Arg.var p_25) fun lit =>
-       ccTrunc64_32 (Arg.var p5) fun cr32 =>
-       Expr.call "kissat_push_watch"
-         (as := [Ty.bits 64, Ty.bits 32, Ty.bits 32, Ty.bits 32, Ty.bits 32]) (bs := [Ty.bool])
-         (Arg.var hp, Arg.var lit, Arg.var cr32, Arg.imm 0, Arg.imm 1, ()) fun ok =>
-       Expr.jnz (Arg.var ok.fst)
-         (ccE32 (OpCode.add (Ty.bits 32)) (Arg.var p_19.fst) (Arg.imm 1) fun kn =>
-          Expr.jump Js_k.fst (Arg.var kn, ()))
-         (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var hp) (Arg.imm 760) fun p_oom =>
-          Expr.store (Arg.imm (t := Ty.bits 64) 1) (Arg.var p_oom) (cont (Arg.var p_19.fst, ()))))
-      (cont (Arg.var p_19.fst, ())))
-    Blocks.nil) fun Js_k => Expr.jump Js_k.fst (Arg.imm 0, ())
-
-@[expose] public def connLoop5Ast {V : Ty → Type} {Cont : List Ty → Type}
-    (hp pAr pVal pWs1 pTm : V (Ty.bits 64)) (inner : Expr V Cont []) : Expr V Cont [] :=
-  Expr.group (sig := [[Ty.bits 64]]) (fun Js => Blocks.cons (fun p =>
-    Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => inner) Blocks.nil) fun Js_1 =>
-    ccFld64 hp 48 fun ld => ccCmp64 .ult (Arg.var p.fst) (Arg.var ld) fun p_2 =>
-    Expr.jnz (Arg.var p_2)
-      (ccFld64 hp 760 fun ld => ccCmp64 .eq (Arg.var ld) (Arg.imm 0) fun p_4 =>
-       Expr.jnz (Arg.var p_4)
-         (ccArr4 pAr p.fst fun pa0 => Expr.load (Ty.bits 32) (Arg.var pa0) fun ld =>
-          ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.fst) (Arg.imm 2) fun pa2_ =>
-          ccArr4 pAr pa2_ fun pa2 => Expr.load (Ty.bits 32) (Arg.var pa2) fun ld_1 =>
-          ccTrunc64_32 (Arg.var p.fst) fun p_10 =>
-          Expr.call "kissat_arena_next" (as := [Ty.bits 64, Ty.bits 32]) (bs := [Ty.bits 32])
-            (Arg.var hp, Arg.var p_10, ()) fun p_11 =>
-          ccZext (Arg.var p_11.fst) fun p_12 =>
-          Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-            Expr.jump Js.fst (Arg.var p_12, ())) Blocks.nil) fun Js_2 =>
-          ccE32 (OpCode.or (Ty.bits 32)) (Arg.imm 524288) (Arg.imm 4194304) fun p_13 =>
-          ccE32 (OpCode.and (Ty.bits 32)) (Arg.var ld) (Arg.var p_13) fun p_14 =>
-          ccCmp32 .eq (Arg.var p_14) (Arg.imm 0) fun p_15 => Expr.jnz (Arg.var p_15)
-            (ccCmp32 .uge (Arg.var ld_1) (Arg.imm 3) fun p_16 => Expr.jnz (Arg.var p_16)
-              (ccCmp32 .ule (Arg.var ld_1) (Arg.imm 5) fun p_17 => Expr.jnz (Arg.var p_17)
-                (connClauseEligAst pAr pVal pTm pWs1 p.fst ld_1 fun p_18 =>
-                  Expr.group (sig := [[Ty.bits 32]]) (fun _ => Blocks.cons (fun _ =>
-                    Expr.jump Js_2.fst ()) Blocks.nil) fun Js_3 =>
-                  Expr.jnz (Arg.var p_18.fst)
-                    (Expr.group (sig := [[Ty.bits 32]]) (fun _ => Blocks.cons (fun pw =>
-                      Expr.jump Js_3.fst (Arg.var pw.fst, ())) Blocks.nil) fun Js_4 =>
-                     connPushLoopAst hp pAr p.fst ld_1 (fun st => Expr.jump Js_4.fst st))
-                    (Expr.jump Js_3.fst (Arg.var p_18.snd.fst, ())))
-                (Expr.jump Js_2.fst ()))
-              (Expr.jump Js_2.fst ()))
-            (Expr.jump Js_2.fst ()))
-         (Expr.jump Js_1.fst ()))
-      (Expr.jump Js_1.fst ()))
-    Blocks.nil) fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
 end LeanQbe.T.Examples.Kissat.Proofs.Factor

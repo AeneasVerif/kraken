@@ -40,7 +40,8 @@ open LeanQbe.T.Examples.Kissat.Proofs.Forward
 
 /-! ## 1. Subset Tags & Separation-Logic Reassociation Helpers -/
 
-public def evMergeArrVals (sub : List ArrayFieldTag) (vsNew vsOld : ArrVals) : ArrVals :=
+public noncomputable def evMergeArrVals (sub : List ArrayFieldTag) (vsNew vsOld : ArrVals) :
+    ArrVals :=
   ArrVals.ofFn fun a => if a ∈ sub then vsNew a else vsOld a
 
 public theorem evMergeArrVals_mem {sub : List ArrayFieldTag} {vsNew vsOld : ArrVals}
@@ -51,38 +52,31 @@ public theorem evMergeArrVals_not_mem {sub : List ArrayFieldTag} {vsNew vsOld : 
     {a : ArrayFieldTag} (h : a ∉ sub) : (evMergeArrVals sub vsNew vsOld) a = vsOld a := by
   simp only [evMergeArrVals, ArrVals.get_ofFn, h, ↓reduceIte]
 
-public theorem ev_weaken_sub : bveWeakenArrs ⊆ elimVarArrs := bveWeakenArrs_subset_elimVarArrs
-public theorem ev_collect_sub : bveCollectArrs ⊆ elimVarArrs := by decide
-public theorem ev_collect_nodup : bveCollectArrs.Nodup := by decide
-public theorem ev_weakenUnit_sub : bveWeakenUnitArrs ⊆ elimVarArrs :=
+private theorem ev_weaken_sub : bveWeakenArrs ⊆ elimVarArrs := bveWeakenArrs_subset_elimVarArrs
+private theorem ev_collect_sub : bveCollectArrs ⊆ elimVarArrs := by decide
+private theorem ev_collect_nodup : bveCollectArrs.Nodup := by decide
+private theorem ev_weakenUnit_sub : bveWeakenUnitArrs ⊆ elimVarArrs :=
   bveWeakenUnitArrs_subset_elimVarArrs
-public theorem ev_commit_sub : bveCommitArrs ⊆ elimVarArrs := bveCommitArrs_subset_elimVarArrs
-public theorem ev_def_sub : defGatesArrs ⊆ elimVarArrs := defGatesArrs_subset_elimVarArrs
-public theorem ev_unit_sub : denseUnitArrs ⊆ elimVarArrs := denseUnitArrs_subset_elimVarArrs
 
-@[expose] public def evCollectArrs : List ArrayFieldTag :=
-  [.values, .arena, .watch_vec, .watch_stk, .scratch_buf]
-@[expose] public def evExtNeedArrs : List ArrayFieldTag := [.arena, .scratch_buf]
-@[expose] public def evRemBinArrs : List ArrayFieldTag := [.watch_vec, .watch_stk]
+private def evExtNeedArrs : List ArrayFieldTag := [.arena, .scratch_buf]
+private def evRemBinArrs : List ArrayFieldTag := [.watch_vec, .watch_stk]
 @[expose] public def evPureArrs : List ArrayFieldTag := [.arena, .watch_vec, .watch_stk]
 @[expose] public def evExtArrs : List ArrayFieldTag := [.extend_stk]
-@[expose] public def evDeactArrs : List ArrayFieldTag :=
+private def evDeactArrs : List ArrayFieldTag :=
   [.values, .flags, .q_prev, .q_next, .q_stamp, .heap, .pos, .score]
 
-public theorem evCollectArrs_sub : evCollectArrs ⊆ elimVarArrs := by decide
-public theorem evCollectArrs_nodup : evCollectArrs.Nodup := by decide
-public theorem evExtNeedArrs_sub : evExtNeedArrs ⊆ elimVarArrs := by decide
-public theorem evExtNeedArrs_nodup : evExtNeedArrs.Nodup := by decide
-public theorem evRemBinArrs_sub : evRemBinArrs ⊆ elimVarArrs := by decide
-public theorem evRemBinArrs_nodup : evRemBinArrs.Nodup := by decide
-public theorem evPureArrs_sub : evPureArrs ⊆ elimVarArrs := by decide
-public theorem evPureArrs_nodup : evPureArrs.Nodup := by decide
-public theorem evExtArrs_sub : evExtArrs ⊆ elimVarArrs := by decide
-public theorem evExtArrs_nodup : evExtArrs.Nodup := by decide
-public theorem evDeactArrs_sub : evDeactArrs ⊆ elimVarArrs := by decide
-public theorem evDeactArrs_nodup : evDeactArrs.Nodup := by decide
+private theorem evExtNeedArrs_sub : evExtNeedArrs ⊆ elimVarArrs := by decide
+private theorem evExtNeedArrs_nodup : evExtNeedArrs.Nodup := by decide
+private theorem evRemBinArrs_sub : evRemBinArrs ⊆ elimVarArrs := by decide
+private theorem evRemBinArrs_nodup : evRemBinArrs.Nodup := by decide
+private theorem evPureArrs_sub : evPureArrs ⊆ elimVarArrs := by decide
+private theorem evPureArrs_nodup : evPureArrs.Nodup := by decide
+private theorem evExtArrs_sub : evExtArrs ⊆ elimVarArrs := by decide
+private theorem evExtArrs_nodup : evExtArrs.Nodup := by decide
+private theorem evDeactArrs_sub : evDeactArrs ⊆ elimVarArrs := by decide
+private theorem evDeactArrs_nodup : evDeactArrs.Nodup := by decide
 
-public theorem ev_sep_carve_sub {H A1 A2 F R : Mem 64 → Prop} {m : Mem 64} :
+private theorem ev_sep_carve_sub {H A1 A2 F R : Mem 64 → Prop} {m : Mem 64} :
     (H ⋆ (A1 ⋆ A2) ⋆ F ⋆ R) m ↔ (H ⋆ A1 ⋆ F ⋆ (A2 ⋆ R)) m := by
   have h : (H ⋆ (A1 ⋆ A2) ⋆ F ⋆ R) = (H ⋆ A1 ⋆ F ⋆ (A2 ⋆ R)) := by ac_rfl
   rw [h]
@@ -98,19 +92,19 @@ public theorem ev_sep_carve1 {H A1 Rest F R : Mem 64 → Prop} {m : Mem 64} :
   have h : (H ⋆ (A1 ⋆ Rest) ⋆ F ⋆ R) = (H ⋆ (A1 ⋆ (Rest ⋆ (F ⋆ R)))) := by ac_rfl
   rw [h]
 
-public theorem ev_sep_carve2_spec {H A1 A2 Rest F R : Mem 64 → Prop} {m : Mem 64} :
+private theorem ev_sep_carve2_spec {H A1 A2 Rest F R : Mem 64 → Prop} {m : Mem 64} :
     (H ⋆ ((A1 ⋆ (A2 ⋆ emp)) ⋆ Rest) ⋆ F ⋆ R) m ↔ (H ⋆ A1 ⋆ A2 ⋆ (Rest ⋆ F ⋆ R)) m := by
   simp only [sep_emp]
   have h : (H ⋆ ((A1 ⋆ A2) ⋆ Rest) ⋆ F ⋆ R) = (H ⋆ A1 ⋆ A2 ⋆ (Rest ⋆ F ⋆ R)) := by ac_rfl
   rw [h]
 
-public theorem ev_sep_carve2_f {H A1 A2 Rest F R : Mem 64 → Prop} {m : Mem 64} :
+private theorem ev_sep_carve2_f {H A1 A2 Rest F R : Mem 64 → Prop} {m : Mem 64} :
     (H ⋆ ((A1 ⋆ (A2 ⋆ emp)) ⋆ Rest) ⋆ F ⋆ R) m ↔ (H ⋆ A1 ⋆ A2 ⋆ F ⋆ (Rest ⋆ R)) m := by
   simp only [sep_emp]
   have h : (H ⋆ ((A1 ⋆ A2) ⋆ Rest) ⋆ F ⋆ R) = (H ⋆ A1 ⋆ A2 ⋆ F ⋆ (Rest ⋆ R)) := by ac_rfl
   rw [h]
 
-public theorem ev_sep_carve3 {H A1 A2 A3 Rest F R : Mem 64 → Prop} {m : Mem 64} :
+private theorem ev_sep_carve3 {H A1 A2 A3 Rest F R : Mem 64 → Prop} {m : Mem 64} :
     (H ⋆ ((A1 ⋆ (A2 ⋆ (A3 ⋆ emp))) ⋆ Rest) ⋆ F ⋆ R) m ↔
       (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (Rest ⋆ (F ⋆ R)))))) m := by
   simp only [sep_emp]
@@ -118,15 +112,7 @@ public theorem ev_sep_carve3 {H A1 A2 A3 Rest F R : Mem 64 → Prop} {m : Mem 64
       (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (Rest ⋆ (F ⋆ R)))))) := by ac_rfl
   rw [h]
 
-public theorem ev_sep_carve5_spec {H A1 A2 A3 A4 A5 Rest F R : Mem 64 → Prop} {m : Mem 64} :
-    (H ⋆ ((A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ emp))))) ⋆ Rest) ⋆ F ⋆ R) m ↔
-      (H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ (Rest ⋆ F ⋆ R)) m := by
-  simp only [sep_emp]
-  have h : (H ⋆ ((A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ A5)))) ⋆ Rest) ⋆ F ⋆ R) =
-      (H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ (Rest ⋆ F ⋆ R)) := by ac_rfl
-  rw [h]
-
-public theorem ev_sep_carve8_deact {H A1 A2 A3 A4 A5 A6 A7 A8 Rest F R : Mem 64 → Prop}
+private theorem ev_sep_carve8_deact {H A1 A2 A3 A4 A5 A6 A7 A8 Rest F R : Mem 64 → Prop}
     {m : Mem 64} :
     (H ⋆ ((A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ emp)))))))) ⋆ Rest) ⋆ F ⋆ R) m ↔
       ((H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8) ⋆ F ⋆ (Rest ⋆ R)) m := by
@@ -135,7 +121,7 @@ public theorem ev_sep_carve8_deact {H A1 A2 A3 A4 A5 A6 A7 A8 Rest F R : Mem 64 
       ((H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8) ⋆ F ⋆ (Rest ⋆ R)) := by ac_rfl
   rw [h]
 
-public theorem ev_rest_congr {h : FullHdr} {sub : List ArrayFieldTag}
+private theorem ev_rest_congr {h : FullHdr} {sub : List ArrayFieldTag}
     {vs vs' : ArrVals} (heq : ∀ a, a ∉ sub → vs' a = vs a) :
     ArrSet h (elimVarArrs.filter (· ∉ sub)) vs' =
       ArrSet h (elimVarArrs.filter (· ∉ sub)) vs :=
@@ -179,26 +165,6 @@ public theorem elimVar_dense_watches {F : ElimExtraFrame} {F0 : CNF Nat}
   unfold ModeWatchesInv at hmw
   rw [ite_eq_right_iff.mpr (fun hd => absurd hd hs.dense)] at hmw
   exact hmw
-
-public theorem elimVar_finish {F : ElimExtraFrame} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
-    (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      ElimVarFrame h0 h' → DenseHdrBounds h' →
-      ArrLensOk h' elimVarArrs vs' → CoreWitnessInv F0 F_cur h' vs' →
-      LitMarksClear h'.max_vars.toNat vs'.lit_mark →
-      TmkZeroArr vs'.tarjan_mark h'.cur_vars.toNat →
-      ArenaVarsNodup h'.arena_len.toNat vs'.arena →
-      (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
-        cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
-      (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
-      vs'.glue_used[23]? = vs0.glue_used[23]? →
-      (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
-    (hs : ElimVarInv F F0 F_cur hp h0 vs0 R h vs m)
-    (r : BitVec 64) (hr : r = 1#64 ∨ r = 2#64 ∨ r = 20#64) (huns : r = 20#64 → F0.Unsat) :
-    Q (r, ()) m :=
-  hQ r h vs m hs.frame hs.bounds hs.lens hs.wit hs.lm hs.tmk hs.nodup hs.refs_mono hr huns
-    hs.gu23 hs.mem
 
 public theorem elimVar_set_scalar {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h h' : FullHdr}
@@ -280,9 +246,10 @@ public theorem elimVar_update_ext {F : ElimExtraFrame} (hF : ElimFrameOk F)
     ElimVarInv F F0 F_cur hp h0 vs0 R (h.set_extend_len el') { vs with extend_stk := ext' } m' := by
   let h' := h.set_extend_len el'
   let vs' : ArrVals := { vs with extend_stk := ext' }
+  have hvs'_eq : vs' = vs.set .extend_stk ext' := by cases vs; rfl
   have hcfg : h.CfgEq h' := rfl
-  have hl' : ArrLensOk h' elimVarArrs vs' := fun a ha => by
-    cases a <;> first | exact hs.lens _ ha | exact hlen
+  have hl' : ArrLensOk h' elimVarArrs vs' := by
+    rw [hvs'_eq]; exact arrLensOk_congr_hdr hcfg (elim_arrLensOk_set hs.lens .extend_stk ext' hlen)
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -300,7 +267,8 @@ public theorem elimVar_update_ext {F : ElimExtraFrame} (hF : ElimFrameOk F)
       ArrSet.carve (h := h) (vs := vs') evExtArrs evExtArrs_sub
         elimVarArrs_nodup evExtArrs_nodup,
       ev_rest_congr (sub := evExtArrs) (vs := vs) (vs' := vs') (fun a ha => by
-        cases a <;> first | rfl | exact absurd (by decide) ha)]
+        rw [hvs'_eq]
+        exact ArrVals.get_set_ne vs (fun heq : a = .extend_stk => ha (by subst heq; decide)) ext')]
     exact ev_sep_carve1.mpr hm'
   exact ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense,
     hs.gu23, hmem'⟩
@@ -343,10 +311,12 @@ public theorem elimVar_mark_garb {F : ElimExtraFrame} (hF : ElimFrameOk F)
       rw [CNF.entails_def]; exact fun _ h => h
     exact denseWatchSliceOk_mono hent (Nat.le_refl _) (fun r hr => hmark.1 ▸ hr)
       (fun _ _ => rfl) (hmw.slices l hl)
-  have hl' : ArrLensOk h' elimVarArrs vs' := fun a ha => by
-    cases a <;> first
-      | exact hs.lens _ ha
-      | (change ar'.length = h.arena_cap.toNat; rw [List.length_set]; exact har_len)
+  have har'_len : ar'.length = h.arena_cap.toNat := by
+    dsimp only [ar']; rw [List.length_set]; exact har_len
+  have hvs'_ar : vs' = vs.set .arena ar' := by cases vs; rfl
+  have hl' : ArrLensOk h' elimVarArrs vs' := by
+    rw [hvs'_ar]
+    exact arrLensOk_congr_hdr hcfg (elim_arrLensOk_set hs.lens .arena ar' har'_len)
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
       hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl
@@ -366,7 +336,8 @@ public theorem elimVar_mark_garb {F : ElimExtraFrame} (hF : ElimFrameOk F)
       ArrSet.carve (h := h) (vs := vs') evPureArrs evPureArrs_sub
         elimVarArrs_nodup evPureArrs_nodup,
       ev_rest_congr (sub := evPureArrs) (vs := vs) (vs' := vs') (fun a ha => by
-        cases a <;> first | rfl | exact absurd (by decide) ha)]
+        rw [hvs'_ar]
+        exact ArrVals.get_set_ne vs (fun heq : a = .arena => ha (by subst heq; decide)) ar')]
     exact ev_sep_carve3.mpr hm'
   exact ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hnd', hrefs', hs.dense, hs.gu23, hmem'⟩
 
@@ -406,11 +377,15 @@ public theorem elimVar_clear_pure_watches {F : ElimExtraFrame} (hF : ElimFrameOk
     unfold ModeWatchesInv
     rw [ite_eq_right_iff.mpr (fun hd => absurd hd hs.dense)]
     exact hdw'
-  have hl' : ArrLensOk h' elimVarArrs vs' := fun a ha => by
-    cases a <;> first
-      | exact hs.lens _ ha
-      | (change wvec'.length = 4 * h.max_vars.toNat; rw [List.length_set]; exact hwvl)
-      | exact hwsl
+  have hwvec'_len : wvec'.length = 4 * h.max_vars.toNat := by
+    dsimp only [wvec']; rw [List.length_set]; exact hwvl
+  have hvs'_wv : vs' = (vs.set .watch_vec wvec').set .watch_stk wstk' := by cases vs; rfl
+  have hl' : ArrLensOk h' elimVarArrs vs' := by
+    rw [hvs'_wv]
+    exact arrLensOk_congr_hdr hcfg
+      (elim_arrLensOk_set
+        (elim_arrLensOk_set hs.lens .watch_vec wvec' hwvec'_len)
+        .watch_stk wstk' hwsl)
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
       hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl
@@ -430,7 +405,9 @@ public theorem elimVar_clear_pure_watches {F : ElimExtraFrame} (hF : ElimFrameOk
       ArrSet.carve (h := h) (vs := vs') evPureArrs evPureArrs_sub
         elimVarArrs_nodup evPureArrs_nodup,
       ev_rest_congr (sub := evPureArrs) (vs := vs) (vs' := vs') (fun a ha => by
-        cases a <;> first | rfl | exact absurd (by decide) ha)]
+        rw [hvs'_wv,
+          ArrVals.get_set_ne _ (fun heq : a = .watch_stk => ha (by subst heq; decide)) wstk',
+          ArrVals.get_set_ne _ (fun heq : a = .watch_vec => ha (by subst heq; decide)) wvec'])]
     exact ev_sep_carve3.mpr hm'
   exact ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense,
     hs.gu23, hmem'⟩
@@ -589,9 +566,12 @@ public theorem elimVar_call_remove_bin {Γ : Env} {F : ElimExtraFrame}
     fun wu' wvec' wstk' m' hwvl hwsl _ _ hoth hstk hmw_pres hm' => ?_⟩
   let h' := h.set_wusable wu'
   let vs' : ArrVals := { vs with watch_vec := wvec', watch_stk := wstk' }
+  have hvs'_rb : vs' = (vs.set .watch_vec wvec').set .watch_stk wstk' := by cases vs; rfl
   have hcfg : h.CfgEq h' := rfl
-  have hl' : ArrLensOk h' elimVarArrs vs' := fun a ha => by
-    cases a <;> first | exact hs.lens _ ha | exact hwvl | exact hwsl
+  have hl' : ArrLensOk h' elimVarArrs vs' := by
+    rw [hvs'_rb]
+    exact arrLensOk_congr_hdr hcfg
+      (elim_arrLensOk_set (elim_arrLensOk_set hs.lens .watch_vec wvec' hwvl) .watch_stk wstk' hwsl)
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
       hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl
@@ -611,7 +591,9 @@ public theorem elimVar_call_remove_bin {Γ : Env} {F : ElimExtraFrame}
       ArrSet.carve (h := h) (vs := vs') evRemBinArrs evRemBinArrs_sub
         elimVarArrs_nodup evRemBinArrs_nodup,
       ev_rest_congr (sub := evRemBinArrs) (vs := vs) (vs' := vs') (fun a ha => by
-        cases a <;> first | rfl | exact absurd (by decide) ha)]
+        rw [hvs'_rb,
+          ArrVals.get_set_ne _ (fun heq : a = .watch_stk => ha (by subst heq; decide)) wstk',
+          ArrVals.get_set_ne _ (fun heq : a = .watch_vec => ha (by subst heq; decide)) wvec'])]
     exact ev_sep_carve2_f.mpr hm'
   have hne_nat : plit.toNat ≠ ot.toNat := fun heq => hne (BitVec.eq_of_toNat_eq heq.symm)
   have hps := hoth plit.toNat hplit hne_nat
@@ -696,15 +678,19 @@ public theorem elimVar_call_deactivate {Γ : Env} {F : ElimExtraFrame}
     qf).set_q_last ql).set_heap_len hl
   let vs' : ArrVals :=
     { vs with flags := fl', q_prev := qp', q_next := qn', heap := hp', pos := ps' }
+  have hvs'_d : vs' =
+      ((((vs.set .flags fl').set .q_prev qp').set .q_next qn').set .heap hp').set .pos ps' := by
+    cases vs; rfl
   have hcfg : h.CfgEq h' := rfl
-  have hl' : ArrLensOk h' elimVarArrs vs' := fun a ha => by
-    cases a <;> first
-      | exact hs.lens _ ha
-      | exact hfl'.trans hl_fl
-      | exact hqp'.trans hl_qp
-      | exact hqn'.trans hl_qn
-      | exact hhp'.trans hl_hp
-      | exact hps'.trans hl_ps
+  have hl' : ArrLensOk h' elimVarArrs vs' := by
+    rw [hvs'_d]
+    exact arrLensOk_congr_hdr hcfg
+      (elim_arrLensOk_set (elim_arrLensOk_set (elim_arrLensOk_set
+        (elim_arrLensOk_set (elim_arrLensOk_set hs.lens .flags fl' (hfl'.trans hl_fl))
+          .q_prev qp' (hqp'.trans hl_qp))
+        .q_next qn' (hqn'.trans hl_qn))
+        .heap hp' (hhp'.trans hl_hp))
+        .pos ps' (hps'.trans hl_ps))
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -723,7 +709,12 @@ public theorem elimVar_call_deactivate {Γ : Env} {F : ElimExtraFrame}
       ArrSet.carve (h := h) (vs := vs') evDeactArrs evDeactArrs_sub
         elimVarArrs_nodup evDeactArrs_nodup,
       ev_rest_congr (sub := evDeactArrs) (vs := vs) (vs' := vs') (fun a ha => by
-        cases a <;> first | rfl | exact absurd (by decide) ha)]
+        rw [hvs'_d,
+          ArrVals.get_set_ne _ (fun heq : a = .pos => ha (by subst heq; decide)) ps',
+          ArrVals.get_set_ne _ (fun heq : a = .heap => ha (by subst heq; decide)) hp',
+          ArrVals.get_set_ne _ (fun heq : a = .q_next => ha (by subst heq; decide)) qn',
+          ArrVals.get_set_ne _ (fun heq : a = .q_prev => ha (by subst heq; decide)) qp',
+          ArrVals.get_set_ne _ (fun heq : a = .flags => ha (by subst heq; decide)) fl'])]
     exact ev_sep_carve8_deact.mpr hm'
   exact hK h' vs' m'
     ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense,

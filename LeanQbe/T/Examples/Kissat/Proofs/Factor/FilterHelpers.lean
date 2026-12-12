@@ -46,28 +46,12 @@ public theorem filter_bv8_bit0_zero_of_u32 {x : BitVec 8}
   have h1 := congrArg (BitVec.setWidth 8) h
   simpa using h1
 
-public theorem filter_bv8_bit1_zero_of_u32 {x : BitVec 8}
-    (h : (BitVec.setWidth 32 x &&& 2#32) = 0#32) : (x &&& 2#8) = 0#8 := by
-  have h1 := congrArg (BitVec.setWidth 8) h
-  have h2 : BitVec.setWidth 8 (BitVec.setWidth 32 x &&& 2#32) = x &&& 2#8 := by
-    c0_bv_bit_grind
-  rw [h2] at h1
-  exact h1
-
-public theorem filter_bv8_bit1_ne_zero_of_u32 {x : BitVec 8}
-    (h : (BitVec.setWidth 32 x &&& 2#32) ≠ 0#32) : (x &&& 2#8) ≠ 0#8 := by
-  intro hz
-  apply h
-  have : BitVec.setWidth 32 x &&& 2#32 = BitVec.setWidth 32 (x &&& 2#8) := by
-    c0_bv_bit_grind
-  rw [this, hz]; rfl
-
 public theorem filter_bv32_or_bvaq_garb (x : BitVec 32) :
     ((x ||| 0x02000000#32) &&& 0x00080000#32) = (x &&& 0x00080000#32) := by
   rw [BitVec.and_or_distrib_right,
     show (0x02000000#32 &&& 0x00080000#32) = 0#32 from rfl, BitVec.or_zero]
 
-public theorem filter_bv32_or_bvaq_shrk (x : BitVec 32) :
+private theorem filter_bv32_or_bvaq_shrk (x : BitVec 32) :
     ((x ||| 0x02000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
   rw [BitVec.and_or_distrib_right,
     show (0x02000000#32 &&& 0x00800000#32) = 0#32 from rfl, BitVec.or_zero]
@@ -88,7 +72,7 @@ public theorem filter_list_eq_of_getElem?_eq {α : Type} {l1 l2 : List α}
   · exact hget i hi
   · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
 
-public theorem arenaScanRefs_disjoint_range {ar : List (BitVec 32)} {alen : Nat} :
+private theorem arenaScanRefs_disjoint_range {ar : List (BitVec 32)} {alen : Nat} :
     ∀ {fuel pos r1 r2 : Nat},
       r1 ∈ arenaScanRefs ar alen pos fuel → r2 ∈ arenaScanRefs ar alen pos fuel →
       r1 < r2 → arenaNextOff ar alen r1 ≤ r2
@@ -307,7 +291,7 @@ public theorem filterArInv_congr_pt {h : FullHdr} {vs : ArrVals} {nrow_off lo hi
   · have hmem := (har_inv.2.2.2.1 t ht1 ht2 hwb).1
     exact Or.inr ⟨hwt ▸ hmem, hset⟩
 
-public theorem filterArInv_set_par {h : FullHdr} {vs : ArrVals} {nrow_off par_off lo hi : Nat}
+private theorem filterArInv_set_par {h : FullHdr} {vs : ArrVals} {nrow_off par_off lo hi : Nat}
     {sb ar : List (BitVec 32)} (har_inv : FilterArInv h vs nrow_off lo hi sb ar)
     (hno_po : nrow_off + hi ≤ par_off) {idx : Nat} (hidx : par_off ≤ idx) (v : BitVec 32) :
     FilterArInv h vs nrow_off lo hi (sb.set idx v) ar := by
@@ -642,114 +626,6 @@ public theorem lmBit2Inv_or2 {h : FullHdr} {ar : List (BitVec 32)} {lm0 lm : Lis
         by_cases hj : j = k
         · subst hj; exact absurd hjeq.symm hxl
         · exact ⟨j, hj1, by omega, hjeq, hb0⟩
-
-public theorem lmBit2Inv_clear_step {h : FullHdr} {ar : List (BitVec 32)}
-    {lm0 lm : List (BitVec 8)} {cref j csz : Nat}
-    (hlm : LmBit2Inv h ar lm0 cref j csz lm) (hj : j < csz)
-    (hj_lt : (ar[cref + 3 + j]?.getD 0#32).toNat < 2 * h.max_vars.toNat)
-    (hnj : ∀ t, j < t → t < csz → ar[cref + 3 + t]?.getD 0#32 ≠ ar[cref + 3 + j]?.getD 0#32) :
-    let l := (ar[cref + 3 + j]?.getD 0#32).toNat
-    LmBit2Inv h ar lm0 cref (j + 1) csz (lm.set l (lm[l]?.getD 0#8 &&& ~~~2#8)) := by
-  intro l
-  obtain ⟨hlen, hbits, hb2⟩ := hlm
-  refine ⟨by simp [hlen], fun x hx => ?_, fun x hx => ?_⟩
-  · by_cases hxl : x = l
-    · subst hxl
-      rw [List.getElem?_set_self (by omega), Option.getD_some, BitVec.and_assoc,
-        show (~~~2#8 &&& ~~~2#8 : BitVec 8) = ~~~2#8 from rfl]
-      exact hbits l hx
-    · rw [List.getElem?_set_ne (Ne.symm hxl)]; exact hbits x hx
-  · by_cases hxl : x = l
-    · subst hxl
-      rw [List.getElem?_set_self (by omega), Option.getD_some, BitVec.and_assoc,
-        show (~~~2#8 &&& 2#8 : BitVec 8) = 0#8 from rfl, BitVec.and_zero]
-      constructor
-      · intro h; exact absurd rfl h
-      · rintro ⟨t, ht1, ht2, hteq, _⟩
-        exact absurd (BitVec.eq_of_toNat_eq hteq) (hnj t (by omega) ht2)
-    · rw [List.getElem?_set_ne (Ne.symm hxl), hb2 x hx]
-      constructor
-      · rintro ⟨t, ht1, ht2, hteq, hb0⟩
-        have ht_ne : t ≠ j := fun he => by subst he; exact hxl hteq.symm
-        exact ⟨t, by omega, ht2, hteq, hb0⟩
-      · rintro ⟨t, ht1, ht2, hteq, hb0⟩; exact ⟨t, by omega, ht2, hteq, hb0⟩
-
-public theorem lmBit2Inv_done {h : FullHdr} {ar : List (BitVec 32)} {lm0 lm : List (BitVec 8)}
-    {cref hi : Nat} (hlm0_len : lm0.length = 2 * h.max_vars.toNat)
-    (hlm0_b2 : ∀ l < 2 * h.max_vars.toNat, (lm0[l]?.getD 0#8 &&& 2#8) = 0#8)
-    (hlm : LmBit2Inv h ar lm0 cref hi hi lm) : lm = lm0 := by
-  apply filter_list_eq_of_getElem?_eq (by rw [hlm.1, hlm0_len])
-  intro l hl_len
-  have hl : l < 2 * h.max_vars.toNat := hlm.1 ▸ hl_len
-  have hb_other := hlm.2.1 l hl
-  have hb2 : (lm[l]?.getD 0#8 &&& 2#8) = 0#8 := by
-    by_cases h2z : (lm[l]?.getD 0#8 &&& 2#8) = 0#8
-    · exact h2z
-    · exfalso
-      rcases (hlm.2.2 l hl).mp h2z with ⟨k, hk1, hk2, _⟩
-      omega
-  rw [List.getElem?_eq_getElem (by rw [hlm.1]; exact hl),
-    List.getElem?_eq_getElem (by rw [hlm0_len]; exact hl)]
-  congr 1
-  simp only [List.getElem?_eq_getElem (by rw [hlm.1]; exact hl),
-    List.getElem?_eq_getElem (by rw [hlm0_len]; exact hl), Option.getD_some] at hb_other hb2
-  have hb0 := hlm0_b2 l hl
-  simp only [List.getElem?_eq_getElem (by rw [hlm0_len]; exact hl), Option.getD_some] at hb0
-  have hdecomp : ∀ x : BitVec 8, x = (x &&& ~~~2#8) ||| (x &&& 2#8) := by decide
-  rw [hdecomp (lm[l]'(by rw [hlm.1]; exact hl)),
-    hdecomp (lm0[l]'(by rw [hlm0_len]; exact hl)), hb_other, hb2, hb0]
-
-/-! ## 5. Separating `FilterMem` & `MatchLarge` Carving -/
-
-public abbrev FilterMem (hp : BitVec 64) (h : FullHdr)
-    (lm : List (BitVec 8)) (wv rp ar ws sb : List (BitVec 32))
-    (R : Mem 64 → Prop) : Mem 64 → Prop :=
-  Eq (h.At hp) ⋆ array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.watch_vec wv ⋆
-    array (t := i32) h.repr rp ⋆ array (t := i32) h.arena ar ⋆
-    array (t := i32) h.watch_stk ws ⋆ array (t := i32) h.scratch_buf sb ⋆ R
-
-fc_unfold FilterMem
-
-public theorem filterMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Eq (h.At hp) ⋆ ArrSet h factorFilterRowArrs vs ⋆ R) m) :
-    FilterMem hp h vs.lit_mark vs.watch_vec vs.repr vs.arena vs.watch_stk vs.scratch_buf R m := by
-  simp only [factorFilterRowArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map] at hm
-  dsimp only [FilterMem]
-  framecalc
-
-public theorem filterMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
-    {ant : BitVec 64} {sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : FilterMem hp (h.set_ant_sz ant) vs.lit_mark vs.watch_vec vs.repr vs.arena
-      vs.watch_stk sb R m) :
-    (Eq ((h.set_ant_sz ant).At hp) ⋆
-      ArrSet (h.set_ant_sz ant) factorFilterRowArrs (vs.set .scratch_buf sb) ⋆ R) m := by
-  simp only [factorFilterRowArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
-    FullHdr.set_ant_sz]
-  dsimp only [FilterMem, FullHdr.set_ant_sz] at hm
-  framecalc
-
-public theorem filterMem_to_matchLarge {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
-    {lm : List (BitVec 8)} {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : FilterMem hp h lm vs.watch_vec vs.repr ar vs.watch_stk sb R m) :
-    (Eq (h.At hp) ⋆ ArrSet h factorMatchLargeArrs ((vs.set .lit_mark lm).set .arena ar) ⋆
-      (array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.repr vs.repr ⋆
-        array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.scratch_buf sb ⋆
-        R)) m := by
-  simp only [factorMatchLargeArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map]
-  dsimp only [FilterMem] at hm
-  framecalc
-
-public theorem filterMem_from_matchLarge {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
-    {lm : List (BitVec 8)} {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Eq (h.At hp) ⋆ ArrSet h factorMatchLargeArrs ((vs.set .lit_mark lm).set .arena ar) ⋆
-      (array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.repr vs.repr ⋆
-        array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.scratch_buf sb ⋆
-        R)) m) :
-    FilterMem hp h lm vs.watch_vec vs.repr ar vs.watch_stk sb R m := by
-  simp only [factorMatchLargeArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map] at hm
-  dsimp only [FilterMem]
-  framecalc
 
 public theorem filterArInv_clause_eq {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
