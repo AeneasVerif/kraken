@@ -1271,13 +1271,13 @@ theorem sset_step_ho {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {Δh : HEnv}
                 have heval_y : (rf.envH.evalArgAt (.var y) ty).bind Word.toNat? = some yNat := by
                   have hty_bits : ∀ {t : LcTy}, t.isScalar = true → t.toTTy = Ty.bits t.width := by
                     intro t ht; cases t <;> simp [LcTy.isScalar, LcTy.toTTy, LcTy.width] at ht ⊢
-                  rcases hrep_y with ⟨bv0, hbv0, rfl⟩ | ⟨c0, h1, _, rfl⟩ | ⟨rfl, rfl⟩
+                  rcases hrep_y with ⟨bv0, hbv0, rfl⟩ | ⟨c0, h1, hlt_c0, rfl⟩ | ⟨rfl, rfl⟩
                   · subst hbv0; dsimp only [PVal.toNat?] at hynat
                     simp [HValEnv.evalArgAt, hyid ▸ hwy0, hty_bits hty_sc,
                       Word.toNat?] at hynat ⊢; exact hynat
                   · subst h1; dsimp only [PVal.toNat?] at hynat
                     simp [HValEnv.evalArgAt, hyid ▸ hwy0, hty_bits hty_sc,
-                      Word.toNat?] at hynat ⊢; exact hynat
+                      Word.toNat?, Nat.mod_eq_of_lt hlt_c0] at hynat ⊢; exact hynat
                   · dsimp only [PVal.toNat?] at hynat
                     simp [HValEnv.evalArgAt, hyid ▸ hwy0, hty_bits hty_sc,
                       Word.toNat?] at hynat ⊢; exact hynat

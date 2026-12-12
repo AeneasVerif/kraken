@@ -4,7 +4,6 @@ public import LeanQbe.T.LeanLCNF.Sem.PerceusLetPrim
 public import LeanQbe.T.LeanLCNF.Sem.Closures
 import LeanQbe.T.LeanLCNF.Sem.ClosuresPrim
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # Perceus `let_` Simulation Dispatcher (`PerceusLet`)

@@ -9,7 +9,6 @@ import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 /-!
 # End-to-End C0 `wp` Program Proofs Using `framecalc` and `C0Bridges`

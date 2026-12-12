@@ -16,7 +16,7 @@ meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbeTest.T.RegaTestKit
 meta import LeanQbeTest.T.Arm64DirPreds
-meta import LeanQbe.T.Logic.ProofKit
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Arm64 Wave-5 & Rank-9 Instruction Selection Test Suite (`Arm64W5IselTest`)
@@ -29,7 +29,7 @@ Verifies all Wave-5 (`W5-1c`) shifted/extended ISel helpers and Rank-9 load/sign
    `Kissat.Plain` compilation (`Driver.compileFns`).
 3. Concrete `Host.ofLayout` execution witnesses via `armShiftedCmp_spec`, `armExtAlu_zero32`,
    `armExtCmp_spec`, `armCmpZextOp_spec`, `armCmpZeroZextJcc_spec`, and `armCmpMem_flags_spec`.
-4. Standard-axiom verification (`ProofKit.check_std_axioms!`) across all new theorems.
+4. Standard-axiom verification (`checkAllowedAxioms`) across all new theorems.
 -/
 
 set_option autoImplicit false
@@ -365,30 +365,30 @@ theorem witness_cmp_mem_ldrsb_flags (h : Host) (s : MachineData)
 
 /-! ## 4. Standard-Axiom Verification -/
 
-open LeanQbe.T.ProofKit in
-check_std_axioms!
-  LeanQbe.T.Arm64.armShiftedCmp_noLab
-  LeanQbe.T.Arm64.armShiftedCmp_wp
-  LeanQbe.T.Arm64.armShiftedCmp_spec
-  LeanQbe.T.Arm64.armExtAlu_noLab
-  LeanQbe.T.Arm64.armExtAlu_wp
-  LeanQbe.T.Arm64.armExtAlu_spec
-  LeanQbe.T.Arm64.armExtAlu_zero32
-  LeanQbe.T.Arm64.armExtCmp_noLab
-  LeanQbe.T.Arm64.armExtCmp_wp
-  LeanQbe.T.Arm64.armExtCmp_spec
-  LeanQbe.T.Arm64.armCmpZextOp_noLab
-  LeanQbe.T.Arm64.armCmpZextOp_spec
-  LeanQbe.T.Arm64.armCmpZeroZextJcc_noLab
-  LeanQbe.T.Arm64.armCmpZeroZextJcc_spec
-  LeanQbe.T.Arm64.armCmpMem_noLab
-  LeanQbe.T.Arm64.armCmpMem_spec
-  LeanQbe.T.Arm64.armCmpMem_flags_spec
-  LeanQbeTest.T.Arm64W5IselTest.witness_shifted_cmp_lhs_swap
-  LeanQbeTest.T.Arm64W5IselTest.witness_ext_alu_sxtw_zero32
-  LeanQbeTest.T.Arm64W5IselTest.witness_ext_cmp_uxth
-  LeanQbeTest.T.Arm64W5IselTest.witness_cmp_zext_op_elide
-  LeanQbeTest.T.Arm64W5IselTest.witness_cmp_zero_zext_jcc_cbz
-  LeanQbeTest.T.Arm64W5IselTest.witness_cmp_mem_ldrsb_flags
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.Arm64.armShiftedCmp_noLab,
+  ``LeanQbe.T.Arm64.armShiftedCmp_wp,
+  ``LeanQbe.T.Arm64.armShiftedCmp_spec,
+  ``LeanQbe.T.Arm64.armExtAlu_noLab,
+  ``LeanQbe.T.Arm64.armExtAlu_wp,
+  ``LeanQbe.T.Arm64.armExtAlu_spec,
+  ``LeanQbe.T.Arm64.armExtAlu_zero32,
+  ``LeanQbe.T.Arm64.armExtCmp_noLab,
+  ``LeanQbe.T.Arm64.armExtCmp_wp,
+  ``LeanQbe.T.Arm64.armExtCmp_spec,
+  ``LeanQbe.T.Arm64.armCmpZextOp_noLab,
+  ``LeanQbe.T.Arm64.armCmpZextOp_spec,
+  ``LeanQbe.T.Arm64.armCmpZeroZextJcc_noLab,
+  ``LeanQbe.T.Arm64.armCmpZeroZextJcc_spec,
+  ``LeanQbe.T.Arm64.armCmpMem_noLab,
+  ``LeanQbe.T.Arm64.armCmpMem_spec,
+  ``LeanQbe.T.Arm64.armCmpMem_flags_spec,
+  ``LeanQbeTest.T.Arm64W5IselTest.witness_shifted_cmp_lhs_swap,
+  ``LeanQbeTest.T.Arm64W5IselTest.witness_ext_alu_sxtw_zero32,
+  ``LeanQbeTest.T.Arm64W5IselTest.witness_ext_cmp_uxth,
+  ``LeanQbeTest.T.Arm64W5IselTest.witness_cmp_zext_op_elide,
+  ``LeanQbeTest.T.Arm64W5IselTest.witness_cmp_zero_zext_jcc_cbz,
+  ``LeanQbeTest.T.Arm64W5IselTest.witness_cmp_mem_ldrsb_flags
+]
 
 end LeanQbeTest.T.Arm64W5IselTest

@@ -612,7 +612,7 @@ private theorem scalarRep_toNat_eq {w : Nat} {pv : PVal} {wd : Word}
     (hsr : ScalarRep w pv wd) : wd.1 = Ty.bits w ∧ wd.toNat? = pv.toNat? := by
   rcases hsr with ⟨bv, rfl, rfl⟩ | ⟨cidx, rfl, hlt, rfl⟩ | ⟨rfl, rfl⟩
   · exact ⟨rfl, rfl⟩
-  · dsimp only [Word.toNat?, PVal.toNat?]; simp
+  · dsimp only [Word.toNat?, PVal.toNat?]; simp [Nat.mod_eq_of_lt hlt]
   · exact ⟨rfl, rfl⟩
 
 private theorem scalarTy_toTTy_eq_bits {ty : LcTy} (h : ty.isScalar = true) :

@@ -1,9 +1,9 @@
 module
 
 public import LeanQbe.T.Logic.ByteArrayDecimal
-public import LeanQbe.T.Logic.ProofKit
+public import LeanQbe.T.Logic.BvBits
 meta import Lean.Elab.Tactic
-meta import LeanQbe.T.Logic.ProofKit
+meta import LeanQbe.T.Logic.BvBitsTactics
 
 /-!
 # `Codec0Kit`: Arch-Free `UInt32`/`UInt64`/`UInt8` & Binary Codec Round-Trip Toolkit
@@ -12,8 +12,8 @@ AVX-free, architecture-free helper module (`0` `Kraken.X64`, `IselVec`, `Targ`, 
 `Arm64`, or `Kraken.AArch64` imports; strictly `std3` axioms) providing:
 
 1. **`U32Kit`:** `UInt8`/`UInt32`/`UInt64` extensionality, subtraction/wrap-around helpers,
-   little-endian byte/word bit-packing proofs, `nat_cases_le` linear case-splitting, and the
-   kernel-sound `c0_bv32_omega` tactic.
+   little-endian byte/word bit-packing proofs, `nat_cases_le` linear case-splitting, and
+   pure-kernel `bv_omega` / `BvBits` arithmetic bridges.
 2. **`CodecRoundTripKit`:** `baSlice` / `List.drop` slice algebra, generic length-prefixed
    counted list codec combinators, tail-recursive worklist encoder/decoder loop combinators,
    and `decode_enum_tag!` / `c0_decide_ite` / `decode_ite_chain` / `emit_dir_equiv!` tactics.
@@ -24,49 +24,50 @@ set_option autoImplicit false
 namespace LeanQbe.T.Bootstrap0.Codec0Kit
 
 open LeanQbe.T.ByteArrayDecimal
-open LeanQbe.T.ProofKit
+open LeanQbe.T.BvBits
 
 /-! ## 1. `U32Kit`: `UInt8` / `UInt32` / `UInt64` Algebra & Bit-Packing -/
 
 public section
 
 theorem u32_ext {a b : UInt32} (h : a.toNat = b.toNat) : a = b :=
-  (U32Kit.u32_eq_iff a b).mpr h
+  (u32_eq_iff a b).mpr h
 
 theorem u32_ofNat_toNat_lt {n : Nat} (hn : n < 2 ^ 32) : (UInt32.ofNat n).toNat = n := by
-  c0_bv32_omega
+  c0_bv_bits
 
 theorem u32_ofNat_eq {n : Nat} {c : UInt32} (h : n = c.toNat) : UInt32.ofNat n = c := by
-  c0_bv32_omega
+  c0_bv_bits
 
 theorem u32_eq_zero_of_toNat_eq_zero {x : UInt32} (h : x.toNat = 0) : x = 0 := by
-  c0_bv32_omega
+  c0_bv_bits
 
 theorem u32_ne_zero_of_toNat_pos {x : UInt32} (h : 0 < x.toNat) : x ≠ 0 := by
-  c0_bv32_omega
+  c0_bv_bits
 
 theorem u32_toNat_pos_of_ne_zero {x : UInt32} (h : x ≠ 0) : 1 ≤ x.toNat := by
-  c0_bv32_omega
+  c0_bv_bits
 
 theorem u32_ofNat_succ_sub_one {k : Nat} (hk : k + 1 < 2 ^ 32) :
     UInt32.ofNat (k + 1) ≠ 0 ∧ UInt32.ofNat (k + 1) - 1 = UInt32.ofNat k :=
-  ⟨by c0_bv32_omega, by c0_bv32_omega⟩
+  ⟨by c0_bv_bits, by c0_bv_bits⟩
 
 theorem u32_sub1_toNat {rem : UInt32} {n : Nat} (h : rem.toNat = n + 1) :
     rem ≠ 0 ∧ (rem - 1).toNat = n :=
-  ⟨by c0_bv32_omega, by c0_bv32_omega⟩
+  ⟨by c0_bv_bits, by c0_bv_bits⟩
 
 theorem u32_sub_ofNat_toNat {fuel : UInt32} {n : Nat} (h : n ≤ fuel.toNat) :
     (fuel - UInt32.ofNat n).toNat = fuel.toNat - n := by
-  c0_bv32_omega
+  c0_bv_bits
 
 theorem u32_sub1_ge {fuel : UInt32} {n : Nat} (h : 1 + n ≤ fuel.toNat) :
     n ≤ (fuel - 1).toNat := by
-  c0_bv32_omega
+  c0_bv_bits
 
 theorem u32_sub_sub_ofNat {fuel : UInt32} {a b : Nat} (h : a + b ≤ fuel.toNat) :
     fuel - UInt32.ofNat a - UInt32.ofNat b = fuel - UInt32.ofNat (a + b) := by
-  c0_bv32_omega
+  let _ := h
+  c0_bv_bits
 
 theorem u32_sub1_sub {fuel : UInt32} {n : Nat} (h : 1 + n ≤ fuel.toNat) :
     fuel - 1 - UInt32.ofNat n = fuel - UInt32.ofNat (1 + n) :=
@@ -74,20 +75,21 @@ theorem u32_sub1_sub {fuel : UInt32} {n : Nat} (h : 1 + n ≤ fuel.toNat) :
 
 theorem u32_cnt_sub1_add {done : Nat} {rem : UInt32} (hrem : rem ≠ 0) :
     UInt32.ofNat done + 1 + (rem - 1) = UInt32.ofNat done + rem := by
-  rw [UInt32.add_assoc]; congr 1; c0_bv32_omega
+  let _ := hrem
+  rw [UInt32.add_assoc]; congr 1; c0_bv_bits
 
 theorem u32_cnt_sub1_lt {done : Nat} {rem : UInt32} (hrem : rem ≠ 0)
     (hlt : done + 1 + rem.toNat < 2 ^ 32) :
     done + 1 + 1 + (rem - 1).toNat < 2 ^ 32 := by
-  c0_bv32_omega
+  c0_bv_bits
 
 theorem u32_toNat_sub_of_le_toNat (x y : UInt32) (h : y.toNat ≤ x.toNat) :
-    (x - y).toNat = x.toNat - y.toNat :=
-  U32Kit.u32_toNat_sub_of_eq x y rfl rfl h
+    (x - y).toNat = x.toNat - y.toNat := by
+  c0_bv_bits
 
 theorem u64_toNat_sub_of_le_toNat (x y : UInt64) (h : y.toNat ≤ x.toNat) :
-    (x - y).toNat = x.toNat - y.toNat :=
-  U32Kit.u64_toNat_sub_of_eq x y rfl rfl h
+    (x - y).toNat = x.toNat - y.toNat := by
+  c0_bv_bits
 
 theorem nat_cases_le_step {P : Nat → Prop} {n k : Nat} (hle : n ≤ k + 1)
     (hk : P (k + 1)) (hrest : n ≤ k → P n) : P n :=

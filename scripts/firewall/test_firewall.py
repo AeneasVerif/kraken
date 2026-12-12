@@ -361,7 +361,7 @@ class TestFirewallRuleGroups(unittest.TestCase):
                     # M4
                     "LeanQbe/T/Examples/Kissat/Proof/Stage.lean": (
                         "module\n"
-                        "public import LeanQbe.T.Logic.ProofKit\n"
+                        "public import LeanQbe.T.Logic.C0Step\n"
                         "import LeanQbe.T.Logic.ControlComb\n"
                     ),
                     # M5
@@ -414,7 +414,7 @@ class TestFirewallRuleGroups(unittest.TestCase):
             )
             self.assertEqual(
                 [(v.file, v.module) for v in by_id["M4"].violations],
-                [("LeanQbe/T/Examples/Kissat/Proof/Stage.lean", "LeanQbe.T.Logic.ProofKit")],
+                [("LeanQbe/T/Examples/Kissat/Proof/Stage.lean", "LeanQbe.T.Logic.C0Step")],
             )
             self.assertEqual(
                 {(v.module, v.kind) for v in by_id["M5"].violations},

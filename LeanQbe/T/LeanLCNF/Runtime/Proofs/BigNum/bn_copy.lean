@@ -9,8 +9,9 @@ public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
@@ -25,7 +26,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
-open LeanQbe.T.ProofKit
+open LeanQbe.T.BvBits
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 
 /-- `Γ`-parametric WP soundness proof for `bn_copy` against `bnCopySpec`. -/
@@ -36,35 +37,40 @@ public theorem bn_copy_wp (Γ : Env) :
     array64_length_le_pow61 (show (array64 dst dstXs ⋆ (array64 src srcXs ⋆ R)) m by
       framecalc using hm)
   dsimp only [Func.wp, bn_copy, bn_copy_body]
-  refine wp_while_mut_cursor64 0 n.toNat dstXs (fun (_ : Unit) => ())
-    (fun i xs _ => xs = srcXs.take i ++ dstXs.drop i)
-    (fun _ xs _ => array64 dst xs) (array64 src srcXs ⋆ R) ?_ ?_
+  refine wp_while_record (α := Nat × List (BitVec 64))
+    (fun q => (BitVec.ofNat 64 q.1, ()))
+    (fun q => n.toNat - q.1)
+    (fun q => q.1 ≤ n.toNat ∧ q.2.length = dstXs.length ∧ q.2 = srcXs.take q.1 ++ dstXs.drop q.1)
+    (fun q => array64 dst q.2) (array64 src srcXs ⋆ R) ?_ ?_
   · intro Js hJs
     sym =>
       fsteps
-      ftactic => exact hJs 0 dstXs () m (.init (Nat.zero_le _) hndst rfl) (by framecalc)
-  · intro Js idx xs ⟨⟩ mL hinv hmL hRec
-    have hlt64 : idx < 2 ^ 64 := Nat.lt_of_le_of_lt hinv.idx_le n.isLt
+      ftactic => exact hJs (0, dstXs) m ⟨Nat.zero_le _, rfl, rfl⟩ (by framecalc)
+  · rintro Js ⟨idx, xs⟩ mL ⟨hidxLe, hlenEq, hxsEq⟩ hmL hRec
+    dsimp only at hidxLe hlenEq hxsEq hmL ⊢
+    have hlt64 : idx < 2 ^ 64 := Nat.lt_of_le_of_lt hidxLe n.isLt
     sym =>
       fsteps_nogrp
       · ftactic =>
           have hiLt : idx < n.toNat := by bv_omega
-          have hlt61 : idx < 2 ^ 61 := by have := hinv.len_eq; omega
+          have hlt61 : idx < 2 ^ 61 := by omega
           have hsrc : (BitVec.ofNat 64 idx).toNat < srcXs.length := by
-            rw [ArrayCursorInv.toNat_ofNat_lt hlt64]; omega
+            rw [bv_toNat_ofNat_lt hlt64]; omega
           have hdst : (BitVec.ofNat 64 idx).toNat < xs.length := by
-            rw [ArrayCursorInv.toNat_ofNat_lt hlt64]; exact hinv.idx_lt_length hiLt
+            rw [bv_toNat_ofNat_lt hlt64]; omega
           sym =>
             fsteps
             ftactic =>
-              rw [ArrayCursorInv.toNat_ofNat_lt hlt64] at *
-              rw [ArrayCursorInv.ofNat_add_one]
-              refine hRec (idx + 1) _ () _ (by omega)
-                (hinv.step_set hiLt srcXs[idx]
-                  (by rw [hinv.inv, replacePrefix_set (by omega) (by omega)]))
+              rw [bv_toNat_ofNat_lt hlt64] at *
+              rw [bv_ofNat_add_one]
+              refine hRec (idx + 1, xs.set idx srcXs[idx]) _ (by omega)
+                ⟨hiLt, by simp [hlenEq],
+                  by dsimp only; rw [hxsEq, replacePrefix_set (by omega) (by omega)]⟩
                 (by simp only [bv64_mul8_toNat_div8 hlt61] at *; framecalc)
       · ftactic =>
-          obtain ⟨rfl, _, _, rfl⟩ := hinv.done (by bv_omega)
+          have hDone : idx = n.toNat := by bv_omega
+          rw [hDone] at hxsEq
+          rw [hxsEq] at hmL
           framecalc
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

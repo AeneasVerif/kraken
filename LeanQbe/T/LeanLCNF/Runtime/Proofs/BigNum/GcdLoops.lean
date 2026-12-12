@@ -15,7 +15,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -39,7 +40,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
+open LeanQbe.T.BvBits
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref
@@ -527,6 +528,10 @@ private theorem gcdExtract_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hrsM : (64#64 - lz).toNat % 64 = 64 - lz.toNat := by
       rw [hrsToNat, Nat.mod_eq_of_lt (by omega)]
     have hrsM2 : (64 - lz.toNat) % 64 = 64 - lz.toNat := Nat.mod_eq_of_lt (by omega)
+    have hrsMod : (18446744073709551616 - sU[na.toNat - 1].clz.toNat) % 64 =
+        64 - sU[na.toNat - 1].clz.toNat := by
+      dsimp only [topU, lz] at hlzLt hlzPos; omega
+    dsimp only [topU, lz] at hlzM hrsToNat hrsM hrsM2
     refine wp_jnz_false hlz0F ?_
     step_pure
     refine wp_load_array64 (base := u) (xs := sU) (R := array64 v sV ⋆ R)
@@ -547,7 +552,7 @@ private theorem gcdExtract_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · intro _ ⟨vh64, ⟨⟩⟩ m1 ⟨hm1, hvh⟩
       subst m1; simp only [Blocks.get_here]; dsimp only at hvh; subst vh64
       step_jump
-      simpa [topU, lz, hlz0, hlzM, hrsM, hrsM2] using hNext
+      simpa [topU, lz, hlz0, hlzM, hrsMod] using hNext
     · intro Jv hJv
       step_pure
       by_cases hEq : nb.toNat = na.toNat
@@ -567,7 +572,7 @@ private theorem gcdExtract_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 bv64_mul8_sub hnaGe2])
           (gcd_sub2_lt hnaGe2 (hEq ▸ hsV)) (sep_cast hm (gcd_sep3_pull2 _ _ _)) ?_
         step_pure; step_jump; apply hJv
-        exact ⟨rfl, by simp [hEq, topU, lz, hrsM2]⟩
+        exact ⟨rfl, by simp [hEq, topU, lz, hlzM, hrsMod]⟩
       · have hEqF : (nb == na) = false := by
           rw [beq_eq_false_iff_ne]; intro h; exact hEq (congrArg BitVec.toNat h)
         refine wp_jnz_false hEqF ?_
@@ -599,7 +604,7 @@ private theorem gcdExtract_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     bv64_mul8_sub hnbGe1])
               (gcd_sub1_lt hnbGe1 hsV) (sep_cast hm (gcd_sep3_pull2 _ _ _)) ?_
             step_pure; step_jump; apply hJv2
-            exact ⟨rfl, by simp [hP1, topU, lz, hrsM2]⟩
+            exact ⟨rfl, by simp [hP1, topU, lz, hrsMod]⟩
           · have hP1F : (nb + 1#64 == na) = false := by
               rw [beq_eq_false_iff_ne]; intro h; apply hP1; rw [← hnb1ToNat, h]
             refine wp_jnz_false hP1F ?_
@@ -806,7 +811,7 @@ private theorem gcdLincombPair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   intro J1 ⟨kBv, pAc, pBc, br0, ⟨⟩⟩ m1 ⟨kNat, sT0c, hkLe, hkEq, hsT0c, hInv1, hm1⟩ hRec1
   dsimp only at hkEq hInv1; subst kBv
   have hkLt64 : kNat < 2 ^ 64 := Nat.lt_of_le_of_lt hkLe na.isLt
-  have hkToNat : (BitVec.ofNat 64 kNat).toNat = kNat := ArrayCursorInv.toNat_ofNat_lt hkLt64
+  have hkToNat : (BitVec.ofNat 64 kNat).toNat = kNat := bv_toNat_ofNat_lt hkLt64
   step_pure
   by_cases hkLt : kNat < na.toNat
   · have hkLtT0 : kNat < sT0c.length := hsT0c.symm ▸ Nat.lt_of_lt_of_le hkLt hnaLe
@@ -843,7 +848,7 @@ private theorem gcdLincombPair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hkp1 : BitVec.ofNat 64 kNat + 1#64 = BitVec.ofNat 64 (kNat + 1) :=
           bv64_ofNat_add_eq kNat 1
         apply hRec1
-        · dsimp only; rw [hkp1, ArrayCursorInv.toNat_ofNat_lt hk1Lt64, hkToNat]
+        · dsimp only; rw [hkp1, bv_toNat_ofNat_lt hk1Lt64, hkToNat]
           exact Nat.sub_lt_sub_left hkLt (Nat.lt_succ_self kNat)
         · let diff0 := (xk * cA + pAc + BitVec.ofNat 64 false.toNat) -
               (yk * cB + pBc + BitVec.ofNat 64 false.toNat) - BitVec.ofNat 64 br0.toNat
@@ -908,7 +913,7 @@ private theorem gcdLincombPair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     intro J2 ⟨k2Bv, pDc, pCc, br1, ⟨⟩⟩ m2 ⟨k2Nat, sT1c, hk2Le, hk2Eq, hsT1c, hInv2, hm2⟩ hRec2
     dsimp only at hk2Eq hInv2; subst k2Bv
     have hk2Lt64 : k2Nat < 2 ^ 64 := Nat.lt_of_le_of_lt hk2Le na.isLt
-    have hk2ToNat : (BitVec.ofNat 64 k2Nat).toNat = k2Nat := ArrayCursorInv.toNat_ofNat_lt hk2Lt64
+    have hk2ToNat : (BitVec.ofNat 64 k2Nat).toNat = k2Nat := bv_toNat_ofNat_lt hk2Lt64
     step_pure
     by_cases hk2Lt : k2Nat < na.toNat
     · have hk2LtT1 : k2Nat < sT1c.length := hsT1c.symm ▸ Nat.lt_of_lt_of_le hk2Lt hnaLe
@@ -943,7 +948,7 @@ private theorem gcdLincombPair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hk2p1 : BitVec.ofNat 64 k2Nat + 1#64 = BitVec.ofNat 64 (k2Nat + 1) :=
             bv64_ofNat_add_eq k2Nat 1
           apply hRec2
-          · dsimp only; rw [hk2p1, ArrayCursorInv.toNat_ofNat_lt hk2_1Lt64, hk2ToNat]
+          · dsimp only; rw [hk2p1, bv_toNat_ofNat_lt hk2_1Lt64, hk2ToNat]
             exact Nat.sub_lt_sub_left hk2Lt (Nat.lt_succ_self k2Nat)
           · let diff1 := (yk * cD + pDc + BitVec.ofNat 64 false.toNat) -
                 (xk * cC + pCc + BitVec.ofNat 64 false.toNat) - BitVec.ofNat 64 br1.toNat
@@ -1061,9 +1066,9 @@ public theorem gcdWhileLoop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   rcases hinv with ⟨aCur, bCur, sU, sV, sT0, sT1, haPos, hbLeA, hgcdEq, hnaEq, hnbEq,
     hnaLe, hnbLe, hsU, hsV, hsT0, hsT1, haVal, hbVal, hPerm, hmL⟩
   have hnaToNat : na.toNat = limbLenNat aCur := by
-    rw [hnaEq, ArrayCursorInv.toNat_ofNat_lt (gcd_lt64_of_le hnaLe hmaxLt)]
+    rw [hnaEq, bv_toNat_ofNat_lt (gcd_lt64_of_le hnaLe hmaxLt)]
   have hnbToNat : nb.toNat = limbLenNat bCur := by
-    rw [hnbEq, ArrayCursorInv.toNat_ofNat_lt (gcd_lt64_of_le hnbLe hmaxLt)]
+    rw [hnbEq, bv_toNat_ofNat_lt (gcd_lt64_of_le hnbLe hmaxLt)]
   have hnbLeNa : nb.toNat ≤ na.toNat := by
     rw [hnaToNat, hnbToNat]; exact limbLenNat_mono hbLeA
   have hnaLe' : na.toNat ≤ maxn := hnaToNat ▸ hnaLe
@@ -1207,7 +1212,7 @@ public theorem gcdWhileLoop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 Nat.le_trans (limbLenNat_mono (Nat.le_of_lt hremLt)) hnbLe
               have hremToNat : (BitVec.ofNat 64 (limbLenNat (aCur % bCur))).toNat =
                   limbLenNat (aCur % bCur) :=
-                ArrayCursorInv.toNat_ofNat_lt (gcd_lt64_of_le hremLe hmaxLt)
+                bv_toNat_ofNat_lt (gcd_lt64_of_le hremLe hmaxLt)
               have hm1Swap :
                   (array64 v sV ⋆ array64 t1 sT1' ⋆ array64 t0 sT0' ⋆ array64 u sU ⋆ R) m1 :=
                 sep_cast hm1 (gcd_sep_cycle2431 _ _ _ _ _)
@@ -1260,7 +1265,7 @@ public theorem gcdWhileLoop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   rfl, rfl, hUkLeMax, hVkLeMax, hsT0', hsT1', hsU, hsV, hUkTake, hVkTake,
                   hPerm.swap_uv_t0t1, hm2Swap⟩
                 dsimp [μ]
-                rw [ArrayCursorInv.toNat_ofNat_lt (gcd_lt64_of_le hVkLeMax hmaxLt),
+                rw [bv_toNat_ofNat_lt (gcd_lt64_of_le hVkLeMax hmaxLt),
                   readLimbsVal_eq_of_array64 (xs := sT1')
                     (R := array64 t0 sT0' ⋆ array64 u sU ⋆ array64 v sV ⋆ R)
                     (sep_cast hm2Swap (gcd_sep_pull2 _ _ _ _ _)) (hsT1' ▸ hVkLeMax), hVkTake]

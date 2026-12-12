@@ -294,9 +294,12 @@ public import LeanQbe.T.LiveW62
 public import LeanQbe.T.Logic.Arith
 public import LeanQbe.T.Logic.BitVec
 public import LeanQbe.T.Logic.BvBitTactics
+public import LeanQbe.T.Logic.BvBits
+public import LeanQbe.T.Logic.BvBitsTactics
 public import LeanQbe.T.Logic.ByteArrayDecimal
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.BytesUnaligned
+public import LeanQbe.T.Logic.BytesWord
 public import LeanQbe.T.Logic.C0Grind
 public import LeanQbe.T.Logic.C0GrindLemmas
 public import LeanQbe.T.Logic.C0GrindSyntax
@@ -307,6 +310,7 @@ public import LeanQbe.T.Logic.C0Switch
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.Cells
 public import LeanQbe.T.Logic.ControlComb
+public import LeanQbe.T.Logic.FcFieldsExt
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.AC
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -383,10 +387,6 @@ public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Ops
 public import LeanQbe.T.Logic.PeelTactics
-public import LeanQbe.T.Logic.ProofKit
-public import LeanQbe.T.Logic.ProofKitMasks
-public import LeanQbe.T.Logic.ProofKitRules
-public import LeanQbe.T.Logic.ProofKitTactics
 public import LeanQbe.T.Logic.Rep.Array
 public import LeanQbe.T.Logic.Rep.Containers
 public import LeanQbe.T.Logic.Rep.Core

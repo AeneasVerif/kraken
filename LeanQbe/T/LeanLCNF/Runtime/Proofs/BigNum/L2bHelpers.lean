@@ -8,7 +8,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -39,7 +39,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
+open LeanQbe.T.BvBits
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
@@ -507,12 +507,12 @@ public theorem wp_cursor_up_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   intro J ⟨iBv, ⟨⟩⟩ mL ⟨i, a, hiLe, hiEq, hinv⟩ hRec
   dsimp only at hiEq; subst hiEq
   have hiLt64 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hiLe hhi
-  have hiToNat : (BitVec.ofNat 64 i).toNat = i := ArrayCursorInv.toNat_ofNat_lt hiLt64
+  have hiToNat : (BitVec.ofNat 64 i).toNat = i := bv_toNat_ofNat_lt hiLt64
   refine hstep J i a mL hiLe hiLt64 hiToNat hinv fun a' m' hi1 hinv' => ?_
-  rw [ArrayCursorInv.ofNat_add_one]
+  rw [bv_ofNat_add_one]
   refine hRec (BitVec.ofNat 64 (i + 1), ()) m' ?_ ⟨i + 1, a', hi1, rfl, hinv'⟩
   show hi - (BitVec.ofNat 64 (i + 1)).toNat < hi - (BitVec.ofNat 64 i).toNat
-  rw [hiToNat, ArrayCursorInv.toNat_ofNat_lt (by omega)]; omega
+  rw [hiToNat, bv_toNat_ofNat_lt (by omega)]; omega
 
 public theorem wp_pair_up_loop {Γ : Env} {rs : List Ty} {t0 : Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64}
@@ -539,12 +539,12 @@ public theorem wp_pair_up_loop {Γ : Env} {rs : List Ty} {t0 : Ty} {Q : Post rs}
   intro J ⟨v, iBv, ⟨⟩⟩ mL ⟨i, v', a, hiLe, hvEq, hiEq, hinv⟩ hRec
   dsimp only at hvEq hiEq; subst hvEq; subst hiEq
   have hiLt64 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hiLe hhi
-  have hiToNat : (BitVec.ofNat 64 i).toNat = i := ArrayCursorInv.toNat_ofNat_lt hiLt64
+  have hiToNat : (BitVec.ofNat 64 i).toNat = i := bv_toNat_ofNat_lt hiLt64
   refine hstep J i v a mL hiLe hiLt64 hiToNat hinv fun v' a' m' hi1 hinv' => ?_
-  rw [ArrayCursorInv.ofNat_add_one]
+  rw [bv_ofNat_add_one]
   refine hRec (v', BitVec.ofNat 64 (i + 1), ()) m' ?_ ⟨i + 1, v', a', hi1, rfl, rfl, hinv'⟩
   show hi - (BitVec.ofNat 64 (i + 1)).toNat < hi - (BitVec.ofNat 64 i).toNat
-  rw [hiToNat, ArrayCursorInv.toNat_ofNat_lt (by omega)]; omega
+  rw [hiToNat, bv_toNat_ofNat_lt (by omega)]; omega
 
 public theorem wp_cursor_down_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64}
@@ -569,13 +569,13 @@ public theorem wp_cursor_down_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   intro J ⟨iBv, ⟨⟩⟩ mL ⟨i, a, hiLe, hiEq, hinv⟩ hRec
   dsimp only at hiEq; subst hiEq
   have hiLt64 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hiLe hhi
-  have hiToNat : (BitVec.ofNat 64 i).toNat = i := ArrayCursorInv.toNat_ofNat_lt hiLt64
+  have hiToNat : (BitVec.ofNat 64 i).toNat = i := bv_toNat_ofNat_lt hiLt64
   refine hstep J i a mL hiLe hiLt64 hiToNat hinv fun i' a' m' hpred hinv' => ?_
   subst hpred
   rw [bv64_1, bv64_ofNat_sub_one (Nat.succ_pos i') hiLt64]
   refine hRec (BitVec.ofNat 64 i', ()) m' ?_ ⟨i', a', by omega, rfl, hinv'⟩
   show (BitVec.ofNat 64 i').toNat < (BitVec.ofNat 64 (i' + 1)).toNat
-  rw [hiToNat, ArrayCursorInv.toNat_ofNat_lt (by omega)]; omega
+  rw [hiToNat, bv_toNat_ofNat_lt (by omega)]; omega
 
 public theorem wp_pair_down_loop {Γ : Env} {rs : List Ty} {t0 : Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64}
@@ -601,13 +601,13 @@ public theorem wp_pair_down_loop {Γ : Env} {rs : List Ty} {t0 : Ty} {Q : Post r
   intro J ⟨v, iBv, ⟨⟩⟩ mL ⟨i, v', a, hiLe, hvEq, hiEq, hinv⟩ hRec
   dsimp only at hvEq hiEq; subst hvEq; subst hiEq
   have hiLt64 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hiLe hhi
-  have hiToNat : (BitVec.ofNat 64 i).toNat = i := ArrayCursorInv.toNat_ofNat_lt hiLt64
+  have hiToNat : (BitVec.ofNat 64 i).toNat = i := bv_toNat_ofNat_lt hiLt64
   refine hstep J i v a mL hiLe hiLt64 hiToNat hinv fun i' v' a' m' hpred hinv' => ?_
   subst hpred
   rw [bv64_1, bv64_ofNat_sub_one (Nat.succ_pos i') hiLt64]
   refine hRec (v', BitVec.ofNat 64 i', ()) m' ?_ ⟨i', v', a', by omega, rfl, rfl, hinv'⟩
   show (BitVec.ofNat 64 i').toNat < (BitVec.ofNat 64 (i' + 1)).toNat
-  rw [hiToNat, ArrayCursorInv.toNat_ofNat_lt (by omega)]; omega
+  rw [hiToNat, bv_toNat_ofNat_lt (by omega)]; omega
 
 public theorem bn_trim_tail_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     {Q : Post [i64]} {X : XPost}

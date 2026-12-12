@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Bootstrap0.Codec0
 public import LeanQbe.T.Bootstrap0.Codec0Kit
+meta import LeanQbe.T.Logic.BvBitsTactics
 
 /-!
 # `Codec0` Boundedness Specification & Scalar/List Byte Lemmas (`Codec0Lemmas1`)
@@ -13,6 +14,8 @@ algebra, and scalar/enum/`Arg0`/`OpCode0`/list byte-codec proofs backing `Codec0
 set_option autoImplicit false
 
 namespace LeanQbe.T.Bootstrap0
+
+open LeanQbe.T.BvBits
 
 public section
 
@@ -556,7 +559,7 @@ private theorem decodeOpU8_lt_step {ba : ByteArray} {pos : Nat} {k : UInt8}
   · rw [ite_true_eq hgt] at h; cases h
   · rw [ite_false_eq hgt] at h
     obtain ⟨_, h1s, hp1, hs1⟩ := decodeU8_ok_bytes ba pos b p1 hu; subst hp1
-    exact ⟨b, by c0_bv32_omega, h1s, hs1, h⟩
+    exact ⟨b, by c0_bv_bits, h1s, hs1, h⟩
 
 private theorem decodeOpTy0_ok_of_split {ba : ByteArray} {pos pos' : Nat} {k tag : UInt8}
     {op : OpCode0} {f : UInt8 → Ty0 → Nat → Codec0.DecOpRes}
@@ -658,7 +661,7 @@ public theorem decodeOpCode0_ok_bytes (ba : ByteArray) (pos : Nat) (op : OpCode0
   by_cases hle2 : tag ≤ 2
   · rw [ite_true_eq hle2] at h; dsimp only [Codec0.decodeOpCodeLow0] at h
     decode_ite_chain h with skip else
-      (have ht2 : tag = 2 := by c0_bv32_omega
+      (have ht2 : tag = 2 := by c0_bv_bits
        subst ht2; exact opCode_join_tag hs1 (decodeOpCmp0_ok_bytes ba (pos + 1) op pos' h))
     · exact opCode_join_tag hs1 (decodeOpUn0_ok_bytes ba (pos + 1) op pos' h)
     · exact opCode_join_tag hs1 (decodeOpBin0_ok_bytes ba (pos + 1) op pos' h)

@@ -588,9 +588,9 @@ public theorem primNatP_sim_fast {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     have hxa := boxNat_rshift1_toNat ha63
     have hyb := boxNat_rshift1_toNat hb63
     have hav2 : (BitVec.ofNat 64 (2 * av + 1)).toNat = 2 * av + 1 := by
-      simp [BitVec.toNat_ofNat]
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hbv2 : (BitVec.ofNat 64 (2 * bv + 1)).toNat = 2 * bv + 1 := by
-      simp [BitVec.toNat_ofNat]
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hc_eq : (BitVec.ofNat 64 (2 * av + 1) = BitVec.ofNat 64 (2 * bv + 1)) ↔
         (av = bv) := ⟨fun h => by have := congrArg BitVec.toNat h; rw [hav2, hbv2] at this; omega,
       fun h => by subst h; rfl⟩
@@ -1514,10 +1514,11 @@ public theorem primUintP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
         exact Nat.lt_of_lt_of_le bv.isLt
           (Nat.le_trans (Nat.pow_le_pow_right (by omega) hm32) (by decide))
       · exact hlt
+    have hsw : (BitVec.setWidth 64 bv).toNat = bv.toNat := by
+      have hle := uintWidth?_le64 hw
+      rw [BitVec.toNat_setWidth,
+        Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le bv.isLt (Nat.pow_le_pow_right (by decide) hle))]
     have hfast : (decide (w < 64) || (BitVec.setWidth 64 bv) >>> 63 == 0#64) = true := by
-      have hsw : (BitVec.setWidth 64 bv).toNat = bv.toNat := by
-        have := uintWidth?_le64 hw
-        simp [BitVec.toNat_setWidth]
       have hrs : (BitVec.setWidth 64 bv) >>> 63 = 0#64 := by
         apply BitVec.eq_of_toNat_eq
         simp only [BitVec.toNat_ushiftRight, hsw, Nat.shiftRight_eq_div_pow]
@@ -1525,9 +1526,7 @@ public theorem primUintP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       simp [hrs]
     have htagged :
         BitVec.setWidth 64 bv <<< 1 ||| 1#64 = BitVec.ofNat 64 (2 * bv.toNat + 1) := by
-      rw [bv64_tagged_ofNat64]
-      have := uintWidth?_le64 hw
-      simp [BitVec.toNat_setWidth]
+      rw [bv64_tagged_ofNat64, hsw]
     have hrt : (retTy == LcTy.tobject || retTy == LcTy.tagged) = true := by
       rcases h_to with rfl | rfl <;> exact hret_u
     have hrv := retValRep_small_nat hrt hlt63 (objs := σ.objs)

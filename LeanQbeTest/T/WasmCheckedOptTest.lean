@@ -1,7 +1,9 @@
 module
 
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
+import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Wasm.Safety
+meta import LeanQbe.T.Logic.BvBitsTactics
 import LeanQbe.T.MainCertProof
 import LeanQbe.T.MainCertScc
 import LeanQbe.T.MainFlat
@@ -53,7 +55,7 @@ section
 
 namespace LeanQbeTest.T.WasmCheckedOptTest
 
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.LinkScc LeanQbe.T.ProofKit
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.LinkScc LeanQbe.T.BvBits
 open LeanQbeTest.T.WasmBulkMemTest
 
 /-! ## 1. Test Functions & Module -/
@@ -265,7 +267,7 @@ def countUle64 {rs : List Ty} : TFlat rs → Nat
   | .exit _ _ => 0
   | .hlt => 0
   | .group bodies k => countBlocksUle64 bodies + countUle64 k
-  | .roAddr _ k | .callTable _ _ _ _ k => countUle64 k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countUle64 k
   | .stackalloc _ _ _ body k => countUle64 body + countUle64 k
 
 /-- Count `cmp .ule i64` ops across `TBlocks`. -/
@@ -324,10 +326,10 @@ private def fnBoundsChecks (f : WFunc) : Nat :=
 /-! ## 3. Constructive `Func.wp` Strict-Semantics Proofs -/
 
 private theorem ule64_false_of_lt {a b : BitVec 64} (h : b.toNat < a.toNat) :
-    a.ule b = false := by c0_bv_omega
+    a.ule b = false := by c0_bv_bits
 
 private theorem ule64_true_of_le {a b : BitVec 64} (h : a.toNat ≤ b.toNat) :
-    a.ule b = true := by c0_bv_omega
+    a.ule b = true := by c0_bv_bits
 
 /-- OOB struct access (`idx = 65528`, `memLen = 65536`: fields at `+0` and `+4` are in-bounds
 while `+8` and `+12` are OOB) traps cleanly with `status = 1#32` and `mem' = mem`. -/

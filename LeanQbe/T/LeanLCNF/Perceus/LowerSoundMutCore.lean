@@ -716,7 +716,7 @@ public theorem lcnfObjMem_store_i8_tag {o : LcnfObj} {cidx : Nat}
     Nat.mod_eq_of_lt (by omega : cidx < 256)
   have hto1 : Int.toBytes 1 ((BitVec.ofNat 8 cidx).toNat : Int) = [UInt8.ofNat cidx] := by
     rw [hbvNat, ← writeNatLE_eq_toBytes, writeNatLE.eq_2, writeNatLE.eq_1]
-    simp
+    simp [Nat.mod_eq_of_lt (by omega : cidx < 256)]
   change (Eq ((Int.toBytes 1 ((BitVec.ofNat 8 cidx).toNat : Int)).At addr) ⋆ rest)
     (storeMem m (Ty.bits 8) addr (BitVec.ofNat 8 cidx)) at hmSt
   rw [hto1, ← bytes.eq_1] at hmSt

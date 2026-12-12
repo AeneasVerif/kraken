@@ -10,7 +10,8 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.MulMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.BvBits
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -35,7 +36,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
+open LeanQbe.T.BvBits
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref
@@ -451,7 +452,7 @@ private theorem mulSqrFused_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     hFusedInv, hmF⟩ hRecF
   dsimp only at hiFEq; subst hiFEq
   have hiFToNat : (BitVec.ofNat 64 iF).toNat = iF :=
-    ArrayCursorInv.toNat_ofNat_lt (by omega)
+    bv_toNat_ofNat_lt (by omega)
   step_addr
   by_cases hltF : iF < na.toNat
   · have hultFT : (BitVec.ofNat 64 iF).ult na = true := by
@@ -499,7 +500,7 @@ private theorem mulSqrFused_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
         by simp [hlenF], ?_, ?_, hm2⟩
     · show na.toNat - (BitVec.ofNat 64 (iF + 1)).toNat <
           na.toNat - (BitVec.ofNat 64 iF).toNat
-      rw [hiFToNat, ArrayCursorInv.toNat_ofNat_lt (by omega)]; omega
+      rw [hiFToNat, bv_toNat_ofNat_lt (by omega)]; omega
     · rw [show 2 * (iF + 1) = 2 * iF + 2 by omega, set2_drop_succ2,
         show 2 * iF + 2 = (2 * iF) + 2 from rfl, ← List.drop_drop, hDropF, List.drop_drop]
     · rw [show 2 * (iF + 1) = (2 * iF + 1) + 1 by omega,
@@ -568,7 +569,7 @@ private theorem mulSqrOffDiag_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec
   intro Jsi si outXs' mSi hsiLe hsiLt64 hsiToNat ⟨hlen', hOffInv, hmSi⟩ hRecSi
   step_addr
   have hsi1ToNat : (BitVec.ofNat 64 si + 1#64).toNat = si + 1 := by
-    rw [bv64_ofNat_add_eq, ArrayCursorInv.toNat_ofNat_lt (by omega)]
+    rw [bv64_ofNat_add_eq, bv_toNat_ofNat_lt (by omega)]
   by_cases hltSi : si + 1 < na.toNat
   · have hultSiT : (BitVec.ofNat 64 si + 1#64).ult na = true := by
       rw [BitVec.ult, decide_eq_true_eq, hsi1ToNat]; exact hltSi
@@ -611,7 +612,7 @@ private theorem mulSqrOffDiag_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec
       hmIn⟩ hRecK4
     dsimp only at hkEq4; subst hkEq4
     have hkToNat4 : (BitVec.ofNat 64 kNat).toNat = kNat :=
-      ArrayCursorInv.toNat_ofNat_lt (by omega)
+      bv_toNat_ofNat_lt (by omega)
     step_addr
     by_cases hltK4 : kNat < rLen4
     · have hultK4T : (BitVec.ofNat 64 kNat).ult rLen4Bv = true := by
@@ -722,7 +723,7 @@ private theorem mulSqrOffDiag_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec
         ⟨kNat + 4, _, hk4Le4, add4_dvd4 hkDvd4,
           rfl, by rw [List.length_set]; exact hlenS3, ?_, hm4⟩
       · show rLen4 - (BitVec.ofNat 64 (kNat + 4)).toNat < rLen4 - (BitVec.ofNat 64 kNat).toNat
-        rw [hkToNat4, ArrayCursorInv.toNat_ofNat_lt (add4_lt64_of_le hk4Le4 hrLen4Le hsum64)]
+        rw [hkToNat4, bv_toNat_ofNat_lt (add4_lt64_of_le hk4Le4 hrLen4Le hsum64)]
         exact sub_add4_lt_sub hk4Le4
       · rw [limbsVal_drop_take_add4 (xs := aXs) (n := na.toNat) (off := si + 1) (k := kNat)
           (add4_drop_lt hrLen4Le hk4Le4) hna]
@@ -902,7 +903,7 @@ public theorem mulSqr_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
       ?_
     rintro J0 ⟨carry0, k0Bv, ⟨⟩⟩ mL ⟨kNat, outXs0, hkLe, hkDvd, hkEq, hlen0', hInv0, hmL⟩ hRec0
     dsimp only at hkEq; subst hkEq
-    have hkToNat : (BitVec.ofNat 64 kNat).toNat = kNat := ArrayCursorInv.toNat_ofNat_lt (by omega)
+    have hkToNat : (BitVec.ofNat 64 kNat).toNat = kNat := bv_toNat_ofNat_lt (by omega)
     step_addr
     by_cases hlt0 : kNat < len0_4
     · have hult0T : (BitVec.ofNat 64 kNat).ult len0_4Bv = true := by
@@ -968,7 +969,7 @@ public theorem mulSqr_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
         ⟨kNat + 4, _, hk4Le, add4_dvd4 hkDvd,
           rfl, by rw [List.length_set]; exact hlenR3, ?_, hm4⟩
       · show len0_4 - (BitVec.ofNat 64 (kNat + 4)).toNat < len0_4 - (BitVec.ofNat 64 kNat).toNat
-        rw [hkToNat, ArrayCursorInv.toNat_ofNat_lt (row0_add4_lt64 hk4Le hlen0_4Le hsum64)]
+        rw [hkToNat, bv_toNat_ofNat_lt (row0_add4_lt64 hk4Le hlen0_4Le hsum64)]
         exact sub_add4_lt_sub hk4Le
       · dsimp only [Arg.val]
         have hset4 := limbsVal_set4_take outXs0 s0 s1 s2 s3 (i := kNat + 1) hO0_4'
