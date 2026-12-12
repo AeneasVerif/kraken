@@ -1645,6 +1645,7 @@ public import LeanQbe.T.Examples.NumOpt.Src.Checker
 public import LeanQbe.T.Examples.NumOpt.Src.CscChecker
 public import LeanQbe.T.Examples.NumOpt.Src.CscSolver
 public import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
+public import LeanQbe.T.Examples.NumOpt.Src.L0CardFast
 public import LeanQbe.T.Examples.NumOpt.Src.L0Checker
 public import LeanQbe.T.Examples.NumOpt.Src.L0VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Src.Solver

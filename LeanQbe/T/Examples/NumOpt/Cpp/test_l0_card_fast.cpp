@@ -1,0 +1,548 @@
+#include "bwen_l0_card_fast.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <random>
+#include <set>
+#include <vector>
+
+static void wr_u64(std::vector<u8> &b, size_t o, u64 v) {
+  std::memcpy(b.data() + o, &v, 8);
+}
+static void wr_f64(std::vector<u8> &b, size_t o, f64 v) {
+  std::memcpy(b.data() + o, &v, 8);
+}
+
+static std::vector<u8> make_prob_buf(u64 n, u64 p, const f64 *X, const f64 *y,
+                                     const f64 *lo, const f64 *hi,
+                                     const f64 *lp, const f64 *ln,
+                                     const f64 *rho) {
+  u64 sz = bwen_prob_bytes_size(n, p, 0ULL);
+  std::vector<u8> buf(sz, 0);
+  wr_u64(buf, 0, BWEN_WIRE_MAGIC);
+  wr_u64(buf, 8, BWEN_WIRE_VERSION);
+  wr_u64(buf, 16, n);
+  wr_u64(buf, 24, p);
+  wr_u64(buf, 32, 0ULL);
+  wr_u64(buf, 40, 0ULL);
+  wr_u64(buf, 48, 0ULL);
+  wr_u64(buf, 56, sz);
+  size_t off = BWEN_WIRE_HDR_BYTES;
+  auto put = [&](const f64 *src, size_t cnt) {
+    std::memcpy(buf.data() + off, src, cnt * 8);
+    off += cnt * 8;
+  };
+  put(X, n * p);
+  put(y, n);
+  put(lp, p);
+  put(ln, p);
+  put(rho, p);
+  put(lo, p);
+  put(hi, p);
+  return buf;
+}
+
+static std::vector<u8> make_cfg_buf(f64 tol, u64 max_nodes, u64 flags, u64 K,
+                                    u64 M, u64 max_time_us,
+                                    const f64 *lam0, u64 p) {
+  size_t sz = L0_CARD_CFG_HDR + (lam0 ? p * 8 : 0);
+  std::vector<u8> buf(sz, 0);
+  wr_f64(buf, 0, tol);
+  wr_u64(buf, 8, max_nodes);
+  wr_u64(buf, 16, flags);
+  wr_u64(buf, 24, K);
+  wr_u64(buf, 32, M);
+  wr_u64(buf, 40, max_time_us);
+  wr_u64(buf, 48, 0ULL);
+  if (lam0) std::memcpy(buf.data() + L0_CARD_CFG_HDR, lam0, p * 8);
+  return buf;
+}
+
+/* Exact active-set / projected-Newton + CD solver on a fixed small support S for brute force */
+static f64 solve_subset_exact(u64 n, u64 p, const f64 *X, const f64 *y,
+                              const f64 *lo, const f64 *hi, const f64 *lp,
+                              const f64 *ln, const f64 *rho, const f64 *lam0,
+                              const std::vector<u32> &supp,
+                              std::vector<f64> &beta_full) {
+  beta_full.assign(p, 0.0);
+  size_t m = supp.size();
+  if (m == 0) {
+    f64 y2 = 0.0;
+    for (u64 i = 0; i < n; ++i) y2 += y[i] * y[i];
+    return 0.5 * y2;
+  }
+  std::vector<f64> G(m * m, 0.0), b(m, 0.0), x(m, 0.0);
+  for (size_t a = 0; a < m; ++a) {
+    u32 ca = supp[a];
+    f64 s = 0.0;
+    for (u64 i = 0; i < n; ++i) s += X[ca * n + i] * y[i];
+    b[a] = s;
+    for (size_t c = 0; c < m; ++c) {
+      u32 cc = supp[c];
+      f64 g = 0.0;
+      for (u64 i = 0; i < n; ++i) g += X[ca * n + i] * X[cc * n + i];
+      G[a * m + c] = g;
+    }
+    G[a * m + a] += rho[ca];
+  }
+  /* High-precision CD + Cholesky polish on interior */
+  for (int it = 0; it < 2000; ++it) {
+    f64 md = 0.0;
+    for (size_t a = 0; a < m; ++a) {
+      u32 ca = supp[a];
+      f64 g = b[a];
+      for (size_t c = 0; c < m; ++c) {
+        if (c != a) g -= G[a * m + c] * x[c];
+      }
+      f64 d = G[a * m + a];
+      f64 nx = 0.0;
+      if (g > lp[ca] && hi[ca] > 0.0) {
+        nx = (d > 0.0) ? std::min(hi[ca], (g - lp[ca]) / d) : hi[ca];
+      } else if (g < -ln[ca] && lo[ca] < 0.0) {
+        nx = (d > 0.0) ? std::max(lo[ca], (g + ln[ca]) / d) : lo[ca];
+      }
+      md = std::max(md, std::abs(nx - x[a]));
+      x[a] = nx;
+    }
+    if (md < 1e-15) break;
+  }
+  for (size_t a = 0; a < m; ++a) beta_full[supp[a]] = x[a];
+  std::vector<f64> r(y, y + n);
+  for (size_t a = 0; a < m; ++a) {
+    u32 ca = supp[a];
+    for (u64 i = 0; i < n; ++i) r[i] -= X[ca * n + i] * x[a];
+  }
+  f64 obj = 0.0;
+  for (u64 i = 0; i < n; ++i) obj += 0.5 * r[i] * r[i];
+  for (size_t a = 0; a < m; ++a) {
+    u32 ca = supp[a];
+    f64 v = x[a];
+    if (v != 0.0) {
+      obj += 0.5 * rho[ca] * v * v + lam0[ca];
+      obj += (v > 0.0) ? lp[ca] * v : ln[ca] * (-v);
+    }
+  }
+  return obj;
+}
+
+struct BfCand {
+  f64 obj;
+  std::vector<u32> supp;
+  std::vector<f64> beta;
+};
+
+static std::vector<BfCand> brute_force_all(
+    u64 n, u64 p, u64 K, bool exact_k, const f64 *X, const f64 *y,
+    const f64 *lo, const f64 *hi, const f64 *lp, const f64 *ln,
+    const f64 *rho, const f64 *lam0) {
+  std::vector<BfCand> raw;
+  u64 total = 1ULL << p;
+  for (u64 mask = 0; mask < total; ++mask) {
+    u64 pop = __builtin_popcountll(mask);
+    if (pop > K || (exact_k && pop != K)) continue;
+    std::vector<u32> s;
+    for (u64 j = 0; j < p; ++j) if (mask & (1ULL << j)) s.push_back((u32)j);
+    std::vector<f64> bf;
+    f64 obj = solve_subset_exact(n, p, X, y, lo, hi, lp, ln, rho, lam0, s, bf);
+    /* Canonical non-zero support for deduplication (under ||beta||_0 <= K) */
+    std::vector<u32> nz_supp;
+    for (u64 j = 0; j < p; ++j) if (std::abs(bf[j]) > 1e-13) nz_supp.push_back((u32)j);
+    if (exact_k && nz_supp.size() != K) {
+      /* Under exact_k, solver requires nnz == K on nonzero entries */
+      nz_supp = s;
+      bool all_nz = true;
+      for (u32 cj : s) if (bf[cj] == 0.0) all_nz = false;
+      if (!all_nz) continue;
+    }
+    raw.push_back({obj, nz_supp, bf});
+  }
+  std::sort(raw.begin(), raw.end(), [](const BfCand &a, const BfCand &b) {
+    if (a.obj != b.obj) return a.obj < b.obj;
+    return a.supp < b.supp;
+  });
+  std::vector<BfCand> dedup;
+  std::set<std::vector<u32>> seen;
+  for (auto &c : raw) {
+    if (seen.insert(c.supp).second) dedup.push_back(c);
+  }
+  return dedup;
+}
+
+static bool verify_ext1_3_case(const char *name, u64 n, u64 p, u64 K, u64 M,
+                               bool exact_k, u64 seed, f64 rho_val,
+                               f64 lam0_val, f64 lam1_val, bool signed_box) {
+  std::mt19937_64 rng(seed);
+  std::normal_distribution<f64> nd(0.0, 1.0);
+  std::vector<f64> X(n * p), y(n), lo(p), hi(p), lp(p, lam1_val),
+      ln(p, lam1_val), rho(p, rho_val), lam0(p, lam0_val);
+  /* Make columns moderately collinear like spectra */
+  std::vector<f64> base(n);
+  for (u64 i = 0; i < n; ++i) base[i] = nd(rng);
+  for (u64 j = 0; j < p; ++j) {
+    for (u64 i = 0; i < n; ++i) X[j * n + i] = 0.7 * base[i] + 0.3 * nd(rng);
+    lo[j] = signed_box ? -3.0 : 0.0;
+    hi[j] = 5.0;
+  }
+  for (u64 i = 0; i < n; ++i) {
+    y[i] = 1.5 * X[0 * n + i] + (signed_box ? -1.1 : 1.1) * X[std::min<u64>(2, p - 1) * n + i] +
+           0.15 * nd(rng);
+  }
+
+  auto bf = brute_force_all(n, p, K, exact_k, X.data(), y.data(), lo.data(),
+                            hi.data(), lp.data(), ln.data(), rho.data(),
+                            lam0.data());
+
+  auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                            lp.data(), ln.data(), rho.data());
+  u64 flags = L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM |
+              (exact_k ? L0_CARD_FLAG_EXACT_K : 0ULL);
+  auto cbuf = make_cfg_buf(1e-12, 200000ULL, flags, K, M, 0ULL, lam0.data(), p);
+  u64 wbytes = bwen_l0_card_work_bytes(n, p, K, M);
+  if (wbytes == 0ULL) {
+    std::printf("FAIL %s: wbytes=0\n", name);
+    return false;
+  }
+  std::vector<u8> work(wbytes + 64, 0);
+  u64 ok = bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                                    cbuf.size(), work.data(), wbytes);
+  u64 status = bwen_rd_u64(work.data(), 0);
+  f64 d_lo = bwen_rd_f64(work.data(), 8);
+  f64 p_hi = bwen_rd_f64(work.data(), 16);
+  f64 gap = bwen_rd_f64(work.data(), 24);
+  u64 err = bwen_rd_u64(work.data(), 32);
+  u64 nodes = bwen_rd_u64(work.data(), 40);
+  u64 m_found = bwen_rd_u64(work.data(), 48);
+
+  if (ok != 1ULL || status != 1ULL || err != BWEN_OK) {
+    std::printf("FAIL %s: ok=%llu status=%llu err=%llu gap=%.3e nodes=%llu\n",
+                name, (unsigned long long)ok, (unsigned long long)status,
+                (unsigned long long)err, gap, (unsigned long long)nodes);
+    return false;
+  }
+  if (bf.empty()) {
+    std::printf("FAIL %s: empty bf\n", name);
+    return false;
+  }
+  f64 p_true = bf[0].obj;
+  if (!(d_lo <= p_true + 1e-11) || !(p_true <= p_hi + 1e-11) ||
+      std::abs(p_hi - p_true) > 1e-11) {
+    std::printf("FAIL %s: bound/opt mismatch d_lo=%.15g p_true=%.15g p_hi=%.15g\n",
+                name, d_lo, p_true, p_hi);
+    return false;
+  }
+
+  /* Verify pool entries (sorted distinct supports) match Top-M brute force */
+  u64 expect_m = std::min<u64>(M, bf.size());
+  if (m_found != expect_m) {
+    std::printf("FAIL %s: m_found=%llu expect=%llu\n", name,
+                (unsigned long long)m_found, (unsigned long long)expect_m);
+    return false;
+  }
+  const f64 *pool_P = (const f64 *)(work.data() + L0_CARD_OUT_HDR + p * 8ULL);
+  const u64 *pool_nnz = (const u64 *)(pool_P + M);
+  const u32 *pool_supp = (const u32 *)(pool_nnz + M);
+  std::set<std::vector<u32>> got_supps;
+  for (u64 m = 0; m < m_found; ++m) {
+    std::vector<u32> gs(pool_supp + m * K, pool_supp + m * K + pool_nnz[m]);
+    if (!got_supps.insert(gs).second) {
+      std::printf("FAIL %s: duplicate support at m=%llu\n", name,
+                  (unsigned long long)m);
+      return false;
+    }
+    /* Find objective tolerance match; note ties in bf might swap order */
+    if (std::abs(pool_P[m] - bf[m].obj) > 1e-11) {
+      std::printf("FAIL %s: pool[%llu] obj=%.15g != bf=%.15g\n", name,
+                  (unsigned long long)m, pool_P[m], bf[m].obj);
+      return false;
+    }
+    if (gs != bf[m].supp && std::abs(bf[m].obj - bf[std::max<u64>(1, m) - 1].obj) > 1e-12) {
+      std::printf("FAIL %s: pool[%llu] supp mismatch\n", name,
+                  (unsigned long long)m);
+      return false;
+    }
+  }
+  std::printf("PASS %-28s p=%llu K=%llu M=%llu m_found=%llu nodes=%llu gap=%.2e\n",
+              name, (unsigned long long)p, (unsigned long long)K,
+              (unsigned long long)M, (unsigned long long)m_found,
+              (unsigned long long)nodes, gap);
+  return true;
+}
+
+static bool verify_ext2_path(const char *name, u64 n, u64 p, u64 Q, bool exact_k,
+                             u64 seed) {
+  std::mt19937_64 rng(seed);
+  std::normal_distribution<f64> nd(0.0, 1.0);
+  std::vector<f64> X(n * p), y(n), lo(p, 0.0), hi(p, 10.0), lp(p, 0.0),
+      ln(p, 0.0), rho(p, 1e-4), lam0(p, 0.0);
+  for (u64 j = 0; j < p; ++j)
+    for (u64 i = 0; i < n; ++i) X[j * n + i] = nd(rng);
+  for (u64 i = 0; i < n; ++i)
+    y[i] = 2.0 * X[1 * n + i] + 1.2 * X[3 * n + i] + 0.8 * X[5 * n + i] + 0.1 * nd(rng);
+
+  auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                            lp.data(), ln.data(), rho.data());
+  u64 flags = L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM |
+              (exact_k ? L0_CARD_FLAG_EXACT_K : 0ULL);
+  auto cbuf = make_cfg_buf(1e-12, 200000ULL, flags, Q, 1ULL, 0ULL, lam0.data(), p);
+  u64 wbytes = bwen_l0_card_path_work_bytes(n, p, Q);
+  std::vector<u8> work(wbytes, 0);
+  u64 all_ok = bwen_l0_card_path_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                                        cbuf.size(), work.data(), wbytes);
+  if (all_ok != 1ULL) {
+    std::printf("FAIL %s: all_ok=%llu\n", name, (unsigned long long)all_ok);
+    return false;
+  }
+  u64 base = bwen_l0_card_work_bytes(n, p, Q, 1ULL);
+  u64 stride = L0_CARD_PATH_REC + p * 8ULL;
+  f64 prev_p = 1e300;
+  for (u64 q = 1; q <= Q; ++q) {
+    const u8 *rec = work.data() + base + (q - 1) * stride;
+    u64 ok_q = bwen_rd_u64(rec, 0);
+    f64 d_lo = bwen_rd_f64(rec, 8);
+    f64 p_hi = bwen_rd_f64(rec, 16);
+    auto bf = brute_force_all(n, p, q, exact_k, X.data(), y.data(), lo.data(),
+                              hi.data(), lp.data(), ln.data(), rho.data(),
+                              lam0.data());
+    f64 p_true = bf[0].obj;
+    if (ok_q != 1ULL || !(d_lo <= p_true + 1e-11) ||
+        std::abs(p_hi - p_true) > 1e-11) {
+      std::printf("FAIL %s q=%llu: ok=%llu d_lo=%.12g p_true=%.12g p_hi=%.12g\n",
+                  name, (unsigned long long)q, (unsigned long long)ok_q,
+                  d_lo, p_true, p_hi);
+      return false;
+    }
+    if (!exact_k && p_hi > prev_p + 1e-12) {
+      std::printf("FAIL %s q=%llu monotonicity broken: %.12g > %.12g\n",
+                  name, (unsigned long long)q, p_hi, prev_p);
+      return false;
+    }
+    prev_p = p_hi;
+  }
+  std::printf("PASS %-28s p=%llu Q=1..%llu\n", name, (unsigned long long)p,
+              (unsigned long long)Q);
+  return true;
+}
+
+static bool test_node_dual_direct(void) {
+  std::mt19937_64 rng(777);
+  std::normal_distribution<f64> nd(0.0, 1.0);
+  u64 n = 12, p = 6;
+  std::vector<f64> X(n * p), y(n), lo(p, -1.5), hi(p, 3.0), lp(p, 0.1),
+      ln(p, 0.2), rho(p, 0.05), lam0(p, 0.03);
+  for (auto &v : X) v = nd(rng);
+  for (auto &v : y) v = nd(rng);
+  auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                            lp.data(), ln.data(), rho.data());
+  auto cbuf = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FLAG_SCREEN, 3ULL, 1ULL, 0ULL,
+                           lam0.data(), p);
+  u64 wb = bwen_l0_card_work_bytes(n, p, 3ULL, 1ULL);
+  std::vector<u8> work(wb, 0);
+  L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(),
+                                     cbuf.size(), work.data(), 1ULL);
+  if (!st) return false;
+  u8 assign[6] = {L0_CARD_FIXED1, L0_CARD_FIXED0, L0_CARD_UNDEC,
+                  L0_CARD_UNDEC, L0_CARD_UNDEC, L0_CARD_UNDEC};
+  /* Compute best subset inside node: S1={0}, r_rem=2 from {2,3,4,5} */
+  f64 node_opt = 1e300;
+  for (u64 mask = 0; mask < (1ULL << p); ++mask) {
+    if ((mask & 1ULL) == 0 || (mask & 2ULL) != 0) continue;
+    if (__builtin_popcountll(mask) > 3) continue;
+    std::vector<u32> s;
+    for (u64 j = 0; j < p; ++j) if (mask & (1ULL << j)) s.push_back((u32)j);
+    std::vector<f64> bf;
+    node_opt = std::min(node_opt,
+                        solve_subset_exact(n, p, X.data(), y.data(), lo.data(),
+                                           hi.data(), lp.data(), ln.data(),
+                                           rho.data(), lam0.data(), s, bf));
+  }
+  for (f64 mu : {0.0, 0.01, 0.2, 2.0}) {
+    std::vector<f64> theta = y;
+    for (u64 i = 0; i < n; ++i) theta[i] *= 0.5;
+    if (!bwen_l0_card_node_dual_lower(st, assign, theta.data(), 2ULL, mu))
+      return false;
+    if (st->cert.D_lo > node_opt + 1e-12) {
+      std::printf("FAIL node_dual mu=%.3f D_lo=%.15g > node_opt=%.15g\n", mu,
+                  st->cert.D_lo, node_opt);
+      return false;
+    }
+  }
+  std::printf("PASS node_dual_direct\n");
+  return true;
+}
+
+static bool test_hostile_rejections(void) {
+  u64 n = 6, p = 4;
+  std::vector<f64> X(n * p, 1.0), y(n, 1.0), lo(p, 0.0), hi(p, 5.0),
+      lp(p, 0.0), ln(p, 0.0), rho(p, 1e-4), lam0(p, 0.0);
+  auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                            lp.data(), ln.data(), rho.data());
+  u64 wb = bwen_l0_card_work_bytes(n, p, 2ULL, 1ULL);
+  std::vector<u8> work(wb + 16, 0);
+
+  /* 1. work_bytes invalid params */
+  if (bwen_l0_card_work_bytes(n, p, 5ULL, 1ULL) != 0ULL) return false; /* K > p */
+  if (bwen_l0_card_work_bytes(n, p, 0ULL, 1ULL) != 0ULL) return false; /* K == 0 */
+  if (bwen_l0_card_work_bytes(n, p, 2ULL, 0ULL) != 0ULL) return false; /* M == 0 */
+  if (bwen_l0_card_work_bytes(n, p, 2ULL, 65ULL) != 0ULL) return false; /* M > 64 */
+
+  /* 2. insufficient work bytes */
+  auto cbuf = make_cfg_buf(1e-6, 1000ULL, 1ULL, 2ULL, 1ULL, 0ULL, lam0.data(), p);
+  if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                               cbuf.size(), work.data(), wb - 8) != 0ULL)
+    return false;
+
+  /* 3. NaN in tol */
+  auto bad_cfg = make_cfg_buf(std::nan(""), 1000ULL, 1ULL, 2ULL, 1ULL, 0ULL,
+                              lam0.data(), p);
+  if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), bad_cfg.data(),
+                               bad_cfg.size(), work.data(), wb) != 0ULL)
+    return false;
+
+  /* 4. Unaligned work pointer */
+  if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                               cbuf.size(), work.data() + 1, wb) != 0ULL)
+    return false;
+
+  /* 5. NaN in y */
+  std::vector<f64> y_nan = y;
+  y_nan[0] = std::nan("");
+  auto p_nan = make_prob_buf(n, p, X.data(), y_nan.data(), lo.data(), hi.data(),
+                             lp.data(), ln.data(), rho.data());
+  if (bwen_l0_card_solve_bytes(p_nan.data(), p_nan.size(), cbuf.data(),
+                               cbuf.size(), work.data(), wb) != 0ULL)
+    return false;
+
+  /* 6. bad clen */
+  if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                               L0_CARD_CFG_HDR + 8ULL, work.data(), wb) != 0ULL)
+    return false;
+
+  /* 7. bad comp_id >= p */
+  {
+    std::vector<u32> bad_comp(p, 0u);
+    bad_comp[p - 1] = (u32)p;
+    std::vector<u8> bad_cfg = cbuf;
+    size_t co = bad_cfg.size();
+    bad_cfg.resize(co + bwen_align8(p * 4ULL), 0);
+    std::memcpy(bad_cfg.data() + co, bad_comp.data(), p * 4ULL);
+    if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), bad_cfg.data(),
+                                 bad_cfg.size(), work.data(), wb) != 0ULL)
+      return false;
+  }
+
+  std::printf("PASS hostile_rejections\n");
+  return true;
+}
+
+static bool verify_comp_distinct_case(const char *name, bool exact_k, bool signed_box,
+                                      bool use_lam0, u64 seed) {
+  u64 n = 16, p = 6, K = 2, M = 3;
+  std::mt19937_64 rng(seed);
+  std::normal_distribution<f64> nd(0.0, 1.0);
+  std::vector<f64> X(n * p), y(n), lo(p, signed_box ? -4.0 : 0.0), hi(p, 5.0),
+      lp(p, signed_box ? 0.03 : 0.0), ln(p, signed_box ? 0.02 : 0.0),
+      rho(p, 1e-4), lam0(p, use_lam0 ? 0.15 : 0.0);
+  u32 comp_id[6] = {0, 0, 1, 1, 2, 2};
+  for (u64 c = 0; c < 3; ++c) {
+    for (u64 i = 0; i < n; ++i) {
+      f64 base = nd(rng);
+      X[(2 * c) * n + i] = base;
+      X[(2 * c + 1) * n + i] = base + 0.03 * nd(rng);
+    }
+  }
+  for (u64 i = 0; i < n; ++i)
+    y[i] = 1.8 * X[0 * n + i] + (signed_box ? -1.2 : 1.1) * X[3 * n + i] +
+           0.6 * X[4 * n + i] + 0.05 * nd(rng);
+  auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                            lp.data(), ln.data(), rho.data());
+  u64 flags = L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM | L0_CARD_FLAG_COMP_DISTINCT |
+              (exact_k ? L0_CARD_FLAG_EXACT_K : 0ULL);
+  auto cbuf = make_cfg_buf(1e-12, 200000ULL, flags, K, M, 0ULL, lam0.data(), p);
+  size_t off = cbuf.size();
+  cbuf.resize(off + bwen_align8(p * 4ULL), 0);
+  std::memcpy(cbuf.data() + off, comp_id, p * 4ULL);
+  u64 wb = bwen_l0_card_work_bytes(n, p, K, M);
+  std::vector<u8> work(wb, 0);
+  u64 ok = bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                                    cbuf.size(), work.data(), wb);
+  u64 m_found = bwen_rd_u64(work.data(), 48);
+  f64 min_d_lo = bwen_rd_f64(work.data(), 8);
+  const f64 *pool_P = (const f64 *)(work.data() + L0_CARD_OUT_HDR + p * 8ULL);
+  const u64 *pool_nnz = (const u64 *)(pool_P + M);
+  const u32 *pool_supp = (const u32 *)(pool_nnz + M);
+  std::vector<std::pair<f64, std::set<u32>>> bf;
+  for (u64 mask = 0; mask < (1ULL << p); ++mask) {
+    u64 cnt = (u64)__builtin_popcountll(mask);
+    if (cnt > K || (exact_k && cnt != K)) continue;
+    std::vector<u32> sup;
+    std::set<u32> cset;
+    bool dup_c = false;
+    for (u64 j = 0; j < p; ++j) {
+      if ((mask >> j) & 1ULL) {
+        sup.push_back((u32)j);
+        if (!cset.insert(comp_id[j]).second) dup_c = true;
+      }
+    }
+    if (dup_c) continue;
+    std::vector<f64> bv;
+    f64 obj = solve_subset_exact(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                                 lp.data(), ln.data(), rho.data(), lam0.data(), sup, bv);
+    u64 nz = 0;
+    std::set<u32> nz_cset;
+    for (u64 j : sup) if (std::abs(bv[j]) > 1e-12) { ++nz; nz_cset.insert(comp_id[j]); }
+    if (nz != cnt) continue;
+    bf.push_back({obj, nz_cset});
+  }
+  std::sort(bf.begin(), bf.end());
+  std::vector<std::pair<f64, std::set<u32>>> bf_dedup;
+  std::set<std::set<u32>> seen_cs;
+  for (auto &x : bf) if (seen_cs.insert(x.second).second) bf_dedup.push_back(x);
+  u64 expect_m = std::min<u64>(M, bf_dedup.size());
+  if (ok != 1ULL || m_found != expect_m || min_d_lo > bf_dedup[0].first + 1e-11) {
+    std::printf("FAIL %s ok=%llu m_found=%llu expect=%llu d_lo=%.12g bf0=%.12g\n",
+                name, (unsigned long long)ok, (unsigned long long)m_found,
+                (unsigned long long)expect_m, min_d_lo, bf_dedup[0].first);
+    return false;
+  }
+  for (u64 m = 0; m < m_found; ++m) {
+    std::set<u32> cs;
+    for (u64 t = 0; t < pool_nnz[m]; ++t) cs.insert(comp_id[pool_supp[m * K + t]]);
+    if (cs.size() != pool_nnz[m] || std::abs(pool_P[m] - bf_dedup[m].first) > 1e-11 ||
+        cs != bf_dedup[m].second) {
+      std::printf("FAIL %s pool[%llu] obj=%.12g bf=%.12g\n",
+                  name, (unsigned long long)m, pool_P[m], bf_dedup[m].first);
+      return false;
+    }
+  }
+  std::printf("PASS %s\n", name);
+  return true;
+}
+
+static bool test_comp_distinct(void) {
+  bool ok = true;
+  ok &= verify_comp_distinct_case("comp_distinct_top3_eq", true, false, false, 555);
+  ok &= verify_comp_distinct_case("comp_distinct_top3_le_lam0_signed", false, true, true, 777);
+  return ok;
+}
+
+int main(void) {
+  bool all = true;
+  all &= verify_ext1_3_case("ext1_nnls_le", 16, 6, 3, 1, false, 101, 1e-4, 0.0, 0.0, false);
+  all &= verify_ext1_3_case("ext1_nnls_eq", 16, 6, 3, 1, true, 102, 1e-4, 0.0, 0.0, false);
+  all &= verify_ext1_3_case("ext1_signed_box_l0l1", 16, 6, 3, 1, false, 103, 0.02, 0.08, 0.05, true);
+  all &= verify_ext1_3_case("ext1_rho0_box", 16, 6, 2, 1, false, 104, 0.0, 0.05, 0.02, true);
+  all &= verify_ext1_3_case("ext3_topm10_le", 18, 6, 3, 10, false, 201, 1e-4, 0.0, 0.0, false);
+  all &= verify_ext1_3_case("ext3_topm10_eq", 18, 6, 3, 10, true, 202, 1e-4, 0.0, 0.0, false);
+  all &= verify_ext1_3_case("ext3_topm10_p7_signed", 18, 7, 3, 10, false, 203, 0.01, 0.02, 0.01, true);
+  all &= verify_ext1_3_case("ext3_fewer_than_M", 12, 3, 1, 10, true, 204, 1e-4, 0.0, 0.0, false);
+  all &= verify_ext2_path("ext2_path_le_p6", 16, 6, 4, false, 301);
+  all &= verify_ext2_path("ext2_path_eq_p6", 16, 6, 4, true, 302);
+  all &= test_node_dual_direct();
+  all &= test_comp_distinct();
+  all &= test_hostile_rejections();
+  std::printf("\nALL TESTS: %s\n", all ? "PASSED" : "FAILED");
+  return all ? 0 : 1;
+}
