@@ -160,7 +160,7 @@ private theorem bdmaFilter_traceStepPrecond (cid : CoreId) (core : BioCoreState)
     refine ⟨rfl,
       noQuantaRdAt_of_local_word cid shared 1 _ (by omega) (him 1 (by decide))
         (by decide) (by decide),
-      ?_, fun _ h => by cases h⟩
+      ?_⟩
     intro k rs1 rs2 imm64 hop
     cases k with
     | sb => cases hop
@@ -231,7 +231,7 @@ private theorem bdmaFilter_traceStepPrecond (cid : CoreId) (core : BioCoreState)
   have hPre1 : StepPrecond cid { core with pc := 4#32 } (bioWriteWord32 cid shared addr val) {} :=
     stepPrecond_of_nonStore_local_word cid { core with pc := 4#32 }
       (bioWriteWord32 cid shared addr val) {} 1 _ _ (by omega) hnt hnp rfl
-      (him1 1 (by decide)) hdec1 rfl hnqr8' (fun k _ _ _ h => by cases k <;> cases h) rfl
+      (him1 1 (by decide)) hdec1 rfl hnqr8' (fun k _ _ _ h => by cases k <;> cases h)
   exact ⟨hPre0, by rw [hStep0]; exact ⟨hPre1, trivial⟩⟩
 
 private theorem top3_ne_zero_nibble_top {addr : BitVec 32} (hw : isBdmaWindowAddr addr) :
@@ -580,33 +580,33 @@ private theorem fifoCore0LoopInv_pre (c : BioCoreState) (sh : BioSharedState) (e
     exact stepPrecond_of_nonStore_local_word 0 c sh env 0 _ _ (by omega) hnt hnp h0
       (him 0 (by decide)) hdec rfl
       (noQuantaRdAt_of_local_word 0 sh 1 _ (by omega) (him 1 (by decide)) (by decide) (by decide))
-      (fun k _ _ _ h => by cases k <;> cases h) rfl
+      (fun k _ _ _ h => by cases k <;> cases h)
   · have hdec : bioDecode ((fifoPipeCore0Words[1]'(by decide)).extractLsb' 0 16)
         (fifoPipeCore0Words[1]'(by decide)) =
         some ⟨⟨.MUL .a3 .a1 .a0⟩, 4, .a1, .a0, true, true, some .a3⟩ := rfl
     exact stepPrecond_of_nonStore_local_word 0 c sh env 1 _ _ (by omega) hnt hnp h4
       (him 1 (by decide)) hdec rfl
       (noQuantaRdAt_of_local_word 0 sh 2 _ (by omega) (him 2 (by decide)) (by decide) (by decide))
-      (fun k _ _ _ h => by cases k <;> cases h) rfl
+      (fun k _ _ _ h => by cases k <;> cases h)
   · have hdec : bioDecode ((fifoPipeCore0Words[2]'(by decide)).extractLsb' 0 16)
         (fifoPipeCore0Words[2]'(by decide)) =
         some ⟨⟨.ADD .a3 .a3 .a2⟩, 4, .a3, .a2, true, true, some .a3⟩ := rfl
     exact stepPrecond_of_nonStore_local_word 0 c sh env 2 _ _ (by omega) hnt hnp h8
       (him 2 (by decide)) hdec rfl
       (noQuantaRdAt_of_local_word 0 sh 3 _ (by omega) (him 3 (by decide)) (by decide) (by decide))
-      (fun k _ _ _ h => by cases k <;> cases h) rfl
+      (fun k _ _ _ h => by cases k <;> cases h)
   · have hdec : bioDecode ((fifoPipeCore0Words[3]'(by decide)).extractLsb' 0 16)
         (fifoPipeCore0Words[3]'(by decide)) =
         some ⟨⟨.ADDI .x17 .a3 (.int64 0)⟩, 4, .a3, .x0, true, false, some .x17⟩ := rfl
     exact stepPrecond_of_nonStore_local_word 0 c sh env 3 _ _ (by omega) hnt hnp h12
       (him 3 (by decide)) hdec rfl
       (noQuantaRdAt_of_local_word 0 sh 4 _ (by omega) (him 4 (by decide)) (by decide) (by decide))
-      (fun k _ _ _ h => by cases k <;> cases h) rfl
+      (fun k _ _ _ h => by cases k <;> cases h)
   · have hdec : bioDecode ((fifoPipeCore0Words[4]'(by decide)).extractLsb' 0 16)
         (fifoPipeCore0Words[4]'(by decide)) =
         some ⟨⟨.JAL .x0 (.int64 (-16))⟩, 4, .x31, .x17, false, false, none⟩ := rfl
     exact stepPrecond_of_nonStore_local_word 0 c sh env 4 _ _ (by omega) hnt hnp h16
-      (him 4 (by decide)) hdec rfl hnqr20 (fun k _ _ _ h => by cases k <;> cases h) rfl
+      (him 4 (by decide)) hdec rfl hnqr20 (fun k _ _ _ h => by cases k <;> cases h)
 
 private theorem fifoCore0LoopInv_step (c : BioCoreState) (sh : BioSharedState) (env : BioCoreEnv)
     (c' : BioCoreState) (sh' : BioSharedState)

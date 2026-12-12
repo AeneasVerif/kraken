@@ -86,8 +86,7 @@ theorem stepPrecond_of_nonStore_local_word (cid : CoreId) (c : BioCoreState)
     (href : bioRefinableInstr d = true)
     (hnqr : NoQuantaRdAt cid sh (BitVec.ofNat 32 (4 * idx) + BitVec.ofNat 32 d.size))
     (hnotSt : ∀ (k : PicoStoreKind) (rs1 rs2 : Reg) (imm64 : Int64),
-      d.instr.op ≠ k.toOp rs1 rs2 imm64)
-    (hnoEv : bioEventRd d = false) :
+      d.instr.op ≠ k.toOp rs1 rs2 imm64) :
     StepPrecond cid c sh env := by
   have ⟨hfh, hfw⟩ := fetch_local_word cid sh idx w hlt hw
   have hmask : BitVec.ofNat 32 (4 * idx) &&& ~~~1#32 = BitVec.ofNat 32 (4 * idx) :=
@@ -96,8 +95,7 @@ theorem stepPrecond_of_nonStore_local_word (cid : CoreId) (c : BioCoreState)
   rw [hnt, hnp, hpc]
   simp only [Bool.false_eq_true, ↓reduceIte]
   rw [hfh, hfw, hdec, hmask]
-  refine ⟨href, hnqr, fun k rs1 rs2 imm64 hop => absurd hop (hnotSt k rs1 rs2 imm64), ?_⟩
-  intro _ hev; rw [hnoEv] at hev; cases hev
+  exact ⟨href, hnqr, fun k rs1 rs2 imm64 hop => absurd hop (hnotSt k rs1 rs2 imm64)⟩
 
 private theorem bioCoreSteps_append (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
     (e1 e2 : List BioCoreEnv) :
@@ -204,7 +202,7 @@ private theorem gpioPulse_step_core_pc0 (cid : CoreId) (c : BioCoreState) (sh : 
   · exact stepPrecond_of_nonStore_local_word cid c sh env 0 _ _ (by omega) hnt hnp hpc
       (him 0 (by decide)) hdec rfl
       (noQuantaRdAt_of_local_word cid sh 1 _ (by omega) (him 1 (by decide)) (by decide) (by decide))
-      (fun k _ _ _ h => by cases k <;> cases h) rfl
+      (fun k _ _ _ h => by cases k <;> cases h)
 
 private theorem gpioPulse_step_core_pc4 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
     (env : BioCoreEnv) (him : gpioPulseImemLoaded (sh.imems.get cid))
@@ -225,7 +223,7 @@ private theorem gpioPulse_step_core_pc4 (cid : CoreId) (c : BioCoreState) (sh : 
   · exact stepPrecond_of_nonStore_local_word cid c sh env 1 _ _ (by omega) hnt hnp hpc
       (him 1 (by decide)) hdec rfl
       (noQuantaRdAt_of_local_word cid sh 2 _ (by omega) (him 2 (by decide)) (by decide) (by decide))
-      (fun k _ _ _ h => by cases k <;> cases h) rfl
+      (fun k _ _ _ h => by cases k <;> cases h)
 
 private theorem gpioPulse_step_core_pc8 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
     (env : BioCoreEnv) (him : gpioPulseImemLoaded (sh.imems.get cid))
@@ -246,7 +244,7 @@ private theorem gpioPulse_step_core_pc8 (cid : CoreId) (c : BioCoreState) (sh : 
   · exact stepPrecond_of_nonStore_local_word cid c sh env 2 _ _ (by omega) hnt hnp hpc
       (him 2 (by decide)) hdec rfl
       (noQuantaRdAt_of_local_word cid sh 3 _ (by omega) (him 3 (by decide)) (by decide) (by decide))
-      (fun k _ _ _ h => by cases k <;> cases h) rfl
+      (fun k _ _ _ h => by cases k <;> cases h)
 
 private theorem gpioPulse_step_core_pc12 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
     (env : BioCoreEnv) (him : gpioPulseImemLoaded (sh.imems.get cid))
@@ -265,7 +263,7 @@ private theorem gpioPulse_step_core_pc12 (cid : CoreId) (c : BioCoreState) (sh :
     stepPrecond_of_nonStore_local_word cid c sh env 3 _ _ (by omega) hnt hnp hpc
       (him 3 (by decide)) hdec rfl
       (noQuantaRdAt_of_local_word cid sh 4 _ (by omega) (him 4 (by decide)) (by decide) (by decide))
-      (fun k _ _ _ h => by cases k <;> cases h) rfl⟩
+      (fun k _ _ _ h => by cases k <;> cases h)⟩
 
 private theorem gpioPulse_step_core_pc16 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
     (env : BioCoreEnv) (him : gpioPulseImemLoaded (sh.imems.get cid))
@@ -286,7 +284,7 @@ private theorem gpioPulse_step_core_pc16 (cid : CoreId) (c : BioCoreState) (sh :
   · exact stepPrecond_of_nonStore_local_word cid c sh env 4 _ _ (by omega) hnt hnp hpc
       (him 4 (by decide)) hdec rfl
       (noQuantaRdAt_of_local_word cid sh 5 _ (by omega) (him 5 (by decide)) (by decide) (by decide))
-      (fun k _ _ _ h => by cases k <;> cases h) rfl
+      (fun k _ _ _ h => by cases k <;> cases h)
 
 private theorem gpioPulse_step_core_pc20 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
     (env : BioCoreEnv) (him : gpioPulseImemLoaded (sh.imems.get cid))
@@ -305,7 +303,7 @@ private theorem gpioPulse_step_core_pc20 (cid : CoreId) (c : BioCoreState) (sh :
     stepPrecond_of_nonStore_local_word cid c sh env 5 _ _ (by omega) hnt hnp hpc
       (him 5 (by decide)) hdec rfl
       (noQuantaRdAt_of_local_word cid sh 6 _ (by omega) (him 6 (by decide)) (by decide) (by decide))
-      (fun k _ _ _ h => by cases k <;> cases h) rfl⟩
+      (fun k _ _ _ h => by cases k <;> cases h)⟩
 
 private theorem gpioPulse_step_core_pc24 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
     (env : BioCoreEnv) (him : gpioPulseImemLoaded (sh.imems.get cid))
@@ -322,7 +320,7 @@ private theorem gpioPulse_step_core_pc24 (cid : CoreId) (c : BioCoreState) (sh :
     rw [stepCoreCleanOp_jal_x0 cid c sh env (-16) 4]
     simp only [hpc]; rfl
   · exact stepPrecond_of_nonStore_local_word cid c sh env 6 _ _ (by omega) hnt hnp hpc
-      (him 6 (by decide)) hdec rfl hnqr28 (fun k _ _ _ h => by cases k <;> cases h) rfl
+      (him 6 (by decide)) hdec rfl hnqr28 (fun k _ _ _ h => by cases k <;> cases h)
 
 private theorem gpio_withOut_withOut (g : GpioState) (a b : BitVec 32) :
     (g.withOut a).withOut b = g.withOut b := by
